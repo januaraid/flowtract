@@ -41,7 +41,7 @@ reading_phrase fnSpecResolve (s : FnSpec) (o : Signature) :
   note "同じシグネチャを 2 つ以上の定義が受け持てば、どれにも決めない。" := s.resolve o
 reading_phrase onlyOf {α : Type} (p : α → Bool) (l : List α) : "{l}のうち{p}が真になるただ 1 つの要素（ちょうど 1 つでなければ値なし）" := only? p l
 reading_phrase sigParams (o : Signature) : "{o}の引数の型の並び" := o.params
-reading_phrase sigRet (o : Signature) : "{o}の結果の型" := o.ret
+reading_phrase sigRet (o : Signature) : "{o}の戻り値の型" := o.ret
 reading_phrase sigBody (s : SigSpec) : "{s}の評価の規則" := s.body
 reading_phrase sigCovers (s : SigSpec) (o : Signature) : "{s}が{o}を受け持つかどうか" := s.covers o
 reading_phrase sigStatus (s : SigSpec) : "{s}の意味の形式化の度合い" := s.status
@@ -119,7 +119,7 @@ reading_phrase exprCol (i : Nat) : "位置{i}（先頭が位置 0）の列の参
 reading_phrase exprCall (f : FnRef) (sig : Signature) (args : List Sql.Expr) : "{f}を{sig}で引数{args}に適用する式" := Sql.Expr.call f sig args
 reading_phrase exprConn (c : Conn) (a b : Sql.Expr) : "{a}と{b}を{c}で結んだ式" := Sql.Expr.conn c a b
 reading_noun connWord : "AND か OR の区別" := Conn
-reading_phrase connAbsorbing (c : Conn) : "{c}で結果を単独で決める真偽値（AND では FALSE、OR では TRUE）" := c.absorbing
+reading_phrase connAbsorbing (c : Conn) : "{c}が単独で決める真偽値（AND では FALSE、OR では TRUE）" := c.absorbing
 reading_phrase connOut (c : Conn) (ra rb res : Res) : "{res}は、オペランドの評価結果{ra}と{rb}を{c}で結んだときに許される結果である"
   note "オペランドのエラーはそのまま出てよい。結果を単独で決める値のオペランドがあれば、その値になってよい。一方が NULL で他方がエラーなら NULL になってもよい。どちらも値なら 3 値論理で結ぶ。" := Conn.Out c ra rb res
 reading_phrase exprSupported (g : Registry) (e : Sql.Expr) : "{e}のどの関数呼び出しにも{g}に使える定義があるかどうか" := e.supported g
@@ -217,7 +217,7 @@ reading_phrase targetSupportedOf {α : Type} (nodes : List (String × ClosureNod
     "閉包{nodes}の、対象{target}についての意味が定義されている形かどうか"
   note "対象がテーブルであるか、対象が論理ビューで閉包のノードがどれも論理ビューであること。" := targetSupported nodes target
 reading_phrase exactOutOf (g : Registry) (cat : Pipeline.Catalog) (views : List (String × Query)) (a : Query) :
-    "{a}を、列の型{cat}のテーブルとビューの定義{views}のもとで読むときの出力の列の型（{g}のもとで、読むビューのクエリも含めて厳密な断片の外なら値なし）" := exactOut g cat views a
+    "{a}の出力の列の型（ビューの定義{views}、データを持つテーブルの列の型{cat}、関数登録簿{g}のもとで、読むビューも含めて厳密な断片の外なら値なし）" := exactOut g cat views a
 reading_phrase inexactViewOf (g : Registry) (typed cat : Pipeline.Catalog) (views : List (String × Query)) (nodes : List (String × ClosureNode Query)) :
     "閉包{nodes}の中で、クエリが失敗しうる最初の論理ビューの名前（{g}のもとで、型付け後の列の型{typed}、データを持つテーブルの列の型{cat}、定義済みのビュー{views}に照らし、無ければ値なし）" := inexactView? g typed cat views nodes
 reading_phrase colsBelowOf (n : Nat) (e : Sql.Expr) : "{e}が読む列の位置が全部{n}より小さいかどうか" := colsBelow n e
@@ -242,7 +242,7 @@ reading_phrase preConformsOf (E : List ExpectedTable) (db : Database) : "{db}で
 
 reading_phrase nodeAllRefs (nd : Dependency.Node) : "{nd}の SQL の中の参照の全部（作成のクエリと、あれば増分クエリ）" := nd.allRefs
 reading_phrase nodeDeclaredUnsupported (nd : Dependency.Node) : "{nd}の、形式的な意味が未定義の宣言された機能の一覧" := nd.declaredUnsupported
-reading_phrase nodeSqlDigest (nd : Dependency.Node) : "{nd}のコンパイル済みの定義の識別値" := nd.sqlDigest
+reading_phrase nodeSqlDigest (nd : Dependency.Node) : "{nd}の実装の識別値" := nd.sqlDigest
 reading_phrase graphCandidates (g : Dependency.Graph) (ref : String) : "{g}で参照{ref}が指しうる名前の一覧" := g.candidates ref
 reading_phrase closureIdentityOf (g : Dependency.Graph) (S : List String) :
     "{g}の中の{S}の各ノードに、コンパイル済み SQL の識別値を添えた一覧（グラフに無い名前があれば値なし）" := Dependency.closureIdentity g S
@@ -387,27 +387,27 @@ reading_phrase readingSameBranches (r : Adapter.Reading) : "{r}の作成と増�
 reading_phrase readingVersionConfirmed (r : Adapter.Reading) : "{r}のツールの版の確認済みの別" := r.versionConfirmed
 reading_phrase readingConfig (r : Adapter.Reading) : "{r}の実行先から決まる実行設定" := r.config
 reading_noun readInputWord : "シェルが渡す read の入力" := Adapter.ReadInput
-reading_phrase readInputOperation (i : Adapter.ReadInput) : "{i}の操作の語" := i.operation
+reading_phrase readInputOperation (i : Adapter.ReadInput) : "{i}の操作名" := i.operation
 reading_phrase readInputOptions (i : Adapter.ReadInput) : "{i}のオプションの並び" := i.options
 reading_noun answerWord : "操作 read の答え" := Adapter.Answer
-reading_phrase answerOutcome (a : Adapter.Answer) : "{a}の結果" := a.outcome
-reading_phrase answerReport (a : Adapter.Answer) : "{a}の報告" := a.report
+reading_phrase answerOutcome (a : Adapter.Answer) : "{a}の判定結果" := a.outcome
+reading_phrase answerReport (a : Adapter.Answer) : "{a}の読み取り報告" := a.report
 reading_noun readReportWord : "読み取りの報告" := Adapter.ReadReport
 reading_phrase readReportReading (r : Adapter.ReadReport) : "{r}の読み取ったもの" := r.reading
 reading_phrase readReportOrder (r : Adapter.ReadReport) : "{r}の依存の順" := r.order
 reading_phrase readReportProblems (r : Adapter.ReadReport) : "{r}の内容の欠陥" := r.problems
 reading_phrase readReportTarget (r : Adapter.ReadReport) : "{r}の対象についての報告" := r.target
 reading_phrase targetReportName (t : Adapter.TargetReport) : "{t}の対象の名前" := t.name
-reading_phrase targetReportClosure (t : Adapter.TargetReport) : "{t}の依存閉包" := t.closure
+reading_phrase targetReportClosure (t : Adapter.TargetReport) : "{t}の対象の依存閉包" := t.closure
 reading_phrase targetReportSources (t : Adapter.TargetReport) : "{t}の外部の入力" := t.sources
 reading_phrase targetReportUnsupported (t : Adapter.TargetReport) : "{t}の閉包の対応範囲外の項目" := t.unsupported
 reading_phrase targetReportOutside (t : Adapter.TargetReport) : "{t}の閉包外の未解析のノード" := t.outside
 reading_phrase targetReportSame (t : Adapter.TargetReport) : "{t}の閉包の作成と増分が同じSQLのノード" := t.sameBranches
 reading_phrase readAnswerOf (i : Adapter.ReadInput) : "{i}についての操作 read の答え" := Adapter.readAnswer i
 reading_phrase readKindOf (o : Cli.Outcome) : "{o}が操作 read の出しうる種類の結果かどうか" := Adapter.readKind o
-reading_phrase judgeOf (inv : Cli.Invocation) (r : Adapter.Reading) : "{inv}について{r}を判定した結果と対象の報告" := Adapter.judge inv r
+reading_phrase judgeOf (inv : Cli.Invocation) (r : Adapter.Reading) : "{r}に対する{inv}の判定（結果および対象の報告）" := Adapter.judge inv r
 reading_phrase judgeTargetOf (e : Adapter.Content) (same : List String) (t : String) :
-    "{e}の中の対象{t}についての判定と報告（作成と増分が同じSQLのノードは{same}）" := Adapter.judgeTarget e same t
+    "{e}の中の対象{t}の判定（同一SQLのノードの一覧は{same}）" := Adapter.judgeTarget e same t
 
 /-! ## The conversion of the analyzer's answer -/
 
@@ -420,7 +420,7 @@ reading_phrase derivedName (c : Resolved.DerivedColumn) : "{c}の列名" := c.na
 reading_phrase derivedType (c : Resolved.DerivedColumn) : "{c}の値の型" := c.type
 reading_phrase derivedMk (n : String) (t : SqlType) : "名前{n}、型{t}の出力の列" := Resolved.DerivedColumn.mk n t
 reading_phrase stmtSem {U : Type} (env : Env) (q : Resolved.QueryStmt) (db : Resolved.FullDb U) (o : Outcome Sql.Table) :
-    "{o}は、{env}のもとで解析済みの{q}を、全列を持つ{db}に対して実行したときに許される結果である" := q.sem env db o
+    "{o}は、解析済みの文{q}を{env}のもとで全列の{db}に対して実行したときに許される結果である" := q.sem env db o
 reading_phrase scanMayFail {U : Type} (env : Env) (db : Resolved.FullDb U) (sc : Resolved.Scan) (e : SqlError) :
     "走査の木{sc}は、{env}のもとで{db}に対して、エラー{e}で失敗しうる" := Resolved.Scan.MayFail env db sc e
 reading_noun rawStmtWord : "読んだ問い合わせ文" note "型つきモデルの文に、is_value_table が既定値で書かれていたかどうかを加えたもの。" := Resolved.RawStmt
@@ -448,7 +448,7 @@ reading_phrase scanColMk (id : Resolved.ColId) (i : Nat) (n : String) (t : Resol
 reading_phrase scanColId (c : Resolved.ScanCol) : "{c}の識別番号" := c.id
 reading_phrase scanColIndex (c : Resolved.ScanCol) : "{c}の宣言上の位置" := c.index
 reading_phrase scanColName (c : Resolved.ScanCol) : "{c}の列名" := c.name
-reading_phrase scanColType (c : Resolved.ScanCol) : "{c}の型" := c.type
+reading_phrase scanColType (c : Resolved.ScanCol) : "{c}の解析器上の型" := c.type
 reading_phrase tyKnown (t : SqlType) : "値の意味を扱う型{t}" := Resolved.Ty.known t
 reading_phrase tyNoValue (kind : String) : "値の意味論が扱わぬ型（解析器での名前は{kind}）" := Resolved.Ty.noValue kind
 reading_phrase refusalKind (r : Resolved.Refusal) : "{r}の分類（対応範囲外か道具の失敗か）" := r.kind
@@ -481,7 +481,7 @@ reading_noun schemaModeWord : "列のモード" := Schema.Mode
 reading_phrase modeRequired : "REQUIRED" := Schema.Mode.required
 reading_phrase modeNullable : "NULLABLE" := Schema.Mode.nullable
 reading_phrase modeRepeated : "REPEATED" := Schema.Mode.repeated
-reading_noun colTypeWord : "宣言された列の型" := Schema.ColType
+reading_noun colTypeWord : "宣言上の列型" := Schema.ColType
 reading_phrase colTypeStruct (fs : List Schema.Field) : "項目{fs}の STRUCT 型" := Schema.ColType.struct fs
 reading_phrase colTypeOther (name : String) : "知らぬ型名{name}の型" := Schema.ColType.other name
 reading_phrase colTypeRange (elem : Schema.ColType) : "要素の型が{elem}の RANGE 型" := Schema.ColType.range elem
@@ -504,7 +504,7 @@ reading_phrase tableKept (t : Schema.Table) : "{t}のうち値のモデルに残
 reading_noun valueShapeWord : "値の形（NULL、値、STRUCT、配列）" := Schema.Shape
 reading_phrase shapeNull : "NULL の形" := Schema.Shape.null
 reading_phrase shapeStruct (fs : List Schema.Shape) : "項目の値の形が{fs}の STRUCT の形" := Schema.Shape.struct fs
-reading_phrase admitsOf (m : Schema.Mode) (t : Schema.ColType) (v : Schema.Shape) : "モード{m}と型{t}が値の形{v}を許すかどうか"
+reading_phrase admitsOf (m : Schema.Mode) (t : Schema.ColType) (v : Schema.Shape) : "値の形{v}が、モード{m}・型{t}の宣言に許されるかどうか"
   note "REQUIRED は NULL を許さず、REPEATED は配列だけを許し、STRUCT は項目ごとにその宣言が値を許すこと。" := Schema.admits m t v
 reading_phrase nullCauseOf (pm : Schema.Mode) (fs : List Schema.Field) (parent : Schema.Shape) (i : Nat) :
     "モード{pm}の親{parent}（項目の宣言は{fs}）の位置{i}の項目に値が無い理由（無ければ値なし）" := Schema.nullCause pm fs parent i
@@ -550,10 +550,10 @@ reading_phrase nodeOutName (n : Translate.NodeOut) : "{n}のノード名" := n.n
 reading_phrase nodeOutStmt (n : Translate.NodeOut) : "{n}の解決済みの文" := n.stmt
 reading_phrase establishedOf (i : Translate.StepInput) (t : Translate.Translation) : "{i}から渡す{t}について、渡すときに成り立つべきことが全部成り立つ"
   note "意味保存の定理の前提のすべてと、渡す前の検査と、各ノードの文の出どころ。" := Translate.Established i t
-reading_phrase finalExit (f : Translate.Final) : "{f}の終了コード" := f.exit
+reading_phrase finalExit (f : Translate.Final) : "{f}の出す終了コード" := f.exit
 reading_phrase finalStdout (f : Translate.Final) : "{f}の標準出力" := f.stdout
 reading_phrase finalFile (f : Translate.Final) : "{f}の書くファイル" := f.file
-reading_phrase interruptedFinalOf (limits : Cli.Limits) (k : Cli.LimitKind) : "上限{limits}の{k}で止めた実行の終わり" := Translate.interruptedFinal limits k
+reading_phrase interruptedFinalOf (limits : Cli.Limits) (k : Cli.LimitKind) : "{k}が尽きて止めた実行の終わり（上限の一式は{limits}）" := Translate.interruptedFinal limits k
 reading_noun stepOutputWord : "変換の 1 段の答え" := Translate.StepOutput
 reading_phrase stepFinal (o : Translate.StepOutput) (rm : Adapter.Answer → String) : "{o}をシェルが出す形にした実行の終わり（読み取りの答えの文は{rm}で作り、まだ終わらなければ値なし）" := o.final? rm
 reading_noun responseWord : "以前の段の要求への答え" := Translate.Response

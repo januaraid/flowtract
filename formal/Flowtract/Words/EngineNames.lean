@@ -37,7 +37,7 @@ reading_names Flowtract.Sql.conn_sem : "env" => "評価環境", "res" => "結合
 
 /-! ## The model of a pipeline -/
 
-reading_names Flowtract.Pipeline.exactView_read : "env" => "評価環境", "views" => "ビューの定義の並び", "cat" => "テーブルの列の型", "db" => "入力データ", "db'" => "並び順だけ違う入力データ"
+reading_names Flowtract.Pipeline.exactView_read : "env" => "評価環境", "views" => "ビューの定義の並び", "cat" => "テーブルの列の型", "db" => "元の入力データ", "db'" => "並び順だけ違う入力データ"
 reading_names Flowtract.Pipeline.closureSem_asTables : "sem" => "クエリの解釈", "reads" => "読むテーブル名の求め方", "unf" => "絞り込みの除去", "nodes" => "ノードの並び", "target" => "対象テーブル名"
 reading_names Flowtract.Pipeline.withViews_view_failure : "sem" => "クエリの解釈", "reads" => "読むテーブル名の求め方", "unf" => "絞り込みの除去", "av" => "ビューのクエリ", "earlier" => "それより前のビュー", "db" => "入力データ"
 reading_names Flowtract.Pipeline.withViews_unread : "sem" => "クエリの解釈", "reads" => "読むテーブル名の求め方", "unf" => "絞り込みの除去", "av" => "ビューのクエリ", "earlier" => "それより前のビュー"
@@ -84,17 +84,17 @@ reading_names Flowtract.Adapter.read_delivered : "rep" => "読み取りの報告
 
 /-! ## The conversion, the translation, the protocol buffers, the declared schemas -/
 
-reading_names Flowtract.Resolved.derived_types_eq : "schemas" => "入力テーブル宣言", "cs" => "出力の列"
+reading_names Flowtract.Resolved.derived_types_eq : "schemas" => "入力テーブルの宣言一覧", "cs" => "出力の列"
 reading_names Flowtract.Resolved.derived_names_eq : "cs" => "出力の列"
-reading_names Flowtract.Resolved.convert_preserves : "env" => "評価環境", "schemas" => "入力テーブル宣言", "db" => "全列の入力データ"
-reading_names Flowtract.Resolved.unread_irrelevant : "env" => "評価環境", "schemas" => "入力テーブル宣言", "db" => "全列の入力データ", "db'" => "もう一方の全列の入力データ"
+reading_names Flowtract.Resolved.convert_preserves : "env" => "評価環境", "schemas" => "入力テーブルの宣言一覧", "db" => "全列の入力データ"
+reading_names Flowtract.Resolved.unread_irrelevant : "env" => "評価環境", "schemas" => "入力テーブルの宣言一覧", "db" => "全列の入力データ", "db'" => "もう一方の全列の入力データ"
 reading_names Flowtract.Resolved.message_fields_allowed : "allowed" => "許す項目の名前"
 reading_names Flowtract.Resolved.builtinName_of_builtin : "name" => "解析器の関数名", "id" => "シグネチャの番号"
 reading_names Flowtract.Resolved.Examples.chain_sound : "env" => "評価環境", "stamp" => "時刻の列の値"
-reading_names Flowtract.Translate.translate_closure_sound : "env" => "評価環境", "sources" => "入力テーブル宣言", "items" => "変換したノードの並び", "target" => "対象の名前", "it" => "変換したノード", "db" => "全列の入力データ"
-reading_names Flowtract.Translate.translate_dag_sound : "env" => "評価環境", "sources" => "入力テーブル宣言", "items" => "変換したノードの並び", "target" => "対象の名前", "db" => "全列の入力データ"
+reading_names Flowtract.Translate.translate_closure_sound : "env" => "評価環境", "sources" => "入力テーブルの宣言一覧", "items" => "変換したノードの並び", "target" => "対象の名前", "it" => "変換したノード", "db" => "全列の入力データ"
+reading_names Flowtract.Translate.translate_dag_sound : "env" => "評価環境", "sources" => "入力テーブルの宣言一覧", "items" => "変換したノードの並び", "target" => "対象の名前", "db" => "全列の入力データ"
 reading_names Flowtract.Translate.run_translated : "env" => "評価環境", "items" => "変換したノードの並び", "db" => "全列の入力データ"
-reading_names Flowtract.Translate.translate_node_sound : "env" => "評価環境", "schemas" => "入力テーブル宣言", "db" => "全列の入力データ"
+reading_names Flowtract.Translate.translate_node_sound : "env" => "評価環境", "schemas" => "入力テーブルの宣言一覧", "db" => "全列の入力データ"
 reading_names Flowtract.Translate.srcSem_success_typed : "env" => "評価環境", "os" => "出力の列の型"
 reading_names Flowtract.Translate.final_file_only_on_success : "readMessage" => "読み取りの答えの文の作り方"
 reading_names Flowtract.Translate.step_sound : "sha" => "SHA-256の計算", "toFile" => "ファイルへ書くかどうか", "db" => "全列の入力データ"
