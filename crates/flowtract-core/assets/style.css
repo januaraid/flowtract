@@ -378,3 +378,11 @@ ol.plist { column-gap: 2.5rem; }
 ol.plist > li { break-inside: avoid; padding-right: .3rem; }
 /* a long title in the tree stays beside its toggle and shrinks; the marks after it wrap */
 .gt summary > .gtt, .gt .leafs > .gtt { flex: 1 1 14rem; min-width: 0; }
+/* a Japanese text paired by Lean with an English text of a report: the English original on demand */
+.ja p { margin: .2rem 0; }
+.ja details.en > summary { cursor: pointer; color: var(--mute); font-size: .8rem; width: fit-content; }
+.ja details.en[open] > p { border-left: 1px solid var(--rule); padding-left: .7em; }
+ul.tb > li { margin-bottom: .5rem; }
+.puse { font-size: .88rem; margin: .1rem 0 .3rem; }
+.banner { font-weight: 600; margin: 0 0 1rem; }
+.cxreal h5 { margin: .8rem 0 .2rem; }

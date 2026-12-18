@@ -377,18 +377,22 @@ def savedStep (j : Json) (semanticsModules : List String) : IO (Except String An
     -- system of the target (none: the project declares none or several for it); a recorded
     -- result is attached to a present proposition only when its identifications are the
     -- present ones, which are computed from the constants read as `verify` reads them
-    let st ← match x.systems.filter (·.target == d.target) with
+    -- with the states, the class the saved run gave each premise of a proposition (by name and
+    -- identification, in the order of the present premises)
+    let (st, uses) ← match x.systems.filter (·.target == d.target) with
       | [s] => do
         match ← (try pure (Except.ok (← Facts.read x.loaded doc.systems.toName s []))
                  catch e => pure (Except.error (firstLine e))) with
-        | .ok r => pure (Status.statesOf (Status.runKindIn d.content) (Status.recordedIn d.content)
-            (Spec.refOf r.consts) s)
-        | .error e => pure (.incomplete ("the identifications of the present propositions could not be computed (" ++ e ++ "): no state of proof is shown"))
-      | _ => pure (.incomplete "the project declares no requirement system, or more than one, for this target: no state of proof is shown")
+        | .ok r =>
+          let rec' := Status.recordedIn d.content
+          pure (Status.statesOf (Status.runKindIn d.content) rec' (Spec.refOf r.consts) s,
+            Status.premisesUseJson rec' (Spec.refOf r.consts) s)
+        | .error e => pure (.incomplete ("the identifications of the present propositions could not be computed (" ++ e ++ "): no state of proof is shown"), fun _ => .arr [])
+      | _ => pure (.incomplete "the project declares no requirement system, or more than one, for this target: no state of proof is shown", fun _ => .arr [])
     let t : Status.TargetStates :=
       { target := d.target, correspondence := Saved.correspondence d.identities c, states := st }
     computed := computed ++ [t]
-    targets := targets ++ [Status.targetJson name t d.identities c]
+    targets := targets ++ [Status.targetJson name t d.identities c uses]
   let goals ← goalsOf doc x
   let (goalCounts, goalsUnread) := Status.goalsSection doc.goals goals computed
   let status := Adapter.Json.obj [("note", .str Status.note), ("targets", .arr targets),

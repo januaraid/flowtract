@@ -570,6 +570,27 @@ theorem verdictFor_matches (recs : List Recorded) (p : PresentProp) (v : Verdict
     have hx := List.find?_some hf
     exact ⟨x, List.mem_of_find?_eq_some hf, hx, h⟩
 
+/-- **How a saved run classed a stated assumption**, as its report lists it
+(`Report.mkReport`): among the hypotheses of a goal a proof established in that run proved
+(`used`: needing outside confirmation), stated but in the hypotheses of no such proof
+(`unused`; never that it holds), or not determined. Being among the hypotheses of the proved
+goal is not being logically necessary for the proof.
+
+意味: 保存した実行の報告が、明示された前提を分けた分類。この実行で成立した証明が証明した目標の仮定に
+並んでいた（外部で確かめる必要がある）、どの成立した証明の目標の仮定にも並んでいなかった（成り立つと
+示されたわけではない）、確定できない、のどれか。目標の仮定に並ぶことは、証明に論理的に必要なことではない。 -/
+inductive Use where
+  | used
+  | unused
+  | undetermined
+  deriving DecidableEq, Repr
+
+/-- 意味: 分類の名前（報告の項目の名前に対応する）。 -/
+def Use.name : Use → String
+  | .used => "needingOutsideConfirmation"
+  | .unused => "unusedInThisRun"
+  | .undetermined => "undetermined"
+
 /-- **What a saved result records about its requirement system**: the propositions with their
 results, the conditions without a proposition (requirement and label), and the result of
 normal execution with the assumptions it was stated under.
@@ -580,6 +601,8 @@ structure RecordedSystem where
   propositions : List Recorded
   unformalized : List (String × String)
   normal : Option (Verdict × List (String × String))
+  /-- 意味: 報告が前提を分けた 3 つの分類（前提の名前と識別値ごと）。 -/
+  uses : List ((String × String) × Use) := []
   deriving Repr
 
 /-- **Whether the arrangement of a requirement is the recorded one**, as far as the saved
@@ -926,7 +949,58 @@ def recordedIn (content : Json) : RecordedSystem :=
     unformalized := (((content.get? "unformalizedConditions").bind Json.items?).getD []).filterMap
       fun c => do pure (← c.getStr? "requirement", ← c.getStr? "condition")
     normal := (content.get? "normalExecution").bind fun n => do
-      pure (← (n.getStr? "result").bind Verdict.ofName?, ← (n.get? "statedAssumptions").bind refsIn) }
+      pure (← (n.getStr? "result").bind Verdict.ofName?, ← (n.get? "statedAssumptions").bind refsIn)
+    uses := [Use.used, .unused, .undetermined].flatMap fun u =>
+      ((((content.get? "assumptions").bind (·.get? u.name)).bind refsIn).getD []).map (·, u) }
+
+/-- **The class the saved run gave an assumption**, found by its name and its identification
+(digest) together; none when the report lists it in no class.
+
+意味: 保存した実行が前提（名前と識別値の組）を分けた分類。名前と識別値の両方が等しい項目から取る。
+報告のどの分類にも無ければ「なし」。 -/
+def assumptionUse (rec : RecordedSystem) (a : String × String) : Option Use :=
+  (rec.uses.find? (·.1 == a)).map (·.2)
+
+/-- **The premises of a present proposition with the class the saved run gave each**: the common
+assumptions of the system and the individual ones of the proposition, in that order (the order
+in which the catalog lists them with the proposition), each with its present name and the class
+recorded for the same name and identification.
+
+意味: 現在の命題の前提（要件体系の共通の前提、命題の個別の前提の順。カタログが命題と並べる順）ごとの、
+現在の名前と、名前と識別値が同じ前提に保存した実行が与えた分類。 -/
+def premisesUse (rec : RecordedSystem) (ref : Lean.Name → String × String) (s : Spec.System)
+    (p : Spec.Proposition) : List (String × Option Use) :=
+  ((s.commonAssumptions ++ p.assumptions).map ref).map fun a => (a.1, assumptionUse rec a)
+
+/-- 題名: 命題の前提の分類は、現在の前提と同じ順に並び、それぞれ、名前と識別値が現在の前提と等しい記録から取ったものである
+
+**The classes of the premises of a proposition are given in the order of its present premises,
+and each comes from a record of the saved run whose name and identification equal those of
+that premise.** The catalog finds the class of a premise by its position alone.
+
+**命題の前提の分類は、現在の前提（共通の前提、個別の前提）と同じ順に並ぶ。** それぞれの分類は、名前と
+識別値が、その前提の現在の名前と識別値と等しい、保存した実行の記録から取ったものである。
+
+変数:
+* `rec` — 保存した結果の記録
+* `ref` — 名前から識別を求める対応
+* `s` — 現在の要件体系
+* `p` — 命題 -/
+theorem premisesUse_recorded (rec : RecordedSystem) (ref : Lean.Name → String × String)
+    (s : Spec.System) (p : Spec.Proposition) :
+    (premisesUse rec ref s p).map (·.1) = (s.commonAssumptions ++ p.assumptions).map (fun a => (ref a).1) ∧
+      ∀ a ∈ s.commonAssumptions ++ p.assumptions, ∀ u, assumptionUse rec (ref a) = some u →
+        (ref a, u) ∈ rec.uses := by
+  refine ⟨by simp [premisesUse, Function.comp_def], fun a _ u h => ?_⟩
+  unfold assumptionUse at h
+  cases hf : rec.uses.find? (·.1 == ref a) with
+  | none => simp [hf] at h
+  | some x =>
+    simp only [hf, Option.map_some, Option.some.injEq] at h
+    have hx := List.find?_some hf
+    simp only [beq_iff_eq] at hx
+    have hm := List.mem_of_find?_eq_some hf
+    rw [← hx, ← h]; exact hm
 
 /-- 意味: 保存した結果に記録された、実行の終わり方。終了コード（`exit`）と理由のコード（`reason.code`）から。
 読めなければ「分からない終わり方」。 -/
@@ -1110,7 +1184,8 @@ def verdictJson : Option Verdict → Json
 要件の中の位置（1 から数える。`index`）を、命題には、条件の中の位置（`position`）を添える。カタログは
 条件と命題を同じ順に並べる（`requirementState_conditions`）ので、表示はこの位置で状況を引き、名前で照合
 しない。 -/
-def requirementJson (target : String) (normal : Option Verdict) (r : RequirementState) : Json :=
+def requirementJson (target : String) (normal : Option Verdict) (uses : Spec.Proposition → Json)
+    (r : RequirementState) : Json :=
   .obj [("key", strs [target, r.id]), ("status", .str r.state.name),
     ("normalExecution", verdictJson normal),
     ("breakdown", breakdownJson r.breakdown),
@@ -1118,12 +1193,19 @@ def requirementJson (target : String) (normal : Option Verdict) (r : Requirement
       .obj [("condition", .str c.label), ("index", nat (k + 1)), ("status", .str c.state.name),
         ("propositions", .arr (c.propositions.zipIdx.map fun ((p, v), j) =>
           .obj [("id", .str p.id), ("position", nat (j + 1)), ("kind", .str (Verify.kindName p.kind)),
-            ("statement", .str p.statement.toString), ("status", .str v.name)]))]))]
+            ("statement", .str p.statement.toString), ("status", .str v.name),
+            ("assumptions", uses p)]))]))]
 
-/-- 意味: 証明状況のデータ（要件ごとの状況と正常実行の結果）。 -/
-def statesJson (target : String) (st : States) : List Json × Json :=
+/-- 意味: 命題の前提ごとの分類のデータ（`premisesUse`。前提の名前と、分類の名前、分類が無ければ null）。 -/
+def premisesUseJson (rec : RecordedSystem) (ref : Lean.Name → String × String) (s : Spec.System)
+    (p : Spec.Proposition) : Json :=
+  .arr ((premisesUse rec ref s p).map fun (n, u) =>
+    .obj [("name", .str n), ("use", match u with | some u => .str u.name | none => .null)])
+
+/-- 意味: 証明状況のデータ（要件ごとの状況と正常実行の結果）。命題ごとに、前提の分類（`uses`）を添える。 -/
+def statesJson (target : String) (uses : Spec.Proposition → Json) (st : States) : List Json × Json :=
   match st with
-  | .states rs n => (rs.map (requirementJson target n), verdictJson n)
+  | .states rs n => (rs.map (requirementJson target n uses), verdictJson n)
   | _ => ([], .null)
 
 /-- **The state of one target as the catalog carries it**: the states of proof (or why there
@@ -1136,11 +1218,12 @@ and `requirements` is empty, so that no reader of the data takes them for presen
 来歴（対応と、何を比べたかの文）を、別々の項目として持つ。保存した結果が現在の対象と対応するときだけ、
 状況を `requirements` と `normalExecution` に入れる。対応しないときは、保存した実行の記録として `recorded`
 にだけ入れ、`requirements` は空にする。 -/
-def targetJson (file : String) (t : TargetStates) (saved current : Saved.Identities) : Json :=
+def targetJson (file : String) (t : TargetStates) (saved current : Saved.Identities)
+    (uses : Spec.Proposition → Json := fun _ => .arr []) : Json :=
   let kind := match t.states with
     | .abnormal k => k
     | _ => .normal
-  let (rs, n) := statesJson t.target t.states
+  let (rs, n) := statesJson t.target uses t.states
   let present := t.correspondence = .corresponds
   .obj [("target", .str t.target), ("file", .str file),
     ("run", .str kind.name), ("runText", .str kind.text), ("runTextJa", .str kind.textJa),

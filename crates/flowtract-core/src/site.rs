@@ -67,7 +67,7 @@ fn checked(p: &Project) -> Res<(String, Value, Vec<(String, String)>)> {
     }
     out.push(("catalog.json".to_string(), cat.text()));
     let count = |k: &str| Value::n(cat.get(k).map(Value::arr).unwrap_or(&[]).len());
-    let entry = Value::Obj(vec![
+    let mut fields = vec![
         ("id".into(), Value::Str(id.clone())),
         ("title".into(), project.get("title").cloned().unwrap_or(Value::Null)),
         ("about".into(), project.get("about").cloned().unwrap_or(Value::Null)),
@@ -78,7 +78,12 @@ fn checked(p: &Project) -> Res<(String, Value, Vec<(String, String)>)> {
         ("targets".into(), count("targets")),
         ("goals".into(), count("goals")),
         ("digest".into(), Value::Str(hex(&sha256(cat_text.as_bytes())))),
-    ]);
+    ];
+    // catalog data made by hand for looking at the page (scripts/review_projects.py samples) says so; the page shows it
+    if let Some(v) = project.get("displaySample") {
+        fields.push(("displaySample".into(), v.clone()));
+    }
+    let entry = Value::Obj(fields);
     Ok((id, entry, out))
 }
 

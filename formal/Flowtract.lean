@@ -86,6 +86,7 @@ import Flowtract.Verify.Certificate
 import Flowtract.Verify.Counterexample
 import Flowtract.Verify.Run
 import Flowtract.Verify.Render
+import Flowtract.Verify.ReportJa
 import Flowtract.Verify.Saved
 import Flowtract.Verify.Status
 import Flowtract.Verify.UpdateCounterexample

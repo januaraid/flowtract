@@ -28,6 +28,7 @@ Cases (project identifier: what it shows):
   shop-cx          the committed counterexample of the fixture (Shop.CounterexampleTest): a confirmed counterexample
   shop-runerror    `amount_cents + 1` in the SQL: a counterexample to normal execution with its cause
   shop-premises    an assumption stated for R-01 that no proof uses: an assumption unused in this run's proofs
+  shop-common      a common assumption no proof uses, and an assumption of R-01 its proof uses (Shop.CommonReview)
   shop-changed     the result saved for shop compared with the SQL of shop-runerror: needs re-verification, its states
                    shown as the record of the saved object
   shop-stale       the fixture compared with the result saved for shop-cx: needs re-verification
@@ -58,6 +59,7 @@ CASES = {
     "shop-cx": ("dataform", "shop-cx", "ショップの検証例：確認された反例", "Shop.CounterexampleTest", "counterexample", "dataform"),
     "shop-runerror": ("dataform", "shop-runerror", "ショップの検証例：正常実行の反例", None, "runerror", "runerror"),
     "shop-premises": ("dataform", "shop-premises", "ショップの検証例：どの証明も使わなかった前提", "Shop.PremiseReview", "premises", "dataform"),
+    "shop-common": ("dataform", "shop-common", "ショップの検証例：共通の前提と、証明が使った前提", "Shop.CommonReview", "common", "dataform"),
     "shop-changed": ("dataform", "shop-changed", "ショップの検証例：保存の後に SQL が変わった", None, "dataform", "runerror"),
     "shop-stale": ("dataform", "shop-stale", "ショップの検証例：別の対象について保存した結果", None, "counterexample", "dataform"),
     "shop-unconfirmed": ("dataform", "shop-unconfirmed", "ショップの検証例：一致を確認できない保存結果", None, "unconfirmed", None),
@@ -69,6 +71,7 @@ ABOUT = {
     "shop-cx": "保存した検証結果はいまの対象と一致し、わざと満たされない命題 X-01 に確認された反例がある（X-02 は前提を明示した命題）。架空のショップで、実在のデータや業務は無い。",
     "shop-runerror": "SQL の金額を amount_cents + 1 にした例で、保存した検証結果は一致し、正常実行に原因つきの反例がある。架空のショップで、実在のデータや業務は無い。",
     "shop-premises": "R-01 に、どの証明も使わない前提を明示した例で、保存した検証結果は一致する。架空のショップで、実在のデータや業務は無い。",
+    "shop-common": "要件体系の共通の前提（注文のテーブルが在る）をどの証明も使わず、R-01 の命題だけの前提（金額が 0 の注文は無い）を R-01 の証明が使った例で、保存した検証結果は一致する。架空のショップで、実在のデータや業務は無い。",
     "shop-changed": "shop で保存した検証結果を SQL を変えた後の対象と比べた例で、一致しない（再検証が必要）ので、状況は保存時の記録としてだけ示す。架空のショップで、実在のデータや業務は無い。",
     "shop-stale": "別の要件体系（shop-cx）で保存した検証結果を比べた例で、一致しないので状況は示さない。架空のショップで、実在のデータや業務は無い。",
     "shop-unconfirmed": "保存した検証結果をコンパイル済み成果物なしで比べた例で、一致を確認できないので、状況は保存時の記録としてだけ示す。架空のショップで、実在のデータや業務は無い。",
@@ -92,7 +95,7 @@ SAMPLES = {
 }
 ARTIFICIAL = "【表示確認用の人工データ。実際の実行の結果ではない】"
 # which project's result each saved result is made from
-SAVED = {"dataform": "shop", "dbt": "shop-dbt", "counterexample": "shop-cx", "runerror": "shop-runerror", "premises": "shop-premises",
+SAVED = {"dataform": "shop", "dbt": "shop-dbt", "counterexample": "shop-cx", "runerror": "shop-runerror", "premises": "shop-premises", "common": "shop-common",
          "unconfirmed": "shop-unconfirmed", "tree": "shop-tree"}
 
 
@@ -193,6 +196,8 @@ def samples(catalogs, out):
         shutil.copytree(src, target)
         cat = json.loads((target / "catalog.json").read_text(encoding="utf-8"))
         cat["project"]["id"], cat["project"]["title"], cat["project"]["about"] = name, title, about
+        # the list of projects of the page carries this marker, and the page says on its first screen that it is artificial
+        cat["project"]["displaySample"] = True
         for t in cat["status"]["targets"]:
             # as Lean gives a run that did not end normally: no states of proof, the kind of end and its text
             t.update({"run": run, "runText": ARTIFICIAL, "runTextJa": ARTIFICIAL + "終わり方の種類だけを、画面の確認のために書き換えた。",
@@ -203,6 +208,14 @@ def samples(catalogs, out):
         for r in res:
             r["result"].update({"established": False, "exit": 5, "reason": {"code": "evidenceConsistent" if run == "conflictingEvidence" else "artificialSample"},
                                 "message": ARTIFICIAL + r["result"].get("message", "")})
+            if run == "conflictingEvidence":
+                # which evidence conflicted, as a report of such a run lists it: the first proposition gets the reason and,
+                # beside its accepted proof, a confirmed counterexample candidate (both artificial: no run produced them)
+                q = r["result"]["propositions"][0]
+                q.update({"result": "notProved", "reasons": [{"code": "conflictingEvidence", "text": "the evidence for this proposition contradicts itself"}]})
+                q["evidence"] = q["evidence"][:1] + [{"proposition": q["id"], "kind": q["kind"], "proof": ARTIFICIAL + "Shop.Artificial.counterexample_refutes",
+                                                     "role": "counterexampleCandidate", "accepted": None,
+                                                     "counterexample": {"data": ARTIFICIAL + "Shop.Artificial.counterexample", "confirmed": True}}]
         text = json.dumps(res, ensure_ascii=False)
         (target / "results.json").write_text(text, encoding="utf-8", newline="\n")
         cat["parts"] = [[q[0], hashlib.sha256(text.encode("utf-8")).hexdigest(), len(text.encode("utf-8"))] if q[0] == "results.json" else q
@@ -242,12 +255,14 @@ def save(out, dev, model, verify, bundle):
         t.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(d / f, t)
     subprocess.run(["lake", "build"], cwd=d, check=True, stdout=subprocess.DEVNULL)
-    # the generated goals module of the variant with a stated assumption (its proofs are committed by hand)
-    d = Path(out) / "shop-premises"
-    subprocess.run([dev, "instruct", "--verifier", verify, "--generator", model, "--analyzer-bundle", bundle, "--task", "prove", *artifacts(out, "dataform"),
-                    "--project", str(d), "--target", TARGET, "--out", str(d / "Shop" / "PremiseReview"), "--overwrite", "yes"], check=True, stdout=subprocess.DEVNULL)
-    tidy(d / "Shop" / "PremiseReview")
-    shutil.copyfile(d / "Shop" / "PremiseReview" / "Goals.lean", REVIEW / "shop-premises" / "Shop" / "PremiseReview" / "Goals.lean")
+    # the generated goals modules of the variants with stated assumptions (their proofs are committed by hand)
+    for name, sub in (("shop-premises", "PremiseReview"), ("shop-common", "CommonReview")):
+        d = Path(out) / name
+        subprocess.run([dev, "instruct", "--verifier", verify, "--generator", model, "--analyzer-bundle", bundle, "--task", "prove", *artifacts(out, "dataform"),
+                        "--project", str(d), "--target", TARGET, "--out", str(d / "Shop" / sub), "--overwrite", "yes"], check=True, stdout=subprocess.DEVNULL)
+        tidy(d / "Shop" / sub)
+        shutil.copyfile(d / "Shop" / sub / "Goals.lean", REVIEW / name / "Shop" / sub / "Goals.lean")
+        subprocess.run(["lake", "build", f"Shop.{sub}.Proofs"], cwd=d, check=True, stdout=subprocess.DEVNULL)
     for results, name in SAVED.items():
         target = REVIEW / "results" / results
         if target.exists():

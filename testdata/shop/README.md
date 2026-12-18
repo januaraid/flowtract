@@ -325,7 +325,8 @@ with an identifier of its own, the committed counterexample (`Shop.Counterexampl
 variant whose SQL computes `amount_cents + 1` (a counterexample to normal execution; its generated goals module and
 its proofs module are in `review/shop-runerror/`, the Dataform compile result with the replaced SQL is generated and
 not committed), a variant that states for R-01 an assumption that no proof uses (`review/shop-premises/`: its
-requirement system, proofs and generated goals module), and three copies that show a saved result which does not correspond to the present object (the SQL changed
+requirement system, proofs and generated goals module), a variant whose requirement system states a common assumption that
+no proof uses and for R-01 an assumption its proof uses (`review/shop-common/`: likewise), and three copies that show a saved result which does not correspond to the present object (the SQL changed
 after saving, so that its states are shown only as a record; the requirement system changed) and one
 whose correspondence cannot be confirmed. `review/results/<case>/` holds the saved verification results that
 `flowtract verify --save-result` wrote for them (`python scripts/review_projects.py save …`); they are fictional and
