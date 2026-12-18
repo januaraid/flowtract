@@ -70,7 +70,8 @@ reading_phrase postKind : "事後条件" note "成功した実行の結果が満
 reading_phrase successKind : "成功の保証" note "許されるどの実行も成功すること。" := ObligationKind.success
 reading_noun obligationKind : "保証の種別" := ObligationKind
 reading_noun propSpec : "検証対象の命題" note "要件として述べられ、検証の対象になる命題 1 つ。要件 ID、種別、文の識別値、その命題だけに付く前提からなる。" := PropSpec
-reading_phrase propKind (p : PropSpec) : "{p}の種別" := p.kind
+reading_phrase propKind (p : PropSpec) : "{p}の種別"
+  note "命題の種別。事後条件（成功した結果が満たすべきこと）か、成功の保証か。" := p.kind
 reading_phrase propStatement (p : PropSpec) : "{p}の文の識別値" := p.statement
 reading_phrase propId (p : PropSpec) : "{p}の要件ID" := p.id
 reading_phrase propLocal (p : PropSpec) : "{p}の個別の前提" := p.localAssumptions

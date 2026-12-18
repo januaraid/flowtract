@@ -43,7 +43,7 @@ reading_noun vaCondition : "要件の条件"
   note "言葉で書いた条件の文と、それを述べる形式命題の並び。命題が 1 つも無い条件は、形式化されていない条件である。" := Condition
 reading_phrase vaConditionPropositions (c : Condition) : "{c}の形式命題一覧" := c.propositions
 reading_phrase vaRunProposition (s : System) : "{s}の正常実行の命題（作成者の命題が無ければ値なし）"
-  note "Flowtract が加える命題。種類は成功の保証で、前提は要件体系が明示した前提のすべて。文には、最初の命題の文を挙げる。" := s.runProposition
+  note "Flowtract が加える命題。種類は成功の保証で、命題の前提の欄には、共通の前提に無い命題ごとの前提を重複なく並べる（証明目標は、共通の前提と合わせて、要件体系が明示した前提のすべてのもとで立てる）。文には、最初の命題の文を挙げる。" := s.runProposition
 reading_phrase vaRequirementWithoutDisplay (r : Requirement) : "{r}から人に見せる文を取り除いた要件"
   note "要件の題名・目的・説明と、その条件の文と説明を取り除く。識別子、条件の並び、命題は元のまま。" := r.withoutDisplay
 reading_phrase vaSystemDescription (s : System) : "{s}の説明" := s.description
@@ -91,7 +91,7 @@ reading_noun vaRoots : "意味論のダイジェストの出発点の宣言一�
 reading_phrase vaEncList {α : Type} (enc : α → List UInt8) (xs : List α) : "{xs}を、要素の数に続けて各要素を{enc}で符号にして並べたバイト列" := encList enc xs
 reading_phrase vaEncString (s : String) : "{s}を、UTF-8 のバイト数とそのバイト列で符号にしたもの" := encString s
 reading_phrase vaEncEntry (e : Digest × List Digest) : "参照閉包の項目{e}の符号" := encEntry e
-reading_phrase vaClosureMk (rs : List Digest) (es : List (Digest × List Digest)) : "出発点{rs}と項目{es}からなる参照閉包" := Closure.mk rs es
+reading_phrase vaClosureMk (rs : List Digest) (es : List (Digest × List Digest)) : "出発点：{rs}と項目：{es}からなる参照閉包" := Closure.mk rs es
 
 end
 
@@ -109,10 +109,10 @@ reading_phrase vaProductRequirement (d : Assist.Requirement) : "要件の下書�
 reading_noun vaAssistRequirement : "作業で扱う要件"
   note "一つの対象についての要件。仕様の識別情報（対象、本文の識別値、命題の一覧、前提）一つからなる。" := Assist.Requirement
 reading_phrase vaAssistRequirementSpec (d : Assist.Requirement) : "{d}が表す仕様" := d.spec
-reading_phrase vaAssistRequirementMk (s : SpecIdentity) : "仕様{s}からなる要件" := Assist.Requirement.mk s
+reading_phrase vaAssistRequirementMk (s : SpecIdentity) : "仕様：{s}からなる要件" := Assist.Requirement.mk s
 reading_noun vaSubject : "検査の照合先"
   note "成果物を何に照らして検査するか。対象の名前だけ（要件の下書きの検査）か、パイプラインとその現在の仕様を指す検証の依頼。" := Subject
-reading_phrase vaSubjectPipeline (r : Flowtract.Request) : "{r}に照らした検査" := Subject.pipeline r
+reading_phrase vaSubjectPipeline (r : Flowtract.Request) : "{r}が指すパイプラインとその仕様に照らした検査" := Subject.pipeline r
 reading_phrase vaSubjectDraft (t : String) : "{t}を対象とする下書きとしての検査" := Subject.draft t
 reading_phrase vaSpecDigests (s : SpecIdentity) : "{s}を構成する Lean の文の識別値一覧"
   note "命題の文の識別値、続いてすべての前提の識別値。" := specDigests s
@@ -206,17 +206,17 @@ reading_phrase vaContextMessages (c : Context) (p : Product) : "{c}が持つ、{
 
 reading_phrase vaMaterialText (m : Material) : "{m}の本文（手に入らなければ値なし）" := m.text
 reading_phrase vaMaterialDigest (m : Material) : "{m}の識別値" := m.digest
-reading_phrase vaMaterialMk (d : Digest) (t : Option String) : "識別値{d}と本文{t}の組" := Material.mk d t
+reading_phrase vaMaterialMk (d : Digest) (t : Option String) : "識別値：{d}と本文：{t}の組" := Material.mk d t
 reading_phrase vaGoalInputLean (g : GoalInput) : "{g}の Lean の文（無ければ値なし）" := g.lean
 reading_phrase vaGoalInputKey (g : GoalInput) : "{g}が対応する命題の要件IDと種別" := g.key
 reading_phrase vaGoalInputGoal (g : GoalInput) : "{g}の証明目標" := g.goal
 reading_phrase vaGoalInputMk (k : String × ObligationKind) (g : Goal) (l : Option String) :
-    "命題{k}の証明目標{g}と、その Lean の文{l}の組" := GoalInput.mk k g l
+    "命題{k}の証明目標：{g}と、その Lean の文：{l}の組" := GoalInput.mk k g l
 reading_phrase vaNodeInputLean (n : NodeInput) : "{n}の SQL から得た Lean のコード（無ければ値なし）" := n.lean
 reading_phrase vaNodeInputName (n : NodeInput) : "{n}のノード名" := n.name
 reading_phrase vaNodeInputSql (n : NodeInput) : "{n}のコンパイル済み SQL の識別値" := n.sql
 reading_phrase vaNodeInputMk (n : String) (s : Digest) (l : Option String) :
-    "ノード{n}（SQL の識別値{s}）と、その Lean のコード{l}の組" := NodeInput.mk n s l
+    "ノード{n}（SQL の識別値：{s}）と、その Lean のコード：{l}の組" := NodeInput.mk n s l
 
 reading_phrase vaPackageNodes (p : Package) : "{p}のノード一覧（Lean のコードつき）" := p.nodes
 reading_phrase vaPackageTask (p : Package) : "{p}が扱う作業の種類" := p.task
@@ -242,7 +242,7 @@ reading_phrase vaPackageUsableTrue (p : Package) : "{p}は、作業に使える�
 
 reading_noun vaProductSpec : "成果物の出し方" := ProductSpec
 reading_phrase vaProductSpecMk (k : ProductKind) (d : String) (s : List Lean.Name) :
-    "種類{k}、書き出し先{d}、従う構造{s}の成果物の出し方" := ProductSpec.mk k d s
+    "種類：{k}、書き出し先：{d}、従う構造：{s}の成果物の出し方" := ProductSpec.mk k d s
 reading_phrase vaProductSpecKind (x : ProductSpec) : "{x}の成果物の種類" := x.kind
 reading_phrase vaProductSpecDestination (x : ProductSpec) : "{x}の書き出し先" := x.destination
 reading_phrase vaProductSpecSchema (x : ProductSpec) : "{x}の従う構造の名前一覧" := x.schema

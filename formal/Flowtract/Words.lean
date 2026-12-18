@@ -47,7 +47,7 @@ reading_phrase canEnd {U : Type} (c : Ctx) (t : Translation) (db : FullDb U) (o 
 
 /-! ## A verification -/
 
-reading_phrase sameShape (l m : ReqLib) : "{l}は{m}と、条件の中身を除いて同じである"
+reading_phrase sameShape (l m : ReqLib) : "{l}は{m}と、要件の文と前提が述べる性質を除いて同じである"
   note "どの識別値についても、定義の有無、対象テーブル名、列の型、前提が挙げるテーブル名が一致する。" := l.shape = m.shape
 reading_phrase libShape (l : ReqLib) : "{l}の形" note "要件の文の対象テーブル名と列の型、前提が挙げるテーブル名だけを残し、条件の中身を取り除いたもの。" := l.shape
 reading_noun verifyInput : "検証" note "1 回の検証。検証に渡すもの全体で表す。変換結果、要件体系、証拠、Lean が証拠の定理について答えた事実の表など。" := Verify.Input
@@ -75,21 +75,21 @@ reading_phrase inputImpl (i : Verify.Input) : "{i}の実装の識別"
 reading_phrase modelOfTranslation (t : Translation) : "{t}から作る形式モデル"
   note "対象テーブル名、宣言された入力テーブル、変換が渡す依存閉包（テーブルと論理ビュー）からなる。" := Verify.modelOf t
 reading_phrase entryGoal (e : Verify.Entry) : "{e}の目標の識別情報"
-  note "証拠が対応する命題について、検証で求める証明目標の識別。種類、対象テーブル、実装の版、命題の文の識別値、使う前提からなる。対応する命題が無ければ値なし。" := e.goal
+  note "証拠が対応する命題について、検証で求める証明目標の識別。種類、対象テーブル、実装の版、命題の文の識別値、前提（証明なら使う前提、反例なら命題に明示された前提のすべて）からなる。対応する命題が無ければ値なし。" := e.goal
 reading_phrase entryWitnesses (e : Verify.Entry) (as : AssumptionSet) (d : Digest) :
-    "{e}について、{as}が同時に成り立ちうることを示す識別値{d}の定理が、カーネルに受理され認められた公理だけに依ると記録されている"
+    "{e}は反例の証拠ではなく、{as}が同時に成り立ちうることを示す識別値{d}の定理が、カーネルに受理され認められた公理だけに依ると記録されている"
   note "記録とは、検証プログラムが Lean のカーネルに問うて作った事実の表のこと。命題に明示された前提の並びか、証明が使う前提の並びについての定理。" := e.witnesses as d = true
 reading_phrase modelTree (m : Verify.Model) : "{m}の木"
   note "モデルの対象の名前、入力テーブルの宣言、依存閉包のノードとクエリのすべてを、数・文字列・並びだけで書いたもの。検査のプログラムが Lean のカーネルに問うときに使う。" := m.toTree
 reading_phrase certPostWords (T : Verify.Tree) (rd : ReqDef) (as : List AssumptionDef) :
-    "木が{T}であるどの形式モデルについても、前提{as}のもとで{rd}についての事後条件の証明目標が成り立つ"
+    "木が{T}に等しいどのモデルについても（ほかで名前の付いたものと同じとは限らぬ）、前提{as}のもとで{rd}についての事後条件の証明目標が成り立つ"
   note "検査のプログラムがカーネルに問う形の命題。木が同じモデルは 1 つしかないので、モデルの木について述べれば、そのモデルの事後条件の証明目標と同じである。" := Verify.certPost T rd as
 reading_phrase certSuccessWords (T : Verify.Tree) (rd : ReqDef) (as : List AssumptionDef) :
-    "木が{T}であるどの形式モデルについても、前提{as}のもとで{rd}についての成功の保証の証明目標が成り立つ" := Verify.certSuccess T rd as
+    "木が{T}に等しいどのモデルについても（ほかで名前の付いたものと同じとは限らぬ）、前提{as}のもとで{rd}についての成功の保証の証明目標が成り立つ" := Verify.certSuccess T rd as
 reading_phrase certRunWords (T : Verify.Tree) (as : List AssumptionDef) :
-    "木が{T}であるどの形式モデルについても、前提{as}のもとで正常実行の証明目標が成り立つ" := Verify.certRun T as
+    "木が{T}に等しいどのモデルについても（ほかで名前の付いたものと同じとは限らぬ）、前提{as}のもとで正常実行の証明目標が成り立つ" := Verify.certRun T as
 reading_phrase certSatWords (T : Verify.Tree) (as : List AssumptionDef) :
-    "木が{T}であるどの形式モデルについても、その入力テーブルの宣言と前提{as}を同時に満たす入力がある" := Verify.certSat T as
+    "木が{T}に等しいどのモデルについても（ほかで名前の付いたものと同じとは限らぬ）、その入力テーブルの宣言と前提{as}を同時に満たす入力がある" := Verify.certSat T as
 
 /-! ## Work packages for external AI -/
 
@@ -112,7 +112,7 @@ reading_alias generatedPackage (c : Checkers) (x : Context) (w : Work) : "生成
 open Assist in
 reading_phrase packageTarget (p : Package) : "{p}の対象テーブル名" := p.target
 open Assist in
-reading_phrase packageCurrent (p : Package) : "{p}の既存要件" := p.current
+reading_phrase packageCurrent (p : Package) : "{p}の現行の要件（使わぬ作業では値なし）" := p.current
 open Assist in
 reading_phrase packageDefinitions (p : Package) : "{p}の参照用定義一覧" := p.definitions
 open Assist in
@@ -191,15 +191,15 @@ reading_noun resultProved : "証明済みの結果" := Result.proved
 reading_noun resultNotProved : "未証明の結果" := Result.notProved
 reading_phrase precheckOf (c : Checkers) (r : Flowtract.Request) (p : PropSpec) : "{c}で調べた、{r}の{p}の検査を形式化された意味論の中で行えない理由"
   note "行えるときは「値なし」。" := propositionPrecheck c r p
-reading_phrase goalClaim (E : Elab) (g : Goal) : "{g}が{E}のもとで主張すること" := g.denote E
+reading_phrase goalClaim (E : Elab) (g : Goal) : "{g}が{E}のもとで主張することが成り立つ" := g.denote E
 reading_noun invocation : "コマンドの呼び出し"
   note "確認を通った呼び出し。どの操作かと、指定されたオプションと値の並び。" := Cli.Invocation
 
 reading_phrase semanticsOf (I S : Type) : "{I}から{S}への実行の意味"
   note "入力ごとに、どの結果が許されるかを定める関係。1 つの入力に複数の結果が許されることがある。" := Semantics I S
-reading_phrase nodeProgramOf (α : Type) : "ノードの定義（クエリは{α}）"
+reading_phrase nodeProgramOf (α : Type) : "ノードの定義（クエリの型は{α}）"
   note "テーブルを作るクエリと、増分更新のノードなら増分実行の宣言。" := NodeProgram α
-reading_phrase incrementalOf (α : Type) : "増分実行の宣言（クエリは{α}）"
+reading_phrase incrementalOf (α : Type) : "増分実行の宣言（クエリの型は{α}）"
   note "増分クエリ、更新方式、全件更新のクエリと、全件更新を許すかどうか。" := Incremental α
 reading_phrase nodeMeaning {α : Type} (sem : α → Semantics Database Table) (n : String) (P : NodeProgram α) :
     "{sem}でクエリを解釈したときの、名前{n}のノード{P}の実行の意味"
@@ -229,11 +229,12 @@ reading_names Flowtract.Verify.verified_run : U => "対象外の列の値の型"
   user => "使用する前提", as => "使用する前提の定義一覧", a => "前提の参照", "a#2" => "個々の前提", db => "入力データベース",
   "t#2" => "出力テーブル", "t#3" => "出力テーブル", "t#4" => "出力テーブル"
 
-reading_names Flowtract.Verify.established_goals : as => "前提の定義一覧"
+reading_names Flowtract.Verify.established_goals : user => "使用する前提", as => "使用する前提の定義一覧", a => "前提の参照"
 reading_names Flowtract.Verify.postGoal_run : U => "対象外の列の値の型", sha => "ハッシュ関数", toFile => "ファイル出力の指定",
-  as => "前提の定義一覧", db => "入力データベース"
+  as => "前提の定義一覧", a => "個々の前提", db => "入力データベース"
 reading_names Flowtract.Verify.successGoal_run : U => "対象外の列の値の型", sha => "ハッシュ関数", toFile => "ファイル出力の指定",
-  as => "前提の定義一覧", db => "入力データベース"
+  as => "前提の定義一覧", a => "個々の前提", db => "入力データベース"
+reading_names Flowtract.Verify.established_accepted : used => "使用する前提", a => "前提の参照"
 reading_names Flowtract.Verify.certPost_iff : as => "前提の定義一覧"
 reading_names Flowtract.Verify.certSuccess_iff : as => "前提の定義一覧"
 reading_names Flowtract.Verify.certRun_iff : as => "前提の定義一覧"

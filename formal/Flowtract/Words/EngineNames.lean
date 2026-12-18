@@ -37,7 +37,7 @@ reading_names Flowtract.Sql.conn_sem : "env" => "評価環境", "res" => "結合
 
 /-! ## The model of a pipeline -/
 
-reading_names Flowtract.Pipeline.exactView_read : "env" => "評価環境", "views" => "ビューの定義の並び", "cat" => "テーブルの列の型", "db" => "元の入力データ", "db'" => "並び順だけ違う入力データ"
+reading_names Flowtract.Pipeline.exactView_read : "env" => "評価環境", "views" => "ビューの定義の並び", "cat" => "テーブル別の列の型の表", "db" => "元の入力データ", "db'" => "並び順だけ違う入力データ"
 reading_names Flowtract.Pipeline.closureSem_asTables : "sem" => "クエリの解釈", "reads" => "読むテーブル名の求め方", "unf" => "絞り込みの除去", "nodes" => "ノードの並び", "target" => "対象テーブル名"
 reading_names Flowtract.Pipeline.withViews_view_failure : "sem" => "クエリの解釈", "reads" => "読むテーブル名の求め方", "unf" => "絞り込みの除去", "av" => "ビューのクエリ", "earlier" => "それより前のビュー", "db" => "入力データ"
 reading_names Flowtract.Pipeline.withViews_unread : "sem" => "クエリの解釈", "reads" => "読むテーブル名の求め方", "unf" => "絞り込みの除去", "av" => "ビューのクエリ", "earlier" => "それより前のビュー"

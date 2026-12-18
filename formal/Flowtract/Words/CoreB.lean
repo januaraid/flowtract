@@ -8,9 +8,9 @@ open Flowtract Flowtract.Sql Flowtract.Pipeline
 /-! ## Identities, requirement libraries, assumptions (`Flowtract.Identity`, `Flowtract.Obligation`) -/
 
 reading_phrase vdPropSpecMk (i : String) (k : ObligationKind) (s : Digest) (l : AssumptionSet) :
-    "要件ID{i}、種別{k}、文の識別値{s}、個別の前提{l}からなる検証対象の命題" := PropSpec.mk i k s l
+    "要件ID：{i}、種別：{k}、文の識別値：{s}、個別の前提：{l}からなる検証対象の命題" := PropSpec.mk i k s l
 reading_phrase vdSpecMk (t : String) (d : Digest) (ps : List PropSpec) (cs : AssumptionSet) (u : List String) :
-    "対象{t}、本文の識別値{d}、命題{ps}、共通の前提{cs}、形式化されていない条件{u}からなる仕様の識別情報" :=
+    "対象：{t}、本文の識別値：{d}、命題：{ps}、共通の前提：{cs}、形式化されていない条件：{u}からなる仕様の識別情報" :=
   SpecIdentity.mk t d ps cs u
 reading_phrase vdSpecAll (s : SpecIdentity) : "{s}に現れる前提のすべて"
   note "共通の前提と、各命題に付く個別の前提を、この順に並べたもの。" := s.allAssumptions
@@ -19,7 +19,7 @@ reading_phrase vdSpecWellFormed (s : SpecIdentity) : "{s}は整っている"
 reading_phrase vdSpecUnformalized (s : SpecIdentity) : "{s}の未形式化の条件の一覧"
   note "仕様に言葉で書かれ、形式命題の無い条件。報告に並べるだけで、検証はこれを読まない。" := s.unformalized
 reading_phrase vdRequestMk (t : String) (s : SpecIdentity) (i : ImplIdentity) (o : List String) (e : List ProofEvidence) :
-    "対象{t}、仕様{s}、実装{i}、依存閉包の並び{o}、証拠{e}からなる検証の依頼" := Flowtract.Request.mk t s i o e
+    "対象：{t}、仕様：{s}、実装：{i}、依存閉包の並び：{o}、証拠：{e}からなる検証の依頼" := Flowtract.Request.mk t s i o e
 
 reading_phrase vdVersionClosure (v : VersionIdentity) : "{v}の依存閉包の記録"
   note "最終テーブルが依存するノードの名前と、そのコンパイル済み SQL の識別値の組を、依存の順に並べたもの。" := v.closure
@@ -85,7 +85,7 @@ reading_noun vdSatWitnessed : "充足可能と確認された検査結果"
 reading_noun vdSatContradictory : "矛盾が示された検査結果"
   note "前提が同時には成り立たないことの証明が、検査を通った。" := SatResult.contradictory
 reading_noun vdSatUnchecked : "未検査を表す検査結果"
-  note "有効な実例も矛盾の証明も読まれていない。" := SatResult.unchecked
+  note "有効と確認された実例も矛盾の証明も無い（出されていない、検査に通らなかった、または検査を通った証明に添えられていない）。" := SatResult.unchecked
 
 reading_phrase vdClassify (o : Observation) : "{o}から決まる証拠への判定"
   note "検査器が確かめた事実だけから決める（classify）。提出者の自己申告からは決まらない。" := classify o
@@ -119,7 +119,7 @@ reading_phrase vdSatResultOf (c : Checkers) (as : AssumptionSet) (x : SatArtifac
     "{c}で前提{as}について{x}を検査した充足可能性の検査結果"
   note "実例が検査を通れば確認済み、矛盾の証明が検査を通れば矛盾、それ以外は未検査。" := satResult c as x
 reading_phrase vdObserveWith (c : Checkers) (st : AssumptionSet) (g : AssumptionSet → Goal) (d : Goal) (a : Artifact) (sa ua : SatArtifact) :
-    "{c}で、明示された前提{st}と目標の作り方{g}のもとで、申告された目標{d}、提出物{a}、明示された前提についての{sa}、使った前提についての{ua}を検査し直して得た事実"
+    "{c}で、明示された前提：{st}と目標の作り方：{g}のもとで、申告された目標：{d}、提出物：{a}、明示された前提についての{sa}、使った前提についての{ua}を検査し直して得た事実"
   note "証明なら、申告した目標が証明の使う前提から作った目標と一致するか、再検査と監査、明示された前提だけを使うか、2 つの充足可能性の検査結果を記録する。反例なら、明示された前提から作った目標の反例として検査を通るかを記録する。" :=
   observeWith c st g d a sa ua
 reading_phrase vdEvidenceVerdictFor (c : Checkers) (s : SpecIdentity) (v : VersionIdentity) (p : PropSpec) :
@@ -175,7 +175,7 @@ reading_phrase vdSupportedKindValue (g : Dependency.Graph) (n : String) : "{n}�
 reading_phrase vdSupportedKindFor (g : Dependency.Graph) : "{g}について、対応する種類のノードかをノードごとに決める判定" := supportedKind g
 reading_phrase vdReadsDeclared (g : Dependency.Graph) (res : Digest → Option (NodeProgram Query)) (n : String) :
     "{g}のノード{n}について、{res}で解決した定義は依存グラフと合っていると判定される"
-  note "作成のクエリと、別に持つ全件更新のクエリが読むのは宣言された依存先。増分の宣言があるのは種別が incremental のときだけで、増分クエリが読むのは依存先か、グラフが参照を記録している自分自身。キーによる更新にはキーがある。グラフに無いノードは偽、定義を解決できないノードは真。" :=
+  note "作成のクエリと、別に持つ全件更新のクエリが読むのは宣言された依存先。増分の宣言があるのは種別が incremental のとき、かつそのときに限り、増分クエリが読むのは依存先か、グラフが参照を記録している自分自身。キーによる更新にはキーがある。グラフに無いノードは偽、定義を解決できないノードは真。" :=
   readsDeclared g res n = true
 reading_phrase vdReadsDeclaredValue (g : Dependency.Graph) (res : Digest → Option (NodeProgram Query)) (n : String) :
     "{g}のノード{n}の、{res}で解決した定義が依存グラフと合っているかの判定値" := readsDeclared g res n
@@ -183,20 +183,20 @@ reading_phrase vdReadsDeclaredFor (g : Dependency.Graph) (res : Digest → Optio
     "{g}と{res}について、解決した定義が依存グラフと合っているかをノードごとに決める判定" := readsDeclared g res
 
 reading_phrase vdVersionOk (c : Checkers) (t : String) (v : VersionIdentity) (o : List String) :
-    "{v}は、{c}のもとで対象{t}と依存閉包の並び{o}について検査済みで対応範囲内と判定される"
+    "{v}は、{c}のもとで対象：{t}と依存閉包の並び：{o}について検査済みで対応範囲内と判定される"
   note "依存グラフと実行設定が読め、並びが対象の依存閉包で、その識別値が版の記録と一致し、意味論のダイジェストがツールのもので、書き込みが不可分で、方言とエンジンが対応済みで、全ノードが対応する種類で、定義が依存グラフと合っていること。" :=
   versionOk c t v o = true
 reading_phrase vdVersionOkValue (c : Checkers) (t : String) (v : VersionIdentity) (o : List String) :
-    "{c}のもとで、{v}が対象{t}と並び{o}について検査済みで対応範囲内かの判定値" := versionOk c t v o
+    "{c}のもとで、{v}が対象：{t}と並び：{o}について検査済みで対応範囲内かの判定値" := versionOk c t v o
 reading_phrase vdVersionValid (c : Checkers) (t : String) (v : VersionIdentity) (o : List String) :
-    "{v}は、{c}のもとで対象{t}と依存閉包の並び{o}について検査済みで対応範囲内である"
+    "{v}は、{c}のもとで対象：{t}と依存閉包の並び：{o}について検査済みで対応範囲内である"
   note "versionOk が計算する内容を、命題として述べたもの。" := VersionValid c t v o
 reading_phrase vdIdentityOk (c : Checkers) (t : String) (v : VersionIdentity) (o : List String) :
-    "{c}のもとで、{v}の入力は対象{t}と依存閉包の並び{o}について使えると判定される"
+    "{c}のもとで、{v}の入力は対象：{t}と依存閉包の並び：{o}について使えると判定される"
   note "依存グラフと実行設定が読め、並びが対象の依存閉包で、その識別値が版の記録と一致し、各ノードの定義が依存グラフと合っていること。対応範囲内かどうかは含まない。" :=
   identityOk c t v o = true
 reading_phrase vdIdentityOkValue (c : Checkers) (t : String) (v : VersionIdentity) (o : List String) :
-    "{c}のもとで、{v}の入力が対象{t}と並び{o}について使えるかの判定値" := identityOk c t v o
+    "{c}のもとで、{v}の入力が対象：{t}と並び：{o}について使えるかの判定値" := identityOk c t v o
 reading_phrase vdEnvironmentOk (c : Checkers) (v : VersionIdentity) (o : List String) :
     "{c}のもとで、{v}の実行環境は依存閉包の並び{o}について対応範囲内と判定される"
   note "意味論のダイジェストがツールのもので、書き込みが不可分で、方言とエンジンが対応済みで、全ノードが対応する種類であること。依存グラフか実行設定が読めなければ偽。" :=
@@ -279,7 +279,7 @@ reading_noun vdCondImplementation : "実装の版の入力が使えることの�
 reading_noun vdCondEnvironment : "実行環境が対応範囲内であることの条件"
   note "意味論のダイジェスト、不可分な書き込み、SQL の方言、実行エンジン、ノードの種類。" := VerifyCondition.environment
 reading_noun vdCondSupport : "依存閉包の全体が翻訳できることの条件" := VerifyCondition.support
-reading_noun vdCondTypes : "文と前提が対象テーブルと正当な入力に合うことの条件" := VerifyCondition.types
+reading_noun vdCondTypes : "文が対象テーブルに合い、前提が定義されて正当な入力だけを対象にすることの条件" := VerifyCondition.types
 reading_noun vdCondNonempty : "命題が 1 つ以上あることの条件" := VerifyCondition.nonempty
 reading_noun vdCondObligations : "どの命題も証明済みであることの条件"
   note "仕様のどの命題にも証明済みの証拠があり、反証や前提不正の証拠が無いこと。" := VerifyCondition.obligations
@@ -316,9 +316,9 @@ reading_phrase vdAboutOfFor (c : Checkers) (r : Flowtract.Request) :
 
 reading_noun vdUsedAssumption : "受理された証明が使う前提の行" note "前提と、それが対象テーブルに対して何についての前提かの区分。" := UsedAssumption
 reading_phrase vdUsedAssumptionOf (u : UsedAssumption) : "{u}が示す前提" := u.assumption
-reading_phrase vdUsedAssumptionAbout (u : UsedAssumption) : "{u}が示す前提の区分（定義が無ければ値なし）" := u.about
+reading_phrase vdUsedAssumptionAbout (u : UsedAssumption) : "{u}が示す前提が、対象テーブルの何についての前提か（定義が無ければ値なし）" := u.about
 reading_phrase vdUsedAssumptionMk (a : String × Digest) (b : Option AssumptionAbout) :
-    "前提{a}と区分{b}からなる、受理された証明が使う前提の行" := UsedAssumption.mk a b
+    "前提：{a}と、それが対象テーブルの何についての前提か：{b}からなる、受理された証明が使う前提の項目" := UsedAssumption.mk a b
 
 reading_noun vdRunCoverage : "証明が及ぶ実行の範囲"
   note "増分更新の対象テーブルについて、受理された証明が、ある種類の実行（テーブルが無い状態からの実行、またはテーブルが既にある実行）のどこまでに及ぶか。前提の宣言だけから決まる。総合評価ではない。" := RunCoverage
@@ -330,7 +330,7 @@ reading_noun vdCoverageNothing : "何も確立していない範囲"
 reading_noun vdCoverageUndetermined : "確定していない範囲"
   note "受理された証明が使う前提に、定義が得られないものがある。" := RunCoverage.undetermined
 reading_phrase vdCoverageOf (res : Result) (ab : List (Option AssumptionAbout)) :
-    "結果{res}と前提の区分{ab}から決まる、証明が及ぶ範囲" := coverageOf res ab
+    "結果：{res}と前提の区分：{ab}から決まる、証明が及ぶ範囲" := coverageOf res ab
 reading_phrase vdTargetIncremental (c : Checkers) (r : Flowtract.Request) :
     "{c}のもとで、{r}の対象テーブルは増分更新のノードと判定される"
   note "依存閉包の記録で対象の定義を解決し、増分実行の宣言を持つこと。解決できなければ偽。" := targetIncremental c r = true
@@ -345,13 +345,14 @@ reading_phrase vdObligationRowFor (c : Checkers) (r : Flowtract.Request) :
     "{c}で検査した{r}における命題ごとに行を作る対応" := obligationRow c r
 
 reading_noun vdStatementCoverage : "文ごとの確立状況のまとめ"
-  note "増分更新の対象テーブルについて、命題の文と種別の組ごとに、テーブルが無い状態からの実行と、既にある実行のそれぞれについて何かを確立している行を並べたもの。評価ではない。" := StatementCoverage
+  note "増分更新の対象テーブルについて、命題の文と種別の組ごとに、テーブルが無い状態からの実行と、既にある実行のそれぞれについて、範囲が「何も確立していない」でない行（確定していない行を含む）を並べたもの。評価ではない。" := StatementCoverage
 reading_phrase vdCoverageStatement (s : StatementCoverage) : "{s}がまとめる文の識別値" := s.statement
 reading_phrase vdCoverageKind (s : StatementCoverage) : "{s}がまとめる保証の種別" := s.kind
-reading_phrase vdCoverageInitial (s : StatementCoverage) : "{s}のうち、対象テーブルが無い状態からの実行について確立している行" := s.initial
-reading_phrase vdCoverageUpdate (s : StatementCoverage) : "{s}のうち、対象テーブルが既にある実行について確立している行" := s.update
+reading_phrase vdCoverageInitial (s : StatementCoverage) : "{s}のうち、対象テーブルが無い状態からの実行についての範囲が、何も確立せぬ範囲以外である行" := s.initial
+reading_phrase vdCoverageUpdate (s : StatementCoverage) : "{s}のうち、対象テーブルが既にある実行についての範囲が、何も確立せぬ範囲以外である行" := s.update
 reading_phrase vdCoveringRows (rows : List ObligationRow) (st : Digest) (k : ObligationKind) (sel : PreStateCoverage → RunCoverage) :
-    "命題の行{rows}のうち、文{st}と種別{k}を持ち、{sel}が選ぶ実行について何かを確立している行のまとめ" :=
+    "命題の行{rows}のうち、範囲を持ち、文：{st}と種別：{k}を持ち、{sel}が選ぶ種類の実行についての範囲が、何も確立せぬ範囲以外である行のまとめ"
+  note "範囲が確定していない行も含む。範囲を持つのは、対象テーブルが増分更新のノードであるときの行。" :=
   coveringRows rows st k sel
 reading_phrase vdStatementCoverageOf (rows : List ObligationRow) :
     "命題の行{rows}から読み取る、文ごとの確立状況のまとめの一覧" := statementCoverageOf rows
@@ -381,7 +382,7 @@ reading_phrase vdUnmatchedBinding (u : UnmatchedEvidence) : "{u}に記録され�
 reading_phrase vdUnmatchedArtifact (u : UnmatchedEvidence) : "{u}に記録された提出物" := u.artifact
 reading_phrase vdUnmatchedCurrent (u : UnmatchedEvidence) : "{u}の来歴が今回の実行のものかの記録" := u.provenanceCurrent
 reading_phrase vdUnmatchedMk (k : String × ObligationKind) (b : EvidenceBinding) (pc : Bool) (a : Artifact) :
-    "申告{k}、来歴{b}、来歴の一致{pc}、提出物{a}からなる、どの命題にも対応しない証拠の行" := UnmatchedEvidence.mk k b pc a
+    "申告：{k}、来歴：{b}、来歴の一致：{pc}、提出物：{a}からなる、どの命題にも対応しない証拠の行" := UnmatchedEvidence.mk k b pc a
 reading_phrase vdUnmatchedOf (r : Flowtract.Request) : "{r}の証拠のうち、どの命題にも対応しないものの行の一覧" := unmatchedEvidence r
 
 reading_noun vdUnusedReason : "不使用の理由"
@@ -392,7 +393,7 @@ reading_noun vdOtherImplementation : "別の実装の版についての目標と
   note "意味論のダイジェストは同じだが、成果物、依存閉包、実行設定、ソースの版のどれかが違う。" := UnusedReason.otherImplementation
 reading_noun vdOtherGoal : "同じ版の別の目標という理由"
   note "実装の版は同じだが、文、種別、対象テーブル、前提のどれかが違う。" := UnusedReason.otherGoal
-reading_phrase vdMismatchReason (d v : VersionIdentity) : "申告された版{d}と{v}の違いから決まる、使われなかった理由" := mismatchReason d v
+reading_phrase vdMismatchReason (d v : VersionIdentity) : "申告された版：{d}と、{v}の違いから決まる、使われなかった理由" := mismatchReason d v
 reading_phrase vdGoalMismatch (s : SpecIdentity) (v : VersionIdentity) (p : PropSpec) (e : ProofEvidence) :
     "{e}が申告する目標と、{s}と{v}から{p}について生成した目標の違いの理由（違わなければ値なし）"
   note "証明は使った前提から作った目標と、反例は明示された前提から作った目標と比べる。時間切れなどの申告は値なし。" :=
@@ -407,7 +408,7 @@ reading_phrase vdUnusedBinding (u : UnusedEvidence) : "{u}が持つ来歴" := u.
 reading_phrase vdUnusedArtifact (u : UnusedEvidence) : "{u}が持つ提出物" := u.artifact
 reading_phrase vdUnusedCurrent (u : UnusedEvidence) : "{u}の来歴が今回の実行と一致するかの記録" := u.provenanceCurrent
 reading_phrase vdUnusedMk (k : String × ObligationKind) (x : UnusedReason) (g : Goal) (b : EvidenceBinding) (pc : Bool) (a : Artifact) :
-    "命題{k}についての、理由{x}、申告した目標{g}、来歴{b}、来歴の一致{pc}、提出物{a}からなる使われなかった証拠の行" :=
+    "命題{k}についての、理由：{x}、申告した目標：{g}、来歴：{b}、来歴の一致：{pc}、提出物：{a}からなる使われなかった証拠の行" :=
   UnusedEvidence.mk k x g b pc a
 reading_phrase vdUnusedOf (r : Flowtract.Request) : "{r}の証拠のうち、申告した目標が違うために使われなかったものの行の一覧" := unusedEvidence r
 
