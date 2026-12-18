@@ -1684,6 +1684,8 @@
     if (!c.goals.length) w.appendChild(h('p', { class: 'meta' }, 'このプロジェクトには、目的と目標が書かれていない。要件は「要件一覧」にある。'));
     else {
       w.appendChild(h('p', { class: 'meta' }, '目的 › 目標 › 手段 › 要件 › 条件 › 形式命題。つながりは著者が書いたもので、要件が証明されていることは、目標や目的が達成されたことを意味しない。'));
+      // the counts below the goals could not be made (the text is Lean's, Flowtract.Verify.Status.goalsSection)
+      if (P.status && P.status.goalsUnread) w.appendChild(h('p', { class: 'warn' }, P.status.goalsUnread.textJa));
       var stale = (P.status && P.status.targets || []).filter(function (t) { return t.correspondence !== 'corresponds'; });
       if (stale.length) w.appendChild(h('p', { class: 'warn' }, '次の対象の保存した結果はいまの対象と一致しないので、その要件は状態を出さず、目的・目標の数では「状態なし」に入る（印 ⚠）: ',
         stale.map(function (t, i) { return [i ? '、' : '', link(route('p', P.id) + '?t=' + encodeURIComponent(t.target), null, t.target)]; })));

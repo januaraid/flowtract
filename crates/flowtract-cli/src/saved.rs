@@ -84,7 +84,7 @@ pub(crate) fn results(p: &Project, options: &[(String, String)], verifier: &Path
     let read = if values(options, "compiled").is_empty() { Value::Null } else { stable_input_document(options).map_err(Outcome::Input)? };
     let list = |xs: &[String]| Value::Arr(xs.iter().map(|x| Value::s(x)).collect());
     let document = obj(vec![
-        ("schema", Value::s("flowtract-saved-input/3")),
+        ("schema", Value::s("flowtract-saved-input/4")),
         ("options", Value::Arr(options.iter().map(|(k, v)| Value::Arr(vec![Value::s(k), Value::s(v)])).collect())),
         (
             "project",
@@ -96,6 +96,9 @@ pub(crate) fn results(p: &Project, options: &[(String, String)], verifier: &Path
                 ("schemas", p.manifest.schemas.as_deref().map(Value::s).unwrap_or(Value::Null)),
                 // the purposes and goals, over which the states of proof are counted (`Flowtract.Verify.Status`)
                 ("goals", p.manifest.goals.as_deref().map(Value::s).unwrap_or(Value::Null)),
+                // the root modules of the catalog, from which the goals are read when the specification and
+                // the proofs do not declare them (the tree the catalog shows and its counts: one constant)
+                ("roots", list(&p.manifest.roots)),
                 // the source files as they are now, by the rule verify copies them by: compared with the list
                 // the saved result recorded; a text says why there is none
                 (

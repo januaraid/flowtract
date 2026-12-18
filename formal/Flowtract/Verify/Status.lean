@@ -1169,6 +1169,34 @@ def goalsJson (goals : List Catalog.Purpose) (ts : List TargetStates) : Json :=
     .obj [("id", .str g.id), ("requirements", nat refs.length),
       ("breakdown", goalBreakdownJson (goalBreakdown (stateOf (presentKnown ts)) refs))])
 
+/-- **Why the requirements below the goals are not counted by state**, in English and in
+Japanese: the constant of the purposes and goals (`[catalog] goals`) could not be read from the
+compiled modules `docs --results` loaded (`why`). The catalog draws the tree from the same
+constant; the counts are left out, and this text says so, rather than leaving them out silently.
+
+意味: 目的・目標・手段ごとに、下の要件を状況ごとに数えなかった理由（英語と日本語）。目的と目標の定数を、
+読み込んだコンパイル済みのモジュールから読めなかった。数は出さず、出さないことと理由を示す。 -/
+def goalsUnreadText (constant why : String) : String × String :=
+  ("The purposes and goals (" ++ constant ++ ") could not be read from the compiled modules of the project (" ++
+    why ++ "): the requirements below them are not counted by state.",
+   "目的と目標（" ++ constant ++ "）を、プロジェクトのコンパイル済みのモジュールから読めなかった（" ++ why ++
+    "）。その下の要件は、状況ごとに数えていない。")
+
+/-- **The goals of the catalog data and why they are not counted**: the counts by state of the
+purposes and goals read (`goalsJson`), or, when the constant named could not be read, no counts
+and the reason (`goalsUnreadText`). A project that names no constant has no goals and no reason.
+
+意味: カタログのデータに入れる目的・目標の数と、数えなかったときの理由。定数を読めなければ、数は空で、
+理由を添える。 -/
+def goalsSection (constant : Option String) (goals : Except String (List Catalog.Purpose))
+    (ts : List TargetStates) : Json × Json :=
+  match constant, goals with
+  | none, _ => (goalsJson [] ts, .null)
+  | some _, .ok gs => (goalsJson gs ts, .null)
+  | some c, .error why =>
+    let (en, ja) := goalsUnreadText c why
+    (goalsJson [] ts, .obj [("text", .str en), ("textJa", .str ja)])
+
 /-- The note that goes with every state of proof shown. -/
 def note : String :=
   "States of proof come from saved verification results, as they recorded them; reading them verified nothing again. A state is given to a proposition only when the saved result records it with the same identifier, kind, requirement, statement and assumptions as now, and to a requirement only when its propositions and its conditions without a proposition are the ones recorded. Only a saved result whose identifications all equal those of the present object gives present states; the results of any other saved result are shown only as the record of that run. A goal or purpose has no state of its own: only the count of the requirements below it, each once. How a saved run ended (normally, or with invalid input, an unsupported feature, conflicting evidence, an interruption, a failure, wrong use) and whether the result is about the present object are shown apart from the states."

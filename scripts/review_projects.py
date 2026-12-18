@@ -74,11 +74,10 @@ ABOUT = {
     "shop-unconfirmed": "保存した検証結果をコンパイル済み成果物なしで比べた例で、一致を確認できないので、状況は保存時の記録としてだけ示す。架空のショップで、実在のデータや業務は無い。",
     "shop-tree": "目的・目標・手段を書いた例で、保存した検証結果は一致し、目的ツリーにも証明状況が出る。架空のショップで、実在のデータや業務は無い。",
 }
-# lines added to the [catalog] table of a project
+# lines added to the [catalog] table of a project (the module of the purposes, Shop.Tree, is imported by the root module of the
+# catalog only and is not in [verify] specification: `docs --results` counts the requirements below the goals of the tree the
+# catalog shows, wherever its module is named)
 CATALOG_EXTRA = {"shop-tree": ['goals = "Shop.Tree.purposes"']}
-# the specification modules of a project whose [verify] table names more than the fixture: `docs --results` counts the
-# requirements below each goal over the constants of the specification modules, so the module of the purposes is one
-SPECIFICATION = {"shop-tree": 'specification = ["Shop.Requirements", "Shop.Tree"]'}
 # Display samples: artificial catalog data for looking at the page with a failure of processing and with conflicting
 # evidence, which a sound run of the product does not produce on the fixture and which a saved result cannot be made to
 # say (`docs --results` refuses a saved result whose end contradicts its content). Each is a copy of the real catalog of a
@@ -113,9 +112,6 @@ def toml_edit(text, ident, title, ns):
             continue
         if line.startswith("about = ") and ident in ABOUT:
             out.append(f'about = "{ABOUT[ident]}"')
-            continue
-        if line.startswith("specification = ") and ident in SPECIFICATION:
-            out.append(SPECIFICATION[ident])
             continue
         if ns and line.split(" = ")[0] in ("systems", "evidence", "specification", "proofs", "goals"):
             line = line.replace('"Shop.', f'"{ns}.')

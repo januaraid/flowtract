@@ -214,8 +214,9 @@ goals module, the work package as `markedObject`, the instruction text), so a se
 
     flowtract-verify --saved-results
 
-is not part of a verification. It reads one document `flowtract-saved-input/3` — the options
-of `docs` as typed, the configuration of the project, the files of the directory `docs
+is not part of a verification. It reads one document `flowtract-saved-input/4` — the options
+of `docs` as typed, the configuration of the project (with the root modules of the catalog, from
+which the purposes and goals are read when the specification and the proofs do not declare them), the files of the directory `docs
 --results` names, and the hand-over document of `read` if compiled artifacts are named, or
 null — with the search path of the compiled project, and answers `results` (every saved
 result with what it was compared with, `Verifier.SavedResults.savedStep`, and the states of

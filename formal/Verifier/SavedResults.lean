@@ -189,6 +189,10 @@ structure Doc where
   schemas : Option String
   /-- The constant of the purposes and goals (`[catalog] goals`), if the project names one. -/
   goals : Option String
+  /-- The root modules of the catalog (`[catalog] roots`): the modules the catalog draws the
+  purpose tree from, loaded to read the goals when the modules of the specification and of the
+  proofs do not declare them. -/
+  roots : List String
   files : List (String × String)
   read : Option Adapter.ReadInput
   /-- The source files of the project as the shell found them when `docs` ran, or why they
@@ -208,9 +212,9 @@ def sourceFilesIn (j : Json) : Except String (List Saved.SourceFile) := do
 def docIn (j : Json) : Except String Doc := do
   Reader.onlyKeys "the document" ["schema", "options", "project", "files", "read"] j
   let schema ← Reader.strField j "schema"
-  if schema != "flowtract-saved-input/3" then throw ("input document: unknown schema " ++ schema)
+  if schema != "flowtract-saved-input/4" then throw ("input document: unknown schema " ++ schema)
   let p ← Reader.field j "project"
-  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "schemas", "goals", "sources"] p
+  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "schemas", "goals", "roots", "sources"] p
   let strings (k : String) : Except String (List String) := do
     (← Reader.arrField p k).mapM fun
       | .str s => pure s
@@ -226,6 +230,7 @@ def docIn (j : Json) : Except String Doc := do
            | .null => pure none
            | .str s => pure (some s)
            | _ => throw "input document: key goals is neither null nor a string"
+         roots := ← strings "roots"
          files := ← (← Reader.arrField j "files").mapM fun f => do
            Reader.onlyKeys "a file" ["name", "content"] f
            pure (← Reader.strField f "name", ← Reader.strField f "content")
@@ -303,6 +308,22 @@ def current (doc : Doc) (x : Present) (proofs : Except String String) (target : 
   | .toolSemantics => .ok Digest.toolSemantics
   | .analyzer => .ok Saved.analyzerIdentity
 
+/-- **The purposes and goals the states are counted over**: the constant `[catalog] goals`, read
+as the catalog reads it (`Generator.readGoals`), from the modules of the specification and of the
+proofs if they declare it, otherwise from the root modules of the catalog (`[catalog] roots`) and
+the modules of the specification — the modules the catalog draws the purpose tree from, so that
+the tree and its counts come from one constant wherever its module is named. Why it could not be
+read is kept (`Status.goalsSection` shows it); it is never turned into an empty tree silently. -/
+def goalsOf (doc : Doc) (x : Present) : IO (Except String (List Catalog.Purpose)) := do
+  let some g := doc.goals | return .ok []
+  let c := g.toName
+  let env ← if x.loaded.env.contains c then pure (Except.ok x.loaded.env) else
+    try
+      let sysroot ← findSysroot
+      pure (.ok (← Kernel.load sysroot ((doc.roots ++ doc.specification).eraseDups.map String.toName)).env)
+    catch e => pure (.error ("the root modules of the catalog could not be loaded: " ++ firstLine e))
+  return env.bind fun env => (Generator.readGoals env c).map (·.1)
+
 /-- What the mode `--saved-results` answers. -/
 inductive Answer where
   /-- The command line is wrong use of `docs`. -/
@@ -368,14 +389,10 @@ def savedStep (j : Json) (semanticsModules : List String) : IO (Except String An
       { target := d.target, correspondence := Saved.correspondence d.identities c, states := st }
     computed := computed ++ [t]
     targets := targets ++ [Status.targetJson name t d.identities c]
-  -- the goals: read leniently; a constant that cannot be read gives no goal counts
-  let goals : List Catalog.Purpose := match doc.goals with
-    | none => []
-    | some g => match Generator.readGoals x.loaded.env g.toName with
-      | .ok (gs, _) => gs
-      | .error _ => []
+  let goals ← goalsOf doc x
+  let (goalCounts, goalsUnread) := Status.goalsSection doc.goals goals computed
   let status := Adapter.Json.obj [("note", .str Status.note), ("targets", .arr targets),
-    ("goals", Status.goalsJson goals computed)]
+    ("goals", goalCounts), ("goalsUnread", goalsUnread)]
   return .ok (.results (Translate.renderJson (.arr shown)) (Translate.renderJson status))
 
 end Verifier.SavedResults

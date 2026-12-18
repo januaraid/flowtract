@@ -85,6 +85,10 @@
     または `incomplete` があるときは、`requirements` は空である。証明状況、実行の終わり方、来歴の 3 つは、別々の項目であり、混ぜない。
   - `goals`: 目的・目標・手段ごとに、`id`、`requirements`（その目的と子孫が挙げる要件の数。同じ要件は 1 度）と `breakdown`
     （その要件を状況ごとに数えたもの。`noState` は状況の分からない要件）。目的・目標そのものの状況（達成したかどうか）は持たない。
+    目的と目標は、カタログが目的ツリーを描くのと同じ定数（`[catalog] goals`）から読む。`[verify] specification` と `proofs` の
+    モジュールがその定数を宣言していなければ、`[catalog] roots` と `specification` のモジュールを読み込んで読む（`Verifier.SavedResults.goalsOf`）。
+  - `goalsUnread`: その定数を読めなかったとき、数を出さない理由（`text`、`textJa`。`Flowtract.Verify.Status.goalsSection`）。
+    読めたとき、または定数が無いときは `null`。ページは、目的ツリーの見出しの下に日本語の文を出す。数を黙って落とさない。
   - 保存された結果が無くても、命題の無い条件（未形式化）は、索引の要件の条件（`parts` の要素）の `statements`・`propositions` が空で
     あることから分かる。
 - 分割と番号づけは Rust が行う。表示モデルは作り直さず、分けるだけである。
