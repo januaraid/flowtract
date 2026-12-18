@@ -235,7 +235,7 @@ reading_word mul_nat (a b : Nat) : "{a}と{b}の積" := a * b
 reading_word mul_int (a b : Int) : "{a}と{b}の積" := a * b
 reading_word mul_inst {α : Type u} [Mul α] (a b : α) : "{a}と{b}の積（この型に定義された乗算）" := a * b
 reading_word div_nat (a b : Nat) : "{a}を{b}で割った商（切り捨て。割る数が0なら0）" := a / b
-reading_word div_int (a b : Int) : "{a}を{b}で割った商（割る数が0でなければ、余りが0以上になる整数。割る数が0なら0）" := a / b
+reading_word div_int (a b : Int) : "{a}を{b}で割った商（割る数が0でなければ、余りが0以上で割る数の絶対値より小さくなる整数。割る数が0なら0）" := a / b
 reading_word div_inst {α : Type u} [Div α] (a b : α) : "{a}を{b}で割った商（この型に定義された除算）" := a / b
 reading_word mod_nat (a b : Nat) : "{a}を{b}で割った余り（割る数が0なら、割られる数そのもの）" := a % b
 reading_word mod_int (a b : Int) : "{a}を{b}で割った余り（割る数が0でなければ0以上。割る数が0なら、割られる数そのもの）" := a % b
@@ -259,7 +259,8 @@ reading_word beq {α : Type u} [BEq α] [LawfulBEq α] (a b : α) : "〔{a}と{b
 reading_word bne_ {α : Type u} [BEq α] [LawfulBEq α] (a b : α) : "〔{a}と{b}が異なるかどうか〕" := a != b
 reading_word beq_inst {α : Type u} [BEq α] (a b : α) : "〔{a}と{b}が等しいと判定されるかどうか（この型に定義された比較で）〕" := a == b
 reading_word bne_inst {α : Type u} [BEq α] (a b : α) : "〔{a}と{b}が異なると判定されるかどうか（この型に定義された比較で）〕" := a != b
-reading_word beqTrue {α : Type u} [BEq α] (a b : α) : "{a}と{b}は等しいと判定される" := (a == b) = true
+reading_word beqTrue {α : Type u} [BEq α] [LawfulBEq α] (a b : α) : "{a}と{b}は等しいと判定される" := (a == b) = true
+reading_word beqTrue_inst {α : Type u} [BEq α] (a b : α) : "{a}と{b}は等しいと判定される（この型に定義された比較で）" := (a == b) = true
 reading_word decide_ (p : Prop) [Decidable p] : "〔「{p}」かどうか〕" := decide p
 reading_word ite_ {α : Sort u} (c : Prop) [Decidable c] (a b : α) : "〔「{c}」なら{a}、そうでなければ{b}〕" := if c then a else b
 
@@ -280,7 +281,8 @@ reading_word anyTrue {α : Type u} (l : List α) (p : α → Bool) : "{l}の少�
 reading_word allTrue {α : Type u} (l : List α) (p : α → Bool) : "{l}のすべての要素で、{p}の結果が真になる" := l.all p = true
 reading_word contains {α : Type u} [BEq α] [LawfulBEq α] (l : List α) (a : α) : "〔{l}に{a}が含まれるかどうか〕" := l.contains a
 reading_word contains_inst {α : Type u} [BEq α] (l : List α) (a : α) : "〔{l}に、{a}と等しいと判定される要素があるかどうか（この型に定義された比較で）〕" := l.contains a
-reading_word containsTrue {α : Type u} [BEq α] (l : List α) (a : α) : "{l}に{a}が含まれると判定される" := l.contains a = true
+reading_word containsTrue {α : Type u} [BEq α] [LawfulBEq α] (l : List α) (a : α) : "{l}に{a}が含まれると判定される" := l.contains a = true
+reading_word containsTrue_inst {α : Type u} [BEq α] (l : List α) (a : α) : "{l}に、{a}と等しいと判定される要素がある（この型に定義された比較で）" := l.contains a = true
 reading_word nodup {α : Type u} (l : List α) : "{l}には同じ要素が2回以上は現れない" := l.Nodup
 reading_word perm {α : Type u} (a b : List α) : "{a}は{b}の並べ替えである（同じ要素が同じ回数ずつ現れる）" := a.Perm b
 reading_word count {α : Type u} [BEq α] [LawfulBEq α] (a : α) (l : List α) : "{l}の中で{a}が現れる回数" := l.count a

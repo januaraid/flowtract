@@ -26,6 +26,8 @@ structure Node where
   place : Pos
   /-- A phrase (by its name), a constant, or the number of a name of the reading. -/
   ref : String := "null"
+  /-- The text of a token. -/
+  text : String := ""
 
 structure Nodes where
   nodes : Array Node := #[]
@@ -59,7 +61,7 @@ partial def nodesOf (cx : Context) (a : A) (line : Nat) (path : List Nat) (paren
       | .const => name
       | _ => "null"
     if k == .name then s := { s with names := s.names.push (t, me) }
-    return place { parent, line, what := tokKey k, place := p, ref } s
+    return place { parent, line, what := tokKey k, place := p, ref, text := t } s
   | .node r p phrase ks =>
     let ref := match phrase.bind (cx.phrases[·]?) with | some i => toString i | none => "null"
     let mut s := place { parent, line, what := r.id, place := p, ref } s
@@ -296,7 +298,10 @@ def readingJ (cx : Context) (kind : String) (e printed : Expr) (numParams : Nat)
       if n.what == "field" then
         let some f := fieldName n | continue
         let t := jq (f.toString (escape := true))
-        if (env.getProjectionFnInfo? f).isSome && !cx.vocabulary.fieldWords.contains f && !out.contains t then
+        -- by the text shown: the name of the field in Lean, also where a word for it exists
+        -- and was not used
+        let raw := (f.componentsRev.head?.map (·.toString (escape := false))).getD ""
+        if (env.getProjectionFnInfo? f).isSome && n.text == raw && !out.contains t then
           out := out.push t
     return out.toList
   let nodes := ns.nodes.toList.map fun n =>

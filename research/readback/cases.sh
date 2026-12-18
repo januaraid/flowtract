@@ -11,7 +11,8 @@ lake build ReadbackCases
 roots=()
 for m in ReadbackCases ReadbackCases.Contrast ReadbackCases.Env ReadbackCases.Fourth ReadbackCases.Inst \
     ReadbackCases.Notation ReadbackCases.PrivA ReadbackCases.PrivB ReadbackCases.Rb13 ReadbackCases.Third \
-    ReadbackCases.Rev ReadbackCases.RevStd ReadbackCases.RevNoStd; do
+    ReadbackCases.Rev ReadbackCases.RevStd ReadbackCases.RevNoStd \
+    ReadbackCases.Rv2 ReadbackCases.Rv3 ReadbackCases.Rv4 ReadbackCases.Rv5 ReadbackCases.Rv6 ReadbackCases.Rv7; do
   roots+=(--root "$m")
 done
 cd "$root/formal"
