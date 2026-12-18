@@ -1,4 +1,5 @@
 import Generator.Reading.Vocabulary
+import Generator.Reading.Export
 
 /-!
 # From a proposition to the structure of its reading
@@ -78,6 +79,9 @@ structure Config where
   bracket : Std.HashSet Pos := {}
   /-- Definitions whose unwritten arguments are shown, because they cannot be found. -/
   inFull : Std.HashSet Name := {}
+  /-- Numbers that are shown with their type, because the type of a number with this value was
+  not decided by the rest of the text. -/
+  typedNumbers : Std.HashSet Nat := {}
   /-- Short names that are not used. -/
   noAlias : Std.HashSet String := {}
   /-- How many variables each noun would name (from a first pass). -/
@@ -332,25 +336,16 @@ def logical (c : Name) : Bool := [``And, ``Or, ``Not, ``Iff, ``Exists].contains 
 def isPropM (e : Expr) : MetaM Bool := try isProp e catch _ => pure false
 def isProofM (e : Expr) : MetaM Bool := try isProof e catch _ => pure false
 
-/-- Characters that are not drawn or change how others are drawn. -/
-def invisible (c : Char) : Bool :=
-  let v := c.val
-  v < 0x20 || v == 0x7f || (0x80 ≤ v && v < 0xa1) || (0x200b ≤ v && v ≤ 0x200f) ||
-    (0x2028 ≤ v && v ≤ 0x202e) || (0x2060 ≤ v && v ≤ 0x206f) || v == 0xfeff
-
-/-- A part in Lean's notation, with the names the reading uses for the variables. Printed
-with fixed settings and the notations of the Lean distribution only. -/
+/-- A part in Lean's notation, with the names the reading uses for the variables
+(`leanNotation`). The check reads these characters back with Lean's elaborator at their place in
+the rebuilt term (`readLeaf`) and requires the part of the proposition to be what Lean read;
+nothing else the front end records is used. -/
 def leanText (e : Expr) : M (Option String) := do
   let st ← get
   let mut lctx ← getLCtx
   for (id, s) in st.names.toList do
     if lctx.contains id then lctx := lctx.setUserName id (.mkSimple s)
-  let s ← withLCtx lctx (← getLocalInstances) do
-    withOptions (fun o => (o.set `pp.maxSteps (20000 : Nat)).setBool `pp.sanitizeNames false) do
-      return (← ppExpr e).pretty 1000000
-  let s := " ".intercalate ((s.splitOn "\n").map fun l => l.trimAscii.toString)
-  if s.length > 600 || s.any (fun c => c == '‹' || c == '›' || invisible c) then return none
-  return some ("‹" ++ s ++ "›")
+  withLCtx lctx (← getLocalInstances) (leanNotation e)
 
 def leaf (e : Expr) (pos : Pos) (why : String) : M A := do
   let some s ← leanText e | fail why
@@ -463,7 +458,7 @@ partial def application (e : Expr) (pos : Pos) (cfg : Config) : M A := do
     if let .lit (.natVal k) := args[1]! then
       let num := A.tok .num (toString k) pos
       let plain := args[0]!.isConstOf ``Nat || args[0]!.isConstOf ``Int
-      if plain && !cfg.explicit.contains pos then return num
+      if plain && !cfg.explicit.contains pos && !cfg.typedNumbers.contains k then return num
       return ← mk "typed" pos #[← wrap (← phrase args[0]! (pos.push 1)), num]
   if c == ``Char.ofNat && args.size == 1 then
     if let .lit (.natVal k) := args[0]! then
