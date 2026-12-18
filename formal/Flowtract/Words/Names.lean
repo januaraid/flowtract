@@ -45,6 +45,7 @@ reading_names Flowtract.Effects.write_writable : dir => "ディレクトリ", na
 reading_names Flowtract.Examples.Incremental.prestate_proof_coverage : rep => "報告書", "rep'" => "未受理の証明の場合の報告書"
 reading_names Flowtract.Examples.Incremental.stated_prestate_assumption_listed : rep => "報告書"
 reading_names Flowtract.Examples.Incremental.usage_undetermined_without_proof : rep => "報告書"
+reading_names Flowtract.Examples.Incremental.other_semantics_not_counted : alone => "別の意味論の証拠だけの報告書", both => "別の意味論の証拠も含む報告書"
 reading_names Flowtract.Examples.Interface.combination_not_guessed : named => "食い違いのある組合せの呼び出し", other => "一覧外の組合せの呼び出し"
 reading_names Flowtract.Obligations.limits_refines : inv => "コマンドの呼び出し"
 reading_names Flowtract.Obligations.outcome_refines : out => "結果の組み立ての実装"

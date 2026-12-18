@@ -40,7 +40,7 @@ def SigSpec.exactFn (s : SigSpec) (o : Signature) : Option (List Value → Res) 
     | .aggregate _ => none
   else none
 
-/-- 題名: 失敗しない関数の定義は、型の合う引数の値に対して、その関数が計算する値ただ1つを結果として許す
+/-- 題名: 定義が整合し呼び出しのシグネチャを扱うとき、失敗しない関数の定義は、型の合う引数の値に対して、その関数が計算する値ただ1つを結果として許す
 
 On well-typed argument values an exact entry has exactly the result of its function,
 and that result is a value. -/

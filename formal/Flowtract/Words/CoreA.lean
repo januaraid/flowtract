@@ -116,6 +116,9 @@ reading_phrase vcCheckersSemantics (c : Checkers) : "{c}が使う形式意味論
 reading_phrase vcCheckersSpec (c : Checkers) : "{c}の仕様の読取り器"
   note "仕様の本文の識別値と対象テーブル名から、その本文がその対象について述べている内容（命題、共通の前提、形式命題の無い条件）を読む。読めなければ値なし。" := c.spec
 
+reading_phrase vcElabMk (env : Env) (h : env.reg.Consistent) (r : Digest → Option (NodeProgram Query)) (lib : ReqLib) :
+  "評価環境{env}、その関数登録簿の無矛盾性{h}、ノード定義の対応{r}、定義集{lib}からなる、SQL の解釈の定め"
+  note "評価環境の関数登録簿に矛盾が無いことの証明を伴う。証明の中身は読み下しに出さない（どの証明でも同じ値になる）。" := Elab.mk env h r lib
 reading_phrase vcElabEnv (E : Elab) : "{E}が使う SQL の評価環境" := E.env
 reading_phrase vcElabResolve (E : Elab) : "{E}が信頼するノード定義の対応"
   note "ノードのコンパイル済みの定義の識別値から、その定義への、信頼される対応。解決できなければ値なし。" := E.resolve

@@ -1564,7 +1564,7 @@ theorem stepExact_perm (q : Query) (k : Schema) (cat : Catalog) (hk : cat q.sour
   · simp only [stepExact, ha, hb]
     exact hp.filterMap _
 
-/-- 題名: 失敗し得ないクエリのノードが出すどの行も、そのノードの出力の列の型に合う
+/-- 題名: 入力がカタログに適合するなら、失敗し得ないクエリのノードが出すどの行も、そのノードの出力の列の型に合う
 
 The result of an exact node has the node's output schema. -/
 theorem stepExact_schema (q : Query) (k os : Schema) (hq : q.ExactIn env.reg k) (cat : Catalog)
@@ -1606,7 +1606,7 @@ theorem exactDag_run :
       (exactDag_run rest _ hrest _
         (conforms_set n hc (stepExact_schema env hg q k os hq cat hk hos db hc)))
 
-/-- 題名: 結果が厳密に決まる範囲のノードの並びでは、同じとみなせる 2 つの入力に対する実行は、どちらも成功し、同じとみなせる結果になる
+/-- 題名: 結果が厳密に決まる範囲のノードの並びでは、カタログに適合する入力と、それと同じとみなせる入力に対する実行は、どちらも成功し、同じとみなせる結果になる
 
 Every run of an exact DAG from row-order-equal inputs succeeds with
 row-order-equal results. -/
@@ -2391,7 +2391,7 @@ section
 variable (env : Env) (hg : env.reg.Consistent)
 include hg
 
-/-- 題名: 型の付いた、正確に扱える範囲のクエリの成功した結果の行は、型付けで求めた出力の型に合う
+/-- 題名: 入力がカタログに適合するなら、型の付いた、正確に扱える範囲のクエリの成功した結果の行は、型付けで求めた出力の型に合う
 
 補助定理: 型の付いた、正確に扱える範囲のクエリを、カタログに適合する入力で評価して成功した
 結果の行は、型付けが与える出力の列の型の並びに合う。
@@ -3085,7 +3085,7 @@ theorem exactRead_success (env : Env) (hg : env.reg.Consistent) :
       simp only [hread, ↓reduceIte] at ho
       exact exactRead_success env hg earlier a cat os h db hc o ho
 
-/-- 題名: 読むビューも含めて失敗し得ないクエリは、読まれる時点で行の順を除きただ1つの成功の結果を持つ
+/-- 題名: 登録簿が整合しているとき、読むビューも含めて失敗し得ないクエリは、カタログに適合するどの入力でも、読まれる時点で行の順を除きただ1つの成功の結果を持つ
 
 **失敗しない範囲のビューは、読まれる時点で、行の並び順を除いてただ 1 つの結果（成功）を持つ。**
 クエリ `a` と、`a` が読むビューのクエリがすべて失敗しない範囲にあり（`exactOut`）、データベースが
@@ -3225,7 +3225,7 @@ theorem exactOut_of_viewTarget (g : Registry) (typed : Catalog) (target : String
       · exact exactOut_of_viewTarget g typed target vs q rest cat _ hx hall.2 h
     · simp [he] at hx
 
-/-- 題名: 論理ビューだけの閉包でどのビューも失敗し得ないなら、対象のビューは行の順を除きただ1つの成功の結果を持つ
+/-- 題名: 登録簿が整合しているとき、論理ビューだけの閉包でどのビューも失敗し得ず対象がビューなら、カタログに適合するどの入力でも、対象のビューは行の順を除きただ1つの成功の結果を持つ
 
 **論理ビューだけの閉包で、どのビューのクエリも失敗しない範囲にあるとき、対象のビューの意味は、
 行の並び順を除いてただ 1 つの結果（成功）である。** 入力のデータベースがカタログのテーブルをその列の

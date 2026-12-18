@@ -146,7 +146,9 @@ private theorem all_proved_iff (vs : List Verdict) :
     · exact absurd hv hn
     · exact absurd hv hc
 
-/-- **A requirement is proved exactly when it has a proposition, no condition is without a
+/-- 題名: 要件が「証明済み」になるのは、形式命題が 1 つ以上あり、命題の無い条件が無く、すべての命題が証明済みのとき、かつそのときに限る
+
+**A requirement is proved exactly when it has a proposition, no condition is without a
 proposition, and every proposition is proved.** In particular a requirement with a condition
 without a proposition is never shown as proved.
 
@@ -164,7 +166,9 @@ theorem requirementStatus_proved_iff (cs : List (List Verdict)) :
     by_cases h3 : Verdict.notProved ∈ cs.flatten <;> by_cases h4 : ([] : List Verdict) ∈ cs <;>
     simp [h1, h2, h3, h4]
 
-/-- **A requirement is proved with unformalized conditions exactly when it has a proposition,
+/-- 題名: 要件が「証明済み・未形式化あり」になるのは、命題が 1 つ以上あってすべて証明済みで、命題の無い条件があるとき、かつそのときに限る
+
+**A requirement is proved with unformalized conditions exactly when it has a proposition,
 every proposition is proved, and some condition has none.**
 
 **要件が「証明済み・未形式化あり」になるのは、命題が 1 つ以上あってすべて証明済みで、命題の無い条件が
@@ -181,7 +185,9 @@ theorem requirementStatus_provedWithUnformalized_iff (cs : List (List Verdict)) 
     by_cases h3 : Verdict.notProved ∈ cs.flatten <;> by_cases h4 : ([] : List Verdict) ∈ cs <;>
     simp [h1, h2, h3, h4]
 
-/-- **A requirement has a counterexample exactly when one of its propositions has one.**
+/-- 題名: 要件が「反例あり」になるのは、どれかの条件の命題の結果に反例があるとき、かつそのときに限る
+
+**A requirement has a counterexample exactly when one of its propositions has one.**
 
 **要件が「反例あり」になるのは、その条件のどれかの命題に確認済みの反例があるとき、かつそのときに限る。**
 
@@ -194,7 +200,9 @@ theorem requirementStatus_counterexample_iff (cs : List (List Verdict)) :
     by_cases h3 : Verdict.notProved ∈ cs.flatten <;> by_cases h4 : ([] : List Verdict) ∈ cs <;>
     simp [h1, h2, h3, h4]
 
-/-- **A requirement is not proved exactly when none of its propositions has a counterexample
+/-- 題名: 要件が「未証明」になるのは、反例のある命題が無く、未証明の命題があるとき、かつそのときに限る
+
+**A requirement is not proved exactly when none of its propositions has a counterexample
 and one of them is not proved.**
 
 **要件が「未証明」になるのは、反例のある命題が無く、未証明の命題があるとき、かつそのときに限る。**
@@ -209,7 +217,9 @@ theorem requirementStatus_notProved_iff (cs : List (List Verdict)) :
     by_cases h3 : Verdict.notProved ∈ cs.flatten <;> by_cases h4 : ([] : List Verdict) ∈ cs <;>
     simp [h1, h2, h3, h4]
 
-/-- **A requirement is unformalized exactly when none of its conditions has a proposition.**
+/-- 題名: 要件が「未形式化」になるのは、どの条件にも形式命題が無いとき（条件が無いときを含む）、かつそのときに限る
+
+**A requirement is unformalized exactly when none of its conditions has a proposition.**
 
 **要件が「未形式化」になるのは、どの条件にも形式命題が無いとき（条件が無いときを含む）、かつそのときに限る。**
 
@@ -243,7 +253,9 @@ theorem conditionStatus_ne (vs : List Verdict) : conditionStatus vs ≠ .provedW
   by_cases h1 : vs = [] <;> by_cases h2 : Verdict.counterexample ∈ vs <;>
     by_cases h3 : Verdict.notProved ∈ vs <;> simp [h1, h2, h3]
 
-/-- **Every condition is counted once.**
+/-- 題名: 要件の条件を状況ごとに数えた 4 つの数の和は、条件の数に等しい
+
+**Every condition is counted once.**
 
 **条件は、どれもちょうど 1 つの状況として数えられる。** 4 つの数の和は、条件の数である。
 
@@ -323,7 +335,9 @@ private theorem foldl_total (state : Catalog.ItemRef → Option State) (rs : Lis
   | nil => rfl
   | cons r rs ih => simp only [List.foldl_cons, ih, add_total, List.length_cons]; omega
 
-/-- **Every requirement below a goal is counted exactly once**, however often it is listed.
+/-- 題名: 目的・目標・手段の下の要件を状況ごとに数えた数の和は、異なる要件の数に等しい
+
+**Every requirement below a goal is counted exactly once**, however often it is listed.
 
 **目的・目標・手段の下の要件は、何度挙げられていても、ちょうど 1 度数える。** 数の和は、異なる要件の数である。
 
@@ -336,7 +350,9 @@ theorem goalBreakdown_total (state : Catalog.ItemRef → Option State) (refs : L
   rw [foldl_total]
   simp [GoalBreakdown.total]
 
-/-- **Listing a requirement again changes no count.**
+/-- 題名: 並びにすでにある要件をもう一度挙げても、目的ごとの状況の数は変わらない
+
+**Listing a requirement again changes no count.**
 
 **同じ要件をもう一度挙げても、数は変わらない。**
 
@@ -411,6 +427,7 @@ def runKind (exit : Nat) (code : String) : RunKind :=
   else if exit = 5 then .technicalAnomaly
   else .unknownExit
 
+/-- 題名: 保存した実行の終わり方が「通常」になるのは、終了コードが 0 か 1 のとき、かつそのときに限る -/
 theorem runKind_normal_iff (exit : Nat) (code : String) :
     runKind exit code = .normal ↔ exit = 0 ∨ exit = 1 := by
   unfold runKind
@@ -420,7 +437,9 @@ theorem runKind_normal_iff (exit : Nat) (code : String) :
     repeat' split
     all_goals simp
 
-/-- **A kind of end that speaks of exit code 5 is given only for exit code 5.** Wrong use (2)
+/-- 題名: 証拠の矛盾・中断・処理の失敗という終わり方は、終了コードが 5 のときだけ与える
+
+**A kind of end that speaks of exit code 5 is given only for exit code 5.** Wrong use (2)
 and an exit code Flowtract does not give are never shown as a failure of processing.
 
 **終了コード 5 の種類（証拠の矛盾、中断、処理の失敗）は、終了コード 5 のときだけ与える。** 誤用（2）や
@@ -519,7 +538,9 @@ present proposition (`Recorded.matches`); none when no record is.
 def verdictFor (recs : List Recorded) (p : PresentProp) : Option Verdict :=
   (recs.find? (·.matches p)).map (·.result)
 
-/-- **A result is taken only from a record whose identification equals the present one.**
+/-- 題名: 命題に付ける記録された結果は、現在の命題と識別の等しい記録の結果である
+
+**A result is taken only from a record whose identification equals the present one.**
 
 **記録された結果を命題に付けるのは、記録の識別（識別子、種類、要件、文の名前と識別値、前提）が現在の
 命題の識別と等しいときだけである。**
@@ -727,7 +748,9 @@ private theorem mapM_none_of_mem {α β : Type} (f : α → Option β) (l : List
     · simp [h]
     · cases hy : f y <;> simp [ih hm]
 
-/-- **A run that did not end normally gives no state of proof.** Invalid input, an unsupported
+/-- 題名: 保存した実行が通常に終わらなかったなら、要件体系の証明状況は求めず、その終わり方として示す
+
+**A run that did not end normally gives no state of proof.** Invalid input, an unsupported
 feature, conflicting evidence, an interruption and a failure of processing are shown as what
 they are, never as "not proved".
 
@@ -744,7 +767,9 @@ theorem statesOf_anomaly (kind : RunKind) (rec : RecordedSystem) (ref : Lean.Nam
     statesOf kind rec ref s = .abnormal kind := by
   simp [statesOf, h]
 
-/-- **A requirement without a state gives no state for the system.**
+/-- 題名: 状況を求められない要件が要件体系に 1 つでもあれば、要件体系の証明状況は与えない
+
+**A requirement without a state gives no state for the system.**
 
 **状況を求められない要件（形が記録と違う、または記録の合わない命題がある）があれば、要件体系の証明状況は
 求めない。** 記録の合わない命題を、証明済みとも未証明とも数えない。
@@ -766,7 +791,9 @@ theorem statesOf_incomplete (kind : RunKind) (rec : RecordedSystem)
   · rw [mapM_none_of_mem _ _ _ hr h]
     simp
 
-/-- **Every state of proof given for a requirement system rests on records whose
+/-- 題名: 要件体系に与える証明状況は、どれも、形が記録と同じ現在の要件と、識別が現在の命題と等しい記録の結果にもとづく
+
+**Every state of proof given for a requirement system rests on records whose
 identifications equal the present ones.** Each requirement state belongs to a requirement of
 the present system with the recorded arrangement, and each result of a proposition comes from
 a record with the same identifier, kind, requirement, statement (name and digest) and
@@ -898,7 +925,9 @@ def presentKnown (ts : List TargetStates) : List (String × RequirementState) :=
       | _ => []
     else []
 
-/-- **Only a saved result that corresponds to the present object gives present states.**
+/-- 題名: 現在の状況として数える要件の状況は、保存した結果が現在の対象と対応する対象のものだけである
+
+**Only a saved result that corresponds to the present object gives present states.**
 
 **現在の状況として数える要件の状況は、保存した結果が現在の対象と対応する（比べた識別がすべて等しい）対象の
 ものだけである。** 再検証が必要な結果、対応を確認できない結果の状況は、ここに入らない。
@@ -929,7 +958,9 @@ theorem presentKnown_corresponds (ts : List TargetStates) (tg : String) (x : Req
 def stateOf (known : List (String × RequirementState)) (r : Catalog.ItemRef) : Option State :=
   (known.find? fun (t, x) => t == r.target && x.id == r.id).map (·.2.state)
 
-/-- **A goal count never takes a state from a saved result that does not correspond.** A
+/-- 題名: 目的ごとの数で要件に状況があるのは、その対象の保存した結果が現在の対象と対応するときだけである
+
+**A goal count never takes a state from a saved result that does not correspond.** A
 requirement below a goal has a state only when the saved result of its target corresponds to
 the present object; otherwise it is counted as having no state.
 

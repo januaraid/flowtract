@@ -1550,7 +1550,7 @@ theorem row_used_iff (c : Checkers) (r : Request) (p : PropSpec) (u : UsedAssump
   · rintro ⟨ha, hab⟩
     exact ⟨u.assumption, ha, by cases u; simp_all⟩
 
-/-- 題名: 使う前提がどれも「ほかの入力」についてなら、その前提が満たされるかは、対象テーブルの更新前の状態を差し替えても変わらない
+/-- 題名: （検査器が健全なら）使う前提がどれも「ほかの入力」についてなら、その前提が満たされるかは、対象テーブルの更新前の状態を差し替えても変わらない
 
 **対象テーブルの更新前の状態についての前提に依らない証明は、どの更新前の状態にも及ぶ。**
 検査器が健全なとき: 命題の行の「受理された証明が使う前提」がどれも「ほかの入力」についての前提
@@ -1576,7 +1576,7 @@ theorem row_covers_every_prestate (E : Elab) (c : Checkers) (hc : CheckersSound 
   simp only [aboutOf, hc.lib, hd, Option.map_some, Option.some.injEq] at this
   exact this
 
-/-- 題名: 使う前提に「初期状態」の前提があれば、その前提を満たすどの入力にも対象テーブルは無い
+/-- 題名: （検査器が健全なら）使う前提に「初期状態」の前提があれば、その前提を満たすどの入力にも対象テーブルは無い
 
 **「初期状態」の前提に依る証明は、対象テーブルがまだ無い状態からの実行だけについての証明で
 ある。** 検査器が健全なとき: 命題の行の「受理された証明が使う前提」に「初期状態」の前提があれば、
@@ -4611,7 +4611,7 @@ theorem failed_evidenceMatched_iff (c : Checkers) (r : Request) :
   rw [h, ne_eq, unmatched_nil_iff, ← evidenceMatchedOk_iff]
   simp [Report.failed, mkReport, verifyConditions]
 
-/-- 題名: 命題も証拠も無い検証は成功せず、「命題が 1 つ以上ある」が満たされない条件に挙がり、入力が使えれば「成立しない」で終わる
+/-- 題名: 命題も証拠も無い検証は成功せず、「命題が 1 つ以上ある」が満たされない条件に挙がり、入力が使え、対応範囲内で、型の検査に通れば「成立しない」で終わる
 
 **形式命題が一つも無く、証拠も添えられていない検証は、成功では終わらず、成り立たない条件に
 「命題が 1 つ以上ある」が挙がり、「証拠と命題の対応」は挙がらない。** 入力が使え、処理が対応範囲内に

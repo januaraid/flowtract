@@ -615,7 +615,7 @@ theorem usage_undetermined_without_proof :
     rep.assumptionsWith .needsConfirmation = [] ∧ rep.assumptionsWith .unused = [] ∧
     rep.assumptionsWith .undetermined = [("A1", "a1"), aPre, ("A2", "a2")] := by decide
 
-/-- 題名: （例）毎回作り直すテーブルの更新前の状態についての前提は正当な入力の外にあり、検証は成立せず入力が使えない（終了コード 3）で終わる
+/-- 題名: 例: 毎回作り直すテーブルの更新前の状態についての前提は正当な入力の外にあり、検証は成立せず入力が使えない（終了コード 3）で終わる
 
 **An assumption about a table that is not an input of the verification target is
 rejected.** The same specification over the pipeline in which `mart.sales` is an ordinary
@@ -704,7 +704,7 @@ def evOtherSemantics : ProofEvidence :=
       [("A1", "a1")],
     artifact := .proof "π1" [("A1", "a1")], statedSat := .witness "w", usedSat := .witness "w" }
 
-/-- 題名: （例）別の意味論のもとで作った証拠は数えられない（単独なら終了コード 1、現行の証拠と並べば 0 で未使用と挙がる。ツールに無い意味論を名指す依頼は 4）
+/-- 題名: 例: 別の意味論のもとで作った証拠は数えられない（単独なら終了コード 1、現行の証拠と並べば 0 で未使用と挙がる。ツールに無い意味論を名指す依頼は 4）
 
 **Evidence made under another semantics does not count.** The kernel fixture would
 accept the proof `π1` for the goal it declares; it is not used, because that goal carries

@@ -203,7 +203,7 @@ theorem compare_different_iff (a b : Option String) :
         simp_all [compare]
       exact ⟨a, ha, b, hb, he, rfl, rfl⟩
 
-/-- 題名: 保存した結果が「対応する」と判定されるのは、比べる識別がすべて両方にあり等しいとき、かつそのときに限る
+/-- 題名: 保存した結果が「対応する」と判定されるのは、比べる識別がすべて両方にあり、空でなく等しいとき、かつそのときに限る
 
 **A saved result corresponds only if every identification that is compared is present on
 both sides and equal.**
@@ -240,7 +240,7 @@ theorem corresponds_iff (saved current : Identities) :
   rw [key]
   exact forall_congr' fun k => compare_equal_iff _ _
 
-/-- 題名: 「再検証が必要」と判定されるのは、両方にある識別のうち値の違うものがあるとき、かつそのときに限る
+/-- 題名: 「再検証が必要」と判定されるのは、両方にある空でない識別のうち値の違うものがあるとき、かつそのときに限る
 
 **Re-verification is asked for exactly when two identifications that are both present
 differ.**
