@@ -85,7 +85,9 @@ conventions to whatever AI does the work: say what must hold as a sentence, keep
 requirement and conditions apart and match conditions with statements, connect the
 requirement to the written purpose, goal and means, explain definitions and variables,
 write what is meant for people under its role — with a usage scene for each condition
-where one is known (`describeByRole`, `Flowtract.Describe`) —,
+where one is known (`describeByRole`, `Flowtract.Describe`) —, give every formal proposition
+a human title and the definitions it uses their words (`makeReviewable`, with the quality check
+`Flowtract.Reading.Quality`),
 and read the texts against the statements. These are rules of the work, not checks:
 the draft check stays structural (`draftProblems_nil_iff`), no verification reads them, and
 whether they were followed well is listed under `notJudged`.
@@ -561,6 +563,19 @@ inductive Directive where
   not repeated in words: they are derived from the proposition. A scene is not invented:
   without one the field stays empty. -/
   | describeByRole
+  /-- A specification is finished only when a person who cannot read Lean can review it. With
+  the requirement, its conditions, the formal propositions, the premises and the things to
+  confirm outside, the standard products are: a human title for every formal proposition
+  (the paragraph `題名:` of its documentation comment, never stronger than the proposition);
+  words for the definitions the propositions use, written once per definition
+  (`reading_noun`, `reading_phrase`), names for the variables of a declaration
+  (`reading_names`) and templates where a term has arguments; `reading_keep` with a reason
+  for a name that is right as it is. The quality check of the readings that `flowtract docs`
+  writes (`quality.json`, `Flowtract.Reading.Quality`) lists what is still missing, at its
+  requirement, condition and declaration: work through the classes `missing` and `metadata`.
+  The check is not a verification and says nothing about whether a person understands the
+  readings (docs/lean-spec-conventions.md §14). -/
+  | makeReviewable
   /-- Requirements that are not being changed keep their keys, statements and
   assumptions. -/
   | keepUnchangedRequirements
@@ -588,12 +603,12 @@ def commonDirectives : List Directive :=
 def taskDirectives : Task → List Directive
   | .formalize =>
     [.useListedDefinitions, .stayWithinSupport, .writeLean, .askWhenAmbiguous,
-     .stateWhatMustHold, .connectToPurpose, .explainAndCompare, .describeByRole] ++
-      commonDirectives
+     .stateWhatMustHold, .connectToPurpose, .explainAndCompare, .describeByRole,
+     .makeReviewable] ++ commonDirectives
   | .amend =>
     [.useListedDefinitions, .stayWithinSupport, .writeLean, .askWhenAmbiguous,
      .stateWhatMustHold, .connectToPurpose, .explainAndCompare, .describeByRole,
-     .keepUnchangedRequirements] ++ commonDirectives
+     .makeReviewable, .keepUnchangedRequirements] ++ commonDirectives
   | .prove =>
     [.proveGivenGoal, .noProofShortcut, .useListedDefinitions, .stayWithinSupport] ++
       commonDirectives

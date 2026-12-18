@@ -73,6 +73,8 @@ structure Vocabulary where
   nouns : Std.HashMap String Entry := {}
   aliases : Array AliasEntry := #[]
   names : Std.HashMap Name (List (String × String)) := {}
+  /-- Definitions shown by their Lean name on purpose (`reading_keep`), with the reason. -/
+  kept : Std.HashMap Name String := {}
   problems : Array Problem := #[]
   /-- Definition → the name it is shown by where it has no phrase, and back. -/
   shown : Std.HashMap Name String := {}
@@ -169,7 +171,8 @@ def jaRules : Std.HashMap String Rule := Flowtract.Reading.Ja.rules.foldl (fun m
 
 /-- The types of the declarations of words; they are no part of the catalog's content. -/
 def vocabularyTypes : List Name :=
-  [``Flowtract.Reading.Phrase, ``Flowtract.Reading.Alias, ``Flowtract.Reading.VariableNames]
+  [``Flowtract.Reading.Phrase, ``Flowtract.Reading.Alias, ``Flowtract.Reading.VariableNames,
+   ``Flowtract.Reading.Keep]
 
 /-- Whether a declaration gives words (a phrase, a short name, names of variables). -/
 def givesWords (ci : ConstantInfo) : Bool :=
@@ -220,6 +223,14 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
                 v := { v with problems := v.problems.push (bad s!"the name {s} cannot be used; {k} is shown") }
             v := { v with names := v.names.insert t ps }
         | _, _ => v := { v with problems := v.problems.push (bad "the names are not written as literals") }
+      else if h.isConstOf ``Flowtract.Reading.Keep then
+        let value ← whnfR d.value
+        match d.type.appArg!.getAppFn.constName?, ← strLit? value.appArg! with
+        | some t, some r =>
+          if v.kept.contains t then
+            v := { v with problems := v.problems.push (bad s!"{t} is kept twice") }
+          else v := { v with kept := v.kept.insert t r }
+        | _, _ => v := { v with problems := v.problems.push (bad "the reason is not written as a literal") }
   -- words of fields: each stands for one field of its structure
   let mut rest : Array Entry := #[]
   for e in found do
@@ -234,6 +245,14 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
         v := { v with problems := v.problems.push (bad s!"another field of {c.getPrefix} is called {w}") }
       else v := { v with fieldWords := v.fieldWords.insert c e }
   found := rest
+  -- one place for the words of a term: two phrases of a project for the same term are reported
+  -- (both stay; which of them a reading uses depends on the order, so a person has to choose)
+  for e in found do
+    if !e.own then continue
+    let twins := found.filter fun o => o.own && o.name != e.name && o.params == e.params && o.body == e.body
+    if !twins.isEmpty then
+      v := { v with problems := v.problems.push ⟨(privateToUserName e.name).toString,
+        s!"the same term has words in {", ".intercalate (twins.toList.map (·.name.toString))} too: the words of a term are written in one place", true⟩ }
   let lang : Std.HashSet String := Flowtract.Reading.Ja.rules.foldl (fun s r => s.insert (lookKey r)) {}
   let mut groups : Std.HashMap String (Array Entry) := {}
   for e in found do

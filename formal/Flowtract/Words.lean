@@ -62,6 +62,31 @@ reading_phrase outcomeOf (i : Verify.Input) : "{i}の終わり方" := Verify.out
 reading_phrase exitCode (o : Cli.Outcome) : "{o}の終了コード" := Cli.exitCode o
 reading_phrase exitsZero (i : Verify.Input) : "{i}は、終了コード 0（検証の成立）で終わる" := Cli.exitCode (Verify.outcome i) = 0
 
+reading_phrase outcomeWith (i : Verify.Input) (L : ReqLib) : "名前で挙げた定数の定義を{L}としたときの、{i}の終わり方"
+  note "製品の検証は、プロジェクトから読んだ定数の形から作った定義集で判定する（outcome）。定理では、定数の実際の定義を表す任意の定義集で述べる。" := Verify.outcomeWith i L
+reading_phrase exitsZeroWith (i : Verify.Input) (L : ReqLib) : "名前で挙げた定数の定義を{L}としたとき、{i}は終了コード 0（検証の成立）で終わる" := Cli.exitCode (Verify.outcomeWith i L) = 0
+reading_phrase inputModel (i : Verify.Input) : "{i}の形式モデル" note "今回の実行で変換した結果から作った形式モデル。" := i.model
+reading_phrase inputImpl (i : Verify.Input) : "{i}の実装の識別"
+  note "コンパイル済みの成果物、依存閉包、設定、意味論のダイジェストなどから決まる、検証した実装の識別。" := i.impl
+reading_phrase modelOfTranslation (t : Translation) : "{t}から作る形式モデル"
+  note "対象テーブル名、宣言された入力テーブル、変換が渡す依存閉包（テーブルと論理ビュー）からなる。" := Verify.modelOf t
+reading_phrase entryGoal (e : Verify.Entry) : "{e}の目標の識別情報"
+  note "証拠が対応する命題について、検証で求める証明目標の識別。種類、対象テーブル、実装の版、命題の文の識別値、使う前提からなる。対応する命題が無ければ値なし。" := e.goal
+reading_phrase entryWitnesses (e : Verify.Entry) (as : AssumptionSet) (d : Digest) :
+    "{e}について、{as}が同時に成り立ちうることを示す識別値{d}の定理が、カーネルに受理され認められた公理だけに依ると記録されている"
+  note "記録とは、検証プログラムが Lean のカーネルに問うて作った事実の表のこと。命題に明示された前提の並びか、証明が使う前提の並びについての定理。" := e.witnesses as d = true
+reading_phrase modelTree (m : Verify.Model) : "{m}の木"
+  note "モデルの対象の名前、入力テーブルの宣言、依存閉包のノードとクエリのすべてを、数・文字列・並びだけで書いたもの。検査のプログラムが Lean のカーネルに問うときに使う。" := m.toTree
+reading_phrase certPostWords (T : Verify.Tree) (rd : ReqDef) (as : List AssumptionDef) :
+    "木が{T}であるどの形式モデルについても、前提{as}のもとで{rd}についての事後条件の証明目標が成り立つ"
+  note "検査のプログラムがカーネルに問う形の命題。木が同じモデルは 1 つしかないので、モデルの木について述べれば、そのモデルの事後条件の証明目標と同じである。" := Verify.certPost T rd as
+reading_phrase certSuccessWords (T : Verify.Tree) (rd : ReqDef) (as : List AssumptionDef) :
+    "木が{T}であるどの形式モデルについても、前提{as}のもとで{rd}についての成功の保証の証明目標が成り立つ" := Verify.certSuccess T rd as
+reading_phrase certRunWords (T : Verify.Tree) (as : List AssumptionDef) :
+    "木が{T}であるどの形式モデルについても、前提{as}のもとで正常実行の証明目標が成り立つ" := Verify.certRun T as
+reading_phrase certSatWords (T : Verify.Tree) (as : List AssumptionDef) :
+    "木が{T}であるどの形式モデルについても、その入力テーブルの宣言と前提{as}を同時に満たす入力がある" := Verify.certSat T as
+
 /-! ## Work packages for external AI -/
 
 open Assist in
@@ -199,5 +224,15 @@ reading_names Flowtract.Assist.formalize_package : target => "指定された対
 reading_names Flowtract.Verify.verified_run : U => "対象外の列の値の型", sha => "ハッシュ関数", toFile => "ファイル出力の指定",
   user => "使用する前提", as => "使用する前提の定義一覧", a => "前提の参照", "a#2" => "個々の前提", db => "入力データベース",
   "t#2" => "出力テーブル", "t#3" => "出力テーブル", "t#4" => "出力テーブル"
+
+reading_names Flowtract.Verify.established_goals : as => "前提の定義一覧"
+reading_names Flowtract.Verify.postGoal_run : U => "対象外の列の値の型", sha => "ハッシュ関数", toFile => "ファイル出力の指定",
+  as => "前提の定義一覧", db => "入力データベース"
+reading_names Flowtract.Verify.successGoal_run : U => "対象外の列の値の型", sha => "ハッシュ関数", toFile => "ファイル出力の指定",
+  as => "前提の定義一覧", db => "入力データベース"
+reading_names Flowtract.Verify.certPost_iff : as => "前提の定義一覧"
+reading_names Flowtract.Verify.certSuccess_iff : as => "前提の定義一覧"
+reading_names Flowtract.Verify.certRun_iff : as => "前提の定義一覧"
+reading_names Flowtract.Verify.certSat_iff : as => "前提の定義一覧"
 
 end Flowtract.Words
