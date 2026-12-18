@@ -5,7 +5,7 @@
 責任範囲と要件体系は `docs/requirements.md`、要件の正本は Lean の形式仕様（`formal/Flowtract`）、要件体系についての未解決事項は
 `docs/requirement-restructuring.md`、承認の記録は `docs/approvals.md` である。これまでの段階の進捗記録は Git の履歴にある。
 
-**現在の位置（2026-12-19。記述の対象は `main` の `cf9c14d`）: E5-C2 の実装者の作業は、最後の検査、公開、完了報告を残すところまで進んだ。E5-C2 で書いたものは、何も承認されていない。完了したかどうか、レビューに合格したかどうかは、オーナーの判断である。** 行ったことは 3.22 節〜3.24 節、検査と計測は 3.25 節（最後の検査の結果は未記入）、独立レビューは `docs/formal-review.md` 1 章の R35〜R53、オーナーの判断が要る事項は 6 章の C2-1〜C2-18。E6 以降には着手していない。新しいバイナリーは公開していない。
+**現在の位置（2026-12-19。記述の対象は `main` の `cf9c14d`）: E5-C2 の実装者の作業は、最後の検査、公開、完了報告を残すところまで進んだ。E5-C2 で書いたものは、何も承認されていない。完了したかどうか、レビューに合格したかどうかは、オーナーの判断である。** 行ったことは 3.22 節〜3.24 節、検査と計測は 3.25 節（開発機での最後の検査は `bfe9772` で記入した。WSL2、Mac、GitHub Actions の 3 つの OS と公開のページは、記入していない）、独立レビューは `docs/formal-review.md` 1 章の R35〜R53、オーナーの判断が要る事項は 6 章の C2-1〜C2-18。E6 以降には着手していない。新しいバイナリーは公開していない。
 
 **現在の位置（2026-12-18。13 回目の指示）: オーナーは、E5-C1 の完了報告、独立レビューの結果、公開した試作のページ、判断事項 Q1〜Q10 を確認し、E5-C1 の基本設計と実施内容を承認して、E5-C2（ビューワー全体への展開と、検証結果の統合）を指示した（オーナーの決定、2026-12-18、13 回目の指示、対象 `bddecfe`）。作業を始めたところで、E5-C2 で書くものは何も承認されていない。** 承認の正確な範囲（意味しないこと 6 つ）と決定の内容は 5.1 節の「13 回目の指示」、作業の範囲・完了の条件・レビューの対象・完了報告の項目は 5.7 節、Q1〜Q10 への決定は 6 章の末尾（C1-1〜C1-10）にある。E6 以降には着手しない。E5-C1 の実装者の作業の最終の状態は `bddecfe` である（実装者の記録。承認ではない）: 試作のページは `029b092` で `main` に入り、`/prototype-e5c1/` に公開した。R34 の主要な指摘への対応は再レビュー（R-page2: 重大 0、主要 0、軽微 1、注記 5）を受け、その軽微な指摘 1 件と注記 2 件への対応 `1cf4a60` は再レビューを受けていない。E4.5 から壊れていて実行されていなかった `scripts/check_translate_corpus.py` を `9498ba9` で直し、506 検査が通った。`029b092` のあとに変えたのは `scripts/check_verify.py` だけである。`bddecfe` について、手動で起動した「Product checks」は、Windows x86_64、Linux x86_64、macOS arm64 の 1 回の実行で、`agreement` と Linux での `check_verify_mathlib.py` を含めて、どのジョブも成功した。Mac の実機では `029b092` で、Lean のビルド、`verify.sh commit`、cargo のビルドと試験、検査のスクリプトが 0 で終わった（有限回の実行で、証明ではない）。完了報告は Git の外に置いた。次の段落は、`c1ea670` の時点の記録である。
 
@@ -781,7 +781,7 @@ E3 の時点で、証明していないこと、行っていないこと、信�
 
 **読み下しが出なくなったもの（範囲を狭めた。照合を厳しくしたため。`939e230`、`e66bc25`）**: Flowtract 自身の定義 3 個（`Describe.Doc.malformedVariables`、`Describe.Doc.sections`、`Resolved.scopeFault?`）は full から none に、組み立てた命題（`research/readback`）のうち 10 個は part から none になった（`docs/readback-design.md` 14 章）。理由: `fun` と `let` の束縛の型を項として比べ、原文の部分を Lean に読ませて照合するようにしたため。効果: これらは Lean の原文で示される。示された読み下しは、どれも照合を通ったものである。
 
-**読み下しを作らない定義を挙げるようにした（`35a74c9`）**: 値の項の大きさが生成器の読む上限（`Generator.Readings.readSizeLimit`、400）を超える定義は、前から読み下しを作らず、黙ってカタログの数から落ちていた。いまは品質検査が `not-read` として理由つきで挙げる。数は、Flowtract 自身の形式仕様の全体で 451 件、そのうちカタログに載る宣言で 159 件だった（作業の記録。最後の状態の数は最後の検査で埋める）。E5-C1 の完了報告と 3.20 節の「読み下せた範囲」の数は、これらを含まない（6 章の C2-14）。
+**読み下しを作らない定義を挙げるようにした（`35a74c9`）**: 値の項の大きさが生成器の読む上限（`Generator.Readings.readSizeLimit`、400）を超える定義は、前から読み下しを作らず、黙ってカタログの数から落ちていた。いまは品質検査が `not-read` として理由つきで挙げる。数は、Flowtract 自身の形式仕様の全体で 451 件、そのうちカタログに載る宣言で 159 件だった（作業の記録）。最後の検査（`bfe9772`、1 台の Windows 機での 1 回の生成）では、全体で 454 件（開発用の `flowtract-readings --root Flowtract --all`）、カタログに載る宣言で 162 件（`quality.txt` の「読み下しを作らなかった宣言」）である。E5-C1 の完了報告と 3.20 節の「読み下せた範囲」の数は、これらを含まない（6 章の C2-14）。
 
 **誤用にしたもの（`43223ce`）**: `docs --results` に `--framework` だけを付け、`--dialect`・`--engine`・`--compiled` を付けない呼び出しは、それまで `--framework` を黙って無視して受け付けていた。いまは誤用（2）である（R52 の N4）。
 
@@ -807,7 +807,7 @@ E3 の時点で、証明していないこと、行っていないこと、信�
 
 **Q8**（`9d474e0`、`b36e200`）: 形式仕様だけ（製品の経路は無い）。増分更新の反例が、更新の前の対象のテーブルの状態、今回の入力、実行の経路、更新の後の状態、違反した箇所を分けて持つ定義（`Verify.Update`。`domain_eq` は、証明目標が語る入力と反例が示せる入力が、前提を表す述語について同じであることの「かつそのときに限る」。前提の述語は抽象で、`InputRow` や `PreConforms` にはまだ結び付けていない）。STRUCT の中の REQUIRED を、親が NULL であることと区別する定義（`Schema.Nested`。入れ子 1 段）。REQ-08 と REQ-11 に条件を 1 つずつ加えた。計画は 5.3 節（`e7dfa25`）。
 
-**形式命題ごとの題名**（`af74004` ほか）: 宣言のドキュメントコメントの先頭の `題名:` の段落を、カタログが命題の見出しにし、Lean の名前を添える。題名の変更は差分に出る（`textChanges` の `title`、`declKinds` の `title`）。検証器は読まない。Flowtract 自身の題名を、命題ごとに書き（`d7771b0`、`8eef9b7`、`619a360` ほか）、独立レビュー（R40〜R43）の指摘で、仮定を落とした題名を直した（`3be92f7` は、題名を持つ定理 817 件とサンプル・testdata の 19 件の全体を見直した）。題名の数: 品質検査では、条件に挙がる命題 533 件と、要件に挙がるすべての命題 819 件のどれにも題名がある（W6 の作業ブランチでの 1 回の生成。最後の状態の数は最後の検査で埋める）。
+**形式命題ごとの題名**（`af74004` ほか）: 宣言のドキュメントコメントの先頭の `題名:` の段落を、カタログが命題の見出しにし、Lean の名前を添える。題名の変更は差分に出る（`textChanges` の `title`、`declKinds` の `title`）。検証器は読まない。Flowtract 自身の題名を、命題ごとに書き（`d7771b0`、`8eef9b7`、`619a360` ほか）、独立レビュー（R40〜R43）の指摘で、仮定を落とした題名を直した（`3be92f7` は、題名を持つ定理 817 件とサンプル・testdata の 19 件の全体を見直した）。題名の数: 品質検査では、条件に挙がる命題 533 件と、要件に挙がるすべての命題 819 件のどれにも題名がある（W6 の作業ブランチでの 1 回の生成。最後の検査の `bfe9772` での生成でも同じ数で、どれにも題名がある。サンプルと shop の写しも、条件に挙がる命題のすべてに題名がある）。題名があることは、題名が命題を正しく述べることを意味しない。
 
 **人間向けの語彙**（`e731d86`、`01039dd`、`991c259`、`96b1f16`、`064bdf0`、`38692fb`、R2a `55df126`、R2b `acc4172`、G2 `10d16a9`、VX・VX2・VX3、VN `fdc5493`）: 定義ごとの言葉（`reading_noun`、`reading_phrase`）、命題ごとの変数の名前（`reading_names`）、原語のまま見せるもの（`reading_keep`）を、`formal/Flowtract/Words/` と `samples/sales/Sales/Words.lean` に書いた。生成器の側では、同じ名前の束縛のそれぞれに名前を付け、同じ語が続く読み下しをかぎ括弧で区切る（G2）。同じ名前・同じ型の前の変数から引き継いだ名前は、作者の確認が要るもの（`confirm`）として品質検査に挙がる（R45 の G-1 への対応）。
 
@@ -831,14 +831,14 @@ E3 の時点で、証明していないこと、行っていないこと、信�
 2. 生成器の前段と後段、原文の部分を読む環境を作るプログラム、項の写し、問いの場所まで 2 つの項をたどるプログラムは、証明していない（信頼。`Obligations.readingDuties`）。画面の描き方は義務 `OBL-READ-001` のままである。書かれない引数とインスタンスは、Lean の判断（定義上の等しさ）で比べる。
 3. 読み下しの文と、読み下しが出るかどうかは、カタログに含まれる宣言と語彙に依る（R37 の m-3）。
 4. 題名の約 120 件、語彙の項目の約 1,700 件は、どの独立レビューも読んでいない。説明の条件 58 件は、対応の担当だけが読んだ（`docs/formal-review.md` 1 章）。
-5. 報告の定型文の日本語の訳（59 組）が英語と同じことを言うことは、証明していない。独立レビュー R53（59 組をすべて読んだ）は、critical 0、major 0、minor 4（英語より強い訳 2 件、否定の作用の範囲、仮定から離れて断定に読める文）で、対応はこの記録の時点では無い。
+5. 報告の定型文の日本語の訳（59 組）が英語と同じことを言うことは、証明していない。独立レビュー R53（59 組をすべて読んだ）は、critical 0、major 0、minor 4（英語より強い訳 2 件、否定の作用の範囲、仮定から離れて断定に読める文）で、`bfe9772` で 4 件とも訳を直した（再レビューは受けていない）。
 6. Q8 の定義（増分更新の反例、STRUCT の中の REQUIRED）には、製品の経路が無い。増分更新のノードを含む閉包は、引き続き断る。
 7. 保存した結果の照合は E5-C1 の範囲のまま（13 回目の指示で承認された範囲）。題名だけを変えても「再検証が必要」になる（安全側。C2-11）。手で書き直してハッシュを付け直した文書は、命題ごとのダイジェストを空にしても「一致」になりうる（R39 の注記。状況は示さない）。
 8. 技術的な処理の失敗と食い違う証拠の表示は、人工データでだけ確かめた（製品の経路では作れない）。
 9. 配布: Microsoft の C ランタイムと GMP の問いは、技術的な調査では決まらない（C2-9、C2-10）。`lean-v<版>` のタグは作っていない。新しいバイナリーは公開していない。
 10. 工数は測っていない。効果の削減は主張しない。
 
-### 3.25 E5-C2 の検査と計測（**最後の検査で埋める。未記入の欄は、実行していないか、結果を記録していない**）
+### 3.25 E5-C2 の検査と計測（**未記入の欄は、実行していないか、結果を記録していない**）
 
 途中の記録（1 台の Windows x86_64 開発機。有限回の実行で、証明ではない）:
 
@@ -847,20 +847,78 @@ E3 の時点で、証明していないこと、行っていないこと、信�
 - 品質検査（W6 の作業ブランチ、Flowtract 自身）: 条件に挙がる命題 533 件、読み下しあり 533、すべて照合済み 533、原文へのフォールバック 0、未整備の名前を含む 1、題名あり 533。要件に挙がるすべての命題 819 件で、同じく 819、819、0、1、819。指摘は、未整備 9、表示用メタデータの問題 743、作者の確認が要る名前 25、意図的に原語のまま 1,031。サンプルと shop の写しは、どれも未整備 0。
 - 画面の計測: `docs/viewer-spa-design.md` 9 章（2026-12-18、8 プロジェクトのページ）。
 
-最後の検査で埋めるもの（未記入）:
+最後の検査（1 台の Windows x86_64 開発機。ほかの作業者の作業が同時に動いていた。有限回の実行で、証明ではない）。`cf9c14d` で検査を一通り実行し、そのあとの `bfe9772` は、報告の定型文の訳（`formal/Flowtract/Verify/ReportJa.lean`）、語彙（`Words/Status.lean`、`Words/ReviewNames.lean`）と文書だけを変えたので、`bfe9772` では、ビルド、`verify.sh` の 2 つ、保存結果と Mathlib の検査、カタログとビューワー、計測をやり直した。Rust のコードと検査のスクリプトは `cf9c14d` から変わっていない。
 
 | 検査・計測 | 結果 |
 |---|---|
-| `verify.sh commit`、`verify.sh phase`（`leanchecker --fresh`、`nanoda`）と監査の件数 | 未記入 |
-| `cargo build`、`cargo test` | 未記入 |
-| `check_read.py`、`check_translate.py`、`check_verify.py`（全体）、`check_counterexample.py`、`check_saved_results.py`、`check_translate_corpus.py`、`check_verify_mathlib.py` | 未記入 |
-| カタログの決定性（2 回の生成）、`check_catalog.py`、`check_viewer.py`、品質検査の件数 | 未記入 |
-| E5-C1 との比較の表（5.7 節の形） | 未記入 |
-| 生成の時間、HTML の大きさ、読み下しのデータの大きさ、初めの表示、要件詳細への移動、複雑な命題を開く時間、定義の参照の応答、メモリ、保存結果の大きさ | 未記入 |
-| WSL2、Mac の実機、GitHub Actions（3 つの OS の「Product checks」）、OS の間の出力の一致 | 未記入 |
-| 実際のブラウザ（公開のページとローカルのファイル、広い画面と狭い画面、Mac のブラウザ） | 未記入 |
-| 機密情報の走査 | 未記入 |
-| 公開のページと、レビューの対象 16 の直接の URL | 未記入 |
+| `verify.sh commit`、`verify.sh phase`（`leanchecker --fresh`、`nanoda`）と監査の件数 | `bfe9772`: `lake build`（`flowtract-model`、`flowtract-read`、`flowtract-translate`、`flowtract-verify`、`flowtract-readings` を明示して）0、fixture と `samples/sales`・`sales-baseline` の `lake build` 0、`verify.sh commit` PASS、`verify.sh phase` PASS（139 秒。`leanchecker --fresh` 66 秒、`nanoda` 66 秒）。監査: 33 要件、条件 281 件、形式命題のあるもの 244 件、無いもの 37 件、宣言 20,405 件、定理 5,675 件、要件が挙げる定理の参照 927 件、違反 0。`cf9c14d` でも `verify.sh phase` は PASS（`leanchecker` 65 秒、`nanoda` 75 秒）。再検査が覆うのはライブラリ `Flowtract` だけ |
+| `cargo build`、`cargo test` | `cf9c14d`: `cargo build --release --locked` 0、`cargo test --release --locked` 0（20 件が通った）。`bfe9772`: `cargo build --release --locked` 0（Rust のコードは同じ）。`cargo test` は `bfe9772` ではやり直していない |
+| `check_read.py`、`check_translate.py`、`check_verify.py`（全体）、`check_counterexample.py`、`check_saved_results.py`、`check_translate_corpus.py`、`check_verify_mathlib.py` | `cf9c14d`: `check_read.py` 695 検査・70 件（0）。`check_translate.py` 282 検査・105 件・147 回（0、119 秒）。`check_verify.py` は 2 つの部分で全体: 426 検査・184 回（1,059 秒）と 324 検査・138 回（815 秒。どちらも 0）。`check_counterexample.py` 430 検査、反例の確認 14 回、確認されない候補 16 件、72 回（0、574 秒）。`check_saved_results.py` 87 検査・53 回（0）。`check_translate_corpus.py` 506 検査（0、399 秒。実行されたことをログで確かめた）。`bfe9772`: `check_saved_results.py` 87 検査・53 回（0、192 秒）。`check_verify_mathlib.py` 16 検査・7 回（0、262 秒。Mathlib は手元の別の作業場所で取得済みのもの（manifest と同じ版）を `--packages` で与えた。1 回目は、その作業場所の Git の `refs` が無くなっていて `lake` が読めず 1 で終わった。空の `refs` を作り直してから通った）。例の初回の検証 74.2 秒、変更なしで 24.9 秒、証明のファイルを変えて 23.5 秒 |
+| カタログの決定性（2 回の生成）、`check_catalog.py`、`check_viewer.py`、品質検査の件数 | `bfe9772` で `.github/workflows/catalog.yml` と同じ手順（比較対象は公開中の `origin/main` の `41dd270`）を 2 回: 12 プロジェクトのページ 28,846,765 バイト、埋め込んだ部品 832、圧縮前のデータ 259,815,133 バイトで、ページもデータも 2 回でバイト列が同じ。`check_catalog.py` CHECK PASSED。`check_viewer.py`（私的な Playwright の Chromium）: 主ページで読み下し 4,425（示さないもの 16、一部が Lean の原文 9）、行 20,065、変数の印 48,900、概要 12、要件詳細 74（命題 967、読み下し 967）、用語の説明 860、描いた状況 442 をデータと比べて違い 0。表示確認用の人工データのページ（2 プロジェクト、881,119 バイト）も違い 0。E5-B と E5-C1 の試作は 2 回の生成で同じで、E5-C1 の試作の検査も通った。検証用プロジェクトの保存結果の照合: shop、shop-dbt、shop-cx、shop-runerror、shop-premises、shop-common、shop-tree は一致、shop-changed と shop-stale は再検証が必要、shop-unconfirmed は確認できない（意図どおり）。`review_projects.py save` で保存し直した結果は、コミットされたものとバイト列が同じだった。品質検査（Flowtract 自身）: 条件に挙がる命題 533・要件に挙がる命題 819 のどちらも、読み下しあり・すべて照合済み・題名ありが全件、原文へのフォールバック 0、未整備の名前を含むもの 0。所見: 表示用メタデータの問題 437、作者の確認が要る名前 26、意図的に原語のまま 1,126、未整備 0。読み下しを作らなかった宣言 162（カタログに載るもの）。`samples/sales` 12 命題、shop の各写し 2〜3 命題で、どれも全件が照合済み・題名あり・未整備 0。開発用の `flowtract-readings --root Flowtract --all`: 定理 full 1,914・part 0・none 2、定義 full 1,918・part 9・none 14、大きすぎて読まない 454、語彙の項目 1,921、語彙の問題の行 391。組み立てた命題の組（`research/readback/cases.sh`）264 組、同じ文になったもの 0 |
+| E5-C1 との比較の表（5.7 節の形） | 下の表 |
+| 生成の時間、HTML の大きさ、読み下しのデータの大きさ、初めの表示、要件詳細への移動、複雑な命題を開く時間、定義の参照の応答、メモリ、保存結果の大きさ | 下の「計測」 |
+| WSL2、Mac の実機、GitHub Actions（3 つの OS の「Product checks」）、OS の間の出力の一致 | 未記入（この最後の検査では行っていない。取りまとめの担当が記入する） |
+| 実際のブラウザ（公開のページとローカルのファイル、広い画面と狭い画面、Mac のブラウザ） | `bfe9772` で生成したサイトを、私的な Playwright の Chromium（chromium-1248。利用者の Chrome は使っていない）で、ローカルの HTTP（幅 1280・375）とローカルのファイル（幅 1920・375）で開いた。下の 16 の対象とその補い（計 28 のアドレス）がどれもページを描き、コンソールのエラーは無かった。操作（HTTP の 1280、ファイルの 375・1920）: 目的ツリーの段ごとの開閉（開いた節の数 1→22→0→7）、ツリーから要件詳細へ移って戻る（スクロールの位置と開いた節が戻る）、REQ-08 の条件 5 の「すべて開く」（10 命題の読み下しを描く）、変数を選ぶと同じ束縛の 2 か所だけに印、用語の説明（入れ子の参照と戻る）、読み下しの入れ子を畳む（9 行が隠れる）、差分（Flowtract 自身と営業データの例、要件ごと）、検証結果、反例、正常実行の反例、一致しない保存結果。用語を選んだとき、幅 1920・1280 ではその語の位置が変わらず（439→439 px）、幅 375 では下のシートに隠れないよう上へ動いた。公開のページと Mac のブラウザでは見ていない（公開は取りまとめの担当）。画面の写しは作業場所に置き、リポジトリには入れていない。これは画面の操作の確認で、人が理解できることの確認ではない |
+| 機密情報の走査 | 未記入（この最後の検査では行っていない。取りまとめの担当が、コミットの前に行う） |
+| 公開のページと、レビューの対象 16 の直接の URL | 公開は未記入（取りまとめの担当）。アドレスは下の表。どれも、`bfe9772` から作ったサイトの中に在ることを、上のブラウザで確かめた |
+
+**E5-C1 との比較（人向けの語彙。5.7 節の形）。** 基準が変わったので、単純には比べない。E5-C1 の数は `c1ea670` の完了報告のもので、要件に挙がるすべての命題（条件に属するものと補助のもの）を数えている。E5-C2 の「要件に挙がる命題」が同じ基準である。命題の数は、E5-C2 で加えた条件（REQ-03 の状況の 3 つ、REQ-08・REQ-11 の Q8、REQ-49 など）と定理のために増えた。「未整備の名前」は、E5-C1 では文に Lean の名前のまま出る定義と項目の名前（`bare`）を数え、E5-C2 の品質検査はそれに名前の無い変数を加えて数える（`kept` は除く）。表には両方を示す。照合も変わった: E5-C2 の照合は、原文の部分を Lean に読ませて比べ、束縛の型も比べる（3.22 節）ので、同じ `full` でも E5-C1 より厳しい。
+
+| 指標 | E5-C1（`c1ea670`） | E5-C2（`bfe9772`） |
+|---|---:|---:|
+| 対象の形式命題の数（要件に挙がるもの / 条件に挙がるもの） | 786 / —（条件に挙がるものは `bddecfe` で 501） | 819 / 533 |
+| 読み下しを作れた件数 | 786 | 819 / 533 |
+| 未整備の Lean の名前を含む命題の数（文に Lean の名前が残るもの `bare`） | 774 | 0 / 0 |
+| 同じく、品質検査の数え方（名前の無い変数を含む） | —（`bddecfe` で 787 件中 766） | 0 / 0 |
+| 人間向けの題名を整えた件数 | 0（題名の仕組みは無かった） | 819 / 533 |
+| 読み下しの照合に成功した件数 | 786（その時点の照合） | 819 / 533 |
+| 原文に戻した件数（一部または全体） | 0 | 0 / 0 |
+
+語彙が無いと見なさなかったもの（意図的に原語のまま）の所見は 1,126 で、`reading_keep` と 1 文字の数学の変数である。未整備が 0 であることは、人が理解できることを意味しない。
+
+**計測**（1 台の Windows 機、ほかの作業者のビルドと検査が同時に動いていた。有限の測定で、上限の保証ではない）:
+
+| 項目 | E5-C1 の製品（`bddecfe`。同じ機械で、同じ時間帯に交互に） | E5-C2 の製品（`bfe9772`） |
+|---|---|---|
+| カタログのデータの生成（`flowtract-dev catalog`、Flowtract 自身、比較なし、3 回） | 61.0〜64.3 秒 | 91.4〜99.6 秒 |
+| 同じく、比較対象あり（ワークフローの形、2 回） | — | 105.8〜106.4 秒 |
+| 生成器（`flowtract-model`）の最大のワーキングセット | 2,689〜2,695 MB | 2,831〜2,837 MB |
+| Flowtract 自身だけのページの大きさ | 20,868,965 バイト | 23,863,972 バイト |
+| データ（圧縮前、比較なし） | 209,007,742 バイト | 236,317,170 バイト |
+| 読み下しのデータ（`reading/` と `readings.json`。圧縮前 / ページの中の Base64） | 17,517,263 / 4,140,276 バイト | 17,955,199 / 4,363,588 バイト |
+| 品質検査（`quality.json`。ページの中） | — | 40,800 バイト |
+| 12 プロジェクトのページ | — | 28,846,765 バイト（データ 259,815,133） |
+| 概要が出るまで（新しいブラウザの文脈、ローカルの HTTP、幅 1280） | 155〜194 ms（6 回） | 185〜241 ms（6 回）。12 プロジェクトのページで 231〜250 ms（HTTP）、232〜243 ms（ファイル） |
+| REQ-08 の要件詳細へ移る（E5-C2 は条件 5 の読み下しが出るまで。E5-C1 は要件の見出しと条件の文が出るまでで、読み下しは無い） | 112〜115 ms（6 回） | 139〜148 ms（6 回。12 プロジェクトのページでも 139〜148 ms） |
+| REQ-08 の条件 5 の 10 命題を「すべて開く」 | — | 11〜25 ms |
+| 用語を選んで説明が出るまで | — | 10〜11 ms |
+| JavaScript のヒープ（上の後） | 47 MB | 30〜54 MB |
+| 保存した結果 1 件（`testdata/shop/review/results` のファイル / ページの中の Base64） | — | 63,149〜79,392 バイト / 61,244〜66,564 バイト |
+
+E5-C1 の製品の画面と E5-C2 の製品の画面は、描くものが違う（E5-C2 は要件詳細に読み下しと状況を描く）。生成の時間の増加（約 1.5 倍）は、語彙の項目（1,921）、題名、品質検査、読み下しの照合を厳しくしたこと（原文の部分を Lean に読ませる）を含む全体の差で、内訳は測っていない。実務上の問題と判断して変えたものは無い。
+
+**レビューの対象 16 の直接のアドレス**（公開の後のもの。サイトの最上位が製品のビューワー。`bfe9772` から作ったサイトの中に在ることを確かめた。公開されるまでは、前の公開のままである）:
+
+| # | 対象 | アドレス |
+|---|---|---|
+| 1 | Flowtract 自身のプロジェクトの概要 | https://januaraid.github.io/flowtract/#/p/flowtract |
+| 2 | 目的ツリー | https://januaraid.github.io/flowtract/#/p/flowtract?s=tree |
+| 3 | 要件の一覧 | https://januaraid.github.io/flowtract/#/p/flowtract/reqs |
+| 4 | REQ-01 の条件 1 | https://januaraid.github.io/flowtract/#/p/flowtract/req/REQ-01/1 |
+| 5 | REQ-08 の条件 5 | https://januaraid.github.io/flowtract/#/p/flowtract/req/REQ-08/5 |
+| 6 | 語彙を整えた複雑な命題（REQ-14 の条件 4。ほかに REQ-08 の条件 13） | https://januaraid.github.io/flowtract/#/p/flowtract/req/REQ-14/4 、https://januaraid.github.io/flowtract/#/p/flowtract/req/REQ-08/13 |
+| 7 | Dataform のサンプルの証明済みの要件 | https://januaraid.github.io/flowtract/#/p/shop/req/R-01 |
+| 8 | dbt のサンプルの証明済みの要件 | https://januaraid.github.io/flowtract/#/p/shop-dbt/req/R-01 |
+| 9 | 未形式化の条件を含む要件 | https://januaraid.github.io/flowtract/#/p/shop/req/R-03/2 |
+| 10 | 未証明の命題を含む要件 | https://januaraid.github.io/flowtract/#/p/shop-cx/req/X-02 |
+| 11 | 確認された反例を含む要件 | https://januaraid.github.io/flowtract/#/p/shop-cx/req/X-01 |
+| 12 | 正常実行に失敗する反例 | https://januaraid.github.io/flowtract/#/p/shop-runerror?t=flowtract-fixture.mart.valid_orders |
+| 13 | 外部で確かめる事項（ほかに、どの証明も使わなかった前提: shop-premises、共通の前提と証明が使った前提: shop-common） | https://januaraid.github.io/flowtract/#/p/shop?t=flowtract-fixture.mart.valid_orders 、https://januaraid.github.io/flowtract/#/p/shop-premises?t=flowtract-fixture.mart.valid_orders 、https://januaraid.github.io/flowtract/#/p/shop-common?t=flowtract-fixture.mart.valid_orders |
+| 14 | 保存した結果と対象が一致しない例（ほかに、一覧、別の要件体系、確認できない例） | https://januaraid.github.io/flowtract/#/p/shop-changed/req/R-01 、https://januaraid.github.io/flowtract/#/p/shop-changed/reqs 、https://januaraid.github.io/flowtract/#/p/shop-stale 、https://januaraid.github.io/flowtract/#/p/shop-unconfirmed/req/R-03 |
+| 15 | 差分（営業データの例、その要件 1 つ、Flowtract 自身） | https://januaraid.github.io/flowtract/#/p/sales/diff 、https://januaraid.github.io/flowtract/#/p/sales/r/2/diff 、https://januaraid.github.io/flowtract/#/p/flowtract/diff |
+| 16 | リファレンス（記号） | https://januaraid.github.io/flowtract/#/p/flowtract/ref 、https://januaraid.github.io/flowtract/#/p/flowtract/ref/sym |
+
+ほかに、検証結果が与えられていない例 https://januaraid.github.io/flowtract/#/p/sales 、目的ツリーの上の証明状況 https://januaraid.github.io/flowtract/#/p/shop-tree 、表示確認用の人工データ https://januaraid.github.io/flowtract/display-samples/ 、比べるための試作 https://januaraid.github.io/flowtract/prototype-e5/ と https://januaraid.github.io/flowtract/prototype-e5c1/ 。Flowtract 自身の差分は、ワークフローが push の前のコミットと比べるので、何をまとめて push したかで変わる（手元では `41dd270` と比べた）。
 
 ## 4. 製品の実装の検査、または人の判断に委ねた条件を確かめる工程
 
