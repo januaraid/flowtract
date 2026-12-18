@@ -56,7 +56,9 @@ every qualifying order, once per order row.
 例: 注文が `[1, 10, 500, FALSE]`、`[2, 10, 500, TRUE]` なら、`[1, 10, 500]` の 1 行。 -/
 def expectedRows (orders : Table) : Table := (orders.filter qualifies).map outputOf
 
-/-- **Every amount in the final table is a number greater than zero.**
+/-- 題名: 最終テーブルのどの行も、金額（3 列目）が NULL でない正の数である
+
+**Every amount in the final table is a number greater than zero.**
 
 意味: 最終テーブルのどの行も、3 列目（金額）が NULL でない正の数である。
 
@@ -67,7 +69,9 @@ def amountsPositive : ReqDef :=
     post := fun _ output =>
       ∀ row ∈ output, ∃ amount : Int, row[2]? = some (Value.int amount) ∧ 0 < amount }
 
-/-- **The final table holds no row that does not come from a qualifying order**: the
+/-- 題名: 注文のテーブルがあり、最終テーブルのどの行も、有効な注文から作る出力行として現れる回数より多くは現れない
+
+**The final table holds no row that does not come from a qualifying order**: the
 table of orders exists, and every row occurs in the final table at most as often as it is
 the output row of a qualifying order.
 
@@ -84,7 +88,9 @@ def onlyQualifyingOrders : ReqDef :=
       ∃ orders, db ordersTable = some orders ∧
         ∀ row : Row, output.count row ≤ (expectedRows orders).count row }
 
-/-- **Every qualifying order is in the final table**: the table of orders exists, and
+/-- 題名: 注文のテーブルがあり、有効な注文から作る出力行は、どれも、その回数以上、最終テーブルに現れる
+
+**Every qualifying order is in the final table**: the table of orders exists, and
 every row occurs in the final table at least as often as it is the output row of a
 qualifying order.
 
@@ -128,14 +134,18 @@ def systems : List Flowtract.Spec.System :=
             conditions :=
               [ { text := "どの行も、取消でなく金額が正の注文の行に由来し、その注文の件数より多くは現れない。"
                   propositions :=
-                    [ { id := "R-02.only-qualifying", statement := ``Shop.onlyQualifyingOrders } ] } ] },
+                    [ { id := "R-02.only-qualifying", statement := ``Shop.onlyQualifyingOrders } ]
+                  description := {
+                    summary := "取消された注文や金額が正でない注文の行は出力されず、同じ注文の行が水増しされることも無い。" } } ] },
           { id := "R-03"
             title := "有効な注文は、すべて最終テーブルに在る。"
             purpose := "有効な注文が欠けると、売上が過小になる。"
             conditions :=
               [ { text := "取消でなく金額が正の注文の行は、その件数だけ最終テーブルに現れる。"
                   propositions :=
-                    [ { id := "R-03.all-qualifying", statement := ``Shop.allQualifyingOrders } ] },
+                    [ { id := "R-03.all-qualifying", statement := ``Shop.allQualifyingOrders } ]
+                  description := {
+                    summary := "有効な注文が出力から欠けることも、同じ内容の 2 件の注文が 1 行にまとめられることも無い。" } },
                 { text := "同じ注文番号の行は 2 つ以上現れない。形式命題は未作成（入力の注文番号が一意であるという前提が要る）。"
                   description := {
                     confirm := [
