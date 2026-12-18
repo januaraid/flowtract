@@ -29,7 +29,7 @@ writes none of this, or still writes one free text, stays as it is. What is writ
 shown as written. Mechanical checks of the structure (`Fault`: an empty text, a heading
 without content, a usage scene with an empty part, ...) report problems **of the
 display**. They are no condition of anything: no verification reads a description
-(`Flowtract.Verify.outcome_descriptions_irrelevant`). That a description says the same as the
+(`Flowtract.Verify.outcome_display_irrelevant`). That a description says the same as the
 proposition is not checked by anything here and is judged by people.
 -/
 
@@ -433,8 +433,8 @@ inductive Fault where
   | malformedVariable (line : String)
   /-- The summary says nothing but the name (the title or the text of a condition) again. -/
   | summaryRepeatsName
-  /-- The description cannot be read (it is not written as a literal, for example); it is
-  shown as not written. -/
+  /-- A text for people — a description, a title, a purpose, the words of a condition — cannot
+  be read (it is not written as a literal, for example); it is shown as not written. -/
   | unreadable (why : String)
   /-- The title of a declaration is not one paragraph of one line of text (it has a list, a
   heading, or more than one paragraph). -/
@@ -521,7 +521,7 @@ def Fault.describe : Fault → String
   | .repeatedVariable n => "a variable is explained twice: " ++ n
   | .malformedVariable l => "a line under the label of the variables is not of the form * `name` — role, and is not shown as a variable: " ++ l
   | .summaryRepeatsName => "the summary only repeats the name (the title or the text of the condition)"
-  | .unreadable w => "the description cannot be read and is shown as not written: " ++ w
+  | .unreadable w => "a text for people cannot be read and is shown as not written: " ++ w
   | .titleNotOneLine => "the title is not one line of text (it has a list, a heading or more than one paragraph)"
   | .twoTitles => "two titles are written"
 

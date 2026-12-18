@@ -214,11 +214,12 @@ goals module, the work package as `markedObject`, the instruction text), so a se
 
     flowtract-verify --saved-results
 
-is not part of a verification. It reads one document `flowtract-saved-input/2` — the options
+is not part of a verification. It reads one document `flowtract-saved-input/3` — the options
 of `docs` as typed, the configuration of the project, the files of the directory `docs
 --results` names, and the hand-over document of `read` if compiled artifacts are named, or
 null — with the search path of the compiled project, and answers `results` (every saved
-result with what it was compared with, `Verifier.SavedResults.savedStep`), `refused` (a file
+result with what it was compared with, `Verifier.SavedResults.savedStep`, and the states of
+proof they give, `Flowtract.Verify.Status`), `refused` (a file
 or the project cannot be used) or `usage`. It asks the kernel nothing.
 
     flowtract-verify --identity
@@ -1141,7 +1142,9 @@ def main (args : List String) : IO UInt32 := do
       | .error e => fail e
       | .ok (.usage m) => answer "usage" "message" (.str m)
       | .ok (.refused m) => answer "refused" "message" (.str m)
-      | .ok (.results t) => answer "results" "results" (.str t)
+      | .ok (.results t st) =>
+        put (Json.mkObj [("schema", .str Verifier.stepSchema), ("kind", .str "results"),
+          ("results", .str t), ("status", .str st)])
   | ["--identity"] =>
     put (Json.mkObj [("semanticsDigest", .str Verifier.Digest.toolSemantics),
       ("lean", .str Verifier.Kernel.compiledLean)])

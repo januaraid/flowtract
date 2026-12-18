@@ -21,11 +21,14 @@ What the verifier reads from the compiled modules of the user's project, and how
   inside one value (`let`) are substituted and annotations are skipped; anything else — a
   reference to another constant, a function application, a computation — is an error (the
   constant "is not a literal").
-* **The descriptions for people are not read.** The field `description` of a system, of a
-  requirement and of a condition (`Flowtract.Describe`) is skipped: whatever it holds — a
-  literal, a shared constant, a computed text — it is read as the empty description, and
-  the certified tree leaves it out (`Spec.systemsTree`), so it can neither change the
-  verdict nor end the run (`Verify.outcome_of_systemTree`). The catalog reads them, leniently
+* **The texts for people are display data and are not certified.** The field `description`
+  of a system, of a requirement and of a condition (`Flowtract.Describe`) is skipped: whatever
+  it holds it is read as the empty description. The title and the purpose of a system and of
+  a requirement and the words of a condition are read only for the report and the work
+  package (`displayText`): a text literal as it is, anything else — a shared constant, a
+  computed text — as `Spec.notReadText`, never by evaluating it. The certified tree leaves
+  all of these out (`Spec.systemsTree`), so they can neither change the verdict nor end the
+  run (`Verify.outcome_of_systemTree`). The catalog reads them, leniently
   (`Generator.Structured`).
 * **The shape of a named constant** (`Flowtract.Spec.ConstShape`) is read the same way: a
   constant whose type is `Flowtract.ReqDef`, written as a structure instance whose
@@ -113,10 +116,18 @@ def proposition (what : String) (e : Expr) : Except String Spec.Proposition :=
     return { id, kind := ← kind what k, statement := ← name what s, assumptions := ← names what as }
   | _ => notLiteral (what ++ ": a proposition") e
 
+/-- A text for people (a title, a purpose, the words of a condition): the text where it is a
+text literal, `Spec.notReadText` otherwise. Never a reason to refuse: these texts are display
+data (`Spec.System.withoutDisplay`). -/
+def displayText (e : Expr) : String :=
+  match text "" e with
+  | .ok t => t
+  | .error _ => Spec.notReadText
+
 def condition (what : String) (e : Expr) : Except String Spec.Condition :=
   match ctorApp e with
   | some (``Spec.Condition.mk, #[t, ps, _]) => do
-    return { text := ← text (what ++ ": the text") t
+    return { text := displayText t
              propositions := ← (← list what ps).mapM (proposition what) }
   | _ => notLiteral (what ++ ": a condition") e
 
@@ -125,7 +136,7 @@ def requirement (what : String) (e : Expr) : Except String Spec.Requirement :=
   | some (``Spec.Requirement.mk, #[i, t, p, cs, _]) => do
     let id ← text (what ++ ": the identifier of a requirement") i
     let what := what ++ ": requirement " ++ id
-    return { id, title := ← text what t, purpose := ← text what p
+    return { id, title := displayText t, purpose := displayText p
              conditions := ← (← list what cs).zipIdx.mapM fun (c, k) =>
                condition (what ++ ": condition " ++ toString (k + 1)) c }
   | _ => notLiteral (what ++ ": a requirement") e
@@ -135,7 +146,7 @@ def system (what : String) (e : Expr) : Except String Spec.System :=
   | some (``Spec.System.mk, #[tg, t, p, rs, cas, _]) => do
     let target ← text (what ++ ": the target of a requirement system") tg
     let what := what ++ ": " ++ target
-    return { target, title := ← text what t, purpose := ← text what p
+    return { target, title := displayText t, purpose := displayText p
              requirements := ← (← list what rs).mapM (requirement what)
              commonAssumptions := ← names what cas }
   | _ => notLiteral (what ++ ": a requirement system") e

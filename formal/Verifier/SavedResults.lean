@@ -1,5 +1,7 @@
 import Translator.Transport
 import Flowtract.Verify.Saved
+import Flowtract.Verify.Status
+import Generator.Read
 import Verifier.Facts
 import Generator.Schemas
 
@@ -185,6 +187,8 @@ structure Doc where
   specification : List String
   proofs : List String
   schemas : Option String
+  /-- The constant of the purposes and goals (`[catalog] goals`), if the project names one. -/
+  goals : Option String
   files : List (String × String)
   read : Option Adapter.ReadInput
   /-- The source files of the project as the shell found them when `docs` ran, or why they
@@ -204,9 +208,9 @@ def sourceFilesIn (j : Json) : Except String (List Saved.SourceFile) := do
 def docIn (j : Json) : Except String Doc := do
   Reader.onlyKeys "the document" ["schema", "options", "project", "files", "read"] j
   let schema ← Reader.strField j "schema"
-  if schema != "flowtract-saved-input/2" then throw ("input document: unknown schema " ++ schema)
+  if schema != "flowtract-saved-input/3" then throw ("input document: unknown schema " ++ schema)
   let p ← Reader.field j "project"
-  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "schemas", "sources"] p
+  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "schemas", "goals", "sources"] p
   let strings (k : String) : Except String (List String) := do
     (← Reader.arrField p k).mapM fun
       | .str s => pure s
@@ -218,6 +222,10 @@ def docIn (j : Json) : Except String Doc := do
            | .null => pure none
            | .str s => pure (some s)
            | _ => throw "input document: key schemas is neither null nor a string"
+         goals := ← match ← Reader.field p "goals" with
+           | .null => pure none
+           | .str s => pure (some s)
+           | _ => throw "input document: key goals is neither null nor a string"
          files := ← (← Reader.arrField j "files").mapM fun f => do
            Reader.onlyKeys "a file" ["name", "content"] f
            pure (← Reader.strField f "name", ← Reader.strField f "content")
@@ -301,8 +309,9 @@ inductive Answer where
   | usage (message : String)
   /-- A saved result, or the project, cannot be used. -/
   | refused (message : String)
-  /-- The saved results as the catalog carries them, as JSON text. -/
-  | results (text : String)
+  /-- The saved results as the catalog carries them, as JSON text, and the states of proof
+  they give (`Flowtract.Verify.Status`), as JSON text. -/
+  | results (text : String) (status : String)
 
 /-- **The saved results named with `docs --results`**: the command line is judged
 (`Cli.parse`), every file is read (`Saved.read`; one refusal ends the run), the present
@@ -337,8 +346,28 @@ def savedStep (j : Json) (semanticsModules : List String) : IO (Except String An
     (proofsDigest x.loaded doc.evidence.toName es).elim
       (.error "the constant of the evidence or a theorem it names is not in the compiled project") .ok
   let mut shown : List Adapter.Json := []
+  let mut targets : List Adapter.Json := []
+  let mut known : List (String × Status.RequirementState) := []
   for (name, d) in documents do
-    shown := shown ++ [Saved.shownJson name d (← current doc x proofs d.target)]
-  return .ok (.results (Translate.renderJson (.arr shown)))
+    let cur ← current doc x proofs d.target
+    let c := cur.identities
+    shown := shown ++ [Saved.shownJson name d cur]
+    -- the states of proof, by the rules of the specification, over the present requirement
+    -- system of the target (none: the project declares none or several for it)
+    let st := match x.systems.filter (·.target == d.target) with
+      | [s] => Status.statesOf (Status.runKindIn d.content) (Status.verdictIn d.content)
+          (Status.normalIn d.content) s
+      | _ => .incomplete "the project declares no requirement system, or more than one, for this target: no state of proof is shown"
+    if let .states rs _ := st then known := known ++ rs.map (d.target, ·)
+    targets := targets ++ [Status.targetJson name d.target st d.identities c]
+  -- the goals: read leniently; a constant that cannot be read gives no goal counts
+  let goals : List Catalog.Purpose := match doc.goals with
+    | none => []
+    | some g => match Generator.readGoals x.loaded.env g.toName with
+      | .ok (gs, _) => gs
+      | .error _ => []
+  let status := Adapter.Json.obj [("note", .str Status.note), ("targets", .arr targets),
+    ("goals", Status.goalsJson goals known)]
+  return .ok (.results (Translate.renderJson (.arr shown)) (Translate.renderJson status))
 
 end Verifier.SavedResults

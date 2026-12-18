@@ -31,6 +31,9 @@ import Flowtract.Schema.Import
 import Flowtract.Translate.Sound
 import Flowtract.Verify.EndToEnd
 import Flowtract.Verify.Saved
+import Flowtract.Verify.Status
+import Flowtract.Schema.Nested
+import Flowtract.Verify.UpdateCounterexample
 import Flowtract.Verify.Render
 import Flowtract.Examples.Dml
 
@@ -284,6 +287,9 @@ def requirements : List Entry := [
             "ソースファイルの一覧の識別が違えば、ほかがどうであっても「再検証が必要」である。"]
           outOfScope := "一致は、カタログを生成した時点に、記録された識別と、そのときの対象から計算した識別が等しかったということであり、検証のやり直しではなく、保存された結果の内容が正しいことも、Flowtract が書いたものであることも示さない。"
           implementation := "現在のソースファイルの一覧が `verify` の写す規則どおりに作られていること、形式仕様などの識別をコンパイル済みのプロジェクトから計算するコードは、製品の実装である。" }, statements := [``Flowtract.Verify.Saved.corresponds_iff, ``Flowtract.Verify.Saved.needsReverification_iff, ``Flowtract.Verify.Saved.missing_not_corresponds, ``Flowtract.Verify.Saved.sources_differ] },
+      { title := "要件と条件の証明状況は、記録された命題の結果から決まった規則で集約し、命題の無い条件がある要件を「証明済み」とは示さない", about := "命題は証明済み・未証明・反例ありのどれか。条件は、命題が無ければ未形式化、あれば最も悪い結果。要件は、命題が 1 つも無ければ未形式化、反例があれば反例あり、なければ未証明の命題があれば未証明、すべて証明済みで命題の無い条件があれば証明済み・未形式化あり、どの条件にも命題がありすべて証明済みなら証明済み。条件の状況ごとの数が添えられ、数の和は条件の数である。記録の無い命題がある要件体系には状況を示さない。", statements := [``Flowtract.Verify.Status.requirementStatus_proved_iff, ``Flowtract.Verify.Status.requirementStatus_provedWithUnformalized_iff, ``Flowtract.Verify.Status.requirementStatus_notProved_iff, ``Flowtract.Verify.Status.requirementStatus_counterexample_iff, ``Flowtract.Verify.Status.requirementStatus_unformalized_iff, ``Flowtract.Verify.Status.breakdown_total, ``Flowtract.Verify.Status.statesOf_incomplete] },
+      { title := "目的・目標・手段には状況を持たせず、下にある要件を状況ごとに 1 度ずつ数えるだけである", about := "複数の手段の下にある要件も 1 度だけ数える。目的や目標が達成されたことを表す値は無い。", statements := [``Flowtract.Verify.Status.goalBreakdown_total, ``Flowtract.Verify.Status.goalBreakdown_dup] },
+      { title := "通常に終わらなかった保存済みの実行からは証明状況を示さず、終わり方の種類として示す", about := "入力の不備、対応範囲外、証拠の矛盾、中断、処理の失敗は、証明状況（未証明など）とは別の軸に示す。保存した結果が現在の対象についてのものかどうか（来歴）も、別の軸に、何を比べたかとともに示す。", statements := [``Flowtract.Verify.Status.statesOf_anomaly, ``Flowtract.Verify.Status.runKind_normal_iff] },
       { title := "保存された検証結果として読むのは、知っている形式と版の、矛盾の無い文書だけである",
         description := {
           summary := "保存された結果の文書は、形式と版が分かり、中身が自分自身と食い違っていないときだけ読む。それ以外は、理由を付けて断る。"
@@ -878,6 +884,7 @@ def requirements : List Entry := [
             "証明目標のスキーマの前提は、宣言されたどの入力テーブルも存在し、そのどの行も、値のモデルの列をちょうど、宣言された型の値か NULL で持ち、宣言のモードが REQUIRED の列には NULL を持たないことである（inputsConform_iff、InputRow）。",
             "すべての列を持つデータベースが、列と型の宣言に合い（FullConforms）、値のモデルに残る REQUIRED の列に NULL を持たず（FullRequired）、宣言された入力テーブルをすべて持つなら、その値のモデルは、この前提を満たす（inputsConform_erase）。"]
           notes := "実際のテーブルの列が REQUIRED であることは、外部で確認する前提として報告に書く。" }, statements := [``Flowtract.Verify.inputsConform_iff, ``Flowtract.Schema.Table.mem_modelRequired, ``Flowtract.Verify.inputsConform_erase] },
+      { title := "STRUCT の中の REQUIRED の項目は、存在する親の STRUCT についてだけ NULL を許さず、親が NULL であることとは区別する", about := "形式仕様だけで、製品の経路は無い（STRUCT の値の意味論はまだ無く、STRUCT の列を読む文は断る）。NULLABLE の親が NULL なら、その REQUIRED の項目は違反にならない。存在する親の REQUIRED の項目が NULL なら、その値は許されない。REQUIRED と宣言された列は、STRUCT であっても NULL にならない。STRUCT に対応するときは、トップレベルの REQUIRED と同じく、これを証明目標の前提と反例の入力の領域に Flowtract が加え、利用者が前提として書き直すことはない。公式の文書の読み方は実装者の判断で、実際の BigQuery との比較は STRUCT に対応するときに行う。", statements := [``Flowtract.Schema.parent_null_admitted, ``Flowtract.Schema.required_field_null_not_admitted, ``Flowtract.Schema.required_not_null] },
       { title := "検証が成立した（終了コード 0）なら、その実行で変換した SQL の解決済みの文の実行は、前提を満たすどの入力についても正常に終わり、成功した実行の対象は、事後条件のどの命題の文も満たす",
         description := {
           summary := "どの要件体系にも、Flowtract が「正常実行」の命題を 1 つ加え、検証が成立するのは、この命題も証明されたときだけである。そのため、成立した検証は、前提を満たすどの入力でも SQL の実行が失敗せずに終わることと、その結果が事後条件の命題をすべて満たすことを保証する。"
@@ -946,6 +953,7 @@ def requirements : List Entry := [
       { title := "確認された反例がある命題を含む検証は、終了コード 0 で終わらない（製品の実行経路）", about := "ほかにどんな証拠が出されていても同じである。同じ命題に、検査を通った証明もあるときは、反例を優先せず、検証の仕組みの異常として扱う（REQ-12、REQ-17）。", statements := [``Flowtract.Verify.counterexample_not_established] },
       { title := "形式モデルでの反例の実行は、今回の実行の解決済みの文の実行でもある", about := "変換が渡したモデルについて確かめられた反例の結果は、宣言された列をすべて持ち、値のモデルを通した見え方が反例の入力であるどのデータベースの上でも、解析器の答えから読んだ解決済みの文の実行として許される。そのようなデータベースが存在することは、次の条件が示す。BigQuery での再現については何も述べない。", statements := [``Flowtract.Verify.counterexample_run] },
       { title := "確認された反例の入力には、宣言されたすべてのテーブルとすべての列を持つ完全な入力データベースが、形式モデルの上に存在する", about := "変換が渡したモデルについて確かめられた反例の候補について、宣言されたどの外部入力テーブルも在り、どの行も宣言されたすべての列（値のモデルに入らない型の列を含む）を持ち、宣言されたスキーマに合い、宣言のモードが REQUIRED で値のモデルに残る列に NULL を持たず（FullRequired）、値のモデルを通した見え方が反例の入力そのものであり、並べた前提をすべて満たし、その上で解決済みの文が提示した結果を許すデータベースが在る。値のモデルに入らない列のセルは、抽象的な型の任意の 1 つの値で埋める（その型の具体的な値は作らない。値のモデルに入らない REQUIRED の列については、セルの中身がその抽象的な値であることしか述べない: モデルは、その中身について NULL という概念を持たない）。形式モデルの上で実現できることと、実際の環境にそのデータが在りうることは別であり、後者は述べない。確認された反例について、カーネルの答えが正しいという仮定のもとで、これらを 1 つの文にまとめた命題が confirmed_counterexample_realizable である（2 つの命題の合成で、新しい内容は加えない）。", statements := [``Flowtract.Verify.counterexample_realizable, ``Flowtract.Verify.confirmed_counterexample_realizable] },
+      { title := "増分更新のノードの反例は、証明目標と同じ入力（更新前の対象テーブルの状態を含む）を示せ、更新前の状態、今回の入力、実行の経路、更新後の状態、違反した箇所を分けて持つ", about := "形式仕様だけで、製品の経路は無い（増分更新のノードを含む依存閉包は、いまは対応範囲外として断る）。ノードが実行されうるどのデータベースも、ある提示の入力（更新前の状態に差し替えた今回の入力）であり、ある結果がノードに許されるのは、初回の作成・増分実行・全件更新のどれかの経路が許すとき、かつそのときに限る。違反を示す提示があれば、すべての実行での事後条件は成り立たない。", statements := [``Flowtract.Verify.Update.domain_eq, ``Flowtract.Verify.Update.nodeSem_iff_path, ``Flowtract.Verify.Update.violates_refutes] },
       { title := "証明目標が対象にする入力の、宣言された入力テーブルの内容は、どれも反例のデータとして書ける", about := "宣言されたスキーマに合い、並べた前提（どれも、宣言された入力テーブルだけについてのもの）を満たすどのデータベースについても、宣言された入力テーブルをちょうど 1 回ずつ挙げた反例のデータがあり、それが表すデータベースも同じ前提を満たし、宣言されたどの入力テーブルの内容も元のデータベースと同じである（admissible_data）。逆に、確認された反例の入力は、証明目標の前提を満たす（Counterexample.Presents の定義の一部）。述べていないこと: 宣言された入力でないテーブル（実行前の、ノード自身のテーブルなど）の内容は、データには書けない。提示した結果が、どの実行文脈で許されるのかも、データは述べない。", statements := [``Flowtract.Verify.admissible_data] },
       { title := "実行時エラーの反例が原因を述べるとき、確認される内容は、その原因（ノード、クエリの箇所、行、エラーの種類、述べていれば関数の呼び出しと引数の値）を含む", about := "原因は反例のデータの一部であり、反例の命題（runRefutes）は、述べられた原因がモデルの上で成り立つこと（テーブルだけの閉包のそのノードが、上流を実行したあとのデータベースでその行を読み、クエリのその箇所が、その行の上でそのエラーを許すこと。関数の呼び出しを述べていれば、その箇所の式の中のその関数の呼び出しが、その引数の値でそのエラーになり、その式の中のどの呼び出しも引数の数がシグネチャに合うこと）を含む。呼び出しを述べた原因が成り立てば、その呼び出しのエラーは、外側のどの呼び出しでも結果として許され、その箇所の式全体に許される結果である（Counterexample.caused_call）。これは、レジストリのどの定義も引数のエラーを呼び出しの結果として許すという性質（Registry.Propagates）に依っており、中核のレジストリについて証明している（Registry.core_propagates）。引数を評価せずに済ませ、そのエラーを許さない形の関数（IF、CASE、COALESCE など）を加えると、この証明は通らなくなる。そのエラーが式全体に許される唯一の結果であること、同じ関数・同じ引数の値の呼び出しが複数あるときにそのどれであるかは、述べない。原因が成り立てば、モデルは失敗する実行を許す。述べられた原因は、原因の 1 つであり、ほかの行・ほかの箇所・ほかのノードが失敗しないことは述べない。原因を述べないデータでは、エラーの箇所と種類は確認されず、報告が添える評価器の計算結果は、確認されていない補助の情報として分けて示す。事後条件の命題への反例のデータは、原因を述べない。データの木は原因を含むので、原因だけが違うデータについての定理は、受理されない。", statements := [``Flowtract.Verify.runRefutes_cause, ``Flowtract.Verify.Counterexample.caused_fails, ``Flowtract.Verify.Counterexample.caused_call, ``Flowtract.Sql.Expr.sem_error_of_callErr, ``Flowtract.Sql.Registry.core_propagates, ``Flowtract.Verify.postRefutes_no_cause, ``Flowtract.Sql.Query.rowErr_of_partErr, ``Flowtract.Verify.Counterexample.causeChecks_sound, ``Flowtract.Verify.Counterexample.fails_sound, ``Flowtract.Verify.runRefutes_of_cause, ``Flowtract.Verify.Counterexample.toTree_injective, ``Flowtract.Verify.Example.guarded_refutes_cause] },
       { title := "具体的な行の上で計算した実行結果は、形式モデルが許す結果である", about := "反例の作成者が、提示する実行がモデルに許されることを、カーネルの計算で示せるようにするための補助である。式・行・クエリ・テーブルだけの閉包について計算した結果（出力、または失敗）は、形式意味論が許す結果である。逆（計算しない結果は許されない）は述べない: 評価器が成功と計算する入力について、モデルが失敗も許す例がある（WHERE の条件が落とす行の上の、SELECT の式の桁あふれ。Example.guarded_run、Example.guarded_refutes）。計算による判定は、部分に分けてカーネルに渡せる（Counterexample.runs_of_parts。データが原因を述べるときは、原因が成り立つことの部分が加わる）。評価器が計算しない失敗（条件が落とす行の上の SELECT の式の失敗）を反例として示す補題が、runRefutes_of_select_error である。", statements := [``Flowtract.Sql.Expr.run_sound, ``Flowtract.Sql.srcSem_of_output, ``Flowtract.Sql.srcSem_of_failsOn, ``Flowtract.Verify.Model.run_sound, ``Flowtract.Verify.postRefutes_of_runs, ``Flowtract.Verify.runRefutes_of_runs, ``Flowtract.Verify.Counterexample.runs_of_parts, ``Flowtract.Verify.runRefutes_of_select_error, ``Flowtract.Verify.Example.guarded_run, ``Flowtract.Verify.Example.guarded_refutes] },
@@ -1370,11 +1378,11 @@ def requirements : List Entry := [
           scope := "利用シーンは任意である。要件や目的には付かない。"
           technical := "利用シーンを条件だけが持つことは、説明の型の形による。命題が述べるのは、条件の説明が表示モデルに書かれたとおりに残ることである。"
           outOfScope := "書かれた場面が実際の業務に合っていること。" }, statements := [``Flowtract.Catalog.display_conditions] },
-      { title := "説明の有無と内容は、検証の判定も終了コードも変えない",
+      { title := "題名、目的、条件の文、説明の有無と内容と書き方は、検証の判定も終了コードも変えない",
         description := {
-          summary := "中身の無い項目や、「誰が」の無い利用シーンは、表示の問題として挙げる。検証の成立を妨げず、成立させることもない。"
-          technical := "検証器は説明を読まず、カーネルが確かめる要件体系の木（Spec.systemsTree）にも説明は入らない。そのため、説明をリテラルで書いても、定数で共有しても、計算した文で書いても、検証は同じように進む。読めない説明は、カタログが書き方の問題として挙げ、その説明を書かれていないものとして示す。説明を変えると、要件体系の本文全体の識別は変わる。"
-          outOfScope := "説明の不備が、すべて機械的に見つかること。見つけるのは、書き方の構造の不備だけである。" }, statements := [``Flowtract.Verify.outcome_descriptions_irrelevant, ``Flowtract.Verify.outcome_of_systemTree, ``Flowtract.Spec.systemTree_eq_iff] },
+          summary := "中身の無い項目や、「誰が」の無い利用シーンは、表示の問題として挙げる。検証の成立を妨げず、成立させることもない。要件と条件の識別子、形式命題、前提は、検証が使い、証明書で確かめる。"
+          technical := "検証器は説明を読まず、題名・目的・条件の文は文字列リテラルのときだけ報告に示すために読み（それ以外は代わりの文を示す）、カーネルが確かめる要件体系の木（Spec.systemsTree）にはどれも入らない。そのため、これらをリテラルで書いても、定数で共有しても、計算した文で書いても、検証は同じように進む。読めない文は、カタログが書き方の問題として挙げ、書かれていないものとして示す。これらを変えると、要件体系の本文全体の識別は変わる。"
+          outOfScope := "説明の不備が、すべて機械的に見つかること。見つけるのは、書き方の構造の不備だけである。" }, statements := [``Flowtract.Verify.outcome_display_irrelevant, ``Flowtract.Verify.outcome_of_systemTree, ``Flowtract.Spec.systemTree_eq_iff] },
       { title := "前提と結論、参照する定義は、命題から機械的に求め、説明には書かせない",
         description := {
           summary := "説明には、前提、結論、関連する定義を書く欄が無い。これらは、形式命題から取り出したものを示す。"

@@ -70,6 +70,23 @@
 - 索引を 1 つも名指さず、`[verify]` を持つプロジェクトでは、`systems` の要件体系が要件の一覧になる。`[[catalog.index]]` に、
   `List Flowtract.Spec.System` 型の定数を名指してもよい。必要なパッケージのコンパイル済みモジュールは、`lake-manifest.json` が
   挙げる場所から読む。カタログは何もビルドしない。
+- `docs --results` で保存された検証結果を与えたときだけ、`results.json`（`Flowtract.Verify.Saved.shownJson` の並び）と、
+  `catalog.json` の `status` が入る。`status` は検証器（`flowtract-verify --saved-results`）が仕様の定義
+  （`formal/Flowtract/Verify/Status.lean`）で求め、Rust は読まずにそのまま入れる。形は次のとおりで、ページは描くだけである。
+  - `note`: 証明状況が保存された結果から読んだものであることなどの、1 つの一般的な注記。
+  - `targets`: 保存された結果 1 件（対象 1 つ）ごとに、`target`、`file`、`run`（実行の終わり方: `normal`、`invalidInput`、
+    `unsupported`、`conflictingEvidence`、`interrupted`、`technicalAnomaly`）と `runText`、`correspondence`（来歴:
+    `corresponds`、`needsReverification`、`cannotBeConfirmed`）と `provenanceText`（何が違ったか、何を比べられなかったかを挙げる短い文）、
+    `incomplete`（状況を示さない理由。なければ `null`）、`normalExecution`（正常実行の命題の結果、または `null`）、`requirements`。
+    `requirements` の要素は `key`（`[対象, 要件の識別子]`。索引の項目とは対象と識別子で対応づける）、`status`（`proved`、
+    `provedWithUnformalized`、`notProved`、`counterexample`、`unformalized`）、`breakdown`（条件を状況ごとに数えたもの:
+    `proved`、`notProved`、`counterexample`、`unformalized`。和は条件の数）、`conditions`（`condition`: `R-01#1` の形の名前、
+    `status`、`propositions`: `id`、`kind`、`statement`、`status`）。実行が通常に終わっていない（`run` が `normal` でない）とき、
+    または `incomplete` があるときは、`requirements` は空である。証明状況、実行の終わり方、来歴の 3 つは、別々の項目であり、混ぜない。
+  - `goals`: 目的・目標・手段ごとに、`id`、`requirements`（その目的と子孫が挙げる要件の数。同じ要件は 1 度）と `breakdown`
+    （その要件を状況ごとに数えたもの。`noState` は状況の分からない要件）。目的・目標そのものの状況（達成したかどうか）は持たない。
+  - 保存された結果が無くても、命題の無い条件（未形式化）は、索引の要件の条件（`parts` の要素）の `statements`・`propositions` が空で
+    あることから分かる。
 - 分割と番号づけは Rust が行う。表示モデルは作り直さず、分けるだけである。
 - 推移的な依存は Lean の探索の結果のままで、ブラウザはたどらない。
 - 版のラベル（どの版から作り、どの版と比べたか）は、呼び出し側が与えた文字列である（`flowtract-dev catalog --revision`、

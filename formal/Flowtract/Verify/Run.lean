@@ -634,87 +634,93 @@ def outcomeWith (i : Input) (L : ReqLib) : Cli.Outcome :=
 意味: `flowtract verify` の結果。名前で挙げられた定数の形から作ったライブラリでの結果。 -/
 def outcome (i : Input) : Cli.Outcome := outcomeWith i (libOf i.consts)
 
-/-! ## Descriptions are not read -/
+/-! ## Display data are not used -/
 
-/-- **No description changes the outcome of a verification.** The outcome — the verdicts,
-the report data and the exit code — is the same for a requirement system and for the same
-system without any of its descriptions (usage scenes, notes, what to confirm outside,
-...), everything else of the input being equal.
+/-- **No text for people changes the outcome of a verification.** The outcome — the verdicts,
+the report data of `Cli.Outcome` and the exit code — is the same for a requirement system and
+for the same system without its display data (titles, purposes, the words of conditions, the
+descriptions: usage scenes, notes, what to confirm outside, ...), everything else of the
+input being equal. (The text report the verifier prints shows the titles and the words of
+conditions it read, `Render`; they are display, and no verdict or exit code is computed from
+them.)
 
-**要件体系に書いた説明（利用シーン、補足、外部で確認することなど）は、検証の結果を変えない。** ほかの
-入力が同じなら、説明をすべて取り除いた要件体系の結果と、報告のデータも終了コードも同じである。
+**要件体系に書いた人向けの文（題名、目的、条件の文、利用シーン・補足・外部で確認することなどの説明）は、
+検証の結果を変えない。** ほかの入力が同じなら、これらをすべて取り除いた要件体系の結果と、判定のデータも
+終了コードも同じである。
 
-補足: 要件体系の内容の識別値（`Input.specDigest`）は説明の文も含むので、説明を書き換えた実行では別の
-値になる。この定理は、その値も含めて、説明以外の入力が同じ場合を述べる。読み取りの段について: 検証器は
-説明を読まず（どの説明も空として読む）、カーネルが確かめる木にも説明は入らない（`Spec.systemTree_eq_iff`）。
-そのため説明の書き方（リテラル、共有した定数、計算した文）は、読み取りを失敗させることもない
-（`outcome_of_systemTree`）。
+補足: 要件体系の内容の識別値（`Input.specDigest`）はこれらの文も含むので、書き換えた実行では別の
+値になる。この定理は、その値も含めて、表示用の情報以外の入力が同じ場合を述べる。読み取りの段について:
+検証器は説明を読まず（どの説明も空として読む）、題名・目的・条件の文は文字列リテラルのときだけ報告の
+ために読み（それ以外は `Spec.notReadText`）、カーネルが確かめる木にはどれも入らない
+（`Spec.systemTree_eq_iff`）。そのため、書き方（リテラル、共有した定数、計算した文）は、判定を変える
+ことも、読み取りを失敗させることもない（`outcome_of_systemTree`）。
 
 変数:
-* `i` — 検証の入力。例: 条件に利用シーンを書いた要件体系の検証の入力 -/
-theorem outcome_descriptions_irrelevant (i : Input) :
-    outcome { i with system := i.system.withoutDescriptions } = outcome i := by
-  have hp := i.system.withoutDescriptions_propositions
-  have hc : i.system.withoutDescriptions.commonAssumptions = i.system.commonAssumptions := rfl
-  have ht : i.system.withoutDescriptions.target = i.system.target := rfl
-  have ha : i.system.withoutDescriptions.assumptions = i.system.assumptions := by
+* `i` — 検証の入力。例: 題名を共有の定数で書いた要件体系の検証の入力 -/
+theorem outcome_display_irrelevant (i : Input) :
+    outcome { i with system := i.system.withoutDisplay } = outcome i := by
+  have hp := i.system.withoutDisplay_propositions
+  have hc : i.system.withoutDisplay.commonAssumptions = i.system.commonAssumptions := rfl
+  have ht : i.system.withoutDisplay.target = i.system.target := rfl
+  have ha : i.system.withoutDisplay.assumptions = i.system.assumptions := by
     simp only [Spec.System.assumptions, hp, hc]
-  have hall : i.system.withoutDescriptions.allPropositions = i.system.allPropositions := by
+  have hall : i.system.withoutDisplay.allPropositions = i.system.allPropositions := by
     simp only [Spec.System.allPropositions, Spec.System.runProposition, Spec.System.runAssumptions,
       hp, hc]
-  have hpo : propositionOf i.system.withoutDescriptions = propositionOf i.system := by
+  have hpo : propositionOf i.system.withoutDisplay = propositionOf i.system := by
     funext e; simp only [propositionOf, hall]
-  have hid : ∀ a b c, i.system.withoutDescriptions.identity a b c = i.system.identity a b c :=
-    fun a b c => i.system.withoutDescriptions_identity a b c
-  have hspec : Input.spec { i with system := i.system.withoutDescriptions } = i.spec := hid _ _ _
-  have hexp : expected i.system.withoutDescriptions = expected i.system := by
+  have hid : ∀ a b c, i.system.withoutDisplay.identity a b c = i.system.identity a b c :=
+    fun a b c => i.system.withoutDisplay_identity a b c
+  have hspec : Input.spec { i with system := i.system.withoutDisplay } = i.spec := hid _ _ _
+  have hexp : expected i.system.withoutDisplay = expected i.system := by
     funext e; simp only [expected, hpo, hc]
-  have hent : entries { i with system := i.system.withoutDescriptions } = entries i := by
+  have hent : entries { i with system := i.system.withoutDisplay } = entries i := by
     simp only [entries, Input.propOf, Input.goalRefs, hspec, hexp]
     rfl
-  have hreq : request { i with system := i.system.withoutDescriptions } = request i := by
+  have hreq : request { i with system := i.system.withoutDisplay } = request i := by
     simp only [request, hspec, hent]
     rfl
-  have hchk : ∀ L, checkers { i with system := i.system.withoutDescriptions } L = checkers i L := by
+  have hchk : ∀ L, checkers { i with system := i.system.withoutDisplay } L = checkers i L := by
     intro L
     simp only [checkers, hspec, hent, ht]
     rfl
-  have hfault : fault { i with system := i.system.withoutDescriptions } = fault i := by
+  have hfault : fault { i with system := i.system.withoutDisplay } = fault i := by
     simp only [fault, premisesOk, hp, ha]
     rfl
   simp only [outcome, outcomeWith, hreq, hchk, hfault]
 
-/-- **Two requirement systems that differ only in their descriptions give the same outcome.**
+/-- **Two requirement systems that differ only in their display data give the same outcome.**
 
-**説明だけが異なる 2 つの要件体系は、ほかの入力が同じなら、同じ検証の結果になる。**
+**表示用の情報（題名、目的、条件の文、説明）だけが異なる 2 つの要件体系は、ほかの入力が同じなら、
+同じ検証の結果になる。**
 
 変数:
 * `s` — 要件体系。例: プロジェクトの定数が定める要件体系
-* `s'` — 説明だけが異なる要件体系。例: 検証器が読み取った要件体系（説明は読まないので空）
+* `s'` — 説明だけが異なる要件体系。例: 検証器が読み取った要件体系（説明は空、計算された題名は `Spec.notReadText`）
 * `i` — 検証の入力（要件体系以外）。例: `mart.valid_orders` の検証の入力 -/
-theorem outcome_same_without_descriptions {s s' : Spec.System}
-    (h : s.withoutDescriptions = s'.withoutDescriptions) (i : Input) :
+theorem outcome_same_without_display {s s' : Spec.System}
+    (h : s.withoutDisplay = s'.withoutDisplay) (i : Input) :
     outcome { i with system := s } = outcome { i with system := s' } := by
-  have hs := outcome_descriptions_irrelevant { i with system := s }
-  have hs' := outcome_descriptions_irrelevant { i with system := s' }
+  have hs := outcome_display_irrelevant { i with system := s }
+  have hs' := outcome_display_irrelevant { i with system := s' }
   simp only at hs hs'
   rw [← hs, ← hs', h]
 
-/-- **What the kernel certifies about a requirement system fixes the outcome.** The verifier
-reads the descriptions of no requirement system, and the kernel checks that the tree of the
-project's constant is the tree of what was read (`Spec.systemsTree`); descriptions are not in
-the tree. Whatever the descriptions of the constant are, the outcome is the one of the system
-that was read.
+/-- **What the kernel certifies about a requirement system fixes the outcome.** The kernel
+checks that the tree of the project's constant is the tree of what was read
+(`Spec.systemsTree`); display data are not in the tree. Whatever the titles, purposes, words of
+conditions and descriptions of the constant are, and however they are written, the outcome is
+the one of the system that was read.
 
-**証明書で木が一致した要件体系は、説明がどう書かれていても、読み取った要件体系と同じ検証の結果になる。**
+**証明書で木が一致した要件体系は、表示用の情報がどう書かれていても、読み取った要件体系と同じ検証の結果になる。**
 
 変数:
-* `s` — プロジェクトの定数が定める要件体系。例: 説明を定数で共有している要件体系
-* `s'` — 検証器が読み取った要件体系。例: 説明が空の、同じ要件体系
+* `s` — プロジェクトの定数が定める要件体系。例: 題名と説明を定数で共有している要件体系
+* `s'` — 検証器が読み取った要件体系。例: 説明が空で、題名が `Spec.notReadText` の、同じ要件体系
 * `i` — 検証の入力（要件体系以外）。例: `mart.valid_orders` の検証の入力 -/
 theorem outcome_of_systemTree {s s' : Spec.System} (h : Spec.systemTree s = Spec.systemTree s')
     (i : Input) : outcome { i with system := s } = outcome { i with system := s' } :=
-  outcome_same_without_descriptions ((Spec.systemTree_eq_iff s s').1 h) i
+  outcome_same_without_display ((Spec.systemTree_eq_iff s s').1 h) i
 
 /-! ## The propositional content of the library is not read -/
 
