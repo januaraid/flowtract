@@ -2390,7 +2390,7 @@ theorem verify_semantic_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c)
   obtain ⟨⟨e, _, _, hpr⟩, _⟩ := (hg r h).obligations p hp
   exact proved_semantics E c hc hpr
 
-/-- 題名: 健全な判定で検証が成立したなら、依存閉包は閉じていて循環が無く識別が一致し、意味論のダイジェスト・実行設定・ノードの種類は対応範囲内である
+/-- 題名: 健全な判定で検証が成立したなら、依存閉包は閉じていて循環が無く識別が一致し、意味論のダイジェストは実行中のツールのものと等しく、実行設定（書き込みが不可分で、方言と実行エンジンが対応するもの）とノードの種類は対応範囲内である
 
 The verified version's compiled graph was read, its closure checked (closed, with
 nothing added, acyclic) and bound to the identity; the identity carries the semantics

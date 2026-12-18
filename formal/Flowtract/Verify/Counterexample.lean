@@ -234,7 +234,7 @@ theorem exists_nodup_names : ∀ l : List String, ∃ names : List String,
     · exact ⟨a :: names, List.nodup_cons.2 ⟨fun h => ha ((hm a).1 h), hnd⟩, fun n => by
         simp [hm n]⟩
 
-/-- 題名: 証明目標が対象にする入力の、宣言された入力テーブルの内容は、反例のデータとして書ける
+/-- 題名: 前提が宣言するテーブルがどれもモデルの入力なら、証明目標が対象にする入力の、宣言された入力テーブルの内容は、反例のデータとして書ける
 
 **The content of the declared input tables of every admissible database can be written as
 the data of a candidate.** Let `db` be an input a goal speaks about (`Admissible m as db`),
@@ -1127,7 +1127,7 @@ theorem postRefutes_no_cause {m : Model} {rd : ReqDef} {as : List AssumptionDef}
     rw [ht] at this
     cases this
 
-/-- 題名: テーブル 1 つのモデルで、SELECT の式が参照元のある行でエラーになるなら、WHERE がその行を残すかどうかに関わらず、正常実行への反例である
+/-- 題名: テーブル 1 つで ORDER BY も LIMIT も無いクエリのモデルについて、データの入力が名前の重複の無い宣言された入力だけで、宣言に合い、前提をすべて満たし、提示した結果が原因を述べない失敗のとき、SELECT の式が参照元のある行でエラーになると計算されるなら、WHERE がその行を残すかどうかに関わらず、正常実行への反例である
 
 **A failure of the select list on a row of the source is a counterexample to normal
 execution, whether or not the filter keeps the row.** For a model of one table node whose

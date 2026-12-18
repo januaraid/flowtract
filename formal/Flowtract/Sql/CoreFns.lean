@@ -724,7 +724,7 @@ theorem Registry.IncludesCore.entry {g : Registry} (h : g.IncludesCore) {f : FnR
 
 /-! ## `SAFE.ABS` (the `SAFE.` variant of a core entry, derived by the registry) -/
 
-/-- 題名: （例）INT64 の最小値の ABS は桁あふれの失敗が許され、SAFE.ABS の結果は NULL に限る
+/-- 題名: 例: INT64 の最小値の ABS は桁あふれの失敗が許され、SAFE.ABS の結果は NULL に限る
 
 `SAFE.ABS` of the least INT64 is NULL, where `ABS` fails. -/
 theorem safe_abs_min (c : Ctx) :

@@ -22,7 +22,7 @@ namespace Flowtract.Sql.Examples
 
 open Flowtract Flowtract.Sql Flowtract.Sql.IR
 
-/-- 題名: AND・OR で、片方が結果を決める値で、もう片方がエラーなら、その決まる値もエラーも許される結果である
+/-- 題名: 中核の関数を含む登録簿で、AND・OR の左の項が結果を決める値を、右の項がエラーを許すなら、その決まる値もエラーも許される結果である
 
 The operand that decides alone and an operand that fails: both the decided value and
 the error are permitted results. -/
@@ -34,7 +34,7 @@ theorem conn_absorbs_error (env : Env) (h : env.reg.IncludesCore) (r : Row) (c :
   ⟨(conn_sem h c a b r _).2 ⟨_, _, ha, hb, Or.inr (Or.inl ⟨Or.inl rfl, rfl⟩)⟩,
     (conn_sem h c a b r _).2 ⟨_, _, ha, hb, Or.inl ⟨e, Or.inr rfl, rfl⟩⟩⟩
 
-/-- 題名: AND・OR で、片方が NULL で、もう片方がエラーなら、どちらの並びでも NULL もエラーも許される結果である
+/-- 題名: 中核の関数を含む登録簿で、AND・OR の片方が NULL を、もう片方がエラーを許すなら、どちらの並びでも NULL もエラーも許される結果である
 
 A NULL operand and an operand that fails: both NULL and the error are permitted
 results (in either order of the operands). In a filter the NULL drops the row, so
@@ -50,7 +50,7 @@ theorem conn_null_error (env : Env) (h : env.reg.IncludesCore) (r : Row) (c : Co
     (conn_sem h c b a r _).2 ⟨_, _, hb, ha, Or.inr (Or.inr (Or.inl ⟨⟨e, Or.inl ⟨rfl, rfl⟩⟩, rfl⟩))⟩,
     (conn_sem h c b a r _).2 ⟨_, _, hb, ha, Or.inl ⟨e, Or.inl rfl, rfl⟩⟩⟩
 
-/-- 題名: AND・OR で、片方が結果を決めない値で、もう片方がエラーだけなら、許される結果はそのエラーだけである
+/-- 題名: 中核の関数を含む登録簿で、AND・OR の左の項が結果を決めない値だけを、右の項がエラーだけを許すなら、許される結果はそのエラーだけである
 
 A TRUE operand of AND (a FALSE operand of OR: the value that does not decide) and an
 operand that fails: the error is the only permitted result. The widened freedom concerns
@@ -138,7 +138,7 @@ theorem eqNull_null (res : Res) (h : IEval env₀ [none] eqNull res) : res = .ok
           exact (Registry.apply_fn (s := cmpInt equalD) (vs := [none, none]) rfl rfl rfl rfl _ _).1 hap
         | refMissing hv => cases hv
 
-/-- 題名: （例）`c0 IS NULL` を `c0 = NULL` に変える誤った実行計画への変換は、意味を保存しない -/
+/-- 題名: 例: `c0 IS NULL` を `c0 = NULL` に変える誤った実行計画への変換は、意味を保存しない -/
 theorem badLower_unsound : ¬ LoweringSound badLowerQ (srcSem env₀) (irSem env₀) := by
   intro h
   have hl : badLowerQ qIsNull = some ⟨"t", eqNull, [.ref 0]⟩ := rfl

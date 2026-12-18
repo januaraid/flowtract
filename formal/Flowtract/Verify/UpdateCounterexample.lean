@@ -85,7 +85,9 @@ def Admissible (InputsOK : Database → Prop) (PreOK : PreState → Prop) (c : U
     Prop :=
   InputsOK c.inputs ∧ PreOK c.preState
 
-/-- **The inputs a counterexample can present are exactly the inputs a goal quantifies over.**
+/-- 題名: 入力についての前提がノード自身のテーブルを読まないなら、増分更新の証明目標が量化する入力は、前提を満たす反例の提示が示せる入力とちょうど同じである
+
+**The inputs a counterexample can present are exactly the inputs a goal quantifies over.**
 The goal of an incremental node is to quantify over the databases whose tables other than the
 node's satisfy the premises about the inputs (`InputsOK`: the declared schemas, REQUIRED and
 the stated assumptions about the inputs) and whose state of the node's own table — absent
@@ -140,7 +142,9 @@ def Permits {α : Type} (sem : α → Semantics Database Table) (n : String) (P 
   | .fullRefresh, o => inc.fullRefresh = .allowed ∧ sem (P.refreshQuery inc) (dropTable db n) o
   | .incremental, o => ∃ pre, db n = some pre ∧ UpdateRun (sem inc.query db) inc.method pre o
 
-/-- **An outcome is permitted for an incremental node exactly when one of the paths permits
+/-- 題名: 増分更新のノードである結果が許されるのは、初回の作成・全件更新・増分実行のどれかの経路がそれを許すとき、かつそのときに限る
+
+**An outcome is permitted for an incremental node exactly when one of the paths permits
 it.** No path of the code is left out of what a presentation can show, and a presentation
 shows only runs the code permits.
 
@@ -195,7 +199,9 @@ def ViolatesPost {α : Type} (sem : α → Semantics Database Table) (n : String
     (inc : Incremental α) (post : Table → Prop) (c : UpdateCounterexample) : Prop :=
   Permits sem n P inc (c.db n) c.path c.postState ∧ ∃ t, c.postState = .success t ∧ ¬ post t
 
-/-- **A violating presentation refutes the postcondition over all runs of the node.**
+/-- 題名: 増分更新のノードについて違反を示す提示があれば、「ノードのどの成功した実行でも事後条件が成り立つ」は成り立たない
+
+**A violating presentation refutes the postcondition over all runs of the node.**
 
 **違反を示す提示があれば、「ノードのすべての実行で事後条件が成り立つ」は成り立たない。**
 

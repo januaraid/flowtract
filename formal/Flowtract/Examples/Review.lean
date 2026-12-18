@@ -35,7 +35,7 @@ def view : Canonical := canonicalOf spec
 
 /-! ## Derived from the requirement -/
 
-/-- 題名: （例）売上の要件の命題は、その文と明示された前提一つとともに、成功の義務なしとして表示される -/
+/-- 題名: 例: 売上の要件の命題は、その文と明示された前提一つとともに、成功の義務なしとして表示される -/
 theorem propositions_shown :
     view.propositions =
       [{ key := ("ORDERS-PRESERVED", .post)
@@ -45,7 +45,7 @@ theorem propositions_shown :
          successCovered := false }] := by
   decide
 
-/-- 題名: （例）成功の義務が無い要件では、実行が成功することは保証されないと表示される
+/-- 題名: 例: 成功の義務が無い要件では、実行が成功することは保証されないと表示される
 
 The specification has no success obligation: that a run succeeds is not guaranteed,
 and the view says so. -/
@@ -102,7 +102,7 @@ def project : Catalog.Project :=
 
 def cat : Catalog.Catalog := Catalog.catalog 100 project [] (fun _ => none) none
 
-/-- 題名: （例）文の論理構造として、全称の変数、前提、存在、連言、等式が読み取られ、他の定義の適用は適用のまま残る
+/-- 題名: 例: 文の論理構造として、全称の変数、前提、存在、連言、等式が読み取られ、他の定義の適用は適用のまま残る
 
 The structure of the statement: quantifiers, the premise, existence, conjunction and
 equality are recognized; applications of other definitions stay applications. -/
@@ -119,7 +119,7 @@ theorem structure_shown :
                 (.var 2 "t"))))))) := by
   decide
 
-/-- 題名: （例）文の変数と前提が型とともに示され、参照は firstCol だけが定義に解決し、ほかは未解決として並ぶ
+/-- 題名: 例: 文の変数と前提が型とともに示され、参照は firstCol だけが定義に解決し、ほかは未解決として並ぶ
 
 Quantified variables with their types, the premise, and the conclusion; and the
 references: `firstCol` leads to its definition, the others are not in the library of
@@ -136,7 +136,7 @@ theorem parts_shown :
        ⟨"firstCol", .resolved "def:first-column"⟩] := by
   decide
 
-/-- 題名: （例）完全形は式の各部分を省略せずに順に示し、モデル化しない本体はその文字列のまま示す
+/-- 題名: 例: 完全形は式の各部分を省略せずに順に示し、モデル化しない本体はその文字列のまま示す
 
 The complete form is shown next to the structure: every field of the term, in order,
 nothing folded. A body the catalog does not model is shown as its text. -/
@@ -148,7 +148,7 @@ theorem complete_shown :
             .sym "nil", .sym "forall", .str "t"] := by
   decide
 
-/-- 題名: （例）説明コメントは書かれたとおりに示され、コメントの無い定義やライブラリに無い文には示されない
+/-- 題名: 例: 説明コメントは書かれたとおりに示され、コメントの無い定義やライブラリに無い文には示されない
 
 The documentation comment is shown as written; a text without one is shown without
 one, and a text that is not in the library has none to show. -/
@@ -160,7 +160,7 @@ theorem doc_shown :
 
 /-! ## Dependencies -/
 
-/-- 題名: （例）文の依存は最後までたどって示され、定義の一覧には firstCol が最終テーブルとともに載る
+/-- 題名: 例: 文の依存は最後までたどって示され、定義の一覧には firstCol が最終テーブルとともに載る
 
 What the statement depends on, followed to the end, each entry with its direct
 dependencies. -/
@@ -170,7 +170,7 @@ theorem dependencies_shown :
     cat.definitions = [("def:first-column", "mart.sales")] := by
   decide
 
-/-- 題名: （例）下にある定義の依存情報が無ければ、文の依存は「無し」ではなく決定できないと示される
+/-- 題名: 例: 下にある定義の依存情報が無ければ、文の依存は「無し」ではなく決定できないと示される
 
 If the dependency information of a definition below the statement is not available,
 the dependencies of the statement are undetermined: not "none". -/
@@ -182,7 +182,7 @@ theorem dependencies_unavailable :
 
 /-! ## Results -/
 
-/-- 題名: （例）レポートが無ければ証明の状態は提供されておらず、比較の相手が無ければ比較も無い
+/-- 題名: 例: レポートが無ければ証明の状態は提供されておらず、比較の相手が無ければ比較も無い
 
 Without a report the proof status is "not provided". -/
 theorem without_results :
@@ -197,7 +197,7 @@ def statusFor (impl : Option ImplIdentity) :
   (Catalog.catalog 100 project [mkReport c req] (fun _ => impl) none).proofStatus.map
     (·.2.2)
 
-/-- 題名: （例）同じ仕様のレポートは、実装の指定が一致すれば現在の結果、指定が無ければ対応未確認、別の実装なら別の実装の結果と示される
+/-- 題名: 例: 同じ仕様のレポートは、実装の指定が一致すれば現在の結果、指定が無ければ対応未確認、別の実装なら別の実装の結果と示される
 
 The given report of this specification text is shown with what it is about: as the
 result of the present implementation only if the catalog is generated for that
