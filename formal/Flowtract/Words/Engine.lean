@@ -7,6 +7,8 @@ import Flowtract.Adapter.Dbt
 import Flowtract.Resolved.Convert
 import Flowtract.Proto.Decode
 import Flowtract.Sql.DmlEquiv
+import Flowtract.Translate.Sound
+import Flowtract.Translate.Model
 
 /-!
 # Flowtract.Words.Engine — words for the definitions of the verification engine
@@ -239,5 +241,56 @@ reading_phrase withArtifactsOf (c : Checkers) (refs : String → List String) (h
 reading_phrase pathOf (g : Dependency.Graph) (a b : String) : "{g}で、{a}から{b}へ宣言された依存を 1 回以上たどって行ける" := Dependency.Path g a b
 reading_noun protoDescriptors : "メッセージ型と列挙型の表"
   note "1 つのビルドの、プロトコルバッファのすべてのメッセージ型と列挙型。" := Proto.Descriptors
+
+/-! ## Closures with views, typing, lowering, translated items -/
+
+reading_phrase closureRuns {α : Type} (sem : α → Semantics Database Table) (reads : α → List String) (unf : α → α)
+    (nodes : List (String × ClosureNode α)) (target : String) (db : Database) (o : Outcome Sql.Table) :
+    "{o}は、{sem}でクエリを解釈し（読むテーブル名は{reads}、絞り込みを外す変換は{unf}で求める）、{nodes}を{db}に対して順に実行したときの、{target}について許される結果である"
+  note "テーブルのノードは実行時に作り直し、論理ビューのノードは何も評価せず、読まれた時点で評価する。" := closureSem sem reads unf nodes target db o
+reading_phrase viewsRuns {α : Type} (sem : α → Semantics Database Table) (reads : α → List String) (unf : α → α)
+    (views : List (String × α)) (a : α) (db : Database) (o : Outcome Sql.Table) :
+    "{o}は、{sem}でクエリを解釈し（読むテーブル名は{reads}、絞り込みを外す変換は{unf}で求める）、ビュー{views}を読む{a}を{db}に対して実行したときに許される結果である"
+  note "読む側の式が、ビューの絞り込みで落ちる行の上で評価されて失敗することも許す。成功した結果は、ビューを先に評価してから読んだときのものだけである。" := withViews sem reads unf views a db o
+reading_noun queryReadsFn : "クエリが読むテーブル名を求める関数" := queryReads
+reading_noun queryUnfilteredFn : "クエリから WHERE の条件を外す関数" := queryUnfiltered
+reading_phrase closureFails (g : Dependency.Graph) (root : String) (S : List String) :
+    "{S}は、{g}の中の{root}の依存閉包としての検査に落ちる" := Dependency.checkClosure g root S = false
+reading_phrase reachOf (g : Dependency.Graph) (root n : String) : "{g}で、{root}から{n}へ宣言された依存を 0 回以上たどって届く" := Dependency.Reach g root n
+reading_phrase typeQOf (g : Registry) (cat : Pipeline.Catalog) (q : Query) :
+    "{g}のもとで{cat}に照らした{q}の出力の列の型（型が付かなければ値なし）" := typeQ g cat q
+reading_noun irPlan : "実行計画"
+  note "検証用の中間表現のクエリ。テーブルを読み、条件で絞り込み、式で列を計算する 1 段の形。" := Sql.IR.Plan
+reading_phrase lowerQOf (g : Registry) (q : Query) : "{g}で{q}を変換した実行計画（変換できなければ値なし）" := lowerQ g q
+reading_phrase lowerEOf (g : Registry) (e : Sql.Expr) : "{g}で{e}を中間表現に変換した式（変換できなければ値なし）" := lowerE g e
+reading_phrase irSemOf (env : Env) (p : Sql.IR.Plan) : "{env}のもとでの、実行計画{p}の許される結果" := Sql.IR.irSem env p
+reading_phrase lowerDagOf (g : Registry) (nodes : List (String × NodeProgram Query)) :
+    "{g}で{nodes}の各クエリを実行計画に変換した並び（一部を変換できなければ値なし）" := lowerDag g nodes
+reading_phrase queryOrderBy (q : Query) : "{q}の ORDER BY のキーの並び" := q.orderBy
+reading_phrase queryLimit (q : Query) : "{q}の LIMIT（無ければ値なし）" := q.limit
+reading_phrase fnRefId (f : FnRef) : "{f}が指す関数の名前" := f.id
+reading_phrase programOfQuery {α : Type} (q : α) : "{q}だけを作成のクエリとする、増分の宣言の無いノードの定義" := NodeProgram.table q
+reading_phrase programMk {α : Type} (c : α) (inc : Option (Incremental α)) : "作成のクエリ{c}と増分実行の宣言{inc}からなるノードの定義" := NodeProgram.mk c inc
+reading_phrase tableNode {α : Type} (P : NodeProgram α) : "{P}を定義とするテーブルのノード" := ClosureNode.table P
+reading_phrase viewNode {α : Type} (q : α) : "{q}を定義とする論理ビューのノード" := ClosureNode.view q
+reading_phrase jsonObj (fs : List (String × Adapter.Json)) : "キーと値の組{fs}からなる JSON のオブジェクト" := Adapter.Json.obj fs
+reading_phrase jsonArr (items : List Adapter.Json) : "要素{items}からなる JSON の配列" := Adapter.Json.arr items
+reading_phrase jsonStr (s : String) : "JSON の文字列{s}" := Adapter.Json.str s
+reading_noun adapterReading : "成果物の読み取り結果の全体"
+  note "検証の対象になる読み取り結果、実行先、形式の版、ツールの版が確認済みかどうか、成果物の不備、対応範囲外の理由、付帯情報、注記。" := Adapter.Reading
+reading_phrase readingMalformed (r : Adapter.Reading) : "{r}の、成果物の不備の一覧" := r.malformed
+reading_noun keyRule : "読み取りの規則のキーの定義" := Adapter.Field
+reading_noun dbtCompiled : "dbt のコンパイル結果 1 つ" := Adapter.Dbt.Compiled
+reading_phrase dbtManifest (c : Adapter.Dbt.Compiled) : "{c}の manifest.json の値（無ければ値なし）" := c.manifest
+reading_phrase stmtMk (output : List (String × Resolved.ColId)) (scan : Resolved.Scan) : "出力の列{output}と走査の木{scan}からなる問い合わせ文" := Resolved.QueryStmt.mk output scan
+reading_phrase scanProject (input : Resolved.Scan) (out : List Resolved.ColId) (computed : List (Resolved.ColId × Resolved.Expr)) :
+    "{input}の各行で{computed}を計算し、{out}の列を渡す走査" := Resolved.Scan.project input out computed
+reading_noun translatedItem : "変換したノード"
+  note "名前、解決済みの文、変換したときに使ったテーブルの宣言、変換後のクエリ、導出した出力の列。" := Translate.Item
+reading_phrase itemName (it : Translate.Item) : "{it}の変換したノード名" := it.name
+reading_phrase schemasAfterOf (sources : List Schema.Table) (items : List Translate.Item) :
+    "{sources}に{items}のテーブルの宣言を加えた並び" := Translate.schemasAfter sources items
+reading_phrase closureModelOf (items : List Translate.Item) : "{items}の、テーブルと論理ビューを区別した形式モデル" := Translate.closureModel items
+reading_phrase translationModel (t : Translate.Translation) : "{t}が渡す、閉包のノードの形式モデル" := t.model
 
 end Flowtract.Words
