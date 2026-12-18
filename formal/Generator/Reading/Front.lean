@@ -420,20 +420,15 @@ def repeats (a b : List Char) : Bool :=
       (b.take n).any fun c => !('\u3041' ≤ c && c ≤ '\u309F') && Flowtract.Reading.visible c &&
         !Flowtract.Reading.opensPair c && !Flowtract.Reading.closesPair c && !"、。・：".contains c
 
-/-- The word of kanji and katakana at the end of `a`, if it has two characters or more. -/
-def endWord (a : List Char) : List Char :=
-  let w := (a.reverse.takeWhile fun c => isKanji c || isKatakana c).reverse
-  if w.length ≥ 2 then w else []
+def wordChar (c : Char) : Bool := isKanji c || isKatakana c
 
-/-- Whether a part runs on into the same word: the words before it end with a word of kanji or
-katakana (`前提`), the part begins with kanji or katakana, so that no boundary is seen, and the
-word occurs again inside the part (`前提{as}` with a part `使用する前提の定義一覧`); or the same at
-the end of the part and the words after it. -/
+/-- Whether a part runs on into the words around it with no visible boundary: the words before
+it end with a kanji or katakana and the part begins with one (`内容{c}` with a part
+`文書の文字列`, `前提{as}` with a part `使用する前提の定義一覧`), or the part ends with one and
+the words after it begin with one. -/
 def runsOn (before text after : List Char) : Bool :=
-  let w := endWord before
-  let w' := after.takeWhile fun c => isKanji c || isKatakana c
-  (!w.isEmpty && (text.head?.any fun c => isKanji c || isKatakana c) && Flowtract.Reading.occurs w text) ||
-  (w'.length ≥ 2 && (text.getLast?.any fun c => isKanji c || isKatakana c) && Flowtract.Reading.occurs w' text)
+  (before.getLast?.any wordChar && text.head?.any wordChar) ||
+  (text.getLast?.any wordChar && after.head?.any wordChar)
 
 mutual
 

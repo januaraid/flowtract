@@ -317,7 +317,7 @@ reading_phrase conditionSections (t : Describe.ConditionText) : "{t}を役割つ
 /-! ## The fixtures of the examples (examples only; no real data) -/
 
 reading_phrase exOrder (i a : Int) : "例の注文の行（注文 ID {i}、金額 {a}）" := Examples.Incremental.order i a
-reading_phrase exOrderDml (i a : Int) : "例の注文の行（注文 ID {i}、金額 {a}）" := Examples.Dml.order i a
+reading_phrase exOrderDml (i a : Int) : "DML の例の注文の行（注文 ID {i}、金額 {a}）" := Examples.Dml.order i a
 reading_phrase exFixed (t : Sql.Table) : "どの入力でも{t}を返して成功する例のクエリの意味" := Examples.Incremental.fixed t
 reading_phrase exSalesAppend (fr : Pipeline.FullRefresh) : "例の、追加で更新する増分更新のノード（全件更新の宣言は{fr}）"
   note "作成のクエリの結果は注文 1・2、増分クエリの結果は注文 3。" := Examples.Incremental.salesAppend fr
