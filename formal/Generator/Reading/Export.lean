@@ -11,7 +11,8 @@ to Lean (`answer`), by walking to the place a question names in the two `Expr`s.
 
 Trusted (stated in docs/readback-design.md and in `Flowtract.Obligations.readingDuties`):
 that the copy is faithful — bound variables become their de Bruijn index, every constant keeps
-its name and normalised universe levels, every argument is marked as written exactly when Lean
+its name (written so that two names never get the same text, `nameKey`) and its normalised
+universe levels, every argument is marked as written exactly when Lean
 marks the parameter explicit (`getFunInfoNArgs`, as the comparison always did), the shape of a
 matching function is Lean's (`matcherOf`) —, that `atPlace` reaches the parts of the two terms
 at the place a question names, and that the answers are Lean's.
@@ -44,7 +45,27 @@ structure Gaps where
   /-- The environment the parts in Lean's notation are read in (a function of the text). -/
   leafEnv : Option Environment := none
 
-def levelText (u : Level) : String := toString (format u.normalize)
+/-- **The copy of a name**: every component, a string quoted as Lean quotes a string literal
+(`String.quote`, which escapes `"` and `\`) and a number in decimal, joined by `.`. Two different
+names never get the same text — the components can be read back one by one, each string from
+its opening `"` to the closing one —, unlike `Name.toString`, which does not escape a name with
+a component that contains `✝` (`a.«b✝»` and `«a.b✝»` both print as `a.b✝`). -/
+def nameKey : Name → String
+  | .anonymous => ""
+  | .str p s => (if p.isAnonymous then "" else nameKey p ++ ".") ++ s.quote
+  | .num p n => (if p.isAnonymous then "" else nameKey p ++ ".") ++ toString n
+
+/-- The copy of a universe level: its normal form (`Level.normalize`), written with every
+parameter by its `nameKey`, so that two different normal forms never get the same text. -/
+def levelKey : Level → String
+  | .zero => "0"
+  | .succ u => "(succ " ++ levelKey u ++ ")"
+  | .max u v => "(max " ++ levelKey u ++ " " ++ levelKey v ++ ")"
+  | .imax u v => "(imax " ++ levelKey u ++ " " ++ levelKey v ++ ")"
+  | .param n => "(param " ++ nameKey n ++ ")"
+  | .mvar m => "(mvar " ++ nameKey m.name ++ ")"
+
+def levelText (u : Level) : String := levelKey u.normalize
 
 def shapeOf (c : Name) : MetaM (Option MatchShape) := do
   let some m ← matcherOf c | return none
@@ -118,10 +139,10 @@ partial def toTerm (gaps : Option Gaps) (vars : Array FVarId) (e : Expr) : MetaM
     | none => return .unknown "free variable"
   | .mvar _ => return .unknown "metavariable"
   | .sort u => return .sort (levelText u)
-  | .const c us => return .const c.toString (us.map levelText) (← shapeOf c)
+  | .const c us => return .const (nameKey c) (us.map levelText) (← shapeOf c)
   | .lit (.natVal n) => return .natLit n
   | .lit (.strVal s) => return .strLit s
-  | .proj s i b => return .proj s.toString i (← toTerm gaps vars b)
+  | .proj s i b => return .proj (nameKey s) i (← toTerm gaps vars b)
   | .forallE n t x bi | .lam n t x bi =>
     let ty ← toTerm gaps vars t
     let body ← withLocalDecl n bi t fun fv => toTerm gaps (vars.push fv.fvarId!) (x.instantiate1 fv)

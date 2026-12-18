@@ -183,6 +183,28 @@ partial def blockTrees : ABlock → List A
 /-- How often a reading is written again. -/
 def attemptLimit : Nat := 24
 
+/-- Work one attempt at a reading may take (in the unit of Lean's `maxHeartbeats`, which counts
+allocations and not time, so that the limit does not depend on the machine). Every attempt has
+a budget of its own, counted from its start: what an earlier attempt, an earlier reading or
+the instances an earlier reading prepared (`instances`) took is not charged to it. -/
+def attemptBudget : Nat := 100000000
+
+/-- `act` with a budget of its own (`attemptBudget`), counted from now. An attempt that runs
+out of it, or ends with any other error, is an attempt that failed (its message), and the
+state of Lean is put back as it was before it. -/
+def withBudget {α : Type} (act : MetaM α) : MetaM (Except String α) := do
+  let s ← saveState
+  tryCatchRuntimeEx
+    (do
+      let r ← withCurrHeartbeats <|
+        withTheReader Core.Context (fun c => { c with maxHeartbeats := attemptBudget }) act
+      pure (.ok r))
+    fun ex => do
+      let m ← ex.toMessageData.toString
+      s.restore
+      -- the limit's message, without Lean's advice on raising it
+      pure (.error (if ex.isRuntime then ((m.splitOn "\n").headD m) else m))
+
 /-- The reading of a proposition (or of a definition, `isDef`). -/
 def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := false) : MetaM Reading := do
   let e := stripM e
@@ -197,20 +219,25 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
   let mut n := 0
   while n < attemptLimit do
     n := n + 1
-    let made ← try
-        let (b1, s1) ← front { cfg with nouns := {} }
-        -- words that are written as a type are the name of no variable
-        let nouns := writtenNouns cat.vocabulary (b1.toList.flatMap blockTrees)
-          |>.foldl (fun m s => m.insert s 2) s1.mostNouns
-        pure (Except.ok (← front { cfg with nouns }))
-      catch ex => pure (.error (← ex.toMessageData.toString))
-    match made with
+    -- one attempt: the front end writes the reading, the round trip checks it
+    let cfg0 := cfg
+    let tried ← withBudget do
+      let made ← try
+          let (b1, s1) ← front { cfg0 with nouns := {} }
+          -- words that are written as a type are the name of no variable
+          let nouns := writtenNouns cat.vocabulary (b1.toList.flatMap blockTrees)
+            |>.foldl (fun m s => m.insert s 2) s1.mostNouns
+          pure (Except.ok (← front { cfg0 with nouns }))
+        catch ex => pure (.error (← ex.toMessageData.toString))
+      match made with
+      | .error m => return Except.error m
+      | .ok (blocks, st) => return .ok (blocks, st, ← roundTrip cat e blocks st)
+    match tried.bind id with
     | .error m =>
       reasons := reasons.push m
       if cfg.level ≥ 3 then break
       cfg := next cfg
-    | .ok (blocks, st) =>
-      let (o, l, text) ← roundTrip cat e blocks st
+    | .ok (blocks, st, (o, l, text)) =>
       match o with
       | .ok =>
         let unread := (st.leaves.toArray.map fun (p, s, w) => (p, s, w)).qsort fun a b => showPos a.1 < showPos b.1

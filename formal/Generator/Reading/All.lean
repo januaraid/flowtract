@@ -11,9 +11,10 @@ open Lean Meta
 
 namespace Generator.Readings
 
-/-- Work a single reading may take (in the unit of Lean's `maxHeartbeats`, which counts
-allocations and not time, so that the limit does not depend on the machine). -/
-def readingLimit : Nat := 50000000
+/-- Work a single reading may take in all (in the unit of Lean's `maxHeartbeats`, which counts
+allocations and not time, so that the limit does not depend on the machine): every attempt has
+its own budget (`attemptBudget`), and this bounds the rest. -/
+def readingLimit : Nat := (attemptLimit + 1) * attemptBudget
 
 def runCore {α : Type} (env : Environment) (limit : Nat) (act : MetaM α) : IO α := do
   let (r, _) ← act.run'.toIO
