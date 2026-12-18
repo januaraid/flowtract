@@ -326,9 +326,19 @@ variant whose SQL computes `amount_cents + 1` (a counterexample to normal execut
 its proofs module are in `review/shop-runerror/`, the Dataform compile result with the replaced SQL is generated and
 not committed), a variant that states for R-01 an assumption that no proof uses (`review/shop-premises/`: its
 requirement system, proofs and generated goals module), a variant whose requirement system states a common assumption that
-no proof uses and for R-01 an assumption its proof uses (`review/shop-common/`: likewise), and three copies that show a saved result which does not correspond to the present object (the SQL changed
-after saving, so that its states are shown only as a record; the requirement system changed) and one
-whose correspondence cannot be confirmed. `review/results/<case>/` holds the saved verification results that
+no proof uses and for R-01 an assumption its proof uses (`review/shop-common/`: likewise), a copy with a purpose
+tree (`review/shop-tree/`: purposes, goals and means over the three requirements, R-02 under two means, so that the
+states of proof appear on the tree and a requirement is counted once), and three copies whose saved result is compared
+with something else: two that do not correspond to the present object (`shop-changed`: the SQL changed after saving,
+so that the states are shown only as a record; `shop-stale`: another requirement system, so that no state can be
+attached) and one whose correspondence cannot be confirmed (`shop-unconfirmed`: no compiled artifact given). `review/results/<case>/` holds the saved verification results that
 `flowtract verify --save-result` wrote for them (`python scripts/review_projects.py save …`); they are fictional and
 are committed as a user keeps saved results in Git. A saved result is not a verification: the page shows each with
 the comparison `docs --results` made when the page was generated.
+
+`python scripts/review_projects.py samples` writes, apart from these, **artificial display data**: copies of the real
+catalog data of `shop-tree` in which only the end of the run is rewritten, to show a technical failure and
+conflicting evidence, which the product path cannot produce (`verify --save-result` saves only runs that end with 0
+or 1, and a sound kernel cannot accept a proof and a counterexample of the same proposition). Their titles,
+descriptions and the first screen of their page say that the data are artificial; the published site puts them on a
+page of their own (`/display-samples/`), never in the catalog of real results.
