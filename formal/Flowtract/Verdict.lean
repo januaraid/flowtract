@@ -703,10 +703,8 @@ theorem failure_not_decisive (o : Observation)
     (classify o).result = .notProved := by
   rcases h with rfl | rfl | rfl | rfl <;> rfl
 
-/-- **確認できない反例は、反例ありとして示されない。**
-
-変数:
-* `o` — 証拠一件について検査器が確かめた事実。例: 「反例として提出されたが確認できなかった」という事実 -/
+/-- **確認できない反例は、反例ありとして示されない。** 反例として提出されたが確認できなかったという
+事実（`Observation.counterexample false`）の分類は、「未証明」である。 -/
 theorem unvalidated_counterexample_not_refuted :
     (classify (.counterexample false)).result = .notProved := rfl
 

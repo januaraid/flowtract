@@ -30,9 +30,12 @@ structure Problem where
   fault : Fault
   deriving DecidableEq, Repr
 
+/-- The problems of a requirement and of its conditions. The title of a requirement is
+optional (`Flowtract.Spec.Requirement.title`), so a requirement without one has no problem
+for that; the text of a condition is its name and must be written. -/
 def ofItem (i : IndexItem) : List Problem :=
   let key := [i.group, i.target, i.id]
-  (Ja.faultsOf i.title "" i.description).map (⟨"requirement", key, ·⟩) ++
+  (Ja.textFaults i.title "" i.description).map (⟨"requirement", key, ·⟩) ++
     i.parts.zipIdx.flatMap fun (p, k) =>
       (Ja.faultsOf p.title p.about p.description).map
         (⟨"condition", key ++ [toString (k + 1)], ·⟩)
@@ -70,7 +73,8 @@ def problems (x : Extraction) : List Problem :=
       (Ja.faultsOf t.name t.about t.description.sections).map (⟨"target", [t.name], ·⟩)) ++
     x.goals.flatMap (fun g =>
       (Ja.faultsOf g.title g.about g.description.sections).map (⟨"goal", [g.id], ·⟩)) ++
-    x.index.flatMap ofItem ++ x.decls.flatMap ofDecl
+    x.index.flatMap ofItem ++ x.decls.flatMap ofDecl ++
+    x.unread.map fun u => ⟨u.kind, u.subject, .unreadable u.why⟩
 
 /-! ## Requirement systems -/
 

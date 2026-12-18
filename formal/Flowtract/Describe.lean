@@ -423,6 +423,14 @@ inductive Fault where
   /-- A documentation comment explains a variable the declaration does not have. -/
   | noSuchVariable (name : String)
   | repeatedVariable (name : String)
+  /-- A line of the list of variables of a documentation comment that does not have the form
+  ``* `name` — role``, or text on the line of the label `変数:` itself. -/
+  | malformedVariable (line : String)
+  /-- The summary says nothing but the name (the title or the text of a condition) again. -/
+  | summaryRepeatsName
+  /-- The description cannot be read (it is not written as a literal, for example); it is
+  shown as not written. -/
+  | unreadable (why : String)
   deriving DecidableEq, Repr
 
 def blank (s : String) : Bool := s.all (·.isWhitespace)
@@ -474,15 +482,19 @@ def Fault.key : Fault → String
   | .bareHeading _ _ => "bare-heading" | .scenePart _ => "scene-part" | .repeated _ => "repeated"
   | .twoSummaries => "two-summaries" | .roleNotHere _ => "role-not-here"
   | .noSuchVariable _ => "no-such-variable" | .repeatedVariable _ => "repeated-variable"
+  | .malformedVariable _ => "malformed-variable" | .summaryRepeatsName => "summary-repeats-name"
+  | .unreadable _ => "unreadable"
 
 /-- What the problem is about: a role, a part of the scene, a text or a variable. -/
 def Fault.subject : Fault → String
-  | .noName | .twoSummaries => ""
+  | .noName | .twoSummaries | .summaryRepeatsName => ""
   | .emptyText r | .emptyList r | .roleNotHere r => r.key
   | .bareHeading _ h => h
   | .scenePart p => p
   | .repeated t => t
   | .noSuchVariable n | .repeatedVariable n => n
+  | .malformedVariable l => l
+  | .unreadable w => w
 
 /-- 意味: 書き方の問題を、1 行の文にしたもの。 -/
 def Fault.describe : Fault → String
@@ -496,6 +508,9 @@ def Fault.describe : Fault → String
   | .roleNotHere r => "the section " ++ r.key ++ " has no place here"
   | .noSuchVariable n => "a variable is explained that the declaration does not have: " ++ n
   | .repeatedVariable n => "a variable is explained twice: " ++ n
+  | .malformedVariable l => "a line under the label of the variables is not of the form * `name` — role, and is not shown as a variable: " ++ l
+  | .summaryRepeatsName => "the summary only repeats the name (the title or the text of the condition)"
+  | .unreadable w => "the description cannot be read and is shown as not written: " ++ w
 
 /-- **構造化した説明を何も書かなければ、書き方の問題も報告されない。** これまでの書き方のままの
 プロジェクトに、移行を求めない。 -/

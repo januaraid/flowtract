@@ -13,11 +13,13 @@ trivial to write down as a term, and proves that the second form determines the 
 * `Tree` — numbers, texts and lists, nothing else.
 * `Model.toTree`, `Spec.systemsTree`, `Spec.evidenceTree` — the tree of a model, of a
   list of requirement systems, of a list of evidence items. Every field of every value
-  they contain is in the tree, and every constructor of a type with several constructors
-  has its own number. The functions are structural recursions: the Lean kernel computes
-  them on closed terms by unfolding definitions.
-* `Model.toTree_injective`, `Spec.systemsTree_injective`, `Spec.evidenceTree_injective` —
-  **the tree determines the value**: two values with the same tree are equal.
+  they contain is in the tree — except the descriptions for people in a requirement system
+  (`Flowtract.Describe`), which the verifier does not read —, and every constructor of a
+  type with several constructors has its own number. The functions are structural
+  recursions: the Lean kernel computes them on closed terms by unfolding definitions.
+* `Model.toTree_injective`, `Spec.evidenceTree_injective` — **the tree determines the
+  value**: two values with the same tree are equal; `Spec.systemsTree_injective` — the
+  same up to the descriptions (`System.withoutDescriptions`).
 * `certPost T rd as`, `certSuccess T rd as`, `certRun T as`, `certSat T as` — the
   **certified goals**: the goal for every model whose tree is `T`. By injectivity there is
   at most one such model, so `certPost m.toTree rd as` says exactly `postGoal m rd as`
@@ -400,7 +402,8 @@ evidence names.
 * `T` — その木。例: 今回の実行のモデルの木のリテラル
 * `rd` — 要件の文。例: 「金額はすべて正」
 * `as` — 前提の並び。例: 前提なし
-* `m` — 木が `T` である任意のモデル。例: 今回の実行のモデル -/
+* `h` — `M` の木が `T` であること。例: カーネルが受理した定理
+* `hp` — `M` についての証明目標の証明。例: 証拠が挙げた定理 -/
 theorem certPost_intro (M : Model) (T : Tree) (rd : ReqDef) (as : List AssumptionDef)
     (h : M.toTree = T) (hp : postGoal M rd as) : certPost T rd as := by
   intro m hm
@@ -491,84 +494,68 @@ theorem propositionTree_inj (a b : Proposition) : propositionTree a = propositio
   cases a; cases b
   simp [propositionTree, kindTree_inj, nameTree_inj, Tree.ofList_inj nameTree_inj]
 
-/-! The descriptions (`Flowtract.Describe`) are part of what is read, so they are part of the
-tree, in their common form: a list of sections with their roles. -/
+/-! The descriptions (`Flowtract.Describe`) are **not** part of the tree: the verifier does not
+read them (it reads every description as the empty one), nothing a verification decides
+depends on them (`Verify.outcome_descriptions_irrelevant`), and so the form in which an
+author writes a description — a literal, a shared constant, a computed text — can neither
+change the verdict nor end a run. The tree determines a requirement system up to its
+descriptions (`systemTree_eq_iff`). -/
 
-open Flowtract.Describe in
-/-- 意味: 説明のかたまり 1 つの木。 -/
-def blockTree : Block → Tree
-  | .heading t => .node [.nat 0, .str t]
-  | .paragraph t => .node [.nat 1, .str t]
-  | .list items => .node [.nat 2, Tree.ofList Tree.str items]
-
-theorem blockTree_inj (a b : Describe.Block) : blockTree a = blockTree b ↔ a = b := by
-  cases a <;> cases b <;> simp [blockTree, Tree.ofList_inj (f := Tree.str) (by simp)]
-
-open Flowtract.Describe in
-/-- 意味: 説明の節の中身の木。 -/
-def contentTree : Content → Tree
-  | .text t => .node [.nat 0, Tree.ofList blockTree t]
-  | .scene s => .node [.nat 1, .str s.who, .str s.situation, .str s.wants]
-  | .confirm cs => .node [.nat 2, Tree.ofList (fun c => .node [.str c.what, .str c.how]) cs]
-  | .variables vs =>
-    .node [.nat 3, Tree.ofList (fun v => .node [.str v.name, .str v.role, .str v.ex]) vs]
-
-theorem contentTree_inj (a b : Describe.Content) : contentTree a = contentTree b ↔ a = b := by
-  have hc : ∀ x y : Describe.Confirm,
-      (Tree.node [.str x.what, .str x.how] = .node [.str y.what, .str y.how]) ↔ x = y := by
-    intro x y; cases x; cases y; simp
-  have hv : ∀ x y : Describe.Variable,
-      (Tree.node [.str x.name, .str x.role, .str x.ex] = .node [.str y.name, .str y.role, .str y.ex]) ↔
-        x = y := by
-    intro x y; cases x; cases y; simp
-  cases a with
-  | text t => cases b <;> simp [contentTree, Tree.ofList_inj blockTree_inj]
-  | scene s =>
-    cases b with
-    | scene s' => cases s; cases s'; simp [contentTree]
-    | _ => simp [contentTree]
-  | confirm cs => cases b <;> simp [contentTree, Tree.ofList_inj hc]
-  | variables vs => cases b <;> simp [contentTree, Tree.ofList_inj hv]
-
-/-- 意味: 説明の木。節ごとに、役割を表す語と中身。 -/
-def descriptionTree (d : Describe.Description) : Tree :=
-  Tree.ofList (fun s => .node [.str s.role.key, contentTree s.content]) d
-
-theorem descriptionTree_inj (a b : Describe.Description) :
-    descriptionTree a = descriptionTree b ↔ a = b := by
-  refine Tree.ofList_inj ?_
-  intro x y; cases x; cases y
-  simp [contentTree_inj, Describe.Role.key_inj]
-
-/-- 意味: 条件の木。言葉の文と、形式命題の並びと、説明。 -/
+/-- 意味: 条件の木。言葉の文と、形式命題の並び。説明は入らない。 -/
 def conditionTree (c : Condition) : Tree :=
-  .node [.str c.text, Tree.ofList propositionTree c.propositions,
-    descriptionTree c.description.sections]
+  .node [.str c.text, Tree.ofList propositionTree c.propositions]
 
-theorem conditionTree_inj (a b : Condition) : conditionTree a = conditionTree b ↔ a = b := by
+/-- **The tree of a condition determines it up to its description.**
+
+**木が同じ 2 つの条件は、説明を除けば同じ条件である。** -/
+theorem conditionTree_inj (a b : Condition) :
+    conditionTree a = conditionTree b ↔ a.withoutDescription = b.withoutDescription := by
   cases a; cases b
-  simp [conditionTree, Tree.ofList_inj propositionTree_inj, descriptionTree_inj,
-    Describe.ConditionText.sections_inj]
+  simp [conditionTree, Condition.withoutDescription, Tree.ofList_inj propositionTree_inj]
 
-/-- 意味: 要件の木。識別子、表題、目的、条件の並び、説明。 -/
+/-- 意味: 要件の木。識別子、表題、目的、条件の並び。説明は入らない。 -/
 def requirementTree (r : Requirement) : Tree :=
-  .node [.str r.id, .str r.title, .str r.purpose, Tree.ofList conditionTree r.conditions,
-    descriptionTree r.description.sections]
+  .node [.str r.id, .str r.title, .str r.purpose, Tree.ofList conditionTree r.conditions]
 
-theorem requirementTree_inj (a b : Requirement) : requirementTree a = requirementTree b ↔ a = b := by
+/-- The tree of a list, for a function that is injective up to a map. -/
+private theorem ofList_inj_up_to {α : Type} (f : α → Tree) (g : α → α)
+    (hf : ∀ a b, f a = f b ↔ g a = g b) {xs ys : List α} :
+    Tree.ofList f xs = Tree.ofList f ys ↔ xs.map g = ys.map g := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> simp [Tree.ofList]
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp [Tree.ofList]
+    | cons y ys =>
+      have := @ih ys
+      simp_all [Tree.ofList]
+
+/-- **The tree of a requirement determines it up to its descriptions.**
+
+**木が同じ 2 つの要件は、説明（要件の説明と条件の説明）を除けば同じ要件である。** -/
+theorem requirementTree_inj (a b : Requirement) :
+    requirementTree a = requirementTree b ↔ a.withoutDescriptions = b.withoutDescriptions := by
   cases a; cases b
-  simp [requirementTree, Tree.ofList_inj conditionTree_inj, descriptionTree_inj,
-    Describe.RequirementText.sections_inj]
+  simp [requirementTree, Requirement.withoutDescriptions,
+    ofList_inj_up_to conditionTree Condition.withoutDescription conditionTree_inj]
 
-/-- 意味: 要件体系の木。対象、表題、目的、要件の並び、共通の前提の定数の名前の並び、説明。 -/
+/-- 意味: 要件体系の木。対象、表題、目的、要件の並び、共通の前提の定数の名前の並び。説明は入らない。 -/
 def systemTree (s : System) : Tree :=
   .node [.str s.target, .str s.title, .str s.purpose, Tree.ofList requirementTree s.requirements,
-    Tree.ofList nameTree s.commonAssumptions, descriptionTree s.description.sections]
+    Tree.ofList nameTree s.commonAssumptions]
 
-theorem systemTree_inj (a b : System) : systemTree a = systemTree b ↔ a = b := by
+/-- **The tree of a requirement system determines it up to its descriptions.**
+
+**木が同じ 2 つの要件体系は、説明を除けば同じ要件体系である。**
+
+変数:
+* `a` — 要件体系。例: プロジェクトの定数が定める要件体系
+* `b` — 木が同じ、もう 1 つの要件体系。例: 検査のプログラムが読み取った要件体系（説明は空） -/
+theorem systemTree_eq_iff (a b : System) :
+    systemTree a = systemTree b ↔ a.withoutDescriptions = b.withoutDescriptions := by
   cases a; cases b
-  simp [systemTree, Tree.ofList_inj requirementTree_inj, Tree.ofList_inj nameTree_inj,
-    descriptionTree_inj, Describe.OverviewText.sections_inj]
+  simp [systemTree, System.withoutDescriptions, Tree.ofList_inj nameTree_inj,
+    ofList_inj_up_to requirementTree Requirement.withoutDescriptions requirementTree_inj]
 
 /-- **The tree of a list of requirement systems**: every text, every name and every list of
 what a project declares as its requirement systems.
@@ -580,15 +567,20 @@ what a project declares as its requirement systems.
 例: 要件体系が 1 つなら、その木 1 つの並び。 -/
 def systemsTree (ss : List System) : Tree := Tree.ofList systemTree ss
 
-/-- **The tree determines the requirement systems.**
+/-- **The tree determines the requirement systems up to their descriptions.** Descriptions are
+not in the tree (above); everything else of every system — target, title, purpose, every
+requirement with its conditions, propositions, statements and assumptions, the common
+assumptions — is.
 
-**木が同じ 2 つの要件体系の一覧は、同じ一覧である。**
+**木が同じ 2 つの要件体系の一覧は、説明を除けば同じ一覧である。** 説明が検証の結果を変えないことは
+`Flowtract.Verify.outcome_descriptions_irrelevant` と `Flowtract.Verify.outcome_of_systemTree`。
 
 変数:
 * `a` — 要件体系の一覧。例: プロジェクトの定数 `Shop.systems` の値
 * `b` — 木が同じ、もう 1 つの一覧。例: 検査のプログラムが読み取った値 -/
-theorem systemsTree_injective {a b : List System} (h : systemsTree a = systemsTree b) : a = b :=
-  (Tree.ofList_inj systemTree_inj).1 h
+theorem systemsTree_injective {a b : List System} (h : systemsTree a = systemsTree b) :
+    a.map System.withoutDescriptions = b.map System.withoutDescriptions :=
+  (ofList_inj_up_to systemTree System.withoutDescriptions systemTree_eq_iff).1 h
 
 /-- 意味: 証拠 1 件の木。命題の識別子、種類、証明の定理の名前、使う前提の名前の並び、充足可能性の
 定理の名前、使う前提の充足可能性の定理の名前（あれば）、反例のデータの定数の名前（あれば）。 -/

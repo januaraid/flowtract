@@ -393,13 +393,13 @@ partial def phraseB (t : Tree) (ty : Option Expr) : B Expr := do
       if let some ty := ty then
         if !(← agree (mkAppN (.const ci.induct us) ps.1) ty) then refuse "a record in the place of something else"
       expect (← structureB (ci.induct, us, ps.1) (← elements cs) "is" none) ty
-    | "valueByCase", [ds, bs] =>
+    | "valueByCase", [ds, bs] | "valueByCaseFirst", [ds, bs] =>
       let bs ← (← elements bs).mapM fun b => do
         match Tree.named b with
         | ("when", [ps, v]) => return ([], ← elements ps, v)
         | ("whenWith", [xs, ps, v]) => return (← elements xs, ← elements ps, v)
         | _ => refuse "a case of an unknown form"
-      matchB (← elements ds) bs false ty fun v R => part v (some R)
+      matchB (← elements ds) bs (r.id == "valueByCaseFirst") false ty fun v R => part v (some R)
     | _, _ => refuse s!"words without a meaning as a term: {r.id}"
 
 partial def numeral (T : Expr) (n : Nat) : B Expr := do
@@ -470,12 +470,17 @@ partial def codomain (ty : Option Expr) (xs : Array Expr) : B (Option Expr) := d
   return some t
 
 /-- A case distinction: the first matching function of the catalog with these patterns. -/
-partial def matchB {β : Type} (ds : List Tree) (bs : List (List Tree × List Tree × β)) (prop : Bool)
+partial def matchB {β : Type} (ds : List Tree) (bs : List (List Tree × List Tree × β)) (ordered prop : Bool)
     (ty : Option Expr) (body : β → Expr → B Expr) : B Expr := do
   let env ← getEnv
   let mut why := ""
   for (c, m) in (← read).vocabulary.matchers do
     if m.discrs != ds.length || m.alts != bs.length then continue
+    -- words that do not say "the first that applies" are no case distinction whose branches
+    -- can overlap
+    if m.overlaps && !ordered then
+      why := "branches that can overlap, read as if they could not"
+      continue
     let some ci := env.find? c | continue
     let r ← attempt do
       let us ← mkFreshLevelMVars ci.levelParams.length
@@ -573,13 +578,13 @@ partial def clauseB (t : Tree) : B Expr := do
         let e ← clauseB b
         settle true
         existsB xs (← instantiateMVars e)
-    | "byCase", [ds, bs] =>
+    | "byCase", [ds, bs] | "byCaseFirst", [ds, bs] =>
       let bs ← (← elements bs).mapM fun b => do
         match Tree.named b with
         | ("whenHolds", [ps, v]) => return ([], ← elements ps, v)
         | ("whenHoldsWith", [xs, ps, v]) => return (← elements xs, ← elements ps, v)
         | _ => refuse "a case of an unknown form"
-      matchB (← elements ds) bs true none fun v _ => clauseB v
+      matchB (← elements ds) bs (r.id == "byCaseFirst") true none fun v _ => clauseB v
     | _, _ => refuse s!"words without a meaning as a statement: {r.id}"
 
 end
@@ -683,6 +688,7 @@ partial def stmtB (l : Logic) : B Expr := do
     | ("existsMany", [bs]) | ("existsManyAll", [bs]) => some_ (← elements bs)
     | ("existsNone", [bs]) | ("existsNoneAll", [bs]) => return no (← some_ (← elements bs))
     | ("cases", [ds]) | ("casesFirst", [ds]) =>
+      let ordered := (Tree.named t).1 == "casesFirst"
       let bs ← parts.mapM fun p => do
         let .gather h ks := p | refuse "a case of an unknown form"
         let [k] := logicList ks | refuse "a case of an unknown form"
@@ -690,7 +696,7 @@ partial def stmtB (l : Logic) : B Expr := do
         | ("case", [ps]) => return ([], ← elements ps, k)
         | ("caseWith", [xs, ps]) => return (← elements xs, ← elements ps, k)
         | _ => refuse "a case of an unknown form"
-      matchB (← elements ds) bs true none fun k _ => stmtB k
+      matchB (← elements ds) bs ordered true none fun k _ => stmtB k
     | ("define", [c]) | ("defineAll", [c]) =>
       return mkApp2 (.const ``Iff []) (← clauseB c) (← all)
     | _ => refuse "a line of an unknown form"

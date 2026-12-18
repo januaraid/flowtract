@@ -482,8 +482,12 @@ def message {β : Type} (t : String) (allowed : List String) (f : FRule β) : Ru
 /-- **規則 `message` が受け入れたメッセージの項目は、どれも許可リスト `allowed` にある。**
 許可リストに無い名前の項目を持つメッセージは、必ず断られる。
 
-変数: `t` はメッセージの型、`allowed` は許可リスト、`f` は項目の規則、`m` はメッセージ、`b` は
-読んだ結果。 -/
+変数:
+* `t` — メッセージの型
+* `allowed` — 許可リスト
+* `f` — 項目の規則
+* `m` — メッセージ
+* `b` — 読んだ結果 -/
 theorem message_fields_allowed {β : Type} {t : String} {allowed : List String} {f : FRule β}
     {m : Msg} {b : β} (h : (message t allowed f).parse m = .ok b) :
     ∀ x ∈ m.fields, x.1 ∈ allowed := by

@@ -573,8 +573,8 @@ def Descriptors.ofFileDescriptorSet (b : ByteArray) : Except String Descriptors 
 重複せず、どの列挙型でも値の名前が重複しない。**
 
 変数:
-- `b`: 直列化された記述子集合。
-- `ds`: 答えられた型の表。 -/
+* `b` — 直列化された記述子集合。
+* `ds` — 答えられた型の表。 -/
 theorem Descriptors.ofFileDescriptorSet_wf {b : ByteArray} {ds : Descriptors}
     (h : Descriptors.ofFileDescriptorSet b = .ok ds) : ds.wf = true := by
   unfold Descriptors.ofFileDescriptorSet at h

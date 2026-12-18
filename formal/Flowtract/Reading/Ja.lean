@@ -81,6 +81,7 @@ def words : List (String × Cat × String) := [
   ("forEach", .clause, "すべての{binders}について「{clause}」"),
   ("thereIs", .clause, "ある{binders}が存在して「{clause}」を満たす"),
   ("byCase", .clause, "{phrases}に応じて《{branches}》"),
+  ("byCaseFirst", .clause, "{phrases}に応じて、左から順に見て最初に当てはまるもの《{branches}》"),
   ("group", .clause, "「{clause}」"),
   -- phrases
   ("paren", .phrase, "「{phrase}」"),
@@ -93,6 +94,7 @@ def words : List (String × Cat × String) := [
   ("function", .phrase, "〔{binders}を受け取り、{phrase}を返す関数〕"),
   ("condition", .phrase, "〔{binders}についての条件「{clause}」〕"),
   ("valueByCase", .phrase, "{phrases}に応じて決まる値《{branches}》"),
+  ("valueByCaseFirst", .phrase, "{phrases}に応じて、左から順に見て最初に当てはまるもので決まる値《{branches}》"),
   ("letIn", .phrase, "〔{phrase}を{binder}と置いたときの、{phrase}〕"),
   ("updated", .phrase, "{phrase}の{changes}変え、ほかの項目をそのままにしたもの"),
   ("record", .phrase, "{phrase}〔{changes}〕"),
@@ -232,11 +234,11 @@ reading_word sub_inst {α : Type u} [Sub α] (a b : α) : "{a}から{b}を引い
 reading_word mul_nat (a b : Nat) : "{a}と{b}の積" := a * b
 reading_word mul_int (a b : Int) : "{a}と{b}の積" := a * b
 reading_word mul_inst {α : Type u} [Mul α] (a b : α) : "{a}と{b}の積（この型に定義された乗算）" := a * b
-reading_word div_nat (a b : Nat) : "{a}を{b}で割った商（切り捨て）" := a / b
-reading_word div_int (a b : Int) : "{a}を{b}で割った商（余りが0以上になる整数）" := a / b
+reading_word div_nat (a b : Nat) : "{a}を{b}で割った商（切り捨て。割る数が0なら0）" := a / b
+reading_word div_int (a b : Int) : "{a}を{b}で割った商（割る数が0でなければ、余りが0以上になる整数。割る数が0なら0）" := a / b
 reading_word div_inst {α : Type u} [Div α] (a b : α) : "{a}を{b}で割った商（この型に定義された除算）" := a / b
-reading_word mod_nat (a b : Nat) : "{a}を{b}で割った余り" := a % b
-reading_word mod_int (a b : Int) : "{a}を{b}で割った余り（0以上）" := a % b
+reading_word mod_nat (a b : Nat) : "{a}を{b}で割った余り（割る数が0なら、割られる数そのもの）" := a % b
+reading_word mod_int (a b : Int) : "{a}を{b}で割った余り（割る数が0でなければ0以上。割る数が0なら、割られる数そのもの）" := a % b
 reading_word mod_inst {α : Type u} [Mod α] (a b : α) : "{a}を{b}で割った余り（この型に定義された余り）" := a % b
 reading_word neg_int (a : Int) : "−{a}" := -a
 reading_word succ_nat (n : Nat) : "{n}の次の自然数" := Nat.succ n
@@ -253,8 +255,10 @@ reading_word isNoneTrue {α : Type u} (x : Option α) : "{x}に値が無い" := 
 reading_word not_ (b : Bool) : "〔{b}の否定〕" := !b
 reading_word and_ (a b : Bool) : "〔{a}かつ{b}（真偽値の計算）〕" := a && b
 reading_word or_ (a b : Bool) : "〔{a}または{b}（真偽値の計算）〕" := a || b
-reading_word beq {α : Type u} [BEq α] (a b : α) : "〔{a}と{b}が等しいかどうか〕" := a == b
-reading_word bne_ {α : Type u} [BEq α] (a b : α) : "〔{a}と{b}が異なるかどうか〕" := a != b
+reading_word beq {α : Type u} [BEq α] [LawfulBEq α] (a b : α) : "〔{a}と{b}が等しいかどうか〕" := a == b
+reading_word bne_ {α : Type u} [BEq α] [LawfulBEq α] (a b : α) : "〔{a}と{b}が異なるかどうか〕" := a != b
+reading_word beq_inst {α : Type u} [BEq α] (a b : α) : "〔{a}と{b}が等しいと判定されるかどうか（この型に定義された比較で）〕" := a == b
+reading_word bne_inst {α : Type u} [BEq α] (a b : α) : "〔{a}と{b}が異なると判定されるかどうか（この型に定義された比較で）〕" := a != b
 reading_word beqTrue {α : Type u} [BEq α] (a b : α) : "{a}と{b}は等しいと判定される" := (a == b) = true
 reading_word decide_ (p : Prop) [Decidable p] : "〔「{p}」かどうか〕" := decide p
 reading_word ite_ {α : Sort u} (c : Prop) [Decidable c] (a b : α) : "〔「{c}」なら{a}、そうでなければ{b}〕" := if c then a else b
@@ -274,21 +278,25 @@ reading_word any {α : Type u} (l : List α) (p : α → Bool) : "〔{l}の少�
 reading_word all {α : Type u} (l : List α) (p : α → Bool) : "〔{l}のすべての要素で{p}の結果が真になるかどうか〕" := l.all p
 reading_word anyTrue {α : Type u} (l : List α) (p : α → Bool) : "{l}の少なくとも1つの要素で、{p}の結果が真になる" := l.any p = true
 reading_word allTrue {α : Type u} (l : List α) (p : α → Bool) : "{l}のすべての要素で、{p}の結果が真になる" := l.all p = true
-reading_word contains {α : Type u} [BEq α] (l : List α) (a : α) : "〔{l}に{a}が含まれるかどうか〕" := l.contains a
+reading_word contains {α : Type u} [BEq α] [LawfulBEq α] (l : List α) (a : α) : "〔{l}に{a}が含まれるかどうか〕" := l.contains a
+reading_word contains_inst {α : Type u} [BEq α] (l : List α) (a : α) : "〔{l}に、{a}と等しいと判定される要素があるかどうか（この型に定義された比較で）〕" := l.contains a
 reading_word containsTrue {α : Type u} [BEq α] (l : List α) (a : α) : "{l}に{a}が含まれると判定される" := l.contains a = true
 reading_word nodup {α : Type u} (l : List α) : "{l}には同じ要素が2回以上は現れない" := l.Nodup
 reading_word perm {α : Type u} (a b : List α) : "{a}は{b}の並べ替えである（同じ要素が同じ回数ずつ現れる）" := a.Perm b
-reading_word count {α : Type u} [BEq α] (a : α) (l : List α) : "{l}の中で{a}が現れる回数" := l.count a
+reading_word count {α : Type u} [BEq α] [LawfulBEq α] (a : α) (l : List α) : "{l}の中で{a}が現れる回数" := l.count a
+reading_word count_inst {α : Type u} [BEq α] (a : α) (l : List α) : "{l}の中で、{a}と等しいと判定される要素の個数（この型に定義された比較で）" := l.count a
 reading_word at_ {α : Type u} (l : List α) (i : Nat) : "{l}の位置{i}にある要素（先頭が位置0。その位置が無ければ値なし）" := l[i]?
 reading_word atSome {α : Type u} (l : List α) (i : Nat) (a : α) : "{l}の位置{i}（先頭が位置0）にある要素は{a}である" := l[i]? = some a
 reading_word atNone {α : Type u} (l : List α) (i : Nat) : "{l}には位置{i}（先頭が位置0）が無い" := l[i]? = none
+reading_word atNeNone {α : Type u} (l : List α) (i : Nat) : "{l}には位置{i}（先頭が位置0）がある" := l[i]? ≠ none
 reading_word take {α : Type u} (n : Nat) (l : List α) : "{l}の先頭から最大{n}個の要素のリスト" := l.take n
 reading_word drop {α : Type u} (n : Nat) (l : List α) : "{l}の先頭から{n}個を除いた残りのリスト" := l.drop n
 reading_word reverse {α : Type u} (l : List α) : "{l}を逆順にしたリスト" := l.reverse
 reading_word flatten {α : Type u} (l : List (List α)) : "{l}の要素のリストを順につなげたリスト" := l.flatten
 reading_word flatMap {α : Type u} {β : Type v} (f : α → List β) (l : List α) : "{l}の各要素に{f}を適用した結果のリストを順につなげたリスト" := l.flatMap f
 reading_word find_ {α : Type u} (p : α → Bool) (l : List α) : "{l}の要素のうち、{p}の結果が真になる最初の要素（無ければ値なし）" := l.find? p
-reading_word eraseDups_ {α : Type u} [BEq α] (l : List α) : "{l}から、それより前に同じ要素がある要素を除いたリスト" := l.eraseDups
+reading_word eraseDups_ {α : Type u} [BEq α] [LawfulBEq α] (l : List α) : "{l}から、それより前に同じ要素がある要素を除いたリスト" := l.eraseDups
+reading_word eraseDups_inst {α : Type u} [BEq α] (l : List α) : "{l}から、それより前に等しいと判定される要素がある要素を除いたリスト（この型に定義された比較で）" := l.eraseDups
 reading_word foldl_ {α : Type u} {β : Type v} (f : α → β → α) (init : α) (l : List β) : "{init}から始めて、{l}の要素を先頭から順に{f}で畳み込んだ値" := l.foldl f init
 reading_word exceptOf (ε : Type u) (α : Type v) : "{α}（失敗のときは{ε}）" := Except ε α
 reading_word exceptOk {ε : Type u} {α : Type v} (a : α) : "成功（{a}）" := (Except.ok a : Except ε α)

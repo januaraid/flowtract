@@ -645,7 +645,10 @@ system without any of its descriptions (usage scenes, notes, what to confirm out
 入力が同じなら、説明をすべて取り除いた要件体系の結果と、報告のデータも終了コードも同じである。
 
 補足: 要件体系の内容の識別値（`Input.specDigest`）は説明の文も含むので、説明を書き換えた実行では別の
-値になる。この定理は、その値も含めて、説明以外の入力が同じ場合を述べる。
+値になる。この定理は、その値も含めて、説明以外の入力が同じ場合を述べる。読み取りの段について: 検証器は
+説明を読まず（どの説明も空として読む）、カーネルが確かめる木にも説明は入らない（`Spec.systemTree_eq_iff`）。
+そのため説明の書き方（リテラル、共有した定数、計算した文）は、読み取りを失敗させることもない
+（`outcome_of_systemTree`）。
 
 変数:
 * `i` — 検証の入力。例: 条件に利用シーンを書いた要件体系の検証の入力 -/
@@ -680,6 +683,38 @@ theorem outcome_descriptions_irrelevant (i : Input) :
     simp only [fault, premisesOk, hp, ha]
     rfl
   simp only [outcome, outcomeWith, hreq, hchk, hfault]
+
+/-- **Two requirement systems that differ only in their descriptions give the same outcome.**
+
+**説明だけが異なる 2 つの要件体系は、ほかの入力が同じなら、同じ検証の結果になる。**
+
+変数:
+* `s` — 要件体系。例: プロジェクトの定数が定める要件体系
+* `s'` — 説明だけが異なる要件体系。例: 検証器が読み取った要件体系（説明は読まないので空）
+* `i` — 検証の入力（要件体系以外）。例: `mart.valid_orders` の検証の入力 -/
+theorem outcome_same_without_descriptions {s s' : Spec.System}
+    (h : s.withoutDescriptions = s'.withoutDescriptions) (i : Input) :
+    outcome { i with system := s } = outcome { i with system := s' } := by
+  have hs := outcome_descriptions_irrelevant { i with system := s }
+  have hs' := outcome_descriptions_irrelevant { i with system := s' }
+  simp only at hs hs'
+  rw [← hs, ← hs', h]
+
+/-- **What the kernel certifies about a requirement system fixes the outcome.** The verifier
+reads the descriptions of no requirement system, and the kernel checks that the tree of the
+project's constant is the tree of what was read (`Spec.systemsTree`); descriptions are not in
+the tree. Whatever the descriptions of the constant are, the outcome is the one of the system
+that was read.
+
+**証明書で木が一致した要件体系は、説明がどう書かれていても、読み取った要件体系と同じ検証の結果になる。**
+
+変数:
+* `s` — プロジェクトの定数が定める要件体系。例: 説明を定数で共有している要件体系
+* `s'` — 検証器が読み取った要件体系。例: 説明が空の、同じ要件体系
+* `i` — 検証の入力（要件体系以外）。例: `mart.valid_orders` の検証の入力 -/
+theorem outcome_of_systemTree {s s' : Spec.System} (h : Spec.systemTree s = Spec.systemTree s')
+    (i : Input) : outcome { i with system := s } = outcome { i with system := s' } :=
+  outcome_same_without_descriptions ((Spec.systemTree_eq_iff s s').1 h) i
 
 /-! ## The propositional content of the library is not read -/
 

@@ -182,20 +182,14 @@ def aboutJ (doc : Option String) : String :=
       | l :: rest =>
         let key := (keys.find? (fun k => l.startsWith k)).getD ""
         some (joinLines (((l.drop key.length).toString.trimAscii.toString :: rest.takeWhile (· ≠ "")).filter (· ≠ "")))
-    let vars := ((lines.dropWhile (fun l => l ≠ "変数:" && l ≠ "変数：")).drop 1).takeWhile (·.startsWith "* `")
-    -- several variables may share a line: `` * `a`、`b` — … ``
-    let var (l : String) : List String :=
-      match (l.drop 3).toString.splitOn "` — " with
-      | name :: rest@(_ :: _) =>
-        let text := "` — ".intercalate rest
-        (name.splitOn "`、`").map fun name =>
-          match text.splitOn "。例: " with
-          | role :: ex@(_ :: _) => arr [q name, q role, q ("。例: ".intercalate ex)]
-          | _ => arr [q name, q text, "null"]
+    -- the reader of the description check (`Describe.Doc.sections`): wrapped lines joined,
+    -- several variables of one line (`` `a`、`b` ``) split
+    let vs := (Flowtract.Describe.Doc.sections d).flatMap fun sec => match sec.content with
+      | .variables vs => vs.flatMap fun v => (Flowtract.Describe.Doc.Variable.names v).map fun name =>
+          arr [q name, q v.role, if v.ex.isEmpty then "null" else q v.ex]
       | _ => []
     let mean := para ["意味:", "意味："]
     let ex := para ["例:", "例："]
-    let vs := vars.flatMap var
     if mean.isNone && ex.isNone && vs.isEmpty then "null"
     else obj [("mean", opt q mean), ("ex", opt q ex), ("vars", arr vs)]
 
@@ -231,7 +225,7 @@ def propositionJ (p : PropositionInfo) : String :=
 /-- The labels of the words the model uses: the roles, the parts of a usage scene, the names
 of the notes of a requirement system. -/
 def wordsJ : String :=
-  pairs (Describe.Role.all.map (fun r => (r.key, Describe.Ja.label r)) ++
+  pairs (Describe.Role.all.map (fun r => (r.key, Describe.Ja.heading r)) ++
     [("who", Describe.Ja.who), ("situation", Describe.Ja.situation),
      ("wants", Describe.Ja.wants), ("how", Describe.Ja.how),
      (Describe.Check.commonAssumptionsNote, Describe.Ja.commonAssumptions),
