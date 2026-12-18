@@ -181,7 +181,9 @@ theorem merge_statement_runs :
 
 /-! ## 3. Agreement with the update model -/
 
-/-- On rows of two columns the merge statement by the key in column 0 and the update model
+/-- 題名: 例: 列数が 2 の行では、id で一致させる MERGE の文と、形式モデルのキーによる更新と追加は、同じ結果を許す
+
+On rows of two columns the merge statement by the key in column 0 and the update model
 `mergeByKey [0]` permit the same outcomes — whatever the rows are. An instance of the
 general theorem. -/
 theorem merge_agrees_with_model (pre src : Table) (hpre : ∀ t ∈ pre, t.length = 2)
@@ -230,7 +232,9 @@ theorem append_node_is_its_statements (O : Outcome Database) :
 
 /-! ## 4. The width premise is needed -/
 
-/-- **A source row with a further column.** The statement lists two columns and writes two:
+/-- 題名: 例: 行の列数がそろっていなければ、MERGE の文と、形式モデルの更新方式とは、結果が違う
+
+**A source row with a further column.** The statement lists two columns and writes two:
 the third value of the source row is not written. The update model, which takes the source
 row as it is, keeps it. The two differ, so the equivalence theorems cannot do without the
 premise that the rows have exactly the columns of the statement. (The real statements

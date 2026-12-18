@@ -600,7 +600,9 @@ theorem statementView_faithful (limit : Nat) (p : Project) (d : Digest) (e : Ent
     ∃ n, (statementView limit p d).signature = some n ∧ n.toTm = e.type := by
   simp [statementView, h, toTm_ofTm]
 
-/-- **The complete form shown determines the term**: two statements shown with the same
+/-- 題名: 完全形の表示が同じ 2 つの文は、同じ項である
+
+**The complete form shown determines the term**: two statements shown with the same
 complete form have the same term. -/
 theorem statementView_complete (limit : Nat) (p : Project) (d d' : Digest) (e e' : Entry)
     (h : p.library d = some e) (h' : p.library d' = some e')
@@ -910,6 +912,7 @@ def uniqueArtifact (p : Project) (t : String) : Option Artifact :=
 shown as such; no artifact is taken to be "the" one. -/
 def duplicateTargets (p : Project) : List String :=
   (p.artifacts.map (·.spec.target)).filter fun t => decide (1 < (artifactsOf p t).length)
+/-- 題名: 最終テーブルの名前に対応づけられた要件成果物は、プロジェクトにある、その名前のただ 1 つの成果物である -/
 
 theorem uniqueArtifact_sound (p : Project) (t : String) (a : Artifact)
     (h : uniqueArtifact p t = some a) :
@@ -949,7 +952,9 @@ theorem mem_change_removed {α : Type} [DecidableEq α] (old new : List α) (x :
     x ∈ (change old new).removed ↔ x ∈ old ∧ x ∉ new := by
   simp [change]
 
-/-- **Nothing listed means the same items**, in both directions. -/
+/-- 題名: 追加も削除も挙がらないのは、2 つの一覧が同じ要素を持つとき、かつそのときに限る
+
+**Nothing listed means the same items**, in both directions. -/
 theorem change_empty_iff {α : Type} [DecidableEq α] (old new : List α) :
     (change old new).added = [] ∧ (change old new).removed = [] ↔ ∀ x, x ∈ old ↔ x ∈ new := by
   simp only [List.eq_nil_iff_forall_not_mem, mem_change_added, mem_change_removed, not_and,
@@ -1000,7 +1005,9 @@ def impact (limit : Nat) (po pn : Project) (ro rn : List Digest) : Impact :=
   | some x, some y => if ro = rn ∧ x = y then .unaffected else .possiblyAffected
   | _, _ => .unconfirmed
 
-/-- **"Unaffected" means the same dependencies, transitively**: one dependency graph
+/-- 題名: 影響が「無し」とされるのは、起点が同じで、両方の集合で推移的な依存が同じときである
+
+**"Unaffected" means the same dependencies, transitively**: one dependency graph
 below the roots that is the graph of both sets. -/
 theorem unaffected_same_dependencies (limit : Nat) (po pn : Project) (ro rn : List Digest)
     (h : impact limit po pn ro rn = .unaffected) :
@@ -1018,7 +1025,9 @@ theorem unaffected_same_dependencies (limit : Nat) (po pn : Project) (ro rn : Li
         exact ⟨rfl, x, reach_covers _ _ _ _ ho, reach_covers _ _ _ _ hn⟩
       · simp [hc] at h
 
-/-- **Missing dependency information is never "unchanged"**: if the dependencies below
+/-- 題名: どちらかの集合で依存をたどりきれなければ、影響は「未確認」である
+
+**Missing dependency information is never "unchanged"**: if the dependencies below
 the roots cannot be determined in one of the sets, the impact is unconfirmed. -/
 theorem impact_unconfirmed (limit : Nat) (po pn : Project) (ro rn : List Digest)
     (h : reach po.deps limit ro [] = none ∨ reach pn.deps limit rn [] = none) :
@@ -1083,7 +1092,9 @@ def targetDiff (limit : Nat) (po : Project) (a : Artifact) (pn : Project) (b : A
     unconfirmed := b.spec.propositions.filter fun e =>
       a.spec.propositions.contains e && propImpact limit po a pn b e == .unconfirmed }
 
-/-- **どの一覧にも挙がらない命題は、変わっておらず、同じものに依っている**: 両方の
+/-- 題名: 最終テーブルごとの違いのどの一覧にも挙がらない命題は、古い方にもあり、明示された前提も、推移的な依存も同じである
+
+**どの一覧にも挙がらない命題は、変わっておらず、同じものに依っている**: 両方の
 集合にあり、文も、明示された前提も、推移的な依存も同じである。
 
 変数:
@@ -1120,7 +1131,9 @@ theorem unlisted_unaffected (limit : Nat) (po : Project) (a : Artifact) (pn : Pr
     exact ⟨hold, hs, (unaffected_same_dependencies _ _ _ _ _ hi).2⟩
   · simp [hs] at hi
 
-/-- **形式命題の無い条件の追加と削除は、テーブルごとの違いに挙がる。** 新しい集合にだけある
+/-- 題名: 形式命題の無い条件は、新しい方にだけあるものがちょうど「追加」に、古い方にだけあるものがちょうど「削除」に挙がる
+
+**形式命題の無い条件の追加と削除は、テーブルごとの違いに挙がる。** 新しい集合にだけある
 条件は「追加」に、古い集合にだけある条件は「削除」に、ちょうどそれだけが挙がる。
 
 変数:
@@ -1138,7 +1151,9 @@ theorem unformalized_change_listed (limit : Nat) (po : Project) (a : Artifact) (
       x ∈ a.spec.unformalized ∧ x ∉ b.spec.unformalized) :=
   ⟨mem_change_added _ _ x, mem_change_removed _ _ x⟩
 
-/-- 消えた要件は、すべて一覧に挙がる。黙って落とされるものは無い。
+/-- 題名: 古い要件成果物の命題は、同じキーの命題が新しい成果物に残っているか、最終テーブルごとの違いの「削除」に挙がる
+
+消えた要件は、すべて一覧に挙がる。黙って落とされるものは無い。
 
 変数:
 * `limit` — 依存をたどる歩数の上限。例: 10000
@@ -1267,7 +1282,9 @@ theorem parts_eq : ∀ (a b : List Part),
     cases x; cases y
     simp_all
 
-/-- **Nothing named means nothing differs**: two requirements with the same key and no
+/-- 題名: 同じキーの 2 つの要件で、違いの種類が 1 つも挙がらなければ、2 つは同じである
+
+**Nothing named means nothing differs**: two requirements with the same key and no
 kind of change are the same. -/
 theorem itemChanges_nil (o n : GeneralItem) (hk : o.key = n.key) (h : itemChanges o n = []) :
     o = n := by
@@ -1298,7 +1315,9 @@ def itemDelta (c : Change GeneralItem) : ItemDelta :=
     changed := c.added.filterMap fun n =>
       (counterpart c.added c.removed n).map fun o => (o, n, itemChanges o n) }
 
-/-- **Every listed requirement of the comparison stays listed**: as added, or as the new
+/-- 題名: 変更の一覧で追加とされた要件は、比較でも、追加として挙がるか、同じキーの古い要件と組になって変更として挙がる
+
+**Every listed requirement of the comparison stays listed**: as added, or as the new
 side of a changed one — and a changed one is paired with a requirement of the old set
 that has the same key. -/
 theorem itemDelta_covers (c : Change GeneralItem) (n : GeneralItem) (hn : n ∈ c.added) :
@@ -1365,7 +1384,9 @@ def partChanges (o n : Part) : List PartChange :=
    else if n.statements = [] then [.unformalized]
    else [.statements])
 
-/-- **違いの種類が 1 つも挙がらなければ、2 つの条件は同じである。**
+/-- 題名: 同じ題名の 2 つの条件で、違いの種類が 1 つも挙がらなければ、2 つは同じである
+
+**違いの種類が 1 つも挙がらなければ、2 つの条件は同じである。**
 
 変数:
 * `o` — 古い方の条件。例: 条件「返品は売上から除く」（形式命題なし）
@@ -1434,7 +1455,9 @@ theorem partCounterpart_some (own other : List Part) (p x : Part) (hp : p ∈ ow
     simp only [partCounterpart, hx'.2, hx, hy]
   · cases h
 
-/-- **条件の違いに挙がるのは、実際に違う条件だけである。** 「追加」は新しい方にだけある条件、
+/-- 題名: 条件の違いに挙がるのは実際に違う条件だけで、変更として挙がる組は同じ題名で、違いの種類が 1 つ以上ある
+
+**条件の違いに挙がるのは、実際に違う条件だけである。** 「追加」は新しい方にだけある条件、
 「削除」は古い方にだけある条件である。「変更」は、古い方にだけある条件と新しい方にだけある
 条件の、題名が同じ組であり、その違いの種類が必ず 1 つ以上挙がる。形式命題の有無は問わない。
 
@@ -1465,7 +1488,9 @@ theorem conditionDelta_sound (o n : GeneralItem) :
     subst this
     exact ha'.2 hb.1
 
-/-- **条件の追加・削除・変更は、漏れなく挙がる。** 新しい方の条件は、古い方に同じ内容で
+/-- 題名: 条件の追加・削除・変更は、形式命題の有無にかかわらず、どの条件も、同じ内容で両方にあるか、いずれかに挙がる
+
+**条件の追加・削除・変更は、漏れなく挙がる。** 新しい方の条件は、古い方に同じ内容で
 あるか、「追加」に挙がるか、古い方の同じ題名の条件と組になって「変更」に挙がる。古い方の
 条件は、新しい方に同じ内容であるか、「削除」に挙がるか、新しい方の同じ題名の条件と組に
 なって「変更」に挙がる。形式命題の無い条件も同じである。
@@ -1502,7 +1527,9 @@ theorem conditionDelta_covers (o n : GeneralItem) :
         exact Or.inr (Or.inr ⟨p, ((mem_change_added _ _ p).1 hp).1, ht.symm,
           List.mem_filterMap.2 ⟨p, hp, by simp [hback]⟩⟩)
 
-/-- **題名がどちらの要件でもただ 1 件の条件は、内容が違えば、削除と追加ではなく「変更」として挙がる。**
+/-- 題名: 題名がどちらの要件でもただ 1 件の条件は、内容が違えば「変更」として組で挙がる
+
+**題名がどちらの要件でもただ 1 件の条件は、内容が違えば、削除と追加ではなく「変更」として挙がる。**
 古い方でも新しい方でも、その題名を持つ条件が 1 件だけで、2 つの内容が違うなら、その 2 つは
 組になって「変更」に挙がる。形式命題の有無は問わない。
 
@@ -1528,7 +1555,9 @@ theorem conditionDelta_paired (o n : GeneralItem) (q p : Part)
 def conditionsRearranged (o n : GeneralItem) : Bool :=
   decide (o.parts ≠ n.parts) && decide (conditionDelta o n = ⟨[], [], []⟩)
 
-/-- **条件の一覧が違うのに条件の違いが 1 つも挙がらないのは、両方が同じ条件を持つときに限る。**
+/-- 題名: 条件の並びが「並び替えだけ」とされるのは、並びは違うが、両方が同じ条件を持つとき、かつそのときに限る
+
+**条件の一覧が違うのに条件の違いが 1 つも挙がらないのは、両方が同じ条件を持つときに限る。**
 つまり、古い方の条件はすべて同じ内容で新しい方にあり、新しい方の条件はすべて同じ内容で
 古い方にあって、違うのは並び順か、同じ内容の条件の数だけである。逆も成り立つ。
 
@@ -1601,7 +1630,9 @@ def purposeChanges (o n : Purpose) : List PurposeChange :=
   (if o.requirements = n.requirements then [] else [.requirements]) ++
   (if o.targets = n.targets then [] else [.targets])
 
-/-- **違いの種類が 1 つも挙がらなければ、2 つの項目は同じである。**
+/-- 題名: 同じ識別子の 2 つの項目で、違いの種類が 1 つも挙がらなければ、2 つは同じである
+
+**違いの種類が 1 つも挙がらなければ、2 つの項目は同じである。**
 
 変数:
 * `o` — 古い方の項目。例: 手段 `G3-3`（要件 3 件を挙げる）
@@ -1662,7 +1693,9 @@ theorem purposeCounterpart_some (own other : List Purpose) (p x : Purpose) (hp :
     simp only [purposeCounterpart, hx'.2, hx, hy]
   · cases h
 
-/-- **目的の構成の違いに挙がるのは、実際に違う項目だけである。** 「追加」は新しい方にだけある
+/-- 題名: 目的・目標・手段の違いに挙がるのは実際に違う項目だけで、変更として挙がる組は同じ識別子で、違いの種類が 1 つ以上ある
+
+**目的の構成の違いに挙がるのは、実際に違う項目だけである。** 「追加」は新しい方にだけある
 項目、「削除」は古い方にだけある項目である。「変更」は、古い方にだけある項目と新しい方に
 だけある項目の、識別子が同じ組であり、その違いの種類が必ず 1 つ以上挙がる。
 
@@ -1693,7 +1726,9 @@ theorem goalDelta_sound (old new : List Purpose) :
     subst this
     exact ha'.2 hb.1
 
-/-- **目的の構成の項目の追加・削除・変更は、漏れなく挙がる。** 新しい方の項目は、古い方に
+/-- 題名: 目的・目標・手段の項目の追加・削除・変更は、どの項目も、同じ内容で両方にあるか、いずれかに挙がる
+
+**目的の構成の項目の追加・削除・変更は、漏れなく挙がる。** 新しい方の項目は、古い方に
 同じ内容であるか、「追加」に挙がるか、古い方の同じ識別子の項目と組になって「変更」に挙がる。
 古い方の項目は、新しい方に同じ内容であるか、「削除」に挙がるか、新しい方の同じ識別子の
 項目と組になって「変更」に挙がる。項目が挙げている要件の一覧は項目の内容の一部なので、
@@ -1729,7 +1764,9 @@ theorem goalDelta_covers (old new : List Purpose) :
         exact Or.inr (Or.inr ⟨p, ((mem_change_added _ _ p).1 hp).1, ht.symm,
           List.mem_filterMap.2 ⟨p, hp, by simp [hback]⟩⟩)
 
-/-- **識別子がどちらの構成でもただ 1 件の項目は、内容が違えば、削除と追加ではなく「変更」として挙がる。**
+/-- 題名: 識別子がどちらの構成でもただ 1 件の項目は、内容が違えば「変更」として組で挙がる
+
+**識別子がどちらの構成でもただ 1 件の項目は、内容が違えば、削除と追加ではなく「変更」として挙がる。**
 古い方でも新しい方でも、その識別子を持つ項目が 1 件だけで、2 つの内容が違うなら、その 2 つは
 組になって「変更」に挙がる。
 
@@ -1760,7 +1797,9 @@ def linkChanges (old new : Project) : List (GeneralItem × List String × List S
       if a = b then none else some (g, a, b)
     | _ => none
 
-/-- **新しい集合の最終テーブルは、すべて扱われる**: 新規である、古い集合のただ 1 つの
+/-- 題名: 新しい集合の最終テーブルは、どれも、新規として挙がるか、曖昧として挙がるか、古い集合のただ 1 つの成果物と比べられる
+
+**新しい集合の最終テーブルは、すべて扱われる**: 新規である、古い集合のただ 1 つの
 成果物と比較される、曖昧なものとして一覧に挙がる、のいずれかである。位置や先頭一致で
 対応づけることはない。
 
@@ -1810,7 +1849,9 @@ theorem diff_covers_new (limit : Nat) (old new : Project) (b : Artifact)
           simp only [diff, List.mem_filterMap]
           exact ⟨b', hb, by simp [uniqueArtifact, ho, hn]⟩
 
-/-- 古い集合にあって、新しい集合では要件が無くなった最終テーブルは、すべて一覧に挙がる。
+/-- 題名: 古い集合にあって新しい集合で要件が無くなった最終テーブルは、すべて削除として挙がる
+
+古い集合にあって、新しい集合では要件が無くなった最終テーブルは、すべて一覧に挙がる。
 
 変数:
 * `limit` — 依存をたどる歩数の上限。例: 10000
@@ -1823,7 +1864,9 @@ theorem diff_covers_removed (limit : Nat) (old new : Project) (a : Artifact)
   simp only [diff, List.mem_map, List.mem_filter]
   exact ⟨a, ⟨ha, by simp [h]⟩, rfl⟩
 
-/-- **General requirements are compared too**: one that is in neither list of the change
+/-- 題名: 最終テーブルに属さない要件で、追加にも影響ありにも未確認にも挙がらないものは、古い方にもあり、命題の推移的な依存も同じである
+
+**General requirements are compared too**: one that is in neither list of the change
 nor affected nor unconfirmed is in both sets, word for word, with — transitively — the
 same dependencies of its statements. -/
 theorem general_unlisted_unaffected (limit : Nat) (old new : Project) (g : GeneralItem)

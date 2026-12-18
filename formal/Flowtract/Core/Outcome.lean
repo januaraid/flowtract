@@ -137,7 +137,9 @@ theorem correct_no_postViolation {run : Semantics I S} {c : Contract I S}
     (h : Correct run c) : ¬ PostViolation run c :=
   (partialCorrect_iff_no_postViolation run c).1 h.1
 
-/-- Why `Satisfiable` is a separate obligation: with unsatisfiable assumptions every
+/-- 題名: 前提を満たす入力が無ければ、どんな実行の意味も、その契約について部分正当でも全成功でもある
+
+Why `Satisfiable` is a separate obligation: with unsatisfiable assumptions every
 pipeline is vacuously partially correct *and* totally successful. -/
 theorem vacuous_of_unsatisfiable (run : Semantics I S) (c : Contract I S)
     (h : ¬ Satisfiable c) : PartialCorrect run c ∧ TotalSuccess run c := by

@@ -220,7 +220,9 @@ theorem keyMerge_rows_perm (keys : List Nat) (w : Nat) (pre src : Table)
   rw [matched_keyOn, ← hmap]
   exact hp.symm.append_right _
 
-/-- **キーの等値の MERGE 文の句を適用した結果は、更新モデルの「キーによる更新と追加」の結果と
+/-- 題名: 行の列数がそろっていれば、キーで更新と挿入をする MERGE の適用は、更新方式「キーによる更新と追加」と同じ結果を許す
+
+**キーの等値の MERGE 文の句を適用した結果は、更新モデルの「キーによる更新と追加」の結果と
 同じである。** 許される結果の全体が等しい: 対象の 1 行にソースの 2 行以上が一致すれば、どちらも
 失敗だけを許し、そうでなければ、どちらも成功だけを許し、文の後のテーブルは同じ行（順序を除く）で
 ある。対象の行とソースの行がどれも、文に書かれた `w` 個の列をちょうど持つことが前提である。
@@ -287,7 +289,9 @@ theorem exec_iff_updateRun {run : Outcome Table → Prop} {apply : Table → Out
     | fail hq => exact .sourceFails hq
     | diverge hq => exact .sourceDiverges hq
 
-/-- **`CREATE OR REPLACE TABLE T AS q` の結果は、クエリ `q` の結果でテーブル `T` を置き換えた
+/-- 題名: CREATE OR REPLACE TABLE … AS SELECT の文の意味は、クエリの結果をそのテーブルに書いたものである
+
+**`CREATE OR REPLACE TABLE T AS q` の結果は、クエリ `q` の結果でテーブル `T` を置き換えた
 ものであり、それに限る。** クエリが成功すれば、テーブルが既にあっても無くても、その結果が文の
 後のテーブルになる。クエリが失敗すれば文は失敗し、終わらなければ文も終わらない。
 
@@ -314,7 +318,9 @@ theorem createOrReplace_iff {α : Type} (sem : α → Semantics Database Table) 
     | failure => exact .sourceFails ho
     | divergence => exact .sourceDiverges ho
 
-/-- **全件置換のノード（table）の意味は、`CREATE OR REPLACE TABLE T AS <クエリ>` の意味と同じで
+/-- 題名: CREATE OR REPLACE TABLE … AS SELECT の文の意味は、全件置換のノードの意味と同じである
+
+**全件置換のノード（table）の意味は、`CREATE OR REPLACE TABLE T AS <クエリ>` の意味と同じで
 ある。** ノードのテーブルについて更新モデルが許す結果を書き込んだものと、文が許す結果は、
 どの入力のデータベースについても一致する。
 
@@ -338,7 +344,9 @@ theorem dropTable_absent (db : Database) (n : String) (hn : db n = none) : dropT
   rw [hn] at h
   exact h
 
-/-- **増分更新のノードの初回の作成（テーブルがまだ無く、全件更新のクエリを別に持たない）の意味は、
+/-- 題名: 全件更新のクエリを持たない増分更新のノードで、テーブルが無いとき、作成のクエリの CREATE OR REPLACE の文の意味は、そのノードの意味と同じである
+
+**増分更新のノードの初回の作成（テーブルがまだ無く、全件更新のクエリを別に持たない）の意味は、
 作成のクエリによる `CREATE OR REPLACE TABLE … AS` の意味と同じである。**
 
 変数:
@@ -365,7 +373,9 @@ theorem createOrReplace_iff_creation {α : Type} (sem : α → Semantics Databas
     rw [dropTable_absent db n hn] at h
     exact ⟨o, h, rfl⟩
 
-/-- **全件更新の経路の意味は、全件更新のクエリによる `CREATE OR REPLACE TABLE … AS` の意味と
+/-- 題名: クエリが自分のテーブルに依らなければ、CREATE OR REPLACE の文の意味は、テーブルを消してから実行したクエリの結果を書いたものである
+
+**全件更新の経路の意味は、全件更新のクエリによる `CREATE OR REPLACE TABLE … AS` の意味と
 同じである。** 更新モデルは、全件更新のクエリを、自分のテーブルを「存在しない」とした入力で
 評価する。文は、クエリを文の前のデータベースそのもので評価する。クエリの意味が自分のテーブルに
 依らない（`hq`）とき、この 2 つは一致する。
@@ -383,7 +393,9 @@ theorem createOrReplace_iff_refresh {α : Type} (sem : α → Semantics Database
       ∃ o, sem q (dropTable db n) o ∧ O = written db n o := by
   rw [createOrReplace_iff, hq]
 
-/-- **全件更新が許されている増分更新のノードで、全件更新のクエリによる `CREATE OR REPLACE
+/-- 題名: 全件更新が許され、全件更新のクエリが自分のテーブルに依らなければ、その CREATE OR REPLACE の文の結果は、そのノードにも許される結果である
+
+**全件更新が許されている増分更新のノードで、全件更新のクエリによる `CREATE OR REPLACE
 TABLE … AS` が許す結果は、どれも、ノードの意味（更新モデル）が許す結果である。** 前提は、
 全件更新のクエリの意味が自分のテーブルに依らないこと（`hq`）。テーブルが既にあっても、まだ
 無くてもよい。逆（ノードの意味が許す結果は、送りうる文のどれかが許す）は
@@ -418,7 +430,9 @@ theorem srcSem_dropTable (env : Env) (q : Query) (n : String) (hne : q.source �
   funext o
   simp only [srcSem, srcCore, Query.Fails, hs]
 
-/-- **テーブルが既にあるとき、`INSERT … SELECT` の意味は、更新モデルの「追加」による増分実行の
+/-- 題名: 既存のテーブルがあり、列の並べ替えが増分クエリの結果の行を変えなければ、INSERT … SELECT の文の意味は、更新方式「追加」の意味と同じである
+
+**テーブルが既にあるとき、`INSERT … SELECT` の意味は、更新モデルの「追加」による増分実行の
 意味と同じである。** 挿入する行を作る式の並びが、クエリの結果の行をそのまま返すことが前提で
 ある。成功の結果（同じ行、順序を除く）、クエリの失敗、終わらない場合のすべてが一致する。
 
@@ -442,7 +456,9 @@ theorem insertSelect_iff_append {α : Type} (sem : α → Semantics Database Tab
   exact exec_iff_updateRun db n (fun src hs o => insertApplied_iff row pre src (hrow src hs) o)
     (fun src h => by obtain ⟨t, ht, _⟩ := h; cases ht) O
 
-/-- **Dataform が「追加」で送る形の `INSERT INTO T (列) SELECT 列 FROM (<増分クエリ>)` の意味は、
+/-- 題名: 既存のテーブルがあり、増分クエリの結果の行の列数がそろっていれば、列を並べた INSERT … SELECT の文の意味は、更新方式「追加」の増分実行の意味と同じである
+
+**Dataform が「追加」で送る形の `INSERT INTO T (列) SELECT 列 FROM (<増分クエリ>)` の意味は、
 更新モデルの「追加」による増分実行の意味と同じである。** 増分クエリの結果の行がどれも、文に
 書かれた `w` 個の列をちょうど持つことが前提である。
 
@@ -465,7 +481,9 @@ theorem insertColumns_iff_append {α : Type} (sem : α → Semantics Database Ta
   insertSelect_iff_append sem n q (sourceColumns w) db pre hn
     (fun src hs s hm => sourceColumns_eq_self w s (hsrc src hs s hm)) O
 
-/-- **dbt（BigQuery）が「追加」で送る形の `MERGE … ON (FALSE) WHEN NOT MATCHED THEN INSERT …` の
+/-- 題名: 既存のテーブルがあり、増分クエリの結果の行の列数がそろっていれば、挿入だけの MERGE の文の意味は、更新方式「追加」の増分実行の意味と同じである
+
+**dbt（BigQuery）が「追加」で送る形の `MERGE … ON (FALSE) WHEN NOT MATCHED THEN INSERT …` の
 意味は、更新モデルの「追加」による増分実行の意味と同じである。** 増分クエリの結果の行がどれも、
 文に書かれた `w` 個の列をちょうど持つことが前提である。
 
@@ -492,7 +510,9 @@ theorem insertOnlyMerge_iff_append {α : Type} (sem : α → Semantics Database 
         (fun s hm => sourceColumns_eq_self w s (hsrc src hs s hm)) o))
     (fun src h => by obtain ⟨t, ht, _⟩ := h; cases ht) O
 
-/-- **テーブルが既にあるとき、Dataform と dbt（BigQuery）が送る形のキーの等値の MERGE 文の意味は、
+/-- 題名: 既存のテーブルと増分クエリの結果の行の列数がそろっていれば、キーで一致した行を更新し一致しない行を挿入する MERGE の文の意味は、更新方式「キーによる更新と追加」の意味と同じである
+
+**テーブルが既にあるとき、Dataform と dbt（BigQuery）が送る形のキーの等値の MERGE 文の意味は、
 更新モデルの「キーによる更新と追加」による増分実行の意味と同じである。** 成功の結果（同じ行、
 順序を除く）、対象の 1 行にソースの 2 行以上が一致したときの実行時エラー、クエリの失敗、終わら
 ない場合のすべてが一致する。更新前の行と増分クエリの結果の行がどれも、文に書かれた `w` 個の
@@ -574,7 +594,9 @@ def nodeStmts {α : Type} (n : String) (w : Nat) (P : NodeProgram α) (db : Data
         | none => [.createOrReplaceTableAs n P.create]
         | some _ => incrementalStmts n w inc)
 
-/-- **ノードの意味（更新モデル）が許す結果は、フレームワークが送りうる文のどれかが許す結果で
+/-- 題名: 対応している更新方式のノードで、作成と全件更新のクエリが自分のテーブルに依らず、行の列数がそろっていれば、ノードの意味は、対応する文のどれかを実行した意味と同じである
+
+**ノードの意味（更新モデル）が許す結果は、フレームワークが送りうる文のどれかが許す結果で
 あり、逆も成り立つ。** ノードのテーブルについて `nodeSem` が許す結果を書き込んだデータベースの
 結果と、`nodeStmts` の文のどれかの意味が許す結果は、一致する。したがって、更新モデルについて
 証明した命題は、送られる文が `nodeStmts` のどれであっても、その文の意味について成り立ち、

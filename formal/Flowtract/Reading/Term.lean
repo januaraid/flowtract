@@ -350,7 +350,9 @@ theorem ask_holds {O : Judge} {ans : Ask → Bool} {q : Ask} {d : List Nat}
   · exact ha q (List.mem_singleton_self q) hq
   · simp [hq] at h
 
-/-- **The comparison is sound**: if it finds no difference and Lean's answers to its questions
+/-- 題名: 照合が違いを見つけず、照合が Lean に任せた問いの答えが正しければ、組み立て直した項は元の命題に対応する
+
+**The comparison is sound**: if it finds no difference and Lean's answers to its questions
 hold, the rebuilt term corresponds to the original. -/
 theorem check_sound (O : Judge) (ans : Ask → Bool) (p : List Nat) (a b : Term)
     (h : (check ans p a b).1 = none) (ha : Answered O ans (check ans p a b).2) :
@@ -716,13 +718,17 @@ theorem written_eq_and {O : Judge} :
       rw [this g.2]
     | succ k => exact ihs k g
 
-/-- **Corresponding terms agree in everything that is written** (`written_eq_and`). -/
+/-- 題名: 対応する 2 つの項は、組み立てた側に空欄が無ければ、書かれる部分がすべて一致する
+
+**Corresponding terms agree in everything that is written** (`written_eq_and`). -/
 theorem written_eq {O : Judge} {p : List Nat} {a b : Term} (h : Corresponds O p a b)
     (g : b.written.gapless = true) : a.written = b.written := written_eq_and.1 h g
 
 /-! ## The whole check of a reading -/
 
-/-- **What the check of a reading guarantees.** The characters `text` of a reading were read
+/-- 題名: 読み下しの文字列が文法だけから読み戻され、照合が違いを見つけず Lean の答えが正しければ、読み戻した構造はただ 1 つで、それから組み立てた項は元の命題に対応する
+
+**What the check of a reading guarantees.** The characters `text` of a reading were read
 back, with the grammar of the catalog alone, to the logic `l`; `meaning l` is the term the
 dictionary makes of it (the generator's elaboration, trusted: it defines what the words
 stand for); the comparison with the original found no difference, and Lean's answers to its

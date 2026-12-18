@@ -335,6 +335,7 @@ def only? {α : Type} (p : α → Bool) (l : List α) : Option α :=
   match l.filter p with
   | [x] => some x
   | _ => none
+/-- 題名: 条件を満たす唯一の要素が x であるのは、条件で絞り込んだ一覧がちょうど [x] であるとき、かつそのときに限る -/
 
 theorem only?_eq_some {α : Type} {p : α → Bool} {l : List α} {x : α} :
     only? p l = some x ↔ l.filter p = [x] := by
@@ -365,7 +366,9 @@ theorem only?_conflict {α : Type} {p : α → Bool} {l : List α} {a b : α} (h
     rw [hf] at ha' hb'
     exact absurd ((List.mem_singleton.1 ha').trans (List.mem_singleton.1 hb').symm) hab
 
-/-- The selection does not depend on the order of the list. -/
+/-- 題名: 一覧の並び順を変えても、条件を満たす唯一の要素の選び方は変わらない
+
+The selection does not depend on the order of the list. -/
 theorem only?_perm {α : Type} (p : α → Bool) {l l' : List α} (h : l.Perm l') :
     only? p l = only? p l' := by
   have hp := h.filter p
@@ -383,17 +386,23 @@ theorem only?_perm {α : Type} (p : α → Bool) {l l' : List α} (h : l.Perm l'
 that covers it. A signature covered by several entries does not resolve. -/
 def FnSpec.resolve (s : FnSpec) (o : Signature) : Option SigSpec := only? (·.covers o) s.sigs
 
-/-- Resolution does not depend on the order in which the signatures were registered. -/
+/-- 題名: 関数のシグネチャの定義の並び順を変えても、解決の結果は変わらない
+
+Resolution does not depend on the order in which the signatures were registered. -/
 theorem FnSpec.resolve_perm {s s' : FnSpec} (h : s.sigs.Perm s'.sigs) (o : Signature) :
     s.resolve o = s'.resolve o := only?_perm _ h
 
-/-- Two different entries covering the same resolved signature: the signature does not
+/-- 題名: 1 つのシグネチャを、関数の 2 つの異なる定義が覆えば、そのシグネチャは解決できない
+
+Two different entries covering the same resolved signature: the signature does not
 resolve (and the call is rejected). -/
 theorem FnSpec.resolve_conflict {s : FnSpec} {o : Signature} {a b : SigSpec} (ha : a ∈ s.sigs)
     (hb : b ∈ s.sigs) (hab : a ≠ b) (hca : a.covers o = true) (hcb : b.covers o = true) :
     s.resolve o = none := only?_conflict ha hb hab hca hcb
 
-/-- A resolved signature has exactly one covering entry. -/
+/-- 題名: 関数のシグネチャの解決に成功したなら、そのシグネチャを覆う定義は、解決した 1 つだけである
+
+A resolved signature has exactly one covering entry. -/
 theorem FnSpec.resolve_unique {s : FnSpec} {o : Signature} {x : SigSpec}
     (h : s.resolve o = some x) : s.sigs.filter (·.covers o) = [x] := only?_eq_some.1 h
 
@@ -408,6 +417,7 @@ theorem FnSem.fn_deterministic (f : List Value → Res) (c c' : Ctx) (vs : List 
 theorem FnSem.ctxFn_deterministic (f : Ctx → List Value → Res) (c : Ctx) (vs : List Value)
     (r r' : Res) (h : (FnSem.ctxFn f).Rel c vs r) (h' : (FnSem.ctxFn f).Rel c vs r') : r = r' :=
   h.trans h'.symm
+/-- 題名: 決定的と宣言された関数の意味では、同じ引数に対する結果は、実行環境に依らず 1 つである -/
 
 theorem FnSem.deterministic_unique {s : FnSem} (hd : s.determinism = .deterministic)
     (c c' : Ctx) (vs : List Value) (r r' : Res) (h : s.Rel c vs r) (h' : s.Rel c' vs r') :
@@ -491,7 +501,9 @@ structure Registry where
 one identifier do not resolve. -/
 def Registry.find (g : Registry) (f : FnId) : Option FnSpec := only? (·.id == f) g.specs
 
-/-- Lookup does not depend on the order in which the functions were registered. -/
+/-- 題名: 登録簿の関数の並び順を変えても、関数を引いた結果は変わらない
+
+Lookup does not depend on the order in which the functions were registered. -/
 theorem Registry.find_perm {g g' : Registry} (h : g.specs.Perm g'.specs) (f : FnId) :
     g.find f = g'.find f := only?_perm _ h
 
@@ -583,12 +595,16 @@ theorem Registry.entry_spec {g : Registry} {f : FnRef} {o : Signature} {s : SigS
 
 /-! ### The meaning of a call does not depend on the order of registration -/
 
-/-- Reordering the functions of the registry changes no entry. -/
+/-- 題名: 登録簿の関数の並び順を変えても、呼び出しに対応する定義は変わらない
+
+Reordering the functions of the registry changes no entry. -/
 theorem Registry.entry_perm {g g' : Registry} (h : g.specs.Perm g'.specs) (f : FnRef)
     (o : Signature) : g.entry f o = g'.entry f o := by
   simp only [Registry.entry, Registry.find_perm h]
 
-/-- Reordering the signatures of one function changes no entry. -/
+/-- 題名: 登録簿のある関数のシグネチャの並び順を変えても、呼び出しに対応する定義は変わらない
+
+Reordering the signatures of one function changes no entry. -/
 theorem Registry.entry_reorder_sigs (pre post : List FnSpec) (sp sp' : FnSpec)
     (hid : sp'.id = sp.id) (hs : sp.sigs.Perm sp'.sigs) (f : FnRef) (o : Signature) :
     (⟨pre ++ sp' :: post⟩ : Registry).entry f o = (⟨pre ++ sp :: post⟩ : Registry).entry f o := by
@@ -605,10 +621,13 @@ theorem Registry.entry_reorder_sigs (pre post : List FnSpec) (sp sp' : FnSpec)
     | _ :: _ :: _, _ => rfl
   · simp only [hf, Bool.false_eq_true, ↓reduceIte]
 
-/-- Hence the permitted results of every call are the same. -/
+/-- 題名: 登録簿の関数の並び順を変えても、関数を適用した結果として許されるものは変わらない
+
+Hence the permitted results of every call are the same. -/
 theorem Registry.apply_perm {g g' : Registry} (h : g.specs.Perm g'.specs) (c : Ctx) (f : FnRef)
     (o : Signature) (rs : List Res) (res : Res) : g.Apply c f o rs res ↔ g'.Apply c f o rs res := by
   simp only [Registry.Apply, Registry.entry_perm h]
+/-- 題名: 登録簿のある関数のシグネチャの並び順を変えても、関数を適用した結果として許されるものは変わらない -/
 
 theorem Registry.apply_reorder_sigs (pre post : List FnSpec) (sp sp' : FnSpec)
     (hid : sp'.id = sp.id) (hs : sp.sigs.Perm sp'.sigs) (c : Ctx) (f : FnRef) (o : Signature)
@@ -815,7 +834,9 @@ def FnSpec.completeness (s : FnSpec) : Completeness :=
     | none => .declaredUnreviewed
   else .incomplete
 
-/-- A function is shown as reviewed only if completeness is declared **and** a review
+/-- 題名: 関数がレビュー済みとされるのは、シグネチャの一覧が完全と宣言され、その宣言のレビューの記録があるとき、かつそのときに限る
+
+A function is shown as reviewed only if completeness is declared **and** a review
 record exists.
 
 変数:
@@ -876,7 +897,9 @@ def SupportRecord.shownSupported (r : SupportRecord) : Bool :=
   r.level == .full && r.hasFormalSpec && r.loweringProved && r.implemented &&
     r.implAssurance == some .formalProof
 
-/-- The formal specification exists; no product implementation is recorded. A support
+/-- 題名: 登録簿から作った対応表の行は、どれも、実装も実装の確かめ方も記録せず、製品が対応済みとは示さない
+
+The formal specification exists; no product implementation is recorded. A support
 record derived from the registry never shows an implementation, and therefore never shows
 a signature as supported by the product: the maturity of the specification is not the
 maturity of the implementation.
@@ -891,13 +914,17 @@ theorem Registry.supportTable_not_implemented (g : Registry) (r : SupportRecord)
   obtain ⟨s, -, sg, -, rfl⟩ := h
   simp [SigSpec.support, SupportRecord.shownSupported]
 
-/-- Full level of a scalar signature implies a formal specification and a proved lowering. -/
+/-- 題名: スカラー関数のシグネチャが完全対応の段階なら、形式的な仕様があり、変換が証明されている
+
+Full level of a scalar signature implies a formal specification and a proved lowering. -/
 theorem SigSpec.support_full (fn : FnId) (s : SigSpec) (hs : s.body.isScalar = true)
     (h : (s.support fn).level = .full) :
     (s.support fn).hasFormalSpec = true ∧ (s.support fn).loweringProved = true := by
   cases hst : s.status <;> simp_all [SigSpec.support, SemanticsKind.level]
 
-/-- An implementation that is tested or reviewed but not proved is never shown as
+/-- 題名: 実装の確かめ方が形式的な証明でない行は、製品が対応済みとは示さない
+
+An implementation that is tested or reviewed but not proved is never shown as
 supported.
 
 変数:
@@ -909,7 +936,9 @@ theorem SupportRecord.not_shown_without_proof (r : SupportRecord)
   · simp only [SupportRecord.shownSupported, Bool.and_eq_true, beq_iff_eq] at hr
     exact absurd hr.2 h
 
-/-- Every signature entry of every function appears in the support table.
+/-- 題名: 登録簿に登録されたどの関数のどのシグネチャの項目も、対応表に載る
+
+Every signature entry of every function appears in the support table.
 
 変数:
 * `g` — 関数レジストリ。例: 中核の関数だけを登録したレジストリ
@@ -919,7 +948,9 @@ theorem Registry.supportTable_complete (g : Registry) (s : FnSpec) (h : s ∈ g.
     (sg : SigSpec) (hsg : sg ∈ s.sigs) : sg.support s.id ∈ g.supportTable :=
   List.mem_flatMap.2 ⟨s, h, List.mem_map_of_mem hsg⟩
 
-/-- A function is shown as fully supported only if its signature list is declared complete,
+/-- 題名: 関数が完全対応とされるのは、シグネチャの一覧が完全と宣言され、その宣言のレビューの記録があり、すべてのシグネチャの意味が完全なとき、かつそのときに限る
+
+A function is shown as fully supported only if its signature list is declared complete,
 the declaration is reviewed, and every signature has full semantics.
 
 変数:
@@ -941,7 +972,9 @@ theorem FnSpec.level_full_iff (s : FnSpec) :
     · intro hc
       exact absurd (by simpa [List.all_eq_true, Option.isSome_iff_exists, and_assoc] using hc) h
 
-/-- A fully supported signature of a partially covered function does not make the function
+/-- 題名: シグネチャの一覧が完全と宣言されていない関数は、完全対応にならない
+
+A fully supported signature of a partially covered function does not make the function
 fully supported. -/
 theorem FnSpec.incomplete_not_full (s : FnSpec) (h : s.signaturesComplete = false) :
     s.level ≠ .full := fun hl => by
@@ -949,7 +982,9 @@ theorem FnSpec.incomplete_not_full (s : FnSpec) (h : s.signaturesComplete = fals
   rw [h] at this
   cases this
 
-/-- **A declaration of completeness that has not been reviewed against the official
+/-- 題名: 完全さの宣言のレビューの記録が無い関数は、完全対応にならない
+
+**A declaration of completeness that has not been reviewed against the official
 reference does not make the function fully supported**, whatever the registered
 signatures are. -/
 theorem FnSpec.unreviewed_not_full (s : FnSpec) (h : s.completenessReview = none) :
@@ -958,7 +993,9 @@ theorem FnSpec.unreviewed_not_full (s : FnSpec) (h : s.completenessReview = none
   rw [h] at hrec
   cases hrec
 
-/-- A row of the function table that shows `full` is reviewed and has full registered
+/-- 題名: 関数の対応表で完全対応を示す行は、レビュー済みで、登録された意味が完全である
+
+A row of the function table that shows `full` is reviewed and has full registered
 semantics. -/
 theorem Registry.functionTable_full (g : Registry) (x : FnSupport) (hx : x ∈ g.functionTable)
     (hl : x.level = .full) : (∃ rec, x.completeness = .reviewed rec) ∧ x.registered = .full := by
@@ -968,7 +1005,9 @@ theorem Registry.functionTable_full (g : Registry) (x : FnSupport) (hx : x ∈ g
   have : s.sigs.all (·.status == .full) = true := by simpa [List.all_eq_true] using hall
   simp [FnSpec.summary, FnSpec.registeredLevel, this]
 
-/-- No row of the function table shows a product implementation or a proved one: none is
+/-- 題名: 関数の対応表のどの行も、製品の実装も、証明された実装も示さない
+
+No row of the function table shows a product implementation or a proved one: none is
 recorded. The maturity of the specification is not the maturity of the implementation. -/
 theorem Registry.functionTable_not_implemented (g : Registry) (x : FnSupport)
     (hx : x ∈ g.functionTable) : x.implemented = false ∧ x.implProved = false := by

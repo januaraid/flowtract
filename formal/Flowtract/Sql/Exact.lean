@@ -349,7 +349,9 @@ theorem exact_sem (env : Env) (hg : env.reg.Consistent) (q : Query) (s : Schema)
 def Shaped (db : Database) (q : Query) (s : Schema) : Prop :=
   ∃ rows, db q.source = some rows ∧ ∀ r ∈ rows, Row.HasSchema r s
 
-/-- On the exact fragment the model is deterministic up to bag equality and has
+/-- 題名: 登録簿が整合していれば、正確に扱える範囲のクエリの、形の合う入力に対する結果は、行の順序を除いて 1 つに決まる成功だけである
+
+On the exact fragment the model is deterministic up to bag equality and has
 no failure outcome. -/
 theorem exact_deterministic (env : Env) (hg : env.reg.Consistent) (q : Query) (s : Schema)
     (hq : q.ExactIn env.reg s) (db : Database) (hdb : Shaped db q s) :

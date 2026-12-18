@@ -389,15 +389,19 @@ theorem OutlineText.ofSections_sections (t : OutlineText) : ofSections t.section
 
 /-! Two descriptions with the same sections are the same description. -/
 
+/-- 題名: 条件の説明の節の並びが同じなら、説明は同じである（どの欄の内容も落ちない） -/
 theorem ConditionText.sections_inj {a b : ConditionText} : a.sections = b.sections ↔ a = b :=
   ⟨fun h => by rw [← a.ofSections_sections, h, b.ofSections_sections], fun h => h ▸ rfl⟩
 
+/-- 題名: 要件の説明の節の並びが同じなら、説明は同じである（どの欄の内容も落ちない） -/
 theorem RequirementText.sections_inj {a b : RequirementText} : a.sections = b.sections ↔ a = b :=
   ⟨fun h => by rw [← a.ofSections_sections, h, b.ofSections_sections], fun h => h ▸ rfl⟩
 
+/-- 題名: プロジェクトの説明の節の並びが同じなら、説明は同じである（どの欄の内容も落ちない） -/
 theorem OverviewText.sections_inj {a b : OverviewText} : a.sections = b.sections ↔ a = b :=
   ⟨fun h => by rw [← a.ofSections_sections, h, b.ofSections_sections], fun h => h ▸ rfl⟩
 
+/-- 題名: 目的・目標・手段の説明の節の並びが同じなら、説明は同じである（どの欄の内容も落ちない） -/
 theorem OutlineText.sections_inj {a b : OutlineText} : a.sections = b.sections ↔ a = b :=
   ⟨fun h => by rw [← a.ofSections_sections, h, b.ofSections_sections], fun h => h ▸ rfl⟩
 

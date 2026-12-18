@@ -295,7 +295,9 @@ theorem lowerL_supported {g : Registry} : ∀ (es : List Expr) (ies : List IExpr
 end
 
 mutual
-/-- Total on the supported fragment: an expression whose calls all have a usable entry
+/-- 題名: 対応範囲内と判定された式は、変換できる
+
+Total on the supported fragment: an expression whose calls all have a usable entry
 lowers. -/
 theorem lowerE_of_supported {g : Registry} : ∀ e : Expr, e.supported g = true →
     (lowerE g e).isSome = true
@@ -316,7 +318,9 @@ theorem lowerL_of_supported {g : Registry} : ∀ es : List Expr,
     simp [lowerL, hx, hxs]
 end
 
-/-- **A query lowers exactly when it is in the supported fragment**: it has no
+/-- 題名: クエリを変換できるのは、順序に依存する句が無く、すべての関数呼び出しに登録簿の定義があるとき、かつそのときに限る
+
+**A query lowers exactly when it is in the supported fragment**: it has no
 order-dependent clause and every call in it has a usable registry entry. The
 classification is total: every query either lowers or fails one of the two conditions.
 

@@ -142,7 +142,9 @@ theorem cycle_rejected :
       | .error e => some e) = some (.noDependencyOrder ["a", "b"]) := by decide
 
 open Adapter in
-/-- **The mapping from a declared update to an update of the model.** Dataform: a unique
+/-- 題名: 例: Dataform と dbt の戦略とキーの宣言の、形式モデルの更新方式への対応づけ
+
+**The mapping from a declared update to an update of the model.** Dataform: a unique
 key means update-and-insert by that key, no key means append, also when the strategy
 `MERGE` is written; another strategy has no formal meaning. dbt (BigQuery): a key written
 as a list of column names means update-and-insert by key; a key written as a string, and
@@ -158,7 +160,9 @@ theorem update_mapping :
   refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, _, rfl⟩
 
 open Adapter in
-/-- **An unknown key is reported, a feature at its default is not.** A Dataform table with
+/-- 題名: 例: Dataform のノードの知らないキーと意味の無い機能のキーは、形式的な意味の無い機能の宣言として挙がる
+
+**An unknown key is reported, a feature at its default is not.** A Dataform table with
 `preOps` and with a key the rules do not know: both are reported; `disabled: false` is not. -/
 theorem unknown_key_reported :
     (Dataform.tableNode (.obj

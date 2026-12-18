@@ -440,7 +440,9 @@ def supportedKind (g : Dependency.Graph) (n : String) : Bool :=
       nd.declaredUnsupported.isEmpty
   | none => false
 
-/-- **A node for which the artifact declares a feature without formal meaning is never
+/-- 題名: 形式的な意味の無い機能を宣言したノードは、対応している種類ではない
+
+**A node for which the artifact declares a feature without formal meaning is never
 supported**, whatever its kind. The declaration is not dropped and not read as something
 close to it.
 
@@ -461,7 +463,9 @@ theorem declared_unsupported_kind (g : Dependency.Graph) (n : String) (nd : Depe
     | cons a l => rfl
   simp [supportedKind, hf, this]
 
-/-- A node of a kind the adapter does not know is never of a supported kind, whatever name
+/-- 題名: 依存グラフで table・view・incremental 以外の種類のノードは、対応している種類ではない
+
+A node of a kind the adapter does not know is never of a supported kind, whatever name
 the artifact gives the kind.
 
 変数:
@@ -629,6 +633,7 @@ def reqTypeOk (c : Checkers) (r : Request) (p : PropSpec) : Bool :=
 def ReqTypeValid (c : Checkers) (r : Request) (p : PropSpec) : Prop :=
   ∃ rd, c.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧
     targetSchema c r.impl.version r.spec.target = some rd.columns
+/-- 題名: 要件の型の確認（真偽値）が真になるのは、要件の型が正しいという性質が成り立つとき、かつそのときに限る -/
 
 theorem reqTypeOk_iff (c : Checkers) (r : Request) (p : PropSpec) :
     reqTypeOk c r p = true ↔ ReqTypeValid c r p := by
@@ -821,6 +826,7 @@ def closureStatus (c : Checkers) (v : VersionIdentity) : ClosureStatus :=
     else if (lowerDag c.registry ns).isNone then .notLowerable
     else if (typeDag c.registry (c.catalog v.compiledArtifact) ns).isNone then .illTyped
     else .supported
+/-- 題名: 依存閉包が対応範囲内の状態であるのは、全ノードの定義を解決でき、変換でき、型が付き、どの更新方式にも意味があるとき、かつそのときに限る -/
 
 theorem closureStatus_supported_iff (c : Checkers) (v : VersionIdentity) :
     closureStatus c v = .supported ↔
@@ -849,7 +855,9 @@ theorem closureStatus_supported_iff (c : Checkers) (v : VersionIdentity) :
           refine ⟨fun _ => ⟨ns, plans, cat, rfl, by first | exact hl | rfl,
             by first | exact ht | rfl, hall⟩, fun _ => by simp [hm', hl, ht]⟩
 
-/-- An update method without a formal meaning anywhere in the closure gives the status
+/-- 題名: 依存閉包のノードの 1 つでも更新方式に意味が定められていなければ、閉包の状態は「対応していない更新方式」である
+
+An update method without a formal meaning anywhere in the closure gives the status
 "unsupported update method".
 
 変数:
@@ -887,7 +895,9 @@ def propositionPrecheck (c : Checkers) (r : Request) (p : PropSpec) : Option Not
   else if reqTypeOk c r p = false then some .unusableInput
   else none
 
-/-- The precheck passes exactly when the implementation version is checked and supported, the
+/-- 題名: 命題の事前の確認に問題が無いのは、実装の版が正しく、依存閉包が対応範囲内で、要件の文の列の型が対象テーブルと合うとき、かつそのときに限る
+
+The precheck passes exactly when the implementation version is checked and supported, the
 closure translates, and the statement is defined and typed for the target.
 
 変数:
@@ -920,7 +930,9 @@ def requirementVerdict (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvi
   | some .unsupported => .unsupported
   | some _ => .error
 
-/-- Outside the supported range the verdict is UNSUPPORTED — never PROVED, and never
+/-- 題名: 識別が合っていても、実行設定か依存閉包が対応範囲に無ければ、証拠への判定は「対応範囲外」である
+
+Outside the supported range the verdict is UNSUPPORTED — never PROVED, and never
 UNKNOWN ("the proof was not found").
 
 変数:
@@ -938,7 +950,9 @@ theorem requirementVerdict_unsupported (c : Checkers) (r : Request) (p : PropSpe
   · simp [hid, h]
   · cases environmentOk c r.impl.version r.closureOrder <;> simp [hid, h]
 
-/-- 変数:
+/-- 題名: 命題の事前の確認に問題が無ければ、証拠への判定は、その証拠を検査した判定そのものである
+
+変数:
 * `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `p` — 要件の命題 1 つ。例: 「売上金額は負にならない」という命題
@@ -948,7 +962,9 @@ theorem requirementVerdict_checked (c : Checkers) (r : Request) (p : PropSpec)
     requirementVerdict c r p e = evidenceVerdict c r.spec r.impl.version p e := by
   simp [requirementVerdict, h]
 
-/-- **A piece of evidence is reported as PROVED or REFUTED only inside the formalized
+/-- 題名: 証拠への判定が証明済みか反証なら、命題の事前の確認に問題は無く、その判定は証拠を検査した判定である
+
+**A piece of evidence is reported as PROVED or REFUTED only inside the formalized
 semantics.** If the reported verdict is PROVED or REFUTED, then the implementation
 version is checked and supported, the closure translates, the statement is defined and
 typed for the target, and the verdict is the verdict of the evidence itself.
@@ -2194,7 +2210,9 @@ theorem verify_isSound (c : Checkers) : VerifySound c (verify c) := verify_sound
 
 /-! ### Unsupported constructs never pass -/
 
-/-- A request whose closure is not supported is rejected, whatever evidence it carries.
+/-- 題名: （検証の判定が健全なら）依存閉包が対応範囲内の状態でない依頼の検証は成立しない
+
+A request whose closure is not supported is rejected, whatever evidence it carries.
 
 変数:
 * `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
@@ -2204,7 +2222,9 @@ theorem unsupported_closure_rejected (c : Checkers) (g : Request → Bool) (hg :
     (r : Request) (h : closureStatus c r.impl.version ≠ .supported) : g r ≠ true :=
   fun hp => h (hg r hp).support
 
-/-- A closure with **any** query — creation query or incremental query of any node — that
+/-- 題名: （検証の判定が健全なら）依存閉包のノードのクエリが 1 つでも変換できなければ、検証は成立しない
+
+A closure with **any** query — creation query or incremental query of any node — that
 does not lower is rejected. -/
 theorem unlowerable_node_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
     (r : Request) (ns : List (String × NodeProgram Query))
@@ -2220,7 +2240,9 @@ theorem unlowerable_node_rejected (c : Checkers) (g : Request → Bool) (hg : Ve
   rw [hl] at hp'
   cases hp'
 
-/-- An order-dependent query (ORDER BY / LIMIT) anywhere in the closure: rejected.
+/-- 題名: （検証の判定が健全なら）依存閉包のノードのクエリに順序に依存する句が 1 つでもあれば、検証は成立しない
+
+An order-dependent query (ORDER BY / LIMIT) anywhere in the closure: rejected.
 
 変数:
 * `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
@@ -2235,7 +2257,9 @@ theorem order_dependent_rejected (c : Checkers) (g : Request → Bool) (hg : Ver
     (hm : np ∈ ns) (q : Query) (hq : q ∈ np.2.queries) (ho : ¬ q.OrderFree) : g r ≠ true :=
   unlowerable_node_rejected c g hg r ns hns np hm q hq (by simp [lowerQ, ho])
 
-/-- A call without a usable registry entry (unknown function, signature not covered,
+/-- 題名: （検証の判定が健全なら）依存閉包のノードのクエリの条件か選択の式に、登録簿の定義が無い関数呼び出しがあれば、検証は成立しない
+
+A call without a usable registry entry (unknown function, signature not covered,
 semantics not full, aggregate in a scalar position, `SAFE.` without a `SAFE.` variant)
 anywhere in the filter or the SELECT list of any query of any node: rejected.
 
@@ -2265,7 +2289,9 @@ theorem unsupported_call_rejected (c : Checkers) (g : Request → Bool) (hg : Ve
     · rw [lowerL_supported _ _ hs] at hu
       cases hu
 
-/-- **意味の定められていない更新方式の増分更新のノードが依存閉包に一つでもあれば、検証は
+/-- 題名: （検証の判定が健全なら）依存閉包に、意味の定められていない更新方式を宣言した増分更新のノードがあれば、検証は成立しない
+
+**意味の定められていない更新方式の増分更新のノードが依存閉包に一つでもあれば、検証は
 成立しない。** 更新方式が「追加」「キーによる更新と追加」のどちらでもないノード（パーティションの
 置換、microbatch、delete+insert、述語つきの MERGE など）についての証明は、証拠が何であっても
 受け付けない。
@@ -2288,7 +2314,9 @@ theorem unsupported_update_rejected (c : Checkers) (g : Request → Bool) (hg : 
     (by simp [NodeProgram.methodSupported, NodeProgram.unsupportedMethod, hi, hmeth])]
   exact fun h => by cases h
 
-/-- What an established verification says about the closure: it resolves, lowers and is well
+/-- 題名: （検証の判定が健全なら）検証が成立したとき、依存閉包の全ノードは解決・変換・型付けができ、更新方式に意味があり、どのクエリも順序に依存せず、定義の無い関数呼び出しを含まない
+
+What an established verification says about the closure: it resolves, lowers and is well
 typed; every update method has a formal meaning; every query of every node is order free
 and all its calls have usable entries. -/
 theorem verify_closure_supported (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
@@ -2510,7 +2538,9 @@ theorem verify_reads_declared (c : Checkers) (g : Request → Bool) (hg : Verify
         have he' : q.source = n := he
         exact he' ▸ hrefresh
 
-/-- **生成される証明目標の入力についての条件は、明示された前提だけであり、更新前の状態にも
+/-- 題名: 事後条件の証明目標が主張するのは、対象テーブルの更新前のどの状態についても、明示された前提が成り立てば、成功した実行の結果が要件の文の条件を満たすことである
+
+**生成される証明目標の入力についての条件は、明示された前提だけであり、更新前の状態にも
 それ以外の条件は付かない。** 事後条件の命題について、生成された証明目標が成り立つことは、次と
 同じである: 命題の文の定義があり、対象テーブルについてのもので、実装の版の意味が得られ、
 どの入力と、対象テーブルのどの更新前の状態（テーブルが無い場合を含む）についても、その入力が
@@ -2564,7 +2594,9 @@ theorem mapM_names {α β : Type} (f : α → Option β) (ka : α → String) (k
         subst this
         simp [hk x b hx, mapM_names f ka kb hk l bs hl]
 
-/-- **検証が成立したなら、証明目標が述べる対象テーブルの更新前の状態は、対象のノードの意味が
+/-- 題名: （検証の判定が健全なら）検証が成立したとき、依存閉包の並びは名前が重複せず、対象テーブルの結果は、対象テーブルが実行前のままのある入力に対する対象ノードの実行の結果である
+
+**検証が成立したなら、証明目標が述べる対象テーブルの更新前の状態は、対象のノードの意味が
 使う更新前の状態と同じものである。** ここで言う解決済みのノードの並びは、検査器が解決したもの
 （`c.resolve`）である。証明目標の意味論が使う並び（読み取りの側の解決）と同じになるのは、検査器が
 健全である（`CheckersSound.resolve`）ときで、この命題はそれを仮定に置いていない。検査器が解決した
@@ -2613,7 +2645,9 @@ theorem verify_target_prestate (c : Checkers) (g : Request → Bool) (hg : Verif
   refine ⟨ns, np.2, hns, hnames, F.closureNodup, by rw [← he]; exact hnp, fun sem db t hd => ?_⟩
   exact dagSem_target_prestate sem ns (hnames ▸ F.closureNodup) _ _ (by rw [← he]; exact hnp) db t hd
 
-/-- **正常終了の命題の証明目標も、入力に課す条件は明示された前提だけであり、更新前の状態にも
+/-- 題名: 成功の保証の証明目標が主張するのは、対象テーブルの更新前のどの状態についても、明示された前提が成り立てば、成功する実行があり、どの実行も成功することである
+
+**正常終了の命題の証明目標も、入力に課す条件は明示された前提だけであり、更新前の状態にも
 それ以外の条件は付かない。** 正常終了の命題について、生成された証明目標が成り立つことは、次と
 同じである: 命題の文の定義があり、対象テーブルについてのもので、実装の版の意味が得られ、
 どの入力と、対象テーブルのどの更新前の状態（テーブルが無い場合を含む）についても、その入力が
@@ -2786,7 +2820,9 @@ theorem empty_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c
     (he : r.spec.propositions = []) : g r ≠ true :=
   fun hp => (hg r hp).nonempty he
 
-/-- An unsupported node kind (operation, or a kind the adapter does not know) is
+/-- 題名: （検証の判定が健全なら）依存閉包に、対応していない種類のノードがあれば、検証は成立しない
+
+An unsupported node kind (operation, or a kind the adapter does not know) is
 rejected.
 
 変数:
@@ -2806,7 +2842,9 @@ theorem unsupported_kind_rejected (c : Checkers) (g : Request → Bool) (hg : Ve
   rw [hks n hn] at hk
   cases hk
 
-/-- Non-atomic writes, or an implementation identity that names another semantics digest
+/-- 題名: （検証の判定が健全なら）書き込みが不可分でない実行設定、または実行中のツールと違う意味論の識別値を持つ実装では、検証は成立しない
+
+Non-atomic writes, or an implementation identity that names another semantics digest
 than the one the running tool computed for its own semantics, are rejected.
 
 **書込みが不可分でない実行設定の実装、または、実行中のツールの意味論のダイジェストと違う
@@ -2877,6 +2915,7 @@ theorem unmatched_evidence_rejected (c : Checkers) (g : Request → Bool) (hg : 
 theorem duplicate_keys_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
     (r : Request) (hd : ¬ (r.spec.propositions.map PropSpec.key).Nodup) : g r ≠ true :=
   fun hp => hd (hg r hp).wellFormed.1
+/-- 題名: （検証の判定が健全なら）仕様の命題に、反証または前提の矛盾と判定された証拠があれば、検証は成立しない -/
 
 /-- 題名: （判定が健全なら）ある命題に「反証」または「前提が矛盾」と判定された証拠があれば、その依頼の検証は成立しない -/
 theorem conflicting_evidence_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
@@ -2919,7 +2958,9 @@ theorem type_mismatch_rejected (c : Checkers) (g : Request → Bool) (hg : Verif
     (r : Request) (p : PropSpec) (hp : p ∈ r.spec.propositions) (hbad : ¬ ReqTypeValid c r p) :
     g r ≠ true := fun hg' => hbad ((hg r hg').types.1 p hp)
 
-/-- A requirement whose declared columns differ from the schema of the target — in number
+/-- 題名: （検証の判定が健全なら）要件の文が宣言する列の型が対象テーブルの列の型と違えば、検証は成立しない
+
+A requirement whose declared columns differ from the schema of the target — in number
 or in the type of any column — is rejected.
 
 変数:
@@ -2938,7 +2979,9 @@ theorem column_type_mismatch_rejected (c : Checkers) (g : Request → Bool) (hg 
   cases hrd'
   exact hne hs
 
-/-- A request whose verification is established has a typed target, and every required statement
+/-- 題名: （検証の判定が健全なら）検証が成立したとき、どの命題の要件の文も定義があり、その列の型は対象テーブルの列の型と一致する
+
+A request whose verification is established has a typed target, and every required statement
 declares exactly its columns.
 
 変数:

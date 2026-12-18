@@ -2,6 +2,8 @@ import Flowtract.Words
 import Flowtract.Words.Sql
 import Flowtract.Words.Engine
 import Flowtract.Words.Names
+import Flowtract.Words.Review
+import Flowtract.Words.ReviewNames
 import Flowtract.Describe
 import Flowtract.Describe.Ja
 import Flowtract.Describe.Doc

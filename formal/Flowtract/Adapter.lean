@@ -1126,7 +1126,9 @@ theorem find_by_name (l : List RawNode) (hu : (l.map (·.name)).Nodup) (n : RawN
       rw [List.find?_cons, hb]
       exact ih hu.2 hn'
 
-/-- **整合した読み取り結果のノードが、依存グラフで対応しているノードになるのは、読み取りの時点で
+/-- 題名: 整合した読み取り結果では、ノードが対応している種類であるのは、そのノードに対応範囲外の理由が無いとき、かつそのときに限る
+
+**整合した読み取り結果のノードが、依存グラフで対応しているノードになるのは、読み取りの時点で
 対応範囲の外にある理由（`RawNode.unsupported`）が一つも無いとき、ちょうどそのときである。**
 読み取りが報告する「対応範囲の外にある理由」と、検証のときのノードの対応の判定（`supportedKind`）
 は、同じものを見ている。
@@ -1159,7 +1161,9 @@ theorem supportedKind_iff_unsupported_nil (refs : String → List String) (h : D
   · rintro ⟨⟨hk, h1⟩, h2⟩
     exact ⟨hk, h1, h2⟩
 
-/-- **A node that the reading finds outside the supported range never passes**: if the
+/-- 題名: コンパイル成果物で、依存閉包のノードに対応範囲外の理由が 1 つでもあれば、検証は成立しない
+
+**A node that the reading finds outside the supported range never passes**: if the
 artifact the request names has, in the closure, a node of a kind that is not table, view
 or incremental, a node with a declared feature without formal meaning, or an incremental
 node whose declared update has no formal meaning, the verification is not established —
@@ -1201,7 +1205,9 @@ theorem unsupported_node_rejected (c : Checkers) (refs : String → List String)
       cases he'
       exact hc hc'
 
-/-- **A declared feature without formal meaning never passes**: if the artifact the
+/-- 題名: コンパイル成果物で、依存閉包のノードが形式的な意味の無い機能を宣言していれば、検証は成立しない
+
+**A declared feature without formal meaning never passes**: if the artifact the
 request names declares, for a node of the closure, a feature that has no formal meaning,
 the verification is not established — whatever the specification states and whatever
 evidence is presented. The declaration is neither dropped nor read as something close to
@@ -1232,7 +1238,9 @@ theorem declared_unsupported_rejected (c : Checkers) (refs : String → List Str
   rw [hnil.1.2] at hf
   cases hf
 
-/-- **An update that the mapping rule gives no formal meaning never passes**: if the
+/-- 題名: コンパイル成果物から読み取った依存閉包のノードの増分更新が、形式モデルに対応づけられない更新方式なら、検証は成立しない
+
+**An update that the mapping rule gives no formal meaning never passes**: if the
 declared update of an incremental node of the closure is mapped to "no formal meaning"
 (an unknown or unsupported strategy, a key that cannot be determined exactly), the
 verification is not established. This does not depend on how the node's definition is

@@ -371,7 +371,9 @@ def safeName (n : String) : Bool :=
   n != "" && n != "." && n != ".." &&
     n.toList.all fun c => c.isAlphanum || c == '-' || c == '_' || c == '.'
 
-/-- A plain name contains no path separator and no drive or stream separator.
+/-- 題名: 単純な名前と判定されたファイル名には、パスの区切り（/、\）もドライブの区切り（:）も無い
+
+A plain name contains no path separator and no drive or stream separator.
 
 変数:
 * `n` — 素直な名前と判定されたファイル名。例: `report.json` -/
@@ -650,7 +652,9 @@ theorem answer_operations_write_nothing (g : Grant)
     have := ((writable_iff g dir name).1 hw).1
     rcases hop with ho | ho <;> simp [writes, ho] at this
 
-/-- **起動できるプログラムは、その操作が使うものだけである。** 起動できるプログラムは決まった
+/-- 題名: プログラムの起動が許されるのは、そのプログラムがその操作の使う一覧にあるとき、かつそのときに限る
+
+**起動できるプログラムは、その操作が使うものだけである。** 起動できるプログラムは決まった
 一覧（Lean の解釈プログラムと証明検査プログラム）に限られ、そのうち、その操作が使うものだけが
 許される。任意のコマンドを起動する許可は無い。
 
@@ -661,7 +665,9 @@ theorem spawn_bound (g : Grant) (p : Program) :
     allowed g (.spawn p) = true ↔ p ∈ programs g.invocation.operation := by
   simp [allowed]
 
-/-- Reads stay in the directories the invocation names for what the operation reads.
+/-- 題名: ファイルの読み取りが許されるなら、そのディレクトリは、その操作が読むものとして呼び出しが指定したディレクトリである
+
+Reads stay in the directories the invocation names for what the operation reads.
 
 変数:
 * `g` — 許可の根拠。例: 仕様のディレクトリ `reqs` を指定した `verify` の呼び出しから作った許可の根拠
@@ -1082,7 +1088,9 @@ theorem writeEffect_allowed (g : Grant) (hash : String → String) (existing : O
 
 /-! ## Resource limits and interruption -/
 
-/-- **プログラムを起動する操作は、どれも時間の上限とメモリの上限を受け付ける。** 証明の検査や
+/-- 題名: 外部のプログラムを起動しうる操作は、どれも時間の上限とメモリの上限のオプションを受け付ける
+
+**プログラムを起動する操作は、どれも時間の上限とメモリの上限を受け付ける。** 証明の検査や
 Lean の解釈を行う操作に、上限を指定できないものは無い（指定しなければ既定の上限が適用される:
 `Cli.limits_default`）。
 
@@ -1092,7 +1100,9 @@ theorem limits_cover_programs (op : Operation) (h : programs op ≠ []) :
     Opt.timeLimit ∈ op.allowed ∧ Opt.memoryLimit ∈ op.allowed := by
   cases op <;> first | exact absurd rfl h | decide
 
-/-- **途中で止まった実行が行ったことは、すべて許可の範囲内である。** 最後まで実行したときの
+/-- 題名: 許可された働きかけの列の前半部分は、どれも許可されている（途中で止まった実行も許可の範囲内である）
+
+**途中で止まった実行が行ったことは、すべて許可の範囲内である。** 最後まで実行したときの
 働きかけの列が許可されたものなら、そのどの前半部分も許可されたものである。したがって、資源の
 上限で中断された実行も、読み取る場所（仕様、プロジェクト、比較対象、与えられた結果）には何も
 書き込んでおらず、明示のオプションなしに既存のファイルを置き換えてもいない。

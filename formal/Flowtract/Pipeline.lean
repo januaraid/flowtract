@@ -371,7 +371,9 @@ theorem withPre_self (db : Database) (n : String) : withPre db n (db n) = db := 
   funext x
   by_cases hx : x = n <;> simp [withPre, hx]
 
-/-- **テーブルがまだ無い増分更新のノードで許される結果は、作成のクエリの結果と、全件更新が
+/-- 題名: 増分更新のノードは、テーブルが無いとき、作成のクエリの結果か、全件更新が許されていれば全件更新のクエリの結果を出す
+
+**テーブルがまだ無い増分更新のノードで許される結果は、作成のクエリの結果と、全件更新が
 許されているなら全件更新のクエリの結果の、どちらかであり、それに限る。** どちらのクエリも、自分の
 テーブルを「存在しない」とした入力で評価される。全件更新の指定を付けた実行は、テーブルがまだ
 無くても全件更新のクエリを評価するので、全件更新のクエリを別に持つノードでは、初回の作成に
@@ -393,7 +395,9 @@ theorem nodeSem_absent {α : Type} (sem : α → Semantics Database Table) (n : 
   unfold nodeSem
   simp [hi, hc]
 
-/-- **全件更新のクエリを別に持たない増分更新のノードの初回の作成（テーブルがまだ無い）では、
+/-- 題名: 全件更新のクエリを別に持たない増分更新のノードは、テーブルが無いとき、作成のクエリの結果を出す
+
+**全件更新のクエリを別に持たない増分更新のノードの初回の作成（テーブルがまだ無い）では、
 最終状態は作成のクエリの結果そのものである。** 作成のクエリは、自分のテーブルを「存在しない」と
 した入力で評価される。全件更新を許すかどうかの宣言には依らない。
 
@@ -412,7 +416,9 @@ theorem nodeSem_creation {α : Type} (sem : α → Semantics Database Table) (n 
   unfold nodeSem
   simp [hi, hc, NodeProgram.refreshQuery, hr]
 
-/-- **テーブルが既にある増分更新のノードで許される結果は、増分実行の結果と、全件更新が
+/-- 題名: 増分更新のノードは、テーブルがあるとき、全件更新が許されていれば全件更新のクエリの結果か、増分クエリの結果を宣言された更新方式で既存のテーブルに適用した結果を出す
+
+**テーブルが既にある増分更新のノードで許される結果は、増分実行の結果と、全件更新が
 許されているなら全件更新の結果の、どちらかであり、それに限る。** 増分実行の結果は、増分
 クエリ（更新前の状態を含む入力で評価する）の結果を、更新方式に従って更新前の状態に適用した
 もの。全件更新の結果は、全件更新のクエリ（ノードが別に持てばそれ、持たなければ作成のクエリ。
@@ -436,7 +442,9 @@ theorem nodeSem_existing {α : Type} (sem : α → Semantics Database Table) (n 
   unfold nodeSem
   simp [hi, hn]
 
-/-- **プロジェクトが作り直さないと宣言した増分更新のノードでは、テーブルが既にあるときの
+/-- 題名: 全件更新が許されていない増分更新のノードは、テーブルがあるとき、増分クエリの結果を宣言された更新方式で既存のテーブルに適用した結果だけを出す
+
+**プロジェクトが作り直さないと宣言した増分更新のノードでは、テーブルが既にあるときの
 最終状態は、増分クエリの結果を、更新方式に従って更新前の状態に適用したものである。** 増分
 クエリは、更新前の状態を含む入力で評価される。全件更新が許されているノードでは、増分実行の
 結果は許される結果の一部であり（`nodeSem_existing`）、ほかに全件更新の結果がある。
@@ -456,7 +464,9 @@ theorem nodeSem_incremental {α : Type} (sem : α → Semantics Database Table) 
   rw [nodeSem_existing sem n P inc hi db pre hn]
   simp [hf]
 
-/-- **全件更新のクエリを別に持たないノードでは、全件更新の結果は、同じ入力から自分のテーブルを
+/-- 題名: 全件更新が許され、そのクエリを別に持たない増分更新のノードでは、テーブルを消してから実行して許される結果は、テーブルがあるときにも許される
+
+**全件更新のクエリを別に持たないノードでは、全件更新の結果は、同じ入力から自分のテーブルを
 取り除いた入力での、初回の作成の結果である。** 全件更新が許されていて、全件更新が作成のクエリを
 評価する（`refresh` が「なし」）増分更新のノードでは、入力のデータベースからこのノードの
 テーブルを「存在しない」にしたものに対して許される結果（初回の作成の結果）は、どれも、もとの
@@ -489,7 +499,9 @@ theorem fullRefresh_is_creation {α : Type} (sem : α → Semantics Database Tab
     exact (nodeSem_existing sem n P inc hi db pre hn o).2
       (Or.inl ⟨hf, by simpa [NodeProgram.refreshQuery, hr] using h⟩)
 
-/-- **全件更新のクエリを別に持たない増分更新のノードで、テーブルが既にあるときに許される結果は、
+/-- 題名: 全件更新が許され、そのクエリを別に持たない増分更新のノードは、テーブルがあるとき、テーブルを消してから実行した結果か、増分実行の結果を出す
+
+**全件更新のクエリを別に持たない増分更新のノードで、テーブルが既にあるときに許される結果は、
 全件更新が許されているなら、テーブルを取り除いた入力での初回の作成の結果か、増分実行の結果で
 あり、それに限る。** 全件更新の結果と、同じほかの入力での初回の作成の結果は、同じものである。
 全件更新のクエリを別に持つノードでは、この言い換えは成り立たず、全件更新のクエリについての証明が
@@ -520,7 +532,9 @@ theorem nodeSem_allowed_iff {α : Type} (sem : α → Semantics Database Table) 
     nodeSem_creation sem n P inc hi hr (dropTable db n) (by simp [dropTable, withPre]), hd]
   simp [hf, NodeProgram.refreshQuery, hr]
 
-/-- **A full-refresh query with the same meaning as the creation query needs no proof of
+/-- 題名: 全件更新のクエリの意味が作成のクエリの意味と同じなら、そのノードの意味は、全件更新のクエリを持たないノードの意味と同じである
+
+**A full-refresh query with the same meaning as the creation query needs no proof of
 its own.** If the query of the explicit full refresh means the same as the creation query
 — in particular if it is the same query — the node means the same as the node without a
 full-refresh query of its own: what is proved for the one holds for the other.
@@ -584,7 +598,9 @@ theorem nodeSem_mono {α : Type} {s₁ s₂ : α → Semantics Database Table}
 
 /-! ### What each update method does to the rows -/
 
-/-- **「追加」の適用は必ず成功し、最終状態は、更新前の行と増分クエリの結果の行を合わせたもの
+/-- 題名: 更新方式「追加」の結果は、成功して、更新前の行と増分クエリの結果の行を合わせたもの（並び順を除く）だけである
+
+**「追加」の適用は必ず成功し、最終状態は、更新前の行と増分クエリの結果の行を合わせたもの
 （順序を除く）である。**
 
 変数:
@@ -595,7 +611,9 @@ theorem nodeSem_mono {α : Type} {s₁ s₂ : α → Semantics Database Table}
 theorem updated_append_iff (pre q : Table) (o : Outcome Table) :
     Updated .append pre q o ↔ ∃ t, o = .success t ∧ List.Perm (pre ++ q) t := Iff.rfl
 
-/-- **「追加」の後のテーブルには、更新前の行がすべて残る。** したがって、更新前の状態が
+/-- 題名: 更新方式「追加」が成功したなら、更新前のどの行も結果に残る
+
+**「追加」の後のテーブルには、更新前の行がすべて残る。** したがって、更新前の状態が
 ある性質を破る行を含んでいれば、更新後の状態も含む。
 
 変数:
@@ -609,7 +627,9 @@ theorem append_keeps_prestate_rows (pre q t : Table) (h : Updated .append pre q 
   cases ht
   exact fun r hr => hp.mem_iff.1 (List.mem_append_left _ hr)
 
-/-- **「キーによる更新と追加」は、既にある 1 行に結果の 2 行以上が一致するとき、失敗だけが
+/-- 題名: キーによる更新と追加で、既にある 1 行に増分クエリの結果の 2 行以上が一致すれば、結果は失敗だけである
+
+**「キーによる更新と追加」は、既にある 1 行に結果の 2 行以上が一致するとき、失敗だけが
 許される。**
 
 変数:
@@ -622,7 +642,9 @@ theorem updated_merge_conflict (keys : List Nat) (pre q : Table)
     Updated (.mergeByKey keys) pre q o ↔ o = .failure := by
   simp [Updated, h]
 
-/-- **「キーによる更新と追加」は、既にあるどの行にも結果の行が高々 1 行しか一致しないとき、
+/-- 題名: キーによる更新と追加で、既にある行に増分クエリの結果の 2 行以上が一致することが無ければ、結果は、行を合わせた規則どおりの表（並び順を除く）の成功だけである
+
+**「キーによる更新と追加」は、既にあるどの行にも結果の行が高々 1 行しか一致しないとき、
 成功し、最終状態は `mergeRows` の行（順序を除く）である。**
 
 変数:
@@ -637,7 +659,9 @@ theorem updated_merge_ok (keys : List Nat) (pre q : Table)
       ∃ t, o = .success t ∧ List.Perm (mergeRows keys pre q) t := by
   simp [Updated, h]
 
-/-- **キーに NULL を含む行は、どの行とも一致しない。** 結果の行のキーの列のどれかが、NULL で
+/-- 題名: キーの列のどれかが NULL（または列が無い）の行は、どの行ともキーが一致しない
+
+**キーに NULL を含む行は、どの行とも一致しない。** 結果の行のキーの列のどれかが、NULL で
 ない値を持たない（NULL であるか、列が無い）なら、その行は既にあるどの行とも一致しない。
 
 変数:
@@ -657,7 +681,9 @@ theorem matchesKey_null (keys : List Nat) (t s : Row) (k : Nat) (hk : k ∈ keys
       exact absurd hb (hs b)
     · cases this
 
-/-- **「キーによる更新と追加」では、どの既にある行とも一致しない結果の行は、追加される。**
+/-- 題名: 既にあるどの行ともキーが一致しない増分クエリの結果の行は、キーによる更新と追加の結果に入る
+
+**「キーによる更新と追加」では、どの既にある行とも一致しない結果の行は、追加される。**
 キーに NULL を含む結果の行はこの場合に当たる（`matchesKey_null`）。同じキーの結果の行が複数
 あっても、既にある行と一致しなければ、すべて追加される。
 
@@ -673,7 +699,9 @@ theorem merge_inserts_unmatched (keys : List Nat) (pre q : Table) (s : Row) (hs 
   simp only [Bool.not_eq_eq_eq_not, Bool.not_true, List.any_eq_false]
   exact fun t ht => by simp [hno t ht]
 
-/-- **「キーによる更新と追加」では、どの結果の行とも一致しない既にある行は、そのまま残る。**
+/-- 題名: 増分クエリの結果のどの行ともキーが一致しない既存の行は、キーによる更新と追加の結果に残る
+
+**「キーによる更新と追加」では、どの結果の行とも一致しない既にある行は、そのまま残る。**
 
 変数:
 * `keys` — キーの列の位置。例: 列 0
@@ -687,7 +715,9 @@ theorem merge_keeps_unmatched (keys : List Nat) (pre q : Table) (t : Row) (ht : 
   have : q.find? (matchesKey keys t) = none := List.find?_eq_none.2 fun s hs => by simp [hno s hs]
   simp [this]
 
-/-- **「キーによる更新と追加」では、結果の行と一致する既にある行は、キーが一致する結果の行に
+/-- 題名: 増分クエリの結果の行とキーが一致する既存の行については、キーが一致する増分クエリの結果の行のどれかが、結果に入る
+
+**「キーによる更新と追加」では、結果の行と一致する既にある行は、キーが一致する結果の行に
 置き換わる。**
 
 変数:
@@ -708,7 +738,9 @@ theorem merge_replaces_matched (keys : List Nat) (pre q : Table) (t : Row) (ht :
     refine ⟨s', List.mem_of_find?_eq_some hf, List.find?_some hf, ?_⟩
     exact List.mem_append_left _ (List.mem_map.2 ⟨t, ht, by simp [hf]⟩)
 
-/-- **「キーによる更新と追加」の結果の行数は、既にある行の数に、どの既にある行とも一致しない
+/-- 題名: キーによる更新と追加の結果の行数は、既存の行数と、既存のどの行ともキーが一致しない増分クエリの結果の行数の和である
+
+**「キーによる更新と追加」の結果の行数は、既にある行の数に、どの既にある行とも一致しない
 結果の行の数を足したものである。** 既にある行は、置き換えられても残っても 1 行のままで、元の行と
 新しい行の両方が残ることはない。
 
@@ -723,7 +755,9 @@ theorem merge_row_count (keys : List Nat) (pre q : Table) :
       pre.length + (q.filter (fun s => !pre.any (fun t => matchesKey keys t s))).length := by
   simp [mergeRows]
 
-/-- **「キーによる更新と追加」では、結果の行と一致する行は、それと同じ行が結果に無ければ、
+/-- 題名: 増分クエリの結果の行とキーが一致する既存の行は、増分クエリの結果に同じ行が無ければ、結果に残らない
+
+**「キーによる更新と追加」では、結果の行と一致する行は、それと同じ行が結果に無ければ、
 最終状態に残らない。** 置き換えられた元の行そのものが最終状態に含まれるのは、同じ内容の行が
 増分クエリの結果にあるときだけである。
 
@@ -805,7 +839,9 @@ theorem KeyUnique.perm {keys : List Nat} {t t' : Table} (hp : List.Perm t t')
   | false => rfl
   | true => rw [matchesKey_symm keys b a hm] at hab; cases hab
 
-/-- **「キーによる更新と追加」は、キーの一意性を保つ。** 更新前のテーブルの中にキーが一致する
+/-- 題名: 既存の表と増分クエリの結果のそれぞれでキーが一意なら、キーによる更新と追加の結果でもキーは一意である
+
+**「キーによる更新と追加」は、キーの一意性を保つ。** 更新前のテーブルの中にキーが一致する
 2 行が無く、増分クエリの結果の中にもキーが一致する 2 行が無ければ、同じキーでの更新の結果の
 中にも、キーが一致する 2 行は無い。どちらの仮定も必要で、Flowtract が補うことはない: 更新前の
 状態についての仮定は、仕様に明示した前提として書く（増分クエリの結果に同じキーの行が複数
@@ -904,7 +940,9 @@ def dagSem {α : Type} (sem : String → α → Semantics Database Table) (nodes
     (target : String) : Semantics Database Table :=
   fun db o => ∃ o', RunDag sem nodes db o' ∧ output target o' = o
 
-/-- **実行は、閉包に名前の無いテーブルを変えない。** 実行が成功したとき、ノードの一覧に名前の
+/-- 題名: ノードの並びの実行が成功したなら、並びに無い名前のテーブルは、実行の前と同じである
+
+**実行は、閉包に名前の無いテーブルを変えない。** 実行が成功したとき、ノードの一覧に名前の
 無いテーブルは、実行後のデータベースでも、入力のデータベースと同じである。
 
 変数:
@@ -953,7 +991,9 @@ theorem runDag_split {α : Type} (sem : String → α → Semantics Database Tab
       rw [h2]
       simp [setTable, hf.1]
 
-/-- **ノードが見る自分のテーブルの更新前の状態は、入力のデータベースのものである。** ノードの
+/-- 題名: 名前の重複の無い並びの実行が成功したなら、どのノードも、自分の前までのノードを実行した状態で、自分のテーブルは実行前のままの入力に対して実行され、その結果が最終状態のそのテーブルになる
+
+**ノードが見る自分のテーブルの更新前の状態は、入力のデータベースのものである。** ノードの
 名前が重複しない並びの実行が成功したとき、どのノードについても: そのノードは、それより前の
 ノードを実行した後のデータベースで実行され、そのデータベースの中のこのノードの名前のテーブルは、
 入力のデータベースのもの（更新前の状態）のままである。実行後のデータベースのこのノードの名前の
@@ -983,7 +1023,9 @@ theorem runDag_node_prestate {α : Type} (sem : String → α → Semantics Data
   obtain ⟨db₁, t, h1, h2, h3, h4⟩ := runDag_split sem n a back hb front db db' hf h
   exact ⟨front, back, db₁, t, rfl, h1, h2, h3, h4⟩
 
-/-- **パイプラインの結果である対象テーブルは、対象のノードを、対象テーブルが入力のままの
+/-- 題名: 名前の重複の無い並びで対象テーブルが結果を出したなら、それは、対象テーブルが実行前のままのある入力に対する対象ノードの実行の結果である
+
+**パイプラインの結果である対象テーブルは、対象のノードを、対象テーブルが入力のままの
 データベースで実行した結果である。** ノードの名前が重複しない並びで、パイプライン全体の意味が
 対象テーブルの成功した結果 `t` を許すなら、対象のノードが `t` を結果として許すデータベースが
 あり、そのデータベースの対象テーブルは、入力のデータベースの対象テーブル（更新前の状態）で
@@ -1324,7 +1366,9 @@ inductive Runs (sem : Semantics Database Table) (target : String) (adm : Databas
       adm (withPre db target s) → sem (withPre db target s) (.success t) →
       Runs sem target adm (some t) dbs s' → Runs sem target adm s (db :: dbs) s'
 
-/-- **初期状態についての証明と、保存についての証明の両方があって初めて、テーブルが無い状態から
+/-- 題名: 初回の実行で性質が成り立ち、性質の成り立つ更新前の状態からの実行でも成り立つなら、何回実行した後でも、その性質が成り立つ
+
+**初期状態についての証明と、保存についての証明の両方があって初めて、テーブルが無い状態から
 始まるどの実行の列の後でも、性質が成り立つ。** 次の 2 つの、通常の証明目標と同じ形の命題が
 両方成り立つとする: (1) 初期状態について — テーブルがまだ無い入力（外部についての条件 `adm` を
 満たすもの）での実行が成功したら、結果は `P` を満たす。(2) 保存について — 更新前の状態が `P` を
@@ -1379,7 +1423,9 @@ def appendOnly (target : String) (created added : Table) : Semantics Database Ta
   nodeSem (fun (t : Table) _ o => o = .success t) target
     ⟨created, some ⟨added, .append, .never, none⟩⟩
 
-/-- **保存の証明だけでは、実行の後に性質が成り立つとは言えない。** 性質「テーブルが空である」は、
+/-- 題名: 保存についての証明だけでは、何回実行した後の性質は言えない（反例がある）
+
+**保存の証明だけでは、実行の後に性質が成り立つとは言えない。** 性質「テーブルが空である」は、
 何も足さない「追加」の実行で保存される（更新前に空なら、更新後も空）。しかし、作成の実行が
 1 行を作るなら、テーブルが無い状態からの最初の実行の後、テーブルは空でない。保存の証明は、
 更新前の状態が性質を満たすことを前提としており、その前提が成り立つことは別に確かめなければ
@@ -1403,7 +1449,9 @@ theorem preservation_alone_insufficient :
     exact (nodeSem_creation _ "t" _ ⟨[], .append, .never, none⟩ rfl rfl _ (by simp [withPre]) _).2
       rfl
 
-/-- **初期状態の証明だけでは、後の実行の後にも性質が成り立つとは言えない。** 作成の実行が
+/-- 題名: 初期状態についての証明だけでは、何回実行した後の性質は言えない（反例がある）
+
+**初期状態の証明だけでは、後の実行の後にも性質が成り立つとは言えない。** 作成の実行が
 空のテーブルを作るなら、性質「テーブルが空である」は最初の実行の後に成り立つ。しかし、
 1 行を足す「追加」の実行を続けると、2 回目の実行の後、テーブルは空でない。 -/
 theorem initial_alone_insufficient :
@@ -1543,7 +1591,9 @@ theorem exactDag_cons {cat : Catalog} {n : String} {q : Query} {rest : List (Str
       simp only [hk, hos, Bool.and_eq_true] at h
       exact ⟨k, os, rfl, (Query.exactB_iff env.reg q k).1 h.1, hos, h.2⟩
 
-/-- Exact DAGs always succeed (liveness of the model). The nodes are full-refresh nodes. -/
+/-- 題名: 結果が厳密に決まる範囲の全件置換のノードの並びは、カタログに適合するどの入力でも、成功して実行できる
+
+Exact DAGs always succeed (liveness of the model). The nodes are full-refresh nodes. -/
 theorem exactDag_run :
     ∀ (nodes : List (String × Query)) (cat : Catalog), exactDag env.reg cat nodes = true →
       ∀ db, Conforms cat db →
@@ -1556,7 +1606,9 @@ theorem exactDag_run :
       (exactDag_run rest _ hrest _
         (conforms_set n hc (stepExact_schema env hg q k os hq cat hk hos db hc)))
 
-/-- Every run of an exact DAG from row-order-equal inputs succeeds with
+/-- 題名: 結果が厳密に決まる範囲のノードの並びでは、同じとみなせる 2 つの入力に対する実行は、どちらも成功し、同じとみなせる結果になる
+
+Every run of an exact DAG from row-order-equal inputs succeeds with
 row-order-equal results. -/
 theorem exactDag_det :
     ∀ (nodes : List (String × Query)) (cat : Catalog), exactDag env.reg cat nodes = true →
@@ -1729,7 +1781,9 @@ def typeCulprit (g : Registry) (cat : Catalog) :
     | .ok os => typeCulprit g (cat.set n os) rest
     | .error f => some (n, f)
 
-/-- **増分の宣言が合わない理由が無いのは、`incrementalTyped` が成り立つとき、ちょうどそのとき
+/-- 題名: 増分更新の型の誤りが無いのは型が合うときに限り、誤りが「増分クエリ」なら増分クエリの出力の型が合わず、「キーの範囲外」ならそのキーは列の数以上である
+
+**増分の宣言が合わない理由が無いのは、`incrementalTyped` が成り立つとき、ちょうどそのとき
 である。** 理由があるとき、それは次のとおりである: 「増分クエリ」は増分クエリの出力の列が作成の
 クエリのものと違うとき。「キー k が列でない」は、増分クエリの列は合っていて、方式が「キーによる
 更新と追加」で、k がそのキーの一つであり列の位置でないとき。
@@ -1766,7 +1820,9 @@ theorem incrementalFault_spec (g : Registry) (cat : Catalog) (n : String) (os : 
         exact ⟨hq, keys, rfl, hmem, by simpa using hp⟩
   · simp [hq]
 
-/-- **ノードの型付けが成功するのは、`typeDag` がそのノードについて確かめる条件が成り立つとき、
+/-- 題名: ノードの出力の型がある並びになるのは、作成のクエリの出力の型がその並びで、増分更新があればその増分クエリと全件更新のクエリにも型が合うとき、かつそのときに限る
+
+**ノードの型付けが成功するのは、`typeDag` がそのノードについて確かめる条件が成り立つとき、
 ちょうどそのときである。** すなわち、作成のクエリに型が付き、増分の宣言があればそれが作成の
 クエリの出力の列に合っていて（`incrementalTyped`）、全件更新のクエリを別に持てばそれも作成の
 クエリの出力の列に合っている（`refreshTyped`）とき。
@@ -1824,7 +1880,9 @@ theorem typeNode_ok_iff (g : Registry) (cat : Catalog) (n : String) (P : NodePro
           rw [(incrementalFault_spec g cat n _ inc).1.2 (hall inc rfl).1] at hf
           cases hf
 
-/-- **型付けに失敗したノードがあるとき、そのノードは一覧のノードであり、それより前のノードは
+/-- 題名: 型の合わない最初のノードとして挙がるノードは、それより前のノードには型が付き、そのノード自身で型の誤りが起きるノードである
+
+**型付けに失敗したノードがあるとき、そのノードは一覧のノードであり、それより前のノードは
 すべて型が付き、そのノードは、前のノードの出力の列を加えたカタログのもとで、示された理由で型が
 付かない。** `typeCulprit` が（`n`、`f`）を返すなら、一覧は `pre ++ (n, P) :: post` と分けられ、
 `pre` は同じカタログ `cat` から始めて型が付き（`typeDag` が成功し、カタログ `cat'` を与える）、
@@ -1863,7 +1921,9 @@ theorem typeCulprit_spec (g : Registry) :
       | none => simp [hq, hpre]
       | some inc => simp [hq, hinc inc hi, hpre]
 
-/-- **閉包の型付けが失敗するのは、型付けに失敗するノードが見つかるとき、ちょうどそのとき
+/-- 題名: ノードの並びに型が付かないのは、型の合わない最初のノードがあるとき、かつそのときに限る
+
+**閉包の型付けが失敗するのは、型付けに失敗するノードが見つかるとき、ちょうどそのとき
 である。** `typeDag` が「なし」を返すことと、`typeCulprit` がノードと理由を返すことは同値である。
 型が合わない閉包には、必ず原因のノードがあり、原因のノードが報告されるのは型が合わない閉包だけ
 である。
@@ -2027,7 +2087,9 @@ def expectedTable (n : String) (names : Option (List String)) (os : Schema) : Ex
         else os.map fun t => ⟨none, t, true⟩
       | none => os.map fun t => ⟨none, t, true⟩ }
 
-/-- 補助定理: 期待するテーブルの列の型の並びは、作成のクエリの出力の列の型の並びそのもので
+/-- 題名: 期待するテーブルのスキーマは、それを作るときに与えた出力の型そのものである
+
+補助定理: 期待するテーブルの列の型の並びは、作成のクエリの出力の列の型の並びそのもので
 ある（列の名前が得られているかどうかに依らない）。
 
 変数:
@@ -2069,7 +2131,9 @@ def expectedTables (g : Registry) (names : String → Option (List String)) (cat
         (if P.incremental.isSome then [expectedTable n (names n) os] else []) ++ es
     | .error _ => none
 
-/-- 補助定理: ノード 1 つの型付けが成功するとき、`typeDag` は、そのノードの出力の列を加えた
+/-- 題名: 先頭のノードに型が付けば、並び全体の型付けは、そのノードの出力をカタログに加えて残りを型付けしたものである
+
+補助定理: ノード 1 つの型付けが成功するとき、`typeDag` は、そのノードの出力の列を加えた
 カタログで残りのノードを調べた結果と同じである。
 
 変数:
@@ -2088,7 +2152,9 @@ theorem typeDag_cons_ok (g : Registry) (cat : Catalog) (n : String) (P : NodePro
   | none => simp [hq]
   | some inc => simp [hq, hinc inc hi]
 
-/-- **期待するテーブルの一覧が提供されるのは、閉包の型付けが成功するとき、ちょうどそのときで
+/-- 題名: 既存のテーブルの期待するスキーマを導出できるのは、ノードの並び全体に型が付くとき、かつそのときに限る
+
+**期待するテーブルの一覧が提供されるのは、閉包の型付けが成功するとき、ちょうどそのときで
 ある。** 型の合わない閉包について、途中までの一覧が返ることは無い。
 
 変数:
@@ -2123,7 +2189,9 @@ theorem expectedTables_available_iff (g : Registry) (names : String → Option (
           · simpa using hc
           · simp [hc] at hd
 
-/-- **提供された期待するテーブルの一覧に挙がるのは、閉包の増分更新のノードだけであり、その列の型の
+/-- 題名: 導出した既存のテーブルの期待するスキーマは、どれも、増分更新のノードの、作成のクエリの出力の型から導いたテーブルの型である
+
+**提供された期待するテーブルの一覧に挙がるのは、閉包の増分更新のノードだけであり、その列の型の
 並びは、そのノードの作成のクエリを、その時点のカタログ（入力テーブルと、前のノードの出力の列）で
 型付けした出力の列そのものである。** 種別は必ずテーブルである。利用者が宣言した値や、要件の文から
 取った値は入らない。
@@ -2186,7 +2254,9 @@ satisfies it.
 def PreConforms (E : List ExpectedTable) (db : Database) : Prop :=
   ∀ e ∈ E, ∀ pre, db e.table = some pre → ∀ r ∈ pre, Row.HasSchema r e.schema
 
-/-- 補助定理（定義からほぼ直接に従う）。**The premise about the existing tables constrains
+/-- 題名: 既存のテーブルについてのスキーマの前提から言える性質は、期待するスキーマの形を持つどの表にも成り立つ（形以外のことは持ち込まない）
+
+補助定理（定義からほぼ直接に従う）。**The premise about the existing tables constrains
 their shape only.** Whatever follows
 from it about the existing table of an incremental node holds for every table whose rows
 have the expected column types — whichever rows these are, an empty table included.
@@ -2221,7 +2291,9 @@ theorem preConforms_shape_only (E : List ExpectedTable) (db : Database) (h : Pre
   · simp only [withPre, hx, ↓reduceIte] at hpre
     exact h e' he' pre hpre r hr
 
-/-- 補助定理: 意味を定めている更新方式（追加、キーによる更新と追加）の適用が成功したとき、更新前の
+/-- 題名: 意味のある更新方式では、既存の行と増分クエリの結果の行がスキーマに合えば、成功した結果の行もスキーマに合う
+
+補助定理: 意味を定めている更新方式（追加、キーによる更新と追加）の適用が成功したとき、更新前の
 行と増分クエリの結果の行がどれもスキーマ `s` に合っていれば、更新後の行もどれも `s` に合っている
 （`nodeSem_keeps_schema` の証明に使う）。
 
@@ -2261,7 +2333,9 @@ theorem updated_keeps_schema (m : UpdateMethod) (s : Schema) (pre q t : Table)
       · exact hq r (List.mem_filter.1 h1).1
   | other name => exact absurd rfl (hm name)
 
-/-- 補助定理: ノードの実行の後のテーブルのスキーマ。ノードが**この入力で**評価するクエリ（作成の
+/-- 題名: 意味のある更新方式のノードで、各クエリの結果と既存の行がスキーマに合えば、成功した結果の行もスキーマに合う
+
+補助定理: ノードの実行の後のテーブルのスキーマ。ノードが**この入力で**評価するクエリ（作成の
 クエリと全件更新のクエリは、自分のテーブルを見せない入力で。増分クエリは、入力そのもので）の
 結果の行がスキーマ `s` に合い、更新方式に意味が定められていて、更新前の状態（テーブルがあれば）の
 行が `s` に合っていれば、成功した実行の後のテーブルの行は、どれも `s` に合う。クエリについての
@@ -2317,7 +2391,9 @@ section
 variable (env : Env) (hg : env.reg.Consistent)
 include hg
 
-/-- 補助定理: 型の付いた、正確に扱える範囲のクエリを、カタログに適合する入力で評価して成功した
+/-- 題名: 型の付いた、正確に扱える範囲のクエリの成功した結果の行は、型付けで求めた出力の型に合う
+
+補助定理: 型の付いた、正確に扱える範囲のクエリを、カタログに適合する入力で評価して成功した
 結果の行は、型付けが与える出力の列の型の並びに合う。
 
 変数:
@@ -2346,7 +2422,9 @@ theorem typedExact_schema (q : Query) (cat : Catalog) (os : Schema)
     intro r hr
     exact stepExact_schema env hg q k os (hx k hk) cat hk hos db hc r (hp.mem_iff.2 hr)
 
-/-- **One run of one node keeps the expected schema**: if the input of the run has the
+/-- 題名: 正確に扱える範囲の、型の付いたノードの 1 回の実行では、入力がカタログに適合し既存のテーブルが期待する形なら、結果も期待する形である
+
+**One run of one node keeps the expected schema**: if the input of the run has the
 schemas of the catalogue and the existing table has the expected schema, the table after
 the run — whichever run the code permits — has the expected schema again; for a well-typed
 node whose queries are in the exact fragment.

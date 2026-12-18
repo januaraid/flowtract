@@ -636,7 +636,9 @@ def outcome (i : Input) : Cli.Outcome := outcomeWith i (libOf i.consts)
 
 /-! ## Display data are not used -/
 
-/-- **No text for people changes the outcome of a verification.** The outcome — the verdicts,
+/-- 題名: 要件体系から表示用の情報（題名、目的、条件の文、説明）を除いても、検証の終わり方（判定、報告の内容、終了コード）は変わらない
+
+**No text for people changes the outcome of a verification.** The outcome — the verdicts,
 the report data of `Cli.Outcome` and the exit code — is the same for a requirement system and
 for the same system without its display data (titles, purposes, the words of conditions, the
 descriptions: usage scenes, notes, what to confirm outside, ...), everything else of the
@@ -706,7 +708,9 @@ theorem outcome_same_without_display {s s' : Spec.System}
   simp only at hs hs'
   rw [← hs, ← hs', h]
 
-/-- **What the kernel certifies about a requirement system fixes the outcome.** The kernel
+/-- 題名: カーネルが確かめる木が同じ 2 つの要件体系では、検証の終わり方は同じである
+
+**What the kernel certifies about a requirement system fixes the outcome.** The kernel
 checks that the tree of the project's constant is the tree of what was read
 (`Spec.systemsTree`); display data are not in the tree. Whatever the titles, purposes, words of
 conditions and descriptions of the constant are, and however they are written, the outcome is

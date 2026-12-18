@@ -410,7 +410,9 @@ theorem Observation.sat_checked (o : Observation)
   | timeout | exhausted | unsupported | toolFailure =>
     simp [Observation.statedSat, Observation.usedSat] at h
 
-/-- **明示された仮定の矛盾が有効と判定された証拠の判定は、「仮定不正」である。** 判定の定義
+/-- 題名: 明示された前提の矛盾が示された証拠の判定は「前提の矛盾」である
+
+**明示された仮定の矛盾が有効と判定された証拠の判定は、「仮定不正」である。** 判定の定義
 （`classify`）の、この場合への特徴づけであり、定義を開けば分かる。したがって、そのような証拠が
 ある命題は「証明済み」にならない。
 
@@ -480,7 +482,9 @@ theorem classify_refuted_iff (o : Observation) :
   | counterexample v => cases v <;> simp [classify]
   | timeout | exhausted | unsupported | toolFailure => simp [classify]
 
-/-- A contradiction in the stated set, or in the set used by a proof that uses only stated
+/-- 題名: 文が一致し検査を通った証明で、明示された前提の矛盾、または明示された前提だけを使う証明の使った前提の矛盾が示されていれば、判定は「前提の矛盾」である
+
+A contradiction in the stated set, or in the set used by a proof that uses only stated
 assumptions, is reported as INVALID_ASSUMPTIONS whenever the proof itself checks.
 
 変数:
@@ -493,7 +497,9 @@ theorem contradiction_invalid (w : Bool) (aS uS : SatResult)
     classify (.proof true true w aS uS) = .invalidAssumptions := by
   cases w <;> cases aS <;> cases uS <;> simp_all [classify]
 
-/-- **仮定不正と判定されるのは、明示された仮定の矛盾が示されたとき、または明示された仮定だけを
+/-- 題名: 判定が「前提の矛盾」になるのは、文が一致し検査を通った証明で、明示された前提の矛盾か、明示された前提だけを使う証明の使った前提の矛盾が示されたとき、かつそのときに限る
+
+**仮定不正と判定されるのは、明示された仮定の矛盾が示されたとき、または明示された仮定だけを
 使う証明の使った仮定の矛盾が示されたとき、かつそのときに限る**（証明は文が一致し、再検査と監査を
 通っている）。仕様が明示していない仮定を使う証明について、その使った仮定の矛盾が示されただけでは、
 仮定不正にはならない。
@@ -519,7 +525,9 @@ theorem classify_invalidAssumptions_iff (o : Observation) :
   | counterexample v => cases v <;> simp [classify]
   | timeout | exhausted | unsupported | toolFailure => simp [classify]
 
-/-- **仕様が明示していない仮定を使う証明は、使った仮定の矛盾が示されても「条件付き」である**
+/-- 題名: 明示された前提が成り立ちうると確認され、明示されていない前提を使う証明は、使った前提が検査されていれば（矛盾が示されても）条件つきと判定される
+
+**仕様が明示していない仮定を使う証明は、使った仮定の矛盾が示されても「条件付き」である**
 （明示された仮定が同時に成り立ちうると確認されているとき）。明示されていない仮定どうしの矛盾は、
 明示された仮定については何も言わないので、同じ命題のほかの証明と食い違う証拠にはならない。
 そのような証明に添えられた充足可能性の証人や矛盾の証明は、前提の集合についての検査器の答えの
@@ -531,7 +539,9 @@ theorem unstated_contradiction_conditional (uS : SatResult) (h : uS ≠ .uncheck
     classify (.proof true true false .witnessed uS) = .conditional := by
   cases uS <;> simp_all [classify]
 
-/-- Without a satisfiability witness for the *stated* set, never PROVED or
+/-- 題名: 明示された前提が同時に成り立ちうると確認されていなければ、証明は証明済みにも条件つきにも判定されない
+
+Without a satisfiability witness for the *stated* set, never PROVED or
 CONDITIONAL, even if the used set is witnessed.
 
 変数:

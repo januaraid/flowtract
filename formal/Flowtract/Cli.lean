@@ -971,7 +971,9 @@ theorem parseLimit_pos {v : String} {n : Nat} (h : parseLimit v = some n) : 0 < 
     · simp only [hm, ↓reduceIte, Option.some.injEq] at h
       omega
 
-/-- **どの呼び出しにも、有限で正の上限が適用される。** 時間の上限もメモリの上限も 0 より大きい
+/-- 題名: どの呼び出しでも、時間の上限とメモリの上限はどちらも 0 より大きい
+
+**どの呼び出しにも、有限で正の上限が適用される。** 時間の上限もメモリの上限も 0 より大きい
 自然数であり、「無制限」になることは無い。
 
 変数:
@@ -992,7 +994,9 @@ theorem limits_positive (inv : Invocation) :
       obtain ⟨v, _, hv⟩ := Option.bind_eq_some_iff.1 h
       exact parseLimit_pos hv
 
-/-- **上限を指定しない呼び出しには、既定の上限が適用される。**
+/-- 題名: 時間とメモリの上限を指定しない呼び出しには、既定の上限が適用される
+
+**上限を指定しない呼び出しには、既定の上限が適用される。**
 
 変数:
 * `inv` — 時間の上限もメモリの上限も指定していない呼び出し。例: `flowtract verify` を上限のオプションなしで呼んだもの -/
@@ -1000,7 +1004,9 @@ theorem limits_default (inv : Invocation) (ht : inv.get .timeLimit = none)
     (hm : inv.get .memoryLimit = none) : inv.limits = defaultLimits := by
   simp [Invocation.limits, ht, hm, defaultLimits]
 
-/-- **受け付けた呼び出しで指定された上限は、正の数として読め、その値がそのまま適用される。**
+/-- 題名: 整った呼び出しで指定された時間とメモリの上限は、正の数として読め、読んだ値がそのまま適用される
+
+**受け付けた呼び出しで指定された上限は、正の数として読め、その値がそのまま適用される。**
 数として読めない値や 0 を指定した入力は、呼び出し方の誤りとして拒否されている。
 
 変数:

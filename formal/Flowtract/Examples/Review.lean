@@ -218,7 +218,9 @@ def earlier : Catalog.Project :=
   { project with
     artifacts := [⟨{ spec with commonAssumptions := [], specDigest := "spec:0" }, "sales"⟩] }
 
-/-- The proposition is neither added nor changed nor removed; the assumption is new, and
+/-- 題名: 例: 前提だけが加わった比較では、命題は追加・変更・削除に挙がらず、影響があるかもしれないものとして挙がる
+
+The proposition is neither added nor changed nor removed; the assumption is new, and
 the proposition is listed as possibly affected. -/
 theorem comparison_shown :
     (Catalog.catalog 100 project [] (fun _ => none) (some earlier)).diff = some

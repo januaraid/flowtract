@@ -170,7 +170,9 @@ def Expr.callsList : List Expr → List (FnRef × Signature)
 end
 
 mutual
-/-- An expression is supported exactly when every call in it has a usable registry entry. -/
+/-- 題名: 式が対応範囲内と判定されるのは、式の中のすべての関数呼び出しに登録簿の定義があるとき、かつそのときに限る
+
+An expression is supported exactly when every call in it has a usable registry entry. -/
 theorem Expr.supported_iff (g : Registry) : ∀ e : Expr,
     e.supported g = true ↔ ∀ x ∈ e.calls, (g.entry x.1 x.2).isSome = true
   | .col _ => by simp [Expr.supported, Expr.calls]
