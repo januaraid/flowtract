@@ -26,6 +26,7 @@ Cases (project identifier: what it shows):
   shop-dbt         the dbt fixture with an identifier of its own: the same requirements through dbt
   shop-cx          the committed counterexample of the fixture (Shop.CounterexampleTest): a confirmed counterexample
   shop-runerror    `amount_cents + 1` in the SQL: a counterexample to normal execution with its cause
+  shop-premises    an assumption stated for R-01 that no proof uses: an assumption unused in this run's proofs
   shop-stale       the fixture compared with the result saved for shop-cx: needs re-verification
   shop-unconfirmed the fixture, its result compared without the compiled artifacts: cannot be confirmed
 Standard library only.
@@ -51,11 +52,13 @@ CASES = {
     "shop-dbt": ("dbt", "shop-dbt", "Shop fixture through dbt", None, "dbt", "dbt"),
     "shop-cx": ("dataform", "shop-cx", "Shop fixture: a confirmed counterexample", "Shop.CounterexampleTest", "counterexample", "dataform"),
     "shop-runerror": ("dataform", "shop-runerror", "Shop fixture: a counterexample to normal execution", None, "runerror", "runerror"),
+    "shop-premises": ("dataform", "shop-premises", "Shop fixture: a stated assumption that no proof uses", "Shop.PremiseReview", "premises", "dataform"),
     "shop-stale": ("dataform", "shop-stale", "Shop fixture: a saved result about another object", None, "counterexample", "dataform"),
     "shop-unconfirmed": ("dataform", "shop-unconfirmed", "Shop fixture: correspondence not confirmed", None, "unconfirmed", None),
 }
 # which project's result each saved result is made from
-SAVED = {"dataform": "shop", "dbt": "shop-dbt", "counterexample": "shop-cx", "runerror": "shop-runerror", "unconfirmed": "shop-unconfirmed"}
+SAVED = {"dataform": "shop", "dbt": "shop-dbt", "counterexample": "shop-cx", "runerror": "shop-runerror", "premises": "shop-premises",
+         "unconfirmed": "shop-unconfirmed"}
 
 
 def project_dir(out, name):
@@ -107,9 +110,11 @@ def make(out):
     art = out / "artifacts" / "runerror.json"
     art.parent.mkdir(parents=True, exist_ok=True)
     art.write_text(json.dumps(graph, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    for name in CASES:
+    for name, (_, _, _, ns, _, _) in CASES.items():
         if name != "shop":
-            subprocess.run(["lake", "build"], cwd=out / name, check=True, stdout=subprocess.DEVNULL)
+            # the modules [verify] names, which the root module of the fixture need not import
+            extra = [f"{ns}.Requirements", f"{ns}.Proofs"] if ns else []
+            subprocess.run(["lake", "build", *extra], cwd=out / name, check=True, stdout=subprocess.DEVNULL)
 
 
 def artifacts(out, which):
@@ -138,6 +143,14 @@ def docs(out, catalogs, dev, model, verify, revision):
         print(name, json.loads((target / "results.json").read_text(encoding="utf-8"))[0]["correspondence"])
 
 
+def tidy(directory):
+    """`instruct` also writes the work package and the instructions; the review projects keep only the goals module
+    (a saved result identifies every source file of the project, so the projects of `make` must have the same files)."""
+    for f in ("FLOWTRACT-INSTRUCTIONS.md", "flowtract-work-package.json"):
+        if (directory / f).exists():
+            (directory / f).unlink()
+
+
 def save(out, dev, model, verify, bundle):
     sys.path.insert(0, str(REPO / "scripts"))
     import check_counterexample as cx  # the same Lean text of counterexamples as the product check writes
@@ -145,6 +158,7 @@ def save(out, dev, model, verify, bundle):
     run = [dev, "instruct", "--verifier", verify, "--generator", model, "--analyzer-bundle", bundle, "--task", "prove",
            *artifacts(out, "runerror"), "--project", str(d), "--target", TARGET, "--out", str(d / "Shop"), "--overwrite", "yes"]
     subprocess.run(run, check=True, stdout=subprocess.DEVNULL)
+    tidy(d / "Shop")
     top = 9223372036854775807
     row = [cx.i(1), cx.i(10), cx.i(top), cx.F]
     stated = cx.cause(".select 2", row, ("$add", [cx.i(top), cx.i(1)]))
@@ -158,6 +172,12 @@ def save(out, dev, model, verify, bundle):
         t.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(d / f, t)
     subprocess.run(["lake", "build"], cwd=d, check=True, stdout=subprocess.DEVNULL)
+    # the generated goals module of the variant with a stated assumption (its proofs are committed by hand)
+    d = Path(out) / "shop-premises"
+    subprocess.run([dev, "instruct", "--verifier", verify, "--generator", model, "--analyzer-bundle", bundle, "--task", "prove", *artifacts(out, "dataform"),
+                    "--project", str(d), "--target", TARGET, "--out", str(d / "Shop" / "PremiseReview"), "--overwrite", "yes"], check=True, stdout=subprocess.DEVNULL)
+    tidy(d / "Shop" / "PremiseReview")
+    shutil.copyfile(d / "Shop" / "PremiseReview" / "Goals.lean", REVIEW / "shop-premises" / "Shop" / "PremiseReview" / "Goals.lean")
     for results, name in SAVED.items():
         target = REVIEW / "results" / results
         if target.exists():

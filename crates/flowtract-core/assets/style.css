@@ -49,10 +49,6 @@ ul.rq { list-style: none; margin: 0; padding: 0; }
 ul.rq a { display: grid; grid-template-columns: 4.4em minmax(0, 1fr) auto auto; gap: .35em; padding: .22em .3em; color: var(--ink); border-radius: 2px; line-height: 1.45; align-items: baseline; }
 ul.rq a:hover { background: var(--paper); text-decoration: none; }
 ul.rq a.cur { box-shadow: inset 3px 0 0 var(--brand); background: var(--paper); }
-.dot { width: .55em; height: .55em; border-radius: 50%; display: inline-block; border: 1.5px solid var(--mute); }
-.dot.ok { background: var(--add); border-color: var(--add); }
-.dot.ng { background: var(--paper); border-color: var(--del); border-width: 2.5px; }
-.dot.un { background: var(--paper); border-style: dashed; }
 .dm { font-size: .72rem; color: var(--brand); }
 .rid { font-family: var(--mono); font-size: .82em; color: var(--soft); }
 main, #side, #panel { overflow-wrap: anywhere; }
@@ -352,3 +348,9 @@ ul.projects li > a { font-size: 1.1rem; font-weight: 700; }
 }
 main:focus-visible, .cond:focus-visible, #panel h2:focus-visible { outline: none; }
 @media (min-width: 1600px) { main > * { max-width: 68rem; } :root { --panel: 480px; } }
+/* proved with conditions not formalized: not the look of proved */
+.stv.pu { color: var(--add); border-style: dashed; background: repeating-linear-gradient(135deg, transparent 0 4px, var(--faint) 4px 8px); }
+.gl { font-size: .78rem; font-weight: 700; min-width: 1.4em; text-align: center; border: 1px solid currentColor; border-radius: 2px; line-height: 1.3; }
+.gl.ok { color: var(--add); } .gl.pu { color: var(--add); border-style: dashed; } .gl.ng { color: var(--del); } .gl.un { color: var(--soft); border-style: dashed; }
+.rec { border-left: 3px solid var(--mute); padding-left: .7rem; }
+table.cmp td:nth-child(2) { white-space: nowrap; }
