@@ -214,7 +214,7 @@ structure DraftOk (c : Checkers) (target : String) (d : Requirement) : Prop wher
   statements : ∀ p ∈ d.spec.propositions,
     ∃ rd, c.lib.req p.statement = some rd ∧ rd.target = d.spec.target
 
-/-- 題名: 要件の下書きの構造検査が問題を一件も挙げないことと、下書きの形が整い、対象が合い、前提と命題の内容がライブラリに定義されていることは同値
+/-- 題名: 要件の下書きの構造検査が問題を一件も挙げないことと、下書きの形が整い、対象が合い、前提と命題の内容がライブラリに定義され、どの命題の内容も同じ対象についてのものであることは同値
 
 **作成段階の検査が問題を報告しないのは、下書きが構造的に健全なとき、そのときに
 限る。** この検査は、パイプラインも証明も必要としない。

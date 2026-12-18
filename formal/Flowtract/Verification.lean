@@ -1070,7 +1070,7 @@ def checkedProof (c : Checkers) (s : SpecIdentity) (v : VersionIdentity) (p : Pr
   (observeWith c (s.statedFor p) (genGoal s v p) e.goal e.artifact e.statedSat
     e.usedSat).checkedProof
 
-/-- 題名: 「検査と監査を通り、明示された前提だけを使う証明」であることの条件（証明であり、目標が今回の生成と一致し、カーネルと監査を通り、使う前提が明示されたもの）
+/-- 題名: 証拠が「検査と監査を通り、明示された前提だけを使う証明」であるのは、証明であり、目標が今回の生成と一致し、カーネルと監査を通り、使う前提が明示されたものであるとき、かつそのときに限る
 
 **「検査と監査を通り、明示された前提だけを使う証明」であるのは、証拠が証明であり、申告した
 証明目標が今回生成した証明目標と一致し、カーネルの検査と監査を通り、使った前提がどれも明示された
@@ -1259,7 +1259,7 @@ theorem hasConflict_of_proved (c : Checkers) (r : Request) (p : PropSpec)
     (h₂ : HasVerdict c r p .refuted) : HasConflict c r p :=
   ⟨hpre, hasVerdict_proved_checkedProof c r p h₁, h₂⟩
 
-/-- 題名: ある命題に検査を通った証明と確認済みの反例の両方があれば、検査器は健全でない
+/-- 題名: （検査が意味論の中で行える命題で）ある命題に検査を通った証明と確認済みの反例の両方があれば、検査器は健全でない
 
 **証拠の矛盾は、検査器が健全でないことを意味する。** ある命題に、検査と監査を通り明示された
 前提だけを使う証明と、確認済みの反例の両方があるなら、検査器の一式は、どの翻訳に対しても健全では
@@ -1348,7 +1348,7 @@ def usedSatOf (c : Checkers) (s : SpecIdentity) (v : VersionIdentity) (p : PropS
   (observeWith c (s.statedFor p) (genGoal s v p) e.goal e.artifact e.statedSat
     e.usedSat).usedSat
 
-/-- 題名: 明示された前提の充足可能性が「確認済み」「矛盾」であるのは、検査器がその前提の集合について証人・矛盾の証明を有効と判定したことである
+/-- 題名: 明示された前提の充足可能性が「確認済み」「矛盾」なら、検査器がその前提の集合について証人・矛盾の証明を有効と判定している
 
 **明示された前提の充足可能性の検査結果が「確認済み」「矛盾」であるとは、検査器がその証人、
 その矛盾の証明を、命題に明示された前提の集合について有効と判定したことである。**
@@ -1386,7 +1386,7 @@ theorem statedSatOf_checked (c : Checkers) (s : SpecIdentity) (v : VersionIdenti
   | counterexample w => simp [observeWith, Observation.statedSat]
   | timeout | exhausted | unsupported | toolFailure => simp [observeWith, Observation.statedSat]
 
-/-- 題名: 証明が使った前提の充足可能性が「確認済み」「矛盾」であるのは、検査器がその集合について証人・矛盾の証明を有効と判定したことである
+/-- 題名: 証明が使った前提の充足可能性が「確認済み」「矛盾」なら、検査器がその集合について証人・矛盾の証明を有効と判定している
 
 **証明が使った前提の充足可能性の検査結果が「確認済み」「矛盾」であるとは、検査器がその証人、
 その矛盾の証明を、その証明が使った前提の集合について有効と判定したことである。**
@@ -1878,7 +1878,7 @@ theorem sat_answers_unsound (E : Elab) (c : Checkers) {W C : AssumptionSet}
     ((satDenote_congr E hT').2 (satDenote_mono E hsub
       ((satDenote_congr E hT).1 (hc.satWitness _ _ hd))))
 
-/-- 題名: 前提の集合の充足可能性の証人と、その部分集合の矛盾の証明が両方有効なら、検査器は健全でない
+/-- 題名: （検査が意味論の中で行える仕様の命題の証拠で）前提の集合の充足可能性の証人と、その部分集合の矛盾の証明が両方有効なら、検査器は健全でない
 
 **ある前提の集合の充足可能性の証人と、その集合に含まれる集合（同じ集合を含む）の矛盾の証明の
 両方が有効と判定されたなら、検査器の一式は、どの翻訳に対しても健全ではない。** 前提をすべて
@@ -1943,7 +1943,7 @@ instance (c : Checkers) (r : Request) (p : PropSpec) : Decidable (HasSatConflict
         (CarriesSat c r p e S .contradictory ∧ HasSuperWitness c r S)) ∧
       propositionPrecheck c r p = none))
 
-/-- 題名: 命題の証拠が、ある集合の有効な証人とその部分集合の有効な矛盾の証明の組（またはその逆の組）の一方を持てば、その命題は食い違いに加わる
+/-- 題名: （検査が意味論の中で行える命題で）命題の証拠が、ある集合の有効な証人とその部分集合の有効な矛盾の証明の組（またはその逆の組）の一方を持てば、その命題は食い違いに加わる
 
 **命題の証拠が、ある前提の集合についての有効な証人を持ち、その集合に含まれる集合の矛盾の
 証明が依頼の証拠のどこかで有効と判定されているなら、または、有効な矛盾の証明を持ち、その集合を
@@ -2016,7 +2016,7 @@ theorem hasSatConflict_unsound (E : Elab) (c : Checkers) (r : Request) (p : Prop
     exact sat_answers_unsound E c hsub ((carriesSat_checked c r q e' W).1 hw)
       ((carriesSat_checked c r p e S).2 hr)
 
-/-- 題名: 判定「証明済み」の証拠がある命題は、明示された前提の集合かその部分集合の矛盾の証明が有効なら、食い違いに加わる
+/-- 題名: （検査が意味論の中で行える命題で）判定「証明済み」の証拠がある命題は、明示された前提の集合かその部分集合の矛盾の証明が有効なら、食い違いに加わる
 
 **判定「証明済み」の証拠がある命題は、その命題に明示された前提の集合か、その部分集合の矛盾の
 証明が依頼の証拠のどこかで有効と判定されていれば、食い違いに加わっている**（その命題の検査が
@@ -2538,7 +2538,7 @@ theorem verify_reads_declared (c : Checkers) (g : Request → Bool) (hg : Verify
         have he' : q.source = n := he
         exact he' ▸ hrefresh
 
-/-- 題名: 事後条件の証明目標が主張するのは、対象テーブルの更新前のどの状態についても、明示された前提が成り立てば、成功した実行の結果が要件の文の条件を満たすことである
+/-- 題名: 事後条件の証明目標が主張するのは、要件の文が定義されて対象テーブルが合い、その版の意味論があり、対象テーブルの更新前のどの状態についても、明示された前提が成り立てば、成功した実行の結果が要件の文の条件を満たすことである
 
 **生成される証明目標の入力についての条件は、明示された前提だけであり、更新前の状態にも
 それ以外の条件は付かない。** 事後条件の命題について、生成された証明目標が成り立つことは、次と
@@ -2645,7 +2645,7 @@ theorem verify_target_prestate (c : Checkers) (g : Request → Bool) (hg : Verif
   refine ⟨ns, np.2, hns, hnames, F.closureNodup, by rw [← he]; exact hnp, fun sem db t hd => ?_⟩
   exact dagSem_target_prestate sem ns (hnames ▸ F.closureNodup) _ _ (by rw [← he]; exact hnp) db t hd
 
-/-- 題名: 成功の保証の証明目標が主張するのは、対象テーブルの更新前のどの状態についても、明示された前提が成り立てば、成功する実行があり、どの実行も成功することである
+/-- 題名: 成功の保証の証明目標が主張するのは、要件の文が定義されて対象テーブルが合い、その版の意味論があり、対象テーブルの更新前のどの状態についても、明示された前提が成り立てば、成功する実行があり、どの実行も成功することである
 
 **正常終了の命題の証明目標も、入力に課す条件は明示された前提だけであり、更新前の状態にも
 それ以外の条件は付かない。** 正常終了の命題について、生成された証明目標が成り立つことは、次と

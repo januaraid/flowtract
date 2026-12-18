@@ -344,7 +344,7 @@ def martItem : Translate.Item :=
                filter := .call ⟨"$not", false⟩ notSig [.col 2] }
     columns := [⟨"order_id", .int64⟩] }
 
-/-- 題名: 例: 2段のノードの連なりで、閉包の変換の健全性定理の前提がすべて同時に成り立つ
+/-- 題名: 例: 2段のノードの連なりで、閉包の変換の健全性定理の前提のうち、名前が重複しないこと、変換に通ること、型が付くことが同時に成り立つ
 
 The premises of `Translate.translate_dag_sound` hold together for the chain
 `raw.orders` → `staging.stg_open` → `mart.open_orders`: distinct names, every node
@@ -361,7 +361,7 @@ theorem chain_premises :
   refine ⟨by decide, ⟨by decide, by decide, by decide, by decide, by decide, by decide, trivial⟩,
     by decide⟩
 
-/-- 題名: 例: 2段のノードの連なりで、解析した文の実行と変換したモデルは同じ結果を許す
+/-- 題名: 例: 2段のノードの連なりで、中核の登録簿のもとで、解析した文の実行と変換したモデルは同じ結果を許す
 
 `translate_dag_sound` applied to the chain, for every environment whose registry is the
 core registry and every content of the unread TIMESTAMP columns. -/

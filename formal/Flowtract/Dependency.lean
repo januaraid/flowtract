@@ -440,7 +440,7 @@ theorem checkClosure_refs (g : Graph) (root : String) (S : List String)
     exact F.disjoint n hs node hmem hname
   · exact Nat.lt_irrefl _ hlt
 
-/-- 題名: 依存閉包の検査に通ったなら、自分自身に解決する SQL の参照は、増分更新のノードの増分クエリの中にだけある
+/-- 題名: 依存閉包の検査に通ったなら、閉包のノードの SQL の参照のうち自分自身に解決するものは、増分更新のノードの増分クエリの中にだけある
 
 **依存閉包の検査に通ったなら、ノードが自分自身を参照するのは、増分更新のノードの増分
 クエリの中だけである。** 閉包のノードの SQL の参照（作成のクエリまたは増分クエリの中）が
@@ -477,7 +477,7 @@ theorem self_reference_only_incremental (g : Graph) (root : String) (S : List St
     simp only [Node.allRefs, hir, Option.getD_some, List.mem_append] at hr
     exact ⟨(hinc refs hir).1, hnot, refs, rfl, hr.resolve_left hnot⟩
 
-/-- 題名: 増分更新でないノードの SQL が自分自身を参照していれば、依存閉包の検査に通らない
+/-- 題名: 依存閉包の一覧にある、増分更新でないノードの SQL が自分自身を参照していれば、依存閉包の検査に通らない
 
 **増分更新でないノードが自分自身を参照していれば、依存閉包の検査に通らない。**
 
@@ -496,7 +496,7 @@ theorem self_reference_nonincremental_rejected (g : Graph) (root : String) (S : 
   | false => rfl
   | true => exact absurd (self_reference_only_incremental g root S h n hn node hf r hr hself).1 hk
 
-/-- 題名: テーブルを作るクエリが自分自身を参照していれば、ノードの種別によらず、依存閉包の検査に通らない
+/-- 題名: 依存閉包の一覧にあるノードの、テーブルを作るクエリが自分自身を参照していれば、ノードの種別によらず、依存閉包の検査に通らない
 
 **テーブルを作るクエリが自分自身を参照していれば、ノードの種別が何であっても、依存閉包の
 検査に通らない。** 作成のクエリが評価されるとき、参照できる更新前の状態は無い。増分更新の

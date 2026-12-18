@@ -750,7 +750,7 @@ theorem confirmed_counterexample_realizable (sha : ByteArray → String) (si : S
 
 /-! ## One verification, end to end -/
 
-/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、どの命題についても、宣言に合い（REQUIRED の列に NULL が無いことを含む）、宣言された入力テーブルがすべて在り、その命題に明示された前提のうち証明が使うものを満たす入力では、事後条件の命題なら今回の SQL の成功した実行の結果は要件の文を満たし、成功の命題なら実行には成功する結果があり、成功以外の結果は無い
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、どの命題についても、宣言に合い（REQUIRED の列に NULL が無いことを含む）、宣言された入力テーブルがすべて在り、その命題に明示された前提のある部分集合を満たす入力では（したがって明示された前提をすべて満たす入力では）、事後条件の命題なら今回の SQL の成功した実行の結果は要件の文を満たし、成功の命題なら実行には成功する結果があり、成功以外の結果は無い
 
 **What exit code 0 of a verification says about the SQL of the run.**
 
@@ -854,7 +854,7 @@ theorem holds_of_stated {L : ReqLib} {stated user : AssumptionSet} {as : List As
   obtain ⟨a, ha, hda⟩ := List.mem_map.1 this
   exact has a (hsub a ha) d hda
 
-/-- 題名: 終了コード 0 のとき、要件体系の前提をすべて満たす入力で、今回の SQL の実行は必ず成功し、成功の結果はどの事後条件も満たす（受理された事実が正しいという仮定のもとで）
+/-- 題名: 終了コード 0 のとき、宣言に合い（REQUIRED の列に NULL が無いことを含む）、宣言された入力テーブルがすべて在り、要件体系の前提をすべて満たす入力で、今回の SQL の実行は必ず成功し、成功の結果はどの事後条件も満たす（受理された事実が正しいという仮定のもとで）
 
 **What exit code 0 of a verification says about the run of the SQL as a whole.** Let
 the translation of the input be the one `Translate.step` delivered for the hand-over `si`

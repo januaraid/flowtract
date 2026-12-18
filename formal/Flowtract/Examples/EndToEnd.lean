@@ -227,7 +227,7 @@ def c : Checkers where
 
 theorem pipelineNodes_E : pipelineNodes resolveE closureE = some (tables nodes) := by decide
 
-/-- 題名: 例: この例の検査器の一式は健全であり、カーネル検査が受け入れる証明の目標は成り立つ
+/-- 題名: 例: この例の検査器の一式は健全であり、カーネル検査と監査が受け入れる証明の目標は成り立つ
 
 (2) The checkers of the example world are sound: in particular the kernel checker
 accepts a proof only for the generated goal, whose meaning is established by

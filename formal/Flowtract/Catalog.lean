@@ -600,7 +600,7 @@ theorem statementView_faithful (limit : Nat) (p : Project) (d : Digest) (e : Ent
     ∃ n, (statementView limit p d).signature = some n ∧ n.toTm = e.type := by
   simp [statementView, h, toTm_ofTm]
 
-/-- 題名: 完全形の表示が同じ 2 つの文は、同じ項である
+/-- 題名: ライブラリに項目がある 2 つの文は、完全形の表示が同じなら、同じ項である
 
 **The complete form shown determines the term**: two statements shown with the same
 complete form have the same term. -/
@@ -645,7 +645,7 @@ theorem mem_references (limit : Nat) (p : Project) (d : Digest) (e : Entry)
   simp only [statementView, h, Option.map_some, Option.getD_some, List.mem_map]
   exact ⟨_, ⟨n, hn, rfl⟩, rfl⟩
 
-/-- 題名: 解決された参照の行き先は、その名前を持つ文の直接の依存先であり、同じ名前の依存先はほかに無い
+/-- 題名: 名前の参照が解決されたとき、行き先はその参照を含む文の直接の依存先でその名前を持ち、同じ名前の依存先はほかに無い
 
 **A reference is resolved only if it is unambiguous**: it leads to a dependency of
 the statement that has that name, and every dependency with that name is that one.

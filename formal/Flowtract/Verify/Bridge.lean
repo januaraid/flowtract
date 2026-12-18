@@ -373,7 +373,7 @@ theorem goal_success_iff (m : Model) (closure : List (String × Digest))
         exact asDenote_premises m ctx closure ref L hr.inputs user as hr.disjoint hr.assumptions db)
   exact ⟨fun h ctx => (key ctx).1 (h ctx), fun h ctx => (key ctx).2 (h ctx)⟩
 
-/-- 題名: 入力テーブルの参照が互いに異なり前提が解決されるなら、スキーマの前提と並べた前提の充足可能性は、モデルの充足可能性の目標と同値
+/-- 題名: 入力テーブルの参照が互いに異なり、並べた前提の参照がそれらと重ならず、前提が解決されるなら、スキーマの前提と並べた前提の充足可能性は、モデルの充足可能性の目標と同値
 
 **Satisfiability in the verification model is `satGoal`.** The schema premises
 together with the listed assumptions are satisfiable in the sense of the verification

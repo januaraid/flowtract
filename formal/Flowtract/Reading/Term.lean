@@ -925,13 +925,13 @@ theorem written_resolved_and {O : Judge} :
       rw [this]
     | succ k => simpa [Args.drop, Args.resolved] using ihs k (by simpa [Args.drop] using g)
 
-/-- 題名: 組み立てた項に対応する元の命題の書かれる部分は、原文の部分を Lean が読んだ項に置き換えた組み立てた項の書かれる部分に等しい
+/-- 題名: 書かれない証明を含まない組み立てた項に対応する元の命題の書かれる部分は、原文の部分を Lean が読んだ項に置き換えた組み立てた項の書かれる部分に等しい
 
 **A corresponding original is written as the rebuilt term reads** (`written_resolved_and`). -/
 theorem written_resolved {O : Judge} {p : List Nat} {a b : Term} (h : Corresponds O p a b)
     (g : b.proofless = true) : a.written = b.resolved.written := written_resolved_and.1 h g
 
-/-- 題名: 同じ組み立てた項に対応する 2 つの命題は、書かれる部分がすべて等しい
+/-- 題名: 書かれない証明を含まない同じ組み立てた項に対応する 2 つの命題は、書かれる部分がすべて等しい
 
 **Two propositions that correspond to the same rebuilt term are written the same.** The term
 rebuilt from the characters of a reading — a function of the characters — determines, where it

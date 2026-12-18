@@ -77,7 +77,7 @@ theorem first_run_creates (fr : FullRefresh) (o : Outcome Table) :
       o = .success [order 1 100, order 2 200] :=
   nodeSem_creation fixed "mart.sales" _ ⟨[order 3 300], .append, fr, none⟩ rfl rfl dbAbsent rfl o
 
-/-- 題名: 例: 空のテーブルがあるときは、増分実行の結果になり、初回の作成とは区別される
+/-- 題名: 例: 全件置換をしないノードで、空のテーブルがあるときは、増分実行の結果になり、初回の作成とは区別される
 
 **The table exists and is empty: this is not the first run.** For a table the project
 never rebuilds, the incremental query runs and its result is appended to the zero existing
@@ -296,7 +296,7 @@ theorem merge_node_preserves_key_uniqueness {α : Type} (sem : α → Semantics 
         cases ht'
         exact (merge_preserves_key_uniqueness keys pre _ hu (hq _ hqr)).perm hp
 
-/-- 題名: パイプラインの中のキーによる更新と追加のノードも、既存のテーブルと、そのクエリの結果でキーが一意なら、成功した結果でキーが一意である
+/-- 題名: 名前の重複の無いパイプラインの中のキーによる更新と追加のノードも、既存のテーブルと増分クエリの結果でキーが一意で、全件置換が許されるときはテーブルの無い状態での全件置換のクエリの結果でもキーが一意なら、成功した結果でキーが一意である
 
 **The same for a whole pipeline**, in the form of the contract a proof goal states
 (`PartialCorrect` of `dagSem`): for a pipeline whose node names are distinct and whose
@@ -340,7 +340,7 @@ theorem merge_pipeline_preserves_key_uniqueness {α : Type} (sem : α → Semant
     ⟨⟨pre, by rw [h1]; exact hpre, hu⟩, fun q hqr => hq db₁ q h1 hqr,
       fun hf q hqr => hc hf _ q (by simp [dropTable, withPre]) hqr⟩ h2
 
-/-- 題名: 例: 増分クエリの結果でキーが一意でなければ、既存の表でキーが一意でも、結果ではキーが一意にならない
+/-- 題名: 例: 既存の表でキーが一意でも、増分クエリの結果に、既存の行と合わない同じキーの行が 2 つあれば、結果ではキーが一意にならない
 
 The premises are needed: result rows with the same key that match no existing row are
 all inserted, so the key is not unique after the merge although it was before. -/
@@ -434,7 +434,7 @@ theorem libI_assume_dbI (a : String × Digest) (d : AssumptionDef) (h : libI.ass
       · cases h; exact ⟨fun _ hn => (nomatch hn), trivial⟩
       · cases h
 
-/-- 題名: 例に使う検査器の一式は、どの解決表、依存グラフ、仕様についても健全である
+/-- 題名: 例: この例の検査器の一式は、どの解決表、依存グラフ、仕様についても健全である
 
 The checkers of the example world are sound, for every resolver, graph and
 specification: the examples below are not about an unsound world. -/

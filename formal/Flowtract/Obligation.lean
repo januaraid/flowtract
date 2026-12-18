@@ -375,7 +375,7 @@ the four relations hold is a matter of the Lean definitions of the assumptions a
 statements, to be proved or judged by the author and the reviewer. The report therefore
 never says that a property holds after every run. -/
 
-/-- 題名: 初期状態の証明目標と保存の証明目標が成り立ち、それぞれの前提と結論が条件を満たせば、何回実行した後でも、その性質が成り立つ
+/-- 題名: 同じ対象テーブルと実装の版についての事後条件の、初期状態の証明目標と保存の証明目標が成り立ち、それぞれの前提が共通の前提から（保存のほうは更新前の表が性質を満たすときに）導かれ、それぞれの結論が性質を導くなら、共通の前提を満たす入力での何回の実行の後でも、その性質が成り立つ
 
 **初期状態についての証明目標と、保存についての証明目標の両方が成り立てば、テーブルが無い
 状態から始まるどの成功した実行の列の後でも、対象テーブルは性質 `Q` を満たす。** 同じ実装の版と

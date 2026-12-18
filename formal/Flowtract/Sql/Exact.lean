@@ -306,7 +306,7 @@ theorem pointwise_eq_map {α β : Type} {R : α → β → Prop} {f : α → β}
       pointwise_eq_map hrest fun a ha => h a (List.mem_cons_of_mem _ ha)]
     rfl
 
-/-- 題名: どの行の結果もただ1つに決まるクエリの成功した出力は、各行の結果を集めたものと行の順を除いて同じ
+/-- 題名: ORDER BY も LIMIT も無く、どの行の結果もただ1つに決まるクエリの成功した出力は、各行の結果を集めたものと行の順を除いて同じ
 
 Successful results of a query whose rows each have one possible result. No typing and
 no exactness of the functions is needed: this is the tool for proving a postcondition of
