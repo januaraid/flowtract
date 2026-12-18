@@ -1,4 +1,5 @@
 import Shop.Requirements
+import Flowtract.Reading.Ja
 
 /-!
 # Shop.CommonReview.Requirements — the shop requirements with a common assumption and an assumption a proof uses
@@ -69,5 +70,11 @@ def systems : List Flowtract.Spec.System :=
               [ { text := "取消でなく金額が正の注文の行は、その件数だけ最終テーブルに現れる。"
                   propositions :=
                     [ { id := "R-03.all-qualifying", statement := ``Shop.allQualifyingOrders } ] } ] } ] } ]
+
+-- the words of the readings of the stated assumptions (nothing here changes a definition or a proof)
+reading_noun ordersPresentWords : "前提『注文のテーブルが在る』" := ordersPresent
+reading_names ordersPresent : orders => "注文の一覧"
+reading_noun noZeroAmountOrdersWords : "前提『金額が 0 の注文は無い』（共通の前提を示す写し）" := noZeroAmountOrders
+reading_names noZeroAmountOrders : orders => "注文の一覧", order => "注文の行"
 
 end Shop.CommonReview

@@ -196,6 +196,8 @@ def samples(catalogs, out):
         shutil.copytree(src, target)
         cat = json.loads((target / "catalog.json").read_text(encoding="utf-8"))
         cat["project"]["id"], cat["project"]["title"], cat["project"]["about"] = name, title, about
+        # the list of projects of the page carries this marker, and the page says on its first screen that it is artificial
+        cat["project"]["displaySample"] = True
         for t in cat["status"]["targets"]:
             # as Lean gives a run that did not end normally: no states of proof, the kind of end and its text
             t.update({"run": run, "runText": ARTIFICIAL, "runTextJa": ARTIFICIAL + "終わり方の種類だけを、画面の確認のために書き換えた。",
@@ -206,6 +208,14 @@ def samples(catalogs, out):
         for r in res:
             r["result"].update({"established": False, "exit": 5, "reason": {"code": "evidenceConsistent" if run == "conflictingEvidence" else "artificialSample"},
                                 "message": ARTIFICIAL + r["result"].get("message", "")})
+            if run == "conflictingEvidence":
+                # which evidence conflicted, as a report of such a run lists it: the first proposition gets the reason and,
+                # beside its accepted proof, a confirmed counterexample candidate (both artificial: no run produced them)
+                q = r["result"]["propositions"][0]
+                q.update({"result": "notProved", "reasons": [{"code": "conflictingEvidence", "text": "the evidence for this proposition contradicts itself"}]})
+                q["evidence"] = q["evidence"][:1] + [{"proposition": q["id"], "kind": q["kind"], "proof": ARTIFICIAL + "Shop.Artificial.counterexample_refutes",
+                                                     "role": "counterexampleCandidate", "accepted": None,
+                                                     "counterexample": {"data": ARTIFICIAL + "Shop.Artificial.counterexample", "confirmed": True}}]
         text = json.dumps(res, ensure_ascii=False)
         (target / "results.json").write_text(text, encoding="utf-8", newline="\n")
         cat["parts"] = [[q[0], hashlib.sha256(text.encode("utf-8")).hexdigest(), len(text.encode("utf-8"))] if q[0] == "results.json" else q

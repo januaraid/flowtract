@@ -27,11 +27,16 @@ reading_noun amountsPositiveWords : "要件『金額は正』" := amountsPositiv
 reading_noun onlyQualifyingWords : "要件『有効な注文だけ』" := onlyQualifyingOrders
 reading_noun allQualifyingWords : "要件『有効な注文はすべて』" := allQualifyingOrders
 
+reading_noun amountsAtLeastHundredWords : "要件『金額は 100 以上』" := CounterexampleTest.amountsAtLeastHundred
+reading_noun noZeroAmountOrdersWords : "前提『金額が 0 の注文は無い』（反例の検査用）" := CounterexampleTest.noZeroAmountOrders
+
 reading_names qualifies : order => "注文の行", amount => "金額"
 reading_names outputOf : order => "注文の行"
 reading_names expectedRows : orders => "注文の一覧"
 reading_names amountsPositive : output => "最終テーブル", amount => "金額"
 reading_names onlyQualifyingOrders : output => "最終テーブル", orders => "注文の一覧"
 reading_names allQualifyingOrders : output => "最終テーブル", orders => "注文の一覧"
+reading_names CounterexampleTest.amountsAtLeastHundred : output => "最終テーブル", amount => "金額"
+reading_names CounterexampleTest.noZeroAmountOrders : orders => "注文の一覧", order => "注文の行"
 
 end Shop
