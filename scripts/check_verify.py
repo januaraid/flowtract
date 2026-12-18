@@ -1054,7 +1054,8 @@ def check_identity(r, made):
                 "tool": {"name": "flowtract", "version": "0"},
                 "project": {"systems": f"{TEST}.systems", "evidence": f"{TEST}.evidence", "specification": [f"{TEST}.Requirements"], "proofs": [f"{TEST}.Proofs"],
                             "goals": f"{TEST}.Goals", "src": str(copy_dir(strong).resolve()), "build": str((copy_dir(strong) / ".lake" / "build").resolve()),
-                            "run": str(run_dir(strong).resolve()), "asFound": [str(made.formal.resolve())], "asFoundNames": ["<formal>"], "formal": [str(made.formal.resolve())]}}
+                            "run": str(run_dir(strong).resolve()), "asFound": [str(made.formal.resolve())], "asFoundNames": ["<formal>"], "formal": [str(made.formal.resolve())],
+                            "sources": []}}
 
     def ask(args, doc):
         p = subprocess.run([str(r.verifier), *args], input=json.dumps(doc).encode("utf-8"), capture_output=True, env=env)

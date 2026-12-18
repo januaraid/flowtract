@@ -2,7 +2,7 @@
 //!
 //! Generates the catalog of this repository's own projects like `flowtract docs`, with
 //! two things the product command does not have: the path of the generator
-//! (`--generator`) and labels of the revisions. The trust boundary is the same as for
+//! (`--generator`; with `--results` also that of the verifier, `--verifier`) and labels of the revisions. The trust boundary is the same as for
 //! `flowtract docs`: the generator loads the compiled Lean modules it is given, and
 //! nothing here restricts what Lean code of the project can do.
 //!
@@ -44,13 +44,13 @@ use flowtract_cli::{build_record, docs, finish, parse_docs, read, read_input, tr
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let outcome = match args.first().map(String::as_str) {
-        Some("catalog") => match parse_docs(&args[1..], &["--generator", "--revision", "--baseline-revision"]) {
+        Some("catalog") => match parse_docs(&args[1..], &["--generator", "--verifier", "--revision", "--baseline-revision"]) {
             Ok((a, extra)) => {
                 let get = |k: &str| extra.iter().find(|(x, _)| x == k).map(|(_, v)| v.clone());
                 match get("--generator") {
                     Some(g) => {
                         let labels = Labels { revision: get("--revision"), baseline_revision: get("--baseline-revision") };
-                        docs(&a, &labels, &PathBuf::from(g))
+                        docs(&a, &labels, &PathBuf::from(g), &PathBuf::from(get("--verifier").unwrap_or_else(|| "flowtract-verify".into())))
                     }
                     None => Outcome::Usage("flowtract-dev catalog needs --generator <flowtract-model>".into()),
                 }
@@ -108,7 +108,7 @@ fn main() {
             }
         }
         _ => Outcome::Usage(format!(
-            "usage: flowtract-dev catalog --requirements <dir> --out <dir> --generator <flowtract-model> [--baseline <dir>] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] [--revision <label>] [--baseline-revision <label>] | flowtract-dev read-input <the options of flowtract read> (prints the input document of the reader; starts nothing) | flowtract-dev read --reader <flowtract-read> <the options of flowtract read> | flowtract-dev translate --translator <flowtract-translate> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of flowtract translate> | flowtract-dev translate-input <the same> (prints the last hand-over to the translator) | flowtract-dev verify|check|instruct --verifier <flowtract-verify> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of the operation>. {} {}",
+            "usage: flowtract-dev catalog --requirements <dir> --out <dir> --generator <flowtract-model> [--verifier <flowtract-verify>] [--baseline <dir>] [--results <dir> [--framework <dataform|dbt> --dialect googlesql --engine bigquery --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>]]] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] [--revision <label>] [--baseline-revision <label>] | flowtract-dev read-input <the options of flowtract read> (prints the input document of the reader; starts nothing) | flowtract-dev read --reader <flowtract-read> <the options of flowtract read> | flowtract-dev translate --translator <flowtract-translate> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of flowtract translate> | flowtract-dev translate-input <the same> (prints the last hand-over to the translator) | flowtract-dev verify|check|instruct --verifier <flowtract-verify> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of the operation>. {} {}",
             TRUST_BOUNDARY, LIMITS_BOUNDARY
         )),
     };

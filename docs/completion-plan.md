@@ -690,6 +690,29 @@ E3 の時点で、証明していないこと、行っていないこと、信�
 
 **形式仕様**（加えたもの。未承認）: 解析器の機械語（`Analyzer.Runtime.machineCode`、`Analyzer.Machine`、`pinnedMachines`、`Translate.Bundle`、`bundleFault?`）。反例（`Counterexample.Caused`、`runRefutes_cause`、`counterexample_realizable`、`Counterexample.Required`、`FullRequired`、`confirmed_counterexample_realizable`、`Expr.sem_error_of_callErr`、`Registry.core_propagates`、`Counterexample.caused_call`）。作用のモデル（`Effects.lean` の `fillArea`。`translate` は、ビルドする操作になった）。変換と検証の信頼の文（変換は 9 つ、検証は 15）。`edffa98`・`681e0a9` のコミットは、定理の文を変えていない、と述べている。**変わったもの**: `Presents` が `Counterexample.Required` を求める（反例として確認されるものが、狭くなった）。`Caused` の呼び出しの節が、引数の数の条件を持つ。信頼の文が変わったので、意味論のダイジェストが変わった。削除した定理、仮定を加えた定理の一覧は、この文書には無い（コミットの差分にある）。
 
+### 3.19 E5-C1 で変えた定理、狭めた範囲、変えた形式（実装者の作業の記録。未承認）
+
+ここには、E5-C1 の作業のうち、規則（仮定の追加、範囲を狭めること、形式の版）により記録が要るものだけを書く。E5-C1 の全体の記録は、完了報告にまとめる。
+
+**仮定を加えた定理**: `Flowtract.Effects.no_write_without_out` に、仮定 `hs : g.invocation.get .saveResult = none`（検証結果の保存先も指定されていない）を加えた（E45-11、`verify --save-result` を加えた変更、b823010）。
+理由: `verify` に、出力先（`--out`）のほかに、検証結果を保存するディレクトリを指定するオプションができ、そこへの書き込みが許されるようになったため、「出力先を指定しなければ書き込まない」は、そのままでは成り立たない。
+効果: `verify` については、保証が「`--out` も `--save-result` も指定しなければ、何も書き込まない」になった。ほかの操作については、`save_only_verify`（整った呼び出しで保存先を指定できるのは `verify` だけ）と合わせて、元の結論（`--out` を指定しなければ書き込まない）が得られる。ただし、それを 1 つで述べる定理は無く、`WellFormed` を仮定して 2 つを組み合わせる必要がある。
+この記録は、独立レビュー（R-saved）の m-5 の指摘による。
+
+**狭めた範囲**: `verify --save-result` の保存先が、Lean プロジェクトの中か、プロジェクトがローカルのパスで指定したパッケージの中なら、何も実行する前に 3 で終わる（`.lake` などの、写さないディレクトリの中も、規則を単純にするため同じに断る）。
+理由: そこに置いた保存結果は、次の `verify` が写してビルドするソースに入り、検証の対象の一部になる。保存結果が記録するソースの一覧とも、必ず合わなくなる（R-saved の m-1）。
+それまで案内していた置き方（`--project flowtract --save-result flowtract/results`）は、使えなくなった。
+
+**形式の版**: 保存した検証結果の形式を `flowtract-saved-result/1` から `/2` に上げた。項目 `sources`（`verify` が写したソースファイルの、置き場所・パス・SHA-256 の一覧）と、比べる識別 `sources` を加え、読み取りが確かめることを増やしたため、`/1` の文書は、理由を付けて読まない。
+`docs` から検証器への受け渡しの形式も `flowtract-saved-input/2` にした（製品の内部の形式）。
+
+**比べ方を変えたこと**（R-saved の M-1 の答え）: `docs --results` は、利用者の `.lake/build` から計算する識別だけでなく、今のソースファイルを、`verify` が写すのと同じ規則で読み、記録された一覧と比べる。
+編集して `lake build` していないソースは、違いになる（`Saved.sources_differ`）。`.lake/build` が古いと、ソースが同じでも「再検証が必要」になることがある（安全側の誤報）が、「一致」にはならない。
+同じ規則で読むことは、`area::present_files` と `Area::fill` のコードであって、定理ではない。2 つが食い違えば、一覧が違って「再検証が必要」になるだけで、内容の違うものが「一致」になることは無い。
+
+**読み取りが確かめることを増やした**（R-saved の m-2・m-3）: 成立したか、終了コード、理由、最初の行を、文書の条件と命題の結果から計算し直して比べ（`Saved.expected`、`consistent_expected`）、読み手への注意と信頼境界の文を、この版の決まった文と比べる。「成立」の文書は、反例を持てない。
+そのために、報告の最初の行と理由を、報告の要約（`Verify.Summary`）から作る定義に分けた（`verifiedHeadline`、`verifiedReason`。報告の文言は変わらない）。
+
 ## 4. 製品の実装の検査、または人の判断に委ねた条件を確かめる工程
 
 「製品の実装の検査に委ねる。」の 21 件は、形式仕様の定理にならない条件で、実物で確かめる。どれも、まだ確かめ終えていない

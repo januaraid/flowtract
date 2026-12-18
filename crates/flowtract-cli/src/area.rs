@@ -264,6 +264,80 @@ pub(crate) struct Sources {
     /// The description of the compiled artifacts (`read::reading`), read in the same two passes as the
     /// sources, if the run named options for it.
     pub(crate) read: Option<Value>,
+    /// The files that were copied, as a saved result records them (`SourceFile`), sorted.
+    pub(crate) files: Vec<SourceFile>,
+}
+
+/// One copied source file, as a saved result records it (`Flowtract.Verify.Saved.SourceFile`): where it lies
+/// (`project`, or `package NAME` for a package required by a local path whose directory is not inside the
+/// project, or lies inside it below a directory that is not copied with it), its path below that directory
+/// with `/`, and the SHA-256 of its bytes. No absolute path.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct SourceFile {
+    pub(crate) place: String,
+    pub(crate) path: String,
+    pub(crate) sha256: String,
+}
+
+/// What a saved result calls the project itself.
+const PROJECT_PLACE: &str = "project";
+
+/// What a saved result calls a package that is copied on its own.
+fn package_label(name: &str) -> String {
+    format!("package {}", name)
+}
+
+/// The files among what a pass found: every entry that is a file (a directory ends with `/`; a link that leads
+/// nowhere and an entry that is neither a file nor a directory have a word, not a SHA-256, and are not copied).
+fn files_found(place: &str, entries: &[Entry]) -> Vec<SourceFile> {
+    entries
+        .iter()
+        .filter(|(rel, what, _)| !rel.ends_with('/') && what.len() == 64 && what.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(|(rel, what, _)| SourceFile { place: place.to_string(), path: rel.clone(), sha256: what.clone() })
+        .collect()
+}
+
+/// **The source files of the project `project` (resolved) as they are now**, by the rule `Area::fill` copies
+/// them by — the project directory, and the directory of every package its manifest names by a local path
+/// that does not lie inside the project where the copy of the project has it, the formal package excepted;
+/// directories named `.lake`, `.flowtract` and `.git` left out; no link followed —, read once, nothing
+/// written. For `docs --results`, which compares them with the list a saved result recorded. `Err`: why they
+/// cannot be listed (then the comparison of the sources cannot be made). That this listing and the one of
+/// `fill` follow the same rule is this code, not a theorem; a difference between the two can only make the
+/// lists differ, never agree for different contents.
+pub(crate) fn present_files(project: &Path) -> Result<Vec<SourceFile>, String> {
+    let unread = |place: &str, u: Unread| match u {
+        Unread::Changing(rel, what) => format!("{} of {}: {}", if rel.is_empty() { "." } else { &rel }, place, what),
+        Unread::Not(rel, why, _) => format!("{} of {}: {}", if rel.is_empty() { "." } else { &rel }, place, why),
+    };
+    let mut entries = Vec::new();
+    pass(project, "", Reading::First(None), &mut entries).map_err(|u| unread("the project", u))?;
+    let mut files = files_found(PROJECT_PLACE, &entries);
+    let manifest = fs::read_to_string(project.join("lake-manifest.json")).map_err(|e| format!("lake-manifest.json of the project cannot be read ({})", e))?;
+    let manifest = value::parse(&manifest).map_err(|e| format!("lake-manifest.json of the project cannot be read ({})", e))?;
+    for package in manifest.get("packages").map(Value::arr).unwrap_or(&[]) {
+        if package.get("type").and_then(Value::str) != Some("path") {
+            continue;
+        }
+        let name = package.get("name").and_then(Value::str).unwrap_or("").trim_start_matches('\u{ab}').trim_end_matches('\u{bb}').to_string();
+        if name == FORMAL_PACKAGE {
+            continue;
+        }
+        let Some(dir) = package.get("dir").and_then(Value::str) else {
+            return Err(format!("lake-manifest.json names the package {} by a local path without a directory", name));
+        };
+        let original = project.join(dir).canonicalize().map_err(|e| format!("the directory of the package {} cannot be found ({})", name, e))?;
+        let in_project = original.strip_prefix(project).ok().is_some_and(|inside| !inside.components().any(|c| NOT_COPIED.iter().any(|n| c.as_os_str().to_string_lossy().eq_ignore_ascii_case(n))));
+        if in_project {
+            continue;
+        }
+        let label = package_label(&name);
+        let mut entries = Vec::new();
+        pass(&original, "", Reading::First(None), &mut entries).map_err(|u| unread(&label, u))?;
+        files.extend(files_found(&label, &entries));
+    }
+    files.sort();
+    Ok(files)
 }
 
 /// Why a pass over a tree of sources ended.
@@ -706,7 +780,7 @@ impl Area {
             }
             let mut entries = Vec::new();
             let copied_project = pass(project, "", Reading::First(Some(&at_project)), &mut entries);
-            let mut first: Vec<(PathBuf, String, Vec<Entry>)> = vec![(project.to_path_buf(), shown.to_string(), entries)];
+            let mut first: Vec<(PathBuf, String, String, Vec<Entry>)> = vec![(project.to_path_buf(), shown.to_string(), PROJECT_PLACE.to_string(), entries)];
             match copied_project {
                 Ok(()) => {}
                 Err(Unread::Changing(rel, what)) => {
@@ -831,7 +905,7 @@ impl Area {
                                 }
                                 Err(Unread::Not(rel, why, remedy)) => return Err(not_copied(below(&place, &rel), format!("{} (it belongs to the package {}, which is required by a local path and copied like the project)", why, name), &remedy)),
                             }
-                            first.push((original, place.clone(), entries));
+                            first.push((original, place.clone(), package_label(&name), entries));
                             placed.push(Some(format!("../packages/{}", at.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())));
                             at
                         };
@@ -863,7 +937,7 @@ impl Area {
             // of the sources and before any second reading
             let artifacts_first = artifacts.map(|options| read::reading(options, read::Reading::First, &pins[1..named_artifacts]));
             // --- the second pass: everything that was copied is read again and compared, bytes and stamps
-            for (root, place, was) in &first {
+            for (root, place, _, was) in &first {
                 let mut now = Vec::new();
                 match pass(root, "", Reading::Second(start), &mut now) {
                     Ok(()) if now == *was => {}
@@ -936,7 +1010,9 @@ impl Area {
                 };
                 fs::write(&lakefile, own).map_err(|e| cannot("the lakefile of a package", e))?;
             }
-            return Ok(Sources { project: at_project, packages: copied, as_found, formal, read });
+            let mut files: Vec<SourceFile> = first.iter().flat_map(|(_, _, label, entries)| files_found(label, entries)).collect();
+            files.sort();
+            return Ok(Sources { project: at_project, packages: copied, as_found, formal, read, files });
         }
         Err(Fault::Input(
             "sourcesChanging",
