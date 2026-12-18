@@ -8,6 +8,7 @@ import Flowtract.RequirementDiff
 import Flowtract.Table
 import Flowtract.Examples.Incremental
 import Flowtract.Examples.Dml
+import Flowtract.ReviewModel
 
 /-!
 # Flowtract.Words.Review — words for the catalog, its comparison, the command line and the readings
@@ -320,5 +321,24 @@ reading_noun exSpec0 : "例の仕様（mart.sales、命題 P1、共通の前提 
 reading_noun exImpl0 : "例の実装の識別情報" := Examples.impl₀
 reading_noun exOrder0 : "例の依存閉包の並び（stg.orders、mart.sales）" := Examples.order₀
 reading_noun exByIdMerge : "例の MERGE の句（キーは列 0、列は 2 つ）" := Examples.Dml.byId
+
+/-! ## Further words of the command line (asked for by the readings of REQ-17 to REQ-22) -/
+
+reading_phrase verifyOutcomeWords (c : Checkers) (r : Flowtract.Request) : "{c}で{r}を判定した操作の結果"
+  note "報告を伴う「判定の出た検証」という結果。" := Cli.verifyOutcome c r
+reading_noun combinationWord : "処理の軸の組合せ" note "パイプラインの枠組み、SQL の方言、実行エンジンの名前の組。" := Cli.Combination
+reading_phrase combinationFramework (k : Cli.Combination) : "{k}の枠組みの名前" := k.framework
+reading_phrase combinationSupported (k : Cli.Combination) : "{k}が処理する組合せの一覧にあること（真偽値）" := k.supported
+reading_phrase invocationCombination (v : Cli.Invocation) : "{v}が明示した処理の軸の組合せ"
+  note "枠組み、方言、実行エンジンの 3 つのオプションがそろったときだけ値がある。" := v.combination
+reading_phrase combinationOutcomeWords (v : Cli.Invocation) (f : Cli.Framework) (c : ExecConfig) :
+    "{v}の軸の組合せを、読み取った枠組み{f}と実行設定{c}に照らした結果"
+  note "食い違いか対応範囲外なら、その結果。問題が無ければ「値なし」で、処理に進む。" := Cli.combinationOutcome v f c
+reading_phrase parseFrameworkWords (s : String) : "{s}を枠組みの名前として読んだもの" := Cli.parseFramework s
+reading_noun operationVerify : "要件検証の操作（verify）" := Cli.Operation.verify
+reading_noun markingsWord : "生成したファイルの種類の一覧" note "Lean のモジュール、JSON の文書、Markdown の文書。" := Effects.markings
+reading_phrase generatedAsWords (m : Effects.Marking) (h : String → String) (b : String) : "{m}の印の行（{h}による本体{b}のハッシュ値）に本体を続けた内容" := Effects.generatedAs m h b
+reading_phrase refutationsWords (c : Checkers) (r : Flowtract.Request) : "{c}で調べた、{r}について表示する反例の一覧"
+  note "異常のある命題のものは載せない。" := Review.refutations c r
 
 end Flowtract.Words
