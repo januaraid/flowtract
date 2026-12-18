@@ -42,7 +42,8 @@ reading_names Flowtract.Pipeline.closureSem_asTables : "sem" => "クエリの解
 reading_names Flowtract.Pipeline.withViews_view_failure : "sem" => "クエリの解釈", "reads" => "読むテーブル名の求め方", "unf" => "絞り込みの除去", "av" => "ビューのクエリ", "earlier" => "それより前のビュー", "db" => "入力データ"
 reading_names Flowtract.Pipeline.withViews_unread : "sem" => "クエリの解釈", "reads" => "読むテーブル名の求め方", "unf" => "絞り込みの除去", "av" => "ビューのクエリ", "earlier" => "それより前のビュー"
 reading_names Flowtract.Pipeline.closureSem_views_exact : "env" => "評価環境", "typed" => "型付け後の列の型", "cat" => "テーブルの列の型", "nodes" => "閉包のノード", "target" => "対象の名前"
-reading_names Flowtract.Pipeline.stepExact_schema : "os" => "出力の列の型", "cat" => "テーブルの列の型"
+reading_names Flowtract.Pipeline.stepExact_schema : "env" => "評価環境", "os" => "出力の列の型", "cat" => "テーブルの列の型"
+reading_names Flowtract.Pipeline.Catalog.set : "cat" => "元の列の型の表"
 reading_names Flowtract.Pipeline.inlined_permitted : "env" => "評価環境", "qv" => "ビューのクエリ"
 
 /-! ## The dependency graph and the reading of artifacts -/

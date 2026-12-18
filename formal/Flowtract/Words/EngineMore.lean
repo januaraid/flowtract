@@ -32,6 +32,12 @@ open Flowtract Flowtract.Sql Flowtract.Pipeline
 /-! ## The SQL model: functions, signatures, the registry -/
 
 reading_noun fnIdWord : "関数名" := FnId
+reading_phrase ctxNow (c : Ctx) : "{c}の現在時刻" := c.currentTimestamp
+reading_phrase ctxZone (c : Ctx) : "{c}の既定のタイムゾーン" := c.timeZone
+reading_phrase ctxUser (c : Ctx) : "{c}の実行ユーザー" := c.sessionUser
+reading_phrase ctxParams (c : Ctx) : "{c}のクエリのパラメータ" := c.params
+reading_phrase ctxMk (now : Int) (tz user : String) (ps : String → Option Value) :
+    "現在時刻{now}、既定のタイムゾーン{tz}、実行ユーザー{user}、クエリのパラメータ{ps}の実行環境" := Ctx.mk now tz user ps
 reading_phrase fnSpecId (s : FnSpec) : "{s}の関数名" := s.id
 reading_phrase registryMk (specs : List FnSpec) : "定義の一覧{specs}からなる関数登録簿" := Registry.mk specs
 reading_phrase registryFind (g : Registry) (f : FnId) : "{g}の中の、関数名が{f}のただ 1 つの定義（ただ 1 つに決まらなければ値なし）"
@@ -109,7 +115,8 @@ reading_phrase fnSpecSignaturesComplete (s : FnSpec) : "{s}の、シグネチャ
 reading_phrase fnSpecReview (s : FnSpec) : "{s}の、全部だという申告のレビュー記録（無ければ値なし）" := s.completenessReview
 reading_phrase fnSpecCompleteness (s : FnSpec) : "{s}の、シグネチャの一覧が全部かどうかの状態" := s.completeness
 reading_phrase completenessReviewed (rec : String) : "全部だと申告され、レビュー記録{rec}でレビュー済みの状態" := Completeness.reviewed rec
-reading_phrase completenessIncomplete : "公式リファレンスに未登録のシグネチャがある状態" := Completeness.incomplete
+reading_phrase completenessIncomplete : "全部だという申告の無い状態"
+  note "公式リファレンスには、登録したもののほかにもシグネチャがあるという状態。" := Completeness.incomplete
 reading_phrase completenessUnreviewed : "全部だと申告されたが未レビューの状態" := Completeness.declaredUnreviewed
 reading_phrase assuranceProof : "形式的な証明" := Assurance.formalProof
 reading_phrase semanticsFull : "意味が完全に形式化されていること" := SemanticsKind.full
@@ -196,6 +203,9 @@ reading_phrase refreshTypedOf (g : Registry) (cat : Pipeline.Catalog) (os : Sql.
 reading_phrase incrementalFaultOf (g : Registry) (cat : Pipeline.Catalog) (n : String) (os : Sql.Schema) (inc : Incremental Query) :
     "{inc}が、{g}のもとで{cat}に照らして名前{n}の作成のクエリの出力の列{os}に合わぬ理由（合えば値なし）" := incrementalFault g cat n os inc
 reading_phrase catalogSet (cat : Pipeline.Catalog) (n : String) (s : Sql.Schema) : "{cat}に、テーブル{n}の列の型を{s}として加えたもの" := cat.set n s
+reading_phrase catalogSetAt (cat : Pipeline.Catalog) (n : String) (s : Sql.Schema) (x : String) :
+    "{cat}にテーブル{n}の列の型{s}を加えたうえでの、テーブル{x}の列の型（無ければ値なし）" := cat.set n s x
+reading_phrase keepAllOf (src : String) : "{src}の各行の先頭の列を取り出す例のクエリ" := keepAll src
 reading_phrase typeClosureOf (g : Registry) (cat : Pipeline.Catalog) (nodes : List (String × ClosureNode Query)) :
     "{g}のもとで、{cat}から始めて閉包{nodes}のノードを順に型付けしたあとのテーブルごとの列の型（型が付かなければ値なし）" := typeClosure g cat nodes
 reading_phrase exactDagOf (g : Registry) (cat : Pipeline.Catalog) (nodes : List (String × Query)) :
@@ -214,7 +224,7 @@ reading_phrase keyUnique (keys : List Nat) (t : Sql.Table) : "{t}の中に、{ke
 reading_phrase runDagOf {α : Type} (sem : String → α → Semantics Database Table) (nodes : List (String × α)) (db : Database) (o : Outcome Database) :
     "{o}は、{sem}で解釈した{nodes}を{db}に対して順に実行したときの、データベースについて許される結果である" := RunDag sem nodes db o
 reading_phrase runsOf (sem : Semantics Database Table) (target : String) (adm : Database → Prop) (s : PreState) (dbs : List Database) (s2 : PreState) :
-    "{target}の状態{s}から、入力の列{dbs}で順に成功した実行（クエリの意味は{sem}、各回の入力は{adm}を満たす）を重ねた後の状態は{s2}である"
+    "{target}の状態{s}から、入力の列{dbs}で順に成功した実行（クエリの意味は{sem}、各回の、更新前の状態を差し込んだ入力は{adm}を満たす）を重ねた後の状態は{s2}である"
   note "成功した実行だけを数学的に並べたもの。実在の実行の履歴ではない。" := Runs sem target adm s dbs s2
 reading_phrase dbEq (a b : Database) : "{a}と{b}は、各テーブルの行の並び順のほかは等しい" := DbEq a b
 reading_phrase closureNodeOf (α : Type) : "閉包のノード（クエリは{α}）" := ClosureNode α
@@ -255,7 +265,13 @@ reading_phrase preConformsOf (E : List ExpectedTable) (db : Database) : "{db}で
 /-! ## The dependency graph -/
 
 reading_phrase nodeAllRefs (nd : Dependency.Node) : "{nd}の SQL の中の参照の全部（作成のクエリと、あれば増分クエリ）" := nd.allRefs
-reading_phrase nodeDeclaredUnsupported (nd : Dependency.Node) : "{nd}の、形式的な意味が未定義の宣言された機能の一覧" := nd.declaredUnsupported
+reading_phrase nodeDeclaredUnsupported (nd : Dependency.Node) : "{nd}の未定義の宣言機能の一覧" := nd.declaredUnsupported
+reading_phrase nodeAliases (nd : Dependency.Node) : "{nd}のノードの別名の一覧" := nd.aliases
+reading_noun nodeKindWord : "ノードの種別" := Dependency.NodeKind
+reading_phrase graphMk (ns : List Dependency.Node) (ss : List String) : "ノード{ns}とソース名{ss}からなる依存グラフ" := Dependency.Graph.mk ns ss
+reading_phrase depNodeMk (name : String) (k : Dependency.NodeKind) (al deps refs : List String) (dg : String) (inc : Option (List String)) (du : List (String × String)) :
+    "名前{name}、種別{k}、別名{al}、宣言された依存先{deps}、作成のクエリの参照{refs}、実装の識別値{dg}、増分クエリの参照{inc}、未定義の宣言機能{du}の依存グラフのノード" :=
+  Dependency.Node.mk name k al deps refs dg inc du
 reading_phrase nodeSqlDigest (nd : Dependency.Node) : "{nd}の実装の識別値" := nd.sqlDigest
 reading_phrase graphCandidates (g : Dependency.Graph) (ref : String) : "{g}で参照{ref}が指しうる名前の一覧" := g.candidates ref
 reading_phrase closureIdentityOf (g : Dependency.Graph) (S : List String) :
@@ -288,6 +304,9 @@ reading_phrase rawUniqueKey (r : Adapter.RawIncremental) : "{r}の宣言され�
 reading_phrase rawUpdate (r : Adapter.RawIncremental) : "{r}の表す更新" := r.update
 reading_phrase rawFullRefresh (r : Adapter.RawIncremental) : "{r}の全件更新可否の宣言" := r.fullRefresh
 reading_phrase rawRefresh (r : Adapter.RawIncremental) : "{r}の全件更新専用クエリのSQL" := r.refresh
+reading_phrase rawIncrementalMk (q : Option String) (st : Option String) (k : Adapter.DeclaredKey) (u : Adapter.DeclaredUpdate) (fr : Pipeline.FullRefresh) (rf : Option String) :
+    "増分クエリのSQL{q}、方式名{st}、一意キー{k}、表す更新{u}、全件更新可否{fr}、全件更新専用クエリのSQL{rf}の増分更新の宣言" :=
+  Adapter.RawIncremental.mk q st k u fr rf
 reading_phrase definitionCreateSql (d : Adapter.Definition) : "{d}の作成のSQL" := d.createSql
 reading_phrase definitionKind (d : Adapter.Definition) : "{d}の種別" := d.kind
 reading_phrase definitionIncremental (d : Adapter.Definition) : "{d}の増分更新の宣言" := d.incremental
@@ -316,7 +335,7 @@ reading_phrase errNoOrder (stuck : List String) : "依存を並べられぬこ�
 reading_phrase dependencyOrderOf (e : Adapter.Content) : "{e}のノードを依存先が先に来る順に並べたもの（並べられなければ値なし）" := Adapter.dependencyOrder e
 reading_phrase resolveTargetOf (e : Adapter.Content) (name : String) : "{e}の中で対象の名前{name}が指すノード名（ちょうど 1 つに決まらなければ誤り）" := Adapter.resolveTarget e name
 reading_phrase targetClosureOf (e : Adapter.Content) (target : String) : "{e}の中の{target}の、宣言された依存についての依存閉包（依存先が先の順、得られなければ値なし）" := Adapter.targetClosure e target
-reading_phrase closureSourcesOf (e : Adapter.Content) (C : List String) : "{e}の中の閉包{C}が読む外部の入力の一覧" := Adapter.closureSources e C
+reading_phrase closureSourcesOf (e : Adapter.Content) (C : List String) : "{e}の中の閉包{C}のノードが依存先と宣言する外部の入力の一覧" := Adapter.closureSources e C
 reading_phrase closureUnsupportedOf (e : Adapter.Content) (C : List String) : "{e}の中の閉包{C}で、読み取りの時点で対応範囲の外と分かる項目の一覧" := Adapter.closureUnsupported e C
 reading_phrase closureMissingOf (e : Adapter.Content) (C : List String) : "{e}の中の閉包{C}で、必要なコンパイル結果の欠けたノードの一覧" := Adapter.closureMissing e C
 reading_phrase outsideUnanalysedOf (e : Adapter.Content) (C : List String) : "{e}の中で閉包{C}の外にある、未対応のノードの一覧" := Adapter.outsideUnanalysed e C
@@ -453,7 +472,7 @@ reading_phrase rawStmtOfStmt (q : Resolved.QueryStmt) : "{q}から、残らぬ�
 reading_phrase answerRuleWord : "解析器の答えの読み書きの規則" := Resolved.answerRule
 reading_phrase ruleParse {α β : Type} (r : Resolved.Rule α β) : "{r}の読む向き" := r.parse
 reading_phrase ruleUnparse {α β : Type} (r : Resolved.Rule α β) : "{r}の書き戻す向き" := r.unparse
-reading_phrase ignorableOf (a b : Proto.Msg) : "{a}と{b}は、型つきモデルに残らぬ情報だけで違う答えである" := Resolved.Ignorable a b
+reading_phrase ignorableOf (a b : Proto.Msg) : "{a}と{b}は、どちらも規則が書き戻した答えで、型つきモデルに残らぬ情報だけが違う" := Resolved.Ignorable a b
 reading_phrase builtinsWord : "意味を定めている解析器の組み込み関数の表" := Resolved.builtins
 reading_noun builtinWord : "組み込み関数の表の行" := Resolved.Builtin
 reading_phrase builtinFn (b : Resolved.Builtin) : "{b}の対応する登録簿の関数" := b.fn
