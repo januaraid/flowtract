@@ -179,7 +179,7 @@ reading_noun vcObservation : "検査器が確かめた事実"
 reading_phrase vcObsProof (sm ok w : Bool) (s u : SatResult) :
     "目標の一致：{sm}、再検査と監査の合格：{ok}、明示された前提だけの使用：{w}、明示された前提の充足可能性：{s}、使った前提の充足可能性：{u}という証明の観測" :=
   Observation.proof sm ok w s u
-reading_phrase vcObsCounterexample (v : Bool) : "確認の結果{v}の反例の観測"
+reading_phrase vcObsCounterexample (v : Bool) : "反例の観測（確認できたか：{v}）"
   note "明示された前提のもとで確かに反例だと確認できたかを記録する。" := Observation.counterexample v
 reading_phrase vcObsTimeout : "時間切れの申告の観測" := Observation.timeout
 reading_phrase vcObsExhausted : "探索を尽くしたという申告の観測" := Observation.exhausted
