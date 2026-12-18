@@ -1,5 +1,6 @@
 import Generator.Reading.All
 import Generator.Math
+import Flowtract.Reading.Quality
 
 /-!
 # The readings as data for the page
@@ -232,18 +233,20 @@ def extentKey : Extent → String
 
 /-- The reading of one declaration as data. `kind`: `statement`, `definition` or `fields`;
 `e`: the proposition that was read; `printed`: what Lean prints beside it. -/
-def readingJ (cx : Context) (kind : String) (e printed : Expr) (numParams : Nat) (r : Reading) : MetaM String := do
+def readingJ (cx : Context) (kind : String) (e printed : Expr) (numParams : Nat) (r : Reading) :
+    MetaM (String × Flowtract.Reading.Quality.ReadingFacts) := do
   let placeT (p : Pos) : String := placeIn kind e numParams p
   -- every place given must be one of the printed term, and a name the name of its binder
   -- (`runFaults`); a fault here is one of this program, and no reading is given
   let runs ← match ← leanRuns printed with
     | .ok r => pure r
-    | .error f => return jobj [("extent", jq "none"), ("of", jq kind), ("why", jq s!"printed Lean: {f}"), ("lean", "null")]
+    | .error f => return (jobj [("extent", jq "none"), ("of", jq kind), ("why", jq s!"printed Lean: {f}"), ("lean", "null")],
+        { extent := "none", why := s!"printed Lean: {f}" })
   let lean := match runs with
     | none => "null"
     | some rs => jarr (rs.toList.map fun (t, p, c) => jarr ([jq t, jq (placeText p)] ++ if c.isEmpty then [] else [jq c]))
-  let failed (why : String) : String :=
-    jobj [("extent", jq "none"), ("of", jq kind), ("why", jq why), ("lean", lean)]
+  let failed (why : String) : String × Flowtract.Reading.Quality.ReadingFacts :=
+    (jobj [("extent", jq "none"), ("of", jq kind), ("why", jq why), ("lean", lean)], { extent := "none", why })
   let some l := r.logic | return failed (r.reasons.back?.getD "")
   if r.extent == .none then return failed (((r.unread[0]?).map (·.2.2)).getD (r.reasons.back?.getD ""))
   let trees := lineTrees r.blocks
@@ -312,11 +315,27 @@ def readingJ (cx : Context) (kind : String) (e printed : Expr) (numParams : Nat)
     jarr (rows.map fun (k, cs) => jarr [jq k, jarr cs])
   let fields := (← fieldRows cx.vocabulary ns e l).getD "null"
   let unread := r.unread.toList.map fun (p, s, w) => jarr [jq (placeT p), jq s, jq w]
-  return jobj ([("extent", jq (extentKey r.extent)), ("of", jq kind),
+  let unq (t : String) : String := if t.length ≥ 2 && t.startsWith "\"" then ((t.drop 1).dropEnd 1).toString else t
+  let original (b : Binder) : String :=
+    let o := b.original
+    if Flowtract.Reading.nameOk o.toList && o != "[anonymous]" && !o.startsWith "_" then o else "x"
+  -- a name comes from words of an author where it is neither the Lean name nor the Lean name
+  -- with a number added to tell it from another
+  let authored (b : Binder) : Bool :=
+    let o := original b
+    b.name != o && !(b.name.startsWith o && (b.name.drop o.length).all Char.isDigit)
+  let facts : Flowtract.Reading.Quality.ReadingFacts :=
+    { extent := extentKey r.extent
+      bare := bare.map unq
+      unread := r.unread.toList.map fun (p, s, w) => (placeT p, s, w)
+      variables := (r.binders.toList.filter (·.kind != "alias")).map fun b =>
+        { shown := b.name, original := b.original, authored := authored b }
+      unresolved := (ns.nodes.toList.filter fun n => n.what == "const" && n.ref == "null").map (·.text) }
+  return (jobj ([("extent", jq (extentKey r.extent)), ("of", jq kind),
     ("lines", jarr (lines.toList.map fun (a, xs) => jarr ((if a.isEmpty then jq "" else a) :: xs.toList))),
     ("nodes", jarr nodes), ("names", jarr names), ("logic", logic), ("table", table), ("fields", fields)] ++
     (if bare.isEmpty then [] else [("bare", jarr bare)]) ++
-    (if unread.isEmpty then [] else [("unread", jarr unread)]) ++ [("lean", lean)])
+    (if unread.isEmpty then [] else [("unread", jarr unread)]) ++ [("lean", lean)]), facts)
 
 /-- What every reading of the catalog refers to: the words of the language and the phrases. -/
 def vocabularyJ (v : Vocabulary) : MetaM String := do
@@ -335,13 +354,32 @@ def vocabularyJ (v : Vocabulary) : MetaM String := do
   return jobj [("format", jq format), ("labels", jarr (Flowtract.Reading.Ja.labels.map fun (a, b) => jarr [jq a, jq b])),
     ("words", jarr words), ("phrases", jarr phrases), ("problems", jarr problems)]
 
+/-- The phrases a part of a reading uses. -/
+partial def phrasesIn : A → Std.HashSet Name → Std.HashSet Name
+  | .tok .., acc => acc
+  | .node _ _ p ks, acc => ks.foldl (fun acc k => phrasesIn k acc) (match p with | some n => acc.insert n | none => acc)
+
+/-- What the readings of a catalog give: the data of each reading by the text of the name, the
+data of the vocabulary, the counts as a line, and what the quality check needs
+(`Flowtract.Reading.Quality`). -/
+structure All where
+  readings : Std.HashMap String String := {}
+  vocabulary : String := "null"
+  counts : String := ""
+  facts : Std.HashMap String Flowtract.Reading.Quality.ReadingFacts := {}
+  /-- Declaration → the variables `reading_names` names for it. -/
+  namesGiven : Std.HashMap String (List String) := {}
+  kept : List (String × String) := []
+  problems : List (String × String × Bool) := []
+  unusedPhrases : List String := []
+
 /-- The readings of the declarations given, by the text of their names, and the vocabulary;
 with the counts (full, part, none) of theorems and of definitions. A failure here is the
 absence of readings, never a failure of the catalog. -/
-def all (basics : Array Entry) (env : Environment) (names : List (String × Name)) : IO (Std.HashMap String String × String × String) := do
+def all (basics : Array Entry) (env : Environment) (names : List (String × Name)) : IO All := do
   let cat ← match ← catalogOf basics env (names.map (·.2)) with
     | .ok c => pure c
-    | .error e => return ({}, "null", e)
+    | .error e => return { counts := e }
   let cx : Context :=
     { vocabulary := cat.vocabulary
       phrases := Id.run do
@@ -350,7 +388,9 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
         return m }
   let names := names.filter fun (_, n) => !(env.find? n).any givesWords
   let mut out : Std.HashMap String String := {}
+  let mut facts : Std.HashMap String Flowtract.Reading.Quality.ReadingFacts := {}
   let mut counts := Array.replicate 8 0
+  let mut used : Std.HashSet Name := {}
   for (s, n) in names do
     let some r ← readDeclaration cat env n | continue
     let j ← try runCore env 0 (inNamespace n do
@@ -365,14 +405,25 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
           return some (← readingJ cx kind (stripM e) d.value k r)
         | _ => return none)
       catch _ => pure none
-    let some j := j | continue
+    let some (j, f) := j | continue
+    -- the phrases this reading uses: in its lines, and as the types of its variables (a
+    -- variable named by the noun of its type shows the noun as its name)
+    for t in lineTrees r.blocks do used := phrasesIn t used
+    for b in r.binders do used := phrasesIn b.type used
     out := out.insert s j
+    facts := facts.insert s f
     let base := match env.find? n with | some (.thmInfo _) => 0 | _ => 3
     if r.extent == .full && (j.splitOn "\"bare\":[").length == 1 then counts := counts.modify (6 + base / 3) (· + 1)
     counts := counts.modify (base + match r.extent with | .full => 0 | .part => 1 | .none => 2) (· + 1)
   let v ← runCore env 0 (vocabularyJ cat.vocabulary)
   let c (i : Nat) : String := toString counts[i]!
-  return (out, v, s!"theorems {c 0} full, {c 1} part, {c 2} none; definitions {c 3} full, {c 4} part, {c 5} none; without a name of Lean that has no words: theorems {c 6}, definitions {c 7}")
+  let unusedPhrases := (cat.vocabulary.entries.toList.filter fun e => e.own && !used.contains e.name).map
+    fun e => (privateToUserName e.name).toString
+  return { readings := out, vocabulary := v, facts, unusedPhrases
+           counts := s!"theorems {c 0} full, {c 1} part, {c 2} none; definitions {c 3} full, {c 4} part, {c 5} none; without a name of Lean that has no words: theorems {c 6}, definitions {c 7}"
+           namesGiven := cat.vocabulary.names.fold (fun m k ps => m.insert ((userName k).toString) (ps.map (·.1))) {}
+           kept := (cat.vocabulary.kept.toList.map fun (k, r) => ((userName k).toString, r)).mergeSort (·.1 ≤ ·.1)
+           problems := cat.vocabulary.problems.toList.map fun p => (p.declaration, p.message, p.used) }
 where
   inNamespace {α : Type} (n : Name) (act : MetaM α) : MetaM α :=
     withTheReader Core.Context (fun c => { c with currNamespace := n.getPrefix, openDecls := [] }) act
