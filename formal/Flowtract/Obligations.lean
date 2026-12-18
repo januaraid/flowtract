@@ -215,7 +215,9 @@ def catalog : List Obligation := [
     Stmt.READ_001⟩
 ]
 
-/-- Obligation identifiers are unique. -/
+/-- 題名: 実装の義務の識別子は互いに異なる
+
+Obligation identifiers are unique. -/
 theorem ids_unique : (catalog.map (·.id)).Nodup := by decide
 
 /-! ## What a discharged obligation gives -/
@@ -230,7 +232,9 @@ theorem parse_refines (f : Cli.Raw → Except Cli.UsageError Cli.Invocation) (h 
   rw [h]
   exact Cli.parse_ok_iff raw inv
 
-/-- **終了コードの実装が参照定義と一致するなら、要件検証の終了コードが 0 になるのは検証が成立
+/-- 題名: 終了コードの実装が参照定義と一致するなら、要件検証の終了コードが 0 になるのは検証が成立するとき、かつそのときに限る
+
+**終了コードの実装が参照定義と一致するなら、要件検証の終了コードが 0 になるのは検証が成立
 したとき、かつそのときに限る。**
 
 変数:
@@ -242,7 +246,9 @@ theorem exit_code_refines (f : Cli.Outcome → Nat) (h : Stmt.CLI_002 f) (c : Ch
   rw [h]
   exact Cli.exit_verify c r
 
-/-- **検証の結果の組み立てと終了コードの実装がどちらも参照定義と一致するなら、製品の要件検証が
+/-- 題名: 結果の組み立てと終了コードの実装が参照定義と一致するなら、製品の要件検証が 0 で終わるのは検証が成立するとき、かつそのときに限る
+
+**検証の結果の組み立てと終了コードの実装がどちらも参照定義と一致するなら、製品の要件検証が
 終了コード 0 で終わるのは検証が成立したとき、かつそのときに限る。** 終了コードの定理（`Cli.exit_zero_iff`）は結果の値についての定理であり、報告が検査器と
 依頼から計算されたものであることは、この義務が補う。
 
@@ -257,7 +263,9 @@ theorem outcome_refines (out : Checkers → Request → Cli.Outcome) (f : Cli.Ou
   rw [ho, h]
   exact Cli.exit_verify c r
 
-/-- **上限の読み取りの実装が参照定義と一致するなら、どの呼び出しにも有限で正の上限が適用
+/-- 題名: 上限の読み取りの実装が参照定義と一致するなら、どの呼び出しにも、正の時間と記憶の上限が適用される
+
+**上限の読み取りの実装が参照定義と一致するなら、どの呼び出しにも有限で正の上限が適用
 される。**
 
 変数:
@@ -268,7 +276,9 @@ theorem limits_refines (f : Cli.Invocation → Cli.Limits) (h : Stmt.CLI_005 f)
   rw [h]
   exact Cli.limits_positive inv
 
-/-- An implementation whose effects are bounded by the permission makes no external
+/-- 題名: 働きかけが許可の範囲に収まる実装は、どんな入力についても外部と通信しない
+
+An implementation whose effects are bounded by the permission makes no external
 communication, whatever its inputs are. -/
 theorem effects_bounded_safe {ι : Type} (f : Effects.Grant → ι → List Effects.Effect)
     (h : Stmt.EFFECT_002 f) (g : Effects.Grant) (x : ι) :

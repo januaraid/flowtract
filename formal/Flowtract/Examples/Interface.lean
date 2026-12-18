@@ -43,7 +43,9 @@ theorem limit_accepted :
     (parse { verifyRaw with options := verifyRaw.options.filter (·.1 != "project") }).toOption =
       none := by decide
 
-/-- A combination outside the supported list is not a usage error: the invocation is
+/-- 題名: 例: 一覧に無い組合せは終了コード 4、成果物や設定と食い違う組合せは 3 で、推測では処理されない
+
+A combination outside the supported list is not a usage error: the invocation is
 well formed, and the run ends as unsupported (exit code 4) before anything is processed.
 A named combination that disagrees with the compiled configuration, or with the framework
 that produced the compiled artifact, ends the run as unusable input (exit code 3). -/

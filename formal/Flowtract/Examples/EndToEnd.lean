@@ -275,7 +275,9 @@ def req : Request :=
   { target := "mart.sales", spec := spec, impl := impl,
     closureOrder := ["stg.orders", "mart.sales"], evidence := [ev] }
 
-/-- (3) The requirement verification is established. -/
+/-- 題名: 例: 一連の流れの例の要件検証は成立する
+
+(3) The requirement verification is established. -/
 theorem verify_passes : verify c req = true := by decide
 
 /-- The evidence declares exactly the generated goal and carries the provenance of this

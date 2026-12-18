@@ -193,7 +193,9 @@ section
 variable {env : Env} {r : Row}
 
 mutual
-/-- **The computed result of an expression is a permitted result.**
+/-- 題名: 整合した関数登録簿のもとで、式について計算した結果は、その式に許される結果である
+
+**The computed result of an expression is a permitted result.**
 
 **式について計算した結果は、その式の許される結果である。**
 
@@ -412,7 +414,9 @@ theorem Query.runRows_pointwise {env : Env} (hg : env.reg.Consistent) {q : Query
           subst h
           exact .cons (Query.runRow_ok hg hr) (Query.runRows_pointwise hg hrs)
 
-/-- **The computed output of a query is a permitted successful outcome.** If the source
+/-- 題名: ORDER BY の無いクエリについて計算した出力は、そのクエリに許される成功の結果である
+
+**The computed output of a query is a permitted successful outcome.** If the source
 table of the query has the rows `rows` and the output computed on them is `t`, the query
 may succeed with `t`.
 
@@ -432,7 +436,9 @@ theorem srcSem_of_output {env : Env} (hg : env.reg.Consistent) {q : Query} (hof 
   obtain ⟨xs, hxs, rfl⟩ := h
   exact (srcSem_success hof db _).2 ⟨rows, xs, hdb, Query.runRows_pointwise hg hxs, List.Perm.refl _⟩
 
-/-- **A computed error of a row is a permitted failure of the query.** If the source table
+/-- 題名: ORDER BY の無いクエリが参照元のある行でエラーになると計算されるなら、そのクエリは失敗しうる
+
+**A computed error of a row is a permitted failure of the query.** If the source table
 of the query has the rows `rows` and the query is computed to give an error on one of
 them, the query may fail.
 
@@ -485,7 +491,9 @@ def Query.PartErr (env : Env) (q : Query) (r : Row) : ErrorPart → SqlError →
   | .filterNotBool, e => ∃ v, q.filter.Sem env r (.ok v) ∧ v.asBool = .error e
   | .select i, e => ∃ rs, Expr.SemAll env r q.select rs ∧ rs[i]? = some (.error e)
 
-/-- **An error of a part is an error of the row.**
+/-- 題名: クエリのある箇所がある行で許すエラーは、その行でクエリに許されるエラーである
+
+**An error of a part is an error of the row.**
 
 **クエリの箇所がある行で許すエラーは、その行でクエリに許される失敗である。**
 
@@ -692,7 +700,9 @@ theorem connSig'_propagates (k : Conn) (f : FnRef) : (connSig' k).Propagates f :
       simp only [List.mem_cons, List.not_mem_nil, or_false] at he
       exact Or.inl ⟨e, by rcases he with h | h <;> simp [h], rfl⟩
 
-/-- **The core registry hands errors of arguments on**: every function of it is eager or is
+/-- 題名: 中核の関数登録簿のどの関数も、引数のエラーを呼び出しの結果として許す
+
+**The core registry hands errors of arguments on**: every function of it is eager or is
 AND / OR.
 
 **中核のレジストリのどの定義も、引数のエラーを呼び出しの結果として許す。** 中核の関数は、引数をすべて
@@ -798,7 +808,9 @@ theorem Expr.semAll_error_of_callSite {env : Env} (hp : env.reg.Propagates) {r :
       exact ⟨x, rest', hx, h1, rfl⟩
 end
 
-/-- **The error of a call inside an expression is a permitted result of the expression.**
+/-- 題名: 関数がエラーを伝える登録簿のもとでは、式の中の呼び出しのエラーは、式全体に許される結果である
+
+**The error of a call inside an expression is a permitted result of the expression.**
 Let the registry hand errors of arguments on (`Registry.Propagates`), let every call of the
 expression `x` have as many arguments as its signature has parameters, and let `x` have some
 permitted result on the row `r`. If a call of `f` inside `x` gives the error `e` on the

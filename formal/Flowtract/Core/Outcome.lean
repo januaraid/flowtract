@@ -91,7 +91,9 @@ def SuccessViolation (run : Semantics I S) (c : Contract I S) : Prop :=
   ∃ i, c.admissible i ∧
     ((¬ ∃ s, run i (.success s)) ∨ run i .failure ∨ run i .divergence)
 
-/-- 変数:
+/-- 題名: 実行が契約の事後条件について部分正当であることと、事後条件の反例が無いことは同値である
+
+変数:
 * `I` — 入力の型。例: 入力データベース（名前つきテーブルの集まり）
 * `S` — 成功したときの結果の型。例: 出力テーブル
 * `run` — 検証対象の実行の意味（入力ごとに許される結果）。例: `sales_daily` を作る SQL クエリの意味
@@ -104,7 +106,9 @@ theorem partialCorrect_iff_no_postViolation (run : Semantics I S) (c : Contract 
   · intro h i s ha hr
     exact Classical.byContradiction fun hn => h ⟨i, s, ha, hr, hn⟩
 
-/-- 変数:
+/-- 題名: 実行が契約のもとで必ず成功することと、正常終了の反例が無いことは同値である
+
+変数:
 * `I` — 入力の型。例: 入力データベース（名前つきテーブルの集まり）
 * `S` — 成功したときの結果の型。例: 出力テーブル
 * `run` — 検証対象の実行の意味（入力ごとに許される結果）。例: `sales_daily` を作る SQL クエリの意味
@@ -139,7 +143,9 @@ theorem vacuous_of_unsatisfiable (run : Semantics I S) (c : Contract I S)
     (h : ¬ Satisfiable c) : PartialCorrect run c ∧ TotalSuccess run c := by
   refine ⟨fun i _ ha _ => absurd ⟨i, ha⟩ h, fun i ha => absurd ⟨i, ha⟩ h⟩
 
-/-- Partial correctness says nothing about failures: a refutation of the success
+/-- 題名: 成功の結果を 1 つも許さない実行は、どの契約についても部分正当である
+
+Partial correctness says nothing about failures: a refutation of the success
 guarantee is never a refutation of partial correctness.
 
 変数:

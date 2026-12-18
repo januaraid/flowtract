@@ -138,7 +138,9 @@ def req₀ : Request :=
 
 theorem req₀_passes : verify c₀ req₀ = true := by decide
 
-/-- Non-vacuity: sound checkers exist for which a requirement verification is
+/-- 題名: 例: 検証が成立する依頼を持つ、健全な検査器が存在する（成立の条件は空でない）
+
+Non-vacuity: sound checkers exist for which a requirement verification is
 established. -/
 theorem verification_satisfiable :
     ∃ (E : Elab) (c : Checkers), CheckersSound E c ∧ ∃ r : Request, verify c r = true :=
