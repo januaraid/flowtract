@@ -220,7 +220,7 @@ reading_noun signatureWord : "解決済みのシグネチャ" note "1 つの関�
 reading_noun grantWord : "許可の根拠" note "一回のコマンド実行に与えられる許可の根拠。コマンドの呼び出し内容だけからなる。" := Effects.Grant
 reading_phrase specDigestOf (s : SpecIdentity) : "{s}の仕様の本文の識別値" := s.specDigest
 reading_phrase evidenceGoal (e : ProofEvidence) : "{e}が証明したと申告する証明目標" := e.goal
-reading_phrase invocationOperation (v : Cli.Invocation) : "{v}が選んだ操作" := v.operation
+reading_phrase invocationOperation (v : Cli.Invocation) : "{v}の選んだ操作" := v.operation
 
 /-! ## Names of variables -/
 

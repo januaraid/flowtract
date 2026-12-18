@@ -60,7 +60,7 @@ reading_noun shownCondition : "カタログの条件"
   note "要件の条件 1 つ。作者が書いた題名と説明と、それを直接述べる文の内容識別子。" := Catalog.Part
 reading_phrase shownConditionTitle (p : Catalog.Part) : "{p}の表示する題名" := p.title
 reading_phrase shownConditionAbout (p : Catalog.Part) : "{p}の表示する説明文" := p.about
-reading_phrase shownConditionDescription (p : Catalog.Part) : "{p}の表示する役割ごとの説明" := p.description
+reading_phrase shownConditionDescription (p : Catalog.Part) : "{p}の役割別の説明" := p.description
 reading_phrase shownConditionStatements (p : Catalog.Part) : "{p}の文の内容識別子の一覧" := p.statements
 reading_phrase shownConditionPropositions (p : Catalog.Part) : "{p}の表示する形式命題の情報" := p.propositions
 reading_noun indexRequirement : "索引に書かれた要件"
@@ -152,25 +152,30 @@ reading_phrase pageResults (g : Catalog.Page) : "{g}に示す検証結果" := g.
 reading_noun comparison : "要件の比較結果"
   note "2 つの要件の集合を比べたもの。最終テーブルの追加・削除・曖昧なもの、最終テーブルごとの違い、最終テーブルに属さない要件と目的の違い。" := Catalog.Diff
 reading_phrase diffWords (n : Nat) (o m : Catalog.Project) : "{o}（古い方）と{m}（新しい方）の比較結果（依存をたどる歩数の上限は{n}）" := diff n o m
-reading_phrase diffTargetsAdded (d : Catalog.Diff) : "{d}で、新しい方にだけ要件がある最終テーブル" := d.targetsAdded
-reading_phrase diffTargetsRemoved (d : Catalog.Diff) : "{d}で、古い方にだけ要件がある最終テーブル" := d.targetsRemoved
-reading_phrase diffAmbiguous (d : Catalog.Diff) : "{d}で、要件成果物が複数あって比べなかった最終テーブル" := d.ambiguousTargets
+reading_phrase diffTargetsAdded (d : Catalog.Diff) : "{d}の新しい方だけの最終テーブル"
+  note "新しい集合にだけ要件がある最終テーブル。" := d.targetsAdded
+reading_phrase diffTargetsRemoved (d : Catalog.Diff) : "{d}の古い方だけの最終テーブル"
+  note "古い集合にだけ要件がある最終テーブル。" := d.targetsRemoved
+reading_phrase diffAmbiguous (d : Catalog.Diff) : "{d}の比べなかった最終テーブル"
+  note "どちらかの集合に要件成果物が複数あり、どれと比べるか決まらない最終テーブル。" := d.ambiguousTargets
 reading_phrase diffTargets (d : Catalog.Diff) : "{d}の最終テーブルごとの違い" := d.targets
-reading_phrase diffGeneral (d : Catalog.Diff) : "{d}の、プロジェクト全体についての要件の追加と削除" := d.general
-reading_phrase diffGeneralAffected (d : Catalog.Diff) : "{d}で、それ自体は同じで依存の先が変わった要件" := d.generalAffected
-reading_phrase diffGeneralUnconfirmed (d : Catalog.Diff) : "{d}で、それ自体は同じで依存の比較が未確認の要件" := d.generalUnconfirmed
+reading_phrase diffGeneral (d : Catalog.Diff) : "{d}の索引の要件の追加と削除" := d.general
+reading_phrase diffGeneralAffected (d : Catalog.Diff) : "{d}の依存の先が変わった索引の要件"
+  note "要件そのものは同じ。" := d.generalAffected
+reading_phrase diffGeneralUnconfirmed (d : Catalog.Diff) : "{d}の依存の比較が未確認の索引の要件"
+  note "要件そのものは同じ。" := d.generalUnconfirmed
 reading_noun targetDifference : "最終テーブルの要件の違い"
   note "同じ最終テーブルの古い成果物と新しい成果物を比べたもの。命題の追加・変更・削除、前提の違い、形式命題の無い条件の追加・削除、影響の可能性があるもの、影響が未確認のもの。" := Catalog.TargetDiff
 reading_phrase targetDiffWords (n : Nat) (po : Catalog.Project) (a : Catalog.Artifact) (pn : Catalog.Project) (b : Catalog.Artifact) :
     "{po}の{a}と{pn}の{b}を比べた、最終テーブルの要件の違い（依存をたどる歩数の上限は{n}）" := targetDiff n po a pn b
-reading_phrase targetDiffAdded (t : Catalog.TargetDiff) : "{t}で追加された命題" := t.added
-reading_phrase targetDiffChanged (t : Catalog.TargetDiff) : "{t}で変更された命題" := t.changed
-reading_phrase targetDiffRemoved (t : Catalog.TargetDiff) : "{t}で削除された命題" := t.removed
-reading_phrase targetDiffAffected (t : Catalog.TargetDiff) : "{t}で影響の可能性がある命題"
+reading_phrase targetDiffAdded (t : Catalog.TargetDiff) : "{t}の追加された命題" := t.added
+reading_phrase targetDiffChanged (t : Catalog.TargetDiff) : "{t}の変更された命題" := t.changed
+reading_phrase targetDiffRemoved (t : Catalog.TargetDiff) : "{t}の削除された命題" := t.removed
+reading_phrase targetDiffAffected (t : Catalog.TargetDiff) : "{t}の影響の可能性のある命題"
   note "文も前提も同じで、推移的な依存の先が違うもの。意味が変わったことは示さない。" := t.affected
-reading_phrase targetDiffUnconfirmed (t : Catalog.TargetDiff) : "{t}で影響が未確認の命題"
+reading_phrase targetDiffUnconfirmed (t : Catalog.TargetDiff) : "{t}の影響が未確認の命題"
   note "依存をたどりきれなかったもの。「変わっていない」とはしない。" := t.unconfirmed
-reading_phrase targetDiffUnformalized (t : Catalog.TargetDiff) : "{t}の、形式命題の無い条件の追加と削除" := t.unformalized
+reading_phrase targetDiffUnformalized (t : Catalog.TargetDiff) : "{t}の未形式化の条件の追加と削除" := t.unformalized
 reading_phrase targetDiffAssumptions (t : Catalog.TargetDiff) : "{t}の前提の追加と削除" := t.assumptions
 reading_phrase targetDiffTarget (t : Catalog.TargetDiff) : "{t}の最終テーブル名" := t.target
 reading_phrase changeAdded {α : Type} (c : Catalog.Change α) : "{c}の追加の一覧" := c.added
@@ -210,7 +215,8 @@ reading_phrase invocationGet (v : Cli.Invocation) (o : Cli.Opt) : "{v}で{o}に�
   note "指定されていなければ「値なし」。" := v.get o
 reading_phrase invocationLimits (v : Cli.Invocation) : "{v}に適用される資源の上限"
   note "オプションで指定された値があればその値、無ければ既定の値。設定ファイルは読まない。" := v.limits
-reading_phrase invocationOptions (v : Cli.Invocation) : "{v}で指定されたオプションと値の組の並び" := v.options
+reading_phrase invocationOptions (v : Cli.Invocation) : "{v}の指定されたオプションの並び"
+  note "オプションと値の組の並び。" := v.options
 reading_noun limitsWord : "資源の上限" note "1 回の実行に課す時間（秒）とメモリ（メガバイト）の上限。どちらも有限の自然数で、「無制限」を表す値は無い。" := Cli.Limits
 reading_phrase limitsTime (l : Cli.Limits) : "{l}の時間の上限（秒）" := l.timeSeconds
 reading_phrase limitsMemory (l : Cli.Limits) : "{l}のメモリの上限（メガバイト）" := l.memoryMegabytes
@@ -462,7 +468,7 @@ reading_phrase successViewAssumptions (v : Review.SuccessView) : "{v}の義務�
 reading_phrase successViewMk (k : String × ObligationKind) (d : Digest) (as : AssumptionSet) : "識別{k}、文{d}、前提{as}の成功の義務の表示" := Review.SuccessView.mk k d as
 reading_noun propViewWord : "命題の表示"
   note "要求された命題 1 件の、識別と保証の種類、文、明示された前提、同じ要件の成功の義務、成功の義務に覆われているかどうか。" := Review.PropView
-reading_phrase propViewKey (v : Review.PropView) : "{v}の識別と保証の種類" := v.key
+reading_phrase propViewKey (v : Review.PropView) : "{v}の識別子と種類" := v.key
 reading_phrase propViewStatement (v : Review.PropView) : "{v}の証明する文" := v.statement
 reading_phrase propViewAssumptions (v : Review.PropView) : "{v}の明示された前提" := v.assumptions
 reading_phrase propViewSuccessObligations (v : Review.PropView) : "{v}の同じ要件の成功の義務の一覧" := v.successObligations
@@ -587,5 +593,106 @@ reading_phrase reachImplWords (deps : Digest → Option (List Digest)) (n : Nat)
 reading_phrase tableApplies (cs : List Table.Cell) (ss : List String) : "折りたたんだ行{cs}が入力{ss}に当てはまるかの判定値"
   note "同じ数の欄で、欄ごとに当てはまること。" := Table.applies cs ss
 reading_phrase tableCellValue (t : String) : "値{t}の欄" := Table.Cell.value t
+
+/-! ### Round 2: partial applications and constructors -/
+
+reading_phrase changeOf (α : Type) : "{α}の追加と削除の一覧の組" := Catalog.Change α
+reading_phrase partMk (t a : String) (ss : List Digest) (d : Describe.Description) (ps : List Catalog.PropositionInfo) :
+    "題名{t}、説明文{a}、文の内容識別子{ss}、役割別の説明{d}、形式命題の情報{ps}からなるカタログの条件" := Catalog.Part.mk t a ss d ps
+reading_phrase itemRefNamesFn (r : Catalog.ItemRef) : "要件ごとに{r}が指すかを判定する関数" := r.names
+reading_phrase statementViewFn (n : Nat) (p : Catalog.Project) : "{p}で内容識別子から文の表示を作る関数（依存をたどる歩数の上限は{n}）" := statementView n p
+reading_phrase extractionViewWords (x : Catalog.Extraction) (c : Catalog.Decl) : "{x}での宣言{c}の表示"
+  note "参照元の一覧つき。" := x.view c
+reading_noun nodeToTmFn : "論理構造の木を式に戻す関数" := Catalog.Node.toTm
+reading_noun reachFn : "依存の探索（定義どおりのもの）" := @Reach.reach
+reading_noun reachImplFn : "依存の探索（実行される高速なもの）" := @Reach.reachImpl
+
+/-! ### Round 2: the logical structure of a statement as the catalog extracts it (`Flowtract.Catalog.Node`) -/
+
+reading_noun binderKindDefault : "明示の束縛" := Catalog.BinderKind.default
+reading_noun binderWord : "先頭の束縛" note "全称の変数と型、または前提。" := Catalog.Binder
+reading_phrase binderVar (x : String) (k : Catalog.BinderKind) (p : Bool) (ty : Catalog.Node) : "変数{x}の束縛（種類{k}、型が命題か{p}、型{ty}）" := Catalog.Binder.var x k p ty
+reading_phrase binderHyp (x : String) (k : Catalog.BinderKind) (a : Catalog.Node) : "前提{x}の束縛（種類{k}、前提{a}）" := Catalog.Binder.hyp x k a
+reading_phrase litStr (s : String) : "文字列の定数{s}" := Catalog.Lit.str s
+reading_phrase nodeVar (i : Nat) (n : String) : "変数{n}（内側から{i}番目の束縛）の構造" := Catalog.Node.var i n
+reading_phrase nodeRef (n : String) (ls : List Catalog.Lvl) : "定義{n}への参照（宇宙レベル{ls}）の構造" := Catalog.Node.ref n ls
+reading_phrase nodeLit (l : Catalog.Lit) : "定数{l}の構造" := Catalog.Node.lit l
+reading_phrase nodeApp (f a : Catalog.Node) : "{f}を{a}に適用した構造" := Catalog.Node.app f a
+reading_phrase nodeAll (x : String) (k : Catalog.BinderKind) (p : Bool) (ty b : Catalog.Node) : "全称の束縛{x}（種類{k}、型が命題か{p}、型{ty}）の下の{b}という構造" := Catalog.Node.all x k p ty b
+reading_phrase nodeImp (x : String) (k : Catalog.BinderKind) (a b : Catalog.Node) : "前提{x}（種類{k}）{a}の下の{b}という構造" := Catalog.Node.imp x k a b
+reading_phrase nodeEx (ls : List Catalog.Lvl) (x : String) (k : Catalog.BinderKind) (ty b : Catalog.Node) : "存在の束縛{x}（宇宙レベル{ls}、種類{k}、型{ty}）の下の{b}という構造" := Catalog.Node.ex ls x k ty b
+reading_phrase nodeAnd (a b : Catalog.Node) : "{a}と{b}の連言の構造" := Catalog.Node.and a b
+reading_phrase nodeEq (ls : List Catalog.Lvl) (ty a b : Catalog.Node) : "型{ty}（宇宙レベル{ls}）での{a}と{b}の等式の構造" := Catalog.Node.eq ls ty a b
+reading_phrase tmApp (f a : Catalog.Tm) : "式{f}を式{a}に適用した式" := Catalog.Tm.app f a
+reading_noun tokWord : "完全形の語" note "表記そのものの語（記号）、式の中の名前や文字列、数のいずれか。" := Catalog.Tok
+reading_phrase tokSym (s : String) : "記号の語{s}" := Catalog.Tok.sym s
+reading_phrase tokStr (s : String) : "名前・文字列の語{s}" := Catalog.Tok.str s
+reading_phrase tmTokens (t : Catalog.Tm) : "{t}の完全形の語の並び" note "前置の表記で、すべての欄を順に並べたもの。省略も折りたたみもしない。" := t.tokens
+reading_phrase telescopeWords (n : Catalog.Node) : "{n}の先頭の束縛の並びと、残り（結論）の組" := Catalog.telescope n
+reading_phrase closeWords (bs : List Catalog.Binder) (n : Catalog.Node) : "束縛の並び{bs}を{n}の前に戻した構造" := Catalog.close bs n
+
+/-! ### Round 2: values of structures shown in readings, and the remaining command-line words -/
+
+reading_phrase diffTargetInfos (d : Catalog.Diff) : "{d}の説明された検証対象の追加と削除" := d.targetInfos
+reading_phrase changeMk {α : Type} (a r : List α) : "追加{a}と削除{r}の組" := Catalog.Change.mk a r
+reading_phrase shownResultMk (r : Catalog.Relation) (x : Report) : "関係{r}をつけた検証レポート{x}" := Catalog.ShownResult.mk r x
+reading_phrase combinationMk (f d e : String) : "枠組み{f}、方言{d}、実行エンジン{e}の組合せ" := Cli.Combination.mk f d e
+reading_phrase invocationMk (o : Cli.Operation) (os : List (Cli.Opt × String)) : "操作{o}とオプションの並び{os}からなるコマンドの呼び出し" := Cli.Invocation.mk o os
+reading_phrase invocationFormat (v : Cli.Invocation) : "{v}の出力の形式"
+  note "指定が無ければ、その操作の既定の形式。" := v.format
+reading_phrase invocationRequirementsRoot (v : Cli.Invocation) : "{v}で仕様を読むディレクトリ（無ければ値なし）"
+  note "指定されたディレクトリ、または プロジェクトそのもの。" := v.requirementsRoot
+reading_noun formatJson : "機械可読の形式（JSON）" := Cli.Format.json
+reading_noun outputWord : "操作の出力" note "出力の形式と、操作の結果の組。" := Cli.Output
+reading_phrase outputFormat (x : Cli.Output) : "{x}の形式" := x.format
+reading_phrase outputOutcome (x : Cli.Output) : "{x}の出力する結果" := x.outcome
+reading_phrase outputMk (f : Cli.Format) (o : Cli.Outcome) : "形式{f}で書いた結果{o}" := Cli.Output.mk f o
+reading_noun operationDocWord : "操作の説明" note "操作、その語、必須のオプション、任意のオプション。" := Cli.OperationDoc
+reading_phrase operationDocOperation (d : Cli.OperationDoc) : "{d}の操作" := d.operation
+reading_phrase operationDocName (d : Cli.OperationDoc) : "{d}の操作名" := d.name
+reading_phrase operationDocRequired (d : Cli.OperationDoc) : "{d}の必須のオプションの名前" := d.required
+reading_phrase operationDocOptional (d : Cli.OperationDoc) : "{d}の任意のオプションの名前" := d.optional
+reading_phrase usageUnknownOption (n : String) : "知らないオプション{n}" := Cli.UsageError.unknownOption n
+reading_phrase usageDuplicateOption (o : Cli.Opt) : "{o}が 2 度以上指定されていること" := Cli.UsageError.duplicateOption o
+reading_phrase usageMissingOption (o : Cli.Opt) : "必須の{o}が無いこと" := Cli.UsageError.missingOption o
+reading_phrase usageInvalidValue (o : Cli.Opt) (v : String) : "{o}に受け付けない値{v}が指定されていること" := Cli.UsageError.invalidValue o v
+reading_noun exitCodeFn : "操作の結果から終了コードを求める関数" := Cli.exitCode
+reading_phrase readRootsWords (v : Cli.Invocation) : "{v}が読むディレクトリの一覧" := Effects.readRoots v
+reading_phrase outRootsWords (v : Cli.Invocation) : "{v}が書き込み先として指定したディレクトリの一覧"
+  note "出力ディレクトリと、検証結果の保存先。" := Effects.outRoots v
+reading_phrase regeneratesWords (o : Cli.Operation) : "{o}は実行のたびに生成し直すファイルを書く" := Effects.regenerates o = true
+reading_phrase writesWords (o : Cli.Operation) : "{o}は出力先にファイルを書く" := Effects.writes o = true
+
+/-! ### Round 2: the extractor's diagnostics and comparisons of declarations -/
+
+reading_phrase diagReported (p : Catalog.Problem) : "抽出器が報告した問題{p}" := Catalog.Diagnostic.reported p
+reading_phrase diagUnresolved (d n : String) : "宣言{d}の参照する名前{n}が解決できないこと" := Catalog.Diagnostic.unresolved d n
+reading_phrase diagNoDependencies (d : String) : "宣言{d}の依存が手に入らないこと" := Catalog.Diagnostic.noDependencies d
+reading_phrase diagMissingStatement (i n : String) : "索引の要件{i}が挙げる文{n}が抽出されていないこと" := Catalog.Diagnostic.missingStatement i n
+reading_phrase diagnosticsWords (f : String → Option Catalog.Decl) (x : Catalog.Extraction) : "{x}の、名前の引き方{f}による診断の一覧"
+  note "抽出器の報告、宣言ごとの診断（原文が無い、名前が解決できない、依存が手に入らない、モジュールに属さない）、索引の文が抽出されていないこと。" := Catalog.diagnostics f x
+reading_phrase displayDiagnostics (d : Catalog.Display) : "{d}の診断の一覧" := d.diagnostics
+reading_phrase extractionProblems (x : Catalog.Extraction) : "{x}の抽出器の報告した問題の一覧" := x.problems
+reading_phrase extractionByDigest (x : Catalog.Extraction) (d : Digest) : "{x}で内容識別子{d}の宣言（無ければ値なし）" := x.byDigest d
+reading_phrase indexItemStatements (i : Catalog.IndexItem) : "{i}の文の名前の一覧" := i.statements
+reading_phrase entryMembers (e : Catalog.Entry) : "{e}の構成要素の名前の一覧" note "帰納型の構成子、構造体の項目など、その意味をなすもの。" := e.members
+reading_phrase declViewReferences (v : Catalog.DeclView) : "{v}の参照の一覧" note "名前ごとの解決の結果つき。" := v.references
+reading_phrase depsOfWords (f : String → Option Catalog.Decl) (c : Catalog.Decl) : "名前の引き方{f}で求めた{c}の直接の依存（手に入らなければ値なし）"
+  note "外部の宣言は依存の無い葉。参照する宣言のどれかが抽出されていなければ値なし。" := Catalog.depsOf f c
+reading_phrase nameTableWords (x : Catalog.Extraction) : "{x}の名前から宣言を引く表" := Catalog.nameTable x
+reading_phrase tableOfWords {α β : Type} (k : α → String) (v : α → β) (l : List α) : "{l}の要素を{k}で表引きし、最初の要素の{v}を値とする表" := Catalog.tableOf k v l
+reading_phrase usersWords (x : Catalog.Extraction) : "{x}で名前ごとにそれを参照する宣言を引く表" := Catalog.users x
+reading_noun declChangeConclusionUnconfirmed : "結論を比べられないという変化" note "2 つの文の変数と前提の数が違い、結論の変数を名前で対応づけられない。同じとも違うとも言わない。" := Catalog.DeclChange.conclusionUnconfirmed
+reading_phrase declChangesAdded (d : Catalog.DeclChanges) : "{d}の追加された宣言" := d.added
+reading_phrase declChangesChanged (d : Catalog.DeclChanges) : "{d}の変更された宣言" := d.changed
+reading_phrase declChangesRemoved (d : Catalog.DeclChanges) : "{d}の削除された宣言" := d.removed
+reading_phrase declChangesWords (o n : Catalog.Extraction) : "{o}（古い方）から{n}（新しい方）への宣言の追加・削除・変更" := Catalog.declChanges o n
+reading_phrase declChangeKindsWords (o n : Catalog.Entry) : "宣言の中身{o}（古い方）から{n}（新しい方）への変化の種類の一覧" := Catalog.declChangeKinds o n
+reading_phrase conclusionChangeWords (a b : List Catalog.Binder × Node) : "{a}から{b}への結論の変化の一覧"
+  note "変数の数が同じなら結論を比べ、違えば結論を比べられないとする。" := Catalog.conclusionChange a b
+reading_phrase textChangeName (t : Catalog.TextChange) : "{t}の宣言の名前" := t.name
+reading_phrase textChangesWords (o n : Catalog.Extraction) : "{o}（古い方）から{n}（新しい方）への原文と説明の変化の一覧" := Catalog.textChanges o n
+reading_phrase isChainWords (r : String → List String) (l : List String) : "{l}の各宣言が{r}で次の宣言を参照するかの判定値" := Catalog.isChain r l
+reading_phrase mkAppWords (f a : Catalog.Node) : "{f}を{a}に適用した論理構造（論理の定数なら、その構造）" := Catalog.mkApp f a
 
 end Flowtract.Words

@@ -321,6 +321,8 @@ reading_word idxOf_ {α : Type u} [BEq α] (a : α) (l : List α) : "{l}で最�
 reading_word stringToList (s : String) : "{s}の文字のリスト" := s.toList
 reading_word byteArraySize (b : ByteArray) : "{b}のバイト数" := b.size
 reading_word leanName : "Lean の名前" := Lean.Name
+reading_word containsFn {α : Type u} [BEq α] [LawfulBEq α] (l : List α) : "〔要素を受け取り、{l}に含まれるかどうかを返す関数〕" := l.contains
+reading_word containsFn_inst {α : Type u} [BEq α] (l : List α) : "〔要素を受け取り、{l}に等しいと判定される要素があるかどうかを返す関数（この型に定義された比較で）〕" := l.contains
 reading_word decidableEqOf (α : Type u) : "{α}の等しさの判定手続き" := DecidableEq α
 
 end Flowtract.Reading.Ja
