@@ -27,6 +27,12 @@ Lean 4 for requirements and proofs and Rust for the command line.
 > (what ran on which system is listed under [Current status](#current-status)).
 > What a successful verification means and does not mean is stated under
 > [Verifying](#verifying-a-final-table).
+> Since then the owner approved the basic design and the work of E3.5, E4, E4.5, E5-A
+> and E5-B (not the validity of what was written) and ordered phase E5-C1: readings of
+> formal propositions in Japanese as a product function, structured descriptions for
+> people, REQUIRED columns as premises of the proof goals, and saved verification
+> results. The implementer's work on E5-C1 is described under
+> [Current status](#current-status); **nothing of it is approved**.
 
 ## The problem
 
@@ -780,7 +786,8 @@ Available now:
   one Windows machine. The licence notices are `distribution/THIRD-PARTY-NOTICES.md`
   and `analyzer/THIRD-PARTY-NOTICES.md`; open points of redistribution are listed in
   docs/completion-plan.md (chapter 6, E45-8). The first development build, `v0.1.0-dev.1`,
-  is a pre-release; no new binaries are distributed until the licence questions are
+  was a pre-release; both published development builds were turned back into drafts on
+  2026-12-17, and no new binaries are distributed until the licence questions are
   settled (owner decision 2026-12-17).
 - A **formal semantics of the statements that write a table** (`CREATE OR REPLACE TABLE
   … AS`, `INSERT … SELECT`, `MERGE` by key) and theorems that they agree with the update
@@ -806,6 +813,65 @@ Available now:
   in place, a requirement that reads a file while it is compiled, a proof file that
   replaces compiled files while it is built or starts a program that keeps swapping
   one) end with a code other than 0 in `scripts/check_verify.py`.
+- **Phase E5-C1** (ordered by the owner on 2026-12-17; implemented by AI; **nothing of
+  it is approved by the owner, and whether it is complete and whether a review passed
+  are the owner's judgements**). The state described is commit `c1ea670`; the account
+  is docs/completion-plan.md §3.19 to §3.21, the reviews docs/formal-review.md (R24 to
+  R34; a review is neither a mathematical guarantee nor an approval), the open owner
+  items its chapter 6 (C1-1 to C1-9). E5-C2 and later phases are not started.
+  - *REQUIRED columns.* That a column of a declared input table with the mode REQUIRED
+    holds no NULL is now a premise of every proof goal, added by Flowtract (the author
+    writes nothing twice), and the data of a counterexample must satisfy the same
+    definition. The report lists those columns as premises to confirm outside.
+    Constraints BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY) are never premises.
+    The formats of `verify`, of the work package and of `check` are now `/3`
+    (`flowtract-verify-output/3`, `flowtract-work-package/3`,
+    `flowtract-check-output/3`; `flowtract-translate-output` stays `/2`): a `/2` report
+    said "proved" also about inputs with NULL in such a column.
+  - *Readings of formal propositions in words.* The catalog shows a Japanese reading of a
+    proposition only when the displayed text reads back, from the text and the grammar
+    alone, to exactly one logical structure (theorems of the specification) and the term
+    rebuilt from that structure equals the proposition (checked on every run by program
+    code); otherwise the original Lean is shown. That the Japanese wording is right and
+    that a reader understands it are not guaranteed (docs/readback-design.md). New
+    requirement REQ-49 (33 requirements now; its wording is the implementer's).
+    Whether a reading can be made never changes a verification result.
+  - *Structured descriptions.* The texts shown to people (overview, purposes, requirement
+    and condition texts, scenes of use per condition) have typed roles in Lean. The
+    verifier does not read them, and they never change a verdict or an exit code.
+    `flowtract docs` now reads requirement systems written as `Spec.System`.
+  - *Saved verification results.* `flowtract verify --save-result <dir>` writes one
+    deterministic document per target (`flowtract-saved-result/2`): the results, what
+    to confirm outside, the conditions without a proposition, counterexamples, the
+    compiled SQL of the dependency closure and its dependencies, the copied source
+    files and nine identifications — no time, no path of the machine. It may contain
+    confidential SQL; whether to commit or publish it is the user's choice.
+    `flowtract docs --results <dir>` takes such documents into the catalog data without
+    compiling or proving, and marks each as corresponding to the present object, as
+    needing re-verification, or as not confirmable. A saved result is never a ground for
+    a new `verify`, and correspondence does not show that it is correct or that
+    Flowtract wrote it. The page does not show saved results yet. See
+    `docs/verify-guide.md` §6.1.
+  - *Smaller changes.* Refusals of the build area say which path, why and what to do;
+    the build embeds only the pinned analyzer module; Windows release builds link
+    reproducibly; `flowtract docs` now finds the compiled modules of required packages
+    without `lake env` (a defect that was also in the published development builds).
+  - *Distribution and licences.* A study of how to distribute the Lean package
+    (docs/distribution-study.md; a proposal, not done) and of the licences of the
+    published archives (docs/licence-study.md; not legal advice). Missing notices were
+    found and added for future archives; the two published development builds were
+    turned back into drafts; no new binary is published.
+  - *Run where (finite runs, not proofs).* At `c1ea670` on one Windows x86_64 machine:
+    the build, the commit and the phase checks of the specification (33 requirements,
+    274 conditions, 236 with formal propositions), `cargo test`, `check_read.py`,
+    `check_translate.py`, five sections of `check_verify.py` and
+    `check_saved_results.py` passed; at `acad4de` the whole of `check_verify.py` and
+    `check_counterexample.py` passed on the same machine; on `52874bf` "Product checks"
+    and the catalog workflow succeeded on GitHub Actions. Not run at `c1ea670`: Linux,
+    macOS, a three-system run on GitHub.
+  - *Prototype page.* A new prototype of the screens (`prototype/viewer-e5c1`), to be
+    published under a separate path beside the catalog and the earlier prototype, is
+    not part of `c1ea670`; it is not the production catalog.
 - **Phases E4.5, E5-A and E5-B** (ordered by the owner on 2026-12-15, after the owner
   approved the basic design and the work of E3.5 and E4 — not the validity of what was
   written; implemented by AI; **the validity of what was written is not approved by the
@@ -829,7 +895,7 @@ Available now:
     column declared REQUIRED is not confirmed; INT64 values are written as decimal
     strings with their types. Reports show common and individual assumptions apart.
     Four output formats are now `/2` (`flowtract-verify-output`,
-    `flowtract-work-package`, `flowtract-translate-output`, `flowtract-check-output`).
+    `flowtract-work-package`, `flowtract-translate-output`, `flowtract-check-output`; since E5-C1 three of them are `/3`, above).
     The semantics of rows a WHERE filter drops is unchanged: no guarantee was found in
     the official documents that would allow narrowing it. Release tooling and the
     workflow `release.yml` exist; nothing is published yet.
@@ -934,8 +1000,9 @@ Available now:
 
 Not implemented:
 
-- Verification results in the viewer: only a design and a prototype exist (phase E5-B,
-  above); `flowtract docs` shows no verification result (phase E5-C2, planned only). The
+- Verification results in the viewer: only a design and prototypes exist (phases E5-B
+  and E5-C1, above); `flowtract docs --results` takes saved results into the catalog
+  data, but the page shows no verification result (phase E5-C2, planned only). The
   work interface for external AI
   beyond the minimum (`describe`, the tasks of `instruct` other than `prove`; E6). A
   search for counterexamples (not planned: candidates are written outside Flowtract).
@@ -950,7 +1017,8 @@ Not implemented:
 - Distribution for Windows, macOS and Linux (a product requirement, REQ-48): the owner
   decided the form on 2026-12-15 (development builds on GitHub Releases; package
   managers later); the first development build, the pre-release `v0.1.0-dev.1`, was
-  published on 2026-12-16, and the archives are not code-signed
+  published on 2026-12-16 and turned back into a draft, with `v0.1.0-dev.2`, on
+  2026-12-17 (missing third-party notices), and the archives are not code-signed
   ([Installation and a first run](#installation-and-a-first-run)); no operating system
   is claimed as confirmed. The officially supported systems are, by the owner's decision of
   2026-12-15, Windows x86_64, Linux x86_64 and macOS arm64. macOS x86_64 (Intel Mac) is
@@ -1503,6 +1571,18 @@ also through an external package). The generated goals file is a convenience for
 writing proofs and is never an input of the judgement: a proof written for an older or
 edited file is reported as not proved. You may keep the generated file in Git for
 review. Nothing is carried over from an earlier run.
+
+**REQUIRED columns.** A column of a declared input table whose mode is REQUIRED, and
+that the value model keeps, holds no NULL in every input a goal speaks about: Flowtract
+adds this premise to every goal, and the data of a counterexample must satisfy it too.
+That the real table has that mode is listed in the report as a premise to confirm
+outside. (Since phase E5-C1; the formats are `/3`.)
+
+**Saving the result.** With `--save-result <dir>`, `verify` also writes a deterministic
+document of the result (`flowtract-saved-result/2`) for review in Git, outside the Lean
+project; `flowtract docs --results <dir>` compares it with the present object. It never
+changes the verdict or the exit code and is never a ground for a later `verify`
+(`docs/verify-guide.md` §6.1).
 
 **Normal execution.** To every requirement system that has at least one proposition
 Flowtract adds one of its own, with the reserved identifier
