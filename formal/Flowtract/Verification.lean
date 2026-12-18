@@ -2915,8 +2915,6 @@ theorem unmatched_evidence_rejected (c : Checkers) (g : Request → Bool) (hg : 
 theorem duplicate_keys_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
     (r : Request) (hd : ¬ (r.spec.propositions.map PropSpec.key).Nodup) : g r ≠ true :=
   fun hp => hd (hg r hp).wellFormed.1
-/-- 題名: （検証の判定が健全なら）仕様の命題に、反証または前提の矛盾と判定された証拠があれば、検証は成立しない -/
-
 /-- 題名: （判定が健全なら）ある命題に「反証」または「前提が矛盾」と判定された証拠があれば、その依頼の検証は成立しない -/
 theorem conflicting_evidence_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
     (r : Request) (p : PropSpec) (hp : p ∈ r.spec.propositions) (e : ProofEvidence)
