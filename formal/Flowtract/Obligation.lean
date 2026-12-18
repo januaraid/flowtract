@@ -79,7 +79,9 @@ def AssumptionDef.declared (d : AssumptionDef) : List String := d.tables ++ d.ab
 def AssumptionDef.holds (d : AssumptionDef) (db : Database) : Prop :=
   (∀ n ∈ d.absent, db n = none) ∧ d.pred (restrictTo db d.tables)
 
-/-- **前提の成否は、その前提が宣言したテーブルの内容だけで決まる。** 二つの入力データベースで、前提が宣言したテーブル（内容を読むテーブルと、存在しないと述べるテーブル）の状態がどれも同じなら、ほかのテーブルの内容がどう違っていても、前提は一方で成り立つとき、かつそのときに限り、他方でも成り立つ。モデルで定義できるどの前提についても成り立ち、前提を書く人の宣言や確認には依らない: 条件に渡されるのが、宣言したテーブルだけを残した見え方だからである。
+/-- 題名: 前提が宣言したテーブルの状態が同じ二つの入力では、前提は一方で成り立つとき、かつそのときに限り他方でも成り立つ
+
+**前提の成否は、その前提が宣言したテーブルの内容だけで決まる。** 二つの入力データベースで、前提が宣言したテーブル（内容を読むテーブルと、存在しないと述べるテーブル）の状態がどれも同じなら、ほかのテーブルの内容がどう違っていても、前提は一方で成り立つとき、かつそのときに限り、他方でも成り立つ。モデルで定義できるどの前提についても成り立ち、前提を書く人の宣言や確認には依らない: 条件に渡されるのが、宣言したテーブルだけを残した見え方だからである。
 
 変数:
 * `d` — 前提の定義。例: 対象が `orders` の「`customer_id` は NULL でない」
@@ -267,7 +269,9 @@ def Goal.denote (E : Elab) (g : Goal) : Prop :=
       versionSem E g.impl g.target = some sem ∧
       TotalSuccess sem ⟨asDenote E g.assumptions, rd.post, true⟩
 
-/-- **前提の集合が満たされるかどうかは、それらの前提が宣言したテーブルの内容だけで決まる。** 二つの入力データベースで、集合のどの前提についても、その前提が宣言したテーブルの状態が同じなら、前提の集合は一方で満たされるとき、かつそのときに限り、他方でも満たされる。証明目標が入力に課す条件（`Goal.denote` の中の前提の部分）は、この形の条件である。
+/-- 題名: 各前提が宣言したテーブルの状態が同じ二つの入力では、前提の集合は一方で満たされるとき、かつそのときに限り他方でも満たされる
+
+**前提の集合が満たされるかどうかは、それらの前提が宣言したテーブルの内容だけで決まる。** 二つの入力データベースで、集合のどの前提についても、その前提が宣言したテーブルの状態が同じなら、前提の集合は一方で満たされるとき、かつそのときに限り、他方でも満たされる。証明目標が入力に課す条件（`Goal.denote` の中の前提の部分）は、この形の条件である。
 
 変数:
 * `E` — 信頼される翻訳。例: 前提の識別子を「`customer_id` は NULL でない」に対応づける翻訳
@@ -337,7 +341,9 @@ theorem asDenote_any_prestate (E : Elab) (as : AssumptionSet) (target : String)
 theorem asDenote_mono {E : Elab} {a b : AssumptionSet} (h : ∀ x ∈ a, x ∈ b) {db : Database}
     (hb : asDenote E b db) : asDenote E a db := fun x hx => hb x (h x hx)
 
-/-- More assumptions keep a goal true (the template is antitone in admissibility). -/
+/-- 題名: 成り立つ証明目標の前提を、それを含む前提の集合に広げても、目標は成り立つ
+
+More assumptions keep a goal true (the template is antitone in admissibility). -/
 theorem denote_weaken (E : Elab) (g : Goal) (b : AssumptionSet) (h : ∀ x ∈ g.assumptions, x ∈ b)
     (hg : g.denote E) : ({ g with assumptions := b } : Goal).denote E := by
   unfold Goal.denote at hg ⊢

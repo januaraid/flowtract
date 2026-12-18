@@ -14,7 +14,9 @@ namespace Flowtract
 
 /-! ## Provenance of evidence -/
 
-/-- A request carrying evidence produced with other tool versions is rejected (not
+/-- 題名: 健全な検証の判定では、別のツールの版で作った証拠を一件でも含む依頼は成立しない
+
+A request carrying evidence produced with other tool versions is rejected (not
 silently ignored).
 
 変数:
@@ -29,7 +31,9 @@ theorem stale_tools_rejected (c : Checkers) (g : Request → Bool) (hg : VerifyS
   have := (hg r hp).bindings e he
   exact h (by rw [this]; rfl)
 
-/-- A request carrying evidence produced against another specification text is rejected:
+/-- 題名: 健全な検証の判定では、別の仕様の本文に対して作った証拠を一件でも含む依頼は成立しない
+
+A request carrying evidence produced against another specification text is rejected:
 evidence for another specification is never accepted unchecked.
 
 変数:
@@ -44,7 +48,9 @@ theorem stale_spec_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySo
   have := (hg r hp).bindings e he
   exact h (by rw [this]; rfl)
 
-/-- For every required proposition some evidence declares exactly the generated goal
+/-- 題名: 健全な検証の判定で成立した依頼では、どの命題にも、今回の来歴を持ち今回生成した証明目標を申告し、明示された前提だけを使う証拠がある
+
+For every required proposition some evidence declares exactly the generated goal
 **and** carries the provenance of this run: the prover chooses neither.
 
 変数:
@@ -65,7 +71,9 @@ theorem proved_evidence_bound (c : Checkers) (g : Request → Bool) (hg : Verify
   obtain ⟨used, hgoal, hsub⟩ := proved_goal_generated c hpr
   exact ⟨e, he, hv.bindings e he, used, hgoal, hsub⟩
 
-/-- Rewriting only the provenance of evidence cannot make a verification accept an unproved
+/-- 題名: 健全な検証の判定で成立した依頼では、どの命題にも、来歴の記録をどう書き換えても判定が証明済みのままの証拠がある
+
+Rewriting only the provenance of evidence cannot make a verification accept an unproved
 obligation: whatever the bindings say, acceptance implies that some evidence item passes
 the proof check for the generated goal. (Soundness never rests on the recorded binding;
 `verdict_ignores_binding`.) -/
@@ -78,7 +86,9 @@ theorem rebinding_cannot_forge (c : Checkers) (g : Request → Bool) (hg : Verif
 
 /-! ## Implementation version -/
 
-/-- A compiled artifact whose graph cannot be read is rejected.
+/-- 題名: 健全な検証の判定では、依存グラフを読めないコンパイル済み成果物を指す依頼は成立しない
+
+A compiled artifact whose graph cannot be read is rejected.
 
 変数:
 * `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
@@ -92,7 +102,9 @@ theorem missing_graph_rejected (c : Checkers) (g : Request → Bool) (hg : Verif
   rw [hn] at hgr
   cases hgr
 
-/-- A closure identity that the compiled graph does not yield for the
+/-- 題名: 健全な検証の判定では、依存グラフと依頼の順序から得られる依存閉包の識別が依頼の閉包と違えば成立しない
+
+A closure identity that the compiled graph does not yield for the
 given order is rejected.
 
 変数:
@@ -108,7 +120,9 @@ theorem closure_mismatch_rejected (c : Checkers) (g : Request → Bool) (hg : Ve
   obtain ⟨gr, _, hgr, _, _, hid, _⟩ := (hg r hp).version
   exact hmis gr hgr hid
 
-/-- If every evidence item for one proposition declares a goal about another implementation
+/-- 題名: 健全な検証の判定では、ある命題の証拠がどれも別の実装の版についての目標を申告していれば、依頼は成立しない
+
+If every evidence item for one proposition declares a goal about another implementation
 version, the verification rejects — whatever the evidence for the other propositions is: evidence for another implementation is never accepted,
 and a result of an earlier run is never carried over.
 
@@ -128,7 +142,9 @@ theorem stale_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c
 
 /-! ## The specification given as input -/
 
-/-- **A request whose specification is not what was read from the specification given as
+/-- 題名: 健全な検証の判定では、依頼の仕様が入力の仕様の本文から読み取った仕様と違えば成立しない
+
+**A request whose specification is not what was read from the specification given as
 input is rejected.** Whatever the request says the specification is — a proposition
 omitted, a proposition added, an assumption added, removed or changed, another list of
 conditions without a formal proposition — it is compared with what the trusted reader
@@ -147,7 +163,9 @@ theorem spec_difference_rejected (c : Checkers) (g : Request → Bool) (hg : Ver
   rw [hs] at this
   exact hne (Option.some.inj this).symm
 
-/-- A specification text that cannot be read for the target: rejected.
+/-- 題名: 健全な検証の判定では、対象について仕様の本文を読み取れない依頼は成立しない
+
+A specification text that cannot be read for the target: rejected.
 
 変数:
 * `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの

@@ -126,6 +126,7 @@ theorem eqNull_null (res : Res) (h : IEval env₀ [none] eqNull res) : res = .ok
           exact (Registry.apply_fn (s := cmpInt equalD) (vs := [none, none]) rfl rfl rfl rfl _ _).1 hap
         | refMissing hv => cases hv
 
+/-- 題名: （例）`c0 IS NULL` を `c0 = NULL` に変える誤った実行計画への変換は、意味を保存しない -/
 theorem badLower_unsound : ¬ LoweringSound badLowerQ (srcSem env₀) (irSem env₀) := by
   intro h
   have hl : badLowerQ qIsNull = some ⟨"t", eqNull, [.ref 0]⟩ := rfl

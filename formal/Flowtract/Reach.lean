@@ -120,6 +120,7 @@ structure Covers (deps : Digest → Option (List Digest)) (roots : List Digest)
   edges : ∀ x ∈ r, deps x.1 = some x.2
   closed : ∀ x ∈ r, ∀ y ∈ x.2, ∃ z ∈ r, z.1 = y
 
+/-- 題名: 依存の探索が結果を返したなら、それは出発点を含み、各項目の依存先が正しく、依存先について閉じた依存関係の全体である -/
 theorem reach_covers (deps : Digest → Option (List Digest)) (n : Nat) (roots : List Digest)
     (r : List (Digest × List Digest)) (h : reach deps n roots [] = some r) :
     Covers deps roots r := by
@@ -174,7 +175,9 @@ def reachImpl (deps : Digest → Option (List Digest)) (n : Nat) (work : List Di
     (acc : List (Digest × List Digest)) : Option (List (Digest × List Digest)) :=
   reachFast deps n work (Std.HashSet.ofList (acc.map (·.1))) acc.reverse
 
-/-- **The program that runs is the definition**: `reach` is compiled as `reachImpl`. -/
+/-- 題名: 実行される高速な依存の探索は、定義どおりの探索と等しい
+
+**The program that runs is the definition**: `reach` is compiled as `reachImpl`. -/
 @[csimp] theorem reach_eq_impl : @reach = @reachImpl := by
   funext deps n work acc
   rw [reachImpl, reachFast_eq, List.reverse_reverse]

@@ -176,9 +176,9 @@ readings name without words (one step), each once. -/
 def scope (x : Input) : List String :=
   let direct := (x.places.map (·.declaration)).eraseDups
   let used := direct.flatMap fun n =>
-    match x.decls.find? (·.name == n) with
-    | some { reading := some r, .. } => r.bare
-    | _ => []
+    match (x.decls.find? (·.name == n)).bind (·.reading) with
+    | some r => r.bare
+    | none => []
   (direct ++ used.filter (!direct.contains ·)).eraseDups
 
 /-- **The findings.** Per place, the issues of the declaration it names; then, for every
@@ -201,35 +201,54 @@ def findings (x : Input) : List Finding :=
     x.vocabulary.map (fun (d, m, _) => finding x.kept d none (.vocabulary m)) ++
     x.unusedPhrases.map fun d => finding x.kept d none .unusedPhrase
 
-/-- Counts for the review of the state of the vocabulary: of the distinct propositions under
-conditions (`propositions`), how many have a reading (`read`, extent not none), how many were
-read back in full (`full`), how many fell back to the original in a part or as a whole
-(`fallback`), how many still show a name that is `missing` (`withMissingNames`), how many have
-a title (`titled`).
+/-- Counts for the review of the state of the vocabulary, over a set of distinct declarations:
+how many there are (`propositions`), how many have a reading (`read`, extent not none), how
+many were read back in full (`full`), how many fell back to the original in a part or as a
+whole (`fallback`), how many still show a name that is `missing` (`withMissingNames`: a
+definition or field without words, or a variable named by Lean that is not a one-letter
+mathematical variable), how many show a definition or field without words
+(`withBareNames`: the measure the reading data's `bare` gives), how many have a title
+(`titled`).
 
-意味: 語彙の整備状況の件数。条件に挙がる形式命題（重なりを除く）について数える。 -/
-structure Summary where
+意味: 語彙の整備状況の件数。宣言（重なりを除く）の集合について数える。 -/
+structure Counts where
   propositions : Nat
   read : Nat
   full : Nat
   fallback : Nat
   withMissingNames : Nat
+  withBareNames : Nat
   titled : Nat
   deriving DecidableEq, Repr
 
-def summary (x : Input) : Summary :=
-  let ns := ((x.places.filter (·.condition != 0)).map (·.declaration)).eraseDups
+/-- The counts on two bases: the propositions that conditions name (`conditions`), and every
+declaration listed with a requirement — under a condition or as a supporting proposition
+(`listed`; the base of the counts of the E5-C1 report, "786 propositions"). Both count each
+declaration once, however many requirements or conditions name it.
+
+意味: 2 つの基準での件数。条件に挙がる命題（`conditions`）と、要件に挙がるすべての宣言（条件に属するものと
+補助のもの。`listed`）。どちらも、いくつの要件・条件に挙がっても 1 回と数える。 -/
+structure Summary where
+  conditions : Counts
+  listed : Counts
+  deriving DecidableEq, Repr
+
+def countsOf (x : Input) (ns : List String) : Counts :=
   let ds := ns.filterMap fun n => x.decls.find? (·.name == n)
   let ext (d : Decl) : String := (d.reading.map (·.extent)).getD "none"
-  let missingName (d : Decl) : Bool := (issuesOf d).any fun i =>
-    (match i with | .bareName _ | .unnamedVariable _ => true | _ => false) &&
-      (classify x.kept i).1 == .missing
+  let has (p : Issue → Bool) (d : Decl) : Bool := (issuesOf d).any fun i =>
+    p i && (classify x.kept i).1 == .missing
   { propositions := ns.length
     read := (ds.filter fun d => d.reading.isSome && ext d != "none").length
     full := (ds.filter fun d => ext d == "full").length
     fallback := (ds.filter fun d => d.reading.isSome && ext d != "full").length
-    withMissingNames := (ds.filter missingName).length
+    withMissingNames := (ds.filter (has fun | .bareName _ | .unnamedVariable _ => true | _ => false)).length
+    withBareNames := (ds.filter (has fun | .bareName _ => true | _ => false)).length
     titled := (ds.filter (·.title.isSome)).length }
+
+def summary (x : Input) : Summary :=
+  { conditions := countsOf x ((x.places.filter (·.condition != 0)).map (·.declaration)).eraseDups
+    listed := countsOf x (x.places.map (·.declaration)).eraseDups }
 
 /-! ## What is guaranteed about the list -/
 
@@ -326,10 +345,14 @@ def Place.text (p : Place) : String :=
 def text (x : Input) : String :=
   let fs := findings x
   let s := summary x
+  let line (base : String) (c : Counts) : String :=
+    s!"{base}: {c.propositions}、読み下しあり: {c.read}、すべて照合済み: {c.full}、" ++
+      s!"原文へのフォールバックあり: {c.fallback}、未整備の名前を含む: {c.withMissingNames}" ++
+      s!"（うち言葉の無い定義・項目を含む: {c.withBareNames}）、題名あり: {c.titled}"
   let head := [
     "読み下しの品質検査（検証の判定とは無関係。人が読めることを保証するものではない）",
-    s!"条件に挙がる形式命題: {s.propositions}、読み下しあり: {s.read}、すべて照合済み: {s.full}、" ++
-      s!"原文へのフォールバックあり: {s.fallback}、未整備の名前を含む: {s.withMissingNames}、題名あり: {s.titled}"]
+    line "条件に挙がる形式命題" s.conditions,
+    line "要件に挙がるすべての命題（条件に属するものと補助のもの）" s.listed]
   let byClass := [Class.missing, .failure, .metadata, .kept].flatMap fun c =>
     let xs := fs.filter (·.cls == c)
     if xs.isEmpty then [] else
@@ -360,10 +383,13 @@ def json (x : Input) : String :=
     "{\"declaration\":" ++ jstr f.declaration ++ ",\"place\":" ++ placeJson f.place ++
       ",\"issue\":" ++ jstr f.issue.key ++ ",\"subject\":" ++ jstr f.issue.subject ++
       ",\"class\":" ++ jstr f.cls.key ++ ",\"reason\":" ++ jstr f.reason ++ "}"
-  "{\"format\":\"flowtract-quality-1\",\"summary\":{\"propositions\":" ++ toString s.propositions ++
-    ",\"read\":" ++ toString s.read ++ ",\"full\":" ++ toString s.full ++
-    ",\"fallback\":" ++ toString s.fallback ++ ",\"withMissingNames\":" ++ toString s.withMissingNames ++
-    ",\"titled\":" ++ toString s.titled ++ "},\"findings\":[" ++ ",".intercalate fs ++ "]}"
+  let counts (c : Counts) : String :=
+    "{\"propositions\":" ++ toString c.propositions ++ ",\"read\":" ++ toString c.read ++
+      ",\"full\":" ++ toString c.full ++ ",\"fallback\":" ++ toString c.fallback ++
+      ",\"withMissingNames\":" ++ toString c.withMissingNames ++
+      ",\"withBareNames\":" ++ toString c.withBareNames ++ ",\"titled\":" ++ toString c.titled ++ "}"
+  "{\"format\":\"flowtract-quality-1\",\"summary\":{\"conditions\":" ++ counts s.conditions ++
+    ",\"listed\":" ++ counts s.listed ++ "},\"findings\":[" ++ ",".intercalate fs ++ "]}"
 
 -- Short mathematical names are kept; words are not.
 #guard mathLike "x" && mathLike "m₁" && mathLike "t'" && mathLike "x2" && mathLike "α"

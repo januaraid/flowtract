@@ -256,6 +256,7 @@ def kernelChecked : Observation → Bool
   | .proof sm ok _ _ _ => sm && ok
   | _ => false
 
+/-- 題名: 判定が証明済みになるのは、目標が一致し再検査と監査を通り、明示された前提だけを使い、その充足が確認済みで、使った前提の矛盾が示されていない証明のとき、かつそのときに限る -/
 theorem classify_proved_iff (o : Observation) :
     classify o = .proved ↔
       ∃ uS, o = .proof true true true .witnessed uS ∧ uS ≠ .contradictory := by
@@ -452,7 +453,9 @@ theorem classify_proved_statedSat (o : Observation) (h : classify o = .proved) :
   obtain ⟨uS, rfl, _⟩ := (classify_proved_iff o).1 h
   rfl
 
-/-- 変数:
+/-- 題名: 判定が条件付きになるのは、目標が一致し再検査と監査を通り、明示されていない前提を使い、明示された前提の充足が確認済みで、使った前提の検査結果がある証明のとき、かつそのときに限る
+
+変数:
 * `o` — 証拠一件について検査器が確かめた事実。例: 「証明であり、明示されていない仮定を使っている」という事実
 * `uS` — 証明が使った仮定が同時に成り立ちうるかの検査結果。例: 「確認済み」 -/
 theorem classify_conditional_iff (o : Observation) :
@@ -571,7 +574,9 @@ theorem mismatch_or_audit_failure_error (ok w : Bool) (aS uS : SatResult) :
     classify (.proof false ok w aS uS) = .error ∧ classify (.proof true false w aS uS) = .error := by
   constructor <;> simp [classify]
 
-/-- An assumption that the specification does not state never yields PROVED.
+/-- 題名: 明示されていない前提を使う証明の判定は、証明済みにならない
+
+An assumption that the specification does not state never yields PROVED.
 
 変数:
 * `sm` — 証明の文が要件の文と一致するかどうか。例: 一致していれば真

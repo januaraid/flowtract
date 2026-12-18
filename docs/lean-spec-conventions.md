@@ -289,6 +289,6 @@ theorem established_goals …
 | `readback-failed`、`fallback`、`unresolved` | `failure`（原文へのフォールバック、参照できない名前） |
 | `no-such-variable`、`vocabulary`、`unused-phrase` | `metadata`（表示用メタデータの問題） |
 
-各指摘は、要件・条件の位置・宣言の名前・該当箇所（名前、場所）を持つ。外部の AI は `missing` と `metadata` を順に直せばよい。`kept` の根拠は上の 2 つだけである（`Flowtract.Reading.Quality.kept_grounds`）。
+件数（`summary`）は 2 つの基準で示す: 条件に挙がる命題（`conditions`）と、要件に挙がるすべての命題（条件に属さない補助の命題を含む。`listed`）。どちらも重なりを除いて数える。各指摘は、要件・条件の位置・宣言の名前・該当箇所（名前、場所）を持つ。外部の AI は `missing` と `metadata` を順に直せばよい。`kept` の根拠は上の 2 つだけである（`Flowtract.Reading.Quality.kept_grounds`）。
 
 この検査は**データパイプラインの検証とは独立**である。`verify` はこれを読まず、題名や語彙の不足で検証が不成立になることはない。逆に、指摘が 0 件でも、人が読み下しを理解できることは保証しない。題名や言葉が正しいかは、人が判断する。

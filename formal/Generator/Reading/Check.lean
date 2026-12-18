@@ -1,5 +1,6 @@
 import Generator.Reading.Front
 import Generator.Reading.Back
+import Generator.Reading.Export
 import Generator.Pretty
 
 /-!
@@ -12,7 +13,8 @@ import Generator.Pretty
    text is a theorem, `understand_unique`);
 2. that logic — not the one the front end made — and the dictionary are turned into a term
    (`Generator.Reading.proposition`);
-3. the term is compared with the proposition (`differs`).
+3. the term is compared with the proposition, by the check of the specification
+   (`Flowtract.Reading.check`, run by `compare`; its soundness is `Flowtract.Reading.check_sound`).
 
 If a step fails, the reading is written once more with more detail: the arguments nobody
 writes, brackets around every part, the Lean names, no phrases, and last the part that
@@ -41,96 +43,11 @@ open Flowtract.Reading (Txt Logic Blocks Grammar Index)
 
 namespace Generator.Readings
 
-/-! ## The comparison -/
+/-! ## The comparison
 
-structure Compare where
-  leaves : Std.HashMap MVarId String
-  proofs : Std.HashSet MVarId
-  /-- What the printer wrote for the parts of the proposition in Lean's notation. -/
-  printed : Std.HashMap Pos (String × String)
-
-abbrev C := ReaderT Compare MetaM
-
-partial def unannotated : Expr → Expr
-  | .mdata _ e => unannotated e
-  | e => e
-
-def sameLevels (a b : List Level) : Bool :=
-  a.length == b.length && (a.zip b).all fun (x, y) => x.isEquiv y
-
-/-- Nothing that is open in either term is filled in by the comparison. -/
-def hiddenSame (a b : Expr) : MetaM Bool := do
-  if stripM a == stripM b then return true
-  withNewMCtxDepth do withReducibleAndInstances (isDefEq a b)
-
-/-- Whether the matching functions `f` and `g`, with their hidden arguments, are the same
-function of the values looked at and the branches: Lean finds them equal by unfolding. -/
-def sameMatcher (f g : Expr) : MetaM Bool :=
-  withNewMCtxDepth do withDefault (isDefEq f g)
-
-/-- The place of the first difference between the proposition `a` and the term `b` made from
-the text, or nothing. -/
-partial def differs (a b : Expr) (pos : Pos) : C (Option Pos) := do
-  let a := unannotated a
-  let b := unannotated b
-  if let .mvar m := b.getAppFn then
-    let m ← getDelayedMVarRoot m
-    let ctx ← read
-    if let some s := ctx.leaves[m]? then
-      return if (ctx.printed[pos]?).any (·.1 == s) then none else some pos
-    if ctx.proofs.contains m then
-      let ok ← (do
-        if !(← isProof a) then return false
-        withNewMCtxDepth do isDefEq (← inferType a) (← inferType b))
-      return if ok then none else some pos
-    return some pos
-  match a, b with
-  | .forallE n t x _, .forallE _ t' x' _ | .lam n t x _, .lam _ t' x' _ =>
-    if let some p ← differs t t' (pos.push 0) then
-      if !(← hiddenSame t t') || (← hasLeaf t') then return some p
-    withLocalDeclD n t fun fv => differs (x.instantiate1 fv) (x'.instantiate1 fv) (pos.push 1)
-  | .letE n t v x _, .letE _ t' v' x' _ =>
-    if !(← hiddenSame t t') then return some (pos.push 0)
-    if let some p ← differs v v' (pos.push 1) then return some p
-    withLetDecl n t v fun fv => differs (x.instantiate1 fv) (x'.instantiate1 fv) (pos.push 2)
-  | .app .., .app .. | .const .., .const .. =>
-    let f := unannotated a.getAppFn
-    let f' := unannotated b.getAppFn
-    let as := a.getAppArgs
-    let bs := b.getAppArgs
-    match f, f' with
-    | .const c us, .const c' us' =>
-      if c != c' then
-        let some m ← matcherOf c | return some pos
-        let some m' ← matcherOf c' | return some pos
-        let n := m.discrs + m.alts
-        if m.discrs != m'.discrs || as.size != m.params + 1 + n || bs.size != m'.params + 1 + n then return some pos
-        if !(← sameMatcher (mkAppN f (as.extract 0 (m.params + 1))) (mkAppN f' (bs.extract 0 (m'.params + 1)))) then
-          return some pos
-        for i in [0:n] do
-          if let some q ← differs as[m.params + 1 + i]! bs[m'.params + 1 + i]! (pos.push (m.params + 2 + i)) then return some q
-        return none
-      if as.size != bs.size then return some pos
-      if !sameLevels us us' then return some pos
-    | _, _ =>
-      if as.size != bs.size then return some pos
-      if let some p ← differs f f' (pos.push 0) then return some p
-    let info ← getFunInfoNArgs f as.size
-    for i in [0:as.size] do
-      let p := pos.push (i + 1)
-      if (info.paramInfo[i]?).all (·.isExplicit) then
-        if let some q ← differs as[i]! bs[i]! p then return some q
-      else if !(← hiddenSame as[i]! bs[i]!) then return some pos
-    return none
-  | .sort u, .sort v => return if u.isEquiv v then none else some pos
-  | .lit x, .lit y => return if x == y then none else some pos
-  | .fvar x, .fvar y => return if x == y then none else some pos
-  | _, _ => return if a == b then none else some pos
-where
-  hasLeaf (e : Expr) : C Bool := do
-    for m in (← getMVars e) do
-      if (← read).leaves.contains (← getDelayedMVarRoot m) then return true
-    return false
+The comparison is `Flowtract.Reading.check`, a definition of the specification whose soundness
+is a theorem (`Flowtract.Reading.check_sound`, `written_eq`, `readback_sound`); it is run on the
+copies of the two terms by `compare` (`Generator/Reading/Export.lean`). -/
 
 /-! ## One reading -/
 
@@ -233,7 +150,7 @@ def roundTrip (cat : Catalog) (e : Expr) (blocks : Array ABlock) (st : State) : 
     if let some c := b.open_ then return (.open_ c, some l, text)
     -- a universe nothing decides is the lowest
     let t := (← instantiateMVars b.term).replaceLevel fun | .mvar _ => some .zero | _ => none
-    match ← (differs e t #[]).run { leaves := b.leaves, proofs := b.proofs, printed := st.leaves } with
+    match ← compare e t { leaves := b.leaves, proofs := b.proofs } st.leaves with
     | none => return (.ok, some l, text)
     | some p => return (.differs p, some l, text)
   catch ex =>

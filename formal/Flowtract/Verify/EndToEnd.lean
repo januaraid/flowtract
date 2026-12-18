@@ -75,7 +75,9 @@ def layout (T : Translation) : Layout := layoutOf (schemasAfter T.sources T.item
 
 /-! ## The statements of a delivered translation are faithful readings of the answers -/
 
-/-- **Every statement of a delivered translation is read, without loss, from the bytes of
+/-- 題名: 変換が渡されたなら、各ノードの文は今回の解析器の答えのバイト列を復号して読んだもので、無視してよい情報のほかは落としていない
+
+**Every statement of a delivered translation is read, without loss, from the bytes of
 the answer of this call.** If `step` delivered `T`, the descriptor set of the hand-over
 is readable as `ds`, and for every node `n` of `T` there are the answer `payload` the
 call was handed for the request `analyze:<node>` and its decoded message `m` such that
@@ -210,7 +212,9 @@ def FullRequired (schemas : List Schema.Table) (db : FullDb U) : Prop :=
     ∀ (i : Nat) (c : Schema.Column), i ∈ t.kept → t.columns[i]? = some c → c.mode = .required →
       ∃ d, r[i]? = some (Cell.v (some d))
 
-/-- **A full database that conforms to the declarations — columns, types and the mode
+/-- 題名: 変換が渡され、全列を持つデータベースが宣言（列・型・REQUIRED）に合い入力テーブルがすべて在るなら、その値のモデルはスキーマの前提を満たす
+
+**A full database that conforms to the declarations — columns, types and the mode
 REQUIRED of the columns the value model keeps — and has every declared input table gives a
 value model that satisfies the schema premises of the goals.**
 
@@ -850,7 +854,9 @@ theorem holds_of_stated {L : ReqLib} {stated user : AssumptionSet} {as : List As
   obtain ⟨a, ha, hda⟩ := List.mem_map.1 this
   exact has a (hsub a ha) d hda
 
-/-- **What exit code 0 of a verification says about the run of the SQL as a whole.** Let
+/-- 題名: 終了コード 0 のとき、要件体系の前提をすべて満たす入力で、今回の SQL の実行は必ず成功し、成功の結果はどの事後条件も満たす（受理された事実が正しいという仮定のもとで）
+
+**What exit code 0 of a verification says about the run of the SQL as a whole.** Let
 the translation of the input be the one `Translate.step` delivered for the hand-over `si`
 of this run, let the verification end with exit code 0, and let the accepted facts be
 true (`hproof`, as in `verified_run`). Then, in every execution context, on every

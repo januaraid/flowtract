@@ -1284,7 +1284,9 @@ def read (c : Compiled) (i f : Option Compiled) : Reading :=
 
 /-! ## What the rule guarantees -/
 
-/-- 補助定理: 読み取り結果での種別が対応している種別なら、それは要素が宣言する種別そのもので
+/-- 題名: dbt のモデルの読み取り時の種別が対応している種別なら、それはモデルが宣言する種別そのものである
+
+補助定理: 読み取り結果での種別が対応している種別なら、それは要素が宣言する種別そのもので
 ある（必要なコンパイル結果が無いときの増分更新のモデルは「その他」なので、当たらない）。
 
 変数:
@@ -1300,7 +1302,9 @@ theorem nodeKind_supported (inc fr : Option Json) (e : Json)
     · simp [hc, hd, supportedNodeKind] at h
     · simp [hc, hd]
 
-/-- **Without the compile result of the incremental state, an incremental model is never
+/-- 題名: 増分の状態のコンパイル結果が無いとき、dbt の増分更新のモデルは、更新の宣言を持たない対応範囲外のノードとして読み取られる
+
+**Without the compile result of the incremental state, an incremental model is never
 read as a supported node.** It is carried as kind `other`, without a declaration of an
 update, and is not a supported node. A target whose closure contains it is unusable input
 (exit code 3: `Flowtract.Adapter.missing_result_unusable`), not unsupported.
@@ -1325,7 +1329,9 @@ theorem incremental_without_result_missing (map : List (String × String))
   refine ⟨hk, by simp [modelNode, hk], ?_⟩
   simp [RawNode.unsupported, modelNode, hk, supportedNodeKind]
 
-/-- **Without the compile result of the explicit full refresh, an incremental model whose
+/-- 題名: 全件更新のコンパイル結果が無いとき、作り直さないと宣言されていない dbt の増分更新のモデルは、増分の状態のものがあっても、更新の宣言を持たない対応範囲外のノードとして読み取られる
+
+**Without the compile result of the explicit full refresh, an incremental model whose
 full refresh is allowed is never read as a supported node.** The creation query is never
 used in place of the query of the full refresh.
 
@@ -1350,7 +1356,9 @@ theorem incremental_without_refresh_missing (map : List (String × String)) (inc
   refine ⟨hk, by simp [modelNode, hk], ?_⟩
   simp [RawNode.unsupported, modelNode, hk, supportedNodeKind]
 
-/-- **A table or view whose compiled code changes under the full-refresh flag, and a model
+/-- 題名: 全件更新のコンパイル結果との比較で本文が全件更新の指定に依存すると分かった dbt のモデルは、対応しているノードとして読み取られない
+
+**A table or view whose compiled code changes under the full-refresh flag, and a model
 declared never to be rebuilt whose compiled code under the flag is neither its creation
 nor its incremental code, are never read as supported.**
 
@@ -1377,7 +1385,9 @@ theorem flag_dependent_unsupported (map : List (String × String)) (inc fr : Opt
   simp only [modelNode, hs, ↓reduceIte, List.append_eq_nil_iff] at hdecl
   exact h hdecl.2
 
-/-- **Every node of the manifest is read, and what is read is what is written.** For each
+/-- 題名: dbt のマニフェストのどのモデルも、作成のクエリ・依存先・増分クエリ・全件更新のクエリ・更新の宣言を、それぞれのコンパイル結果に書かれたとおりに持つノードとして読み取られる
+
+**Every node of the manifest is read, and what is read is what is written.** For each
 entry of `nodes` of the creation compile result the reading has a node whose creation
 query is the entry's `compiled_code`, whose declared dependencies are its
 `depends_on.nodes`, and — if it is carried as an incremental node — whose incremental
@@ -1538,7 +1548,9 @@ theorem macro_replacement_warned (c : Compiled) (i f : Option Compiled) (m : Jso
   rw [hm]
   exact List.mem_append_left _ (List.mem_append_right _ hw)
 
-/-- **Every model whose SQL may depend on the full-refresh request of a run, without the
+/-- 題名: 全件更新のコンパイル結果が無いときのテーブル・ビューのモデルと、作り直さないと宣言された増分更新のモデルには、本文が全件更新の指定に依存しうることの警告が必ず付く
+
+**Every model whose SQL may depend on the full-refresh request of a run, without the
 model having a place for it, is named in a warning.**
 
 **本文が実行時の全件更新の指定に依存しても形式モデルがそれを表せないモデルは、必ず警告に挙がる。**
@@ -1587,7 +1599,9 @@ theorem flag_dependence_warned (c : Compiled) (i f : Option Compiled) (m : Json)
   rw [hm]
   exact List.mem_append_right _ hw
 
-/-- **Every entry of the other sections and every source of the manifest is read.**
+/-- 題名: dbt のマニフェストの補助の節の要素は名前と依存先を保った対応範囲外のノードとして、ソースは宣言されたソースとして、どれも読み取られる
+
+**Every entry of the other sections and every source of the manifest is read.**
 Together with `node_read`: no entry of the sections the rules read is dropped.
 
 **作成の状態のマニフェストの補助の節（`exposures`、`unit_tests` など）のどの要素についても、
@@ -1620,7 +1634,9 @@ theorem entries_read (c : Compiled) (i f : Option Compiled) (m : Json)
     rw [hm]
     exact List.mem_map.2 ⟨kv, hkv, rfl⟩
 
-/-- 補助定理: `--empty` を付けた・`compile` 以外のコマンドの・マニフェストと別の実行の・`argTable` の
+/-- 題名: dbt の実行記録が --empty を偽と記録していない・compile の実行でない・マニフェストと別の実行のもの・確かめる引数に受け付けない値を持つ、のいずれかなら、その検査は欠陥を挙げる
+
+補助定理: `--empty` を付けた・`compile` 以外のコマンドの・マニフェストと別の実行の・`argTable` の
 引数が受け付ける値でない `run_results.json` では、`run_results.json` の検査が必ず欠陥を挙げる
 （`run_unusable` の証明に使う）。
 
@@ -1666,7 +1682,9 @@ theorem runProblems_ne_nil (label : String) (wantFlag : Bool) (m rr : Json)
       exact h heq.2
     · cases hinv
 
-/-- **A compile result made with `--empty`, by another command than `compile`, whose
+/-- 題名: 作成の状態の dbt コンパイル結果が、--empty を偽と記録していない・compile の実行でない・別の実行の記録を持つ・SQL を変えうる引数を持つ、のいずれかなら、読み取りは使えないとされる
+
+**A compile result made with `--empty`, by another command than `compile`, whose
 `run_results.json` belongs to another invocation, or with an argument of `argTable` that
 has a value that is not accepted (`defer`, `favor_state`, no `introspect`, `sample`, a
 selection) makes the reading unusable.**
@@ -1699,7 +1717,9 @@ theorem run_unusable (c : Compiled) (i f : Option Compiled) (m rr : Json)
   simp only [malformed, compiledProblems, hm, hr, List.append_eq_nil_iff] at hnil
   exact runProblems_ne_nil c.label false m rr h hnil.1.1.2.1.2
 
-/-- 補助定理: 全件更新のコンパイル結果として確かめるとき、`args.full_refresh` が `true` でない
+/-- 題名: 全件更新のコンパイル結果として確かめる実行記録に、全件更新の指定が真と記録されていなければ、検査は欠陥を挙げる
+
+補助定理: 全件更新のコンパイル結果として確かめるとき、`args.full_refresh` が `true` でない
 `run_results.json` では、検査が必ず欠陥を挙げる（`wrong_role_unusable` の証明に使う）。
 
 変数:
@@ -1714,7 +1734,9 @@ theorem runProblems_flag (label : String) (m rr : Json)
   obtain ⟨⟨⟨-, hfl⟩, -⟩, -⟩ := hnil
   cases hfl
 
-/-- 補助定理: 作成の状態・増分の状態のコンパイル結果として確かめるとき、`args.full_refresh` が
+/-- 題名: 全件更新のもの以外として確かめる実行記録に、全件更新の指定が真と記録されていれば、検査は欠陥を挙げる
+
+補助定理: 作成の状態・増分の状態のコンパイル結果として確かめるとき、`args.full_refresh` が
 `true` の `run_results.json` では、検査が必ず欠陥を挙げる（`wrong_role_unusable` の証明に使う）。
 
 変数:
@@ -1730,7 +1752,9 @@ theorem runProblems_noflag (label : String) (m rr : Json)
   rw [h] at hfl
   cases hfl
 
-/-- **The same compile result given in two roles makes the reading unusable**, and so does
+/-- 題名: 作成の状態のものと同じ実行の dbt コンパイル結果をほかの役割で渡した読み取り、全件更新のものに指定が真と記録されていない・作成の状態のものに指定が真と記録された読み取りは、使えないとされる
+
+**The same compile result given in two roles makes the reading unusable**, and so does
 a compile result whose recorded full-refresh flag does not fit its role.
 
 **同じコンパイル結果を 2 つの役割で渡した読み取り、全件更新の指定の記録が役割に合わない

@@ -10,6 +10,13 @@
 # of compiled Dataform and dbt artifacts. That check runs neither Dataform nor dbt, uses
 # only the artifacts in the repository and opens no connection to BigQuery.
 #
+# Beside Flowtract's own specification and the sales sample, the page holds the fictional
+# review projects of scripts/review_projects.py: the shop fixture and variants of it, each
+# with a saved verification result committed in testdata/shop/review/results (written by
+# `flowtract verify --save-result` on a developer's machine). The workflow runs no `verify`
+# and no analyzer: `docs --results` compares each saved result with the present object, and
+# a saved result that no longer corresponds is shown as such.
+#
 # Publishing is off until the repository variable PUBLISH_CATALOG is set to "true"
 # (Settings > Secrets and variables > Actions > Variables) and Pages is set to the source
 # "GitHub Actions" (Settings > Pages). Until then the workflow only builds and checks.
@@ -23,9 +30,10 @@
 # generator, reader and settings (formal/: lakefile, toolchain, manifest, flowtract.toml,
 # every source, which the catalog also shows as text); the two sample projects (samples/);
 # the command line and the page's script and style sheet (crates/, Cargo.toml, Cargo.lock,
-# rust-toolchain.toml); the four scripts the steps call (scripts/check_no_local_paths.py,
-# scripts/check_no_compiler.py, scripts/check_read.py, scripts/check_catalog.py); the fixture that check_read.py and
-# `cargo test` read (testdata/shop/); this file. Nothing else of the repository is read:
+# rust-toolchain.toml); the six scripts the steps call (scripts/check_no_local_paths.py,
+# scripts/check_no_compiler.py, scripts/check_read.py, scripts/check_catalog.py, scripts/check_viewer.py,
+# scripts/review_projects.py); the fixture that check_read.py, `cargo test` and the review projects read
+# (testdata/shop/, with the saved results of testdata/shop/review/results); this file. Nothing else of the repository is read:
 # no step opens README.md, CLAUDE.md, docs/, research/, analyzer/ or the other workflows.
 # Markdown files are left out, because no step reads one, except the list of cases
 # testdata/shop/artifacts/ALTERED-CASES.md, which check_read.py reads as its expectations.
@@ -58,6 +66,8 @@ on:
       - "scripts/check_read.py"
       - "scripts/check_no_local_paths.py"
       - "scripts/check_no_compiler.py"
+      - "scripts/check_viewer.py"
+      - "scripts/review_projects.py"
       - "testdata/shop/**"
       - "prototype/viewer-e5/**"
       - "prototype/viewer-e5c1/**"
@@ -118,6 +128,8 @@ jobs:
           lake build
           lake build flowtract-model
           lake build flowtract-read
+          # docs --results compares saved results with the present object through the verifier
+          lake build flowtract-verify
 
       - name: Build the sample projects
         run: |
@@ -125,6 +137,7 @@ jobs:
           (cd samples/sales-baseline && lake build)
           # the fictional shop fixture, whose catalog the prototype of E5-C1 shows (its requirement system of mart.valid_orders)
           (cd testdata/shop/dataform/flowtract && lake build)
+          (cd testdata/shop/dbt/flowtract && lake build)
 
       - name: Build and test the command line (Rust)
         run: |
@@ -181,6 +194,9 @@ jobs:
           cp -r formal/.lake "$RUNNER_TEMP/baseline/formal/.lake"
           (cd "$RUNNER_TEMP/baseline/formal" && lake build)
 
+      - name: Make the fictional review projects (copies of the shop fixture)
+        run: python3 scripts/review_projects.py make out/review
+
       - name: Generate the catalog twice and check it
         run: |
           export LD_LIBRARY_PATH="$(cd formal && lean --print-prefix)/lib/lean${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -198,9 +214,16 @@ jobs:
             ./target/release/flowtract-dev catalog --requirements samples/sales --baseline samples/sales-baseline \
               --out "out/data$n/sales" --generator formal/.lake/build/bin/flowtract-model \
               --revision "$GITHUB_SHA" --baseline-revision "samples/sales-baseline@$GITHUB_SHA"
+            # The fictional data pipelines of the review page (scripts/review_projects.py): the shop fixture of Dataform
+            # and dbt and four variants, each with a saved verification result that `verify --save-result` wrote and that
+            # is committed in testdata/shop/review/results; `docs --results` compares each with the present object.
+            python3 scripts/review_projects.py docs out/review "out/data$n" ./target/release/flowtract-dev \
+              formal/.lake/build/bin/flowtract-model formal/.lake/build/bin/flowtract-verify --revision "$GITHUB_SHA"
             ./target/release/flowtract docs-site --catalogs "out/data$n" --out "out/page$n"
           done
           python3 scripts/check_catalog.py out/page1/flowtract-catalog.html out/data1 out/page2/flowtract-catalog.html
+          # the drawing of the page by its own script in the Chrome of the runner (every reading, every requirement page)
+          python3 scripts/check_viewer.py out/page1/flowtract-catalog.html out/data1
           mkdir site
           cp out/page1/flowtract-catalog.html site/index.html
           # The screen prototype of the viewer (E5-B), for the owner's review of the screens: a page of its own
@@ -218,6 +241,7 @@ jobs:
           # prototype are unchanged by it.
           mkdir -p out/e5c1
           cp -r out/data1/flowtract out/data1/sales out/e5c1/
+          # the prototype draws no verification result: the catalogs of the review projects are not given to it
           # the shop catalog is generated twice and the two compared (flowtract and sales are compared by check_catalog.py above)
           for n in 1 2; do
             ./target/release/flowtract-dev catalog --requirements testdata/shop/dataform/flowtract --out "out/e5c1-shop$n/shop" \
