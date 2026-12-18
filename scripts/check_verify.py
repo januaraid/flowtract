@@ -2814,7 +2814,18 @@ def check_named_paths(r, made):
         subprocess.run(["icacls", str(place / "guard" / "in"), "/inheritance:r", "/grant", f"{owner}:(OI)(CI)F"], capture_output=True)
         subprocess.run(["icacls", guard, "/inheritance:r", "/grant", "*S-1-5-18:(OI)(CI)F"], capture_output=True)
         try:
-            refused(place / "guard" / "in" / "compile.json", "namedPathAccessDenied", guard, "a directory above the path that this user may not look at")
+            # the premise of the case: this user really may not look into the directory (a runner whose user holds
+            # the right to bypass the access list, or an icacls that did not apply, would let the run go through,
+            # which is right and says nothing about the refusal)
+            try:
+                os.listdir(guard)
+                denied = False
+            except PermissionError:
+                denied = True
+            if denied:
+                refused(place / "guard" / "in" / "compile.json", "namedPathAccessDenied", guard, "a directory above the path that this user may not look at")
+            else:
+                print("  a directory above the path that this user may not look at: not checked here (this user can still list it after icacls)")
         finally:
             subprocess.run(["icacls", guard, "/reset"], capture_output=True)
             subprocess.run(["icacls", guard, "/reset", "/T"], capture_output=True)
