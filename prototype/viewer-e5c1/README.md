@@ -36,7 +36,9 @@ and aliases show their Lean name (an alias has none and shows the Lean expressio
 read (`unread`) show the Lean text and the generator's reason; a proposition whose reading is not shown (`extent`
 `none`) says so with the reason. Constants, variables and fields that keep their Lean name are set in the monospace
 face, so that they do not look like Japanese vocabulary (for a field: when the field's Lean name, the reference of
-its node, is listed in `bare`). Every field links to its declaration by that reference.
+its node, is listed in `bare`). Every field links to its declaration by that reference. A variable name the generator made from a Lean name to tell
+variables apart (`x2`, `p2`, …; neither the Lean name nor a word) is set in italics with an underline, and the help
+says what it is; its panel gives the Lean name.
 
 The text of readings, table cells and quoted lines keeps its spaces as given (`white-space: pre-wrap`). An alias marks
 every one of its occurrences. Opening the panel keeps the chosen term where it was (side column) or above the sheet
@@ -46,7 +48,7 @@ After the conditions, the propositions the requirement lists outside its conditi
 theorems, as the product catalog calls them) are in one block, closed at first, each with its reading drawn by the
 same code when it is opened; a proposition the catalog does not have is named as such. The author's attributes of
 the requirement and the catalog's description problems (in place: at the proposition, the variable explanation or
-the requirement they concern, and all of them on the project page with the catalog's diagnostics) are shown.
+the requirement or condition they concern, matched by the whole subject key, and all of them on the project page with the catalog's diagnostics) are shown.
 
 A condition with more than two propositions first lists them; each proposition is then a block that opens and closes
 (the first open, "すべて開く" opens all). A closed block still holds its whole reading. General explanations are in one place, "このページについて".

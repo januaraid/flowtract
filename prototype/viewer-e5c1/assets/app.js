@@ -105,11 +105,16 @@
 
   /* Problems of the author's description (catalog.json descriptionProblems): shown where the item is shown. They
    * concern the display only, never a proof. `about` narrows them to one variable or part when given. */
-  function problemsOf(P, name, about) {
-    var xs = (P.cat.descriptionProblems || []).filter(function (d) { return (d.subject || []).indexOf(name) >= 0 && (about == null || d.about == null || d.about === about); });
+  function problemsOf(P, key, about) {
+    // `key` is the whole subject: [name] for a declaration, [group, target, id] for a requirement and that with the
+    // condition's number for a condition; nothing is matched by a part of it
+    var xs = (P.cat.descriptionProblems || []).filter(function (d) {
+      var sj = d.subject || [];
+      return sj.length === key.length && sj.every(function (x, i) { return x === key[i]; }) && (about === undefined || d.about == null || d.about === about);
+    });
     if (!xs.length) return null;
     return h('div', { class: 'dprob' }, h('p', null, '説明の書き方の問題（表示の品質の問題で、命題や証明の成否とは関係が無い）'),
-      h('ul', null, xs.map(function (d) { return h('li', null, h('span', { lang: 'en', class: 'diag' }, d.text || d.fault)); })));
+      h('ul', null, xs.map(function (d) { return h('li', null, d.about != null && about === undefined ? h('span', { class: 'meta' }, '（' + d.about + '）') : null, h('span', { lang: 'en', class: 'diag' }, d.text || d.fault)); })));
   }
 
   /* ---------- words of the page ---------- */
@@ -163,8 +168,10 @@
   };
   Panel.prototype.hide = function () {
     if (this.el.hasAttribute('hidden')) return;
-    this.el.setAttribute('hidden', 'hidden'); document.body.classList.remove('with-panel');
     var o = this.opener; this.stack = []; this.opener = null;
+    var y0 = o && document.contains(o) ? o.getBoundingClientRect().top : null;
+    this.el.setAttribute('hidden', 'hidden'); document.body.classList.remove('with-panel');
+    if (y0 != null) { var dy = o.getBoundingClientRect().top - y0; if (Math.abs(dy) > 1) window.scrollBy(0, dy); }
     if (o && document.contains(o) && o.focus) o.focus({ preventScroll: true });
   };
   Panel.prototype.isOpen = function () { return !this.el.hasAttribute('hidden'); };
@@ -233,7 +240,7 @@
     }
     if (t.decl && t.decl.about && n[1]) {
       var v = (t.decl.about.vars || []).filter(function (x) { return x[0] === n[1]; })[0];
-      if (v) body.push(h('h3', null, '著者が書いた変数の説明'), h('dl', { class: 'kv' }, h('dt', null, '意味'), h('dd', null, v[1] || none()), h('dt', null, '例'), h('dd', null, v[2] || none())), problemsOf(P, t.decl.name, n[1]));
+      if (v) body.push(h('h3', null, '著者が書いた変数の説明'), h('dl', { class: 'kv' }, h('dt', null, '意味'), h('dd', null, v[1] || none()), h('dt', null, '例'), h('dd', null, v[2] || none())), problemsOf(P, [t.decl.name], n[1]));
     }
     body.push(h('p', { class: 'meta' }, '人向けの名前の付け違いは、読み戻しの照合では見つからない。Lean での名前と型で確かめる。'));
     return { title: n[0], body: body };
@@ -296,7 +303,12 @@
     if (nd[1] === 'const' || nd[1] === 'lean') cls += ' code';
     // a name that stays in Lean's form because it has no words (`bare`) is set like code, so that it is not read as a word
     if (nd[1] === 'field' && bareSet(R).has(nd[3] || '')) cls += ' code';
-    if ((nd[1] === 'var' || nd[1] === 'name') && R.names && R.names[nd[3]] && R.names[nd[3]][0] === R.names[nd[3]][1]) cls += ' code';
+    if ((nd[1] === 'var' || nd[1] === 'name') && R.names && R.names[nd[3]]) {
+      var nm = R.names[nd[3]];
+      if (nm[0] === nm[1]) cls += ' code';
+      // a name the generator made from a Lean name (an ASCII name that is not the Lean name): neither a Lean name nor a word
+      else if (nm[1] && /^[A-Za-z_][A-Za-z0-9_']*$/.test(nm[0])) cls += ' made';
+    }
     var e = h('span', { class: cls, 'data-n': String(s[1]) }, s[0]);
     if (nd[2] !== '') e.setAttribute('data-p', nd[2]);
     // a part of the line that names an alias: it is marked only when the part pointed at lies inside the alias
@@ -664,7 +676,7 @@
       P.index.has(name) ? h('button', { type: 'button', class: 'tl code', onclick: function (ev) { panel.open(P, { k: 'decl', name: name }, ev.currentTarget, false); } }, name) : h('code', null, name),
       prop ? h('span', { class: 'meta' }, '　' + prop.id + '・' + (PROPKIND[prop.kind] || prop.kind)) : null);
     root.appendChild(head);
-    add(root, problemsOf(P, name, null));
+    add(root, problemsOf(P, [name]));
     var slot = h('div', { class: 'loading' }, h('p', { class: 'meta' }, '読み込み中…'));
     root.appendChild(slot);
     root.ready = Promise.all([declOf(P, name), readingOf(P, name)]).then(function (xs) {
@@ -699,7 +711,7 @@
     var vars = d.about && d.about.vars || [];
     if (vars.length) w.appendChild(h('div', null, h('h5', null, '著者が書いた変数の説明'), h('div', { class: 'scroll' }, h('table', { class: 'dt small' },
       h('tr', null, h('th', null, 'Lean での名前'), h('th', null, '意味'), h('th', null, '例')),
-      vars.map(function (v) { return h('tr', null, h('td', { class: 'code' }, v[0]), h('td', null, v[1] || none(), problemsOf(P, d.name, v[0])), h('td', null, v[2] || none())); })))));
+      vars.map(function (v) { return h('tr', null, h('td', { class: 'code' }, v[0]), h('td', null, v[1] || none(), problemsOf(P, [d.name], v[0])), h('td', null, v[2] || none())); })))));
     if (prop) w.appendChild(h('div', null, h('h5', null, '要件体系の命題'), h('dl', { class: 'kv' },
       h('dt', null, '識別子'), h('dd', null, h('code', null, prop.id)), h('dt', null, '種類'), h('dd', null, PROPKIND[prop.kind] || prop.kind),
       h('dt', null, '命題ごとの前提'), h('dd', null, prop.assumptions && prop.assumptions.length ? h('ul', null, prop.assumptions.map(function (a) { return h('li', null, h('code', null, typeof a === 'string' ? a : JSON.stringify(a))); })) : '無い'))));
@@ -722,10 +734,11 @@
       h('p', { class: 'crumb' }, link(route('p', P.id), null, P.cat.project.title || P.id), it.target ? ' / ' + (tgt && tgt.title ? tgt.title + '（' + it.target + '）' : it.target) : null, it.category ? ' / ' + it.category : null),
       h('h1', null, h('span', { class: 'rid' }, it.id), it.title),
       it.purpose ? h('p', { class: 'purpose' }, it.purpose) : null,
-      it.subject ? h('p', { class: 'meta' }, '対象: ', it.subject) : null, problemsOf(P, it.id, null));
+      it.subject ? h('p', { class: 'meta' }, '対象: ', it.subject) : null, problemsOf(P, [it.group, it.target, it.id]));
     it.parts.forEach(function (c, i) {
       var desc = c.description || [], sec = h('section', { class: 'cond', id: 'c' + (i + 1), tabindex: '-1' });
       sec.appendChild(h('h2', null, h('span', { class: 'cn' }, '条件 ' + (i + 1)), c.title));
+      add(sec, problemsOf(P, [it.group, it.target, it.id, String(i + 1)]));
       var summary = desc.filter(function (s) { return s.role === 'summary'; });
       if (desc.length) summary.forEach(function (s) { add(sec, h('div', { class: 'summary' }, blocks(s.blocks))); });
       else if (c.about) sec.appendChild(h('p', { class: 'summary pre' }, c.about));
@@ -820,6 +833,7 @@
       h('ul', null,
         h('li', null, '行頭の字下げは、論理の入れ子を表す（左の縦線 1 本が 1 段）。長い行の折り返しは、行頭の後ろに揃うので、字下げとは見分けられる。'),
         h('li', null, '行の左の三角で、その行の下の入れ子を畳める（キーボードでも、矢印キーで三角に移り Enter）。三角に触れると、畳む範囲に色が付く。'),
+        h('li', null, '変数の名前のうち、斜体で下線の付いた英字の名前（x2、p2 など）は、読み下しの生成器が、Lean の名前をもとに、同じ名前の変数を区別するために作った名前である。Lean の命題にこの名前は無く、語彙でもない。選ぶと、Lean での名前が分かる。'),
         h('li', null, '呼び名（「以下、…と呼ぶ」）に触れると、その呼び名が出てくるすべての場所に印が付く。'),
         h('li', null, '読み下し、構造の表、数式、Lean の標準の表記は、命題の同じ部分に同じ場所を持つ。どれかの部分に触れる（ポインタを重ねる、タップする、キーボードで移る）と、ほかの表示の同じ部分に印が付く。クリックやタップで印を残す。'),
         h('li', null, '語句、変数、呼び名、定義の名前を選ぶと、説明が開く（広い画面では右、狭い画面では下）。説明の中から別の定義へ進め、「戻る」で戻れる。Escape で閉じると、元の場所に戻る。'),
