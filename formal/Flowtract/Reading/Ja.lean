@@ -1,3 +1,4 @@
+import Std.Data.HashMap
 import Flowtract.Reading.Vocabulary
 import Flowtract.Reading.Logic
 
@@ -323,6 +324,8 @@ reading_word byteArraySize (b : ByteArray) : "{b}のバイト数" := b.size
 reading_word leanName : "Lean の名前" := Lean.Name
 reading_word containsFn {α : Type u} [BEq α] [LawfulBEq α] (l : List α) : "〔要素を受け取り、{l}に含まれるかどうかを返す関数〕" := l.contains
 reading_word containsFn_inst {α : Type u} [BEq α] (l : List α) : "〔要素を受け取り、{l}に等しいと判定される要素があるかどうかを返す関数（この型に定義された比較で）〕" := l.contains
+reading_word hashMapGet {α : Type u} {β : Type v} [BEq α] [Hashable α] (m : Std.HashMap α β) (k : α) : "表{m}が{k}に対応させる値（無ければ値なし）" := m[k]?
+reading_word hashMapGetD {α : Type u} {β : Type v} [BEq α] [Hashable α] (m : Std.HashMap α β) (k : α) (d : β) : "{m}で{k}に対応する値（無ければ{d}）" := m.getD k d
 reading_word decidableEqOf (α : Type u) : "{α}の等しさの判定手続き" := DecidableEq α
 
 end Flowtract.Reading.Ja

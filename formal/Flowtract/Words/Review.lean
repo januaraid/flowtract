@@ -158,11 +158,11 @@ reading_phrase diffTargetsRemoved (d : Catalog.Diff) : "{d}の古い方だけの
   note "古い集合にだけ要件がある最終テーブル。" := d.targetsRemoved
 reading_phrase diffAmbiguous (d : Catalog.Diff) : "{d}の比べなかった最終テーブル"
   note "どちらかの集合に要件成果物が複数あり、どれと比べるか決まらない最終テーブル。" := d.ambiguousTargets
-reading_phrase diffTargets (d : Catalog.Diff) : "{d}の最終テーブルごとの違い" := d.targets
-reading_phrase diffGeneral (d : Catalog.Diff) : "{d}の索引の要件の追加と削除" := d.general
-reading_phrase diffGeneralAffected (d : Catalog.Diff) : "{d}の依存の先が変わった索引の要件"
+reading_phrase diffTargets (d : Catalog.Diff) : "{d}の最終テーブル別の違い" := d.targets
+reading_phrase diffGeneral (d : Catalog.Diff) : "{d}の索引の要件の増減" := d.general
+reading_phrase diffGeneralAffected (d : Catalog.Diff) : "{d}の依存先の変わった索引の要件"
   note "要件そのものは同じ。" := d.generalAffected
-reading_phrase diffGeneralUnconfirmed (d : Catalog.Diff) : "{d}の依存の比較が未確認の索引の要件"
+reading_phrase diffGeneralUnconfirmed (d : Catalog.Diff) : "{d}の依存比較の未確認な索引の要件"
   note "要件そのものは同じ。" := d.generalUnconfirmed
 reading_noun targetDifference : "最終テーブルの要件の違い"
   note "同じ最終テーブルの古い成果物と新しい成果物を比べたもの。命題の追加・変更・削除、前提の違い、形式命題の無い条件の追加・削除、影響の可能性があるもの、影響が未確認のもの。" := Catalog.TargetDiff
@@ -173,10 +173,10 @@ reading_phrase targetDiffChanged (t : Catalog.TargetDiff) : "{t}の変更され�
 reading_phrase targetDiffRemoved (t : Catalog.TargetDiff) : "{t}の削除された命題" := t.removed
 reading_phrase targetDiffAffected (t : Catalog.TargetDiff) : "{t}の影響の可能性のある命題"
   note "文も前提も同じで、推移的な依存の先が違うもの。意味が変わったことは示さない。" := t.affected
-reading_phrase targetDiffUnconfirmed (t : Catalog.TargetDiff) : "{t}の影響が未確認の命題"
+reading_phrase targetDiffUnconfirmed (t : Catalog.TargetDiff) : "{t}の影響未確認の命題"
   note "依存をたどりきれなかったもの。「変わっていない」とはしない。" := t.unconfirmed
-reading_phrase targetDiffUnformalized (t : Catalog.TargetDiff) : "{t}の未形式化の条件の追加と削除" := t.unformalized
-reading_phrase targetDiffAssumptions (t : Catalog.TargetDiff) : "{t}の前提の追加と削除" := t.assumptions
+reading_phrase targetDiffUnformalized (t : Catalog.TargetDiff) : "{t}の未形式化の条件の増減" := t.unformalized
+reading_phrase targetDiffAssumptions (t : Catalog.TargetDiff) : "{t}の前提の増減" := t.assumptions
 reading_phrase targetDiffTarget (t : Catalog.TargetDiff) : "{t}の最終テーブル名" := t.target
 reading_phrase changeAdded {α : Type} (c : Catalog.Change α) : "{c}の追加の一覧" := c.added
 reading_phrase changeRemoved {α : Type} (c : Catalog.Change α) : "{c}の削除の一覧" := c.removed
@@ -468,7 +468,7 @@ reading_phrase successViewAssumptions (v : Review.SuccessView) : "{v}の義務�
 reading_phrase successViewMk (k : String × ObligationKind) (d : Digest) (as : AssumptionSet) : "識別{k}、文{d}、前提{as}の成功の義務の表示" := Review.SuccessView.mk k d as
 reading_noun propViewWord : "命題の表示"
   note "要求された命題 1 件の、識別と保証の種類、文、明示された前提、同じ要件の成功の義務、成功の義務に覆われているかどうか。" := Review.PropView
-reading_phrase propViewKey (v : Review.PropView) : "{v}の識別子と種類" := v.key
+reading_phrase propViewKey (v : Review.PropView) : "{v}の命題の識別" := v.key
 reading_phrase propViewStatement (v : Review.PropView) : "{v}の証明する文" := v.statement
 reading_phrase propViewAssumptions (v : Review.PropView) : "{v}の明示された前提" := v.assumptions
 reading_phrase propViewSuccessObligations (v : Review.PropView) : "{v}の同じ要件の成功の義務の一覧" := v.successObligations
@@ -633,7 +633,7 @@ reading_phrase closeWords (bs : List Catalog.Binder) (n : Catalog.Node) : "束�
 
 /-! ### Round 2: values of structures shown in readings, and the remaining command-line words -/
 
-reading_phrase diffTargetInfos (d : Catalog.Diff) : "{d}の説明された検証対象の追加と削除" := d.targetInfos
+reading_phrase diffTargetInfos (d : Catalog.Diff) : "{d}の説明された検証対象の増減" := d.targetInfos
 reading_phrase changeMk {α : Type} (a r : List α) : "追加{a}と削除{r}の組" := Catalog.Change.mk a r
 reading_phrase shownResultMk (r : Catalog.Relation) (x : Report) : "関係{r}をつけた検証レポート{x}" := Catalog.ShownResult.mk r x
 reading_phrase combinationMk (f d e : String) : "枠組み{f}、方言{d}、実行エンジン{e}の組合せ" := Cli.Combination.mk f d e
@@ -694,5 +694,18 @@ reading_phrase textChangeName (t : Catalog.TextChange) : "{t}の宣言の名前"
 reading_phrase textChangesWords (o n : Catalog.Extraction) : "{o}（古い方）から{n}（新しい方）への原文と説明の変化の一覧" := Catalog.textChanges o n
 reading_phrase isChainWords (r : String → List String) (l : List String) : "{l}の各宣言が{r}で次の宣言を参照するかの判定値" := Catalog.isChain r l
 reading_phrase mkAppWords (f a : Catalog.Node) : "{f}を{a}に適用した論理構造（論理の定数なら、その構造）" := Catalog.mkApp f a
+
+/-! ### Round 2: more partial applications and constructors -/
+
+reading_phrase depsOfFn (f : String → Option Catalog.Decl) : "名前の引き方{f}で宣言の直接の依存を求める関数" := Catalog.depsOf f
+reading_phrase generalOfFn (f : String → Option Catalog.Decl) : "名前の引き方{f}で索引の要件を表示する形にする関数" := Catalog.generalOf f
+reading_noun cellValueFn : "値から、その値の欄を作る関数" := Flowtract.Table.Cell.value
+reading_phrase regeneratesValue (o : Cli.Operation) : "{o}が生成し直すファイルを書くかの判定値" := Effects.regenerates o
+reading_phrase propViewMk (k : String × ObligationKind) (d : Digest) (as : AssumptionSet) (ss : List Review.SuccessView) (b : Bool) :
+    "識別{k}、文{d}、前提{as}、同じ要件の成功の義務{ss}、成功の義務の覆い{b}からなる命題の表示" := Review.PropView.mk k d as ss b
+reading_phrase targetDiffMk (t : String) (a c r : List PropSpec) (as : Catalog.Change (String × Digest)) (u : Catalog.Change String) (af un : List PropSpec) :
+    "最終テーブル{t}の、追加{a}、変更{c}、削除{r}、前提の増減{as}、未形式化の条件の増減{u}、影響の可能性{af}、影響未確認{un}からなる違い" := Catalog.TargetDiff.mk t a c r as u af un
+reading_phrase diffMk (ta tr am : List String) (ts : List Catalog.TargetDiff) (g : Catalog.Change Catalog.GeneralItem) (ga gu : List Catalog.GeneralItem) (ti : Catalog.Change Catalog.TargetInfo) :
+    "新しい方だけの最終テーブル{ta}、古い方だけの最終テーブル{tr}、比べなかった最終テーブル{am}、最終テーブル別の違い{ts}、索引の要件の増減{g}、依存先の変わった索引の要件{ga}、依存比較の未確認な索引の要件{gu}、説明された検証対象の増減{ti}からなる比較結果" := Catalog.Diff.mk ta tr am ts g ga gu ti
 
 end Flowtract.Words

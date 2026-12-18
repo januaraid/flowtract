@@ -55,4 +55,7 @@ reading_phrase exErrorOf (r : Cli.Raw) : "{r}の呼び出し方の誤り（誤�
 reading_phrase exRawIncremental (k : Dependency.NodeKind) (q : Option String) : "種別{k}、増分クエリ{q}の例の読み取り結果" := Examples.Interface.rawIncremental k q
 reading_phrase exReadInput (f : String) (x : List (String × Adapter.Json)) : "枠組み{f}、追加の項目{x}の、例の read への引き渡し" := Examples.Interface.readInput f x
 
+reading_noun exEPostFn : "例の要件 ORDERS-PRESERVED の条件" := Examples.EndToEnd.post
+reading_noun exENNFn : "例の前提の条件（raw.orders があり、どの行の先頭の列も NULL でない）" := Examples.EndToEnd.nn
+
 end Flowtract.Words
