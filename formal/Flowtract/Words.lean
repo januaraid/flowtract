@@ -156,13 +156,13 @@ reading_phrase checkersSound (E : Elab) (c : Checkers) : "{c}の答えは、{E}�
   note "検査器が「証明を受理」「反例を受理」などと答えたなら、実際にそのとおりであること。読取り器（SQL の解決、要件ライブラリ、関数の登録簿）が翻訳と同じものであることも含む。検証の外への信頼の条件をまとめたもの。" := CheckersSound E c
 reading_phrase verifySound (c : Checkers) (g : Flowtract.Request → Bool) : "{g}が受け入れる依頼では、{c}のもとで検証の成立の条件が満たされる"
   note "依頼ごとに真偽を返す判定が健全であること。" := VerifySound c g
-reading_noun elabWord : "SQL の解釈環境"
+reading_noun elabWord : "SQLの解釈環境"
   note "関数の登録簿と実行文脈、コンパイル済みの定義の解決、明示された要件ライブラリの組。" := Elab
-reading_noun sqlQuery : "SQL クエリ"
+reading_noun sqlQuery : "SQLクエリ"
   note "`SELECT 式の並び FROM テーブル WHERE 条件` の形のクエリ。" := Query
-reading_noun sqlExpr : "SQL の式"
+reading_noun sqlExpr : "SQLの式"
   note "名前解決を終えた式。列の参照、定数、関数（演算子や AND・OR を含む）の呼び出しのいずれか。" := Sql.Expr
-reading_noun sqlEnv : "SQL の評価環境"
+reading_noun sqlEnv : "SQLの評価環境"
   note "関数の登録簿と、実行時の文脈（現在時刻、タイムゾーンなど）の組。" := Env
 reading_noun registryWord : "関数登録簿"
   note "製品が意味を知っている関数・演算子の定義の一覧。" := Registry
@@ -206,7 +206,7 @@ reading_phrase nodeMeaning {α : Type} (sem : α → Semantics Database Table) (
   note "増分更新のノードでは、許されるどの実行（増分実行と、許されるなら全件更新）の結果も許される。" := nodeSem sem n P
 reading_phrase queryMeaningIn (env : Env) : "{env}のもとでの SQL クエリの意味" := srcSem env
 reading_phrase reportExitClass (x : Report) : "{x}の終了の大分類" := x.exitClass
-reading_noun adapterJson : "JSON の値" := Adapter.Json
+reading_noun adapterJson : "JSONの値" := Adapter.Json
 reading_noun nodeDefinition : "ノードのコンパイル済みの定義"
   note "ノードの種別、作成のクエリのコンパイル済み SQL、増分更新のノードならその宣言、意味を定めていない宣言された機能の一覧。" := Adapter.Definition
 reading_noun adapterExtraction : "コンパイル結果から読み取ったもの"

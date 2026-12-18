@@ -31,7 +31,7 @@ reading_phrase vsRequirementStatus (cs : List (List Verify.Status.Verdict)) : "�
 
 /-! ## Counts -/
 
-reading_noun vsBreakdown : "条件の状況ごとの数" note "証明済み、未証明、反例あり、未形式化の条件の数。" := Breakdown
+reading_noun vsBreakdown : "条件の状況別の数" note "証明済み、未証明、反例あり、未形式化の条件の数。" := Breakdown
 reading_phrase vsBreakdownProved (b : Breakdown) : "{b}の証明済みの条件の数" := b.proved
 reading_phrase vsBreakdownNotProved (b : Breakdown) : "{b}の未証明の条件の数" := b.notProved
 reading_phrase vsBreakdownCounterexample (b : Breakdown) : "{b}の反例ありの条件の数" := b.counterexample

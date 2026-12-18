@@ -152,7 +152,7 @@ reading_phrase vvEntryRefutationHolds (i : Verify.Input) (L : ReqLib) (e : Verif
     "{i}が{e}に求めた反例の命題は、{L}のもとで実際に成り立つ"
   note "今回の実行がその証拠に求める反例の命題を、今回の実行のモデルの木と、プログラムが読み取ったデータの木で述べた形が成り立つこと。カーネルの答えが正しいという仮定にあたる。" := e.RefutationHolds i L
 
-reading_noun vvEvidenceFact : "証拠の定理についての事実"
+reading_noun vvEvidenceFact : "証拠の定理の確認事実"
   note "証拠 1 件が挙げた定理（証明、充足可能性、使う前提の充足可能性）について確かめた事実と、反例の証拠なら読み取ったデータ。" := Verify.EvidenceFact
 reading_phrase vvEvidenceFactCounterexample (f : Verify.EvidenceFact) : "{f}にある、読み取った反例のデータ（読めなければ値なし）"
   note "検査のプログラムが、反例のデータの定数からリテラルとして読み取った値。" := f.counterexample

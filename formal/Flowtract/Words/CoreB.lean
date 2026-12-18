@@ -315,7 +315,7 @@ reading_phrase vdAboutOf (c : Checkers) (r : Flowtract.Request) (a : String × D
 reading_phrase vdAboutOfFor (c : Checkers) (r : Flowtract.Request) :
     "{c}のもとで、前提ごとに{r}の対象テーブルに対する区分を決める対応" := aboutOf c r
 
-reading_noun vdUsedAssumption : "受理された証明が使う前提の行" note "前提と、それが対象テーブルに対して何についての前提かの区分。" := UsedAssumption
+reading_noun vdUsedAssumption : "受理された証明の使う前提の行" note "前提と、それが対象テーブルに対して何についての前提かの区分。" := UsedAssumption
 reading_phrase vdUsedAssumptionOf (u : UsedAssumption) : "{u}が示す前提" := u.assumption
 reading_phrase vdUsedAssumptionAbout (u : UsedAssumption) : "{u}が示す前提が、対象テーブルの何についての前提か（定義が無ければ値なし）" := u.about
 reading_phrase vdUsedAssumptionMk (a : String × Digest) (b : Option AssumptionAbout) :
@@ -345,7 +345,7 @@ reading_phrase vdObligationRow (c : Checkers) (r : Flowtract.Request) (p : PropS
 reading_phrase vdObligationRowFor (c : Checkers) (r : Flowtract.Request) :
     "{c}で検査した{r}における命題ごとに行を作る対応" := obligationRow c r
 
-reading_noun vdStatementCoverage : "文ごとの確立状況のまとめ"
+reading_noun vdStatementCoverage : "文別の確立状況の要約"
   note "増分更新の対象テーブルについて、命題の文と種別の組ごとに、テーブルが無い状態からの実行と、既にある実行のそれぞれについて、範囲が「何も確立していない」でない行（確定していない行を含む）を並べたもの。評価ではない。" := StatementCoverage
 reading_phrase vdCoverageStatement (s : StatementCoverage) : "{s}がまとめる文の識別値" := s.statement
 reading_phrase vdCoverageKind (s : StatementCoverage) : "{s}がまとめる保証の種別" := s.kind
@@ -360,7 +360,7 @@ reading_phrase vdStatementCoverageOf (rows : List ObligationRow) :
 
 /-! ## Satisfiability conflicts in a report -/
 
-reading_noun vdSatEvidence : "充足可能性の食い違いに加わる証拠" note "出された命題の識別と、その証拠の行。" := SatEvidence
+reading_noun vdSatEvidence : "充足可能性の食い違いの当事者の証拠" note "出された命題の識別と、その証拠の行。" := SatEvidence
 reading_phrase vdSatEvidenceKey (s : SatEvidence) : "{s}が出された命題の要件IDと種別" := s.key
 reading_phrase vdSatEvidenceAttempt (s : SatEvidence) : "{s}の証拠の行" := s.attempt
 reading_phrase vdSatEvidenceMk (k : String × ObligationKind) (a : AttemptRow) :
@@ -376,7 +376,7 @@ reading_phrase vdConflictsOf (rows : List ObligationRow) :
 
 /-! ## Evidence that is not counted -/
 
-reading_noun vdUnmatched : "どの命題にも対応しない証拠の行"
+reading_noun vdUnmatched : "対応先命題の欠けた証拠の行"
   note "申告する要件IDと種別の組を持つ命題が仕様に無い証拠。判定は持たない。1 件でもあれば検証は成立しない。" := UnmatchedEvidence
 reading_phrase vdUnmatchedKey (u : UnmatchedEvidence) : "{u}が申告する要件IDと種別" := u.key
 reading_phrase vdUnmatchedBinding (u : UnmatchedEvidence) : "{u}に記録された来歴" := u.binding

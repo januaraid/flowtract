@@ -30,7 +30,7 @@ open Flowtract Flowtract.Catalog
 
 /-! ## The project the catalog is made from -/
 
-reading_noun catalogProject : "カタログのもとのプロジェクト"
+reading_noun catalogProject : "カタログの元のプロジェクト"
   note "最終テーブルごとの要件成果物、最終テーブルに属さない要件、Lean の宣言を内容識別子から引く表、依存の表などをまとめたもの。" := Catalog.Project
 reading_phrase projectArtifacts (p : Catalog.Project) : "{p}の要件成果物の一覧" := p.artifacts
 reading_phrase projectGeneral (p : Catalog.Project) : "{p}の索引の要件一覧"
@@ -63,11 +63,11 @@ reading_phrase shownConditionAbout (p : Catalog.Part) : "{p}の表示する説�
 reading_phrase shownConditionDescription (p : Catalog.Part) : "{p}の役割別の説明" := p.description
 reading_phrase shownConditionStatements (p : Catalog.Part) : "{p}の文の内容識別子の一覧" := p.statements
 reading_phrase shownConditionPropositions (p : Catalog.Part) : "{p}の表示する形式命題の情報" := p.propositions
-reading_noun indexRequirement : "索引に書かれた要件"
+reading_noun indexRequirement : "索引記載の要件"
   note "抽出器が Lean の索引から取り出した要件 1 つ。文は Lean の名前で持つ。" := Catalog.IndexItem
 reading_phrase indexRequirementId (i : Catalog.IndexItem) : "{i}に書かれた要件の識別子" := i.id
 reading_phrase indexRequirementParts (i : Catalog.IndexItem) : "{i}に書かれた条件の一覧" := i.parts
-reading_noun indexCondition : "索引に書かれた条件"
+reading_noun indexCondition : "索引記載の条件"
   note "抽出器が Lean の索引から取り出した条件 1 つ。文は Lean の名前で持つ。" := Catalog.IndexPart
 reading_phrase indexConditionTitle (p : Catalog.IndexPart) : "{p}に書かれた題名" := p.title
 reading_phrase indexConditionAbout (p : Catalog.IndexPart) : "{p}に書かれた説明文" := p.about
@@ -92,7 +92,7 @@ reading_phrase declEntry (c : Catalog.Decl) : "{c}の宣言の中身" := c.entry
 reading_phrase declDigest (c : Catalog.Decl) : "{c}の内容識別子"
   note "名前、種類、型、本体から計算する。原文や説明コメントは含まない。" := c.digest
 reading_phrase declExternal (c : Catalog.Decl) : "{c}がカタログの対象外のモジュールのものかどうかの判定値" := c.external
-reading_noun libraryEntry : "Lean の宣言の中身"
+reading_noun libraryEntry : "Leanの宣言の中身"
   note "名前、種類、原文、説明コメント、型、本体、参照する名前など。" := Catalog.Entry
 reading_phrase entryName (e : Catalog.Entry) : "{e}の宣言の名前" := e.name
 reading_phrase entryType (e : Catalog.Entry) : "{e}の宣言の型"
@@ -105,7 +105,7 @@ reading_phrase entryRefs (e : Catalog.Entry) : "{e}が参照する名前の一�
 reading_phrase entrySource (e : Catalog.Entry) : "{e}に書かれた原文" := e.source
 reading_phrase entryDoc (e : Catalog.Entry) : "{e}に書かれた説明コメント" := e.doc
 reading_phrase entryKind (e : Catalog.Entry) : "{e}の宣言の種類" := e.kind
-reading_noun leanTerm : "Lean の式" note "エラボレートした Lean の項を、カタログが扱える形にしたもの。" := Catalog.Tm
+reading_noun leanTerm : "Leanの式" note "エラボレートした Lean の項を、カタログが扱える形にしたもの。" := Catalog.Tm
 reading_noun logicNode : "論理構造の木" note "式を、量化、前提、結論、連言などの構造に分けたもの。" := Catalog.Node
 reading_phrase nodeToTm (n : Catalog.Node) : "{n}が表す式" := n.toTm
 reading_phrase ofTmWords (t : Catalog.Tm) : "{t}を論理構造に分けたもの" := ofTm t
@@ -225,7 +225,7 @@ reading_phrase limitsMemory (l : Cli.Limits) : "{l}のメモリの上限（メ�
 reading_noun defaultLimitsWord : "既定の資源の上限" note "呼び出しが上限を指定しないときに使う値。暫定の値で、実際のパイプラインで計測したあとに調整する。" := Cli.defaultLimits
 reading_phrase parseLimitWords (s : String) : "{s}を上限の値として読んだ数"
   note "正の十進の整数だけを読む。0 や数でない文字列は「値なし」。" := Cli.parseLimit s
-reading_noun limitKind : "資源の上限の種類（時間かメモリか）" := Cli.LimitKind
+reading_noun limitKind : "時間かメモリかの別" note "資源の上限の種類（時間かメモリか）。" := Cli.LimitKind
 reading_noun cliOption : "コマンドラインのオプション" := Cli.Opt
 reading_phrase optName (o : Cli.Opt) : "{o}のオプション名" := o.name
 reading_noun optTimeLimit : "時間の上限のオプション" note "--time-limit。値は正の整数（秒）。" := Cli.Opt.timeLimit
@@ -250,8 +250,8 @@ reading_phrase outcomeInput (e : Cli.InputError) : "入力が使えないこと�
 reading_phrase outcomeUnsupported (e : Cli.UnsupportedError) : "対応範囲外であること（{e}）" := Cli.Outcome.unsupported e
 reading_phrase outcomeVerified (r : Report) : "判定の出た検証（報告は{r}）" := Cli.Outcome.verified r
 reading_noun usageError : "呼び出し方の誤りの種類" := Cli.UsageError
-reading_noun inputError : "入力が使えない理由" := Cli.InputError
-reading_noun unsupportedError : "対応範囲外である理由" := Cli.UnsupportedError
+reading_noun inputError : "入力の欠陥の理由" := Cli.InputError
+reading_noun unsupportedError : "対応範囲外の理由" := Cli.UnsupportedError
 
 /-! ## What an operation may do -/
 
@@ -267,7 +267,7 @@ reading_phrase effectReplaceGenerated (d n : String) : "ディレクトリ{d}の
 reading_phrase effectSpawn (p : Effects.Program) : "プログラム{p}を起動すること" := Effects.Effect.spawn p
 reading_phrase effectClass (e : Effects.Effect) : "{e}の大分類" := e.cls
 reading_noun localWrite : "手元のファイルへの書き込み" := Effects.EffectClass.localWrite
-reading_noun programWord : "起動できる外部プログラム" note "決まった一覧（Lean の解釈プログラム、証明検査プログラム、表示モデルの生成プログラムなど）。" := Effects.Program
+reading_noun programWord : "起動可能な外部プログラム" note "決まった一覧（Lean の解釈プログラム、証明検査プログラム、表示モデルの生成プログラムなど）。" := Effects.Program
 reading_phrase programsOf (o : Cli.Operation) : "{o}が起動してよいプログラムの一覧" := Effects.programs o
 reading_phrase readsOf (o : Cli.Operation) : "{o}が読む場所を指すオプションの一覧" := Effects.reads o
 reading_phrase safeNameWords (n : String) : "{n}が単純なファイル名であること（真偽値）"
@@ -306,7 +306,7 @@ reading_phrase reqDiffRemoved (o n : List PropSpec) : "{o}から{n}への比較�
 /-! ## Descriptions -/
 
 reading_noun overviewText : "プロジェクトか最終テーブルの要件体系の説明" := Describe.OverviewText
-reading_noun outlineText : "目的・目標・手段の説明" := Describe.OutlineText
+reading_noun outlineText : "目的や目標や手段の説明" := Describe.OutlineText
 reading_noun requirementText : "要件の説明" := Describe.RequirementText
 reading_noun conditionText : "条件の説明" := Describe.ConditionText
 reading_phrase overviewSections (t : Describe.OverviewText) : "{t}を役割つきの節に並べたもの" := t.sections
@@ -356,17 +356,17 @@ reading_phrase refutationsWords (c : Checkers) (r : Flowtract.Request) : "{c}で
 
 /-! ## The check of a reading against the original proposition -/
 
-reading_noun readingLogic : "読み下しが述べる論理" note "どの行がどこまで効くかを表す形。前提と結論、まとめの行と項目。" := Reading.Logic
+reading_noun readingLogic : "読み下しの述べる論理" note "どの行がどこまで効くかを表す形。前提と結論、まとめの行と項目。" := Reading.Logic
 reading_phrase blocksLogic (b : Reading.Blocks) : "{b}が述べる論理" note "1 行でも使われずに残れば「値なし」。" := b.logic
 reading_phrase understandWords {G : Reading.Grammar} (ix : Reading.Index G) (cs : Reading.Txt) : "{cs}を{ix}で読み取った論理"
   note "文字列と文法だけを使う。構造がただ 1 つに決まらなければ「値なし」。" := Reading.understand ix cs
-reading_noun readingTerm : "照合用の Lean の項の写し" note "束縛された変数は、内側から数えた番号で表す。" := Reading.Term
+reading_noun readingTerm : "照合用のLeanの項の写し" note "束縛された変数は、内側から数えた番号で表す。" := Reading.Term
 reading_phrase termWritten (x : Reading.Term) : "{x}の書かれる部分"
   note "Lean が推論する部分（書かれない引数、束縛の型、照合関数）を空欄にした形。" := x.written
 reading_phrase termGapless (x : Reading.Term) : "{x}が空欄無しであること（真偽値）"
   note "Lean の原文のままの部分も、書かれない証明も含まないこと。" := x.gapless
 reading_noun readingAsk : "Lean に任せる問い" := Reading.Ask
-reading_noun readingJudge : "Lean の判断" note "照合が Lean に任せた問いへの、信頼する答え。" := Reading.Judge
+reading_noun readingJudge : "Leanの判断" note "照合が Lean に任せた問いへの、信頼する答え。" := Reading.Judge
 reading_phrase correspondsWords (O : Reading.Judge) (p : List Nat) (a b : Reading.Term) : "{b}は、{O}のもとで、位置{p}にある{a}に対応する"
   note "同じ場所に同じ定数、同じ束縛された変数、同じ種類の束縛、同じ明示の引数、同じ場合分けの枝。書かれない引数、証明、照合関数は、Lean の判断で同じとされればよい。Lean の表記のまま示した部分は元の部分そのもの。" := Reading.Corresponds O p a b
 reading_phrase answeredWords (O : Reading.Judge) (ans : Reading.Ask → Bool) (qs : List Reading.Ask) : "問い{qs}についての{ans}は、{O}と合っている" := Reading.Answered O ans qs
@@ -478,7 +478,7 @@ reading_phrase propViewSuccessObligations (v : Review.PropView) : "{v}の同じ�
 reading_phrase propViewSuccessCovered (v : Review.PropView) : "{v}の成功の義務の覆い"
   note "真のときだけ、どれかの成功の義務がこの命題を覆う。偽なら、この命題の前提のもとで実行の成功は確立していない。" := v.successCovered
 reading_phrase propViewWords (s : SpecIdentity) (p : PropSpec) : "{s}から作った{p}の表示" := Review.propView s p
-reading_noun notGuaranteedWord : "保証されないこと" note "仕様そのものから分かる範囲で、保証の対象になっていないこと。書かれなかった要件は現れない。" := Review.NotGuaranteed
+reading_noun notGuaranteedWord : "保証の対象外の事柄" note "仕様そのものから分かる範囲で、保証の対象になっていないこと。書かれなかった要件は現れない。" := Review.NotGuaranteed
 reading_phrase notGuaranteedSuccess (k : String × ObligationKind) : "事後条件{k}の成功が保証されないこと"
   note "その事後条件は、どの成功の義務にも覆われておらず、その前提のもとで実行が失敗する場合は排除されていない。" := Review.NotGuaranteed.successNotCovered k
 reading_phrase notGuaranteedWords (s : SpecIdentity) : "{s}について保証されないことの一覧"
@@ -512,7 +512,7 @@ reading_phrase refutationOfWords (c : Checkers) (r : Flowtract.Request) (p : Pro
 reading_noun frameworkWord : "パイプラインの枠組み" note "Dataform か dbt。" := Cli.Framework
 reading_noun frameworkDataform : "枠組み Dataform" := Cli.Framework.dataform
 reading_noun frameworkDbt : "枠組み dbt" := Cli.Framework.dbt
-reading_noun taskWord : "外部の AI の作業の種類" note "要件の形式化、要件の改訂、証明、成果物の修正のどれか。" := Cli.Task
+reading_noun taskWord : "外部のAIの作業の種類" note "要件の形式化、要件の改訂、証明、成果物の修正のどれか。" := Cli.Task
 reading_noun taskFormalize : "要件の形式化の作業" := Cli.Task.formalize
 reading_noun taskAmend : "要件の改訂の作業" note "既にある要件に、追加、変更、廃止を行う。" := Cli.Task.amend
 reading_noun taskProve : "証明の作業" := Cli.Task.prove

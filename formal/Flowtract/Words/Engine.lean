@@ -35,7 +35,7 @@ open Flowtract Flowtract.Sql Flowtract.Pipeline
 
 reading_noun evalResult : "式の評価結果"
   note "SQL の値か、エラーの種類のどちらか。" := Res
-reading_noun sqlErrorKind : "SQL のエラーの種類"
+reading_noun sqlErrorKind : "SQLのエラーの種類"
   note "桁あふれ、存在しない列、存在しないテーブル、型の不一致、形式化されていない処理のどれか。" := SqlError
 reading_phrase overflowError : "桁あふれのエラー" := SqlError.overflow
 reading_noun fnRef : "関数の参照"
@@ -154,7 +154,7 @@ reading_phrase rawIncremental (n : Adapter.RawNode) : "{n}の読み取った増�
 reading_phrase rawDeclaredUnsupported (n : Adapter.RawNode) : "{n}の意味未定義の宣言済み機能の一覧" := n.declaredUnsupported
 reading_phrase rawUnsupported (n : Adapter.RawNode) : "{n}が、読み取りの時点で対応範囲の外にある理由の一覧"
   note "種別が対応していないこと、意味を定めていない宣言された機能、意味を定めていない更新。空でも、SQL が対応範囲にあるかどうかは、ここでは分からない。" := n.unsupported
-reading_noun rawIncrementalDecl : "成果物に書かれた増分更新の宣言"
+reading_noun rawIncrementalDecl : "成果物記載の増分更新の宣言"
   note "コンパイル済みの増分クエリ、宣言された方式の名前とキー（書かれたまま）、それが表す更新、全件更新を許すかどうかの宣言。" := Adapter.RawIncremental
 reading_phrase rawIncrementalQuery (r : Adapter.RawIncremental) : "{r}の増分クエリのコンパイル済みSQL" := r.query
 reading_noun declaredKey : "宣言された一意キー"
@@ -281,7 +281,7 @@ reading_noun adapterReading : "成果物の読み取り結果の全体"
   note "検証の対象になる読み取り結果、実行先、形式の版、ツールの版が確認済みかどうか、成果物の不備、対応範囲外の理由、付帯情報、注記、2 つのコンパイル結果のコードが同じ増分更新のノードの名前、警告（外で確認すべきこと）。" := Adapter.Reading
 reading_phrase readingMalformed (r : Adapter.Reading) : "{r}の、成果物の不備の一覧" := r.malformed
 reading_noun keyRule : "読み取りの規則のキーの定義" := Adapter.Field
-reading_noun dbtCompiled : "dbt のコンパイル結果 1 つ" := Adapter.Dbt.Compiled
+reading_noun dbtCompiled : "dbtのコンパイル結果1つ" := Adapter.Dbt.Compiled
 reading_phrase dbtManifest (c : Adapter.Dbt.Compiled) : "{c}の manifest.json の値（無ければ値なし）" := c.manifest
 reading_phrase stmtMk (output : List (String × Resolved.ColId)) (scan : Resolved.Scan) : "出力の列：{output}と走査の木：{scan}からなる問い合わせ文" := Resolved.QueryStmt.mk output scan
 reading_phrase scanProject (input : Resolved.Scan) (out : List Resolved.ColId) (computed : List (Resolved.ColId × Resolved.Expr)) :
