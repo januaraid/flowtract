@@ -21,12 +21,18 @@ it answers is a verification.
 **The present project** of `docs` has two parts. Its source files are those the shell lists
 when `docs` runs (`sources`: the files of the project and of its packages named by a local
 path, by the rule `verify` copies them by, each with the SHA-256 of its bytes), and they are
-compared with the list `verify` recorded from its copy: an edited source that was not compiled
-again is a difference. The specification, the schemas, the proofs and the semantics of the
-project are computed from the project as the user had it compiled (`.lake/build`), the same
-compiled modules the catalog is generated from, which `verify` does not update; a compiled
-project older than its sources can make them differ (a false alarm), never agree with a
-saved result whose sources differ, because the sources are compared too.
+compared byte for byte with the list `verify` recorded from its copy: an edited source of that
+copy that was not compiled again is a difference, and so is a mere conversion of line ends.
+The specification, the schemas, the proofs and the semantics of the project are computed from
+the project as the user had it compiled (`.lake/build`), the same compiled modules the catalog
+is generated from, which `verify` does not update; a compiled project older than its sources
+can make them differ (a false alarm on the safe side). A file the build reads that is not in
+the copy of `verify` — a file read while elaborating by an absolute path outside the project
+(`include_str`), the sources of a package required at a revision of a repository as they lie
+in `.lake/packages` — is compared by no identification: when such a file was changed and the
+project was not compiled again, the stale compiled modules can give the saved identifications,
+and the saved result is shown as corresponding although a new `verify` would verify another
+specification (the trust boundary of the code of the project and of fixed packages).
 
 Trust boundary: loading compiled modules, reading the declarations, the serialization
 below, SHA-256, parsing JSON. `proofsDigest` covers the bodies of theorems, which the

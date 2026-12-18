@@ -17,7 +17,8 @@ runs and contain no path of the machine and no time; that the identifications co
 nothing was changed, and that a changed artifact, proof or requirement arrives as a difference of the
 identification it belongs to — a source edited without a new build of the user as a difference of the sources;
 that files that were altered, are of another version or contradict themselves (also when the hash of the first
-line was computed again: a result made "established", a notice or a first line written by hand) reach the
+line was computed again: a result made "established", a notice or a first line written by hand, an empty list
+of conditions) reach the
 refusal; that a result is not saved inside the Lean project; that the writing follows
 the rules for generated files; that the catalog carries the results, and that `verify` takes none.
 """
@@ -185,6 +186,7 @@ def check_refusals(x, project, data):
         ("a trust statement left out", rehashed(swap(b'\n  "trustBoundary": [\n    "', b'\n  "trustBoundary": [\n    "(left out) ')), "contradicts itself"),
         ("a source file shown otherwise", rehashed(swap(b'"path": "lakefile.toml"', b'"path": "lakefile2.toml"')), "identification of the sources"),
         ("other SQL shown", rehashed(swap(b"0 < amount_cents", b"9 < amount_cents")), "identification of the implementation"),
+        ("no conditions", rehashed(re.sub(rb'\n  "conditions": \[\n.*?\n  \],', b'\n  "conditions": [],', data, count=1, flags=re.S)), "twelve conditions"),
         ("a member more", rehashed(swap(b'\n  "established"', b'\n  "approved": true,\n  "established"')), "members"),
         ("a key twice", rehashed(doubled), "cannot be used"),
         ("not JSON", data[:200], "cannot be used"),
