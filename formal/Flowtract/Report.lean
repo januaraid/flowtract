@@ -1552,7 +1552,7 @@ theorem row_used_iff (c : Checkers) (r : Request) (p : PropSpec) (u : UsedAssump
 
 /-- 題名: （検査器が健全なら）使う前提がどれも「ほかの入力」についてなら、その前提が満たされるかは、対象テーブルの更新前の状態を差し替えても変わらない
 
-**対象テーブルの更新前の状態についての前提に依らない証明は、どの更新前の状態にも及ぶ。**
+**（検査器が健全なとき）対象テーブルの更新前の状態についての前提に依らない証明は、どの更新前の状態にも及ぶ。**
 検査器が健全なとき: 命題の行の「受理された証明が使う前提」がどれも「ほかの入力」についての前提
 なら、その前提の一覧が満たされるかどうかは、入力データベースの対象テーブルの更新前の状態を
 どう差し替えても（テーブルが無い場合を含む）変わらない。その一覧を仮定に持つ証明目標は成り立つ
@@ -3650,9 +3650,10 @@ theorem mkReport_failed_nil (c : Checkers) (r : Request) :
 
 /-- 題名: 報告書の行の識別は仕様の命題の識別と同じ順に並び、仕様のどの命題の行も報告書にある
 
-Every proposition of the specification has exactly its row, in order. The report has
-no other row: nothing is reported as proved that is not a proposition of the
-specification.
+The keys of the rows of the report are the keys of the propositions of the
+specification, in the same order, and the row of every proposition is in the report. So
+the report has no row whose key is not the key of a proposition of the specification:
+nothing is reported as proved that is not a proposition of the specification.
 
 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
@@ -4615,7 +4616,7 @@ theorem failed_evidenceMatched_iff (c : Checkers) (r : Request) :
 
 **形式命題が一つも無く、証拠も添えられていない検証は、成功では終わらず、成り立たない条件に
 「命題が 1 つ以上ある」が挙がり、「証拠と命題の対応」は挙がらない。** 入力が使え、処理が対応範囲内に
-あれば、終了の大分類は「成立しない」（終了コード 1）で、その理由（最初に成り立たない条件）は
+あり、型の検査に通れば、終了の大分類は「成立しない」（終了コード 1）で、その理由（最初に成り立たない条件）は
 「命題が 1 つ以上ある」、すなわち検証する形式命題が無いことである。
 
 変数:

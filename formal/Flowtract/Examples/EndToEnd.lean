@@ -229,8 +229,8 @@ theorem pipelineNodes_E : pipelineNodes resolveE closureE = some (tables nodes) 
 
 /-- 題名: 例: この例の検査器の一式は健全であり、カーネル検査と監査が受け入れる証明の目標は成り立つ
 
-(2) The checkers of the example world are sound: in particular the kernel checker
-accepts a proof only for the generated goal, whose meaning is established by
+(2) The checkers of the example world are sound: in particular a proof that the kernel
+checker accepts and the audit passes is one for the generated goal, whose meaning is established by
 `pipeline_correct`. -/
 theorem c_sound : CheckersSound E c where
   kernel := by

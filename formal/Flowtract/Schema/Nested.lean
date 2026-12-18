@@ -75,7 +75,7 @@ end
 
 /-- 題名: NULLABLE の STRUCT は NULL の値を許し、その中の REQUIRED の項目は違反にならない
 
-**A NULL parent does not violate its REQUIRED fields.**
+**A NULL parent declared NULLABLE does not violate its REQUIRED fields.**
 
 **親の STRUCT が NULL なら（親が NULLABLE のとき）、その REQUIRED の項目は違反にならない。**
 
@@ -85,9 +85,10 @@ theorem parent_null_admitted (fs : List Field) : admits .nullable (.struct fs) .
 
 /-- 題名: REPEATED でない STRUCT の値で、先頭の REQUIRED の項目が NULL なら、その値は許されない
 
-**A present STRUCT with NULL in a REQUIRED field is not admitted.**
+**A present STRUCT, not REPEATED, with NULL in its first field, declared REQUIRED, is not
+admitted.**
 
-**存在する STRUCT の、REQUIRED の項目が NULL なら、その値は許されない。**
+**REPEATED でない、存在する STRUCT の、先頭の REQUIRED の項目が NULL なら、その値は許されない。**
 
 変数:
 * `m` — 親のモード（NULLABLE または REQUIRED）。例: NULLABLE

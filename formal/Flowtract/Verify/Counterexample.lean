@@ -1131,16 +1131,19 @@ theorem postRefutes_no_cause {m : Model} {rd : ReqDef} {as : List AssumptionDef}
 
 **A failure of the select list on a row of the source is a counterexample to normal
 execution, whether or not the filter keeps the row.** For a model of one table node whose
-query has no ORDER BY and no LIMIT: if the evaluator computes an error for an expression of
-the select list on a row of the source table of the data, the failing run is permitted by
-the model (`Query.RowErr`), and the data with the outcome `.failure` refute normal
+query has no ORDER BY and no LIMIT, and data whose inputs are declared inputs of the model,
+each named once, that conform to the declarations and satisfy every listed assumption, and
+whose presented outcome is `.failure` with no cause stated: if the evaluator computes an
+error for an expression of the select list on a row of the source table of the data, the
+failing run is permitted by the model (`Query.RowErr`), and the data refute normal
 execution. The evaluator of whole runs (`Model.run`) evaluates the filter first and computes
 no failure when the filter drops the row; this lemma is the way to present such a run. A
 counterexample of this kind, on a row the filter drops, most likely does not reproduce on
 BigQuery.
 
 **SELECT の式が、元のテーブルのある行で失敗するなら、WHERE がその行を残すかどうかに関わらず、正常実行への
-反例である。** テーブルのノード 1 つからなり、ORDER BY と LIMIT の無いクエリのモデルについて述べる。実行の
+反例である。** テーブルのノード 1 つからなり、ORDER BY と LIMIT の無いクエリのモデルについて、データの入力がモデルの宣言された入力だけで
+（名前の重複が無く）、宣言に合い、並べた前提をすべて満たし、提示した結果が原因を述べない失敗であるときについて述べる。実行の
 全体の評価器（`Model.run`）は、条件を先に評価するので、条件が落とす行については失敗を計算しない。そのような
 実行を反例として示すときに、この補題を使う。条件が落とす行の上のこの種の反例は、実際の BigQuery では
 おそらく再現しない。
