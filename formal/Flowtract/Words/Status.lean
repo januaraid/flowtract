@@ -98,4 +98,15 @@ reading_phrase vsTargetStatesStates (t : TargetStates) : "{t}の状況" := t.sta
 reading_phrase vsPresentKnown (ts : List TargetStates) : "{ts}のうち、保存した結果が現在の対象と対応する対象の要件の状況（対象と組にしたもの）" := presentKnown ts
 reading_phrase vsStateOf (known : List (String × RequirementState)) (r : Catalog.ItemRef) : "{known}にある{r}の要件の証明状況（無ければ値なし）" := stateOf known r
 
+/-! ## Classes of the premises in a saved result -/
+
+reading_noun vsUse : "前提の使われ方の分類"
+  note "保存した実行の報告が前提に付けた分類。証明が使った（外で確かめる前提）、この実行の証明は使わなかった、使ったかどうか決められない、のどれか。「使った」は論理的に必要という意味ではない。" := Use
+reading_noun vsUseUsed : "証明が使ったという扱い" := Use.used
+reading_noun vsUseUnused : "この実行の証明は使わなかったという扱い" := Use.unused
+reading_noun vsUseUndetermined : "使ったかどうか決められないという扱い" := Use.undetermined
+reading_phrase vsRecordedSystemUses (x : RecordedSystem) : "{x}の前提ごとの使われ方の一覧" := x.uses
+reading_phrase vsAssumptionUse (rec : RecordedSystem) (a : String × String) : "{rec}にある、名前と識別値が{a}に等しい前提の使われ方の分類（無ければ値なし）" := Verify.Status.assumptionUse rec a
+reading_phrase vsPremisesUse (rec : RecordedSystem) (ref : Lean.Name → String × String) (s : Spec.System) (p : Spec.Proposition) : "{s}の共通の前提と{p}の前提を順に、名前を{ref}で求めて並べ、それぞれに{rec}にある使われ方の分類（無ければ値なし）を添えた一覧" := Verify.Status.premisesUse rec ref s p
+
 end Flowtract.Words
