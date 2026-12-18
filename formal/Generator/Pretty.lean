@@ -47,8 +47,10 @@ def graft (core env : Environment) : Environment :=
   let env := Lean.Parser.parserExtension.ext.setState env (Lean.Parser.parserExtension.ext.getState core)
   let env := Lean.Meta.coeExt.ext.setState env (Lean.Meta.coeExt.ext.getState core)
   let env := Lean.aliasExtension.setState env (Lean.aliasExtension.getState core)
-  Lean.classExtension.toEnvExtension.setState (log := .unlogged) env
-    (Lean.classExtension.toEnvExtension.getState core)
+  -- the state only: the entries of the imported modules stay those of `env`, whose module
+  -- numbers they are indexed by (`getModuleEntries`)
+  Lean.classExtension.toEnvExtension.modifyState (log := .unlogged) env fun ps =>
+    { ps with state := (Lean.classExtension.toEnvExtension.getState core).state }
 
 /-- A piece of printed text: plain, or the name of a constant as it is printed. -/
 inductive Seg where

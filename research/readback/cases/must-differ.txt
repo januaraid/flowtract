@@ -229,3 +229,25 @@ ReadbackCases.P.ifOnly ReadbackCases.P.iffBoth
 # RB-13 (the fifth review of the study): a variable inside the type of another
 ReadbackCases.Rb13.f1x ReadbackCases.Rb13.f1y
 ReadbackCases.Rb13.f2 ReadbackCases.Rb13.f2'
+# Cases of the independent review of the product readings (ReadbackCases/Rev.lean)
+ReadbackCases.Rev.matchOver2 ReadbackCases.Rev.matchOver2'
+ReadbackCases.Rev.optOptNone ReadbackCases.Rev.optOptNull
+ReadbackCases.Rev.posNone ReadbackCases.Rev.posNull
+ReadbackCases.Rev.posNone ReadbackCases.Rev.posValNone
+ReadbackCases.Rev4.cellNe ReadbackCases.Rev4.cellNotNullP
+ReadbackCases.Rev4.cellSome ReadbackCases.Rev4.cellNotNullP
+ReadbackCases.Rev.valIsNone ReadbackCases.Rev.optOptNone
+ReadbackCases.Rev.modNonneg ReadbackCases.Rev.modZero
+ReadbackCases.Rev.boolCoe ReadbackCases.Rev.propAll
+ReadbackCases.Rev.scopeA ReadbackCases.Rev.scopeB
+ReadbackCases.Rev.scopeC ReadbackCases.Rev.scopeD
+ReadbackCases.Rev.iffA ReadbackCases.Rev.impAB
+ReadbackCases.Rev.impAB ReadbackCases.Rev.impBA
+ReadbackCases.Rev.notNot ReadbackCases.Rev.notOnly
+ReadbackCases.Rev.premAnd ReadbackCases.Rev.premOr
+ReadbackCases.Rev.exPrem ReadbackCases.Rev.noneEx
+ReadbackCases.Rev.exIn ReadbackCases.Rev.allIn
+ReadbackCases.Rev.prodL ReadbackCases.Rev.prodR
+ReadbackCases.Rev.gtZero ReadbackCases.Rev.posZero
+ReadbackCases.Rv3.pBeqTrue ReadbackCases.Rv3.nBeqTrue
+ReadbackCases.Rv3.maxPolyJI ReadbackCases.Rv3.maxPolyIJ

@@ -59,6 +59,9 @@ structure Matcher where
   params : Nat
   discrs : Nat
   alts : Nat
+  /-- Whether a branch can apply to values an earlier branch applies to (`patternsOverlap`):
+  then only the first branch that applies counts, and a reading must say so. -/
+  overlaps : Bool := true
   deriving Inhabited
 
 structure Vocabulary where
@@ -270,6 +273,37 @@ def isMatcherName (c : Name) : Bool :=
   | .str _ s => s.startsWith "match_"
   | _ => false
 
+/-- Whether no value fits both patterns: at some place both are constructors (or literals),
+and they differ. Decided from the patterns alone, on the safe side: `false` where it is not
+seen (a variable, an inaccessible term, a form `whnf` does not open). -/
+partial def disjointPattern (p q : Expr) : MetaM Bool := do
+  match p, q with
+  | .lit a, .lit b => return a != b
+  | _, _ =>
+    if let (some a, some b) := (← evalNat p, ← evalNat q) then return a != b
+    let some (cp, ap) ← constructorApp'? p | return false
+    let some (cq, aq) ← constructorApp'? q | return false
+    if cp.name != cq.name then return true
+    for i in [cp.numParams:min ap.size aq.size] do
+      if ← disjointPattern ap[i]! aq[i]! then return true
+    return false
+
+/-- Whether some branch of the matching function can apply to values an earlier one applies
+to. The patterns are the arguments of the motive in the types of the branches. `true` unless
+every pair of branches is seen to be disjoint at some value looked at. -/
+def patternsOverlap (alts : Array Expr) : MetaM Bool := do
+  let mut pats : Array (Array Expr) := #[]
+  for a in alts do
+    let ps ← forallTelescope (← inferType a) fun _ res => pure res.getAppArgs
+    for q in pats do
+      if q.size != ps.size then return true
+      let mut apart := false
+      for i in [0:ps.size] do
+        if ← (try disjointPattern q[i]! ps[i]! catch _ => pure false) then apart := true; break
+      if !apart then return true
+    pats := pats.push ps
+  return false
+
 def matcherOf (c : Name) : MetaM (Option Matcher) := do
   if !isMatcherName c then return none
   let some ci := (← getEnv).find? c | return none
@@ -282,7 +316,9 @@ def matcherOf (c : Name) : MetaM (Option Matcher) := do
         at_ := some i
         arity ← forallTelescope d.type fun ys _ => pure ys.size
     let some m := at_ | return none
-    return some ⟨m, arity, xs.size - m - 1 - arity⟩
+    let alts := xs.extract (m + 1 + arity) xs.size
+    let overlaps ← try patternsOverlap alts catch _ => pure true
+    return some ⟨m, arity, xs.size - m - 1 - arity, overlaps⟩
 
 /-- The definitions `used` in the catalog, each with the shortest end of its name that no
 other has and that can be shown; the fields of their structures; the matching functions. -/

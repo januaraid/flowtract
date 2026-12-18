@@ -550,7 +550,11 @@ theorem read_unique {ix : Index G} {cs : Txt} {bs bs' : Blocks} (h : read ix cs 
 def Accepted (ix : Index G) (bs : Blocks) : Prop := read ix bs.text = some bs
 
 /-- **Two structures that were accepted and have the same characters are the same
-structure**: accepted readings never say two different things in the same words. -/
+structure** (the same templates in the same nesting, with the same names and words in their
+places). It is a statement about structures of the grammar, not about Lean terms: which term a
+structure stands for is decided outside this theorem, by the types and by Lean's inference
+when the generator turns it back into a term (one template can stand for operations on several
+types, and arguments the words do not show are inferred). -/
 theorem same_text {ix : Index G} {bs bs' : Blocks} (h : Accepted ix bs) (h' : Accepted ix bs')
     (ht : bs.text = bs'.text) : bs = bs' := by
   unfold Accepted at h h'

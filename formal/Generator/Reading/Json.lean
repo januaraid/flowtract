@@ -26,6 +26,8 @@ structure Node where
   place : Pos
   /-- A phrase (by its name), a constant, or the number of a name of the reading. -/
   ref : String := "null"
+  /-- The text of a token. -/
+  text : String := ""
 
 structure Nodes where
   nodes : Array Node := #[]
@@ -59,7 +61,7 @@ partial def nodesOf (cx : Context) (a : A) (line : Nat) (path : List Nat) (paren
       | .const => name
       | _ => "null"
     if k == .name then s := { s with names := s.names.push (t, me) }
-    return place { parent, line, what := tokKey k, place := p, ref } s
+    return place { parent, line, what := tokKey k, place := p, ref, text := t } s
   | .node r p phrase ks =>
     let ref := match phrase.bind (cx.phrases[·]?) with | some i => toString i | none => "null"
     let mut s := place { parent, line, what := r.id, place := p, ref } s
@@ -273,19 +275,38 @@ def readingJ (cx : Context) (kind : String) (e printed : Expr) (numParams : Nat)
   -- name a definition defines, which its reading names as written (a place with `=` that is
   -- not under `noPlace`)
   let env ← getEnv
+  -- the field a `field` node names: under `fieldOf` the place is that of the projection;
+  -- under `to` and `is` (a value of a structure written out or changed) it is that of the
+  -- field's value in the application of the constructor
+  let fieldName (n : Node) : Option Name :=
+    let inValue := (n.parent.bind (ns.nodes[·]?)).any fun q => q.what == "to" || q.what == "is"
+    if inValue then do
+      let i ← n.place.back?
+      let x ← termAt e n.place.pop
+      let some (.ctorInfo ci) := env.find? (← x.getAppFn.constName?) | none
+      let info ← getStructureInfo? env ci.induct
+      if i < ci.numParams + 1 then none
+      info.getProjFn? (i - ci.numParams - 1)
+    else do
+      let f ← (termAt e n.place).bind (·.getAppFn.constName?)
+      if (env.getProjectionFnInfo? f).isSome then some f else none
   let bare := Id.run do
     let mut out : Array String := #[]
     for n in ns.nodes do
-      if (placeT n.place).startsWith "=" && !n.place.contains noPlace then continue
-      if n.what == "const" && n.ref != "null" && !out.contains n.ref then out := out.push n.ref
+      let own := (placeT n.place).startsWith "=" && !n.place.contains noPlace
+      if n.what == "const" && !own && n.ref != "null" && !out.contains n.ref then out := out.push n.ref
       if n.what == "field" then
-        let some f := (termAt e n.place).bind (·.getAppFn.constName?) | continue
+        let some f := fieldName n | continue
         let t := jq (f.toString (escape := true))
-        if (env.getProjectionFnInfo? f).isSome && !cx.vocabulary.fieldWords.contains f && !out.contains t then
+        -- by the text shown: the name of the field in Lean, also where a word for it exists
+        -- and was not used
+        let raw := (f.componentsRev.head?.map (·.toString (escape := false))).getD ""
+        if (env.getProjectionFnInfo? f).isSome && n.text == raw && !out.contains t then
           out := out.push t
     return out.toList
   let nodes := ns.nodes.toList.map fun n =>
-    jarr ([(n.parent.map toString).getD "-1", jq n.what, jq (placeT n.place)] ++ if n.ref == "null" then [] else [n.ref])
+    let ref := if n.what == "field" then ((fieldName n).map fun f => jq (f.toString (escape := true))).getD "null" else n.ref
+    jarr ([(n.parent.map toString).getD "-1", jq n.what, jq (placeT n.place)] ++ if ref == "null" then [] else [ref])
   let rows := rowsOf ns l 0
   let table := if rows.length < 2 && (rows.head?.map (·.2.length)).getD 0 < 2 then "null" else
     jarr (rows.map fun (k, cs) => jarr [jq k, jarr cs])

@@ -136,7 +136,7 @@ def wrap (a : A) : M A := do
     let simple := ks.all fun k => match k with
       | .tok .. => true
       | .node _ _ _ kk => k.closed || kk.size ≤ 1
-    let need := if clause then ["both", "either", "implies", "forEach", "thereIs", "byCase"].contains r.id || lvl > 0
+    let need := if clause then ["both", "either", "implies", "forEach", "thereIs", "byCase", "byCaseFirst"].contains r.id || lvl > 0
       else ks.size ≥ 2 || !simple || lvl > 0
     if need then mk (if clause then "group" else "paren") pos #[a] else return a
 
@@ -204,6 +204,47 @@ partial def matchTerm (nb : Nat) (pat e : Expr) (pos : Pos) (hs : Holes) : MetaM
   | .lam .. => return some hs
   | _ => return if pat == e then some hs else none
 
+/-- The holes of a phrase that the term does not fill: each must be an instance the
+pattern asks for and does not use (`[LawfulBEq α]`, for words that speak of equality), and
+Lean must find it for the values in the other holes. Else the phrase does not apply. -/
+def completeHoles (p : Entry) (hs : Holes) (pos : Pos) : MetaM (Option Holes) := do
+  if hs.all (·.isSome) then return some hs
+  withNewMCtxDepth do
+    let us ← mkFreshLevelMVars p.levels.length
+    let mut t := p.pattern.instantiateLevelParams p.levels us
+    let mut hs := hs
+    for i in [0:p.params] do
+      let .lam _ d b bi := t | return none
+      let v ← match hs[i]! with
+        | some (x, _) =>
+          if !(← isDefEq d (← inferType x)) then return none
+          pure x
+        | none =>
+          if !bi.isInstImplicit then return none
+          let d ← instantiateMVars d
+          if d.hasMVar then return none
+          let some x ← (try synthInstance? d catch _ => pure none) | return none
+          hs := hs.set! i (some (x, pos))
+          pure x
+      t := b.instantiate1 v
+    return some hs
+
+/-- An instance that is a local variable (or made from one) where Lean also knows instances
+of its type without the variables: the bare words of an operation would make a reader think of
+the usual one, so the instance is written out. -/
+def localInstance (x : Expr) : MetaM Bool := do
+  if !x.hasFVar then return false
+  let t ← instantiateMVars (← inferType x)
+  if t.hasMVar || (← isClass? t).isNone then return false
+  if !t.hasFVar then return true
+  -- of a type with variables: written out when the context has two or more local
+  -- instances of it, so that the reader sees which one stands where
+  let mut n := 0
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    if (← instantiateMVars d.type) == t then n := n + 1
+  return n ≥ 2
+
 /-- The phrase for a term, with the terms in its places. -/
 def findPhrase (e : Expr) (pos : Pos) (clause : Bool) : M (Option (Entry × Holes)) := do
   let cfg ← read
@@ -215,7 +256,14 @@ def findPhrase (e : Expr) (pos : Pos) (clause : Bool) : M (Option (Entry × Hole
     if (p.rule.cat == .clause) != clause then continue
     if p.body.getAppNumArgs != n then continue
     if let some hs ← matchTerm p.params p.body e pos (Array.replicate p.params none) then
-      if hs.all (·.isSome) then return some (p, hs)
+      if let some hs ← completeHoles p hs pos then
+        -- an instance the words do not show is the usual one
+        let mut usual := true
+        for i in [0:hs.size] do
+          if !p.places.contains i then
+            if let some (x, _) := hs[i]! then
+              if ← localInstance x then usual := false
+        if usual then return some (p, hs)
   return none
 
 /-! ### Names of variables -/
@@ -466,10 +514,14 @@ partial def application (e : Expr) (pos : Pos) (cfg : Config) : M A := do
   let info ← getFunInfoNArgs fn args.size
   let mut shownArgs := #[]
   let mut hiddenArgs := #[]
+  let mut localInst := false
   for i in [0:args.size] do
     if (info.paramInfo[i]?).all (·.isExplicit) then shownArgs := shownArgs.push (argP i)
-    else hiddenArgs := hiddenArgs.push (argP i)
-  let head ← if (cfg.explicit.contains pos || cfg.inFull.contains c) && !hiddenArgs.isEmpty then mk "inFull" pos #[head, ← phrases hiddenArgs pos] else pure head
+    else
+      hiddenArgs := hiddenArgs.push (argP i)
+      if (info.paramInfo[i]?).any (·.isInstImplicit) then
+        if ← localInstance args[i]! then localInst := true
+  let head ← if (cfg.explicit.contains pos || cfg.inFull.contains c || localInst) && !hiddenArgs.isEmpty then mk "inFull" pos #[head, ← phrases hiddenArgs pos] else pure head
   if shownArgs.isEmpty then return head
   mk "apply" pos #[head, ← phrases shownArgs pos]
 
@@ -575,7 +627,8 @@ partial def matchValue (e : Expr) (m : Matcher) (pos : Pos) : M A := do
     match intro with
     | some i => mk (if prop then "whenHoldsWith" else "whenWith") p #[i, ps, b]
     | none => mk (if prop then "whenHolds" else "when") p #[ps, b]
-  mk (if prop then "byCase" else "valueByCase") pos #[ds, ← many bs "oneBranch" "moreBranches" pos]
+  let id := (if prop then "byCase" else "valueByCase") ++ (if m.overlaps then "First" else "")
+  mk id pos #[ds, ← many bs "oneBranch" "moreBranches" pos]
 
 /-- A proposition inside a line. -/
 partial def clause (e : Expr) (pos : Pos) : M A := orLeaf e pos do
@@ -714,16 +767,15 @@ partial def stmt (e : Expr) (pos : Pos) (after : Bool := false) : M (Array ABloc
       if let some m ← findMatcher c then
         if args.size == m.params + 1 + m.discrs + m.alts then
           let ds ← phrases ((Array.range m.discrs).map fun i => (args[m.params + 1 + i]!, pos.push (m.params + 2 + i))) pos
-          let first ← IO.mkRef false
           let bs ← branches e m pos fun vars pats body p => ownExtent do
-            if pats.any (·.isFVar) then first.set true
             let intro ← introduce vars p
             let ps ← phrases (pats.map (·, p.push noPlace)) p
             let ks ← item (← stmt body p)
             match intro with
             | some i => return ABlock.mk true (← mk "caseWith" p #[i, ps]) ks
             | none => return ABlock.mk true (← mk "case" p #[ps]) ks
-          return #[← line (if ← first.get then "casesFirst" else "cases") pos #[ds] bs]
+          -- branches that can overlap are read in their order: the first that applies counts
+          return #[← line (if m.overlaps then "casesFirst" else "cases") pos #[ds] bs]
     claim e pos after
 
 partial def claim (e : Expr) (pos : Pos) (after : Bool) : M (Array ABlock) := do

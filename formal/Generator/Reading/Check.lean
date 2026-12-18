@@ -325,7 +325,7 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
 def prepare (core env : Environment) : Environment :=
   let env := withClasses (graft core env)
   let env := instanceExtension.ext.setState env (instanceExtension.ext.getState core)
-  Meta.defaultInstanceExtension.toEnvExtension.setState (log := .unlogged) env
-    (Meta.defaultInstanceExtension.toEnvExtension.getState core)
+  Meta.defaultInstanceExtension.toEnvExtension.modifyState (log := .unlogged) env fun ps =>
+    { ps with state := (Meta.defaultInstanceExtension.toEnvExtension.getState core).state }
 
 end Generator.Readings

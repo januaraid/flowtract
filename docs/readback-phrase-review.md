@@ -430,9 +430,9 @@ Lean（試作と同じ版）の `#eval` の結果と、注記との照合。
 
 この章は、レビューを受けた後に実装者が書いた。レビュー担当の判断ではなく、ここに書いた変更を独立したレビューが確かめたわけでもない。
 
-製品の読み下し（`formal/Flowtract/Reading/`、`formal/Generator/Reading/`。設計は `docs/readback-design.md`）は、試作の句をそのまま使っていない。決まった言い方は `formal/Flowtract/Reading/Ja.lean` の 1 か所にあり、論理の言い方 72 個と Lean の基本ライブラリの言い方 112 個からなる（試作の 149 個とは数も中身も一致しない）。型によって意味の変わる演算の説明は、同じファイルの `explanations` だけにあり、読み下しの参照先と数式の記号の説明が共有する。説明が述べる値は、同じファイルの `example` で Lean が計算して確かめる（4 章の表の値と一致する）。
+製品の読み下し（`formal/Flowtract/Reading/`、`formal/Generator/Reading/`。設計は `docs/readback-design.md`）は、試作の句をそのまま使っていない。決まった言い方は `formal/Flowtract/Reading/Ja.lean` の 1 か所にあり、論理の言い方 74 個と Lean の基本ライブラリの言い方 118 個からなる（試作の 149 個とは数も中身も一致しない）。型によって意味の変わる演算の説明は、同じファイルの `explanations` だけにあり、読み下しの参照先と数式の記号の説明が共有する。説明が述べる値は、同じファイルの `example` で Lean が計算して確かめる（4 章の表の値と一致する）。
 
-3 章の対照の命題は、`research/readback/ReadbackCases/Contrast.lean`（名前空間 `ReadbackCases.G` と `G2`）に入れ、製品の生成器 `flowtract-readings` で読ませている。読み分けなければならない組は `research/readback/cases/must-differ.txt` にあり、1 台の Windows 機での実行で 222 組すべてが別の文になった（有限の例で、証明ではない）。
+3 章の対照の命題は、`research/readback/ReadbackCases/Contrast.lean`（名前空間 `ReadbackCases.G` と `G2`）に入れ、製品の生成器 `flowtract-readings` で読ませている。読み分けなければならない組は `research/readback/cases/must-differ.txt` にあり、1 台の Windows 機での実行で 243 組すべてが別の文になった（`research/readback/cases.sh`）（有限の例で、証明ではない）。
 
 | 指摘 | 製品の読み下し（上の命題を製品で読んだもの） | 扱い |
 |---|---|---|
@@ -457,6 +457,6 @@ Lean（試作と同じ版）の `#eval` の結果と、注記との照合。
 
 残っていること:
 
-- 製品の決まった言い方（184 個）を、このレビューと同じ方法で独立にレビューし直してはいない（RB-13 は修正後の再レビューを求めている）。
+- 製品の決まった言い方（そのときの 184 個）は、製品の読み下しの独立レビューが項と照らして読んだ。そこでの指摘（`BEq` の言い方、列の位置の言い方、0 で割ったときの値、証明目標の言い方）の扱いは `docs/readback-design.md` 13 章にある。直した後の言い方は、再レビューしていない。
 - 2 章の「149 に入っていない固定の語」は、製品では語の表（`words` と `labels`）に入れたが、表だけで画面のすべての語を確かめられることは、画面の実装（別の作業）でも守る必要がある。
 - 句が日本語として正しく読まれるかどうかは、往復の照合では分からない（`docs/readback-design.md` 5 章）。
