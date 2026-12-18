@@ -225,10 +225,34 @@
     return link(route('p', P.id) + '?t=' + encodeURIComponent(item.target), 'stale' + (compact ? ' gl' : ''), compact ? '⚠' : '⚠ ' + word);
   }
   /* where a requirement is proved and the normal execution of its target is not, the two are shown together */
-  function neNote(P, item, st) {
+  function neNote(P, item, st, rec) {
     if (!st || (st.status !== 'proved' && st.status !== 'provedWithUnformalized')) return null;
     var ts = P.targetStatus.get(item.target), ne = st.normalExecution !== undefined ? st.normalExecution : ts && ts.normalExecution;
-    return ne && ne !== 'proved' ? stateSpan('対象の正常実行は' + (VERDICT[ne] || ne), 'ng') : null;
+    if (!ne || ne === 'proved') return null;
+    if (rec) return h('span', { class: 'stv rec' }, '保存時の記録: 対象の正常実行は' + (VERDICT[ne] || ne));
+    return stateSpan('対象の正常実行は' + (VERDICT[ne] || ne), 'ng');
+  }
+  /* Every state drawn on the page says what it is about (data-of), which state (data-st) and, for the record of a saved
+   * result that does not correspond to the present object, data-rec; the self-check compares them with the `status`
+   * data Lean computed (no state is decided here). */
+  function ofReq(it) { return ['r', it.target, it.id].join('|'); }
+  function ofCond(it, i) { return ['c', it.target, it.id, i + 1].join('|'); }
+  function ofProp(it, i, j) { return ['p', it.target, it.id, i + 1, j + 1].join('|'); }
+  function ofNe(target) { return ['n', target].join('|'); }
+  function tagSt(e, of, st, rec) { e.setAttribute('data-of', of); e.setAttribute('data-st', st); if (rec) e.setAttribute('data-rec', '1'); return e; }
+  function recWhy(P, target) {
+    var ts = P.targetStatus.get(target);
+    return ts && ts.correspondence === 'needsReverification' ? 'いまの対象と一致しない（再検証が必要）' : 'いまの対象と一致するか確認できない';
+  }
+  /* A state: present (`rec` false: from a saved result that corresponds) or the record of a saved result that does not
+   * correspond (never drawn like a present state: grey, "保存時の記録", ⚠, a link to the provenance of the target). */
+  function stateEl(P, kind, s, of, target, rec) {
+    if (s == null) return null;
+    var word = (kind === 'v' ? VERDICT : REQSTATE)[s] || s;
+    if (!rec) return tagSt(stateSpan(word, kind === 'v' ? (s === 'proved' ? 'ok' : 'ng') : STCLS[s]), of, s);
+    var a = link(route('p', P.id) + '?t=' + encodeURIComponent(target), 'stv rec', '⚠ 保存時の記録: ' + word);
+    a.setAttribute('title', '保存した時点の対象についての記録。' + recWhy(P, target) + 'ので、いまの状態ではない。');
+    return tagSt(a, of, s, true);
   }
   function breakdownText(b) {
     if (!b) return '';
@@ -879,38 +903,34 @@
   function corrLine(sr, ts) {
     var c = sr.correspondence;
     return h('div', { class: 'corr ' + (c === 'corresponds' ? 'cok' : 'cng') }, h('b', null, CORR[c] || c),
-      ts && ts.provenanceText ? h('p', { class: 'meta', lang: 'en' }, ts.provenanceText) : null,
-      fold('何と何を比べたか', function () { return corrDetail(sr); }, 'sm', c !== 'corresponds'),
+      ts && (ts.provenanceTextJa || ts.provenanceText) ? h('p', ts.provenanceTextJa ? { class: 'meta' } : { class: 'meta', lang: 'en' }, ts.provenanceTextJa || ts.provenanceText) : null,
+      fold('何と何を比べたか（識別ごとの表）', function () { return corrDetail(sr); }, 'sm', false),
       c !== 'corresponds' ? h('p', null, 'この保存された結果は、いまの要件・実装・証明についての結果として扱えない。下の内容は、保存した時点の対象についての記録である。') : null);
   }
   /* The state of a target's saved result as Lean computed it (catalog `status`): the run, the provenance, normal execution. */
   var RUN = { normal: null, usage: 'コマンドの誤用', invalidInput: '入力の不備', unsupported: '対応範囲外', conflictingEvidence: '食い違う証拠', interrupted: '中断', technicalAnomaly: '技術的な異常', unknownExit: '不明な終わり方' };
-  function targetStateLine(ts) {
+  function targetStateLine(P, ts) {
     var out = [];
-    if (ts.run && ts.run !== 'normal') out.push(h('p', { class: 'warn' }, h('b', null, (RUN[ts.run] || ts.run) + '（通常の証明状況ではない）: '), ts.runText || ''));
+    if (ts.run && ts.run !== 'normal') out.push(h('p', { class: 'warn' }, h('b', null, (RUN[ts.run] || ts.run) + '（通常の証明状況ではない）: '), ts.runTextJa || ts.runText || ''));
     if (ts.incomplete) out.push(h('p', { class: 'warn' }, ts.incomplete));
-    if (ts.normalExecution) out.push(h('p', null, '正常実行（Flowtract が生成する命題）: ', verdictSpan(ts.normalExecution)));
-    else if (ts.recorded && ts.recorded.normalExecution) out.push(h('p', { class: 'rec' }, h('span', { class: 'meta' }, '正常実行（保存した時点の対象についての記録。いまの状態ではない）: '), verdictSpan(ts.recorded.normalExecution)));
+    if (ts.normalExecution) out.push(h('p', null, '正常実行（Flowtract が生成する命題）: ', stateEl(P, 'v', ts.normalExecution, ofNe(ts.target), ts.target, false)));
+    else if (ts.recorded && ts.recorded.normalExecution) out.push(h('p', { class: 'rec' }, h('span', { class: 'meta' }, '正常実行（保存した時点の対象についての記録。いまの状態ではない）: '), stateEl(P, 'v', ts.recorded.normalExecution, ofNe(ts.target), ts.target, true)));
     return out;
   }
   function corrDetail(sr) {
     var tb = h('table', { class: 'dt small cmp' }, h('tr', null, h('th', null, '比べたもの'), h('th', null, '結果'), h('th', null, '保存された値'), h('th', null, 'いまの値')));
     var RES = { equal: '同じ', different: '違う', missing: '比べられない' };
     (sr.comparisons || []).forEach(function (c) {
-      tb.appendChild(h('tr', { class: c.result === 'equal' ? null : 'cdiff' }, h('td', null, c.about || c.identification), h('td', null, RES[c.result] || c.result),
+      tb.appendChild(h('tr', { class: c.result === 'equal' ? null : 'cdiff' }, h('td', null, c.aboutJa || c.about || c.identification), h('td', null, RES[c.result] || c.result),
         h('td', null, c.saved != null ? h('code', { class: 'small' }, String(c.saved).slice(0, 16)) : none('無い')),
         h('td', null, c.current != null ? h('code', { class: 'small' }, String(c.current).slice(0, 16)) : [none('無い'), c.whyNotAvailable ? h('div', { class: 'meta', lang: 'en' }, c.whyNotAvailable) : null])));
     });
-    return [h('p', { lang: 'en', class: 'meta' }, sr.correspondenceText || ''), h('p', { class: 'meta' }, '保存したファイル: ', h('code', null, sr.file || '')), h('div', { class: 'scroll' }, tb),
+    return [sr.correspondenceTextJa ? h('p', { class: 'meta' }, sr.correspondenceTextJa) : h('p', { lang: 'en', class: 'meta' }, sr.correspondenceText || ''), h('p', { class: 'meta' }, '保存したファイル: ', h('code', null, sr.file || '')),
+      // the values are identifications (hashes): the table is detail, folded where nothing differs
+      h('div', { class: 'scroll' }, tb),
       h('p', { class: 'meta' }, '一致は、このドキュメントを生成した時点での、記録された識別と見つかった識別の照合である。検証をやり直したものではなく、ファイルを Flowtract が書いたことも確かめていない。')];
   }
   function resOf(sr) { return sr && sr.result || {}; }
-  /* The rows of a saved report for one proposition of the requirement system, by its Lean name. */
-  function propResults(sr, stmt) {
-    var out = [];
-    (resOf(sr).propositions || []).forEach(function (p) { if (p.statement === stmt || p.theorem === stmt) out.push(p); });
-    return out;
-  }
   function cxFor(sr, pid) { return (resOf(sr).counterexamples || []).filter(function (c) { return c.proposition === pid; }); }
 
   /* A table of rows of the value model; rows equal to a row the confirmed cause names are marked. */
@@ -932,39 +952,54 @@
   /* A confirmed counterexample (a member of `counterexamples` of the saved report), in the order: what is violated,
    * the input, the output, the place, the premises and the context. Facts the kernel confirmed are kept apart from
    * the evaluator's auxiliary output; nothing is inferred here. */
-  function cxView(c) {
-    var w = h('div', { class: 'cxb' }), ct = c.content || {}, out = ct.outcome || {}, cause = out.cause || null;
-    var ne = c.proposition === 'flowtract:normal-execution' || c.kind === 'success';
+  /* The functions of the registry that are SQL operators, written as the SQL writes them; the recorded name stays beside. */
+  var SQLOP = { '$add': '+', '$equal': '=', '$less': '<', '$and': 'AND', '$or': 'OR' };
+  function callText(call) {
+    var args = (call.arguments || []).map(valText), op = SQLOP[call.function];
+    if (op && args.length === 2 && !call.safe) return args[0] + ' ' + op + ' ' + args[1];
+    if (call.function === '$not' && args.length === 1) return 'NOT ' + args[0];
+    if (call.function === '$is_null' && args.length === 1) return args[0] + ' IS NULL';
+    return (call.safe ? 'SAFE.' : '') + call.function + '(' + args.join(', ') + ')';
+  }
+  function cxView(P, c) {
+    var w = h('div', { class: 'cxb' }), ct = c.content || {}, out = ct.outcome || {}, cause = out.cause || null, sec = 0;
+    var ne = c.violates === 'normalExecution' || c.proposition === 'flowtract:normal-execution';
+    function head(t) { sec++; w.appendChild(h('h5', null, sec + '. ' + t)); }
     w.appendChild(h('p', { class: 'cxh' }, h('b', null, ne ? '正常実行の反例' : '確認された反例'), '（形式モデルの上で確認されたもの。実際の BigQuery で観測されたデータではない）'));
-    w.appendChild(h('h5', null, '1. 何が要件に違反したか'));
-    w.appendChild(h('p', null, c.condition && !ne ? ['条件: ', c.condition, h('br')] : null, h('span', { lang: 'en' }, c.reason || '')));
-    if (c.expected) w.appendChild(h('p', { class: 'meta', lang: 'en' }, '期待される性質: ', c.expected));
+    head('何が要件に違反したか');
+    // the statement by its title (the author's), its Lean name until the title is loaded or when it has none
+    function stt() { var e = h('span', null, h('code', null, short(c.statement || ''))); if (c.statement) declOf(P, c.statement).then(function (d) { var tt = titleOf(d); if (tt) e.textContent = '「' + tt + '」'; }, function () {}); return e; }
+    if (ne) w.appendChild(h('p', null, '前提を満たす下の入力について、形式モデルは、成功しない実行（実行時エラーなど）を許す。正常実行（どの実行も成功すること）に反する。'));
+    else w.appendChild(h('p', null, c.condition ? ['条件: ', c.condition, h('br')] : null, '前提を満たす下の入力について、形式モデルは、出力が命題 ', stt(), ' を満たさない、成功する実行を許す。'));
+    w.appendChild(h('p', { class: 'meta' }, '期待される性質: ', ne ? '前提を満たすどの入力でも、形式モデルのどの実行も成功すること。' : ['前提を満たすどの入力でも、成功するどの実行の出力も、命題 ', stt(), ' を満たすこと。']));
+    if (!ne && !cause) w.appendChild(h('p', { class: 'meta' }, 'どの行・どの値が命題に反するかは、確認された事実としては記録されていない（推測して印を付けない）。命題の読み下しと出力の表を見比べる。'));
     var markRow = cause && cause.confirmedByKernel ? rowKey(cause.row) : null;
-    w.appendChild(h('h5', null, '2. 入力'));
+    head('入力');
     if (markRow) w.appendChild(h('p', { class: 'meta' }, '◀ の行: 確認された原因の行と同じ値の行'));
     (ct.inputs || []).forEach(function (t) {
       w.appendChild(h('div', { class: 'meta' }, h('code', null, t.table || '')));
       w.appendChild(rowsTable(t.columns || [], t.columnTypes, t.rows, cause && cause.sourceTable === t.table ? markRow : null));
     });
-    w.appendChild(h('h5', null, '3. 出力（形式モデルが許す実行の結果）'));
+    head('出力（形式モデルが許す実行の結果）');
     if (out.kind === 'success') { w.appendChild(h('div', { class: 'meta' }, h('code', null, out.table || ''))); w.appendChild(rowsTable(out.columns || [], out.columnTypes, out.rows, null)); }
-    else if (out.kind === 'failure') w.appendChild(h('p', null, '実行時エラーで失敗する（結果は書かれない）。', h('span', { class: 'meta', lang: 'en' }, out.text || '')));
+    else if (out.kind === 'failure') w.appendChild(h('p', null, '実行時エラーで失敗する（結果は書かれない）。'));
     else w.appendChild(h('p', null, h('span', { lang: 'en' }, out.text || out.kind || '')));
     if (cause) {
-      w.appendChild(h('h5', null, '4. 問題の箇所 ' + (cause.confirmedByKernel ? '（カーネルが確認した事実）' : '（作成者が述べたもの。確認されていない）')));
+      head('問題の箇所 ' + (cause.confirmedByKernel ? '（カーネルが確認した事実）' : '（作成者が述べたもの。確認されていない）'));
       w.appendChild(h('dl', { class: 'kv' },
         h('dt', null, '対象ノード'), h('dd', null, h('code', null, cause.node || '')),
         h('dt', null, '処理の部分'), h('dd', null, cause.part && cause.part.kind === 'select' ? ['SELECT の列 ', h('code', null, cause.part.columnName || String(cause.part.column))] : (cause.partText || (cause.part && cause.part.kind) || '')),
-        cause.call ? [h('dt', null, '式（関数の呼び出し）'), h('dd', null, h('code', null, (cause.call.safe ? 'SAFE.' : '') + cause.call.function + '(' + (cause.call.arguments || []).map(valText).join(', ') + ')'),
-          cause.call.argumentTypes ? h('span', { class: 'meta' }, '　引数の型 ' + cause.call.argumentTypes.join(', ')) : null)] : null,
-        h('dt', null, 'エラーの原因'), h('dd', null, cause.error ? h('span', { lang: 'en' }, cause.error.text + ' (' + cause.error.code + ')') : none('記録されていない')),
+        cause.call ? [h('dt', null, '式（値を入れた形）'), h('dd', null, h('code', { class: 'cxval' }, callText(cause.call)),
+          h('span', { class: 'meta' }, '　記録された関数 ', h('code', null, cause.call.function)), cause.call.argumentTypes ? h('span', { class: 'meta' }, '　引数の型 ' + cause.call.argumentTypes.join(', ')) : null)] : null,
+        h('dt', null, 'エラーの原因'), h('dd', null, cause.error ? [h('code', null, cause.error.code), ' ', h('span', { class: 'meta', lang: 'en' }, '（報告の原文: ' + cause.error.text + '）')] : none('記録されていない')),
         h('dt', null, '問題の値を持つ行'), h('dd', null, cause.sourceTable ? h('code', null, cause.sourceTable) : null, rowsTable(cause.rowColumns || [], cause.rowColumnTypes, [cause.row], null))));
       if (cause.call && cause.call.text || cause.text) w.appendChild(fold('この原因について確認されたこと・されていないこと（報告の文）', function () { return [cause.text ? h('p', { class: 'meta', lang: 'en' }, cause.text) : null, cause.call && cause.call.text ? h('p', { class: 'meta', lang: 'en' }, cause.call.text) : null]; }, 'sm'));
-    } else if (out.causeText) w.appendChild(h('p', { class: 'meta' }, '4. 問題の箇所: 特定されていない。', h('span', { lang: 'en' }, out.causeText)));
+    } else if (out.causeText) { head('問題の箇所'); w.appendChild(h('p', { class: 'meta' }, '特定されていない。', h('span', { lang: 'en' }, out.causeText))); }
     if (out.auxiliary) w.appendChild(h('div', { class: 'aux' }, h('b', null, '補助の情報（仕様の評価器が計算したもの。カーネルは確かめていない。推定であり、原因が 1 つとは限らない）'),
       h('p', { lang: 'en' }, out.auxiliary.computedNote || ''), (out.auxiliary.computedDetail || []).map(function (d) { return h('div', null, h('code', null, d.node), ' ', h('span', { lang: 'en' }, d.error), rowsTable(d.rowColumns || [], d.rowColumnTypes, [d.row], null)); })));
-    w.appendChild(h('h5', null, '5. 成り立っている前提と実行の文脈'));
-    if (c.premisesThatHold) w.appendChild(h('p', { class: 'meta', lang: 'en' }, c.premisesThatHold.text || ''));
+    head('成り立っている前提と実行の文脈');
+    w.appendChild(h('p', { class: 'meta' }, '入力は、宣言されたスキーマ（値の型、REQUIRED の列に NULL が無いこと）と、この命題が述べられた前提（要件体系の共通の前提と、この命題だけの前提。正常実行ではすべての前提）を満たすことが確認されている。ほかの命題だけの前提が成り立つとは限らない。'));
+    w.appendChild(fold('報告の原文（英語）', function () { return [c.reason, c.expected, c.premisesThatHold && c.premisesThatHold.text, out.text, c.scopeText].filter(Boolean).map(function (t) { return h('p', { class: 'meta', lang: 'en' }, t); }); }, 'sm'));
     if (ct.authorNote && ct.authorNote.text) w.appendChild(h('p', null, h('span', { class: 'meta' }, '作成者の覚え書き（Flowtract は確かめていない）: '), ct.authorNote.text));
     w.appendChild(fold('確認の根拠と、実現可能性', function () {
       return [c.confirmed ? h('dl', { class: 'kv' }, h('dt', null, '確認した定理'), h('dd', null, h('code', null, c.confirmed.theorem || '')), h('dt', null, '示したこと'), h('dd', null, h('code', null, c.confirmed.proves || '')), h('dt', null, '確認'), h('dd', { lang: 'en' }, c.confirmed.by || '')) : null,
@@ -973,18 +1008,23 @@
     return w;
   }
   function textOf(x) { return typeof x === 'string' ? x : x && (x.text || x.name || x.id) || JSON.stringify(x); }
-  /* The reasons and the counterexamples of one proposition in one saved result. */
-  function propResultView(P, sr, prop, s, stated) {
-    var rows = propResults(sr, s.name).filter(function (x) { return !prop || x.id === prop.id || !x.id; });
+  /* The reasons and the counterexamples of one proposition in one saved result: only when Lean attached a state of
+   * that result to this proposition (`st`: its identification equals the recorded one), and then the rows of the saved
+   * report with the identifier of that proposition. Nothing is attached here by a name. */
+  function propResultView(P, sr, prop, st) {
     var w = h('div', { class: 'pres' });
+    if (!st || !prop) {
+      w.appendChild(h('p', { class: 'meta' }, '保存された結果（' + sr.target + '）の内容は、この命題に結び付けていない（記録された識別が現在の命題と同じだと確かめられなかった）。理由や反例は示さない。'));
+      return w;
+    }
+    var rows = (resOf(sr).propositions || []).filter(function (x) { return x.id === prop.id; });
     if (!rows.length) { w.appendChild(h('p', { class: 'meta' }, '保存された結果（' + sr.target + '）に、この命題の行が無い。')); return w; }
     rows.forEach(function (x) {
-      if (!stated) w.appendChild(h('div', { class: 'presh' }, h('span', { class: 'meta' }, '保存された結果: '), verdictSpan(x.result)));
-      if (sr.correspondence !== 'corresponds') w.appendChild(h('p', { class: 'meta' }, '（いまの対象と一致すると確認できていない結果）'));
-      if (x.reasons && x.reasons.length) w.appendChild(h('ul', { class: 'meta', lang: 'en' }, x.reasons.map(function (r) { return h('li', null, textOf(r)); })));
+      if (sr.correspondence !== 'corresponds') w.appendChild(h('p', { class: 'meta' }, '（' + recWhy(P, sr.target) + '保存結果の記録）'));
+      if (x.reasons && x.reasons.length) w.appendChild(h('div', { class: 'meta' }, '未証明の理由（報告の原文）', h('ul', { lang: 'en' }, x.reasons.map(function (r) { return h('li', null, textOf(r)); }))));
       var used = x.usedAssumptions || [];
       if (used.length) w.appendChild(h('p', { class: 'meta' }, '証明が仮定として使ったもの（外部で確かめる）: ', used.map(function (a, i) { return [i ? '、' : '', h('code', null, textOf(a))]; })));
-      cxFor(sr, x.id).forEach(function (c) { w.appendChild(cxView(c)); });
+      cxFor(sr, x.id).forEach(function (c) { w.appendChild(cxView(P, c)); });
     });
     return w;
   }
@@ -1024,8 +1064,9 @@
     root.ready = Promise.all([declOf(P, name), readingOf(P, name)]).then(function (xs) {
       var d = xs[0], R = xs[1], out = [];
       if (!ctx || !ctx.titled) out.push(propHead(P, name, d, prop));
-      add(out, problemsOf(P, [name]));
-      if (ctx && ctx.state) out.push(h('div', { class: 'pres' }, h('span', { class: 'meta' }, ctx.state.record ? '保存した時点の対象についての記録（いまの状態ではない。照合は「検証結果の概要」）: ' : '証明状況（保存された結果）: '), verdictSpan(ctx.state.status)));
+      out.push(problemsOf(P, [name]));
+      if (ctx && ctx.state) out.push(h('div', { class: 'pres' }, h('span', { class: 'meta' }, ctx.state.record ? '保存した時点の対象についての記録（' + recWhy(P, ctx.state.target) + 'ので、いまの状態ではない。照合は「検証結果の概要」）: ' : '証明状況（保存された結果）: '),
+        stateEl(P, 'v', ctx.state.status, ctx.state.of, ctx.state.target, ctx.state.record)));
       if (R && R.lines) {
         out.push(readingView(P, R, d, null));
         out.push(bareList(P, R));
@@ -1034,7 +1075,8 @@
       } else if (R && R.extent === 'none') {
         out.push(h('p', { class: 'warn' }, label(P, 'none', '読み下しは示さない。')), h('p', { class: 'meta' }, '理由（生成器の診断）: ', h('span', { lang: 'en', class: 'diag' }, R.why || '')));
       } else out.push(h('p', { class: 'warn' }, 'この命題には読み下しが無い（カタログに渡されていない）。Lean の表記を見る。'));
-      (ctx && ctx.results || []).forEach(function (sr) { out.push(propResultView(P, sr, prop, { name: name }, !!(ctx && ctx.state))); });
+      var pre = premisesOf(P, prop, ctx && ctx.common); if (pre) out.push(pre);
+      (ctx && ctx.results || []).forEach(function (sr) { out.push(propResultView(P, sr, prop, ctx.state)); });
       if (R && (R.table || R.fields)) out.push(fold('構造の表', function () { return structTable(P, R, d); }));
       out.push(fold('数式', function () { return formulaView(P, d); }));
       out.push(fold('Lean の原文', function () {
@@ -1050,6 +1092,30 @@
     }, function (e) { slot.textContent = ''; slot.className = ''; slot.appendChild(h('p', { class: 'warn' }, String(e && e.message || e))); });
     linker(root);
     return root;
+  }
+  /* The premises a proposition of a requirement system is stated under (the common assumptions of its system and its
+   * own), shown with it: each by its title and its reading, its Lean name on demand. Under them the verification checks
+   * the proposition; on inputs where a premise does not hold the proposition says nothing. */
+  function premisesOf(P, prop, common) {
+    var own = prop && prop.assumptions || [], all = (common || []).map(function (a) { return [a, 'common']; }).concat(own.map(function (a) { return [a, 'own']; }));
+    if (!prop) return null;
+    var w = h('div', { class: 'prem pprem' }, h('h5', null, all.length ? 'この命題の前提（' + all.length + '）' : 'この命題の前提'));
+    if (!all.length) { w.appendChild(h('p', { class: 'meta' }, '明示された前提は無い。検証は、この命題を、宣言された入力のスキーマに合うすべての入力について確かめる。')); return w; }
+    w.appendChild(h('p', { class: 'meta' }, '検証は、この命題を、宣言された入力のスキーマに合い、次の前提がすべて成り立つ入力について確かめる。前提が成り立たない入力については、何も述べていない。前提が実際に成り立つかは、Flowtract の外で確かめる。'));
+    var ul = h('ul', { class: 'premlist' });
+    all.forEach(function (x) {
+      var name = typeof x[0] === 'string' ? x[0] : String(x[0]), li = h('li', null, h('span', { class: 'meta' }, x[1] === 'common' ? '要件体系の共通の前提　' : 'この命題だけの前提　'), h('span', { class: 'pt' }, '…'), ' ', termBtn(P, { k: 'decl', name: name }, short(name), 'code ln'));
+      ul.appendChild(li);
+      Promise.all([declOf(P, name).catch(function () { return null; }), readingOf(P, name).catch(function () { return null; })]).then(function (xs) {
+        var d = xs[0], R = xs[1], tt = titleOf(d), t = li.querySelector('.pt');
+        t.textContent = tt || '（題名なし）'; if (!tt) t.classList.add('untitled');
+        if (R && R.lines) li.appendChild(h('div', { class: 'premrd' }, readingView(P, R, d, null)));
+        else if (d && d.about && d.about.meaning) li.appendChild(h('p', null, h('span', { class: 'meta' }, '著者が書いた意味: '), d.about.meaning));
+        else li.appendChild(h('p', { class: 'meta' }, 'この前提の読み下しは、このカタログに無い。Lean の名前を選ぶと定義が開く。'));
+      });
+    });
+    w.appendChild(ul);
+    return w;
   }
   function propHead(P, name, d, prop) {
     var tt = titleOf(d);
@@ -1086,21 +1152,33 @@
     var byDigest = new Map(); r.statements.forEach(function (s) { byDigest.set(s.digest, s); });
     return c.statements.map(function (dg) { return { dg: dg, s: byDigest.get(dg) }; });
   }
+  /* The state of a condition, by its position in the requirement: Lean gives the position (`index`, from 1), and the
+   * catalog lists the conditions of a requirement system in the same order (Status.requirementState_conditions,
+   * Describe.Check.systemItems_conditions); nothing is matched by name here. */
   function condStatus(P, r, i, rec) {
     var s = (rec ? P.recStatus : P.reqStatus).get(stKey(r.item));
     if (!s || !s.conditions) return null;
-    return s.conditions.filter(function (c) { return String(c.condition).split('#').pop() === String(i + 1); })[0] || null;
+    return s.conditions.filter(function (c) { return c.index === i + 1; })[0] || null;
   }
-  /* The state of one proposition, as Lean computed it for the saved result. */
-  function propStatus(P, r, i, stmt, rec) {
-    var c = condStatus(P, r, i, rec);
-    return c && c.propositions ? c.propositions.filter(function (p) { return p.statement === stmt; })[0] || null : null;
+  /* The proposition of the catalog at position j of condition i (the same order as its statements), if the catalog has it. */
+  function propOf(c, j) { return c.propositions && c.propositions.length === c.statements.length ? c.propositions[j] : null; }
+  /* The state of one proposition, as Lean computed it for the saved result: by its position in the condition
+   * (`position`, from 1); a state whose identifier is not the one of the catalog's proposition there is not shown. */
+  function propStatus(P, r, i, j, rec) {
+    var c = condStatus(P, r, i, rec), prop = propOf(r.item.parts[i], j);
+    if (!c || !c.propositions || !prop) return null;
+    var x = c.propositions.filter(function (p) { return p.position === j + 1; })[0];
+    return x && x.id === prop.id ? x : null;
   }
   function reqPage(P, r, cond) {
     var it = r.item, ready = [], mk = P.mark.get(keyOf(it));
     var tgt = (P.cat.targets || []).filter(function (t) { return t.name === it.target; })[0];
     var results = it.target ? resultsFor(P, it.target) : [];
     var st = P.reqStatus.get(stKey(it)), rec = P.recStatus.get(stKey(it)), useRec = !st && !!rec;
+    // the assumptions every proposition of the requirement system is stated under (a note of a requirement system)
+    var common = ((it.notes || []).filter(function (n) { return n[0] === 'Flowtract.Spec.System.commonAssumptions'; })[0] || [null, []])[1];
+    // a long requirement does not unfold the reading of every condition at once (§10.3): its propositions open on demand
+    var foldOne = it.parts.length > 5;
     var page = h('article', { class: 'req' },
       h('p', { class: 'crumb' }, link(route('p', P.id), null, P.cat.project.title || P.id), ' › ', link(route('p', P.id, 'reqs'), null, '要件一覧'), it.target ? ' › ' + (tgt && tgt.title ? tgt.title : it.target) : null, it.category ? ' › ' + it.category : null),
       h('h1', null, h('span', { class: 'rid' }, it.id), it.title || none('題名が書かれていない')),
@@ -1117,24 +1195,24 @@
     /* the summary of the verification results: the state comes from Lean (catalog `status`); the saved results with what they were compared with */
     if (st || rec || results.length) {
       var sum = h('section', { class: 'rsum' }, h('h2', { class: 'small' }, '検証結果の概要'));
-      if (st) sum.appendChild(h('p', null, reqStateSpan(st.status), ' ', neNote(P, it, st), ' ', h('span', { class: 'meta' }, '条件ごと: ' + breakdownText(st.breakdown))));
+      if (st) sum.appendChild(h('p', null, stateEl(P, 'r', st.status, ofReq(it), it.target, false), ' ', neNote(P, it, st), ' ', h('span', { class: 'meta' }, '条件ごと: ' + breakdownText(st.breakdown))));
       var ts = P.targetStatus.get(it.target);
       results.forEach(function (sr) { sum.appendChild(corrLine(sr, ts)); });
-      if (rec) sum.appendChild(h('p', { class: 'rec' }, h('span', { class: 'meta' }, '保存した時点の対象についての記録（いまの状態ではない）: '), reqStateSpan(rec.status), ' ', neNote(P, it, rec), ' ', h('span', { class: 'meta' }, '条件ごと: ' + breakdownText(rec.breakdown))));
-      if (ts) add(sum, targetStateLine(ts));
+      if (rec) sum.appendChild(h('p', { class: 'rec' }, h('span', { class: 'meta' }, '保存した時点の対象についての記録（' + recWhy(P, it.target) + 'ので、いまの状態ではない）: '), stateEl(P, 'r', rec.status, ofReq(it), it.target, true), ' ', neNote(P, it, rec, true), ' ', h('span', { class: 'meta' }, '記録の条件ごと: ' + breakdownText(rec.breakdown))));
+      if (ts) add(sum, targetStateLine(P, ts));
       page.appendChild(sum);
     }
     /* the conditions: an index, then each */
     if (it.parts.length > 1) page.appendChild(h('nav', { class: 'cindex', 'aria-label': '条件の一覧' }, h('p', { class: 'meta' }, '満たすべき条件（' + it.parts.length + ' 件）'),
       h('ol', null, it.parts.map(function (c, i) {
         var cs = condStatus(P, r, i, useRec);
-        return h('li', null, h('a', { href: reqRoute(P, r) + '/' + (i + 1) }, c.title), ' ', c.statements.length ? (cs ? reqStateSpan(cs.status) : h('span', { class: 'meta' }, '形式命題 ' + c.statements.length)) : stateSpan('未形式化', 'un'));
+        return h('li', null, h('a', { href: reqRoute(P, r) + '/' + (i + 1) }, c.title), ' ', c.statements.length ? (cs ? stateEl(P, 'r', cs.status, ofCond(it, i), it.target, useRec) : h('span', { class: 'meta' }, '形式命題 ' + c.statements.length)) : stateSpan('未形式化', 'un'));
       }))));
     if (!it.parts.length) page.appendChild(h('p', { class: 'warn' }, '満たすべき条件は書かれていない。挙げられている命題は下の「要件が挙げる命題」にある。'));
     it.parts.forEach(function (c, i) {
       var desc = c.description || [], sec = h('section', { class: 'cond', id: 'c' + (i + 1), tabindex: '-1' });
       var cs = condStatus(P, r, i, useRec);
-      sec.appendChild(h('h2', null, h('span', { class: 'cn' }, '条件 ' + (i + 1), ' ', c.statements.length ? (cs ? [useRec ? h('span', { class: 'meta' }, '保存時の記録 ') : null, reqStateSpan(cs.status)] : null) : stateSpan('未形式化', 'un')), c.title));
+      sec.appendChild(h('h2', null, h('span', { class: 'cn' }, '条件 ' + (i + 1), ' ', c.statements.length ? (cs ? stateEl(P, 'r', cs.status, ofCond(it, i), it.target, useRec) : null) : stateSpan('未形式化', 'un')), c.title));
       add(sec, problemsOf(P, [it.group, it.target, it.id, String(i + 1)]));
       var summary = desc.filter(function (s) { return s.role === 'summary'; });
       if (desc.length) summary.forEach(function (s) { add(sec, h('div', { class: 'summary' }, blocks(s.blocks))); });
@@ -1142,20 +1220,22 @@
       desc.filter(function (s) { return s.role === 'scene'; }).forEach(function (s) { sec.appendChild(section(P, s)); });
       if (!c.statements.length) sec.appendChild(h('p', { class: 'warn' }, '形式命題なし（未形式化）。この条件について、形式的には何も述べていない。'));
       var items = condStatements(r, c), many = items.length > 2, list = many ? h('ol', { class: 'plist' }) : null, blocksOf = [];
+      if (foldOne && !many && items.length) sec.appendChild(h('p', { class: 'meta' }, 'この条件の形式命題（' + items.length + ' 件）。題名を選ぶと読み下しが開く。'));
       if (many) sec.appendChild(h('div', { class: 'pindex' }, h('p', { class: 'meta' }, 'この条件の形式命題（' + items.length + ' 件）'), list,
         h('button', { type: 'button', class: 'pbtn', onclick: function () { blocksOf.forEach(function (d) { d.open = true; }); } }, 'すべて開く')));
       items.forEach(function (x, j) {
-        var s = x.s, prop = s ? (c.propositions || []).filter(function (p) { return p.statement === s.name; })[0] : null;
+        var s = x.s, prop = propOf(c, j);
         if (!s) { sec.appendChild(h('p', { class: 'warn' }, '命題の識別値 ', h('code', null, x.dg), ' に対応する宣言が、カタログに無い。')); return; }
         if (!s.available) { sec.appendChild(h('p', { class: 'warn' }, '命題 ', h('code', null, s.name), ' は、このカタログで手に入らない。')); return; }
-        var pst = propStatus(P, r, i, s.name, useRec);
-        if (pst && useRec) pst = { status: pst.status, record: true };
-        if (!many) { var pb = propBlock(P, s.name, prop, { results: results, state: pst }); ready.push(pb.ready); sec.appendChild(pb); return; }
+        var pst = propStatus(P, r, i, j, useRec);
+        if (pst) pst = { status: pst.status, record: useRec, of: ofProp(it, i, j), target: it.target };
+        var pctx = { results: results, state: pst, common: common };
+        if (!many && !foldOne) { var pb = propBlock(P, s.name, prop, pctx); ready.push(pb.ready); sec.appendChild(pb); return; }
         // many propositions: each is a block that opens and closes, its title in the summary and in the list
         var ttl = h('span', { class: 'pt' }, '…'), nm = h('code', { class: 'ln' }, short(s.name)), lt = h('span', null, '…'), li = h('li', null, h('a', { href: '#' }, lt));
         var made = null, id = 'c' + (i + 1) + 'p' + (j + 1);
-        var w = h('details', { class: 'pw', id: id }, h('summary', null, ttl, ' ', nm, prop ? h('span', { class: 'meta' }, '　' + prop.id) : null, pst ? [pst.record ? h('span', { class: 'meta' }, '　保存時の記録') : null, verdictSpan(pst.status)] : null));
-        function make() { if (made) return made; made = propBlock(P, s.name, prop, { results: results, titled: true, state: pst }); w.appendChild(h('div', { class: 'pwh' }, termBtn(P, { k: 'decl', name: s.name }, s.name, 'code ln'), prop ? h('span', { class: 'meta' }, '　' + (PROPKIND[prop.kind] || prop.kind)) : null)); w.appendChild(made); return made; }
+        var w = h('details', { class: 'pw', id: id }, h('summary', null, ttl, ' ', nm, prop ? h('span', { class: 'meta' }, '　' + prop.id) : null, pst ? stateEl(P, 'v', pst.status, pst.of, it.target, pst.record) : null));
+        function make() { if (made) return made; pctx.titled = true; made = propBlock(P, s.name, prop, pctx); w.appendChild(h('div', { class: 'pwh' }, termBtn(P, { k: 'decl', name: s.name }, s.name, 'code ln'), prop ? h('span', { class: 'meta' }, '　' + (PROPKIND[prop.kind] || prop.kind)) : null)); w.appendChild(made); return made; }
         w.addEventListener('toggle', function () { if (w.open) make(); });
         declOf(P, s.name).then(function (d) {
           var tt = titleOf(d);
@@ -1164,8 +1244,10 @@
           lt.textContent = ''; if (tt) add(lt, tt); else add(lt, h('code', null, short(s.name)), h('span', { class: 'meta' }, '（題名なし）'));
         });
         li.firstChild.addEventListener('click', function (ev) { ev.preventDefault(); w.open = true; w.scrollIntoView(); });
-        list.appendChild(li); blocksOf.push(w); sec.appendChild(w);
-        if (j === 0) { w.open = true; ready.push(make().ready); }
+        if (list) list.appendChild(li);
+        blocksOf.push(w); sec.appendChild(w);
+        // the first proposition of a condition is open; on a long requirement only the condition asked for (or the first)
+        if (j === 0 && (!foldOne || cond === i + 1 || (cond == null && i === 0))) { w.open = true; ready.push(make().ready); }
       });
       desc.filter(function (s) { return INPLACE[s.role]; }).forEach(function (s) { sec.appendChild(section(P, s)); });
       var rest = desc.filter(function (s) { return !INPLACE[s.role] && s.role !== 'scene' && s.role !== 'summary'; });
@@ -1210,11 +1292,15 @@
   /* What a saved result of a target says beyond the propositions, in the context of a requirement:
    * normal execution, the premises in their classes, conditions without a proposition, trust boundaries. */
   function targetResult(P, sr) {
-    var x = resOf(sr), w = h('div', { class: 'tres' });
+    // the content of the report is a present result only of a saved run that ended normally and corresponds
+    var ts = P.targetStatus.get(sr.target), abnormal = !!(ts && ts.run && ts.run !== 'normal'), present = sr.correspondence === 'corresponds' && !abnormal;
+    var x = resOf(sr), w = h('div', { class: 'tres' + (present ? '' : ' rec') });
+    if (sr.correspondence !== 'corresponds') w.appendChild(h('p', { class: 'warn' }, '⚠ 以下は、保存した時点の対象についての記録である（' + recWhy(P, sr.target) + '）。いまの対象の正常実行・前提としては扱わない。'));
+    else if (abnormal) w.appendChild(h('p', { class: 'warn' }, '⚠ 以下は、通常に終わらなかった実行（' + (RUN[ts.run] || ts.run) + '）の報告の記録である。証明状況としては扱わない。'));
     var ne = x.normalExecution;
-    if (ne) w.appendChild(h('div', { class: 'ne' }, h('h3', null, '正常実行（Flowtract が要件体系ごとに生成する命題）'), h('p', null, verdictSpan(ne.result), ' ', h('span', { class: 'meta' }, '前提を満たすどの入力でも、形式モデルの上の実行が成功する（実行時エラーが起きない）こと。')),
+    if (ne) w.appendChild(h('div', { class: 'ne' }, h('h3', null, '正常実行（Flowtract が要件体系ごとに生成する命題）'), h('p', null, present ? verdictSpan(ne.result) : h('span', { class: 'stv rec' }, '⚠ 保存時の記録: ' + (VERDICT[ne.result] || ne.result)), ' ', h('span', { class: 'meta' }, '前提を満たすどの入力でも、形式モデルの上の実行が成功する（実行時エラーが起きない）こと。')),
       ne.reasons && ne.reasons.length ? h('ul', { class: 'meta', lang: 'en' }, ne.reasons.map(function (q) { return h('li', null, textOf(q)); })) : null,
-      cxFor(sr, 'flowtract:normal-execution').map(cxView),
+      cxFor(sr, 'flowtract:normal-execution').map(function (c) { return cxView(P, c); }),
       fold('正常実行の命題の詳しい説明（保存された報告の文）', function () { return [h('p', { class: 'meta', lang: 'en' }, ne.text || ''), h('p', { class: 'meta', lang: 'en' }, ne.assumptionsText || ''), h('pre', { class: 'lean small' }, ne.goal || '')]; }, 'sm')));
     w.appendChild(premisesView(x));
     var un = x.unformalizedConditions || [];
@@ -1255,6 +1341,8 @@
   /* ---------- difference marks ---------- */
   var MARK = { added: '追加', removed: '削除', changed: '変更', affected: '影響の可能性', unconfirmed: '影響未確認' };
   var MARKCLS = { added: 'ad', removed: 'rm', changed: 'ch', affected: 'af', unconfirmed: 'af' };
+  /* the compact marks of the side bar, one glyph per kind (the word is in the title) */
+  var DMARK = { added: '＋', removed: '－', changed: '△', affected: '◇', unconfirmed: '？' };
   function markSpan(m) { return m ? h('span', { class: 'kind ' + MARKCLS[m] }, MARK[m]) : null; }
   var ITEMKIND = { title: '題名', category: '区分', purpose: '目的の文', subject: '対象の文', attributes: '属性', notes: '適用範囲・制約などの文', guarantees: '満たすべき条件の構成', statements: '挙げている命題', description: '役割ごとに分けた説明' };
   var DECLKIND = { kind: '宣言の種類', body: '本体の有無', signature: '型', variables: '変数', premises: '前提', conclusion: '結論',
@@ -1452,9 +1540,9 @@
       side.appendChild(h('ul', { class: 'rq' }, xs.map(function (r) {
         var st = P.reqStatus.get(stKey(r.item));
         return h('li', null, link(reqRoute(P, r), r.n === cur ? 'cur' : null, h('span', { class: 'rid' }, r.item.id), h('span', { class: 'rt' }, r.item.title || '（題名なし）'),
-          st ? h('span', { class: 'gl ' + (STCLS[st.status] || ''), title: REQSTATE[st.status] || st.status, 'aria-label': '証明状況: ' + (REQSTATE[st.status] || st.status) }, GLYPH[st.status] || '?') : null,
+          st ? tagSt(h('span', { class: 'gl ' + (STCLS[st.status] || ''), title: REQSTATE[st.status] || st.status, 'aria-label': '証明状況: ' + (REQSTATE[st.status] || st.status) }, GLYPH[st.status] || '?'), ofReq(r.item), st.status) : null,
           !st && staleOf(P, r.item) ? h('span', { class: 'gl stale', title: '保存した結果はいまの対象と一致しない', 'aria-label': '保存した結果はいまの対象と一致しない' }, '⚠') : null,
-          P.mark.get(keyOf(r.item)) ? h('span', { class: 'dm', title: MARK[P.mark.get(keyOf(r.item))] }, '△') : null));
+          P.mark.get(keyOf(r.item)) ? h('span', { class: 'dm', title: MARK[P.mark.get(keyOf(r.item))] }, DMARK[P.mark.get(keyOf(r.item))] || '△') : null));
       })));
     });
   }
@@ -1516,18 +1604,19 @@
       var it = r.item, st = P.reqStatus.get(stKey(it)), un = it.parts.filter(function (c) { return !c.statements.length; }).length;
       var others = P.cat.goals.filter(function (g) { return g.id !== gid && (P.goalItems.get(g.id) || []).some(function (x) { return x.join('\u0000') === keyOf(it); }); });
       var sum = [h('span', { class: 'gk' }, '要件'), link(reqRoute(P, r), 'gtt', h('span', { class: 'rid' }, it.id), ' ', it.title || '（題名なし）'),
-        st ? reqStateSpan(st.status) : null, neNote(P, it, st), !st ? staleMark(P, it) : null, un ? stateSpan('未形式化の条件 ' + un, 'un') : null,
+        st ? stateEl(P, 'r', st.status, ofReq(it), it.target, false) : null, neNote(P, it, st), !st ? staleMark(P, it) : null, un ? stateSpan('未形式化の条件 ' + un, 'un') : null,
         others.length ? h('span', { class: 'meta', title: others.map(function (g) { return g.id; }).join('、') }, 'ほかに ' + others.length + ' か所に挙がっている') : null,
         P.mark.get(keyOf(it)) ? markSpan(P.mark.get(keyOf(it))) : null];
       return node('r:' + gid + ':' + it.id + ':' + it.target, 'req', sum, function () {
         return it.parts.map(function (c, i) {
           var cs = condStatus(P, r, i), items = condStatements(r, c);
-          var csum = [h('span', { class: 'gk' }, '条件'), link(reqRoute(P, r) + '/' + (i + 1), 'gtt', c.title), c.statements.length ? (cs ? reqStateSpan(cs.status) : h('span', { class: 'meta' }, '形式命題 ' + c.statements.length)) : stateSpan('未形式化', 'un')];
+          var csum = [h('span', { class: 'gk' }, '条件'), link(reqRoute(P, r) + '/' + (i + 1), 'gtt', c.title), c.statements.length ? (cs ? stateEl(P, 'r', cs.status, ofCond(it, i), it.target, false) : h('span', { class: 'meta' }, '形式命題 ' + c.statements.length)) : stateSpan('未形式化', 'un')];
           if (!items.length) return h('div', { class: 'tn leaf lv-cond' }, h('div', { class: 'leafs' }, csum));
           return node('c:' + gid + ':' + it.id + ':' + it.target + ':' + i, 'cond', csum, function () {
             return h('ul', { class: 'tprops' }, items.map(function (x, j) {
+              var ps0 = propStatus(P, r, i, j, false);
               var t = h('span', { class: 'pt' }, '…'), li = h('li', null, h('span', { class: 'gk' }, '命題'), link(reqRoute(P, r) + '/' + (i + 1), null, t), ' ', h('code', { class: 'ln' }, x.s ? short(x.s.name) : x.dg),
-                x.s && propStatus(P, r, i, x.s.name) ? verdictSpan(propStatus(P, r, i, x.s.name).status) : null);
+                ps0 ? stateEl(P, 'v', ps0.status, ofProp(it, i, j), it.target, false) : null);
               if (x.s && x.s.available) declOf(P, x.s.name).then(function (d) { var tt = titleOf(d); t.textContent = tt || '（題名なし）'; if (!tt) t.classList.add('untitled'); });
               return li;
             }));
@@ -1580,10 +1669,13 @@
         var x = resOf(sr), ts = P.targetStatus.get(sr.target);
         rs.appendChild(h('div', { class: 'otr', 'data-t': sr.target }, h('h3', null, h('code', null, sr.target)),
           corrLine(sr, ts),
-          ts ? targetStateLine(ts) : null,
-          h('p', null, sr.correspondence === 'corresponds' ? '保存された結果の判定: ' : '保存した時点の対象についての判定（記録）: ', x.established === true ? stateSpan('検証が成立', 'ok') : stateSpan('検証は成立していない', 'ng'), h('span', { class: 'meta' }, '　終了コード ' + x.exit + (x.reason && x.reason.code ? '（' + x.reason.code + '）' : ''))),
+          ts ? targetStateLine(P, ts) : null,
+          h('p', null, sr.correspondence === 'corresponds' ? '保存された結果の判定: ' : '保存した時点の対象についての判定（記録）: ',
+            sr.correspondence === 'corresponds' ? (x.established === true ? stateSpan('検証が成立', 'ok') : stateSpan('検証は成立していない', 'ng'))
+              : h('span', { class: 'stv rec' }, '⚠ 保存時の記録: ' + (x.established === true ? '検証が成立' : '検証は成立していない')),
+            h('span', { class: 'meta' }, '　終了コード ' + x.exit + (x.reason && x.reason.code ? '（' + x.reason.code + '）' : ''))),
           x.message ? fold('報告の最初の行（英語の原文）', function () { return h('p', { lang: 'en', class: 'msg' }, x.message); }, 'sm') : null,
-          fold('正常実行・前提・形式化されていない条件・信頼境界', function () { return targetResult(P, sr); }, 'sm', sr.correspondence === 'corresponds')));
+          fold('正常実行・前提・形式化されていない条件・信頼境界', function () { return targetResult(P, sr); }, 'sm', sr.correspondence === 'corresponds' && !(ts && ts.run && ts.run !== 'normal'))));
       });
       w.appendChild(rs);
     } else w.appendChild(h('p', { class: 'meta' }, '検証結果は与えられていない（検証が行われていないという意味ではない）。要件と条件は、結果なしでレビューできる。'));
@@ -1605,11 +1697,15 @@
     c.requirements.forEach(function (r) { r.item.parts.forEach(function (p, i) { if (!p.statements.length) un.push([r, i, p]); }); });
     w.appendChild(h('h2', { id: 'unf' }, '形式化されていない条件（' + un.length + '）'));
     w.appendChild(un.length ? h('ul', { class: 'unf' }, un.map(function (x) { return h('li', null, link(reqRoute(P, x[0]) + '/' + (x[1] + 1), null, h('span', { class: 'rid' }, x[0].item.id + ' 条件 ' + (x[1] + 1)), ' ', x[2].title)); })) : h('p', null, none('無い')));
-    var outs = [];
-    P.results.forEach(function (sr) { var a = resOf(sr).assumptions || {}; (a.needingOutsideConfirmation || []).forEach(function (p) { outs.push([sr, p]); }); });
-    if (outs.length) {
+    // the premises to confirm outside: only of saved results that correspond to the present object; the premises a saved
+    // result of another object recorded are in the section of that target, marked as its record
+    var outs = [], other = P.results.filter(function (sr) { var ts0 = P.targetStatus.get(sr.target); return sr.correspondence !== 'corresponds' || (ts0 && ts0.run && ts0.run !== 'normal'); });
+    P.results.forEach(function (sr) { var ts0 = P.targetStatus.get(sr.target); if (sr.correspondence !== 'corresponds' || (ts0 && ts0.run && ts0.run !== 'normal')) return; var a = resOf(sr).assumptions || {}; (a.needingOutsideConfirmation || []).forEach(function (p) { outs.push([sr, p]); }); });
+    if (outs.length || other.length) {
       w.appendChild(h('h2', null, '外部で確かめる前提（' + outs.length + '）'));
-      w.appendChild(h('ul', null, outs.map(function (x) { return h('li', null, h('code', null, textOf(x[1])), h('span', { class: 'meta' }, '　対象 ' + x[0].target)); })));
+      if (outs.length) w.appendChild(h('ul', null, outs.map(function (x) { return h('li', null, h('code', null, textOf(x[1])), h('span', { class: 'meta' }, '　対象 ' + x[0].target)); })));
+      if (other.length) w.appendChild(h('p', { class: 'meta' }, '⚠ いまの対象と一致すると確かめられない保存結果、または通常に終わらなかった実行の前提は、ここには含めない（保存時の記録として、各対象の「検証結果の概要」にある）: ',
+        other.map(function (sr, i) { return [i ? '、' : '', link(route('p', P.id) + '?t=' + encodeURIComponent(sr.target), null, sr.target)]; })));
     }
     var probs = [];
     if (c.outline.length) probs.push(h('h3', null, '目的ツリーの構造の問題'), h('ul', null, c.outline.map(function (p) { return h('li', null, [p.kind, p.goal, p.parent, p.target, p.id].filter(Boolean).join(' / ')); })));
@@ -1642,7 +1738,7 @@
           i === 0 ? h('td', { rowspan: String(parts.length) }, link(reqRoute(P, r), null, h('span', { class: 'rid' }, it.id)), h('div', null, it.title || ''), P.status ? h('div', null, staleMark(P, it)) : null) : null,
           h('td', null, c ? link(reqRoute(P, r) + '/' + (i + 1), null, c.title) : none('条件は書かれていない')),
           h('td', null, c ? (c.statements.length ? '形式命題 ' + c.statements.length : stateSpan('未形式化', 'un')) : '—'),
-          P.status ? h('td', null, cs ? reqStateSpan(cs.status) : '—') : null));
+          P.status ? h('td', null, cs ? stateEl(P, 'r', cs.status, ofCond(it, i), it.target, false) : '—') : null));
       });
     });
     var big = P.cat.requirements.reduce(function (a, r) { return a + Math.max(1, r.item.parts.length); }, 0);
@@ -1658,10 +1754,10 @@
       if (it.target !== lastT) { lastT = it.target; if (it.target) tb.appendChild(h('tr', { class: 'catrow' }, h('td', { colspan: '7' }, '検証対象 ', h('code', null, it.target)))); }
       var gs = goalsOf(P, r);
       tb.appendChild(h('tr', null, h('td', { class: 'rid' }, link(reqRoute(P, r), null, it.id)), h('td', null, link(reqRoute(P, r), null, it.title || '（題名なし）')),
-        h('td', { class: 'meta' }, gs.length ? gs.map(function (g, i) { return [i ? '、' : '', h('span', { title: g.title }, g.id)]; }) : '—'),
+        h('td', { class: 'meta glist' }, gs.length ? gs.map(function (g) { return h('div', null, h('span', { class: 'gk' }, GKIND[g.kind] || ''), ' ', link(route('p', P.id) + '?g=' + encodeURIComponent(g.id), null, g.title || g.id), ' ', h('span', { class: 'gi' }, g.id)); }) : '—'),
         h('td', null, String(it.parts.length)),
         h('td', null, !it.parts.length ? none('条件なし') : un ? stateSpan('未形式化 ' + un + ' / ' + it.parts.length, 'un') : stateSpan('すべて形式化', 'ok')),
-        P.status ? h('td', null, st ? [reqStateSpan(st.status), neNote(P, it, st), h('div', { class: 'meta' }, '条件: ' + breakdownText(st.breakdown))] : staleMark(P, it) || '—') : null,
+        P.status ? h('td', null, st ? [stateEl(P, 'r', st.status, ofReq(it), it.target, false), neNote(P, it, st), h('div', { class: 'meta' }, '条件: ' + breakdownText(st.breakdown))] : staleMark(P, it) || '—') : null,
         P.diff ? h('td', null, markSpan(P.mark.get(keyOf(it)))) : null));
     });
     w.appendChild(h('div', { class: 'scroll' }, tb));
@@ -1674,13 +1770,21 @@
     w.appendChild(h('h1', null, '比較対象との差分'));
     w.appendChild(h('p', { class: 'meta' }, '比較対象: ', P.cat.project.baselineRevision ? h('code', null, P.cat.project.baselineRevision) : none('版の指定なし'), '　現在: ', P.cat.project.revision ? h('code', null, P.cat.project.revision) : none('指定なし')));
     w.appendChild(h('p', { class: 'note' }, '書かれたものと構造の違い、参照関係から見て影響しうる範囲を示す。差分はレビューの補助であり、検証ではない。違いの判定は Lean が行い、ここでは描くだけである。'));
+    // a requirement is named by its verification target and its identifier: the same identifier under another target is
+    // another requirement, so the lists are grouped by target and every line names its target
+    function tgtWord(t) { var x = (P.cat.targets || []).filter(function (y) { return y.name === t; })[0]; return t ? (x && x.title ? x.title + '（' + t + '）' : t) : '対象を持たない要件'; }
     function reqs(title, m, xs, extra) {
       w.appendChild(h('h2', null, title + ' ' + xs.length + ' 件'));
       if (!xs.length) { w.appendChild(h('p', null, none('なし'))); return; }
-      w.appendChild(h('ul', { class: 'dl' }, xs.map(function (x) {
-        var it = x.item, cur = P.byKey.get(keyOf(it));
-        return h('li', null, markSpan(m), ' ', h('span', { class: 'rid' }, it.id), ' ', cur && m !== 'removed' ? link(reqRoute(P, cur) + (m === 'added' ? '' : '/diff'), null, it.title || '（題名なし）') : it.title, extra ? h('div', { class: 'meta' }, extra(x)) : null);
-      })));
+      var by = new Map();
+      xs.forEach(function (x) { var t = x.item.target || ''; if (!by.has(t)) by.set(t, []); by.get(t).push(x); });
+      by.forEach(function (ys, t) {
+        if (by.size > 1 || t) w.appendChild(h('h4', { class: 'dtg' }, '検証対象: ', tgtWord(t)));
+        w.appendChild(h('ul', { class: 'dl' }, ys.map(function (x) {
+          var it = x.item, cur = P.byKey.get(keyOf(it));
+          return h('li', null, markSpan(m), ' ', h('span', { class: 'rid' }, it.id), h('span', { class: 'meta' }, '［' + (it.target || '対象なし') + '］'), ' ', cur && m !== 'removed' ? link(reqRoute(P, cur) + (m === 'added' ? '' : '/diff'), null, it.title || '（題名なし）') : it.title, extra ? h('div', { class: 'meta' }, extra(x)) : null);
+        })));
+      });
     }
     reqs('追加された要件', 'added', df.added);
     reqs('削除された要件', 'removed', df.removed, function () { return '削除が正しいかどうかは、ここでは判断しない。'; });
@@ -1704,15 +1808,35 @@
     }
     w.appendChild(h('h2', null, '定義・定理の違い'));
     function own(n) { var e = P.index.get(n), o = P.oldDecl.get(n); return e ? e[2] === 0 : !!(o && o.written); }
+    // display vocabulary (words of readings; Lean decides which declarations are such) is listed apart from the specification
+    var disp = new Set(dc.display || []);
     function list(title, names, note) {
-      var mine = names.filter(own);
+      var mine = names.filter(function (n) { return own(n) && !disp.has(n); });
       w.appendChild(h('h3', null, title + ' ' + mine.length + ' 件'));
       if (note) w.appendChild(h('p', { class: 'meta' }, note));
       if (mine.length) w.appendChild(h('ul', { class: 'names' }, mine.map(function (n) { return h('li', null, P.index.has(n) ? link(declRoute(P, n), null, n) : n, P.declKinds.get(n) && P.declKinds.get(n).indexOf('premises') >= 0 ? h('span', { class: 'warn-i' }, ' 前提の変更') : null); })));
     }
     list('内容（証明の対象）が変更された宣言', dc.changed, '前提が変わった宣言には印を付ける。前提の追加・変更は、保証される範囲が狭くなっている可能性がある（証明されていないので断定しない）。');
     list('追加された宣言', dc.added); list('削除された宣言', dc.removed);
+    var dv = (dc.display || []).filter(own);
+    if (dv.length) {
+      w.appendChild(h('h3', null, '表示用の語彙の追加・変更・削除 ' + dv.length + ' 件'));
+      w.appendChild(h('p', { class: 'meta' }, '読み下しの言葉や変数の呼び名など、命題を人に読ませるための宣言。検証はこれを読まず、証明の対象は変わらない（読み下しの文は変わりうる）。'));
+      w.appendChild(fold('一覧を開く', function () { return h('ul', { class: 'names' }, dv.map(function (n) { return h('li', null, P.index.has(n) ? link(declRoute(P, n), null, n) : n, ' ', markSpan(dc.added.indexOf(n) >= 0 ? 'added' : dc.removed.indexOf(n) >= 0 ? 'removed' : 'changed')); })); }, 'sm'));
+    }
     var textOnly = P.diff.textChanges.filter(function (t) { return !P.declMark.get(t.name); });
+    // the requirements whose listed propositions changed only in their titles or texts (by the statements they list)
+    var tset = new Set(textOnly.filter(function (t) { return t.title; }).map(function (t) { return t.name; })), byReq = [];
+    P.cat.requirements.forEach(function (r) { var ns = r.statements.filter(function (x) { return x.name && tset.has(x.name); }).map(function (x) { return x.name; }); if (ns.length) byReq.push([r, ns]); });
+    if (byReq.length) {
+      w.appendChild(h('h3', null, '命題の題名だけが変わった要件 ' + byReq.length + ' 件'));
+      w.appendChild(h('p', { class: 'meta' }, '命題の内容は同じで、題名（人向けの見出し）が違う。題名が命題を正しく言い表しているかは、要件のページで読み下しと見比べる。'));
+      w.appendChild(h('ul', { class: 'dl' }, byReq.map(function (x) {
+        var it = x[0].item;
+        return h('li', null, h('span', { class: 'rid' }, it.id), h('span', { class: 'meta' }, '［' + (it.target || '対象なし') + '］'), ' ', link(reqRoute(P, x[0]), null, it.title || '（題名なし）'),
+          h('div', { class: 'meta' }, '題名が変わった命題: ', x[1].map(function (n, i) { return [i ? '、' : '', h('code', null, short(n))]; })));
+      })));
+    }
     if (textOnly.length) {
       w.appendChild(h('h3', null, '表示だけの変更（内容は同じで、題名・説明文・原文だけが違う）' + textOnly.length + ' 件'));
       w.appendChild(h('ul', { class: 'names' }, textOnly.map(function (t) { return h('li', null, link(declRoute(P, t.name), null, t.name), h('span', { class: 'meta' }, ' ' + [t.title ? '題名' : '', t.doc ? '説明文' : '', t.source ? '原文' : ''].filter(Boolean).join('・') + (t.spaceOnly ? '（空白のみ）' : ''))); })));
@@ -1748,9 +1872,16 @@
       h('div', { class: 'tabs' }, link(route('p', P.id, 'ref'), !sub ? 'on' : null, '言葉（語彙）'), link(route('p', P.id, 'ref', 'sym'), sub === 'sym' ? 'on' : null, '記号'), link(route('p', P.id, 'ref', 'mod'), sub === 'mod' ? 'on' : null, '定義と定理（モジュール）')));
     if (!sub) {
       if (!P.rd) { w.appendChild(h('p', null, none('このカタログには読み下しの言葉が無い'))); return w; }
-      var tb = h('table', { class: 'st voc' }, h('tr', null, h('th', null, '言葉'), h('th', null, '先頭の定義'), h('th', null, '書いたのは')));
+      // a word may read the same for several types (an array and a list, an integer and a natural number): each row names
+      // its own entry of the vocabulary and its note, so that rows with the same words can be told apart
+      var seenWords = {};
+      P.rd.phrases.forEach(function (x) { var k = x[1] + '\u0000' + x[4]; seenWords[k] = (seenWords[k] || 0) + 1; });
+      var tb = h('table', { class: 'st voc' }, h('tr', null, h('th', null, '言葉'), h('th', null, '言葉の定義'), h('th', null, '先頭の定義'), h('th', null, '書いたのは')));
       P.rd.phrases.forEach(function (x, i) {
-        tb.appendChild(h('tr', null, h('td', null, termBtn(P, { k: 'phrase', ref: i }, x[1])), h('td', null, P.index.has(x[4]) ? termBtn(P, { k: 'decl', name: x[4] }, short(x[4]), 'code') : h('code', null, x[4])), h('td', { class: 'meta' }, x[5] ? '仕様の作者' : 'Flowtract')));
+        var twin = seenWords[x[1] + '\u0000' + x[4]] > 1;
+        tb.appendChild(h('tr', null, h('td', null, termBtn(P, { k: 'phrase', ref: i }, x[1]), x[2] ? h('div', { class: 'meta' }, x[2]) : (twin ? h('div', { class: 'meta' }, '同じ言葉の別の定義がある（型が違う）') : null)),
+          h('td', null, h('code', { class: 'small' }, short(x[0]))),
+          h('td', null, P.index.has(x[4]) ? termBtn(P, { k: 'decl', name: x[4] }, short(x[4]), 'code') : h('code', null, x[4])), h('td', { class: 'meta' }, x[5] ? '仕様の作者' : 'Flowtract')));
       });
       w.appendChild(h('h2', null, '言葉（' + P.rd.phrases.length + '）'));
       w.appendChild(h('div', { class: 'scroll' }, tb));
@@ -1807,7 +1938,20 @@
 
   /* ---------- routing ---------- */
   var turn = 0, lastRoute = null;
+  /* The reading position of every page is kept in its own history entry, so that Back returns to it (also on a page
+   * reached by an address with a condition, whose anchor would otherwise win). Only a drawn page records its position. */
+  var drawn = null, scrollTimer = null;
+  window.addEventListener('scroll', function () {
+    if (scrollTimer) return;
+    scrollTimer = setTimeout(function () {
+      scrollTimer = null;
+      if (drawn !== location.hash) return;
+      try { history.replaceState({ y: window.scrollY, h: location.hash }, ''); } catch (e) { /* the position is not kept */ }
+    }, 150);
+  });
   function show() {
+    drawn = null;
+    var back = history.state && history.state.h === location.hash && typeof history.state.y === 'number' ? history.state.y : null;
     var my = ++turn, raw = location.hash.replace(/^#\/?/, ''), q = '', qi = raw.indexOf('?');
     if (qi >= 0) { q = raw.slice(qi + 1); raw = raw.slice(0, qi); }
     var parts = raw === '' ? [] : raw.split('/').map(function (x) { try { return decodeURIComponent(x); } catch (e) { return ''; } });
@@ -1854,6 +1998,13 @@
         if (my !== turn) return;
         main.textContent = '';
         main.appendChild(pg || h('p', { class: 'warn' }, 'このアドレスに当たるページは無い。'));
+        if (back != null && here !== 'home') {
+          // coming back to a page seen before: its reading position, after its readings are drawn
+          Promise.resolve(pg && pg.ready).then(function () { if (my === turn) { window.scrollTo(0, back); drawn = location.hash; } });
+          main.focus({ preventScroll: true });
+          return;
+        }
+        Promise.resolve(pg && pg.ready).then(function () { if (my === turn) drawn = location.hash; });
         if (cond == null) {
           if (pg && pg.sfocus && document.getElementById(pg.sfocus)) document.getElementById(pg.sfocus).scrollIntoView();
           else if (pg && pg.tfocus) { var te = Array.prototype.filter.call(main.querySelectorAll('[data-t]'), function (e) { return e.getAttribute('data-t') === pg.tfocus; })[0]; if (te) te.scrollIntoView(); }
@@ -1921,6 +2072,43 @@
     }
     return R.lines.length;
   }
+  /* The states drawn on the page against the `status` data: every drawn state names what it is about (data-of), and
+   * its state (data-st) must be the one the data gives — a present state only from a saved result that corresponds,
+   * a record (data-rec) only from the record of one that does not — and its words must say it. */
+  function stateTables(P) {
+    var present = new Map(), recorded = new Map();
+    ((P.status && P.status.targets) || []).forEach(function (t) {
+      function fill(m, reqs, ne) {
+        (reqs || []).forEach(function (r) {
+          var tg = r.key[0], id = r.key[1];
+          m.set(['r', tg, id].join('|'), r.status);
+          (r.conditions || []).forEach(function (c) {
+            m.set(['c', tg, id, c.index].join('|'), c.status);
+            (c.propositions || []).forEach(function (q) { m.set(['p', tg, id, c.index, q.position].join('|'), q.status); });
+          });
+        });
+        if (ne != null) m.set(['n', t.target].join('|'), ne);
+      }
+      if (t.correspondence === 'corresponds') fill(present, t.requirements, t.normalExecution);
+      else if (t.recorded) fill(recorded, t.recorded.requirements, t.recorded.normalExecution);
+    });
+    return { present: present, recorded: recorded };
+  }
+  function checkStates(P, root, where, bad, result) {
+    var T = stateTables(P), seen = new Set();
+    Array.prototype.forEach.call(root.querySelectorAll('[data-of]'), function (e) {
+      var of = e.getAttribute('data-of'), st = e.getAttribute('data-st'), rec = e.getAttribute('data-rec') === '1';
+      var want = (rec ? T.recorded : T.present).get(of), text = e.textContent;
+      result.states++;
+      if (want === undefined) { bad.push(where + ': a state drawn for ' + of + (rec ? ' (record)' : '') + ' that the data does not give'); return; }
+      if (want !== st) bad.push(where + ': ' + of + ' drawn as ' + st + ', the data gives ' + want);
+      var word = e.classList.contains('gl') ? GLYPH[want] : (of.charAt(0) === 'p' || of.charAt(0) === 'n' ? VERDICT : REQSTATE)[want];
+      if (text.indexOf(word) < 0) bad.push(where + ': ' + of + ' does not say ' + word);
+      if (rec !== (text.indexOf('保存時の記録') >= 0)) bad.push(where + ': ' + of + (rec ? ' a record not marked as one' : ' a present state marked as a record'));
+      if (!rec) seen.add(of);
+    });
+    return seen;
+  }
   function waitLoaded(e) {
     return new Promise(function (ok) { setTimeout(ok, 0); }).then(function wait() {
       if (e.querySelector('.loading')) return new Promise(function (ok) { setTimeout(ok, 5); }).then(wait);
@@ -1930,7 +2118,7 @@
     main.textContent = '';
     var out = h('pre', { id: 'selftest' }, 'running'), stage = h('div', { class: 'stage' });
     main.appendChild(out); main.appendChild(stage);
-    var result = { readings: 0, lines: 0, none: 0, part: 0, pages: 0, pageReadings: 0, listed: 0, panels: 0, varParts: 0, overviews: 0, mismatches: [] };
+    var result = { readings: 0, lines: 0, none: 0, part: 0, pages: 0, pageReadings: 0, listed: 0, panels: 0, varParts: 0, overviews: 0, states: 0, mismatches: [] };
     var bad = result.mismatches, chain = Promise.resolve();
     LIST.projects.forEach(function (p) {
       chain = chain.then(function () { return openProject(p.id); }).then(function (P) {
@@ -1949,7 +2137,13 @@
           // the overview with every node of the tree opened, the list, the difference, the reference
           var ov = projectPage(P); stage.appendChild(ov); result.overviews++;
           Array.prototype.forEach.call(ov.querySelectorAll('.tbar .pbtn'), function (b, i, all) { if (i === all.length - 2) b.click(); });
-          stage.appendChild(reqsPage(P)); if (P.diff) stage.appendChild(diffPage(P)); stage.appendChild(refPage(P)); stage.appendChild(refPage(P, 'sym'));
+          checkStates(P, ov, p.id + ' overview', bad, result);
+          // every present state of a requirement is drawn in the list and in the side bar
+          var rl = reqsPage(P); stage.appendChild(rl);
+          var T = stateTables(P), inList = checkStates(P, rl, p.id + ' list', bad, result);
+          sideFor(P, 'reqs', null); var inSide = checkStates(P, side, p.id + ' side', bad, result);
+          T.present.forEach(function (v, k) { if (k.charAt(0) === 'r') { if (!inList.has(k)) bad.push(p.id + ' list: the state of ' + k + ' is not drawn'); if (!inSide.has(k)) bad.push(p.id + ' side: the state of ' + k + ' is not drawn'); } });
+          if (P.diff) stage.appendChild(diffPage(P)); stage.appendChild(refPage(P)); stage.appendChild(refPage(P, 'sym'));
           stage.textContent = '';
           return P.cat.requirements.reduce(function (acc, r) {
             return acc.then(function () {
@@ -1964,6 +2158,7 @@
                 r.statements.forEach(function (x) { avail[x.digest] = x.available && x.name; });
                 r.item.parts.forEach(function (c) { c.statements.forEach(function (dg) { direct[dg] = 1; if (avail[dg]) want++; }); });
                 r.statements.forEach(function (x) { if (!direct[x.digest] && avail[x.digest]) want++; });
+                checkStates(P, holder, p.id + ' page ' + r.n, bad, result);
                 var props = holder.querySelectorAll('.prop:not(.dprop)');
                 if (props.length !== want) bad.push(p.id + ' page ' + r.n + ': ' + props.length + ' propositions drawn, ' + want + ' listed');
                 result.listed += want;

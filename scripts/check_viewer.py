@@ -16,6 +16,11 @@ checks what neither it nor a proof covers: the drawing by the page's own script 
    difference and the reference; draws every requirement page with every block opened, checks that every proposition
    the requirement lists is drawn and compares each reading on it again; draws the difference of every changed
    requirement; and draws the term panel of every listed proposition and compares its reading.
+3. On the overview (purpose tree opened), the requirement list, the side bar and every requirement page, every drawn state
+   of proof names what it is about (requirement, condition by position, proposition by position, normal execution) and
+   is compared with the `status` data Lean computed: the same state, a present state only from a saved result that
+   corresponds and a record only from one that does not, the words of the state on it, and "保存時の記録" exactly on a
+   record; every present state of a requirement is drawn in the list and in the side bar.
 It is a finite check of the drawing in one browser engine; it does not judge whether a reading, a title or a state is right.
 Standard library only.
 """
@@ -100,7 +105,7 @@ def main(argv):
         if res:
             print(f"drawn: {res['readings']} readings ({res['none']} not shown, {res['part']} partly in Lean), {res['lines']} lines, "
                   f"{res['varParts']} parts marked as variables; {res['overviews']} overviews; {res['pages']} requirement pages listing "
-                  f"{res['listed']} propositions, {res['pageReadings']} readings drawn on them; {res['panels']} term panels; "
+                  f"{res['listed']} propositions, {res['pageReadings']} readings drawn on them; {res['panels']} term panels; {res.get('states', 0)} drawn states compared with the status data; "
                   f"{len(res['mismatches'])} differences")
     else:
         FAILS.append("no browser found for the drawing check (give --browser)")
