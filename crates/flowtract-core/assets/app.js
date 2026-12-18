@@ -1031,8 +1031,10 @@
 
   /* ---------- the quality of the readings (quality.json, written by `docs`; never part of a verdict) ---------- */
   var QISSUE = { 'no-title': '題名が無い', 'bare-name': '人向けの名前が無く、Lean の名前のまま', 'unnamed-variable': '変数に人向けの名前が無い', 'readback-failed': '読み戻しの照合に通らなかった',
-    fallback: 'Lean の原文のまま示した部分', unresolved: '参照をたどれない', 'no-such-variable': '説明が無い変数を指している', vocabulary: '語彙の問題', 'unused-phrase': '使われていない言葉' };
-  var QCLASS = { missing: 'まだ用意されていない', kept: '意図して原語のまま', failure: '照合・生成の失敗', metadata: '表示用データの不整合' };
+    fallback: 'Lean の原文のまま示した部分', unresolved: '参照をたどれない', 'no-such-variable': '説明が無い変数を指している', vocabulary: '語彙の問題', 'unused-phrase': '使われていない言葉',
+    'carried-name': '前の同じ名前・同じ型の変数から引き継いだ名前（役割が同じか確かめる）', 'noun-not-usable': '型の名詞が変数の名前に使えず、Lean の名前のままの変数',
+    'not-read': '読み下しを作らなかった宣言（Lean の原文で表示）' };
+  var QCLASS = { missing: 'まだ用意されていない', kept: '意図して原語のまま', failure: '照合・生成の失敗', metadata: '表示用データの不整合', confirm: '作者の確認が要る名前' };
   function qualityOf(P) { var e = (P.cat.parts || []).some(function (x) { return x[0] === 'quality.json'; }); return e ? load(P.base + 'quality.json') : Promise.resolve(null); }
   function qualityList(xs) {
     var by = {};

@@ -218,7 +218,7 @@ Flowtract 自身の形式仕様（宣言 23,881 件、読み下し 3,450 件）�
 
 ### 品質検査（`quality.json`、`quality.txt`）
 
-`flowtract docs` は、読み下しのデータから、人が読み進めるのを妨げるものの一覧を作る（`formal/Flowtract/Reading/Quality.lean`。形式 `flowtract-quality-1`）。対象は、要件の条件に挙がる命題、条件に属さない補助の命題、それらの読み下しに言葉無しで出る定義。指摘ごとに、要件・条件・宣言・該当する名前や場所と、区分（`missing` 未整備、`kept` 意図的に原語のまま、`failure` 原文へのフォールバック、`metadata` 表示用メタデータの問題、`confirm` 同じ名前・同じ型の変数から引き継いだ名前で、作者の確認が要るもの）を持つ。`kept` の根拠は、`reading_keep` と、1 文字の数学の変数の 2 つだけである。書き方は `docs/lean-spec-conventions.md` 14 章。検証は読まず、判定にも終了コードにも関わらない。
+`flowtract docs` は、読み下しのデータから、人が読み進めるのを妨げるものの一覧を作る（`formal/Flowtract/Reading/Quality.lean`。形式 `flowtract-quality-1`）。対象は、要件の条件に挙がる命題、条件に属さない補助の命題、それらの読み下しに言葉無しで出る定義。指摘ごとに、要件・条件・宣言・該当する名前や場所と、区分（`missing` 未整備、`kept` 意図的に原語のまま、`failure` 原文へのフォールバック、`metadata` 表示用メタデータの問題、`confirm` 同じ名前・同じ型の変数から引き継いだ名前で、作者の確認が要るもの）を持つ。`kept` の根拠は、`reading_keep` と、1 文字の数学の変数の 2 つだけである。値の項の大きさが生成器の読む上限（`Generator.Readings.readSizeLimit`、400）を超える定義には読み下しを作らないが、黙って落とさない: 所見の範囲にあれば `not-read`（`failure`）として理由つきで挙げ、範囲の外のものも含めて全部を `notRead`（`quality.json`）と `quality.txt` の末尾の節に挙げる。書き方は `docs/lean-spec-conventions.md` 14 章。検証は読まず、判定にも終了コードにも関わらない。
 
 ## 10. 第 5 回レビューの指摘（調査の 10.8 節、RB-13）の今の扱い
 

@@ -174,7 +174,7 @@ reading_phrase vcEvidenceMatched (r : Flowtract.Request) : "{r}に添えたど�
 
 /-! ## Observations, verdicts and reasons (`Flowtract.Verdict`) -/
 
-reading_noun vcObservation : "検査器が確かめた事実"
+reading_noun vcObservation : "検査器の確かめた事実"
   note "証拠 1 件について、信頼する検査器が確かめたこと。判定はこの事実だけから決まり、提出者の申告からは決まらない。" := Observation
 reading_phrase vcObsProof (sm ok w : Bool) (s u : SatResult) :
     "目標の一致：{sm}、再検査と監査の合格：{ok}、明示された前提だけの使用：{w}、明示された前提の充足可能性：{s}、使った前提の充足可能性：{u}という証明の観測" :=
@@ -280,7 +280,7 @@ reading_phrase vcCoverageInitial (x : PreStateCoverage) : "{x}のうち初回の
 reading_phrase vcCoverageUpdate (x : PreStateCoverage) : "{x}のうち既にあるテーブルへの実行についての範囲" := x.update
 reading_phrase vcCoverageMk (i u : RunCoverage) : "初回の作成について：{i}、既にあるテーブルへの実行について：{u}という範囲" := PreStateCoverage.mk i u
 
-reading_noun vcCoveringRow : "文ごとのまとめに載る命題の行"
+reading_noun vcCoveringRow : "文別の要約の命題の行"
   note "命題の識別、その種類の実行に及ぶ範囲、受理された証明が使う前提の一覧。" := CoveringRow
 reading_phrase vcCoveringKey (x : CoveringRow) : "{x}に載る命題の識別" := x.key
 reading_phrase vcCoveringCoverage (x : CoveringRow) : "{x}の受理された証明がその種類の実行に及ぶ範囲" := x.coverage

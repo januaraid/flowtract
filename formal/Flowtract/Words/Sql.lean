@@ -16,7 +16,7 @@ open Flowtract Flowtract.Sql Flowtract.Pipeline
 
 /-! ## SQL values, rows, tables -/
 
-reading_noun datum : "NULL でない SQL の値" := Datum
+reading_noun datum : "真偽値か整数のSQLの値" note "NULL でない SQL の値（真偽値または整数）。" := Datum
 reading_noun table : "テーブルの内容" note "行のリストとして表す。同じ行が何回現れるかは区別し、行の並び順には意味を持たせない。" := Sql.Table
 reading_noun row : "行" note "列の値を、列の順に並べたもの。" := Row
 reading_noun value : "SQLの値" note "NULL、または NULL でない値（いまは INT64 の整数と BOOL の真偽値）。" := Value
@@ -48,7 +48,7 @@ reading_phrase cell (r : Row) (i : Nat) : "{r}の位置{i}（先頭が位置 0�
 reading_phrase rowCount (r : Row) (t : Table) : "{t}に{r}と同じ行が現れる回数" := List.count r t
 reading_phrase tableIs (db : Database) (n : String) (t : Table) : "{db}には{n}という名前のテーブルがあり、その内容は{t}である" := db n = some t
 reading_phrase tableAbsent (db : Database) (n : String) : "{db}には{n}という名前のテーブルが無い" := db n = none
-reading_noun sqlType : "SQL の型" := SqlType
+reading_noun sqlType : "SQLの型" := SqlType
 reading_phrase int64Type : "INT64" := SqlType.int64
 reading_phrase boolType : "BOOL" := SqlType.bool
 reading_noun sqlContext : "SQLの実行環境"

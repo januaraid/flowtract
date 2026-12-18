@@ -293,6 +293,7 @@ theorem established_goals …
 | `bare-name` 言葉の無い定義・項目 | `missing`。`reading_keep` があれば `kept` |
 | `unnamed-variable` Lean の名前のままの変数 | `missing`。1 文字＋数字・添字・プライムだけの名前（型が横に示される数学の変数）は `kept` |
 | `readback-failed`、`fallback`、`unresolved` | `failure`（原文へのフォールバック、参照できない名前） |
+| `not-read` 読み下しを作らなかった定義（値の項の大きさが生成器の読む上限 400 を超える。理由つき。Lean の原文で示す。黙って一覧から落とさない。所見の範囲の外のものも、`quality.json` の `notRead` と `quality.txt` の末尾にすべて挙がる） | `failure` |
 | `no-such-variable`、`vocabulary`、`unused-phrase` | `metadata`（表示用メタデータの問題） |
 | `carried-name` 同じ Lean の名前・同じ型の前の変数から引き継いだ名前（`名前#k → 表示した名前`） | `confirm`（作者の確認が要る名前） |
 | `noun-not-usable` 型の名詞（`reading_noun`）が変数の名前に使えない（空白・括弧・読点や、助詞など論理の語を含む）ため、1 文字の Lean の名前のままになった変数（`Lean の名前 — 名詞`）。型は横に示される | `metadata`。`unnamed-variable` の `kept` にはしない（書いた名詞が使えなかったことを隠さない）。1 文字でない Lean の名前は従来どおり `unnamed-variable`（`missing`） |

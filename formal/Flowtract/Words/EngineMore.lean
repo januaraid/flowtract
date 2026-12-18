@@ -59,7 +59,7 @@ reading_phrase safeCatches (sp : SafeSpec) : "{sp}で NULL に変わるエラー
 reading_phrase safeRel (R : List Value → Res → Prop) (sp : SafeSpec) (vs : List Value) (res : Res) :
     "{res}は、{R}が引数の値{vs}に許す結果のどれかに{sp}を当てはめたものである"
   note "SAFE. 付きの呼び出しに許される結果。元の関数の結果が、捕まえるエラーなら NULL に、そうでなければそのまま。" := SafeRel R sp vs res
-reading_noun fnSemWord : "関数の意味（決定性の区別つき）"
+reading_noun fnSemWord : "決定性の区別つきの関数の意味"
   note "引数だけで決まる関数、実行時の文脈と引数で決まる関数、許される結果の関係、のどれか。" := FnSem
 reading_phrase fnSemRel (s : FnSem) (c : Ctx) (vs : List Value) (res : Res) :
     "{res}は、{c}のもとで引数の値{vs}について{s}が許す結果である" := s.Rel c vs res
@@ -92,7 +92,7 @@ reading_phrase intIntSig (ret : SqlType) : "INT64 の引数 2 つで結果が{re
 reading_phrase functionTableOf (g : Registry) : "{g}の、関数名ごとの対応状況の表" := g.functionTable
 reading_phrase supportTableOf (g : Registry) : "{g}の、シグネチャごとの対応状況の表" := g.supportTable
 reading_phrase sigSupport (fn : FnId) (s : SigSpec) : "関数{fn}の{s}から作った、対応状況の表の行" := SigSpec.support fn s
-reading_noun supportRecordWord : "対応状況の表の行（シグネチャごと）" := SupportRecord
+reading_noun supportRecordWord : "シグネチャ別の対応状況の表の行" := SupportRecord
 reading_phrase safeRelOf (R : List Value → Res → Prop) (sp : SafeSpec) : "{R}に{sp}を当てはめた SAFE. 版の結果の関係" := SafeRel R sp
 reading_phrase fnSemRelWith (s : FnSem) (c : Ctx) : "{c}のもとで{s}が許す結果の関係" := s.Rel c
 reading_phrase recImplemented (r : SupportRecord) : "{r}の、製品がそのシグネチャを実装しているかどうか" := r.implemented
@@ -102,7 +102,7 @@ reading_phrase recAssurance (r : SupportRecord) : "{r}の、実装の正しさ�
 reading_phrase recLevel (r : SupportRecord) : "{r}の対応の度合い" := r.level
 reading_phrase recFormalSpec (r : SupportRecord) : "{r}の、形式仕様があるかどうか" := r.hasFormalSpec
 reading_phrase recLowering (r : SupportRecord) : "{r}の、変換が証明済みかどうか" := r.loweringProved
-reading_noun fnSupportWord : "対応状況の表の行（関数名ごと）" := FnSupport
+reading_noun fnSupportWord : "関数名別の対応状況の表の行" := FnSupport
 reading_phrase fnSupFn (r : FnSupport) : "{r}の関数名" := r.fn
 reading_phrase fnSupLevel (r : FnSupport) : "{r}の、利用者に示す対応の度合い" := r.level
 reading_phrase fnSupRegistered (r : FnSupport) : "{r}の、登録したシグネチャについての対応の度合い" := r.registered
@@ -127,7 +127,7 @@ reading_phrase supportPartial : "一部の範囲だけ意味が形式化され�
 reading_phrase exprCol (i : Nat) : "位置{i}（先頭が位置 0）の列の参照" := Sql.Expr.col i
 reading_phrase exprCall (f : FnRef) (sig : Signature) (args : List Sql.Expr) : "{f}を{sig}で引数{args}に適用する式" := Sql.Expr.call f sig args
 reading_phrase exprConn (c : Conn) (a b : Sql.Expr) : "{a}と{b}を{c}で結んだ式" := Sql.Expr.conn c a b
-reading_noun connWord : "AND か OR の区別" := Conn
+reading_noun connWord : "ANDかORかの区別" := Conn
 reading_phrase connAbsorbing (c : Conn) : "{c}が単独で決める真偽値（AND では FALSE、OR では TRUE）" := c.absorbing
 reading_phrase connOut (c : Conn) (ra rb res : Res) : "{res}は、オペランドの評価結果{ra}と{rb}を{c}で結んだときに許される結果である"
   note "オペランドのエラーはそのまま出てよい。結果を単独で決める値のオペランドがあれば、その値になってよい。一方が NULL で他方がエラーなら NULL になってもよい。どちらも値なら 3 値論理で結ぶ。" := Conn.Out c ra rb res
@@ -254,7 +254,7 @@ reading_phrase exampleEnv (ctx : Ctx) : "中核の関数登録簿と{ctx}から�
 reading_noun exampleViewQuery : "例のビューのクエリ（SELECT c0 FROM t WHERE c1）" := Pipeline.Example.viewQuery
 reading_noun exampleReader : "例のビューを読むクエリ（SELECT ABS(c0) FROM v）" := Pipeline.Example.reader
 reading_noun exampleDb : "例の入力（テーブル t に 1 行）" := Pipeline.Example.db
-reading_noun expectedTableWord : "既にあるテーブルに期待するスキーマ" := ExpectedTable
+reading_noun expectedTableWord : "既存のテーブルの期待されるスキーマ" := ExpectedTable
 reading_phrase expectedSchema (e : ExpectedTable) : "{e}の列の型の並び" := e.schema
 reading_phrase expectedName (e : ExpectedTable) : "{e}のテーブル名" := e.table
 reading_phrase expectedKind (e : ExpectedTable) : "{e}のリレーションの種別" := e.kind
@@ -425,7 +425,7 @@ reading_phrase readingUnsupported (r : Adapter.Reading) : "{r}の対応範囲外
 reading_phrase readingSameBranches (r : Adapter.Reading) : "{r}の作成と増分が同じSQLのノードの一覧" := r.sameBranches
 reading_phrase readingVersionConfirmed (r : Adapter.Reading) : "{r}のツールの版の確認済みの別" := r.versionConfirmed
 reading_phrase readingConfig (r : Adapter.Reading) : "{r}の実行先から決まる実行設定" := r.config
-reading_noun readInputWord : "シェルが渡す read の入力" := Adapter.ReadInput
+reading_noun readInputWord : "シェルの渡すreadの入力" := Adapter.ReadInput
 reading_phrase readInputOperation (i : Adapter.ReadInput) : "{i}の操作名" := i.operation
 reading_phrase readInputOptions (i : Adapter.ReadInput) : "{i}のオプションの並び" := i.options
 reading_noun answerWord : "操作 read の答え" := Adapter.Answer
@@ -460,7 +460,7 @@ reading_noun colIdWord : "列の識別番号" note "解析器が 1 つの文の�
 reading_phrase readOf (m : Proto.Msg) : "解析器の答え{m}から読んだ問い合わせ文（読めなければ理由）"
   note "表に無い項目、期待と違う値、知らない種類のノード、値の意味論が扱わない型の式、登録簿に無い関数は、理由をつけて断る。" := Resolved.read m
 reading_phrase derivedColumnsOf (r : Resolved.QueryStmt) : "{r}の出力の列（名前と型を出力の順に並べ、断るときは理由）" := Resolved.derivedColumns r
-reading_noun derivedColumnWord : "出力の列（名前と型）" := Resolved.DerivedColumn
+reading_noun derivedColumnWord : "出力の列の名前及び型" := Resolved.DerivedColumn
 reading_phrase derivedName (c : Resolved.DerivedColumn) : "{c}の列名" := c.name
 reading_phrase derivedType (c : Resolved.DerivedColumn) : "{c}の値の型" := c.type
 reading_phrase derivedMk (n : String) (t : SqlType) : "名前：{n}、型：{t}の出力の列" := Resolved.DerivedColumn.mk n t
@@ -504,7 +504,7 @@ reading_phrase refusalInternalName (n : String) : "出力の列の名前{n}が�
 reading_phrase refusalNoOutput : "出力の列が無いこと" := Resolved.Refusal.noOutputColumn
 reading_phrase scopeColumnDisagrees (t : String) (i : Nat) : "テーブル{t}の位置{i}の列が宣言と食い違うこと" := Resolved.ScopeFault.columnDisagrees t i
 reading_phrase refusalToolFailure : "道具の側の失敗（解析結果の不整合）" := Resolved.RefusalKind.toolFailure
-reading_noun readRefusalWord : "解析器の答えを読めない理由" := Resolved.ReadRefusal
+reading_noun readRefusalWord : "解析器の答えの読み取りの拒否理由" := Resolved.ReadRefusal
 reading_phrase fRuleOf (β : Type) : "メッセージの項目の先頭を読む規則（結果は{β}）" := Resolved.FRule β
 reading_phrase messageRule {β : Type} (t : String) (allowed : List String) (f : Resolved.FRule β) :
     "型の名前が{t}で、項目が{allowed}にあるメッセージを{f}で読む規則" := Resolved.message t allowed f
@@ -547,7 +547,7 @@ reading_phrase columnMk (n : String) (t : Schema.ColType) (m : Schema.Mode) (ps 
     "名前：{n}、型：{t}、モード：{m}、型の引数：{ps}、照合順序：{co}の宣言された列" := Schema.Column.mk n t m ps co
 reading_phrase tableMk (n : String) (cs : List Schema.Column) : "名前：{n}、列：{cs}の入力テーブル宣言" := Schema.Table.mk n cs
 reading_phrase tableKept (t : Schema.Table) : "{t}のうち値のモデルに残す列の位置の一覧" := t.kept
-reading_noun valueShapeWord : "値の形（NULL、値、STRUCT、配列）" := Schema.Shape
+reading_noun valueShapeWord : "値の形" note "NULL、値、STRUCT、配列のどれか。" := Schema.Shape
 reading_phrase shapeNull : "NULL の形" := Schema.Shape.null
 reading_phrase shapeStruct (fs : List Schema.Shape) : "項目の値の形が{fs}の STRUCT の形" := Schema.Shape.struct fs
 reading_phrase admitsOf (m : Schema.Mode) (t : Schema.ColType) (v : Schema.Shape) : "値の形{v}が、モード{m}・型{t}の宣言に許されるかどうか"
@@ -607,7 +607,7 @@ reading_phrase finalExit (f : Translate.Final) : "{f}の出す終了コード" :
 reading_phrase finalStdout (f : Translate.Final) : "{f}の標準出力" := f.stdout
 reading_phrase finalFile (f : Translate.Final) : "{f}の書くファイル" := f.file
 reading_phrase interruptedFinalOf (limits : Cli.Limits) (k : Cli.LimitKind) : "{k}の上限を超えて止めた実行の終わり（上限の一式は{limits}）" := Translate.interruptedFinal limits k
-reading_noun stepOutputWord : "変換の 1 段の答え" := Translate.StepOutput
+reading_noun stepOutputWord : "変換の1段の答え" := Translate.StepOutput
 reading_phrase stepFinal (o : Translate.StepOutput) (rm : Adapter.Answer → String) : "{o}をシェルが出す形にした実行の終わり（読み取りの答えの文は{rm}で作り、まだ終わらなければ値なし）" := o.final? rm
 reading_noun responseWord : "以前の段の要求への答え" := Translate.Response
 reading_phrase responseId (r : Translate.Response) : "{r}の要求の識別名" := r.id

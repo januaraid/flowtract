@@ -106,7 +106,7 @@ reading_noun vaProduct : "検査させる成果物"
   note "外部の AI や人が作って Flowtract に検査させるもの。要件の下書きか、命題の証明の証拠。" := Product
 reading_phrase vaProductProof (ev : ProofEvidence) : "証明の成果物として出した{ev}" := Product.proof ev
 reading_phrase vaProductRequirement (d : Assist.Requirement) : "要件の下書きとして出した{d}" := Product.requirement d
-reading_noun vaAssistRequirement : "作業で扱う要件"
+reading_noun vaAssistRequirement : "作業の対象の要件"
   note "一つの対象についての要件。仕様の識別情報（対象、本文の識別値、命題の一覧、前提）一つからなる。" := Assist.Requirement
 reading_phrase vaAssistRequirementSpec (d : Assist.Requirement) : "{d}が表す仕様" := d.spec
 reading_phrase vaAssistRequirementMk (s : SpecIdentity) : "仕様：{s}からなる要件" := Assist.Requirement.mk s

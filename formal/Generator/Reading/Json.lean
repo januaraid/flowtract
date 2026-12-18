@@ -389,9 +389,15 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
   let names := names.filter fun (_, n) => !(env.find? n).any givesWords
   let mut out : Std.HashMap String String := {}
   let mut facts : Std.HashMap String Flowtract.Reading.Quality.ReadingFacts := {}
-  let mut counts := Array.replicate 8 0
+  let mut counts := Array.replicate 9 0
   let mut used : Std.HashSet Name := {}
   for (s, n) in names do
+    -- a definition not read for its size is not left out: it is counted apart (`not read`), and
+    -- the quality check lists it with the reason (`ReadingFacts.made`)
+    if let some w := notReadWhy env n then
+      facts := facts.insert s { extent := "none", why := w, made := false }
+      counts := counts.modify 8 (· + 1)
+      continue
     let some r ← readDeclaration cat env n | continue
     let j ← try runCore env 0 (inNamespace n do
         match env.find? n with
@@ -420,7 +426,7 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
   let unusedPhrases := (cat.vocabulary.entries.toList.filter fun e => e.own && !used.contains e.name).map
     fun e => (privateToUserName e.name).toString
   return { readings := out, vocabulary := v, facts, unusedPhrases
-           counts := s!"theorems {c 0} full, {c 1} part, {c 2} none; definitions {c 3} full, {c 4} part, {c 5} none; without a name of Lean that has no words: theorems {c 6}, definitions {c 7}"
+           counts := s!"theorems {c 0} full, {c 1} part, {c 2} none; definitions {c 3} full, {c 4} part, {c 5} none, {c 8} not read (over the size read); without a name of Lean that has no words: theorems {c 6}, definitions {c 7}"
            namesGiven := cat.vocabulary.names.fold (fun m k ps => m.insert ((userName k).toString) (ps.map (·.1))) {}
            kept := (cat.vocabulary.kept.toList.map fun (k, r) => ((userName k).toString, r)).mergeSort (·.1 ≤ ·.1)
            problems := cat.vocabulary.problems.toList.map fun p => (p.declaration, p.message, p.used) }
