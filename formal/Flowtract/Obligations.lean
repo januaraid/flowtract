@@ -220,7 +220,9 @@ theorem ids_unique : (catalog.map (·.id)).Nodup := by decide
 
 /-! ## What a discharged obligation gives -/
 
-/-- An implementation that refines the parser accepts exactly the well-formed inputs. -/
+/-- 題名: 参照定義と同じ値を計算するコマンドライン読取りの実装が呼出しを受け付けるのは、操作名と選択肢がそのまま対応し、呼出しの形が整っているとき、かつそのときに限る
+
+An implementation that refines the parser accepts exactly the well-formed inputs. -/
 theorem parse_refines (f : Cli.Raw → Except Cli.UsageError Cli.Invocation) (h : Stmt.CLI_001 f)
     (raw : Cli.Raw) (inv : Cli.Invocation) :
     f raw = .ok inv ↔ raw.operation = inv.operation.name ∧

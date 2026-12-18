@@ -207,7 +207,9 @@ theorem lvlsTokens_prefix : ∀ (ls ms : List Lvl) (r s : List Tok),
       obtain ⟨rfl, h''⟩ := ih ms _ _ h'
       exact ⟨rfl, h''⟩
 
-/-- **A term is recovered from the beginning of a token sequence**, and what follows it
+/-- 題名: 語の並びの先頭からは式が一意に読み戻せ、続く部分もそのまま残る
+
+**A term is recovered from the beginning of a token sequence**, and what follows it
 stays: the complete form can be read back without ambiguity. -/
 theorem Tm.tokens_prefix : ∀ (t u : Tm) (r s : List Tok),
     t.tokens ++ r = u.tokens ++ s → t = u ∧ r = s := by
@@ -276,7 +278,9 @@ theorem Tm.tokens_prefix : ∀ (t u : Tm) (r s : List Tok),
     exact ⟨rfl, h''⟩
   | other t => intro u r s h; cases u <;> simp_all [Tm.tokens]
 
-/-- **The complete form determines the term**: two different terms never have the same
+/-- 題名: 完全形の語の並びが同じ二つの式は同じである
+
+**The complete form determines the term**: two different terms never have the same
 complete form. -/
 theorem Tm.tokens_injective {t u : Tm} (h : t.tokens = u.tokens) : t = u :=
   (Tm.tokens_prefix t u [] [] (by simpa using h)).1
@@ -379,6 +383,7 @@ def mkApp : Node → Node → Node
   | .app (.app (.app (.app (.ref "ite" ls) ty) c) i) t, e => .ite ls ty c i t e
   | f, a => .app f a
 
+/-- 題名: 適用の論理構造から戻した式は、関数と引数から戻した式の適用である -/
 theorem toTm_mkApp (f a : Node) : (mkApp f a).toTm = .app f.toTm a.toTm := by
   unfold mkApp
   split <;> (try split) <;> simp_all [Node.toTm, RelOp.const]
@@ -406,11 +411,15 @@ def ofTm : Tm → Node
   | .mdata t e => .mdata t (ofTm e)
   | .other t => .verbatim t
 
-/-- **The structure loses nothing**: the term is recovered from it. -/
+/-- 題名: 式から読み取った論理構造を戻すと、元の式になる
+
+**The structure loses nothing**: the term is recovered from it. -/
 theorem toTm_ofTm (t : Tm) : (ofTm t).toTm = t := by
   induction t <;> simp [ofTm, Node.toTm, toTm_mkApp, toTm_mkAll, *]
 
-/-- Different statements are never shown with the same structure. -/
+/-- 題名: 論理構造が同じ二つの式は同じである
+
+Different statements are never shown with the same structure. -/
 theorem ofTm_injective {t u : Tm} (h : ofTm t = ofTm u) : t = u := by
   rw [← toTm_ofTm t, ← toTm_ofTm u, h]
 
@@ -435,7 +444,9 @@ def close (bs : List Binder) (n : Node) : Node :=
     | .var x k p ty => .all x k p ty acc
     | .hyp x k a => .imp x k a acc) n
 
-/-- Variables, premises and conclusion together are the statement. -/
+/-- 題名: 先頭の変数と前提を結論に付け直すと、元の論理構造に戻る
+
+Variables, premises and conclusion together are the statement. -/
 theorem close_telescope (n : Node) : close (telescope n).1 (telescope n).2 = n := by
   induction n <;> simp_all [telescope, close]
 

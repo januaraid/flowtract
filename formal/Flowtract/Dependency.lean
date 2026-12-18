@@ -308,7 +308,9 @@ theorem no_edge_from_source {g : Graph} {root : String} {S : List String} (F : F
   obtain ⟨hname, hmem⟩ := find?_name hf
   exact F.disjoint a ha node hmem hname
 
-/-- Transitive dependency closure is contained in `S` ∪ sources.
+/-- 題名: 依存閉包の検査に通ったなら、対象から依存をたどって届く名前はどれも、閉包の中にあるかソースである
+
+Transitive dependency closure is contained in `S` ∪ sources.
 
 変数:
 * `g` — 公式のコンパイル結果から得た依存グラフ。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders` のグラフ
@@ -328,7 +330,9 @@ theorem checkClosure_closed (g : Graph) (root : String) (S : List String)
       · exact Or.inl hS
     · exact (no_edge_from_source F hm he).elim
 
-/-- Nothing is added to the closure: every member of a checked closure is reachable from
+/-- 題名: 依存閉包の検査に通ったなら、閉包のどのノードも、対象から依存をたどって届く
+
+Nothing is added to the closure: every member of a checked closure is reachable from
 the root. With `checkClosure_closed`, the checked closure is exactly the set of nodes
 reachable from the root.
 
@@ -371,7 +375,9 @@ theorem path_decreases {g : Graph} {root : String} {S : List String} (F : Facts 
       · exact Or.inl hs'
       · exact Or.inr ⟨hS', Nat.lt_trans hlt' hlt⟩
 
-/-- No node of the closure lies on a dependency cycle.
+/-- 題名: 依存閉包の検査に通ったなら、対象から届くどの名前も、宣言された依存をたどって自分に戻らない
+
+No node of the closure lies on a dependency cycle.
 
 変数:
 * `g` — 公式のコンパイル結果から得た依存グラフ。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders` のグラフ
@@ -400,7 +406,9 @@ where
     | single he => exact no_edge_from_source F ha he
     | tail _ _ ih => exact ih
 
-/-- Every SQL reference resolves to exactly one object. A reference in the query that
+/-- 題名: 依存閉包の検査に通ったなら、どのノードも自分を依存先に宣言せず、作成のクエリの参照は自分以外の依存先に、増分クエリの参照は自分か依存先に一意に解決する
+
+Every SQL reference resolves to exactly one object. A reference in the query that
 creates the table never resolves to the node itself and is a declared dependency. A node
 has an incremental query only if it is incremental, and a reference in the incremental
 query is either a declared dependency or the node itself — the state of its table before
@@ -432,7 +440,9 @@ theorem checkClosure_refs (g : Graph) (root : String) (S : List String)
     exact F.disjoint n hs node hmem hname
   · exact Nat.lt_irrefl _ hlt
 
-/-- **依存閉包の検査に通ったなら、ノードが自分自身を参照するのは、増分更新のノードの増分
+/-- 題名: 依存閉包の検査に通ったなら、自分自身に解決する SQL の参照は、増分更新のノードの増分クエリの中にだけある
+
+**依存閉包の検査に通ったなら、ノードが自分自身を参照するのは、増分更新のノードの増分
 クエリの中だけである。** 閉包のノードの SQL の参照（作成のクエリまたは増分クエリの中）が
 そのノード自身に解決されるなら、そのノードの種別は増分更新であり、その参照は作成のクエリの
 中には無く、増分クエリの中にある。この参照は、自分のテーブルの更新前の状態への参照である。
@@ -467,7 +477,9 @@ theorem self_reference_only_incremental (g : Graph) (root : String) (S : List St
     simp only [Node.allRefs, hir, Option.getD_some, List.mem_append] at hr
     exact ⟨(hinc refs hir).1, hnot, refs, rfl, hr.resolve_left hnot⟩
 
-/-- **増分更新でないノードが自分自身を参照していれば、依存閉包の検査に通らない。**
+/-- 題名: 増分更新でないノードの SQL が自分自身を参照していれば、依存閉包の検査に通らない
+
+**増分更新でないノードが自分自身を参照していれば、依存閉包の検査に通らない。**
 
 変数:
 * `g` — 公式のコンパイル結果から得た依存グラフ。例: 自分自身を読む table のノード `mart.sales` を含むグラフ
@@ -484,7 +496,9 @@ theorem self_reference_nonincremental_rejected (g : Graph) (root : String) (S : 
   | false => rfl
   | true => exact absurd (self_reference_only_incremental g root S h n hn node hf r hr hself).1 hk
 
-/-- **テーブルを作るクエリが自分自身を参照していれば、ノードの種別が何であっても、依存閉包の
+/-- 題名: テーブルを作るクエリが自分自身を参照していれば、ノードの種別によらず、依存閉包の検査に通らない
+
+**テーブルを作るクエリが自分自身を参照していれば、ノードの種別が何であっても、依存閉包の
 検査に通らない。** 作成のクエリが評価されるとき、参照できる更新前の状態は無い。増分更新の
 ノードであっても同じである。
 
@@ -504,7 +518,9 @@ theorem creation_self_reference_rejected (g : Graph) (root : String) (S : List S
     exact absurd hr (self_reference_only_incremental g root S h n hn node hf r
       (List.mem_append_left _ hr) hself).2.1
 
-/-- **依存閉包の検査に通ったなら、増分クエリを持つのは増分更新のノードで、かつ増分更新の
+/-- 題名: 依存閉包の検査に通ったなら、閉包のノードが増分更新であることと、増分クエリを持つことは同値である
+
+**依存閉包の検査に通ったなら、増分クエリを持つのは増分更新のノードで、かつ増分更新の
 ノードは必ず増分クエリを持つ。**
 
 変数:
@@ -527,7 +543,9 @@ theorem checkClosure_incremental_declared (g : Graph) (root : String) (S : List 
     | none => exact absurd hir hne
     | some refs => exact (hsome refs hir).1
 
-/-- **宣言された依存をたどって自分に戻るノード（循環）が一覧にあれば、依存閉包の検査に
+/-- 題名: 宣言された依存をたどって自分に戻るノードが一覧にあれば、依存閉包の検査に通らない
+
+**宣言された依存をたどって自分に戻るノード（循環）が一覧にあれば、依存閉包の検査に
 通らない。** 2 つ以上のノードをまたぐ循環も、自分自身を依存先として宣言することも含む。
 増分更新のノードどうしが互いを読む場合も、循環として退ける: 更新前の状態への参照として
 認められるのは、自分自身のテーブルへの参照だけである。
@@ -544,7 +562,9 @@ theorem dependency_cycle_rejected (g : Graph) (root : String) (S : List String) 
   | true =>
     exact absurd hp (checkClosure_acyclic g root S h n (checkClosure_reachable g root S h n hn))
 
-/-- 変数:
+/-- 題名: 依存閉包の検査に通ったなら、依存グラフのノードの名前に重複は無い
+
+変数:
 * `g` — 公式のコンパイル結果から得た依存グラフ。例: ノード `mart.sales`、`stg.orders` とソース `raw.orders` のグラフ
 * `root` — 検証の対象である最終テーブルの名前。例: `mart.sales`
 * `S` — 検査に合格した依存先の一覧（依存先が先に来る順）。例: `stg.orders`、`mart.sales` -/

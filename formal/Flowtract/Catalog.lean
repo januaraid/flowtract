@@ -304,7 +304,9 @@ related ones.
 def GeneralItem.supporting (g : GeneralItem) : List Digest :=
   g.statements.filter fun d => !g.direct.contains d
 
-/-- **Every statement of a requirement is shown in exactly one place**: with the
+/-- 題名: 要件に付いたどの文も、条件を直接述べる文と、それを支える文のどちらかに入る
+
+**Every statement of a requirement is shown in exactly one place**: with the
 guarantee it states, or among the supporting ones.
 
 変数:
@@ -316,7 +318,9 @@ theorem GeneralItem.direct_or_supporting (g : GeneralItem) (d : Digest)
   · exact Or.inl hd
   · exact Or.inr (List.mem_filter.2 ⟨h, by simpa using hd⟩)
 
-/-- A supporting statement is never one that states the requirement directly.
+/-- 題名: 要件を支える文として挙がる文は、条件を直接述べる文ではない
+
+A supporting statement is never one that states the requirement directly.
 
 変数:
 * `g` — 索引に載っている要件。例: `REQ-12`「売上合計は負にならない」
@@ -451,7 +455,9 @@ def outlineProblems (p : Project) : List OutlineProblem :=
   (p.goals.flatMap fun g =>
     (g.targets.filter fun t => !p.targetNames.contains t).map fun t => .unknownTarget g.id t)
 
-/-- **An outline without reported problems is well formed**: listed requirements and
+/-- 題名: 目的の構成に問題が報告されなければ、要件と目標の識別は一意で、どの目標も根に届き、参照はただ一つの要件と既知の検証対象を指す
+
+**An outline without reported problems is well formed**: listed requirements and
 goals are identified uniquely, every goal reaches a root by following its parents, and
 every reference of a goal leads to exactly one listed requirement and to a known
 verification target. -/
@@ -574,7 +580,9 @@ def statementView (limit : Nat) (p : Project) (d : Digest) : StatementView :=
     dependencies := p.deps d
     closure := reach p.deps limit [d] [] }
 
-/-- **A statement is shown as it is**: its text is the library text, its documentation
+/-- 題名: ライブラリに項目がある文は、原文・説明コメント・種類がそのまま示され、表示する構造は元の式と型をちょうど表す
+
+**A statement is shown as it is**: its text is the library text, its documentation
 comment is the one written (or none), and its structure stands for exactly its term.
 
 変数:
@@ -601,7 +609,9 @@ theorem statementView_complete (limit : Nat) (p : Project) (d d' : Digest) (e e'
   simp only [statementView, h, h', Option.map_some, Option.some.injEq] at hc
   exact Tm.tokens_injective hc
 
-/-- **Nothing is guessed**: without a library entry, text and structure are shown as not
+/-- 題名: ライブラリに項目が無い文は、原文・説明コメント・構造・完全形を入手不可と示し、参照を一件も挙げない
+
+**Nothing is guessed**: without a library entry, text and structure are shown as not
 available.
 
 変数:
@@ -616,7 +626,9 @@ theorem statementView_unavailable (limit : Nat) (p : Project) (d : Digest)
     (statementView limit p d).references = [] := by
   simp [statementView, h]
 
-/-- **Every reference is listed**, resolved or not.
+/-- 題名: 文が参照するどの名前も、解決できたかどうかにかかわらず参照の一覧に載る
+
+**Every reference is listed**, resolved or not.
 
 変数:
 * `limit` — 依存をたどる歩数の上限。例: 10000
@@ -631,7 +643,9 @@ theorem mem_references (limit : Nat) (p : Project) (d : Digest) (e : Entry)
   simp only [statementView, h, Option.map_some, Option.getD_some, List.mem_map]
   exact ⟨_, ⟨n, hn, rfl⟩, rfl⟩
 
-/-- **A reference is resolved only if it is unambiguous**: it leads to a dependency of
+/-- 題名: 解決された参照の行き先は、その名前を持つ文の直接の依存先であり、同じ名前の依存先はほかに無い
+
+**A reference is resolved only if it is unambiguous**: it leads to a dependency of
 the statement that has that name, and every dependency with that name is that one.
 
 変数:
@@ -743,7 +757,9 @@ def conclusions (rs : List ShownResult) (key : String × ObligationKind) (statem
     (s.report.obligations.filter fun o => o.key == key && o.statement == statement).map fun o =>
       (s.relation, o.result, o.reasons)
 
-/-- **A report is shown as current only if the identities it records are those of this
+/-- 題名: 現在の結果と表示されるレポートは、与えられたもので、最終テーブル・仕様の識別・実装の識別がこの要件とこの実装のものと一致する
+
+**A report is shown as current only if the identities it records are those of this
 requirement and this implementation**: the report is one of those given, its final table
 and the digest of its specification are those of the artifact, and its implementation
 identity is the one the catalog was generated for. This is about the report as a whole
@@ -774,7 +790,9 @@ theorem current_identified (a : Artifact) (impl : Option ImplIdentity) (reports 
       · simp [hq, hi] at hc
   · simp [hq] at hc
 
-/-- **Without a named implementation nothing is shown as current.**
+/-- 題名: 実装を指定せずに作ったページでは、どのレポートも現在の結果と表示されない
+
+**Without a named implementation nothing is shown as current.**
 
 変数:
 * `a` — カタログに載る要件成果物。例: `sales_daily` の現在の要件
@@ -786,7 +804,9 @@ theorem no_current_without_implementation (a : Artifact) (reports : List Report)
   have := (current_identified a none reports s hs hc).2.2.2
   cases this
 
-/-- **Every given report whose recorded final table is that of the artifact is shown**,
+/-- 題名: 最終テーブルが要件成果物と同じ与えられたレポートは、検証の成否によらず関係を付けてすべて表示される
+
+**Every given report whose recorded final table is that of the artifact is shown**,
 whatever its relation and whether or not its verification is established. -/
 theorem report_shown (a : Artifact) (impl : Option ImplIdentity) (reports : List Report)
     (r : Report) (hr : r ∈ reports) (ht : r.target = a.spec.target) :
@@ -794,7 +814,9 @@ theorem report_shown (a : Artifact) (impl : Option ImplIdentity) (reports : List
   simp only [resultsOf, List.mem_map, List.mem_filter, beq_iff_eq]
   exact ⟨r, ⟨hr, ht⟩, rfl⟩
 
-/-- **A conclusion is a row about this very statement, and carries the relation of its
+/-- 題名: 命題の結果として示すものは、表示されるレポートの中の同じ識別・同じ文の行から、そのレポートの関係を付けて取ったものである
+
+**A conclusion is a row about this very statement, and carries the relation of its
 report**: what is shown as a result of a proposition is the result and the reasons of a
 row of a shown report whose key and whose statement identity are those of the
 proposition, under the relation of that report. What a report about another
@@ -1851,7 +1873,9 @@ def catalog (limit : Nat) (p : Project) (reports : List Report)
     duplicateTargets := duplicateTargets p
     diff := baseline.map fun old => diff limit old p }
 
-/-- **The catalog needs no proof and no implementation**: what it shows of the
+/-- 題名: ページの分類・要件の表示・Lean の文は検証レポートにも実装の指定にもよらず、レポートが無ければどのページの結果も空
+
+**The catalog needs no proof and no implementation**: what it shows of the
 requirements depends neither on verification reports nor on an implementation, and
 without reports every result is "not provided".
 
@@ -1873,7 +1897,9 @@ theorem catalog_without_results (limit : Nat) (p : Project) (reports : List Repo
   rintro x ⟨a, _, rfl⟩
   rfl
 
-/-- **Without a second set there is no comparison**; with one, it is the comparison of
+/-- 題名: 比較の相手が無ければ比較は無く、あれば与えられた二つの集合の比較であり、どちらでもページは同じ
+
+**Without a second set there is no comparison**; with one, it is the comparison of
 exactly the two sets given.
 
 変数:
@@ -1889,7 +1915,9 @@ theorem catalog_without_baseline (limit : Nat) (p : Project) (reports : List Rep
     (catalog limit p reports impl (some old)).pages = (catalog limit p reports impl none).pages :=
   ⟨rfl, rfl, rfl⟩
 
-/-- **Every requirement artifact has its page, and the page identifies it**: it carries
+/-- 題名: どの要件成果物にも、その仕様・分類・結果の一覧をそのまま持つページがカタログにある
+
+**Every requirement artifact has its page, and the page identifies it**: it carries
 the artifact in full, so no two artifacts share a page — also when two artifacts name
 the same final table.
 
@@ -1910,7 +1938,9 @@ theorem page_of_artifact (limit : Nat) (p : Project) (reports : List Report)
   simp only [catalog, List.mem_map]
   exact ⟨_, ⟨a, ha, rfl⟩, rfl, rfl, rfl⟩
 
-/-- Every Lean text of an artifact is on its page.
+/-- 題名: 要件成果物を構成するどの Lean の文も、その成果物のページに表示される
+
+Every Lean text of an artifact is on its page.
 
 変数:
 * `limit` — 依存をたどる歩数の上限。例: 10000
@@ -1973,7 +2003,9 @@ def Catalog.proofStatus (c : Catalog) :
   c.pages.flatMap fun x => x.view.propositions.map fun v =>
     (x.view.spec.target, v.key, conclusions x.results v.key v.statement)
 
-/-- **The lists are complete**: every proposition, every stated assumption and every
+/-- 題名: どの要件成果物の命題・明示された前提・保証されないことも、カタログ全体の一覧に載る
+
+**The lists are complete**: every proposition, every stated assumption and every
 missing success guarantee of every artifact of the project is in them.
 
 変数:
@@ -2004,7 +2036,9 @@ theorem lists_complete (limit : Nat) (p : Project) (reports : List Report)
   · simp only [Catalog.notGuaranteed, catalog, List.mem_flatMap, List.mem_map]
     exact ⟨_, ⟨a, ha, rfl⟩, n, hn, rfl⟩
 
-/-- **A definition is listed whenever a statement of the project depends on it**, at any
+/-- 題名: 依存をたどり切れた文が直接または間接に依存する定義は、最終テーブルとともにカタログの定義一覧に載る
+
+**A definition is listed whenever a statement of the project depends on it**, at any
 depth, provided the dependencies of that statement can be determined; if they cannot,
 the statement is shown with `closure = none`.
 

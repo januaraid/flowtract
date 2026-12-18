@@ -219,7 +219,9 @@ def digest (h : Closure → Digest) (limit : Nat) (x : Extraction) : Option Dige
 
 /-! ## What the closure covers -/
 
-/-- **The closure contains the roots and is closed under references.** Every root has an
+/-- 題名: 意味論のダイジェストを計算する範囲は、出発点の宣言をすべて含み、参照について閉じている
+
+**The closure contains the roots and is closed under references.** Every root has an
 entry, every entry carries exactly the references of its declaration, and everything
 referred to has an entry again.
 
@@ -243,7 +245,9 @@ theorem closure_covers (limit : Nat) (x : Extraction) (names : List String) (c :
     obtain ⟨r, hreach, rfl⟩ := h
     exact ⟨rfl, reach_covers _ _ _ _ hreach⟩
 
-/-- A traversal gives the same result for every dependency function that agrees with the
+/-- 題名: 依存を辿った結果は、その結果の各項目で参照先が同じ別の依存の情報を使って辿っても同じになる
+
+A traversal gives the same result for every dependency function that agrees with the
 given one on the entries of the result. -/
 theorem reach_congr (deps deps' : Digest → Option (List Digest)) :
     ∀ (n : Nat) (work : List Digest) (acc r : List (Digest × List Digest)),
@@ -276,7 +280,9 @@ theorem reach_congr (deps deps' : Digest → Option (List Digest)) :
           simp only [hd']
           exact ih (ds ++ rest) (acc ++ [(d, ds)]) r h hagree
 
-/-- **A change outside the closure does not change the closure.** If in another
+/-- 題名: 出発点の内容識別子と範囲の中の参照先が同じ別の環境では、意味論の範囲は同じになる（範囲の外の変更は範囲を変えない）
+
+**A change outside the closure does not change the closure.** If in another
 environment the root names lead to the same content identities and every content identity
 of the closure has the same references, the closure is the same — whatever else differs
 between the two environments.
@@ -306,7 +312,9 @@ theorem closure_stable (limit : Nat) (x y : Extraction) (names : List String) (c
     obtain ⟨r, hreach, rfl⟩ := h
     exact ⟨r, reach_congr _ _ limit ds [] r hreach hdeps, rfl⟩
 
-/-- **A change outside the closure does not change the semantics digest.** By design: an
+/-- 題名: 出発点の内容識別子と範囲の中の参照先が同じ別の環境では、意味論のダイジェストは同じになる（範囲の外の変更は値を変えない）
+
+**A change outside the closure does not change the semantics digest.** By design: an
 edit the meaning of proof goals does not depend on leaves the identification of the
 semantics as it is.
 
@@ -329,7 +337,9 @@ theorem digest_stable (h : Closure → Digest) (limit : Nat) (x y : Extraction) 
 
 /-! ## A change of the semantics changes the digest -/
 
-/-- **A changed declaration inside the closure changes the digest**, unless the hash
+/-- 題名: 要約関数がこの二つの範囲で衝突しないなら、一方の範囲にだけある宣言があれば、意味論のダイジェストは違う
+
+**A changed declaration inside the closure changes the digest**, unless the hash
 collides on the two closures. If some declaration reachable from the roots in one
 environment has a content identity that no reachable declaration of the other environment
 has — its type, its body, its members or its name differ, or it is no longer referred to —
@@ -370,7 +380,9 @@ theorem digest_sensitive (h : Closure → Digest) (limit : Nat) (x y : Extractio
   subst hc
   exact hne e he rfl
 
-/-- **Equal digests mean the same semantics content**, unless the hash collides: the root
+/-- 題名: 要約関数が衝突しないなら、意味論のダイジェストが同じ二つの環境では、出発点と依存グラフが同じである
+
+**Equal digests mean the same semantics content**, unless the hash collides: the root
 names lead to the same content identities in both environments, and one dependency graph
 below them is the graph of both.
 
@@ -407,7 +419,9 @@ theorem digest_eq_same_semantics (h : Closure → Digest) (limit : Nat) (x y : E
       obtain ⟨h3, h4⟩ := closure_covers limit y rootNames cx hcy
       exact ⟨cx, h1, h3, h2, h4⟩
 
-/-- **Without every root there is no digest.** A root that is not in the environment is
+/-- 題名: 出発点の宣言が一つでも環境に無ければ、意味論のダイジェストは作られない
+
+**Without every root there is no digest.** A root that is not in the environment is
 not skipped.
 
 **出発点の宣言が一つでも環境に無ければ、ダイジェストは無い。** 見つからない出発点を飛ばして
@@ -574,7 +588,9 @@ SHA-256 を計算する。
 def Closure.serialize (c : Closure) : ByteArray :=
   ⟨(encList encString c.roots ++ encList encEntry c.entries).toArray⟩
 
-/-- **The serialization is injective**: two closures with the same bytes are the same
+/-- 題名: 直列化したバイト列が同じ二つの範囲は、同じ範囲である
+
+**The serialization is injective**: two closures with the same bytes are the same
 closure. So a difference of closures is a difference of the hashed bytes, and the only
 way two different closures get the same digest is a collision of the hash on their bytes.
 
@@ -593,7 +609,9 @@ theorem serialize_injective (c c' : Closure) (h : c.serialize = c'.serialize) : 
   obtain ⟨he, -⟩ := encList_prefixFree encEntry_prefixFree _ _ _ _ h2
   cases c; cases c'; simp_all
 
-/-- **A different closure gives a different digest unless the hash collides on the two
+/-- 題名: バイト列の要約関数が二つの範囲の直列化で衝突しないなら、一方の範囲にだけある宣言があれば、意味論のダイジェストは違う
+
+**A different closure gives a different digest unless the hash collides on the two
 byte strings.** `digest_sensitive` with the hash of the canonical bytes: the hypothesis
 is now about the hash function `sha` on two byte strings, and about nothing else.
 

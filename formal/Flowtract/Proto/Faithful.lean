@@ -836,7 +836,9 @@ theorem decodeMsg_encodes {ds : Descriptors} (hwf : ds.wf = true) (b : ByteArray
             rw [EncodesN]
             exact ⟨md, _, _, hm, hfs, hinv.2.1, hinv.2.2, by simpa [MsgDesc.listed] using hfin⟩
 
-/-- **`decode` が答えたメッセージについて、入力のバイト列はそのメッセージの符号化である。
+/-- 題名: 重複の無い型の表で復号が答えたメッセージについて、入力のバイト列はそのメッセージの符号化である
+
+**`decode` が答えたメッセージについて、入力のバイト列はそのメッセージの符号化である。
 入力のどのバイトも、どのレコードも、答えたメッセージのどれかの値に対応しており、読み飛ばされた
 ものは無い。**
 
@@ -1004,7 +1006,9 @@ theorem Encodes.wireEquiv {ds : Descriptors} (hwf : ds.wf = true) {type : String
   rw [hi] at hi'; injection hi' with hi'; subst hi'
   exact ⟨i, n, hi, EncodesN.wireEquivN hwf n n' i m _ _ hn hn'⟩
 
-/-- **`decode` は情報を失わない：2 つの入力から同じメッセージが答えられたなら、2 つの入力は同じ
+/-- 題名: 重複の無い型の表で2つの入力が同じメッセージに復号されるなら、2つの入力は同じ内容を運ぶ
+
+**`decode` は情報を失わない：2 つの入力から同じメッセージが答えられたなら、2 つの入力は同じ
 内容を運ぶ（`WireEquiv`）。すなわち、内容の異なる 2 つの入力が同じメッセージに読まれることは
 無い。**
 
@@ -1019,7 +1023,9 @@ theorem decode_injective {ds : Descriptors} (hwf : ds.wf = true) {type : String}
     WireEquiv ds type b b' :=
   Encodes.wireEquiv hwf (decode_encodes hwf h) (decode_encodes hwf h')
 
-/-- **記述子集合から読んだ表で `decode` が答えたメッセージについて、入力はそのメッセージの符号化で
+/-- 題名: 記述子集合から読んだ表での復号では、入力は答えたメッセージの符号化で、同じメッセージに読まれる2つの入力は同じ内容を運ぶ
+
+**記述子集合から読んだ表で `decode` が答えたメッセージについて、入力はそのメッセージの符号化で
 あり、同じメッセージに読まれる 2 つの入力は同じ内容を運ぶ。表についての前提は要らない。**
 
 変数:
@@ -1043,7 +1049,9 @@ theorem Aligned.eq_of_eq {α : Type} {l l' : List α} (h : Aligned (fun a b => a
   | nil => rfl
   | cons r _ ih => rw [r, ih]
 
-/-- **同じ内容を運ぶ 2 つの入力は、入れ子のメッセージでないどのフィールド番号についても、
+/-- 題名: 同じ内容を運ぶ2つの入力は、入れ子のメッセージでないどのフィールド番号でも同じ要素の並びを運ぶ
+
+**同じ内容を運ぶ 2 つの入力は、入れ子のメッセージでないどのフィールド番号についても、
 `Wire.parse` が読むレコードからちょうど同じ要素の並びを運ぶ。`WireEquiv` は、値の違う入力を
 同じとはみなさない。**（入れ子のメッセージのフィールドについては、要素どうしが再帰的に同じ内容で
 あることが `WireEquiv` の定義そのものである。）

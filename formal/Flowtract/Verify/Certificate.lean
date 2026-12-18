@@ -574,7 +574,9 @@ what a project declares as its requirement systems.
 例: 要件体系が 1 つなら、その木 1 つの並び。 -/
 def systemsTree (ss : List System) : Tree := Tree.ofList systemTree ss
 
-/-- **The tree determines the requirement systems up to their descriptions.** Descriptions are
+/-- 題名: 検査で使う木が同じ 2 つの要件体系の一覧は、説明を除けば同じ一覧である
+
+**The tree determines the requirement systems up to their descriptions.** Descriptions are
 not in the tree (above); everything else of every system — target, title, purpose, every
 requirement with its conditions, propositions, statements and assumptions, the common
 assumptions — is.
@@ -609,7 +611,9 @@ theorem evidenceItemTree_inj (a b : Evidence) : evidenceItemTree a = evidenceIte
 例: 証拠が 3 件なら、その木 3 つの並び。 -/
 def evidenceTree (es : List Evidence) : Tree := Tree.ofList evidenceItemTree es
 
-/-- **The tree determines the evidence.**
+/-- 題名: 検査で使う木が同じ 2 つの証拠の一覧は、同じ一覧である
+
+**The tree determines the evidence.**
 
 **木が同じ 2 つの証拠の一覧は、同じ一覧である。**
 

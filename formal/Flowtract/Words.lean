@@ -1,4 +1,8 @@
 import Flowtract.Words.Sql
+import Flowtract.Words.Verify
+import Flowtract.Words.Assist
+import Flowtract.Words.CoreA
+import Flowtract.Words.CoreB
 import Flowtract.Assist
 import Flowtract.Verify.EndToEnd
 

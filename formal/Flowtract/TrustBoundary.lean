@@ -1103,7 +1103,9 @@ def EngineConformance (real model : Semantics I S) : Prop := ∀ i o, real i o �
 def EngineLiveness (real : Semantics I S) (adm : I → Prop) : Prop :=
   ∀ i, adm i → ∃ o, real i o
 
-/-- Partial correctness transfers from the IR to the real engine through the proved
+/-- 題名: 変換の意味保存が証明され、実エンジンが元の意味論に従うなら、中間表現について証明した事後条件は実エンジンの成功した結果にも成り立つ
+
+Partial correctness transfers from the IR to the real engine through the proved
 lowering theorem and the external conformance obligation. -/
 theorem endToEnd_partial {A B : Type} (lower : A → Option B)
     (src : A → Semantics I S) (ir : B → Semantics I S) (hl : LoweringSound lower src ir)
@@ -1113,6 +1115,7 @@ theorem endToEnd_partial {A B : Type} (lower : A → Option B)
   intro i s ha hr
   exact hproof i s ha ((hl a b hab i _).1 (hconf i _ hr))
 
+/-- 題名: 変換の意味保存が証明され、実エンジンが元の意味論に従い前提を満たす入力で必ず結果を返すなら、中間表現について証明した成功の保証は実エンジンにも成り立つ -/
 theorem endToEnd_total {A B : Type} (lower : A → Option B)
     (src : A → Semantics I S) (ir : B → Semantics I S) (hl : LoweringSound lower src ir)
     (a : A) (b : B) (hab : lower a = some b) (real : Semantics I S)

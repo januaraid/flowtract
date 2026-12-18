@@ -47,7 +47,9 @@ def applies : List Cell → List String → Bool
   | c :: cs, s :: ss => c.admits s && applies cs ss
   | _, _ => false
 
-/-- A row without "any" applies to exactly its own input. -/
+/-- 題名: 「任意」を含まない畳んだ行が入力に当てはまるのは、その入力が行の値と同じとき、かつそのときに限る
+
+A row without "any" applies to exactly its own input. -/
 theorem applies_values (xs ys : List String) :
     applies (xs.map .value) ys = true ↔ xs = ys := by
   induction xs generalizing ys with
@@ -60,7 +62,9 @@ def agrees (folded : List Folded) (full : List Row) : Bool :=
     folded.any (fun f => applies f.1 r.1) &&
       folded.all fun f => !applies f.1 r.1 || f.2 == r.2
 
-/-- **What the check establishes**: every input is covered by a folded row, and every
+/-- 題名: 畳んだ表が検査に通るのは、どの入力にも当てはまる行があり、当てはまる行がどれも元の表の結果を与えるとき、かつそのときに限る
+
+**What the check establishes**: every input is covered by a folded row, and every
 folded row that applies to an input gives the result of the full table. -/
 theorem agrees_iff (folded : List Folded) (full : List Row) :
     agrees folded full = true ↔
@@ -80,7 +84,9 @@ theorem agrees_iff (folded : List Folded) (full : List Row) :
     | false => exact Or.inl rfl
     | true => exact Or.inr ((h r hr).2 f hf ha)
 
-/-- The full table, read as a folded one, agrees with itself when no input is listed
+/-- 題名: 同じ入力に二つの結果が無い元の表は、そのまま畳んだ表として検査に通る
+
+The full table, read as a folded one, agrees with itself when no input is listed
 with two results. -/
 theorem agrees_self (full : List Row)
     (h : ∀ r ∈ full, ∀ r' ∈ full, r.1 = r'.1 → r.2 = r'.2) :

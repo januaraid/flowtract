@@ -66,7 +66,9 @@ section
 variable {env : Env} {s : Schema} {r : Row}
 
 mutual
-/-- **型の健全性。** 型検査に通った式が成功して返す値は、型検査が計算した型を持つ。
+/-- 題名: 登録簿が整合し行がスキーマに合うとき、型検査に通った式が成功して返す値は検査が計算した型を持つ
+
+**型の健全性。** 型検査に通った式が成功して返す値は、型検査が計算した型を持つ。
 
 変数:
 * `env` — 実行環境（関数レジストリと実行時の文脈）。例: 中核の関数だけを登録したレジストリと、ある現在時刻
@@ -114,7 +116,9 @@ theorem Expr.types_sound (hg : env.reg.Consistent) (hr : r.HasSchema s) :
 end
 
 mutual
-/-- Progress: a well-typed expression has a permitted result. -/
+/-- 題名: 登録簿が整合し行がスキーマに合うとき、型検査に通った式には許される結果が少なくとも1つある
+
+Progress: a well-typed expression has a permitted result. -/
 theorem Expr.type_progress (hg : env.reg.Consistent) (hr : r.HasSchema s) :
     ∀ (e : Expr) (t : SqlType), e.typeOf env.reg s = some t → ∃ res, e.Sem env r res
   | .col i, t, ht => by
