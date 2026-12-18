@@ -127,11 +127,10 @@ def corpus_project(tmp, translator, formal, catalog, env):
     if built.returncode != 0:
         print("lake build of the corpus catalog failed:", built.stdout[-2000:], built.stderr[-2000:])
         return None
-    project = tmp / "project"
-    shutil.copytree(lean / ".lake" / "build" / "lib" / "lean", project / "lib")
-    (project / "flowtract.toml").write_text('[catalog]\nroots = ["Corpus"]\nlib = "lib"\nsrc = "."\nschemas = "Corpus.inputs"\n', encoding="utf-8", newline="\n")
-    shutil.copyfile(formal / "lean-toolchain", project / "lean-toolchain")
-    return project
+    # translate builds the project in a build area of its own (since E4.5), so the project is the Lean
+    # project itself, with its lakefile.toml and lake-manifest.json
+    (lean / "flowtract.toml").write_text('[catalog]\nroots = ["Corpus"]\nlib = ".lake/build/lib/lean"\nsrc = "."\nschemas = "Corpus.inputs"\n', encoding="utf-8", newline="\n")
+    return lean
 
 
 def corpus_artifact(real, catalog, sql):
