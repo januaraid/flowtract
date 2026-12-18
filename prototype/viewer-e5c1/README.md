@@ -36,7 +36,18 @@ and aliases show their Lean name (an alias has none and shows the Lean expressio
 read (`unread`) show the Lean text and the generator's reason; a proposition whose reading is not shown (`extent`
 `none`) says so with the reason. Constants, variables and fields that keep their Lean name are set in the monospace
 face, so that they do not look like Japanese vocabulary (for a field: when the constant at its place in the printed
-Lean is listed in `bare`).
+Lean is listed in `bare`). For fields of structure literals and fields at `=` places the data does not say which
+Lean field they are; the page then sets them in the normal face and does not guess (an open item).
+
+The text of readings, table cells and quoted lines keeps its spaces as given (`white-space: pre-wrap`). An alias marks
+every one of its occurrences. Opening the panel keeps the chosen term where it was (side column) or above the sheet
+(narrow screens). The fold toggles are in the keyboard order of the reading. Long unbroken author text wraps.
+
+After the conditions, the propositions the requirement lists outside its conditions (supporting and related
+theorems, as the product catalog calls them) are in one block, closed at first, each with its reading drawn by the
+same code when it is opened; a proposition the catalog does not have is named as such. The author's attributes of
+the requirement and the catalog's description problems (in place: at the proposition, the variable explanation or
+the requirement they concern, and all of them on the project page with the catalog's diagnostics) are shown.
 
 A condition with more than two propositions first lists them; each proposition is then a block that opens and closes
 (the first open, "すべて開く" opens all). A closed block still holds its whole reading. General explanations are in one place, "このページについて".
@@ -68,8 +79,10 @@ inputs give the same bytes.
 `check.py` checks the assembly (one policy allowing exactly the page's script and style; no external address; no
 markup built from strings; no style attribute; no requirement identifier or stated proposition named in the script;
 the page marked as a prototype; every embedded part equal to its file) and the drawing: it opens the page headless
-at `#/selftest`, where the page's own drawing code draws every reading of the data and every requirement page and
-compares the text of every drawn line, and every cell of the structure tables, with the data. A finite check of the
+at `#/selftest`, where the page's own drawing code draws every reading of the data, every requirement page with every
+block opened (checking that every listed proposition is drawn) and the term panel of every listed proposition, and
+compares every drawn line, table and fields cell, fields subject, quoted line and part kept in Lean with the data, by
+text content and by rendered text (innerText). A finite check of the
 drawing in one browser engine, not a proof; it does not judge whether a reading is right.
 
 `.github/workflows/catalog.yml` generates the three catalogs from the pushed commit, builds the page twice, compares

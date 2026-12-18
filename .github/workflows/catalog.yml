@@ -218,8 +218,13 @@ jobs:
           # prototype are unchanged by it.
           mkdir -p out/e5c1
           cp -r out/data1/flowtract out/data1/sales out/e5c1/
-          ./target/release/flowtract-dev catalog --requirements testdata/shop/dataform/flowtract --out out/e5c1/shop \
-            --generator formal/.lake/build/bin/flowtract-model --revision "$GITHUB_SHA"
+          # the shop catalog is generated twice and the two compared (flowtract and sales are compared by check_catalog.py above)
+          for n in 1 2; do
+            ./target/release/flowtract-dev catalog --requirements testdata/shop/dataform/flowtract --out "out/e5c1-shop$n/shop" \
+              --generator formal/.lake/build/bin/flowtract-model --revision "$GITHUB_SHA"
+          done
+          diff -r out/e5c1-shop1/shop out/e5c1-shop2/shop
+          cp -r out/e5c1-shop1/shop out/e5c1/shop
           for n in 1 2; do
             python3 prototype/viewer-e5c1/build.py --catalogs out/e5c1 --out "out/prototype-e5c1-$n/index.html" \
               --entry flowtract:REQ-01:1 --entry flowtract:REQ-08:5

@@ -103,6 +103,15 @@
     return load(P.base + 'reading/' + e[1] + '.json').then(function (m) { return m && Object.prototype.hasOwnProperty.call(m, name) ? m[name] : null; });
   }
 
+  /* Problems of the author's description (catalog.json descriptionProblems): shown where the item is shown. They
+   * concern the display only, never a proof. `about` narrows them to one variable or part when given. */
+  function problemsOf(P, name, about) {
+    var xs = (P.cat.descriptionProblems || []).filter(function (d) { return (d.subject || []).indexOf(name) >= 0 && (about == null || d.about == null || d.about === about); });
+    if (!xs.length) return null;
+    return h('div', { class: 'dprob' }, h('p', null, '説明の書き方の問題（表示の品質の問題で、命題や証明の成否とは関係が無い）'),
+      h('ul', null, xs.map(function (d) { return h('li', null, h('span', { lang: 'en', class: 'diag' }, d.text || d.fault)); })));
+  }
+
   /* ---------- words of the page ---------- */
   var KIND = { theorem: '定理', definition: '定義', inductive: '型（帰納型）', structure: '型（構造体）', constructor: '構成子',
     axiom: '公理', opaque: '不透明な定義', recursor: '再帰子', instance: 'インスタンス' };
@@ -126,9 +135,18 @@
     this.close.addEventListener('click', function () { self.hide(); });
   }
   Panel.prototype.open = function (P, term, opener, nested) {
-    if (!nested || !this.stack.length || this.el.hasAttribute('hidden')) { this.stack = []; this.opener = opener || document.activeElement; }
+    var fresh = !nested || !this.stack.length || this.el.hasAttribute('hidden');
+    if (fresh) { this.stack = []; this.opener = opener || document.activeElement; }
+    var o = fresh && this.opener && main.contains(this.opener) ? this.opener : null, y0 = o ? o.getBoundingClientRect().top : 0, el = this.el;
     this.stack.push({ P: P, term: term });
     this.draw();
+    /* the term chosen stays where it was: the side column narrows the text, the sheet at the bottom covers it */
+    if (o) requestAnimationFrame(function () {
+      var r = o.getBoundingClientRect(), sheet = getComputedStyle(el).position === 'fixed';
+      if (!sheet) { if (Math.abs(r.top - y0) > 1) window.scrollBy(0, r.top - y0); return; }
+      var top = el.getBoundingClientRect().top;
+      if (r.bottom > top - 12 || r.top < 56) window.scrollBy(0, r.top - Math.max(64, (top - r.height) / 3));
+    });
   };
   Panel.prototype.pop = function () { if (this.stack.length > 1) { this.stack.pop(); this.draw(); } };
   Panel.prototype.draw = function () {
@@ -205,13 +223,17 @@
     }
     var place = R.nodes[n[4]] ? R.nodes[n[4]][2] : null;
     if (n[2] === 'alias' && place != null && R.lean) {
-      var segs = R.lean.filter(function (s) { return s[1] != null && s[1].indexOf(place) === 0 && place !== ''; });
+      // the pieces from the first to the last that lie at this place, with whatever stands between them
+      var first = -1, last = -1;
+      R.lean.forEach(function (s, i) { if (place !== '' && s[1] != null && s[1].indexOf(place) === 0) { if (first < 0) first = i; last = i; } });
       body.push(h('h3', null, '呼び名が指す Lean の式'));
-      body.push(segs.length ? h('pre', { class: 'lean small' }, segs.map(function (s) { return s[0]; }).join('')) : none('この場所の Lean の表記は渡されていない'));
+      body.push(first >= 0 ? h('pre', { class: 'lean small' }, R.lean.slice(first, last + 1).map(function (s) { return s[0]; }).join('')) : none('この場所の Lean の表記は渡されていない'));
+      var occ = 0; R.nodes.forEach(function (x) { if (x[1] === 'var' && x[3] === t.ref) occ++; });
+      body.push(h('p', { class: 'meta' }, 'これは、呼び名を決めた行が指す場所の式である。読み下しには、この呼び名が ' + occ + ' か所に出てくる。それぞれは Lean の命題の別の場所（同じ形の式）にあり、呼び名に触れると、そのすべての場所に印が付く。'));
     }
     if (t.decl && t.decl.about && n[1]) {
       var v = (t.decl.about.vars || []).filter(function (x) { return x[0] === n[1]; })[0];
-      if (v) body.push(h('h3', null, '著者が書いた変数の説明'), h('dl', { class: 'kv' }, h('dt', null, '意味'), h('dd', null, v[1] || none()), h('dt', null, '例'), h('dd', null, v[2] || none())));
+      if (v) body.push(h('h3', null, '著者が書いた変数の説明'), h('dl', { class: 'kv' }, h('dt', null, '意味'), h('dd', null, v[1] || none()), h('dt', null, '例'), h('dd', null, v[2] || none())), problemsOf(P, t.decl.name, n[1]));
     }
     body.push(h('p', { class: 'meta' }, '人向けの名前の付け違いは、読み戻しの照合では見つからない。Lean での名前と型で確かめる。'));
     return { title: n[0], body: body };
@@ -279,6 +301,7 @@
     if (nd[2] !== '') e.setAttribute('data-p', nd[2]);
     // a part of the line that names an alias: it is marked only when the part pointed at lies inside the alias
     for (var k = s[1]; k != null && k >= 0; k = R.nodes[k][0]) if (R.nodes[k][1] === 'alias') { e.setAttribute('data-a', R.nodes[k][2]); break; }
+    if ((nd[1] === 'var' || nd[1] === 'name') && R.names && R.names[nd[3]] && R.names[nd[3]][2] === 'alias') e.setAttribute('data-al', String(nd[3]));
     if (interactive) e.tabIndex = -1;
     return e;
   }
@@ -333,7 +356,8 @@
       fs.forEach(function (f) {
         var b = rows[f.l].querySelector('.fd'), c = closed.has(f.l);
         b.setAttribute('aria-expanded', c ? 'false' : 'true');
-        if (c) rows[f.l].setAttribute('data-folded', '（' + f.lines.length + ' 行を畳んでいる）'); else rows[f.l].removeAttribute('data-folded');
+        if (c) rows[f.l].setAttribute('data-folded', ''); else rows[f.l].removeAttribute('data-folded');
+        b.title = (c ? '開く' : '畳む') + '（下の ' + f.lines.length + ' 行）';
       });
     }
     fs.forEach(function (f) {
@@ -352,13 +376,13 @@
       if (t && t.k === 'name') t.decl = decl;
       if (t) (onTerm || function (x, o) { panel.open(P, x, o, true); })(t, s);
     });
-    rove(box, '.sg', true);
+    rove(box, '.sg, .fd', true);
     return box;
   }
   /* The names that stay in Lean's form in the text (`bare`): listed, so that they are not taken for words. */
   function bareList(P, R) {
     if (!R.bare || !R.bare.length) return null;
-    return h('p', { class: 'bare' }, h('span', { class: 'meta' }, '文に Lean の名前のまま出ている名前（言い方が書かれていない）: '),
+    return h('p', { class: 'bare' }, h('span', { class: 'meta' }, '文に Lean の名前のまま出ている名前（言い方が書かれていない）' + R.bare.length + ' 件: '),
       R.bare.map(function (n, i) { return [i ? '、' : '', P.index.has(n) ? h('button', { type: 'button', class: 'tl code', onclick: function (ev) { panel.open(P, { k: 'decl', name: n }, ev.currentTarget, false); } }, short(n)) : h('code', null, short(n))]; }));
   }
   function unreadList(P, R) {
@@ -409,9 +433,17 @@
    * nothing in the formula or the printed Lean. */
   function linker(root) {
     var sticky = null;
-    function mark(place) {
+    function mark(place, al) {
       Array.prototype.forEach.call(root.querySelectorAll('.hl'), function (e) { e.classList.remove('hl'); });
       if (place == null) return;
+      if (al != null) {
+        // an alias: every occurrence of it is marked, each by its own place
+        var ps = []; Array.prototype.forEach.call(root.querySelectorAll('[data-disp="reading"] [data-al="' + al + '"]'), function (e) { var q = e.getAttribute('data-p'); if (q != null && ps.indexOf(q) < 0) ps.push(q); });
+        ps.forEach(function (q) { mark1(q); }); return;
+      }
+      mark1(place);
+    }
+    function mark1(place) {
       Array.prototype.forEach.call(root.querySelectorAll('[data-disp]'), function (disp) {
         var kind = disp.getAttribute('data-disp');
         if (place.charAt(0) === '=' && (kind === 'formula' || kind === 'lean')) return;
@@ -426,14 +458,15 @@
       });
     }
     function placeOf(t) { var e = t && t.closest ? t.closest('[data-p]') : null; return e && root.contains(e) && e.closest('[data-disp]') ? e.getAttribute('data-p') : null; }
-    root.addEventListener('mouseover', function (ev) { var p = placeOf(ev.target); if (p != null) mark(p); });
-    root.addEventListener('mouseout', function (ev) { if (placeOf(ev.target) != null) mark(sticky); });
-    root.addEventListener('focusin', function (ev) { var p = placeOf(ev.target); if (p != null) mark(p); });
-    root.addEventListener('focusout', function () { mark(sticky); });
+    function alOf(t) { var e = t && t.closest ? t.closest('[data-p]') : null; return e ? e.getAttribute('data-al') : null; }
+    root.addEventListener('mouseover', function (ev) { var p = placeOf(ev.target); if (p != null) mark(p, alOf(ev.target)); });
+    root.addEventListener('mouseout', function (ev) { if (placeOf(ev.target) != null) mark(sticky && sticky[0], sticky && sticky[1]); });
+    root.addEventListener('focusin', function (ev) { var p = placeOf(ev.target); if (p != null) mark(p, alOf(ev.target)); });
+    root.addEventListener('focusout', function () { mark(sticky && sticky[0], sticky && sticky[1]); });
     root.addEventListener('click', function (ev) {
       var p = placeOf(ev.target);
       if (p == null) return;
-      sticky = sticky === p ? null : p; mark(p);
+      sticky = sticky && sticky[0] === p ? null : [p, alOf(ev.target)]; mark(p, alOf(ev.target));
     });
   }
 
@@ -637,6 +670,7 @@
       P.index.has(name) ? h('button', { type: 'button', class: 'tl code', onclick: function (ev) { panel.open(P, { k: 'decl', name: name }, ev.currentTarget, false); } }, name) : h('code', null, name),
       prop ? h('span', { class: 'meta' }, '　' + prop.id + '・' + (PROPKIND[prop.kind] || prop.kind)) : null);
     root.appendChild(head);
+    add(root, problemsOf(P, name, null));
     var slot = h('div', { class: 'loading' }, h('p', { class: 'meta' }, '読み込み中…'));
     root.appendChild(slot);
     root.ready = Promise.all([declOf(P, name), readingOf(P, name)]).then(function (xs) {
@@ -671,7 +705,7 @@
     var vars = d.about && d.about.vars || [];
     if (vars.length) w.appendChild(h('div', null, h('h5', null, '著者が書いた変数の説明'), h('div', { class: 'scroll' }, h('table', { class: 'dt small' },
       h('tr', null, h('th', null, 'Lean での名前'), h('th', null, '意味'), h('th', null, '例')),
-      vars.map(function (v) { return h('tr', null, h('td', { class: 'code' }, v[0]), h('td', null, v[1] || none()), h('td', null, v[2] || none())); })))));
+      vars.map(function (v) { return h('tr', null, h('td', { class: 'code' }, v[0]), h('td', null, v[1] || none(), problemsOf(P, d.name, v[0])), h('td', null, v[2] || none())); })))));
     if (prop) w.appendChild(h('div', null, h('h5', null, '要件体系の命題'), h('dl', { class: 'kv' },
       h('dt', null, '識別子'), h('dd', null, h('code', null, prop.id)), h('dt', null, '種類'), h('dd', null, PROPKIND[prop.kind] || prop.kind),
       h('dt', null, '命題ごとの前提'), h('dd', null, prop.assumptions && prop.assumptions.length ? h('ul', null, prop.assumptions.map(function (a) { return h('li', null, h('code', null, typeof a === 'string' ? a : JSON.stringify(a))); })) : '無い'))));
@@ -680,7 +714,8 @@
       h('dt', null, '使っている公理'), h('dd', null, d.axioms && d.axioms.length ? d.axioms.join('、') : '無い'),
       h('dt', null, 'モジュール'), h('dd', null, h('code', null, d.module || '—')),
       h('dt', null, '識別値'), h('dd', null, h('code', { class: 'small' }, d.digest || '—')),
-      R ? [h('dt', null, '読み下しの範囲'), h('dd', null, R.extent === 'full' ? 'すべて読み下した' : R.extent === 'part' ? '一部を Lean の表記のまま示した' : '示さない')] : null));
+      R ? [h('dt', null, '読み下し'), h('dd', null, R.extent === 'none' ? '示さない（理由は読み下しの場所）'
+        : (R.extent === 'part' ? '一部を Lean の表記のまま示した、' : '') + '文字列から命題の構造に戻れることを確かめた読み下し' + (R.bare && R.bare.length ? '。Lean の名前のまま残る名前 ' + R.bare.length + ' 件' : ''))] : null));
     return w;
   }
   function reqPage(P, idx, cond) {
@@ -693,7 +728,7 @@
       h('p', { class: 'crumb' }, link(route('p', P.id), null, P.cat.project.title || P.id), it.target ? ' / ' + (tgt && tgt.title ? tgt.title + '（' + it.target + '）' : it.target) : null, it.category ? ' / ' + it.category : null),
       h('h1', null, h('span', { class: 'rid' }, it.id), it.title),
       it.purpose ? h('p', { class: 'purpose' }, it.purpose) : null,
-      it.subject ? h('p', { class: 'meta' }, '対象: ', it.subject) : null);
+      it.subject ? h('p', { class: 'meta' }, '対象: ', it.subject) : null, problemsOf(P, it.id, null));
     it.parts.forEach(function (c, i) {
       var desc = c.description || [], sec = h('section', { class: 'cond', id: 'c' + (i + 1), tabindex: '-1' });
       sec.appendChild(h('h2', null, h('span', { class: 'cn' }, '条件 ' + (i + 1)), c.title));
@@ -724,6 +759,29 @@
       if (rest.length) sec.appendChild(fold('この条件の技術的な説明（著者が書いたもの）', function () { return rest.map(function (s) { return section(P, s); }); }));
       page.appendChild(sec);
     });
+    /* The propositions the requirement lists outside its conditions (supporting and related theorems): one block that
+     * is closed at first; inside, each proposition with its reading, drawn by the same code when it is opened. */
+    var direct = {};
+    it.parts.forEach(function (c) { c.statements.forEach(function (dg) { direct[dg] = 1; }); });
+    var sup = r.statements.filter(function (x) { return !direct[x.digest]; });
+    if (sup.length) {
+      var sb = h('details', { class: 'fold sup' }, h('summary', null, (it.parts.length ? '補助的な定理・関連する定理（' : '要件が挙げる命題（') + sup.length + ' 件）'));
+      var sl = h('ol', { class: 'plist' }), sw = [];
+      sb.appendChild(h('div', null, h('p', { class: 'meta' }, it.parts.length ? '条件に直接は対応づけられていない、この要件が挙げる命題。' : 'この要件は条件を書いておらず、挙げる命題はここにある。'), sl,
+        h('button', { type: 'button', class: 'pbtn', onclick: function () { sw.forEach(function (d) { d.open = true; }); } }, 'すべて開く')));
+      sup.forEach(function (x, j) {
+        if (!x.available || !x.name) { sb.lastChild.appendChild(h('p', { class: 'warn' }, '表示できない: ', h('code', null, x.name || x.digest))); return; }
+        var made = false, d = h('details', { class: 'pw', id: 's' + (j + 1) }, h('summary', null, h('code', null, short(x.name))));
+        d.addEventListener('toggle', function () { if (d.open && !made) { made = true; d.appendChild(propBlock(P, x.name, null)); } });
+        sw.push(d);
+        sl.appendChild(h('li', null, h('a', { href: '#', onclick: function (ev) { ev.preventDefault(); sb.open = true; d.open = true; d.scrollIntoView(); } }, h('code', null, short(x.name)))));
+        sb.lastChild.appendChild(d);
+      });
+      page.appendChild(sb);
+    }
+    if (it.attributes && it.attributes.length) page.appendChild(fold('著者が付けた属性', function () {
+      return h('ul', null, it.attributes.map(function (a) { return h('li', null, h('code', null, short(a[0])), '：', h('code', null, short(a[1]))); }));
+    }));
     if (it.notes && it.notes.length) page.appendChild(fold('要件全体についての補足（著者が書いたもの）', function () {
       return it.notes.map(function (n) { return h('section', { class: 'ds' }, h('h4', null, P.words.get(n[0]) || short(n[0])), h('ul', null, n[1].map(function (x) { return h('li', null, x); }))); });
     }));
@@ -756,15 +814,19 @@
       h('h3', null, '何が載っているか'),
       h('p', null, '製品の生成器（flowtract docs と同じもの）が書いたカタログのデータから、要件と条件、著者が書いた説明、形式命題の読み下し、構造の表、数式、Lean の表記を表示する。検証の結果（証明されたかどうか）は、このページに出していない。'),
       h('h3', null, '読み下しとは'),
-      h('p', null, '読み下しは、Lean の形式命題から、決まった規則と語彙で機械的に作った日本語の文である。AI は使っていない。生成のたびに、画面に出す文字列から論理の構造を読み戻し、Lean の項を組み立て直して、元の命題と比べている。一致しなければ、読み下しを出さない。'),
-      h('p', null, 'この照合が確かめるのは、どの定義のどの引数の話か、論理がどう入れ子になっているかである。語句の日本語が定義の意味を正しく述べているか、人向けの名前の付け方が適切かは、照合では確かめられない。読み下しは確認の補助で、正本は Lean の命題である。'),
+      h('p', null, '読み下しは、Lean の形式命題から、決まった規則と語彙で機械的に作った日本語の文である。AI は使っていない。生成のたびに、次の 2 つを別々に確かめている。どちらかに通らなければ、その読み下しは出さない（一部だけなら、その部分を Lean の表記で示す）。'),
+      h('ul', null,
+        h('li', null, '画面に出す文字列と文法だけから、論理の構造を読み戻す。その文字列になる構造がちょうど 1 つであることは、定理で裏づけられている（確かめる前提は、生成のたびに計算する）。'),
+        h('li', null, '読み戻した構造から、語彙の辞書（型板ごとの Lean の項、名前の対応、変数の型）を使って Lean の項を組み立て直し、元の命題と比べる。これは生成器のプログラムによる照合で、プログラム自体は証明していない。文字列だけから Lean の項が戻る、という意味ではない。')),
+      h('p', null, 'この照合で分かるのは、どの定義のどの引数の話か、論理がどう入れ子になっているかを取り違えていないことである。語句の日本語が定義の意味を正しく述べているか、人向けの名前の付け方が適切か、人がどう理解するかは、照合では確かめられない。読み下しは確認の補助で、正本は Lean の命題である。言い方が書かれていない名前は、Lean の名前のまま等幅の文字で文に残り、読み下しの下に一覧がある。'),
       h('p', null, '日本語にできなかった部分は、Lean の表記のまま等幅の文字で示し、理由を添える。読み下しを示さない命題もある。読み下しが無いことは、検証の判定に影響しない。'),
       h('h3', null, '著者が書いたもの'),
       h('p', null, '条件の題名、要約、利用シーン、対象外、外部で確認すること、技術的な説明、変数と定義の意味と例は、仕様の作者が書いた文である。命題と一致しているかは、機械的には保証されない。'),
       h('h3', null, '見方と操作'),
       h('ul', null,
         h('li', null, '行頭の字下げは、論理の入れ子を表す（左の縦線 1 本が 1 段）。長い行の折り返しは、行頭の後ろに揃うので、字下げとは見分けられる。'),
-        h('li', null, '行の左の三角で、その行の下の入れ子を畳める。'),
+        h('li', null, '行の左の三角で、その行の下の入れ子を畳める（キーボードでも、矢印キーで三角に移り Enter）。三角に触れると、畳む範囲に色が付く。'),
+        h('li', null, '呼び名（「以下、…と呼ぶ」）に触れると、その呼び名が出てくるすべての場所に印が付く。'),
         h('li', null, '読み下し、構造の表、数式、Lean の標準の表記は、命題の同じ部分に同じ場所を持つ。どれかの部分に触れる（ポインタを重ねる、タップする、キーボードで移る）と、ほかの表示の同じ部分に印が付く。クリックやタップで印を残す。'),
         h('li', null, '語句、変数、呼び名、定義の名前を選ぶと、説明が開く（広い画面では右、狭い画面では下）。説明の中から別の定義へ進め、「戻る」で戻れる。Escape で閉じると、元の場所に戻る。'),
         h('li', null, 'キーボード: Tab で表示ごとに移り、矢印キーで部分を移る（読み下しでは上下が行）。Enter で説明を開く。')),
@@ -836,7 +898,11 @@
           var a = h('article', { class: 'decl' }, h('p', { class: 'crumb' }, link(route('p', P.id), null, P.cat.project.title || P.id), ' / 宣言'), h('h1', null, v.title), v.body);
           linker(a); main.appendChild(a);
         });
-        else if (idx == null) main.appendChild(h('article', null, h('h1', null, P.cat.project.title || P.id), P.cat.project.about ? h('p', { class: 'purpose' }, P.cat.project.about) : null, reqList(P, null)));
+        else if (idx == null) main.appendChild(h('article', null, h('h1', null, P.cat.project.title || P.id), P.cat.project.about ? h('p', { class: 'purpose' }, P.cat.project.about) : null, reqList(P, null),
+          (P.cat.descriptionProblems || []).length ? [h('h2', null, '説明の書き方の問題'), h('p', { class: 'meta' }, '表示の品質の問題で、命題や証明の成否とは関係が無い。'),
+            h('ul', null, P.cat.descriptionProblems.map(function (d) { return h('li', null, h('code', null, (d.subject || []).filter(Boolean).join(' / ')), ' ', h('span', { lang: 'en', class: 'diag' }, d.text || d.fault)); }))] : null,
+          (P.cat.diagnostics || []).length ? [h('h2', null, 'カタログを作るときに表示できなかったもの'),
+            h('ul', null, P.cat.diagnostics.map(function (d) { return h('li', null, h('span', { lang: 'en', class: 'diag' }, [d.kind, d.what, d.subject, d.name, d.detail].filter(Boolean).join(' / '))); }))] : null));
         else main.appendChild(reqPage(P, idx, parts[4] ? Number(parts[4]) : null));
         if (!parts[4]) { window.scrollTo(0, 0); main.focus({ preventScroll: true }); }
       }, function (e) { main.textContent = ''; main.appendChild(h('p', { class: 'warn' }, String(e && e.message || e))); });
@@ -846,32 +912,65 @@
     main.textContent = ''; main.appendChild(homePage());
   }
 
-  /* ---------- self-check: every reading of the data, drawn as the page draws it, compared with `lines` ---------- */
+  /* ---------- self-check: every reading of the data, drawn as the page draws it, compared with `lines` ----------
+   * Each drawn line is compared twice: by its text content (the characters in the DOM) and by its rendered text
+   * (innerText, which shows what the browser lays out: collapsed spaces or hidden parts would differ). Line breaks the
+   * browser puts between the blocks of one line are not characters of the line and are removed before comparing. */
   function expectLine(ln) { return ln[0] + ln.slice(1).map(function (s) { return s[0]; }).join(''); }
-  function checkReading(P, R, where, bad) {
-    var box = readingView(P, R, null, function () {}), rows = box.querySelectorAll('.rl'), n = 0;
+  function rendered(e) { return e.innerText.replace(/\n/g, ''); }
+  function sameText(e, want, where, bad) {
+    if (!e) { bad.push(where + ': not drawn'); return; }
+    if (e.textContent !== want) bad.push(where + ': text');
+    else if (rendered(e) !== want) bad.push(where + ': rendered text');
+  }
+  function checkRows(box, R, where, bad) {
+    var rows = box ? box.querySelectorAll('.rl') : [];
     if (rows.length !== R.lines.length) bad.push(where + ': ' + rows.length + ' lines drawn, ' + R.lines.length + ' given');
-    R.lines.forEach(function (ln, i) { n++; if (!rows[i] || rows[i].textContent !== expectLine(ln)) bad.push(where + ': line ' + i); });
-    if (box.textContent !== R.lines.map(expectLine).join('')) bad.push(where + ': whole text');
+    R.lines.forEach(function (ln, i) { sameText(rows[i], expectLine(ln), where + ': line ' + i, bad); });
+  }
+  function cellWant(R, c) {
+    return c.length === 3 ? R.lines[c[0]].slice(1).filter(function (s) { return within(R, s[1], c[2]); }).map(function (s) { return s[0]; }).join('')
+      : R.lines.slice(c[0], c[1] + 1).map(expectLine).join('');
+  }
+  function checkReading(P, R, where, bad, stage) {
+    var box = readingView(P, R, null, function () {});
+    stage.textContent = ''; stage.appendChild(box);
+    checkRows(box, R, where, bad);
+    var tw = tableView(P, R); stage.appendChild(tw);
+    var tables = tw.querySelectorAll('table'), k = 0;
     if (R.table) {
-      var t = tableView(P, R), cells = t.querySelectorAll('table')[0].querySelectorAll('td'), k = 0;
-      R.table.forEach(function (row) {
-        row[1].forEach(function (c) {
-          var want = c.length === 3 ? R.lines[c[0]].slice(1).filter(function (s) { return within(R, s[1], c[2]); }).map(function (s) { return s[0]; }).join('')
-            : R.lines.slice(c[0], c[1] + 1).map(expectLine).join('');
-          if (!cells[k] || cells[k].textContent !== want) bad.push(where + ': table cell ' + k);
-          k++;
-        });
-      });
+      var cells = tables[k++].querySelectorAll('td'), n = 0;
+      R.table.forEach(function (row) { row[1].forEach(function (c) { sameText(cells[n], cellWant(R, c), where + ': table cell ' + n, bad); n++; }); });
     }
-    return n;
+    if (R.fields) {
+      var ft = tables[k++], fc = ft ? ft.querySelectorAll('td') : [];
+      R.fields.rows.forEach(function (r, n) { sameText(fc[n], cellWant(R, [r[2], r[3]]), where + ': fields cell ' + n, bad); });
+      var at = lineOfSubtree(R, R.fields.subject);
+      if (at >= 0) sameText(ft && ft.querySelector('caption'), cellWant(R, [at, at, R.fields.subject]), where + ': fields subject', bad);
+    }
+    (R.names || []).forEach(function (nm, n) {
+      var l = lineOfNode(R, nm[4]);
+      if (l < 0) return;
+      var q = h('div', { class: 'quote' }, lineText(R, l)); stage.appendChild(q);
+      sameText(q, expectLine(R.lines[l]), where + ': quote of name ' + n, bad);
+    });
+    if (R.unread && R.unread.length) {
+      var u = unreadList(P, R); stage.appendChild(u);
+      R.unread.forEach(function (x, n) { var c = u.querySelectorAll('li code')[n]; sameText(c, x[1], where + ': unread ' + n, bad); });
+    }
+    return R.lines.length;
+  }
+  function waitLoaded(e) {
+    return new Promise(function (ok) { setTimeout(ok, 0); }).then(function wait() {
+      if (e.querySelector('.loading')) return new Promise(function (ok) { setTimeout(ok, 5); }).then(wait);
+    });
   }
   function selftest() {
     main.textContent = '';
-    var out = h('pre', { id: 'selftest' }, 'running');
-    main.appendChild(out);
-    var result = { readings: 0, lines: 0, none: 0, part: 0, pages: 0, pageReadings: 0, mismatches: [] };
-    var chain = Promise.resolve();
+    var out = h('pre', { id: 'selftest' }, 'running'), stage = h('div', { class: 'stage' });
+    main.appendChild(out); main.appendChild(stage);
+    var result = { readings: 0, lines: 0, none: 0, part: 0, pages: 0, pageReadings: 0, listed: 0, panels: 0, mismatches: [] };
+    var bad = result.mismatches, chain = Promise.resolve();
     LIST.projects.forEach(function (p) {
       chain = chain.then(function () { return openProject(p.id); }).then(function (P) {
         var mods = Object.keys(embedded).filter(function (k) { return k.indexOf(P.base + 'reading/') === 0; }).sort();
@@ -881,37 +980,57 @@
               var R = m[name]; result.readings++;
               if (R.extent === 'none') { result.none++; return; }
               if (R.extent === 'part') result.part++;
-              result.lines += checkReading(P, R, p.id + ' ' + name, result.mismatches);
+              result.lines += checkReading(P, R, p.id + ' ' + name, bad, stage);
             });
           });
         }, Promise.resolve()).then(function () {
-          /* every requirement page, as the page shows it: each drawn reading against its data */
+          stage.textContent = '';
+          /* every requirement page as the page shows it, every block opened: each drawn reading against its data, and
+           * every proposition the requirement lists is on the page */
           return P.cat.requirements.reduce(function (acc, r, i) {
             return acc.then(function () {
               var pg = reqPage(P, i, null), holder = h('div'); holder.appendChild(pg); main.appendChild(holder);
               result.pages++;
-              return new Promise(function (ok) { setTimeout(ok, 0); }).then(function wait() {
-                if (holder.querySelector('.loading')) return new Promise(function (ok) { setTimeout(ok, 5); }).then(wait);
+              Array.prototype.forEach.call(holder.querySelectorAll('details'), function (d) { d.open = true; });
+              return waitLoaded(holder).then(function () {
+                Array.prototype.forEach.call(holder.querySelectorAll('details'), function (d) { d.open = true; });
+                return waitLoaded(holder);
               }).then(function () {
+                var want = 0, avail = {};
+                r.statements.forEach(function (x) { avail[x.digest] = x.available && x.name; });
+                var direct = {};
+                r.item.parts.forEach(function (c) { c.statements.forEach(function (dg) { direct[dg] = 1; if (avail[dg]) want++; }); });
+                r.statements.forEach(function (x) { if (!direct[x.digest] && avail[x.digest]) want++; });
                 var props = holder.querySelectorAll('.prop');
+                if (props.length !== want) bad.push(p.id + ' page ' + i + ': ' + props.length + ' propositions drawn, ' + want + ' listed');
+                result.listed += want;
                 var jobs = Array.prototype.map.call(props, function (pr) {
                   var nm = pr.querySelector('.ph .tl, .ph code').textContent, rd = pr.querySelector('.rd');
                   return readingOf(P, nm).then(function (R) {
-                    if (!R || !R.lines) { if (rd) result.mismatches.push(p.id + ' page ' + i + ' ' + nm + ': a reading drawn without data'); return; }
+                    if (!R || !R.lines) { if (rd) bad.push(p.id + ' page ' + i + ' ' + nm + ': a reading drawn without data'); return; }
                     result.pageReadings++;
-                    var rows = rd ? rd.querySelectorAll('.rl') : [];
-                    if (rows.length !== R.lines.length) result.mismatches.push(p.id + ' page ' + i + ' ' + nm + ': lines');
-                    R.lines.forEach(function (ln, j) { if (!rows[j] || rows[j].textContent !== expectLine(ln)) result.mismatches.push(p.id + ' page ' + i + ' ' + nm + ': line ' + j); });
+                    checkRows(rd, R, p.id + ' page ' + i + ' ' + nm, bad);
                   });
                 });
                 return Promise.all(jobs).then(function () { main.removeChild(holder); });
               });
             });
           }, Promise.resolve());
+        }).then(function () {
+          /* the term panel (the same view as a declaration page) of every proposition a requirement lists */
+          var names = [];
+          P.cat.requirements.forEach(function (r) { r.statements.forEach(function (x) { if (x.available && x.name && names.indexOf(x.name) < 0) names.push(x.name); }); });
+          return names.reduce(function (acc, nm) {
+            return acc.then(function () { return Promise.all([readingOf(P, nm), termView(P, { k: 'decl', name: nm })]); }).then(function (xs) {
+              var R = xs[0], v = xs[1], box = h('div', { class: 'pbody' }); add(box, v.body); stage.textContent = ''; stage.appendChild(box);
+              result.panels++;
+              if (R && R.lines) checkRows(box.querySelector('.rd'), R, p.id + ' panel ' + nm, bad);
+            });
+          }, Promise.resolve());
         });
       });
     });
-    chain.then(function () { out.textContent = JSON.stringify(result); document.title = 'selftest done'; },
+    chain.then(function () { stage.textContent = ''; out.textContent = JSON.stringify(result); document.title = 'selftest done'; },
       function (e) { result.error = String(e && e.message || e); out.textContent = JSON.stringify(result); document.title = 'selftest done'; });
   }
 

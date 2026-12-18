@@ -11,9 +11,13 @@ What it checks, and why (what no proof covers: the assembly of the page and the 
 2. The data: every embedded part expands to the bytes of the file of the same name in the catalog directory, and
    every part the page uses (catalog.json, readings.json, external.json, decl/, reading/) is embedded.
 3. The drawing (with --browser, or a Chrome found on the usual places): the page is opened headless at #/selftest;
-   its own script draws every reading of every project with the function the page uses and compares the text of
-   every drawn line with `lines` of the data, the cells of the structure tables with the lines they name, then draws
-   every requirement page and compares each reading on it again. The check reads the result and fails on any
+   its own script draws every reading of every project with the functions the page uses and compares every drawn
+   line with `lines` of the data, by its text content and by its rendered text (innerText: collapsed spaces or parts
+   hidden by the style would differ); likewise the cells of the structure tables and of the fields tables, the subject
+   of a fields table, the lines quoted in the panel of a name, and the parts kept in Lean. Then it draws every
+   requirement page with every block opened, checks that every proposition the requirement lists is drawn and
+   compares each reading on it again, and draws the term panel (the view of a declaration page) of every listed
+   proposition and compares the reading in it. The check reads the result and fails on any
    difference. It is a check of the drawing, by the page's own code in a real browser engine; it does not judge
    whether a reading is right.
 Standard library only.
@@ -122,7 +126,8 @@ def main(argv):
         res = drawn(page, exe)
         if res:
             print(f"drawn: {res['readings']} readings ({res['none']} not shown, {res['part']} partly in Lean), {res['lines']} lines; "
-                  f"{res['pages']} requirement pages with {res['pageReadings']} readings; {len(res['mismatches'])} differences")
+                  f"{res['pages']} requirement pages listing {res['listed']} propositions, {res['pageReadings']} readings drawn on them; "
+                  f"{res['panels']} term panels; {len(res['mismatches'])} differences")
     else:
         FAILS.append("no browser found for the drawing check (give --browser)")
     for f in FAILS:
