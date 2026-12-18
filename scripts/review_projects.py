@@ -27,6 +27,8 @@ Cases (project identifier: what it shows):
   shop-cx          the committed counterexample of the fixture (Shop.CounterexampleTest): a confirmed counterexample
   shop-runerror    `amount_cents + 1` in the SQL: a counterexample to normal execution with its cause
   shop-premises    an assumption stated for R-01 that no proof uses: an assumption unused in this run's proofs
+  shop-changed     the result saved for shop compared with the SQL of shop-runerror: needs re-verification, its states
+                   shown as the record of the saved object
   shop-stale       the fixture compared with the result saved for shop-cx: needs re-verification
   shop-unconfirmed the fixture, its result compared without the compiled artifacts: cannot be confirmed
 Standard library only.
@@ -53,6 +55,7 @@ CASES = {
     "shop-cx": ("dataform", "shop-cx", "Shop fixture: a confirmed counterexample", "Shop.CounterexampleTest", "counterexample", "dataform"),
     "shop-runerror": ("dataform", "shop-runerror", "Shop fixture: a counterexample to normal execution", None, "runerror", "runerror"),
     "shop-premises": ("dataform", "shop-premises", "Shop fixture: a stated assumption that no proof uses", "Shop.PremiseReview", "premises", "dataform"),
+    "shop-changed": ("dataform", "shop-changed", "Shop fixture: the SQL changed after the result was saved", None, "dataform", "runerror"),
     "shop-stale": ("dataform", "shop-stale", "Shop fixture: a saved result about another object", None, "counterexample", "dataform"),
     "shop-unconfirmed": ("dataform", "shop-unconfirmed", "Shop fixture: correspondence not confirmed", None, "unconfirmed", None),
 }

@@ -112,13 +112,15 @@
         // computed in Lean (Flowtract.Verify.Status); a requirement is named by its target and identifier
         // a state is shown as present only when its saved result corresponds to the present object; the states of a
         // saved result that does not are a record of the object it was saved for, shown only beside its provenance
-        P.recStatus = new Map(); var allCorrespond = true;
+        // (Lean fills `requirements` only for a corresponding result and puts the states of any other in `recorded`;
+        // the page keeps the two apart as well)
         (P.status.targets || []).forEach(function (t) {
           P.targetStatus.set(t.target, t);
-          if (t.correspondence !== 'corresponds') allCorrespond = false;
-          (t.requirements || []).forEach(function (s) { (t.correspondence === 'corresponds' ? P.reqStatus : P.recStatus).set(s.key.join('\u0000'), s); });
+          if (t.correspondence === 'corresponds') (t.requirements || []).forEach(function (s) { P.reqStatus.set(s.key.join('\u0000'), s); });
+          ((t.recorded && t.recorded.requirements) || []).forEach(function (s) { P.recStatus.set(s.key.join('\u0000'), s); });
         });
-        if (allCorrespond) (P.status.goals || []).forEach(function (s) { P.goalStatus.set(s.id, s); });
+        // the counts of a goal cover the states of corresponding results only (a theorem of Flowtract.Verify.Status)
+        (P.status.goals || []).forEach(function (s) { P.goalStatus.set(s.id, s); });
       }
       var jobs = [];
       if (has(base + 'readings.json')) jobs.push(load(base + 'readings.json', true).then(function (rd) {
@@ -214,6 +216,14 @@
   function stateSpan(word, cls) { return h('span', { class: 'stv ' + (cls || '') }, word); }
   function verdictSpan(v) { return v == null ? null : stateSpan(VERDICT[v] || v, v === 'proved' ? 'ok' : 'ng'); }
   function reqStateSpan(s) { return s == null ? null : stateSpan(REQSTATE[s] || s, STCLS[s]); }
+  /* A requirement whose target has a saved result that does not correspond to the present object: not "no result";
+   * a marker that leads to the provenance, never its states (§11.2). */
+  function staleOf(P, item) { var ts = P.targetStatus.get(item.target); return ts && ts.correspondence !== 'corresponds' ? ts : null; }
+  function staleMark(P, item, compact) {
+    var ts = staleOf(P, item); if (!ts) return null;
+    var word = ts.correspondence === 'needsReverification' ? '保存した結果はいまの対象と一致しない（再検証が必要）' : '保存した結果がいまの対象と一致するか確認できない';
+    return link(route('p', P.id) + '?t=' + encodeURIComponent(item.target), 'stale' + (compact ? ' gl' : ''), compact ? '⚠' : '⚠ ' + word);
+  }
   /* where a requirement is proved and the normal execution of its target is not, the two are shown together */
   function neNote(P, item, st) {
     if (!st || (st.status !== 'proved' && st.status !== 'provedWithUnformalized')) return null;
@@ -874,12 +884,13 @@
       c !== 'corresponds' ? h('p', null, 'この保存された結果は、いまの要件・実装・証明についての結果として扱えない。下の内容は、保存した時点の対象についての記録である。') : null);
   }
   /* The state of a target's saved result as Lean computed it (catalog `status`): the run, the provenance, normal execution. */
-  var RUN = { normal: null, invalidInput: '入力の不備', unsupported: '対応範囲外', conflictingEvidence: '食い違う証拠', interrupted: '中断', technicalAnomaly: '技術的な異常' };
+  var RUN = { normal: null, usage: 'コマンドの誤用', invalidInput: '入力の不備', unsupported: '対応範囲外', conflictingEvidence: '食い違う証拠', interrupted: '中断', technicalAnomaly: '技術的な異常', unknownExit: '不明な終わり方' };
   function targetStateLine(ts) {
     var out = [];
     if (ts.run && ts.run !== 'normal') out.push(h('p', { class: 'warn' }, h('b', null, (RUN[ts.run] || ts.run) + '（通常の証明状況ではない）: '), ts.runText || ''));
     if (ts.incomplete) out.push(h('p', { class: 'warn' }, ts.incomplete));
-    if (ts.normalExecution) out.push(h('p', null, ts.correspondence === 'corresponds' ? '正常実行（Flowtract が生成する命題）: ' : '正常実行（保存した時点の対象についての記録）: ', verdictSpan(ts.normalExecution)));
+    if (ts.normalExecution) out.push(h('p', null, '正常実行（Flowtract が生成する命題）: ', verdictSpan(ts.normalExecution)));
+    else if (ts.recorded && ts.recorded.normalExecution) out.push(h('p', { class: 'rec' }, h('span', { class: 'meta' }, '正常実行（保存した時点の対象についての記録。いまの状態ではない）: '), verdictSpan(ts.recorded.normalExecution)));
     return out;
   }
   function corrDetail(sr) {
@@ -1109,7 +1120,7 @@
       if (st) sum.appendChild(h('p', null, reqStateSpan(st.status), ' ', neNote(P, it, st), ' ', h('span', { class: 'meta' }, '条件ごと: ' + breakdownText(st.breakdown))));
       var ts = P.targetStatus.get(it.target);
       results.forEach(function (sr) { sum.appendChild(corrLine(sr, ts)); });
-      if (rec) sum.appendChild(h('p', { class: 'rec' }, h('span', { class: 'meta' }, '保存した時点の対象についての記録（いまの状態ではない）: '), reqStateSpan(rec.status), ' ', h('span', { class: 'meta' }, '条件ごと: ' + breakdownText(rec.breakdown))));
+      if (rec) sum.appendChild(h('p', { class: 'rec' }, h('span', { class: 'meta' }, '保存した時点の対象についての記録（いまの状態ではない）: '), reqStateSpan(rec.status), ' ', neNote(P, it, rec), ' ', h('span', { class: 'meta' }, '条件ごと: ' + breakdownText(rec.breakdown))));
       if (ts) add(sum, targetStateLine(ts));
       page.appendChild(sum);
     }
@@ -1442,6 +1453,7 @@
         var st = P.reqStatus.get(stKey(r.item));
         return h('li', null, link(reqRoute(P, r), r.n === cur ? 'cur' : null, h('span', { class: 'rid' }, r.item.id), h('span', { class: 'rt' }, r.item.title || '（題名なし）'),
           st ? h('span', { class: 'gl ' + (STCLS[st.status] || ''), title: REQSTATE[st.status] || st.status, 'aria-label': '証明状況: ' + (REQSTATE[st.status] || st.status) }, GLYPH[st.status] || '?') : null,
+          !st && staleOf(P, r.item) ? h('span', { class: 'gl stale', title: '保存した結果はいまの対象と一致しない', 'aria-label': '保存した結果はいまの対象と一致しない' }, '⚠') : null,
           P.mark.get(keyOf(r.item)) ? h('span', { class: 'dm', title: MARK[P.mark.get(keyOf(r.item))] }, '△') : null));
       })));
     });
@@ -1504,7 +1516,7 @@
       var it = r.item, st = P.reqStatus.get(stKey(it)), un = it.parts.filter(function (c) { return !c.statements.length; }).length;
       var others = P.cat.goals.filter(function (g) { return g.id !== gid && (P.goalItems.get(g.id) || []).some(function (x) { return x.join('\u0000') === keyOf(it); }); });
       var sum = [h('span', { class: 'gk' }, '要件'), link(reqRoute(P, r), 'gtt', h('span', { class: 'rid' }, it.id), ' ', it.title || '（題名なし）'),
-        st ? reqStateSpan(st.status) : null, neNote(P, it, st), !st && P.recStatus.get(stKey(it)) ? h('span', { class: 'meta' }, '保存された結果はいまの対象と一致しない') : null, un ? stateSpan('未形式化の条件 ' + un, 'un') : null,
+        st ? reqStateSpan(st.status) : null, neNote(P, it, st), !st ? staleMark(P, it) : null, un ? stateSpan('未形式化の条件 ' + un, 'un') : null,
         others.length ? h('span', { class: 'meta', title: others.map(function (g) { return g.id; }).join('、') }, 'ほかに ' + others.length + ' か所に挙がっている') : null,
         P.mark.get(keyOf(it)) ? markSpan(P.mark.get(keyOf(it))) : null];
       return node('r:' + gid + ':' + it.id + ':' + it.target, 'req', sum, function () {
@@ -1580,6 +1592,9 @@
     if (!c.goals.length) w.appendChild(h('p', { class: 'meta' }, 'このプロジェクトには、目的と目標が書かれていない。要件は「要件一覧」にある。'));
     else {
       w.appendChild(h('p', { class: 'meta' }, '目的 › 目標 › 手段 › 要件 › 条件 › 形式命題。つながりは著者が書いたもので、要件が証明されていることは、目標や目的が達成されたことを意味しない。'));
+      var stale = (P.status && P.status.targets || []).filter(function (t) { return t.correspondence !== 'corresponds'; });
+      if (stale.length) w.appendChild(h('p', { class: 'warn' }, '次の対象の保存した結果はいまの対象と一致しないので、その要件は状態を出さず、目的・目標の数では「状態なし」に入る（印 ⚠）: ',
+        stale.map(function (t, i) { return [i ? '、' : '', link(route('p', P.id) + '?t=' + encodeURIComponent(t.target), null, t.target)]; })));
       add(w, treeView(P));
     }
     // 6. requirements and conditions: the table of the E5-B prototype
@@ -1624,7 +1639,7 @@
       parts.forEach(function (c, i) {
         var cs = c ? condStatus(P, r, i) : null;
         tb.appendChild(h('tr', { class: c && !c.statements.length ? 'row-un' : null },
-          i === 0 ? h('td', { rowspan: String(parts.length) }, link(reqRoute(P, r), null, h('span', { class: 'rid' }, it.id)), h('div', null, it.title || '')) : null,
+          i === 0 ? h('td', { rowspan: String(parts.length) }, link(reqRoute(P, r), null, h('span', { class: 'rid' }, it.id)), h('div', null, it.title || ''), P.status ? h('div', null, staleMark(P, it)) : null) : null,
           h('td', null, c ? link(reqRoute(P, r) + '/' + (i + 1), null, c.title) : none('条件は書かれていない')),
           h('td', null, c ? (c.statements.length ? '形式命題 ' + c.statements.length : stateSpan('未形式化', 'un')) : '—'),
           P.status ? h('td', null, cs ? reqStateSpan(cs.status) : '—') : null));
@@ -1646,7 +1661,7 @@
         h('td', { class: 'meta' }, gs.length ? gs.map(function (g, i) { return [i ? '、' : '', h('span', { title: g.title }, g.id)]; }) : '—'),
         h('td', null, String(it.parts.length)),
         h('td', null, !it.parts.length ? none('条件なし') : un ? stateSpan('未形式化 ' + un + ' / ' + it.parts.length, 'un') : stateSpan('すべて形式化', 'ok')),
-        P.status ? h('td', null, st ? [reqStateSpan(st.status), neNote(P, it, st), h('div', { class: 'meta' }, '条件: ' + breakdownText(st.breakdown))] : P.recStatus.get(stKey(it)) ? h('span', { class: 'meta' }, '—（保存された結果はいまの対象と一致しない）') : '—') : null,
+        P.status ? h('td', null, st ? [reqStateSpan(st.status), neNote(P, it, st), h('div', { class: 'meta' }, '条件: ' + breakdownText(st.breakdown))] : staleMark(P, it) || '—') : null,
         P.diff ? h('td', null, markSpan(P.mark.get(keyOf(it)))) : null));
     });
     w.appendChild(h('div', { class: 'scroll' }, tb));
