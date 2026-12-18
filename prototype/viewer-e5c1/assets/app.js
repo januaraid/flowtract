@@ -263,10 +263,7 @@
       if (kind === 'phrase') return { k: 'phrase', ref: nd[3] };
       if (kind === 'const') return { k: 'decl', name: nd[3] };
       if ((kind === 'var' || kind === 'name') && R.names && R.names[nd[3]]) return { k: 'name', ref: nd[3], R: R };
-      if (kind === 'field' && R.lean) {
-        var c = R.lean.filter(function (s) { return s[2] && (s[1] === nd[2] + '0' || s[1] === nd[2]); })[0];
-        if (c) return { k: 'decl', name: c[2] };
-      }
+      if (kind === 'field') { var c = fieldConst(R, nd); if (c) return { k: 'decl', name: c }; }
       if (P.say.has(kind) && P.say.get(kind)[2]) return { k: 'word', id: kind };
       if (n !== k) return null; // only a segment of the term itself, or of its words, opens it
     }
@@ -275,13 +272,22 @@
   function segEl(R, s, interactive) {
     var nd = R.nodes[s[1]] || [-1, '', ''], cls = 'sg k-' + nd[1];
     if (nd[1] === 'const' || nd[1] === 'lean') cls += ' code';
-    // a field written with its Lean name (no human name was given) is set like code, so that it does not look like a word
-    if (nd[1] === 'field' && /^[A-Za-z_][A-Za-z0-9_.?!']*$/.test(s[0])) cls += ' code';
+    // a name that stays in Lean's form because it has no words (`bare`) is set like code, so that it is not read as a word
+    if (nd[1] === 'field' && bareSet(R).has(fieldConst(R, nd) || '')) cls += ' code';
     if ((nd[1] === 'var' || nd[1] === 'name') && R.names && R.names[nd[3]] && R.names[nd[3]][0] === R.names[nd[3]][1]) cls += ' code';
     var e = h('span', { class: cls, 'data-n': String(s[1]) }, s[0]);
     if (nd[2] !== '') e.setAttribute('data-p', nd[2]);
+    // a part of the line that names an alias: it is marked only when the part pointed at lies inside the alias
+    for (var k = s[1]; k != null && k >= 0; k = R.nodes[k][0]) if (R.nodes[k][1] === 'alias') { e.setAttribute('data-a', R.nodes[k][2]); break; }
     if (interactive) e.tabIndex = -1;
     return e;
+  }
+  function bareSet(R) { if (!R._bare) R._bare = new Set(R.bare || []); return R._bare; }
+  /* The constant at the head of a field: the piece of the printed Lean at the field's place (its function, `0`). */
+  function fieldConst(R, nd) {
+    if (!R.lean) return null;
+    if (!R._pc) { R._pc = new Map(); R.lean.forEach(function (x) { if (x[2] && x[1] != null && !R._pc.has(x[1])) R._pc.set(x[1], x[2]); }); }
+    return R._pc.get(nd[2] + '0') || R._pc.get(nd[2]) || null;
   }
   function lineText(R, i) {
     var ln = R.lines[i];
@@ -331,10 +337,11 @@
       });
     }
     fs.forEach(function (f) {
-      var b = h('button', { type: 'button', class: 'fd', 'aria-expanded': 'true', 'aria-label': 'この行の下の入れ子を畳む・開く', tabindex: '-1' });
-      // next to the text of its line, after the indentation (set through the style object: the page's policy allows no style attribute)
-      var hd = R.lines[f.l][0], at = hd.length - (hd.charAt(hd.length - 1) === '・' ? 1 : 0);
-      b.style.left = 'calc(' + at + 'em - 1.25rem)';
+      var b = h('button', { type: 'button', class: 'fd', 'aria-expanded': 'true', 'aria-label': 'この行の下の入れ子（' + f.lines.length + ' 行）を畳む・開く', tabindex: '-1' });
+      // the toggles stand in one column at the left; pointing at one shows the lines it folds
+      function span(on) { [f.l].concat(f.lines).forEach(function (l) { rows[l].classList.toggle('span', on); }); rows[f.l].classList.toggle('spanhead', on); }
+      b.addEventListener('mouseenter', function () { span(true); }); b.addEventListener('mouseleave', function () { span(false); });
+      b.addEventListener('focus', function () { span(true); }); b.addEventListener('blur', function () { span(false); });
       b.addEventListener('click', function (ev) { ev.stopPropagation(); if (closed.has(f.l)) closed.delete(f.l); else closed.add(f.l); apply(); });
       rows[f.l].insertBefore(b, rows[f.l].firstChild);
     });
@@ -347,6 +354,12 @@
     });
     rove(box, '.sg', true);
     return box;
+  }
+  /* The names that stay in Lean's form in the text (`bare`): listed, so that they are not taken for words. */
+  function bareList(P, R) {
+    if (!R.bare || !R.bare.length) return null;
+    return h('p', { class: 'bare' }, h('span', { class: 'meta' }, '文に Lean の名前のまま出ている名前（言い方が書かれていない）: '),
+      R.bare.map(function (n, i) { return [i ? '、' : '', P.index.has(n) ? h('button', { type: 'button', class: 'tl code', onclick: function (ev) { panel.open(P, { k: 'decl', name: n }, ev.currentTarget, false); } }, short(n)) : h('code', null, short(n))]; }));
   }
   function unreadList(P, R) {
     return h('div', { class: 'unread' }, h('p', null, label(P, 'unread', 'Lean の原文のまま示した部分がある。')),
@@ -402,7 +415,7 @@
       Array.prototype.forEach.call(root.querySelectorAll('[data-disp]'), function (disp) {
         var kind = disp.getAttribute('data-disp');
         if (place.charAt(0) === '=' && (kind === 'formula' || kind === 'lean')) return;
-        var els = Array.prototype.slice.call(disp.querySelectorAll('[data-p]'));
+        var els = Array.prototype.slice.call(disp.querySelectorAll('[data-p]')).filter(function (e) { var a = e.getAttribute('data-a'); return a == null || place.indexOf(a) === 0; });
         var hit = els.filter(function (e) { return e.getAttribute('data-p').indexOf(place) === 0; });
         if (!hit.length) {
           var best = null;
@@ -630,7 +643,9 @@
       var d = xs[0], R = xs[1], out = [];
       if (R && R.lines) {
         out.push(readingView(P, R, d, function (t, o) { panel.open(P, t, o, false); }));
+        out.push(bareList(P, R));
         if (R.unread && R.unread.length) out.push(unreadList(P, R));
+        root.lines = R.lines.length;
       } else if (R && R.extent === 'none') {
         out.push(h('p', { class: 'warn' }, label(P, 'none', '読み下しは示さない。')), h('p', { class: 'meta' }, '理由（生成器の診断）: ', h('span', { lang: 'en', class: 'diag' }, R.why || '')));
       } else out.push(h('p', { class: 'warn' }, 'この命題には読み下しが無い（カタログに渡されていない）。Lean の表記を見る。'));
@@ -687,11 +702,22 @@
       else if (c.about) sec.appendChild(h('p', { class: 'summary pre' }, c.about));
       desc.filter(function (s) { return s.role === 'scene'; }).forEach(function (s) { sec.appendChild(section(P, s)); });
       if (!c.statements.length) sec.appendChild(h('p', { class: 'warn' }, '形式命題なし（未形式化）。この条件について、形式的には何も述べていない。'));
-      c.statements.forEach(function (dg) {
+      /* A condition with many propositions: a list of them first, and each proposition in a block that opens and
+       * closes (the first open). Nothing is left out: a closed block holds its reading. */
+      var many = c.statements.length > 2, list = many ? h('ol', { class: 'plist' }) : null;
+      if (many) sec.appendChild(h('div', { class: 'pindex' }, h('p', { class: 'meta' }, 'この条件の形式命題（' + c.statements.length + ' 件）'), list,
+        h('button', { type: 'button', class: 'pbtn', onclick: function () { Array.prototype.forEach.call(sec.querySelectorAll('details.pw'), function (d) { d.open = true; }); } }, 'すべて開く')));
+      c.statements.forEach(function (dg, j) {
         var s = names.get(dg), prop = (c.propositions || []).filter(function (p) { return s && p.statement === s.name; })[0];
         if (!s) { sec.appendChild(h('p', { class: 'warn' }, '命題の識別値 ', h('code', null, dg), ' に対応する宣言が、カタログに無い。')); return; }
         if (!s.available) { sec.appendChild(h('p', { class: 'warn' }, '命題 ', h('code', null, s.name), ' は、このカタログで手に入らない。')); return; }
-        var pb = propBlock(P, s.name, prop); ready.push(pb.ready); sec.appendChild(pb);
+        var pb = propBlock(P, s.name, prop); ready.push(pb.ready);
+        if (!many) { sec.appendChild(pb); return; }
+        var count = h('span', { class: 'meta' }), id = 'c' + (i + 1) + 'p' + (j + 1);
+        var w = h('details', { class: 'pw', id: id, open: j === 0 }, h('summary', null, h('code', null, short(s.name)), ' ', count), pb);
+        pb.ready.then(function () { count.textContent = pb.lines ? '読み下し ' + pb.lines + ' 行' : ''; });
+        list.appendChild(h('li', null, h('a', { href: '#', onclick: function (ev) { ev.preventDefault(); w.open = true; w.scrollIntoView(); } }, h('code', null, short(s.name)))));
+        sec.appendChild(w);
       });
       desc.filter(function (s) { return INPLACE[s.role]; }).forEach(function (s) { sec.appendChild(section(P, s)); });
       var rest = desc.filter(function (s) { return !INPLACE[s.role] && s.role !== 'scene' && s.role !== 'summary'; });

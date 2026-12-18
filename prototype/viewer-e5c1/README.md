@@ -17,14 +17,16 @@ bar to reach every other requirement. Per condition, in this order:
    and `nodes` exactly: one element per line and per segment, nothing added, changed or dropped. The head of a line
    (full-width spaces and the bullet) is drawn as it is; each level of nesting gets a thin guide line, and a long line
    wraps behind its head, so that wrapping and nesting can be told apart. Lines that govern nested parts (by `logic`)
-   can be folded;
+   can be folded; the toggles stand in one column at the left, and pointing at one shades the lines it folds. Under
+   the reading, the names that stay in Lean's form in the text (`bare`) are listed;
 3. the author's limits of that condition in place (out of scope, limits of the model, what to confirm outside);
 4. on demand: the structure table (`table`, `fields`), the formula (the catalog's display model, `views.math`), the
    printed Lean (`lean`) and the source text of the file, related declarations and technical detail.
 
 Reading, table, formula and printed Lean are linked by place (`place` / `p`): hovering, focusing or tapping a part
 marks every part of the other displays whose place begins with it; where a display has none, the parts of the longest
-place that begins it. A click or tap keeps the mark. The source text of the file is not marked. Keyboard: one tab stop
+place that begins it. The line that introduces an alias is marked only when the part pointed at lies inside the
+aliased expression (not when it merely encloses the place of the alias's first occurrence). A click or tap keeps the mark. The source text of the file is not marked. Keyboard: one tab stop
 per display, arrow keys move inside it (up and down by line in the reading), Enter opens a term.
 
 A term (phrase, definition, field, variable, alias, and the logical words that have an explanation) opens its
@@ -33,8 +35,11 @@ page. From there other declarations can be followed, "戻る" goes back, Escape 
 and aliases show their Lean name (an alias has none and shows the Lean expression of its place instead). Parts not
 read (`unread`) show the Lean text and the generator's reason; a proposition whose reading is not shown (`extent`
 `none`) says so with the reason. Constants, variables and fields that keep their Lean name are set in the monospace
-face, so that they do not look like Japanese vocabulary (for a field this is decided from its text: an ASCII
-identifier). General explanations are in one place, "このページについて".
+face, so that they do not look like Japanese vocabulary (for a field: when the constant at its place in the printed
+Lean is listed in `bare`).
+
+A condition with more than two propositions first lists them; each proposition is then a block that opens and closes
+(the first open, "すべて開く" opens all). A closed block still holds its whole reading. General explanations are in one place, "このページについて".
 
 What the page draws from is only what the product's catalog data holds. It shows no verification result. A
 declaration page (`#/p/<project>/d/<name>`) shows one declaration with its reading.

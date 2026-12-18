@@ -82,7 +82,7 @@ dl.scene dd { margin: 0; }
 .rh .bul { color: var(--brand); }
 .rb { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .rl[data-folded]::after { content: attr(data-folded); color: var(--mute); font-size: .82rem; white-space: nowrap; padding-left: .4em; align-self: center; }
-.fd { position: absolute; left: -1.4rem; top: .38em; width: 1.2rem; height: 1.2rem; padding: 0; border: 0; background: none; cursor: pointer; color: var(--mute); }
+.fd { position: absolute; left: -1.45rem; top: .38em; width: 1.2rem; height: 1.2rem; padding: 0; border: 0; background: none; cursor: pointer; color: var(--mute); }
 .fd::before { content: "▾"; font-size: .8rem; }
 .fd[aria-expanded="false"]::before { content: "▸"; }
 .fd:hover { color: var(--ink); }
@@ -198,3 +198,18 @@ main:focus-visible, .cond:focus-visible, #panel h2:focus-visible { outline: none
   main > * { max-width: 68rem; }
   :root { --panel: 480px; }
 }
+
+.rl.span { background: var(--faint); }
+.rl.spanhead { box-shadow: inset 0 1px 0 var(--rule); }
+.fd:hover, .fd:focus-visible { color: var(--brand); }
+p.bare { margin: .3rem 0 0 1.7rem; font-size: .86rem; }
+.pindex { margin: 1rem 0 .4rem; }
+.pindex p { margin: 0 0 .2rem; }
+ol.plist { margin: 0 0 .5rem; padding-left: 1.6em; columns: 2 18rem; font-size: .88rem; }
+details.pw { margin: .6rem 0; border-top: 1px solid var(--rule); scroll-margin-top: calc(var(--top) + .8rem); }
+details.pw > summary { cursor: pointer; padding: .5rem 0; font-size: .92rem; list-style: none; }
+details.pw > summary::-webkit-details-marker { display: none; }
+details.pw > summary::before { content: "▸"; display: inline-block; width: 1.2em; color: var(--mute); }
+details.pw[open] > summary::before { content: "▾"; }
+details.pw > .prop { margin-top: .2rem; }
+@media (max-width: 860px) { p.bare { margin-left: 1.3rem; } }
