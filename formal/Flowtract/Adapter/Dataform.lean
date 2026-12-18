@@ -496,7 +496,9 @@ def read (j : Json) : Reading :=
 
 /-! ## What the rule guarantees -/
 
-/-- **Every table of the document is read, and what is read is what is written.** For each
+/-- 題名: Dataform の文書のどのテーブルも、作成のクエリ・依存先・増分クエリ・更新の宣言を書かれたとおりに持つノードとして読み取られる
+
+**Every table of the document is read, and what is read is what is written.** For each
 entry of `tables` the reading has a node whose creation query is the entry's `query`,
 whose declared dependencies are its `dependencyTargets`, and — if it is incremental —
 whose incremental query is its `incrementalQuery` and whose update is what the mapping
@@ -597,7 +599,9 @@ theorem table_nested_unsupported (t : Json) (h : nestedUnsupported t ≠ []) :
   simp only [tableNode, hs, ↓reduceIte, List.append_eq_nil_iff] at hdecl
   exact h hdecl.2
 
-/-- **Every operation, assertion and declaration of the document is read.** Together with
+/-- 題名: Dataform の文書の操作とアサーションは名前と依存先を保った対応範囲外のノードとして、宣言はソースとして、どれも読み取られる
+
+**Every operation, assertion and declaration of the document is read.** Together with
 `table_read`: no entry of the four sections of actions is dropped.
 
 **文書の `operations`・`assertions` のどの要素についても、読み取り結果に、その名前と宣言された
@@ -625,7 +629,9 @@ theorem actions_read (j : Json) :
   · show nameOf a ∈ sources j
     exact List.mem_map.2 ⟨a, ha, rfl⟩
 
-/-- **A document in which the compiler reported errors is unusable.**
+/-- 題名: コンパイラが誤りを報告している Dataform の文書は、使えないとされる
+
+**A document in which the compiler reported errors is unusable.**
 
 **コンパイラが誤りを報告している文書（`graphErrors` が空でない）は、「使えない」とされる。**
 
@@ -640,7 +646,9 @@ theorem graph_errors_unusable (j : Json) (g : Json) (hg : j.get? "graphErrors" =
   · simp
   · simp [hg, hne]
 
-/-- **A document of a core version that was not examined is always read with the warning
+/-- 題名: 調べた版でない Dataform の文書の読み取りは、版を確認したとは報告されず、版が未確認であることの警告が必ず付く
+
+**A document of a core version that was not examined is always read with the warning
 "compatibility assumed, not confirmed".** No version is refused for its number alone, and
 none but the examined one is read without the warning.
 
@@ -661,7 +669,9 @@ theorem unconfirmed_version_warned (j : Json) (h : confirmedVersions.contains (v
   rw [h]
   exact ⟨_, List.mem_singleton.2 rfl, rfl⟩
 
-/-- **A table compiled at run time is never read as supported, and no SQL is read for it
+/-- 題名: Dataform の実行時にコンパイルされるテーブルは、更新の宣言を持たない対応範囲外のノードとして読み取られ、SQL を jitCode から作らない
+
+**A table compiled at run time is never read as supported, and no SQL is read for it
 from `jitCode`.**
 
 **実行時にコンパイルされるテーブル（`isJit`）は、対応しているノードとして読み取られることはない。**

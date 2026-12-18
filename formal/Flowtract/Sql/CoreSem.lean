@@ -37,7 +37,9 @@ theorem conn_entry (c : Conn) : env.reg.entry ⟨c.id, false⟩ connSig = some (
   · exact (h.entry connSig (sp := andSpec) (by simp [Registry.core]) rfl).trans rfl
   · exact (h.entry connSig (sp := orSpec) (by simp [Registry.core]) rfl).trans rfl
 
-/-- Meaning of AND / OR: any result `Conn.Out` permits for a result of each operand. -/
+/-- 題名: 中核の関数を含む登録簿では、AND・OR の式に許される結果は、両方のオペランドの結果に AND・OR の規則が許す結果に等しい
+
+Meaning of AND / OR: any result `Conn.Out` permits for a result of each operand. -/
 theorem conn_sem (c : Conn) (a b : Expr) (r : Row) (res : Res) :
     (Expr.conn c a b).Sem env r res ↔
       ∃ ra rb, a.Sem env r ra ∧ b.Sem env r rb ∧ c.Out ra rb res := by

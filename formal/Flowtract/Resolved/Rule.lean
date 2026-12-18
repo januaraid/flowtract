@@ -479,7 +479,9 @@ def message {β : Type} (t : String) (allowed : List String) (f : FRule β) : Ru
         rw [ht, this]
       · cases h
 
-/-- **規則 `message` が受け入れたメッセージの項目は、どれも許可リスト `allowed` にある。**
+/-- 題名: メッセージの規則が受け入れたメッセージのどの項目も、許可リストにある名前を持つ
+
+**規則 `message` が受け入れたメッセージの項目は、どれも許可リスト `allowed` にある。**
 許可リストに無い名前の項目を持つメッセージは、必ず断られる。
 
 変数:

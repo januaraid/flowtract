@@ -211,7 +211,9 @@ def System.runProposition (s : System) : Option Proposition :=
 def System.allPropositions (s : System) : List Proposition :=
   s.propositions ++ s.runProposition.toList
 
-/-- **A system without a proposition of its own has no proposition to verify.**
+/-- 題名: 作成者の命題が一つも無い要件体系には、検証の対象になる命題が一つも無い（正常実行の命題も加わらない）
+
+**A system without a proposition of its own has no proposition to verify.**
 
 **作成者の命題が 1 つも無い要件体系には、検証の対象になる命題が 1 つも無い。** 正常実行の命題だけが
 検証されて「成立」になることは無い。
@@ -241,7 +243,9 @@ theorem System.mem_allPropositions (s : System) :
   | cons q qs =>
     exact ⟨_, List.mem_append_right _ (by simp [System.runProposition, hps]; rfl), rfl, rfl, rfl⟩
 
-/-- **The assumptions stated for the proposition of normal execution are exactly the
+/-- 題名: ある前提が正常実行の命題の前提（共通の前提と命題ごとの前提）にあるのは、要件体系が挙げた前提にあるとき、かつそのときに限る
+
+**The assumptions stated for the proposition of normal execution are exactly the
 assumptions the system names.**
 
 **正常実行の命題に明示された前提（共通の前提と、その命題の前提）は、要件体系が名前で挙げた前提の全体と

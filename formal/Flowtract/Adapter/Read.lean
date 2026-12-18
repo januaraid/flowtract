@@ -533,7 +533,9 @@ def readKind : Cli.Outcome → Bool
   | .delivered | .usage _ | .input _ | .unsupported _ => true
   | _ => false
 
-/-- 補助定理: 組合せの確認が返す結果は、操作 `read` の出しうる種類で、「答えを届けた」ではない
+/-- 題名: 組合せの確認が返す結果は、操作 read の出しうる種類のどれかで、「答えを届けた」ではない
+
+補助定理: 組合せの確認が返す結果は、操作 `read` の出しうる種類で、「答えを届けた」ではない
 （`judge_kind`、`judge_delivered` の証明に使う）。
 
 変数:
@@ -555,7 +557,9 @@ theorem combinationOutcome_kind (inv : Cli.Invocation) (f : Cli.Framework) (cfg 
       · cases h; exact ⟨rfl, by simp⟩
     · cases h; exact ⟨rfl, by simp⟩
 
-/-- 補助定理: 対象についての判定の結果は、操作 `read` の出しうる種類である。
+/-- 題名: 対象についての判定の結果は、操作 read の出しうる種類（答えを届けた・呼び出し方の誤り・入力が使えない・対応範囲外）のどれかである
+
+補助定理: 対象についての判定の結果は、操作 `read` の出しうる種類である。
 
 変数:
 * `e` — 読み取った内容。例: ノード `mart.sales`、`stg.orders`
@@ -572,7 +576,9 @@ theorem judgeTarget_kind (e : Content) (same : List String) (t : String) :
       · rfl
       · split <;> rfl
 
-/-- 補助定理: 読み取ったものについての判定の結果は、操作 `read` の出しうる種類である。
+/-- 題名: 読み取ったものについての判定の結果は、操作 read の出しうる種類のどれかである
+
+補助定理: 読み取ったものについての判定の結果は、操作 `read` の出しうる種類である。
 
 変数:
 * `inv` — コマンドの呼び出し。例: `read --framework dataform …`
@@ -592,7 +598,9 @@ theorem judge_kind (inv : Cli.Invocation) (r : Reading) : readKind (judge inv r)
           · rfl
           · exact judgeTarget_kind _ _ _
 
-/-- 補助定理: 操作 `read` の結果は、答えを届けた・呼び出し方の誤り・入力が使えない・対応範囲外の
+/-- 題名: 操作 read の結果は、答えを届けた・呼び出し方の誤り・入力が使えない・対応範囲外のどれかである
+
+補助定理: 操作 `read` の結果は、答えを届けた・呼び出し方の誤り・入力が使えない・対応範囲外の
 どれかである（`read_exit_zero_iff` の証明に使う）。
 
 変数:
@@ -613,7 +621,9 @@ theorem readAnswer_kind (i : ReadInput) : readKind (readAnswer i).outcome = true
             · rfl
             · exact judge_kind _ _
 
-/-- **操作 `read` の終了コードが 0 になるのは、結果が「答えを届けた」のとき、ちょうどそのときで
+/-- 題名: 操作 read の終了コードが 0 になるのは、結果が「答えを届けた」のとき、かつそのときに限る
+
+**操作 `read` の終了コードが 0 になるのは、結果が「答えを届けた」のとき、ちょうどそのときで
 ある。** 呼び出し方の誤り、使えない入力、対応範囲外で 0 になることはない。
 
 変数:
@@ -629,7 +639,9 @@ theorem read_exit_zero_iff (i : ReadInput) :
     · rw [h] at hk; cases hk
   · exact Or.inl
 
-/-- **If the judgement of a reading is "delivered", the reading was accepted in full**:
+/-- 題名: 読み取りの判定が「答えを届けた」なら、成果物は使えて組合せが一致し、内容は整合して対応範囲外のものが無く、指定された対象の閉包にも不足や対応範囲外の理由が無い
+
+**If the judgement of a reading is "delivered", the reading was accepted in full**:
 nothing makes the artifacts unusable, the named framework, dialect and engine agree with
 the artifact, the extraction is consistent (so its common graph exists and has no cycle),
 nothing in the artifact as a whole is outside the supported range, and — if a target is
@@ -708,7 +720,9 @@ theorem judge_delivered (inv : Cli.Invocation) (r : Reading)
                   · first | rfl | exact hcl
                   · first | rfl | simp [hcu]
 
-/-- **A reading that is unusable ends with "unusable input" (exit code 3)**, whatever
+/-- 題名: 使えない理由が 1 つでもある読み取りの判定は、何が指定されていても「入力が使えない」（終了コード 3）である
+
+**A reading that is unusable ends with "unusable input" (exit code 3)**, whatever
 else the artifact says and whatever target is named.
 
 **使えない理由が一つでもある読み取りについての判定は、「入力が使えない」（終了コード 3）である。**
@@ -727,7 +741,9 @@ theorem malformed_unusable (inv : Cli.Invocation) (r : Reading) (h : r.malformed
   | nil => exact absurd hm h
   | cons m ms => exact ⟨⟨m, rfl⟩, rfl⟩
 
-/-- **A target whose closure contains a node that lacks a required compile result ends
+/-- 題名: 対象の依存閉包に、必要なコンパイル結果が与えられていないノードがあれば、対象の判定は「入力が使えない」（終了コード 3）である
+
+**A target whose closure contains a node that lacks a required compile result ends
 with "unusable input" (exit code 3)**, never with "unsupported" (4) and never delivered.
 
 **対象の依存閉包に、必要なコンパイル結果が与えられていないノードが一つでもあれば、対象に
@@ -755,7 +771,9 @@ theorem missing_result_unusable (e : Content) (same : List String) (t x : String
   | nil => exact absurd hcm hm
   | cons m ms => exact ⟨⟨_, rfl⟩, rfl⟩
 
-/-- **If `read` ends with exit code 0, the command line was a well-formed `read`, the
+/-- 題名: 操作 read が終了コード 0 で終わったなら、コマンドラインは確認を通った read で、成果物は見分けられて読み取られ、判定は「答えを届けた」、内容に欠陥は無く依存の順がある
+
+**If `read` ends with exit code 0, the command line was a well-formed `read`, the
 artifacts were recognised and read, and the reading was accepted in full**
 (`judge_delivered`); the report carries the reading, a dependency order of all nodes and
 no defect.

@@ -970,7 +970,9 @@ theorem filter_true_sem (env : Env) (output : List (String × ColId)) (s : Scan)
   simp only [QueryStmt.sem, Scan.Rows, Scan.MayFail, Scan.Spec] at hrows hfail ⊢
   simp only [hrows, hfail]
 
-/-- **意味の保存。** `convert` が受け付けた文について、宣言に合うデータベースの上で解析器の木の
+/-- 題名: 変換に通った文の解析器の木と変換後のクエリは、宣言に合う入力で同じ実行結果を許す
+
+**意味の保存。** `convert` が受け付けた文について、宣言に合うデータベースの上で解析器の木の
 意味が許す実行結果は、変換後のクエリが、値のモデルに直したデータベースの上で許す実行結果と
 ちょうど同じである（成功して得られるテーブル、行の重複の数、NULL、失敗してよいかどうかを含む）。
 
@@ -999,7 +1001,9 @@ theorem convert_preserves (env : Env) {schemas : List Schema.Table} {r : QuerySt
     · exact (filter_true_sem env output _ _ _ db o).trans (convertCore_preserves env db hc hdb o)
     · cases hc
 
-/-- **読まれない列は結果に影響しない。** 値のモデルに直すと同じになる 2 つのデータベース（どちらも
+/-- 題名: 変換に通った文が許す実行結果は、値のモデルに直すと同じになる宣言に合う2つの入力で同じ
+
+**読まれない列は結果に影響しない。** 値のモデルに直すと同じになる 2 つのデータベース（どちらも
 宣言に合うもの）の上で、`convert` が受け付けた文が許す実行結果は同じである。値のモデルに直す
 操作は、行の数と順序、値の意味論が扱える列の値と NULL をすべて残し、扱わない型の列だけを
 落とす。したがって、落とした列の中身は、結果の行、行の重複の数、失敗してよいかどうかの
@@ -1238,7 +1242,9 @@ theorem derivedCore_types {schemas : List Schema.Table} {output : List (String �
   cases ht
   exact types_core hsc output comp sel hsel cs os (derivedCore_ok hd) ho
 
-/-- **導出した出力スキーマの型は、変換後のクエリの出力の型である。** 解析器の木から導出した
+/-- 題名: 変換に通った文から導いた出力の列の型は、変換後のクエリの出力の型と一致する
+
+**導出した出力スキーマの型は、変換後のクエリの出力の型である。** 解析器の木から導出した
 出力の列の型（`derivedColumns`）は、変換後のクエリが型検査に通るとき、その出力スキーマ
 （`Query.outSchema`、値のモデルのスキーマの上で計算したもの）と一致する。列名は木から、型は
 2 通りに求めて一致する、ということである。
@@ -1268,7 +1274,9 @@ theorem derived_types_eq {schemas : List Schema.Table} {r : QueryStmt} {q : Sql.
       exact derivedCore_types hc hd ht ho
     · cases hc
 
-/-- The derived columns have the names of the output columns, in order. -/
+/-- 題名: 導いた出力の列の名前は、文の出力の列の名前と順に一致する
+
+The derived columns have the names of the output columns, in order. -/
 theorem derived_names_eq {r : QueryStmt} {cs : List DerivedColumn}
     (hd : derivedColumns r = .ok cs) : cs.map (·.name) = r.output.map (·.1) := by
   have key : ∀ {table : String} {cols : List ScanCol} {comp : List (ColId × Expr)}

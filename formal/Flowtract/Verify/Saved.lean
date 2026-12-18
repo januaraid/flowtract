@@ -203,7 +203,9 @@ theorem compare_different_iff (a b : Option String) :
         simp_all [compare]
       exact ⟨a, ha, b, hb, he, rfl, rfl⟩
 
-/-- **A saved result corresponds only if every identification that is compared is present on
+/-- 題名: 保存した結果が「対応する」と判定されるのは、比べる識別がすべて両方にあり等しいとき、かつそのときに限る
+
+**A saved result corresponds only if every identification that is compared is present on
 both sides and equal.**
 
 **「対応する」と判定されるのは、比べる識別のすべてが、保存した結果と現在の対象の両方にあり、すべて等しい
@@ -238,7 +240,9 @@ theorem corresponds_iff (saved current : Identities) :
   rw [key]
   exact forall_congr' fun k => compare_equal_iff _ _
 
-/-- **Re-verification is asked for exactly when two identifications that are both present
+/-- 題名: 「再検証が必要」と判定されるのは、両方にある識別のうち値の違うものがあるとき、かつそのときに限る
+
+**Re-verification is asked for exactly when two identifications that are both present
 differ.**
 
 **「再検証が必要」と判定されるのは、両方にある識別のうち、値の違うものがあるとき、かつそのときに限る。**
@@ -270,7 +274,9 @@ theorem needsReverification_iff (saved current : Identities) :
   rw [key]
   exact exists_congr fun k => compare_different_iff _ _
 
-/-- **An identification that is missing on either side never gives "corresponds".**
+/-- 題名: 保存した結果か現在の対象のどちらかに無い識別が 1 つでもあれば、「対応する」とは判定されない
+
+**An identification that is missing on either side never gives "corresponds".**
 
 **どちらかに無い識別が 1 つでもあれば、「対応する」とは判定されない。**
 
@@ -286,7 +292,9 @@ theorem missing_not_corresponds (saved current : Identities) (k : Kind)
   · rw [h] at hs; cases hs
   · rw [h] at hcur; cases hcur
 
-/-- **No option of `verify` names a saved result to read.** A fact of the command line only:
+/-- 題名: 検証のコマンドには保存した結果を読む場所を指すオプションが無く、結果の保存先も読む場所に入らない
+
+**No option of `verify` names a saved result to read.** A fact of the command line only:
 the option that names saved results (`results`) is not an option of `verify`, and neither it
 nor the option of the place `verify` saves into (`save-result`) is among the options whose
 places `verify` reads (`Effects.reads`). It says nothing about places on the disk: that a
@@ -409,7 +417,9 @@ def sourceIn (j : Json) : Option SourceFile :=
 def sourcesIn (j : Json) : Option (List SourceFile) := do
   (← (← j.get? "sources").items?).mapM sourceIn
 
-/-- **Two different identifications of the source files give "needs re-verification".** When
+/-- 題名: 保存した結果と現在のソースファイルの一覧の識別が違えば、ほかの識別によらず「再検証が必要」と判定される
+
+**Two different identifications of the source files give "needs re-verification".** When
 the saved result records the identification of one list of source files, `docs` computes the
 identification of another list, and the two identifications differ — which is a hypothesis
 of this theorem —, the saved result needs re-verification, whatever the other
@@ -725,7 +735,9 @@ def conditionOrder : List VerifyCondition :=
    .evidenceMatched, .implementation, .environment, .support, .types, .nonempty,
    .obligations]
 
-/-- **Every report lists exactly the conditions `conditionOrder`, in that order**: a document
+/-- 題名: 検証の報告は、検証の 12 個の条件をいつも決まった順に並べる
+
+**Every report lists exactly the conditions `conditionOrder`, in that order**: a document
 `verify` writes has these conditions, and `read` refuses any other list (`conditionsClosed`).
 
 **どの報告も、条件 `conditionOrder` をちょうどこの順に並べる。** `verify` が書く文書の条件はこの並びで、
@@ -883,7 +895,9 @@ def read (hash : String → String) (text : String) (j : Json) : Except String D
               content := .obj (members.filterMap fun m => (j.get? m.1).map fun v => (m.1, v)) }
     | _, _, _, _ => .error "its implementation, its list of source files, its target or its identification cannot be read"
 
-/-- **What is accepted is of the known format, has a first line that fits the rest, states
+/-- 題名: 読み取りが受け付ける保存結果は、既知の形式で 1 行目が残りと合い、12 個の条件を順に並べ、自分と矛盾せず、SQL とソースが記録された識別どおりである
+
+**What is accepted is of the known format, has a first line that fits the rest, states
 exactly the conditions of a verification in their order (`conditionsClosed`), does not
 contradict itself (`consistent`), the SQL it shows is the SQL its identification of the
 implementation is about, and the source files it lists are those its identification of the
@@ -944,7 +958,9 @@ theorem read_accepted (hash : String → String) (text : String) (j : Json) (d :
       Decidable.not_not.1 hi, Decidable.not_not.1 ht, src, hsrc, Decidable.not_not.1 hs⟩
   · cases h
 
-/-- **In a document that does not contradict itself, the members `established`, `exit`,
+/-- 題名: 自分と矛盾しない保存結果では、成立したか・終了コード・理由などの項目が、残りの内容から計算したとおりに書かれている
+
+**In a document that does not contradict itself, the members `established`, `exit`,
 `reason`, `message`, `notice` and `trustBoundary` are written exactly as they are computed
 from the rest** (`expected`; the order of the members of an object apart). This is the
 unfolding of `consistent`, nothing more.

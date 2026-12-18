@@ -124,7 +124,9 @@ it; `Translate.step` refuses such a target, so no generated model has that shape
 def modelSem (ctx : Ctx) (m : Model) : Semantics Database Table :=
   closureSem (srcSem (coreEnv ctx)) queryReads queryUnfiltered m.nodes m.target
 
-/-- **A model without logical views means what the pipeline of its tables means**: the
+/-- 題名: 論理ビューの無いモデルの意味は、テーブルのノードを依存の順に実行するパイプラインの意味と同じ
+
+**A model without logical views means what the pipeline of its tables means**: the
 run of the nodes in dependency order, each replaced by the result of its definition
 (`Pipeline.dagSem` over `Pipeline.nodeSem`).
 
@@ -256,7 +258,9 @@ def satGoal (m : Model) (as : List AssumptionDef) : Prop :=
 
 /-! ## Reading the premise -/
 
-/-- **The schema premise, spelled out.** An input conforms exactly when every declared
+/-- 題名: 入力が宣言に合うのは、宣言されたどの入力テーブルも存在し、どの行も値のモデルの列を型どおりに持ち REQUIRED の列に NULL が無いとき、かつそのときに限る
+
+**The schema premise, spelled out.** An input conforms exactly when every declared
 input table exists and each of its rows is a row of the declared table as the value model
 shows it (`InputRow`: `.typed` gives `Row.HasSchema`, `.required` the absence of NULL in the
 columns declared REQUIRED; `InputRow.int` and `InputRow.bool` give the value itself).
@@ -371,7 +375,9 @@ theorem runGoal_iff (m : Model) (as : List AssumptionDef) :
       (∃ t, modelSem ctx m db (.success t)) ∧ ∀ o, modelSem ctx m db o → ∃ t, o = .success t :=
   Iff.rfl
 
-/-- **The success goal of any statement is the goal of normal execution.** A success goal
+/-- 題名: 成功の保証の証明目標は、要件の文が何であっても、正常実行の証明目標と同値
+
+**The success goal of any statement is the goal of normal execution.** A success goal
 does not read its statement.
 
 **成功の保証の証明目標は、文が何であっても、正常実行の証明目標と同じである。** 成功の保証は、要件の
@@ -399,7 +405,9 @@ theorem runGoal_mono {m : Model} {as bs : List AssumptionDef}
 
 /-! ## Lemmas an author needs first -/
 
-/-- **Without stated assumptions, the premises of a goal can hold**: the database in which
+/-- 題名: 前提を明示していなければ、証明目標が対象にする入力は存在する（入力テーブルがすべて 0 行のデータベース）
+
+**Without stated assumptions, the premises of a goal can hold**: the database in which
 every declared input table has no row conforms to every declaration. This theorem is the
 satisfiability witness of a proposition for which the author states no assumption.
 

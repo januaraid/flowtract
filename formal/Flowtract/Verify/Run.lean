@@ -738,7 +738,9 @@ theorem withPremises_shape (L L' : ReqLib) (ps : List ((String × Digest) × Ass
     | some p => rfl
     | none => exact hass a
 
-/-- **The outcome does not depend on the propositional content of the library.** Two
+/-- 題名: 形（対象・列・宣言したテーブル）が同じ 2 つのライブラリは、報告を含めて同じ検証の結果を与える
+
+**The outcome does not depend on the propositional content of the library.** Two
 libraries with the same shapes (targets, columns, declared tables) give the same outcome,
 report included. So the run of the product, which computes with shapes only, is the run
 with the library of the real definitions.
@@ -811,7 +813,9 @@ theorem fault_none (i : Input) (h : fault i = none) :
             exact ⟨by simpa using hd, hp, hc⟩
           · cases h
 
-/-- **Exit code 0 is reached only when the kernel confirmed the terms the program built
+/-- 題名: 終了コード 0 のとき、モデル・要件体系・証拠の 3 つの証明書をカーネルがすべて確かめている
+
+**Exit code 0 is reached only when the kernel confirmed the terms the program built
 for the data of the run**: the model term (its tree is the tree literal of the model of
 this run) and the reading of the requirement systems and of the evidence (the trees of the
 project's constants are the tree literals of what was read).
@@ -849,7 +853,9 @@ theorem outcome_zero (i : Input) (L : ReqLib) (h : Cli.exitCode (outcomeWith i L
     rw [hf] at h
     exact absurd h (fault_exit i o hf)
 
-/-- **Exit code 0 is reached only for a translation that passes the checks of
+/-- 題名: 終了コード 0 のとき、変換は最後の段の検査（名前が重ならない、対象の意味が定まる、閉包が型付けできる、失敗しうる論理ビューが無い）を通っている
+
+**Exit code 0 is reached only for a translation that passes the checks of
 `Translate.deliver`**, whatever the input of the run is: different names, a target whose
 meaning is defined (`Pipeline.targetSupported`), a well-typed closure, and no logical
 view whose query may fail. So no verification is established for a translation that
@@ -948,7 +954,9 @@ theorem established_accepted (i : Input) (L : ReqLib)
   refine ⟨used, withinStated_sub hw, kernel_accepted i L _ prf hk hau, d, ?_⟩
   simpa [checkers, List.any_eq_true, request] using hsat
 
-/-- **Without an accepted theorem for its goal, a proposition prevents exit code 0.** If,
+/-- 題名: ある命題の目標の証明の定理を事実の表が 1 つも受理していなければ、終了コード 0 にはならない
+
+**Without an accepted theorem for its goal, a proposition prevents exit code 0.** If,
 for some proposition, the fact table accepts no proof theorem for a goal of that
 proposition — because no theorem was named, because it does not exist, because its type
 is not the goal generated from the model of this run (a proof made for another model,
@@ -976,7 +984,9 @@ theorem unaccepted_not_established (i : Input) (L : ReqLib) (p : PropSpec)
   rw [hno en hen used hg] at hacc
   cases hacc
 
-/-- **A requirement system without a proposition never ends with exit code 0.**
+/-- 題名: 命題が 1 つも無い要件体系の検証は、終了コード 0 で終わらない
+
+**A requirement system without a proposition never ends with exit code 0.**
 
 **命題が 1 つも無い要件体系の検証は、終了コード 0 で終わらない。**
 
@@ -1044,7 +1054,9 @@ theorem checkers_sound (i : Input) (L : ReqLib) (E : Elab)
   lib := hlib.symm
   registry := hreg.symm
 
-/-- **An established verification means that every goal holds, if the accepted facts are
+/-- 題名: 検査器が健全なら、終了コード 0 のとき、どの命題の目標も明示された前提のもとで成り立ち、その前提は同時に成り立ちうる
+
+**An established verification means that every goal holds, if the accepted facts are
 true.** Under the suppositions of `checkers_sound`: if the verification ends with exit
 code 0, then for every proposition of the requirement system the goal under the
 assumptions stated for it holds in `E`, and those assumptions are satisfiable.

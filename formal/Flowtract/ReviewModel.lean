@@ -140,7 +140,9 @@ def notGuaranteed (s : SpecIdentity) : List NotGuaranteed :=
   (s.propositions.filter fun p => decide (p.kind = .post ∧ ¬ SuccessCovered s p)).map
     fun p => .successNotCovered p.key
 
-/-- A missing success guarantee is listed for every postcondition that no success
+/-- 題名: 成功の保証が無いと挙がるのは、その識別の事後条件がどの成功の義務にも覆われていないとき、かつそのときに限る
+
+A missing success guarantee is listed for every postcondition that no success
 obligation covers — also when a success obligation with the same identifier exists but
 has another statement or further assumptions — and for nothing else.
 
@@ -187,12 +189,16 @@ def canonicalOf (s : SpecIdentity) : Canonical :=
     assumptions := s.allAssumptions
     notGuaranteed := notGuaranteed s }
 
-/-- The view determines the requirement: two different requirements are never shown
+/-- 題名: 表示の中心部分が同じ二つの要件は、仕様が同じである
+
+The view determines the requirement: two different requirements are never shown
 alike. -/
 theorem canonicalOf_inj {s s' : SpecIdentity} (h : canonicalOf s = canonicalOf s') : s = s' :=
   congrArg Canonical.spec h
 
-/-- Completeness: every required proposition is shown, with its statement and exactly the
+/-- 題名: 仕様が要求するどの命題も、その文と、その命題に明示された前提だけを添えて表示される
+
+Completeness: every required proposition is shown, with its statement and exactly the
 assumptions stated for it.
 
 変数:
@@ -205,7 +211,9 @@ theorem proposition_shown (s : SpecIdentity) (p : PropSpec)
       v.key = p.key ∧ v.statement = p.statement ∧ v.assumptions = s.statedFor p :=
   ⟨propView s p, List.mem_map.2 ⟨p, hp, rfl⟩, rfl, rfl, rfl⟩
 
-/-- Soundness: every proposition shown is a required proposition of the specification.
+/-- 題名: 表示されるどの命題も、仕様が要求する命題から作られたものである
+
+Soundness: every proposition shown is a required proposition of the specification.
 
 変数:
 * `s` — 要件の仕様。例: `sales_daily` の現在の仕様
@@ -216,7 +224,9 @@ theorem shown_proposition (s : SpecIdentity) (v : PropView)
   obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hv
   exact ⟨p, hp, rfl⟩
 
-/-- Every stated assumption — common and proposition-specific — is shown.
+/-- 題名: 表示される前提の一覧は、共通の前提と命題ごとの前提の全体である
+
+Every stated assumption — common and proposition-specific — is shown.
 
 変数:
 * `s` — 要件の仕様。例: `sales_daily` の現在の仕様 -/
@@ -225,7 +235,9 @@ theorem assumptions_shown (s : SpecIdentity) :
 
 /-! ## The view and the verification -/
 
-/-- **What is shown is what is proved.** When the verification is established (with sound
+/-- 題名: 検査器が健全で検証が成立したなら、表示される命題の証明目標は表示された前提の下で成り立ち、その前提は同時に成り立ちうる
+
+**What is shown is what is proved.** When the verification is established (with sound
 checkers), every proposition shown is a required proposition; the generated goal for the statement shown,
 under the assumptions shown, holds for the verified version; and those assumptions are
 satisfiable.
@@ -247,7 +259,9 @@ theorem shown_is_proved (E : Elab) (c : Checkers) (hc : CheckersSound E c)
   have hsem := verify_semantic_sound E c hc g hg r h
   exact ⟨p, hp, rfl, rfl, (hsem p hp).1, (hsem p hp).2⟩
 
-/-- **When a success guarantee is shown as covering a postcondition, it does.** If the
+/-- 題名: 検査器が健全で検証が成立したとき、成功の義務に覆われた事後条件には、同じ文の成功の証明目標がその前提の下で成り立つ
+
+**When a success guarantee is shown as covering a postcondition, it does.** If the
 verification is established (with sound checkers) and the proposition `p` is covered (`SuccessCovered`),
 there is a success obligation with the statement of `p` whose generated goal holds under
 the assumptions of `p`: wherever those assumptions hold, the run succeeds with an output
@@ -263,12 +277,16 @@ theorem success_covered_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c)
   · simpa [PropSpec.key] using (congrArg Prod.snd hk)
   · exact denote_weaken E _ (r.spec.statedFor p) hsub (hsem q hq).1
 
-/-- The mark "covered by a success obligation" is shown exactly when it holds. -/
+/-- 題名: 成功の義務に覆われているという印が付くのは、実際に覆われているとき、かつそのときに限る
+
+The mark "covered by a success obligation" is shown exactly when it holds. -/
 theorem successCovered_iff (s : SpecIdentity) (p : PropSpec) :
     (propView s p).successCovered = true ↔ SuccessCovered s p := by
   simp [propView]
 
-/-- Every success obligation of the same requirement is shown with its **own** statement
+/-- 題名: 同じ要件の成功の義務は、どれもそれ自身の文と前提で表示され、それ以外は表示されない
+
+Every success obligation of the same requirement is shown with its **own** statement
 and its **own** assumptions. -/
 theorem mem_successObligations (s : SpecIdentity) (p : PropSpec)
     (v : SuccessView) :

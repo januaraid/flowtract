@@ -165,6 +165,7 @@ answers (`tableOf_get`, `nameTable_get`). -/
 def tableOf {α β : Type} (key : α → String) (val : α → β) (l : List α) : Std.HashMap String β :=
   l.foldl (fun m a => m.insertIfNew (key a) (val a)) {}
 
+/-- 題名: キーによる表引きは、一覧の中でそのキーを持つ最初の要素の値を返すことと同じである -/
 theorem tableOf_get {α β : Type} (key : α → String) (val : α → β) (l : List α) (k : String) :
     (tableOf key val l)[k]? = (l.find? fun a => key a == k).map val := by
   have gen : ∀ (l : List α) (m : Std.HashMap String β),
@@ -187,6 +188,7 @@ theorem tableOf_get {α β : Type} (key : α → String) (val : α → β) (l : 
 
 def nameTable (x : Extraction) : Std.HashMap String Decl := tableOf (·.entry.name) id x.decls
 
+/-- 題名: 名前による表引きは、抽出結果からその名前を持つ最初の宣言を探すことと同じである -/
 theorem nameTable_get (x : Extraction) (n : String) : (nameTable x)[n]? = x.find n := by
   simp [nameTable, tableOf_get, Extraction.find]
 
@@ -259,7 +261,9 @@ def projectOf (x : Extraction) (artifacts : List Artifact) : Project :=
 theorem find_eq (x : Extraction) : (fun n => (nameTable x)[n]?) = x.find :=
   funext (nameTable_get x)
 
-/-- An entry of the project's library is the entry of an extracted declaration with that
+/-- 題名: カタログのライブラリの項目は、同じ内容識別子を持つ抽出された宣言の項目である
+
+An entry of the project's library is the entry of an extracted declaration with that
 content identity. -/
 theorem projectOf_library (x : Extraction) (a : List Artifact) (d : Digest) (e : Entry)
     (h : (projectOf x a).library d = some e) : ∃ c ∈ x.decls, c.digest = d ∧ c.entry = e := by
@@ -267,13 +271,17 @@ theorem projectOf_library (x : Extraction) (a : List Artifact) (d : Digest) (e :
   obtain ⟨c, hc, rfl⟩ := h
   exact ⟨c, List.mem_of_find?_eq_some hc, by simpa using List.find?_some hc, rfl⟩
 
-/-- The dependencies of a content identity are those of the declaration that has it. -/
+/-- 題名: 内容識別子の依存は、その識別子を持つ最初の抽出された宣言から求めた依存であり、そのような宣言が無ければ入手不可
+
+The dependencies of a content identity are those of the declaration that has it. -/
 theorem projectOf_deps (x : Extraction) (a : List Artifact) (d : Digest) :
     (projectOf x a).deps d = (x.byDigest d).bind (depsOf x.find) := by
   simp only [projectOf, tableOf_get, find_eq, Extraction.byDigest]
   cases x.decls.find? fun c => c.digest == d <;> rfl
 
-/-- The general requirements of the project are those of the index. -/
+/-- 題名: カタログの一般の要件は、索引の要件をそれぞれ変換したものである
+
+The general requirements of the project are those of the index. -/
 theorem projectOf_general (x : Extraction) (a : List Artifact) :
     (projectOf x a).general = x.index.map (generalOf x.find) := by
   simp only [projectOf, find_eq]
@@ -285,7 +293,9 @@ def users (x : Extraction) : Std.HashMap String (List String) :=
   (x.decls.flatMap fun o => o.entry.refs.eraseDups.map fun r => (r, o.entry.name)).foldl
     (fun m p => m.insert p.1 (p.2 :: m.getD p.1 [])) {}
 
-/-- **Exactly the declarations that refer to a name are listed for it.** -/
+/-- 題名: ある名前の参照元として挙がるのは、その名前を参照する抽出された宣言であり、それに限る
+
+**Exactly the declarations that refer to a name are listed for it.** -/
 theorem mem_users (x : Extraction) (k u : String) :
     u ∈ (users x).getD k [] ↔ ∃ o ∈ x.decls, o.entry.name = u ∧ k ∈ o.entry.refs := by
   have gen : ∀ (l : List (String × String)) (m : Std.HashMap String (List String)),
@@ -382,7 +392,9 @@ theorem declView_complete (f g : String → Option Decl) (u v : List String) (x 
   cases h : c.entry.value <;> cases h' : d.entry.value <;> simp_all
   exact Tm.tokens_injective hv
 
-/-- **Every reference is listed**, with the declaration it leads to or with none. -/
+/-- 題名: 宣言が参照するどの名前も、行き先の宣言の有無とともに参照の一覧に載る
+
+**Every reference is listed**, with the declaration it leads to or with none. -/
 theorem declView_references (find : String → Option Decl) (u : List String) (x : Extraction)
     (c : Decl) (n : String) (hn : n ∈ c.entry.refs) :
     (n, (find n).map (·.digest)) ∈ (declView find u x c).references :=
@@ -420,7 +432,9 @@ def diagnostics (find : String → Option Decl) (x : Extraction) : List Diagnost
   ((x.decls.filter fun c => !c.external && !x.modules.any (·.name == c.module)).map
     fun c => .noModule c.entry.name)
 
-/-- **Whatever cannot be shown is listed**: every problem the extractor reported, every
+/-- 題名: 抽出器の報告、行き先の無い参照、依存が入手できない宣言、抽出されなかった索引の文は、すべて診断に載る
+
+**Whatever cannot be shown is listed**: every problem the extractor reported, every
 reference that leads nowhere (of a declaration whose references are followed), every
 declaration without available dependencies, and every statement of the index that was
 not extracted. -/
@@ -635,14 +649,18 @@ def conclusionChange (a b : List Binder × Node) : List DeclChange :=
     | some c => if c = b.2 then [] else [.conclusion]
     | none => [.conclusionUnconfirmed]
 
-/-- "Not compared" is said only where positions do not mean the same. -/
+/-- 題名: 結論が比較未確認とされたなら、二つの文の変数と前提の数は異なる
+
+"Not compared" is said only where positions do not mean the same. -/
 theorem conclusionUnconfirmed_only_shifted (a b : List Binder × Node)
     (h : DeclChange.conclusionUnconfirmed ∈ conclusionChange a b) : a.1.length ≠ b.1.length := by
   intro e
   simp only [conclusionChange, e, ↓reduceIte] at h
   split at h <;> simp at h
 
-/-- With the same variables and premises, no named change of the conclusion means the
+/-- 題名: 変数と前提が同じ二つの文で結論の変化が挙がらなければ、結論は同じである
+
+With the same variables and premises, no named change of the conclusion means the
 same conclusion. -/
 theorem conclusionChange_nil (a b : List Binder × Node) (hb : a.1 = b.1)
     (h : conclusionChange a b = []) : a.2 = b.2 := by
@@ -665,7 +683,9 @@ def declChangeKinds (o n : Entry) : List DeclChange :=
     then [.arrangement] else []) ++
   (if o.members = n.members then [] else [.members])
 
-/-- **Nothing named means the same content**: kind, type, body and members agree. -/
+/-- 題名: 宣言の変化の種類が一つも挙がらなければ、種類・型・本体・メンバーはすべて同じである
+
+**Nothing named means the same content**: kind, type, body and members agree. -/
 theorem declChangeKinds_nil (o n : Entry) (h : declChangeKinds o n = []) :
     o.kind = n.kind ∧ o.type = n.type ∧ o.value = n.value ∧ o.members = n.members := by
   simp only [declChangeKinds, List.append_eq_nil_iff, ite_eq_left_iff, ite_eq_right_iff,
@@ -698,6 +718,7 @@ def isChain (refs : String → List String) : List String → Bool
   | a :: b :: rest => (refs a).contains b && isChain refs (b :: rest)
   | _ => true
 
+/-- 題名: 参照の経路の検査に通った並びでは、先頭の宣言は次の宣言を参照し、残りの並びも検査に通る -/
 theorem isChain_cons (refs : String → List String) (a b : String) (rest : List String)
     (h : isChain refs (a :: b :: rest) = true) : b ∈ refs a ∧ isChain refs (b :: rest) = true := by
   simpa [isChain] using h
@@ -778,7 +799,9 @@ of that name, and it is listed with the declarations that refer to it.
 def Extraction.view (x : Extraction) (c : Decl) : DeclView :=
   declView x.find ((users x).getD c.entry.name []) x c
 
-/-- **Every extracted declaration is displayed**: in its module, or among those that
+/-- 題名: 抽出されたどの宣言も、そのモジュールの中か、どのモジュールにも属さない宣言の中に表示される
+
+**Every extracted declaration is displayed**: in its module, or among those that
 belong to no extracted module.
 
 変数:
@@ -802,7 +825,9 @@ theorem display_complete (limit : Nat) (x : Extraction) (b : Option Extraction) 
     simp only [List.mem_filter]
     exact ⟨hc, by simpa using h⟩
 
-/-- What cannot be shown is listed in the display model (`diagnostics_complete`). -/
+/-- 題名: 表示モデルの診断は、抽出結果から求めた、表示できないものの一覧そのものである
+
+What cannot be shown is listed in the display model (`diagnostics_complete`). -/
 theorem display_diagnostics (limit : Nat) (x : Extraction) (b : Option Extraction) :
     (display limit x b).diagnostics = diagnostics x.find x := by
   simp only [display, find_eq]

@@ -95,7 +95,9 @@ open Flowtract.Resolved (FullDb FullRow Cell Layout DerivedColumn QueryStmt eras
 
 variable {U : Type}
 
-/-- **A translated create-only node means what its resolved statement means.** For a
+/-- 題名: 変換に通った文と、変換後のクエリで作るテーブルのノードは、宣言に合う入力で同じ結果を許す
+
+**A translated create-only node means what its resolved statement means.** For a
 statement `convert` accepts, the meaning the pipeline model gives to the node defined by
 the converted query, on the value model of a conforming database, allows exactly the
 results the resolved statement allows on that database. A supporting theorem: it is
@@ -126,7 +128,9 @@ theorem argsTyped_length : ∀ {vs : List Value} {ts : List SqlType}, Sql.ArgsTy
   | [], [], _ => rfl
   | _ :: _, _ :: _, h => by simp [argsTyped_length h.2]
 
-/-- **型の付いたクエリが成功して返す行は、出力の列の数の値を持ち、それぞれが出力の列の型を
+/-- 題名: 登録簿が整合し読むテーブルの行が型に合うとき、型の付いたクエリが成功して返すどの行も出力の列の型を持つ
+
+**型の付いたクエリが成功して返す行は、出力の列の数の値を持ち、それぞれが出力の列の型を
 持つ。** 関数レジストリが整合していて、クエリの SELECT の式が、読むテーブルの列の型 `k` のもとで
 型 `os` を持ち、読むテーブルの行がどれも `k` に合っているとき、成功した結果のどの行も、`os` と
 同じ数の値からなり、位置ごとにその型の値である（NULL はどの型の値でもある）。
@@ -541,7 +545,9 @@ queries. -/
 abbrev nodeMeaning (env : Env) : String → Pipeline.NodeProgram Query → Semantics Database Table :=
   fun n P => Pipeline.nodeSem (Sql.srcSem env) n P
 
-/-- **変換した閉包の、文の実行とモデルの実行は、1 段ずつ対応する。** 前提（冒頭の 1〜4）のもとで:
+/-- 題名: 変換した全件置換のノードの並びでは、文の並びの実行の結果とモデルでの実行の結果が、値のモデルに直して互いに対応する
+
+**変換した閉包の、文の実行とモデルの実行は、1 段ずつ対応する。** 前提（冒頭の 1〜4）のもとで:
 文の並びの実行（宣言されたすべての列を持つデータベースの上）の結果を値のモデルに直したものは、
 変換後のクエリの並びの、パイプラインのモデルでの実行（値のモデルに直したデータベースの上）の
 結果であり、逆に、モデルでの実行の結果はどれも、文の並びの実行のある結果を値のモデルに直した
@@ -617,7 +623,9 @@ theorem run_translated (hg : env.reg.Consistent) : ∀ (items : List Item) (S : 
       · exact ⟨.failure, by rw [hstmts]; exact .fail ((hiff _).2 hf), rfl⟩
       · exact absurd ((hiff _).2 hd) (stmt_not_divergence env it.stmt db)
 
-/-- **変換した依存閉包の全体の意味は、解決済みの文を依存の順に実行したときの意味と同じである
+/-- 題名: 全件置換のノードだけの閉包では、変換の前提のもとで、解決済みの文の実行と形式モデルは対象に同じ結果を許す
+
+**変換した依存閉包の全体の意味は、解決済みの文を依存の順に実行したときの意味と同じである
 （全件置換のノードだけの閉包について、下の前提のもとで）。** 対象のテーブルについて、解決済みの
 文の並びを、宣言されたすべての列を持つデータベースの上で実行して得られる結果（`stmtsSem`。値の
 モデルで取り出したもの）と、変換後のクエリの並びの、パイプラインの形式モデルでの意味
@@ -1753,7 +1761,9 @@ theorem closureModel_program (items : List Item) :
       rw [closureModel_cons_table rest hview, List.map_cons, ih]
       rfl
 
-/-- **テーブルと論理ビューを区別した、変換した依存閉包の全体の意味は、解決済みの文（テーブルを作る
+/-- 題名: テーブルと論理ビューの閉包では、変換の前提のもとで、解決済みの文の意味と形式モデルは対象に同じ結果を許す
+
+**テーブルと論理ビューを区別した、変換した依存閉包の全体の意味は、解決済みの文（テーブルを作る
 文と、論理ビューを作る文）の意味と同じである（下の前提のもとで）。** 対象のテーブルまたはビューに
 ついて、文の側の意味（`closureStmtsSem`: テーブルを作る文は実行のときに評価し、論理ビューを作る文は
 何も評価せず、ビューを読む文がその時点で評価する）と、形式モデルの側の意味

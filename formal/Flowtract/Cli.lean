@@ -778,7 +778,9 @@ theorem violations_nil_iff (op : Operation) (opts : List (Opt × String)) :
     · simpa using hw.formats x hx
     · simp [hw.selection]
 
-/-- **`parse` accepts exactly the well-formed inputs**: the operation word names an
+/-- 題名: コマンドラインの入力が呼び出しとして受け付けられるのは、操作とオプションが入力どおりで、その呼び出しが整っているとき、かつそのときに限る
+
+**`parse` accepts exactly the well-formed inputs**: the operation word names an
 operation, every option name names an option, and the invocation is well formed. Nothing
 else is accepted, and what is accepted is the input as given.
 
@@ -817,7 +819,9 @@ theorem parse_ok_iff (raw : Raw) (inv : Invocation) :
     simp only
     rw [(violations_nil_iff inv.operation inv.options).2 hw]
 
-/-- An unknown operation word is rejected.
+/-- 題名: どの操作の語とも一致しない語の入力は、受け付けられない
+
+An unknown operation word is rejected.
 
 変数:
 * `raw` — 操作の語がどの操作の語とも一致しない入力。例: 操作の語が `verfy` の入力
@@ -827,7 +831,9 @@ theorem unknown_operation_rejected (raw : Raw) (h : ∀ o : Operation, o.name �
     (inv : Invocation) : parse raw ≠ .ok inv := fun hp =>
   h inv.operation ((parse_ok_iff raw inv).1 hp).1.symm
 
-/-- An unknown option is rejected, wherever it stands.
+/-- 題名: どのオプション名とも一致しない名前を一つでも含む入力は、受け付けられない
+
+An unknown option is rejected, wherever it stands.
 
 変数:
 * `raw` — コマンドラインに打たれたままの入力。例: 操作の語 `verify` と `(targt, sales_daily)` を含む組の並び
@@ -841,7 +847,9 @@ theorem unknown_option_rejected (raw : Raw) (n v : String) (hm : (n, v) ∈ raw.
   obtain ⟨x, _, hx⟩ := List.mem_map.1 hm
   exact h x.1 (congrArg Prod.fst hx)
 
-/-- An accepted invocation gives every option at most one value: there is no "last one
+/-- 題名: 受け付けられた呼び出しでは、どのオプションの値も一つに決まる
+
+An accepted invocation gives every option at most one value: there is no "last one
 wins".
 
 変数:
@@ -1041,7 +1049,9 @@ def resolveTarget (g : Dependency.Graph) (name : String) : Except TargetError St
   | [x] => .ok x
   | xs => .error (.ambiguous name xs)
 
-/-- A target is accepted only if the name denotes exactly one node; an ambiguous name is
+/-- 題名: 対象の名前がノードに決まるのは、その名前の候補がちょうど一つのとき、かつそのときに限る
+
+A target is accepted only if the name denotes exactly one node; an ambiguous name is
 reported with all its candidates and never resolved by a rule of preference.
 
 変数:
@@ -1130,7 +1140,9 @@ theorem verify_names_combination (inv : Invocation) (hw : WellFormed inv)
   obtain ⟨e, he⟩ := lookup_of_mem (hw.complete .engine (hreq _ (by simp [axisOpts])))
   exact ⟨⟨f, d, e⟩, by simp [Invocation.combination, Invocation.get, hf, hd, he]⟩
 
-/-- **受け付けた要件検証の呼び出しは、プロジェクトを明示している。** プロジェクトは、要件体系と
+/-- 題名: 受け付けられた要件検証の呼び出しは、Lean のプロジェクトを必ず指定している
+
+**受け付けた要件検証の呼び出しは、プロジェクトを明示している。** プロジェクトは、要件体系と
 証明のある Lean プロジェクトのディレクトリである（コンパイル済み成果物を明示していることは
 `verify_names_artifacts`）。Flowtract が版を選んだり、既定の場所を推測したりすることは無い。
 
@@ -1143,7 +1155,9 @@ theorem compiled_artifacts_named (raw : Raw) (inv : Invocation) (h : parse raw =
   obtain ⟨_, _, hw⟩ := (parse_ok_iff raw inv).1 h
   exact lookup_of_mem (hw.complete .project (by rw [hop]; decide))
 
-/-- **An accepted verification names the compiled artifact and the target.** Flowtract
+/-- 題名: 受け付けられた要件検証の呼び出しは、コンパイル済み成果物と対象を必ず指定している
+
+**An accepted verification names the compiled artifact and the target.** Flowtract
 looks for no artifact at a default place and chooses no target.
 
 **受け付けた要件検証の呼び出しは、コンパイル済み成果物と対象を明示している。** Flowtract が、既定の
@@ -1658,7 +1672,9 @@ def describe : Description :=
     defaultLimits := defaultLimits
     notes := usageNotes }
 
-/-- **The description is complete and exact**: every operation is described, and an
+/-- 題名: 自己説明はどの操作も載せ、操作が受け付けるオプションは説明に載るものとちょうど一致する
+
+**The description is complete and exact**: every operation is described, and an
 option is accepted for an operation exactly when the description lists it. -/
 theorem describe_complete (o : Operation) :
     ∃ d ∈ describe.operations, d.operation = o ∧ d.name = o.name ∧

@@ -319,6 +319,7 @@ def exampleMetadata : Json :=
         ("rangeElementType", .obj [("type", .str "DATE")])],
       .obj [("name", .str "x"), ("type", .str "FUTURETYPE")]])])]
 
+/-- 題名: （例）古い型名・入れ子・型の引数・既定のモード・未知の型名を含む BigQuery のメタデータが、期待どおりの宣言に取り込まれる -/
 theorem example_import :
     isOk (ofBigQueryTableJson exampleMetadata)
       { table := "p.raw.orders"
@@ -331,7 +332,9 @@ theorem example_import :
             { name := "x", type := .other "FUTURETYPE" } ] } = true := by
   decide +kernel
 
-/-- A field with a member outside the table, a default value expression, a table member
+/-- 題名: （例）未対応の項目、TABLE 以外や不明の種類、既定値の式、STRUCT 内の型の引数などを持つメタデータは、理由を付けて断られる
+
+A field with a member outside the table, a default value expression, a table member
 outside the table and a parameter inside a STRUCT are refused, each by name. -/
 theorem example_import_refusals :
     isError (ofBigQueryTableJson (.obj [("view", .obj []), ("tableReference", .null),

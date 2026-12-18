@@ -301,7 +301,9 @@ theorem Registry.apply_fn {g : Registry} {f : FnRef} {o : Signature} {s : SigSpe
   rw [eagerLift_okAll, hfn]
   rfl
 
-/-- The meaning of a non-`SAFE.` call of an eager entry: the eager convention. -/
+/-- 題名: SAFE. でない即時評価の関数の呼び出しに許される結果は、引数がすべて値なら規則の結果、エラーの引数があればそのエラーに限る
+
+The meaning of a non-`SAFE.` call of an eager entry: the eager convention. -/
 theorem Registry.apply_eager {g : Registry} {f : FnRef} {o : Signature} {s : SigSpec}
     (h : g.entry f o = some s) (hsafe : f.safe = false) {sem : Signature → FnSem}
     (hb : s.body = .eager sem) (c : Ctx) (rs : List Res) (res : Res) :
@@ -309,7 +311,9 @@ theorem Registry.apply_eager {g : Registry} {f : FnRef} {o : Signature} {s : Sig
   rw [Registry.apply_entry h]
   simp only [SigSpec.RuleFor, hsafe, Bool.false_eq_true, ↓reduceIte, hb, FnBody.Rule]
 
-/-- The meaning of a call of a form: its evaluation rule. -/
+/-- 題名: SAFE. でない、評価規則を持つ関数の呼び出しに許される結果は、その評価規則が許す結果と同じ
+
+The meaning of a call of a form: its evaluation rule. -/
 theorem Registry.apply_form {g : Registry} {f : FnRef} {o : Signature} {s : SigSpec}
     (h : g.entry f o = some s) (hsafe : f.safe = false)
     {rule : Signature → Ctx → List Res → Res → Prop} {fv : Signature → List Value → Res}
@@ -679,6 +683,7 @@ theorem FnSpec.consistent_two (id : FnId) (s₁ s₂ : SigSpec) (complete : Bool
 def Registry.core : Registry :=
   ⟨[addSpec, equalSpec, lessSpec, notSpec, isNullSpec, absSpec, andSpec, orSpec]⟩
 
+/-- 題名: 中核の関数の登録簿は整合している（関数の名前が重複せず、どの関数の定義も整合する） -/
 theorem core_consistent : Registry.core.Consistent where
   ids_unique := by decide
   specs := by
@@ -704,6 +709,7 @@ theorem core_consistent : Registry.core.Consistent where
 def Registry.IncludesCore (g : Registry) : Prop :=
   ∀ s ∈ Registry.core.specs, g.find s.id = some s
 
+/-- 題名: 中核の関数の登録簿は、中核の関数の定義をそのまま含む -/
 theorem core_includesCore : Registry.core.IncludesCore := by
   intro s hs
   simp only [Registry.core, List.mem_cons, List.not_mem_nil, or_false] at hs
@@ -718,7 +724,9 @@ theorem Registry.IncludesCore.entry {g : Registry} (h : g.IncludesCore) {f : FnR
 
 /-! ## `SAFE.ABS` (the `SAFE.` variant of a core entry, derived by the registry) -/
 
-/-- `SAFE.ABS` of the least INT64 is NULL, where `ABS` fails. -/
+/-- 題名: （例）INT64 の最小値の ABS は桁あふれの失敗が許され、SAFE.ABS の結果は NULL に限る
+
+`SAFE.ABS` of the least INT64 is NULL, where `ABS` fails. -/
 theorem safe_abs_min (c : Ctx) :
     Registry.core.Apply c ⟨"ABS", false⟩ absSig [.ok (Value.int int64Min)] (.error .overflow) ∧
     ∀ res, Registry.core.Apply c ⟨"ABS", true⟩ absSig [.ok (Value.int int64Min)] res ↔

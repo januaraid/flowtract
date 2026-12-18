@@ -569,7 +569,9 @@ def Descriptors.ofFileDescriptorSet (b : ByteArray) : Except String Descriptors 
     | some (e, n) => .error s!"enum {e}: value name {n} is declared twice"
     | none => .error "internal: a field number or a field name is declared twice"
 
-/-- **`Descriptors.ofFileDescriptorSet` が答える表では、どのメッセージ型でもフィールドの番号と名前が
+/-- 題名: 記述子集合から読んだ型の表では、フィールドの番号と名前、列挙値の名前が重複しない
+
+**`Descriptors.ofFileDescriptorSet` が答える表では、どのメッセージ型でもフィールドの番号と名前が
 重複せず、どの列挙型でも値の名前が重複しない。**
 
 変数:
