@@ -126,8 +126,8 @@ reading_phrase mergeRows' (keys : List Nat) (pre src : Sql.Table) :
 reading_phrase updatedBy (m : UpdateMethod) (pre q : Sql.Table) (o : Outcome Sql.Table) :
     "{o}は、{pre}に{q}を{m}で適用したときに許される結果である" := Updated m pre q o
 reading_phrase updateRun (run : Outcome Sql.Table → Prop) (m : UpdateMethod) (pre : Sql.Table) (o : Outcome Sql.Table) :
-    "{o}は、{pre}に対する増分実行として許される結果である（増分クエリの結果として{run}が許すもののうち、成功ならそれを{m}で適用した結果、失敗か結果の得られない実行ならそのまま）"
-  note "増分クエリが失敗するか終わらないときは、更新方式を適用せず、その失敗・結果が得られないことがそのまま実行の結果になる。" := UpdateRun run m pre o
+    "{o}は、{pre}に対する増分実行として許される結果である（増分クエリの結果として{run}が許すもののうち、成功ならそれを{m}で適用した結果、失敗か停止しない実行ならそのまま）"
+  note "増分クエリが失敗するか終わらないときは、更新方式を適用せず、その失敗・停止しないことがそのまま実行の結果になる。" := UpdateRun run m pre o
 reading_phrase dagMeaning {α : Type} (sem : String → α → Semantics Database Table) (nodes : List (String × α)) (target : String) :
     "{sem}で解釈した{nodes}を順に実行したあとの、{target}の結果の意味" := dagSem sem nodes target
 reading_phrase pipelineNodesOf {α : Type} (resolve : Digest → Option α) (closure : List (String × Digest)) :

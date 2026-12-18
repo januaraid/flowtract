@@ -536,19 +536,19 @@ reading_phrase conformWords (m : Model) (db : Database) : "{db}には、{m}の�
 reading_phrase inputRowWords (t : Schema.Table) (r : Row) : "{r}は、{t}の宣言に合う行である"
   note "値を扱う列（いまは INT64 と BOOL）の数だけ値があり、それぞれが宣言された型の値（NULL を含む）で、REQUIRED と宣言された列の値は NULL でない。" := InputRow t r
 reading_phrase admissibleWords (m : Model) (as : List AssumptionDef) (db : Database) : "{db}は、{m}と{as}が定める入力の条件を満たす"
-  note "宣言されたどの入力テーブルも宣言どおりに存在し、並べた前提がどれも成り立つこと。" := Admissible m as db
-reading_phrase postGoalWords (m : Model) (rd : ReqDef) (as : List AssumptionDef) : "前提{as}のもとで、どの SQL の実行環境でも、{m}の実行が成功したときの出力は、{rd}の条件を満たす"
-  note "対象は、入力テーブルが宣言どおりに存在し、並べた前提がどれも成り立つ入力。許されるどの実行も対象にする。実行が成功することは述べない。" := postGoal m rd as
-reading_phrase postGoalAlone (m : Model) (rd : ReqDef) : "どの SQL の実行環境でも、{m}の実行が成功したときの出力は、{rd}の条件を満たす（入力についての前提は、宣言だけ）"
-  note "対象は、入力テーブルが宣言どおりに存在する入力。許されるどの実行も対象にする。実行が成功することは述べない。" := postGoal m rd []
-reading_phrase successGoalWords (m : Model) (rd : ReqDef) (as : List AssumptionDef) : "前提{as}のもとで、どの SQL の実行環境でも、{m}の実行は成功する（{rd}の条件は問わない）"
-  note "対象は、入力テーブルが宣言どおりに存在し、並べた前提がどれも成り立つ入力。成功する実行が少なくとも 1 つあり、許されるどの実行も成功すること。要件の文の条件は問わない。" := successGoal m rd as
-reading_phrase successGoalAlone (m : Model) (rd : ReqDef) : "どの SQL の実行環境でも、{m}の実行は成功する（入力についての前提は宣言だけ、{rd}の条件は問わない）"
-  note "対象は、入力テーブルが宣言どおりに存在する入力。成功する実行が少なくとも 1 つあり、許されるどの実行も成功すること。要件の文の条件は問わない。" := successGoal m rd []
-reading_phrase runGoalWords (m : Model) (as : List AssumptionDef) : "前提{as}のもとで、どの SQL の実行環境でも、{m}の実行は正常に終わる"
-  note "対象は、入力テーブルが宣言どおりに存在し、並べた前提がどれも成り立つ入力。成功する実行が少なくとも 1 つあり、許されるどの実行も成功すること。" := runGoal m as
-reading_phrase runGoalAlone (m : Model) : "どの SQL の実行環境でも、{m}の実行は正常に終わる（入力についての前提は、宣言だけ）"
-  note "対象は、入力テーブルが宣言どおりに存在する入力。成功する実行が少なくとも 1 つあり、許されるどの実行も成功すること。" := runGoal m []
+  note "宣言されたどの入力テーブルも存在して宣言に合い（どの行も宣言された型の値を持ち、REQUIRED の列は NULL でない）、並べた前提がどれも成り立つこと。" := Admissible m as db
+reading_phrase postGoalWords (m : Model) (rd : ReqDef) (as : List AssumptionDef) : "入力テーブルの宣言に合い前提{as}を満たすどの入力でも、どの SQL の実行環境でも、{m}の実行が成功したときの出力は、{rd}の条件を満たす"
+  note "対象は、宣言された入力テーブルがどれも存在して宣言に合い（どの行も宣言された型の値を持ち、REQUIRED の列は NULL でない）、並べた前提がどれも成り立つ入力。許されるどの実行も対象にする。実行が成功することは述べない。" := postGoal m rd as
+reading_phrase postGoalAlone (m : Model) (rd : ReqDef) : "入力テーブルの宣言に合うどの入力でも、どの SQL の実行環境でも、{m}の実行が成功したときの出力は、{rd}の条件を満たす（ほかの前提は置かない）"
+  note "対象は、宣言された入力テーブルがどれも存在して宣言に合う（どの行も宣言された型の値を持ち、REQUIRED の列は NULL でない）入力。許されるどの実行も対象にする。実行が成功することは述べない。" := postGoal m rd []
+reading_phrase successGoalWords (m : Model) (rd : ReqDef) (as : List AssumptionDef) : "入力テーブルの宣言に合い前提{as}を満たすどの入力でも、どの SQL の実行環境でも、{m}の実行は成功する（{rd}の条件は問わない）"
+  note "対象は、宣言された入力テーブルがどれも存在して宣言に合い（どの行も宣言された型の値を持ち、REQUIRED の列は NULL でない）、並べた前提がどれも成り立つ入力。成功する実行が少なくとも 1 つあり、許されるどの実行も成功すること。要件の文の条件は問わない。" := successGoal m rd as
+reading_phrase successGoalAlone (m : Model) (rd : ReqDef) : "入力テーブルの宣言に合うどの入力でも、どの SQL の実行環境でも、{m}の実行は成功する（ほかの前提は置かず、{rd}の条件は問わない）"
+  note "対象は、宣言された入力テーブルがどれも存在して宣言に合う（どの行も宣言された型の値を持ち、REQUIRED の列は NULL でない）入力。成功する実行が少なくとも 1 つあり、許されるどの実行も成功すること。要件の文の条件は問わない。" := successGoal m rd []
+reading_phrase runGoalWords (m : Model) (as : List AssumptionDef) : "入力テーブルの宣言に合い前提{as}を満たすどの入力でも、どの SQL の実行環境でも、{m}の実行は正常に終わる"
+  note "対象は、宣言された入力テーブルがどれも存在して宣言に合い（どの行も宣言された型の値を持ち、REQUIRED の列は NULL でない）、並べた前提がどれも成り立つ入力。成功する実行が少なくとも 1 つあり、許されるどの実行も成功すること。" := runGoal m as
+reading_phrase runGoalAlone (m : Model) : "入力テーブルの宣言に合うどの入力でも、どの SQL の実行環境でも、{m}の実行は正常に終わる（ほかの前提は置かない）"
+  note "対象は、宣言された入力テーブルがどれも存在して宣言に合う（どの行も宣言された型の値を持ち、REQUIRED の列は NULL でない）入力。成功する実行が少なくとも 1 つあり、許されるどの実行も成功すること。" := runGoal m []
 reading_phrase satGoalAlone (m : Model) : "{m}の入力テーブルの宣言を満たす入力がある" := satGoal m []
 reading_phrase satGoalWords (m : Model) (as : List AssumptionDef) : "{m}の入力テーブルの宣言と前提{as}を、同時に満たす入力がある"
   note "前提どうしが矛盾していないことの確認。" := satGoal m as

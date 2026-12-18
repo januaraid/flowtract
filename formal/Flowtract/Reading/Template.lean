@@ -86,31 +86,74 @@ project may have them, so that nothing a project writes looks like a part of the
 def reservedInTemplates : List String :=
   ["または", "かつ", "ならば", "。", "「", "」", "《", "》", "〔", "〕", "［", "］"]
 
+/-- A notable word: its written form, the words it does not count after (`notAfter`: the `ず`
+of `必ず`, the `ない` of `少ない`) and the words it does not count before (`notBefore`: the `ず`
+of `ずつ`, the `未` of `未満`). An occurrence counts when neither is next to it. -/
+structure Notable where
+  word : String
+  notAfter : List String := []
+  notBefore : List String := []
+
 /-- Words that can make a definition sound like a statement of the logic. They are allowed
-(a definition may be about "all rows"), and the catalog lists the phrases that have them.
-A negation is listed in each of its written forms (`ない`, `無い`, `ません`, the literary `ぬ`),
-so that another form of the same word does not keep a phrase out of the list. -/
-def notable : List String := ["すべて", "存在", "ない", "無い", "ません", "ぬ", "いずれ", "どれも"]
+(a definition may be about "all rows"), and the catalog lists the phrases that have them, so
+that a reader is told that a negation or a quantifier stands in the words of a definition.
+The list, exactly (a text is matched against the written forms, not against their meaning):
 
-/-- The literary negation `ず` (`含まず、`, `問わずに`): a `ず` before a pause or a particle
-(`、`, `。`, `に`, `と`, `も`, a closing bracket or the end), and not the `ず` of `必ず`. Other
-words with `ず` (`ずつ`, `はず`, `わずか`) do not count. -/
-def zuNegation : Txt → Bool
-  | p :: 'ず' :: rest =>
-    (p != '必' && match rest with
-      | [] => true
-      | c :: _ => "、。にとも）」』〕］ ".toList.contains c) || zuNegation ('ず' :: rest)
-  | _ :: rest => zuNegation rest
+* quantifiers: `すべて`, `存在`, `いずれ`, `どれも`;
+* the negation of a verb or an adjective, in each written form: `ない` (not in `少ない`),
+  `無い`, `ません`, the literary `ぬ`, the forms that go on: `なく` (`でなく`, `ではなく`, `なくても`;
+  not in `少なく`), `なけれ` (`なければ`), `無く`, `無け` (`無ければ`), and the literary `ず` (`含まず`,
+  `回避せず`, `問わず`; not in `必ず`, `はず`, `ずつ`, `ずれ` — `いずれ` is listed above —, `ずっと`,
+  and not before `か` — `わずか`; the adverb `まず` is matched, since `含まず` cannot be told apart
+  from it by the letters);
+* a negation as a noun: `なし` and `無し` (not `値なし`, the fixed word of a value that is absent,
+  which says that there is no value and is no negation of a statement);
+* `以外` (`値{d}以外`: the negation of an equality);
+* the prefixes of negation `未` (`未定義`, `未確認`; not `未満`, a comparison), `不` (`不明`,
+  `不足`), `非` (`非負`; not `非常`);
+* the verbs of difference `違う`, `違わ`, `違っ` (not in `食い違`, a conflict of two things) and
+  `異な` (`異なる`) — a difference is the negation of an equality. The noun `違い` is not listed.
+
+A form not in this list is not matched (another spelling of a negation, a negation written
+with katakana, a negation by a noun such as `欠如`). -/
+def notable : List Notable :=
+  [{ word := "すべて" }, { word := "存在" }, { word := "いずれ" }, { word := "どれも" },
+   { word := "ない", notAfter := ["少"] }, { word := "無い" }, { word := "ません" }, { word := "ぬ" },
+   { word := "なく", notAfter := ["少"] }, { word := "なけれ" }, { word := "無く" }, { word := "無け" },
+   { word := "ず", notAfter := ["必", "は"], notBefore := ["つ", "れ", "っ", "か"] },
+   { word := "なし", notAfter := ["値"] }, { word := "無し" },
+   { word := "以外" },
+   { word := "未", notBefore := ["満"] }, { word := "不" }, { word := "非", notBefore := ["常"] },
+   { word := "違う" }, { word := "違わ" }, { word := "違っ", notAfter := ["食い"] }, { word := "異な" }]
+
+/-- Whether the word stands in the text `t` where it counts; `pre` is the text before `t`,
+reversed. -/
+def Notable.occursIn (n : Notable) (pre : Txt) : Txt → Bool
   | [] => false
+  | c :: cs =>
+    (n.word.toList.isPrefixOf (c :: cs) &&
+      !n.notAfter.any (fun x => x.toList.reverse.isPrefixOf pre) &&
+      !n.notBefore.any (fun y => y.toList.isPrefixOf ((c :: cs).drop n.word.length))) ||
+    n.occursIn (c :: pre) cs
 
-/-- The notable words a text has (`notable`, and `ず` by `zuNegation`), in the order of
-`notable`. -/
+/-- The notable words a text has, in the order of `notable`. -/
 def notableIn (t : Txt) : List String :=
-  notable.filter (fun w => occurs w.toList t) ++ (if zuNegation t then ["ず"] else [])
+  (notable.filter (fun n => n.occursIn [] t)).map (·.word)
 
 #guard notableIn "含まず、".toList == ["ず"] && notableIn "必ず行う".toList == [] &&
   notableIn "1 つずつ".toList == [] && notableIn "読めぬ理由".toList == ["ぬ"] &&
   notableIn "値が無いこと".toList == ["無い"]
+#guard notableIn "回避せず対応外と報告する".toList == ["ず"] && notableIn "あるはずの値".toList == [] &&
+  notableIn "わずかな差".toList == [] && notableIn "問わず".toList == ["ず"]
+#guard notableIn "{v}は NULL でなく".toList == ["なく"] && notableIn "少なくとも1つ".toList == [] &&
+  notableIn "少ない".toList == [] && notableIn "決まらなければ値なし".toList == ["なけれ"] &&
+  notableIn "無ければ値なし".toList == ["無け"] && notableIn "根拠なしと".toList == ["なし"]
+#guard notableIn "値{d}以外である".toList == ["以外"] && notableIn "未定義".toList == ["未"] &&
+  notableIn "3 未満".toList == [] && notableIn "不明".toList == ["不"] && notableIn "非負".toList == ["非"] &&
+  notableIn "非常に".toList == []
+#guard notableIn "型が違う".toList == ["違う"] && notableIn "食い違っている".toList == [] &&
+  notableIn "証明と反例の食い違い".toList == [] && notableIn "異なる値".toList == ["異な"] &&
+  notableIn "いずれか".toList == ["いずれ"]
 
 /-- What is wrong with the words of a template: for every template, and for one of a project. -/
 def Template.wordProblem (own : Bool) (t : Template) : Option TemplateProblem :=

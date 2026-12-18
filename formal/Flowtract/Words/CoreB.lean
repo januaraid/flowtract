@@ -51,9 +51,9 @@ reading_phrase vdVersionSem (E : Elab) (v : VersionIdentity) (t : String) :
 reading_phrase vdSatisfiable {I S : Type} (c : Contract I S) : "{c}の前提を満たす入力がある"
   note "前提が中身を持つこと（実例があること）だけを述べる。前提が業務上妥当かは述べない。" := Satisfiable c
 reading_phrase vdTotalSuccess {I S : Type} (run : Semantics I S) (c : Contract I S) : "{run}は、{c}のもとで必ず成功する"
-  note "前提を満たすどの入力にも成功する結果が少なくとも 1 つあり、失敗する結果も結果が得られない結果も許されないこと。" := TotalSuccess run c
+  note "前提を満たすどの入力にも成功する結果が少なくとも 1 つあり、失敗する結果も停止しない結果も許されないこと。" := TotalSuccess run c
 reading_phrase vdSuccessViolation {I S : Type} (run : Semantics I S) (c : Contract I S) : "{run}には、{c}の成功の保証を破る入力がある"
-  note "前提を満たす入力で、成功する結果が 1 つも無いか、失敗が許されるか、停止しない（終わらない）ことが許されるものがあること。" := SuccessViolation run c
+  note "前提を満たす入力で、成功する結果が 1 つも無いか、失敗が許されるか、停止しない（失敗とは別の、結果の得られない実行）ことが許されるものがあること。" := SuccessViolation run c
 
 /-! ## Verdicts and results (`Flowtract.Verdict`) -/
 
@@ -451,7 +451,7 @@ reading_phrase vdReportAspectValue (x : Report) (a : Aspect) : "{x}で観点{a}�
 reading_phrase vdReportFailed (x : Report) : "{x}で成り立っていない条件の一覧" := x.failed
 reading_phrase vdReportExitReason (x : Report) : "{x}の終了の理由である条件（成立なら値なし）"
   note "報告書の並び順で最初に成り立たない条件。" := x.exitReason
-reading_phrase vdReportConflicts (x : Report) : "{x}の、証明と反例の食い違いの診断の一覧" := x.conflicts
+reading_phrase vdReportConflicts (x : Report) : "{x}の、証明対反例の食い違いの診断の一覧" := x.conflicts
 reading_phrase vdReportAssumptionConflicts (x : Report) : "{x}の、前提の充足可能性の食い違いの診断の一覧" := x.assumptionConflicts
 reading_phrase vdReportStatementCoverage (x : Report) : "{x}の、文ごとの確立状況のまとめの一覧" := x.statementCoverage
 reading_phrase vdReportAssumptionsWith (x : Report) (u : AssumptionUse) : "{x}で、使用の区分が{u}である明示された前提の一覧" := x.assumptionsWith u
@@ -473,7 +473,7 @@ reading_phrase vdObRowCoverage (o : ObligationRow) : "{o}の証明の及ぶ範�
 reading_phrase vdObRowCarriesSat (o : ObligationRow) (a : AttemptRow) (S : AssumptionSet) (x : SatResult) :
     "{o}の証拠の行{a}が前提の集合{S}について充足可能性の検査結果{x}を持つかの判定値"
   note "明示された前提の集合が S と同じで、明示された前提についての検査結果が x であるか、証明が使った前提の集合が S と同じで、使った前提についての検査結果が x であり、かつ、その行の判定が検査の事実から決まる判定であること。" := o.carriesSat a S x
-reading_phrase vdObRowConflict (o : ObligationRow) : "{o}の、証明と反例の食い違いの診断（無ければ値なし）"
+reading_phrase vdObRowConflict (o : ObligationRow) : "{o}の、証明対反例の食い違いの診断（無ければ値なし）"
   note "検査を通った証明と反証の判定の証拠の両方があるときだけ値がある。" := o.conflict
 reading_phrase vdPropSpecKeyFn : "検証対象の命題からその要件IDと種別を求める関数" := PropSpec.key
 reading_phrase vdAsDenoteAt (E : Elab) (as : AssumptionSet) : "入力データが{E}のもとで前提{as}を満たすという条件"
