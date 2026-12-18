@@ -296,9 +296,9 @@ reading_phrase vdAttemptRow (c : Checkers) (r : Flowtract.Request) (p : PropSpec
 reading_phrase vdAttemptRowFor (c : Checkers) (r : Flowtract.Request) (p : PropSpec) :
     "{c}で検査した、{r}の{p}について証拠ごとに行を作る対応" := attemptRow c r p
 reading_phrase vdRowOutcome (c : Checkers) (r : Flowtract.Request) (p : PropSpec) :
-    "{c}で検査した{r}の、{p}の結果と未証明の理由の組" := rowOutcome c r p
+    "{c}で検査した{r}における{p}の結果と未証明の理由の組" := rowOutcome c r p
 reading_phrase vdRowReasons (c : Checkers) (r : Flowtract.Request) (p : PropSpec) :
-    "{c}で検査した{r}の、{p}が未証明である理由の一覧"
+    "{c}で検査した{r}における{p}が未証明である理由の一覧"
   note "結果が証明済みか反例ありなら空。" := rowReasons c r p
 reading_phrase vdRowUsed (c : Checkers) (r : Flowtract.Request) (p : PropSpec) :
     "{c}で検査した{r}で、{p}の受理された証明が使う明示された前提"
@@ -337,12 +337,12 @@ reading_phrase vdTargetIncremental (c : Checkers) (r : Flowtract.Request) :
 reading_phrase vdTargetIncrementalValue (c : Checkers) (r : Flowtract.Request) :
     "{c}のもとで、{r}の対象テーブルが増分更新のノードかの判定値" := targetIncremental c r
 reading_phrase vdRowCoverage (c : Checkers) (r : Flowtract.Request) (p : PropSpec) :
-    "{c}で検査した{r}の、{p}の証明が及ぶ範囲（対象が増分更新でなければ値なし）" := rowCoverage c r p
+    "{c}で検査した{r}における{p}の証明が及ぶ範囲（対象が増分更新でなければ値なし）" := rowCoverage c r p
 reading_phrase vdObligationRow (c : Checkers) (r : Flowtract.Request) (p : PropSpec) :
-    "{c}で検査した{r}の、{p}の行"
+    "{c}で検査した{r}における{p}の行"
   note "命題の識別、文、明示された前提、結果、未証明の理由、証拠ごとの行、受理された証明が使う前提、証明が及ぶ範囲を持つ。" := obligationRow c r p
 reading_phrase vdObligationRowFor (c : Checkers) (r : Flowtract.Request) :
-    "{c}で検査した{r}の、命題ごとに行を作る対応" := obligationRow c r
+    "{c}で検査した{r}における命題ごとに行を作る対応" := obligationRow c r
 
 reading_noun vdStatementCoverage : "文ごとの確立状況のまとめ"
   note "増分更新の対象テーブルについて、命題の文と種別の組ごとに、テーブルが無い状態からの実行と、既にある実行のそれぞれについて何かを確立している行を並べたもの。評価ではない。" := StatementCoverage
@@ -384,7 +384,7 @@ reading_phrase vdUnmatchedMk (k : String × ObligationKind) (b : EvidenceBinding
     "申告{k}、来歴{b}、来歴の一致{pc}、提出物{a}からなる、どの命題にも対応しない証拠の行" := UnmatchedEvidence.mk k b pc a
 reading_phrase vdUnmatchedOf (r : Flowtract.Request) : "{r}の証拠のうち、どの命題にも対応しないものの行の一覧" := unmatchedEvidence r
 
-reading_noun vdUnusedReason : "証拠が使われなかった理由"
+reading_noun vdUnusedReason : "不使用の理由"
   note "申告した証明目標が、今回生成した証明目標と違うときの違い方。" := UnusedReason
 reading_noun vdOtherSemantics : "別の意味論についての目標という理由"
   note "申告した目標の意味論のダイジェストが、検証している版のものと違う。" := UnusedReason.otherSemantics

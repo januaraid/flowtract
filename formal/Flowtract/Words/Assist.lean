@@ -62,9 +62,9 @@ reading_phrase vaSystemTree (s : System) : "{s}の要件体系の木（説明を
 reading_phrase vaSystemsTree (ss : List System) : "{ss}の要件体系一覧の木（説明を除く）" := systemsTree ss
 reading_phrase vaRequirementTree (r : Requirement) : "{r}の要件の木（説明を除く）" := requirementTree r
 reading_phrase vaNameTree (n : Lean.Name) : "{n}の名前の木" := nameTree n
-reading_phrase vaEvidenceItemTree (e : Evidence) : "{e}の証拠の木"
+reading_phrase vaEvidenceItemTree (e : Evidence) : "証拠の宣言{e}を書いた木"
   note "命題の識別子と種類、証明の定理・使う前提・充足可能性の定理・反例のデータの名前を、数・文字列・並びだけで書いたもの。" := evidenceItemTree e
-reading_phrase vaEvidenceTree (es : List Evidence) : "{es}の証拠一覧の木" := evidenceTree es
+reading_phrase vaEvidenceTree (es : List Evidence) : "証拠の宣言の一覧{es}を書いた木" := evidenceTree es
 
 end
 

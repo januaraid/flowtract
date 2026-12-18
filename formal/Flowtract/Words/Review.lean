@@ -270,7 +270,8 @@ reading_phrase blocksText (b : Reading.Blocks) : "{b}の文字列" := b.text
 reading_phrase blocksSegments (b : Reading.Blocks) : "{b}の、画面に渡す断片の並び" := b.segments
 reading_noun readingText : "読み下しの文字の列" := Reading.Txt
 reading_noun readingGrammar : "読み下しの文法" note "決まった言い方と、定義ごとの型板。カタログ全体で 1 つ。" := Reading.Grammar
-reading_phrase blocksOk (G : Reading.Grammar) (b : Reading.Blocks) : "{b}は{G}に合う" := b.Ok G
+reading_phrase blocksOk (G : Reading.Grammar) (b : Reading.Blocks) : "{b}は{G}の読み下しの形である"
+  note "外側の段に箇条の項目が無く、行が 1 つ以上あり、どの行の構造も、それより前の行で導入された名前のもとで文法に合うこと。" := b.Ok G
 reading_phrase readWords {G : Reading.Grammar} (ix : Reading.Index G) (cs : Reading.Txt) : "{cs}を{ix}で読み戻した構造"
   note "構造がただ 1 つに決まらなければ「値なし」。文字列と文法だけを使う。" := Reading.read ix cs
 reading_phrase acceptedWords {G : Reading.Grammar} (ix : Reading.Index G) (b : Reading.Blocks) : "{b}は、{ix}のもとで示してよい読み下しである"
