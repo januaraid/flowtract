@@ -98,6 +98,8 @@ structure State where
   /-- The most variables of one noun that were in use at the same time. -/
   mostNouns : Std.HashMap String Nat := {}
   seen : Std.HashMap String Nat := {}
+  /-- The words of the type of the first variable a name of `reading_names` named, by its key. -/
+  namedTypes : Std.HashMap String String := {}
   aliases : Array (Expr × String) := #[]
   /-- Parts in Lean's notation, with the reason. -/
   leaves : Std.HashMap Pos (String × String) := {}
@@ -299,8 +301,9 @@ def fresh (want : String) : M String := do
   return s
 
 /-- The name of a new variable, and whether its type has to stand beside it. A name stands
-without its type only if it is the noun of exactly that type in the dictionary. -/
-def chooseName (n : Name) (noun : Option String) : M (String × Bool) := do
+without its type only if it is the noun of exactly that type in the dictionary. `ty`: the words
+of its type. -/
+def chooseName (n : Name) (noun : Option String) (ty : String) : M (String × Bool) := do
   let cfg ← read
   let orig := cleanName n
   let k := (← get).seen.getD orig 0 + 1
@@ -310,8 +313,29 @@ def chooseName (n : Name) (noun : Option String) : M (String × Bool) := do
     { st with nouns := st.nouns.insert s n, mostNouns := st.mostNouns.insert s (max n (st.mostNouns.getD s 0)) }
   if cfg.level < 2 then
     let own := cfg.vocabulary.names.getD cfg.declaration []
-    let key := if k == 1 then orig else s!"{orig}#{k}"
-    if let some (_, s) := own.find? (·.1 == key) then
+    -- `"x#2"` names the second variable `x`. A name given for `x` also names every later
+    -- variable `x` that has no name of its own, if its type has the words of the type of the
+    -- first variable `x` it named (a variable of another type has another role). Each is a
+    -- variable of its own: `fresh` adds a number where the name is in use.
+    let lookup (o : String) (k : Nat) : M (Option String) := do
+      let key := if k == 1 then o else s!"{o}#{k}"
+      if let some (_, s) := own.find? (·.1 == key) then
+        if k == 1 then modify fun st => { st with namedTypes := st.namedTypes.insert o ty }
+        return some s
+      if k == 1 then return none
+      match own.find? (·.1 == o), (← get).namedTypes[o]? with
+      | some (_, s), some t => return if t == ty then some s else none
+      | _, _ => return none
+    -- a name Lean made (`__src` of `{ s with … }`) is shown as `x` and named by its own name
+    let raw := n.eraseMacroScopes.toString (escape := false)
+    let given ← if raw == orig then lookup orig k else do
+      -- counted apart from the variables `x`, so that `"x#2"` keeps its meaning
+      let kr := (← get).seen.getD ("raw:" ++ raw) 0 + 1
+      modify fun st => { st with seen := st.seen.insert ("raw:" ++ raw) kr }
+      match ← lookup raw kr with
+      | some s => pure (some s)
+      | none => lookup orig k
+    if let some s := given then
       if Flowtract.Reading.nameOk s.toList then
         let t ← fresh s
         return (t, noun != some t)
@@ -376,6 +400,15 @@ def ownExtent {α : Type} (act : M α) : M α := do
 def findMatcher (c : Name) : M (Option Matcher) := do
   return ((← read).vocabulary.matchers.find? (·.1 == c)).map (·.2)
 
+/-- Whether the end of `a` is the beginning of `b`: two characters or more, not all of them
+hiragana (a particle such as `の` or `する` before a word that begins with it is no repetition). -/
+def repeats (a b : List Char) : Bool :=
+  let ar := a.reverse
+  (List.range (min a.length b.length + 1)).any fun n =>
+    n ≥ 2 && (ar.take n).reverse == b.take n &&
+      (b.take n).any fun c => !('\u3041' ≤ c && c ≤ '\u309F') && Flowtract.Reading.visible c &&
+        !Flowtract.Reading.opensPair c && !Flowtract.Reading.closesPair c && !"、。・：".contains c
+
 mutual
 
 partial def many (es : Array A) (one more : String) (pos : Pos) : M A := do
@@ -388,7 +421,7 @@ partial def many (es : Array A) (one more : String) (pos : Pos) : M A := do
 the text (the list it is taken from, the form of a branch, the term it names). -/
 partial def bind (n : Name) (ty fv : Expr) (pos : Pos) (kind : String) (known : Bool := false) : M A := do
   let t ← phrase ty pos
-  let (s, typed) ← chooseName n (← nounOf t)
+  let (s, typed) ← chooseName n (← nounOf t) (String.ofList t.tree.text)
   modify fun st => { st with
     names := st.names.insert fv.fvarId! s
     binders := st.binders.push { name := s, original := n.eraseMacroScopes.toString, type := t, pos, kind } }
@@ -414,8 +447,15 @@ partial def fill (p : Entry) (hs : Holes) (pos : Pos) : M A := do
     let loose := after.isEmpty && match k with
       | .node r _ _ _ => r.id == "apply" || r.id == "fieldOf"
       | _ => false
-    kids := kids.push (← if before.getLast? == some '「' && after.head? == some '」' then pure k
-      else if loose then mk "paren" q #[k] else wrap k)
+    let k ← if before.getLast? == some '「' && after.head? == some '」' then pure k
+      else if loose then mk "paren" q #[k] else wrap k
+    -- a part whose words begin with the words before the place, or end with the words after
+    -- it (`前提{as}` with a variable called `前提の一覧`), stands in brackets, so that a word
+    -- never runs into the same word
+    let text := k.tree.text
+    let k ← if text.head? != some '「' && (repeats before text || repeats text after)
+      then mk "paren" q #[k] else pure k
+    kids := kids.push k
     before := after
   return .node p.rule pos (some p.name) kids
 

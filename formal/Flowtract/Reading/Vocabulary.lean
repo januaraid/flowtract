@@ -22,7 +22,9 @@ finds the declarations of the types below in the compiled modules.
 * `reading_alias` is a short name for a term that occurs more than once in a proposition.
   The reading says before its use what the name stands for.
 * `reading_names` names the variables of one declaration, by their names in Lean (`"x#2"`
-  for the second variable `x`).
+  for the second variable `x`). A name given for `x` also names a later variable `x` whose
+  type has the same words as that of the first variable `x` it named; names Lean made, such
+  as `__src`, can be named as they are.
 * `reading_keep` says that a definition is shown by its Lean name on purpose, and why (a name
   of a product, of SQL or of BigQuery that a reader knows as it is). It gives no words; the
   quality check (`Flowtract.Reading.Quality`) lists such a name as kept, not as missing.
