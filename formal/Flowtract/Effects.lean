@@ -479,8 +479,8 @@ def writable (g : Grant) (dir name : String) : Bool :=
 /-- **The permission.**
 
 意味: 許可の根拠 `g` のもとで、ある働きかけが許されるかどうかの判定。読み取りは操作が読める
-場所だけ、書き込みは指定された出力ディレクトリへ素直な名前でだけ、置き換えは明示の
-オプションがあるときだけ、プログラムの起動はその操作が使うプログラムだけ許され、外部との
+場所だけ、（ビルド領域の外の）手元のファイルへの書き込みは指定された出力ディレクトリへ素直な名前でだけ、その置き換えは明示の
+オプションがあるとき（生成されたまま変更されていない生成ファイルなら、それを生成し直す操作のとき）だけ、プログラムの起動はその操作が使うプログラムだけ許され、外部との
 通信は常に許されない。ビルド領域への働きかけ（自身のファイルを書くこと、ビルド用ディレクトリを
 作り直すこと、この実行のディレクトリにソースの写しを置くこと）は、プロジェクトをビルドする操作が、呼び出しが指定したプロジェクトに対して行うときだけ
 許される。これは Flowtract 自身が行う働きかけについての許可であり、起動した
@@ -523,7 +523,9 @@ theorem no_network (g : Grant) (d : String) : allowed g (.network d) = false := 
 
 /-- 題名: ある場所に書いてよいのは、書く操作で、出力先か保存先として指定されたディレクトリそのものであり、読む場所でなく、ファイル名が通常のものであるとき、かつそのときに限る
 
-What every permitted write satisfies, whether it creates or replaces a file. -/
+The condition `writable` that every permitted write to a file of the user requires, whether it
+creates or replaces a file (`createFile`, `replaceFile`, `replaceGenerated`). Effects on the build
+area are not governed by `writable`: `area_confined` bounds them. -/
 theorem writable_iff (g : Grant) (dir name : String) :
     writable g dir name = true ↔
       writes g.invocation.operation = true ∧ dir ∈ outRoots g.invocation ∧
@@ -535,9 +537,10 @@ theorem mem_outRoots (inv : Invocation) (dir : String) :
     dir ∈ outRoots inv ↔ inv.get .out = some dir ∨ inv.get .saveResult = some dir := by
   simp [outRoots, List.mem_filterMap]
 
-/-- 題名: 許されるローカルの書き込みは、書いてよい場所へのファイルの作成か置き換えである
+/-- 題名: （ビルド領域の外の）手元のファイルへの許される書き込みは、書いてよい場所へのファイルの作成か置き換えである
 
-A local write is one of the three write effects on a writable place. -/
+A permitted write to a file of the user (class `localWrite`; the effects on the build area are of
+another class) is one of the three write effects on a writable place. -/
 theorem write_writable (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     (h : allowed g e = true) : ∃ dir name, writable g dir name = true ∧
       (e = .createFile dir name ∨ e = .replaceFile dir name ∨ e = .replaceGenerated dir name) := by
@@ -551,11 +554,12 @@ theorem write_writable (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     exact ⟨d, n, h.1, Or.inr (Or.inr rfl)⟩
   | readFile _ _ | network _ | spawn _ | writeArea _ _ | clearArea _ | fillArea _ => cases he
 
-/-- 題名: 許される書き込みは、呼び出しが指定した出力先か保存先のディレクトリへの、通常のファイル名での作成・置き換えだけである
+/-- 題名: （ビルド領域の外の）手元のファイルへの許される書き込みは、呼び出しが指定した出力先か保存先のディレクトリへの、通常のファイル名での作成・置き換えだけである
 
-**Writes are confined**: only into a directory the invocation names for writing — the
-output directory, or the directory a verification result is saved into —, under a plain
-file name.
+**Writes to files of the user are confined**: only into a directory the invocation names
+for writing — the output directory, or the directory a verification result is saved
+into —, under a plain file name. The build area of Flowtract inside the project has
+effects of its own, which `area_confined` bounds.
 
 変数:
 * `g` — 許可の根拠。例: 出力ディレクトリ `out` を指定した `verify` の呼び出しから作った許可の根拠
@@ -573,8 +577,9 @@ theorem write_confined (g : Grant) (e : Effect) (he : e.cls = .localWrite)
 
 /-- 題名: 出力先も検証結果の保存先も指定されていなければ、（ビルド領域の外の）手元のどのファイルも書き込まれない
 
-**Nothing is written unless a directory to write into is named**: the output directory,
-or the directory the result of a verification is saved into.
+**No file of the user is written unless a directory to write into is named**: the
+output directory, or the directory the result of a verification is saved into. The build
+area of Flowtract inside the project has effects of its own, which `area_confined` bounds.
 
 変数:
 * `g` — 出力ディレクトリも検証結果の保存先も指定していない呼び出しの許可の根拠。例: 出力先を指定しない `verify` の呼び出しから作った許可の根拠
@@ -607,19 +612,22 @@ theorem save_only_verify (inv : Invocation) (hw : WellFormed inv) (dir : String)
   revert hm
   cases inv.operation <;> decide
 
-/-- 題名: 生成されたまま変更されていない生成ファイルの置き換えを除き、既存のファイルの置き換えが許されるのは、--overwrite yes が指定されたときだけである
+/-- 題名: 生成されたまま変更されていない生成ファイルの置き換えを除き、（ビルド領域の外の）既存のファイルの置き換えが許されるのは、--overwrite yes が指定されたときだけである
 
-**No existing file is replaced without the explicit option.** -/
+**A file of the user is replaced as an ordinary file (`replaceFile`) only with the explicit
+option.** Two other effects replace a file without it: a generated file nobody changed is
+replaced by `replaceGenerated` (`writeEffect_keeps_changes`), and the lock file of the build
+area is written by `writeArea` (`area_confined`). -/
 theorem no_overwrite_unless_explicit (g : Grant) (dir name : String)
     (h : allowed g (.replaceFile dir name) = true) :
     g.invocation.get .overwrite = some "yes" := by
   simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
   exact h.2
 
-/-- 題名: 許される書き込みの場所のファイルは、その操作が読むファイルではない
+/-- 題名: （ビルド領域の外の）手元のファイルへの許される書き込みの場所のファイルは、その操作が読むファイルではない
 
-**The inputs are never written**: no file is created or replaced in a directory the
-operation reads — the specification, the project, the baseline, given results or the
+**No permitted write to a file of the user goes into an input**: no file of the user is
+created or replaced in a directory the operation reads — the specification, the project, the baseline, given results or the
 product under check. This is a statement about the files of the user (`createFile`,
 `replaceFile`, `replaceGenerated`). The build area of Flowtract inside the project has
 effects of its own, which `area_confined` bounds (module text, "The build area"). -/
@@ -636,8 +644,8 @@ theorem inputs_not_written (g : Grant) (e : Effect) (he : e.cls = .localWrite)
 
 /-- 題名: describe と check には、（ビルド領域の外の）手元のファイルの作成も置き換えも許されない
 
-**Operations that only answer write nothing**: describing and checking are permitted
-to create or replace no file, whatever options are given. (`instruct` writes the
+**Operations that only answer write no file of the user**: describing and checking are
+permitted to create or replace no file outside the build area, whatever options are given. (`instruct` writes the
 generated Lean module and the work package into the named output directory, and nothing
 without one: `no_write_without_out`.) This does not say that `check` leaves the file
 system as it is: `check` builds the Lean project into the build area of Flowtract inside
@@ -1023,13 +1031,14 @@ def writeEffect (hash : String → String) (regen overwrite : Bool) (existing : 
     else if regen && unchanged hash content then some (.replaceGenerated dir name)
     else none
 
-/-- 題名: 明示のオプションが無いとき、既存のファイルが置き換えられるのは、その内容が生成の書く内容であるときだけである
+/-- 題名: 明示のオプションが無いとき、出力ファイルの書き方の決定が（ビルド領域の外の）既存のファイルに書くのは、その内容が生成の書く内容であるときだけである
 
-**Without the explicit option, an existing file is replaced only if it is a text that
-generation writes.**
+**Without the explicit option, the decision how an output file is written (`writeEffect`)
+writes over an existing file only if it is a text that generation writes.** (The lock file
+of the build area is not written through this decision: `area_confined`.)
 
-**明示のオプションが無いとき、既存のファイルが置き換えられるのは、その内容が生成の書く内容である
-ときに限る。**
+**明示のオプションが無いとき、出力ファイルの書き方の決定（`writeEffect`）が既存のファイルに書くのは、
+その内容が生成の書く内容であるときに限る。**（ビルド領域のロックのファイルは、この決定を通らずに書かれる。）
 
 変数:
 * `hash` — ハッシュ関数。例: SHA-256 の 16 進表記
@@ -1104,8 +1113,10 @@ theorem limits_cover_programs (op : Operation) (h : programs op ≠ []) :
 
 **途中で止まった実行が行ったことは、すべて許可の範囲内である。** 最後まで実行したときの
 働きかけの列が許可されたものなら、そのどの前半部分も許可されたものである。したがって、資源の
-上限で中断された実行も、読み取る場所（仕様、プロジェクト、比較対象、与えられた結果）には何も
-書き込んでおらず、明示のオプションなしに既存のファイルを置き換えてもいない。
+上限で中断された実行も、許可された働きかけしか行っていない。たとえば、（ビルド領域の外の）手元のファイルへの書き込みで、
+読み取る場所（仕様、プロジェクト、比較対象、与えられた結果）に書き込んだものは無く、明示のオプションなしに
+既存のファイルを置き換えたのは、生成されたまま変更されていない生成ファイルを生成し直す操作が置き換えたときだけである
+（ビルド領域への働きかけは `area_confined` の範囲にある）。
 
 変数:
 * `g` — 許可の根拠。例: 出力ディレクトリ `out` を指定した `verify` の呼び出しから作った許可の根拠

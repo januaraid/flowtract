@@ -24,7 +24,8 @@ open Flowtract Flowtract.Sql Flowtract.Sql.IR
 
 /-- 題名: 中核の関数を含む登録簿で、AND・OR の左の項が結果を決める値を、右の項がエラーを許すなら、その決まる値もエラーも許される結果である
 
-The operand that decides alone and an operand that fails: both the decided value and
+In a registry that includes the core functions: when the left operand permits the value
+that decides alone and the right operand permits an error, both the decided value and
 the error are permitted results. -/
 theorem conn_absorbs_error (env : Env) (h : env.reg.IncludesCore) (r : Row) (c : Conn)
     (a b : Expr) (e : SqlError) (ha : a.Sem env r (.ok (Value.bool c.absorbing)))
@@ -36,8 +37,9 @@ theorem conn_absorbs_error (env : Env) (h : env.reg.IncludesCore) (r : Row) (c :
 
 /-- 題名: 中核の関数を含む登録簿で、AND・OR の片方が NULL を、もう片方がエラーを許すなら、どちらの並びでも NULL もエラーも許される結果である
 
-A NULL operand and an operand that fails: both NULL and the error are permitted
-results (in either order of the operands). In a filter the NULL drops the row, so
+In a registry that includes the core functions: when one operand permits NULL and the
+other permits an error, both NULL and the error are permitted results (in either order
+of the operands). In a filter the NULL drops the row, so
 `WHERE keep AND ABS(x) = 1` may succeed where `keep` is NULL and `ABS(x)` fails — the
 behaviour observed on BigQuery for AND; for OR the same freedom is the implementer's
 judgement. -/
@@ -52,8 +54,9 @@ theorem conn_null_error (env : Env) (h : env.reg.IncludesCore) (r : Row) (c : Co
 
 /-- 題名: 中核の関数を含む登録簿で、AND・OR の左の項が結果を決めない値だけを、右の項がエラーだけを許すなら、許される結果はそのエラーだけである
 
-A TRUE operand of AND (a FALSE operand of OR: the value that does not decide) and an
-operand that fails: the error is the only permitted result. The widened freedom concerns
+In a registry that includes the core functions: when the left operand permits only TRUE
+for AND (only FALSE for OR: the value that does not decide) and the right operand permits
+only an error, that error is the only permitted result. The widened freedom concerns
 NULL only. -/
 theorem conn_nondeciding_error (env : Env) (h : env.reg.IncludesCore) (r : Row) (c : Conn)
     (a b : Expr) (e : SqlError) (res : Res)

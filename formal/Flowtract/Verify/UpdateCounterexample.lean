@@ -87,7 +87,8 @@ def Admissible (InputsOK : Database → Prop) (PreOK : PreState → Prop) (c : U
 
 /-- 題名: 入力についての前提がノード自身のテーブルを読まないなら、増分更新の証明目標が量化する入力は、前提を満たす反例の提示が示せる入力とちょうど同じである
 
-**The inputs a counterexample can present are exactly the inputs a goal quantifies over.**
+**When the premises about the inputs do not read the node's own table, the inputs a
+counterexample can present are exactly the inputs a goal quantifies over.**
 The goal of an incremental node is to quantify over the databases whose tables other than the
 node's satisfy the premises about the inputs (`InputsOK`: the declared schemas, REQUIRED and
 the stated assumptions about the inputs) and whose state of the node's own table — absent
@@ -100,7 +101,7 @@ The one hypothesis is that the premises about the inputs do not read the node's 
 (no product path), and this theorem fixes how its domain and that of a counterexample are to
 agree when it is written.
 
-**反例として示せる入力は、証明目標が量化する入力と同じである。** 増分更新のノードの証明目標は、ノード
+**入力についての前提がノード自身のテーブルを読まないなら、反例として示せる入力は、証明目標が量化する入力と同じである。** 増分更新のノードの証明目標は、ノード
 以外のテーブルが入力についての前提（宣言したスキーマ、REQUIRED、入力についての明示した前提）を満たし、
 ノード自身のテーブルの状態（無い場合を含む）が更新前の状態についての前提（期待されるスキーマの形と、
 更新前の状態についての明示した前提）を満たすデータベースを量化する。そのようなデータベースは、どの経路、
@@ -201,9 +202,9 @@ def ViolatesPost {α : Type} (sem : α → Semantics Database Table) (n : String
 
 /-- 題名: 増分更新のノードについて違反を示す提示があれば、「ノードのどの成功した実行でも事後条件が成り立つ」は成り立たない
 
-**A violating presentation refutes the postcondition over all runs of the node.**
+**A violating presentation refutes the postcondition over all successful runs of the node.**
 
-**違反を示す提示があれば、「ノードのすべての実行で事後条件が成り立つ」は成り立たない。**
+**違反を示す提示があれば、「ノードのどの成功した実行でも事後条件が成り立つ」は成り立たない。**
 
 変数:
 * `sem` — クエリの意味

@@ -927,13 +927,15 @@ theorem written_resolved_and {O : Judge} :
 
 /-- 題名: 書かれない証明を含まない組み立てた項に対応する元の命題の書かれる部分は、原文の部分を Lean が読んだ項に置き換えた組み立てた項の書かれる部分に等しい
 
-**A corresponding original is written as the rebuilt term reads** (`written_resolved_and`). -/
+**A corresponding original is written as the rebuilt term reads**, when the rebuilt term has
+no unwritten proof (`proofless`; `written_resolved_and`). -/
 theorem written_resolved {O : Judge} {p : List Nat} {a b : Term} (h : Corresponds O p a b)
     (g : b.proofless = true) : a.written = b.resolved.written := written_resolved_and.1 h g
 
 /-- 題名: 書かれない証明を含まない同じ組み立てた項に対応する 2 つの命題は、書かれる部分がすべて等しい
 
-**Two propositions that correspond to the same rebuilt term are written the same.** The term
+**Two propositions that correspond to the same rebuilt term, one without an unwritten proof
+(`proofless`), are written the same.** The term
 rebuilt from the characters of a reading — a function of the characters — determines, where it
 has no unwritten proof, the written form of every original that corresponds to it. Two originals
 that differ in a written part (a constant with its universe levels, a bound variable, a binder,

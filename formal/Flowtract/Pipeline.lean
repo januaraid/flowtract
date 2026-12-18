@@ -1366,7 +1366,7 @@ inductive Runs (sem : Semantics Database Table) (target : String) (adm : Databas
       adm (withPre db target s) → sem (withPre db target s) (.success t) →
       Runs sem target adm (some t) dbs s' → Runs sem target adm s (db :: dbs) s'
 
-/-- 題名: ある入力の条件のもとで、初回の実行で性質が成り立ち、性質の成り立つ更新前の状態からの実行でも成り立つなら、その条件を満たす入力での何回の実行の後でも、その性質が成り立つ
+/-- 題名: ある入力の条件のもとで、初回の実行で性質が成り立ち、性質の成り立つ更新前の状態からの実行でも成り立つなら、テーブルが無い状態から始めてその条件を満たす入力で何回成功した実行の後でも、その性質が成り立つ
 
 **初期状態についての証明と、保存についての証明の両方があって初めて、テーブルが無い状態から
 始まるどの実行の列の後でも、性質が成り立つ。** 次の 2 つの、通常の証明目標と同じ形の命題が
@@ -1566,7 +1566,8 @@ theorem stepExact_perm (q : Query) (k : Schema) (cat : Catalog) (hk : cat q.sour
 
 /-- 題名: 登録簿が整合しているとき、入力がカタログに適合するなら、失敗し得ないクエリのノードが出すどの行も、そのノードの出力の列の型に合う
 
-The result of an exact node has the node's output schema. -/
+With a consistent registry and an input that conforms to the catalogue, the result of an
+exact node has the node's output schema. -/
 theorem stepExact_schema (q : Query) (k os : Schema) (hq : q.ExactIn env.reg k) (cat : Catalog)
     (hk : cat q.source = some k) (hos : q.outSchema env.reg k = some os) (db : Database)
     (hc : Conforms cat db) : ∀ r ∈ stepExact env.reg q db, Row.HasSchema r os := by
@@ -1593,7 +1594,8 @@ theorem exactDag_cons {cat : Catalog} {n : String} {q : Query} {rest : List (Str
 
 /-- 題名: 登録簿が整合しているとき、結果が厳密に決まる範囲の全件置換のノードの並びは、カタログに適合するどの入力でも、成功して実行できる
 
-Exact DAGs always succeed (liveness of the model). The nodes are full-refresh nodes. -/
+With a consistent registry, an exact DAG succeeds on every input that conforms to the
+catalogue (liveness of the model). The nodes are full-refresh nodes. -/
 theorem exactDag_run :
     ∀ (nodes : List (String × Query)) (cat : Catalog), exactDag env.reg cat nodes = true →
       ∀ db, Conforms cat db →
@@ -1608,8 +1610,9 @@ theorem exactDag_run :
 
 /-- 題名: 登録簿が整合しているとき、結果が厳密に決まる範囲のノードの並びでは、カタログに適合する入力と、それと同じとみなせる入力に対する実行は、どちらも成功し、同じとみなせる結果になる
 
-Every run of an exact DAG from row-order-equal inputs succeeds with
-row-order-equal results. -/
+With a consistent registry, every run of an exact DAG from an input that conforms to the
+catalogue, and from an input row-order-equal to it, succeeds with row-order-equal
+results. -/
 theorem exactDag_det :
     ∀ (nodes : List (String × Query)) (cat : Catalog), exactDag env.reg cat nodes = true →
       ∀ db db', Conforms cat db → DbEq db db' → ∀ o o',
@@ -2257,12 +2260,12 @@ def PreConforms (E : List ExpectedTable) (db : Database) : Prop :=
 /-- 題名: 既存のテーブルについてのスキーマの前提から言える性質は、同じテーブルに別の形の期待が並んでいなければ、期待するスキーマの形を持つどの表にも成り立つ（形以外のことは持ち込まない）
 
 補助定理（定義からほぼ直接に従う）。**The premise about the existing tables constrains
-their shape only.** Whatever follows
-from it about the existing table of an incremental node holds for every table whose rows
-have the expected column types — whichever rows these are, an empty table included.
+their shape only.** When no other entry of the list expects
+another schema of the same table, whatever follows from it about the existing table of an
+incremental node holds for every table whose rows have the expected column types — whichever rows these are, an empty table included.
 
-**既にあるテーブルについての前提から、そのテーブルについて導けることは、期待する列の型に合う
-行からなるどのテーブルについても成り立つ。** したがって、この前提は、行の内容についての性質
+**同じテーブルに別の形の期待が一覧に並んでいなければ、既にあるテーブルについての前提から、そのテーブルについて
+導けることは、期待する列の型に合う行からなるどのテーブルについても成り立つ。** したがって、この前提は、行の内容についての性質
 （どの行があるか、重複が無い、ある値の範囲にある、など）を、型のほかには何も与えない。そうした
 性質は、仕様に明示した前提として書かなければ使えない。これは `PreConforms` の定義（行の型だけを
 述べる）を言い換えたものに近く、要件の条件を成立させる定理としては数えない。また、`PreConforms` は、
@@ -2393,7 +2396,7 @@ include hg
 
 /-- 題名: 登録簿が整合しているとき、入力がカタログに適合するなら、型の付いた、正確に扱える範囲のクエリの成功した結果の行は、型付けで求めた出力の型に合う
 
-補助定理: 型の付いた、正確に扱える範囲のクエリを、カタログに適合する入力で評価して成功した
+補助定理: 関数の登録簿が整合しているとき、型の付いた、正確に扱える範囲のクエリを、カタログに適合する入力で評価して成功した
 結果の行は、型付けが与える出力の列の型の並びに合う。
 
 変数:
@@ -2422,14 +2425,16 @@ theorem typedExact_schema (q : Query) (cat : Catalog) (os : Schema)
     intro r hr
     exact stepExact_schema env hg q k os (hx k hk) cat hk hos db hc r (hp.mem_iff.2 hr)
 
-/-- 題名: 登録簿が整合しているとき、正確に扱える範囲の、型の付いた、更新方式に意味のあるノードの 1 回の実行では、カタログにノード自身のテーブルが無く、入力がカタログに適合し既存のテーブルが期待する形なら、結果も期待する形である
+/-- 題名: 登録簿が整合しているとき、正確に扱える範囲の、型の付いた、更新方式に意味が定められているノードの 1 回の実行では、カタログにノード自身のテーブルが無く、入力がカタログに適合し既存のテーブルが期待する形なら、結果も期待する形である
 
-**One run of one node keeps the expected schema**: if the input of the run has the
-schemas of the catalogue and the existing table has the expected schema, the table after
-the run — whichever run the code permits — has the expected schema again; for a well-typed
-node whose queries are in the exact fragment.
+**One run of one node keeps the expected schema**: if the registry is consistent, the
+catalogue does not contain the node's own table, the input of the run has the schemas of
+the catalogue and the existing table has the expected schema, the table after the run —
+whichever run the code permits — has the expected schema again; for a well-typed node
+whose queries are in the exact fragment and whose update method has a meaning
+(`methodSupported`).
 
-**1 つのノードの 1 回の実行について: 入力のテーブルがカタログの列の型に合い、既にあるテーブルが
+**1 つのノードの 1 回の実行について: 関数の登録簿が整合していて、入力のテーブルがカタログの列の型に合い、既にあるテーブルが
 期待するスキーマに合っていれば、その実行（許されるどの実行でも）の後のテーブルも、同じスキーマに
 合っている。** 対象は、型付けに成功し
 （`typeNode`。出力の列は `os`）、どのクエリも正確に扱える範囲にあり、更新方式に意味が定められて
@@ -3087,7 +3092,7 @@ theorem exactRead_success (env : Env) (hg : env.reg.Consistent) :
 
 /-- 題名: 登録簿が整合しているとき、読むビューも含めて失敗し得ないクエリは、カタログに適合するどの入力でも、読まれる時点で行の順を除きただ1つの成功の結果を持つ
 
-**失敗しない範囲のビューは、読まれる時点で、行の並び順を除いてただ 1 つの結果（成功）を持つ。**
+**関数の登録簿が整合しているとき、失敗しない範囲のビューは、読まれる時点で、行の並び順を除いてただ 1 つの結果（成功）を持つ。**
 クエリ `a` と、`a` が読むビューのクエリがすべて失敗しない範囲にあり（`exactOut`）、データベースが
 カタログのテーブルをその列の型で持つとき: `a` をビューを通して評価すると、成功する結果があり、
 許される結果はどれも成功で、その行は出力の列の型を持ち、行の並び順だけが違う 2 つのデータベースで
@@ -3227,7 +3232,7 @@ theorem exactOut_of_viewTarget (g : Registry) (typed : Catalog) (target : String
 
 /-- 題名: 登録簿が整合しているとき、論理ビューだけの閉包でどのビューも失敗し得ず対象がビューなら、カタログに適合するどの入力でも、対象のビューは行の順を除きただ1つの成功の結果を持つ
 
-**論理ビューだけの閉包で、どのビューのクエリも失敗しない範囲にあるとき、対象のビューの意味は、
+**関数の登録簿が整合していて、論理ビューだけの閉包で、どのビューのクエリも失敗しない範囲にあり、対象がビューであるとき、対象のビューの意味は、
 行の並び順を除いてただ 1 つの結果（成功）である。** 入力のデータベースがカタログのテーブルをその列の
 型で持つなら、対象のビューを評価した結果が存在し、許される結果はどれも成功で、成功した 2 つの結果は
 行の並び順だけが違う。参照する時点の入力ごとに、ビューの内容が定まる。

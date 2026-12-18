@@ -175,7 +175,8 @@ def Template.check (shown : List String) (t : Template) (own : Bool := true) : E
 
 /-- 題名: 示すべき引数の名前が重複しなければ、検査を通った型板は、示すべき引数をちょうど 1 回ずつ使い、ほかの名前を使わない
 
-**An accepted template names exactly the parameters that have to be shown, each once.** -/
+**When the names of the parameters to be shown are distinct, an accepted template names
+exactly those parameters, each once.** -/
 theorem check_places {shown : List String} {t : Template} {own : Bool} (hs : shown.Nodup)
     (h : t.check shown own = .ok ()) : t.names.Perm shown := by
   simp only [Template.check] at h

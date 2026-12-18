@@ -375,12 +375,15 @@ theorem goal_success_iff (m : Model) (closure : List (String × Digest))
 
 /-- 題名: 入力テーブルの参照が互いに異なり、並べた前提の参照がそれらと重ならず、前提が解決されるなら、スキーマの前提と並べた前提の充足可能性は、モデルの充足可能性の目標と同値
 
-**Satisfiability in the verification model is `satGoal`.** The schema premises
+**Satisfiability in the verification model is `satGoal`**, when the references of the
+input tables are distinct, the references of the listed assumptions are none of them, and
+the listed assumptions resolve to the definitions `as`. The schema premises
 together with the listed assumptions are satisfiable in the sense of the verification
 model (`satDenote`) exactly when `satGoal m as` holds. The execution context plays no
 part.
 
-**検証のモデルでの充足可能性は、`satGoal` と同じである。** スキーマの前提と並べた前提が、検証の
+**検証のモデルでの充足可能性は、`satGoal` と同じである**（入力テーブルの参照が互いに異なり、並べた前提の
+参照がそのどれでもなく、並べた前提が定義 `as` に解決されるとき）。スキーマの前提と並べた前提が、検証の
 モデルの意味で同時に成り立ちうる（`satDenote`）のは、`satGoal m as` が成り立つとき、かつそのときに
 限る。実行時の文脈には依らない。
 

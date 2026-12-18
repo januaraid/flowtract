@@ -238,7 +238,7 @@ theorem assumptions_shown (s : SpecIdentity) :
 /-- 題名: 検査器と検証の判定が健全で検証が成立したなら、表示される命題の証明目標は表示された前提の下で成り立ち、その前提は同時に成り立ちうる
 
 **What is shown is what is proved.** When the verification is established (with sound
-checkers), every proposition shown is a required proposition; the generated goal for the statement shown,
+checkers and a sound judgement `g`), every proposition shown is a required proposition; the generated goal for the statement shown,
 under the assumptions shown, holds for the verified version; and those assumptions are
 satisfiable.
 
@@ -262,7 +262,7 @@ theorem shown_is_proved (E : Elab) (c : Checkers) (hc : CheckersSound E c)
 /-- 題名: 検査器と検証の判定が健全で検証が成立したとき、成功の義務に覆われた事後条件には、同じ文の成功の証明目標がその前提の下で成り立つ
 
 **When a success guarantee is shown as covering a postcondition, it does.** If the
-verification is established (with sound checkers) and the proposition `p` is covered (`SuccessCovered`),
+verification is established (with sound checkers and a sound judgement `g`) and the proposition `p` is covered (`SuccessCovered`),
 there is a success obligation with the statement of `p` whose generated goal holds under
 the assumptions of `p`: wherever those assumptions hold, the run succeeds with an output
 satisfying that statement. -/
