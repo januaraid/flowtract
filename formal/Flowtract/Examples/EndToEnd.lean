@@ -104,7 +104,7 @@ theorem mart_row {env : Env} (r : Row) (v : Value) (hv : r[0]? = some v) (x : Op
   · cases hb
     exact absurd rfl hne
 
-/-- 題名: （例）NULL を除いて写す 2 段のパイプラインは、金額が NULL でないという前提のもとで、成功した実行の出力が入力の金額の列と多重集合として一致する
+/-- 題名: 例: 中核の関数を含む登録簿で、NULL を除いて写す 2 段のパイプラインは、金額が NULL でないという前提のもとで、成功した実行の出力が入力の金額の列と多重集合として一致する
 
 (1) The requirement holds for every successful outcome the pipeline semantics permits,
 for every input satisfying the stated assumption, in every registry that includes the
@@ -227,7 +227,7 @@ def c : Checkers where
 
 theorem pipelineNodes_E : pipelineNodes resolveE closureE = some (tables nodes) := by decide
 
-/-- 題名: （例）この例の検査器の一式は健全であり、カーネル検査が受け入れる証明の目標は成り立つ
+/-- 題名: 例: この例の検査器の一式は健全であり、カーネル検査が受け入れる証明の目標は成り立つ
 
 (2) The checkers of the example world are sound: in particular the kernel checker
 accepts a proof only for the generated goal, whose meaning is established by
@@ -286,7 +286,7 @@ theorem evidence_is_generated :
     ev.goal = genGoal spec impl.version pE [aNN] ∧ ev.binding = genBinding spec impl :=
   ⟨rfl, rfl⟩
 
-/-- 題名: （例）パイプラインの意味論に従う実エンジンの成功した出力は、金額が NULL でない入力について、入力の金額の列と多重集合として一致する
+/-- 題名: 例: パイプラインの意味論に従う実エンジンの成功した出力は、金額が NULL でない入力について、入力の金額の列と多重集合として一致する
 
 (4) Every successful output of a real engine that conforms to the pipeline semantics,
 on an input for which the stated assumption holds, is the bag of order amounts of
@@ -327,7 +327,7 @@ theorem real_run_three_orders (real : Semantics Database Table)
 
 /-! ## The assumption is necessary -/
 
-/-- 題名: （例）金額が NULL でないという前提を外すと、「注文の金額が欠けずに出力される」という要件は成り立たない
+/-- 題名: 例: 金額が NULL でないという前提を外すと、「注文の金額が欠けずに出力される」という要件は成り立たない
 
 The stated assumption is necessary: without it the requirement is false (the NULL
 row is dropped by the filter, so an order is lost). -/

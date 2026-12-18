@@ -414,7 +414,7 @@ theorem Query.runRows_pointwise {env : Env} (hg : env.reg.Consistent) {q : Query
           subst h
           exact .cons (Query.runRow_ok hg hr) (Query.runRows_pointwise hg hrs)
 
-/-- 題名: ORDER BY の無いクエリについて計算した出力は、そのクエリに許される成功の結果である
+/-- 題名: 登録簿が整合していれば、ORDER BY も LIMIT も無いクエリについて計算した出力は、そのクエリに許される成功の結果である
 
 **The computed output of a query is a permitted successful outcome.** If the source
 table of the query has the rows `rows` and the output computed on them is `t`, the query
@@ -436,7 +436,7 @@ theorem srcSem_of_output {env : Env} (hg : env.reg.Consistent) {q : Query} (hof 
   obtain ⟨xs, hxs, rfl⟩ := h
   exact (srcSem_success hof db _).2 ⟨rows, xs, hdb, Query.runRows_pointwise hg hxs, List.Perm.refl _⟩
 
-/-- 題名: ORDER BY の無いクエリが参照元のある行でエラーになると計算されるなら、そのクエリは失敗しうる
+/-- 題名: 登録簿が整合していれば、ORDER BY も LIMIT も無いクエリが参照元のある行でエラーになると計算されるなら、そのクエリは失敗しうる
 
 **A computed error of a row is a permitted failure of the query.** If the source table
 of the query has the rows `rows` and the query is computed to give an error on one of

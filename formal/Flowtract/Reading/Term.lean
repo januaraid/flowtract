@@ -946,7 +946,9 @@ theorem corresponds_determined {O : Judge} {p : List Nat} {a a' b : Term}
     a.written = a'.written := by
   rw [written_resolved h g, written_resolved h' g]
 
-/-- **A gap corresponds to nothing**: an original that corresponds to something has no gap
+/-- 題名: 何かに対応する元の命題には Lean の表記のままの部分・書かれない証明・不明な部分が無く、何かに対応する組み立てた項には不明な部分が無い
+
+**A gap corresponds to nothing**: an original that corresponds to something has no gap
 (no part in Lean's notation, no unwritten proof, nothing unknown), and a rebuilt term that
 corresponds to something has nothing unknown — also inside arguments Lean does not write, the
 types of variables and the fixed arguments of a matching function. -/

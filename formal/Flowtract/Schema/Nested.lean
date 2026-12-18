@@ -73,7 +73,9 @@ def admitsFields : List Field → List Shape → Bool
   | _, _ => false
 end
 
-/-- **A NULL parent does not violate its REQUIRED fields.**
+/-- 題名: NULLABLE の STRUCT は NULL の値を許し、その中の REQUIRED の項目は違反にならない
+
+**A NULL parent does not violate its REQUIRED fields.**
 
 **親の STRUCT が NULL なら（親が NULLABLE のとき）、その REQUIRED の項目は違反にならない。**
 
@@ -81,7 +83,9 @@ end
 * `fs` — STRUCT の項目の宣言。例: `city STRING REQUIRED` を含む項目 -/
 theorem parent_null_admitted (fs : List Field) : admits .nullable (.struct fs) .null = true := rfl
 
-/-- **A present STRUCT with NULL in a REQUIRED field is not admitted.**
+/-- 題名: REPEATED でない STRUCT の値で、先頭の REQUIRED の項目が NULL なら、その値は許されない
+
+**A present STRUCT with NULL in a REQUIRED field is not admitted.**
 
 **存在する STRUCT の、REQUIRED の項目が NULL なら、その値は許されない。**
 
@@ -96,7 +100,9 @@ theorem required_field_null_not_admitted (m : Mode) (hm : m ≠ .repeated) (n : 
     admits m (.struct (.mk n t .required :: fs)) (.struct (.null :: vs)) = false := by
   cases m <;> simp_all [admits, admitsFields]
 
-/-- **A column declared REQUIRED is never NULL**, also when it is a STRUCT.
+/-- 題名: REQUIRED と宣言された列は、STRUCT を含むどの型でも NULL の値を許さない
+
+**A column declared REQUIRED is never NULL**, also when it is a STRUCT.
 
 **REQUIRED と宣言された列は、STRUCT であっても NULL にならない。**
 
@@ -149,7 +155,9 @@ private theorem admitsFields_get : ∀ (fs : List Field) (vs : List Shape),
       simp only [List.getElem?_cons_succ] at hf hv
       exact admitsFields_get fs vs h.2 i n t m v hf hv
 
-/-- **The cause "a REQUIRED field of a present parent is NULL" is given only for a value the
+/-- 題名: 「存在する親の REQUIRED の項目が NULL」という理由を与えるのは、宣言が許さない親の値に対してだけである
+
+**The cause "a REQUIRED field of a present parent is NULL" is given only for a value the
 declaration refuses.** With the declared fields `fs`, a parent value for which
 `nullCause` answers `requiredFieldNull` is not admitted, whatever the parent's mode.
 
@@ -173,7 +181,9 @@ theorem nullCause_requiredField_not_admitted (m : Mode) (fs : List Field) (v : S
         simp [admits] at this
     · cases h
 
-/-- **The cause "the parent is NULL" is given only for a value the declaration admits**, and the
+/-- 題名: 「親が NULL」という理由は宣言が許す値に対してだけ、「REQUIRED の親が NULL」という理由は宣言が許さない値に対してだけ与える
+
+**The cause "the parent is NULL" is given only for a value the declaration admits**, and the
 cause "a REQUIRED parent is NULL" only for one it does not.
 
 **「親が NULL」という理由（違反ではない）は、宣言が許す値に対してだけ与え、「REQUIRED の親が NULL」という

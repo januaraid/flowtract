@@ -287,7 +287,7 @@ theorem inputsConform_erase (sha : ByteArray → String) (si : StepInput) (forma
 
 /-! ## A goal that holds speaks about the resolved statements of the run -/
 
-/-- 題名: 事後条件の証明目標が成り立てば、今回の SQL の成功した実行の結果は要件の文を満たす
+/-- 題名: 事後条件の証明目標が成り立てば、宣言に合い（REQUIRED の列に NULL が無いことを含む）、宣言された入力テーブルがすべて在り、並べた前提を満たす入力では、今回の SQL の成功した実行の結果は要件の文を満たす
 
 **A postcondition goal of a run speaks about the resolved statements of that run.**
 Let `step` have delivered the translation `T`, and let the postcondition goal for the
@@ -329,7 +329,7 @@ theorem postGoal_run (sha : ByteArray → String) (si : StepInput) (format : Cli
   hgoal ctx _ t ⟨inputsConform_erase sha si format toFile T h db hdb hreq hex, has⟩
     ((step_sound sha si format toFile T h ctx db hdb (.success t)).1 hrun)
 
-/-- 題名: 成功の保証の証明目標が成り立てば、今回の SQL の実行には成功する結果があり、失敗する結果も終わらない結果も無い
+/-- 題名: 成功の保証の証明目標が成り立てば、宣言に合い（REQUIRED の列に NULL が無いことを含む）、宣言された入力テーブルがすべて在り、並べた前提を満たす入力では、今回の SQL の実行には成功する結果があり、失敗する結果も終わらない結果も無い
 
 **A success goal of a run speaks about the resolved statements of that run.** Under
 the hypotheses of `postGoal_run`, with the success goal in place of the postcondition
@@ -354,7 +354,7 @@ theorem successGoal_run (sha : ByteArray → String) (si : StepInput) (format : 
   exact ⟨⟨t, (step_sound sha si format toFile T h ctx db hdb (.success t)).2 ht⟩,
     fun o ho => hall o ((step_sound sha si format toFile T h ctx db hdb o).1 ho)⟩
 
-/-- 題名: 確認された反例が示す実行は、ある実行文脈で、解析器の答えから読んだ解決済みの文の実行としても許される
+/-- 題名: 確認された反例が示す結果は、ある実行文脈で、宣言に合い値のモデルでの見え方が反例の入力であるどの入力データベースでも、解析器の答えから読んだ解決済みの文の実行としても許される
 
 **A counterexample of the model of a run is a run of the resolved statements of that
 run.** Let `step` have delivered `T`, and let `cx` be a confirmed candidate for the model
@@ -750,7 +750,7 @@ theorem confirmed_counterexample_realizable (sha : ByteArray → String) (si : S
 
 /-! ## One verification, end to end -/
 
-/-- 題名: 終了コード 0 のとき、今回変換した SQL の実行が各命題について満たすこと（カーネルの答えが正しいという仮定のもとで）
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、どの命題についても、宣言に合い（REQUIRED の列に NULL が無いことを含む）、宣言された入力テーブルがすべて在り、その命題に明示された前提のうち証明が使うものを満たす入力では、事後条件の命題なら今回の SQL の成功した実行の結果は要件の文を満たし、成功の命題なら実行には成功する結果があり、成功以外の結果は無い
 
 **What exit code 0 of a verification says about the SQL of the run.**
 

@@ -97,7 +97,7 @@ def validOrdersQuery : Sql.Query :=
         .call ⟨"$not", false⟩ notSig [.col 3],
         .call ⟨"$less", false⟩ (intInt .bool) [.lit .int64 (Value.int 0), .col 2] ] }
 
-/-- 題名: （例）mart.valid_orders の文は、期待どおり値のモデルの列の位置を指すクエリに変換される -/
+/-- 題名: 例: mart.valid_orders の文は、期待どおり値のモデルの列の位置を指すクエリに変換される -/
 theorem convert_validOrders : convert inputs validOrders = .ok validOrdersQuery := by decide
 
 /-- The converted query is in the fragment the value semantics covers exactly. -/
@@ -176,7 +176,7 @@ theorem validOrders_unread (env : Env) (a b : String) (o : Outcome Table) :
 
 /-! ### Refusals -/
 
-/-- 題名: （例）TIMESTAMP の列を条件が読む文は変換されない
+/-- 題名: 例: TIMESTAMP の列を条件が読む文は変換されない
 
 `SELECT order_id FROM raw.orders WHERE ordered_at IS NULL`-like: an expression reads a
 TIMESTAMP column. (The reference is written with type BOOL only to have a term; the
@@ -187,7 +187,7 @@ theorem read_timestamp_refused :
         scan := .project (.filter ordersScan (.colRef 5 .bool)) [1] [] } =
       .error (.noValueRead "flowtract-fixture.raw.orders" "ordered_at" "TIMESTAMP") := by decide
 
-/-- 題名: （例）TIMESTAMP の列を出力する文は変換されない
+/-- 題名: 例: TIMESTAMP の列を出力する文は変換されない
 
 `SELECT order_id, ordered_at FROM raw.orders`: a TIMESTAMP column in the output. -/
 theorem output_timestamp_refused :
@@ -197,7 +197,7 @@ theorem output_timestamp_refused :
       .error (.noValueOutput "flowtract-fixture.raw.orders" "ordered_at" "TIMESTAMP") := by
   decide
 
-/-- 題名: （例）宣言で TIMESTAMP の列を INT64 とする解析結果は変換されず、その拒否はツールの失敗に分類される
+/-- 題名: 例: 宣言で TIMESTAMP の列を INT64 とする解析結果は変換されず、その拒否はツールの失敗に分類される
 
 A tree that calls the TIMESTAMP column INT64 disagrees with the declaration: a fault
 of the tree, not an unsupported feature. -/
@@ -210,7 +210,7 @@ theorem disagreeing_tree_refused :
     (Refusal.illScoped (.columnDisagrees "flowtract-fixture.raw.orders" 4)).kind = .toolFailure := by
   decide
 
-/-- 題名: （例）宣言で TIMESTAMP の列を STRING とする解析結果は、その列を使わなくても変換されない
+/-- 題名: 例: 宣言で TIMESTAMP の列を STRING とする解析結果は、その列を使わなくても変換されない
 
 A tree that calls the TIMESTAMP column a STRING: neither type has value semantics, and
 the scan still disagrees with the declaration — a fault of the tree, also when the column
@@ -223,7 +223,7 @@ theorem misstated_kind_refused :
       .error (.illScoped (.columnDisagrees "flowtract-fixture.raw.orders" 4)) := by
   decide
 
-/-- 題名: （例）名前の無い計算列を出力する文からは、出力の列が導かれない
+/-- 題名: 例: 名前の無い計算列を出力する文からは、出力の列が導かれない
 
 `SELECT amount_cents + 1 FROM raw.orders` has an anonymous output column: there is no
 derived schema for a table made from it. -/
@@ -246,7 +246,7 @@ theorem computed_converted :
               .call ⟨"$add", false⟩ (intInt .int64) [.col 2, .lit .int64 (Value.int 1)]],
             filter := .lit .bool (Value.bool true) } := by decide
 
-/-- 題名: （例）出力の列の無い文は変換されず列も導かれず、その拒否はツールの失敗に分類される
+/-- 題名: 例: 出力の列の無い文は変換されず列も導かれず、その拒否はツールの失敗に分類される
 
 A statement without any output column is a fault of the tree. -/
 theorem no_output_refused :
@@ -284,7 +284,7 @@ def eventsStmt : QueryStmt :=
       ⟨7, 6, "note", .noValue "STRING"⟩,
       ⟨8, 7, "day", .noValue "DATE"⟩ ]) (.colRef 5 .bool)) [1] [] }
 
-/-- 題名: （例）値の意味の無い型の列を含むテーブルでも、宣言は正しく、すべての列のまま解析器に渡す表を作れる
+/-- 題名: 例: 値の意味の無い型の列を含むテーブルでも、宣言は正しく、すべての列のまま解析器に渡す表を作れる
 
 The declaration is well formed and the table, with every column, can be put into the
 catalog the analyzer is given (`Analyzer.tableProto`, the one place where a request is
@@ -296,7 +296,7 @@ theorem owner_example_request :
       (Analyzer.tableProto events events.table).toOption.isSome = true := by
   decide +kernel
 
-/-- 題名: （例）値の意味の無い型の列を使わない文は変換され、値のモデルは INT64 と BOOL の2列だけを持つ
+/-- 題名: 例: 値の意味の無い型の列を使わない文は変換され、値のモデルは INT64 と BOOL の2列だけを持つ
 
 The statement is converted; the value model of the table has the two columns with
 value semantics, and the query reads positions of that model only. -/
@@ -306,7 +306,7 @@ theorem owner_example_convert :
       derivedColumns eventsStmt = .ok [⟨"n", .int64⟩] ∧
       events.modelSchema = [.int64, .bool] := by decide
 
-/-- 題名: （例）解析器の知らない型の列が1つあるテーブルは、その列を使わない文のためでも解析器に渡せない
+/-- 題名: 例: 解析器の知らない型の列が1つあるテーブルは、その列を使わない文のためでも解析器に渡せない
 
 With one more column of a type the analyzer does not know, no request can be built for
 a statement that reads the table — also for this statement, which does not use the column.
@@ -344,7 +344,7 @@ def martItem : Translate.Item :=
                filter := .call ⟨"$not", false⟩ notSig [.col 2] }
     columns := [⟨"order_id", .int64⟩] }
 
-/-- 題名: （例）2段のノードの連なりで、閉包の変換の健全性定理の前提がすべて同時に成り立つ
+/-- 題名: 例: 2段のノードの連なりで、閉包の変換の健全性定理の前提がすべて同時に成り立つ
 
 The premises of `Translate.translate_dag_sound` hold together for the chain
 `raw.orders` → `staging.stg_open` → `mart.open_orders`: distinct names, every node
@@ -361,7 +361,7 @@ theorem chain_premises :
   refine ⟨by decide, ⟨by decide, by decide, by decide, by decide, by decide, by decide, trivial⟩,
     by decide⟩
 
-/-- 題名: （例）2段のノードの連なりで、解析した文の実行と変換したモデルは同じ結果を許す
+/-- 題名: 例: 2段のノードの連なりで、解析した文の実行と変換したモデルは同じ結果を許す
 
 `translate_dag_sound` applied to the chain, for every environment whose registry is the
 core registry and every content of the unread TIMESTAMP columns. -/

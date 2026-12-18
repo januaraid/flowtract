@@ -281,11 +281,11 @@ def isError {α : Type} (r : Except String α) (e : String) : Bool :=
   | .ok _ => false
   | .error e' => e' == e
 
-/-- 題名: （例）さまざまな内容を含むスキーマの宣言は、JSON に書いて読み戻すと元のとおりになる -/
+/-- 題名: 例: さまざまな内容を含むスキーマの宣言は、JSON に書いて読み戻すと元のとおりになる -/
 theorem example_roundtrip : isOk (ofJson (toJson exampleTables)) exampleTables = true := by
   decide +kernel
 
-/-- 題名: （例）未知の形式名・未知の項目・tables の欠落・未知の型の種類を持つスキーマの JSON は断られる -/
+/-- 題名: 例: 未知の形式名・未知の項目・tables の欠落・未知の型の種類を持つスキーマの JSON は断られる -/
 theorem example_refusals :
     isError (ofJson (.obj [("schema", .str "flowtract-schemas/2"), ("tables", .arr [])]))
         "schemas: unknown format flowtract-schemas/2" = true
