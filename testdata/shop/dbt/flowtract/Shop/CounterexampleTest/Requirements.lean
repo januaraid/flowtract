@@ -23,7 +23,9 @@ namespace Shop.CounterexampleTest
 
 open Flowtract Flowtract.Sql
 
-/-- **Every amount in the final table is at least 100.** Not a requirement of the shop, and
+/-- 題名: 最終テーブルの金額は、どれも 100 以上の整数である（わざと満たされない文）
+
+**Every amount in the final table is at least 100.** Not a requirement of the shop, and
 not satisfied by its SQL.
 
 意味: 最終テーブルのどの行も、3 列目（金額）が 100 以上の数である。店の要件ではなく、フィクスチャの SQL は
@@ -36,7 +38,9 @@ def amountsAtLeastHundred : ReqDef :=
     post := fun _ output =>
       ∀ row ∈ output, ∃ amount : Int, row[2]? = some (Value.int amount) ∧ 100 ≤ amount }
 
-/-- **No order has the amount 0.** An assumption about the input table of orders.
+/-- 題名: 金額が 0 の注文は無い（入力についての前提）
+
+**No order has the amount 0.** An assumption about the input table of orders.
 
 意味: 注文のテーブルが在り、金額（3 列目）が 0 の行が無い、という入力についての前提。
 
@@ -50,19 +54,19 @@ def noZeroAmountOrders : AssumptionDef :=
 /-- 意味: 反例の検査に使う、小さな要件体系。命題は 2 つ。2 つめは、入力についての前提を 1 つ明示する。 -/
 def systems : List Flowtract.Spec.System :=
   [ { target := "flowtract-fixture.mart.valid_orders"
-      title := "Valid orders (counterexample test)"
+      title := "有効な注文の一覧（反例の検査用）"
       requirements :=
         [ { id := "X-01"
-            title := "Every amount is at least 100. (Deliberately not satisfied by the SQL.)"
+            title := "最終テーブルの金額は、すべて 100 以上である（SQL はわざと満たさない）。"
             conditions :=
-              [ { text := "Every row has an amount of at least 100."
+              [ { text := "どの行も、金額が 100 以上の整数である。"
                   propositions :=
                     [ { id := "X-01.at-least-100"
                         statement := ``Shop.CounterexampleTest.amountsAtLeastHundred } ] } ] },
           { id := "X-02"
-            title := "Every amount is positive, when no order has the amount 0."
+            title := "金額が 0 の注文が無いとき、最終テーブルの金額はすべて正の数である。"
             conditions :=
-              [ { text := "Every row has a positive amount, under the assumption that no order has the amount 0."
+              [ { text := "どの行も、金額が NULL でない正の数である（金額が 0 の注文は無いという前提のもとで述べる）。"
                   propositions :=
                     [ { id := "X-02.positive"
                         statement := ``Shop.amountsPositive

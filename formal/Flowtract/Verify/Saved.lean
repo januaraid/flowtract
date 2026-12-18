@@ -1,6 +1,7 @@
 import Flowtract.Verify.Render
 import Flowtract.Adapter.Read
 import Flowtract.Analyzer.Pinned
+import Flowtract.Verify.ReportJa
 
 /-!
 # Flowtract.Verify.Saved — a verification result saved for review
@@ -1035,16 +1036,44 @@ def Correspondence.textJa : Correspondence → String
   | .needsReverification => "違う識別が 1 つ以上ある。保存された結果は、現在の対象とは別の対象についての結果である。現在の仕様・実装・証明については flowtract verify を実行し直す。保存された結果のどの内容も、現在の対象についての結果ではない。（ソースが等しく、コンパイル済みのプロジェクトから求めた識別だけが違うときは、.lake/build がソースより古い可能性がある。lake build をしてカタログを生成し直す。）"
   | .cannotBeConfirmed => "比べられた識別に違うものは無いが、比べられなかった識別が 1 つ以上ある。保存された結果が現在の対象についてのものかどうかは分からない。"
 
+/-- **The columns a counterexample does not show**: per counterexample of the document (in its
+order) and per input table of its data, the columns of the declared schema of that table (the
+outside premise `inputSchema` of the document) that the data of the counterexample do not have —
+the columns the value model leaves out, whose content the formal model keeps abstract. A table
+whose declared schema the document does not list gets no entry.
+
+意味: 反例ごとに（文書の順）、そのデータの入力テーブルごとの、宣言されたスキーマ（文書の外部の前提
+`inputSchema`）にあって、反例のデータに無い列（宣言の順）。値のモデルが除く列で、形式モデルはその中身を
+抽象的に扱う。宣言されたスキーマが文書に無いテーブルには何も添えない。 -/
+def leftOutJson (content : Json) : Json :=
+  let declared : List (String × List String) :=
+    (((content.get? "outsidePremises").bind Json.items?).getD []).filterMap fun p =>
+      if p.getStr? "kind" == some "inputSchema" then
+        (p.getStr? "table").map fun t =>
+          (t, (((p.get? "columns").bind Json.items?).getD []).filterMap (·.getStr? "name"))
+      else none
+  .arr ((((content.get? "counterexamples").bind Json.items?).getD []).map fun c =>
+    .arr ((((c.get? "content").bind (·.get? "inputs")).bind Json.items? |>.getD []).filterMap fun t => do
+      let tb ← t.getStr? "table"
+      let shown := ((t.get? "columns").bind Json.strs?).getD []
+      let decl ← (declared.find? (·.1 == tb)).map (·.2)
+      pure (.obj [("table", .str tb), ("leftOut", strs (decl.filter (fun n => !shown.contains n)))])))
+
 /-- **A saved result as the catalog carries it**: the state and every comparison beside the
 document, so that no result is given without what it was matched to.
 
 意味: カタログのデータに入れる、保存された検証結果 1 件。対応の状態、比べた識別ごとの値と結果、文書の内容。
-状態なしに結果だけを渡すことはない。 -/
+状態なしに結果だけを渡すことはない。文書の英語の定型文の日本語の訳を、訳す英語の文と組にして添える
+（`ReportJa.pairs`。英語の文と完全に一致するものだけ）。 -/
 def shownJson (file : String) (d : Document) (c : Current) : Json :=
   let s := correspondence d.identities c.identities
   .obj [("file", .str file), ("target", .str d.target), ("correspondence", .str s.name),
     ("correspondenceText", .str s.text), ("correspondenceTextJa", .str s.textJa),
     ("comparisons", comparisonsJson d.identities c),
-    ("result", d.content)]
+    ("result", d.content),
+    -- the Japanese of the fixed English texts of the document, each with the exact English it translates
+    ("textsJa", .arr ((ReportJa.pairs d.content).map fun (e, j) => .arr [.str e, .str j])),
+    -- per counterexample, the declared columns its data leave out
+    ("leftOut", leftOutJson d.content)]
 
 end Flowtract.Verify.Saved
