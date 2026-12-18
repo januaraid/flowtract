@@ -235,8 +235,15 @@ the usual one, so the instance is written out. -/
 def localInstance (x : Expr) : MetaM Bool := do
   if !x.hasFVar then return false
   let t ← instantiateMVars (← inferType x)
-  if t.hasFVar || t.hasMVar then return false
-  return (← isClass? t).isSome
+  if t.hasMVar || (← isClass? t).isNone then return false
+  if !t.hasFVar then return true
+  -- of a type with variables: written out when the context has two or more local
+  -- instances of it, so that the reader sees which one stands where
+  let mut n := 0
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    if (← instantiateMVars d.type) == t then n := n + 1
+  return n ≥ 2
 
 /-- The phrase for a term, with the terms in its places. -/
 def findPhrase (e : Expr) (pos : Pos) (clause : Bool) : M (Option (Entry × Holes)) := do

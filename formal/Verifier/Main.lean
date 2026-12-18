@@ -3,6 +3,7 @@ import Flowtract.Verify.Render
 import Flowtract.Effects
 import Verifier.Facts
 import Verifier.Instructions
+import Verifier.SavedResults
 import Generator.Formal
 
 /-!
@@ -140,6 +141,18 @@ judgement:
   specification —, `specificationChanged`). An end without such a rule has no member
   `cause`. Some ends also have the member `path`: the path the end is about, as the caller
   would write it (`endDocument`);
+* `verify --save-result <dir>` writes, beside the report, the result as the document
+  `flowtract-saved-result/2` (`Flowtract.Verify.Saved`, `Verifier.SavedResults`), whenever
+  the run has a report — also when the verification is not established —, under a name of
+  its own per target (`Saved.fileName`), with the list of source files the shell copied
+  (`sources` of the project). A run without a report saves nothing and says so. Saving does
+  not change the verdict, and it never turns an end into 0; but it can end a run otherwise
+  than the verification would: with 5 when the document cannot be made (here) or the file
+  cannot be written (the shell), and with 3 when the shell refuses the place before
+  anything is run (inside the Lean project or a package it requires by a local path, a place
+  the run reads, or an earlier saved file that a person changed and `--overwrite yes` is not
+  given) — as for a file of `--out`. No mode of this program that verifies reads a saved
+  result;
 * the names of the files written with `--out` (`reportFile`, `goalsFile`, `packageFile`,
   `instructionsFile`) and that `verify --out` writes its report also when the verification
   is not established.
@@ -158,7 +171,8 @@ reads the options as typed (a JSON array of pairs) and answers the step `final` 
 command line alone decides, or the step `proceed`: the limits of the run, the end to
 print when a limit stops it, and the plan (whether the project is built with its proofs,
 whether a pipeline is translated and with which options, the modules of the formal
-package the semantics digest needs, the files `--out` will receive when they are known).
+package the semantics digest needs, the files `--out` will receive when they are known, the
+files `--save-result` can receive).
 
     flowtract-verify
 
@@ -167,7 +181,8 @@ version, the configuration of the project (`[verify]` of `flowtract.toml`), the 
 directory, the build directory, the list `specificationFiles` and the text
 `specificationIdentity` as the mode below answered them, and for a pipeline the translate document — and answers one step
 (`flowtract-verify-step/1`): `need` (requests for the analyzer) or `final` (exit code,
-standard output, standard error, files to write).
+standard output, standard error, files to write into `--out` and, as `saved`, into
+`--save-result`).
 
     flowtract-verify --specification-files
 
@@ -196,6 +211,15 @@ per file, what `Flowtract.Effects.writeEffect` decides for the operation (`Effec
 `none`. The three files `instruct --out` writes are generated files (`Effects.markings`: the
 goals module, the work package as `markedObject`, the instruction text), so a second
 `instruct --out` replaces all of them while nobody has changed them.
+
+    flowtract-verify --saved-results
+
+is not part of a verification. It reads one document `flowtract-saved-input/2` — the options
+of `docs` as typed, the configuration of the project, the files of the directory `docs
+--results` names, and the hand-over document of `read` if compiled artifacts are named, or
+null — with the search path of the compiled project, and answers `results` (every saved
+result with what it was compared with, `Verifier.SavedResults.savedStep`), `refused` (a file
+or the project cannot be used) or `usage`. It asks the kernel nothing.
 
     flowtract-verify --identity
 
@@ -249,6 +273,8 @@ structure End where
   stdout : String := ""
   stderr : String := ""
   files : List (String × String) := []
+  /-- The files `--save-result` receives. -/
+  saved : List (String × String) := []
 
 /-- How the ends of an invocation are printed: the operation, the target named, and whether
 the output is the machine-readable form. Read from the options as typed, so that it is
@@ -368,6 +394,11 @@ def Plan.out (p : Plan) : Bool := (p.inv.get .out).isSome
 def Plan.knownFiles (p : Plan) : List String :=
   if p.out && p.mode == .verify then [reportFile p.format] else []
 
+/-- The files `--save-result` receives if the run has a report. -/
+def Plan.savedFiles (p : Plan) : List String :=
+  if (p.inv.get .saveResult).isSome && p.mode == .verify then
+    [Verify.Saved.fileName SavedResults.sha p.target] else []
+
 def pipelineNames : List String :=
   ((Cli.Operation.translate.allowed.filter fun o =>
     o != .format && o != .out && o != .overwrite).map Cli.Opt.name)
@@ -414,9 +445,12 @@ def interruptedEnd (p : Plan) (k : Cli.LimitKind) : End :=
 
 /-! ## Documents -/
 
+def filesJ (fs : List (String × String)) : Json :=
+  .arr (fs.map fun f => Json.mkObj [("name", .str f.1), ("content", .str f.2)]).toArray
+
 def endMembers (e : End) : List (String × Json) :=
   [("exit", .num e.exit), ("stdout", .str e.stdout), ("stderr", .str e.stderr),
-   ("files", .arr (e.files.map fun f => Json.mkObj [("name", .str f.1), ("content", .str f.2)]).toArray)]
+   ("files", filesJ e.files), ("saved", filesJ e.saved)]
 
 def finalJ (e : End) : Json :=
   Json.mkObj (([("schema", .str stepSchema), ("kind", "final")] : List (String × Json)) ++ endMembers e)
@@ -437,7 +471,8 @@ def proceedJ (p : Plan) : Json :=
          ("translateOptions", pairsJ p.translateOptions),
          ("semanticsModules", Reader.strs semanticsModules),
          ("out", .bool p.out),
-         ("files", Reader.strs p.knownFiles)]) ]
+         ("files", Reader.strs p.knownFiles),
+         ("saved", Reader.strs p.savedFiles)]) ]
 
 def needJ (requests : List Translate.Request) (roundsLeft : Nat) : Json :=
   Json.mkObj
@@ -471,6 +506,9 @@ structure ProjectIn where
   one of them must be a compiled module this program was built with
   (`Generator.Formal.check`). -/
   formal : List String
+  /-- The source files the shell copied into the directory of the run, with the SHA-256 of
+  each (`Verify.Saved.SourceFile`): what a saved result records of the sources. -/
+  sources : List Verify.Saved.SourceFile
 
 structure StepDoc where
   operation : String
@@ -498,7 +536,7 @@ def stepDoc (j : Json) : Except String StepDoc := do
   let t ← Reader.field j "tool"
   Reader.onlyKeys "tool" ["name", "version"] t
   let p ← Reader.field j "project"
-  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "goals", "src", "build", "run", "asFound", "asFoundNames", "formal"] p
+  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "goals", "src", "build", "run", "asFound", "asFoundNames", "formal", "sources"] p
   pure { operation := ← Reader.strField j "operation"
          options := ← (← Reader.arrField j "options").mapM Reader.optionIn
          tool := (← Reader.strField t "name", ← Reader.strField t "version")
@@ -509,7 +547,8 @@ def stepDoc (j : Json) : Except String StepDoc := do
              build := ← Reader.strField p "build", run := ← Reader.strField p "run"
              asFound := ← strList p "asFound"
              asFoundNames := ← strList p "asFoundNames"
-             formal := ← strList p "formal" }
+             formal := ← strList p "formal"
+             sources := ← SavedResults.sourceFilesIn (← Reader.field p "sources") }
          specificationFiles := ← match (j.getObjVal? "specificationFiles").toOption with
            | none => pure none
            | some _ => do
@@ -756,7 +795,8 @@ def notOfSpecification (what : String) : String :=
   what ++ " is not defined in a module that is read as the specification (a module flowtract.toml names under [verify] specification, or a module of the project that one of them imports): it is defined in a module that is built with the proofs. The requirement systems, the statements and the assumptions are read only from modules that were built before the proofs and without them; nothing was verified"
 
 /-- The run after the translation (if any): everything read from the project. -/
-def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translation) : IO End := do
+def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translation)
+    (reading : Option Adapter.ReadInput := none) : IO End := do
   let target := p.target
   let cfg := doc.project
   let project ← match ← loadProject p cfg p.proofs true with
@@ -889,15 +929,32 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
         | .json => Verify.renderDocument (Verify.reportJson i origin o)
         | _ => Verify.reportText i origin o
       let headline := firstLine (Verify.headline target o) ++ "\n"
+      -- the result saved for review, if the user named a directory for it
+      let saving : Except String (List (String × String)) :=
+        if p.savedFiles.isEmpty then .ok [] else
+        match o, reading with
+        | .verified r, some reading =>
+          (SavedResults.savedFile l i origin cfg.evidence.toName r
+            { reading with operation := Cli.Operation.read.name, options := readOptions reading.options }
+            cfg.sources).map ([·])
+        | _, _ => .ok []
+      let saved ← match saving with
+        | .ok fs => pure fs
+        | .error e => return failed p.shape ("the result could not be saved (--save-result): " ++ e)
+      let note := if p.savedFiles.isEmpty then "" else
+        match saved with
+        | [] => "nothing was saved (--save-result): the run has no report\n"
+        | fs => "saved for review (--save-result): " ++ ", ".intercalate (fs.map (·.1)) ++
+            ". WARNING: " ++ Verify.Saved.confidentialityWarning ++ "\n"
       if p.out then
-        return { exit := Cli.exitCode o, stderr := headline, files := [(reportFile p.format, content)]
+        return { exit := Cli.exitCode o, stderr := headline ++ note, files := [(reportFile p.format, content)], saved
                  stdout := if p.format == .json then
                      endDocument p.shape o "the report was written into the output directory" (Verify.headline target o)
                        [("files", strs [reportFile p.format])]
                    else "" }
       else
-        return { exit := Cli.exitCode o, stdout := content
-                 stderr := if p.format == .json then headline else "" }
+        return { exit := Cli.exitCode o, stdout := content, saved
+                 stderr := (if p.format == .json then headline else "") ++ note }
     | .checkProof =>
       let o := Verify.proofOutcome i
       let found := (Verify.request i).evidence.flatMap fun ev =>
@@ -1003,7 +1060,7 @@ def runStep (j : Json) : IO (Except String Json) := do
   let out := step Generator.Sha256.hex i
   match out with
   | .need requests roundsLeft => return .ok (needJ requests roundsLeft)
-  | .done _ _ t => return .ok (finalJ (← afterTranslation p doc (some t)))
+  | .done _ _ t => return .ok (finalJ (← afterTranslation p doc (some t) (some i.read)))
   | _ =>
     match out.outcome?, out.final? Reader.message with
     | some o, some f => return .ok (finalJ (endOf p.shape o f.stderr.trimAsciiEnd.copy))
@@ -1074,6 +1131,17 @@ def main (args : List String) : IO UInt32 := do
       match ← Verifier.specificationFilesStep j with
       | .error e => fail e
       | .ok j => put j
+  | ["--saved-results"] =>
+    match Translator.parseStrict "the input document" input with
+    | .error e => fail e
+    | .ok j =>
+      let answer (kind key : String) (v : Json) : IO UInt32 :=
+        put (Json.mkObj [("schema", .str Verifier.stepSchema), ("kind", .str kind), (key, v)])
+      match ← Verifier.SavedResults.savedStep j Verifier.semanticsModules with
+      | .error e => fail e
+      | .ok (.usage m) => answer "usage" "message" (.str m)
+      | .ok (.refused m) => answer "refused" "message" (.str m)
+      | .ok (.results t) => answer "results" "results" (.str t)
   | ["--identity"] =>
     put (Json.mkObj [("semanticsDigest", .str Verifier.Digest.toolSemantics),
       ("lean", .str Verifier.Kernel.compiledLean)])
@@ -1089,5 +1157,5 @@ def main (args : List String) : IO UInt32 := do
       | .error e => fail e
       | .ok j => put j
   | _ =>
-    err.putStrLn "usage: flowtract-verify (one flowtract-verify-input/1 document on the standard input) | flowtract-verify --check-options <operation> | flowtract-verify --specification-files | flowtract-verify --shell-end <operation> | flowtract-verify --write-effects <operation> | flowtract-verify --identity"
+    err.putStrLn "usage: flowtract-verify (one flowtract-verify-input/1 document on the standard input) | flowtract-verify --check-options <operation> | flowtract-verify --specification-files | flowtract-verify --shell-end <operation> | flowtract-verify --write-effects <operation> | flowtract-verify --saved-results | flowtract-verify --identity"
     pure 2

@@ -11,15 +11,16 @@ The permission (`allowed`) is stated **per operation**:
 | `describe` | nothing | nothing | nothing |
 | `instruct` | Lean project, specification, compiled artifacts | the generated Lean module and the work package, if an output directory is named; the build area | model generator, translator, analyzer, Lean build, proof checker |
 | `check` | Lean project, specification, compiled artifacts | nothing but the build area | model generator, translator, analyzer, Lean build, proof checker |
-| `verify` | Lean project, specification, compiled artifacts | the report, if an output directory is named; the build area | model generator, translator, analyzer, Lean build, proof checker |
+| `verify` | Lean project, specification, compiled artifacts | the report, if an output directory is named; the saved result, if a directory for it is named; the build area | model generator, translator, analyzer, Lean build, proof checker |
 | `translate` | Lean project, compiled artifacts | the translation, if an output directory is named; the build area | model generator, translator, analyzer, Lean build |
-| `docs` | project, specification, baseline, given results | the catalog | model generator (reads the compiled modules of the project) |
+| `docs` | project, specification, baseline, given saved results and, to compare them, compiled artifacts | the catalog | model generator (reads the compiled modules of the project) and, if saved results are given, the proof checker's program, which reads them and is asked about no proof |
 | `docs-site` | generated catalog data | the assembled catalog | nothing |
 
 Proved about the permission:
 
-* **Non-destructive by default.** Without an explicitly named output directory nothing is
-  written (`no_write_without_out`). An existing file is replaced only with the explicit
+* **Non-destructive by default.** Without an explicitly named directory to write into —
+  the output directory or, for `verify` only, the directory the result is saved into —
+  nothing is written (`no_write_without_out`, `save_only_verify`). An existing file is replaced only with the explicit
   option `overwrite` (`no_overwrite_unless_explicit`). Nothing is written into a
   directory the operation reads (`inputs_not_written`): no file of the specification, of
   the project, of the baseline or of given results is created or replaced by Flowtract,
@@ -397,7 +398,9 @@ def reads : Operation → List Opt
   | .verify => [.project, .requirements, .compiled, .compiledIncremental, .compiledFullRefresh]
   | .read => [.compiled, .compiledIncremental, .compiledFullRefresh]
   | .translate => [.project, .compiled, .compiledIncremental, .compiledFullRefresh]
-  | .docs => [.project, .requirements, .baseline, .results]
+  | .docs =>
+    [.project, .requirements, .baseline, .results, .compiled, .compiledIncremental,
+      .compiledFullRefresh]
   | .docsSite => [.catalogs]
 
 /-- The operations that write files (into the output directory). -/
@@ -419,7 +422,7 @@ def regenerates : Operation → Bool
 def programs : Operation → List Program
   | .check | .verify | .instruct =>
     [.modelGenerator, .translator, .analyzer, .leanElaborator, .proofChecker]
-  | .docs => [.modelGenerator]
+  | .docs => [.modelGenerator, .proofChecker]
   | .read => [.artifactReader]
   | .translate => [.modelGenerator, .translator, .analyzer, .leanElaborator]
   | .describe | .docsSite => []
@@ -457,11 +460,18 @@ structure Grant where
   /-- 意味: 許可のもとになるコマンドの呼び出し（操作と、指定されたオプション）。 -/
   invocation : Invocation
 
-/-- A file may be written here: the operation writes, this is the output directory the
-invocation names, it is none of the directories the operation reads, and the name is
+/-- The directories an invocation names for writing: the output directory and, for
+`verify`, the directory the result is saved into. No other option names a place to write.
+
+意味: 呼び出しが、書き込み先として指定したディレクトリ。出力ディレクトリ（`out`）と、検証結果の保存先
+（`save-result`。`verify` だけのオプション）。 -/
+def outRoots (inv : Invocation) : List String := [Opt.out, .saveResult].filterMap inv.get
+
+/-- A file may be written here: the operation writes, this is a directory the invocation
+names for writing, it is none of the directories the operation reads, and the name is
 plain. -/
 def writable (g : Grant) (dir name : String) : Bool :=
-  writes g.invocation.operation && g.invocation.get .out == some dir &&
+  writes g.invocation.operation && (outRoots g.invocation).contains dir &&
     !(readRoots g.invocation).contains dir && safeName name
 
 /-- **The permission.**
@@ -510,9 +520,14 @@ theorem no_network (g : Grant) (d : String) : allowed g (.network d) = false := 
 /-- What every permitted write satisfies, whether it creates or replaces a file. -/
 theorem writable_iff (g : Grant) (dir name : String) :
     writable g dir name = true ↔
-      writes g.invocation.operation = true ∧ g.invocation.get .out = some dir ∧
+      writes g.invocation.operation = true ∧ dir ∈ outRoots g.invocation ∧
       dir ∉ readRoots g.invocation ∧ safeName name = true := by
   simp [writable, and_assoc]
+
+/-- A place to write is named by the option `out` or by the option `save-result`. -/
+theorem mem_outRoots (inv : Invocation) (dir : String) :
+    dir ∈ outRoots inv ↔ inv.get .out = some dir ∨ inv.get .saveResult = some dir := by
+  simp [outRoots, List.mem_filterMap]
 
 /-- A local write is one of the three write effects on a writable place. -/
 theorem write_writable (g : Grant) (e : Effect) (he : e.cls = .localWrite)
@@ -528,34 +543,55 @@ theorem write_writable (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     exact ⟨d, n, h.1, Or.inr (Or.inr rfl)⟩
   | readFile _ _ | network _ | spawn _ | writeArea _ _ | clearArea _ | fillArea _ => cases he
 
-/-- **Writes are confined**: only into the output directory the invocation names, under a
-plain file name.
+/-- **Writes are confined**: only into a directory the invocation names for writing — the
+output directory, or the directory a verification result is saved into —, under a plain
+file name.
 
 変数:
 * `g` — 許可の根拠。例: 出力ディレクトリ `out` を指定した `verify` の呼び出しから作った許可の根拠
 * `e` — 許可された、手元のファイルへの書き込みにあたる働きかけ。例: `out` に `report.json` を作ること
-* `dir` — 書き込み先のディレクトリ（呼び出しが指定した出力ディレクトリ）。例: `out`
+* `dir` — 書き込み先のディレクトリ（呼び出しが指定した出力ディレクトリ、または検証結果の保存先）。例: `out`
 * `name` — 書き込むファイルの名前（素直な名前）。例: `report.json` -/
 theorem write_confined (g : Grant) (e : Effect) (he : e.cls = .localWrite)
-    (h : allowed g e = true) : ∃ dir name, g.invocation.get .out = some dir ∧
+    (h : allowed g e = true) : ∃ dir name,
+      (g.invocation.get .out = some dir ∨ g.invocation.get .saveResult = some dir) ∧
       safeName name = true ∧
         (e = .createFile dir name ∨ e = .replaceFile dir name ∨ e = .replaceGenerated dir name) := by
   obtain ⟨dir, name, hw, hk⟩ := write_writable g e he h
   have := (writable_iff g dir name).1 hw
-  exact ⟨dir, name, this.2.1, this.2.2.2, hk⟩
+  exact ⟨dir, name, (mem_outRoots _ _).1 this.2.1, this.2.2.2, hk⟩
 
-/-- **Nothing is written unless an output directory is named.**
+/-- **Nothing is written unless a directory to write into is named**: the output directory,
+or the directory the result of a verification is saved into.
 
 変数:
-* `g` — 出力ディレクトリを指定していない呼び出しの許可の根拠。例: 出力先を指定しない `verify` の呼び出しから作った許可の根拠
+* `g` — 出力ディレクトリも検証結果の保存先も指定していない呼び出しの許可の根拠。例: 出力先を指定しない `verify` の呼び出しから作った許可の根拠
 * `e` — 手元のファイルへの書き込みにあたる働きかけ。例: カレントディレクトリに `report.json` を作ること -/
-theorem no_write_without_out (g : Grant) (hn : g.invocation.get .out = none) (e : Effect)
+theorem no_write_without_out (g : Grant) (hn : g.invocation.get .out = none)
+    (hs : g.invocation.get .saveResult = none) (e : Effect)
     (he : e.cls = .localWrite) : allowed g e = false := by
   cases h : allowed g e
   · rfl
   · obtain ⟨dir, name, hout, _⟩ := write_confined g e he h
-    rw [hn] at hout
-    cases hout
+    rw [hn, hs] at hout
+    rcases hout with hout | hout <;> cases hout
+
+/-- **Only `verify` can be told to save a result**: a well-formed invocation of another
+operation does not name the option, so for the other operations nothing is written unless
+the output directory is named.
+
+**検証結果の保存先を指定できるのは `verify` だけである。** ほかの操作では、整った呼び出しにこの
+オプションは無い。したがって、ほかの操作は、出力ディレクトリの指定が無ければ何も書き込まない。
+
+変数:
+* `inv` — 確認を通ったコマンドの呼び出し。例: `flowtract docs …`
+* `dir` — 指定された保存先。例: `results` -/
+theorem save_only_verify (inv : Invocation) (hw : WellFormed inv) (dir : String)
+    (h : inv.get .saveResult = some dir) : inv.operation = .verify := by
+  have hm : Opt.saveResult ∈ inv.operation.allowed := by
+    exact hw.applicable _ (lookup_mem h)
+  revert hm
+  cases inv.operation <;> decide
 
 /-- **No existing file is replaced without the explicit option.** -/
 theorem no_overwrite_unless_explicit (g : Grant) (dir name : String)
