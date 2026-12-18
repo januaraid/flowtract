@@ -109,7 +109,7 @@ reading_phrase programCreate {α : Type} (P : NodeProgram α) : "{P}の作成の
 reading_phrase incQuery {α : Type} (inc : Incremental α) : "{inc}の増分クエリ" := inc.query
 reading_phrase incMethod {α : Type} (inc : Incremental α) : "{inc}の更新方式" := inc.method
 reading_phrase incFullRefresh {α : Type} (inc : Incremental α) : "{inc}の全件更新の宣言" := inc.fullRefresh
-reading_phrase incRefresh {α : Type} (inc : Incremental α) : "{inc}の全件更新専用のクエリ（無ければ値なし）" := inc.refresh
+reading_phrase incRefresh {α : Type} (inc : Incremental α) : "{inc}の全件更新専用クエリ" := inc.refresh
 reading_phrase refreshQuery {α : Type} (P : NodeProgram α) (inc : Incremental α) :
     "{inc}のもとで{P}が全件更新のときに評価するクエリ"
   note "全件更新専用のクエリがあればそれ、無ければ作成のクエリ。" := P.refreshQuery inc

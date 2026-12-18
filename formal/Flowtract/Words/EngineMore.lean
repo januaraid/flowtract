@@ -60,14 +60,14 @@ reading_phrase fnSemRel (s : FnSem) (c : Ctx) (vs : List Value) (res : Res) :
 reading_phrase fnSemDeterminism (s : FnSem) : "{s}の決定性" := s.determinism
 reading_phrase deterministicWord : "引数だけで決まること" := Determinism.deterministic
 reading_phrase eagerLiftOf (R : List Value → Res → Prop) (rs : List Res) (res : Res) :
-    "{res}は、引数の評価結果{rs}について、引数を先に評価する呼び方で{R}を呼んだときに許される結果である"
+    "{res}は、引数を先に評価する呼び方で{R}を呼び、引数の結果が{rs}のときに許される結果である"
   note "引数がどれも値なら、その値について関係が許す結果。引数のどれかがエラーなら、そのエラー。" := eagerLift R rs res
 reading_phrase okAllOf (vs : List Value) : "{vs}の各値を成功とした評価結果の並び" := okAll vs
 reading_phrase fnBodyEager (sem : Signature → FnSem) : "引数を先に評価し、{sem}で意味を定める評価の規則" := FnBody.eager sem
 reading_phrase fnBodyForm (rule : Signature → Ctx → List Res → Res → Prop) (f : Signature → List Value → Res) :
     "独自の規則{rule}による評価の規則（引数が失敗しなければ{f}を計算する）" := FnBody.form rule f
 reading_phrase fnBodyRule (b : FnBody) (o : Signature) (c : Ctx) (rs : List Res) (res : Res) :
-    "{res}は、{c}のもとで引数の評価結果{rs}について、{b}を{o}で呼んだときに許される結果である"
+    "{res}は、{c}のもとで{b}を{o}で呼び、引数の結果が{rs}のときに許される結果である"
   note "集約関数には、スカラーの呼び出しとしての意味を定めていない（どの結果も許す）。" := b.Rule o c rs res
 reading_phrase fnBodyScalar (b : FnBody) : "{b}がスカラー関数の規則かどうか" := b.isScalar
 reading_phrase scalarConsistent (s : SigSpec) : "{s}は、スカラー関数の定義としての整合の条件を満たす"
@@ -87,6 +87,8 @@ reading_phrase functionTableOf (g : Registry) : "{g}の、関数名ごとの対�
 reading_phrase supportTableOf (g : Registry) : "{g}の、シグネチャごとの対応状況の表" := g.supportTable
 reading_phrase sigSupport (fn : FnId) (s : SigSpec) : "関数{fn}の{s}から作った、対応状況の表の行" := SigSpec.support fn s
 reading_noun supportRecordWord : "対応状況の表の行（シグネチャごと）" := SupportRecord
+reading_phrase safeRelOf (R : List Value → Res → Prop) (sp : SafeSpec) : "{R}に{sp}を当てはめた SAFE. 版の結果の関係" := SafeRel R sp
+reading_phrase fnSemRelWith (s : FnSem) (c : Ctx) : "{c}のもとで{s}が許す結果の関係" := s.Rel c
 reading_phrase recImplemented (r : SupportRecord) : "{r}の、製品がそのシグネチャを実装しているかどうか" := r.implemented
 reading_phrase recShown (r : SupportRecord) : "{r}を対応済みと示してよいかどうか"
   note "度合いが完全で、形式仕様があり、変換が証明済みで、製品が実装し、その実装が形式的に証明されているときだけ、よい。" := r.shownSupported
@@ -139,10 +141,12 @@ reading_phrase queryFails (env : Env) (q : Query) (db : Database) (e : SqlError)
 reading_phrase queryRowSem (env : Env) (q : Query) (r : Row) (x : Option Row) :
     "{x}は、{env}のもとで{q}が{r}について許す扱いである（値ありなら残して計算した行、値なしなら落とすこと）" := q.RowSem env r x
 reading_phrase rowResultOf (g : Registry) (q : Query) (r : Row) : "{g}を使って{q}が{r}から作る出力の行（落とすなら値なし）" := Sql.rowResult g q r
+reading_phrase rowResultWith (g : Registry) (q : Query) : "{g}を使って{q}が各行から作る出力の行を求める関数" := Sql.rowResult g q
 reading_phrase shapedOf (db : Database) (q : Query) (s : Sql.Schema) : "{db}には{q}が読むテーブルがあり、その各行は{s}の各位置にその型の値を持つ" := Shaped db q s
 reading_phrase queryMk (src : String) (sel : List Sql.Expr) (w : Sql.Expr) (ob : List Sql.Expr) (lim : Option Nat) :
     "テーブル{src}を読み、SELECT の式{sel}、WHERE の条件{w}、ORDER BY のキー{ob}、LIMIT{lim}からなるクエリ" := Query.mk src sel w ob lim
 reading_phrase envMk (reg : Registry) (c : Ctx) : "関数登録簿{reg}と{c}からなる評価環境" := Env.mk reg c
+reading_phrase badLowerWord : "IS NULL の条件を誤って変換する例の変換" := Sql.Examples.badLowerQ
 reading_noun env0Word : "例に使う評価環境（中核の関数登録簿、時刻 0、UTC）" := Sql.Examples.env₀
 
 /-! ## The intermediate representation -/
@@ -154,14 +158,17 @@ reading_phrase irRuns (env : Env) (p : Sql.IR.Plan) (db : Database) (o : Outcome
     "{o}は、{env}のもとで実行計画{p}を{db}に対して実行したときに許される結果である" := Sql.IR.irSem env p db o
 reading_phrase planFails (env : Env) (p : Sql.IR.Plan) (db : Database) (e : SqlError) : "実行計画{p}は、{env}のもとで{db}に対して、エラー{e}で失敗しうる" := Sql.IR.Plan.Fails env p db e
 reading_phrase lowerQWith (g : Registry) : "{g}で SQL クエリを実行計画に変換する関数" := lowerQ g
+reading_phrase irSemWith (env : Env) : "実行計画を{env}のもとで実行したときの意味" := Sql.IR.irSem env
 reading_phrase lowerCoreOf (g : Registry) (q : Query) : "{g}で{q}の WHERE と SELECT を変換した実行計画（ORDER BY と LIMIT は見ず、変換できなければ値なし）" := lowerCore g q
 
 /-! ## Statements that write a table -/
 
+reading_phrase dmlStmtOf (α : Type) : "テーブルを書く文（クエリは{α}）" := Dml.Stmt α
 reading_phrase stmtCreateOrReplace {α : Type} (t : String) (q : α) : "{q}の結果で{t}を作るか置き換える文（CREATE OR REPLACE TABLE … AS）" := Dml.Stmt.createOrReplaceTableAs t q
 reading_phrase stmtInsertSelect {α : Type} (t : String) (q : α) (row : Row → Row) :
     "{q}の結果の各行から{row}で作った行を{t}に足す文（INSERT … SELECT）" := Dml.Stmt.insertSelect t q row
 reading_phrase stmtMerge {α : Type} (t : String) (s : α) (c : Dml.MergeClauses) : "{t}を{s}の結果と句{c}で更新・挿入する文（MERGE）" := Dml.Stmt.merge t s c
+reading_phrase sourceColumnsWith (w : Nat) : "先頭から{w}個の列を並べた行を作る関数" := Dml.sourceColumns w
 reading_phrase sourceColumnsOf (w : Nat) (s : Row) : "{s}の先頭から{w}個の列を並べた行（不足の列は NULL）" := Dml.sourceColumns w s
 reading_phrase keyMergeOf (keys : List Nat) (w : Nat) : "{keys}の位置の列をキーとし、{w}個の列を書く、キーによる MERGE の句" := Dml.keyMerge keys w
 reading_phrase insertOnlyOf (row : Row → Row) : "どの行も一致させず、ソースの各行を{row}で作った行として挿入する MERGE の句" := Dml.insertOnly row
@@ -210,6 +217,13 @@ reading_phrase runsOf (sem : Semantics Database Table) (target : String) (adm : 
     "{target}の状態{s}から、入力の列{dbs}で順に成功した実行（クエリの意味は{sem}、各回の入力は{adm}を満たす）を重ねた後の状態は{s2}である"
   note "成功した実行だけを数学的に並べたもの。実在の実行の履歴ではない。" := Runs sem target adm s dbs s2
 reading_phrase dbEq (a b : Database) : "{a}と{b}は、各テーブルの行の並び順のほかは等しい" := DbEq a b
+reading_phrase closureNodeOf (α : Type) : "閉包のノード（クエリは{α}）" := ClosureNode α
+reading_phrase closureSemOf {α : Type} (sem : α → Semantics Database Table) (reads : α → List String) (unf : α → α)
+    (nodes : List (String × ClosureNode α)) (target : String) :
+    "閉包{nodes}を順に実行したときの{target}の意味（クエリの解釈は{sem}、読むテーブル名は{reads}、絞り込みの除去は{unf}で求める）" := closureSem sem reads unf nodes target
+reading_phrase withViewsOf {α : Type} (sem : α → Semantics Database Table) (reads : α → List String) (unf : α → α)
+    (views : List (String × α)) (a : α) :
+    "ビュー{views}のもとで{a}を読むときの意味（クエリの解釈は{sem}、読むテーブル名は{reads}、絞り込みの除去は{unf}で求める）" := withViews sem reads unf views a
 reading_phrase closureIsView {α : Type} (x : ClosureNode α) : "{x}が論理ビューのノードかどうか" := x.isView
 reading_phrase viewTargetOf {α : Type} (views : List (String × α)) (nodes : List (String × ClosureNode α)) (target : String) :
     "閉包{nodes}で対象{target}が論理ビューのときの、それより前のビューの一覧とそのクエリ（ここまでのビューは{views}、対象がテーブルか閉包に無ければ値なし）" := viewTarget? views nodes target
@@ -312,6 +326,8 @@ reading_phrase outsideUnanalysedOf (e : Adapter.Content) (C : List String) : "{e
 reading_phrase jsonNull : "JSON の null" := Adapter.Json.null
 reading_phrase jsonNum (t : String) : "文字{t}で書かれた JSON の数" := Adapter.Json.num t
 reading_phrase jsonSame (a b : Adapter.Json) : "{a}と{b}が同じ JSON の値かどうか（オブジェクトの組の順序は問わぬ）" := Adapter.Json.same a b
+reading_phrase jsonSameWith (a : Adapter.Json) : "{a}と同じ JSON の値かどうかの判定" := Adapter.Json.same a
+reading_phrase jsonBoolFn : "JSON の値から真偽値を取り出す関数" := Adapter.Json.bool?
 reading_phrase jsonRender (j : Adapter.Json) : "{j}を 1 行の JSON の文字として書いたもの" := Adapter.Json.render j
 reading_phrase jsonBoolOf (j : Adapter.Json) : "{j}の真偽値（真偽値でなければ値なし）" := Adapter.Json.bool? j
 reading_phrase jsonIsObj (j : Adapter.Json) : "{j}がオブジェクトかどうか" := Adapter.Json.isObj j
@@ -371,6 +387,7 @@ reading_phrase dbtFlagDependence (inc fr : Option Adapter.Json) (e : Adapter.Jso
 reading_phrase dbtIsTableOrView (e : Adapter.Json) : "dbt の要素{e}がテーブルかビューのモデルかどうか" := Adapter.Dbt.isTableOrView e
 reading_phrase dbtIsIncremental (e : Adapter.Json) : "dbt の要素{e}が増分更新のモデルかどうか" := Adapter.Dbt.isIncrementalModel e
 reading_phrase dbtNodeFields : "対応している種別の dbt のモデルのキーの表" := Adapter.Dbt.nodeFields
+reading_phrase dbtConfigFieldsOf (k : Dependency.NodeKind) : "種別{k}の dbt のモデルの設定のキーの表" := Adapter.Dbt.configFields k
 reading_phrase dbtNested (e : Adapter.Json) : "dbt のモデル{e}の中のオブジェクトについての、対応範囲の外にある理由の一覧" := Adapter.Dbt.nestedUnsupported e
 reading_phrase dbtIsBuiltinMacro (e : Adapter.Json) : "マクロの要素{e}が組み込みのパッケージのものかどうか" := Adapter.Dbt.isBuiltinMacro e
 reading_phrase dbtReplacesBuiltin (bases : List String) (name : Option String) : "名前{name}のマクロが、組み込みのマクロの名前{bases}から見て、組み込みのマクロに取って代わりうるかどうか" := Adapter.Dbt.replacesBuiltin bases name
@@ -402,8 +419,14 @@ reading_phrase targetReportClosure (t : Adapter.TargetReport) : "{t}の対象の
 reading_phrase targetReportSources (t : Adapter.TargetReport) : "{t}の外部の入力" := t.sources
 reading_phrase targetReportUnsupported (t : Adapter.TargetReport) : "{t}の閉包の対応範囲外の項目" := t.unsupported
 reading_phrase targetReportOutside (t : Adapter.TargetReport) : "{t}の閉包外の未解析のノード" := t.outside
-reading_phrase targetReportSame (t : Adapter.TargetReport) : "{t}の閉包の作成と増分が同じSQLのノード" := t.sameBranches
+reading_phrase targetReportSame (t : Adapter.TargetReport) : "{t}の同一SQLのノード" := t.sameBranches
+reading_noun targetReportWord : "対象についての読み取りの報告" := Adapter.TargetReport
+reading_phrase targetReportMk (name : String) (closure sources : List String) (uns outside : List (String × String × String)) (same : List String) :
+    "対象{name}についての読み取りの報告（依存閉包{closure}、外部の入力{sources}、対応範囲外の項目{uns}、閉包外の未解析のノード{outside}、同一SQLのノード{same}）" :=
+  Adapter.TargetReport.mk name closure sources uns outside same
 reading_phrase readAnswerOf (i : Adapter.ReadInput) : "{i}についての操作 read の答え" := Adapter.readAnswer i
+reading_phrase recogniseOf (i : Adapter.ReadInput) (wi wf : Bool) :
+    "{i}の成果物を見分けて読んだ結果（増分の状態の要否は{wi}、全件更新の要否は{wf}）" := Adapter.recognise i wi wf
 reading_phrase readKindOf (o : Cli.Outcome) : "{o}が操作 read の出しうる種類の結果かどうか" := Adapter.readKind o
 reading_phrase judgeOf (inv : Cli.Invocation) (r : Adapter.Reading) : "{r}に対する{inv}の判定（結果および対象の報告）" := Adapter.judge inv r
 reading_phrase judgeTargetOf (e : Adapter.Content) (same : List String) (t : String) :
@@ -460,6 +483,7 @@ reading_phrase refusalNoOutput : "出力の列が無いこと" := Resolved.Refus
 reading_phrase scopeColumnDisagrees (t : String) (i : Nat) : "テーブル{t}の位置{i}の列が宣言と食い違うこと" := Resolved.ScopeFault.columnDisagrees t i
 reading_phrase refusalToolFailure : "道具の失敗" := Resolved.RefusalKind.toolFailure
 reading_noun readRefusalWord : "解析器の答えを読めぬ理由" := Resolved.ReadRefusal
+reading_phrase fRuleOf (β : Type) : "メッセージの項目の先頭を読む規則（結果は{β}）" := Resolved.FRule β
 reading_phrase messageRule {β : Type} (t : String) (allowed : List String) (f : Resolved.FRule β) :
     "型の名前が{t}で、項目が{allowed}にあるメッセージを{f}で読む規則" := Resolved.message t allowed f
 
@@ -535,6 +559,12 @@ reading_phrase translateStmts (items : List Translate.Item) : "{items}の解決�
 reading_phrase nodeMeaningOf (env : Env) : "{env}のもとでのクエリの意味によるノードの実行の意味" := Translate.nodeMeaning env
 reading_phrase closureStmtsSemOf {U : Type} (env : Env) (L : Resolved.Layout) (stmts : List (String × Translate.Stmt)) (target : String) :
     "{env}のもとで、テーブルとビューを作る文{stmts}の、{target}についての意味（取り出す配置は{L}）" := Translate.closureStmtsSem (U := U) env L stmts target
+reading_phrase stmtsSemRuns {U : Type} (env : Env) (L : Resolved.Layout) (stmts : List (String × Resolved.QueryStmt)) (target : String)
+    (db : Resolved.FullDb U) (o : Outcome Sql.Table) :
+    "{o}は、{env}のもとで{stmts}を{db}に対して順に実行し、{target}を配置{L}で値のモデルに取り出したときに許される結果である" := Translate.stmtsSem env L stmts target db o
+reading_phrase closureStmtsRuns {U : Type} (env : Env) (L : Resolved.Layout) (stmts : List (String × Translate.Stmt)) (target : String)
+    (db : Resolved.FullDb U) (o : Outcome Sql.Table) :
+    "{o}は、{env}のもとでテーブルとビューを作る文{stmts}を{db}に対して実行したときの、{target}について許される結果である（取り出す配置は{L}）" := Translate.closureStmtsSem env L stmts target db o
 reading_phrase runStmtsOf {U : Type} (env : Env) (stmts : List (String × Resolved.QueryStmt)) (db : Resolved.FullDb U) (o : Outcome (Resolved.FullDb U)) :
     "{o}は、{env}のもとで{stmts}を{db}に対して順に実行したときに許される結果である" := Translate.RunStmts env stmts db o
 reading_phrase eraseOutcomeOf {U : Type} (L : Resolved.Layout) (o : Outcome (Resolved.FullDb U)) : "{o}を配置{L}で値のモデルのデータベースの結果にしたもの" := Translate.eraseOutcome L o
@@ -550,6 +580,7 @@ reading_phrase nodeOutName (n : Translate.NodeOut) : "{n}のノード名" := n.n
 reading_phrase nodeOutStmt (n : Translate.NodeOut) : "{n}の解決済みの文" := n.stmt
 reading_phrase establishedOf (i : Translate.StepInput) (t : Translate.Translation) : "{i}から渡す{t}について、渡すときに成り立つべきことが全部成り立つ"
   note "意味保存の定理の前提のすべてと、渡す前の検査と、各ノードの文の出どころ。" := Translate.Established i t
+reading_noun finalWord : "実行の終わりの出力" := Translate.Final
 reading_phrase finalExit (f : Translate.Final) : "{f}の出す終了コード" := f.exit
 reading_phrase finalStdout (f : Translate.Final) : "{f}の標準出力" := f.stdout
 reading_phrase finalFile (f : Translate.Final) : "{f}の書くファイル" := f.file
