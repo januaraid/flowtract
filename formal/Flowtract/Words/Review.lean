@@ -109,7 +109,7 @@ reading_phrase ofTmWords (t : Catalog.Tm) : "{t}を論理構造に分けたも�
 /-! ## What the catalog shows of a statement or a declaration -/
 
 reading_noun statementShown : "文の表示" note "1 つの文について、原文、説明コメント、論理構造、完全形、参照を、手に入る範囲で持つ。" := Catalog.StatementView
-reading_phrase statementViewWords (n : Nat) (p : Catalog.Project) (d : Digest) : "{p}で内容識別子{d}の文の表示（依存は{n}歩まで）" := statementView n p d
+reading_phrase statementViewWords (n : Nat) (p : Catalog.Project) (d : Digest) : "{p}で内容識別子{d}の文の表示（依存をたどる歩数の上限は{n}）" := statementView n p d
 reading_phrase statementComplete (v : Catalog.StatementView) : "{v}に示す完全形"
   note "折りたたみも省略もしない語の並び。ここから元の式が 1 つに決まる。" := v.complete
 reading_phrase statementSource (v : Catalog.StatementView) : "{v}に示す原文" := v.source
@@ -147,7 +147,7 @@ reading_phrase pageResults (g : Catalog.Page) : "{g}に示す検証結果" := g.
 
 reading_noun comparison : "要件の比較結果"
   note "2 つの要件の集合を比べたもの。最終テーブルの追加・削除・曖昧なもの、最終テーブルごとの違い、最終テーブルに属さない要件と目的の違い。" := Catalog.Diff
-reading_phrase diffWords (n : Nat) (o m : Catalog.Project) : "{o}（古い方）と{m}（新しい方）の比較結果（依存は{n}歩まで）" := diff n o m
+reading_phrase diffWords (n : Nat) (o m : Catalog.Project) : "{o}（古い方）と{m}（新しい方）の比較結果（依存をたどる歩数の上限は{n}）" := diff n o m
 reading_phrase diffTargetsAdded (d : Catalog.Diff) : "{d}で、新しい方にだけ要件がある最終テーブル" := d.targetsAdded
 reading_phrase diffTargetsRemoved (d : Catalog.Diff) : "{d}で、古い方にだけ要件がある最終テーブル" := d.targetsRemoved
 reading_phrase diffAmbiguous (d : Catalog.Diff) : "{d}で、要件成果物が複数あって比べなかった最終テーブル" := d.ambiguousTargets
@@ -158,7 +158,7 @@ reading_phrase diffGeneralUnconfirmed (d : Catalog.Diff) : "{d}で、それ自�
 reading_noun targetDifference : "最終テーブルの要件の違い"
   note "同じ最終テーブルの古い成果物と新しい成果物を比べたもの。命題の追加・変更・削除、前提の違い、形式命題の無い条件の追加・削除、影響の可能性があるもの、影響が未確認のもの。" := Catalog.TargetDiff
 reading_phrase targetDiffWords (n : Nat) (po : Catalog.Project) (a : Catalog.Artifact) (pn : Catalog.Project) (b : Catalog.Artifact) :
-    "{po}の{a}と{pn}の{b}を比べた、最終テーブルの要件の違い（依存は{n}歩まで）" := targetDiff n po a pn b
+    "{po}の{a}と{pn}の{b}を比べた、最終テーブルの要件の違い（依存をたどる歩数の上限は{n}）" := targetDiff n po a pn b
 reading_phrase targetDiffAdded (t : Catalog.TargetDiff) : "{t}で追加された命題" := t.added
 reading_phrase targetDiffChanged (t : Catalog.TargetDiff) : "{t}で変更された命題" := t.changed
 reading_phrase targetDiffRemoved (t : Catalog.TargetDiff) : "{t}で削除された命題" := t.removed
@@ -175,7 +175,7 @@ reading_phrase changeWords {α : Type} [DecidableEq α] (o n : List α) : "{o}�
 reading_noun impactWord : "依存の影響の判定" := Catalog.Impact
 reading_noun impactUnaffected : "影響なし" note "起点が同じで、推移的な依存も両方の集合で同じと確かめられたこと。" := Catalog.Impact.unaffected
 reading_noun impactUnconfirmed : "影響未確認" note "どちらかの集合で、依存をたどりきれなかったこと。" := Catalog.Impact.unconfirmed
-reading_phrase impactWords (n : Nat) (po pn : Catalog.Project) (ro rn : List Digest) : "起点{ro}（{po}）と起点{rn}（{pn}）の依存の影響の判定（{n}歩まで）" := impact n po pn ro rn
+reading_phrase impactWords (n : Nat) (po pn : Catalog.Project) (ro rn : List Digest) : "起点{ro}（{po}）と起点{rn}（{pn}）の依存の影響の判定（依存をたどる歩数の上限は{n}）" := impact n po pn ro rn
 reading_phrase rootsWords (s : SpecIdentity) (p : PropSpec) : "{s}で{p}の依存をたどる起点" := roots s p
 reading_phrase partChangesWords (o n : Catalog.Part) : "条件{o}（古い方）から{n}（新しい方）への違いの種類" := partChanges o n
 reading_noun partChangeWord : "条件の変化の分類" := Catalog.PartChange
