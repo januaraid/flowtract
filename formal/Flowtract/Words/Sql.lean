@@ -43,7 +43,8 @@ reading_phrase cellBool (r : Row) (i : Nat) (b : Bool) : "{r}の位置{i}（先�
 reading_phrase cellNull (r : Row) (i : Nat) : "{r}の位置{i}（先頭が位置 0）の列の値は、NULL である" := r[i]? = some (none : Value)
 reading_phrase cellNotNull (r : Row) (i : Nat) : "{r}の位置{i}（先頭が位置 0）の列の値は、NULL ではない（その位置に列が無い場合も含む）" := r[i]? ≠ some (none : Value)
 reading_phrase cellIs (r : Row) (i : Nat) (v : Value) : "{r}の位置{i}（先頭が位置 0）の列の値は、{v}である" := r[i]? = some v
-reading_phrase cell (r : Row) (i : Nat) : "{r}の位置{i}（先頭が位置 0）の列の値" := r[i]?
+reading_phrase cell (r : Row) (i : Nat) : "{r}の位置{i}（先頭が位置 0）の列（その位置に列が無ければ値なし）"
+  note "その位置に列があれば「値あり」で、その中身が列の値（NULL のこともある）。その位置に列が無ければ「値なし」。「値あり」は NULL でないことを意味しない。" := r[i]?
 reading_phrase rowCount (r : Row) (t : Table) : "{t}に{r}と同じ行が現れる回数" := List.count r t
 reading_phrase tableIs (db : Database) (n : String) (t : Table) : "{db}には{n}という名前のテーブルがあり、その内容は{t}である" := db n = some t
 reading_phrase tableAbsent (db : Database) (n : String) : "{db}には{n}という名前のテーブルが無い" := db n = none
