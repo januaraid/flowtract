@@ -256,7 +256,7 @@ reading_noun unsupportedError : "対応範囲外である理由" := Cli.Unsuppor
 /-! ## What an operation may do -/
 
 reading_phrase allowedWords (g : Effects.Grant) (e : Effects.Effect) : "{g}のもとで働きかけ{e}が許されること（真偽値）"
-  note "読み取りは操作が読む場所だけ、書き込みは指定された出力先へ単純な名前でだけ。既にあるファイルの置き換えは、上書きのオプションがあるときか、生成したまま変えられていないファイルを生成し直す操作が置き換えるときだけ。ビルド領域への働きかけ（領域のファイルを書く、ビルド用ディレクトリを作り直す、ソースの写しを置く）は、プロジェクトをビルドする操作が、呼び出しの指定したプロジェクトに対して行うときだけ（オプションは要らない）。起動はその操作のプログラムだけ。外部との通信は許されない。" := Effects.allowed g e
+  note "読み取りは操作が読む場所だけ、書き込みは指定された出力先へ単純な名前でだけ。既にあるファイルの置き換えは、上書きのオプションがあるときか、生成し直す操作が生成したファイルとして置き換えるとき（この判定はファイルが変えられていないかを見ない。それを確かめて置き換え方を選ぶのは、書き方の決定 writeEffect である）だけ。ビルド領域への働きかけ（領域のファイルを書く、ビルド用ディレクトリを作り直す、ソースの写しを置く）は、プロジェクトをビルドする操作が、呼び出しの指定したプロジェクトに対して行うときだけ（オプションは要らない）。起動はその操作のプログラムだけ。外部との通信は許されない。" := Effects.allowed g e
 reading_phrase grantInvocation (g : Effects.Grant) : "{g}のもとになるコマンドの呼び出し" := g.invocation
 reading_phrase permittedWords (g : Effects.Grant) (es : List Effects.Effect) : "{es}の働きかけは、{g}のもとでどれも許されている" := Effects.Permitted g es
 reading_noun effectWord : "働きかけ" note "操作が外に対して行うこと 1 つ。ファイルの読み書き、通信、プログラムの起動。" := Effects.Effect
@@ -560,7 +560,7 @@ reading_phrase buildsWords (o : Cli.Operation) : "{o}は利用者の Lean プロ
   note "Lean のビルドツールを起動できる操作。これらだけがビルド領域を使う。" := Effects.builds o = true
 reading_noun areaFilesWord : "ビルド領域にある Flowtract 自身のファイルの一覧" note "ロックのファイルだけ。" := Effects.areaFiles
 reading_phrase writableWords (g : Effects.Grant) (d n : String) : "{g}のもとで、ディレクトリ{d}にファイル{n}を書いてよい"
-  note "操作が書き込む操作で、d が呼び出しの指定した出力先で、操作の読む場所でなく、名前が単純であること。既にあるファイルを置き換えるには、さらに上書きの指定が要る（変更されていない生成ファイルを、生成し直す操作が置き換える場合を除く）。" := Effects.writable g d n = true
+  note "操作が書き込む操作で、d が呼び出しの指定した出力先で、操作の読む場所でなく、名前が単純であること。この判定は書き込みの種類を区別しない。既にあるファイルの置き換えに上書きの指定が要ることや、生成し直す操作が変更されていない生成ファイルを置き換える場合は、許可の判定 allowed と書き方の決定 writeEffect が定める。" := Effects.writable g d n = true
 reading_noun markingWord : "印の行の書き方" note "ハッシュ値の前に置く文字列と後に置く文字列。" := Effects.Marking
 reading_phrase markingLine (m : Effects.Marking) (h : String) : "{m}によるハッシュ値{h}の印の行" := m.line h
 reading_phrase unchangedWords (h : String → String) (c : String) : "内容{c}は、{h}で求めた印の行から、生成したまま変更されていないと判定される"

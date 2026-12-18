@@ -12,6 +12,11 @@ is missing and fix it:
   words for it (`bare` of the reading data);
 * a variable that stands by its Lean name, because nobody named it (`reading_names`, or the
   noun of its type);
+* a variable that stands by a short Lean name (`d`, which would otherwise count as a kept
+  mathematical variable) because the noun written for its type cannot be a name (it has a
+  space, a bracket or a word of the logic in it, such as the particle `と`): the noun was
+  written and refused, which the short name must not hide (display metadata to correct; a
+  longer Lean name stays a missing name);
 * a reading that could not be checked against its proposition, a part shown in Lean's
   notation instead of words, a name the data cannot refer to;
 * display metadata that is not used or not consistent: names given for a variable the
@@ -49,6 +54,9 @@ structure Variable where
   original : String
   authored : Bool
   carried : Option String := none
+  /-- The type has a noun in the vocabulary that cannot name a variable (`nameOk` refuses it),
+  so the variable was not named by it. -/
+  refusedNoun : Option String := none
   deriving DecidableEq, Repr
 
 /-- What the generator found in the reading of one declaration.
@@ -120,6 +128,9 @@ inductive Issue where
   | unusedPhrase
   /-- A name carried over by the rule of the same type: the key and the name shown. -/
   | carriedName (key shown : String)
+  /-- A variable left with its Lean name because the noun of its type cannot be a name: the
+  Lean name and the noun. -/
+  | nounNotUsable (name noun : String)
   deriving DecidableEq, Repr
 
 inductive Class where
@@ -160,7 +171,7 @@ def classify (kept : List (String × String)) : Issue → Class × String
   | .unnamedVariable v => if mathLike v then (.kept, "math-variable") else (.missing, "")
   | .noTitle => (.missing, "")
   | .readbackFailed _ | .fallback .. | .unresolved _ => (.failure, "")
-  | .noSuchVariable _ | .vocabulary _ | .unusedPhrase => (.metadata, "")
+  | .noSuchVariable _ | .vocabulary _ | .unusedPhrase | .nounNotUsable .. => (.metadata, "")
   | .carriedName .. => (.confirm, "")
 
 /-- The issues of one declaration, in a fixed order: title (for a theorem only: titles of
@@ -174,7 +185,10 @@ def issuesOf (d : Decl) : List Issue :=
       r.unread.map (fun (p, o, w) => .fallback p o w) ++
       r.unresolved.eraseDups.map .unresolved ++
       r.bare.eraseDups.map .bareName ++
-      ((r.variables.filter (!·.authored)).map (·.original)).eraseDups.map .unnamedVariable ++
+      ((r.variables.filter fun v => !v.authored && !(v.refusedNoun.isSome && mathLike v.original)).map
+        (·.original)).eraseDups.map .unnamedVariable ++
+      ((r.variables.filter fun v => !v.authored && mathLike v.original).filterMap fun v =>
+        v.refusedNoun.map (v.original, ·)).eraseDups.map (fun (o, n) => .nounNotUsable o n) ++
       r.variables.filterMap fun v => v.carried.map (.carriedName · v.shown)) ++
   (match d.reading with
     | some r => (d.namesGiven.filter fun k => !r.variables.any fun v =>
@@ -323,6 +337,7 @@ def Issue.key : Issue → String
   | .readbackFailed _ => "readback-failed" | .fallback .. => "fallback" | .unresolved _ => "unresolved"
   | .noSuchVariable _ => "no-such-variable" | .vocabulary _ => "vocabulary" | .unusedPhrase => "unused-phrase"
   | .carriedName .. => "carried-name"
+  | .nounNotUsable .. => "noun-not-usable"
 
 /-- What the issue is about: a name, a place, a message. -/
 def Issue.subject : Issue → String
@@ -331,6 +346,7 @@ def Issue.subject : Issue → String
   | .readbackFailed w | .vocabulary w => w
   | .fallback p o w => p ++ " " ++ o ++ " — " ++ w
   | .carriedName k n => k ++ " → " ++ n
+  | .nounNotUsable o n => o ++ " — " ++ n
 
 def Class.key : Class → String
   | .missing => "missing" | .kept => "kept" | .failure => "failure" | .metadata => "metadata"
@@ -348,6 +364,7 @@ def Issue.label : Issue → String
   | .vocabulary _ => "語彙の問題（型板の不整合など）"
   | .unusedPhrase => "使われていない言い方"
   | .carriedName .. => "同じ Lean の名前・同じ型の前の変数から引き継いだ変数の名前（役割が同じか作者が確かめる）"
+  | .nounNotUsable .. => "型の名詞が変数の名前に使えず（論理の語・助詞を含む）、Lean の名前のままの変数"
 
 def Class.label : Class → String
   | .missing => "未整備" | .kept => "意図的に原語のまま" | .failure => "原文へのフォールバック"

@@ -18,7 +18,7 @@ reading_phrase vvModelMk (t : String) (i : List Schema.Table) (n : List (String 
 reading_phrase vvCoreEnv (ctx : Ctx) : "中核の関数登録簿と{ctx}からなる評価環境"
   note "証明目標が使う評価環境。関数は製品の中核の関数登録簿のもの、実行時の文脈は与えたもの。" := Verify.coreEnv ctx
 reading_phrase vvModelSem (ctx : Ctx) (m : Verify.Model) : "{ctx}のもとで{m}の実行に許される結果"
-  note "入力データごとに、対象について許される実行結果（成功して得られるテーブル、失敗、結果が得られない）を定める。テーブルのノードは実行したときの評価結果を保持し、論理ビューはそれを読むノードがその時点で評価する。" := Verify.modelSem ctx m
+  note "入力データごとに、対象について許される実行結果（成功して得られるテーブル、失敗、停止しない実行）を定める。テーブルのノードは実行したときの評価結果を保持し、論理ビューはそれを読むノードがその時点で評価する。" := Verify.modelSem ctx m
 reading_phrase vvModelRun (c : Ctx) (m : Verify.Model) (db : Database) :
     "評価器が{c}のもとで計算した、{db}に対する{m}の実行結果（計算しない形なら値なし）"
   note "テーブルだけの閉包を、ノードの順に評価器で実行して、対象のテーブルを取り出したもの。論理ビュー、増分更新、ORDER BY・LIMIT などは計算せず値なし。値ありなら、その結果はモデルが許す結果である（Model.run_sound）。" := Verify.Model.run c m db
@@ -82,7 +82,7 @@ reading_phrase vvPostRefutes (m : Verify.Model) (rd : ReqDef) (as : List Assumpt
   note "反例の候補として確かめる条件（Presents）がすべて成り立ち、提示した結果がテーブルを返す成功で、そのテーブルが要件の文の条件を満たさないこと。形式モデルの上の反例であり、実際の BigQuery で再現したことは述べない。" := Verify.postRefutes m rd as cx
 reading_phrase vvRunRefutes (m : Verify.Model) (as : List AssumptionDef) (cx : Verify.Counterexample) :
     "{cx}は、前提{as}のもとでの、{m}の正常実行への反例である"
-  note "反例の候補として確かめる条件（Presents）がすべて成り立ち、提示した結果が成功でない（形式意味論の実行時エラーによる失敗、または結果の得られない実行）こと。成功の保証の命題への反例でもある。形式モデルの上の反例である。" := Verify.runRefutes m as cx
+  note "反例の候補として確かめる条件（Presents）がすべて成り立ち、提示した結果が成功でない（形式意味論の実行時エラーによる失敗、または停止しない実行）こと。成功の保証の命題への反例でもある。形式モデルの上の反例である。" := Verify.runRefutes m as cx
 reading_phrase vvCertPostRefutes (T : Verify.Tree) (rd : ReqDef) (as : List AssumptionDef) (C : Verify.Tree) :
     "木が{T}に等しいどのモデルと木が{C}に等しいどの反例のデータについても、そのデータは前提{as}のもとでの{rd}についての事後条件への反例である"
   note "検査のプログラムがカーネルに問う形の命題。木が同じモデルもデータも高々 1 つなので、モデルとデータの木について述べれば、事後条件への反例の命題そのものである。" := Verify.certPostRefutes T rd as C
@@ -117,7 +117,7 @@ reading_phrase vvTreeOfList {α : Type} (f : α → Verify.Tree) (xs : List α) 
 reading_phrase vvTreeOfOption {α : Type} (f : α → Verify.Tree) (o : Option α) : "{o}を{f}で書いた木（値なしなら空の並び）" := Verify.Tree.ofOption f o
 reading_phrase vvNamedRowsTree (x : String × Table) : "テーブルの名前と内容の組{x}の木" := Verify.namedRowsTree x
 reading_phrase vvOutcomeTree (o : Outcome Table) : "実行結果{o}の木"
-  note "成功は 0 と出力の行の木、失敗は 1、結果が得られないことは 2。" := Verify.outcomeTree o
+  note "成功は 0 と出力の行の木、失敗は 1、停止しないことは 2。" := Verify.outcomeTree o
 reading_phrase vvCauseTree (c : Verify.Cause) : "失敗の原因{c}の木"
   note "ノードの名前、箇所、行、エラーの種類、（あれば）呼び出しを並べたもの。" := Verify.causeTree c
 

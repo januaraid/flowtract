@@ -67,6 +67,9 @@ structure Binder where
   the role is the same too. The key an author writes in `reading_names` to give it a name of its
   own (`"x#2"`). -/
   carried : Option String := none
+  /-- The noun the vocabulary has for the type of the variable, when it cannot name a variable
+  (`nameOk` refuses it): the variable was not named by it. -/
+  refusedNoun : Option String := none
   deriving Inhabited
 
 structure Config where
@@ -291,6 +294,15 @@ def nounOf (t : A) : M (Option String) := do
     return if ((← read).vocabulary.nouns[s]?).any (·.name == n) && Flowtract.Reading.nameOk s.toList then some s else none
   | _ => return none
 
+/-- The noun the vocabulary has for a variable of the type, when that noun cannot be a name
+(a word of the logic stands in it): what `nounOf` leaves out. -/
+def refusedNounOf (t : A) : M (Option String) := do
+  match t with
+  | .node _ _ (some n) #[] =>
+    let s := String.ofList t.tree.text
+    return if ((← read).vocabulary.nouns[s]?).any (·.name == n) && !Flowtract.Reading.nameOk s.toList then some s else none
+  | _ => return none
+
 def look (s : String) : String := String.ofList (Flowtract.Reading.skeleton s.toList)
 
 def fresh (want : String) : M String := do
@@ -421,13 +433,19 @@ def repeats (a b : List Char) : Bool :=
         !Flowtract.Reading.opensPair c && !Flowtract.Reading.closesPair c && !"、。・：".contains c
 
 def wordChar (c : Char) : Bool := isKanji c || isKatakana c
+def isHiragana (c : Char) : Bool := '\u3041' ≤ c && c ≤ '\u309F'
+/-- A character of an ASCII word (`run_results.json`, `metadata`). -/
+def asciiWordChar (c : Char) : Bool := c.isAlphanum || c == '_'
 
 /-- Whether a part runs on into the words around it with no visible boundary: the words before
-it end with a kanji or katakana and the part begins with one (`内容{c}` with a part
-`文書の文字列`, `前提{as}` with a part `使用する前提の定義一覧`), or the part ends with one and
-the words after it begin with one. -/
+it end with a kanji or katakana and the part begins with one or with a hiragana (`内容{c}` with
+a part `文書の文字列`, `前提{as}` with a part `使用する前提の定義一覧`, `マニフェスト{m}` with a part
+`もう一方のマニフェスト`), the words before it end with an ASCII word and the part begins with a
+kanji or katakana (`run_results.json{r}` with a part `全件更新の実行結果`), or the part ends
+with a kanji or katakana and the words after it begin with one. -/
 def runsOn (before text after : List Char) : Bool :=
-  (before.getLast?.any wordChar && text.head?.any wordChar) ||
+  (before.getLast?.any wordChar && text.head?.any fun c => wordChar c || isHiragana c) ||
+  (before.getLast?.any asciiWordChar && text.head?.any wordChar) ||
   (text.getLast?.any wordChar && after.head?.any wordChar)
 
 mutual
@@ -443,9 +461,10 @@ the text (the list it is taken from, the form of a branch, the term it names). -
 partial def bind (n : Name) (ty fv : Expr) (pos : Pos) (kind : String) (known : Bool := false) : M A := do
   let t ← phrase ty pos
   let (s, typed, carried) ← chooseName n (← nounOf t) (String.ofList t.tree.text)
+  let refusedNoun ← refusedNounOf t
   modify fun st => { st with
     names := st.names.insert fv.fvarId! s
-    binders := st.binders.push { name := s, original := n.eraseMacroScopes.toString, type := t, pos, kind, carried } }
+    binders := st.binders.push { name := s, original := n.eraseMacroScopes.toString, type := t, pos, kind, carried, refusedNoun } }
   let tok := A.tok .name s pos
   if typed && !known then
     return ← mk "binderTyped" pos #[tok, t]

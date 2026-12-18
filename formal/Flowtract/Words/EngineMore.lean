@@ -596,7 +596,7 @@ reading_phrase scanTablesOf (sc : Resolved.Scan) : "走査の木{sc}が読むテ
 reading_phrase closureStmtsOf (items : List Translate.Item) : "{items}の、テーブルとビューを作る文の並び" := Translate.closureStmts items
 reading_phrase translationItems (t : Translate.Translation) : "{t}の変換したノードの並び" := t.items
 reading_phrase translationStmts (t : Translate.Translation) : "{t}のテーブルとビューを作る文の並び" := t.stmts
-reading_phrase translationNodes (t : Translate.Translation) : "{t}の変換の答えのノードの並び" := t.nodes
+reading_phrase translationNodes (t : Translate.Translation) : "{t}のノードごとの答えの並び" := t.nodes
 reading_noun nodeOutWord : "変換の答えのノード" := Translate.NodeOut
 reading_phrase nodeOutName (n : Translate.NodeOut) : "{n}のノード名" := n.name
 reading_phrase nodeOutStmt (n : Translate.NodeOut) : "{n}の解決済みの文" := n.stmt

@@ -7,8 +7,8 @@ open Flowtract Flowtract.Sql Flowtract.Pipeline
 
 /-! ## Runs, contracts and the trust in the engine (`Flowtract.Core.Outcome`, `TrustBoundary`, `Sql.Lowering`) -/
 
-reading_phrase vcOutcome (S : Type) : "成功・失敗・結果の得られない実行のいずれかになる実行の結果（成功のときは{S}の値つき）"
-  note "1 回の実行で許される結果の 1 つ。成功（値つき）、実行時エラーによる失敗、停止しない・結果が得られない、のどれか。" := Outcome S
+reading_phrase vcOutcome (S : Type) : "成功・失敗・停止しない実行（失敗とは別の、結果の得られない実行）のいずれかになる実行の結果（成功のときは{S}の値つき）"
+  note "1 回の実行で許される結果の 1 つ。成功（値つき）、実行時エラーによる失敗、停止しない実行（失敗とは別の、結果の得られない実行）、のどれか。" := Outcome S
 reading_phrase vcContract (I S : Type) : "要件の契約（入力は{I}、成功の結果は{S}）"
   note "入力の条件（前提）、成功した結果が満たすべき条件（事後条件）、成功そのものまで求めるかどうか、の 3 つの組。" := Contract I S
 reading_phrase vcContractAdmissible {I S : Type} (c : Contract I S) : "{c}の入力の条件" := c.admissible
@@ -18,7 +18,7 @@ reading_phrase vcContractMk {I S : Type} (a : I → Prop) (p : I → S → Prop)
     "入力の条件：{a}、事後条件：{p}、成功まで求めるかどうか：{b}からなる契約" := Contract.mk a p b
 reading_phrase vcPartialCorrect {I S : Type} (run : Semantics I S) (c : Contract I S) :
     "{run}は{c}について部分正当である"
-  note "入力の条件を満たすどの入力でも、成功した結果はすべて事後条件を満たすこと。失敗することがあるか、結果が得られないことがあるかは述べない。" := PartialCorrect run c
+  note "入力の条件を満たすどの入力でも、成功した結果はすべて事後条件を満たすこと。失敗することがあるか、停止しないことがあるかは述べない。" := PartialCorrect run c
 reading_phrase vcCorrect {I S : Type} (run : Semantics I S) (c : Contract I S) :
     "{run}は{c}を満たす"
   note "部分正当であり、さらに契約が成功まで求めるなら、入力の条件を満たすどの入力でも成功する結果が少なくとも 1 つあり、失敗も結果なしも許されないこと。" := Correct run c
@@ -288,7 +288,7 @@ reading_phrase vcCoveringUsed (x : CoveringRow) : "{x}に載る、証明が使�
 reading_phrase vcCoveringMk (k : String × ObligationKind) (cv : RunCoverage) (u : List UsedAssumption) :
     "命題：{k}、範囲：{cv}、使う前提：{u}からなる、まとめの行" := CoveringRow.mk k cv u
 
-reading_noun vcConflict : "証明と反例の食い違いの診断"
+reading_noun vcConflict : "証明対反例の食い違いの診断"
   note "対象の命題（識別、文、明示された前提）と、食い違っている証拠（検査を通った証明の行と、確認済みの反例の行）。どちらが正しいかは述べない。" := Conflict
 reading_phrase vcConflictKey (x : Conflict) : "{x}の対象の命題の識別" := x.key
 reading_phrase vcConflictStatement (x : Conflict) : "{x}の対象の命題の文の識別値" := x.statement
@@ -297,7 +297,7 @@ reading_phrase vcConflictProofs (x : Conflict) : "{x}の検査を通った証明
   note "検査と監査を通り明示された前提だけを使う証明の行。判定は証明済み、不明、前提の矛盾のどれか。" := x.proofs
 reading_phrase vcConflictCounterexamples (x : Conflict) : "{x}の確認済みの反例の行の一覧" := x.counterexamples
 reading_phrase vcConflictMk (k : String × ObligationKind) (s : Digest) (as : AssumptionSet) (ps cs : List AttemptRow) :
-    "命題：{k}、文：{s}、前提：{as}、証明の行：{ps}、反例の行：{cs}からなる証拠の矛盾の診断" := Conflict.mk k s as ps cs
+    "命題：{k}、文：{s}、前提：{as}、証明の行：{ps}、反例の行：{cs}からなる証明対反例の食い違いの診断" := Conflict.mk k s as ps cs
 
 reading_noun vcAssumptionConflict : "前提の充足可能性の食い違いの診断"
   note "充足可能性の実例が有効と判定された前提の集合、それに含まれ矛盾の証明が有効と判定された集合、両側の証拠（それぞれ出された命題の識別つき）。どちらが正しいかは述べない。" := AssumptionConflict

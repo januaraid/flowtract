@@ -57,10 +57,10 @@ reading_noun sqlContext : "SQLの実行環境"
 /-! ## Results of a run -/
 
 reading_noun tableOutcome : "実行結果"
-  note "パイプラインを 1 回実行したときの結果。成功（結果のテーブルつき）、実行時エラーによる失敗、結果が得られない、のどれか。" := Outcome Sql.Table
+  note "パイプラインを 1 回実行したときの結果。成功（結果のテーブルつき）、実行時エラーによる失敗、停止しない実行（失敗とは別の、結果の得られない実行）、のどれか。" := Outcome Sql.Table
 reading_phrase succeeded {S : Type} (s : S) : "{s}を出力する成功" := Outcome.success s
 reading_phrase failed {S : Type} : "失敗（実行時エラー）" := @Outcome.failure S
-reading_phrase diverged {S : Type} : "結果が得られないこと" := @Outcome.divergence S
+reading_phrase diverged {S : Type} : "停止しない（失敗とは別に、結果が得られない）こと" := @Outcome.divergence S
 reading_phrase isSuccess {S : Type} (o : Outcome S) (s : S) : "{o}は成功であり、その出力は{s}である" := o = Outcome.success s
 reading_phrase isFailure {S : Type} (o : Outcome S) : "{o}は失敗（実行時エラー）である" := o = Outcome.failure
 
