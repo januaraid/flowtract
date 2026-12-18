@@ -347,19 +347,27 @@ def savedStep (j : Json) (semanticsModules : List String) : IO (Except String An
       (.error "the constant of the evidence or a theorem it names is not in the compiled project") .ok
   let mut shown : List Adapter.Json := []
   let mut targets : List Adapter.Json := []
-  let mut known : List (String × Status.RequirementState) := []
+  let mut computed : List Status.TargetStates := []
   for (name, d) in documents do
     let cur ← current doc x proofs d.target
     let c := cur.identities
     shown := shown ++ [Saved.shownJson name d cur]
     -- the states of proof, by the rules of the specification, over the present requirement
-    -- system of the target (none: the project declares none or several for it)
-    let st := match x.systems.filter (·.target == d.target) with
-      | [s] => Status.statesOf (Status.runKindIn d.content) (Status.verdictIn d.content)
-          (Status.normalIn d.content) s
-      | _ => .incomplete "the project declares no requirement system, or more than one, for this target: no state of proof is shown"
-    if let .states rs _ := st then known := known ++ rs.map (d.target, ·)
-    targets := targets ++ [Status.targetJson name d.target st d.identities c]
+    -- system of the target (none: the project declares none or several for it); a recorded
+    -- result is attached to a present proposition only when its identifications are the
+    -- present ones, which are computed from the constants read as `verify` reads them
+    let st ← match x.systems.filter (·.target == d.target) with
+      | [s] => do
+        match ← (try pure (Except.ok (← Facts.read x.loaded doc.systems.toName s []))
+                 catch e => pure (Except.error (firstLine e))) with
+        | .ok r => pure (Status.statesOf (Status.runKindIn d.content) (Status.recordedIn d.content)
+            (Spec.refOf r.consts) s)
+        | .error e => pure (.incomplete ("the identifications of the present propositions could not be computed (" ++ e ++ "): no state of proof is shown"))
+      | _ => pure (.incomplete "the project declares no requirement system, or more than one, for this target: no state of proof is shown")
+    let t : Status.TargetStates :=
+      { target := d.target, correspondence := Saved.correspondence d.identities c, states := st }
+    computed := computed ++ [t]
+    targets := targets ++ [Status.targetJson name t d.identities c]
   -- the goals: read leniently; a constant that cannot be read gives no goal counts
   let goals : List Catalog.Purpose := match doc.goals with
     | none => []
@@ -367,7 +375,7 @@ def savedStep (j : Json) (semanticsModules : List String) : IO (Except String An
       | .ok (gs, _) => gs
       | .error _ => []
   let status := Adapter.Json.obj [("note", .str Status.note), ("targets", .arr targets),
-    ("goals", Status.goalsJson goals known)]
+    ("goals", Status.goalsJson goals computed)]
   return .ok (.results (Translate.renderJson (.arr shown)) (Translate.renderJson status))
 
 end Verifier.SavedResults
