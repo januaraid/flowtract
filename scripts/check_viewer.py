@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Checks the drawing of the catalog page in a real browser engine (a check of this repository, not a product function).
+
+    python scripts/check_viewer.py <flowtract-catalog.html> <catalogs dir> [--browser <chrome, chromium or edge executable>]
+
+`scripts/check_catalog.py` checks the assembly of the page (policy, parts, digests, no markup from strings). This script
+checks what neither it nor a proof covers: the drawing by the page's own script in a browser.
+1. The script and the style name no requirement identifier and no stated proposition of the data, so that nothing on the
+   page can branch on one.
+2. The page is opened headless at #/selftest. Its own code then, for every project: draws every reading of the data with
+   the functions the page uses and compares every drawn line with `lines` of the data, by text content and by rendered
+   text (innerText: collapsed spaces or parts hidden by the style would differ); checks that every field listed in
+   `bare` and every constant is drawn in the code face, that every part marked as a variable carries the binder the
+   generator recorded for its node (not its text), the cells of the structure and fields tables, the parts kept in Lean
+   and the printed Lean; draws the overview with the purpose tree opened to its conditions, the requirement list, the
+   difference and the reference; draws every requirement page with every block opened, checks that every proposition
+   the requirement lists is drawn and compares each reading on it again; draws the difference of every changed
+   requirement; and draws the term panel of every listed proposition and compares its reading.
+It is a finite check of the drawing in one browser engine; it does not judge whether a reading, a title or a state is right.
+Standard library only.
+"""
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+FAILS = []
+
+
+def check(cond, what):
+    if not cond:
+        FAILS.append(what)
+    return cond
+
+
+def browser(given):
+    if given:
+        return given
+    for name in ("google-chrome", "chromium", "chromium-browser", "chrome"):
+        p = shutil.which(name)
+        if p:
+            return p
+    for p in (r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+              "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"):
+        if Path(p).exists():
+            return p
+    return None
+
+
+def static(html, catalogs):
+    scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
+    styles = re.findall(r"<style>(.*?)</style>", html, re.S)
+    if not check(len(scripts) == 1 and len(styles) == 1, "one executed script and one style sheet"):
+        return
+    code = scripts[0] + styles[0]
+    names = set()
+    for d in sorted(Path(catalogs).iterdir()):
+        if not (d / "catalog.json").is_file():
+            continue
+        cat = json.loads((d / "catalog.json").read_bytes())
+        for r in cat.get("requirements", []):
+            names.add(r["item"]["id"])
+            names.update(s["name"] for s in r.get("statements", []) if s.get("name"))
+    found = sorted(n for n in names if n and (("'" + n + "'") in code or ('"' + n + '"') in code or ("." in n and n in code)))
+    check(not found, "no name of a requirement or of a stated proposition in the script or the style: " + ", ".join(found[:5]))
+
+
+def drawn(page, exe):
+    with tempfile.TemporaryDirectory() as tmp:
+        url = Path(page).resolve().as_uri() + "#/selftest"
+        cmd = [exe, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", f"--user-data-dir={tmp}",
+               "--virtual-time-budget=1800000", "--run-all-compositor-stages-before-draw", "--dump-dom", url]
+        out = subprocess.run(cmd, capture_output=True, timeout=3600).stdout.decode("utf-8", "replace")
+    m = re.search(r'<pre id="selftest">(.*?)</pre>', out, re.S)
+    if not check(m is not None, "the self-check of the page ran"):
+        return None
+    text = m.group(1).replace("&quot;", '"').replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    if not check(text != "running", "the self-check of the page finished"):
+        return None
+    res = json.loads(text)
+    check("error" not in res, "the self-check ended without an error: " + str(res.get("error")))
+    check(res["readings"] > 0 and res["pageReadings"] > 0, "readings were drawn")
+    check(not res["mismatches"], f"{len(res['mismatches'])} drawn texts differ from the data: " + "; ".join(res["mismatches"][:5]))
+    return res
+
+
+def main(argv):
+    if len(argv) < 2:
+        print(__doc__)
+        return 2
+    page, catalogs = argv[0], argv[1]
+    exe = browser(argv[argv.index("--browser") + 1] if "--browser" in argv else None)
+    html = Path(page).read_text(encoding="utf-8")
+    static(html, catalogs)
+    if exe:
+        res = drawn(page, exe)
+        if res:
+            print(f"drawn: {res['readings']} readings ({res['none']} not shown, {res['part']} partly in Lean), {res['lines']} lines, "
+                  f"{res['varParts']} parts marked as variables; {res['overviews']} overviews; {res['pages']} requirement pages listing "
+                  f"{res['listed']} propositions, {res['pageReadings']} readings drawn on them; {res['panels']} term panels; "
+                  f"{len(res['mismatches'])} differences")
+    else:
+        FAILS.append("no browser found for the drawing check (give --browser)")
+    for f in FAILS:
+        print("FAIL:", f)
+    print("ok" if not FAILS else f"{len(FAILS)} failed")
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
