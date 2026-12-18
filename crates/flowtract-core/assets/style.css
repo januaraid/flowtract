@@ -356,3 +356,25 @@ main:focus-visible, .cond:focus-visible, #panel h2:focus-visible { outline: none
 table.cmp td:nth-child(2) { white-space: nowrap; }
 a.stale { font-size: .82rem; color: var(--ink); border-bottom: 1px dashed var(--ink); }
 .gl.stale { color: var(--ink); border-style: dashed; }
+/* the record of a saved result that does not correspond to the present object: never drawn like a present state */
+.stv.rec { color: var(--ink); border: 1px dashed var(--ink); border-left-width: 1px; padding: 0 .4em; background: var(--faint); font-weight: 600; text-decoration: none; }
+a.stv.rec:hover { background: var(--rule); }
+/* the premises of a proposition, with it */
+.pprem { margin: .6rem 0; }
+.pprem h5 { margin: .2rem 0; }
+ul.premlist { margin: .2rem 0 .4rem; padding-left: 1.2em; }
+ul.premlist > li { margin: .2rem 0 .5rem; }
+ul.premlist .premrd { margin-top: .2rem; }
+/* the value of a counterexample that caused the error */
+code.cxval { font-weight: 700; border-bottom: 2px solid var(--del); }
+/* the target a line of the difference belongs to */
+h4.dtg { margin: .8rem 0 .2rem; font-size: .9rem; color: var(--soft); }
+/* the requirement list: purposes, goals and means by their titles */
+td.glist > div { margin: .1rem 0; }
+td.glist .gk { font-size: .74rem; color: var(--soft); }
+td.glist .gi { font-family: var(--mono); font-size: .72rem; color: var(--mute); }
+/* two columns of titles keep a gutter, and an entry is not split between them */
+ol.plist { column-gap: 2.5rem; }
+ol.plist > li { break-inside: avoid; padding-right: .3rem; }
+/* a long title in the tree stays beside its toggle and shrinks; the marks after it wrap */
+.gt summary > .gtt, .gt .leafs > .gtt { flex: 1 1 14rem; min-width: 0; }

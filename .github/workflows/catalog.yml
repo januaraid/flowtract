@@ -195,7 +195,7 @@ jobs:
           (cd "$RUNNER_TEMP/baseline/formal" && lake build)
 
       - name: Make the fictional review projects (copies of the shop fixture)
-        run: python3 scripts/review_projects.py make out/review
+        run: python3 scripts/review_projects.py make out/review/p
 
       - name: Generate the catalog twice and check it
         run: |
@@ -217,7 +217,7 @@ jobs:
             # The fictional data pipelines of the review page (scripts/review_projects.py): the shop fixture of Dataform
             # and dbt and four variants, each with a saved verification result that `verify --save-result` wrote and that
             # is committed in testdata/shop/review/results; `docs --results` compares each with the present object.
-            python3 scripts/review_projects.py docs out/review "out/data$n" ./target/release/flowtract-dev \
+            python3 scripts/review_projects.py docs out/review/p "out/data$n" ./target/release/flowtract-dev \
               formal/.lake/build/bin/flowtract-model formal/.lake/build/bin/flowtract-verify --revision "$GITHUB_SHA"
             ./target/release/flowtract docs-site --catalogs "out/data$n" --out "out/page$n"
           done
@@ -226,6 +226,15 @@ jobs:
           python3 scripts/check_viewer.py out/page1/flowtract-catalog.html out/data1
           mkdir site
           cp out/page1/flowtract-catalog.html site/index.html
+          # Display samples (scripts/review_projects.py samples): artificial catalog data for looking at a failure of
+          # processing and at conflicting evidence, made from the real catalog of a review project by changing how its
+          # saved run ended. Never a result of the product: each says so in its title and text, and the page is apart
+          # from the catalog above, under a path of its own.
+          python3 scripts/review_projects.py samples out/data1 out/samples
+          ./target/release/flowtract docs-site --catalogs out/samples --out out/samples-page
+          python3 scripts/check_viewer.py out/samples-page/flowtract-catalog.html out/samples
+          mkdir -p site/display-samples
+          cp out/samples-page/flowtract-catalog.html site/display-samples/index.html
           # The screen prototype of the viewer (E5-B), for the owner's review of the screens: a page of its own
           # under a separate path, built from the data committed in prototype/viewer-e5 (public data only; no
           # product command and no Lean runs), built twice and compared. It is a prototype and says so on every

@@ -296,7 +296,7 @@ def requirements : List Entry := [
             "条件の状況ごとの数が添えられ、その和は条件の数である。",
             "記録された命題の結果を現在の命題に付けるのは、識別子、種類、要件、文（名前と識別値）、前提が現在と同じ記録があるときだけである。状況を与えるのは、命題の並びと命題の無い条件が記録と同じ要件だけで、記録に無い命題がある要件体系には状況を示さない。"]]
           limits := "形式化された条件のどれに命題が属するかと、条件の文は、記録と比べない。" },
-        statements := [``Flowtract.Verify.Status.requirementStatus_proved_iff, ``Flowtract.Verify.Status.requirementStatus_provedWithUnformalized_iff, ``Flowtract.Verify.Status.requirementStatus_notProved_iff, ``Flowtract.Verify.Status.requirementStatus_counterexample_iff, ``Flowtract.Verify.Status.requirementStatus_unformalized_iff, ``Flowtract.Verify.Status.breakdown_total, ``Flowtract.Verify.Status.statesOf_incomplete, ``Flowtract.Verify.Status.verdictFor_matches, ``Flowtract.Verify.Status.statesOf_recorded] },
+        statements := [``Flowtract.Verify.Status.requirementStatus_proved_iff, ``Flowtract.Verify.Status.requirementStatus_provedWithUnformalized_iff, ``Flowtract.Verify.Status.requirementStatus_notProved_iff, ``Flowtract.Verify.Status.requirementStatus_counterexample_iff, ``Flowtract.Verify.Status.requirementStatus_unformalized_iff, ``Flowtract.Verify.Status.breakdown_total, ``Flowtract.Verify.Status.statesOf_incomplete, ``Flowtract.Verify.Status.verdictFor_matches, ``Flowtract.Verify.Status.statesOf_recorded, ``Flowtract.Verify.Status.requirementState_conditions] },
       { title := "目的・目標・手段には状況を持たせず、下にある要件を状況ごとに 1 度ずつ数えるだけである",
         description := {
           summary := "目的・目標・手段そのものには、証明状況も達成の値も無い。示すのは、その下にある要件を状況ごとに数えたものだけで、複数の手段の下にある要件も 1 度だけ数える。"
