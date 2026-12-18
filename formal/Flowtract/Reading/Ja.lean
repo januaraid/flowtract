@@ -326,6 +326,7 @@ reading_word containsFn {α : Type u} [BEq α] [LawfulBEq α] (l : List α) : "�
 reading_word containsFn_inst {α : Type u} [BEq α] (l : List α) : "〔要素を受け取り、{l}に等しいと判定される要素があるかどうかを返す関数（この型に定義された比較で）〕" := l.contains
 reading_word hashMapGet {α : Type u} {β : Type v} [BEq α] [Hashable α] (m : Std.HashMap α β) (k : α) : "表{m}が{k}に対応させる値（無ければ値なし）" := m[k]?
 reading_word hashMapGetD {α : Type u} {β : Type v} [BEq α] [Hashable α] (m : Std.HashMap α β) (k : α) (d : β) : "{m}で{k}に対応する値（無ければ{d}）" := m.getD k d
+reading_word at_array {α : Type u} (l : Array α) (i : Nat) : "{l}の位置{i}にある要素（先頭が位置0。その位置が無ければ値なし）" := l[i]?
 reading_word decidableEqOf (α : Type u) : "{α}の等しさの判定手続き" := DecidableEq α
 
 end Flowtract.Reading.Ja

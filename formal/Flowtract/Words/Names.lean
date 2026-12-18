@@ -89,12 +89,12 @@ reading_names Flowtract.observeWith_refuted : aS => "明示された前提の充
 reading_names Flowtract.partialCorrect_iff_no_postViolation : run => "実行の意味"
 reading_names Flowtract.partialCorrect_of_noSuccess : run => "実行の意味"
 reading_names Flowtract.refuted_semantics : sem => "実装の版の意味"
-reading_names Flowtract.report_ignores_unformalized : read => "仕様の読み取り"
+reading_names Flowtract.report_ignores_unformalized : read => "仕様の読み取り", "__src" => "元の仕様"
 reading_names Flowtract.rowResult_refuted_real : sem => "実装の版の意味"
 reading_names Flowtract.statementCoverage_reported : cv => "証明の及ぶ範囲", sc => "文単位の集約"
 reading_names Flowtract.totalSuccess_iff_no_successViolation : run => "実行の意味"
 reading_names Flowtract.unsupported_environment_rejected : cfg => "読み取った実行設定"
-reading_names Flowtract.verify_ignores_unformalized : read => "仕様の読み取り"
+reading_names Flowtract.verify_ignores_unformalized : read => "仕様の読み取り", "__src" => "元の仕様"
 reading_names Flowtract.versionOk_split : order => "依存閉包のノード名の並び", target => "対象テーブル名"
 
 end Flowtract.Words
