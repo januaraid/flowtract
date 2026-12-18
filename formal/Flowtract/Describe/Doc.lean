@@ -117,15 +117,15 @@ reported (`Fault.titleNotOneLine`, `Fault.twoTitles`) and not shown as a heading
 
 例: 「題名: 検証が成立したときに SQL の実行結果が満たす性質」からは、その文。 -/
 def title? (doc : String) : Option String :=
-  match (sections doc).filter (·.role == .title) with
-  | [⟨_, .text [.paragraph p]⟩] => if blank p then none else some p
+  match ((sections doc).filter (·.role == .title)).map (·.content) with
+  | [Content.text [Block.paragraph p]] => if blank p then none else some p
   | _ => none
 
 /-- The faults of the title sections of a comment. -/
 def titleFaults (doc : String) : List Fault :=
-  match (sections doc).filter (·.role == .title) with
+  match ((sections doc).filter (·.role == .title)).map (·.content) with
   | [] => []
-  | [⟨_, .text [.paragraph _]⟩] => []
+  | [Content.text [Block.paragraph _]] => []
   | [_] => [.titleNotOneLine]
   | _ => [.twoTitles]
 

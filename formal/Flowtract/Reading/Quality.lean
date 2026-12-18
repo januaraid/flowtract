@@ -176,9 +176,9 @@ readings name without words (one step), each once. -/
 def scope (x : Input) : List String :=
   let direct := (x.places.map (·.declaration)).eraseDups
   let used := direct.flatMap fun n =>
-    match x.decls.find? (·.name == n) with
-    | some { reading := some r, .. } => r.bare
-    | _ => []
+    match (x.decls.find? (·.name == n)).bind (·.reading) with
+    | some r => r.bare
+    | none => []
   (direct ++ used.filter (!direct.contains ·)).eraseDups
 
 /-- **The findings.** Per place, the issues of the declaration it names; then, for every
