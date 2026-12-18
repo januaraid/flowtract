@@ -173,6 +173,13 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
     files.push(("external.json".into(), Value::Arr(unplaced).text()));
 
     files.push(("readings.json".into(), need(&mut model, "readings")?.text()));
+    // the quality check of the readings (`Flowtract.Reading.Quality`): for programs a part of
+    // the catalog data, for people a text file beside it (not a part: the page does not read it)
+    files.push(("quality.json".into(), need(&mut model, "quality")?.text()));
+    let quality_text = match need(&mut model, "qualityText")? {
+        Value::Str(s) => s,
+        _ => return Err("model: qualityText is not a text".into()),
+    };
 
     // requirements: the transitive dependencies go to their own part, as positions
     let Value::Arr(reqs) = need(&mut model, "requirements")? else { return Err("model: requirements".into()) };
@@ -243,6 +250,7 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
         .iter()
         .map(|(p, c)| Value::Arr(vec![Value::s(p), Value::Str(hex(&sha256(c.as_bytes()))), Value::n(c.len())]))
         .collect();
+    files.push(("quality.txt".into(), quality_text));
     let pairs = |xs: &[(String, String)]| Value::Arr(xs.iter().map(|(a, b)| Value::Arr(vec![Value::s(a), Value::s(b)])).collect());
     let mut cat = vec![
         ("format", Value::s(FORMAT)),
