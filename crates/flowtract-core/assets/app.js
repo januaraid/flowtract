@@ -913,10 +913,11 @@
     var ne = c.proposition === 'flowtract:normal-execution' || c.kind === 'success';
     w.appendChild(h('p', { class: 'cxh' }, h('b', null, ne ? '正常実行の反例' : '確認された反例'), '（形式モデルの上で確認されたもの。実際の BigQuery で観測されたデータではない）'));
     w.appendChild(h('h5', null, '1. 何が要件に違反したか'));
-    w.appendChild(h('p', null, c.condition ? ['条件: ', c.condition, h('br')] : null, h('span', { lang: 'en' }, c.reason || '')));
+    w.appendChild(h('p', null, c.condition && !ne ? ['条件: ', c.condition, h('br')] : null, h('span', { lang: 'en' }, c.reason || '')));
     if (c.expected) w.appendChild(h('p', { class: 'meta', lang: 'en' }, '期待される性質: ', c.expected));
     var markRow = cause && cause.confirmedByKernel ? rowKey(cause.row) : null;
     w.appendChild(h('h5', null, '2. 入力'));
+    if (markRow) w.appendChild(h('p', { class: 'meta' }, '◀ の行: 確認された原因の行と同じ値の行'));
     (ct.inputs || []).forEach(function (t) {
       w.appendChild(h('div', { class: 'meta' }, h('code', null, t.table || '')));
       w.appendChild(rowsTable(t.columns || [], t.columnTypes, t.rows, cause && cause.sourceTable === t.table ? markRow : null));
@@ -934,8 +935,7 @@
           cause.call.argumentTypes ? h('span', { class: 'meta' }, '　引数の型 ' + cause.call.argumentTypes.join(', ')) : null)] : null,
         h('dt', null, 'エラーの原因'), h('dd', null, cause.error ? h('span', { lang: 'en' }, cause.error.text + ' (' + cause.error.code + ')') : none('記録されていない')),
         h('dt', null, '問題の値を持つ行'), h('dd', null, cause.sourceTable ? h('code', null, cause.sourceTable) : null, rowsTable(cause.rowColumns || [], cause.rowColumnTypes, [cause.row], null))));
-      if (cause.call && cause.call.text) w.appendChild(h('p', { class: 'meta', lang: 'en' }, cause.call.text));
-      if (cause.text) w.appendChild(h('p', { class: 'meta', lang: 'en' }, cause.text));
+      if (cause.call && cause.call.text || cause.text) w.appendChild(fold('この原因について確認されたこと・されていないこと（報告の文）', function () { return [cause.text ? h('p', { class: 'meta', lang: 'en' }, cause.text) : null, cause.call && cause.call.text ? h('p', { class: 'meta', lang: 'en' }, cause.call.text) : null]; }, 'sm'));
     } else if (out.causeText) w.appendChild(h('p', { class: 'meta' }, '4. 問題の箇所: 特定されていない。', h('span', { lang: 'en' }, out.causeText)));
     if (out.auxiliary) w.appendChild(h('div', { class: 'aux' }, h('b', null, '補助の情報（仕様の評価器が計算したもの。カーネルは確かめていない。推定であり、原因が 1 つとは限らない）'),
       h('p', { lang: 'en' }, out.auxiliary.computedNote || ''), (out.auxiliary.computedDetail || []).map(function (d) { return h('div', null, h('code', null, d.node), ' ', h('span', { lang: 'en' }, d.error), rowsTable(d.rowColumns || [], d.rowColumnTypes, [d.row], null)); })));
@@ -1872,7 +1872,11 @@
       var u = unreadList(P, R); stage.appendChild(u);
       R.unread.forEach(function (x, n) { var c = u.querySelectorAll('li code')[n]; sameText(c, x[1], where + ': unread ' + n, bad); });
     }
-    if (R.lean) { var lv = leanView(P, R); stage.appendChild(lv); sameText(lv, R.lean.map(function (s) { return s[0]; }).join(''), where + ': lean', bad); }
+    if (R.lean) {
+      // a block of preformatted text: its line breaks are characters, compared as they are
+      var lv = leanView(P, R), lw = R.lean.map(function (s) { return s[0]; }).join(''); stage.appendChild(lv);
+      if (lv.textContent !== lw) bad.push(where + ': lean text'); else if (lv.innerText.replace(/\n$/, '') !== lw.replace(/\n$/, '')) bad.push(where + ': lean rendered text');
+    }
     return R.lines.length;
   }
   function waitLoaded(e) {
