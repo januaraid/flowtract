@@ -3,6 +3,8 @@ import Flowtract.Extract
 import Flowtract.Effects
 import Flowtract.Reading.Document
 import Flowtract.Reading.Template
+import Flowtract.Reading.Logic
+import Flowtract.Reading.Term
 import Flowtract.Reach
 import Flowtract.RequirementDiff
 import Flowtract.Table
@@ -340,5 +342,25 @@ reading_noun markingsWord : "生成したファイルの種類の一覧" note "L
 reading_phrase generatedAsWords (m : Effects.Marking) (h : String → String) (b : String) : "{m}の印の行（{h}による本体{b}のハッシュ値）に本体を続けた内容" := Effects.generatedAs m h b
 reading_phrase refutationsWords (c : Checkers) (r : Flowtract.Request) : "{c}で調べた、{r}について表示する反例の一覧"
   note "異常のある命題のものは載せない。" := Review.refutations c r
+
+/-! ## The check of a reading against the original proposition -/
+
+reading_noun readingLogic : "読み下しが述べる論理" note "どの行がどこまで効くかを表す形。前提と結論、まとめの行と項目。" := Reading.Logic
+reading_phrase blocksLogic (b : Reading.Blocks) : "{b}が述べる論理" note "1 行でも使われずに残れば「値なし」。" := b.logic
+reading_phrase understandWords {G : Reading.Grammar} (ix : Reading.Index G) (cs : Reading.Txt) : "{cs}を{ix}で読み取った論理"
+  note "文字列と文法だけを使う。構造がただ 1 つに決まらなければ「値なし」。" := Reading.understand ix cs
+reading_noun readingTerm : "照合用の Lean の項の写し" note "束縛された変数は、内側から数えた番号で表す。" := Reading.Term
+reading_phrase termWritten (x : Reading.Term) : "{x}の書かれる部分"
+  note "Lean が推論する部分（書かれない引数、束縛の型、照合関数）を空欄にした形。" := x.written
+reading_phrase termGapless (x : Reading.Term) : "{x}が空欄無しであること（真偽値）"
+  note "Lean の原文のままの部分も、書かれない証明も含まないこと。" := x.gapless
+reading_noun readingAsk : "Lean に任せる問い" := Reading.Ask
+reading_noun readingJudge : "Lean の判断" note "照合が Lean に任せた問いへの、信頼する答え。" := Reading.Judge
+reading_phrase correspondsWords (O : Reading.Judge) (p : List Nat) (a b : Reading.Term) : "{b}は、{O}のもとで、位置{p}にある{a}に対応する"
+  note "同じ場所に同じ定数、同じ束縛された変数、同じ種類の束縛、同じ明示の引数、同じ場合分けの枝。" := Reading.Corresponds O p a b
+reading_phrase answeredWords (O : Reading.Judge) (ans : Reading.Ask → Bool) (qs : List Reading.Ask) : "問い{qs}についての{ans}は、{O}と合っている" := Reading.Answered O ans qs
+reading_phrase checkDifference (ans : Reading.Ask → Bool) (p : List Nat) (a b : Reading.Term) : "{a}と{b}を照合して（開始位置は{p}、Lean の答えは{ans}）見つけた違いの場所"
+  note "違いが無ければ「値なし」。" := (Reading.check ans p a b).1
+reading_phrase checkQuestions (ans : Reading.Ask → Bool) (p : List Nat) (a b : Reading.Term) : "{a}と{b}を照合して（開始位置は{p}、Lean の答えは{ans}）Lean に任せた問い" := (Reading.check ans p a b).2
 
 end Flowtract.Words
