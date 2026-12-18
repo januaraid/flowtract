@@ -509,7 +509,9 @@ def allowed (g : Grant) : Effect → Bool
 報告ファイルの作成が、どれも許可の範囲内である。 -/
 def Permitted (g : Grant) (trace : List Effect) : Prop := ∀ e ∈ trace, allowed g e = true
 
-/-- **No external communication**, under any invocation: no database, no execution engine,
+/-- 題名: どの呼び出しのもとでも、外部との通信は許されない
+
+**No external communication**, under any invocation: no database, no execution engine,
 no AI service, no other address.
 
 変数:
@@ -517,7 +519,9 @@ no AI service, no other address.
 * `d` — 通信の相手先。例: 外部の AI サービスのアドレス -/
 theorem no_network (g : Grant) (d : String) : allowed g (.network d) = false := rfl
 
-/-- What every permitted write satisfies, whether it creates or replaces a file. -/
+/-- 題名: ある場所に書いてよいのは、書く操作で、出力先の下にあり、読む場所でなく、ファイル名が通常のものであるとき、かつそのときに限る
+
+What every permitted write satisfies, whether it creates or replaces a file. -/
 theorem writable_iff (g : Grant) (dir name : String) :
     writable g dir name = true ↔
       writes g.invocation.operation = true ∧ dir ∈ outRoots g.invocation ∧
@@ -529,7 +533,9 @@ theorem mem_outRoots (inv : Invocation) (dir : String) :
     dir ∈ outRoots inv ↔ inv.get .out = some dir ∨ inv.get .saveResult = some dir := by
   simp [outRoots, List.mem_filterMap]
 
-/-- A local write is one of the three write effects on a writable place. -/
+/-- 題名: 許されるローカルの書き込みは、書いてよい場所へのファイルの作成か置き換えである
+
+A local write is one of the three write effects on a writable place. -/
 theorem write_writable (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     (h : allowed g e = true) : ∃ dir name, writable g dir name = true ∧
       (e = .createFile dir name ∨ e = .replaceFile dir name ∨ e = .replaceGenerated dir name) := by
@@ -543,7 +549,9 @@ theorem write_writable (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     exact ⟨d, n, h.1, Or.inr (Or.inr rfl)⟩
   | readFile _ _ | network _ | spawn _ | writeArea _ _ | clearArea _ | fillArea _ => cases he
 
-/-- **Writes are confined**: only into a directory the invocation names for writing — the
+/-- 題名: 許される書き込みは、呼び出しが指定した出力先か保存先のディレクトリへの、通常のファイル名での作成・置き換えだけである
+
+**Writes are confined**: only into a directory the invocation names for writing — the
 output directory, or the directory a verification result is saved into —, under a plain
 file name.
 
@@ -561,7 +569,9 @@ theorem write_confined (g : Grant) (e : Effect) (he : e.cls = .localWrite)
   have := (writable_iff g dir name).1 hw
   exact ⟨dir, name, (mem_outRoots _ _).1 this.2.1, this.2.2.2, hk⟩
 
-/-- **Nothing is written unless a directory to write into is named**: the output directory,
+/-- 題名: 出力先も検証結果の保存先も指定されていなければ、どのファイルも書き込まれない
+
+**Nothing is written unless a directory to write into is named**: the output directory,
 or the directory the result of a verification is saved into.
 
 変数:
@@ -576,7 +586,9 @@ theorem no_write_without_out (g : Grant) (hn : g.invocation.get .out = none)
     rw [hn, hs] at hout
     rcases hout with hout | hout <;> cases hout
 
-/-- **Only `verify` can be told to save a result**: a well-formed invocation of another
+/-- 題名: 検証結果の保存先を指定した整った呼び出しは、verify の呼び出しである
+
+**Only `verify` can be told to save a result**: a well-formed invocation of another
 operation does not name the option, so for the other operations nothing is written unless
 the output directory is named.
 
@@ -593,14 +605,18 @@ theorem save_only_verify (inv : Invocation) (hw : WellFormed inv) (dir : String)
   revert hm
   cases inv.operation <;> decide
 
-/-- **No existing file is replaced without the explicit option.** -/
+/-- 題名: 既存のファイルの置き換えが許されるのは、--overwrite yes が指定されたときだけである
+
+**No existing file is replaced without the explicit option.** -/
 theorem no_overwrite_unless_explicit (g : Grant) (dir name : String)
     (h : allowed g (.replaceFile dir name) = true) :
     g.invocation.get .overwrite = some "yes" := by
   simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
   exact h.2
 
-/-- **The inputs are never written**: no file is created or replaced in a directory the
+/-- 題名: 許される書き込みの場所のファイルは、その操作が読むファイルではない
+
+**The inputs are never written**: no file is created or replaced in a directory the
 operation reads — the specification, the project, the baseline, given results or the
 product under check. This is a statement about the files of the user (`createFile`,
 `replaceFile`, `replaceGenerated`). The build area of Flowtract inside the project has
@@ -616,7 +632,9 @@ theorem inputs_not_written (g : Grant) (e : Effect) (he : e.cls = .localWrite)
   have := ((writable_iff g d n).1 hw).2.2.1
   simp [allowed, this]
 
-/-- **Operations that only answer write nothing**: describing and checking are permitted
+/-- 題名: describe と check には、どのファイルの作成も置き換えも許されない
+
+**Operations that only answer write nothing**: describing and checking are permitted
 to create or replace no file, whatever options are given. (`instruct` writes the
 generated Lean module and the work package into the named output directory, and nothing
 without one: `no_write_without_out`.) This does not say that `check` leaves the file
@@ -656,7 +674,9 @@ theorem read_confined (g : Grant) (dir name : String)
   simp only [allowed, readRoots, List.contains_iff_mem, List.mem_filterMap] at h
   exact h
 
-/-- A permitted trace contains no external communication.
+/-- 題名: 許された働きかけの並びには、外部との通信が無い
+
+A permitted trace contains no external communication.
 
 変数:
 * `g` — 許可の根拠。例: `verify` の呼び出しから作った許可の根拠
@@ -674,7 +694,9 @@ theorem permitted_safe (g : Grant) (trace : List Effect) (h : Permitted g trace)
 
 /-! ## The build area -/
 
-/-- **The effects on the build area are confined**: they are permitted only to an
+/-- 題名: ビルド領域への働きかけが許されるのは、ビルドする操作が、指定されたプロジェクトの領域を空にする・ソースを写す・決まったファイルを書くときだけである
+
+**The effects on the build area are confined**: they are permitted only to an
 operation that builds the Lean project, only for the project the invocation names, and
 they are the clearing of the build directory of the area, the filling of the directory
 of the run with the copy of the sources, or the writing of one of the listed files of
@@ -709,7 +731,9 @@ theorem area_confined (g : Grant) (e : Effect) (he : e.cls = .buildArea)
   | readFile _ _ | createFile _ _ | replaceFile _ _ | replaceGenerated _ _ | network _
   | spawn _ => cases he
 
-/-- **Only the operations that build use a build area**: `verify`, `check`, `instruct`
+/-- 題名: ビルド領域への働きかけが許されるのは、verify・check・instruct・translate だけである
+
+**Only the operations that build use a build area**: `verify`, `check`, `instruct`
 and `translate` (which builds the modules that declare the schemas, so that it reads them
 from a compilation of the present sources, as the other three do). Reading the artifacts
 and the catalog operations are permitted no effect on it.
@@ -729,7 +753,9 @@ theorem area_only_when_building (g : Grant) (e : Effect) (he : e.cls = .buildAre
   have hb := (area_confined g e he h).1
   cases ho : g.invocation.operation <;> simp [builds, programs, ho] at hb ⊢
 
-/-- **The build directory of the build area is cleared only in the project the invocation
+/-- 題名: ビルド領域を空にすることが許されるのは、指定されたプロジェクトについて、ビルドする操作だけである
+
+**The build directory of the build area is cleared only in the project the invocation
 names, and only by an operation that builds.** This is what the theorem states. That
 `clearArea` is the only effect that removes something is not a statement of this theorem:
 it is read from the type `Effect`, which has no other constructor for a removal. Together:
@@ -876,7 +902,9 @@ def unchanged (hash : String → String) (content : String) : Bool :=
     markings.any fun m => line == (m.line (hash (String.ofList rest))).toList
   | none => false
 
-/-- **What is accepted as an unchanged generated file is a text that generation writes.**
+/-- 題名: 変更されていない生成ファイルと判定される内容は、生成が書く内容そのものである
+
+**What is accepted as an unchanged generated file is a text that generation writes.**
 So replacing it loses nothing but a generated text: a change a person made to the body
 makes the first line a line for another body, unless that person also wrote the hash of
 the changed body into it.
@@ -903,7 +931,9 @@ theorem unchanged_generated (hash : String → String) (content : String)
     simp [generatedAs, this, he]
   · cases h
 
-/-- **What generation writes is accepted as an unchanged generated file**, when the marker
+/-- 題名: 印の行に改行が無ければ、生成が書いた内容は変更されていない生成ファイルと判定される
+
+**What generation writes is accepted as an unchanged generated file**, when the marker
 line is written without a line end (the fixed texts of the kinds have none, and
 hexadecimal digits have none).
 
@@ -941,7 +971,9 @@ theorem marking_line_no_break (m : Marking) (hm : m ∈ markings) (h : String)
   simp only [Marking.line, String.toList_append, List.mem_append, not_or]
   exact ⟨⟨key.1, hh⟩, key.2⟩
 
-/-- **What generation writes is accepted as an unchanged generated file, when the hash
+/-- 題名: ハッシュ関数が改行を書かなければ、生成が書いた内容は変更されていない生成ファイルと判定される
+
+**What generation writes is accepted as an unchanged generated file, when the hash
 function writes no line end** (`generated_unchanged` with its hypothesis about the marker
 line reduced to the hash text: `marking_line_no_break`). That the hash function of the
 product (SHA-256 written as hexadecimal digits, program code of the verifier) writes no
@@ -985,7 +1017,9 @@ def writeEffect (hash : String → String) (regen overwrite : Bool) (existing : 
     else if regen && unchanged hash content then some (.replaceGenerated dir name)
     else none
 
-/-- **Without the explicit option, an existing file is replaced only if it is a text that
+/-- 題名: 明示のオプションが無いとき、既存のファイルが置き換えられるのは、その内容が生成の書く内容であるときだけである
+
+**Without the explicit option, an existing file is replaced only if it is a text that
 generation writes.**
 
 **明示のオプションが無いとき、既存のファイルが置き換えられるのは、その内容が生成の書く内容である
@@ -1006,7 +1040,9 @@ theorem writeEffect_keeps_changes (hash : String → String) (regen : Bool)
   | true => exact unchanged_generated hash content hu
   | false => simp [writeEffect, hu] at h
 
-/-- **The decided write is a permitted one.** Into a place that is writable, with
+/-- 題名: 書いてよい場所に、呼び出しに従って決めた書き込みは、許された働きかけである
+
+**The decided write is a permitted one.** Into a place that is writable, with
 `regen` and `overwrite` read from the invocation: whatever `writeEffect` decides is
 allowed.
 

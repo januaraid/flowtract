@@ -731,7 +731,9 @@ theorem incomplete_incremental_rejected (refs : String → List String) (h : Def
     cases hq'
   · exact hk (hiff.2 (by simp [hi]))
 
-/-- **`normalize` does not read the framework**: only the content of the extraction.
+/-- 題名: 内容が同じ 2 つの読み取り結果は、枠組みが違っても、同じものに正規化される
+
+**`normalize` does not read the framework**: only the content of the extraction.
 
 変数:
 * `refs` — コンパイル済み SQL の中の参照を見つける解析（E2 の部品）。例: `SELECT … FROM stg.orders` から `stg.orders`
@@ -1011,7 +1013,9 @@ def withArtifacts (c : Checkers) (refs : String → List String) (h : Definition
     (store : Digest → Option Extraction) : Checkers :=
   { c with graph := graphReader refs h store }
 
-/-- **Verification after the conversion is independent of the framework**: two artifact
+/-- 題名: 読み取り結果の内容が同じ 2 つの成果物の集まりは、枠組みやツールの版が違っても、どの要件検証にも同じ結果を与える
+
+**Verification after the conversion is independent of the framework**: two artifact
 stores whose extractions have the same content — whatever framework and tool version they
 came from — give the same result for every requirement verification.
 
@@ -1224,7 +1228,9 @@ theorem mapped_other_rejected (c : Checkers) (refs : String → List String)
   simp [RawNode.unsupported, RawNode.updateUnsupported, hi, hu,
     DeclaredUpdate.unsupported] at hnil
 
-/-- **The framework the invocation names is compared with the framework of the artifact
+/-- 題名: 組合せの検査を通った実行では、指定された枠組みは、読み取った成果物の枠組みと一致する
+
+**The framework the invocation names is compared with the framework of the artifact
 that was read.** The run proceeds past the check of the combination only if the
 extraction comes from the named framework; `--framework dbt` on a Dataform artifact ends
 the run as unusable input (`Cli.framework_mismatch_rejected`). After this check nothing

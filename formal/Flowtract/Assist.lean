@@ -362,6 +362,7 @@ def Acceptable (c : Checkers) : Subject → Product → Prop
     ∀ p ∈ r.spec.propositions, p.key = ev.key →
       requirementVerdict c r p ev = .proved
 
+/-- 題名: 証明の検査が問題を 1 つも報告しないのは、その証明が受け入れられるとき、かつそのときに限る -/
 theorem proofProblems_nil_iff (c : Checkers) (r : Request) (ev : ProofEvidence) :
     proofProblems c r ev = [] ↔ Acceptable c (.pipeline r) (.proof ev) := by
   simp only [proofProblems, Acceptable, List.append_eq_nil_iff, List.map_eq_nil_iff,
@@ -388,7 +389,9 @@ theorem proofProblems_nil_iff (c : Checkers) (r : Request) (ev : ProofEvidence) 
     | nil => rw [hf] at hq'; cases hq'
     | cons _ _ => simp
 
-/-- **No problem is reported exactly for acceptable products.** A requirement draft must
+/-- 題名: 成果物の検査が問題を 1 つも報告しないのは、成果物が受け入れられるとき、かつそのときに限る
+
+**No problem is reported exactly for acceptable products.** A requirement draft must
 be structurally sound; a proof must be for this run, for a proposition of the
 specification, and pass the kernel check, the audit and the checks of its assumptions.
 Nothing depends on who made the product.
@@ -411,7 +414,9 @@ theorem diagnose_nil_iff (c : Checkers) (s : Subject) (p : Product) :
       simp only [diagnose, Acceptable, List.map_eq_nil_iff, draftProblems_nil_iff]
     | proof ev => exact proofProblems_nil_iff c r ev
 
-/-- **An accepted proof is evidence the verification counts.** It is bound to the run, and
+/-- 題名: 検査で問題の無い証明は今回の依頼に結び付き、仕様のある命題について意味論の中で検査でき、判定は「証明済み」である
+
+**An accepted proof is evidence the verification counts.** It is bound to the run, and
 for its proposition the verification takes place inside the formalized semantics — the
 implementation version is checked and supported, the closure translates, the statement is
 typed for the target — and the verdict of the evidence is "proved".
@@ -433,7 +438,9 @@ theorem accepted_proof_counts (c : Checkers) (r : Request) (ev : ProofEvidence)
   obtain ⟨hv, hs, ht⟩ := (propositionPrecheck_none_iff c r p).1 hg
   exact ⟨hb, p, hp, hk, hv, hs, ht, heq ▸ hall p hp hk⟩
 
-/-- **An accepted proof makes its proposition "proved" in the verification report**, once
+/-- 題名: 検査で問題の無い証明が依頼の証拠にあれば、その命題は「証明済み」か、理由「証拠の食い違い」か「前提の矛盾」の未証明である
+
+**An accepted proof makes its proposition "proved" in the verification report**, once
 it is among the evidence of the request, unless the request also carries a validated
 counterexample or a contradiction of assumptions for that proposition, or a valid
 contradiction of its stated assumption set or of a subset of it anywhere in its evidence.
@@ -489,7 +496,9 @@ def checkOutcome (c : Checkers) (messages : Product → List String) (s : Subjec
     (p : Product) : Cli.Outcome :=
   .checked (check c messages s p).problems.length
 
-/-- **The check exits with 0 exactly for acceptable products** — whatever the tools
+/-- 題名: 成果物の検査が終了コード 0 で終わるのは、成果物が受け入れられるとき、かつそのときに限る（ツールの出力に依らない）
+
+**The check exits with 0 exactly for acceptable products** — whatever the tools
 printed.
 
 変数:
@@ -1031,7 +1040,9 @@ theorem amend_gives_current (c : Checkers) (ctx : Context) (cur : Requirement) :
   refine ⟨rfl, rfl, fun d hd => ?_, rfl, rfl⟩
   exact List.mem_map.2 ⟨d, hd, rfl⟩
 
-/-- **The proof package names every goal and every node**: one goal per proposition of
+/-- 題名: 証明の作業パッケージには、仕様の命題ごとの証明目標と、依存閉包のすべてのノードが、ツールが持つ内容とともに入る
+
+**The proof package names every goal and every node**: one goal per proposition of
 the specification and every node of the closure — each with its content as far as the
 tool has it. -/
 theorem prove_package (c : Checkers) (ctx : Context) (r : Request) :
@@ -1046,7 +1057,9 @@ theorem prove_package (c : Checkers) (ctx : Context) (r : Request) :
   · simp only [package, withPipeline, nodesOf, List.mem_map]
     exact ⟨x, hx, rfl⟩
 
-/-- **Repairing gives the product back with what its check reported.** -/
+/-- 題名: 修正の作業パッケージは、成果物を、その検査が報告した問題とツールの出力とともに返す
+
+**Repairing gives the product back with what its check reported.** -/
 theorem repair_package (c : Checkers) (ctx : Context) (s : Subject) (p : Product) :
     (package c ctx (.repair s p)).product = some p ∧
     (package c ctx (.repair s p)).diagnostics = diagnose c s p ∧

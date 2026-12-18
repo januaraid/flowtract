@@ -350,7 +350,9 @@ theorem successGoal_run (sha : ByteArray → String) (si : StepInput) (format : 
   exact ⟨⟨t, (step_sound sha si format toFile T h ctx db hdb (.success t)).2 ht⟩,
     fun o ho => hall o ((step_sound sha si format toFile T h ctx db hdb o).1 ho)⟩
 
-/-- **A counterexample of the model of a run is a run of the resolved statements of that
+/-- 題名: 確認された反例が示す実行は、ある実行文脈で、解析器の答えから読んだ解決済みの文の実行としても許される
+
+**A counterexample of the model of a run is a run of the resolved statements of that
 run.** Let `step` have delivered `T`, and let `cx` be a confirmed candidate for the model
 of `T` (`Counterexample.Presents`). Then there is an execution context in which, on every
 database with all declared columns that conforms to the declared schemas and whose view
@@ -517,7 +519,9 @@ def fullDbOf (u : U) (sources : List Schema.Table) (cx : Counterexample) : FullD
   | some t => (cx.db n).map (·.map (fillRow u t.columns))
   | none => none
 
-/-- **The input of a confirmed counterexample is realizable in the model of full tables.**
+/-- 題名: 確認された反例の入力には、宣言されたすべての列を持ち前提を満たす完全な入力データベースが、形式モデルの上に存在する
+
+**The input of a confirmed counterexample is realizable in the model of full tables.**
 Let `step` have delivered `T`, let `cx` be a confirmed candidate for the model of `T` under
 the assumptions `as` (`Counterexample.Presents`), and let the type `U` of the contents of
 the columns outside the value model have an element `u`. Then there are an execution context
@@ -660,7 +664,9 @@ theorem counterexample_realizable (sha : ByteArray → String) (si : StepInput) 
     cases hrows'
     exact (fillRow_spec u t r (hty r hr).typed (hty r hr).width).1
 
-/-- **A confirmed counterexample, as one statement about the run.** Let the translation of
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）確認された反例について、完全な入力データベースの上で要件に反する実行が許される
+
+**A confirmed counterexample, as one statement about the run.** Let the translation of
 the input be the one `Translate.step` delivered for the hand-over of this run, let an evidence
 item be a confirmed counterexample (`Entry.refutes`), let the kernel's answer about it be
 true (`Entry.RefutationHolds`), and let the type `U` have an element `u`. Then the item

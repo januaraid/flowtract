@@ -181,6 +181,7 @@ theorem observeWith_proved {c : Checkers} {ap : AssumptionSet} {go : AssumptionS
   | counterexample w => simp [observeWith] at heq
   | timeout | exhausted | unsupported | toolFailure => simp [observeWith] at heq
 
+/-- 題名: 分類が反証なら、その提出物は反例で、検査器はその反例を目標について受理している -/
 theorem observeWith_refuted {c : Checkers} {ap : AssumptionSet} {go : AssumptionSet → Goal}
     {dg : Goal} {a : Artifact} {aS uS : SatArtifact}
     (h : classify (observeWith c ap go dg a aS uS) = .refuted) :
@@ -290,6 +291,7 @@ theorem substitution_error (c : Checkers) (s : SpecIdentity) (v : VersionIdentit
     evidenceVerdict c s v p e = .error := by
   simp [evidenceVerdict, observeWith, ha, hne, classify]
 
+/-- 題名: 同じ命題について、証明済みの証拠と反証の証拠の両方があれば、検査器は健全でない -/
 theorem conflict_implies_unsound (E : Elab) (c : Checkers) {s : SpecIdentity}
     {v : VersionIdentity} {p : PropSpec} {e₁ e₂ : ProofEvidence}
     (h₁ : evidenceVerdict c s v p e₁ = .proved) (h₂ : evidenceVerdict c s v p e₂ = .refuted) :
@@ -569,7 +571,9 @@ def environmentOk (c : Checkers) (v : VersionIdentity) (order : List String) : B
       order.all (supportedKind g)
   | _, _ => false
 
-/-- The check of a version is exactly the check of its identity together with the check
+/-- 題名: 実装の版の検査は、その識別の検査と実行環境の検査の両方である
+
+The check of a version is exactly the check of its identity together with the check
 of its execution environment.
 
 変数:
@@ -953,7 +957,9 @@ theorem propositionPrecheck_some (c : Checkers) (r : Request) (p : PropSpec) (x 
   repeat' split at h
   all_goals first | (cases h; simp) | cases h
 
-/-- **A validated counterexample inside the formalized semantics refutes the requirement
+/-- 題名: （検査器が健全なら）形式化された意味論の中で反証と判定された命題は、文が定義され、その版の意味論のもとで要件そのものが成り立たない
+
+**A validated counterexample inside the formalized semantics refutes the requirement
 itself, not a missing definition.** If the verification of the proposition takes place
 inside the formalized semantics and the evidence is REFUTED, then (checkers sound) the
 statement is defined in the library, the implementation version has a semantics, and the
@@ -1026,7 +1032,9 @@ def checkedProof (c : Checkers) (s : SpecIdentity) (v : VersionIdentity) (p : Pr
   (observeWith c (s.statedFor p) (genGoal s v p) e.goal e.artifact e.statedSat
     e.usedSat).checkedProof
 
-/-- **「検査と監査を通り、明示された前提だけを使う証明」であるのは、証拠が証明であり、申告した
+/-- 題名: 「検査と監査を通り、明示された前提だけを使う証明」であることの条件（証明であり、目標が今回の生成と一致し、カーネルと監査を通り、使う前提が明示されたもの）
+
+**「検査と監査を通り、明示された前提だけを使う証明」であるのは、証拠が証明であり、申告した
 証明目標が今回生成した証明目標と一致し、カーネルの検査と監査を通り、使った前提がどれも明示された
 前提であるとき、かつそのときに限る。** 充足可能性の証人や矛盾の証拠（`statedSat`、`usedSat`）は
 条件に現れない。
@@ -1053,7 +1061,9 @@ theorem checkedProof_iff (c : Checkers) (s : SpecIdentity) (v : VersionIdentity)
   | timeout | exhausted | unsupported | toolFailure =>
     simp [observeWith, Observation.checkedProof]
 
-/-- **充足可能性の証人の有無は、「検査と監査を通り、明示された前提だけを使う証明」であるかどうかを
+/-- 題名: 証拠に添えた充足可能性の成果物を差し替えても、検査を通った証明であるかどうかは変わらない
+
+**充足可能性の証人の有無は、「検査と監査を通り、明示された前提だけを使う証明」であるかどうかを
 変えない。** 証拠に添える充足可能性の証人や矛盾の証拠を差し替えても、結果は同じである。
 
 変数:
@@ -1083,7 +1093,9 @@ theorem proved_checkedProof (c : Checkers) {s : SpecIdentity} {v : VersionIdenti
     checkedProof c s v p e = true :=
   classify_proved_checkedProof _ h
 
-/-- **検査と監査を通り、明示された前提だけを使う証明の判定は、「証明済み」「不明」「前提が矛盾」の
+/-- 題名: 検査を通り明示された前提だけを使う証明の判定は、「証明済み」「不明」「前提が矛盾」のどれかである
+
+**検査と監査を通り、明示された前提だけを使う証明の判定は、「証明済み」「不明」「前提が矛盾」の
 どれかである。** 充足可能性の確認が無ければ「不明」であり、「証明済み」にはならない: 通常の
 証明成立に要る充足可能性の検査は変わらない。
 
@@ -1194,7 +1206,9 @@ instance (c : Checkers) (r : Request) (p : PropSpec) : Decidable (HasConflict c 
   inferInstanceAs (Decidable (propositionPrecheck c r p = none ∧ HasCheckedProof c r p ∧
     HasVerdict c r p .refuted))
 
-/-- **判定「証明済み」の証拠と確認済みの反例の両方がある命題には、証拠の矛盾がある**（その命題の
+/-- 題名: （検査が意味論の中で行える命題で）判定「証明済み」の証拠と確認済みの反例の両方があれば、証拠の矛盾がある
+
+**判定「証明済み」の証拠と確認済みの反例の両方がある命題には、証拠の矛盾がある**（その命題の
 検査が形式化された意味論の中で行えるとき）。証拠の矛盾の定義は、充足可能性の証人のある証明に
 限っていたときより狭くなっていない。
 
@@ -1207,7 +1221,9 @@ theorem hasConflict_of_proved (c : Checkers) (r : Request) (p : PropSpec)
     (h₂ : HasVerdict c r p .refuted) : HasConflict c r p :=
   ⟨hpre, hasVerdict_proved_checkedProof c r p h₁, h₂⟩
 
-/-- **証拠の矛盾は、検査器が健全でないことを意味する。** ある命題に、検査と監査を通り明示された
+/-- 題名: ある命題に検査を通った証明と確認済みの反例の両方があれば、検査器は健全でない
+
+**証拠の矛盾は、検査器が健全でないことを意味する。** ある命題に、検査と監査を通り明示された
 前提だけを使う証明と、確認済みの反例の両方があるなら、検査器の一式は、どの翻訳に対しても健全では
 ない。証明に充足可能性の証人があるかどうかには依らない。
 
@@ -1294,7 +1310,9 @@ def usedSatOf (c : Checkers) (s : SpecIdentity) (v : VersionIdentity) (p : PropS
   (observeWith c (s.statedFor p) (genGoal s v p) e.goal e.artifact e.statedSat
     e.usedSat).usedSat
 
-/-- **明示された前提の充足可能性の検査結果が「確認済み」「矛盾」であるとは、検査器がその証人、
+/-- 題名: 明示された前提の充足可能性が「確認済み」「矛盾」であるのは、検査器がその前提の集合について証人・矛盾の証明を有効と判定したことである
+
+**明示された前提の充足可能性の検査結果が「確認済み」「矛盾」であるとは、検査器がその証人、
 その矛盾の証明を、命題に明示された前提の集合について有効と判定したことである。**
 
 変数:
@@ -1330,7 +1348,9 @@ theorem statedSatOf_checked (c : Checkers) (s : SpecIdentity) (v : VersionIdenti
   | counterexample w => simp [observeWith, Observation.statedSat]
   | timeout | exhausted | unsupported | toolFailure => simp [observeWith, Observation.statedSat]
 
-/-- **証明が使った前提の充足可能性の検査結果が「確認済み」「矛盾」であるとは、検査器がその証人、
+/-- 題名: 証明が使った前提の充足可能性が「確認済み」「矛盾」であるのは、検査器がその集合について証人・矛盾の証明を有効と判定したことである
+
+**証明が使った前提の充足可能性の検査結果が「確認済み」「矛盾」であるとは、検査器がその証人、
 その矛盾の証明を、その証明が使った前提の集合について有効と判定したことである。**
 
 変数:
@@ -1366,7 +1386,9 @@ theorem usedSatOf_checked (c : Checkers) (s : SpecIdentity) (v : VersionIdentity
   | counterexample w => simp [observeWith, Observation.usedSat]
   | timeout | exhausted | unsupported | toolFailure => simp [observeWith, Observation.usedSat]
 
-/-- **充足可能性の検査結果が読まれる証拠は、今回生成した証明目標について証明検査と監査を通り、
+/-- 題名: 充足可能性の検査結果が読まれる証拠は、今回の証明目標について検査を通り、明示された前提だけを使う証明だけである
+
+**充足可能性の検査結果が読まれる証拠は、今回生成した証明目標について証明検査と監査を通り、
 明示された前提だけを使う証明だけである。** 明示された前提についての結果でも、証明が使った前提に
 ついての結果でも、「未検査」でなければ、証拠は証明であり、申告した証明目標は今回生成した証明目標と
 一致し、カーネルの検査と監査を通っており、証明が使った前提はどれも命題に明示された前提である。別の
@@ -1437,7 +1459,9 @@ theorem CarriesSat.congr {c : Checkers} {r : Request} {p : PropSpec} {e : ProofE
   h.imp (fun h => ⟨sameAssumptions_trans h.1 hST, h.2⟩)
     (fun h => ⟨sameAssumptions_trans h.1 hST, h.2⟩)
 
-/-- 変数:
+/-- 題名: 集合として同じ 2 つの前提の並びは、同時に成り立ちうるかどうかも同じである
+
+変数:
 * `E` — 信頼される翻訳。例: 前提の識別子を条件に対応づける翻訳
 * `S` — 前提の集合。例: A1・A2
 * `T` — `S` と集合として同じ前提の並び。例: A2・A1 -/
@@ -1447,7 +1471,9 @@ theorem satDenote_congr (E : Elab) {S T : AssumptionSet} (h : sameAssumptions S 
   exact ⟨fun ⟨db, hdb⟩ => ⟨db, fun a ha => hdb a ((hm a).2 ha)⟩,
     fun ⟨db, hdb⟩ => ⟨db, fun a ha => hdb a ((hm a).1 ha)⟩⟩
 
-/-- **前提の集合が同時に成り立ちうるなら、その部分集合も同時に成り立ちうる。** 前提をすべて
+/-- 題名: 前提の集合が同時に成り立ちうるなら、その部分集合も同時に成り立ちうる
+
+**前提の集合が同時に成り立ちうるなら、その部分集合も同時に成り立ちうる。** 前提をすべて
 満たす入力は、その一部の前提もすべて満たすからである。前提の識別は、一つの要件ライブラリ
 （`E.lib`）の定義で解釈する。逆は成り立たない: 部分集合が同時に成り立ちえても、前提を足した
 集合は矛盾しうる。
@@ -1460,7 +1486,9 @@ theorem satDenote_mono (E : Elab) {C W : AssumptionSet} (h : subAssumptions C W 
     satDenote E W → satDenote E C :=
   fun ⟨db, hdb⟩ => ⟨db, asDenote_mono ((subAssumptions_iff C W).1 h) hdb⟩
 
-/-- **証拠が前提の集合 `S` について「確認済み」を持つなら、検査器は、`S` と集合として同じ前提の
+/-- 題名: 証拠が前提の集合について証人（または矛盾の証明）を持つなら、検査器は集合として同じ前提の並びについてそれを有効と判定している
+
+**証拠が前提の集合 `S` について「確認済み」を持つなら、検査器は、`S` と集合として同じ前提の
 並びについて、充足可能性の証人を有効と判定している。「矛盾」を持つなら、矛盾の証明を有効と判定
 している。**
 
@@ -1490,7 +1518,9 @@ theorem carriesSat_checked (c : Checkers) (r : Request) (p : PropSpec) (e : Proo
     · obtain ⟨d, _, hd⟩ := (usedSatOf_checked c _ _ p e).2 hx
       exact ⟨_, d, hs, hd⟩
 
-/-- **証拠が前提の集合 `S` について「確認済み」か「矛盾」を持つなら、その証拠は、検査と監査を通り
+/-- 題名: 前提の集合について証人か矛盾の証明を持つと数えられる証拠は、検査を通った証明で、その集合は明示された前提の範囲内にある
+
+**証拠が前提の集合 `S` について「確認済み」か「矛盾」を持つなら、その証拠は、検査と監査を通り
 明示された前提だけを使う証明であり、`S` の前提はどれも、その命題に明示された前提である。** 数え
 られる前提の集合は、明示された前提の範囲内のものだけである。
 
@@ -1520,7 +1550,9 @@ theorem carriesSat_within (c : Checkers) (r : Request) (p : PropSpec) (e : Proof
     rw [ha] at hmem
     exact withinStated_sub hw a hmem
 
-/-- **数えられる充足可能性の証人と矛盾の証明は、今回生成した証明目標についての証拠に添えられた
+/-- 題名: 数えられる充足可能性の証人と矛盾の証明は、今回生成した証明目標についての証明に添えられたものだけである
+
+**数えられる充足可能性の証人と矛盾の証明は、今回生成した証明目標についての証拠に添えられた
 ものだけである。** 証拠が前提の集合 `S` について「確認済み」か「矛盾」を持つなら、その証拠は
 証明であり、申告した証明目標は、現在の仕様と検証中の実装の版から今回生成した証明目標そのもので
 ある。したがって、申告した証明目標の実装の版は検証中の実装の版であり、意味論のダイジェストも
@@ -1549,7 +1581,9 @@ theorem carriesSat_current_goal (c : Checkers) (r : Request) (p : PropSpec) (e :
   obtain ⟨prf, used, ha, hg, _, _, _⟩ := (checkedProof_iff c _ _ p e).1 hcp
   exact ⟨prf, used, ha, hg, by rw [hg]; rfl, by rw [hg]; rfl, by rw [hg]; rfl, by rw [hg]; rfl⟩
 
-/-- **仕様に無い前提を使う証明は、どの前提の集合についても、充足可能性の証人も矛盾の証明も持た
+/-- 題名: 仕様に無い前提を使う証明は、どの前提の集合についても、充足可能性の証人も矛盾の証明も持つと数えられない
+
+**仕様に無い前提を使う証明は、どの前提の集合についても、充足可能性の証人も矛盾の証明も持た
 ない。** その証明に添えられた証人や矛盾の証明が検査器に有効と判定されていても、数えない。添え
 られたものが、証明の使った集合（仕様に無い前提を含む）についてのものでも、命題に明示された集合に
 ついてのものでも同じである。
@@ -1700,7 +1734,9 @@ theorem carriesSat_own_set {c : Checkers} {r : Request} {p : PropSpec} {e : Proo
   · exact ⟨_, by simp, hs, Or.inl ⟨sameAssumptions_refl _, hx⟩⟩
   · exact ⟨_, by simp, hs, Or.inr ⟨sameAssumptions_refl _, hx⟩⟩
 
-/-- **`W` に含まれる集合の矛盾の証明が依頼の証拠のどこかで有効と判定されているのは、`W` に
+/-- 題名: 集合に含まれる集合の矛盾の証明が依頼で有効と判定されているのは、そのような集合のどれかについて矛盾の証明が有効なとき、かつそのときに限る
+
+**`W` に含まれる集合の矛盾の証明が依頼の証拠のどこかで有効と判定されているのは、`W` に
 （集合として）含まれるある前提の集合について、矛盾の証明が有効と判定されているとき、かつその
 ときに限る。**
 
@@ -1720,7 +1756,9 @@ theorem hasSubContradiction_iff (c : Checkers) (r : Request) (W : AssumptionSet)
     exact ⟨q, hq, ⟨e, he, hk, T, hT,
       subAssumptions_trans ((sameAssumptions_iff_sub T C).1 hTC).1 hsub, hcT⟩, hpre⟩
 
-/-- **`C` を含む集合の充足可能性の証人が依頼の証拠のどこかで有効と判定されているのは、`C` を
+/-- 題名: 集合を含む集合の証人が依頼で有効と判定されているのは、そのような集合のどれかについて証人が有効なとき、かつそのときに限る
+
+**`C` を含む集合の充足可能性の証人が依頼の証拠のどこかで有効と判定されているのは、`C` を
 （集合として）含むある前提の集合について、証人が有効と判定されているとき、かつそのときに限る。**
 
 変数:
@@ -1779,7 +1817,9 @@ def SatConflict (c : Checkers) (r : Request) : Prop :=
   ∃ W C, subAssumptions C W = true ∧
     HasSatClaim c r W .witnessed ∧ HasSatClaim c r C .contradictory
 
-/-- 変数:
+/-- 題名: ある集合の充足可能性の証人と、その部分集合の矛盾の証明の両方を有効と答える検査器は、健全でない
+
+変数:
 * `E` — 信頼される翻訳。例: 前提の識別子を条件に対応づける翻訳
 * `c` — 検査器の一式。例: 製品に組み込まれた検査器
 * `W` — 証人が有効と判定された前提の集合。例: A1・A2
@@ -1800,7 +1840,9 @@ theorem sat_answers_unsound (E : Elab) (c : Checkers) {W C : AssumptionSet}
     ((satDenote_congr E hT').2 (satDenote_mono E hsub
       ((satDenote_congr E hT).1 (hc.satWitness _ _ hd))))
 
-/-- **ある前提の集合の充足可能性の証人と、その集合に含まれる集合（同じ集合を含む）の矛盾の証明の
+/-- 題名: 前提の集合の充足可能性の証人と、その部分集合の矛盾の証明が両方有効なら、検査器は健全でない
+
+**ある前提の集合の充足可能性の証人と、その集合に含まれる集合（同じ集合を含む）の矛盾の証明の
 両方が有効と判定されたなら、検査器の一式は、どの翻訳に対しても健全ではない。** 前提をすべて
 満たす入力は、その一部の前提もすべて満たす。前提をすべて満たす入力が在ることと無いことは、前提の
 並び順や重複にも依らない。前提の識別は、証人の側でも矛盾の証明の側でも、同じ翻訳の同じ要件
@@ -1863,7 +1905,9 @@ instance (c : Checkers) (r : Request) (p : PropSpec) : Decidable (HasSatConflict
         (CarriesSat c r p e S .contradictory ∧ HasSuperWitness c r S)) ∧
       propositionPrecheck c r p = none))
 
-/-- **命題の証拠が、ある前提の集合についての有効な証人を持ち、その集合に含まれる集合の矛盾の
+/-- 題名: 命題の証拠が、ある集合の有効な証人とその部分集合の有効な矛盾の証明の組（またはその逆の組）の一方を持てば、その命題は食い違いに加わる
+
+**命題の証拠が、ある前提の集合についての有効な証人を持ち、その集合に含まれる集合の矛盾の
 証明が依頼の証拠のどこかで有効と判定されているなら、または、有効な矛盾の証明を持ち、その集合を
 含む集合の証人がどこかで有効と判定されているなら、その命題の証拠は食い違いに加わっている。**
 含まれる集合・含む集合には、同じ集合を含む。
@@ -1892,7 +1936,9 @@ theorem hasSatConflict_intro (c : Checkers) (r : Request) (p : PropSpec)
     exact ⟨⟨e, he, hk, T, hT, Or.inr ⟨hcT, (hasSuperWitness_iff c r T).2
       ⟨W, subAssumptions_trans ((sameAssumptions_iff_sub T S).1 hTS).1 hsub, hcl⟩⟩⟩, hpre⟩
 
-/-- **依頼の全体に前提の充足可能性についての食い違いがあるのは、仕様のある命題の証拠がその食い違いに
+/-- 題名: 依頼に前提の充足可能性の食い違いがあるのは、仕様のある命題の証拠がそれに加わっているとき、かつそのときに限る
+
+**依頼の全体に前提の充足可能性についての食い違いがあるのは、仕様のある命題の証拠がその食い違いに
 加わっているとき、かつそのときに限る。** 証人を持つ証拠の命題と、矛盾の証明を持つ証拠の命題の
 どちらにも成り立つ。
 
@@ -1912,7 +1958,9 @@ theorem satConflict_iff (c : Checkers) (r : Request) :
     · obtain ⟨W, hsub, hw⟩ := (hasSuperWitness_iff c r S).1 hcl
       exact ⟨W, S, hsub, hw, ⟨p, hp, ⟨e, he, hk, hc⟩, hpre⟩⟩
 
-/-- **証拠が食い違いに加わっている命題があるなら、検査器の一式は、どの翻訳に対しても健全ではない。**
+/-- 題名: 証拠が前提の充足可能性の食い違いに加わっている命題があれば、検査器は健全でない
+
+**証拠が食い違いに加わっている命題があるなら、検査器の一式は、どの翻訳に対しても健全ではない。**
 
 変数:
 * `E` — 信頼される翻訳。例: 前提の識別子を条件に対応づける翻訳
@@ -1930,7 +1978,9 @@ theorem hasSatConflict_unsound (E : Elab) (c : Checkers) (r : Request) (p : Prop
     exact sat_answers_unsound E c hsub ((carriesSat_checked c r q e' W).1 hw)
       ((carriesSat_checked c r p e S).2 hr)
 
-/-- **判定「証明済み」の証拠がある命題は、その命題に明示された前提の集合か、その部分集合の矛盾の
+/-- 題名: 判定「証明済み」の証拠がある命題は、明示された前提の集合かその部分集合の矛盾の証明が有効なら、食い違いに加わる
+
+**判定「証明済み」の証拠がある命題は、その命題に明示された前提の集合か、その部分集合の矛盾の
 証明が依頼の証拠のどこかで有効と判定されていれば、食い違いに加わっている**（その命題の検査が
 形式化された意味論の中で行えるとき）。判定「証明済み」は、明示された前提の充足可能性の証人が
 有効と判定されたことを含むからである。矛盾の証明は、同じ命題の証拠に添えられていても、ほかの
@@ -1965,7 +2015,9 @@ def HasAnomaly (c : Checkers) (r : Request) (p : PropSpec) : Prop :=
 instance (c : Checkers) (r : Request) (p : PropSpec) : Decidable (HasAnomaly c r p) :=
   inferInstanceAs (Decidable (HasConflict c r p ∨ HasSatConflict c r p))
 
-/-- **技術的な異常は、検査器が健全でないことを意味する。** 証拠の矛盾でも、前提の充足可能性に
+/-- 題名: 技術的な異常のある命題があれば、検査器は健全でない
+
+**技術的な異常は、検査器が健全でないことを意味する。** 証拠の矛盾でも、前提の充足可能性に
 ついての食い違いでも、検査器の一式は、どの翻訳に対しても健全ではない。
 
 変数:
@@ -1977,7 +2029,9 @@ theorem hasAnomaly_unsound (E : Elab) (c : Checkers) (r : Request) (p : PropSpec
     (h : HasAnomaly c r p) : ¬ CheckersSound E c :=
   h.elim (hasConflict_unsound E c r p) (hasSatConflict_unsound E c r p)
 
-/-- **異常は、その命題の検査が形式化された意味論の中で行えるときにだけある。** 実装の版が検査
+/-- 題名: 技術的な異常のある命題は、その検査を形式化された意味論の中で行える命題である
+
+**異常は、その命題の検査が形式化された意味論の中で行えるときにだけある。** 実装の版が検査
 済みで対応範囲内になく、または命題の文が対象テーブルに合わなければ、どの証拠も有効と数えないので、
 異常も無い（対応範囲外の設定のもとでの証明と反例、証人と矛盾の証明は、対応範囲外として終わる）。
 
@@ -2072,7 +2126,9 @@ theorem obligations_no_satConflict (c : Checkers) (r : Request)
     exact ((h q hq).2 e he (by simpa using hk)).2 hv
   exact ⟨hns, fun p hp hc => hns ((satConflict_iff c r).2 ⟨p, hp, hc⟩)⟩
 
-/-- Sound and complete: the reference definition accepts exactly the valid requests.
+/-- 題名: 基準の定義 verify が真を返すのは、依頼が検証の成立の条件をすべて満たすとき、かつそのときに限る
+
+Sound and complete: the reference definition accepts exactly the valid requests.
 
 変数:
 * `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
@@ -2678,7 +2734,9 @@ theorem verify_assumptions_inputs_only (E : Elab) (c : Checkers) (hc : CheckersS
 
 /-! ### Rejection theorems (hold for every sound verification) -/
 
-/-- **命題が 1 つも無い仕様の検証は、成立しない。**
+/-- 題名: （判定が健全なら）命題が 1 つも無い仕様の検証は成立しない
+
+**命題が 1 つも無い仕様の検証は、成立しない。**
 
 変数:
 * `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
@@ -2734,7 +2792,9 @@ theorem unsupported_config_rejected (c : Checkers) (g : Request → Bool) (hg : 
     cases hat
   · exact h1 hsv
 
-/-- **対応していない SQL の方言または実行エンジンを指定した実装の検証は、成立しない。**
+/-- 題名: （判定が健全なら）対応していない方言か実行エンジンの実行設定を持つ実装の検証は成立しない
+
+**対応していない SQL の方言または実行エンジンを指定した実装の検証は、成立しない。**
 別の方言やエンジンの SQL を、対応済みのものとみなして処理することはない。
 
 変数:
@@ -2771,10 +2831,12 @@ theorem unmatched_evidence_rejected (c : Checkers) (g : Request → Bool) (hg : 
   obtain ⟨p, hpm, hk⟩ := (hg r hp).matched e he
   exact hno p hpm hk
 
+/-- 題名: （判定が健全なら）同じ要件 ID と種別の命題を 2 つ持つ仕様の検証は成立しない -/
 theorem duplicate_keys_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
     (r : Request) (hd : ¬ (r.spec.propositions.map PropSpec.key).Nodup) : g r ≠ true :=
   fun hp => hd (hg r hp).wellFormed.1
 
+/-- 題名: （判定が健全なら）ある命題に「反証」または「前提が矛盾」と判定された証拠があれば、その依頼の検証は成立しない -/
 theorem conflicting_evidence_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
     (r : Request) (p : PropSpec) (hp : p ∈ r.spec.propositions) (e : ProofEvidence)
     (he : e ∈ r.evidence) (hk : e.key = p.key)

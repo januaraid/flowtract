@@ -157,7 +157,9 @@ compares by membership in the same way); a proof goal, by contrast, is compared 
 例: 前提 A1・A2 の並びと、A2・A1・A2 の並びは同じ集合。A1 だけの並びと A1・A2 の並びは違う集合。 -/
 def sameAssumptions (a b : AssumptionSet) : Bool := withinStated a b && withinStated b a
 
-/-- **二つの前提の並びが集合として同じであるのは、どの前提の識別も、一方に現れることと他方に
+/-- 題名: 2 つの前提の並びが集合として同じであるのは、どの前提も一方に現れるとき他方にも現れるとき、かつそのときに限る
+
+**二つの前提の並びが集合として同じであるのは、どの前提の識別も、一方に現れることと他方に
 現れることが同じであるとき、かつそのときに限る。**
 
 変数:
@@ -194,7 +196,9 @@ not matter; equal sets are contained in each other.
 例: A1 だけの並びは、A2・A1 の並びに含まれる。A1・A3 の並びは、A1・A2 の並びに含まれない。 -/
 def subAssumptions (a b : AssumptionSet) : Bool := withinStated b a
 
-/-- **前提の並び `a` が集合として `b` に含まれるのは、`a` に現れる前提の識別がどれも `b` に
+/-- 題名: 前提の並びが集合として別の並びに含まれるのは、その並びのどの前提も別の並びに現れるとき、かつそのときに限る
+
+**前提の並び `a` が集合として `b` に含まれるのは、`a` に現れる前提の識別がどれも `b` に
 現れるとき、かつそのときに限る。**
 
 変数:
@@ -460,7 +464,9 @@ theorem classify_conditional_iff (o : Observation) :
   | counterexample v => cases v <;> simp [classify]
   | timeout | exhausted | unsupported | toolFailure => simp [classify]
 
-/-- 変数:
+/-- 題名: 証拠の分類が「反証」になるのは、確認できた反例であるとき、かつそのときに限る
+
+変数:
 * `o` — 証拠一件について検査器が確かめた事実。例: 「反例であり、確かに反例だと確認できた」という事実
 -/
 theorem classify_refuted_iff (o : Observation) :
@@ -542,13 +548,17 @@ still recorded. -/
 example : classify (.proof true true true .unchecked .witnessed) = .unknown ∧
     kernelChecked (.proof true true true .unchecked .witnessed) = true := by decide
 
-/-- A failed search is never a refutation. -/
+/-- 題名: 時間切れと探索の打ち切りは、判定「不明」に分類される
+
+A failed search is never a refutation. -/
 theorem search_failure_unknown : classify .timeout = .unknown ∧ classify .exhausted = .unknown :=
   ⟨rfl, rfl⟩
 
 example : classify (.counterexample false) = .error := rfl
 
-/-- A proof whose statement differs from the stated one, or whose kernel re-check or audit
+/-- 題名: 申告した目標が今回の目標と一致しない証明、またはカーネルの再検査か監査に通らない証明は、判定「エラー」に分類される
+
+A proof whose statement differs from the stated one, or whose kernel re-check or audit
 fails, is an error.
 
 変数:
@@ -660,7 +670,9 @@ def Verdict.reason : Verdict → Option NotProvedReason
   | .unsupported => some .unsupported
   | .error => some .error
 
-/-- **結果が「証明済み」になるのは、判定が「証明済み」のときだけである。** 条件付きの証明は
+/-- 題名: 判定から決まる結果が「証明済み」になるのは、判定が「証明済み」のとき、かつそのときに限る
+
+**結果が「証明済み」になるのは、判定が「証明済み」のときだけである。** 条件付きの証明は
 証明済みとして示されない。
 
 変数:
@@ -668,14 +680,18 @@ def Verdict.reason : Verdict → Option NotProvedReason
 theorem result_proved_iff (v : Verdict) : v.result = .proved ↔ v = .proved := by
   cases v <;> simp [Verdict.result]
 
-/-- **結果が「反例あり」になるのは、判定が「反証」のときだけである。**
+/-- 題名: 判定から決まる結果が「反例あり」になるのは、判定が「反証」のとき、かつそのときに限る
+
+**結果が「反例あり」になるのは、判定が「反証」のときだけである。**
 
 変数:
 * `v` — 証拠一件への内部の判定。例: 「エラー」 -/
 theorem result_refuted_iff (v : Verdict) : v.result = .refuted ↔ v = .refuted := by
   cases v <;> simp [Verdict.result]
 
-/-- **未証明の結果には必ず理由があり、理由があるのは未証明の結果だけである。**
+/-- 題名: 判定に未証明の理由が付くのは、結果が「未証明」のとき、かつそのときに限る
+
+**未証明の結果には必ず理由があり、理由があるのは未証明の結果だけである。**
 
 変数:
 * `v` — 証拠一件への内部の判定。例: 「不明」
@@ -683,7 +699,9 @@ theorem result_refuted_iff (v : Verdict) : v.result = .refuted ↔ v = .refuted 
 theorem reason_some_iff (v : Verdict) : (∃ x, v.reason = some x) ↔ v.result = .notProved := by
   cases v <;> simp [Verdict.result, Verdict.reason]
 
-/-- 証拠一件への判定から決まる理由は、「証拠なし」にも「証拠の食い違い」にも「入力が使えない」
+/-- 題名: 証拠 1 件の判定から決まる理由は、「証拠なし」「証拠の食い違い」「入力が使えない」のどれでもない
+
+証拠一件への判定から決まる理由は、「証拠なし」にも「証拠の食い違い」にも「入力が使えない」
 にもならない。
 
 変数:
@@ -693,7 +711,9 @@ theorem Verdict.reason_of_evidence (v : Verdict) :
       v.reason ≠ some .unusableInput := by
   cases v <;> simp [Verdict.reason]
 
-/-- **技術的な失敗、対応範囲外、時間切れ、探索の打ち切りは、証明済みにも反例ありにもならない。**
+/-- 題名: ツールの失敗・対応範囲外・時間切れ・探索の打ち切りという事実の分類は、結果が「未証明」になる
+
+**技術的な失敗、対応範囲外、時間切れ、探索の打ち切りは、証明済みにも反例ありにもならない。**
 結果は必ず「未証明」である。
 
 変数:
@@ -703,7 +723,9 @@ theorem failure_not_decisive (o : Observation)
     (classify o).result = .notProved := by
   rcases h with rfl | rfl | rfl | rfl <;> rfl
 
-/-- **確認できない反例は、反例ありとして示されない。** 反例として提出されたが確認できなかったという
+/-- 題名: 確認できなかった反例は「未証明」に分類され、反証にならない
+
+**確認できない反例は、反例ありとして示されない。** 反例として提出されたが確認できなかったという
 事実（`Observation.counterexample false`）の分類は、「未証明」である。 -/
 theorem unvalidated_counterexample_not_refuted :
     (classify (.counterexample false)).result = .notProved := rfl

@@ -508,7 +508,9 @@ theorem unstated_prestate_assumption_rejected :
 def specPre : SpecIdentity :=
   { spec₀ with specDigest := "r4", commonAssumptions := [("A1", "a1"), aPre] }
 
-/-- **The same proof is accepted once the assumption is stated**, and the report lists the
+/-- 題名: 例: 更新前の状態についての前提を明示すれば同じ証明が受理され、報告書はその前提を更新前の状態の前提として外部確認に挙げる
+
+**The same proof is accepted once the assumption is stated**, and the report lists the
 assumption: the result is "proved under its assumptions". The assumption declares
 `mart.sales`, the incremental target itself, so the report classifies it as an assumption
 about the state before the run; the proof that uses it holds only for runs whose earlier
@@ -535,7 +537,9 @@ theorem stated_prestate_assumption_listed :
     rep.assumptionsWith .unused = [("A2", "a2")] ∧
     rep.assumptionsWith .undetermined = [] := by decide
 
-/-- **For the incremental target the report says which runs the accepted proof speaks
+/-- 題名: 例: 増分更新の対象について、報告書は受理された証明が及ぶ実行の範囲を示す
+
+**For the incremental target the report says which runs the accepted proof speaks
 about.** The proof above uses an assumption about the state before the run and no
 assumption "the table does not exist": the row is reported as covering, of the runs from
 the absent table and of the runs on an existing table, those whose input satisfies that
@@ -553,7 +557,9 @@ theorem prestate_proof_coverage :
     rep'.obligations.map (·.coverage) = [some ⟨.nothing, .nothing⟩] ∧
     rep'.statementCoverage.map (fun x => (x.initial, x.update)) = [([], [])] := by decide
 
-/-- **Without an accepted proof, no assumption is reported as unused.** The same
+/-- 題名: 例: 受理された証明が無ければ、どの前提も未使用とは報告されず、使用は「確定していない」になる
+
+**Without an accepted proof, no assumption is reported as unused.** The same
 specification with a proof the kernel fixture does not accept: the proposition is not
 proved, and the use of every stated assumption is "not determined". -/
 theorem usage_undetermined_without_proof :

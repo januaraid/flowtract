@@ -160,7 +160,9 @@ theorem unread_spec_rejected (c : Checkers) (g : Request → Bool) (hg : VerifyS
   rw [hn] at this
   cases this
 
-/-- **An established verification covers every proposition of the specification given as
+/-- 題名: （判定が健全なら）成立した検証の仕様は入力から読んだ仕様そのもので、その命題のどれにも、食い違いの無い受理された証明がある
+
+**An established verification covers every proposition of the specification given as
 input.** The specification of the request is the one that was read, and every proposition
 of the read specification has, under the assumptions the read specification states for it,
 an accepted proof without conflicting evidence. A request can therefore not be established
@@ -186,7 +188,9 @@ theorem verify_covers_read_spec (c : Checkers) (g : Request → Bool) (hg : Veri
   subst heq
   exact ⟨rfl, hv.obligations⟩
 
-/-- A request that omits a proposition of the specification given as input is rejected.
+/-- 題名: （判定が健全なら）入力の仕様の命題を 1 つでも欠いた依頼の検証は成立しない
+
+A request that omits a proposition of the specification given as input is rejected.
 
 変数:
 * `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
@@ -199,7 +203,9 @@ theorem omitted_proposition_rejected (c : Checkers) (g : Request → Bool) (hg :
     (p : PropSpec) (hp : p ∈ s.propositions) (hno : p ∉ r.spec.propositions) : g r ≠ true :=
   spec_difference_rejected c g hg r s hs (fun h => hno (h ▸ hp))
 
-/-- A request that states other common assumptions than the specification given as input
+/-- 題名: （判定が健全なら）入力の仕様と違う共通の前提を述べる依頼の検証は成立しない
+
+A request that states other common assumptions than the specification given as input
 is rejected.
 
 変数:

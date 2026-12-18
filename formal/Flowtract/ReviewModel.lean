@@ -354,6 +354,7 @@ def refutations (c : Checkers) (r : Request) : List Refutation :=
   r.spec.propositions.flatMap fun p =>
     if HasAnomaly c r p then [] else r.evidence.filterMap (refutationOf c r p)
 
+/-- 題名: 要件の判定が反証なら、その命題の検査は形式化された意味論の中で行え、証拠の判定も反証である -/
 theorem requirementVerdict_refuted {c : Checkers} {r : Request} {p : PropSpec}
     {e : ProofEvidence} (h : requirementVerdict c r p e = .refuted) :
     propositionPrecheck c r p = none ∧
@@ -361,7 +362,9 @@ theorem requirementVerdict_refuted {c : Checkers} {r : Request} {p : PropSpec}
   obtain ⟨hg, heq⟩ := requirementVerdict_decisive c r p e (Or.inr h)
   exact ⟨hg, heq ▸ h⟩
 
-/-- A counterexample is shown only if the checkers validated it and the proposition has no
+/-- 題名: （検査器が健全なら）表示される反例は依頼の命題のもので、検証した版の形式意味論のもとで、その証明目標は成り立たない
+
+A counterexample is shown only if the checkers validated it and the proposition has no
 technical anomaly (no accepted proof of the same proposition; no evidence of the
 proposition that takes part in an accepted witness together with an accepted contradiction
 of the same assumption set): the generated goal for
@@ -404,7 +407,9 @@ theorem refutation_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c) (r :
     · cases hx
   · cases hx
 
-/-- Every validated counterexample of a proposition without a technical anomaly
+/-- 題名: 技術的な異常の無い命題について反証と判定された証拠があれば、その命題の反例が表示される
+
+Every validated counterexample of a proposition without a technical anomaly
 (`HasAnomaly`) is shown. For a proposition with one, the counterexamples are among the
 attempts of its row, and for a conflict of proof and counterexample also in the conflict
 diagnostics of the report (`Flowtract.conflict_reported`).
@@ -429,7 +434,9 @@ theorem refutation_complete (c : Checkers) (r : Request) (p : PropSpec)
   refine ⟨e, he, ?_⟩
   simp [refutationOf, hw, hk, hv]
 
-/-- **Every counterexample shown is a counterexample of the formal model**, never shown as
+/-- 題名: 表示されるどの反例も、範囲が「形式モデル上」と記される
+
+**Every counterexample shown is a counterexample of the formal model**, never shown as
 realizable in the real environment.
 
 変数:

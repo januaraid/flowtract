@@ -234,7 +234,9 @@ theorem exists_nodup_names : ∀ l : List String, ∃ names : List String,
     · exact ⟨a :: names, List.nodup_cons.2 ⟨fun h => ha ((hm a).1 h), hnd⟩, fun n => by
         simp [hm n]⟩
 
-/-- **The content of the declared input tables of every admissible database can be written as
+/-- 題名: 証明目標が対象にする入力の、宣言された入力テーブルの内容は、反例のデータとして書ける
+
+**The content of the declared input tables of every admissible database can be written as
 the data of a candidate.** Let `db` be an input a goal speaks about (`Admissible m as db`),
 and let every listed assumption be about declared input tables only. Then there are data —
 the declared input tables, each once, with their content in `db` — whose database is
@@ -295,7 +297,9 @@ theorem admissible_data {m : Model} {as : List AssumptionDef} {db : Database}
 
 /-! ## A counterexample refutes the goal -/
 
-/-- **A counterexample to a postcondition proposition refutes its goal.** If `postRefutes`
+/-- 題名: 事後条件の命題への反例があれば、その命題の証明目標は成り立たない
+
+**A counterexample to a postcondition proposition refutes its goal.** If `postRefutes`
 holds for some data, the postcondition goal of the same model, statement and assumptions
 is false: an admissible input and a permitted successful run exist whose table does not
 satisfy the statement.
@@ -317,7 +321,9 @@ theorem postRefutes_not_goal {m : Model} {rd : ReqDef} {as : List AssumptionDef}
   rw [ht] at hrun
   exact hviol (hg ctx cx.db t hadm hrun)
 
-/-- **A counterexample to normal execution refutes the goal of normal execution.**
+/-- 題名: 正常実行への反例があれば、正常実行の証明目標は成り立たない
+
+**A counterexample to normal execution refutes the goal of normal execution.**
 
 **正常実行への反例があれば、正常実行の証明目標は成り立たない。** 同じモデル・同じ前提について
 `runRefutes` が成り立つデータがあれば、`runGoal` は偽である: 対象にする入力の 1 つで、モデルが成功で
@@ -334,7 +340,9 @@ theorem runRefutes_not_goal {m : Model} {as : List AssumptionDef} {cx : Countere
   obtain ⟨t, ht⟩ := (hg ctx cx.db hadm).2 _ hrun
   exact hne t ht
 
-/-- **A counterexample to normal execution refutes every success goal** of the same model
+/-- 題名: 正常実行への反例があれば、同じモデル・同じ前提の成功の保証の証明目標は、文が何であっても成り立たない
+
+**A counterexample to normal execution refutes every success goal** of the same model
 and assumptions, whatever the statement.
 
 **正常実行への反例があれば、同じモデル・同じ前提の成功の保証の証明目標は、文が何であっても成り立た
@@ -449,7 +457,9 @@ def Counterexample.toTree (cx : Counterexample) : Tree :=
   .node [Tree.ofList namedRowsTree cx.inputs, outcomeTree cx.outcome, .str cx.note,
     Tree.ofOption causeTree cx.cause]
 
-/-- **The tree determines the data.**
+/-- 題名: 木が同じ 2 つの反例のデータは、同じデータである
+
+**The tree determines the data.**
 
 **木が同じ 2 つの反例のデータは、同じデータである。** したがって、報告に書くデータ（プログラムが
 読み取った値）は、カーネルが定理を受理したデータそのものである。
@@ -514,7 +524,9 @@ theorem certRunRefutes_intro (M : Model) (T : Tree) (as : List AssumptionDef)
   rw [Model.toTree_injective (hm.trans h.symm), Counterexample.toTree_injective (hcx.trans hc.symm)]
   exact hp
 
-/-- **The certified refutation for the trees of a model and of data is the refutation for
+/-- 題名: モデルの木とデータの木で述べた事後条件への反例は、そのモデルとそのデータについての反例と同じである
+
+**The certified refutation for the trees of a model and of data is the refutation for
 that model and that data.**
 
 **モデルの木とデータの木で述べた反例は、そのモデルとそのデータについての反例と同じである。**
@@ -528,6 +540,7 @@ theorem certPostRefutes_iff (m : Model) (rd : ReqDef) (as : List AssumptionDef)
     (cx : Counterexample) : certPostRefutes m.toTree rd as cx.toTree ↔ postRefutes m rd as cx :=
   ⟨fun h => h m rfl cx rfl, certPostRefutes_intro m _ rd as cx _ rfl rfl⟩
 
+/-- 題名: モデルの木とデータの木で述べた正常実行への反例は、そのモデルとそのデータについての反例と同じである -/
 theorem certRunRefutes_iff (m : Model) (as : List AssumptionDef) (cx : Counterexample) :
     certRunRefutes m.toTree as cx.toTree ↔ runRefutes m as cx :=
   ⟨fun h => h m rfl cx rfl, certRunRefutes_intro m _ as cx _ rfl rfl⟩
@@ -687,7 +700,9 @@ then the table of the target). `none`: not computed here.
 def Model.run (c : Ctx) (m : Model) (db : Database) : Option (Outcome Table) :=
   (tablesOf m.nodes).bind fun ns => (runPrograms c ns db).map (output m.target)
 
-/-- **The computed outcome of a model is an outcome the model permits.**
+/-- 題名: モデルについて計算した結果は、そのモデルが許す結果である
+
+**The computed outcome of a model is an outcome the model permits.**
 
 **モデルについて計算した結果は、そのモデルが許す結果である。**
 
@@ -723,7 +738,9 @@ theorem runDag_append {α : Type} {sem : String → α → Semantics Database Ta
     cases h₁ with
     | step hs hr => exact .step hs (runDag_append hr h₂)
 
-/-- **A stated cause that holds is a reason why the model permits a failure.** Whether the
+/-- 題名: 述べた原因がモデルの上で成り立つなら、モデルはその入力に対して失敗を許す
+
+**A stated cause that holds is a reason why the model permits a failure.** Whether the
 filter of the query keeps the row or not (`Flowtract.Sql.Query.RowErr`).
 
 **述べた原因がモデルの上で成り立つなら、モデルは、その入力に対して失敗を許す。** WHERE の条件がその行を
@@ -743,7 +760,9 @@ theorem Counterexample.caused_fails {m : Model} {cx : Counterexample} {c : Cause
   exact (srcSem_failure hof db).2
     ⟨c.error, Or.inr ⟨rows, hrows, c.row, hr, Query.rowErr_of_partErr herr⟩⟩
 
-/-- **The error of the stated call is a permitted result of the whole expression of the
+/-- 題名: 述べた呼び出しのエラーは、その箇所の式全体に許される結果である
+
+**The error of the stated call is a permitted result of the whole expression of the
 part.** If the stated cause holds in the model and states a call, the expression `x` of the
 stated part contains a call of the stated function that gives the stated error on the stated
 argument values, and — because every function of the core registry hands an error of an
@@ -873,6 +892,7 @@ def Counterexample.causeChecks (m : Model) (cx : Counterexample) : Bool :=
       | some ns => causeAt cxCtx c ns cx.db
       | none => false
 
+/-- 題名: 原因の計算による判定が真なら、述べた原因はモデルの上で成り立つ -/
 theorem Counterexample.causeChecks_sound {m : Model} {cx : Counterexample}
     (h : cx.causeChecks m = true) : cx.CauseHolds m := by
   intro c hc
@@ -928,6 +948,7 @@ def Counterexample.fails (m : Model) (cx : Counterexample) : Bool :=
     (cx.inputs.all fun x => (m.inputs.map (·.table)).contains x.1) &&
     cx.conforms m && decide (cx.outcome = .failure) && cx.cause.isSome && cx.causeChecks m
 
+/-- 題名: 失敗の計算による判定が真なら、データは前提なしで反例の入力の条件を満たし、提示した結果は失敗である -/
 theorem Counterexample.fails_sound {m : Model} {cx : Counterexample} (h : cx.fails m = true) :
     cx.Presents m [] ∧ cx.outcome = .failure := by
   simp only [Counterexample.fails, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
@@ -939,7 +960,9 @@ theorem Counterexample.fails_sound {m : Model} {cx : Counterexample} (h : cx.fai
   exact ⟨⟨⟨hnd, fun x hx => hin x hx⟩,
     ⟨Counterexample.conforms_sound hconf, by simp⟩, ⟨ctx, hout ▸ hfail⟩, hholds⟩, hout⟩
 
-/-- **The computed check from its parts.** Each part can be given to the kernel by
+/-- 題名: 計算による判定は、名前・宣言・スキーマ・計算した結果・原因の部分ごとの判定から組み立てられる
+
+**The computed check from its parts.** Each part can be given to the kernel by
 itself (`by decide`), so that an author sees which part of a candidate does not hold: the
 names, the declared tables, the schemas, or the computed run.
 
@@ -1005,7 +1028,9 @@ theorem Counterexample.db_single (n : String) (t : Table) (o : Outcome Table) (n
     ({ inputs := [(n, t)], outcome := o, note := note } : Counterexample).db n = some t := by
   simp [Counterexample.db, List.find?]
 
-/-- **From the computed check to a counterexample to a postcondition proposition.** If
+/-- 題名: 計算による判定が真で、前提が成り立ち、提示した成功の出力が文を満たさないなら、事後条件の命題への反例である
+
+**From the computed check to a counterexample to a postcondition proposition.** If
 `cx.runs m` is true (the kernel computes it: `by decide`), every listed assumption holds on
 the input of the data, the presented outcome is a success with the table `t`, and `t` does
 not satisfy the statement, then `cx` is a counterexample.
@@ -1026,7 +1051,9 @@ theorem postRefutes_of_runs {m : Model} {rd : ReqDef} {as : List AssumptionDef}
   have hp := Counterexample.runs_sound h
   ⟨⟨hp.1, ⟨hp.2.1.1, has⟩, hp.2.2⟩, t, hout, hviol⟩
 
-/-- **From the computed check to a counterexample to normal execution.** If `cx.runs m` is
+/-- 題名: 計算による判定が真で、前提が成り立ち、提示した結果が失敗なら、正常実行への反例である
+
+**From the computed check to a counterexample to normal execution.** If `cx.runs m` is
 true, every listed assumption holds on the input of the data, and the presented outcome is
 a failure, then `cx` is a counterexample to normal execution.
 
@@ -1043,7 +1070,9 @@ theorem runRefutes_of_runs {m : Model} {as : List AssumptionDef} {cx : Counterex
   have hp := Counterexample.runs_sound h
   ⟨⟨hp.1, ⟨hp.2.1.1, has⟩, hp.2.2⟩, fun t ht => by rw [hout] at ht; cases ht⟩
 
-/-- **From the computed stated cause to a counterexample to normal execution.** If
+/-- 題名: 原因を述べた失敗の計算による判定が真で、前提がデータの入力で成り立つなら、正常実行への反例である
+
+**From the computed stated cause to a counterexample to normal execution.** If
 `cx.fails m` is true (the kernel computes it: `by decide`) and every listed assumption holds
 on the input of the data, then `cx` is a counterexample to normal execution — and the cause
 its data state is part of what was shown (`runRefutes_cause`). This covers a failure on a
@@ -1064,7 +1093,9 @@ theorem runRefutes_of_cause {m : Model} {as : List AssumptionDef} {cx : Countere
   have hp := Counterexample.fails_sound h
   ⟨⟨hp.1.1, ⟨hp.1.2.1.1, has⟩, hp.1.2.2⟩, fun t ht => by rw [hp.2] at ht; cases ht⟩
 
-/-- **A confirmed counterexample confirms the cause its data state.** If the refutation holds
+/-- 題名: 正常実行への反例のデータが原因を述べていれば、結果は失敗で、その原因がモデルの上で成り立つ
+
+**A confirmed counterexample confirms the cause its data state.** If the refutation holds
 for data that state a cause, the presented outcome is a failure and the stated cause holds
 in the model: the node, the part of its query, the row, the kind of the error and, if
 stated, the function call and its argument values. Nothing is said about other causes.
@@ -1080,7 +1111,9 @@ theorem runRefutes_cause {m : Model} {as : List AssumptionDef} {cx : Counterexam
     (h : runRefutes m as cx) (hc : cx.cause = some c) : cx.outcome = .failure ∧ cx.Caused m c :=
   h.1.2.2.2 c hc
 
-/-- **A counterexample to a postcondition proposition states no cause of a failure**: its
+/-- 題名: 事後条件の命題への反例のデータは、失敗の原因を述べない
+
+**A counterexample to a postcondition proposition states no cause of a failure**: its
 presented outcome is a success.
 
 **事後条件の命題への反例のデータは、失敗の原因を述べていない**（提示した結果が成功だから）。 -/
@@ -1094,7 +1127,9 @@ theorem postRefutes_no_cause {m : Model} {rd : ReqDef} {as : List AssumptionDef}
     rw [ht] at this
     cases this
 
-/-- **A failure of the select list on a row of the source is a counterexample to normal
+/-- 題名: テーブル 1 つのモデルで、SELECT の式が参照元のある行でエラーになるなら、WHERE がその行を残すかどうかに関わらず、正常実行への反例である
+
+**A failure of the select list on a row of the source is a counterexample to normal
 execution, whether or not the filter keeps the row.** For a model of one table node whose
 query has no ORDER BY and no LIMIT: if the evaluator computes an error for an expression of
 the select list on a row of the source table of the data, the failing run is permitted by
@@ -1175,13 +1210,17 @@ def largestX : Counterexample :=
   { inputs := [("t", [[Value.int 9223372036854775807]])]
     outcome := .failure }
 
-/-- **The evaluator computes a success with no row**: the filter `x < 100` drops the row.
+/-- 題名: 例: WHERE が行を落とす入力について、評価器は行の無い成功を計算する
+
+**The evaluator computes a success with no row**: the filter `x < 100` drops the row.
 
 **評価器は、この入力について、行の無いテーブルを返す成功を計算する**（WHERE `x < 100` が、その行を
 落とす）。 -/
 theorem guarded_run : guardedModel.run cxCtx largestX.db = some (.success []) := by decide
 
-/-- **The model permits a failure on the same input**: `x + 1` overflows on the row, and
+/-- 題名: 例: 同じ入力について、モデルは失敗も許し、そのデータは正常実行への反例である
+
+**The model permits a failure on the same input**: `x + 1` overflows on the row, and
 `Query.RowErr` does not ask whether the filter keeps the row. So the data are a
 counterexample to normal execution of the model, by a proof written by hand — the computed
 check `Counterexample.runs` is false for them.
@@ -1205,7 +1244,9 @@ def largestXCause : Counterexample :=
       { node := "out", part := .select 0, row := [Value.int 9223372036854775807], error := .overflow
         call := some (⟨"$add", false⟩, [Value.int 9223372036854775807, Value.int 1]) } }
 
-/-- **The same counterexample with its cause, by computation**: the stated cause is computed
+/-- 題名: 例: WHERE が落とす行の上の桁あふれを原因に述べた反例は、計算で示せる
+
+**The same counterexample with its cause, by computation**: the stated cause is computed
 to hold, although the filter drops the row.
 
 **原因を述べた同じ反例は、計算で示せる**（WHERE がその行を落とすにもかかわらず、述べた原因は成り立つと

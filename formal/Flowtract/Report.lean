@@ -264,7 +264,9 @@ def ExitClass.code : ExitClass → Nat
   | .unsupported => 4
   | .failure => 5
 
-/-- **終了コードが違えば終了の大分類も違い、大分類が違えば終了コードも違う。** 六つの分類は
+/-- 題名: 終了の大分類が違えば終了コードも違い、その逆も成り立つ
+
+**終了コードが違えば終了の大分類も違い、大分類が違えば終了コードも違う。** 六つの分類は
 終了コードで互いに見分けられる。
 
 変数:
@@ -353,7 +355,9 @@ theorem exitClass_notEstablished_split {α : Type} (cls : α → ExitClass)
         simpa using this
       simp [hpa]
 
-/-- When exactly one condition of the list has the class `x` (which is not "success"), the
+/-- 題名: 条件の並びである大分類を持つ条件がちょうど 1 つなら、大分類がそれになるのは、前の条件がすべて成り立ちその条件が成り立たないとき、かつそのときに限る
+
+When exactly one condition of the list has the class `x` (which is not "success"), the
 class is `x` exactly when every condition before it holds and it fails.
 
 変数:
@@ -418,7 +422,9 @@ def attemptsOf (r : Request) (p : PropSpec) : List ProofEvidence :=
 def evidenceConsistentOk (c : Checkers) (r : Request) : Bool :=
   r.spec.propositions.all fun p => !decide (HasAnomaly c r p)
 
-/-- 変数:
+/-- 題名: 証拠の整合の検査が真になるのは、仕様のどの命題にも技術的な異常が無いとき、かつそのときに限る
+
+変数:
 * `c` — 信頼する検査器一式。例: 製品に組み込まれた検査器
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `p` — 仕様の命題の任意の一つ。例: 要件 REQ-SALES-01 の事後条件 -/
@@ -426,7 +432,9 @@ theorem evidenceConsistentOk_iff (c : Checkers) (r : Request) :
     evidenceConsistentOk c r = true ↔ ∀ p ∈ r.spec.propositions, ¬ HasAnomaly c r p := by
   simp [evidenceConsistentOk]
 
-/-- 変数:
+/-- 題名: 証拠の整合の検査が偽になるのは、仕様のある命題に技術的な異常があるとき、かつそのときに限る
+
+変数:
 * `c` — 信頼する検査器一式。例: 製品に組み込まれた検査器
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `p` — 仕様の命題のうち、技術的な異常のあるもの。例: 証明と反例の両方が検査を通った、要件 REQ-SALES-01 の事後条件 -/
@@ -435,7 +443,9 @@ theorem evidenceConsistentOk_false_iff (c : Checkers) (r : Request) :
   rw [← Bool.not_eq_true, evidenceConsistentOk_iff]
   simp only [Classical.not_forall, Classical.not_not, exists_prop]
 
-/-- **The condition about the proofs implies the consistency of the evidence**: where
+/-- 題名: 証明についての条件が成り立つなら、証拠の整合の条件も成り立つ
+
+**The condition about the proofs implies the consistency of the evidence**: where
 every proposition has an accepted proof, no accepted counterexample and no accepted
 contradiction of assumptions, no proposition has an anomaly. The consistency is therefore
 not a further condition of the verification; it is the part of the condition about the
@@ -538,7 +548,9 @@ def verifyConditions (c : Checkers) (r : Request) : List (VerifyCondition × Boo
    (.nonempty, !r.spec.propositions.isEmpty),
    (.obligations, obligationsOk c r)]
 
-/-- The verification is established exactly when every listed condition holds. The
+/-- 題名: 検証が成立するのは、並べた成立の条件がすべて成り立つとき、かつそのときに限る
+
+The verification is established exactly when every listed condition holds. The
 condition `evidenceConsistent` is implied by `obligations`
 (`obligationsOk_evidenceConsistent`), so listing it — first — changes nothing about when
 the verification is established.
@@ -650,7 +662,9 @@ def attemptRow (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence) :
   ⟨requirementVerdict c r p e, kernelChecked o, o, e.binding,
     e.binding == genBinding r.spec r.impl, e.artifact⟩
 
-/-- The acceptance condition of the verification for one proposition, in terms of the
+/-- 題名: 命題についての成立の条件は、判定「証明済み」の証拠があり、「反証」と「前提が矛盾」の証拠が無いことと同じである
+
+The acceptance condition of the verification for one proposition, in terms of the
 verdicts present: a proof, no validated counterexample, no contradiction of assumptions.
 
 変数:
@@ -771,7 +785,9 @@ theorem rowResult_refuted_precheck (c : Checkers) (r : Request) (p : PropSpec) :
       simp [hA, hp, hr, hi, hcp, hsc, he]
     all_goals exact absurd (hpc hp) hcp
 
-/-- **「反例あり」と報告された命題には、判定「証明済み」の証拠は無い。** 検査と監査を通り明示
+/-- 題名: 結果が「反例あり」の命題には、判定「証明済み」の証拠が無い
+
+**「反例あり」と報告された命題には、判定「証明済み」の証拠は無い。** 検査と監査を通り明示
 された前提だけを使う証明が無いという条件は、判定「証明済み」の証拠が無いという条件を含む。
 
 変数:
@@ -782,7 +798,9 @@ theorem rowResult_refuted_not_proved (c : Checkers) (r : Request) (p : PropSpec)
     (h : rowResult c r p = .refuted) : ¬ HasVerdict c r p .proved :=
   fun hp => ((rowResult_refuted_precheck c r p).1 h).2.2.1 (hasVerdict_proved_checkedProof c r p hp)
 
-/-- **「証明済み」と報告されるのは、その命題の検査が形式化された意味論の中で行われ、検査を
+/-- 題名: 命題の結果が「証明済み」になるのは、検査が形式化された意味論の中で行え、検査を通った証明があり、食い違う証拠が無いとき、かつそのときに限る
+
+**「証明済み」と報告されるのは、その命題の検査が形式化された意味論の中で行われ、検査を
 通った証明があり、食い違う証拠が無いとき、かつそのときに限る。** 形式化された意味論の中で
 行われるとは、実装の版が検査済みで実行設定が対応範囲内にあり、依存閉包の全体が翻訳でき、命題の
 文が対象テーブルとその列の型に合うことである。食い違う証拠が無いとは、その命題に確認済みの反例も
@@ -808,7 +826,9 @@ theorem rowResult_proved_iff (c : Checkers) (r : Request) (p : PropSpec) :
   · rintro ⟨h1, h2, h3, ⟨h4, h5, h6⟩, h7⟩
     exact ⟨⟨h1, h2, h3⟩, h4, h5, h6, h7⟩
 
-/-- **「反例あり」と報告されるのは、その命題の検査が形式化された意味論の中で行われ、確認済みの
+/-- 題名: 命題の結果が「反例あり」になるのは、検査が形式化された意味論の中で行え、確認済みの反例があり、検査を通った証明も前提の食い違いも無いとき、かつそのときに限る
+
+**「反例あり」と報告されるのは、その命題の検査が形式化された意味論の中で行われ、確認済みの
 反例があり、検査と監査を通り明示された前提だけを使う証明が無いとき、かつそのときに限る。** 実装の
 版が検査済みでない、対応範囲外である、命題の文が定義されていない、といった場合に「反例あり」とは
 報告されない。充足可能性の証人の無い証明や、明示された前提の矛盾が示された証明であっても、検査と
@@ -829,7 +849,9 @@ theorem rowResult_refuted_iff (c : Checkers) (r : Request) (p : PropSpec) :
       HasVerdict c r p .refuted ∧ ¬ HasCheckedProof c r p ∧ ¬ HasSatConflict c r p := by
   rw [rowResult_refuted_precheck, propositionPrecheck_none_iff, and_assoc, and_assoc]
 
-/-- **「証明済み」と報告された命題は、検査した実装について証明されている。** 検査器が健全な
+/-- 題名: （検査器が健全なら）結果が「証明済み」の命題は、その証明目標が明示された前提のもとで成り立ち、前提は同時に成り立ちうる
+
+**「証明済み」と報告された命題は、検査した実装について証明されている。** 検査器が健全な
 とき: 実装の版は検査済みで実行設定が対応範囲内にあり、依存閉包は形式的な意味を持ち、命題の文は
 対象テーブルに合い、その命題について生成された証明目標は、明示された前提のもとで成り立ち、
 その前提は同時に成り立ちうる。
@@ -848,7 +870,9 @@ theorem rowResult_proved_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c
   obtain ⟨hver, hs, hty, ⟨⟨e, _, _, hv⟩, _⟩, _⟩ := (rowResult_proved_iff c r p).1 h
   exact ⟨hver, hs, hty, proved_semantics E c hc hv⟩
 
-/-- **「反例あり」と報告された命題は、形式モデルの上で成り立たない。** 検査器が健全なとき:
+/-- 題名: （検査器が健全なら）結果が「反例あり」の命題は、その証明目標が明示された前提のもとで成り立たない
+
+**「反例あり」と報告された命題は、形式モデルの上で成り立たない。** 検査器が健全なとき:
 実装の版は検査済みで実行設定が対応範囲内にあり、依存閉包は形式的な意味を持ち、命題の文は対象
 テーブルに合い、その命題について生成された証明目標は、明示された前提のもとで偽である。
 実データでの違反については何も言わない。
@@ -867,7 +891,9 @@ theorem rowResult_refuted_sound (E : Elab) (c : Checkers) (hc : CheckersSound E 
   obtain ⟨w, _, hw⟩ := observeWith_refuted hv
   exact ⟨hver, hs, hty, hc.counterexample _ _ hw⟩
 
-/-- **「反例あり」は、文の定義が無いことからは生じない。** 検査器が健全なとき: 「反例あり」と
+/-- 題名: （検査器が健全なら）結果が「反例あり」の命題は、文が定義され、検査した版の意味論のもとで要件そのものが成り立たない
+
+**「反例あり」は、文の定義が無いことからは生じない。** 検査器が健全なとき: 「反例あり」と
 報告された命題の文は要件ライブラリに定義されており、検査した実装の版は意味論を持ち、その
 意味論について要件そのもの（事後条件なら部分正当性、成功の保証なら必ず成功すること）が、明示
 された前提のもとで成り立たない。
@@ -889,7 +915,9 @@ theorem rowResult_refuted_real (E : Elab) (c : Checkers) (hc : CheckersSound E c
   obtain ⟨hpre, ⟨e, _, _, hv⟩, _⟩ := (rowResult_refuted_precheck c r p).1 h
   exact refuted_semantics E c hc hpre hv
 
-/-- **技術的な失敗、対応範囲外、時間切れ、探索の打ち切りだけからは、証明済みにも反例ありにも
+/-- 題名: 命題に出された証拠がどれもツールの失敗・対応範囲外・時間切れ・打ち切りなら（証拠が無い場合を含む）、結果は「未証明」である
+
+**技術的な失敗、対応範囲外、時間切れ、探索の打ち切りだけからは、証明済みにも反例ありにも
 ならない。** 命題に出された証拠がどれもそのいずれかなら（証拠が一件も無い場合を含む）、結果は
 「未証明」である。
 
@@ -925,7 +953,9 @@ theorem failure_row_notProved (c : Checkers) (r : Request) (p : PropSpec)
   | some x => rfl
   | none => by_cases he : (attemptsOf r p).isEmpty = true <;> simp [hna, hnp, hnr, he]
 
-/-- **検査が形式化された意味論の中で行えない命題は「未証明」で、理由はその行えない理由
+/-- 題名: 検査を形式化された意味論の中で行えない命題は「未証明」で、理由はその行えない理由だけである
+
+**検査が形式化された意味論の中で行えない命題は「未証明」で、理由はその行えない理由
 ただ一つである。** どんな証拠が出されていても、証明済みにも反例ありにもならない。
 
 変数:
@@ -938,7 +968,9 @@ theorem rowOutcome_prechecked (c : Checkers) (r : Request) (p : PropSpec) (x : N
     rowResult c r p = .notProved ∧ rowReasons c r p = [x] := by
   simp [rowResult, rowReasons, rowOutcome, h]
 
-/-- **実行環境か依存閉包が対応範囲外なら、どの命題も「未証明」で、理由は「対応範囲外」である。**
+/-- 題名: 実装の版の入力は使えるが、実行環境か依存閉包が対応範囲外なら、どの命題も「未証明」で、理由は「対応範囲外」だけである
+
+**実行環境か依存閉包が対応範囲外なら、どの命題も「未証明」で、理由は「対応範囲外」である。**
 実装の版の入力は使えるが、書込みが不可分でない、対応していない種別のノードがある、方言や
 エンジンが違う、依存閉包が翻訳できない（意味の定められていない更新方式の増分更新のノードが
 ある場合を含む）、のいずれかの場合である。どんな証拠が出されていても、証明済みにも
@@ -959,7 +991,9 @@ theorem rowOutcome_unsupported (c : Checkers) (r : Request) (p : PropSpec)
   · simp [hid, h]
   · cases environmentOk c r.impl.version r.closureOrder <;> simp [hid, h]
 
-/-- **実装の版の入力が使えないなら、どの命題も「未証明」で、理由は「入力が使えない」である。**
+/-- 題名: 実装の版の入力が使えないなら、どの命題も「未証明」で、理由は「入力が使えない」だけである
+
+**実装の版の入力が使えないなら、どの命題も「未証明」で、理由は「入力が使えない」である。**
 依存グラフや実行設定が読めない、依存閉包の記録がコンパイル済み成果物の依存グラフと一致しない、
 といった場合である。そのような実装について出された証明は、証明済みとして数えない。
 
@@ -972,7 +1006,9 @@ theorem rowOutcome_unusable (c : Checkers) (r : Request) (p : PropSpec)
     rowResult c r p = .notProved ∧ rowReasons c r p = [.unusableInput] :=
   rowOutcome_prechecked c r p _ (by simp [propositionPrecheck, hid])
 
-/-- **未証明の結果には必ず理由があり、理由があるのは未証明の結果だけである。**
+/-- 題名: 命題の行に理由が 1 つも無いのは、その結果が「未証明」でないとき、かつそのときに限る
+
+**未証明の結果には必ず理由があり、理由があるのは未証明の結果だけである。**
 
 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
@@ -1004,7 +1040,9 @@ theorem rowReasons_nil_iff (c : Checkers) (r : Request) (p : PropSpec) :
       · exact hp ⟨e, hev, hk', hv⟩
       · exact hr ⟨e, hev, hk', hv⟩
 
-/-- **「証拠なし」が理由に挙がるのは、その命題の検査が形式化された意味論の中で行え、その命題への
+/-- 題名: 理由「証拠なし」が挙がるのは、検査が形式化された意味論の中で行え、その命題への証拠が 1 件も無いとき、かつそのときに限る
+
+**「証拠なし」が理由に挙がるのは、その命題の検査が形式化された意味論の中で行え、その命題への
 証拠が一件も出されていないとき、かつそのときに限る。** 証明を試みて失敗した場合とは区別される。
 
 変数:
@@ -1040,7 +1078,9 @@ theorem rowReasons_noEvidence_iff (c : Checkers) (r : Request) (p : PropSpec) :
         simp [ha, hp, hr, hi, he, hall, hreason]
   | some x => rcases propositionPrecheck_some c r p x hg with rfl | rfl <;> simp
 
-/-- **「証拠の食い違い」が理由に挙がるのは、その命題に検証の仕組みの技術的な異常があるとき、
+/-- 題名: 理由「証拠の食い違い」が挙がるのは、その命題に技術的な異常があるとき、かつそのときに限る
+
+**「証拠の食い違い」が理由に挙がるのは、その命題に検証の仕組みの技術的な異常があるとき、
 かつそのときに限る。** 異常とは、検査と監査を通り明示された前提だけを使う証明と確認済みの反例の
 両方が出されていること（証拠の矛盾）、または、その命題の証拠が前提の充足可能性についての食い
 違いに加わっていること（有効な証人を持ち、その集合に含まれる集合の矛盾の証明も依頼の証拠の
@@ -1103,7 +1143,9 @@ def rowUsed (c : Checkers) (r : Request) (p : PropSpec) : AssumptionSet :=
       evidenceVerdict c r.spec r.impl.version p e == .proved && e.artifact.used.contains a
   else []
 
-/-- **受理された証明が使う前提の一覧にあるのは、結果が「証明済み」の命題について、判定が
+/-- 題名: 命題の「受理された証明が使う前提」にあるのは、結果が「証明済み」の命題で、判定「証明済み」の証明のどれかが使うと申告した前提である
+
+**受理された証明が使う前提の一覧にあるのは、結果が「証明済み」の命題について、判定が
 「証明済み」の証明のどれかが使う前提であり、それに限る。**
 
 変数:
@@ -1136,7 +1178,9 @@ theorem mem_rowUsed_iff (c : Checkers) (r : Request) (p : PropSpec) (a : String 
         by simp [ha, Artifact.used, hu]⟩
   · simp [hr]
 
-/-- 変数:
+/-- 題名: 命題の「受理された証明が使う前提」は、どれもその命題に明示された前提である
+
+変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `p` — 仕様の命題。例: 要件 REQ-SALES-01 の事後条件
@@ -1149,7 +1193,9 @@ theorem rowUsed_sub_stated (c : Checkers) (r : Request) (p : PropSpec) :
   · exact (List.mem_filter.1 ha).1
   · cases ha
 
-/-- **「使われた」と報告される前提は、検査された証明目標の仮定である。** 受理された証明が使う
+/-- 題名: 「使われた」と報告される前提は、カーネルと監査を通った証明の、今回生成した証明目標の仮定である
+
+**「使われた」と報告される前提は、検査された証明目標の仮定である。** 受理された証明が使う
 前提の一覧にある前提それぞれについて、その命題に出された証明で、次を満たすものがある: その証明は
 その前提を使うと申告し、申告した証明目標は、申告した前提の一覧から今回生成した証明目標であり、
 カーネルの検査と依存の監査を通っており、その目標の仮定は申告した前提の一覧そのもので、どれも
@@ -1178,7 +1224,9 @@ theorem rowUsed_checked_goal (c : Checkers) (r : Request) (p : PropSpec) (a : St
   cases ha'
   exact ⟨e, he, hk, prf, used, ha, hu, hg, hker, haud, rfl, withinStated_sub hw⟩
 
-/-- **「証明済み」の命題は、受理された証明が使う前提だけのもとで成り立つ。** 検査器が健全な
+/-- 題名: （検査器が健全なら）結果が「証明済み」の命題の証明目標は、受理された証明が使う前提だけを仮定にしても成り立つ
+
+**「証明済み」の命題は、受理された証明が使う前提だけのもとで成り立つ。** 検査器が健全な
 とき: 結果が「証明済み」の命題について、今回生成した証明目標は、受理された証明が使う前提の一覧
 だけを仮定にしても成り立つ。その命題に明示されているが、どの受理された証明も使っていない前提は、
 この結果には要らない。それらの前提が成り立つことが示されたわけではない。
@@ -1226,7 +1274,9 @@ def assumptionUse (c : Checkers) (r : Request) (a : String × Digest) : Assumpti
   else if verify c r then .unused
   else .undetermined
 
-/-- **前提の使用の区分は、次のとおりに決まる。** 「外部確認が必要」は、どれかの命題の受理された
+/-- 題名: 前提の使用の区分（外部確認が必要・今回の証明では未使用・確定していない）が決まる条件
+
+**前提の使用の区分は、次のとおりに決まる。** 「外部確認が必要」は、どれかの命題の受理された
 証明がその前提を使うとき。「今回の証明では未使用」は、どの命題の受理された証明もその前提を使わず、
 かつ検証が成立しているとき。「使用状況が確定していない」は、どの受理された証明もその前提を
 使わず、かつ検証が成立していないとき。それぞれ、かつそのときに限る。検証が成立していないときに、
@@ -1351,7 +1401,9 @@ def coverageOf (result : Result) (abouts : List (Option AssumptionAbout)) : PreS
   else if some .preState ∈ abouts then ⟨.underPreState, .underPreState⟩
   else ⟨.every, .every⟩
 
-/-- **証明が及ぶ範囲の区分は、結果と、使う前提の区分に、次のとおり対応する。**
+/-- 題名: 証明が及ぶ実行の範囲の区分は、結果と、使う前提の区分から、次のとおり決まる
+
+**証明が及ぶ範囲の区分は、結果と、使う前提の区分に、次のとおり対応する。**
 
 (1) 結果が「証明済み」でなければ、どちらの種類の実行についても「何も確立していない」。
 (2) 既にある実行について「すべて」になるのは、結果が「証明済み」で、使う前提がどれも「ほかの
@@ -1478,7 +1530,9 @@ def obligationRow (c : Checkers) (r : Request) (p : PropSpec) : ObligationRow :=
     (attemptsOf r p).map (attemptRow c r p),
     (rowUsed c r p).map (fun a => ⟨a, aboutOf c r a⟩), rowCoverage c r p⟩
 
-/-- **命題の行の「受理された証明が使う前提」は、受理された証明が使う前提それぞれに、その前提の
+/-- 題名: 命題の行の「使う前提」は、受理された証明が使う前提それぞれに、宣言から決まる区分を添えたものである
+
+**命題の行の「受理された証明が使う前提」は、受理された証明が使う前提それぞれに、その前提の
 宣言から決まる区分を添えたものである。**
 
 変数:
@@ -1496,7 +1550,9 @@ theorem row_used_iff (c : Checkers) (r : Request) (p : PropSpec) (u : UsedAssump
   · rintro ⟨ha, hab⟩
     exact ⟨u.assumption, ha, by cases u; simp_all⟩
 
-/-- **対象テーブルの更新前の状態についての前提に依らない証明は、どの更新前の状態にも及ぶ。**
+/-- 題名: 使う前提がどれも「ほかの入力」についてなら、その前提が満たされるかは、対象テーブルの更新前の状態を差し替えても変わらない
+
+**対象テーブルの更新前の状態についての前提に依らない証明は、どの更新前の状態にも及ぶ。**
 検査器が健全なとき: 命題の行の「受理された証明が使う前提」がどれも「ほかの入力」についての前提
 なら、その前提の一覧が満たされるかどうかは、入力データベースの対象テーブルの更新前の状態を
 どう差し替えても（テーブルが無い場合を含む）変わらない。その一覧を仮定に持つ証明目標は成り立つ
@@ -1520,7 +1576,9 @@ theorem row_covers_every_prestate (E : Elab) (c : Checkers) (hc : CheckersSound 
   simp only [aboutOf, hc.lib, hd, Option.map_some, Option.some.injEq] at this
   exact this
 
-/-- **「初期状態」の前提に依る証明は、対象テーブルがまだ無い状態からの実行だけについての証明で
+/-- 題名: 使う前提に「初期状態」の前提があれば、その前提を満たすどの入力にも対象テーブルは無い
+
+**「初期状態」の前提に依る証明は、対象テーブルがまだ無い状態からの実行だけについての証明で
 ある。** 検査器が健全なとき: 命題の行の「受理された証明が使う前提」に「初期状態」の前提があれば、
 その前提の一覧を満たすどの入力でも、対象テーブルは存在しない。テーブルが既にある実行については、
 この証明は何も述べない。
@@ -1544,7 +1602,9 @@ theorem row_initial_state_only (E : Elab) (c : Checkers) (hc : CheckersSound E c
     simp only [aboutOf, hd, Option.map_some, Option.some.injEq] at hab
     exact asDenote_initialState E _ _ u.assumption hm d (hc.lib ▸ hd) hab.symm db h
 
-/-- **結果が「証明済み」でない命題の行は、どの種類の実行についても、何も確立していないと示す。**
+/-- 題名: 行の範囲がどちらかの種類の実行について「何も確立していない」以外なら、その命題は「証明済み」である
+
+**結果が「証明済み」でない命題の行は、どの種類の実行についても、何も確立していないと示す。**
 対象テーブルが増分更新のノードのとき: 行の範囲が、初期状態についてか既にある実行についてかの
 どちらかで「何も確立していない」以外であれば、その命題の結果は「証明済み」である。未証明の行や
 反例のある行が、どれかの実行を覆うと示されることは無い。
@@ -1566,7 +1626,9 @@ theorem coverage_only_proved (c : Checkers) (r : Request) (p : PropSpec) (cv : P
     rcases hne with h | h <;> exact h rfl
   · cases h
 
-/-- **既にある実行について「すべて」と示された事後条件の命題は、対象テーブルのどの更新前の状態
+/-- 題名: （検査器が健全なら）既にある実行について「すべて」と示された事後条件の命題は、対象テーブルのどの更新前の状態からの成功した実行についても成り立つ
+
+**既にある実行について「すべて」と示された事後条件の命題は、対象テーブルのどの更新前の状態
 から始まる実行についても成り立つ。** 検査器が健全なとき: 行の範囲が、既にある実行について
 「すべて」であれば、命題の文の定義と実装の版の意味が得られ、受理された証明が使う前提を満たす
 どの入力についても、その入力の対象テーブルの更新前の状態をどう差し替えても（テーブルが無い場合を
@@ -1608,7 +1670,9 @@ theorem coverage_every_prestate (E : Elab) (c : Checkers) (hc : CheckersSound E 
     exact hall _ (List.mem_map.2 ⟨_, hm, rfl⟩)
   · cases h
 
-/-- **結果が「証明済み」で、既にある実行について「何も確立していない」と示された行の証明は、
+/-- 題名: （検査器が健全なら）証明済みで、既にある実行について「何も確立していない」行の証明は、対象テーブルが無い入力だけについて述べる
+
+**結果が「証明済み」で、既にある実行について「何も確立していない」と示された行の証明は、
 対象テーブルがまだ無い状態からの実行だけについての証明である。** 検査器が健全なとき:
 受理された証明が使う前提を満たすどの入力でも、対象テーブルは存在しない。テーブルが既にある実行
 （増分実行、全件更新）については、この行は何も述べていない。
@@ -1702,7 +1766,9 @@ def statementCoverageOf (rows : List ObligationRow) : List StatementCoverage :=
     fun sk => ⟨sk.1, sk.2, coveringRows rows sk.1 sk.2 (·.initial),
       coveringRows rows sk.1 sk.2 (·.update)⟩
 
-/-- 変数:
+/-- 題名: 文と種類について集めた行に並ぶのは、その文と種類を持ち、選んだ種類の実行について何かを確立している命題の行である
+
+変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
 * `r` — 検証の依頼。例: 増分更新の対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `st` — 命題の文の識別子。例: 「注文 ID は重複しない」の識別子
@@ -1779,7 +1845,9 @@ def ObligationRow.conflict (row : ObligationRow) : Option Conflict :=
     row.attempts.filter (·.observation.checkedProof),
     row.attempts.filter (·.verdict == .refuted)⟩
 
-/-- 変数:
+/-- 題名: 命題の行に判定「証明済み」（または「反証」）の証拠の行があるのは、検査が形式化された意味論の中で行え、その判定の証拠があるとき、かつそのときに限る
+
+変数:
 * `c` — 信頼する検査器一式。例: 製品に組み込まれた検査器
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件
@@ -1825,7 +1893,9 @@ theorem attempt_checkedProof_iff (c : Checkers) (r : Request) (p : PropSpec) :
     exact ⟨attemptRow c r p e,
       List.mem_map.2 ⟨e, List.mem_filter.2 ⟨hev, by simpa using hk⟩, rfl⟩, hve⟩
 
-/-- **命題の行に証拠の矛盾の診断があるのは、その命題について検査器の答えが矛盾しているとき、
+/-- 題名: 命題の行に証拠の矛盾の診断があるのは、その命題で証明と確認済みの反例が食い違うとき、かつそのときに限り、診断はその両方の証拠を持つ
+
+**命題の行に証拠の矛盾の診断があるのは、その命題について検査器の答えが矛盾しているとき、
 かつそのときに限る。** 診断は、対象の命題の識別・文・明示された前提と、その命題に出された証拠の
 うち、検査と監査を通り明示された前提だけを使う証明のすべて、判定が「反証」のものすべてを持つ。
 どちらも空でない。
@@ -1954,7 +2024,9 @@ def distinctAssumptionSets : List AssumptionSet → List AssumptionSet
   | [] => []
   | S :: rest => S :: (distinctAssumptionSets rest).filter fun T => !sameAssumptions S T
 
-/-- 変数:
+/-- 題名: 前提の集合の一覧から重複を除いた一覧は、元の一覧のどの集合とも集合として同じものを持ち、元の一覧にある集合だけからなる
+
+変数:
 * `l` — 前提の集合の並び。例: A1・A2、A1、A2・A1
 * `T` — その並びにある前提の集合。例: A2・A1
 * `S` — 残った並びにある、`T` と集合として同じもの。例: A1・A2 -/
@@ -1992,7 +2064,9 @@ def assumptionConflictsOf (rows : List ObligationRow) : List AssumptionConflict 
       then some ⟨W, C, satEvidence rows W .witnessed, satEvidence rows C .contradictory⟩
       else none
 
-/-- 変数:
+/-- 題名: 要件の判定が「前提が矛盾」なら、その命題の検査は形式化された意味論の中で行える
+
+変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `p` — 要件の命題。例: 要件 REQ-SALES-01 の事後条件
@@ -2005,7 +2079,9 @@ theorem requirementVerdict_invalid_precheck (c : Checkers) (r : Request) (p : Pr
   | none => rfl
   | some x => cases x <;> simp [hg] at h
 
-/-- **命題の行の証拠の行が、前提の集合についての有効な証人（または有効な矛盾の証明）を持つのは、
+/-- 題名: 証拠の行が前提の集合について有効な証人（または矛盾の証明）を持つのは、検査が意味論の中で行え、元の証拠がそれを持つとき、かつそのときに限る
+
+**命題の行の証拠の行が、前提の集合についての有効な証人（または有効な矛盾の証明）を持つのは、
 その命題の検査が形式化された意味論の中で行え、もとの証拠がその集合についてその検査結果を持つとき、
 かつそのときに限る。** 報告書の行から読み取ることと、検査器の答えから決まることが一致する。
 
@@ -2045,7 +2121,9 @@ theorem attemptRow_carriesSat_iff (c : Checkers) (r : Request) (p : PropSpec)
     cases y <;> simp only [reduceCtorEq, iff_false] <;>
       first | exact fun h => hne1 h.symm | exact fun h => hne2 h.symm
 
-/-- **報告書から読み取る「前提の集合 `S` についての有効な証人（または有効な矛盾の証明）を持つ証拠」の
+/-- 題名: 報告書から読み取る、前提の集合について有効な検査結果を持つ証拠の一覧は、そのような証拠の行すべてであり、それだけである
+
+**報告書から読み取る「前提の集合 `S` についての有効な証人（または有効な矛盾の証明）を持つ証拠」の
 一覧にあるのは、仕様の命題に出され、その命題の検査が形式化された意味論の中で行え、`S` について
 その検査結果を持つ証拠の行すべてであり、それだけである。**
 
@@ -2098,7 +2176,9 @@ theorem satEvidence_ne_nil_iff (c : Checkers) (r : Request) (S : AssumptionSet) 
     rw [hnil] at this
     cases this
 
-/-- 変数:
+/-- 題名: 有効と判定された充足可能性の検査結果を持つ前提の集合は、報告書の行から集めた候補の集合のどれかと集合として同じである
+
+変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `S` — 前提の集合。例: A2・A1
@@ -2124,7 +2204,9 @@ theorem satClaim_candidate (c : Checkers) (r : Request) (S : AssumptionSet) (x :
   exact ⟨S', hS', hsame,
     HasSatClaim.congr (sameAssumptions_symm hsame) ⟨p, hp, ⟨e, he, hk, hc⟩, hpre⟩⟩
 
-/-- **前提の充足可能性についての食い違いは、すべて診断に並び、診断にあるのは食い違いだけである。**
+/-- 題名: 命題の行から読み取る前提の充足可能性の診断は、食い違いのすべてであり、食い違いだけである
+
+**前提の充足可能性についての食い違いは、すべて診断に並び、診断にあるのは食い違いだけである。**
 
 (1) 報告書の命題の行から読み取る診断それぞれについて: 矛盾の証明の側の集合は、証人の側の集合に
 含まれる（同じ集合を含む）。証人の側の証拠の一覧も、矛盾の証明の側の証拠の一覧も空でない。証人の
@@ -2190,7 +2272,9 @@ theorem assumptionConflictsOf_spec (c : Checkers) (r : Request) :
       List.mem_flatMap.2 ⟨W', hW', List.mem_filterMap.2 ⟨C', hC', ?_⟩⟩, hWs, hCs⟩
     simp [h1, h2, hsub']
 
-/-- Every piece of evidence presented for a proposition is reported with it, with the
+/-- 題名: 命題に出された証拠は、その命題の行に、検証が使う判定・提出物・来歴とともに載る
+
+Every piece of evidence presented for a proposition is reported with it, with the
 verdict the verification uses.
 
 変数:
@@ -2208,7 +2292,9 @@ theorem attempt_reported (c : Checkers) (r : Request) (p : PropSpec) (e : ProofE
   ⟨attemptRow c r p e, List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, by simpa using hk⟩, rfl⟩,
     rfl, rfl, rfl, by simp [attemptRow]⟩
 
-/-- The verification's obligation condition holds exactly when every proposition of the
+/-- 題名: 実装の版が検査済みで対応範囲内、文が型に合うとき、証明の条件が成り立つのは、どの命題も「証明済み」と報告されるとき、かつそのときに限る
+
+The verification's obligation condition holds exactly when every proposition of the
 specification is reported as proved, provided the implementation version is checked and
 supported, the closure translates and the statements are typed for the target.
 
@@ -2257,7 +2343,9 @@ def unmatchedEvidence (r : Request) : List UnmatchedEvidence :=
   (r.evidence.filter fun e => !(r.spec.propositions.any fun p => e.key == p.key)).map
     fun e => ⟨e.key, e.binding, e.binding == genBinding r.spec r.impl, e.artifact⟩
 
-/-- **仕様のどの命題にも対応しない証拠として並ぶのは、本当にどの命題にも対応しないものだけで
+/-- 題名: 「どの命題にも対応しない証拠」に並ぶ証拠は、仕様のどの命題にも対応しない
+
+**仕様のどの命題にも対応しない証拠として並ぶのは、本当にどの命題にも対応しないものだけで
 ある。**
 
 変数:
@@ -2270,7 +2358,9 @@ theorem unmatched_matches_none (r : Request) (u : UnmatchedEvidence)
   have := (List.mem_filter.1 he).2
   simpa using this
 
-/-- **どの命題にも対応しない証拠の一覧が空であるのは、証拠がどれも仕様の命題のどれかに対応する
+/-- 題名: 「どの命題にも対応しない証拠」の一覧が空であるのは、どの証拠も仕様のどれかの命題に対応するとき、かつそのときに限る
+
+**どの命題にも対応しない証拠の一覧が空であるのは、証拠がどれも仕様の命題のどれかに対応する
 とき、かつそのときに限る。** 一覧は、条件「証拠と命題の対応」が成り立たない理由の診断である。
 
 変数:
@@ -3277,7 +3367,9 @@ ID は重複しない」と A1）。 -/
 def Report.statementCoverage (x : Report) : List StatementCoverage :=
   statementCoverageOf x.obligations
 
-/-- **増分更新の対象テーブルについての文ごとのまとめに並ぶのは、その文と種類を持つ命題の行の
+/-- 題名: 増分更新の対象について、文ごとのまとめに並ぶのは、その文と種類の命題の行のうち、何かを確立しているもののすべてであり、それだけである
+
+**増分更新の対象テーブルについての文ごとのまとめに並ぶのは、その文と種類を持つ命題の行の
 うち、その種類の実行について何かを確立しているもののすべてであり、それだけである。**
 
 (1) まとめそれぞれについて: 初期状態の側にあるのは、仕様の命題のうち、まとめの文と種類を持ち、
@@ -3353,7 +3445,9 @@ otherwise the class of the first failed condition in the fixed order of the repo
 def Report.exitClass (x : Report) : ExitClass :=
   exitClassOf VerifyCondition.exitClass x.conditions
 
-/-- **終了の大分類は、理由である条件に付く分類である。** 理由が無ければ「成功」。
+/-- 題名: 報告書の終了の大分類は、理由（最初に満たされない条件）に付く分類で、理由が無ければ「成功」である
+
+**終了の大分類は、理由である条件に付く分類である。** 理由が無ければ「成功」。
 
 変数:
 * `x` — 要件検証の報告書。例: 条件「来歴」が不成立と並んだ報告書 -/
@@ -3366,7 +3460,9 @@ theorem Report.exitClass_reason (x : Report) :
 
 /-! ### The report agrees with the verification result -/
 
-/-- **The report is established exactly when the verification is.**
+/-- 題名: 報告書が「成立」と記すのは、検証が成立するとき、かつそのときに限る
+
+**The report is established exactly when the verification is.**
 
 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
@@ -3375,7 +3471,9 @@ theorem mkReport_established (c : Checkers) (r : Request) :
     (mkReport c r).established = verify c r :=
   (verify_eq_conditions c r).symm
 
-/-- **The report identifies what it is about**: the target, the digest of the
+/-- 題名: 報告書は、依頼の対象テーブル、仕様の本文の識別値、実装の識別情報の全体を持つ
+
+**The report identifies what it is about**: the target, the digest of the
 specification and the whole implementation identity (revision, compiled artifact,
 closure, configuration, semantics and tool versions) of the request it was made for.
 
@@ -3387,7 +3485,9 @@ theorem report_identifies (c : Checkers) (r : Request) :
       (mkReport c r).impl = r.impl :=
   ⟨rfl, rfl, rfl⟩
 
-/-- **An established report is about one specification and one implementation**: every
+/-- 題名: 成立した報告書では、どの証拠の来歴も、報告書の仕様の識別値とツールの版に一致する
+
+**An established report is about one specification and one implementation**: every
 evidence item it relied on was produced against the reported specification text with the
 reported tools.
 
@@ -3406,7 +3506,9 @@ theorem established_report_bound (c : Checkers) (r : Request)
   rw [this]
   exact ⟨rfl, rfl⟩
 
-/-- **Each aspect is exactly its part of the verification.**
+/-- 題名: 報告書の 3 つの観点（来歴・証明・整合）は、それぞれ検証の対応する部分の検査の結果である
+
+**Each aspect is exactly its part of the verification.**
 
 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
@@ -3433,7 +3535,9 @@ theorem mkReport_aspects (c : Checkers) (r : Request) :
       cases environmentOk c r.impl.version r.closureOrder <;>
       cases (closureStatus c r.impl.version == .supported) <;> cases typesOk c r <;> rfl
 
-/-- **どの命題にも対応しない証拠がある報告書は、成立していない。** 成立した報告書の「どの命題にも
+/-- 題名: 成立した報告書には、どの命題にも対応しない証拠が無い
+
+**どの命題にも対応しない証拠がある報告書は、成立していない。** 成立した報告書の「どの命題にも
 対応しない証拠」の一覧は空である。したがって、そのような証拠が一件でも添えられた依頼の検証は、
 ほかの命題がすべて証明済みでも成立せず、その証拠は一覧に並ぶ（`evidence_reported`）。
 
@@ -3445,7 +3549,9 @@ theorem established_no_unmatched (c : Checkers) (r : Request)
   rw [mkReport_established] at h
   exact (unmatched_nil_iff r).2 (verify_sound c r h).matched
 
-/-- The verification is established exactly when all three aspects hold. A proved
+/-- 題名: 報告書が「成立」と記すのは、整合・来歴・証明の 3 つの観点がすべて成り立つとき、かつそのときに限る
+
+The verification is established exactly when all three aspects hold. A proved
 proposition alone does not establish it.
 
 変数:
@@ -3465,7 +3571,9 @@ theorem mkReport_established_aspects (c : Checkers) (r : Request) :
     cases (closureStatus c r.impl.version == .supported) <;> cases typesOk c r <;>
     cases obligationsOk c r <;> rfl
 
-/-- Counterexamples in the report are counterexamples of the formal model only.
+/-- 題名: 報告書に載る反例は、どれも範囲が「形式モデル上」である
+
+Counterexamples in the report are counterexamples of the formal model only.
 
 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
@@ -3475,7 +3583,9 @@ theorem mkReport_counterexamples (c : Checkers) (r : Request) :
     ∀ x ∈ (mkReport c r).refutations, x.scope = .formalModel :=
   fun x hx => Review.refutation_formal_only c r x hx
 
-/-- **依頼に添えられた証拠は、一件残らず報告書に現れる。** 仕様の命題に対応する証拠は、その
+/-- 題名: 依頼のどの証拠も、命題の行か「どの命題にも対応しない証拠」の一覧に、来歴と今回のものかどうかとともに載る
+
+**依頼に添えられた証拠は、一件残らず報告書に現れる。** 仕様の命題に対応する証拠は、その
 命題の行に、検証が使う判定とともに現れる。どの命題にも対応しない証拠は、「どの命題にも対応
 しない証拠」の一覧に現れる。どちらの場合も、来歴と、それが今回の実行のものかどうかが示される。
 
@@ -3503,7 +3613,9 @@ theorem evidence_reported (c : Checkers) (r : Request) (e : ProofEvidence)
     refine List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, ?_⟩, rfl⟩
     simpa using hm
 
-/-- The failed conditions are empty exactly when the verification is established.
+/-- 題名: 報告書の満たされない条件の一覧が空であるのは、検証が成立するとき、かつそのときに限る
+
+The failed conditions are empty exactly when the verification is established.
 
 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
@@ -3513,7 +3625,9 @@ theorem mkReport_failed_nil (c : Checkers) (r : Request) :
   rw [← mkReport_established c r]
   simp [Report.failed, Report.established, List.filter_eq_nil_iff, List.all_eq_true]
 
-/-- Every proposition of the specification has exactly its row, in order. The report has
+/-- 題名: 報告書には、仕様の命題ごとにちょうどその行が仕様の順に並び、ほかの行は無い
+
+Every proposition of the specification has exactly its row, in order. The report has
 no other row: nothing is reported as proved that is not a proposition of the
 specification.
 
@@ -3527,7 +3641,9 @@ theorem mkReport_obligations (c : Checkers) (r : Request) :
   refine ⟨?_, fun p hp => List.mem_map.2 ⟨p, hp, rfl⟩⟩
   simp [mkReport, obligationRow, Function.comp_def]
 
-/-- **報告書で「証明済み」とされた行は、証明である。** 検査器が健全なとき: その行は仕様の命題の
+/-- 題名: （検査器が健全なら）報告書で「証明済み」の行は仕様の命題の行で、その証明目標は行に並ぶ前提のもとで成り立ち、前提は同時に成り立ちうる
+
+**報告書で「証明済み」とされた行は、証明である。** 検査器が健全なとき: その行は仕様の命題の
 どれかの行で、文と前提はその命題のものであり、生成された証明目標はその前提のもとで成り立ち、
 その前提は同時に成り立ちうる。行に並ぶ前提が、その命題が依る前提である。
 
@@ -3547,7 +3663,9 @@ theorem mkReport_proved_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c)
   obtain ⟨p, hpm, rfl⟩ := List.mem_map.1 hrow
   exact ⟨p, hpm, rfl, rfl, rfl, (rowResult_proved_sound E c hc r p hp).2.2.2⟩
 
-/-- **報告書で「反例あり」とされた行は、形式モデルの上の反例である。** 検査器が健全なとき:
+/-- 題名: （検査器が健全なら）報告書で「反例あり」の行は仕様の命題の行で、その証明目標は行に並ぶ前提のもとで成り立たない
+
+**報告書で「反例あり」とされた行は、形式モデルの上の反例である。** 検査器が健全なとき:
 その行は仕様の命題のどれかの行で、生成された証明目標は、行に並ぶ前提のもとで偽である。
 
 変数:
@@ -3565,7 +3683,9 @@ theorem mkReport_refuted_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c
   obtain ⟨p, hpm, rfl⟩ := List.mem_map.1 hrow
   exact ⟨p, hpm, rfl, rfl, rfl, (rowResult_refuted_sound E c hc r p hp).2.2.2⟩
 
-/-- An established report has no failed condition, a supported closure and every
+/-- 題名: 成立した報告書には満たされない条件が無く、依存閉包は対応範囲内で、どの命題の行も「証明済み」である
+
+An established report has no failed condition, a supported closure and every
 proposition of the specification proved.
 
 変数:
@@ -3584,7 +3704,9 @@ theorem mkReport_pass (c : Checkers) (r : Request) (h : (mkReport c r).establish
     ⟨hv.version, hv.support, hv.types.1 p hp, hv.obligations p hp,
       (obligations_no_satConflict c r hv.obligations).2 p hp⟩
 
-/-- Every stated assumption is listed: an established verification never removes an
+/-- 題名: 報告書の前提の一覧は、仕様が明示した前提の全体である
+
+Every stated assumption is listed: an established verification never removes an
 assumption from the report.
 
 変数:
@@ -3593,7 +3715,9 @@ assumption from the report.
 theorem mkReport_assumptions (c : Checkers) (r : Request) :
     (mkReport c r).assumptions = r.spec.allAssumptions := rfl
 
-/-- **明示された前提は、一件残らず、使用の区分と宣言したテーブルとともに報告に並ぶ。** 前提の
+/-- 題名: 明示された前提は一件残らず、使用の区分・対象テーブルに対する区分・宣言したテーブルとともに報告書に並ぶ
+
+**明示された前提は、一件残らず、使用の区分と宣言したテーブルとともに報告に並ぶ。** 前提の
 行の並びは、仕様が明示した前提の並びそのものである。行の使用の区分は `assumptionUse`、対象
 テーブルに対する区分は宣言から決まる区分（`aboutOf`）、宣言したテーブルは前提の定義のものである。
 
@@ -3613,7 +3737,9 @@ theorem mkReport_assumptionRows (c : Checkers) (r : Request) :
     have hd' : c.lib.assume a = some d := hd
     simp [assumptionRow, hd']⟩
 
-/-- 変数:
+/-- 題名: 使用の区分ごとの前提の一覧に並ぶのは、明示された前提のうち、その区分を持つものである
+
+変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `u` — 使用の区分。例: 「今回の証明では未使用」
@@ -3628,7 +3754,9 @@ theorem mem_assumptionsWith_iff (c : Checkers) (r : Request) (u : AssumptionUse)
   · rintro ⟨ha, hu⟩
     exact ⟨assumptionRow c r a, ⟨⟨a, ha, rfl⟩, hu⟩, rfl⟩
 
-/-- **検証が成立したとき、明示された前提は「外部確認が必要」と「今回の証明では未使用」の二つに
+/-- 題名: 検証が成立したとき、明示された前提は「外部確認が必要」と「今回の証明では未使用」のちょうど一方に並び、「確定していない」ものは無い
+
+**検証が成立したとき、明示された前提は「外部確認が必要」と「今回の証明では未使用」の二つに
 分かれ、「使用状況が確定していない」ものは無い。** 「外部確認が必要」に並ぶのは、どれかの命題の
 受理された証明が仮定に持つ前提、「今回の証明では未使用」に並ぶのは、どの命題の受理された証明も
 仮定に持たない前提であり、明示された前提はどれも、ちょうど一方に並ぶ。未使用の前提があっても
@@ -3677,7 +3805,9 @@ theorem established_assumptions_partition (c : Checkers) (r : Request)
         | unused => exact absurd ⟨ha, hu⟩ hn
         | undetermined => exact absurd hu (hnu a)
 
-/-- **「今回の証明では未使用」と報告された前提は、どの受理された証明の仮定にも無く、検証は
+/-- 題名: 「今回の証明では未使用」の前提があるなら、検証は成立し、どの命題も証明済みで、判定「証明済み」のどの証明もその前提を使うと申告していない
+
+**「今回の証明では未使用」と報告された前提は、どの受理された証明の仮定にも無く、検証は
 成立している。** 仕様のどの命題の結果も「証明済み」であり、その命題に出された、判定が「証明済み」の
 証明のどれも、その前提を使うと申告していない。検証が成立していなければ、どの前提も未使用とは
 報告されない。
@@ -3701,7 +3831,9 @@ theorem unused_sound_usage (c : Checkers) (r : Request) (a : String × Digest)
   refine ⟨hv, fun p hp => ⟨hall p hp, fun e he hk hv' prf used hart hu => ?_⟩⟩
   exact hno p hp ((mem_rowUsed_iff c r p a).2 ⟨hall p hp, e, he, hk, hv', prf, used, hart, hu⟩)
 
-/-- **検証が成立したとき、仕様のどの命題も、「外部確認が必要」と報告された前提だけのもとで
+/-- 題名: （検査器が健全なら）検証が成立したとき、どの命題の証明目標も、「外部確認が必要」の前提だけを仮定にして成り立つ
+
+**検証が成立したとき、仕様のどの命題も、「外部確認が必要」と報告された前提だけのもとで
 成り立つ。** 検査器が健全なとき: 仕様の命題それぞれについて、今回生成した証明目標は、報告書の
 「外部確認が必要」の前提の一覧だけを仮定にしても成り立つ。「今回の証明では未使用」の前提は、
 この検証の結果には要らない。未使用の前提が成り立つことが示されたわけではなく、外部確認が必要な
@@ -3726,7 +3858,9 @@ theorem established_holds_under_confirmed (E : Elab) (c : Checkers) (hc : Checke
     ⟨statedFor_sub_all r.spec p hp x (rowUsed_sub_stated c r p x hx),
       (assumptionUse_iff c r x).1.2 ⟨p, hp, hx⟩⟩
 
-/-- **形式化されていない条件は、検証の結果を変えない。** 入力の仕様から読まれる内容が「形式
+/-- 題名: 形式命題の無い条件の一覧だけが違う 2 つの検証の成否は同じである
+
+**形式化されていない条件は、検証の結果を変えない。** 入力の仕様から読まれる内容が「形式
 命題の無い条件」の一覧だけ違う二つの検証について、検証の成否は同じである。形式化された条件の
 証明の成功は、形式化されていない条件が残っていることを理由に否定されない。
 
@@ -3753,7 +3887,9 @@ theorem verify_ignores_unformalized (c : Checkers) (r : Request) (u : List Strin
   rw [hb]
   rfl
 
-/-- **形式化されていない条件は、報告書の中でその一覧にだけ現れる。** 入力の仕様から読まれる
+/-- 題名: 形式命題の無い条件の一覧だけが違う 2 つの検証の報告書は、その一覧を除いて同じである
+
+**形式化されていない条件は、報告書の中でその一覧にだけ現れる。** 入力の仕様から読まれる
 内容が「形式命題の無い条件」の一覧だけ違う二つの検証の報告書は、その一覧を除いて同じである。
 条件の成否、命題ごとの行、終了の大分類のどれも変わらず、形式化されていない条件について何かを
 主張する行は無い。
@@ -3832,7 +3968,9 @@ theorem mkReport_support (c : Checkers) (r : Request) :
 
 /-! ### The exit class of a report -/
 
-/-- **終了の大分類が「成功」になるのは、報告書が成立しているとき、かつそのときに限る。** どの
+/-- 題名: 報告書の大分類が「成功」になるのは、報告書が成立しているとき、かつそのときに限る
+
+**終了の大分類が「成功」になるのは、報告書が成立しているとき、かつそのときに限る。** どの
 報告書についても成り立つ。
 
 変数:
@@ -3845,7 +3983,9 @@ theorem Report.exitClass_success_iff (x : Report) :
   | none => simp
   | some k => cases k <;> simp [VerifyCondition.exitClass]
 
-/-- A report never has the class of a wrong invocation: that is an outcome without a
+/-- 題名: 報告書の大分類が「呼び出しの誤り」になることは無い
+
+A report never has the class of a wrong invocation: that is an outcome without a
 report.
 
 変数:
@@ -3856,7 +3996,9 @@ theorem Report.exitClass_not_usage (x : Report) : x.exitClass ≠ .usage := by
   | none => simp
   | some k => cases k <;> simp [VerifyCondition.exitClass]
 
-/-- **報告書の終了の大分類が「処理エラー」になるのは、並び順で最初に成り立たない条件が「証拠に
+/-- 題名: 報告書の大分類が「処理エラー」になるのは、最初に満たされない条件が「証拠に矛盾が無い」であるとき、かつそのときに限る
+
+**報告書の終了の大分類が「処理エラー」になるのは、並び順で最初に成り立たない条件が「証拠に
 矛盾が無い」であるとき、かつそのときに限る。** どの報告書についても成り立つ。
 
 変数:
@@ -3868,7 +4010,9 @@ theorem Report.exitClass_failure_iff (x : Report) :
   | none => simp
   | some k => cases k <;> simp [VerifyCondition.exitClass]
 
-/-- **証拠の矛盾は、すべて診断に並ぶ。** 仕様の命題について検査器の答えが矛盾しているなら
+/-- 題名: 証明と確認済みの反例が食い違う命題は、すべて報告書の診断に並び、診断にあるのはそのような命題だけである
+
+**証拠の矛盾は、すべて診断に並ぶ。** 仕様の命題について検査器の答えが矛盾しているなら
 （検査を通った証明と確認済みの反例の両方がある）、報告書の診断の一覧に、その命題の識別・文・明示
 された前提と、食い違っている証拠（検査と監査を通り明示された前提だけを使う証明のすべてと、判定が
 「反証」のものすべて。どちらも空でない）を持つ診断がある。逆に、診断の一覧にあるのは、そのような命題についての診断だけである。
@@ -3900,7 +4044,9 @@ theorem conflict_reported (c : Checkers) (r : Request) :
     have := (rowConflict_iff c r p).2 d hdr
     exact ⟨p, hp, (rowConflict_iff c r p).1.2 ⟨d, hdr⟩, this.1, this.2.1⟩
 
-/-- **証拠に矛盾が無ければ、診断の一覧は空であり、その逆も成り立つ。**
+/-- 題名: 証拠の矛盾の診断の一覧が空であるのは、仕様のどの命題でも証明と確認済みの反例が食い違わないとき、かつそのときに限る
+
+**証拠に矛盾が無ければ、診断の一覧は空であり、その逆も成り立つ。**
 
 変数:
 * `c` — 信頼する検査器一式。例: 製品に組み込まれた検査器
@@ -3919,7 +4065,9 @@ theorem conflicts_nil_iff (c : Checkers) (r : Request) :
       obtain ⟨p, hp, hc, _⟩ := (conflict_reported c r).2 d (by rw [hcs]; exact List.mem_cons_self)
       exact absurd hc (h p hp)
 
-/-- The usability and support conditions of a report, as propositions.
+/-- 題名: 報告書の入力と対応範囲の条件の計算がすべて真であることは、それらの条件が命題として成り立つことと同じである
+
+The usability and support conditions of a report, as propositions.
 
 変数:
 * `c` — 信頼する検査器一式。例: 製品に組み込まれた検査器
@@ -3947,7 +4095,9 @@ theorem inputConditions_iff (c : Checkers) (r : Request) :
   · rintro ⟨h1, h2, h3, h4, hm, ⟨h5, h6⟩, h7, h8⟩
     exact ⟨h1, h2, h3, h4, hm, h5, h6, h7, h8⟩
 
-/-- **報告書の終了の大分類が「処理エラー」（終了コード 5）になるのは、ある命題に検証の仕組みの
+/-- 題名: 報告書の大分類が「処理エラー」になるのは、ある命題に技術的な異常があるとき、かつそのときに限る
+
+**報告書の終了の大分類が「処理エラー」（終了コード 5）になるのは、ある命題に検証の仕組みの
 技術的な異常があるとき、かつそのときに限る。** 異常とは、(1) 検査を通った証明と確認済みの反例の
 両方が出されていること、または (2) その命題の証拠が、前提の充足可能性についての検査器の答えの
 食い違いに加わっていること（`HasAnomaly`）。(2) がどれかの命題にあるのは、依頼の証拠の全体で、
@@ -3995,7 +4145,9 @@ theorem exit_failure_iff (c : Checkers) (r : Request) :
   rw [evidenceConsistentOk_false_iff]
   simp
 
-/-- **「成立しない」（終了コード 1）と報告されるのは、証拠に矛盾が無く、入力が使え、処理が対応
+/-- 題名: 報告書の大分類が「成立しない」になるのは、異常が無く入力が使え対応範囲内で、命題が無いか証明済みでない命題があるとき、かつそのときに限る
+
+**「成立しない」（終了コード 1）と報告されるのは、証拠に矛盾が無く、入力が使え、処理が対応
 範囲内にあり、それでも証明が足りないとき、かつそのときに限る。** すなわち、どの命題にも検査を
 通った証明と確認済みの反例の両方が出されていることが無く、どの命題の証拠も、前提の集合の充足
 可能性の証人と、その集合に含まれる集合の矛盾の証明の食い違いに加わっておらず、仕様が整い、対象テーブルが一致し、
@@ -4061,7 +4213,9 @@ theorem exit_notEstablished_iff (c : Checkers) (r : Request) :
   · rintro ⟨h0, h1, h2, h3, h4, hm, h5, h6, h7, h9⟩
     exact ⟨⟨h0, h1, h2, h3, h4, hm, h5, h6, h7⟩, h9.imp id (hobl h5 h6 h7).2⟩
 
-/-- **仕様のどの命題にも対応しない証拠を含む依頼は、技術的な異常が無ければ、「入力が使えない」
+/-- 題名: 技術的な異常が無く、どの命題にも対応しない証拠を含む依頼は、「入力が使えない」（終了コード 3）で終わる
+
+**仕様のどの命題にも対応しない証拠を含む依頼は、技術的な異常が無ければ、「入力が使えない」
 （終了コード 3）で終わる。** 未証明の命題がほかにあっても、対応範囲外の処理があっても、それらと
 しては報告されない。技術的な異常（証拠の矛盾、前提の充足可能性についての矛盾）があれば
 「処理エラー」である（`exit_failure_iff`）。
@@ -4113,7 +4267,9 @@ theorem assumption_scope_unusable (c : Checkers) (r : Request)
     cases (c.spec r.spec.specDigest r.target == some r.spec) <;> cases bindingsOk r <;>
     cases evidenceMatchedOk r <;> rfl
 
-/-- **前提の充足可能性についての食い違いは、すべて診断に並び、診断にあるのは食い違いだけである。**
+/-- 題名: 前提の集合の充足可能性の証人と、その部分集合の矛盾の証明との食い違いは、すべて診断に並び、診断にあるのは食い違いだけである
+
+**前提の充足可能性についての食い違いは、すべて診断に並び、診断にあるのは食い違いだけである。**
 
 (1) 報告書の診断それぞれについて: 矛盾の証明の側の集合は、証人の側の集合に含まれる（同じ集合を
 含む）。証人の側の証拠の一覧も、矛盾の証明の側の証拠の一覧も空でない。証人の側にあるのは、仕様の
@@ -4171,7 +4327,9 @@ theorem assumptionConflict_reported (c : Checkers) (r : Request) :
     exact ⟨d, hd, Or.inr ⟨⟨p.key, attemptRow c r p e⟩, ((h1 d hd).2.2.2.2 _).2
       ⟨p, hp, e, he, hk, hc.congr (sameAssumptions_symm hsame), hpre, rfl⟩, rfl⟩⟩
 
-/-- **前提の充足可能性についての診断の一覧が空であるのは、仕様のどの命題の証拠も食い違いに加わって
+/-- 題名: 前提の充足可能性の診断の一覧が空であるのは、どの命題の証拠も食い違いに加わっていないとき、かつそのときに限る
+
+**前提の充足可能性についての診断の一覧が空であるのは、仕様のどの命題の証拠も食い違いに加わって
 いないとき、かつそのときに限る。**
 
 変数:
@@ -4205,7 +4363,9 @@ theorem assumptionConflicts_nil_iff (c : Checkers) (r : Request) :
           exact absurd (hasSatConflict_intro c r p hpre e he hk _
             (Or.inl ⟨hc, _, hsub, q, hq, ⟨e', he', hk', hc'⟩, hpre'⟩)) (h p hp)
 
-/-- **終了の大分類が「処理エラー」でない報告書には、技術的な異常が無く、その逆も成り立つ。** 成功・
+/-- 題名: 終了の大分類が「処理エラー」でないのは、2 つの診断の一覧が空で、どの命題にも技術的な異常が無いとき、かつそのときに限る
+
+**終了の大分類が「処理エラー」でない報告書には、技術的な異常が無く、その逆も成り立つ。** 成功・
 成立しない・入力が使えない・対応範囲外のどれで終わった報告書にも、検査を通った証明と確認済みの
 反例の両方が出された命題は無く、証拠が、前提の集合の充足可能性の証人と、その集合に含まれる集合の
 矛盾の証明の食い違いに加わっている命題も無く、二つの診断の一覧はどちらも空である。異常が、ほかの分類の陰に隠れることは
@@ -4229,7 +4389,9 @@ theorem decided_consistent (c : Checkers) (r : Request) :
 
 /-! ### The owner's rules on conflicting evidence, empty specifications and unused evidence -/
 
-/-- **検査と監査を通り明示された前提だけを使う証明と、確認済みの反例が、同じ命題に両方出された
+/-- 題名: 同じ命題に検査を通った証明と確認済みの反例が両方あれば、検証は処理エラーで終わり、その命題は理由「証拠の食い違い」で未証明になる
+
+**検査と監査を通り明示された前提だけを使う証明と、確認済みの反例が、同じ命題に両方出された
 検証は、「処理エラー」（終了コード 5）で終わる。** 証明に充足可能性の証人が添えられているか
 どうか、明示された前提の矛盾が示されているかどうかには依らない（仮定に現れない）。その命題は
 「証明済み」にも「反例あり」にもならず、結果は「未証明」、理由は「証拠の食い違い」だけで、食い違った
@@ -4260,7 +4422,9 @@ theorem checked_proof_counterexample_failure (c : Checkers) (r : Request) (p : P
   · simp [rowResult, rowOutcome, hpre, han]
   · simp [rowReasons, rowOutcome, hpre, han]
 
-/-- **ある前提の集合の充足可能性の証人と、その集合に含まれる集合の矛盾の証明の両方が有効と判定
+/-- 題名: 前提の集合の充足可能性の証人と、その部分集合の矛盾の証明が両方有効なら、検証は処理エラーで終わり、関わる命題は理由「証拠の食い違い」で未証明になる
+
+**ある前提の集合の充足可能性の証人と、その集合に含まれる集合の矛盾の証明の両方が有効と判定
 された検証は、「処理エラー」（終了コード 5）で終わる。** 含まれる集合は、同じ集合でも真部分集合
 でもよい（並び順と重複を除いて、矛盾の証明の側の前提の識別がどれも証人の側の集合にある）。証人と
 矛盾の証明が、証拠のどちらの成果物（明示された前提についてのもの、証明が使った前提についての
@@ -4318,7 +4482,9 @@ theorem witness_contradiction_failure (c : Checkers) (r : Request) (W C : Assump
   · simp [rowResult, rowOutcome, hpre₂, han₂]
   · simp [rowReasons, rowOutcome, hpre₂, han₂]
 
-/-- **結果が「証明済み」と報告される命題に明示された前提の集合についても、その部分集合についても、
+/-- 題名: 結果が「証明済み」の命題に明示された前提の集合とその部分集合について、数えられる矛盾の証明は依頼のどこにも無い
+
+**結果が「証明済み」と報告される命題に明示された前提の集合についても、その部分集合についても、
 矛盾の証明が有効と判定された証拠は、依頼のどこにも無い。** 同じ命題の証拠にも、ほかの命題の証拠
 にも無い。あれば、その命題は「証明済み」ではなく「未証明」（理由: 証拠の食い違い）と報告され、
 検証は処理エラーで終わる（`witness_contradiction_failure`）。
@@ -4344,7 +4510,9 @@ theorem proved_row_no_contradiction (c : Checkers) (r : Request) (p : PropSpec)
   obtain ⟨hpre, hpr, _, _, hns⟩ := (rowResult_proved_precheck c r p).1 h
   exact fun hcl => hns (hasSatConflict_of_proved c r p hpre hpr ⟨C, hsub, hcl⟩)
 
-/-- **明示された前提の矛盾だけでは、処理エラー（終了コード 5）にならない。** どの命題にも確認
+/-- 題名: 反例も前提の充足可能性の食い違いも無ければ、前提の矛盾を示す証拠があっても処理エラーにはならず、その命題は未証明で検証は成立しない
+
+**明示された前提の矛盾だけでは、処理エラー（終了コード 5）にならない。** どの命題にも確認
 済みの反例が出されておらず、前提の充足可能性についての検査器の答えの食い違いが（`SatConflict` でない: ある集合の有効な証人と、その集合に含まれる集合の有効な矛盾の
 証明が、依頼の証拠のどこにも並んでいない）検証は、前提の矛盾を示す証拠が出されていても、「処理
 エラー」では終わらない。その命題は「証明済み」にならず（結果は「未証明」）、検証は成立しない。
@@ -4389,7 +4557,9 @@ theorem assumption_contradiction_not_conflict (c : Checkers) (r : Request) (p : 
     | notProved => rfl
   · exact (exit_notEstablished_iff c r).2 ⟨hnc, h1, h2, h3, h4, h5, h6, h7, h8, Or.inr ⟨p, hp, hnp⟩⟩
 
-/-- **成り立たない条件に「命題が 1 つ以上ある」が挙がるのは、仕様に形式命題が一つも無いとき、
+/-- 題名: 満たされない条件に「命題が 1 つ以上ある」が挙がるのは、仕様に命題が 1 つも無いとき、かつそのときに限る
+
+**成り立たない条件に「命題が 1 つ以上ある」が挙がるのは、仕様に形式命題が一つも無いとき、
 かつそのときに限る。** 検証する形式命題が無いことは、この条件の名前で報告書に明示される。
 
 変数:
@@ -4399,7 +4569,9 @@ theorem failed_nonempty_iff (c : Checkers) (r : Request) :
     .nonempty ∈ (mkReport c r).failed ↔ r.spec.propositions = [] := by
   simp [Report.failed, mkReport, verifyConditions, List.isEmpty_iff]
 
-/-- **成り立たない条件に「証拠と命題の対応」が挙がるのは、どの命題にも対応しない証拠の一覧が空で
+/-- 題名: 満たされない条件に「証拠と命題の対応」が挙がるのは、どの命題にも対応しない証拠があるとき、かつそのときに限る
+
+**成り立たない条件に「証拠と命題の対応」が挙がるのは、どの命題にも対応しない証拠の一覧が空で
 ないとき、かつそのときに限る。** 仕様のどの命題にも対応しない証拠が添えられていることは、この条件の
 名前と、その証拠の一覧で報告書に明示される。
 
@@ -4412,7 +4584,9 @@ theorem failed_evidenceMatched_iff (c : Checkers) (r : Request) :
   rw [h, ne_eq, unmatched_nil_iff, ← evidenceMatchedOk_iff]
   simp [Report.failed, mkReport, verifyConditions]
 
-/-- **形式命題が一つも無く、証拠も添えられていない検証は、成功では終わらず、成り立たない条件に
+/-- 題名: 命題も証拠も無い検証は成功せず、「命題が 1 つ以上ある」が満たされない条件に挙がり、入力が使えれば「成立しない」で終わる
+
+**形式命題が一つも無く、証拠も添えられていない検証は、成功では終わらず、成り立たない条件に
 「命題が 1 つ以上ある」が挙がり、「証拠と命題の対応」は挙がらない。** 入力が使え、処理が対応範囲内に
 あれば、終了の大分類は「成立しない」（終了コード 1）で、その理由（最初に成り立たない条件）は
 「命題が 1 つ以上ある」、すなわち検証する形式命題が無いことである。
@@ -4450,7 +4624,9 @@ theorem empty_spec_no_evidence (c : Checkers) (r : Request) (he : r.spec.proposi
     show firstFailed (verifyConditions c r) = some .nonempty
     simp [verifyConditions, firstFailed, hcons, a1, a2, a3, a4, a5, a6, a7, a8, a9, he]
 
-/-- **形式命題が一つも無いのに証拠が添えられている検証は、「入力が使えない」（終了コード 3）で
+/-- 題名: 命題が無いのに証拠がある検証は「入力が使えない」で終わり、どの証拠も「どの命題にも対応しない証拠」に並ぶ
+
+**形式命題が一つも無いのに証拠が添えられている検証は、「入力が使えない」（終了コード 3）で
 終わる。** 成り立たない条件には「証拠と命題の対応」と「命題が 1 つ以上ある」の両方が挙がり、添え
 られた証拠は一件残らず「どの命題にも対応しない証拠」の一覧に並ぶ。理由（最初に成り立たない条件）は
 「証拠と命題の対応」か、それより前に並ぶ入力の条件（仕様、対象、入力の仕様との一致、来歴）で
@@ -4482,7 +4658,9 @@ theorem empty_spec_with_evidence (c : Checkers) (r : Request) (he : r.spec.propo
   rw [failed_evidenceMatched_iff]
   exact fun h => hnm ((unmatched_nil_iff r).1 h)
 
-/-- **報告書の「使われなかった証拠」は、申告する証明目標が今回生成した証明目標と違う証拠の一覧で
+/-- 題名: 報告書の「使われなかった証拠」は、申告した証明目標が今回の目標と違う証拠の一覧である
+
+**報告書の「使われなかった証拠」は、申告する証明目標が今回生成した証明目標と違う証拠の一覧で
 ある。**
 
 変数:
@@ -4578,7 +4756,9 @@ theorem hasSatConflict_cons_noClaim (c : Checkers) (r : Request) (e : ProofEvide
     exact ⟨⟨e', List.mem_cons_of_mem _ he', hk, S, hS,
       h.imp (fun h => ⟨h.1, (hsub S).2 h.2⟩) (fun h => ⟨h.1, (hsup S).2 h.2⟩)⟩, hpre⟩
 
-/-- **判定が「エラー」になる証拠を依頼に足しても、前提の充足可能性についての食い違いは変わらない。**
+/-- 題名: 判定が「エラー」になる証拠を依頼に足しても、どの命題についても前提の充足可能性の食い違いは変わらない
+
+**判定が「エラー」になる証拠を依頼に足しても、前提の充足可能性についての食い違いは変わらない。**
 足す証拠が、対応するどの命題についても判定「エラー」（申告する証明目標が今回生成した証明目標と違う
 など）なら、その証拠に添えられた充足可能性の証人も矛盾の証明も読まれないので、どの命題についても、
 証拠が食い違いに加わっているかどうかは同じである。使われない証拠に添えられた証人や矛盾の証明は、
@@ -4741,7 +4921,9 @@ theorem unstated_not_decisive (c : Checkers) (s : SpecIdentity) (v : VersionIden
     rw [ha] at hu
     cases hu
 
-/-- **仕様に無い前提を使う証明を依頼に足しても、どの命題についても、検証の仕組みの技術的な異常の
+/-- 題名: 仕様に無い前提を使う証明を依頼に足しても、どの命題の技術的な異常の有無も変わらない
+
+**仕様に無い前提を使う証明を依頼に足しても、どの命題についても、検証の仕組みの技術的な異常の
 有無は変わらない。** 足す証拠が、対応するどの命題についても、その命題に明示されていない前提を使う
 証明であるなら、その証拠は、検査を通った証明と確認済みの反例の食い違いにも、前提の充足可能性に
 ついての検査器の答えの食い違いにも加わらない。その証拠に添えられた充足可能性の証人や矛盾の証明が

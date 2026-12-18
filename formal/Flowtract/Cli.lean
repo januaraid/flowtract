@@ -1099,7 +1099,9 @@ def Invocation.combination (inv : Invocation) : Option Combination :=
   | some f, some d, some e => some ⟨f, d, e⟩
   | _, _, _ => none
 
-/-- A supported combination names a known framework and exactly the dialect and the
+/-- 題名: 対応する組合せは、既知の枠組みと、形式意味論のある方言・実行エンジンからなる
+
+A supported combination names a known framework and exactly the dialect and the
 engine the formal semantics is given for.
 
 変数:
@@ -1111,7 +1113,9 @@ theorem supported_combination (k : Combination) (h : k.supported = true) :
     List.mem_cons, List.not_mem_nil, or_false] at h
   rcases h with rfl | rfl <;> exact ⟨by decide, rfl, rfl⟩
 
-/-- **要件検証の呼び出しは、三つの軸をすべて明示している。** 整っている呼び出しなら、
+/-- 題名: 整った要件検証の呼び出しでは、枠組み・方言・実行エンジンの組合せが必ず決まる
+
+**要件検証の呼び出しは、三つの軸をすべて明示している。** 整っている呼び出しなら、
 枠組み・方言・実行エンジンの組合せが必ず決まる。
 
 変数:
@@ -1288,7 +1292,9 @@ def Outcome.exitClass : Outcome → ExitClass
 例: `verify` で未証明の命題が残ったときの終了コードは 1。コンパイル成果物が読めなかったときは 3。 -/
 def exitCode (o : Outcome) : Nat := o.exitClass.code
 
-/-- **Exit code 0 means success and nothing else**: an established requirement
+/-- 題名: 終了コード 0 の結果は、答えの引き渡し、成立した報告書を持つ要件検証、問題の無い検査のどれかだけである
+
+**Exit code 0 means success and nothing else**: an established requirement
 verification, a product without a problem, or a delivered answer.
 
 This is a statement about an outcome value. For an outcome that carries a report it says
@@ -1326,7 +1332,9 @@ theorem exit_zero_iff (o : Outcome) :
 def verifyOutcome (c : Checkers) (r : Request) : Outcome :=
   .verified (mkReport c r)
 
-/-- **要件検証の終了コードが 0 になるのは、検証が成立したとき、かつそのときに限る。** すなわち、
+/-- 題名: 要件検証の終了コードが 0 になるのは、検証が成立するとき、かつそのときに限る
+
+**要件検証の終了コードが 0 になるのは、検証が成立したとき、かつそのときに限る。** すなわち、
 仕様の命題がすべて証明済みで、入力と証拠の整合も確かめられたときだけである。
 
 変数:
@@ -1337,7 +1345,9 @@ theorem exit_verify (c : Checkers) (r : Request) :
   show (mkReport c r).exitClass.code = ExitClass.success.code ↔ _
   rw [ExitClass.code_inj, Report.exitClass_success_iff, mkReport_established]
 
-/-- **要件検証の終了コードが 1 になるのは、証拠に矛盾が無く、入力が使え、処理が対応範囲内に
+/-- 題名: 要件検証の終了コードが 1 になるのは、異常が無く入力が使え対応範囲内で、命題が無いか証明済みでない命題があるとき、かつそのときに限る
+
+**要件検証の終了コードが 1 になるのは、証拠に矛盾が無く、入力が使え、処理が対応範囲内に
 あり、それでも証明が足りないとき、かつそのときに限る。** 仕様に命題が一つも無いか、結果が
 「証明済み」でない命題がある。同じ命題に検査を通った証明と確認済みの反例の両方がある場合と、同じ
 前提の集合について充足可能性の証人と矛盾の証明の両方が有効と判定された場合（終了
@@ -1366,7 +1376,9 @@ theorem exit_verify_one_iff (c : Checkers) (r : Request) :
   show (mkReport c r).exitClass.code = ExitClass.notEstablished.code ↔ _
   rw [ExitClass.code_inj]
 
-/-- **同じ命題に、検査を通った証明と確認済みの反例の両方が出された要件検証と、ある前提の集合の
+/-- 題名: 要件検証の終了コードが 5 になるのは、ある命題に技術的な異常があるとき、かつそのときに限る
+
+**同じ命題に、検査を通った証明と確認済みの反例の両方が出された要件検証と、ある前提の集合の
 充足可能性の証人と、その集合に含まれる集合（同じ集合か真部分集合）の矛盾の証明の両方が有効と
 判定された要件検証は、終了コード 5 で終わる。** ほかの条件（証拠の来歴、ほかの命題の文の型など）が成り立つかどうかには依らない。検証の
 仕組みの技術的な異常（`HasAnomaly`）であり、証明済み（0）にも、成立しない（1）にも、入力が
@@ -1419,7 +1431,9 @@ theorem exit_verify_five_iff (c : Checkers) (r : Request) :
   show (mkReport c r).exitClass.code = ExitClass.failure.code ↔ _
   rw [ExitClass.code_inj]
 
-/-- A wrong invocation, unusable input, unsupported processing, a failure of Flowtract's
+/-- 題名: 呼び出しの誤り・入力の不備・対応範囲外・処理の失敗・中断は、それぞれ終了コード 2・3・4・5・5 になる
+
+A wrong invocation, unusable input, unsupported processing, a failure of Flowtract's
 own processing and an interruption each have their fixed non-zero code.
 
 変数:
@@ -1434,7 +1448,9 @@ theorem exit_classes (e : UsageError) (i : InputError) (u : UnsupportedError) (d
       exitCode (.failed d) = 5 ∧ exitCode (.interrupted k) = 5 :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- **終了コード 2 は、呼び出し方の誤りだけを表す。**
+/-- 題名: 終了コード 2 は、呼び出し方の誤りだけを表す
+
+**終了コード 2 は、呼び出し方の誤りだけを表す。**
 
 変数:
 * `o` — 操作の結果。例: 必須のオプションが足りない呼び出しの結果
@@ -1452,7 +1468,9 @@ theorem exit_two_iff (o : Outcome) : exitCode o = 2 ↔ ∃ e, o = .usage e := b
   | checked n => cases n <;> simp [Outcome.exitClass]
   | delivered => simp [Outcome.exitClass]
 
-/-- **終了コード 5 は、Flowtract 自身の処理の失敗、資源の上限による中断、証拠の矛盾のどれか
+/-- 題名: 終了コード 5 は、処理の失敗、資源の上限による中断、技術的な異常で止まった報告のどれかだけを表す
+
+**終了コード 5 は、Flowtract 自身の処理の失敗、資源の上限による中断、証拠の矛盾のどれか
 だけを表す。** はじめの二つの結果は報告を伴わない。三つ目は、報告の条件のうち最初に成り立たない
 ものが「証拠に矛盾が無い」（`evidenceConsistent`。条件の並びの先頭）である報告を伴う結果で、同じ
 命題に検査を通った証明と確認済みの反例の両方がある場合、または、ある前提の集合の充足可能性の
@@ -1490,7 +1508,9 @@ structure Output where
   format : Format
   outcome : Outcome
 
-/-- The exit code does not depend on the output format: text and JSON are two renderings
+/-- 題名: 終了コードは、出力の形式（テキストか JSON か）に依らない
+
+The exit code does not depend on the output format: text and JSON are two renderings
 of one outcome. -/
 theorem exit_format_independent (o : Outcome) (f g : Format) :
     exitCode (Output.mk f o).outcome = exitCode (Output.mk g o).outcome := rfl
@@ -1523,7 +1543,9 @@ def combinationOutcome (inv : Invocation) (framework : Framework) (cfg : ExecCon
       else some (.input (.framework k framework))
     else some (.unsupported (.combination k))
 
-/-- **未対応の組合せと、食い違った組合せは、推測で処理されない。** 処理に進むのは、明示された
+/-- 題名: 組合せの検査を通るのは、組合せが対応一覧にあり、成果物の枠組みと実行設定の方言・エンジンが指定と一致するときだけである
+
+**未対応の組合せと、食い違った組合せは、推測で処理されない。** 処理に進むのは、明示された
 組合せが処理する組合せの一覧にあり、読み取ったコンパイル済み成果物が明示された枠組みの作った
 ものであり、読み取った実行設定の方言とエンジンが、明示されたものと一致するときだけである。
 
@@ -1549,7 +1571,9 @@ theorem combination_checked (inv : Invocation) (framework : Framework) (cfg : Ex
       · simp [hf, hc] at h
     · simp [hf] at h
 
-/-- **枠組みの食い違いは「入力が使えない」で終わる。** 明示された組合せが処理する組合せの一覧に
+/-- 題名: 対応一覧にある組合せでも、成果物を作った枠組みが指定と違えば、終了コード 3 で終わる
+
+**枠組みの食い違いは「入力が使えない」で終わる。** 明示された組合せが処理する組合せの一覧に
 あっても、読み取ったコンパイル済み成果物が別の枠組みで作られていれば、処理には進まず、
 終了コードは 3 である。
 
@@ -1568,7 +1592,9 @@ theorem framework_mismatch_rejected (inv : Invocation) (framework : Framework)
   simp only [hs, ↓reduceIte, hne]
   exact ⟨_, rfl, rfl⟩
 
-/-- **組合せを理由に処理を止めた実行は、対応範囲外（終了コード 4）か、入力が使えない（終了コード
+/-- 題名: 組合せを理由に止めた実行は、一覧に無い組合せなら終了コード 4、一覧にあって食い違うなら 3 で終わる
+
+**組合せを理由に処理を止めた実行は、対応範囲外（終了コード 4）か、入力が使えない（終了コード
 3）で終わる。** 一覧に無い組合せは前者、コンパイル済み成果物を作った枠組みやコンパイル済みの
 設定と食い違う組合せは後者である。
 
@@ -1674,7 +1700,9 @@ theorem describe_complete (o : Operation) :
     · rw [← Opt.name_inj x opt hn]; exact Or.inl hx
     · rw [← Opt.name_inj x opt hn]; exact Or.inr hx
 
-/-- **`describe` は、起こりうる終了コードをすべて、その意味とともに説明する。** どの結果の
+/-- 題名: describe の説明には、どの結果の終了コードもその大分類と組で載り、同じ終了コードが 2 回載ることは無い
+
+**`describe` は、起こりうる終了コードをすべて、その意味とともに説明する。** どの結果の
 終了コードも、その終了の大分類と組になって説明に載っており、同じ終了コードが二つの意味で載る
 ことは無い。
 

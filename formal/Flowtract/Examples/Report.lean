@@ -44,12 +44,16 @@ theorem established_obligations :
                         artifact := .proof "proof:orders-preserved" [aNN] }]
          used := [⟨aNN, some .otherInputs⟩], coverage := none }] := by decide
 
-/-- The target is an ordinary table, rebuilt at every run: there is no state before the run,
+/-- 題名: 例: 毎回作り直す通常のテーブルの報告書には、更新前の状態についての文ごとのまとめが無い
+
+The target is an ordinary table, rebuilt at every run: there is no state before the run,
 so the rows carry no coverage of pre-run states and the report has no summary per
 statement. -/
 theorem established_no_prestate_notion : established.statementCoverage = [] := by decide
 
-/-- The stated assumption is listed with the table it declares and its use: the accepted
+/-- 題名: 例: 成立した報告書は、前提を宣言したテーブルと「外部確認が必要」とともに挙げ、形式命題の無い条件を書かれたとおりに挙げる
+
+The stated assumption is listed with the table it declares and its use: the accepted
 proof has it as a hypothesis, so it needs confirmation outside; the report says nothing
 about the data. The condition without a formal proposition is listed as it is written, and
 the verification is established all the same: exit class success. -/
@@ -90,6 +94,7 @@ theorem established_limits :
 
 def noEvidence : Report := mkReport c { req with evidence := [] }
 
+/-- 題名: 例: 証拠の無い依頼の報告書は成立せず、命題は理由「証拠なし」で未証明、終了の大分類は「成立しない」 -/
 theorem not_attempted :
     noEvidence.established = false ∧ noEvidence.failed = [.obligations] ∧
     noEvidence.obligations.map (fun x => (x.result, x.reasons, x.attempts)) =

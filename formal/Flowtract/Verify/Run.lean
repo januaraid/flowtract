@@ -1267,7 +1267,9 @@ verification reports as "counterexample" is decided by the existing definitions
 (`evidenceVerdict`, `mkReport`) from the checker `counterexample` of the run; the
 statements below say what that checker rests on and what it means. -/
 
-/-- **A counterexample the checkers accept is one the fact table confirms.**
+/-- 題名: 検査器が反例を受理するなら、その目標を持ち、事実の表が反例と確認した証拠がある
+
+**A counterexample the checkers accept is one the fact table confirms.**
 
 **検査器が受理する反例は、事実の表が確認した反例である。** 実行の反例の検査が、目標 `g` について
 識別値 `w` を受理するなら、ちょうどその目標を持つ反例の証拠があり、事実の表はその証拠について
@@ -1286,7 +1288,9 @@ theorem counterexample_accepted (i : Input) (L : ReqLib) (g : Goal) (w : Digest)
   obtain ⟨en, hen, ⟨hg, -⟩, hr⟩ := h
   exact ⟨en, hen, hg, hr⟩
 
-/-- **A candidate that was not confirmed is never a counterexample.** If the fact table
+/-- 題名: 事実の表がどの証拠についても反例を確認していない目標には、検査器は反例を受理しない
+
+**A candidate that was not confirmed is never a counterexample.** If the fact table
 does not confirm the counterexample of any item of evidence with the goal `g` — the data
 could not be read, the theorem does not exist, it does not state the refutation of this
 run (it is about another model, another statement, other assumptions or other data), the
@@ -1345,7 +1349,9 @@ def Entry.RefutationHolds (i : Input) (L : ReqLib) (en : Entry) : Prop :=
   ∃ x cx, en.expected = some x ∧ en.fact.bind (·.counterexample) = some cx ∧
     x.proof.Refuted i.consts L i.model.toTree cx.toTree
 
-/-- **A confirmed counterexample is a counterexample of the model of this run, if the
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）確認された反例は、今回の実行のモデルについて前提を満たす入力で要件に反する実行を示す
+
+**A confirmed counterexample is a counterexample of the model of this run, if the
 kernel's answer is right.** Let an item of evidence be a confirmed counterexample
 (`Entry.refutes`), and suppose the certified refutation the kernel was asked about holds
 (`Entry.RefutationHolds`). Then the item names a proposition `sp` of the requirement
@@ -1423,7 +1429,9 @@ theorem confirmed_counterexample (i : Input) (L : ReqLib) (en : Entry) (hen : en
       rw [hk]
       exact ⟨h.2, runRefutes_not_goal h⟩⟩
 
-/-- **A confirmed counterexample of a proposition prevents exit code 0.** If the fact
+/-- 題名: 要件体系のある命題の今回の目標について反例が確認されていれば、終了コードは 0 にならない
+
+**A confirmed counterexample of a proposition prevents exit code 0.** If the fact
 table confirms a counterexample for the goal of a proposition of the requirement system
 under the assumptions stated for it, the verification does not end with exit code 0,
 whatever other evidence is given.
