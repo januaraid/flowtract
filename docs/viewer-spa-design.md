@@ -55,7 +55,7 @@
 | `title` | `decl/<n>.json`、`external.json` の宣言ごと | 著者が書いた命題の題名（説明文の `題名:` の段落）。無ければ `null` | 生成器（W3） |
 | `textChanges[].title`、`declKinds` の `title`、`oldDecls[].title` | `diff.json` | 題名だけの変更、内容と題名の変更、変更前の題名 | 生成器（W3） |
 | `status` | `catalog.json`（`docs --results` のときだけ） | `note`、`targets[]`（`target`、`file`、`run`・`runText`・`runTextJa`、`correspondence`・`provenanceText`・`provenanceTextJa`、`incomplete`、`normalExecution`、`requirements[]`（`key` は `[対象, 要件の識別子]`。`status`、条件の数の `breakdown`、`conditions[]`（`condition` は `R-01#1` の形、`index` は要件の中の位置（1 から）、`status`、`propositions[]`（`id`、`position` は条件の中の位置（1 から）、`kind`、`statement`、`status`）））、`goals[]`（`id`、`requirements`、要件を 1 回だけ数えた `breakdown`） | `Flowtract.Verify.Status`（W2） |
-| `quality.json` | 部品 | `summary` と `findings[]`（`declaration`、`place`、`issue`、`subject`、`class`、`reason`） | 生成器（W3） |
+| `quality.json` | 部品 | `summary`、`findings[]`（`declaration`、`place`、`issue`、`subject`、`class`、`reason`）と、読み下しを作らなかった宣言の `notRead[]`（`declaration`、`why`） | 生成器（W3） |
 
 `run` が `normal` でないとき（入力の不備、対応範囲外、食い違う証拠、中断、技術的な異常）は、通常の証明状況とは別の軸として、
 その文（`runText`）を出し、要件の状態は出さない。目標・目的には状態が無く、配下の要件の数（`breakdown`）だけを出す。

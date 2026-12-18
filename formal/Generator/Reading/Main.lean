@@ -4,7 +4,8 @@ import Generator.Reading.All
 # flowtract-readings — the readings of compiled modules, as text
 
 A development tool of this repository, not a product command: it prints the readings the
-catalog generator makes, with the count of those that are full, partial and missing.
+catalog generator makes, with the count of those that are full, partial and missing, and of the
+definitions not read because their value is over the size the generator reads.
 
     flowtract-readings --lib <dir of .olean> [--path <dir>]... --root <Module>...
         [--only <name>]... [--all] [--trace] [--must-differ <file>]
@@ -86,6 +87,7 @@ unsafe def readings (argv : List String) : IO UInt32 := do
   let mut dfull := 0
   let mut dpart := 0
   let mut dnone := 0
+  let mut notRead := 0
   let mut texts : Std.HashMap String String := {}
   let mut slow : Array (Nat × Name) := #[]
   for n in ds do
@@ -93,6 +95,10 @@ unsafe def readings (argv : List String) : IO UInt32 := do
     if !o.only.isEmpty && !o.only.contains name then continue
     if o.trace then IO.eprintln name
     let a ← IO.monoMsNow
+    if let some w := notReadWhy env n then
+      notRead := notRead + 1
+      if o.all || !o.only.isEmpty then IO.println s!"== {n} [not read]\n    {w}\n"
+      continue
     let some r ← readDeclaration cat env n | continue
     let b ← IO.monoMsNow
     slow := slow.push (b - a, n)
@@ -107,7 +113,7 @@ unsafe def readings (argv : List String) : IO UInt32 := do
     texts := texts.insert name (String.ofList r.text)
     if o.all || !o.only.isEmpty then IO.println (show_ n r)
   let t3 ← IO.monoMsNow
-  IO.println s!"theorems: full {full}, part {part}, none {none_}; definitions: full {dfull}, part {dpart}, none {dnone}"
+  IO.println s!"theorems: full {full}, part {part}, none {none_}; definitions: full {dfull}, part {dpart}, none {dnone}; not read (over the size read): {notRead}"
   IO.println s!"time ms: load {t1 - t0}, vocabulary {t2 - t1}, readings {t3 - t2}; entries {cat.vocabulary.entries.size}"
   for (ms, n) in (slow.qsort (·.1 > ·.1)).toList.take 5 do IO.println s!"  {ms} ms {n}"
   let mut bad := 0

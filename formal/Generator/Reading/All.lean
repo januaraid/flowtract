@@ -16,6 +16,24 @@ allocations and not time, so that the limit does not depend on the machine): eve
 its own budget (`attemptBudget`), and this bounds the rest. -/
 def readingLimit : Nat := (attemptLimit + 1) * attemptBudget
 
+/-- The size (`sizeUpTo`) above which the value of a definition is not read: a longer value would
+not be read in a line. Such a definition is reported as not read (`notReadWhy`), never left out
+silently. -/
+def readSizeLimit : Nat := 400
+
+/-- Why a definition that the readings would otherwise state is not read, if it is not: its value
+is over `readSizeLimit` (`definitionOf`, `fieldsOf`). A field of a structure and an instance are
+never stated by a reading and are not reported. A definition over the limit is reported whatever
+else would keep it from being read (recursion, for one): the size alone already does. -/
+def notReadWhy (env : Environment) (n : Name) : Option String :=
+  match env.find? n with
+  | some (.defnInfo d) =>
+    if (env.getProjectionFnInfo? d.name).isSome || isInstanceCore env d.name then none
+    else if sizeUpTo readSizeLimit (stripM d.value) > readSizeLimit then
+      some s!"値が大きすぎるため読み下しを作らなかった（項の大きさが上限 {readSizeLimit} を超える）"
+    else none
+  | _ => none
+
 def runCore {α : Type} (env : Environment) (limit : Nat) (act : MetaM α) : IO α := do
   let (r, _) ← act.run'.toIO
     { fileName := "<catalog>", fileMap := default, maxHeartbeats := limit, maxRecDepth := 4096 } { env }
@@ -29,7 +47,7 @@ def definitionOf (d : DefinitionVal) : MetaM (Option Expr) := do
   -- a field of a structure, and an instance
   if (env.getProjectionFnInfo? d.name).isSome || isInstanceCore env d.name then return none
   let v := stripM d.value
-  if sizeUpTo 400 v > 400 then return none
+  if sizeUpTo readSizeLimit v > readSizeLimit then return none
   let used := v.getUsedConstants
   if used.any (fun c => c == d.name || isRecCore env c || isAuxRecursor env c || isNoConfusion env c ||
       c == ``WellFounded.fix || c == ``sorryAx || c == ``Acc.rec) then return none
@@ -49,7 +67,7 @@ def fieldsOf (d : DefinitionVal) : MetaM (Option Expr) := do
   let env ← getEnv
   if isInstanceCore env d.name then return none
   let v := stripM d.value
-  if sizeUpTo 400 v > 400 then return none
+  if sizeUpTo readSizeLimit v > readSizeLimit then return none
   lambdaTelescope v fun xs body => do
     let some c := body.getAppFn.constName? | return none
     let some (.ctorInfo ci) := env.find? c | return none

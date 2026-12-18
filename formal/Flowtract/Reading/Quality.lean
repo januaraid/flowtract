@@ -19,6 +19,8 @@ is missing and fix it:
   longer Lean name stays a missing name);
 * a reading that could not be checked against its proposition, a part shown in Lean's
   notation instead of words, a name the data cannot refer to;
+* a definition for which no reading was made at all, with the reason (its value is over the
+  size the generator reads): it is shown by its Lean source, and it is listed, not left out;
 * display metadata that is not used or not consistent: names given for a variable the
   declaration does not have, phrases nothing uses, words the vocabulary refuses;
 * a variable whose name was carried over from an earlier variable of the same Lean name and
@@ -74,6 +76,10 @@ structure ReadingFacts where
   variables : List Variable := []
   /-- Names shown as definitions that the data cannot refer to. -/
   unresolved : List String := []
+  /-- `false`: the generator made no reading for the declaration at all (`extent` is `none`,
+  `why` says why — a value over the size it reads), so there is nothing to check; the
+  declaration is shown by its Lean source. -/
+  made : Bool := true
   deriving DecidableEq, Repr
 
 /-- A declaration as the check sees it.
@@ -131,6 +137,8 @@ inductive Issue where
   /-- A variable left with its Lean name because the noun of its type cannot be a name: the
   Lean name and the noun. -/
   | nounNotUsable (name noun : String)
+  /-- No reading was made for the declaration: the reason. -/
+  | notRead (why : String)
   deriving DecidableEq, Repr
 
 inductive Class where
@@ -170,7 +178,7 @@ def classify (kept : List (String × String)) : Issue → Class × String
     | none => (.missing, "")
   | .unnamedVariable v => if mathLike v then (.kept, "math-variable") else (.missing, "")
   | .noTitle => (.missing, "")
-  | .readbackFailed _ | .fallback .. | .unresolved _ => (.failure, "")
+  | .readbackFailed _ | .fallback .. | .unresolved _ | .notRead _ => (.failure, "")
   | .noSuchVariable _ | .vocabulary _ | .unusedPhrase | .nounNotUsable .. => (.metadata, "")
   | .carriedName .. => (.confirm, "")
 
@@ -181,7 +189,7 @@ def issuesOf (d : Decl) : List Issue :=
   (match d.reading with
     | none => []
     | some r =>
-      (if r.extent == "none" then [.readbackFailed r.why] else []) ++
+      (if r.extent == "none" then [if r.made then .readbackFailed r.why else .notRead r.why] else []) ++
       r.unread.map (fun (p, o, w) => .fallback p o w) ++
       r.unresolved.eraseDups.map .unresolved ++
       r.bare.eraseDups.map .bareName ++
@@ -274,6 +282,16 @@ def countsOf (x : Input) (ns : List String) : Counts :=
     withBareNames := (ds.filter (has fun | .bareName _ => true | _ => false)).length
     titled := (ds.filter (·.title.isSome)).length }
 
+/-- Every declaration of the input for which no reading was made at all, with the reason, in
+the order of the input: wherever it stands, also outside the scope of the findings, so that a
+declaration that is not read is listed and counted and never just absent.
+
+意味: 読み下しを作らなかった宣言のすべて（理由つき）。所見の範囲の外のものも挙げる。 -/
+def notRead (x : Input) : List (String × String) :=
+  x.decls.filterMap fun d => match d.reading with
+    | some r => if r.made then none else some (d.name, r.why)
+    | none => none
+
 def summary (x : Input) : Summary :=
   { conditions := countsOf x ((x.places.filter (·.condition != 0)).map (·.declaration)).eraseDups
     listed := countsOf x (x.places.map (·.declaration)).eraseDups }
@@ -338,12 +356,13 @@ def Issue.key : Issue → String
   | .noSuchVariable _ => "no-such-variable" | .vocabulary _ => "vocabulary" | .unusedPhrase => "unused-phrase"
   | .carriedName .. => "carried-name"
   | .nounNotUsable .. => "noun-not-usable"
+  | .notRead _ => "not-read"
 
 /-- What the issue is about: a name, a place, a message. -/
 def Issue.subject : Issue → String
   | .noTitle | .unusedPhrase => ""
   | .bareName n | .unnamedVariable n | .unresolved n | .noSuchVariable n => n
-  | .readbackFailed w | .vocabulary w => w
+  | .readbackFailed w | .vocabulary w | .notRead w => w
   | .fallback p o w => p ++ " " ++ o ++ " — " ++ w
   | .carriedName k n => k ++ " → " ++ n
   | .nounNotUsable o n => o ++ " — " ++ n
@@ -365,6 +384,7 @@ def Issue.label : Issue → String
   | .unusedPhrase => "使われていない言い方"
   | .carriedName .. => "同じ Lean の名前・同じ型の前の変数から引き継いだ変数の名前（役割が同じか作者が確かめる）"
   | .nounNotUsable .. => "型の名詞が変数の名前に使えず（論理の語・助詞を含む）、Lean の名前のままの変数"
+  | .notRead _ => "読み下しを作らなかった宣言（Lean の原文で表示）"
 
 def Class.label : Class → String
   | .missing => "未整備" | .kept => "意図的に原語のまま" | .failure => "原文へのフォールバック"
@@ -396,7 +416,11 @@ def text (x : Input) : String :=
         "・" ++ ((f.place.map Place.text).getD "（場所なし）") ++ " " ++ f.declaration ++ ": " ++
           f.issue.label ++ (if f.issue.subject.isEmpty then "" else " — " ++ f.issue.subject) ++
           (if f.reason.isEmpty then "" else "（理由: " ++ f.reason ++ "）"))
-  "\n".intercalate (head ++ byClass) ++ "\n"
+  let nr := notRead x
+  let unread := if nr.isEmpty then [] else
+    ("" :: s!"== 読み下しを作らなかった宣言（{nr.length}。所見の範囲の外のものも含む）" ::
+      nr.map fun (n, w) => "・" ++ n ++ ": " ++ w)
+  "\n".intercalate (head ++ byClass ++ unread) ++ "\n"
 
 /-- 意味: JSON の文字列にする（制御文字と引用符を逃がす）。 -/
 def jstr (s : String) : String :=
@@ -411,8 +435,9 @@ def placeJson : Option Place → String
       ",\"requirement\":" ++ jstr p.requirement ++ ",\"condition\":" ++ toString p.condition ++
       ",\"conditionText\":" ++ jstr p.conditionText ++ "}"
 
-/-- **The list for programs** (`flowtract-quality-1`): the counts and every finding with its
-declaration, place, kind, subject, class and reason. -/
+/-- **The list for programs** (`flowtract-quality-1`): the counts, every finding with its
+declaration, place, kind, subject, class and reason, and every declaration for which no reading
+was made (`notRead`, with the reason; a member added in E5-C2, which existing readers ignore). -/
 def json (x : Input) : String :=
   let s := summary x
   let fs := (findings x).map fun f =>
@@ -425,7 +450,14 @@ def json (x : Input) : String :=
       ",\"withMissingNames\":" ++ toString c.withMissingNames ++
       ",\"withBareNames\":" ++ toString c.withBareNames ++ ",\"titled\":" ++ toString c.titled ++ "}"
   "{\"format\":\"flowtract-quality-1\",\"summary\":{\"conditions\":" ++ counts s.conditions ++
-    ",\"listed\":" ++ counts s.listed ++ "},\"findings\":[" ++ ",".intercalate fs ++ "]}"
+    ",\"listed\":" ++ counts s.listed ++ "},\"findings\":[" ++ ",".intercalate fs ++ "],\"notRead\":[" ++
+    ",".intercalate ((notRead x).map fun (n, w) => "{\"declaration\":" ++ jstr n ++ ",\"why\":" ++ jstr w ++ "}") ++ "]}"
+
+-- A definition with no reading made is listed with its reason, not as a failed check.
+#guard issuesOf (Decl.mk "c" "definition" none (some { extent := "none", why := "w", made := false }) []) ==
+  [Issue.notRead "w"]
+#guard issuesOf (Decl.mk "c" "definition" none (some { extent := "none", why := "w" }) []) ==
+  [Issue.readbackFailed "w"]
 
 -- Short mathematical names are kept; words are not.
 #guard mathLike "x" && mathLike "m₁" && mathLike "t'" && mathLike "x2" && mathLike "α"
