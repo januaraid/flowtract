@@ -976,8 +976,20 @@ def provenanceText (saved current : Saved.Identities) : String :=
     "A saved result exists, but whether it is about the present object cannot be confirmed:" ++ notCompared ++
       " Its results are not shown as states of the present object."
 
+/-- 意味: 識別の種類ごとの、何を識別するかの短い日本語（`kindShort` と同じ内容）。 -/
+def kindShortJa : Saved.Kind → String
+  | .configuration => "フレームワーク・SQL の方言・実行エンジン"
+  | .sources => "Lean のプロジェクトのソースファイル"
+  | .specification => "要件（仕様）"
+  | .schemas => "入力テーブルの宣言されたスキーマ"
+  | .implementation => "実装（対象と依存のコンパイル済みの SQL）"
+  | .proofs => "証明"
+  | .projectSemantics => "プロジェクトがビルドされた Flowtract の意味論"
+  | .toolSemantics => "ツールの Flowtract の意味論"
+  | .analyzer => "GoogleSQL の解析器"
+
 /-- 意味: 識別の種類の一覧を、読点で区切った日本語の文にしたもの。 -/
-def kindsTextJa (ks : List Saved.Kind) : String := "、".intercalate (ks.map Saved.Kind.textJa)
+def kindsTextJa (ks : List Saved.Kind) : String := "、".intercalate (ks.map kindShortJa)
 
 /-- 意味: 来歴の短い文（`provenanceText`）の日本語。同じ範囲のことだけを言う。比べた結果を超えて言わず、再検証した
 とは言わず、違いをどちらが新しいかの変更としては言わない。 -/
