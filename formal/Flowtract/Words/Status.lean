@@ -51,19 +51,19 @@ reading_noun vsRunKindNormal : "通常の終わり方" note "終了コード 0 �
 reading_noun vsRunKindConflicting : "証拠の矛盾による終わり方" note "終了コード 5、理由のコード evidenceConsistent。" := RunKind.conflictingEvidence
 reading_noun vsRunKindInterrupted : "資源の上限による中断" note "終了コード 5、理由のコード timeLimit か memoryLimit。" := RunKind.interrupted
 reading_noun vsRunKindAnomaly : "処理の失敗による終わり方" note "それ以外の終了コード 5。" := RunKind.technicalAnomaly
-reading_phrase vsRunKindOf (e : Nat) (c : String) : "終了コード{e}と理由のコード{c}から決まる実行の終わり方" := runKind e c
+reading_phrase vsRunKindOf (e : Nat) (c : String) : "終了コード：{e}と理由のコード：{c}から決まる実行の終わり方" := runKind e c
 
 /-! ## Records and present propositions -/
 
 reading_noun vsRecorded : "命題の記録"
-  note "保存した結果に記録された、命題 1 つの識別子、種類、属する要件、文の名前と識別値、明示された前提、結果。" := Recorded
+  note "保存した結果に記録された、命題 1 つの識別子、種類、属する要件、文の名前と識別値、前提（先頭にスキーマの前提が並ぶことがある）、結果。" := Recorded
 reading_phrase vsRecordedResult (x : Recorded) : "{x}の記録した結果" := x.result
 reading_noun vsPresentProp : "現在の命題の識別"
   note "コンパイル済みのプロジェクトから検証と同じ方法で求めた、命題 1 つの識別子、種類、属する要件、文の名前と識別値、前提。" := PresentProp
 reading_phrase vsPresentPropOf (ref : Lean.Name → String × String) (s : Spec.System) (r : Spec.Requirement) (p : Spec.Proposition) :
     "{s}の{r}の{p}を、{ref}で求めた現在の識別" := PresentProp.of ref s r p
 reading_phrase vsRecordedMatches (x : Recorded) (p : PresentProp) : "{x}が{p}についての記録である"
-  note "識別子、種類、要件が同じで、文の名前と識別値が同じ（識別値が求められなければ一致しない）で、前提が同じ。" := x.matches p = true
+  note "識別子、種類、要件が同じで、文の名前と識別値が同じ（識別値が求められなければ一致しない）で、前提が同じ（記録の並びが、実行がすべての命題に置くスキーマの前提に続いて、現在の前提と順序どおり同じで、現在の前提の識別値がすべて求められていること）。" := x.matches p = true
 reading_phrase vsVerdictFor (recs : List Recorded) (p : PresentProp) : "記録の一覧{recs}にある、{p}についての記録の結果（無ければ値なし）" := verdictFor recs p
 reading_noun vsRecordedSystem : "要件体系の記録"
   note "保存した結果に記録された、命題とその結果、命題の無い条件、正常実行の結果とその前提。" := RecordedSystem
@@ -83,7 +83,7 @@ reading_phrase vsRequirementStateOf (x : RecordedSystem) (ref : Lean.Name → St
   note "要件の形が記録と同じで、すべての命題にその命題についての記録があるときだけ求める。" := requirementState x ref s r
 reading_noun vsStates : "要件体系の証明状況"
   note "要件ごとの状況と正常実行の結果、通常でない実行の終わり方、または状況を求められない理由のどれか。" := States
-reading_phrase vsStatesStates (rs : List RequirementState) (n : Option Verify.Status.Verdict) : "要件ごとの状況{rs}と正常実行の結果{n}" := States.states rs n
+reading_phrase vsStatesStates (rs : List RequirementState) (n : Option Verify.Status.Verdict) : "要件ごとの状況：{rs}と正常実行の結果：{n}" := States.states rs n
 reading_phrase vsStatesAbnormal (k : RunKind) : "実行が{k}で終わったため状況が無いこと" := States.abnormal k
 reading_phrase vsStatesOf (k : RunKind) (x : RecordedSystem) (ref : Lean.Name → String × String) (s : Spec.System) :
     "{k}で終わった実行の記録{x}から、識別の求め方{ref}で求めた、{s}の証明状況"

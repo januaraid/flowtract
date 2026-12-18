@@ -14,7 +14,7 @@ reading_phrase vvModelNodes (m : Verify.Model) : "{m}の依存閉包のノード
 reading_phrase vvModelTarget (m : Verify.Model) : "{m}の対象の名前"
   note "検証の対象のテーブル、または論理ビューの名前。" := m.target
 reading_phrase vvModelMk (t : String) (i : List Schema.Table) (n : List (String × ClosureNode Query)) :
-    "対象{t}、外部入力テーブルの宣言{i}、ノード{n}からなる形式モデル" := Verify.Model.mk t i n
+    "対象：{t}、外部入力テーブルの宣言：{i}、ノード：{n}からなる形式モデル" := Verify.Model.mk t i n
 reading_phrase vvCoreEnv (ctx : Ctx) : "中核の関数登録簿と{ctx}からなる評価環境"
   note "証明目標が使う評価環境。関数は製品の中核の関数登録簿のもの、実行時の文脈は与えたもの。" := Verify.coreEnv ctx
 reading_phrase vvModelSem (ctx : Ctx) (m : Verify.Model) : "{ctx}のもとで{m}の実行に許される結果"
@@ -45,7 +45,7 @@ reading_phrase vvCxCause (cx : Verify.Counterexample) : "{cx}が述べる失敗�
 reading_phrase vvCxNote (cx : Verify.Counterexample) : "{cx}の作成者の覚え書き"
   note "説明のための文。Flowtract はその内容を確かめない。" := cx.note
 reading_phrase vvCxMk (i : List (String × Table)) (o : Outcome Table) (n : String) (c : Option Verify.Cause) :
-    "入力{i}、提示する結果{o}、覚え書き{n}、原因{c}からなる反例のデータ" := Verify.Counterexample.mk i o n c
+    "入力：{i}、提示する結果：{o}、覚え書き：{n}、原因：{c}からなる反例のデータ" := Verify.Counterexample.mk i o n c
 reading_phrase vvCxPresents (m : Verify.Model) (as : List AssumptionDef) (cx : Verify.Counterexample) :
     "{cx}は、{m}と前提{as}について、反例の候補として確かめる条件をすべて満たす"
   note "(1) 挙げるテーブルが宣言された外部入力テーブルで、同じ名前を 2 回挙げていない。(2) その入力が宣言に合い（REQUIRED の列に NULL が無いことを含む）、並べた前提をすべて満たす。(3) 提示した結果は、ある実行時の文脈でモデルがその入力に許す結果である。(4) 失敗の原因を述べていれば、提示した結果が失敗で、その原因がモデルの上で成り立つ。" := cx.Presents m as
@@ -84,11 +84,11 @@ reading_phrase vvRunRefutes (m : Verify.Model) (as : List AssumptionDef) (cx : V
     "{cx}は、前提{as}のもとでの、{m}の正常実行への反例である"
   note "反例の候補として確かめる条件（Presents）がすべて成り立ち、提示した結果が成功でない（形式意味論の実行時エラーによる失敗、または結果の得られない実行）こと。成功の保証の命題への反例でもある。形式モデルの上の反例である。" := Verify.runRefutes m as cx
 reading_phrase vvCertPostRefutes (T : Verify.Tree) (rd : ReqDef) (as : List AssumptionDef) (C : Verify.Tree) :
-    "木が{T}であるどの形式モデルと木が{C}であるどの反例のデータについても、そのデータは前提{as}のもとでの{rd}についての事後条件への反例である"
-  note "検査のプログラムがカーネルに問う形の命題。木が同じモデルもデータも高々 1 つなので、モデルとデータの木について述べれば postRefutes そのものである。" := Verify.certPostRefutes T rd as C
+    "木が{T}に等しいどのモデルと木が{C}に等しいどの反例のデータについても（ほかで名前の付いたものと同じとは限らぬ）、そのデータは前提{as}のもとでの{rd}についての事後条件への反例である"
+  note "検査のプログラムがカーネルに問う形の命題。木が同じモデルもデータも高々 1 つなので、モデルとデータの木について述べれば、事後条件への反例の命題そのものである。" := Verify.certPostRefutes T rd as C
 reading_phrase vvCertRunRefutes (T : Verify.Tree) (as : List AssumptionDef) (C : Verify.Tree) :
-    "木が{T}であるどの形式モデルと木が{C}であるどの反例のデータについても、そのデータは前提{as}のもとでの正常実行への反例である"
-  note "検査のプログラムがカーネルに問う形の命題。モデルとデータの木について述べれば runRefutes そのものである。" := Verify.certRunRefutes T as C
+    "木が{T}に等しいどのモデルと木が{C}に等しいどの反例のデータについても（ほかで名前の付いたものと同じとは限らぬ）、そのデータは前提{as}のもとでの正常実行への反例である"
+  note "検査のプログラムがカーネルに問う形の命題。木が同じモデルもデータも高々 1 つなので、モデルとデータの木について述べれば、正常実行への反例の命題そのものである。" := Verify.certRunRefutes T as C
 
 /-! ## The cause of a failing run -/
 
@@ -102,7 +102,7 @@ reading_phrase vvCauseRow (c : Verify.Cause) : "{c}の失敗する行"
 reading_phrase vvCauseError (c : Verify.Cause) : "{c}のエラーの種類" := c.error
 reading_phrase vvCauseCall (c : Verify.Cause) : "{c}が述べる関数呼び出しと引数の値（述べていなければ値なし）" := c.call
 reading_phrase vvCauseMk (n : String) (p : ErrorPart) (r : Row) (e : SqlError) (x : Option (FnRef × List Value)) :
-    "ノード{n}の箇所{p}が行{r}でエラー{e}になるという原因（関数呼び出し{x}）" := Verify.Cause.mk n p r e x
+    "ノード{n}の箇所{p}が行{r}でエラー{e}になるという原因（関数呼び出し：{x}）" := Verify.Cause.mk n p r e x
 reading_phrase vvCauseAt (c : Ctx) (cause : Verify.Cause) (ns : List (String × NodeProgram Query)) (db : Database) :
     "{cause}が、{c}のもとで{db}から{ns}を順に実行したときに成り立つかの、評価器による判定"
   note "原因のノードより前のノードは評価器が計算した出力で置き換え、原因のノードで、参照元のテーブルが述べた行を持ち、述べた箇所（と呼び出し）がその行で述べたエラーになると計算されるか。真なら原因は成り立つ（causeAt_sound）。偽は何も意味しない。" := Verify.causeAt c cause ns db
@@ -131,7 +131,7 @@ reading_phrase vvInputCertificates (i : Verify.Input) : "{i}の、木の照合�
 reading_phrase vvAllCertified (i : Verify.Input) : "{i}では、モデル・要件体系・証拠の木の照合のどれについても、カーネルの答えが肯定である"
   := i.certificates = ⟨.yes, .yes, .yes⟩
 reading_phrase vvCertificatesMk (a : Verify.Check) (b : Verify.Check) (c : Verify.Check) :
-    "モデルの木について{a}、要件体系の木について{b}、証拠の木について{c}というカーネルの答えの組" := Verify.Certificates.mk a b c
+    "モデルの木について：{a}、要件体系の木について：{b}、証拠の木について：{c}というカーネルの答えの組" := Verify.Certificates.mk a b c
 reading_phrase vvCertificatesModel (c : Verify.Certificates) : "{c}のうち、モデルの木についての答え"
   note "プログラムが組み立てたモデルの項について、その木が今回の実行のモデルの木のリテラルと等しいという定理をカーネルが受理したか。" := c.model
 reading_phrase vvCertificatesSystems (c : Verify.Certificates) : "{c}のうち、要件体系の木についての答え" := c.systems
@@ -171,7 +171,7 @@ reading_noun vvExpected : "証拠の定理が持つべき型の組"
 reading_phrase vvExpectedProof (x : Verify.Expected) : "{x}のうち、証明の定理が持つべき型"
   note "反例の証拠では、反例の定理が持つべき型。" := x.proof
 reading_phrase vvGoalTermRefuted (cs : List Spec.ConstInfo) (L : ReqLib) (T : Verify.Tree) (C : Verify.Tree) (g : Verify.GoalTerm) :
-    "{cs}と{L}で名前を解決したとき、モデルの木{T}とデータの木{C}について{g}が述べる反例の命題が成り立つ"
+    "{cs}と{L}で名前を解決したとき、モデルの木：{T}とデータの木：{C}について{g}が述べる反例の命題が成り立つ"
   note "項が挙げる文と前提を定義集で定義に解決し、木で述べた反例の命題（certPostRefutes か certRunRefutes）が成り立つこと。反例の項でなければ成り立たない。" := g.Refuted cs L T C
 reading_phrase vvPropositionOf (s : Spec.System) (e : Spec.Evidence) : "{s}の中で{e}が指す命題（無ければ値なし）"
   note "識別子と種類が同じ、検証の対象になる最初の命題。作成者の命題と、Flowtract が加える正常実行の命題から探す。" := Verify.propositionOf s e
@@ -228,7 +228,7 @@ reading_noun vvSavedComparisonDifferent : "識別が違うという比較の結�
 reading_noun vvSavedComparisonMissing : "識別を比べられないという比較の結果"
   note "どちらかに識別が無いか、空であること。" := Verify.Saved.Comparison.missing
 reading_phrase vvSavedCorrespondence (saved : Verify.Saved.Identities) (current : Verify.Saved.Identities) :
-    "保存した識別{saved}と現在の識別{current}の対応の判定"
+    "保存した識別：{saved}と現在の識別：{current}の対応の判定"
   note "1 つでも違う識別があれば再検証が必要、違うものは無いが比べられない識別があれば対応を確認できない、すべて両方にあり等しいときだけ対応する。検証の結果とは別の情報である。" := Verify.Saved.correspondence saved current
 reading_noun vvSavedCorresponds : "対応するという判定"
   note "比べる識別が、すべて両方にあり、すべて等しい。検証をし直したことは意味しない。" := Verify.Saved.Correspondence.corresponds
@@ -241,7 +241,7 @@ reading_noun vvSavedSourceFile : "ソースファイルの記録"
   note "ソースファイル 1 つの置き場所（プロジェクトか、プロジェクトの外のローカルのパッケージ）、そのディレクトリからのパス、中身の SHA-256。絶対パスは持たない。" := Verify.Saved.SourceFile
 reading_phrase vvSavedSourcesDigest (sha : String → String) (xs : List Verify.Saved.SourceFile) :
     "{sha}で計算した、ソースファイルの記録一覧{xs}全体の識別"
-  note "置き場所、パス、中身のハッシュ値を並べた一覧全体のハッシュ値。変更、追加、削除、移動のどれでも変わる。" := Verify.Saved.sourcesDigest sha xs
+  note "置き場所、パス、中身のハッシュ値を並べた一覧全体を、与えた関数でハッシュした値。ファイルの変更、追加、削除、移動のどれでも一覧は変わる（識別値が変わるかはハッシュ関数による）。" := Verify.Saved.sourcesDigest sha xs
 reading_phrase vvSavedSourcesJson (xs : List Verify.Saved.SourceFile) : "ソースファイルの記録一覧{xs}を書いた JSON の値" := Verify.Saved.sourcesJson xs
 reading_phrase vvSavedSourcesIn (j : Adapter.Json) : "{j}が挙げるソースファイルの記録一覧（読めなければ値なし）" := Verify.Saved.sourcesIn j
 reading_phrase vvSavedSourceIn (j : Adapter.Json) : "{j}から読んだソースファイルの記録 1 つ（読めなければ値なし）"
@@ -262,7 +262,7 @@ reading_phrase vvSavedDocumentIdentities (d : Verify.Saved.Document) : "{d}の�
 reading_phrase vvSavedDocumentImplementation (d : Verify.Saved.Document) : "{d}に記録された実装の記録" := d.implementation
 reading_noun vvSavedFormat : "保存結果の形式の名前と版" note "flowtract-saved-result/2。" := Verify.Saved.format
 reading_phrase vvSavedRead (hash : String → String) (text : String) (j : Adapter.Json) :
-    "{hash}を使い、ファイルの本文{text}とそれを読んだ JSON の値{j}から保存結果を読み取った結果"
+    "{hash}を使い、ファイルの本文：{text}とそれを読んだ JSON の値：{j}から保存結果を読み取った結果"
   note "形式名、最初の行のハッシュによる改変の検出、項目の形、実装とソースの識別、検証の 12 個の条件、自己矛盾の無さを順に確かめ、最初に満たさなかったものを理由として断る。" := Verify.Saved.read hash text j
 reading_phrase vvSavedLineFeeds (s : String) : "{s}の改行 CR LF を LF にそろえた文字列" := Verify.Saved.lineFeeds s
 reading_phrase vvSavedFeeds (cs : List Char) : "文字の並び{cs}の CR LF を LF にした並び" := Verify.Saved.feeds cs
@@ -275,14 +275,15 @@ reading_phrase vvSavedConditionsClosedValue (j : Adapter.Json) : "{j}が述べ�
 reading_phrase vvSavedExpected (j : Adapter.Json) : "{j}の残りの内容から計算した、文書が持つべき項目の値（計算できなければ値なし）"
   note "成立したか、終了コード、理由、最初の行は要約と対象から計算し、読み手への注意と信頼境界の文は、この版の決まった文。" := Verify.Saved.expected j
 reading_phrase vvSavedConsistent (j : Adapter.Json) : "{j}は、確かめる範囲で自分自身と矛盾しないと判定される"
-  note "持つべき項目がどれも残りの内容から計算したとおりに書かれ、成立と書いた文書では命題と正常実行がすべて証明済みで反例が無いこと。" := Verify.Saved.consistent j = true
+  note "持つべき項目がどれも残りの内容から計算したとおりに書かれ、成立と書いた文書では命題が 1 つ以上あり、命題と正常実行がすべて証明済みで反例の一覧が空であること。" := Verify.Saved.consistent j = true
 reading_phrase vvSavedConsistentValue (j : Adapter.Json) : "{j}が自分自身と矛盾しないかの判定" := Verify.Saved.consistent j
 reading_phrase vvSavedSameJson (a : Adapter.Json) (b : Adapter.Json) : "{a}と{b}が、オブジェクトの項目の順を除いて同じ書き方かの判定" := Verify.Saved.sameJson a b
 reading_phrase vvSavedCanonical (j : Adapter.Json) : "{j}のオブジェクトの項目を、どの深さでも名前の順に並べ直した値" := Verify.Saved.canonical j
 reading_phrase vvSavedRowsProved (j : Adapter.Json) :
     "{j}では、命題が少なくとも 1 つあり、命題と正常実行の結果がどれも証明済みで、反例の一覧が空であると判定される"
   := Verify.Saved.rowsProved j = true
-reading_phrase vvSavedRowsProvedValue (j : Adapter.Json) : "{j}の命題と正常実行がすべて証明済みで反例が無いかの判定" := Verify.Saved.rowsProved j
+reading_phrase vvSavedRowsProvedValue (j : Adapter.Json) : "{j}に命題が少なくとも 1 つあり、命題と正常実行の各結果が証明済みで、反例の一覧が空であるかの判定"
+  note "命題の一覧が無いか空なら偽。反例の一覧が書かれていなければ偽。" := Verify.Saved.rowsProved j
 reading_noun vvSavedNotice : "保存結果の読み手への注意の文"
   note "保存結果は検証ではなく、検証の根拠にならず、誰が書いたかを示さず、機密でありうる内容を含むこと。" := Verify.Saved.notice
 
@@ -316,10 +317,10 @@ reading_phrase vuDb (c : Verify.Update.UpdateCounterexample) (n : String) : "{c}
 reading_phrase vuAdmissible (I : Database → Prop) (P : PreState → Prop) (c : Verify.Update.UpdateCounterexample) :
     "{c}の今回の入力は{I}を満たし、更新前の状態は{P}を満たす" := Verify.Update.Admissible I P c
 reading_phrase vuPermits {α : Type} (sem : α → Semantics Database Table) (n : String) (P : NodeProgram α) (inc : Incremental α) (db : Database) (p : Verify.Update.UpdatePath) (o : Outcome Table) :
-    "意味{sem}のもとで、ノード{n}の定義{P}（増分更新の宣言{inc}）の経路{p}は、データ{db}に対して結果{o}を許す"
+    "意味{sem}のもとで、ノード{n}の定義{P}（増分更新の宣言：{inc}）の経路{p}は、データ{db}に対して結果{o}を許す"
   note "初回の作成はテーブルが無いときの作成のクエリ、全件更新は許されているときの全件更新のクエリ（自分のテーブルを見せない）、増分実行はテーブルがあるときの増分クエリの結果の宣言された方式での適用。" := Verify.Update.Permits sem n P inc db p o
 reading_phrase vuViolatesPost {α : Type} (sem : α → Semantics Database Table) (n : String) (P : NodeProgram α) (inc : Incremental α) (post : Table → Prop) (c : Verify.Update.UpdateCounterexample) :
-    "提示{c}は、意味{sem}のもとで、ノード{n}の定義{P}（増分更新の宣言{inc}）の事後条件{post}に違反する"
+    "提示{c}は、意味{sem}のもとで、ノード{n}の定義{P}（増分更新の宣言：{inc}）の事後条件{post}に違反する"
   note "経路がそのデータで許され、更新後の状態が、事後条件の成り立たないテーブルであること。" := Verify.Update.ViolatesPost sem n P inc post c
 
 reading_noun obligationWord : "証明義務" note "Rust の項目が、Lean の参照定義と同じ値を計算する、または働きかけが許可の範囲内であるという義務。" := Obligations.Obligation

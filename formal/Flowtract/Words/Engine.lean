@@ -93,8 +93,8 @@ reading_phrase queryFailsOn (g : Registry) (c : Ctx) (q : Query) (rows : Sql.Tab
 
 reading_noun columnCatalog : "テーブルごとの列の型"
   note "テーブル名から、そのテーブルの列の型の並びを引く。無いテーブルは「値なし」。" := Pipeline.Catalog
-reading_noun preState : "更新前の状態"
-  note "ノードのテーブルの、実行前の状態。「値なし」はテーブルがまだ無いこと、「値あり」はあること（0 行でも「値あり」）。" := PreState
+reading_noun preState : "対象テーブルの状態"
+  note "ノードのテーブルの、ある時点での有無と内容。更新前の状態にも、実行を重ねた後の状態にも使う。「値なし」はテーブルがまだ無いこと、「値あり」はあること（0 行でも「値あり」）。" := PreState
 reading_noun updateMethod : "更新方式" := UpdateMethod
 reading_phrase appendMethod : "追加の更新方式"
   note "増分クエリの結果の行を、既にある行にそのまま足す。重複は調べない。" := UpdateMethod.append
@@ -126,7 +126,8 @@ reading_phrase mergeRows' (keys : List Nat) (pre src : Sql.Table) :
 reading_phrase updatedBy (m : UpdateMethod) (pre q : Sql.Table) (o : Outcome Sql.Table) :
     "{o}は、{pre}に{q}を{m}で適用したときに許される結果である" := Updated m pre q o
 reading_phrase updateRun (run : Outcome Sql.Table → Prop) (m : UpdateMethod) (pre : Sql.Table) (o : Outcome Sql.Table) :
-    "{o}は、{pre}に対して、増分クエリが{run}を満たす結果を返し、それを{m}で適用する増分実行として許される結果である" := UpdateRun run m pre o
+    "{o}は、{pre}に対する増分実行として許される結果である（増分クエリの結果として{run}が許すもののうち、成功ならそれを{m}で適用した結果、失敗か結果の得られぬ実行ならそのまま）"
+  note "増分クエリが失敗するか終わらないときは、更新方式を適用せず、その失敗・結果が得られないことがそのまま実行の結果になる。" := UpdateRun run m pre o
 reading_phrase dagMeaning {α : Type} (sem : String → α → Semantics Database Table) (nodes : List (String × α)) (target : String) :
     "{sem}で解釈した{nodes}を順に実行したあとの、{target}の結果の意味" := dagSem sem nodes target
 reading_phrase pipelineNodesOf {α : Type} (resolve : Digest → Option α) (closure : List (String × Digest)) :
@@ -158,7 +159,7 @@ reading_noun rawIncrementalDecl : "成果物に書かれた増分更新の宣言
 reading_phrase rawIncrementalQuery (r : Adapter.RawIncremental) : "{r}の増分クエリのコンパイル済みSQL" := r.query
 reading_noun declaredKey : "宣言された一意キー"
   note "成果物に書かれたままの一意キー。宣言なし、文字列 1 つ、文字列の一覧、それ以外のどれか。" := Adapter.DeclaredKey
-reading_phrase keyColumns (names : List String) : "列名の一覧{names}として書かれた一意キー" := Adapter.DeclaredKey.columns names
+reading_phrase keyColumns (names : List String) : "文字列の一覧{names}として書かれた一意キー" := Adapter.DeclaredKey.columns names
 reading_phrase normalizeOf (refs : String → List String) (h : Adapter.Definition → Digest) (e : Adapter.Extraction) :
     "{e}を確かめて作った共通の依存グラフ（SQL の参照は{refs}、定義の識別値は{h}で求め、欠陥があれば最初の欠陥）"
   note "内容に欠陥があれば、直さずに最初の欠陥を返す。フレームワークの種類は見ない。" := Adapter.normalize refs h e
@@ -232,9 +233,9 @@ reading_phrase declaredAppend : "宣言が表す追加の更新" := Adapter.Decl
 reading_phrase declaredMerge (columns : List String) : "列名{columns}をキーとする、宣言が表すキーによる更新と追加" := Adapter.DeclaredUpdate.mergeByKey columns
 reading_phrase declaredOther (reason : String) : "理由{reason}により形式的な意味が未定義の更新" := Adapter.DeclaredUpdate.other reason
 reading_phrase dbtUpdateOf (strategy : Option String) (key : Adapter.DeclaredKey) :
-    "dbt の宣言（方式{strategy}、キー{key}）が表す更新" := Adapter.dbtUpdate strategy key
+    "dbt の宣言（方式：{strategy}、キー：{key}）が表す更新" := Adapter.dbtUpdate strategy key
 reading_phrase dataformUpdateOf (strategy : Option String) (key : Adapter.DeclaredKey) :
-    "Dataform の宣言（方式{strategy}、キー{key}）が表す更新" := Adapter.dataformUpdate strategy key
+    "Dataform の宣言（方式：{strategy}、キー：{key}）が表す更新" := Adapter.dataformUpdate strategy key
 reading_phrase readingExtraction (r : Adapter.Reading) : "{r}の、検証の対象になる読み取り結果" := r.extraction
 reading_phrase withArtifactsOf (c : Checkers) (refs : String → List String) (h : Adapter.Definition → Digest) (store : Digest → Option Adapter.Extraction) :
     "{c}の依存グラフの読み取りを、{store}のコンパイル結果から共通の依存グラフを作る方式に差し替えたもの（SQL の参照は{refs}、定義の識別値は{h}で求める）" := Adapter.withArtifacts c refs h store
@@ -270,19 +271,19 @@ reading_phrase queryOrderBy (q : Query) : "{q}の ORDER BY のキーの並び" :
 reading_phrase queryLimit (q : Query) : "{q}の LIMIT（無ければ値なし）" := q.limit
 reading_phrase fnRefId (f : FnRef) : "{f}が指す関数の名前" := f.id
 reading_phrase programOfQuery {α : Type} (q : α) : "{q}だけを作成のクエリとする、増分の宣言の無いノードの定義" := NodeProgram.table q
-reading_phrase programMk {α : Type} (c : α) (inc : Option (Incremental α)) : "作成のクエリ{c}と増分実行の宣言{inc}からなるノードの定義" := NodeProgram.mk c inc
+reading_phrase programMk {α : Type} (c : α) (inc : Option (Incremental α)) : "作成のクエリ：{c}と増分実行の宣言：{inc}からなるノードの定義" := NodeProgram.mk c inc
 reading_phrase tableNode {α : Type} (P : NodeProgram α) : "{P}を定義とするテーブルのノード" := ClosureNode.table P
 reading_phrase viewNode {α : Type} (q : α) : "{q}を定義とする論理ビューのノード" := ClosureNode.view q
-reading_phrase jsonObj (fs : List (String × Adapter.Json)) : "キーと値の組{fs}からなる JSON のオブジェクト" := Adapter.Json.obj fs
-reading_phrase jsonArr (items : List Adapter.Json) : "要素{items}からなる JSON の配列" := Adapter.Json.arr items
+reading_phrase jsonObj (fs : List (String × Adapter.Json)) : "キーと値の組：{fs}からなる JSON のオブジェクト" := Adapter.Json.obj fs
+reading_phrase jsonArr (items : List Adapter.Json) : "要素：{items}からなる JSON の配列" := Adapter.Json.arr items
 reading_phrase jsonStr (s : String) : "JSON の文字列{s}" := Adapter.Json.str s
 reading_noun adapterReading : "成果物の読み取り結果の全体"
-  note "検証の対象になる読み取り結果、実行先、形式の版、ツールの版が確認済みかどうか、成果物の不備、対応範囲外の理由、付帯情報、注記。" := Adapter.Reading
+  note "検証の対象になる読み取り結果、実行先、形式の版、ツールの版が確認済みかどうか、成果物の不備、対応範囲外の理由、付帯情報、注記、2 つのコンパイル結果のコードが同じ増分更新のノードの名前、警告（外で確認すべきこと）。" := Adapter.Reading
 reading_phrase readingMalformed (r : Adapter.Reading) : "{r}の、成果物の不備の一覧" := r.malformed
 reading_noun keyRule : "読み取りの規則のキーの定義" := Adapter.Field
 reading_noun dbtCompiled : "dbt のコンパイル結果 1 つ" := Adapter.Dbt.Compiled
 reading_phrase dbtManifest (c : Adapter.Dbt.Compiled) : "{c}の manifest.json の値（無ければ値なし）" := c.manifest
-reading_phrase stmtMk (output : List (String × Resolved.ColId)) (scan : Resolved.Scan) : "出力の列{output}と走査の木{scan}からなる問い合わせ文" := Resolved.QueryStmt.mk output scan
+reading_phrase stmtMk (output : List (String × Resolved.ColId)) (scan : Resolved.Scan) : "出力の列：{output}と走査の木：{scan}からなる問い合わせ文" := Resolved.QueryStmt.mk output scan
 reading_phrase scanProject (input : Resolved.Scan) (out : List Resolved.ColId) (computed : List (Resolved.ColId × Resolved.Expr)) :
     "{input}の各行で{computed}を計算し、{out}の列を渡す走査" := Resolved.Scan.project input out computed
 reading_noun translatedItem : "変換したノード"

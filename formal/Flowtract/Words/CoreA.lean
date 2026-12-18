@@ -7,7 +7,7 @@ open Flowtract Flowtract.Sql Flowtract.Pipeline
 
 /-! ## Runs, contracts and the trust in the engine (`Flowtract.Core.Outcome`, `TrustBoundary`, `Sql.Lowering`) -/
 
-reading_phrase vcOutcome (S : Type) : "成功・失敗・結果なしのいずれかになる実行の結果（成功のときは{S}の値つき）"
+reading_phrase vcOutcome (S : Type) : "成功・失敗・結果の得られぬ実行のいずれかになる実行の結果（成功のときは{S}の値つき）"
   note "1 回の実行で許される結果の 1 つ。成功（値つき）、実行時エラーによる失敗、停止しない・結果が得られない、のどれか。" := Outcome S
 reading_phrase vcContract (I S : Type) : "要件の契約（入力は{I}、成功の結果は{S}）"
   note "入力の条件（前提）、成功した結果が満たすべき条件（事後条件）、成功そのものまで求めるかどうか、の 3 つの組。" := Contract I S
@@ -15,7 +15,7 @@ reading_phrase vcContractAdmissible {I S : Type} (c : Contract I S) : "{c}の入
 reading_phrase vcContractPost {I S : Type} (c : Contract I S) : "{c}の事後条件" := c.post
 reading_phrase vcContractRequireSuccess {I S : Type} (c : Contract I S) : "{c}が成功まで求めるかどうか" := c.requireSuccess
 reading_phrase vcContractMk {I S : Type} (a : I → Prop) (p : I → S → Prop) (b : Bool) :
-    "入力の条件{a}、事後条件{p}、成功まで求めるかどうか{b}からなる契約" := Contract.mk a p b
+    "入力の条件：{a}、事後条件：{p}、成功まで求めるかどうか：{b}からなる契約" := Contract.mk a p b
 reading_phrase vcPartialCorrect {I S : Type} (run : Semantics I S) (c : Contract I S) :
     "{run}は{c}について部分正当である"
   note "入力の条件を満たすどの入力でも、成功した結果はすべて事後条件を満たすこと。失敗することがあるか、結果が得られないことがあるかは述べない。" := PartialCorrect run c
@@ -43,13 +43,13 @@ reading_phrase vcImplCompiled (i : ImplIdentity) : "{i}のコンパイル済み�
 reading_phrase vcImplClosure (i : ImplIdentity) : "{i}の依存閉包の並び"
   note "最終テーブルが依存するすべてのノードの名前と、そのコンパイル済み SQL の識別値の組を、依存の順に並べたもの。" := i.closure
 reading_phrase vcImplConfiguration (i : ImplIdentity) : "{i}の実行設定の識別値"
-  note "書込みが不可分か、SQL の方言、実行エンジンなどの設定の識別値。" := i.configuration
+  note "マテリアライズや書込みの方式、SQL の方言、実行エンジンなどの設定の識別値。" := i.configuration
 reading_phrase vcImplSemantics (i : ImplIdentity) : "{i}の形式意味論の識別値"
   note "証明目標の意味を定める形式意味論の内容から機械的に計算した値（意味論のダイジェスト）。" := i.semanticsDigest
 reading_phrase vcImplTools (i : ImplIdentity) : "{i}が使ったツールの名前と版の一覧"
   note "Flowtract 自身の版も 1 項目として含む。証拠の来歴と報告には入るが、証明目標には入らない。" := i.toolVersions
 reading_phrase vcImplMk (rev art : Digest) (cl : List (String × Digest)) (cfg sem : Digest) (tv : List (String × String)) :
-    "ソースの版{rev}、成果物{art}、依存閉包{cl}、実行設定{cfg}、意味論{sem}、ツールの版{tv}からなる実装の識別情報" :=
+    "ソースの版：{rev}、成果物：{art}、依存閉包：{cl}、実行設定：{cfg}、意味論：{sem}、ツールの版：{tv}からなる実装の識別情報" :=
   ImplIdentity.mk rev art cl cfg sem tv
 
 reading_noun vcGoal : "証明目標"
@@ -65,7 +65,7 @@ reading_noun vcEvidenceBinding : "来歴"
 reading_phrase vcBindingTools (b : EvidenceBinding) : "{b}に記録されたツールの版の一覧" := b.toolVersions
 reading_phrase vcBindingSpec (b : EvidenceBinding) : "{b}に記録された仕様の本文の識別値" := b.specDigest
 reading_phrase vcBindingMk (tv : List (String × String)) (d : Digest) :
-    "ツールの版{tv}と仕様の本文{d}からなる来歴" := EvidenceBinding.mk tv d
+    "ツールの版：{tv}と仕様の本文：{d}からなる来歴" := EvidenceBinding.mk tv d
 
 reading_phrase vcEvidenceBindingOf (e : ProofEvidence) : "{e}の来歴" := e.binding
 reading_phrase vcEvidenceStatedSat (e : ProofEvidence) : "{e}に添えた、明示された前提の充足可能性の提出物"
@@ -73,7 +73,7 @@ reading_phrase vcEvidenceStatedSat (e : ProofEvidence) : "{e}に添えた、明�
 reading_phrase vcEvidenceUsedSat (e : ProofEvidence) : "{e}に添えた、証明が使った前提の充足可能性の提出物"
   note "証明が使った前提がすべて同時に成り立ちうることを示す実例、前提が矛盾することの証明、または何も無いこと。" := e.usedSat
 reading_phrase vcEvidenceMk (k : String × ObligationKind) (b : EvidenceBinding) (g : Goal) (a : Artifact) (s u : SatArtifact) :
-    "命題の識別{k}、来歴{b}、申告する目標{g}、提出物{a}、明示された前提の充足可能性の提出物{s}、使った前提の充足可能性の提出物{u}からなる証拠" :=
+    "命題の識別：{k}、来歴：{b}、申告する目標：{g}、提出物：{a}、明示された前提の充足可能性の提出物：{s}、使った前提の充足可能性の提出物：{u}からなる証拠" :=
   ProofEvidence.mk k b g a s u
 
 reading_noun vcArtifact : "提出物"
@@ -129,7 +129,7 @@ reading_noun vcExecConfig : "実行設定"
 reading_phrase vcExecAtomic (x : ExecConfig) : "{x}で書込みが不可分かどうか" note "書きかけのテーブルが外から見えないなら真。" := x.atomicWrites
 reading_phrase vcExecDialect (x : ExecConfig) : "{x}の SQL の方言名" := x.dialect
 reading_phrase vcExecEngine (x : ExecConfig) : "{x}の実行エンジン名" := x.engine
-reading_phrase vcExecMk (a : Bool) (d e : String) : "書込みの不可分さ{a}、方言{d}、エンジン{e}からなる実行設定" := ExecConfig.mk a d e
+reading_phrase vcExecMk (a : Bool) (d e : String) : "書込みの不可分さ：{a}、方言：{d}、エンジン：{e}からなる実行設定" := ExecConfig.mk a d e
 
 /-! ## Assumptions and what they are about -/
 
@@ -138,7 +138,7 @@ reading_phrase vcAssumptionDeclared (d : AssumptionDef) : "{d}が宣言したテ
 reading_phrase vcAssumptionAboutOf (d : AssumptionDef) (target : String) : "{d}が{target}に対して何についての前提かの区分"
   note "宣言だけから決まり、条件の中身は読まない。対象を存在しないと宣言していれば初期状態、そうでなく対象を内容を読むテーブルに宣言していれば更新前の状態、どちらでもなければほかの入力。" := d.about target
 reading_phrase vcAssumptionDefMk (ts ab : List String) (p : Database → Prop) :
-    "内容を読むテーブル{ts}、存在しないと述べるテーブル{ab}、条件{p}からなる前提の定義" := AssumptionDef.mk ts ab p
+    "内容を読むテーブル：{ts}、存在しないと述べるテーブル：{ab}、条件：{p}からなる前提の定義" := AssumptionDef.mk ts ab p
 
 reading_noun vcAssumptionAbout : "前提の対象の区分"
   note "明示された前提が、対象テーブルに対して何についての前提か。初期状態、更新前の状態、ほかの入力のどれか。" := AssumptionAbout
@@ -177,7 +177,7 @@ reading_phrase vcEvidenceMatched (r : Flowtract.Request) : "{r}に添えたど�
 reading_noun vcObservation : "検査器が確かめた事実"
   note "証拠 1 件について、信頼する検査器が確かめたこと。判定はこの事実だけから決まり、提出者の申告からは決まらない。" := Observation
 reading_phrase vcObsProof (sm ok w : Bool) (s u : SatResult) :
-    "目標の一致{sm}、再検査と監査の合格{ok}、明示された前提だけの使用{w}、明示された前提の充足可能性{s}、使った前提の充足可能性{u}という証明の観測" :=
+    "目標の一致：{sm}、再検査と監査の合格：{ok}、明示された前提だけの使用：{w}、明示された前提の充足可能性：{s}、使った前提の充足可能性：{u}という証明の観測" :=
   Observation.proof sm ok w s u
 reading_phrase vcObsCounterexample (v : Bool) : "確認の結果{v}の反例の観測"
   note "明示された前提のもとで確かに反例だと確認できたかを記録する。" := Observation.counterexample v
@@ -226,11 +226,11 @@ reading_phrase vcHasSatClaim (c : Checkers) (r : Flowtract.Request) (S : Assumpt
     "{r}の証拠のどこかで、{c}によって前提の集合{S}の充足可能性の検査結果{x}が有効と判定されている"
   note "仕様のどれかの命題について、その検査が形式化された意味論の中で行え、その命題の証拠がその集合についてその結果を持つこと。" := HasSatClaim c r S x
 reading_phrase vcHasSubContradiction (c : Checkers) (r : Flowtract.Request) (W : AssumptionSet) :
-    "{r}の証拠のどこかで、{c}によって{W}に含まれる前提の集合の矛盾の証明が有効と判定されている"
-  note "含まれる集合には、同じ集合も含む。" := HasSubContradiction c r W
+    "{r}の仕様のどれかの命題で、その検査が形式化された意味論の中で行え、その命題に出された証拠が、命題に明示された前提の集合か証明が使った前提の集合で{W}に含まれるものについて、{c}で有効と判定された矛盾の証明を持つ"
+  note "含まれる集合には、同じ集合も含む。数えるのは、検査と監査を通り明示された前提だけを使う証明に添えられた矛盾の証明だけ。" := HasSubContradiction c r W
 reading_phrase vcHasSuperWitness (c : Checkers) (r : Flowtract.Request) (C : AssumptionSet) :
-    "{r}の証拠のどこかで、{c}によって{C}を含む前提の集合の充足可能性の実例が有効と判定されている"
-  note "含む集合には、同じ集合も含む。" := HasSuperWitness c r C
+    "{r}の仕様のどれかの命題で、その検査が形式化された意味論の中で行え、その命題に出された証拠が、命題に明示された前提の集合か証明が使った前提の集合で{C}を含むものについて、{c}で有効と判定された充足可能性の実例を持つ"
+  note "含む集合には、同じ集合も含む。数えるのは、検査と監査を通り明示された前提だけを使う証明に添えられた実例だけ。" := HasSuperWitness c r C
 reading_phrase vcHasSatConflict (c : Checkers) (r : Flowtract.Request) (p : PropSpec) :
     "{c}で検査した{r}の{p}の証拠は、前提の充足可能性についての食い違いに加わっている"
   note "この命題の証拠が、ある前提の集合の有効な実例を持ち、その集合に含まれる集合の矛盾の証明がどこかで有効と判定されている。または、有効な矛盾の証明を持ち、その集合を含む集合の実例がどこかで有効と判定されている。" := HasSatConflict c r p
@@ -261,9 +261,9 @@ reading_phrase vcAspectProvenance : "来歴の観点" note "証拠が今回の�
 reading_phrase vcAspectProof : "形式証明の観点" note "仕様の命題すべてに、矛盾のない受理済みの証明があること。" := Aspect.proof
 
 reading_noun vcAttemptRow : "報告書の証拠の行"
-  note "1 つの命題に出された証拠 1 件の行。判定、検査済みの印、検査器が確かめた事実、来歴、来歴が今回のものか、提出物。" := AttemptRow
+  note "1 つの命題に出された証拠 1 件の行。判定、検査済みかどうか、検査器が確かめた事実、来歴、来歴が今回のものか、提出物。" := AttemptRow
 reading_phrase vcAttemptVerdict (a : AttemptRow) : "{a}に載る判定" := a.verdict
-reading_phrase vcAttemptKernel (a : AttemptRow) : "{a}に載る検査済みの印"
+reading_phrase vcAttemptKernel (a : AttemptRow) : "{a}に載る、証拠が検査済みかどうかの判定値"
   note "申告した目標が生成した目標と一致し、再検査と監査に合格した証明なら真。判定とは別に記録する。" := a.kernelChecked
 reading_phrase vcAttemptObservation (a : AttemptRow) : "{a}に載る、検査器が確かめた事実" := a.observation
 reading_phrase vcAttemptBinding (a : AttemptRow) : "{a}に載る来歴" := a.binding
@@ -271,22 +271,22 @@ reading_phrase vcAttemptCurrent (a : AttemptRow) : "{a}に載る来歴が今回�
   note "判定には影響しない。" := a.provenanceCurrent
 reading_phrase vcAttemptArtifact (a : AttemptRow) : "{a}に載る提出物" := a.artifact
 reading_phrase vcAttemptMk (v : Verdict) (k : Bool) (o : Observation) (b : EvidenceBinding) (cur : Bool) (a : Artifact) :
-    "判定{v}、検査済みの印{k}、確かめた事実{o}、来歴{b}、来歴が今回のものか{cur}、提出物{a}からなる証拠の行" :=
+    "判定：{v}、検査済みの印：{k}、確かめた事実：{o}、来歴：{b}、来歴が今回のものか：{cur}、提出物：{a}からなる証拠の行" :=
   AttemptRow.mk v k o b cur a
 
 reading_noun vcPreStateCoverage : "増分更新の対象での証明の及ぶ範囲"
   note "テーブルがまだ無い状態からの実行（初回の作成）についてと、テーブルが既にある実行（増分実行と、許されていれば全件更新）についての二つ。" := PreStateCoverage
 reading_phrase vcCoverageInitial (x : PreStateCoverage) : "{x}のうち初回の作成についての範囲" := x.initial
 reading_phrase vcCoverageUpdate (x : PreStateCoverage) : "{x}のうち既にあるテーブルへの実行についての範囲" := x.update
-reading_phrase vcCoverageMk (i u : RunCoverage) : "初回の作成について{i}、既にあるテーブルへの実行について{u}という範囲" := PreStateCoverage.mk i u
+reading_phrase vcCoverageMk (i u : RunCoverage) : "初回の作成について：{i}、既にあるテーブルへの実行について：{u}という範囲" := PreStateCoverage.mk i u
 
 reading_noun vcCoveringRow : "文ごとのまとめに載る命題の行"
   note "命題の識別、その種類の実行に及ぶ範囲、受理された証明が使う前提の一覧。" := CoveringRow
 reading_phrase vcCoveringKey (x : CoveringRow) : "{x}に載る命題の識別" := x.key
-reading_phrase vcCoveringCoverage (x : CoveringRow) : "{x}に載る及ぶ範囲" := x.coverage
+reading_phrase vcCoveringCoverage (x : CoveringRow) : "{x}の受理された証明がその種類の実行に及ぶ範囲" := x.coverage
 reading_phrase vcCoveringUsed (x : CoveringRow) : "{x}に載る、証明が使う前提の一覧" := x.used
 reading_phrase vcCoveringMk (k : String × ObligationKind) (cv : RunCoverage) (u : List UsedAssumption) :
-    "命題{k}、範囲{cv}、使う前提{u}からなる、まとめの行" := CoveringRow.mk k cv u
+    "命題：{k}、範囲：{cv}、使う前提：{u}からなる、まとめの行" := CoveringRow.mk k cv u
 
 reading_noun vcConflict : "証拠の矛盾の診断"
   note "対象の命題（識別、文、明示された前提）と、食い違っている証拠（検査を通った証明の行と、確認済みの反例の行）。どちらが正しいかは述べない。" := Conflict
@@ -297,7 +297,7 @@ reading_phrase vcConflictProofs (x : Conflict) : "{x}の検査を通った証明
   note "検査と監査を通り明示された前提だけを使う証明の行。判定は証明済み、不明、前提の矛盾のどれか。" := x.proofs
 reading_phrase vcConflictCounterexamples (x : Conflict) : "{x}の確認済みの反例の行の一覧" := x.counterexamples
 reading_phrase vcConflictMk (k : String × ObligationKind) (s : Digest) (as : AssumptionSet) (ps cs : List AttemptRow) :
-    "命題{k}、文{s}、前提{as}、証明の行{ps}、反例の行{cs}からなる証拠の矛盾の診断" := Conflict.mk k s as ps cs
+    "命題：{k}、文：{s}、前提：{as}、証明の行：{ps}、反例の行：{cs}からなる証拠の矛盾の診断" := Conflict.mk k s as ps cs
 
 reading_noun vcAssumptionConflict : "前提の充足可能性の食い違いの診断"
   note "充足可能性の実例が有効と判定された前提の集合、それに含まれ矛盾の証明が有効と判定された集合、両側の証拠（それぞれ出された命題の識別つき）。どちらが正しいかは述べない。" := AssumptionConflict
@@ -307,7 +307,7 @@ reading_phrase vcAcContradicted (x : AssumptionConflict) : "{x}の矛盾の側�
 reading_phrase vcAcWitnesses (x : AssumptionConflict) : "{x}の実例の側の証拠の一覧" := x.witnesses
 reading_phrase vcAcContradictions (x : AssumptionConflict) : "{x}の矛盾の側の証拠の一覧" := x.contradictions
 reading_phrase vcAcMk (a b : AssumptionSet) (w cs : List SatEvidence) :
-    "実例の側の前提{a}、矛盾の側の前提{b}、実例の側の証拠{w}、矛盾の側の証拠{cs}からなる食い違いの診断" :=
+    "実例の側の前提：{a}、矛盾の側の前提：{b}、実例の側の証拠：{w}、矛盾の側の証拠：{cs}からなる食い違いの診断" :=
   AssumptionConflict.mk a b w cs
 
 reading_noun vcAssumptionRow : "報告書の前提の行"
@@ -317,7 +317,7 @@ reading_phrase vcArowDeclared (x : AssumptionRow) : "{x}に載る、前提が宣
 reading_phrase vcArowAbout (x : AssumptionRow) : "{x}に載る前提の対象の区分" note "定義が無ければ値なし。" := x.about
 reading_phrase vcArowUse (x : AssumptionRow) : "{x}に載る使用の区分" := x.use
 reading_phrase vcArowMk (a : String × Digest) (d : List String) (ab : Option AssumptionAbout) (u : AssumptionUse) :
-    "前提{a}、宣言したテーブル{d}、対象の区分{ab}、使用の区分{u}からなる前提の行" := AssumptionRow.mk a d ab u
+    "前提：{a}、宣言したテーブル：{d}、対象の区分：{ab}、使用の区分：{u}からなる前提の行" := AssumptionRow.mk a d ab u
 
 reading_noun vcNodeSupport : "ノードの対応状況" note "ノードのコンパイル済みの定義が形式化の範囲内か、範囲外ならその理由。" := NodeSupport
 reading_phrase vcNodeSupported : "ノードが形式化の範囲内であること"
@@ -336,7 +336,7 @@ reading_phrase vcNodeRowTypeFault (x : NodeRow) : "{x}に載る型付けの失�
 reading_phrase vcNodeRowDeclared (x : NodeRow) : "{x}に載る、意味の定められていない宣言済みの機能の一覧"
   note "一つでもあれば、このノードは対応範囲外。依存グラフを読めないときは空。" := x.declaredUnsupported
 reading_phrase vcNodeRowMk (n : String) (s : Digest) (sp : NodeSupport) (tf : Option TypeFault) (du : List (String × String)) :
-    "ノード名{n}、定義{s}、対応状況{sp}、型付けの失敗{tf}、意味の無い宣言{du}からなるノードの行" := NodeRow.mk n s sp tf du
+    "ノード名：{n}、定義：{s}、対応状況：{sp}、型付けの失敗：{tf}、意味の無い宣言：{du}からなるノードの行" := NodeRow.mk n s sp tf du
 
 /-! ## Status of a whole closure -/
 

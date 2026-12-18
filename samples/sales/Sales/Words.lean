@@ -76,7 +76,7 @@ reading_phrase repPerformanceWords (s : Sources) : "{s}から作る担当者別�
 reading_noun oneRowPerDayWords : "要件『日次売上は同じ日の行が 1 つだけ』" := DailySales.oneRowPerDay
 reading_noun totalPreservedWords : "要件『日次売上で金額の合計が保たれる』" := DailySales.totalPreserved
 reading_noun everyDayCoveredWords : "要件『対象の受注がある日には日次売上の行がある』" := DailySales.everyDayCovered
-reading_noun oneRowPerMonthWords : "要件『月次売上は同じ月の行が 1 つだけ』" := MonthlyRevenue.oneRowPerMonth
+reading_noun oneRowPerMonthWords : "要件『月次売上には同じ月の行が 2 つ以上無い』" := MonthlyRevenue.oneRowPerMonth
 reading_noun agreesWithDailyWords : "要件『月次の合計は日次の合計と一致する』" := MonthlyRevenue.agreesWithDaily
 reading_noun inJpyWords : "要件『月次売上の金額は円である』" := MonthlyRevenue.inJpy
 reading_noun oneRowPerRepWords : "要件『担当者別実績は同じ担当者の行が 1 つだけ』" := RepPerformance.oneRowPerRep
