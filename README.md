@@ -863,8 +863,8 @@ Available now:
   affects `verify`); titles, purposes and condition texts taken out of what the
   verifier interprets; the descriptions of all 33 requirements migrated to their
   structured roles; the states of proof aggregated in Lean; and the product viewer
-  (below, [The requirement catalog](#the-requirement-catalog)). Eighteen independent
-  reviews were made and one more is pending; no review is called passed. The final
+  (below, [The requirement catalog](#the-requirement-catalog)). Nineteen independent
+  reviews were made; no review is called passed. The final
   checks on the three supported systems and in real browsers are not yet recorded.
 - **Phase E5-C1** (ordered by the owner on 2026-12-17; implemented by AI; on 2026-12-18
   the owner approved its basic design and work — **not the validity of what was
