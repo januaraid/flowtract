@@ -48,12 +48,20 @@ array of pairs `[name, value]`) and answers what the command line alone decides
     {"schema":"flowtract-translate-step/1","kind":"proceed",
      "limits":{"timeSeconds":3600,"memoryMegabytes":8192},
      "interrupted":{"time":{"exit":5,"stdout":"","stderr":"…"},
-                    "memory":{"exit":5,"stdout":"","stderr":"…"}}}
+                    "memory":{"exit":5,"stdout":"","stderr":"…"},
+                    "buildMemory":{"exit":5,"stdout":"","stderr":"…"}}}
 
 — the resource limits of the run (`Cli.Invocation.limits`) and, for each of them, the end
-the shell prints when that limit stops the run (`Flowtract.Translate.interruptedFinal`).
+the shell prints when that limit stops the run (`Flowtract.Translate.interruptedFinal`;
+`buildMemory`: when the build of the project failed and a program of it had reached the
+memory limit).
 The shell asks for this before it starts the model generator, because the limits apply to
 everything it starts.
+
+A fourth mode, `flowtract-translate --write-effects translate`, reads what is at the place
+of the file to write and answers what `Flowtract.Effects.writeEffect` decides
+(`Translator.writeEffects`; the document is described at `flowtract-verify`, which has the
+same mode).
 
 Exit status of the step mode: 0 if a step document was written, whatever it says; 1 if
 this program itself failed (the input document is not what the protocol says).
@@ -87,6 +95,10 @@ def main (args : List String) : IO UInt32 := do
       out.putStr "\n"
       out.flush
       pure 0
+  | ["--write-effects", operation] =>
+    match (Translator.parseStrict "the input" input).bind (Translator.writeEffects operation) with
+    | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
+    | .ok j => out.putStr j.compress; out.putStr "\n"; out.flush; pure 0
   | [] =>
     let fail (msg : String) : IO UInt32 := do
       err.putStrLn ("flowtract-translate: " ++ msg)

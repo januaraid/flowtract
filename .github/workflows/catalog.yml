@@ -211,7 +211,6 @@ jobs:
 
       - name: Generate the catalog twice and check it
         run: |
-          export LD_LIBRARY_PATH="$(cd formal && lean --print-prefix)/lib/lean${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           base="${{ steps.baseline.outputs.sha }}"
           for n in 1 2; do
             if [ -n "$base" ]; then

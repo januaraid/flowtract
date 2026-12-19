@@ -66,18 +66,9 @@
 //!   changing, or that does not build is unusable input (3); `lake` that cannot be started and a failure of
 //!   the area are failures (5);
 //! * the enforcement of the permission `Flowtract.Effects.allowed` on real paths, which the specification
-//!   leaves to the implementation. `Effects.writable` says: the directory `--out` names, which is none of the
-//!   directories the invocation reads, and a plain file name. On real paths (symbolic links of the existing
-//!   parts resolved): the output directory must not be the project directory itself, and neither the
-//!   directory nor the file may be, or lie inside, something the invocation reads — a path `--compiled...`
-//!   names, `flowtract.toml`, the library directory of the project, its `.lake` directory and its build area
-//!   `.flowtract`. Any other
-//!   directory inside the project is allowed. An existing file is replaced only with `--overwrite yes`. A
-//!   write that is not permitted ends the run as unusable input (3) and nothing of the translation is
-//!   printed. The directory is created if it does not exist. A new file is created exclusively (an existing
-//!   name, also a link, is never followed); a replacement is written to a new file beside it and moved over
-//!   the name, which replaces a link and does not follow it. Not covered: a directory of the path that is
-//!   exchanged for a link while this code runs.
+//!   leaves to the implementation: `output`. A write that is not permitted ends the run as unusable input (3)
+//!   and nothing of the translation is printed. Whether a file that is there may be replaced is decided by
+//!   the translator (`--write-effects translate`, `Effects.writeEffect`).
 //!
 //! Resource limits (`--time-limit`, `--memory-limit`; the values and the end of a stopped run are the
 //! translator's, `proceed`). What this code enforces, and what it does not:
@@ -125,7 +116,6 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -135,12 +125,13 @@ use flowtract_core::read::sha256_hex;
 use flowtract_core::value::{self, Value};
 
 use crate::bounded::{self, Bounds, Ended, Gate, Stopped};
+use crate::output::{project_places, write_files, Inputs, Judge};
 use crate::read::{exchange, options_of};
 use crate::workspace::{self, Refusal, Workspace};
-use crate::{shown, Outcome};
+use crate::{shown, toolchain, Outcome};
 
 /// What `translate` does and what it does not restrict, as stated in the usage text.
-pub const TRANSLATE_BOUNDARY: &str = "translate: builds the Lean modules that declare the schemas as verify builds a specification (in the build area .flowtract of the project, under its lock, for which a run waits while another run of the project is going on: a copy of the sources of the project and of the packages named by a local path, taken then, without following links — a link there that leads to a file or a directory ends the run with 3 —, and compiled by lake from scratch; the compiled artifacts named are read as read does, under the same lock and in the same two readings as the sources, so that both are those of one moment (every file is read twice and must be the same file with the same bytes, size and times at both readings; not seen: a write through a memory mapping that is undone between the readings, times that are set back; links at or above the paths the caller names (--project, every --compiled option) and above the directory of a package named by a local path are followed: all these paths are resolved in one step after the run has the lock, the entries on the way to each (of a link: which entry it is, its times and its target; of any other entry: which entry it is) are taken then and again after everything was read twice and must be the same, and a project path that leads to another directory than when the run began ends the run with 3; a path whose way through a link this program cannot take itself ends the run with 3; not seen: a link on the way that is pointed elsewhere and pointed back in quick succession between the two looks (on Windows the change time of a junction follows such a change with a lag), and a directory on the way that is no link and is exchanged by renames and exchanged back in between; what is looked at before the lock is taken only ends a run early and is looked at again in the copy); nothing an earlier run compiled of the project or of those packages is used again; packages pinned to a git revision and the formal package of Flowtract are used as lake finds them — the modules of [verify] specification of flowtract.toml if it has a [verify] table, else of [catalog] roots; the build directory .lake/build of the project is neither read nor changed; the project needs a lakefile.toml and a lake-manifest.json, a lakefile.lean ends with 4, and so does a package named by a local path that has a lakefile.lean or for which the manifest names another configuration file than lakefile.toml; sources or artifacts that keep changing while they are read end with 3; building runs code of the project with the rights of the caller, and lake may fetch what the project requires), asks the model generator flowtract-model for the schemas the project declares (it loads the modules compiled in this run as data), runs the analyzer module built into this program (a WebAssembly module without imports, compiled to machine code when this program was built: it reaches no file, clock or network, and no compiled code of it is read from a file) on the requests the translator flowtract-translate states, and prints what the translator decides; both executables are expected beside this one. It connects to nothing itself, sends no SQL anywhere and writes, outside the build area, only one file into the directory --out names (an existing file only with --overwrite yes, never into the project directory itself or a place the invocation reads). The generator needs the shared library of the Lean toolchain on the library path of the caller. The resource limits are enforced as stated for every operation; the analyzer module has its own fixed limits, which the options do not change, and a memory limit below the fixed memory of the analyzer is refused. Exit code 0 of translate means that the translation was delivered; it is never a verification result.";
+pub const TRANSLATE_BOUNDARY: &str = "translate: builds the Lean modules that declare the schemas as verify builds a specification (in the build area .flowtract of the project, under its lock, for which a run waits while another run of the project is going on: a copy of the sources of the project and of the packages named by a local path, taken then, without following links — a link there that leads to a file or a directory ends the run with 3 —, and compiled by lake from scratch; the compiled artifacts named are read as read does, under the same lock and in the same two readings as the sources, so that both are those of one moment (every file is read twice and must be the same file with the same bytes, size and times at both readings; not seen: a write through a memory mapping that is undone between the readings, times that are set back; links at or above the paths the caller names (--project, every --compiled option) and above the directory of a package named by a local path are followed: all these paths are resolved in one step after the run has the lock, the entries on the way to each (of a link: which entry it is, its times and its target; of any other entry: which entry it is) are taken then and again after everything was read twice and must be the same, and a project path that leads to another directory than when the run began ends the run with 3; a path whose way through a link this program cannot take itself ends the run with 3; not seen: a link on the way that is pointed elsewhere and pointed back in quick succession between the two looks (on Windows the change time of a junction follows such a change with a lag), and a directory on the way that is no link and is exchanged by renames and exchanged back in between; what is looked at before the lock is taken only ends a run early and is looked at again in the copy); nothing an earlier run compiled of the project or of those packages is used again; packages pinned to a git revision and the formal package of Flowtract are used as lake finds them — the modules of [verify] specification of flowtract.toml if it has a [verify] table, else of [catalog] roots; the build directory .lake/build of the project is neither read nor changed; the project needs a lakefile.toml and a lake-manifest.json, a lakefile.lean ends with 4, and so does a package named by a local path that has a lakefile.lean or for which the manifest names another configuration file than lakefile.toml; sources or artifacts that keep changing while they are read end with 3; building runs code of the project with the rights of the caller, and lake may fetch what the project requires), asks the model generator flowtract-model for the schemas the project declares (it loads the modules compiled in this run as data), runs the analyzer module built into this program (a WebAssembly module without imports, compiled to machine code when this program was built: it reaches no file, clock or network, and no compiled code of it is read from a file) on the requests the translator flowtract-translate states, and prints what the translator decides; both executables are expected beside this one. It connects to nothing itself, sends no SQL anywhere and writes, outside the build area, only one file into the directory --out names (an existing file only with --overwrite yes or if it is the file as Flowtract wrote it; never a source of the project that Flowtract did not generate, never into the project directory itself or a place the invocation reads). The generator needs the shared library of the Lean toolchain on the library path of the caller. The resource limits are enforced as stated for every operation; the analyzer module has its own fixed limits, which the options do not change, and a memory limit below the fixed memory of the analyzer is refused. Exit code 0 of translate means that the translation was delivered; it is never a verification result.";
 
 /// The limits applied to every call of the analyzer module. They are reported to the translator, which
 /// compares them with the pinned ones; changing them here without the Lean side ends every run with 5.
@@ -177,6 +168,8 @@ pub(crate) struct Run {
     pub(crate) bounds: Bounds,
     pub(crate) on_time: (i32, String, String),
     pub(crate) on_memory: (i32, String, String),
+    /// A build failed, and a program of it had reached the memory limit.
+    pub(crate) on_build_memory: (i32, String, String),
 }
 
 impl Run {
@@ -185,6 +178,13 @@ impl Run {
             Stopped::Time => self.on_time.clone(),
             Stopped::Memory => self.on_memory.clone(),
         };
+        Outcome::Final { code, stdout: Some(stdout), stderr }
+    }
+
+    /// The end of a run whose build failed although this code did not stop it, when the system says that a
+    /// program of the build had reached the memory limit.
+    pub(crate) fn build_over_memory(&self) -> Outcome {
+        let (code, stdout, stderr) = self.on_build_memory.clone();
         Outcome::Final { code, stdout: Some(stdout), stderr }
     }
 }
@@ -197,6 +197,7 @@ pub fn translate(args: &[String], tools: &Tools) -> Outcome {
         Err(o) => return o,
     };
     // --- the judgement of the command line and the limits of the run, by the translator
+    toolchain::fetch_if_missing();
     let run = match command_line(&options, tools, started) {
         Ok(r) => r,
         Err(o) => return o,
@@ -239,7 +240,7 @@ fn command_line(options: &[(String, String)], tools: &Tools, started: Instant) -
         final_step(stated)
     };
     let deadline = started.checked_add(Duration::from_secs(seconds)).ok_or_else(|| protocol("a time limit that cannot be applied"))?;
-    Ok(Run { bounds: Bounds { deadline, memory: megabytes.saturating_mul(1 << 20) }, on_time: end("time")?, on_memory: end("memory")? })
+    Ok(Run { bounds: Bounds { deadline, memory: megabytes.saturating_mul(1 << 20) }, on_time: end("time")?, on_memory: end("memory")?, on_build_memory: end("buildMemory")? })
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
@@ -314,64 +315,6 @@ pub(crate) fn located(path: &Path) -> Option<PathBuf> {
 /// A plain file name (`Flowtract.Effects.safeName` is the definition; this is the check at the boundary).
 pub(crate) fn plain_name(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-}
-
-/// What the invocation reads, where it really is (symbolic links resolved).
-pub(crate) struct Inputs {
-    /// The project directory: the output directory must not be this directory itself.
-    pub(crate) project: Option<PathBuf>,
-    /// Files and directories that are read: neither the output directory nor the file may be one of them
-    /// or lie inside one.
-    pub(crate) read: Vec<PathBuf>,
-}
-
-/// Writes `content` as the file `name` into the directory `out`, if the invocation permits it.
-fn write_file(out: &Path, name: &str, content: &str, overwrite: bool, inputs: &Inputs, gate: &Gate) -> Result<(), Outcome> {
-    let refused = |what: String| Outcome::Input(format!("{}: nothing was written and the translation was not delivered", what));
-    let Some(dir) = located(out) else {
-        return Err(refused(format!("output directory {} cannot be located", out.display())));
-    };
-    let file = dir.join(name);
-    // the name may be a link to somewhere else
-    let target = located(&file).unwrap_or_else(|| file.clone());
-    if inputs.project.as_ref() == Some(&dir) {
-        return Err(refused(format!("output directory {} is the project directory, which this invocation reads; inputs are never written (a directory inside it can be named)", out.display())));
-    }
-    if inputs.read.iter().any(|r| dir.starts_with(r) || target.starts_with(r)) {
-        return Err(refused(format!(
-            "output directory {} is, or is inside, a place this invocation reads (a path --compiled... names, flowtract.toml, the library directory or the .lake directory of the project), or the file {} in it is; inputs are never written",
-            out.display(),
-            name
-        )));
-    }
-    // from here on under the lock of the deadline: the file is written completely or not at all
-    bounded::write_once(gate, || {
-        match fs::symlink_metadata(&dir) {
-            Ok(m) if m.is_dir() => {}
-            Ok(_) => return Err(refused(format!("output {} exists and is not a directory", out.display()))),
-            Err(_) => fs::create_dir_all(&dir).map_err(|e| failed(format!("output directory {}: {}", out.display(), e)))?,
-        }
-        let cannot = |e: std::io::Error| failed(format!("output file {} in {}: {}", name, out.display(), e));
-        // exclusively: an existing name, also a link, is never opened
-        let create = |path: &Path| fs::OpenOptions::new().write(true).create_new(true).open(path).and_then(|mut f| f.write_all(content.as_bytes()).and_then(|_| f.sync_all()));
-        match fs::symlink_metadata(&file) {
-            Ok(m) if !m.is_file() => Err(refused(format!("{} in the output directory {} exists and is not a regular file", name, out.display()))),
-            Ok(_) if !overwrite => Err(refused(format!("the file {} exists in the output directory {}; replace it with --overwrite yes", name, out.display()))),
-            Ok(_) => {
-                // a new file beside it, moved over the name: the name is replaced, never followed
-                let beside = dir.join(format!(".{}.{}.new", name, std::process::id()));
-                create(&beside).and_then(|_| fs::rename(&beside, &file)).map_err(|e| {
-                    let _ = fs::remove_file(&beside);
-                    cannot(e)
-                })
-            }
-            Err(_) => create(&file).map_err(|e| match e.kind() {
-                // it appeared since it was looked at
-                std::io::ErrorKind::AlreadyExists => refused(format!("the file {} exists in the output directory {}; replace it with --overwrite yes", name, out.display())),
-                _ => cannot(e),
-            }),
-        }
-    })
 }
 
 /// A step `final` as the outcome: exit code and the texts to print.
@@ -523,7 +466,7 @@ pub(crate) fn schemas(workspace: &Workspace, generator: &Path, run: &Run, roots:
         cmd.arg("--as-found").arg(shown(&found.dir));
     }
     cmd.arg("--lib").arg(&workspace.own_lib).arg("--schemas").arg(constant);
-    let ended = bounded::run(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| failed(format!("the model generator flowtract-model could not be started: {}", e)))?;
+    let ended = bounded::run_lean(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| failed(format!("the model generator flowtract-model {}", e)))?;
     let (status, stdout, stderr) = match ended {
         Ended::Exited { status, stdout, stderr, .. } => (status, stdout, stderr),
         Ended::Stopped(by) => return Err(run.stopped(by)),
@@ -535,18 +478,9 @@ pub(crate) fn schemas(workspace: &Workspace, generator: &Path, run: &Run, roots:
         // the exit codes of the generator, as `docs` reads them: 2 and 3, it could not use the project
         Some(c @ (2 | 3)) => Err(Outcome::Input(format!("model generator refused the project (exit {}): {}", c, stderr))),
         Some(5) => Err(failed(format!("model generator failed (exit 5): {}", stderr))),
-        Some(c) => Err(failed(format!(
-            "model generator ended abnormally (exit {}): {} (a generator that could not load the shared library of the Lean toolchain ends this way, on Windows with the exit code -1073741515: on Windows the directory `bin` of the toolchain itself, which is the output of `lean --print-prefix` followed by `\\bin`, has to be on PATH, and the directory of the launchers of elan is not enough; elsewhere the directory lib/lean of the toolchain has to be on the library path)",
-            c, stderr
-        ))),
+        Some(c) => Err(failed(format!("model generator ended abnormally (exit {}): {}", c, stderr))),
         None => Err(failed(format!("model generator {}: {}", bounded::without_code(&status), stderr))),
     }
-}
-
-/// The places of a project (resolved: `dir`) that an output must not be written into: its `flowtract.toml`,
-/// the library directory that file names, lake's directory and the build area of Flowtract.
-pub(crate) fn project_places(dir: &Path, settings: &flowtract_core::manifest::Manifest) -> Vec<PathBuf> {
-    [dir.join("flowtract.toml"), dir.join(&settings.lib), dir.join(".lake"), dir.join(crate::area::AREA)].iter().filter_map(|x| located(x)).collect()
 }
 
 /// The modules of a project that are built and loaded for the declared schemas: the modules of the
@@ -711,6 +645,7 @@ fn translate_inner(options: &[(String, String)], tools: &Tools, run: &Run, gate:
     let mut inputs = Inputs {
         project: located(&project_dir),
         read: options.iter().filter(|(k, _)| matches!(k.as_str(), "compiled" | "compiled-incremental" | "compiled-full-refresh")).filter_map(|(_, v)| located(Path::new(v))).collect(),
+        sources: located(&project_dir).into_iter().collect(),
     };
 
     // --- the inputs: the bundle, the compiled artifacts, and the project, which is built
@@ -730,6 +665,7 @@ fn translate_inner(options: &[(String, String)], tools: &Tools, run: &Run, gate:
         return Err(failed("the compiled artifacts were not read with the sources"));
     };
     inputs.read.extend(project_places(&looked.dir, &workspace.settings));
+    inputs.add_packages(&looked.dir, &workspace.sources);
     let roots = schema_modules(&workspace.settings);
     workspace.build(&roots.iter().collect::<Vec<_>>(), "the modules that declare the schemas", "", run).map_err(refused)?;
     let head_text = pipeline_head(options, tools, run, &bundle, read, &workspace, &roots)?;
@@ -749,7 +685,8 @@ fn translate_inner(options: &[(String, String)], tools: &Tools, run: &Run, gate:
                     let Some(out) = out.as_deref().filter(|_| code == 0 && plain_name(name)) else {
                         return Err(protocol("a file to write that the invocation or the exit code does not allow, or whose name is not plain"));
                     };
-                    write_file(out, name, content, overwrite, &inputs, gate)?;
+                    let judge = Judge { who: TRANSLATOR, ask: &|document| exchange(&tools.translator, &["--write-effects", "translate"], TRANSLATOR, document, Some(&run.bounds), |by| run.stopped(by)), nothing: "nothing was written and the translation was not delivered" };
+                    write_files(&[(out, &[(name.to_string(), content.to_string())])], overwrite, &inputs, &judge, gate)?;
                 }
                 return Ok(Outcome::Final { code, stdout: Some(stdout), stderr });
             }

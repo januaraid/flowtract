@@ -118,9 +118,11 @@ a release was actually tried on is on its release page.
   (Windows; 476 MB unpacked), 256 MB (Linux; 987 MB unpacked: there all four Lean
   programs contain the Lean library) and 225 MB (macOS; 828 MB unpacked). The release
   page states the sizes.
-- **Git**, and **Lean** through its toolchain manager
-  [elan](https://github.com/leanprover/elan). A Lean project names its toolchain in the
-  file `lean-toolchain`, and elan downloads it when it is first used (about 3 GB).
+- **Git**.
+- **Lean**, through its toolchain manager [elan](https://github.com/leanprover/elan)
+  (about 3 GB on disk). Flowtract uses the toolchain for checking proofs and takes its
+  shared libraries from it, so every operation needs it, `read` too. It is installed once, in the
+  steps below; after that Flowtract finds it by itself and nothing has to be set.
 - Dataform or dbt only to compile a pipeline of your own; the sample comes with compiled
   artifacts.
 
@@ -131,8 +133,29 @@ that project requires — among them the Flowtract Lean package, from this repos
 
 ### Install
 
-Nothing is installed outside the directory you unpack; removing it removes Flowtract.
-Replace `v0.1.0-dev.N` and `0.1.0-dev.N` by the release you chose.
+**1. Lean**, if you do not have it yet. Install elan as its
+[README](https://github.com/leanprover/elan#installation) says — Windows (PowerShell):
+
+```powershell
+curl.exe -O --location https://elan.lean-lang.org/elan-init.ps1
+powershell -ExecutionPolicy Bypass -f elan-init.ps1
+```
+
+Linux and macOS:
+
+```sh
+curl https://elan.lean-lang.org/elan-init.sh -sSf | sh
+```
+
+Then, in a new terminal, install the toolchain of the release (the file `VERSION` of the
+archive names it):
+
+```sh
+elan toolchain install leanprover/lean4:v4.36.0
+```
+
+**2. Flowtract.** Nothing is installed outside the directory you unpack; removing it removes
+Flowtract. Replace `v0.1.0-dev.N` and `0.1.0-dev.N` by the release you chose.
 
 Windows (PowerShell):
 
@@ -189,7 +212,6 @@ git config --global core.longpaths true   # Windows only, once; see "Things to k
 cd "$name\examples\shop\dataform\flowtract"
 lake update      # fetches the Flowtract Lean package of the release; writes lake-manifest.json
 lake build       # compiles what the sample uses of it
-$env:Path = "$(lean --print-prefix)\bin;$env:Path"    # Windows only, required (see below)
 cd ..\..
 flowtract verify --framework dataform --dialect googlesql --engine bigquery `
   --project dataform\flowtract --compiled artifacts\dataform\compile.json `
@@ -251,11 +273,8 @@ Things to know:
   published archive of `v0.1.0-dev.1` was first tried on a Windows machine; the
   `README.txt` inside that archive and the README at that tag do not say it. With the
   setting, the steps above ended with exit code 0 on that machine (one run).
-- **Windows: the `bin` directory of the Lean toolchain must be on the search path** —
-  the output of `lean --print-prefix`, run in the Lean project, followed by `\bin`. Two
-  of the programs use the Lean DLLs of the toolchain, and the directory of elan's
-  launchers is not enough; without it `flowtract` ends with exit code 5 and a message
-  that says what to do. On Linux the programs contain the Lean libraries.
+- `read` connects to nothing and fetches nothing: without the Lean toolchain it ends with
+  exit code 5 and prints the one command that installs it.
 - `verify` builds the Lean project into a directory `.flowtract` inside it (keep it out
   of Git) and leaves the project's own `.lake/build` alone. `translate` builds the
   modules that declare the schemas in the same way, in the same directory; neither
@@ -297,13 +316,8 @@ What you need:
 
 - **Lean**, through [elan](https://github.com/leanprover/elan); the toolchain is pinned
   in `formal/lean-toolchain` and fetched by elan at the first build. `lean` and `lake`
-  must be on `PATH` when the verification commands run. On Windows the toolchain's own
-  `bin` directory — the output of `lean --print-prefix` followed by `\bin` — must be on
-  `PATH` as well (elan's launcher directory alone is not enough: the verifier does not
-  find the Lean DLLs, and `flowtract` ends with exit code 5 and a message that says
-  what to do). On Linux, if an executable does
-  not find the Lean shared library, put `$(lean --print-prefix)/lib/lean` on
-  `LD_LIBRARY_PATH`; on macOS no library path was needed in the one trial made.
+  must be on `PATH` when the verification commands run; the shared libraries of the
+  toolchain are found by Flowtract itself.
 - **Rust**, through rustup (pinned in `rust-toolchain.toml`).
 - **Python 3.10 or later**, only for the check scripts of this repository (the scripts
   that need it stop with a message on an older Python; the Python that came with the
@@ -1486,7 +1500,7 @@ tables: one constant of type `List Flowtract.Schema.Table`, named by the key `sc
 of the section `[catalog]` of its `flowtract.toml`, in a project that has been built
 with `lake build`. Lean is the source of truth of these schemas; Flowtract reads no real
 table. A declaration can be generated from the output of `bq show --format=json` with
-`flowtract-translate --import-bq-schema <Constant>` (a deterministic conversion that
+`flowtract import-bq-schema <Constant>` (a deterministic conversion that
 connects to nothing; you or your AI run `bq`). With dbt the three compile results are
 given as for `read`. `--format` is `json` (default; format name
 `flowtract-translate-output/2`) or `lean` (the model as the source of a Lean module);
@@ -1983,9 +1997,7 @@ whole job on Windows x86_64, about 117 on Linux x86_64 and about 131 on macOS ar
 Open `out/page/flowtract-catalog.html` in a browser. To compare with an earlier
 revision, check that revision out into another directory, build its `formal/` the same
 way, and add `--baseline <that directory>/formal --baseline-revision <its commit>` in
-step 3. On Linux the generator may need
-`LD_LIBRARY_PATH="$(lean --print-prefix)/lib/lean"`; on Windows add
-`$(lean --print-prefix)/bin` to `PATH`.
+step 3.
 
 The product command for any Lean project is
 `flowtract docs --requirements <dir> --out <dir> [--baseline <dir>] [--overwrite yes]`.
@@ -2000,8 +2012,7 @@ translate --translator <flowtract-translate> --generator <flowtract-model>
 embedded one); `flowtract verify`, `check` and `instruct` expect `flowtract-verify` and
 `flowtract-model` beside the executable and the Lean toolchain (`lake`, `lean`) on
 `PATH`, and `flowtract-dev verify --verifier <flowtract-verify> --generator
-<flowtract-model> [--analyzer-bundle <dir>] ...` names them. The Lean executables need the shared library of the Lean toolchain on the
-library path of the caller (see above). `docs` and `translate` start the generator on
+<flowtract-model> [--analyzer-bundle <dir>] ...` names them. `docs` and `translate` start the generator on
 the project's compiled Lean modules without a sandbox (see
 [Trust boundary](#trust-boundary-of-running-flowtract)).
 
@@ -2145,9 +2156,8 @@ RE2 and others) and the IANA time zone database — and the WebAssembly runtime 
 with its dependencies. The lists are `analyzer/THIRD-PARTY-NOTICES.md` (with the licence
 texts in `analyzer/LICENSES/`) and `crates/flowtract-analyzer/THIRD-PARTY.md` (generated
 from the Rust dependency graph); two of the patches applied to the GoogleSQL build are
-copied from redivis/googlesql-wasm (MIT). The Lean programs of a release contain what
-the Lean toolchain links into an executable (the Lean runtime and library, GMP, libuv
-and others). A release archive carries `THIRD-PARTY-NOTICES.md`
+copied from redivis/googlesql-wasm (MIT). The Lean programs of a release use the shared
+libraries of the installed Lean toolchain; the archive contains neither them nor GMP. A release archive carries `THIRD-PARTY-NOTICES.md`
 (`distribution/THIRD-PARTY-NOTICES.md`), which says which executable contains what and
 lists what is not settled, and the licence texts in `licenses/`.
 The module is Flowtract's own build: Google neither provides it nor guarantees its

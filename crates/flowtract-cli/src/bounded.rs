@@ -28,7 +28,11 @@
 //! * Linux — the resident memory of the program (`VmRSS` of `/proc/<pid>/status`) is sampled every few
 //!   milliseconds, and at the limit the program is killed. Nothing else: no limit is set in the system (an
 //!   address-space limit, `RLIMIT_AS`, bounds another quantity and can keep a program from starting), so
-//!   memory taken between two samples is not prevented. If this program itself is killed, the started
+//!   memory taken between two samples is not prevented. The programs the started program started itself (the
+//!   compilers of `lake`, as far as they stay in its process group) are looked at several times a second, each
+//!   on its own: the memory that belongs to the program alone (`RssAnon` and `RssShmem`; the pages of compiled
+//!   modules it has mapped from files are not counted); when one of them reaches the limit, the whole group is
+//!   killed and the run ends as stopped by the memory limit. If this program itself is killed, the started
 //!   program may be left running.
 //! * any other system (macOS among them) — **no memory limit is applied**: nothing here enforces it, and
 //!   a started program may be left running if this program itself is killed.
@@ -39,7 +43,10 @@
 //! largest program in it had committed at its peak; a caller that started a program which starts others
 //! (`lake`, which starts the compilers) reads from it whether one of them reached the limit
 //! (`Ended::Exited::over_memory`), so that a build that failed because a compiler was refused memory is
-//! reported as stopped by the limit and not as a build that failed. On other systems nothing says so.
+//! reported as a limit that was reached and not as a build that failed. The class of the end is the rule
+//! `Flowtract.Cli.buildOutcome`, which has no operating system in it; which limits can be seen differs: on
+//! Linux a compiler that took the memory and ended between two looks is not seen, and on macOS only the time
+//! limit is.
 //!
 //! What a started program starts (`lake` starts compilers; a Lean file can start any program while it is
 //! elaborated):
@@ -87,11 +94,12 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::toolchain::{self, NotStarted};
 use crate::Outcome;
 
 /// What is enforced of the resource limits, per operating system, as stated in the usage text of every
 /// operation that has the options.
-pub const LIMITS_BOUNDARY: &str = "Resource limits of read, translate and docs (docs-site has none): --time-limit (seconds, the whole run; default 3600) and --memory-limit (megabytes, each started program; default 8192) are enforced by this program. The time limit is enforced on every system: a started program is killed at the deadline, and what this program does itself is given up at the deadline; a run stopped by a limit ends with exit code 5, prints no answer and writes no output, and an output that has begun to be written when the deadline comes is completed (an output file is written completely or not at all). Not covered by the time limit: printing the end of the run, and for translate the first judgement of the command line. The memory limit is applied on Windows and Linux only, by sampling the memory of a started program every few milliseconds and killing it at the limit (on Windows the system in addition refuses memory beyond the limit plus one eighth); there is no memory limit on any other system (macOS among them). The memory of this program itself is not bounded. If this program itself is killed, a program it started ends with it on Windows; on Linux and macOS it may be left running.";
+pub const LIMITS_BOUNDARY: &str = "Resource limits of read, translate and docs (docs-site has none): --time-limit (seconds, the whole run; default 3600) and --memory-limit (megabytes, each started program; default 8192) are enforced by this program. The time limit is enforced on every system: a started program is killed at the deadline, and what this program does itself is given up at the deadline; a run stopped by a limit ends with exit code 5, prints no answer and writes no output, and an output that has begun to be written when the deadline comes is completed (an output file is written completely or not at all). Not covered by the time limit: printing the end of the run, and for translate the first judgement of the command line. The memory limit is applied on Windows and Linux only, by sampling the memory of a started program every few milliseconds and killing it at the limit (on Windows the system in addition refuses memory beyond the limit plus one eighth, to the started program and to every program it starts; on Linux the programs a started program starts itself, such as the compilers of lake, are sampled several times a second, each on its own); there is no memory limit on any other system (macOS among them). The memory of this program itself is not bounded. If this program itself is killed, a program it started ends with it on Windows; on Linux and macOS it may be left running.";
 
 /// The limits applied to started programs.
 #[derive(Debug, Clone, Copy)]
@@ -234,12 +242,24 @@ pub(crate) fn write_once<T>(gate: &Gate, write: impl FnOnce() -> Result<T, Outco
 }
 
 const SAMPLE: Duration = Duration::from_millis(5);
+/// How often the programs a started program started itself are looked at (Linux).
+const SAMPLE_OTHERS: Duration = Duration::from_millis(100);
 
 /// Starts `cmd` with `input` on its standard input and waits for its end, or for a limit.
-pub(crate) fn run(mut cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> std::io::Result<Ended> {
+pub(crate) fn run(cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> std::io::Result<Ended> {
+    run_started(cmd, input, bounds, toolchain::spawn_other)
+}
+
+/// `run` for a Lean program of Flowtract, which is started with the shared libraries of the Lean toolchain
+/// (`toolchain`).
+pub(crate) fn run_lean(cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> Result<Ended, NotStarted> {
+    run_started(cmd, input, bounds, toolchain::spawn)
+}
+
+fn run_started<E: From<std::io::Error>>(mut cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>, spawn: impl FnOnce(&mut Command) -> Result<Child, E>) -> Result<Ended, E> {
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     group::before_start(&mut cmd);
-    let mut child = match cmd.spawn() {
+    let mut child = match spawn(&mut cmd) {
         Ok(child) => child,
         Err(e) => {
             group::not_started();
@@ -263,6 +283,7 @@ pub(crate) fn run(mut cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> 
     };
     let out = reader(Box::new(child.stdout.take().expect("standard output of the child is piped")));
     let err = reader(Box::new(child.stderr.take().expect("standard error of the child is piped")));
+    let mut others = Instant::now();
     let stopped = loop {
         // Unix: if the program has ended, what it started and left behind is killed before the program is
         // waited for, while the id of its group cannot belong to anything else (head comment)
@@ -284,6 +305,12 @@ pub(crate) fn run(mut cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> 
             }
             if os::memory_in_use(&child).is_some_and(|used| used >= b.memory) {
                 break Stopped::Memory;
+            }
+            if others.elapsed() >= SAMPLE_OTHERS {
+                others = Instant::now();
+                if os::most_of_others(&child).is_some_and(|used| used >= b.memory) {
+                    break Stopped::Memory;
+                }
             }
         }
         std::thread::sleep(SAMPLE);
@@ -371,6 +398,11 @@ mod os {
         }
     }
 
+    /// Nothing is sampled here: the job object bounds every program in it and says the peak (`Guard::peak`).
+    pub(super) fn most_of_others(_child: &Child) -> Option<u64> {
+        None
+    }
+
     /// The committed memory of the program, in bytes.
     pub(super) fn memory_in_use(child: &Child) -> Option<u64> {
         // SAFETY: a zeroed structure of the documented size and the handle of a child this process owns.
@@ -410,6 +442,26 @@ mod os {
         let line = status.lines().find(|l| l.starts_with("VmRSS:"))?;
         line.split_whitespace().nth(1)?.parse::<u64>().ok()?.checked_mul(1024)
     }
+
+    /// The most memory of its own that one of the other programs in the process group of the started program
+    /// has, in bytes: `RssAnon` and `RssShmem`, without the pages mapped from files.
+    pub(super) fn most_of_others(child: &Child) -> Option<u64> {
+        let leader = child.id().to_string();
+        let mut most = None;
+        for entry in std::fs::read_dir("/proc").ok()?.flatten() {
+            let name = entry.file_name();
+            let Some(pid) = name.to_str().filter(|n| n.bytes().all(|b| b.is_ascii_digit()) && *n != leader) else { continue };
+            // `pid (name) state ppid pgrp ...`: the name can have spaces and parentheses
+            let group = std::fs::read_to_string(format!("/proc/{}/stat", pid)).ok().and_then(|s| s.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().nth(2).map(str::to_string)));
+            if group.as_deref() != Some(leader.as_str()) {
+                continue;
+            }
+            let Ok(status) = std::fs::read_to_string(format!("/proc/{}/status", pid)) else { continue };
+            let kilobytes: u64 = status.lines().filter(|l| l.starts_with("RssAnon:") || l.starts_with("RssShmem:")).filter_map(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()).sum();
+            most = most.max(Some(kilobytes.saturating_mul(1024)));
+        }
+        most
+    }
 }
 
 /// No memory limit is applied on this system.
@@ -434,6 +486,10 @@ mod os {
     }
 
     pub(super) fn memory_in_use(_child: &Child) -> Option<u64> {
+        None
+    }
+
+    pub(super) fn most_of_others(_child: &Child) -> Option<u64> {
         None
     }
 }

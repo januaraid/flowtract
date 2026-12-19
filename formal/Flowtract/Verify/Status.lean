@@ -1208,7 +1208,7 @@ structure TargetStates where
 result corresponds to the present object. The goal counts, the requirement list and the side
 navigation take states from here and from nowhere else.
 
-意味: 現在の状況として数える要件の状況。保存した結果が現在の対象と対応する対象のものだけ。目的ごとの数、
+意味: 現在の状況として数える要件の状況。保存した結果が現在の対象と一致する対象のものだけ。目的ごとの数、
 要件一覧、サイドの表示は、ここからだけ状況を取る。 -/
 def presentKnown (ts : List TargetStates) : List (String × RequirementState) :=
   ts.flatMap fun t =>
@@ -1218,12 +1218,12 @@ def presentKnown (ts : List TargetStates) : List (String × RequirementState) :=
       | _ => []
     else []
 
-/-- 題名: 現在の状況として数える要件の状況は、保存した結果が現在の対象と対応する対象のものだけである
+/-- 題名: 現在の状況として数える要件の状況は、保存した結果が現在の対象と一致する対象のものだけである
 
 **Only a saved result that corresponds to the present object gives present states.**
 
-**現在の状況として数える要件の状況は、保存した結果が現在の対象と対応する（比べた識別がすべて等しい）対象の
-ものだけである。** 再検証が必要な結果、対応を確認できない結果の状況は、ここに入らない。
+**現在の状況として数える要件の状況は、保存した結果が現在の対象と一致する（比べた識別がすべて等しい）対象の
+ものだけである。** 再検証が必要な結果、一致を確認できない結果の状況は、ここに入らない。
 
 変数:
 * `ts` — 対象ごとの内容
@@ -1251,14 +1251,14 @@ theorem presentKnown_corresponds (ts : List TargetStates) (tg : String) (x : Req
 def stateOf (known : List (String × RequirementState)) (r : Catalog.ItemRef) : Option State :=
   (known.find? fun (t, x) => t == r.target && x.id == r.id).map (·.2.state)
 
-/-- 題名: 目的ごとの数で要件に状況があるのは、その対象の保存した結果が現在の対象と対応するときだけである
+/-- 題名: 目的ごとの数で要件に状況があるのは、その対象の保存した結果が現在の対象と一致するときだけである
 
 **A goal count never takes a state from a saved result that does not correspond.** A
 requirement below a goal has a state only when the saved result of its target corresponds to
 the present object; otherwise it is counted as having no state.
 
-**目的ごとの数は、現在の対象と対応しない保存結果から状況を取らない。** 目的の下の要件に状況があるのは、
-その対象の保存結果が現在の対象と対応するときだけで、そうでなければ「状況なし」として数える。
+**目的ごとの数は、現在の対象と一致しない保存結果から状況を取らない。** 目的の下の要件に状況があるのは、
+その対象の保存結果が現在の対象と一致するときだけで、そうでなければ「状況なし」として数える。
 
 変数:
 * `ts` — 対象ごとの内容
@@ -1328,8 +1328,8 @@ the present object; otherwise they are only in `recorded`, as the record of the 
 and `requirements` is empty, so that no reader of the data takes them for present states.
 
 意味: カタログのデータに入れる、対象 1 つの状況。証明状況（無ければその理由）、保存した実行の終わり方、
-来歴（対応と、何を比べたかの文）を、別々の項目として持つ。保存した結果が現在の対象と対応するときだけ、
-状況を `requirements` と `normalExecution` に入れる。対応しないときは、保存した実行の記録として `recorded`
+来歴（一致するかどうかと、何を比べたかの文）を、別々の項目として持つ。保存した結果が現在の対象と一致するときだけ、
+状況を `requirements` と `normalExecution` に入れる。一致しないときは、保存した実行の記録として `recorded`
 にだけ入れ、`requirements` は空にする。 -/
 def targetJson (file : String) (t : TargetStates) (saved current : Saved.Identities)
     (uses : Spec.Proposition → Json := fun _ => .arr []) (moved : List Moved := []) : Json :=
@@ -1362,7 +1362,7 @@ by state, the states taken from corresponding saved results only (`stateOf_prese
 state of the goal itself.
 
 意味: カタログのデータに入れる、目的・目標・手段ごとの、下にある要件の状況ごとの数。状況は、現在の対象と
-対応する保存結果からだけ取る。目的そのものの状況は持たない。 -/
+一致する保存結果からだけ取る。目的そのものの状況は持たない。 -/
 def goalsJson (goals : List Catalog.Purpose) (ts : List TargetStates) : Json :=
   .arr (goals.map fun g =>
     let refs := requirementsBelow goals g.id

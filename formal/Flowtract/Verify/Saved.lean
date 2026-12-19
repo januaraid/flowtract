@@ -191,7 +191,7 @@ inductive Correspondence where
   | corresponds
   /-- 意味: 両方にある識別のうち、違うものがある。再検証が要る。 -/
   | needsReverification
-  /-- 意味: 違うものは無いが、どちらかに無い識別がある。対応を確認できない。 -/
+  /-- 意味: 違うものは無いが、どちらかに無い識別がある。一致を確認できない。 -/
   | cannotBeConfirmed
   deriving DecidableEq, Repr
 
@@ -201,10 +201,10 @@ def Correspondence.name : Correspondence → String
   | .cannotBeConfirmed => "cannotBeConfirmed"
 
 /-- 意味: 対応の判定。両方にある識別に 1 つでも違うものがあれば「再検証が必要」。違うものは無いが、
-どちらかに無い識別があれば「対応を確認できない」。すべて両方にあり、すべて等しいときだけ「対応する」。
+どちらかに無い識別があれば「一致を確認できない」。すべて両方にあり、すべて等しいときだけ「一致する」。
 
 例: 仕様の識別が違えば、ほかがすべて等しくても「再検証が必要」。コンパイル済み成果物が与えられず、
-現在の実装の識別が無ければ、ほかがすべて等しくても「対応を確認できない」。 -/
+現在の実装の識別が無ければ、ほかがすべて等しくても「一致を確認できない」。 -/
 def correspondence (saved current : Identities) : Correspondence :=
   if Kind.all.any fun k => compare (saved k) (current k) == .different then .needsReverification
   else if Kind.all.any fun k => compare (saved k) (current k) == .missing then .cannotBeConfirmed
@@ -234,13 +234,13 @@ theorem compare_different_iff (a b : Option String) :
         simp_all [compare]
       exact ⟨a, ha, b, hb, he, rfl, rfl⟩
 
-/-- 題名: 保存した結果が「対応する」と判定されるのは、比べる識別がすべて両方にあり、空でなく等しいとき、かつそのときに限る
+/-- 題名: 保存した結果が「一致する」と判定されるのは、比べる識別がすべて両方にあり、空でなく等しいとき、かつそのときに限る
 
 **A saved result corresponds exactly when every identification that is compared is present
 on both sides, not empty, and equal.**
 
-**「対応する」と判定されるのは、比べる識別のすべてが、保存した結果と現在の対象の両方にあり、空でなく、すべて等しい
-とき、かつそのときに限る。** 1 つでも無ければ、空であれば、また 1 つでも違えば、「対応する」にはならない。
+**「一致する」と判定されるのは、比べる識別のすべてが、保存した結果と現在の対象の両方にあり、空でなく、すべて等しい
+とき、かつそのときに限る。** 1 つでも無ければ、空であれば、また 1 つでも違えば、「一致する」にはならない。
 
 変数:
 * `saved` — 保存した結果が記録している識別。例: 仕様 `sha256:7a…`、実装 `sha256:c1…` など
@@ -305,11 +305,11 @@ theorem needsReverification_iff (saved current : Identities) :
   rw [key]
   exact exists_congr fun k => compare_different_iff _ _
 
-/-- 題名: 保存した結果か現在の対象のどちらかに無い識別が 1 つでもあれば、「対応する」とは判定されない
+/-- 題名: 保存した結果か現在の対象のどちらかに無い識別が 1 つでもあれば、「一致する」とは判定されない
 
 **An identification that is missing on either side never gives "corresponds".**
 
-**どちらかに無い識別が 1 つでもあれば、「対応する」とは判定されない。**
+**どちらかに無い識別が 1 つでもあれば、「一致する」とは判定されない。**
 
 変数:
 * `saved` — 保存した結果が記録している識別。例: 仕様 `sha256:7a…`、実装 `sha256:c1…` など
@@ -562,14 +562,14 @@ def Object.gate (o : Object) (known : Except String Unit) : Object :=
     { o with specification := .error why, schemas := .error why, proofs := .error why
              projectSemantics := .error why }
 
-/-- 題名: 「対応する」と判定されるのは、コンパイル済みのプロジェクトが現在のソースのものだと分かっているときだけである
+/-- 題名: 「一致する」と判定されるのは、コンパイル済みのプロジェクトが現在のソースのものだと分かっているときだけである
 
 **A saved result never corresponds through a compiled project that may be older than its
 sources.**
 
-**「対応する」と判定されるなら、現在の Lean のソースは記録されたものとバイト単位で同じか、コンパイル済みの
+**「一致する」と判定されるなら、現在の Lean のソースは記録されたものとバイト単位で同じか、コンパイル済みの
 モジュールが最新であると `lake` が答えている。** ソースを書き換えてコンパイルし直していないプロジェクトの古い
-識別によって、「対応する」になることは無い。
+識別によって、「一致する」になることは無い。
 
 変数:
 * `sha` — バイト列を要約値にする関数。例: SHA-256
@@ -608,7 +608,7 @@ private theorem toOption_some {α : Type} {e : Except String α} {v : α} (h : e
   | error _ => cases h
   | ok _ => simp only [Except.toOption, Option.some.injEq] at h; rw [h]
 
-/-- 題名: 2 つの対象が「対応する」なら、要約関数が衝突しない限り、仕様は表示用の情報を除いて同じで、実装、Lean のソースでないファイル、スキーマ・証明・意味論・解析器の識別も同じである
+/-- 題名: 2 つの対象が「一致する」なら、要約関数が衝突しない限り、仕様は表示用の情報を除いて同じで、実装、Lean のソースでないファイル、スキーマ・証明・意味論・解析器の識別も同じである
 
 **What "corresponds" means about the two objects.** Let the identifications of the saved result be
 those of the object `a` and the present ones those of `b`. If they correspond, then, unless the
@@ -621,7 +621,7 @@ equal as identified. So leaving out titles and texts opens no way by which the r
 object is shown as the result of another. The verdict of a verification is the same for
 requirement systems that differ in their display data only (`Verify.outcome_same_without_display`).
 
-**「対応する」と判定された 2 つの対象は、要約関数が衝突しない限り、題名や説明などの表示用の情報を除いて同じ
+**「一致する」と判定された 2 つの対象は、要約関数が衝突しない限り、題名や説明などの表示用の情報を除いて同じ
 要件体系（文と前提の内容を含む）、同じ実装、同じ「Lean のソースでないファイル」を持ち、フレームワークなどの構成、
 スキーマ、証明、プロジェクトとツールの意味論、解析器の識別も同じである。** 題名や説明を比べないことによって、別の
 対象の結果が現在の対象の結果として示されることは無い。

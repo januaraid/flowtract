@@ -39,10 +39,28 @@ Proved about the permission:
   the new directory of the run (`Effect.fillArea`), and nothing else: no other operation
   has these effects, they reach no other project and the files are a fixed list
   (`area_confined`, `area_only_when_building`); the clearing is permitted only for the
-  named project (`removal_confined`), and no other constructor of `Effect` removes
-  anything.
-* **Generated files.** `instruct` writes three files that Flowtract generates: a Lean
-  module (the model and the goals of the run), the work package and the instruction text.
+  named project (`removal_confined`).
+* **What is removed.** Two effects remove something (`Effect.removes`,
+  `removal_only`): the clearing of the build area, and — for the catalog operations, only
+  with the explicit option `overwrite` and only in the output directory — the files of the
+  catalog an earlier run wrote there (`Effect.removeRecorded`). Which files those are is read
+  from the record that run left in the directory (`recordedFiles`): the record is taken only
+  as Flowtract wrote it (`recordedFiles_generated`), so a name a person adds to it removes
+  nothing.
+* **Input files.** A directory inside the Lean project can be named as the output directory
+  (the generated goals module is meant to be written into the source directory). What
+  protects the files there is a decision per file, not the comparison of directory names:
+  a file that the run reads as a source of the project — for `verify`, `check`, `instruct`
+  and `translate` every file the copy of the sources takes (see "The build area") — is
+  replaced only if it begins as a file Flowtract generated (`marked`); no option lifts
+  this, also not `overwrite` (`writeEffect`, its argument `input`; `writeEffect_input`).
+  So when a run has written its files, every input file that does not carry the marker of
+  a generated file has the content it had (`outputs_keep_inputs`), and so has every file
+  that is none of the outputs. Which file on the disk is an input is found by the shell
+  (see "External trust boundary").
+* **Generated files.** Every file that `instruct`, `verify` and `translate` write is one
+  that Flowtract generates: the Lean module of the goals, the work package, the instruction
+  text, the report, the saved result, the translation.
   Each begins with a marker line that carries a hash of all the rest of the file
   (`generatedAs`, in the form of its kind of file: `markings`). A file that is, as it
   stands, a generated file for its own body (`unchanged`: the first line is a marker line
@@ -59,6 +77,10 @@ Proved about the permission:
 * **No external communication and no access to data** (`no_network`): there is no effect
   that reaches a database or any other system. Flowtract calls no AI, connects to no
   execution engine, runs no query, and sends SQL, schemas, data and credentials nowhere.
+* **What is read** is named (`read_confined`, `reading_confined`): the places the
+  invocation names for reading, a file that is already at a place it names for writing, and
+  — for an operation that builds the project — the directories of the packages the project
+  requires by a local path, which its manifest names and the invocation does not.
 * **Untrusted input does not widen the permission.** The permission is a function of the
   invocation only. No compiled artifact, SQL text, Lean source, proof artifact or other
   product appears in it. A file name derived from untrusted input is used only if it is a
@@ -95,10 +117,16 @@ matters. Whether a proof is *valid* is decided by the kernel check and the audit
 axioms (`Flowtract.Verification`); none of those checks depends on, or is weakened by,
 how the environment is isolated.
 
-**External trust boundary.** The specification states the permission. Enforcing it —
-that a path is really inside a directory and that two directory names really denote
-different places (symbolic links, device names, case folding, nesting) — depends on the
-operating system. This is not proved here. Neither is the enforcement of the resource
+**External trust boundary.** The specification states the permission and the decision per
+file. Enforcing it —
+that a path is really inside a directory, that two directory names really denote
+different places and that the file at a place is one the run reads (symbolic links,
+junctions, short names, letter case, nesting) — depends on the
+operating system. This is not proved here: the shell resolves the output directory and
+the file in it and compares which entries of the file system they and the directories
+that are read really are (`output` in the shell). What it looks at is the state before the
+files are put in place; a directory on the way that is exchanged between that look and the
+writing is not seen. Neither is the enforcement of the resource
 limits: there is no model of the operating system, of running time or of memory here, so
 that a run is in fact stopped when a limit is exceeded, that the stop is safe, and that a
 file being written at that moment is not left half-written, are obligations of the
@@ -117,7 +145,7 @@ modelled: it writes its own file of the area (`Effect.writeArea`: the lock file;
 (`Effect.clearArea`): it removes `.flowtract/build` with everything in it and makes it
 again with two new, empty directories of the run in it — the directory of the run, under
 a name no earlier run had, and the one the build tool is given as its artifact cache;
-and it fills the directory of the run (`Effect.fillArea`) with the copy the build tool
+and it fills the directory of the run (`Effect.fillArea`, with the directories of the packages) with the copy the build tool
 builds: the files of the project directory, the files of the directory of every package
 that the manifest of the project (`lake-manifest.json`) names by a local path — directly
 or through another such package; the formal package of Flowtract excepted, see below —,
@@ -149,13 +177,14 @@ semantics the verifier compares with its own) — a stated trust boundary of the
 ends. This happens also for `check` and `translate` and without an output directory.
 `Effect.fillArea` reads directories the invocation does not name: those of the packages
 the manifest of the project names by a local path (the build tool reads the same
-directories when it builds the project); `read_confined` is about `readFile` and says
-nothing about them, and no theorem bounds which directories the manifest can name.
+directories when it builds the project). The effect carries them, and `reading_confined`
+says that beside the named places nothing else is read; no theorem bounds which
+directories a manifest can name.
 Proved: these effects are permitted only to the operations that build, only for the
 project the invocation names and only for the listed file (`area_confined`,
 `area_only_when_building`); the clearing is permitted only for the named project
-(`removal_confined`). That it is the only removal follows from the type `Effect`, which
-has no other constructor that removes something; no theorem states it. **Not covered,
+(`removal_confined`), and the only other removal is that of a recorded earlier catalog
+(`removal_only`). **Not covered,
 and no theorem of this module says anything about it**: what the build tool writes — the
 compiled files in `.flowtract/build`, and whatever it builds or fetches for the packages
 at a fixed revision and for the formal package, in their own directories — is the effect
@@ -172,8 +201,8 @@ the directories above it that do not exist: `translate`, `verify` and `instruct`
 immediately before the first file is put in place and after the write was judged
 permitted, so that a run of these that writes no file makes none; `docs` and `docs-site`
 when the output is prepared, before the catalog is generated, so that a run of these that
-fails afterwards can leave an empty output directory, and they make the directories inside
-the output directory that their files lie in. `Effect` has no constructor for the making
+fails afterwards can leave an empty output directory, and `docs` makes the directories inside
+the output directory that its files lie in. `Effect` has no constructor for the making
 of a directory and no theorem of this module says anything about it: it is made only on
 the path to the output directory the invocation names and inside that directory); and what
 `inputs_not_written`, `no_write_without_out` and `answer_operations_write_nothing` say is
@@ -276,6 +305,18 @@ inductive Effect where
   意味: ディレクトリ `dir` に既にあるファイル `name` のうち、生成されたまま変更されていないもの
   （`unchanged`。以前の実行が書いた、そのままのファイル）を置き換えること。 -/
   | replaceGenerated (dir name : String)
+  /-- Read the file `name` that is already at a place the run may write to, in directory
+  `dir`: the decision how the output is written needs what is there (`writeEffect`,
+  `recordedFiles`).
+
+  意味: 出力する場所 `dir` に既にあるファイル `name` を読むこと。書いてよいかどうかを決めるために読む。 -/
+  | readOutput (dir name : String)
+  /-- Remove the file `name` in directory `dir` that belongs to a catalog an earlier run
+  wrote there, according to the record that run left (`recordedFiles`).
+
+  意味: ディレクトリ `dir` に以前の実行が書いたカタログのファイル `name` を削除すること。どのファイルが
+  それかは、その実行が残した記録による（`recordedFiles`）。 -/
+  | removeRecorded (dir name : String)
   /-- Create or replace the file `name` of Flowtract's own in the build area of the Lean
   project in directory `project` (`areaName`, `areaFiles`).
 
@@ -305,8 +346,10 @@ inductive Effect where
   `.flowtract/build` の中だけである。写している間にソースが変わったときは、自分が作った
   途中の写し（この実行のディレクトリの中）を削除して作り直す。ほかには何も削除しない。
 
+  `packages` は、写すローカルパスのパッケージのディレクトリの一覧である。
+
   例: 検証の初めに、要件と証明のソースを、この実行のディレクトリに写す。 -/
-  | fillArea (project : String)
+  | fillArea (project : String) (packages : List String)
   /-- Clear the build directory of the build area of the Lean project in directory
   `project` (`.flowtract/build` inside it): remove it with everything in it and make it
   again with the new, empty directories of the run in it (the directory the build tool
@@ -341,6 +384,8 @@ inductive EffectClass where
   | localRead
   /-- 意味: 手元のファイルへの書き込み（ファイルを作る、または置き換える）という分類。 -/
   | localWrite
+  /-- 意味: 出力先にある、以前のカタログのファイルの削除という分類。 -/
+  | outputRemoval
   /-- 意味: 手元の計算機の外の相手との通信という分類。 -/
   | externalCommunication
   | execution
@@ -354,12 +399,14 @@ inductive EffectClass where
 例: `out` に `report.json` を作る働きかけの分類は「手元のファイルへの書き込み」。 -/
 def Effect.cls : Effect → EffectClass
   | .readFile .. => .localRead
+  | .readOutput .. => .localRead
+  | .removeRecorded .. => .outputRemoval
   | .createFile .. => .localWrite
   | .replaceFile .. => .localWrite
   | .replaceGenerated .. => .localWrite
   | .writeArea .. => .buildArea
   | .clearArea _ => .buildArea
-  | .fillArea _ => .buildArea
+  | .fillArea .. => .buildArea
   | .network _ => .externalCommunication
   | .spawn .. => .execution
 
@@ -384,6 +431,29 @@ theorem safeName_no_separator (n : String) (h : safeName n = true) :
   simp only [safeName, Bool.and_eq_true, List.all_eq_true] at h
   refine ⟨fun hm => ?_, fun hm => ?_, fun hm => ?_⟩ <;>
     exact absurd (h.2 _ hm) (by decide)
+
+/-- A path below a directory, written with `/`, whose parts are all plain names.
+
+意味: ディレクトリの下の相対パス（区切りは `/`）で、どの部分も素直な名前であること。
+
+例: `decl/3.json` は真、`../secret` や `/etc/hosts` は偽。 -/
+def safePath (n : String) : Bool := (n.splitOn "/").all safeName
+
+/-- 題名: 部分がすべて単純な名前の相対パスには、親のディレクトリ（..）も、ほかの区切り（\、:）も無い
+
+**A safe relative path stays below its directory**: no part of it is `..`, `.` or empty
+(so it is not absolute), and none has another separator.
+
+変数:
+* `n` — 相対パス。例: `decl/3.json`
+* `c` — その部分。例: `decl` -/
+theorem safePath_stays (n : String) (h : safePath n = true) (c : String)
+    (hc : c ∈ n.splitOn "/") :
+    c ≠ "" ∧ c ≠ "." ∧ c ≠ ".." ∧ '\\' ∉ c.toList ∧ ':' ∉ c.toList := by
+  have hs := List.all_eq_true.1 h c hc
+  obtain ⟨_, h1, h2⟩ := safeName_no_separator c hs
+  simp only [safeName, Bool.and_eq_true, bne_iff_ne] at hs
+  exact ⟨hs.1.1.1, hs.1.1.2, hs.1.2, h1, h2⟩
 
 /-! ## What each operation may do -/
 
@@ -413,14 +483,32 @@ def writes : Operation → Bool
   | .describe | .check | .read => false
 
 /-- The operations that write files Flowtract generates anew at every run (the Lean
-module with the model and the goals, the work package, the instruction text), and may
+module with the model and the goals, the work package, the instruction text, the report, the
+saved result, the translation), and may
 therefore replace a generated file that nobody changed (`unchanged`).
 
-意味: 実行のたびに生成し直すファイル（モデルと証明目標の Lean モジュール、作業パッケージ、作業の指示）を書く操作。これらの
+意味: 実行のたびに生成し直すファイル（モデルと証明目標の Lean モジュール、作業パッケージ、作業の指示、検証の報告、保存結果、変換の結果）を書く操作。これらの
 操作は、生成されたまま変更されていない既存のファイルを置き換えてよい。 -/
 def regenerates : Operation → Bool
-  | .verify | .instruct => true
+  | .verify | .instruct | .translate => true
   | _ => false
+
+/-- The operations that write a catalog: many files, some in directories below the output
+directory (`docs`), which replace an earlier catalog as a whole.
+
+意味: カタログを書く操作。出力先の下のディレクトリにもファイルを書き（`docs`）、以前のカタログは
+まるごと置き換える。 -/
+def writesCatalog : Operation → Bool
+  | .docs | .docsSite => true
+  | _ => false
+
+/-- Whether an operation may write a file of this name into its output directory: a plain
+name; for `docs` also a path whose parts are plain names.
+
+意味: 操作が、出力先に、この名前のファイルを書いてよいか。素直な名前のとき。`docs` では、部分がすべて
+素直な名前の相対パスのときも。 -/
+def nameOk (op : Operation) (name : String) : Bool :=
+  safeName name || (op == .docs && safePath name)
 
 /-- The programs an operation may run. -/
 def programs : Operation → List Program
@@ -473,10 +561,10 @@ def outRoots (inv : Invocation) : List String := [Opt.out, .saveResult].filterMa
 
 /-- A file may be written here: the operation writes, this is a directory the invocation
 names for writing, it is none of the directories the operation reads, and the name is
-plain. -/
+one the operation may write (`nameOk`: plain; for `docs` also a path of plain names). -/
 def writable (g : Grant) (dir name : String) : Bool :=
   writes g.invocation.operation && (outRoots g.invocation).contains dir &&
-    !(readRoots g.invocation).contains dir && safeName name
+    !(readRoots g.invocation).contains dir && nameOk g.invocation.operation name
 
 /-- **The permission.**
 
@@ -491,6 +579,10 @@ def writable (g : Grant) (dir name : String) : Bool :=
 例: 出力ディレクトリを指定しない `verify` では、ファイルを作る働きかけは許されない。 -/
 def allowed (g : Grant) : Effect → Bool
   | .readFile dir _ => (readRoots g.invocation).contains dir
+  | .readOutput dir name => writable g dir name
+  | .removeRecorded dir name =>
+    writable g dir name && writesCatalog g.invocation.operation &&
+      g.invocation.get .overwrite == some "yes"
   | .createFile dir name => writable g dir name
   | .replaceFile dir name => writable g dir name && g.invocation.get .overwrite == some "yes"
   | .replaceGenerated dir name => writable g dir name && regenerates g.invocation.operation
@@ -499,7 +591,7 @@ def allowed (g : Grant) : Effect → Bool
       areaFiles.contains name
   | .clearArea project =>
     builds g.invocation.operation && g.invocation.get .project == some project
-  | .fillArea project =>
+  | .fillArea project _ =>
     builds g.invocation.operation && g.invocation.get .project == some project
   | .network _ => false
   | .spawn p => (programs g.invocation.operation).contains p
@@ -531,7 +623,7 @@ area are not governed by `writable`: `area_confined` bounds them. -/
 theorem writable_iff (g : Grant) (dir name : String) :
     writable g dir name = true ↔
       writes g.invocation.operation = true ∧ dir ∈ outRoots g.invocation ∧
-      dir ∉ readRoots g.invocation ∧ safeName name = true := by
+      dir ∉ readRoots g.invocation ∧ nameOk g.invocation.operation name = true := by
   simp [writable, and_assoc]
 
 /-- A place to write is named by the option `out` or by the option `save-result`. -/
@@ -554,28 +646,30 @@ theorem write_writable (g : Grant) (e : Effect) (he : e.cls = .localWrite)
   | replaceGenerated d n =>
     simp only [allowed, Bool.and_eq_true] at h
     exact ⟨d, n, h.1, Or.inr (Or.inr rfl)⟩
-  | readFile _ _ | network _ | spawn _ | writeArea _ _ | clearArea _ | fillArea _ => cases he
+  | readFile _ _ | readOutput _ _ | removeRecorded _ _ | network _ | spawn _ | writeArea _ _
+  | clearArea _ | fillArea _ _ => cases he
 
-/-- 題名: （ビルド領域の外の）手元のファイルへの許される書き込みは、呼び出しが指定した出力先か保存先のディレクトリへの、通常のファイル名での作成・置き換えだけである
+/-- 題名: （ビルド領域の外の）手元のファイルへの許される書き込みは、呼び出しが指定した出力先か保存先のディレクトリへの、通常のファイル名（docs では、通常の名前だけからなる相対パスも）での作成・置き換えだけである
 
 **Writes to files of the user are confined**: only into a directory the invocation names
 for writing — the output directory, or the directory a verification result is saved
-into —, under a plain file name. The build area of Flowtract inside the project has
+into —, under a plain file name or, for `docs`, a relative path all of whose parts are plain
+names (`safePath_stays`: it stays below the directory). The build area of Flowtract inside the project has
 effects of its own, which `area_confined` bounds.
 
 変数:
 * `g` — 許可の根拠。例: 出力ディレクトリ `out` を指定した `verify` の呼び出しから作った許可の根拠
 * `e` — 許可された、手元のファイルへの書き込みにあたる働きかけ。例: `out` に `report.json` を作ること
 * `dir` — 書き込み先のディレクトリ（呼び出しが指定した出力ディレクトリ、または検証結果の保存先）。例: `out`
-* `name` — 書き込むファイルの名前（素直な名前）。例: `report.json` -/
+* `name` — 書き込むファイルの名前（素直な名前、`docs` では素直な名前からなる相対パスも）。例: `report.json` -/
 theorem write_confined (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     (h : allowed g e = true) : ∃ dir name,
       (g.invocation.get .out = some dir ∨ g.invocation.get .saveResult = some dir) ∧
-      safeName name = true ∧
+      (safeName name = true ∨ (g.invocation.operation = .docs ∧ safePath name = true)) ∧
         (e = .createFile dir name ∨ e = .replaceFile dir name ∨ e = .replaceGenerated dir name) := by
   obtain ⟨dir, name, hw, hk⟩ := write_writable g e he h
   have := (writable_iff g dir name).1 hw
-  exact ⟨dir, name, (mem_outRoots _ _).1 this.2.1, this.2.2.2, hk⟩
+  exact ⟨dir, name, (mem_outRoots _ _).1 this.2.1, by simpa [nameOk] using this.2.2.2, hk⟩
 
 /-- 題名: 出力先も検証結果の保存先も指定されていなければ、（ビルド領域の外の）手元のどのファイルも書き込まれない
 
@@ -628,10 +722,11 @@ theorem no_overwrite_unless_explicit (g : Grant) (dir name : String)
 
 /-- 題名: （ビルド領域の外の）手元のファイルへの許される書き込みの場所のファイルは、その操作が読むファイルではない
 
-**No permitted write to a file of the user goes into an input**: no file of the user is
+**No permitted write to a file of the user goes into a directory the invocation names for reading**: no file of the user is
 created or replaced in a directory the operation reads — the specification, the project, the baseline, given results or the
 product under check. This is a statement about the files of the user (`createFile`,
-`replaceFile`, `replaceGenerated`). The build area of Flowtract inside the project has
+`replaceFile`, `replaceGenerated`). It compares the names of directories: about a file in a
+directory below the project see `outputs_keep_inputs`. The build area of Flowtract inside the project has
 effects of its own, which `area_confined` bounds (module text, "The build area"). -/
 theorem inputs_not_written (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     (h : allowed g e = true) (dir name : String)
@@ -644,23 +739,24 @@ theorem inputs_not_written (g : Grant) (e : Effect) (he : e.cls = .localWrite)
   have := ((writable_iff g d n).1 hw).2.2.1
   simp [allowed, this]
 
-/-- 題名: describe と check には、（ビルド領域の外の）手元のファイルの作成も置き換えも許されない
+/-- 題名: describe・check・read には、（ビルド領域の外の）手元のファイルの作成も置き換えも許されない
 
-**Operations that only answer write no file of the user**: describing and checking are
+**Operations that only answer write no file of the user**: describing, checking and reading are
 permitted to create or replace no file outside the build area, whatever options are given. (`instruct` writes the
 generated Lean module and the work package into the named output directory, and nothing
 without one: `no_write_without_out`.) This does not say that `check` leaves the file
 system as it is: `check` builds the Lean project into the build area of Flowtract inside
 the project (module text, "The build area"; `area_confined`). -/
 theorem answer_operations_write_nothing (g : Grant)
-    (hop : g.invocation.operation = .describe ∨ g.invocation.operation = .check)
+    (hop : g.invocation.operation = .describe ∨ g.invocation.operation = .check ∨
+      g.invocation.operation = .read)
     (e : Effect) (he : e.cls = .localWrite) :
     allowed g e = false := by
   cases h : allowed g e
   · rfl
   · obtain ⟨dir, name, hw, _⟩ := write_writable g e he h
     have := ((writable_iff g dir name).1 hw).1
-    rcases hop with ho | ho <;> simp [writes, ho] at this
+    rcases hop with ho | ho | ho <;> simp [writes, ho] at this
 
 /-- 題名: プログラムの起動が許されるのは、そのプログラムがその操作の使う一覧にあるとき、かつそのときに限る
 
@@ -690,6 +786,49 @@ theorem read_confined (g : Grant) (dir name : String)
   simp only [allowed, readRoots, List.contains_iff_mem, List.mem_filterMap] at h
   exact h
 
+/-- The directories whose files an effect of Flowtract itself reads.
+
+意味: Flowtract 自身の働きかけが、中のファイルを読むディレクトリ。 -/
+def Effect.readsFrom : Effect → List String
+  | .readFile dir _ => [dir]
+  | .readOutput dir _ => [dir]
+  | .fillArea project packages => project :: packages
+  | _ => []
+
+/-- 題名: Flowtract 自身が読むのは、読む場所・書く場所として指定されたディレクトリと、ビルドするプロジェクトがローカルパスで要求するパッケージだけである
+
+**Everything Flowtract itself reads is in one of three places**: a directory the
+invocation names for what the operation reads, a directory it names for writing (a file
+that is already there is looked at before it is replaced), or — for an operation that
+builds the named project — the project and the packages it requires by a local path, which
+are copied with it. The last are named by the manifest of the project, not by the
+invocation.
+
+変数:
+* `g` — 許可の根拠。例: `flowtract verify --project flowtract …` の呼び出しから作った許可の根拠
+* `e` — 許可された働きかけ。例: ソースの写しを置くこと
+* `dir` — 中のファイルが読まれるディレクトリ。例: 共有の定義のパッケージ
+* `project`、`packages` — ビルドするプロジェクトと、そのマニフェストがローカルパスで挙げるパッケージ -/
+theorem reading_confined (g : Grant) (e : Effect) (h : allowed g e = true) (dir : String)
+    (hd : dir ∈ e.readsFrom) :
+    dir ∈ readRoots g.invocation ∨ dir ∈ outRoots g.invocation ∨
+      ∃ project packages, e = .fillArea project packages ∧
+        builds g.invocation.operation = true ∧ g.invocation.get .project = some project ∧
+        (dir = project ∨ dir ∈ packages) := by
+  cases e with
+  | readFile d n =>
+    simp only [Effect.readsFrom, List.mem_singleton] at hd
+    subst hd
+    exact Or.inl (by simpa [allowed] using h)
+  | readOutput d n =>
+    simp only [Effect.readsFrom, List.mem_singleton] at hd
+    subst hd
+    exact Or.inr (Or.inl ((writable_iff g dir n).1 h).2.1)
+  | fillArea p ps =>
+    simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
+    exact Or.inr (Or.inr ⟨p, ps, rfl, h.1, h.2, List.mem_cons.1 hd⟩)
+  | _ => simp [Effect.readsFrom] at hd
+
 /-- 題名: 許された働きかけの並びには、外部との通信が無い
 
 A permitted trace contains no external communication.
@@ -705,7 +844,7 @@ theorem permitted_safe (g : Grant) (trace : List Effect) (h : Permitted g trace)
   cases e with
   | network d => cases this
   | readFile _ _ | createFile _ _ | replaceFile _ _ | replaceGenerated _ _ | spawn _
-  | writeArea _ _ | clearArea _ | fillArea _ =>
+  | readOutput _ _ | removeRecorded _ _ | writeArea _ _ | clearArea _ | fillArea _ _ =>
     simp [Effect.cls]
 
 /-! ## The build area -/
@@ -732,7 +871,7 @@ theorem area_confined (g : Grant) (e : Effect) (he : e.cls = .buildArea)
     (h : allowed g e = true) :
     builds g.invocation.operation = true ∧
       ∃ project, g.invocation.get .project = some project ∧
-        (e = .clearArea project ∨ e = .fillArea project ∨
+        (e = .clearArea project ∨ (∃ packages, e = .fillArea project packages) ∨
           ∃ name ∈ areaFiles, e = .writeArea project name) := by
   cases e with
   | writeArea p n =>
@@ -741,11 +880,11 @@ theorem area_confined (g : Grant) (e : Effect) (he : e.cls = .buildArea)
   | clearArea p =>
     simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
     exact ⟨h.1, p, h.2, Or.inl rfl⟩
-  | fillArea p =>
+  | fillArea p ps =>
     simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
-    exact ⟨h.1, p, h.2, Or.inr (Or.inl rfl)⟩
-  | readFile _ _ | createFile _ _ | replaceFile _ _ | replaceGenerated _ _ | network _
-  | spawn _ => cases he
+    exact ⟨h.1, p, h.2, Or.inr (Or.inl ⟨ps, rfl⟩)⟩
+  | readFile _ _ | readOutput _ _ | removeRecorded _ _ | createFile _ _ | replaceFile _ _
+  | replaceGenerated _ _ | network _ | spawn _ => cases he
 
 /-- 題名: ビルド領域への働きかけが許されるのは、verify・check・instruct・translate だけである
 
@@ -772,17 +911,12 @@ theorem area_only_when_building (g : Grant) (e : Effect) (he : e.cls = .buildAre
 /-- 題名: ビルド領域を空にすることが許されるのは、指定されたプロジェクトについて、ビルドする操作だけである
 
 **The build directory of the build area is cleared only in the project the invocation
-names, and only by an operation that builds.** This is what the theorem states. That
-`clearArea` is the only effect that removes something is not a statement of this theorem:
-it is read from the type `Effect`, which has no other constructor for a removal. Together:
-no file or directory of the user, no output and no other project is removed by an effect
-an operation is permitted.
+names, and only by an operation that builds.** What else can be removed is stated by
+`removal_only`.
 
 **ビルド領域のビルド用ディレクトリの削除（作り直し）が許されるのは、呼び出しが指定したプロジェクトに
-ついて、プロジェクトをビルドする操作が行うときだけである。** この定理が述べるのは、ここまでである。
-何かを削除する働きかけが `clearArea` だけであることは、この定理の内容ではなく、`Effect` の型に、削除を
-表す構成子がほかに無いことから読み取る。両方を合わせると、利用者のファイルやディレクトリ、出力、ほかの
-プロジェクトを削除することは、どの操作にも許されない。
+ついて、プロジェクトをビルドする操作が行うときだけである。** ほかに何が削除されうるかは
+`removal_only` が述べる。
 
 変数:
 * `g` — 許可の根拠。例: `flowtract check --project flowtract …` の呼び出しから作った許可の根拠
@@ -792,6 +926,41 @@ theorem removal_confined (g : Grant) (project : String)
     g.invocation.get .project = some project ∧ builds g.invocation.operation = true := by
   simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
   exact ⟨h.2, h.1⟩
+
+/-- Whether an effect removes something.
+
+意味: 何かを削除する働きかけかどうか。ビルド領域のビルド用ディレクトリの作り直しと、以前のカタログの
+ファイルの削除の 2 つ。 -/
+def Effect.removes : Effect → Bool
+  | .clearArea _ | .removeRecorded .. => true
+  | _ => false
+
+/-- 題名: 削除が許されるのは、指定されたプロジェクトのビルド領域のビルド用ディレクトリと、--overwrite yes を指定してカタログを書き直すときの、出力先にある以前のカタログのファイルだけである
+
+**What an operation may remove**: the build directory of the build area of the named
+project, for an operation that builds; or a file of an earlier catalog, for an operation
+that writes a catalog, in the output directory it names, which is no place it reads, and
+only with the explicit option. Nothing else is removed by a permitted effect.
+
+変数:
+* `g` — 許可の根拠。例: `flowtract docs … --out site --overwrite yes` の呼び出しから作った許可の根拠
+* `e` — 許可された、何かを削除する働きかけ
+* `project` — ビルド領域を持つプロジェクトのディレクトリ
+* `dir`、`name` — 出力先と、以前のカタログのファイルの名前。例: `site` と `decl/3.json` -/
+theorem removal_only (g : Grant) (e : Effect) (hr : e.removes = true)
+    (h : allowed g e = true) :
+    (∃ project, e = .clearArea project ∧ g.invocation.get .project = some project ∧
+        builds g.invocation.operation = true) ∨
+      ∃ dir name, e = .removeRecorded dir name ∧ writesCatalog g.invocation.operation = true ∧
+        dir ∈ outRoots g.invocation ∧ dir ∉ readRoots g.invocation ∧
+        g.invocation.get .overwrite = some "yes" := by
+  cases e with
+  | clearArea p => exact Or.inl ⟨p, rfl, removal_confined g p h⟩
+  | removeRecorded d n =>
+    simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
+    have hw := (writable_iff g d n).1 h.1.1
+    exact Or.inr ⟨d, n, rfl, h.1.2, hw.2.1, hw.2.2.1, h.2⟩
+  | _ => cases hr
 
 /-! ## Generated files -/
 
@@ -844,10 +1013,17 @@ def markdownMarking : Marking :=
   { before := "<!-- GENERATED BY FLOWTRACT. Replaced by the next run while nobody has changed it (a changed file is replaced only with the option overwrite). Content: "
     after := " -->" }
 
+/-- The marker line of a generated plain text (the report of `verify`).
+
+意味: 生成した普通のテキスト（`verify` の報告）の印の行の書き方。 -/
+def textMarking : Marking :=
+  { before := "GENERATED BY FLOWTRACT. Replaced by the next run while nobody has changed it (a changed file is replaced only with --overwrite yes). Content: "
+    after := "" }
+
 /-- The kinds of generated files. A closed list.
 
-意味: 生成したファイルの種類の一覧（Lean モジュール、JSON 文書、Markdown の文書）。これ以外は無い。 -/
-def markings : List Marking := [leanMarking, jsonMarking, markdownMarking]
+意味: 生成したファイルの種類の一覧（Lean モジュール、JSON 文書、Markdown の文書、普通のテキスト）。これ以外は無い。 -/
+def markings : List Marking := [leanMarking, jsonMarking, markdownMarking, textMarking]
 
 /-- The first line of a text and what follows its line end; `none` if the text has no
 line end.
@@ -970,10 +1146,10 @@ theorem generated_unchanged (hash : String → String) (m : Marking) (hm : m ∈
   rw [this, firstLine_append h]
   exact List.any_eq_true.2 ⟨m, hm, by simp⟩
 
-/-- **The marker line of each of the three kinds contains no line end when the hash text
+/-- **The marker line of each of the kinds contains no line end when the hash text
 contains none.** The fixed texts before and after the hash have no line end.
 
-**3 種類の印の行はどれも、ハッシュ値の表記に改行が無ければ、改行を含まない。** 種類ごとに決まっている、
+**どの種類の印の行も、ハッシュ値の表記に改行が無ければ、改行を含まない。** 種類ごとに決まっている、
 ハッシュ値の前後の文字列には、改行が無い。
 
 変数:
@@ -983,7 +1159,7 @@ theorem marking_line_no_break (m : Marking) (hm : m ∈ markings) (h : String)
     (hh : '\n' ∉ h.toList) : '\n' ∉ (m.line h).toList := by
   have key : '\n' ∉ m.before.toList ∧ '\n' ∉ m.after.toList := by
     simp only [markings, List.mem_cons, List.not_mem_nil, or_false] at hm
-    rcases hm with rfl | rfl | rfl <;> (set_option maxRecDepth 100000 in decide)
+    rcases hm with rfl | rfl | rfl | rfl <;> (set_option maxRecDepth 100000 in decide)
   simp only [Marking.line, String.toList_append, List.mem_append, not_or]
   exact ⟨⟨key.1, hh⟩, key.2⟩
 
@@ -1011,25 +1187,104 @@ theorem generated_unchanged_of_hash (hash : String → String) (m : Marking) (hm
     unchanged hash (generatedAs m hash body) = true :=
   generated_unchanged hash m hm body (marking_line_no_break m hm (hash body) h)
 
-/-- **How a generated file is written.** No file there: it is created. A file there and
-the explicit option `overwrite`: it is replaced. A file there that is a generated file
+/-- **The files of an earlier catalog**, read from the record that the run which wrote it
+left in the output directory: one name per line after the marker line. `none`: the record
+is not, as it stands, one that Flowtract wrote (`unchanged`), or it has a name that is no
+safe path — then nothing is removed and nothing is written.
+
+The product reads the record with code of the shell (`catalog_record` in `lib.rs`), because
+the catalog operations start no Lean program before that: a second implementation of this
+definition, checked by a test.
+
+意味: 以前の実行が出力先に残した記録から読んだ、そのカタログのファイルの名前の一覧。印の行のあとに、
+1 行に 1 つ書いてある。記録が、Flowtract が書いたままのものでないとき、または素直な相対パスでない名前が
+あるときは「なし」で、何も削除せず、何も書かない。 -/
+def recordedFiles (hash : String → String) (record : String) : Option (List String) :=
+  match firstLine record.toList with
+  | none => none
+  | some (_, rest) =>
+    let names := ((String.ofList rest).splitOn "\n").filter (· ≠ "")
+    if unchanged hash record && names.all safePath then some names else none
+
+/-- 題名: 削除の対象になるのは、Flowtract が書いたままの記録に挙がった、通常の名前だけからなる相対パスのファイルだけである
+
+**The names taken from a record are names Flowtract wrote into it**: the record is the text
+of a generated file, and every name is a safe path below the output directory.
+
+変数:
+* `hash` — ハッシュ関数。例: SHA-256 の 16 進表記
+* `record` — 出力先にある記録の内容
+* `names` — そこから読んだファイルの名前。例: `catalog.json`、`decl/3.json`
+* `m`、`body` — 生成したファイルの種類と、その本体 -/
+theorem recordedFiles_generated (hash : String → String) (record : String)
+    (names : List String) (h : recordedFiles hash record = some names) :
+    (∃ m ∈ markings, ∃ body, record = generatedAs m hash body ∧
+        names = (body.splitOn "\n").filter (· ≠ "")) ∧
+      ∀ n ∈ names, safePath n = true := by
+  unfold recordedFiles at h
+  cases hf : firstLine record.toList with
+  | none => simp [hf] at h
+  | some p =>
+    obtain ⟨line, rest⟩ := p
+    simp only [hf] at h
+    split at h
+    · rename_i hc
+      cases h
+      simp only [Bool.and_eq_true] at hc
+      refine ⟨?_, fun n hn => List.all_eq_true.1 hc.2 n hn⟩
+      have hu := hc.1
+      unfold unchanged at hu
+      simp only [hf] at hu
+      obtain ⟨m, hm, he⟩ := List.any_eq_true.1 hu
+      refine ⟨m, hm, String.ofList rest, ?_, rfl⟩
+      simp only [beq_iff_eq] at he
+      apply String.toList_inj.1
+      simp [generatedAs, firstLine_eq hf, he]
+    · cases h
+
+/-- **Does the text begin as a generated file?** It starts with the fixed beginning of the
+marker line of one of the kinds — whether or not a person changed the rest afterwards
+(`unchanged` asks that too). A file that does not was not written by Flowtract.
+
+意味: ファイルの内容が、生成したファイルとして始まっているかの判定。どれかの種類の印の行の、決まった
+始まりで始まるとき真。人があとから書き換えたかどうかは問わない（それを問うのは `unchanged`）。
+
+例: 生成した `Goals.lean` に人が 1 行足しても真。人が初めから書いた `Requirements.lean` は偽。 -/
+def marked (content : String) : Bool :=
+  markings.any fun m => m.before.toList.isPrefixOf content.toList
+
+/-- 題名: 変更されていない生成ファイルと判定される内容は、生成ファイルの印で始まる
+
+An unchanged generated file begins as a generated file. -/
+theorem unchanged_marked (hash : String → String) (content : String)
+    (h : unchanged hash content = true) : marked content = true := by
+  obtain ⟨m, hm, body, rfl⟩ := unchanged_generated hash content h
+  refine List.any_eq_true.2 ⟨m, hm, ?_⟩
+  simp [generatedAs, Marking.line]
+
+/-- **How an output file is written.** No file there: it is created. A file there and
+the explicit option `overwrite`: it is replaced — unless the run reads that file as an
+input (`input`) and it does not begin as a generated file (`marked`). A file there that is
+a generated file
 nobody changed (`unchanged`), written by an operation that generates its files anew at
 every run (`regen`: `regenerates` of the operation): it is replaced as a generated file.
 Any other file is left as it is and nothing is written (`none`).
 
-意味: 生成したファイルの書き方の決定。その場所にファイルが無ければ作る。ファイルがあって、明示の
-オプション `overwrite` があれば置き換える。ファイルがあって、生成されたまま変更されておらず、操作が
+意味: 出力ファイルの書き方の決定。その場所にファイルが無ければ作る。ファイルがあって、明示の
+オプション `overwrite` があれば置き換える。ただし、この実行が入力として読むファイル（`input`）で、
+生成ファイルの印で始まらないものは、オプションがあっても置き換えない。ファイルがあって、生成された
+まま変更されておらず、操作が
 実行のたびに生成し直すもの（`regen`。操作の `regenerates`）であれば、生成したファイルとして置き換える。
-それ以外の既存のファイル（人が書いたファイル、生成したあとで人が変更したファイル）には触れず、何も
-書かない（「なし」）。
+それ以外の既存のファイルには触れず、何も書かない（「なし」）。
 
-例: 生成した `Goals.lean` に人が手を入れていて、`--overwrite yes` が無ければ、書かない。 -/
-def writeEffect (hash : String → String) (regen overwrite : Bool) (existing : Option String)
-    (dir name : String) : Option Effect :=
+例: 生成した `Goals.lean` に人が手を入れていて、`--overwrite yes` が無ければ、書かない。人が書いた
+`Translated.lean` がプロジェクトのソースの中にあれば、`--overwrite yes` があっても、書かない。 -/
+def writeEffect (hash : String → String) (regen overwrite input : Bool)
+    (existing : Option String) (dir name : String) : Option Effect :=
   match existing with
   | none => some (.createFile dir name)
   | some content =>
-    if overwrite then some (.replaceFile dir name)
+    if overwrite && (!input || marked content) then some (.replaceFile dir name)
     else if regen && unchanged hash content then some (.replaceGenerated dir name)
     else none
 
@@ -1045,17 +1300,41 @@ of the build area is not written through this decision: `area_confined`.)
 変数:
 * `hash` — ハッシュ関数。例: SHA-256 の 16 進表記
 * `regen` — 操作が、実行のたびに生成し直すファイルを書くものかどうか。例: `instruct` なら真
+* `input` — その場所のファイルを、この実行が入力として読むかどうか
 * `content` — その場所に既にあるファイルの内容。例: 前回の実行が書いた `Goals.lean`
 * `dir`、`name` — 出力ディレクトリとファイル名。例: `Shop` と `Goals.lean`
 * `e` — 決まった働きかけ。例: 生成したファイルとしての置き換え
 * `m`、`body` — 生成したファイルの種類と、その本体。例: Lean モジュールと、生成した証明目標のモジュール -/
-theorem writeEffect_keeps_changes (hash : String → String) (regen : Bool)
+theorem writeEffect_keeps_changes (hash : String → String) (regen input : Bool)
     (content dir name : String)
-    (e : Effect) (h : writeEffect hash regen false (some content) dir name = some e) :
+    (e : Effect) (h : writeEffect hash regen false input (some content) dir name = some e) :
     ∃ m ∈ markings, ∃ body, content = generatedAs m hash body := by
   cases hu : unchanged hash content with
   | true => exact unchanged_generated hash content hu
   | false => simp [writeEffect, hu] at h
+
+/-- 題名: 実行が入力として読む既存のファイルに書くと決まるのは、その内容が生成ファイルの印で始まるときだけである（どのオプションでも）
+
+**A file the run reads as an input is written over only if it begins as a generated
+file**, whatever the options are: the explicit option `overwrite` does not lift this.
+
+変数:
+* `hash` — ハッシュ関数。例: SHA-256 の 16 進表記
+* `regen` — 操作が、実行のたびに生成し直すファイルを書くものかどうか
+* `overwrite` — `--overwrite yes` が指定されたかどうか
+* `content` — その場所に既にあるファイルの内容。例: 人が書いた `Translated.lean`
+* `dir`、`name` — 出力ディレクトリとファイル名。例: `Shop` と `Translated.lean`
+* `e` — 決まった働きかけ -/
+theorem writeEffect_input (hash : String → String) (regen overwrite : Bool)
+    (content dir name : String) (e : Effect)
+    (h : writeEffect hash regen overwrite true (some content) dir name = some e) :
+    marked content = true := by
+  cases hm : marked content with
+  | true => rfl
+  | false =>
+    cases hu : unchanged hash content with
+    | true => rw [unchanged_marked hash content hu] at hm; cases hm
+    | false => simp [writeEffect, hm, hu] at h
 
 /-- 題名: 書いてよい場所に、呼び出しに従って決めた書き込みは、許された働きかけである
 
@@ -1069,16 +1348,17 @@ allowed.
 変数:
 * `g` — 許可。例: `flowtract instruct … --out Shop` の呼び出しの許可
 * `hash` — ハッシュ関数。例: SHA-256 の 16 進表記
+* `input` — その場所のファイルを、この実行が入力として読むかどうか
 * `existing` — その場所に既にあるファイルの内容（無ければ「なし」）。例: 前回の実行が書いた `Goals.lean`
 * `dir` — 出力ディレクトリ。例: `out`
 * `name` — ファイル名。例: `Goals.lean`
 * `e` — 決まった働きかけ。例: 生成したファイルとしての置き換え -/
-theorem writeEffect_allowed (g : Grant) (hash : String → String) (existing : Option String)
-    (dir name : String)
+theorem writeEffect_allowed (g : Grant) (hash : String → String) (input : Bool)
+    (existing : Option String) (dir name : String)
     (hw : writable g dir name = true)
     (e : Effect)
     (h : writeEffect hash (regenerates g.invocation.operation)
-      (g.invocation.get .overwrite == some "yes") existing dir name = some e) :
+      (g.invocation.get .overwrite == some "yes") input existing dir name = some e) :
     allowed g e = true := by
   cases existing with
   | none =>
@@ -1089,13 +1369,105 @@ theorem writeEffect_allowed (g : Grant) (hash : String → String) (existing : O
     split at h
     · rename_i ho
       cases h
-      simp [allowed, hw, ho]
+      simp only [Bool.and_eq_true] at ho
+      simp [allowed, hw, ho.1]
     · split at h
       · rename_i hr
         cases h
         simp only [Bool.and_eq_true] at hr
         simp [allowed, hw, hr.1]
       · cases h
+
+/-! ## The files after a run has written its outputs -/
+
+/-- 意味: ある時点のファイルの内容。ディレクトリとファイル名の組ごとに、そこにあるファイルの内容
+（無ければ「なし」）。 -/
+abbrev Files := String × String → Option String
+
+/-- One file a run writes.
+
+意味: 実行が書く出力ファイル 1 つ。ディレクトリ、ファイル名、書く内容。 -/
+structure Output where
+  /-- 意味: 出力ディレクトリ。 -/
+  dir : String
+  /-- 意味: ファイル名。 -/
+  name : String
+  /-- 意味: 書く内容。 -/
+  content : String
+
+/-- 意味: 出力ファイルの場所（ディレクトリとファイル名の組）。 -/
+def Output.place (o : Output) : String × String := (o.dir, o.name)
+
+/-- 意味: ファイルの内容 `files` の、場所 `o.place` の内容を、出力 `o` の内容に変えたもの。 -/
+def Files.put (files : Files) (o : Output) : Files :=
+  fun p => if p = o.place then some o.content else files p
+
+/-- **A run writes its output files**: every file is judged first (`writeEffect`, with what
+is there now and whether the run reads it as an input); if one may not be written, none is
+(`none`); otherwise all are put in place.
+
+意味: 実行が出力ファイルを書いたあとの、ファイルの内容。初めにすべての出力ファイルについて書き方を
+決め（`writeEffect`。いまある内容と、この実行がそれを入力として読むかどうかによる）、1 つでも書けない
+ものがあれば、何も書かない（「なし」）。すべて書けるときは、すべてを置く。 -/
+def writeOutputs (hash : String → String) (regen overwrite : Bool)
+    (input : String × String → Bool) (files : Files) (outs : List Output) : Option Files :=
+  if outs.all fun o =>
+      (writeEffect hash regen overwrite (input o.place) (files o.place) o.dir o.name).isSome
+  then some (outs.foldl Files.put files)
+  else none
+
+/-- Putting files in place changes no other place. -/
+theorem foldl_put_other (outs : List Output) (files : Files) (p : String × String)
+    (h : p ∉ outs.map Output.place) : outs.foldl Files.put files p = files p := by
+  induction outs generalizing files with
+  | nil => rfl
+  | cons o os ih =>
+    simp only [List.map_cons, List.mem_cons, not_or] at h
+    rw [List.foldl_cons, ih _ h.2]
+    simp [Files.put, h.1]
+
+/-- 題名: 出力を書き終えたあとも、実行が入力として読むファイルのうち生成ファイルの印で始まらないものと、出力の場所でないファイルは、どれも元の内容のままである
+
+**When a run has written its outputs, its inputs are as they were**: a file that the run
+reads as an input and that does not begin as a generated file keeps its content, whatever
+the options of the invocation are, and so does every file that is at the place of no
+output. This is a statement about the decision and the files as the shell sees them; that
+the shell names every input file as one is an obligation of the implementation.
+
+**出力を書き終えたあとも、入力のファイルは元のままである。** 実行が入力として読むファイルで、生成
+ファイルの印で始まらないものは、どのオプションを付けても、元の内容のままである。出力の場所でない
+ファイルも、元のままである。
+
+変数:
+* `hash` — ハッシュ関数。例: SHA-256 の 16 進表記
+* `regen` — 操作が、実行のたびに生成し直すファイルを書くものかどうか
+* `overwrite` — `--overwrite yes` が指定されたかどうか
+* `input` — 場所ごとの、そのファイルをこの実行が入力として読むかどうか。例: プロジェクトのソースなら真
+* `files` — 書く前のファイルの内容
+* `after` — 書いたあとのファイルの内容
+* `outs` — 実行が書く出力ファイルの一覧。例: `Shop` の `Goals.lean` と作業パッケージ
+* `p` — 場所。例: `Shop` の `Requirements.lean`
+* `content` — 書く前にその場所にあったファイルの内容 -/
+theorem outputs_keep_inputs (hash : String → String) (regen overwrite : Bool)
+    (input : String × String → Bool) (files after : Files) (outs : List Output)
+    (h : writeOutputs hash regen overwrite input files outs = some after) :
+    (∀ p content, input p = true → files p = some content → marked content = false →
+        after p = some content) ∧
+      ∀ p, p ∉ outs.map Output.place → after p = files p := by
+  unfold writeOutputs at h
+  split at h
+  · rename_i hall
+    cases h
+    refine ⟨fun p content hp hc hm => ?_, fun p hp => foldl_put_other outs files p hp⟩
+    rw [foldl_put_other outs files p, hc]
+    intro hin
+    obtain ⟨o, ho, rfl⟩ := List.mem_map.1 hin
+    have := List.all_eq_true.1 hall o ho
+    rw [hp, hc] at this
+    obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 this
+    rw [writeEffect_input hash regen overwrite content o.dir o.name e he] at hm
+    cases hm
+  · cases h
 
 /-! ## Resource limits and interruption -/
 
@@ -1118,7 +1490,7 @@ theorem limits_cover_programs (op : Operation) (h : programs op ≠ []) :
 上限で中断された実行も、許可された働きかけしか行っていない。たとえば、（ビルド領域の外の）手元のファイルへの書き込みで、
 読み取る場所として名指したディレクトリそのもの（仕様、プロジェクト、比較対象、与えられた結果の各ディレクトリ）に書き込んだものは無く（その下の別のディレクトリを出力先に名指せば、そこには書く）、明示のオプションなしに
 既存のファイルを置き換えたのは、生成ファイルを生成し直す操作が置き換えたときだけである
-（ビルド領域への働きかけは `area_confined` の範囲にある）。
+（削除は `removal_only` の範囲にある。ビルド領域への働きかけは `area_confined` の範囲にある）。
 
 変数:
 * `g` — 許可の根拠。例: 出力ディレクトリ `out` を指定した `verify` の呼び出しから作った許可の根拠

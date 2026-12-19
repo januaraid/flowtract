@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generates, in a local Git repository, the commit of the distributable Lean package of a release of Flowtract
-and, when asked, the tag `lean-v<version>` on it. A proposal of the implementer, not approved; nothing is pushed.
+and, when asked, the tag `lean-v<version>` on it. Nothing is pushed.
 
     python scripts/lean_package_tag.py --repo <git dir> --source-tag v<version> [--source-commit <40 hex>]
         [--create-tag] [--check-remote <remote>] [--tree-out <dir>]
@@ -30,7 +30,8 @@ commit id on any machine with Git (blobs and trees are content-addressed; the ge
 Anyone can therefore regenerate a published package tag and compare commit ids (`--verify`, below, or simply run
 the script without --create-tag and compare the printed id with `git rev-parse lean-v<version>`).
 
-The tag is lightweight: its object is the package commit, whose message names the source tag and commit.
+The tag is lightweight (owner decision 2026-12-19): its object is the package commit, whose message names the source
+tag and the full id of the source commit.
 
 Rules about tags (the script refuses with exit code 1):
   - the source tag must exist and, when --source-commit is given, name that commit;
@@ -268,7 +269,9 @@ def main():
         print(f"tag {package_tag} already names this commit; nothing changed")
         return
     if a.create_tag:
-        git(repo, "tag", package_tag, commit)
+        # the reference itself, not `git tag`, which a setting of the user can turn into a signed, annotated tag;
+        # the empty old value: only if there is no such tag
+        git(repo, "update-ref", f"refs/tags/{package_tag}", commit, "")
         print(f"tag {package_tag} created locally (not pushed)")
     else:
         print(f"no tag created (give --create-tag to create {package_tag} locally)")

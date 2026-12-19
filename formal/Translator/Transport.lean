@@ -1,6 +1,7 @@
 import Reader.Transport
 import Flowtract.Translate
 import Flowtract.Schema.Import
+import Flowtract.Effects
 
 /-!
 # Translator.Transport — the transport code of the translation step
@@ -168,6 +169,23 @@ def stepInput (j : Lean.Json) : Except String StepInput := do
          descriptor := ← unhex "the descriptor set" (← Reader.strField j "descriptor")
          responses := ← (← Reader.arrField j "responses").mapM responseIn }
 
+/-- **A JSON document as a generated file**: the text of an object, `{` and the rest, with
+the marker line of generated JSON documents in place of the brace (`Effects.jsonMarking`:
+the brace and the member `generated`, whose text carries the hash of the rest of the file).
+The file is the same object with one member more, put first. A text that does not begin
+with `{` is left as it is (the documents this program renders are objects with members). -/
+def markedObject (hash : String → String) (document : String) : String :=
+  match document.toList with
+  | '{' :: rest => Effects.generatedAs Effects.jsonMarking hash (String.ofList rest)
+  | _ => document
+
+/-- **The translation as a file**: with the marker line of its kind of generated file
+(`Effects.generatedAs`), so that the next run replaces it while nobody has changed it. What
+is printed without `--out` has no marker line. -/
+def fileContent (name content : String) : String :=
+  let hash := fun (s : String) => Generator.Sha256.hex s.toUTF8
+  if name.endsWith ".lean" then Effects.generated hash content else markedObject hash content
+
 /-- The step document (`flowtract-translate-step/1`). -/
 def stepJ (o : StepOutput) : Lean.Json :=
   match o, o.final? Reader.message with
@@ -183,7 +201,7 @@ def stepJ (o : StepOutput) : Lean.Json :=
          ("stdout", .str f.stdout), ("stderr", .str f.stderr) ] : List (String × Lean.Json)) ++
         match f.file with
         | some (name, content) =>
-          [("file", Lean.Json.mkObj [("name", .str name), ("content", .str content)])]
+          [("file", Lean.Json.mkObj [("name", .str name), ("content", .str (fileContent name content))])]
         | none => [])
   | _, none =>
     Lean.Json.mkObj
@@ -207,7 +225,31 @@ def proceedJ (p : Proceed) : Lean.Json :=
         [("timeSeconds", .num p.limits.timeSeconds), ("memoryMegabytes", .num p.limits.memoryMegabytes)]),
       ("interrupted", Lean.Json.mkObj
         [("time", Lean.Json.mkObj (finalMembers p.onTime)),
-         ("memory", Lean.Json.mkObj (finalMembers p.onMemory))]) ]
+         ("memory", Lean.Json.mkObj (finalMembers p.onMemory)),
+         ("buildMemory", Lean.Json.mkObj (finalMembers p.onBuildMemory))]) ]
+
+/-- The mode `--write-effects <operation>` of `flowtract-verify` and `flowtract-translate`: per
+file to write, what `Flowtract.Effects.writeEffect` decides. -/
+def writeEffects (operation : String) (j : Lean.Json) : Except String Lean.Json := do
+  -- whether the operation writes files it generates anew at every run (`Effects.regenerates`)
+  let regen := (([Cli.Operation.verify, .check, .instruct, .translate].find? (·.name == operation)).map
+    Effects.regenerates).getD false
+  Reader.onlyKeys "the document" ["overwrite", "files"] j
+  let overwrite ← boolField j "overwrite"
+  let files ← (← Reader.arrField j "files").mapM fun f => do
+    Reader.onlyKeys "a file" ["name", "existing", "input"] f
+    let name ← Reader.strField f "name"
+    let existing ← match ← Reader.field f "existing" with
+      | .null => pure none
+      | .str s => pure (some s)
+      | _ => throw "input document: key existing is neither null nor a string"
+    pure (name, existing, ← boolField f "input")
+  pure (Lean.Json.mkObj [("effects", .arr (files.map fun (name, existing, reads) =>
+    Lean.Json.mkObj [("name", .str name), ("effect", .str (match Effects.writeEffect (fun s => Generator.Sha256.hex s.toUTF8) regen overwrite reads existing "" name with
+      | some (.createFile ..) => "create"
+      | some (.replaceFile ..) => "replace"
+      | some (.replaceGenerated ..) => "replaceGenerated"
+      | _ => "none"))]).toArray)])
 
 /-- The mode `--import-bq-schema`. -/
 def importSchema (constant : String) (input : ByteArray) : Except String String := do
