@@ -622,4 +622,27 @@ reading_phrase notationRuleMean (r : Notation.Rule) : "{r}の意味の説明" :=
 reading_noun notationRules : "記号の規則の一覧" := Notation.rules
 reading_phrase notationEntries (u : List String) : "規則{u}の説明の項目の一覧（項目の無い規則があれば値なし）" := Notation.entries? u
 
+reading_noun propositionInfoFn : "要件体系の形式命題から、カタログが持つ情報を作る関数" := Describe.Check.propositionInfo
+reading_phrase propositionInfoId (p : Catalog.PropositionInfo) : "{p}の命題の識別子" := p.id
+reading_phrase propositionInfoKind (p : Catalog.PropositionInfo) : "{p}の命題の種類を示す語" := p.kind
+reading_phrase propositionInfoStatement (p : Catalog.PropositionInfo) : "{p}の文の定数の名前" := p.statement
+reading_phrase propositionInfoAssumptions (p : Catalog.PropositionInfo) : "{p}の命題だけに置く前提の名前の一覧" := p.assumptions
+reading_phrase propositionInfoMk (i k s : String) (a : List String) : "識別子：{i}、種類：{k}、文：{s}、前提：{a}の命題の情報" := Catalog.PropositionInfo.mk i k s a
+reading_phrase nameToString (n : Lean.Name) : "名前{n}の文字列" := n.toString
+reading_phrase specConditionText (c : Spec.Condition) : "{c}に書かれた本文" := c.text
+reading_phrase specConditionDescription (c : Spec.Condition) : "{c}に付けた説明" := c.description
+reading_phrase specRequirementTitle (r : Spec.Requirement) : "{r}に付けた題名" := r.title
+reading_phrase indexRequirementTarget (i : Catalog.IndexItem) : "{i}に書かれた最終テーブル" := i.target
+reading_phrase shownRequirementTarget (g : Catalog.GeneralItem) : "{g}の属する最終テーブル" := g.target
+reading_phrase shownRequirementTitle (g : Catalog.GeneralItem) : "{g}のページに示す題名" := g.title
+reading_phrase declViewDecl (v : Catalog.DeclView) : "{v}が持つ、抽出した宣言" := v.decl
+reading_phrase generalPageMk (g : Catalog.GeneralItem) (l : List Catalog.StatementView) : "要件：{g}、文の表示：{l}のページ" := Catalog.GeneralPage.mk g l
+reading_phrase displayItemDelta (d : Catalog.Display) : "{d}の要件の違い（比較の相手が無ければ値なし）" := d.itemDelta
+reading_phrase displayDeclChanges (d : Catalog.Display) : "{d}の宣言の増減（比較の相手が無ければ値なし）" := d.declChanges
+reading_phrase displayDeclKinds (d : Catalog.Display) : "{d}の変わった宣言ごとの違いの種類" := d.declKinds
+reading_phrase displayTextChanges (d : Catalog.Display) : "{d}の文言の変更の一覧" := d.textChanges
+reading_noun itemChangeWord : "要件の変化の分類" := Catalog.ItemChange
+reading_noun itemChangeGuarantees : "条件の文の違い" := Catalog.ItemChange.guarantees
+reading_noun itemChangeStatements : "挙げている命題の違い" := Catalog.ItemChange.statements
+
 end Flowtract.Words

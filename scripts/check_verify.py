@@ -2729,6 +2729,8 @@ def check_shared(r, made):
     cases_module(made.shop).write_artifact(compiled, (made.shop / "artifacts" / "real" / "dataform" / "compile.json").read_text(encoding="utf-8"),
                                            {"stg_orders": f"SELECT order_id FROM {ORDERS}"})
     targets = [VALID_ORDERS, VALID_ORDERS.replace("mart.valid_orders", "staging.stg_orders")]
+    code, _, err = r.run("instruct", ["--task", "prove", *r.pipeline("dataform", project, ["--compiled", compiled]), "--out", here, "--overwrite", "yes"])
+    check(code == 0, f"instruct writes the goals of one of the two systems (exit {code}: {text(err)[:300]})")
 
     def ends():
         """Per target: exit code, identity of the statement, identity of the assumption."""
@@ -2743,7 +2745,7 @@ def check_shared(r, made):
             rows = report.get("propositions") or []
             stated = ((report.get("assumptions") or {}).get("stated") or {}).get("common") or []
             check(code == 1 and len(rows) == 1 and len(stated) == 1, f"{t}: the system is read with its proposition and the shared assumption; without evidence it is not established (exit {code}: {text(err)[:300]}; {len(rows)}, {stated})")
-            found.append((json.dumps(rows[0].get("statement") if rows else None), json.dumps(stated)))
+            found.append((json.dumps(rows[0].get("statementDigest") if rows else None), json.dumps(stated)))
         return found
 
     first = ends()

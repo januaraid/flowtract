@@ -238,7 +238,8 @@ def requirements : List Entry := [
         description := {
           summary := "要件のページに載る文は、要件が挙げた名前の宣言だけである。要件か条件が挙げた名前の宣言が手に入らなければ、その名前を、表示できないものの一覧に挙げる。"
           scene := some { who := "要件を書く人", situation := "文の名前を変えたのに、要件の側の名前を直し忘れた", wants := "黙って別の文が示されたり消えたりせず、手に入らない名前が知らされる" }
-          technical := "診断には、抽出できなかった文のほかに、抽出器が報告した問題、行き先の無い参照、依存を取得できない宣言も載る。" }, statements := [``Flowtract.Catalog.display_statements, ``Flowtract.Catalog.display_diagnostics, ``Flowtract.Catalog.diagnostics_complete] },
+          technical := "診断には、抽出できなかった文のほかに、抽出器が報告した問題、行き先の無い参照、依存を取得できない宣言も載る。"
+          limits := "条件が挙げる文が 1 つも手に入らなければ、その条件は、ページの上では、文を挙げていない条件と同じに見える。違いは診断で分かる。" }, statements := [``Flowtract.Catalog.display_statements, ``Flowtract.Catalog.display_diagnostics, ``Flowtract.Catalog.diagnostics_complete] },
       { title := "要件のどれにもページがあり、そのページは、要件の条件を、書かれたとおりに、同じ順で、すべて持つ",
         description := {
           summary := "最終テーブルの要件体系から作るページも、プロジェクトの要件の索引から作るページも同じである。条件の文と説明は書かれたままで、形式命題の無い条件も残る。"

@@ -115,7 +115,9 @@ def systemItems (group : String) (s : Spec.System) : List IndexItem :=
 def systemTarget (s : Spec.System) : TargetInfo :=
   { name := s.target, title := s.title, about := s.purpose, description := s.description }
 
-/-- **カタログは、検証の要件体系のどの条件も落とさない。** 要件ごとに、条件が同じ順で並び、条件の文、
+/-- 題名: 要件体系から作る索引は、要件体系の要件と条件を、書かれた順に、文・命題・説明とともに過不足なく持つ
+
+**カタログは、検証の要件体系のどの条件も落とさない。** 要件ごとに、条件が同じ順で並び、条件の文、
 挙げた文の定数の名前、説明がそのまま入る。形式命題の無い条件は、文の無い条件として残る。
 
 変数:
