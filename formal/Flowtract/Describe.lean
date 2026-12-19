@@ -176,6 +176,8 @@ structure ConditionText where
   notes : Text := []
   /-- 開発の状態 -/
   state : Text := []
+  /-- 形式化していない理由。形式命題の無い条件にだけ書く。 -/
+  notFormal : Text := []
   deriving DecidableEq, Repr
 
 /-! ## The common form: a list of sections, each with its role -/
@@ -204,6 +206,10 @@ inductive Role where
   | implementation
   | notes
   | state
+  /-- Why a condition has no formal proposition, in the author's words.
+
+  意味: 条件を形式化していない理由。作成者が書く。 -/
+  | notFormal
   /-- One free text of the earlier form, whose parts are not told apart. -/
   | unstructured
   deriving DecidableEq, Repr
@@ -213,7 +219,7 @@ inductive Role where
 意味: 役割の一覧。説明の中で並べる順。 -/
 def Role.all : List Role :=
   [.title, .summary, .scene, .meaning, .example, .variables, .scope, .outOfScope, .confirm,
-   .technical, .method, .limits, .trust, .implementation, .notes, .state, .unstructured]
+   .technical, .method, .limits, .trust, .implementation, .notes, .state, .notFormal, .unstructured]
 
 /-- The word of a role in the data of the catalog.
 
@@ -223,7 +229,7 @@ def Role.key : Role → String
   | .example => "example" | .variables => "variables" | .scope => "scope" | .outOfScope => "outOfScope"
   | .confirm => "confirm" | .technical => "technical" | .method => "method"
   | .limits => "limits" | .trust => "trust" | .implementation => "implementation"
-  | .notes => "notes" | .state => "state" | .unstructured => "unstructured"
+  | .notes => "notes" | .state => "state" | .notFormal => "notFormal" | .unstructured => "unstructured"
 
 /-- What a section holds. A usage scene, things to confirm and variables keep their parts. -/
 inductive Content where
@@ -280,7 +286,7 @@ def ConditionText.sections (t : ConditionText) : Description :=
     (ofText .outOfScope t.outOfScope ++ (ofConfirm t.confirm ++ (ofText .technical t.technical ++
       (ofText .method t.method ++ (ofText .limits t.limits ++ (ofText .trust t.trust ++
         (ofText .implementation t.implementation ++ (ofText .notes t.notes ++
-          (ofText .state t.state ++ [])))))))))))
+          (ofText .state t.state ++ (ofText .notFormal t.notFormal ++ []))))))))))))
 
 /-! ### Nothing is lost and nothing changes its role -/
 
@@ -328,7 +334,8 @@ def ConditionText.ofSections (d : Description) : ConditionText :=
   { summary := textAt d .summary, scene := sceneAt d, scope := textAt d .scope
     outOfScope := textAt d .outOfScope, confirm := confirmAt d, technical := textAt d .technical
     method := textAt d .method, limits := textAt d .limits, trust := textAt d .trust
-    implementation := textAt d .implementation, notes := textAt d .notes, state := textAt d .state }
+    implementation := textAt d .implementation, notes := textAt d .notes, state := textAt d .state
+    notFormal := textAt d .notFormal }
 
 def RequirementText.ofSections (d : Description) : RequirementText :=
   { summary := textAt d .summary, scope := textAt d .scope
@@ -352,7 +359,7 @@ def OutlineText.ofSections (d : Description) : OutlineText :=
 * `t` — 条件の説明。例: 概要と利用シーンだけを書いた説明 -/
 theorem ConditionText.ofSections_sections (t : ConditionText) : ofSections t.sections = t := by
   obtain ⟨summary, scene, scope, outOfScope, confirm, technical, method, limits, trust,
-    implementation, notes, state⟩ := t
+    implementation, notes, state, notFormal⟩ := t
   simp only [ofSections, sections, textAt, sceneAt, confirmAt, at?_ofText, at?_ofScene,
     at?_ofConfirm, at?_nil, reduceCtorEq, false_and, true_and, ↓reduceIte, ne_eq, ite_not]
   cases scene <;> by_cases h : confirm = [] <;> simp [textAt_if, h]

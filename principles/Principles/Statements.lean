@@ -64,17 +64,18 @@ theorem writes_stay_in_named_places (g : Effects.Grant) (e : Effects.Effect)
 
 /-! ## D. Minimal information -/
 
-/-- 題名: 目的・目標・手段の下にある要件を状況ごとに数えた数の合計は、異なる要件の数に等しい
+/-- 題名: 目的・目標・手段の下にある条件を印ごとに数えた数の合計は、異なる要件の条件の数の合計に等しい
 
-A requirement several means need is counted once.
+The conditions of a requirement several means need are counted once.
 
 変数:
-* `state` — 要件ごとの証明状況（分からなければ「なし」）
+* `marks` — 要件ごとの、条件の印（証明済み、未証明、反例あり、未形式化、形式化済み）の並び
 * `refs` — 下にある要件の参照。例: 2 つの手段がどちらも挙げた `R-01` を含む並び -/
-theorem shared_requirement_is_counted_once
-    (state : Catalog.ItemRef → Option Verify.Status.State) (refs : List Catalog.ItemRef) :
-    (Verify.Status.goalBreakdown state refs).total = refs.eraseDups.length :=
-  Verify.Status.goalBreakdown_total state refs
+theorem shared_condition_is_counted_once
+    (marks : Catalog.ItemRef → List Verify.Status.Mark) (refs : List Catalog.ItemRef) :
+    (Verify.Status.goalBreakdown marks refs).total =
+      (refs.eraseDups.map fun r => (marks r).length).sum :=
+  Verify.Status.goalBreakdown_total marks refs
 
 /-- 題名: 条件の形式命題の読み下しに、言葉の付いていない名前が残っていれば、その場所が品質検査の一覧に挙がる
 

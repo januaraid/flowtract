@@ -5,6 +5,7 @@ import Generator.Schemas
 import Generator.Formal
 import Generator.Structured
 import Generator.Reading.Json
+import Flowtract.Verify.Status
 
 /-!
 # flowtract-model — the display model of the requirement catalog, as JSON
@@ -535,6 +536,9 @@ def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Com
   -- the listed requirements each goal refers to (`ItemRef.names`)
   h.putStr (",\"goalItems\":" ++ arr (x.goals.map fun g =>
     arr [q g.id, arr ((project.general.filter fun i => g.requirements.any (·.names i)).map keyJ)]))
+  -- how many conditions have a proposition, per goal and per listed requirement (`Verify.Status.formalCounts`)
+  h.putStr (",\"conditionCounts\":" ++ Flowtract.Translate.renderJson
+    (Flowtract.Verify.Status.formalCounts x.goals (d.catalog.general.map (·.item))))
   h.putStr (",\"outline\":" ++ arr (d.outline.map problemJ))
   h.putStr (",\"unlinked\":" ++ arr (d.unlinked.map keyJ))
   h.putStr (",\"bareGoals\":" ++ strs (d.bareGoals.map (·.id)))

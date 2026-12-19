@@ -19,7 +19,8 @@ def label : Role → String
   | .variables => "変数" | .scope => "対象範囲" | .outOfScope => "対象外"
   | .confirm => "外部で確認すること" | .technical => "技術的な説明" | .method => "証明の方法"
   | .limits => "モデルの限界" | .trust => "信頼境界" | .implementation => "実装上の注意"
-  | .notes => "補足" | .state => "開発の状態" | .unstructured => "説明"
+  | .notes => "補足" | .state => "開発の状態"
+  | .notFormal => "形式化していない理由" | .unstructured => "説明"
 
 /-- The heading of a role on the page. It is the label, except where the label could be taken
 for something Flowtract derives: what an author lists to confirm outside is headed as written

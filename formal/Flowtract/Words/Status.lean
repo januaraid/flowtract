@@ -37,11 +37,18 @@ reading_phrase vsBreakdownNotProved (b : Breakdown) : "{b}の未証明の条件�
 reading_phrase vsBreakdownCounterexample (b : Breakdown) : "{b}の反例ありの条件の数" := b.counterexample
 reading_phrase vsBreakdownUnformalized (b : Breakdown) : "{b}の未形式化の条件の数" := b.unformalized
 reading_phrase vsBreakdownOf (cs : List (List Verify.Status.Verdict)) : "条件ごとの命題の結果{cs}から数えた、条件の状況ごとの数" := breakdown cs
-reading_noun vsGoalBreakdown : "下にある要件の状況ごとの数"
-  note "目的・目標・手段の下にある要件を、証明状況ごと（状況の分からないものを含む）に数えたもの。目的や目標そのものの状況は含まない。" := GoalBreakdown
+reading_noun vsMark : "条件の印"
+  note "条件を数えるときの区別。証明済み、未証明、反例あり、未形式化、形式化済み（命題はあるが、現在の対象についての検証結果が無い）のどれか。" := Mark
+reading_phrase vsMarksOf (formal : List Bool) (x : Option RequirementState) : "状況{x}（無ければ、形式命題の有無の並び{formal}）から決まる、条件ごとの印の並び"
+  note "状況が無ければ、形式命題のある条件は形式化済み、無い条件は未形式化になる。" := marksOf formal x
+reading_noun vsGoalBreakdown : "下にある条件の印ごとの数"
+  note "目的・目標・手段の下にある条件を、印（証明済み、未証明、反例あり、未形式化、形式化済み）ごとに数えたもの。目的や目標そのものの状況は含まない。" := GoalBreakdown
+reading_phrase vsGoalBreakdownProved (b : GoalBreakdown) : "{b}の証明済みの条件の数" := b.proved
+reading_phrase vsGoalBreakdownNotProved (b : GoalBreakdown) : "{b}の未証明の条件の数" := b.notProved
+reading_phrase vsGoalBreakdownCounterexample (b : GoalBreakdown) : "{b}の反例ありの条件の数" := b.counterexample
 reading_phrase vsGoalBreakdownTotal (b : GoalBreakdown) : "{b}の数の合計" := b.total
-reading_phrase vsGoalBreakdownOf (st : Catalog.ItemRef → Option State) (refs : List Catalog.ItemRef) :
-    "要件の参照{refs}を、{st}で求めた状況ごとに、同じ要件は 1 度だけ数えたもの" := goalBreakdown st refs
+reading_phrase vsGoalBreakdownOf (marks : Catalog.ItemRef → List Mark) (refs : List Catalog.ItemRef) :
+    "要件の参照{refs}が指す要件の条件を、{marks}で求めた印ごとに、同じ要件の条件は 1 度だけ数えたもの" := goalBreakdown marks refs
 
 /-! ## The end of a saved run -/
 
@@ -115,7 +122,12 @@ reading_phrase vsTargetStatesTarget (t : TargetStates) : "{t}の対象テーブ�
 reading_phrase vsTargetStatesCorrespondence (t : TargetStates) : "{t}の対応" := t.correspondence
 reading_phrase vsTargetStatesStates (t : TargetStates) : "{t}の状況" := t.states
 reading_phrase vsPresentKnown (ts : List TargetStates) : "{ts}のうち、保存した結果が現在の対象と対応する対象の要件の状況（対象と組にしたもの）" := presentKnown ts
-reading_phrase vsStateOf (known : List (String × RequirementState)) (r : Catalog.ItemRef) : "{known}にある{r}の要件の証明状況（無ければ値なし）" := stateOf known r
+reading_phrase vsStateOf (known : List (String × RequirementState)) (r : Catalog.ItemRef) : "{known}にある{r}の要件の証明状況の記録（無ければ値なし）" := stateOf known r
+reading_noun vsHeadline : "概要の最初の文"
+  note "対象 1 つについて、概要で最初に示す結論。証明済み、未証明あり、反例あり、形式化された条件なし、通常でない終わり方、状況を求められない、再検証が必要、確認できない、のどれか。" := Headline
+reading_noun vsHeadlineAllProved : "形式化済みの条件がどれも証明済みという文" := Headline.allProved
+reading_phrase vsHeadlineOf (c : Verify.Saved.Correspondence) (e : Bool) (st : States) : "対応{c}、検証が成立したか{e}、状況{st}から決まる、概要の最初の文" := headline c e st
+reading_phrase vsVerdictsIn (rs : List RequirementState) : "要件の状況の一覧{rs}に現れる命題ごとの結果の並び" := verdictsIn rs
 
 /-! ## Classes of the premises in a saved result -/
 

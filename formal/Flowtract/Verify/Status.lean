@@ -19,9 +19,9 @@ by which that state is put together, so that the page only draws what is compute
   (`requirementStatus`, with the theorems `requirementStatus_*_iff`), and the count of its
   conditions by state goes with it (`breakdown`), so that a mixed requirement is never
   shown by its main state alone;
-* **a goal or purpose** gets no state of its own: only the count of the requirements below
-  it, by state, each requirement once however many means lead to it (`goalBreakdown`,
-  `goalBreakdown_total`). Nothing here says that a goal or a purpose is achieved, and no
+* **a goal or purpose** gets no state of its own: only the count of the conditions below
+  it, by mark (`Mark`), the conditions of each requirement once however many means lead to it
+  (`goalBreakdown`, `goalBreakdown_total`). Nothing here says that a goal or a purpose is achieved, and no
   definition has such a value.
 
 **Which proposition a recorded result belongs to.** The states are put on the structure of
@@ -278,31 +278,52 @@ theorem breakdown_total (cs : List (List Verdict)) :
 
 /-! ## A goal or a purpose -/
 
-/-- **The count of the requirements below a goal, by state.** `noState`: requirements whose
-state is not known (no saved result for their target, a run that ended abnormally, or a
-result that does not cover them). There is no value "achieved".
+/-- **What is shown for one condition where conditions are counted.** `formalized`: it has a
+proposition and no state is known (no saved result about the present object); it says nothing
+about a proof.
 
-意味: 目的・目標・手段の下にある要件を、証明状況ごとに数えたもの。状況の分からない要件も数える。目的や
-目標そのものの状況（達成されたかどうか）は、ここには無い。 -/
+意味: 条件を数えるときの、条件 1 つの印。証明済み、未証明、反例あり、未形式化、形式化済み（命題はあるが、
+現在の対象についての検証結果が無い）のどれか。形式化済みは、証明については何も述べない。 -/
+inductive Mark where
+  | proved | notProved | counterexample | unformalized | formalized
+  deriving DecidableEq, Repr
+
+/-- 意味: 条件の証明状況に対応する印。 -/
+def Mark.of : State → Mark
+  | .proved => .proved
+  | .notProved => .notProved
+  | .counterexample => .counterexample
+  | .unformalized => .unformalized
+  -- no condition has this state (`conditionStatus_ne`)
+  | .provedWithUnformalized => .formalized
+
+/-- 意味: 検証結果が無いときの条件の印。形式命題があるかどうかだけで決まる。 -/
+def Mark.ofFormal (formal : Bool) : Mark := if formal then .formalized else .unformalized
+
+/-- **The count of the conditions below a goal, by mark.** There is no value "achieved".
+
+意味: 目的・目標・手段の下にある要件の条件を、印ごとに数えたもの。目的や目標そのものの状況（達成された
+かどうか）は、ここには無い。 -/
 structure GoalBreakdown where
   proved : Nat := 0
-  provedWithUnformalized : Nat := 0
   notProved : Nat := 0
   counterexample : Nat := 0
   unformalized : Nat := 0
-  noState : Nat := 0
+  formalized : Nat := 0
   deriving DecidableEq, Repr
 
-def GoalBreakdown.add (b : GoalBreakdown) : Option State → GoalBreakdown
-  | some .proved => { b with proved := b.proved + 1 }
-  | some .provedWithUnformalized => { b with provedWithUnformalized := b.provedWithUnformalized + 1 }
-  | some .notProved => { b with notProved := b.notProved + 1 }
-  | some .counterexample => { b with counterexample := b.counterexample + 1 }
-  | some .unformalized => { b with unformalized := b.unformalized + 1 }
-  | none => { b with noState := b.noState + 1 }
+def GoalBreakdown.add (b : GoalBreakdown) : Mark → GoalBreakdown
+  | .proved => { b with proved := b.proved + 1 }
+  | .notProved => { b with notProved := b.notProved + 1 }
+  | .counterexample => { b with counterexample := b.counterexample + 1 }
+  | .unformalized => { b with unformalized := b.unformalized + 1 }
+  | .formalized => { b with formalized := b.formalized + 1 }
 
 def GoalBreakdown.total (b : GoalBreakdown) : Nat :=
-  b.proved + b.provedWithUnformalized + b.notProved + b.counterexample + b.unformalized + b.noState
+  b.proved + b.notProved + b.counterexample + b.unformalized + b.formalized
+
+/-- 意味: 印の並びを、印ごとに数える。 -/
+def countMarks (ms : List Mark) : GoalBreakdown := ms.foldl .add {}
 
 /-- 意味: 目的・目標・手段とその下にあるもの（親をたどってそこに着くもの）の識別子。深さは目的の数まで。 -/
 def subtreeIds (goals : List Catalog.Purpose) (id : String) : List String :=
@@ -340,55 +361,55 @@ theorem requirementsBelow_common (goals : List Catalog.Purpose) (id : String) (r
   have := (List.mem_filter.1 (List.mem_eraseDups.1 h)).2
   simpa using this
 
-/-- **The count of the requirements below a goal, by state**, each requirement once.
+/-- **The count of the conditions below a goal, by mark**: `marks` gives the marks of the
+conditions of a requirement, and every requirement is taken once.
 
-意味: 目的・目標・手段の下にある要件の、状況ごとの数。複数の手段の下にある要件も 1 度だけ数える。 -/
-def goalBreakdown (state : Catalog.ItemRef → Option State) (refs : List Catalog.ItemRef) :
+意味: 目的・目標・手段の下にある条件の、印ごとの数。複数の手段の下にある要件の条件も 1 度だけ数える。 -/
+def goalBreakdown (marks : Catalog.ItemRef → List Mark) (refs : List Catalog.ItemRef) :
     GoalBreakdown :=
-  refs.eraseDups.foldl (fun b r => b.add (state r)) {}
+  countMarks (refs.eraseDups.flatMap marks)
 
-private theorem add_total (b : GoalBreakdown) (s : Option State) : (b.add s).total = b.total + 1 := by
-  rcases s with _ | s
-  · simp [GoalBreakdown.add, GoalBreakdown.total]; omega
-  · cases s <;> simp [GoalBreakdown.add, GoalBreakdown.total] <;> omega
+private theorem add_total (b : GoalBreakdown) (m : Mark) : (b.add m).total = b.total + 1 := by
+  cases m <;> simp [GoalBreakdown.add, GoalBreakdown.total] <;> omega
 
-private theorem foldl_total (state : Catalog.ItemRef → Option State) (rs : List Catalog.ItemRef)
-    (b : GoalBreakdown) :
-    (rs.foldl (fun b r => b.add (state r)) b).total = b.total + rs.length := by
-  induction rs generalizing b with
+private theorem foldl_total (ms : List Mark) (b : GoalBreakdown) :
+    (ms.foldl .add b).total = b.total + ms.length := by
+  induction ms generalizing b with
   | nil => rfl
-  | cons r rs ih => simp only [List.foldl_cons, ih, add_total, List.length_cons]; omega
+  | cons m ms ih => simp only [List.foldl_cons, ih, add_total, List.length_cons]; omega
 
-/-- 題名: 目的・目標・手段の下の要件を状況ごとに数えた数の和は、異なる要件の数に等しい
+/-- 題名: 目的・目標・手段の下の条件を印ごとに数えた数の和は、異なる要件の条件の数の和に等しい
 
-**Every requirement below a goal is counted exactly once**, however often it is listed.
+**Every condition below a goal is counted exactly once**, however often its requirement is
+listed.
 
-**目的・目標・手段の下の要件は、何度挙げられていても、ちょうど 1 度数える。** 数の和は、異なる要件の数である。
+**目的・目標・手段の下の条件は、その要件が何度挙げられていても、ちょうど 1 度数える。** 数の和は、異なる
+要件それぞれの条件の数の和である。
 
 変数:
-* `state` — 要件ごとの状況（分からなければ「なし」）
+* `marks` — 要件ごとの、条件の印の並び
 * `refs` — 目的の下にある要件の参照。例: 2 つの手段がどちらも挙げた要件 `R-01` を含む並び -/
-theorem goalBreakdown_total (state : Catalog.ItemRef → Option State) (refs : List Catalog.ItemRef) :
-    (goalBreakdown state refs).total = refs.eraseDups.length := by
-  unfold goalBreakdown
-  rw [foldl_total]
+theorem goalBreakdown_total (marks : Catalog.ItemRef → List Mark) (refs : List Catalog.ItemRef) :
+    (goalBreakdown marks refs).total = (refs.eraseDups.map fun r => (marks r).length).sum := by
+  unfold goalBreakdown countMarks
+  rw [foldl_total, List.length_flatMap]
   simp [GoalBreakdown.total]
 
-/-- 題名: 並びにすでにある要件をもう一度挙げても、目的ごとの状況の数は変わらない
+/-- 題名: 並びにすでにある要件をもう一度挙げても、目的ごとの条件の数は変わらない
 
 **Listing a requirement again changes no count.**
 
 **同じ要件をもう一度挙げても、数は変わらない。**
 
 変数:
-* `state` — 要件ごとの状況
+* `marks` — 要件ごとの、条件の印の並び
 * `refs` — 要件の参照の並び
 * `r` — すでに並びにある参照。例: 別の手段の下にも挙げた `R-01` -/
-theorem goalBreakdown_dup (state : Catalog.ItemRef → Option State) (refs : List Catalog.ItemRef)
+theorem goalBreakdown_dup (marks : Catalog.ItemRef → List Mark) (refs : List Catalog.ItemRef)
     (r : Catalog.ItemRef) (h : r ∈ refs) :
-    goalBreakdown state (refs ++ [r]) = goalBreakdown state refs := by
+    goalBreakdown marks (refs ++ [r]) = goalBreakdown marks refs := by
   unfold goalBreakdown
-  congr 1
+  congr 2
   rw [List.eraseDups_append]
   simp [List.removeAll, h]
 
@@ -1247,24 +1268,26 @@ theorem presentKnown_corresponds (ts : List TargetStates) (tg : String) (x : Req
     | incomplete _ => rw [hs] at hm; cases hm
   · simp [hc] at hm
 
-/-- 意味: 状況の分かった要件（対象と識別子）。 -/
-def stateOf (known : List (String × RequirementState)) (r : Catalog.ItemRef) : Option State :=
-  (known.find? fun (t, x) => t == r.target && x.id == r.id).map (·.2.state)
+/-- 意味: 状況の分かった要件（対象と識別子）の、条件ごとの状況を含む記録。 -/
+def stateOf (known : List (String × RequirementState)) (r : Catalog.ItemRef) :
+    Option RequirementState :=
+  (known.find? fun (t, x) => t == r.target && x.id == r.id).map (·.2)
 
 /-- 題名: 目的ごとの数で要件に状況があるのは、その対象の保存した結果が現在の対象と対応するときだけである
 
 **A goal count never takes a state from a saved result that does not correspond.** A
 requirement below a goal has a state only when the saved result of its target corresponds to
-the present object; otherwise it is counted as having no state.
+the present object; otherwise its conditions are counted only as formalized or not (`marksOf`).
 
 **目的ごとの数は、現在の対象と対応しない保存結果から状況を取らない。** 目的の下の要件に状況があるのは、
-その対象の保存結果が現在の対象と対応するときだけで、そうでなければ「状況なし」として数える。
+その対象の保存結果が現在の対象と対応するときだけで、そうでなければ、条件を、形式化済みか未形式化かだけで
+数える。
 
 変数:
 * `ts` — 対象ごとの内容
 * `r` — 要件の参照
 * `st` — 求めた状況 -/
-theorem stateOf_present (ts : List TargetStates) (r : Catalog.ItemRef) (st : State)
+theorem stateOf_present (ts : List TargetStates) (r : Catalog.ItemRef) (st : RequirementState)
     (h : stateOf (presentKnown ts) r = some st) :
     ∃ t ∈ ts, t.target = r.target ∧ t.correspondence = .corresponds := by
   unfold stateOf at h
@@ -1278,14 +1301,61 @@ theorem stateOf_present (ts : List TargetStates) (r : Catalog.ItemRef) (st : Sta
     obtain ⟨t, ht, htg, hc, _⟩ := presentKnown_corresponds ts tg x hm
     exact ⟨t, ht, htg.trans hp.1, hc⟩
 
+/-- **The marks of the conditions of a requirement**: from its present state if it has one,
+otherwise only whether each condition has a proposition (`formal`, in the order of the
+conditions).
+
+意味: 要件の条件ごとの印。現在の対象についての状況があればそれから、無ければ、形式命題があるかどうか
+だけから決める。 -/
+def marksOf (formal : List Bool) : Option RequirementState → List Mark
+  | some x => x.conditions.map (.of ·.state)
+  | none => formal.map .ofFormal
+
+private theorem foldl_formal (ms : List Mark) (b : GoalBreakdown)
+    (h : ∀ m ∈ ms, m = .formalized ∨ m = .unformalized) :
+    (ms.foldl .add b).proved = b.proved ∧ (ms.foldl .add b).notProved = b.notProved ∧
+      (ms.foldl .add b).counterexample = b.counterexample := by
+  induction ms generalizing b with
+  | nil => exact ⟨rfl, rfl, rfl⟩
+  | cons m ms ih =>
+    obtain ⟨h1, h2, h3⟩ := ih (b.add m) (fun x hx => h x (List.mem_cons_of_mem _ hx))
+    rcases h m List.mem_cons_self with rfl | rfl <;>
+      exact ⟨h1.trans rfl, h2.trans rfl, h3.trans rfl⟩
+
+/-- 題名: 現在の対象についての検証結果が無ければ、目的ごとの数に、証明済み・未証明・反例ありの条件は現れない
+
+**Without a present result no state of proof is counted.** If no requirement below a goal has
+a state taken from a saved result that corresponds (`stateOf`), the count holds no proved, no
+unproved and no refuted condition: only conditions that are formalized and conditions that are
+not.
+
+**下の要件のどれにも、現在の対象と対応する保存結果による状況が無ければ、証明済み・未証明・反例ありの条件の
+数は、どれも 0 である。** 検証していない条件を「未証明」と数えることは無い。
+
+変数:
+* `known` — 状況の分かった要件
+* `formal` — 要件ごとの、条件に形式命題があるかどうかの並び
+* `refs` — 目的の下にある要件の参照 -/
+theorem goalBreakdown_unknown (known : List (String × RequirementState))
+    (formal : Catalog.ItemRef → List Bool) (refs : List Catalog.ItemRef)
+    (h : ∀ r ∈ refs, stateOf known r = none) :
+    let b := goalBreakdown (fun r => marksOf (formal r) (stateOf known r)) refs
+    b.proved = 0 ∧ b.notProved = 0 ∧ b.counterexample = 0 := by
+  apply foldl_formal
+  intro m hm
+  obtain ⟨r, hr, hm⟩ := List.mem_flatMap.1 hm
+  rw [h r (List.mem_eraseDups.1 hr)] at hm
+  obtain ⟨f, _, rfl⟩ := List.mem_map.1 hm
+  cases f <;> simp [Mark.ofFormal]
+
 def breakdownJson (b : Breakdown) : Json :=
   .obj [("proved", nat b.proved), ("notProved", nat b.notProved),
     ("counterexample", nat b.counterexample), ("unformalized", nat b.unformalized)]
 
 def goalBreakdownJson (b : GoalBreakdown) : Json :=
-  .obj [("proved", nat b.proved), ("provedWithUnformalized", nat b.provedWithUnformalized),
-    ("notProved", nat b.notProved), ("counterexample", nat b.counterexample),
-    ("unformalized", nat b.unformalized), ("noState", nat b.noState)]
+  .obj [("proved", nat b.proved), ("notProved", nat b.notProved),
+    ("counterexample", nat b.counterexample), ("unformalized", nat b.unformalized),
+    ("formalized", nat b.formalized)]
 
 def verdictJson : Option Verdict → Json
   | some v => .str v.name
@@ -1321,6 +1391,115 @@ def statesJson (target : String) (uses : Spec.Proposition → Json) (st : States
   | .states rs n => (rs.map (requirementJson target n uses), verdictJson n)
   | _ => ([], .null)
 
+/-! ## The one sentence of a result -/
+
+/-- **What the overview says first about one target.** `allProved`: every condition that is
+formalized is proved, normal execution included; the conditions that are not formalized are
+counted beside it.
+
+意味: 対象 1 つについて、概要で最初に示す結論。 -/
+inductive Headline where
+  | allProved
+  | notProved
+  | counterexample
+  | nothingFormalized
+  | abnormal (kind : RunKind)
+  | incomplete
+  | needsReverification
+  | cannotBeConfirmed
+  deriving DecidableEq, Repr
+
+/-- 意味: 要件の状況の並びに現れる、命題ごとの結果。 -/
+def verdictsIn (rs : List RequirementState) : List Verdict :=
+  rs.flatMap fun r => r.conditions.flatMap fun c => c.propositions.map (·.2)
+
+/-- **The first sentence about a target**, from how its saved result compares with the present
+object, whether the saved run established its verification, and the states.
+
+意味: 保存した結果と現在の対象との対応、保存した実行が成立したかどうか、証明状況から、最初に示す結論を決める。
+現在の対象と対応しない結果からは、証明についての結論を作らない。 -/
+def headline (c : Saved.Correspondence) (established : Bool) : States → Headline
+  | st => match c with
+    | .needsReverification => .needsReverification
+    | .cannotBeConfirmed => .cannotBeConfirmed
+    | .corresponds => match st with
+      | .abnormal k => .abnormal k
+      | .incomplete _ => .incomplete
+      | .states rs _ =>
+        if verdictsIn (rs.filter (·.id != Spec.normalExecutionId)) = [] then .nothingFormalized
+        else if .counterexample ∈ verdictsIn rs then .counterexample
+        else if established ∧ ∀ v ∈ verdictsIn rs, v = .proved then .allProved
+        else .notProved
+
+/-- 題名: 「形式化されたすべての条件を証明済み」と示すのは、現在の対象についての成立した検証結果で、すべての命題が証明済みのときだけである
+
+**The overview says that every formalized condition is proved only when that is so**: the saved
+result corresponds to the present object, its run established the verification, the author
+formalized at least one condition, and every proposition of every requirement — that of normal
+execution, which Flowtract adds, among them — is recorded as proved.
+
+**「形式化されたすべての条件を証明済み」と示すなら、保存した結果は現在の対象と対応し、その実行で検証は成立し、
+作成者の要件に命題が 1 つ以上あり、正常実行を含むどの要件のどの命題も証明済みである。**
+
+変数:
+* `c` — 保存した結果と現在の対象との対応
+* `established` — 保存した実行で検証が成立したか
+* `st` — 証明状況 -/
+theorem headline_allProved (c : Saved.Correspondence) (established : Bool) (st : States)
+    (h : headline c established st = .allProved) :
+    c = .corresponds ∧ established = true ∧ ∃ rs n, st = .states rs n ∧
+      verdictsIn (rs.filter (·.id != Spec.normalExecutionId)) ≠ [] ∧
+      ∀ v ∈ verdictsIn rs, v = .proved := by
+  unfold headline at h
+  cases c <;> simp only [reduceCtorEq] at h
+  cases st with
+  | abnormal k => cases h
+  | incomplete w => cases h
+  | states rs n =>
+    simp only at h
+    split at h
+    · cases h
+    · rename_i hne
+      split at h
+      · cases h
+      · split at h
+        · rename_i hp
+          exact ⟨rfl, hp.1, rs, n, rfl, hne, hp.2⟩
+        · cases h
+
+def RunKind.headlineJa : RunKind → String
+  | .normal => "検証は終わっています"
+  | .usage => "検証は行われていません（コマンドの指定の誤り）"
+  | .invalidInput => "検証は行われていません（入力の不備）"
+  | .unsupported => "検証できません（対応していない機能を使っています）"
+  | .conflictingEvidence => "検証結果を判定できません（証拠が互いに矛盾しています）"
+  | .interrupted => "検証は途中で中断しました（時間またはメモリの上限）"
+  | .technicalAnomaly => "検証は処理の失敗で終わりました"
+  | .unknownExit => "検証の終わり方が分かりません"
+
+/-- 意味: 最初に示す結論の名前（データの中の語）。 -/
+def Headline.name : Headline → String
+  | .allProved => "allProved" | .notProved => "notProved" | .counterexample => "counterexample"
+  | .nothingFormalized => "nothingFormalized" | .abnormal _ => "abnormal" | .incomplete => "incomplete"
+  | .needsReverification => "needsReverification" | .cannotBeConfirmed => "cannotBeConfirmed"
+
+/-- 意味: 最初に示す結論の日本語の文。 -/
+def Headline.textJa : Headline → String
+  | .allProved => "形式化されたすべての条件を証明済み"
+  | .notProved => "証明されていない条件があります"
+  | .counterexample => "条件に反する反例があります"
+  | .nothingFormalized => "形式化された条件が無く、何も検証していません"
+  | .abnormal k => k.headlineJa
+  | .incomplete => "証明状況を示せません（保存された検証結果の記録が、現在の要件と合いません）"
+  | .needsReverification => "再検証が必要です。保存された検証結果は、現在の検証対象と一致しません。"
+  | .cannotBeConfirmed => "検証結果の有効性を確認できません。現在の検証対象との照合に必要な情報が不足しています。"
+
+/-- 意味: 保存した文書が記録する、検証が成立したかどうか（項目が無ければ、成立していない）。 -/
+def establishedIn (content : Json) : Bool :=
+  match content.get? "established" with
+  | some (.bool b) => b
+  | _ => false
+
 /-- **The state of one target as the catalog carries it**: the states of proof (or why there
 are none), the end of the saved run, and the provenance — members that are never merged. The
 states are in `requirements` and `normalExecution` only when the saved result corresponds to
@@ -1332,13 +1511,23 @@ and `requirements` is empty, so that no reader of the data takes them for presen
 状況を `requirements` と `normalExecution` に入れる。対応しないときは、保存した実行の記録として `recorded`
 にだけ入れ、`requirements` は空にする。 -/
 def targetJson (file : String) (t : TargetStates) (saved current : Saved.Identities)
-    (uses : Spec.Proposition → Json := fun _ => .arr []) (moved : List Moved := []) : Json :=
+    (uses : Spec.Proposition → Json := fun _ => .arr []) (moved : List Moved := [])
+    (content : Json := .null) : Json :=
   let kind := match t.states with
     | .abnormal k => k
     | _ => .normal
   let (rs, n) := statesJson t.target uses t.states
   let present := t.correspondence = .corresponds
+  let first := headline t.correspondence (establishedIn content) t.states
   .obj [("target", .str t.target), ("file", .str file),
+    ("headline", .str first.name), ("headlineJa", .str first.textJa),
+    -- the conditions of the author's requirements by mark; null without present states
+    ("breakdown", if present then
+        match t.states with
+        | .states xs _ => goalBreakdownJson (countMarks
+            ((xs.filter (·.id != Spec.normalExecutionId)).flatMap fun x => marksOf [] (some x)))
+        | _ => .null
+      else .null),
     ("run", .str kind.name), ("runText", .str kind.text), ("runTextJa", .str kind.textJa),
     ("correspondence", .str t.correspondence.name),
     ("provenanceText", .str (provenanceText saved current)),
@@ -1357,17 +1546,41 @@ def targetJson (file : String) (t : TargetStates) (saved current : Saved.Identit
       | .states _ _ => .obj [("requirements", .arr rs), ("normalExecution", n)]
       | _ => .null)]
 
-/-- **The goals as the catalog carries them**: per goal the count of the requirements below it,
-by state, the states taken from corresponding saved results only (`stateOf_present`); no
-state of the goal itself.
+/-- 意味: 要件体系の要件ごとの、条件に形式命題があるかどうかの並び（条件の順）。同じ対象と識別子の要件が
+無ければ空。 -/
+def formalOf (systems : List Spec.System) (r : Catalog.ItemRef) : List Bool :=
+  (systems.filter (·.target == r.target)).flatMap fun s =>
+    (s.requirements.filter (·.id == r.id)).flatMap fun q => q.conditions.map (!·.propositions.isEmpty)
 
-意味: カタログのデータに入れる、目的・目標・手段ごとの、下にある要件の状況ごとの数。状況は、現在の対象と
-対応する保存結果からだけ取る。目的そのものの状況は持たない。 -/
-def goalsJson (goals : List Catalog.Purpose) (ts : List TargetStates) : Json :=
+/-- **The goals as the catalog carries them**: per goal the count of the conditions below it,
+by mark, the states taken from corresponding saved results only (`stateOf_present`); no
+state of the goal itself. `notCounted`: requirements below it that belong to no requirement
+system of the verification; their conditions are not in the count, and the page says so.
+
+意味: カタログのデータに入れる、目的・目標・手段ごとの、下にある条件の印ごとの数。状況は、現在の対象と
+対応する保存結果からだけ取る。目的そのものの状況は持たない。検証の要件体系に無い要件は数に入れず、その
+件数を別に持つ。 -/
+def goalsJson (goals : List Catalog.Purpose) (systems : List Spec.System) (ts : List TargetStates) :
+    Json :=
   .arr (goals.map fun g =>
     let refs := requirementsBelow goals g.id
-    .obj [("id", .str g.id), ("requirements", nat refs.length),
-      ("breakdown", goalBreakdownJson (goalBreakdown (stateOf (presentKnown ts)) refs))])
+    let known := presentKnown ts
+    .obj [("id", .str g.id),
+      ("notCounted", nat (refs.filter fun r => !systems.any fun s =>
+        s.target == r.target && s.requirements.any (·.id == r.id)).length),
+      ("breakdown", goalBreakdownJson
+        (goalBreakdown (fun r => marksOf (formalOf systems r) (stateOf known r)) refs))])
+
+/-- **The same counts without any saved result**, over the requirements the catalog lists: per
+goal, and per requirement in the order listed, how many conditions have a proposition.
+
+意味: 検証結果によらない、条件の数。目的・目標・手段ごとと、カタログに並ぶ要件ごとに、形式命題のある条件と
+無い条件を数える。 -/
+def formalCounts (goals : List Catalog.Purpose) (items : List Catalog.GeneralItem) : Json :=
+  let marks (g : Catalog.GeneralItem) : List Mark := g.parts.map fun p => .ofFormal !p.statements.isEmpty
+  .obj [("goals", .arr (goals.map fun g => .arr [.str g.id, goalBreakdownJson
+      (goalBreakdown (fun r => (items.filter r.names).flatMap marks) (requirementsBelow goals g.id))])),
+    ("requirements", .arr (items.map fun g => goalBreakdownJson (countMarks (marks g))))]
 
 /-- **Why the requirements below the goals are not counted by state**, in English and in
 Japanese: the constant of the purposes and goals (`[catalog] goals`) could not be read from the
@@ -1378,9 +1591,9 @@ constant; the counts are left out, and this text says so, rather than leaving th
 読み込んだコンパイル済みのモジュールから読めなかった。数は出さず、出さないことと理由を示す。 -/
 def goalsUnreadText (constant why : String) : String × String :=
   ("The purposes and goals (" ++ constant ++ ") could not be read from the compiled modules of the project (" ++
-    why ++ "): the requirements below them are not counted by state.",
+    why ++ "): the conditions below them are not counted by state.",
    "目的と目標（" ++ constant ++ "）を、プロジェクトのコンパイル済みのモジュールから読めなかった（" ++ why ++
-    "）。その下の要件は、状況ごとに数えていない。")
+    "）。その下の条件は、状況ごとに数えていない。")
 
 /-- **The goals of the catalog data and why they are not counted**: the counts by state of the
 purposes and goals read (`goalsJson`), or, when the constant named could not be read, no counts
@@ -1389,16 +1602,16 @@ and the reason (`goalsUnreadText`). A project that names no constant has no goal
 意味: カタログのデータに入れる目的・目標の数と、数えなかったときの理由。定数を読めなければ、数は空で、
 理由を添える。 -/
 def goalsSection (constant : Option String) (goals : Except String (List Catalog.Purpose))
-    (ts : List TargetStates) : Json × Json :=
+    (systems : List Spec.System) (ts : List TargetStates) : Json × Json :=
   match constant, goals with
-  | none, _ => (goalsJson [] ts, .null)
-  | some _, .ok gs => (goalsJson gs ts, .null)
+  | none, _ => (goalsJson [] systems ts, .null)
+  | some _, .ok gs => (goalsJson gs systems ts, .null)
   | some c, .error why =>
     let (en, ja) := goalsUnreadText c why
-    (goalsJson [] ts, .obj [("text", .str en), ("textJa", .str ja)])
+    (goalsJson [] systems ts, .obj [("text", .str en), ("textJa", .str ja)])
 
 /-- The note that goes with every state of proof shown. -/
 def note : String :=
-  "States of proof come from saved verification results, as they recorded them; reading them verified nothing again. A state is given to a proposition only when the saved result records it with the same identifier, kind, requirement, condition, statement and assumptions as now, and to a requirement only when its propositions and its conditions without a proposition are the ones recorded. Only a saved result whose identifications all equal those of the present object gives present states; the results of any other saved result are shown only as the record of that run. A goal or purpose has no state of its own: only the count of the requirements below it, each once. How a saved run ended (normally, or with invalid input, an unsupported feature, conflicting evidence, an interruption, a failure, wrong use) and whether the result is about the present object are shown apart from the states."
+  "States of proof come from saved verification results, as they recorded them; reading them verified nothing again. A state is given to a proposition only when the saved result records it with the same identifier, kind, requirement, condition, statement and assumptions as now, and to a requirement only when its propositions and its conditions without a proposition are the ones recorded. Only a saved result whose identifications all equal those of the present object gives present states; the results of any other saved result are shown only as the record of that run. A goal or purpose has no state of its own: only the count of the conditions below it, each once. How a saved run ended (normally, or with invalid input, an unsupported feature, conflicting evidence, an interruption, a failure, wrong use) and whether the result is about the present object are shown apart from the states."
 
 end Flowtract.Verify.Status

@@ -392,9 +392,9 @@ def savedStep (j : Json) (semanticsModules : List String) : IO (Except String An
     let t : Status.TargetStates :=
       { target := d.target, correspondence := Saved.correspondence d.identities c, states := st }
     computed := computed ++ [t]
-    targets := targets ++ [Status.targetJson name t d.identities c uses moved]
+    targets := targets ++ [Status.targetJson name t d.identities c uses moved d.content]
   let goals ← goalsOf doc x
-  let (goalCounts, goalsUnread) := Status.goalsSection doc.goals goals computed
+  let (goalCounts, goalsUnread) := Status.goalsSection doc.goals goals x.systems computed
   let status := Adapter.Json.obj [("note", .str Status.note), ("targets", .arr targets),
     ("goals", goalCounts), ("goalsUnread", goalsUnread)]
   return .ok (.results (Translate.renderJson (.arr shown)) (Translate.renderJson status))
