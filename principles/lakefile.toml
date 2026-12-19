@@ -1,0 +1,14 @@
+name = "flowtract-principles"
+version = "0.1.0"
+defaultTargets = ["Principles"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, warningAsError = true }
+
+# The principles by which Flowtract is developed: a project of its own. It is not part of the
+# formal specification of the product (formal/), which neither imports nor counts it.
+[[lean_lib]]
+name = "Principles"
+
+# The formal specification of the product: its theorems are used here by reference.
+[[require]]
+name = "flowtract-formal"
+path = "../formal"

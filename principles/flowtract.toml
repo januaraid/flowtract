@@ -1,0 +1,16 @@
+# The catalog of the development principles (flowtract docs). A project of its own: its
+# requirements and conditions are never counted with those of the product (formal/flowtract.toml).
+[catalog]
+title = "Flowtract の開発判断原則"
+about = "Flowtract を開発するときの判断のよりどころ。製品の要件ではなく、製品の検証結果にも数えない。"
+id = "principles"
+roots = ["Principles"]
+lib = ".lake/build/lib/lean"
+src = "."
+goals = "Principles.purposes"
+project = "Principles.project"
+
+[[catalog.index]]
+constant = "Principles.requirements"
+group = "requirements"
+title = "判断原則"
