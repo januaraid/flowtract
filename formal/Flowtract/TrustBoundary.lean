@@ -496,7 +496,7 @@ External obligations (not established by Lean):
     notation of the Lean distribution (no code of the project is run for it, so a
     notation the project defines is shown as a plain application). It is an aid to
     reading and is not checked by reading it back; the complete form
-    (`StatementView.complete`) and the source text are shown with it and are what is
+    (`DeclView.typeForm`, `DeclView.valueForm`) and the source text are shown with it and are what is
     authoritative;
   - the text difference of two source texts (which lines and which characters differ):
     computed by the renderer as an aid; both texts are shown in full;
@@ -543,6 +543,10 @@ External obligations (not established by Lean):
 * Compiler artifact faithfulness, GoogleSQL resolver faithfulness, digest collision
   resistance, Lean kernel and toolchain correctness, Rust→Lean
   (Aeneas) translation fidelity: recorded in docs/formal-review.md §信頼境界.
+  The Lean programs of Flowtract, the verifier with its kernel among them, contain no Lean
+  runtime: they run with the shared libraries of the installed Lean toolchain of the version
+  they were built with, which the shell finds and whose content is not compared with
+  anything (the verifier compares the source revision the library states).
 ## Translation of compiled SQL (`Flowtract.Translate`, phase E2)
 
 `flowtract translate` converts the compiled SQL of a target and of its closure into the

@@ -508,7 +508,8 @@ key, and the creation query is never used as the incremental one.
 **文書の `tables` のどの要素についても、読み取り結果にノードがあり、その作成のクエリは要素の
 `query` そのもの、宣言された依存先は `dependencyTargets` そのものである。** 増分テーブルなら、
 増分クエリは `incrementalQuery` そのもの、更新は、書かれた `incrementalStrategy` と `uniqueKey` に
-対応づけの規則を当てたもの、全件更新を許すかどうかは `protected` から決めたものである。ほかの
+対応づけの規則を当てたもの、全件更新を許すかどうかは `protected` から決めたものである。全件更新の
+クエリは別に持たない（Dataform の全件更新は、作成のクエリを使う）。ほかの
 キーからクエリを取ることも、作成のクエリを増分クエリとして使うこともない。
 
 変数:
@@ -526,14 +527,15 @@ theorem table_read (j : Json) (t : Json) (ht : t ∈ entries j "tables") :
         inc.strategy = t.getStr? "incrementalStrategy" ∧
         inc.uniqueKey = DeclaredKey.ofJson (t.get? "uniqueKey") ∧
         inc.update = dataformUpdate inc.strategy inc.uniqueKey ∧
-        inc.fullRefresh = dataformFullRefresh ((t.get? "protected").bind Json.bool?)) := by
+        inc.fullRefresh = dataformFullRefresh ((t.get? "protected").bind Json.bool?) ∧
+        inc.refresh = none) := by
   refine ⟨tableNode t, ?_, rfl, rfl, rfl, rfl, fun hk => ?_, fun hk => ?_⟩
   · show tableNode t ∈ nodes j
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨t, ht, rfl⟩))
   · have hk' : kindOf t ≠ .incremental := hk
     simp [tableNode, hk']
   · have hk' : kindOf t = .incremental := hk
-    exact ⟨incrementalOf t, by simp [tableNode, hk'], rfl, rfl, rfl, rfl, rfl⟩
+    exact ⟨incrementalOf t, by simp [tableNode, hk'], rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- 題名: Dataform のノードに、規則に無いキーか、既定値以外の値を持つ意味の無い機能のキーがあれば、そのノードは対応範囲外の理由を持つ
 
@@ -602,6 +604,68 @@ theorem table_nested_unsupported (t : Json) (h : nestedUnsupported t ≠ []) :
     | false => simp [tableNode, hsk] at hkind
   simp only [tableNode, hs, ↓reduceIte, List.append_eq_nil_iff] at hdecl
   exact h hdecl.2
+
+/-- 意味: テーブルの中の、規則がキーを調べるオブジェクトの一覧（キーの表と値の組）。`target`、
+`canonicalTarget`、`dependencyTargets` の要素、`actionDescriptor`、その `columns` の要素。
+
+例: `target` と、`dependencyTargets` に 2 つの依存先を持つテーブルでは、3 つ。 -/
+def nestedObjects (t : Json) : List (List Field × Json) :=
+  ((t.get? "target").toList ++ (t.get? "canonicalTarget").toList).map (targetFields, ·) ++
+  (((t.get? "dependencyTargets").bind Json.items?).getD []).map (targetFields, ·) ++
+  (t.get? "actionDescriptor").toList.map (descriptorFields, ·) ++
+  ((((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []).map
+    (columnFields, ·)
+
+/-- 題名: Dataform のテーブルの中のどのオブジェクトに、知らないキーか使われている機能のキーがあっても、そのノードは対応範囲外の理由を持つ
+
+**テーブルの `target`、`canonicalTarget`、`dependencyTargets` の要素、`actionDescriptor`、その
+`columns` の要素のどれかに、規則が知らないキーか、既定値以外の値を持つ機能のキーがあれば、その
+テーブルは、対応しているノードとして読み取られない。** オブジェクトでない値も同じである。
+
+変数:
+* `t` — `tables` の要素。例: `dependencyTargets` の要素にキー `region` を持つテーブル
+* `table` — その中のオブジェクトのキーの表。例: `target` のキーの表
+* `v` — その中のオブジェクト。例: `{"database": …, "region": "eu"}` -/
+theorem table_nested_key_unsupported (t : Json) (table : List Field) (v : Json)
+    (hv : (table, v) ∈ nestedObjects t) (h : Unaccepted table v) :
+    (tableNode t).unsupported ≠ [] := by
+  apply table_nested_unsupported
+  intro hnil
+  simp only [nestedUnsupported, List.append_eq_nil_iff] at hnil
+  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := hnil
+  have at_ : ∀ (tb : List Field) (key : String), classifyAt tb "" t key = [] →
+      v ∈ (t.get? key).toList → Unaccepted tb v → False := by
+    intro tb key hc hm hu
+    cases hg : t.get? key with
+    | none => simp [hg] at hm
+    | some w =>
+      have : v = w := by simpa [hg] using hm
+      subst this
+      exact classifyObject_unaccepted tb _ v hu (by simpa [classifyAt, hg] using hc)
+  have items_ : ∀ (tb : List Field) (pre : String) (p : Json) (key : String),
+      classifyItems tb pre p key = [] →
+      v ∈ ((p.get? key).bind Json.items?).getD [] → Unaccepted tb v → False := by
+    intro tb pre p key hc hm hu
+    cases hg : p.get? key with
+    | none => simp [hg] at hm
+    | some w =>
+      cases w with
+      | arr xs =>
+        have hm' : v ∈ xs := by simpa [hg, Json.items?] using hm
+        simp only [classifyItems, hg, List.flatMap_eq_nil_iff] at hc
+        exact classifyObject_unaccepted tb _ v hu (hc v hm')
+      | _ => simp [hg, Json.items?] at hm
+  simp only [nestedObjects, List.mem_append, List.mem_map, Prod.mk.injEq] at hv
+  rcases hv with ((⟨w, hw, rfl, rfl⟩ | ⟨w, hw, rfl, rfl⟩) | ⟨w, hw, rfl, rfl⟩) | ⟨w, hw, rfl, rfl⟩
+  · rcases hw with hw | hw
+    · exact at_ _ _ h1 hw h
+    · exact at_ _ _ h2 hw h
+  · exact items_ _ _ _ _ h3 hw h
+  · exact at_ _ _ h4 hw h
+  · refine items_ _ _ _ _ h5 ?_ h
+    cases hd : t.get? "actionDescriptor" with
+    | none => simp [hd] at hw
+    | some d => simpa [hd] using hw
 
 /-- 題名: Dataform の文書の操作とアサーションは名前と依存先を保った対応範囲外のノードとして、宣言はソースとして、どれも読み取られる
 
@@ -691,5 +755,123 @@ theorem jit_unsupported (t : Json) (h : isJit t = true) :
   have hk : kindOf t = .other jitKind := by simp [kindOf, h]
   refine ⟨hk, ?_, by simp [tableNode, hk], rfl⟩
   simp [RawNode.unsupported, tableNode, hk, supportedNodeKind]
+
+/-- 意味: 文書のツールの版（`dataformCoreVersion`）の値だけを `v` に置き換えたもの。そのキーが無ければ、
+何も変えない。
+
+例: 版が `3.2.1` の文書から、版だけが `3.3.0` の文書。 -/
+def withVersion (j : Json) (v : String) : Json :=
+  match j with
+  | .obj fs => .obj (fs.map fun kv =>
+      if kv.1 = "dataformCoreVersion" then (kv.1, .str v) else kv)
+  | j => j
+
+theorem withVersion_get (j : Json) (v k : String) : (withVersion j v).get? k =
+    if k = "dataformCoreVersion" then (j.get? k).map fun _ => .str v else j.get? k := by
+  cases j with
+  | obj fs =>
+    simp only [withVersion, Json.get?, Json.fields]
+    induction fs with
+    | nil => simp
+    | cons kv fs ih =>
+      obtain ⟨a, x⟩ := kv
+      simp only [List.map_cons, List.lookup_cons]
+      by_cases ha : a = "dataformCoreVersion"
+      · subst ha
+        by_cases hk : k = "dataformCoreVersion"
+        · simp [hk]
+        · have hb : (k == "dataformCoreVersion") = false := by simpa using hk
+          simp only [↓reduceIte, List.lookup_cons, hb, hk] at ih ⊢
+          exact ih
+      · simp only [ha, ↓reduceIte, List.lookup_cons]
+        cases hb : k == a with
+        | false => exact ih
+        | true =>
+          have hka : k = a := by simpa using hb
+          have hk : k ≠ "dataformCoreVersion" := fun h => ha (hka ▸ h)
+          simp [hk]
+  | _ => simp [withVersion, Json.get?, Json.fields]
+
+theorem withVersion_entries (j : Json) (v k : String) (hk : k ≠ "dataformCoreVersion") :
+    entries (withVersion j v) k = entries j k := by
+  simp [entries, withVersion_get, hk]
+
+theorem withVersion_classify (j : Json) (v : String) :
+    classify topFields "" (withVersion j v) = classify topFields "" j := by
+  cases j with
+  | obj fs =>
+    simp only [withVersion, classify, Json.fields, List.flatMap_map]
+    congr 1
+    funext kv
+    by_cases hk : kv.1 = "dataformCoreVersion"
+    · simp [hk, classifyKey, findField, topFields]
+    · simp [hk]
+  | _ => rfl
+
+/-- 題名: 受け付けられる Dataform の文書は、ツールの版の値だけを、数字を含むほかの値に変えても、同じ内容として受け付けられる
+
+**使えない理由の無い文書のツールの版の値を、数字を含むほかのどの値に変えても、使えない理由は無いまま
+で、成果物の全体について対応範囲外のものも、読み取ったノードとソースも変わらない。** 版の番号の値
+だけを理由に文書を拒否することは無い。版が確かめたものでなければ、警告が付く
+（`unconfirmed_version_warned`）。
+
+変数:
+* `j` — コンパイル結果の文書。例: 版が `3.2.1` の文書
+* `v` — 別の版の値。例: `3.3.0` -/
+theorem version_alone_accepted (j : Json) (v : String) (hv : namesVersion v = true)
+    (h : (read j).malformed = []) :
+    (read (withVersion j v)).malformed = [] ∧
+      (read (withVersion j v)).unsupported = (read j).unsupported ∧
+      (read (withVersion j v)).extraction.content = (read j).extraction.content := by
+  have e1 := withVersion_entries j v "tables" (by decide)
+  have e2 := withVersion_entries j v "operations" (by decide)
+  have e3 := withVersion_entries j v "assertions" (by decide)
+  have e4 := withVersion_entries j v "declarations" (by decide)
+  have g1 : (withVersion j v).get? "projectConfig" = j.get? "projectConfig" := by
+    simp [withVersion_get]
+  have g2 : (withVersion j v).get? "graphErrors" = j.get? "graphErrors" := by
+    simp [withVersion_get]
+  refine ⟨?_, ?_, ?_⟩
+  · show malformed (withVersion j v) = []
+    have h : malformed j = [] := h
+    have ho : j.isObj = true := by
+      cases hj : j.isObj with
+      | true => rfl
+      | false => simp [malformed, hj] at h
+    have ho' : (withVersion j v).isObj = true := by
+      cases j <;> simp_all [Json.isObj, withVersion]
+    unfold malformed at h ⊢
+    simp only [ho, ho', Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.append_eq_nil_iff,
+      e1, e2, e3, e4, g1, g2] at h ⊢
+    obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
+    refine ⟨⟨⟨⟨⟨⟨⟨?_, ?_⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩
+    · simp only [shapeProblems, List.flatMap_eq_nil_iff] at h1 ⊢
+      intro f hf
+      have := h1 f hf
+      rw [withVersion_get]
+      by_cases hk : f.key = "dataformCoreVersion"
+      · have hs : f.shape (.str v) = true := by
+          simp only [topFields, List.mem_cons, List.not_mem_nil, or_false] at hf
+          rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+            first | (exact absurd hk (by decide)) | rfl
+        simp only [hk, ↓reduceIte] at this ⊢
+        cases hg : j.get? "dataformCoreVersion" with
+        | none => simpa [hg] using this
+        | some x => simp [hs]
+      · simpa [hk] using this
+    · have hver : version (withVersion j v) = v := by
+        have hn : namesVersion (version j) = true := by
+          cases hn : namesVersion (version j) with
+          | true => rfl
+          | false => simp [hn] at h2
+        cases hg : j.get? "dataformCoreVersion" with
+        | none => simp [version, Json.getStr?, hg, namesVersion] at hn
+        | some x => simp [version, Json.getStr?, withVersion_get, hg, Json.str?]
+      simp [hver, hv]
+  · show unsupported (withVersion j v) = unsupported j
+    simp only [unsupported, withVersion_classify, e1, e2, e3, e4, g1, List.flatMap_cons,
+      List.flatMap_nil]
+  · show (⟨nodes (withVersion j v), sources (withVersion j v)⟩ : Content) = ⟨nodes j, sources j⟩
+    simp only [nodes, sources, e1, e2, e3, e4]
 
 end Flowtract.Adapter.Dataform

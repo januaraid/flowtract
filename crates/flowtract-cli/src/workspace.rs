@@ -34,10 +34,14 @@
 //!    input (3, `projectDoesNotBuild`: `lake` cannot load the configuration of the project, or a package
 //!    that is not there could not be fetched); the search path does not have the library directory of the
 //!    copy — failure (5);
-//! 3. `build` — `lake build +<module> ...` in the copy of the project. The build ends with the status 1 to
-//!    255 — unusable input (3, `projectDoesNotBuild`), with what the build printed, unless a program of the
-//!    build had reached the memory limit (Windows only) — then the run ends as stopped by the memory limit
-//!    (5); `lake` ends without a status or with another one — failure (5).
+//! 3. `build` — `lake build +<module> ...` in the copy of the project. How the run ends when the build has
+//!    ended is the rule `Flowtract.Cli.buildOutcome` of the formal specification, applied here (nothing proves
+//!    that this code applies it): a limit that was identified — this program stopped the build, or the build
+//!    failed and the system says that a program of it had reached the memory limit — is an interruption (5);
+//!    otherwise the status 1 to 255 is unusable input (3, `projectDoesNotBuild`), with what the build printed,
+//!    and `lake` without a status of its own is a failure (5). Which limits can be identified differs by
+//!    system (`bounded`). If the output of a failed build speaks of memory, the message says so as a guess and
+//!    the class stays 3: a text of the output is no observation of a limit (code of the project can print it).
 //!
 //! In what `lake` prints, the copy of the project is named as the project the caller typed and the copy of
 //! a package as the directory the manifest names (the line numbers are those of the sources, except in the
@@ -51,7 +55,7 @@ use std::process::Command;
 use flowtract_core::manifest;
 
 use crate::area::{self, about, below, Area, Fault, Sources, Told};
-use crate::bounded::{self, Ended, Stopped};
+use crate::bounded::{self, Ended};
 use crate::translate::{failed, located, Run};
 use crate::{as_typed, shown, Outcome};
 
@@ -256,6 +260,16 @@ fn lake(dir: &Path, args: &[String], run: &Run, cache: &Path) -> Result<(std::pr
     }
 }
 
+/// What the message of a failed build adds when its output speaks of memory.
+const MEMORY_GUESS: &str = " Observed: the build failed, and no resource limit was seen to be reached. A guess, from the words of the output alone: the machine or a limit set outside Flowtract may have had too little memory for a compiler; if so, run it where more memory is free, or import less (a whole library such as Mathlib needs several gigabytes).";
+
+/// Whether the output of a build has words with which a compiler, its runtime or the system say that memory
+/// ran out.
+fn speaks_of_memory(said: &str) -> bool {
+    let said = said.to_ascii_lowercase();
+    ["out of memory", "bad_alloc", "cannot allocate memory", "memory allocation failed", "insufficient memory"].iter().any(|w| said.contains(w))
+}
+
 impl Workspace {
     /// Step 2. `nothing`: what the run did not do, for the messages ("nothing was verified"). `artifacts`:
     /// the options that name the compiled artifacts of the run, if it reads any — they are read under the
@@ -297,7 +311,7 @@ impl Workspace {
         let (status, printed, stderr, over_memory) = lake(&workspace.sources.project, &["env".to_string()], run, &workspace.cache)?;
         if status.code() != Some(0) {
             if over_memory {
-                return Err(run.stopped(Stopped::Memory).into());
+                return Err(run.build_over_memory().into());
             }
             let said = workspace.named(stderr.trim());
             // does the toolchain the project selects run at all?
@@ -399,8 +413,8 @@ impl Workspace {
             return Ok(());
         }
         if over_memory {
-            // a compiler that was refused memory makes lake end like a build that failed: a limit, not the input
-            return Err(run.stopped(Stopped::Memory).into());
+            // a compiler that was refused memory makes lake end like a build that failed
+            return Err(run.build_over_memory().into());
         }
         let said = self.named(format!("{}\n{}", stdout.trim(), stderr.trim()).trim());
         let command = format!("lake {}, in the copy of the sources in {}", build.join(" "), self.run_name);
@@ -409,12 +423,13 @@ impl Workspace {
             Some(1..=255) => Err(Refusal::Input(
                 "projectDoesNotBuild",
                 format!(
-                    "the Lean project {} does not build ({}: {}; exit {}): {}.{} What the build printed:\n{}",
+                    "the Lean project {} does not build ({}: {}; exit {}): {}.{}{} What the build printed:\n{}",
                     shown(&self.typed),
                     phase,
                     command,
                     status.map(|c| c.to_string()).unwrap_or_else(|| "none".into()),
                     self.nothing,
+                    if speaks_of_memory(&said) { MEMORY_GUESS } else { "" },
                     hint,
                     said
                 )

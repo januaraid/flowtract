@@ -37,10 +37,13 @@ Lean 4 for requirements and proofs and Rust for the command line.
 > validity of any proposition, reading or piece of code) and ordered phase E5-C2: human
 > vocabulary and a human title for every formal proposition, a quality check of the
 > readings, and the product viewer with the purpose tree, verification results,
-> counterexamples, premises and saved results. E5-C2 is in progress; **nothing of it is
-> approved**.
-> The implementer's work on E5-C2 (state `cf9c14d`; final checks, publication and the
-> completion report pending) is summarised under [Current status](#current-status).
+> counterexamples, premises and saved results. The implementer's work on it ended at
+> `0a9373e` and is summarised under [Current status](#current-status). On 2026-12-19 the
+> owner, after reviewing the screens, decided on the open items and ordered phase E5-C3
+> (in progress): a re-evaluation of every condition against its propositions, normal
+> execution as a requirement Flowtract adds to every specification, a simpler overview
+> page, and the remaining questions of the distribution. These are decisions on policy;
+> **nothing that was written in E5-C2 or E5-C3 is approved as to its validity**.
 
 ## The problem
 
@@ -115,9 +118,11 @@ a release was actually tried on is on its release page.
   (Windows; 476 MB unpacked), 256 MB (Linux; 987 MB unpacked: there all four Lean
   programs contain the Lean library) and 225 MB (macOS; 828 MB unpacked). The release
   page states the sizes.
-- **Git**, and **Lean** through its toolchain manager
-  [elan](https://github.com/leanprover/elan). A Lean project names its toolchain in the
-  file `lean-toolchain`, and elan downloads it when it is first used (about 3 GB).
+- **Git**.
+- **Lean**, through its toolchain manager [elan](https://github.com/leanprover/elan)
+  (about 3 GB on disk). Flowtract uses the toolchain for checking proofs and takes its
+  shared libraries from it, so every operation needs it, `read` too. It is installed once, in the
+  steps below; after that Flowtract finds it by itself and nothing has to be set.
 - Dataform or dbt only to compile a pipeline of your own; the sample comes with compiled
   artifacts.
 
@@ -128,8 +133,29 @@ that project requires — among them the Flowtract Lean package, from this repos
 
 ### Install
 
-Nothing is installed outside the directory you unpack; removing it removes Flowtract.
-Replace `v0.1.0-dev.N` and `0.1.0-dev.N` by the release you chose.
+**1. Lean**, if you do not have it yet. Install elan as its
+[README](https://github.com/leanprover/elan#installation) says — Windows (PowerShell):
+
+```powershell
+curl.exe -O --location https://elan.lean-lang.org/elan-init.ps1
+powershell -ExecutionPolicy Bypass -f elan-init.ps1
+```
+
+Linux and macOS:
+
+```sh
+curl https://elan.lean-lang.org/elan-init.sh -sSf | sh
+```
+
+Then, in a new terminal, install the toolchain of the release (the file `VERSION` of the
+archive names it):
+
+```sh
+elan toolchain install leanprover/lean4:v4.36.0
+```
+
+**2. Flowtract.** Nothing is installed outside the directory you unpack; removing it removes
+Flowtract. Replace `v0.1.0-dev.N` and `0.1.0-dev.N` by the release you chose.
 
 Windows (PowerShell):
 
@@ -186,7 +212,6 @@ git config --global core.longpaths true   # Windows only, once; see "Things to k
 cd "$name\examples\shop\dataform\flowtract"
 lake update      # fetches the Flowtract Lean package of the release; writes lake-manifest.json
 lake build       # compiles what the sample uses of it
-$env:Path = "$(lean --print-prefix)\bin;$env:Path"    # Windows only, required (see below)
 cd ..\..
 flowtract verify --framework dataform --dialect googlesql --engine bigquery `
   --project dataform\flowtract --compiled artifacts\dataform\compile.json `
@@ -248,11 +273,8 @@ Things to know:
   published archive of `v0.1.0-dev.1` was first tried on a Windows machine; the
   `README.txt` inside that archive and the README at that tag do not say it. With the
   setting, the steps above ended with exit code 0 on that machine (one run).
-- **Windows: the `bin` directory of the Lean toolchain must be on the search path** —
-  the output of `lean --print-prefix`, run in the Lean project, followed by `\bin`. Two
-  of the programs use the Lean DLLs of the toolchain, and the directory of elan's
-  launchers is not enough; without it `flowtract` ends with exit code 5 and a message
-  that says what to do. On Linux the programs contain the Lean libraries.
+- `read` connects to nothing and fetches nothing: without the Lean toolchain it ends with
+  exit code 5 and prints the one command that installs it.
 - `verify` builds the Lean project into a directory `.flowtract` inside it (keep it out
   of Git) and leaves the project's own `.lake/build` alone. `translate` builds the
   modules that declare the schemas in the same way, in the same directory; neither
@@ -294,13 +316,8 @@ What you need:
 
 - **Lean**, through [elan](https://github.com/leanprover/elan); the toolchain is pinned
   in `formal/lean-toolchain` and fetched by elan at the first build. `lean` and `lake`
-  must be on `PATH` when the verification commands run. On Windows the toolchain's own
-  `bin` directory — the output of `lean --print-prefix` followed by `\bin` — must be on
-  `PATH` as well (elan's launcher directory alone is not enough: the verifier does not
-  find the Lean DLLs, and `flowtract` ends with exit code 5 and a message that says
-  what to do). On Linux, if an executable does
-  not find the Lean shared library, put `$(lean --print-prefix)/lib/lean` on
-  `LD_LIBRARY_PATH`; on macOS no library path was needed in the one trial made.
+  must be on `PATH` when the verification commands run; the shared libraries of the
+  toolchain are found by Flowtract itself.
 - **Rust**, through rustup (pinned in `rust-toolchain.toml`).
 - **Python 3.10 or later**, only for the check scripts of this repository (the scripts
   that need it stop with a message on an older Python; the Python that came with the
@@ -838,8 +855,9 @@ Available now:
   replaces compiled files while it is built or starts a program that keeps swapping
   one) end with a code other than 0 in `scripts/check_verify.py`.
 - **Phase E5-C2** (ordered by the owner on 2026-12-18, after the owner reviewed the
-  completion report and the prototype of E5-C1; in progress; **nothing of it is
-  approved**). Its focus: the owner found the readings of E5-C1 understandable where
+  completion report and the prototype of E5-C1; the implementer's work ended at
+  `0a9373e`; on 2026-12-19 the owner decided on its open items, which approves none of
+  what was written). Its focus: the owner found the readings of E5-C1 understandable where
   human vocabulary existed and hard to follow where Lean names remained, so E5-C2 gives
   every formal proposition a human title and human vocabulary, adds a mechanical
   quality check of the readings (independent of `verify`: missing vocabulary never
@@ -851,8 +869,8 @@ Available now:
   plan: docs/completion-plan.md §5.7).
   What was built, as recorded at `cf9c14d` (the implementer's record; nothing is
   approved; the account is docs/completion-plan.md §3.22 to §3.25, the reviews
-  docs/formal-review.md R35 to R53, the open owner items C2-1 to C2-18 in chapter 6 of
-  the plan): a soundness theorem for the check of a displayed reading (`check_sound`,
+  docs/formal-review.md R35 to R53, the owner items C2-1 to C2-18 with their decisions in
+  chapter 6 of the plan): a soundness theorem for the check of a displayed reading (`check_sound`,
   `readback_sound`: when the check succeeds, the structure read back from the displayed
   text corresponds to the original proposition; docs/readback-design.md chapter 14; the
   generator itself is not proved, and that the Japanese means the right thing is not
@@ -864,8 +882,13 @@ Available now:
   verifier interprets; the descriptions of all 33 requirements migrated to their
   structured roles; the states of proof aggregated in Lean; and the product viewer
   (below, [The requirement catalog](#the-requirement-catalog)). Nineteen independent
-  reviews were made; no review is called passed. The final
-  checks on the three supported systems and in real browsers are not yet recorded.
+  reviews were made; no review is called passed. The final checks on the three
+  supported systems and in a browser are recorded in §3.25 of the plan.
+- **Phase E5-C3** (ordered by the owner on 2026-12-19; in progress; nothing of it is
+  approved): its scope and completion conditions are docs/completion-plan.md §5.8.
+  Until its work is merged, this file describes the state before it. The principles by
+  which Flowtract is developed become a project of their own in the catalog, apart from
+  the requirements of the product. No new binary is published in this phase.
 - **Phase E5-C1** (ordered by the owner on 2026-12-17; implemented by AI; on 2026-12-18
   the owner approved its basic design and work — **not the validity of what was
   written**; the final state of the implementer's work is `bddecfe`, and the
@@ -873,7 +896,7 @@ Available now:
   What follows is the record at `c1ea670`, written before the owner's review. The state described is commit `c1ea670`; the account
   is docs/completion-plan.md §3.19 to §3.21, the reviews docs/formal-review.md (R24 to
   R34; a review is neither a mathematical guarantee nor an approval), the open owner
-  items its chapter 6 (C1-1 to C1-9). E5-C2 and later phases are not started.
+  items its chapter 6 (C1-1 to C1-9). At that commit E5-C2 was not started.
   - *REQUIRED columns.* That a column of a declared input table with the mode REQUIRED
     holds no NULL is now a premise of every proof goal, added by Flowtract (the author
     writes nothing twice), and the data of a counterexample must satisfy the same
@@ -1055,11 +1078,7 @@ Available now:
 
 Not implemented:
 
-- Verification results in the viewer: only a design and prototypes exist (phases E5-B
-  and E5-C1, above); `flowtract docs --results` takes saved results into the catalog
-  data, but the page shows no verification result (phase E5-C2, planned only). The
-  work interface for external AI
-  beyond the minimum (`describe`, the tasks of `instruct` other than `prove`; E6). A
+- The work interface for external AI beyond the minimum (`describe`, the tasks of `instruct` other than `prove`; E6). A
   search for counterexamples (not planned: candidates are written outside Flowtract).
 - Verification, and translation, of incremental tables and of SQL outside the small
   fragment.
@@ -1237,8 +1256,9 @@ of effort was measured. The implementer's work on E4.5, E5-A and E5-B (state
 approved as to its validity, and the work stopped there for the owner's review of the prototype
 screens. Phase E5-C1 followed (owner decision 2026-12-17); on 2026-12-18 the owner
 approved its basic design and work, not the validity of what was written, and ordered
-E5-C2, which is in progress (nothing of it is approved); E6 and the later phases have
-not been started.
+E5-C2; on 2026-12-19 the owner decided on the open items of E5-C2 and ordered E5-C3,
+which is in progress (nothing of either is approved as to its validity); E6 and the
+later phases have not been started.
 
 ### Commands in the command-line contract
 
@@ -1480,7 +1500,7 @@ tables: one constant of type `List Flowtract.Schema.Table`, named by the key `sc
 of the section `[catalog]` of its `flowtract.toml`, in a project that has been built
 with `lake build`. Lean is the source of truth of these schemas; Flowtract reads no real
 table. A declaration can be generated from the output of `bq show --format=json` with
-`flowtract-translate --import-bq-schema <Constant>` (a deterministic conversion that
+`flowtract import-bq-schema <Constant>` (a deterministic conversion that
 connects to nothing; you or your AI run `bq`). With dbt the three compile results are
 given as for `read`. `--format` is `json` (default; format name
 `flowtract-translate-output/2`) or `lean` (the model as the source of a Lean module);
@@ -1977,9 +1997,7 @@ whole job on Windows x86_64, about 117 on Linux x86_64 and about 131 on macOS ar
 Open `out/page/flowtract-catalog.html` in a browser. To compare with an earlier
 revision, check that revision out into another directory, build its `formal/` the same
 way, and add `--baseline <that directory>/formal --baseline-revision <its commit>` in
-step 3. On Linux the generator may need
-`LD_LIBRARY_PATH="$(lean --print-prefix)/lib/lean"`; on Windows add
-`$(lean --print-prefix)/bin` to `PATH`.
+step 3.
 
 The product command for any Lean project is
 `flowtract docs --requirements <dir> --out <dir> [--baseline <dir>] [--overwrite yes]`.
@@ -1994,8 +2012,7 @@ translate --translator <flowtract-translate> --generator <flowtract-model>
 embedded one); `flowtract verify`, `check` and `instruct` expect `flowtract-verify` and
 `flowtract-model` beside the executable and the Lean toolchain (`lake`, `lean`) on
 `PATH`, and `flowtract-dev verify --verifier <flowtract-verify> --generator
-<flowtract-model> [--analyzer-bundle <dir>] ...` names them. The Lean executables need the shared library of the Lean toolchain on the
-library path of the caller (see above). `docs` and `translate` start the generator on
+<flowtract-model> [--analyzer-bundle <dir>] ...` names them. `docs` and `translate` start the generator on
 the project's compiled Lean modules without a sandbox (see
 [Trust boundary](#trust-boundary-of-running-flowtract)).
 
@@ -2100,7 +2117,7 @@ dataform-project/
 | `scripts/check_counterexample.py` | Checks the checking of counterexamples by `flowtract verify` on `testdata/shop`: confirmed counterexamples and candidates that must not be confirmed (what no proof covers). |
 | `scripts/check_verify_mathlib.py` | Checks `flowtract verify` on the example project that uses Mathlib (`testdata/shop/mathlib-example`); needs Mathlib fetched beforehand. |
 | `docs/verify-guide.md`, `docs/translate-guide.md` | User guides of the verification commands and of `translate` (Japanese). |
-| `docs/` | Requirements (`requirements.md`), the current plan (`completion-plan.md`), design notes, the feedback guide (`feedback-guide.md`) and approval records, mostly in Japanese. Earlier records are in the Git history. |
+| `docs/` | Requirements (`requirements.md`), the current plan (`completion-plan.md`), design notes, how the present product does it (`implementation-notes.md`, English), the feedback guide (`feedback-guide.md`) and approval records, mostly in Japanese. Earlier records are in the Git history. |
 | `.github/ISSUE_TEMPLATE/` | Issue templates: bug report, feature request, usability feedback. |
 | `.github/workflows/catalog.yml` | Builds, checks and delivers the catalog page; also builds the artifact reader and runs `scripts/check_read.py`. |
 | `.github/workflows/analyzer.yml` | Provides the analyzer module (restored from the cache, or built from its pins when an input of the build changed), compares its hash with the committed one, and runs its self-test on Linux x86_64, Windows x86_64 and macOS arm64. Runs by hand and on a change under `analyzer/` other than documents. Publishes nothing. |
@@ -2139,9 +2156,8 @@ RE2 and others) and the IANA time zone database — and the WebAssembly runtime 
 with its dependencies. The lists are `analyzer/THIRD-PARTY-NOTICES.md` (with the licence
 texts in `analyzer/LICENSES/`) and `crates/flowtract-analyzer/THIRD-PARTY.md` (generated
 from the Rust dependency graph); two of the patches applied to the GoogleSQL build are
-copied from redivis/googlesql-wasm (MIT). The Lean programs of a release contain what
-the Lean toolchain links into an executable (the Lean runtime and library, GMP, libuv
-and others). A release archive carries `THIRD-PARTY-NOTICES.md`
+copied from redivis/googlesql-wasm (MIT). The Lean programs of a release use the shared
+libraries of the installed Lean toolchain; the archive contains neither them nor GMP. A release archive carries `THIRD-PARTY-NOTICES.md`
 (`distribution/THIRD-PARTY-NOTICES.md`), which says which executable contains what and
 lists what is not settled, and the licence texts in `licenses/`.
 The module is Flowtract's own build: Google neither provides it nor guarantees its

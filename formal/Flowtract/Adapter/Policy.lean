@@ -349,4 +349,39 @@ def Reading.config (r : Reading) : ExecConfig :=
   if r.warehouse = "bigquery" then ⟨false, supportedDialect, supportedEngine⟩
   else ⟨false, "", r.warehouse⟩
 
+/-- 意味: 入れ子の値 `v` に、キーの表 `table` に照らして受け付けられないものがあること。オブジェクトで
+ないか、表に無いキーを持つか、意味を定めていない機能のキーが既定値以外の値を持つ。
+
+例: 表に無いキー `region` を持つ `target`。 -/
+def Unaccepted (table : List Field) (v : Json) : Prop :=
+  v.isObj = false ∨ ∃ k x, (k, x) ∈ v.fields ∧ (findField table k = none ∨
+    ∃ f defaults, findField table k = some f ∧ f.cls = .feature defaults ∧
+      defaults.any x.same = false)
+
+/-- 題名: 入れ子の値に、オブジェクトでない・知らないキー・使われている機能のどれかがあれば、分類は必ず理由を挙げる
+
+補助定理: 入れ子の値に受け付けられないもの（`Unaccepted`）があれば、その分類は空でない。
+
+変数:
+* `table` — 入れ子のオブジェクトのキーの表。例: Dataform の `target` のキーの表
+* `loc` — 報告に書く場所の名前。例: `target`
+* `v` — 入れ子の値。例: `{"database": …, "region": "eu"}` -/
+theorem classifyObject_unaccepted (table : List Field) (loc : String) (v : Json)
+    (h : Unaccepted table v) : classifyObject table loc v ≠ [] := by
+  intro hnil
+  unfold classifyObject at hnil
+  cases ho : v.isObj with
+  | false => simp [ho] at hnil
+  | true =>
+    simp only [ho, ↓reduceIte] at hnil
+    rcases h with h | ⟨k, x, hkx, h⟩
+    · rw [ho] at h; cases h
+    · obtain ⟨f, hf, hd⟩ := classify_nil _ _ _ hnil k x hkx
+      rcases h with h | ⟨f', ds, hf', hc, hany⟩
+      · rw [hf] at h; cases h
+      · rw [hf] at hf'
+        cases hf'
+        rw [hd ds hc] at hany
+        cases hany
+
 end Flowtract.Adapter

@@ -115,7 +115,9 @@ def systemItems (group : String) (s : Spec.System) : List IndexItem :=
 def systemTarget (s : Spec.System) : TargetInfo :=
   { name := s.target, title := s.title, about := s.purpose, description := s.description }
 
-/-- **カタログは、検証の要件体系のどの条件も落とさない。** 要件ごとに、条件が同じ順で並び、条件の文、
+/-- 題名: 要件体系から作る索引は、要件体系の要件と条件を、書かれた順に、文・命題・説明とともに過不足なく持つ
+
+**カタログは、検証の要件体系のどの条件も落とさない。** 要件ごとに、条件が同じ順で並び、条件の文、
 挙げた文の定数の名前、説明がそのまま入る。形式命題の無い条件は、文の無い条件として残る。
 
 変数:
@@ -128,5 +130,63 @@ theorem systemItems_conditions (group : String) (s : Spec.System) :
         (s.target, r.id, r.conditions.map fun c =>
           (c.text, c.propositions.map (·.statement.toString), c.description.sections))) := by
   simp [systemItems, conditionPart, Function.comp_def]
+
+/-- 題名: 命題の種類（事後条件・成功）は、カタログに示す語で見分けられる -/
+theorem kindWord_injective : ∀ k l : ObligationKind, kindWord k = kindWord l → k = l := by
+  intro k l; cases k <;> cases l <;> decide
+
+/-- What the catalog holds of a proposition of a requirement system. -/
+def propositionInfo (p : Spec.Proposition) : PropositionInfo :=
+  ⟨p.id, kindWord p.kind, p.statement.toString, p.assumptions.map (·.toString)⟩
+
+/-- 意味: 要件のページの注記のうち、要件体系の全体に置いた共通の前提の名前。 -/
+def shownCommonAssumptions (g : GeneralItem) : List String :=
+  (g.notes.filter (·.1 == commonAssumptionsNote)).flatMap (·.2)
+
+/-- 題名: 要件体系のどの要件のページも、その条件・命題・命題ごとの前提・共通の前提を、書かれた順に過不足なく持つ
+
+**要件体系の要件は、命題と前提つきで、過不足なく表示モデルに入る。** ページは、条件ごとに、その文、説明、
+形式命題（識別子、種類、文の定数の名前、その命題だけに置く前提の名前）を、書かれた順に、ちょうどそれだけ
+持つ。共通の前提も、書かれた順に、ちょうどそれだけが載る。形式命題の無い条件は、命題の無い条件として残る。
+
+変数:
+* `limit` — 依存をたどる歩数の上限。例: 10000
+* `x` — 抽出結果。例: `mart.valid_orders` の要件体系を持つプロジェクトの抽出結果
+* `b` — 比較の相手として指定された 2 つ目の抽出結果（指定が無ければ「無し」）。例: 以前の時点の抽出結果
+* `group` — 索引の名前。例: `requirements`
+* `s` — 要件体系。例: `mart.valid_orders` の要件体系
+* `r` — その要件。例: `R-01`
+* `j` — 要件体系から作った索引の項目。例: `R-01` の項目
+* `g` — その要件のページ。例: `R-01` のページ
+* `p` — ページの条件。例: 「金額は正である」
+* `c` — 要件体系の条件。例: 「金額は正である」 -/
+theorem system_shown (limit : Nat) (x : Extraction) (b : Option Extraction) (group : String)
+    (s : Spec.System) (hs : ∀ j ∈ systemItems group s, j ∈ x.index)
+    (r : Spec.Requirement) (hr : r ∈ s.requirements) :
+    ∃ g ∈ (display limit x b).catalog.general,
+      g.item.target = s.target ∧ g.item.id = r.id ∧ g.item.title = r.title ∧
+      g.item.parts.map (fun p => (p.title, p.description, p.propositions)) =
+        r.conditions.map (fun c =>
+          (c.text, c.description.sections, c.propositions.map propositionInfo)) ∧
+      shownCommonAssumptions g.item = s.commonAssumptions.map (·.toString) := by
+  obtain ⟨j, hj, ht, hid, hti, hp, hn⟩ : ∃ j ∈ systemItems group s,
+      j.target = s.target ∧ j.id = r.id ∧ j.title = r.title ∧
+      j.parts.map (fun p => (p.title, p.description, p.propositions)) =
+        r.conditions.map (fun c =>
+          (c.text, c.description.sections, c.propositions.map propositionInfo)) ∧
+      (j.notes.filter (·.1 == commonAssumptionsNote)).flatMap (·.2) =
+        s.commonAssumptions.map (·.toString) := by
+    refine ⟨_, List.mem_map.2 ⟨r, hr, rfl⟩, rfl, rfl, rfl, ?_, ?_⟩
+    · simp [conditionPart, propositionInfo, Function.comp_def]
+    · have hne : (assumptionsNote == commonAssumptionsNote) = false := by decide
+      simp only [List.filter_append, List.flatMap_append]
+      split <;> rename_i h1 <;> split <;> simp_all
+  obtain ⟨g, hg, hitem, _⟩ := display_general limit x b j (hs j hj)
+  refine ⟨g, hg, ?_, ?_, ?_, ?_, ?_⟩ <;> rw [hitem]
+  · exact ht
+  · exact hid
+  · exact hti
+  · rw [← hp]; simp [generalOf, Function.comp_def]
+  · exact hn
 
 end Flowtract.Describe.Check

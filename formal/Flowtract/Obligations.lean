@@ -97,7 +97,7 @@ Run directly, without an obligation:
   axioms, computing digests — is no definition of this specification and is a trust
   boundary (`Verify.Run`, `TrustBoundary`);
 * the display model of the requirement catalog — `Catalog.ofTm`, `Catalog.statementView`,
-  `Catalog.catalog`, `Catalog.diff`, `Reach.reach`, `Review.canonicalOf`,
+  `Catalog.catalog`, `Catalog.diff`, `Catalog.requirementDelta`, `Reach.reach`,
   `Catalog.display`, `Table.agrees`;
 * the scope of the semantics digest — `SemanticsDigest.closure` (the hash of the closure
   and the reading of the environment are outside the specification; `TrustBoundary`).

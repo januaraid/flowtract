@@ -24,10 +24,6 @@ What is in this directory
   THIRD-PARTY-NOTICES.md   the third-party software in the executables
   licenses/                the licence texts of that software
 
-flowtract-read, flowtract-translate, flowtract-model and flowtract-verify use the GNU MP library
-(GMP), which is covered by the GNU Lesser General Public License, version 3 or later: see "GMP"
-in THIRD-PARTY-NOTICES.md, licenses/lean/LGPL-3.0.txt and licenses/lean/GPL-3.0.txt.
-
 Keep the directory together: `flowtract` finds the other programs in its own directory and
 `flowtract-model` finds lib/lean beside bin/. Nothing is installed anywhere else, no
 administrator rights are needed, and removing the directory removes Flowtract.
@@ -41,6 +37,10 @@ What you need besides this directory
     The toolchain this build works with is @TOOLCHAIN@ ; a Lean project selects it in
     its file `lean-toolchain`, and elan downloads it the first time it is used (about 3 GB
     on disk). `flowtract verify` refuses a project that selects another toolchain.
+    The programs of Flowtract use the shared libraries of this toolchain. `flowtract` finds them
+    itself, whether the toolchain was installed by elan or its `lean` is on the search path:
+    there is nothing to set. If elan has not downloaded the toolchain yet, `verify`, `check`,
+    `instruct` and `translate` have elan do it; `read` downloads nothing and says which command does.
   * To compile a pipeline of your own: Dataform or dbt. The sample comes with compiled artifacts.
 
 Not needed: Rust, a C or C++ compiler, Bazel, a WebAssembly toolchain, Docker, WSL, Python.
@@ -63,17 +63,6 @@ Linux and macOS (bash, zsh), for the current session:
 
 To keep it, add the same directory to the search path of your user account (Windows: "Edit
 environment variables for your account"; Linux and macOS: the start-up file of your shell).
-
-Windows only, and required: two of the programs are linked against the shared libraries of the
-Lean toolchain, so the toolchain's own `bin` directory must be on the search path too (the
-directory of elan's launchers is not enough). In the directory of the Lean project you verify:
-
-    $env:Path = "$(lean --print-prefix)\bin;$env:Path"
-
-Without it `flowtract` ends with exit code 5 and a message that says this. On Linux the
-programs contain the Lean libraries and need no library path. On macOS none was needed in the
-trials made; if a program does not find a Lean library there, put the directory
-"$(lean --print-prefix)/lib/lean" on DYLD_LIBRARY_PATH for that command.
 
 
 First run: verify the sample
@@ -109,7 +98,6 @@ Windows (PowerShell):
     lake update        # fetches the Flowtract Lean package at @TAG@, writes lake-manifest.json
     lake build         # compiles what the sample uses of it (under a minute; elan may first
                        # download the Lean toolchain, which takes longer)
-    $env:Path = "$(lean --print-prefix)\bin;$env:Path"
     cd ..\..
     flowtract verify --framework dataform --dialect googlesql --engine bigquery `
       --project dataform\flowtract --compiled artifacts\dataform\compile.json `

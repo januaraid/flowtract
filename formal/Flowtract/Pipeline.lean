@@ -2192,6 +2192,65 @@ theorem expectedTables_available_iff (g : Registry) (names : String → Option (
           · simpa using hc
           · simp [hc] at hd
 
+/-- 題名: 期待するテーブルの一覧は、依存の順に並んだ増分更新のノードを、ちょうど 1 回ずつ残らず挙げる
+
+**提供された期待するテーブルの一覧の名前の並びは、閉包のノードのうち増分更新のものの名前の並びと
+同じである。** 挙がらない増分更新のノードは無い。
+
+変数:
+* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `names` — ノードの名前から、作成のクエリの出力の列の名前を与える対応。例: SQL の解析の結果
+* `nodes` — 依存の順に並んだノードの一覧。例: `stg.orders`、`mart.orders_current`
+* `cat` — 入力テーブルの列の型の表。例: コンパイル成果物のカタログ
+* `es` — 提供された一覧。例: `mart.orders_current` の 1 件 -/
+theorem expectedTables_complete (g : Registry) (names : String → Option (List String)) :
+    ∀ (nodes : List (String × NodeProgram Query)) (cat : Catalog) (es : List ExpectedTable),
+      expectedTables g names cat nodes = some es →
+      es.map (·.table) = (nodes.filter fun x => x.2.incremental.isSome).map (·.1)
+  | [], cat, es, h => by
+    simp only [expectedTables, Option.some.injEq] at h
+    subst h
+    rfl
+  | (n, P) :: rest, cat, es, h => by
+    unfold expectedTables at h
+    split at h
+    · rename_i os _
+      cases hr : expectedTables g names (cat.set n os) rest with
+      | none => simp [hr] at h
+      | some es' =>
+        simp only [hr, Option.map_some, Option.some.injEq] at h
+        subst h
+        have ih := expectedTables_complete g names rest _ es' hr
+        by_cases hi : P.incremental.isSome <;> simp [hi, ih, expectedTable]
+    · cases h
+
+/-- 題名: 型の付く増分更新のノードでは、増分クエリと全件更新のクエリの出力の列の型は、数も順序も、作成のクエリのものと同じである
+
+**ノードの型付けが成功したなら、増分クエリの出力の列の型の並びも、別に持つ全件更新のクエリの出力の
+列の型の並びも、作成のクエリの出力の列の型の並びとちょうど同じである。** 既にあるテーブルに期待する
+列の型の並びは、この並びである（`expectedTables_derived`）。
+
+述べていないこと: 列の名前。形式モデルのクエリは、出力の列の名前を持たない。
+
+変数:
+* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `cat` — その時点で使えるテーブルの列の型の表。例: 入力テーブルと前のノードの出力の列
+* `n` — ノードの名前。例: `mart.orders_current`
+* `P` — ノードの定義。例: 作成のクエリと増分の宣言
+* `os` — 作成のクエリの出力の列の型の並び。例: INT64 の 2 列
+* `inc` — 増分実行のための宣言。例: 増分クエリと方式「追加」
+* `r` — 別に持つ全件更新のクエリ。例: 全件更新の指定つきで描画した SELECT -/
+theorem typeNode_same_columns (g : Registry) (cat : Catalog) (n : String)
+    (P : NodeProgram Query) (os : Schema) (h : typeNode g cat n P = .ok os)
+    (inc : Incremental Query) (hi : P.incremental = some inc) :
+    typeQ g cat P.create = some os ∧ typeQ g (cat.set n os) inc.query = some os ∧
+      ∀ r, inc.refresh = some r → typeQ g cat r = some os := by
+  obtain ⟨hc, hinc⟩ := (typeNode_ok_iff g cat n P os).1 h
+  obtain ⟨h1, h2⟩ := hinc inc hi
+  simp only [incrementalTyped, Bool.and_eq_true, beq_iff_eq] at h1
+  refine ⟨hc, h1.1, fun r hr => ?_⟩
+  simpa [refreshTyped, hr] using h2
+
 /-- 題名: 導出した既存のテーブルの期待するスキーマは、どれも、増分更新のノードの、作成のクエリの出力の型から導いたテーブルの型である
 
 **提供された期待するテーブルの一覧に挙がるのは、閉包の増分更新のノードだけであり、その列の型の
@@ -3191,6 +3250,92 @@ theorem exactView_read (env : Env) (hg : env.reg.Consistent) :
     · simp only [hread, ↓reduceIte] at h
       rw [withViews_unread _ _ _ v qv earlier a hread]
       exact exactView_read env hg earlier a cat os h db hc
+
+/-- 意味: テーブルと論理ビューの閉包の全体が、失敗しない範囲にあること。テーブルのノードは全件置換で、
+その作成のクエリを、それまでに定義されたビューを通して読んだものが失敗しない範囲（`exactOut`）にある。
+ビューのクエリも、それより前のビューを通して読んだものがその範囲にある。`cat` は、その時点でデータを
+持つテーブルの列の型、`views` は、それまでに定義されたビュー。
+
+例: ビュー `stg.open`（絞り込みだけ）と、それを読むテーブル `mart.sales`（列の選択だけ）の閉包。 -/
+def exactClosure (g : Registry) :
+    Catalog → List (String × Query) → List (String × ClosureNode Query) → Bool
+  | _, _, [] => true
+  | cat, views, (n, .table P) :: rest =>
+    P.incremental.isNone &&
+      match exactOut g cat views P.create with
+      | some os => exactClosure g (cat.set n os) views rest
+      | none => false
+  | cat, views, (n, .view q) :: rest =>
+    (exactOut g cat views q).isSome && exactClosure g cat ((n, q) :: views) rest
+
+/-- 題名: 登録簿が整合しているとき、失敗し得ないクエリだけからなるテーブルと論理ビューの閉包は、カタログに適合するどの入力でも必ず成功し、結果は行の順を除いて 1 つに決まる
+
+**関数の登録簿が整合していて、閉包の全体が失敗しない範囲にある（`exactClosure`）とき、カタログに
+適合するどの入力でも、閉包の実行には成功する結果がある。その入力と、行の並び順だけが違う入力に対する
+どの 2 つの実行も、ともに成功し、実行の後のデータベースは行の並び順だけが違う。** テーブルと論理
+ビューを区別した閉包の意味（`RunClosure`）についての定理であり、テーブルがビューを読む閉包も含む。
+
+変数:
+* `env` — 実行環境（関数レジストリは整合している）。例: 中核の関数のレジストリ
+* `nodes` — 依存の順に並んだ閉包のノード。例: ビュー `stg.open`、テーブル `mart.sales`
+* `cat` — その時点でデータを持つテーブルの列の型。例: `raw.orders` の 4 列
+* `views` — それまでに定義されたビュー。例: 無し
+* `db`、`db'` — 入力のデータベースと、行の並び順だけが違うデータベース
+* `o`、`o'` — それぞれの実行の結果。例: 成功 -/
+theorem exactClosure_run_det (env : Env) (hg : env.reg.Consistent) :
+    ∀ (nodes : List (String × ClosureNode Query)) (cat : Catalog) (views : List (String × Query)),
+    exactClosure env.reg cat views nodes = true → ∀ db, Conforms cat db →
+    (∃ d, RunClosure (srcSem env) queryReads queryUnfiltered views nodes db (.success d)) ∧
+    ∀ db' o o', DbEq db db' →
+      RunClosure (srcSem env) queryReads queryUnfiltered views nodes db o →
+      RunClosure (srcSem env) queryReads queryUnfiltered views nodes db' o' →
+      ∃ d d', o = .success d ∧ o' = .success d' ∧ DbEq d d'
+  | [], cat, views, _, db, _ => by
+    refine ⟨⟨db, .nil views db⟩, fun db' o o' he h1 h2 => ?_⟩
+    cases h1
+    cases h2
+    exact ⟨_, _, rfl, rfl, he⟩
+  | (n, .view q) :: rest, cat, views, h, db, hc => by
+    simp only [exactClosure, Bool.and_eq_true] at h
+    obtain ⟨⟨d, hd⟩, hdet⟩ := exactClosure_run_det env hg rest cat _ h.2 db hc
+    refine ⟨⟨d, .view hd⟩, fun db' o o' he h1 h2 => ?_⟩
+    cases h1 with
+    | view h1 =>
+      cases h2 with
+      | view h2 => exact hdet db' o o' he h1 h2
+  | (n, .table P) :: rest, cat, views, h, db, hc => by
+    simp only [exactClosure, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+    obtain ⟨hinc, h⟩ := h
+    cases ho : exactOut env.reg cat views P.create with
+    | none => simp [ho] at h
+    | some os =>
+      simp only [ho] at h
+      obtain ⟨⟨t, ht⟩, hall, hperm⟩ := exactView_read env hg views P.create cat os ho db hc
+      have hnode : ∀ d o, nodeSem (withViews (srcSem env) queryReads queryUnfiltered views) n P d o ↔
+          withViews (srcSem env) queryReads queryUnfiltered views P.create d o := by
+        intro d o
+        simp [nodeSem, hinc]
+      obtain ⟨_, he0, hs⟩ := hall _ ht
+      cases he0
+      have key := fun (u : Table) (hu : ∀ r ∈ u, Row.HasSchema r os) =>
+        exactClosure_run_det env hg rest (cat.set n os) views h (setTable db n u)
+          (conforms_set n hc hu)
+      obtain ⟨d, hd⟩ := (key t hs).1
+      refine ⟨⟨d, .table ((hnode _ _).2 ht) hd⟩, fun db' o o' he h1 h2 => ?_⟩
+      have hall' := (exactView_read env hg views P.create cat os ho db'
+        (conforms_of_dbEq hc he)).2.1
+      cases h1 with
+      | table hs1 hr1 =>
+        obtain ⟨_, e1, hs1'⟩ := hall _ ((hnode _ _).1 hs1)
+        cases e1
+        cases h2 with
+        | table hs2 hr2 =>
+          have hp := hperm db' _ _ he ((hnode _ _).1 hs1) ((hnode _ _).1 hs2)
+          exact (key _ hs1').2 _ o o' (dbEq_set n he hp) hr1 hr2
+        | tableFail hf => obtain ⟨_, e, _⟩ := hall' _ ((hnode _ _).1 hf); cases e
+        | tableDiverge hf => obtain ⟨_, e, _⟩ := hall' _ ((hnode _ _).1 hf); cases e
+      | tableFail hf => obtain ⟨_, e, _⟩ := hall _ ((hnode _ _).1 hf); cases e
+      | tableDiverge hf => obtain ⟨_, e, _⟩ := hall _ ((hnode _ _).1 hf); cases e
 
 /-- 意味: 閉包の中で、クエリが失敗しうる（失敗しない範囲 `exactOut` に無い）最初の論理ビューの
 名前。無ければ「なし」。`typed` は閉包の全体を型付けした後のカタログ（テーブルのノードの出力の列の

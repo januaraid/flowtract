@@ -1126,6 +1126,25 @@ theorem find_by_name (l : List RawNode) (hu : (l.map (·.name)).Nodup) (n : RawN
       rw [List.find?_cons, hb]
       exact ih hu.2 hn'
 
+/-- 題名: 依存閉包のノードが対応範囲の外にある理由は、1 つ残らず、ノードの名前とともに一覧に挙がる
+
+**名前に重複の無い読み取り結果では、依存閉包にあるノードの「対応範囲の外にある理由」は、どれも、その
+ノードの名前とともに、依存閉包についての一覧に挙がる。** `read`・`translate`・`verify` が対応範囲外で
+終わるときに挙げるのは、この一覧である。
+
+変数:
+* `e` — 読み取った内容。例: `pre_operations` を持つ `mart.sales` を含む内容
+* `C` — 対象の依存閉包。例: `stg.orders`、`mart.sales`
+* `n` — 依存閉包にあるノード。例: `mart.sales`
+* `f` — そのノードが対応範囲の外にある理由の一つ。例: （`declared feature`、`preOps`） -/
+theorem closureUnsupported_complete (e : Content) (hu : e.names.Nodup) (C : List String)
+    (n : RawNode) (hn : n ∈ e.nodes) (hC : n.name ∈ C) (f : String × String)
+    (hf : f ∈ n.unsupported) : (n.name, f.1, f.2) ∈ closureUnsupported e C := by
+  unfold closureUnsupported
+  refine List.mem_flatMap.2 ⟨n.name, hC, ?_⟩
+  rw [find_by_name e.nodes hu n hn]
+  exact List.mem_map.2 ⟨f, hf, rfl⟩
+
 /-- 題名: 整合した読み取り結果では、ノードが対応している種類であるのは、そのノードに対応範囲外の理由が無いとき、かつそのときに限る
 
 **整合した読み取り結果のノードが、依存グラフで対応しているノードになるのは、読み取りの時点で

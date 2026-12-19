@@ -1,0 +1,54 @@
+import Flowtract.Catalog
+
+/-!
+# Principles.Purposes — what the principles are for
+
+The purpose, the goals (one per theme of the owner's decisions) and the means, with the
+principles each means needs (`Flowtract.Catalog.Purpose`).
+-/
+
+namespace Principles
+
+open Flowtract.Catalog
+
+def project : Flowtract.Describe.OverviewText := {
+  summary := "Flowtract を開発する人と AI が、過去のオーナーの判断を使って自分で決められることと、新しく判断を求めることを見分けるための原則。条件の内容はオーナーの決定による。文はどれも実装者が書いたもので、承認を受けていない。"
+  scope := "Flowtract 自身の設計・実装・レビュー・報告。"
+  outOfScope := "利用者のデータパイプラインと、製品そのものに求めること。それは製品の要件である。"
+  notes := "使い方と、原則の足し方は docs/development-principles.md にある。" }
+
+def purposes : List Purpose := [
+  { id := "P", kind := "purpose",
+    title := "オーナーに同じことを繰り返し尋ねずに、製品の目的に沿った開発を続けられる" },
+  { id := "A", kind := "goal", parent := "P", title := "製品の目的に役立つものだけを作り、残す" },
+  { id := "A-m1", kind := "means", parent := "A", title := "作る前に、目的への寄与と、必要とする人を示す",
+    requirements := [{ id := "A-1" }, { id := "A-2" }] },
+  { id := "B", kind := "goal", parent := "P", title := "形式仕様が、人の求めた保証を過不足なく述べている" },
+  { id := "B-m1", kind := "means", parent := "B", title := "実装からではなく、必要な保証から要件を書く",
+    requirements := [{ id := "B-1" }] },
+  { id := "B-m2", kind := "means", parent := "B", title := "条件ごとに、形式化するかどうかと、命題が届く範囲を明らかにする",
+    requirements := [{ id := "B-2" }, { id := "B-3" }] },
+  { id := "C", kind := "goal", parent := "P", title := "確かでないことがあっても、危険に見合った判断で進める" },
+  { id := "C-m1", kind := "means", parent := "C", title := "危険の大きさと費用を比べて、進めるか止めるかを決める",
+    requirements := [{ id := "C-1" }] },
+  { id := "C-m2", kind := "means", parent := "C", title := "確かめた範囲と、許可された範囲を守る",
+    requirements := [{ id := "C-2" }, { id := "C-3" }] },
+  { id := "D", kind := "goal", parent := "P", title := "読む人が、必要なことだけを読んで正しく判断できる" },
+  { id := "D-m1", kind := "means", parent := "D", title := "画面の目的から、出す情報を選ぶ",
+    requirements := [{ id := "D-1" }, { id := "D-2" }] },
+  { id := "E", kind := "goal", parent := "P", title := "要件・説明・画面・コマンドの言葉が、誤解なく伝わる" },
+  { id := "E-m1", kind := "means", parent := "E", title := "用語をそろえ、意味を落とさずに平易に書く",
+    requirements := [{ id := "E-1" }, { id := "E-2" }] },
+  { id := "F", kind := "goal", parent := "P", title := "使える範囲を保ったまま、十分に速く動く" },
+  { id := "F-m1", kind := "means", parent := "F", title := "測ってから直し、制限には理由を付ける",
+    requirements := [{ id := "F-1" }] },
+  { id := "G", kind := "goal", parent := "P", title := "判断待ち・検査待ち・問題の発生で、開発全体が止まらない" },
+  { id := "G-m1", kind := "means", parent := "G", title := "オーナーが決めることと、実装者が決めることを分ける",
+    requirements := [{ id := "G-1" }] },
+  { id := "G-m2", kind := "means", parent := "G", title := "長い検査や処理を、待ち続けず、残さずに動かす",
+    requirements := [{ id := "G-2" }] },
+  { id := "G-m3", kind := "means", parent := "G", title := "資源の不足や問題の影響を、早く見つけて小さく抑える",
+    requirements := [{ id := "G-3" }, { id := "G-4" }] }
+]
+
+end Principles

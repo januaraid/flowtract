@@ -1059,8 +1059,9 @@ def resolveTarget (g : Dependency.Graph) (name : String) : Except TargetError St
 
 /-- 題名: 対象の名前がノードに決まるのは、その名前の候補がちょうど一つのとき、かつそのときに限る
 
-A target is accepted only if the name denotes exactly one node; an ambiguous name is
-reported with all its candidates and never resolved by a rule of preference.
+A target is accepted exactly if the name has one candidate, and then it is that candidate:
+no rule of preference resolves a name. What happens to the other names is
+`resolveTarget_refused`.
 
 変数:
 * `g` — 公式のコンパイル結果から得た依存グラフ。例: `mart.sales` と `stg.orders` をノードに持つグラフ
@@ -1072,6 +1073,26 @@ theorem resolveTarget_unique (g : Dependency.Graph) (name x : String) :
   cases h : g.candidates name with
   | nil => simp
   | cons a t => cases t <;> simp
+
+/-- 題名: 候補が無い名前は「不明」として、候補が 2 つ以上ある名前は「あいまい」として、すべての候補とともに断る
+
+**A name that is not accepted is refused with what is known about it**: a name without a
+candidate as unknown, a name with several candidates as ambiguous, with all of them, in
+the order of the graph.
+
+変数:
+* `g` — 公式のコンパイル結果から得た依存グラフ。例: `mart.sales` を 2 つのプロジェクトに持つグラフ
+* `name` — コマンドで指定された対象の名前。例: `mart.sales`
+* `e` — 断る理由。例: 2 つの候補を挙げた「あいまい」 -/
+theorem resolveTarget_refused (g : Dependency.Graph) (name : String) (e : TargetError) :
+    resolveTarget g name = .error e ↔
+      (g.candidates name = [] ∧ e = .unknown name) ∨
+        (2 ≤ (g.candidates name).length ∧ e = .ambiguous name (g.candidates name)) := by
+  unfold resolveTarget
+  match h : g.candidates name with
+  | [] => simp [eq_comm]
+  | [x] => simp
+  | a :: b :: t => simp [eq_comm]
 
 /-! ## The three axes: framework, SQL dialect, execution engine
 
@@ -1524,6 +1545,108 @@ theorem exit_five_iff (o : Outcome) :
   | verified r => simp [Outcome.exitClass, r.exitClass_failure_iff]
   | checked n => cases n <;> simp [Outcome.exitClass]
   | delivered => simp [Outcome.exitClass]
+
+/-! ## The end of a build of the project -/
+
+/-- What the shell knows about a build of the Lean project that has ended: the exit status
+of the build tool, and the resource limit the shell saw reached during the build — because
+it stopped the build itself, or because the operating system says that a program of the
+build had used as much memory as the limit allows. Which limits can be seen differs by
+operating system; the rule (`buildOutcome`) does not.
+
+意味: 終わったビルドについて、シェルが知っていること。ビルドツールの終了ステータス（自分で終わらなかった
+ときは「なし」）と、ビルドの間に達したと特定できた資源の上限（特定できなければ「なし」）。特定できる
+ことは OS によって違うが、判定の規則（`buildOutcome`）は違わない。
+
+例: ステータス 1 で、Windows の記録から、コンパイラの 1 つがメモリの上限に達していたと分かったビルド。 -/
+structure BuildEnd where
+  /-- 意味: ビルドツールの終了ステータス。自分で終わらなかったとき（止められた、異常終了した）は「なし」。 -/
+  status : Option Nat
+  /-- 意味: 達したと特定できた資源の上限。特定できなければ「なし」。 -/
+  reached : Option LimitKind
+
+/-- **The end of a run whose build has ended**; `none`: the build succeeded and the run goes
+on. A limit that was identified is an interruption (5). A build that failed on its own,
+without such a limit, is a project that cannot be used (3): the cause is not identified
+further. A build tool that did not end by itself, without an identified limit, is a failure
+of the processing (5).
+
+The rule has no operating system among its arguments. The shell applies it
+(`workspace.rs`); that it does is checked, not proved.
+
+意味: ビルドが終わったときの、実行の終わり方。成功なら「なし」（実行は続く）。達した上限が特定できた
+なら「上限による中断」（5）。上限が特定できず、ビルドが自分で失敗したなら「入力が使えない」（3）。
+ビルドツールが自分で終わらなかったなら「処理の失敗」（5）。 -/
+def buildOutcome (b : BuildEnd) (detail : String) : Option Outcome :=
+  match b.status, b.reached with
+  | some 0, _ => none
+  | _, some k => some (.interrupted k)
+  | some _, none => some (.input (.artifact detail))
+  | none, none => some (.failed detail)
+
+/-- 題名: 失敗したビルドの終了コードは、資源の上限への到達が特定できれば 5、特定できずビルドが自分で失敗したなら 3、自分で終わらなかったなら 5 である
+
+**A failed build ends with 5 if a resource limit was identified, whatever the operating
+system, and with 3 if it failed on its own and no limit was identified.**
+
+変数:
+* `b` — 終わったビルドについて分かっていること
+* `detail` — ビルドの出力などの詳しい内容
+* `o` — その実行の終わり方 -/
+theorem buildOutcome_exit (b : BuildEnd) (detail : String) (o : Outcome)
+    (h : buildOutcome b detail = some o) :
+    (exitCode o = 5 ↔ b.reached ≠ none ∨ b.status = none) ∧
+      (exitCode o = 3 ↔ b.reached = none ∧ b.status ≠ none) := by
+  obtain ⟨s, r⟩ := b
+  unfold buildOutcome at h
+  split at h
+  · cases h
+  · cases h
+    simp_all [exitCode, Outcome.exitClass, ExitClass.code]
+  · cases h
+    simp_all [exitCode, Outcome.exitClass, ExitClass.code]
+  · cases h
+    simp_all [exitCode, Outcome.exitClass, ExitClass.code]
+
+/-- 題名: ビルドのあとに実行が続くのは、ビルドツールが成功で終わったとき、かつそのときに限る
+
+A run goes on after a build exactly if the build tool ended with status 0.
+
+変数:
+* `b` — 終わったビルドについて分かっていること
+* `detail` — ビルドの出力などの詳しい内容 -/
+theorem buildOutcome_none_iff (b : BuildEnd) (detail : String) :
+    buildOutcome b detail = none ↔ b.status = some 0 := by
+  obtain ⟨s, r⟩ := b
+  match s, r with
+  | some 0, _ => simp [buildOutcome]
+  | some (n + 1), none | some (n + 1), some _ => simp [buildOutcome]
+  | none, none | none, some _ => simp [buildOutcome]
+
+/-- **What the end of a run says when a limit was reached**, told apart by what is known:
+the shell stopped a program at the limit, or a build failed by itself and the operating
+system says that a program of it had reached the memory limit. In the second case that the
+limit made the build fail is a conclusion, and the text says so.
+
+意味: 上限に達したときに、実行の終わりが述べること。分かっている事実で分ける。シェルが上限で止めた
+（`stopped`）か、ビルドが自分で失敗し、その中のプログラムがメモリの上限に達していたと OS の記録から
+分かった（`buildFailed`）か。後者では、失敗の原因が上限であることは推定であり、文もそう述べる。 -/
+inductive LimitSeen where
+  | stopped
+  | buildFailed
+  deriving DecidableEq, Repr
+
+/-- 意味: 上限に達したことを述べる文の初め。どの上限か、何が分かっていて、何が推定かを述べる。 -/
+def limitText (limits : Limits) (k : LimitKind) (seen : LimitSeen) : String :=
+  let limit := match k with
+    | .time => "the time limit of " ++ toString limits.timeSeconds ++ " seconds (--time-limit)"
+    | .memory =>
+      "the memory limit of " ++ toString limits.memoryMegabytes ++ " megabytes (--memory-limit)"
+  match seen with
+  | .stopped => "interrupted: " ++ limit ++ " was exceeded; the run was stopped"
+  | .buildFailed =>
+    "interrupted: a program that the build of the Lean project had started reached " ++ limit ++
+      ", and the build failed. Both were observed; that the build failed because of the limit is concluded from them, not observed"
 
 /-- The output of an operation: the outcome, rendered in the requested format. -/
 structure Output where
