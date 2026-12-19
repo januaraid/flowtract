@@ -67,6 +67,8 @@ structure Reading where
   logic : Option Logic := none
   text : Txt := []
   binders : Array Binder := #[]
+  /-- The columns shown by name (`State.columnsShown`). -/
+  columns : Array (Pos × String × Nat × String) := #[]
   /-- The parts in Lean's notation, with the reason. -/
   unread : Array (Pos × String × String) := #[]
   extent : Extent := .none
@@ -139,6 +141,8 @@ inductive Outcome where
   it, which the text does not say. -/
   | untypedNumber (values : Array Nat)
   | failed (reason : String)
+  /-- The text needs more work to be read back than a reading may take. -/
+  | tooLong
 
 /-- Steps 1 to 3 for the blocks of a front end. -/
 def roundTrip (cat : Catalog) (e : Expr) (blocks : Array ABlock) (st : State) : MetaM (Outcome × Option Logic × Txt) := do
@@ -147,6 +151,11 @@ def roundTrip (cat : Catalog) (e : Expr) (blocks : Array ABlock) (st : State) : 
   let some made := bs.logic | return (.failed "the lines do not make a statement", none, text)
   let some l := Flowtract.Reading.understand cat.index text
     | let scope := st.binders.toList.map (·.name.toList)
+      -- a line that needs more work than a reading may take: its parts are not looked at one by one
+      let heavy := (lineTrees blocks).any fun a =>
+        let t := a.tree.text
+        (Flowtract.Reading.parse cat.index (t.length + 1) scope .line t {}).2.work > Flowtract.Reading.workLimit
+      if heavy then return (.tooLong, none, text)
       match (lineTrees blocks).findSome? (culprit cat scope) with
       | some a => return (.unclear a, none, text)
       | none => return (.failed "the text cannot be read back to one structure", none, text)
@@ -217,6 +226,7 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
   let mut cfg : Config := { vocabulary := cat.vocabulary, declaration, avoid }
   let mut reasons : Array String := #[]
   let mut n := 0
+  let mut exhausted := 0
   while n < attemptLimit do
     n := n + 1
     -- one attempt: the front end writes the reading, the round trip checks it
@@ -227,7 +237,7 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
           -- words that are written as a type are the name of no variable
           let nouns := writtenNouns cat.vocabulary (b1.toList.flatMap blockTrees)
             |>.foldl (fun m s => m.insert s 2) s1.mostNouns
-          pure (Except.ok (← front { cfg0 with nouns }))
+          pure (Except.ok (← front { cfg0 with nouns, namedRows := some s1.namedUsed }))
         catch ex => pure (.error (← ex.toMessageData.toString))
       match made with
       | .error m => return Except.error m
@@ -235,6 +245,10 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
     match tried.bind id with
     | .error m =>
       reasons := reasons.push m
+      -- an attempt that used up its budget: one more, and no third
+      if tried matches .error _ then
+        exhausted := exhausted + 1
+        if exhausted ≥ 2 then break
       if cfg.level ≥ 3 then break
       cfg := next cfg
     | .ok (blocks, st, (o, l, text)) =>
@@ -242,7 +256,7 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
       | .ok =>
         let unread := (st.leaves.toArray.map fun (p, s, w) => (p, s, w)).qsort fun a b => showPos a.1 < showPos b.1
         let whole := unread.any fun u => u.1.isEmpty
-        return { blocks, logic := l, text, binders := st.binders, unread, reasons, level := cfg.level, attempts := n
+        return { blocks, logic := l, text, binders := st.binders, columns := st.columnsShown, unread, reasons, level := cfg.level, attempts := n
                  extent := if whole then .none else if unread.isEmpty then .full else .part }
       | .differs p =>
         reasons := reasons.push s!"differs at {showPos p}"
@@ -277,8 +291,16 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
         else
           if cfg.level ≥ 3 then break
           cfg := next cfg
+      | .tooLong =>
+        -- every further attempt writes a longer text
+        reasons := reasons.push "the text is too long to be read back (Flowtract.Reading.workLimit)"
+        break
       | .failed m =>
         reasons := reasons.push m
+        -- the positions say what the names of columns do not: they are tried first
+        if cfg.columns && !st.columnsShown.isEmpty then
+          cfg := { cfg with columns := false }
+          continue
         if cfg.level ≥ 3 then break
         cfg := next cfg
   return { reasons, attempts := n, extent := .none }

@@ -205,16 +205,17 @@ Lean に習熟していない読み手が、数式の変数と定義を業務・
 | プロジェクト、検証対象、要件体系 | `OverviewText` | `[catalog] project` の定数、検証対象の `description`、`Spec.System.description` | `summary` `scope` `outOfScope` `confirm` `limits` `notes` `state` |
 | 目的、目標、手段 | `OutlineText` | 目的のツリーの `description` | `summary` `scope` `outOfScope` `notes` `state` |
 | 要件 | `RequirementText` | 索引の項目の `description`、`Spec.Requirement.description` | `summary` `scope` `outOfScope` `confirm` `technical` `limits` `trust` `notes` `state` |
-| 条件 | `ConditionText` | `Guarantee.description`、`Spec.Condition.description` | 要件の欄に加えて `scene` `method` `implementation` |
+| 条件 | `ConditionText` | `Guarantee.description`、`Spec.Condition.description` | 要件の欄に加えて `scene` `method` `implementation` `notFormal` |
 | 定義、関数、命題、変数 | （ドキュメントコメント） | 宣言のドキュメントコメント | 下の「ドキュメントコメント」 |
 
 各欄の意味:
 
 - `summary`（概要）: 何を述べているか。専門用語を使わずに読めるように書く。
-- `scene`（利用シーン）: **条件だけに書く。** `who`（誰が）、`situation`（どの状況で）、`wants`（何をしようとしているか）。内部の実装の話を書かない。別の条件の話を混ぜない。場面が分からないときは、作り話で埋めず、書かない。
+- `scene`（利用シーン）: **条件だけに書く。** `who`（誰が）、`situation`（どの状況で）、`wants`（何をしようとしているか）。内部の実装の話を書かない。別の条件の話を混ぜない。すべての条件に書く。場面が分からないときは、作り話で埋めず、確かめてから書く（書くまでは、品質検査が挙げる）。
 - `scope`（対象範囲）、`outOfScope`（対象外）。
 - `confirm`（外部で確認すること）: 確かめるべき事柄（`what`）と、分かっていれば確かめ方の例（`how`）。例は作者の記載で、Flowtract は実施も確認もしない。画面では「作成者が挙げた、外部で確認すること」という見出しで示し、検証の報告が証明から求める「外部で確認が必要な前提」と区別する。
 - `technical`（技術的な説明）、`method`（証明の方法）、`limits`（モデルの限界）、`trust`（信頼境界）、`implementation`（実装上の注意）、`notes`（補足）、`state`（開発の状態）。
+- `notFormal`（形式化していない理由）: **形式命題の無い条件だけに書く。** 条件の文には混ぜない。足りない前提があれば、それを書く。概要と要件のページが、要件・条件とは別の欄に示す。
 
 本文は、段落の並びである。1 段落なら文字列をそのまま書ける。見出しは `.heading "…"`、箇条書きは `.list ["…", "…"]` と書く。HTML や Markdown としては解釈しない。
 
@@ -249,7 +250,8 @@ Lean に習熟していない読み手が、数式の変数と定義を業務・
 | 人向けの題名 | 命題の宣言のドキュメントコメントの `題名:` の段落 | 品質検査（下） |
 | 人向けの語彙 | `reading_noun`、`reading_phrase`、`reading_names`、`reading_keep`（§7 の書き方。`docs/readback-design.md` 7 章） | 型板の検査、品質検査 |
 | 必要な読み下しの型板 | `reading_phrase`（引数を穴に、ちょうど 1 回ずつ） | 型板の検査、毎回の照合 |
-| 必要に応じた利用シーン | 条件の `scene`（§13） | 説明の書き方の検査 |
+| 条件ごとの利用シーン | 条件の `scene`（§13）。すべての条件に書く | 品質検査（`no-scene`） |
+| 列の名前 | 入力は `Flowtract.Schema.Table` の宣言、最終テーブルは生成した証明目標のモジュール。行を受け取る関数には `reading_rows` | 毎回の照合 |
 | 前提と外部確認事項 | 前提の定数、`confirm`（§13） | 構造検査、検証の報告 |
 | 証明 | 証明のモジュール | 検証 |
 
@@ -281,6 +283,8 @@ theorem established_goals …
 - 構造体の項目は `reading_phrase 名 (x : S) : "{x}の言葉" := x.項目` の形で書く。「言葉」に助詞（は、が、を、に、と、で）や「ない」を含めないと、項目の言葉として、構造体の値を書き出すときの見出しにも使われる（含めると見出しは Lean の項目名のままになる）。値の全体には構成子の型板（`S.mk a b …`）を書く。
 - 1 つの文字列が 2 通りに読めると、その読み下しは言葉を使えなくなる（Lean の名前で示される）。型の名詞と「名詞の項目」が同じ文字列になる組（`証拠の提出物` が、型の名詞にも、変数「証拠」の項目「提出物」にも読める）、項目の言葉と別の型板が同じ形になる組、`{x}の、…` の形の型板に注意する。品質検査の `vocabulary` と、読み下しが既定の段より後に作られたこと（`level`）で分かる。
 - 部分適用（`List.map f xs` の `f` に定義をそのまま渡す、`reach = reachImpl` のように関数どうしを比べる）には、引数の少ない型板が別に要る。
+- **行の列は、位置でなく名前で読まれる。** 読み下しは、命題から行のテーブルが 1 つに決まるとき（`db "表の名前" = some 行の一覧` の前提や、要件の文の最終テーブルの行であるとき）、宣言の列名を使う。作者が書くものは無い。行を引数に取る関数（`qualifies (order : Row)` など）ではテーブルが決まらないので、`reading_rows 宣言 : order => "表の名前"` と書く。読み下しは、その表の列名で示すことを 1 行で断る。
+- 「値があり、それを n とする」形の存在（`∃ n, 式 = some n ∧ …`）には、`reading_intro 名 (x : T) : "{x}の値は整数である" value := fun n => …` で言葉を付けられる。SQL の列の値、テーブル、`Option` には、すでに言葉がある。
 - 製品名・SQL・BigQuery の名前など、Lean の名前のまま見せるのが正しい定義には、`reading_keep 名前 : "理由"` を書く。品質検査はそれを「意図的に原語のまま」と分類する。
 
 ### 14.3 品質検査
@@ -289,11 +293,12 @@ theorem established_goals …
 
 | 指摘（`issue`） | 区分（`class`） |
 |---|---|
+| `no-scene` 利用シーンの無い条件 | `missing`（未整備） |
 | `no-title` 題名の無い定理 | `missing`（未整備） |
 | `bare-name` 言葉の無い定義・項目 | `missing`。`reading_keep` があれば `kept` |
 | `unnamed-variable` Lean の名前のままの変数 | `missing`。1 文字＋数字・添字・プライムだけの名前（型が横に示される数学の変数）は `kept` |
 | `readback-failed`、`fallback`、`unresolved` | `failure`（原文へのフォールバック、参照できない名前） |
-| `not-read` 読み下しを作らなかった定義（値の項の大きさが生成器の読む上限 400 を超える。理由つき。Lean の原文で示す。黙って一覧から落とさない。所見の範囲の外のものも、`quality.json` の `notRead` と `quality.txt` の末尾にすべて挙がる） | `failure` |
+| `not-read` 読み下しを作らなかった定数（要件の索引や目的のツリーなど、カタログの画面そのものが内容を示すもの。理由つき。所見の範囲の外のものも、`quality.json` の `notRead` と `quality.txt` の末尾にすべて挙がる）。定義の大きさによる上限は無い | `failure` |
 | `no-such-variable`、`vocabulary`、`unused-phrase` | `metadata`（表示用メタデータの問題） |
 | `carried-name` 同じ Lean の名前・同じ型の前の変数から引き継いだ名前（`名前#k → 表示した名前`） | `confirm`（作者の確認が要る名前） |
 | `noun-not-usable` 型の名詞（`reading_noun`）が変数の名前に使えない（空白・括弧・読点や、助詞など論理の語を含む）ため、1 文字の Lean の名前のままになった変数（`Lean の名前 — 名詞`）。型は横に示される | `metadata`。`unnamed-variable` の `kept` にはしない（書いた名詞が使えなかったことを隠さない）。1 文字でない Lean の名前は従来どおり `unnamed-variable`（`missing`） |

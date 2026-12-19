@@ -5,6 +5,7 @@ import Generator.Schemas
 import Generator.Formal
 import Generator.Structured
 import Generator.Reading.Json
+import Flowtract.Verify.Status
 
 /-!
 # flowtract-model — the display model of the requirement catalog, as JSON
@@ -554,6 +555,9 @@ def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Com
   -- the listed requirements each goal refers to (`ItemRef.names`)
   h.putStr (",\"goalItems\":" ++ arr (x.goals.map fun g =>
     arr [q g.id, arr ((project.general.filter fun i => g.requirements.any (·.names i)).map keyJ)]))
+  -- how many conditions have a proposition, per goal and per listed requirement (`Verify.Status.formalCounts`)
+  h.putStr (",\"conditionCounts\":" ++ Flowtract.Translate.renderJson
+    (Flowtract.Verify.Status.formalCounts x.goals (d.catalog.general.map (·.item))))
   h.putStr (",\"outline\":" ++ arr (d.outline.map problemJ))
   h.putStr (",\"unlinked\":" ++ arr (d.unlinked.map keyJ))
   h.putStr (",\"bareGoals\":" ++ strs (d.bareGoals.map (·.id)))
@@ -597,6 +601,10 @@ def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) : Flowtract.
     ({ name := c.entry.name, kind := kindText c.entry.kind, title := c.entry.title
        reading := rd.facts[c.entry.name]?, namesGiven := (rd.namesGiven[c.entry.name]?).getD [] } :
       Flowtract.Reading.Quality.Decl)
+  let conditions := d.catalog.general.flatMap fun g => g.item.parts.zipIdx.map fun (p, k) =>
+    ({ place := { group := g.item.group, target := g.item.target, requirement := g.item.id, condition := k + 1
+                  conditionText := p.title, declaration := "" }
+       scene := (Describe.sceneAt p.description).isSome } : Flowtract.Reading.Quality.Condition)
   let places := d.catalog.general.flatMap fun g =>
     let i := g.item
     let at_ (k : Nat) (t : String) (s : String) : Flowtract.Reading.Quality.Place :=
@@ -607,7 +615,7 @@ def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) : Flowtract.
   -- the vocabulary of a package the project requires (the formal package of Flowtract, for one) is not the project's:
   -- its findings are not reported as the project's, which could not fix them
   let own : Std.HashSet String := x.decls.foldl (fun m c => if c.external then m else m.insert c.entry.name) {}
-  { decls, places, kept := rd.kept, vocabulary := rd.problems.filter (own.contains ·.1),
+  { decls, places, conditions, kept := rd.kept, vocabulary := rd.problems.filter (own.contains ·.1),
     unusedPhrases := rd.unusedPhrases.filter own.contains }
 
 structure Args where
@@ -673,7 +681,13 @@ def load (sysroot : System.FilePath) (lib : String) (roots : List Name)
     (more : List System.FilePath := []) : IO Environment := do
   initSearchPath sysroot ((lib : System.FilePath) :: more)
   -- Extension states are not loaded: that would run initializers of the project.
-  importModules (roots.toArray.map fun r => { module := r }) {}
+  let env ← importModules (roots.toArray.map fun r => { module := r }) {}
+  -- a project that writes requirement systems and does not import the proof goals yet (a draft): the
+  -- goal of normal execution, which the catalog shows for every requirement system, is loaded too
+  if env.contains ``Flowtract.Spec.System && !env.contains Flowtract.Spec.normalExecutionGoal then
+    try importModules ((roots ++ [`Flowtract.Verify]).toArray.map fun r => { module := r }) {}
+    catch _ => return env
+  else return env
 
 def runExtract (env : Environment) (req : Request) :
     IO (Except String Extraction × Std.HashMap String Name) := do
@@ -682,11 +696,15 @@ def runExtract (env : Environment) (req : Request) :
     { env }
   return (r.1, r.2.names)
 
-/-- The declarations a person wrote, by the text of their name. -/
+/-- The declarations a person wrote, by the text of their name, and the goal of normal execution
+where a requirement states it: the one declaration of the formal package that is shown as the content
+of a proposition of the catalog. -/
 def written (x : Extraction) (names : Std.HashMap String Name) (only : String → Bool) :
     List (String × Name) :=
+  let goal := Flowtract.Spec.normalExecutionGoal.toString
+  let stated := x.index.any (·.statements.contains goal)
   x.decls.filterMap fun c =>
-    if !c.external && c.parent.isNone && only c.entry.name then
+    if (!c.external || (stated && c.entry.name == goal)) && c.parent.isNone && only c.entry.name then
       names[c.entry.name]?.map (c.entry.name, ·)
     else none
 
@@ -798,12 +816,13 @@ unsafe def run (argv : List String) : IO UInt32 := do
   -- the views: condition structure, tables, data structure
   let expected : Std.HashMap String String :=
     (d.modules.flatMap (·.decls)).foldl (fun m v =>
-      if v.decl.external || v.decl.parent.isSome then m
+      if v.decl.parent.isSome then m
       else m.insert v.decl.entry.name (Views.outline v.signature)) {}
   let viewsOf ← Views.all (graft core env) (written x names fun _ => true) expected
   let tv ← IO.monoMsNow
   -- the readings in words, each compared with its proposition; without them the catalog is whole
-  let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true)
+  let shown := a.indexes.map (·.1) ++ a.targets.toList ++ a.goals.toList ++ a.project.toList
+  let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true) shown
     catch e => pure { counts := s!"none: {e}" }
   let (readingOf, vocabulary, counts) := (rd.readings, rd.vocabulary, rd.counts)
   let quality := qualityInput x d rd
@@ -821,7 +840,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let t4 ← IO.monoMsNow
   try
     IO.FS.withFile out .write fun h =>
-      displayJ h x d cmp printedOf readingOf viewsOf [("readings", vocabulary),
+      displayJ h x d cmp printedOf readingOf viewsOf [("readings", vocabulary), ("premises", rd.premises), ("schemas", rd.schemas),
         ("quality", Flowtract.Reading.Quality.json quality), ("qualityText", q (Flowtract.Reading.Quality.text quality)), ("lean", q Lean.versionString), ("roots", strs (a.roots.map (·.toString))),
         ("limit", toString a.limit), ("compared", bool baseline.isSome),
         ("symbols", Math.rulesJ)]

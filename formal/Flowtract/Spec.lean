@@ -165,14 +165,26 @@ def System.statements (s : System) : List Lean.Name := s.propositions.map (·.st
 def System.assumptions (s : System) : List Lean.Name :=
   s.commonAssumptions ++ s.propositions.flatMap (·.assumptions)
 
-/-! ## The proposition of normal execution, which Flowtract adds -/
+/-! ## Normal execution: the common requirement, which Flowtract adds
 
-/-- **The identifier of the proposition of normal execution.** It is reserved: a
-requirement system must not use it for a proposition of its own
-(`Problem.reservedProposition`).
+To every requirement system Flowtract adds one requirement of its own, the **common
+requirement** of normal execution (`System.commonRequirement`): a requirement with an
+identifier, one condition and one proposition, like a requirement of the author. The author
+does not write it, cannot remove it and cannot use its identifier. It is no part of what the
+author declared (`System.requirements`) and belongs to no purpose of the author; the display
+files it with the other requirements and marks it as added by Flowtract
+(`Flowtract.Describe.Check`).
 
-意味: 正常実行の命題の識別子。Flowtract が要件体系ごとに自分で加える命題のためのもので、作成者は、
-自分の命題にこの識別子を使えない。
+It never makes a verification established by itself: in a system without a proposition of the
+author there is nothing to verify (`System.verifiedRequirements`, `allPropositions_nil`,
+`Flowtract.Verify.no_proposition_not_established`). -/
+
+/-- **The identifier of normal execution**: of the common requirement and of its one
+proposition. It is reserved: a requirement system must not use it for a requirement or a
+proposition of its own (`Problem.reservedRequirement`, `Problem.reservedProposition`).
+
+意味: 正常実行の識別子。Flowtract がどの要件体系にも加える共通の要件と、その 1 つの命題が使う。作成者は、
+自分の要件にも命題にも、この識別子を使えない。
 
 例: `flowtract:normal-execution`。 -/
 def normalExecutionId : String := "flowtract:normal-execution"
@@ -207,6 +219,56 @@ def System.runProposition (s : System) : Option Proposition :=
   s.propositions.head?.map fun p =>
     { id := normalExecutionId, kind := .success, statement := p.statement,
       assumptions := s.runAssumptions }
+
+/-- 意味: 正常実行の命題の証明目標の定義の名前。正常実行の命題は、作成者の要件の文を読まず、この定義が
+述べることを述べる。表示では、この定義を命題の内容として示す（`Flowtract.Verify.normalExecutionGoal_eq`）。 -/
+def normalExecutionGoal : Lean.Name := `Flowtract.Verify.runGoal
+
+/-- The proposition of the common requirement, for every requirement system. Where the author
+wrote a proposition it is the one that is verified (`runProposition_eq`); where the author wrote
+none, nothing is verified and it names no statement.
+
+意味: 共通の要件の命題。作成者の命題が 1 つでもあれば、検証される正常実行の命題（`System.runProposition`）
+そのものである。1 つも無ければ、検証するものが無く、文の名前は空である。 -/
+def System.normalExecution (s : System) : Proposition :=
+  { id := normalExecutionId, kind := .success
+    statement := (s.propositions.head?.map (·.statement)).getD .anonymous
+    assumptions := s.runAssumptions }
+
+/-- 意味: 共通の要件の題名（表示用の文）。 -/
+def commonRequirementTitle : String :=
+  "明示された前提を満たすすべての入力について、形式モデル上でパイプラインが正常に実行される"
+
+/-- 意味: 共通の要件の条件の文（表示用の文）。 -/
+def commonConditionText : String :=
+  "宣言されたスキーマと、この要件体系が明示したすべての前提を満たす入力なら、形式モデル上の実行は必ず成功する。実行時エラーで終わることも、結果が得られないことも無い。"
+
+/-- **The common requirement**: normal execution, which Flowtract adds to every requirement
+system. One condition with one proposition (`System.normalExecution`). Its title, the words of its
+condition and its description are display data like those of any requirement.
+
+意味: Flowtract がどの要件体系にも加える共通の要件。条件 1 つと、正常実行の命題 1 つを持つ。形式モデルの
+実行についての要件であり、権限、割り当て、資源の上限、基盤やフレームワークの障害は述べない。
+
+例: 識別子 `flowtract:normal-execution`、条件 `flowtract:normal-execution#1`。 -/
+def System.commonRequirement (s : System) : Requirement :=
+  { id := normalExecutionId
+    title := commonRequirementTitle
+    conditions := [{ text := commonConditionText, propositions := [s.normalExecution] }]
+    description := { outOfScope :=
+      "形式モデルに無い失敗（権限の不足、割り当てや資源の上限、基盤・フレームワーク・ジョブの障害）は、この要件の対象ではない。" } }
+
+/-- 意味: 要件体系の要件のすべて。作成者の要件に、共通の要件を続けたもの。要件一覧と要件詳細は、これを示す。 -/
+def System.allRequirements (s : System) : List Requirement := s.requirements ++ [s.commonRequirement]
+
+/-- **The requirements a verification is about**: the requirements of the author, and the common
+requirement if the author wrote at least one proposition. Without one there is nothing to verify,
+and the common requirement alone is never verified.
+
+意味: 検証の対象になる要件。作成者の要件と、作成者の命題が 1 つでもあれば共通の要件。作成者の命題が
+1 つも無ければ検証するものが無く、共通の要件だけを検証することは無い。 -/
+def System.verifiedRequirements (s : System) : List Requirement :=
+  if s.propositions.isEmpty then s.requirements else s.allRequirements
 
 /-- 意味: 検証の対象になる命題のすべて。要件体系の命題に、正常実行の命題（あれば）を続けたもの。 -/
 def System.allPropositions (s : System) : List Proposition :=
@@ -243,6 +305,57 @@ theorem System.mem_allPropositions (s : System) :
   | nil => exact absurd hps hne
   | cons q qs =>
     exact ⟨_, List.mem_append_right _ (by simp [System.runProposition, hps]; rfl), rfl, rfl, rfl⟩
+
+/-- The proposition of normal execution that is verified is the one of the common requirement. -/
+theorem System.runProposition_eq (s : System) (h : s.propositions ≠ []) :
+    s.runProposition = some s.normalExecution := by
+  cases hps : s.propositions with
+  | nil => exact absurd hps h
+  | cons p ps => simp [System.runProposition, System.normalExecution, hps]
+
+/-- 題名: どの要件体系の要件にも、Flowtract が加える正常実行の要件があり、その命題は要件体系の前提すべてのもとで述べる成功の保証である
+
+**The common requirement is among the requirements of every requirement system**, whatever the
+author wrote: it has the reserved identifier and one condition, whose one proposition is the
+success proposition of normal execution under the assumptions of the system.
+
+**どの要件体系の要件にも、共通の要件が入る。** 作成者が何を書いたかによらない。識別子は予約された
+もので、条件は 1 つ、その命題は正常実行の成功の保証 1 つで、前提は共通の前提と `runAssumptions` である。
+
+変数:
+* `s` — 要件体系。例: `mart.valid_orders` の要件体系 -/
+theorem System.commonRequirement_added (s : System) :
+    s.commonRequirement ∈ s.allRequirements ∧ s.commonRequirement.id = normalExecutionId ∧
+      s.commonRequirement.conditions.map (·.propositions) = [[s.normalExecution]] ∧
+      s.normalExecution.id = normalExecutionId ∧ s.normalExecution.kind = .success ∧
+      s.normalExecution.assumptions = s.runAssumptions :=
+  ⟨List.mem_append_right _ (List.mem_singleton.2 rfl), rfl, rfl, rfl, rfl, rfl⟩
+
+/-- 題名: 検証の対象になる命題は、検証の対象になる要件（作成者の要件と正常実行の要件）の条件の命題と、順序まで同じである
+
+**What is verified is exactly what the requirements a verification is about state**: the
+propositions to verify are those of the conditions of `verifiedRequirements`, in order. So every
+proposition that is verified, the one of normal execution included, belongs to a condition of a
+requirement that is shown.
+
+**検証の対象になる命題は、検証の対象になる要件の条件の命題を順に並べたものである。** 正常実行の命題も、
+要件（共通の要件）の条件に属する。
+
+変数:
+* `s` — 要件体系。例: `mart.valid_orders` の要件体系 -/
+theorem System.allPropositions_requirements (s : System) :
+    s.allPropositions =
+      s.verifiedRequirements.flatMap fun r => r.conditions.flatMap (·.propositions) := by
+  unfold System.verifiedRequirements
+  cases hps : s.propositions with
+  | nil =>
+    rw [System.allPropositions_nil s hps]
+    simpa [System.propositions] using hps.symm
+  | cons p ps =>
+    have hne : s.propositions ≠ [] := by simp [hps]
+    simp only [System.allPropositions, System.runProposition_eq s hne, List.isEmpty_cons,
+      Bool.false_eq_true, ite_false, System.allRequirements, List.flatMap_append]
+    simp [System.propositions, System.commonRequirement]
 
 /-- 題名: ある前提が正常実行の命題の前提（共通の前提と命題ごとの前提）にあるのは、要件体系が挙げた前提にあるとき、かつそのときに限る
 
@@ -392,6 +505,13 @@ theorem System.withoutDisplay_propositions (s : System) :
   simp [System.propositions, System.withoutDisplay, Requirement.withoutDisplay,
     Condition.withoutDisplay, List.flatMap_map]
 
+/-- 題名: 表示用の情報だけが違う要件体系では、Flowtract が加える正常実行の要件も同じである -/
+theorem System.withoutDisplay_commonRequirement (s : System) :
+    s.withoutDisplay.commonRequirement = s.commonRequirement := by
+  have hc : s.withoutDisplay.commonAssumptions = s.commonAssumptions := rfl
+  simp only [System.commonRequirement, System.normalExecution, System.runAssumptions,
+    s.withoutDisplay_propositions, hc]
+
 theorem System.withoutDisplay_unformalized (s : System) :
     s.withoutDisplay.unformalized = s.unformalized := by
   have h : ∀ r : Requirement, r.withoutDisplay.unformalized = r.unformalized := by
@@ -431,7 +551,7 @@ theorem System.withoutDisplay_identity (consts : List ConstInfo) (specDigest : D
 /-- 意味: 要件体系や証拠の書き方の、構造上の問題。識別子が空、要件の識別子の重複、命題の識別子と
 種類の組の重複、名前で挙げた定数が環境に無い、要件の文として挙げた定数が `ReqDef` 型でない、前提と
 して挙げた定数が `AssumptionDef` 型でない、証拠が指す命題が要件体系に無い、証拠が挙げた定理が環境に
-無い、作成者の命題が正常実行の命題のための識別子（`normalExecutionId`）を使っている、のいずれか。
+無い、作成者の要件か命題が正常実行のための識別子（`normalExecutionId`）を使っている、のいずれか。
 
 例: `Shop.amountPositive`（綴りの誤り）を文に挙げた命題は「定数が無い」。 -/
 inductive Problem where
@@ -443,6 +563,7 @@ inductive Problem where
   | notAssumption (name : Lean.Name)
   | noSuchProposition (id : String) (kind : ObligationKind)
   | reservedProposition
+  | reservedRequirement
   deriving DecidableEq, Repr
 
 /-- The values that occur more than once in a list, each once.
@@ -474,7 +595,7 @@ draft check. A system without any proposition and without assumptions has none u
 identifier is empty or repeated.
 
 意味: 要件体系の、構造上の問題の一覧（抽象的な下書きの検査 `Assist.draftProblems` が調べるもの以外）。
-対象や識別子が空、正常実行の命題のための識別子の使用、要件の識別子の重複、命題の識別子と種類の組の
+対象や識別子が空、正常実行のための識別子の使用、要件の識別子の重複、命題の識別子と種類の組の
 重複、名前で挙げた定数の問題。命題が
 1 つも無い下書きは、識別子に問題が無ければ、問題なしである。
 
@@ -484,6 +605,7 @@ def System.problems (consts : List ConstInfo) (s : System) : List Problem :=
   (if s.requirements.any (·.id == "") then [.emptyId "requirement"] else []) ++
   (if s.propositions.any (·.id == "") then [.emptyId "proposition"] else []) ++
   (if s.propositions.any (·.id == normalExecutionId) then [.reservedProposition] else []) ++
+  (if s.requirements.any (·.id == normalExecutionId) then [.reservedRequirement] else []) ++
   (duplicates (s.requirements.map (·.id))).map .duplicateRequirement ++
   (duplicates (s.propositions.map fun p => (p.id, p.kind))).map (fun k => .duplicateProposition k.1 k.2) ++
   s.statements.eraseDups.filterMap (statementProblem consts) ++
@@ -514,5 +636,7 @@ def Problem.describe : Problem → String
       "), which the requirement system does not have"
   | .reservedProposition =>
     "the proposition identifier " ++ normalExecutionId ++ " is reserved for the proposition of normal execution that Flowtract generates"
+  | .reservedRequirement =>
+    "the requirement identifier " ++ normalExecutionId ++ " is reserved for the requirement of normal execution that Flowtract adds to every requirement system"
 
 end Flowtract.Spec

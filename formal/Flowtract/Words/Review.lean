@@ -1,8 +1,11 @@
 import Flowtract.Reading.Ja
 import Flowtract.Extract
+import Flowtract.Describe.Check
 import Flowtract.Effects
 import Flowtract.Reading.Document
 import Flowtract.Reading.Template
+import Flowtract.Reading.Columns
+import Flowtract.Reading.Parts
 import Flowtract.Reading.Logic
 import Flowtract.Reading.Term
 import Flowtract.Reach
@@ -59,6 +62,8 @@ reading_phrase shownConditionPropositions (p : Catalog.Part) : "{p}の表示す�
 reading_noun indexRequirement : "索引記載の要件"
   note "抽出器が Lean の索引から取り出した要件 1 つ。文は Lean の名前で持つ。" := Catalog.IndexItem
 reading_phrase indexRequirementId (i : Catalog.IndexItem) : "{i}に書かれた要件の識別子" := i.id
+reading_phrase indexRequirementAttributes (i : Catalog.IndexItem) : "{i}に書かれた属性の一覧" := i.attributes
+reading_noun addedByFlowtractWords : "Flowtract が加えたという属性" note "作成者が書いたのではない要件（正常実行）に付く。" := Catalog.addedByFlowtract
 reading_phrase indexRequirementParts (i : Catalog.IndexItem) : "{i}に書かれた条件の一覧" := i.parts
 reading_noun indexCondition : "索引記載の条件"
   note "抽出器が Lean の索引から取り出した条件 1 つ。文は Lean の名前で持つ。" := Catalog.IndexPart
@@ -634,9 +639,12 @@ reading_phrase regeneratesValue (o : Cli.Operation) : "{o}が生成し直すフ�
 
 /-! ## The pages of a requirement system, and the symbols of the formulas (E5-C3) -/
 
-reading_phrase systemItemsWords (g : String) (s : Spec.System) : "{s}の要件から作る、索引{g}の要件の一覧" := Describe.Check.systemItems g s
+reading_phrase systemItemsWords (g : String) (s : Spec.System) : "{s}の要件から作る、索引{g}の要件の一覧"
+  note "作成者の要件に続けて、Flowtract が加える正常実行の要件が並ぶ。" := Describe.Check.systemItems g s
+reading_phrase shownStatementWords (p : Spec.Proposition) : "{p}の内容として示す定数の名前"
+  note "作成者の命題なら要件の文、正常実行の命題なら証明目標の定義の名前。" := Describe.Check.shownStatement p
 reading_phrase propositionInfoWords (p : Spec.Proposition) : "{p}についてカタログが持つ情報"
-  note "識別子、種類、文の定数の名前、その命題だけに置く前提の名前。" := Describe.Check.propositionInfo p
+  note "識別子、種類、内容として示す定数の名前（作成者の命題なら要件の文、正常実行の命題なら証明目標の定義）、その命題だけに置く前提の名前。" := Describe.Check.propositionInfo p
 reading_phrase shownCommonWords (g : Catalog.GeneralItem) : "{g}に載る共通の前提の名前の一覧" := Describe.Check.shownCommonAssumptions g
 reading_phrase kindWordWords (k : ObligationKind) : "{k}をカタログに示す語" := Describe.Check.kindWord k
 reading_phrase indexRequirementStatements (i : Catalog.IndexItem) : "{i}が挙げる文の名前の一覧" := i.statements
@@ -677,5 +685,14 @@ reading_noun itemChangePremises : "前提の違い" := Catalog.ItemChange.premis
 reading_noun itemChangeWord : "要件の変化の分類" := Catalog.ItemChange
 reading_noun itemChangeGuarantees : "条件の文の違い" := Catalog.ItemChange.guarantees
 reading_noun itemChangeStatements : "挙げている命題の違い" := Catalog.ItemChange.statements
+
+/-! ## The names of columns, the parts of a reading -/
+
+reading_phrase modelNamesWords (t : Schema.Table) : "{t}の値を扱う列の名前の一覧"
+  note "値の意味を扱う列（いまは INT64 と BOOL）だけを、行の値の順に並べたもの。" := Reading.modelNames t
+reading_phrase posOfIs (ns : List String) (n : String) (i : Nat) : "{ns}で、{n}は位置{i}だけを表す" := Reading.posOf? ns n = some i
+reading_phrase nameAtIs (ns : List String) (i : Nat) (n : String) : "{ns}で、位置{i}は{n}という名前で示される" := Reading.nameAt? ns i = some n
+reading_phrase columnsForIs (ds : List Schema.Table) (t : String) (ns : List String) : "{ds}から、{t}の表の列名は{ns}と 1 つに決まる" := Reading.columnsFor? ds t = some ns
+reading_phrase partKindTechnical (f : String) : "{f}は、技術的な定義として扱われる項目である" := (Reading.partKind f).technical = true
 
 end Flowtract.Words

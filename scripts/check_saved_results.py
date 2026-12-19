@@ -13,9 +13,11 @@ What a saved result contains, when one is accepted, and what it has to do with t
 the definitions of `Flowtract.Verify.Saved`, and the theorems there say what those decisions mean; this script
 repeats none of them. It checks what no theorem covers: that the bytes the product writes are the same in two
 runs and contain no path of the machine and no time; that the identifications computed by the run that verified
-(from the build area) and by `docs` (from the build of the user and the source files as they are) are equal when
-nothing was changed, and that a changed artifact, proof or requirement arrives as a difference of the
-identification it belongs to — a source edited without a new build of the user as a difference of the sources;
+(from the build area) and by `docs` (from the build of the user and the files as they are) are equal when
+nothing was changed, and when only titles, purposes, condition texts, descriptions or comments were; that a changed
+artifact, proof, statement, assumption or place of a proposition arrives as a difference of the identification it
+belongs to; that a source edited without a new build of the user is never shown as corresponding (what `lake` says
+reaches the judgement), nor a file that a module reads while it is compiled;
 that files that were altered, are of another version or contradict themselves (also when the hash of the first
 line was computed again: a result made "established", a notice or a first line written by hand, an empty list
 of conditions) reach the
@@ -29,6 +31,7 @@ is listed at every requirement that rests on it, as a change of a premise.
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -41,8 +44,8 @@ from check_verify import AXES, ORDERS, REPO, TEST, VALID_ORDERS, Made, Runner, c
 from check_translate import fixture_state, lean_environment  # noqa: E402
 
 NAME = VALID_ORDERS + ".flowtract-result.json"
-SCHEMA = "flowtract-saved-result/2"
-ALL = ["configuration", "sources", "specification", "schemas", "implementation", "proofs", "projectSemantics", "toolSemantics", "analyzer"]
+SCHEMA = "flowtract-saved-result/3"
+ALL = ["configuration", "otherFiles", "specification", "schemas", "implementation", "proofs", "projectSemantics", "toolSemantics", "analyzer"]
 
 
 def docs(r, project, out, args=()):
@@ -142,37 +145,83 @@ def check_changes(x, project, results):
     cv.set_proofs(project, cv.SAT + f"\n\ntheorem rowsFromOrders : {cv.GOAL} := by sorry", cv.ITEM % "")
     lake(r, project)
     s = x.shown("dataform", project, results, what="changed proof")
-    check(s["correspondence"] == "needsReverification" and different(s) == ["sources", "proofs"], f"a proof replaced by sorry needs re-verification, for the sources and the proofs ({different(s)})")
+    check(s["correspondence"] == "needsReverification" and different(s) == ["proofs"], f"a proof replaced by sorry needs re-verification, for the proofs ({different(s)})")
     proofs_file(project).write_text(before, encoding="utf-8", newline="\n")
     # a module of the proofs that was never compiled
     lake(r, project)
     toml = (project / "flowtract.toml").read_text(encoding="utf-8")
     replace_in(project / "flowtract.toml", f'["{TEST}.Proofs"]', f'["{TEST}.Proofs", "{TEST}.NotCompiled"]')
     s = x.shown("dataform", project, results, what="proofs not compiled")
-    check(s["correspondence"] == "needsReverification" and missing(s) == ["proofs"] and different(s) == ["sources"], f"with a changed flowtract.toml the sources differ, and the proofs that are not compiled cannot be compared ({missing(s)}, {different(s)})")
+    check(s["correspondence"] == "cannotBeConfirmed" and missing(s) == ["proofs"] and different(s) == [], f"proofs that are not compiled cannot be compared, and the settings of the project are no difference of their own ({missing(s)}, {different(s)})")
     check(not any(p.as_posix() in json.dumps(s).replace("\\\\", "/") for p in (x.tmp, x.tmp.resolve(), REPO)), "the reason why an identification is missing names no path of this machine")
     (project / "flowtract.toml").write_text(toml, encoding="utf-8", newline="\n")
     lake(r, project)
-    # the requirement
-    requirements = project / "Shop" / "PipelineTest" / "Requirements.lean"
+    check_display(x, project, results)
+    check_moves(x, project, results)
+    check_read_files(x, project, results)
+
+
+COMPILED = ["specification", "schemas", "proofs", "projectSemantics"]
+
+
+def check_display(x, project, results):
+    """Only display data of the requirement system change: titles, the words of a condition, a comment."""
+    r, requirements = x.r, project / "Shop" / "PipelineTest" / "Requirements.lean"
     old = requirements.read_text(encoding="utf-8")
-    m = re.search(r'title := "', old)
-    assert m
-    requirements.write_text(old[:m.end()] + "changed " + old[m.end():], encoding="utf-8", newline="\n")
-    # edited and not compiled again: the build of the user is that of the saved result (the probe of the review)
-    s = x.shown("dataform", project, results, what="changed requirement, not compiled")
-    check(s["correspondence"] == "needsReverification" and different(s) == ["sources"], f"a requirement edited and not compiled again needs re-verification, for the sources ({different(s)})")
+    assert 'title := "' in old and '{ text := "' in old
+    changed = old.replace('title := "', 'title := "changed ').replace('{ text := "', '{ text := "changed ') + "\n-- a comment\n"
+    requirements.write_text(changed, encoding="utf-8", newline="\n")
+    # edited and not compiled again: what the compiled project gives is not known to be about the present sources
+    s = x.shown("dataform", project, results, what="display data changed, not compiled")
+    check(s["correspondence"] == "cannotBeConfirmed" and missing(s) == COMPILED and not different(s), f"sources edited and not compiled again cannot be confirmed ({s['correspondence']}: {missing(s)}, {different(s)})")
+    whys = {c["whyNotAvailable"] for c in s["comparisons"] if c["result"] == "missing"}
+    check(len(whys) == 1 and "lake build" in next(iter(whys)), f"the reason names the remedy ({whys})")
     lake(r, project)
-    s = x.shown("dataform", project, results, what="changed requirement")
-    check(s["correspondence"] == "needsReverification" and "specification" in different(s) and "sources" in different(s), f"a changed requirement needs re-verification, for the sources and the specification ({different(s)})")
-    # a file added to the project, not read by any module
+    s = x.shown("dataform", project, results, what="display data changed")
+    check(s["correspondence"] == "corresponds", f"a change of titles, condition texts and comments alone needs no new verification ({s['correspondence']}: {different(s)}, {missing(s)})")
+    # the change is in the requirement difference
+    base = x.fresh("baseline")
+    shutil.copytree(project, base)
+    (base / "Shop" / "PipelineTest" / "Requirements.lean").write_text(old, encoding="utf-8", newline="\n")
+    lake(r, base)
+    out = x.fresh("catalog")
+    code, said, _ = docs(r, project, out, ["--baseline", base])
+    diff = json.loads((out / "diff.json").read_text(encoding="utf-8")) if (out / "diff.json").is_file() else {}
+    kinds = sorted({k for c in diff.get("diff", {}).get("changed", []) for k in c["kinds"]})
+    check(code == 0 and kinds == ["guarantees", "title"], f"the requirement difference shows the changed titles and condition texts, and no other kind (exit {code}: {kinds} {text(said)[:200]})")
+    requirements.write_text(old, encoding="utf-8", newline="\n")
+    lake(r, project)
+
+
+def check_moves(x, project, results):
+    """A condition is put before the one a proposition belongs to: the proposition is under another condition."""
+    r, requirements = x.r, project / "Shop" / "PipelineTest" / "Requirements.lean"
+    old = requirements.read_text(encoding="utf-8")
+    first = '{ text := "Every row consists'
+    assert first in old
+    cases = [("a proposition under another condition", old.replace(first, '{ text := "a new first condition" },\n                ' + first, 1))]
+    for name, changed in cases:
+        assert changed != old, name
+        requirements.write_text(changed, encoding="utf-8", newline="\n")
+        lake(r, project)
+        out = x.fresh("catalog")
+        code, said, found = docs(r, project, out, ["--results", results, "--framework", "dataform", *AXES, *r.artifacts("dataform")])
+        s = found[0] if code == 0 else {"correspondence": None, "comparisons": []}
+        check(s["correspondence"] == "needsReverification" and different(s) == ["specification"], f"{name}: needs re-verification, for the specification ({s['correspondence']}: {different(s)}; {text(said)[:200]})")
+        if code == 0:
+            t = json.loads((out / "catalog.json").read_text(encoding="utf-8"))["status"]["targets"][0]
+            check(t["requirements"] == [] and [(m["recorded"], m["present"]) for m in t["moved"]] == [("T-01#1", "T-01#2")], f"{name}: no present state is given, and the move is named ({t['moved']})")
+    requirements.write_text(old, encoding="utf-8", newline="\n")
+    lake(r, project)
+
+
+def check_read_files(x, project, results):
+    """A file that is no Lean source: a module can read it while it is compiled, and lake does not track it."""
     extra = project / "notes.txt"
     extra.write_text("a note\n", encoding="utf-8", newline="\n")
     s = x.shown("dataform", project, results, what="a file added")
-    check(s["correspondence"] == "needsReverification" and different(s) == ["sources", "specification"], f"a file added to the project is a difference of the sources ({different(s)})")
+    check(s["correspondence"] == "needsReverification" and different(s) == ["otherFiles"], f"a file that is no Lean source, added to the project, is a difference ({different(s)})")
     extra.unlink()
-    requirements.write_text(old, encoding="utf-8", newline="\n")
-    lake(r, project)
 
 
 def check_refusals(x, project, data):
@@ -183,12 +232,13 @@ def check_refusals(x, project, data):
     cases = [
         ("changed", swap(b'"established": true', b'"established": false'), "changed after it was written"),
         ("another version", rehashed(swap(SCHEMA.encode(), b"flowtract-saved-result/1")), "flowtract-saved-result/1"),
+        ("the version before, which records no condition of a proposition", rehashed(swap(SCHEMA.encode(), b"flowtract-saved-result/2")), "cannot be confirmed"),
         ("another document", rehashed(swap(SCHEMA.encode(), b"flowtract-verify-output/3")), "flowtract-verify-output/3"),
         ("contradictory", rehashed(swap(b'\n  "exit": 0,', b'\n  "exit": 1,')), "contradicts itself"),
         ("a notice written by hand", rehashed(swap(b'"This is a record of one verification', b'"AUTHENTIC: Flowtract certifies this record of one verification')), "contradicts itself"),
         ("a first line written by hand", rehashed(swap(b'"VERIFICATION ESTABLISHED: every', b'"VERIFICATION CONFIRMED: every')), "contradicts itself"),
         ("a trust statement left out", rehashed(swap(b'\n  "trustBoundary": [\n    "', b'\n  "trustBoundary": [\n    "(left out) ')), "contradicts itself"),
-        ("a source file shown otherwise", rehashed(swap(b'"path": "lakefile.toml"', b'"path": "lakefile2.toml"')), "identification of the sources"),
+        ("a source file shown otherwise", rehashed(swap(b'"path": "lakefile.toml"', b'"path": "lakefile2.toml"')), "identification of the files"),
         ("other SQL shown", rehashed(swap(b"0 < amount_cents", b"9 < amount_cents")), "identification of the implementation"),
         ("no conditions", rehashed(re.sub(rb'\n  "conditions": \[\n.*?\n  \],', b'\n  "conditions": [],', data, count=1, flags=re.S)), "twelve conditions"),
         ("a member more", rehashed(swap(b'\n  "established"', b'\n  "approved": true,\n  "established"')), "members"),

@@ -2,13 +2,14 @@ import Flowtract.Verify.Render
 import Flowtract.Adapter.Read
 import Flowtract.Analyzer.Pinned
 import Flowtract.Verify.ReportJa
+import Flowtract.Verify.SavedIdentity
 
 /-!
 # Flowtract.Verify.Saved — a verification result saved for review
 
 A user who wants to keep a result of `verify` beside the specification, the implementation
 and the proofs names a directory (`--save-result`); without it nothing is saved. What is
-written is one document, `flowtract-saved-result/2`, meant to be kept in a version control
+written is one document, `flowtract-saved-result/3`, meant to be kept in a version control
 system and to be read in a review. This module defines
 
 * the document (`document`, `fileText`): the results of the report with the same members
@@ -37,33 +38,49 @@ the options whose places `verify` reads. Project code that reads files while it 
 elaborated (`include_str`) could read a saved result that lies elsewhere; that is the
 existing trust boundary of the code of the project.
 
-**What the judgement says and what it does not.** *Corresponds* means that every
-identification listed here is present on both sides and equal (`corresponds_iff`), at the
-moment the comparison was made. Among them are the source files: `docs` hashes the files of
-the project and of its packages required by a local path as they are when it runs, by the
-rule `verify` copies them by, and compares the bytes (line ends included: a version control
-system that converts line ends makes the sources differ). An edited source of that copy that
-was not compiled again is therefore a difference (`sources_differ` states the step from two
-different identifications of the sources to "needs re-verification"; that two different
-lists give different identifications rests on the hash function and is not proved). The
-identifications of the specification, the schemas, the proofs and the semantics of the
-project are computed by `docs` from the compiled project (`.lake/build`), which `verify`
-does not update: a compiled project older than its sources can make them differ although the
-sources agree (needs re-verification, a false alarm on the safe side). **The scope of the
-comparison of sources is the copy of `verify`**: a file the build reads that is not in it —
-a file read while elaborating by an absolute path (`include_str` of a place outside the
-project), the sources of a package required at a revision of a repository as they lie in
-`.lake/packages` — is compared by no identification; when such a file was changed and the
-compiled project was not built again, the stale compiled project can give the saved
-identifications, and the saved result is shown as *corresponds* although a new `verify`
-would verify another specification. This is the existing trust boundary of the code of the
-project and of the packages at a fixed revision. It does not mean that Flowtract wrote the document: the
-first line of the file shows a change that was made without writing the hash again, and
-anybody can write a file with a fitting hash. So the reading of a saved result establishes
-nothing and says nothing about the authenticity of the result.
+**What is identified, and what is not.** Compared is what can affect a proof (`Object`, the one
+definition both sides are identified by): the framework, dialect and engine; the specification of
+the target — its requirements, conditions and propositions by identifier and place, the statements
+and assumptions by name and content (`Spec.specificationIdentity`) —; the declared schemas; the
+implementation; the proofs; the formal semantics of the project and of the tool; the analyzer; and
+the files of the project that are not Lean sources (`otherFiles`). **Not compared**, because no
+verification depends on it (`Verify.outcome_display_irrelevant`): titles, purposes, the words of
+conditions, descriptions, scenes of use, comments and the layout of the Lean sources. A change of
+those calls for a review by a person, not for a new verification, and is shown in the requirement
+difference (`docs --baseline`, `Flowtract.Catalog.itemChanges`).
 
-Trust boundary: parsing the JSON text, the hash function, and the computation of the
-identifications from the compiled project are program code (`Verifier`).
+**Why an old proof is not applied to another object.** *Corresponds* means that every
+identification is present on both sides and equal (`corresponds_iff`); and equal identifications
+mean the same specification up to its display data, the same implementation and the same other
+files, unless the hash collides (`corresponds_same_object`). The identifications of the
+specification, the schemas, the proofs and the semantics of the project are computed from the
+**compiled** project, which can be older than its sources. They are therefore used only when the
+compiled project is known to be the one of the present Lean sources (`Object.gate`,
+`compiledIsPresent`): either the Lean sources are byte for byte those the saved result recorded —
+then what they compile to is what was verified —, or `lake` confirmed, without building anything,
+that the compiled modules are up to date with their sources. Otherwise the correspondence cannot
+be confirmed, with the remedy (`lake build`), and the result is not shown as a present one
+(`corresponds_compiled`).
+
+**The files that are not Lean sources** are compared by their bytes, line ends included: whether
+Lean code reads one of them while it is compiled (`include_str`) is not known, `lake` does not
+track it, and a change of it is never passed over. A change of a note beside the sources therefore
+asks for a new verification although it may affect nothing. Left out is `flowtract.toml` of the
+project: what it names is compared by content (the requirement system, the evidence, the schemas),
+and the rest of it is display data of the catalog.
+
+**The limit.** A file the build reads that is not in the copy of `verify` (an `include_str` of an
+absolute path outside the project, the sources of a package at a fixed revision in
+`.lake/packages`), and a Lean source or `flowtract.toml` that another module reads as a text while
+it is compiled, are compared by nothing and tracked by nothing when the compiled project was not
+built again. This is the trust boundary of the code of the project. *Corresponds* does not mean
+that Flowtract wrote the document: the first line of the file shows a change that was made without
+writing the hash again, and anybody can write a file with a fitting hash. So the reading of a saved
+result establishes nothing and says nothing about the authenticity of the result.
+
+Trust boundary: parsing the JSON text, the hash function, the computation of the digests of
+constants, schemas, proofs and semantics from the compiled project, and the question put to `lake`
+are program code (`Verifier`, the shell).
 -/
 
 namespace Flowtract.Verify.Saved
@@ -72,7 +89,7 @@ open Flowtract.Adapter (Json)
 open Flowtract.Translate (renderJson quote strs nat)
 
 /-- 意味: 保存する検証結果の文書の形式の名前と版。読めなくなる変更をするときは、版を上げる。 -/
-def format : String := "flowtract-saved-result/2"
+def format : String := "flowtract-saved-result/3"
 
 /-! ## The identifications that are compared -/
 
@@ -85,10 +102,11 @@ def format : String := "flowtract-saved-result/2"
 inductive Kind where
   /-- 意味: フレームワーク、SQL の方言、実行エンジンの組。例: `dataform, googlesql, bigquery`。 -/
   | configuration
-  /-- 意味: `verify` がビルド領域に写したソースファイル。プロジェクトと、ローカルのパスで指定された
-  パッケージのファイルの、ディレクトリからのパスと、中身の SHA-256。 -/
-  | sources
-  /-- 意味: 要件体系と、それが依存する定義（要件、条件、命題、前提）。 -/
+  /-- 意味: プロジェクトと、ローカルのパスで指定されたパッケージのファイルのうち、Lean のソースでないもの
+  （`otherFiles`）。ディレクトリからのパスと、中身の SHA-256。 -/
+  | otherFiles
+  /-- 意味: 対象の要件体系のうち、証明に影響しうるもの（`Spec.specificationTree`）。要件と条件の識別子と並び、
+  命題がどの条件に属するか、命題の文と前提の内容。題名や説明などの表示用の情報は入らない。 -/
   | specification
   /-- 意味: 外部入力テーブルについて宣言されたスキーマ。 -/
   | schemas
@@ -105,14 +123,14 @@ inductive Kind where
   deriving DecidableEq, Repr
 
 def Kind.all : List Kind :=
-  [.configuration, .sources, .specification, .schemas, .implementation, .proofs, .projectSemantics,
+  [.configuration, .otherFiles, .specification, .schemas, .implementation, .proofs, .projectSemantics,
    .toolSemantics, .analyzer]
 
 theorem Kind.mem_all (k : Kind) : k ∈ Kind.all := by cases k <;> simp [Kind.all]
 
 def Kind.name : Kind → String
   | .configuration => "configuration"
-  | .sources => "sources"
+  | .otherFiles => "otherFiles"
   | .specification => "specification"
   | .schemas => "schemas"
   | .implementation => "implementation"
@@ -124,8 +142,8 @@ def Kind.name : Kind → String
 /-- What each identification is about, in words, for the person who reads a comparison. -/
 def Kind.text : Kind → String
   | .configuration => "framework, SQL dialect and execution engine"
-  | .sources => "the source files of the Lean project and of the packages it requires by a local path, as verify copies them into its build area (directories named .lake, .flowtract and .git left out): each file by its path below the directory of the project or of the package and the SHA-256 of its bytes"
-  | .specification => "the requirement systems the project declares, and the statements, assumptions and definitions they depend on"
+  | .otherFiles => "the files of the Lean project and of the packages it requires by a local path that are not Lean sources, flowtract.toml left out: each by its path and the SHA-256 of its bytes (Lean code can read such a file while it is compiled)"
+  | .specification => "the requirement system of the target: its requirements and conditions by identifier and place, the propositions of each condition, and the statements and assumptions with everything they depend on; titles, purposes, condition texts and descriptions are not compared"
   | .schemas => "the declared schemas of the external input tables"
   | .implementation => "the target, and of every node of its dependency closure the name, the kind, the compiled SQL and the declared dependencies"
   | .proofs => "the evidence and the theorems it names, with the content of the proofs"
@@ -136,8 +154,8 @@ def Kind.text : Kind → String
 /-- 意味: 識別の種類ごとの、何を識別するかの日本語の文（カタログの画面に示す。`Kind.text` と同じ内容）。 -/
 def Kind.textJa : Kind → String
   | .configuration => "フレームワーク、SQL の方言、実行エンジン"
-  | .sources => "Lean のプロジェクトと、ローカルのパスで要求するパッケージのソースファイル（verify が作業領域に写す範囲。.lake、.flowtract、.git という名前のディレクトリを除く）。ファイルごとの、プロジェクトかパッケージのディレクトリから見たパスと、内容の SHA-256"
-  | .specification => "プロジェクトが宣言する要件体系と、それが依存する文・前提・定義"
+  | .otherFiles => "Lean のプロジェクトと、ローカルのパスで要求するパッケージのファイルのうち、Lean のソースでないもの（flowtract.toml を除く）。ファイルごとのパスと内容の SHA-256（Lean のコードがコンパイル中に読むことがあるため）"
+  | .specification => "対象の要件体系。要件と条件の識別子と並び、各条件の命題、命題の文と前提（それが依存する定義を含む）。題名・目的・条件の文・説明は比べない"
   | .schemas => "外部の入力テーブルの、宣言されたスキーマ"
   | .implementation => "検証対象と、その依存の閉包のすべてのノードの名前・種類・コンパイル済みの SQL・宣言された依存"
   | .proofs => "証拠と、それが挙げる定理（証明の内容を含む）"
@@ -386,13 +404,32 @@ def Implementation.toJson (x : Implementation) : Json :=
   .obj [("target", .str x.target), ("inputTables", strs x.inputTables),
     ("closure", .arr (x.nodes.map Node.toJson))]
 
-/-- The identification of an implementation: the hash of its document, so of everything the
+/-- 意味: 実装の木。対象、外部入力テーブル、ノードごとの名前・種別・定義の識別・依存先・SQL。 -/
+def Implementation.tree (x : Implementation) : Tree :=
+  .node [.str x.target, Tree.ofList .str x.inputTables,
+    Tree.ofList (fun n : Node => .node [.str n.name, .str n.kind, .str n.definitionDigest,
+      Tree.ofList .str n.dependencies, .str n.sql]) x.nodes]
+
+theorem Implementation.tree_inj {x y : Implementation} (h : x.tree = y.tree) : x = y := by
+  have hs : ∀ a b : String, Tree.str a = Tree.str b ↔ a = b := fun a b => by simp
+  have hn : ∀ a b : Node, (Tree.node [.str a.name, .str a.kind, .str a.definitionDigest,
+      Tree.ofList .str a.dependencies, .str a.sql]) = .node [.str b.name, .str b.kind,
+      .str b.definitionDigest, Tree.ofList .str b.dependencies, .str b.sql] ↔ a = b := by
+    intro a b
+    cases a; cases b
+    simp [Tree.ofList_inj hs]
+    grind
+  cases x; cases y
+  simp [Implementation.tree, Tree.ofList_inj hs, Tree.ofList_inj hn] at h
+  simp [h]
+
+/-- The identification of an implementation: the hash of its tree, so of everything the
 saved result shows of it (the SQL included).
 
-意味: 実装の識別。実装の文書の全体（ノードの名前、種別、依存先、SQL、外部入力テーブル）のハッシュ値。
+意味: 実装の識別。実装の全体（ノードの名前、種別、依存先、SQL、外部入力テーブル）の要約値。
 保存した結果が表示する SQL は、この値が覆う。 -/
-def Implementation.digest (sha : String → String) (x : Implementation) : String :=
-  "sha256:" ++ sha (renderJson x.toJson)
+def Implementation.digest (sha : ByteArray → String) (x : Implementation) : String :=
+  x.tree.identity sha
 
 /-! ## The sources, as `verify` copied them -/
 
@@ -412,14 +449,40 @@ structure SourceFile where
 def sourcesJson (xs : List SourceFile) : Json :=
   .arr (xs.map fun f => .obj [("place", .str f.place), ("path", .str f.path), ("sha256", .str f.sha256)])
 
-/-- **The identification of the sources**: the hash of the whole list (places, paths and
-contents, in the order given: the shell sorts it). A file that was changed, added, removed
-or moved changes the list.
+/-- 意味: Lean のソースファイルか（名前が `.lean` で終わる）。 -/
+def leanSource (f : SourceFile) : Bool := f.path.endsWith ".lean"
 
-意味: ソースの識別。一覧全体（置き場所、パス、中身のハッシュ値）のハッシュ値。変更、追加、削除、移動の
-どれでも、一覧が変わる。 -/
-def sourcesDigest (sha : String → String) (xs : List SourceFile) : String :=
-  "sha256:" ++ sha (renderJson (sourcesJson xs))
+/-- 意味: プロジェクトの設定ファイル `flowtract.toml` か。それが挙げる要件体系・証拠・スキーマは、内容で比べる。 -/
+def settingsFile (f : SourceFile) : Bool := f.place == "project" && f.path == "flowtract.toml"
+
+/-- 意味: 一覧のうち、Lean のソース。 -/
+def leanSources (xs : List SourceFile) : List SourceFile := xs.filter leanSource
+
+/-- **The files that are compared by their bytes**: those that are no Lean source, the settings of
+the project apart.
+
+意味: 中身のバイト列で比べるファイル。Lean のソースでないもの（`flowtract.toml` を除く）。Lean のコードが
+コンパイル中に読むかどうかは分からないので、違いを見過ごさない。 -/
+def otherFiles (xs : List SourceFile) : List SourceFile :=
+  xs.filter fun f => !leanSource f && !settingsFile f
+
+def filesTree (xs : List SourceFile) : Tree :=
+  Tree.ofList (fun f : SourceFile => .node [.str f.place, .str f.path, .str f.sha256]) xs
+
+theorem filesTree_inj {xs ys : List SourceFile} (h : filesTree xs = filesTree ys) : xs = ys := by
+  refine (Tree.ofList_inj ?_).1 h
+  intro a b
+  cases a; cases b
+  simp
+
+/-- **The identification of the files that are not Lean sources**: the hash of the list of
+`otherFiles` (places, paths and contents, in the order given: the shell sorts it). A file that was
+changed, added, removed or moved changes the list.
+
+意味: Lean のソースでないファイルの識別。その一覧（置き場所、パス、中身のハッシュ値）の要約値。変更、追加、
+削除、移動のどれでも、一覧が変わる。 -/
+def filesDigest (sha : ByteArray → String) (xs : List SourceFile) : String :=
+  (filesTree (otherFiles xs)).identity sha
 
 def sourceIn (j : Json) : Option SourceFile :=
   if j.keys.length == 3 && ["place", "path", "sha256"].all j.keys.contains then do
@@ -430,38 +493,235 @@ def sourceIn (j : Json) : Option SourceFile :=
 def sourcesIn (j : Json) : Option (List SourceFile) := do
   (← (← j.get? "sources").items?).mapM sourceIn
 
-/-- 題名: 保存した結果と現在のソースファイルの一覧の識別が違えば、ほかの識別によらず「再検証が必要」と判定される
+/-! ## The object, as it is identified -/
 
-**Two different identifications of the source files give "needs re-verification".** When
-the saved result records the identification of one list of source files, `docs` computes the
-identification of another list, and the two identifications differ — which is a hypothesis
-of this theorem —, the saved result needs re-verification, whatever the other
-identifications say. That two different lists give different identifications is not stated
-here: it rests on the hash function (and on the injectivity of the rendering of the list,
-which is not proved).
+/-- **The object of a verification, as far as it is compared**: per kind the thing itself or why it
+is not available. The one form in which the run that saves a result and `docs`, which compares it,
+describe what they are about; `Object.current` gives the identifications of both.
 
-**ソースファイルの一覧の識別が違えば「再検証が必要」になる。** 保存した結果が記録したソースの一覧の識別と、
-`docs` が現在のファイルから計算した一覧の識別が違えば（これはこの定理の仮定である）、ほかの識別がどうであっても
-「再検証が必要」と判定される。違う一覧から違う識別が計算されることは、この定理は述べていない。それは
-ハッシュ関数に任されている（一覧の書き方が単射であることも証明していない）。
+意味: 比べる範囲での、検証の対象。種類ごとに、そのもの、または、無い理由。結果を保存する検証も、保存した結果と
+現在の対象を比べる `docs` も、この形で対象を述べ、識別は `Object.current` だけで求める。 -/
+structure Object where
+  configuration : Except String String
+  /-- 意味: プロジェクトとローカルのパッケージのファイルの一覧（Lean のソースを含む）。 -/
+  files : Except String (List SourceFile)
+  specification : Except String (List Spec.ConstInfo × Spec.System)
+  schemas : Except String String
+  implementation : Except String Implementation
+  proofs : Except String String
+  projectSemantics : Except String String
+  toolSemantics : Except String String
+  analyzer : Except String String
+
+/-- One identification of the present object per kind: the value, or why there is none.
+
+意味: 現在の対象の識別。種類ごとに、値、または、無い理由。 -/
+abbrev Current := Kind → Except String String
+
+def Current.identities (c : Current) : Identities := fun k => (c k).toOption
+
+/-- The reason when a constant the requirement system names has no content identity. -/
+def noSpecificationText : String :=
+  "the content of a statement or an assumption the requirement system names could not be identified from the compiled project"
+
+/-- 意味: 対象の識別。種類ごとに、値、または、無い理由。 -/
+def Object.current (sha : ByteArray → String) (o : Object) : Current
+  | .configuration => o.configuration
+  | .otherFiles => o.files.map (filesDigest sha)
+  | .specification => o.specification.bind fun x =>
+      (Spec.specificationIdentity sha x.1 x.2).elim (.error noSpecificationText) .ok
+  | .schemas => o.schemas
+  | .implementation => o.implementation.map (Implementation.digest sha)
+  | .proofs => o.proofs
+  | .projectSemantics => o.projectSemantics
+  | .toolSemantics => o.toolSemantics
+  | .analyzer => o.analyzer
+
+/-- **Whether the compiled project is known to be the one of the present Lean sources**: the
+sources are those the saved result recorded, byte for byte, or `lake` said that the compiled modules
+are up to date (`upToDate`; `error`: why not).
+
+意味: コンパイル済みのプロジェクトが、現在の Lean のソースのものだと分かっているか。保存した結果が記録した
+ソースとバイト単位で同じか、コンパイル済みのモジュールが最新であると `lake` が答えたとき。どちらでもなければ、
+その理由。 -/
+def compiledIsPresent (saved : List SourceFile) (files : Except String (List SourceFile))
+    (upToDate : Except String Unit) : Except String Unit :=
+  match files with
+  | .ok now => if leanSources saved = leanSources now then .ok () else upToDate
+  | .error _ => upToDate
+
+/-- **The present object with what was computed from the compiled project only if that is the
+compilation of the present sources**; otherwise the reason why it is not used.
+
+意味: コンパイル済みのプロジェクトから求めた内容（仕様、スキーマ、証明、意味論）を、それが現在のソースの
+ものだと分かっているときだけ使い、分かっていなければ、使わない理由に置き換えた対象。 -/
+def Object.gate (o : Object) (known : Except String Unit) : Object :=
+  match known with
+  | .ok _ => o
+  | .error why =>
+    { o with specification := .error why, schemas := .error why, proofs := .error why
+             projectSemantics := .error why }
+
+/-- 題名: 「一致する」と判定されるのは、コンパイル済みのプロジェクトが現在のソースのものだと分かっているときだけである
+
+**A saved result never corresponds through a compiled project that may be older than its
+sources.**
+
+**「一致する」と判定されるなら、現在の Lean のソースは記録されたものとバイト単位で同じか、コンパイル済みの
+モジュールが最新であると `lake` が答えている。** ソースを書き換えてコンパイルし直していないプロジェクトの古い
+識別によって、「一致する」になることは無い。
 
 変数:
-* `sha` — ハッシュ関数。例: SHA-256 の 16 進表記
+* `sha` — バイト列を要約値にする関数。例: SHA-256
+* `saved` — 保存した結果が記録している識別
+* `o` — 現在の対象
+* `was` — 保存した結果が記録したファイルの一覧
+* `upToDate` — コンパイル済みのモジュールが最新かという問いへの `lake` の答え -/
+theorem corresponds_compiled (sha : ByteArray → String) (saved : Identities) (o : Object)
+    (was : List SourceFile) (upToDate : Except String Unit)
+    (h : correspondence saved
+      ((o.gate (compiledIsPresent was o.files upToDate)).current sha).identities = .corresponds) :
+    (∃ now, o.files = .ok now ∧ leanSources was = leanSources now) ∨ upToDate = .ok () := by
+  obtain ⟨v, -, -, hv⟩ := (corresponds_iff _ _).1 h .proofs
+  cases hk : compiledIsPresent was o.files upToDate with
+  | error why =>
+    rw [hk] at hv
+    simp [Current.identities, Object.gate, Object.current, Except.toOption] at hv
+  | ok _ =>
+    unfold compiledIsPresent at hk
+    split at hk
+    · rename_i now hf
+      split at hk
+      · rename_i he; exact Or.inl ⟨now, hf, he⟩
+      · exact Or.inr hk
+    · exact Or.inr hk
+
+/-- 意味: 対象のうち、木にして要約する 3 つ（仕様、実装、Lean のソースでないファイル）のバイト列。 -/
+def Object.hashed (o : Object) : List ByteArray :=
+  (o.specification.toOption.map fun x => (Spec.specificationTree x.1 x.2).bytes).toList ++
+    (o.implementation.toOption.map fun x => x.tree.bytes).toList ++
+    (o.files.toOption.map fun x => (filesTree (otherFiles x)).bytes).toList
+
+private theorem toOption_some {α : Type} {e : Except String α} {v : α} (h : e.toOption = some v) :
+    e = .ok v := by
+  cases e with
+  | error _ => cases h
+  | ok _ => simp only [Except.toOption, Option.some.injEq] at h; rw [h]
+
+/-- 題名: 2 つの対象が「一致する」なら、要約関数が衝突しない限り、仕様は表示用の情報を除いて同じで、実装、Lean のソースでないファイル、スキーマ・証明・意味論・解析器の識別も同じである
+
+**What "corresponds" means about the two objects.** Let the identifications of the saved result be
+those of the object `a` and the present ones those of `b`. If they correspond, then, unless the
+hash collides on two of the byte strings concerned: the requirement systems are the same up to
+their display data, with the same content of every statement and assumption they name; the
+implementations are the same (every node with its SQL, kind and dependencies, the input tables);
+the files that are no Lean sources are the same; and the framework, dialect and engine, the
+declared schemas, the proofs, the semantics of the project and of the tool and the analyzer are
+equal as identified. So leaving out titles and texts opens no way by which the result of one
+object is shown as the result of another. The verdict of a verification is the same for
+requirement systems that differ in their display data only (`Verify.outcome_same_without_display`).
+
+**「一致する」と判定された 2 つの対象は、要約関数が衝突しない限り、題名や説明などの表示用の情報を除いて同じ
+要件体系（文と前提の内容を含む）、同じ実装、同じ「Lean のソースでないファイル」を持ち、フレームワークなどの構成、
+スキーマ、証明、プロジェクトとツールの意味論、解析器の識別も同じである。** 題名や説明を比べないことによって、別の
+対象の結果が現在の対象の結果として示されることは無い。
+
+変数:
+* `sha` — バイト列を要約値にする関数。例: SHA-256
+* `a` — 結果を保存した検証の対象
+* `b` — 現在の対象 -/
+theorem corresponds_same_object (sha : ByteArray → String) (a b : Object)
+    (hcoll : ∀ x ∈ a.hashed, ∀ y ∈ b.hashed, sha x = sha y → x = y)
+    (h : correspondence (a.current sha).identities (b.current sha).identities = .corresponds) :
+    (∃ x y, a.specification = .ok x ∧ b.specification = .ok y ∧
+        x.2.withoutDisplay = y.2.withoutDisplay ∧ x.2.refs x.1 = y.2.refs y.1) ∧
+      (∃ x, a.implementation = .ok x ∧ b.implementation = .ok x) ∧
+      (∃ x y, a.files = .ok x ∧ b.files = .ok y ∧ otherFiles x = otherFiles y) ∧
+      ∀ k ∈ [Kind.configuration, .schemas, .proofs, .projectSemantics, .toolSemantics, .analyzer],
+        ∃ v, a.current sha k = .ok v ∧ b.current sha k = .ok v := by
+  have key : ∀ k, ∃ v, a.current sha k = .ok v ∧ b.current sha k = .ok v := fun k => by
+    obtain ⟨v, -, h1, h2⟩ := (corresponds_iff _ _).1 h k
+    exact ⟨v, toOption_some h1, toOption_some h2⟩
+  refine ⟨?_, ?_, ?_, fun k _ => key k⟩
+  · obtain ⟨v, h1, h2⟩ := key .specification
+    simp only [Object.current] at h1 h2
+    cases ha : a.specification with
+    | error _ => rw [ha] at h1; cases h1
+    | ok x =>
+      cases hb : b.specification with
+      | error _ => rw [hb] at h2; cases h2
+      | ok y =>
+        rw [ha] at h1; rw [hb] at h2
+        simp only [Except.bind] at h1 h2
+        cases hx : Spec.specificationIdentity sha x.1 x.2 with
+        | none => rw [hx] at h1; cases h1
+        | some vx =>
+          cases hy : Spec.specificationIdentity sha y.1 y.2 with
+          | none => rw [hy] at h2; cases h2
+          | some vy =>
+            rw [hx] at h1; rw [hy] at h2
+            simp only [Option.elim, Except.ok.injEq] at h1 h2
+            subst h1
+            subst h2
+            refine ⟨x, y, rfl, rfl, Spec.specificationIdentity_same sha x.1 y.1 x.2 y.2 _
+              (hcoll _ ?_ _ ?_) hx hy⟩
+            · simp [Object.hashed, ha, Except.toOption]
+            · simp [Object.hashed, hb, Except.toOption]
+  · obtain ⟨v, h1, h2⟩ := key .implementation
+    simp only [Object.current] at h1 h2
+    cases ha : a.implementation with
+    | error _ => rw [ha] at h1; cases h1
+    | ok x =>
+      cases hb : b.implementation with
+      | error _ => rw [hb] at h2; cases h2
+      | ok y =>
+        rw [ha] at h1; rw [hb] at h2
+        simp only [Except.map, Except.ok.injEq] at h1 h2
+        have : x = y := Implementation.tree_inj (Tree.identity_inj
+          (hcoll _ (by simp [Object.hashed, ha, Except.toOption]) _
+            (by simp [Object.hashed, hb, Except.toOption])) (h1.trans h2.symm))
+        exact ⟨x, rfl, by rw [this]⟩
+  · obtain ⟨v, h1, h2⟩ := key .otherFiles
+    simp only [Object.current] at h1 h2
+    cases ha : a.files with
+    | error _ => rw [ha] at h1; cases h1
+    | ok x =>
+      cases hb : b.files with
+      | error _ => rw [hb] at h2; cases h2
+      | ok y =>
+        rw [ha] at h1; rw [hb] at h2
+        simp only [Except.map, Except.ok.injEq] at h1 h2
+        exact ⟨x, y, rfl, rfl, filesTree_inj (Tree.identity_inj
+          (hcoll _ (by simp [Object.hashed, ha, Except.toOption]) _
+            (by simp [Object.hashed, hb, Except.toOption])) (h1.trans h2.symm))⟩
+
+/-- 題名: Lean のソースでないファイルが保存したときと違えば、要約関数が衝突しない限り、ほかの識別によらず「再検証が必要」と判定される
+
+**A difference of a file that is no Lean source is never passed over**: when the files the saved
+result recorded and the present ones differ (a changed, added, removed or moved file), the saved
+result needs re-verification, whatever the other identifications say, unless the hash collides on
+the two lists.
+
+**Lean のソースでないファイル（`flowtract.toml` を除く）に、変更、追加、削除、移動が 1 つでもあれば、ほかの識別が
+どうであっても「再検証が必要」と判定される。** Lean のコードがコンパイル中に読むかもしれないファイルの違いを、
+見過ごさない。
+
+変数:
+* `sha` — バイト列を要約値にする関数。例: SHA-256
 * `saved` — 保存した結果が記録している識別
 * `current` — 現在の対象から計算した識別
-* `a` — 保存した結果のソースファイルの一覧。例: `Shop/Requirements.lean` とその SHA-256 など
-* `b` — 現在のソースファイルの一覧。例: 題名を書き換えた `Shop/Requirements.lean` とその SHA-256 など -/
-theorem sources_differ (sha : String → String) (saved current : Identities)
-    (a b : List SourceFile) (ha : saved .sources = some (sourcesDigest sha a))
-    (hb : current .sources = some (sourcesDigest sha b))
-    (hd : sourcesDigest sha a ≠ sourcesDigest sha b) :
-    correspondence saved current = .needsReverification := by
-  have ne : ∀ xs, sourcesDigest sha xs ≠ "" := by
-    intro xs h
-    have := congrArg String.length h
-    simp [sourcesDigest] at this
-  exact (needsReverification_iff saved current).2
-    ⟨.sources, _, _, ne a, ne b, hd, ha, hb⟩
+* `a` — 保存した結果のファイルの一覧
+* `b` — 現在のファイルの一覧。例: `include_str` で読む文書を書き換えたもの -/
+theorem files_differ (sha : ByteArray → String) (saved current : Identities)
+    (a b : List SourceFile) (ha : saved .otherFiles = some (filesDigest sha a))
+    (hb : current .otherFiles = some (filesDigest sha b))
+    (hcoll : sha (filesTree (otherFiles a)).bytes = sha (filesTree (otherFiles b)).bytes →
+      (filesTree (otherFiles a)).bytes = (filesTree (otherFiles b)).bytes)
+    (hd : otherFiles a ≠ otherFiles b) :
+    correspondence saved current = .needsReverification :=
+  (needsReverification_iff saved current).2
+    ⟨.otherFiles, _, _, Tree.identity_ne _ _, Tree.identity_ne _ _,
+      fun he => hd (filesTree_inj (Tree.identity_inj hcoll he)), ha, hb⟩
 
 /-! ## The document -/
 
@@ -698,11 +958,13 @@ theorem fileName_safe (hash : String → String) (target : String) :
 
 /-! ## Reading a saved result -/
 
-/-- 意味: 読み取った、保存された検証結果。対象、記録されている識別、実装、文書の項目。 -/
+/-- 意味: 読み取った、保存された検証結果。対象、記録されている識別、実装、ファイルの一覧、文書の項目。 -/
 structure Document where
   target : String
   identities : Identities
   implementation : Implementation
+  /-- 意味: 記録されたファイルの一覧（Lean のソースを含む）。 -/
+  sources : List SourceFile
   content : Json
 
 def feeds : List Char → List Char
@@ -711,6 +973,36 @@ def feeds : List Char → List Char
     match c, cs with
     | '\r', '\n' :: rest => '\n' :: feeds rest
     | c, cs => c :: feeds cs
+
+/-- `feeds` with an accumulator: what is run, so that a long file needs no deep stack. -/
+def feedsTo (acc : List Char) : List Char → List Char
+  | [] => acc.reverse
+  | c :: cs =>
+    match c, cs with
+    | '\r', '\n' :: rest => feedsTo ('\n' :: acc) rest
+    | c, cs => feedsTo (c :: acc) cs
+
+theorem feedsTo_eq (acc cs : List Char) : feedsTo acc cs = acc.reverse ++ feeds cs := by
+  fun_induction feedsTo acc cs with
+  | case1 acc => simp [feeds]
+  | case2 acc rest ih => rw [ih]; simp [feeds]
+  | case3 acc c cs h ih =>
+    rw [ih]
+    have : feeds (c :: cs) = c :: feeds cs := by
+      rw [feeds.eq_def]
+      split
+      · rename_i h'; cases h'
+      · rename_i c' cs' h'
+        cases h'
+        split
+        · rename_i rest; exact absurd rfl (h rest rfl)
+        · rfl
+    simp [this]
+
+def feedsFast (cs : List Char) : List Char := feedsTo [] cs
+
+@[csimp] theorem feeds_eq_fast : @feeds = @feedsFast := by
+  funext cs; simp [feedsFast, feedsTo_eq]
 
 /-- The text with the line ends of another system (`\r\n`) written as line feeds: a version
 control system may have converted them, and the writer never writes a carriage return (it
@@ -864,8 +1156,8 @@ in this order, and the first violation is the reason of the refusal:
    rest (`Effects.unchanged`), line ends apart;
 3. it has exactly the members of the format, each with its shape;
 4. the implementation can be read, is about the target the document names, and has the
-   identification the document states; the list of source files can be read and has the
-   identification of the sources the document states;
+   identification the document states; the list of source files can be read and the files in it
+   that are no Lean sources have the identification the document states;
 5. its conditions are exactly the twelve conditions of a verification, each once and in the
    order every report lists them (`conditionsClosed`);
 6. the document does not contradict itself (`consistent`): whether it is established, its
@@ -876,14 +1168,15 @@ in this order, and the first violation is the reason of the refusal:
 
 意味: 保存した検証結果の読み取り。文書は信頼しない入力として扱い、上の 6 つを順に確かめ、最初に
 満たさなかったものを理由として断る。受け付けた文書が本物であること（Flowtract が書いたこと）は、
-これでは分からない。 -/
-def read (hash : String → String) (text : String) (j : Json) : Except String Document :=
+これでは分からない。前の版の形式（要件のどの条件に命題が属するかを記録していない）は、足りない情報を推測で
+補わずに、理由を付けて断る。 -/
+def read (hash : ByteArray → String) (text : String) (j : Json) : Except String Document :=
   if j.getStr? "schema" ≠ some format then
     .error (match j.getStr? "schema" with
       | some s => "its format is " ++ quote s ++ ", which this version of Flowtract does not read (it reads " ++
-          format ++ "); write it again with `flowtract verify --save-result` of this version"
+          format ++ "). Whether it is about the present object cannot be confirmed: an earlier format does not record everything that is compared (the condition each proposition belongs to, for one), and nothing is filled in by guessing. Write it again with `flowtract verify --save-result` of this version"
       | none => "it is not a saved verification result: it names no format (expected " ++ format ++ ")")
-  else if Effects.unchanged hash (lineFeeds text) ≠ true then
+  else if Effects.unchanged (fun s => hash s.toUTF8) (lineFeeds text) ≠ true then
     .error "it was changed after it was written: its first line does not carry the SHA-256 of the rest; write it again with `flowtract verify --save-result`"
   else if hasExactly j ("generated" :: members.map (·.1)) ≠ true then
     .error ("its members are not those of the format " ++ format)
@@ -897,14 +1190,14 @@ def read (hash : String → String) (text : String) (j : Json) : Except String D
         .error "its implementation is about another target than the one it names"
       else if identitiesIn ids .implementation ≠ some (x.digest hash) then
         .error "the SQL and the dependencies it shows do not have the identification of the implementation it states"
-      else if identitiesIn ids .sources ≠ some (sourcesDigest hash src) then
-        .error "the source files it lists do not have the identification of the sources it states"
+      else if identitiesIn ids .otherFiles ≠ some (filesDigest hash src) then
+        .error "the files it lists do not have the identification of the files it states"
       else if conditionsClosed j ≠ true then
         .error "its conditions are not exactly the twelve conditions of a verification, each once and in the order a report lists them"
       else if consistent j ≠ true then
         .error "it contradicts itself: whether the verification is established, the exit code, the reason or the first line is not what its conditions and the results of its propositions give, its notice or its trust statements are not those of this version, or it says established and lists a proposition that is not proved or a counterexample"
       else
-        .ok { target, identities := identitiesIn ids, implementation := x
+        .ok { target, identities := identitiesIn ids, implementation := x, sources := src
               content := .obj (members.filterMap fun m => (j.get? m.1).map fun v => (m.1, v)) }
     | _, _, _, _ => .error "its implementation, its list of source files, its target or its identification cannot be read"
 
@@ -913,30 +1206,30 @@ def read (hash : String → String) (text : String) (j : Json) : Except String D
 **What is accepted is of the known format, has a first line that fits the rest, states
 exactly the conditions of a verification in their order (`conditionsClosed`), does not
 contradict itself (`consistent`), the SQL it shows is the SQL its identification of the
-implementation is about, and the source files it lists are those its identification of the
-sources is about.** Anything else is refused. Not stated: that the document is authentic,
+implementation is about, and the files it lists that are no Lean sources are those its
+identification of the files is about.** Anything else is refused. Not stated: that the document is authentic,
 and that a document `verify` writes is accepted — the agreement of the writer and this
 reading is no theorem and rests on the finite runs of `scripts/check_saved_results.py`.
 
 **受け付けるのは、知っている形式と版の文書で、1 行目のハッシュ値が残りの内容と合い、条件がちょうど検証の
 12 個の条件をその順に並べたもので（`conditionsClosed`）、自分自身と矛盾せず
 （`consistent`）、表示する SQL と依存先が、記録されている実装の識別どおりのもので、並べたソースファイルが、
-記録されているソースの識別どおりのものだけである。** 本物であること（Flowtract が書いたこと）は、この
+Lean のソースを除いて、記録されているファイルの識別どおりのものだけである。** 本物であること（Flowtract が書いたこと）は、この
 命題は述べていない。ハッシュ値は、だれでも計算して書ける。`verify` が書いた文書をこの読み取りが受け付ける
 こと（書き手と読み手の一致）も、この命題は述べていない。それは定理ではなく、`check_saved_results.py` の実行
 （有限回）で確かめているだけである。
 
 変数:
-* `hash` — ハッシュ関数。例: SHA-256 の 16 進表記
+* `hash` — バイト列のハッシュ関数。例: SHA-256 の 16 進表記
 * `text` — ファイルの内容。例: `shop.mart.valid_orders.flowtract-result.json` の内容
 * `j` — その内容を JSON として読んだ値
 * `d` — 読み取った結果 -/
-theorem read_accepted (hash : String → String) (text : String) (j : Json) (d : Document)
+theorem read_accepted (hash : ByteArray → String) (text : String) (j : Json) (d : Document)
     (h : read hash text j = .ok d) :
-    j.getStr? "schema" = some format ∧ Effects.unchanged hash (lineFeeds text) = true ∧
+    j.getStr? "schema" = some format ∧ Effects.unchanged (fun s => hash s.toUTF8) (lineFeeds text) = true ∧
       conditionsClosed j = true ∧ consistent j = true ∧ d.identities .implementation = some (d.implementation.digest hash) ∧
       d.implementation.target = d.target ∧
-      ∃ src, sourcesIn j = some src ∧ d.identities .sources = some (sourcesDigest hash src) := by
+      ∃ src, sourcesIn j = some src ∧ d.sources = src ∧ d.identities .otherFiles = some (filesDigest hash src) := by
   unfold read at h
   split at h
   · cases h
@@ -968,7 +1261,7 @@ theorem read_accepted (hash : String → String) (text : String) (j : Json) (d :
     cases h
     exact ⟨Decidable.not_not.1 hf, Decidable.not_not.1 hu, Decidable.not_not.1 hcl,
       Decidable.not_not.1 hc,
-      Decidable.not_not.1 hi, Decidable.not_not.1 ht, src, hsrc, Decidable.not_not.1 hs⟩
+      Decidable.not_not.1 hi, Decidable.not_not.1 ht, src, hsrc, rfl, Decidable.not_not.1 hs⟩
   · cases h
 
 /-- 題名: 自分と矛盾しない保存結果では、成立したか・終了コード・理由などの項目が、残りの内容から計算したとおりに書かれている
@@ -1001,13 +1294,6 @@ theorem consistent_expected (j : Json) (h : consistent j = true) :
 
 /-! ## The comparison, as it is shown -/
 
-/-- One identification of the present object per kind: the value, or why there is none.
-
-意味: 現在の対象の識別。種類ごとに、値、または、無い理由。 -/
-abbrev Current := Kind → Except String String
-
-def Current.identities (c : Current) : Identities := fun k => (c k).toOption
-
 def comparisonName : Comparison → String
   | .equal => "equal"
   | .different => "different"
@@ -1026,15 +1312,15 @@ def comparisonsJson (saved : Identities) (c : Current) : Json :=
 
 意味: 対応の状態の意味。状態に必ず添えて示す。 -/
 def Correspondence.text : Correspondence → String
-  | .corresponds => "Every identification listed is equal in the saved result and in the present object as docs computed it when this catalog was generated: the source files of the Lean project and of its packages named by a local path (path and SHA-256 of every file, as verify copies them), the compiled artifacts named to docs, the framework, dialect and engine, the specification, the declared schemas, the proofs and the semantics computed from the compiled project, and the analyzer. This is a match of what was recorded with what was found at that moment, not a verification: nothing was verified again, and it is not known whether Flowtract wrote the file."
-  | .needsReverification => "At least one identification differs: the saved result is about another object than the present one. Run `flowtract verify` for the present specification, implementation and proofs; nothing of the saved result is a result about them. (If the sources are equal and only identifications computed from the compiled project differ, the compiled project .lake/build may be older than its sources: `lake build` and generate the catalog again.)"
-  | .cannotBeConfirmed => "No identification that could be compared differs, but at least one could not be compared. Whether the saved result is about the present object is not known."
+  | .corresponds => "Every identification listed is equal in the saved result and in the present object as docs computed it when this catalog was generated. Titles, purposes, condition texts and descriptions are not compared: they affect no proof, and a change of them is shown in the requirement difference. This is a match of what was recorded with what was found at that moment, not a verification: nothing was verified again, and it is not known whether Flowtract wrote the file."
+  | .needsReverification => "At least one identification differs: the saved result is about another object than the present one. Run `flowtract verify` for the present specification, implementation and proofs; nothing of the saved result is a result about them."
+  | .cannotBeConfirmed => "No identification that could be compared differs, but at least one could not be compared, for the reason given with it. Whether the saved result is about the present object is not known."
 
 /-- 意味: 対応の状態の意味を日本語で言う文（`Correspondence.text` と同じ内容。画面に示す）。 -/
 def Correspondence.textJa : Correspondence → String
-  | .corresponds => "比べた識別は、保存された結果と、このカタログを生成した時点で docs が求めた現在の対象とで、すべて等しい。比べたのは、Lean のプロジェクトとローカルのパスで要求するパッケージのソースファイル（verify が写すとおりの、すべてのファイルのパスと SHA-256）、docs に渡したコンパイル済み成果物、フレームワーク・方言・実行エンジン、仕様、宣言されたスキーマ、証明、コンパイル済みのプロジェクトから求めた意味論、解析器である。これは記録されたものと、その時点で見つかったものの照合で、検証ではない。検証をやり直してはおらず、ファイルを Flowtract が書いたことも確かめていない。"
-  | .needsReverification => "違う識別が 1 つ以上ある。保存された結果は、現在の対象とは別の対象についての結果である。現在の仕様・実装・証明については flowtract verify を実行し直す。保存された結果のどの内容も、現在の対象についての結果ではない。（ソースが等しく、コンパイル済みのプロジェクトから求めた識別だけが違うときは、.lake/build がソースより古い可能性がある。lake build をしてカタログを生成し直す。）"
-  | .cannotBeConfirmed => "比べられた識別に違うものは無いが、比べられなかった識別が 1 つ以上ある。保存された結果が現在の対象についてのものかどうかは分からない。"
+  | .corresponds => "比べた識別は、保存された結果と、このカタログを生成した時点で docs が求めた現在の対象とで、すべて等しい。題名・目的・条件の文・説明は、証明に影響しないので比べていない（変更は要件の差分に示す）。これは記録されたものと、その時点で見つかったものの照合で、検証ではない。検証をやり直してはおらず、ファイルを Flowtract が書いたことも確かめていない。"
+  | .needsReverification => "違う識別が 1 つ以上ある。保存された結果は、現在の対象とは別の対象についての結果である。現在の仕様・実装・証明については flowtract verify を実行し直す。保存された結果のどの内容も、現在の対象についての結果ではない。"
+  | .cannotBeConfirmed => "比べられた識別に違うものは無いが、比べられなかった識別が 1 つ以上ある（理由は識別ごとに示す）。保存された結果が現在の対象についてのものかどうかは分からない。"
 
 /-- **The columns a counterexample does not show**: per counterexample of the document (in its
 order) and per input table of its data, the columns of the declared schema of that table (the

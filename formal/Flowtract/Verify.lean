@@ -2,6 +2,7 @@ import Flowtract.Obligation
 import Flowtract.Words.Sql
 import Flowtract.Schema
 import Flowtract.Sql.Lemmas
+import Flowtract.Spec
 
 /-!
 # Flowtract.Verify — the proof goal as a Lean proposition
@@ -224,7 +225,9 @@ admissible input: the model has a successful result, and no failing and no diver
 def successGoal (m : Model) (rd : ReqDef) (as : List AssumptionDef) : Prop :=
   ∀ ctx : Ctx, TotalSuccess (modelSem ctx m) ⟨Admissible m as, rd.post, true⟩
 
-/-- **The goal of normal execution.** For every execution context and every admissible
+/-- 題名: 対象にするどの入力でも、パイプラインの実行は必ず成功し、ほかの終わり方は無い
+
+**The goal of normal execution.** For every execution context and every admissible
 input: the model has a successful result, and every outcome the model permits is a
 success — no run-time error of the formal SQL semantics and no run without a result. It is
 the success goal without a requirement statement (`successGoal_iff_runGoal`). Flowtract
@@ -242,6 +245,11 @@ Lean に前提として明示する。
 実行は無い」。 -/
 def runGoal (m : Model) (as : List AssumptionDef) : Prop :=
   ∀ ctx : Ctx, TotalSuccess (modelSem ctx m) ⟨Admissible m as, fun _ _ => True, true⟩
+
+/-- The name the requirement systems use for the goal of normal execution is the name of `runGoal`.
+
+正常実行の命題の内容として示す定義（`Spec.normalExecutionGoal`）は、証明目標 `runGoal` である。 -/
+theorem normalExecutionGoal_eq : Spec.normalExecutionGoal = ``runGoal := rfl
 
 /-- **The goal of a satisfiability witness.** Some input database is admissible: the schema
 premise and the listed assumptions can hold together. Without a proof of this for the
@@ -531,6 +539,13 @@ theorem runGoal_single (m : Model) (q : Query)
 /-! ## What the goals are called in a reading -/
 
 reading_noun modelWords : "形式モデル" note "コンパイル済み SQL から作ったモデル。対象のテーブルまたは論理ビューの名前、外部入力テーブルの宣言、依存閉包の各ノード（テーブルか論理ビューか、形式モデルでのクエリ）を含む。" := Model
+-- what the goal of normal execution is made of: a project reads its definition without `Flowtract.Words`
+reading_phrase vcContractMk {I S : Type} (a : I → Prop) (p : I → S → Prop) (b : Bool) :
+    "入力の条件：{a}、事後条件：{p}、成功まで求めるかどうか：{b}からなる契約" := Contract.mk a p b
+reading_phrase vdTotalSuccess {I S : Type} (run : Semantics I S) (c : Contract I S) : "{run}は、{c}のもとで必ず成功する"
+  note "前提を満たすどの入力にも成功する結果が少なくとも 1 つあり、失敗する結果も停止しない結果も許されないこと。" := TotalSuccess run c
+reading_phrase vvModelSem (ctx : Ctx) (m : Model) : "{ctx}のもとで{m}の実行に許される結果"
+  note "入力データごとに、対象について許される実行結果（成功して得られるテーブル、失敗、停止しない実行）を定める。テーブルのノードは実行したときの評価結果を保持し、論理ビューはそれを読むノードがその時点で評価する。" := modelSem ctx m
 reading_phrase conformWords (m : Model) (db : Database) : "{db}には、{m}の入力テーブルがすべて宣言どおりにある"
   note "宣言されたどの入力テーブルも存在し、どの行も、宣言された型の値を持つ。NULL は許すが、REQUIRED と宣言された列の値は NULL でない。" := inputsConform m db
 reading_phrase inputRowWords (t : Schema.Table) (r : Row) : "{r}は、{t}の宣言に合う行である"

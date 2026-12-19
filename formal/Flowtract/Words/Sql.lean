@@ -45,6 +45,33 @@ reading_phrase cellNotNull (r : Row) (i : Nat) : "{r}の位置{i}（先頭が位
 reading_phrase cellIs (r : Row) (i : Nat) (v : Value) : "{r}の位置{i}（先頭が位置 0）の列の値は、{v}である" := r[i]? = some v
 reading_phrase cell (r : Row) (i : Nat) : "{r}の位置{i}（先頭が位置 0）の列（その位置に列が無ければ値なし）"
   note "その位置に列があれば「値あり」で、その中身が列の値（NULL のこともある）。その位置に列が無ければ「値なし」。「値あり」は NULL でないことを意味しない。" := r[i]?
+
+/-! ### A column by its name
+
+The same terms where the table of the row is determined by the proposition and its column names
+are known: the name stands for the position (`Flowtract.Reading.posOf_nameAt`). What a position
+says about a missing column is said here too. -/
+
+reading_column colNotInt (r : Row) (i : Nat) (n : Int) : "{r}の `{i}` 列の値は、整数{n}以外である（NULL の場合と、行にその列が無い場合も含む）" at i := r[i]? ≠ some (Value.int n)
+reading_column colNotBool (r : Row) (i : Nat) (b : Bool) : "{r}の `{i}` 列の値は、真偽値{b}以外である（NULL の場合と、行にその列が無い場合も含む）" at i := r[i]? ≠ some (Value.bool b)
+reading_column colInt (r : Row) (i : Nat) (n : Int) : "{r}の `{i}` 列の値は、NULL でない整数{n}である" at i := r[i]? = some (Value.int n)
+reading_column colBool (r : Row) (i : Nat) (b : Bool) : "{r}の `{i}` 列の値は、NULL でない真偽値{b}である" at i := r[i]? = some (Value.bool b)
+reading_column colNull (r : Row) (i : Nat) : "{r}の `{i}` 列の値は、NULL である" at i := r[i]? = some (none : Value)
+reading_column colNotNull (r : Row) (i : Nat) : "{r}の `{i}` 列の値は、NULL ではない（行にその列が無い場合も含む）" at i := r[i]? ≠ some (none : Value)
+reading_column colIs (r : Row) (i : Nat) (v : Value) : "{r}の `{i}` 列の値は、{v}である" at i := r[i]? = some v
+reading_column col (r : Row) (i : Nat) : "{r}の `{i}` 列（行にその列が無ければ値なし）" at i
+  note "行にその列があれば「値あり」で、その中身が列の値（NULL のこともある）。無ければ「値なし」。「値あり」は NULL でないことを意味しない。" := r[i]?
+
+/-! ### A value that is there, and gets a name -/
+
+reading_intro_column introColInt (r : Row) (i : Nat) : "{r}の `{i}` 列の値は、NULL でない整数である" at i value := fun n : Int => r[i]? = some (Value.int n)
+reading_intro_column introColBool (r : Row) (i : Nat) : "{r}の `{i}` 列の値は、NULL でない真偽値である" at i value := fun b : Bool => r[i]? = some (Value.bool b)
+reading_intro_column introCol (r : Row) (i : Nat) : "{r}の `{i}` 列には値がある（NULL のこともある）" at i value := fun v : Value => r[i]? = some v
+reading_intro introCellInt (r : Row) (i : Nat) : "{r}の位置{i}（先頭が位置 0）の列の値は、NULL でない整数である" value := fun n : Int => r[i]? = some (Value.int n)
+reading_intro introCellBool (r : Row) (i : Nat) : "{r}の位置{i}（先頭が位置 0）の列の値は、NULL でない真偽値である" value := fun b : Bool => r[i]? = some (Value.bool b)
+reading_intro introCell (r : Row) (i : Nat) : "{r}の位置{i}（先頭が位置 0）の列には値がある（NULL のこともある）" value := fun v : Value => r[i]? = some v
+reading_intro introTable (db : Database) (n : String) : "{db}には{n}という名前のテーブルがある" content := fun t : Table => db n = some t
+
 reading_phrase rowCount (r : Row) (t : Table) : "{t}に{r}と同じ行が現れる回数" := List.count r t
 reading_phrase tableIs (db : Database) (n : String) (t : Table) : "{db}には{n}という名前のテーブルがあり、その内容は{t}である" := db n = some t
 reading_phrase tableAbsent (db : Database) (n : String) : "{db}には{n}という名前のテーブルが無い" := db n = none

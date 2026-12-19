@@ -272,3 +272,26 @@ ReadbackCases.RevC5.mt ReadbackCases.RevC5.mt2
 # The third independent review of the check of readings: names that print alike
 ReadbackCases.RevC6.pA ReadbackCases.RevC6.pB
 ReadbackCases.RevC6.qA ReadbackCases.RevC6.qB
+# Columns by their names, and values that are stated and named (E5-C3)
+ReadbackCases.Columns.a1 ReadbackCases.Columns.a0
+ReadbackCases.Columns.b1 ReadbackCases.Columns.b0
+ReadbackCases.Columns.a1 ReadbackCases.Columns.b0
+ReadbackCases.Columns.a1 ReadbackCases.Columns.b1
+ReadbackCases.Columns.a1 ReadbackCases.Columns.a2
+ReadbackCases.Columns.twice0 ReadbackCases.Columns.twice1
+ReadbackCases.Columns.both0 ReadbackCases.Columns.both1
+ReadbackCases.Columns.orLeak0 ReadbackCases.Columns.orLeak1
+ReadbackCases.Columns.keyA ReadbackCases.Columns.keyB
+ReadbackCases.Columns.keyTwo ReadbackCases.Columns.keyTwoSwapped
+ReadbackCases.Columns.v1 ReadbackCases.Columns.v1swapped
+ReadbackCases.Columns.v1 ReadbackCases.Columns.v1bool
+ReadbackCases.Columns.v2 ReadbackCases.Columns.v2other
+ReadbackCases.Columns.vNot ReadbackCases.Columns.vNotIn
+ReadbackCases.Columns.vNot ReadbackCases.Columns.v1
+ReadbackCases.Columns.vPremise ReadbackCases.Columns.vConclusion
+ReadbackCases.Columns.vOr ReadbackCases.Columns.vAnd
+ReadbackCases.Columns.vAnd ReadbackCases.Columns.vAndIn
+ReadbackCases.Columns.oth ReadbackCases.Columns.othTrue
+ReadbackCases.Columns.oth ReadbackCases.Columns.othUses
+ReadbackCases.Columns.othProp ReadbackCases.Columns.othPropSwapped
+ReadbackCases.Columns.othThree ReadbackCases.Columns.othThreeOrder
