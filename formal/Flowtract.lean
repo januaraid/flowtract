@@ -1,3 +1,4 @@
+import Flowtract.Notation
 import Flowtract.Words
 import Flowtract.Words.Sql
 import Flowtract.Words.Engine
@@ -32,7 +33,6 @@ import Flowtract.Dependency
 import Flowtract.Verdict
 import Flowtract.Identity
 import Flowtract.Verification
-import Flowtract.RequirementDiff
 import Flowtract.TrustBoundary
 import Flowtract.Pipeline
 import Flowtract.Pipeline.Inline
@@ -85,6 +85,7 @@ import Flowtract.Verify.LibShape
 import Flowtract.Verify.Certificate
 import Flowtract.Verify.Counterexample
 import Flowtract.Verify.Run
+import Flowtract.Verify.Shown
 import Flowtract.Verify.Render
 import Flowtract.Verify.ReportJa
 import Flowtract.Verify.Saved

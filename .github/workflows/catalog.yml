@@ -33,8 +33,8 @@
 # generator, reader and settings (formal/: lakefile, toolchain, manifest, flowtract.toml,
 # every source, which the catalog also shows as text); the two sample projects (samples/);
 # the command line and the page's script and style sheet (crates/, Cargo.toml, Cargo.lock,
-# rust-toolchain.toml); the six scripts the steps call (scripts/check_no_local_paths.py,
-# scripts/check_no_compiler.py, scripts/check_read.py, scripts/check_catalog.py, scripts/check_viewer.py,
+# rust-toolchain.toml); the seven scripts the steps call (scripts/check_no_local_paths.py,
+# scripts/check_no_compiler.py, scripts/check_no_network.py, scripts/check_read.py, scripts/check_catalog.py, scripts/check_viewer.py,
 # scripts/review_projects.py); the fixture that check_read.py, `cargo test` and the review projects read
 # (testdata/shop/, with the saved results of testdata/shop/review/results); this file. Nothing else of the repository is read:
 # no step opens README.md, CLAUDE.md, docs/, research/, analyzer/ or the other workflows.
@@ -70,6 +70,7 @@ on:
       - "scripts/check_read.py"
       - "scripts/check_no_local_paths.py"
       - "scripts/check_no_compiler.py"
+      - "scripts/check_no_network.py"
       - "scripts/check_viewer.py"
       - "scripts/review_projects.py"
       - "testdata/shop/**"
@@ -158,6 +159,8 @@ jobs:
           python3 scripts/check_no_local_paths.py target/release/flowtract target/release/flowtract-dev
           # no WebAssembly compiler in the executables (a search for the names of the compiler, not a proof)
           python3 scripts/check_no_compiler.py target/release/flowtract target/release/flowtract-dev
+          # no network code in the sources and no new package (a search for names, not a proof)
+          python3 scripts/check_no_network.py
 
       - name: Check the reading of compiled artifacts (fictional Dataform and dbt projects)
         run: |

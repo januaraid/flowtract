@@ -25,11 +25,6 @@ reading_phrase confirmOf (d : Describe.ConditionText) : "{d}に書いた、基�
 reading_noun confirmNoun : "確認事項" := Describe.Confirm
 reading_phrase confirmWhat (k : Describe.Confirm) : "{k}の基準" := k.what
 reading_phrase confirmHow (k : Describe.Confirm) : "{k}の確かめ方" := k.how
-reading_phrase systemItemsWords (g : String) (s : Spec.System) :
-    "{s}を、索引{g}のカタログの項目にしたもの" := Describe.Check.systemItems g s
-reading_phrase conditionText (c : Spec.Condition) : "{c}の文" := c.text
-reading_phrase specConditionDescription (c : Spec.Condition) : "{c}の説明" := c.description
-reading_phrase nameText (n : Lean.Name) : "{n}を文字で書いたもの" := n.toString
 
 /-! ## The quality check of the readings -/
 

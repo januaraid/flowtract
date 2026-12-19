@@ -145,6 +145,8 @@ and a Lean project to the printed report, delivers those decisions:
   report says established (whether its proofs exist is not this script's matter);
 * the SQL of the fixture written in pipe syntax (`FROM … |> WHERE … |> SELECT …`, a compile result with replaced
   SQL) is verified with the fixture's requirement system and its committed proofs as they are (exit code 0);
+* two requirement systems for two final tables that use one definition and one assumption of a shared module
+  are read and identified from that module, and a change of the shared definition changes the statement of both;
 * the report written with `--out` has the bytes of the standard output; two runs give the same bytes; no
   output contains a path of this machine (other than an argument repeated as it was typed) — also not the
   message of a project that does not build, which repeats what `lake` printed with the directories of the
@@ -2669,6 +2671,92 @@ def check_required(r, made):
     print(f"  REQUIRED: exit {code}; NULLABLE: exit {code3} (the same proof), {code1} (a proof about a model with REQUIRED)")
 
 
+SHARED = """import Flowtract.Verify
+
+namespace Shop.PipelineTest
+
+open Flowtract Flowtract.Sql
+
+/-- Shared by two requirement systems: the first value of a row is the first value of an order. -/
+def fromAnOrder (db : Database) (row : Row) : Prop :=
+  ∃ orders, db "flowtract-fixture.raw.orders" = some orders ∧ ∃ o ∈ orders, o[0]? = row[0]?
+
+/-- Shared by two requirement systems: the table of orders exists. -/
+def ordersExist : AssumptionDef :=
+  { tables := ["flowtract-fixture.raw.orders"], pred := fun db => ∃ t, db "flowtract-fixture.raw.orders" = some t }
+
+end Shop.PipelineTest
+"""
+SHARED_REQUIREMENTS = """import Shop.PipelineTest.Shared
+import Flowtract.Spec
+import Shop.Inputs
+
+namespace Shop.PipelineTest
+
+open Flowtract Flowtract.Sql
+
+def ordersOf : ReqDef :=
+  { target := "flowtract-fixture.mart.valid_orders", columns := [.int64, .int64, .int64]
+    post := fun db t => ∀ r ∈ t, fromAnOrder db r }
+
+def idsOf : ReqDef :=
+  { target := "flowtract-fixture.staging.stg_orders", columns := [.int64]
+    post := fun db t => ∀ r ∈ t, fromAnOrder db r }
+
+def systems : List Flowtract.Spec.System :=
+  [ { target := "flowtract-fixture.mart.valid_orders"
+      requirements := [ { id := "A-01", conditions := [ { text := "Every row is of an order.", propositions := [ { id := "A-01.orders", statement := ``Shop.PipelineTest.ordersOf } ] } ] } ]
+      commonAssumptions := [``Shop.PipelineTest.ordersExist] },
+    { target := "flowtract-fixture.staging.stg_orders"
+      requirements := [ { id := "B-01", conditions := [ { text := "Every row is of an order.", propositions := [ { id := "B-01.ids", statement := ``Shop.PipelineTest.idsOf } ] } ] } ]
+      commonAssumptions := [``Shop.PipelineTest.ordersExist] } ]
+
+end Shop.PipelineTest
+"""
+
+
+def check_shared(r, made):
+    """REQ-46: the requirement systems of two final tables that use one definition and one assumption, written once in a
+    module of the specification. Both are read and identified from that one module, and a change there reaches both."""
+    print("two requirement systems (the table valid_orders and the view stg_orders, a Dataform compile result with replaced SQL) that share a definition and an assumption")
+    project = made.project("dataform", "shared")
+    here = project / "Shop" / "PipelineTest"
+    (here / "Shared.lean").write_text(SHARED, encoding="utf-8", newline="\n")
+    (here / "Requirements.lean").write_text(SHARED_REQUIREMENTS, encoding="utf-8", newline="\n")
+    proofs_file(project).write_text("import Shop.PipelineTest.Requirements\n\nnamespace Shop.PipelineTest\n\ndef evidence : List Flowtract.Spec.Evidence := []\n\nend Shop.PipelineTest\n", encoding="utf-8", newline="\n")
+    replace_in(project / "flowtract.toml", f'["{TEST}.Requirements"]', f'["{TEST}.Requirements", "{TEST}.Shared"]')
+    compiled = made.tmp / "shared.json"
+    cases_module(made.shop).write_artifact(compiled, (made.shop / "artifacts" / "real" / "dataform" / "compile.json").read_text(encoding="utf-8"),
+                                           {"stg_orders": f"SELECT order_id FROM {ORDERS}"})
+    targets = [VALID_ORDERS, VALID_ORDERS.replace("mart.valid_orders", "staging.stg_orders")]
+    code, _, err = r.run("instruct", ["--task", "prove", *r.pipeline("dataform", project, ["--compiled", compiled]), "--out", here, "--overwrite", "yes"])
+    check(code == 0, f"instruct writes the goals of one of the two systems (exit {code}: {text(err)[:300]})")
+
+    def ends():
+        """Per target: exit code, identity of the statement, identity of the assumption."""
+        found = []
+        for t in targets:
+            args = r.pipeline("dataform", project, ["--compiled", compiled])
+            code, out, err = r.run("verify", [*args[:-1], t, "--format", "json"])
+            try:
+                report = json.loads(out)
+            except ValueError:
+                report = {}
+            rows = report.get("propositions") or []
+            stated = ((report.get("assumptions") or {}).get("stated") or {}).get("common") or []
+            check(code == 1 and len(rows) == 1 and len(stated) == 1, f"{t}: the system is read with its proposition and the shared assumption; without evidence it is not established (exit {code}: {text(err)[:300]}; {len(rows)}, {stated})")
+            found.append((json.dumps(rows[0].get("statementDigest") if rows else None), json.dumps(stated)))
+        return found
+
+    first = ends()
+    check(first[0][1] == first[1][1], "both reports identify the same assumption")
+    check(first[0][0] != first[1][0], "the two statements are told apart")
+    replace_in(here / "Shared.lean", "o[0]? = row[0]?", "o[0]? = row[0]? ∧ True")
+    second = ends()
+    check(all(a[0] != b[0] for a, b in zip(first, second)), "a change of the shared definition changes the identity of the statement of both systems")
+    check(all(a[1] == b[1] for a, b in zip(first, second)), "and leaves the identity of the shared assumption")
+
+
 def check_pipe_syntax(r, made):
     """The SQL of the fixture written in pipe syntax (`FROM … |> WHERE … |> SELECT …`; a Dataform compile result with
     replaced SQL, never the output of Dataform) with the fixture project as it is: the requirement system of the shop
@@ -2912,6 +3000,7 @@ SECTIONS = {
     "established": None, "instruct": None, "fixture": None,
     "pipe-syntax": lambda r, made: check_pipe_syntax(r, made),
     "required": lambda r, made: check_required(r, made),
+    "shared": lambda r, made: check_shared(r, made),
     "display-texts": lambda r, made: check_display_texts(r, made),
     "cases": lambda r, made: check_cases(r, made),
     "compiled-replaced": lambda r, made: check_compiled_replaced(r, made),
@@ -2940,7 +3029,7 @@ SECTIONS = {
     "measure": lambda r, made: measure(r, made),
 }
 PARTS = {
-    2: [["established", "instruct", "fixture", "pipe-syntax", "required", "display-texts", "cases", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
+    2: [["established", "instruct", "fixture", "pipe-syntax", "required", "shared", "display-texts", "cases", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
         ["layouts", "cache", "build-time-code", "race", "identity", "removal", "users-build", "lakefile", "packages", "formal-package", "package-places", "named-paths",
          "concurrent", "interrupted", "left-over", "memory", "usage", "without-toolchain", "measure"]],
 }

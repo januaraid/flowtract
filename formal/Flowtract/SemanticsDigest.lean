@@ -205,7 +205,7 @@ reached.
 例: Flowtract 自身の仕様の抽出結果と `rootNames` から、意味論を定める宣言の全体。 -/
 def closure (limit : Nat) (x : Extraction) (names : List String) : Option Closure :=
   (rootIds x names).bind fun ds =>
-    (reach (projectOf x []).deps limit ds []).map fun r => ⟨ds, r⟩
+    (reach (projectOf x).deps limit ds []).map fun r => ⟨ds, r⟩
 
 /-- **The semantics digest**: the hash of the closure of `roots` in the environment of the
 running tool. `h` is the hash (SHA-256 of a canonical serialization in the product).
@@ -236,7 +236,7 @@ referred to has an entry again.
 * `c` — 求めた範囲。例: 意味論を定める宣言の内容識別子の一覧 -/
 theorem closure_covers (limit : Nat) (x : Extraction) (names : List String) (c : Closure)
     (h : closure limit x names = some c) :
-    rootIds x names = some c.roots ∧ Covers (projectOf x []).deps c.roots c.entries := by
+    rootIds x names = some c.roots ∧ Covers (projectOf x).deps c.roots c.entries := by
   unfold closure at h
   cases hr : rootIds x names with
   | none => simp [hr] at h
@@ -301,7 +301,7 @@ between the two environments.
 * `e` — 範囲の中の項目の一つ。例: `versionSem` の内容識別子と、その参照先 -/
 theorem closure_stable (limit : Nat) (x y : Extraction) (names : List String) (c : Closure)
     (h : closure limit x names = some c) (hroots : rootIds y names = rootIds x names)
-    (hdeps : ∀ e ∈ c.entries, (projectOf y []).deps e.1 = (projectOf x []).deps e.1) :
+    (hdeps : ∀ e ∈ c.entries, (projectOf y).deps e.1 = (projectOf x).deps e.1) :
     closure limit y names = some c := by
   unfold closure at h ⊢
   rw [hroots]
@@ -330,7 +330,7 @@ semantics as it is.
 * `e` — 範囲の中の項目の一つ。例: `versionSem` の内容識別子と、その参照先 -/
 theorem digest_stable (h : Closure → Digest) (limit : Nat) (x y : Extraction) (c : Closure)
     (hx : closure limit x rootNames = some c) (hroots : rootIds y rootNames = rootIds x rootNames)
-    (hdeps : ∀ e ∈ c.entries, (projectOf y []).deps e.1 = (projectOf x []).deps e.1) :
+    (hdeps : ∀ e ∈ c.entries, (projectOf y).deps e.1 = (projectOf x).deps e.1) :
     digest h limit y = digest h limit x := by
   unfold digest
   rw [hx, closure_stable limit x y rootNames c hx hroots hdeps]
@@ -403,8 +403,8 @@ theorem digest_eq_same_semantics (h : Closure → Digest) (limit : Nat) (x y : E
     (hcoll : ∀ cx cy, closure limit x rootNames = some cx → closure limit y rootNames = some cy →
       h cx = h cy → cx = cy) :
     ∃ c : Closure, rootIds x rootNames = some c.roots ∧ rootIds y rootNames = some c.roots ∧
-      Covers (projectOf x []).deps c.roots c.entries ∧
-      Covers (projectOf y []).deps c.roots c.entries := by
+      Covers (projectOf x).deps c.roots c.entries ∧
+      Covers (projectOf y).deps c.roots c.entries := by
   unfold digest at hx hy
   cases hcx : closure limit x rootNames with
   | none => simp [hcx] at hx
