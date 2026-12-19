@@ -387,3 +387,7 @@ ul.tb { padding-left: 1.2em; }
 .techb:hover { color: var(--ink); }
 table.cols caption { text-align: left; padding: .2rem 0; }
 .sg.k-column { color: var(--brand-ink); }
+/* the text of a purpose or goal, in its sections */
+.gab p, .gab .ds { margin: 0; }
+.gab .ds { display: flex; gap: .6em; }
+.gab .ds h4 { flex: none; line-height: inherit; }

@@ -1561,7 +1561,8 @@
       if (!kids.length && !rs.length) sum.push(h('span', { class: 'warn-i' }, '要件が挙がっていない'));
       return node('g:' + g.id, lv, sum, function () {
         var out = [];
-        if (g.about) out.push(h('p', { class: 'meta gab' }, g.about));
+        if ((g.description || []).length) out.push(h('div', { class: 'meta gab' }, g.description.map(function (s) { return s.role === 'summary' ? blocks(s.blocks) : section(P, s); })));
+        else if (g.about) out.push(h('p', { class: 'meta gab' }, g.about));
         rs.forEach(function (r) { out.push(reqNode(r, g.id, depth + 1)); });
         kids.forEach(function (k) { out.push(goalNode(k, depth + 1)); });
         return out;
