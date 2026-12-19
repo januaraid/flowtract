@@ -138,7 +138,6 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use flowtract_core::read::sha256_hex;
@@ -149,7 +148,7 @@ use crate::bounded::{self, Bounds, Gate, Stopped};
 use crate::read::{exchange_with, options_of};
 use crate::translate::{bundle, failed, located, obj, pipeline_head, plain_name, project_places, protocol_of, values, Answers, Inputs, Run, Tools};
 use crate::workspace::{self, Refusal, Workspace};
-use crate::{shown, Outcome};
+use crate::{shown, toolchain, Outcome};
 
 /// What `verify`, `check` and `instruct` do and what they do not restrict, as stated in the usage text.
 pub const VERIFY_BOUNDARY: &str = "verify, check, instruct: build the Lean project --project names with lake, in the build area of Flowtract inside the project (the directory .flowtract: every run takes the lock of the area, waiting while another run of the project is going on, removes .flowtract/build, copies into it the sources of the project and of every package lake-manifest.json names by a local path as they are then — directories named .lake, .flowtract and .git are left out, and no link is followed: a symbolic link or junction there that leads to a file or a directory ends the run with 3 — and runs lake build in the copy for the modules flowtract.toml names under [verify], first the specification, then the proofs; what is verified is the content of that copy, also when a source is edited while the run is going on; nothing an earlier run compiled of the project or of those packages is used again; packages pinned to a git revision are used as lake finds them, each in its directory of the packages directory of the project, and so is the formal package of Flowtract; the build directory .lake/build of the project is neither read nor changed; the compiled Dataform or dbt artifacts are read under the same lock, in the same two readings as the sources, so that sources and artifacts are those of one moment (every file is read twice and must be the same file with the same bytes, size and times at both readings; not seen: a write through a memory mapping that is undone between the readings, times that are set back; links at or above the paths the caller names (--project, every --compiled option) and above the directory of a package named by a local path are followed: all these paths are resolved in one step after the run has the lock, the entries on the way to each (of a link: which entry it is, its times and its target; of any other entry: which entry it is) are taken then and again after everything was read twice and must be the same, and a project path that leads to another directory than when the run began ends the run with 3; a path whose way through a link this program cannot take itself ends the run with 3; not seen: a link on the way that is pointed elsewhere and pointed back in quick succession between the two looks (on Windows the change time of a junction follows such a change with a lag), and a directory on the way that is no link and is exchanged by renames and exchanged back in between; what is looked at before the lock is taken — whether the project has a flowtract.toml with a [verify] table, a lakefile.toml and a manifest, and where its build area is — only ends a run early and is looked at again in the copy); a project with a lakefile.lean ends with 4, and so does a project that names by a local path a package that has a lakefile.lean or for which the manifest names another configuration file than lakefile.toml; a project without lake-manifest.json ends with 3 (run lake update once), sources or artifacts that keep changing while they are read with 3 (a file inside the project that a program keeps writing has this effect); a compiled specification that is not, when it is judged, the one the first phase gave ends the run with 3; building runs the build of the project, which can run arbitrary code of the project with the rights of the caller, and lake may fetch and build what the project requires), translate the compiled artifacts as translate does, and start the verifier flowtract-verify, expected beside this executable, which loads the compiled modules as data, asks the Lean kernel about the theorems the evidence names and decides everything by the definitions of the formal specification. verify --out writes its report, verify --save-result <dir> writes the result of the run into one file <target>.flowtract-result.json there, made for keeping it in the repository and reviewing it (the same bytes for the same input; no time, no path of this machine), also when the verification is not established, but only if the run has a report, with the path and SHA-256 of every source file the run copied; the directory must lie outside the Lean project and outside every package it requires by a local path (otherwise the run ends with 3 before anything is run), so that a saved result is never among the sources of a later run; saving does not change the verdict and never turns an end into 0, but a refused place ends the run with 3 and a document that cannot be made or a file that cannot be written with 5, as for --out; nothing is saved without this option; WARNING: that file contains the compiled SQL of the target and of its dependency closure with every literal, table and column names, requirement texts, the names of nodes that were not analysed and the data of counterexamples, which can be confidential, and whether it is committed, shared or published is the decision of the user; a saved result is never an input of verify, docs --results shows it; instruct --out writes the generated goals module, the work package and the instruction text; an existing file is replaced only with --overwrite yes or if it is a file Flowtract generated and nobody changed since (the first line of a saved result and of each of the three files of instruct carries the SHA-256 of the rest), never in the project directory itself or a place the invocation reads other than a source directory. The resource limits are enforced as stated for every operation. Exit code 0 of verify: the formal verification is established (every formal proposition of the requirement system proved, under the listed assumptions and outside premises; nothing confirmed on real data). Exit code 0 of check: no problem found, which is not a verification. Exit code 0 of instruct: the work package was delivered.";
@@ -318,18 +317,7 @@ fn pairs(options: &[(String, String)]) -> Value {
 /// Step 1.
 fn command_line(operation: &str, options: &[(String, String)], tools: &VerifyTools, started: Instant) -> Result<(Run, Plan), Outcome> {
     let first = ask(tools, &["--check-options", operation], &[], pairs(options).text(), None).map_err(|o| match o {
-        // the first program started is the verifier, a Lean program that needs the libraries of the toolchain
-        Outcome::Failed(m) => {
-            let lake = match Command::new("lake").arg("--version").output() {
-                Ok(_) => "`lake` can be started from this PATH, so the toolchain on it may be another one than the verifier needs",
-                Err(_) => "`lake` cannot be started from this PATH either",
-            };
-            failed(format!(
-                "{}. The verifier is a Lean program: it loads the shared libraries of the Lean toolchain, and a missing library ends it before it prints anything (on Windows with the exit code -1073741515, which is 0xC0000135, a DLL that was not found). On Windows the directory `bin` of the toolchain itself has to be on the PATH of the caller: the output of `lean --print-prefix` followed by `\\bin` (the directory of the launchers of elan, `.elan\\bin`, is not enough). On Linux and macOS the directory `lib/lean` under `lean --print-prefix` has to be on the library path (LD_LIBRARY_PATH, DYLD_LIBRARY_PATH) unless the executables find it by themselves. {}. Nothing was built and nothing was verified",
-                m.trim_end_matches([':', ' ']),
-                lake
-            ))
-        }
+        Outcome::Failed(m) => failed(format!("{}. Nothing was built and nothing was verified", m.trim_end_matches([':', ' ']))),
         other => other,
     })?;
     let checked = step_of(&first)?;
@@ -382,6 +370,7 @@ pub fn verify(operation: &str, args: &[String], tools: &VerifyTools) -> Outcome 
             return shell_end(operation, &typed, tools, o);
         }
     };
+    toolchain::fetch_if_missing();
     let (run, plan) = match command_line(operation, &options, tools, started) {
         Ok(r) => r,
         Err(o) => return shell_end(operation, &options, tools, o),

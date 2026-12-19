@@ -1288,6 +1288,10 @@ def check_concurrent(r, made):
         started = [subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=r.env) for _ in range(2)]
         ends = [(p.communicate(), p.returncode) for p in started]
         r.runs += 2
+        for (out, err), code in ends:
+            if code != 0:
+                # in full: the cause of an end that does not come again is known from this alone
+                print(f"  a run ended with {code}\n    standard output: {text(out)}\n    standard error: {text(err)}")
         check(all(code == 0 for _, code in ends), f"{state}: both runs end with 0 ({[code for _, code in ends]}: {text(ends[0][0][1])[:300]})")
         check(ends[0][0][0] == ends[1][0][0], f"{state}: both runs print the same report")
         alone = r.run("verify", [*r.pipeline("dataform", project), "--format", "json"])

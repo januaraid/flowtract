@@ -87,6 +87,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::toolchain::{self, NotStarted};
 use crate::Outcome;
 
 /// What is enforced of the resource limits, per operating system, as stated in the usage text of every
@@ -236,10 +237,20 @@ pub(crate) fn write_once<T>(gate: &Gate, write: impl FnOnce() -> Result<T, Outco
 const SAMPLE: Duration = Duration::from_millis(5);
 
 /// Starts `cmd` with `input` on its standard input and waits for its end, or for a limit.
-pub(crate) fn run(mut cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> std::io::Result<Ended> {
+pub(crate) fn run(cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> std::io::Result<Ended> {
+    run_started(cmd, input, bounds, toolchain::spawn_other)
+}
+
+/// `run` for a Lean program of Flowtract, which is started with the shared libraries of the Lean toolchain
+/// (`toolchain`).
+pub(crate) fn run_lean(cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) -> Result<Ended, NotStarted> {
+    run_started(cmd, input, bounds, toolchain::spawn)
+}
+
+fn run_started<E: From<std::io::Error>>(mut cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>, spawn: impl FnOnce(&mut Command) -> Result<Child, E>) -> Result<Ended, E> {
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     group::before_start(&mut cmd);
-    let mut child = match cmd.spawn() {
+    let mut child = match spawn(&mut cmd) {
         Ok(child) => child,
         Err(e) => {
             group::not_started();

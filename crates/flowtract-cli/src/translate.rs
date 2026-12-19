@@ -137,7 +137,7 @@ use flowtract_core::value::{self, Value};
 use crate::bounded::{self, Bounds, Ended, Gate, Stopped};
 use crate::read::{exchange, options_of};
 use crate::workspace::{self, Refusal, Workspace};
-use crate::{shown, Outcome};
+use crate::{shown, toolchain, Outcome};
 
 /// What `translate` does and what it does not restrict, as stated in the usage text.
 pub const TRANSLATE_BOUNDARY: &str = "translate: builds the Lean modules that declare the schemas as verify builds a specification (in the build area .flowtract of the project, under its lock, for which a run waits while another run of the project is going on: a copy of the sources of the project and of the packages named by a local path, taken then, without following links — a link there that leads to a file or a directory ends the run with 3 —, and compiled by lake from scratch; the compiled artifacts named are read as read does, under the same lock and in the same two readings as the sources, so that both are those of one moment (every file is read twice and must be the same file with the same bytes, size and times at both readings; not seen: a write through a memory mapping that is undone between the readings, times that are set back; links at or above the paths the caller names (--project, every --compiled option) and above the directory of a package named by a local path are followed: all these paths are resolved in one step after the run has the lock, the entries on the way to each (of a link: which entry it is, its times and its target; of any other entry: which entry it is) are taken then and again after everything was read twice and must be the same, and a project path that leads to another directory than when the run began ends the run with 3; a path whose way through a link this program cannot take itself ends the run with 3; not seen: a link on the way that is pointed elsewhere and pointed back in quick succession between the two looks (on Windows the change time of a junction follows such a change with a lag), and a directory on the way that is no link and is exchanged by renames and exchanged back in between; what is looked at before the lock is taken only ends a run early and is looked at again in the copy); nothing an earlier run compiled of the project or of those packages is used again; packages pinned to a git revision and the formal package of Flowtract are used as lake finds them — the modules of [verify] specification of flowtract.toml if it has a [verify] table, else of [catalog] roots; the build directory .lake/build of the project is neither read nor changed; the project needs a lakefile.toml and a lake-manifest.json, a lakefile.lean ends with 4, and so does a package named by a local path that has a lakefile.lean or for which the manifest names another configuration file than lakefile.toml; sources or artifacts that keep changing while they are read end with 3; building runs code of the project with the rights of the caller, and lake may fetch what the project requires), asks the model generator flowtract-model for the schemas the project declares (it loads the modules compiled in this run as data), runs the analyzer module built into this program (a WebAssembly module without imports, compiled to machine code when this program was built: it reaches no file, clock or network, and no compiled code of it is read from a file) on the requests the translator flowtract-translate states, and prints what the translator decides; both executables are expected beside this one. It connects to nothing itself, sends no SQL anywhere and writes, outside the build area, only one file into the directory --out names (an existing file only with --overwrite yes, never into the project directory itself or a place the invocation reads). The generator needs the shared library of the Lean toolchain on the library path of the caller. The resource limits are enforced as stated for every operation; the analyzer module has its own fixed limits, which the options do not change, and a memory limit below the fixed memory of the analyzer is refused. Exit code 0 of translate means that the translation was delivered; it is never a verification result.";
@@ -197,6 +197,7 @@ pub fn translate(args: &[String], tools: &Tools) -> Outcome {
         Err(o) => return o,
     };
     // --- the judgement of the command line and the limits of the run, by the translator
+    toolchain::fetch_if_missing();
     let run = match command_line(&options, tools, started) {
         Ok(r) => r,
         Err(o) => return o,
@@ -523,7 +524,7 @@ pub(crate) fn schemas(workspace: &Workspace, generator: &Path, run: &Run, roots:
         cmd.arg("--as-found").arg(shown(&found.dir));
     }
     cmd.arg("--lib").arg(&workspace.own_lib).arg("--schemas").arg(constant);
-    let ended = bounded::run(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| failed(format!("the model generator flowtract-model could not be started: {}", e)))?;
+    let ended = bounded::run_lean(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| failed(format!("the model generator flowtract-model {}", e)))?;
     let (status, stdout, stderr) = match ended {
         Ended::Exited { status, stdout, stderr, .. } => (status, stdout, stderr),
         Ended::Stopped(by) => return Err(run.stopped(by)),
@@ -535,10 +536,7 @@ pub(crate) fn schemas(workspace: &Workspace, generator: &Path, run: &Run, roots:
         // the exit codes of the generator, as `docs` reads them: 2 and 3, it could not use the project
         Some(c @ (2 | 3)) => Err(Outcome::Input(format!("model generator refused the project (exit {}): {}", c, stderr))),
         Some(5) => Err(failed(format!("model generator failed (exit 5): {}", stderr))),
-        Some(c) => Err(failed(format!(
-            "model generator ended abnormally (exit {}): {} (a generator that could not load the shared library of the Lean toolchain ends this way, on Windows with the exit code -1073741515: on Windows the directory `bin` of the toolchain itself, which is the output of `lean --print-prefix` followed by `\\bin`, has to be on PATH, and the directory of the launchers of elan is not enough; elsewhere the directory lib/lean of the toolchain has to be on the library path)",
-            c, stderr
-        ))),
+        Some(c) => Err(failed(format!("model generator ended abnormally (exit {}): {}", c, stderr))),
         None => Err(failed(format!("model generator {}: {}", bounded::without_code(&status), stderr))),
     }
 }

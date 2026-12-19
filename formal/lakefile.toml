@@ -7,6 +7,12 @@ leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, warningAsErro
 [[lean_lib]]
 name = "Flowtract"
 
+# The four programs of the product below are linked against the shared libraries of the Lean toolchain, so
+# that they contain neither the Lean runtime nor the libraries it uses (GMP among them). The command line
+# `flowtract` finds the toolchain and starts them with its libraries (crates/flowtract-cli/src/toolchain.rs).
+# `moreLinkArgs` names the shared libraries before the static ones lake adds, which then give nothing;
+# `supportInterpreter` is what makes lake link against the shared libraries on Windows.
+
 # The model generator of the requirement catalog: reads a compiled Lean project and
 # runs the definitions of the specification (Flowtract.Catalog.display) on it.
 [[lean_lib]]
@@ -17,6 +23,7 @@ globs = ["Generator.+"]
 name = "flowtract-model"
 root = "Generator.Main"
 supportInterpreter = true
+moreLinkArgs = ["-lLake_shared", "-lInit_shared", "-lleanshared_2", "-lleanshared_1", "-lleanshared"]
 
 # Development tool of this repository: prints the readings of compiled modules.
 [[lean_exe]]
@@ -33,6 +40,8 @@ globs = ["Reader.+"]
 [[lean_exe]]
 name = "flowtract-read"
 root = "Reader.Main"
+supportInterpreter = true
+moreLinkArgs = ["-lLake_shared", "-lInit_shared", "-lleanshared_2", "-lleanshared_1", "-lleanshared"]
 
 # The translator of compiled SQL: runs the translation step of the specification
 # (Flowtract.Translate.step) on the document the shell hands over. The analyzer module is
@@ -44,6 +53,8 @@ globs = ["Translator.+"]
 [[lean_exe]]
 name = "flowtract-translate"
 root = "Translator.Main"
+supportInterpreter = true
+moreLinkArgs = ["-lLake_shared", "-lInit_shared", "-lleanshared_2", "-lleanshared_1", "-lleanshared"]
 
 # The verifier: runs the translation step and the verification of the specification
 # (Flowtract.Translate.step, Flowtract.Verify) and asks the Lean kernel about the theorems
@@ -56,3 +67,4 @@ globs = ["Verifier.+"]
 name = "flowtract-verify"
 root = "Verifier.Main"
 supportInterpreter = true
+moreLinkArgs = ["-lLake_shared", "-lInit_shared", "-lleanshared_2", "-lleanshared_1", "-lleanshared"]

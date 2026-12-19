@@ -27,8 +27,8 @@ revision given, and the script says so. What is then tested is the archive with 
 package, not the lakefile a user gets.
 
 Needs on PATH: `lake` and `lean` (elan; the toolchain the sample names is fetched by elan if it is not there)
-and `git`. On Windows the script puts the `bin` directory of the Lean toolchain on PATH, as README.txt
-tells a user to. Network: what `lake update` fetches (the repository named, from GitHub or from the address
+and `git`. Nothing names the shared libraries of the Lean toolchain: directories of PATH that hold them are taken off
+it, and so are the library path variables, because `flowtract` has to find them itself. Network: what `lake update` fetches (the repository named, from GitHub or from the address
 given) and what elan fetches. Exit code 0: every step was as expected; 1: a step was not; 2: wrong use.
 
 A check of this repository, not a function of the product, and not a proof: one run on one machine.
@@ -116,8 +116,9 @@ def main():
         stated = dict(line.split(": ", 1) for line in (tree / "VERSION").read_text(encoding="utf-8").splitlines() if ": " in line and not line.startswith(" "))
 
         # --- the environment of a user: the programs of the archive first on PATH; no variable of a build
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("FLOWTRACT_", "CARGO_", "LEAN_", "LAKE_"))}
-        env["PATH"] = str(tree / "bin") + os.pathsep + env.get("PATH", "")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("FLOWTRACT_", "CARGO_", "LEAN_", "LAKE_", "LD_LIBRARY_", "DYLD_"))}
+        places = [d for d in env.get("PATH", "").split(os.pathsep) if d and not (Path(d) / "libleanshared.dll").is_file()]
+        env["PATH"] = os.pathsep.join([str(tree / "bin")] + places)
         found = shutil.which("flowtract", path=env["PATH"])
         if found is None or Path(found).resolve().parent != (tree / "bin").resolve():
             raise Failed(f"`flowtract` on PATH is not the one of the archive ({found})")
@@ -148,9 +149,6 @@ def main():
             if not (project / "lake-manifest.json").is_file():
                 raise Failed("lake update wrote no lake-manifest.json")
             step(f"lake build ({framework})", ["lake", "build"], project, env)
-        if os.name == "nt":
-            prefix, _ = step("lean --print-prefix (the toolchain of the sample)", ["lean", "--print-prefix"], sample / "dataform" / "flowtract", env)
-            env["PATH"] = str(Path(prefix.strip()) / "bin") + os.pathsep + env["PATH"]
 
         dataform = ["--framework", "dataform", "--dialect", "googlesql", "--engine", "bigquery"]
         pipeline = {

@@ -59,14 +59,15 @@ EXECUTABLES = ["flowtract", "flowtract-model", "flowtract-read", "flowtract-tran
 # scripts/check_no_compiler.py (MARKERS), which says why and what the search does not show.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_no_compiler import MARKERS as COMPILER_MARKS  # noqa: E402
-# The licence files of what the Lean toolchain links into the Lean programs, kept in LEAN_RUNTIME and shipped
+# The four Lean programs use the shared libraries of the Lean toolchain and contain none of what those bring, GMP
+# among them: scripts/check_lean_programs.py says what is looked for and what the search does not show.
+from check_lean_programs import problems as lean_program_problems  # noqa: E402
+# The licence files of what the linkers add to the programs (start-up code), kept in LEAN_RUNTIME and shipped
 # in licenses/lean/ of every archive beside LICENSE and LICENSES of the toolchain. The list is written out, so
 # that a file that disappears from the directory stops a release; the SHA-256 of each is in the table of
 # distribution/THIRD-PARTY-NOTICES.md. scripts/release_check.py uses the same list and the same table.
 LEAN_RUNTIME = ROOT / "distribution" / "licenses" / "lean-runtime"
-LEAN_RUNTIME_LICENCES = ["GPL-3.0.txt", "LGPL-3.0.txt", "cadical-LICENSE.txt", "gcc-COPYING.RUNTIME.txt",
-                         "libuv-LICENSE-extra.txt", "libuv-LICENSE.txt", "mimalloc-LICENSE.txt",
-                         "mingw-w64-runtime-COPYING.txt", "winpthreads-COPYING.txt"]
+LEAN_RUNTIME_LICENCES = ["GPL-3.0.txt", "gcc-COPYING.RUNTIME.txt", "mingw-w64-runtime-COPYING.txt"]
 LICENCE_FILE = re.compile(r"^(licen[sc]e|copying|copyright|notice|unlicense|authors)", re.I)
 
 
@@ -117,10 +118,12 @@ def lean_prefix():
 
 
 def tool_environment(prefix):
-    """The environment in which the Lean executables find the shared libraries of the toolchain."""
+    """The environment in which a Lean program this script starts itself finds the shared libraries of the toolchain
+    (`flowtract` names them to the programs it starts)."""
     env = dict(os.environ)
-    if os.name == "nt":
-        env["PATH"] = str(prefix / "bin") + os.pathsep + env.get("PATH", "")
+    name, directory = {"Windows": ("PATH", prefix / "bin"), "Darwin": ("DYLD_LIBRARY_PATH", prefix / "lib" / "lean")}.get(
+        platform.system(), ("LD_LIBRARY_PATH", prefix / "lib" / "lean"))
+    env[name] = str(directory) + (os.pathsep + env[name] if env.get(name) else "")
     return env
 
 
@@ -416,6 +419,9 @@ def main():
                 fail(f"{source.relative_to(ROOT)} contains a compiler (the text {mark.decode()} occurs in it): it was built "
                      "with the feature `compile` of the analyzer package unified in (scripts/check_no_compiler.py). "
                      "Build it again with a plain `cargo build --release`.")
+        if file != "flowtract":
+            for problem in lean_program_problems(data):
+                fail(f"{source.relative_to(ROOT)} {problem}")
         copy(source, stage / "bin" / (file + suffix))
         os.chmod(stage / "bin" / (file + suffix), 0o755)
 

@@ -543,6 +543,10 @@ External obligations (not established by Lean):
 * Compiler artifact faithfulness, GoogleSQL resolver faithfulness, digest collision
   resistance, Lean kernel and toolchain correctness, Rust→Lean
   (Aeneas) translation fidelity: recorded in docs/formal-review.md §信頼境界.
+  The Lean programs of Flowtract, the verifier with its kernel among them, contain no Lean
+  runtime: they run with the shared libraries of the installed Lean toolchain of the version
+  they were built with, which the shell finds and whose content is not compared with
+  anything (the verifier compares the source revision the library states).
 ## Translation of compiled SQL (`Flowtract.Translate`, phase E2)
 
 `flowtract translate` converts the compiled SQL of a target and of its closure into the

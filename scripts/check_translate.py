@@ -147,8 +147,8 @@ def sha(data):
 
 
 def lean_environment(formal):
-    """The environment in which a Lean program that loads compiled modules finds the shared library of the
-    toolchain: the product does not locate it (as for `flowtract docs`)."""
+    """The environment in which a Lean program that this script starts itself finds the shared libraries of the
+    toolchain (the product names them to the programs it starts)."""
     env = dict(os.environ)
     prefix = subprocess.run(["lean", "--print-prefix"], cwd=formal, capture_output=True, encoding="utf-8", errors="replace", check=True).stdout.strip()
     if os.name == "nt":
