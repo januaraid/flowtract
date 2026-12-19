@@ -974,6 +974,36 @@ def feeds : List Char → List Char
     | '\r', '\n' :: rest => '\n' :: feeds rest
     | c, cs => c :: feeds cs
 
+/-- `feeds` with an accumulator: what is run, so that a long file needs no deep stack. -/
+def feedsTo (acc : List Char) : List Char → List Char
+  | [] => acc.reverse
+  | c :: cs =>
+    match c, cs with
+    | '\r', '\n' :: rest => feedsTo ('\n' :: acc) rest
+    | c, cs => feedsTo (c :: acc) cs
+
+theorem feedsTo_eq (acc cs : List Char) : feedsTo acc cs = acc.reverse ++ feeds cs := by
+  fun_induction feedsTo acc cs with
+  | case1 acc => simp [feeds]
+  | case2 acc rest ih => rw [ih]; simp [feeds]
+  | case3 acc c cs h ih =>
+    rw [ih]
+    have : feeds (c :: cs) = c :: feeds cs := by
+      rw [feeds.eq_def]
+      split
+      · rename_i h'; cases h'
+      · rename_i c' cs' h'
+        cases h'
+        split
+        · rename_i rest; exact absurd rfl (h rest rfl)
+        · rfl
+    simp [this]
+
+def feedsFast (cs : List Char) : List Char := feedsTo [] cs
+
+@[csimp] theorem feeds_eq_fast : @feeds = @feedsFast := by
+  funext cs; simp [feedsFast, feedsTo_eq]
+
 /-- The text with the line ends of another system (`\r\n`) written as line feeds: a version
 control system may have converted them, and the writer never writes a carriage return (it
 is escaped).

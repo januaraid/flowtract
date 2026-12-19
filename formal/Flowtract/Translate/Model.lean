@@ -232,6 +232,53 @@ def renderFields : List (String × Json) → String
   | (k, v) :: y :: xs => quote k ++ ":" ++ renderJson v ++ "," ++ renderFields (y :: xs)
 end
 
+/-! The same text with an accumulator: what is run. Written as above, every element copies the text
+of all that follow it, which takes the time of the square of the length for a long document. -/
+
+mutual
+def renderTo (acc : String) : Json → String
+  | .null => acc ++ "null"
+  | .bool b => acc ++ if b then "true" else "false"
+  | .num t => acc ++ t
+  | .str s => acc ++ quote s
+  | .arr xs => renderItemsTo (acc ++ "[") xs ++ "]"
+  | .obj fs => renderFieldsTo (acc ++ "{") fs ++ "}"
+def renderItemsTo (acc : String) : List Json → String
+  | [] => acc
+  | [x] => renderTo acc x
+  | x :: y :: xs => renderItemsTo (renderTo acc x ++ ",") (y :: xs)
+def renderFieldsTo (acc : String) : List (String × Json) → String
+  | [] => acc
+  | [(k, v)] => renderTo (acc ++ quote k ++ ":") v
+  | (k, v) :: y :: xs => renderFieldsTo (renderTo (acc ++ quote k ++ ":") v ++ ",") (y :: xs)
+end
+
+mutual
+theorem renderTo_eq (acc : String) : ∀ j : Json, renderTo acc j = acc ++ renderJson j
+  | .null => by simp [renderTo, renderJson]
+  | .bool b => by simp [renderTo, renderJson]
+  | .num t => by simp [renderTo, renderJson]
+  | .str s => by simp [renderTo, renderJson]
+  | .arr xs => by simp [renderTo, renderJson, renderItemsTo_eq _ xs, String.append_assoc]
+  | .obj fs => by simp [renderTo, renderJson, renderFieldsTo_eq _ fs, String.append_assoc]
+theorem renderItemsTo_eq (acc : String) : ∀ xs : List Json, renderItemsTo acc xs = acc ++ renderItems xs
+  | [] => by simp [renderItemsTo, renderItems]
+  | [x] => by simp [renderItemsTo, renderItems, renderTo_eq acc x]
+  | x :: y :: xs => by
+    simp [renderItemsTo, renderItems, renderTo_eq acc x, renderItemsTo_eq _ (y :: xs), String.append_assoc]
+theorem renderFieldsTo_eq (acc : String) :
+    ∀ fs : List (String × Json), renderFieldsTo acc fs = acc ++ renderFields fs
+  | [] => by simp [renderFieldsTo, renderFields]
+  | [(k, v)] => by simp [renderFieldsTo, renderFields, renderTo_eq _ v, String.append_assoc]
+  | (k, v) :: y :: xs => by
+    simp [renderFieldsTo, renderFields, renderTo_eq _ v, renderFieldsTo_eq _ (y :: xs), String.append_assoc]
+end
+
+def renderFast (j : Json) : String := renderTo "" j
+
+@[csimp] theorem renderJson_eq_fast : @renderJson = @renderFast := by
+  funext j; simp [renderFast, renderTo_eq]
+
 def strs (xs : List String) : Json := .arr (xs.map Json.str)
 
 def nat (n : Nat) : Json := .num (toString n)
