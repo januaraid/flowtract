@@ -619,9 +619,14 @@ def extract (env : Environment) (req : Request) :
   for d in decls do
     for r in d.entry.refs do
       if !seen.contains r then wanted := wanted.insert r
+  -- the goal of normal execution, which the common requirement of every requirement system states
+  -- (`Flowtract.Describe.Check.shownStatement`), whether or not the project names it itself
+  let goal := Flowtract.Spec.normalExecutionGoal
+  if req.indexes.any (fun c => (req.systemsOf c.1).isSome) && !seen.contains goal.toString then
+    wanted := wanted.insert goal.toString
   let names := (← get).names
   for r in wanted.toArray.qsort (· < ·) do
-    let some n := names[r]? | continue
+    let some n := names[r]?.orElse fun _ => if r == goal.toString then some goal else none | continue
     let some ci := env.find? n | continue
     if let some d ← readDecl target ci true then decls := decls.push d
   -- the index

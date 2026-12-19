@@ -205,7 +205,7 @@ Lean に習熟していない読み手が、数式の変数と定義を業務・
 | プロジェクト、検証対象、要件体系 | `OverviewText` | `[catalog] project` の定数、検証対象の `description`、`Spec.System.description` | `summary` `scope` `outOfScope` `confirm` `limits` `notes` `state` |
 | 目的、目標、手段 | `OutlineText` | 目的のツリーの `description` | `summary` `scope` `outOfScope` `notes` `state` |
 | 要件 | `RequirementText` | 索引の項目の `description`、`Spec.Requirement.description` | `summary` `scope` `outOfScope` `confirm` `technical` `limits` `trust` `notes` `state` |
-| 条件 | `ConditionText` | `Guarantee.description`、`Spec.Condition.description` | 要件の欄に加えて `scene` `method` `implementation` |
+| 条件 | `ConditionText` | `Guarantee.description`、`Spec.Condition.description` | 要件の欄に加えて `scene` `method` `implementation` `notFormal` |
 | 定義、関数、命題、変数 | （ドキュメントコメント） | 宣言のドキュメントコメント | 下の「ドキュメントコメント」 |
 
 各欄の意味:
@@ -215,6 +215,7 @@ Lean に習熟していない読み手が、数式の変数と定義を業務・
 - `scope`（対象範囲）、`outOfScope`（対象外）。
 - `confirm`（外部で確認すること）: 確かめるべき事柄（`what`）と、分かっていれば確かめ方の例（`how`）。例は作者の記載で、Flowtract は実施も確認もしない。画面では「作成者が挙げた、外部で確認すること」という見出しで示し、検証の報告が証明から求める「外部で確認が必要な前提」と区別する。
 - `technical`（技術的な説明）、`method`（証明の方法）、`limits`（モデルの限界）、`trust`（信頼境界）、`implementation`（実装上の注意）、`notes`（補足）、`state`（開発の状態）。
+- `notFormal`（形式化していない理由）: **形式命題の無い条件だけに書く。** 条件の文には混ぜない。足りない前提があれば、それを書く。概要と要件のページが、要件・条件とは別の欄に示す。
 
 本文は、段落の並びである。1 段落なら文字列をそのまま書ける。見出しは `.heading "…"`、箇条書きは `.list ["…", "…"]` と書く。HTML や Markdown としては解釈しない。
 

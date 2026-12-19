@@ -221,7 +221,7 @@ def counterexampleHeadline (s : Summary) : String :=
 
 意味: 正常実行の保証が何であるかを 1 文で述べたもの。その結果を報告するところに必ず添える。 -/
 def runScope : String :=
-  "Normal execution is a proposition Flowtract generates for every requirement system: on every input that satisfies the declared schemas (every row has exactly the columns of the value model, in each a value of the declared type or NULL, and no NULL in a column declared REQUIRED; that the real tables have the declared schema, the mode REQUIRED included, is an outside premise) and all the assumptions the requirement system states, every run of the formal model of the pipeline succeeds (no run-time error of the formal SQL semantics, no run without a result). A verification is established only with its proof. It is a statement about the formal model: quotas, resource limits, permissions and failures of the framework or of the job are outside it."
+  "Normal execution is a requirement Flowtract adds to every requirement system (the author neither writes it nor can remove it): on every input that satisfies the declared schemas (every row has exactly the columns of the value model, in each a value of the declared type or NULL, and no NULL in a column declared REQUIRED; that the real tables have the declared schema, the mode REQUIRED included, is an outside premise) and all the assumptions the requirement system states, every run of the formal model of the pipeline succeeds (no run-time error of the formal SQL semantics, no run without a result). A verification is established only with its proof. It is a statement about the formal model: quotas, resource limits, permissions and failures of the framework or of the job are outside it."
 
 /-- What stays to be done when normal execution is not proved. -/
 def runUnprovedText : String :=
@@ -354,18 +354,50 @@ def optStr : Option String → Json
   | some s => .str s
   | none => .null
 
-/-- The names a system gives a proposition: its requirement, the text of its condition,
-the statement constant and the assumption constants. -/
+/-- The names a system gives a proposition: its requirement, its condition — the label
+(`Spec.conditionLabel`: requirement and position) and the text —, the statement constant and the
+assumption constants.
+
+意味: 命題が属する要件と条件。条件は、要件の識別子と位置で決まる名前（`label`）で指し、文（`condition`）は
+表示のためだけに持つ。 -/
 structure PropositionText where
   requirement : String
   title : String
+  label : String
   condition : String
   proposition : Spec.Proposition
 
-/-- 意味: 要件体系の命題それぞれに、属する要件と条件の文を添えた一覧。 -/
+/-- 意味: 要件体系の作成者の命題それぞれに、属する要件と条件を添えた一覧。 -/
 def propositionTexts (s : Spec.System) : List PropositionText :=
-  s.requirements.flatMap fun r => r.conditions.flatMap fun c =>
-    c.propositions.map fun p => ⟨r.id, r.title, c.text, p⟩
+  s.requirements.flatMap fun r => r.conditions.zipIdx.flatMap fun (c, k) =>
+    c.propositions.map fun p => ⟨r.id, r.title, Spec.conditionLabel r.id k, c.text, p⟩
+
+/-- 題名: 命題に添えられた要件と条件の名前は、その命題が実際に属する要件と条件のものである
+
+**The label given with a proposition is that of the condition it belongs to**: the requirement is
+one of the system, and the proposition is among those of the condition at the position the label
+names. The label depends on no text for people.
+
+**命題に添える条件の名前は、その命題が属する条件の名前（要件の識別子と位置）である。** 条件の文には
+よらない。
+
+変数:
+* `s` — 要件体系。例: `mart.valid_orders` の要件体系
+* `t` — 命題と、それに添えた要件・条件 -/
+theorem propositionTexts_place (s : Spec.System) (t : PropositionText) (h : t ∈ propositionTexts s) :
+    ∃ r ∈ s.requirements, ∃ c k, r.conditions[k]? = some c ∧ t.proposition ∈ c.propositions ∧
+      t.requirement = r.id ∧ t.label = Spec.conditionLabel r.id k := by
+  simp only [propositionTexts, List.mem_flatMap, List.mem_map, Prod.exists] at h
+  obtain ⟨r, hr, c, k, hck, p, hp, rfl⟩ := h
+  exact ⟨r, hr, c, k, by simpa using List.mem_zipIdx_iff_getElem?.1 hck, hp, rfl, rfl⟩
+
+/-- 意味: 正常実行の命題が属する条件の名前（共通の要件の、ただ 1 つの条件）。 -/
+def runConditionLabel : String := Spec.conditionLabel Spec.normalExecutionId 0
+
+/-- The title of the common requirement in the report, whose fixed texts are English (the catalog
+shows `Spec.commonRequirementTitle`). -/
+def runTitle : String :=
+  "normal execution: on every input that satisfies the stated assumptions, the pipeline runs successfully in the formal model"
 
 def findText (s : Spec.System) (key : String × ObligationKind) : Option PropositionText :=
   (propositionTexts s).find? fun t => t.proposition.id == key.1 && t.proposition.kind == key.2
@@ -775,8 +807,9 @@ def confirmedJson (i : Input) (row : ObligationRow) (en : Entry) : Json :=
   let run := isRunKey row.key
   .obj [("proposition", .str row.key.1), ("kind", .str (kindName row.key.2)),
     ("violates", .str (if run || row.key.2 == .success then "normalExecution" else "businessRequirement")),
-    ("requirement", if run then .null else optStr (t.map (·.requirement))),
-    ("requirementTitle", if run then .null else optStr (t.map (·.title))),
+    ("requirement", if run then .str Spec.normalExecutionId else optStr (t.map (·.requirement))),
+    ("requirementTitle", if run then .str runTitle else optStr (t.map (·.title))),
+    ("conditionLabel", if run then .str runConditionLabel else optStr (t.map (·.label))),
     ("condition", if run then .str runScope else optStr (t.map (·.condition))),
     ("statement", if run then .null else optStr (t.map (·.proposition.statement.toString))),
     ("refutedGoal", optStr (en.expected.map fun x => match x.proof with
@@ -857,6 +890,7 @@ def obligationJson (i : Input) (row : ObligationRow) : Json :=
   let t := findText i.system row.key
   .obj [("id", .str row.key.1), ("kind", .str (kindName row.key.2)),
     ("requirement", optStr (t.map (·.requirement))),
+    ("conditionLabel", optStr (t.map (·.label))),
     ("condition", optStr (t.map (·.condition))),
     ("statement", optStr (t.map (·.proposition.statement.toString))),
     ("statementDigest", .str row.statement),
@@ -886,12 +920,16 @@ author: what it is, its goal, the assumptions it is stated under (all the assump
 requirement system states), the result with its reasons, the assumptions the accepted
 proof has among its hypotheses, and the facts about the theorems the evidence names.
 
-意味: 報告の中の、正常実行の保証の結果。作成者の命題とは別の項目にする。何を述べる命題か、証明目標、
+意味: 報告の中の、正常実行の要件（Flowtract がどの要件体系にも加える共通の要件）の結果。作成者の命題とは
+別の項目にする。要件の識別子と、条件の名前も持つ。何を述べる命題か、証明目標、
 明示された前提（要件体系が明示した前提のすべて）、結果と理由、受理された証明が仮定に持つ前提、証拠が
 挙げた定理についての事実。 -/
 def normalExecutionJson (i : Input) (row : ObligationRow) : Json :=
   .obj [("id", .str row.key.1), ("kind", .str (kindName row.key.2)),
     ("generatedByFlowtract", .bool true),
+    ("requirement", .str Spec.normalExecutionId),
+    ("requirementTitle", .str runTitle),
+    ("conditionLabel", .str runConditionLabel),
     ("text", .str runScope),
     ("goal", .str (GoalTerm.lean (.run (runStated i.system)))),
     ("statedAssumptions", .arr (row.assumptions.map refJson)),
@@ -1260,7 +1298,7 @@ def candidateLines (i : Input) (en : Entry) : List String :=
   let t := findText i.system key
   if en.refutes then
     ["      counterexample CONFIRMED: data `" ++ data ++ "`, theorem `" ++ en.evidence.proof.toString ++ "`",
-     "        violated: " ++ (if isRunKey key then "normal execution (generated by Flowtract)"
+     "        violated: " ++ (if isRunKey key then "requirement " ++ Spec.normalExecutionId ++ " (" ++ runTitle ++ "), which Flowtract adds"
         else match t with
           | some x => "requirement " ++ x.requirement ++ " (" ++ x.title ++ "); condition: " ++ x.condition ++
               "; statement: " ++ x.proposition.statement.toString
@@ -1329,7 +1367,7 @@ def obligationLines (i : Input) (row : ObligationRow) : List String :=
         | .proved => "PROVED (under the assumptions listed for it)"
         | .notProved => "NOT PROVED"
         | .refuted => "COUNTEREXAMPLE (in the formal model: the requirement is violated; see the confirmed counterexample below)"),
-   "      condition: " ++ ((t.map (·.condition)).getD "(not found in the requirement system)"),
+   "      condition " ++ ((t.map (·.label)).getD "") ++ ": " ++ ((t.map (·.condition)).getD "(not found in the requirement system)"),
    "      statement: " ++ ((t.map (·.proposition.statement.toString)).getD row.statement),
    "      stated assumptions: common: " ++ namesText i.system.commonAssumptions ++ "; individual: " ++
       namesText ((t.map (·.proposition.assumptions)).getD [])] ++
@@ -1421,7 +1459,7 @@ def reportText (i : Input) (g : Origin) (o : Cli.Outcome) : String :=
       ["Propositions:"] ++
       (if r.obligations.isEmpty then ["  (none: there is nothing to verify)"]
         else (businessRows r).flatMap (obligationLines i)) ++
-      ["", "Normal execution (generated by Flowtract, not a proposition of the requirement system):"] ++
+      ["", "Normal execution (the requirement " ++ Spec.normalExecutionId ++ ", which Flowtract adds to every requirement system; its author did not write it):"] ++
       (match runRow r with
         | some row => runLines i row
         | none => ["  (none: a requirement system without a proposition has nothing to verify)"]) ++
@@ -1676,7 +1714,8 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
     ("propositions", .arr ((propositionTexts i.system).map fun t =>
       let stated := i.system.commonAssumptions ++ t.proposition.assumptions
       .obj [("id", .str t.proposition.id), ("kind", .str (kindName t.proposition.kind)),
-        ("requirement", .str t.requirement), ("title", .str t.title), ("condition", .str t.condition),
+        ("requirement", .str t.requirement), ("title", .str t.title),
+        ("conditionLabel", .str t.label), ("condition", .str t.condition),
         ("statement", .str t.proposition.statement.toString),
         ("statedAssumptions", strs (stated.map (·.toString))),
         ("commonAssumptions", strs (i.system.commonAssumptions.map (·.toString))),
@@ -1692,6 +1731,9 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
       if i.system.propositions.isEmpty then .null else
         .obj [("id", .str Spec.normalExecutionId), ("kind", .str (kindName .success)),
           ("generatedByFlowtract", .bool true),
+          ("requirement", .str Spec.normalExecutionId),
+          ("requirementTitle", .str runTitle),
+          ("conditionLabel", .str runConditionLabel),
           ("text", .str runScope),
           ("statedAssumptions", strs ((runStated i.system).map (·.toString))),
           ("commonAssumptions", strs (i.system.commonAssumptions.map (·.toString))),

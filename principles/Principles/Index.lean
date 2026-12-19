@@ -336,7 +336,7 @@ def requirements : List Requirement := [
           confirm := [{
             what := "残した注意書きごとに、画面の作りを変えても要る理由があること。"
             how := "独立レビューで、代表画面の注意書きを挙げ、配置や言葉を変えれば要らなくなるものを指摘させる。" }] } }],
-    theorems := [`Principles.shared_requirement_is_counted_once] },
+    theorems := [`Principles.shared_condition_is_counted_once] },
   { id := "D-2", category := "D 情報の最小化",
     title := "情報を減らしても、保証の範囲を誤解させない",
     purpose := "読みやすくなっても、何が確かめられていないかが見えなければ、検証の結果を信じすぎることになるため。",

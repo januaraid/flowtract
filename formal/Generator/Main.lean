@@ -5,6 +5,7 @@ import Generator.Schemas
 import Generator.Formal
 import Generator.Structured
 import Generator.Reading.Json
+import Flowtract.Verify.Status
 
 /-!
 # flowtract-model — the display model of the requirement catalog, as JSON
@@ -554,6 +555,9 @@ def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Com
   -- the listed requirements each goal refers to (`ItemRef.names`)
   h.putStr (",\"goalItems\":" ++ arr (x.goals.map fun g =>
     arr [q g.id, arr ((project.general.filter fun i => g.requirements.any (·.names i)).map keyJ)]))
+  -- how many conditions have a proposition, per goal and per listed requirement (`Verify.Status.formalCounts`)
+  h.putStr (",\"conditionCounts\":" ++ Flowtract.Translate.renderJson
+    (Flowtract.Verify.Status.formalCounts x.goals (d.catalog.general.map (·.item))))
   h.putStr (",\"outline\":" ++ arr (d.outline.map problemJ))
   h.putStr (",\"unlinked\":" ++ arr (d.unlinked.map keyJ))
   h.putStr (",\"bareGoals\":" ++ strs (d.bareGoals.map (·.id)))
@@ -677,7 +681,13 @@ def load (sysroot : System.FilePath) (lib : String) (roots : List Name)
     (more : List System.FilePath := []) : IO Environment := do
   initSearchPath sysroot ((lib : System.FilePath) :: more)
   -- Extension states are not loaded: that would run initializers of the project.
-  importModules (roots.toArray.map fun r => { module := r }) {}
+  let env ← importModules (roots.toArray.map fun r => { module := r }) {}
+  -- a project that writes requirement systems and does not import the proof goals yet (a draft): the
+  -- goal of normal execution, which the catalog shows for every requirement system, is loaded too
+  if env.contains ``Flowtract.Spec.System && !env.contains Flowtract.Spec.normalExecutionGoal then
+    try importModules ((roots ++ [`Flowtract.Verify]).toArray.map fun r => { module := r }) {}
+    catch _ => return env
+  else return env
 
 def runExtract (env : Environment) (req : Request) :
     IO (Except String Extraction × Std.HashMap String Name) := do
@@ -686,11 +696,15 @@ def runExtract (env : Environment) (req : Request) :
     { env }
   return (r.1, r.2.names)
 
-/-- The declarations a person wrote, by the text of their name. -/
+/-- The declarations a person wrote, by the text of their name, and the goal of normal execution
+where a requirement states it: the one declaration of the formal package that is shown as the content
+of a proposition of the catalog. -/
 def written (x : Extraction) (names : Std.HashMap String Name) (only : String → Bool) :
     List (String × Name) :=
+  let goal := Flowtract.Spec.normalExecutionGoal.toString
+  let stated := x.index.any (·.statements.contains goal)
   x.decls.filterMap fun c =>
-    if !c.external && c.parent.isNone && only c.entry.name then
+    if (!c.external || (stated && c.entry.name == goal)) && c.parent.isNone && only c.entry.name then
       names[c.entry.name]?.map (c.entry.name, ·)
     else none
 
@@ -802,7 +816,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
   -- the views: condition structure, tables, data structure
   let expected : Std.HashMap String String :=
     (d.modules.flatMap (·.decls)).foldl (fun m v =>
-      if v.decl.external || v.decl.parent.isSome then m
+      if v.decl.parent.isSome then m
       else m.insert v.decl.entry.name (Views.outline v.signature)) {}
   let viewsOf ← Views.all (graft core env) (written x names fun _ => true) expected
   let tv ← IO.monoMsNow

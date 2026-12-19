@@ -154,7 +154,7 @@ def systems : List Flowtract.Spec.System :=
                       who := "売上の集計を作る担当者"
                       situation := "集計した売上が、注文の件数から見込んだ額より少なく見える"
                       wants := "有効な注文が 1 件も抜けていないことを前提に、減った理由をほかに探す" } } },
-                { text := "同じ注文番号の行は 2 つ以上現れない。形式命題は未作成（入力の注文番号が一意であるという前提が要る）。"
+                { text := "同じ注文番号の行は 2 つ以上現れない。"
                   description := {
                     scene := some {
                       who := "注文ごとの明細を、ほかの表と結合する担当者"
@@ -162,6 +162,7 @@ def systems : List Flowtract.Spec.System :=
                       wants := "注文番号だけで結合してよいかを判断する" }
                     confirm := [
                       { what := "元データの注文の表で、注文番号が重複していないこと"
-                        how := "dbt の unique テストか、Dataform のアサーションで確かめる" }] } } ] } ] } ]
+                        how := "dbt の unique テストか、Dataform のアサーションで確かめる" }]
+                    notFormal := "証明するには、元データの注文番号が重複しないという前提が要る。その前提をまだ書いていない。" } } ] } ] } ]
 
 end Shop
