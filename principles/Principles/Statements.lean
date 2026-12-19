@@ -109,18 +109,18 @@ theorem catalog_keeps_every_condition (group : String) (s : Spec.System) :
     ∀ r ∈ s.allRequirements, ∀ c ∈ r.conditions,
       ∃ i ∈ Describe.Check.systemItems group s, i.id = r.id ∧
         ∃ p ∈ i.parts, p.title = c.text ∧
-          p.statements = c.propositions.map Describe.Check.shownStatement ∧
+          p.statements = c.propositions.map (fun q => (Describe.Check.propositionInfo q).statement) ∧
           p.description = c.description.sections := by
   intro r hr c hc
   have h := Describe.Check.systemItems_conditions group s
   have hm := List.mem_map_of_mem (f := fun r : Spec.Requirement => (s.target, r.id,
-    r.conditions.map fun c => (c.text, c.propositions.map Describe.Check.shownStatement,
+    r.conditions.map fun c => (c.text, c.propositions.map (fun q => (Describe.Check.propositionInfo q).statement),
       c.description.sections))) hr
   rw [← h] at hm
   obtain ⟨i, hi, he⟩ := List.mem_map.1 hm
   simp only [Prod.mk.injEq] at he
   have hc' := List.mem_map_of_mem (f := fun c : Spec.Condition => (c.text,
-    c.propositions.map Describe.Check.shownStatement, c.description.sections)) hc
+    c.propositions.map (fun q => (Describe.Check.propositionInfo q).statement), c.description.sections)) hc
   rw [← he.2.2] at hc'
   obtain ⟨p, hp, hq⟩ := List.mem_map.1 hc'
   simp only [Prod.mk.injEq] at hq

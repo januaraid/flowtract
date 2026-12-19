@@ -562,14 +562,14 @@ def Object.gate (o : Object) (known : Except String Unit) : Object :=
     { o with specification := .error why, schemas := .error why, proofs := .error why
              projectSemantics := .error why }
 
-/-- 題名: 「対応する」と判定されるのは、コンパイル済みのプロジェクトが現在のソースのものだと分かっているときだけである
+/-- 題名: 「一致する」と判定されるのは、コンパイル済みのプロジェクトが現在のソースのものだと分かっているときだけである
 
 **A saved result never corresponds through a compiled project that may be older than its
 sources.**
 
-**「対応する」と判定されるなら、現在の Lean のソースは記録されたものとバイト単位で同じか、コンパイル済みの
+**「一致する」と判定されるなら、現在の Lean のソースは記録されたものとバイト単位で同じか、コンパイル済みの
 モジュールが最新であると `lake` が答えている。** ソースを書き換えてコンパイルし直していないプロジェクトの古い
-識別によって、「対応する」になることは無い。
+識別によって、「一致する」になることは無い。
 
 変数:
 * `sha` — バイト列を要約値にする関数。例: SHA-256
@@ -608,7 +608,7 @@ private theorem toOption_some {α : Type} {e : Except String α} {v : α} (h : e
   | error _ => cases h
   | ok _ => simp only [Except.toOption, Option.some.injEq] at h; rw [h]
 
-/-- 題名: 2 つの対象が「対応する」なら、要約関数が衝突しない限り、仕様は表示用の情報を除いて同じで、実装、Lean のソースでないファイル、スキーマ・証明・意味論・解析器の識別も同じである
+/-- 題名: 2 つの対象が「一致する」なら、要約関数が衝突しない限り、仕様は表示用の情報を除いて同じで、実装、Lean のソースでないファイル、スキーマ・証明・意味論・解析器の識別も同じである
 
 **What "corresponds" means about the two objects.** Let the identifications of the saved result be
 those of the object `a` and the present ones those of `b`. If they correspond, then, unless the
@@ -621,7 +621,7 @@ equal as identified. So leaving out titles and texts opens no way by which the r
 object is shown as the result of another. The verdict of a verification is the same for
 requirement systems that differ in their display data only (`Verify.outcome_same_without_display`).
 
-**「対応する」と判定された 2 つの対象は、要約関数が衝突しない限り、題名や説明などの表示用の情報を除いて同じ
+**「一致する」と判定された 2 つの対象は、要約関数が衝突しない限り、題名や説明などの表示用の情報を除いて同じ
 要件体系（文と前提の内容を含む）、同じ実装、同じ「Lean のソースでないファイル」を持ち、フレームワークなどの構成、
 スキーマ、証明、プロジェクトとツールの意味論、解析器の識別も同じである。** 題名や説明を比べないことによって、別の
 対象の結果が現在の対象の結果として示されることは無い。

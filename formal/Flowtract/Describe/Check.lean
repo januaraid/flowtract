@@ -95,12 +95,15 @@ normal execution, which reads no statement of the author, the definition of its 
 def shownStatement (p : Spec.Proposition) : String :=
   if p.id = Spec.normalExecutionId then Spec.normalExecutionGoal.toString else p.statement.toString
 
+/-- What the catalog holds of a proposition of a requirement system. -/
+def propositionInfo (p : Spec.Proposition) : PropositionInfo :=
+  ⟨p.id, kindWord p.kind, shownStatement p, p.assumptions.map (·.toString)⟩
+
 def conditionPart (c : Spec.Condition) : IndexPart :=
   { title := c.text, about := ""
     statements := c.propositions.map shownStatement
     description := c.description.sections
-    propositions := c.propositions.map fun p =>
-      ⟨p.id, kindWord p.kind, shownStatement p, p.assumptions.map (·.toString)⟩ }
+    propositions := c.propositions.map propositionInfo }
 
 /-- The requirements of a requirement system as entries of the index, filed under its final
 table, the common requirement of normal execution after those of the author. The common
@@ -141,8 +144,8 @@ theorem systemItems_conditions (group : String) (s : Spec.System) :
         (i.target, i.id, i.parts.map fun p => (p.title, p.statements, p.description))) =
       s.allRequirements.map (fun r =>
         (s.target, r.id, r.conditions.map fun c =>
-          (c.text, c.propositions.map shownStatement, c.description.sections))) := by
-  simp [systemItems, conditionPart, Function.comp_def]
+          (c.text, c.propositions.map (fun q => (propositionInfo q).statement), c.description.sections))) := by
+  simp [systemItems, conditionPart, propositionInfo, Function.comp_def]
 
 /-- 題名: 一覧には、どの要件体系についても正常実行の要件が、Flowtract が加えたという属性とともに入り、ほかの要件にはその属性は付かない
 
@@ -179,10 +182,6 @@ theorem systemItems_common (group : String) (s : Spec.System) :
 /-- 題名: 命題の種類（事後条件・成功）は、カタログに示す語で見分けられる -/
 theorem kindWord_injective : ∀ k l : ObligationKind, kindWord k = kindWord l → k = l := by
   intro k l; cases k <;> cases l <;> decide
-
-/-- What the catalog holds of a proposition of a requirement system. -/
-def propositionInfo (p : Spec.Proposition) : PropositionInfo :=
-  ⟨p.id, kindWord p.kind, shownStatement p, p.assumptions.map (·.toString)⟩
 
 /-- 意味: 要件のページの注記のうち、要件体系の全体に置いた共通の前提の名前。 -/
 def shownCommonAssumptions (g : GeneralItem) : List String :=
@@ -223,7 +222,7 @@ theorem system_shown (limit : Nat) (x : Extraction) (b : Option Extraction) (gro
       (j.notes.filter (·.1 == commonAssumptionsNote)).flatMap (·.2) =
         s.commonAssumptions.map (·.toString) := by
     refine ⟨_, List.mem_map.2 ⟨r, hr, rfl⟩, rfl, rfl, rfl, ?_, ?_⟩
-    · simp [conditionPart, propositionInfo, Function.comp_def]
+    · simp [conditionPart, Function.comp_def]
     · have hne : (assumptionsNote == commonAssumptionsNote) = false := by decide
       simp only [List.filter_append, List.flatMap_append]
       split <;> rename_i h1 <;> split <;> simp_all
