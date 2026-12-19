@@ -4,7 +4,7 @@ import Principles
 /-!
 Audit of the development principles (`lake env lean scripts/Audit.lean`, non-zero exit on any
 violation): every declaration of `Principles` depends on the permitted axioms only, and every
-proposition a condition lists is a theorem. Prints the counts of this project; they are kept
+proposition a condition or a principle lists is a theorem. Prints the counts of this project; they are kept
 apart from those of the product (`formal/scripts/Audit.lean`).
 -/
 
@@ -24,6 +24,9 @@ open Lean Elab Command
   for c in conditions do
     for t in c.statements do
       unless (env.find? t).any (·.isTheorem) do bad := bad.push s!"{t} is not a theorem ({c.title})"
+  for r in Principles.requirements do
+    for t in r.theorems do
+      unless (env.find? t).any (·.isTheorem) do bad := bad.push s!"{t} is not a theorem ({r.id})"
   let stated := (conditions.filter (!·.statements.isEmpty)).length
   IO.println s!"principles: {Principles.requirements.length}, conditions: {conditions.length}, with formal propositions: {stated}, without: {conditions.length - stated}; theorems: {theorems}, violations: {bad.size}"
   unless bad.isEmpty do throwError "AUDIT FAILED:\n{"\n".intercalate bad.toList}"

@@ -12,7 +12,7 @@ namespace Principles
 open Flowtract.Catalog
 
 def project : Flowtract.Describe.OverviewText := {
-  summary := "Flowtract を開発する人と AI が、過去のオーナーの判断を使って自分で決められることと、新しく判断を求めることを見分けるための原則。"
+  summary := "Flowtract を開発する人と AI が、過去のオーナーの判断を使って自分で決められることと、新しく判断を求めることを見分けるための原則。条件の内容は、断りのあるものを除いてオーナーの決定による。文はどれも実装者が書いたもので、承認を受けていない。"
   scope := "Flowtract 自身の設計・実装・レビュー・報告。"
   outOfScope := "利用者のデータパイプラインと、製品そのものに求めること。それは製品の要件である。"
   notes := "使い方と、原則の足し方は docs/development-principles.md にある。" }
@@ -42,11 +42,13 @@ def purposes : List Purpose := [
   { id := "F", kind := "goal", parent := "P", title := "使える範囲を保ったまま、十分に速く動く" },
   { id := "F-m1", kind := "means", parent := "F", title := "測ってから直し、制限には理由を付ける",
     requirements := [{ id := "F-1" }] },
-  { id := "G", kind := "goal", parent := "P", title := "判断待ちと検査待ちで、開発が止まらない" },
+  { id := "G", kind := "goal", parent := "P", title := "判断待ち・検査待ち・問題の発生で、開発全体が止まらない" },
   { id := "G-m1", kind := "means", parent := "G", title := "オーナーが決めることと、実装者が決めることを分ける",
     requirements := [{ id := "G-1" }] },
   { id := "G-m2", kind := "means", parent := "G", title := "長い検査や処理を、待ち続けず、残さずに動かす",
-    requirements := [{ id := "G-2" }] }
+    requirements := [{ id := "G-2" }] },
+  { id := "G-m3", kind := "means", parent := "G", title := "資源の不足や問題の影響を、早く見つけて小さく抑える",
+    requirements := [{ id := "G-3" }, { id := "G-4" }] }
 ]
 
 end Principles

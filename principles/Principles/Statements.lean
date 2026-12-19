@@ -4,8 +4,8 @@ import Flowtract
 # Principles.Statements — what the product's specification already guarantees about a principle
 
 Each theorem says, in the form a principle needs it, something the formal specification of
-the product proves; the proof is the theorem of the product, by reference. If the product's
-theorem is removed or weakened, this file no longer compiles.
+the product proves; the proof uses the theorem of the product. If that theorem is removed or its
+statement weakened, this file no longer compiles; a changed definition below it is not noticed.
 
 Every theorem here is about definitions of the product's specification. None has a
 hypothesis of the form "the developer (or an AI) reported that …": a principle about how
@@ -30,32 +30,6 @@ theorem proved_requirement_has_no_open_condition (cs : List (List Verify.Status.
     (h : Verify.Status.requirementStatus cs = .proved) : ∀ c ∈ cs, c ≠ [] :=
   fun _ hc he => ((Verify.Status.requirementStatus_proved_iff cs).1 h).2.1 (he ▸ hc)
 
-/-- 題名: 作成者の形式命題が 1 つも無い要件体系の検証は、終了コード 0 で終わらない
-
-A requirement system without a proposition never ends with exit code 0.
-
-変数:
-* `i` — 検証の入力。例: 条件を言葉で書いただけの要件体系の検証 -/
-theorem nothing_to_verify_is_not_established (i : Verify.Input)
-    (h : i.system.propositions = []) : Cli.exitCode (Verify.outcome i) ≠ 0 :=
-  Verify.no_proposition_not_established i _ h
-
-/-- 題名: 証拠に書き添えられた来歴を書き換えても、証拠の判定は変わらない
-
-What is claimed about the origin of a piece of evidence has no influence on its verdict.
-
-変数:
-* `c` — 検査器の一式
-* `s` — 要件体系の識別情報
-* `v` — 検証している実装の版
-* `p` — 命題
-* `e` — 提出された証拠
-* `b` — 書き換えた来歴。例: 別の作成者や別の版を名乗る来歴 -/
-theorem claimed_origin_does_not_change_verdict (c : Checkers) (s : SpecIdentity)
-    (v : VersionIdentity) (p : PropSpec) (e : ProofEvidence) (b : EvidenceBinding) :
-    evidenceVerdict c s v p { e with binding := b } = evidenceVerdict c s v p e :=
-  verdict_ignores_binding c s v p e b
-
 /-! ## C. Uncertainty -/
 
 /-- 題名: 現在の証明状況として数えるのは、現在の対象と対応する保存結果の状況だけである
@@ -71,19 +45,6 @@ theorem present_state_needs_correspondence (ts : List Verify.Status.TargetStates
     ∃ t ∈ ts, t.target = tg ∧ t.correspondence = .corresponds := by
   obtain ⟨t, ht, hn, hc, _⟩ := Verify.Status.presentKnown_corresponds ts tg x h
   exact ⟨t, ht, hn, hc⟩
-
-/-- 題名: 前提が「今回の証明では未使用」と報告されるのは、検証が成立したときだけである
-
-No assumption is reported as unused unless the verification is established: before that, what
-the missing proofs will need is not known.
-
-変数:
-* `c` — 検査器の一式
-* `r` — 検証の依頼
-* `a` — 未使用と報告された前提 -/
-theorem unused_only_when_established (c : Checkers) (r : Request) (a : String × Digest)
-    (h : a ∈ (mkReport c r).assumptionsWith .unused) : verify c r = true :=
-  (unused_sound_usage c r a h).1
 
 /-- 題名: 利用者のファイルへの許される書き込みは、呼び出しが指定した出力先か保存先への書き込みだけである
 
@@ -207,17 +168,5 @@ theorem same_reading_same_proposition {G : Reading.Grammar} {ix : Reading.Index 
   obtain rfl : l = l' := Option.some.inj (readA.symm.trans readB)
   exact Reading.corresponds_determined (Reading.check_sound O ans [] a (meaning l) checkA answersA)
     (Reading.check_sound O ans' [] b (meaning l) checkB answersB) whole
-
-/-! ## G. Autonomous development -/
-
-/-- 題名: 外部のプログラムを起動しうるコマンドは、どれも時間の上限とメモリの上限を指定できる
-
-Every operation that may start a program accepts a time limit and a memory limit.
-
-変数:
-* `op` — コマンドの操作。例: `verify` -/
-theorem programs_run_under_limits (op : Cli.Operation) (h : Effects.programs op ≠ []) :
-    Cli.Opt.timeLimit ∈ op.allowed ∧ Cli.Opt.memoryLimit ∈ op.allowed :=
-  Effects.limits_cover_programs op h
 
 end Principles
