@@ -61,7 +61,6 @@ reading_phrase translationOrder (t : Translate.Translation) : "{t}の閉包の�
 reading_phrase translateGraphOf (sha : ByteArray → String) (e : Adapter.Content) (ms : List Translate.Mentioned) :
     "読み取った内容{e}と、SQL に現れるテーブル名{ms}から作った依存グラフ（ハッシュ：{sha}）" := Translate.graphOf sha e ms
 reading_phrase stringParts (s t : String) : "文字列{s}を{t}で区切った部分の一覧" := s.splitOn t
-reading_names Flowtract.Translate.step_reading_checked : "sha" => "ハッシュ関数", "toFile" => "ファイル出力の有無", "rep" => "読み取りの報告", "tr" => "対象の報告", "mentioned" => "SQLのテーブル名"
 reading_names Flowtract.Translate.interruptedFinal_exit : "seen" => "上限の到達の種類"
 reading_names Flowtract.Adapter.Dbt.added_macro_same_judgement : "kv" => "足すマクロ"
 reading_names Flowtract.Reading.Quality.fallback_listed : "q" => "原文の部分"
