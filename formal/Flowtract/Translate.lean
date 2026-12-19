@@ -210,6 +210,7 @@ run); "trusted" means neither.
 | function name and signature number → registered function | one registry function per pair and one pair per function: `Resolved.builtins_registered`, `Resolved.Examples.builtins_injective`; the name read back from an accepted call is the name of the table: `Resolved.builtinName_of_builtin` | argument and result types of the call agree with the registry entry | that the number means that function in the pinned build |
 | statement → query | `Resolved.convert_preserves`, `Resolved.unread_irrelevant` | — | that `Resolved.sem` is the meaning of GoogleSQL and BigQuery |
 | closure | `step_translated`, `step_sound` (tables and logical views: `Pipeline.closureSem`; the statement side treats views by the same definition as the model, so the treatment of a reader of a view is not checked by them) | — | that the framework and BigQuery run the statements this way; how BigQuery evaluates a reader of a view (`Flowtract.TrustBoundary`) |
+| translation ↔ artifact (`Flowtract.Translate.Artifact`) | the reading was delivered and target and closure are its own: `step_reading_delivered`; the nodes are the closure in order, exactly what the declared dependencies reach: `step_closure_exact`; a node reads exactly its declared dependencies: `step_reads_declared`; its statement answers the request built from its compiled SQL: `step_request_of_compiled_sql`; nothing outside the supported range, no incremental node: `step_closure_supported`, `step_no_incremental` | — | that the artifact describes the project that is run |
 | module, runtime, limits | — | SHA-256 of module and descriptor set, runtime name, version and limits as the shell reports them equal the pinned ones | that the shell reports what it applied; the runtime; the operating system |
 | hand-over of the shell (documents, bytes of requests and answers, the output file) | `final_file_only_on_success`, `interruptedFinal_exit` | digest of the declared schemas recomputed; the artifacts read as `read` reads them | the transport code (Rust and the executable): checked by scripts/check_translate.py, not proved |
 
@@ -694,75 +695,128 @@ structure Static where
 
 def Static.content (st : Static) : Content := st.report.reading.extraction.content
 
+/-- Step 1, second half: the fields of the hand-over that repeat options agree with them. -/
+def checkHandOver (i : StepInput) (inv : Cli.Invocation) : M Unit :=
+  let typed (o : Cli.Opt) : String := (inv.get o).getD ""
+  if i.framework ≠ typed .framework ∨ i.dialect ≠ typed .dialect ∨ i.engine ≠ typed .engine ∨
+      i.target ≠ typed .target ∨ i.format ≠ typed .format then
+    stopFailed "the hand-over disagrees with the command line it carries (framework, dialect, engine, target or format)"
+  else .ok ()
+
+/-- The answer of the operation `read` on the artifacts of the hand-over.
+
+意味: 渡された成果物とコマンドラインについての、操作 `read` の答え。`translate` と `verify` は、
+成果物を必ずこの答えを通して読む。 -/
+def StepInput.reading (i : StepInput) : Answer :=
+  Adapter.readAnswer
+    { operation := Cli.Operation.read.name, options := readOptions i.read.options
+      artifacts := i.read.artifacts }
+
+/-- Step 2: the report and the target of a delivered reading; any other answer of `read`
+ends the run as it is. -/
+def targetReading (i : StepInput) : M (Adapter.ReadReport × Adapter.TargetReport) :=
+  match i.reading.outcome, i.reading.report with
+  | .delivered, some rep =>
+    match rep.target with
+    | some tr => .ok (rep, tr)
+    | none => stopFailed "the reading delivered no target"
+  | _, _ => .error (.refused i.reading)
+
+/-- Step 3: the analyzer bundle, the runtime and the descriptor set are the pinned ones. -/
+def checkBundle (sha : ByteArray → String) (i : StepInput) : M Unit :=
+  match bundleFault? i.bundle with
+  | some fault => stopFailed fault
+  | none =>
+    if sha i.descriptor ≠ Analyzer.pinned.descriptorSha256 then
+      stopFailed "the descriptor set handed over does not have the pinned digest"
+    else
+      match Descriptors.ofFileDescriptorSet i.descriptor with
+      | .error e => stopFailed ("the descriptor set cannot be read: " ++ e)
+      | .ok _ => .ok ()
+
+/-- Step 4: the declared schemas with their recomputed digest. No node of the project has a
+declaration. -/
+def declaredSchemas (sha : ByteArray → String) (i : StepInput) (content : Content) :
+    M (List Schema.Table × String) :=
+  match Schema.ofJson i.schemas with
+  | .error e =>
+    if e = Schema.nestedTooDeeply then
+      stopUnsupported "" "declared schema"
+        ("a declared type is nested deeper than " ++ toString Schema.maxDepth ++ " levels")
+    else stopFailed ("the document of the declared schemas cannot be read: " ++ e)
+  | .ok declared =>
+    let schemasDigest := sha ((Schema.toJson declared).render ++ "\n").toUTF8
+    if schemasDigest ≠ i.schemasSha256 then
+      stopFailed ("the declared schemas handed over have the digest " ++ schemasDigest ++
+        " (SHA-256 of the document flowtract-schemas/1 of the declarations that were read), the hand-over claims " ++
+        i.schemasSha256)
+    else if !Schema.wellFormed declared then
+      stopInput ("the declared schemas are not well formed (" ++ Schema.wellFormedRule ++ ")")
+    else
+      match declared.find? fun t => content.names.contains t.table with
+      | some t =>
+        stopInput ("a schema is declared for " ++ t.table ++
+          ", which is a node of the project: the columns of a node are derived from its SQL, not declared")
+      | none => .ok (declared, schemasDigest)
+
+/-- Step 4: the declarations of the external inputs of the closure, in their order.
+
+意味: 閉包が読む外部入力テーブルの宣言を、その並びのまま求める。宣言の無いものがあれば
+「入力が使えない」。 -/
+def sourcesOf (declared : List Schema.Table) (names : List String) : M (List Schema.Table) :=
+  names.mapM fun s =>
+    match declared.find? (·.table == s) with
+    | some t => .ok t
+    | none =>
+      stopInput ("the external input table " ++ s ++
+        " has no declared schema in the Lean project (the constant the project names with [catalog] schemas)")
+
+/-- The nodes of the closure as the reading has them, in the order of the closure. -/
+def closureNodes (content : Content) (closure : List String) : M (List RawNode) :=
+  closure.mapM fun n =>
+    match content.nodes.find? (·.name == n) with
+    | some node => .ok node
+    | none => stopFailed ("node " ++ n ++ " of the closure is not in the reading")
+
+/-- Step 5: a closure with an incremental node, and a logical view over a table, are outside
+the supported range. -/
+def checkKinds (target : String) (nodes : List RawNode) : M Unit :=
+  match nodes.find? (·.incremental.isSome) with
+  | some n =>
+    stopUnsupported n.name "incremental update" "conversion of incremental updates not established"
+  | none =>
+    if (nodes.find? (·.name == target)).any (·.kind == .view) then
+      match nodes.find? (·.kind != .view) with
+      | some n =>
+        stopUnsupported target "view over a table"
+          ("the target is a logical view and its closure contains the table " ++ n.name ++
+            ": what such a view shows depends on the inputs at the time the table was last run and on the inputs at the time the view is read; this meaning over two input states is not supported")
+      | none => .ok ()
+    else .ok ()
+
+/-- The nodes with the compiled SQL the artifact has for them. -/
+def nodeSqls (nodes : List RawNode) : M (List (RawNode × String)) :=
+  nodes.mapM fun n =>
+    match n.compiledSql with
+    | some sql => .ok (n, sql)
+    | none => stopFailed ("node " ++ n.name ++ " has no compiled SQL")
+
 /-- Steps 1 to 5 of the judgement (the command line, the reading, the bundle, the declared
 schemas, the kinds of the nodes).
 
 意味: 判定の 1〜5。コマンドライン、`read` の読み取り、解析器の束、宣言されたスキーマ、閉包のノードの
 種別（増分更新のノードを含む閉包と、対象が論理ビューでテーブルを含む閉包は、対応範囲外）。 -/
 def static (sha : ByteArray → String) (i : StepInput) : M Static := do
-  -- 1. the command line
   let inv ← invocation i.read.options
-  let typed (o : Cli.Opt) : String := (inv.get o).getD ""
-  if i.framework ≠ typed .framework ∨ i.dialect ≠ typed .dialect ∨ i.engine ≠ typed .engine ∨
-      i.target ≠ typed .target ∨ i.format ≠ typed .format then
-    stopFailed "the hand-over disagrees with the command line it carries (framework, dialect, engine, target or format)"
-  -- 2. the reading of `read`
-  let answer := Adapter.readAnswer
-    { operation := Cli.Operation.read.name, options := readOptions i.read.options
-      artifacts := i.read.artifacts }
-  let (report, tr) ← match answer.outcome, answer.report with
-    | .delivered, some rep =>
-      match rep.target with
-      | some tr => pure (rep, tr)
-      | none => stopFailed "the reading delivered no target"
-    | _, _ => .error (.refused answer)
+  checkHandOver i inv
+  let (report, tr) ← targetReading i
   let content := report.reading.extraction.content
-  -- 3. the analyzer bundle
-  if let some fault := bundleFault? i.bundle then stopFailed fault
-  if sha i.descriptor ≠ Analyzer.pinned.descriptorSha256 then
-    stopFailed "the descriptor set handed over does not have the pinned digest"
-  if let .error e := Descriptors.ofFileDescriptorSet i.descriptor then
-    stopFailed ("the descriptor set cannot be read: " ++ e)
-  -- 4. the declared schemas
-  let declared ← match Schema.ofJson i.schemas with
-    | .ok ts => pure ts
-    | .error e =>
-      if e = Schema.nestedTooDeeply then
-        stopUnsupported "" "declared schema"
-          ("a declared type is nested deeper than " ++ toString Schema.maxDepth ++ " levels")
-      else stopFailed ("the document of the declared schemas cannot be read: " ++ e)
-  let schemasDigest := sha ((Schema.toJson declared).render ++ "\n").toUTF8
-  if schemasDigest ≠ i.schemasSha256 then
-    stopFailed ("the declared schemas handed over have the digest " ++ schemasDigest ++
-      " (SHA-256 of the document flowtract-schemas/1 of the declarations that were read), the hand-over claims " ++
-      i.schemasSha256)
-  if !Schema.wellFormed declared then
-    stopInput ("the declared schemas are not well formed (" ++ Schema.wellFormedRule ++ ")")
-  if let some t := declared.find? fun t => content.names.contains t.table then
-    stopInput ("a schema is declared for " ++ t.table ++
-      ", which is a node of the project: the columns of a node are derived from its SQL, not declared")
-  let sources ← tr.sources.mapM fun s =>
-    match declared.find? (·.table == s) with
-    | some t => pure t
-    | none =>
-      stopInput ("the external input table " ++ s ++
-        " has no declared schema in the Lean project (the constant the project names with [catalog] schemas)")
-  -- 5. the kinds of the nodes
-  let nodes ← tr.closure.mapM fun n =>
-    match content.nodes.find? (·.name == n) with
-    | some node => pure node
-    | none => stopFailed ("node " ++ n ++ " of the closure is not in the reading")
-  if let some n := nodes.find? (·.incremental.isSome) then
-    stopUnsupported n.name "incremental update" "conversion of incremental updates not established"
-  if (nodes.find? (·.name == tr.name)).any (·.kind == .view) then
-    if let some n := nodes.find? (·.kind != .view) then
-      stopUnsupported tr.name "view over a table"
-        ("the target is a logical view and its closure contains the table " ++ n.name ++
-          ": what such a view shows depends on the inputs at the time the table was last run and on the inputs at the time the view is read; this meaning over two input states is not supported")
-  let sqls ← nodes.mapM fun n =>
-    match n.compiledSql with
-    | some sql => pure (n, sql)
-    | none => stopFailed ("node " ++ n.name ++ " has no compiled SQL")
+  checkBundle sha i
+  let (declared, schemasDigest) ← declaredSchemas sha i content
+  let sources ← sourcesOf declared tr.sources
+  let nodes ← closureNodes content tr.closure
+  checkKinds tr.name nodes
+  let sqls ← nodeSqls nodes
   pure ⟨inv, report, tr, schemasDigest, sources, sqls⟩
 
 /-- A node of the closure with the table names the analyzer listed for its SQL (round A). -/

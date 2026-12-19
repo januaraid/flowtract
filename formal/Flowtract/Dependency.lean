@@ -293,6 +293,21 @@ theorem checkClosure_facts (g : Graph) (root : String) (S : List String)
         simp only [Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem] at this
         exact ⟨x, rfl, fun hx => this.resolve_left hx⟩
 
+/-- 題名: 依存閉包の検査に通ったなら、ソースの名前と同じ名前のノードは無い
+
+**検査に通ったなら、どのノードの名前も、ソースの名前ではない。** 閉包に入れるべきノードが、同じ名前の
+ソースとして扱われて抜けることは無い。
+
+変数:
+* `g` — 依存グラフ。例: ノード `mart.sales`、`stg.orders`、ソース `raw.orders`
+* `root` — 最終テーブルの名前。例: `mart.sales`
+* `S` — 検査に通った依存閉包。例: `stg.orders`、`mart.sales`
+* `s` — ソースの名前。例: `raw.orders`
+* `nd` — グラフのノード。例: `stg.orders` -/
+theorem checkClosure_disjoint (g : Graph) (root : String) (S : List String)
+    (h : checkClosure g root S = true) : ∀ s ∈ g.sources, ∀ nd ∈ g.nodes, nd.name ≠ s :=
+  (checkClosure_facts g root S h).disjoint
+
 theorem edge_from_S {g : Graph} {root : String} {S : List String} (F : Facts g root S)
     {a b : String} (ha : a ∈ S) (he : Edge g a b) :
     b ∈ g.sources ∨ (b ∈ S ∧ S.idxOf b < S.idxOf a) := by

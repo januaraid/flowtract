@@ -232,6 +232,10 @@ structure TargetReport where
   sameBranches : List String
   deriving DecidableEq, Repr
 
+/-- 意味: 依存閉包の外から干渉が無いことを、外部で確認する前提として述べる文。 -/
+def noInterferencePremise : String :=
+  "No interference from outside the dependency closure of the verified table: no action, hook or operation outside the closure, no other project and no manual change writes or alters the tables of the closure (the detectable candidates are listed, per target, in target.notAnalysed; they are information, not a rejection)."
+
 /-- The premises of every later verification result about a target that the reading cannot
 establish and that have to be confirmed outside Flowtract.
 
@@ -244,7 +248,7 @@ establish and that have to be confirmed outside Flowtract.
 `Reading.warnings` にある。これらは、成り立つことを Flowtract が確かめた事項ではない。 -/
 def outsidePremises (r : Reading) : List String :=
   [ "The compiled artifacts are the unmodified output of the official CLI for the project that is run, compiled with the settings of the run.",
-    "No interference from outside the dependency closure of the verified table: no action, hook or operation outside the closure, no other project and no manual change writes or alters the tables of the closure (the detectable candidates are listed, per target, in target.notAnalysed; they are information, not a rejection).",
+    noInterferencePremise,
     "The statements that create and update the tables are the standard ones of the framework for the declared update (creation and full refresh replace the table by the result of the query; append inserts; merge by key updates and inserts). Flowtract verifies the compiled queries under this update model, not the statements the framework generates." ] ++
   (if r.extraction.framework = .dbt then
     [ "dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag), and the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering).",
@@ -388,6 +392,11 @@ def ReadReport.withoutFullRefreshResult (rep : ReadReport) : Nat :=
   (rep.reading.extraction.content.nodes.filter fun n =>
     n.kind == .other Dbt.noFullRefreshResult).length
 
+/-- 意味: 操作 `read` が答えを届けたときの、最初の文。読み取りが成功したこと、検証を行っておらず成立も
+していないことを述べる。 -/
+def readingOnlySentence : String :=
+  "READING SUCCEEDED; NO VERIFICATION WAS PERFORMED OR ESTABLISHED. "
+
 /-- The message of a delivered answer (exit code 0). Its first sentence says that reading
 succeeded and that this is not a verification; then it says, in the first lines a reader
 sees, what the exit code does not cover.
@@ -405,7 +414,7 @@ sees, what the exit code does not cover.
 例: 対象を指定し、閉包の外に対応していないノードが 13 個あるとき、文は「…13 node(s) outside the
 closure of the target are not supported nodes and were NOT analysed…」を含む。 -/
 def ReadReport.deliveredMessage (rep : ReadReport) : String :=
-  "READING SUCCEEDED; NO VERIFICATION WAS PERFORMED OR ESTABLISHED. " ++
+  readingOnlySentence ++
   (match rep.targetNamed, rep.target with
     | true, some tr =>
       "The compiled artifacts were read; nothing the reading can see puts the closure of the target outside the supported range (the SQL was not analysed)." ++
@@ -823,5 +832,173 @@ theorem read_delivered (i : ReadInput) (h : Cli.exitCode (readAnswer i).outcome 
               refine ⟨inv, _, rfl, by simpa using hop, rfl, hr, hd, ?_, ?_, rfl⟩
               · exact (problems_eq_nil_iff _).2 hj.2.2.1
               · exact hj.2.2.1.ordered
+
+/-- 題名: 操作 read が答えを届けて対象についての報告があるなら、組合せは成果物と一致し、対象は 1 つに決まり、閉包は宣言された依存の閉包で、不足も対応範囲外の理由も無い
+
+**操作 `read` が答えを届け、対象についての報告があるなら、その報告の対象・依存閉包・外部の入力は、
+読み取った内容から決まるものである。** 明示された組合せは対応しているもので、成果物の枠組み・方言・
+エンジンと一致する。対象の名前はちょうど 1 つのノードを指し、依存閉包は宣言された依存の上での閉包
+（`targetClosure`）で、必要なコンパイル結果の不足も、読み取りの時点で分かる対応範囲外の理由も無い。
+
+変数:
+* `i` — シェルが渡したもの。例: `read --framework dbt … --target mart.sales` のコマンドラインと成果物の内容
+* `rep` — 読み取りの報告。例: ノード 31 個の読み取りの報告
+* `tr` — 対象についての報告。例: `mart.sales` とその依存閉包
+* `inv` — 確認を通った呼び出し。例: 操作 `read`、枠組み `dbt`
+* `k` — 明示された組合せ。例: dbt・googlesql・bigquery
+* `t` — コマンドで指定された対象の名前。例: `mart.sales` -/
+theorem delivered_target (i : ReadInput) (rep : ReadReport) (tr : TargetReport)
+    (h : (readAnswer i).outcome = .delivered) (hr : (readAnswer i).report = some rep)
+    (ht : rep.target = some tr) :
+    ∃ inv k t, Cli.parse ⟨i.operation, i.options⟩ = .ok inv ∧ inv.combination = some k ∧
+      (k.supported = true ∧ Cli.parseFramework k.framework = some rep.reading.extraction.framework ∧
+        rep.reading.config.dialect = k.dialect ∧ rep.reading.config.engine = k.engine) ∧
+      rep.reading.malformed = [] ∧ rep.reading.unsupported = [] ∧
+      Consistent rep.reading.extraction.content ∧
+      resolveTarget rep.reading.extraction.content t = .ok tr.name ∧
+      targetClosure rep.reading.extraction.content tr.name = some tr.closure ∧
+      closureMissing rep.reading.extraction.content tr.closure = [] ∧
+      closureUnsupported rep.reading.extraction.content tr.closure = [] ∧
+      tr.sources = closureSources rep.reading.extraction.content tr.closure := by
+  obtain ⟨inv, rep', hp, -, hr', -, hj, -, -, htj⟩ :=
+    read_delivered i ((read_exit_zero_iff i).2 h)
+  rw [hr] at hr'
+  cases hr'
+  obtain ⟨hm, hc, hcons, hu, htarget⟩ := judge_delivered inv rep.reading hj
+  rw [ht] at htj
+  cases hg : inv.get .target with
+  | none =>
+    exfalso
+    have hprob := (problems_eq_nil_iff _).2 hcons
+    simp [judge, hm, hc, hprob, hu, hg] at htj
+  | some t =>
+    obtain ⟨x, C, hres, hcl, hmiss, huns, hrep⟩ := htarget t hg
+    rw [hrep] at htj
+    cases htj
+    have hk : ∃ k, inv.combination = some k := by
+      cases hk : inv.combination with
+      | some k => exact ⟨k, rfl⟩
+      | none =>
+        exfalso
+        unfold readAnswer at h
+        simp only [hp, hk] at h
+        split at h
+        · cases h
+        · split at h <;> cases h
+    obtain ⟨k, hk⟩ := hk
+    exact ⟨inv, k, t, hp, hk, Cli.combination_checked inv _ _ hc k hk, hm, hu, hcons, hres, hcl,
+      hmiss, huns, rfl⟩
+
+/-- 題名: 依存閉包に、必要なコンパイル結果が与えられていない dbt の増分更新のモデルがあれば、ほかに拒否する理由の無い読み取りは「入力が使えない」（終了コード 3）で終わる
+
+**対象の依存閉包に、必要なコンパイル結果が与えられていないモデルとして読み取られたノードがあれば、
+対象についての判定は「入力が使えない」（終了コード 3）である。** 前提にあるのは、判定が対象まで進む
+こと（成果物が使えて、組合せが一致し、内容が整合し、成果物の全体について対応範囲外のものが無い）で
+ある。どれかが欠ければ、その理由で先に終わり、答えは届かない（`judge_delivered`）。
+
+変数:
+* `inv` — コマンドの呼び出し。例: `read --framework dbt … --target shop.mart.orders_current`
+* `r` — 読み取ったもの。例: 増分の状態のコンパイル結果なしで読んだ dbt のプロジェクト
+* `t` — 指定された対象の名前。例: `shop.mart.orders_current`
+* `x` — その名前が指すノード。例: `shop.mart.orders_current`
+* `C` — 対象の依存閉包。例: `stg_orders`、`orders_current`
+* `n` — 依存閉包にある、必要なコンパイル結果が与えられていないノード。例: `orders_current` -/
+theorem missing_result_judged (inv : Cli.Invocation) (r : Reading) (t x : String)
+    (C : List String) (n : RawNode)
+    (hm : r.malformed = []) (hc : Cli.combinationOutcome inv r.extraction.framework r.config = none)
+    (hp : Consistent r.extraction.content) (hu : r.unsupported = [])
+    (ht : inv.get .target = some t) (hr : resolveTarget r.extraction.content t = .ok x)
+    (hC : targetClosure r.extraction.content x = some C)
+    (hn : n ∈ r.extraction.content.nodes) (hnC : n.name ∈ C)
+    (hk : n.kind = .other Dbt.noIncrementalResult ∨ n.kind = .other Dbt.noFullRefreshResult) :
+    (∃ m, (judge inv r).1 = .input (.artifact m)) ∧ Cli.exitCode (judge inv r).1 = 3 := by
+  have hmiss : closureMissing r.extraction.content C ≠ [] := by
+    have : (n.name, kindName n.kind) ∈ closureMissing r.extraction.content C := by
+      unfold closureMissing
+      refine List.mem_flatMap.2 ⟨n.name, hnC, ?_⟩
+      rw [find_by_name _ hp.unique n hn]
+      have : missingResultKind n.kind = true := by
+        rcases hk with h | h <;> simp [missingResultKind, h]
+      simp [this]
+    exact List.ne_nil_of_mem this
+  have hj : judge inv r = judgeTarget r.extraction.content r.sameBranches t := by
+    simp only [judge, hm, hc, (problems_eq_nil_iff _).2 hp, hu, ht]
+  rw [hj]
+  exact missing_result_unusable _ _ t x C hr hC hmiss
+
+/-- 題名: 依存閉包の外のノードと宣言が違っても、依存閉包の中の対応範囲外の理由は変わらない
+
+**2 つの読み取り結果で、依存閉包のどの名前を引いても同じノードが見つかるなら、依存閉包の中の
+「対応範囲の外にある理由」は同じである。** 閉包の外に何があるか（操作、フック、前後に文を実行する
+テーブル）は、この判定に入らない。
+
+変数:
+* `e` — 読み取った内容。例: 操作 `op_purge_old_events` を含む内容
+* `e'` — 別の内容。例: その操作の無い内容
+* `C` — 対象の依存閉包。例: `stg.orders`、`mart.sales`
+* `n` — 依存閉包の名前。例: `stg.orders` -/
+theorem closureUnsupported_congr (e e' : Content) (C : List String)
+    (h : ∀ n ∈ C, e.nodes.find? (·.name == n) = e'.nodes.find? (·.name == n)) :
+    closureUnsupported e C = closureUnsupported e' C := by
+  unfold closureUnsupported
+  induction C with
+  | nil => rfl
+  | cons a C ih =>
+    simp only [List.flatMap_cons]
+    rw [h a List.mem_cons_self, ih fun n hn => h n (List.mem_cons_of_mem _ hn)]
+
+/-- 題名: 依存閉包に不足も対応範囲外の理由も無ければ、閉包の外に何があっても対象は拒否されず、外にあるものは一覧に挙がるだけである
+
+**対象の名前が決まり、その依存閉包に、必要なコンパイル結果の不足も、対応範囲外の理由も無ければ、
+対象についての判定は「答えを届けた」である。** 閉包の外にあって対応しているノードでないものは、
+報告の一覧（`outsideUnanalysed`）に挙がるだけで、判定を変えない。
+
+変数:
+* `e` — 読み取った内容。例: 操作 `op_purge_old_events` を含む内容
+* `same` — 2 つのコンパイル済みコードが同じ増分更新のノードの名前。例: 空
+* `t` — 指定された対象の名前。例: `mart.sales`
+* `x` — その名前が指すノード。例: `mart.sales`
+* `C` — 対象の依存閉包。例: `stg.orders`、`mart.sales` -/
+theorem outside_never_rejects (e : Content) (same : List String) (t x : String)
+    (C : List String) (hr : resolveTarget e t = .ok x) (hc : targetClosure e x = some C)
+    (hm : closureMissing e C = []) (hu : closureUnsupported e C = []) :
+    judgeTarget e same t = (.delivered,
+      some ⟨x, C, closureSources e C, [], outsideUnanalysed e C, C.filter same.contains⟩) := by
+  simp only [judgeTarget, hr, hc, hm, hu]
+
+/-- 題名: 依存閉包の外からの干渉が無いことは、どの読み取りでも、外部で確認する前提の一覧に挙がる
+
+変数:
+* `r` — 読み取ったもの。例: Dataform のコンパイル結果の読み取り -/
+theorem noInterference_listed (r : Reading) : noInterferencePremise ∈ outsidePremises r := by
+  rw [outsidePremises]
+  exact List.mem_append_left _ (List.mem_append_left _
+    (List.mem_cons_of_mem _ List.mem_cons_self))
+
+/-- 題名: 操作 read が答えを届けたときの文は、どの報告でも、読み取りだけが成功し検証は行われていないことを述べる文で始まる
+
+変数:
+* `rep` — 読み取りの報告。例: ノード 31 個の読み取りの報告
+* `rest` — その後に続く文。例: 対象を指定していないことを述べる文 -/
+theorem deliveredMessage_first (rep : ReadReport) :
+    ∃ rest : String, rep.deliveredMessage = readingOnlySentence ++ rest := by
+  unfold ReadReport.deliveredMessage
+  simp only [String.append_assoc]
+  exact ⟨_, rfl⟩
+
+/-- 題名: 操作 read の答えが、検証の報告になることは無い
+
+**操作 `read` の結果が「検証の報告」になることは、どの入力でも無い。** 終了コード 0 で終わるのは、
+「答えを届けた」ときだけである（`read_exit_zero_iff`）。
+
+変数:
+* `i` — シェルが渡したもの。例: `read --framework dbt …` のコマンドラインと成果物の内容
+* `r` — 検証の報告（どの報告でもない） -/
+theorem readAnswer_never_verifies (i : ReadInput) (r : Report) :
+    (readAnswer i).outcome ≠ .verified r := by
+  intro h
+  have := readAnswer_kind i
+  rw [h] at this
+  cases this
 
 end Flowtract.Adapter

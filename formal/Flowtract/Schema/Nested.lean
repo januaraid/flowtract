@@ -83,23 +83,67 @@ end
 * `fs` — STRUCT の項目の宣言。例: `city STRING REQUIRED` を含む項目 -/
 theorem parent_null_admitted (fs : List Field) : admits .nullable (.struct fs) .null = true := rfl
 
-/-- 題名: REPEATED でない STRUCT の値で、先頭の REQUIRED の項目が NULL なら、その値は許されない
+private theorem admitsFields_get : ∀ (fs : List Field) (vs : List Shape),
+    admitsFields fs vs = true → ∀ (i : Nat) (n : String) (t : ColType) (m : Mode) (v : Shape),
+      fs[i]? = some (.mk n t m) → vs[i]? = some v → admits m t v = true
+  | [], _, _, i, _, _, _, _, hf, _ => by simp at hf
+  | _ :: _, [], h, _, _, _, _, _, _, _ => by cases ‹Field›; simp [admitsFields] at h
+  | .mk n' t' m' :: fs, v' :: vs, h, i, n, t, m, v, hf, hv => by
+    simp only [admitsFields, Bool.and_eq_true] at h
+    cases i with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq, Field.mk.injEq] at hf hv
+      obtain ⟨-, rfl, rfl⟩ := hf
+      subst hv
+      exact h.1
+    | succ i =>
+      simp only [List.getElem?_cons_succ] at hf hv
+      exact admitsFields_get fs vs h.2 i n t m v hf hv
 
-**A present STRUCT, not REPEATED, with NULL in its first field, declared REQUIRED, is not
-admitted.**
+private theorem admitsElems_mem (t : ColType) : ∀ (es : List Shape), admitsElems t es = true →
+    ∀ e ∈ es, admits .required t e = true
+  | [], _, _, he => nomatch he
+  | x :: es, h, e, he => by
+    simp only [admitsElems, Bool.and_eq_true] at h
+    rcases List.mem_cons.1 he with rfl | he
+    · exact h.1
+    · exact admitsElems_mem t es h.2 e he
 
-**REPEATED でない、存在する STRUCT の、先頭の REQUIRED の項目が NULL なら、その値は許されない。**
+/-- 題名: 存在する STRUCT の REQUIRED の項目のどれかが NULL なら、その STRUCT も、それを要素に持つ配列も許されない
+
+**A present STRUCT with NULL in any field declared REQUIRED is not admitted**, neither as the
+value of a column nor as an element of a REPEATED column.
+
+**存在する STRUCT の、REQUIRED と宣言された項目（どの位置でも）が NULL なら、その STRUCT の値は、
+NULLABLE・REQUIRED の列の値として許されず、その STRUCT を要素に持つ配列も、REPEATED の列の値として
+許されない。**
 
 変数:
-* `m` — 親のモード（NULLABLE または REQUIRED）。例: NULLABLE
+* `fs` — STRUCT の項目の宣言。例: `zip STRING`、`city STRING REQUIRED`
+* `vs` — STRUCT の項目の値。例: 値、NULL
+* `i` — REQUIRED の項目の位置。例: 1
 * `n` — 項目の名前。例: `city`
 * `t` — 項目の型。例: STRING
-* `fs` — ほかの項目の宣言
-* `vs` — ほかの項目の値 -/
-theorem required_field_null_not_admitted (m : Mode) (hm : m ≠ .repeated) (n : String)
-    (t : ColType) (fs : List Field) (vs : List Shape) :
-    admits m (.struct (.mk n t .required :: fs)) (.struct (.null :: vs)) = false := by
-  cases m <;> simp_all [admits, admitsFields]
+* `m` — 列のモード。例: NULLABLE
+* `es` — 配列の要素。例: その STRUCT だけの配列 -/
+theorem required_field_null_not_admitted (fs : List Field) (vs : List Shape) (i : Nat)
+    (n : String) (t : ColType) (hf : fs[i]? = some (.mk n t .required))
+    (hv : vs[i]? = some .null) :
+    (∀ m, m ≠ .repeated → admits m (.struct fs) (.struct vs) = false) ∧
+      ∀ es, Shape.struct vs ∈ es → admits .repeated (.struct fs) (.array es) = false := by
+  have hfs : admitsFields fs vs = false := by
+    cases h : admitsFields fs vs with
+    | false => rfl
+    | true =>
+      have := admitsFields_get fs vs h i n t .required .null hf hv
+      simp [admits] at this
+  refine ⟨fun m hm => ?_, fun es hes => ?_⟩
+  · cases m <;> simp_all [admits]
+  · cases h : admits .repeated (.struct fs) (.array es) with
+    | false => rfl
+    | true =>
+      have := admitsElems_mem _ es (by simpa [admits] using h) _ hes
+      simp [admits, hfs] at this
 
 /-- 題名: REQUIRED と宣言された列は、STRUCT を含むどの型でも NULL の値を許さない
 
@@ -138,23 +182,6 @@ def nullCause (parentMode : Mode) (fs : List Field) (parent : Shape) (i : Nat) :
     | some (.mk _ _ .required), some .null => some .requiredFieldNull
     | _, _ => none
   | _, _ => none
-
-private theorem admitsFields_get : ∀ (fs : List Field) (vs : List Shape),
-    admitsFields fs vs = true → ∀ (i : Nat) (n : String) (t : ColType) (m : Mode) (v : Shape),
-      fs[i]? = some (.mk n t m) → vs[i]? = some v → admits m t v = true
-  | [], _, _, i, _, _, _, _, hf, _ => by simp at hf
-  | _ :: _, [], h, _, _, _, _, _, _, _ => by cases ‹Field›; simp [admitsFields] at h
-  | .mk n' t' m' :: fs, v' :: vs, h, i, n, t, m, v, hf, hv => by
-    simp only [admitsFields, Bool.and_eq_true] at h
-    cases i with
-    | zero =>
-      simp only [List.getElem?_cons_zero, Option.some.injEq, Field.mk.injEq] at hf hv
-      obtain ⟨-, rfl, rfl⟩ := hf
-      subst hv
-      exact h.1
-    | succ i =>
-      simp only [List.getElem?_cons_succ] at hf hv
-      exact admitsFields_get fs vs h.2 i n t m v hf hv
 
 /-- 題名: 「存在する親の REQUIRED の項目が NULL」という理由を与えるのは、宣言が許さない親の値に対してだけである
 
