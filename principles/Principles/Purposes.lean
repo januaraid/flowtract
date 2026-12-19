@@ -12,7 +12,7 @@ namespace Principles
 open Flowtract.Catalog
 
 def project : Flowtract.Describe.OverviewText := {
-  summary := "Flowtract を開発する人と AI が、過去のオーナーの判断を使って自分で決められることと、新しく判断を求めることを見分けるための原則。条件の内容は、断りのあるものを除いてオーナーの決定による。文はどれも実装者が書いたもので、承認を受けていない。"
+  summary := "Flowtract を開発する人と AI が、過去のオーナーの判断を使って自分で決められることと、新しく判断を求めることを見分けるための原則。条件の内容はオーナーの決定による。文はどれも実装者が書いたもので、承認を受けていない。"
   scope := "Flowtract 自身の設計・実装・レビュー・報告。"
   outOfScope := "利用者のデータパイプラインと、製品そのものに求めること。それは製品の要件である。"
   notes := "使い方と、原則の足し方は docs/development-principles.md にある。" }
