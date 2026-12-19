@@ -137,7 +137,7 @@ def systems : List Flowtract.Spec.System :=
 ```
 
 **人に向けた説明（任意）。** 要件体系、要件、条件には、`description` に、役割ごとに分けた説明を書ける
-（`Flowtract.Describe`。欄の一覧は `docs/lean-spec-conventions.md` 13 章）。条件には、利用シーンを書くことを勧める。
+（`Flowtract.Describe`。欄の一覧は `docs/lean-spec-conventions.md` 13 章）。条件には、すべて利用シーンを書く。書いていない条件は、`flowtract docs` の品質検査（`quality.txt`）が挙げる。検証の判定には影響しない。
 
 ```lean
               [ { text := "どの行も、金額が NULL でない正の数である。"
@@ -182,7 +182,7 @@ flowtract instruct --task prove \
 
 | ファイル | 内容 |
 |---|---|
-| `<goals の最後の部分>.lean`（例: `Goals.lean`） | **生成された Lean のモジュール。** 今回の SQL の形式モデル（`model`）と、命題ごとの証明目標の定義（`«R-01.amounts-positive».post`）、その前提が同時に成り立ちうることの目標（`….post.sat`）。1 行目は、生成物の印である。**編集しない。** プロジェクトのソースの中の、`goals` の名前のモジュールになる場所に置く |
+| `<goals の最後の部分>.lean`（例: `Goals.lean`） | **生成された Lean のモジュール。** 今回の SQL の形式モデル（`model`）と、最終テーブルの列（`targetTable`。SQL から導いた名前と型。カタログの読み下しが、列を位置でなく名前で示すために使う。証明目標は使わない）と、命題ごとの証明目標の定義（`«R-01.amounts-positive».post`）、その前提が同時に成り立ちうることの目標（`….post.sat`）。1 行目は、生成物の印である。**編集しない。** プロジェクトのソースの中の、`goals` の名前のモジュールになる場所に置く |
 | `flowtract-work-package.json` | 作業パッケージ（形式 `flowtract-work-package/3`）。目標、要件の文と前提の本文、使える定義と補題、規則、識別情報 |
 | `FLOWTRACT-INSTRUCTIONS.md` | Lean 4 は知っていて Flowtract は知らない外部の AI が読む文章。目標、形式モデル、プロジェクトの文、形式パッケージの定義、補題、規則、確かめ方 |
 
