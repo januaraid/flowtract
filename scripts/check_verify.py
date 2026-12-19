@@ -2959,11 +2959,24 @@ def sections_chosen(option, value):
     return set(parts[int(m.group(1)) - 1])
 
 
+def no_core_dumps():
+    """Some cases end Lean or the verifier by a signal on purpose (build-time-code, race): their memory holds
+    gigabytes of mapped modules, and a system that keeps core dumps (WSL2 hands them to Windows) writes all of it
+    to the disk, each time. The programs this script starts therefore write none. 1 and not 0, because Linux ignores
+    0 when the dump goes to a program. How a program ended is seen all the same: by its exit code and its message."""
+    try:
+        import resource
+    except ImportError:  # Windows
+        return
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
+
+
 def main():
     if sys.version_info < (3, 10):
         print("this script needs Python 3.10 or later (it uses Path.write_text(newline=...)); found Python " + sys.version.split()[0])
         return 2
     sys.stdout.reconfigure(errors="replace", line_buffering=True)  # every line is printed when it is written: a long run shows where it is
+    no_core_dumps()
     args = sys.argv[1:]
     answers = None
     chosen = None

@@ -37,10 +37,13 @@ Lean 4 for requirements and proofs and Rust for the command line.
 > validity of any proposition, reading or piece of code) and ordered phase E5-C2: human
 > vocabulary and a human title for every formal proposition, a quality check of the
 > readings, and the product viewer with the purpose tree, verification results,
-> counterexamples, premises and saved results. E5-C2 is in progress; **nothing of it is
-> approved**.
-> The implementer's work on E5-C2 (state `cf9c14d`; final checks, publication and the
-> completion report pending) is summarised under [Current status](#current-status).
+> counterexamples, premises and saved results. The implementer's work on it ended at
+> `0a9373e` and is summarised under [Current status](#current-status). On 2026-12-19 the
+> owner, after reviewing the screens, decided on the open items and ordered phase E5-C3
+> (in progress): a re-evaluation of every condition against its propositions, normal
+> execution as a requirement Flowtract adds to every specification, a simpler overview
+> page, and the remaining questions of the distribution. These are decisions on policy;
+> **nothing that was written in E5-C2 or E5-C3 is approved as to its validity**.
 
 ## The problem
 
@@ -838,8 +841,9 @@ Available now:
   replaces compiled files while it is built or starts a program that keeps swapping
   one) end with a code other than 0 in `scripts/check_verify.py`.
 - **Phase E5-C2** (ordered by the owner on 2026-12-18, after the owner reviewed the
-  completion report and the prototype of E5-C1; in progress; **nothing of it is
-  approved**). Its focus: the owner found the readings of E5-C1 understandable where
+  completion report and the prototype of E5-C1; the implementer's work ended at
+  `0a9373e`; on 2026-12-19 the owner decided on its open items, which approves none of
+  what was written). Its focus: the owner found the readings of E5-C1 understandable where
   human vocabulary existed and hard to follow where Lean names remained, so E5-C2 gives
   every formal proposition a human title and human vocabulary, adds a mechanical
   quality check of the readings (independent of `verify`: missing vocabulary never
@@ -851,8 +855,8 @@ Available now:
   plan: docs/completion-plan.md §5.7).
   What was built, as recorded at `cf9c14d` (the implementer's record; nothing is
   approved; the account is docs/completion-plan.md §3.22 to §3.25, the reviews
-  docs/formal-review.md R35 to R53, the open owner items C2-1 to C2-18 in chapter 6 of
-  the plan): a soundness theorem for the check of a displayed reading (`check_sound`,
+  docs/formal-review.md R35 to R53, the owner items C2-1 to C2-18 with their decisions in
+  chapter 6 of the plan): a soundness theorem for the check of a displayed reading (`check_sound`,
   `readback_sound`: when the check succeeds, the structure read back from the displayed
   text corresponds to the original proposition; docs/readback-design.md chapter 14; the
   generator itself is not proved, and that the Japanese means the right thing is not
@@ -864,8 +868,13 @@ Available now:
   verifier interprets; the descriptions of all 33 requirements migrated to their
   structured roles; the states of proof aggregated in Lean; and the product viewer
   (below, [The requirement catalog](#the-requirement-catalog)). Nineteen independent
-  reviews were made; no review is called passed. The final
-  checks on the three supported systems and in real browsers are not yet recorded.
+  reviews were made; no review is called passed. The final checks on the three
+  supported systems and in a browser are recorded in §3.25 of the plan.
+- **Phase E5-C3** (ordered by the owner on 2026-12-19; in progress; nothing of it is
+  approved): its scope and completion conditions are docs/completion-plan.md §5.8.
+  Until its work is merged, this file describes the state before it. The principles by
+  which Flowtract is developed become a project of their own in the catalog, apart from
+  the requirements of the product. No new binary is published in this phase.
 - **Phase E5-C1** (ordered by the owner on 2026-12-17; implemented by AI; on 2026-12-18
   the owner approved its basic design and work — **not the validity of what was
   written**; the final state of the implementer's work is `bddecfe`, and the
@@ -873,7 +882,7 @@ Available now:
   What follows is the record at `c1ea670`, written before the owner's review. The state described is commit `c1ea670`; the account
   is docs/completion-plan.md §3.19 to §3.21, the reviews docs/formal-review.md (R24 to
   R34; a review is neither a mathematical guarantee nor an approval), the open owner
-  items its chapter 6 (C1-1 to C1-9). E5-C2 and later phases are not started.
+  items its chapter 6 (C1-1 to C1-9). At that commit E5-C2 was not started.
   - *REQUIRED columns.* That a column of a declared input table with the mode REQUIRED
     holds no NULL is now a premise of every proof goal, added by Flowtract (the author
     writes nothing twice), and the data of a counterexample must satisfy the same
@@ -1055,11 +1064,7 @@ Available now:
 
 Not implemented:
 
-- Verification results in the viewer: only a design and prototypes exist (phases E5-B
-  and E5-C1, above); `flowtract docs --results` takes saved results into the catalog
-  data, but the page shows no verification result (phase E5-C2, planned only). The
-  work interface for external AI
-  beyond the minimum (`describe`, the tasks of `instruct` other than `prove`; E6). A
+- The work interface for external AI beyond the minimum (`describe`, the tasks of `instruct` other than `prove`; E6). A
   search for counterexamples (not planned: candidates are written outside Flowtract).
 - Verification, and translation, of incremental tables and of SQL outside the small
   fragment.
@@ -1237,8 +1242,9 @@ of effort was measured. The implementer's work on E4.5, E5-A and E5-B (state
 approved as to its validity, and the work stopped there for the owner's review of the prototype
 screens. Phase E5-C1 followed (owner decision 2026-12-17); on 2026-12-18 the owner
 approved its basic design and work, not the validity of what was written, and ordered
-E5-C2, which is in progress (nothing of it is approved); E6 and the later phases have
-not been started.
+E5-C2; on 2026-12-19 the owner decided on the open items of E5-C2 and ordered E5-C3,
+which is in progress (nothing of either is approved as to its validity); E6 and the
+later phases have not been started.
 
 ### Commands in the command-line contract
 
@@ -2100,7 +2106,7 @@ dataform-project/
 | `scripts/check_counterexample.py` | Checks the checking of counterexamples by `flowtract verify` on `testdata/shop`: confirmed counterexamples and candidates that must not be confirmed (what no proof covers). |
 | `scripts/check_verify_mathlib.py` | Checks `flowtract verify` on the example project that uses Mathlib (`testdata/shop/mathlib-example`); needs Mathlib fetched beforehand. |
 | `docs/verify-guide.md`, `docs/translate-guide.md` | User guides of the verification commands and of `translate` (Japanese). |
-| `docs/` | Requirements (`requirements.md`), the current plan (`completion-plan.md`), design notes, the feedback guide (`feedback-guide.md`) and approval records, mostly in Japanese. Earlier records are in the Git history. |
+| `docs/` | Requirements (`requirements.md`), the current plan (`completion-plan.md`), design notes, how the present product does it (`implementation-notes.md`, English), the feedback guide (`feedback-guide.md`) and approval records, mostly in Japanese. Earlier records are in the Git history. |
 | `.github/ISSUE_TEMPLATE/` | Issue templates: bug report, feature request, usability feedback. |
 | `.github/workflows/catalog.yml` | Builds, checks and delivers the catalog page; also builds the artifact reader and runs `scripts/check_read.py`. |
 | `.github/workflows/analyzer.yml` | Provides the analyzer module (restored from the cache, or built from its pins when an input of the build changed), compares its hash with the committed one, and runs its self-test on Linux x86_64, Windows x86_64 and macOS arm64. Runs by hand and on a change under `analyzer/` other than documents. Publishes nothing. |
