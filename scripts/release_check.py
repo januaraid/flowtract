@@ -12,8 +12,7 @@ For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <a
      NOTICE, THIRD-PARTY-NOTICES.md, the licence directories of the analyzer module, of the Lean runtime and of
      the Rust packages (with every licence file analyzer/THIRD-PARTY-NOTICES.md names), VERSION, README.txt, the
      sample; and nothing is there that this list does not know (a file in an unexpected place fails). LICENSE,
-     NOTICE and both THIRD-PARTY-NOTICES.md are the files of this checkout; the licence files of the parts of
-     the Lean runtime (the list is LEAN_RUNTIME_LICENCES of scripts/release_package.py) have the SHA-256 the
+     NOTICE and both THIRD-PARTY-NOTICES.md are the files of this checkout; the licence files in licenses/lean (the list is LEAN_RUNTIME_LICENCES of scripts/release_package.py) have the SHA-256 the
      notices state; every path below licenses/ the notices name is there; every Rust package without a licence file
      of its own is one of the Wasmtime repository, and the licence file of `wasmtime` is there;
   4. VERSION says development build, names a tag of the form v*-dev.*, a full commit, and the SHA-256 it
@@ -22,9 +21,8 @@ For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <a
   5. no executable contains the compiler of the WebAssembly runtime (scripts/check_no_compiler.py), and no
      file contains a path of this machine (scripts/check_no_local_paths.py: the home directory, the
      Cargo home, the rustup home, the workspace directory) or the home directory of a GitHub-hosted runner.
-     One exception, counted and printed: the four executables Lean links contain source paths of the
-     machines the LEAN PROJECT built its distribution on (a runner home followed by work/lean4/ or
-     work/lean-llvm/); anything else under a home directory there, and everything in every other file, fails;
+     The four Lean programs use the shared libraries of the Lean toolchain and contain none of GMP, mimalloc,
+     libuv and CaDiCaL (scripts/check_lean_programs.py);
   6. no text file contains something that looks like a credential (a private key, a token of GitHub, of a
      cloud provider or of a chat service, a line that assigns a password or secret), and outside licenses/
      no text file contains an e-mail address (addresses in the domains reserved for examples are not counted);
@@ -67,10 +65,8 @@ LEAN_LICENCES = {"LICENSE", "LICENSES"} | set(LEAN_RUNTIME_LICENCES)
 # an executable that contains the compiler of the WebAssembly runtime was not built as a release is:
 # the one list of the names that show one is scripts/check_no_compiler.py
 from check_no_compiler import MARKERS as COMPILER_MARKS  # noqa: E402
-# The executables Lean links carry source paths of the machines the Lean project built its distribution
-# on, which are hosted runners too (scripts/check_no_local_paths.py, --allow-after-home): in these files,
-# and in no other, a runner home followed by one of check_no_local_paths.LEAN_DISTRIBUTION_PATHS is
-# counted and not a failure.
+# the Lean programs, and what must not be in them: scripts/check_lean_programs.py
+from check_lean_programs import problems as lean_program_problems  # noqa: E402
 LEAN_EXECUTABLES = ("flowtract-model", "flowtract-read", "flowtract-translate", "flowtract-verify")
 RUNNER_HOMES = [b"/home/runner", b"/users/runner", b"c:\\users\\runneradmin", b"c:/users/runneradmin", b"d:\\a\\flowtract", b"d:/a/flowtract"]
 CREDENTIALS = [
@@ -274,17 +270,14 @@ def check(archive, allow_git, listing, facts):
         wanted = check_no_local_paths.needles()
         if not wanted:
             problems.append("no directory of this machine is long enough to be looked for: the path check did not run")
-        lean_paths = {}
         for r, p in relative.items():
             data = p.read_bytes()
             folded = check_no_local_paths.lower_ascii(data)
             lean = r.startswith("bin/") and r[4:].removesuffix(".exe") in LEAN_EXECUTABLES
-            allowed = check_no_local_paths.LEAN_DISTRIBUTION_PATHS if lean else ()
+            if lean:
+                problems += [f"{r}: {problem}" for problem in lean_program_problems(data)]
             for what, needle in wanted:
-                home = what.startswith(check_no_local_paths.HOME + " (utf-8")
-                places, counted = check_no_local_paths.occurrences(folded, check_no_local_paths.lower_ascii(needle), allowed if home else ())
-                for continuation, number in counted.items():
-                    lean_paths[(r, continuation)] = lean_paths.get((r, continuation), 0) + number
+                places = check_no_local_paths.occurrences(folded, check_no_local_paths.lower_ascii(needle))
                 if places:
                     problems.append(f"{r}: contains {what} ({len(places)} place(s), the first at byte {places[0]})")
                     break
@@ -293,11 +286,7 @@ def check(archive, allow_git, listing, facts):
                     if mark in data:
                         problems.append(f"{r}: contains a compiler (the text {mark.decode()}): not a plain release build")
             for home in RUNNER_HOMES:
-                places, counted = check_no_local_paths.occurrences(folded, home, allowed)
-                # the same place is not counted twice when the runner home is the home of this machine
-                if not any(check_no_local_paths.lower_ascii(n) == home for w, n in wanted if w.startswith(check_no_local_paths.HOME)):
-                    for continuation, number in counted.items():
-                        lean_paths[(r, continuation)] = lean_paths.get((r, continuation), 0) + number
+                places = check_no_local_paths.occurrences(folded, home)
                 if places or home.decode().encode("utf-16-le") in folded:
                     problems.append(f"{r}: contains the home directory of a hosted runner ({home.decode()}; "
                                     f"{len(places)} place(s) as UTF-8{', the first at byte %d' % places[0] if places else ''})")
@@ -313,10 +302,6 @@ def check(archive, allow_git, listing, facts):
                     if found:
                         line = data.count(b"\n", 0, found.start()) + 1
                         problems.append(f"{r}: line {line} has an e-mail address")
-
-        for (r, continuation), number in sorted(lean_paths.items()):
-            print(f"  {r}: {number} place(s) where a home directory is followed by {continuation} "
-                  "(a path of the build machines of the Lean distribution: allowed)")
 
         # 7. the sample
         for framework in ("dataform", "dbt"):
@@ -399,11 +384,10 @@ digests in the answers of `translate` and in the report of `verify`.
 ## Third-party software
 
 `THIRD-PARTY-NOTICES.md` and the directory `licenses/` of each archive: the GoogleSQL analyzer module and what
-is compiled into it, the WebAssembly runtime Wasmtime and the other Rust packages, and what the Lean toolchain
-links into the Lean programs (the Lean runtime, GMP, mimalloc, libuv, CaDiCaL and others). The Lean programs use
-the GNU MP library (GMP), which is covered by the GNU Lesser General Public License, version 3 or later; the
-section "GMP" of `THIRD-PARTY-NOTICES.md` names its version and its source. The section "Not settled" there says
-what about the licences is open.
+is compiled into it, the WebAssembly runtime Wasmtime and the other Rust packages, and the start-up code the Lean
+toolchain links into the Lean programs. The Lean runtime and the libraries it uses (GMP among them) are not in the
+archives: the programs use those of the Lean toolchain installed on your machine. The section "Not settled" there
+says what about the licences is open.
 """
 
 SYSTEMS = {"windows-x86_64": "Windows x86_64", "linux-x86_64": "Linux x86_64", "macos-arm64": "macOS arm64"}

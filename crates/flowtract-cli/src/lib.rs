@@ -44,9 +44,12 @@ use flowtract_core::{catalog, manifest, site, value};
 
 pub mod read;
 mod area;
+mod import;
+pub use import::import_bq_schema;
 mod saved;
 mod bounded;
 mod stamp;
+mod toolchain;
 pub mod translate;
 pub use bounded::LIMITS_BOUNDARY;
 use bounded::{Ended, Gate, Limits, Stopped, Written, DEFAULT_LIMITS};
@@ -525,7 +528,7 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
     }
     // the generator exists and the inputs were read: not being able to start it is a
     // failure of the processing
-    let run = failed(bounded::run(cmd, Vec::new(), Some(&limits.bounds(started))), "starting the model generator", typed_generator)?;
+    let run = bounded::run_lean(cmd, Vec::new(), Some(&limits.bounds(started))).map_err(|e| Outcome::Failed(format!("the model generator {} {}", typed_generator.display(), e)))?;
     let (status, stderr) = match run {
         Ended::Exited { status, stderr, .. } => (status, stderr),
         Ended::Stopped(by) => {

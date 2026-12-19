@@ -291,7 +291,10 @@ jobs:
 
       - name: Build the Lean executables (reader, model generator, translator, verifier)
         working-directory: formal
-        run: lake build flowtract-read flowtract-model flowtract-translate flowtract-verify
+        run: |
+          lake build flowtract-read flowtract-model flowtract-translate flowtract-verify
+          # linked against the shared libraries of the toolchain, with none of them inside (GMP among them)
+          $PY ../scripts/check_lean_programs.py .lake/build/bin/flowtract-{read,model,translate,verify}"$EXE"
 
       - name: Build the fixture projects
         run: |
