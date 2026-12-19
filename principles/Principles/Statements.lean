@@ -50,6 +50,8 @@ theorem present_state_needs_correspondence (ts : List Verify.Status.TargetStates
 
 A permitted write to a file of the user goes into a directory the invocation names.
 
+モデルの限界: 許可を決める定義についての保証で、プログラムがその範囲で動くことは証明していない。docs は、出力先の下にディレクトリを作って書き、前に作ったカタログのファイルを消す。この定義は、どちらも扱っていない。
+
 変数:
 * `g` — 許可の根拠になる、コマンドの呼び出し
 * `e` — 許可された、利用者のファイルへの書き込み（Flowtract 専用のビルド領域への書き込みは含まない） -/
@@ -128,6 +130,8 @@ theorem catalog_keeps_every_condition (group : String) (s : Spec.System) :
 /-- 題名: 表示用の文だけが違う 2 つの要件体系は、ほかの入力が同じなら、検証の終わり方が同じである
 
 Titles, purposes, the words of conditions and descriptions have no influence on a verification.
+
+モデルの限界: 検証をもう一度行ったときの終わり方についての保証。保存してある検証結果が、今の対象の結果と認められるかどうかは述べない。
 
 変数:
 * `s` — 要件体系
