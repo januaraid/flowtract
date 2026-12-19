@@ -612,6 +612,8 @@ reading_phrase regeneratesValue (o : Cli.Operation) : "{o}が生成し直すフ�
 
 reading_phrase systemItemsWords (g : String) (s : Spec.System) : "{s}の要件から作る、索引{g}の要件の一覧"
   note "作成者の要件に続けて、Flowtract が加える正常実行の要件が並ぶ。" := Describe.Check.systemItems g s
+reading_phrase shownStatementWords (p : Spec.Proposition) : "{p}の内容として示す定数の名前"
+  note "作成者の命題なら要件の文、正常実行の命題なら証明目標の定義の名前。" := Describe.Check.shownStatement p
 reading_phrase propositionInfoWords (p : Spec.Proposition) : "{p}についてカタログが持つ情報"
   note "識別子、種類、内容として示す定数の名前（作成者の命題なら要件の文、正常実行の命題なら証明目標の定義）、その命題だけに置く前提の名前。" := Describe.Check.propositionInfo p
 reading_phrase shownCommonWords (g : Catalog.GeneralItem) : "{g}に載る共通の前提の名前の一覧" := Describe.Check.shownCommonAssumptions g
