@@ -19,8 +19,10 @@ is missing and fix it:
   longer Lean name stays a missing name);
 * a reading that could not be checked against its proposition, a part shown in Lean's
   notation instead of words, a name the data cannot refer to;
-* a definition for which no reading was made at all, with the reason (its value is over the
-  size the generator reads): it is shown by its Lean source, and it is listed, not left out;
+* a definition for which no reading was made at all, with the reason: it is shown by its Lean
+  source, and it is listed, not left out;
+* a condition of a requirement without a usage scene (who, in which situation, wants what): the
+  scene is what a reader compares the proposition with;
 * display metadata that is not used or not consistent: names given for a variable the
   declaration does not have, phrases nothing uses, words the vocabulary refuses;
 * a variable whose name was carried over from an earlier variable of the same Lean name and
@@ -77,7 +79,7 @@ structure ReadingFacts where
   /-- Names shown as definitions that the data cannot refer to. -/
   unresolved : List String := []
   /-- `false`: the generator made no reading for the declaration at all (`extent` is `none`,
-  `why` says why — a value over the size it reads), so there is nothing to check; the
+  `why` says why), so there is nothing to check; the
   declaration is shown by its Lean source. -/
   made : Bool := true
   deriving DecidableEq, Repr
@@ -110,9 +112,18 @@ structure Place where
   declaration : String
   deriving DecidableEq, Repr
 
+/-- A condition of a requirement, and whether its description has a usage scene.
+
+意味: 要件の条件 1 つと、その説明に利用シーンが書かれているか。`place` の宣言の名前は空。 -/
+structure Condition where
+  place : Place
+  scene : Bool
+  deriving DecidableEq, Repr
+
 structure Input where
   decls : List Decl
   places : List Place
+  conditions : List Condition := []
   /-- Names of definitions an author declared to be shown by their Lean name on purpose, with
   the reason (`reading_keep`). -/
   kept : List (String × String) := []
@@ -139,6 +150,8 @@ inductive Issue where
   | nounNotUsable (name noun : String)
   /-- No reading was made for the declaration: the reason. -/
   | notRead (why : String)
+  /-- A condition without a usage scene. -/
+  | noScene
   deriving DecidableEq, Repr
 
 inductive Class where
@@ -177,7 +190,7 @@ def classify (kept : List (String × String)) : Issue → Class × String
     | some (_, r) => (.kept, r)
     | none => (.missing, "")
   | .unnamedVariable v => if mathLike v then (.kept, "math-variable") else (.missing, "")
-  | .noTitle => (.missing, "")
+  | .noTitle | .noScene => (.missing, "")
   | .readbackFailed _ | .fallback .. | .unresolved _ | .notRead _ => (.failure, "")
   | .noSuchVariable _ | .vocabulary _ | .unusedPhrase | .nounNotUsable .. => (.metadata, "")
   | .carriedName .. => (.confirm, "")
@@ -217,11 +230,15 @@ def scope (x : Input) : List String :=
     | none => []
   (direct ++ used.filter (!direct.contains ·)).eraseDups
 
-/-- **The findings.** Per place, the issues of the declaration it names; then, for every
+/-- The conditions without a usage scene, each at its place. -/
+def sceneFindings (x : Input) : List Finding :=
+  (x.conditions.filter (!·.scene)).map fun c => finding x.kept "" (some c.place) .noScene
+
+/-- **The findings.** The conditions without a usage scene; per place, the issues of the declaration it names; then, for every
 declaration a reading in the scope names without words that is not itself at a place, its
 issues with no place; then the problems of the vocabulary.
 
-意味: 検査の結果。場所ごとに、その宣言の問題。次に、場所の宣言の読み下しに言葉無しで出る定義の問題。
+意味: 検査の結果。利用シーンの無い条件。次に、場所ごとに、その宣言の問題。次に、場所の宣言の読み下しに言葉無しで出る定義の問題。
 最後に語彙の問題。 -/
 def findings (x : Input) : List Finding :=
   let at_ := x.places.flatMap fun p =>
@@ -233,9 +250,9 @@ def findings (x : Input) : List Finding :=
     match x.decls.find? (·.name == n) with
     | some d => ((issuesOf d).filter (· != .noTitle)).map (finding x.kept d.name none)
     | none => []
-  at_ ++ related ++
+  sceneFindings x ++ (at_ ++ related ++
     x.vocabulary.map (fun (d, m, _) => finding x.kept d none (.vocabulary m)) ++
-    x.unusedPhrases.map fun d => finding x.kept d none .unusedPhrase
+    x.unusedPhrases.map fun d => finding x.kept d none .unusedPhrase)
 
 /-- Counts for the review of the state of the vocabulary, over a set of distinct declarations:
 how many there are (`propositions`), how many have a reading (`read`, extent not none), how
@@ -267,6 +284,8 @@ declaration once, however many requirements or conditions name it.
 structure Summary where
   conditions : Counts
   listed : Counts
+  /-- 意味: 条件の数と、そのうち利用シーンのあるものの数。 -/
+  scenes : Nat × Nat := (0, 0)
   deriving DecidableEq, Repr
 
 def countsOf (x : Input) (ns : List String) : Counts :=
@@ -294,7 +313,8 @@ def notRead (x : Input) : List (String × String) :=
 
 def summary (x : Input) : Summary :=
   { conditions := countsOf x ((x.places.filter (·.condition != 0)).map (·.declaration)).eraseDups
-    listed := countsOf x (x.places.map (·.declaration)).eraseDups }
+    listed := countsOf x (x.places.map (·.declaration)).eraseDups
+    scenes := (x.conditions.length, (x.conditions.filter (·.scene)).length) }
 
 /-! ## What is guaranteed about the list -/
 
@@ -305,7 +325,7 @@ theorem noTitle_listed (x : Input) (p : Place) (d : Decl) (hp : p ∈ x.places)
     ∃ f ∈ findings x, f.place = some p ∧ f.issue = .noTitle ∧ f.cls = .missing := by
   refine ⟨finding x.kept d.name (some p) .noTitle, ?_, rfl, rfl, rfl⟩
   simp only [findings, List.mem_append, List.mem_flatMap]
-  refine Or.inl (Or.inl (Or.inl ⟨p, hp, ?_⟩))
+  refine Or.inr (Or.inl (Or.inl (Or.inl ⟨p, hp, ?_⟩)))
   simp only [hd, List.mem_map]
   exact ⟨.noTitle, by simp [issuesOf, hk, ht], rfl⟩
 
@@ -317,9 +337,63 @@ theorem bareName_listed (x : Input) (p : Place) (d : Decl) (r : ReadingFacts) (n
     ∃ f ∈ findings x, f.place = some p ∧ f.issue = .bareName n := by
   refine ⟨finding x.kept d.name (some p) (.bareName n), ?_, rfl, rfl⟩
   simp only [findings, List.mem_append, List.mem_flatMap]
-  refine Or.inl (Or.inl (Or.inl ⟨p, hp, ?_⟩))
+  refine Or.inr (Or.inl (Or.inl (Or.inl ⟨p, hp, ?_⟩)))
   simp only [hd, List.mem_map]
   exact ⟨.bareName n, by simp [issuesOf, hr, List.mem_eraseDups, hn], rfl⟩
+
+/-- 題名: 利用シーンの無い条件は、その場所とともに、未整備として必ず挙がる
+
+**A condition without a usage scene is listed at its place, and only such a condition.**
+
+変数:
+* `x` — 検査の入力
+* `p` — 条件の場所。例: 要件 R-01 の条件 1 -/
+theorem noScene_listed (x : Input) (p : Place) :
+    (∃ f ∈ findings x, f.place = some p ∧ f.issue = .noScene ∧ f.cls = .missing) ↔
+      ∃ c ∈ x.conditions, c.place = p ∧ c.scene = false := by
+  constructor
+  · rintro ⟨f, hf, hp, hi, _⟩
+    simp only [findings, sceneFindings, List.mem_append, List.mem_flatMap, List.mem_map, List.mem_filter] at hf
+    rcases hf with ⟨c, ⟨hc, hs⟩, rfl⟩ | hf
+    · exact ⟨c, hc, by simpa [finding] using hp, by simpa using hs⟩
+    · -- no other list has this issue
+      exfalso
+      have other : ∀ (d : Decl) (q : Option Place), ∀ i ∈ issuesOf d, finding x.kept d.name q i = f → False := by
+        rintro d q i hm rfl
+        simp only [finding] at hi
+        subst hi
+        unfold issuesOf at hm
+        simp only [List.mem_append] at hm
+        rcases hm with (hm | hm) | hm
+        · split at hm <;> simp at hm
+        · split at hm
+          · simp at hm
+          · simp only [List.mem_append, List.mem_map, List.mem_filterMap] at hm
+            rcases hm with (((((hm | ⟨_, _, h⟩) | ⟨_, _, h⟩) | ⟨_, _, h⟩) | ⟨_, _, h⟩) | ⟨_, _, h⟩) | ⟨_, _, h⟩
+            · split at hm
+              · split at hm <;> simp at hm
+              · simp at hm
+            all_goals simp at h
+        · split at hm
+          · simp at hm
+          · simp at hm
+      rcases hf with ((⟨q, _, hm⟩ | ⟨n, _, hm⟩) | ⟨v, _, rfl⟩) | ⟨v, _, rfl⟩
+      · split at hm
+        · simp only [List.mem_map] at hm
+          obtain ⟨i, hi', he⟩ := hm
+          exact other _ _ i hi' he
+        · simp at hm
+      · split at hm
+        · simp only [List.mem_map, List.mem_filter] at hm
+          obtain ⟨i, hi', he⟩ := hm
+          exact other _ _ i hi'.1 he
+        · simp at hm
+      · simp [finding] at hi
+      · simp [finding] at hi
+  · rintro ⟨c, hc, rfl, hs⟩
+    refine ⟨finding x.kept "" (some c.place) .noScene, ?_, rfl, rfl, rfl⟩
+    simp only [findings, sceneFindings, List.mem_append, List.mem_map, List.mem_filter]
+    exact Or.inl ⟨c, ⟨hc, by simp [hs]⟩, rfl⟩
 
 /-- **"Kept on purpose" has exactly two grounds**: a name an author declared kept (with its
 reason), or a mathematical-looking variable (`mathLike`). -/
@@ -357,10 +431,11 @@ def Issue.key : Issue → String
   | .carriedName .. => "carried-name"
   | .nounNotUsable .. => "noun-not-usable"
   | .notRead _ => "not-read"
+  | .noScene => "no-scene"
 
 /-- What the issue is about: a name, a place, a message. -/
 def Issue.subject : Issue → String
-  | .noTitle | .unusedPhrase => ""
+  | .noTitle | .unusedPhrase | .noScene => ""
   | .bareName n | .unnamedVariable n | .unresolved n | .noSuchVariable n => n
   | .readbackFailed w | .vocabulary w | .notRead w => w
   | .fallback p o w => p ++ " " ++ o ++ " — " ++ w
@@ -385,6 +460,7 @@ def Issue.label : Issue → String
   | .carriedName .. => "同じ Lean の名前・同じ型の前の変数から引き継いだ変数の名前（役割が同じか作者が確かめる）"
   | .nounNotUsable .. => "型の名詞が変数の名前に使えず（論理の語・助詞を含む）、Lean の名前のままの変数"
   | .notRead _ => "読み下しを作らなかった宣言（Lean の原文で表示）"
+  | .noScene => "利用シーンが書かれていない条件"
 
 def Class.label : Class → String
   | .missing => "未整備" | .kept => "意図的に原語のまま" | .failure => "原文へのフォールバック"
@@ -408,12 +484,13 @@ def text (x : Input) : String :=
   let head := [
     "読み下しの品質検査（検証の判定とは無関係。人が読めることを保証するものではない）",
     line "条件に挙がる形式命題" s.conditions,
-    line "要件に挙がるすべての命題（条件に属するものと補助のもの）" s.listed]
+    line "要件に挙がるすべての命題（条件に属するものと補助のもの）" s.listed,
+    s!"利用シーンのある条件: {s.scenes.2}／{s.scenes.1}"]
   let byClass := [Class.missing, .failure, .metadata, .confirm, .kept].flatMap fun c =>
     let xs := fs.filter (·.cls == c)
     if xs.isEmpty then [] else
       ("" :: s!"== {c.label}（{xs.length}）" :: xs.map fun f =>
-        "・" ++ ((f.place.map Place.text).getD "（場所なし）") ++ " " ++ f.declaration ++ ": " ++
+        "・" ++ ((f.place.map Place.text).getD "（場所なし）") ++ (if f.declaration.isEmpty then "" else " " ++ f.declaration) ++ ": " ++
           f.issue.label ++ (if f.issue.subject.isEmpty then "" else " — " ++ f.issue.subject) ++
           (if f.reason.isEmpty then "" else "（理由: " ++ f.reason ++ "）"))
   let nr := notRead x
@@ -450,7 +527,8 @@ def json (x : Input) : String :=
       ",\"withMissingNames\":" ++ toString c.withMissingNames ++
       ",\"withBareNames\":" ++ toString c.withBareNames ++ ",\"titled\":" ++ toString c.titled ++ "}"
   "{\"format\":\"flowtract-quality-1\",\"summary\":{\"conditions\":" ++ counts s.conditions ++
-    ",\"listed\":" ++ counts s.listed ++ "},\"findings\":[" ++ ",".intercalate fs ++ "],\"notRead\":[" ++
+    ",\"listed\":" ++ counts s.listed ++ ",\"scenes\":{\"conditions\":" ++ toString s.scenes.1 ++
+    ",\"withScene\":" ++ toString s.scenes.2 ++ "}},\"findings\":[" ++ ",".intercalate fs ++ "],\"notRead\":[" ++
     ",".intercalate ((notRead x).map fun (n, w) => "{\"declaration\":" ++ jstr n ++ ",\"why\":" ++ jstr w ++ "}") ++ "]}"
 
 -- A definition with no reading made is listed with its reason, not as a failed check.

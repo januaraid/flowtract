@@ -3,6 +3,9 @@ import Flowtract.Extract
 import Flowtract.Effects
 import Flowtract.Reading.Document
 import Flowtract.Reading.Template
+import Flowtract.Reading.Columns
+import Flowtract.Reading.Parts
+import Flowtract.Reading.Quality
 import Flowtract.Reading.Logic
 import Flowtract.Reading.Term
 import Flowtract.Reach
@@ -711,5 +714,25 @@ reading_phrase targetDiffMk (t : String) (a c r : List PropSpec) (as : Catalog.C
     "最終テーブル{t}の、追加：{a}、変更：{c}、削除：{r}、前提の増減：{as}、未形式化の条件の増減：{u}、影響の可能性：{af}、影響未確認：{un}からなる違い" := Catalog.TargetDiff.mk t a c r as u af un
 reading_phrase diffMk (ta tr am : List String) (ts : List Catalog.TargetDiff) (g : Catalog.Change Catalog.GeneralItem) (ga gu : List Catalog.GeneralItem) (ti : Catalog.Change Catalog.TargetInfo) :
     "新しい方だけの最終テーブル：{ta}、古い方だけの最終テーブル：{tr}、比べなかった最終テーブル：{am}、最終テーブル別の違い：{ts}、索引の要件の増減：{g}、依存先の変わった索引の要件：{ga}、依存比較の未確認な索引の要件：{gu}、説明された検証対象の増減：{ti}からなる比較結果" := Catalog.Diff.mk ta tr am ts g ga gu ti
+
+/-! ## The names of columns, the parts of a reading, the quality check -/
+
+reading_phrase modelNamesWords (t : Schema.Table) : "{t}の値を扱う列の名前の一覧"
+  note "値の意味を扱う列（いまは INT64 と BOOL）だけを、行の値の順に並べたもの。" := Reading.modelNames t
+reading_phrase posOfIs (ns : List String) (n : String) (i : Nat) : "列名の一覧{ns}で、{n}は位置{i}だけを表す" := Reading.posOf? ns n = some i
+reading_phrase nameAtIs (ns : List String) (i : Nat) (n : String) : "列名の一覧{ns}で、位置{i}は{n}という名前で示される" := Reading.nameAt? ns i = some n
+reading_phrase columnsForIs (ds : List Schema.Table) (t : String) (ns : List String) : "宣言の一覧{ds}から、テーブル{t}の列名は{ns}と 1 つに決まる" := Reading.columnsFor? ds t = some ns
+reading_phrase partKindTechnical (f : String) : "項目{f}は技術的な定義として扱われる" := (Reading.partKind f).technical = true
+reading_noun qualityInput : "品質検査の入力" := Reading.Quality.Input
+reading_noun qualityPlace : "レビューでの場所" := Reading.Quality.Place
+reading_phrase qualityFindings (x : Reading.Quality.Input) : "{x}に対する所見の一覧" := Reading.Quality.findings x
+reading_phrase findingPlaceIs (f : Reading.Quality.Finding) (p : Reading.Quality.Place) : "{f}の場所は{p}である" := f.place = some p
+reading_phrase findingNoScene (f : Reading.Quality.Finding) : "{f}は、利用シーンが書かれていないという所見である" := f.issue = Reading.Quality.Issue.noScene
+reading_phrase findingMissing (f : Reading.Quality.Finding) : "{f}の区分は未整備である" := f.cls = Reading.Quality.Class.missing
+reading_noun qualityFinding : "所見" := Reading.Quality.Finding
+reading_noun qualityCondition : "検査する条件" := Reading.Quality.Condition
+reading_phrase qualityConditions (x : Reading.Quality.Input) : "{x}の条件の一覧" := x.conditions
+reading_phrase conditionPlace (c : Reading.Quality.Condition) : "{c}の場所" := c.place
+reading_phrase conditionNoScene (c : Reading.Quality.Condition) : "{c}には利用シーンが無い" := c.scene = false
 
 end Flowtract.Words

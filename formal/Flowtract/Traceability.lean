@@ -1,5 +1,8 @@
 import Flowtract.Reading.Document
 import Flowtract.Reading.Template
+import Flowtract.Reading.Columns
+import Flowtract.Reading.Parts
+import Flowtract.Reading.Quality
 import Flowtract.Rejections
 import Flowtract.RequirementDiff
 import Flowtract.Catalog
@@ -2155,6 +2158,29 @@ def requirements : List Entry := [
         statements := [``Flowtract.Reading.written_eq, ``Flowtract.Reading.written_resolved, ``Flowtract.Reading.corresponds_determined] },
       { title := "一部を Lean の原文で示すのは、その文字から元の命題のその部分が読み戻せるときだけで、そうできなければ命題全体を原文で示す", description := { summary := "読み下しの一部を Lean の原文で示すのは、その文字を Lean がその場所で読み直すと、元の命題のその部分とまったく同じ項になり、省略の印を含まないときだけである。そうできなければ読み下しを示さず、命題全体を原文で示して、その理由を残す。", technical := [.list ["原文で示す部分は、照合の規則（Corresponds.leaf）により、その文字を Lean の構文解析器と elaborator が、組み立てた項のその場所で（文が付けた変数の名前と型、その場所で期待される型で）読んだ項が、元の命題のその部分とまったく同じ項でなければならず、省略の印 `⋯` を含んではならない。残りの部分は対応する。どこにも対応する読み下しが無ければ、読み下しの範囲（extent）を空にし、理由（why）を残す。", "表示器が書かないもの（数の型、書かれない引数、∃・`fun`・`let` の型、構造体の型、宇宙レベル、別のモジュールの private な名前）で元の部分と違う項に読まれる文字は、原文の部分として示さない。"]], trust := "条件 5 と同じく、照合が Lean に任せる問いの答え（原文の部分を読む elaborator を含む）が正しいことを仮定する。", limits := "原文の部分の意味は、Lean の配布物の記法の規則（数の既定の型を含む）による。" },
         statements := [``Flowtract.Reading.check_sound, ``Flowtract.Reading.corresponds_determined] },
+      { title := "行の列を位置の代わりに名前で示すのは、その名前がテーブルの宣言から元の位置に 1 つに戻るときだけである", description := {
+          scene := some {
+            who := "最終テーブルの要件をレビューするデータ開発者"
+            situation := "要件の命題は行の 3 番目の値について述べていて、それがどの列かをコードから調べないと分からない"
+            wants := "列の名前で読み、それが命題の述べている列そのものであると信頼する" }
+          summary := "示す名前は、行のその位置の値が属する、宣言された列の名前である。同じテーブルの宣言が食い違うとき、同じ名前の列が 2 つあるとき、命題からテーブルが 1 つに決まらないときは、位置のまま示す。"
+          trust := "行がどのテーブルのものかを、組み立て直した命題から決めること（formal/Generator/Reading/Columns.lean）。"
+          limits := "最終テーブルの列の名前は、生成した証明目標のモジュールから取る。そのモジュールが古ければ、古い SQL の列の名前になる。" },
+        statements := [``Flowtract.Reading.posOf_nameAt, ``Flowtract.Reading.nameAt_inj, ``Flowtract.Reading.nameAt_declared, ``Flowtract.Reading.columnsFor_agree] },
+      { title := "技術的な定義として扱うのは、要件の文の対象テーブル名と列の型だけで、どちらも証明する内容に含まれない", description := {
+          scene := some {
+            who := "業務の要件を確かめる担当者"
+            situation := "要件の読み下しに、守るべきことと、型などの技術的な定義が並んでいる"
+            wants := "守るべきことだけを先に読み、たたまれた部分に制約が隠れていないと信頼する" }
+          summary := "区別の根拠は構造体の項目だけである。挙げていない項目は、すべて守るべきこととして扱う。" },
+        statements := [``Flowtract.Reading.technical_fields, ``Flowtract.Reading.goal_without_identification] },
+      { title := "利用シーンの書かれていない条件は、品質検査が、その場所とともに必ず挙げる", description := {
+          scene := some {
+            who := "仕様を書く人（外部の AI を含む）"
+            situation := "条件を足したあと、レビューに出す前に、書き残しが無いかを確かめる"
+            wants := "利用シーンの抜けている条件を、探さずに一覧で知る" }
+          summary := "挙がるのは、利用シーンの無い条件だけである。検証の判定は、この検査を読まない。" },
+        statements := [``Flowtract.Reading.Quality.noScene_listed] },
       { title := "読み下し、構造の表、数式、Lean の原文は、同じ部分に同じ場所を持つ", description := { summary := "読み下し・表・数式・原文の同じ部分を、同じ場所の印で結びつける。束縛された変数の名前は、その束縛の場所を持つか、場所を持たないようにする。", technical := "場所は、生成のたびに命題と照合する。これは生成器の動作で、定理ではない。", limits := "誤った場所を持たないことは、証明していない。", state := "製品の実装の検査に委ねる。" },
         statements := [] },
       { title := "読み下しを作れないことは、検証の判定も終了コードも変えない", description := { summary := "読み下しは、検証の入力に無い。", technical := "検証器は読み下しを作らず、使わない（読み下しを作って照合するのはカタログの生成器である）という作りによる。これを述べる形式命題は無い。" },

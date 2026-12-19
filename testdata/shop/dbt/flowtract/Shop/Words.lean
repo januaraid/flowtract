@@ -19,6 +19,9 @@ open Flowtract Flowtract.Sql
 reading_noun ordersTableWords : "注文の入力テーブル名" note "flowtract-fixture.raw.orders" := ordersTable
 reading_phrase qualifiesWords (order : Row) : "{order}は有効な注文である"
   note "取消でなく（取消の列が FALSE。NULL は有効としない）、金額が NULL でない正の数である注文の行。" := qualifies order = true
+reading_phrase qualifiesValueWords (order : Row) : "{order}が有効な注文かどうか" := qualifies order
+reading_noun qualifiesFnWords : "有効な注文かどうかの判定" := qualifies
+reading_noun outputOfFnWords : "注文の行から出力行を作る関数" := outputOf
 reading_phrase outputOfWords (order : Row) : "{order}から作る出力行"
   note "注文の行の先頭の 3 つの値（注文番号、顧客番号、金額）。" := outputOf order
 reading_phrase expectedRowsWords (orders : Table) : "{orders}のうち有効な注文から作る出力行の一覧"
@@ -38,5 +41,8 @@ reading_names onlyQualifyingOrders : output => "最終テーブル", orders => "
 reading_names allQualifyingOrders : output => "最終テーブル", orders => "注文の一覧"
 reading_names CounterexampleTest.amountsAtLeastHundred : output => "最終テーブル", amount => "金額"
 reading_names CounterexampleTest.noZeroAmountOrders : orders => "注文の一覧", order => "注文の行"
+
+-- A function over a row of the orders table: its columns are called by the names of this table.
+reading_rows qualifies : order => "flowtract-fixture.raw.orders"
 
 end Shop

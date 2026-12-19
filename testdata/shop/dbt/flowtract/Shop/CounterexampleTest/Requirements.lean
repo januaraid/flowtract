@@ -62,7 +62,12 @@ def systems : List Flowtract.Spec.System :=
               [ { text := "どの行も、金額が 100 以上の整数である。"
                   propositions :=
                     [ { id := "X-01.at-least-100"
-                        statement := ``Shop.CounterexampleTest.amountsAtLeastHundred } ] } ] },
+                        statement := ``Shop.CounterexampleTest.amountsAtLeastHundred } ]
+                  description := {
+                    scene := some {
+                      who := "少額の注文を除いた集計を作りたい担当者"
+                      situation := "元データには 100 セント未満の注文もある"
+                      wants := "少額の注文が表に入っていないことを前提に、平均の注文額を出す" } } } ] },
           { id := "X-02"
             title := "金額が 0 の注文が無いとき、最終テーブルの金額はすべて正の数である。"
             conditions :=
@@ -70,6 +75,11 @@ def systems : List Flowtract.Spec.System :=
                   propositions :=
                     [ { id := "X-02.positive"
                         statement := ``Shop.amountsPositive
-                        assumptions := [``Shop.CounterexampleTest.noZeroAmountOrders] } ] } ] } ] } ]
+                        assumptions := [``Shop.CounterexampleTest.noZeroAmountOrders] } ]
+                  description := {
+                    scene := some {
+                      who := "売上の集計を作る担当者"
+                      situation := "注文の受付で、金額 0 の注文は登録できないと決まっている"
+                      wants := "その決まりを前提として明示した上で、有効な注文の表をそのまま合計する" } } } ] } ] } ]
 
 end Shop.CounterexampleTest

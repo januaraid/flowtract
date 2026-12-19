@@ -8,8 +8,8 @@ leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
 [[lean_lib]]
 name = "Sales"
 
-# The formal package, for the words of the readings only (Sales/Words.lean): the sample's
-# definitions and requirements do not use it. In this repository it is the sibling directory;
+# The formal package, for the words of the readings (Sales/Words.lean) and the structure of the
+# descriptions (Sales/Index.lean): the sample's definitions and propositions do not use it. In this repository it is the sibling directory;
 # a real project names the released package instead.
 [[require]]
 name = "flowtract-formal"
