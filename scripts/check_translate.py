@@ -85,7 +85,7 @@ REPO = Path(__file__).resolve().parent.parent
 KEPT = threading.local()
 
 
-def printed(file):
+def as_printed(file):
     """The text of a generated file as it is printed without `--out`: without the marker line (for a JSON
     document the marker line also holds the opening brace). An empty text if there is no marker line."""
     line, _, rest = file.read_bytes().partition(b"\n")
@@ -343,7 +343,7 @@ def check_valid_orders_of(r, tmp, answers, fw):
     out_dir = Path(tmp) / f"out-{fw}"
     code, printed_out, _ = r.target(fw, VALID_ORDERS, "--out", out_dir)
     written = sorted(p.name for p in out_dir.iterdir()) if out_dir.is_dir() else []
-    check(code == 0 and printed_out == b"" and len(written) == 1 and printed(out_dir / written[0]) == out,
+    check(code == 0 and printed_out == b"" and len(written) == 1 and as_printed(out_dir / written[0]) == out,
           f"{fw}: with --out one file is written, with the marker line and the text of the standard output of a run without --out (got {code}, {written})")
     if len(written) == 1:
         first = (out_dir / written[0]).read_bytes()
@@ -355,7 +355,7 @@ def check_valid_orders_of(r, tmp, answers, fw):
         code, _, _ = r.target(fw, VALID_ORDERS, "--out", out_dir, "--overwrite", "yes")
         check(code == 0 and (out_dir / written[0]).read_bytes() == first, f"{fw}: with --overwrite yes the file is replaced (got {code})")
         code, _, _ = r.target(fw, VALID_ORDERS, "--out", out_dir, "--format", "lean")
-        check(code == 0 and sorted(p.name for p in out_dir.iterdir()) != written and any(printed(out_dir / n) == source for n in os.listdir(out_dir)),
+        check(code == 0 and sorted(p.name for p in out_dir.iterdir()) != written and any(as_printed(out_dir / n) == source for n in os.listdir(out_dir)),
               f"{fw}: the Lean form is written under a name of its own, with the text of the standard output (got {code})")
     # a source of the project that a person wrote, with the name of the output
     mine = project / "Shop" / "Translated.lean"

@@ -97,7 +97,7 @@ and a Lean project to the printed report, delivers those decisions:
   run is going on (what a compiler left behind by a killed run does; here a program of this script, at
   several moments) changes nothing of that run's result;
 * a build that fails because a compiler reached the memory limit ends as a run stopped by the limit (5),
-  not as a project that does not build (asserted on Windows, where the system says so; elsewhere printed);
+  not as a project that does not build (asserted on Windows and Linux; on macOS no memory limit is applied);
 * a proof file cannot replace the compiled specification by code it runs while it is built: one `#eval`
   line in the module of the proofs starts a program that copies the compiled modules of a weaker
   requirement over those of the project after the proofs are compiled (at once, and 1.5 s later), and, in a

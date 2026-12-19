@@ -225,7 +225,7 @@ reading_phrase limitsMemory (l : Cli.Limits) : "{l}のメモリの上限（メ�
 reading_noun defaultLimitsWord : "既定の資源の上限" note "呼び出しが上限を指定しないときに使う値。暫定の値で、実際のパイプラインで計測したあとに調整する。" := Cli.defaultLimits
 reading_phrase parseLimitWords (s : String) : "{s}を上限の値として読んだ数"
   note "正の十進の整数だけを読む。0 や数でない文字列は「値なし」。" := Cli.parseLimit s
-reading_noun buildEndWord : "終わったビルドについて分かっていること" note "ビルドツールの終了ステータスと、達したと特定できた資源の上限。" := Cli.BuildEnd
+reading_noun buildEndWord : "ビルドの終わり方" note "ビルドツールの終了ステータスと、達したと特定できた資源の上限。" := Cli.BuildEnd
 reading_phrase buildEndStatus (b : Cli.BuildEnd) : "{b}のうち、ビルドツールの終了ステータス" note "自分で終わらなかったときは値なし。" := b.status
 reading_phrase buildEndReached (b : Cli.BuildEnd) : "{b}のうち、達したと特定できた資源の上限" note "特定できなければ値なし。特定できることは OS によって違う。" := b.reached
 reading_phrase buildOutcomeWords (b : Cli.BuildEnd) (d : String) : "{b}から決まる、実行の終わり方（詳しい内容は{d}、ビルドが成功なら値なし）" := Cli.buildOutcome b d
@@ -524,6 +524,7 @@ reading_noun taskProve : "証明の作業" := Cli.Task.prove
 reading_noun taskRepair : "成果物の修正の作業" := Cli.Task.repair
 reading_noun operationDescribe : "操作 describe" note "コマンドライン自身を説明する。" := Cli.Operation.describe
 reading_noun operationInstruct : "操作 instruct" note "作業パッケージを渡す。" := Cli.Operation.instruct
+reading_noun operationDocs : "カタログを作る操作（docs）" := Cli.Operation.docs
 reading_noun operationCheck : "操作 check" note "検証を判定せずに成果物を検査する。" := Cli.Operation.check
 reading_noun operationRead : "操作 read" note "コンパイル済み成果物を読み取り、読み取った内容を報告する。SQL は解析せず、何も検証しない。" := Cli.Operation.read
 reading_noun operationTranslate : "操作 translate" note "対象と依存閉包のコンパイル済み SQL を形式モデルに変換する。検証ではない。" := Cli.Operation.translate

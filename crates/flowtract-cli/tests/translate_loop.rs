@@ -444,9 +444,10 @@ fn checks() {
     let clock = std::time::Instant::now();
     let hungry = case.run("hungry", &[]);
     if cfg!(any(windows, target_os = "linux")) {
-        // killed by this program at the limit, and the end is the one the translator stated for the memory limit
+        // the end is one the translator stated for the memory limit: killed by this program at the limit, or
+        // (Windows) the compiler of the small project reached these 256 megabytes first and its build failed
         match hungry {
-            Outcome::Final { code: 5, stdout: Some(o), stderr } if o.is_empty() && stderr == "stopped by the memory limit\n" => {}
+            Outcome::Final { code: 5, stdout: Some(o), stderr } if o.is_empty() && (stderr == "stopped by the memory limit\n" || (cfg!(windows) && stderr == "a build reached the memory limit\n")) => {}
             other => panic!("hungry: {:?}", other),
         }
         println!("ok: a started program is stopped at the memory limit ({:?})", clock.elapsed());

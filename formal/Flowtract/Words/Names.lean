@@ -28,7 +28,7 @@ reading_names Flowtract.AssumptionDef.preState_scope_undetermined : target => "�
 reading_names Flowtract.Cli.combination_checked : cfg => "読み取った実行設定", framework => "成果物の作成元フレームワーク"
 reading_names Flowtract.Cli.combination_exit : cfg => "読み取った実行設定", framework => "成果物の作成元フレームワーク"
 reading_names Flowtract.Cli.framework_mismatch_rejected : cfg => "読み取った実行設定", framework => "成果物の作成元フレームワーク"
-reading_names Flowtract.Effects.area_confined : name => "ファイル名", project => "プロジェクトのディレクトリ"
+reading_names Flowtract.Effects.area_confined : name => "ファイル名", packages => "ローカルパスのパッケージ", project => "プロジェクトのディレクトリ"
 reading_names Flowtract.Effects.generated_unchanged : body => "生成した本文", hash => "ハッシュ関数"
 reading_names Flowtract.Effects.generated_unchanged_of_hash : body => "生成した本文", hash => "ハッシュ関数"
 reading_names Flowtract.Effects.inputs_not_written : dir => "ディレクトリ", name => "ファイル名"
