@@ -496,7 +496,7 @@ External obligations (not established by Lean):
     notation of the Lean distribution (no code of the project is run for it, so a
     notation the project defines is shown as a plain application). It is an aid to
     reading and is not checked by reading it back; the complete form
-    (`StatementView.complete`) and the source text are shown with it and are what is
+    (`DeclView.typeForm`, `DeclView.valueForm`) and the source text are shown with it and are what is
     authoritative;
   - the text difference of two source texts (which lines and which characters differ):
     computed by the renderer as an aid; both texts are shown in full;

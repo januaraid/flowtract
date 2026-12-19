@@ -44,12 +44,14 @@ reading_noun exEvOtherSemantics : "別の意味論のダイジェストの目標
 
 reading_noun exEstablished : "例の、成立する報告書" := Examples.ReportExample.established
 reading_noun exNoEvidence : "例の、証拠の無い依頼の報告書" := Examples.ReportExample.noEvidence
-reading_noun exReviewView : "例の仕様の表示の中心部分" := Examples.ReviewExample.view
+reading_noun exReviewNow : "例の抽出結果" note "要件 1 件（条件 2 件、うち 1 件は形式命題なし）と、その文と、文が使う定義。" := Examples.ReviewExample.now
+reading_noun exReviewEarlier : "例の、以前の抽出結果" note "要件が 1 件多く、残る要件の条件は 1 件少ない。" := Examples.ReviewExample.earlier
+reading_noun exReviewIncomplete : "文が使う定義の欠けた、例の抽出結果" := Examples.ReviewExample.incomplete
+reading_noun exReviewStmtView : "例の要件の文の表示" := Examples.ReviewExample.stmtView
+reading_noun exReviewFirstColView : "例の、説明コメントの無い定義の表示" := Examples.ReviewExample.firstColView
 reading_noun exReviewStmtEntry : "例の要件の文の宣言の中身" := Examples.ReviewExample.stmtEntry
-reading_noun exReviewProject : "例のカタログのもとのプロジェクト" := Examples.ReviewExample.project
-reading_noun exReviewCat : "例の要件カタログ" note "レポートなし、実装の指定なし、比較の基準なし。" := Examples.ReviewExample.cat
-reading_noun exReviewEarlier : "例の、前提を明示する前の要件の集合" := Examples.ReviewExample.earlier
-reading_phrase exStatusFor (i : Option ImplIdentity) : "実装の指定{i}で作った例のカタログが示す証明状況" := Examples.ReviewExample.statusFor i
+reading_noun exReviewOutsideNames : "例の文が使う、プロジェクトの外の名前の一覧" := Examples.ReviewExample.outsideNames
+reading_phrase exReviewOwn (e : Catalog.Entry) : "{e}を持つ例の宣言" := Examples.ReviewExample.own e
 reading_noun exVerifyRaw : "例の verify の打たれたままの入力" := Examples.Interface.verifyRaw
 reading_phrase exErrorOf (r : Cli.Raw) : "{r}の呼び出し方の誤り（誤りが無ければ値なし）" := Examples.Interface.errorOf r
 reading_phrase exRawIncremental (k : Dependency.NodeKind) (q : Option String) : "種別：{k}、増分クエリ：{q}の例の読み取り結果" := Examples.Interface.rawIncremental k q

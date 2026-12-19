@@ -35,8 +35,10 @@ implemented a second time.
   its type and its body, and the complete forms determine them (`declView_faithful`,
   `declView_complete`);
 * every reference is listed, with the declaration it leads to or as unresolved
-  (`declView_references`);
-* whatever cannot be shown is listed (`Diagnostic`, `diagnostics_complete`).
+  (`view_references`);
+* whatever cannot be shown is listed (`Diagnostic`, `diagnostics_complete`);
+* the listed requirements have their pages, in order and without a surplus, and a comparison
+  changes none of them (`display_pages`, `display_comparison`).
 
 **Not established here**: that a `Decl` is what the Lean environment contains. The
 extractor checks this for every declaration by rebuilding the Lean expression from the
@@ -90,7 +92,7 @@ structure IndexPart where
   deriving DecidableEq, Repr
 
 /-- A requirement as the project's index names it: by identifier, with the names of its
-statements. -/
+statements (`allStatements`: also those only a condition names). -/
 structure IndexItem where
   id : String
   title : String
@@ -107,6 +109,10 @@ structure IndexItem where
   target : String := ""
   description : Describe.Description := []
   deriving DecidableEq, Repr
+
+/-- 意味: 索引の要件が挙げる文の名前の全体。要件が挙げるものと、条件だけが挙げるもの。 -/
+def IndexItem.allStatements (i : IndexItem) : List String :=
+  (i.statements ++ i.parts.flatMap (·.statements)).eraseDups
 
 /-- Something the extractor could not extract, as it reports it. -/
 structure Problem where
@@ -245,16 +251,13 @@ def generalOf (find : String → Option Decl) (i : IndexItem) : GeneralItem :=
         description := p.description, propositions := p.propositions }
     notes := i.notes, target := i.target, description := i.description }
 
-/-- **The project the catalog is made from**, given what was extracted. The requirement
-artifacts of final tables are not read from the Lean environment and are added by the
-caller. -/
-def projectOf (x : Extraction) (artifacts : List Artifact) : Project :=
+/-- **The project the catalog is made from**, given what was extracted. -/
+def projectOf (x : Extraction) : Project :=
   let names := nameTable x
   let find := fun n => names[n]?
   let entries := tableOf (·.digest) (·.entry) x.decls
   let deps := tableOf (·.digest) (depsOf find) x.decls
-  { artifacts := artifacts
-    general := x.index.map (generalOf find)
+  { general := x.index.map (generalOf find)
     library := fun d => entries[d]?
     deps := fun d => (deps[d]?).join
     targets := x.targets
@@ -267,8 +270,8 @@ theorem find_eq (x : Extraction) : (fun n => (nameTable x)[n]?) = x.find :=
 
 An entry of the project's library is the entry of an extracted declaration with that
 content identity. -/
-theorem projectOf_library (x : Extraction) (a : List Artifact) (d : Digest) (e : Entry)
-    (h : (projectOf x a).library d = some e) : ∃ c ∈ x.decls, c.digest = d ∧ c.entry = e := by
+theorem projectOf_library (x : Extraction) (d : Digest) (e : Entry)
+    (h : (projectOf x).library d = some e) : ∃ c ∈ x.decls, c.digest = d ∧ c.entry = e := by
   simp only [projectOf, tableOf_get, Option.map_eq_some_iff] at h
   obtain ⟨c, hc, rfl⟩ := h
   exact ⟨c, List.mem_of_find?_eq_some hc, by simpa using List.find?_some hc, rfl⟩
@@ -276,17 +279,29 @@ theorem projectOf_library (x : Extraction) (a : List Artifact) (d : Digest) (e :
 /-- 題名: 内容識別子の依存は、その識別子を持つ最初の抽出された宣言から求めた依存であり、そのような宣言が無ければ入手不可
 
 The dependencies of a content identity are those of the declaration that has it. -/
-theorem projectOf_deps (x : Extraction) (a : List Artifact) (d : Digest) :
-    (projectOf x a).deps d = (x.byDigest d).bind (depsOf x.find) := by
+theorem projectOf_deps (x : Extraction) (d : Digest) :
+    (projectOf x).deps d = (x.byDigest d).bind (depsOf x.find) := by
   simp only [projectOf, tableOf_get, find_eq, Extraction.byDigest]
   cases x.decls.find? fun c => c.digest == d <;> rfl
 
 /-- 題名: カタログの一般の要件は、索引の要件をそれぞれ変換したものである
 
 The general requirements of the project are those of the index. -/
-theorem projectOf_general (x : Extraction) (a : List Artifact) :
-    (projectOf x a).general = x.index.map (generalOf x.find) := by
+theorem projectOf_general (x : Extraction) :
+    (projectOf x).general = x.index.map (generalOf x.find) := by
   simp only [projectOf, find_eq]
+
+/-- 題名: 名前で引いた宣言は、その名前を持つ抽出された宣言であり、引けないのは、その名前の宣言が 1 つも無いときに限る
+
+変数:
+* `x` — 抽出結果。例: 現在の仕様の抽出結果
+* `n` — 引く名前。例: `Sales.totalAmount`
+* `c` — 引いた宣言。例: 定義 `Sales.totalAmount` -/
+theorem Extraction.find_spec (x : Extraction) (n : String) :
+    (∀ c, x.find n = some c → c ∈ x.decls ∧ c.entry.name = n) ∧
+      (x.find n = none ↔ ∀ c ∈ x.decls, c.entry.name ≠ n) := by
+  refine ⟨fun c h => ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩, ?_⟩
+  simp [Extraction.find]
 
 /-! ### Who refers to a declaration -/
 
@@ -373,15 +388,17 @@ def declView (find : String → Option Decl) (usedBy : List String) (x : Extract
     usedBy := usedBy
     generated := (x.decls.filter fun o => o.parent == some c.entry.name).map (·.entry.name) }
 
-/-- 題名: 宣言の表示の構造は、その宣言の型と本体をちょうど表す
+/-- 題名: 宣言の表示は、抽出した宣言（原文・説明コメント・種類を含む）をそのまま持ち、その構造は型と本体をちょうど表す
 
-**A declaration is shown as it is**: the structures shown stand for exactly its type
-and its body. -/
+**A declaration is shown as it is**: the extracted declaration is in its view unchanged —
+source text and documentation comment as written, or none —, and the structures shown stand
+for exactly its type and its body. -/
 theorem declView_faithful (find : String → Option Decl) (u : List String) (x : Extraction)
     (c : Decl) :
+    (declView find u x c).decl = c ∧
     (declView find u x c).signature.toTm = c.entry.type ∧
     (declView find u x c).body.map Node.toTm = c.entry.value := by
-  refine ⟨toTm_ofTm _, ?_⟩
+  refine ⟨rfl, toTm_ofTm _, ?_⟩
   cases h : c.entry.value <;> simp [declView, h, toTm_ofTm]
 
 /-- 題名: 型と本体の完全形の表示が同じ 2 つの宣言は、型も本体も同じである
@@ -417,7 +434,8 @@ inductive Diagnostic where
   | unresolved (decl : String) (name : String)
   /-- The dependencies of the declaration are not available. -/
   | noDependencies (decl : String)
-  /-- The index names a statement that was not extracted. -/
+  /-- The index names a statement — of the requirement or of one of its conditions — that was
+  not extracted. -/
   | missingStatement (item : String) (name : String)
   /-- The declaration is not from outside and belongs to no extracted module. -/
   | noModule (decl : String)
@@ -434,22 +452,22 @@ def declDiagnostics (find : String → Option Decl) (c : Decl) : List Diagnostic
 def diagnostics (find : String → Option Decl) (x : Extraction) : List Diagnostic :=
   x.problems.map .reported ++ x.decls.flatMap (declDiagnostics find) ++
   (x.index.flatMap fun i =>
-    (i.statements.filter fun n => (find n).isNone).map fun n => .missingStatement i.id n) ++
+    (i.allStatements.filter fun n => (find n).isNone).map fun n => .missingStatement i.id n) ++
   ((x.decls.filter fun c => !c.external && !x.modules.any (·.name == c.module)).map
     fun c => .noModule c.entry.name)
 
-/-- 題名: 抽出器の報告、外部でない宣言からの行き先の無い参照、依存が入手できない宣言、抽出されなかった索引の文は、すべて診断に載る
+/-- 題名: 抽出器の報告、外部でない宣言からの行き先の無い参照、依存が入手できない宣言、要件か条件が挙げているのに抽出されなかった文は、すべて診断に載る
 
 **Whatever cannot be shown is listed**: every problem the extractor reported, every
 reference that leads nowhere (of a declaration whose references are followed), every
 declaration without available dependencies, and every statement of the index that was
-not extracted. -/
+not extracted, whether the requirement names it or only one of its conditions. -/
 theorem diagnostics_complete (find : String → Option Decl) (x : Extraction) :
     (∀ p ∈ x.problems, .reported p ∈ diagnostics find x) ∧
     (∀ c ∈ x.decls, c.external = false → ∀ n ∈ c.entry.refs, find n = none →
       .unresolved c.entry.name n ∈ diagnostics find x) ∧
     (∀ c ∈ x.decls, depsOf find c = none → .noDependencies c.entry.name ∈ diagnostics find x) ∧
-    (∀ i ∈ x.index, ∀ n ∈ i.statements, find n = none →
+    (∀ i ∈ x.index, ∀ n, (n ∈ i.statements ∨ ∃ p ∈ i.parts, n ∈ p.statements) → find n = none →
       .missingStatement i.id n ∈ diagnostics find x) := by
   refine ⟨fun p hp => ?_, fun c hc he n hn hf => ?_, fun c hc hd => ?_, fun i hi n hn hf => ?_⟩
   · simp only [diagnostics, List.mem_append, List.mem_map]
@@ -464,7 +482,7 @@ theorem diagnostics_complete (find : String → Option Decl) (x : Extraction) :
     refine Or.inl (Or.inl (Or.inr ⟨c, hc, ?_⟩))
     simp [declDiagnostics, hd]
   · simp only [diagnostics, List.mem_append, List.mem_flatMap, List.mem_map, List.mem_filter]
-    exact Or.inl (Or.inr ⟨i, hi, n, ⟨hn, by simp [hf]⟩, rfl⟩)
+    exact Or.inl (Or.inr ⟨i, hi, n, ⟨by simpa [IndexItem.allStatements] using hn, by simp [hf]⟩, rfl⟩)
 
 /-! ## Changes of wording -/
 
@@ -781,24 +799,36 @@ def display (limit : Nat) (x : Extraction) (baseline : Option Extraction) : Disp
   let find := fun n => names[n]?
   let us := users x
   let view := fun c => declView find (us.getD c.entry.name []) x c
-  { catalog := catalog limit (projectOf x []) [] (fun _ => none)
-      (baseline.map fun b => projectOf b [])
+  { catalog := catalog limit (projectOf x) (baseline.map projectOf)
     modules := x.modules.map fun m => ⟨m, (x.decls.filter fun c => c.module == m.name).map view⟩
     unplaced := (x.decls.filter fun c => !x.modules.any (·.name == c.module)).map view
     diagnostics := diagnostics find x
     textChanges := (baseline.map fun b => textChanges b x).getD []
     declChanges := baseline.map fun b => declChanges b x
-    outline := outlineProblems (projectOf x [])
-    unlinked := unlinked (projectOf x [])
-    bareGoals := bareGoals (projectOf x [])
+    outline := outlineProblems (projectOf x)
+    unlinked := unlinked (projectOf x)
+    bareGoals := bareGoals (projectOf x)
     itemDelta := baseline.map fun b =>
-      itemDelta (change (projectOf b []).general (projectOf x []).general)
+      requirementDelta (projectOf b).general (projectOf x).general
     declKinds := (baseline.map fun b => x.decls.filterMap fun c =>
       match b.find c.entry.name with
       | some o => if o.digest != c.digest then some (c.entry.name, declChangeKinds o.entry c.entry ++
             (if o.entry.title != c.entry.title then [.title] else []))
           else none
       | none => none).getD [] }
+
+/-- Two elements of a list with the same value under `f` are the same one, if no value occurs
+twice. -/
+theorem nodup_map_inj {α β : Type} (f : α → β) : ∀ (l : List α), (l.map f).Nodup →
+    ∀ a ∈ l, ∀ b ∈ l, f a = f b → a = b
+  | [], _, _, h, _, _, _ => nomatch h
+  | x :: l, hnd, a, ha, b, hb, hab => by
+    simp only [List.map_cons, List.nodup_cons] at hnd
+    rcases List.mem_cons.1 ha with rfl | ha' <;> rcases List.mem_cons.1 hb with rfl | hb'
+    · rfl
+    · exact absurd (List.mem_map.2 ⟨b, hb', hab.symm⟩) hnd.1
+    · exact absurd (List.mem_map.2 ⟨a, ha', hab⟩) hnd.1
+    · exact nodup_map_inj f l hnd.2 a ha' b hb' hab
 
 /-- What the display model shows of a declaration: names lead to the first declaration
 of that name, and it is listed with the declarations that refer to it.
@@ -835,12 +865,97 @@ theorem display_complete (limit : Nat) (x : Extraction) (b : Option Extraction) 
     simp only [List.mem_filter]
     exact ⟨hc, by simpa using h⟩
 
+/-- 題名: 宣言の表示では、参照する名前のそれぞれに、その名前を持つ宣言か、無いことが付き、名前の重なりが無ければ、行き先はその名前のただ 1 つの宣言である
+
+**文が参照する名前は、行き先が分かってもいなくても、すべて載る。** 行き先があるのは、その名前の宣言が
+抽出されているときで、無いと示すのは、その名前の宣言が 1 つも抽出されていないときである。抽出した宣言の
+名前が重ならなければ（Lean の環境では重ならない）、行き先はその名前のただ 1 つの宣言である。
+
+変数:
+* `x` — 抽出結果。例: 現在の仕様の抽出結果
+* `c` — 参照元の宣言。例: 定理 `sales_total_nonneg`
+* `n` — 参照する名前。例: `Sales.totalAmount`
+* `o` — その名前を持つ宣言。例: 定義 `Sales.totalAmount`
+* `y` — その名前を持つ任意の宣言。例: 定義 `Sales.totalAmount` -/
+theorem view_references (x : Extraction) (c : Decl) (n : String) (hn : n ∈ c.entry.refs) :
+    ((∃ o ∈ x.decls, o.entry.name = n ∧ (n, some o.digest) ∈ (x.view c).references ∧
+        ((x.decls.map (·.entry.name)).Nodup → ∀ y ∈ x.decls, y.entry.name = n → y = o)) ∨
+      ((∀ o ∈ x.decls, o.entry.name ≠ n) ∧ (n, none) ∈ (x.view c).references)) := by
+  have hr : (n, (x.find n).map (·.digest)) ∈ (x.view c).references :=
+    declView_references x.find ((users x).getD c.entry.name []) x c n hn
+  cases h : x.find n with
+  | none => exact Or.inr ⟨((x.find_spec n).2).1 h, by simpa [h] using hr⟩
+  | some o =>
+    obtain ⟨ho, hname⟩ := (x.find_spec n).1 o h
+    refine Or.inl ⟨o, ho, hname, by simpa [h] using hr, fun hnd o' ho' hn' => ?_⟩
+    exact nodup_map_inj (·.entry.name) x.decls hnd o' ho' o ho (hn'.trans hname.symm)
+
 /-- 題名: 表示モデルの診断は、抽出結果から求めた、表示できないものの一覧そのものである
 
 What cannot be shown is listed in the display model (`diagnostics_complete`). -/
 theorem display_diagnostics (limit : Nat) (x : Extraction) (b : Option Extraction) :
     (display limit x b).diagnostics = diagnostics x.find x := by
   simp only [display, find_eq]
+
+/-- 題名: 要件のページの一覧は、索引の要件を、書かれた順に、1 件につき 1 ページ、過不足なく持ち、索引と抽出した宣言だけで決まる
+
+**要件の一覧に漏れも余分も無い。** ページの中身は、索引の要件と、抽出した宣言（とその依存）だけで決まる。
+比較の相手を指定しても、一覧もページも変わらない。検証の結果と実装の指定は、この関数の入力に無い。
+
+変数:
+* `limit` — 依存をたどる歩数の上限。例: 10000
+* `x` — 表示する対象の抽出結果。例: 現在の仕様の抽出結果
+* `b` — 比較の相手として指定された 2 つ目の抽出結果（指定が無ければ「無し」）。例: 以前の時点の仕様の抽出結果
+* `i` — 索引に挙げた要件。例: `REQ-12` -/
+theorem display_pages (limit : Nat) (x : Extraction) (b : Option Extraction) :
+    (display limit x b).catalog.general = x.index.map fun i =>
+      { item := generalOf x.find i
+        statements := (generalOf x.find i).statements.map (statementView limit (projectOf x)) } := by
+  simp [display, catalog, projectOf_general, Function.comp_def]
+
+/-- 題名: 要件のページが挙げる文は、索引の要件が挙げる名前で引けた宣言だけであり、引けなかった名前の代わりに別の宣言を挙げることは無い
+
+変数:
+* `limit` — 依存をたどる歩数の上限。例: 10000
+* `x` — 表示する対象の抽出結果。例: 現在の仕様の抽出結果
+* `b` — 比較の相手として指定された 2 つ目の抽出結果（指定が無ければ「無し」）。例: 以前の時点の仕様の抽出結果
+* `i` — 索引に挙げた要件。例: `REQ-12`
+* `g` — その要件のページ。例: `REQ-12` のページ
+* `d` — 内容識別子。例: 定理 `sales_total_nonneg` の内容識別子
+* `n` — 要件が挙げる文の名前。例: `Sales.sales_total_nonneg`
+* `c` — その名前の宣言。例: 定理 `sales_total_nonneg` -/
+theorem display_statements (limit : Nat) (x : Extraction) (b : Option Extraction) (i : IndexItem)
+    (hi : i ∈ x.index) :
+    ∃ g ∈ (display limit x b).catalog.general, g.item = generalOf x.find i ∧
+      ∀ d, d ∈ g.statements.map (·.digest) ↔
+        ∃ n ∈ i.statements, ∃ c ∈ x.decls, c.entry.name = n ∧ x.find n = some c ∧ c.digest = d := by
+  rw [display_pages]
+  refine ⟨_, List.mem_map.2 ⟨i, hi, rfl⟩, rfl, fun d => ?_⟩
+  simp only [List.map_map, Function.comp_def, statementView, List.map_id', generalOf,
+    List.mem_filterMap, Option.map_eq_some_iff]
+  constructor
+  · rintro ⟨n, hn, c, hc, rfl⟩
+    exact ⟨n, hn, c, ((x.find_spec n).1 c hc).1, ((x.find_spec n).1 c hc).2, hc, rfl⟩
+  · rintro ⟨n, hn, c, _, _, hc, rfl⟩
+    exact ⟨n, hn, c, hc, rfl⟩
+
+/-- 題名: 比較の相手を指定しなければ違いは 1 つも示さず、指定すれば、その 2 つの集合の要件の違いを示し、要件のページと宣言の表示はどちらでも同じである
+
+変数:
+* `limit` — 依存をたどる歩数の上限。例: 10000
+* `x` — 現在の抽出結果。例: 現在の仕様の抽出結果
+* `old` — 比較の相手として指定された抽出結果。例: 以前の時点の仕様の抽出結果 -/
+theorem display_comparison (limit : Nat) (x old : Extraction) :
+    ((display limit x none).itemDelta = none ∧ (display limit x none).catalog.diff = none ∧
+      (display limit x none).declChanges = none ∧ (display limit x none).declKinds = [] ∧
+      (display limit x none).textChanges = []) ∧
+    ((display limit x (some old)).itemDelta =
+        some (requirementDelta (projectOf old).general (projectOf x).general) ∧
+      (display limit x (some old)).catalog.diff = some (diff limit (projectOf old) (projectOf x))) ∧
+    (display limit x (some old)).catalog.general = (display limit x none).catalog.general ∧
+    (display limit x (some old)).modules = (display limit x none).modules ∧
+    (display limit x (some old)).unplaced = (display limit x none).unplaced :=
+  ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
 
 /-- 題名: 索引に挙げたどの要件にも表示モデルのページがあり、抽出できた文のそれぞれに表示がある
 
@@ -851,10 +966,9 @@ theorem display_general (limit : Nat) (x : Extraction) (b : Option Extraction) (
     ∃ g ∈ (display limit x b).catalog.general,
       g.item = generalOf x.find i ∧
       g.statements =
-        (generalOf x.find i).statements.map (statementView limit (projectOf x [])) := by
-  refine ⟨⟨generalOf x.find i, _⟩, ?_, rfl, rfl⟩
-  simp only [display, catalog, projectOf_general, List.mem_map]
-  exact ⟨generalOf x.find i, ⟨i, hi, rfl⟩, rfl⟩
+        (generalOf x.find i).statements.map (statementView limit (projectOf x)) := by
+  rw [display_pages]
+  exact ⟨_, List.mem_map.2 ⟨i, hi, rfl⟩, rfl, rfl⟩
 
 /-- 題名: 索引の要件のページは、条件の題名と説明を書かれたとおりに同じ順で持ち、形式命題を挙げていない条件も残す
 

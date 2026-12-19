@@ -4,8 +4,8 @@
 同一性・依存・差分のモデル、検証対象と目的のツリー、コマンドとマニフェスト、信頼境界。ページの形式（データの部品、単一の HTML、
 閲覧アプリケーション、画面、数式と図表の表示）は `docs/viewer-spa-design.md` にある。
 
-形式モデルは `formal/Flowtract/Term.lean`・`Catalog.lean`・`Extract.lean`・`Reach.lean`・`Table.lean`・`ReviewModel.lean`・
-`RequirementDiff.lean`・`Cli.lean`・`Effects.lean` にあり、形式仕様とこの文書が食い違う場合は形式仕様が正しい。
+形式モデルは `formal/Flowtract/Term.lean`・`Catalog.lean`・`Extract.lean`・`Reach.lean`・`Table.lean`・`Notation.lean`・
+`Cli.lean`・`Effects.lean` にあり、形式仕様とこの文書が食い違う場合は形式仕様が正しい。
 設計と画面のレビューの経過は `docs/approvals.md` と Git の履歴にある。人による画面レビューと、要件の意味的なレビューは済んでいない。
 
 ---
@@ -54,7 +54,7 @@ JavaScript で実装し直して「一致する義務」を負うことはしな
 
 | 仕事 | 担当 | 根拠 |
 |---|---|---|
-| 項から構造へ（`ofTm`）、量化と前提の列（`telescope`）、命題の表示（`statementView`） | Lean の定義を実行 | 定理（`toTm_ofTm`、`ofTm_injective`、`close_telescope`、`statementView_faithful`、`statementView_complete`） |
+| 項から構造へ（`ofTm`）、量化と前提の列（`telescope`）、宣言の表示（`declView`） | Lean の定義を実行 | 定理（`toTm_ofTm`、`ofTm_injective`、`close_telescope`、`declView_faithful`、`declView_complete`） |
 | 参照の解決、推移的な依存、診断、差分、表示モデルの全体 | Lean の定義を実行 | 定理（`projectOf_library` ほか、`declView_faithful`、`diagnostics_complete`、`declChanges_complete`、`display_complete`、`Reach.reach_covers`） |
 | Lean の `Expr` から `Tm` への読み取り | 生成器（Lean、形式仕様の外） | 証明なし。宣言ごとに `Tm` から `Expr` を組み立て直して元と比べる往復検査。通らなければ、その宣言を表示できなかったものとして示す |
 | 表示モデルの直列化と読み取り、部品への分割 | 生成器と Rust | 証明なし。Rust は欠落や型の違いを補わず、拒否する |
@@ -77,7 +77,7 @@ Rust へ移さず、Lean の側で速くした: 名前の検索はハッシュ�
 |---|---|
 | 射影と `let` を構造に持つ | `Tm.proj`、`Tm.bind`（依存の有無つき） |
 | 宇宙レベルを保持する | `Lvl`。`Tm.const` と `Tm.sort` がレベルを持つ |
-| 完全な形式へ戻せる | `Tm.tokens`、`Tm.tokens_injective`、`statementView_complete` |
+| 完全な形式へ戻せる | `Tm.tokens`、`Tm.tokens_injective`、`declView_complete` |
 | 宣言の種類・型・属性 | `DeclKind`、宣言の `kind`・`type`・`value`・`members`・`attributes` |
 | 表示モデルの構築 | `Extract.lean`（`Extraction`、`declView`、`display` ほか） |
 | 具体例 | 検証の入力でも成立条件でもない。Lean のドキュメントコメントに書く任意の説明で、カタログは書かれたとおりに表示し、検査しない |
@@ -272,7 +272,6 @@ flowtract docs-site --catalogs <dir> --out <dir>
 | 原文とビルド済みモジュールの対応の確認は Lake のハッシュに依存する。暗号学的な確認が必要かは決めていない |
 | `instance` など拡張に保存される属性は読んでいない（読むにはプロジェクトの初期化コードの実行が要る） |
 | ビルドは利用者が行う。カタログ生成の中でビルドするかは決めていない |
-| 検証結果の表示（`--results`）と、最終テーブルごとの業務要件の成果物の読み込みは未実装（検証エンジンが前提）。いまは「検証結果未提供」と表示する |
 | 資源の上限は、実装済みのコマンドでは課されない |
 | 画面の確認は、Flowtract 自身と架空のサンプル（`samples/sales`）に対して行ったものだけである。サンプルの要件は成り立つことを示しておらず、パイプラインのモデルは手書きの Lean である |
 | 画面の固定のラベルは日本語だけである。利用者が Lean に書いた文は、書かれた言語のまま表示する |

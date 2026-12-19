@@ -1,8 +1,10 @@
 import Flowtract.Reading.Document
 import Flowtract.Reading.Template
 import Flowtract.Rejections
-import Flowtract.RequirementDiff
 import Flowtract.Catalog
+import Flowtract.Describe.Check
+import Flowtract.Notation
+import Flowtract.Verify.Shown
 import Flowtract.TrustBoundary
 import Flowtract.Pipeline
 import Flowtract.Pipeline.Inline
@@ -230,28 +232,34 @@ def requirements : List Entry := [
       { title := "Lean の文は書かれたとおりに表示され、表示する構造は元の項をちょうど表す",
         description := {
           summary := "Lean に書かれた文は、手を加えずにそのまま示される。読みやすく分けて示す構造も、元の文の内容を欠かさず持っている。"
-          technical := "ライブラリに項目がある文について、原文、ドキュメントコメント（無ければ無し）、種別がそのまま表示され、論理構造とシグネチャから元の項と型を復元できる。" }, statements := [``Flowtract.Catalog.statementView_faithful] },
-      { title := "ライブラリに項目が無い文は、取得できないと表示し、推測しない",
+          scene := some { who := "要件のレビュー担当者", situation := "読み下しだけでは不安があり、Lean に書かれた元の文と見比べたい", wants := "カタログが示す原文と構造が、抽出された文そのものだと信頼して比べる" }
+          technical := "宣言の表示は、抽出した宣言（原文、ドキュメントコメント、種類。無ければ無し）をそのまま持ち、その論理構造から、宣言の型と本体を復元できる。" }, statements := [``Flowtract.Catalog.declView_faithful] },
+      { title := "抽出できなかった文は、ページに載せずに診断に挙げ、別の文で埋めない",
         description := {
-          summary := "内容を取得できない文は、空欄のまま「無し」と示し、名前などから中身を推測して埋めない。"
-          technical := "原文、ドキュメントコメント、構造、シグネチャ、完全形はすべて「無し」、参照は空になる。" }, statements := [``Flowtract.Catalog.statementView_unavailable] },
-      { title := "最終テーブルの仕様ごとにページがあり、そのページは仕様をそのまま載せる",
+          summary := "要件のページに載る文は、要件が挙げた名前の宣言だけである。要件か条件が挙げた名前の宣言が手に入らなければ、その名前を、表示できないものの一覧に挙げる。"
+          scene := some { who := "要件を書く人", situation := "文の名前を変えたのに、要件の側の名前を直し忘れた", wants := "黙って別の文が示されたり消えたりせず、手に入らない名前が知らされる" }
+          technical := "診断には、抽出できなかった文のほかに、抽出器が報告した問題、行き先の無い参照、依存を取得できない宣言も載る。" }, statements := [``Flowtract.Catalog.display_statements, ``Flowtract.Catalog.display_diagnostics, ``Flowtract.Catalog.diagnostics_complete] },
+      { title := "要件のどれにもページがあり、そのページは、要件の条件を、書かれたとおりに、同じ順で、すべて持つ",
         description := {
-          summary := "ページは仕様の全体、分類、与えられた結果を持つ。仕様の Lean の文は、どれもそのページにある。" }, statements := [``Flowtract.Catalog.page_of_artifact, ``Flowtract.Catalog.statement_on_page] },
-      { title := "仕様の命題は、文と明示された前提つきで、過不足なく表示される",
+          summary := "最終テーブルの要件体系から作るページも、プロジェクトの要件の索引から作るページも同じである。条件の文と説明は書かれたままで、形式命題の無い条件も残る。"
+          scene := some { who := "業務の要件を確かめる担当者", situation := "最終テーブルの要件体系を、外部の AI に書いてもらった", wants := "書かれた要件と条件が、1 つも欠けずにカタログに並んでいるものとしてレビューする" }
+        }, statements := [``Flowtract.Catalog.display_general, ``Flowtract.Catalog.display_conditions, ``Flowtract.Describe.Check.systemItems_conditions] },
+      { title := "要件体系の命題は、種類と明示された前提とともに、過不足なく表示される",
         description := {
-          summary := "仕様の命題はどれも、その文と、その命題に明示された前提だけを添えて表示される。表示される命題は仕様の命題だけである。表示される前提の一覧は、仕様の前提の全体と等しい。" }, statements := [``Flowtract.Review.proposition_shown, ``Flowtract.Review.shown_proposition, ``Flowtract.Review.assumptions_shown] },
-      { title := "正常終了の義務で覆われていない事後条件は、その旨が挙げられる",
+          summary := "要件のページは、条件ごとに、その形式命題の識別子、種類、文、その命題だけに置いた前提を、書かれた順に、ちょうどそれだけ持つ。要件体系の全体に置いた共通の前提も、すべて載る。"
+          scene := some { who := "要件のレビュー担当者", situation := "証明を通すために、外部の AI が命題に前提を加えたかもしれない", wants := "命題ごとに、どの前提のもとで述べられているかを、漏れなく確かめる" }
+          technical := "命題が事後条件（成功した実行の結果について述べる）か成功（実行の成功も述べる）かは、種類で見分けられる。文と前提は、定数の名前で示す。"
+          scope := "検証に使う要件体系（Spec.System）から作るページについて述べる。生成器が要件体系のすべての要件を索引に入れることは、仮定に置いている。" }, statements := [``Flowtract.Describe.Check.system_shown, ``Flowtract.Describe.Check.kindWord_injective] },
+      { title := "要件の一覧は、プロジェクトの要件を、書かれた順に、1 件も漏らさず、余分も無く持つ",
         description := {
-          summary := "「実行が成功したなら結果はこうなる」とだけ述べる命題（事後条件）のうち、実行が成功すること自体は保証されていないものを、見落とさないように挙げる。"
-          technical := "挙げられるのは、同じ要件の識別子と同じ文を持ち、前提がすべてその事後条件の前提に含まれる正常終了の義務が、仕様に 1 つも無い事後条件であり、それ以外は挙げられない（同値）。正常終了の義務の前提は、事後条件の前提と同じである必要はなく、その一部でよい。" }, statements := [``Flowtract.Review.mem_notGuaranteed_success] },
-      { title := "プロジェクト全体の一覧に漏れが無い",
+          summary := "要件が漏れれば、人は、その要件が書かれていないと思ってしまう。一覧に無い要件は、プロジェクトの要件の索引にも無い。"
+          scene := some { who := "要件の責任者", situation := "求めている業務条件が、要件に書かれているかを調べている", wants := "一覧に無ければ書かれていないと判断して、要件の追加を頼む" }
+        }, statements := [``Flowtract.Catalog.display_pages] },
+      { title := "文が参照する名前はすべて挙げられ、その行き先は、その名前の宣言である。依存先は、どの深さのものも挙げられる",
         description := {
-          summary := "プロジェクトのどの仕様についても、命題、明示された前提、正常終了の義務に覆われていない事後条件が、全体の一覧に入っている。" }, statements := [``Flowtract.Catalog.lists_complete] },
-      { title := "文が参照する名前はすべて挙げられ、解決するのは一意なときだけである",
-        description := {
-          summary := "文の中で使われている名前は、どの定義を指すか分かってもいなくても、すべて一覧に載る。どの定義を指すかを示すのは、それがただ 1 つに決まるときだけである。"
-          technical := "参照は解決できてもできなくても一覧に載る。解決された参照は、その文の依存の中でその名前を持つただ 1 つの定義を指す。依存を探索できたときは、どの深さの依存先も定義の一覧に載る。" }, statements := [``Flowtract.Catalog.mem_references, ``Flowtract.Catalog.resolve_sound, ``Flowtract.Catalog.definition_listed] },
+          summary := "文の中で使われている名前は、行き先が分かってもいなくても、すべて載る。行き先が無いと示すのは、その名前の宣言が抽出されていないときだけである。要件の文には、直接または間接の依存先がすべて添えられ、たどり切れなければ、一覧の代わりに、取得できないと示す。"
+          scene := some { who := "要件のレビュー担当者", situation := "命題の中に、意味の分からない定義の名前がある", wants := "その名前の定義を開き、さらにその中の定義も順にたどって確かめる" }
+          technical := "行き先がただ 1 つに決まることは、抽出した宣言の名前が重ならないことを仮定する（Lean の 1 つの環境の中では、宣言の名前は重ならない）。" }, statements := [``Flowtract.Catalog.view_references, ``Flowtract.Catalog.statementView_closure, ``Flowtract.Catalog.display_complete] },
       { title := "抽出した宣言は、すべて表示される",
         description := {
           summary := "どの宣言も、属するモジュールの中か、どのモジュールにも属さないものの中に表示される。" }, statements := [``Flowtract.Catalog.display_complete] },
@@ -263,18 +271,14 @@ def requirements : List Entry := [
           summary := "目的のツリーの形の問題（同じ識別子の重複、根から切れた目標、指す先の定まらない参照）は、報告されなければ無い。"
           notes := "構造上の問題は報告するだけで、検証の成否の条件にはしない（検証の成立の条件が、目的のツリーを入力に持たないことによる。定義の形によるもので、この命題は述べない）。"
           outOfScope := "目的と要件のつながりが妥当かどうか。この命題は述べない。" }, statements := [``Flowtract.Catalog.outline_wellformed] },
-      { title := "要件の表示は、検証報告にも実装の指定にも左右されない",
+      { title := "要件の表示は、要件と Lean の宣言だけで決まり、検証の結果にも実装の指定にも左右されない",
         description := {
-          summary := "検証をまだ一度もしていなくても、要件は同じように読める。報告が無ければ、結果の欄は「検証結果は提供されていない」として空になる。"
+          summary := "検証をまだ一度もしていなくても、要件は同じように読める。"
           scene := some {
             who := "業務の要件を確かめる担当者"
             situation := "外部の AI が書いた要件の下書きがあるが、SQL の実装も検証もまだ無い"
             wants := "検証の結果を待たずに、要件のカタログを開いて内容をレビューする" }
-          technical := "報告と実装を与えても与えなくても、ページの分類・要件の表示・Lean の文は同じである。報告が無ければ、どのページの結果も空（検証結果は提供されていない）である。" }, statements := [``Flowtract.Catalog.catalog_without_results] },
-      { title := "結果を「この要件とこの実装のもの」と表示するのは、対応が確認できたときだけである",
-        description := {
-          summary := "別の要件や別の実装について行った検証の結果を、いまの要件と実装の結果として示さない。"
-          technical := "その報告は与えられた報告の 1 つで、最終テーブルと仕様の本文の識別子が仕様のものと一致し、実装の識別がカタログ生成時に指定されたものと一致する。実装を指定しなければ、どの結果もそう表示されない。" }, statements := [``Flowtract.Catalog.current_identified, ``Flowtract.Catalog.no_current_without_implementation] },
+          technical := "命題が述べるのは、ページの全体が、要件の索引と抽出した宣言から決まることである。検証の結果と実装が入力に無いことは、表示モデルの定義の形による。保存された検証結果は、別のデータとして添えられる。" }, statements := [``Flowtract.Catalog.display_pages] },
       { title := "保存された検証結果が「記録された識別がすべて一致する」と表示されるのは、比べる識別のすべてが両方にあり、すべて等しいときだけである",
         description := {
           summary := "保存しておいた検証結果は、いまの対象と記録とが、比べる項目のすべてで一致するときだけ「一致する」と示す。どれか 1 つでも違えば「再検証が必要」、違いは無いが比べられない項目があれば「一致を確認できない」と示す。"
@@ -334,42 +338,38 @@ def requirements : List Entry := [
           trust := "プロジェクトのコードが実行中にファイルを読むことは、従来どおり信頼境界である。" }, statements := [``Flowtract.Verify.Saved.no_input_of_verify] },
       { title := "比較は、比較対象が与えられたときだけ、与えられた 2 つの集合について行う",
         description := {
-          summary := "比較対象が無ければ差分は無い。比較対象を与えても、ページは変わらない。"
+          summary := "比較対象が無ければ差分は無い。比較対象を与えても、要件のページと宣言の表示は変わらない。"
           scene := some {
             who := "要件の変更をレビューする人"
             situation := "外部の AI が要件を書き換え、変更前の要件も手元にある"
             wants := "変更前を比較対象として指定し、何が変わったかを、いつもの要件の表示とあわせて確かめる" }
-          outOfScope := "差分の内容。REQ-43 が扱う。" }, statements := [``Flowtract.Catalog.catalog_without_baseline] },
-      { title := "検証が成立したとき、表示される命題と前提は、証明された命題と前提である",
+          outOfScope := "差分の内容。REQ-43 が扱う。" }, statements := [``Flowtract.Catalog.display_comparison] },
+      { title := "検証が成立したとき、カタログに表示される命題は、表示される前提のもとで証明された命題である",
         description := {
-          summary := "検証が成立したなら、カタログに表示されている命題と前提が、実際に証明されたものと同じであり、その前提は互いに矛盾しない。"
-          technical := "表示される命題は仕様の命題であり、表示される文と前提についての証明目標が成り立ち、その前提は同時に成り立ちうる。"
-          trust := "検査器が健全で、検証の実装が成立の条件を満たすという仮定のもとで成り立つ。" }, statements := [``Flowtract.Review.shown_is_proved] },
+          summary := "要件体系のページに載る命題のどれについても、その文が、この実行のモデルについて証明されている。証明が使った前提は、どれも、その命題か要件体系の全体に置かれた前提としてページに載っている。"
+          scene := some { who := "要件のレビュー担当者", situation := "カタログで命題と前提を確かめ、検証は成立している", wants := "自分が読んだ命題が、そのまま証明されたものだと考えてよいかを知る" }
+          scope := "同じ要件体系について、カタログを作り、検証した場合について述べる。保存された検証結果とカタログが同じ要件体系のものかどうかは、識別を比べて確かめる（この要件の別の条件）。前提が互いに矛盾しないことは、REQ-25 が扱う。"
+          trust := "カーネルが受理した証明の定理は、問うた目標を証明しているという仮定のもとで成り立つ。" }, statements := [``Flowtract.Verify.shown_is_proved] },
       { title := "カタログは、AI・サーバー・証明を使わずに、同じ入力から同じ内容の、1 つの自己完結した HTML として生成される",
         description := {
           state := "形式命題は無い。生成器と描画の動作である。製品の実装の検査に委ねる。" }, statements := [] }],
     description := {
-      summary := "Lean の仕様（命題・前提・定義とその依存）、目的のツリー、与えられた検証報告から作る、カタログの表示モデル。"
+      summary := "Lean の仕様（命題・前提・定義とその依存）、目的のツリーから作る、カタログの表示モデルと、それに添える保存された検証結果。"
       scope := [.list [
         "カタログの表示モデル（何を、どの項目に載せるか）に限る。モデルから HTML への描画は、形式命題の対象でない。",
-        "仕様、ライブラリの項目、依存の情報、検証報告、比較対象は、与えられたものとして扱う。カタログは、実装を指定しなくても生成できる。"]]
+        "要件の索引、抽出した宣言、比較対象、保存された検証結果は、与えられたものとして扱う。"]]
       outOfScope := [.list [
         "表示される要件が、業務上妥当であること、足りていること。",
         "作者が書いた題名・目的・条件の文・ドキュメントコメントが、Lean の命題と同じ意味であること。",
         "HTML が表示モデルのとおりに描画されること。",
-        "与えられた検証報告の内容が正しいこと（カタログは報告を表示するだけで、検証し直さない）。",
-        "報告の命題の行が「証明済み」であることが、その報告の検証が成立していることを意味すること。行は、その報告の検証の条件の成否とあわせて読む（来歴の照合に通らなかった報告でも、行は「証明済み」でありうる）。カタログが行を命題に結びつけるのは、行のキーと文の識別子が、その命題のものと一致するときだけであり、報告の条件の成否は、結びつけの条件にしていない。",
+        "保存された検証結果の内容が正しいこと（カタログは表示するだけで、検証し直さない）。",
         "命題が証明されていることが、目的が達成されたこと、要件が足りていることを意味すること。"]]
       trust := [.list [
         "Lean の環境から宣言・原文・依存を読み取る処理。",
         "コンパイルされた Lean コードの実行、表示モデルの直列化、HTML への描画。",
         "識別子（ダイジェスト）が内容を一意に表すこと。",
-        "shown_is_proved については、検査器の健全性（証明検査器、反例と充足可能性の検査）。"]]
-      limits := [.list [
-        "カタログの表示モデルは 2 つある（仕様の識別情報から作る表示と、Lean の環境から抽出した宣言から作る表示）。2 つの関係を述べる形式命題は無い。",
-        "定義が一覧に載ることを述べる命題は、依存の探索が成功した場合だけについてのものである。探索できなかった場合に、どう表示されるかは述べない。",
-        "参照の解決について命題が述べるのは、解決された参照がただ 1 つの定義を指すことだけである。曖昧な参照が曖昧として表示されることは述べない。"]] },
-    theorems := [``Flowtract.Catalog.declChangeKinds_nil, ``Flowtract.Catalog.conclusionChange_nil, ``Flowtract.Catalog.conclusionUnconfirmed_only_shifted, ``Flowtract.Table.agrees_iff, ``Flowtract.Table.applies_values, ``Flowtract.Table.agrees_self, ``Flowtract.Catalog.isChain_cons, ``Flowtract.Review.canonicalOf_inj, ``Flowtract.Catalog.toTm_ofTm, ``Flowtract.Catalog.ofTm_injective, ``Flowtract.Catalog.close_telescope, ``Flowtract.Reach.reach_covers, ``Flowtract.Catalog.Tm.tokens_injective, ``Flowtract.Catalog.Tm.tokens_prefix, ``Flowtract.Catalog.toTm_mkApp, ``Flowtract.Catalog.report_shown, ``Flowtract.Catalog.conclusion_from_report, ``Flowtract.Catalog.declView_references, ``Flowtract.Catalog.display_diagnostics, ``Flowtract.Catalog.diagnostics_complete, ``Flowtract.Catalog.projectOf_library, ``Flowtract.Catalog.projectOf_deps, ``Flowtract.Catalog.projectOf_general, ``Flowtract.Catalog.nameTable_get, ``Flowtract.Catalog.tableOf_get, ``Flowtract.Catalog.mem_users, ``Flowtract.Reach.reach_eq_impl, ``Flowtract.Review.success_covered_sound, ``Flowtract.Review.successCovered_iff, ``Flowtract.Review.mem_successObligations, ``Flowtract.Examples.ReviewExample.propositions_shown, ``Flowtract.Examples.ReviewExample.not_guaranteed_shown, ``Flowtract.Examples.ReviewExample.structure_shown, ``Flowtract.Examples.ReviewExample.parts_shown, ``Flowtract.Examples.ReviewExample.complete_shown, ``Flowtract.Examples.ReviewExample.doc_shown, ``Flowtract.Examples.ReviewExample.dependencies_shown, ``Flowtract.Examples.ReviewExample.dependencies_unavailable, ``Flowtract.Examples.ReviewExample.without_results, ``Flowtract.Examples.ReviewExample.with_report, ``Flowtract.verify_sound] },
+        "検証の結果についての条件では、カーネルの答えと、それを運ぶ処理。"]] },
+    theorems := [``Flowtract.Review.mem_notGuaranteed_success, ``Flowtract.Catalog.Extraction.find_spec, ``Flowtract.Examples.ReviewExample.page_shown, ``Flowtract.Examples.ReviewExample.references_shown, ``Flowtract.Catalog.declChangeKinds_nil, ``Flowtract.Catalog.conclusionChange_nil, ``Flowtract.Catalog.conclusionUnconfirmed_only_shifted, ``Flowtract.Table.agrees_iff, ``Flowtract.Table.applies_values, ``Flowtract.Table.agrees_self, ``Flowtract.Catalog.isChain_cons, ``Flowtract.Catalog.toTm_ofTm, ``Flowtract.Catalog.ofTm_injective, ``Flowtract.Catalog.close_telescope, ``Flowtract.Reach.reach_covers, ``Flowtract.Catalog.Tm.tokens_injective, ``Flowtract.Catalog.Tm.tokens_prefix, ``Flowtract.Catalog.toTm_mkApp, ``Flowtract.Catalog.declView_references, ``Flowtract.Catalog.projectOf_library, ``Flowtract.Catalog.projectOf_deps, ``Flowtract.Catalog.projectOf_general, ``Flowtract.Catalog.nameTable_get, ``Flowtract.Catalog.tableOf_get, ``Flowtract.Catalog.mem_users, ``Flowtract.Reach.reach_eq_impl, ``Flowtract.Review.success_covered_sound, ``Flowtract.Examples.ReviewExample.structure_shown, ``Flowtract.Examples.ReviewExample.complete_shown, ``Flowtract.Examples.ReviewExample.doc_shown, ``Flowtract.Examples.ReviewExample.dependencies_shown, ``Flowtract.Examples.ReviewExample.dependencies_unavailable, ``Flowtract.verify_sound] },
   { id := "REQ-04",
     title := "何を検証するか（仕様・実装・証明目標）を識別し、別の仕様や別の実装について作られた証拠を、検査せずに受け付けない",
     category := "証跡と来歴",
@@ -1562,7 +1562,9 @@ def requirements : List Entry := [
       { title := "製品の実装そのものは、実際に外部と通信しない",
         description := {
           technical := "実装の証明義務（EFFECT_002）に依る。Flowtract が起動する Lean が、利用者の Lean コードを処理する中で行う通信は、ここに含まれない（Flowtract は制限しない。REQ-30）。プロジェクトが指定するツールチェーンや依存パッケージ（Mathlib など）を lake が取得するための通信も、ここに含まれない。"
-          state := "製品の実装の検査に委ねる。" },
+          scene := some { who := "会社の SQL を扱う担当者", situation := "SQL とスキーマを、社外に送ってはならない", wants := "検証を動かしても、Flowtract が何も外に送らないことを確かめたうえで使う" }
+          method := "製品の原文とビルドを、検査スクリプト check_no_network.py で調べる。通信の機能を名指す行が原文に無いこと、依存するパッケージが確認済みのものだけであること、Windows では、コマンドラインの実行ファイルが通信のライブラリを読み込まないことを確かめる。"
+          state := "名前を探す検査であり、証明ではない。Flowtract が起動する別のプログラムの通信は、検査の対象に入らない。" },
         statements := [] }],
     theorems := [] },
   { id := "REQ-21",
@@ -1963,12 +1965,12 @@ def requirements : List Entry := [
         statements := [``Flowtract.Sql.SupportRecord.not_shown_without_proof, ``Flowtract.Sql.Registry.supportTable_not_implemented] }],
     theorems := [``Flowtract.Sql.SigSpec.support_full, ``Flowtract.Sql.FnSpec.incomplete_not_full, ``Flowtract.Sql.FnSpec.unreviewed_not_full, ``Flowtract.Sql.Registry.functionTable_full, ``Flowtract.Sql.Registry.functionTable_not_implemented, ``Flowtract.Examples.ReportExample.established_support] },
   { id := "REQ-43",
-    title := "利用者が指定した 2 つの要件の集合を比べ、追加・変更・削除された命題と条件を漏れなく示す",
+    title := "利用者が指定した 2 つの要件の集合を比べ、追加・変更・削除された要件・条件・命題を漏れなく示す",
     category := "要件の記述と閲覧",
     shape := .several,
     purpose := "要件が変わったとき、何が追加され、何が変わり、何が消えたかを、人が見落とさずに確認できるようにする。Flowtract は履歴を持たず、利用者が指定した 2 つの要件の集合を比べる。構造の違いを示すのであって、意味が同じか違うかを判定するのではない。",
     description := {
-      summary := "2 つの要件の集合の比較（最終テーブルごと、およびテーブルに紐づかない要件）。"
+      summary := "2 つの要件の集合の比較（最終テーブルの要件と、最終テーブルに属さない要件）。"
       scope := [.list ["比較するのは、利用者が指定した 2 つの集合である。2 つ目を指定しなければ、比較は行わない（REQ-03）。", "要件の比較の表示であり、検証の方式ではない。比較の結果は、検証の対象も成否も変えない。"]]
       outOfScope := [.list ["依存の変化を検出しても、それは意味が異なることの証明ではない。違いが挙がらないことも、意味が同じであることの証明ではない。", "要件の削除や変更が正しいこと。"]]
       trust := [.list ["識別子（ダイジェスト）が内容を一意に表すこと。", "過去の版の取り出し（Git など、Flowtract の外）。"]]
@@ -1976,25 +1978,39 @@ def requirements : List Entry := [
         "ある要件を挙げている項目（目的・目標・手段）の一覧が変わったことを要件ごとに示す処理について、直接述べる命題は無い。この処理が件数を確かめるのは古い方だけで、新しい方に同じキーの要件が複数あれば、そのそれぞれが古い方の 1 件と対応づけられる。つながりの変更そのものは、項目の変更（挙げている要件の違い）として挙がる。",
         "「履歴を持たない」ことは命題ではない。過去の版を保存する構造が形式仕様に無いことによる。"]] },
     guarantees := [
-      { title := "新しい集合の命題は、すべて分類される", description := { summary := "変更なし、追加、変更のいずれかである。" },
-        statements := [``Flowtract.RequirementDiff.new_classified] },
-      { title := "古い集合の命題は、比較から消えない", description := { summary := "残っているか、削除として挙がる。", outOfScope := "削除が正しいかどうかは、Flowtract の外で判断する。" },
-        statements := [``Flowtract.RequirementDiff.old_classified, ``Flowtract.Catalog.removed_listed] },
-      { title := "どの一覧にも挙がらない命題は、文も前提も依存も同じである", description := { summary := "追加・変更・影響の可能性あり・影響未確認のどれにも挙がらない命題について述べる。" },
-        statements := [``Flowtract.Catalog.unlisted_unaffected] },
+      { title := "どちらの集合の要件も、両方に同じ内容であるか、追加・削除・変更のいずれかに挙がる",
+        description := {
+          summary := "新しく加わった要件も、書き換えられた要件も、無くなった要件も、比較から漏れない。命題は要件の一部なので、命題や前提の変更は、それを持つ要件の変更として挙がる。"
+          scene := some { who := "要件のレビュー担当者", situation := "外部の AI が、要件体系の全体を書き直した", wants := "消えた要件や加わった要件を、見落とさずに確認する" }
+          technical := "挙がるのは、実際に違う要件だけである。" },
+        statements := [``Flowtract.Catalog.requirementDelta_covers, ``Flowtract.Catalog.requirementDelta_sound] },
+      { title := "最終テーブルの要件がまるごと無くなっても、その要件は、すべて削除として挙がる",
+        description := {
+          summary := "新しい集合に要件が 1 つも無くなった最終テーブルの要件は、すべて削除に挙がる。別の最終テーブルにある、同じ識別子の要件で置き換えられたとは扱わない。新しく要件ができた最終テーブルの要件は、すべて追加に挙がる。"
+          scene := some { who := "要件の責任者", situation := "使われなくなったはずの最終テーブルの要件体系が、整理のために削除された", wants := "そのテーブルに求めていた要件が何だったかを、削除された要件として読み返す" }
+          outOfScope := "削除が正しいかどうかは、Flowtract の外で判断する。" },
+        statements := [``Flowtract.Catalog.requirementDelta_target] },
+      { title := "どの一覧にも挙がらない要件は、書かれた内容も、その文の依存先も同じである",
+        description := {
+          summary := "追加・変更・影響の可能性あり・影響未確認のどれにも挙がらない要件について述べる。文の依存先は、直接のものも間接のものも含む。"
+          scene := some { who := "要件のレビュー担当者", situation := "要件が数十あり、比較には数件だけが挙がっている", wants := "挙がっていない要件は読み直さなくてよいと判断する" }
+        },
+        statements := [``Flowtract.Catalog.general_unlisted_unaffected] },
       { title := "依存の情報を取得できないものは「影響未確認」とし、「変更なし」としない", description := { summary := "「影響なし」とするのは、推移的な依存が両方の集合で同じであると確かめられたときだけである。" },
         statements := [``Flowtract.Catalog.impact_unconfirmed, ``Flowtract.Catalog.unaffected_same_dependencies] },
-      { title := "最終テーブルの対応づけで、曖昧なものを先頭一致で決めない", description := { summary := "新しい集合の最終テーブルは、新規であるか、古い集合のただ 1 つの仕様と比較されるか、曖昧なものとして挙がる。要件が無くなった最終テーブルも、すべて挙がる。" },
-        statements := [``Flowtract.Catalog.diff_covers_new, ``Flowtract.Catalog.diff_covers_removed] },
-      { title := "要件の題名・分類・目的と対象の文・条件の文・注記・命題の割り当ての違いは、変更の種類として名指される", description := { summary := "同じ識別子の 2 つの要件について、変更の種類が 1 つも挙がらなければ、2 つは同じである。比較に挙がる要件は、追加か、変更（古い側と対にして）として残る。" },
-        statements := [``Flowtract.Catalog.itemChanges_nil, ``Flowtract.Catalog.itemDelta_covers] },
+      { title := "要件は、最終テーブルと識別子が同じものどうしだけを対応づけ、候補が複数あるときは、先に現れたものを選ばない",
+        description := {
+          summary := "変更として組にするのは、同じ最終テーブルの同じ識別子の要件で、違いのあるものが、どちらの集合にもちょうど 1 件のときだけである。候補が複数あれば、組にせず、追加と削除として挙げる。"
+          scene := some { who := "要件のレビュー担当者", situation := "同じ識別子の要件が、誤って 2 つ書かれている", wants := "違う要件どうしが 1 つの変更として並べられて、誤解することがないようにする" }
+          technical := "索引（要件の一覧の名前）も同じでなければ対応づけない。どちらの集合にも 1 件だけで内容が違えば、必ず変更として組になる。" },
+        statements := [``Flowtract.Catalog.requirementDelta_sound, ``Flowtract.Catalog.requirementDelta_paired] },
+      { title := "要件の題名・分類・目的と対象の文・条件の文・注記・命題の割り当ての違いは、変更の種類として名指される", description := { summary := "同じ識別子の 2 つの要件について、変更の種類が 1 つも挙がらなければ、2 つは同じである。" },
+        statements := [``Flowtract.Catalog.itemChanges_nil] },
       { title := "変更された要件の条件は、形式命題の有無にかかわらず、追加・削除・変更が条件ごとに漏れなく示される", description := { scene := some { who := "要件のレビュー担当者", situation := "外部の AI が、既存の要件の条件を書き換えた", wants := "どの条件が追加・削除・変更されたかを、見落とさずに確認する" }, summary := [.paragraph "条件は題名だけで対応づける。両方に同じ内容である条件は挙げない。題名が同じで違いのある条件がそれぞれちょうど 1 件なら変更として、説明文の違い、挙げている形式命題の違い、形式命題が付いたこと、形式命題が無くなったことを種類として名指す。", .paragraph "題名が書き換えられた条件は、削除と追加として挙がる（どれがどれを引き継いだかを推測しない）。挙がるのは実際に違う条件だけで、変更として挙がる組には違いの種類が必ず挙がる。条件の並び順と、同じ内容の条件の数の違いは、条件ごとの違いには挙げない。条件の一覧が違うのに条件ごとの違いが 1 つも挙がらないのは、両方が同じ条件を持ち、並び順か数だけが違うときに限る。"], technical := "変更として対にすることのうち、命題（conditionDelta_paired）が述べるのは、どちらの要件でもその題名の条件が 1 件だけで、内容が違う場合である。同じ題名の条件がほかにもあり、違いのあるものだけを数えると 1 件ずつになる場合に対にすることは、定義の形による。" },
         statements := [``Flowtract.Catalog.conditionDelta_covers, ``Flowtract.Catalog.conditionDelta_sound, ``Flowtract.Catalog.conditionDelta_paired, ``Flowtract.Catalog.partChanges_nil, ``Flowtract.Catalog.conditionsRearranged_iff] },
-      { title := "形式命題の無い条件の追加と削除も、最終テーブルごとの違いに示される", description := { summary := "新しい集合にだけある条件は追加に、古い集合にだけある条件は削除に、ちょうどそれだけが挙がる。" },
-        statements := [``Flowtract.Catalog.unformalized_change_listed] },
       { title := "目的・目標・手段とのつながりの変更も、比較に示される", description := { summary := [.paragraph "目的のツリーの項目（目的・目標・手段）は、識別子だけで対応づける。両方に同じ内容である項目は挙げない。識別子が同じで違いのある項目がそれぞれちょうど 1 件なら変更として、種別、題名、説明文、親の項目、挙げている要件、関わる検証対象の違いを種類として名指す（同じ識別子の項目が複数あるときの扱いは、定義による）。", .paragraph "項目が挙げている要件の一覧は項目の内容の一部なので、要件とのつながりの変更は、項目の追加・削除・変更のいずれかとして漏れなく挙がる。挙がるのは実際に違う項目だけで、変更として挙がる組には違いの種類が必ず挙がる。"], technical := "変更として対にすることのうち、命題（goalDelta_paired）が述べるのは、どちらの構成でもその識別子の項目が 1 件だけで、内容が違う場合である。同じ識別子の項目がほかにもある場合の扱いは、定義の形による。" },
         statements := [``Flowtract.Catalog.goalDelta_covers, ``Flowtract.Catalog.goalDelta_sound, ``Flowtract.Catalog.goalDelta_paired, ``Flowtract.Catalog.purposeChanges_nil] }],
-    theorems := [``Flowtract.RequirementDiff.mem_removed_iff, ``Flowtract.Catalog.change_empty_iff, ``Flowtract.Catalog.general_unlisted_unaffected, ``Flowtract.Catalog.uniqueArtifact_sound, ``Flowtract.Catalog.declChanges_complete, ``Flowtract.Catalog.textChanges_same_content, ``Flowtract.Catalog.depsOf_none, ``Flowtract.Examples.ReviewExample.comparison_shown] },
+    theorems := [``Flowtract.Catalog.change_empty_iff, ``Flowtract.Catalog.declChanges_complete, ``Flowtract.Catalog.textChanges_same_content, ``Flowtract.Catalog.depsOf_none, ``Flowtract.Examples.ReviewExample.removed_shown] },
   { id := "REQ-45",
     title := "Lean に習熟していない人でも、命題が何を述べているかを、その場で必要な知識を得ながらレビューできる",
     category := "要件の記述と閲覧",
@@ -2006,7 +2022,7 @@ def requirements : List Entry := [
       outOfScope := [.list ["読み手が実際に理解できること。人が判断することであり、証明されることはない。", "説明文（記号の読み方と意味、作者が書いた題名・目的・条件の文、具体例）の言い回しが適切であること、命題と同じ意味であること。機械的には検査しない。", "ブラウザでの描画が表示モデルのとおりであること（証明の外にある）。", "数学記法の照合が及ばない部分: 規則が表示しない引数（暗黙の引数、インスタンス）は運ぶだけで、組み立て直してはいない。葉の文字列は Lean の表示器の出力である。"]]
       trust := [.list ["生成器（formal/Generator）の実行: 数学記法への変換と読み戻しの照合、表の入力の列挙とカーネル検査。", "Lean の表示器（葉の表記）。", "記号の説明を書いた人。", "コンパイルされた Lean コードの実行、表示モデルの直列化、ブラウザでの描画（MathML を含む）。"]]
       limits := [.list [
-        "数学記法の規則の表は、生成器にあり、形式仕様の外にある。規則が網羅的であること、記号の説明が規則ごとにちょうど 1 つであることを述べる命題は無い。",
+        "命題のそれぞれの部分にどの規則を当てはめるかは、生成器が決める。正しい規則を当てはめたことは、生成のたびに元の項と照合して確かめる（この要件の、形式命題の無い条件）。",
         "畳んだ表を検査に通ったときだけ示すこと、表の入力の列挙が完全であることは、生成器の動作と生成時のカーネル検査によるもので、一般の定理ではない。",
         "ドキュメントコメントの中の「意味」「例」「変数」の段落を取り出すことは、生成器の動作であり、形式命題は無い。"]] },
     guarantees := [
@@ -2014,18 +2030,18 @@ def requirements : List Entry := [
         statements := [``Flowtract.Catalog.toTm_ofTm, ``Flowtract.Catalog.ofTm_injective] },
       { title := "宣言は、その型と本体をちょうど表す構造で表示される", description := { summary := "参照している定義をその場で開いたときに示す内容も、この表示である。" },
         statements := [``Flowtract.Catalog.declView_faithful] },
-      { title := "読みやすい表示のほかに、省略の無い完全形があり、完全形は項を決める", description := { summary := "同じ完全形で表示される 2 つの文は同じ項を持ち、同じ完全形で表示される 2 つの宣言は同じ型と同じ本体を持つ。" },
-        statements := [``Flowtract.Catalog.statementView_complete, ``Flowtract.Catalog.declView_complete] },
+      { title := "読みやすい表示のほかに、省略の無い完全形があり、完全形は項を決める", description := { summary := "同じ完全形で表示される 2 つの宣言は、同じ型と同じ本体を持つ。" },
+        statements := [``Flowtract.Catalog.declView_complete] },
       { title := "索引に挙げた要件は、どれもページを持ち、抽出できた文のそれぞれに表示がある", description := { summary := "抽出できなかった文は、欠けているものとして一覧に挙がる（REQ-03）。" },
         statements := [``Flowtract.Catalog.display_general] },
-      { title := "ドキュメントコメント（意味の説明や具体例を含む）は、書かれたとおりに示し、書かれていなければ無いと示す", description := { summary := "具体例は任意の説明で、検査も管理もしない。説明や例を、名前や型から推測で作らない。", technical := "段落に分けて示す処理は生成器の動作で、この命題の文には現れない。" },
-        statements := [``Flowtract.Catalog.statementView_faithful, ``Flowtract.Catalog.statementView_unavailable] },
+      { title := "ドキュメントコメント（意味の説明や具体例を含む）は、書かれたとおりに示し、書かれていなければ無いと示す", description := { summary := "具体例は任意の説明で、検査も管理もしない。説明や例を、名前や型から推測で作らない。", scene := some { who := "要件のレビュー担当者", situation := "条件の命題を読んでも、作者が何を意図したかに確信が持てない", wants := "作者が書いた意味の説明と例を、書かれたまま読む" }, technical := "段落に分けて示す処理は生成器の動作で、この命題の文には現れない。" },
+        statements := [``Flowtract.Catalog.declView_faithful] },
       { title := "畳んだ表が検査に通るのは、すべての入力が覆われ、当てはまる行がどれも元の表と同じ結果を与えるとき、かつそのときに限る", description := { technical := "検査に通らない表を示さないことは生成器の動作で、この命題の文には現れない。" },
         statements := [``Flowtract.Table.agrees_iff] },
       { title := "数学記法の式は、表示モデルを項に読み戻し、元の項と一致したときだけ示す", description := { summary := "規則が当てはまらない部分は Lean の表記のまま残し、似ているだけの記号に置き換えない。", implementation := "生成のたびに行う実行時の照合であり（Generator/Math.lean）、定理ではない。", state := "製品の実装の検査に委ねる。" },
         statements := [] },
-      { title := "記号の説明は、変換の規則ごとに 1 つの、固定の項目である", description := { summary := "記号、読み方、意味は人が書いた固定の文である。同じ記号でも型が違えば別の規則であり、別の項目になる。式の下には、その式が使う記号だけを示す。", implementation := "生成器の動作である。", state := "製品の実装の検査に委ねる。" },
-        statements := [] },
+      { title := "記号の説明は、変換の規則ごとに 1 つの、固定の項目である", description := { summary := "記号、読み方、意味は人が書いた固定の文である。同じ記号でも型が違えば別の規則であり、別の項目になる。式に添える説明は、その式が使う規則の項目だけで、項目の無い規則を使う式は示さない。", scene := some { who := "数学の記号に慣れていない要件のレビュー担当者", situation := "式の中の記号の意味が分からない", wants := "その記号が、この式の中で何を表すかを、その場で調べる" }, outOfScope := "説明の文が正しく、分かりやすいこと。人が判断する。" },
+        statements := [``Flowtract.Notation.rules_unique, ``Flowtract.Notation.rules_told_apart, ``Flowtract.Notation.entries_sound] },
       { title := "変数は型と有効範囲とともに示し、参照している定義は、その場で開ける", description := { summary := "ページを行き来しなくても読める。", implementation := "生成器と描画の動作である。", state := "製品の実装の検査に委ねる。" },
         statements := [] },
       { title := "形式命題の無い条件は、表示モデルから落ちない", description := { summary := "索引の要件の条件は、命題を挙げていないものも含めて、題名と説明を書かれたとおりに、同じ順で表示モデルに持つ。命題を挙げていない条件は、文の無い条件として残る。", implementation := "それを「形式命題は未作成」として通常の表示に示すことは描画の動作で、この命題の文には現れない。" },
@@ -2055,7 +2071,7 @@ def requirements : List Entry := [
         description := {
           summary := "説明には、前提、結論、関連する定義を書く欄が無い。これらは、形式命題から取り出したものを示す。"
           notes := "説明の文が命題と食い違うときは、命題が正しい。食い違いは機械的には見つからないので、人と AI がレビューで確かめる。"
-          technical := "欄が無いことは、説明の型の形による。命題が述べるのは、命題の表示が、元の項と、書かれたままの文を持つことである。" }, statements := [``Flowtract.Catalog.statementView_faithful] }],
+          technical := "欄が無いことは、説明の型の形による。命題が述べるのは、命題の表示が、元の項と、書かれたままの文を持つことである。" }, statements := [``Flowtract.Catalog.declView_faithful] }],
     theorems := [``Flowtract.Catalog.GeneralItem.direct_or_supporting] },
   { id := "REQ-46",
     title := "最終テーブルごとに 1 つの要件体系を持ち、変更のたびに作り直さずに更新でき、複数の最終テーブルから共通の定義と前提を参照できる",
@@ -2068,11 +2084,11 @@ def requirements : List Entry := [
       outOfScope := [.list ["要件体系に、必要な業務条件がすべて書かれていること（人がレビューで判断する）。", "要件体系の分け方が、業務上適切であること。"]]
       trust := "Lean のモジュールと定義の参照の仕組み。" },
     guarantees := [
-      { title := "要件体系は最終テーブル（またはビュー）ごとに 1 つで、複数の目的・目標・手段・要件・条件・形式命題を持てる", description := { summary := "物理的に 1 つの Lean ファイルに集めることは求めない。", technical := "挙げた命題が述べるのは、検証とカタログが最終テーブルを単位にしていることである。(1) 検証が成立したなら、依頼の仕様は、入力の仕様の本文からその対象について読み取った内容の全体であり、その命題のすべてに、検査を通った証明がある（一部の命題だけ、変更の案件に関わる命題だけの検証は成立しない。命題を省いた依頼は成立しない）。(2) 仕様の命題の文が、別のテーブルについて定義されていれば（または定義が無い、列が対象のスキーマと違う）、検証は成立しない。(3) カタログが最終テーブルの要件成果物を 1 つに決めるのは、そのテーブルを対象とする成果物がちょうど 1 つのときだけであり、2 つ以上あるときに先に現れたものを採ることはない。「複数の目的・目標・手段・要件・条件・形式命題を持てる」ことは、データの形（一覧）によっており、命題にはしていない。" },
-        statements := [``Flowtract.verify_covers_read_spec, ``Flowtract.omitted_proposition_rejected, ``Flowtract.type_mismatch_rejected, ``Flowtract.Catalog.uniqueArtifact_sound] },
+      { title := "要件体系は最終テーブル（またはビュー）ごとに 1 つで、複数の目的・目標・手段・要件・条件・形式命題を持てる", description := { summary := "物理的に 1 つの Lean ファイルに集めることは求めない。", technical := "挙げた命題が述べるのは、検証が最終テーブルを単位にしていることである。(1) 検証が成立したなら、依頼の仕様は、入力の仕様の本文からその対象について読み取った内容の全体であり、その命題のすべてに、検査を通った証明がある（一部の命題だけ、変更の案件に関わる命題だけの検証は成立しない。命題を省いた依頼は成立しない）。(2) 仕様の命題の文が、別のテーブルについて定義されていれば（または定義が無い、列が対象のスキーマと違う）、検証は成立しない。同じ最終テーブルの要件体系が 2 つ以上あるときに検証器が断ることは、検証器の動作で、命題にはしていない。「複数の目的・目標・手段・要件・条件・形式命題を持てる」ことは、データの形（一覧）によっており、命題にはしていない。" },
+        statements := [``Flowtract.verify_covers_read_spec, ``Flowtract.omitted_proposition_rejected, ``Flowtract.type_mismatch_rejected] },
       { title := "検証は、現在入力された仕様だけを使い、変更の案件ごとの要件体系も、以前の版の要件も求めない", description := { summary := "変更は、既存の要件体系の更新として行う。要件検証の依頼は、仕様を 1 つと実装の版を 1 つだけ持ち、以前の版の要件も、要件の版の登録も入力に持たない。", technical := "これは依頼の定義の形によることで、命題は作っていない（定義を変えて以前の版を入力に加えれば、この条件は破れるが、それを検出する命題は無い。検出するのは、定義の変更に対するレビューである）。", state := "形式命題は未作成。" },
         statements := [] },
-      { title := "複数の最終テーブルの要件体系が、共通の定義と前提を参照できる", description := { summary := "Lean が備える定義とモジュールの仕組みを使い、Flowtract 独自の管理の仕組みを重ねて作らない。", state := "製品の実装の検査に委ねる。" },
+      { title := "複数の最終テーブルの要件体系が、共通の定義と前提を参照できる", description := { summary := "Lean が備える定義とモジュールの仕組みを使い、Flowtract 独自の管理の仕組みを重ねて作らない。", method := "検査スクリプト check_verify.py で、2 つの最終テーブルの要件体系が、1 つのモジュールの定義と前提をともに使う場合を動かす。どちらの体系も読み取れること、報告に載る前提の識別が同じであること、共通の定義を変えると両方の文の識別が変わることを確かめる。", state := "製品の実装の検査に委ねる。", scene := some { who := "複数の最終テーブルの要件を書く人", situation := "どのテーブルの要件も、同じ「有効な注文」の定義と、同じ入力データの前提を使う", wants := "定義と前提を 1 か所に書き、変えるときも 1 か所だけを直す" } },
         statements := [] },
       { title := "要件体系の履歴・変更・承認を、Flowtract は管理しない", description := { summary := "履歴は Git などの外部の仕組みに委ねる。", state := "製品の実装の検査に委ねる。" },
         statements := [] }],
@@ -2096,8 +2112,8 @@ def requirements : List Entry := [
         statements := [``Flowtract.verify_ignores_unformalized] },
       { title := "形式命題の無い条件は、報告で、形式化されていない条件の一覧にだけ現れる", description := { summary := "条件の成否、命題ごとの行、終了の大分類のどれも変わらず、形式化されていない条件について何かを主張する行は無い。" },
         statements := [``Flowtract.report_ignores_unformalized] },
-      { title := "形式命題の無い条件は、カタログの表示モデルから落ちない", description := { summary := "最終テーブルのページは、仕様の全体を、形式命題の無い条件の一覧も含めて持つ。索引の要件の条件は、命題を挙げていないものも含めて、題名と説明を書かれたとおりに持つ。", implementation := "それを「形式化されていない」として画面に示すことは描画の動作で、これらの命題の文には現れない（REQ-45）。" },
-        statements := [``Flowtract.Catalog.page_of_artifact, ``Flowtract.Catalog.display_conditions] }],
+      { title := "形式命題の無い条件は、カタログの表示モデルから落ちない", description := { summary := "要件のページは、その条件を、命題を挙げていないものも含めて、題名と説明を書かれたとおりに持つ。検証に使う要件体系から作るページも同じである。", implementation := "それを「形式化されていない」として画面に示すことは描画の動作で、これらの命題の文には現れない（REQ-45）。", scene := some { who := "要件のレビュー担当者", situation := "条件の一部は、まだ形式命題に書かれていない", wants := "形式化されていない条件も含めた全部を読み、何が保証の対象外かを知る" } },
+        statements := [``Flowtract.Catalog.display_conditions, ``Flowtract.Describe.Check.systemItems_conditions] }],
     theorems := [] },
   { id := "REQ-48",
     title := "Flowtract は、Windows・macOS・Linux のどれでも、その OS のまま、追加の基盤やビルド環境なしに利用でき、OS によって SQL の解釈と検証結果が変わらない",
@@ -2125,7 +2141,7 @@ def requirements : List Entry := [
         statements := [] },
       { title := "OS によって、SQL の解釈と検証結果が変わらない", description := { limits := [.paragraph "これは、OS によって結果が変わらないことの証明ではない: 定義の周りのプログラム、Lean のツールチェーン、解析器のランタイムは、OS ごとに別のものである。", .paragraph "同一のモジュールを使うことだけを根拠に、全 OS で同じ結果になるとは判断しない: 各 OS での実行と結果の一致は、実際に検査して確かめる。"], trust := "コンパイルした Lean のコードの実行、ファイルの読み取り（改行、パスの区切り、文字コード）が OS によって結果を変えないことは、信頼境界であり、製品の検査で確かめる（操作 read は、成果物の中のパスの区切りの違いを、読み取りの規則の中で正規化して比べる）。", implementation := "成果物の読み取り（操作 read）、SQL から形式モデルへの変換（translate）、証明目標の生成と証明の検査（instruct、check、verify）は、判定の大部分を、形式仕様の定義をそのまま実行して行い（REQ-22）、その定義は OS を入力に持たない。ただし、シェルが決める終わり方（プロジェクトがビルドできない、仕様が途中で変わったなど）があり、資源の上限は OS によって違う（macOS にはメモリの上限が無く、メモリの上限でビルドが失敗したとき 5 で終わるのは Windows だけ）。そのため、資源が尽きたときの終了コードは、同じ入力でも OS によって違いうる。", notes := "SQL の解析器は、OS ごとに異なる解析器を使う構成を、解釈が食い違うおそれがあるので、原則として採らない。GoogleSQL の公式ソースから Flowtract が自前でビルドした WebAssembly モジュールを、どの OS でも同じものとして、CLI に組み込んだランタイムで実行する。同じモジュールを使うことは、どの OS でも同じ答えになることの証明ではない（答えの一致は、有限の検査で確かめている）。どの OS で実際に動かしたかは、開発の記録にある。", state := "形式命題は未作成。" },
         statements := [] },
-      { title := "検証のときに、外部のサービスへの接続を求めない", description := { summary := "Flowtract 自身が外部と通信しないこと（REQ-20）に加えて、検証に使う部品（SQL の解析器など）も、検証のときに外部のサービスを必要としない。", limits := "Lean のツールチェーンは別に扱う: プロジェクトが指定するツールチェーンや依存パッケージ（Mathlib など）がまだ手元に無ければ、lake がそれを取得するために通信する。", state := "製品の実装の検査に委ねる。" },
+      { title := "検証のときに、外部のサービスへの接続を求めない", description := { summary := "Flowtract 自身が外部と通信しないこと（REQ-20）に加えて、検証に使う部品（SQL の解析器など）も、検証のときに外部のサービスを必要としない。", limits := "Lean のツールチェーンは別に扱う: プロジェクトが指定するツールチェーンや依存パッケージ（Mathlib など）がまだ手元に無ければ、lake がそれを取得するために通信する。", method := "Flowtract の実行ファイルに通信の機能が無いことは、REQ-20 と同じ検査で調べる。解析器のモジュールは、外の機能を 1 つも取り込まないものだけを受け付ける。", state := "製品の実装の検査に委ねる。", scene := some { who := "外部への接続を制限された環境のデータ開発者", situation := "インターネットに出られない PC で、導入を済ませた Flowtract を動かす", wants := "接続が無いことを理由に、検証が止まらないようにする" } },
         statements := [] }],
     theorems := [] },
   { id := "REQ-49",
