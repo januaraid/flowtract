@@ -203,7 +203,7 @@
   function kindWord(k) { return KIND[k] || k; }
   var PLACED = { all: '「すべての…について」で導入された変数', allIn: '「…に含まれるすべての…について」で導入された変数',
     exists: '「…が存在する」で導入された変数', branch: '場合分けの形の中で導入された変数', alias: '読み下しが付けた呼び名（式の一部に付けた名前）',
-    'function': '関数の引数', let: '「…と置く」で導入された値' };
+    introduced: '値があることを述べる文の中で、その値に付けた名前', 'function': '関数の引数', let: '「…と置く」で導入された値' };
   var PROPKIND = { post: '事後条件（実行が成功したときの出力についての条件）', success: '成功の保証' };
   var GKIND = { purpose: '目的', goal: '目標', means: '手段' };
   /* The words for the states that arrive as data. Which state applies is decided in Lean. */
