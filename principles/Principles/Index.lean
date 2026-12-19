@@ -4,16 +4,20 @@ import Flowtract.Describe
 /-!
 # Principles.Index — the principles as requirements and conditions
 
-The decisions of the owner on how Flowtract is developed, in our own words, in the shape the
-requirement catalog reads: a requirement is a principle, a condition is one demand that can be
-judged on its own.
+How Flowtract is developed, in the shape the requirement catalog reads: a requirement is a
+principle, a condition is one demand that can be judged on its own.
 
+* What the conditions under `decided` ask for was decided by the owner. The conditions under
+  `added` were added by the implementer and say so in their summary, which the page shows
+  (`Principles.Structure` proves it). The wording of everything here, the grouping, the scenes
+  and the criteria are the implementer's and not approved.
 * A condition with `statements` is guaranteed by these propositions, and by them only as far
   as they reach: what they do not say is written under `limits` or `trust`.
 * A condition without statements is judged by a person or an independent reviewer. Its
   `confirm` gives the criterion (`what`) and how it is checked (`how`); where a script of the
   repository checks it, the script is named there. `Principles.Structure` proves that no such
   condition lacks them.
+* `theorems` of a principle support it and guarantee no condition of it as a whole.
 
 These are no requirements of the product. How to use them: `docs/development-principles.md`.
 -/
@@ -37,14 +41,25 @@ structure Requirement where
   title : String
   category : String
   purpose : String
-  conditions : List Condition
+  /-- What the owner decided. -/
+  decided : List Condition
+  /-- What the implementer added. -/
+  added : List Condition := []
+  /-- Propositions that support the principle without stating one of its conditions. -/
+  theorems : List Lean.Name := []
+
+/-- 意味: 原則のすべての条件。オーナーの決定によるものと、実装者が加えたもの。 -/
+def Requirement.conditions (r : Requirement) : List Condition := r.decided ++ r.added
+
+/-- 意味: 実装者が加えた条件の概要に書く文。 -/
+def addedNote : String := "実装者が加えた条件で、オーナーの決定ではない。"
 
 /-- 意味: 判断原則の一覧。 -/
 def requirements : List Requirement := [
   { id := "A-1", category := "A 目的への適合",
     title := "設計は、製品の目的にどれだけ役立つかで選ぶ",
     purpose := "作ることや揃えること自体が目的になると、開発と検証の工数を減らすという製品の目的から離れていくため。",
-    conditions := [
+    decided := [
       { title := "設計の案は、製品の目的の達成にどれだけ役立つかで比べる",
         description := {
           scene := some {
@@ -66,7 +81,7 @@ def requirements : List Requirement := [
   { id := "A-2", category := "A 目的への適合",
     title := "管理するものと仕組みは、必要だと認められるものだけにする",
     purpose := "管理するものが増えるほど、保守の工数と、読む人の負担が増えるため。",
-    conditions := [
+    decided := [
       { title := "管理するものや仕組みを増やすのは、それを必要とする人と場面を示せるときだけにする",
         description := {
           scene := some {
@@ -83,43 +98,43 @@ def requirements : List Requirement := [
             situation := "今はどこからも使われていない仕組みが見つかった"
             wants := "残すか消すかを決める" }
           confirm := [{
-            what := "今の要件か、開発計画に載った作業のどれかが、その仕組みを必要としていること。"
-            how := "参照されていない定義・オプション・語彙を探し、必要とする要件が無ければ消す。消したものは Git の履歴に残る。" }] } }] },
+            what := "その仕組みを今必要としている人と場面を挙げられること。開発計画に載っているだけでは足りない。"
+            how := "参照されていない定義・オプション・語彙を探し、人と場面を挙げられなければ消す。消したものは Git の履歴に残る。" }] } }] },
   { id := "B-1", category := "B 形式仕様駆動開発",
     title := "要件と条件を先に決め、食い違いは必要な保証から見直す",
     purpose := "実装に合わせて要件を書くと、人が求めた保証ではなく、できあがったものの説明になってしまうため。",
-    conditions := [
+    decided := [
       { title := "新しい製品仕様は、実装する前に、対応する要件と条件を書く",
         description := {
           scene := some {
             who := "製品に新しい動作を加えようとしている実装者"
             situation := "作り方は見えているが、その動作を求める条件がまだ無い"
             wants := "何を保証する動作なのかを、先に言葉で決める" }
-          outOfScope := "利用者から見た動作が変わらない、内部の整理と不具合の修正。"
           confirm := [{
             what := "利用者から見た動作のそれぞれに、それを求める条件があり、条件が実装より先に書かれていること。"
             how := "独立レビューで、変更に含まれる新しい動作と要件の条件を突き合わせ、コミットの順序を見る。" }] } },
       { title := "要件と実装・証明の食い違いが見つかったら、要件を弱める前に、本来必要な保証を確かめる",
         description := {
+          summary := "保証を失わずに言い過ぎた文を直すことは、実装者が決めてよい。保証を失う変更は、オーナーが決める（G-1）。"
           scene := some {
             who := "要件の文が言い過ぎだと気付いた実装者"
             situation := "文を弱めれば食い違いは消えるが、実装を直すこともできる"
             wants := "利用者に必要な保証を失わないように、どちらを直すかを決める" }
           confirm := [{
-            what := "要件を弱めた変更ごとに、その保証が要らないと判断した理由が書かれていること。"
-            how := "カタログの差分で、弱まった条件・消えた条件・増えた前提を挙げ、それぞれの理由を報告で確かめる。" }] } }] },
+            what := "弱めた文ごとに、失われる保証が無いことの説明か、保証を失ってよいとしたオーナーの決定があること。"
+            how := "カタログの差分で、弱まった条件・消えた条件・増えた前提を挙げ、それぞれの説明か決定を確かめる。" }] } }] },
   { id := "B-2", category := "B 形式仕様駆動開発",
     title := "形式化するかどうかは、実質的な保証が得られるかで決める",
     purpose := "形式化は、意図した保証を機械で確かめるための手段であり、数を増やすためのものではないため。",
-    conditions := [
-      { title := "形式化によって実質的な保証が得られる条件は、形式化する",
+    decided := [
+      { title := "形式化によって実質的な保証が得られる条件は、原則として形式化する",
         description := {
           scene := some {
             who := "命題の無い条件を見直している仕様作成者"
             situation := "製品の定義や定理で述べられそうな条件が、言葉だけのまま残っている"
             wants := "形式化すべき条件を見落とさない" }
           confirm := [{
-            what := "命題の無い条件が、既存の定義か、少し足した定義で述べられるのに残っていないこと。"
+            what := "既存の定義か、少し足した定義で述べられる条件が、理由なく言葉だけで残っていないこと。"
             how := "独立レビューで、命題の無い条件を 1 件ずつ、どの定義を使えば述べられるかを考えて確かめる。" }] } },
       { title := "命題の無い判断原則の条件には、判断の基準と確かめ方を書く",
         statements := [`Principles.open_conditions_say_how_to_check],
@@ -129,15 +144,26 @@ def requirements : List Requirement := [
             situation := "その条件には形式命題が無く、機械の判定に頼れない"
             wants := "何をどう見れば判断できるかを、その場で知る" }
           limits := "保証するのは、基準と確かめ方が空でなく書かれていることまで。内容が適切かどうかは人が判断する。" } },
-      { title := "命題の無い製品要件の条件には、形式化しない理由と、代わりの確かめ方を書く",
+      { title := "命題の無い製品要件の条件には、形式化しない理由を書く",
         description := {
           scene := some {
             who := "製品の要件をレビューするオーナー"
             situation := "形式化されていない条件が一覧に残っている"
+            wants := "形式化できないのか、まだしていないだけなのかを知る" }
+          confirm := [{
+            what := "形式命題を書いても実質的な保証にならない理由か、まだ書いていない理由が、条件ごとに分かること。"
+            how := "製品のカタログで命題の無い条件を一覧し、1 件ずつ読む。" }]
+          limits := "まだ満たされていない。製品の条件への記入は E5-C3 で進めている。" } },
+      { title := "命題の無い製品要件の条件には、代わりの確かめ方を書く",
+        description := {
+          scene := some {
+            who := "製品の要件をレビューするオーナー"
+            situation := "形式検証では確かめられない条件がある"
             wants := "形式検証の外で何を確かめればよいかを知る" }
           confirm := [{
-            what := "命題の無い条件それぞれに、形式化しない理由と、代わりに行う検査か人の確認が書かれていること。"
-            how := "製品のカタログで命題の無い条件を一覧し、1 件ずつ読む。" }] } },
+            what := "代わりに行う検査の名前か、人が確かめることが、条件ごとに書かれていること。「検査に委ねる」だけで終わっていないこと。"
+            how := "製品のカタログで命題の無い条件を一覧し、1 件ずつ読む。" }]
+          limits := "まだ満たされていない。製品の条件への記入は E5-C3 で進めている。" } },
       { title := "形式化した割合や定理の数を、目標や成果にしない",
         description := {
           scene := some {
@@ -168,7 +194,7 @@ def requirements : List Requirement := [
   { id := "B-3", category := "B 形式仕様駆動開発",
     title := "形式化した範囲を、実際より広く見せない",
     purpose := "一部だけを形式化した条件が「証明済み」に見えると、確かめられていない部分が見落とされるため。",
-    conditions := [
+    decided := [
       { title := "条件は、形式化したかどうかを 1 つずつ判断できる大きさに分ける",
         description := {
           scene := some {
@@ -186,43 +212,12 @@ def requirements : List Requirement := [
             wants := "命題が届いていない部分を、形式化済みと読ませない" }
           confirm := [{
             what := "条件の文のどの部分にも、それを述べる命題があること。無ければ、条件を分けて残りを未形式化にしていること。"
-            how := "独立レビューで、条件の文と命題の読み下しを並べて読む。" }] } },
-      { title := "命題の無い条件を含む要件を、「証明済み」と示さない",
-        statements := [`Principles.proved_requirement_has_no_open_condition],
-        description := {
-          scene := some {
-            who := "要件の一覧で証明の状況を見る人"
-            situation := "要件の条件のうち、1 つだけ形式化されていない"
-            wants := "その要件がすべて証明されたと受け取らずに済む" }
-          trust := "状況を求める定義についての保証。画面がその結果のとおりに描くことは、scripts/check_viewer.py と画面の確認で見る。" } },
-      { title := "確かめる命題が 1 つも無い検証を、成立としない",
-        statements := [`Principles.nothing_to_verify_is_not_established],
-        description := {
-          scene := some {
-            who := "新しい最終テーブルの要件を言葉だけで書いた人"
-            situation := "形式命題をまだ書かずに flowtract verify を実行した"
-            wants := "何も確かめていないのに成立と示されることを防ぐ" } } },
-      { title := "証拠に書き添えられた来歴の申告によって、その証拠の判定を変えない",
-        statements := [`Principles.claimed_origin_does_not_change_verdict],
-        description := {
-          scene := some {
-            who := "外部の AI が書いた証明を検証する人"
-            situation := "証拠に、作成時の版や仕様の申告が付いている"
-            wants := "申告ではなく、証明そのものの検査で判定される" }
-          limits := "証拠 1 件の判定についての保証。申告が今回の実行と合わなければ、検証全体は成立しないことがある。" } },
-      { title := "要件に挙げた形式命題は、どれも、認めた公理だけで証明された定理である",
-        description := {
-          scene := some {
-            who := "定理の名前を変えた実装者"
-            situation := "要件がその定理を古い名前で挙げている"
-            wants := "要件から証明が外れたことに、すぐ気付く" }
-          confirm := [{
-            what := "挙げた名前がすべて定理で、認めた公理だけに依ること。"
-            how := "スクリプトで確かめる。製品は formal/scripts/verify.sh commit、判断原則は principles/scripts/verify.sh。" }] } }] },
+            how := "独立レビューで、条件の文と命題の読み下しを並べて読む。" }] } }],
+    theorems := [`Principles.proved_requirement_has_no_open_condition] },
   { id := "C-1", category := "C 不確実性の取り扱い",
     title := "進めるか止めるかは、危険の大きさと対処の費用で決める",
     purpose := "確かでないというだけで止まると必要な作業が進まず、危険を見ずに進むと損害が出るため。",
-    conditions := [
+    decided := [
       { title := "はっきりした許可や断定できる根拠が見つからないことだけを理由に、作業を止めない",
         description := {
           scene := some {
@@ -259,7 +254,7 @@ def requirements : List Requirement := [
           confirm := [{
             what := "起こりやすさ・影響・費用の 3 つに触れた理由があること。"
             how := "追加の調査や対策を決めた記録、または見送った記録を読む。" }] } },
-      { title := "止めるときにも、進めるときと同じだけの根拠を示す",
+      { title := "作業を止めるときにも、それに見合う根拠を示す",
         description := {
           scene := some {
             who := "作業の停止を提案する実装者"
@@ -271,7 +266,7 @@ def requirements : List Requirement := [
   { id := "C-2", category := "C 不確実性の取り扱い",
     title := "確かめていないことを、確かめたこととして示さない",
     purpose := "検証の結果は、確かめた範囲が正しく伝わって初めて役に立つため。",
-    conditions := [
+    decided := [
       { title := "確かでない情報を、確定した事実として書かない",
         description := {
           scene := some {
@@ -280,26 +275,12 @@ def requirements : List Requirement := [
             wants := "読む人に、確かめた範囲をそのまま伝える" }
           confirm := [{
             what := "推測・未実行・未確認がそう書かれ、実行した検査にはコマンドと結果があること。"
-            how := "報告の主張ごとに、実行の記録か出典をたどる。" }] } },
-      { title := "現在の対象との一致を確認できない保存結果を、現在の証明状況として数えない",
-        statements := [`Principles.present_state_needs_correspondence],
-        description := {
-          scene := some {
-            who := "保存した検証結果をカタログで見る人"
-            situation := "結果を保存した後に SQL が変わった"
-            wants := "古い結果を、今の実装の結果と取り違えない" }
-          limits := "一致は、保存結果に記録した識別情報を比べた範囲で言う。保存結果が本当に検証で作られたことは確かめない。" } },
-      { title := "検証が成立していないうちは、前提を「未使用」と報告しない",
-        statements := [`Principles.unused_only_when_established],
-        description := {
-          scene := some {
-            who := "検証の報告を見て、外部で確認する前提を選ぶ人"
-            situation := "まだ証明できていない命題が残っている"
-            wants := "これから必要になるかもしれない前提を、不要だと判断してしまうことを防ぐ" } } }] },
+            how := "報告の主張ごとに、実行の記録か出典をたどる。" }] } }],
+    theorems := [`Principles.present_state_needs_correspondence] },
   { id := "C-3", category := "C 不確実性の取り扱い",
     title := "許可された範囲を越えない",
     purpose := "取り返しのつかない操作や、人の承認が要る操作は、費用と効果を比べるだけでは進めてよいことにならないため。",
-    conditions := [
+    decided := [
       { title := "明確な禁止、重大な危険、法令や契約への具体的な抵触、承認が要る操作は、ほかの不確かさと分けて扱う",
         description := {
           scene := some {
@@ -307,21 +288,23 @@ def requirements : List Requirement := [
             situation := "次の作業が、公開や削除のように、後から取り消せない操作を含む"
             wants := "自分の判断で進めてよい作業かどうかを見分ける" }
           confirm := [{
-            what := "公開・削除・設定変更・外部への送信のそれぞれに、それを許した決定があること。"
-            how := "行った操作を挙げ、CLAUDE.md と docs/approvals.md の決定と照らし合わせる。" }] } },
+            what := "4 つのどれかに当たる作業を、費用と効果の比較だけで進めていないこと。進めたものには、それを許したオーナーの決定があること。"
+            how := "作業ごとに、禁じている規則、取り返しのつかない損害、抵触する条文、承認が要る操作（公開・削除・設定変更・外部への送信など）の有無を書き出す。当たるものは、CLAUDE.md と docs/approvals.md の決定と照らし合わせる。" }] } }],
+    added := [
       { title := "製品のコマンドに許すファイルへの書き込みは、利用者が指定した出力先へのものだけにする",
         statements := [`Principles.writes_stay_in_named_places],
         description := {
+          summary := "実装者が加えた条件で、オーナーの決定ではない。"
           scene := some {
             who := "既存のリポジトリで Flowtract を使う人"
             situation := "仕様・証明・SQL と同じ場所でコマンドを実行する"
-            wants := "指定していない場所のファイルが書き換わらない" }
+            wants := "どこへの書き込みが許されるかを知る" }
           outOfScope := "Flowtract 専用のビルド領域（.flowtract）への書き込み。"
-          trust := "何を許すかを決める定義についての保証。実際のプログラムが許可の範囲で動くことは、証明ではなく scripts/check_translate.py と scripts/check_verify.py で確かめる。" } }] },
+          limits := "許可を決める定義についての保証で、プログラムがその範囲で動くことは証明していない。docs は、出力先の下にディレクトリを作って書き、前に作ったカタログのファイルを消す。この定義は、どちらも扱っていない。" } }] },
   { id := "D-1", category := "D 情報の最小化",
     title := "画面には、その画面の目的に必要な情報だけを出す",
     purpose := "情報が多いほど、確かめるべき点が埋もれるため。画面の設計・実装・独立レビューのどれでも使う。",
-    conditions := [
+    decided := [
       { title := "表示するのは、その画面の目的にとって必要な理由を説明できる情報だけにする",
         description := {
           summary := "問うのは「なぜ隠すか」ではなく「なぜ出すか」である。「あっても困らない」は理由にならない。"
@@ -341,13 +324,6 @@ def requirements : List Requirement := [
           confirm := [{
             what := "2 か所に出る情報それぞれに、その場所で必要な操作か判断があること。"
             how := "独立レビューで、1 画面の中と、続けて見る画面の間の重複を挙げさせる。" }] } },
-      { title := "複数の手段の下にある要件を、目的ごとの件数で重ねて数えない",
-        statements := [`Principles.shared_requirement_is_counted_once],
-        description := {
-          scene := some {
-            who := "目的ツリーで証明の状況を見る人"
-            situation := "1 つの要件が 2 つの手段の下に出てくる"
-            wants := "実際の要件の数どおりの件数を見る" } } },
       { title := "結論を先に示し、根拠・詳細・技術情報は、必要になったときに開けるようにする",
         description := {
           scene := some {
@@ -383,11 +359,12 @@ def requirements : List Requirement := [
             wants := "注意書きが無くても誤解されない画面にする" }
           confirm := [{
             what := "残した注意書きごとに、画面の作りを変えても要る理由があること。"
-            how := "独立レビューで、代表画面の注意書きを挙げ、配置や言葉を変えれば要らなくなるものを指摘させる。" }] } }] },
+            how := "独立レビューで、代表画面の注意書きを挙げ、配置や言葉を変えれば要らなくなるものを指摘させる。" }] } }],
+    theorems := [`Principles.shared_requirement_is_counted_once] },
   { id := "D-2", category := "D 情報の最小化",
     title := "情報を減らしても、保証の範囲を誤解させない",
     purpose := "読みやすくなっても、何が確かめられていないかが見えなければ、検証の結果を信じすぎることになるため。",
-    conditions := [
+    decided := [
       { title := "省くと保証の範囲を誤解させる情報は、省かない",
         description := {
           scene := some {
@@ -396,19 +373,12 @@ def requirements : List Requirement := [
             wants := "減らしてよい項目と、残すべき項目を分ける" }
           confirm := [{
             what := "その項目が無い画面を見た人が、確かめられていないことまで保証されたと受け取らないこと。"
-            how := "独立レビューで、画面だけを見せて「何が保証されたか」を説明させ、検証の報告と比べる。" }] } },
-      { title := "要件体系に書いた条件は、形式命題の有無にかかわらず、どれもカタログの項目に残す",
-        statements := [`Principles.catalog_keeps_every_condition],
-        description := {
-          scene := some {
-            who := "要件をカタログで確かめるオーナー"
-            situation := "条件の 1 つに、まだ形式命題が無い"
-            wants := "その条件があることを、カタログでも見落とさない" }
-          trust := "カタログの元になるデータについての保証。画面に描かれることは scripts/check_viewer.py と画面の確認で見る。" } }] },
+            how := "独立レビューで、画面だけを見せて「何が保証されたか」を説明させ、検証の報告と比べる。" }] } }],
+    theorems := [`Principles.catalog_keeps_every_condition] },
   { id := "E-1", category := "E 記述と用語",
     title := "同じことは同じ言葉で、業務の読み手に分かるように書く",
     purpose := "言葉が場所ごとに違うと、同じことを指しているのかを読む人が推測することになるため。",
-    conditions := [
+    decided := [
       { title := "同じ概念には、要件・形式仕様の説明・コマンド・画面を通して、同じ用語を使う",
         description := {
           scene := some {
@@ -426,26 +396,29 @@ def requirements : List Requirement := [
             wants := "辞書や開発者の助けなしに、文の意味をつかむ" }
           confirm := [{
             what := "硬い漢語、直訳調の文、説明の無い専門用語が無いこと。読んだ人が、自分の言葉で言い直せること。"
-            how := "文脈を知らない独立レビューの担当者に、文の意味を説明させて、意図と比べる。" }] } },
+            how := "文脈を知らない独立レビューの担当者に、文の意味を説明させて、意図と比べる。" }] } }],
+    added := [
       { title := "要件体系の題名・目的・条件の文・説明を直しても、検証の終わり方を変えない",
         statements := [`Principles.rewording_does_not_change_outcome],
         description := {
+          summary := "実装者が加えた条件で、オーナーの決定ではない。"
           scene := some {
             who := "題名や説明を読みやすく直す仕様作成者"
             situation := "その要件の証明は、すでに検査を通っている"
-            wants := "検証への影響を心配せずに、いつでも文を直す" } } }] },
+            wants := "文を直すと検証の成否が変わるかを知る" }
+          limits := "検証をもう一度行ったときの終わり方についての保証。保存してある検証結果は、文を直した後、再検証が必要と示されることがある。" } }] },
   { id := "E-2", category := "E 記述と用語",
     title := "読みやすくしても、命題の意味と名前の区別を失わない",
     purpose := "違う命題が同じ文に見えると、レビューで誤りを見つけられなくなるため。",
-    conditions := [
-      { title := "違う命題に、同じ読み下しを正しいものとして示さない",
+    decided := [
+      { title := "読み下しで、違う命題を同じ文にしない",
         statements := [`Principles.same_reading_same_proposition],
         description := {
           scene := some {
             who := "命題を読み下しで確かめる人"
             situation := "「0 以上」と「0 より大きい」のように、意味の近い命題がある"
             wants := "文が同じなら命題も同じだと考えてよい" }
-          limits := "読み下しの検査を通った文についての保証で、比べるのは命題に書かれる部分である。Lean が補う引数と、証明は含まない。日本語が意味を正しく伝えるかどうかは、人が判断する。"
+          limits := "同じ文法と辞書で作り、検査を通った読み下しについての保証である。命題のどこかに書かれない証明が 1 つでもあれば、対象にならない。比べるのは命題に書かれる部分で、Lean が補う引数は含まない。日本語が意味を正しく伝えるかどうかは、人が判断する。"
           trust := "検査の中で Lean が返す答えが正しいこと。" } },
       { title := "題名や要約でも、命題の意味を区別する情報を省かない",
         description := {
@@ -456,27 +429,20 @@ def requirements : List Requirement := [
           confirm := [{
             what := "題名が、命題に無いことまで述べていないこと。範囲を狭める前提があれば、題名からそれが分かること。"
             how := "独立レビューで、題名と命題の読み下しを 1 件ずつ比べる。" }] } },
-      { title := "テーブルや列の実際の名前と、形式化のための内部の名前を区別して扱う",
+      { title := "テーブル名・列名などの業務で使う識別子と、形式化のための内部の名前を区別して扱う",
         description := {
           scene := some {
             who := "要件の文を SQL と見比べるデータ開発者"
             situation := "文の中に、SQL の列名と、Lean の定義の名前が出てくる"
             wants := "どれが自分の知っている列なのかを、すぐに見分ける" }
           confirm := [{
-            what := "テーブルと列は SQL にある名前のまま書かれ、内部の名前は人の言葉に置き換わっていること。"
-            how := "代表画面の読み下しを、対象の SQL と見比べる。" }] } },
-      { title := "条件の命題の読み下しに、言葉の付いていない内部の名前が残れば、必ず一覧に挙げる",
-        statements := [`Principles.internal_name_in_reading_is_listed],
-        description := {
-          scene := some {
-            who := "読み下しの語彙を整えている仕様作成者"
-            situation := "新しい定義に、まだ人の言葉を付けていない"
-            wants := "どの要件のどの条件で、どの名前が残っているかを知る" }
-          trust := "読み下しに残った名前を、カタログを作るプログラムが漏れなく渡すこと。" } }] },
+            what := "業務で使う識別子は実際の名前のまま書かれ、内部の名前は人の言葉に置き換わっていること。"
+            how := "代表画面の読み下しを、対象の SQL と見比べる。" }] } }],
+    theorems := [`Principles.internal_name_in_reading_is_listed] },
   { id := "F-1", category := "F 性能と制限",
     title := "性能は作りの改善で高め、使える範囲を狭めて補わない",
     purpose := "遅いかもしれないという心配で機能を削ると、確かめられたはずの要件が確かめられなくなるため。",
-    conditions := [
+    decided := [
       { title := "測っていない性能の心配だけを理由に、機能の範囲を制限しない",
         description := {
           scene := some {
@@ -495,20 +461,29 @@ def requirements : List Requirement := [
           confirm := [{
             what := "性能の改善として報告された変更で、受け付ける入力や示す内容が減っていないこと。"
             how := "変更の前後で、対応範囲の一覧とカタログの件数を比べる。" }] } },
-      { title := "安全や資源の枯渇を防ぐための制限は、目的と根拠を書いたうえで設ける",
+      { title := "安全や資源の枯渇を防ぐための合理的な制限は、設けてよい",
         description := {
           scene := some {
             who := "終わらない処理から利用者の環境を守りたい実装者"
             situation := "時間やメモリの上限を決めようとしている"
-            wants := "後から見直せる形で上限を設ける" }
+            wants := "設けてよい上限かどうかを見分ける" }
           confirm := [{
-            what := "上限ごとに、何を防ぐためのものかと、その値にした根拠が書かれていること。"
-            how := "上限の定義の説明と、利用者向けの文書を読む。" }] } }] },
+            what := "防ごうとする事態を具体的に言え、通常の大きさの入力を妨げないこと。"
+            how := "上限の値を、実際の入力で測った時間やメモリと比べる。" }] } },
+      { title := "制限を設けるときは、どの制限にも、目的と根拠を書く",
+        description := {
+          scene := some {
+            who := "既存の上限を見直している実装者"
+            situation := "なぜその値なのかが分からず、変えてよいかを決められない"
+            wants := "設けた理由を読んで、今も要るかどうかを判断する" }
+          confirm := [{
+            what := "制限ごとに、何のためのものかと、その範囲や値にした根拠が書かれていること。"
+            how := "制限の定義の説明と、利用者向けの文書を読む。" }] } }] },
   { id := "G-1", category := "G 自律的な開発と検査",
     title := "決められることは実装者が決め、オーナーには新しい判断だけを求める",
     purpose := "同じことを何度も尋ねると、オーナーの負担になり、開発も止まるため。",
-    conditions := [
-      { title := "今ある判断原則から 1 通りに決まることは、実装者が決める",
+    decided := [
+      { title := "今ある判断原則から 1 通りに決まることは、原則として実装者が決める",
         description := {
           scene := some {
             who := "作業中に設計の選択に出会った実装者"
@@ -533,7 +508,7 @@ def requirements : List Requirement := [
             situation := "2 つの原則が違う答えを示す、または、既存の保証を弱めないと進めない"
             wants := "自分で決めてはならないことを見分ける" }
           confirm := [{
-            what := "弱まった保証、新しい前提、新しい信頼境界、製品の方針の変更のどれもが、オーナーの決定に基づいていること。"
+            what := "失われる保証、新しい前提、新しい信頼境界、製品の方針の変更のどれもが、オーナーの決定に基づいていること。"
             how := "カタログの差分と変更の報告から該当する変更を挙げ、決定の記録を確かめる。" }] } },
       { title := "判断事項は、原則から決めたこと・新しい原則の候補・案件に固有の判断の 3 つに分けて報告する",
         description := {
@@ -548,7 +523,7 @@ def requirements : List Requirement := [
   { id := "G-2", category := "G 自律的な開発と検査",
     title := "検査を待つだけの時間を減らし、動かしたものを片付ける",
     purpose := "長い検査や止まった処理に時間を取られず、次の作業と利用者の環境に影響を残さないため。",
-    conditions := [
+    decided := [
       { title := "CI や長い検査の間は、結果に依存しない作業を進める",
         description := {
           scene := some {
@@ -556,7 +531,7 @@ def requirements : List Requirement := [
             situation := "結果が出るまで 1 時間ほどかかる"
             wants := "待ち時間を、文書やレビューへの対応など別の作業に使う" }
           confirm := [{
-            what := "並行して進められる作業があったのに、待つだけになっていないこと。結果が出る前に、その検査を「通った」と扱っていないこと。"
+            what := "並行して進められる作業があったのに、待つだけになっていないこと。"
             how := "作業の記録で、長い検査の開始から終了までの間に何をしたかを見る。" }] } },
       { title := "人が操作しない処理を、入力待ちのまま止めない",
         description := {
@@ -576,14 +551,6 @@ def requirements : List Requirement := [
           confirm := [{
             what := "動かした処理ごとに、進み具合の分かる出力と、打ち切る時間が決まっていること。"
             how := "起動したコマンドと、CI のジョブの時間の上限を見る。" }] } },
-      { title := "製品のコマンドのうち、外部のプログラムを起動しうるものは、どれも時間とメモリの上限を指定できるようにする",
-        statements := [`Principles.programs_run_under_limits],
-        description := {
-          scene := some {
-            who := "CI で flowtract verify を動かす人"
-            situation := "証明の検査が終わらなくなることがある"
-            wants := "決めた時間で打ち切らせる" }
-          trust := "オプションを受け付けることまでの保証。上限で実際に止まることはプログラムと OS の働きで、メモリの上限は macOS では効かない。" } },
       { title := "作業を終えるときは、動かしたサーバーや処理が残っていないかを確かめて片付ける",
         description := {
           summary := "サブエージェントが始めたものも含める。"
@@ -593,7 +560,88 @@ def requirements : List Requirement := [
             wants := "利用者の計算機に、不要な処理を残さない" }
           confirm := [{
             what := "自分とサブエージェントが始めた処理が、1 つも動いていないこと。"
-            how := "起動時に控えたプロセス番号と、動いている処理の一覧を照らし合わせ、自分が始めたものだけを止める。" }] } }] }
+            how := "起動時に控えたプロセス番号と、動いている処理の一覧を照らし合わせ、自分が始めたものだけを止める。" }] } }] },
+  { id := "G-3", category := "G 自律的な開発と検査",
+    title := "開発に使う計算機の資源を、使い切る前に管理する",
+    purpose := "容量やメモリが尽きると、その計算機で行うほかの作業まで止まり、データを失うおそれもあるため。",
+    decided := [
+      { title := "開発作業の進め方を決めるときは、CPU・メモリ・ストレージの使用量を考えに入れる",
+        description := {
+          scene := some {
+            who := "複数の検査を同時に動かそうとしている実装者"
+            situation := "どの検査も、作業用コピーと大きなビルド結果を作る"
+            wants := "資源が足りる範囲で、同時に動かす数を決める" }
+          confirm := [{
+            what := "大きく資源を使う作業の前に、使う量の見積もりと、残っている量を比べていること。"
+            how := "作業の計画か記録で、見積もりと残量を探す。" }] } },
+      { title := "長い作業や資源を多く使う作業の間は、残りの資源を見張る",
+        description := {
+          scene := some {
+            who := "何時間もかかる検査を動かしている AI"
+            situation := "始めたときは十分な空き容量があった"
+            wants := "容量が尽きる前に、減り方に気付く" }
+          confirm := [{
+            what := "始めるとき・途中・終わりの残量が分かり、どこまで減ったら対処するかが決まっていること。"
+            how := "作業の記録で、空き容量とメモリを確かめた時刻と値を見る。" }] } },
+      { title := "要らなくなった一時ファイルと作業用コピーは、作業全体の終わりを待たずに片付ける",
+        description := {
+          scene := some {
+            who := "作業を分担して進めている AI"
+            situation := "1 つの分担が終わり、その作業用コピーはもう使わない"
+            wants := "次の作業のために、すぐに容量を空ける" }
+          confirm := [{
+            what := "終わった分担の一時ファイルと作業用コピーが残っていないこと。消したのが自分の作ったもので、使用中でないこと。"
+            how := "分担が終わるたびに、自分が作った場所の一覧と、残っているファイルを照らし合わせる。" }] } },
+      { title := "異常な終わり方を確かめる検査が残すファイルも、管理の対象にする",
+        description := {
+          scene := some {
+            who := "検証の途中で処理が異常終了する場合を、WSL2 で確かめている実装者"
+            situation := "検査は期待どおりに終わったが、異常終了のたびに数 GB のクラッシュダンプが書かれ、システムのディスクがほぼ埋まった"
+            wants := "検査の合否に現れない、残ったファイルに気付いて片付ける" }
+          confirm := [{
+            what := "異常終了を起こす検査ごとに、何がどこに残るかが分かり、残さない設定か、消す手順があること。"
+            how := "検査の前後で、クラッシュダンプと一時ファイルの置き場所の大きさを比べる。" }] } }] },
+  { id := "G-4", category := "G 自律的な開発と検査",
+    title := "問題が起きても、安全に続けられる作業は続ける",
+    purpose := "一部の問題で全体を止めると、影響の無い作業まで遅れ、危険を見ずに続けると被害が広がるため。",
+    decided := [
+      { title := "問題が起きたら、影響の範囲を調べ、安全に続けられる作業は続ける",
+        description := {
+          summary := "問題が起きたことだけを理由に、作業全体を止めない。"
+          scene := some {
+            who := "複数の作業を並行して進めている AI"
+            situation := "検査の 1 つが、ディスクの空き容量を急に減らしている"
+            wants := "その影響を受けない作業を見分けて、続ける" }
+          confirm := [{
+            what := "止めた作業と続けた作業が分かれ、それぞれに影響の有無の説明があること。"
+            how := "問題の記録で、影響の範囲と、作業ごとの扱いを読む。" }] } },
+      { title := "原因の調査・暫定の対処・恒久の対処・通常の作業は、できる限り並行して進める",
+        description := {
+          scene := some {
+            who := "問題への対応を割り振っている実装者"
+            situation := "原因が分かるまでに時間がかかりそうである"
+            wants := "原因が分かるのを待たずに、当面の対処とほかの作業を進める" }
+          confirm := [{
+            what := "順番に行った作業には、前の作業の結果が要る理由があること。"
+            how := "問題の記録で、4 つの作業の始まりと終わりを並べて見る。" }] } },
+      { title := "作業を止める必要があるときは、止める範囲を必要最小限にする",
+        description := {
+          scene := some {
+            who := "ディスクの残りが少ないと知らされた実装者"
+            situation := "容量を大きく使う検査と、文書の修正が同時に進んでいる"
+            wants := "止めなければならない作業だけを止める" }
+          confirm := [{
+            what := "止めた作業のどれにも、続けると問題が大きくなる理由があり、再開する条件が決まっていること。"
+            how := "止めた作業を挙げ、理由と再開の条件を 1 つずつ読む。" }] } },
+      { title := "データの消失や環境の破損などの具体的な危険があるときは、作業の継続よりも安全の確保を優先する",
+        description := {
+          scene := some {
+            who := "自律的に作業している AI"
+            situation := "このまま続けると、保存していない成果が失われるか、計算機が使えなくなるおそれがある"
+            wants := "先に何をすべきかを、迷わずに決める" }
+          confirm := [{
+            what := "具体的な危険が分かった後、被害を防ぐ対処より先に、危険を増やす作業を行っていないこと。"
+            how := "問題の記録で、危険が分かった時刻と、その後の操作の順序を見る。" }] } }] }
 ]
 
 end Principles

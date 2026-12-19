@@ -137,9 +137,8 @@ jobs:
           lake build flowtract-verify
 
       # a project of its own beside the product: its propositions are proved by theorems of formal/
-      - name: Build the development principles
-        working-directory: principles
-        run: lake build
+      - name: Build and audit the development principles
+        run: bash principles/scripts/verify.sh
 
       - name: Build the sample projects
         run: |
