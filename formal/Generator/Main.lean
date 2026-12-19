@@ -98,15 +98,13 @@ Two cases are classified 5 although the project has a part in them:
 * The modules `Init` and `Std` of the distribution are loaded through the same search path
   as the project's library directory, so a library directory that itself contains modules
   of these names could make that step fail.
-* The Lean toolchain is located by asking the `lean` command for its prefix (unless
-  `LEAN_SYSROOT` is set). The caller starts this program in the project directory, so
-  that the toolchain the project names is the one used. If the toolchain the project
-  names is not installed (for example a `lean-toolchain` file with a version that is not
-  there), locating the toolchain fails and the code is 5, like for a missing Lean
-  installation. This is the decided behaviour: a toolchain that is not installed is a
-  matter of the execution environment, whichever file names it. (That this path gives 5
-  is stated from reading the code; it was not exercised by a run, which would have made
-  the toolchain manager try to download the named version.)
+* The Lean toolchain is the one `LEAN_SYSROOT` names. `flowtract` sets it to the toolchain
+  it runs this program with, which is the one this program was built with, whatever
+  toolchain the project names: a project compiled with another version is refused (3), its
+  compiled modules have another header. Started by hand without the variable, this
+  program asks the `lean` command for its prefix; if that fails, for example because the
+  toolchain a `lean-toolchain` file names is not installed, the code is 5: a toolchain
+  that is not installed is a matter of the execution environment.
 
 Any other way the process ends (a crash, a signal) is not an exit code of this program;
 the caller treats it as a failure of the generator.

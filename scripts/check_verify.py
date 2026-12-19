@@ -135,7 +135,8 @@ and a Lean project to the printed report, delivers those decisions:
   REQUIRED, without any stated assumption, and the report names the column among what has to be confirmed
   outside; with the column NULLABLE the same proof file does not build (3), and a theorem about a copy of the
   model in which the column is REQUIRED, given through a second goals module, is not accepted (1);
-* without the Lean toolchain on PATH the run ends with 5;
+* without the Lean toolchain on PATH the run ends with 5, and so does every command when it is not installed at all
+  (nothing is downloaded: there is no `lake` either), with a message that names the command that installs it;
 * `instruct` writes again, byte for byte, the generated modules that are committed in the fixture
   (`Shop/Goals.lean`, `Shop/PipelineTest/Goals.lean`), its outputs say that nothing was verified; the
   three files it writes are replaced by the next run while nobody changed them (the module also by another
@@ -2502,6 +2503,20 @@ def check_without_toolchain(r, made):
         if form == "json":
             check_end_document(p.stdout, p.returncode, "without the toolchain (json)")
     print("  exit 5 in both forms")
+    # not installed: an elan without toolchains
+    env["ELAN_HOME"] = str(made.tmp / "elan-without-toolchains")
+    Path(env["ELAN_HOME"]).mkdir()
+    pipeline = r.pipeline("dataform", project)
+    for op, args in (("verify", [*pipeline, "--format", "json"]), ("check", ["--artifact", "requirement", "--project", project, "--format", "json"]),
+                     ("instruct", ["--task", "prove", *pipeline, "--format", "json"])):
+        p = subprocess.run(r.command(op, args), capture_output=True, env=env)
+        r.runs += 1
+        r.outputs.append(([str(a) for a in args], p.stdout + p.stderr))
+        said = text(p.stdout)
+        check(p.returncode == 5 and "elan toolchain install leanprover/lean4:" in said and "is not installed" in said,
+              f"{op} without an installed toolchain: ends with 5 and names the command that installs it (it ended with {p.returncode}: {said[:300]} {text(p.stderr)[:300]})")
+        check_end_document(p.stdout, p.returncode, f"{op} without an installed toolchain")
+    print("  not installed: verify, check and instruct end with 5 and name the command that installs it")
 
 
 def check_established(r, made, answers, tmp):
