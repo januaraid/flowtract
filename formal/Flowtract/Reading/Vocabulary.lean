@@ -171,7 +171,7 @@ macro "reading_word " n:ident bs:bracketedBinder* " : " s:str " := " v:term : co
 open Lean in
 /-- `reading_word` for a term one of whose parameters is a written number and the others are not:
 `reading_word_number name (a b : Nat) : "{b}は{a}以上である" number a := a ≤ b`. -/
-macro "reading_word_number " n:ident bs:bracketedBinder* " : " s:str " number " i:ident " := " v:term : command => do
+macro "reading_word_number " n:ident bs:bracketedBinder* " : " s:str &" number " i:ident " := " v:term : command => do
   let c := i.getId.eraseMacroScopes.toString
   if !(explicitNames bs).contains c then Macro.throwErrorAt i "this is no explicit parameter"
   declare n bs s v false false none (literal := c)
