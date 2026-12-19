@@ -161,6 +161,8 @@ structure Entry where
 def Entry.all (e : Entry) : List Lean.Name :=
   e.guarantees.flatMap (·.statements) ++ e.theorems
 
+-- (the list is one literal, and its elaboration recurses with its length)
+set_option maxRecDepth 64000 in
 def requirements : List Entry := [
   { id := "REQ-01",
     title := "外部の AI と人が、要件を Lean の命題として作成・変更するための材料を受け取り、下書きを機械的に検査できる",
@@ -915,7 +917,7 @@ def requirements : List Entry := [
             .list [
               "1 回の実行の中で、シェルが、どの段の呼び出しにも同じ答えを渡すこと。",
               "答えが、その依頼に対する解析器の答えであること（識別子だけで対応づける）。"]]
-          trust := "枠組みと BigQuery が、文をこの順に実行し、導出したとおりの列を持つテーブルを作り、失敗しないビューを読む問い合わせを「ビューの問い合わせに続けて読む側の問い合わせ」として評価することは、信頼境界である（この命題は述べない）。" }, statements := [``Flowtract.Translate.step_sound, ``Flowtract.Translate.step_translated] },
+          trust := "枠組みと BigQuery が、文をこの順に実行し、導出したとおりの列を持つテーブルを作り、失敗しないビューを読む問い合わせを「ビューの問い合わせに続けて読む側の問い合わせ」として評価することは、信頼境界である（この命題は述べない）。" }, statements := [``Flowtract.Translate.step_sound, ``Flowtract.Translate.step_translated, ``Flowtract.Translate.step_closure_exact, ``Flowtract.Translate.step_request_of_compiled_sql] },
       { title := "変換の結果を出さずに終わった実行は、出力ファイルを書かない",
         description := {
           summary := "出力ファイルを書くのは、終了コード 0 で終わる実行だけである。"
@@ -930,7 +932,7 @@ def requirements : List Entry := [
       { title := "変換の結果を出すのは、成果物の読み取り（read）が対象を受け付け、閉包のどのノードの SQL が読むテーブルも宣言された依存と合うときだけである",
         description := {
           summary := "読み取りが断る成果物と、SQL と宣言が食い違う成果物からは、変換の結果を出さない。"
-          trust := "SQL が読むテーブルの名前を、解析器がもれなく挙げること。" }, statements := [``Flowtract.Translate.step_reading_checked] },
+          trust := "SQL が読むテーブルの名前を、解析器がもれなく挙げること。" }, statements := [``Flowtract.Translate.step_reading_delivered, ``Flowtract.Translate.step_reads_declared, ``Flowtract.Translate.step_closure_exact] },
       { title := "変換の結果を出すのは、全体が型付けでき、対象が対応している形で、各ノードの文が解析器の答えをそのまま読んだものであるときだけである",
         description := {
           summary := "意味が保たれることの定理の前提を 1 つでも満たさない変換は、結果として出さない。"
