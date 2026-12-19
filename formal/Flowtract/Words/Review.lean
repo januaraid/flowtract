@@ -719,10 +719,10 @@ reading_phrase diffMk (ta tr am : List String) (ts : List Catalog.TargetDiff) (g
 
 reading_phrase modelNamesWords (t : Schema.Table) : "{t}の値を扱う列の名前の一覧"
   note "値の意味を扱う列（いまは INT64 と BOOL）だけを、行の値の順に並べたもの。" := Reading.modelNames t
-reading_phrase posOfIs (ns : List String) (n : String) (i : Nat) : "列名の一覧{ns}で、{n}は位置{i}だけを表す" := Reading.posOf? ns n = some i
-reading_phrase nameAtIs (ns : List String) (i : Nat) (n : String) : "列名の一覧{ns}で、位置{i}は{n}という名前で示される" := Reading.nameAt? ns i = some n
-reading_phrase columnsForIs (ds : List Schema.Table) (t : String) (ns : List String) : "宣言の一覧{ds}から、テーブル{t}の列名は{ns}と 1 つに決まる" := Reading.columnsFor? ds t = some ns
-reading_phrase partKindTechnical (f : String) : "項目{f}は技術的な定義として扱われる" := (Reading.partKind f).technical = true
+reading_phrase posOfIs (ns : List String) (n : String) (i : Nat) : "{ns}で、{n}は位置{i}だけを表す" := Reading.posOf? ns n = some i
+reading_phrase nameAtIs (ns : List String) (i : Nat) (n : String) : "{ns}で、位置{i}は{n}という名前で示される" := Reading.nameAt? ns i = some n
+reading_phrase columnsForIs (ds : List Schema.Table) (t : String) (ns : List String) : "{ds}から、{t}の表の列名は{ns}と 1 つに決まる" := Reading.columnsFor? ds t = some ns
+reading_phrase partKindTechnical (f : String) : "{f}は、技術的な定義として扱われる項目である" := (Reading.partKind f).technical = true
 reading_noun qualityInput : "品質検査の入力" := Reading.Quality.Input
 reading_noun qualityPlace : "レビューでの場所" := Reading.Quality.Place
 reading_phrase qualityFindings (x : Reading.Quality.Input) : "{x}に対する所見の一覧" := Reading.Quality.findings x
