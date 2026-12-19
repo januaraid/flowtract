@@ -8,6 +8,7 @@ import Flowtract.Words.Names
 import Flowtract.Words.Review
 import Flowtract.Words.ReviewNames
 import Flowtract.Words.Status
+import Flowtract.Words.Quality
 import Flowtract.Words.Examples
 import Flowtract.Describe
 import Flowtract.Describe.Ja
@@ -53,6 +54,7 @@ import Flowtract.Adapter.Policy
 import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.Read
+import Flowtract.Adapter.DbtMacros
 import Flowtract.Effects
 import Flowtract.Proto.Wire
 import Flowtract.Proto.Descriptor
@@ -71,6 +73,7 @@ import Flowtract.Resolved.Rule
 import Flowtract.Resolved.Read
 import Flowtract.Translate.Model
 import Flowtract.Translate
+import Flowtract.Translate.Checked
 import Flowtract.Translate.Sound
 import Flowtract.Reach
 import Flowtract.Assist

@@ -420,27 +420,25 @@ error, nothing on the standard output and no file.
 
 意味: 資源の上限で止めた実行の終わり。終了コード 5、標準エラーに 1 行、標準出力には何も出さず、
 ファイルも書かない。何も変換されておらず、要件が成り立たないことも意味しない。 -/
-def interruptedFinal (limits : Cli.Limits) (k : Cli.LimitKind) : Final :=
+def interruptedFinal (limits : Cli.Limits) (k : Cli.LimitKind)
+    (seen : Cli.LimitSeen := .stopped) : Final :=
   ⟨Cli.exitCode (.interrupted k), "",
-    (match k with
-      | .time =>
-        "interrupted: the time limit of " ++ toString limits.timeSeconds ++
-          " seconds (--time-limit) was exceeded"
-      | .memory =>
-        "interrupted: the memory limit of " ++ toString limits.memoryMegabytes ++
-          " megabytes (--memory-limit) was exceeded") ++
-      "; the run was stopped, nothing was translated and no file was written. This is a technical interruption, not a result about the SQL.\n",
+    Cli.limitText limits k seen ++
+      "; nothing was translated and no file was written. This is a technical interruption, not a result about the SQL.\n",
     none⟩
 
 /-- What the shell is told before it starts anything, when the command line alone does not
-end the run: the limits of the run and the end to print when one of them stops it.
+end the run: the limits of the run, the end to print when one of them stops it, and the end
+to print when a build failed and a program of it had reached the memory limit.
 
 意味: コマンドラインだけでは実行が終わらないときに、シェルが何かを始める前に受け取るもの。実行の
-資源の上限と、それぞれの上限で止めたときの実行の終わり。 -/
+資源の上限、それぞれの上限で止めたときの実行の終わり、ビルドが失敗し、その中のプログラムがメモリの
+上限に達していたときの実行の終わり。 -/
 structure Proceed where
   limits : Cli.Limits
   onTime : Final
   onMemory : Final
+  onBuildMemory : Final
   deriving DecidableEq, Repr
 
 /-- The end of a run that the command line alone decides, if it decides one. The shell may
@@ -463,16 +461,17 @@ def proceed? (options : List (String × String)) : Except StepOutput Proceed :=
   match invocation options with
   | .error o => .error o.output
   | .ok inv =>
-    .ok ⟨inv.limits, interruptedFinal inv.limits .time, interruptedFinal inv.limits .memory⟩
+    .ok ⟨inv.limits, interruptedFinal inv.limits .time, interruptedFinal inv.limits .memory,
+      interruptedFinal inv.limits .memory .buildFailed⟩
 
 /-- 題名: 上限で止めた変換の実行は、終了コード 5 で終わり、出力ファイルを書かず標準出力に何も出さない
 
 A run that a limit stops ends with exit code 5 and names no file to write.
 
 意味: 上限で止めた実行は、終了コード 5 で終わり、書くファイルを持たない。 -/
-theorem interruptedFinal_exit (limits : Cli.Limits) (k : Cli.LimitKind) :
-    (interruptedFinal limits k).exit = 5 ∧ (interruptedFinal limits k).file = none ∧
-      (interruptedFinal limits k).stdout = "" := by
+theorem interruptedFinal_exit (limits : Cli.Limits) (k : Cli.LimitKind) (seen : Cli.LimitSeen) :
+    (interruptedFinal limits k seen).exit = 5 ∧ (interruptedFinal limits k seen).file = none ∧
+      (interruptedFinal limits k seen).stdout = "" := by
   cases k <;> exact ⟨rfl, rfl, rfl⟩
 
 /-- 意味: `translate` の呼び出しから、同じ成果物を読む `read` の呼び出しに渡すオプション。`read` が

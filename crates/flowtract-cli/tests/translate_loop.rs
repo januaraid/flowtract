@@ -48,7 +48,7 @@ fn need(left: usize, requests: &[(&str, &str, &str)]) -> String {
 /// The answer `proceed` with the limits of the run and the ends of a stopped run.
 fn proceed(seconds: u64, megabytes: u64) -> String {
     format!(
-        "{{\"schema\":\"flowtract-translate-step/1\",\"kind\":\"proceed\",\"limits\":{{\"timeSeconds\":{},\"memoryMegabytes\":{}}},\"interrupted\":{{\"time\":{{\"exit\":5,\"stdout\":\"\",\"stderr\":\"stopped by the time limit\\n\"}},\"memory\":{{\"exit\":5,\"stdout\":\"\",\"stderr\":\"stopped by the memory limit\\n\"}}}}}}\n",
+        "{{\"schema\":\"flowtract-translate-step/1\",\"kind\":\"proceed\",\"limits\":{{\"timeSeconds\":{},\"memoryMegabytes\":{}}},\"interrupted\":{{\"time\":{{\"exit\":5,\"stdout\":\"\",\"stderr\":\"stopped by the time limit\\n\"}},\"memory\":{{\"exit\":5,\"stdout\":\"\",\"stderr\":\"stopped by the memory limit\\n\"}},\"buildMemory\":{{\"exit\":5,\"stdout\":\"\",\"stderr\":\"a build reached the memory limit\\n\"}}}}}}\n",
         seconds, megabytes
     )
 }
@@ -122,6 +122,30 @@ fn seen(doc: &Value) -> String {
 
 fn stand_in(mode: &str) -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--write-effects") {
+        // the judgement of the writes: a stand-in for `Effects.writeEffect` that knows no generated file
+        let mut text = String::new();
+        std::io::stdin().read_to_string(&mut text).unwrap();
+        let doc = parse(&text).expect("the document is JSON");
+        let overwrite = matches!(doc.get("overwrite"), Some(Value::Bool(true)));
+        let effects: Vec<String> = doc
+            .get("files")
+            .unwrap()
+            .arr()
+            .iter()
+            .map(|f| {
+                let effect = match (f.get("existing"), f.get("input")) {
+                    (Some(Value::Null), _) => "create",
+                    (_, Some(Value::Bool(false))) if overwrite => "replace",
+                    _ => "none",
+                };
+                format!("{{\"name\":\"{}\",\"effect\":\"{}\"}}", s(f, "name"), effect)
+            })
+            .collect();
+        print!("{{\"effects\":[{}]}}", effects.join(","));
+        std::io::stdout().flush().unwrap();
+        return 0;
+    }
     if args.iter().any(|a| a == "--schemas") {
         // flowtract-model --root <module>... --lib <dir> --schemas <Constant>
         if mode == "slow-model" {
@@ -420,9 +444,10 @@ fn checks() {
     let clock = std::time::Instant::now();
     let hungry = case.run("hungry", &[]);
     if cfg!(any(windows, target_os = "linux")) {
-        // killed by this program at the limit, and the end is the one the translator stated for the memory limit
+        // the end is one the translator stated for the memory limit: killed by this program at the limit, or
+        // (Windows) the compiler of the small project reached these 256 megabytes first and its build failed
         match hungry {
-            Outcome::Final { code: 5, stdout: Some(o), stderr } if o.is_empty() && stderr == "stopped by the memory limit\n" => {}
+            Outcome::Final { code: 5, stdout: Some(o), stderr } if o.is_empty() && (stderr == "stopped by the memory limit\n" || (cfg!(windows) && stderr == "a build reached the memory limit\n")) => {}
             other => panic!("hungry: {:?}", other),
         }
         println!("ok: a started program is stopped at the memory limit ({:?})", clock.elapsed());

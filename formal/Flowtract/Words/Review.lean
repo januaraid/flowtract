@@ -182,6 +182,11 @@ reading_phrase limitsMemory (l : Cli.Limits) : "{l}のメモリの上限（メ�
 reading_noun defaultLimitsWord : "既定の資源の上限" note "呼び出しが上限を指定しないときに使う値。暫定の値で、実際のパイプラインで計測したあとに調整する。" := Cli.defaultLimits
 reading_phrase parseLimitWords (s : String) : "{s}を上限の値として読んだ数"
   note "正の十進の整数だけを読む。0 や数でない文字列は「値なし」。" := Cli.parseLimit s
+reading_noun buildEndWord : "ビルドの終わり方" note "ビルドツールの終了ステータスと、達したと特定できた資源の上限。" := Cli.BuildEnd
+reading_phrase buildEndStatus (b : Cli.BuildEnd) : "{b}のうち、ビルドツールの終了ステータス" note "自分で終わらなかったときは値なし。" := b.status
+reading_phrase buildEndReached (b : Cli.BuildEnd) : "{b}のうち、達したと特定できた資源の上限" note "特定できなければ値なし。特定できることは OS によって違う。" := b.reached
+reading_phrase buildOutcomeWords (b : Cli.BuildEnd) (d : String) : "{b}から決まる、実行の終わり方（詳しい内容は{d}、ビルドが成功なら値なし）" := Cli.buildOutcome b d
+reading_noun limitSeenWord : "上限に達したことについて分かっていること" note "シェルが止めたのか、失敗したビルドの中のプログラムが達していたのか。" := Cli.LimitSeen
 reading_noun limitKind : "時間かメモリかの別" note "資源の上限の種類（時間かメモリか）。" := Cli.LimitKind
 reading_noun cliOption : "コマンドラインのオプション" := Cli.Opt
 reading_phrase optName (o : Cli.Opt) : "{o}のオプション名" := o.name
@@ -303,7 +308,7 @@ reading_phrase combinationOutcomeWords (v : Cli.Invocation) (f : Cli.Framework) 
   note "食い違いか対応範囲外なら、その結果。問題が無ければ「値なし」で、処理に進む。" := Cli.combinationOutcome v f c
 reading_phrase parseFrameworkWords (s : String) : "{s}を枠組みの名前として読んだもの" := Cli.parseFramework s
 reading_noun operationVerify : "要件検証の操作（verify）" := Cli.Operation.verify
-reading_noun markingsWord : "生成したファイルの種類の一覧" note "Lean のモジュール、JSON の文書、Markdown の文書。" := Effects.markings
+reading_noun markingsWord : "生成したファイルの種類の一覧" note "Lean のモジュール、JSON の文書、Markdown の文書、普通のテキスト。" := Effects.markings
 reading_phrase generatedAsWords (m : Effects.Marking) (h : String → String) (b : String) : "{m}の印の行（{h}による本体{b}のハッシュ値）に本体を続けた内容" := Effects.generatedAs m h b
 reading_phrase refutationsWords (c : Checkers) (r : Flowtract.Request) : "{c}で調べた、{r}について表示する反例の一覧"
   note "異常のある命題のものは載せない。" := Review.refutations c r
@@ -419,6 +424,7 @@ reading_noun taskProve : "証明の作業" := Cli.Task.prove
 reading_noun taskRepair : "成果物の修正の作業" := Cli.Task.repair
 reading_noun operationDescribe : "操作 describe" note "コマンドライン自身を説明する。" := Cli.Operation.describe
 reading_noun operationInstruct : "操作 instruct" note "作業パッケージを渡す。" := Cli.Operation.instruct
+reading_noun operationDocs : "カタログを作る操作（docs）" := Cli.Operation.docs
 reading_noun operationCheck : "操作 check" note "検証を判定せずに成果物を検査する。" := Cli.Operation.check
 reading_noun operationRead : "操作 read" note "コンパイル済み成果物を読み取り、読み取った内容を報告する。SQL は解析せず、何も検証しない。" := Cli.Operation.read
 reading_noun operationTranslate : "操作 translate" note "対象と依存閉包のコンパイル済み SQL を形式モデルに変換する。検証ではない。" := Cli.Operation.translate
@@ -451,8 +457,18 @@ reading_phrase descriptionOperations (d : Cli.Description) : "{d}の操作の説
 reading_phrase effectWriteArea (p n : String) : "プロジェクト{p}のビルド領域に Flowtract のファイル{n}を書くこと"
   note "ファイルはロックのファイルだけ。" := Effects.Effect.writeArea p n
 reading_phrase effectClearArea (p : String) : "プロジェクト{p}のビルド領域のビルドのディレクトリを作り直すこと" := Effects.Effect.clearArea p
-reading_phrase effectFillArea (p : String) : "プロジェクト{p}のビルド領域の、この実行のディレクトリにソースの写しを置くこと"
-  note "プロジェクトと、ローカルパスで挙げたパッケージのファイル（.lake、.flowtract、.git を除く）。リンクはたどらない。" := Effects.Effect.fillArea p
+reading_phrase effectFillArea (p : String) (ps : List String) : "プロジェクト{p}とローカルパスのパッケージ{ps}のソースの写しを、そのプロジェクトのビルド領域の、この実行のディレクトリに置くこと"
+  note "プロジェクトと、ローカルパスで挙げたパッケージのファイル（.lake、.flowtract、.git を除く）。リンクはたどらない。" := Effects.Effect.fillArea p ps
+reading_phrase effectReadOutput (d n : String) : "出力先{d}に既にあるファイル{n}を読むこと" := Effects.Effect.readOutput d n
+reading_phrase effectRemoveRecorded (d n : String) : "出力先{d}にある、以前のカタログのファイル{n}を削除すること" := Effects.Effect.removeRecorded d n
+reading_noun effectClassRemoval : "以前のカタログのファイルの削除という分類" := Effects.EffectClass.outputRemoval
+reading_phrase effectReadsFrom (e : Effects.Effect) : "{e}が中のファイルを読むディレクトリの一覧" := e.readsFrom
+reading_phrase effectRemoves (e : Effects.Effect) : "{e}は、何かを削除する働きかけである" := e.removes = true
+reading_phrase writesCatalogWords (o : Cli.Operation) : "{o}はカタログを書く操作である" := Effects.writesCatalog o = true
+reading_phrase nameOkWords (o : Cli.Operation) (n : String) : "{o}が出力先に書いてよいファイルの名前は{n}を含む"
+  note "素直な名前。docs では、部分がすべて素直な名前の相対パスも。" := Effects.nameOk o n = true
+reading_phrase safePathWords (n : String) : "{n}は、部分がすべて単純な名前の相対パスである" note "区切りは /。親のディレクトリ（..）を含まない。" := Effects.safePath n = true
+reading_phrase recordedFilesWords (h : String → String) (c : String) : "記録{c}から読む、以前のカタログのファイルの名前の一覧（ハッシュ：{h}、Flowtract が書いたままの記録でなければ値なし）" := Effects.recordedFiles h c
 reading_phrase effectNetwork (h : String) : "相手{h}との通信" := Effects.Effect.network h
 reading_noun effectClassWrite : "ビルド領域への働きかけという分類" := Effects.EffectClass.buildArea
 reading_noun effectClassNetwork : "手元の計算機の外との通信という分類" := Effects.EffectClass.externalCommunication
@@ -465,9 +481,20 @@ reading_noun markingWord : "印の行の書き方" note "ハッシュ値の前�
 reading_phrase markingLine (m : Effects.Marking) (h : String) : "{m}によるハッシュ値{h}の印の行" := m.line h
 reading_phrase unchangedWords (h : String → String) (c : String) : "内容{c}は、{h}で求めた印の行から、生成したまま変更されていないと判定される"
   note "1 行目が、残り全体のハッシュ値を持つどれかの種類の印の行と一致するとき。" := Effects.unchanged h c = true
-reading_phrase writeEffectWords (h : String → String) (rg ov : Bool) (ex : Option String) (d n : String) :
-    "既にある内容{ex}のもとで、ディレクトリ{d}にファイル{n}を書くときの働きかけ（生成し直すものか：{rg}、上書きの指定：{ov}、ハッシュ：{h}、書かないなら値なし）"
-  note "ファイルが無ければ作る。上書きの指定があれば置き換える。生成し直すもので変更されていなければ生成したファイルとして置き換える。それ以外は書かない。" := Effects.writeEffect h rg ov ex d n
+reading_phrase writeEffectWords (h : String → String) (rg ov inp : Bool) (ex : Option String) (d n : String) :
+    "既にある内容{ex}のもとで、ディレクトリ{d}にファイル{n}を書くときの働きかけ（生成し直すものか：{rg}、上書きの指定：{ov}、入力として読むファイルか：{inp}、ハッシュ：{h}、書かないなら値なし）"
+  note "ファイルが無ければ作る。上書きの指定があれば置き換える。ただし、入力として読むファイルは、生成ファイルの印で始まるときだけ置き換える。生成し直すもので変更されていなければ生成したファイルとして置き換える。それ以外は書かない。" := Effects.writeEffect h rg ov inp ex d n
+reading_phrase markedWords (c : String) : "内容{c}は、生成ファイルの印で始まる"
+  note "Flowtract が生成したファイルの 1 行目の決まった始まりで始まること。あとから人が書き換えたかどうかは問わない。" := Effects.marked c = true
+reading_phrase unmarkedWords (c : String) : "内容{c}は、生成ファイルの印で始まらない"
+  note "Flowtract が生成したファイルではない。" := Effects.marked c = false
+reading_noun filesWord : "ファイル一式" note "ディレクトリとファイル名の組ごとの、そこにあるファイルの内容（無ければ値なし）。" := Effects.Files
+reading_noun outputFileWord : "出力ファイル" note "ディレクトリ、ファイル名、書く内容。" := Effects.Output
+reading_phrase outputPlace (o : Effects.Output) : "{o}の場所" note "ディレクトリとファイル名の組。" := o.place
+reading_noun outputPlaceFn : "書き込み位置の取り出し" note "出力ファイルに、そのディレクトリとファイル名の組を対応させる関数。" := Effects.Output.place
+reading_phrase writeOutputsWords (h : String → String) (rg ov : Bool) (inp : String × String → Bool) (fs : Effects.Files) (os : List Effects.Output) :
+    "{fs}のもとで出力ファイル{os}を書いたあとのファイルの内容（生成し直すものか：{rg}、上書きの指定：{ov}、入力として読む場所：{inp}、ハッシュ：{h}、1 つでも書けなければ何も書かず値なし）"
+  note "すべての出力ファイルの書き方を先に決め、1 つでも書けないものがあれば何も書かない。" := Effects.writeOutputs h rg ov inp fs os
 
 /-! ### Readings (`Flowtract.Reading`), round 2 -/
 

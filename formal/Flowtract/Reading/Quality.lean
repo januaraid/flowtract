@@ -298,7 +298,62 @@ def summary (x : Input) : Summary :=
 
 /-! ## What is guaranteed about the list -/
 
-/-- **A proposition at a place without a title is listed there.** -/
+/-- 題名: 場所にある宣言の問題は、どれも、その場所とともに検査の結果に挙がる
+
+**Every issue of a declaration at a place is listed there**: what the check finds about the
+declaration (`issuesOf`) is not dropped on the way to the findings.
+
+変数:
+* `x` — 検査の入力。例: 1 つのプロジェクトの宣言と、要件・条件の一覧
+* `p` — レビューで宣言に出会う場所。例: ある要件の 1 番目の条件
+* `d` — その場所の宣言
+* `i` — その宣言の問題。例: 題名が無い -/
+theorem issue_listed (x : Input) (p : Place) (d : Decl) (i : Issue) (hp : p ∈ x.places)
+    (hd : x.decls.find? (·.name == p.declaration) = some d) (hi : i ∈ issuesOf d) :
+    ∃ f ∈ findings x, f.declaration = d.name ∧ f.place = some p ∧ f.issue = i := by
+  refine ⟨finding x.kept d.name (some p) i, ?_, rfl, rfl, rfl⟩
+  simp only [findings, List.mem_append, List.mem_flatMap]
+  refine Or.inl (Or.inl (Or.inl ⟨p, hp, ?_⟩))
+  simp only [hd, List.mem_map]
+  exact ⟨i, hi, rfl⟩
+
+/-- 題名: 読み下しを示せない命題と、一部を Lean の原文で示す読み下しは、その場所と理由とともに検査の結果に挙がる
+
+**A reading that falls back to the original is listed at its place with its reason**:
+the whole reading (`extent` is `none`: it was not made, or it did not read back), and every
+part shown in Lean's notation.
+
+変数:
+* `x` — 検査の入力
+* `p` — レビューで宣言に出会う場所
+* `d` — その場所の宣言
+* `r` — その宣言の読み下しについて分かった事実
+* `q` — 原文で示した部分（場所、原文、理由） -/
+theorem fallback_listed (x : Input) (p : Place) (d : Decl) (r : ReadingFacts)
+    (hp : p ∈ x.places) (hd : x.decls.find? (·.name == p.declaration) = some d)
+    (hr : d.reading = some r) :
+    (r.extent = "none" → ∃ f ∈ findings x, f.place = some p ∧
+        f.issue = if r.made then .readbackFailed r.why else .notRead r.why) ∧
+      ∀ q ∈ r.unread, ∃ f ∈ findings x, f.place = some p ∧
+        f.issue = .fallback q.1 q.2.1 q.2.2 := by
+  refine ⟨fun he => ?_, fun q hq => ?_⟩
+  · obtain ⟨f, hf, -, h⟩ := issue_listed x p d
+      (if r.made then .readbackFailed r.why else .notRead r.why) hp hd
+      (by simp [issuesOf, hr, he])
+    exact ⟨f, hf, h⟩
+  · obtain ⟨f, hf, -, h⟩ := issue_listed x p d (.fallback q.1 q.2.1 q.2.2) hp hd (by
+      simp only [issuesOf, hr, List.mem_append, List.mem_map]
+      exact Or.inl (Or.inr (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr ⟨q, hq, rfl⟩))))))))
+    exact ⟨f, hf, h⟩
+
+/-- 題名: 題名の無い形式命題は、その場所とともに「未整備」として検査の結果に挙がる
+
+**A proposition at a place without a title is listed there.**
+
+変数:
+* `x` — 検査の入力
+* `p` — レビューで宣言に出会う場所
+* `d` — その場所の形式命題 -/
 theorem noTitle_listed (x : Input) (p : Place) (d : Decl) (hp : p ∈ x.places)
     (hd : x.decls.find? (·.name == p.declaration) = some d) (hk : d.kind = "theorem")
     (ht : d.title = none) :
@@ -309,8 +364,17 @@ theorem noTitle_listed (x : Input) (p : Place) (d : Decl) (hp : p ∈ x.places)
   simp only [hd, List.mem_map]
   exact ⟨.noTitle, by simp [issuesOf, hk, ht], rfl⟩
 
-/-- **A name without words in a reading at a place is listed there**, as `missing` unless an
-author declared it kept. -/
+/-- 題名: 言葉の無い定義の名前が読み下しに残っていれば、その場所とともに検査の結果に挙がる
+
+**A name without words in a reading at a place is listed there**, as `missing` unless an
+author declared it kept.
+
+変数:
+* `x` — 検査の入力
+* `p` — レビューで宣言に出会う場所
+* `d` — その場所の宣言
+* `r` — その宣言の読み下しについて分かった事実
+* `n` — 言葉の無いまま残った Lean の名前 -/
 theorem bareName_listed (x : Input) (p : Place) (d : Decl) (r : ReadingFacts) (n : String)
     (hp : p ∈ x.places) (hd : x.decls.find? (·.name == p.declaration) = some d)
     (hr : d.reading = some r) (hn : n ∈ r.bare) :
@@ -321,8 +385,16 @@ theorem bareName_listed (x : Input) (p : Place) (d : Decl) (r : ReadingFacts) (n
   simp only [hd, List.mem_map]
   exact ⟨.bareName n, by simp [issuesOf, hr, List.mem_eraseDups, hn], rfl⟩
 
-/-- **"Kept on purpose" has exactly two grounds**: a name an author declared kept (with its
-reason), or a mathematical-looking variable (`mathLike`). -/
+/-- 題名: 「意図して原文のまま」と扱うのは、作者が理由とともに宣言した名前か、短い数学の変数だけである
+
+**"Kept on purpose" has exactly two grounds**: a name an author declared kept (with its
+reason), or a mathematical-looking variable (`mathLike`).
+
+変数:
+* `kept` — 作者が原文のまま残すと宣言した名前と、その理由の一覧
+* `i` — 検査が見つけた問題
+* `n`、`r` — 宣言された名前とその理由
+* `v` — 変数の名前。例: `n` -/
 theorem kept_grounds (kept : List (String × String)) (i : Issue)
     (h : (classify kept i).1 = .kept) :
     (∃ n r, i = .bareName n ∧ (n, r) ∈ kept ∧ (classify kept i).2 = r) ∨
