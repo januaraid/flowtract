@@ -391,3 +391,6 @@ table.cols caption { text-align: left; padding: .2rem 0; }
 .gab p, .gab .ds { margin: 0; }
 .gab .ds { display: flex; gap: .6em; }
 .gab .ds h4 { flex: none; line-height: inherit; }
+/* a changed premise: easy to notice at the head of a difference */
+.pwarn { border-left-width: 5px; background: var(--faint); padding: .5rem .9rem; }
+.pwarn p { margin: 0 0 .3rem; }
