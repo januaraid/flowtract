@@ -484,6 +484,9 @@ reading_phrase unchangedWords (h : String → String) (c : String) : "内容{c}�
 reading_phrase writeEffectWords (h : String → String) (rg ov inp : Bool) (ex : Option String) (d n : String) :
     "既にある内容{ex}のもとで、ディレクトリ{d}にファイル{n}を書くときの働きかけ（生成し直すものか：{rg}、上書きの指定：{ov}、入力として読むファイルか：{inp}、ハッシュ：{h}、書かないなら値なし）"
   note "ファイルが無ければ作る。上書きの指定があれば置き換える。ただし、入力として読むファイルには、上書きの指定は効かない。生成し直すもので変更されていなければ生成したファイルとして置き換える。それ以外は書かない。" := Effects.writeEffect h rg ov inp ex d n
+reading_phrase changedWords (h : String → String) (c : String) : "内容{c}は、{h}で求めた印の行から、生成したままではないと判定される"
+  note "Flowtract が生成したファイルではないか、人が手を入れている。" := Effects.unchanged h c = false
+reading_noun textMarkingWord : "普通のテキストの印の行の書き方" := Effects.textMarking
 reading_noun filesWord : "ファイル一式" note "ディレクトリとファイル名の組ごとの、そこにあるファイルの内容（無ければ値なし）。" := Effects.Files
 reading_noun outputFileWord : "出力ファイル" note "ディレクトリ、ファイル名、書く内容。" := Effects.Output
 reading_phrase outputPlace (o : Effects.Output) : "{o}の場所" note "ディレクトリとファイル名の組。" := o.place
