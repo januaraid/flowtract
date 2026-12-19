@@ -23,6 +23,7 @@ Thumbs.db
 
 # Build outputs of the sample projects
 samples/*/.lake/
+principles/.lake/
 
 # worktrees of the development assistant (local only)
 .claude/worktrees/

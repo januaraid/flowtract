@@ -131,6 +131,7 @@ on:
       - "scripts/check_verify_mathlib.py"
       - "scripts/check_no_local_paths.py"
       - "scripts/check_no_compiler.py"
+      - "scripts/check_no_network.py"
       - "testdata/shop/**"
       - "analyzer/bundle.sha256"
       # the requests and the expected answers of the analyzer self-test, which a test of the crate
@@ -322,6 +323,9 @@ jobs:
           # control: the test program built a moment ago contains the compiler, and the search must see it).
           $PY scripts/check_no_compiler.py --present "$RUNNER_TEMP/compile-tests/release/deps/compile-*"
           $PY scripts/check_no_compiler.py "target/release/flowtract$EXE" "target/release/flowtract-dev$EXE"
+          # No network code: a search of the sources and of the list of packages and, on Windows, of the
+          # libraries the executable imports (not a proof; the script says what it does not show).
+          if [ -n "$EXE" ]; then $PY scripts/check_no_network.py "target/release/flowtract$EXE"; else $PY scripts/check_no_network.py; fi
           # The record of the build: the SHA-256 of the machine code embedded for this system, in the log.
           "target/release/flowtract$EXE" build-record
           "target/release/flowtract-dev$EXE" build-record

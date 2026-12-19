@@ -10,6 +10,9 @@
 # of compiled Dataform and dbt artifacts. That check runs neither Dataform nor dbt, uses
 # only the artifacts in the repository and opens no connection to BigQuery.
 #
+# The development principles (principles/) are a project of their own on the page: they are no
+# requirements of the product and are not counted with them.
+#
 # Beside Flowtract's own specification and the sales sample, the page holds the fictional
 # review projects of scripts/review_projects.py: the shop fixture and variants of it, each
 # with a saved verification result committed in testdata/shop/review/results (written by
@@ -30,8 +33,8 @@
 # generator, reader and settings (formal/: lakefile, toolchain, manifest, flowtract.toml,
 # every source, which the catalog also shows as text); the two sample projects (samples/);
 # the command line and the page's script and style sheet (crates/, Cargo.toml, Cargo.lock,
-# rust-toolchain.toml); the six scripts the steps call (scripts/check_no_local_paths.py,
-# scripts/check_no_compiler.py, scripts/check_read.py, scripts/check_catalog.py, scripts/check_viewer.py,
+# rust-toolchain.toml); the seven scripts the steps call (scripts/check_no_local_paths.py,
+# scripts/check_no_compiler.py, scripts/check_no_network.py, scripts/check_read.py, scripts/check_catalog.py, scripts/check_viewer.py,
 # scripts/review_projects.py); the fixture that check_read.py, `cargo test` and the review projects read
 # (testdata/shop/, with the saved results of testdata/shop/review/results); this file. Nothing else of the repository is read:
 # no step opens README.md, CLAUDE.md, docs/, research/, analyzer/ or the other workflows.
@@ -58,6 +61,7 @@ on:
     paths:
       - "formal/**"
       - "samples/**"
+      - "principles/**"
       - "crates/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -66,6 +70,7 @@ on:
       - "scripts/check_read.py"
       - "scripts/check_no_local_paths.py"
       - "scripts/check_no_compiler.py"
+      - "scripts/check_no_network.py"
       - "scripts/check_viewer.py"
       - "scripts/review_projects.py"
       - "testdata/shop/**"
@@ -113,6 +118,7 @@ jobs:
         with:
           path: |
             formal/.lake
+            principles/.lake
             samples/sales/.lake
             samples/sales-baseline/.lake
             testdata/shop/dataform/flowtract/.lake
@@ -130,6 +136,10 @@ jobs:
           lake build flowtract-read
           # docs --results compares saved results with the present object through the verifier
           lake build flowtract-verify
+
+      # a project of its own beside the product: its propositions are proved by theorems of formal/
+      - name: Build and audit the development principles
+        run: bash principles/scripts/verify.sh
 
       - name: Build the sample projects
         run: |
@@ -149,6 +159,8 @@ jobs:
           python3 scripts/check_no_local_paths.py target/release/flowtract target/release/flowtract-dev
           # no WebAssembly compiler in the executables (a search for the names of the compiler, not a proof)
           python3 scripts/check_no_compiler.py target/release/flowtract target/release/flowtract-dev
+          # no network code in the sources and no new package (a search for names, not a proof)
+          python3 scripts/check_no_network.py
 
       - name: Check the reading of compiled artifacts (fictional Dataform and dbt projects)
         run: |
@@ -211,6 +223,9 @@ jobs:
                 --generator formal/.lake/build/bin/flowtract-model \
                 --revision "$GITHUB_SHA"
             fi
+            # the development principles: a separate project of the page, never counted with the product
+            ./target/release/flowtract-dev catalog --requirements principles --out "out/data$n/principles" \
+              --generator formal/.lake/build/bin/flowtract-model --revision "$GITHUB_SHA"
             ./target/release/flowtract-dev catalog --requirements samples/sales --baseline samples/sales-baseline \
               --out "out/data$n/sales" --generator formal/.lake/build/bin/flowtract-model \
               --revision "$GITHUB_SHA" --baseline-revision "samples/sales-baseline@$GITHUB_SHA"
