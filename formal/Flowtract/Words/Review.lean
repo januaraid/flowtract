@@ -1,5 +1,6 @@
 import Flowtract.Reading.Ja
 import Flowtract.Extract
+import Flowtract.Describe.Check
 import Flowtract.Effects
 import Flowtract.Reading.Document
 import Flowtract.Reading.Template
@@ -66,6 +67,10 @@ reading_phrase shownConditionPropositions (p : Catalog.Part) : "{p}の表示す�
 reading_noun indexRequirement : "索引記載の要件"
   note "抽出器が Lean の索引から取り出した要件 1 つ。文は Lean の名前で持つ。" := Catalog.IndexItem
 reading_phrase indexRequirementId (i : Catalog.IndexItem) : "{i}に書かれた要件の識別子" := i.id
+reading_phrase indexRequirementTarget (i : Catalog.IndexItem) : "{i}に書かれた検証対象" := i.target
+reading_phrase indexRequirementAttributes (i : Catalog.IndexItem) : "{i}に書かれた属性の一覧" := i.attributes
+reading_noun addedByFlowtractWords : "Flowtract が加えたという属性" note "作成者が書いたのではない要件（正常実行）に付く。" := Catalog.addedByFlowtract
+reading_phrase systemItemsWords (g : String) (s : Spec.System) : "{s}の要件を索引{g}に並べた項目の一覧" note "作成者の要件に続けて、Flowtract が加える正常実行の要件が並ぶ。" := Describe.Check.systemItems g s
 reading_phrase indexRequirementParts (i : Catalog.IndexItem) : "{i}に書かれた条件の一覧" := i.parts
 reading_noun indexCondition : "索引記載の条件"
   note "抽出器が Lean の索引から取り出した条件 1 つ。文は Lean の名前で持つ。" := Catalog.IndexPart

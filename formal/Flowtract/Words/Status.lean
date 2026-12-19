@@ -62,7 +62,7 @@ reading_noun vsPresentProp : "現在の命題の識別"
   note "コンパイル済みのプロジェクトから検証と同じ方法で求めた、命題 1 つの識別子、種類、属する要件と条件、文の名前と識別値（正常実行の命題には無い）、前提。" := PresentProp
 reading_phrase vsPresentPropOf (ref : Lean.Name → String × String) (s : Spec.System) (r : Spec.Requirement) (k : Nat) (p : Spec.Proposition) :
     "{s}の{r}の、位置{k}（先頭が位置 0）の条件の命題としての{p}の、{ref}で求めた現在の識別" := PresentProp.of ref s r k p
-reading_phrase vsPresentPropCondition (p : PresentProp) : "{p}の条件の名前" := p.condition
+reading_phrase vsPresentPropCondition (p : PresentProp) : "現在の識別{p}が示す条件の名前" := p.condition
 reading_phrase vsRecordedMatches (x : Recorded) (p : PresentProp) : "{x}が{p}についての記録である"
   note "識別子、種類、要件、属する条件（要件の識別子と位置で決まる名前）が同じで、文の名前と識別値が同じ（識別値が求められなければ一致しない）で、前提が同じ（記録の並びが、実行がすべての命題に置くスキーマの前提に続いて、現在の前提と順序どおり同じで、現在の前提の識別値がすべて求められていること）。" := x.matches p = true
 reading_phrase vsVerdictFor (recs : List Recorded) (p : PresentProp) : "記録の一覧{recs}にある、{p}についての記録の結果（無ければ値なし）" := verdictFor recs p
@@ -92,17 +92,20 @@ reading_phrase vsStatesOf (k : RunKind) (x : RecordedSystem) (ref : Lean.Name �
     "{k}で終わった実行の記録{x}から、識別の求め方{ref}で求めた、{s}の証明状況（求められなければその理由）"
   note "通常の終わり方で、現在のすべての要件（作成者の要件と、Flowtract が加える正常実行の要件）の形が記録と同じで、すべての命題にその命題についての記録があるときだけ、要件ごとの状況を求める。" := statesOf k x ref s
 
+reading_phrase vsMovedMk (i k a b : String) : "識別子：{i}、種類：{k}、記録された条件：{a}、現在の条件：{b}からなる移動" := Moved.mk i k a b
 reading_noun vsMoved : "別の条件に移った命題" note "保存した結果では別の条件に属していた命題。識別子、種類、記録された条件の名前、現在の条件の名前。" := Moved
-reading_phrase vsMovedIn (rec : RecordedSystem) (s : Spec.System) : "{s}の命題のうち、{rec}が別の条件の名前で記録しているものの一覧" := movedIn rec s
-reading_phrase vsRecordedId (x : Recorded) : "{x}の命題の識別子" := x.id
-reading_phrase vsRecordedKind (x : Recorded) : "{x}の命題の種類の名前" := x.kind
-reading_phrase vsRecordedCondition (x : Recorded) : "{x}の条件の名前" := x.condition
-reading_noun vsPropositionText : "命題と、それが属する要件と条件" note "条件は、要件の識別子と位置で決まる名前で指す。文は表示のためだけに持つ。" := Verify.PropositionText
-reading_phrase vsPropositionTexts (s : Spec.System) : "{s}の作成者の命題と、それぞれが属する要件と条件の一覧" := Verify.propositionTexts s
-reading_phrase vsPropositionTextProposition (t : Verify.PropositionText) : "{t}の命題" := t.proposition
-reading_phrase vsPropositionTextRequirement (t : Verify.PropositionText) : "{t}の要件の識別子" := t.requirement
-reading_phrase vsPropositionTextLabel (t : Verify.PropositionText) : "{t}の条件の名前" := t.label
-reading_phrase vsKindName (k : ObligationKind) : "{k}の名前" := Verify.kindName k
+reading_phrase vsMovedIn (rec : RecordedSystem) (s : Spec.System) : "{rec}と{s}を比べて見つけた、別の条件に移った命題の一覧"
+  note "同じ識別子と種類の命題を、記録が別の条件の名前で持つもの。" := movedIn rec s
+reading_phrase vsRecordedId (x : Recorded) : "記録{x}が指す命題の識別子" := x.id
+reading_phrase vsRecordedKind (x : Recorded) : "記録{x}が指す命題の種類の名前" := x.kind
+reading_phrase vsRecordedCondition (x : Recorded) : "記録{x}が示す条件の名前" := x.condition
+reading_noun vsPropositionText : "命題の所属の記述" note "命題と、それが属する要件と条件。条件は、要件の識別子と位置で決まる名前で指す。文は表示のためだけに持つ。" := Verify.PropositionText
+reading_phrase vsPropositionTexts (s : Spec.System) : "{s}の命題の所属の一覧"
+  note "作成者の命題と、それぞれが属する要件と条件。" := Verify.propositionTexts s
+reading_phrase vsPropositionTextProposition (t : Verify.PropositionText) : "所属の記述{t}が指す命題" := t.proposition
+reading_phrase vsPropositionTextRequirement (t : Verify.PropositionText) : "所属の記述{t}が示す要件の識別子" := t.requirement
+reading_phrase vsPropositionTextLabel (t : Verify.PropositionText) : "所属の記述{t}が示す条件の名前" := t.label
+reading_phrase vsKindName (k : ObligationKind) : "種類{k}を報告に書く名前" := Verify.kindName k
 reading_phrase vsConditionLabel (r : String) (k : Nat) : "要件{r}の位置{k}（先頭が位置 0）の条件の名前" note "要件の識別子、#、1 から数えた位置。" := Spec.conditionLabel r k
 
 /-! ## Targets -/

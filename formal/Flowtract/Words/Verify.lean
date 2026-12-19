@@ -244,25 +244,32 @@ reading_noun vvSavedCannotBeConfirmed : "対応を確認できないという判
 reading_noun vvSavedSourceFile : "ソースファイルの記録"
   note "ソースファイル 1 つの置き場所（プロジェクトか、プロジェクトの外のローカルのパッケージ）、そのディレクトリからのパス、中身の SHA-256。絶対パスは持たない。" := Verify.Saved.SourceFile
 reading_phrase vvSavedFilesDigest (sha : ByteArray → String) (xs : List Verify.Saved.SourceFile) :
-    "{sha}で計算した、{xs}のうち Lean のソースでないファイルの識別"
+    "{sha}で計算した、ファイルの一覧{xs}の Lean のソースでないファイルの識別"
   note "flowtract.toml も除く。置き場所、パス、中身のハッシュ値を並べた一覧全体を、与えた関数でハッシュした値。ファイルの変更、追加、削除、移動のどれでも一覧は変わる（識別値が変わるかはハッシュ関数による）。" := Verify.Saved.filesDigest sha xs
-reading_phrase vvSavedOtherFiles (xs : List Verify.Saved.SourceFile) : "{xs}のうち、Lean のソースでないファイル（flowtract.toml を除く）" := Verify.Saved.otherFiles xs
-reading_phrase vvSavedLeanSources (xs : List Verify.Saved.SourceFile) : "{xs}のうち、Lean のソース" := Verify.Saved.leanSources xs
+reading_phrase vvSavedOtherFiles (xs : List Verify.Saved.SourceFile) : "ファイルの一覧{xs}から選んだ、Lean のソースでないファイル"
+  note "flowtract.toml も除く。" := Verify.Saved.otherFiles xs
+reading_phrase vvSavedLeanSources (xs : List Verify.Saved.SourceFile) : "ファイルの一覧{xs}から選んだ Lean のソース" := Verify.Saved.leanSources xs
 reading_phrase vvSavedFilesTree (xs : List Verify.Saved.SourceFile) : "ソースファイルの記録一覧{xs}の木" := Verify.Saved.filesTree xs
+reading_phrase vvUtf8 (s : String) : "{s}の UTF-8 のバイト列" := s.toUTF8
 reading_phrase vvTreeBytes (t : Verify.Tree) : "{t}のバイト列" note "木を、要約関数に渡すバイト列にしたもの。違う木は違うバイト列になる。" := t.bytes
-reading_noun vvSavedObject : "比べる範囲での検証の対象"
+reading_noun vvSavedObject : "対象の記述"
   note "実行設定、ファイルの一覧、仕様（読み取った定数と要件体系）、スキーマ、実装、証明、プロジェクトとツールの意味論、解析器。それぞれ、そのもの、または、無い理由。" := Verify.Saved.Object
-reading_phrase vvSavedObjectFiles (o : Verify.Saved.Object) : "{o}のファイルの一覧（無ければ理由）" := o.files
-reading_phrase vvSavedObjectSpecification (o : Verify.Saved.Object) : "{o}の仕様：読み取った定数と要件体系（無ければ理由）" := o.specification
-reading_phrase vvSavedObjectImplementation (o : Verify.Saved.Object) : "{o}の実装（無ければ理由）" := o.implementation
-reading_phrase vvSavedObjectCurrent (sha : ByteArray → String) (o : Verify.Saved.Object) : "{sha}で計算した、{o}の種類ごとの識別（無ければ理由）" := o.current sha
-reading_phrase vvSavedCurrentIdentities (c : Verify.Saved.Current) : "{c}のうち、値のあるもの" := c.identities
-reading_phrase vvSavedObjectHashed (o : Verify.Saved.Object) : "{o}のうち木にして要約する部分のバイト列の一覧"
+reading_phrase vvSavedObjectFiles (o : Verify.Saved.Object) : "対象の記述{o}が持つファイルの一覧（無ければ理由）" := o.files
+reading_phrase vvSavedObjectSpecification (o : Verify.Saved.Object) : "対象の記述{o}が持つ仕様（無ければ理由）"
+  note "読み取った定数と要件体系の組。" := o.specification
+reading_phrase vvSavedObjectImplementation (o : Verify.Saved.Object) : "対象の記述{o}が持つ実装（無ければ理由）" := o.implementation
+reading_phrase vvSavedObjectCurrent (sha : ByteArray → String) (o : Verify.Saved.Object) : "{sha}で計算した、対象の記述{o}の識別（無ければ理由）"
+  note "比べる識別の種類ごとの値、または、無い理由。" := o.current sha
+reading_phrase vvSavedObjectCurrentAt (sha : ByteArray → String) (o : Verify.Saved.Object) (k : Verify.Saved.Kind) : "{sha}で計算した、対象の記述{o}の、種類{k}の識別（無ければ理由）" := o.current sha k
+reading_phrase vvSavedCurrentIdentities (c : Verify.Saved.Current) : "{c}から理由を除いた識別"
+  note "値の無い種類は、値なしになる。" := c.identities
+reading_phrase vvSavedObjectHashed (o : Verify.Saved.Object) : "対象の記述{o}を要約するときのバイト列の一覧"
   note "仕様、実装、Lean のソースでないファイル。" := o.hashed
 reading_phrase vvSavedCompiledIsPresent (was : List Verify.Saved.SourceFile) (files : Except String (List Verify.Saved.SourceFile)) (up : Except String Unit) :
-    "コンパイル済みのプロジェクトが現在の Lean のソースのものだと分かっているかどうか（記録されたファイル{was}、現在のファイル{files}、lake の答え{up}から求める）"
-  note "Lean のソースが記録とバイト単位で同じなら、分かっている。違えば、コンパイル済みのモジュールが最新かという問いへの lake の答えによる。" := Verify.Saved.compiledIsPresent was files up
-reading_phrase vvSavedObjectGate (o : Verify.Saved.Object) (k : Except String Unit) : "{o}のうち、コンパイル済みのプロジェクトから求めた内容を、それが現在のソースのものだと分かっているとき（{k}）だけ残したもの" := o.gate k
+    "記録されたファイル{was}、現在のファイル{files}、lake の答え{up}から決まる、コンパイル済みの内容を使えるかの判断"
+  note "コンパイル済みのプロジェクトが現在の Lean のソースのものだと分かっていれば使える。Lean のソースが記録とバイト単位で同じなら、分かっている。違えば、コンパイル済みのモジュールが最新かという問いへの lake の答えによる。" := Verify.Saved.compiledIsPresent was files up
+reading_phrase vvSavedObjectGate (o : Verify.Saved.Object) (k : Except String Unit) : "対象の記述{o}のコンパイル済みの内容を、判断{k}に応じて残した記述"
+  note "コンパイル済みのプロジェクトから求めた内容（仕様、スキーマ、証明、プロジェクトの意味論）を、それが現在のソースのものだと分かっているときだけ残す。分かっていなければ、理由に置き換える。" := o.gate k
 reading_phrase vvSavedSourcesJson (xs : List Verify.Saved.SourceFile) : "ソースファイルの記録一覧{xs}を書いた JSON の値" := Verify.Saved.sourcesJson xs
 reading_phrase vvSavedSourcesIn (j : Adapter.Json) : "{j}が挙げるソースファイルの記録一覧（読めなければ値なし）" := Verify.Saved.sourcesIn j
 reading_phrase vvSavedSourceIn (j : Adapter.Json) : "{j}から読んだソースファイルの記録 1 つ（読めなければ値なし）"
