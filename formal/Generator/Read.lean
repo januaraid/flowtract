@@ -581,6 +581,8 @@ structure Request where
   goals : Option Name := none
   /-- The constant that describes the project. -/
   project : Option Name := none
+  /-- The constant that declares the schemas of the external input tables. -/
+  schemas : Option Name := none
   /-- The requirement systems a constant holds; `none` for a constant of another type. -/
   systemsOf : Name → Option (Except String (List Flowtract.Spec.System × List Unread)) :=
     fun _ => none
@@ -670,6 +672,7 @@ def extract (env : Environment) (req : Request) :
   -- a target the project describes itself is not described a second time
   let targets := targets ++ systemTargets.filter fun t => !targets.any (·.name == t.name)
   return .ok { modules, decls := decls.toList, index, problems := (← get).problems.toList
-               targets, goals, overview, unread }
+               targets, goals, overview, unread
+               schemas := (req.schemas.map (·.toString)).toList }
 
 end Generator

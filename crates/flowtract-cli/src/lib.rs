@@ -535,6 +535,11 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
     if let Some(c) = &p.manifest.project {
         cmd.arg("--project").arg(c);
     }
+    // the declared schemas of the external input tables: a premise of the requirements, so that the
+    // difference shows a change of them
+    if let Some(c) = &p.manifest.schemas {
+        cmd.arg("--input-schemas").arg(c);
+    }
     cmd.arg("--lib").arg(&p.lib).arg("--src").arg(&p.src).arg("--out").arg(&model_file);
     if let Some(b) = &baseline {
         cmd.arg("--baseline-lib").arg(&b.lib).arg("--baseline-src").arg(&b.src);

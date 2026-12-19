@@ -109,7 +109,8 @@ def systemItems (group : String) (s : Spec.System) : List IndexItem :=
       notes := (if s.commonAssumptions.isEmpty then [] else
           [(commonAssumptionsNote, s.commonAssumptions.map (·.toString))]) ++
         (if own.isEmpty then [] else [(assumptionsNote, own.map (·.toString))])
-      description := r.description.sections }
+      description := r.description.sections
+      premises := (s.commonAssumptions ++ own).map (·.toString) }
 
 /-- The final table of a requirement system as a described verification target. -/
 def systemTarget (s : Spec.System) : TargetInfo :=
@@ -130,6 +131,30 @@ theorem systemItems_conditions (group : String) (s : Spec.System) :
         (s.target, r.id, r.conditions.map fun c =>
           (c.text, c.propositions.map (·.statement.toString), c.description.sections))) := by
   simp [systemItems, conditionPart, Function.comp_def]
+
+/-- 題名: 要件体系から作る索引のどの項目も、要件体系の共通の前提と、その項目の命題に置いた前提を、すべて前提として持つ
+
+**比較で前提を見落とさない。** 項目の前提は、比較で、文と同じように違いを調べられる。
+
+変数:
+* `group` — 索引の名前。例: `requirements`
+* `s` — 要件体系。例: `mart.valid_orders` の要件体系
+* `i` — その要件 1 つについての項目。例: `R-01` の項目
+* `a` — 共通の前提。例: `Shop.ordersUnique`
+* `p` — 項目の条件。例: 「金額は正である」
+* `q` — 条件の命題。例: `R-01.positive`
+* `n` — 命題だけに置いた前提の名前。例: `Shop.ordersLarge` -/
+theorem systemItems_premises (group : String) (s : Spec.System) (i : IndexItem)
+    (hi : i ∈ systemItems group s) :
+    (∀ a ∈ s.commonAssumptions, a.toString ∈ i.premises) ∧
+      ∀ p ∈ i.parts, ∀ q ∈ p.propositions, ∀ n ∈ q.assumptions, n ∈ i.premises := by
+  obtain ⟨r, _, rfl⟩ := List.mem_map.1 hi
+  refine ⟨fun a ha => List.mem_map.2 ⟨a, List.mem_append_left _ ha, rfl⟩, fun p hp q hq n hn => ?_⟩
+  obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hp
+  obtain ⟨sp, hsp, rfl⟩ := List.mem_map.1 hq
+  obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hn
+  refine List.mem_map.2 ⟨a, List.mem_append_right _ (List.mem_eraseDups.2 ?_), rfl⟩
+  exact List.mem_flatMap.2 ⟨c, hc, List.mem_flatMap.2 ⟨sp, hsp, ha⟩⟩
 
 /-- 題名: 命題の種類（事後条件・成功）は、カタログに示す語で見分けられる -/
 theorem kindWord_injective : ∀ k l : ObligationKind, kindWord k = kindWord l → k = l := by

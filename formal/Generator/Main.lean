@@ -301,7 +301,7 @@ def itemChangeJ : ItemChange → String
   | .title => q "title" | .category => q "category" | .purpose => q "purpose"
   | .subject => q "subject"
   | .attributes => q "attributes" | .notes => q "notes" | .guarantees => q "guarantees"
-  | .statements => q "statements" | .description => q "description"
+  | .statements => q "statements" | .description => q "description" | .premises => q "premises"
 
 def partChangeJ : PartChange → String
   | .about => q "about" | .statements => q "statements"
@@ -370,6 +370,9 @@ structure Cause where
   /-- "changed", "added" (in the new set), "removed" (reached in the old set). -/
   change : String
   path : List String
+  /-- It is reached from an assumption of the requirement or from the declared input schemas: a
+  premise of the requirement rests on it. -/
+  premise : Bool := false
 
 def refsOf (table : Std.HashMap String Decl) (n : String) : List String :=
   match table[n]? with
@@ -411,7 +414,7 @@ def causesIn (table : Std.HashMap String Decl) (start : List String)
     else none
 
 def causeJ (c : Cause) : String :=
-  obj [("name", q c.name), ("change", q c.change), ("path", strs c.path)]
+  obj [("name", q c.name), ("change", q c.change), ("path", strs c.path), ("premise", bool c.premise)]
 
 structure Compared where
   old : Extraction
@@ -447,8 +450,21 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
   let marksNew := (dc.changed.filter (own newT)).map (·, "changed") ++
     (dc.added.filter (own newT)).map (·, "added")
   let marksOld := (dc.removed.filter (own oldT)).map (·, "removed")
-  let stmts (names : Std.HashMap String String) (g : GeneralItem) : List String :=
-    g.statements.map fun s => names[s]?.getD s
+  let namesOf (names : Std.HashMap String String) (ds : List Digest) : List String :=
+    ds.map fun s => names[s]?.getD s
+  -- what a requirement reaches from its statements and from its premises (`GeneralItem.roots`); a
+  -- declaration reached from both is listed once, as one a premise rests on, with that path
+  let causes (t : Std.HashMap String Decl) (names : Std.HashMap String String) (p : Project)
+      (g : GeneralItem) (marks : List (String × String)) : List Cause :=
+    let premises := g.premises ++ if g.target == "" then [] else p.schemas
+    let ofPremises := causesIn t (namesOf names premises) marks
+    ofPremises.map ({ · with premise := true }) ++
+      (causesIn t (namesOf names g.statements) marks).filter fun c => !ofPremises.any (·.name == c.name)
+  let newP := projectOf x
+  let oldP := projectOf old
+  -- the changed, added and removed declarations that are themselves a premise of a listed requirement
+  let premiseNames : Std.HashSet String := Std.HashSet.ofList
+    (x.index.flatMap (·.premises) ++ x.schemas ++ old.index.flatMap (·.premises) ++ old.schemas)
   let item (g : GeneralItem) : String := obj [("item", itemJ g)]
   let delta := disp.itemDelta.getD ⟨[], [], []⟩
   -- which goals refer to a requirement, where that differs (`Catalog.linkChanges`)
@@ -463,14 +479,19 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
       -- the statements it no longer has and those it has newly, by content identity (one
       -- that several conditions name is listed once)
       let c := change o.statements n.statements
+      -- the same of the assumptions: one whose content changed is in both
+      let a := change o.premises n.premises
       obj [("old", item o), ("new", item n), ("kinds", arr (ks.map itemChangeJ)),
         ("statementsRemoved", strs (c.removed.eraseDups.map fun s => oldN[s]?.getD s)),
         ("statementsAdded", strs (c.added.eraseDups.map fun s => newN[s]?.getD s)),
+        ("premisesRemoved", strs (a.removed.eraseDups.map fun s => oldN[s]?.getD s)),
+        ("premisesAdded", strs (a.added.eraseDups.map fun s => newN[s]?.getD s)),
         ("conditions", conditionsJ oldN newN (conditionDelta o n)),
         ("conditionsRearranged", bool (conditionsRearranged o n))])),
     ("affected", arr (d.generalAffected.map fun g =>
-      obj [("key", keyJ g), ("causes", arr ((causesIn newT (stmts newN g) marksNew ++
-        causesIn oldT (stmts oldN g) marksOld).map causeJ))])),
+      obj [("key", keyJ g), ("causes", arr ((causes newT newN newP g marksNew ++
+        causes oldT oldN oldP g marksOld).map causeJ))])),
+    ("premiseDeclarations", strs ((dc.changed ++ dc.added ++ dc.removed).filter premiseNames.contains)),
     ("unconfirmed", arr (d.generalUnconfirmed.map keyJ)),
     ("goals", goalsJ (goalDelta old.goals x.goals)),
     ("targetsAdded", arr (d.targetInfos.added.map targetJ)),
@@ -607,6 +628,9 @@ structure Args where
   baselineSrc : Option String := none
   limit : Nat := 1000000
   schemas : Option Name := none
+  /-- The same constant, for the catalog: a premise of the requirements of every final table
+  (`--input-schemas`). -/
+  inputSchemas : Option Name := none
   paths : List String := []
   /-- The same for the baseline (`--baseline-path`). -/
   baselinePaths : List String := []
@@ -634,6 +658,7 @@ def parseArgs : List String → Args → Except String Args
   | "--out" :: v :: r, a => parseArgs r { a with out := some v }
   | "--baseline-lib" :: v :: r, a => parseArgs r { a with baselineLib := some v }
   | "--baseline-src" :: v :: r, a => parseArgs r { a with baselineSrc := some v }
+  | "--input-schemas" :: v :: r, a => parseArgs r { a with inputSchemas := some v.toName }
   | "--schemas" :: v :: r, a => parseArgs r { a with schemas := some v.toName }
   | "--path" :: v :: r, a => parseArgs r { a with paths := a.paths ++ [v] }
   | "--baseline-path" :: v :: r, a => parseArgs r { a with baselinePaths := a.baselinePaths ++ [v] }
@@ -747,7 +772,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
       -- an exception here (e.g. an unreadable source file) is reported as input, see above
       let extracted ← try
           runExtract env { roots := a.roots, indexes := a.indexes, targets := has a.targets,
-                           goals := has a.goals, project := has a.project,
+                           goals := has a.goals, project := has a.project, schemas := has a.inputSchemas,
                            systemsOf := Structured.systemsOf env, srcRoot := bs, libRoot := bl }
         catch e => IO.eprintln s!"baseline: {e}"; return 3
       match extracted with
@@ -758,7 +783,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let t1 ← IO.monoMsNow
   let extracted ← try
       runExtract env { roots := a.roots, indexes := a.indexes, targets := a.targets,
-                       goals := a.goals, project := a.project,
+                       goals := a.goals, project := a.project, schemas := a.inputSchemas,
                        systemsOf := Structured.systemsOf env, srcRoot := src, libRoot := lib }
     catch e => IO.eprintln s!"{e}"; return 3
   let (x, names) ← match extracted with
