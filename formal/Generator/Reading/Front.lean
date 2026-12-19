@@ -1,4 +1,4 @@
-import Generator.Reading.Vocabulary
+import Generator.Reading.Columns
 import Generator.Reading.Export
 
 /-!
@@ -96,6 +96,13 @@ structure Config where
   nouns : Std.HashMap String Nat := {}
   /-- Names of definitions in the proposition: no variable is called like them. -/
   avoid : Std.HashSet String := {}
+  /-- Columns are shown by their names where the table is determined. -/
+  columns : Bool := true
+  /-- "There is such a value, and …" is written as a statement that names the value. -/
+  intros : Bool := true
+  /-- The variables whose columns are called by a table's names (`reading_rows`) and are used so,
+  by the names of the reading (from a first pass; none: every variable). -/
+  namedRows : Option (Std.HashSet String) := none
 
 structure State where
   names : Std.HashMap FVarId String := {}
@@ -111,6 +118,14 @@ structure State where
   aliases : Array (Expr × String) := #[]
   /-- Parts in Lean's notation, with the reason. -/
   leaves : Std.HashMap Pos (String × String) := {}
+  /-- What the lines so far say of tables and rows (`Fact`), the latest first. -/
+  facts : List Fact := []
+  /-- The list the next function is applied to the elements of. -/
+  elements : Option Expr := none
+  /-- The columns shown by name: the place of the position, the table, the position, the name. -/
+  columnsShown : Array (Pos × String × Nat × String) := #[]
+  /-- The variables whose naming line was used. -/
+  namedUsed : Std.HashSet String := {}
 
 abbrev M := ReaderT Config (StateRefT State MetaM)
 
@@ -259,6 +274,16 @@ def localInstance (x : Expr) : MetaM Bool := do
     if (← instantiateMVars d.type) == t then n := n + 1
   return n ≥ 2
 
+/-- The name of the column a phrase shows, if the table of its row is determined. -/
+def columnOf (p : Entry) (hs : Holes) : M (Option (Origin × Nat × String)) := do
+  let some (at_, row) := p.column | return none
+  let some (some (i, _)) := hs[at_]? | return none
+  let some (some (r, _)) := hs[row]? | return none
+  let some n := positionOf i | return none
+  let some (o, names) ← columnsOfRow (← read).vocabulary (← get).facts r | return none
+  let some name := Flowtract.Reading.nameAt? names n | return none
+  return if columnNameOk name then some (o, n, name) else none
+
 /-- The phrase for a term, with the terms in its places. -/
 def findPhrase (e : Expr) (pos : Pos) (clause : Bool) : M (Option (Entry × Holes)) := do
   let cfg ← read
@@ -266,6 +291,12 @@ def findPhrase (e : Expr) (pos : Pos) (clause : Bool) : M (Option (Entry × Hole
   let some c := e.getAppFn.constName? | return none
   if cfg.inFull.contains c then return none
   let n := e.getAppNumArgs
+  if cfg.columns then
+    for p in cfg.vocabulary.columns.getD c #[] do
+      if (p.rule.cat == .clause) != clause || p.body.getAppNumArgs != n then continue
+      if let some hs ← matchTerm p.params p.body e pos (Array.replicate p.params none) then
+        if hs.all (·.isSome) then
+          if (← columnOf p hs).isSome then return some (p, hs)
   for p in cfg.vocabulary.byHead.getD c #[] do
     if (p.rule.cat == .clause) != clause then continue
     if p.body.getAppNumArgs != n then continue
@@ -413,8 +444,18 @@ extent of its names ends with it. -/
 def ownExtent {α : Type} (act : M α) : M α := do
   let st ← get
   let r ← act
-  modify fun s => { s with taken := st.taken, nouns := st.nouns, aliases := st.aliases }
+  modify fun s => { s with taken := st.taken, nouns := st.nouns, aliases := st.aliases, facts := st.facts }
   return r
+
+/-- What `act` learns of tables and rows ends with it. -/
+def ownFacts {α : Type} (act : M α) : M α := do
+  let st ← get
+  let r ← act
+  modify fun s => { s with facts := st.facts }
+  return r
+
+def learn (f : Fact) : M Unit := modify fun st => { st with facts := f :: st.facts }
+def learnHolds (e : Expr) : M Unit := do if Fact.useful e then learn (.holds e)
 
 def findMatcher (c : Name) : M (Option Matcher) := do
   return ((← read).vocabulary.matchers.find? (·.1 == c)).map (·.2)
@@ -478,8 +519,25 @@ partial def fill (p : Entry) (hs : Holes) (pos : Pos) : M A := do
   let hole := p.rule.holes.toArray
   let mut before := p.rule.head
   let mut kids := #[]
+  let over : Option (Expr × Expr) := do
+    let (f, l) ← overElements p.body
+    let at_ (i : Nat) : Option Expr := do
+      let .bvar b := p.body.getArg! i | none
+      (← hs[p.params - 1 - b]?).map (·.1)
+    return (← at_ f, ← at_ l)
   for i in [0:p.places.size] do
     let some (e, q) := hs[p.places[i]!]! | fail "a place of a phrase is empty"
+    if (hole[i]!).1 == .field then
+      let some (o, n, name) ← columnOf p hs | fail "a column without a name"
+      modify fun st => { st with
+        columnsShown := st.columnsShown.push (q, o.1, n, name)
+        namedUsed := match o.2 with
+          | some (.fvar x) => match st.names[x]? with | some s => st.namedUsed.insert s | none => st.namedUsed
+          | _ => st.namedUsed }
+      kids := kids.push (.tok .field name q)
+      before := (hole[i]!).2
+      continue
+    if let some (f, l) := over then if f == e && e.isLambda then modify fun st => { st with elements := some l }
     let k ← if (hole[i]!).1 == .clause then clause e q else phrase e q
     -- a place between 「 and 」 needs no further brackets
     let after := (hole[i]!).2
@@ -502,6 +560,9 @@ partial def fill (p : Entry) (hs : Holes) (pos : Pos) : M A := do
 partial def phrase (e : Expr) (pos : Pos) : M A := orLeaf e pos do
   let cfg ← read
   let st ← get
+  -- a function applied to the elements of a list: its first variable is one of them
+  let elements := st.elements
+  if elements.isSome then modify fun s => { s with elements := none }
   if let some (_, s) := st.aliases.find? (·.1 == e) then return .tok .var s pos
   match e with
   | .mdata _ b => phrase b pos
@@ -521,7 +582,7 @@ partial def phrase (e : Expr) (pos : Pos) : M A := orLeaf e pos do
       mk "letIn" pos #[va, x, ← wrap (← phrase (b.instantiate1 fv) (pos.push 2))]
   | .proj .. => fail "a projection in the form of the kernel"
   | .bvar _ | .mvar _ => fail "an open term"
-  | .lam .. => if ← isProofM e then mk "proof" pos #[] else lambda e pos #[] pos
+  | .lam .. => if ← isProofM e then mk "proof" pos #[] else ownFacts (lambda e pos #[] pos elements)
   | .forallE _ t b _ =>
     if ← isPropM e then mk "statement" pos #[← clause e pos]
     else if b.hasLooseBVars then fail "a type that depends on a value"
@@ -600,11 +661,12 @@ partial def application (e : Expr) (pos : Pos) (cfg : Config) : M A := do
   if shownArgs.isEmpty then return head
   mk "apply" pos #[head, ← phrases shownArgs pos]
 
-partial def lambda (e : Expr) (pos : Pos) (binders : Array A) (start : Pos) : M A := do
+partial def lambda (e : Expr) (pos : Pos) (binders : Array A) (start : Pos) (elements : Option Expr := none) : M A := do
   match e with
   | .lam n t b _ =>
     withLocalDeclD n t fun fv => do
       let x ← bind n t fv (pos.push 0) "function"
+      if let some l := elements then learn (.elem fv l)
       lambda (b.instantiate1 fv) (pos.push 1) (binders.push x) start
   | _ =>
     let bs ← many binders "oneBinder" "moreBinders" start
@@ -683,6 +745,12 @@ partial def branches {α : Type} (e : Expr) (m : Matcher) (pos : Pos)
       out := out.push (← go altT args[j]! (pos.push (j + 1)) #[])
     return out
 
+/-- Whether a branch is the last of a case distinction that is read in order, takes every value
+(its forms are its variables) and does not use them: it is what holds otherwise. -/
+partial def isOtherwise (m : Matcher) (pos p : Pos) (vars : Array (Expr × Pos)) (pats : Array Expr) (body : Expr) : Bool :=
+  m.overlaps && m.alts ≥ 2 && p[pos.size]? == some (m.params + 1 + m.discrs + m.alts) &&
+    pats == vars.map (·.1) && !vars.any fun v => body.containsFVar v.1.fvarId!
+
 partial def introduce (vars : Array (Expr × Pos)) (pos : Pos) : M (Option A) := do
   if vars.isEmpty then return none
   let mut bs := #[]
@@ -696,6 +764,8 @@ partial def matchValue (e : Expr) (m : Matcher) (pos : Pos) : M A := do
   let ds ← phrases ((Array.range m.discrs).map fun i => (args[m.params + 1 + i]!, pos.push (m.params + 2 + i))) pos
   let prop ← isPropM e
   let bs ← branches e m pos fun vars pats body p => do
+    if (← read).level < 3 && isOtherwise m pos p vars pats body then
+      return ← mk (if prop then "whenHoldsOther" else "whenOther") p #[← if prop then clause body p else do wrap (← phrase body p)]
     let intro ← introduce vars p
     let ps ← phrases (pats.map (·, p.push noPlace)) p
     let b ← if prop then clause body p else do wrap (← phrase body p)
@@ -716,7 +786,10 @@ partial def clause (e : Expr) (pos : Pos) : M A := orLeaf e pos do
     let two (id : String) : M A := do
       mk id pos #[← wrap (← clause args[0]! (pos.push 1)), ← wrap (← clause args[1]! (pos.push 2))]
     match e.getAppFn.constName?, args.size with
-    | some ``And, 2 => two "both"
+    | some ``And, 2 => ownFacts do
+      let a ← wrap (← clause args[0]! (pos.push 1))
+      learnHolds args[0]!
+      mk "both" pos #[a, ← wrap (← clause args[1]! (pos.push 2))]
     | some ``Or, 2 => two "either"
     | some ``Iff, 2 => mk "same" pos #[← clause args[0]! (pos.push 1), ← clause args[1]! (pos.push 2)]
     | some ``Not, 1 => mk "fails" pos #[← clause args[0]! (pos.push 1)]
@@ -740,7 +813,10 @@ partial def quantified (e : Expr) (pos : Pos) (bs : Array A) (start : Pos) : M A
   match e with
   | .forallE n t b _ =>
     if !b.hasLooseBVars && (← isPropM t) then
-      if bs.isEmpty then return ← mk "implies" pos #[← clause t (pos.push 0), ← clause b (pos.push 1)]
+      if bs.isEmpty then return ← ownFacts do
+        let a ← clause t (pos.push 0)
+        learnHolds t
+        mk "implies" pos #[a, ← clause b (pos.push 1)]
     else
       return ← withLocalDeclD n t fun fv => do
         let x ← bind n t fv (pos.push 0) "all"
@@ -808,6 +884,27 @@ def aliasLines (e : Expr) (pos : Pos) : M (Array ABlock) := do
     out := out.push (← line "alias" p #[a, .tok .name s p])
   return out
 
+/-- The table whose column names `reading_rows` gives a variable of the declaration. -/
+def namedRow (n : Name) (fv : Expr) : M Unit := do
+  let cfg ← read
+  if !cfg.columns || cfg.level ≥ 2 then return
+  let some ts := cfg.vocabulary.rowNames[cfg.declaration]? | return
+  let some (_, t) := ts.find? (·.1 == n.eraseMacroScopes.toString) | return
+  let name := (← get).names[fv.fvarId!]?
+  if cfg.namedRows.any fun used => name.all (!used.contains ·) then return
+  learn (.named fv t)
+
+/-- The lines that say by which tables' names the columns of these variables are called. -/
+def namingLines (vars : Array (Expr × Pos)) : M (Array ABlock) := do
+  let mut out := #[]
+  for (x, p) in vars do
+    for f in (← get).facts do
+      if let .named y t := f then
+        if x == y then
+          let some s := (← get).names[x.fvarId!]? | continue
+          out := out.push (← line "columnNames" (p.push noPlace) #[.tok .var s (p.push noPlace), .tok .str (quoted t) (p.push noPlace)])
+  return out
+
 mutual
 
 /-- A proposition as blocks of one level. `after`: premises stand before it, so that the
@@ -824,16 +921,21 @@ partial def stmt (e : Expr) (pos : Pos) (after : Bool := false) : M (Array ABloc
       return #[← line "let" pos #[va, x]] ++ (← stmt (b.instantiate1 fv) (pos.push 2) after)
   | _ =>
     let args := e.getAppArgs
-    if e.isAppOfArity ``And 2 then return #[← line "every" pos #[] (← items (conjuncts e pos))]
+    if e.isAppOfArity ``And 2 then return #[← line "every" pos #[] (← items (conjuncts e pos) true)]
     if e.isAppOfArity ``Or 2 then return #[← line "some" pos #[] (← items (conjuncts e pos #[] ``Or))]
     if e.isAppOfArity ``Iff 2 then
       return #[← line "iff" pos #[] (← items #[(args[0]!, pos.push 1), (args[1]!, pos.push 2)])]
-    if e.isAppOfArity ``Exists 2 then return ← existence e pos false pos #[]
+    if e.isAppOfArity ``Exists 2 then
+      if let some bs ← introduction e pos then
+        -- a line that states something is marked as the conclusion
+        if after then return #[← line "thus" pos #[] (← item bs)]
+        return bs
+      return ← existence e pos false pos #[]
     if e.isAppOfArity ``Not 1 && (← findPhrase e pos true).isNone then
       let b := args[0]!
       let p := pos.push 1
       if b.isAppOfArity ``Exists 2 then return ← existence b p true pos #[]
-      if b.isAppOfArity ``And 2 then return #[← line "notEvery" pos #[] (← items (conjuncts b p))]
+      if b.isAppOfArity ``And 2 then return #[← line "notEvery" pos #[] (← items (conjuncts b p) true)]
       let id ← match b with
         | .forallE _ t bb _ => pure (if !bb.hasLooseBVars && (← isPropM t) then "notGiven" else "notAll")
         | _ => pure "not"
@@ -843,6 +945,8 @@ partial def stmt (e : Expr) (pos : Pos) (after : Bool := false) : M (Array ABloc
         if args.size == m.params + 1 + m.discrs + m.alts then
           let ds ← phrases ((Array.range m.discrs).map fun i => (args[m.params + 1 + i]!, pos.push (m.params + 2 + i))) pos
           let bs ← branches e m pos fun vars pats body p => ownExtent do
+            if (← read).level < 3 && isOtherwise m pos p vars pats body then
+              return ABlock.mk true (← mk "caseOther" p #[]) (← item (← stmt body p))
             let intro ← introduce vars p
             let ps ← phrases (pats.map (·, p.push noPlace)) p
             let ks ← item (← stmt body p)
@@ -858,10 +962,42 @@ partial def claim (e : Expr) (pos : Pos) (after : Bool) : M (Array ABlock) := do
   if after then return #[← line "thus" pos #[] (← item #[← line "claim" pos #[c]])]
   return #[← line "claim" pos #[c]]
 
-partial def items (es : Array (Expr × Pos)) : M (Array ABlock) := do
+/-- Entries. `together`: they all hold, so that what an entry says of tables and rows counts for
+the entries after it. `keep`: and for what follows the entries (premises). -/
+partial def items (es : Array (Expr × Pos)) (together : Bool := false) (keep : Bool := false) : M (Array ABlock) := do
+  let st ← get
   let mut out := #[]
-  for (e, p) in es do out := out ++ (← ownExtent do item (← stmt e p))
+  for (e, p) in es do
+    out := out ++ (← ownExtent do item (← stmt e p))
+    if together then learnHolds e
+  if !keep then modify fun s => { s with facts := st.facts }
   return out
+
+/-- `∃ x, t = some x ∧ …` as a statement about `t` that names the value, then the rest — if the
+vocabulary has words for it (`reading_intro`) and nothing else of the first part speaks of `x`.
+None where it has none. -/
+partial def introduction (e : Expr) (pos : Pos) : M (Option (Array ABlock)) := do
+  let cfg ← read
+  if !cfg.intros || cfg.level ≥ 3 || cfg.explicit.contains pos || cfg.unread.contains pos then return none
+  let .lam n t b _ := e.getArg! 1 | return none
+  if !b.isAppOfArity ``And 2 then return none
+  withLocalDeclD n t fun fv => do
+    let c := (b.getArg! 0).instantiate1 fv
+    let p := (pos.push 2).push 1
+    let q := p.push 1
+    for i in cfg.vocabulary.intros do
+      if i.column.isSome && !cfg.columns then continue
+      let some hs ← matchTerm (i.params + 1) i.body c q (Array.replicate (i.params + 1) none) | continue
+      if hs.any (·.isNone) || (hs.back?.join).all (·.1 != fv) then continue
+      let hs := hs.pop
+      if hs.any (·.any (·.1.containsFVar fv.fvarId!)) then continue
+      if i.column.isSome && (← columnOf i hs).isNone then continue
+      let words ← fill i hs q
+      let name ← bind n t fv ((pos.push 2).push 0) "introduced" true
+      learnHolds c
+      let l ← line i.introduces pos #[words, name]
+      return some (#[l] ++ (← stmt ((b.getArg! 1).instantiate1 fv) (p.push 2)))
+    return none
 
 partial def existence (e : Expr) (p : Pos) (none_ : Bool) (start : Pos) (bs : Array A) : M (Array ABlock) := do
   if e.isAppOfArity ``Exists 2 then
@@ -872,7 +1008,7 @@ partial def existence (e : Expr) (p : Pos) (none_ : Bool) (start : Pos) (bs : Ar
   if bs.isEmpty then fail "an existence statement of an unknown form"
   let cs := conjuncts e p
   let many_ := cs.size > 1
-  let below ← items cs
+  let below ← items cs true
   if none_ then
     return #[← line (if many_ then "existsNoneAll" else "existsNone") start #[← many bs "oneBinder" "moreBinders" start] below]
   if bs.size == 1 then return #[← line (if many_ then "existsAll" else "exists") start bs below]
@@ -904,7 +1040,7 @@ partial def variables (e : Expr) (pos : Pos) (bs : Array A) (start : Pos) (after
             p := p.push 1
           else break
         | _ => break
-      return out ++ #[← line (if ps.size == 1 then "given" else "givenAll") pos #[] (← items ps)] ++ (← rest cur p true)
+      return out ++ #[← line (if ps.size == 1 then "given" else "givenAll") pos #[] (← items ps true true)] ++ (← rest cur p true)
     else
       -- `∀ x ∈ l, …` for a list `l`
       if let .forallE _ m b' _ := b then
@@ -918,6 +1054,7 @@ partial def variables (e : Expr) (pos : Pos) (bs : Array A) (start : Pos) (after
             let la ← wrap (← phrase l (((pos.push 1).push 0).push 4))
             return ← withLocalDeclD n t fun fv => do
               let x ← bind n t fv (pos.push 0) "allIn" true
+              learn (.elem fv l)
               return out ++ #[← line "allIn" pos #[la, x]] ++
                 (← rest ((b'.lowerLooseBVars 1 1).instantiate1 fv) ((pos.push 1).push 1) after)
       withLocalDeclD n t fun fv => do
@@ -934,14 +1071,16 @@ end
 
 /-- The reading of a definition, given as `∀ parameters, (definition applied ↔ what it stands
 for)`, or with `=` for a value. -/
-partial def definition (e : Expr) (pos : Pos) (bs : Array A) (start : Pos := pos) : M (Array ABlock) := do
+partial def definition (e : Expr) (pos : Pos) (bs : Array A) (start : Pos := pos) (vs : Array (Expr × Pos) := #[]) : M (Array ABlock) := do
   match e with
   | .forallE n t b _ =>
     withLocalDeclD n t fun fv => do
       let x ← bind n t fv (pos.push 0) "all"
-      definition (b.instantiate1 fv) (pos.push 1) (bs.push x) start
+      namedRow n fv
+      definition (b.instantiate1 fv) (pos.push 1) (bs.push x) start (vs.push (fv, pos.push 0))
   | _ =>
-    let vars ← if bs.isEmpty then pure #[] else pure #[← line "all" start #[← many bs "oneBinder" "moreBinders" start]]
+    let vars ← if bs.isEmpty then pure #[] else
+      pure (#[← line "all" start #[← many bs "oneBinder" "moreBinders" start]] ++ (← namingLines vs))
     let args := e.getAppArgs
     if e.isAppOfArity ``And 2 then
       -- a structure written out: one entry for each field
@@ -952,8 +1091,9 @@ partial def definition (e : Expr) (pos : Pos) (bs : Array A) (start : Pos := pos
       return vars ++ #[← line "every" pos #[] out]
     if e.isAppOfArity ``Iff 2 then
       let l ← clause args[0]! (pos.push 1)
+      learnHolds args[0]!
       if args[1]!.isAppOfArity ``And 2 then
-        return vars ++ #[← line "defineAll" pos #[l] (← items (conjuncts args[1]! (pos.push 2)))]
+        return vars ++ #[← line "defineAll" pos #[l] (← items (conjuncts args[1]! (pos.push 2)) true)]
       return vars ++ #[← line "define" pos #[l] (← items #[(args[1]!, pos.push 2)])]
     else
       return vars ++ #[← line "defineValue" pos #[← wrap (← phrase args[1]! (pos.push 2)), ← wrap (← phrase args[2]! (pos.push 3))]]

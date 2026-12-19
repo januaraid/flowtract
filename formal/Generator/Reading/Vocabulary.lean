@@ -1,5 +1,7 @@
 import Lean
 import Flowtract.Reading.Ja
+import Flowtract.Reading.Columns
+import Generator.Schemas
 
 /-!
 # The vocabulary of a catalog, as found in the compiled modules
@@ -30,6 +32,12 @@ structure Entry where
   text : String
   note : String
   size : Nat
+  /-- The parameter that is the position of a column, shown by the name of the column, and the
+  parameter that is the row. -/
+  column : Option (Nat × Nat) := none
+  /-- The line that introduces a value with these words, or empty. The body then has one bound
+  variable more than `params`, the last: the value that is introduced. -/
+  introduces : String := ""
   deriving Inhabited
 
 structure AliasEntry where
@@ -83,7 +91,20 @@ structure Vocabulary where
   /-- Function of a field → its word, from a phrase `{x}の…` for the field. -/
   fieldWords : Std.HashMap Name Entry := {}
   matchers : Array (Name × Matcher) := #[]
+  /-- Phrases that show a column by its name, by the head constant of the pattern. -/
+  columns : Std.HashMap Name (Array Entry) := {}
+  /-- Phrases for "there is such a value" (`reading_intro`), the more specific first. -/
+  intros : Array Entry := #[]
+  /-- The schemas the modules declare (`schemasIn`). -/
+  schemas : List Flowtract.Schema.Table := []
+  /-- The constant each schema of `schemas` is written in. -/
+  schemaSources : List Name := []
+  /-- Declaration → its variables whose columns are called by the names of a table. -/
+  rowNames : Std.HashMap Name (List (String × String)) := {}
   deriving Inhabited
+
+/-- Whether a name of a column can stand in a reading. -/
+def columnNameOk (n : String) : Bool := Flowtract.Reading.nameOk n.toList
 
 partial def termSize : Expr → Nat
   | .app f a => termSize f + termSize a
@@ -139,17 +160,25 @@ def Vocabulary.fieldOf? (v : Vocabulary) (i : StructureInfo) (text : String) : O
 
 def jaModule : Name := `Flowtract.Reading.Ja
 
+def jaRules : Std.HashMap String Rule := Flowtract.Reading.Ja.rules.foldl (fun m r => m.insert r.id r) {}
+
 /-- Reads one declaration of a phrase; an error is a problem shown in the catalog. -/
 def readPhrase (n module : Name) (ls : List Name) (pattern value : Expr) : MetaM (Except String Entry) := do
   let value ← whnfR value
-  if !value.isAppOfArity ``Flowtract.Reading.Phrase.mk 5 then return .error "the declaration is not written as a literal"
+  if !value.isAppOfArity ``Flowtract.Reading.Phrase.mk 7 then return .error "the declaration is not written as a literal"
   let some text ← strLit? (value.getArg! 2) | return .error "the template is not written as a literal"
   let noun := (value.getArg! 3).isConstOf ``Bool.true
   let note := (← strLit? (value.getArg! 4)).getD ""
   let some t := Template.ofText text | return .error (Flowtract.Reading.TemplateProblem.braces).message
   let own := module != jaModule
+  let some column ← strLit? (value.getArg! 5) | return .error "the column is not written as a literal"
+  let some introduces ← strLit? (value.getArg! 6) | return .error "the line is not written as a literal"
   let pattern := stripM pattern
-  lambdaTelescope pattern fun xs body => do
+  lambdaTelescope pattern fun all body => do
+    let xs := if introduces.isEmpty then all else all.pop
+    if !introduces.isEmpty && (all.isEmpty || !jaRules.contains introduces) then return .error "there is no value to introduce"
+    let mut at_ : Option Nat := none
+    let mut row : Option Nat := none
     let mut shown : Array String := #[]
     let mut kinds : Std.HashMap String (Cat × Nat) := {}
     let mut i := 0
@@ -158,21 +187,40 @@ def readPhrase (n module : Name) (ls : List Name) (pattern value : Expr) : MetaM
       let s := d.userName.eraseMacroScopes.toString
       if d.binderInfo.isExplicit then
         shown := shown.push s
-        kinds := kinds.insert s (if d.type.isProp then .clause else .phrase, i)
+        kinds := kinds.insert s (if d.type.isProp then .clause else if !column.isEmpty && s == column then .field else .phrase, i)
+      if !column.isEmpty && s == column then at_ := some i
+      if row.isNone && d.type.isConstOf ``Flowtract.Sql.Row then row := some i
       i := i + 1
+    if !column.isEmpty && (at_.isNone || row.isNone) then return .error "a column needs a row and its position"
     if let .error p := t.check shown.toList own then return .error p.message
     let isP ← isProp body
     let rule := t.rule Flowtract.Reading.phraseId (if isP then .clause else .phrase) fun s => ((kinds[s]?).map (·.1)).getD .phrase
     let places := (t.places.map fun p => ((kinds[p.1]?).map (·.2)).getD 0).toArray
-    let abs := body.abstract xs
-    return .ok { name := n, levels := ls, params := xs.size, pattern, body := abs, rule, places, noun, own, text, note, size := termSize abs }
-
-def jaRules : Std.HashMap String Rule := Flowtract.Reading.Ja.rules.foldl (fun m r => m.insert r.id r) {}
+    let abs := body.abstract all
+    return .ok { name := n, levels := ls, params := xs.size, pattern, body := abs, rule, places, noun, own, text, note, size := termSize abs
+                 column := at_.bind fun i => row.map (i, ·), introduces }
 
 /-- The types of the declarations of words; they are no part of the catalog's content. -/
 def vocabularyTypes : List Name :=
   [``Flowtract.Reading.Phrase, ``Flowtract.Reading.Alias, ``Flowtract.Reading.VariableNames,
-   ``Flowtract.Reading.Keep]
+   ``Flowtract.Reading.Keep, ``Flowtract.Reading.RowNames]
+
+/-- **The schemas the modules declare**: the value of every constant of type `Schema.Table` or
+`List Schema.Table`, read as a literal (`Generator.Schemas`; no code is evaluated). Among them
+are the declared input tables and the columns of the target table in a generated goals module.
+A constant that is computed is not read. -/
+def schemasIn (env : Environment) : List (Name × Flowtract.Schema.Table) := Id.run do
+  if (Schemas.shapeFault? env).isSome then return []
+  let mut out := []
+  for (m, data) in env.header.moduleNames.zip env.header.moduleData do
+    if m.getRoot == `Init || m.getRoot == `Std || m.getRoot == `Lean then continue
+    for ci in data.constants do
+      let .defnInfo d := ci | continue
+      if d.type.isConstOf ``Flowtract.Schema.Table then
+        if let .ok t := Schemas.table d.name.toString d.value then out := (d.name, t) :: out
+      else if d.type.isAppOfArity ``List 1 && d.type.appArg!.isConstOf ``Flowtract.Schema.Table then
+        if let .ok ts := Schemas.read env d.name then out := (ts.map (d.name, ·)).reverse ++ out
+  return out.reverse
 
 /-- Whether a declaration gives words (a phrase, a short name, names of variables). -/
 def givesWords (ci : ConstantInfo) : Bool :=
@@ -231,6 +279,14 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
             v := { v with problems := v.problems.push (bad s!"{t} is kept twice") }
           else v := { v with kept := v.kept.insert t r }
         | _, _ => v := { v with problems := v.problems.push (bad "the reason is not written as a literal") }
+      else if h.isConstOf ``Flowtract.Reading.RowNames then
+        let value ← whnfR d.value
+        match d.type.appArg!.getAppFn.constName?, ← pairs? value.appArg! with
+        | some t, some ps =>
+          if v.rowNames.contains t then
+            v := { v with problems := v.problems.push (bad s!"the tables of the variables of {t} are named twice") }
+          else v := { v with rowNames := v.rowNames.insert t ps }
+        | _, _ => v := { v with problems := v.problems.push (bad "the tables are not written as literals") }
   -- words of fields: each stands for one field of its structure
   let mut rest : Array Entry := #[]
   for e in found do
@@ -273,7 +329,7 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
   -- (both stay; which of them a reading uses depends on the order, so a person has to choose)
   for e in found do
     if !e.own then continue
-    let twins := found.filter fun o => o.own && o.name != e.name && o.params == e.params && o.body == e.body
+    let twins := found.filter fun o => o.own && o.name != e.name && o.params == e.params && o.body == e.body && o.column == e.column && o.introduces == e.introduces
     if !twins.isEmpty then
       v := { v with problems := v.problems.push ⟨(privateToUserName e.name).toString,
         s!"the same term has words in {", ".intercalate (twins.toList.map (·.name.toString))} too: the words of a term are written in one place", true⟩ }
@@ -298,13 +354,31 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
   let mut byHead : Std.HashMap Name (Array Entry) := {}
   let mut byRule : Std.HashMap String (Array Entry) := {}
   let mut nouns : Std.HashMap String Entry := {}
+  let mut columns : Std.HashMap Name (Array Entry) := {}
+  let mut intros : Array Entry := #[]
   for e in sorted do
+    if !e.introduces.isEmpty then
+      intros := intros.push e
+      continue
+    if e.column.isSome then
+      if let some c := e.body.getAppFn.constName? then
+        columns := columns.insert c ((columns[c]?.getD #[]).push e)
+        byRule := byRule.insert (ruleKey e.rule) ((byRule[ruleKey e.rule]?.getD #[]).push e)
+      continue
     if let some c := e.body.getAppFn.constName? then
       byHead := byHead.insert c ((byHead[c]?.getD #[]).push e)
       byRule := byRule.insert (ruleKey e.rule) ((byRule[ruleKey e.rule]?.getD #[]).push e)
       if e.noun && e.params == 0 then nouns := nouns.insert e.text e
     else v := { v with problems := v.problems.push ⟨e.name.toString, "the term does not begin with a definition", false⟩ }
-  return { v with entries := sorted, byHead, byRule, nouns }
+  let declared := schemasIn env
+  let schemas := declared.map (·.2)
+  for (n, ps) in v.rowNames.toList do
+    for (x, t) in ps do
+      if (Flowtract.Reading.columnsFor? schemas t).isNone then
+        v := { v with problems := v.problems.push ⟨(privateToUserName n).toString, s!"no one schema is declared for the table {t}, whose column names {x} should have", false⟩ }
+  -- the words with the name of the column before those with its position
+  intros := intros.filter (·.column.isSome) ++ intros.filter (·.column.isNone)
+  return { v with entries := sorted, byHead, byRule, nouns, columns, intros, schemas, schemaSources := declared.map (·.1) }
 
 /-- The statement of a theorem without the marks of default arguments: `autoParam T tac` and `optParam T v` are
 `T` (both are reducible definitions whose value is their first argument; the tactic or value
@@ -404,6 +478,9 @@ def Vocabulary.withNames (v : Vocabulary) (env : Environment) (used : Array Name
         let f := f.toString (escape := false)
         if Flowtract.Reading.nameOk f.toList then fields := fields.insert f
   for (c, _) in v.fieldWords.toList do fields := fields.insert (v.fieldText c)
+  for t in v.schemas do
+    for c in Flowtract.Reading.modelNames t do
+      if columnNameOk c then fields := fields.insert c
   return { v with shown, ofShown, fields, matchers }
 
 end Generator.Readings

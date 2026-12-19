@@ -269,4 +269,10 @@ reading_names Flowtract.verify_assumptions_inputs_only : "db" => "一方のデ�
 reading_names Flowtract.verify_assumptions_scoped : "ref" => "SQL中の参照の文字列"
 reading_names Flowtract.versionOk_iff : "target" => "対象テーブル名", "order" => "閉包のノードの並び"
 
+reading_names Flowtract.Reading.posOf_nameAt : "names" => "列名の一覧"
+reading_names Flowtract.Reading.nameAt_inj : "names" => "列名の一覧"
+reading_names Flowtract.Reading.columnsFor_agree : "decls" => "宣言の一覧", "table" => "テーブル名", "names" => "列名の一覧"
+reading_names Flowtract.Reading.goal_without_identification : "rd" => "要件の文", "as" => "前提の定義一覧", "t" => "別の対象テーブル名", "cs" => "別の列の型"
+reading_names Flowtract.Reading.Quality.noScene_listed : "x" => "検査の入力", "p" => "条件の場所"
+
 end Flowtract.Words

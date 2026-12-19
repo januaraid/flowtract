@@ -82,16 +82,24 @@ structure Entry (G : Grammar) where
 
 /-- What was found so far, per names in scope, kind and text. An entry carries its own key
 and proof, so that nothing has to be known about the table. One table serves a whole reading;
-its size is the work done so far (`workLimit`). -/
-abbrev Tab (G : Grammar) := Std.HashMap (List Txt × Cat × Txt) (Entry G)
+`work` is the work done so far (`workLimit`): the characters of the parts looked at, with a
+constant for each part. -/
+structure Tab (G : Grammar) where
+  map : Std.HashMap (List Txt × Cat × Txt) (Entry G) := {}
+  work : Nat := 0
 
-/-- How many different parts are looked at for one reading, at most. A reading that needs
-more ends in `unsure`, so that one proposition cannot use up the time of a whole catalog. -/
-def workLimit : Nat := 400000
+def Tab.insert {G : Grammar} (tab : Tab G) (e : Entry G) : Tab G :=
+  { map := tab.map.insert (e.scope, e.cat, e.text) e, work := tab.work + 100 + e.text.length }
+
+/-- How much work one reading may take (`Tab.work`). It keeps one proposition from using up the
+time of a whole catalog, whatever its size: a reading that needs more ends in `unsure` and is
+not shown, with that reason. The time of a search grows with the characters looked at, not with
+the number of the parts alone. -/
+def workLimit : Nat := 100000000
 
 def Tab.find? {G : Grammar} (tab : Tab G) (scope : List Txt) (c : Cat) (cs : Txt) :
     Option (Found G scope c cs) :=
-  match tab[(scope, c, cs)]? with
+  match tab.map[(scope, c, cs)]? with
   | some ⟨s', c', cs', f⟩ =>
     if h : s' = scope ∧ c' = c ∧ cs' = cs then some (h.1 ▸ h.2.1 ▸ h.2.2 ▸ f) else none
   | none => none
@@ -268,12 +276,13 @@ theorem at_iff {G : Grammar} {scope : List Txt} {c : Cat} {after : Txt} {hs : Li
 
 variable {G : Grammar}
 
-/-- The first tree takes exactly the first `i` characters. -/
+/-- The first tree takes exactly the first `i` characters. `pr`: whether their brackets are in
+pairs, known to the caller (`splits`), which counts them once for all `i`. -/
 def atSplit (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) (after : Txt)
     (scope : List Txt) (cs : Txt) (i : Nat) (hi : i ≤ cs.length) (rest : Txt) (hrest : rest = cs.drop i)
-    (tab : Tab G) :
+    (pr : Bool) (hpr : paired (cs.take i) = pr) (tab : Tab G) :
     { r : Res Kids // r.Says (At G scope c after hs cs i) } × Tab G :=
-  if hp : after <+: rest ∧ (hs = [] → after.length = rest.length) ∧ paired (cs.take i) = true then
+  if hp : pr = true ∧ after <+: rest ∧ (hs = [] → after.length = rest.length) then
     match rec scope c (cs.take i) tab with
     | (⟨.none, h⟩, tab) =>
       (⟨.none, fun ks hk => by
@@ -293,7 +302,7 @@ def atSplit (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) 
         | ⟨.unsure, _⟩ => ⟨.unsure, trivial⟩
         | ⟨.one r, hr⟩ => ⟨.one (.cons t r), by
             subst hrest
-            refine ⟨(at_iff hi t r).2 ⟨h.1, hp.1, hr.1⟩, fun ks hk => ?_⟩
+            refine ⟨(at_iff hi t r).2 ⟨h.1, hp.2.1, hr.1⟩, fun ks hk => ?_⟩
             obtain ⟨t', r', rfl, _⟩ := hk.2
             have hk := (at_iff hi t' r').1 hk
             have e := h.2 t' hk.1
@@ -310,7 +319,7 @@ def atSplit (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) 
       subst hrest
       obtain ⟨t, r, rfl, _⟩ := hk.2
       have hk := (at_iff hi t r).1 hk
-      refine hp ⟨hk.2.1, fun he => ?_, hk.1.2 ▸ tree_paired G t _ _ hk.1.1⟩
+      refine hp ⟨hpr.symm.trans (hk.1.2 ▸ tree_paired G t _ _ hk.1.1), hk.2.1, fun he => ?_⟩
       subst he
       obtain ⟨ho, hf⟩ : CandK G _ [] _ r := hk.2.2
       cases r with
@@ -321,12 +330,27 @@ def atSplit (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) 
         simp [Kids.fill] at hf
         simp [← hf]⟩, tab)
 
-/-- The first tree takes `i` or more characters; `rest` is what follows the first `i`. -/
+/-- How many brackets are open after one more character. -/
+theorem depth_take_succ {cs rest : Txt} {x : Char} {i d : Nat} (hr : x :: rest = cs.drop i)
+    (hd : depth 0 (cs.take i) = some d) : depth 0 (cs.take (i + 1)) = depth d [x] := by
+  have ht : cs.take (i + 1) = cs.take i ++ [x] := by
+    rw [List.take_add, ← hr]; rfl
+  rw [ht, depth_append, hd]; rfl
+
+/-- Once a bracket is closed that was not opened, no longer beginning has its brackets in pairs. -/
+theorem depth_none_take {cs : Txt} {i j : Nat} (h : depth 0 (cs.take i) = none) (hij : i ≤ j) :
+    depth 0 (cs.take j) = none := by
+  obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le hij
+  rw [List.take_add, depth_append, h]; rfl
+
+/-- The first tree takes `i` or more characters; `rest` is what follows the first `i`, `d` the
+number of brackets open after them. The search ends where a bracket is closed that was not
+opened: no tree has such a beginning (`tree_paired`). -/
 def splits (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) (after : Txt)
     (scope : List Txt) (cs : Txt) : (rest : Txt) → (i : Nat) → i ≤ cs.length → rest = cs.drop i →
-    Tab G → { r : Res Kids // r.Says (From G scope c after hs cs i) } × Tab G
-  | [], i, hi, hr, tab =>
-    let (a, tab) := atSplit rec recK c after scope cs i hi [] hr tab
+    (d : Nat) → depth 0 (cs.take i) = some d → Tab G → { r : Res Kids // r.Says (From G scope c after hs cs i) } × Tab G
+  | [], i, hi, hr, d, hd, tab =>
+    let (a, tab) := atSplit rec recK c after scope cs i hi [] hr (d == 0) (by simp [paired, hd]) tab
     (⟨a.1, by
       have hlen : cs.length ≤ i := by simpa using hr.symm
       have hno : (Res.none : Res Kids).Says (From G scope c after hs cs (i + 1)) := by
@@ -335,13 +359,27 @@ def splits (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) (
         simp [Kids.fill] at this; omega
       have := Res.or_says a.2 hno (fun ks => from_iff ks)
       revert this; cases a.1 <;> exact id⟩, tab)
-  | x :: rest, i, hi, hr, tab =>
-    let (a, tab) := atSplit rec recK c after scope cs i hi (x :: rest) hr tab
+  | x :: rest, i, hi, hr, d, hd, tab =>
+    let (a, tab) := atSplit rec recK c after scope cs i hi (x :: rest) hr (d == 0) (by simp [paired, hd]) tab
     have hlt : i + 1 ≤ cs.length := by
       have := congrArg List.length hr; simp at this; omega
-    let (b, tab) := splits rec recK c after scope cs rest (i + 1) hlt
-      (by rw [← List.drop_drop, ← hr]; rfl) tab
-    (⟨a.1.or b.1, Res.or_says a.2 b.2 (fun ks => from_iff ks)⟩, tab)
+    match hx : depth d [x] with
+    | some d' =>
+      let (b, tab) := splits rec recK c after scope cs rest (i + 1) hlt
+        (by rw [← List.drop_drop, ← hr]; rfl) d' ((depth_take_succ hr hd).trans hx) tab
+      (⟨a.1.or b.1, Res.or_says a.2 b.2 (fun ks => from_iff ks)⟩, tab)
+    | none =>
+      (⟨a.1, by
+        have hno : (Res.none : Res Kids).Says (From G scope c after hs cs (i + 1)) := by
+          rintro ks ⟨⟨ho, ht⟩, t, r, rfl, hl⟩
+          have hp := tree_paired G t _ _ ho.1
+          have hcut : cs.take t.text.length = t.text := by
+            rw [← ht]; simp [Kids.fill]
+          have := depth_none_take ((depth_take_succ hr hd).trans hx) hl
+          rw [hcut] at this
+          simp [paired, this] at hp
+        have := Res.or_says a.2 hno (fun ks => from_iff ks)
+        revert this; cases a.1 <;> exact id⟩, tab)
 
 /-- The trees in the places of a rule. -/
 def places (rec : Rec G) : (hs : List (Cat × Txt)) → RecK G hs
@@ -355,7 +393,7 @@ def places (rec : Rec G) : (hs : List (Cat × Txt)) → RecK G hs
         | nil => exact h hk.2.symm
         | cons _ _ => exact absurd hk.1 (by simp [Kids.Ok])⟩, tab)
   | (c, after) :: hs, scope, cs, tab =>
-    let (a, tab) := splits rec (places rec hs) c after scope cs cs 0 (Nat.zero_le _) rfl tab
+    let (a, tab) := splits rec (places rec hs) c after scope cs cs 0 (Nat.zero_le _) rfl 0 rfl tab
     (⟨a.1, by
       refine a.2.congr fun ks => ⟨fun h => h.1, fun h => ⟨h, ?_⟩⟩
       cases ks with
@@ -417,15 +455,15 @@ def byTokens (G : Grammar) (scope : List Txt) (c : Cat) (cs : Txt) : (ks : List 
         · exact ⟨h, k, rfl, .head _⟩
         · exact ⟨h, k', rfl, .tail _ hm⟩)⟩
 
-/-- 意味: 文字の列を、その文字になる構造に戻す。`fuel` は探す深さの上限、`workLimit` は調べる部品の数の
-上限で、どちらかを超えれば何も主張しない（`unsure`）。 -/
+/-- 意味: 文字の列を、その文字になる構造に戻す。`fuel` は探す深さの上限、`workLimit` は調べる量（部品の文字数の
+合計）の上限で、どちらかを超えれば何も主張しない（`unsure`）。 -/
 def parse (ix : Index G) : Nat → Rec G
   | 0, _, _, _, tab => (⟨.unsure, trivial⟩, tab)
   | fuel + 1, scope, c, cs, tab =>
     match tab.find? scope c cs with
     | some f => (f, tab)
     | none =>
-      if tab.size > workLimit then (⟨.unsure, trivial⟩, tab) else
+      if tab.work > workLimit then (⟨.unsure, trivial⟩, tab) else
       let a := byTokens G scope c cs c.tokens (fun _ h => h)
       let rs := ix.get c cs.getLast?
       let (b, tab) := byRules (parse ix fuel) scope c cs rs.1 (fun r h => by
@@ -442,6 +480,6 @@ def parse (ix : Index G) : Nat → Rec G
             exact .inl ⟨h, k, rfl, h.1.1⟩
           | node r ks => exact .inr ⟨h, r, ks, rfl, by rw [rs.2]; exact mem_writers G h⟩
         · rintro (h | h) <;> exact h.1)⟩
-      (f, tab.insert (scope, c, cs) ⟨scope, c, cs, f⟩)
+      (f, tab.insert ⟨scope, c, cs, f⟩)
 
 end Flowtract.Reading

@@ -578,6 +578,10 @@ def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) : Flowtract.
     ({ name := c.entry.name, kind := kindText c.entry.kind, title := c.entry.title
        reading := rd.facts[c.entry.name]?, namesGiven := (rd.namesGiven[c.entry.name]?).getD [] } :
       Flowtract.Reading.Quality.Decl)
+  let conditions := d.catalog.general.flatMap fun g => g.item.parts.zipIdx.map fun (p, k) =>
+    ({ place := { group := g.item.group, target := g.item.target, requirement := g.item.id, condition := k + 1
+                  conditionText := p.title, declaration := "" }
+       scene := (Describe.sceneAt p.description).isSome } : Flowtract.Reading.Quality.Condition)
   let places := d.catalog.general.flatMap fun g =>
     let i := g.item
     let at_ (k : Nat) (t : String) (s : String) : Flowtract.Reading.Quality.Place :=
@@ -588,7 +592,7 @@ def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) : Flowtract.
   -- the vocabulary of a package the project requires (the formal package of Flowtract, for one) is not the project's:
   -- its findings are not reported as the project's, which could not fix them
   let own : Std.HashSet String := x.decls.foldl (fun m c => if c.external then m else m.insert c.entry.name) {}
-  { decls, places, kept := rd.kept, vocabulary := rd.problems.filter (own.contains ·.1),
+  { decls, places, conditions, kept := rd.kept, vocabulary := rd.problems.filter (own.contains ·.1),
     unusedPhrases := rd.unusedPhrases.filter own.contains }
 
 structure Args where
@@ -790,7 +794,8 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let viewsOf ← Views.all (graft core env) (written x names fun _ => true) expected
   let tv ← IO.monoMsNow
   -- the readings in words, each compared with its proposition; without them the catalog is whole
-  let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true)
+  let shown := a.indexes.map (·.1) ++ a.targets.toList ++ a.goals.toList ++ a.project.toList
+  let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true) shown
     catch e => pure { counts := s!"none: {e}" }
   let (readingOf, vocabulary, counts) := (rd.readings, rd.vocabulary, rd.counts)
   let quality := qualityInput x d rd
@@ -808,7 +813,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let t4 ← IO.monoMsNow
   try
     IO.FS.withFile out .write fun h =>
-      displayJ h x d cmp printedOf readingOf viewsOf [("readings", vocabulary),
+      displayJ h x d cmp printedOf readingOf viewsOf [("readings", vocabulary), ("premises", rd.premises), ("schemas", rd.schemas),
         ("quality", Flowtract.Reading.Quality.json quality), ("qualityText", q (Flowtract.Reading.Quality.text quality)), ("lean", q Lean.versionString), ("roots", strs (a.roots.map (·.toString))),
         ("limit", toString a.limit), ("compared", bool baseline.isSome),
         ("symbols", Math.rulesJ)]

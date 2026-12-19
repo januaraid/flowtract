@@ -25,6 +25,10 @@ finds the declarations of the types below in the compiled modules.
   for the second variable `x`). A name given for `x` also names a later variable `x` whose
   type has the same words as that of the first variable `x` it named; names Lean made, such
   as `__src`, can be named as they are.
+* `reading_column` gives the words of a term that reads a column of a row, with the name of the
+  column in the place of its position; `reading_intro` (and `reading_intro_column`) those of "there is such a value", which
+  the reading then names; `reading_rows` says by which table's columns the positions of a
+  variable are called, where the proposition does not determine the table.
 * `reading_keep` says that a definition is shown by its Lean name on purpose, and why (a name
   of a product, of SQL or of BigQuery that a reader knows as it is). It gives no words; the
   quality check (`Flowtract.Reading.Quality`) lists such a name as kept, not as missing.
@@ -48,6 +52,12 @@ structure Phrase {α : Sort u} (pattern : α) where
   noun : Bool := false
   /-- 意味: 用語の参照先に出す説明。 -/
   note : String := ""
+  /-- The parameter that is the position of a column: the template shows the name of the column
+  there. The phrase is used only where the table of the row is determined (`Flowtract.Reading.nameAt?`). -/
+  column : String := ""
+  /-- The line that introduces a value with these words (`introValue`, `introContent`): the
+  pattern is the condition on the value, `fun x => t = some x`. Empty: an ordinary phrase. -/
+  introduces : String := ""
 
 /-- 意味: 同じ式が 2 回以上出る命題で、その式に付ける短い名前。 -/
 structure Alias {α : Sort u} (pattern : α) where
@@ -60,6 +70,11 @@ structure VariableNames {α : Sort u} (declaration : α) where
 /-- 意味: 定義を、読み下しで Lean の名前のまま示すことが意図的であること、とその理由。 -/
 structure Keep {α : Sort u} (declaration : α) where
   reason : String
+
+/-- 意味: 宣言の変数（行、または行のリスト）の列を、どのテーブルの列名で示すか。作者が書く。 -/
+structure RowNames {α : Sort u} (declaration : α) where
+  /-- The Lean name of the variable and the name of the table. -/
+  tables : List (String × String)
 
 /-- What a compiled declaration of a phrase is checked for. -/
 def problemOf (shown : List String) (template : String) (own : Bool) : Option TemplateProblem :=
@@ -94,18 +109,50 @@ private def asFun (bs : TSyntaxArray `Lean.Parser.Term.bracketedBinder) (v : TSy
 
 open Lean in
 private def declare (n : TSyntax `ident) (bs : TSyntaxArray `Lean.Parser.Term.bracketedBinder) (s : TSyntax `str) (v : TSyntax `term)
-    (noun : Bool) (own : Bool) (note : Option (TSyntax `str)) : MacroM (TSyntax `command) := do
+    (noun : Bool) (own : Bool) (note : Option (TSyntax `str)) (column : String := "") (introduces : String := "") : MacroM (TSyntax `command) := do
   if let some p := problemOf (explicitNames bs) s.getString own then
     Macro.throwErrorAt s p.message
   let body ← asFun bs v
   let nn := if noun then mkIdent ``Bool.true else mkIdent ``Bool.false
   let note := note.getD (Syntax.mkStrLit "")
-  `(def $n : Flowtract.Reading.Phrase ($body) := { template := $s, noun := $nn, note := $note })
+  `(def $n : Flowtract.Reading.Phrase ($body) := { template := $s, noun := $nn, note := $note, column := $(Syntax.mkStrLit column), introduces := $(Syntax.mkStrLit introduces) })
 
 open Lean in
 /-- Words for a term: `reading_phrase name (x : T) : "words {x}" := term`. -/
 macro "reading_phrase " n:ident bs:bracketedBinder* " : " s:str note:(&" note " str)? " := " v:term : command => do
   declare n bs s v false true (note.map fun x => ⟨x.raw[1]⟩)
+
+open Lean in
+/-- Words for a term that reads a column of a row by its position, where the column can be
+named: `reading_column name (r : Row) (i : Nat) : "{r}の `{i}` 列" at i := r[i]?`. -/
+macro "reading_column " n:ident bs:bracketedBinder* " : " s:str " at " i:ident note:(&" note " str)? " := " v:term : command => do
+  let c := i.getId.eraseMacroScopes.toString
+  if !(explicitNames bs).contains c then Macro.throwErrorAt i "this is no explicit parameter"
+  declare n bs s v false true (note.map fun x => ⟨x.raw[1]⟩) (column := c)
+
+open Lean in
+/-- The line that names the value: `value` (この値を) or `content` (その内容を). -/
+private def introLine (k : TSyntax `ident) : MacroM String :=
+  match k.getId.eraseMacroScopes with
+  | `value => pure "introValue"
+  | `content => pure "introContent"
+  | _ => Macro.throwErrorAt k "`value` or `content` is expected"
+
+open Lean in
+/-- Words for "there is such a value", which the reading then names:
+`reading_intro name (r : Row) (i : Nat) : "{r}の位置{i}の列の値は整数である" value := fun n : Int => r[i]? = some (Value.int n)`
+reads `∃ n, r[i]? = some (Value.int n) ∧ …` as 「…の列の値は整数である。この値を「n」とする。」. `value` or
+`content` is the word for what is named. -/
+macro "reading_intro " n:ident bs:bracketedBinder* " : " s:str k:ident " := " v:term : command => do
+  declare n bs s v false true none (introduces := ← introLine k)
+
+open Lean in
+/-- `reading_intro` with the name of the column in the place of its position:
+`reading_intro_column name (r : Row) (i : Nat) : "{r}の `{i}` 列の値は整数である" at i value := …`. -/
+macro "reading_intro_column " n:ident bs:bracketedBinder* " : " s:str " at " i:ident k:ident " := " v:term : command => do
+  let c := i.getId.eraseMacroScopes.toString
+  if !(explicitNames bs).contains c then Macro.throwErrorAt i "this is no explicit parameter"
+  declare n bs s v false true none (column := c) (introduces := ← introLine k)
 
 open Lean in
 /-- Words for a type, which may also name a variable of the type. -/
@@ -138,6 +185,17 @@ macro "reading_names " d:ident " : " ps:sepBy1(group((ident <|> str) " => " str)
     `(($(Syntax.mkStrLit key), $name))
   let n := mkIdent (d.getId ++ `readingNames)
   `(def $n : Flowtract.Reading.VariableNames @$d := { names := [$items,*] })
+
+open Lean in
+/-- The table whose column names are used for a variable of a declaration that is a row or a
+list of rows: `reading_rows qualifies : order => "project.raw.orders"`. The reading says so in
+a line of its own; it does not claim that the variable is a row of the table. -/
+macro "reading_rows " d:ident " : " ps:sepBy1(group(ident " => " str), ", ") : command => do
+  let items ← ps.getElems.mapM fun p => do
+    let table : TSyntax `str := ⟨p.raw[2]⟩
+    `(($(Syntax.mkStrLit (p.raw[0].getId.eraseMacroScopes.toString)), $table))
+  let n := mkIdent (d.getId ++ `readingRows)
+  `(def $n : Flowtract.Reading.RowNames @$d := { tables := [$items,*] })
 
 open Lean in
 /-- A definition that is shown by its Lean name on purpose: `reading_keep Name : "reason"`. -/
