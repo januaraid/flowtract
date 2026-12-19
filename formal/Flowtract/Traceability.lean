@@ -161,6 +161,8 @@ structure Entry where
 def Entry.all (e : Entry) : List Lean.Name :=
   e.guarantees.flatMap (·.statements) ++ e.theorems
 
+-- (the list is one literal, and its elaboration recurses with its length)
+set_option maxRecDepth 64000 in
 def requirements : List Entry := [
   { id := "REQ-01",
     title := "外部の AI と人が、要件を Lean の命題として作成・変更するための材料を受け取り、下書きを機械的に検査できる",

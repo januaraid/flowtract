@@ -54,12 +54,6 @@ reading_names Flowtract.Adapter.Dbt.added_macro_only_warns : "kv" => "足すマ�
 reading_noun targetErrorWord : "対象の名前を断る理由" := Cli.TargetError
 reading_phrase targetErrorUnknown (n : String) : "名前{n}は不明という理由" := Cli.TargetError.unknown n
 reading_phrase targetErrorAmbiguous (n : String) (cs : List String) : "名前{n}はあいまいという理由（候補は{cs}）" := Cli.TargetError.ambiguous n cs
-reading_noun mentionedWord : "ノードのSQLに現れるテーブル名" note "1 つのノードと、その SQL に現れるテーブルの名前。" := Translate.Mentioned
-reading_phrase stepInputRead (i : Translate.StepInput) : "{i}のうち、成果物の読み取りに渡すもの" := i.read
-reading_phrase readOptionsOf (os : List (String × String)) : "オプション{os}のうち、操作 read に渡すもの" := Translate.readOptions os
-reading_phrase translationOrder (t : Translate.Translation) : "{t}の閉包のノードの並び" := t.order
-reading_phrase translateGraphOf (sha : ByteArray → String) (e : Adapter.Content) (ms : List Translate.Mentioned) :
-    "読み取った内容{e}と、SQL に現れるテーブル名{ms}から作った依存グラフ（ハッシュ：{sha}）" := Translate.graphOf sha e ms
 reading_phrase stringParts (s t : String) : "文字列{s}を{t}で区切った部分の一覧" := s.splitOn t
 reading_names Flowtract.Translate.interruptedFinal_exit : "seen" => "上限の到達の種類"
 reading_names Flowtract.Adapter.Dbt.added_macro_same_judgement : "kv" => "足すマクロ"
