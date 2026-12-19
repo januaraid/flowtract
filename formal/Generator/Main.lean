@@ -410,7 +410,7 @@ def causesIn (table : Std.HashMap String Decl) (start : List String)
   marks.filterMap fun (n, change) =>
     if seen.contains n then
       let path := pathTo seen n []
-      if isChain (refsOf table) path then some ⟨n, change, path⟩ else some ⟨n, change, []⟩
+      if isChain (refsOf table) path then some { name := n, change, path } else some { name := n, change, path := [] }
     else none
 
 def causeJ (c : Cause) : String :=

@@ -21,6 +21,10 @@ line was computed again: a result made "established", a notice or a first line w
 of conditions) reach the
 refusal; that a result is not saved inside the Lean project; that the writing follows
 the rules for generated files; that the catalog carries the results, and that `verify` takes none.
+
+It also runs the comparison of two sets of requirements (`docs --baseline`) through the product: a change of the
+content of an assumption, of a definition below it or of a declared input schema, with every statement as it was,
+is listed at every requirement that rests on it, as a change of a premise.
 """
 import hashlib
 import json
@@ -310,6 +314,79 @@ def check_page(x, project, results):
     check(code == 0 and found is None and not {"savedResults", "status"} & set(json.loads((plain / "catalog.json").read_text(encoding="utf-8"))), f"without --results the catalog has no such part and no states (exit {code})")
 
 
+ASSUMPTIONS = """def enough (n : Nat) : Prop := 0 ≤ n
+
+/-- An assumption of one proposition. -/
+def ordersLarge : AssumptionDef :=
+  { tables := ["flowtract-fixture.raw.orders"], pred := fun db => ∃ t, db "flowtract-fixture.raw.orders" = some t ∧ 0 ≤ t.length }
+
+/-- A common assumption, through a definition. -/
+def ordersEnough : AssumptionDef :=
+  { tables := ["flowtract-fixture.raw.orders"], pred := fun db => ∃ t, db "flowtract-fixture.raw.orders" = some t ∧ enough t.length }
+
+/-- 意味: 製品の経路の検査に使う、小さな要件体系。"""
+
+
+def check_difference(x):
+    """`docs --baseline`: a change of what a requirement assumes, with every statement left as it is, is never lost."""
+    print("the comparison of two sets of requirements: a changed premise")
+    r = x.r
+
+    def project(name):
+        made = x.made.project("dataform", name)
+        requirements = made / "Shop" / "PipelineTest" / "Requirements.lean"
+        replace_in(requirements, "/-- 意味: 製品の経路の検査に使う、小さな要件体系。", ASSUMPTIONS)
+        replace_in(requirements, "statement := ``Shop.PipelineTest.rowsFromOrders }", "statement := ``Shop.PipelineTest.rowsFromOrders, assumptions := [``Shop.PipelineTest.ordersLarge] }")
+        replace_in(requirements, '      title := "Valid orders (pipeline test)"', '      title := "Valid orders (pipeline test)"\n      commonAssumptions := [``Shop.PipelineTest.ordersEnough]')
+        replace_in(requirements, "import Flowtract.Spec\n", "import Flowtract.Spec\nimport Flowtract.Verify.Counterexample\n")
+        # only the specification is compared: the proofs of the test system are about other assumptions
+        replace_in(made / "flowtract.toml", 'roots = ["Shop"]', 'roots = ["Shop.Inputs", "Shop.PipelineTest.Requirements"]')
+        return made, requirements
+
+    def build(made):
+        p = subprocess.run(["lake", "build", "Shop.PipelineTest.Requirements"], cwd=made, env=r.env, stdin=subprocess.DEVNULL, capture_output=True)
+        check(p.returncode == 0, f"lake builds the specification ({text(p.stdout)[-300:]})")
+
+    old, _ = project("difference-old")
+    build(old)
+    new, requirements = project("difference-new")
+    inputs = new / "Shop" / "Inputs.lean"
+    cases = [("nothing", None, None, None, None),
+             ("the content of the assumption of one proposition", requirements, "some t ∧ 0 ≤ t.length", "some t ∧ 1000 ≤ t.length", "ordersLarge"),
+             ("the content of a common assumption", requirements, "some t ∧ enough t.length", "some t ∧ enough t.length ∧ t.length ≠ 7", "ordersEnough"),
+             ("a definition below a common assumption", requirements, "Prop := 0 ≤ n", "Prop := 1000 ≤ n", None),
+             ("the mode of a column of a declared input schema", inputs, None, None, None)]
+    for what, path, before, after, name in cases:
+        if path is not None:
+            original = path.read_text(encoding="utf-8")
+            if before is None:
+                cv.declare_required(new, "customer_id")
+            else:
+                replace_in(path, before, after)
+        build(new)
+        out = x.fresh("catalog")
+        code, said, _ = docs(r, new, out, ["--baseline", old])
+        if not check(code == 0, f"{what}: docs compares the two projects (exit {code}: {text(said)[:300]})"):
+            continue
+        d = json.loads((out / "diff.json").read_text(encoding="utf-8"))["diff"]
+        ids = [q["item"]["id"] for q in json.loads((out / "catalog.json").read_text(encoding="utf-8"))["requirements"]]
+        changed = {c["new"]["item"]["id"]: c for c in d["changed"]}
+        affected = {a["key"][2]: a for a in d["affected"]}
+        check(not d["added"] and not d["removed"] and not d["unconfirmed"], f"{what}: no requirement is listed as added, removed or not compared")
+        if path is None:
+            check(not changed and not affected and not d["premiseDeclarations"], f"{what} changed: nothing is listed")
+            continue
+        if name is not None:
+            full = f"Shop.PipelineTest.{name}"
+            check(sorted(changed) == sorted(ids) and all("premises" in c["kinds"] and "statements" not in c["kinds"] and full in c["premisesAdded"] and full in c["premisesRemoved"] for c in changed.values()),
+                  f"{what}: every requirement under it is listed as changed in its premises, with the assumption ({sorted(changed)} of {ids})")
+            check(full in d["premiseDeclarations"], f"{what}: the assumption is marked as a premise among the changed declarations")
+        else:
+            check(sorted(affected) == sorted(ids) and all(any(c["premise"] for c in a["causes"]) for a in affected.values()),
+                  f"{what}: every requirement is listed as possibly affected through a premise ({sorted(affected)} of {ids})")
+        path.write_text(original, encoding="utf-8", newline="\n")
+
+
 def main():
     if sys.version_info < (3, 10):
         print("this script needs Python 3.10 or later; found Python " + sys.version.split()[0])
@@ -342,6 +419,7 @@ def main():
             check_not_established(x, project)
             check_changes(x, project, results)
         check_counterexample(x)
+        check_difference(x)
     check(fixture_state(shop) == before, "no file of the fixture was changed or added by the runs")
     print(f"{cv.CHECKS} checks, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")
     if cv.FAILURES:

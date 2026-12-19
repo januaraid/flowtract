@@ -241,7 +241,7 @@ def requirements : List Entry := [
           technical := "宣言の表示は、抽出した宣言（原文、ドキュメントコメント、種類。無ければ無し）をそのまま持ち、その論理構造から、宣言の型と本体を復元できる。" }, statements := [``Flowtract.Catalog.declView_faithful] },
       { title := "抽出できなかった文は、ページに載せずに診断に挙げ、別の文で埋めない",
         description := {
-          summary := "要件のページに載る文は、要件が挙げた名前の宣言だけである。要件か条件が挙げた名前の宣言が手に入らなければ、その名前を、表示できないものの一覧に挙げる。"
+          summary := "要件のページに載る文は、要件が挙げた名前の宣言だけである。要件か条件が挙げた文や前提、宣言した入力スキーマが手に入らなければ、その名前を、表示できないものの一覧に挙げる。"
           scene := some { who := "要件を書く人", situation := "文の名前を変えたのに、要件の側の名前を直し忘れた", wants := "黙って別の文が示されたり消えたりせず、手に入らない名前が知らされる" }
           technical := "診断には、抽出できなかった文のほかに、抽出器が報告した問題、行き先の無い参照、依存を取得できない宣言も載る。"
           limits := "条件が挙げる文が 1 つも手に入らなければ、その条件は、ページの上では、文を挙げていない条件と同じに見える。違いは診断で分かる。" }, statements := [``Flowtract.Catalog.display_statements, ``Flowtract.Catalog.display_diagnostics, ``Flowtract.Catalog.diagnostics_complete] },
@@ -2139,12 +2139,13 @@ def requirements : List Entry := [
           scene := some { who := "要件の責任者", situation := "使われなくなったはずの最終テーブルの要件体系が、整理のために削除された", wants := "そのテーブルに求めていた要件が何だったかを、削除された要件として読み返す" }
           outOfScope := "削除が正しいかどうかは、Flowtract の外で判断する。" },
         statements := [``Flowtract.Catalog.requirementDelta_target] },
-      { title := "どの一覧にも挙がらない要件は、書かれた内容も、その文の依存先も同じである",
+      { title := "どの一覧にも挙がらない要件は、文も前提も、それらの依存先も同じである",
         description := {
-          summary := "追加・変更・影響の可能性あり・影響未確認のどれにも挙がらない要件について述べる。文の依存先は、直接のものも間接のものも含む。"
+          summary := "追加・変更・影響の可能性あり・影響未確認のどれにも挙がらない要件について述べる。書かれた内容、命題の文、置いている前提（要件体系の共通の前提と、命題だけの前提）が同じで、それらが直接または間接に参照する定義も同じである。前提の内容だけが変わっても、その前提を使う要件は、前提の変更として挙がる。最終テーブルの要件では、宣言した入力スキーマも前提に数える。"
           scene := some { who := "要件のレビュー担当者", situation := "要件が数十あり、比較には数件だけが挙がっている", wants := "挙がっていない要件は読み直さなくてよいと判断する" }
+          limits := "どの入力テーブルをその最終テーブルが読むかは、この比較では分からない。そのため、宣言した入力スキーマのどこかが変われば、最終テーブルの要件のすべてを「影響の可能性あり」に挙げる。手に入らない前提や文は比べられず、診断に挙がる（REQ-03）。"
         },
-        statements := [``Flowtract.Catalog.general_unlisted_unaffected] },
+        statements := [``Flowtract.Catalog.general_unlisted_unaffected, ``Flowtract.Describe.Check.systemItems_premises] },
       { title := "依存の情報を取得できないものは「影響未確認」とし、「変更なし」としない", description := { summary := "「影響なし」とするのは、推移的な依存が両方の集合で同じであると確かめられたときだけである。" },
         statements := [``Flowtract.Catalog.impact_unconfirmed, ``Flowtract.Catalog.unaffected_same_dependencies] },
       { title := "要件は、最終テーブルと識別子が同じものどうしだけを対応づけ、候補が複数あるときは、先に現れたものを選ばない",
@@ -2153,7 +2154,7 @@ def requirements : List Entry := [
           scene := some { who := "要件のレビュー担当者", situation := "同じ識別子の要件が、誤って 2 つ書かれている", wants := "違う要件どうしが 1 つの変更として並べられて、誤解することがないようにする" }
           technical := "索引（要件の一覧の名前）も同じでなければ対応づけない。どちらの集合にも 1 件だけで内容が違えば、必ず変更として組になる。" },
         statements := [``Flowtract.Catalog.requirementDelta_sound, ``Flowtract.Catalog.requirementDelta_paired] },
-      { title := "要件の題名・分類・目的と対象の文・条件の文・注記・命題の割り当ての違いは、変更の種類として名指される", description := { summary := "同じ識別子の 2 つの要件について、変更の種類が 1 つも挙がらなければ、2 つは同じである。" },
+      { title := "要件の題名・分類・目的と対象の文・条件の文・注記・命題の割り当て・前提の違いは、変更の種類として名指される", description := { summary := "同じ識別子の 2 つの要件について、変更の種類が 1 つも挙がらなければ、2 つは同じである。" },
         statements := [``Flowtract.Catalog.itemChanges_nil] },
       { title := "変更された要件の条件は、形式命題の有無にかかわらず、追加・削除・変更が条件ごとに漏れなく示される", description := { scene := some { who := "要件のレビュー担当者", situation := "外部の AI が、既存の要件の条件を書き換えた", wants := "どの条件が追加・削除・変更されたかを、見落とさずに確認する" }, summary := [.paragraph "条件は題名だけで対応づける。両方に同じ内容である条件は挙げない。題名が同じで違いのある条件がそれぞれちょうど 1 件なら変更として、説明文の違い、挙げている形式命題の違い、形式命題が付いたこと、形式命題が無くなったことを種類として名指す。", .paragraph "題名が書き換えられた条件は、削除と追加として挙がる（どれがどれを引き継いだかを推測しない）。挙がるのは実際に違う条件だけで、変更として挙がる組には違いの種類が必ず挙がる。条件の並び順と、同じ内容の条件の数の違いは、条件ごとの違いには挙げない。条件の一覧が違うのに条件ごとの違いが 1 つも挙がらないのは、両方が同じ条件を持ち、並び順か数だけが違うときに限る。"], technical := "変更として対にすることのうち、命題（conditionDelta_paired）が述べるのは、どちらの要件でもその題名の条件が 1 件だけで、内容が違う場合である。同じ題名の条件がほかにもあり、違いのあるものだけを数えると 1 件ずつになる場合に対にすることは、定義の形による。" },
         statements := [``Flowtract.Catalog.conditionDelta_covers, ``Flowtract.Catalog.conditionDelta_sound, ``Flowtract.Catalog.conditionDelta_paired, ``Flowtract.Catalog.partChanges_nil, ``Flowtract.Catalog.conditionsRearranged_iff] },
