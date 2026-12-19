@@ -12,11 +12,11 @@ reading_noun vqInput : "品質検査の入力" note "カタログの宣言、レ
 reading_phrase vqPlaces (x : Reading.Quality.Input) : "{x}のうち、レビューで宣言に出会う場所の一覧" := x.places
 reading_phrase vqDecls (x : Reading.Quality.Input) : "{x}のうち、宣言の一覧" := x.decls
 reading_noun vqPlace : "レビューの場所" note "要件と、その条件の位置。" := Reading.Quality.Place
-reading_phrase vqPlaceDecl (p : Reading.Quality.Place) : "{p}にある宣言の名前" := p.declaration
+reading_phrase vqPlaceDecl (p : Reading.Quality.Place) : "{p}にある宣言名" := p.declaration
 reading_noun vqDecl : "検査から見た宣言" note "名前、種類、題名、読み下しの事実。" := Reading.Quality.Decl
-reading_phrase vqDeclName (d : Reading.Quality.Decl) : "{d}の名前" := d.name
-reading_phrase vqDeclKind (d : Reading.Quality.Decl) : "{d}の種類" := d.kind
-reading_phrase vqDeclTitle (d : Reading.Quality.Decl) : "{d}の題名" note "無ければ値なし。" := d.title
+reading_phrase vqDeclName (d : Reading.Quality.Decl) : "{d}が持つ宣言名" := d.name
+reading_phrase vqDeclKind (d : Reading.Quality.Decl) : "{d}が持つ種類" := d.kind
+reading_phrase vqDeclTitle (d : Reading.Quality.Decl) : "{d}が持つ題名" note "無ければ値なし。" := d.title
 reading_phrase vqDeclReading (d : Reading.Quality.Decl) : "{d}の読み下しについて分かった事実" note "読み下しを作らない宣言では値なし。" := d.reading
 reading_noun vqFacts : "読み下しの事実" note "1 つの宣言の読み下しについて、生成器が見つけたこと。" := ReadingFacts
 reading_phrase vqExtent (r : ReadingFacts) : "{r}のうち、読み下せた範囲" note "full（すべて）、part（一部は原文）、none（示せない）のどれか。" := r.extent
@@ -26,10 +26,10 @@ reading_phrase vqWhy (r : ReadingFacts) : "{r}のうち、読み下しを示せ�
 reading_phrase vqMade (r : ReadingFacts) : "{r}では、読み下しを作ることはできた" note "作ったが、元の命題に戻ることを確かめられなかった場合を含む。" := r.made = true
 reading_noun vqFinding : "検査の結果の項目" note "どの宣言の、どの場所の、どの問題か。" := Finding
 reading_phrase vqFindings (x : Reading.Quality.Input) : "{x}に対する検査の結果" := findings x
-reading_phrase vqFindingDecl (f : Finding) : "{f}の宣言の名前" := f.declaration
+reading_phrase vqFindingDecl (f : Finding) : "{f}が挙げる宣言名" := f.declaration
 reading_phrase vqFindingPlace (f : Finding) : "{f}が挙げるレビューの場所" note "場所が決まらないときは値なし。" := f.place
-reading_phrase vqFindingIssue (f : Finding) : "{f}の問題" := f.issue
-reading_phrase vqFindingClass (f : Finding) : "{f}の分類" := f.cls
+reading_phrase vqFindingIssue (f : Finding) : "{f}が挙げる問題" := f.issue
+reading_phrase vqFindingClass (f : Finding) : "{f}が付ける分類" := f.cls
 reading_noun vqIssue : "品質の問題" := Issue
 reading_phrase vqIssuesOf (d : Reading.Quality.Decl) : "{d}について検査が見つける問題の一覧" := issuesOf d
 reading_noun vqNoTitle : "題名が無いという問題" := Issue.noTitle

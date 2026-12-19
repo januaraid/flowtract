@@ -591,7 +591,7 @@ reading_phrase unmarkedWords (c : String) : "内容{c}は、生成ファイル�
 reading_noun filesWord : "ファイル一式" note "ディレクトリとファイル名の組ごとの、そこにあるファイルの内容（無ければ値なし）。" := Effects.Files
 reading_noun outputFileWord : "出力ファイル" note "ディレクトリ、ファイル名、書く内容。" := Effects.Output
 reading_phrase outputPlace (o : Effects.Output) : "{o}の場所" note "ディレクトリとファイル名の組。" := o.place
-reading_noun outputPlaceFn : "出力ファイルの場所" := Effects.Output.place
+reading_noun outputPlaceFn : "書き込み位置の取り出し" note "出力ファイルに、そのディレクトリとファイル名の組を対応させる関数。" := Effects.Output.place
 reading_phrase writeOutputsWords (h : String → String) (rg ov : Bool) (inp : String × String → Bool) (fs : Effects.Files) (os : List Effects.Output) :
     "{fs}のもとで出力ファイル{os}を書いたあとのファイルの内容（生成し直すものか：{rg}、上書きの指定：{ov}、入力として読む場所：{inp}、ハッシュ：{h}、1 つでも書けなければ何も書かず値なし）"
   note "すべての出力ファイルの書き方を先に決め、1 つでも書けないものがあれば何も書かない。" := Effects.writeOutputs h rg ov inp fs os
