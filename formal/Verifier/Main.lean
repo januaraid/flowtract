@@ -205,11 +205,11 @@ line and, with `--format json`, the same document as for an end this program dec
 
     flowtract-verify --write-effects <operation>
 
-reads `{"overwrite": bool, "files": [{"name", "existing": the whole text of the file that is there, or null}]}` and answers,
+reads `{"overwrite": bool, "files": [{"name", "existing": the whole text of the file that is there, or null, "input": whether that file is one the run reads as an input}]}` and answers,
 per file, what `Flowtract.Effects.writeEffect` decides for the operation (`Effects.regenerates`):
 `create`, `replace`, `replaceGenerated` or `none`. The shell writes nothing if one answer is
-`none`. The three files `instruct --out` writes are generated files (`Effects.markings`: the
-goals module, the work package as `markedObject`, the instruction text), so a second
+`none` (`Translator.writeEffects`; `flowtract-translate` has the same mode). The report and the three files `instruct --out` writes are generated files (`Effects.markings`: the
+goals module, the work package as `Translator.markedObject`, the instruction text), so a second
 `instruct --out` replaces all of them while nobody has changed them.
 
     flowtract-verify --saved-results
@@ -251,15 +251,14 @@ def packageFile : String := "flowtract-work-package.json"
 
 def instructionsFile : String := "FLOWTRACT-INSTRUCTIONS.md"
 
-/-- **A JSON document as a generated file**: the text of an object, `{` and the rest, with
-the marker line of generated JSON documents in place of the brace (`Effects.jsonMarking`:
-the brace and the member `generated`, whose text carries the hash of the rest of the file).
-The file is the same object with one member more, put first. A text that does not begin
-with `{` is left as it is (the documents this program renders are objects with members). -/
-def markedObject (hash : String → String) (document : String) : String :=
-  match document.toList with
-  | '{' :: rest => Effects.generatedAs Effects.jsonMarking hash (String.ofList rest)
-  | _ => document
+/-- **The report as a file**: the marker line of its kind of generated file and the text
+(`Effects.generatedAs`), so that the next run replaces it while nobody has changed it, and so
+that a later run that finds it among the sources of the project knows it for a file of
+Flowtract's own. What is printed without `--out` has no marker line. -/
+def reportContent (hash : String → String) (f : Cli.Format) (text : String) : String :=
+  match f with
+  | .json => Translator.markedObject hash text
+  | _ => Effects.generatedAs Effects.textMarking hash text
 
 /-- What an invocation asks of this program. -/
 inductive Mode where
@@ -436,14 +435,10 @@ def plan (operation : String) (options : List (String × String)) : Except End P
     | .ok _ => pure ()
   pure { mode, inv, shape := sh, target, translateOptions, limits := inv.limits }
 
-def interruptedEnd (p : Plan) (k : Cli.LimitKind) : End :=
+def interruptedEnd (p : Plan) (k : Cli.LimitKind) (seen : Cli.LimitSeen := .stopped) : End :=
   endOf p.shape (.interrupted k)
-    ((match k with
-      | .time => "interrupted: the time limit of " ++ toString p.limits.timeSeconds ++
-          " seconds (--time-limit) was exceeded"
-      | .memory => "interrupted: the memory limit of " ++ toString p.limits.memoryMegabytes ++
-          " megabytes (--memory-limit) was exceeded") ++
-      "; the run was stopped, nothing was verified, checked or delivered and no file was written. This is a technical interruption, not a result about the requirements or the SQL.")
+    (Cli.limitText p.limits k seen ++
+      "; nothing was verified, checked or delivered and no file was written. This is a technical interruption, not a result about the requirements or the SQL.")
 
 /-! ## Documents -/
 
@@ -467,7 +462,8 @@ def proceedJ (p : Plan) : Json :=
         [("timeSeconds", .num p.limits.timeSeconds), ("memoryMegabytes", .num p.limits.memoryMegabytes)]),
       ("interrupted", Json.mkObj
         [("time", Json.mkObj (endMembers (interruptedEnd p .time))),
-         ("memory", Json.mkObj (endMembers (interruptedEnd p .memory)))]),
+         ("memory", Json.mkObj (endMembers (interruptedEnd p .memory))),
+         ("buildMemory", Json.mkObj (endMembers (interruptedEnd p .memory .buildFailed)))]),
       ("plan", Json.mkObj
         [("pipeline", .bool p.pipeline), ("proofs", .bool p.proofs),
          ("translateOptions", pairsJ p.translateOptions),
@@ -949,7 +945,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
         | fs => "saved for review (--save-result): " ++ ", ".intercalate (fs.map (·.1)) ++
             ". WARNING: " ++ Verify.Saved.confidentialityWarning ++ "\n"
       if p.out then
-        return { exit := Cli.exitCode o, stderr := headline ++ note, files := [(reportFile p.format, content)], saved
+        return { exit := Cli.exitCode o, stderr := headline ++ note, files := [(reportFile p.format, reportContent (fun s => Generator.Sha256.hex s.toUTF8) p.format content)], saved
                  stdout := if p.format == .json then
                      endDocument p.shape o "the report was written into the output directory" (Verify.headline target o)
                        [("files", strs [reportFile p.format])]
@@ -1031,7 +1027,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
         -- files too (`Effects.generatedAs`), so that the next run replaces all three while nobody has
         -- changed them; what is printed without `--out` has no marker line
         return { exit := Cli.exitCode .delivered, stderr := message
-                 files := [(goalsFile, moduleSource), (packageFile, markedObject sha packageText),
+                 files := [(goalsFile, moduleSource), (packageFile, Translator.markedObject sha packageText),
                    (instructionsFile, Effects.generatedAs Effects.markdownMarking sha instructions)]
                  stdout := if p.format == .json then
                      endDocument p.shape .delivered "the work package was written into the output directory"
@@ -1067,28 +1063,6 @@ def runStep (j : Json) : IO (Except String Json) := do
     match out.outcome?, out.final? Reader.message with
     | some o, some f => return .ok (finalJ (endOf p.shape o f.stderr.trimAsciiEnd.copy))
     | _, _ => return .ok (finalJ (failed p.shape "a step without an answer"))
-
-/-- The mode `--write-effects <operation>`. -/
-def writeEffects (operation : String) (j : Json) : Except String Json := do
-  -- whether the operation writes files it generates anew at every run (`Effects.regenerates`)
-  let regen := (([Cli.Operation.verify, .check, .instruct].find? (·.name == operation)).map
-    Effects.regenerates).getD false
-  Reader.onlyKeys "the document" ["overwrite", "files"] j
-  let overwrite ← Translator.boolField j "overwrite"
-  let files ← (← Reader.arrField j "files").mapM fun f => do
-    Reader.onlyKeys "a file" ["name", "existing"] f
-    let name ← Reader.strField f "name"
-    let existing ← match ← Reader.field f "existing" with
-      | .null => pure none
-      | .str s => pure (some s)
-      | _ => throw "input document: key existing is neither null nor a string"
-    pure (name, existing)
-  pure (Json.mkObj [("effects", .arr (files.map fun (name, existing) =>
-    Json.mkObj [("name", .str name), ("effect", .str (match Effects.writeEffect (fun s => Generator.Sha256.hex s.toUTF8) regen overwrite existing "" name with
-      | some (.createFile ..) => "create"
-      | some (.replaceFile ..) => "replace"
-      | some (.replaceGenerated ..) => "replaceGenerated"
-      | _ => "none"))]).toArray)])
 
 end Verifier
 
@@ -1150,7 +1124,7 @@ def main (args : List String) : IO UInt32 := do
     put (Json.mkObj [("semanticsDigest", .str Verifier.Digest.toolSemantics),
       ("lean", .str Verifier.Kernel.compiledLean)])
   | ["--write-effects", operation] =>
-    match (Translator.parseStrict "the input" input).bind (Verifier.writeEffects operation) with
+    match (Translator.parseStrict "the input" input).bind (Translator.writeEffects operation) with
     | .error e => fail e
     | .ok j => put j
   | [] =>

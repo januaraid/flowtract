@@ -233,12 +233,12 @@ reading_noun vvSavedComparisonMissing : "識別を比べられないという比
   note "どちらかに識別が無いか、空であること。" := Verify.Saved.Comparison.missing
 reading_phrase vvSavedCorrespondence (saved : Verify.Saved.Identities) (current : Verify.Saved.Identities) :
     "保存した識別：{saved}と現在の識別：{current}の対応の判定"
-  note "1 つでも違う識別があれば再検証が必要、違うものは無いが比べられない識別があれば対応を確認できない、すべて両方にあり等しいときだけ対応する。検証の結果とは別の情報である。" := Verify.Saved.correspondence saved current
-reading_noun vvSavedCorresponds : "対応するという判定"
+  note "1 つでも違う識別があれば再検証が必要、違うものは無いが比べられない識別があれば一致を確認できない、すべて両方にあり等しいときだけ一致する。検証の結果とは別の情報である。" := Verify.Saved.correspondence saved current
+reading_noun vvSavedCorresponds : "一致するという判定"
   note "比べる識別が、すべて両方にあり、すべて等しい。検証をし直したことは意味しない。" := Verify.Saved.Correspondence.corresponds
 reading_noun vvSavedNeedsReverification : "再検証が必要という判定"
   note "両方にある識別のうち、違うものがある。保存した結果は別の対象についてのものである。" := Verify.Saved.Correspondence.needsReverification
-reading_noun vvSavedCannotBeConfirmed : "対応を確認できないという判定"
+reading_noun vvSavedCannotBeConfirmed : "一致を確認できないという判定"
   note "違うものは無いが、どちらかに無い識別がある。" := Verify.Saved.Correspondence.cannotBeConfirmed
 
 reading_noun vvSavedSourceFile : "ソースファイルの記録"

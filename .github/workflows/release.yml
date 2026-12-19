@@ -30,10 +30,9 @@
 #                                            .sha256 file (layout: distribution/README.txt);
 #               scripts/release_check.py     the checks before a publication, on the archive itself: required
 #                                            content and nothing else, licence files, VERSION, no path of the
-#                                            build machine (the Lean programs carry source paths of the
-#                                            machines the Lean project built its distribution on; those are
-#                                            counted and printed, and nothing else is let through), no
-#                                            compiler in an executable, nothing that looks like a credential;
+#                                            build machine, no compiler in an executable, no library of the
+#                                            Lean toolchain (GMP among them) in a Lean program, nothing that
+#                                            looks like a credential;
 #               scripts/release_smoke.py     the first run of a user from the PACKAGED archive, unpacked in a
 #                                            clean directory outside the checkout: `flowtract --version`, the
 #                                            sample of the archive with `lake update` and `lake build`, `read`,
@@ -69,16 +68,15 @@
 #     three targets (`cargo tree -p flowtract-cli --target <triple> -e normal,build`, looked at by name), and
 #     the Rust sources of this repository use no network type of the standard library;
 #   * the Lean programs use no socket or HTTP interface and start no program (looked at in the sources of
-#     formal/Generator, Reader, Translator, Verifier and of the specification); the Lean runtime linked into
-#     them contains libuv, which they do not call for the network;
+#     formal/Generator, Reader, Translator, Verifier and of the specification); the shared libraries of the
+#     Lean toolchain they use contain libuv, which they do not call for the network;
 #   * the command line starts the four Lean programs and `lake`. `lake`, run in the user's Lean project,
 #     fetches packages that project requires and are not there, and elan fetches a toolchain a project
-#     names: that is the stated behaviour of those tools, and README.txt of the archive says it.
+#     names; `verify`, `check`, `instruct` and `translate` also have elan fetch the toolchain these programs
+#     run with if it is not installed: the stated behaviour of those tools, and README.txt of the archive says it.
 #
-# State when this file was last changed: one trial run had failed on all three systems before packaging
-# was finished (the path check on the Lean programs on Linux and macOS, cargo metadata on Windows); both
-# were changed since, and the changed workflow had not run. The packaging, the check and the smoke test
-# had been run on one Windows machine only.
+# State when this file was last changed (the Lean programs use the shared libraries of the toolchain): the changed
+# workflow had not run; packaging, check and smoke test had been run by hand on the three systems.
 name: Release (development build)
 
 on:
@@ -244,8 +242,10 @@ jobs:
         working-directory: formal
         run: |
           lake build Flowtract flowtract-read flowtract-model flowtract-translate flowtract-verify
-          # what the toolchain links into a Lean executable on this system (for the third-party notices)
-          echo "== leanc --print-ldflags"; leanc --print-ldflags | sed "s#$(lean --print-prefix)#<lean toolchain>#g" || true
+          # the search for the libraries of the toolchain in the programs (next step) can see them on this system
+          shopt -s nullglob
+          prefix="$(lean --print-prefix)"; if [ -n "$EXE" ]; then prefix="$(cygpath -u "$prefix")"; fi
+          $PY ../scripts/check_lean_programs.py --present "$prefix"/bin/*.dll "$prefix"/lib/lean/*.{so,dylib} "$prefix/bin/cadical$EXE"
 
       - name: Build and test the command line (Rust) with the module, the tag and the commit
         run: |
@@ -277,14 +277,10 @@ jobs:
             exit 1
           fi
           $PY scripts/check_no_compiler.py "target/release/flowtract$EXE"
-          # No path of this build in the executables. The four programs Lean links contain source paths of
-          # the machines the Lean project built its distribution on (hosted runners with the same home
-          # directory as this one): those two continuations are counted and printed, everything else under
-          # the home directory, and the workspace, the Cargo home and the rustup home, stay failures.
-          $PY scripts/check_no_local_paths.py "target/release/flowtract$EXE"
-          $PY scripts/check_no_local_paths.py --allow-after-home work/lean4/ --allow-after-home work/lean-llvm/ \
-            "formal/.lake/build/bin/flowtract-model$EXE" "formal/.lake/build/bin/flowtract-read$EXE" \
-            "formal/.lake/build/bin/flowtract-translate$EXE" "formal/.lake/build/bin/flowtract-verify$EXE"
+          lean=("formal/.lake/build/bin/flowtract-"{model,read,translate,verify}"$EXE")
+          # no path of this build in the executables; no library of the Lean toolchain in the Lean programs
+          $PY scripts/check_no_local_paths.py "target/release/flowtract$EXE" "${lean[@]}"
+          $PY scripts/check_lean_programs.py "${lean[@]}"
           "target/release/flowtract$EXE" --version
           "target/release/flowtract$EXE" build-record
 
@@ -303,7 +299,6 @@ jobs:
       - name: The identity of the analyzer module (one translation of the fixture)
         run: |
           (cd testdata/shop/dataform/flowtract && lake build)
-          if [ -n "$EXE" ]; then export PATH="$(cygpath -u "$(cd formal && lean --print-prefix)")/bin:$PATH"; fi
           "target/release/flowtract-dev$EXE" translate \
             --translator "formal/.lake/build/bin/flowtract-translate$EXE" --generator "formal/.lake/build/bin/flowtract-model$EXE" \
             --framework dataform --dialect googlesql --engine bigquery \

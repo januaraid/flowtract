@@ -36,6 +36,30 @@ def Expr.typesOf (g : Registry) (s : Schema) : List Expr → Option (List SqlTyp
     | _, _ => none
 end
 
+mutual
+/-- A well-typed expression calls only functions the registry defines. -/
+theorem Expr.typeOf_supported (g : Registry) (s : Schema) : ∀ (e : Expr) (t : SqlType),
+    e.typeOf g s = some t → e.supported g = true
+  | .col _, _, _ => rfl
+  | .lit _ _, _, _ => rfl
+  | .call f sig args, t, h => by
+    simp only [Expr.typeOf] at h
+    split at h
+    · rename_i sp ts hf ha
+      simp [Expr.supported, hf, Expr.typesOf_supported g s args ts ha]
+    · cases h
+theorem Expr.typesOf_supported (g : Registry) (s : Schema) : ∀ (es : List Expr)
+    (ts : List SqlType), Expr.typesOf g s es = some ts → Expr.supportedList g es = true
+  | [], _, _ => rfl
+  | a :: as, ts, h => by
+    simp only [Expr.typesOf] at h
+    split at h
+    · rename_i t ts' ha has
+      simp [Expr.supportedList, Expr.typeOf_supported g s a t ha,
+        Expr.typesOf_supported g s as ts' has]
+    · cases h
+end
+
 /-- What the checker establishes for a well-typed call. -/
 theorem Expr.typeOf_call {g : Registry} {s : Schema} {f : FnRef} {sig : Signature}
     {args : List Expr} {t : SqlType} (h : (Expr.call f sig args).typeOf g s = some t) :

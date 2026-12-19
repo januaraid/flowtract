@@ -21,7 +21,7 @@ flowtract-analyzer = { path = "../flowtract-analyzer" }
 # The memory limit of started programs (src/bounded.rs): job objects and memory counters on Windows.
 # Which file a file is and when it was changed (src/stamp.rs).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
 # The loop of `translate` with stand-ins for the two Lean executables (the test program is its own stand-in).
 [[test]]

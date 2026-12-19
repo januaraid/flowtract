@@ -1164,7 +1164,7 @@ no more than the comparison did (`Saved.correspondence`); which identifications 
 be compared is in `provenanceDetail`. A result that does not correspond is never shown as the state
 of the present object (`presentKnown`, `targetJson`).
 
-意味: 保存した結果と現在の対象との対応を言う短い文。違いと照合不能を区別する。違った識別などの詳細は
+意味: 保存した結果と現在の対象との照合結果を言う短い文。違いと照合不能を区別する。違った識別などの詳細は
 `provenanceDetail` に分ける。 -/
 def provenanceText (saved current : Saved.Identities) : String :=
   match Saved.correspondence saved current with
@@ -1219,7 +1219,7 @@ def provenanceDetailJa (saved current : Saved.Identities) : String :=
 /-- **The states of one target as the catalog computes them**: the target, how its saved
 result compares with the present object, and the states (or why there are none).
 
-意味: 対象 1 つの、カタログが求めた内容。対象、保存した結果と現在の対象との対応、証明状況（無ければその理由）。 -/
+意味: 対象 1 つの、カタログが求めた内容。対象、保存した結果と現在の対象との照合結果、証明状況（無ければその理由）。 -/
 structure TargetStates where
   target : String
   correspondence : Saved.Correspondence
@@ -1229,7 +1229,7 @@ structure TargetStates where
 result corresponds to the present object. The goal counts, the requirement list and the side
 navigation take states from here and from nowhere else.
 
-意味: 現在の状況として数える要件の状況。保存した結果が現在の対象と対応する対象のものだけ。目的ごとの数、
+意味: 現在の状況として数える要件の状況。保存した結果が現在の対象と一致する対象のものだけ。目的ごとの数、
 要件一覧、サイドの表示は、ここからだけ状況を取る。 -/
 def presentKnown (ts : List TargetStates) : List (String × RequirementState) :=
   ts.flatMap fun t =>
@@ -1239,12 +1239,12 @@ def presentKnown (ts : List TargetStates) : List (String × RequirementState) :=
       | _ => []
     else []
 
-/-- 題名: 現在の状況として数える要件の状況は、保存した結果が現在の対象と対応する対象のものだけである
+/-- 題名: 現在の状況として数える要件の状況は、保存した結果が現在の対象と一致する対象のものだけである
 
 **Only a saved result that corresponds to the present object gives present states.**
 
-**現在の状況として数える要件の状況は、保存した結果が現在の対象と対応する（比べた識別がすべて等しい）対象の
-ものだけである。** 再検証が必要な結果、対応を確認できない結果の状況は、ここに入らない。
+**現在の状況として数える要件の状況は、保存した結果が現在の対象と一致する（比べた識別がすべて等しい）対象の
+ものだけである。** 再検証が必要な結果、一致を確認できない結果の状況は、ここに入らない。
 
 変数:
 * `ts` — 対象ごとの内容
@@ -1273,14 +1273,14 @@ def stateOf (known : List (String × RequirementState)) (r : Catalog.ItemRef) :
     Option RequirementState :=
   (known.find? fun (t, x) => t == r.target && x.id == r.id).map (·.2)
 
-/-- 題名: 目的ごとの数で要件に状況があるのは、その対象の保存した結果が現在の対象と対応するときだけである
+/-- 題名: 目的ごとの数で要件に状況があるのは、その対象の保存した結果が現在の対象と一致するときだけである
 
 **A goal count never takes a state from a saved result that does not correspond.** A
 requirement below a goal has a state only when the saved result of its target corresponds to
 the present object; otherwise its conditions are counted only as formalized or not (`marksOf`).
 
-**目的ごとの数は、現在の対象と対応しない保存結果から状況を取らない。** 目的の下の要件に状況があるのは、
-その対象の保存結果が現在の対象と対応するときだけで、そうでなければ、条件を、形式化済みか未形式化かだけで
+**目的ごとの数は、現在の対象と一致しない保存結果から状況を取らない。** 目的の下の要件に状況があるのは、
+その対象の保存結果が現在の対象と一致するときだけで、そうでなければ、条件を、形式化済みか未形式化かだけで
 数える。
 
 変数:
@@ -1329,7 +1329,7 @@ a state taken from a saved result that corresponds (`stateOf`), the count holds 
 unproved and no refuted condition: only conditions that are formalized and conditions that are
 not.
 
-**下の要件のどれにも、現在の対象と対応する保存結果による状況が無ければ、証明済み・未証明・反例ありの条件の
+**下の要件のどれにも、現在の対象と一致する保存結果による状況が無ければ、証明済み・未証明・反例ありの条件の
 数は、どれも 0 である。** 検証していない条件を「未証明」と数えることは無い。
 
 変数:
@@ -1416,8 +1416,8 @@ def verdictsIn (rs : List RequirementState) : List Verdict :=
 /-- **The first sentence about a target**, from how its saved result compares with the present
 object, whether the saved run established its verification, and the states.
 
-意味: 保存した結果と現在の対象との対応、保存した実行が成立したかどうか、証明状況から、最初に示す結論を決める。
-現在の対象と対応しない結果からは、証明についての結論を作らない。 -/
+意味: 保存した結果と現在の対象との照合結果、保存した実行が成立したかどうか、証明状況から、最初に示す結論を決める。
+現在の対象と一致しない結果からは、証明についての結論を作らない。 -/
 def headline (c : Saved.Correspondence) (established : Bool) : States → Headline
   | st => match c with
     | .needsReverification => .needsReverification
@@ -1438,11 +1438,11 @@ result corresponds to the present object, its run established the verification, 
 formalized at least one condition, and every proposition of every requirement — that of normal
 execution, which Flowtract adds, among them — is recorded as proved.
 
-**「形式化されたすべての条件を証明済み」と示すなら、保存した結果は現在の対象と対応し、その実行で検証は成立し、
+**「形式化されたすべての条件を証明済み」と示すなら、保存した結果は現在の対象と一致し、その実行で検証は成立し、
 作成者の要件に命題が 1 つ以上あり、正常実行を含むどの要件のどの命題も証明済みである。**
 
 変数:
-* `c` — 保存した結果と現在の対象との対応
+* `c` — 保存した結果と現在の対象との照合結果
 * `established` — 保存した実行で検証が成立したか
 * `st` — 証明状況 -/
 theorem headline_allProved (c : Saved.Correspondence) (established : Bool) (st : States)
@@ -1507,8 +1507,8 @@ the present object; otherwise they are only in `recorded`, as the record of the 
 and `requirements` is empty, so that no reader of the data takes them for present states.
 
 意味: カタログのデータに入れる、対象 1 つの状況。証明状況（無ければその理由）、保存した実行の終わり方、
-来歴（対応と、何を比べたかの文）を、別々の項目として持つ。保存した結果が現在の対象と対応するときだけ、
-状況を `requirements` と `normalExecution` に入れる。対応しないときは、保存した実行の記録として `recorded`
+来歴（一致するかどうかと、何を比べたかの文）を、別々の項目として持つ。保存した結果が現在の対象と一致するときだけ、
+状況を `requirements` と `normalExecution` に入れる。一致しないときは、保存した実行の記録として `recorded`
 にだけ入れ、`requirements` は空にする。 -/
 def targetJson (file : String) (t : TargetStates) (saved current : Saved.Identities)
     (uses : Spec.Proposition → Json := fun _ => .arr []) (moved : List Moved := [])
@@ -1558,7 +1558,7 @@ state of the goal itself. `notCounted`: requirements below it that belong to no 
 system of the verification; their conditions are not in the count, and the page says so.
 
 意味: カタログのデータに入れる、目的・目標・手段ごとの、下にある条件の印ごとの数。状況は、現在の対象と
-対応する保存結果からだけ取る。目的そのものの状況は持たない。検証の要件体系に無い要件は数に入れず、その
+一致する保存結果からだけ取る。目的そのものの状況は持たない。検証の要件体系に無い要件は数に入れず、その
 件数を別に持つ。 -/
 def goalsJson (goals : List Catalog.Purpose) (systems : List Spec.System) (ts : List TargetStates) :
     Json :=

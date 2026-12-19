@@ -290,6 +290,32 @@ theorem Table.mem_modelRequired {t : Table} {p : Nat} :
   · rintro ⟨i, c, hk, hc, hm⟩
     exact ⟨(List.getElem?_eq_some_iff.1 hk).1, by simp [hk, hc, hm]⟩
 
+/-- The names of the columns whose declared mode REQUIRED the proof goals rely on.
+
+意味: 宣言のモード REQUIRED が証明目標の前提になっている列（値のモデルに残る REQUIRED の列）の名前。
+報告が、実際のテーブルで確認する列として挙げる。 -/
+def Table.requiredNames (t : Table) : List String :=
+  t.modelRequired.filterMap fun p => (t.kept[p]?).bind fun i => (t.columns[i]?).map (·.name)
+
+/-- 題名: 報告が挙げる REQUIRED の列の名前は、値のモデルに残る列のうち、REQUIRED と宣言されたものの名前とちょうど一致する
+
+変数:
+* `t` — 外部入力テーブルの宣言。例: `raw.orders`
+* `n` — 列の名前。例: `order_id`
+* `p` — 値のモデルの中での列の位置。例: 0
+* `i` — 宣言の中での列の位置。例: 0
+* `c` — その位置の列の宣言。例: `order_id INT64 REQUIRED` -/
+theorem Table.mem_requiredNames (t : Table) (n : String) : n ∈ t.requiredNames ↔
+    ∃ (p i : Nat) (c : Column), t.kept[p]? = some i ∧ t.columns[i]? = some c ∧
+      c.mode = .required ∧ c.name = n := by
+  simp only [Table.requiredNames, List.mem_filterMap, Table.mem_modelRequired]
+  constructor
+  · rintro ⟨p, ⟨i, c, hk, hc, hm⟩, h⟩
+    simp [hk, hc] at h
+    exact ⟨p, i, c, hk, hc, hm, h⟩
+  · rintro ⟨p, i, c, hk, hc, hm, rfl⟩
+    exact ⟨p, ⟨i, c, hk, hc, hm⟩, by simp [hk, hc]⟩
+
 /-- Position in the list and type of the entry for declared position `i`. -/
 def posIn (i : Nat) : List (Nat × SqlType) → Option (Nat × SqlType)
   | [] => none

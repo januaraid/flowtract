@@ -191,7 +191,7 @@ inductive Correspondence where
   | corresponds
   /-- 意味: 両方にある識別のうち、違うものがある。再検証が要る。 -/
   | needsReverification
-  /-- 意味: 違うものは無いが、どちらかに無い識別がある。対応を確認できない。 -/
+  /-- 意味: 違うものは無いが、どちらかに無い識別がある。一致を確認できない。 -/
   | cannotBeConfirmed
   deriving DecidableEq, Repr
 
@@ -201,10 +201,10 @@ def Correspondence.name : Correspondence → String
   | .cannotBeConfirmed => "cannotBeConfirmed"
 
 /-- 意味: 対応の判定。両方にある識別に 1 つでも違うものがあれば「再検証が必要」。違うものは無いが、
-どちらかに無い識別があれば「対応を確認できない」。すべて両方にあり、すべて等しいときだけ「対応する」。
+どちらかに無い識別があれば「一致を確認できない」。すべて両方にあり、すべて等しいときだけ「一致する」。
 
 例: 仕様の識別が違えば、ほかがすべて等しくても「再検証が必要」。コンパイル済み成果物が与えられず、
-現在の実装の識別が無ければ、ほかがすべて等しくても「対応を確認できない」。 -/
+現在の実装の識別が無ければ、ほかがすべて等しくても「一致を確認できない」。 -/
 def correspondence (saved current : Identities) : Correspondence :=
   if Kind.all.any fun k => compare (saved k) (current k) == .different then .needsReverification
   else if Kind.all.any fun k => compare (saved k) (current k) == .missing then .cannotBeConfirmed
@@ -234,13 +234,13 @@ theorem compare_different_iff (a b : Option String) :
         simp_all [compare]
       exact ⟨a, ha, b, hb, he, rfl, rfl⟩
 
-/-- 題名: 保存した結果が「対応する」と判定されるのは、比べる識別がすべて両方にあり、空でなく等しいとき、かつそのときに限る
+/-- 題名: 保存した結果が「一致する」と判定されるのは、比べる識別がすべて両方にあり、空でなく等しいとき、かつそのときに限る
 
 **A saved result corresponds exactly when every identification that is compared is present
 on both sides, not empty, and equal.**
 
-**「対応する」と判定されるのは、比べる識別のすべてが、保存した結果と現在の対象の両方にあり、空でなく、すべて等しい
-とき、かつそのときに限る。** 1 つでも無ければ、空であれば、また 1 つでも違えば、「対応する」にはならない。
+**「一致する」と判定されるのは、比べる識別のすべてが、保存した結果と現在の対象の両方にあり、空でなく、すべて等しい
+とき、かつそのときに限る。** 1 つでも無ければ、空であれば、また 1 つでも違えば、「一致する」にはならない。
 
 変数:
 * `saved` — 保存した結果が記録している識別。例: 仕様 `sha256:7a…`、実装 `sha256:c1…` など
@@ -305,11 +305,11 @@ theorem needsReverification_iff (saved current : Identities) :
   rw [key]
   exact exists_congr fun k => compare_different_iff _ _
 
-/-- 題名: 保存した結果か現在の対象のどちらかに無い識別が 1 つでもあれば、「対応する」とは判定されない
+/-- 題名: 保存した結果か現在の対象のどちらかに無い識別が 1 つでもあれば、「一致する」とは判定されない
 
 **An identification that is missing on either side never gives "corresponds".**
 
-**どちらかに無い識別が 1 つでもあれば、「対応する」とは判定されない。**
+**どちらかに無い識別が 1 つでもあれば、「一致する」とは判定されない。**
 
 変数:
 * `saved` — 保存した結果が記録している識別。例: 仕様 `sha256:7a…`、実装 `sha256:c1…` など

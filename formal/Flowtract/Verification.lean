@@ -463,20 +463,28 @@ theorem declared_unsupported_kind (g : Dependency.Graph) (n : String) (nd : Depe
     | cons a l => rfl
   simp [supportedKind, hf, this]
 
-/-- 題名: 依存グラフで table・view・incremental 以外の種類のノードは、対応している種類ではない
+/-- 題名: 依存グラフに table・view・incremental のノードとして無い名前は、対応している種類ではない
 
-A node of a kind the adapter does not know is never of a supported kind, whatever name
-the artifact gives the kind.
+A name that the dependency graph has no table, view or incremental node for is never of a
+supported kind: an operation, a kind the adapter does not know, a name not in the graph.
+
+**依存グラフで、その名前のノードが table・view・incremental のどれでもなければ、対応している種類では
+ない。** 操作、アダプタが知らない種別、グラフに無い名前の、どれも当たる。
 
 変数:
 * `g` — コンパイル済み成果物から読んだ依存グラフ。例: stg_orders、int_sales、sales_daily とその依存関係
 * `n` — グラフのノードの名前。例: int_sales
-* `nd` — グラフの中でその名前を持つノード。例: 種別が「その他」のノード int_sales
-* `k` — コンパイル結果に書かれている種別の名前。例: "snapshot" -/
-theorem other_kind_unsupported (g : Dependency.Graph) (n : String) (nd : Dependency.Node)
-    (k : String) (hf : g.find? n = some nd) (hk : nd.kind = .other k) :
+* `nd` — グラフの中でその名前を持つノード（無ければ、前提は自明に成り立つ）。例: 種別が「操作」のノード int_sales -/
+theorem other_kind_unsupported (g : Dependency.Graph) (n : String)
+    (h : ∀ nd, g.find? n = some nd →
+      nd.kind ≠ .table ∧ nd.kind ≠ .view ∧ nd.kind ≠ .incremental) :
     supportedKind g n = false := by
-  simp [supportedKind, hf, hk]
+  unfold supportedKind
+  split
+  · rename_i nd hn
+    obtain ⟨a, b, c⟩ := h nd hn
+    simp [a, b, c]
+  · rfl
 
 /-- The resolved definition of a node agrees with the dependency graph. The semantics of
 a node is given by its resolved definition alone (`versionSem`), the dependency closure by

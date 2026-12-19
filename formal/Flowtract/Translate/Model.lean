@@ -176,8 +176,7 @@ a table without such a column in the value model.
 意味: 宣言のモード REQUIRED が証明の前提になっている列（値のモデルに残る列）を挙げ、実際のテーブルの列が
 そのモードを持つことを外部で確認する必要があることを述べた文。そのような列が無ければ空。 -/
 def requiredStatement (t : Schema.Table) : String :=
-  let names := t.modelRequired.filterMap fun p =>
-    (t.kept[p]?).bind fun i => (t.columns[i]?).map (·.name)
+  let names := t.requiredNames
   if names.isEmpty then "" else
     " That " ++ ", ".intercalate names ++
       (if names.length == 1 then " holds" else " hold") ++

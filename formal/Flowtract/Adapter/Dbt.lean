@@ -1688,7 +1688,7 @@ theorem runProblems_ne_nil (label : String) (wantFlag : Bool) (m rr : Json)
       exact h heq.2
     · cases hinv
 
-/-- 題名: 作成の状態の dbt コンパイル結果が、--empty を偽と記録していない・compile の実行でない・別の実行の記録を持つ・SQL を変えうる引数を持つ、のいずれかなら、読み取りは使えないとされる
+/-- 題名: 与えられた dbt コンパイル結果のどれかが、--empty を偽と記録していない・compile の実行でない・別の実行の記録を持つ・SQL を変えうる引数を持つ、のいずれかなら、読み取りは使えないとされる
 
 **A compile result made with `--empty`, by another command than `compile`, whose
 `run_results.json` belongs to another invocation, or with an argument of `argTable` that
@@ -1705,13 +1705,15 @@ selection) makes the reading unusable.**
 * `c` — 作成の状態のコンパイル結果。例: `--compiled` で指定したディレクトリの内容
 * `i` — 増分の状態のコンパイル結果（あれば）。例: `--compiled-incremental` で指定したディレクトリの内容
 * `f` — 全件更新のコンパイル結果（あれば）。例: `--compiled-full-refresh` で指定したディレクトリの内容
-* `m` — `c` のマニフェスト。例: `manifest.json` の値
-* `rr` — `c` の `run_results.json` の値。例: `args.empty` が `true` のもの
+* `x` — そのうちのどれか。例: 増分の状態のコンパイル結果
+* `m` — `x` のマニフェスト。例: `manifest.json` の値
+* `rr` — `x` の `run_results.json` の値。例: `args.empty` が `true` のもの
 * `k` — `argTable` にある引数の名前。例: `defer`
 * `ok` — その引数の、受け付ける値の一覧。例: `null`、`false`
 * `v` — 書かれている値。例: `true` -/
-theorem run_unusable (c : Compiled) (i f : Option Compiled) (m rr : Json)
-    (hm : c.manifest = some m) (hr : c.runResults = some rr)
+theorem run_unusable (c : Compiled) (i f : Option Compiled) (x : Compiled) (m rr : Json)
+    (hx : x = c ∨ i = some x ∨ f = some x)
+    (hm : x.manifest = some m) (hr : x.runResults = some rr)
     (h : (runArgs rr).get? "empty" ≠ some (.bool false) ∨
       (runArgs rr).getStr? "which" ≠ some "compile" ∨
       ((rr.get? "metadata").bind (·.getStr? "invocation_id")) ≠
@@ -1720,8 +1722,17 @@ theorem run_unusable (c : Compiled) (i f : Option Compiled) (m rr : Json)
     (read c i f).malformed ≠ [] := by
   show malformed c i f ≠ []
   intro hnil
-  simp only [malformed, compiledProblems, hm, hr, List.append_eq_nil_iff] at hnil
-  exact runProblems_ne_nil c.label false m rr h hnil.1.1.2.1.2
+  rcases hx with rfl | rfl | rfl
+  · simp only [malformed, compiledProblems, hm, hr, List.append_eq_nil_iff] at hnil
+    exact runProblems_ne_nil x.label false m rr h hnil.1.1.2.1.2
+  · simp only [malformed, List.append_eq_nil_iff] at hnil
+    have hs := hnil.1.2
+    simp only [secondProblems, compiledProblems, hm, hr, List.append_eq_nil_iff] at hs
+    exact runProblems_ne_nil x.label false m rr h hs.1.2.2.1.2
+  · simp only [malformed, List.append_eq_nil_iff] at hnil
+    have hs := hnil.2.1.1
+    simp only [secondProblems, compiledProblems, hm, hr, List.append_eq_nil_iff] at hs
+    exact runProblems_ne_nil x.label true m rr h hs.1.2.2.1.2
 
 /-- 題名: 全件更新のコンパイル結果として確かめる実行記録に、全件更新の指定が真と記録されていなければ、検査は欠陥を挙げる
 
@@ -1758,17 +1769,17 @@ theorem runProblems_noflag (label : String) (m rr : Json)
   rw [h] at hfl
   cases hfl
 
-/-- 題名: 作成の状態のものと同じ実行の dbt コンパイル結果をほかの役割で渡した読み取り、全件更新のものに指定が真と記録されていない・作成の状態のものに指定が真と記録された読み取りは、使えないとされる
+/-- 題名: 同じ dbt コンパイル結果を 2 つの役割で渡した読み取りと、全件更新の指定の記録が役割に合わないコンパイル結果を含む読み取りは、使えないとされる
 
 **The same compile result given in two roles makes the reading unusable**, and so does
 a compile result whose recorded full-refresh flag does not fit its role.
 
 **同じコンパイル結果を 2 つの役割で渡した読み取り、全件更新の指定の記録が役割に合わない
 コンパイル結果を含む読み取りは、「使えない」とされる。** すなわち、(1) 作成の状態のものと増分の
-状態のもの、または作成の状態のものと全件更新のもののマニフェストの `metadata.invocation_id` が
-同じとき。(2) 全件更新のものとして渡したコンパイル結果の `run_results.json` の `args.full_refresh` が
-`true` でないとき。(3) 作成の状態のものとして渡したコンパイル結果の `args.full_refresh` が `true` の
-とき。作成のクエリが増分クエリや全件更新のクエリとして読まれること、全件更新の指定なしの
+状態のもの、作成の状態のものと全件更新のもの、または増分の状態のものと全件更新のものの
+マニフェストの `metadata.invocation_id` が同じとき。(2) 全件更新のものとして渡したコンパイル結果の `run_results.json` の `args.full_refresh` が
+`true` でないとき。(3) 作成の状態のもの、または増分の状態のものとして渡したコンパイル結果の
+`args.full_refresh` が `true` のとき。作成のクエリが増分クエリや全件更新のクエリとして読まれること、全件更新の指定なしの
 コンパイル結果が全件更新のクエリとして読まれることはない。作成の状態と増分の状態を取り違えて
 渡した場合（どちらも指定なしの別々の実行）は、成果物からは見分けられない（信頼境界）。
 
@@ -1779,7 +1790,7 @@ a compile result whose recorded full-refresh flag does not fit its role.
 * `ic` — 増分の状態として渡したコンパイル結果。例: `c` と同じディレクトリの内容
 * `fc` — 全件更新のものとして渡したコンパイル結果。例: 指定なしでコンパイルしたもの
 * `cm` — `c` のマニフェスト。例: `manifest.json` の値
-* `xm` — もう一方のマニフェスト。例: 同じ `manifest.json` の値
+* `xm`、`ym` — ほかの役割のマニフェスト。例: 同じ `manifest.json` の値
 * `id` — 2 つに共通の実行の識別子。例: `10f0f7e4-…`
 * `rr` — `run_results.json` の値。例: `args.full_refresh` を持たないもの -/
 theorem wrong_role_unusable (c : Compiled) (i f : Option Compiled) (cm : Json)
@@ -1793,9 +1804,15 @@ theorem wrong_role_unusable (c : Compiled) (i f : Option Compiled) (cm : Json)
     (∀ fc xm rr, f = some fc → fc.manifest = some xm → fc.runResults = some rr →
       (runArgs rr).get? "full_refresh" ≠ some (.bool true) → (read c i f).malformed ≠ []) ∧
     (∀ rr, c.runResults = some rr → (runArgs rr).get? "full_refresh" = some (.bool true) →
-      (read c i f).malformed ≠ []) := by
+      (read c i f).malformed ≠ []) ∧
+    (∀ ic xm rr, i = some ic → ic.manifest = some xm → ic.runResults = some rr →
+      (runArgs rr).get? "full_refresh" = some (.bool true) → (read c i f).malformed ≠ []) ∧
+    (∀ ic fc xm ym id, i = some ic → f = some fc → ic.manifest = some xm →
+      fc.manifest = some ym → (metadata xm).getStr? "invocation_id" = some id →
+      (metadata ym).getStr? "invocation_id" = some id → (read c i f).malformed ≠ []) := by
   refine ⟨fun ic xm id hi hx h1 h2 => ?_, fun fc xm id hf hx h1 h2 => ?_,
-    fun fc xm rr hf hx hr hflag => ?_, fun rr hr hflag => ?_⟩
+    fun fc xm rr hf hx hr hflag => ?_, fun rr hr hflag => ?_,
+    fun ic xm rr hi hx hr hflag => ?_, fun ic fc xm ym id hi hf hx hy h1 h2 => ?_⟩
   · subst hi
     show malformed c (some ic) f ≠ []
     intro hnil
@@ -1819,5 +1836,87 @@ theorem wrong_role_unusable (c : Compiled) (i f : Option Compiled) (cm : Json)
     intro hnil
     simp only [malformed, compiledProblems, hc, hr, List.append_eq_nil_iff] at hnil
     exact runProblems_noflag c.label cm rr hflag hnil.1.1.2.1.2
+  · subst hi
+    show malformed c (some ic) f ≠ []
+    intro hnil
+    simp only [malformed, List.append_eq_nil_iff] at hnil
+    have hs := hnil.1.2
+    simp only [secondProblems, compiledProblems, hx, hr, List.append_eq_nil_iff] at hs
+    exact runProblems_noflag ic.label xm rr hflag hs.1.2.2.1.2
+  · subst hi
+    subst hf
+    show malformed c (some ic) (some fc) ≠ []
+    intro hnil
+    simp only [malformed, List.append_eq_nil_iff] at hnil
+    have hs := hnil.2.1.2
+    simp [hx, hy, invocationProblems, h1, h2] at hs
+
+/-- 題名: 調べた版でない dbt の成果物の読み取りは、版を確認したとは報告されず、版が未確認であることの警告が必ず付き、版を来歴として残す
+
+**作成の状態のマニフェストの `dbt_version` が、調べた版でないとき、読み取りには、版が確認されていない
+ことの警告（`version_not_confirmed`）が必ずあり、「版を確認した」とは報告されない。** 版は、書かれた
+まま、成果物を書いたツールの版として読み取り結果に残る。
+
+変数:
+* `c` — 作成の状態のコンパイル結果。例: `--compiled` で指定したディレクトリの内容
+* `i`、`f` — 増分の状態のもの、全件更新のもの（あれば）。例: 無し
+* `m` — `c` のマニフェスト。例: `metadata.dbt_version` が `1.13.0` のもの
+* `w` — その警告。例: 対象が `dbt 1.13.0` の警告 -/
+theorem unconfirmed_version_warned (c : Compiled) (i f : Option Compiled) (m : Json)
+    (hm : c.manifest = some m) (h : confirmedVersions.contains (version m) = false) :
+    (read c i f).versionConfirmed = false ∧
+      (read c i f).extraction.producer = ("dbt", version m) ∧
+      ∃ w ∈ (read c i f).warnings, w.code = "version_not_confirmed" := by
+  refine ⟨?_, ?_, ?_⟩
+  · simp only [read, hm, Option.getD_some, h]
+  · simp only [read, hm, Option.getD_some]
+  · simp only [read, hm, Option.getD_some, warnings, h]
+    exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton.2 rfl)), rfl⟩
+
+/-- 意味: モデルの中の、規則がキーを調べるオブジェクトの一覧（キーの表と値の組）。`depends_on` と、
+`columns` の各列の記述。
+
+例: 2 つの列の記述を持つモデルでは、`depends_on` と合わせて 3 つ。 -/
+def nestedObjects (e : Json) : List (List Field × Json) :=
+  (e.get? "depends_on").toList.map (dependsOnFields, ·) ++
+  ((e.get? "columns").map Json.fields |>.getD []).map fun kv => (columnFields, kv.2)
+
+/-- 題名: dbt のモデルの中のどのオブジェクトに、知らないキーか使われている機能のキーがあっても、そのノードは対応範囲外の理由を持つ
+
+**モデルの `depends_on` か、`columns` のどれかの列の記述に、規則が知らないキーか、既定値以外の値を
+持つ機能のキーがあれば、そのモデルは、対応しているノードとして読み取られない。** オブジェクトでない
+値も同じである。
+
+変数:
+* `map` — 識別名から名前への対応表。例: マニフェストから作った表
+* `inc` — 増分の状態のマニフェスト（あれば）。例: 2 つ目の `manifest.json` の値
+* `fr` — 全件更新のマニフェスト（あれば）。例: `--compiled-full-refresh` の `manifest.json` の値
+* `e` — `nodes` の要素。例: 列 `order_id` に `constraints` を書いたモデル
+* `table` — その中のオブジェクトのキーの表。例: 列の記述のキーの表
+* `v` — その中のオブジェクト。例: `{"name": "order_id", "constraints": […]}` -/
+theorem model_nested_key_unsupported (map : List (String × String)) (inc fr : Option Json)
+    (e : Json) (table : List Field) (v : Json) (hv : (table, v) ∈ nestedObjects e)
+    (h : Unaccepted table v) : (modelNode map inc fr e).unsupported ≠ [] := by
+  apply model_nested_unsupported
+  intro hnil
+  simp only [nestedUnsupported, List.append_eq_nil_iff] at hnil
+  obtain ⟨h1, h2⟩ := hnil
+  simp only [nestedObjects, List.mem_append, List.mem_map, Prod.mk.injEq] at hv
+  rcases hv with ⟨w, hw, rfl, rfl⟩ | ⟨kv, hkv, rfl, rfl⟩
+  · cases hg : e.get? "depends_on" with
+    | none => simp [hg] at hw
+    | some d =>
+      have : w = d := by simpa [hg] using hw
+      subst this
+      exact classifyObject_unaccepted _ _ w h (by simpa [classifyAt, hg] using h1)
+  · cases hg : e.get? "columns" with
+    | none => simp [hg] at hkv
+    | some d =>
+      cases d with
+      | obj fs =>
+        have hkv' : kv ∈ fs := by simpa [hg, Json.fields] using hkv
+        simp only [classifyValues, hg, List.flatMap_eq_nil_iff] at h2
+        exact classifyObject_unaccepted _ _ kv.2 h (h2 kv hkv')
+      | _ => simp [hg, Json.fields] at hkv
 
 end Flowtract.Adapter.Dbt

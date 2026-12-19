@@ -117,16 +117,16 @@ reading_phrase vsConditionLabel (r : String) (k : Nat) : "要件{r}の位置{k}�
 
 /-! ## Targets -/
 
-reading_noun vsTargetStates : "対象の証明状況" note "対象、保存した結果と現在の対象との対応、要件体系の証明状況。" := TargetStates
+reading_noun vsTargetStates : "対象の証明状況" note "対象、保存した結果と現在の対象との照合結果、要件体系の証明状況。" := TargetStates
 reading_phrase vsTargetStatesTarget (t : TargetStates) : "{t}の対象テーブル名" := t.target
 reading_phrase vsTargetStatesCorrespondence (t : TargetStates) : "{t}の対応" := t.correspondence
 reading_phrase vsTargetStatesStates (t : TargetStates) : "{t}の状況" := t.states
-reading_phrase vsPresentKnown (ts : List TargetStates) : "{ts}のうち、保存した結果が現在の対象と対応する対象の要件の状況（対象と組にしたもの）" := presentKnown ts
+reading_phrase vsPresentKnown (ts : List TargetStates) : "{ts}のうち、保存した結果が現在の対象と一致する対象の要件の状況（対象と組にしたもの）" := presentKnown ts
 reading_phrase vsStateOf (known : List (String × RequirementState)) (r : Catalog.ItemRef) : "{known}にある{r}の要件の証明状況の記録（無ければ値なし）" := stateOf known r
 reading_noun vsHeadline : "概要の最初の文"
   note "対象 1 つについて、概要で最初に示す結論。証明済み、未証明あり、反例あり、形式化された条件なし、通常でない終わり方、状況を求められない、再検証が必要、確認できない、のどれか。" := Headline
 reading_noun vsHeadlineAllProved : "形式化済みの条件がどれも証明済みという文" := Headline.allProved
-reading_phrase vsHeadlineOf (c : Verify.Saved.Correspondence) (e : Bool) (st : States) : "対応{c}、検証が成立したか{e}、状況{st}から決まる、概要の最初の文" := headline c e st
+reading_phrase vsHeadlineOf (c : Verify.Saved.Correspondence) (e : Bool) (st : States) : "照合結果{c}、検証が成立したか{e}、状況{st}から決まる、概要の最初の文" := headline c e st
 reading_phrase vsVerdictsIn (rs : List RequirementState) : "要件の状況の一覧{rs}に現れる命題ごとの結果の並び" := verdictsIn rs
 
 /-! ## Classes of the premises in a saved result -/
