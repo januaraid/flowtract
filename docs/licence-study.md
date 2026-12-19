@@ -21,10 +21,12 @@
 | | Windows x86_64 | Linux x86_64 | macOS arm64 |
 | --- | --- | --- | --- |
 | 4 本の合計(前 → 後) | 257 MB → 38 MB | 756 MB → 43 MB | 621 MB → 34 MB |
-| 書庫(圧縮後、前 → 後) | @WZ@ | @LZ@ | @MZ@ |
+| 書庫(圧縮後、前 → 後) | 140 MB → 91 MB | 256 MB → 85 MB | 225 MB → 83 MB |
 | GMP・mimalloc・libuv・CaDiCaL | なし | なし | なし |
 | 残る第三者のコード | mingw-w64 の起動コード | glibc 2.26 の起動コード(制限しない許可つき) | なし |
 
+- 書庫の「前」は公開していた開発版、Linux の 4 本の「前」は E4 の時点のビルドの値である。「後」は手元で作った試験用の書庫で、公開していない。
+- macOS で、静的にリンクした前のプログラム(41dca09)と、`mart.valid_orders` の `read`・`translate`・`verify` の JSON を比べ、Dataform と dbt の 6 つがすべてバイト単位で一致した。
 - 「なし」は、実行ファイルの import 表・動的セクション・シンボル・文字列を調べた結果である。`scripts/check_lean_programs.py` が、ビルドのたびと梱包の前後に同じものを探す(文字列の検索で、証明ではない)。
 - Windows の mingw-w64 は、実行ファイルのデバッグ情報から、入っているファイルを特定できた: `crt/`、`cfguard/`、`misc/` の起動コードと、`stdio/` の小さな 3 ファイル。gdtoa は無くなった。
 - GMP の条件(LGPL の 4 条)に関する問い(3 章、9.2 節)は、Flowtract の書庫については無くなった。GMP を配るのは Lean の配布物である。
