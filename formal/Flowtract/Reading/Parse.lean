@@ -95,7 +95,7 @@ def Tab.insert {G : Grammar} (tab : Tab G) (e : Entry G) : Tab G :=
 time of a whole catalog, whatever its size: a reading that needs more ends in `unsure` and is
 not shown, with that reason. The time of a search grows with the characters looked at, not with
 the number of the parts alone. -/
-def workLimit : Nat := 100000000
+def workLimit : Nat := 20000000
 
 def Tab.find? {G : Grammar} (tab : Tab G) (scope : List Txt) (c : Cat) (cs : Txt) :
     Option (Found G scope c cs) :=
@@ -200,6 +200,87 @@ theorem kids_depth (G : Grammar) : ∀ (ks : Kids) (hs : List (Cat × Txt)) (sco
     funext e
     exact kids_depth G ks hs _ e h.2
 end
+
+/-! ## Whether the fixed words of a rule stand in a text
+
+Most rules are ruled out by their words alone. `fits` looks for them once, in their order, without
+asking what stands between them; a rule whose words do not stand there writes no such text
+(`fill_fits`). Only there for speed. -/
+
+/-- What follows the first place where the words `w` stand. -/
+def dropTo (w : Txt) : Txt → Option Txt
+  | [] => if w.isPrefixOf [] then some [] else none
+  | c :: cs => if w.isPrefixOf (c :: cs) then some ((c :: cs).drop w.length) else dropTo w cs
+
+def fits : List (Cat × Txt) → Txt → Bool
+  | [], _ => true
+  | (_, a) :: hs, cs => match dropTo a cs with
+    | none => false
+    | some r => fits hs r
+
+theorem dropTo_spec {w : Txt} : ∀ {cs r : Txt}, dropTo w cs = some r → ∃ u, cs = u ++ (w ++ r)
+  | [], r, h => by
+    simp only [dropTo] at h
+    split at h
+    next hp =>
+      cases h
+      have : w = [] := by simpa using List.isPrefixOf_iff_prefix.1 hp
+      exact ⟨[], by simp [this]⟩
+    next => cases h
+  | c :: cs, r, h => by
+    simp only [dropTo] at h
+    split at h
+    next hp =>
+      cases h
+      obtain ⟨v, hv⟩ := List.isPrefixOf_iff_prefix.1 hp
+      exact ⟨[], by rw [← hv]; simp⟩
+    next =>
+      obtain ⟨u, hu⟩ := dropTo_spec h
+      exact ⟨c :: u, by rw [hu]; rfl⟩
+
+theorem dropTo_append {w : Txt} (r : Txt) : ∀ p : Txt, ∃ q, dropTo w (p ++ (w ++ r)) = some (q ++ r)
+  | [] => by
+    refine ⟨[], ?_⟩
+    have hp : w.isPrefixOf (w ++ r) = true := List.isPrefixOf_iff_prefix.2 (List.prefix_append _ _)
+    cases hc : w ++ r with
+    | nil => simp at hc; simp [dropTo, hc]
+    | cons c cs =>
+      rw [hc] at hp
+      simp only [List.nil_append, dropTo, hp, ite_true]
+      rw [← hc]; simp
+  | x :: p => by
+    simp only [List.cons_append, dropTo]
+    split
+    next =>
+      refine ⟨(x :: (p ++ w)).drop w.length, ?_⟩
+      have e : x :: (p ++ (w ++ r)) = (x :: (p ++ w)) ++ r := by simp
+      rw [e, List.drop_append_of_le_length (by simp; omega)]
+    next => exact dropTo_append r p
+
+theorem fits_more : ∀ (hs : List (Cat × Txt)) (p r : Txt), fits hs r = true → fits hs (p ++ r) = true
+  | [], _, _, _ => rfl
+  | (_, a) :: hs, p, r, h => by
+    simp only [fits] at h ⊢
+    cases hd : dropTo a r with
+    | none => simp [hd] at h
+    | some r' =>
+      simp only [hd] at h
+      obtain ⟨u, hu⟩ := dropTo_spec hd
+      obtain ⟨q, hq⟩ := dropTo_append (w := a) r' (p ++ u)
+      rw [hu, ← List.append_assoc, hq]
+      exact fits_more hs q r' h
+
+/-- The words of a rule stand, in their order, in every text it writes. -/
+theorem fill_fits (G : Grammar) : ∀ (ks : Kids) (scope : List Txt) (hs : List (Cat × Txt)),
+    ks.Ok G scope hs → fits hs (ks.fill hs) = true
+  | .nil, _, [], _ => rfl
+  | .nil, _, _ :: _, h => by simp [Kids.Ok] at h
+  | .cons _ _, _, [], h => by simp [Kids.Ok] at h
+  | .cons t ks, scope, (c, a) :: hs, h => by
+    simp only [Kids.fill, fits]
+    obtain ⟨q, hq⟩ := dropTo_append (w := a) (ks.fill hs) t.text
+    rw [hq]
+    exact fits_more hs q _ (fill_fits G ks _ hs h.2)
 
 structure WritersEntry (G : Grammar) where
   cat : Cat
@@ -408,11 +489,11 @@ def byRules (rec : Rec G) (scope : List Txt) (c : Cat) (cs : Txt) :
   | r :: rs, hrs, tab =>
     have hr := hrs r (.head _)
     let first : { x : Res Tree // x.Says (fun t => Cand G scope c cs t ∧ ∃ ks, t = .node r ks) } × Tab G :=
-      if hp : r.head <+: cs ∧ r.hidden scope = false then
+      if hp : r.head <+: cs ∧ r.hidden scope = false ∧ fits r.holes (cs.drop r.head.length) = true then
         let (k, tab) := places rec r.holes scope (cs.drop r.head.length) tab
         have key : ∀ ks, Cand G scope c cs (.node r ks) ↔ CandK G scope r.holes (cs.drop r.head.length) ks := by
           intro ks
-          obtain ⟨⟨w, hw⟩, hh⟩ := hp
+          obtain ⟨⟨w, hw⟩, hh, _⟩ := hp
           subst hw
           simp [Cand, CandK, Tree.Ok, Tree.text, hr.1, hr.2, hh]
         (match k with
@@ -422,7 +503,9 @@ def byRules (rec : Rec G) (scope : List Txt) (c : Cat) (cs : Txt) :
             rintro t ⟨ht, ks', rfl⟩; rw [h.2 ks' ((key ks').1 ht)]⟩, tab)
       else (⟨.none, by
         rintro t ⟨⟨ho, ht⟩, ks, rfl⟩
-        exact hp ⟨⟨_, ht⟩, ho.1.2⟩⟩, tab)
+        refine hp ⟨⟨_, ht⟩, ho.1.2, ?_⟩
+        rw [← ht]
+        simpa [Tree.text] using fill_fits G ks _ _ ho.2.2⟩, tab)
     let (a, tab) := first
     let (b, tab) := byRules rec scope c cs rs (fun r' h' => hrs r' (.tail _ h')) tab
     (⟨a.1.or b.1, Res.or_says a.2 b.2 (fun t => by

@@ -141,6 +141,8 @@ inductive Outcome where
   it, which the text does not say. -/
   | untypedNumber (values : Array Nat)
   | failed (reason : String)
+  /-- The text needs more work to be read back than a reading may take. -/
+  | tooLong
 
 /-- Steps 1 to 3 for the blocks of a front end. -/
 def roundTrip (cat : Catalog) (e : Expr) (blocks : Array ABlock) (st : State) : MetaM (Outcome × Option Logic × Txt) := do
@@ -149,6 +151,11 @@ def roundTrip (cat : Catalog) (e : Expr) (blocks : Array ABlock) (st : State) : 
   let some made := bs.logic | return (.failed "the lines do not make a statement", none, text)
   let some l := Flowtract.Reading.understand cat.index text
     | let scope := st.binders.toList.map (·.name.toList)
+      -- a line that needs more work than a reading may take: its parts are not looked at one by one
+      let heavy := (lineTrees blocks).any fun a =>
+        let t := a.tree.text
+        (Flowtract.Reading.parse cat.index (t.length + 1) scope .line t {}).2.work > Flowtract.Reading.workLimit
+      if heavy then return (.tooLong, none, text)
       match (lineTrees blocks).findSome? (culprit cat scope) with
       | some a => return (.unclear a, none, text)
       | none => return (.failed "the text cannot be read back to one structure", none, text)
@@ -284,6 +291,10 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
         else
           if cfg.level ≥ 3 then break
           cfg := next cfg
+      | .tooLong =>
+        -- every further attempt writes a longer text
+        reasons := reasons.push "the text is too long to be read back (Flowtract.Reading.workLimit)"
+        break
       | .failed m =>
         reasons := reasons.push m
         -- the positions say what the names of columns do not: they are tried first
