@@ -703,8 +703,7 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   stated above. See [Verifying](#verifying-a-final-table) and `docs/verify-guide.md`.
 - The catalog commands write only into the named output directory, refuse an output directory
   that is inside or contains an input, replace an earlier catalog only with
-  `--overwrite yes`, and open no network connection themselves (the Lean toolchain
-  manager may try to download a toolchain that the project names and that is not installed).
+  `--overwrite yes`, and open no network connection; they fetch nothing.
 - **Resource limits.** `read`, `translate`, `docs`, `verify`, `check` and `instruct` accept `--time-limit <seconds>`
   (default 3,600; one deadline for the whole run, at which a started program is killed
   and the work of `flowtract` itself is abandoned) and `--memory-limit <megabytes>`
@@ -758,10 +757,9 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   error raised while the project's declarations and sources are extracted is reported as
   3 even if its cause is a defect of the generator; a generator that is missing
   where it is expected is reported as unusable input (3). A required toolchain that is
-  not installed is a problem of the execution environment and ends with 5 — also when it
-  is the project's `lean-toolchain` that names it (decided behaviour; that this path
-  gives 5 is read from the code and was not exercised by a run, which would make the
-  toolchain manager try a download). 1 is used by `verify` and `check` only, 4 by `read`,
+  not installed is a problem of the execution environment and ends with 5. `verify`,
+  `check`, `instruct` and `translate` first have elan fetch it, within the time limit;
+  `read`, `docs` and `import-bq-schema` fetch nothing and name the command that installs it. 1 is used by `verify` and `check` only, 4 by `read`,
   `translate` and the verification commands (see below).
 - No command connects to a database or runs SQL; there is no code for it.
 

@@ -438,7 +438,7 @@ pub fn read_input(args: &[String]) -> Outcome {
 }
 
 /// The limits of the run, from the options as typed (`bounded::Limits`).
-fn limits_of(options: &[(String, String)]) -> Limits {
+pub(crate) fn limits_of(options: &[(String, String)]) -> Limits {
     let typed = |name: &str, default: u64| {
         let mut values = options.iter().filter(|(k, _)| k == name).map(|(_, v)| v.as_str());
         match (values.next(), values.next()) {

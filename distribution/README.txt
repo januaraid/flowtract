@@ -40,7 +40,8 @@ What you need besides this directory
     The programs of Flowtract use the shared libraries of this toolchain. `flowtract` finds them
     itself, whether the toolchain was installed by elan or its `lean` is on the search path:
     there is nothing to set. If elan has not downloaded the toolchain yet, `verify`, `check`,
-    `instruct` and `translate` have elan do it; `read` downloads nothing and says which command does.
+    `instruct` and `translate` have elan do it; the other commands download nothing and say which
+    command does.
   * To compile a pipeline of your own: Dataform or dbt. The sample comes with compiled artifacts.
 
 Not needed: Rust, a C or C++ compiler, Bazel, a WebAssembly toolchain, Docker, WSL, Python.

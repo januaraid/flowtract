@@ -5,6 +5,12 @@
 //! connects to nothing. A Lean program needs the shared libraries of the Lean toolchain, which this program
 //! finds (`toolchain`); so a user starts it here and not by itself. Nothing is decided here: the standard input
 //! goes to the importer as it is, its standard output and its exit class come back.
+//!
+//! Like `build-record` and `--version` it is no operation of the formal specification (`Flowtract.Cli`,
+//! `Flowtract.Effects`): those describe the operations on a pipeline and on a Lean project, with their options,
+//! permissions and judgements, and this is an aid before them with no judgement of its own. What it does stays
+//! within the bounds stated there for every operation: it starts one program of the closed list (the
+//! translator), opens no file, writes none and connects to nothing; the limits are the defaults.
 
 use std::io::Read;
 use std::path::Path;

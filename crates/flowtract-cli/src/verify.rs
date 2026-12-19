@@ -367,7 +367,9 @@ pub fn verify(operation: &str, args: &[String], tools: &VerifyTools) -> Outcome 
             return shell_end(operation, &typed, tools, o);
         }
     };
-    toolchain::fetch_if_missing();
+    if let Err(o) = toolchain::fetch_if_missing(&options, started, "nothing was built and nothing was verified") {
+        return shell_end(operation, &options, tools, o);
+    }
     let (run, plan) = match command_line(operation, &options, tools, started) {
         Ok(r) => r,
         Err(o) => return shell_end(operation, &options, tools, o),

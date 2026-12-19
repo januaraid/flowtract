@@ -115,9 +115,9 @@ pub(crate) fn results(p: &Project, options: &[(String, String)], verifier: &Path
     ]);
     let verifier = verifier.canonicalize().map_err(|e| Outcome::Failed(format!("the {} could not be started (it is expected beside this executable): {}", VERIFIER, e)))?;
     let mut cmd = bounded::command(&verifier, &["--saved-results"]);
-    // in the project directory, so that the toolchain the project names is the one used, and with the
-    // compiled modules the catalog is generated from
+    // with the toolchain of this program (as the generator) and the compiled modules the catalog is generated from
     cmd.current_dir(&p.dir);
+    crate::toolchain::as_sysroot(&mut cmd);
     let libs = std::iter::once(p.lib.clone()).chain(package_libs(&p.dir)).map(|l| shown(&l));
     cmd.env("LEAN_PATH", std::env::join_paths(libs).map_err(|e| Outcome::Input(format!("the compiled modules of {}: {}", shown(&p.typed), e)))?);
     let answer = exchange_with(cmd, VERIFIER, document.text(), Some(bounds), stopped)?;
