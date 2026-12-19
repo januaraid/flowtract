@@ -61,7 +61,7 @@ main > .over, main > article.wide { max-width: 72rem; }
 h1 { font-size: 1.5rem; line-height: 1.45; margin: 0 0 .8rem; font-weight: 700; }
 h1 .rid { display: block; font-size: .8rem; font-weight: 400; margin-bottom: .2rem; }
 h1 code.block { display: block; font-size: .8rem; font-weight: 400; color: var(--soft); margin-top: .2rem; }
-article > h2, .over h2, .rsum h2, .tres h2 { font-size: 1.08rem; margin: 2.2rem 0 .6rem; padding-bottom: .3rem; border-bottom: 1px solid var(--rule); }
+article > h2, .over h2 { font-size: 1.08rem; margin: 2.2rem 0 .6rem; padding-bottom: .3rem; border-bottom: 1px solid var(--rule); }
 h3 { font-size: .98rem; margin: 1.4rem 0 .4rem; }
 .lead { font-size: 1.02rem; color: var(--soft); max-width: 46em; }
 .purpose { color: var(--soft); margin: 0 0 .6rem; }
@@ -76,21 +76,8 @@ h3 { font-size: .98rem; margin: 1.4rem 0 .4rem; }
 .kind::before { content: "◆ "; font-size: .7em; }
 .kind.ad::before { content: "＋ "; } .kind.rm::before { content: "− "; }
 
-/* overview */
-.over .tg { display: grid; grid-template-columns: max-content 1fr; gap: .2rem 1rem; margin: .4rem 0; }
-.over .tg .meta { grid-row: span 9; }
-.over .rev { margin: .4rem 0; }
-.osum .otr { margin: .6rem 0 1rem; }
-.osum .otr h3 { margin: .6rem 0 .2rem; }
 .msg { font-family: var(--mono); font-size: .84rem; color: var(--soft); }
-.corr { margin: .3rem 0; padding: .3rem 0 .3rem .7rem; border-left: 3px solid var(--mute); }
-.corr.cng { border-left-color: var(--ink); }
-.corr.cng > b::before { content: "⚠ "; }
-.corr > b { font-weight: 600; font-size: .92rem; }
-.corr details.fold { margin: 0; }
 tr.cdiff td { background: var(--faint); font-weight: 600; }
-ul.unf { list-style: none; padding: 0; columns: 2 26rem; }
-ul.unf li { break-inside: avoid; padding: .15rem 0; }
 
 /* the purpose tree */
 .tbar { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: .6rem 0 .8rem; }
@@ -106,7 +93,6 @@ ul.unf li { break-inside: avoid; padding: .15rem 0; }
 .gt .gtt { font-weight: 600; }
 .gt .lv-purpose > summary .gtt { font-size: 1.12rem; }
 .gt .lv-req > summary .gtt, .gt .lv-cond .gtt { font-weight: 400; }
-.gt .gi { font-family: var(--mono); font-size: .76rem; color: var(--mute); }
 .gt .gab { margin: 0 0 .3rem 1.3rem; }
 ul.tprops { list-style: none; margin: 0 0 .3rem; padding-left: 1.9rem; }
 ul.tprops li { display: flex; gap: .5rem; flex-wrap: wrap; align-items: baseline; padding: .1rem 0; }
@@ -124,7 +110,6 @@ table.st th { color: var(--soft); font-weight: 600; }
 table.st th[scope=row] { white-space: nowrap; width: 1%; }
 table.st td .tc { display: flex; white-space: pre-wrap; }
 table.st td, table.st caption { overflow-wrap: anywhere; }
-table.st tr.row-un td { background: var(--faint); }
 table.st tr.catrow td { background: var(--faint); font-weight: 600; color: var(--brand-ink); }
 table.st td.sym { font-size: 1.1rem; color: var(--brand-ink); white-space: nowrap; }
 table.dt th, table.dt td { border-top: 1px solid var(--rule); padding: .25rem .6rem; text-align: left; vertical-align: top; }
@@ -143,8 +128,6 @@ ul.dl > li { padding: .3rem 0; border-top: 1px solid var(--rule); }
 /* requirement page */
 .gpath { margin: .6rem 0; font-size: .9rem; }
 .gpath .gk { font-size: .72rem; color: var(--soft); }
-.rsum { margin: 1rem 0; }
-.rsum h2 { margin-top: 1rem; }
 nav.cindex { margin: 1.4rem 0 .6rem; }
 nav.cindex ol { margin: .2rem 0; padding-left: 1.6em; }
 nav.cindex li { padding: .1rem 0; }
@@ -169,7 +152,6 @@ dl.scene dd { margin: 0; }
 .prop + .prop { padding-top: 1.2rem; border-top: 1px dashed var(--rule); }
 .ph { margin-bottom: .5rem; display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: baseline; }
 .ph .pt { font-weight: 700; font-size: 1.02rem; }
-.pwh { margin: .2rem 0 0 1.7rem; }
 .tl { font: inherit; background: none; border: 0; padding: 0; color: var(--brand-ink); cursor: pointer; text-align: left; overflow-wrap: anywhere; }
 .tl:hover { text-decoration: underline; }
 .tl.code { font-family: var(--mono); font-size: .86rem; }
@@ -207,7 +189,6 @@ dl.scene dd { margin: 0; }
 .unread { margin: .4rem 0 0 1.7rem; font-size: .88rem; }
 .unread p { margin: 0 0 .2rem; color: var(--soft); }
 .unread ul { margin: 0; padding-left: 1.2em; }
-p.bare { margin: .3rem 0 0 1.7rem; font-size: .86rem; }
 
 details.fold { margin: .25rem 0 0 1.7rem; }
 details.fold > summary { cursor: pointer; color: var(--soft); font-size: .88rem; padding: .15rem 0; list-style: none; width: fit-content; }
@@ -216,7 +197,7 @@ details.fold > summary::before { content: "▸"; display: inline-block; width: 1
 details.fold[open] > summary::before { content: "▾"; }
 details.fold > summary:hover { color: var(--ink); }
 details.fold[open] > :not(summary) { margin: .3rem 0 .8rem; padding-left: 1rem; border-left: 1px solid var(--rule); min-width: 0; overflow-x: auto; }
-details.fold.sm, .cond > details.fold, article > details.fold, .over details.fold, .tres details.fold { margin-left: 0; }
+details.fold.sm, .cond > details.fold, article > details.fold, .over details.fold, .cxb details.fold, .past details.fold { margin-left: 0; }
 .pindex { margin: 1rem 0 .4rem; }
 .pindex p { margin: 0 0 .2rem; }
 ol.plist { margin: 0 0 .5rem; padding-left: 1.6em; columns: 2 20rem; font-size: .9rem; }
@@ -234,10 +215,6 @@ details.sup > summary { font-size: .95rem; }
 .dprob ul { margin: .1rem 0 0; padding-left: 1.2em; }
 
 /* results, premises, counterexamples */
-.tres { margin-top: 2.6rem; }
-.tres h3 { font-size: .95rem; }
-.prem h4 { font-size: .85rem; color: var(--soft); margin: .8rem 0 .2rem; }
-.prem ul { margin: 0 0 .4rem; padding-left: 1.2em; }
 .cxb { margin: .6rem 0; padding: .4rem 0 .4rem .9rem; border-left: 3px solid var(--del); }
 .cxb .cxh { margin: 0 0 .3rem; }
 .cxb h5 { font-size: .82rem; color: var(--soft); margin: .6rem 0 .2rem; font-weight: 600; }
@@ -277,8 +254,6 @@ ul.refs li { break-inside: avoid; }
 .dg .df { font-size: .82rem; color: var(--soft); margin-top: .3rem; }
 .tmpl { font-size: 1rem; }
 .quote { white-space: pre-wrap; overflow-wrap: anywhere; display: flex; padding: .3rem .6rem; background: var(--faint); border-radius: 2px; }
-.ib { display: inline-block; width: 1.4em; height: 1.4em; line-height: 1.25em; padding: 0; border: 1.5px solid var(--brand); border-radius: 50%; background: var(--paper); color: var(--brand); font: italic 600 12px/1.25em Georgia, serif; text-align: center; cursor: pointer; vertical-align: middle; }
-.inote { background: var(--faint); border-left: 3px solid var(--brand); padding: .4rem .9rem; margin: .4rem 0 .8rem; font-size: .86rem; color: var(--soft); }
 
 /* difference */
 .dbar { display: flex; gap: .6rem; font-size: .84rem; margin: .6rem 0 .3rem; }
@@ -339,7 +314,7 @@ ul.projects li > a { font-size: 1.1rem; font-weight: 700; }
   .top .help, .top .menu { font-size: .76rem; padding: .2em .4em; }
   .top .proj .other { display: none; }
   .rd { padding-left: 1.3rem; font-size: 1rem; }
-  details.fold, .unread, p.bare, .pres { margin-left: 1.3rem; }
+  details.fold, .unread, .pres, .pprem { margin-left: 1.3rem; }
   h1 { font-size: 1.3rem; }
   dl.kv, dl.scene { grid-template-columns: 1fr; }
   dl.kv dt, dl.scene dt { margin-top: .3rem; }
@@ -360,7 +335,7 @@ a.stale { font-size: .82rem; color: var(--ink); border-bottom: 1px dashed var(--
 .stv.rec { color: var(--ink); border: 1px dashed var(--ink); border-left-width: 1px; padding: 0 .4em; background: var(--faint); font-weight: 600; text-decoration: none; }
 a.stv.rec:hover { background: var(--rule); }
 /* the premises of a proposition, with it */
-.pprem { margin: .6rem 0; }
+.pprem { margin: .6rem 0 .6rem 1.7rem; }
 .pprem h5 { margin: .2rem 0; }
 ul.premlist { margin: .2rem 0 .4rem; padding-left: 1.2em; }
 ul.premlist > li { margin: .2rem 0 .5rem; }
@@ -372,17 +347,43 @@ h4.dtg { margin: .8rem 0 .2rem; font-size: .9rem; color: var(--soft); }
 /* the requirement list: purposes, goals and means by their titles */
 td.glist > div { margin: .1rem 0; }
 td.glist .gk { font-size: .74rem; color: var(--soft); }
-td.glist .gi { font-family: var(--mono); font-size: .72rem; color: var(--mute); }
 /* two columns of titles keep a gutter, and an entry is not split between them */
 ol.plist { column-gap: 2.5rem; }
 ol.plist > li { break-inside: avoid; padding-right: .3rem; }
 /* a long title in the tree stays beside its toggle and shrinks; the marks after it wrap */
 .gt summary > .gtt, .gt .leafs > .gtt { flex: 1 1 14rem; min-width: 0; }
-/* a Japanese text paired by Lean with an English text of a report: the English original on demand */
-.ja p { margin: .2rem 0; }
-.ja details.en > summary { cursor: pointer; color: var(--mute); font-size: .8rem; width: fit-content; }
-.ja details.en[open] > p { border-left: 1px solid var(--rule); padding-left: .7em; }
 ul.tb > li { margin-bottom: .5rem; }
-.puse { font-size: .88rem; margin: .1rem 0 .3rem; }
 .banner { font-weight: 600; margin: 0 0 1rem; }
-.cxreal h5 { margin: .8rem 0 .2rem; }
+
+/* marks: an icon of its own shape for every state, colour only beside it; the same everywhere */
+.ic { display: inline-block; min-width: 1.25em; text-align: center; font-weight: 700; line-height: 1.25; border: 1px solid currentColor; border-radius: 2px; font-size: .78rem; color: var(--soft); }
+.ic.ok { color: var(--add); } .ic.ng { color: var(--del); } .ic.un { color: var(--soft); border-style: dashed; } .ic.fo { color: var(--brand); border-color: transparent; } .ic.pu { color: var(--add); border-style: dashed; }
+.stv .ic { border: 0; min-width: 0; }
+.stv.fo { color: var(--brand); }
+.cnts { display: inline-flex; gap: .7rem; white-space: nowrap; font-size: .86rem; font-variant-numeric: tabular-nums; }
+.cnt { display: inline-flex; gap: .25rem; align-items: baseline; }
+.gt summary > .cnts { flex: none; }
+.legend { display: flex; flex-wrap: wrap; gap: .2rem 1.2rem; font-size: .86rem; margin: .2rem 0 .6rem; }
+.added { display: inline-block; margin-left: .6em; font-size: .78rem; font-weight: 400; color: var(--brand-ink); border: 1px solid var(--rule); border-radius: 2px; padding: 0 .5em; vertical-align: middle; }
+
+/* overview: one target, its first sentence, what holds and what does not */
+.otr { margin: 1.6rem 0 1rem; }
+.hline { font-size: 1.12rem; font-weight: 700; margin: .4rem 0 .6rem; }
+.hline .ic { font-size: .95rem; }
+.hline.ok { color: var(--add); } .hline.ng { color: var(--ink); }
+dl.kv.sum { grid-template-columns: 11em 1fr; font-size: .95rem; }
+ul.plain { list-style: none; margin: 0; padding: 0; }
+table.prem { width: auto; min-width: 60%; }
+table.prem details.fold { margin: 0; }
+table.unf td p { margin: 0; }
+ul.tb { padding-left: 1.2em; }
+.past { margin: 1rem 0; }
+
+/* what only identifies the table of a proposition, behind a button */
+.rd .tech { margin: .1rem 0; }
+.techb { font: inherit; font-size: .84rem; color: var(--soft); background: none; border: 0; padding: 0; cursor: pointer; }
+.techb::before { content: "▸"; display: inline-block; width: 1.1em; color: var(--mute); }
+.techb[aria-expanded="true"]::before { content: "▾"; }
+.techb:hover { color: var(--ink); }
+table.cols caption { text-align: left; padding: .2rem 0; }
+.sg.k-column { color: var(--brand-ink); }
