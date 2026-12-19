@@ -17,8 +17,6 @@ reading_phrase vvModelMk (t : String) (i : List Schema.Table) (n : List (String 
     "対象：{t}、外部入力テーブルの宣言：{i}、ノード：{n}からなる形式モデル" := Verify.Model.mk t i n
 reading_phrase vvCoreEnv (ctx : Ctx) : "中核の関数登録簿と{ctx}からなる評価環境"
   note "証明目標が使う評価環境。関数は製品の中核の関数登録簿のもの、実行時の文脈は与えたもの。" := Verify.coreEnv ctx
-reading_phrase vvModelSem (ctx : Ctx) (m : Verify.Model) : "{ctx}のもとで{m}の実行に許される結果"
-  note "入力データごとに、対象について許される実行結果（成功して得られるテーブル、失敗、停止しない実行）を定める。テーブルのノードは実行したときの評価結果を保持し、論理ビューはそれを読むノードがその時点で評価する。" := Verify.modelSem ctx m
 reading_phrase vvModelRun (c : Ctx) (m : Verify.Model) (db : Database) :
     "評価器が{c}のもとで計算した、{db}に対する{m}の実行結果（計算しない形なら値なし）"
   note "テーブルだけの閉包を、ノードの順に評価器で実行して、対象のテーブルを取り出したもの。論理ビュー、増分更新、ORDER BY・LIMIT などは計算せず値なし。値ありなら、その結果はモデルが許す結果である（Model.run_sound）。" := Verify.Model.run c m db
@@ -216,10 +214,16 @@ reading_noun vvTrustStatements : "検証の信頼境界の文の一覧"
 reading_noun vvSavedIdentities : "種類ごとの識別"
   note "1 つの対象の識別。比べる識別の種類ごとに、識別の値、または値なし。空の文字列も値なしとして扱う。" := Verify.Saved.Identities
 reading_noun vvSavedKind : "比べる識別の種類"
-  note "実行設定、ソースファイル、仕様、スキーマ、実装、証明、プロジェクトの意味論、ツールの意味論、解析器の 9 つ。これ以外は比べない。" := Verify.Saved.Kind
+  note "実行設定、Lean のソースでないファイル、仕様（表示用の文を除く）、スキーマ、実装、証明、プロジェクトの意味論、ツールの意味論、解析器の 9 つ。これ以外は比べない。" := Verify.Saved.Kind
 reading_noun vvSavedKindAll : "比べる識別の種類の全一覧" := Verify.Saved.Kind.all
-reading_noun vvSavedKindSources : "ソースファイルの識別の種類"
-  note "verify がビルド領域に写したソースファイル（プロジェクトと、ローカルのパスで指定されたパッケージ）の、パスと中身の SHA-256 の一覧。" := Verify.Saved.Kind.sources
+reading_noun vvSavedKindConfiguration : "実行設定の識別の種類" note "フレームワーク、SQL の方言、実行エンジンの組。" := Verify.Saved.Kind.configuration
+reading_noun vvSavedKindOtherFiles : "Lean のソースでないファイルの識別の種類"
+  note "プロジェクトと、ローカルのパスで指定されたパッケージのファイルのうち、Lean のソースでないもの（flowtract.toml を除く）の、パスと中身の SHA-256 の一覧。" := Verify.Saved.Kind.otherFiles
+reading_noun vvSavedKindSchemas : "スキーマの識別の種類" := Verify.Saved.Kind.schemas
+reading_noun vvSavedKindProofs : "証明の識別の種類" note "証拠と、それが挙げる定理（証明の中身を含む）。" := Verify.Saved.Kind.proofs
+reading_noun vvSavedKindProjectSemantics : "プロジェクトの意味論の識別の種類" := Verify.Saved.Kind.projectSemantics
+reading_noun vvSavedKindToolSemantics : "ツールの意味論の識別の種類" := Verify.Saved.Kind.toolSemantics
+reading_noun vvSavedKindAnalyzer : "解析器の識別の種類" := Verify.Saved.Kind.analyzer
 reading_noun vvSavedKindImplementation : "実装の識別の種類"
   note "対象と、その依存閉包のノードの名前、種別、コンパイル済みの SQL、依存先。" := Verify.Saved.Kind.implementation
 reading_phrase vvSavedCompare (a : Option String) (b : Option String) : "識別{a}と{b}を比べた結果"
@@ -239,9 +243,26 @@ reading_noun vvSavedCannotBeConfirmed : "対応を確認できないという判
 
 reading_noun vvSavedSourceFile : "ソースファイルの記録"
   note "ソースファイル 1 つの置き場所（プロジェクトか、プロジェクトの外のローカルのパッケージ）、そのディレクトリからのパス、中身の SHA-256。絶対パスは持たない。" := Verify.Saved.SourceFile
-reading_phrase vvSavedSourcesDigest (sha : String → String) (xs : List Verify.Saved.SourceFile) :
-    "{sha}で計算した、ソースファイルの記録一覧{xs}全体の識別"
-  note "置き場所、パス、中身のハッシュ値を並べた一覧全体を、与えた関数でハッシュした値。ファイルの変更、追加、削除、移動のどれでも一覧は変わる（識別値が変わるかはハッシュ関数による）。" := Verify.Saved.sourcesDigest sha xs
+reading_phrase vvSavedFilesDigest (sha : ByteArray → String) (xs : List Verify.Saved.SourceFile) :
+    "{sha}で計算した、{xs}のうち Lean のソースでないファイルの識別"
+  note "flowtract.toml も除く。置き場所、パス、中身のハッシュ値を並べた一覧全体を、与えた関数でハッシュした値。ファイルの変更、追加、削除、移動のどれでも一覧は変わる（識別値が変わるかはハッシュ関数による）。" := Verify.Saved.filesDigest sha xs
+reading_phrase vvSavedOtherFiles (xs : List Verify.Saved.SourceFile) : "{xs}のうち、Lean のソースでないファイル（flowtract.toml を除く）" := Verify.Saved.otherFiles xs
+reading_phrase vvSavedLeanSources (xs : List Verify.Saved.SourceFile) : "{xs}のうち、Lean のソース" := Verify.Saved.leanSources xs
+reading_phrase vvSavedFilesTree (xs : List Verify.Saved.SourceFile) : "ソースファイルの記録一覧{xs}の木" := Verify.Saved.filesTree xs
+reading_phrase vvTreeBytes (t : Verify.Tree) : "{t}のバイト列" note "木を、要約関数に渡すバイト列にしたもの。違う木は違うバイト列になる。" := t.bytes
+reading_noun vvSavedObject : "比べる範囲での検証の対象"
+  note "実行設定、ファイルの一覧、仕様（読み取った定数と要件体系）、スキーマ、実装、証明、プロジェクトとツールの意味論、解析器。それぞれ、そのもの、または、無い理由。" := Verify.Saved.Object
+reading_phrase vvSavedObjectFiles (o : Verify.Saved.Object) : "{o}のファイルの一覧（無ければ理由）" := o.files
+reading_phrase vvSavedObjectSpecification (o : Verify.Saved.Object) : "{o}の仕様：読み取った定数と要件体系（無ければ理由）" := o.specification
+reading_phrase vvSavedObjectImplementation (o : Verify.Saved.Object) : "{o}の実装（無ければ理由）" := o.implementation
+reading_phrase vvSavedObjectCurrent (sha : ByteArray → String) (o : Verify.Saved.Object) : "{sha}で計算した、{o}の種類ごとの識別（無ければ理由）" := o.current sha
+reading_phrase vvSavedCurrentIdentities (c : Verify.Saved.Current) : "{c}のうち、値のあるもの" := c.identities
+reading_phrase vvSavedObjectHashed (o : Verify.Saved.Object) : "{o}のうち木にして要約する部分のバイト列の一覧"
+  note "仕様、実装、Lean のソースでないファイル。" := o.hashed
+reading_phrase vvSavedCompiledIsPresent (was : List Verify.Saved.SourceFile) (files : Except String (List Verify.Saved.SourceFile)) (up : Except String Unit) :
+    "コンパイル済みのプロジェクトが現在の Lean のソースのものだと分かっているかどうか（記録されたファイル{was}、現在のファイル{files}、lake の答え{up}から求める）"
+  note "Lean のソースが記録とバイト単位で同じなら、分かっている。違えば、コンパイル済みのモジュールが最新かという問いへの lake の答えによる。" := Verify.Saved.compiledIsPresent was files up
+reading_phrase vvSavedObjectGate (o : Verify.Saved.Object) (k : Except String Unit) : "{o}のうち、コンパイル済みのプロジェクトから求めた内容を、それが現在のソースのものだと分かっているとき（{k}）だけ残したもの" := o.gate k
 reading_phrase vvSavedSourcesJson (xs : List Verify.Saved.SourceFile) : "ソースファイルの記録一覧{xs}を書いた JSON の値" := Verify.Saved.sourcesJson xs
 reading_phrase vvSavedSourcesIn (j : Adapter.Json) : "{j}が挙げるソースファイルの記録一覧（読めなければ値なし）" := Verify.Saved.sourcesIn j
 reading_phrase vvSavedSourceIn (j : Adapter.Json) : "{j}から読んだソースファイルの記録 1 つ（読めなければ値なし）"
@@ -251,17 +272,19 @@ reading_noun vvSavedImplementation : "保存結果に書く実装の記録"
   note "対象の名前、依存の順に並べた依存閉包のノード（名前、種別、依存先、コンパイル済みの SQL、定義の識別）、閉包が読む外部入力テーブル。" := Verify.Saved.Implementation
 reading_phrase vvSavedImplementationTarget (x : Verify.Saved.Implementation) : "{x}に書かれた対象の名前" := x.target
 reading_phrase vvSavedImplementationToJson (x : Verify.Saved.Implementation) : "実装の記録{x}を書いた JSON の文書" := x.toJson
-reading_phrase vvSavedImplementationDigest (sha : String → String) (x : Verify.Saved.Implementation) :
-    "{sha}で計算した、実装の記録{x}の文書全体の識別"
-  note "ノードの名前、種別、依存先、SQL、外部入力テーブルを含む文書全体のハッシュ値。" := x.digest sha
+reading_phrase vvSavedImplementationTree (x : Verify.Saved.Implementation) : "実装の記録{x}の木" := x.tree
+reading_phrase vvSavedImplementationDigest (sha : ByteArray → String) (x : Verify.Saved.Implementation) :
+    "{sha}で計算した、実装の記録{x}全体の識別"
+  note "対象、外部入力テーブル、ノードの名前、種別、定義の識別、依存先、SQL の全体のハッシュ値。" := x.digest sha
 
 reading_noun vvSavedDocument : "読み取った保存結果"
   note "保存された検証結果から読み取った、対象、記録されている識別、実装の記録、文書の項目。本物であること（Flowtract が書いたこと）は分からない。" := Verify.Saved.Document
 reading_phrase vvSavedDocumentTarget (d : Verify.Saved.Document) : "{d}が名指す対象" := d.target
+reading_phrase vvSavedDocumentSources (d : Verify.Saved.Document) : "{d}に記録されたファイルの一覧" := d.sources
 reading_phrase vvSavedDocumentIdentities (d : Verify.Saved.Document) : "{d}の記録された識別" := d.identities
 reading_phrase vvSavedDocumentImplementation (d : Verify.Saved.Document) : "{d}に記録された実装の記録" := d.implementation
-reading_noun vvSavedFormat : "保存結果の形式の名前と版" note "flowtract-saved-result/2。" := Verify.Saved.format
-reading_phrase vvSavedRead (hash : String → String) (text : String) (j : Adapter.Json) :
+reading_noun vvSavedFormat : "保存結果の形式の名前と版" note "flowtract-saved-result/3。" := Verify.Saved.format
+reading_phrase vvSavedRead (hash : ByteArray → String) (text : String) (j : Adapter.Json) :
     "{hash}を使い、ファイルの本文：{text}と JSON の値：{j}から保存結果を読み取った結果"
   note "形式名、最初の行のハッシュによる改変の検出、項目の形、実装とソースの識別、検証の 12 個の条件、自己矛盾の無さを順に確かめ、最初に満たさなかったものを理由として断る。ハッシュは本文について、ほかの検査は JSON の値について行い、この定義は両者の関係を確かめない（製品は同じ本文を読んだ JSON の値を渡す。それはこの定義の外のこと）。" := Verify.Saved.read hash text j
 reading_phrase vvSavedLineFeeds (s : String) : "{s}の改行 CR LF を LF にそろえた文字列" := Verify.Saved.lineFeeds s

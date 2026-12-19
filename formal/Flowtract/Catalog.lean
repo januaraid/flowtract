@@ -284,6 +284,15 @@ structure GeneralItem where
   description : Describe.Description := []
   deriving DecidableEq, Repr
 
+/-- The attribute of a requirement that Flowtract itself adds to every requirement system (the
+common requirement of normal execution), not written by the author.
+
+意味: 作成者が書いたのではなく、Flowtract がどの要件体系にも加える要件（正常実行）に付く属性。 -/
+def addedByFlowtract : String × String := ("addedBy", "Flowtract")
+
+/-- 意味: Flowtract が加えた要件か。 -/
+def GeneralItem.common (g : GeneralItem) : Bool := g.attributes.contains addedByFlowtract
+
 /-- What identifies a listed requirement for display: index, verification target,
 identifier. -/
 def GeneralItem.key (g : GeneralItem) : String × String × String := (g.group, g.target, g.id)
@@ -355,7 +364,24 @@ structure ItemRef where
   id : String
   deriving DecidableEq, Repr
 
-def ItemRef.names (r : ItemRef) (g : GeneralItem) : Bool := g.target == r.target && g.id == r.id
+def ItemRef.names (r : ItemRef) (g : GeneralItem) : Bool :=
+  !g.common && g.target == r.target && g.id == r.id
+
+/-- 題名: 目的のツリーのどの参照も、Flowtract が加えた要件を指すことは無い
+
+**No reference of a purpose, goal or means leads to a requirement that Flowtract added.** The
+common requirement of normal execution is no part of the outline of the author; a goal that names
+it is reported (`OutlineProblem.missingRequirement`).
+
+**目的・目標・手段のどの参照も、Flowtract が加えた要件（正常実行）を指さない。** 作成者の目的のツリーには
+入らず、名前を挙げた目標は、要件が見つからないという問題として報告される。
+
+変数:
+* `r` — 目標が挙げた要件の参照
+* `g` — Flowtract が加えた要件 -/
+theorem ItemRef.names_common (r : ItemRef) (g : GeneralItem) (h : g.common = true) :
+    r.names g = false := by
+  simp [ItemRef.names, h]
 
 /-- A purpose or goal: why requirements are needed. A goal has at most one parent; a
 requirement that serves several goals is referred to by each of them and is never
@@ -485,9 +511,10 @@ theorem outline_wellformed (p : Project) (h : outlineProblems p = []) :
 def goalsOf (goals : List Purpose) (g : GeneralItem) : List String :=
   (goals.filter fun x => x.requirements.any (·.names g)).map (·.id)
 
-/-- Listed requirements no goal refers to. -/
+/-- Listed requirements of the author that no goal refers to. (A requirement that Flowtract added
+belongs to no goal and is not missing from one.) -/
 def unlinked (p : Project) : List GeneralItem :=
-  p.general.filter fun g => (goalsOf p.goals g).isEmpty
+  p.general.filter fun g => !g.common && (goalsOf p.goals g).isEmpty
 
 /-- Goals without a requirement and without a goal below them. -/
 def bareGoals (p : Project) : List Purpose :=

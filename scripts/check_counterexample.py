@@ -595,6 +595,13 @@ class Scenes:
             check(code == expected and not says_established(out, err) and RUN_ID in text(out), f"scene 7: {operation} of a requirement system whose author uses the identifier {RUN_ID} ends with {expected} and names the identifier (it ended with {code})")
             check_end_document(out, code, f"scene 7 (reserved identifier, {operation})")
             print(f"  the reserved identifier used by the author, {operation}: exit {code}")
+        # a requirement of the author with the identifier of the requirement Flowtract adds
+        project = self.project("dataform", "scene7-reserved-requirement", TEST)
+        replace_in(module_path(project, TEST + ".Requirements"), 'id := "T-01"', f'id := "{RUN_ID}"')
+        for operation, args in (("verify", [*self.r.pipeline("dataform", project), "--format", "json"]), ("check", ["--artifact", "requirement", "--project", project, "--format", "json"])):
+            code, out, err = self.r.run(operation, args)
+            expected = 3 if operation == "verify" else 1
+            check(code == expected and not says_established(out, err) and RUN_ID in text(out), f"scene 7: {operation} of a requirement system whose author writes a requirement {RUN_ID} ends with {expected} and names the identifier (it ended with {code})")
         # proofs under a stated assumption that cannot hold, without a satisfiability theorem
         project = self.project("dataform", "scene7-vacuous", TEST)
         requirements = module_path(project, TEST + ".Requirements")

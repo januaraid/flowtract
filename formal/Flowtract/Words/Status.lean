@@ -56,20 +56,21 @@ reading_phrase vsRunKindOf (e : Nat) (c : String) : "終了コード：{e}と理
 /-! ## Records and present propositions -/
 
 reading_noun vsRecorded : "命題の記録"
-  note "保存した結果に記録された、命題 1 つの識別子、種類、属する要件、文の名前と識別値、前提（先頭にスキーマの前提が並ぶことがある）、結果。" := Recorded
+  note "保存した結果に記録された、命題 1 つの識別子、種類、属する要件と条件、文の名前と識別値（正常実行の命題には無い）、前提（先頭にスキーマの前提が並ぶことがある）、結果。" := Recorded
 reading_phrase vsRecordedResult (x : Recorded) : "{x}の記録した結果" := x.result
 reading_noun vsPresentProp : "現在の命題の識別"
-  note "コンパイル済みのプロジェクトから検証と同じ方法で求めた、命題 1 つの識別子、種類、属する要件、文の名前と識別値、前提。" := PresentProp
-reading_phrase vsPresentPropOf (ref : Lean.Name → String × String) (s : Spec.System) (r : Spec.Requirement) (p : Spec.Proposition) :
-    "{s}の{r}の{p}を、{ref}で求めた現在の識別" := PresentProp.of ref s r p
+  note "コンパイル済みのプロジェクトから検証と同じ方法で求めた、命題 1 つの識別子、種類、属する要件と条件、文の名前と識別値（正常実行の命題には無い）、前提。" := PresentProp
+reading_phrase vsPresentPropOf (ref : Lean.Name → String × String) (s : Spec.System) (r : Spec.Requirement) (k : Nat) (p : Spec.Proposition) :
+    "{s}の{r}の、位置{k}（先頭が位置 0）の条件の命題としての{p}の、{ref}で求めた現在の識別" := PresentProp.of ref s r k p
+reading_phrase vsPresentPropCondition (p : PresentProp) : "{p}の条件の名前" := p.condition
 reading_phrase vsRecordedMatches (x : Recorded) (p : PresentProp) : "{x}が{p}についての記録である"
-  note "識別子、種類、要件が同じで、文の名前と識別値が同じ（識別値が求められなければ一致しない）で、前提が同じ（記録の並びが、実行がすべての命題に置くスキーマの前提に続いて、現在の前提と順序どおり同じで、現在の前提の識別値がすべて求められていること）。" := x.matches p = true
+  note "識別子、種類、要件、属する条件（要件の識別子と位置で決まる名前）が同じで、文の名前と識別値が同じ（識別値が求められなければ一致しない）で、前提が同じ（記録の並びが、実行がすべての命題に置くスキーマの前提に続いて、現在の前提と順序どおり同じで、現在の前提の識別値がすべて求められていること）。" := x.matches p = true
 reading_phrase vsVerdictFor (recs : List Recorded) (p : PresentProp) : "記録の一覧{recs}にある、{p}についての記録の結果（無ければ値なし）" := verdictFor recs p
 reading_noun vsRecordedSystem : "要件体系の記録"
-  note "保存した結果に記録された、命題とその結果、命題の無い条件、正常実行の結果とその前提。" := RecordedSystem
+  note "保存した結果に記録された、命題とその結果（作成者の命題に続けて正常実行の命題）、命題の無い条件。" := RecordedSystem
 reading_phrase vsRecordedSystemProps (x : RecordedSystem) : "{x}の命題の記録の一覧" := x.propositions
 reading_phrase vsStructureMatches (x : RecordedSystem) (r : Spec.Requirement) : "{r}の形が{x}の記録と同じである"
-  note "命題（識別子と種類）の並びと、命題の無い条件の名前の並びが、記録と同じ。" := structureMatches x r = true
+  note "命題（識別子、種類、属する条件）の並びと、命題の無い条件の名前の並びが、記録と同じ。" := structureMatches x r = true
 
 /-! ## States of requirements and of a requirement system -/
 
@@ -81,13 +82,28 @@ reading_phrase vsRequirementStateConditions (x : RequirementState) : "{x}の条�
 reading_phrase vsRequirementStateOf (x : RecordedSystem) (ref : Lean.Name → String × String) (s : Spec.System) (r : Spec.Requirement) :
     "{x}の記録から、識別の求め方{ref}で求めた、{s}の{r}の証明状況（求められなければ値なし）"
   note "要件の形が記録と同じで、すべての命題にその命題についての記録があるときだけ求める。" := requirementState x ref s r
+reading_phrase vsRequirementsBelow (goals : List Catalog.Purpose) (id : String) : "{goals}のうち識別子{id}の項目とその下の項目が挙げる要件の参照の一覧"
+  note "同じ要件は 1 度だけ。Flowtract が加える正常実行の要件は入れない。" := requirementsBelow goals id
 reading_noun vsStates : "要件体系の証明状況"
   note "要件ごとの状況と正常実行の結果、通常でない実行の終わり方、または状況を求められない理由のどれか。" := States
 reading_phrase vsStatesStates (rs : List RequirementState) (n : Option Verify.Status.Verdict) : "要件ごとの状況：{rs}と正常実行の結果：{n}" := States.states rs n
 reading_phrase vsStatesAbnormal (k : RunKind) : "実行が{k}で終わったため状況が無いこと" := States.abnormal k
 reading_phrase vsStatesOf (k : RunKind) (x : RecordedSystem) (ref : Lean.Name → String × String) (s : Spec.System) :
     "{k}で終わった実行の記録{x}から、識別の求め方{ref}で求めた、{s}の証明状況（求められなければその理由）"
-  note "通常の終わり方で、現在のすべての要件の形が記録と同じで、すべての命題にその命題についての記録があるときだけ、要件ごとの状況を求める。" := statesOf k x ref s
+  note "通常の終わり方で、現在のすべての要件（作成者の要件と、Flowtract が加える正常実行の要件）の形が記録と同じで、すべての命題にその命題についての記録があるときだけ、要件ごとの状況を求める。" := statesOf k x ref s
+
+reading_noun vsMoved : "別の条件に移った命題" note "保存した結果では別の条件に属していた命題。識別子、種類、記録された条件の名前、現在の条件の名前。" := Moved
+reading_phrase vsMovedIn (rec : RecordedSystem) (s : Spec.System) : "{s}の命題のうち、{rec}が別の条件の名前で記録しているものの一覧" := movedIn rec s
+reading_phrase vsRecordedId (x : Recorded) : "{x}の命題の識別子" := x.id
+reading_phrase vsRecordedKind (x : Recorded) : "{x}の命題の種類の名前" := x.kind
+reading_phrase vsRecordedCondition (x : Recorded) : "{x}の条件の名前" := x.condition
+reading_noun vsPropositionText : "命題と、それが属する要件と条件" note "条件は、要件の識別子と位置で決まる名前で指す。文は表示のためだけに持つ。" := Verify.PropositionText
+reading_phrase vsPropositionTexts (s : Spec.System) : "{s}の作成者の命題と、それぞれが属する要件と条件の一覧" := Verify.propositionTexts s
+reading_phrase vsPropositionTextProposition (t : Verify.PropositionText) : "{t}の命題" := t.proposition
+reading_phrase vsPropositionTextRequirement (t : Verify.PropositionText) : "{t}の要件の識別子" := t.requirement
+reading_phrase vsPropositionTextLabel (t : Verify.PropositionText) : "{t}の条件の名前" := t.label
+reading_phrase vsKindName (k : ObligationKind) : "{k}の名前" := Verify.kindName k
+reading_phrase vsConditionLabel (r : String) (k : Nat) : "要件{r}の位置{k}（先頭が位置 0）の条件の名前" note "要件の識別子、#、1 から数えた位置。" := Spec.conditionLabel r k
 
 /-! ## Targets -/
 

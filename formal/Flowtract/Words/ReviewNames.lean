@@ -229,7 +229,7 @@ reading_names Flowtract.Verify.Saved.corresponds_iff : "saved" => "保存した�
 reading_names Flowtract.Verify.Saved.missing_not_corresponds : "saved" => "保存した識別", "current" => "現在の識別"
 reading_names Flowtract.Verify.Saved.needsReverification_iff : "saved" => "保存した識別", "current" => "現在の識別"
 reading_names Flowtract.Verify.Saved.read_accepted : "hash" => "ハッシュ関数", "text" => "文書の文字列", "src" => "ソースファイルの一覧"
-reading_names Flowtract.Verify.Saved.sources_differ : "sha" => "ハッシュ関数", "saved" => "保存した識別", "current" => "現在の識別"
+reading_names Flowtract.Verify.Saved.files_differ : "sha" => "ハッシュ関数", "saved" => "保存した識別", "current" => "現在の識別"
 reading_names Flowtract.Verify.Status.breakdown_total : "cs" => "条件別の命題の結果"
 reading_names Flowtract.Verify.Status.goalBreakdown_dup : "state" => "状況の求め方", "refs" => "要件の参照の一覧"
 reading_names Flowtract.Verify.Status.goalBreakdown_total : "state" => "状況の求め方", "refs" => "要件の参照の一覧"

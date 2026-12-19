@@ -36,6 +36,7 @@ import Flowtract.Schema.Nested
 import Flowtract.Verify.UpdateCounterexample
 import Flowtract.Verify.Render
 import Flowtract.Examples.Dml
+import Flowtract.Describe.Check
 
 /-!
 # Flowtract.Traceability — requirements, their conditions and the propositions that state them
@@ -283,10 +284,28 @@ def requirements : List Entry := [
             situation := "リポジトリには、以前の検証で保存した結果があり、その後に SQL か要件が変わったかもしれない"
             wants := "検証をやり直さずにカタログを開き、保存された結果がいまの対象にまだ当てはまるかを知る" }
           technical := [
-            "比べるのは、構成（フレームワーク・方言・エンジン）、ソースファイル（`verify` が写したファイルのパスと SHA-256 の一覧）、形式仕様、宣言スキーマ、実装、証明、プロジェクトとツールの意味論、解析器の 9 つである。",
-            "ソースファイルの一覧の識別が違えば、ほかがどうであっても「再検証が必要」である。"]
+            "比べるのは、構成（フレームワーク・方言・エンジン）、対象の要件体系のうち証明に影響しうるもの、宣言スキーマ、実装、証明、プロジェクトとツールの意味論、解析器、Lean のソースでないファイルの 9 つである。"]
           outOfScope := "一致は、カタログを生成した時点に、記録された識別と、そのときの対象から計算した識別が等しかったということであり、検証のやり直しではなく、保存された結果の内容が正しいことも、Flowtract が書いたものであることも示さない。"
-          implementation := "現在のソースファイルの一覧が `verify` の写す規則どおりに作られていること、形式仕様などの識別をコンパイル済みのプロジェクトから計算するコードは、製品の実装である。" }, statements := [``Flowtract.Verify.Saved.corresponds_iff, ``Flowtract.Verify.Saved.needsReverification_iff, ``Flowtract.Verify.Saved.missing_not_corresponds, ``Flowtract.Verify.Saved.sources_differ] },
+          implementation := "現在のファイルの一覧が `verify` の写す規則どおりに作られていること、スキーマ・証明・意味論の識別をコンパイル済みのプロジェクトから計算するコードは、製品の実装である。" }, statements := [``Flowtract.Verify.Saved.corresponds_iff, ``Flowtract.Verify.Saved.needsReverification_iff, ``Flowtract.Verify.Saved.missing_not_corresponds] },
+      { title := "題名や説明などの表示用の情報だけの変更では再検証を求めず、表示用の情報を比べないことによって、別の対象の結果を現在の対象の結果として示すことも無い",
+        description := {
+          summary := "題名、目的、条件の文、説明、利用シーンは証明に影響しないので、書き換えても、保存した検証結果はそのまま現在の対象と一致する。命題、前提、命題がどの条件に属するか、実装、スキーマ、証明、意味論のどれかが違えば、一致しない。"
+          scene := some {
+            who := "要件の文章を直している業務担当者"
+            situation := "検証済みの要件の題名と条件の文を、分かりやすく書き直した"
+            wants := "検証をやり直さずに済み、書き直した文のレビューだけを頼む" }
+          technical := [.list [
+            "一致するなら、要約関数が衝突しない限り、要件体系は表示用の情報を除いて同じで、文と前提の内容も、実装も、Lean のソースでないファイルも同じである。",
+            "仕様・スキーマ・証明・意味論の識別は、コンパイル済みのプロジェクトから求める。それを使うのは、Lean のソースが保存したときとバイト単位で同じか、コンパイル済みのモジュールが最新だと lake が答えたときだけである。そうでなければ「確認できない」とする。",
+            "Lean のソースでないファイルは、コンパイル中に読まれるかもしれないので、バイト単位で比べ、違えば再検証を求める。`flowtract.toml` は、それが挙げる要件体系・証拠・スキーマを内容で比べる。",
+            "題名などの変更は、要件の比較（変更の種類）に示す。"]]
+          limits := "Lean のコードがコンパイル中に、プロジェクトの外のファイルや、別の Lean のソースを文字として読む場合、それだけの変更は、コンパイルし直さない限り見つからない。プロジェクトのコードの信頼境界である。" }, statements := [``Flowtract.Verify.Saved.corresponds_same_object, ``Flowtract.Verify.Saved.corresponds_compiled, ``Flowtract.Spec.specificationIdentity_same, ``Flowtract.Spec.specificationIdentity_display, ``Flowtract.Verify.Saved.files_differ] },
+      { title := "保存した結果は、命題ごとに属する条件を、条件の文によらない名前で記録し、別の条件に移った命題を見分ける",
+        description := {
+          summary := "命題が属する条件は、要件の識別子と、要件の中の位置で記録する。命題を別の条件に移せば、違いとして示す。条件の文を書き換えただけなら、移ったとは扱わない。"
+          technical := "命題の配置は仕様の識別にも入るので、命題が移れば、保存した結果は一致しない。"
+          limits := "条件の順を入れ替えた場合や、前に条件を挿入した場合も、位置が変わるので違いになる。"
+          notes := "この記録を持たない前の版の保存結果は、推測で補わずに、理由を付けて断る。" }, statements := [``Flowtract.Verify.propositionTexts_place, ``Flowtract.Verify.Status.movedIn_iff, ``Flowtract.Spec.specificationTree_arrangement, ``Flowtract.Verify.Status.PresentProp.of_withoutDisplay] },
       { title := "要件と条件の証明状況は、記録された命題の結果から決まった規則で集約し、命題の無い条件がある要件を「証明済み」とは示さない",
         description := {
           summary := "命題ごとの結果（証明済み・未証明・反例あり）から、条件と要件の状況を決まった規則で求める。命題の無い条件が 1 つでもある要件は「証明済み」ではなく「証明済み・未形式化あり」と示す。"
@@ -294,10 +313,10 @@ def requirements : List Entry := [
             "条件は、命題が無ければ未形式化、あれば、その命題の結果のうち最も悪いものである。",
             "要件は、命題が 1 つも無ければ未形式化、反例があれば反例あり、反例が無く未証明の命題があれば未証明、すべて証明済みで命題の無い条件があれば証明済み・未形式化あり、どの条件にも命題がありすべて証明済みなら証明済みである。",
             "条件の状況ごとの数が添えられ、その和は条件の数である。",
-            "記録された命題の結果を現在の命題に付けるのは、識別子、種類、要件、文（名前と識別値）、前提が現在と同じ記録があるときだけである。状況を与えるのは、命題の並びと命題の無い条件が記録と同じ要件だけで、記録に無い命題がある要件体系には状況を示さない。",
+            "記録された命題の結果を現在の命題に付けるのは、識別子、種類、要件、属する条件、文（名前と識別値）、前提が現在と同じ記録があるときだけである。条件は、要件の識別子と位置で決まる名前で照合し、条件の文は使わない。状況を与えるのは、命題の並びと属する条件、命題の無い条件が記録と同じ要件だけで、記録に無い命題がある要件体系には状況を示さない。",
             "命題に添える前提ごとの分類（この実行の証明が使った・使わなかった・確定できない）は、保存した実行の報告の分類を、名前と識別値が現在の前提と同じ項目から取り、現在の前提と同じ順に並べる。"]]
-          limits := "形式化された条件のどれに命題が属するかと、条件の文は、記録と比べない。" },
-        statements := [``Flowtract.Verify.Status.requirementStatus_proved_iff, ``Flowtract.Verify.Status.requirementStatus_provedWithUnformalized_iff, ``Flowtract.Verify.Status.requirementStatus_notProved_iff, ``Flowtract.Verify.Status.requirementStatus_counterexample_iff, ``Flowtract.Verify.Status.requirementStatus_unformalized_iff, ``Flowtract.Verify.Status.breakdown_total, ``Flowtract.Verify.Status.statesOf_incomplete, ``Flowtract.Verify.Status.verdictFor_matches, ``Flowtract.Verify.Status.statesOf_recorded, ``Flowtract.Verify.Status.requirementState_conditions, ``Flowtract.Verify.Status.premisesUse_recorded] },
+          notes := "条件の文の書き換えは、命題が別の条件に移ったこととは扱わない。文の違いは、要件の比較（変更の種類）で示す。" },
+        statements := [``Flowtract.Verify.Status.requirementStatus_proved_iff, ``Flowtract.Verify.Status.requirementStatus_provedWithUnformalized_iff, ``Flowtract.Verify.Status.requirementStatus_notProved_iff, ``Flowtract.Verify.Status.requirementStatus_counterexample_iff, ``Flowtract.Verify.Status.requirementStatus_unformalized_iff, ``Flowtract.Verify.Status.breakdown_total, ``Flowtract.Verify.Status.statesOf_incomplete, ``Flowtract.Verify.Status.verdictFor_matches, ``Flowtract.Verify.Status.statesOf_recorded, ``Flowtract.Verify.Status.requirementState_conditions, ``Flowtract.Verify.Status.PresentProp.of_withoutDisplay, ``Flowtract.Verify.Status.premisesUse_recorded] },
       { title := "目的・目標・手段には状況を持たせず、下にある要件を状況ごとに 1 度ずつ数えるだけである",
         description := {
           summary := "目的・目標・手段そのものには、証明状況も達成の値も無い。示すのは、その下にある要件を状況ごとに数えたものだけで、複数の手段の下にある要件も 1 度だけ数える。"
@@ -322,7 +341,7 @@ def requirements : List Entry := [
               "読み手への注意と信頼境界の文がこの版の決まった文である。",
               "「成立」なら証明されていない命題も反例も無い。",
               "表示する SQL と依存先が記録された実装の識別どおりである。",
-              "並べたソースファイルが記録されたソースの識別どおりのものである。"]]
+              "並べたファイルのうち Lean のソースでないものが、記録された識別どおりである。"]]
           outOfScope := "ハッシュ値はだれでも計算できるので、改ざんが無いことの保証ではない。"
           method := "`verify` が書いた文書を読み取りが受け付けること（書き手と読み手の一致）は定理ではなく、検査スクリプトの有限回の実行で確かめている。" }, statements := [``Flowtract.Verify.Saved.read_accepted, ``Flowtract.Verify.Saved.consistent_expected, ``Flowtract.Verify.Saved.verifyConditions_order] },
       { title := "`verify` には、保存された検証結果を読む場所を指すオプションが無い",
@@ -965,18 +984,31 @@ def requirements : List Entry := [
           state := "BigQuery の公式の文書から読み取った規則であり、実際の BigQuery との比較は、STRUCT に対応するときに行う。" }, statements := [``Flowtract.Schema.parent_null_admitted, ``Flowtract.Schema.required_field_null_not_admitted, ``Flowtract.Schema.required_not_null, ``Flowtract.Schema.nullCause_requiredField_not_admitted, ``Flowtract.Schema.nullCause_parent] },
       { title := "検証が成立した（終了コード 0）なら、その実行で変換した SQL の解決済みの文の実行は、前提を満たすどの入力についても正常に終わり、成功した実行の対象は、事後条件のどの命題の文も満たす",
         description := {
-          summary := "どの要件体系にも、Flowtract が「正常実行」の命題を 1 つ加え、検証が成立するのは、この命題も証明されたときだけである。そのため、成立した検証は、前提を満たすどの入力でも SQL の実行が失敗せずに終わることと、その結果が事後条件の命題をすべて満たすことを保証する。"
+          summary := "どの要件体系にも、Flowtract が「正常実行」の要件を 1 つ加え、検証が成立するのは、その命題も証明されたときだけである。そのため、成立した検証は、前提を満たすどの入力でも SQL の実行が失敗せずに終わることと、その結果が事後条件の命題をすべて満たすことを保証する。"
           scene := some {
             who := "パイプラインを運用するデータ開発者"
             situation := "入力の値によっては、SQL の計算が実行時のエラーで止まるかもしれない"
             wants := "前提を満たす入力なら、パイプラインがエラーで止まらないことを確かめる" }
           technical := [
-            "正常実行の命題は Spec.System.allPropositions が加える。識別子は Spec.normalExecutionId、種類は成功の保証である。作成者は外せず、同じ識別子の命題を自分で書いた要件体系は入力として使えない。",
+            "正常実行の命題は Spec.System.allPropositions が加える。種類は成功の保証である。",
             "その前提は、共通の前提と、すべての命題の前提を重複なく並べたものである（Spec.System.mem_runAssumptions）。",
             "命題が 1 つも無い要件体系には加えない（検証するものが無い、のままである。System.allPropositions_nil）。",
             "前提は verified_run と同じ 2 つ。結論は、宣言されたスキーマに合い（列と型、値のモデルに残る REQUIRED の列に NULL が無いこと）、宣言された入力のテーブルがすべて存在し、要件体系に明示された前提をすべて満たす、どのデータベースと実行文脈についても成り立つ: 成功する実行があり、どの実行も成功であり、事後条件のどの命題についても、成功した実行の対象はその文を満たす（verified_normal_run）。",
             "正常実行の目標は、成功の保証の目標と同じ内容で、文を読まない（successGoal_iff_runGoal）。"]
           outOfScope := "verified_run と同じもの。加えて、モデルが許す実行の結果が BigQuery の実行を含むこと（意味論の忠実性）。" }, statements := [``Flowtract.Verify.verified_normal_run, ``Flowtract.Verify.successGoal_iff_runGoal, ``Flowtract.Spec.System.mem_runAssumptions, ``Flowtract.Spec.System.allPropositions_nil] },
+      { title := "正常実行は、Flowtract がどの要件体系にも自分で加える要件であり、作成者は外すことも置き換えることもできず、それだけでは検証は成立しない",
+        description := {
+          summary := "正常実行は、識別子・条件・形式命題を持つ要件として、作成者の要件に加わる。作成者が書く必要は無く、目的のツリーにも入らない。作成者の命題が 1 つも無ければ、正常実行の要件があっても検証は成立しない。"
+          scene := some {
+            who := "最終テーブルの要件をまとめるデータ開発者"
+            situation := "業務の要件だけを書き、実行時エラーについては何も書かなかった"
+            wants := "書き忘れていても、エラーで止まらないことが検証の対象に入っていることを、ほかの要件と同じ一覧で確かめる" }
+          technical := [.list [
+            "検証の対象になる命題は、作成者の要件と正常実行の要件の条件が持つ命題と、順序まで同じである。正常実行の命題も、要件の条件に属する。",
+            "識別子 flowtract:normal-execution は予約されている。作成者の要件か命題がこれを使う要件体系は、使えない入力として終わる。",
+            "要件一覧では、Flowtract が加えた要件であることを示す。目的・目標・手段の下の要件としては数えない。",
+            "証明状況は、ほかの要件と同じ規則で、正常実行の命題の結果から求める。"]]
+          outOfScope := "形式モデルに無い失敗（権限の不足、割り当てや資源の上限、基盤・フレームワーク・ジョブの障害）が起こらないこと。" }, statements := [``Flowtract.Spec.System.commonRequirement_added, ``Flowtract.Spec.System.allPropositions_requirements, ``Flowtract.Verify.no_proposition_not_established, ``Flowtract.Verify.reserved_identifier_not_established, ``Flowtract.Describe.Check.systemItems_common, ``Flowtract.Verify.Status.requirementsBelow_common] },
       { title := "検証が成立したなら、モデルの項、要件体系の読み取り、証拠の読み取りは、どれも Lean のカーネルが確かめたものである",
         description := {
           summary := "検証器が Lean の項として作った実行のモデルは、その実行のモデルを書き下した木と一致し、読み取った要件体系と証拠は、プロジェクトの内容と一致する（要件体系は、検証が読まない表示のための説明を除いて一致する）ことを、Lean のカーネルが確かめる。3 つのどれかが確かめられなければ、処理の失敗（終了コード 5）で終わり、検証は成立しない。"

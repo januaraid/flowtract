@@ -49,9 +49,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use flowtract_core::manifest;
+use flowtract_core::value::{self, Value};
 
 use crate::area::{self, about, below, Area, Fault, Sources, Told};
-use crate::bounded::{self, Ended, Stopped};
+use crate::bounded::{self, Bounds, Ended, Stopped};
 use crate::translate::{failed, located, Run};
 use crate::{as_typed, shown, Outcome};
 
@@ -217,6 +218,53 @@ fn without_places(said: &str, places: &[(PathBuf, String)]) -> String {
 /// that are not the project's (lake computes its own from the lakefile), the override of the source
 /// revision lake writes into its traces, and the settings of a remote artifact cache.
 const NOT_HANDED_ON: [&str; 7] = ["LEAN_PATH", "LEAN_SRC_PATH", "LEAN_GITHASH", "LAKE_CACHE_KEY", "LAKE_CACHE_ARTIFACT_ENDPOINT", "LAKE_CACHE_REVISION_ENDPOINT", "LAKE_CACHE_SERVICE"];
+
+/// **Whether the compiled modules of the project `dir` are up to date with its sources**, for `docs --results`:
+/// `lake build --no-build` for the modules named, in the project as the user has it. Nothing is built: lake
+/// compares the sources, the settings and the imports with the build record (`.trace`) of every module the ones
+/// named import, in the project and in the packages it names by a local path, and ends with an error at the
+/// first that is not up to date (it may then leave a file `.trace.nobuild` beside that record; nothing else
+/// is written). Before it is asked, every package at a fixed revision must lie in the packages directory at
+/// the revision the manifest names, so that lake has nothing to fetch and nothing to check out. `Ok(None)`:
+/// up to date. `Ok(Some(why))`: not, or not known. A file a module reads while it is compiled is not among
+/// what lake compares (the specification compares such files itself: `Flowtract.Verify.Saved.otherFiles`).
+pub(crate) fn up_to_date(dir: &Path, modules: &[String], bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<Option<String>, Outcome> {
+    let remedy = "run `lake build` for the modules flowtract.toml names under [verify] and generate the catalog again";
+    if let Some(why) = packages_differ(dir) {
+        return Ok(Some(format!("{}; {}", why, remedy)));
+    }
+    let mut cmd = Command::new("lake");
+    cmd.current_dir(dir).args(["build", "--no-build"]).args(modules);
+    for name in NOT_HANDED_ON {
+        cmd.env_remove(name);
+    }
+    match bounded::run(cmd, Vec::new(), Some(bounds)) {
+        Err(e) => Ok(Some(format!("the Lean build tool lake could not be started to say whether the compiled modules are those of the present sources ({})", e.kind()))),
+        Ok(Ended::Stopped(by)) => Err(stopped(by)),
+        Ok(Ended::Exited { status, .. }) if status.success() => Ok(None),
+        Ok(Ended::Exited { .. }) => Ok(Some(format!("the Lean sources differ from those of the saved result, and the compiled project is not known to be the compilation of the present ones (lake build --no-build does not find it up to date); {}", remedy))),
+    }
+}
+
+/// Why lake would have to fetch or check out a package before it could answer, if it would. The revision is
+/// read from `.git/HEAD`, which holds it itself: lake checks a package out at a revision, not on a branch.
+fn packages_differ(dir: &Path) -> Option<String> {
+    let manifest = fs::read_to_string(dir.join("lake-manifest.json")).ok().and_then(|t| value::parse(&t).ok());
+    let Some(manifest) = manifest else { return Some("lake-manifest.json of the project cannot be read".into()) };
+    let text = |v: &Value, k: &str| v.get(k).and_then(Value::str).map(str::to_string);
+    let fetched = text(&manifest, "packagesDir").unwrap_or_else(|| ".lake/packages".into());
+    for p in manifest.get("packages").map(Value::arr).unwrap_or(&[]) {
+        if text(p, "type").as_deref() != Some("git") {
+            continue;
+        }
+        let name = text(p, "name").unwrap_or_default();
+        let head = fs::read_to_string(dir.join(&fetched).join(name.trim_matches(|c| c == '\u{ab}' || c == '\u{bb}')).join(".git").join("HEAD"));
+        if head.ok().map(|h| h.trim().to_string()) != text(p, "rev") {
+            return Some(format!("the package {} does not lie in the packages directory of the project at the revision lake-manifest.json names", name));
+        }
+    }
+    None
+}
 
 /// A started program of the Lean toolchain, to its end: status, standard output, standard error, and
 /// whether a program it started had reached the memory limit (`bounded::Ended::Exited`).

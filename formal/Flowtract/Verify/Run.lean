@@ -602,7 +602,7 @@ def certificateFailure (c : Certificates) : Option String :=
 /-- 意味: 報告を作る前に実行を終わらせる事情。検査そのものが失敗した（処理の失敗、終了コード 5）、
 実行のデータの項（モデル、読み取った要件体系と証拠）をカーネルが確かめなかった（処理の失敗、
 終了コード 5）、入力の変換が `Translate.step` の渡すものでない（処理の失敗、終了コード 5。`step` の
-成功した値を渡す限り起こらない）、作成者の命題が正常実行の命題のための識別子を使っている（入力が
+成功した値を渡す限り起こらない）、作成者の要件か命題が正常実行のための識別子を使っている（入力が
 使えない、終了コード 3）、または入力が `premisesOk` を満たさない（入力が使えない、終了コード 3）。
 無ければ「なし」。 -/
 def fault (i : Input) : Option Cli.Outcome :=
@@ -616,6 +616,8 @@ def fault (i : Input) : Option Cli.Outcome :=
         some (.failed "the translation handed to the verification is not one that the translation delivers")
       else if i.system.propositions.any (·.id == Spec.normalExecutionId) then
         some (.input (.artifact (Spec.Problem.describe .reservedProposition)))
+      else if i.system.requirements.any (·.id == Spec.normalExecutionId) then
+        some (.input (.artifact (Spec.Problem.describe .reservedRequirement)))
       else if premisesOk i then none
       else some (.input (.artifact
         "the declared input tables, the named assumptions or the node definitions of the closure cannot be told apart by their identifications"))
@@ -687,7 +689,10 @@ theorem outcome_display_irrelevant (i : Input) :
     simp only [checkers, hspec, hent, ht]
     rfl
   have hfault : fault { i with system := i.system.withoutDisplay } = fault i := by
-    simp only [fault, premisesOk, hp, ha]
+    have hr : i.system.withoutDisplay.requirements.any (·.id == Spec.normalExecutionId) =
+        i.system.requirements.any (·.id == Spec.normalExecutionId) := by
+      simp only [Spec.System.withoutDisplay, List.any_map]; rfl
+    simp only [fault, premisesOk, hp, ha, hr]
     rfl
   simp only [outcome, outcomeWith, hreq, hchk, hfault]
 
@@ -785,22 +790,10 @@ theorem outcome_lib_irrelevant (i : Input) (L L' : ReqLib) (h : L.shape = L'.sha
 /-- A run that ends before a report never ends with exit code 0. -/
 theorem fault_exit (i : Input) (o : Cli.Outcome) (h : fault i = some o) : Cli.exitCode o ≠ 0 := by
   unfold fault at h
-  split at h
-  · cases h
-    simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code]
-  · split at h
-    · cases h
-      simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code]
-    · split at h
-      · cases h
-        simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code]
-      · split at h
-        · cases h
-          simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code]
-        · split at h
-          · cases h
-          · cases h
-            simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code]
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code])
 
 /-- Without a fault, the translation of the input is one `Translate.deliver` accepts, the
 identifications can be told apart, and the kernel confirmed the terms built for the data
@@ -808,20 +801,10 @@ of the run. -/
 theorem fault_none (i : Input) (h : fault i = none) :
     deliverable i = true ∧ premisesOk i = true ∧ certificateFailure i.certificates = none := by
   unfold fault at h
-  split at h
-  · cases h
-  · split at h
-    · cases h
-    · rename_i hc
-      split at h
-      · cases h
-      · rename_i hd
-        split at h
-        · cases h
-        · split at h
-          · rename_i hp
-            exact ⟨by simpa using hd, hp, hc⟩
-          · cases h
+  repeat' split at h
+  all_goals try cases h
+  rename_i hc hd _ _ hp
+  exact ⟨by simpa using hd, hp, hc⟩
 
 /-- 題名: 終了コード 0 のとき、モデル・要件体系・証拠の 3 つの証明書をカーネルがすべて確かめている
 
@@ -994,11 +977,15 @@ theorem unaccepted_not_established (i : Input) (L : ReqLib) (p : PropSpec)
   rw [hno en hen used hg] at hacc
   cases hacc
 
-/-- 題名: 命題が 1 つも無い要件体系の検証は、終了コード 0 で終わらない
+/-- 題名: 作成者の命題が 1 つも無い要件体系の検証は、終了コード 0 で終わらない
 
-**A requirement system without a proposition never ends with exit code 0.**
+**A requirement system without a proposition of its author never ends with exit code 0.** The
+common requirement of normal execution, which Flowtract adds to every requirement system
+(`Spec.System.commonRequirement`), changes nothing here: no evidence for it, and no proof of
+it, establishes a verification of a system in which the author stated nothing formally.
 
-**命題が 1 つも無い要件体系の検証は、終了コード 0 で終わらない。**
+**作成者の命題が 1 つも無い要件体系の検証は、終了コード 0 で終わらない。** どの要件体系にも加わる
+正常実行の要件だけが証明されても、検証は成立しない。
 
 変数:
 * `i` — 検証の入力。例: 条件を言葉で書いただけの要件体系の検証の入力
@@ -1009,6 +996,39 @@ theorem no_proposition_not_established (i : Input) (L : ReqLib)
   have hv := (verify_iff _ _).1 (outcome_zero i L h0)
   exact hv.nonempty (by
     simp [request, Input.spec, Spec.System.identity, Spec.System.allPropositions_nil _ h])
+
+/-- 題名: 作成者の要件か命題が正常実行の識別子を使っている要件体系の検証は、終了コード 0 で終わらない
+
+**A requirement system whose author uses the reserved identifier never ends with exit code
+0**: neither a requirement nor a proposition of the author can take the place of the common
+requirement of normal execution or of its proposition.
+
+**作成者の要件か命題が、正常実行のための識別子を使っている要件体系の検証は、終了コード 0 で終わらない。**
+作成者が、正常実行の要件を弱い命題で置き換えることはできない。
+
+変数:
+* `i` — 検証の入力。例: 要件 `flowtract:normal-execution` を自分で書いた要件体系の検証の入力
+* `L` — ライブラリ。例: `libOf i.consts` -/
+theorem reserved_identifier_not_established (i : Input) (L : ReqLib)
+    (h : (∃ r ∈ i.system.requirements, r.id = Spec.normalExecutionId) ∨
+      ∃ p ∈ i.system.propositions, p.id = Spec.normalExecutionId) :
+    Cli.exitCode (outcomeWith i L) ≠ 0 := by
+  intro h0
+  have hf : fault i = none := by
+    unfold outcomeWith at h0
+    cases hf : fault i with
+    | none => rfl
+    | some o =>
+      exfalso
+      rw [hf] at h0
+      exact fault_exit i o hf h0
+  unfold fault at hf
+  repeat' split at hf
+  all_goals try cases hf
+  rename_i hp hr _
+  rcases h with ⟨r, hr', he⟩ | ⟨p, hp', he⟩
+  · exact hr (List.any_eq_true.2 ⟨r, hr', by simp [he]⟩)
+  · exact hp (List.any_eq_true.2 ⟨p, hp', by simp [he]⟩)
 
 /-! ## What exit code 0 means, if the facts are true -/
 

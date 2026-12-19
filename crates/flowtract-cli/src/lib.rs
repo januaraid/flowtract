@@ -112,7 +112,7 @@ pub fn exit_code(o: &Outcome) -> i32 {
 }
 
 /// The trust boundary of `docs`, as stated in the usage text.
-pub const TRUST_BOUNDARY: &str = "Trust boundary: generating the catalog runs the model generator, which loads the compiled Lean modules of the project given. Flowtract provides no sandbox and does not restrict what Lean code of the project can do when it is built or loaded. Run it only on projects you trust, or inside an isolation that you or your organization prepare.";
+pub const TRUST_BOUNDARY: &str = "Trust boundary: generating the catalog runs the model generator, which loads the compiled Lean modules of the project given. Flowtract provides no sandbox and does not restrict what Lean code of the project can do when it is built or loaded. With --results it also asks lake whether the compiled modules are up to date with their sources (lake build --no-build: nothing is built and nothing is fetched; lake reads the lakefile and may leave a file .trace.nobuild beside the record of a module that is not up to date). Run it only on projects you trust, or inside an isolation that you or your organization prepare.";
 
 #[derive(Debug, Default, Clone)]
 pub struct DocsArgs {

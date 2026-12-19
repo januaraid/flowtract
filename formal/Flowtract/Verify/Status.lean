@@ -26,17 +26,22 @@ by which that state is put together, so that the page only draws what is compute
 
 **Which proposition a recorded result belongs to.** The states are put on the structure of
 the present requirement system, so a recorded result is attached to a present proposition
-only when the saved result records it with the same identifier, kind and requirement, the same
-statement by name and by digest, and the same assumptions by name and digest
+only when the saved result records it with the same identifier, kind, requirement and condition,
+the same statement by name and by digest, and the same assumptions by name and digest
 (`Recorded.matches`, `verdictFor_matches`); a requirement gets a state only when its
-propositions (identifier and kind, in order) and the labels of its conditions without a
-proposition are the ones the saved result records (`structureMatches`). Every state given
+propositions (identifier, kind and the condition each belongs to, in order) and the labels of its
+conditions without a proposition are the ones the saved result records (`structureMatches`).
+A condition is named by its requirement and its position (`Spec.conditionLabel`), never by its
+text: a proposition moved to another condition is a difference, a reworded condition is none
+(`PresentProp.of_withoutDisplay`). Every state given
 rests on such records (`statesOf_recorded`); otherwise the requirement system gets no state
 (`statesOf_incomplete`): a proposition whose identification differs, or could not be
-computed, is never counted as proved or as not proved. Not recorded in a saved result, and so
-not compared: which formalized condition of a requirement a proposition belongs to (only the
-order of the propositions and the labels of the conditions without one are), and the texts of
-the conditions.
+computed, is never counted as proved or as not proved.
+
+**The common requirement** of normal execution, which Flowtract adds to every requirement system
+(`Spec.System.commonRequirement`), gets its state by the same rules as a requirement of the
+author, from the record of normal execution (`Spec.System.verifiedRequirements`). It belongs to no
+goal: the goal counts never hold it (`requirementsBelow_common`).
 
 Two further axes are kept apart and never folded into these states:
 
@@ -310,11 +315,30 @@ where
       if more = [] then ids else go n (ids ++ more.eraseDups)
 
 /-- **The requirements below a goal**, each once: those it refers to and those its
-descendants refer to.
+descendants refer to. The common requirement, which is no part of the author's outline, is never
+among them (`requirementsBelow_common`).
 
-意味: 目的・目標・手段とその子孫が参照する要件。同じ要件は 1 度だけ。 -/
+意味: 目的・目標・手段とその子孫が参照する要件。同じ要件は 1 度だけ。Flowtract が加える共通の要件
+（正常実行）は、名前が挙げられていても入れない。 -/
 def requirementsBelow (goals : List Catalog.Purpose) (id : String) : List Catalog.ItemRef :=
-  ((goals.filter fun g => (subtreeIds goals id).contains g.id).flatMap (·.requirements)).eraseDups
+  (((goals.filter fun g => (subtreeIds goals id).contains g.id).flatMap (·.requirements)).filter
+    fun r => r.id != Spec.normalExecutionId).eraseDups
+
+/-- 題名: 目的・目標・手段の下にある要件として、Flowtract が加える正常実行の要件が数えられることは無い
+
+**The common requirement of normal execution is never below a goal.**
+
+**正常実行の要件は、目的・目標・手段の下にある要件に入らない。** 目的のツリーに付く数は、作成者の要件だけの
+数である。
+
+変数:
+* `goals` — 目的・目標・手段の一覧
+* `id` — その 1 つの識別子
+* `r` — 下にある要件の参照 -/
+theorem requirementsBelow_common (goals : List Catalog.Purpose) (id : String) (r : Catalog.ItemRef)
+    (h : r ∈ requirementsBelow goals id) : r.id ≠ Spec.normalExecutionId := by
+  have := (List.mem_filter.1 (List.mem_eraseDups.1 h)).2
+  simpa using this
 
 /-- **The count of the requirements below a goal, by state**, each requirement once.
 
@@ -469,46 +493,72 @@ theorem runKind_five (exit : Nat) (code : String)
 /-! ## What a saved result records about a proposition, and the present proposition -/
 
 /-- **What a saved result records about one proposition**: its identifier and kind, the
-requirement it belongs to, the name and the identification (digest) of its statement, the
-assumptions stated for it (name and digest; the schema premises of the run come first), and
-its result. Read from the member `propositions` of the saved report (`recordedIn`).
+requirement and the condition it belongs to, the name and the identification (digest) of its
+statement, the assumptions stated for it (name and digest; the schema premises of the run come
+first), and its result. Read from the members `propositions` and `normalExecution` of the saved
+report (`recordedIn`). The proposition of normal execution names no statement.
 
-意味: 保存した結果に記録された、命題 1 つの識別と結果。識別子、種類、属する要件、文の名前と識別値、
-明示された前提（名前と識別値。実行が置くスキーマの前提が先頭にある）、結果。 -/
+意味: 保存した結果に記録された、命題 1 つの識別と結果。識別子、種類、属する要件と条件（条件は、要件の
+識別子と位置で決まる名前。条件の文ではない）、文の名前と識別値（正常実行の命題には無い）、明示された前提
+（名前と識別値。実行が置くスキーマの前提が先頭にある）、結果。 -/
 structure Recorded where
   id : String
   kind : String
-  requirement : Option String
-  statement : String
-  statementDigest : String
+  requirement : String
+  condition : String
+  statement : Option (String × String)
   stated : List (String × String)
   result : Verdict
   deriving DecidableEq, Repr
 
 /-- **The present identification of a proposition**, computed from the compiled project in
 the same way the verifier computes it (`ref` is `Spec.refOf` over the constants read with
-`Verifier.Facts.read`): identifier, kind, requirement, the name and digest of the statement,
-and the common and individual assumptions (name and digest) in the order the verification
-states them — without the schema premises, which the identification of the schemas compares.
+`Verifier.Facts.read`): identifier, kind, requirement, the label of its condition, the name and
+digest of the statement, and the common and individual assumptions (name and digest) in the order
+the verification states them — without the schema premises, which the identification of the schemas
+compares. The proposition of normal execution states nothing of the author: its content is
+Flowtract's own goal, which the identification of the semantics covers.
 
 意味: 現在の命題 1 つの識別。検証と同じ方法で、コンパイル済みのプロジェクトから求める。識別子、種類、
-属する要件、文の名前と識別値、共通の前提と個別の前提（名前と識別値。検証が並べる順）。スキーマの前提は
-含めない（スキーマの宣言の識別で比べる）。 -/
+属する要件、属する条件の名前、文の名前と識別値、共通の前提と個別の前提（名前と識別値。検証が並べる順）。
+スキーマの前提は含めない（スキーマの宣言の識別で比べる）。正常実行の命題は作成者の文を持たず、その内容は
+Flowtract の証明目標で、意味論の識別が覆う。 -/
 structure PresentProp where
   id : String
   kind : String
   requirement : String
-  statement : String
-  statementDigest : String
+  condition : String
+  statement : Option (String × String)
   assumptions : List (String × String)
   deriving DecidableEq, Repr
 
-/-- 意味: 要件体系 `s` の要件 `r` の命題 `p` の、現在の識別。`ref` は名前から（名前、識別値）を求める対応。 -/
+/-- 意味: 要件体系 `s` の要件 `r` の、`k` 番目（0 から）の条件の命題 `p` の、現在の識別。`ref` は名前から
+（名前、識別値）を求める対応。 -/
 def PresentProp.of (ref : Lean.Name → String × String) (s : Spec.System) (r : Spec.Requirement)
-    (p : Spec.Proposition) : PresentProp :=
+    (k : Nat) (p : Spec.Proposition) : PresentProp :=
   { id := p.id, kind := Verify.kindName p.kind, requirement := r.id
-    statement := (ref p.statement).1, statementDigest := (ref p.statement).2
+    condition := Spec.conditionLabel r.id k
+    statement := if Verify.isRun p then none else some (ref p.statement)
     assumptions := (s.commonAssumptions ++ p.assumptions).map ref }
+
+/-- 題名: 命題の識別と、それを属する条件と照合するための名前は、題名・目的・条件の文・説明を変えても同じである
+
+**No text for people enters the identification of a proposition or of its condition**: with the
+display data of the system and of the requirement taken out it is the same. So a reworded
+condition is not a moved proposition.
+
+**命題の識別（属する条件の名前を含む）には、表示用の文が入らない。** 条件の文を書き換えても、命題が別の
+条件に移ったことにはならない。
+
+変数:
+* `ref` — 名前から識別を求める対応
+* `s` — 要件体系
+* `r` — 要件
+* `k` — 条件の位置（0 から）
+* `p` — 命題 -/
+theorem PresentProp.of_withoutDisplay (ref : Lean.Name → String × String) (s : Spec.System)
+    (r : Spec.Requirement) (k : Nat) (p : Spec.Proposition) :
+    PresentProp.of ref s.withoutDisplay r.withoutDisplay k p = PresentProp.of ref s r k p := rfl
 
 /-- 意味: 実行がすべての命題に置くスキーマの前提（名前が `schema:` で始まる。`Verify.schemaRef`）か。 -/
 def schemaPremise (a : String × String) : Bool := a.1.startsWith "schema:"
@@ -524,22 +574,28 @@ def assumptionsMatch (stated present : List (String × String)) : Bool :=
   decide (present.length ≤ stated.length) && stated.drop k == present &&
     (stated.take k).all schemaPremise && present.all (·.2 != "")
 
-/-- **Whether a record is about the present proposition**: same identifier, kind and
-requirement, same statement by name and by digest (a digest that could not be computed
-compares with nothing), same assumptions.
+/-- **Whether the statement recorded is the present one**: the same name and the same digest, which
+could be computed; or on neither side a statement of the author (normal execution).
 
-意味: 記録が現在の命題についてのものか。識別子、種類、要件が同じで、文が名前と識別値で同じ（求められ
-なかった識別値は何とも一致しない）で、前提が同じ。 -/
+意味: 記録された文が現在の文と同じか。名前と識別値が同じで、識別値が求められていること。または、
+どちらにも作成者の文が無いこと（正常実行）。 -/
+def statementMatches (x p : Option (String × String)) : Bool :=
+  x == p && (p.all fun q => q.2 != "")
+
+/-- **Whether a record is about the present proposition**: same identifier, kind, requirement and
+condition, same statement (`statementMatches`), same assumptions.
+
+意味: 記録が現在の命題についてのものか。識別子、種類、要件、属する条件、文、前提が、どれも同じであること。 -/
 def Recorded.matches (x : Recorded) (p : PresentProp) : Bool :=
-  x.id == p.id && x.kind == p.kind && x.requirement == some p.requirement &&
-    x.statement == p.statement && x.statementDigest == p.statementDigest &&
-    p.statementDigest != "" && assumptionsMatch x.stated p.assumptions
+  x.id == p.id && x.kind == p.kind && x.requirement == p.requirement &&
+    x.condition == p.condition && statementMatches x.statement p.statement &&
+    assumptionsMatch x.stated p.assumptions
 
 theorem Recorded.matches_iff (x : Recorded) (p : PresentProp) :
     x.matches p = true ↔
-      x.id = p.id ∧ x.kind = p.kind ∧ x.requirement = some p.requirement ∧
-      x.statement = p.statement ∧ x.statementDigest = p.statementDigest ∧
-      p.statementDigest ≠ "" ∧ assumptionsMatch x.stated p.assumptions = true := by
+      x.id = p.id ∧ x.kind = p.kind ∧ x.requirement = p.requirement ∧
+      x.condition = p.condition ∧ statementMatches x.statement p.statement = true ∧
+      assumptionsMatch x.stated p.assumptions = true := by
   simp [Recorded.matches, Bool.and_eq_true, beq_iff_eq, and_assoc]
 
 /-- **The recorded result of a proposition**: the result of a record that is about the
@@ -553,8 +609,8 @@ def verdictFor (recs : List Recorded) (p : PresentProp) : Option Verdict :=
 
 **A result is taken only from a record whose identification equals the present one.**
 
-**記録された結果を命題に付けるのは、記録の識別（識別子、種類、要件、文の名前と識別値、前提）が現在の
-命題の識別と等しいときだけである。**
+**記録された結果を命題に付けるのは、記録の識別（識別子、種類、要件、属する条件、文の名前と識別値、前提）が
+現在の命題の識別と等しいときだけである。**
 
 変数:
 * `recs` — 保存した結果に記録された命題
@@ -592,29 +648,74 @@ def Use.name : Use → String
   | .undetermined => "undetermined"
 
 /-- **What a saved result records about its requirement system**: the propositions with their
-results, the conditions without a proposition (requirement and label), and the result of
-normal execution with the assumptions it was stated under.
+results, the one of normal execution after those of the author, and the conditions without a
+proposition (requirement and label).
 
-意味: 保存した結果に記録された、要件体系についての内容。命題とその結果、命題の無い条件（要件と名前）、
-正常実行の結果と、それが述べられた前提。 -/
+意味: 保存した結果に記録された、要件体系についての内容。命題とその結果（作成者の命題に続けて、正常実行の
+命題）、命題の無い条件（要件と名前）。 -/
 structure RecordedSystem where
   propositions : List Recorded
   unformalized : List (String × String)
-  normal : Option (Verdict × List (String × String))
   /-- 意味: 報告が前提を分けた 3 つの分類（前提の名前と識別値ごと）。 -/
   uses : List ((String × String) × Use) := []
   deriving Repr
 
 /-- **Whether the arrangement of a requirement is the recorded one**, as far as the saved
-result records it: its propositions (identifier and kind) in order, and the labels of its
-conditions without a proposition.
+result records it: its propositions (identifier, kind and condition) in order, and the labels of
+its conditions without a proposition.
 
-意味: 要件の形が記録と同じか（記録にある範囲で）。命題（識別子と種類）の並びと、命題の無い条件の名前の
-並びが同じ。 -/
+意味: 要件の形が記録と同じか（記録にある範囲で）。命題（識別子、種類、属する条件）の並びと、命題の無い
+条件の名前の並びが同じ。 -/
 def structureMatches (rec : RecordedSystem) (r : Spec.Requirement) : Bool :=
-  (rec.propositions.filter (·.requirement == some r.id)).map (fun x => (x.id, x.kind)) ==
-      (r.conditions.flatMap (·.propositions)).map (fun p => (p.id, Verify.kindName p.kind)) &&
+  (rec.propositions.filter (·.requirement == r.id)).map (fun x => (x.id, x.kind, x.condition)) ==
+      (r.conditions.zipIdx.flatMap fun (c, k) =>
+        c.propositions.map fun p => (p.id, Verify.kindName p.kind, Spec.conditionLabel r.id k)) &&
     (rec.unformalized.filter (·.1 == r.id)).map (·.2) == r.unformalized
+
+/-! ## A proposition that moved to another condition -/
+
+/-- **A proposition that the saved result records under another condition** than the one it belongs to
+now: its identifier and kind, and the two conditions by their labels.
+
+意味: 保存した結果では別の条件に属していた命題。識別子、種類、記録された条件の名前、現在の条件の名前。
+条件の文を書き換えただけの命題は、ここに入らない。 -/
+structure Moved where
+  id : String
+  kind : String
+  recorded : String
+  present : String
+  deriving DecidableEq, Repr
+
+/-- 意味: 要件体系の命題のうち、保存した結果が別の条件の名前で記録しているもの。 -/
+def movedIn (rec : RecordedSystem) (s : Spec.System) : List Moved :=
+  (Verify.propositionTexts s).flatMap fun t =>
+    (rec.propositions.filter fun x => x.id == t.proposition.id &&
+      x.kind == Verify.kindName t.proposition.kind && x.condition != t.label).map fun x =>
+        ⟨x.id, x.kind, x.condition, t.label⟩
+
+/-- 題名: 命題が「別の条件に移った」と示されるのは、記録された条件の名前が、現在属する条件の名前と違うときだけである
+
+**A proposition is shown as moved only when the condition recorded for it is not the one it belongs
+to now**, both named by requirement and position, never by their words.
+
+**移ったと示す命題は、現在の要件体系の命題で、同じ識別子と種類の記録があり、その記録の条件の名前（要件の
+識別子と位置）が、現在属する条件の名前と違うものだけである。** 条件の文の違いは、理由にならない。
+
+変数:
+* `rec` — 保存した結果の記録
+* `s` — 現在の要件体系
+* `m` — 移ったと示す命題 -/
+theorem movedIn_iff (rec : RecordedSystem) (s : Spec.System) (m : Moved) :
+    m ∈ movedIn rec s ↔ ∃ t ∈ Verify.propositionTexts s, ∃ x ∈ rec.propositions,
+      x.id = t.proposition.id ∧ x.kind = Verify.kindName t.proposition.kind ∧
+        x.condition ≠ t.label ∧ m = ⟨x.id, x.kind, x.condition, t.label⟩ := by
+  simp only [movedIn, List.mem_flatMap, List.mem_map, List.mem_filter, Bool.and_eq_true, beq_iff_eq,
+    bne_iff_ne]
+  constructor
+  · rintro ⟨t, ht, x, ⟨hx, ⟨h1, h2⟩, h3⟩, rfl⟩
+    exact ⟨t, ht, x, hx, h1, h2, h3, rfl⟩
+  · rintro ⟨t, ht, x, hx, h1, h2, h3, rfl⟩
+    exact ⟨t, ht, x, ⟨hx, ⟨h1, h2⟩, h3⟩, rfl⟩
 
 /-! ## The states of a requirement system from a saved result -/
 
@@ -637,8 +738,8 @@ structure RequirementState where
 has no record about it (`verdictFor`). -/
 def verdictsOf (rec : RecordedSystem) (ref : Lean.Name → String × String) (s : Spec.System)
     (r : Spec.Requirement) : Option (List (List (Spec.Proposition × Verdict))) :=
-  r.conditions.mapM fun c => c.propositions.mapM fun p =>
-    (verdictFor rec.propositions (PresentProp.of ref s r p)).map (p, ·)
+  r.conditions.zipIdx.mapM fun (c, k) => c.propositions.mapM fun p =>
+    (verdictFor rec.propositions (PresentProp.of ref s r k p)).map (p, ·)
 
 /-- **The state of one requirement**: only when its arrangement is the recorded one and every
 one of its propositions has a record about it.
@@ -713,7 +814,8 @@ theorem requirementState_recorded (rec : RecordedSystem) (ref : Lean.Name → St
     (h : requirementState rec ref s r = some x) :
     structureMatches rec r = true ∧ x.id = r.id ∧
       ∀ c ∈ x.conditions, ∀ pv ∈ c.propositions,
-        ∃ y ∈ rec.propositions, y.matches (PresentProp.of ref s r pv.1) = true ∧ y.result = pv.2 := by
+        ∃ y ∈ rec.propositions, ∃ k, y.matches (PresentProp.of ref s r k pv.1) = true ∧
+          y.result = pv.2 := by
   unfold requirementState at h
   split at h
   · rename_i hs
@@ -727,14 +829,15 @@ theorem requirementState_recorded (rec : RecordedSystem) (ref : Lean.Name → St
       simp only [List.mem_map] at hc
       obtain ⟨⟨ci, k⟩, hck, rfl⟩ := hc
       have hci : ci ∈ cs := List.fst_mem_of_mem_zipIdx hck
-      obtain ⟨cond, _, hcond⟩ := mapM_some_mem _ r.conditions cs hv ci hci
+      obtain ⟨⟨cond, j⟩, _, hcond⟩ := mapM_some_mem _ r.conditions.zipIdx cs hv ci hci
       obtain ⟨p, _, hp⟩ := mapM_some_mem _ cond.propositions ci hcond pv hpv
-      cases hvp : verdictFor rec.propositions (PresentProp.of ref s r p) with
+      cases hvp : verdictFor rec.propositions (PresentProp.of ref s r j p) with
       | none => simp [hvp] at hp
       | some v =>
         simp only [hvp, Option.map_some, Option.some.injEq] at hp
         subst hp
-        exact verdictFor_matches _ _ _ hvp
+        obtain ⟨y, hy, hm, hr⟩ := verdictFor_matches _ _ _ hvp
+        exact ⟨y, hy, j, hm, hr⟩
   · cases h
 
 private theorem mapM_map_eq {α β γ : Type} (f : α → Option β) (g : β → γ) (k : α → γ)
@@ -783,21 +886,24 @@ theorem requirementState_conditions (rec : RecordedSystem) (ref : Lean.Name → 
     | some cs =>
       simp only [hv, Option.map_some, Option.some.injEq] at h
       subst h
-      have hin : ∀ (c : Spec.Condition) (ci : List (Spec.Proposition × Verdict)),
-          (c.propositions.mapM fun p =>
-            (verdictFor rec.propositions (PresentProp.of ref s r p)).map (p, ·)) = some ci →
-          ci.map (·.1) = c.propositions := by
+      have hin : ∀ (ck : Spec.Condition × Nat) (ci : List (Spec.Proposition × Verdict)),
+          (ck.1.propositions.mapM fun p =>
+            (verdictFor rec.propositions (PresentProp.of ref s r ck.2 p)).map (p, ·)) = some ci →
+          ci.map (·.1) = ck.1.propositions := by
         intro c ci hc
-        have := mapM_map_eq (fun p => (verdictFor rec.propositions (PresentProp.of ref s r p)).map (p, ·))
+        have := mapM_map_eq (fun p => (verdictFor rec.propositions (PresentProp.of ref s r c.2 p)).map (p, ·))
           (·.1) id (by
             intro a b hab
-            cases hv' : verdictFor rec.propositions (PresentProp.of ref s r a) with
+            cases hv' : verdictFor rec.propositions (PresentProp.of ref s r c.2 a) with
             | none => simp [hv'] at hab
-            | some v => simp [hv'] at hab; subst hab; rfl) c.propositions ci hc
+            | some v => simp [hv'] at hab; subst hab; rfl) c.1.propositions ci hc
         simpa using this
       have hout := mapM_map_eq _ (fun ci : List (Spec.Proposition × Verdict) => ci.map (·.1))
-        (·.propositions) (fun c ci hc => hin c ci hc) r.conditions cs hv
-      rw [← hout, List.map_map]
+        (·.1.propositions) (fun c ci hc => hin c ci hc) r.conditions.zipIdx cs hv
+      have hfst : r.conditions.zipIdx.map (·.1.propositions) = r.conditions.map (·.propositions) := by
+        conv => rhs; rw [← List.zipIdx_map_fst 0 r.conditions, List.map_map]
+        rfl
+      rw [← hfst, ← hout, List.map_map]
       conv => rhs; rw [← List.zipIdx_map_fst 0 cs, List.map_map]
       rfl
   · cases h
@@ -813,27 +919,27 @@ inductive States where
   | incomplete (why : String)
   deriving Repr
 
-/-- 意味: 記録された正常実行の結果。記録された前提（スキーマの前提を除く）が、現在の要件体系の明示した前提
-すべて（共通の前提と、命題ごとの前提）と同じときだけ。 -/
+/-- 意味: 記録された正常実行の結果。記録が、現在の要件体系の正常実行の命題（前提は、共通の前提と命題ごとの
+前提のすべて）についてのものであるときだけ。 -/
 def normalFor (rec : RecordedSystem) (ref : Lean.Name → String × String) (s : Spec.System) :
     Option Verdict :=
-  rec.normal.bind fun (v, st) =>
-    if assumptionsMatch st ((s.commonAssumptions ++ s.runAssumptions).map ref) then some v else none
+  verdictFor rec.propositions (PresentProp.of ref s s.commonRequirement 0 s.normalExecution)
 
 /-- The reason given when a requirement has no state. -/
 def incompleteText : String :=
-  "a proposition of the present requirement system has no record in the saved result with the same identifier, kind, requirement, statement (name and identification) and assumptions, or a requirement has other propositions or other conditions without a proposition than the saved result records (the requirement system is not the one the result was saved for, or it could not be compared): no state of proof is shown"
+  "a proposition of the present requirement system has no record in the saved result with the same identifier, kind, requirement, condition, statement (name and identification) and assumptions, or a requirement has other propositions, propositions under other conditions, or other conditions without a proposition than the saved result records (the requirement system is not the one the result was saved for, or it could not be compared): no state of proof is shown"
 
-/-- **The states of a requirement system from a saved run**: only for a run that ended with
+/-- **The states of a requirement system from a saved run** — of the requirements of the author and
+of the common requirement of normal execution —: only for a run that ended with
 0 or 1, and only when every requirement of the present system has the recorded arrangement
 and every proposition a record about it.
 
-意味: 保存した実行から求める、要件体系の状況。終了コード 0 か 1 で終わった実行で、現在の要件体系の
+意味: 保存した実行から求める、要件体系の状況（作成者の要件と、Flowtract が加える正常実行の要件）。終了コード 0 か 1 で終わった実行で、現在の要件体系の
 すべての要件の形が記録と同じで、すべての命題にその命題についての記録があるときだけ。 -/
 def statesOf (kind : RunKind) (rec : RecordedSystem) (ref : Lean.Name → String × String)
     (s : Spec.System) : States :=
   if kind ≠ .normal then .abnormal kind
-  else match s.requirements.mapM (requirementState rec ref s) with
+  else match s.verifiedRequirements.mapM (requirementState rec ref s) with
     | some rs => .states rs (normalFor rec ref s)
     | none => .incomplete incompleteText
 
@@ -881,7 +987,7 @@ theorem statesOf_anomaly (kind : RunKind) (rec : RecordedSystem) (ref : Lean.Nam
 * `r` — 状況を求められない要件 -/
 theorem statesOf_incomplete (kind : RunKind) (rec : RecordedSystem)
     (ref : Lean.Name → String × String) (s : Spec.System) (r : Spec.Requirement)
-    (hr : r ∈ s.requirements) (h : requirementState rec ref s r = none) :
+    (hr : r ∈ s.verifiedRequirements) (h : requirementState rec ref s r = none) :
     ∀ rs n, statesOf kind rec ref s ≠ .states rs n := by
   intro rs n
   unfold statesOf
@@ -895,12 +1001,12 @@ theorem statesOf_incomplete (kind : RunKind) (rec : RecordedSystem)
 **Every state of proof given for a requirement system rests on records whose
 identifications equal the present ones.** Each requirement state belongs to a requirement of
 the present system with the recorded arrangement, and each result of a proposition comes from
-a record with the same identifier, kind, requirement, statement (name and digest) and
+a record with the same identifier, kind, requirement, condition, statement (name and digest) and
 assumptions as the present proposition. A proposition whose identification differs or could
 not be computed gets no state, so it is never shown as proved.
 
 **要件体系に与える証明状況は、どれも、識別が現在の識別と等しい記録にもとづく。** 要件の状況は、形が記録と
-同じ現在の要件のもので、命題の結果は、識別子、種類、要件、文（名前と識別値）、前提が現在の命題と同じ記録から
+同じ現在の要件のもので、命題の結果は、識別子、種類、要件、属する条件、文（名前と識別値）、前提が現在の命題と同じ記録から
 取ったものである。識別が違う命題、識別を求められない命題には状況を与えず、証明済みとして示すことは無い。
 
 変数:
@@ -913,9 +1019,10 @@ not be computed gets no state, so it is never shown as proved.
 theorem statesOf_recorded (kind : RunKind) (rec : RecordedSystem) (ref : Lean.Name → String × String)
     (s : Spec.System) (rs : List RequirementState) (n : Option Verdict)
     (h : statesOf kind rec ref s = .states rs n) :
-    ∀ x ∈ rs, ∃ r ∈ s.requirements, structureMatches rec r = true ∧ x.id = r.id ∧
+    ∀ x ∈ rs, ∃ r ∈ s.verifiedRequirements, structureMatches rec r = true ∧ x.id = r.id ∧
       ∀ c ∈ x.conditions, ∀ pv ∈ c.propositions,
-        ∃ y ∈ rec.propositions, y.matches (PresentProp.of ref s r pv.1) = true ∧ y.result = pv.2 := by
+        ∃ y ∈ rec.propositions, ∃ k, y.matches (PresentProp.of ref s r k pv.1) = true ∧
+          y.result = pv.2 := by
   unfold statesOf at h
   split at h
   · cases h
@@ -925,7 +1032,7 @@ theorem statesOf_recorded (kind : RunKind) (rec : RecordedSystem) (ref : Lean.Na
       obtain ⟨h1, -⟩ := h
       intro x hx
       rw [← h1] at hx
-      obtain ⟨r, hr, hrx⟩ := mapM_some_mem _ s.requirements rs' hm x hx
+      obtain ⟨r, hr, hrx⟩ := mapM_some_mem _ s.verifiedRequirements rs' hm x hx
       exact ⟨r, hr, requirementState_recorded rec ref s r x hrx⟩
     · cases h
 
@@ -935,21 +1042,24 @@ theorem statesOf_recorded (kind : RunKind) (rec : RecordedSystem) (ref : Lean.Na
 def refsIn (j : Json) : Option (List (String × String)) :=
   j.items?.bind fun xs => xs.mapM fun x => do pure (← x.getStr? "name", ← x.getStr? "digest")
 
-/-- 意味: 保存した報告の命題 1 つの記録を読む。項目が欠けていれば「なし」（その記録はどの命題とも一致しない）。 -/
-def recordedOne (p : Json) : Option Recorded := do
-  pure { id := ← p.getStr? "id", kind := ← p.getStr? "kind", requirement := p.getStr? "requirement"
-         statement := ← p.getStr? "statement", statementDigest := ← p.getStr? "statementDigest"
+/-- 意味: 保存した報告の命題 1 つの記録を読む。項目が欠けていれば「なし」（その記録はどの命題とも一致しない）。
+`run` は正常実行の記録かどうか（作成者の文を持たない）。 -/
+def recordedOne (run : Bool) (p : Json) : Option Recorded := do
+  let statement ← if run then pure none else do
+    pure (some (← p.getStr? "statement", ← p.getStr? "statementDigest"))
+  pure { id := ← p.getStr? "id", kind := ← p.getStr? "kind", requirement := ← p.getStr? "requirement"
+         condition := ← p.getStr? "conditionLabel"
+         statement
          stated := ← (p.get? "statedAssumptions").bind refsIn
          result := ← (p.getStr? "result").bind Verdict.ofName? }
 
-/-- 意味: 保存した結果の文書の内容（`Saved.Document.content`）に記録された、命題、命題の無い条件、正常実行の
-結果。報告と同じ項目（`propositions`、`unformalizedConditions`、`normalExecution`）から読む。 -/
+/-- 意味: 保存した結果の文書の内容（`Saved.Document.content`）に記録された、命題と命題の無い条件。報告と同じ
+項目（`propositions`、`normalExecution`、`unformalizedConditions`）から読む。 -/
 def recordedIn (content : Json) : RecordedSystem :=
-  { propositions := (((content.get? "propositions").bind Json.items?).getD []).filterMap recordedOne
+  { propositions := (((content.get? "propositions").bind Json.items?).getD []).filterMap (recordedOne false) ++
+      ((content.get? "normalExecution").bind (recordedOne true)).toList
     unformalized := (((content.get? "unformalizedConditions").bind Json.items?).getD []).filterMap
       fun c => do pure (← c.getStr? "requirement", ← c.getStr? "condition")
-    normal := (content.get? "normalExecution").bind fun n => do
-      pure (← (n.getStr? "result").bind Verdict.ofName?, ← (n.get? "statedAssumptions").bind refsIn)
     uses := [Use.used, .unused, .undetermined].flatMap fun u =>
       ((((content.get? "assumptions").bind (·.get? u.name)).bind refsIn).getD []).map (·, u) }
 
@@ -1016,7 +1126,7 @@ def runKindIn (content : Json) : RunKind :=
 /-- What each identification is about, in a few words. -/
 def kindShort : Saved.Kind → String
   | .configuration => "the framework, SQL dialect and execution engine"
-  | .sources => "the source files of the Lean project"
+  | .otherFiles => "the files of the Lean project that are not Lean sources"
   | .specification => "the requirements (the specification)"
   | .schemas => "the declared schemas of the input tables"
   | .implementation => "the implementation (the compiled SQL of the target and its dependencies)"
@@ -1028,32 +1138,36 @@ def kindShort : Saved.Kind → String
 /-- 意味: 種類の一覧を、読点で区切った文にしたもの。 -/
 def kindsText (ks : List Saved.Kind) : String := ", ".intercalate (ks.map kindShort)
 
-/-- **The short text of provenance**: what a saved result has to do with the present object,
-naming what differs and what could not be compared. It says no more than the comparison did
-(`Saved.correspondence`): nothing was verified again, and a difference is not said to be a
-change in either direction. A result that does not correspond is never shown as the state of
-the present object (`presentKnown`, `targetJson`).
+/-- **The short text of provenance**: what a saved result has to do with the present object. It says
+no more than the comparison did (`Saved.correspondence`); which identifications differ or could not
+be compared is in `provenanceDetail`. A result that does not correspond is never shown as the state
+of the present object (`presentKnown`, `targetJson`).
 
-意味: 保存した結果と現在の対象との対応を、何と何を比べたかが分かるように言う短い文。違った識別、比べられ
-なかった識別の名前を挙げる。再検証したとは言わない。違いを、どちらが新しいかの変更としては言わない。 -/
+意味: 保存した結果と現在の対象との対応を言う短い文。違いと照合不能を区別する。違った識別などの詳細は
+`provenanceDetail` に分ける。 -/
 def provenanceText (saved current : Saved.Identities) : String :=
+  match Saved.correspondence saved current with
+  | .corresponds => "This result matches the present object. Nothing was verified again."
+  | .needsReverification => "Re-verification is needed. The saved verification result does not match the present object."
+  | .cannotBeConfirmed => "Whether the verification result is valid cannot be confirmed. Information needed to compare it with the present object is missing."
+
+/-- **The detail of provenance**: the identifications that differ and those that could not be
+compared, by name; empty when every identification is equal. Nothing was verified again, and a
+difference is not said to be a change in either direction.
+
+意味: 来歴の詳細。違った識別と、比べられなかった識別の名前。すべて等しければ空。違いを、どちらが新しいかの
+変更としては言わない。 -/
+def provenanceDetail (saved current : Saved.Identities) : String :=
   let differ := Saved.Kind.all.filter fun k => Saved.compare (saved k) (current k) == .different
   let missing := Saved.Kind.all.filter fun k => Saved.compare (saved k) (current k) == .missing
-  let notCompared := if missing = [] then "" else " Not compared (an identification is missing): " ++ kindsText missing ++ "."
-  match Saved.correspondence saved current with
-  | .corresponds =>
-    "This result matches the requirements, the implementation and the proofs as they were found when this catalog was generated (every identification compared is equal). Nothing was verified again."
-  | .needsReverification =>
-    "The saved result differs from the present object in: " ++ kindsText differ ++ "." ++ notCompared ++
-      " Its results are not states of the present object and are not shown as such; for the present object, run flowtract verify again."
-  | .cannotBeConfirmed =>
-    "A saved result exists, but whether it is about the present object cannot be confirmed:" ++ notCompared ++
-      " Its results are not shown as states of the present object."
+  (if differ = [] then "" else "Different: " ++ kindsText differ ++ ".") ++
+    (if differ = [] ∨ missing = [] then "" else " ") ++
+    (if missing = [] then "" else "Not compared (an identification is missing): " ++ kindsText missing ++ ".")
 
 /-- 意味: 識別の種類ごとの、何を識別するかの短い日本語（`kindShort` と同じ内容）。 -/
 def kindShortJa : Saved.Kind → String
   | .configuration => "フレームワーク・SQL の方言・実行エンジン"
-  | .sources => "Lean のプロジェクトのソースファイル"
+  | .otherFiles => "Lean のプロジェクトの、Lean のソースでないファイル"
   | .specification => "要件（仕様）"
   | .schemas => "入力テーブルの宣言されたスキーマ"
   | .implementation => "実装（対象と依存のコンパイル済みの SQL）"
@@ -1065,21 +1179,19 @@ def kindShortJa : Saved.Kind → String
 /-- 意味: 識別の種類の一覧を、読点で区切った日本語の文にしたもの。 -/
 def kindsTextJa (ks : List Saved.Kind) : String := "、".intercalate (ks.map kindShortJa)
 
-/-- 意味: 来歴の短い文（`provenanceText`）の日本語。同じ範囲のことだけを言う。比べた結果を超えて言わず、再検証した
-とは言わず、違いをどちらが新しいかの変更としては言わない。 -/
+/-- 意味: 来歴の短い文（`provenanceText`）の日本語。画面は、これを先に示す。 -/
 def provenanceTextJa (saved current : Saved.Identities) : String :=
+  match Saved.correspondence saved current with
+  | .corresponds => "保存された検証結果は、現在の検証対象と一致します。検証をやり直したものではありません。"
+  | .needsReverification => "再検証が必要です。保存された検証結果は、現在の検証対象と一致しません。"
+  | .cannotBeConfirmed => "検証結果の有効性を確認できません。現在の検証対象との照合に必要な情報が不足しています。"
+
+/-- 意味: 来歴の詳細（`provenanceDetail`）の日本語。画面は、折りたたんで示す。 -/
+def provenanceDetailJa (saved current : Saved.Identities) : String :=
   let differ := Saved.Kind.all.filter fun k => Saved.compare (saved k) (current k) == .different
   let missing := Saved.Kind.all.filter fun k => Saved.compare (saved k) (current k) == .missing
-  let notCompared := if missing = [] then "" else "識別が無くて比べられなかったもの: " ++ kindsTextJa missing ++ "。"
-  match Saved.correspondence saved current with
-  | .corresponds =>
-    "この結果は、このカタログを生成した時点の要件・実装・証明と一致する（比べた識別がすべて等しい）。検証をやり直したわけではない。"
-  | .needsReverification =>
-    "保存された結果は、いまの対象と次の点で違う: " ++ kindsTextJa differ ++ "。" ++ notCompared ++
-      "その結果は、いまの対象の状況ではなく、そのようには示さない。いまの対象については flowtract verify を実行し直す。"
-  | .cannotBeConfirmed =>
-    "保存された結果はあるが、いまの対象についてのものか確認できない。" ++ notCompared ++
-      "その結果は、いまの対象の状況としては示さない。"
+  (if differ = [] then "" else "違うもの: " ++ kindsTextJa differ ++ "。") ++
+    (if missing = [] then "" else "比べられなかったもの: " ++ kindsTextJa missing ++ "。")
 
 /-! ## As the catalog carries it -/
 
@@ -1179,7 +1291,7 @@ def verdictJson : Option Verdict → Json
   | some v => .str v.name
   | none => .null
 
-/-- 意味: 要件 1 つの状況のデータ。正常実行の結果を、要件ごとにも添える（事後条件の証明は、実行が成功した
+/-- 意味: 要件 1 つの状況のデータ。Flowtract が加えた要件（正常実行）かどうか（`addedByFlowtract`）を持つ。正常実行の結果を、要件ごとにも添える（事後条件の証明は、実行が成功した
 ときについての主張なので、正常実行が証明されていないことを、要件の状況の隣に示せるように）。条件には、
 要件の中の位置（1 から数える。`index`）を、命題には、条件の中の位置（`position`）を添える。カタログは
 条件と命題を同じ順に並べる（`requirementState_conditions`）ので、表示はこの位置で状況を引き、名前で照合
@@ -1187,6 +1299,7 @@ def verdictJson : Option Verdict → Json
 def requirementJson (target : String) (normal : Option Verdict) (uses : Spec.Proposition → Json)
     (r : RequirementState) : Json :=
   .obj [("key", strs [target, r.id]), ("status", .str r.state.name),
+    ("addedByFlowtract", .bool (r.id == Spec.normalExecutionId)),
     ("normalExecution", verdictJson normal),
     ("breakdown", breakdownJson r.breakdown),
     ("conditions", .arr (r.conditions.zipIdx.map fun (c, k) =>
@@ -1219,7 +1332,7 @@ and `requirements` is empty, so that no reader of the data takes them for presen
 状況を `requirements` と `normalExecution` に入れる。対応しないときは、保存した実行の記録として `recorded`
 にだけ入れ、`requirements` は空にする。 -/
 def targetJson (file : String) (t : TargetStates) (saved current : Saved.Identities)
-    (uses : Spec.Proposition → Json := fun _ => .arr []) : Json :=
+    (uses : Spec.Proposition → Json := fun _ => .arr []) (moved : List Moved := []) : Json :=
   let kind := match t.states with
     | .abnormal k => k
     | _ => .normal
@@ -1230,6 +1343,10 @@ def targetJson (file : String) (t : TargetStates) (saved current : Saved.Identit
     ("correspondence", .str t.correspondence.name),
     ("provenanceText", .str (provenanceText saved current)),
     ("provenanceTextJa", .str (provenanceTextJa saved current)),
+    ("provenanceDetail", .str (provenanceDetail saved current)),
+    ("provenanceDetailJa", .str (provenanceDetailJa saved current)),
+    ("moved", .arr (moved.map fun m => .obj [("id", .str m.id), ("kind", .str m.kind),
+      ("recorded", .str m.recorded), ("present", .str m.present)])),
     ("incomplete", match t.states with
       | .incomplete why => .str why
       | _ => .null),
@@ -1282,6 +1399,6 @@ def goalsSection (constant : Option String) (goals : Except String (List Catalog
 
 /-- The note that goes with every state of proof shown. -/
 def note : String :=
-  "States of proof come from saved verification results, as they recorded them; reading them verified nothing again. A state is given to a proposition only when the saved result records it with the same identifier, kind, requirement, statement and assumptions as now, and to a requirement only when its propositions and its conditions without a proposition are the ones recorded. Only a saved result whose identifications all equal those of the present object gives present states; the results of any other saved result are shown only as the record of that run. A goal or purpose has no state of its own: only the count of the requirements below it, each once. How a saved run ended (normally, or with invalid input, an unsupported feature, conflicting evidence, an interruption, a failure, wrong use) and whether the result is about the present object are shown apart from the states."
+  "States of proof come from saved verification results, as they recorded them; reading them verified nothing again. A state is given to a proposition only when the saved result records it with the same identifier, kind, requirement, condition, statement and assumptions as now, and to a requirement only when its propositions and its conditions without a proposition are the ones recorded. Only a saved result whose identifications all equal those of the present object gives present states; the results of any other saved result are shown only as the record of that run. A goal or purpose has no state of its own: only the count of the requirements below it, each once. How a saved run ended (normally, or with invalid input, an unsupported feature, conflicting evidence, an interruption, a failure, wrong use) and whether the result is about the present object are shown apart from the states."
 
 end Flowtract.Verify.Status

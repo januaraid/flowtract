@@ -165,15 +165,22 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
         files.push((format!("reading/{}.json", mi), Value::Obj(readings).text()));
     }
     let Value::Arr(unplaced) = need(&mut model, "unplaced")? else { return Err("model: unplaced".into()) };
+    // the goal of normal execution, the content of a proposition of the catalog, has a reading although it is declared
+    // outside the project
+    let mut readings: Vec<(String, Value)> = Vec::new();
     let unplaced: Vec<Value> = unplaced
         .into_iter()
         .map(|mut d| {
-            d.take("reading");
+            let reading = d.take("reading").filter(|r| !r.is_null());
+            if let (Some(r), Some(name)) = (reading, d.get("name").and_then(Value::str)) {
+                readings.push((name.to_string(), r));
+            }
             entry(&d, -1, 2, &mut index);
             d
         })
         .collect();
     files.push(("external.json".into(), Value::Arr(unplaced).text()));
+    files.push(("reading/external.json".into(), Value::Obj(readings).text()));
 
     files.push(("readings.json".into(), need(&mut model, "readings")?.text()));
     // the quality check of the readings (`Flowtract.Reading.Quality`): for programs a part of

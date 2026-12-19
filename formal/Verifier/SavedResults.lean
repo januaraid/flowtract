@@ -12,29 +12,24 @@ import Generator.Schemas
 and the judgement what it has to do with the present object. This file computes the
 identifications that judgement compares, by **one** code for both sides:
 
-* when `verify --save-result` writes a result (`identitiesOf`, from the loaded project and
+* when `verify --save-result` writes a result (`objectOf`, from the loaded project and
   the reading of the run that was judged);
 * when `docs --results` shows saved results (`savedStep`, from the compiled modules of the
   project the catalog is generated from and, if they are named, from compiled artifacts).
 
-`savedStep` asks the Lean kernel nothing, translates no SQL and runs no analyzer; nothing
-it answers is a verification.
+Both describe what they are about as a `Saved.Object`; its identifications are computed by the
+specification (`Saved.Object.current`). `savedStep` asks the Lean kernel nothing, translates no SQL
+and runs no analyzer; nothing it answers is a verification.
 
-**The present project** of `docs` has two parts. Its source files are those the shell lists
-when `docs` runs (`sources`: the files of the project and of its packages named by a local
-path, by the rule `verify` copies them by, each with the SHA-256 of its bytes), and they are
-compared byte for byte with the list `verify` recorded from its copy: an edited source of that
-copy that was not compiled again is a difference, and so is a mere conversion of line ends.
-The specification, the schemas, the proofs and the semantics of the project are computed from
-the project as the user had it compiled (`.lake/build`), the same compiled modules the catalog
-is generated from, which `verify` does not update; a compiled project older than its sources
-can make them differ (a false alarm on the safe side). A file the build reads that is not in
-the copy of `verify` — a file read while elaborating by an absolute path outside the project
-(`include_str`), the sources of a package required at a revision of a repository as they lie
-in `.lake/packages` — is compared by no identification: when such a file was changed and the
-project was not compiled again, the stale compiled modules can give the saved identifications,
-and the saved result is shown as corresponding although a new `verify` would verify another
-specification (the trust boundary of the code of the project and of fixed packages).
+**The present project** of `docs` has two parts: its files, which the shell lists when `docs` runs
+(`sources`: the files of the project and of its packages named by a local path, by the rule
+`verify` copies them by, each with the SHA-256 of its bytes), and the project as the user had it
+compiled (`.lake/build`), from which the specification, the schemas, the proofs and the semantics
+are computed. What is computed from the compiled project is used only if that is known to be the
+compilation of the present Lean sources: they are the recorded ones byte for byte, or `lake`
+confirmed that the modules are up to date (`compiled`, asked by the shell; `Saved.Object.gate`). The
+files that are no Lean sources are compared by their bytes. What is compared by nothing is stated in
+`Flowtract.Verify.Saved` ("The limit").
 
 Trust boundary: loading compiled modules, reading the declarations, the serialization
 below, SHA-256, parsing JSON. `proofsDigest` covers the bodies of theorems, which the
@@ -47,7 +42,9 @@ open Flowtract Flowtract.Verify
 
 namespace Verifier.SavedResults
 
-def sha (s : String) : String := Generator.Sha256.hex s.toUTF8
+def hash (b : ByteArray) : String := Generator.Sha256.hex b
+
+def sha (s : String) : String := hash s.toUTF8
 
 /-! ## The identification of the proofs -/
 
@@ -153,27 +150,28 @@ def proofsDigest (l : Kernel.Loaded) (evidenceConst : Name) (es : List Spec.Evid
 /-- A text is an identification unless it is empty or says that there is none. -/
 def given (s : String) : Option String := if s.isEmpty || s == "unavailable" then none else some s
 
-/-- The identifications of the run that was judged. -/
-def identitiesOf (l : Kernel.Loaded) (i : Verify.Input) (evidenceConst : Name)
-    (x : Saved.Implementation) (src : List Saved.SourceFile) : Saved.Identities :=
-  let proofs := proofsDigest l evidenceConst i.evidence
-  fun
-  | .configuration => some (Saved.configurationIdentity i.translation.framework i.dialect i.engine)
-  | .sources => some (Saved.sourcesDigest sha src)
-  | .specification => given i.specDigest
-  | .schemas => given i.translation.schemasSha256
-  | .implementation => some (x.digest sha)
-  | .proofs => proofs
-  | .projectSemantics => given i.projectSemantics
-  | .toolSemantics => given i.toolSemantics
-  | .analyzer => some Saved.analyzerIdentity
+def named (why : String) (s : Option String) : Except String String :=
+  (s.bind given).elim (.error why) .ok
+
+/-- The object of the run that was judged. -/
+def objectOf (l : Kernel.Loaded) (i : Verify.Input) (evidenceConst : Name)
+    (x : Saved.Implementation) (src : List Saved.SourceFile) : Saved.Object :=
+  { configuration := .ok (Saved.configurationIdentity i.translation.framework i.dialect i.engine)
+    files := .ok src
+    specification := .ok (i.consts, i.system)
+    schemas := named "no identification of the declared schemas" i.translation.schemasSha256
+    implementation := .ok x
+    proofs := named "no identification of the proofs" (proofsDigest l evidenceConst i.evidence)
+    projectSemantics := named "no semantics digest of the project" i.projectSemantics
+    toolSemantics := named "no semantics digest of the tool" i.toolSemantics
+    analyzer := .ok Saved.analyzerIdentity }
 
 /-- The file of a saved result: its name and its content. `error`: why there is none. -/
 def savedFile (l : Kernel.Loaded) (i : Verify.Input) (g : Verify.Origin) (evidenceConst : Name)
     (r : Report) (reading : Adapter.ReadInput) (src : List Saved.SourceFile) :
     Except String (String × String) := do
   let x ← Saved.implementationOf sha reading
-  match Saved.document i g r x src (identitiesOf l i evidenceConst x src) with
+  match Saved.document i g r x src ((objectOf l i evidenceConst x src).current hash).identities with
   | some fs => pure (Saved.fileName sha i.translation.target, Saved.fileText sha fs)
   | none => throw "the implementation read for the saved result is not the one this run verified"
 
@@ -198,6 +196,9 @@ structure Doc where
   /-- The source files of the project as the shell found them when `docs` ran, or why they
   could not be read. -/
   sources : Except String (List Saved.SourceFile)
+  /-- Whether `lake` found the compiled modules of the project up to date with its sources, or why
+  that is not known. -/
+  compiled : Except String Unit
 
 /-- A list of source files as the shell hands it over: objects with `place`, `path` and
 `sha256`. -/
@@ -212,9 +213,9 @@ def sourceFilesIn (j : Json) : Except String (List Saved.SourceFile) := do
 def docIn (j : Json) : Except String Doc := do
   Reader.onlyKeys "the document" ["schema", "options", "project", "files", "read"] j
   let schema ← Reader.strField j "schema"
-  if schema != "flowtract-saved-input/4" then throw ("input document: unknown schema " ++ schema)
+  if schema != "flowtract-saved-input/5" then throw ("input document: unknown schema " ++ schema)
   let p ← Reader.field j "project"
-  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "schemas", "goals", "roots", "sources"] p
+  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "schemas", "goals", "roots", "sources", "compiled"] p
   let strings (k : String) : Except String (List String) := do
     (← Reader.arrField p k).mapM fun
       | .str s => pure s
@@ -239,7 +240,11 @@ def docIn (j : Json) : Except String Doc := do
            | r => do pure (some (← Reader.readInput r))
          sources := ← match ← Reader.field p "sources" with
            | .str why => pure (.error why)
-           | v => do pure (.ok (← sourceFilesIn v)) }
+           | v => do pure (.ok (← sourceFilesIn v))
+         compiled := ← match ← Reader.field p "compiled" with
+           | .null => pure (.ok ())
+           | .str why => pure (.error why)
+           | _ => throw "input document: key compiled is neither null nor a string" }
 
 /-- The compiled project, with the modules of the proofs if they can be loaded. `proofs`:
 why they could not. -/
@@ -275,38 +280,31 @@ def present (doc : Doc) (semanticsModules : List String) : IO (Except String Pre
         sha ((Schema.toJson ts).render ++ "\n")
   return .ok { loaded := l, systems, evidence, schemas }
 
-/-- The identifications of the present object for the target of a saved result. -/
-def current (doc : Doc) (x : Present) (proofs : Except String String) (target : String) :
-    IO Saved.Current := do
+/-- The present object for the target of a saved result, which recorded the files `was`. -/
+def current (doc : Doc) (x : Present) (proofs : Except String String) (target : String)
+    (was : List Saved.SourceFile) : IO Saved.Object := do
   let read ← match x.systems.filter (·.target == target) with
-    | [s] => do pure (Except.ok (← Facts.read x.loaded doc.systems.toName s []))
+    | [s] => do pure (Except.ok (s, ← Facts.read x.loaded doc.systems.toName s []))
     | [] => pure (.error "the project declares no requirement system for this target")
     | _ => pure (.error "the project declares more than one requirement system for this target")
-  let specification : Except String String := read.bind fun r =>
-    (r.specDigest.bind given).elim (.error "the identification could not be computed from the compiled project") .ok
-  let semantics : Except String String :=  read.bind fun r =>
-    (r.projectSemantics.bind given).elim (.error "the semantics digest could not be computed from the compiled project") .ok
+  let semantics : Except String String := read.bind fun r =>
+    named "the semantics digest could not be computed from the compiled project" r.2.projectSemantics
   let opt (o : Cli.Opt) : String := (doc.options.lookup o.name).getD ""
   let noArtifacts := "no compiled artifacts were named (--framework, --dialect, --engine, --compiled)"
-  let (configuration, implementation) : Except String String × Except String String :=
+  let (configuration, implementation) : Except String String × Except String Saved.Implementation :=
     match doc.read with
     | none => (.error noArtifacts, .error noArtifacts)
     | some r =>
       let options := (Translate.readOptions doc.options).filter (·.1 != Cli.Opt.target.name)
       (.ok (Saved.configurationIdentity (opt .framework) (opt .dialect) (opt .engine)),
-       (Saved.implementationOf sha
+       Saved.implementationOf sha
           { r with operation := Cli.Operation.read.name
-                   options := options ++ [(Cli.Opt.target.name, target)] }).map (·.digest sha))
-  return fun
-  | .configuration => configuration
-  | .sources => doc.sources.map (Saved.sourcesDigest sha)
-  | .specification => specification
-  | .schemas => x.schemas
-  | .implementation => implementation
-  | .proofs => proofs
-  | .projectSemantics => semantics
-  | .toolSemantics => .ok Digest.toolSemantics
-  | .analyzer => .ok Saved.analyzerIdentity
+                   options := options ++ [(Cli.Opt.target.name, target)] })
+  let object : Saved.Object :=
+    { configuration, files := doc.sources, specification := read.map fun r => (r.2.consts, r.1)
+      schemas := x.schemas, implementation, proofs, projectSemantics := semantics
+      toolSemantics := .ok Digest.toolSemantics, analyzer := .ok Saved.analyzerIdentity }
+  return object.gate (Saved.compiledIsPresent was doc.sources doc.compiled)
 
 /-- **The purposes and goals the states are counted over**: the constant `[catalog] goals`, read
 as the catalog reads it (`Generator.readGoals`), from the modules of the specification and of the
@@ -352,7 +350,7 @@ def savedStep (j : Json) (semanticsModules : List String) : IO (Except String An
   let mut documents : List (String × Saved.Document) := []
   for (name, content) in doc.files do
     let d := (Translator.parseStrict "it" content.toUTF8).bind fun v =>
-      Saved.read sha content (Translator.plain v)
+      Saved.read hash content (Translator.plain v)
     match d with
     | .error e => return .ok (.refused ("the saved verification result " ++ name ++ " cannot be used: " ++ e))
     | .ok d =>
@@ -370,7 +368,7 @@ def savedStep (j : Json) (semanticsModules : List String) : IO (Except String An
   let mut targets : List Adapter.Json := []
   let mut computed : List Status.TargetStates := []
   for (name, d) in documents do
-    let cur ← current doc x proofs d.target
+    let cur := (← current doc x proofs d.target d.sources).current hash
     let c := cur.identities
     shown := shown ++ [Saved.shownJson name d cur]
     -- the states of proof, by the rules of the specification, over the present requirement
@@ -379,12 +377,14 @@ def savedStep (j : Json) (semanticsModules : List String) : IO (Except String An
     -- present ones, which are computed from the constants read as `verify` reads them
     -- with the states, the class the saved run gave each premise of a proposition (by name and
     -- identification, in the order of the present premises)
+    let mut moved : List Status.Moved := []
     let (st, uses) ← match x.systems.filter (·.target == d.target) with
       | [s] => do
         match ← (try pure (Except.ok (← Facts.read x.loaded doc.systems.toName s []))
                  catch e => pure (Except.error (firstLine e))) with
         | .ok r =>
           let rec' := Status.recordedIn d.content
+          moved := Status.movedIn rec' s
           pure (Status.statesOf (Status.runKindIn d.content) rec' (Spec.refOf r.consts) s,
             Status.premisesUseJson rec' (Spec.refOf r.consts) s)
         | .error e => pure (.incomplete ("the identifications of the present propositions could not be computed (" ++ e ++ "): no state of proof is shown"), fun _ => .arr [])
@@ -392,7 +392,7 @@ def savedStep (j : Json) (semanticsModules : List String) : IO (Except String An
     let t : Status.TargetStates :=
       { target := d.target, correspondence := Saved.correspondence d.identities c, states := st }
     computed := computed ++ [t]
-    targets := targets ++ [Status.targetJson name t d.identities c uses]
+    targets := targets ++ [Status.targetJson name t d.identities c uses moved]
   let goals ← goalsOf doc x
   let (goalCounts, goalsUnread) := Status.goalsSection doc.goals goals computed
   let status := Adapter.Json.obj [("note", .str Status.note), ("targets", .arr targets),

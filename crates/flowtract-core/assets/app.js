@@ -178,8 +178,8 @@
   }
   function readingOf(P, name) {
     var e = P.index.get(name);
-    if (!e || e[2] !== 0 || !P.rd) return Promise.resolve(null);
-    return load(P.base + 'reading/' + e[1] + '.json').then(function (m) { return m && Object.prototype.hasOwnProperty.call(m, name) ? m[name] : null; });
+    if (!e || e[2] === 1 || !P.rd) return Promise.resolve(null);
+    return load(P.base + 'reading/' + (e[2] === 2 ? 'external' : e[1]) + '.json').then(function (m) { return m && Object.prototype.hasOwnProperty.call(m, name) ? m[name] : null; });
   }
   /* The title an author gave a declaration (`title` of the declaration's data), shown as the heading;
    * the Lean name is shown beside it. Without a title the Lean name is the heading, marked as such. */
