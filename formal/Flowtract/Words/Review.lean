@@ -483,15 +483,14 @@ reading_phrase unchangedWords (h : String → String) (c : String) : "内容{c}�
   note "1 行目が、残り全体のハッシュ値を持つどれかの種類の印の行と一致するとき。" := Effects.unchanged h c = true
 reading_phrase writeEffectWords (h : String → String) (rg ov inp : Bool) (ex : Option String) (d n : String) :
     "既にある内容{ex}のもとで、ディレクトリ{d}にファイル{n}を書くときの働きかけ（生成し直すものか：{rg}、上書きの指定：{ov}、入力として読むファイルか：{inp}、ハッシュ：{h}、書かないなら値なし）"
-  note "ファイルが無ければ作る。上書きの指定があれば置き換える。ただし、入力として読むファイルは、生成ファイルの印で始まるときだけ置き換える。生成し直すもので変更されていなければ生成したファイルとして置き換える。それ以外は書かない。" := Effects.writeEffect h rg ov inp ex d n
-reading_phrase markedWords (c : String) : "内容{c}は、生成ファイルの印で始まる"
-  note "Flowtract が生成したファイルの 1 行目の決まった始まりで始まること。あとから人が書き換えたかどうかは問わない。" := Effects.marked c = true
-reading_phrase unmarkedWords (c : String) : "内容{c}は、生成ファイルの印で始まらない"
-  note "Flowtract が生成したファイルではない。" := Effects.marked c = false
+  note "ファイルが無ければ作る。上書きの指定があれば置き換える。ただし、入力として読むファイルには、上書きの指定は効かない。生成し直すもので変更されていなければ生成したファイルとして置き換える。それ以外は書かない。" := Effects.writeEffect h rg ov inp ex d n
 reading_noun filesWord : "ファイル一式" note "ディレクトリとファイル名の組ごとの、そこにあるファイルの内容（無ければ値なし）。" := Effects.Files
 reading_noun outputFileWord : "出力ファイル" note "ディレクトリ、ファイル名、書く内容。" := Effects.Output
 reading_phrase outputPlace (o : Effects.Output) : "{o}の場所" note "ディレクトリとファイル名の組。" := o.place
 reading_noun outputPlaceFn : "書き込み位置の取り出し" note "出力ファイルに、そのディレクトリとファイル名の組を対応させる関数。" := Effects.Output.place
+reading_phrase replaceCatalogWords (inp : String × String → Bool) (fs : Effects.Files) (rs : List (String × String)) (os : List Effects.Output) :
+    "{fs}のもとで、記録に挙がった場所{rs}のファイルを除き、カタログの出力ファイル{os}を書いたあとのファイルの内容（読むファイルの場所：{inp}、書き直せないなら値なし）"
+  note "読むファイルの場所や、記録に無い既存のファイルの場所が含まれるときは、何も削除せず、何も書かない。" := Effects.replaceCatalog inp fs rs os
 reading_phrase writeOutputsWords (h : String → String) (rg ov : Bool) (inp : String × String → Bool) (fs : Effects.Files) (os : List Effects.Output) :
     "{fs}のもとで出力ファイル{os}を書いたあとのファイルの内容（生成し直すものか：{rg}、上書きの指定：{ov}、入力として読む場所：{inp}、ハッシュ：{h}、1 つでも書けなければ何も書かず値なし）"
   note "すべての出力ファイルの書き方を先に決め、1 つでも書けないものがあれば何も書かない。" := Effects.writeOutputs h rg ov inp fs os

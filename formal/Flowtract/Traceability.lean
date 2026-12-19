@@ -33,7 +33,6 @@ import Flowtract.Resolved.Builtins
 import Flowtract.Schema.Json
 import Flowtract.Schema.Import
 import Flowtract.Translate.Sound
-import Flowtract.Translate.Checked
 import Flowtract.Translate.Artifact
 import Flowtract.Resolved.Accepted
 import Flowtract.Verify.InputPremises
@@ -447,6 +446,7 @@ def requirements : List Entry := [
       { title := "以前の実装について書いた証拠が残っていても、今回の証明目標の正しい証明があれば、検証の成立を妨げない",
         description := {
           summary := "今回の証明目標を証明しない定理は、その命題の証明として数えないだけで、ほかの正しい証明を無効にしない。"
+          limits := "プロジェクトがビルドできることが前提である。古い証明がコンパイルできなければ、プロジェクトはビルドできず、使えない入力（3）で終わる。"
           outOfScope := "今回の証明目標の反例として確かめられた証拠。それは検証を成立させない（REQ-11）。"
           implementation := "製品の証拠は、証明目標も来歴も宣言しない。どの証拠も、今回の証明目標に照らす。"
           state := "製品の証拠についての形式命題は未作成。目標を宣言する証拠のモデルについては、関連する定理（unused_evidence_no_effect）がある。" }, statements := [] },
@@ -1610,18 +1610,26 @@ def requirements : List Entry := [
       { title := "読み取る場所として名指したディレクトリそのものには、ビルド領域の外の利用者のファイルを書き込まない",
         description := {
           summary := "プロジェクト、比較対象、保存結果、コンパイル成果物として指定したディレクトリを、そのまま出力先にすることはできない。"
-          notes := "プロジェクトの下の別のディレクトリは、出力先に指定できる。そこにある入力ファイルは、次の条件が守る。" },
+          notes := "instruct・verify・translate では、プロジェクトの下の別のディレクトリを出力先に指定できる。そこにある入力ファイルは、次の条件が守る。docs の出力先は、プロジェクトの外に限る（保存結果と比べるために、プロジェクトのすべてのファイルを読むからである）。" },
         statements := [``Flowtract.Effects.inputs_not_written] },
-      { title := "実行が入力として読むファイルは、Flowtract が生成した印の無い限り、どのオプションを付けても、作り替えない",
+      { title := "実行が入力として読むファイルは、生成したまま変更されていないものを除き、どのオプションを付けても、作り替えない",
         description := {
-          summary := "プロジェクトの中に出力するときも、人が書いた要件・証明・設定のファイルは、同じ名前の出力があっても置き換えず、何も書かずに終わる。`--overwrite yes` を付けても同じである。"
+          summary := "プロジェクトの中に出力するときも、人が書いたファイルと、人が手を入れた生成ファイルは、同じ名前の出力があっても置き換えず、何も書かずに終わる。`--overwrite yes` を付けても同じである。"
           scene := some {
             who := "自分の Lean プロジェクトの中に、生成したファイルを置く開発者"
             situation := "出力先に、出力と同じ名前の、自分で書いたファイルがある"
             wants := "コマンドを実行しても、検証に使うファイルが失われないことを知る" }
-          technical := "出力ファイルをすべて書き終えたあとの、ファイルごとの内容について述べる。1 つでも書けない出力があれば、どの出力も書かない。出力の場所でないファイルも、元のままである。"
-          limits := "生成した印で始まるファイルは、人があとから手を入れていても、`--overwrite yes` があれば置き換える。" },
+          scope := "instruct・verify・translate が対象である。カタログを作る docs と docs-site は、次の条件が扱う。"
+          technical := "出力ファイルをすべて書き終えたあとの、ファイルごとの内容について述べる。1 つでも書けない出力があれば、どの出力も書かない。出力の場所でないファイルも、元のままである。" },
         statements := [``Flowtract.Effects.outputs_keep_inputs, ``Flowtract.Effects.writeEffect_input] },
+      { title := "カタログを作る操作は、読むファイルも、以前のカタログの記録に無い既存のファイルも、削除せず、作り替えない",
+        description := {
+          summary := "`docs` と `docs-site` が書き直すのは、以前のカタログのファイルだけである。書き直す場所に、その実行が読むファイルが 1 つでもあれば、何も変えずに断る。"
+          scene := some {
+            who := "いくつかのプロジェクトのカタログを、1 つのページにまとめる人"
+            situation := "まとめるカタログのどれかを、誤って出力先に指定した"
+            wants := "読み取り元のカタログが、書き直しで失われないことを知る" } },
+        statements := [``Flowtract.Effects.catalog_keeps_inputs] },
       { title := "生成したまま変更されていないファイルとビルド領域のロックのファイルを除き、既存のファイルは、明示のオプションなしに置き換えない",
         description := {
           scene := some { who := "自分の Lean プロジェクトで検証を走らせる開発者", situation := "出力先に、手で直したファイルが既にある", wants := "明示しない限り、そのファイルが上書きされないことを知って安心して実行する" } },
@@ -1655,8 +1663,8 @@ def requirements : List Entry := [
       { title := "出力先や出力ファイルの場所が入力かどうかは、リンク、短い名前、大文字小文字の違いをたどった、実際の場所で見分ける",
         description := {
           summary := "別の書き方で指定しても、同じ場所なら同じ場所として扱う。"
-          limits := "見るのは、出力を置く直前の状態である。見てから置くまでのあいだに、途中のディレクトリを別のものに入れ替えるプログラムがあれば、気づかない。"
-          implementation := "コンパイル成果物、設定ファイル、ビルド用ディレクトリ、固定した版のパッケージの中は、出力先にできない。プロジェクトとローカルパスのパッケージのうち、この実行がソースとして写すファイルを、入力として扱う。"
+          limits := "見るのは、出力を置く直前の状態である。置き換えるファイルは、置く直前にもう一度読んで比べる。そのあとのわずかなあいだに、ファイルを書き換えたり、途中のディレクトリを入れ替えたりするプログラムがあれば、気づかない。"
+          implementation := "カタログの操作では、以前のカタログの中のリンクをたどらず、リンクがあれば断る。コンパイル成果物、設定ファイル、ビルド用ディレクトリ、固定した版のパッケージの中は、出力先にできない。プロジェクトとローカルパスのパッケージのうち、この実行がソースとして写すファイルを、入力として扱う。"
           state := "製品の実装の検査に委ねる。" },
         statements := [] },
       { title := "製品の実装は、許可された作用だけを行う",
@@ -1691,9 +1699,9 @@ def requirements : List Entry := [
         statements := [``Flowtract.Effects.permitted_safe, ``Flowtract.Obligations.effects_bounded_safe] },
       { title := "製品の実装そのものは、実際に外部と通信しない",
         description := {
-          technical := "実装の証明義務（EFFECT_002）に依る。Flowtract が起動する Lean が、利用者の Lean コードを処理する中で行う通信は、ここに含まれない（Flowtract は制限しない。REQ-30）。プロジェクトが指定するツールチェーンや依存パッケージ（Mathlib など）を lake が取得するための通信も、ここに含まれない。"
+          technical := "実装の証明義務（EFFECT_002）に依る。Flowtract が起動する Lean が、利用者の Lean コードを処理する中で行う通信は、ここに含まれない（Flowtract は制限しない。REQ-30）。Lean の導入のための通信も、ここに含まれない: verify・check・instruct・translate は、Flowtract が使う Lean のツールチェーンがまだ無いとき、lake を起動し、elan がそれを取得する。プロジェクトが指定するツールチェーンや依存パッケージ（Mathlib など）は、lake が取得する。read・docs・docs-site は、どれも取得せず、必要なら導入のしかたを示して終わる。"
           scene := some { who := "会社の SQL を扱う担当者", situation := "SQL とスキーマを、社外に送ってはならない", wants := "検証を動かしても、Flowtract が何も外に送らないことを確かめたうえで使う" }
-          method := "製品の原文とビルドを、検査スクリプト check_no_network.py で調べる。通信の機能を名指す行が原文に無いこと、依存するパッケージが確認済みのものだけであること、Windows では、コマンドラインの実行ファイルが通信のライブラリを読み込まないことを確かめる。"
+          method := "製品の原文とビルドを、検査スクリプト check_no_network.py で調べる。通信の機能を名指す行が原文に無いこと、起動するプログラムと外部の関数の宣言が、確認済みのものだけであること、依存するパッケージが確認済みのものだけであること、Windows では、コマンドラインの実行ファイルが通信のライブラリを読み込まないことを確かめる。"
           state := "名前を探す検査であり、証明ではない。Flowtract が起動する別のプログラムの通信は、検査の対象に入らない。" },
         statements := [] }],
     theorems := [] },
@@ -2343,7 +2351,7 @@ def requirements : List Entry := [
             who := "形式仕様を書いた外部の AI"
             situation := "Lean は通ったが、人が読める状態になっているかが分からない"
             wants := "足りない題名と言葉を、場所つきの一覧で受け取って補う" }
-          scope := "検査が見つけるのは、要件と条件に挙がった宣言の、題名・言葉・読み下しの不備である。"
+          scope := "検査が見つけるのは、要件と条件に挙がった宣言（Flowtract 自身では定理、利用者のプロジェクトでは命題の定義）の、題名・言葉・読み下しの不備である。"
           outOfScope := "題名や言葉が正しいこと、人が読んで理解できること。何も挙がらないことは、それらを意味しない。"
           implementation := "結果は、人が読む一覧（quality.txt）と、機械が読むデータ（quality.json）の両方で出す。" },
         statements := [``Flowtract.Reading.Quality.issue_listed, ``Flowtract.Reading.Quality.noTitle_listed, ``Flowtract.Reading.Quality.bareName_listed, ``Flowtract.Reading.Quality.fallback_listed] },
