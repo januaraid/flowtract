@@ -537,6 +537,14 @@ reading_phrase inputRowWords (t : Schema.Table) (r : Row) : "{r}は、{t}の宣�
   note "値を扱う列（いまは INT64 と BOOL）の数だけ値があり、それぞれが宣言された型の値（NULL を含む）で、REQUIRED と宣言された列の値は NULL でない。" := InputRow t r
 reading_phrase admissibleWords (m : Model) (as : List AssumptionDef) (db : Database) : "{db}は、{m}と{as}が定める入力の条件を満たす"
   note "宣言されたどの入力テーブルも存在して宣言に合い（どの行も宣言された型の値を持ち、REQUIRED の列は NULL でない）、並べた前提がどれも成り立つこと。" := Admissible m as db
+reading_phrase admissibleFnWords (m : Model) (as : List AssumptionDef) : "{m}と{as}が定める入力の条件" := Admissible m as
+reading_phrase runUnderWords (ctx : Ctx) (m : Model) (as : List AssumptionDef) : "{ctx}のもとで、入力テーブルの宣言と{as}を満たすどの入力でも、{m}の実行は必ず成功する"
+  note "成功する結果があり、失敗する結果も、結果の得られない実行も無い。" := TotalSuccess (modelSem ctx m) ⟨Admissible m as, fun _ _ => True, true⟩
+reading_names runGoal : as => "前提の一覧"
+reading_names postGoal : rd => "要件の文", as => "前提の一覧"
+reading_names successGoal : rd => "要件の文", as => "前提の一覧"
+reading_names satGoal : as => "前提の一覧"
+reading_names Admissible : as => "前提の一覧", db => "入力データ", a => "前提"
 reading_phrase postGoalWords (m : Model) (rd : ReqDef) (as : List AssumptionDef) : "入力テーブルの宣言に合い前提{as}を満たすどの入力でも、どの SQL の実行環境でも、{m}の実行が成功したときの出力は、{rd}の条件を満たす"
   note "対象は、宣言された入力テーブルがどれも存在して宣言に合い（どの行も宣言された型の値を持ち、REQUIRED の列は NULL でない）、並べた前提がどれも成り立つ入力。許されるどの実行も対象にする。実行が成功することは述べない。" := postGoal m rd as
 reading_phrase postGoalAlone (m : Model) (rd : ReqDef) : "入力テーブルの宣言に合うどの入力でも、どの SQL の実行環境でも、{m}の実行が成功したときの出力は、{rd}の条件を満たす（ほかの前提は置かない）"

@@ -58,6 +58,9 @@ structure Phrase {α : Sort u} (pattern : α) where
   /-- The line that introduces a value with these words (`introValue`, `introContent`): the
   pattern is the condition on the value, `fun x => t = some x`. Empty: an ordinary phrase. -/
   introduces : String := ""
+  /-- The parameter that is written as a number while another is not: the phrase is used only
+  then (`100 ≤ x` is read with `x` first). -/
+  literal : String := ""
 
 /-- 意味: 同じ式が 2 回以上出る命題で、その式に付ける短い名前。 -/
 structure Alias {α : Sort u} (pattern : α) where
@@ -109,13 +112,13 @@ private def asFun (bs : TSyntaxArray `Lean.Parser.Term.bracketedBinder) (v : TSy
 
 open Lean in
 private def declare (n : TSyntax `ident) (bs : TSyntaxArray `Lean.Parser.Term.bracketedBinder) (s : TSyntax `str) (v : TSyntax `term)
-    (noun : Bool) (own : Bool) (note : Option (TSyntax `str)) (column : String := "") (introduces : String := "") : MacroM (TSyntax `command) := do
+    (noun : Bool) (own : Bool) (note : Option (TSyntax `str)) (column : String := "") (introduces : String := "") (literal : String := "") : MacroM (TSyntax `command) := do
   if let some p := problemOf (explicitNames bs) s.getString own then
     Macro.throwErrorAt s p.message
   let body ← asFun bs v
   let nn := if noun then mkIdent ``Bool.true else mkIdent ``Bool.false
   let note := note.getD (Syntax.mkStrLit "")
-  `(def $n : Flowtract.Reading.Phrase ($body) := { template := $s, noun := $nn, note := $note, column := $(Syntax.mkStrLit column), introduces := $(Syntax.mkStrLit introduces) })
+  `(def $n : Flowtract.Reading.Phrase ($body) := { template := $s, noun := $nn, note := $note, column := $(Syntax.mkStrLit column), introduces := $(Syntax.mkStrLit introduces), literal := $(Syntax.mkStrLit literal) })
 
 open Lean in
 /-- Words for a term: `reading_phrase name (x : T) : "words {x}" := term`. -/
@@ -164,6 +167,14 @@ open Lean in
 brackets and connectives that `reservedInTemplates` keeps from the phrases of a project. -/
 macro "reading_word " n:ident bs:bracketedBinder* " : " s:str " := " v:term : command => do
   declare n bs s v false false none
+
+open Lean in
+/-- `reading_word` for a term one of whose parameters is a written number and the others are not:
+`reading_word_number name (a b : Nat) : "{b}は{a}以上である" number a := a ≤ b`. -/
+macro "reading_word_number " n:ident bs:bracketedBinder* " : " s:str " number " i:ident " := " v:term : command => do
+  let c := i.getId.eraseMacroScopes.toString
+  if !(explicitNames bs).contains c then Macro.throwErrorAt i "this is no explicit parameter"
+  declare n bs s v false false none (literal := c)
 
 open Lean in
 /-- A short name for a term that occurs more than once. -/

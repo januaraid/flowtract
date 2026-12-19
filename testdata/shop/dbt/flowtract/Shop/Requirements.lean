@@ -56,11 +56,11 @@ every qualifying order, once per order row.
 例: 注文が `[1, 10, 500, FALSE]`、`[2, 10, 500, TRUE]` なら、`[1, 10, 500]` の 1 行。 -/
 def expectedRows (orders : Table) : Table := (orders.filter qualifies).map outputOf
 
-/-- 題名: 最終テーブルのどの行も、金額（3 列目）が NULL でない正の数である
+/-- 題名: 最終テーブルのどの行も、`amount_cents` 列の値（金額）が NULL でない正の数である
 
 **Every amount in the final table is a number greater than zero.**
 
-意味: 最終テーブルのどの行も、3 列目（金額）が NULL でない正の数である。
+意味: 最終テーブルのどの行も、`amount_cents` 列の値（金額）が NULL でない正の数である。
 
 例: 行 `[1, 10, 500]` は満たす。`[1, 10, 0]` や `[1, 10, NULL]` があれば満たさない。 -/
 def amountsPositive : ReqDef :=

@@ -223,13 +223,15 @@ reading_word neNil {α : Type u} (l : List α) : "{l}は空でない" := l ≠ [
 reading_word lt_nat (a b : Nat) : "{a}は{b}より小さい" := a < b
 reading_word lt_int (a b : Int) : "{a}は{b}より小さい" := a < b
 reading_word lt_inst {α : Type u} [LT α] (a b : α) : "{a}は{b}より小さい（この型に定義された順序で）" := a < b
-reading_word pos_nat (a : Nat) : "{a}は0より大きい" := 0 < a
-reading_word pos_int (a : Int) : "{a}は0より大きい" := 0 < a
+-- a number on the left: what it is compared with is the subject (`100 ≤ x`: 「xは100以上である」). The
+-- words of `x ≥ 100` and `x > 100`, which are other terms, have the sign beside them
+reading_word_number lt_number_nat (a b : Nat) : "{b}は{a}より大きい" number a := a < b
+reading_word_number lt_number_int (a b : Int) : "{b}は{a}より大きい" number a := a < b
 reading_word le_nat (a b : Nat) : "{a}は{b}以下である" := a ≤ b
 reading_word le_int (a b : Int) : "{a}は{b}以下である" := a ≤ b
 reading_word le_inst {α : Type u} [LE α] (a b : α) : "{a}は{b}以下である（この型に定義された順序で）" := a ≤ b
-reading_word nonneg_nat (a : Nat) : "{a}は0以上である" := 0 ≤ a
-reading_word nonneg_int (a : Int) : "{a}は0以上である" := 0 ≤ a
+reading_word_number le_number_nat (a b : Nat) : "{b}は{a}以上である" number a := a ≤ b
+reading_word_number le_number_int (a b : Int) : "{b}は{a}以上である" number a := a ≤ b
 reading_word gt_nat (a b : Nat) : "{a}は{b}より大きい（＞）" := a > b
 reading_word gt_int (a b : Int) : "{a}は{b}より大きい（＞）" := a > b
 reading_word gt_inst {α : Type u} [LT α] (a b : α) : "{a}は{b}より大きい（＞、この型に定義された順序で）" := a > b
