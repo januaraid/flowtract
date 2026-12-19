@@ -1311,7 +1311,7 @@
   /* the compact marks of the side bar, one glyph per kind (the word is in the title) */
   var DMARK = { added: '＋', removed: '－', changed: '△', affected: '◇', unconfirmed: '？' };
   function markSpan(m) { return m ? h('span', { class: 'kind ' + MARKCLS[m] }, MARK[m]) : null; }
-  var ITEMKIND = { title: '題名', category: '区分', purpose: '目的の文', subject: '対象の文', attributes: '属性', notes: '適用範囲・制約などの文', guarantees: '満たすべき条件の構成', statements: '挙げている命題', description: '役割ごとに分けた説明' };
+  var ITEMKIND = { title: '題名', category: '区分', purpose: '目的の文', subject: '対象の文', attributes: '属性', notes: '適用範囲・制約などの文', guarantees: '満たすべき条件の構成', statements: '挙げている命題', premises: '前提', description: '役割ごとに分けた説明' };
   var DECLKIND = { kind: '宣言の種類', body: '本体の有無', signature: '型', variables: '変数', premises: '前提', conclusion: '結論',
     'conclusion-unconfirmed': '結論（比較未確認: 変数の対応を確定できない）', arrangement: '変数と前提の並び', members: '構成子', title: '題名（著者）' };
   var CONDKIND = { about: '説明文', statements: '挙げている形式命題', formalized: '形式命題が付いた', unformalized: '形式命題が無くなった' };
@@ -1388,12 +1388,15 @@
     });
     return w;
   }
+  function premiseWarning() {
+    return h('p', { class: 'warn' }, '前提が変わっている。前提が増えた・強くなった場合、保証される入力の範囲が狭くなっている可能性がある（狭くなったことは証明されていない。読む人が判断する）。');
+  }
   function declDiff(P, name) {
     var w = h('div'), o = P.oldDecl.get(name), kinds = P.declKinds.get(name), tc = P.textChange.get(name);
     var scope = changeScope(P, name);
     if (scope) w.appendChild(h('p', { class: 'meta' }, scope));
     if (kinds) w.appendChild(h('p', null, '構造の違い: ' + (kinds.length ? kinds.map(function (k) { return DECLKIND[k] || k; }).join('、') : '挙げられる違いは無い（内容の識別子は異なる）')));
-    if (kinds && kinds.indexOf('premises') >= 0) w.appendChild(h('p', { class: 'warn' }, '前提が変わっている。前提が増えた・強くなった場合、保証される入力の範囲が狭くなっている可能性がある（狭くなったことは証明されていない。読む人が判断する）。'));
+    if ((kinds && kinds.indexOf('premises') >= 0) || (P.diff.diff.premiseDeclarations || []).indexOf(name) >= 0) w.appendChild(premiseWarning());
     return declOf(P, name).then(function (n) {
       if ((tc && tc.title) || (kinds && kinds.indexOf('title') >= 0)) add(w, twoside('題名（著者）', o && o.title, titleOf(n)));
       var rows = P.diff.text[name];
@@ -1417,6 +1420,7 @@
     if (df.added.some(function (x) { return keyOf(x.item) === k; })) w.appendChild(h('p', null, markSpan('added'), ' この要件は比較対象には無い。'));
     if (ch) {
       w.appendChild(h('h2', null, '要件の記述の違い'));
+      if (ch.kinds.indexOf('premises') >= 0) w.appendChild(premiseWarning());
       w.appendChild(h('p', null, '違いのある項目: ' + ch.kinds.map(function (x) { return ITEMKIND[x] || x; }).join('、')));
       var o = ch.old.item, n = ch.new.item;
       function hasK(kind) { return ch.kinds.indexOf(kind) >= 0; }
@@ -1434,6 +1438,13 @@
       }
       function notes(x) { return x.notes.map(function (m) { return short(m[0]) + ':\n' + m[1].map(function (t) { return '  ・' + t; }).join('\n'); }).join('\n'); }
       if (hasK('notes')) add(w, twoside('適用範囲・制約など', notes(o), notes(n)));
+      if (hasK('premises')) {
+        w.appendChild(h('h3', null, '前提'));
+        var both = ch.premisesAdded.filter(function (x) { return ch.premisesRemoved.indexOf(x) >= 0; });
+        w.appendChild(h('ul', { class: 'plain' }, both.map(function (x) { return h('li', null, markSpan('changed'), ' ', termBtn(P, { k: 'decl', name: x }, x, 'code'), h('div', null, link(declRoute(P, x), null, '違いを見る'))); }),
+          ch.premisesRemoved.filter(function (x) { return both.indexOf(x) < 0; }).map(function (x) { return h('li', null, markSpan('removed'), ' ', h('code', null, x)); }),
+          ch.premisesAdded.filter(function (x) { return both.indexOf(x) < 0; }).map(function (x) { return h('li', null, markSpan('added'), ' ', P.index.has(x) ? termBtn(P, { k: 'decl', name: x }, x, 'code') : h('code', null, x)); })));
+      }
       if (ch.statementsRemoved.length || ch.statementsAdded.length) {
         w.appendChild(h('h3', null, '挙げている命題'));
         w.appendChild(h('ul', { class: 'plain' }, ch.statementsRemoved.map(function (x) { return h('li', null, markSpan('removed'), ' ', h('code', null, x)); }),
@@ -1453,7 +1464,8 @@
     var af = df.affected.filter(function (x) { return x.key.join('\u0000') === k; })[0];
     if (af) {
       w.appendChild(h('h2', null, '影響の可能性: 参照している定義の違い'));
-      w.appendChild(h('p', { class: 'meta' }, 'この要件の命題がたどって参照する宣言のうち、違いのあるもの。参照していることを示すだけで、この要件の意味が変わったことを示すものではない。'));
+      if (af.causes.some(function (c) { return c.premise; })) w.appendChild(premiseWarning());
+      w.appendChild(h('p', { class: 'meta' }, 'この要件の命題と前提がたどって参照する宣言のうち、違いのあるもの。参照していることを示すだけで、この要件の意味が変わったことを示すものではない。'));
       w.appendChild(h('ul', { class: 'plain' }, af.causes.map(function (c) {
         return h('li', null, markSpan(c.change), ' ', P.index.has(c.name) ? termBtn(P, { k: 'decl', name: c.name }, c.name, 'code') : h('code', null, c.name),
           c.path.length > 1 ? h('div', { class: 'meta' }, '参照の経路: ' + c.path.join(' → ')) : !c.path.length ? h('div', { class: 'meta' }, '参照の経路は確認できなかった。') : null);

@@ -676,6 +676,12 @@ reading_phrase displayItemDelta (d : Catalog.Display) : "{d}の要件の違い�
 reading_phrase displayDeclChanges (d : Catalog.Display) : "{d}の宣言の増減（比較の相手が無ければ値なし）" := d.declChanges
 reading_phrase displayDeclKinds (d : Catalog.Display) : "{d}の変わった宣言ごとの違いの種類" := d.declKinds
 reading_phrase displayTextChanges (d : Catalog.Display) : "{d}の文言の変更の一覧" := d.textChanges
+reading_phrase shownRequirementPremises (g : Catalog.GeneralItem) : "{g}の置く前提の内容識別子" := g.premises
+reading_phrase indexRequirementPremises (i : Catalog.IndexItem) : "{i}に書かれた前提の名前" := i.premises
+reading_phrase shownRequirementRoots (g : Catalog.GeneralItem) (p : Catalog.Project) : "{p}で{g}が拠って立つ宣言"
+  note "文、前提、最終テーブルの要件なら宣言された入力スキーマ。それぞれ内容識別子で持つ。" := g.roots p
+reading_phrase extractionSchemas (x : Catalog.Extraction) : "{x}の入力スキーマの宣言の名前" := x.schemas
+reading_noun itemChangePremises : "前提の違い" := Catalog.ItemChange.premises
 reading_noun itemChangeWord : "要件の変化の分類" := Catalog.ItemChange
 reading_noun itemChangeGuarantees : "条件の文の違い" := Catalog.ItemChange.guarantees
 reading_noun itemChangeStatements : "挙げている命題の違い" := Catalog.ItemChange.statements

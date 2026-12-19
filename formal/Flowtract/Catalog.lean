@@ -64,7 +64,8 @@ where the older one comes from (a Git checkout, a copy) is not Flowtract's conce
   only (`conditionDelta`);
 * the purposes, goals and means (`goalDelta`);
 * the unchanged requirements below which something differs — **transitively**: `reach`
-  follows the dependencies of the statements to the end (`general_unlisted_unaffected`).
+  follows the dependencies of the statements, of the assumptions and of the declared input
+  schemas (`GeneralItem.roots`) to the end (`general_unlisted_unaffected`).
 
 Three rules keep the comparison from saying more than it knows:
 
@@ -223,6 +224,11 @@ structure GeneralItem where
   notes : List (String × List String) := []
   /-- The verification target it is filed under (empty: none). -/
   target : String := ""
+  /-- The assumptions it is stated under, by content identity: the common ones of its
+  requirement system and those of its own propositions.
+
+  意味: この要件の命題が置く前提の内容識別子。要件体系の共通の前提と、命題だけに置く前提を合わせたもの。 -/
+  premises : List Digest := []
   /-- The structured description of the requirement (empty: none is written).
 
   意味: 要件の、役割ごとに分けた説明。空なら書かれていない。 -/
@@ -365,6 +371,11 @@ structure Project where
   targets : List TargetInfo := []
   /-- The outline of purposes; possibly none. -/
   goals : List Purpose := []
+  /-- The declaration of the schemas of the external input tables, if the project has one: a
+  premise of every requirement of a final table.
+
+  意味: 外部入力テーブルのスキーマの宣言。最終テーブルのどの要件にとっても前提である。 -/
+  schemas : List Digest := []
 
 /-- Every verification target of the project: those the author describes, then those
 requirements are filed under, each once. -/
@@ -629,8 +640,19 @@ structure Diff where
   targetInfos : Change TargetInfo := ⟨[], []⟩
   deriving DecidableEq, Repr
 
+/-- What a requirement rests on: its statements, its assumptions and, for a requirement of a
+final table, the declared schemas of the external input tables (that the input conforms to them,
+NULL excluded in REQUIRED columns, is a premise of every proof goal). Which input tables the
+pipeline of the final table reads is not known here, so every change of the declared schemas
+counts for every requirement of a final table.
+
+意味: 要件が拠って立つ宣言。比較で、影響を調べるときの起点になる。文、前提、そして最終テーブルの
+要件なら、宣言された入力スキーマ。 -/
+def GeneralItem.roots (g : GeneralItem) (p : Project) : List Digest :=
+  g.statements ++ g.premises ++ if g.target = "" then [] else p.schemas
+
 def generalImpact (limit : Nat) (old new : Project) (g : GeneralItem) : Impact :=
-  impact limit old new g.statements g.statements
+  impact limit old new (g.roots old) (g.roots new)
 
 /-- **Comparison of two given sets of requirements.**
 
@@ -668,6 +690,11 @@ inductive ItemChange where
   /-- Which statements it has, by content identity — one was added, removed or changed —
   or which statement states which guarantee. -/
   | statements
+  /-- The assumptions it is stated under, by content identity: one was added, removed or
+  changed. The range of inputs the requirement is guaranteed for may have changed.
+
+  意味: 前提が違う（加わった、外れた、内容が変わった）。保証される入力の範囲が変わった可能性がある。 -/
+  | premises
   /-- The structured description of the requirement. -/
   | description
   deriving DecidableEq, Repr
@@ -686,7 +713,8 @@ def itemChanges (o n : GeneralItem) : List ItemChange :=
       o.parts.map (fun p => (p.statements, p.propositions)) =
         n.parts.map (fun p => (p.statements, p.propositions))
     then [] else [.statements]) ++
-  (if o.description = n.description then [] else [.description])
+  (if o.description = n.description then [] else [.description]) ++
+  (if o.premises = n.premises then [] else [.premises])
 
 theorem parts_eq : ∀ (a b : List Part),
     a.map (fun p => (p.title, p.about, p.description)) =
@@ -710,7 +738,7 @@ theorem itemChanges_nil (o n : GeneralItem) (hk : o.key = n.key) (h : itemChange
     o = n := by
   simp only [itemChanges, List.append_eq_nil_iff, ite_eq_left_iff, reduceCtorEq, imp_false,
     Decidable.not_not] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h3'⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h3'⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
   have hp := parts_eq _ _ h6 h7.2
   simp only [GeneralItem.key, Prod.mk.injEq] at hk
   cases o; cases n
@@ -1351,10 +1379,11 @@ def linkChanges (old new : Project) : List (GeneralItem × List String × List S
       if a = b then none else some (g, a, b)
     | _ => none
 
-/-- 題名: 追加・変更・影響の可能性あり・影響未確認のどれにも挙がらない要件は、古い方にも同じ内容であり、その文の推移的な依存も同じである
+/-- 題名: 追加・変更・影響の可能性あり・影響未確認のどれにも挙がらない要件は、文も前提も入力スキーマの宣言も、それらの推移的な依存も、古い方と同じである
 
-**どの一覧にも挙がらない要件は、変わっておらず、同じものに依っている。** 題名や説明も、挙げている文も
-同じで、その文が直接または間接に依存するものも、両方の集合で同じである。
+**どの一覧にも挙がらない要件は、変わっておらず、同じものに依っている。** 題名や説明も、挙げている文も、
+置いている前提（共通の前提と命題だけの前提）も同じで、最終テーブルの要件なら、宣言された入力スキーマも
+同じである。それらが直接または間接に依存するものも、両方の集合で同じである。
 
 変数:
 * `limit` — 依存をたどる歩数の上限。例: 10000
@@ -1363,13 +1392,14 @@ def linkChanges (old new : Project) : List (GeneralItem × List String × List S
 * `g` — 新しい方の要件。例: `REQ-12`
 * `o` — 変更の組の、古い方の要件。例: `REQ-12` の以前の版
 * `ks` — その組の違いの種類。例: 「条件の文」
-* `r` — その要件の文から下の依存の全体（両方の集合に共通するもの）。例: 文、定義 `totalAmount` と、それぞれの依存先 -/
+* `r` — その要件の文・前提・入力スキーマから下の依存の全体（両方の集合に共通するもの）。例: 文、前提、定義 `totalAmount` と、それぞれの依存先 -/
 theorem general_unlisted_unaffected (limit : Nat) (old new : Project) (g : GeneralItem)
     (hg : g ∈ new.general) (hadd : g ∉ (requirementDelta old.general new.general).added)
     (hch : ∀ o ks, (o, g, ks) ∉ (requirementDelta old.general new.general).changed)
     (haff : g ∉ (diff limit old new).generalAffected)
     (hun : g ∉ (diff limit old new).generalUnconfirmed) :
-    g ∈ old.general ∧ ∃ r, Covers old.deps g.statements r ∧ Covers new.deps g.statements r := by
+    g ∈ old.general ∧ g.roots old = g.roots new ∧
+      ∃ r, Covers old.deps (g.roots old) r ∧ Covers new.deps (g.roots old) r := by
   have hold : g ∈ old.general := by
     rcases (requirementDelta_covers old.general new.general).1 g hg with h | h | ⟨o, _, _, h⟩
     · exact h
@@ -1382,7 +1412,7 @@ theorem general_unlisted_unaffected (limit : Nat) (old new : Project) (g : Gener
     · rfl
     · exact absurd h haff
     · exact absurd h hun
-  exact ⟨hold, (unaffected_same_dependencies _ _ _ _ _ hi).2⟩
+  exact ⟨hold, unaffected_same_dependencies _ _ _ _ _ hi⟩
 
 /-! ## The catalog -/
 
