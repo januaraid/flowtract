@@ -337,7 +337,20 @@ def readingJ (cx : Context) (kind : String) (e printed : Expr) (numParams : Nat)
   -- field's value in the application of the constructor
   let fieldName (n : Node) : Option Name :=
     let inValue := (n.parent.bind (ns.nodes[·]?)).any fun q => q.what == "to" || q.what == "is"
-    if inValue then do
+    if n.place.contains noPlace then do
+      -- a value written out as the form of a branch has no place of the proposition: the field of the
+      -- structure whose constructor stands in front of it
+      let mut k := n.parent
+      for _ in [0:ns.nodes.size] do
+        let q ← ns.nodes[← k]?
+        if q.what == "record" then break
+        k := q.parent
+      let at_ ← k
+      let c ← ns.nodes.find? fun x => x.parent == some at_ && x.what == "const"
+      let some (.ctorInfo ci) := env.find? (← cx.vocabulary.ofShown[c.text]?) | none
+      let info ← getStructureInfo? env ci.induct
+      info.getProjFn? (← cx.vocabulary.fieldOf? info n.text)
+    else if inValue then do
       let i ← n.place.back?
       let x ← termAt e n.place.pop
       let some (.ctorInfo ci) := env.find? (← x.getAppFn.constName?) | none
