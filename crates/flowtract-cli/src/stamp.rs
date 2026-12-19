@@ -296,7 +296,7 @@ impl Pin {
 }
 
 /// Which entry the file or directory at `path` is, links followed by the system.
-fn identity_at(path: &Path) -> std::io::Result<(u64, u128)> {
+pub(crate) fn identity_at(path: &Path) -> std::io::Result<(u64, u128)> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;

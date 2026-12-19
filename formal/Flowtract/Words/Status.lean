@@ -95,7 +95,7 @@ reading_noun vsTargetStates : "対象の証明状況" note "対象、保存し�
 reading_phrase vsTargetStatesTarget (t : TargetStates) : "{t}の対象テーブル名" := t.target
 reading_phrase vsTargetStatesCorrespondence (t : TargetStates) : "{t}の対応" := t.correspondence
 reading_phrase vsTargetStatesStates (t : TargetStates) : "{t}の状況" := t.states
-reading_phrase vsPresentKnown (ts : List TargetStates) : "{ts}のうち、保存した結果が現在の対象と対応する対象の要件の状況（対象と組にしたもの）" := presentKnown ts
+reading_phrase vsPresentKnown (ts : List TargetStates) : "{ts}のうち、保存した結果が現在の対象と一致する対象の要件の状況（対象と組にしたもの）" := presentKnown ts
 reading_phrase vsStateOf (known : List (String × RequirementState)) (r : Catalog.ItemRef) : "{known}にある{r}の要件の証明状況（無ければ値なし）" := stateOf known r
 
 /-! ## Classes of the premises in a saved result -/
