@@ -75,7 +75,6 @@ import Flowtract.Resolved.Rule
 import Flowtract.Resolved.Read
 import Flowtract.Translate.Model
 import Flowtract.Translate
-import Flowtract.Translate.Checked
 import Flowtract.Translate.Sound
 import Flowtract.Translate.Artifact
 import Flowtract.Reach
