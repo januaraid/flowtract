@@ -3659,10 +3659,10 @@ def requirements : List Entry := [
           trust := "行がどのテーブルのものかを、組み立て直した命題から決めること（formal/Generator/Reading/Columns.lean）。"
           limits := "最終テーブルの列の名前は、要件の文が明示したものである。コンパイルした SQL の列の名前と一致するかは、検証が確かめる。" },
         statements := [``Flowtract.Reading.posOf_nameAt, ``Flowtract.Reading.nameAt_inj, ``Flowtract.Reading.nameAt_declared, ``Flowtract.Reading.columnsFor_agree] },
-      { title := "技術的な定義として扱うのは、要件の文の対象テーブル名と列の型だけで、どちらも証明する内容に含まれない", description := {
+      { title := "技術的な定義として扱うのは、要件の文の対象テーブル名と列の一覧だけで、どちらも証明目標の内容を変えない", description := {
           scene := some {
             who := "業務の要件を確かめる担当者"
-            situation := "要件の読み下しに、守るべきことと、型などの技術的な定義が並んでいる"
+            situation := "要件の読み下しに、守るべきことと、列の一覧などの技術的な定義が並んでいる"
             wants := "守るべきことだけを先に読み、たたまれた部分に制約が隠れていないと信頼する" }
           summary := "区別の根拠は構造体の項目だけである。挙げていない項目は、すべて守るべきこととして扱う。" },
         statements := [``Flowtract.Reading.technical_fields, ``Flowtract.Reading.goal_without_identification] },
