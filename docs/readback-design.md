@@ -221,7 +221,7 @@ Lean の項′ ◀──組み立て（語彙の辞書を使う）── 構造 
 | 場所 | 項目 | 内容 |
 |---|---|---|
 | `reading/<n>.json` | `columns` | 名前で示した列。`[[名前, 表の名前, 位置], …]`。節の種類 `column` の参照は、この並びの番号 |
-| 〃 | `fields.rows` の 5 番目 | 項目の役割。`constraint`（守るべきこと）、`identification`（対象の名前）、`columnTypes`（列の一覧）、`scope`（前提が読む表）。根拠は構造体の項目だけで、挙げていない項目はすべて `constraint`（`Flowtract/Reading/Parts.lean`。定理 `technical_fields`、`goal_without_identification`）。たたんでよいのは `identification` と `columnTypes` だけ |
+| 〃 | `fields.rows` の 5 番目 | 項目の役割。`constraint`（守るべきこと）、`identification`（対象の名前）、`columnTypes`（列の一覧）、`scope`（前提が読む表）、`noAbsence`（前提が「無い」と述べる表の空の一覧）。6 番目は、一覧から読み取れた表の名前。根拠は構造体の項目と一覧の値だけで、挙げていない項目はすべて `constraint`（`Flowtract/Reading/Parts.lean`。定理 `technical_fields`、`goal_without_identification`）、`folded_fields`、`holds_without_absence`）。`identification` と `columnTypes` は 1 つの見出しにたたみ、`scope` と `noAbsence` は、読む表の名前を示す見出しにたたむ |
 | 〃 | `target` | 要件の文だけ。`{table, columns: [[名前, 型, 位置], …]か null, why?}`。`why` は、列を名前でなく位置で示す理由 |
 | `catalog.json` | `schemas` | プロジェクトが宣言する表。`[[表, [定数], [[列名, 型, モード, 行での位置か null], …]か null], …]`。宣言どうしが食い違えば、列は `null` |
 | 〃 | `premises` | 前提ごとの、読む表と列。`[[宣言, [[表, [[列名か null, 位置], …]か null], …]か null], …]`。形式モデルの項から求めた**広めの**見積もり（`formal/Generator/Premises.lean`。**信頼するプログラム**で、定理ではない。列に絞るのは決まった形だけで、`find?`、並べ替え、行全体の比較など、たどれない使い方は、その表のすべての列になる）。列の `null` は行の全体、空の並びは表の有無か行数だけ、一番外の `null` は決まらないこと |

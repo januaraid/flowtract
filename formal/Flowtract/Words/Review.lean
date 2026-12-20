@@ -164,6 +164,21 @@ reading_noun describeDescription : "構造化した説明" note "役割と中身
 reading_phrase sectionRole (s : Describe.Section) : "{s}の役割" := s.role
 reading_phrase conditionDeltaWords (o n : Catalog.GeneralItem) : "要件{o}（古い方）と{n}（新しい方）の条件の違い" := conditionDelta o n
 reading_phrase conditionsRearrangedWords (o n : Catalog.GeneralItem) : "要件{o}と{n}の条件の違いが並び替えだけであること（真偽値）" := conditionsRearranged o n
+reading_phrase substanceWords (o n : Catalog.GeneralItem) : "要件{o}（古い方）から{n}（新しい方）への、保証に関わる変更の種類" := substance o n
+reading_noun propositionInfoWord : "命題の記載" note "索引が 1 つの命題について書いていること。識別子、種類、文の名前、前提の名前。" := Catalog.PropositionInfo
+reading_phrase propositionCoreWords (p : Catalog.PropositionInfo) : "{p}の、前提を除いた部分（識別子・種類・文）" := p.core
+reading_noun substanceWord : "保証に関わる変更の分類" := Catalog.Substance
+reading_noun substanceUnformalized : "条件の形式命題が無くなったこと" := Catalog.Substance.unformalized
+reading_noun substanceConditionRemoved : "条件が無くなったこと" := Catalog.Substance.conditionRemoved
+reading_phrase reviewListWords (o n : List Catalog.GeneralItem) (d : Catalog.Diff) : "{o}（古い方）と{n}（新しい方）の両方にある要件の違いの一覧（参照する宣言についての判定は{d}による）"
+  note "違いのある要件ごとに 1 行。どの行も、見る目的で分けたまとまりを 1 つ持つ。" := reviewList o n d
+reading_noun reviewEntryWord : "違いの一覧の 1 行" note "要件の古い方と新しい方、入れるまとまり。" := Catalog.ReviewEntry
+reading_phrase reviewEntryOld (e : Catalog.ReviewEntry) : "{e}の古い方の要件" := e.old
+reading_phrase reviewEntryNew (e : Catalog.ReviewEntry) : "{e}の新しい方の要件" := e.new
+reading_phrase reviewEntryGroup (e : Catalog.ReviewEntry) : "{e}のまとまり" := e.group
+reading_noun reviewGroupWord : "違いのまとまり" note "保証に関わる変更、影響未確認、影響の可能性、表示の文だけの変更のどれか。" := Catalog.ReviewGroup
+reading_noun reviewGroupText : "表示の文だけの変更" := Catalog.ReviewGroup.text
+reading_noun reviewGroupGuarantee : "保証に関わる変更" := Catalog.ReviewGroup.guarantee
 reading_phrase itemChangesWords (o n : Catalog.GeneralItem) : "要件{o}（古い方）から{n}（新しい方）への違いの種類" := itemChanges o n
 reading_noun purposeChangeWord : "目的のツリーの項目の変化の分類" := Catalog.PurposeChange
 reading_phrase purposeChangesWords (o n : Catalog.Purpose) : "項目{o}（古い方）から{n}（新しい方）への違いの種類" := purposeChanges o n
@@ -733,5 +748,7 @@ reading_phrase posOfIs (ns : List String) (n : String) (i : Nat) : "{ns}で、{n
 reading_phrase nameAtIs (ns : List String) (i : Nat) (n : String) : "{ns}で、位置{i}は{n}という名前で示される" := Reading.nameAt? ns i = some n
 reading_phrase columnsForIs (ds : List Schema.Table) (t : String) (ns : List String) : "{ds}から、{t}の表の列名は{ns}と 1 つに決まる" := Reading.columnsFor? ds t = some ns
 reading_phrase partKindTechnical (f : String) : "{f}は、技術的な定義として扱われる項目である" := (Reading.partKind f).technical = true
+reading_phrase restrictToWords (db : Sql.Database) (ts : List String) : "{db}のうち、{ts}にあるテーブルだけを残した見え方" := restrictTo db ts
+reading_phrase rowKindFolded (f : String) (ns : Option (List String)) : "{f}は、値から読み取れたテーブル名の一覧が{ns}のとき、たたんで示す項目である" := (Reading.rowKind f ns).folded = true
 
 end Flowtract.Words
