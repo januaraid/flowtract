@@ -391,15 +391,6 @@ reading_phrase itemDeltaRemoved (d : Catalog.ItemDelta) : "{d}の削除された
 
 /-! ### What a requirement page shows of a specification (`Flowtract.Review`) -/
 
-reading_phrase successCoversWords (s : SpecIdentity) (p q : PropSpec) : "{s}で、成功の義務{q}が{p}を覆う"
-  note "q は p と同じ要件の成功の義務で、文が同じで、q に明示された前提はどれも p にも明示されている。" := Review.SuccessCovers s p q
-reading_phrase successCoveredWords (s : SpecIdentity) (p : PropSpec) : "{p}は{s}のどれかの成功の義務に覆われている"
-  note "覆われていれば、p の前提のもとで実行の成功まで保証の対象になる。" := Review.SuccessCovered s p
-reading_noun notGuaranteedWord : "保証の対象外の事柄" note "仕様そのものから分かる範囲で、保証の対象になっていないこと。書かれなかった要件は現れない。" := Review.NotGuaranteed
-reading_phrase notGuaranteedSuccess (k : String × ObligationKind) : "事後条件{k}の成功が保証されないこと"
-  note "その事後条件は、どの成功の義務にも覆われておらず、その前提のもとで実行が失敗する場合は排除されていない。" := Review.NotGuaranteed.successNotCovered k
-reading_phrase notGuaranteedWords (s : SpecIdentity) : "{s}について保証されないことの一覧"
-  note "成功の義務に覆われていない事後条件を、漏れなく、それだけを挙げる。" := Review.notGuaranteed s
 reading_noun refutationScopeWord : "反例の及ぶ範囲" := Review.RefutationScope
 reading_noun refutationScopeModel : "形式モデルの上での反例という範囲"
   note "モデルが許す結果のどれかが文に反するということで、実際の実行環境で起こるとは限らない。" := Review.RefutationScope.formalModel

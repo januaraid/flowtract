@@ -439,7 +439,9 @@ def System.identity (consts : List ConstInfo) (specDigest : Digest) (premises : 
     commonAssumptions := premises ++ s.commonAssumptions.map (refOf consts)
     unformalized := s.unformalized }
 
-/-- **Every proposition of the system is in the identification, with its identifier and
+/-- 題名: 検証が判定する仕様は、要件体系の命題を識別子と種類のまま順序どおりすべて持ち、正常実行の命題がそれに続き、形式化されていない条件の一覧は要件体系のものと同じである
+
+**Every proposition of the system is in the identification, with its identifier and
 kind, in order, followed by the proposition of normal execution (if the system has a
 proposition at all); and a condition is listed as not formalized exactly when it has no
 proposition.** Nothing is left out when the system is turned into the form the

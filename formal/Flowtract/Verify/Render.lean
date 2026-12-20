@@ -1078,6 +1078,23 @@ def reasonJson (o : Cli.Outcome) : Json :=
   | .checked n => .obj [("code", .str "checked"), ("problems", nat n)]
   | .delivered => .obj [("code", .str "delivered")]
 
+/-- 意味: 報告に書く、形式命題の無い条件 1 件。条件の名前、要件の識別子、条件の文。
+
+例: `R-03#2`、`R-03`、「返品は売上から除く」。 -/
+structure UnformalizedCondition where
+  label : String
+  requirement : String
+  text : String
+  deriving DecidableEq, Repr
+
+/-- The conditions without a formal proposition, as the text report and the JSON report
+list them.
+
+意味: 報告に並べる、形式命題の無い条件の一覧。要件体系の順。文の報告と JSON の報告は、この同じ一覧を書く。 -/
+def unformalizedConditions (s : Spec.System) : List UnformalizedCondition :=
+  s.requirements.flatMap fun q => q.conditions.zipIdx.filterMap fun (c, k) =>
+    if c.propositions.isEmpty then some ⟨Spec.conditionLabel q.id k, q.id, c.text⟩ else none
+
 /-- **The members of the report that hold its results**: the conditions of an established
 verification, the result of every proposition and of normal execution, the confirmed
 counterexamples, the conditions without a proposition, the assumptions by class, the
@@ -1095,12 +1112,9 @@ def resultMembers (i : Input) (r : Report) : List (String × Json) :=
       | some row => normalExecutionJson i row
       | none => .null),
    ("counterexamples", .arr ((confirmedCounterexamples i r).map fun x => confirmedJson i x.1 x.2)),
-   ("unformalizedConditions", .arr ((i.system.requirements.flatMap fun q =>
-      q.conditions.zipIdx.filterMap fun (c, k) =>
-        if c.propositions.isEmpty then
-          some (.obj [("condition", .str (Spec.conditionLabel q.id k)),
-            ("requirement", .str q.id), ("text", .str c.text)])
-        else none))),
+   ("unformalizedConditions", .arr ((unformalizedConditions i.system).map fun x =>
+      .obj [("condition", .str x.label), ("requirement", .str x.requirement),
+        ("text", .str x.text)])),
    ("assumptions", .obj
       [("needingOutsideConfirmation", .arr (((rowsOnce r).filter
           (·.use == .needsConfirmation)).map (assumptionJson i))),
@@ -1464,9 +1478,7 @@ def reportText (i : Input) (g : Origin) (o : Cli.Outcome) : String :=
         | some row => runLines i row
         | none => ["  (none: a requirement system without a proposition has nothing to verify)"]) ++
       ["", "Conditions written in words without a formal proposition (nothing is claimed for them):"] ++
-      bullet (i.system.requirements.flatMap fun q =>
-        q.conditions.zipIdx.filterMap fun (c, k) =>
-          if c.propositions.isEmpty then some (Spec.conditionLabel q.id k ++ ": " ++ c.text) else none) ++
+      bullet ((unformalizedConditions i.system).map fun x => x.label ++ ": " ++ x.text) ++
       ["", "Stated assumptions: " ++ statedKindsText,
        "  common (the whole requirement system): " ++ namesText i.system.commonAssumptions,
        "  individual: " ++ (if i.system.runAssumptions.isEmpty then "(none)" else
