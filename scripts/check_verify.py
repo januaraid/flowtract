@@ -460,7 +460,9 @@ class Runner:
         self.runs += 1
         LAST = [[operation, *[str(a) for a in args]], p.returncode, p.stdout, p.stderr, False]
         if record:
-            self.outputs.append(([str(a) for a in args], p.stdout + p.stderr))
+            # (a configuration of git that the caller named to the run: git says where it is, and the person needs that)
+            named = [v for v in [(env or {}).get("GIT_CONFIG_GLOBAL")] if v]
+            self.outputs.append(([str(a) for a in args] + named, p.stdout + p.stderr))
         return p.returncode, p.stdout, p.stderr
 
     def pipeline(self, framework, project, compiled=None):
@@ -1514,7 +1516,7 @@ def check_git_packages(r, made):
         end = verified(r, project, {**env, "GIT_TRACE": str(trace), **more})
         check(end[0] == expected and end[2] is (expected == 0) and end[3] == cause, f"{name}: the run ends with {expected} {cause or ''} (exit {end[0]}, cause {end[3]!r}: {text(end[4])[:300]})")
         check(files(user, (AREA,)) == before, f"{name}: no file of the repository of the user or of the package was changed")
-        started = [l.split("trace: ", 1)[1] for l in trace.read_text(encoding="utf-8", errors="replace").splitlines() if "trace: " in l and "resolved executable dir" not in l] if trace.exists() else []
+        started = [l.split("trace: ", 1)[1] for l in trace.read_text(encoding="utf-8", errors="replace").splitlines() if "trace: " in l and "trace: resolved executable " not in l] if trace.exists() else []
         check(bool(started) is asked and all(any(q in l for q in ("git rev-parse --show-toplevel --absolute-git-dir HEAD", *also)) for l in started), f"{name}: the only git started is {'the question where it works' if asked else 'none'} ({started[:3]})")
         if cause:
             check_end_document(end[4], end[0], f"{name} (json)")
@@ -1756,7 +1758,7 @@ def check_git_packages(r, made):
         after = files(user, (AREA,))
         changed = sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k) and not k.endswith(".trace.nobuild"))
         check(not changed, f"docs --results, {name}: no file of the repository of the user or of a package was changed ({changed[:5]})")
-        started = [l.split("trace: ", 1)[1] for l in trace.read_text(encoding="utf-8", errors="replace").splitlines() if "trace: " in l and "resolved executable dir" not in l] if trace.exists() else []
+        started = [l.split("trace: ", 1)[1] for l in trace.read_text(encoding="utf-8", errors="replace").splitlines() if "trace: " in l and "trace: resolved executable " not in l] if trace.exists() else []
         check(all("git rev-parse --show-toplevel --absolute-git-dir HEAD" in l for l in started) and bool(started) is expected, f"docs --results, {name}: the only git started is the question where it works ({started[:3]})")
         left = [f for f in set(os.listdir(tempfile.gettempdir())) - held if f.startswith("flowtract-packages-")]
         check(not left, f"docs --results, {name}: no temporary file is left ({left})")
