@@ -138,10 +138,9 @@ reading_phrase generalPageStatements (g : Catalog.GeneralPage) : "{g}の文の�
 reading_noun comparison : "要件の比較結果"
   note "2 つの要件の集合を比べて、要件は同じでも依存先に違いのあるもの、依存先を比べられないもの、検証対象の説明の増減を挙げたもの。" := Catalog.Diff
 reading_phrase diffWords (n : Nat) (o m : Catalog.Project) : "{o}（古い方）と{m}（新しい方）の比較結果（依存をたどる歩数の上限は{n}）" := diff n o m
-reading_phrase diffGeneralAffected (d : Catalog.Diff) : "{d}の依存先の変わった索引の要件"
-  note "要件そのものは同じ。" := d.generalAffected
-reading_phrase diffGeneralUnconfirmed (d : Catalog.Diff) : "{d}の依存比較の未確認な索引の要件"
-  note "要件そのものは同じ。" := d.generalUnconfirmed
+reading_phrase diffImpacts (d : Catalog.Diff) : "{d}の、影響があるか確かめられない要件の一覧"
+  note "両方の集合にある要件のうち、文・前提・依存に違いがあるか、確かめられないもの。ほかに何が変わっていても挙げる。" := d.impacts
+reading_phrase itemImpactOf (o n : Catalog.GeneralItem) (i : Catalog.Impact) : "要件{o}（古い方）と{n}（新しい方）の影響の判定が{i}であるという結果" := Catalog.ItemImpact.mk o n i
 reading_phrase changeAdded {α : Type} (c : Catalog.Change α) : "{c}の追加の一覧" := c.added
 reading_phrase changeRemoved {α : Type} (c : Catalog.Change α) : "{c}の古い方にだけある項目の一覧"
   note "変わった項目の古い姿も含む。" := c.removed
@@ -700,6 +699,7 @@ reading_phrase schemaCompared (ts : List Schema.TableChange) : "違いのある�
 reading_phrase schemaNotCompared (o n : Option String) : "比べていないという結果（古い方の理由：{o}、新しい方の理由：{n}）" := Schema.Comparison.notCompared o n
 reading_noun tableChangeWord : "テーブルの違い" := Schema.TableChange
 reading_phrase tableChangeTable (c : Schema.TableChange) : "{c}のテーブル名" := c.table
+reading_phrase schemaPremiseChanged (c : Schema.Comparison) : "{c}を前提の変更として知らせるか（真偽値）" := c.premiseChanged
 reading_phrase deltaByWords {α κ : Type} [DecidableEq α] [DecidableEq κ] (k : α → κ) (o n : List α) : "{o}（古い方）と{n}（新しい方）の、見出し{k}ごとの違い" := Schema.deltaBy k o n
 reading_noun itemChangePremises : "前提の違い" := Catalog.ItemChange.premises
 reading_noun itemChangeWord : "要件の変化の分類" := Catalog.ItemChange

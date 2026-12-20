@@ -3,18 +3,21 @@
 //!
 //! * `CLAIM` — a file in the output directory on which the writing run holds an exclusive lock of the operating
 //!   system. The lock ends with the process, so a claim without a lock is one a killed run left. It names the
-//!   directory of that run, the files of its catalog, and how far it was (`Left`).
+//!   directory of that run, the files of its catalog with the SHA-256 of each, and how far it was (`Left`).
 //! * the directory of the run (`STAGE` and the process id) — every new file is written there first, under its
 //!   name in the catalog. The claim names it before it is made.
 //!
 //! What the next run removes of a killed one: the files the claim lists, in that directory; and, if the killed run
-//! was moving them to their places, those of them that are at their places and no longer in that directory. Nothing
-//! else: a file a person has beside them, or in that directory, stays.
+//! was moving them to their places, those of them that are at their places with the content the claim states. Nothing
+//! else: a file a person has beside them, or in that directory, stays, and one a person put at such a place or
+//! changed there ends the next run.
 
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use flowtract_core::read::sha256_hex;
 
 use crate::{catalog_record, failed, record_of, stamp, stays, Outcome, MARKER};
 
@@ -32,18 +35,32 @@ const CLEARED: &str = "cleared\n";
 pub(crate) struct Left {
     /// The name of its directory.
     stage: Option<String>,
-    /// The files of its catalog, the record included.
-    files: Vec<String>,
+    /// The files of its catalog, the record included: name, SHA-256.
+    files: Vec<(String, String)>,
     /// It had begun to remove the earlier catalog and to place its own.
     placing: bool,
     /// The files it had moved to their places, if no record of a catalog is there.
     pub(crate) placed: Vec<String>,
+    /// What is at the place of one of its files and is not that file.
+    changed: Vec<String>,
 }
 
 impl Left {
     /// Whether the directory holds a catalog that was being placed and has no record.
     pub(crate) fn incomplete(&self, dir: &Path) -> bool {
         self.placing && fs::symlink_metadata(dir.join(MARKER)).is_err()
+    }
+
+    /// Refuses what a person put at the place of a file of the interrupted catalog, or changed there.
+    pub(crate) fn refuse_changed(&self, typed: &Path) -> Result<(), Outcome> {
+        match self.changed.first() {
+            None => Ok(()),
+            Some(rel) => Err(Outcome::Input(format!(
+                "a run that wrote a catalog into the output directory {} was interrupted, and what is at {} there now is not the file that run wrote: it was put there or changed since, so nothing was removed or written. What to do: move it away and run the command again, or name another output directory",
+                typed.display(),
+                rel
+            ))),
+        }
     }
 
     /// Whether `name`, in the output directory, is the claim or the directory of the run that left it.
@@ -81,20 +98,25 @@ fn read_claim(text: &str, dir: &Path) -> Option<Left> {
     let sections: Vec<&str> = text.strip_prefix(MARK)?.split(MARK).collect();
     let Some((head, after)) = sections.iter().rev().find_map(|s| s.split_once("\n\n")) else { return Some(Left::default()) };
     let (sum, list) = head.split_once('\n')?;
-    // the list has the form of the record of a catalog, with the name of the directory before it
+    // the list has the form of the record of a catalog: the name of the directory, then <SHA-256>/<name> per file
     let names = catalog_record(&record_of(&format!("{}\n", list)))?;
     let (stage, files) = names.split_first()?;
-    if sum != flowtract_core::read::sha256_hex(list.as_bytes()) || !stage.starts_with(STAGE) || stage.contains('/') {
+    if sum != sha256_hex(list.as_bytes()) || !stage.starts_with(STAGE) || stage.contains('/') {
         return None;
     }
-    let files: Vec<String> = files.to_vec();
+    let files: Vec<(String, String)> = files.iter().map(|f| f.split_once('/').map(|(sum, name)| (name.to_string(), sum.to_string()))).collect::<Option<_>>()?;
     let placing = after.lines().any(|l| l == PLACING.trim_end());
     let cleared = after.lines().last() == Some(CLEARED.trim_end());
-    let mut left = Left { stage: Some(stage.clone()), files, placing, placed: Vec::new() };
-    let own = dir.join(stage);
-    if left.incomplete(dir) && !cleared && real_directory(&own) {
-        let moved = |f: &&String| fs::symlink_metadata(own.join(f)).is_err() && stays(dir, f) && fs::symlink_metadata(dir.join(f)).is_ok_and(|m| m.is_file());
-        left.placed = left.files.iter().filter(moved).cloned().collect();
+    let mut left = Left { stage: Some(stage.clone()), files, placing, ..Left::default() };
+    if left.incomplete(dir) && !cleared {
+        for (name, sum) in &left.files {
+            let at = dir.join(name);
+            if fs::symlink_metadata(&at).is_err() {
+                continue;
+            }
+            let own = stays(dir, name) && fs::symlink_metadata(&at).is_ok_and(|m| m.is_file()) && fs::read(&at).is_ok_and(|content| sha256_hex(&content) == *sum);
+            if own { &mut left.placed } else { &mut left.changed }.push(name.clone());
+        }
     }
     Some(left)
 }
@@ -156,7 +178,7 @@ pub(crate) fn look(dir: &Path, typed: &Path) -> Result<Left, Outcome> {
 
 /// Removes the files `names` below `dir` and then the directories they were in, if those are empty. A file that is
 /// not there is no error.
-fn remove_files(dir: &Path, names: &[String]) -> std::io::Result<()> {
+fn remove_files(dir: &Path, names: &[&str]) -> std::io::Result<()> {
     for name in names.iter().filter(|n| stays(dir, n)) {
         step();
         match fs::remove_file(dir.join(name)) {
@@ -180,7 +202,7 @@ fn remove_stage(out: &Out, left: &Left) -> std::io::Result<()> {
     if !real_directory(&own) {
         return Ok(());
     }
-    remove_files(&own, &left.files)?;
+    remove_files(&own, &left.files.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>())?;
     if fs::remove_dir(&own).is_err() {
         eprintln!("NOTE: the directory {} is left in the output directory {}: it holds something Flowtract did not write", name, out.typed.display());
     }
@@ -232,7 +254,7 @@ pub(crate) fn write(out: &Out, files: &[(String, String)]) -> Result<usize, Outc
         return Err(Outcome::Failed(format!("output file {}: it was not made", out.typed.join(CLAIM).display())));
     };
     step();
-    let decided = if left == out.left { decide(out, files) } else { Err(Outcome::Input(format!("the output directory {} was changed by another run in the meantime: this run removed and wrote nothing", out.typed.display()))) };
+    let decided = if left == out.left { decide(out, files) } else { Err(Outcome::Input(format!("the output directory {} was changed in the meantime: this run removed and wrote nothing. What to do: run the command again", out.typed.display()))) };
     if let Err(e) = decided {
         // what a killed run left stays known to the next one
         if !was_there {
@@ -240,12 +262,18 @@ pub(crate) fn write(out: &Out, files: &[(String, String)]) -> Result<usize, Outc
         }
         return Err(e);
     }
+    if was_there && left.stage.is_none() {
+        // an empty claim is made anew, not written into: the file may have another name elsewhere
+        fs::remove_file(&at).map_err(|e| Outcome::Failed(format!("output file {}: {}", out.typed.join(CLAIM).display(), e)))?;
+        drop(claim);
+        claim = take(&out.dir, &out.typed, true)?.map(|(file, _)| file).ok_or_else(|| Outcome::Failed(format!("output file {}: it was not made", out.typed.join(CLAIM).display())))?;
+    }
     let unfinished = left.incomplete(&out.dir);
     let io = |what: &str, e: std::io::Error| Outcome::Failed(format!("output directory {}: {}: {}", out.typed.display(), what, e));
     // what a killed run left
     let clear = |claim: &mut fs::File| -> std::io::Result<()> {
         if !left.placed.is_empty() {
-            remove_files(&out.dir, &left.placed)?;
+            remove_files(&out.dir, &left.placed.iter().map(String::as_str).collect::<Vec<_>>())?;
         }
         if left.placing {
             claim.write_all(CLEARED.as_bytes())?;
@@ -263,15 +291,15 @@ pub(crate) fn write(out: &Out, files: &[(String, String)]) -> Result<usize, Outc
     let all: Vec<(&str, &str)> = files.iter().map(|(rel, content)| (rel.as_str(), content.as_str())).chain([(MARKER, record.as_str())]).collect();
     let stage = format!("{}{}", STAGE, std::process::id());
     let own = out.dir.join(&stage);
-    let mine = Left { stage: Some(stage.clone()), files: all.iter().map(|(rel, _)| rel.to_string()).collect(), ..Left::default() };
+    let mine = Left { stage: Some(stage.clone()), files: all.iter().map(|(rel, content)| (rel.to_string(), sha256_hex(content.as_bytes()))).collect(), ..Left::default() };
     let staged = (|| {
         if fs::symlink_metadata(&own).is_ok() {
             return Err(Outcome::Input(format!("the output directory {} has something named {}, which this run did not make: no catalog was written. What to do: move it away, or name another output directory", out.typed.display(), stage)));
         }
-        let list = std::iter::once(stage.as_str()).chain(all.iter().map(|(rel, _)| *rel)).collect::<Vec<_>>().join("\n");
+        let list = std::iter::once(stage.clone()).chain(mine.files.iter().map(|(rel, sum)| format!("{}/{}", sum, rel))).collect::<Vec<_>>().join("\n");
         // (a directory that had a catalog a killed run did not finish stays known as one)
         let known = if unfinished { format!("{}{}", PLACING, CLEARED) } else { String::new() };
-        claim.write_all(format!("{}{}\n{}\n\n{}", MARK, flowtract_core::read::sha256_hex(list.as_bytes()), list, known).as_bytes()).map_err(|e| io(CLAIM, e))?;
+        claim.write_all(format!("{}{}\n{}\n\n{}", MARK, sha256_hex(list.as_bytes()), list, known).as_bytes()).map_err(|e| io(CLAIM, e))?;
         step();
         fs::create_dir(&own).map_err(|e| io(&stage, e))?;
         let written = (|| {
@@ -424,6 +452,55 @@ mod tests {
             }
         }
         assert!(ended > 100, "{}", ended);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A run ended while it exchanged the files; a person replaced, or put, a file at the place of one of them: the
+    /// next run refuses and keeps it, also when the directory of the killed run was removed by hand; after the file
+    /// is moved away the run delivers. An empty claim with another name elsewhere is not written into.
+    #[test]
+    fn a_file_changed_after_a_kill_is_kept() {
+        let dir = fresh("changed");
+        let two = files(&["a", "d/b", "e/f/c"], "two");
+        let mut met = 0;
+        for stop in 0..60 {
+            for by_hand in [false, true] {
+                let _ = fs::remove_dir_all(&dir);
+                run(&dir, &files(&["a", "d/b"], "one"), false).unwrap();
+                STOP.set(stop);
+                let end = std::panic::catch_unwind(|| run(&dir, &two, true));
+                STOP.set(usize::MAX);
+                if end.is_ok() || dir.join(MARKER).exists() {
+                    continue;
+                }
+                met += 1;
+                if by_hand {
+                    for e in fs::read_dir(&dir).unwrap().map(|e| e.unwrap()).filter(|e| e.file_name().to_string_lossy().starts_with(STAGE)) {
+                        fs::remove_dir_all(e.path()).unwrap();
+                    }
+                }
+                fs::write(dir.join("a"), "a person's").unwrap();
+                let was = state(&dir);
+                for overwrite in [false, true] {
+                    match run(&dir, &two, overwrite) {
+                        Err(Outcome::Input(said)) => assert!(said.contains("is not the file that run wrote") && said.contains(" a "), "{}", said),
+                        other => panic!("stop {}: {:?}", stop, other),
+                    }
+                    assert_eq!(state(&dir), was);
+                }
+                fs::remove_file(dir.join("a")).unwrap();
+                run(&dir, &two, false).unwrap();
+                assert!(two.iter().all(|(name, content)| fs::read_to_string(dir.join(name)).unwrap() == *content) && state(&dir).len() == 4);
+            }
+        }
+        assert!(met > 4, "{}", met);
+        let elsewhere = dir.join("elsewhere");
+        fs::write(&elsewhere, "").unwrap();
+        fs::hard_link(&elsewhere, dir.join(CLAIM)).unwrap();
+        STOP.set(5);
+        assert!(std::panic::catch_unwind(|| run(&dir, &two, true)).is_err());
+        STOP.set(usize::MAX);
+        assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "");
         fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -584,10 +584,10 @@ def ofDistribution (m : String) : Bool :=
 
 /-- The content of declarations read for the identity of a leaf: the identity of each alone and
 the names it refers to. -/
-abbrev Contents := Std.HashMap Name (String × List Name)
+abbrev Contents := Std.HashMap Name (Option String × List Name)
 
 /-- Reads the content of the declarations `work` reaches outside the Lean distribution. What
-cannot be read is identified by its hash in Lean. No problem is reported: nothing of it is shown. -/
+cannot be read has no identity; no problem is reported here (`belowDigest`). -/
 partial def gatherContents (t : Target) (work : List Name) (acc : Contents) : ConvM Contents := do
   match work with
   | [] => return acc
@@ -602,11 +602,12 @@ partial def gatherContents (t : Target) (work : List Name) (acc : Contents) : Co
         | some d =>
           let names := (← get).names
           let next := d.entry.refs.eraseDups.filterMap fun r => names[r]?
-          gatherContents t (next ++ rest) (acc.insert n (d.digest, next))
-        | none => gatherContents t rest (acc.insert n (s!"unread {ci.type.hash}", []))
+          gatherContents t (next ++ rest) (acc.insert n (some d.digest, next))
+        | none => gatherContents t rest (acc.insert n (none, []))
 
-/-- The identity of what is below `n`: the sorted names and identities of everything it reaches. -/
-partial def belowDigest (cs : Contents) (n : Name) : String := Id.run do
+/-- The identity of what is below `n`: the sorted names and identities of everything it reaches;
+the name of a declaration that could not be read, if there is one. -/
+partial def belowDigest (cs : Contents) (n : Name) : Except Name String := do
   let mut seen : NameSet := {}
   let mut queue := #[n]
   let mut lines : Array String := #[]
@@ -616,6 +617,7 @@ partial def belowDigest (cs : Contents) (n : Name) : String := Id.run do
     if seen.contains m then continue
     seen := seen.insert m
     if let some (d, refs) := cs[m]? then
+      let some d := d | throw m
       lines := lines.push (m.toString ++ " " ++ d)
       queue := queue ++ refs.toArray
   return Sha256.hex ("\n".intercalate (lines.qsort (· < ·)).toList).toUTF8
@@ -707,9 +709,15 @@ def extract (env : Environment) (req : Request) :
       fun _ => if r == goal.toString then some goal else none | continue
     let some ci := env.find? n | continue
     let module := ((moduleOf env n).getD .anonymous).toString
-    let below ← if ofDistribution module then pure "" else do
+    let mut below := ""
+    if !ofDistribution module then
       contents ← gatherContents target [n] contents
-      pure (" " ++ belowDigest contents n)
+      match belowDigest contents n with
+      | .ok d => below := " " ++ d
+      | .error m =>
+        -- without an identity it is not listed: what refers to it is "not confirmed", never unchanged
+        problem "below-unread" r s!"the declaration {m}, which it depends on, could not be read"
+        continue
     if let some d ← readDecl { target with origin := target.origin ++ below } ci true then decls := decls.push d
   let modules := (mods.qsort fun a b => a.toString < b.toString).toList.map
     (readModule target)
