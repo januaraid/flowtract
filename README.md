@@ -40,7 +40,8 @@ Lean 4 for requirements and proofs and Rust for the command line.
 > counterexamples, premises and saved results. The implementer's work on it ended at
 > `0a9373e` and is summarised under [Current status](#current-status). On 2026-12-19 the
 > owner, after reviewing the screens, decided on the open items and ordered phase E5-C3
-> (under way; its state is under [Current status](#current-status)): a re-evaluation of every condition against its propositions, normal
+> (under way; its state is under [Current status](#current-status)): a re-evaluation of
+> every condition against its propositions, normal
 > execution as a requirement Flowtract adds to every specification, a simpler overview
 > page, and the remaining questions of the distribution. These are decisions on policy;
 > **nothing that was written in E5-C2 or E5-C3 is approved as to its validity**.
@@ -2021,7 +2022,8 @@ no revision labels; `flowtract-dev catalog` is the same operation with an explic
 translate --translator <flowtract-translate> --generator <flowtract-model>
 [--analyzer-bundle <dir>] ...` names them (and may name a bundle on disk instead of the
 embedded one); `flowtract verify`, `check` and `instruct` expect `flowtract-verify` and
-`flowtract-model` beside the executable and an installed Lean toolchain, and `flowtract-dev verify --verifier <flowtract-verify> --generator
+`flowtract-model` beside the executable and an installed Lean toolchain, and
+`flowtract-dev verify --verifier <flowtract-verify> --generator
 <flowtract-model> [--analyzer-bundle <dir>] ...` names them. `docs` and `translate` start the generator on
 the project's compiled Lean modules without a sandbox (see
 [Trust boundary](#trust-boundary-of-running-flowtract)).
