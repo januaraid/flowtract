@@ -459,6 +459,10 @@ reading_phrase effectWriteArea (p n : String) : "プロジェクト{p}のビル�
 reading_phrase effectClearArea (p : String) : "プロジェクト{p}のビルド領域のビルドのディレクトリを作り直すこと" := Effects.Effect.clearArea p
 reading_phrase effectFillArea (p : String) (ps : List String) : "プロジェクト{p}とローカルパスのパッケージ{ps}のソースの写しを、そのプロジェクトのビルド領域の、この実行のディレクトリに置くこと"
   note "プロジェクトと、ローカルパスで挙げたパッケージのファイル（.lake、.flowtract、.git を除く）。リンクはたどらない。" := Effects.Effect.fillArea p ps
+reading_phrase effectLookAtPackages (p : String) (ps : List String) : "プロジェクト{p}のマニフェストがリビジョンを固定して挙げるパッケージ{ps}を調べること"
+  note "在ること、それ自身のリポジトリであること、どのコミットに在るかを、ファイルを読んで確かめる。書き込みはしない。" := Effects.Effect.lookAtPackages p ps
+reading_phrase looksAtPackagesWords (o : Cli.Operation) : "{o}がリビジョンを固定したパッケージを調べる操作であること"
+  note "Lean のビルドツールの起動の前に、git に問える操作。" := Effects.looksAtPackages o = true
 reading_phrase effectReadOutput (d n : String) : "出力先{d}に既にあるファイル{n}を読むこと" := Effects.Effect.readOutput d n
 reading_phrase effectRemoveRecorded (d n : String) : "出力先{d}にある、以前のカタログのファイル{n}を削除すること" := Effects.Effect.removeRecorded d n
 reading_noun effectClassRemoval : "以前のカタログのファイルの削除という分類" := Effects.EffectClass.outputRemoval
