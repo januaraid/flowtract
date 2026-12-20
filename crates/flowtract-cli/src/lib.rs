@@ -498,6 +498,10 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
     cmd.arg("--lib").arg(&p.lib).arg("--src").arg(&p.src).arg("--out").arg("-");
     if let Some(b) = &baseline {
         cmd.arg("--baseline-lib").arg(&b.lib).arg("--baseline-src").arg(&b.src);
+        // as the baseline itself names them: a project that names none any more has not "the same" schemas
+        if let Some(c) = &b.manifest.schemas {
+            cmd.arg("--baseline-input-schemas").arg(c);
+        }
     }
     let mut packages = baseline_places.map(|b| b.package_libs).unwrap_or_default();
     for lib in &packages {

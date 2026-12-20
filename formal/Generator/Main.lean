@@ -432,7 +432,8 @@ structure Compared where
   old : Extraction
   /-- The concise notation of declarations of the old set. -/
   printed : Std.HashMap String String
-  /-- The constants the catalog was asked to read (index, targets, goals, project). -/
+  /-- The constants the catalog was asked to read (index, targets, goals, project) and, where the
+  input schemas were compared, the ones that declare them. -/
   shown : List String := []
   /-- The assumptions of the requirements with the tables they declare (`assumptionTables`). -/
   tables : List (String × Option (List String)) := []
@@ -493,7 +494,7 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
     (t[n]?).any fun c => !(c.external && ofDistribution c.module)
   -- one that is only referred to newly, or no more, says nothing beyond the declaration that does so
   let marksNew := dc.changed.map (·, "changed") ++ (dc.added.filter (own newT)).map (·, "added")
-  let marksOld := (dc.removed.filter (own oldT)).map (·, "removed")
+  let marksOld := dc.changed.map (·, "changed") ++ (dc.removed.filter (own oldT)).map (·, "removed")
   let namesOf (names : Std.HashMap String String) (ds : List Digest) : List String :=
     ds.map fun s => names[s]?.getD s
   -- what a requirement reaches from its statements and from its premises (`GeneralItem.roots`); a
@@ -507,17 +508,19 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
   let premiseNames : Std.HashSet String := Std.HashSet.ofList
     (x.index.flatMap (·.premises) ++ old.index.flatMap (·.premises))
   -- what was found below a requirement, besides its own statements and premises, which are named as
-  -- changes of the requirement; nothing more is listed where only these differ
-  let impactJ (p : ItemImpact) : Option String :=
-    let roots := namesOf newN p.new.roots ++ namesOf oldN p.old.roots
-    let found := (causes newT newN p.new marksNew ++ causes oldT oldN p.old marksOld).filter
-      fun c => !roots.contains c.name
-    if p.impact == .possiblyAffected && p.old.roots != p.new.roots && found.isEmpty then none
-    else some (obj [("key", keyJ p.new), ("impact", q (if p.impact == .unconfirmed then "unconfirmed" else "affected")),
+  -- changes of the requirement; which requirements are listed is the specification's (`Diff.impacts`)
+  let impactJ (p : ItemImpact) : String :=
+    let below (t : Std.HashMap String Decl) (names : Std.HashMap String String) (g : GeneralItem)
+        (marks : List (String × String)) : List Cause :=
+      let roots := namesOf names g.roots
+      (causes t names g marks).filter fun c => !roots.contains c.name
+    let now := below newT newN p.new marksNew
+    let found := now ++ (below oldT oldN p.old marksOld).filter fun c => !now.any (·.name == c.name)
+    obj [("key", keyJ p.new), ("impact", q (if p.impact == .unconfirmed then "unconfirmed" else "affected")),
       -- why not confirmed: its statements and assumptions that could not be read; none: the
       -- dependencies of something below it are not available
       ("missing", strs (p.old.missing ++ p.new.missing).eraseDups),
-      ("causes", arr ((found.filter fun c => own newT c.name || own oldT c.name).map causeJ))])
+      ("causes", arr ((found.filter fun c => own newT c.name || own oldT c.name).map causeJ))]
   -- the remarks without those that repeat the assumptions, which are told per proposition
   let remarks (g : GeneralItem) : List (String × List String) :=
     g.notes.filter fun m => m.1 != Describe.Check.commonAssumptionsNote && m.1 != Describe.Check.assumptionsNote
@@ -554,7 +557,7 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
           ("statement", opt q ((n.propositions.find? fun p => p.id == m.proposition && p.kind == m.kind).map (·.statement))), ("added", strs m.added), ("removed", strs m.removed)])),
         ("conditions", conditionsJ oldN newN (conditionDelta o n)),
         ("conditionsRearranged", bool (conditionsRearranged o n))])),
-    ("impacts", arr (d.impacts.filterMap impactJ)),
+    ("impacts", arr (d.impacts.map impactJ)),
     ("premiseDeclarations", strs ((dc.changed ++ dc.added ++ dc.removed).filter premiseNames.contains)),
     ("schemas", opt (schemasJ cmp.tables) disp.schemas),
     ("goals", goalsJ (goalDelta old.goals x.goals)),
@@ -733,6 +736,8 @@ structure Args where
   /-- The same constant, for the catalog: a premise of the requirements of every final table
   (`--input-schemas`). -/
   inputSchemas : Option Name := none
+  /-- The constant the baseline itself names for them (`--baseline-input-schemas`). -/
+  baselineInputSchemas : Option Name := none
   paths : List String := []
   /-- The same for the baseline (`--baseline-path`). -/
   baselinePaths : List String := []
@@ -761,6 +766,7 @@ def parseArgs : List String → Args → Except String Args
   | "--baseline-lib" :: v :: r, a => parseArgs r { a with baselineLib := some v }
   | "--baseline-src" :: v :: r, a => parseArgs r { a with baselineSrc := some v }
   | "--input-schemas" :: v :: r, a => parseArgs r { a with inputSchemas := some v.toName }
+  | "--baseline-input-schemas" :: v :: r, a => parseArgs r { a with baselineInputSchemas := some v.toName }
   | "--schemas" :: v :: r, a => parseArgs r { a with schemas := some v.toName }
   | "--path" :: v :: r, a => parseArgs r { a with paths := a.paths ++ [v] }
   | "--baseline-path" :: v :: r, a => parseArgs r { a with baselinePaths := a.baselinePaths ++ [v] }
@@ -919,7 +925,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
       -- an exception here (e.g. an unreadable source file) is reported as input, see above
       let extracted ← try
           runExtract env { roots := a.roots, indexes := a.indexes, targets := has a.targets,
-                           goals := has a.goals, project := has a.project, schemas := declaredSchemas env a.inputSchemas,
+                           goals := has a.goals, project := has a.project, schemas := declaredSchemas env a.baselineInputSchemas,
                            systemsOf := Structured.systemsOf env, srcRoot := bs, libRoot := bl }
         catch e => IO.eprintln s!"baseline: {e}"; return 3
       match extracted with
@@ -969,7 +975,10 @@ unsafe def run (argv : List String) : IO UInt32 := do
       let p ← printAll (graft core benv) (written bx bnames want.contains)
       -- also declarations the old set has that changed in wording or content, without notation
       let p := want.fold (fun m k => if m.contains k then m else m.insert k "null") p
-      pure (some ({ old := bx, printed := p, shown := shown.map toString, tables := ← assumptionTables env x } : Compared))
+      let schemas := match d.schemas with
+        | some (.compared _) => a.inputSchemas.toList ++ a.baselineInputSchemas.toList
+        | _ => []
+      pure (some ({ old := bx, printed := p, shown := (shown ++ schemas).map toString, tables := ← assumptionTables env x } : Compared))
     | none => pure none
   let t4 ← IO.monoMsNow
   try
