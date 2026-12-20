@@ -19,24 +19,6 @@ reading_phrase requirementConditions (r : Requirement) : "{r}の条件の一覧"
 reading_phrase conditionStatements (c : Condition) : "{c}に挙げた形式命題の一覧" := c.statements
 reading_phrase conditionDescription (c : Condition) : "{c}の説明" := c.description
 
-/-! ## The quality check of the readings -/
-
-reading_noun qualityInput : "品質検査の入力" := Quality.Input
-reading_noun qualityPlace : "掲載場所" note "命題が挙がっている、要件とその条件。" := Quality.Place
-reading_noun qualityDecl : "検査する宣言" := Quality.Decl
-reading_noun qualityFacts : "読み下しの記録" note "宣言 1 つの読み下しについて、カタログを作るプログラムが見つけたこと。" := Quality.ReadingFacts
-reading_noun qualityFinding : "品質検査の指摘" := Quality.Finding
-reading_phrase inputPlaces (x : Quality.Input) : "{x}にある掲載場所の一覧" := x.places
-reading_phrase inputDecls (x : Quality.Input) : "{x}にある宣言の一覧" := x.decls
-reading_phrase declName (d : Quality.Decl) : "{d}の名前" := d.name
-reading_phrase placeDeclaration (p : Quality.Place) : "{p}に挙げた命題の名前" := p.declaration
-reading_phrase declReading (d : Quality.Decl) : "{d}の読み下しの記録" := d.reading
-reading_phrase factsBare (r : Quality.ReadingFacts) : "{r}にある、内部の名前のまま残った語の一覧" := r.bare
-reading_phrase qualityFindings (x : Quality.Input) : "{x}についての指摘の一覧" := Quality.findings x
-reading_phrase findingPlace (f : Quality.Finding) : "{f}が指す掲載場所" := f.place
-reading_phrase findingIssue (f : Quality.Finding) : "{f}の内容" := f.issue
-reading_phrase issueBareName (n : String) : "内部の名前{n}が残っているという指摘" := Quality.Issue.bareName n
-
 /-! ## Variables -/
 
 reading_names open_conditions_say_how_to_check : "r" => "対象の原則", "c" => "対象の条件", "k" => "記載事項"
