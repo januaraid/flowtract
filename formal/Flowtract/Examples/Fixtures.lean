@@ -34,7 +34,7 @@ def env₀ : Env := ⟨Registry.core, ⟨0, "UTC", "", fun _ => none⟩⟩
 
 def lib₀ : ReqLib where
   req st :=
-    if st = "d1" then some ⟨"mart.sales", [.int64], fun _ _ => True⟩ else none
+    if st = "d1" then some ⟨"mart.sales", [⟨"amount", .int64⟩], fun _ _ => True⟩ else none
   assume a :=
     if a = ("A1", "a1") then some { tables := ["raw.orders"], pred := Conforms cat₀ }
     else if a = ("A2", "a2") then some { tables := [], pred := fun _ => True }
@@ -103,7 +103,7 @@ theorem c₀_sound : CheckersSound E₀ c₀ where
     obtain ⟨⟨_, hst⟩, hpost⟩ := hk
     simp only [postOk, Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at hpost
     obtain ⟨⟨hkind, htgt⟩, ns, hns⟩ := hpost
-    have hreq : lib₀.req g.statement = some ⟨"mart.sales", [.int64], fun _ _ => True⟩ := by
+    have hreq : lib₀.req g.statement = some ⟨"mart.sales", [⟨"amount", .int64⟩], fun _ _ => True⟩ := by
       simp [lib₀, hst]
     unfold Goal.denote
     rw [hkind]

@@ -26,7 +26,7 @@ open Flowtract Flowtract.Sql
 例: 注文に `[1, 10, 500, FALSE]` があれば、行 `[1, 10, 500]` は満たす。 -/
 def rowsFromOrders : ReqDef :=
   { target := "flowtract-fixture.mart.valid_orders"
-    columns := [.int64, .int64, .int64]
+    columns := [⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩]
     post := fun db t => ∀ r ∈ t, ∃ rows, db "flowtract-fixture.raw.orders" = some rows ∧
       ∃ s ∈ rows, ∃ a b c, s[0]? = some a ∧ s[1]? = some b ∧ s[2]? = some c ∧ r = [a, b, c] }
 

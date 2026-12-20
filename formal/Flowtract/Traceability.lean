@@ -3647,7 +3647,7 @@ def requirements : List Entry := [
             wants := "列の名前で読み、それが命題の述べている列そのものであると信頼する" }
           summary := "示す名前は、行のその位置の値が属する、宣言された列の名前である。同じテーブルの宣言が食い違うとき、同じ名前の列が 2 つあるとき、命題からテーブルが 1 つに決まらないときは、位置のまま示す。"
           trust := "行がどのテーブルのものかを、組み立て直した命題から決めること（formal/Generator/Reading/Columns.lean）。"
-          limits := "最終テーブルの列は、名前でなく、位置で示す。" },
+          limits := "最終テーブルの列の名前は、要件の文が明示したものである。コンパイルした SQL の列の名前と一致するかは、検証が確かめる。" },
         statements := [``Flowtract.Reading.posOf_nameAt, ``Flowtract.Reading.nameAt_inj, ``Flowtract.Reading.nameAt_declared, ``Flowtract.Reading.columnsFor_agree] },
       { title := "技術的な定義として扱うのは、要件の文の対象テーブル名と列の型だけで、どちらも証明する内容に含まれない", description := {
           scene := some {

@@ -56,6 +56,13 @@ every qualifying order, once per order row.
 例: 注文が `[1, 10, 500, FALSE]`、`[2, 10, 500, TRUE]` なら、`[1, 10, 500]` の 1 行。 -/
 def expectedRows (orders : Table) : Table := (orders.filter qualifies).map outputOf
 
+/-- The columns of the final table, with their names and types, in order. Every statement about the
+table states them, and the verification compares them with the output of the SQL.
+
+意味: 最終テーブルの列の名前と型。注文番号、顧客番号、金額の順。 -/
+def validOrdersColumns : List OutputColumn :=
+  [⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩]
+
 /-- 題名: 最終テーブルのどの行も、`amount_cents` 列の値（金額）が NULL でない正の数である
 
 **Every amount in the final table is a number greater than zero.**
@@ -65,7 +72,7 @@ def expectedRows (orders : Table) : Table := (orders.filter qualifies).map outpu
 例: 行 `[1, 10, 500]` は満たす。`[1, 10, 0]` や `[1, 10, NULL]` があれば満たさない。 -/
 def amountsPositive : ReqDef :=
   { target := "flowtract-fixture.mart.valid_orders"
-    columns := [.int64, .int64, .int64]
+    columns := validOrdersColumns
     post := fun _ output =>
       ∀ row ∈ output, ∃ amount : Int, row[2]? = some (Value.int amount) ∧ 0 < amount }
 
@@ -83,7 +90,7 @@ the output row of a qualifying order.
 1 行なら満たす。`[2, 10, 500]` を含むか、`[1, 10, 500]` が 2 行あれば満たさない。 -/
 def onlyQualifyingOrders : ReqDef :=
   { target := "flowtract-fixture.mart.valid_orders"
-    columns := [.int64, .int64, .int64]
+    columns := validOrdersColumns
     post := fun db output =>
       ∃ orders, db ordersTable = some orders ∧
         ∀ row : Row, output.count row ≤ (expectedRows orders).count row }
@@ -102,7 +109,7 @@ qualifying order.
 `[1, 10, 500]` と `[7, 11, 500]` を含めば満たす。 -/
 def allQualifyingOrders : ReqDef :=
   { target := "flowtract-fixture.mart.valid_orders"
-    columns := [.int64, .int64, .int64]
+    columns := validOrdersColumns
     post := fun db output =>
       ∃ orders, db ordersTable = some orders ∧
         ∀ row : Row, (expectedRows orders).count row ≤ output.count row }

@@ -63,6 +63,13 @@ def vOr (r : Row) (p : Prop) : Prop := p ∨ ∃ n : Int, r[0]? = some (Value.in
 def vAnd (r : Row) (p : Prop) : Prop := (∃ n : Int, r[0]? = some (Value.int n) ∧ 0 < n) ∧ p
 def vAndIn (r : Row) (p : Prop) : Prop := ∃ n : Int, r[0]? = some (Value.int n) ∧ 0 < n ∧ p
 
+-- the names a requirement statement states for its final table; two columns of one type exchanged;
+-- two statements about one table that disagree: no name is used
+def out1 : ReqDef := { target := "t.out1", columns := [⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩], post := fun _ t => ∀ r ∈ t, r[0]? ≠ some none }
+def out2 : ReqDef := { target := "t.out2", columns := [⟨"customer_id", .int64⟩, ⟨"order_id", .int64⟩], post := fun _ t => ∀ r ∈ t, r[0]? ≠ some none }
+def out3 : ReqDef := { target := "t.out3", columns := [⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩], post := fun _ t => ∀ r ∈ t, r[0]? ≠ some none }
+def out3other : ReqDef := { target := "t.out3", columns := [⟨"customer_id", .int64⟩, ⟨"order_id", .int64⟩], post := fun _ t => ∀ r ∈ t, r[0]? ≠ some none }
+
 -- premises about tables, for `Generator.Premises`
 def premKey : AssumptionDef := { tables := ["t.a"], pred := fun db => ∃ t, db "t.a" = some t ∧ (t.map fun r => (r[0]?, r[1]?)).Nodup }
 def premRef : AssumptionDef := { tables := ["t.a", "t.b"], pred := fun db => ∃ t u, db "t.a" = some t ∧ db "t.b" = some u ∧

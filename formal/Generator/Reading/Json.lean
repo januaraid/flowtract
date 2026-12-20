@@ -272,17 +272,17 @@ def premisesJ (env : Environment) (v : Vocabulary) (names : List (String × Name
     out := out ++ [jarr [jq s, tables.getD "null"]]
   return jarr out
 
-/-- Of a requirement statement: the target table and, per position, the type it states; the
-statement names no column, so the place of the name is empty. -/
+/-- Of a requirement statement: the target table and, per position, the name and the type of the
+column it states. -/
 def targetJ (n : Name) : MetaM (Option String) := do
   if !((← getEnv).find? n).any (·.type.isConstOf ``Flowtract.ReqDef) then return none
   let c : Expr := .const n []
   let some t ← textOf (← whnf (mkApp (.const ``Flowtract.ReqDef.target []) c)) | return none
-  let some ts ← typesOf (mkApp (.const ``Flowtract.ReqDef.columns []) c) | return none
+  let some ts ← outputColumnsOf (mkApp (.const ``Flowtract.ReqDef.columns []) c) | return none
   let type (c : Name) : String :=
     if c == ``Flowtract.Sql.SqlType.int64 then "INT64" else if c == ``Flowtract.Sql.SqlType.bool then "BOOL" else c.toString
-  return some (jobj [("table", jq t), ("columns", jarr (ts.toList.zipIdx.map fun (c, i) =>
-    jarr ["null", jq (type c), toString i]))])
+  return some (jobj [("table", jq t), ("columns", jarr (ts.toList.zipIdx.map fun ((n, c), i) =>
+    jarr [jq n, jq (type c), toString i]))])
 
 /-- The reading of one declaration as data. `kind`: `statement`, `definition` or `fields`;
 `e`: the proposition that was read; `printed`: what Lean prints beside it. -/

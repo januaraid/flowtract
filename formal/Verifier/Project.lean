@@ -63,7 +63,7 @@ open Generator.Schemas (peel ctorApp text list signature number)
 /-- The types whose shape the reading relies on. -/
 def shapeTypes : List Name :=
   [``ObligationKind, ``Spec.Proposition, ``Spec.Condition, ``Spec.Requirement, ``Spec.System,
-    ``Spec.Evidence, ``ReqDef, ``AssumptionDef, ``Sql.SqlType, ``Sql.Datum, ``Outcome,
+    ``Spec.Evidence, ``ReqDef, ``OutputColumn, ``AssumptionDef, ``Sql.SqlType, ``Sql.Datum, ``Outcome,
     ``Verify.Counterexample, ``Verify.Cause, ``Sql.ErrorPart, ``Sql.SqlError, ``Sql.FnRef]
 
 /-- Per type its constructors in order, each with its signature (`Generator.Schemas.signature`). -/
@@ -312,6 +312,29 @@ def sqlType (e : Expr) : Option Sql.SqlType :=
   | some (``Sql.SqlType.int64, #[]) => some .int64
   | _ => none
 
+/-- A term with the definitions it is named by replaced by their values: a list of columns that
+several statements share is a constant of the project. Only definitions are unfolded, nothing is
+evaluated. -/
+partial def named (env : Environment) (e : Expr) (fuel : Nat := 16) : Expr :=
+  match peel e, fuel with
+  | .const n _, fuel + 1 =>
+    match env.find? n with
+    | some (.defnInfo d) => named env d.value fuel
+    | _ => peel e
+  | e, _ => e
+
+/-- The columns a statement states, each by its name and type. -/
+def outputColumns (env : Environment) (e : Expr) : Option (List OutputColumn) :=
+  match list "" (named env e) with
+  | .ok xs => xs.mapM fun x =>
+    match ctorApp (named env x) with
+    | some (``OutputColumn.mk, #[n, t]) =>
+      match (text "" (named env n)).toOption, sqlType t with
+      | some n, some t => some ⟨n, t⟩
+      | _, _ => none
+    | _ => none
+  | .error _ => none
+
 def texts (e : Expr) : Option (List String) :=
   match list "" e with
   | .ok xs => xs.mapM fun x => (text "" x).toOption
@@ -327,10 +350,7 @@ def shapeOfConst (env : Environment) (n : Name) : Option Spec.ConstShape := do
   let value := ci.value?.bind fun v => ctorApp v
   match head, value with
   | some ``ReqDef, some (``ReqDef.mk, #[tg, cols, _]) =>
-    let columns := match list "" cols with
-      | .ok xs => xs.mapM sqlType
-      | .error _ => none
-    match (text "" tg).toOption, columns with
+    match (text "" tg).toOption, outputColumns env cols with
     | some target, some columns => pure (.statement target columns)
     | _, _ => pure .other
   | some ``AssumptionDef, some (``AssumptionDef.mk, #[ts, ab, _]) =>
