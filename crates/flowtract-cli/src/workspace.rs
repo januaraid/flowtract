@@ -230,27 +230,46 @@ const NOT_HANDED_ON: [&str; 7] = ["LEAN_PATH", "LEAN_SRC_PATH", "LEAN_GITHASH", 
 /// compares the sources, the settings and the imports with the build record (`.trace`) of every module the ones
 /// named import, in the project and in the packages it names by a local path, and ends with an error at the
 /// first that is not up to date (it may then leave a file `.trace.nobuild` beside that record; nothing else
-/// is written). Before it is asked, every package at a fixed revision must lie in the packages directory at
-/// the revision the manifest names, so that lake has nothing to fetch and nothing to check out; and the `lake`
+/// is written in the project). Before it is asked, every package at a fixed revision must lie in the packages directory
+/// at the revision the manifest names (`packages::faults`), and lake is told that they are there, by a list that
+/// replaces the entries of the manifest and of `.lake/package-overrides.json` (`packages::entries`; a temporary file
+/// outside the project, removed afterwards): so lake runs no `git`, as in the copy the other commands build. The `lake`
 /// started is the one in the toolchain of this program (`toolchain::own_lake`), never the launcher of elan, so
 /// that no toolchain is fetched. `Ok(None)`: up to date. `Ok(Some(why))`: not, or not known. A file a module
 /// reads while it is compiled is not among what lake compares: it is asked only when no source can read one
 /// (`Flowtract.Verify.Saved.asksLake`).
 pub(crate) fn up_to_date(dir: &Path, modules: &[String], bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<Option<String>, Outcome> {
     let remedy = "run `lake build` for the modules flowtract.toml names under [verify] and generate the catalog again";
-    if let Some(why) = packages_differ(dir) {
-        return Ok(Some(format!("{}; {}", why, remedy)));
+    let unknown = |why: String| Ok(Some(format!("whether the compiled modules are those of the present sources could not be asked: {}", why)));
+    let read = |file: &str| fs::read_to_string(dir.join(file)).map_err(|e| e.to_string()).and_then(|t| value::parse(&t));
+    let Ok(manifest) = read("lake-manifest.json") else { return unknown("lake-manifest.json of the project cannot be read".into()) };
+    let overrides = ".lake/package-overrides.json";
+    let also = match dir.join(overrides).exists().then(|| read(overrides)) {
+        None => Vec::new(),
+        Some(Ok(v)) => v.get("packages").map(Value::arr).unwrap_or(&[]).to_vec(),
+        Some(Err(_)) => return unknown(format!("{} of the project cannot be read", overrides)),
+    };
+    let (written, fetched) = (manifest.get("packagesDir").and_then(Value::str).unwrap_or(".lake/packages"), packages_dir(dir, &manifest));
+    let pinned: Vec<packages::Pinned> = manifest.get("packages").map(Value::arr).unwrap_or(&[]).iter().filter(|p| p.get("type").and_then(Value::str) == Some("git")).map(|p| {
+        let name = packages::name_of(p);
+        packages::Pinned { dir: fetched.join(&name), name, rev: p.get("rev").and_then(Value::str).unwrap_or("").to_string() }
+    }).collect();
+    if let Some((_, why)) = packages::faults(&pinned) {
+        return unknown(format!("packages that lake-manifest.json names at a fixed revision cannot be used. {}; then generate the catalog again", why));
     }
     let mut cmd = match crate::toolchain::own_lake(dir) {
         Ok(cmd) => cmd,
-        Err(why) => return Ok(Some(format!("whether the compiled modules are those of the present sources could not be asked: {}", why))),
+        Err(why) => return unknown(why.to_string()),
     };
-    cmd.current_dir(dir).args(["build", "--no-build"]).args(modules);
+    let told = match Temporary::new(&packages::entries(&manifest, &also, written).text()) {
+        Ok(told) => told,
+        Err(e) => return unknown(format!("the list of the packages for lake could not be written into the directory for temporary files ({})", e)),
+    };
+    cmd.current_dir(dir).arg("--packages").arg(&told.0).args(["build", "--no-build"]).args(modules);
     for name in NOT_HANDED_ON.iter().chain(&["LAKE_PKG_URL_MAP"]) {
         cmd.env_remove(name);
     }
-    let manifest = fs::read_to_string(dir.join("lake-manifest.json")).ok().and_then(|t| value::parse(&t).ok());
-    packages::own_only(&mut cmd, manifest.map(|m| packages_dir(dir, &m)).as_deref());
+    packages::own_only(&mut cmd, Some(&fetched));
     match bounded::run(cmd, Vec::new(), Some(bounds)) {
         Err(e) => Ok(Some(format!("the Lean build tool lake could not be started to say whether the compiled modules are those of the present sources ({})", e.kind()))),
         Ok(Ended::Stopped(by)) => Err(stopped(by)),
@@ -259,26 +278,25 @@ pub(crate) fn up_to_date(dir: &Path, modules: &[String], bounds: &Bounds, stoppe
     }
 }
 
-/// Why lake would have to fetch, check out or change a package before it could answer, if it would (`packages`). The
-/// project is asked about with its own manifest, so lake runs `git` in the packages; nothing but reading is left to it.
-fn packages_differ(dir: &Path) -> Option<String> {
-    let manifest = fs::read_to_string(dir.join("lake-manifest.json")).ok().and_then(|t| value::parse(&t).ok());
-    let Some(manifest) = manifest else { return Some("lake-manifest.json of the project cannot be read".into()) };
-    let fetched = packages_dir(dir, &manifest);
-    for p in manifest.get("packages").map(Value::arr).unwrap_or(&[]) {
-        let text = |k: &str| p.get(k).and_then(Value::str).unwrap_or("");
-        if text("type") != "git" {
-            continue;
-        }
-        let (name, at) = (packages::name_of(p), fetched.join(packages::name_of(p)));
-        if let Some((why, remedy)) = packages::fault(&at, text("rev")) {
-            return Some(format!("the package {}, which lake-manifest.json names at a fixed revision, cannot be used: {}; what to do about it: {}", name, why, remedy));
-        }
-        if !packages::has_remote(&at, text("url")) {
-            return Some(format!("the repository of the package {} is not written to come from the address lake-manifest.json names, and lake would change that", name));
-        }
+/// A new file in the directory of the system for temporary files, removed when this value goes.
+struct Temporary(PathBuf);
+
+impl Temporary {
+    fn new(text: &str) -> std::io::Result<Temporary> {
+        let moment = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let at = std::env::temp_dir().join(format!("flowtract-packages-{:x}-{:x}.json", std::process::id(), moment));
+        // only as a new file: nothing that is there, and no link, is written to
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&at)?;
+        let held = Temporary(at);
+        std::io::Write::write_all(&mut file, text.as_bytes())?;
+        Ok(held)
     }
-    None
+}
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
 }
 
 /// The packages directory of the project `dir` with the manifest `manifest` (resolved, if it is there).
@@ -301,7 +319,7 @@ fn packages_dir(dir: &Path, manifest: &Value) -> PathBuf {
 /// the caller set them: `PATH` and what selects the toolchain (`ELAN_*`, `LEAN_SYSROOT`, `LEAN`, `LAKE`,
 /// `LAKE_HOME`, `LEAN_CC`, `LEAN_AR`; the verifier compares the Lean distribution that results with its
 /// own), `LAKE_CONFIG`, and everything lake does not read. What keeps lake and `git` to the packages as
-/// they are — nothing fetched, checked out or downloaded — is set by `packages::own_only` (`packages`: the packages
+/// they are is set by `packages::own_only` (`packages`: the packages
 /// directory of the project).
 fn lake(dir: &Path, args: &[String], run: &Run, cache: &Path, packages: Option<&Path>) -> Result<(std::process::ExitStatus, String, String, bool), Outcome> {
     let mut cmd = Command::new("lake");

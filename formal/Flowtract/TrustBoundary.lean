@@ -1051,14 +1051,15 @@ formal model. What it rests on and does not establish:
     lock holds between runs of Flowtract only. Not covered by the copy: a file outside
     the project directory and outside the copied packages that a lakefile names as a
     source or that a source reads by a path that leaves its package; the file
-    `.lake/package-overrides.json` of the project, which the copy does not have, so that
-    the packages are those of the manifest.
+    `.lake/package-overrides.json` of the project, in whose place the copy has one that Flowtract
+    writes from the manifest, so that the packages are those of the manifest.
   - **The compiled modules of the packages at a fixed revision and of the formal
     package are taken as found** — the packages the manifest names with a revision of a
     repository (Mathlib among them; before `lake` is started the shell reads from the files of
     its repository that it is one of its own at the revision of the manifest, and asks `git`,
-    where it can be started, whether that is the repository it works on there; `lake`
-    fetches none; local changes of the checkout are not looked for) and the formal package of Flowtract: they are
+    where it can be started, whether that is the repository it works on there; `lake` is told
+    where they are and fetches none, but downloads the compiled release of a package whose own
+    lakefile asks for it, when it is not there yet; local changes of the checkout are not looked for) and the formal package of Flowtract: they are
     the files `lake` resolves for the project, are built by `lake` in their own
     directories when it finds them out of date and otherwise not at all. The bytes of the
     modules of a package at a fixed revision are compared with nothing. The modules of the
