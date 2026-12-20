@@ -3076,17 +3076,34 @@ def requirements : List Entry := [
         "製品の実装の対応状況は記録されておらず、関数レジストリから作る表では、「製品が対応済み」と表示される項目は 1 つも無い。製品の変換は、解析器が答える関数とシグネチャを関数レジストリの項目に対応づけて扱うが、対応表はそれを記録しない。",
         "対応表が載せるのは、関数とシグネチャだけである。構文、ノードの種類、実行設定の対応状況は、表になっていない（依存閉包のノードごとの対応状況は REQ-31）。"]] },
     guarantees := [
-      { title := "対応表は、登録されたすべての関数の、すべてのシグネチャの項目を載せる", statements := [``Flowtract.Sql.Registry.supportTable_complete] },
+      { title := "対応表は、登録されたすべての関数の、すべてのシグネチャの項目を載せる", description := {
+                                                         scene := some {
+                                                           who := "使いたい関数を調べるデータ開発者"
+                                                           situation := "同じ関数でも、引数の型によって対応が違うかもしれない"
+                                                           wants := "対応表に無い組合せは登録されていないと判断する" } },
+                                                       statements := [``Flowtract.Sql.Registry.supportTable_complete] },
       { title := "検証報告の対応表は、関数レジストリの対応表そのものである",
         description := {
           summary := "シグネチャごとに 1 件、関数ごとに 1 行である。製品の実装を示す項目は 1 つも無く、関数が完全対応と表示されるのは、完全性のレビューの記録がある場合だけである。"
+          scene := some {
+            who := "検証の報告に載せる内容を設計する保守担当者"
+            situation := "関数の対応表は形式仕様の中にあるだけで、製品の報告にはまだ載っていない"
+            wants := "載せるときに、検証に使ったものと違う対応表が示されない作りになっていることを確かめる" }
           technical := "報告の 2 つの表がレジストリの表であることを mkReport_support が述べる。"
           notes := "実装を示す項目が無いことと、完全対応の表示の条件は、この要件のほかの条件が扱う。"
           state := "この条件は、まだ満たしていない。対応表は、報告を決める定義にはあるが、製品が出す報告（文、JSON）には載っていない。" },
         statements := [``Flowtract.mkReport_support] },
-      { title := "関数を完全対応と表示するのは、シグネチャの一覧が完全であると宣言され、その宣言がレビューされ、すべてのシグネチャに完全な意味論がある場合、ちょうどその場合である", description := { summary := "レビュー済みと表示するのは、完全であるという宣言と、レビューの記録の両方がある場合、ちょうどその場合である。" },
+      { title := "関数を完全対応と表示するのは、シグネチャの一覧が完全であると宣言され、その宣言がレビューされ、すべてのシグネチャに完全な意味論がある場合、ちょうどその場合である", description := { summary := "レビュー済みと表示するのは、完全であるという宣言と、レビューの記録の両方がある場合、ちょうどその場合である。"
+                                                                                                                      scene := some {
+                                                                                                                        who := "ある関数を、広く使う予定のデータ開発者"
+                                                                                                                        situation := "対応表の「完全対応」という言葉が、どこまでを指すのかを知りたい"
+                                                                                                                        wants := "そう示された関数なら、手元で試していない引数の型でも、一部だけの対応ではないと受け取る" } },
         statements := [``Flowtract.Sql.FnSpec.level_full_iff, ``Flowtract.Sql.FnSpec.completeness_reviewed_iff] },
-      { title := "実装が形式的に証明されていないものは、製品が対応済みとは表示しない", description := { summary := "対応済みと示してよいかの判定は、実装の確かめ方が形式的な証明でない記録（テストやレビューだけで確かめたもの）では「示さない」になる。関数レジストリから作る表は、実装を記録しないので、対応済みと示してよい項目を持たない。", limits := "命題が述べるのは、記録と表についての判定の定義の性質である。製品のどの画面や報告がこの判定だけを通して表示するかは、命題では述べない。" },
+      { title := "実装が形式的に証明されていないものは、製品が対応済みとは表示しない", description := { summary := "対応済みと示してよいかの判定は、実装の確かめ方が形式的な証明でない記録（テストやレビューだけで確かめたもの）では「示さない」になる。関数レジストリから作る表は、実装を記録しないので、対応済みと示してよい項目を持たない。",
+                                                                       scene := some {
+                                                                         who := "Flowtract の対応範囲を、ほかの人に説明する人"
+                                                                         situation := "ある関数は、いくつかの例で試して、正しい結果になっている"
+                                                                         wants := "例で試しただけのものを、証明された対応として伝えてしまわない" }, limits := "命題が述べるのは、記録と表についての判定の定義の性質である。製品のどの画面や報告がこの判定だけを通して表示するかは、命題では述べない。" },
         statements := [``Flowtract.Sql.SupportRecord.not_shown_without_proof, ``Flowtract.Sql.Registry.supportTable_not_implemented] }],
     theorems := [``Flowtract.Sql.SigSpec.support_full, ``Flowtract.Sql.FnSpec.incomplete_not_full, ``Flowtract.Sql.FnSpec.unreviewed_not_full, ``Flowtract.Sql.Registry.functionTable_full, ``Flowtract.Sql.Registry.functionTable_not_implemented, ``Flowtract.Examples.ReportExample.established_support] },
   { id := "REQ-43",
