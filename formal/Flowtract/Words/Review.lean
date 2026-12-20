@@ -62,6 +62,7 @@ reading_phrase shownConditionPropositions (p : Catalog.Part) : "{p}の表示す�
 reading_noun indexRequirement : "索引記載の要件"
   note "抽出器が Lean の索引から取り出した要件 1 つ。文は Lean の名前で持つ。" := Catalog.IndexItem
 reading_phrase indexRequirementId (i : Catalog.IndexItem) : "{i}に書かれた要件の識別子" := i.id
+reading_phrase indexRequirementTitle (i : Catalog.IndexItem) : "{i}に書かれた要件の題名" := i.title
 reading_phrase indexRequirementAttributes (i : Catalog.IndexItem) : "{i}に書かれた属性の一覧" := i.attributes
 reading_noun addedByFlowtractWords : "Flowtract が加えたという属性" note "作成者が書いたのではない要件（正常実行）に付く。" := Catalog.addedByFlowtract
 reading_phrase indexRequirementParts (i : Catalog.IndexItem) : "{i}に書かれた条件の一覧" := i.parts

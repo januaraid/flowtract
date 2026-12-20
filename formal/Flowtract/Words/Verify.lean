@@ -234,6 +234,7 @@ reading_noun vvSavedComparisonMissing : "識別を比べられないという比
 reading_phrase vvSavedCorrespondence (saved : Verify.Saved.Identities) (current : Verify.Saved.Identities) :
     "保存した識別：{saved}と現在の識別：{current}の対応の判定"
   note "1 つでも違う識別があれば再検証が必要、違うものは無いが比べられない識別があれば一致を確認できない、すべて両方にあり等しいときだけ一致する。検証の結果とは別の情報である。" := Verify.Saved.correspondence saved current
+reading_noun vvSavedCorrespondenceType : "照合の判定" note "一致する、再検証が必要、一致を確認できない、のどれか。" := Verify.Saved.Correspondence
 reading_noun vvSavedCorresponds : "一致するという判定"
   note "比べる識別が、すべて両方にあり、すべて等しい。検証をし直したことは意味しない。" := Verify.Saved.Correspondence.corresponds
 reading_noun vvSavedNeedsReverification : "再検証が必要という判定"
