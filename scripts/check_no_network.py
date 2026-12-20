@@ -65,11 +65,15 @@ LIBRARIES = ("ws2_32.dll", "wsock32.dll", "winhttp.dll", "wininet.dll", "dnsapi.
 
 
 def found(files, pattern, comment):
-    """(number of files read, the lines that match outside a comment that fills the line)."""
+    """(number of files read, the lines that match outside a comment that fills the line, or a block of them)."""
     n, hits = 0, []
     for f in files:
         n += 1
+        inside = False  # a block comment of Lean that begins a line, up to its first end
         for k, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if f.suffix == ".lean" and (inside or line.lstrip().startswith("/-")):
+                _, end, line = line.partition("-/")
+                inside = not end
             if pattern.search(line) and not line.lstrip().startswith(comment):
                 hits.append(f"{f.relative_to(REPO).as_posix()}:{k}: {line.strip()[:120]}")
     return n, hits
