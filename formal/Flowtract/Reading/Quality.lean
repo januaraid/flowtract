@@ -152,6 +152,9 @@ inductive Issue where
   | notRead (why : String)
   /-- A condition without a usage scene. -/
   | noScene
+  /-- A requirement names a proposition of which the check was given nothing: neither its title
+  nor its reading can be looked at. -/
+  | notFound
   deriving DecidableEq, Repr
 
 inductive Class where
@@ -191,13 +194,13 @@ def classify (kept : List (String × String)) : Issue → Class × String
     | none => (.missing, "")
   | .unnamedVariable v => if mathLike v then (.kept, "math-variable") else (.missing, "")
   | .noTitle | .noScene => (.missing, "")
-  | .readbackFailed _ | .fallback .. | .unresolved _ | .notRead _ => (.failure, "")
+  | .readbackFailed _ | .fallback .. | .unresolved _ | .notRead _ | .notFound => (.failure, "")
   | .noSuchVariable _ | .vocabulary _ | .unusedPhrase | .nounNotUsable .. => (.metadata, "")
   | .carriedName .. => (.confirm, "")
 
 /-- The issues of one declaration, in a fixed order: title, the reading, the names given. A
 missing title counts for a declaration a requirement names as a proposition, whatever its
-kind: in Flowtract's own specification that is a theorem, in the project of a user a
+kind and wherever it is declared (in the project or in a package it requires): in Flowtract's own specification that is a theorem, in the project of a user a
 definition. For a definition that only occurs in a reading a title is optional
 (`findings` leaves that issue out). -/
 def issuesOf (d : Decl) : List Issue :=
@@ -237,17 +240,18 @@ def scope (x : Input) : List String :=
 def sceneFindings (x : Input) : List Finding :=
   (x.conditions.filter (!·.scene)).map fun c => finding x.kept "" (some c.place) .noScene
 
-/-- **The findings.** The conditions without a usage scene; per place, the issues of the declaration it names; then, for every
+/-- **The findings.** The conditions without a usage scene; per place, the issues of the
+declaration it names, or that nothing is known of it; then, for every
 declaration a reading in the scope names without words that is not itself at a place, its
 issues with no place; then the problems of the vocabulary.
 
-意味: 検査の結果。利用シーンの無い条件。次に、場所ごとに、その宣言の問題。次に、場所の宣言の読み下しに言葉無しで出る定義の問題。
+意味: 検査の結果。利用シーンの無い条件。次に、場所ごとに、その宣言の問題（宣言が検査の入力に無ければ、そのこと）。次に、場所の宣言の読み下しに言葉無しで出る定義の問題。
 最後に語彙の問題。 -/
 def findings (x : Input) : List Finding :=
   let at_ := x.places.flatMap fun p =>
     match x.decls.find? (·.name == p.declaration) with
     | some d => (issuesOf d).map (finding x.kept d.name (some p))
-    | none => []
+    | none => [finding x.kept p.declaration (some p) .notFound]
   let direct := (x.places.map (·.declaration)).eraseDups
   let related := ((scope x).filter (!direct.contains ·)).flatMap fun n =>
     match x.decls.find? (·.name == n) with
@@ -388,6 +392,24 @@ theorem noTitle_listed (x : Input) (p : Place) (d : Decl) (hp : p ∈ x.places)
   simp only [hd, List.mem_map]
   exact ⟨.noTitle, by simp [issuesOf, ht], rfl⟩
 
+/-- 題名: 要件が挙げる形式命題のうち、宣言が検査の入力に無いものは、その場所とともに検査の結果に挙がる
+
+**No named proposition is passed over in silence**: if nothing is known of the declaration a
+place names, that is a finding at the place. With `noTitle_listed` and `issue_listed`, every
+proposition a requirement names is looked at or listed as not found.
+
+変数:
+* `x` — 検査の入力
+* `p` — レビューで宣言に出会う場所 -/
+theorem notFound_listed (x : Input) (p : Place) (hp : p ∈ x.places)
+    (hd : x.decls.find? (·.name == p.declaration) = none) :
+    ∃ f ∈ findings x, f.declaration = p.declaration ∧ f.place = some p ∧
+      f.issue = .notFound ∧ f.cls = .failure := by
+  refine ⟨finding x.kept p.declaration (some p) .notFound, ?_, rfl, rfl, rfl, rfl⟩
+  simp only [findings, List.mem_append, List.mem_flatMap]
+  refine Or.inr (Or.inl (Or.inl (Or.inl ⟨p, hp, ?_⟩)))
+  simp [hd]
+
 /-- 題名: 言葉の無い定義の名前が読み下しに残っていれば、その場所とともに検査の結果に挙がる
 
 **A name without words in a reading at a place is listed there**, as `missing` unless an
@@ -450,7 +472,9 @@ theorem noScene_listed (x : Input) (p : Place) :
         · simp only [List.mem_map] at hm
           obtain ⟨i, hi', he⟩ := hm
           exact other _ _ i hi' he
-        · simp at hm
+        · simp only [List.mem_singleton] at hm
+          subst hm
+          simp [finding] at hi
       · split at hm
         · simp only [List.mem_map, List.mem_filter] at hm
           obtain ⟨i, hi', he⟩ := hm
@@ -508,10 +532,11 @@ def Issue.key : Issue → String
   | .nounNotUsable .. => "noun-not-usable"
   | .notRead _ => "not-read"
   | .noScene => "no-scene"
+  | .notFound => "not-found"
 
 /-- What the issue is about: a name, a place, a message. -/
 def Issue.subject : Issue → String
-  | .noTitle | .unusedPhrase | .noScene => ""
+  | .noTitle | .unusedPhrase | .noScene | .notFound => ""
   | .bareName n | .unnamedVariable n | .unresolved n | .noSuchVariable n => n
   | .readbackFailed w | .vocabulary w | .notRead w => w
   | .fallback p o w => p ++ " " ++ o ++ " — " ++ w
@@ -537,6 +562,7 @@ def Issue.label : Issue → String
   | .nounNotUsable .. => "型の名詞が変数の名前に使えず（論理の語・助詞を含む）、Lean の名前のままの変数"
   | .notRead _ => "読み下しを作らなかった宣言（Lean の原文で表示）"
   | .noScene => "利用シーンが書かれていない条件"
+  | .notFound => "見つからず、題名も読み下しも調べられない形式命題"
 
 def Class.label : Class → String
   | .missing => "未整備" | .kept => "意図的に原語のまま" | .failure => "原文へのフォールバック"

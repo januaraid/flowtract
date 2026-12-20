@@ -124,7 +124,7 @@ use flowtract_core::read::sha256_hex;
 use flowtract_core::value::{self, Value};
 
 use crate::bounded::{self, Bounds, Ended, Gate, Stopped};
-use crate::output::{project_places, write_files, Inputs, Judge};
+use crate::output::{named_places, project_places, write_files, Inputs, Judge};
 use crate::read::{exchange, options_of};
 use crate::workspace::{self, Refusal, Workspace};
 use crate::{shown, toolchain, Outcome};
@@ -169,25 +169,6 @@ pub(crate) struct Run {
     pub(crate) on_memory: (i32, String, String),
     /// A build failed, and a program of it had reached the memory limit.
     pub(crate) on_build_memory: (i32, String, String),
-    /// The exit codes of a failed build without an identified limit.
-    pub(crate) build: BuildCodes,
-}
-
-/// `Flowtract.Cli.buildCodes`, as the Lean program states them: 3 (unusable input) or 5 (a failure).
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct BuildCodes {
-    /// The build failed on its own.
-    pub(crate) failed: i32,
-    /// The build tool did not end by itself.
-    pub(crate) no_status: i32,
-}
-
-pub(crate) fn build_codes(proceed: &Value) -> Option<BuildCodes> {
-    let code = |key: &str| match proceed.get("build")?.get(key)? {
-        Value::Num(n) => n.parse().ok().filter(|c| matches!(c, 3 | 5)),
-        _ => None,
-    };
-    Some(BuildCodes { failed: code("failed")?, no_status: code("noStatus")? })
 }
 
 impl Run {
@@ -260,7 +241,7 @@ fn command_line(options: &[(String, String)], tools: &Tools, started: Instant) -
         final_step(stated)
     };
     let deadline = started.checked_add(Duration::from_secs(seconds)).ok_or_else(|| protocol("a time limit that cannot be applied"))?;
-    Ok(Run { bounds: Bounds { deadline, memory: megabytes.saturating_mul(1 << 20) }, on_time: end("time")?, on_memory: end("memory")?, on_build_memory: end("buildMemory")?, build: build_codes(&checked).ok_or_else(|| protocol("no exit codes of a failed build"))? })
+    Ok(Run { bounds: Bounds { deadline, memory: megabytes.saturating_mul(1 << 20) }, on_time: end("time")?, on_memory: end("memory")?, on_build_memory: end("buildMemory")? })
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
@@ -664,7 +645,7 @@ fn translate_inner(options: &[(String, String)], tools: &Tools, run: &Run, gate:
     const NOTHING: &str = "nothing was translated";
     let mut inputs = Inputs {
         project: located(&project_dir),
-        read: options.iter().filter(|(k, _)| matches!(k.as_str(), "compiled" | "compiled-incremental" | "compiled-full-refresh")).filter_map(|(_, v)| located(Path::new(v))).collect(),
+        read: named_places(options),
         sources: located(&project_dir).into_iter().collect(),
     };
 
