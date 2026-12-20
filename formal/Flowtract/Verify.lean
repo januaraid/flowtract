@@ -539,6 +539,16 @@ theorem runGoal_single (m : Model) (q : Query)
 /-! ## What the goals are called in a reading -/
 
 reading_noun modelWords : "形式モデル" note "コンパイル済み SQL から作ったモデル。対象のテーブルまたは論理ビューの名前、外部入力テーブルの宣言、依存閉包の各ノード（テーブルか論理ビューか、形式モデルでのクエリ）を含む。" := Model
+/-- Display only: stands for the formal model of the pipeline a catalog page is about. A catalog is made
+from the specification, without the compiled artifacts the model is generated from, so the goal of
+normal execution of a requirement system is read with this constant in the place of the model. No
+definition, goal or proof uses it; its value is a placeholder that is never shown and says nothing about
+any pipeline.
+
+意味: カタログの 1 つの要件体系が扱うパイプラインの形式モデル。表示のためだけの定数で、どの証明目標にも現れない。 -/
+def pipelineModel : Model := ⟨"", [], []⟩
+
+reading_noun pipelineModelWords : "このパイプラインの形式モデル" note "最終テーブルのコンパイル済み SQL と、それが読む上流の SQL から、検証のたびに作る形式モデル。" := pipelineModel
 -- what the goal of normal execution is made of: a project reads its definition without `Flowtract.Words`
 reading_phrase vcContractMk {I S : Type} (a : I → Prop) (p : I → S → Prop) (b : Bool) :
     "入力の条件：{a}、事後条件：{p}、成功まで求めるかどうか：{b}からなる契約" := Contract.mk a p b

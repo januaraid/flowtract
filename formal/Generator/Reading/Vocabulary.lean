@@ -273,6 +273,30 @@ def targetsIn (env : Environment) : MetaM (List (Name × Flowtract.Schema.Table)
       out := (ci.name, { table := t, columns }) :: out
   return out.reverse
 
+/-- The words of a constant that is the name of a table, written as a literal (`def ordersTable : String :=
+"shop.raw.orders"`), are that name: a table is called in a reading as it is called in the implementation.
+Only tables that a schema declares or a statement names, and only where one constant stands for the
+table: of two, the reading could not say which was meant, so they keep the words of their author. -/
+def tableConstants (env : Environment) (tables : List String) : Array Entry := Id.run do
+  let mut of : Std.HashMap String (Array Name) := {}
+  for (m, data) in env.header.moduleNames.zip env.header.moduleData do
+    if m.getRoot == `Init || m.getRoot == `Std || m.getRoot == `Lean then continue
+    for ci in data.constants do
+      let .defnInfo d := ci | continue
+      unless d.type.isConstOf ``String do continue
+      let .lit (.strVal s) := d.value.consumeMData | continue
+      if tables.contains s then of := of.insert s ((of[s]?.getD #[]).push d.name)
+  let mut out := #[]
+  for (s, ns) in of.toList do
+    let #[n] := ns | continue
+    let some t := Flowtract.Reading.Template.ofText s | continue
+    if (t.check [] false) matches .error _ then continue
+    let e : Expr := .const n []
+    out := out.push { name := n, levels := [], params := 0, pattern := e, body := e
+                      rule := t.rule Flowtract.Reading.phraseId .phrase fun _ => .phrase
+                      places := #[], noun := true, own := false, text := s, note := "", size := termSize e }
+  return out.qsort fun a b => a.name.toString < b.name.toString
+
 /-- Every table whose columns are known: those declared, and the final tables of the statements. -/
 def Vocabulary.tables (v : Vocabulary) : List Flowtract.Schema.Table := v.schemas ++ v.targets.map (·.2)
 
@@ -356,6 +380,11 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
             v := { v with problems := v.problems.push (bad s!"the tables of the variables of {t} are named twice") }
           else v := { v with rowNames := v.rowNames.insert t ps }
         | _, _ => v := { v with problems := v.problems.push (bad "the tables are not written as literals") }
+  let declared := schemasIn env
+  let schemas := declared.map (·.2)
+  let targets ← targetsIn env
+  let named := tableConstants env ((schemas ++ targets.map (·.2)).map (·.table))
+  found := found.filter (fun e => !named.any (·.body == e.body)) ++ named
   -- words of fields: each stands for one field of its structure
   let mut rest : Array Entry := #[]
   for e in found do
@@ -441,9 +470,6 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
       byRule := byRule.insert (ruleKey e.rule) ((byRule[ruleKey e.rule]?.getD #[]).push e)
       if e.noun && e.params == 0 then nouns := nouns.insert e.text e
     else v := { v with problems := v.problems.push ⟨e.name.toString, "the term does not begin with a definition", false⟩ }
-  let declared := schemasIn env
-  let schemas := declared.map (·.2)
-  let targets ← targetsIn env
   for (n, t) in targets do
     if t.columns.isEmpty then
       v := { v with problems := v.problems.push ⟨(privateToUserName n).toString, s!"this statement states no columns for {t.table} that can be read from it, so the readings show the columns of the table by position", true⟩ }

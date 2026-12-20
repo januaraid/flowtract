@@ -24,6 +24,7 @@ EXPECTED = {
     "small": ["999999"],
     "slow": "too-much",
     "slowly": "too-much",
+    "long": "too-long",
 }
 # the safeguard of this check, not a bound of the product: a run needs seconds
 SECONDS = 300

@@ -15,6 +15,10 @@ count steps of work and never time, so that a catalog does not depend on the spe
   (`Environment.addDeclCore`). `Kernel.accepts` gives it a theorem and throws the result away. The
   kernel counts in a counter of the thread, which nothing sets back: the bound is one for all
   questions of a thread, and `alone` starts a thread for each piece of work that is to have its own.
+
+Not bounded is the size of a number: one step of either can ask for a number the machine has no memory
+for, and the program then ends (a failure of the processing, no catalog). `Views.workingOn` lets the
+command line name the definition.
 -/
 
 open Lean Meta

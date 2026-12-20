@@ -468,12 +468,29 @@ structure All where
   /-- `premisesJ`, `schemasJ`. -/
   premises : String := "[]"
   schemas : String := "[]"
+  /-- `runsJ`. -/
+  runs : String := "[]"
+
+/-- The goal of normal execution of one requirement system (`Flowtract.Spec.normalExecutionGoal`), applied
+to all assumptions the system states, common and individual, as `Verify.runStated` gives them, and to
+`Flowtract.Verify.pipelineModel` for the model of its pipeline. -/
+def runStatement? (env : Environment) (assumptions : List Name) : Option Expr := do
+  let model := ``Flowtract.Verify.pipelineModel
+  let goal := Flowtract.Spec.normalExecutionGoal
+  if !env.contains goal || !env.contains model || !assumptions.all env.contains then none
+  let type : Expr := .const ``Flowtract.AssumptionDef []
+  let list := assumptions.foldr (fun a l => mkApp3 (.const ``List.cons [.zero]) type (.const a []) l)
+    (.app (.const ``List.nil [.zero]) type)
+  return mkApp2 (.const goal []) (.const model []) list
 
 /-- The readings of the declarations given, by the text of their names, and the vocabulary;
 with the counts (full, part, none) of theorems and of definitions. A failure here is the
 absence of readings, never a failure of the catalog. `shown`: the constants the catalog is made
-from (requirements, purposes, targets, description of the project), which are not read. -/
-def all (basics : Array Entry) (env : Environment) (names : List (String × Name)) (shown : List Name := []) : IO All := do
+from (requirements, purposes, targets, description of the project), which are not read. `systems`:
+the final tables with a requirement system, each with the assumptions it states; for each the goal
+of normal execution is read as the statement about its pipeline (`runStatement?`). -/
+def all (basics : Array Entry) (env : Environment) (names : List (String × Name)) (shown : List Name := [])
+    (systems : List (String × List Name) := []) : IO All := do
   let cat ← match ← catalogOf basics env (names.map (·.2)) with
     | .ok c => pure c
     | .error e => return { counts := e }
@@ -532,12 +549,24 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
     let base := match env.find? n with | some (.thmInfo _) => 0 | _ => 3
     if r.extent == .full && (j.splitOn "\"bare\":[").length == 1 then counts := counts.modify (6 + base / 3) (· + 1)
     counts := counts.modify (base + match r.extent with | .full => 0 | .part => 1 | .none => 2) (· + 1)
+  let mut runs := #[]
+  let goal := Flowtract.Spec.normalExecutionGoal
+  for (target, assumptions) in systems do
+    let some e := runStatement? env assumptions | continue
+    let some (r, j) ← try runCore env readingLimit (inNamespace goal do
+        let r ← readOne cat goal e
+        if r.extent == .none then return none
+        return some (r, (← readingJ cx "statement" e e 0 r).1))
+      catch _ => pure none
+      | continue
+    for t in lineTrees r.blocks do used := phrasesIn t used
+    runs := runs.push (jarr [jq target, j])
   let v ← runCore env 0 (vocabularyJ cat.vocabulary)
   let c (i : Nat) : String := toString counts[i]!
   let unusedPhrases := (cat.vocabulary.entries.toList.filter fun e => e.own && !used.contains e.name).map
     fun e => (privateToUserName e.name).toString
   let premises ← premisesJ env cat.vocabulary names
-  return { readings := out, vocabulary := v, facts, unusedPhrases, premises, schemas := schemasJ cat.vocabulary
+  return { readings := out, vocabulary := v, facts, unusedPhrases, premises, schemas := schemasJ cat.vocabulary, runs := jarr runs.toList
            counts := s!"theorems {c 0} full, {c 1} part, {c 2} none; definitions {c 3} full, {c 4} part, {c 5} none, {c 8} not read (shown by the catalog itself); without a name of Lean that has no words: theorems {c 6}, definitions {c 7}"
            namesGiven := cat.vocabulary.names.fold (fun m k ps => m.insert ((userName k).toString) (ps.map (·.1))) {}
            kept := (cat.vocabulary.kept.toList.map fun (k, r) => ((userName k).toString, r)).mergeSort (·.1 ≤ ·.1)

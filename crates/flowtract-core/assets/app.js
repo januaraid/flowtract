@@ -94,6 +94,7 @@
       P.reqStatus = new Map(); P.goalStatus = new Map(); P.recStatus = new Map();
       P.formalGoals = new Map(); cat.conditionCounts.goals.forEach(function (x) { P.formalGoals.set(x[0], x[1]); });
       P.premises = new Map(); P.premiseWhy = new Map(); (cat.premises || []).forEach(function (x) { P.premises.set(x[0], x[1]); if (x[2]) P.premiseWhy.set(x[0], x[2]); });
+      P.runs = new Map(); (cat.runs || []).forEach(function (x) { P.runs.set(x[0], x[1]); });
       P.schemas = new Map(); (cat.schemas || []).forEach(function (x) { P.schemas.set(x[0], x[2]); });
       P.targetStatus = new Map();
       if (P.status) {
@@ -834,7 +835,7 @@
   }
   /* Tables and data structures of definitions (decided and checked by the generator). */
   // why a definition whose arguments are all finite has no table; where they are not, no table is to be expected
-  var NOTABLE = { 'too-many': '入力の組合せが上限を超える', 'no-value': '結果を値として評価できない', 'too-much': '評価の計算の量が上限に達した', internal: '検査に通らなかった' };
+  var NOTABLE = { 'too-many': '入力の組合せが上限を超える', 'no-value': '結果を値として評価できない', 'too-much': '評価の計算の量が上限に達した', 'too-long': '値が大きすぎて、書き出せない', internal: '検査に通らなかった' };
   function tableDecl(P, d) {
     var t = d.views.table, w = h('div', { class: 'dg' }), full = !t.folded;
     var body = h('div', { class: 'db' }), foot = h('div', { class: 'df' });
@@ -1096,13 +1097,17 @@
   }
   var GIST = { summary: 1, unstructured: 1 };
   var INPLACE = { notFormal: 1, outOfScope: 1, limits: 1, confirm: 1 };
-  /* A proposition: title first (the author's title, else the Lean name, marked), the reading, then on demand the rest. */
+  /* A proposition: title first (the author's title, else the Lean name, marked), the reading, then on demand the rest.
+   * The proposition of normal execution (`ctx.run`: its final table) is read as the statement about this pipeline, which
+   * Lean made (`runs` of the catalog); the definition of the notion, the same for every pipeline, opens below it. */
   function propBlock(P, name, prop, ctx) {
     var root = h('div', { class: 'prop', 'data-prop': name });
     var slot = h('div', { class: 'loading' }, h('p', { class: 'meta' }, '読み込み中…'));
     root.appendChild(slot);
+    var run = ctx && ctx.run != null ? P.runs.get(ctx.run) : null;
+    if (run) root.setAttribute('data-run', ctx.run);
     root.ready = Promise.all([declOf(P, name), readingOf(P, name)]).then(function (xs) {
-      var d = xs[0], R = xs[1], out = [], st = ctx && ctx.state;
+      var d = xs[0], R = run || xs[1], out = [], st = ctx && ctx.state;
       if (!ctx || !ctx.titled) out.push(h('div', { class: 'ph' }, propTitle(P, name, d), st && !ctx.only ? stWord(st.status, st.of) : null, P.declMark && P.declMark.get(name) ? markSpan(P.declMark.get(name)) : null));
       out.push(problemsOf(P, [name]));
       if (R && R.lines) {
@@ -1114,13 +1119,18 @@
       out.push(premisesOf(P, prop, ctx && ctx.common, st));
       if (st) out.push(propResultView(P, ctx.result, prop));
       if (R && (R.table || R.fields)) out.push(fold('構造の表', function () { return structTable(P, R, d); }));
-      if (d.views && d.views.math) out.push(fold('数式', function () { return formulaView(P, d); }));
+      if (d.views && d.views.math && !run) out.push(fold('数式', function () { return formulaView(P, d); }));
       out.push(fold('Lean の原文', function () {
         var w = h('div');
         if (R && R.lean) w.appendChild(h('div', null, h('h5', null, 'Lean の標準の表記'), leanView(P, R)));
         else if (d.pp && d.pp.signature) w.appendChild(h('div', null, h('h5', null, 'Lean の標準の表記'), h('pre', { class: 'lean' }, leanSegs(P, d.pp.signature))));
-        if (d.source) w.appendChild(h('div', null, h('h5', null, 'ファイルに書かれた原文'), h('pre', { class: 'lean src' }, d.source)));
+        if (d.source && !run) w.appendChild(h('div', null, h('h5', null, 'ファイルに書かれた原文'), h('pre', { class: 'lean src' }, d.source)));
         return w;
+      }));
+      if (run) out.push(fold('正常実行の定義（どのパイプラインにも共通）', function () {
+        return [xs[1] && xs[1].lines ? readingView(P, xs[1], d, null) : null,
+          d.views && d.views.math ? h('div', null, h('h5', null, '数式'), formulaView(P, d)) : null,
+          d.source ? h('div', null, h('h5', null, 'ファイルに書かれた原文'), h('pre', { class: 'lean src' }, d.source)) : null];
       }));
       out.push(fold('関連する定義と技術的な詳細', function () { return techView(P, d, R, prop); }));
       slot.textContent = ''; slot.className = ''; add(slot, out);
@@ -1271,7 +1281,7 @@
         if (!s || !s.available) { body.appendChild(h('p', { class: 'warn' }, '命題 ', h('code', null, s ? s.name : x.dg), ' の宣言がカタログにありません。')); return; }
         var ps0 = propStatus(P, r, i, j);
         // the state of the only proposition of a condition is the state beside the condition
-        var pctx = { only: items.length === 1, result: sr, state: ps0 ? { status: ps0.status, of: ofProp(it, i, j), uses: ps0.assumptions || [] } : null, common: common };
+        var pctx = { only: items.length === 1, result: sr, state: ps0 ? { status: ps0.status, of: ofProp(it, i, j), uses: ps0.assumptions || [] } : null, common: common, run: isCommon(it) ? it.target : null };
         if (!many && !foldOne) { var pb = propBlock(P, s.name, prop, pctx); ready.push(pb.ready); body.appendChild(pb); return; }
         // many propositions: each is a block that opens and closes, its title in the summary and in the list
         var ttl = h('span', { class: 'pt' }, '…'), lt = h('span', null, '…'), li = h('li', null, h('a', { href: '#' }, lt));
@@ -2492,7 +2502,7 @@
                 result.listed += want;
                 var jobs = Array.prototype.map.call(props, function (pr) {
                   var nm = pr.getAttribute('data-prop'), rd = pr.querySelector('.rd');
-                  return readingOf(P, nm).then(function (R) {
+                  return (pr.hasAttribute('data-run') ? Promise.resolve(P.runs.get(pr.getAttribute('data-run'))) : readingOf(P, nm)).then(function (R) {
                     if (!R || !R.lines) { if (rd) bad.push(p.id + ' page ' + r.n + ' ' + nm + ': a reading drawn without data'); return; }
                     result.pageReadings++;
                     checkRows(rd, R, p.id + ' page ' + r.n + ' ' + nm, bad);
