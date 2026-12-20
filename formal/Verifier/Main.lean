@@ -27,7 +27,7 @@ it has built the project. This program
 4. computes the identities (`Verifier.Digest`, `Verifier.Facts.read`) and asks the kernel
    about every theorem the evidence names (`Verifier.Facts.facts`);
 5. applies the definitions of the specification unchanged: `Flowtract.Verify.outcome`,
-   `proofOutcome`, `draftProblems`, `reportJson`, `reportText`, `goalsModule`,
+   `proofOutcome`, `draftSetProblems`, `reportJson`, `reportText`, `goalsModule`,
    `Flowtract.Assist.package`, `workPackageJson`. The exit code is `Flowtract.Cli.exitCode`
    of the outcome.
 
@@ -214,7 +214,7 @@ goals module, the work package as `Translator.markedObject`, the instruction tex
 
     flowtract-verify --saved-results
 
-is not part of a verification. It reads one document `flowtract-saved-input/4` — the options
+is not part of a verification. It reads one document `flowtract-saved-input/6` — the options
 of `docs` as typed, the configuration of the project (with the root modules of the catalog, from
 which the purposes and goals are read when the specification and the proofs do not declare them), the files of the directory `docs
 --results` names, and the hand-over document of `read` if compiled artifacts are named, or
@@ -570,8 +570,8 @@ structure Texts where
   deps : Digest → Option (List Digest)
   /-- The declarations outside the project and outside the Lean distribution that the
   constants of the project reach directly (a constructor, a projection or a recursor is
-  named by its type). -/
-  outside : List Name
+  named by its type), each with its module. -/
+  outside : List Verify.OutsideDefinition
 
 /-- Reads, for the named constants and the constants of the project they reach, the
 content identity, the source text of the defining module and the direct dependencies
@@ -637,7 +637,8 @@ def projectTexts (l : Kernel.Loaded) (x : Catalog.Extraction) (p : ProjectIn) (n
   let outside := (seen.flatMap fun n =>
     match l.env.find? n with
     | some ci => ((Kernel.refsOf ci).filter fun r => !ownProject r && l.own r).map typeOf
-    | none => []).eraseDups
+    | none => []).eraseDups.map fun n =>
+      { name := n, module := (Kernel.moduleOf l.env n).getD .anonymous }
   return { text := fun d => (texts.lookup d).join, deps := fun d => (deps.lookup d).join, outside }
 
 /-- The answer of `check`: the first line, then the problems. In the text form every
@@ -839,16 +840,15 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
       match Verify.systemFor target systems cfg.systems with
       | .ok s => pure [s]
       | .error e => return unusable p.shape e
-    let mut problems : List String := []
+    let mut drafts : List (Spec.System × List Spec.ConstInfo × Digest) := []
     for s in chosen do
       if let some c := (Facts.namedConstants s []).find? fun c => !ownConstant c then
         return unusable p.shape (notOfThisRun ("the constant " ++ c.toString ++ ", which the requirement system names,")) "constantNotOfThisRun"
       if let some c := (Facts.namedConstants s []).find? fun c => !specConstant c then
         return unusable p.shape (notOfSpecification ("the constant " ++ c.toString ++ ", which the requirement system names,")) "constantNotOfSpecification"
       let r ← Facts.read l systemsConst s []
-      problems := problems ++
-        ((Verify.draftProblems r.consts (r.specDigest.getD "") s (if target.isEmpty then none else some target)).map
-          fun d => s.target ++ ": " ++ d)
+      drafts := drafts ++ [(s, r.consts, r.specDigest.getD "")]
+    let problems := Verify.draftSetProblems (if target.isEmpty then none else some target) drafts
     if let .error e ← identified then return e
     let o : Cli.Outcome := .checked problems.length
     return checkEnd p "requirement" target o problems []
@@ -1002,14 +1002,15 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
         (fun d => (libraryText d).orElse fun _ => texts.text d)
         (fun d => if (libraryText d).isSome then some [] else texts.deps d) 100000
       let package := Assist.package (Verify.checkers i (Verify.libOf i.consts)) ctx (.prove (Verify.request i))
-      let packageText := Verify.renderDocument (Verify.workPackageJson i package ns goalsFile moduleSource)
+      let notPrinted := texts.outside.filter fun d => !Library.shown.contains d.name.toString
+      let packageText := Verify.renderDocument (Verify.workPackageJson i package ns goalsFile moduleSource notPrinted)
       let info : Instructions.Info :=
         { pipelineOptions := p.translateOptions.filter fun o =>
             o.1 != Cli.Opt.timeLimit.name && o.1 != Cli.Opt.memoryLimit.name
           goalsNamespace := ns, goalsFile, packageFile
           specModules := cfg.specification, proofModules := cfg.proofs
           systemsConst := cfg.systems, evidenceConst := cfg.evidence
-          notPrinted := (texts.outside.map (·.toString)).filter fun n => !Library.shown.contains n }
+          notPrinted := notPrinted.map (·.name.toString) }
       let instructions := Instructions.text i package info moduleSource
       let message := firstLine ("WORK PACKAGE DELIVERED for " ++ target ++
         "; NO VERIFICATION WAS PERFORMED OR ESTABLISHED." ++
@@ -1109,6 +1110,7 @@ def main (args : List String) : IO UInt32 := do
       | .error e => fail e
       | .ok (.usage m) => answer "usage" "message" (.str m)
       | .ok (.refused m) => answer "refused" "message" (.str m)
+      | .ok .askLake => answer "askLake" "message" .null
       | .ok (.results t st) =>
         put (Json.mkObj [("schema", .str Verifier.stepSchema), ("kind", .str "results"),
           ("results", .str t), ("status", .str st)])

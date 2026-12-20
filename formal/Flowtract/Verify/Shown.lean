@@ -67,15 +67,15 @@ theorem shown_is_proved (i : Input) (L : ReqLib)
           (used.map (Spec.refOf i.consts)).map L.assume = as.map some ∧
           ((q.kind = kindWord .post ∧ postGoal i.model rd as) ∨
             (q.kind = kindWord .success ∧ successGoal i.model rd as)) := by
-  obtain ⟨g, hg, ht, hid, -, hparts, hcommon⟩ := system_shown limit x b group i.system hs r
-    (List.mem_append_left _ hr)
+  obtain ⟨g, hg, ht, hid, -, hparts, hcommon⟩ := system_shown limit x b group i.system hs
+    false r (List.mem_append_left _ (List.mem_map.2 ⟨r, hr, rfl⟩))
   refine ⟨g, hg, ht, hid, fun q hq => ?_⟩
   -- the proposition of the system that `q` shows
   have hprops : g.item.parts.map (·.propositions) =
-      r.conditions.map fun c => c.propositions.map propositionInfo := by
+      r.conditions.map fun c => c.propositions.map (propositionInfo false) := by
     simpa [List.map_map, Function.comp_def] using congrArg (List.map fun t => t.2.2) hparts
   obtain ⟨p, hp, hqp⟩ := List.mem_flatMap.1 hq
-  have : p.propositions ∈ r.conditions.map fun c => c.propositions.map propositionInfo :=
+  have : p.propositions ∈ r.conditions.map fun c => c.propositions.map (propositionInfo false) :=
     hprops ▸ List.mem_map.2 ⟨p, hp, rfl⟩
   obtain ⟨c, hc, hcp⟩ := List.mem_map.1 this
   rw [← hcp] at hqp
@@ -84,11 +84,6 @@ theorem shown_is_proved (i : Input) (L : ReqLib)
     refine (Spec.System.mem_allPropositions i.system).1 sp ?_
     simp only [Spec.System.propositions, List.mem_flatMap]
     exact ⟨r, hr, c, hc, hsp⟩
-  -- the author uses the reserved identifier nowhere, so `q` shows the statement of the author
-  have hid' : sp.id ≠ Spec.normalExecutionId := fun he =>
-    reserved_identifier_not_established i L (Or.inr ⟨sp, by
-      simp only [Spec.System.propositions, List.mem_flatMap]
-      exact ⟨r, hr, c, hc, hsp⟩, he⟩) h
   obtain ⟨user, rd, as, hstated, hprem, hreq, hasm, hgoal⟩ := established_goals_named i L hproof h
     ⟨sp.id, sp.kind, (Spec.refOf i.consts sp.statement).2, sp.assumptions.map (Spec.refOf i.consts)⟩
     (by simp only [Input.spec, Spec.System.identity]; exact List.mem_map.2 ⟨sp, hall, rfl⟩)
@@ -103,7 +98,7 @@ theorem shown_is_proved (i : Input) (L : ReqLib)
     · exact ⟨m, List.mem_append_left _ hm, rfl⟩
     · exact ⟨m, List.mem_append_right _ hm, rfl⟩
   obtain ⟨used, hused, rfl⟩ := exists_preimage _ _ user hnames
-  refine ⟨sp.statement, used, rd, as, by simp [propositionInfo, shownStatement, hid'], fun a ha => ?_, hreq, hasm, ?_⟩
+  refine ⟨sp.statement, used, rd, as, by simp [propositionInfo, shownStatement], fun a ha => ?_, hreq, hasm, ?_⟩
   · rcases List.mem_append.1 (hused a ha) with hm | hm
     · exact Or.inr (hcommon ▸ List.mem_map.2 ⟨a, hm, rfl⟩)
     · exact Or.inl (List.mem_map.2 ⟨a, hm, rfl⟩)

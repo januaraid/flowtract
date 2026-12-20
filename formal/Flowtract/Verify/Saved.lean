@@ -45,35 +45,46 @@ and assumptions by name and content (`Spec.specificationIdentity`) —; the decl
 implementation; the proofs; the formal semantics of the project and of the tool; the analyzer; and
 the files of the project that are not Lean sources (`otherFiles`). **Not compared**, because no
 verification depends on it (`Verify.outcome_display_irrelevant`): titles, purposes, the words of
-conditions, descriptions, scenes of use, comments and the layout of the Lean sources. A change of
-those calls for a review by a person, not for a new verification, and is shown in the requirement
+conditions, descriptions, scenes of use, comments and the layout of the Lean sources — and the
+conditions without a proposition, of which no verification states anything. A change of those calls for a review by a person, not for a new verification, and is shown in the requirement
 difference (`docs --baseline`, `Flowtract.Catalog.itemChanges`).
 
 **Why an old proof is not applied to another object.** *Corresponds* means that every
 identification is present on both sides and equal (`corresponds_iff`); and equal identifications
-mean the same specification up to its display data, the same implementation and the same other
+mean the same formalized specification up to its display data, the same implementation and the same other
 files, unless the hash collides (`corresponds_same_object`). The identifications of the
 specification, the schemas, the proofs and the semantics of the project are computed from the
 **compiled** project, which can be older than its sources. They are therefore used only when the
-compiled project is known to be the one of the present Lean sources (`Object.gate`,
-`compiledIsPresent`): either the Lean sources are byte for byte those the saved result recorded —
-then what they compile to is what was verified —, or `lake` confirmed, without building anything,
-that the compiled modules are up to date with their sources. Otherwise the correspondence cannot
-be confirmed, with the remedy (`lake build`), and the result is not shown as a present one
-(`corresponds_compiled`).
+compiled project is known to be the one of the present files (`Object.gate`, `compiledIsPresent`):
+
+* the Lean sources and `flowtract.toml` are byte for byte those the saved result recorded — then
+  what they compile to is what was verified —; or
+* no present source of the project or of a package required by a local path can read a file while
+  it is compiled (`readsNothing`), and the Lean sources are the recorded ones or `lake` confirmed,
+  without building anything, that the compiled modules are up to date with them.
+
+Otherwise the correspondence cannot be confirmed, and the result is not shown as a present one
+(`corresponds_compiled`, `reading_not_corresponds`). The second case asks for both, because `lake`
+does not track a Lean source or `flowtract.toml` that another module reads as a text
+(`include_str`): the module that reads it is not compiled again, so neither `lake build` nor the
+answer of `lake` shows the change. The remedy there is a new verification, which compiles
+everything from its sources.
 
 **The files that are not Lean sources** are compared by their bytes, line ends included: whether
 Lean code reads one of them while it is compiled (`include_str`) is not known, `lake` does not
 track it, and a change of it is never passed over. A change of a note beside the sources therefore
-asks for a new verification although it may affect nothing. Left out is `flowtract.toml` of the
-project: what it names is compared by content (the requirement system, the evidence, the schemas),
-and the rest of it is display data of the catalog.
+asks for a new verification although it may affect nothing. `flowtract.toml` of the project is
+treated like a Lean source: what it names is compared by content (the requirement system, the
+evidence, the schemas), and the rest of it is display data of the catalog.
 
-**The limit.** A file the build reads that is not in the copy of `verify` (an `include_str` of an
-absolute path outside the project, the sources of a package at a fixed revision in
-`.lake/packages`), and a Lean source or `flowtract.toml` that another module reads as a text while
-it is compiled, are compared by nothing and tracked by nothing when the compiled project was not
-built again. This is the trust boundary of the code of the project. *Corresponds* does not mean
+**The limit.** Whether a source can read a file is judged by its words (`readingWords`): the
+elaborators that read files, the names of `IO` and the ways to write an elaborator or to run code
+while compiling. The judgement errs on the safe side — the same word in a comment counts. Not seen
+is: a macro or an elaborator of a package at a fixed revision, or of Lean, that reads a file of the
+project and whose use needs none of these words; a name put together so that the word does not
+appear; a file outside the copy of `verify` (an absolute path outside the project, the sources of a
+package at a fixed revision in `.lake/packages`). This is the trust boundary of the code of the
+project. *Corresponds* does not mean
 that Flowtract wrote the document: the first line of the file shows a change that was made without
 writing the hash again, and anybody can write a file with a fitting hash. So the reading of a saved
 result establishes nothing and says nothing about the authenticity of the result.
@@ -105,8 +116,9 @@ inductive Kind where
   /-- 意味: プロジェクトと、ローカルのパスで指定されたパッケージのファイルのうち、Lean のソースでないもの
   （`otherFiles`）。ディレクトリからのパスと、中身の SHA-256。 -/
   | otherFiles
-  /-- 意味: 対象の要件体系のうち、証明に影響しうるもの（`Spec.specificationTree`）。要件と条件の識別子と並び、
-  命題がどの条件に属するか、命題の文と前提の内容。題名や説明などの表示用の情報は入らない。 -/
+  /-- 意味: 対象の要件体系のうち、証明に影響しうるもの（`Spec.specificationTree`）。要件の識別子と並び、
+  どの命題が同じ条件に属するか、命題の文と前提の内容。題名や説明などの表示用の情報と、命題の無い条件は
+  入らない。 -/
   | specification
   /-- 意味: 外部入力テーブルについて宣言されたスキーマ。 -/
   | schemas
@@ -143,7 +155,7 @@ def Kind.name : Kind → String
 def Kind.text : Kind → String
   | .configuration => "framework, SQL dialect and execution engine"
   | .otherFiles => "the files of the Lean project and of the packages it requires by a local path that are not Lean sources, flowtract.toml left out: each by its path and the SHA-256 of its bytes (Lean code can read such a file while it is compiled)"
-  | .specification => "the requirement system of the target: its requirements and conditions by identifier and place, the propositions of each condition, and the statements and assumptions with everything they depend on; titles, purposes, condition texts and descriptions are not compared"
+  | .specification => "the requirement system of the target: its requirements by identifier, the propositions of each condition that has one, and the statements and assumptions with everything they depend on; titles, purposes, condition texts, descriptions and conditions without a proposition are not compared"
   | .schemas => "the declared schemas of the external input tables"
   | .implementation => "the target, and of every node of its dependency closure the name, the kind, the compiled SQL and the declared dependencies"
   | .proofs => "the evidence and the theorems it names, with the content of the proofs"
@@ -155,7 +167,7 @@ def Kind.text : Kind → String
 def Kind.textJa : Kind → String
   | .configuration => "フレームワーク、SQL の方言、実行エンジン"
   | .otherFiles => "Lean のプロジェクトと、ローカルのパスで要求するパッケージのファイルのうち、Lean のソースでないもの（flowtract.toml を除く）。ファイルごとのパスと内容の SHA-256（Lean のコードがコンパイル中に読むことがあるため）"
-  | .specification => "対象の要件体系。要件と条件の識別子と並び、各条件の命題、命題の文と前提（それが依存する定義を含む）。題名・目的・条件の文・説明は比べない"
+  | .specification => "対象の要件体系。要件の識別子と、命題のある条件ごとの命題、命題の文と前提（それが依存する定義を含む）。題名・目的・条件の文・説明と、命題の無い条件は比べない"
   | .schemas => "外部の入力テーブルの、宣言されたスキーマ"
   | .implementation => "検証対象と、その依存の閉包のすべてのノードの名前・種類・コンパイル済みの SQL・宣言された依存"
   | .proofs => "証拠と、それが挙げる定理（証明の内容を含む）"
@@ -537,18 +549,122 @@ def Object.current (sha : ByteArray → String) (o : Object) : Current
   | .toolSemantics => o.toolSemantics
   | .analyzer => o.analyzer
 
-/-- **Whether the compiled project is known to be the one of the present Lean sources**: the
-sources are those the saved result recorded, byte for byte, or `lake` said that the compiled modules
-are up to date (`upToDate`; `error`: why not).
+/-! ### Sources that can read a file while they are compiled -/
 
-意味: コンパイル済みのプロジェクトが、現在の Lean のソースのものだと分かっているか。保存した結果が記録した
-ソースとバイト単位で同じか、コンパイル済みのモジュールが最新であると `lake` が答えたとき。どちらでもなければ、
-その理由。 -/
-def compiledIsPresent (saved : List SourceFile) (files : Except String (List SourceFile))
-    (upToDate : Except String Unit) : Except String Unit :=
+/-- **The words by which a Lean source can read a file while it is compiled**: the elaborators that
+read files, the names of `IO` (reading, processes), the ways to run code at compile time and to
+write an elaborator, and the ways to run code that Lean does not see.
+
+意味: Lean のソースが、コンパイル中にファイルを読む手段になりうる語。ファイルを読む構文（`include_str` など）、
+`IO` の名前、コンパイル中にコードを実行する構文、elaborator を書くための名前、外部のコードを呼ぶ指定。 -/
+def readingWords : List String :=
+  ["include_str", "include_bytes", "includeStr", "includeBytes", "elabIncludeStr", "elabIncludeBytes",
+   "IO", "EIO", "BaseIO", "FS", "readFile", "readBinFile", "FilePath", "Handle", "Process",
+   "#eval", "#eval!", "run_cmd", "run_elab", "run_meta", "run_tac", "run_io", "by_elab",
+   "elab", "elab_rules", "term_elab", "command_elab", "Elab", "TermElabM", "CommandElabM", "TacticM",
+   "MetaM", "CoreM", "AttrM", "simproc", "dsimproc", "simproc_decl", "dsimproc_decl",
+   "initialize", "builtin_initialize", "evalDecl", "evalConst", "evalConstCheck", "evalExpr",
+   -- (two words are put together here, because the check of this specification forbids them in its sources)
+   "extern", "implemented" ++ "_by", "un" ++ "safe", "bv_check", "load_dynlib"]
+
+/-- 意味: 語を作る文字か（英数字、`_`、`#`、`!`、`?`、`'`）。`.` は語を分ける。 -/
+def wordChar (c : Char) : Bool := c.isAlphanum || "_#!?'".contains c
+
+/-- 意味: 文字の並びを語に分ける。 -/
+def wordsOf (text : String) : List String :=
+  (text.splitToList fun c => !wordChar c).filter (· != "")
+
+/-- 意味: ソースの中の、ファイルを読む手段になりうる最初の語。無ければ「なし」。 -/
+def readingWord (text : String) : Option String :=
+  (wordsOf text).find? readingWords.contains
+
+/-- 意味: 一覧のうち、内容で比べず、コンパイルした結果によって比べるファイル（Lean のソースと `flowtract.toml`）。 -/
+def viaCompiled (xs : List SourceFile) : List SourceFile :=
+  xs.filter fun f => leanSource f || settingsFile f
+
+/-- **Why a present Lean source may read a file while it is compiled**: its text is not known
+(`texts` has none with its place, path and SHA-256), or it has a word of `readingWords`. `none`: it
+can read none.
+
+意味: 現在の Lean のソース 1 つが、コンパイル中にファイルを読むかもしれない理由。内容が分からないか、
+`readingWords` の語を含むとき。読まないと言えれば「なし」。 -/
+def mayRead (texts : List (SourceFile × String)) (f : SourceFile) : Option String :=
+  match texts.lookup f with
+  | none => some (f.path ++ " (" ++ f.place ++ "): its content could not be read as text")
+  | some t => (readingWord t).map fun w => f.path ++ " (" ++ f.place ++ "): " ++ w
+
+/-- **Whether no source can read a file while it is compiled**, over all present Lean sources of the
+project and of the packages required by a local path.
+
+意味: 現在の Lean のソースのどれも、コンパイル中にファイルを読まないと言えるか。 -/
+def readsNothing (texts : List (SourceFile × String)) (now : List SourceFile) : Bool :=
+  (leanSources now).all fun f => (mayRead texts f).isNone
+
+/-- The reason when a changed source may have been read as a text. -/
+def mayReadText (texts : List (SourceFile × String)) (now : List SourceFile) : String :=
+  "a Lean source or flowtract.toml is not the one this result was saved for, and a source of the project can read files while it is compiled (" ++
+    ((leanSources now).findSome? (mayRead texts)).getD "" ++
+    "): lake does not see that such a file changed, so what the compiled project says cannot be matched with the present files. Run `flowtract verify` again, which compiles everything from its sources"
+
+/-- **Whether the answer of `lake` is needed**: the Lean sources are not the recorded ones and no
+source can read a file. In every other case the answer changes nothing
+(`compiledIsPresent_asksLake`) and `lake` is not started.
+
+意味: コンパイル済みのモジュールが最新かを `lake` に尋ねる必要があるか。Lean のソースが記録と違い、どの
+ソースもファイルを読まないと言えるときだけ。 -/
+def asksLake (saved : List SourceFile) (files : Except String (List SourceFile))
+    (texts : List (SourceFile × String)) : Bool :=
   match files with
-  | .ok now => if leanSources saved = leanSources now then .ok () else upToDate
-  | .error _ => upToDate
+  | .ok now => leanSources saved != leanSources now && readsNothing texts now
+  | .error _ => false
+
+/-- **Whether the compiled project is known to be the one of the present files**: the Lean sources
+and `flowtract.toml` are those the saved result recorded, byte for byte; or no source can read a
+file while it is compiled, and the Lean sources are the recorded ones or `lake` said that the
+compiled modules are up to date (`upToDate`; `error`: why not).
+
+意味: コンパイル済みのプロジェクトが、現在のファイルのものだと分かっているか。Lean のソースと
+`flowtract.toml` が、保存した結果が記録したものとバイト単位で同じとき。または、どのソースもコンパイル中に
+ファイルを読まないと言えて、Lean のソースが記録と同じか、コンパイル済みのモジュールが最新であると `lake` が
+答えたとき。どれでもなければ、その理由。
+
+例: 題名だけを書き換えてコンパイルした普通のプロジェクトでは、分かっている。`include_str` を使うプロジェクトで
+Lean のソースを書き換えると、コンパイルし直しても、分かっていることにはならない。 -/
+def compiledIsPresent (saved : List SourceFile) (files : Except String (List SourceFile))
+    (texts : List (SourceFile × String)) (upToDate : Except String Unit) : Except String Unit :=
+  match files with
+  | .error why => .error why
+  | .ok now =>
+    if viaCompiled saved = viaCompiled now then .ok ()
+    else if readsNothing texts now then
+      if leanSources saved = leanSources now then .ok () else upToDate
+    else .error (mayReadText texts now)
+
+/-- 題名: `lake` に尋ねないときは、`lake` がどう答えても、コンパイル済みの内容を使えるかの判断は変わらない
+
+**Where `lake` is not asked, its answer would change nothing.**
+
+変数:
+* `saved` — 保存した結果が記録したファイルの一覧
+* `files` — 現在のファイルの一覧、または、読めなかった理由
+* `texts` — 現在の Lean のソースの内容
+* `u` — `lake` の答え
+* `v` — 別の答え -/
+theorem compiledIsPresent_asksLake (saved : List SourceFile) (files : Except String (List SourceFile))
+    (texts : List (SourceFile × String)) (u v : Except String Unit)
+    (h : asksLake saved files texts = false) :
+    compiledIsPresent saved files texts u = compiledIsPresent saved files texts v := by
+  unfold asksLake at h
+  unfold compiledIsPresent
+  split
+  · rfl
+  · split
+    · rfl
+    · split
+      · rename_i hr
+        simp only [hr, Bool.and_true, bne_eq_false_iff_eq] at h
+        simp [h]
+      · rfl
 
 /-- **The present object with what was computed from the compiled project only if that is the
 compilation of the present sources**; otherwise the reason why it is not used.
@@ -562,39 +678,81 @@ def Object.gate (o : Object) (known : Except String Unit) : Object :=
     { o with specification := .error why, schemas := .error why, proofs := .error why
              projectSemantics := .error why }
 
-/-- 題名: 「一致する」と判定されるのは、コンパイル済みのプロジェクトが現在のソースのものだと分かっているときだけである
+private theorem gate_ok {sha : ByteArray → String} {saved : Identities} {o : Object}
+    {k : Except String Unit}
+    (h : correspondence saved ((o.gate k).current sha).identities = .corresponds) : k = .ok () := by
+  obtain ⟨v, -, -, hv⟩ := (corresponds_iff _ _).1 h .proofs
+  cases k with
+  | error why => simp [Current.identities, Object.gate, Object.current, Except.toOption] at hv
+  | ok _ => rfl
+
+/-- 題名: 「一致する」と判定されるのは、コンパイル済みのプロジェクトが現在のファイルのものだと分かっているときだけである
 
 **A saved result never corresponds through a compiled project that may be older than its
-sources.**
+sources, or that read a file nobody tracks.**
 
-**「一致する」と判定されるなら、現在の Lean のソースは記録されたものとバイト単位で同じか、コンパイル済みの
-モジュールが最新であると `lake` が答えている。** ソースを書き換えてコンパイルし直していないプロジェクトの古い
-識別によって、「一致する」になることは無い。
+**「一致する」と判定されるなら、現在のファイルの一覧が分かっていて、次のどちらかである。** 現在の Lean のソースと
+`flowtract.toml` は、記録されたものとバイト単位で同じである。または、どのソースもコンパイル中にファイルを
+読まないと言えて、Lean のソースが記録と同じか、コンパイル済みのモジュールが最新であると `lake` が答えている。
 
 変数:
 * `sha` — バイト列を要約値にする関数。例: SHA-256
 * `saved` — 保存した結果が記録している識別
 * `o` — 現在の対象
 * `was` — 保存した結果が記録したファイルの一覧
+* `texts` — 現在の Lean のソースの内容
 * `upToDate` — コンパイル済みのモジュールが最新かという問いへの `lake` の答え -/
 theorem corresponds_compiled (sha : ByteArray → String) (saved : Identities) (o : Object)
-    (was : List SourceFile) (upToDate : Except String Unit)
+    (was : List SourceFile) (texts : List (SourceFile × String)) (upToDate : Except String Unit)
     (h : correspondence saved
-      ((o.gate (compiledIsPresent was o.files upToDate)).current sha).identities = .corresponds) :
-    (∃ now, o.files = .ok now ∧ leanSources was = leanSources now) ∨ upToDate = .ok () := by
-  obtain ⟨v, -, -, hv⟩ := (corresponds_iff _ _).1 h .proofs
-  cases hk : compiledIsPresent was o.files upToDate with
-  | error why =>
-    rw [hk] at hv
-    simp [Current.identities, Object.gate, Object.current, Except.toOption] at hv
-  | ok _ =>
-    unfold compiledIsPresent at hk
+      ((o.gate (compiledIsPresent was o.files texts upToDate)).current sha).identities = .corresponds) :
+    ∃ now, o.files = .ok now ∧ (viaCompiled was = viaCompiled now ∨
+      readsNothing texts now = true ∧ (leanSources was = leanSources now ∨ upToDate = .ok ())) := by
+  have hk := gate_ok h
+  unfold compiledIsPresent at hk
+  split at hk
+  · cases hk
+  · rename_i now hf
+    refine ⟨now, hf, ?_⟩
     split at hk
-    · rename_i now hf
-      split at hk
-      · rename_i he; exact Or.inl ⟨now, hf, he⟩
-      · exact Or.inr hk
-    · exact Or.inr hk
+    · rename_i he; exact .inl he
+    · split at hk
+      · rename_i hr
+        split at hk
+        · rename_i he; exact .inr ⟨hr, .inl he⟩
+        · exact .inr ⟨hr, .inr hk⟩
+      · cases hk
+
+/-- 題名: Lean のソースか `flowtract.toml` が保存したときと違い、ファイルを読むかもしれないソースがあれば、`lake` がどう答えても「一致する」とは判定されない
+
+**A changed source that another one may have read as a text never gives "corresponds"**: whatever
+the identifications computed from the compiled project say and whatever `lake` answers.
+
+**Lean のソースまたは `flowtract.toml` に違いがあり、現在のソースの中に、コンパイル中にファイルを読むかも
+しれないものがあれば、「一致する」とは判定されない。** 別のソースを文字として読むモジュールは、`lake build` では
+コンパイルし直されない。その古い内容によって、以前の証明が現在のものとして示されることは無い。
+
+変数:
+* `sha` — バイト列を要約値にする関数。例: SHA-256
+* `saved` — 保存した結果が記録している識別
+* `o` — 現在の対象
+* `was` — 保存した結果が記録したファイルの一覧
+* `now` — 現在のファイルの一覧。例: `include_str` で読まれる Lean のソースを書き換えたもの
+* `texts` — 現在の Lean のソースの内容
+* `upToDate` — `lake` の答え。例: 最新である -/
+theorem reading_not_corresponds (sha : ByteArray → String) (saved : Identities) (o : Object)
+    (was now : List SourceFile) (texts : List (SourceFile × String)) (upToDate : Except String Unit)
+    (hf : o.files = .ok now) (hd : viaCompiled was ≠ viaCompiled now)
+    (hr : readsNothing texts now = false) :
+    correspondence saved
+      ((o.gate (compiledIsPresent was o.files texts upToDate)).current sha).identities ≠ .corresponds := by
+  intro h
+  obtain ⟨now', h1, h2⟩ := corresponds_compiled sha saved o was texts upToDate h
+  rw [hf] at h1
+  cases h1
+  rcases h2 with h2 | ⟨h2, -⟩
+  · exact hd h2
+  · rw [hr] at h2; cases h2
 
 /-- 意味: 対象のうち、木にして要約する 3 つ（仕様、実装、Lean のソースでないファイル）のバイト列。 -/
 def Object.hashed (o : Object) : List ByteArray :=
@@ -608,12 +766,12 @@ private theorem toOption_some {α : Type} {e : Except String α} {v : α} (h : e
   | error _ => cases h
   | ok _ => simp only [Except.toOption, Option.some.injEq] at h; rw [h]
 
-/-- 題名: 2 つの対象が「一致する」なら、要約関数が衝突しない限り、仕様は表示用の情報を除いて同じで、実装、Lean のソースでないファイル、スキーマ・証明・意味論・解析器の識別も同じである
+/-- 題名: 2 つの対象が「一致する」なら、要約関数が衝突しない限り、仕様は命題のある条件について表示用の情報を除いて同じで、実装、Lean のソースでないファイル、スキーマ・証明・意味論・解析器の識別も同じである
 
 **What "corresponds" means about the two objects.** Let the identifications of the saved result be
 those of the object `a` and the present ones those of `b`. If they correspond, then, unless the
 hash collides on two of the byte strings concerned: the requirement systems are the same up to
-their display data, with the same content of every statement and assumption they name; the
+their display data and their conditions without a proposition, with the same content of every statement and assumption they name; the
 implementations are the same (every node with its SQL, kind and dependencies, the input tables);
 the files that are no Lean sources are the same; and the framework, dialect and engine, the
 declared schemas, the proofs, the semantics of the project and of the tool and the analyzer are
@@ -621,7 +779,7 @@ equal as identified. So leaving out titles and texts opens no way by which the r
 object is shown as the result of another. The verdict of a verification is the same for
 requirement systems that differ in their display data only (`Verify.outcome_same_without_display`).
 
-**「一致する」と判定された 2 つの対象は、要約関数が衝突しない限り、題名や説明などの表示用の情報を除いて同じ
+**「一致する」と判定された 2 つの対象は、要約関数が衝突しない限り、題名や説明などの表示用の情報と、命題の無い条件を除いて同じ
 要件体系（文と前提の内容を含む）、同じ実装、同じ「Lean のソースでないファイル」を持ち、フレームワークなどの構成、
 スキーマ、証明、プロジェクトとツールの意味論、解析器の識別も同じである。** 題名や説明を比べないことによって、別の
 対象の結果が現在の対象の結果として示されることは無い。
@@ -634,7 +792,7 @@ theorem corresponds_same_object (sha : ByteArray → String) (a b : Object)
     (hcoll : ∀ x ∈ a.hashed, ∀ y ∈ b.hashed, sha x = sha y → x = y)
     (h : correspondence (a.current sha).identities (b.current sha).identities = .corresponds) :
     (∃ x y, a.specification = .ok x ∧ b.specification = .ok y ∧
-        x.2.withoutDisplay = y.2.withoutDisplay ∧ x.2.refs x.1 = y.2.refs y.1) ∧
+        x.2.formalized.withoutDisplay = y.2.formalized.withoutDisplay ∧ x.2.refs x.1 = y.2.refs y.1) ∧
       (∃ x, a.implementation = .ok x ∧ b.implementation = .ok x) ∧
       (∃ x y, a.files = .ok x ∧ b.files = .ok y ∧ otherFiles x = otherFiles y) ∧
       ∀ k ∈ [Kind.configuration, .schemas, .proofs, .projectSemantics, .toolSemantics, .analyzer],
@@ -1001,6 +1159,7 @@ theorem feedsTo_eq (acc cs : List Char) : feedsTo acc cs = acc.reverse ++ feeds 
 
 def feedsFast (cs : List Char) : List Char := feedsTo [] cs
 
+/-- 題名: 保存した結果の改行を変換する、実行される高速な処理は、定義どおりの変換と等しい -/
 @[csimp] theorem feeds_eq_fast : @feeds = @feedsFast := by
   funext cs; simp [feedsFast, feedsTo_eq]
 
@@ -1146,6 +1305,16 @@ def consistent (j : Json) : Bool :=
       (match j.get? "established" with
         | some (.bool true) => rowsProved j
         | _ => true)
+
+/-- **Whether a document is a saved result of another version of the format**: it names
+`flowtract-saved-result/` with another version. Such a file is listed as unusable and the others are
+shown (`Status.Unusable`); any other file that cannot be read ends the run.
+
+意味: 保存した検証結果の、別の版の形式で書かれた文書か。 -/
+def otherVersion (j : Json) : Bool :=
+  match j.getStr? "schema" with
+  | some s => s.startsWith "flowtract-saved-result/" && s != format
+  | none => false
 
 /-- **The reading of a saved result.** `text` is the content of the file, `j` the JSON value
 parsed from it. The document is untrusted input; everything it has to satisfy is checked,

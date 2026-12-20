@@ -347,8 +347,9 @@ pub(crate) fn source_places(project: &Path) -> (Vec<SourcePlace>, Option<String>
 /// written. For `docs --results`, which compares them with the list a saved result recorded. `Err`: why they
 /// cannot be listed (then the comparison of the sources cannot be made). That this listing and the one of
 /// `fill` follow the same rule is this code, not a theorem; a difference between the two can only make the
-/// lists differ, never agree for different contents.
-pub(crate) fn present_files(places: &[SourcePlace]) -> Result<Vec<SourceFile>, String> {
+/// lists differ, never agree for different contents. With every Lean source comes its text, read once more
+/// (none: it is not UTF-8 or could not be read); the verifier uses a text only if it has the SHA-256 listed.
+pub(crate) fn present_files(places: &[SourcePlace]) -> Result<Vec<(SourceFile, Option<String>)>, String> {
     let mut files = Vec::new();
     for place in places {
         let called = if place.label == PROJECT_PLACE { "the project" } else { &place.label };
@@ -356,7 +357,10 @@ pub(crate) fn present_files(places: &[SourcePlace]) -> Result<Vec<SourceFile>, S
         pass(&place.dir, "", Reading::First(None), &mut entries).map_err(|u| match u {
             Unread::Changing(rel, why) | Unread::Not(rel, why, _) => format!("{} of {}: {}", if rel.is_empty() { "." } else { &rel }, called, why),
         })?;
-        files.extend(files_found(&place.label, &entries));
+        files.extend(files_found(&place.label, &entries).into_iter().map(|f| {
+            let text = f.path.ends_with(".lean").then(|| fs::read_to_string(place.dir.join(&f.path)).ok()).flatten();
+            (f, text)
+        }));
     }
     files.sort();
     Ok(files)

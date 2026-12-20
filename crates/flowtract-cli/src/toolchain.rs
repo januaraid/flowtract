@@ -28,9 +28,11 @@
 //! of the run. Whether the command line is right is judged by a Lean program, which cannot run before: so a
 //! fetch is made only if `--project` names a directory with a `flowtract.toml`, and another mistake in the
 //! command line is reported after it. If the toolchain is still missing afterwards, the run ends with what the
-//! started program said. `read`, `docs` and `import-bq-schema` start no `lake` and fetch nothing; `docs` also
-//! names the toolchain to the programs it starts as `LEAN_SYSROOT` (`as_sysroot`), so that they do not ask a
-//! `lean` for it, which could make elan fetch the toolchain the project names.
+//! started program said. `read`, `docs` and `import-bq-schema` start nothing through elan and fetch nothing:
+//! `docs` names the toolchain to the programs it starts as `LEAN_SYSROOT` (`as_sysroot`), so that they do not
+//! ask a `lean` for it, which could make elan fetch the toolchain the project names; and where `docs --results`
+//! needs the answer of `lake`, it starts the `lake` that lies in the toolchain above (`own_lake`), and none if
+//! the project names another toolchain.
 //!
 //! **A toolchain that is damaged.** A directory that states the version and lacks the library is named as such. A
 //! program that ends in the way the loader of the system reports a library it could not load (`not_loaded`) is
@@ -228,6 +230,32 @@ fn last_lines(said: &[u8]) -> String {
 
 fn libraries() -> Result<PathBuf, NotStarted> {
     toolchain().map(|prefix| library(prefix).0).map_err(|w| NotStarted::Toolchain(w.message))
+}
+
+/// The `lake` of the toolchain itself (never the launcher of elan, which fetches what is missing), for the
+/// project `dir`; it finds the `lean` of the same toolchain. `Err`: why it is not started — the toolchain is not
+/// there, or `lean-toolchain` of the project names another one.
+pub(crate) fn own_lake(dir: &Path) -> Result<Command, String> {
+    let named = std::fs::read_to_string(dir.join("lean-toolchain")).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+    if let Some(named) = named.filter(|n| n != toolchain_name()) {
+        return Err(format!(
+            "lean-toolchain of the project names {}, and this version of Flowtract reads compiled modules of {} only: nothing was started and nothing was fetched. Name {} there (installed once with `elan toolchain install {}`), compile the project again and verify again",
+            named,
+            toolchain_name(),
+            toolchain_name(),
+            toolchain_name()
+        ));
+    }
+    let prefix = toolchain().map_err(|w| w.message)?;
+    let bin = prefix.join("bin");
+    let own_lake = bin.join(format!("lake{}", std::env::consts::EXE_SUFFIX));
+    let mut cmd = Command::new(&own_lake);
+    let path = std::env::join_paths(std::iter::once(bin).chain(search_path())).map_err(|e| format!("the path of the Lean toolchain {} cannot be named on PATH ({})", toolchain_name(), e))?;
+    cmd.env("PATH", path).env("LEAN_SYSROOT", prefix);
+    for other in ["LAKE", "LAKE_HOME", "LEAN", "LAKE_OVERRIDE_LEAN", "ELAN_TOOLCHAIN"] {
+        cmd.env_remove(other);
+    }
+    Ok(cmd)
 }
 
 /// Names the toolchain to a Lean program that looks for one, so that it does not ask a `lean` (head comment). If
