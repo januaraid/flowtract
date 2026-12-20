@@ -611,7 +611,7 @@ def certificateFailure (c : Certificates) : Option String :=
 実行のデータの項（モデル、読み取った要件体系と証拠）をカーネルが確かめなかった（処理の失敗、
 終了コード 5）、入力の変換が `Translate.step` の渡すものでない（処理の失敗、終了コード 5。`step` の
 成功した値を渡す限り起こらない）、作成者の要件か命題が正常実行のための識別子を使っている（入力が
-使えない、終了コード 3）、仕様の述べる出力の列に問題がある（入力が使えない、終了コード 3。列が無い、名前が空、
+使えない、終了コード 3）、要件の文を読み取れないか、仕様の述べる出力の列に問題がある（入力が使えない、終了コード 3。列が無い、名前が空、
 名前の重複、文どうしの違い）、または入力が `premisesOk` を満たさない（入力が使えない、終了コード 3）。
 無ければ「なし」。 -/
 def fault (i : Input) : Option Cli.Outcome :=
@@ -627,8 +627,8 @@ def fault (i : Input) : Option Cli.Outcome :=
         some (.input (.artifact (Spec.Problem.describe .reservedProposition)))
       else if i.system.requirements.any (·.id == Spec.normalExecutionId) then
         some (.input (.artifact (Spec.Problem.describe .reservedRequirement)))
-      else if (i.system.columnProblems i.consts).isEmpty = false then
-        some (.input (.artifact ("; ".intercalate ((i.system.columnProblems i.consts).map Spec.Problem.describe))))
+      else if (i.system.statementFaults i.consts).isEmpty = false then
+        some (.input (.artifact ("; ".intercalate ((i.system.statementFaults i.consts).map Spec.Problem.describe))))
       else if premisesOk i then none
       else some (.input (.artifact
         "the declared input tables, the named assumptions or the node definitions of the closure cannot be told apart by their identifications"))
@@ -703,8 +703,8 @@ theorem outcome_display_irrelevant (i : Input) :
     have hr : i.system.withoutDisplay.requirements.any (·.id == Spec.normalExecutionId) =
         i.system.requirements.any (·.id == Spec.normalExecutionId) := by
       simp only [Spec.System.withoutDisplay, List.any_map]; rfl
-    have hcp : i.system.withoutDisplay.columnProblems i.consts = i.system.columnProblems i.consts :=
-      Spec.System.columnProblems_statements _ (by simp only [Spec.System.statements, hp])
+    have hcp : i.system.withoutDisplay.statementFaults i.consts = i.system.statementFaults i.consts :=
+      Spec.System.statementFaults_statements _ (by simp only [Spec.System.statements, hp])
     simp only [fault, premisesOk, hp, ha, hr, hcp]
     rfl
   simp only [outcome, outcomeWith, hreq, hchk, hfault]
@@ -762,8 +762,8 @@ theorem outcome_formalized (i : Input) :
     simp only [checkers, hspec, hent, ht]
     rfl
   have hfault : fault { i with system := i.system.formalized } = fault i := by
-    have hcp : i.system.formalized.columnProblems i.consts = i.system.columnProblems i.consts :=
-      Spec.System.columnProblems_statements _ (by simp only [Spec.System.statements, hp])
+    have hcp : i.system.formalized.statementFaults i.consts = i.system.statementFaults i.consts :=
+      Spec.System.statementFaults_statements _ (by simp only [Spec.System.statements, hp])
     simp only [fault, premisesOk, hp, ha, i.system.formalized_reserved, hcp]
     rfl
   have hno : ∀ o, fault i = some o → withoutUnformalized o = o := by
@@ -913,7 +913,35 @@ theorem fault_none_columns (i : Input) (h : fault i = none) :
   repeat' split at h
   all_goals try cases h
   rename_i hp _
-  simpa using hp
+  simp only [Spec.System.statementFaults, List.isEmpty_iff, Bool.not_eq_false, List.append_eq_nil_iff] at hp
+  exact hp.2
+
+/-- 題名: 要件の文として挙げた定数に読み取れないものがあれば、検証は判定に進まない
+
+Without a fault, every constant named as a statement was read as a statement with its target and its output
+columns; otherwise the run ends with the reason that names the constant.
+
+変数:
+* `i` — 検証の入力。例: 列の一覧を 2 つの一覧の連結で書いた要件の文を含む要件体系の検証の入力
+* `n` — 要件の文として挙げた定数の名前。例: `Shop.amountPositive` -/
+theorem fault_none_statements (i : Input) (h : fault i = none) (n : Lean.Name)
+    (hn : n ∈ i.system.statements) : ∃ cs, Spec.statedColumns i.consts n = some cs := by
+  unfold fault at h
+  repeat' split at h
+  all_goals try cases h
+  rename_i hp _
+  simp only [Spec.System.statementFaults, List.isEmpty_iff, Bool.not_eq_false, List.append_eq_nil_iff,
+    List.filterMap_eq_nil_iff] at hp
+  have := hp.1 n (List.mem_eraseDups.2 hn)
+  unfold Spec.statementProblem at this
+  unfold Spec.statedColumns
+  cases hl : Spec.lookup i.consts n with
+  | none => simp [hl] at this
+  | some c =>
+    simp only [hl] at this
+    split at this
+    · rename_i hs; simp [hs]
+    · cases this
 
 /-- 題名: 終了コード 0 のとき、モデル・要件体系・証拠の 3 つの証明書をカーネルがすべて確かめている
 

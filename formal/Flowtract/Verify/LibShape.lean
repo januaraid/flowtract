@@ -113,6 +113,12 @@ def Checkers.withLib (c : Checkers) (L : ReqLib) : Checkers := { c with lib := L
   funext x1 x2; unfold outputColumnsOk; simp
   cases c.lib.req x2.statement <;> simp
 
+@[simp] theorem statementColumnDifferences_libShape (c : Checkers) :
+    statementColumnDifferences (c.withLib c.lib.shape) = statementColumnDifferences c := by
+  funext x1 x2; unfold statementColumnDifferences; simp
+  cases c.lib.req x2.statement <;>
+    cases c.outputColumns x1.impl.version.compiledArtifact x1.spec.target <;> simp
+
 @[simp] theorem columnsOk_libShape (c : Checkers) :
     columnsOk (c.withLib c.lib.shape) = columnsOk c := by
   funext x1; unfold columnsOk; simp

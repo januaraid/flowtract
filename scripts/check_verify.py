@@ -3376,8 +3376,10 @@ def check_output_columns(r, made):
              ("renamed", stated.replace("amount_cents", "amount"), 1, "outputColumns", [(2, "amount", "amount_cents")]),
              ("letter case", stated.replace("order_id", "Order_ID"), 1, "outputColumns", [(0, "Order_ID", "order_id")]),
              ("one column missing", stated.rsplit(", ⟨", 1)[0], 3, "types", [(2, None, "amount_cents")]),
-             ("a name twice", stated.replace("customer_id", "ORDER_ID"), 3, None, None),
-             ("no column", "", 3, None, None)]
+             ("a space after a name", stated.replace("order_id", "order_id "), 1, "outputColumns", [(0, "order_id ", "order_id")]),
+             ("a name twice", stated.replace("customer_id", "ORDER_ID"), 3, None, "ORDER_ID"),
+             ("no column", "", 3, None, "What to do: write every output column"),
+             ("a computed list", stated + "] ++ [", 3, None, "What to do: write every output column")]
 
     def named(c):
         return c and c["name"]
@@ -3391,14 +3393,22 @@ def check_output_columns(r, made):
             replace_in(project / "Shop" / "PipelineTest" / "Requirements.lean", stated, columns)
             code, out, err = r.run("verify", [*r.pipeline(fw, project), "--format", "json"])
             check(code == expected and not says_established(out, err), f"{fw}, {name}: ends with {expected} and nothing says established (exit {code}: {text(err)[:400]})")
-            if found is None:
-                check("output column" in text(err) + text(out), f"{fw}, {name}: the fault of the stated columns is named ({text(err)[:400]})")
+            if reason is None:
+                check(found in text(err) + text(out) and "rowsFromOrders" in text(err) + text(out), f"{fw}, {name}: the fault of the stated columns is named ({text(err)[:400]})")
                 continue
             doc = json.loads(out)
             check(doc["reason"]["code"] == reason and doc["outputColumns"]["agree"] is False and differences(doc) == found,
                   f"{fw}, {name}: the reason is {reason}, and the report lists exactly the columns that differ ({doc['reason']['code']}: {differences(doc)})")
             check(all(p["result"] == "notProved" for p in doc["propositions"]) and not doc["established"], f"{fw}, {name}: no proposition is shown as proved")
+            if name == "a space after a name":
+                check("U+0020" in doc["reason"]["text"], f"{fw}, {name}: the character that cannot be seen is named ({doc['reason']['text'][:300]})")
             if name == "exchanged":
+                # the proofs are accepted: nothing tells the reader to write or repair one
+                code, out, err = r.run("check", ["--artifact", "proof", *r.pipeline(fw, project), "--format", "json"])
+                problems = json.loads(out)["problems"]
+                check(code == 1 and problems and all("customer_id" in p and "does not establish the goal" not in p for p in problems), f"{fw}, {name}: the check of proofs names the columns and no missing proof (exit {code}: {problems})")
+                code, out, err = r.run("verify", r.pipeline(fw, project))
+                check(code == 1 and "      to do: " not in text(out), f"{fw}, {name}: the text report asks for no proof (exit {code})")
                 out_dir = made.tmp / f"columns-package-{fw}"
                 code, out, err = r.run("instruct", ["--task", "prove", *r.pipeline(fw, project), "--out", out_dir, "--overwrite", "yes"])
                 package = out_dir / "flowtract-work-package.json"

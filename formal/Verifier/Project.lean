@@ -329,7 +329,7 @@ def outputColumns (env : Environment) (e : Expr) : Option (List OutputColumn) :=
   | .ok xs => xs.mapM fun x =>
     match ctorApp (named env x) with
     | some (``OutputColumn.mk, #[n, t]) =>
-      match (text "" (named env n)).toOption, sqlType t with
+      match (text "" (named env n)).toOption, sqlType (named env t) with
       | some n, some t => some ⟨n, t⟩
       | _, _ => none
     | _ => none

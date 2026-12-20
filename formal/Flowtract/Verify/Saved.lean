@@ -1351,7 +1351,7 @@ in this order, and the first violation is the reason of the refusal:
 4. the implementation can be read, is about the target the document names, and has the
    identification the document states; the list of source files can be read and the files in it
    that are no Lean sources have the identification the document states;
-5. its conditions are exactly the twelve conditions of a verification, each once and in the
+5. its conditions are exactly the conditions of a verification (`conditionOrder`), each once and in the
    order every report lists them (`conditionsClosed`);
 6. the document does not contradict itself (`consistent`): whether it is established, its
    exit code, its reason and its first line are what they are computed to be from its
@@ -1386,7 +1386,7 @@ def read (hash : ByteArray → String) (text : String) (j : Json) : Except Strin
       else if identitiesIn ids .otherFiles ≠ some (filesDigest hash src) then
         .error "the files it lists do not have the identification of the files it states"
       else if conditionsClosed j ≠ true then
-        .error "its conditions are not exactly the twelve conditions of a verification, each once and in the order a report lists them"
+        .error "its conditions are not exactly the conditions of a verification, each once and in the order a report lists them"
       else if consistent j ≠ true then
         .error "it contradicts itself: whether the verification is established, the exit code, the reason or the first line is not what its conditions and the results of its propositions give, its notice or its trust statements are not those of this version, or it says established and lists a proposition that is not proved or a counterexample"
       else

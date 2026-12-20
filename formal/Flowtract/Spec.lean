@@ -713,12 +713,22 @@ def System.columnProblems (consts : List ConstInfo) (s : System) : List Problem 
         (if s.outputColumns consts = some cs then [] else
           [.otherColumns n ((s.statements.find? fun m => (statedColumns consts m).isSome).getD n)])
 
+/-- 意味: 要件の文として挙げた定数の問題の全部。読み取れない定数（環境に無い、要件の文でない、対象や出力の列が値として
+書かれていない）と、述べる出力の列の問題。 -/
+def System.statementFaults (consts : List ConstInfo) (s : System) : List Problem :=
+  s.statements.eraseDups.filterMap (statementProblem consts) ++ s.columnProblems consts
+
 theorem System.columnProblems_statements (consts : List ConstInfo) {s t : System}
     (h : s.statements = t.statements) : s.columnProblems consts = t.columnProblems consts := by
   have ho : s.outputColumns consts = t.outputColumns consts := by
     simp only [System.outputColumns, h]
   unfold System.columnProblems
   rw [h, ho]
+
+theorem System.statementFaults_statements (consts : List ConstInfo) {s t : System}
+    (h : s.statements = t.statements) : s.statementFaults consts = t.statementFaults consts := by
+  unfold System.statementFaults
+  rw [h, System.columnProblems_statements consts h]
 
 /-- **The structural problems of a requirement system**, beyond those of the abstract
 draft check. A system without any proposition and without assumptions has none unless an
@@ -772,6 +782,10 @@ def evidenceProblems (consts : List ConstInfo) (s : System) (es : List Evidence)
       (fun e => .noSuchProposition e.proposition e.kind) ++
     (es.flatMap (·.used)).eraseDups.filterMap (assumptionProblem consts)
 
+/-- 意味: 出力の列の書き方を述べる文。 -/
+def howToStateColumns : String :=
+  "What to do: write every output column of the final table with its name and type, in order, as a list: `columns := [⟨\"order_id\", .int64⟩, …]`. The list, a name or a type may be a constant with such a value; nothing is computed (no `++`, no `map`)"
+
 /-- 意味: 構造上の問題を、1 行の文にしたもの。 -/
 def Problem.describe : Problem → String
   | .emptyId w => "an empty identifier or name (" ++ w ++ ")"
@@ -780,7 +794,7 @@ def Problem.describe : Problem → String
     "the proposition " ++ id ++ " (" ++ (match k with | .post => "post" | .success => "success") ++
       ") is declared more than once"
   | .unknownConstant n => "the constant " ++ n.toString ++ " is not in the compiled project"
-  | .notStatement n => "the constant " ++ n.toString ++ " is named as a statement and is not of type Flowtract.ReqDef (or its target and its columns with their names and types are not literals). A statement states the output columns of the final table as `columns := [⟨\"order_id\", .int64⟩, …]`"
+  | .notStatement n => "the constant " ++ n.toString ++ " is named as a statement and is not of type Flowtract.ReqDef , or its target or its output columns cannot be read, because they are computed. " ++ howToStateColumns
   | .notAssumption n => "the constant " ++ n.toString ++ " is named as an assumption and is not of type Flowtract.AssumptionDef (or its declared tables are not literals)"
   | .noSuchProposition id k =>
     "evidence names the proposition " ++ id ++ " (" ++ (match k with | .post => "post" | .success => "success") ++
@@ -790,11 +804,11 @@ def Problem.describe : Problem → String
   | .reservedRequirement =>
     "the requirement identifier " ++ normalExecutionId ++ " is reserved for the requirement of normal execution that Flowtract adds to every requirement system"
   | .columns n .noColumns =>
-    "the statement " ++ n.toString ++ " states no output column of the final table; write every column with its name and type, in order: `columns := [⟨\"order_id\", .int64⟩, …]`"
+    "the statement " ++ n.toString ++ " states no output column of the final table. " ++ howToStateColumns
   | .columns n (.emptyName k) =>
     "the statement " ++ n.toString ++ " states no name for column " ++ toString (k + 1) ++ " of the final table"
   | .columns n (.repeatedName c) =>
-    "the statement " ++ n.toString ++ " states the column name " ++ c ++ " of the final table more than once (letter case does not tell column names apart in BigQuery)"
+    "the statement " ++ n.toString ++ " states the column name " ++ shownName c ++ " of the final table more than once (letter case does not tell column names apart in BigQuery)"
   | .otherColumns n m =>
     "the statement " ++ n.toString ++ " states other output columns of the final table than the statement " ++ m.toString ++ "; a final table has one list of columns: write it once as a constant and use it in every statement"
 
@@ -807,6 +821,8 @@ def Problem.describeJa : Problem → String
     "要件の文 " ++ n.toString ++ " の述べる出力の列に、名前 " ++ c ++ " が 2 つ以上あります（大文字と小文字の違いは区別しません）。"
   | .otherColumns n m =>
     "要件の文 " ++ n.toString ++ " の述べる出力の列が、要件の文 " ++ m.toString ++ " の述べる列と違います。"
+  | .notStatement n => "要件の文 " ++ n.toString ++
+    " の述べる出力の列を読み取れません（計算で作られている、など）。名前と型を、`columns := [⟨\"order_id\", .int64⟩, …]` のように順に並べて書いてください。"
   | p => p.describe
 
 end Flowtract.Spec
