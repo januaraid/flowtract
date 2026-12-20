@@ -185,7 +185,7 @@ definition) in the same order, the same declared input tables. Nothing is said a
 the framework, the artifact files, the warnings.
 
 意味: 2 つの変換の結果の内容が同じであること。対象、ノード（名前、種別、クエリ、定義の識別値）とその
-順、宣言された外部入力テーブルのスキーマが同じ。どの枠組みの、どの成果物ファイルから来たかは問わない。 -/
+順、宣言された外部入力テーブルのスキーマが同じ。どのフレームワークの、どの成果物ファイルから来たかは問わない。 -/
 structure SameContent (t t' : Translation) : Prop where
   target : t'.target = t.target
   nodes : t'.nodes = t.nodes
@@ -392,7 +392,7 @@ private theorem alike_from (i : Input) (L : ReqLib) (t : Translation) (rv : Dige
       rw [hx _ _ rfl]
     | _ => rfl
 
-/-- 題名: 同じ内容の変換の結果からは、どの枠組みのどの成果物から来ても、同じ証明目標ができる
+/-- 題名: 同じ内容の変換の結果からは、どのフレームワークのどの成果物から来ても、同じ証明目標ができる
 
 **The goals do not depend on where the translation came from.** The proposition to prove for a
 requirement, the one for normal execution and the one for a set of assumptions are the same.
@@ -443,7 +443,7 @@ private theorem fault_from (i : Input) (t : Translation) (rv : Digest)
   rw [hd, hp]
   rfl
 
-/-- 題名: 内容が同じ変換の結果についての 2 つの検証は、枠組みや成果物のファイルが違っても、同じ終了コードで終わり、どの命題の結果と理由も同じである
+/-- 題名: 内容が同じ変換の結果についての 2 つの検証は、フレームワークや成果物のファイルが違っても、同じ終了コードで終わり、どの命題の結果と理由も同じである
 
 **The outcome of the run of the product does not depend on where the translation came from.**
 For the same requirement system, evidence and answers of the kernel, two translations with the

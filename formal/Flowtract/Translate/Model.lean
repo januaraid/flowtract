@@ -275,6 +275,7 @@ end
 
 def renderFast (j : Json) : String := renderTo "" j
 
+/-- 題名: 実行される高速な JSON の書き出しは、定義どおりの書き出しと等しい -/
 @[csimp] theorem renderJson_eq_fast : @renderJson = @renderFast := by
   funext j; simp [renderFast, renderTo_eq]
 

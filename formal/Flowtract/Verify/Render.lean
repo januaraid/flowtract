@@ -1779,6 +1779,20 @@ def contextOf (i : Input) (imports : List String) (library : List Digest)
       else none
     messages := fun _ => [] }
 
+/-- 意味: 要件の文が使う定義で、プロジェクトの外のパッケージが提供し、作業パッケージに文を入れて
+いないもの。名前と、それを定めるモジュールの名前。 -/
+structure OutsideDefinition where
+  name : Lean.Name
+  module : Lean.Name
+  deriving DecidableEq, Repr
+
+/-- 意味: 入れていない定義 1 件の、文書での形。名前、モジュール、ライブラリ（モジュール名の先頭の
+部分）、入れていないことの説明。 -/
+def outsideJson (d : OutsideDefinition) : Json :=
+  .obj [("name", .str d.name.toString), ("module", .str d.module.toString),
+    ("library", .str d.module.getRoot.toString),
+    ("text", .str "provided by this library, not included in the package; the project can import the module")]
+
 /-- **The work package as a document** (`flowtract-work-package/3`): the package of
 `Assist.package` (task, rules, definitions with their Lean text, goals, nodes, products,
 how to check, what Flowtract does not judge, what is unavailable) together with what is
@@ -1793,7 +1807,7 @@ unavailable information is listed and never read as "no dependencies".
 条件・目標の定義の名前・名前で挙げた定数、宣言された入力テーブル、認められた公理）を添える。
 使えないパッケージは、そう明示する。 -/
 def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
-    (moduleFile : String) (moduleSource : String) : Json :=
+    (moduleFile : String) (moduleSource : String) (outside : List OutsideDefinition) : Json :=
   .obj [("schema", .str packageFormat),
     ("message", .str "WORK PACKAGE; NO VERIFICATION WAS PERFORMED OR ESTABLISHED. Products are checked with `flowtract check` and decided by `flowtract verify`."),
     ("task", .str (tag p.task)),
@@ -1818,6 +1832,7 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
     ("definitions", .arr (p.definitions.map materialJson)),
     ("statements", .arr (p.statements.map materialJson)),
     ("undeterminedDependencies", strs p.undetermined),
+    ("definitionsNotIncluded", .arr (outside.map outsideJson)),
     ("generatedModule", .obj [("file", .str moduleFile), ("namespace", .str namespaceName.toString),
       ("lean", .str moduleSource)]),
     ("model", .obj [("target", .str i.model.target),

@@ -25,6 +25,16 @@ reading_phrase vrInputUsable (c : Checkers) (r : Request) : "{c}が{r}の入力�
 reading_phrase vrRangeSupported (c : Checkers) (r : Request) : "{r}の処理が{c}の対応範囲に収まるかの判定"
   note "実行設定と依存閉包の条件。" := rangeSupported c r
 
+/-! ## Results from another origin -/
+
+reading_phrase vrSameContent (t t' : Translate.Translation) : "変換の結果{t}と{t'}の内容（対象、ノード、入力テーブルのスキーマ）が同じである" := Verify.SameContent t t'
+reading_phrase vrInputFrom (i : Verify.Input) (t : Translate.Translation) (rv : Digest) : "{i}の変換の結果を{t}に、ソースの版を{rv}に置き換えた入力" := i.from t rv
+reading_phrase vrDbtWithVersion (c : Adapter.Dbt.Compiled) (v : String) : "dbt のコンパイル結果{c}の、マニフェストの dbt の版の値だけを{v}に置き換えたもの" := c.withVersion v
+reading_noun vrRenderJson : "JSON の文字への書き出し（定義どおりのもの）" := @Translate.renderJson
+reading_noun vrRenderFast : "JSON の文字への書き出し（実行される高速なもの）" := @Translate.renderFast
+reading_noun vrFeeds : "改行の変換（定義どおりのもの）" := @Verify.Saved.feeds
+reading_noun vrFeedsFast : "改行の変換（実行される高速なもの）" := @Verify.Saved.feedsFast
+
 /-! ## A run -/
 
 reading_phrase vrInputConsts (i : Verify.Input) : "{i}で読み取った定数の一覧" := i.consts

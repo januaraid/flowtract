@@ -42,6 +42,8 @@ import Flowtract.Verify.EndToEnd
 import Flowtract.Verify.ProductRun
 import Flowtract.Verify.PrintedReport
 import Flowtract.Translate.Refusal
+import Flowtract.Adapter.DbtVersion
+import Flowtract.Verify.Origin
 import Flowtract.Verify.Saved
 import Flowtract.Verify.Status
 import Flowtract.Schema.Nested
@@ -207,7 +209,9 @@ def requirements : List Entry := [
           scene := some {
             who := "要件の変更を AI に頼むための材料を設計する保守担当者"
             situation := "要件が使う定義の 1 つを読み取れず、その先に何があるかが分からない"
-            wants := "足りない定義が黙って省かれず、不足として AI に伝わる形になることを確かめる" } }, statements := [``Flowtract.Assist.requirement_dependencies] },
+            wants := "足りない定義が黙って省かれず、不足として AI に伝わる形になることを確かめる" }
+          implementation := "証明を書くための作業パッケージ（instruct）では、プロジェクトの外のパッケージ（Mathlib など）が定める定義は、文を入れず、名前・モジュール・ライブラリを一覧（definitionsNotIncluded）に挙げる。どこにあるかが分かり、プロジェクトから読み込めるので、取得できなかった不足とは数えず、パッケージは使えるとする。"
+          limits := "命題が述べるのは、依存の情報を渡された範囲である。プロジェクトの外の定義を一覧に挙げることは、検証のプログラムの動きで、命題は述べていない。" }, statements := [``Flowtract.Assist.requirement_dependencies] },
       { title := "作業パッケージが使えるとされるのは、名指すものすべてに Lean の文が付き、依存が確定しているときだけである",
         description := {
           summary := "識別子（ダイジェスト）だけを渡しても、内容を渡したことにはならない。名指したものの中身が欠けていれば、そのパッケージは使えるとはされない。"
@@ -442,7 +446,7 @@ def requirements : List Entry := [
         description := {
           summary := "要件体系のページに載る命題のどれについても、その文が、この実行のモデルについて証明されている。証明が使った前提は、どれも、その命題か要件体系の全体に置かれた前提としてページに載っている。"
           scene := some { who := "要件のレビュー担当者", situation := "カタログで命題と前提を確かめ、検証は成立している", wants := "自分が読んだ命題が、そのまま証明されたものだと考えてよいかを知る" }
-          scope := "同じ要件体系について、カタログを作り、検証した場合について述べる。保存された検証結果とカタログが同じ要件体系のものかどうかは、識別を比べて確かめる（この要件の別の条件）。前提が互いに矛盾しないことは、REQ-25 が扱う。"
+          scope := "要件体系の作成者が書いた要件のページについて述べる。Flowtract が加える正常実行の要件が、検証の成立のときに証明されていることは、REQ-08 が扱う。同じ要件体系について、カタログを作り、検証した場合について述べる。保存された検証結果とカタログが同じ要件体系のものかどうかは、識別を比べて確かめる（この要件の別の条件）。前提が互いに矛盾しないことは、REQ-25 が扱う。"
           trust := "カーネルが受理した証明の定理は、問うた目標を証明しているという仮定のもとで成り立つ。" }, statements := [``Flowtract.Verify.shown_is_proved] },
       { title := "カタログは、AI・サーバー・証明を使わずに、同じ入力から同じ内容の、1 つの自己完結した HTML として生成される",
         description := {
@@ -565,7 +569,7 @@ def requirements : List Entry := [
             wants := "古い証明を消さなくても、新しい証明で検証を通す" }
           limits := "プロジェクトがビルドできることが前提である。古い証明がコンパイルできなければ、プロジェクトはビルドできず、使えない入力（3）で終わる。"
           outOfScope := "今回の証明目標の反例として確かめられた証拠。それは検証を成立させない（REQ-11）。"
-          technical := "成立する検証の証拠に、反例でない証拠を 1 件足しても、終了コードは 0 のままである。条件は 3 つある。足す証拠が、要件体系にある命題を指すこと。報告の前に終わる事情（検査の失敗、使うと述べた前提の名前の重なりなど）が無いこと。足す証拠の定理が、許可されていない公理に依るなら、ほかの証拠の定理とは別のものであること。"
+          technical := "成立する検証の証拠に、反例でない証拠を 1 件足しても、終了コードは 0 のままである。条件は 4 つある。どの証拠にも、確かめた事実の欄があること（検証のプログラムが、証拠ごとに 1 つずつ作る）。足す証拠が、要件体系にある命題を指すこと。報告の前に終わる事情（検査の失敗、使うと述べた前提の名前の重なりなど）が無いこと。足す証拠の定理が、許可されていない公理に依るなら、ほかの証拠の定理とは別のものであること。"
           notes := "製品の証拠は、証明目標も来歴も宣言しない。どの証拠も、今回の証明目標に照らす。" },
         statements := [``Flowtract.Verify.extra_proof_no_harm] },
       { title := "仕様のどの命題にも当たらない証拠を 1 つでも含む依頼は、検証が成立しない",
@@ -637,21 +641,24 @@ def requirements : List Entry := [
             who := "検証を呼び出すスクリプトを書く人"
             situation := "必須の指定を 1 つ書き忘れた"
             wants := "書き忘れたまま何かが実行されず、呼び出しの誤りとして直せる" }
-          technical := "呼び出しが整っているとは、その操作のオプションだけを使い、重複が無く、必須のものがそろい、値が受け付けられることである。" }, statements := [``Flowtract.Cli.parse_ok_iff] },
+          technical := "呼び出しが整っているとは、その操作のオプションだけを使い、重複が無く、必須のものがそろい、値が受け付けられることである。"
+          limits := "操作 docs と docs-site のコマンドラインは、Rust のプログラムが別に読む（REQ-22）。それらについては、命題は述べていない。" }, statements := [``Flowtract.Cli.parse_ok_iff] },
       { title := "未知の操作と未知のオプションは拒否する",
         description := {
           summary := "未知のオプションは、どの位置にあっても拒否する。"
           scene := some {
             who := "検証を手で動かすデータ開発者"
             situation := "時間の上限を指すオプションの綴りを間違えた"
-            wants := "上限を付けたつもりで、付いていない長い検証を走らせてしまわない" } }, statements := [``Flowtract.Cli.unknown_operation_rejected, ``Flowtract.Cli.unknown_option_rejected] },
+            wants := "上限を付けたつもりで、付いていない長い検証を走らせてしまわない" }
+          limits := "操作 docs と docs-site のコマンドラインは、Rust のプログラムが別に読む（REQ-22）。それらについては、命題は述べていない。" }, statements := [``Flowtract.Cli.unknown_operation_rejected, ``Flowtract.Cli.unknown_option_rejected] },
       { title := "受け付けた呼び出しでは、1 つのオプションの値は 1 つである",
         description := {
           summary := "同じオプションが 2 回あるときに、後のものを採るという扱いをしない。"
           scene := some {
             who := "CI の設定を共有するチーム"
             situation := "共通の設定と個別の設定をつなげたら、検証の対象が 2 回指定された"
-            wants := "どちらのテーブルが検証されたのかと迷う前に、重複を直す" } }, statements := [``Flowtract.Cli.value_unique] },
+            wants := "どちらのテーブルが検証されたのかと迷う前に、重複を直す" }
+          limits := "操作 docs と docs-site のコマンドラインは、Rust のプログラムが別に読む（REQ-22）。それらについては、命題は述べていない。" }, statements := [``Flowtract.Cli.value_unique] },
       { title := "検証対象の名前は、ちょうど 1 つのノードを指すときだけ受け付け、あいまいな名前は、すべての候補を示して断る",
         description := {
           summary := "候補が無い名前は「不明」として、候補が複数ある名前は「あいまい」として断る。優先順位で 1 つを選ぶことをしない。"
@@ -994,13 +1001,9 @@ def requirements : List Entry := [
             who := "dbt を新しい版に上げたチーム"
             situation := "マニフェストの形式の版は同じで、dbt の版の番号だけが変わった"
             wants := "Flowtract の更新を待たずに、同じように読み取れる" }
-          confirm := [
-            { what := "版の番号だけを変えた成果物が、警告つきで読み取られること"
-              how := "scripts/check_read.py の、版だけを変えた成果物の場合を見る" }]
-          technical := "コンパイル結果どうしの dbt の版が違うとき、形式の版（マニフェスト v12、run-results v6）が違うときは、番号の値とは別の理由で、使えないとする。"
-          implementation := "検査（scripts/check_read.py）が、版だけを変えた成果物が警告つきで読み取られることを、例で確かめる。"
-          notFormal := "Dataform と同じ形の命題を書けるが、コンパイル結果どうしの比較を含む証明をまだ作っていない。" },
-        statements := [] }],
+          technical := "使えない理由の無いコンパイル結果について、どのマニフェストの版の値も、数字を含むほかの同じ値に変えると、使えない理由は無いままで、対応範囲外のものも、読み取ったノードとソースも変わらない。コンパイル結果どうしの dbt の版が違うとき、形式の版（マニフェスト v12、run-results v6）が違うときは、番号の値とは別の理由で、使えないとする。"
+          implementation := "確かめた版でなければ、警告が付く（この要件の別の条件）。" },
+        statements := [``Flowtract.Adapter.Dbt.version_alone_accepted] }],
     theorems := [``Flowtract.versionOk_iff, ``Flowtract.Adapter.find_by_name, ``Flowtract.Examples.Interface.incremental_declaration_required, ``Flowtract.Examples.Interface.extraction_accepted, ``Flowtract.Adapter.problems_eq_nil_iff, ``Flowtract.Adapter.toGraph_edge, ``Flowtract.Adapter.candidates_toGraph, ``Flowtract.Adapter.combinationOutcome_kind, ``Flowtract.Adapter.judgeTarget_kind, ``Flowtract.Adapter.judge_kind, ``Flowtract.Adapter.readAnswer_kind, ``Flowtract.Examples.Interface.cycle_rejected, ``Flowtract.Examples.Interface.read_outcomes, ``Flowtract.Adapter.Dbt.nodeKind_supported, ``Flowtract.Adapter.Dbt.runProblems_ne_nil, ``Flowtract.Adapter.Dbt.flag_dependent_unsupported, ``Flowtract.Adapter.Dbt.runProblems_flag, ``Flowtract.Adapter.Dbt.runProblems_noflag, ``Flowtract.Adapter.Dbt.flag_dependence_warned, ``Flowtract.verify_sound] },
   { id := "REQ-07",
     title := "SQL を証明の対象である中間表現に変換しても、SQL の意味と型が変わらない",
@@ -1200,20 +1203,68 @@ def requirements : List Entry := [
             situation := "解析器の正しさは証明されておらず、信頼しているものの 1 つである"
             wants := "解析器が誤った答えを返しても、どの成果物を調べ、最初に何を尋ねるかまでは影響が及ばないことを確かめる" }
           limits := "2 回目以降の依頼が段のあいだで変わらないこと、段の数の上限が毎回小さくなることは、定理ではない。" }, statements := [``Flowtract.Translate.static_responses] },
-      { title := "操作 translate は、読み取り（read）が断るものを同じ結果で断り、固定した解析器・ランタイムでないとき、スキーマの宣言が足りないとき、増分更新のノードがあるとき、SQL が読むテーブルが宣言された依存と合わないとき、解析器が文を拒否したときに、理由を示して断る",
+      { title := "コマンドラインの誤りと、読み取り（read）が断る成果物は、変換も同じ結果で断る",
         description := {
-          summary := "変換を確かに行えない入力は、それぞれ決まった終了コードと理由で断る。"
+          summary := "コマンドラインの誤りは、ほかの何が誤っていても最初に報告する。読み取りが断る成果物では、読み取りの答えをそのまま返す。"
           scene := some {
             who := "初めて translate を動かしたデータ開発者"
-            situation := "変換が断られ、結果が得られなかった"
-            wants := "直すのが成果物なのか、入力テーブルの宣言なのか、SQL なのかを、理由から見分ける" }
+            situation := "read が断った成果物を、そのまま translate に渡した"
+            wants := "同じ理由が示され、直すのは変換の設定ではなく成果物だと分かる" } },
+        statements := [``Flowtract.Translate.step_command_line_first, ``Flowtract.Translate.step_reading_refused] },
+      { title := "解析器、ランタイム、型の表のどれかが、固定したものと違えば、変換は終了コード 5 で断る",
+        description := {
+          summary := "別の解析器で解釈した SQL を、変換の結果として出さない。"
+          scene := some {
+            who := "Flowtract の配布物を作る保守担当者"
+            situation := "違う版の解析器のモジュールを、誤って組み込んだ"
+            wants := "違う解釈のまま検証が進まず、SQL の誤りとしてでもなく、道具の失敗として気づく" } },
+        statements := [``Flowtract.Translate.step_analyzer_refused] },
+      { title := "依存閉包が読む外部テーブルのスキーマの宣言が 1 つでも欠けていれば、変換は終了コード 3 で断る",
+        description := {
+          summary := "列の名前や型を、推測で補わない。"
+          scene := some {
+            who := "初めて translate を動かしたデータ開発者"
+            situation := "外部の入力テーブルのうち 1 つを、Lean で宣言し忘れた"
+            wants := "直すのが SQL ではなく、入力テーブルの宣言だと分かる" } },
+        statements := [``Flowtract.Translate.step_schema_missing_refused] },
+      { title := "依存閉包に増分更新のノードがあれば、変換は終了コード 4 で断る",
+        description := {
+          summary := "製品がまだ扱えない更新を、全件を作り直すテーブルとして扱わない。"
+          scene := some {
+            who := "増分更新のテーブルを検証しようとしたデータ開発者"
+            situation := "対象の上流に、増分更新のテーブルが 1 つある"
+            wants := "SQL の誤りではなく、Flowtract がまだ対応していないのだと知り、証明を書き始める前に対象を選び直す" } },
+        statements := [``Flowtract.Translate.step_incremental_refused] },
+      { title := "SQL が読むテーブルが、宣言された依存と合わなければ、変換は終了コード 3 で断る",
+        description := {
+          summary := "どちらが正しいかを推測せず、食い違いとして断る。"
+          scene := some {
+            who := "依存を手で宣言しているデータ開発者"
+            situation := "SQL から外したテーブルが、依存の宣言に残っている"
+            wants := "直すのが、成果物の依存の宣言か SQL のどちらかだと分かる" } },
+        statements := [``Flowtract.Translate.step_dependencies_refused] },
+      { title := "解析器が拒否した文があれば、変換は終了コード 4 で断る",
+        description := {
+          summary := "拒否された文を、読めたところまでで変換しない。"
+          scene := some {
+            who := "SQL を書き換えたデータ開発者"
+            situation := "関数の名前の綴りを間違えたままコンパイルした"
+            wants := "変換の結果が出ず、解析器のメッセージから、どの SQL を直すかが分かる" }
+          implementation := "解析器のメッセージを、そのまま理由に含める。" },
+        statements := [``Flowtract.Translate.step_rejection_refused] },
+      { title := "変換が断って終わるときの終了コードは 2 以上であり、成功（0）とも、検証の不成立（1）とも取り違えられない",
+        description := {
+          summary := "断る理由が何であっても、そうである。"
+          scene := some {
+            who := "CI で translate を動かしているデータ開発者"
+            situation := "終了コードだけを見て、次の段へ進むかどうかを決めている"
+            wants := "断られた変換を、成功や、証明が足りないだけの状態と取り違えない" }
           confirm := [
             { what := "断る場合ごとに、終了コードと理由が、決めたとおりであること"
               how := "scripts/check_translate.py が、一覧（testdata/shop/artifacts/TRANSLATE-CASES.md）の場合をすべて動かす。理由の文は、その出力を読んで確かめる" }]
-          technical := "判定の全体（Translate.step）は形式仕様の定義であり、製品はそれをそのまま実行する。解析器が拒否した文は終了コード 4、型付けの失敗は 5 とする（理由は Flowtract.Translate の冒頭）。"
-          implementation := "製品の検査（テスト用プロジェクトのすべての対象と、改変した成果物）で、場合ごとの終了コードを確かめている。"
-          limits := "命題は、題名に挙げた場合を、判定の順に 1 つずつ述べる。どれも「それより前の判定を通ったなら、後に何があっても、この終わり方をする」という形である。理由の文の内容、対象が論理ビューでテーブルを読む場合、型付けの失敗などの、ほかの断り方は、個別には述べない（どれも終了コードは 2 以上である）。" },
-        statements := [``Flowtract.Translate.step_command_line_first, ``Flowtract.Translate.step_reading_refused, ``Flowtract.Translate.step_analyzer_refused, ``Flowtract.Translate.step_schema_missing_refused, ``Flowtract.Translate.step_incremental_refused, ``Flowtract.Translate.step_dependencies_refused, ``Flowtract.Translate.step_rejection_refused, ``Flowtract.Translate.step_stopped_exit] }],
+          technical := "判定の全体（Translate.step）は形式仕様の定義であり、製品はそれをそのまま実行する。断る場合を、判定の順に 1 つずつ、条件として挙げている。どれも「それより前の判定を通ったなら、後に何があっても、この終わり方をする」という形である。"
+          limits := "理由の文の内容は、命題で述べない。対象が論理ビューでテーブルを読む場合、型付けの失敗などの、ほかの断り方は、終了コードが 2 以上であることだけを述べる。" },
+        statements := [``Flowtract.Translate.step_stopped_exit] }],
     theorems := [``Flowtract.Translate.translate_closure_sound, ``Flowtract.Translate.translate_dag_sound, ``Flowtract.Pipeline.closureSem_asTables, ``Flowtract.Pipeline.closureSem_views_exact, ``Flowtract.Pipeline.exactView_read, ``Flowtract.Pipeline.withViews_unread, ``Flowtract.Pipeline.withViews_view_failure, ``Flowtract.Pipeline.inlined_permitted, ``Flowtract.Pipeline.Example.reader_fails_on_dropped_row, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.Resolved.message_fields_allowed, ``Flowtract.Resolved.builtinName_of_builtin, ``Flowtract.Resolved.Examples.builtins_injective, ``Flowtract.Verify.step_statements_faithful, ``Flowtract.Sql.lowerE_iff, ``Flowtract.Sql.Expr.type_progress, ``Flowtract.Sql.Expr.exact_sem, ``Flowtract.Sql.lowerQ_fails, ``Flowtract.Sql.Examples.badLower_unsound, ``Flowtract.Pipeline.stepExact_schema, ``Flowtract.Sql.Registry.apply_typed, ``Flowtract.Sql.Registry.apply_total, ``Flowtract.Sql.core_consistent, ``Flowtract.Sql.core_includesCore, ``Flowtract.Sql.conn_sem, ``Flowtract.Sql.Registry.apply_eager, ``Flowtract.Sql.Registry.apply_form, ``Flowtract.Sql.SigSpec.exactFn_spec, ``Flowtract.Sql.lowerCore_fails, ``Flowtract.Sql.exact_sem, ``Flowtract.Sql.success_of_rowFun, ``Flowtract.Sql.safe_no_caught_error, ``Flowtract.Sql.safe_uncaught_remains, ``Flowtract.Sql.safe_success, ``Flowtract.Sql.safe_arg_error, ``Flowtract.Sql.safe_abs_min, ``Flowtract.endToEnd_partial, ``Flowtract.endToEnd_total, ``Flowtract.verify_sound, ``Flowtract.Translate.translate_node_sound, ``Flowtract.Resolved.builtins_registered, ``Flowtract.Resolved.Examples.convert_validOrders, ``Flowtract.Resolved.Examples.read_timestamp_refused, ``Flowtract.Resolved.Examples.output_timestamp_refused, ``Flowtract.Resolved.Examples.disagreeing_tree_refused, ``Flowtract.Resolved.Examples.anonymous_output_refused, ``Flowtract.Resolved.Examples.no_output_refused, ``Flowtract.Resolved.Examples.misstated_kind_refused, ``Flowtract.Resolved.Examples.chain_premises, ``Flowtract.Resolved.Examples.chain_sound, ``Flowtract.Resolved.Examples.owner_example_request, ``Flowtract.Resolved.Examples.owner_example_convert, ``Flowtract.Resolved.Examples.unknown_type_refused, ``Flowtract.Translate.srcSem_success_typed, ``Flowtract.Translate.run_translated, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
   { id := "REQ-08",
     title := "証明する目標は要件から機械的に生成し、命題を弱めた証明や、仕様に明示されていない前提を使った証明ではなく、その目標の証明だけを証明済みと判定する",
@@ -1465,7 +1516,8 @@ def requirements : List Entry := [
             who := "複数の反例候補を提出したデータ開発者"
             situation := "検査に通ったものが、いくつかの命題にまたがっている"
             wants := "直すべき命題を、見落とさずに洗い出す" }
-          technical := "終了コード 1 で終わった検証では、確認された反例は、どれも報告に並ぶ（confirmed_printed）。同じ命題に、検査を通った証明もあるときは、終了コード 5 で終わり、どちらの証拠も優先しない。その証拠は、命題の行に事実とともに並ぶ（REQ-12）。ほかの命題は、依頼一般について同じことを述べる。" },
+          technical := "終了コード 1 で終わった検証では、確認された反例は、どれも報告に並ぶ（confirmed_printed）。同じ命題に、検査を通った証明もあるときは、終了コード 5 で終わり、どちらの証拠も優先しない。その証拠は、命題の行に事実とともに並ぶ（REQ-12）。" 
+          limits := "製品の報告に漏れなく並ぶことを述べたのは、終了コード 1 で終わった検証についてだけである。ほかの命題の異常のために終了コード 5 で終わった検証については、判定の一般の定義について述べた命題（refutation_complete）があるだけで、印刷される一覧については述べていない。" },
         statements := [``Flowtract.Review.refutation_complete, ``Flowtract.Review.refutation_sound, ``Flowtract.conflict_reported, ``Flowtract.assumptionConflict_reported, ``Flowtract.Verify.confirmed_printed] },
       { title := "反例は形式モデル上のものとして表示し、実環境で再現できるとは表示しない",
         description := {
@@ -1788,8 +1840,8 @@ def requirements : List Entry := [
             who := "SQL を直したデータ開発者"
             situation := "直す前の証明が残っていて、検証が成立しなかった"
             wants := "どの証明が、なぜ数えられなかったのかを知り、直すべき証明を見つける" }
-          technical := "どの命題にも当たらない証拠は、行ではなく、別の一覧に並ぶ。証拠が宣言する証明目標を比べて理由を挙げる一覧（使われなかった証拠）は報告の形にあるが、製品の証拠は証明目標を宣言しないので、命題の識別に重なりが無ければ、いつも空である（unused_nil）。" },
-        statements := [``Flowtract.evidence_accounted, ``Flowtract.Verify.unused_nil] },
+          technical := "事実が書かれることは、JSON の報告について述べる（row_evidence_printed）。どの命題にも当たらない証拠は、行ではなく、別の一覧に並ぶ。証拠が宣言する証明目標を比べて理由を挙げる一覧（使われなかった証拠）は報告の形にあるが、製品の証拠は証明目標を宣言しないので、命題の識別に重なりが無ければ、いつも空である（unused_nil）。" },
+        statements := [``Flowtract.evidence_accounted, ``Flowtract.Verify.evidence_printed, ``Flowtract.Verify.row_evidence_printed, ``Flowtract.Verify.unused_nil] },
       { title := "どの命題にも当たらなかった証拠がある報告は、成立していない",
         description := {
           summary := "どの命題にも当たらない証拠が混ざった依頼は、成立しない。"
@@ -2303,7 +2355,7 @@ def requirements : List Entry := [
             wants := "見かけの名前が違うために、入力の上に書き込んでしまうことを防ぐ" }
           confirm := [
             { what := "リンク、短い名前、大文字小文字の違う書き方で入力の場所を出力先に指定しても、書き込まずに断ること"
-              how := "crates/flowtract-cli の試験と、scripts/check_translate.py の出力先の場合を、Windows と Linux で動かす" }]
+              how := "scripts/check_verify.py の出力先の場合（output-places）を Windows と Linux で動かす。リンクは、crates/flowtract-cli の試験（translate_loop.rs）も、Linux と macOS で 1 つ確かめる" }]
           limits := "見るのは、出力を置く直前の状態である。置き換えるファイルは、置く直前にもう一度読んで比べる。そのあとのわずかなあいだに、ファイルを書き換えたり、途中のディレクトリを入れ替えたりするプログラムがあれば、気づかない。"
           implementation := "カタログの操作では、以前のカタログの中のリンクをたどらず、リンクがあれば断る。コンパイル成果物、設定ファイル、ビルド用ディレクトリ、固定した版のパッケージの中は、出力先にできない。プロジェクトとローカルパスのパッケージのうち、この実行がソースとして写すファイルを、入力として扱う。"
           notFormal := "パスが実際にどの場所を指すかは、OS のファイルシステムが決める。形式仕様が受け取るのは、調べた結果の場所である。" },
@@ -2380,24 +2432,27 @@ def requirements : List Entry := [
       limits := [.list [
         "形式意味論は、GoogleSQL・BigQuery のものが 1 つあるだけである。SQL 方言・実行エンジンごとの意味論を、共通の部分から分ける構造は、形式仕様に無い。"]] },
     guarantees := [
-      { title := "共通の依存グラフへの変換は、フレームワークの種類を読まない",
+      { title := "変換の結果の内容が同じなら、証明目標は、フレームワークに依らず同じである",
         description := {
-          summary := "読み取ったあとの処理は、Dataform か dbt かを見ない。"
+          summary := "読み取ったあとの処理は、Dataform か dbt かを見ない。内容が同じなら、証明すべきことも同じになる。"
           scene := some {
             who := "パイプラインを Dataform から dbt へ移しているチーム"
-            situation := "同じテーブルと依存関係を、両方の書き方で持っている"
-            wants := "読み取られた内容が同じなら、そこから作る依存関係は、どちらの道具でも同じになると知り、違いが出たときは、まず読み取られた内容を見比べる" }
-          technical := "抽出の内容（ノードとソース）が同じなら、フレームワークと、成果物を書いた CLI の名前・版が違っても、変換の結果は同じである。" },
-        statements := [``Flowtract.Adapter.normalize_neutral] },
-      { title := "変換のあとの検証の結果は、フレームワークに依らない",
+            situation := "Dataform のときに書いた証明がある"
+            wants := "変換の結果が移す前と同じなら、同じことを証明すればよく、証明を書き直さずに済むと知る" }
+          technical := "業務の要件、正常実行、前提が矛盾しないことの、3 種類の目標について述べる。依存グラフへの変換も、抽出の内容（ノードとソース）が同じなら、フレームワークと、成果物を書いた CLI の名前・版に依らない。"
+          limits := "同じ意味のパイプラインを Dataform と dbt で書けば同じ内容に変換される、とは述べていない。" },
+        statements := [``Flowtract.Verify.goals_same_content, ``Flowtract.Adapter.normalize_neutral] },
+      { title := "変換の結果の内容が同じなら、検証の終了コードと、命題ごとの結果と理由は、フレームワークに依らない",
         description := {
-          summary := "読み取り結果の内容が同じなら、どちらのフレームワークから来ても、検証の結果は同じである。"
+          summary := "対象、ノード、入力テーブルのスキーマが同じ 2 つの変換の結果は、どちらのフレームワークの、どの成果物から来ても、同じ検証の結果になる。"
           scene := some {
             who := "dbt への移行を終えたチーム"
-            situation := "移す前と同じ要件で、検証をやり直す"
-            wants := "読み取られた内容が移す前と同じであれば、その後の検証の結果は、道具の違いでは変わらないと知る" }
-          technical := "成果物の保管場所が 2 つあり、どの識別子についても抽出の内容が同じなら、どの要件検証も、結果は同じである。" },
-        statements := [``Flowtract.Adapter.verification_framework_independent] },
+            situation := "移す前と同じ要件と証明で検証したが、命題の 1 つが証明済みでなくなった"
+            wants := "変換の結果が移す前と同じなら結果も同じはずだと知り、まず変換の結果の違いを探す" }
+          technical := "製品が実行する判定そのもの（Verify.outcomeWith）について述べる。終了コード、検証の条件のそれぞれの値、どの命題の結果と理由も同じである。報告が違うのは、何を検証したかの識別（成果物のファイル、フレームワーク、ツールの版）である。"
+          limits := "同じ意味のパイプラインを Dataform と dbt で書けば同じ内容に変換される、とは述べていない。変換の結果が違えば、検証の結果も違いうる。"
+          trust := "カーネルへの問いは同じなので（この要件の条件 1）、答えも同じだとして述べる。" },
+        statements := [``Flowtract.Verify.outcome_same_content] },
       { title := "要件検証の呼び出しは、フレームワーク・SQL 方言・実行エンジンの 3 つを、すべて明示している",
         description := {
           summary := "要件検証では、フレームワーク・SQL 方言・実行エンジンの 3 つを、必ず明示して呼び出す。"
@@ -2472,28 +2527,37 @@ def requirements : List Entry := [
         "実装の証明義務（Obligations.lean）は、どれも未証明である。",
         "シェルが自分で行うことが残っている: read と docs の資源の上限の読み取り（コマンドラインの規則と同じ規則を別に実装しており、一致は証明していない）、形式仕様の定義が決めない場合の終了（引数の並びの形の誤りなど）、実際のファイル操作とプロセスの起動（作用の規則に従うことは、実装の証明義務 OBL-EFFECT-002 で、未証明）。"]] },
     guarantees := [
-      { title := "形式仕様の実行できる定義は、Lean の定義そのものを実行する",
+      { title := "形式仕様の実行できる定義は、Lean の定義そのものを実行する。別に書いた実装を使うのは、Lean のプログラムを動かす前か、動かさない操作で必要になる、ここに挙げたものだけである",
         description := {
-          summary := "形式仕様の定義を、製品の中でそのまま実行する。別に書き直した実装は作らない。"
+          summary := "検証の判定、変換、証明目標、報告、読み下しは、形式仕様の定義をそのまま実行して求める。Rust で同じ規則をもう一度書いたものがいくつかあり、理由とともに挙げる。"
           scene := some {
             who := "形式仕様をレビューする専門家"
             situation := "時間をかけて読んだ定義が、製品で本当に使われているのかが気になる"
-            wants := "読んだ定義が、書き直した別の実装ではなく、そのまま製品の判定に使われているかを確かめる" }
+            wants := "読んだ定義が、製品の判定に使われていることを確かめ、別に書かれた実装があるものは、そのコードも見比べる" }
           confirm := [
-            { what := "判定・変換・報告の内容を、Rust や JavaScript がもう一度計算していないこと"
-              how := "実装のレビューで、シェルと画面のコードが形式仕様の判定を写していないかを読む" }]
-          technical := "同じ関数を別の言語でもう一度実装しない。Rust で実装するのは、Lean の定義が計算できないか、測定した性能が実用にならない場合だけで、その理由を記録する。製品の構成についての条件である。"
+            { what := "ここに挙げたもののほかに、判定・変換・報告の内容を、Rust や JavaScript がもう一度計算していないこと"
+              how := "実装のレビューで、シェルと画面のコードが形式仕様の判定を写していないかを読む" },
+            { what := "もう一度書いた実装が、定義と同じ答えを出すこと"
+              how := "カタログの記録の読み取りは、scripts/check_translate.py が両方に同じ文字を与えて比べる。ほかは、定義とコードを見比べる" }]
+          technical := "同じ関数を別の言語でもう一度実装しない。Rust で実装するのは、Lean の定義が計算できないか、測定した性能が実用にならない場合と、Lean のプログラムをまだ動かせないところで値が要る場合だけで、その理由を記録する。"
+          implementation := [.paragraph "Rust でもう一度書いているもの:", .list [
+            "上限の値の読み取り（Cli.parseLimit と既定の値）。操作 read と docs で、Lean のプログラムを起動する前に要る。",
+            "操作 docs と docs-site のコマンドラインの読み取り。docs-site は Lean のプログラムを動かさない。",
+            "ビルドが終わったときの終わり方（Cli.buildOutcome）。写しているのは、終了コードの 2 つの定数である。",
+            "以前のカタログを新しいものに置き換えてよいかの判定（Effects.replaceCatalog）と、カタログの記録の読み取り（Effects.recordedFiles）。ファイルを置く直前に、実際のファイルシステムを見て決める。"]]
+          trust := "もう一度書いた実装が定義と一致することは、証明していない。"
           notFormal := "製品のプログラムの作り方についての条件であり、形式仕様の中からは述べられない。" },
         statements := [] },
-      { title := "定義を速くするための実装は、定義と等しいことが証明されている",
+      { title := "形式仕様の定義を速くするための実装は、定義と等しいことが証明されている",
         description := {
           summary := "速く計算するために書き換えた定義は、元の定義と等しいことが証明されている。"
           scene := some {
             who := "大きなプロジェクトで処理を速くしたい保守担当者"
             situation := "依存をたどる定義を、速く計算できる形に書き換えた"
             wants := "速くしたことで、たどれる依存が変わっていないことを確かめる" }
-          technical := "依存の探索（Reach.reach）は、証明で等しいと示した実装としてコンパイルされる。" },
-        statements := [``Flowtract.Reach.reach_eq_impl] },
+          technical := "そうした実装は 3 つある。依存の探索（Reach.reach）、JSON の文字への書き出し（renderJson）、保存した結果を読むときの改行の変換（feeds）である。Lean は、等しいことの証明がある実装だけを、定義の代わりにコンパイルする（@[csimp]）。"
+          limits := "カタログを作るプログラム（formal/Generator）は、形式仕様の定義の外にある。そこでは、2 つの値がメモリの上で同じものかを調べる関数（sameObject）が、証明の無い実装に置き換えられている。使うのは、計算を省くための控えの鍵としてだけである。" },
+        statements := [``Flowtract.Reach.reach_eq_impl, ``Flowtract.Translate.renderJson_eq_fast, ``Flowtract.Verify.Saved.feeds_eq_fast] },
       { title := "参照定義と一致する実装は、参照定義について証明した性質を受け継ぐ",
         description := {
           summary := "製品の実装が参照定義と一致すれば、参照定義について証明した性質がそのまま当てはまる。"
@@ -2683,12 +2747,13 @@ def requirements : List Entry := [
       trust := [.list ["OS とプロセスの制御（時間の上限の強制と外部プログラムの停止。Windows と Linux では、メモリの上限の、できる範囲の強制）。", "時間切れと技術的な失敗を、正しく区別して結果にすること（製品の入出力層）。"]] },
     guarantees := [
       { title := "どの呼び出しにも、有限で正の、時間の上限とメモリの上限が適用される", description := { summary := "「無制限」になることはない。"
+                                                                       limits := "カタログを組み立てる操作 docs-site は、Lean のプログラムを起動せず、上限のオプションを持たず、どの上限も適用しない。命題が述べるのは、上限の値が決まることである。上限を実際に課すのはシェルで、メモリの上限は macOS には無い。操作 read と docs の上限の値は、シェルが同じ規則で読む（REQ-22）。"
                                                                        scene := some {
                                                                          who := "共用の計算機を管理する人"
                                                                          situation := "何人もの開発者が、思い思いの設定で検証を動かす"
                                                                          wants := "どの設定でも上限の値が決まっていることを確かめ、その上限が実際に働く範囲は、OS ごとに別に調べる" } },
         statements := [``Flowtract.Cli.limits_positive] },
-      { title := "上限を指定しなければ既定の上限が適用され、コマンドラインのオプションで指定すれば、その値が適用される", description := { scene := some { who := "検証を CI で動かす開発者", situation := "証明の検査が終わらない、またはメモリを使い尽くすことがある", wants := "上限を決めて実行し、時間の上限を超えたら止まって、そのことが分かるようにする（メモリの上限で止まるのは、Windows と Linux だけである）" }, summary := "受け付けた呼び出しで指定された上限は、正の数として読め、その値がそのまま適用される。受け付けるのは整った呼び出しだけなので、数として読めない値や 0 を指定した入力は、受け付けられない（呼び出し方の誤りになる）。", technical := "上限は、呼び出しのオプションと既定の値だけから決まり、専用の設定ファイルを読む入力は無い（定義の形による）。" },
+      { title := "上限を指定しなければ既定の上限が適用され、コマンドラインのオプションで指定すれば、その値が適用される", description := { scene := some { who := "検証を CI で動かす開発者", situation := "証明の検査が終わらない、またはメモリを使い尽くすことがある", wants := "上限を決めて実行し、時間の上限を超えたら止まって、そのことが分かるようにする（メモリの上限で止まるのは、Windows と Linux だけである）" }, summary := "受け付けた呼び出しで指定された上限は、正の数として読め、その値がそのまま適用される。受け付けるのは整った呼び出しだけなので、数として読めない値や 0 を指定した入力は、受け付けられない（呼び出し方の誤りになる）。", technical := "既定の値は、時間とメモリのそれぞれに適用される。片方だけを指定すれば、もう一方は既定の値になる。上限は、呼び出しのオプションと既定の値だけから決まり、専用の設定ファイルを読む入力は無い（定義の形による）。" },
         statements := [``Flowtract.Cli.limits_default, ``Flowtract.Cli.limits_given, ``Flowtract.Cli.parse_ok_iff] },
       { title := "プログラムを起動する操作は、どれも時間とメモリの上限のオプションを受け付ける", description := { summary := "証明の検査や Lean の解釈を行う操作に、上限を指定できないものは無い。",
                                                                             scene := some {
@@ -2954,7 +3019,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Pipeline.exactDag_run, ``Flowtract.Pipeline.exactDag_det, ``Flowtract.Sql.exact_deterministic, ``Flowtract.Sql.FnSem.deterministic_unique, ``Flowtract.Pipeline.exactClosure_run_det] },
       { title := "AND・OR の片方の項が失敗するとき、もう片方の値によって起こりうる結果のすべてを、許される結果とする", description := { scene := some { who := "データパイプラインの開発者", situation := "WHERE に、失敗しうる式と、それを避けるための条件を AND で並べた", wants := "条件が先に評価されるとは限らないことを前提に、要件が成り立つかを知る" }, summary := "片方の項が結果を決める値（AND の FALSE、OR の TRUE）か NULL で、もう片方が失敗するときは、その値とエラーの両方が許される。片方の項が結果を決めない値（AND の TRUE、OR の FALSE）なら、エラーだけが許される。", notes := "NULL と失敗の組で NULL も許すのは、実際の BigQuery で観測した挙動に合わせたものである（AND は複数の例、OR は 1 例）。有限回の観測であり、証明ではない。", trust := "BigQuery が、ここで許した結果以外の結果を返さないこと。" },
         statements := [``Flowtract.Sql.Examples.conn_absorbs_error, ``Flowtract.Sql.Examples.conn_null_error, ``Flowtract.Sql.Examples.conn_nondeciding_error] },
-      { title := "増分更新のノードの意味は、コードが許す実行のすべてである: 初回の作成は作成のクエリの結果、増分実行は増分クエリの結果を宣言された更新方式で更新前の状態に適用したもの、全件更新が許されていれば全件更新のクエリ（別に持たなければ作成のクエリ）の結果でもよく、ある実行が全件更新かどうかは入力に含めない", description := { scene := some { who := "増分更新のテーブルを、いずれ検証したい開発者", situation := "普段は増分で更新し、ときどき全件更新でテーブルを作り直す", wants := "対応したときには、増分実行でも全件更新でも要件が成り立つことを、どちらも示す必要があると知る" }, summary := [.paragraph "検証するのは特定の実行時点の処理ではなく、パイプラインとして定義されたコード全体の振る舞いであり、実行時の全件更新の指定によって検証の範囲を狭めない。更新前の状態は入力のデータベースの一部で、通常の入力テーブルとも、実行後の状態とも別のものである。「テーブルがまだ無い」と「テーブルがあって 0 行」は別の状態として区別する。", .paragraph "テーブルが既にあるとき、許される結果は、増分実行の結果と、全件更新が許されていれば全件更新のクエリの結果の両方であり、それだけである。テーブルがまだ無いとき、許される結果は、作成のクエリの結果と、全件更新が許されていて全件更新のクエリを別に持てばその結果である（全件更新の指定を付けた実行は、テーブルが無くても全件更新のクエリを評価する）。全件更新のクエリを別に持たなければ、作成のクエリの結果だけである。したがって、増分更新のテーブルについての命題は、ノードが持つすべてのクエリについて成り立たなければ証明できず、一部のクエリだけでは成立しない。全件更新を許すかどうかは、実行の設定ではなく、プロジェクトのコードの宣言である: 全件更新を行わないと宣言されたノード（Dataform の protected、dbt の full_refresh: false に当たる）では、既にあるテーブルへの実行は増分実行だけであり、宣言が無ければ全件更新は許される。上流の増分更新のノードにも同じ意味を使う。", .paragraph "増分クエリは、更新前の状態を含む入力で評価される。", .paragraph "専用の検証方式は無く、要件は、ほかのノードと同じく、入力（更新前の状態を含む）と結果（実行後の最終状態）についての命題として書き、同じ証明目標と同じ検査で確かめる。全件更新をいつ行うかは Flowtract が決めることではなく、入力にも含まれない。"], technical := [.paragraph "増分更新のノードは、全件更新のクエリを、作成のクエリとは別の構成要素として持てる（Incremental.refresh。dbt は全件更新の指定のもとでモデルをもう一度展開するため。Dataform は持たず、作成のクエリで作り直す）。", .paragraph "作成のクエリと全件更新のクエリは、自分のテーブルを存在しないものとした入力で評価し、その結果は自分のテーブルの更新前の状態に依らない（上流の増分更新のノードのテーブルの状態には依りうる）。", .paragraph "パイプライン全体の実行でも、ノードの名前が重複しなければ、対象のノードが見る自分のテーブルは、入力のデータベースのもの（更新前の状態）のままであり、パイプラインの結果である対象テーブルは、そのノードの実行の結果である。検証が成立したときは、ノードの名前は重複せず、対象テーブルのノードが閉包にあるので、要件の文が入力のデータベースの対象テーブルとして述べる更新前の状態は、対象のノードの意味が使う更新前の状態と同じものである。"], limits := "全件更新では既にあるテーブルの内容が捨てられること、既にあるテーブルの列や設定が違う場合の実際の挙動の違いは、形式モデルは表さない。" },
+      { title := "増分更新のノードの意味は、コードが許す実行のすべてである: 初回の作成は作成のクエリの結果、増分実行は増分クエリの結果を宣言された更新方式で更新前の状態に適用したもの、全件更新が許されていれば全件更新のクエリ（別に持たなければ作成のクエリ）の結果でもよく、ある実行が全件更新かどうかは入力に含めない", description := { scene := some { who := "増分更新のテーブルを、いずれ検証したい開発者", situation := "普段は増分で更新し、ときどき全件更新でテーブルを作り直す", wants := "対応したときには、増分実行でも全件更新でも要件が成り立つことを、どちらも示す必要があると知る" }, summary := [.paragraph "検証するのは特定の実行時点の処理ではなく、パイプラインとして定義されたコード全体の振る舞いであり、実行時の全件更新の指定によって検証の範囲を狭めない。更新前の状態は入力のデータベースの一部で、通常の入力テーブルとも、実行後の状態とも別のものである。「テーブルがまだ無い」と「テーブルがあって 0 行」は別の状態として区別する。", .paragraph "テーブルが既にあるとき、許される結果は、増分実行の結果と、全件更新が許されていれば全件更新のクエリの結果の両方であり、それだけである。テーブルがまだ無いとき、許される結果は、作成のクエリの結果と、全件更新が許されていて全件更新のクエリを別に持てばその結果である（全件更新の指定を付けた実行は、テーブルが無くても全件更新のクエリを評価する）。全件更新のクエリを別に持たなければ、作成のクエリの結果だけである。したがって、増分更新のテーブルについての命題は、ノードが持つすべてのクエリについて成り立たなければ証明できず、一部のクエリだけでは成立しない。全件更新を許すかどうかは、実行の設定ではなく、プロジェクトのコードの宣言である: 全件更新を行わないと宣言されたノード（Dataform の protected、dbt の full_refresh: false に当たる）では、既にあるテーブルへの実行は増分実行だけであり、宣言が無ければ全件更新は許される。上流の増分更新のノードにも同じ意味を使う。", .paragraph "増分クエリは、更新前の状態を含む入力で評価される。", .paragraph "専用の検証方式は無く、要件は、ほかのノードと同じく、入力（更新前の状態を含む）と結果（実行後の最終状態）についての命題として書き、同じ証明目標と同じ検査で確かめる。全件更新をいつ行うかは Flowtract が決めることではなく、入力にも含まれない。"], technical := [.paragraph "増分更新のノードは、全件更新のクエリを、作成のクエリとは別の構成要素として持てる（Incremental.refresh。dbt は全件更新の指定のもとでモデルをもう一度展開するため。Dataform は持たず、作成のクエリで作り直す）。", .paragraph "作成のクエリと全件更新のクエリは、自分のテーブルを存在しないものとした入力で評価し、その結果は自分のテーブルの更新前の状態に依らない（上流の増分更新のノードのテーブルの状態には依りうる）。", .paragraph "パイプライン全体の実行でも、ノードの名前が重複しなければ、対象のノードが見る自分のテーブルは、入力のデータベースのもの（更新前の状態）のままであり、パイプラインの結果である対象テーブルは、そのノードの実行の結果である。検証が成立したときは、ノードの名前は重複せず、対象テーブルのノードが閉包にあるので、要件の文が入力のデータベースの対象テーブルとして述べる更新前の状態は、対象のノードの意味が使う更新前の状態と同じものである。"], limits := "製品は、いまは増分更新のノードを含む依存閉包を扱わない。translate、instruct、check（証明の検査）、verify は、対応範囲外（終了コード 4）として断る。ここで述べるのは、形式モデルでの意味である。全件更新では既にあるテーブルの内容が捨てられること、既にあるテーブルの列や設定が違う場合の実際の挙動の違いは、形式モデルは表さない。" },
         statements := [``Flowtract.Pipeline.nodeSem_creation, ``Flowtract.Pipeline.nodeSem_existing, ``Flowtract.Pipeline.nodeSem_incremental, ``Flowtract.Pipeline.nodeSem_allowed_iff, ``Flowtract.Pipeline.fullRefresh_is_creation, ``Flowtract.Pipeline.runDag_frame, ``Flowtract.Pipeline.runDag_node_prestate, ``Flowtract.Pipeline.dagSem_target_prestate, ``Flowtract.verify_target_prestate, ``Flowtract.Pipeline.nodeSem_absent] },
       { title := "更新方式「追加」の適用は、増分クエリが成功したなら必ず成功し、最終状態は、更新前の行と増分クエリの結果の行を合わせたものである", description := { summary := "ここで言う成功は、増分クエリの結果を更新前の状態に適用する段階のものである。増分クエリそのものが失敗すれば、ノードの実行は失敗する（ノードの実行が必ず成功するとは述べない）。多重集合としての和であり（順序を除く）、重複は調べない。更新前の行はすべて最終状態に残る。",
                                                                                                      scene := some {
@@ -3484,7 +3549,7 @@ def requirements : List Entry := [
               how := "GitHub Actions の Product checks を 3 つの OS で動かし、ジョブ agreement の結果を見る" }]
           limits := [.paragraph "これは、OS によって結果が変わらないことの証明ではない: 定義の周りのプログラム、Lean のツールチェーン、解析器のランタイムは、OS ごとに別のものである。", .paragraph "同一のモジュールを使うことだけを根拠に、全 OS で同じ結果になるとは判断しない: 各 OS での実行と結果の一致は、実際に検査して確かめる。"]
           trust := "コンパイルした Lean のコードの実行、ファイルの読み取り（改行、パスの区切り、文字コード）が OS によって結果を変えないことは、信頼境界であり、製品の検査で確かめる（操作 read は、成果物の中のパスの区切りの違いを、読み取りの規則の中で正規化して比べる）。"
-          implementation := "成果物の読み取り（操作 read）、SQL から形式モデルへの変換（translate）、証明目標の生成と証明の検査（instruct、check、verify）は、判定の大部分を、形式仕様の定義をそのまま実行して行い（REQ-22）、その定義は OS を入力に持たない。ただし、シェルが決める終わり方（プロジェクトがビルドできない、仕様が途中で変わったなど）があり、資源の上限は OS によって違う（macOS にはメモリの上限が無く、メモリの上限でビルドが失敗したとき 5 で終わるのは Windows だけ）。そのため、資源が尽きたときの終了コードは、同じ入力でも OS によって違いうる。"
+          implementation := "成果物の読み取り（操作 read）、SQL から形式モデルへの変換（translate）、証明目標の生成と証明の検査（instruct、check、verify）は、判定の大部分を、形式仕様の定義をそのまま実行して行い（REQ-22）、その定義は OS を入力に持たない。ただし、シェルが決める終わり方（プロジェクトがビルドできない、仕様が途中で変わったなど）があり、資源の上限は OS によって違う（macOS にはメモリの上限が無く、Windows と Linux では、メモリの上限に達したことが分かれば 5 で終わる。ただし Linux では、使い切ってすぐに終わったプログラムを見逃すことがあり、そのときビルドの失敗は 3 になる）。そのため、資源が尽きたときの終了コードは、同じ入力でも OS によって違いうる。"
           notes := "SQL の解析器は、OS ごとに異なる解析器を使う構成を、解釈が食い違うおそれがあるので、原則として採らない。GoogleSQL の公式ソースから Flowtract が自前でビルドした WebAssembly モジュールを、どの OS でも同じものとして、CLI に組み込んだランタイムで実行する。同じモジュールを使うことは、どの OS でも同じ答えになることの証明ではない（答えの一致は、有限の検査で確かめている）。どの OS で実際に動かしたかは、開発の記録にある。"
           notFormal := "判定を決める定義は OS を入力に持たないので、定義の側で述べることは残っていない。残るのは、コンパイルしたコード、ランタイム、ファイルの読み取りが、どの OS でも同じに動くことで、形式仕様の外にある。" },
         statements := [] },
@@ -3562,7 +3627,7 @@ def requirements : List Entry := [
                                                                                                      scene := some {
                                                                                                        who := "読み下しの途中で、Lean の式に出会ったレビュー担当者"
                                                                                                        situation := "文の一部だけが、日本語に直されていない"
-                                                                                                       wants := "その部分を Lean に詳しい人に見せれば、残りの日本語と合わせて、命題の全体を確かめられる" }, technical := [.list ["原文で示す部分は、照合の規則（Corresponds.leaf）により、その文字を Lean の構文解析器と elaborator が、組み立てた項のその場所で（文が付けた変数の名前と型、その場所で期待される型で）読んだ項が、元の命題のその部分とまったく同じ項でなければならず、省略の印 `⋯` を含んではならない。残りの部分は対応する。どこにも対応する読み下しが無ければ、読み下しの範囲（extent）を空にし、理由（why）を残す。", "表示器が書かないもの（数の型、書かれない引数、∃・`fun`・`let` の型、構造体の型、宇宙レベル、別のモジュールの private な名前）で元の部分と違う項に読まれる文字は、原文の部分として示さない。"]], trust := "条件 5 と同じく、照合が Lean に任せる問いの答え（原文の部分を読む elaborator を含む）が正しいことを仮定する。", limits := "原文の部分の意味は、Lean の配布物の記法の規則（数の既定の型を含む）による。" },
+                                                                                                       wants := "その部分を Lean に詳しい人に見せれば、残りの日本語と合わせて、命題の全体を確かめられる" }, technical := [.list ["原文で示す部分は、照合の規則（Corresponds.leaf）により、その文字を Lean の構文解析器と elaborator が、組み立てた項のその場所で（文が付けた変数の名前と型、その場所で期待される型で）読んだ項が、元の命題のその部分とまったく同じ項でなければならず、省略の印 `⋯` を含んではならない。残りの部分は対応する。どこにも対応する読み下しが無ければ、読み下しの範囲（extent）を空にし、理由（why）を残す。", "表示器が書かないもの（数の型、書かれない引数、∃・`fun`・`let` の型、構造体の型、宇宙レベル、別のモジュールの private な名前）で元の部分と違う項に読まれる文字は、原文の部分として示さない。"]], trust := "条件 5 と同じく、照合が Lean に任せる問いの答え（原文の部分を読む elaborator を含む）が正しいことを仮定する。", limits := "読み下しを作れない命題を原文で示すことは、読み下しを作るプログラムの動きで、命題は述べていない。命題が述べるのは、照合に通った読み下しが、元の命題を定めることである。原文の部分の意味は、Lean の配布物の記法の規則（数の既定の型を含む）による。" },
         statements := [``Flowtract.Reading.check_sound, ``Flowtract.Reading.corresponds_determined] },
       { title := "行の列を位置の代わりに名前で示すのは、その名前がテーブルの宣言から元の位置に 1 つに戻るときだけである", description := {
           scene := some {

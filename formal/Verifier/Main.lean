@@ -570,8 +570,8 @@ structure Texts where
   deps : Digest → Option (List Digest)
   /-- The declarations outside the project and outside the Lean distribution that the
   constants of the project reach directly (a constructor, a projection or a recursor is
-  named by its type). -/
-  outside : List Name
+  named by its type), each with its module. -/
+  outside : List Verify.OutsideDefinition
 
 /-- Reads, for the named constants and the constants of the project they reach, the
 content identity, the source text of the defining module and the direct dependencies
@@ -637,7 +637,8 @@ def projectTexts (l : Kernel.Loaded) (x : Catalog.Extraction) (p : ProjectIn) (n
   let outside := (seen.flatMap fun n =>
     match l.env.find? n with
     | some ci => ((Kernel.refsOf ci).filter fun r => !ownProject r && l.own r).map typeOf
-    | none => []).eraseDups
+    | none => []).eraseDups.map fun n =>
+      { name := n, module := (Kernel.moduleOf l.env n).getD .anonymous }
   return { text := fun d => (texts.lookup d).join, deps := fun d => (deps.lookup d).join, outside }
 
 /-- The answer of `check`: the first line, then the problems. In the text form every
@@ -1001,14 +1002,15 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
         (fun d => (libraryText d).orElse fun _ => texts.text d)
         (fun d => if (libraryText d).isSome then some [] else texts.deps d) 100000
       let package := Assist.package (Verify.checkers i (Verify.libOf i.consts)) ctx (.prove (Verify.request i))
-      let packageText := Verify.renderDocument (Verify.workPackageJson i package ns goalsFile moduleSource)
+      let notPrinted := texts.outside.filter fun d => !Library.shown.contains d.name.toString
+      let packageText := Verify.renderDocument (Verify.workPackageJson i package ns goalsFile moduleSource notPrinted)
       let info : Instructions.Info :=
         { pipelineOptions := p.translateOptions.filter fun o =>
             o.1 != Cli.Opt.timeLimit.name && o.1 != Cli.Opt.memoryLimit.name
           goalsNamespace := ns, goalsFile, packageFile
           specModules := cfg.specification, proofModules := cfg.proofs
           systemsConst := cfg.systems, evidenceConst := cfg.evidence
-          notPrinted := (texts.outside.map (·.toString)).filter fun n => !Library.shown.contains n }
+          notPrinted := notPrinted.map (·.name.toString) }
       let instructions := Instructions.text i package info moduleSource
       let message := firstLine ("WORK PACKAGE DELIVERED for " ++ target ++
         "; NO VERIFICATION WAS PERFORMED OR ESTABLISHED." ++

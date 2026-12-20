@@ -2687,6 +2687,8 @@ def check_instruct(r, made, tmp):
             except ValueError:
                 doc = {}
             check(doc.get("schema") == "flowtract-work-package/3" and doc.get("usable") is True and doc.get("unavailable") == [], f"{fw} {name}: the work package is usable and names nothing unavailable")
+            outside = doc.get("definitionsNotIncluded")
+            check(isinstance(outside, list) and all(d.get("name") and d.get("module") and d.get("library") for d in outside), f"{fw} {name}: every definition of another package that the statements use and the package does not include is named with its module and library")
             check("NO VERIFICATION WAS PERFORMED OR ESTABLISHED" in instructions.read_text(encoding="utf-8")[:400], f"{fw} {name}: the instructions begin with the statement that nothing was verified")
             r.outputs.append(([str(a) for a in args], module.read_bytes() + package.read_bytes() + instructions.read_bytes()))
             before = {f.name: f.read_bytes() for f in out_dir.iterdir()}

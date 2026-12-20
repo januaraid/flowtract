@@ -320,6 +320,27 @@ theorem evidence_printed (i : Input) (L : ReqLib) (en : Entry) (hen : en ∈ ent
   · exact .inl ⟨_, (mkReport_obligations _ _).2 p hp, List.mem_filter.2 ⟨hen, beq_iff_eq.2 hk⟩⟩
   · exact .inr ⟨u, hu, hk⟩
 
+/-- 題名: JSON の報告の命題の行には、その命題に出された証拠がどれも、定理について確かめた事実とともに書かれる
+
+**The printed row of a proposition holds every entry of evidence with its key, with the facts of
+its theorem**: whether it is in the project, whether its type is the goal of this run, whether
+the kernel accepted it, and the axioms it uses.
+
+変数:
+* `i` — 検証の入力
+* `row` — 命題の行
+* `en` — その命題に出された証拠と事実の組
+* `f` — その証拠について確かめた事実 -/
+theorem row_evidence_printed (i : Input) (row : ObligationRow) (en : Entry) (f : EvidenceFact)
+    (hen : en ∈ entries i) (hk : (en.evidence.proposition, en.evidence.kind) = row.key)
+    (hf : en.fact = some f) :
+    ∃ es facts, (obligationJson i row).get? "evidence" = some (.arr es) ∧
+      (normalExecutionJson i row).get? "evidence" = some (.arr es) ∧
+      entryJson i en ∈ es ∧ (entryJson i en).get? "facts" = some facts ∧
+      facts.get? "proof" = some (theoremFactJson f.proof) := by
+  refine ⟨_, _, rfl, rfl, List.mem_map.2 ⟨en, List.mem_filter.2 ⟨hen, beq_iff_eq.2 hk⟩, rfl⟩, rfl, ?_⟩
+  rw [hf]; rfl
+
 /-- 題名: 報告の前提の行から重なりを除いても、どの前提も、その使用の区分とともに残り、新しい行は増えない
 
 変数:
