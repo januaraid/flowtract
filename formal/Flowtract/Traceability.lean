@@ -1245,6 +1245,10 @@ def requirements : List Entry := [
       { title := "証明済みと判定されたなら、生成された証明目標が成り立ち、明示された前提は同時に成り立ちうる",
         description := {
           summary := "ある命題が証明済みと判定されたなら、その命題に明示された前提のもとで生成された目標が成り立ち、その前提はどれも同時に成り立ちうる。検証が成立した依頼では、仕様のどの命題についてもこれが成り立つ。"
+          scene := some {
+            who := "要件のレビュー担当者"
+            situation := "証明済みの命題に、いくつかの前提が付いている"
+            wants := "前提どうしが両立しないために、何でも証明できてしまった結果ではないと知ったうえで読む" }
           technical := "established_satisfiable は、製品の実行について述べる: 終了コード 0 なら、正常実行を含むどの命題でも、宣言したスキーマと、明示された前提のすべてを満たす入力がある。論理ビューを含む閉包でも成り立つ。目標が成り立つことについては、条件 5 が同じ形で述べる。ほかの 2 つの命題は、ビューを含まない閉包について、製品の検査器に当てはまる。"
           trust := "検査器が健全であるという仮定のもとで成り立つ。" },
         statements := [``Flowtract.proved_semantics, ``Flowtract.verify_semantic_sound, ``Flowtract.Verify.established_satisfiable] },
@@ -1313,6 +1317,10 @@ def requirements : List Entry := [
       { title := "STRUCT の中の REQUIRED の項目は、存在する親の STRUCT についてだけ NULL を許さず、親が NULL であることとは区別する",
         description := {
           summary := "NULLABLE の親が NULL なら、その中の REQUIRED の項目は違反にならない。存在する親の REQUIRED の項目が、どの位置のものでも NULL なら、その値は許されない。REPEATED の列の要素の STRUCT についても同じである。REQUIRED と宣言された列は、STRUCT であっても NULL にならない。"
+          scene := some {
+            who := "STRUCT への対応を準備する保守担当者"
+            situation := "配送先をまとめた STRUCT では、店頭で受け取る注文には配送先が無く、配送先があるなら郵便番号は必須である"
+            wants := "対応するときに、配送先が無い注文は正しい入力とし、郵便番号だけが欠けた注文を誤りとする決まりになっていることを確かめる" }
           technical := "値が無い理由（NULLABLE の親が NULL、REQUIRED の親が NULL、存在する親の REQUIRED の項目が NULL）は、親のモードと項目の宣言から求め、宣言が許すかどうかと食い違わない。"
           limits := "STRUCT の値の意味論はまだ無く、STRUCT の列を読む文は断るので、この規則を使う製品の経路は無い。STRUCT に対応するときは、トップレベルの REQUIRED と同じく、これを証明目標の前提と反例の入力の領域に Flowtract が加え、利用者が前提として書き直すことはない。"
           state := "BigQuery の公式の文書から読み取った規則であり、実際の BigQuery との比較は、STRUCT に対応するときに行う。" }, statements := [``Flowtract.Schema.parent_null_admitted, ``Flowtract.Schema.required_field_null_not_admitted, ``Flowtract.Schema.required_not_null, ``Flowtract.Schema.nullCause_requiredField_not_admitted, ``Flowtract.Schema.nullCause_parent] },
@@ -1346,6 +1354,10 @@ def requirements : List Entry := [
       { title := "検証が成立したなら、モデルの項、要件体系の読み取り、証拠の読み取りは、どれも Lean のカーネルが確かめたものである",
         description := {
           summary := "検証器が Lean の項として作った実行のモデルは、その実行のモデルを書き下した木と一致し、読み取った要件体系と証拠は、プロジェクトの内容と一致する（要件体系は、検証が読まない表示のための説明を除いて一致する）ことを、Lean のカーネルが確かめる。3 つのどれかが確かめられなければ、処理の失敗（終了コード 5）で終わり、検証は成立しない。"
+          scene := some {
+            who := "検証の仕組みを審査する第三者"
+            situation := "検証器のプログラムが、要件と証拠と SQL のモデルを自分で読み取っている"
+            wants := "読み違えたものについて成立が出ないことを、何が確かめているかを知る" }
           technical := [
             "検証器は、実行のモデルを Lean の項として作る（大きな項で、その作り方は信頼しない）。その項の木が、実行のモデルの木を書き下したものと等しいことを、カーネルが確かめる。",
             "要件体系と証拠についても、プロジェクトの定数の木が、検証器が読み取った値の木と等しいことを、カーネルが確かめる。木が同じなら値は同じである（evidenceTree_injective）。要件体系は、検証が読まない説明を除いて同じである（systemsTree_injective）。"]
@@ -1358,12 +1370,20 @@ def requirements : List Entry := [
       { title := "証明を提出しても、何を証明するか（仕様・実装・対象）は変わらない",
         description := {
           summary := "証拠を出しても、依頼の仕様・実装の識別・対象はそのままである。"
+          scene := some {
+            who := "要件の責任者"
+            situation := "外部の AI が、証明を何度も出し直している"
+            wants := "出し直しのたびに、要件や SQL の指定が動いていないかを見直さずに済ませる" }
           technical := "証拠と、それについての事実だけが違う 2 つの検証は、同じ仕様・実装・対象とモデルを持つ。これは定義の形による。"
           trust := "証明のファイルをビルドするあいだに、コンパイル済みの仕様が変わっていないこと。検証器が内容の識別を前後で比べて確かめる。" },
         statements := [``Flowtract.Assist.proof_keeps_requirement, ``Flowtract.Verify.evidence_keeps_question] },
       { title := "前提は、自身が宣言したテーブルだけについて述べる",
         description := {
           summary := "前提の定義は、内容を読むテーブルと、存在しないと述べるテーブルを宣言する。前提の成否は、宣言したテーブルの内容と、存在しないと宣言したテーブルが存在しないことだけで決まる。"
+          scene := some {
+            who := "前提を実データで確かめる担当者"
+            situation := "「注文番号は重複しない」という前提が、注文のテーブルについて宣言されている"
+            wants := "顧客や商品のテーブルの中身までは調べずに、宣言されたテーブルだけを確かめる" }
           technical := [
             "前提の述語には、入力データベースを宣言したテーブルだけに制限したものが渡される（定義の形による）。",
             "宣言したテーブルのどれについても一致する 2 つの入力データベースでは、前提の成否は同じであり、明示された前提の一覧についても同じである。"]
@@ -1371,6 +1391,10 @@ def requirements : List Entry := [
       { title := "検証が成立したなら、明示された前提はどれも定義されていて、検証対象の正当な入力だけを宣言している",
         description := {
           summary := "前提が宣言してよいテーブルは、検証対象の正当な入力に限られる。閉包のノードが毎回作り直すテーブル（全件置換のノードの結果）や、閉包が読まないテーブルは、正当な入力ではない。"
+          scene := some {
+            who := "成立した検証の前提を点検するデータ開発者"
+            situation := "前提のうちのどれかが、パイプラインの途中で作る表についてのものかもしれない"
+            wants := "SQL から示すべきことが、外から来るデータの前提として置かれていないと分かる" }
           technical := [
             "正当な入力とは、(1) 宣言されたソースで、依存閉包のノードが依存先として宣言し、その SQL が参照し、対象テーブルから到達できるもの、(2) 依存閉包の増分更新のノードのテーブル（その更新前の状態）のどちらかである。",
             "そのとき、命題に明示された前提の成否は、正当な入力のすべてで一致する 2 つの入力データベースで同じである。",
@@ -1379,6 +1403,10 @@ def requirements : List Entry := [
       { title := "正当な入力でないテーブルを宣言した前提を持つ仕様の検証は成立せず、ほかに先に終わる事情が無ければ、入力が使えない（終了コード 3）として終わる",
         description := {
           summary := "未証明の命題がほかにあっても、未証明としては報告されない。"
+          scene := some {
+            who := "証明が進まず、途中のテーブルの性質を前提に書いたデータ開発者"
+            situation := "そのテーブルは、パイプラインが毎回作り直している"
+            wants := "証明が足りないのではなく、置いてはいけない前提を置いたのだと知り、上流の SQL から示す" }
           technical := "検証の条件のうち、型についての条件（TypesValid）の一部である。終了の大分類が「入力が使えない」になるのは、技術的な異常が無く、実装の版が検査済みで、処理が対応範囲内にあるときである（それらが成り立たなければ、先に並ぶ条件の分類で終わる。REQ-17）。"
           state := "どの前提のどのテーブルかを挙げる診断の一覧（assumptionScopeViolations）は定義にあるだけで、その内容を述べる命題は挙げていない。" },
         statements := [``Flowtract.assumption_outside_inputs_rejected, ``Flowtract.assumption_scope_unusable] }],
