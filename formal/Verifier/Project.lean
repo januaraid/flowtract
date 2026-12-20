@@ -76,20 +76,34 @@ def shapeOf (env : Environment) : List (String × List (String × List (String �
           (c.toString, ((env.find? c).map fun ci => signature ci.type).getD [])
       | _ => [])
 
+/-- The module each type is declared in (empty: not declared). -/
+def modulesOf (env : Environment) : List String :=
+  shapeTypes.map fun t => ((Generator.moduleOf env t).map toString).getD ""
+
 open Lean Elab Term in
 /-- The shape of the types in the environment this program is compiled in, as a literal. -/
 elab "spec_shape%" : term => do
   return toExpr (shapeOf (← getEnv))
 
+open Lean Elab Term in
+/-- The modules of the types in that environment, as a literal. -/
+elab "spec_modules%" : term => do
+  return toExpr (modulesOf (← getEnv))
+
+/-- The modules the types are declared in, as this program was compiled. -/
+def expectedModules : List String := spec_modules%
+
 /-- The shape this program was compiled with. -/
 def expectedShape : List (String × List (String × List (String × String))) := spec_shape%
 
 /-- The first type whose shape in the loaded environment is not the one this program was
-compiled with. A type the project does not load at all is no fault: no value the project states
-has it (a project of requirements alone loads no type of evidence). -/
+compiled with. A type is excused only if the module that declares it is not loaded at all: no value
+the project states has it (a project of requirements alone loads no type of evidence). A module
+that is loaded and does not declare the type is another formal package. -/
 def shapeFault? (env : Environment) : Option String :=
-  ((shapeOf env).zip expectedShape).findSome? fun (actual, expected) =>
-    if actual.1 = "" || actual = expected then none else some expected.1
+  let loaded := env.header.moduleNames.toList.map toString
+  (((shapeOf env).zip expectedShape).zip expectedModules).findSome? fun ((actual, expected), module) =>
+    if (actual.1 = "" && !loaded.contains module) || actual = expected then none else some expected.1
 
 def notLiteral {α : Type} (what : String) (e : Expr) : Except String α :=
   .error s!"{what}: not a literal (found {(toString (peel e)).take 80})"
