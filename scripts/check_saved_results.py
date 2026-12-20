@@ -168,6 +168,7 @@ def check_changes(x, project, results):
     lake(r, project)
     check_display(x, project, results)
     check_moves(x, project, results)
+    check_columns(x, project, results)
     check_read_files(x, project, results)
     check_no_fetch(x, project, results)
 
@@ -180,7 +181,7 @@ def check_display(x, project, results):
     r, requirements = x.r, project / "Shop" / "PipelineTest" / "Requirements.lean"
     old = requirements.read_text(encoding="utf-8")
     assert 'title := "' in old and '{ text := "' in old
-    changed = old.replace('title := "', 'title := "changed ').replace('{ text := "', '{ text := "changed ') + "\n-- Process: Handle orders (FS, readFile): words that read no file without IO\n"
+    changed = old.replace('title := "', 'title := "changed ').replace('{ text := "', '{ text := "changed ') + "\n-- Process: Handle orders (FS, readFile): words of ordinary text\n"
     requirements.write_text(changed, encoding="utf-8", newline="\n")
     # edited and not compiled again: what the compiled project gives is not known to be about the present sources
     s = x.shown("dataform", project, results, what="display data changed, not compiled")
@@ -235,6 +236,37 @@ def check_moves(x, project, results):
         check(corresponds is None or s["correspondence"] == "corresponds", f"{name}: no new verification is asked for ({s['correspondence']}: {different(s)}, {missing(s)})")
         check(all(p["status"] == "proved" for q in t["requirements"] for c in q["conditions"] for p in c["propositions"]), f"{name}: the states are those of the saved result")
         check([m["change"] for m in t["changes"]] == ([what] if what else []), f"{name}: what changed about the condition is named ({t['changes']})")
+    requirements.write_text(old, encoding="utf-8", newline="\n")
+    lake(r, project)
+
+
+def check_columns(x, project, results):
+    """The output columns the specification states reach the catalog with and without a result; a renamed one is a change
+    of the specification; a name stated twice is named on the page."""
+    r, requirements = x.r, project / "Shop" / "PipelineTest" / "Requirements.lean"
+    old = requirements.read_text(encoding="utf-8")
+    stated = [["order_id", "INT64"], ["customer_id", "INT64"], ["amount_cents", "INT64"]]
+    base = x.fresh("baseline")
+    shutil.copytree(project, base)
+    for name, to, problems in [("as it was", None, 0), ("a renamed column", "orders_id", 0), ("a name stated twice", "CUSTOMER_ID", 1)]:
+        changed = old if to is None else re.sub(r"columns := [^\n]*", 'columns := [⟨"%s", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩]' % to, old)
+        assert to is None or changed != old
+        requirements.write_text(changed, encoding="utf-8", newline="\n")
+        lake(r, project)
+        out = x.fresh("catalog")
+        code, said, _ = docs(r, project, out, ["--baseline", base])
+        if not check(code == 0, f"{name}: docs ends with 0 without a result (exit {code}: {text(said)[:300]})"):
+            continue
+        now = [[to or "order_id", "INT64"], *stated[1:]]
+        found = [t for t in json.loads((out / "catalog.json").read_text(encoding="utf-8"))["targets"] if t["name"] == VALID_ORDERS]
+        check([t["columns"] for t in found] == [now], f"{name}: the page has the stated columns ({found})")
+        check([len(t["columnProblems"]) for t in found] == [problems], f"{name}: a fault of the stated columns is named ({found})")
+        diff = json.loads((out / "diff.json").read_text(encoding="utf-8"))["diff"]["outputColumns"]
+        check(diff == ([] if to is None else [{"target": VALID_ORDERS, "differences": [{"position": 0, "old": stated[0], "new": now[0]}]}]),
+              f"{name}: the requirement difference shows the changed column ({diff})")
+        if to:
+            s = x.shown("dataform", project, results, what=name)
+            check(s["correspondence"] != "corresponds" and "specification" in different(s), f"{name}: the saved result is not taken for the changed specification ({s['correspondence']}: {different(s)})")
     requirements.write_text(old, encoding="utf-8", newline="\n")
     lake(r, project)
 

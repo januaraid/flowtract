@@ -1394,7 +1394,7 @@ def read (hash : ByteArray → String) (text : String) (j : Json) : Except Strin
               content := .obj (members.filterMap fun m => (j.get? m.1).map fun v => (m.1, v)) }
     | _, _, _, _ => .error "its implementation, its list of source files, its target or its identification cannot be read"
 
-/-- 題名: 読み取りが受け付ける保存結果は、既知の形式で 1 行目が残りと合い、12 個の条件を順に並べ、自分と矛盾せず、SQL とソースが記録された識別どおりである
+/-- 題名: 読み取りが受け付ける保存結果は、既知の形式で 1 行目が残りと合い、13 個の条件を順に並べ、自分と矛盾せず、SQL とソースが記録された識別どおりである
 
 **What is accepted is of the known format, has a first line that fits the rest, states
 exactly the conditions of a verification in their order (`conditionsClosed`), does not
@@ -1405,7 +1405,7 @@ and that a document `verify` writes is accepted — the agreement of the writer 
 reading is no theorem and rests on the finite runs of `scripts/check_saved_results.py`.
 
 **受け付けるのは、知っている形式と版の文書で、1 行目のハッシュ値が残りの内容と合い、条件がちょうど検証の
-12 個の条件をその順に並べたもので（`conditionsClosed`）、自分自身と矛盾せず
+13 個の条件をその順に並べたもので（`conditionsClosed`）、自分自身と矛盾せず
 （`consistent`）、表示する SQL と依存先が、記録されている実装の識別どおりのもので、並べたソースファイルが、
 Lean のソースを除いて、記録されているファイルの識別どおりのものだけである。** 本物であること（Flowtract が書いたこと）は、この
 命題は述べていない。ハッシュ値は、だれでも計算して書ける。`verify` が書いた文書をこの読み取りが受け付ける

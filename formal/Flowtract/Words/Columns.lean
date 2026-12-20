@@ -17,7 +17,6 @@ reading_phrase ocDifferenceStated (d : ColumnDifference) : "{d}の、仕様が�
 reading_phrase ocDifferenceActual (d : ColumnDifference) : "{d}の、SQL の列" := d.actual
 reading_phrase ocDifferences (s a : List OutputColumn) : "仕様の列{s}と SQL の列{a}の、位置ごとの食い違いの一覧"
   note "名前は、大文字と小文字の違いも区別して比べる。" := columnDifferences s a
-reading_phrase ocNameKey (s : String) : "大文字と小文字の違いを除いた{s}" := Schema.nameKey s
 
 reading_phrase ocRead (c : Checkers) (d : Digest) (t : String) : "{c}が成果物{d}から読む、{t}の出力の列の一覧" := c.outputColumns d t
 reading_phrase ocValid (c : Checkers) (r : Request) (p : PropSpec) :
@@ -36,12 +35,22 @@ reading_phrase ocOfTranslation (t : Translate.Translation) (n : String) : "{t}�
 
 reading_phrase ocStatedColumns (cs : List Spec.ConstInfo) (n : Lean.Name) : "{cs}にある要件の文{n}が述べる出力の列の一覧" := Spec.statedColumns cs n
 reading_phrase ocSystemColumns (cs : List Spec.ConstInfo) (s : Spec.System) : "{s}が述べる、定数の一覧{cs}から読む出力の列の一覧" := s.outputColumns cs
+reading_noun ocTargetInfo : "検証対象の説明" := Catalog.TargetInfo
+reading_phrase ocSystemStatements (s : Spec.System) : "{s}の命題が指す要件の文の一覧" := s.statements
 reading_phrase ocTargetColumns (t : Catalog.TargetInfo) : "{t}の、仕様が述べる出力の列の一覧" := t.columns
 reading_phrase ocTargetName (t : Catalog.TargetInfo) : "{t}のテーブル名" := t.name
 reading_phrase ocChanges (o n : List Catalog.TargetInfo) : "検証対象{o}から{n}への、仕様が述べる出力の列の違いの一覧" := Catalog.columnChanges o n
 
 reading_phrase ocColumnProblems (cs : List Spec.ConstInfo) (s : Spec.System) : "{s}が述べる出力の列の問題の一覧（定数の一覧{cs}から読む）" := s.columnProblems cs
-reading_phrase ocFormalized (s : Spec.System) : "{s}から命題の無い条件を除いた要件体系" := s.formalized
 reading_phrase ocWithoutUnformalized (o : Cli.Outcome) : "{o}の、形式化されていない条件の一覧だけを空にしたもの" := withoutUnformalized o
+
+reading_names Flowtract.Verify.verified_output_columns : "sha" => "SHA-256の計算", "toFile" => "ファイルへ書くかどうか"
+reading_names Flowtract.Verify.verified_columns_agree : "rd" => "先の要件の文", "rd'" => "後の要件の文"
+reading_names Flowtract.established_columns : "cs" => "一致した出力の列"
+reading_names Flowtract.Spec.problems_nil_columns : "consts" => "定数の一覧", "cs" => "述べられた列"
+reading_names Flowtract.columnFaults_nil : "cs" => "述べられた列"
+reading_names Flowtract.Catalog.columnChanges_listed : "old" => "比較対象の一覧", "new" => "現在の一覧", "ds" => "違いの一覧"
+reading_names Flowtract.Verify.row_evidence_printed : "es" => "証拠の項目の一覧", "facts" => "事実の項目"
+reading_names Flowtract.Verify.goals_same_content : "as" => "前提の一覧"
 
 end Flowtract.Words
