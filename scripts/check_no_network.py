@@ -25,8 +25,8 @@ What it does not show: it is a search for names, not a proof. It does not see a 
 the product starts. Four such connections are known and stated (REQ-20): `verify`, `check`, `instruct` and
 `translate` start `lake` so that elan fetches the toolchain Flowtract itself uses when it is not installed yet;
 elan fetches a toolchain that a project names (no package is fetched or checked out: crates/flowtract-cli/src/packages.rs;
-scripts/check_verify.py, section `git-packages`); `lake` downloads the compiled release of a package whose own
-lakefile asks for one (`needs`, `optRelease`), when it is not there yet; and code of the user's project can do anything the
+scripts/check_verify.py, section `git-packages`; nor does `lake` download the compiled release
+a package asks for in its own lakefile, because it is given no program to download with); and code of the user's project can do anything the
 user can. `read` and `docs-site` start no `lake`; `docs --results` starts the one that lies in the installed
 toolchain (`&own_lake`), never the launcher of elan, and only to ask whether the project is up to date
 (`--no-build`; scripts/check_saved_results.py watches that run with a proxy that only records). The

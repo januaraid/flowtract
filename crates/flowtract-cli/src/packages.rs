@@ -15,19 +15,27 @@
 //!   and `refs`. That these exist does not say where git works, so git itself is asked then, by a command that only
 //!   reads (`asked`): the root of the working tree and the `.git` it names from there have to be the ones of the
 //!   package, compared as resolved paths, and the commit it is at has to be the one of the manifest;
+//! * every text of this program that sends the user to `lake build` or `lake update` takes these words from one
+//!   function (`advice`), which looks at the packages of the project first: as long as one is there on which lake or
+//!   git would work at another place, or nobody can say whether one is, the packages directory goes first. (A test
+//!   below finds the words in other texts.);
 //! * lake is told that these packages are in their directories (`entries`: its own list of package overrides,
 //!   which replaces the entries of the manifest), so that it runs no `git` for them at all
-//!   (`Lake.PackageEntry.materialize`; to find a compiled release a package asks for it still does), and no file `.lake/package-overrides.json` of the user decides. Their
+//!   (`Lake.PackageEntry.materialize`; it may still ask one which release a package is), and no file
+//!   `.lake/package-overrides.json` of the user decides. Their
 //!   compiled files are found up to date as before, since no trace of lake holds the kind of the entry;
 //! * every `lake` of a run gets `GIT_CEILING_DIRECTORIES` with the packages directory, none of the variables that
-//!   point `git` at a repository, and `LAKE_NO_CACHE`, by which lake downloads no compiled package from its build
-//!   caches (`own_only`).
+//!   point `git` at a repository, `LAKE_NO_CACHE`, by which lake takes no compiled package from its build caches, and
+//!   as `CURL`, the program with which lake downloads, a name no program has (`own_only`). `LAKE_NO_CACHE` does not
+//!   stop the compiled release a package asks for in its own lakefile (`needs = ["@<package>:release"]`,
+//!   `optRelease`); without the program lake takes the one that is there, builds from source where the release is
+//!   optional, and fails otherwise. lake 4.36 has no switch for this; its source calls the variable one for
+//!   internal use, so scripts/check_verify.py looks whether it still has this effect.
 //!
-//! Not covered: a package that asks for its compiled release itself (`needs = ["@<package>:release"]`, `optRelease`):
-//! lake downloads it where it is not there yet, and `LAKE_NO_CACHE` does not stop that. Where no `git` can be started
-//! (none on the `PATH`, or a path too long for the system), the files alone decide (`head`); `lake` can start none
-//! there either. Where the packages change between the question and the start of `lake`, the answer is of the time of
-//! the question. And what code of the project, of a package or of a lakefile does itself when it is run.
+//! Not covered: where no `git` can be started (none on the `PATH`, or a path too long for the system), the files
+//! alone decide (`head`); `lake` can start none there either. Where the packages change between the question and the
+//! start of `lake`, the answer is of the time of the question. And what code of the project, of a package or of a
+//! lakefile does itself when it is run.
 
 use std::ffi::OsString;
 use std::fs;
@@ -35,7 +43,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use flowtract_core::value::Value;
+use flowtract_core::value::{self, Value};
 
 use crate::bounded::{self, Bounds, Ended};
 
@@ -43,12 +51,16 @@ use crate::bounded::{self, Bounds, Ended};
 /// some of them for the programs it starts).
 const GIT_PLACES: [&str; 6] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"];
 
+/// The program lake is given to download with: there is none of this name, and lake names it where it fails.
+const NO_DOWNLOAD: &str = "flowtract-lets-lake-download-nothing";
+
 /// The environment in which `lake` is started: `packages` is the packages directory of the project (resolved).
 pub(crate) fn own_only(cmd: &mut Command, packages: Option<&Path>) {
     for name in GIT_PLACES {
         cmd.env_remove(name);
     }
     cmd.env("LAKE_NO_CACHE", "true");
+    cmd.env("CURL", NO_DOWNLOAD);
     if let Some(dir) = packages {
         // (without the `\\?\` of a resolved path on Windows, which git does not read)
         let own = PathBuf::from(crate::shown(dir));
@@ -100,27 +112,138 @@ pub(crate) struct Pinned {
 
 /// What is wrong with a package.
 enum Wrong {
-    /// The repository may be another one than that of the package: lake and git must not be run while it is there.
+    /// lake and git would or could work on another repository than that of the package: they must not be run while
+    /// it is there.
     Damaged(String),
+    /// git did not say it, for a reason that is no damage: why, and what to do about it.
+    Unsaid(String, String),
     /// Nothing is there, or the package's own repository is at another revision: lake can fetch or check out.
     Behind(String),
 }
 
-/// Every package of `pinned` that is not a repository of its own at its revision, and what to do: the names of
-/// the first one for the place of the message, and the text (none: there is no such package). The advice is one for
-/// all of them: while one is left whose repository may be another one, `lake` must not be started, so
-/// then the whole packages directory goes, whichever of them is damaged.
-pub(crate) fn faults(pinned: &[Pinned]) -> Option<(usize, String)> {
-    let found: Vec<(usize, Wrong)> = pinned.iter().enumerate().filter_map(|(i, p)| fault(&p.dir, &p.rev).map(|w| (i, w))).collect();
+/// Every package of `pinned` that is not a repository of its own at its revision, and what to do: the place of the
+/// first one in the list, and the text (none: there is no such package). `project`: the directory of the project;
+/// `written`: its packages directory as the manifest names it.
+pub(crate) fn faults(project: &Path, written: &str, pinned: &[Pinned]) -> Option<(usize, String)> {
+    let found = looked(project, written, pinned);
     let first = found.first()?.0;
-    let damaged = found.iter().any(|(_, w)| matches!(w, Wrong::Damaged(_)));
-    let each: Vec<String> = found.iter().map(|(i, w)| match w { Wrong::Damaged(why) | Wrong::Behind(why) => format!("{}: {}", pinned[*i].name, why) }).collect();
-    let remedy = if damaged {
-        "remove the whole packages directory of the project (.lake/packages, or the one packagesDir in lake-manifest.json names), with all packages in it and not only the ones named here, and only then run `lake build` in the project once: lake fetches all packages again (for Mathlib run `lake exe cache get` before the build). Keep a copy if you changed something in a package; where the packages directory is a link, remove the link. Run neither lake nor git in the project or in a package before the directory is removed: in a damaged package they work on a repository in a directory above it, which can be yours"
-    } else {
-        "run `lake build` in the project once: lake fetches the packages that are not there and checks out the revisions the manifest names (changes you made in a package directory can be lost; for Mathlib run `lake exe cache get` before the build)"
+    let each: Vec<String> = found.iter().map(|(i, w)| match w { Wrong::Damaged(why) | Wrong::Behind(why) | Wrong::Unsaid(why, _) => format!("{}: {}", pinned[*i].name, why) }).collect();
+    let why = each.join("; ");
+    Some((first, format!("{}. What to do: {}", why, remedy(project, found, Lake::Build))))
+}
+
+fn looked(project: &Path, written: &str, pinned: &[Pinned]) -> Vec<(usize, Wrong)> {
+    let judged = |p: &Pinned| match fault(&p.dir, &p.rev)? {
+        Wrong::Behind(why) if p.dir.exists() && !links(project, &project.join(written).join(&p.name)).is_empty() => {
+            Some(Wrong::Damaged(format!("it lies behind a link, and {}: lake would fetch and check out in the repository the link leads to", why)))
+        }
+        other => Some(other),
     };
-    Some((first, format!("{}. What to do: {}", each.join("; "), remedy)))
+    pinned.iter().enumerate().filter_map(|(i, p)| judged(p).map(|w| (i, w))).collect()
+}
+
+/// The links (symbolic links, junctions) on the way from the project to the package directory `dir`; where that is
+/// not inside the project, `dir` and the directory it is in are looked at.
+fn links(project: &Path, dir: &Path) -> Vec<PathBuf> {
+    let within = dir.starts_with(project);
+    let way = dir.ancestors().enumerate().take_while(|(i, at)| if within { *at != project } else { *i < 2 });
+    way.filter(|(_, at)| fs::symlink_metadata(at).is_ok_and(|m| m.file_type().is_symlink())).map(|(_, at)| at.to_path_buf()).collect()
+}
+
+/// What a text of this program can send the user to do with lake, in the project.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Lake {
+    Build,
+    /// The modules `flowtract.toml` names under `[verify]`.
+    Modules,
+    Update,
+}
+
+/// **What to do, where the user is sent to lake**: the only place with the words, and it says them for the state the
+/// packages of the project in `project` are in now. Looked at are the packages the manifest names at a fixed
+/// revision, and everything else in the packages directory (a package the manifest does not name is one lake takes
+/// up as soon as the lakefile requires it). Without a manifest that can be read nobody can say what is there.
+pub(crate) fn advice(project: &Path, what: Lake) -> String {
+    let manifest = fs::read_to_string(project.join("lake-manifest.json")).ok().and_then(|t| value::parse(&t).ok()).filter(|m| matches!(m.get("packages"), None | Some(Value::Arr(_))) && matches!(m, Value::Obj(_)));
+    let written = manifest.as_ref().and_then(|m| m.get("packagesDir")).and_then(Value::str).unwrap_or(".lake/packages").to_string();
+    let at = project.join(&written);
+    let mut found = Vec::new();
+    if let Some(m) = &manifest {
+        let mut names = Vec::new();
+        let mut pinned = Vec::new();
+        for p in m.get("packages").map(Value::arr).unwrap_or(&[]).iter().filter(|p| p.get("type").and_then(Value::str) == Some("git")) {
+            let name = name_of(p);
+            if !is_directory_name(&name) {
+                found.push((0, Wrong::Damaged("a name in the manifest is no name of a directory".into())));
+                continue;
+            }
+            pinned.push(Pinned { dir: at.join(&name), rev: p.get("rev").and_then(Value::str).unwrap_or("").to_string(), name: name.clone() });
+            names.push(name);
+        }
+        found.extend(looked(project, &written, &pinned));
+        for entry in fs::read_dir(&at).into_iter().flatten().flatten().filter(|e| !e.file_type().is_ok_and(|t| t.is_file())) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !names.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
+                found.extend(fault(&entry.path(), "").filter(|w| !matches!(w, Wrong::Behind(_))).map(|w| (0, w)));
+            }
+            // an update goes to other revisions, so lake would check out in what a link leads to
+            if what == Lake::Update && !links(project, &entry.path()).is_empty() {
+                found.push((0, Wrong::Damaged("behind a link".into())));
+            }
+        }
+    } else {
+        let elsewhere = ["lakefile.toml", "lakefile.lean"].iter().any(|f| fs::read(project.join(f)).is_ok_and(|b| String::from_utf8_lossy(&b).contains("packagesDir")));
+        if elsewhere || fs::symlink_metadata(&at).is_ok() {
+            found.push((0, Wrong::Damaged("no manifest says what it should be".into())));
+        }
+    }
+    remedy(project, found, what)
+}
+
+/// Whether a package of this name has a directory of its own in the packages directory.
+pub(crate) fn is_directory_name(name: &str) -> bool {
+    !(name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\']))
+}
+
+/// The advice for what was found. It is one for all packages: while one is left whose repository may be another
+/// one, lake must not be started, so then the whole packages directory goes, whichever of them it is.
+fn remedy(project: &Path, found: Vec<(usize, Wrong)>, what: Lake) -> String {
+    let run = match what {
+        Lake::Build => "run `lake build` in the project once",
+        Lake::Modules => "run `lake build` in the project for the modules flowtract.toml names under [verify]",
+        Lake::Update => "run `lake update` in the project once",
+    };
+    let overrides = if fs::symlink_metadata(project.join(".lake/package-overrides.json")).is_ok() {
+        ". The project has a file .lake/package-overrides.json: lake follows it there instead of the manifest, and Flowtract follows the manifest. As long as it names a package, what lake builds or checks out in the project need not be what Flowtract asks for: remove it before lake is run, or write into the lakefile what it says"
+    } else {
+        ""
+    };
+    let text = if found.iter().any(|(_, w)| matches!(w, Wrong::Damaged(_))) {
+        format!("remove the whole packages directory of the project (.lake/packages, or the one packagesDir in lake-manifest.json or in the lakefile names), with all packages in it and not only the ones named here, and only then {}: lake fetches all packages again (for Mathlib run `lake exe cache get` before a build). Where the packages directory, .lake or a package in it is a link, remove the link itself and nothing of what it leads to, which can be a repository of yours (`rmdir <link>` in cmd on Windows, `rm <link>` elsewhere, and no removal with all contents before the links are gone). Keep a copy if you changed something in a package. Run neither lake nor git in the project or in a package before that: where a package is damaged, they work on a repository in a directory above it, which can be yours", run)
+    } else if found.iter().any(|(_, w)| matches!(w, Wrong::Unsaid(..))) {
+        let mut each: Vec<String> = found.into_iter().filter_map(|(_, w)| match w { Wrong::Unsaid(_, how) => Some(how), _ => None }).collect();
+        each.dedup();
+        format!("{}. Nothing says that a package is damaged, and none has to be removed. Then run this command again, before lake is run in the project", each.join("; "))
+    } else if what == Lake::Update {
+        format!("{} (lake writes lake-manifest.json again and fetches what it names; changes you made in a package directory can be lost)", run)
+    } else {
+        format!("{}: lake fetches the packages that are not there and checks out the revisions the manifest names (changes you made in a package directory can be lost; for Mathlib run `lake exe cache get` before the build)", run)
+    };
+    text + overrides
+}
+
+/// What lake printed, when it failed, after what has to be known before anything it proposes is done: lake does not
+/// know the state of the packages, and what it proposes is for the user's project and not for the copy it ran in.
+pub(crate) fn before_lake_is_followed(project: &Path, said: &str) -> String {
+    if said.contains("failed to fetch") || said.contains(NO_DOWNLOAD) {
+        format!(" A package asks in its own lakefile for a compiled release that is not there, and Flowtract lets lake download nothing. What to do: {}.", advice(project, Lake::Build))
+    } else if said.contains("lake update") {
+        format!(" Do not run what lake proposes below as it stands; instead: {}.", advice(project, Lake::Update))
+    } else if said.contains("lake build") || said.contains("lake exe") {
+        format!(" Do not run what lake proposes below as it stands; instead: {}.", advice(project, Lake::Build))
+    } else {
+        String::new()
+    }
 }
 
 /// What is wrong with the directory `dir` as the package at the revision `rev`.
@@ -144,9 +267,10 @@ fn fault(dir: &Path, rev: &str) -> Option<Wrong> {
         return damaged(&format!("its directory .git has no {}, and git does not accept it as a repository", missing.join(" and no ")));
     }
     let at = match asked(dir) {
-        Err(why) => return damaged(why),
-        Ok(Some(at)) => Some(at),
-        Ok(None) => head(&git),
+        Answer::At(at) => Some(at),
+        Answer::NoGit => head(&git),
+        Answer::Elsewhere(why) => return damaged(why),
+        Answer::Nothing(why, how) => return Some(Wrong::Unsaid(why, how)),
     };
     match at {
         None => damaged("the revision it is at cannot be read from its directory .git"),
@@ -158,31 +282,50 @@ fn fault(dir: &Path, rev: &str) -> Option<Wrong> {
 /// How long git may take to say which repository it works on.
 const ANSWER: Duration = Duration::from_secs(60);
 
+/// What `git` says about a package directory.
+enum Answer {
+    /// It works on the package, which is at this commit.
+    At(String),
+    /// No git could be started.
+    NoGit,
+    /// It works on another place, or on none: why.
+    Elsewhere(&'static str),
+    /// It did not say it, and that shows no damage: why, and what to do about it.
+    Nothing(String, String),
+}
+
 /// The commit at which `git`, started in the package directory `dir`, is, if it works on the package: the root and
 /// the `.git` it answers are compared with those of the package, both resolved (links, letter case, separators). It
-/// catches what the files do not show: `core.worktree` of the package, a format git does not know, an owner git
-/// does not trust. `rev-parse` reads only; the ceiling keeps it from the directories above. `Ok(None)`: no git could
-/// be started. `Err`: why it does not work on the package.
-fn asked(dir: &Path) -> Result<Option<String>, &'static str> {
-    let own = dir.canonicalize().map_err(|_| "its directory cannot be resolved")?;
+/// catches what the files do not show: `core.worktree` of the package, a format git does not know. `rev-parse` reads
+/// only; the ceiling keeps it from the directories above.
+fn asked(dir: &Path) -> Answer {
+    let Ok(own) = dir.canonicalize() else { return Answer::Elsewhere("its directory cannot be resolved") };
     let mut cmd = Command::new("git");
-    cmd.current_dir(crate::shown(&own)).args(["rev-parse", "--show-toplevel", "--absolute-git-dir", "HEAD"]);
+    // in English, for the one reason that is read from the text below
+    cmd.current_dir(crate::shown(&own)).env("LC_ALL", "C").env_remove("LANGUAGE").args(["rev-parse", "--show-toplevel", "--absolute-git-dir", "HEAD"]);
     own_only(&mut cmd, own.parent());
     let bounds = Bounds { deadline: Instant::now() + ANSWER, memory: 1 << 30 };
     match bounded::run(cmd, Vec::new(), Some(&bounds)) {
-        Err(_) => Ok(None),
+        Err(_) => Answer::NoGit,
         Ok(Ended::Exited { status, stdout, .. }) if status.success() => {
             let text = String::from_utf8_lossy(&stdout).into_owned();
             let lines: Vec<&str> = text.lines().collect();
-            let &[root, git, commit] = lines.as_slice() else { return Err("git did not answer which repository it works on there") };
+            let &[root, git, commit] = lines.as_slice() else { return Answer::Elsewhere("git did not answer which repository it works on there") };
             let at = |l: &str| Path::new(l).canonicalize().ok();
             if at(root) != Some(own.clone()) || at(git) != own.join(".git").canonicalize().ok() {
-                return Err("git, started in it, works on another place: the root of the working tree, or the .git, that git names there is not the one of the package (core.worktree in its configuration, or in yours, can be the reason)");
+                return Answer::Elsewhere("git, started in it, works on another place: the root of the working tree, or the .git, that git names there is not the one of the package (core.worktree in its configuration, or in yours, can be the reason)");
             }
-            Ok(Some(commit.trim().to_string()))
+            Answer::At(commit.trim().to_string())
         }
-        Ok(Ended::Exited { .. }) => Err("git does not work on it as a repository of its own with a commit (`git rev-parse` there fails; a package of another owner, see safe.directory in the documentation of git, can be the reason)"),
-        Ok(Ended::Stopped(_)) => Err("git did not answer which repository it works on there"),
+        Ok(Ended::Exited { stderr, .. }) if String::from_utf8_lossy(&stderr).contains("dubious ownership") => Answer::Nothing(
+            "git refuses to work in it, because the directory belongs to another user of the system (safe.directory in the documentation of git)".into(),
+            "if you trust the packages directory, make yourself the owner of it, or name every package in it to git with `git config --global --add safe.directory <directory of the package>` (git prints the spelling it wants when `git status` is run there)".into(),
+        ),
+        Ok(Ended::Exited { .. }) => Answer::Elsewhere("git does not work on it as a repository of its own with a commit (`git rev-parse` there fails)"),
+        Ok(Ended::Stopped(_)) => Answer::Nothing(
+            format!("git did not answer within {} seconds which repository it works on there", ANSWER.as_secs()),
+            "find out why git is so slow in the package (a busy machine, a slow or disconnected drive, a program that checks every file)".into(),
+        ),
     }
 }
 
@@ -215,6 +358,7 @@ mod tests {
             None => "sound".to_string(),
             Some(Wrong::Damaged(w)) => format!("damaged: {}", w),
             Some(Wrong::Behind(w)) => format!("behind: {}", w),
+            Some(Wrong::Unsaid(w, _)) => format!("unsaid: {}", w),
         };
         assert!(why(&one).starts_with("behind: it is not there"));
         fs::create_dir_all(&dir).unwrap();
@@ -237,9 +381,9 @@ mod tests {
         // every faulty package is named, and lake is advised only where none is damaged
         let pinned = |name: &str, dir: &Path| Pinned { name: name.into(), dir: dir.into(), rev: one.clone() };
         fs::remove_dir_all(git.join("refs")).unwrap();
-        let (first, said) = faults(&[pinned("absent", &root.join("absent")), pinned("p", &dir)]).unwrap();
+        let (first, said) = faults(&root, "", &[pinned("absent", &root.join("absent")), pinned("p", &dir)]).unwrap();
         assert!(first == 0 && said.contains("absent: it is not there") && said.contains("p: its directory .git has no refs") && said.contains("remove the whole packages directory"));
-        assert!(!faults(&[pinned("absent", &root.join("absent"))]).unwrap().1.contains("remove"));
+        assert!(!faults(&root, "", &[pinned("absent", &root.join("absent"))]).unwrap().1.contains("remove the whole"));
         // sound files, and git works on another directory all the same
         fs::create_dir_all(git.join("refs/heads")).unwrap();
         fs::write(git.join("HEAD"), format!("{}\n", one)).unwrap();
@@ -249,6 +393,37 @@ mod tests {
             assert!(why(&one).contains("another place") && why(&two).contains("another place"), "{}", why(&one));
         }
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    // The words that send a user to lake are in `remedy` alone, which knows the state of the packages. A text of the
+    // program that has them itself is found here (comments are not looked at), and in the Lean sources every text
+    // but `Flowtract.Verify.renewPackages`, whose advice is right in every state.
+    #[test]
+    fn no_other_text_sends_the_user_to_lake() {
+        let words = ["`lake build", "`lake update", "`lake exe", "run lake "];
+        let mut wrong = Vec::new();
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut open = vec![crates.join("src"), crates.join("../flowtract-core/src"), crates.join("../../formal/Flowtract"), crates.join("../../formal/Generator"), crates.join("../../formal/Verifier")];
+        let mut seen = 0;
+        while let Some(at) = open.pop() {
+            for entry in fs::read_dir(&at).unwrap().flatten() {
+                let (path, name) = (entry.path(), entry.file_name().to_string_lossy().into_owned());
+                if path.is_dir() {
+                    open.push(path);
+                } else if (name.ends_with(".rs") || name.ends_with(".lean")) && name != "packages.rs" {
+                    seen += 1;
+                    let (lean, text) = (name.ends_with(".lean"), fs::read_to_string(&path).unwrap());
+                    for (n, line) in text.lines().enumerate().filter(|(_, l)| !l.trim_start().starts_with("//")) {
+                        // (in Lean a comment is not told from a text: only what says to run something is looked for)
+                        let found = if lean { line.contains("run `lake ") || line.contains("then `lake ") } else { words.iter().any(|w| line.contains(w)) };
+                        if found && !line.contains("def renewPackages") {
+                            wrong.push(format!("{}:{}", path.display(), n + 1));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(seen > 50 && wrong.is_empty(), "use packages::advice (in Lean renewPackages): {:?}", wrong);
     }
 
     #[test]

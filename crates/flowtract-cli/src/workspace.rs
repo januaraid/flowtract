@@ -58,7 +58,7 @@ use flowtract_core::value::{self, Value};
 
 use crate::area::{self, about, below, Area, Fault, Sources, Told};
 use crate::bounded::{self, Bounds, Ended, Stopped};
-use crate::packages;
+use crate::packages::{self, Lake};
 use crate::translate::{failed, located, Run};
 use crate::{as_typed, shown, Outcome};
 
@@ -103,8 +103,9 @@ fn lake_files(dir: &Path, typed: &Path, nothing: &str) -> Result<(), Refusal> {
             about(
                 below(&shown(typed), "lakefile.lean"),
                 format!(
-                    "{} configures the Lean project in Lean. Why this is outside the supported range: every run builds a copy of the project with a lakefile.toml, in which Flowtract takes out the output directories and sets the packages directory, and it has no such way for a lakefile written in Lean. What to do: give the project a lakefile.toml instead (`lake translate-config toml` in the directory of the project writes one; what the lakefile.lean computes in Lean is lost, so compare the two), remove the lakefile.lean, and run `lake update` and `lake build` once. A package the project requires by a local path needs a lakefile.toml too; one it requires at a fixed revision of a repository may have a lakefile.lean. Nothing was built and {}",
+                    "{} configures the Lean project in Lean. Why this is outside the supported range: every run builds a copy of the project with a lakefile.toml, in which Flowtract takes out the output directories and sets the packages directory, and it has no such way for a lakefile written in Lean. What to do: give the project a lakefile.toml instead (`lake translate-config toml` in the directory of the project writes one; what the lakefile.lean computes in Lean is lost, so compare the two) and remove the lakefile.lean; then {}. A package the project requires by a local path needs a lakefile.toml too; one it requires at a fixed revision of a repository may have a lakefile.lean. Nothing was built and {}",
                     below(&shown(typed), "lakefile.lean"),
+                    packages::advice(dir, Lake::Update),
                     nothing
                 ),
             ),
@@ -112,7 +113,7 @@ fn lake_files(dir: &Path, typed: &Path, nothing: &str) -> Result<(), Refusal> {
     }
     let lakefile = fs::read_to_string(dir.join("lakefile.toml")).map_err(|e| {
         let at = below(&shown(typed), "lakefile.toml");
-        let message = format!("{} cannot be read ({}): a Lean project that Flowtract builds is configured by this file. What to do: name the directory that has it with --project, or write it (the name of the project, its [[lean_lib]] and the [[require]] of the formal package of Flowtract) and run `lake update` once; nothing was built and {}", at, e, nothing);
+        let message = format!("{} cannot be read ({}): a Lean project that Flowtract builds is configured by this file. What to do: name the directory that has it with --project, or write it (the name of the project, its [[lean_lib]] and the [[require]] of the formal package of Flowtract); then {}; nothing was built and {}", at, e, packages::advice(dir, Lake::Update), nothing);
         Refusal::Input("", about(at, message))
     })?;
     if area::generated_lakefile(&lakefile, Some("")).is_none() {
@@ -121,7 +122,7 @@ fn lake_files(dir: &Path, typed: &Path, nothing: &str) -> Result<(), Refusal> {
             about(
                 below(&shown(typed), "lakefile.toml"),
                 format!(
-                    "lakefile.toml of the Lean project {} cannot be read as TOML far enough to take out the output directories (a string or a bracket of its root table does not end, or a key has an escape TOML does not have). What to do: correct the file (`lake build` in the project names the place) and run this command again; nothing was built and {}",
+                    "lakefile.toml of the Lean project {} cannot be read as TOML far enough to take out the output directories (a string or a bracket of its root table does not end, or a key has an escape TOML does not have). What to do: correct the file and run this command again; nothing was built and {}",
                     shown(typed),
                     nothing
                 ),
@@ -135,9 +136,10 @@ fn lake_files(dir: &Path, typed: &Path, nothing: &str) -> Result<(), Refusal> {
             about(
                 below(&shown(typed), "lake-manifest.json"),
                 format!(
-                    "{}/lake-manifest.json does not exist. Why the Lean project needs it: without it lake would resolve the packages the project requires anew, and Flowtract writes nothing into a project outside its build area {} and does not choose the versions of the packages. What to do: run `lake update` in the project once (it writes lake-manifest.json; keep the file with the project) and run this command again; nothing was built and {}",
+                    "{}/lake-manifest.json does not exist. Why the Lean project needs it: without it lake would resolve the packages the project requires anew, and Flowtract writes nothing into a project outside its build area {} and does not choose the versions of the packages. What to do: {}. Keep the file lake writes with the project, and run this command again; nothing was built and {}",
                     shown(typed),
                     area::AREA,
+                    packages::advice(dir, Lake::Update),
                     nothing
                 ),
             ),
@@ -233,13 +235,12 @@ const NOT_HANDED_ON: [&str; 7] = ["LEAN_PATH", "LEAN_SRC_PATH", "LEAN_GITHASH", 
 /// is written in the project). Before it is asked, every package at a fixed revision must lie in the packages directory
 /// at the revision the manifest names (`packages::faults`), and lake is told that they are there, by a list that
 /// replaces the entries of the manifest and of `.lake/package-overrides.json` (`packages::entries`; a temporary file
-/// outside the project, removed afterwards): so lake runs no `git`, as in the copy the other commands build. The `lake`
+/// outside the project, removed afterwards; it stays there when this program is killed): so lake runs no `git`, as in the copy the other commands build. The `lake`
 /// started is the one in the toolchain of this program (`toolchain::own_lake`), never the launcher of elan, so
 /// that no toolchain is fetched. `Ok(None)`: up to date. `Ok(Some(why))`: not, or not known. A file a module
 /// reads while it is compiled is not among what lake compares: it is asked only when no source can read one
 /// (`Flowtract.Verify.Saved.asksLake`).
 pub(crate) fn up_to_date(dir: &Path, modules: &[String], bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<Option<String>, Outcome> {
-    let remedy = "run `lake build` for the modules flowtract.toml names under [verify] and generate the catalog again";
     let unknown = |why: String| Ok(Some(format!("whether the compiled modules are those of the present sources could not be asked: {}", why)));
     let read = |file: &str| fs::read_to_string(dir.join(file)).map_err(|e| e.to_string()).and_then(|t| value::parse(&t));
     let Ok(manifest) = read("lake-manifest.json") else { return unknown("lake-manifest.json of the project cannot be read".into()) };
@@ -254,7 +255,7 @@ pub(crate) fn up_to_date(dir: &Path, modules: &[String], bounds: &Bounds, stoppe
         let name = packages::name_of(p);
         packages::Pinned { dir: fetched.join(&name), name, rev: p.get("rev").and_then(Value::str).unwrap_or("").to_string() }
     }).collect();
-    if let Some((_, why)) = packages::faults(&pinned) {
+    if let Some((_, why)) = packages::faults(dir, written, &pinned) {
         return unknown(format!("packages that lake-manifest.json names at a fixed revision cannot be used. {}; then generate the catalog again", why));
     }
     let mut cmd = match crate::toolchain::own_lake(dir) {
@@ -274,11 +275,12 @@ pub(crate) fn up_to_date(dir: &Path, modules: &[String], bounds: &Bounds, stoppe
         Err(e) => Ok(Some(format!("the Lean build tool lake could not be started to say whether the compiled modules are those of the present sources ({})", e.kind()))),
         Ok(Ended::Stopped(by)) => Err(stopped(by)),
         Ok(Ended::Exited { status, .. }) if status.success() => Ok(None),
-        Ok(Ended::Exited { .. }) => Ok(Some(format!("the Lean sources differ from those of the saved result, and the compiled project is not known to be the compilation of the present ones (lake build --no-build does not find it up to date); {}", remedy))),
+        Ok(Ended::Exited { .. }) => Ok(Some(format!("the Lean sources differ from those of the saved result, and the compiled project is not known to be the compilation of the present ones (lake build --no-build does not find it up to date). What to do: {}; then generate the catalog again", packages::advice(dir, Lake::Modules)))),
     }
 }
 
-/// A new file in the directory of the system for temporary files, removed when this value goes.
+/// A new file in the directory of the system for temporary files, removed when this value goes (not when the program
+/// is killed or interrupted: then the file stays; it has names and places of packages).
 struct Temporary(PathBuf);
 
 impl Temporary {
@@ -403,7 +405,7 @@ impl Workspace {
             return Err(match lake(&workspace.sources.project, &["--version".to_string()], run, &workspace.cache, workspace.sources.packages_dir.as_deref())? {
                 (version, _, _, _) if version.code() == Some(0) => Refusal::Input(
                     "projectDoesNotBuild",
-                    format!("lake cannot load the configuration of the Lean project {} (lake env failed; its lakefile.toml, its manifest or a package it requires cannot be used): nothing was built and {}. What lake printed:\n{}", shown(typed), nothing, said).into(),
+                    format!("lake cannot load the configuration of the Lean project {} (lake env failed; its lakefile.toml, its manifest or a package it requires cannot be used): nothing was built and {}.{} What lake printed:\n{}", shown(typed), nothing, packages::before_lake_is_followed(dir, &said), said).into(),
                 ),
                 _ => failed(format!("lake env failed in the project {}, and lake --version fails there too (the Lean toolchain the project selects cannot be run): {}", shown(typed), said)).into(),
             });
@@ -506,7 +508,7 @@ impl Workspace {
         // lake ended by itself with a status that says that the build failed, or it did not (killed, crashed)
         Err(if matches!(status, Some(1..=255)) {
             Refusal::Input("projectDoesNotBuild", format!(
-                    "the Lean project {} does not build ({}: {}; exit {}): {}.{}{} What the build printed:\n{}",
+                    "the Lean project {} does not build ({}: {}; exit {}): {}.{}{}{} What the build printed:\n{}",
                     shown(&self.typed),
                     phase,
                     command,
@@ -514,6 +516,7 @@ impl Workspace {
                     self.nothing,
                     if speaks_of_memory(&said) { MEMORY_GUESS } else { "" },
                     hint,
+                    packages::before_lake_is_followed(&self.dir, &said),
                     said
                 ).into())
         } else {

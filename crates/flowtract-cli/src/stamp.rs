@@ -221,7 +221,7 @@ impl Blocked {
 
     fn remedy(&self) -> &'static str {
         match self.kind {
-            Block::Link => "Links at or above a path that is named are followed only where this program can take the way through them itself, so that it can tell whether they were pointed elsewhere while the files were read. What to do: name the directory the link leads to directly (for a package, in `path` of its [[require]] in lakefile.toml, followed by `lake update`), or make the link again with the ordinary path of that directory as its target",
+            Block::Link => "Links at or above a path that is named are followed only where this program can take the way through them itself, so that it can tell whether they were pointed elsewhere while the files were read. What to do: name the directory the link leads to directly (for a package required by a local path, in `path` of its [[require]] in lakefile.toml), or make the link again with the ordinary path of that directory as its target",
             Block::Denied => "Every entry on the way to a path that is named is looked at (its attributes only, not its content), also where the system lets a program pass through a directory it may not look at: otherwise an exchange of that entry while the files are read would go unnoticed. What to do: have the right to read the attributes of that directory given to this user, or move or copy the files to a place whose every directory above this user may look at",
             Block::Name => "What to do: name one existing file or directory, without wildcards",
             Block::Device => "What to do: name a file or a directory on a disk",

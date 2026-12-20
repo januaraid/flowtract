@@ -398,11 +398,11 @@ inductive Effect where
   | lookAtPackages (project : String) (packages : List String)
   /-- Hand the program `program` a list it reads from a file: write it into a new file in the
   directory of the system for temporary files, and remove this file when the program has
-  ended. Nothing that is already there is written to. Used for the Lean build tool
+  ended (it stays there when Flowtract itself is killed or interrupted before). Nothing that is already there is written to. Used for the Lean build tool
   (`Program.buildStateQuery`), which takes the places of the packages from a file only.
 
   意味: プログラム `program` に、ファイルで渡す一覧を、システムの一時ファイルのディレクトリの新しいファイルに書き、
-  プログラムが終わったら、そのファイルを消すこと。既にあるものには書かない。
+  プログラムが終わったら、そのファイルを消すこと（その前に Flowtract 自身が強制終了・中断されれば、残る）。既にあるものには書かない。
 
   例: `docs` が、パッケージの場所の一覧を、ビルドツールへの問いに添える。 -/
   | handOver (program : Program)
@@ -1055,15 +1055,17 @@ theorem removal_confined (g : Grant) (project : String)
   simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
   exact ⟨h.2, h.1⟩
 
-/-- Whether an effect removes something.
+/-- Whether an effect removes something that was there before it. (The temporary file of `Effect.handOver`
+is made by the same effect.)
 
-意味: 何かを削除する働きかけかどうか。ビルド領域のビルド用ディレクトリの作り直しと、以前のカタログの
-ファイルの削除の 2 つ。 -/
+意味: その働きかけの前からあるものを削除する働きかけかどうか。ビルド領域のビルド用ディレクトリの作り直しと、以前のカタログの
+ファイルの削除の 2 つ。プログラムに一覧を渡す働きかけ（`Effect.handOver`）が消すのは、その働きかけ自身が
+作った一時ファイルなので、ここに入らない。 -/
 def Effect.removes : Effect → Bool
   | .clearArea _ | .removeRecorded .. => true
   | _ => false
 
-/-- 題名: 削除が許されるのは、指定されたプロジェクトのビルド領域のビルド用ディレクトリと、--overwrite yes を指定してカタログを書き直すときの、出力先にある以前のカタログのファイルだけである
+/-- 題名: 既にあるもののうち削除が許されるのは、指定されたプロジェクトのビルド領域のビルド用ディレクトリと、--overwrite yes を指定してカタログを書き直すときの、出力先にある以前のカタログのファイルだけである
 
 **What an operation may remove**: the build directory of the build area of the named
 project, for an operation that builds; or a file of an earlier catalog, for an operation
