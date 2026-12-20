@@ -570,8 +570,9 @@ pub(crate) fn files_of(root: &Path) -> Option<Vec<String>> {
 }
 
 /// Removes a directory tree, also files that are read-only (lake's artifact cache, switched on by a
-/// lakefile, leaves such files), trying again a few times: a compiler an interrupted run left behind may
-/// write into the tree while it is removed.
+/// lakefile, leaves such files), trying again for a while: a compiler an interrupted run left behind may
+/// write into the tree while it is removed, and on Windows a virus scanner or an indexer ordinarily holds files
+/// that were just written, for seconds on a busy machine. Such a file must not end a verification.
 fn remove_tree(root: &Path) -> std::io::Result<()> {
     fn writable(at: &Path) {
         let Ok(entries) = fs::read_dir(at) else { return };
@@ -590,7 +591,7 @@ fn remove_tree(root: &Path) -> std::io::Result<()> {
         }
     }
     let mut last = Ok(());
-    for attempt in 0..5 {
+    for attempt in 0..HELD_ATTEMPTS {
         match fs::remove_dir_all(root) {
             Ok(()) => return Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -599,9 +600,25 @@ fn remove_tree(root: &Path) -> std::io::Result<()> {
         if attempt == 0 {
             writable(root);
         }
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(HELD_PAUSE);
     }
     last
+}
+
+/// How often, and how far apart, something that another program holds is tried again: about ten seconds.
+const HELD_ATTEMPTS: usize = 50;
+const HELD_PAUSE: Duration = Duration::from_millis(200);
+
+/// Makes the directory `at`, whose predecessor of the same name was just removed: on Windows the name stays taken,
+/// and access to it is denied, until the last program that has the old directory open closes it.
+fn make_again(at: &Path) -> std::io::Result<()> {
+    for _ in 1..HELD_ATTEMPTS {
+        match fs::create_dir(at) {
+            Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied => std::thread::sleep(HELD_PAUSE),
+            end => return end,
+        }
+    }
+    fs::create_dir(at)
 }
 
 /// The area of one project, locked by this run.
@@ -703,7 +720,7 @@ impl Area {
             Some(true) => remove_tree(&self.build).map_err(|e| failed("the build directory could not be removed", e))?,
             Some(false) => return Err(Fault::Input("buildAreaNotOwn", about(below(shown, BUILD_DIR), format!("{} is not a directory of its own inside the project. What to do: look at what is at that place and move it away; nothing was removed or built", below(shown, BUILD_DIR))))),
         }
-        fs::create_dir(&self.build).map_err(|e| failed("the build directory could not be made", e))?;
+        make_again(&self.build).map_err(|e| failed("the build directory could not be made", e))?;
         // names no directory of an earlier run had: the process id and the time. `create_dir` fails if
         // something is there, so both directories are new and empty.
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);

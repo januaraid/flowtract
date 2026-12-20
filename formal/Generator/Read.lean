@@ -581,6 +581,8 @@ structure Request where
   goals : Option Name := none
   /-- The constant that describes the project. -/
   project : Option Name := none
+  /-- The constant that declares the schemas of the external input tables. -/
+  schemas : Option Name := none
   /-- The requirement systems a constant holds; `none` for a constant of another type. -/
   systemsOf : Name → Option (Except String (List Flowtract.Spec.System × List Unread)) :=
     fun _ => none
@@ -617,9 +619,14 @@ def extract (env : Environment) (req : Request) :
   for d in decls do
     for r in d.entry.refs do
       if !seen.contains r then wanted := wanted.insert r
+  -- the goal of normal execution, which the common requirement of every requirement system states
+  -- (`Flowtract.Describe.Check.shownStatement`), whether or not the project names it itself
+  let goal := Flowtract.Spec.normalExecutionGoal
+  if req.indexes.any (fun c => (req.systemsOf c.1).isSome) && !seen.contains goal.toString then
+    wanted := wanted.insert goal.toString
   let names := (← get).names
   for r in wanted.toArray.qsort (· < ·) do
-    let some n := names[r]? | continue
+    let some n := names[r]?.orElse fun _ => if r == goal.toString then some goal else none | continue
     let some ci := env.find? n | continue
     if let some d ← readDecl target ci true then decls := decls.push d
   -- the index
@@ -670,6 +677,7 @@ def extract (env : Environment) (req : Request) :
   -- a target the project describes itself is not described a second time
   let targets := targets ++ systemTargets.filter fun t => !targets.any (·.name == t.name)
   return .ok { modules, decls := decls.toList, index, problems := (← get).problems.toList
-               targets, goals, overview, unread }
+               targets, goals, overview, unread
+               schemas := (req.schemas.map (·.toString)).toList }
 
 end Generator

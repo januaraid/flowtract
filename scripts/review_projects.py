@@ -67,8 +67,8 @@ CASES = {
 }
 # what each project shows, for the list of projects (the fictional shop; the situation of its saved result)
 ABOUT = {
-    "shop-dbt": "dbt でコンパイルした同じ要件体系で、保存した検証結果はいまの対象と一致する。架空のショップで、実在のデータや業務は無い。",
-    "shop-cx": "保存した検証結果はいまの対象と一致し、わざと満たされない命題 X-01 に確認された反例がある（X-02 は前提を明示した命題）。架空のショップで、実在のデータや業務は無い。",
+    "shop-dbt": "dbt でコンパイルした同じ要件体系で、保存した検証結果は現在の検証対象と一致する。架空のショップで、実在のデータや業務は無い。",
+    "shop-cx": "保存した検証結果は現在の検証対象と一致し、わざと満たされない命題 X-01 に確認された反例がある（X-02 は前提を明示した命題）。架空のショップで、実在のデータや業務は無い。",
     "shop-runerror": "SQL の金額を amount_cents + 1 にした例で、保存した検証結果は一致し、正常実行に原因つきの反例がある。架空のショップで、実在のデータや業務は無い。",
     "shop-premises": "R-01 に、どの証明も使わない前提を明示した例で、保存した検証結果は一致する。架空のショップで、実在のデータや業務は無い。",
     "shop-common": "要件体系の共通の前提（注文のテーブルが在る）をどの証明も使わず、R-01 の命題だけの前提（金額が 0 の注文は無い）を R-01 の証明が使った例で、保存した検証結果は一致する。架空のショップで、実在のデータや業務は無い。",
@@ -200,7 +200,8 @@ def samples(catalogs, out):
         cat["project"]["displaySample"] = True
         for t in cat["status"]["targets"]:
             # as Lean gives a run that did not end normally: no states of proof, the kind of end and its text
-            t.update({"run": run, "runText": ARTIFICIAL, "runTextJa": ARTIFICIAL + "終わり方の種類だけを、画面の確認のために書き換えた。",
+            t.update({"headline": "abnormal", "headlineJa": ARTIFICIAL + ("証拠が互いに矛盾しています" if run == "conflictingEvidence" else "検証は処理の失敗で終わりました"), "breakdown": None, "moved": [],
+                      "run": run, "runText": ARTIFICIAL, "runTextJa": ARTIFICIAL + "終わり方の種類だけを、画面の確認のために書き換えた。",
                       "normalExecution": None, "requirements": [], "recorded": None, "incomplete": None})
         # the saved result as the page shows it: the same change of the end (the part's digest and size are written again)
         import hashlib
@@ -221,7 +222,8 @@ def samples(catalogs, out):
         cat["parts"] = [[q[0], hashlib.sha256(text.encode("utf-8")).hexdigest(), len(text.encode("utf-8"))] if q[0] == "results.json" else q
                         for q in cat["parts"]]
         for g in cat["status"]["goals"]:
-            g["breakdown"] = {k: 0 for k in g["breakdown"]} | {"noState": g["requirements"]}
+            # without a state a condition is counted only as formalized or not (Status.goalBreakdown)
+            g["breakdown"] = dict(next(b for i, b in cat["conditionCounts"]["goals"] if i == g["id"]))
         (target / "catalog.json").write_text(json.dumps(cat, ensure_ascii=False), encoding="utf-8", newline="\n")
         print(name, run)
 

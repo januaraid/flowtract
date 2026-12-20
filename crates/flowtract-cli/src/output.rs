@@ -79,17 +79,14 @@ pub(crate) fn project_places(dir: &Path, settings: &flowtract_core::manifest::Ma
     [dir.join("flowtract.toml"), dir.join(&settings.lib), dir.join(".lake"), dir.join(crate::area::AREA)].iter().filter_map(|x| located(x)).collect()
 }
 
-/// The most of a file that is there that is read for the judgement of the write.
-const EXISTING_LIMIT: u64 = 64 << 20;
-
 /// A file that is there: its text for the judgement of the write — all of it (whether a generated file was
 /// changed since it was written is decided from its first line and all the rest) — and its SHA-256, by which it
-/// is known again before it is replaced. A file larger than `EXISTING_LIMIT` or one that is not UTF-8 is handed
-/// over as a text that is no generated file.
+/// is known again before it is replaced. A file that is not UTF-8 is handed over as a
+/// text that is no generated file.
 fn existing(file: &Path) -> std::io::Result<(String, String)> {
     let bytes = fs::read(file)?;
     let sha = sha256_hex(&bytes);
-    Ok((if bytes.len() as u64 > EXISTING_LIMIT { String::new() } else { String::from_utf8(bytes).unwrap_or_default() }, sha))
+    Ok((String::from_utf8(bytes).unwrap_or_default(), sha))
 }
 
 /// Where the output directory `out` is, if files can be put there; otherwise why not.

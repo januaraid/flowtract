@@ -40,7 +40,17 @@ def systems : List Flowtract.Spec.System :=
             conditions :=
               [ { text := "Every row consists of the first three values of a row of raw.orders."
                   propositions :=
-                    [ { id := "T-01.from-orders", statement := ``Shop.PipelineTest.rowsFromOrders } ] },
-                { text := "Cancelled orders are not included. (Not formalized in this test system.)" } ] } ] } ]
+                    [ { id := "T-01.from-orders", statement := ``Shop.PipelineTest.rowsFromOrders } ]
+                  description := {
+                    scene := some {
+                      who := "An analyst who checks an order of the final table"
+                      situation := "The final table shows an order the analyst does not recognise"
+                      wants := "To find the order in the source table by its three values" } } },
+                { text := "Cancelled orders are not included. (Not formalized in this test system.)"
+                  description := {
+                    scene := some {
+                      who := "An analyst who sums the amounts of the final table"
+                      situation := "Orders are cancelled after they were placed, and the source keeps them"
+                      wants := "To sum the table without looking for cancelled orders" } } } ] } ] } ]
 
 end Shop.PipelineTest

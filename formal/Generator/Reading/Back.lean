@@ -1,4 +1,4 @@
-import Generator.Reading.Vocabulary
+import Generator.Reading.Columns
 
 /-!
 # From the logic of a text back to a Lean term
@@ -103,6 +103,10 @@ def withClasses (env : Environment) : Environment := Id.run do
 structure Scope where
   vocabulary : Vocabulary
   vars : List (Txt × Expr) := []
+  /-- What the text has said of tables and rows up to here (`Fact`). -/
+  facts : List Fact := []
+  /-- The list the next function is applied to the elements of. -/
+  elements : Option Expr := none
 
 structure BState where
   /-- Instances to find: filled in when the types are known. -/
@@ -216,7 +220,16 @@ def attempt {α : Type} (act : B α) : B (Except String α) := do
     set st
     return .error m
 
+def knowing {α : Type} (f : Fact) (act : B α) : B α := withReader (fun s => { s with facts := f :: s.facts }) act
+def holding {α : Type} (e : Expr) (act : B α) : B α := if Fact.useful e then knowing (.holds e) act else act
+
 def arrow (a b : Expr) : Expr := .forallE `a a b .default
+
+/-- The first variable of a function that is applied to the elements of a list is one. -/
+def ofElements {α : Type} (l : Option Expr) (xs : Array Expr) (act : B α) : B α :=
+  match l, xs[0]? with
+  | some l, some x => knowing (.elem x l) act
+  | _, _ => act
 
 mutual
 
@@ -302,17 +315,7 @@ partial def phraseEntry (t : Tree) (ks : List Tree) (ty : Option Expr) : B Expr 
   let .node r _ := t | refuse "no phrase"
   let es := ((← read).vocabulary.byRule[ruleKey r]?).getD #[]
   if es.isEmpty then refuse "words that are in no phrase of the dictionary"
-  let one (e : Entry) : B Expr := do
-    let pat ← instantiateEntry e
-    let (ms, bis, body) ← lambdaMetaTelescope pat (some e.params)
-    for (p, k) in e.places.toList.zip ks do
-      let m := ms[p]!
-      let a ← part k (← instantiateMVars (← inferType m))
-      if !(← isDefEq m a) then refuse "a part that does not fit its place"
-    for (m, bi) in ms.zip bis do
-      if bi.isInstImplicit then
-        if !(← m.mvarId!.isAssigned) then modify fun st => { st with pending := st.pending.push m.mvarId! }
-    expect (← instantiateMVars body) ty
+  let one (e : Entry) : B Expr := entryB e ks ty
   if es.size == 1 then return ← one es[0]!
   let mut why := ""
   for e in es do
@@ -321,8 +324,47 @@ partial def phraseEntry (t : Tree) (ks : List Tree) (ty : Option Expr) : B Expr 
     | .error m => why := m
   refuse s!"words whose types fit no phrase of the dictionary ({why})"
 
+/-- The term of a phrase with these parts. -/
+partial def entryB (e : Entry) (ks : List Tree) (ty : Option Expr) : B Expr := do
+    let pat ← instantiateEntry e
+    let (ms, bis, body) ← lambdaMetaTelescope pat (some e.params)
+    let over := overElements body
+    for (p, k) in e.places.toList.zip ks do
+      let m := ms[p]!
+      if let .tok .field _ := k then continue
+      let elements : Option Expr := do
+        let (f, l) ← over
+        if body.getArg! f == m then some (body.getArg! l) else none
+      let a ← withReader (fun s => { s with elements }) <| part k (← instantiateMVars (← inferType m))
+      if !(← isDefEq m a) then refuse "a part that does not fit its place"
+    -- the name of a column is the position it has in the table of the row
+    if let some (at_, row) := e.column then
+      let some (_, .tok .field cs) := (e.places.toList.zip ks).find? (·.1 == at_) | refuse "a column without a name"
+      let s ← read
+      let some (_, names) ← columnsOfRow s.vocabulary s.facts ms[row]! | refuse "a column of a row whose table the text does not say"
+      let some i := Flowtract.Reading.posOf? names (str cs) | refuse "an unknown column"
+      if !(← isDefEq ms[at_]! (positionTerm i)) then refuse "a part that does not fit its place"
+    for (m, bi) in ms.zip bis do
+      if bi.isInstImplicit then
+        if !(← m.mvarId!.isAssigned) then modify fun st => { st with pending := st.pending.push m.mvarId! }
+    expect (← instantiateMVars body) ty
+
+/-- The condition on a value that words introduce (`reading_intro`), as a function of it. -/
+partial def introB (line : String) (t : Tree) : B Expr := do
+  let .node r ks := t | refuse "words that introduce no value"
+  let es := (← read).vocabulary.intros.filter fun e => e.introduces == line && ruleKey e.rule == ruleKey r
+  if es.isEmpty then refuse "words that introduce no value"
+  let mut why := ""
+  for e in es do
+    match ← attempt (entryB e (kidList ks) none) with
+    | .ok x => return x
+    | .error m => why := m
+  refuse s!"words whose types fit nothing that introduces a value ({why})"
+
 partial def phraseB (t : Tree) (ty : Option Expr) : B Expr := do
   let s ← read
+  let over := s.elements
+  withReader (fun s => { s with elements := none }) do
   match t with
   | .tok .var cs =>
     let some (_, x) := s.vars.find? (·.1 == cs) | refuse "a name that was not introduced"
@@ -368,12 +410,12 @@ partial def phraseB (t : Tree) (ty : Option Expr) : B Expr := do
       return xs.foldr (fun x acc => mkApp3 (.const ``List.cons [u]) T x acc) (mkApp (.const ``List.nil [u]) T)
     | "function", [bs, b] =>
       let bs ← elements bs
-      withBinders bs fun xs => do
+      withBinders bs fun xs => ofElements over xs do
         let e ← phraseB b (← codomain ty xs)
         settle true
         expect (← mkLambdaFVars xs (← instantiateMVars e)) ty
     | "condition", [bs, b] =>
-      withBinders (← elements bs) fun xs => do
+      withBinders (← elements bs) fun xs => ofElements over xs do
         let e ← clauseB b
         settle true
         expect (← mkLambdaFVars xs (← instantiateMVars e)) ty
@@ -429,6 +471,7 @@ partial def phraseB (t : Tree) (ty : Option Expr) : B Expr := do
         match Tree.named b with
         | ("when", [ps, v]) => return ([], ← elements ps, v)
         | ("whenWith", [xs, ps, v]) => return (← elements xs, ← elements ps, v)
+        | ("whenOther", [v]) => if r.id != "valueByCaseFirst" then refuse "what holds otherwise, without an order" else return ([], [], v)
         | _ => refuse "a case of an unknown form"
       matchB (← elements ds) bs (r.id == "valueByCaseFirst") false ty fun v R => part v (some R)
     | _, _ => refuse s!"words without a meaning as a term: {r.id}"
@@ -546,6 +589,16 @@ partial def matchB {β : Type} (ds : List Tree) (bs : List (List Tree × List Tr
             let vars ← ys.filterM fun y => do
               let t ← inferType y
               return !(t.isConstOf ``Unit && !(res.containsFVar y.fvarId!))
+            -- no form of the values: what holds otherwise, the branch whose forms are its variables
+            if pats.isEmpty then
+              if out.size + 1 != bs.length then refuse "what holds otherwise is not the last case"
+              if res.getAppArgs != vars then refuse "a branch that does not take every value"
+              let e ← body b R
+              settle true
+              let mut lctx ← getLCtx
+              for y in ys do lctx := lctx.setUserName y.fvarId! (← mkFreshUserName `other)
+              let e ← instantiateMVars e
+              return ← withLCtx lctx (← getLocalInstances) (mkLambdaFVars ys e)
             if vars.size != xs.length then refuse "another number of variables"
             let named := (xs.toArray.zip vars).toList
             let mut scope := (← read).vars
@@ -578,7 +631,13 @@ partial def matchB {β : Type} (ds : List Tree) (bs : List (List Tree × List Tr
     | .error m => if why.isEmpty || why.startsWith "another" then why := m
   refuse s!"a case distinction that is in no definition of the catalog ({why})"
 
+/-- `a ∧ b`, `a → b`: what `a` says of tables and rows counts in `b`. -/
+partial def joined (a b : Tree) : B (Expr × Expr) := do
+  let a ← clauseB a
+  return (a, ← holding a (clauseB b))
+
 partial def both (c : Name) (a b : Tree) : B Expr := do
+  if c == ``And then let (a, b) ← joined a b; return mkApp2 (.const c []) a b
   return mkApp2 (.const c []) (← clauseB a) (← clauseB b)
 
 partial def existsB (xs : Array Expr) (b : Expr) : B Expr := do
@@ -603,7 +662,7 @@ partial def clauseB (t : Tree) : B Expr := do
     | "either", [a, b] => both ``Or a b
     | "same", [a, b] => both ``Iff a b
     | "fails", [a] => return mkApp (.const ``Not []) (← clauseB a)
-    | "implies", [a, b] => return arrow (← clauseB a) (← clauseB b)
+    | "implies", [a, b] => let (a, b) ← joined a b; return arrow a b
     | "forEach", [bs, b] =>
       withBinders (← elements bs) fun xs => do
         let e ← clauseB b
@@ -619,6 +678,7 @@ partial def clauseB (t : Tree) : B Expr := do
         match Tree.named b with
         | ("whenHolds", [ps, v]) => return ([], ← elements ps, v)
         | ("whenHoldsWith", [xs, ps, v]) => return (← elements xs, ← elements ps, v)
+        | ("whenHoldsOther", [v]) => if r.id != "byCaseFirst" then refuse "what holds otherwise, without an order" else return ([], [], v)
         | _ => refuse "a case of an unknown form"
       matchB (← elements ds) bs (r.id == "byCaseFirst") true none fun v _ => clauseB v
     | _, _ => refuse s!"words without a meaning as a statement: {r.id}"
@@ -633,6 +693,15 @@ def nested (c : Name) (es : List Expr) : B Expr :=
   | l :: r => return r.foldl (fun acc e => mkApp2 (.const c []) e acc) l
 
 mutual
+
+/-- Entries that all hold, one after another, then `k`: what an entry says of tables and rows
+counts for what follows. -/
+partial def allB {α : Type} (ls : List Logic) (k : List Expr → B α) : B α := do
+  match ls with
+  | [] => k []
+  | l :: r =>
+    let e ← stmtB l
+    holding e (allB r fun es => k (e :: es))
 
 /-- The proposition a logic states. -/
 partial def stmtB (l : Logic) : B Expr := do
@@ -660,11 +729,25 @@ partial def stmtB (l : Logic) : B Expr := do
       let T ← instantiateMVars T
       if T.hasExprMVar then refuse "a list of unknown elements"
       withBinder b (some T) fun x => do
-        let e ← stmtB r
+        let e ← knowing (.elem x xs) (stmtB r)
         settle true
         let mem := mkAppN (.const ``Membership.mem [u, u])
           #[T, mkApp (.const ``List [u]) T, mkApp (.const ``List.instMembership [u]) T, xs, x]
         mkForallFVars #[x] (arrow mem (← instantiateMVars e))
+    | ("columnNames", [.tok .var cs, .tok .str t]) =>
+      let some (_, x) := (← read).vars.find? (·.1 == cs) | refuse "a name that was not introduced"
+      let some t := unquote t | refuse "a text of an unknown form"
+      knowing (.named x t) (stmtB r)
+    | ("introValue", [c, .tok .name cs]) | ("introContent", [c, .tok .name cs]) =>
+      let p ← introB (Tree.named t).1 c
+      settle true
+      let p ← instantiateMVars p
+      let .lam _ ty _ _ := p | refuse "words that introduce no value"
+      withLocalDeclD (.mkSimple (str cs)) ty fun x => do
+        let c := p.beta #[x]
+        let e ← withReader (fun s => { s with vars := (cs, x) :: s.vars }) (holding c (stmtB r))
+        settle true
+        existsB #[x] (mkApp2 (.const ``And []) c (← instantiateMVars e))
     | ("alias", [p, .tok .name cs]) =>
       let e ← phraseB p none
       settle true
@@ -680,7 +763,7 @@ partial def stmtB (l : Logic) : B Expr := do
         mkLetFVars (usedLetOnly := false) #[x] (← instantiateMVars e)
     | _ => refuse "a line of an unknown form"
   | .implies t ps c =>
-    let ps ← (logicList ps).mapM stmtB
+    allB (logicList ps) fun ps => do
     match Tree.named t, ps with
     | ("givenNamed", [.tok .name cs]), [p] =>
       withLocalDeclD (.mkSimple (str cs)) p fun h => do
@@ -696,7 +779,7 @@ partial def stmtB (l : Logic) : B Expr := do
     let one : B Expr := do
       let [p] := parts | refuse "another number of entries"
       stmtB p
-    let all : B Expr := do nested ``And (← parts.mapM stmtB)
+    let all : B Expr := do allB parts (nested ``And)
     let no (e : Expr) : Expr := mkApp (.const ``Not []) e
     let some_ (bs : List Tree) : B Expr :=
       withBinders bs fun xs => do
@@ -731,10 +814,12 @@ partial def stmtB (l : Logic) : B Expr := do
         match Tree.named h with
         | ("case", [ps]) => return ([], ← elements ps, k)
         | ("caseWith", [xs, ps]) => return (← elements xs, ← elements ps, k)
+        | ("caseOther", []) => if !ordered then refuse "what holds otherwise, without an order" else return ([], [], k)
         | _ => refuse "a case of an unknown form"
       matchB (← elements ds) bs ordered true none fun k _ => stmtB k
     | ("define", [c]) | ("defineAll", [c]) =>
-      return mkApp2 (.const ``Iff []) (← clauseB c) (← all)
+      let c ← clauseB c
+      return mkApp2 (.const ``Iff []) c (← holding c all)
     | _ => refuse "a line of an unknown form"
 
 end

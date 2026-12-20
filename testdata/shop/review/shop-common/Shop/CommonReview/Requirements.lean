@@ -55,21 +55,36 @@ def systems : List Flowtract.Spec.System :=
               [ { text := "どの行も、金額が NULL でない正の数である（金額が 0 の注文は無いという前提のもとで述べる）。"
                   propositions :=
                     [ { id := "R-01.amounts-positive", statement := ``Shop.amountsPositive
-                        assumptions := [``Shop.CommonReview.noZeroAmountOrders] } ] } ] },
+                        assumptions := [``Shop.CommonReview.noZeroAmountOrders] } ]
+                  description := {
+                    scene := some {
+                      who := "売上の集計を作る担当者"
+                      situation := "取消や入力の誤りで、0 円の注文や金額の無い注文が、元データに残っていることがある"
+                      wants := "有効な注文の表を、金額を確かめ直さずに合計する" } } } ] },
           { id := "R-02"
             title := "最終テーブルは、有効な注文に由来する行だけを持つ。"
             purpose := "取消された注文が残ると、売上が過大になる。"
             conditions :=
               [ { text := "どの行も、取消でなく金額が正の注文の行に由来し、その注文の件数より多くは現れない。"
                   propositions :=
-                    [ { id := "R-02.only-qualifying", statement := ``Shop.onlyQualifyingOrders } ] } ] },
+                    [ { id := "R-02.only-qualifying", statement := ``Shop.onlyQualifyingOrders } ]
+                  description := {
+                    scene := some {
+                      who := "売上の集計を作る担当者"
+                      situation := "注文が後から取り消されることがあり、元データには取消の行も残っている"
+                      wants := "取り消された注文や二重に数えた注文が、売上に入っていないと分かった上で合計する" } } } ] },
           { id := "R-03"
             title := "有効な注文は、すべて最終テーブルに在る。"
             purpose := "有効な注文が欠けると、売上が過小になる。"
             conditions :=
               [ { text := "取消でなく金額が正の注文の行は、その件数だけ最終テーブルに現れる。"
                   propositions :=
-                    [ { id := "R-03.all-qualifying", statement := ``Shop.allQualifyingOrders } ] } ] } ] } ]
+                    [ { id := "R-03.all-qualifying", statement := ``Shop.allQualifyingOrders } ]
+                  description := {
+                    scene := some {
+                      who := "売上の集計を作る担当者"
+                      situation := "集計した売上が、注文の件数から見込んだ額より少なく見える"
+                      wants := "有効な注文が 1 件も抜けていないことを前提に、減った理由をほかに探す" } } } ] } ] } ]
 
 -- the words of the readings of the stated assumptions (nothing here changes a definition or a proof)
 reading_noun ordersPresentWords : "前提『注文のテーブルが在る』" := ordersPresent

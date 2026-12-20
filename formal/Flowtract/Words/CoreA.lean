@@ -14,8 +14,6 @@ reading_phrase vcContract (I S : Type) : "要件の契約（入力は{I}、成�
 reading_phrase vcContractAdmissible {I S : Type} (c : Contract I S) : "{c}の入力の条件" := c.admissible
 reading_phrase vcContractPost {I S : Type} (c : Contract I S) : "{c}の事後条件" := c.post
 reading_phrase vcContractRequireSuccess {I S : Type} (c : Contract I S) : "{c}が成功まで求めるかどうか" := c.requireSuccess
-reading_phrase vcContractMk {I S : Type} (a : I → Prop) (p : I → S → Prop) (b : Bool) :
-    "入力の条件：{a}、事後条件：{p}、成功まで求めるかどうか：{b}からなる契約" := Contract.mk a p b
 reading_phrase vcPartialCorrect {I S : Type} (run : Semantics I S) (c : Contract I S) :
     "{run}は{c}について部分正当である"
   note "入力の条件を満たすどの入力でも、成功した結果はすべて事後条件を満たすこと。失敗することがあるか、停止しないことがあるかは述べない。" := PartialCorrect run c

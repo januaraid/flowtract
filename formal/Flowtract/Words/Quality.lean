@@ -33,6 +33,11 @@ reading_phrase vqFindingClass (f : Finding) : "{f}が付ける分類" := f.cls
 reading_noun vqIssue : "品質の問題" := Issue
 reading_phrase vqIssuesOf (d : Reading.Quality.Decl) : "{d}について検査が見つける問題の一覧" := issuesOf d
 reading_noun vqNoTitle : "題名が無いという問題" := Issue.noTitle
+reading_noun vqNoScene : "利用シーンが書かれていないという問題" := Issue.noScene
+reading_noun vqCondition : "検査する条件" note "要件の条件 1 つと、その説明に利用シーンが書かれているか。" := Reading.Quality.Condition
+reading_phrase vqConditions (x : Reading.Quality.Input) : "{x}のうち、条件の一覧" := x.conditions
+reading_phrase vqConditionPlace (c : Reading.Quality.Condition) : "{c}が表すレビューの場所" := c.place
+reading_phrase vqConditionNoScene (c : Reading.Quality.Condition) : "{c}には利用シーンが無い" := c.scene = false
 reading_phrase vqBareName (n : String) : "名前{n}に言葉が無いという問題" := Issue.bareName n
 reading_phrase vqUnnamed (n : String) : "変数{n}に人向けの名前が無いという問題" := Issue.unnamedVariable n
 reading_phrase vqReadback (w : String) : "読み下しが元の命題に戻ることを確かめられないという問題（理由は{w}）" := Issue.readbackFailed w

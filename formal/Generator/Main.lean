@@ -5,6 +5,7 @@ import Generator.Schemas
 import Generator.Formal
 import Generator.Structured
 import Generator.Reading.Json
+import Flowtract.Verify.Status
 
 /-!
 # flowtract-model — the display model of the requirement catalog, as JSON
@@ -98,15 +99,13 @@ Two cases are classified 5 although the project has a part in them:
 * The modules `Init` and `Std` of the distribution are loaded through the same search path
   as the project's library directory, so a library directory that itself contains modules
   of these names could make that step fail.
-* The Lean toolchain is located by asking the `lean` command for its prefix (unless
-  `LEAN_SYSROOT` is set). The caller starts this program in the project directory, so
-  that the toolchain the project names is the one used. If the toolchain the project
-  names is not installed (for example a `lean-toolchain` file with a version that is not
-  there), locating the toolchain fails and the code is 5, like for a missing Lean
-  installation. This is the decided behaviour: a toolchain that is not installed is a
-  matter of the execution environment, whichever file names it. (That this path gives 5
-  is stated from reading the code; it was not exercised by a run, which would have made
-  the toolchain manager try to download the named version.)
+* The Lean toolchain is the one `LEAN_SYSROOT` names. `flowtract` sets it to the toolchain
+  it runs this program with, which is the one this program was built with, whatever
+  toolchain the project names: a project compiled with another version is refused (3), its
+  compiled modules have another header. Started by hand without the variable, this
+  program asks the `lean` command for its prefix; if that fails, for example because the
+  toolchain a `lean-toolchain` file names is not installed, the code is 5: a toolchain
+  that is not installed is a matter of the execution environment.
 
 Any other way the process ends (a crash, a signal) is not an exit code of this program;
 the caller treats it as a failure of the generator.
@@ -301,7 +300,7 @@ def itemChangeJ : ItemChange → String
   | .title => q "title" | .category => q "category" | .purpose => q "purpose"
   | .subject => q "subject"
   | .attributes => q "attributes" | .notes => q "notes" | .guarantees => q "guarantees"
-  | .statements => q "statements" | .description => q "description"
+  | .statements => q "statements" | .description => q "description" | .premises => q "premises"
 
 def partChangeJ : PartChange → String
   | .about => q "about" | .statements => q "statements"
@@ -370,6 +369,9 @@ structure Cause where
   /-- "changed", "added" (in the new set), "removed" (reached in the old set). -/
   change : String
   path : List String
+  /-- It is reached from an assumption of the requirement or from the declared input schemas: a
+  premise of the requirement rests on it. -/
+  premise : Bool := false
 
 def refsOf (table : Std.HashMap String Decl) (n : String) : List String :=
   match table[n]? with
@@ -407,11 +409,11 @@ def causesIn (table : Std.HashMap String Decl) (start : List String)
   marks.filterMap fun (n, change) =>
     if seen.contains n then
       let path := pathTo seen n []
-      if isChain (refsOf table) path then some ⟨n, change, path⟩ else some ⟨n, change, []⟩
+      if isChain (refsOf table) path then some { name := n, change, path } else some { name := n, change, path := [] }
     else none
 
 def causeJ (c : Cause) : String :=
-  obj [("name", q c.name), ("change", q c.change), ("path", strs c.path)]
+  obj [("name", q c.name), ("change", q c.change), ("path", strs c.path), ("premise", bool c.premise)]
 
 structure Compared where
   old : Extraction
@@ -447,8 +449,21 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
   let marksNew := (dc.changed.filter (own newT)).map (·, "changed") ++
     (dc.added.filter (own newT)).map (·, "added")
   let marksOld := (dc.removed.filter (own oldT)).map (·, "removed")
-  let stmts (names : Std.HashMap String String) (g : GeneralItem) : List String :=
-    g.statements.map fun s => names[s]?.getD s
+  let namesOf (names : Std.HashMap String String) (ds : List Digest) : List String :=
+    ds.map fun s => names[s]?.getD s
+  -- what a requirement reaches from its statements and from its premises (`GeneralItem.roots`); a
+  -- declaration reached from both is listed once, as one a premise rests on, with that path
+  let causes (t : Std.HashMap String Decl) (names : Std.HashMap String String) (p : Project)
+      (g : GeneralItem) (marks : List (String × String)) : List Cause :=
+    let premises := g.premises ++ if g.target == "" then [] else p.schemas
+    let ofPremises := causesIn t (namesOf names premises) marks
+    ofPremises.map ({ · with premise := true }) ++
+      (causesIn t (namesOf names g.statements) marks).filter fun c => !ofPremises.any (·.name == c.name)
+  let newP := projectOf x
+  let oldP := projectOf old
+  -- the changed, added and removed declarations that are themselves a premise of a listed requirement
+  let premiseNames : Std.HashSet String := Std.HashSet.ofList
+    (x.index.flatMap (·.premises) ++ x.schemas ++ old.index.flatMap (·.premises) ++ old.schemas)
   let item (g : GeneralItem) : String := obj [("item", itemJ g)]
   let delta := disp.itemDelta.getD ⟨[], [], []⟩
   -- which goals refer to a requirement, where that differs (`Catalog.linkChanges`)
@@ -463,14 +478,19 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
       -- the statements it no longer has and those it has newly, by content identity (one
       -- that several conditions name is listed once)
       let c := change o.statements n.statements
+      -- the same of the assumptions: one whose content changed is in both
+      let a := change o.premises n.premises
       obj [("old", item o), ("new", item n), ("kinds", arr (ks.map itemChangeJ)),
         ("statementsRemoved", strs (c.removed.eraseDups.map fun s => oldN[s]?.getD s)),
         ("statementsAdded", strs (c.added.eraseDups.map fun s => newN[s]?.getD s)),
+        ("premisesRemoved", strs (a.removed.eraseDups.map fun s => oldN[s]?.getD s)),
+        ("premisesAdded", strs (a.added.eraseDups.map fun s => newN[s]?.getD s)),
         ("conditions", conditionsJ oldN newN (conditionDelta o n)),
         ("conditionsRearranged", bool (conditionsRearranged o n))])),
     ("affected", arr (d.generalAffected.map fun g =>
-      obj [("key", keyJ g), ("causes", arr ((causesIn newT (stmts newN g) marksNew ++
-        causesIn oldT (stmts oldN g) marksOld).map causeJ))])),
+      obj [("key", keyJ g), ("causes", arr ((causes newT newN newP g marksNew ++
+        causes oldT oldN oldP g marksOld).map causeJ))])),
+    ("premiseDeclarations", strs ((dc.changed ++ dc.added ++ dc.removed).filter premiseNames.contains)),
     ("unconfirmed", arr (d.generalUnconfirmed.map keyJ)),
     ("goals", goalsJ (goalDelta old.goals x.goals)),
     ("targetsAdded", arr (d.targetInfos.added.map targetJ)),
@@ -535,6 +555,9 @@ def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Com
   -- the listed requirements each goal refers to (`ItemRef.names`)
   h.putStr (",\"goalItems\":" ++ arr (x.goals.map fun g =>
     arr [q g.id, arr ((project.general.filter fun i => g.requirements.any (·.names i)).map keyJ)]))
+  -- how many conditions have a proposition, per goal and per listed requirement (`Verify.Status.formalCounts`)
+  h.putStr (",\"conditionCounts\":" ++ Flowtract.Translate.renderJson
+    (Flowtract.Verify.Status.formalCounts x.goals (d.catalog.general.map (·.item))))
   h.putStr (",\"outline\":" ++ arr (d.outline.map problemJ))
   h.putStr (",\"unlinked\":" ++ arr (d.unlinked.map keyJ))
   h.putStr (",\"bareGoals\":" ++ strs (d.bareGoals.map (·.id)))
@@ -578,6 +601,10 @@ def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) : Flowtract.
     ({ name := c.entry.name, kind := kindText c.entry.kind, title := c.entry.title
        reading := rd.facts[c.entry.name]?, namesGiven := (rd.namesGiven[c.entry.name]?).getD [] } :
       Flowtract.Reading.Quality.Decl)
+  let conditions := d.catalog.general.flatMap fun g => g.item.parts.zipIdx.map fun (p, k) =>
+    ({ place := { group := g.item.group, target := g.item.target, requirement := g.item.id, condition := k + 1
+                  conditionText := p.title, declaration := "" }
+       scene := (Describe.sceneAt p.description).isSome } : Flowtract.Reading.Quality.Condition)
   let places := d.catalog.general.flatMap fun g =>
     let i := g.item
     let at_ (k : Nat) (t : String) (s : String) : Flowtract.Reading.Quality.Place :=
@@ -588,7 +615,7 @@ def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) : Flowtract.
   -- the vocabulary of a package the project requires (the formal package of Flowtract, for one) is not the project's:
   -- its findings are not reported as the project's, which could not fix them
   let own : Std.HashSet String := x.decls.foldl (fun m c => if c.external then m else m.insert c.entry.name) {}
-  { decls, places, kept := rd.kept, vocabulary := rd.problems.filter (own.contains ·.1),
+  { decls, places, conditions, kept := rd.kept, vocabulary := rd.problems.filter (own.contains ·.1),
     unusedPhrases := rd.unusedPhrases.filter own.contains }
 
 structure Args where
@@ -607,6 +634,9 @@ structure Args where
   baselineSrc : Option String := none
   limit : Nat := 1000000
   schemas : Option Name := none
+  /-- The same constant, for the catalog: a premise of the requirements of every final table
+  (`--input-schemas`). -/
+  inputSchemas : Option Name := none
   paths : List String := []
   /-- The same for the baseline (`--baseline-path`). -/
   baselinePaths : List String := []
@@ -634,6 +664,7 @@ def parseArgs : List String → Args → Except String Args
   | "--out" :: v :: r, a => parseArgs r { a with out := some v }
   | "--baseline-lib" :: v :: r, a => parseArgs r { a with baselineLib := some v }
   | "--baseline-src" :: v :: r, a => parseArgs r { a with baselineSrc := some v }
+  | "--input-schemas" :: v :: r, a => parseArgs r { a with inputSchemas := some v.toName }
   | "--schemas" :: v :: r, a => parseArgs r { a with schemas := some v.toName }
   | "--path" :: v :: r, a => parseArgs r { a with paths := a.paths ++ [v] }
   | "--baseline-path" :: v :: r, a => parseArgs r { a with baselinePaths := a.baselinePaths ++ [v] }
@@ -650,7 +681,13 @@ def load (sysroot : System.FilePath) (lib : String) (roots : List Name)
     (more : List System.FilePath := []) : IO Environment := do
   initSearchPath sysroot ((lib : System.FilePath) :: more)
   -- Extension states are not loaded: that would run initializers of the project.
-  importModules (roots.toArray.map fun r => { module := r }) {}
+  let env ← importModules (roots.toArray.map fun r => { module := r }) {}
+  -- a project that writes requirement systems and does not import the proof goals yet (a draft): the
+  -- goal of normal execution, which the catalog shows for every requirement system, is loaded too
+  if env.contains ``Flowtract.Spec.System && !env.contains Flowtract.Spec.normalExecutionGoal then
+    try importModules ((roots ++ [`Flowtract.Verify]).toArray.map fun r => { module := r }) {}
+    catch _ => return env
+  else return env
 
 def runExtract (env : Environment) (req : Request) :
     IO (Except String Extraction × Std.HashMap String Name) := do
@@ -659,11 +696,15 @@ def runExtract (env : Environment) (req : Request) :
     { env }
   return (r.1, r.2.names)
 
-/-- The declarations a person wrote, by the text of their name. -/
+/-- The declarations a person wrote, by the text of their name, and the goal of normal execution
+where a requirement states it: the one declaration of the formal package that is shown as the content
+of a proposition of the catalog. -/
 def written (x : Extraction) (names : Std.HashMap String Name) (only : String → Bool) :
     List (String × Name) :=
+  let goal := Flowtract.Spec.normalExecutionGoal.toString
+  let stated := x.index.any (·.statements.contains goal)
   x.decls.filterMap fun c =>
-    if !c.external && c.parent.isNone && only c.entry.name then
+    if (!c.external || (stated && c.entry.name == goal)) && c.parent.isNone && only c.entry.name then
       names[c.entry.name]?.map (c.entry.name, ·)
     else none
 
@@ -747,7 +788,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
       -- an exception here (e.g. an unreadable source file) is reported as input, see above
       let extracted ← try
           runExtract env { roots := a.roots, indexes := a.indexes, targets := has a.targets,
-                           goals := has a.goals, project := has a.project,
+                           goals := has a.goals, project := has a.project, schemas := has a.inputSchemas,
                            systemsOf := Structured.systemsOf env, srcRoot := bs, libRoot := bl }
         catch e => IO.eprintln s!"baseline: {e}"; return 3
       match extracted with
@@ -758,7 +799,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let t1 ← IO.monoMsNow
   let extracted ← try
       runExtract env { roots := a.roots, indexes := a.indexes, targets := a.targets,
-                       goals := a.goals, project := a.project,
+                       goals := a.goals, project := a.project, schemas := a.inputSchemas,
                        systemsOf := Structured.systemsOf env, srcRoot := src, libRoot := lib }
     catch e => IO.eprintln s!"{e}"; return 3
   let (x, names) ← match extracted with
@@ -775,12 +816,13 @@ unsafe def run (argv : List String) : IO UInt32 := do
   -- the views: condition structure, tables, data structure
   let expected : Std.HashMap String String :=
     (d.modules.flatMap (·.decls)).foldl (fun m v =>
-      if v.decl.external || v.decl.parent.isSome then m
+      if v.decl.parent.isSome then m
       else m.insert v.decl.entry.name (Views.outline v.signature)) {}
   let viewsOf ← Views.all (graft core env) (written x names fun _ => true) expected
   let tv ← IO.monoMsNow
   -- the readings in words, each compared with its proposition; without them the catalog is whole
-  let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true)
+  let shown := a.indexes.map (·.1) ++ a.targets.toList ++ a.goals.toList ++ a.project.toList
+  let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true) shown
     catch e => pure { counts := s!"none: {e}" }
   let (readingOf, vocabulary, counts) := (rd.readings, rd.vocabulary, rd.counts)
   let quality := qualityInput x d rd
@@ -798,7 +840,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let t4 ← IO.monoMsNow
   try
     IO.FS.withFile out .write fun h =>
-      displayJ h x d cmp printedOf readingOf viewsOf [("readings", vocabulary),
+      displayJ h x d cmp printedOf readingOf viewsOf [("readings", vocabulary), ("premises", rd.premises), ("schemas", rd.schemas),
         ("quality", Flowtract.Reading.Quality.json quality), ("qualityText", q (Flowtract.Reading.Quality.text quality)), ("lean", q Lean.versionString), ("roots", strs (a.roots.map (·.toString))),
         ("limit", toString a.limit), ("compared", bool baseline.isSome),
         ("symbols", Math.rulesJ)]

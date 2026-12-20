@@ -101,11 +101,12 @@ def requirementText (what : String) (e : Expr) : Except String RequirementText :
 def conditionText (what : String) (e : Expr) : Except String ConditionText :=
   let w := what ++ ": description"
   match ctorApp e with
-  | some (``ConditionText.mk, #[su, sn, sc, oos, cf, te, me, li, tr, im, no, st]) => do
+  | some (``ConditionText.mk, #[su, sn, sc, oos, cf, te, me, li, tr, im, no, st, nf]) => do
     return { summary := ← blocks w su, scene := ← scene w sn, scope := ← blocks w sc
              outOfScope := ← blocks w oos, confirm := ← confirms w cf, technical := ← blocks w te
              method := ← blocks w me, limits := ← blocks w li, trust := ← blocks w tr
-             implementation := ← blocks w im, notes := ← blocks w no, state := ← blocks w st }
+             implementation := ← blocks w im, notes := ← blocks w no, state := ← blocks w st
+             notFormal := ← blocks w nf }
   | _ => notLiteral w e
 
 /-- Whether a field holds a structured description: the constructor of one of the four

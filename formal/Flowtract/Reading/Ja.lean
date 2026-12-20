@@ -19,6 +19,10 @@ In a template of `words`, the name of a place is the kind of part that goes ther
   `alias` — a name for an expression used in what follows (it is not part of the
   proposition); then the conclusion: one `claim`, or `thus` / `every` with the conclusions
   listed below, or another construct.
+* `introValue`, `introContent` — there is a value (a content), and it gets a name: `∃ x, t = some x ∧ …`
+  written as a statement about `t`. What follows holds too, for this value.
+* `columnNames` — the columns of the rows of a variable are called by the names of a table. It
+  says how positions are written, and is not part of the proposition.
 * `some`, `not`, `iff`, `exists`…, `cases` — the parts are listed below the line.
 -/
 
@@ -49,6 +53,10 @@ def words : List (String × Cat × String) := [
   ("givenNamed", .line, "次の前提（以下、前提{binder}）が成り立つならば、"),
   ("alias", .line, "以下、{phrase}を「{binder}」と呼ぶ。"),
   ("let", .line, "以下、{phrase}を{binder}と置く。"),
+  ("columnNames", .line, "以下、{phrase}の列を、テーブル{phrase}の列名で示す。"),
+  -- lines: there is a value, which is named here (`reading_intro` gives the words before 。)
+  ("introValue", .line, "{clause}。この値を「{binder}」とする。"),
+  ("introContent", .line, "{clause}。その内容を「{binder}」とする。"),
   -- lines: what holds
   ("claim", .line, "{clause}。"),
   ("thus", .line, "次が成り立つ。"),
@@ -69,6 +77,7 @@ def words : List (String × Cat × String) := [
   ("casesFirst", .line, "{phrases}が次のどれであるかに応じて、上から順に見て最初に当てはまる場合の内容が成り立つ。"),
   ("case", .line, "{phrases}の場合："),
   ("caseWith", .line, "ある{binders}について、{phrases}と表せる場合："),
+  ("caseOther", .line, "上のどれにも当てはまらない場合："),
   ("define", .line, "「{clause}」とは、次をいう。"),
   ("defineAll", .line, "「{clause}」とは、次のすべてが成り立つことをいう。"),
   ("defineValue", .line, "{phrase}とは、{phrase}をいう。"),
@@ -118,6 +127,8 @@ def words : List (String × Cat × String) := [
   ("moreBranches", .branches, "{branch}／{branches}"),
   ("when", .branch, "{phrases}のとき{phrase}"),
   ("whenWith", .branch, "ある{binders}について、{phrases}と表せるとき{phrase}"),
+  ("whenOther", .branch, "どれにも当てはまらないとき{phrase}"),
+  ("whenHoldsOther", .branch, "どれにも当てはまらないとき「{clause}」"),
   ("whenHolds", .branch, "{phrases}のとき「{clause}」"),
   ("whenHoldsWith", .branch, "ある{binders}について、{phrases}と表せるとき「{clause}」")]
 
@@ -328,6 +339,7 @@ reading_word containsFn_inst {α : Type u} [BEq α] (l : List α) : "〔要素�
 reading_word hashMapGet {α : Type u} {β : Type v} [BEq α] [Hashable α] (m : Std.HashMap α β) (k : α) : "{m}で{k}に対応する値があれば値あり（その値）、無ければ値なし" := m[k]?
 reading_word hashMapGetD {α : Type u} {β : Type v} [BEq α] [Hashable α] (m : Std.HashMap α β) (k : α) (d : β) : "{m}で{k}に対応する値（無ければ{d}）" := m.getD k d
 reading_word at_array {α : Type u} (l : Array α) (i : Nat) : "{l}の位置{i}にある要素（先頭が位置0。その位置が無ければ値なし）" := l[i]?
+reading_intro introSome {α : Type u} (x : Option α) : "{x}には値がある" value := fun a : α => x = some a
 reading_word decidableEqOf (α : Type u) : "{α}の等しさの判定手続き" := DecidableEq α
 
 end Flowtract.Reading.Ja

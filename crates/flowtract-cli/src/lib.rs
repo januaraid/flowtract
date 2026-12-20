@@ -78,12 +78,11 @@ pub use verify::{verify, VerifyTools, VERIFY_BOUNDARY};
 /// `translate` a limit stops is a `Final` with the end the translator stated.)
 ///
 /// A required toolchain that is not installed is a problem of the execution environment
-/// and is `Failed` (exit code 5; owner decision 2026-12-12, fifth directive), whichever
-/// file names the toolchain: the generator is started in the project directory, so that
-/// the toolchain the project names is the one used; if that toolchain is not installed
-/// (for example a `lean-toolchain` file naming a version that is not there), the generator
-/// cannot locate the Lean toolchain and reports its exit code 5, as for a missing Lean
-/// installation.
+/// and is `Failed` (exit code 5; owner decision 2026-12-12, fifth directive). The toolchain
+/// the Lean programs of Flowtract need is the one they were built with (module `toolchain`);
+/// `docs` names it to the generator, so that nothing looks for, or fetches, the toolchain
+/// the project names. A project compiled with another version is refused by the generator as
+/// not usable (its compiled modules have another header).
 ///
 /// `Answered` is the outcome of `read`: the Lean reader computed the outcome and its exit
 /// code (`Cli.exitCode`: 0 delivered, 2 wrong use, 3 input not usable, 4 unsupported), and
@@ -116,7 +115,7 @@ pub fn exit_code(o: &Outcome) -> i32 {
 }
 
 /// The trust boundary of `docs`, as stated in the usage text.
-pub const TRUST_BOUNDARY: &str = "Trust boundary: generating the catalog runs the model generator, which loads the compiled Lean modules of the project given. Flowtract provides no sandbox and does not restrict what Lean code of the project can do when it is built or loaded. Run it only on projects you trust, or inside an isolation that you or your organization prepare.";
+pub const TRUST_BOUNDARY: &str = "Trust boundary: generating the catalog runs the model generator, which loads the compiled Lean modules of the project given. Flowtract provides no sandbox and does not restrict what Lean code of the project can do when it is built or loaded. With --results it also asks lake whether the compiled modules are up to date with their sources (lake build --no-build: nothing is built and nothing is fetched; lake reads the lakefile and may leave a file .trace.nobuild beside the record of a module that is not up to date). Run it only on projects you trust, or inside an isolation that you or your organization prepare.";
 
 #[derive(Debug, Default, Clone)]
 pub struct DocsArgs {
@@ -549,8 +548,8 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
     let typed_generator = generator;
     let generator = input(generator.canonicalize(), "model generator", generator)?;
     let mut cmd = Command::new(&generator);
-    // in the project directory, so that the toolchain the project names is the one used
     cmd.current_dir(&p.dir);
+    toolchain::as_sysroot(&mut cmd);
     for r in &p.manifest.roots {
         cmd.arg("--root").arg(r);
     }
@@ -573,6 +572,11 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
     }
     if let Some(c) = &p.manifest.project {
         cmd.arg("--project").arg(c);
+    }
+    // the declared schemas of the external input tables: a premise of the requirements, so that the
+    // difference shows a change of them
+    if let Some(c) = &p.manifest.schemas {
+        cmd.arg("--input-schemas").arg(c);
     }
     cmd.arg("--lib").arg(&p.lib).arg("--src").arg(&p.src).arg("--out").arg(&model_file);
     if let Some(b) = &baseline {

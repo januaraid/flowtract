@@ -50,8 +50,6 @@ reading_phrase vdVersionSem (E : Elab) (v : VersionIdentity) (t : String) :
 
 reading_phrase vdSatisfiable {I S : Type} (c : Contract I S) : "{c}の前提を満たす入力がある"
   note "前提が中身を持つこと（実例があること）だけを述べる。前提が業務上妥当かは述べない。" := Satisfiable c
-reading_phrase vdTotalSuccess {I S : Type} (run : Semantics I S) (c : Contract I S) : "{run}は、{c}のもとで必ず成功する"
-  note "前提を満たすどの入力にも成功する結果が少なくとも 1 つあり、失敗する結果も停止しない結果も許されないこと。" := TotalSuccess run c
 reading_phrase vdSuccessViolation {I S : Type} (run : Semantics I S) (c : Contract I S) : "{run}には、{c}の成功の保証を破る入力がある"
   note "前提を満たす入力で、成功する結果が 1 つも無いか、失敗が許されるか、停止しない（失敗とは別の、結果の得られない実行）ことが許されるものがあること。" := SuccessViolation run c
 

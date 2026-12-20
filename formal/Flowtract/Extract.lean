@@ -108,11 +108,13 @@ structure IndexItem where
   /-- The verification target it is filed under (empty: none). -/
   target : String := ""
   description : Describe.Description := []
+  /-- Names of the assumptions it is stated under (`GeneralItem.premises`). -/
+  premises : List String := []
   deriving DecidableEq, Repr
 
-/-- 意味: 索引の要件が挙げる文の名前の全体。要件が挙げるものと、条件だけが挙げるもの。 -/
+/-- 意味: 索引の要件が挙げる宣言の名前の全体。要件が挙げる文、条件だけが挙げる文、前提。 -/
 def IndexItem.allStatements (i : IndexItem) : List String :=
-  (i.statements ++ i.parts.flatMap (·.statements)).eraseDups
+  (i.statements ++ i.parts.flatMap (·.statements) ++ i.premises).eraseDups
 
 /-- Something the extractor could not extract, as it reports it. -/
 structure Problem where
@@ -150,6 +152,9 @@ structure Extraction where
   overview : Describe.OverviewText := {}
   /-- The descriptions that could not be read; each is shown as not written. -/
   unread : List Unread := []
+  /-- The name of the constant that declares the schemas of the external input tables; empty if
+  the project names none. -/
+  schemas : List String := []
   deriving DecidableEq, Repr
 
 /-! ## The project -/
@@ -249,7 +254,8 @@ def generalOf (find : String → Option Decl) (i : IndexItem) : GeneralItem :=
       { title := p.title, about := p.about
         statements := p.statements.filterMap fun n => (find n).map (·.digest)
         description := p.description, propositions := p.propositions }
-    notes := i.notes, target := i.target, description := i.description }
+    notes := i.notes, target := i.target, description := i.description
+    premises := i.premises.filterMap fun n => (find n).map (·.digest) }
 
 /-- **The project the catalog is made from**, given what was extracted. -/
 def projectOf (x : Extraction) : Project :=
@@ -261,7 +267,8 @@ def projectOf (x : Extraction) : Project :=
     library := fun d => entries[d]?
     deps := fun d => (deps[d]?).join
     targets := x.targets
-    goals := x.goals }
+    goals := x.goals
+    schemas := x.schemas.filterMap fun n => (find n).map (·.digest) }
 
 theorem find_eq (x : Extraction) : (fun n => (nameTable x)[n]?) = x.find :=
   funext (nameTable_get x)
@@ -434,8 +441,9 @@ inductive Diagnostic where
   | unresolved (decl : String) (name : String)
   /-- The dependencies of the declaration are not available. -/
   | noDependencies (decl : String)
-  /-- The index names a statement — of the requirement or of one of its conditions — that was
-  not extracted. -/
+  /-- The index names a statement — of the requirement or of one of its conditions — or an
+  assumption that was not extracted; or the declaration of the input schemas was not (`item`:
+  empty). -/
   | missingStatement (item : String) (name : String)
   /-- The declaration is not from outside and belongs to no extracted module. -/
   | noModule (decl : String)
@@ -454,35 +462,42 @@ def diagnostics (find : String → Option Decl) (x : Extraction) : List Diagnost
   (x.index.flatMap fun i =>
     (i.allStatements.filter fun n => (find n).isNone).map fun n => .missingStatement i.id n) ++
   ((x.decls.filter fun c => !c.external && !x.modules.any (·.name == c.module)).map
-    fun c => .noModule c.entry.name)
+    fun c => .noModule c.entry.name) ++
+  (x.schemas.filter fun n => (find n).isNone).map fun n => .missingStatement "" n
 
-/-- 題名: 抽出器の報告、外部でない宣言からの行き先の無い参照、依存が入手できない宣言、要件か条件が挙げているのに抽出されなかった文は、すべて診断に載る
+/-- 題名: 抽出器の報告、外部でない宣言からの行き先の無い参照、依存が入手できない宣言、要件か条件が挙げているのに抽出されなかった文と前提、抽出されなかった入力スキーマの宣言は、すべて診断に載る
 
 **Whatever cannot be shown is listed**: every problem the extractor reported, every
 reference that leads nowhere (of a declaration whose references are followed), every
 declaration without available dependencies, and every statement of the index that was
-not extracted, whether the requirement names it or only one of its conditions. -/
+not extracted, whether the requirement names it or only one of its conditions, every such assumption and
+the declaration of the input schemas. -/
 theorem diagnostics_complete (find : String → Option Decl) (x : Extraction) :
     (∀ p ∈ x.problems, .reported p ∈ diagnostics find x) ∧
     (∀ c ∈ x.decls, c.external = false → ∀ n ∈ c.entry.refs, find n = none →
       .unresolved c.entry.name n ∈ diagnostics find x) ∧
     (∀ c ∈ x.decls, depsOf find c = none → .noDependencies c.entry.name ∈ diagnostics find x) ∧
-    (∀ i ∈ x.index, ∀ n, (n ∈ i.statements ∨ ∃ p ∈ i.parts, n ∈ p.statements) → find n = none →
-      .missingStatement i.id n ∈ diagnostics find x) := by
-  refine ⟨fun p hp => ?_, fun c hc he n hn hf => ?_, fun c hc hd => ?_, fun i hi n hn hf => ?_⟩
+    (∀ i ∈ x.index, ∀ n, (n ∈ i.statements ∨ (∃ p ∈ i.parts, n ∈ p.statements) ∨
+        n ∈ i.premises) → find n = none → .missingStatement i.id n ∈ diagnostics find x) ∧
+    (∀ n ∈ x.schemas, find n = none → .missingStatement "" n ∈ diagnostics find x) := by
+  refine ⟨fun p hp => ?_, fun c hc he n hn hf => ?_, fun c hc hd => ?_, fun i hi n hn hf => ?_,
+    fun n hn hf => ?_⟩
   · simp only [diagnostics, List.mem_append, List.mem_map]
-    exact Or.inl (Or.inl (Or.inl ⟨p, hp, rfl⟩))
+    exact Or.inl (Or.inl (Or.inl (Or.inl ⟨p, hp, rfl⟩)))
   · simp only [diagnostics, List.mem_append, List.mem_flatMap]
-    refine Or.inl (Or.inl (Or.inr ⟨c, hc, ?_⟩))
+    refine Or.inl (Or.inl (Or.inl (Or.inr ⟨c, hc, ?_⟩)))
     simp only [declDiagnostics, he, Bool.false_eq_true, ↓reduceIte, List.mem_append,
       List.mem_map, List.mem_filter]
     exact Or.inl (Or.inr ⟨(n, none), ⟨List.mem_map.2 ⟨n, List.mem_eraseDups.2 hn, by simp [hf]⟩,
       rfl⟩, rfl⟩)
   · simp only [diagnostics, List.mem_append, List.mem_flatMap]
-    refine Or.inl (Or.inl (Or.inr ⟨c, hc, ?_⟩))
+    refine Or.inl (Or.inl (Or.inl (Or.inr ⟨c, hc, ?_⟩)))
     simp [declDiagnostics, hd]
   · simp only [diagnostics, List.mem_append, List.mem_flatMap, List.mem_map, List.mem_filter]
-    exact Or.inl (Or.inr ⟨i, hi, n, ⟨by simpa [IndexItem.allStatements] using hn, by simp [hf]⟩, rfl⟩)
+    refine Or.inl (Or.inl (Or.inr ⟨i, hi, n, ⟨?_, by simp [hf]⟩, rfl⟩))
+    simpa [IndexItem.allStatements, or_assoc] using hn
+  · simp only [diagnostics, List.mem_append, List.mem_map, List.mem_filter]
+    exact Or.inr ⟨n, ⟨hn, by simp [hf]⟩, rfl⟩
 
 /-! ## Changes of wording -/
 

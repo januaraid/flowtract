@@ -50,7 +50,7 @@ reading_names open_conditions_say_how_to_check : "r" => "対象の原則", "c" =
 reading_names proved_requirement_has_no_open_condition : "cs" => "条件別の結果", "c" => "条件の結果"
 reading_names present_state_needs_correspondence : "ts" => "対象別の内容", "tg" => "対象の名前", "x" => "要件の状況", "t" => "対象の内容"
 reading_names writes_stay_in_named_places : "dir" => "出力先", "name" => "ファイル名"
-reading_names shared_requirement_is_counted_once : "state" => "状況の求め方", "refs" => "要件の参照の並び"
+reading_names shared_condition_is_counted_once : "marks" => "要件別の条件印", "refs" => "要件の参照の並び"
 reading_names internal_name_in_reading_is_listed : "x" => "検査の材料", "p" => "対象の場所", "d" => "対象の宣言", "r" => "対象の記録", "n" => "残った名前", "f" => "該当の指摘"
 reading_names catalog_keeps_every_condition : "group" => "索引名", "r" => "対象の要件", "c" => "対象の条件", "i" => "カタログの項目", "p" => "項目の条件", "x" => "命題"
 reading_names rewording_does_not_change_outcome : "s" => "元の要件体系", "t" => "改稿後の要件体系"

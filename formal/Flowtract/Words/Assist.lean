@@ -44,6 +44,20 @@ reading_noun vaCondition : "要件の条件"
 reading_phrase vaConditionPropositions (c : Condition) : "{c}の形式命題一覧" := c.propositions
 reading_phrase vaRunProposition (s : System) : "{s}の正常実行の命題（作成者の命題が無ければ値なし）"
   note "Flowtract が加える命題。種類は成功の保証で、命題の前提の欄には、共通の前提に無い命題ごとの前提を重複なく並べる（証明目標は、共通の前提と合わせて、要件体系が明示した前提のすべてのもとで立てる）。文には、最初の命題の文を挙げる。" := s.runProposition
+reading_phrase vaNormalExecution (s : System) : "{s}の正常実行の命題"
+  note "Flowtract が加える正常実行の要件の、ただ 1 つの命題。種類は成功の保証。" := s.normalExecution
+reading_phrase vaCommonRequirement (s : System) : "Flowtract が{s}に加える正常実行の要件"
+  note "予約された識別子 flowtract:normal-execution を持ち、条件 1 つと正常実行の命題 1 つからなる。作成者は書かず、外すこともできない。" := s.commonRequirement
+reading_phrase vaAllRequirements (s : System) : "{s}のすべての要件（作成者の要件と、Flowtract が加える正常実行の要件）" := s.allRequirements
+reading_phrase vaVerifiedRequirements (s : System) : "{s}の検証の対象になる要件の一覧"
+  note "作成者の要件と、作成者の命題が 1 つでもあれば、Flowtract が加える正常実行の要件。作成者の命題が 1 つも無ければ、正常実行の要件は入らない。" := s.verifiedRequirements
+reading_noun vaNormalExecutionId : "正常実行のために予約された識別子" note "flowtract:normal-execution。正常実行の要件とその命題が使い、作成者は使えない。" := normalExecutionId
+reading_phrase vaSpecRequirementId (r : Requirement) : "{r}の識別子" := r.id
+reading_phrase vaSystemRefs (cs : List ConstInfo) (s : System) : "{s}が名前で挙げる文と前提の、{cs}から引いた参照（名前と内容の識別値）の一覧" := s.refs cs
+reading_phrase vaSpecificationTree (cs : List ConstInfo) (s : System) : "{s}のうち証明に影響しうるものの木（文と前提の内容は{cs}から引く）"
+  note "対象、要件の識別子、条件ごとの命題、前提と、名前で挙げた文と前提の内容の識別値。題名、目的、条件の文、説明は入らない。" := specificationTree cs s
+reading_phrase vaSpecificationIdentity (sha : ByteArray → String) (cs : List ConstInfo) (s : System) : "{sha}で計算した、{s}の仕様の識別（文と前提の内容は{cs}から引く）"
+  note "内容が求められないものがあれば値なし。題名、目的、条件の文、説明は入らない。" := specificationIdentity sha cs s
 reading_phrase vaRequirementWithoutDisplay (r : Requirement) : "{r}から人に見せる文を取り除いた要件"
   note "要件の題名・目的・説明と、その条件の文と説明を取り除く。識別子、条件の並び、命題は元のまま。" := r.withoutDisplay
 reading_phrase vaSystemDescription (s : System) : "{s}の説明" := s.description

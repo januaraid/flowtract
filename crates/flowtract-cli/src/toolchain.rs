@@ -24,7 +24,17 @@
 //! **A toolchain that is not installed yet** (`fetch_if_missing`). The operations that start `lake` in the Lean
 //! project anyway (`verify`, `check`, `instruct`, `translate`) first start `lake --version` for the toolchain
 //! above: an elan on `PATH` then fetches it, as it does for every project that names a toolchain for the first
-//! time, so that a fresh clone needs no step of its own. `read` and `docs` start no `lake` and fetch nothing.
+//! time, so that a fresh clone needs no step of its own. It runs under the limits of the command line, as a part
+//! of the run. Whether the command line is right is judged by a Lean program, which cannot run before: so a
+//! fetch is made only if `--project` names a directory with a `flowtract.toml`, and another mistake in the
+//! command line is reported after it. If the toolchain is still missing afterwards, the run ends with what the
+//! started program said. `read`, `docs` and `import-bq-schema` start no `lake` and fetch nothing; `docs` also
+//! names the toolchain to the programs it starts as `LEAN_SYSROOT` (`as_sysroot`), so that they do not ask a
+//! `lean` for it, which could make elan fetch the toolchain the project names.
+//!
+//! **A toolchain that is damaged.** A directory that states the version and lacks the library is named as such. A
+//! program that ends in the way the loader of the system reports a library it could not load (`not_loaded`) is
+//! reported as that, with what was seen and, apart from it, what it probably means.
 //!
 //! **The current directory is never searched for a library.**
 //! * Windows: `SetDllDirectoryW` with the `bin` directory of the toolchain around the start of the program. The
@@ -36,11 +46,12 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::{Child, Command, ExitStatus};
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use crate::bounded;
+use crate::bounded::{self, Ended};
+use crate::Outcome;
 
 /// The toolchain the Lean programs of this version are built with, as a `lean-toolchain` file names it.
 const TOOLCHAIN_FILE: &str = include_str!("../../../formal/lean-toolchain");
@@ -54,6 +65,8 @@ fn toolchain_name() -> &'static str {
 pub(crate) enum NotStarted {
     /// The toolchain was not found, or cannot be named to the loader.
     Toolchain(String),
+    /// The program was started and the system could not load its libraries.
+    Libraries(String),
     /// The operating system did not start the program.
     Program(std::io::Error),
 }
@@ -67,7 +80,7 @@ impl From<std::io::Error> for NotStarted {
 impl std::fmt::Display for NotStarted {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            NotStarted::Toolchain(m) => write!(f, "could not be started: {}", m),
+            NotStarted::Toolchain(m) | NotStarted::Libraries(m) => write!(f, "could not be started: {}", m),
             NotStarted::Program(e) => write!(f, "could not be started (it is expected beside this executable): {}", e),
         }
     }
@@ -84,68 +97,165 @@ fn library(prefix: &Path) -> (PathBuf, &'static str) {
     }
 }
 
-/// The directory of the shared libraries of the toolchain at `prefix`, if it is the one looked for.
-fn fits(prefix: &Path, version: &str) -> Option<PathBuf> {
-    let header = std::fs::read_to_string(prefix.join("include").join("lean").join("version.h")).ok()?;
+/// Does the toolchain at `prefix` state this version?
+fn states(prefix: &Path, version: &str) -> bool {
     let stated = format!("#define LEAN_VERSION_STRING \"{}\"", version);
-    let (dir, name) = library(prefix);
-    (header.lines().any(|l| l.trim() == stated) && dir.join(name).is_file()).then_some(dir)
+    std::fs::read_to_string(prefix.join("include").join("lean").join("version.h")).is_ok_and(|h| h.lines().any(|l| l.trim() == stated))
+}
+
+/// What the search of the head comment gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Found {
+    /// The directory of the toolchain.
+    Toolchain(PathBuf),
+    /// Only a directory that states the version and lacks the shared library.
+    WithoutLibrary,
+    Nothing,
 }
 
 /// The search of the head comment.
-fn search(name: &str, elan_home: Option<PathBuf>, path: &[PathBuf]) -> Option<PathBuf> {
+fn search(name: &str, elan_home: Option<PathBuf>, path: &[PathBuf]) -> Found {
     let version = name.rsplit_once(":v").map_or(name, |(_, v)| v);
     // the name elan gives the directory of a toolchain
     let directory = name.replace('/', "--").replace(':', "---");
-    let of_elan = |home: &Path| fits(&home.join("toolchains").join(&directory), version);
-    if let Some(dir) = elan_home.filter(|h| h.is_absolute()).and_then(|h| of_elan(&h)) {
-        return Some(dir);
-    }
-    path.iter().filter(|d| d.is_absolute()).find_map(|d| {
+    let mut places: Vec<PathBuf> = elan_home.into_iter().filter(|h| h.is_absolute()).map(|h| h.join("toolchains").join(&directory)).collect();
+    for d in path.iter().filter(|d| d.is_absolute()) {
         let lean = d.join(format!("lean{}", std::env::consts::EXE_SUFFIX));
         if !lean.is_file() {
-            return None;
+            continue;
         }
+        places.extend(d.parent().map(|home| home.join("toolchains").join(&directory)));
         // (without the prefix `\\?\`, which the loader of Windows does not take everywhere)
-        let real = PathBuf::from(crate::shown(&lean.canonicalize().ok()?));
-        let launcher = d.parent().and_then(of_elan);
-        launcher.or_else(|| fits(real.parent()?.parent()?, version))
-    })
+        let real = lean.canonicalize().map(|l| PathBuf::from(crate::shown(&l)));
+        places.extend(real.ok().and_then(|l| Some(l.parent()?.parent()?.to_path_buf())));
+    }
+    let mut found = Found::Nothing;
+    for prefix in places.into_iter().filter(|p| states(p, version)) {
+        let (dir, library) = library(&prefix);
+        if dir.join(library).is_file() {
+            return Found::Toolchain(prefix);
+        }
+        found = Found::WithoutLibrary;
+    }
+    found
 }
 
-/// The directory of the shared libraries; once found, it is not looked for again.
-fn find() -> Option<&'static Path> {
-    static FOUND: OnceLock<PathBuf> = OnceLock::new();
-    if let Some(dir) = FOUND.get() {
-        return Some(dir);
-    }
-    let home = match std::env::var_os("ELAN_HOME").filter(|h| !h.is_empty()) {
+fn elan_home() -> Option<PathBuf> {
+    match std::env::var_os("ELAN_HOME").filter(|h| !h.is_empty()) {
         Some(h) => Some(PathBuf::from(h)),
         None => std::env::home_dir().map(|h| h.join(".elan")),
-    };
-    let path: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
-    let dir = search(toolchain_name(), home, &path)?;
-    Some(FOUND.get_or_init(|| dir))
+    }
 }
 
-/// Has elan fetch the toolchain if it is not installed (head comment). Whatever comes of it, the next start of a
-/// Lean program says whether the toolchain is there.
-pub(crate) fn fetch_if_missing() {
-    if find().is_some() {
-        return;
+fn search_path() -> Vec<PathBuf> {
+    std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default()
+}
+
+/// Why there is no toolchain to use.
+struct Wrong {
+    /// What is wrong and what to do.
+    message: String,
+    /// No such toolchain is there at all, so that elan would fetch it.
+    missing: bool,
+}
+
+/// The toolchain; once found, it is not looked for again.
+fn toolchain() -> Result<&'static Path, Wrong> {
+    static FOUND: OnceLock<PathBuf> = OnceLock::new();
+    if let Some(prefix) = FOUND.get() {
+        return Ok(prefix);
     }
-    eprintln!("the Lean toolchain {} is not installed; elan is asked for it (this can take some minutes)", toolchain_name());
+    let path = search_path();
+    let wrong = match search(toolchain_name(), elan_home(), &path) {
+        Found::Toolchain(prefix) => return Ok(FOUND.get_or_init(|| prefix)),
+        Found::WithoutLibrary => {
+            let message = format!("the Lean toolchain {}, whose shared libraries the programs of Flowtract use, was found without its shared library: it is not complete. {}", toolchain_name(), again());
+            return Err(Wrong { message, missing: false });
+        }
+        Found::Nothing => format!("the Lean toolchain {}, whose shared libraries the programs of Flowtract use, is not installed (looked for among the toolchains of elan and for a `lean` of this version on PATH)", toolchain_name()),
+    };
+    let elan = format!("elan{}", std::env::consts::EXE_SUFFIX);
+    let has_elan = elan_home().into_iter().map(|h| h.join("bin")).chain(path).any(|d| d.join(&elan).is_file());
+    let first = if has_elan { "" } else { " elan, the manager of Lean toolchains, was not found either: install it first (https://github.com/leanprover/elan)." };
+    Err(Wrong { message: format!("{}.{} Install the toolchain once with `elan toolchain install {}`", wrong, first, toolchain_name()), missing: true })
+}
+
+/// How a damaged toolchain is installed again.
+fn again() -> String {
+    format!("Install it again: `elan toolchain uninstall {0}`, then `elan toolchain install {0}`", toolchain_name())
+}
+
+/// Has elan fetch the toolchain if it is not installed (head comment): `Err` is the end of the run. `options`:
+/// the options as typed, of a run that began at `started`; `nothing`: what a stopped run did not do.
+pub(crate) fn fetch_if_missing(options: &[(String, String)], started: Instant, nothing: &str) -> Result<(), Outcome> {
+    let project = options.iter().find(|(k, _)| k == "project").is_some_and(|(_, p)| Path::new(p).join("flowtract.toml").is_file());
+    if !project || !toolchain().is_err_and(|w| w.missing) {
+        return Ok(());
+    }
+    let limits = crate::read::limits_of(options);
     let mut lake = Command::new("lake");
     // (the variable by which elan is told the toolchain; a `lake` that is not a launcher of elan ignores it)
     lake.arg("--version").env("ELAN_TOOLCHAIN", toolchain_name());
-    let _ = bounded::run(lake, Vec::new(), Some(&bounded::DEFAULT_LIMITS.bounds(Instant::now())));
+    eprintln!("the Lean toolchain {} is not installed: `lake` is started for it, through which elan fetches a toolchain (this can take some minutes)", toolchain_name());
+    let ended = bounded::run(lake, Vec::new(), Some(&limits.bounds(started)));
+    let Err(wrong) = toolchain() else {
+        return Ok(());
+    };
+    let seen = match ended {
+        Ok(Ended::Stopped(by)) => return Err(limits.interrupted(by, &format!("while the Lean toolchain {} was being fetched: {}", toolchain_name(), nothing))),
+        Err(e) => format!("`lake`, through which elan would fetch it, could not be started ({})", e),
+        Ok(Ended::Exited { status, stderr, .. }) => {
+            let end = status.code().map_or_else(|| bounded::without_code(&status), |c| format!("ended with {}", c));
+            format!("`lake --version` was started so that elan fetches it, and {}; it said: {}", end, last_lines(&stderr))
+        }
+    };
+    Err(Outcome::Failed(format!("{}. What was tried: {}; {}", wrong.message, seen, nothing)))
 }
 
-fn libraries() -> Result<&'static Path, NotStarted> {
-    find().ok_or_else(|| {
-        NotStarted::Toolchain(format!(
-            "the Lean toolchain {0}, whose shared libraries the programs of Flowtract use, is not installed (looked for among the toolchains of elan and for a `lean` of this version on PATH). Install it once with `elan toolchain install {0}`; `lake build` in a Lean project whose file lean-toolchain names it installs it too",
-            toolchain_name()
+/// The last lines a program wrote, without the home directory of the user.
+fn last_lines(said: &[u8]) -> String {
+    let said = String::from_utf8_lossy(said);
+    let lines: Vec<&str> = said.split(['\n', '\r']).map(str::trim).filter(|l| !l.is_empty()).collect();
+    let text = lines[lines.len().saturating_sub(6)..].join(" / ");
+    if text.is_empty() {
+        return "(nothing)".into();
+    }
+    match std::env::home_dir().map(|h| crate::shown(&h)).filter(|h| h.len() > 3) {
+        Some(home) => text.replace(&home, "<home>"),
+        None => text,
+    }
+}
+
+fn libraries() -> Result<PathBuf, NotStarted> {
+    toolchain().map(|prefix| library(prefix).0).map_err(|w| NotStarted::Toolchain(w.message))
+}
+
+/// Names the toolchain to a Lean program that looks for one, so that it does not ask a `lean` (head comment). If
+/// the toolchain was not found, the program is not started anyway (`spawn`).
+pub(crate) fn as_sysroot(cmd: &mut Command) {
+    if let Ok(prefix) = toolchain() {
+        cmd.env("LEAN_SYSROOT", prefix);
+    }
+}
+
+/// Did the program end in the way the loader of the system ends a program whose libraries cannot be loaded?
+pub(crate) fn not_loaded(status: &ExitStatus, stderr: &[u8]) -> Option<NotStarted> {
+    let said = String::from_utf8_lossy(stderr);
+    let said = said.trim();
+    let loader = match status.code() {
+        // STATUS_DLL_NOT_FOUND, STATUS_INVALID_IMAGE_FORMAT, STATUS_ENTRYPOINT_NOT_FOUND, STATUS_ORDINAL_NOT_FOUND
+        Some(c) if cfg!(windows) => matches!(c as u32, 0xC000_0135 | 0xC000_007B | 0xC000_0139 | 0xC000_0138),
+        Some(c) => c == 127 && (said.contains("error while loading shared libraries") || said.contains("symbol lookup error")),
+        None => said.starts_with("dyld"),
+    };
+    let end = status.code().map_or_else(|| bounded::without_code(status), |c| format!("ended with {}", c));
+    let end = if said.is_empty() { end } else { format!("{} and said: {}", end, last_lines(stderr)) };
+    loader.then(|| {
+        NotStarted::Libraries(format!(
+            "it {}, which is how the system reports that a library of the program could not be loaded. The program uses the shared libraries of the Lean toolchain {}, which was found; probably its files are damaged. {}",
+            end,
+            toolchain_name(),
+            again()
         ))
     })
 }
@@ -153,8 +263,8 @@ fn libraries() -> Result<&'static Path, NotStarted> {
 /// Starts a Lean program of Flowtract with the shared libraries of the toolchain.
 pub(crate) fn spawn(cmd: &mut Command) -> Result<Child, NotStarted> {
     let dir = libraries()?;
-    name_libraries(cmd, dir)?;
-    Ok(with_directory(Some(dir), || cmd.spawn())?)
+    name_libraries(cmd, &dir)?;
+    Ok(with_directory(Some(&dir), || cmd.spawn())?)
 }
 
 /// Starts any other program. (On Windows the directory of the libraries belongs to this process while a Lean
@@ -235,7 +345,7 @@ mod tests {
             if with_library {
                 write(dir.join(name), "");
             }
-            dir
+            Found::Toolchain(prefix.to_path_buf())
         };
         let name = "leanprover/lean4:v1.2.3";
         let directory = "leanprover--lean4---v1.2.3";
@@ -247,13 +357,14 @@ mod tests {
         write(work.join("elan/bin").join(format!("lean{}", std::env::consts::EXE_SUFFIX)), "");
 
         let find = |home: Option<&str>, path: &[&str]| search(name, home.map(|h| work.join(h)), &path.iter().map(|p| work.join(p)).collect::<Vec<_>>());
-        assert_eq!(find(Some("elan"), &["own/bin"]), Some(good.clone()), "the toolchains of elan come first");
-        assert_eq!(find(Some("wrong"), &[]), None, "another version under the name");
-        assert_eq!(find(Some("partial"), &[]), None, "no shared library");
-        assert_eq!(find(Some("none"), &["elan/bin"]), Some(good), "the launcher of elan on PATH");
-        assert_eq!(find(None, &["other/bin", "own/bin"]), Some(own), "a toolchain on PATH, another version before it");
-        assert_eq!(find(None, &["other/bin"]), None);
-        assert_eq!(search(name, Some(PathBuf::from("elan")), &[PathBuf::from("."), PathBuf::new()]), None, "relative places are not looked at");
+        assert_eq!(find(Some("elan"), &["own/bin"]), good.clone(), "the toolchains of elan come first");
+        assert_eq!(find(Some("wrong"), &[]), Found::Nothing, "another version under the name");
+        assert_eq!(find(Some("partial"), &[]), Found::WithoutLibrary, "no shared library");
+        assert_eq!(find(Some("none"), &["elan/bin"]), good, "the launcher of elan on PATH");
+        assert_eq!(find(None, &["other/bin", "own/bin"]), own.clone(), "a toolchain on PATH, another version before it");
+        assert_eq!(find(Some("partial"), &["own/bin"]), own, "a complete toolchain after an incomplete one");
+        assert_eq!(find(None, &["other/bin"]), Found::Nothing);
+        assert_eq!(search(name, Some(PathBuf::from("elan")), &[PathBuf::from("."), PathBuf::new()]), Found::Nothing, "relative places are not looked at");
         let _ = std::fs::remove_dir_all(&work);
     }
 

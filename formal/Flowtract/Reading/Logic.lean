@@ -30,6 +30,8 @@ inductive Role where
   | quantifier
   /-- 以下で使う名前を付ける。 -/
   | naming
+  /-- 値があることを述べ、その値に名前を付ける（∃ x, t は x を値に持つ ∧ 残り）。残りの行も、あわせて成り立つ。 -/
+  | introduction
   /-- 前提。続く行が結論である。 -/
   | premises
   /-- 前提の後の結論 1 つ。 -/
@@ -64,7 +66,8 @@ def Count.ok : Count → Nat → Bool
 /-- 意味: 行の規則の識別子ごとの、役目と項目の数。ここに無い識別子の行は、読み下しに使えない。 -/
 def lineRoles : List (String × Role × Count) := [
   ("all", .quantifier, .zero), ("allIn", .quantifier, .zero),
-  ("alias", .naming, .zero), ("let", .quantifier, .zero),
+  ("alias", .naming, .zero), ("let", .quantifier, .zero), ("columnNames", .naming, .zero),
+  ("introValue", .introduction, .zero), ("introContent", .introduction, .zero),
   ("given", .premises, .one), ("givenAll", .premises, .several), ("givenNamed", .premises, .one),
   ("claim", .claim, .zero), ("thus", .conclusion, .one),
   ("every", .allOf, .several), ("some", .anyOf, .several),
@@ -75,7 +78,7 @@ def lineRoles : List (String × Role × Count) := [
   ("existsMany", .existence, .one), ("existsManyAll", .existence, .several),
   ("existsNone", .absence, .one), ("existsNoneAll", .absence, .several),
   ("cases", .cases, .any), ("casesFirst", .cases, .any),
-  ("case", .branch, .one), ("caseWith", .branch, .one),
+  ("case", .branch, .one), ("caseWith", .branch, .one), ("caseOther", .branch, .one),
   ("define", .definition, .one), ("defineAll", .definition, .several), ("defineValue", .claim, .zero)]
 
 /-- The role of a line and the number of its entries. -/
@@ -112,10 +115,11 @@ def Logic.line : Logic → Tree
 
 def Logic.role (l : Logic) : Role := (l.line.role.map (·.1)).getD .claim
 
-/-- Whether a statement ends in a claim that no word marks as a conclusion. -/
+/-- Whether a statement ends in a claim that no word marks as a conclusion. A line that states
+that there is a value and names it is a claim itself. -/
 def Logic.bare : Logic → Bool
   | .claim _ => true
-  | .within _ r => r.bare
+  | .within l r => (l.role.map (·.1)) == some .introduction || r.bare
   | .implies _ _ _ => false
   | .gather _ _ => false
 
@@ -145,6 +149,7 @@ def Block.logic : Block → Option Logic → Option Logic
     | .claim, none => some (.claim line)
     | .quantifier, some r => if r.role == .branch then none else some (.within line r)
     | .naming, some r => if r.role == .branch then none else some (.within line r)
+    | .introduction, some r => if r.role == .branch then none else some (.within line r)
     | .premises, some r =>
       if r.bare || r.role == .branch || !inner.entries.noBranch then none
       else some (.implies line inner.entries r)
@@ -195,7 +200,7 @@ theorem count_zero {l : Logics} (h : Count.ok .zero l.length = true) : l = .nil 
 
 /-- The lines that hold a place open have no entries below them. -/
 theorem role_zero {t : Tree} {r : Role} {c : Count} (h : t.role = some (r, c))
-    (hr : r = .claim ∨ r = .quantifier ∨ r = .naming) : c = .zero := by
+    (hr : r = .claim ∨ r = .quantifier ∨ r = .naming ∨ r = .introduction) : c = .zero := by
   cases t with
   | tok => cases h
   | node n _ =>
@@ -203,7 +208,8 @@ theorem role_zero {t : Tree} {r : Role} {c : Count} (h : t.role = some (r, c))
     obtain ⟨⟨i, r', c'⟩, hf, he⟩ := h
     cases he
     have hm := List.mem_of_find?_eq_some hf
-    have key : ∀ x ∈ lineRoles, (x.2.1 = .claim ∨ x.2.1 = .quantifier ∨ x.2.1 = .naming) → x.2.2 = .zero := by
+    have key : ∀ x ∈ lineRoles, (x.2.1 = .claim ∨ x.2.1 = .quantifier ∨ x.2.1 = .naming ∨
+        x.2.1 = .introduction) → x.2.2 = .zero := by
       decide
     exact key _ hm hr
 
@@ -224,7 +230,7 @@ theorem block_lossless : ∀ (b : Block) (next : Option Logic) (l : Logic) (r : 
     have hopen : inner.open_ = none := by simpa using hopen
     simp only [Level.put, hopen] at ih
     have hcount : count.ok inner.entries.length = true := by simpa using hcount
-    have empty (hz : role = .claim ∨ role = .quantifier ∨ role = .naming) : below = .nil := by
+    have empty (hz : role = .claim ∨ role = .quantifier ∨ role = .naming ∨ role = .introduction) : below = .nil := by
       rw [role_zero hrole hz] at hcount
       rw [← ih, count_zero hcount]; rfl
     split at h
@@ -236,7 +242,11 @@ theorem block_lossless : ∀ (b : Block) (next : Option Logic) (l : Logic) (r : 
     · next e =>
       split at h
       · cases h
-      · cases h; simp [Logic.put, empty (.inr (.inr e))]
+      · cases h; simp [Logic.put, empty (.inr (.inr (.inl e)))]
+    · next e =>
+      split at h
+      · cases h
+      · cases h; simp [Logic.put, empty (.inr (.inr (.inr e)))]
     · split at h
       · cases h
       · cases h; simp [Logic.put, ih]

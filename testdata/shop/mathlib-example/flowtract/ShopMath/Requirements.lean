@@ -63,12 +63,22 @@ def systems : List Flowtract.Spec.System :=
             conditions :=
               [ { text := "どの行も、金額が 1 以上の整数である。"
                   propositions :=
-                    [ { id := "M-01.at-least-one", statement := ``ShopMath.amountsAtLeastOne } ] } ] },
+                    [ { id := "M-01.at-least-one", statement := ``ShopMath.amountsAtLeastOne } ]
+                  description := {
+                    scene := some {
+                      who := "売上の集計を作る担当者"
+                      situation := "取消や入力の誤りで、0 円の注文や金額の無い注文が、元データに残っていることがある"
+                      wants := "有効な注文の表を、金額を確かめ直さずに合計する" } } } ] },
           { id := "M-02"
             title := "金額の合計は、行数以上である。"
             conditions :=
               [ { text := "金額の合計（セント）は、最終テーブルの行数以上である。"
                   propositions :=
-                    [ { id := "M-02.total", statement := ``ShopMath.totalAtLeastCount } ] } ] } ] } ]
+                    [ { id := "M-02.total", statement := ``ShopMath.totalAtLeastCount } ]
+                  description := {
+                    scene := some {
+                      who := "日次の売上を見張る担当者"
+                      situation := "合計だけを見ていて、明細は開かない"
+                      wants := "合計が行数を下回ったときに、金額の入力の誤りを疑う" } } } ] } ] } ]
 
 end ShopMath

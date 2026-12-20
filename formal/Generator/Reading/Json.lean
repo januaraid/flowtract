@@ -1,6 +1,8 @@
 import Generator.Reading.All
 import Generator.Math
 import Flowtract.Reading.Quality
+import Flowtract.Reading.Parts
+import Generator.Premises
 
 /-!
 # The readings as data for the page
@@ -97,7 +99,8 @@ where
       let (as, n'') := partsJ r n'
       (a :: as, n'')
   roleKey : Flowtract.Reading.Role → String
-    | .claim => "claim" | .quantifier => "quantifier" | .naming => "naming" | .premises => "premises"
+    | .claim => "claim" | .quantifier => "quantifier" | .naming => "naming"
+    | .introduction => "introduction" | .premises => "premises"
     | .conclusion => "conclusion" | .allOf => "allOf" | .anyOf => "anyOf" | .negation => "negation"
     | .equivalence => "equivalence" | .existence => "existence" | .absence => "absence"
     | .cases => "cases" | .branch => "branch" | .definition => "definition"
@@ -118,6 +121,8 @@ partial def rowsOf (ns : Nodes) (l : Logic) (n : Nat) : List (String × List Str
   let lines (x : Nat × Nat) : String := jarr [toString x.1, toString x.2]
   match l with
   | .within _ r =>
+    -- a line that states and names a value belongs to the conclusion
+    if l.role == .introduction then [("conclusion", [lines (n, n + lineCount l - 1)])] else
     let cells := Id.run do
       let mut out := []
       for h : i in [0:ns.nodes.size] do
@@ -140,7 +145,8 @@ partial def rowsOf (ns : Nodes) (l : Logic) (n : Nat) : List (String × List Str
   | .claim _ => [("conclusion", [lines (n, n)])]
 
 /-- The statements about the fields of one value, if every entry of the conclusion is one:
-the word of the field, the field, the first and the last line; and the place of the value in the first of them. -/
+the word of the field, the field, the first and the last line, what the entry is
+(`Flowtract.Reading.partKind`); and the place of the value in the first of them. -/
 def fieldRows (v : Vocabulary) (ns : Nodes) (e : Expr) (l : Logic) : MetaM (Option String) := do
   let rec last (l : Logic) (n : Nat) (fuel : Nat) : Option (List Logic × Nat) :=
     match fuel, l with
@@ -182,7 +188,8 @@ def fieldRows (v : Vocabulary) (ns : Nodes) (e : Expr) (l : Logic) : MetaM (Opti
     match subject with
     | none => subject := some (s, p)
     | some (s', _) => if s' != s then return none
-    rows := rows ++ [jarr [jq (v.fieldText f), jq (f.toString (escape := true)), toString i, toString (i + lineCount part - 1)]]
+    rows := rows ++ [jarr [jq (v.fieldText f), jq (f.toString (escape := true)), toString i, toString (i + lineCount part - 1),
+      jq (Flowtract.Reading.partKind (f.toString (escape := false))).key]]
     i := i + lineCount part
   let some (_, p) := subject | return none
   let node := (ns.nodes.findIdx? (·.place == p)).map toString
@@ -231,9 +238,56 @@ partial def placeIn (kind : String) (e : Expr) (numParams : Nat) (p : Pos) : Str
 def extentKey : Extent → String
   | .full => "full" | .part => "part" | .none => "none"
 
+/-- The columns of a table: name, type, mode, the position in a row of the value model. -/
+def columnsJ (t : Flowtract.Schema.Table) : String :=
+  jarr (t.columns.zipIdx.map fun (c, i) =>
+    jarr [jq c.name, jq c.type.name, jq c.mode.name, (t.kept.findIdx? (· == i)).elim "null" toString])
+
+/-- The schemas the catalog knows (`schemasIn`): the table, the constants that declare it, its
+columns — none where the declarations do not give the same names (`Flowtract.Reading.columnsFor?`). -/
+def schemasJ (v : Vocabulary) : String :=
+  let all := v.schemas.zip v.schemaSources
+  jarr ((v.schemas.map (·.table)).eraseDups.map fun t =>
+    let ds := all.filter (·.1.table == t)
+    jarr [jq t, jarr ((ds.map fun d => jq (d.2.toString (escape := true))).eraseDups),
+      match Flowtract.Reading.columnsFor? v.schemas t, ds.head? with
+      | some _, some d => columnsJ d.1
+      | _, _ => "null"])
+
+/-- The tables and columns the assumptions of the project read (`Generator.Premises.dependsOn`):
+the declaration, then per table the columns (name, position) or none for the whole row; none
+instead of the list where nothing is determined. -/
+def premisesJ (env : Environment) (v : Vocabulary) (names : List (String × Name)) : IO String := do
+  let mut out := []
+  for (s, n) in names do
+    let some ci := env.find? n | continue
+    if !ci.type.isConstOf ``Flowtract.AssumptionDef then continue
+    let r ← try runCore env attemptBudget (Premises.dependsOn n) catch _ => pure none
+    let tables := r.map fun ts => jarr (ts.toList.map fun (t, cs) =>
+      let names := (Flowtract.Reading.columnsFor? v.schemas t).getD []
+      jarr [jq t, match cs with
+        | none => "null"
+        | some cs => jarr ((cs.qsort (· < ·)).toList.map fun i =>
+            jarr [(Flowtract.Reading.nameAt? names i).elim "null" jq, toString i])])
+    out := out ++ [jarr [jq s, tables.getD "null"]]
+  return jarr out
+
+/-- Of a requirement statement: the target table and, per position, the type it states and the
+name of the column (none where it is not known). -/
+def targetJ (v : Vocabulary) (n : Name) : MetaM (Option String) := do
+  if !((← getEnv).find? n).any (·.type.isConstOf ``Flowtract.ReqDef) then return none
+  let c : Expr := .const n []
+  let some t ← textOf (← whnf (mkApp (.const ``Flowtract.ReqDef.target []) c)) | return none
+  let some ts ← typesOf (mkApp (.const ``Flowtract.ReqDef.columns []) c) | return none
+  let names := if (← targetTable v c).isSome then (Flowtract.Reading.columnsFor? v.schemas t).getD [] else []
+  let type (c : Name) : String :=
+    if c == ``Flowtract.Sql.SqlType.int64 then "INT64" else if c == ``Flowtract.Sql.SqlType.bool then "BOOL" else c.toString
+  return some (jobj [("table", jq t), ("columns", jarr (ts.toList.zipIdx.map fun (c, i) =>
+    jarr [(Flowtract.Reading.nameAt? names i).elim "null" jq, jq (type c), toString i]))])
+
 /-- The reading of one declaration as data. `kind`: `statement`, `definition` or `fields`;
 `e`: the proposition that was read; `printed`: what Lean prints beside it. -/
-def readingJ (cx : Context) (kind : String) (e printed : Expr) (numParams : Nat) (r : Reading) :
+def readingJ (cx : Context) (kind : String) (e printed : Expr) (numParams : Nat) (r : Reading) (extra : List (String × String) := []) :
     MetaM (String × Flowtract.Reading.Quality.ReadingFacts) := do
   let placeT (p : Pos) : String := placeIn kind e numParams p
   -- every place given must be one of the printed term, and a name the name of its binder
@@ -283,7 +337,20 @@ def readingJ (cx : Context) (kind : String) (e printed : Expr) (numParams : Nat)
   -- field's value in the application of the constructor
   let fieldName (n : Node) : Option Name :=
     let inValue := (n.parent.bind (ns.nodes[·]?)).any fun q => q.what == "to" || q.what == "is"
-    if inValue then do
+    if n.place.contains noPlace then do
+      -- a value written out as the form of a branch has no place of the proposition: the field of the
+      -- structure whose constructor stands in front of it
+      let mut k := n.parent
+      for _ in [0:ns.nodes.size] do
+        let q ← ns.nodes[← k]?
+        if q.what == "record" then break
+        k := q.parent
+      let at_ ← k
+      let c ← ns.nodes.find? fun x => x.parent == some at_ && x.what == "const"
+      let some (.ctorInfo ci) := env.find? (← cx.vocabulary.ofShown[c.text]?) | none
+      let info ← getStructureInfo? env ci.induct
+      info.getProjFn? (← cx.vocabulary.fieldOf? info n.text)
+    else if inValue then do
       let i ← n.place.back?
       let x ← termAt e n.place.pop
       let some (.ctorInfo ci) := env.find? (← x.getAppFn.constName?) | none
@@ -307,7 +374,13 @@ def readingJ (cx : Context) (kind : String) (e printed : Expr) (numParams : Nat)
         if (env.getProjectionFnInfo? f).isSome && n.text == raw && !out.contains t then
           out := out.push t
     return out.toList
+  -- a column shown by its name: its number in `columns`
+  let columnAt (n : Node) : Option Nat :=
+    if n.what == "field" then r.columns.findIdx? fun c => c.1 == n.place && c.2.2.2 == n.text else none
   let nodes := ns.nodes.toList.map fun n =>
+    if let some i := columnAt n then
+      jarr [(n.parent.map toString).getD "-1", jq "column", jq (placeT n.place), toString i]
+    else
     let ref := if n.what == "field" then ((fieldName n).map fun f => jq (f.toString (escape := true))).getD "null" else n.ref
     jarr ([(n.parent.map toString).getD "-1", jq n.what, jq (placeT n.place)] ++ if ref == "null" then [] else [ref])
   let rows := rowsOf ns l 0
@@ -334,8 +407,10 @@ def readingJ (cx : Context) (kind : String) (e printed : Expr) (numParams : Nat)
   return (jobj ([("extent", jq (extentKey r.extent)), ("of", jq kind),
     ("lines", jarr (lines.toList.map fun (a, xs) => jarr ((if a.isEmpty then jq "" else a) :: xs.toList))),
     ("nodes", jarr nodes), ("names", jarr names), ("logic", logic), ("table", table), ("fields", fields)] ++
+    (if r.columns.isEmpty then [] else
+      [("columns", jarr (r.columns.toList.map fun (_, t, i, n) => jarr [jq n, jq t, toString i]))]) ++
     (if bare.isEmpty then [] else [("bare", jarr bare)]) ++
-    (if unread.isEmpty then [] else [("unread", jarr unread)]) ++ [("lean", lean)]), facts)
+    (if unread.isEmpty then [] else [("unread", jarr unread)]) ++ extra ++ [("lean", lean)]), facts)
 
 /-- What every reading of the catalog refers to: the words of the language and the phrases. -/
 def vocabularyJ (v : Vocabulary) : MetaM String := do
@@ -372,11 +447,15 @@ structure All where
   kept : List (String × String) := []
   problems : List (String × String × Bool) := []
   unusedPhrases : List String := []
+  /-- `premisesJ`, `schemasJ`. -/
+  premises : String := "[]"
+  schemas : String := "[]"
 
 /-- The readings of the declarations given, by the text of their names, and the vocabulary;
 with the counts (full, part, none) of theorems and of definitions. A failure here is the
-absence of readings, never a failure of the catalog. -/
-def all (basics : Array Entry) (env : Environment) (names : List (String × Name)) : IO All := do
+absence of readings, never a failure of the catalog. `shown`: the constants the catalog is made
+from (requirements, purposes, targets, description of the project), which are not read. -/
+def all (basics : Array Entry) (env : Environment) (names : List (String × Name)) (shown : List Name := []) : IO All := do
   let cat ← match ← catalogOf basics env (names.map (·.2)) with
     | .ok c => pure c
     | .error e => return { counts := e }
@@ -392,10 +471,10 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
   let mut counts := Array.replicate 9 0
   let mut used : Std.HashSet Name := {}
   for (s, n) in names do
-    -- a definition not read for its size is not left out: it is counted apart (`not read`), and
-    -- the quality check lists it with the reason (`ReadingFacts.made`)
-    if let some w := notReadWhy env n then
-      facts := facts.insert s { extent := "none", why := w, made := false }
+    -- the constants the catalog itself shows (the requirements, the purposes) are no definitions a
+    -- reader looks up: their content is the catalog, and they are counted apart
+    if shown.contains n then
+      facts := facts.insert s { extent := "none", why := "カタログの要件・目的の画面が、この定数の内容を示す", made := false }
       counts := counts.modify 8 (· + 1)
       continue
     let some r ← readDeclaration cat env n | continue
@@ -408,7 +487,8 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
             match b.getAppFn.constName?.bind env.find? with
             | some (.ctorInfo c) => return c.numParams
             | _ => return 0
-          return some (← readingJ cx kind (stripM e) d.value k r)
+          let target ← targetJ cat.vocabulary n
+          return some (← readingJ cx kind (stripM e) d.value k r (target.toList.map (("target", ·))))
         | _ => return none)
       catch _ => pure none
     let some (j, f) := j | continue
@@ -425,8 +505,9 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
   let c (i : Nat) : String := toString counts[i]!
   let unusedPhrases := (cat.vocabulary.entries.toList.filter fun e => e.own && !used.contains e.name).map
     fun e => (privateToUserName e.name).toString
-  return { readings := out, vocabulary := v, facts, unusedPhrases
-           counts := s!"theorems {c 0} full, {c 1} part, {c 2} none; definitions {c 3} full, {c 4} part, {c 5} none, {c 8} not read (over the size read); without a name of Lean that has no words: theorems {c 6}, definitions {c 7}"
+  let premises ← premisesJ env cat.vocabulary names
+  return { readings := out, vocabulary := v, facts, unusedPhrases, premises, schemas := schemasJ cat.vocabulary
+           counts := s!"theorems {c 0} full, {c 1} part, {c 2} none; definitions {c 3} full, {c 4} part, {c 5} none, {c 8} not read (shown by the catalog itself); without a name of Lean that has no words: theorems {c 6}, definitions {c 7}"
            namesGiven := cat.vocabulary.names.fold (fun m k ps => m.insert ((userName k).toString) (ps.map (·.1))) {}
            kept := (cat.vocabulary.kept.toList.map fun (k, r) => ((userName k).toString, r)).mergeSort (·.1 ≤ ·.1)
            problems := cat.vocabulary.problems.toList.map fun p => (p.declaration, p.message, p.used) }

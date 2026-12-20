@@ -67,7 +67,7 @@
 #   * the Rust dependency tree of the command line has no HTTP, TLS, DNS or socket package on any of the
 #     three targets (`cargo tree -p flowtract-cli --target <triple> -e normal,build`, looked at by name), and
 #     the Rust sources of this repository use no network type of the standard library;
-#   * the Lean programs use no socket or HTTP interface and start no program (looked at in the sources of
+#   * the Lean programs use no socket or HTTP interface and, as `flowtract` starts them (with LEAN_SYSROOT), start no program (looked at in the sources of
 #     formal/Generator, Reader, Translator, Verifier and of the specification); the shared libraries of the
 #     Lean toolchain they use contain libuv, which they do not call for the network;
 #   * the command line starts the four Lean programs and `lake`. `lake`, run in the user's Lean project,

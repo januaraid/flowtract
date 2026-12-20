@@ -189,7 +189,8 @@ the generated modules included.
   the SHA-256 of the rest of the file. It is committed because the proofs
   import it; `scripts/check_verify.py` checks that `instruct` writes the same bytes again.
   A stored goals module is material for reading and review: `verify` generates the goals
-  again from the compiled artifacts of the run and never reads it.
+  again from the compiled artifacts of the run and never reads it. The readings of the
+  catalog take the names of the target's columns from its definition `targetTable`.
 * `Shop/Proofs.lean` holds the proofs and the evidence list `Shop.evidence`, which names a
   proof and a satisfiability witness for each of the three propositions and for normal
   execution. The proofs of the three propositions were
