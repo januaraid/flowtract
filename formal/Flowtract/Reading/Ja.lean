@@ -287,6 +287,8 @@ reading_word mem_list {α : Type u} (a : α) (l : List α) : "{a}は{l}に含ま
 reading_word notMem_list {α : Type u} (a : α) (l : List α) : "{a}は{l}に含まれない" := a ∉ l
 reading_word subset_list {α : Type u} (a b : List α) : "{a}の要素はすべて{b}にも含まれる" := a ⊆ b
 reading_word length {α : Type u} (l : List α) : "{l}の要素数" := l.length
+reading_word sum_nat (l : List Nat) : "{l}の要素の合計（空なら0）" := l.sum
+reading_word sum_int (l : List Int) : "{l}の要素の合計（空なら0）" := l.sum
 reading_word map {α : Type u} {β : Type v} (f : α → β) (l : List α) : "{l}の各要素に{f}を適用した結果のリスト" := l.map f
 reading_word filter {α : Type u} (p : α → Bool) (l : List α) : "{l}のうち{p}の結果が真になる要素だけを、順序と重複を保って残したリスト" := l.filter p
 reading_word any {α : Type u} (l : List α) (p : α → Bool) : "〔{l}の少なくとも1つの要素で{p}の結果が真になるかどうか〕" := l.any p
