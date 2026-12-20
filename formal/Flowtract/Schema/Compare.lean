@@ -6,7 +6,8 @@ import Flowtract.Schema
 The schemas a project declares for its external input tables are premises of every verification.
 The comparison of two sets of requirements shows how they differ **once, per table and per
 column**. Which final table reads which input table is not known to the catalog (it is made
-without the SQL), so no requirement is marked for such a difference; the page says so.
+without the SQL), so every requirement that has a target is marked for a changed premise
+(`Catalog.targetChanges`); the page says so.
 
 * `deltaBy` names exactly the keys under which the two lists hold something different
   (`deltaBy_iff`); it is used for the tables and for the columns of a table.
@@ -146,6 +147,11 @@ table that is only new is not.
 def Comparison.premiseChanged : Comparison → Bool
   | .notCompared .. => true
   | .compared ts => ts.any fun c => !c.old.isEmpty
+
+/-- 意味: 前からあった宣言が変わったか無くなったテーブルの名前。比べられなかったときは空である。 -/
+def Comparison.premiseTables : Comparison → List String
+  | .notCompared .. => []
+  | .compared ts => (ts.filter fun c => !c.old.isEmpty).map (·.table)
 
 /-- 題名: 入力スキーマについて前提の変更と知らせないのは、どちらの宣言も読み取れ、前に宣言していたどのテーブルの宣言も今と同じときに限る
 

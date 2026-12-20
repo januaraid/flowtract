@@ -3264,11 +3264,11 @@ def requirements : List Entry := [
         statements := [``Flowtract.Catalog.conditionDelta_covers, ``Flowtract.Catalog.conditionDelta_sound, ``Flowtract.Catalog.conditionDelta_paired, ``Flowtract.Describe.roleChanges_iff, ``Flowtract.Catalog.partChanges_nil, ``Flowtract.Catalog.conditionsRearranged_iff] },
       { title := "保証に関わる変更は、人向けの文だけの変更と分け、失われた条件や形式命題を名指して、要件ごとに 1 度だけ示す",
         description := {
-          summary := "両方の集合にある要件の違いは、要件ごとに 1 つのまとまりに入る。条件の追加と削除、形式命題が付いたことと無くなったこと、挙げている命題・前提・補助的な定理の変更、読み取れないものの違いがあれば「保証に関わる変更」である。無ければ、参照する宣言の違いにより「影響未確認」か「影響の可能性」に入る。題名・目的・説明・利用シーンの書き換えや並び順だけの違いは「表示の文だけの変更」に入る。"
+          summary := "両方の集合にある要件の違いは、要件ごとに 1 つのまとまりに入る。条件の追加と削除、形式命題が付いたことと無くなったこと、挙げている命題・前提・補助的な定理の変更、読み取れないものの違いがあれば「保証に関わる変更」である。無くても、検証対象の出力の列か、前提である入力テーブルの宣言が変わったとき、または比べられないときは、「検証対象の変更」として、その種類を挙げる。どちらも無ければ、参照する宣言の違いにより「影響未確認」か「影響の可能性」に入る。題名・目的・説明・利用シーンの書き換えや並び順だけの違いは「表示の文だけの変更」に入る。条件、形式命題、前提、出力の列、入力テーブルの宣言のどれかが違うか、比べられない要件は、ここに入らない。"
           scene := some { who := "要件のレビュー担当者", situation := "利用シーンを全部の要件に書き足した変更の中に、形式命題を失った条件が 1 つある", wants := "多数の文の変更に埋もれさせず、保証されなくなった条件に最初に気付く" }
-          limits := "条件は題名で対応づけるので、題名だけを書き換えた条件は、条件の削除と追加として「保証に関わる変更」に入る。入力スキーマの宣言と出力の列の違いは、要件ごとではなく、別に示す。まとまりの並べ方や見出しは画面の動作で、命題では述べない。"
+          limits := "条件は題名で対応づけるので、題名だけを書き換えた条件は、条件の削除と追加として「保証に関わる変更」に入る。どの検証対象がどの入力テーブルを読むかは SQL が無ければ分からないので、前からあった宣言の変更は、検証対象を持つすべての要件に挙げる。検証対象の種別（テーブルかビューか）と SQL は仕様ではなくコンパイル成果物が決めるので、ここでは比べない。保存した検証結果との照合が扱う。まとまりの並べ方や見出しは画面の動作で、命題では述べない。"
         },
-        statements := [``Flowtract.Catalog.reviewList_covers, ``Flowtract.Catalog.reviewList_groups, ``Flowtract.Catalog.substance_nil, ``Flowtract.Catalog.formalization_loss_named] },
+        statements := [``Flowtract.Catalog.reviewList_covers, ``Flowtract.Catalog.reviewList_groups, ``Flowtract.Catalog.substance_nil, ``Flowtract.Catalog.targetChanges_nil, ``Flowtract.Catalog.formalization_loss_named] },
       { title := "目的・目標・手段とのつながりの変更も、比較に示される", description := { summary := [.paragraph "目的のツリーの項目（目的・目標・手段）は、識別子だけで対応づける。両方に同じ内容である項目は挙げない。識別子が同じで違いのある項目がそれぞれちょうど 1 件なら変更として、種別、題名、説明文、親の項目、挙げている要件、関わる検証対象の違いを種類として名指す（同じ識別子の項目が複数あるときの扱いは、定義による）。", .paragraph "項目が挙げている要件の一覧は項目の内容の一部なので、要件とのつながりの変更は、項目の追加・削除・変更のいずれかとして漏れなく挙がる。挙がるのは実際に違う項目だけで、変更として挙がる組には違いの種類が必ず挙がる。"],
                                                                 scene := some {
                                                                   who := "事業の目的と要件の対応を管理する責任者"
@@ -3671,12 +3671,12 @@ def requirements : List Entry := [
           trust := "行がどのテーブルのものかを、組み立て直した命題から決めること（formal/Generator/Reading/Columns.lean）。"
           limits := "最終テーブルの列の名前は、要件の文が明示したものである。コンパイルした SQL の列の名前と一致するかは、検証が確かめる。" },
         statements := [``Flowtract.Reading.posOf_nameAt, ``Flowtract.Reading.nameAt_inj, ``Flowtract.Reading.nameAt_declared, ``Flowtract.Reading.columnsFor_agree] },
-      { title := "命題の守るべきことと分けて示すのは、要件の文の対象テーブル名と出力の列の一覧、前提が読むテーブルの一覧、空である「無いと述べるテーブル」の一覧だけで、どれにも制約は隠れない", description := {
+      { title := "命題の守るべきことと分けて示すのは、対象テーブル名と出力の列の一覧、前提が読むテーブルの一覧、空である「無いと述べるテーブル」の一覧だけである。対象テーブル名と出力の列は証明目標の内容を変えず、前提が読むテーブルの名前は見出しに残る", description := {
           scene := some {
             who := "業務の要件を確かめる担当者"
             situation := "要件の読み下しに、値について守るべきことと、対象テーブルと列の一覧が並んでいる"
             wants := "守るべきことだけを先に読み、たたまれた部分に制約が隠れていないと信頼する" }
-          summary := "区別の根拠は構造体の項目と、一覧の値だけである。挙げていない項目は、すべて守るべきこととして扱う。対象テーブル名と出力の列は、証明目標の内容を変えない。前提が読むテーブルは、その名前を見出しに示すときだけたたむ。「無いと述べるテーブル」の一覧は、空なら何も求めず、空でなければたたまない。出力の列も守るべき約束であり、証明ではなく、SQL の出力の列との照合が確かめる（REQ-50）。画面は、列の名前を、たたんだ見出しにも示す。" },
+          summary := "区別の根拠は構造体の項目と、一覧の値だけである。挙げていない項目は、すべて守るべきこととして扱う。対象テーブル名と出力の列は、証明目標の内容を変えない。前提が読むテーブルは、その名前を見出しに示すときだけたたむ。「無いと述べるテーブル」の一覧は、空なら何も求めず、空でなければたたまない。出力の列も守るべき約束であり、証明ではなく、SQL の出力の列との照合が確かめる（REQ-50）。画面は、列の名前を、たたんだ見出しにも示し、型は、開いた一覧に示す。" },
         statements := [``Flowtract.Reading.technical_fields, ``Flowtract.Reading.goal_without_identification, ``Flowtract.Reading.folded_fields, ``Flowtract.Reading.holds_without_absence] },
       { title := "利用シーンの書かれていない条件は、品質検査が、その場所とともに必ず挙げる", description := {
           scene := some {
