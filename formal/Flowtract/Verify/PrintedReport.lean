@@ -63,6 +63,64 @@ theorem rowReasons_unusable_iff (c : Checkers) (r : Request) (p : PropSpec) :
       by_cases hi : HasVerdict c r p .invalidAssumptions <;>
       by_cases he : (attemptsOf r p).isEmpty = true <;> simp [ha, hp, hr, hi, he, hreason]
 
+/-- The conditions on the input of a verification, which come before the supported range.
+
+意味: 検証の条件のうち、対応範囲より先に確かめる、入力が使えるかの条件がすべて成り立つこと。仕様が整っている、
+対象が一致する、仕様が読み取ったものと一致する、証拠の来歴、証拠と命題の対応、実装の識別。 -/
+def inputUsable (c : Checkers) (r : Request) : Bool :=
+  decide r.spec.WellFormed && r.spec.target == r.target &&
+    c.spec r.spec.specDigest r.target == some r.spec && bindingsOk r && evidenceMatchedOk r &&
+    identityOk c r.spec.target r.impl.version r.closureOrder
+
+/-- The conditions on the supported range.
+
+意味: 検証の条件のうち、対応範囲の条件（実行設定と依存閉包）がすべて成り立つこと。 -/
+def rangeSupported (c : Checkers) (r : Request) : Bool :=
+  environmentOk c r.impl.version r.closureOrder && closureStatus c r.impl.version == .supported
+
+/-- 題名: 報告の終了の大分類は、証拠の矛盾（処理エラー）、使えない入力、対応範囲外、文の型（使えない入力）、証明の不足、の順に最初に当たるもので決まる
+
+**The order in which the conditions of a report decide its exit class**, spelled out: the first
+of the five groups that does not hold gives the class, and "success" means that all hold.
+
+変数:
+* `c` — 検査器の一式
+* `r` — 検証の依頼 -/
+theorem exitClass_order (c : Checkers) (r : Request) :
+    (mkReport c r).exitClass =
+      if evidenceConsistentOk c r = false then .failure
+      else if inputUsable c r = false then .unusableInput
+      else if rangeSupported c r = false then .unsupported
+      else if typesOk c r = false then .unusableInput
+      else if r.spec.propositions = [] ∨ obligationsOk c r = false then .notEstablished
+      else .success := by
+  show exitClassOf VerifyCondition.exitClass (verifyConditions c r) = _
+  unfold exitClassOf firstFailed verifyConditions inputUsable rangeSupported
+  cases h1 : evidenceConsistentOk c r
+  · simp [VerifyCondition.exitClass]
+  cases h2 : decide r.spec.WellFormed
+  · simp [VerifyCondition.exitClass]
+  cases h3 : r.spec.target == r.target
+  · simp [VerifyCondition.exitClass]
+  cases h4 : c.spec r.spec.specDigest r.target == some r.spec
+  · simp [VerifyCondition.exitClass]
+  cases h5 : bindingsOk r
+  · simp [VerifyCondition.exitClass]
+  cases h6 : evidenceMatchedOk r
+  · simp [VerifyCondition.exitClass]
+  cases h7 : identityOk c r.spec.target r.impl.version r.closureOrder
+  · simp [VerifyCondition.exitClass]
+  cases h8 : environmentOk c r.impl.version r.closureOrder
+  · simp [VerifyCondition.exitClass]
+  cases h9 : closureStatus c r.impl.version == .supported
+  · simp [VerifyCondition.exitClass]
+  cases h10 : typesOk c r
+  · simp [VerifyCondition.exitClass]
+  cases h11 : r.spec.propositions with
+  | nil => simp [VerifyCondition.exitClass]
+  | cons p ps =>
+    cases h12 : obligationsOk c r <;> simp [VerifyCondition.exitClass]
+
 /-- 題名: 成功した実行が同じ 2 つの意味のもとでは、事後条件の性質が成り立つかどうかは同じである
 
 **A postcondition says nothing about runs that do not succeed**: failures may be added or

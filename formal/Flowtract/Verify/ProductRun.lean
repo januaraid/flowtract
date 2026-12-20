@@ -172,6 +172,46 @@ theorem proofOutcome_zero (i : Input) : Cli.exitCode (proofOutcome i) = 0 ↔
       List.flatMap_eq_nil_iff]
     simp only [Assist.proofProblems_nil_iff]
 
+/-! ## The requirement system of the target -/
+
+/-- **The requirement system a run is about**: the one for the named target among those the
+project states. None or more than one for the target is an error.
+
+意味: プロジェクトが挙げた要件体系の中から、指定された対象のものを選ぶ。対象のものが 1 つも無いとき、2 つ以上
+あるときは、理由の文を返して断る。 -/
+def systemFor (target : String) (systems : List Spec.System) (constant : String) :
+    Except String Spec.System :=
+  match systems.filter (·.target == target) with
+  | [s] => .ok s
+  | [] => .error ("the constant " ++ constant ++ " states no requirement system for the target " ++ target)
+  | _ => .error ("the constant " ++ constant ++ " states more than one requirement system for the target " ++ target)
+
+/-- 題名: 対象の要件体系が選ばれるのは、その対象の要件体系がちょうど 1 つのとき、かつそのときに限り、選ばれるのはその 1 つである
+
+**One requirement system per target**: with none or with two for the target, none is chosen.
+
+変数:
+* `t` — 指定された対象
+* `ss` — プロジェクトが挙げた要件体系
+* `c` — それを挙げた定数の名前
+* `s` — 選ばれた要件体系 -/
+theorem systemFor_unique (t : String) (ss : List Spec.System) (c : String) :
+    ((∃ s, systemFor t ss c = .ok s) ↔ (ss.filter (·.target == t)).length = 1) ∧
+      ∀ s, systemFor t ss c = .ok s → s ∈ ss ∧ s.target = t ∧ ∀ s' ∈ ss, s'.target = t → s' = s := by
+  unfold systemFor
+  cases h : ss.filter (·.target == t) with
+  | nil => simp
+  | cons a l =>
+    cases l with
+    | cons b l => simp
+    | nil =>
+      refine ⟨by simp, fun s hs => ?_⟩
+      cases hs
+      have hm : ∀ x, x ∈ ss.filter (·.target == t) ↔ x = a := by simp [h]
+      have ha := List.mem_filter.1 ((hm a).2 rfl)
+      exact ⟨ha.1, by simpa using ha.2,
+        fun s' h1 h2 => (hm s').1 (List.mem_filter.2 ⟨h1, by simp [h2]⟩)⟩
+
 /-! ## The evidence of a run -/
 
 /-- 題名: 検証が成立したなら、どの命題にも、今回の目標を証明し、依存する公理が propext・Classical.choice・Quot.sound だけの定理がある

@@ -18,6 +18,12 @@ reading_phrase vrSystemProblems (cs : List Spec.ConstInfo) (s : Spec.System) : "
 reading_phrase vrEvidenceProblems (cs : List Spec.ConstInfo) (s : Spec.System) (es : List Spec.Evidence) :
     "証拠の一覧{es}の書き方の問題の一覧（要件体系{s}と定数の一覧{cs}に照らす）" := Spec.evidenceProblems cs s es
 
+reading_phrase vrSystemFor (t : String) (ss : List Spec.System) (c : String) : "定数{c}が挙げる要件体系の一覧{ss}から、対象{t}のものを選んだ結果" := Verify.systemFor t ss c
+reading_phrase vrInputUsable (c : Checkers) (r : Request) : "{c}が{r}の入力を使えると認めるかの判定"
+  note "仕様が整っている、対象の一致、読み取りとの一致、証拠の来歴、証拠と命題の対応、実装の識別。" := inputUsable c r
+reading_phrase vrRangeSupported (c : Checkers) (r : Request) : "{r}の処理が{c}の対応範囲に収まるかの判定"
+  note "実行設定と依存閉包の条件。" := rangeSupported c r
+
 /-! ## A run -/
 
 reading_phrase vrInputConsts (i : Verify.Input) : "{i}で読み取った定数の一覧" := i.consts
@@ -105,7 +111,6 @@ reading_noun vrConfirmNoun : "確認事項" := Describe.Confirm
 reading_phrase vrConfirmWhat (k : Describe.Confirm) : "{k}の、確かめること" := k.what
 reading_phrase vrConfirmHow (k : Describe.Confirm) : "{k}の確かめ方" := k.how
 
-reading_noun vrCorrespondence : "保存結果との対応の判定" := Verify.Saved.Correspondence
 reading_phrase vrOptionList {α : Type} (o : Option α) : "{o}の値だけを並べた一覧" := o.toList
 reading_phrase vrSum (xs : List Nat) : "{xs}の合計" := xs.sum
 
@@ -128,6 +133,7 @@ reading_names Flowtract.coverage_success_every_prestate : "cv" => "証明の及�
 reading_names Flowtract.partialCorrect_only_success : "run" => "実行の意味", "run'" => "別の実行の意味"
 reading_names Flowtract.Spec.System.identity_keys : "consts" => "定数の一覧", "p" => "対象の命題"
 reading_names Flowtract.Spec.System.identity : "consts" => "定数の一覧", "p" => "対象の命題"
+reading_names Flowtract.Verify.systemFor_unique : "t" => "対象名", "ss" => "要件体系の一覧", "c" => "定数の名前", "s" => "選ばれた要件体系", "s'" => "別の要件体系"
 reading_names Flowtract.Traceability.open_conditions_explained : "r" => "対象の要件", "c" => "対象の条件", "k" => "記載事項"
 
 end Flowtract.Words
