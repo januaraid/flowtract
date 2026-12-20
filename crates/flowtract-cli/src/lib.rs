@@ -43,6 +43,7 @@ use std::time::Instant;
 use flowtract_core::{catalog, manifest, site, value};
 
 mod output;
+mod packages;
 mod places;
 pub mod read;
 mod area;
