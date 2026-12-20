@@ -244,13 +244,13 @@ theorem specificationIdentity_display (sha : ByteArray → String) (consts : Lis
 
 /-- 題名: 識別の対象が同じ 2 つの仕様では、要件の識別子の並びも、どの命題がどの条件に属するかも同じである
 
-**A proposition that moved to another condition is seen**: specifications with the same tree have
+**Which propositions stand together in one condition is seen**: specifications with the same tree have
 the same requirements with a formalized condition in order, each with the same propositions in
 every one of its formalized conditions, in order.
 
 **仕様の木が同じなら、命題のある要件の識別子の並びが同じで、各要件の、命題のある条件が順に持つ命題も同じである。**
-命題を別の条件に移した要件体系は、違う仕様として識別される（条件の文の書き換えや、命題の無い条件の追加は、
-違いにならない）。
+同じ条件に属する命題の組が変わった要件体系は、違う仕様として識別される（条件の文の書き換えや、命題の無い条件の
+追加は違いにならない。そのとき命題の属する条件がどう変わったかは、`Status.changeOf` が示す）。
 
 変数:
 * `ca` — 一方の環境から読み取った定数

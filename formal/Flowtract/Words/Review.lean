@@ -682,9 +682,32 @@ reading_phrase displayDeclKinds (d : Catalog.Display) : "{d}の変わった宣�
 reading_phrase displayTextChanges (d : Catalog.Display) : "{d}の文言の変更の一覧" := d.textChanges
 reading_phrase shownRequirementPremises (g : Catalog.GeneralItem) : "{g}の置く前提の内容識別子" := g.premises
 reading_phrase indexRequirementPremises (i : Catalog.IndexItem) : "{i}に書かれた前提の名前" := i.premises
-reading_phrase shownRequirementRoots (g : Catalog.GeneralItem) (p : Catalog.Project) : "{p}で{g}が拠って立つ宣言"
-  note "文、前提、最終テーブルの要件なら宣言された入力スキーマ。それぞれ内容識別子で持つ。" := g.roots p
-reading_phrase extractionSchemas (x : Catalog.Extraction) : "{x}の入力スキーマの宣言の名前" := x.schemas
+reading_phrase shownRequirementRoots (g : Catalog.GeneralItem) : "{g}が拠って立つ宣言"
+  note "文と前提。それぞれ内容識別子で持つ。" := g.roots
+reading_phrase shownRequirementMissing (g : Catalog.GeneralItem) : "{g}の読み取れなかった文と前提の名前" := g.missing
+reading_phrase shownRequirementCommon (g : Catalog.GeneralItem) : "{g}の置く共通の前提の名前" := g.commonPremises
+reading_phrase indexRequirementCommon (i : Catalog.IndexItem) : "{i}に書かれた共通の前提の名前" := i.commonPremises
+reading_phrase indexRequirementNames (i : Catalog.IndexItem) : "{i}が挙げる文と前提の名前の一覧" := i.allStatements
+reading_phrase shownRequirementPropositions (g : Catalog.GeneralItem) : "{g}の形式命題の一覧" := g.propositions
+reading_phrase propositionPremises (g : Catalog.GeneralItem) (p : Catalog.PropositionInfo) : "{g}の命題{p}の置く前提の名前" := g.premisesOf p
+reading_phrase premiseMovesWords (o n : Catalog.GeneralItem) : "{o}（古い方）と{n}（新しい方）の、置く前提の変わった命題の一覧" := premiseMoves o n
+reading_noun premiseMoveWord : "置く前提の変わった命題" := Catalog.PremiseMove
+reading_phrase premiseMoveProposition (m : Catalog.PremiseMove) : "{m}の命題識別子" := m.proposition
+reading_phrase premiseMoveKind (m : Catalog.PremiseMove) : "{m}の命題種別" := m.kind
+reading_phrase premiseMoveAdded (m : Catalog.PremiseMove) : "{m}に加わった前提の名前" := m.added
+reading_phrase premiseMoveRemoved (m : Catalog.PremiseMove) : "{m}から外れた前提の名前" := m.removed
+reading_phrase extractionSchemas (x : Catalog.Extraction) : "{x}の入力スキーマの宣言" := x.schemas
+reading_phrase displaySchemas (d : Catalog.Display) : "{d}の入力スキーマの違い（比較の相手が無ければ値なし）" := d.schemas
+reading_noun declaredSchemasWord : "入力スキーマの宣言" := Schema.Declared
+reading_phrase declaredUnread (w : String) : "理由{w}で読み取れなかった宣言" := Schema.Declared.unread w
+reading_phrase declaredList (d : Schema.Declared) : "{d}のテーブルの一覧" := d.list
+reading_phrase declaredWhy (d : Schema.Declared) : "{d}を読み取れなかった理由（読み取れていれば値なし）" := d.why
+reading_phrase schemaCompareWords (o n : Schema.Declared) : "{o}（古い方）と{n}（新しい方）の入力スキーマの比較" := Schema.compare o n
+reading_phrase schemaCompared (ts : List Schema.TableChange) : "違いのあるテーブル{ts}を挙げた比較" := Schema.Comparison.compared ts
+reading_phrase schemaNotCompared (o n : Option String) : "比べていないという結果（古い方の理由：{o}、新しい方の理由：{n}）" := Schema.Comparison.notCompared o n
+reading_noun tableChangeWord : "テーブルの違い" := Schema.TableChange
+reading_phrase tableChangeTable (c : Schema.TableChange) : "{c}のテーブル名" := c.table
+reading_phrase deltaByWords {α κ : Type} [DecidableEq α] [DecidableEq κ] (k : α → κ) (o n : List α) : "{o}（古い方）と{n}（新しい方）の、見出し{k}ごとの違い" := Schema.deltaBy k o n
 reading_noun itemChangePremises : "前提の違い" := Catalog.ItemChange.premises
 reading_noun itemChangeWord : "要件の変化の分類" := Catalog.ItemChange
 reading_noun itemChangeGuarantees : "条件の文の違い" := Catalog.ItemChange.guarantees

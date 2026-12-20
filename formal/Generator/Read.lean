@@ -572,6 +572,54 @@ def readSource (srcRoot libRoot : System.FilePath) (m : Name) :
   if (recorded.splitOn s!"\"{h}\"").length > 1 then return (some lines, none)
   return (some lines, unconfirmed "the build record does not name the hash of this file")
 
+/-! ## Declarations outside the modules of the catalog
+
+They are leaves: what is below them is not shown. Their content identity covers what is below them
+all the same, so that the comparison notices a change in a package or in a module that the catalog
+is not about. The modules of the Lean distribution are identified by the version of Lean. -/
+
+/-- The module belongs to the Lean distribution. -/
+def ofDistribution (m : String) : Bool :=
+  ["Init", "Std", "Lean", "Lake"].contains ((m.splitOn ".").headD "")
+
+/-- The content of declarations read for the identity of a leaf: the identity of each alone and
+the names it refers to. -/
+abbrev Contents := Std.HashMap Name (String × List Name)
+
+/-- Reads the content of the declarations `work` reaches outside the Lean distribution. What
+cannot be read is identified by its hash in Lean. No problem is reported: nothing of it is shown. -/
+partial def gatherContents (t : Target) (work : List Name) (acc : Contents) : ConvM Contents := do
+  match work with
+  | [] => return acc
+  | n :: rest =>
+    if acc.contains n then gatherContents t rest acc else
+      let some ci := t.env.find? n | gatherContents t rest acc
+      if ofDistribution ((moduleOf t.env n).getD .anonymous).toString then gatherContents t rest acc else
+        let saved := (← get).problems
+        let d ← readDecl t ci false
+        modify fun s => { s with problems := saved }
+        match d with
+        | some d =>
+          let names := (← get).names
+          let next := d.entry.refs.eraseDups.filterMap fun r => names[r]?
+          gatherContents t (next ++ rest) (acc.insert n (d.digest, next))
+        | none => gatherContents t rest (acc.insert n (s!"unread {ci.type.hash}", []))
+
+/-- The identity of what is below `n`: the sorted names and identities of everything it reaches. -/
+partial def belowDigest (cs : Contents) (n : Name) : String := Id.run do
+  let mut seen : NameSet := {}
+  let mut queue := #[n]
+  let mut lines : Array String := #[]
+  while !queue.isEmpty do
+    let m := queue.back!
+    queue := queue.pop
+    if seen.contains m then continue
+    seen := seen.insert m
+    if let some (d, refs) := cs[m]? then
+      lines := lines.push (m.toString ++ " " ++ d)
+      queue := queue ++ refs.toArray
+  return Sha256.hex ("\n".intercalate (lines.qsort (· < ·)).toList).toUTF8
+
 /-! ## The whole extraction -/
 
 structure Request where
@@ -581,8 +629,8 @@ structure Request where
   goals : Option Name := none
   /-- The constant that describes the project. -/
   project : Option Name := none
-  /-- The constant that declares the schemas of the external input tables. -/
-  schemas : Option Name := none
+  /-- The declared schemas of the external input tables. -/
+  schemas : Flowtract.Schema.Declared := .none
   /-- The requirement systems a constant holds; `none` for a constant of another type. -/
   systemsOf : Name → Option (Except String (List Flowtract.Spec.System × List Unread)) :=
     fun _ => none
@@ -614,23 +662,9 @@ def extract (env : Environment) (req : Request) :
     if let some d ← readDecl target ci false then
       decls := decls.push d
       seen := seen.insert d.entry.name
-  -- declarations referred to from outside: leaves
-  let mut wanted : Std.HashSet String := {}
-  for d in decls do
-    for r in d.entry.refs do
-      if !seen.contains r then wanted := wanted.insert r
-  -- the goal of normal execution, which the common requirement of every requirement system states
-  -- (`Flowtract.Describe.Check.shownStatement`), whether or not the project names it itself
-  let goal := Flowtract.Spec.normalExecutionGoal
-  if req.indexes.any (fun c => (req.systemsOf c.1).isSome) && !seen.contains goal.toString then
-    wanted := wanted.insert goal.toString
-  let names := (← get).names
-  for r in wanted.toArray.qsort (· < ·) do
-    let some n := names[r]?.orElse fun _ => if r == goal.toString then some goal else none | continue
-    let some ci := env.find? n | continue
-    if let some d ← readDecl target ci true then decls := decls.push d
   -- the index
   let mut index : List IndexItem := []
+  let mut named : List Name := []
   let mut systemTargets : List TargetInfo := []
   let mut unread : List Unread := []
   for (c, g) in req.indexes do
@@ -638,6 +672,7 @@ def extract (env : Environment) (req : Request) :
       match systems with
       | .ok (ss, us) =>
         index := index ++ ss.flatMap (Flowtract.Describe.Check.systemItems g)
+        named := named ++ ss.flatMap fun s => s.statements ++ s.assumptions
         systemTargets := systemTargets ++ ss.map Flowtract.Describe.Check.systemTarget
         -- a requirement and a condition are named with the index they are filed in
         unread := unread ++ us.map fun u =>
@@ -649,6 +684,33 @@ def extract (env : Environment) (req : Request) :
       index := index ++ items
       unread := unread ++ us
     | .error e => return .error e
+  -- declarations outside the modules of the catalog: leaves. Those the modules refer to, and every
+  -- statement and assumption the index names, wherever its module lies
+  let mut wanted : Std.HashSet String := {}
+  for d in decls do
+    for r in d.entry.refs do
+      if !seen.contains r then wanted := wanted.insert r
+  let indexNames : Std.HashMap String Name := (named ++ index.flatMap fun i => i.allStatements.map (·.toName)).foldl
+    (fun m n => m.insertIfNew n.toString n) {}
+  for i in index do
+    for r in i.allStatements do
+      if !seen.contains r then wanted := wanted.insert r
+  -- the goal of normal execution, which the common requirement of every requirement system states
+  -- (`Flowtract.Describe.Check.shownStatement`), whether or not the project names it itself
+  let goal := Flowtract.Spec.normalExecutionGoal
+  if req.indexes.any (fun c => (req.systemsOf c.1).isSome) && !seen.contains goal.toString then
+    wanted := wanted.insert goal.toString
+  let names := (← get).names
+  let mut contents : Contents := {}
+  for r in wanted.toArray.qsort (· < ·) do
+    let some n := (names[r]?.orElse fun _ => indexNames[r]?).orElse
+      fun _ => if r == goal.toString then some goal else none | continue
+    let some ci := env.find? n | continue
+    let module := ((moduleOf env n).getD .anonymous).toString
+    let below ← if ofDistribution module then pure "" else do
+      contents ← gatherContents target [n] contents
+      pure (" " ++ belowDigest contents n)
+    if let some d ← readDecl { target with origin := target.origin ++ below } ci true then decls := decls.push d
   let modules := (mods.qsort fun a b => a.toString < b.toString).toList.map
     (readModule target)
   let targets ← match req.targets with
@@ -678,6 +740,6 @@ def extract (env : Environment) (req : Request) :
   let targets := targets ++ systemTargets.filter fun t => !targets.any (·.name == t.name)
   return .ok { modules, decls := decls.toList, index, problems := (← get).problems.toList
                targets, goals, overview, unread
-               schemas := (req.schemas.map (·.toString)).toList }
+               schemas := req.schemas }
 
 end Generator

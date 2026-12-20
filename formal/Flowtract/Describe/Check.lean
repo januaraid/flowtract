@@ -149,7 +149,8 @@ def systemItems (group : String) (s : Spec.System) : List IndexItem :=
           [(commonAssumptionsNote, s.commonAssumptions.map (·.toString))]) ++
         (if own.isEmpty then [] else [(assumptionsNote, own.map (·.toString))])
       description := r.description.sections
-      premises := (s.commonAssumptions ++ own).map (·.toString) }
+      premises := (s.commonAssumptions ++ own).map (·.toString)
+      commonPremises := s.commonAssumptions.map (·.toString) }
 
 /-- The final table of a requirement system as a described verification target. -/
 def systemTarget (s : Spec.System) : TargetInfo :=
@@ -218,10 +219,11 @@ theorem systemItems_common (group : String) (s : Spec.System) :
 * `n` — 命題だけに置いた前提の名前。例: `Shop.ordersLarge` -/
 theorem systemItems_premises (group : String) (s : Spec.System) (i : IndexItem)
     (hi : i ∈ systemItems group s) :
-    (∀ a ∈ s.commonAssumptions, a.toString ∈ i.premises) ∧
+    i.commonPremises = s.commonAssumptions.map (·.toString) ∧
+      (∀ a ∈ s.commonAssumptions, a.toString ∈ i.premises) ∧
       ∀ p ∈ i.parts, ∀ q ∈ p.propositions, ∀ n ∈ q.assumptions, n ∈ i.premises := by
   obtain ⟨⟨_, r⟩, _, rfl⟩ := List.mem_map.1 hi
-  refine ⟨fun a ha => List.mem_map.2 ⟨a, List.mem_append_left _ ha, rfl⟩, fun p hp q hq n hn => ?_⟩
+  refine ⟨rfl, fun a ha => List.mem_map.2 ⟨a, List.mem_append_left _ ha, rfl⟩, fun p hp q hq n hn => ?_⟩
   obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hp
   obtain ⟨sp, hsp, rfl⟩ := List.mem_map.1 hq
   obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hn
