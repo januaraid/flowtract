@@ -359,9 +359,46 @@ def check_page(x, project, results):
     check(p.returncode == 0 and (site / "flowtract-catalog.html").is_file(), f"docs-site assembles a catalog with saved results ({text(p.stderr)[:300]})")
     p = subprocess.run([sys.executable, str(REPO / "scripts" / "check_catalog.py"), str(site / "flowtract-catalog.html"), str(catalogs)], capture_output=True)
     check(p.returncode == 0, f"check_catalog.py accepts the page ({text(p.stdout)[-300:]})")
+    # a catalog that docs-site reads through a link is not the one it replaces
+    elsewhere, linked = x.fresh("elsewhere"), x.fresh("linked")
+    shutil.copytree(catalogs / "shop", elsewhere)
+    linked.mkdir()
+    state = lambda d: {f.relative_to(d).as_posix(): f.read_bytes() for f in sorted(d.rglob("*")) if f.is_file()}  # noqa: E731
+    was = state(elsewhere)
+    if cv.link_directory(linked / "one", elsewhere):
+        p = subprocess.run([str(product), "docs-site", "--catalogs", str(linked), "--out", str(elsewhere), "--overwrite", "yes"], capture_output=True, env=x.r.env)
+        check(p.returncode == 3 and state(elsewhere) == was, f"docs-site does not replace a catalog it reads through a link (exit {p.returncode}: {text(p.stderr)[:200]})")
+        # a link inside the earlier catalog is not followed
+        again = x.fresh("again")
+        shutil.copytree(elsewhere, again)
+        shutil.rmtree(again / "decl")
+        cv.link_directory(again / "decl", elsewhere / "decl")
+        code, said, _ = docs(x.r, project, again, ["--overwrite", "yes"])
+        check(code == 3 and state(elsewhere) == was and (again / "catalog.json").read_bytes() == was["catalog.json"], f"docs does not follow a link inside the earlier catalog (exit {code}: {text(said)[:200]})")
+    else:
+        print("  SKIPPED: this system does not let the script make a link to a directory")
     plain = x.fresh("catalog")
     code, _, found = docs(x.r, project, plain)
     check(code == 0 and found is None and not {"savedResults", "status"} & set(json.loads((plain / "catalog.json").read_text(encoding="utf-8"))), f"without --results the catalog has no such part and no states (exit {code})")
+
+
+def check_untitled(x):
+    """The quality check on a project of a user, whose formal propositions are definitions."""
+    print("a proposition without a title")
+    project, name = x.made.project("dataform", "untitled"), "rowsFromOrders"
+    requirements = project / "Shop" / "PipelineTest" / "Requirements.lean"
+    for titled in (False, True):
+        if titled:
+            written = re.sub(rf"(/-- )([^/]*?-/\s*def {name} )", r"\1題名: 出力の行は、注文から作られる\n\n\2", requirements.read_text(encoding="utf-8"), count=1)
+            requirements.write_text(written, encoding="utf-8", newline="\n")
+        check(("題名:" in requirements.read_text(encoding="utf-8")) == titled, f"the test system has {'a' if titled else 'no'} title")
+        lake(x.r, project)
+        pages = x.fresh("catalog")
+        code, _, _ = docs(x.r, project, pages)
+        found = [f for f in json.loads((pages / "quality.json").read_text(encoding="utf-8")).get("findings", []) if f.get("issue") == "no-title"] if code == 0 else None
+        expected = [] if titled else [f"{TEST}.{name}"]
+        check(found is not None and [f.get("declaration") for f in found] == expected and all(f.get("place") for f in found),
+              f"the quality check lists the proposition {'no more' if titled else 'with its place'} ({found})")
 
 
 ASSUMPTIONS = """def enough (n : Nat) : Prop := 0 ≤ n
@@ -469,6 +506,7 @@ def main():
             check_not_established(x, project)
             check_changes(x, project, results)
         check_counterexample(x)
+        check_untitled(x)
         check_difference(x)
     check(fixture_state(shop) == before, "no file of the fixture was changed or added by the runs")
     print(f"{cv.CHECKS} checks, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")

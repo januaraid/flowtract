@@ -10,22 +10,27 @@
 //!   library directory, `.lake`, the build area, the packages used as found);
 //! * a file that exists inside the project directory or inside the directory of a package named by a local path
 //!   (`Inputs::sources`) is handed over as an input: the run copies it with the sources. The specification lets
-//!   it be replaced only if it begins as a file Flowtract generated, whatever the options are.
+//!   it be replaced only if it is a generated file as Flowtract wrote it, whatever the options are;
+//! * the place has to be one where files can be made: what exists of it is a directory, and no directory of it
+//!   inside the project has the name of one that is not copied (`.lake`, `.flowtract`, `.git`) in any letter case.
+//!   This is looked at before anything is built (`place`).
 //! Places are compared as what they are, not as they are written (`inside`): links are resolved, and two
 //! spellings of one directory — another letter case, a short name of Windows, a junction, a mounted second name —
 //! are the same place, because the identity of the entry (volume and file number) is compared for the
 //! directory and everything above it. A hard link is another name of one file: replacing a name leaves the
 //! other names and the content they lead to as they are, because a file is never written in place (a new file
-//! is written beside it and moved over the name). Not seen: a directory on the way that is exchanged between
-//! this look and the writing.
+//! is written beside it and moved over the name). Immediately before a file is replaced it is read again: if it is
+//! not the one that was judged, nothing is replaced. Not seen: a change of the file between that reading and the
+//! move, and a directory on the way that is exchanged after it was looked at.
 
 use std::fs;
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::io::Write;
+use std::path::{Component, Path, PathBuf};
 
+use flowtract_core::read::sha256_hex;
 use flowtract_core::value::{self, Value};
 
-use crate::area::Sources;
+use crate::area::{Sources, NOT_COPIED};
 use crate::bounded::{self, Gate};
 use crate::stamp;
 use crate::translate::{failed, located, obj, plain_name, protocol_of};
@@ -74,23 +79,56 @@ pub(crate) fn project_places(dir: &Path, settings: &flowtract_core::manifest::Ma
     [dir.join("flowtract.toml"), dir.join(&settings.lib), dir.join(".lake"), dir.join(crate::area::AREA)].iter().filter_map(|x| located(x)).collect()
 }
 
-/// The content of a file that is there, for the judgement of the write: all of it (whether a generated
-/// file was changed since it was written is decided from its first line and all the rest). A file that
-/// is not UTF-8 is handed over as a text that is no generated file.
-fn existing_content(file: &Path) -> std::io::Result<String> {
-    let mut bytes = Vec::new();
-    fs::File::open(file)?.read_to_end(&mut bytes)?;
-    Ok(String::from_utf8(bytes).unwrap_or_default())
+/// A file that is there: its text for the judgement of the write — all of it (whether a generated file was
+/// changed since it was written is decided from its first line and all the rest) — and its SHA-256, by which it
+/// is known again before it is replaced. A file that is not UTF-8 is handed over as a
+/// text that is no generated file.
+fn existing(file: &Path) -> std::io::Result<(String, String)> {
+    let bytes = fs::read(file)?;
+    let sha = sha256_hex(&bytes);
+    Ok((String::from_utf8(bytes).unwrap_or_default(), sha))
 }
 
-/// Where the files go and whether each name is free (`true`) or holds a file that is replaced (`false`).
+/// Where the output directory `out` is, if files can be put there; otherwise why not.
+pub(crate) fn place(out: &Path, inputs: &Inputs) -> Result<PathBuf, String> {
+    let Some(dir) = located(out) else {
+        return Err(format!("output directory {} cannot be located", out.display()));
+    };
+    if cfg!(windows) && dir.components().any(|c| matches!(c, Component::Normal(n) if n.to_string_lossy().contains(':'))) {
+        return Err(format!("output directory {} is no name of a directory (it has a colon)", out.display()));
+    }
+    if inputs.read.iter().any(|r| inside(&dir, r)) {
+        return Err(format!(
+            "output directory {} is, or is inside, a place this invocation reads (a path --compiled... names, flowtract.toml, the library directory, the .lake directory or the build area .flowtract of the project, a package used as lake finds it); inputs are never written",
+            out.display()
+        ));
+    }
+    if let Some(there) = dir.ancestors().find(|a| fs::symlink_metadata(a).is_ok()) {
+        if !there.is_dir() {
+            return Err(format!("output directory {} cannot be made: a file is in its way", out.display()));
+        }
+    }
+    for root in &inputs.sources {
+        if !inside(&dir, root) {
+            continue;
+        }
+        let below = dir.ancestors().take_while(|a| !(*a == root || inside(root, a)));
+        for name in below.filter_map(Path::file_name) {
+            if NOT_COPIED.iter().any(|n| name.to_string_lossy().eq_ignore_ascii_case(n)) {
+                return Err(format!("output directory {} has a directory named {} inside the Lean project or a package of it: lake, Flowtract and Git keep their own files under these names", out.display(), name.to_string_lossy()));
+            }
+        }
+    }
+    Ok(dir)
+}
+
+/// Where the files go and, for each name, the SHA-256 of the file that is there and is replaced (`None`: the name
+/// is free).
 /// Nothing is written here.
-pub(crate) fn permitted(out: &Path, names: &[String], overwrite: bool, inputs: &Inputs, judge: &Judge) -> Result<(PathBuf, Vec<bool>), Outcome> {
+pub(crate) fn permitted(out: &Path, names: &[String], overwrite: bool, inputs: &Inputs, judge: &Judge) -> Result<(PathBuf, Vec<Option<String>>), Outcome> {
     let refused = |what: String| Outcome::Input(format!("{}: {}", what, judge.nothing));
     let protocol = |what: &str| protocol_of(judge.who, what);
-    let Some(dir) = located(out) else {
-        return Err(refused(format!("output directory {} cannot be located", out.display())));
-    };
+    let dir = place(out, inputs).map_err(refused)?;
     if inputs.project.as_ref().is_some_and(|p| inside(&dir, p) && inside(p, &dir)) {
         return Err(refused(format!("output directory {} is the project directory, which this invocation reads; inputs are never written (a directory inside it can be named)", out.display())));
     }
@@ -102,40 +140,39 @@ pub(crate) fn permitted(out: &Path, names: &[String], overwrite: bool, inputs: &
         }
         let file = dir.join(name);
         let target = located(&file).unwrap_or_else(|| file.clone());
-        if inputs.read.iter().any(|r| inside(&dir, r) || inside(&target, r)) {
-            return Err(refused(format!(
-                "output directory {} is, or is inside, a place this invocation reads (a path --compiled... names, flowtract.toml, the library directory, the .lake directory or the build area .flowtract of the project, a package used as lake finds it), or the file {} in it is; inputs are never written",
-                out.display(),
-                name
-            )));
+        if inputs.read.iter().any(|r| inside(&target, r)) {
+            return Err(refused(format!("the file {} in the output directory {} is, or leads to, a file this invocation reads; inputs are never written", name, out.display())));
         }
         there.push(match fs::symlink_metadata(&file) {
-            Err(_) => (Value::Null, false),
-            Ok(m) if m.is_file() => (Value::s(&existing_content(&file).map_err(|e| refused(format!("the file {} in the output directory {} cannot be read: {}", name, out.display(), e)))?), inputs.sources.iter().any(|s| inside(&target, s))),
+            Err(_) => (None, false),
+            Ok(m) if m.is_file() => (Some(existing(&file).map_err(|e| refused(format!("the file {} in the output directory {} cannot be read: {}", name, out.display(), e)))?), inputs.sources.iter().any(|s| inside(&target, s))),
             Ok(_) => return Err(refused(format!("{} in the output directory {} exists and is not a regular file", name, out.display()))),
         });
     }
+    if names.is_empty() {
+        return Ok((dir, Vec::new()));
+    }
     let document = obj(vec![
         ("overwrite", Value::Bool(overwrite)),
-        ("files", Value::Arr(names.iter().zip(&there).map(|(n, (e, input))| obj(vec![("name", Value::s(n)), ("existing", e.clone()), ("input", Value::Bool(*input))])).collect())),
+        ("files", Value::Arr(names.iter().zip(&there).map(|(n, (e, input))| obj(vec![("name", Value::s(n)), ("existing", e.as_ref().map_or(Value::Null, |(text, _)| Value::s(text))), ("input", Value::Bool(*input))])).collect())),
     ]);
     let answer = value::parse(&(judge.ask)(document.text())?).map_err(|e| protocol(&e))?;
     let effects = match answer.get("effects") {
         Some(Value::Arr(es)) if es.len() == names.len() => es,
         _ => return Err(protocol("no effect per file")),
     };
-    let mut free = Vec::new();
-    for ((name, e), (_, input)) in names.iter().zip(effects).zip(&there) {
+    let mut replaced = Vec::new();
+    for ((name, e), (was, input)) in names.iter().zip(effects).zip(there) {
         let text = |key: &str| e.get(key).and_then(Value::str).ok_or_else(|| protocol("an effect without its name or its kind"));
         if text("name")? != name {
             return Err(protocol("an effect for another file"));
         }
         match text("effect")? {
-            "create" => free.push(true),
-            "replace" | "replaceGenerated" => free.push(false),
-            "none" if *input && overwrite => {
+            "create" => replaced.push(None),
+            "replace" | "replaceGenerated" => replaced.push(was.map(|(_, sha)| sha)),
+            "none" if input && overwrite => {
                 return Err(refused(format!(
-                    "the file {} in the output directory {} is one of the sources this run reads (it lies in the Lean project or in a package required by a local path) and does not begin as a file Flowtract generated. Such a file is never replaced, also not with --overwrite yes. What to do: name another output directory, or move the file away if it is not needed",
+                    "the file {} in the output directory {} is one of the sources this run reads (it lies in the Lean project or in a package required by a local path) and is not a generated file as Flowtract wrote it: a person wrote it or changed it. Such a file is never replaced, also not with --overwrite yes. What to do: remove or rename the file if it is not needed any more, or name another output directory",
                     name,
                     out.display()
                 )))
@@ -150,7 +187,7 @@ pub(crate) fn permitted(out: &Path, names: &[String], overwrite: bool, inputs: &
             other => return Err(protocol(&format!("effect {}", other))),
         }
     }
-    Ok((dir, free))
+    Ok((dir, replaced))
 }
 
 /// The files for one directory: the directory as typed, and name and content of each.
@@ -159,12 +196,12 @@ pub(crate) type Place<'a> = (&'a Path, &'a [(String, String)]);
 /// Writes the files of every place: all are judged first, then each is written completely under another
 /// name, then all are moved to their names.
 pub(crate) fn write_files(places: &[Place], overwrite: bool, inputs: &Inputs, judge: &Judge, gate: &Gate) -> Result<(), Outcome> {
-    // (directory as typed, directory, name, content, whether the name was free)
-    let mut files: Vec<(&Path, PathBuf, &String, &String, bool)> = Vec::new();
+    // (directory as typed, directory, name, content, the SHA-256 of the file that is replaced)
+    let mut files: Vec<(&Path, PathBuf, &String, &String, Option<String>)> = Vec::new();
     for (out, of) in places {
         let names: Vec<String> = of.iter().map(|(n, _)| n.clone()).collect();
-        let (dir, free) = permitted(out, &names, overwrite, inputs, judge)?;
-        files.extend(of.iter().zip(free).map(|((n, c), f)| (*out, dir.clone(), n, c, f)));
+        let (dir, was) = permitted(out, &names, overwrite, inputs, judge)?;
+        files.extend(of.iter().zip(was).map(|((n, c), f)| (*out, dir.clone(), n, c, f)));
     }
     bounded::write_once(gate, || {
         for (out, dir, ..) in &files {
@@ -187,14 +224,28 @@ pub(crate) fn write_files(places: &[Place], overwrite: bool, inputs: &Inputs, ju
                 return Err(failed(format!("output file {} in {}: {}; no file of this run was put in place", name, out.display(), e)));
             }
         }
-        // a name that was free must still be free
-        for (out, dir, name, _, free) in &files {
-            if *free && fs::symlink_metadata(dir.join(name)).is_ok() {
-                clean();
-                return Err(Outcome::Input(format!("the file {} appeared in the output directory {} during the run: {}", name, out.display(), judge.nothing)));
-            }
+        // a name that was free must still be free, and a file that is replaced must still be the one that was judged
+        let changed = |dir: &Path, name: &str, was: &Option<String>| match was {
+            None => fs::symlink_metadata(dir.join(name)).is_ok(),
+            Some(was) => fs::read(dir.join(name)).map(|b| sha256_hex(&b)).ok().as_ref() != Some(was),
+        };
+        let other = |out: &Path, name: &str, placed: usize| {
+            Outcome::Input(format!(
+                "the file {} in the output directory {} appeared or was changed during the run: it was not replaced, and {}",
+                name,
+                out.display(),
+                if placed == 0 { judge.nothing.to_string() } else { format!("{} of {} files of this run were put in place before", placed, files.len()) }
+            ))
+        };
+        if let Some((out, _, name, ..)) = files.iter().find(|(_, dir, name, _, was)| changed(dir, name, was)) {
+            clean();
+            return Err(other(out, name, 0));
         }
-        for (at, (out, dir, name, ..)) in files.iter().enumerate() {
+        for (at, (out, dir, name, _, was)) in files.iter().enumerate() {
+            if changed(dir, name, was) {
+                clean();
+                return Err(other(out, name, at));
+            }
             if let Err(e) = fs::rename(beside(dir, name), dir.join(name)) {
                 clean();
                 return Err(failed(format!("output file {} in {}: {}; {} of {} files of this run were put in place before", name, out.display(), e, at, files.len())));
@@ -207,6 +258,35 @@ pub(crate) fn write_files(places: &[Place], overwrite: bool, inputs: &Inputs, ju
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bounded::Written;
+    use std::sync::{Arc, Mutex};
+
+    /// A file that is changed after it was judged replaceable is not replaced.
+    #[test]
+    fn a_change_after_the_judgement_is_kept() {
+        let at = std::env::temp_dir().join(format!("flowtract-output-change-{}", std::process::id()));
+        fs::create_dir_all(&at).unwrap();
+        let file = at.join("report.txt");
+        let inputs = Inputs { project: None, read: Vec::new(), sources: Vec::new() };
+        let files = [("report.txt".to_string(), "new".to_string())];
+        for edited in [false, true] {
+            fs::write(&file, "old").unwrap();
+            let ask = |_: String| {
+                if edited {
+                    fs::write(&file, "edited by a person").unwrap();
+                }
+                Ok("{\"effects\":[{\"name\":\"report.txt\",\"effect\":\"replace\"}]}".to_string())
+            };
+            let judge = Judge { who: "stand-in", ask: &ask, nothing: "nothing was written" };
+            let gate: Gate = Arc::new(Mutex::new(Written::NotYet));
+            let end = write_files(&[(&at, &files)], true, &inputs, &judge, &gate);
+            assert_eq!(matches!(end, Err(Outcome::Input(_))), edited);
+            assert_eq!(end.is_ok(), !edited);
+            assert_eq!(fs::read_to_string(&file).unwrap(), if edited { "edited by a person" } else { "new" });
+            assert_eq!(fs::read_dir(&at).unwrap().count(), 1, "no temporary file is left");
+        }
+        fs::remove_dir_all(&at).unwrap();
+    }
 
     /// Another spelling of a directory is the same place; a directory beside it is not.
     #[test]

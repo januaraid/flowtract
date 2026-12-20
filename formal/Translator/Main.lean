@@ -49,12 +49,14 @@ array of pairs `[name, value]`) and answers what the command line alone decides
      "limits":{"timeSeconds":3600,"memoryMegabytes":8192},
      "interrupted":{"time":{"exit":5,"stdout":"","stderr":"…"},
                     "memory":{"exit":5,"stdout":"","stderr":"…"},
-                    "buildMemory":{"exit":5,"stdout":"","stderr":"…"}}}
+                    "buildMemory":{"exit":5,"stdout":"","stderr":"…"}},
+     "build":{"failed":3,"noStatus":5}}
 
 — the resource limits of the run (`Cli.Invocation.limits`) and, for each of them, the end
 the shell prints when that limit stops the run (`Flowtract.Translate.interruptedFinal`;
 `buildMemory`: when the build of the project failed and a program of it had reached the
-memory limit).
+memory limit). `build`: the exit codes of a failed build without an identified limit
+(`Cli.buildCodes`).
 The shell asks for this before it starts the model generator, because the limits apply to
 everything it starts.
 
@@ -62,6 +64,11 @@ A fourth mode, `flowtract-translate --write-effects translate`, reads what is at
 of the file to write and answers what `Flowtract.Effects.writeEffect` decides
 (`Translator.writeEffects`; the document is described at `flowtract-verify`, which has the
 same mode).
+
+A fifth mode, `flowtract-translate --catalog-record`, reads a JSON array of texts and answers
+for each what `Flowtract.Effects.recordedFiles` reads from it as the record of a catalog (an
+array of names, or null). No operation uses it; scripts/check_translate.py compares with it
+what the shell reads from the same texts.
 
 Exit status of the step mode: 0 if a step document was written, whatever it says; 1 if
 this program itself failed (the input document is not what the protocol says).
@@ -97,6 +104,10 @@ def main (args : List String) : IO UInt32 := do
       pure 0
   | ["--write-effects", operation] =>
     match (Translator.parseStrict "the input" input).bind (Translator.writeEffects operation) with
+    | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
+    | .ok j => out.putStr j.compress; out.putStr "\n"; out.flush; pure 0
+  | ["--catalog-record"] =>
+    match (Translator.parseStrict "the input" input).bind Translator.catalogRecords with
     | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
     | .ok j => out.putStr j.compress; out.putStr "\n"; out.flush; pure 0
   | [] =>

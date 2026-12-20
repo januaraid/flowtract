@@ -217,6 +217,19 @@ def finalMembers (f : Final) : List (String × Lean.Json) :=
       [("file", Lean.Json.mkObj [("name", .str name), ("content", .str content)])]
     | none => []
 
+/-- The exit codes of a failed build (`Cli.buildCodes`). -/
+def buildCodesJ : Lean.Json :=
+  Lean.Json.mkObj (Cli.buildCodes.map fun (k, c) => (k, .num c))
+
+/-- The mode `--catalog-record`: the names `Effects.recordedFiles` reads from each record of a
+list, or null. Used by scripts/check_translate.py only, to compare the code of the shell. -/
+def catalogRecords (j : Lean.Json) : Except String Lean.Json := do
+  let rs ← (← j.getArr?).toList.mapM (·.getStr?)
+  pure (.arr (rs.map fun r =>
+    match Effects.recordedFiles (fun s => Generator.Sha256.hex s.toUTF8) r with
+    | some ns => .arr (ns.map Lean.Json.str).toArray
+    | none => .null).toArray)
+
 /-- The answer of the mode `--check-options`. -/
 def proceedJ (p : Proceed) : Lean.Json :=
   Lean.Json.mkObj
@@ -226,7 +239,8 @@ def proceedJ (p : Proceed) : Lean.Json :=
       ("interrupted", Lean.Json.mkObj
         [("time", Lean.Json.mkObj (finalMembers p.onTime)),
          ("memory", Lean.Json.mkObj (finalMembers p.onMemory)),
-         ("buildMemory", Lean.Json.mkObj (finalMembers p.onBuildMemory))]) ]
+         ("buildMemory", Lean.Json.mkObj (finalMembers p.onBuildMemory))]),
+      ("build", buildCodesJ) ]
 
 /-- The mode `--write-effects <operation>` of `flowtract-verify` and `flowtract-translate`: per
 file to write, what `Flowtract.Effects.writeEffect` decides. -/
