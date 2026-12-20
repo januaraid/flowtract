@@ -1420,6 +1420,116 @@ def check_read_file(r, made):
     print(f"  file says yes: exit {first[0]}; changed: exit {second[0]}, again {third[0]}; back: exit {fourth[0]}")
 
 
+def check_git_packages(r, made):
+    """A package at a fixed revision of a repository, in a project that lies in the repository of a user (the
+    recommended layout). With a sound package the only `git` of the run is the question which repository it works on. With a damaged one `git` would work on
+    the repository of the user: lake 4.36 then gave it another remote, fetched into it and checked a commit of the
+    package out there. So a package that is damaged, missing or at another revision ends the run with 3, and nothing
+    of either repository is changed. Everything lies in the temporary directory, above which no `git` started here
+    looks (GIT_CEILING_DIRECTORIES); the package comes from a local repository, so nothing is fetched from a network."""
+    print("a project that requires a package at a fixed revision, inside a repository of a user (Dataform artifact, the test system)")
+    parent = made.tmp / "git-packages"
+    if parent.exists():
+        remove_tree(parent)
+    project = made.project("dataform", "git-packages/user")
+    user, source, bare = project.parent, parent / "source", parent / "extra.git"
+    trace = parent / "git-trace.txt"
+    env = {k: v for k, v in r.env.items() if not k.startswith("GIT_")}
+    env["GIT_CEILING_DIRECTORIES"] = str(parent.resolve())
+
+    def own_root(directory):
+        """The repository git works on from `directory` is `directory` itself, and not one above it. Asked before
+        every command that writes; otherwise the whole check stops."""
+        p = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=directory, capture_output=True, env=env)
+        root = text(p.stdout).strip()
+        if p.returncode != 0 or not os.path.samefile(root, directory):
+            raise SystemExit(f"git in {directory} would work on {root or 'no repository'}: nothing more is done")
+
+    def git(directory, *args):
+        if args[0] not in ("init", "clone", "rev-parse"):
+            own_root(directory)
+        p = subprocess.run(["git", "-c", "user.name=check", "-c", "user.email=check@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *map(str, args)],
+                           cwd=directory, capture_output=True, env=env)
+        check(p.returncode == 0, f"git {args[0]} in {directory.name} ({text(p.stderr)[-200:]})")
+        return text(p.stdout).strip()
+
+    # the package: two commits and a tag, in a repository of its own
+    (source / "Extra").mkdir(parents=True)
+    git(source, "init", "-q")
+    (source / "Extra" / "Basic.lean").write_text("theorem Extra.holds : True := True.intro\n", encoding="utf-8", newline="\n")
+    (source / "lakefile.toml").write_text('name = "extra"\nversion = "0.1.0"\n\n[[lean_lib]]\nname = "Extra"\n', encoding="utf-8", newline="\n")
+    (source / "lake-manifest.json").write_text('{"version": "1.1.0", "packagesDir": ".lake/packages", "packages": [], "name": "extra", "lakeDir": ".lake"}\n', encoding="utf-8", newline="\n")
+    (source / ".gitignore").write_text("/.lake\n", encoding="utf-8", newline="\n")
+    shutil.copyfile(project / "lean-toolchain", source / "lean-toolchain")
+    commits = []
+    for n in (1, 2):
+        (source / "note.txt").write_text(f"{n}\n", encoding="utf-8", newline="\n")
+        git(source, "add", "-A")
+        git(source, "commit", "-q", "-m", f"commit {n}")
+        commits.append(git(source, "rev-parse", "HEAD"))
+    git(source, "tag", "tag-of-the-package")
+    git(parent, "clone", "-q", "--bare", source, bare)
+    # the project requires it, inside the repository of the user
+    lakefile = (project / "lakefile.toml").read_text(encoding="utf-8")
+    (project / "lakefile.toml").write_text(lakefile + f'\n[[require]]\nname = "extra"\ngit = {json.dumps(bare.resolve().as_posix())}\nrev = "{commits[0]}"\n', encoding="utf-8", newline="\n")
+    (project / ".gitignore").write_text(".lake/\n.flowtract/\n", encoding="utf-8", newline="\n")
+    (user / "user.txt").write_text("a file of the user\n", encoding="utf-8", newline="\n")
+    set_post(project, "fun _ _ => True")
+    set_proofs(project, SAT + f"\n\ntheorem rowsFromOrders : {GOAL} := fun _ _ _ _ _ => Extra.holds", ITEM % "")
+    replace_in(proofs_file(project), "import Shop.PipelineTest.Goals\n", "import Shop.PipelineTest.Goals\nimport Extra.Basic\n")
+    git(user, "init", "-q")
+    (project / "lake-manifest.json").unlink()
+    package = project / ".lake" / "packages" / "extra"
+    for args in (["update"], ["build", "Extra.Basic"]):
+        if package.exists():
+            own_root(package)
+        p = subprocess.run(["lake", *args], cwd=project, capture_output=True, env=env)
+        check(p.returncode == 0, f"lake {args[0]} obtains the package, as a user does ({text(p.stdout + p.stderr)[-300:]})")
+    git(user, "add", "-A")
+    git(user, "commit", "-q", "-m", "the work of the user")
+    git(user, "remote", "add", "origin", "https://example.invalid/user.git")
+
+    def files(directory, leave=()):
+        return {f.relative_to(directory).as_posix(): f.read_bytes() for f in directory.rglob("*") if f.is_file() and not set(leave) & set(f.relative_to(directory).parts)}
+
+    def run(name, expected, cause, asked=False):
+        before = files(user, (AREA,))
+        trace.unlink(missing_ok=True)
+        end = verified(r, project, {**env, "GIT_TRACE": str(trace)})
+        check(end[0] == expected and end[2] is (expected == 0) and end[3] == cause, f"{name}: the run ends with {expected} {cause or ''} (exit {end[0]}, cause {end[3]!r}: {text(end[4])[:300]})")
+        check(files(user, (AREA,)) == before, f"{name}: no file of the repository of the user or of the package was changed")
+        started = [l.split("trace: ", 1)[1] for l in trace.read_text(encoding="utf-8", errors="replace").splitlines() if "trace: " in l and "resolved executable dir" not in l] if trace.exists() else []
+        check(bool(started) is asked and all("git rev-parse --show-toplevel --absolute-git-dir" in l for l in started), f"{name}: the only git started is {'the question where it works' if asked else 'none'} ({started[:3]})")
+        if cause:
+            check_end_document(end[4], end[0], f"{name} (json)")
+            told = json.loads(end[4])
+            check("extra" in said_by(told) and "What to do: " in said_by(told) and str(told.get("path", "")).endswith("/.lake/packages/extra"), f"{name}: the end names the package and what to do ({text(end[4])[:500]})")
+        print(f"  {name:<24} exit {end[0]}   {end[3] or ''}")
+
+    run("sound", 0, None, asked=True)
+    git_dir, aside = package / ".git", parent / "aside"
+    for part in ("refs", "objects", "HEAD"):
+        os.replace(git_dir / part, aside)
+        run(f"without {part}", 3, "packageNotAsPinned")
+        os.replace(aside, git_dir / part)
+    os.replace(git_dir, aside)
+    run("without .git", 3, "packageNotAsPinned")
+    os.replace(aside, git_dir)
+    os.replace(package, aside)
+    run("missing", 3, "packageNotAsPinned")
+    check(not package.exists(), "a missing package is not fetched")
+    os.replace(aside, package)
+    git(package, "checkout", "-q", "--force", "--detach", commits[1])
+    run("another revision", 3, "packageNotAsPinned")
+    git(package, "checkout", "-q", "--force", "--detach", commits[0])
+    # the files are those of a sound repository, and git works on the one of the user all the same
+    config = (git_dir / "config").read_bytes()
+    (git_dir / "config").write_bytes(config + f"[core]\n\tworktree = {json.dumps(user.resolve().as_posix())}\n".encode())
+    run("another root", 3, "packageNotAsPinned", asked=True)
+    (git_dir / "config").write_bytes(config)
+    run("sound again", 0, None, asked=True)
+
+
 def nested_packages(project):
     """The postcondition is defined in a package required by path (`helper`), which requires another package by
     path (`base`); a module of each reads a file of its package while it is elaborated. Returns the two files."""
@@ -3214,6 +3324,7 @@ SECTIONS = {
     "users-build": None,
     "lakefile": lambda r, made: check_lakefile(r, made),
     "packages": lambda r, made: check_packages(r, made),
+    "git-packages": lambda r, made: check_git_packages(r, made),
     "formal-package": lambda r, made: check_formal_package(r, made),
     "package-places": lambda r, made: check_package_places(r, made),
     "named-paths": lambda r, made: check_named_paths(r, made),
@@ -3227,7 +3338,7 @@ SECTIONS = {
 }
 PARTS = {
     2: [["established", "instruct", "fixture", "pipe-syntax", "required", "shared", "display-texts", "draft", "cases", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
-        ["layouts", "cache", "build-time-code", "race", "identity", "removal", "output-places", "users-build", "lakefile", "packages", "formal-package", "package-places", "named-paths",
+        ["layouts", "cache", "build-time-code", "race", "identity", "removal", "output-places", "users-build", "lakefile", "packages", "git-packages", "formal-package", "package-places", "named-paths",
          "concurrent", "interrupted", "left-over", "memory", "usage", "without-toolchain", "measure"]],
 }
 

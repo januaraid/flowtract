@@ -27,12 +27,13 @@
 //!    input (3, `sourcesNotCopied`); they keep changing while they are copied — unusable input (3,
 //!    `sourcesChanging`); a package named by a local path is configured by a `lakefile.lean` — outside the
 //!    supported range (4, `lakefileNotToml`); a package named like the formal package is not configured as
-//!    the formal package is — unusable input (3, `formalPackageNotOfThisTool`); the area cannot be created, locked or cleared — failure (5). Then `lake env` is
+//!    the formal package is — unusable input (3, `formalPackageNotOfThisTool`); a package at a fixed revision is not
+//!    there, is no repository of its own or is at another revision than the manifest names — unusable input (3,
+//!    `packageNotAsPinned`: `packages`); the area cannot be created, locked or cleared — failure (5). Then `lake env` is
 //!    run in the copy of the project and the variables it prints are taken as the environment of the Lean
 //!    programs of the run. `lake` cannot be started — failure (5); `lake env` fails — if `lake --version`
 //!    fails there too, failure (5: the toolchain the project selects cannot be run), otherwise unusable
-//!    input (3, `projectDoesNotBuild`: `lake` cannot load the configuration of the project, or a package
-//!    that is not there could not be fetched); the search path does not have the library directory of the
+//!    input (3, `projectDoesNotBuild`: `lake` cannot load the configuration of the project); the search path does not have the library directory of the
 //!    copy — failure (5);
 //! 3. `build` — `lake build +<module> ...` in the copy of the project. How the run ends when the build has
 //!    ended is the rule `Flowtract.Cli.buildOutcome` of the formal specification, written a second time here (two
@@ -57,6 +58,7 @@ use flowtract_core::value::{self, Value};
 
 use crate::area::{self, about, below, Area, Fault, Sources, Told};
 use crate::bounded::{self, Bounds, Ended, Stopped};
+use crate::packages;
 use crate::translate::{failed, located, Run};
 use crate::{as_typed, shown, Outcome};
 
@@ -244,9 +246,11 @@ pub(crate) fn up_to_date(dir: &Path, modules: &[String], bounds: &Bounds, stoppe
         Err(why) => return Ok(Some(format!("whether the compiled modules are those of the present sources could not be asked: {}", why))),
     };
     cmd.current_dir(dir).args(["build", "--no-build"]).args(modules);
-    for name in NOT_HANDED_ON {
+    for name in NOT_HANDED_ON.iter().chain(&["LAKE_PKG_URL_MAP"]) {
         cmd.env_remove(name);
     }
+    let manifest = fs::read_to_string(dir.join("lake-manifest.json")).ok().and_then(|t| value::parse(&t).ok());
+    packages::own_only(&mut cmd, manifest.map(|m| packages_dir(dir, &m)).as_deref());
     match bounded::run(cmd, Vec::new(), Some(bounds)) {
         Err(e) => Ok(Some(format!("the Lean build tool lake could not be started to say whether the compiled modules are those of the present sources ({})", e.kind()))),
         Ok(Ended::Stopped(by)) => Err(stopped(by)),
@@ -255,24 +259,32 @@ pub(crate) fn up_to_date(dir: &Path, modules: &[String], bounds: &Bounds, stoppe
     }
 }
 
-/// Why lake would have to fetch or check out a package before it could answer, if it would. The revision is
-/// read from `.git/HEAD`, which holds it itself: lake checks a package out at a revision, not on a branch.
+/// Why lake would have to fetch, check out or change a package before it could answer, if it would (`packages`). The
+/// project is asked about with its own manifest, so lake runs `git` in the packages; nothing but reading is left to it.
 fn packages_differ(dir: &Path) -> Option<String> {
     let manifest = fs::read_to_string(dir.join("lake-manifest.json")).ok().and_then(|t| value::parse(&t).ok());
     let Some(manifest) = manifest else { return Some("lake-manifest.json of the project cannot be read".into()) };
-    let text = |v: &Value, k: &str| v.get(k).and_then(Value::str).map(str::to_string);
-    let fetched = text(&manifest, "packagesDir").unwrap_or_else(|| ".lake/packages".into());
+    let fetched = packages_dir(dir, &manifest);
     for p in manifest.get("packages").map(Value::arr).unwrap_or(&[]) {
-        if text(p, "type").as_deref() != Some("git") {
+        let text = |k: &str| p.get(k).and_then(Value::str).unwrap_or("");
+        if text("type") != "git" {
             continue;
         }
-        let name = text(p, "name").unwrap_or_default();
-        let head = fs::read_to_string(dir.join(&fetched).join(name.trim_matches(|c| c == '\u{ab}' || c == '\u{bb}')).join(".git").join("HEAD"));
-        if head.ok().map(|h| h.trim().to_string()) != text(p, "rev") {
-            return Some(format!("the package {} does not lie in the packages directory of the project at the revision lake-manifest.json names", name));
+        let (name, at) = (packages::name_of(p), fetched.join(packages::name_of(p)));
+        if let Some((why, remedy)) = packages::fault(&at, text("rev")) {
+            return Some(format!("the package {}, which lake-manifest.json names at a fixed revision, cannot be used: {}; what to do about it: {}", name, why, remedy));
+        }
+        if !packages::has_remote(&at, text("url")) {
+            return Some(format!("the repository of the package {} is not written to come from the address lake-manifest.json names, and lake would change that", name));
         }
     }
     None
+}
+
+/// The packages directory of the project `dir` with the manifest `manifest` (resolved, if it is there).
+fn packages_dir(dir: &Path, manifest: &Value) -> PathBuf {
+    let at = dir.join(manifest.get("packagesDir").and_then(Value::str).unwrap_or(".lake/packages"));
+    located(&at).unwrap_or(at)
 }
 
 /// A started program of the Lean toolchain, to its end: status, standard output, standard error, and
@@ -288,15 +300,17 @@ fn packages_differ(dir: &Path) -> Option<String> {
 /// module of the project can be restored from is a directory that was empty when the run began. Kept as
 /// the caller set them: `PATH` and what selects the toolchain (`ELAN_*`, `LEAN_SYSROOT`, `LEAN`, `LAKE`,
 /// `LAKE_HOME`, `LEAN_CC`, `LEAN_AR`; the verifier compares the Lean distribution that results with its
-/// own), `LAKE_PKG_URL_MAP`, `LAKE_NO_CACHE`, `LAKE_CONFIG` and `RESERVOIR_*` (where and how lake fetches
-/// the packages at a fixed revision, which are taken as found), and everything lake does not read.
-fn lake(dir: &Path, args: &[String], run: &Run, cache: &Path) -> Result<(std::process::ExitStatus, String, String, bool), Outcome> {
+/// own), `LAKE_CONFIG`, and everything lake does not read. What keeps lake and `git` to the packages as
+/// they are — nothing fetched, checked out or downloaded — is set by `packages::own_only` (`packages`: the packages
+/// directory of the project).
+fn lake(dir: &Path, args: &[String], run: &Run, cache: &Path, packages: Option<&Path>) -> Result<(std::process::ExitStatus, String, String, bool), Outcome> {
     let mut cmd = Command::new("lake");
     cmd.current_dir(dir).args(args);
     for name in NOT_HANDED_ON {
         cmd.env_remove(name);
     }
     cmd.env("LAKE_ARTIFACT_CACHE", "false").env("LAKE_RESTORE_ARTIFACTS", "false").env("LAKE_CACHE_DIR", cache);
+    packages::own_only(&mut cmd, packages);
     let ended = bounded::run(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| {
         let long = shown(dir).chars().count();
         // ERROR_DIRECTORY, ERROR_FILENAME_EXCED_RANGE: Windows starts no program in a directory whose path has
@@ -361,17 +375,17 @@ impl Workspace {
         };
 
         // --- the environment of the project
-        let (status, printed, stderr, over_memory) = lake(&workspace.sources.project, &["env".to_string()], run, &workspace.cache)?;
+        let (status, printed, stderr, over_memory) = lake(&workspace.sources.project, &["env".to_string()], run, &workspace.cache, workspace.sources.packages_dir.as_deref())?;
         if status.code() != Some(0) {
             if over_memory {
                 return Err(run.build_over_memory().into());
             }
             let said = workspace.named(stderr.trim());
             // does the toolchain the project selects run at all?
-            return Err(match lake(&workspace.sources.project, &["--version".to_string()], run, &workspace.cache)? {
+            return Err(match lake(&workspace.sources.project, &["--version".to_string()], run, &workspace.cache, workspace.sources.packages_dir.as_deref())? {
                 (version, _, _, _) if version.code() == Some(0) => Refusal::Input(
                     "projectDoesNotBuild",
-                    format!("lake cannot load the configuration of the Lean project {} (lake env failed; its lakefile.toml, its manifest or a package it requires cannot be used, or a package that is not there could not be fetched): nothing was built and {}. What lake printed:\n{}", shown(typed), nothing, said).into(),
+                    format!("lake cannot load the configuration of the Lean project {} (lake env failed; its lakefile.toml, its manifest or a package it requires cannot be used): nothing was built and {}. What lake printed:\n{}", shown(typed), nothing, said).into(),
                 ),
                 _ => failed(format!("lake env failed in the project {}, and lake --version fails there too (the Lean toolchain the project selects cannot be run): {}", shown(typed), said)).into(),
             });
@@ -460,7 +474,7 @@ impl Workspace {
     pub(crate) fn build(&self, modules: &[&String], phase: &str, hint: &str, run: &Run) -> Result<(), Refusal> {
         let mut build = vec!["build".to_string()];
         build.extend(modules.iter().map(|m| format!("+{}", m)));
-        let (ended, stdout, stderr, over_memory) = lake(&self.sources.project, &build, run, &self.cache)?;
+        let (ended, stdout, stderr, over_memory) = lake(&self.sources.project, &build, run, &self.cache, self.sources.packages_dir.as_deref())?;
         let status = ended.code();
         if status == Some(0) {
             return Ok(());
