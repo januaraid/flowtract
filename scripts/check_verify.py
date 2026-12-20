@@ -1657,7 +1657,28 @@ def check_git_packages(r, made):
         code, said = catalog(name)
         check(code == 3 and "remove the whole packages directory" in said, f"{name}, a package damaged: the packages go first (exit {code}: {said[-600:]})")
         followed(name, said, pristine)
+    # with saved results: the modules of the specification are not there (the verifier says so), then only those of the
+    # proofs (here the catalog needs them too, and its generator says so)
+    saved = parent / "saved"
+    code, _, err = r.run("verify", [*r.pipeline("dataform", project), "--save-result", saved], env=env)
+    check(code == 0, f"the result is saved (exit {code}: {text(err)[:300]})")
+    modules = project / ".lake" / "build" / "lib" / "lean" / "Shop" / "PipelineTest"
+    for name, gone, ends in (("docs --results, specification not built", "Requirements.*", "could not be loaded"), ("docs --results, proofs not built", "Proofs.*", "What to do")):
+        lake("build")
+        lake("build", "Shop.PipelineTest.Proofs")
+        for f in modules.glob(gone):
+            f.unlink()
+        remove_tree(git_dir / "refs")
+        code, said = catalog(name, "--results", saved, "--framework", "dataform", *AXES, *r.artifacts("dataform"))
+        check(code == 3 and ends in said and "remove the whole packages directory" in said, f"{name}, a package damaged: the packages go first (exit {code}: {said[-900:]})")
+        followed(name, said, pristine)
     # git refuses a directory of another user: nothing is damaged, and nothing has to be fetched again
+    broken = parent / "broken-config"
+    broken.write_text("[core\n", encoding="utf-8")
+    end = verified(r, project, {**env, "GIT_CONFIG_GLOBAL": str(broken)})
+    said = said_by(json.loads(end[4]))
+    check(end[0] == 3 and end[3] == "packageNotAsPinned" and "extra: git ended with an error" in said and "second: git ended with an error" in said and "bad config line" in said and "What to do: correct what git names" in said,
+          f"git cannot read its configuration: its words are shown, and no package is called damaged (exit {end[0]}, cause {end[3]!r}: {said[:900]})")
     run("another owner", 3, "packageNotAsPinned", names=("extra", "second"), remedy="if you trust the packages directory", GIT_TEST_ASSUME_DIFFERENT_OWNER="1")
 
     # a compiled release the package asks for in its own lakefile: the user's lake downloads it (here from a file),
@@ -1677,6 +1698,24 @@ def check_git_packages(r, made):
     lake("build", "Extra.Basic")
     check(bool([f for f in files(package) if f.endswith("extra.tar.gz")]), "the user's own lake fetches the release")
     run("a release, fetched", 0, None, also=("git remote get-url origin", "git describe --tags --exact-match HEAD", "git rev-parse --verify"))
+    # lake deletes an archive it does not take for the right one before it downloads: no run lets it come to that
+    archive, record = package / ".lake" / "extra.tar.gz", package / ".lake" / "extra.tar.gz.trace"
+    held, said_before = archive.read_bytes(), record.read_bytes()
+    for needs in ("release", "optRelease"):
+        (package / "lakefile.toml").write_text((package / "lakefile.toml").read_text(encoding="utf-8").replace("@extra:optRelease", "@extra:release").replace("@extra:release", f"@extra:{needs}"), encoding="utf-8", newline="\n")
+        for name, change, back in (("no record", record.unlink, lambda: record.write_bytes(said_before)),
+                                   ("another tag", lambda: (git(package, "tag", "-d", "v1"), git(package, "tag", "v2")), lambda: (git(package, "tag", "-d", "v2"), git(package, "tag", "v1")))):
+            change()
+            end = verified(r, project, env)
+            check(end[0] == 3 and end[3] == "releaseWouldBeReplaced" and "move the file out" in said_by(json.loads(end[4])), f"{needs}, {name}: refused before lake replaces the archive (exit {end[0]}, cause {end[3]!r}: {text(end[4])[:700]})")
+            check(archive.exists() and archive.read_bytes() == held, f"{needs}, {name}: the archive is still there")
+            print(f"  an archive, {needs}, {name}: exit {end[0]}   {end[3] or ''}")
+            back()
+    # the advice: the file moved away, an optional release is built from source
+    record.unlink()
+    os.replace(archive, parent / "extra.tar.gz")
+    end = verified(r, project, env)
+    check(end[0] == 0, f"optRelease, the archive moved away: built from source (exit {end[0]}: {text(end[4])[:600]})")
     git(package, "tag", "-d", "v1")
     (package / "lakefile.toml").write_bytes(plain)
     lake("build", "Extra.Basic", "Second.Basic")

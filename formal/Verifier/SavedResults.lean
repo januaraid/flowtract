@@ -204,6 +204,9 @@ structure Doc where
   /-- Whether `lake` found the compiled modules of the project up to date with its sources, or why
   that is not known; none: it was not asked. -/
   compiled : Option (Except String Unit)
+  /-- What to do where the compiled modules cannot be loaded, in the words of the shell, which looked at
+  the packages of the project before. No text of this program sends the user to `lake` itself. -/
+  advice : String
 
 def filesIn {α : Type} (read : Json → Except String α) (j : Json) : Except String (List α) := do
   match j with
@@ -232,9 +235,9 @@ def sourceTextsIn : Json → Except String (List (Saved.SourceFile × Option Str
 def docIn (j : Json) : Except String Doc := do
   Reader.onlyKeys "the document" ["schema", "options", "project", "files", "read"] j
   let schema ← Reader.strField j "schema"
-  if schema != "flowtract-saved-input/6" then throw ("input document: unknown schema " ++ schema)
+  if schema != "flowtract-saved-input/7" then throw ("input document: unknown schema " ++ schema)
   let p ← Reader.field j "project"
-  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "schemas", "goals", "roots", "sources", "compiled"] p
+  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "schemas", "goals", "roots", "sources", "compiled", "advice"] p
   let strings (k : String) : Except String (List String) := do
     (← Reader.arrField p k).mapM fun
       | .str s => pure s
@@ -267,7 +270,8 @@ def docIn (j : Json) : Except String Doc := do
            | .null => pure none
            | .bool true => pure (some (.ok ()))
            | .str why => pure (some (.error why))
-           | _ => throw "input document: key compiled is neither null, true nor a string" }
+           | _ => throw "input document: key compiled is neither null, true nor a string"
+         advice := ← Reader.strField p "advice" }
 
 /-- The compiled project, with the modules of the proofs if they can be loaded. `proofs`:
 why they could not. -/
@@ -289,8 +293,8 @@ def present (doc : Doc) (semanticsModules : List String) : IO (Except String Pre
     | .ok l => pure (l, none)
     | .error _ =>
       match ← load spec with
-      | .ok l => pure (l, some "the compiled modules of the proofs could not be loaded (build the project with lake)")
-      | .error e => return .error ("the compiled modules of the specification of the project could not be loaded (build the project with lake): " ++ e)
+      | .ok l => pure (l, some ("the compiled modules of the proofs could not be loaded. What to do: " ++ doc.advice))
+      | .error e => return .error ("the compiled modules of the specification of the project could not be loaded (" ++ e ++ "). What to do: " ++ doc.advice)
   let systems ← match Project.readSystems l.env doc.systems.toName with
     | .ok s => pure s
     | .error e => return .error e
