@@ -30,7 +30,7 @@ reading_phrase stepDone (sha : ByteArray → String) (si : StepInput) (f : Cli.F
 reading_noun format : "出力形式" := Cli.Format
 reading_phrase fullDb (U : Type) : "宣言された全列を持つデータベース（対象外の列には{U}を使う）"
   note "テーブル名から、そのテーブルの行を引く。値の意味を扱わない型の列（対象外の列。TIMESTAMP や STRING など）も、中身を問わずに持つ。その中身がどんな型のデータであってもよいことを、型の引数で表す。" := FullDb U
-reading_phrase hasTable {U : Type} (db : FullDb U) (n : String) : "{db}には{n}という名前のテーブルがある" := (db n).isSome = true
+reading_phrase hasTable {U : Type} (db : FullDb U) (n : String) : "{db}は{n}という名前のテーブルを持つ" := (db n).isSome = true
 reading_phrase fullConforms {U : Type} (s : List Schema.Table) (db : FullDb U) : "{db}にあるテーブルの内容は、{s}に適合する"
   note "宣言されたテーブルが存在するなら、そのどの行も宣言どおりの数の列を持ち、INT64 と BOOL の列の値は宣言された型を持つ（NULL も許す）。テーブルが存在することまでは述べない。" := FullConforms s db
 reading_phrase fullRequired {U : Type} (s : List Schema.Table) (db : FullDb U) : "{db}にあるテーブルでは、{s}で REQUIRED と宣言された列の値は NULL でない"

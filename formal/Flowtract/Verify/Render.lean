@@ -1095,6 +1095,20 @@ def unformalizedConditions (s : Spec.System) : List UnformalizedCondition :=
   s.requirements.flatMap fun q => q.conditions.zipIdx.filterMap fun (c, k) =>
     if c.propositions.isEmpty then some ⟨Spec.conditionLabel q.id k, q.id, c.text⟩ else none
 
+/-- **The output columns of the target, as the run derived them from the SQL**, in the order of
+the positions of a row. The propositions bind them by position and type, not by name.
+
+意味: 最終テーブルの出力の列の名前と型。この検証が SQL から導いたもので、行の値の順に並ぶ。要件の命題は、
+列を位置と型で指し、名前では指さない。 -/
+def outputColumnsJson (i : Input) : Json :=
+  .arr (((targetColumns i).zip (targetTypes i)).map fun c => .obj [("name", .str c.1), ("type", .str c.2)])
+
+/-- The output columns in the text report, with what a requirement binds. -/
+def outputColumnsLine (i : Input) : String :=
+  "output columns of " ++ i.translation.target ++ " (a requirement binds a column by its position and type, NOT by its name; check that each position has the column meant): " ++
+    ", ".intercalate (((targetColumns i).zip (targetTypes i)).zipIdx.map fun c =>
+      toString c.2 ++ " " ++ c.1.1 ++ " " ++ c.1.2)
+
 /-- **The members of the report that hold its results**: the conditions of an established
 verification, the result of every proposition and of normal execution, the confirmed
 counterexamples, the conditions without a proposition, the assumptions by class, the
@@ -1137,7 +1151,8 @@ def resultMembers (i : Input) (r : Report) : List (String × Json) :=
    ("unmatchedEvidence", .arr (r.unmatched.map fun u =>
       .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
         ("reason", .str "the requirement system has no such proposition")])),
-   ("outsidePremises", outsidePremisesJson i r)]
+   ("outsidePremises", outsidePremisesJson i r),
+   ("outputColumns", outputColumnsJson i)]
 
 /-- The members of the report about what it rests on: the trust boundary, the warnings of
 the reading, the nodes outside the closure that were not analysed.
@@ -1465,6 +1480,7 @@ def reportText (i : Input) (g : Origin) (o : Cli.Outcome) : String :=
      "Framework, dialect, engine: " ++ t.framework ++ ", " ++ i.dialect ++ ", " ++ i.engine,
      "Declared schemas: " ++ t.schemasSha256,
      "Analyzer module: " ++ t.bundle.moduleSha256 ++ " (descriptor set " ++ t.bundle.descriptorSha256 ++ ")",
+     outputColumnsLine i,
      "Semantics digest: project " ++ i.projectSemantics ++ ", tool " ++ i.toolSemantics,
      "Tools: " ++ ", ".intercalate (i.toolVersions.map fun v => v.1 ++ " " ++ v.2), ""]
   let body :=
@@ -1565,21 +1581,6 @@ module. A goal of a proposition has a name in guillemets followed by its kind
 識別子に種類を続けたものなので、重なることは無い。 -/
 def runGoalName : String := "normalExecution"
 
-/-- The columns of the target table of a run as Lean source: the names and types the
-translation derived from the SQL (`Translate.NodeOut.columns`), in order. No goal uses them.
-The readings of the catalog (`Flowtract.Reading.columnsFor?`) take the names of the columns of
-the target from here, so that a person reads `amount_cents` and not a position; a module left
-over from another run gives the names of that run, and nothing that is decided reads them.
-
-意味: 対象テーブルの列（SQL から導いた名前と型、順序どおり）を、Lean の定義にしたもの。証明目標は使わない。
-読み下しが、最終テーブルの列を位置でなく名前で示すために読む。 -/
-def targetTableLean (i : Input) : String :=
-  match i.translation.nodes.find? (·.name == i.translation.target) with
-  | none => ""
-  | some n =>
-    "/-- The columns of the target table of this run, derived from its SQL. No goal uses them; the\nreadings of the catalog show the columns of the target by these names. -/\n" ++
-    "def targetTable : Flowtract.Schema.Table :=\n" ++ (Translate.internalTable n.name n.columns).lean ++ "\n\n"
-
 /-- **The generated Lean module**: the model of the run and, for every proposition of the
 requirement system, the goal under the assumptions stated for it and the goal of their
 satisfiability; then the goal of normal execution under all the stated assumptions and
@@ -1592,7 +1593,7 @@ The file is a convenience for the author and never an input of the judgement: th
 verifier builds the goal from the translation of the run and compares the type of the
 theorem with it, so a module left over from another run makes the proof not accepted.
 
-意味: 生成する Lean モジュールのソース。今回の実行のモデルと、対象テーブルの列と、要件体系の命題ごとに、明示された前提の
+意味: 生成する Lean モジュールのソース。今回の実行のモデルと、要件体系の命題ごとに、明示された前提の
 もとでの証明目標と、その前提の充足可能性の目標の定義。続いて、正常実行の証明目標（要件体系が明示した
 前提すべてのもと）と、その前提の充足可能性の目標の定義（`normalExecution`、`normalExecution.sat`）。生成したファイルの印の行は含まない（書き出すときに `Effects.generated` が先頭に付ける）。証明の
 作者は、これらの定義を使って定理を書ける。このファイルは作者のための便宜であり、判定の入力では
@@ -1613,7 +1614,6 @@ def goalsModule (i : Input) (namespaceName : Lean.Name) (imports : List Lean.Nam
   "namespace " ++ namespaceName.toString ++ "\n\nopen Flowtract Flowtract.Sql\n\n" ++
   "/-- The formal model of this run. -/\ndef model : Flowtract.Verify.Model :=\n  " ++
   i.model.lean ++ "\n\n" ++
-  targetTableLean i ++
   String.join (i.system.propositions.map fun p =>
     "/-- Goal of proposition " ++ inComment p.id ++ " (" ++ kindName p.kind ++ "). -/\n" ++
     "def " ++ goalName p.id p.kind ++ " : Prop :=\n  " ++

@@ -14,7 +14,8 @@ leads to no position, and the reading is written with positions.
 A table is determined by
 
 * `db "name" = some t` — a premise, or a part of the same conjunction further left, about the
-  input database: `t` is the table `name` (the name may be a constant that stands for a text);
+  input database, which has to be a variable: `t` is the table `name` (the name may be a
+  constant that stands for a text);
 * `c.post db t` — `t` is the target table of the requirement `c`, if `c` is a closed constant
   whose `target` is a text and whose `columns` have the types of the known columns;
 * a part of a table (`filter`, `reverse`, `eraseDups`) is of the same table.
@@ -64,11 +65,12 @@ def typeName : Flowtract.Sql.SqlType → Name
   | .int64 => ``Flowtract.Sql.SqlType.int64
 
 /-- The target table of a requirement statement that is a constant, if the column types it
-states are those of the known columns of the table. -/
+states are those of the known columns of the table. Known are only the columns of the present SQL
+(`Vocabulary.targets`); a declaration of the project is never taken for them. -/
 def targetTable (v : Vocabulary) (c : Expr) : MetaM (Option String) := do
   if c.hasFVar || c.hasExprMVar || !c.getAppFn.isConst then return none
   let some t ← textOf (← whnf (mkApp (.const ``Flowtract.ReqDef.target []) c)) | return none
-  let some d := v.schemas.find? (·.table == t) | return none
+  let some d := v.targets.find? (·.table == t) | return none
   let some ts ← typesOf (mkApp (.const ``Flowtract.ReqDef.columns []) c) | return none
   return if ts.toList == d.modelSchema.map typeName then some t else none
 
@@ -98,7 +100,8 @@ partial def tableOf (v : Vocabulary) (facts : List Fact) (e : Expr) : MetaM (Opt
       let p := (← instantiateMVars p).consumeMData
       if p.isAppOfArity ``Eq 3 && (p.getArg! 2).isAppOfArity ``Option.some 2 && (p.getArg! 2).appArg! == e then
         if let .app db n := (p.getArg! 1).consumeMData then
-          if (← inferType db).isConstOf ``Flowtract.Sql.Database then
+          -- a variable: the content of a database computed from another one is of no declared table
+          if db.consumeMData.isFVar && (← inferType db).isConstOf ``Flowtract.Sql.Database then
             if let some t ← textOf n then out := out.push (t, none)
       if p.isAppOfArity ``Flowtract.ReqDef.post 3 && p.getArg! 2 == e then
         if let some t ← targetTable v (p.getArg! 0) then out := out.push (t, none)
@@ -124,7 +127,7 @@ def rowTable (v : Vocabulary) (facts : List Fact) (r : Expr) : MetaM (Option Ori
 /-- The column names of a row, with where they come from. -/
 def columnsOfRow (v : Vocabulary) (facts : List Fact) (r : Expr) : MetaM (Option (Origin × List String)) := do
   let some o ← rowTable v facts r | return none
-  return (Flowtract.Reading.columnsFor? v.schemas o.1).map (o, ·)
+  return (Flowtract.Reading.columnsFor? v.tables o.1).map (o, ·)
 
 /-- The position a term writes as a number. -/
 def positionOf (e : Expr) : Option Nat :=

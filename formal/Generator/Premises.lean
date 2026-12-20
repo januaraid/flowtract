@@ -14,8 +14,9 @@ found from the term alone:
 * a row variable is one bound to the elements of such a table (`∀ r ∈ t`, `∃ r ∈ t`, the
   function in `t.map f`, `t.filter f`, `t.all f`, …);
 * a row counts for the column `i` where it stands in `r[i]?` with a written position. **Every
-  other use of a row or of a table** — it is compared, counted, passed to a function that cannot
-  be unfolded — counts for all columns of the table;
+  other use of a row or of a table** — it is compared, found (`find?`), taken (`head?`), reordered,
+  passed to a function that cannot be unfolded — counts for all columns of the table. The forms
+  that count for less are the list in `application`, and nothing else is;
 * definitions of the project that get the database, a table or a row are unfolded.
 
 If the database is used in any other way, nothing is determined. Whether a premise *means* a key,
@@ -119,7 +120,7 @@ partial def visit (e : Expr) (depth : Nat := 0) : P Unit := do
         if let some o ← guardOf g x then mark x o
       visit t depth
       visit b depth
-  | .lam n t b _ => withLocalDeclD n t fun x => visit (b.instantiate1 x) depth
+  | .lam n t b _ => visit t depth; withLocalDeclD n t fun x => visit (b.instantiate1 x) depth
   | .letE _ _ v b _ => visit (b.instantiate1 v) depth
   | .proj _ _ b => visit b depth
   | .app .. => application e depth
@@ -129,6 +130,7 @@ partial def application (e : Expr) (depth : Nat) : P Unit := do
   let as := e.getAppArgs
   if e.isAppOfArity ``Exists 2 then
     if let .lam n t b _ := e.getArg! 1 then
+      visit t depth
       return ← withLocalDeclD n t fun x => do
         let b := b.instantiate1 x
         for g in conjuncts b do
@@ -169,8 +171,9 @@ partial def application (e : Expr) (depth : Nat) : P Unit := do
       reads t none false
       filters as[l]! depth
       onRows as[f]! t depth
-      -- the rows themselves are the result
-      if partOf e |>.isSome then reads t none true
+      -- the function gives the result in these; of any other operation the result can hold a row
+      let byFunction := [``List.map, ``List.filterMap, ``List.flatMap, ``List.any, ``List.all]
+      if !byFunction.any e.isAppOf then reads t none true
       return
   -- a case distinction on `db "name"`: the content it gives a branch is the table
   if let some c := e.getAppFn.constName? then

@@ -97,6 +97,7 @@ import Flowtract.Verify.Render
 import Flowtract.Verify.InputPremises
 import Flowtract.Verify.ReportJa
 import Flowtract.Verify.Saved
+import Flowtract.Verify.SavedColumns
 import Flowtract.Verify.Status
 import Flowtract.Verify.UpdateCounterexample
 import Flowtract.Verify.EndToEnd

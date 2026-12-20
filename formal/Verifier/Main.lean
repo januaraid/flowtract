@@ -1109,9 +1109,9 @@ def main (args : List String) : IO UInt32 := do
       | .error e => fail e
       | .ok (.usage m) => answer "usage" "message" (.str m)
       | .ok (.refused m) => answer "refused" "message" (.str m)
-      | .ok (.results t st) =>
+      | .ok (.results t st cs) =>
         put (Json.mkObj [("schema", .str Verifier.stepSchema), ("kind", .str "results"),
-          ("results", .str t), ("status", .str st)])
+          ("results", .str t), ("status", .str st), ("columns", .str cs)])
   | ["--identity"] =>
     put (Json.mkObj [("semanticsDigest", .str Verifier.Digest.toolSemantics),
       ("lean", .str Verifier.Kernel.compiledLean)])

@@ -503,6 +503,11 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
     if let Some(c) = &p.manifest.schemas {
         cmd.arg("--input-schemas").arg(c);
     }
+    // the names of the output columns come from saved results that are about the present SQL, and from nowhere else
+    let columns = saved_results.as_ref().map(|r| r.2.clone().into_bytes());
+    if columns.is_some() {
+        cmd.arg("--target-columns");
+    }
     cmd.arg("--lib").arg(&p.lib).arg("--src").arg(&p.src).arg("--out").arg("-");
     if let Some(b) = &baseline {
         cmd.arg("--baseline-lib").arg(&b.lib).arg("--baseline-src").arg(&b.src);
@@ -517,7 +522,7 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
     }
     // the generator exists and the inputs were read: not being able to start it is a
     // failure of the processing
-    let run = bounded::run_lean(cmd, Vec::new(), Some(&limits.bounds(started))).map_err(|e| Outcome::Failed(format!("the model generator {} {}", typed_generator.display(), e)))?;
+    let run = bounded::run_lean(cmd, columns.unwrap_or_default(), Some(&limits.bounds(started))).map_err(|e| Outcome::Failed(format!("the model generator {} {}", typed_generator.display(), e)))?;
     let (status, stdout, stderr) = match run {
         Ended::Exited { status, stdout, stderr, .. } => (status, stdout, stderr),
         Ended::Stopped(by) => return Err(limits.interrupted(by, NO_CATALOG)),

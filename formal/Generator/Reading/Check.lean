@@ -69,6 +69,8 @@ structure Reading where
   binders : Array Binder := #[]
   /-- The columns shown by name (`State.columnsShown`). -/
   columns : Array (Pos × String × Nat × String) := #[]
+  /-- The variables whose `reading_rows` gave a name that is shown. -/
+  namedUsed : Std.HashSet String := {}
   /-- The parts in Lean's notation, with the reason. -/
   unread : Array (Pos × String × String) := #[]
   extent : Extent := .none
@@ -115,17 +117,22 @@ def explicitAt (e : Expr) (p : Pos) (done : Std.HashSet Pos) : Option Pos := Id.
   return none
 
 /-- The smallest part of a line whose text is not read back to one structure, for the report
-of why a reading failed. `scope`: every name of the reading. -/
-partial def culprit (cat : Catalog) (scope : List Txt) (a : A) : Option A := do
+of why a reading failed. `scope`: every name of the reading. The state is the work done for this
+search; beyond `workLimit` it ends (`none`), however many parts are left. -/
+partial def culprit (cat : Catalog) (scope : List Txt) (a : A) : StateM Nat (Option A) := do
   match a with
-  | .tok .. => none
+  | .tok .. => return none
   | .node r _ _ ks =>
-    if let some c := ks.findSome? (culprit cat scope) then return c
+    for k in ks do
+      if let some c ← culprit cat scope k then return some c
+      if (← get) > Flowtract.Reading.workLimit then return none
     let text := a.tree.text
-    match (Flowtract.Reading.parse cat.index (text.length + 1) scope r.cat text {}).1 with
-    | ⟨.one _, _⟩ => none
-    | ⟨.none, _⟩ => some a
-    | ⟨.unsure, _⟩ => some a
+    let (found, tab) := Flowtract.Reading.parse cat.index (text.length + 1) scope r.cat text {}
+    modify (· + tab.work)
+    match found with
+    | ⟨.one _, _⟩ => return none
+    | ⟨.none, _⟩ => return some a
+    | ⟨.unsure, _⟩ => return some a
 
 partial def lineTrees (bs : Array ABlock) : Array A :=
   bs.flatMap fun | .mk _ h ks => #[h] ++ lineTrees ks
@@ -156,9 +163,16 @@ def roundTrip (cat : Catalog) (e : Expr) (blocks : Array ABlock) (st : State) : 
         let t := a.tree.text
         (Flowtract.Reading.parse cat.index (t.length + 1) scope .line t {}).2.work > Flowtract.Reading.workLimit
       if heavy then return (.tooLong, none, text)
-      match (lineTrees blocks).findSome? (culprit cat scope) with
+      let (at_, work) := (do
+        for a in lineTrees blocks do
+          if let some c ← culprit cat scope a then return some c
+          if (← get) > Flowtract.Reading.workLimit then return none
+        return none : StateM Nat (Option A)).run 0
+      match at_ with
       | some a => return (.unclear a, none, text)
-      | none => return (.failed "the text cannot be read back to one structure", none, text)
+      | none =>
+        if work > Flowtract.Reading.workLimit then return (.tooLong, none, text)
+        return (.failed "the text cannot be read back to one structure", none, text)
   if l != made then return (.failed "the text is read back to another structure", none, text)
   try
     let b ← proposition cat.vocabulary l
@@ -256,7 +270,7 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
       | .ok =>
         let unread := (st.leaves.toArray.map fun (p, s, w) => (p, s, w)).qsort fun a b => showPos a.1 < showPos b.1
         let whole := unread.any fun u => u.1.isEmpty
-        return { blocks, logic := l, text, binders := st.binders, columns := st.columnsShown, unread, reasons, level := cfg.level, attempts := n
+        return { blocks, logic := l, text, binders := st.binders, columns := st.columnsShown, namedUsed := st.namedUsed, unread, reasons, level := cfg.level, attempts := n
                  extent := if whole then .none else if unread.isEmpty then .full else .part }
       | .differs p =>
         reasons := reasons.push s!"differs at {showPos p}"

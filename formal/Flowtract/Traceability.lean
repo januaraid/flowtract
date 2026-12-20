@@ -42,6 +42,7 @@ import Flowtract.Verify.EndToEnd
 import Flowtract.Verify.ProductRun
 import Flowtract.Verify.PrintedReport
 import Flowtract.Verify.Saved
+import Flowtract.Verify.SavedColumns
 import Flowtract.Verify.Status
 import Flowtract.Schema.Nested
 import Flowtract.Verify.UpdateCounterexample
@@ -1040,7 +1041,8 @@ def requirements : List Entry := [
       limits := [.list [
         "正常実行の命題は、要件体系が明示した前提のすべて（共通の前提と、各命題の前提を重複なく並べたもの）のもとで述べ、その証明には、それらの前提が同時に成り立ちうることの証人が要る。そのため、互いに両立しない前提を別々の命題に付けた要件体系は、検証が成立しない（終了コード 1）。前提を両立するものに改めるか、要件体系を分ける必要がある。",
         "形式意味論は、WHERE の条件が落とす行の上でも、SELECT の式が失敗することを許す。公式の仕様が、落とされる行の上で式が評価されないことを保証していないので、安全側に倒している。そのため、SELECT の式に失敗しうる計算（+、ABS など）がある SQL の正常実行は、WHERE の条件でその行を除いていても、すべての行について値の範囲を限る入力の前提か、SAFE. の形の関数が無ければ証明できない。",
-        "前提が宣言するテーブルは、名前で照合する。宣言していないテーブルは、前提の中からは存在しないように見える。宣言を書き忘れた前提は、書いた人の意図と違う意味になりうる（人が確かめる）。"]] },
+        "前提が宣言するテーブルは、名前で照合する。宣言していないテーブルは、前提の中からは存在しないように見える。宣言を書き忘れた前提は、書いた人の意図と違う意味になりうる（人が確かめる）。",
+        "要件の命題は、最終テーブルの列を、位置と型で指す。SQL が列に付ける名前は、証明目標に入らない。同じ型の 2 つの列の別名を入れ替えた SQL でも、同じ証明で検証が成立する。出力の列の名前と順序は、検証の報告に並ぶので、人が確かめる。"]] },
     guarantees := [
       { title := "証明済みと判定されたなら、生成された証明目標が成り立ち、明示された前提は同時に成り立ちうる",
         description := {
@@ -2729,8 +2731,18 @@ def requirements : List Entry := [
             wants := "列の名前で読み、それが命題の述べている列そのものであると信頼する" }
           summary := "示す名前は、行のその位置の値が属する、宣言された列の名前である。同じテーブルの宣言が食い違うとき、同じ名前の列が 2 つあるとき、命題からテーブルが 1 つに決まらないときは、位置のまま示す。"
           trust := "行がどのテーブルのものかを、組み立て直した命題から決めること（formal/Generator/Reading/Columns.lean）。"
-          limits := "最終テーブルの列の名前は、生成した証明目標のモジュールから取る。そのモジュールが古ければ、古い SQL の列の名前になる。" },
+        },
         statements := [``Flowtract.Reading.posOf_nameAt, ``Flowtract.Reading.nameAt_inj, ``Flowtract.Reading.nameAt_declared, ``Flowtract.Reading.columnsFor_agree] },
+      { title := "最終テーブルの列を名前で示すのは、保存した検証結果が、現在の SQL から導いた名前を記録しているときだけである", description := {
+          scene := some {
+            who := "最終テーブルの要件をレビューするデータ開発者"
+            situation := "SQL の列の別名を入れ替えたあとで、証明済みの要件を列の名前で読んでいる"
+            wants := "前の SQL の名前で読んで、別の列について確かめたと思い込まないようにする" }
+          summary := "名前を決めるもの（SQL、スキーマ、フレームワークの設定、変換の規則、解析器）が、検証したときと 1 つでも違うか、比べられなければ、列を位置で示し、その理由を要件のページに書く。"
+          scope := "最終テーブルの列に限る。入力テーブルの列の名前は、プロジェクトのスキーマの宣言から取る。"
+          trust := "検証したときと現在の識別を、カタログを生成するプログラムが正しく計算して渡すこと。SHA-256 が衝突しないこと。"
+          limits := "要件の命題が出力の列を指すのは、位置と型によってであり、名前によってではない。同じ型の 2 つの列の別名を入れ替えた SQL でも、検証は成立しうる。示す名前が意図した列かは、人が読んで確かめる。" },
+        statements := [``Flowtract.Verify.Saved.targetNames_present, ``Flowtract.Verify.Saved.targetNames_same_sql, ``Flowtract.Verify.Saved.targetNames_of_corresponds] },
       { title := "技術的な定義として扱うのは、要件の文の対象テーブル名と列の型だけで、どちらも証明する内容に含まれない", description := {
           scene := some {
             who := "業務の要件を確かめる担当者"

@@ -279,7 +279,7 @@ def targetJ (v : Vocabulary) (n : Name) : MetaM (Option String) := do
   let c : Expr := .const n []
   let some t ← textOf (← whnf (mkApp (.const ``Flowtract.ReqDef.target []) c)) | return none
   let some ts ← typesOf (mkApp (.const ``Flowtract.ReqDef.columns []) c) | return none
-  let names := if (← targetTable v c).isSome then (Flowtract.Reading.columnsFor? v.schemas t).getD [] else []
+  let names := if (← targetTable v c).isSome then (Flowtract.Reading.columnsFor? v.tables t).getD [] else []
   let type (c : Name) : String :=
     if c == ``Flowtract.Sql.SqlType.int64 then "INT64" else if c == ``Flowtract.Sql.SqlType.bool then "BOOL" else c.toString
   return some (jobj [("table", jq t), ("columns", jarr (ts.toList.zipIdx.map fun (c, i) =>
@@ -455,8 +455,8 @@ structure All where
 with the counts (full, part, none) of theorems and of definitions. A failure here is the
 absence of readings, never a failure of the catalog. `shown`: the constants the catalog is made
 from (requirements, purposes, targets, description of the project), which are not read. -/
-def all (basics : Array Entry) (env : Environment) (names : List (String × Name)) (shown : List Name := []) : IO All := do
-  let cat ← match ← catalogOf basics env (names.map (·.2)) with
+def all (basics : Array Entry) (env : Environment) (names : List (String × Name)) (shown : List Name := []) (targets : List Flowtract.Schema.Table := []) : IO All := do
+  let cat ← match ← catalogOf basics env (names.map (·.2)) targets with
     | .ok c => pure c
     | .error e => return { counts := e }
   let cx : Context :=
@@ -470,6 +470,7 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
   let mut facts : Std.HashMap String Flowtract.Reading.Quality.ReadingFacts := {}
   let mut counts := Array.replicate 9 0
   let mut used : Std.HashSet Name := {}
+  let mut unusedRows : List (String × String × Bool) := []
   for (s, n) in names do
     -- the constants the catalog itself shows (the requirements, the purposes) are no definitions a
     -- reader looks up: their content is the catalog, and they are counted apart
@@ -478,6 +479,14 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
       counts := counts.modify 8 (· + 1)
       continue
     let some r ← readDeclaration cat env n | continue
+    if let some why := (env.find? n).bind tooDeep? then
+      out := out.insert s (jobj [("extent", jq "none"), ("of", jq "definition"), ("why", jq why), ("lean", "null")])
+      facts := facts.insert s { extent := "none", why }
+      counts := counts.modify (match env.find? n with | some (.thmInfo _) => 2 | _ => 5) (· + 1)
+      continue
+    for (x, t) in (cat.vocabulary.rowNames[n]?).getD [] do
+      if !r.namedUsed.contains x then
+        unusedRows := unusedRows ++ [((privateToUserName n).toString, s!"reading_rows names the table {t} for {x}, and no column is shown by it: there is no such row variable, no written position of it, or the proposition itself says of which table the row is", true)]
     let j ← try runCore env 0 (inNamespace n do
         match env.find? n with
         | some (.thmInfo t) => return some (← readingJ cx "statement" (withoutDefaults t.type) (withoutDefaults t.type) 0 r)
@@ -510,7 +519,7 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
            counts := s!"theorems {c 0} full, {c 1} part, {c 2} none; definitions {c 3} full, {c 4} part, {c 5} none, {c 8} not read (shown by the catalog itself); without a name of Lean that has no words: theorems {c 6}, definitions {c 7}"
            namesGiven := cat.vocabulary.names.fold (fun m k ps => m.insert ((userName k).toString) (ps.map (·.1))) {}
            kept := (cat.vocabulary.kept.toList.map fun (k, r) => ((userName k).toString, r)).mergeSort (·.1 ≤ ·.1)
-           problems := cat.vocabulary.problems.toList.map fun p => (p.declaration, p.message, p.used) }
+           problems := cat.vocabulary.problems.toList.map (fun p => (p.declaration, p.message, p.used)) ++ unusedRows }
 where
   inNamespace {α : Type} (n : Name) (act : MetaM α) : MetaM α :=
     withTheReader Core.Context (fun c => { c with currNamespace := n.getPrefix, openDecls := [] }) act
