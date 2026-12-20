@@ -318,9 +318,12 @@ def substanceJ : Substance → String
   | .conditionRemoved => q "conditionRemoved" | .unformalized => q "unformalized"
   | .propositions => q "propositions" | .premises => q "premises" | .unread => q "unread"
   | .conditionAdded => q "conditionAdded" | .formalized => q "formalized" | .supporting => q "supporting"
+  | .outputColumns => q "outputColumns" | .inputSchemas => q "inputSchemas"
+  | .outputColumnsUnread => q "outputColumnsUnread" | .inputSchemasUnread => q "inputSchemasUnread"
 
 def reviewGroupJ : ReviewGroup → String
   | .guarantee => q "guarantee" | .unconfirmed => q "unconfirmed" | .affected => q "affected" | .text => q "text"
+  | .target => q "target"
 
 def partChangeJ : PartChange → String
   | .about => q "about" | .premises => q "premises" | .statements => q "statements"
@@ -368,7 +371,7 @@ def goalsJ (d : PurposeDelta) : String :=
   obj [("added", arr (d.added.map goalJ)), ("removed", arr (d.removed.map goalJ)),
     ("changed", arr (d.changed.map fun (o, n, ks) =>
       let c := change o.requirements n.requirements
-      obj [("old", goalJ o), ("new", goalJ n), ("kinds", arr (ks.map purposeChangeJ)),
+      obj [("old", goalJ o), ("new", goalJ n), ("kinds", arr (ks.map purposeChangeJ)), ("text", bool (ks.all (·.ofText))),
         ("requirementsRemoved", arr (c.removed.map refJ)),
         ("requirementsAdded", arr (c.added.map refJ))]))]
 
@@ -566,8 +569,7 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
       let a := change o.premises n.premises
       obj [("old", item o), ("new", item n), ("kinds", arr ((kindsOf o n ks).map itemChangeJ)),
         ("roles", rolesJ "" o.description "" n.description),
-        -- what matters for the guarantee, and which kinds concern only what is written for people
-        ("substance", arr ((substance o n).map substanceJ)),
+        -- which kinds concern only what is written for people
         ("textKinds", arr (((kindsOf o n ks).filter (·.ofText)).map itemChangeJ)),
         ("statementsRemoved", strs (c.removed.eraseDups.map fun s => oldN[s]?.getD s)),
         ("statementsAdded", strs (c.added.eraseDups.map fun s => newN[s]?.getD s)),
@@ -580,9 +582,10 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
         ("conditions", conditionsJ oldN newN (conditionDelta o n)),
         ("conditionsRearranged", bool (conditionsRearranged o n))])),
     ("impacts", arr (d.impacts.map impactJ)),
-    -- every requirement of both sets with a difference, once, with the group it is looked at for
-    ("review", arr ((reviewList (projectOf old).general (projectOf x).general d).map fun e =>
-      obj [("key", keyJ e.new), ("group", reviewGroupJ e.group)])),
+    -- every requirement of both sets with a difference, once, with the group it is looked at for and what bears on its guarantee
+    ("review", arr ((reviewList (projectOf old) (projectOf x) old.schemas x.schemas d).map fun e =>
+      obj [("key", keyJ e.new), ("group", reviewGroupJ e.group), ("substance", arr (e.changes.map substanceJ))])),
+    ("premiseTables", strs ((disp.schemas.map (·.premiseTables)).getD [])),
     ("premiseDeclarations", strs ((dc.changed ++ dc.added ++ dc.removed).filter premiseNames.contains)),
     ("schemas", opt (schemasJ cmp.tables) disp.schemas),
     ("goals", goalsJ (goalDelta old.goals x.goals)),
