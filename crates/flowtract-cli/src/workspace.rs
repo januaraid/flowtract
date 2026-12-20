@@ -35,8 +35,8 @@
 //!    that is not there could not be fetched); the search path does not have the library directory of the
 //!    copy — failure (5);
 //! 3. `build` — `lake build +<module> ...` in the copy of the project. How the run ends when the build has
-//!    ended is the rule `Flowtract.Cli.buildOutcome` of the formal specification, applied here (nothing proves
-//!    that this code applies it): a limit that was identified — this program stopped the build, or the build
+//!    ended is the rule `Flowtract.Cli.buildOutcome` of the formal specification, which gives this code the exit
+//!    codes before anything is built (`translate::BuildCodes`); which case it is is found here: a limit that was identified — this program stopped the build, or the build
 //!    failed and the system says that a program of it had reached the memory limit — is an interruption (5);
 //!    otherwise the status 1 to 255 is unusable input (3, `projectDoesNotBuild`), with what the build printed,
 //!    and `lake` without a status of its own is a failure (5). Which limits can be identified differs by
@@ -466,11 +466,9 @@ impl Workspace {
         }
         let said = self.named(format!("{}\n{}", stdout.trim(), stderr.trim()).trim());
         let command = format!("lake {}, in the copy of the sources in {}", build.join(" "), self.run_name);
-        match status {
-            // lake says that the build failed: what it was given does not build
-            Some(1..=255) => Err(Refusal::Input(
-                "projectDoesNotBuild",
-                format!(
+        // lake ended by itself with a status that says that the build failed, or it did not (killed, crashed)
+        let (code, message) = if matches!(status, Some(1..=255)) {
+            (run.build.failed, format!(
                     "the Lean project {} does not build ({}: {}; exit {}): {}.{}{} What the build printed:\n{}",
                     shown(&self.typed),
                     phase,
@@ -480,11 +478,9 @@ impl Workspace {
                     if speaks_of_memory(&said) { MEMORY_GUESS } else { "" },
                     hint,
                     said
-                )
-                .into(),
-            )),
-            // lake did not end by itself with a status of its own (killed, crashed)
-            _ => Err(failed(format!(
+                ))
+        } else {
+            (run.build.no_status, format!(
                 "the Lean build tool lake ended abnormally while it built the Lean project {} ({}: {}; status {}): {}. What it printed:\n{}",
                 shown(&self.typed),
                 phase,
@@ -493,7 +489,7 @@ impl Workspace {
                 self.nothing,
                 said
             ))
-            .into()),
-        }
+        };
+        Err(if code == 3 { Refusal::Input("projectDoesNotBuild", message.into()) } else { failed(message).into() })
     }
 }

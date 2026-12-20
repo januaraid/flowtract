@@ -253,9 +253,11 @@ pub(crate) fn as_typed(said: &str, places: &[(&Path, &Path)]) -> String {
     let mut said = said.to_string();
     for (resolved, typed) in places {
         let (resolved, typed) = (resolved.display().to_string(), shown(typed));
-        said = said.replace(&resolved, &typed);
-        if let Some(plain) = resolved.strip_prefix(r"\\?\") {
-            said = said.replace(plain, &typed);
+        let plain = resolved.strip_prefix(r"\\?\").unwrap_or(&resolved);
+        // (inside a JSON document a backslash is written twice)
+        let twice = |p: &str| p.replace('\\', r"\\");
+        for (from, to) in [(resolved.as_str(), typed.clone()), (plain, typed.clone()), (twice(&resolved).as_str(), twice(&typed)), (twice(plain).as_str(), twice(&typed))] {
+            said = said.replace(from, &to);
         }
     }
     said
@@ -289,12 +291,35 @@ fn record_of(names: &str) -> String {
 
 /// The names in the record of a catalog; `None`: it is not as Flowtract wrote it, or has a name that is no path of
 /// plain names. This is `Flowtract.Effects.recordedFiles` written a second time, because the catalog operations
-/// start no Lean program that could run it before the output directory is looked at.
+/// start no Lean program that could run it before the output directory is looked at; scripts/check_translate.py
+/// gives both the same texts (`flowtract-dev catalog-record`).
 fn catalog_record(record: &str) -> Option<Vec<String>> {
     let (line, names) = record.split_once('\n')?;
     (line.strip_prefix(RECORD_MARK)? == flowtract_core::read::sha256_hex(names.as_bytes())).then_some(())?;
     let names: Vec<String> = names.split('\n').filter(|n| !n.is_empty()).map(str::to_string).collect();
     names.iter().all(|n| n.split('/').all(translate::plain_name)).then_some(names)
+}
+
+/// For developers (`flowtract-dev catalog-record`): what `catalog_record` reads from each text of the JSON array
+/// on the standard input.
+pub fn catalog_records() -> Outcome {
+    use std::io::Read;
+    let mut text = String::new();
+    let read = std::io::stdin().read_to_string(&mut text).map_err(|e| e.to_string()).and_then(|_| value::parse(&text));
+    let records = match read {
+        Ok(value::Value::Arr(records)) => records,
+        _ => return Outcome::Usage("catalog-record reads a JSON array of texts from the standard input".into()),
+    };
+    let names = |r: &value::Value| r.str().and_then(catalog_record).map_or(value::Value::Null, |ns| value::Value::Arr(ns.iter().map(|n| value::Value::s(n)).collect()));
+    Outcome::Delivered(value::Value::Arr(records.iter().map(names).collect()).text())
+}
+
+/// Whether the file `rel` of the output directory `dir` (resolved) lies there without a link on the way, as far as
+/// the directories exist.
+fn stays(dir: &Path, rel: &str) -> bool {
+    let parent = dir.join(rel);
+    let mut above = parent.ancestors().skip(1).take_while(|a| *a != dir);
+    above.all(|a| a.canonicalize().map_or(fs::symlink_metadata(a).is_err(), |real| real == a))
 }
 
 /// The output directory, checked and — if it did not exist — created: new, empty, or a catalog written
@@ -323,7 +348,7 @@ fn prepare_out(out: &Path, overwrite: bool, inputs: &[Place]) -> Result<Out, Out
             at.push(n);
         }
         for i in inputs {
-            if at.starts_with(i.dir) {
+            if output::inside(&at, i.dir) {
                 return Err(Outcome::Input(format!(
                     "output directory {} is inside an input directory {}: inputs are never written",
                     out.display(),
@@ -335,7 +360,7 @@ fn prepare_out(out: &Path, overwrite: bool, inputs: &[Place]) -> Result<Out, Out
     if out.exists() {
         let canon = input(out.canonicalize(), "output directory", out)?;
         for i in inputs {
-            if i.dir.starts_with(&canon) {
+            if output::inside(i.dir, &canon) {
                 return Err(Outcome::Input(format!(
                     "output directory {} is or contains an input directory {}",
                     out.display(),
@@ -370,6 +395,14 @@ fn prepare_out(out: &Path, overwrite: bool, inputs: &[Place]) -> Result<Out, Out
                     out.display()
                 )));
             };
+            // every place is really inside the output directory: no link of the earlier catalog is followed
+            if let Some(name) = names.iter().find(|n| !stays(&canon, n)) {
+                return Err(Outcome::Input(format!(
+                    "the earlier catalog in the output directory {} has a link on the way to its file {}: what the link leads to is not a file of this catalog, so nothing was removed or written. What to do: name an empty or new directory, or remove the link",
+                    out.display(),
+                    name
+                )));
+            }
             earlier.extend(names.iter().map(PathBuf::from));
             earlier.push(PathBuf::from(MARKER));
         }
@@ -499,6 +532,12 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
         .filter_map(|(_, v)| Path::new(v).canonicalize().ok().map(|d| (PathBuf::from(v), d)))
         .collect();
     inputs.extend(named.iter().map(|(typed, dir)| Place { typed, dir }));
+    // the places the projects name, where they really are: a link can lead them out of the project
+    let mut led: Vec<(&Path, PathBuf)> = Vec::new();
+    for q in std::iter::once(&p).chain(&baseline) {
+        led.extend([q.lib.clone(), q.src.clone()].into_iter().chain(package_libs(&q.dir)).filter_map(|d| Some((q.typed.as_path(), d.canonicalize().ok()?))));
+    }
+    inputs.extend(led.iter().map(|(typed, dir)| Place { typed, dir }));
     let out = prepare_out(args.out.as_deref().unwrap(), args.overwrite, &inputs)?;
 
     // the display model, computed by the Lean definitions
@@ -666,6 +705,9 @@ fn write_all(out: &Out, files: &[(String, String)], gate: &Gate) -> Result<usize
             let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
                 return Err(Outcome::Failed(format!("output file {}: not a file name", typed.display())));
             };
+            if !stays(&out.dir, rel) {
+                return Err(Outcome::Input(format!("output file {}: a link is on the way to it in the output directory; nothing was removed or written", typed.display())));
+            }
             if !dir.is_dir() {
                 failed(fs::create_dir_all(dir), "output directory", typed.parent().unwrap_or(&typed))?;
                 made.push(dir.to_path_buf());
@@ -774,6 +816,8 @@ fn docs_site_inner(args: &SiteArgs) -> Result<Outcome, Outcome> {
         return Err(Outcome::Input(format!("no catalog data in {}: a subdirectory per project is expected", typed_root.display())));
     }
     let mut projects = Vec::new();
+    // where everything that is read really is: the directory of a project, or one inside it, can be a link
+    let mut places: Vec<PathBuf> = vec![root.clone()];
     for (d, typed) in &dirs {
         // exactly the files the earlier `docs` run recorded
         let marker = d.join(MARKER);
@@ -786,11 +830,15 @@ fn docs_site_inner(args: &SiteArgs) -> Result<Outcome, Outcome> {
         };
         for rel in names {
             let text = input(fs::read_to_string(d.join(&rel)), "catalog data", &typed.join(&rel))?;
+            let real = input(d.join(&rel).canonicalize(), "catalog data", &typed.join(&rel))?;
+            if let Some(dir) = real.parent().filter(|dir| !places.iter().any(|p| p == dir)) {
+                places.push(dir.to_path_buf());
+            }
             files.push((rel, text));
         }
         projects.push(site::Project { files });
     }
-    let out = prepare_out(args.out.as_deref().unwrap(), args.overwrite, &[Place { typed: typed_root, dir: &root }])?;
+    let out = prepare_out(args.out.as_deref().unwrap(), args.overwrite, &places.iter().map(|dir| Place { typed: typed_root, dir }).collect::<Vec<_>>())?;
     let worker = std::thread::Builder::new().stack_size(1 << 28).spawn(move || site::assemble(&projects));
     let s = match worker.map(|h| h.join()) {
         Ok(Ok(Ok(v))) => v,
@@ -834,6 +882,15 @@ pub fn finish(o: Outcome) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The resolved path is named as typed, also where it stands in a JSON document.
+    #[test]
+    fn a_resolved_path_is_named_as_typed() {
+        let (resolved, typed) = (Path::new(r"\\?\C:\a b\p"), Path::new(r"..\p"));
+        for (said, named) in [(r"C:\a b\p\x", r"..\p\x"), (r"\\?\C:\a b\p\x", r"..\p\x"), (r#"{"m":"C:\\a b\\p\\x"}"#, r#"{"m":"..\\p\\x"}"#), (r"D:\x", r"D:\x")] {
+            assert_eq!(as_typed(said, &[(resolved, typed)]), named);
+        }
+    }
 
     /// A record is read back as written, and nothing of a record a person changed is taken.
     #[test]

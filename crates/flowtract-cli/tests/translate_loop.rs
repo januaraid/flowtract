@@ -48,7 +48,7 @@ fn need(left: usize, requests: &[(&str, &str, &str)]) -> String {
 /// The answer `proceed` with the limits of the run and the ends of a stopped run.
 fn proceed(seconds: u64, megabytes: u64) -> String {
     format!(
-        "{{\"schema\":\"flowtract-translate-step/1\",\"kind\":\"proceed\",\"limits\":{{\"timeSeconds\":{},\"memoryMegabytes\":{}}},\"interrupted\":{{\"time\":{{\"exit\":5,\"stdout\":\"\",\"stderr\":\"stopped by the time limit\\n\"}},\"memory\":{{\"exit\":5,\"stdout\":\"\",\"stderr\":\"stopped by the memory limit\\n\"}},\"buildMemory\":{{\"exit\":5,\"stdout\":\"\",\"stderr\":\"a build reached the memory limit\\n\"}}}}}}\n",
+        "{{\"schema\":\"flowtract-translate-step/1\",\"kind\":\"proceed\",\"limits\":{{\"timeSeconds\":{},\"memoryMegabytes\":{}}},\"interrupted\":{{\"time\":{{\"exit\":5,\"stdout\":\"\",\"stderr\":\"stopped by the time limit\\n\"}},\"memory\":{{\"exit\":5,\"stdout\":\"\",\"stderr\":\"stopped by the memory limit\\n\"}},\"buildMemory\":{{\"exit\":5,\"stdout\":\"\",\"stderr\":\"a build reached the memory limit\\n\"}}}},\"build\":{{\"failed\":3,\"noStatus\":5}}}}\n",
         seconds, megabytes
     )
 }

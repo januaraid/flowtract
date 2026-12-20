@@ -23,12 +23,12 @@ Proved about the permission:
   nothing is written outside the build area `.flowtract` of a building operation (`no_write_without_out`,
   `save_only_verify`, `area_confined`). Outside the build area an existing file is replaced only with the
   explicit option `overwrite` or, for a generated file nobody changed, by generating it again
-  (`no_overwrite_unless_explicit`). Nothing is written into a
-  directory the operation reads (`inputs_not_written`): no file of the specification, of
-  the project, of the baseline or of given results is created or replaced by Flowtract,
-  so a generated or checked requirement never replaces the current one implicitly —
-  taking it over is an act of the people who own it. Operations that only answer create
-  and replace no file at all (`answer_operations_write_nothing`: `describe` and `check`).
+  (`no_overwrite_unless_explicit`). Nothing is written directly into a directory the
+  invocation names for reading (`inputs_not_written`); the files of a run in a directory below
+  are protected one by one (see "Input files"). So a generated or checked requirement never
+  replaces the current one implicitly — taking it over is an act of the people who own it.
+  Operations that only answer create and replace no file at all
+  (`answer_operations_write_nothing`: `describe`, `check` and `read`).
   These statements are about the files of the user. The one place inside the project that
   `verify`, `check`, `instruct` and `translate` write without an output directory is the
   build area of Flowtract (see "The build area" below), which has effects of its own.
@@ -52,11 +52,14 @@ Proved about the permission:
   protects the files there is a decision per file, not the comparison of directory names:
   a file that the run reads as a source of the project — for `verify`, `check`, `instruct`
   and `translate` every file the copy of the sources takes (see "The build area") — is
-  replaced only if it begins as a file Flowtract generated (`marked`); no option lifts
-  this, also not `overwrite` (`writeEffect`, its argument `input`; `writeEffect_input`).
-  So when a run has written its files, every input file that does not carry the marker of
-  a generated file has the content it had (`outputs_keep_inputs`), and so has every file
-  that is none of the outputs. Which file on the disk is an input is found by the shell
+  replaced only if it is a generated file as Flowtract wrote it (`unchanged`); no option
+  lifts this, also not `overwrite` (`writeEffect`, its argument `input`;
+  `writeEffect_input`). So when a run has written its files, every input file that is not an
+  unchanged generated file has the content it had (`outputs_keep_inputs`), and so has every file
+  that is none of the outputs. The catalog operations (`docs`, `docs-site`) have no such
+  exception: they remove and write no file they read at all, and no file that is there
+  and is not in the record of the earlier catalog (`replaceCatalog`,
+  `catalog_keeps_inputs`). Which file on the disk is an input is found by the shell
   (see "External trust boundary").
 * **Generated files.** Every file that `instruct`, `verify` and `translate` write is one
   that Flowtract generates: the Lean module of the goals, the work package, the instruction
@@ -125,7 +128,8 @@ junctions, short names, letter case, nesting) — depends on the
 operating system. This is not proved here: the shell resolves the output directory and
 the file in it and compares which entries of the file system they and the directories
 that are read really are (`output` in the shell). What it looks at is the state before the
-files are put in place; a directory on the way that is exchanged between that look and the
+files are put in place; immediately before a file is replaced it is read again and compared. A
+directory on the way that is exchanged, or a file that is changed, between that look and the
 writing is not seen. Neither is the enforcement of the resource
 limits: there is no model of the operating system, of running time or of memory here, so
 that a run is in fact stopped when a limit is exceeded, that the stop is safe, and that a
@@ -1188,13 +1192,14 @@ theorem generated_unchanged_of_hash (hash : String → String) (m : Marking) (hm
   generated_unchanged hash m hm body (marking_line_no_break m hm (hash body) h)
 
 /-- **The files of an earlier catalog**, read from the record that the run which wrote it
-left in the output directory: one name per line after the marker line. `none`: the record
-is not, as it stands, one that Flowtract wrote (`unchanged`), or it has a name that is no
+left in the output directory: one name per line after the marker line (`textMarking`). `none`:
+the record is not, as it stands, one that Flowtract wrote, or it has a name that is no
 safe path — then nothing is removed and nothing is written.
 
 The product reads the record with code of the shell (`catalog_record` in `lib.rs`), because
 the catalog operations start no Lean program before that: a second implementation of this
-definition, checked by a test.
+definition. scripts/check_translate.py gives both the same records and compares the answers
+(`flowtract-translate --catalog-record`).
 
 意味: 以前の実行が出力先に残した記録から読んだ、そのカタログのファイルの名前の一覧。印の行のあとに、
 1 行に 1 つ書いてある。記録が、Flowtract が書いたままのものでないとき、または素直な相対パスでない名前が
@@ -1202,9 +1207,11 @@ definition, checked by a test.
 def recordedFiles (hash : String → String) (record : String) : Option (List String) :=
   match firstLine record.toList with
   | none => none
-  | some (_, rest) =>
+  | some (line, rest) =>
     let names := ((String.ofList rest).splitOn "\n").filter (· ≠ "")
-    if unchanged hash record && names.all safePath then some names else none
+    if line == (textMarking.line (hash (String.ofList rest))).toList && names.all safePath then
+      some names
+    else none
 
 /-- 題名: 削除の対象になるのは、Flowtract が書いたままの記録に挙がった、通常の名前だけからなる相対パスのファイルだけである
 
@@ -1215,10 +1222,10 @@ of a generated file, and every name is a safe path below the output directory.
 * `hash` — ハッシュ関数。例: SHA-256 の 16 進表記
 * `record` — 出力先にある記録の内容
 * `names` — そこから読んだファイルの名前。例: `catalog.json`、`decl/3.json`
-* `m`、`body` — 生成したファイルの種類と、その本体 -/
+* `body` — 記録の、印の行を除いた残り -/
 theorem recordedFiles_generated (hash : String → String) (record : String)
     (names : List String) (h : recordedFiles hash record = some names) :
-    (∃ m ∈ markings, ∃ body, record = generatedAs m hash body ∧
+    (∃ body, record = generatedAs textMarking hash body ∧
         names = (body.splitOn "\n").filter (· ≠ "")) ∧
       ∀ n ∈ names, safePath n = true := by
   unfold recordedFiles at h
@@ -1232,47 +1239,22 @@ theorem recordedFiles_generated (hash : String → String) (record : String)
       cases h
       simp only [Bool.and_eq_true] at hc
       refine ⟨?_, fun n hn => List.all_eq_true.1 hc.2 n hn⟩
-      have hu := hc.1
-      unfold unchanged at hu
-      simp only [hf] at hu
-      obtain ⟨m, hm, he⟩ := List.any_eq_true.1 hu
-      refine ⟨m, hm, String.ofList rest, ?_, rfl⟩
-      simp only [beq_iff_eq] at he
+      refine ⟨String.ofList rest, ?_, rfl⟩
       apply String.toList_inj.1
-      simp [generatedAs, firstLine_eq hf, he]
+      simp only [beq_iff_eq] at hc
+      simp [generatedAs, firstLine_eq hf, hc.1]
     · cases h
-
-/-- **Does the text begin as a generated file?** It starts with the fixed beginning of the
-marker line of one of the kinds — whether or not a person changed the rest afterwards
-(`unchanged` asks that too). A file that does not was not written by Flowtract.
-
-意味: ファイルの内容が、生成したファイルとして始まっているかの判定。どれかの種類の印の行の、決まった
-始まりで始まるとき真。人があとから書き換えたかどうかは問わない（それを問うのは `unchanged`）。
-
-例: 生成した `Goals.lean` に人が 1 行足しても真。人が初めから書いた `Requirements.lean` は偽。 -/
-def marked (content : String) : Bool :=
-  markings.any fun m => m.before.toList.isPrefixOf content.toList
-
-/-- 題名: 変更されていない生成ファイルと判定される内容は、生成ファイルの印で始まる
-
-An unchanged generated file begins as a generated file. -/
-theorem unchanged_marked (hash : String → String) (content : String)
-    (h : unchanged hash content = true) : marked content = true := by
-  obtain ⟨m, hm, body, rfl⟩ := unchanged_generated hash content h
-  refine List.any_eq_true.2 ⟨m, hm, ?_⟩
-  simp [generatedAs, Marking.line]
 
 /-- **How an output file is written.** No file there: it is created. A file there and
 the explicit option `overwrite`: it is replaced — unless the run reads that file as an
-input (`input`) and it does not begin as a generated file (`marked`). A file there that is
-a generated file
+input (`input`). A file there that is a generated file
 nobody changed (`unchanged`), written by an operation that generates its files anew at
 every run (`regen`: `regenerates` of the operation): it is replaced as a generated file.
 Any other file is left as it is and nothing is written (`none`).
 
 意味: 出力ファイルの書き方の決定。その場所にファイルが無ければ作る。ファイルがあって、明示の
-オプション `overwrite` があれば置き換える。ただし、この実行が入力として読むファイル（`input`）で、
-生成ファイルの印で始まらないものは、オプションがあっても置き換えない。ファイルがあって、生成された
+オプション `overwrite` があれば置き換える。ただし、この実行が入力として読むファイル（`input`）は、
+オプションがあっても、それだけでは置き換えない。ファイルがあって、生成された
 まま変更されておらず、操作が
 実行のたびに生成し直すもの（`regen`。操作の `regenerates`）であれば、生成したファイルとして置き換える。
 それ以外の既存のファイルには触れず、何も書かない（「なし」）。
@@ -1284,7 +1266,7 @@ def writeEffect (hash : String → String) (regen overwrite input : Bool)
   match existing with
   | none => some (.createFile dir name)
   | some content =>
-    if overwrite && (!input || marked content) then some (.replaceFile dir name)
+    if overwrite && !input then some (.replaceFile dir name)
     else if regen && unchanged hash content then some (.replaceGenerated dir name)
     else none
 
@@ -1313,10 +1295,10 @@ theorem writeEffect_keeps_changes (hash : String → String) (regen input : Bool
   | true => exact unchanged_generated hash content hu
   | false => simp [writeEffect, hu] at h
 
-/-- 題名: 実行が入力として読む既存のファイルに書くと決まるのは、その内容が生成ファイルの印で始まるときだけである（どのオプションでも）
+/-- 題名: 実行が入力として読む既存のファイルに書くと決まるのは、その内容が生成の書く内容であるときだけである（どのオプションでも）
 
-**A file the run reads as an input is written over only if it begins as a generated
-file**, whatever the options are: the explicit option `overwrite` does not lift this.
+**A file the run reads as an input is written over only if it is a text that generation
+writes**, whatever the options are: the explicit option `overwrite` does not lift this.
 
 変数:
 * `hash` — ハッシュ関数。例: SHA-256 の 16 進表記
@@ -1328,13 +1310,10 @@ file**, whatever the options are: the explicit option `overwrite` does not lift 
 theorem writeEffect_input (hash : String → String) (regen overwrite : Bool)
     (content dir name : String) (e : Effect)
     (h : writeEffect hash regen overwrite true (some content) dir name = some e) :
-    marked content = true := by
-  cases hm : marked content with
-  | true => rfl
-  | false =>
-    cases hu : unchanged hash content with
-    | true => rw [unchanged_marked hash content hu] at hm; cases hm
-    | false => simp [writeEffect, hm, hu] at h
+    unchanged hash content = true ∧ ∃ m ∈ markings, ∃ body, content = generatedAs m hash body := by
+  cases hu : unchanged hash content with
+  | true => exact ⟨rfl, unchanged_generated hash content hu⟩
+  | false => simp [writeEffect, hu] at h
 
 /-- 題名: 書いてよい場所に、呼び出しに従って決めた書き込みは、許された働きかけである
 
@@ -1426,16 +1405,16 @@ theorem foldl_put_other (outs : List Output) (files : Files) (p : String × Stri
     rw [List.foldl_cons, ih _ h.2]
     simp [Files.put, h.1]
 
-/-- 題名: 出力を書き終えたあとも、実行が入力として読むファイルのうち生成ファイルの印で始まらないものと、出力の場所でないファイルは、どれも元の内容のままである
+/-- 題名: 出力を書き終えたあとも、実行が入力として読むファイルのうち生成したままのもの以外と、出力の場所でないファイルは、どれも元の内容のままである
 
 **When a run has written its outputs, its inputs are as they were**: a file that the run
-reads as an input and that does not begin as a generated file keeps its content, whatever
+reads as an input and that is not an unchanged generated file keeps its content, whatever
 the options of the invocation are, and so does every file that is at the place of no
 output. This is a statement about the decision and the files as the shell sees them; that
 the shell names every input file as one is an obligation of the implementation.
 
-**出力を書き終えたあとも、入力のファイルは元のままである。** 実行が入力として読むファイルで、生成
-ファイルの印で始まらないものは、どのオプションを付けても、元の内容のままである。出力の場所でない
+**出力を書き終えたあとも、入力のファイルは元のままである。** 実行が入力として読むファイルは、
+生成したまま変更されていないものを除き、どのオプションを付けても、元の内容のままである。出力の場所でない
 ファイルも、元のままである。
 
 変数:
@@ -1451,7 +1430,8 @@ the shell names every input file as one is an obligation of the implementation.
 theorem outputs_keep_inputs (hash : String → String) (regen overwrite : Bool)
     (input : String × String → Bool) (files after : Files) (outs : List Output)
     (h : writeOutputs hash regen overwrite input files outs = some after) :
-    (∀ p content, input p = true → files p = some content → marked content = false →
+    (∀ p content, input p = true → files p = some content →
+        unchanged hash content = false →
         after p = some content) ∧
       ∀ p, p ∉ outs.map Output.place → after p = files p := by
   unfold writeOutputs at h
@@ -1465,8 +1445,84 @@ theorem outputs_keep_inputs (hash : String → String) (regen overwrite : Bool)
     have := List.all_eq_true.1 hall o ho
     rw [hp, hc] at this
     obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 this
-    rw [writeEffect_input hash regen overwrite content o.dir o.name e he] at hm
+    rw [(writeEffect_input hash regen overwrite content o.dir o.name e he).1] at hm
     cases hm
+  · cases h
+
+/-- 意味: ファイルの内容 `files` から、場所 `p` のファイルを除いたもの。 -/
+def Files.remove (files : Files) (p : String × String) : Files :=
+  fun q => if q = p then none else files q
+
+/-- **A run replaces a catalog** (`docs`, `docs-site`): the files the record of the earlier
+catalog names (`recorded`: their places) are removed and the files of the new one are put in
+place — unless one of all these places is a file the run reads, or a new file would take the
+place of a file that is there and is not recorded; then nothing is removed or written
+(`none`). Places are where the files really are, links resolved.
+
+意味: `docs` と `docs-site` が、以前のカタログを新しいカタログに置き換えたあとの、ファイルの内容。
+以前のカタログの記録に挙がったファイル（`recorded`）を削除し、新しいファイルを置く。そのうちの
+1 つでも、この実行が読むファイルの場所であるとき、または、記録に無い既存のファイルの場所に書くことに
+なるときは、何も削除せず、何も書かない（「なし」）。場所は、リンクをたどった、実際の場所である。 -/
+def replaceCatalog (input : String × String → Bool) (files : Files)
+    (recorded : List (String × String)) (outs : List Output) : Option Files :=
+  if (recorded.all fun p => !input p) &&
+      outs.all fun o => !input o.place && ((files o.place).isNone || recorded.contains o.place)
+  then some (outs.foldl Files.put (recorded.foldl Files.remove files))
+  else none
+
+/-- Removing files changes no other place. -/
+theorem foldl_remove_other (ps : List (String × String)) (files : Files) (p : String × String)
+    (h : p ∉ ps) : ps.foldl Files.remove files p = files p := by
+  induction ps generalizing files with
+  | nil => rfl
+  | cons q qs ih =>
+    simp only [List.mem_cons, not_or] at h
+    rw [List.foldl_cons, ih _ h.2]
+    simp [Files.remove, h.1]
+
+/-- 題名: カタログを書き直しても、その実行が読むファイルと、以前のカタログの記録に無い既存のファイルは、どれも元の内容のままである
+
+**Replacing a catalog changes no file the run reads and no file that is not in the
+record of the earlier catalog.** There is no exception for generated files: a catalog
+that `docs-site` reads is never the one it replaces.
+
+変数:
+* `input` — 場所ごとの、そのファイルをこの実行が読むかどうか。例: `docs-site` が読むカタログのデータなら真
+* `files` — 書く前のファイルの内容
+* `after` — 書いたあとのファイルの内容
+* `recorded` — 以前のカタログの記録に挙がったファイルの場所
+* `outs` — 新しいカタログのファイルの一覧
+* `p` — 場所
+* `content` — 書く前にその場所にあったファイルの内容 -/
+theorem catalog_keeps_inputs (input : String × String → Bool) (files after : Files)
+    (recorded : List (String × String)) (outs : List Output)
+    (h : replaceCatalog input files recorded outs = some after) :
+    (∀ p, input p = true → after p = files p) ∧
+      ∀ p content, files p = some content → p ∉ recorded → after p = some content := by
+  unfold replaceCatalog at h
+  split at h
+  · rename_i hc
+    cases h
+    simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true', Bool.or_eq_true,
+      List.contains_iff_mem, Option.isNone_iff_eq_none] at hc
+    have key : ∀ p, p ∉ recorded → p ∉ outs.map Output.place →
+        outs.foldl Files.put (recorded.foldl Files.remove files) p = files p := by
+      intro p hr ho
+      rw [foldl_put_other outs _ p ho, foldl_remove_other recorded files p hr]
+    refine ⟨fun p hp => key p ?_ ?_, fun p content hf hr => ?_⟩
+    · intro hr
+      rw [hc.1 p hr] at hp
+      cases hp
+    · intro ho
+      obtain ⟨o, hom, rfl⟩ := List.mem_map.1 ho
+      rw [(hc.2 o hom).1] at hp
+      cases hp
+    · rw [key p hr ?_, hf]
+      intro ho
+      obtain ⟨o, hom, rfl⟩ := List.mem_map.1 ho
+      rcases (hc.2 o hom).2 with hn | hm
+      · rw [hn] at hf; cases hf
+      · exact hr hm
   · cases h
 
 /-! ## Resource limits and interruption -/
