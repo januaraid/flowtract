@@ -215,17 +215,19 @@ def columnText : Option OutputColumn → String
   | some c => c.name ++ " " ++ Translate.typeName c.type
   | none => "no column"
 
-/-- 意味: 食い違いを述べる文での、出力の列 1 つ。名前に見分けにくい文字があれば、その位置と符号位置を添える。 -/
-def differingColumnText : Option OutputColumn → String
-  | some c => shownName c.name ++ " " ++ Translate.typeName c.type
-  | none => "no column"
+/-- 意味: 食い違いを述べる文での、出力の列 1 つ。もう一方の名前と並べて、目では違いが分からないかもしれない文字が
+あれば、その位置と符号位置を添える。 -/
+def differingColumnText (c other : Option OutputColumn) : String :=
+  match c, other with
+  | some c, some o => shownName c.name o.name ++ " " ++ Translate.typeName c.type
+  | c, _ => columnText c
 
 /-- 意味: 出力の列の食い違い 1 件を述べる文。位置は、人が読む文では先頭を 1 と数える。
 
 例: `column 2: stated amount_cents INT64, in the SQL price INT64`。 -/
 def differenceText (d : ColumnDifference) : String :=
-  "column " ++ toString (d.position + 1) ++ ": stated " ++ differingColumnText d.stated ++
-    ", in the SQL " ++ differingColumnText d.actual
+  "column " ++ toString (d.position + 1) ++ ": stated " ++ differingColumnText d.stated d.actual ++
+    ", in the SQL " ++ differingColumnText d.actual d.stated
 
 /-- 意味: 出力の列が食い違う報告の、最初の行に書く理由。実装の SQL が、仕様の述べる列を持たないこと。 -/
 def columnsHeadline (ds : List ColumnDifference) : String :=
@@ -289,7 +291,7 @@ def verifiedHeadline (target : String) (s : Summary) : String :=
           else conditionText .obligations
         | some .outputColumns => columnsHeadline s.differences
         | some .types =>
-          if s.differences = [] then conditionText .types else columnsHeadline s.differences
+          if typesDiffer s.differences then columnsHeadline s.differences else conditionText .types
         | some k => conditionText k
         | none => "a condition of the verification does not hold") ++ "." ++ provedScope
 
@@ -1120,8 +1122,8 @@ def verifiedReason (s : Summary) : Json :=
     .obj [("code", .str (conditionName .outputColumns)), ("text", .str (columnsHeadline s.differences))]
   | some .types =>
     .obj [("code", .str (conditionName .types)), ("text", .str
-      (if s.differences = [] then conditionText .types
-        else columnsHeadline s.differences ++ "; " ++ conditionText .types))]
+      (if typesDiffer s.differences then columnsHeadline s.differences ++ "; " ++ conditionText .types
+        else conditionText .types))]
   | some k => .obj [("code", .str (conditionName k)), ("text", .str (conditionText k))]
 
 /-- The machine-readable reason of an end. For a report that is not established only
@@ -1235,12 +1237,14 @@ def columnListJson : Option (List OutputColumn) → Json
 the SQL, whether they agree (`null` when one of the two is not known), and every difference.
 
 意味: 報告の、出力の列の項目。仕様が述べる列、SQL の出力の列、一致するか（どちらかが分からなければ `null`）、
-位置ごとの食い違い。食い違う列の名前に見分けにくい文字があれば、その位置と符号位置（`characters`）。 -/
+位置ごとの食い違い。食い違う名前に、目では違いが分からないかもしれない文字があれば、その位置と符号位置（`characters`）。 -/
 def outputColumnsJson (stated actual : Option (List OutputColumn)) : Json :=
-  let side (c : Option OutputColumn) : Json := match c with
+  let side (c other : Option OutputColumn) : Json := match c with
     | none => .null
-    | some c => .obj ([("name", .str c.name), ("type", .str (Translate.typeName c.type))] ++
-        (if unusualCharacters c.name = "" then [] else [("characters", .str (unusualCharacters c.name))]))
+    | some c =>
+      let u := unusualCharacters c.name ((other.map (·.name)).getD c.name)
+      .obj ([("name", .str c.name), ("type", .str (Translate.typeName c.type))] ++
+        (if u = "" then [] else [("characters", .str u)]))
   .obj [("agree", match stated, actual with
       | some s, some a => .bool (decide (columnDifferences s a = []))
       | _, _ => .null),
@@ -1248,7 +1252,7 @@ def outputColumnsJson (stated actual : Option (List OutputColumn)) : Json :=
     ("differences", .arr ((match stated, actual with
       | some s, some a => columnDifferences s a
       | _, _ => []).map fun (d : ColumnDifference) =>
-        .obj [("position", nat d.position), ("stated", side d.stated), ("sql", side d.actual)]))]
+        .obj [("position", nat d.position), ("stated", side d.stated d.actual), ("sql", side d.actual d.stated)]))]
 
 /-- **The members of the report that hold its results**: the output columns, the conditions of an established
 verification, the result of every proposition and of normal execution, the confirmed

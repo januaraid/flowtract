@@ -333,7 +333,9 @@ that is not the checked closure of the compiled artifact, that lies outside the 
 range, or for a statement that is not defined for the target, is not accepted. Neither is a proof
 for an implementation whose output does not have the columns the statement states: no proof makes
 such a verification established. That is a problem of its own, with the columns that differ: the
-proof is not called missing or wrong for it (`accepted_proof_not_called_missing`). -/
+proof is not called missing or wrong for it (`accepted_proof_not_called_missing`). Where the types or
+the number of the columns differ, the evidence is judged by itself (`evidenceVerdict`), so that a
+wrong or missing theorem is named beside the columns (`evidence_problem_named`). -/
 def proofProblems (c : Checkers) (r : Request) (ev : ProofEvidence) : List Diagnostic :=
   (if ev.binding = genBinding r.spec r.impl then [] else [.foreignProvenance]) ++
   (if (r.spec.propositions.filter fun p => p.key == ev.key).isEmpty
@@ -343,7 +345,8 @@ def proofProblems (c : Checkers) (r : Request) (ev : ProofEvidence) : List Diagn
         .otherColumns (statementColumnDifferences c r p)) ++
   ((r.spec.propositions.filter fun p => p.key == ev.key).filter fun p =>
       if statementColumnDifferences c r p != [] then
-        requirementVerdict c r p ev != .proved && reqTypeOk c r p
+        requirementVerdict c r p ev != .proved &&
+          (reqTypeOk c r p || evidenceVerdict c r.spec r.impl.version p ev != .proved)
       else requirementVerdict c r p ev != .proved || !outputColumnsOk c r p).map fun p =>
     .notProved (genGoal r.spec r.impl.version p (usedOf ev.artifact)) ev.goal
       (observeWith c (r.spec.statedFor p) (genGoal r.spec r.impl.version p) ev.goal
@@ -443,6 +446,28 @@ theorem accepted_proof_not_called_missing (c : Checkers) (r : Request) (ev : Pro
   · split at hm <;> simp at hm
   · cases hm
   · simp [(h p hp hk).1, (h p hp hk).2] at hf
+
+/-- 題名: 証明目標を証明していない証拠は、出力の列の名前・型・数が違っていても、必ず「証明が成立していない」と報告される
+
+**A problem of the evidence is never dropped because of the columns**: evidence that belongs to a
+proposition of the specification and is not judged "proved" for its goal is listed as such, whether
+or not the columns of the SQL differ from the stated ones.
+
+変数:
+* `c` — 検査に使う検査の一式。例: 製品が実装する検査の一式
+* `r` — 検証の依頼。例: 文が `client_id` を BOOL と述べ、SQL が INT64 を出力する依頼
+* `ev` — 検査を受ける証明の証拠。例: 別の命題の定理を挙げた証拠
+* `p` — その証拠が挙げる命題。例: `R-02` の命題 -/
+theorem evidence_problem_named (c : Checkers) (r : Request) (ev : ProofEvidence) (p : PropSpec)
+    (hp : p ∈ r.spec.propositions) (hk : p.key = ev.key)
+    (h : evidenceVerdict c r.spec r.impl.version p ev ≠ .proved) :
+    ∃ e d o v, Diagnostic.notProved e d o v ∈ proofProblems c r ev := by
+  have hv : requirementVerdict c r p ev ≠ .proved := fun hq =>
+    h ((requirementVerdict_decisive c r p ev (.inl hq)).2 ▸ hq)
+  refine ⟨_, _, _, _, List.mem_append_right _ (List.mem_map.2 ⟨p, ?_, rfl⟩)⟩
+  simp only [List.mem_filter, beq_iff_eq]
+  refine ⟨⟨hp, hk⟩, ?_⟩
+  split <;> simp [hv, h]
 
 /-- 題名: 成果物の検査が問題を 1 つも報告しないのは、成果物が受け入れられるとき、かつそのときに限る
 

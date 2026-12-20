@@ -133,19 +133,64 @@ def codePoint (c : Char) : String :=
   let d := (Nat.toDigits 16 c.toNat).map Char.toUpper
   "U+" ++ String.ofList (List.replicate (4 - d.length) '0' ++ d)
 
-/-- 意味: 列の名前のうち、見えない文字や、ほかの文字と見分けにくいかもしれない文字（空白、制御文字、ASCII でない文字）を、
-何文字目か（先頭を 1 と数える）と符号位置で書いた文。無ければ空の文字列。 -/
-def unusualCharacters (name : String) : String :=
-  ", ".intercalate ((name.toList.zipIdx.filter fun x => x.1.toNat < 33 || 126 < x.1.toNat).map
-    fun x => "character " ++ toString (x.2 + 1) ++ ": " ++ codePoint x.1)
+/-- 意味: 画面で見えない文字かどうか。空白、制御文字、書式のための文字、前の文字に重なる記号。 -/
+def invisible (c : Char) : Bool :=
+  let n := c.toNat
+  [(0, 0x20), (0x7F, 0xA0), (0xAD, 0xAD), (0x300, 0x36F), (0x61C, 0x61C), (0x115F, 0x1160), (0x1680, 0x1680),
+    (0x17B4, 0x17B5), (0x180B, 0x180F), (0x2000, 0x200F), (0x2028, 0x202F), (0x205F, 0x206F), (0x3000, 0x3000),
+    (0x3099, 0x309A), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF), (0xFFA0, 0xFFA0),
+    (0xE0000, 0xE0FFF)].any fun r => r.1 ≤ n && n ≤ r.2
 
-/-- 意味: 理由を述べる文に書く列の名前。見分けにくい文字があれば、その位置と符号位置を添える。 -/
-def shownName (name : String) : String :=
-  if unusualCharacters name = "" then name else name ++ " (" ++ unusualCharacters name ++ ")"
+/-- 意味: 英字と見間違えうる文字かどうか。ASCII でも、漢字・かな・ハングルでもない文字（ギリシア文字、キリル文字、
+全角の英数字など）。 -/
+def likeLatin (c : Char) : Bool :=
+  126 < c.toNat && (c.toNat < 0x2E80 || (0xFF01 ≤ c.toNat && c.toNat ≤ 0xFF5E))
 
-#guard shownName "order_id" == "order_id"
-#guard shownName "id " == "id  (character 3: U+0020)"
-#guard shownName "\u03bfrder" == "\u03bfrder (character 1: U+03BF)"
+/-- 意味: 列の名前 `name` を別の名前 `other` と並べて見たとき、目では違いが分からないかもしれない文字を、
+何文字目か（先頭を 1 と数える）と符号位置で書いた文。挙げるのは、見えない文字と、同じ位置の文字と違っていて
+英字と見間違えうる文字だけである。2 つの名前が同じか、そのような文字が無ければ、空の文字列。 -/
+def unusualCharacters (name other : String) : String :=
+  if name = other then "" else
+    ", ".intercalate ((name.toList.zipIdx.filter fun x =>
+        invisible x.1 || (likeLatin x.1 && other.toList[x.2]?.any fun o => o != x.1 && (o.toNat ≤ 126 || likeLatin o))).map
+      fun x => "character " ++ toString (x.2 + 1) ++ ": " ++ codePoint x.1)
+
+/-- 意味: 理由を述べる文に、別の名前と並べて書く列の名前。目では違いが分からないかもしれない文字があれば、
+その位置と符号位置を添える。 -/
+def shownName (name other : String) : String :=
+  let u := unusualCharacters name other
+  if u = "" then name else name ++ " (" ++ u ++ ")"
+
+#guard shownName "order_id" "orderid" == "order_id"
+#guard shownName "id " "id" == "id  (character 3: U+0020)"
+#guard shownName "\u03bfrder" "order" == "\u03bfrder (character 1: U+03BF)"
+#guard shownName "注文番号" "order_id" == "注文番号"
+#guard shownName "注文 番号" "注文番号" == "注文 番号 (character 3: U+0020)"
+#guard shownName "a b" "a b" == "a b"
+
+/-- 意味: 食い違いの中に、型の違いか、一方にしか無い位置（数の違い）があるか。名前だけの違いなら「いいえ」。 -/
+def typesDiffer (ds : List ColumnDifference) : Bool :=
+  ds.any fun d => d.stated.map (·.type) != d.actual.map (·.type)
+
+/-- 題名: 食い違いに型か数の違いが無いのは、仕様が述べる列と SQL の出力の列の型の並びが同じとき、かつそのときに限る
+
+変数:
+* `s` — 仕様が述べる出力の列。例: `order_id`（INT64）、`amount_cents`（INT64）
+* `a` — SQL の出力の列。例: `amount_cents`（INT64）、`order_id`（INT64） -/
+theorem typesDiffer_false_iff (s a : List OutputColumn) :
+    typesDiffer (columnDifferences s a) = false ↔ s.map (·.type) = a.map (·.type) := by
+  simp only [typesDiffer, List.any_eq_false, bne_iff_ne, ne_eq, Classical.not_not]
+  constructor
+  · intro h
+    apply List.ext_getElem?
+    intro k
+    simp only [List.getElem?_map]
+    by_cases hk : s[k]? = a[k]?
+    · rw [hk]
+    · exact h ⟨k, s[k]?, a[k]?⟩ ((mem_columnDifferences _ _ _).2 ⟨rfl, rfl, hk⟩)
+  · intro h d hd
+    obtain ⟨h1, h2, _⟩ := (mem_columnDifferences _ _ _).1 hd
+    rw [h1, h2, ← List.getElem?_map, ← List.getElem?_map, h]
 
 example : columnDifferences [⟨"order_id", .int64⟩] [⟨"Order_ID", .int64⟩] =
     [⟨0, some ⟨"order_id", .int64⟩, some ⟨"Order_ID", .int64⟩⟩] := by decide
