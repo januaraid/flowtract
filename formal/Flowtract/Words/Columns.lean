@@ -11,11 +11,11 @@ reading_noun ocFault : "出力の列の一覧の不備"
 reading_phrase ocFaults (cs : List OutputColumn) : "{cs}の不備の一覧" := columnFaults cs
 reading_noun ocDifference : "出力の列の食い違い"
   note "位置（先頭が 0）と、仕様が述べる列と、SQL の列。" := ColumnDifference
-reading_phrase ocDifferenceMk (k : Nat) (s a : Option OutputColumn) : "位置{k}での、仕様の列{s}と SQL の列{a}の食い違い" := ColumnDifference.mk k s a
+reading_phrase ocDifferenceMk (k : Nat) (s a : Option OutputColumn) : "位置{k}での、仕様の列（{s}）と SQL の列（{a}）の食い違い" := ColumnDifference.mk k s a
 reading_phrase ocDifferencePosition (d : ColumnDifference) : "{d}の位置" := d.position
 reading_phrase ocDifferenceStated (d : ColumnDifference) : "{d}の、仕様が述べる列" := d.stated
 reading_phrase ocDifferenceActual (d : ColumnDifference) : "{d}の、SQL の列" := d.actual
-reading_phrase ocDifferences (s a : List OutputColumn) : "仕様の列{s}と SQL の列{a}の、位置ごとの食い違いの一覧"
+reading_phrase ocDifferences (s a : List OutputColumn) : "仕様の列（{s}）と SQL の列（{a}）の、位置ごとの食い違いの一覧"
   note "名前は、大文字と小文字の違いも区別して比べる。" := columnDifferences s a
 
 reading_phrase ocRead (c : Checkers) (d : Digest) (t : String) : "{c}が成果物{d}から読む、{t}の出力の列の一覧" := c.outputColumns d t

@@ -402,7 +402,7 @@
       } else if (d.doc) body.push(h('h3', null, '説明文（著者が書いたもの）'), h('p', { class: 'pre' }, d.doc));
       else body.push(h('p', { class: 'meta' }, 'この宣言が何を表すかは、書かれていない。'));
       if (d.pp && d.pp.signature) body.push(h('h3', null, d.kind === 'theorem' ? '命題（Lean の表記）' : '型（Lean の表記）'), h('pre', { class: 'lean small' }, leanSegs(P, d.pp.signature)));
-      if (r && r.lines) {
+      if (r && r.lines && !r.same) {
         body.push(h('h3', null, r.of === 'definition' ? '定義の読み下し' : '読み下し'));
         body.push(readingView(P, r, d, null));
         if (r.unread && r.unread.length) body.push(unreadList(P, r));
@@ -1105,6 +1105,8 @@
     var slot = h('div', { class: 'loading' }, h('p', { class: 'meta' }, '読み込み中…'));
     root.appendChild(slot);
     var run = ctx && ctx.run != null ? P.runs.get(ctx.run) : null;
+    /* a statement that could not be read is said with its reason; a catalog without one says so */
+    if (ctx && ctx.run != null && !run) run = { extent: 'none', why: 'the catalog has no statement for this table' };
     if (run) root.setAttribute('data-run', ctx.run);
     root.ready = Promise.all([declOf(P, name), readingOf(P, name)]).then(function (xs) {
       var d = xs[0], R = run || xs[1], out = [], st = ctx && ctx.state;

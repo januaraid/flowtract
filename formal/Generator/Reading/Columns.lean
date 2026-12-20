@@ -16,7 +16,8 @@ A table is determined by
 * `db "name" = some t` — a premise, or a part of the same conjunction further left, about the
   input database: `t` is the table `name` (the name may be a constant that stands for a text).
   The database has to be a variable that stands for any database: not the name of a computed one
-  (`let d := …`, or `d = …` as a premise);
+  (`let d := …`, or `d = …` as a premise). A statement with an equation of two databases anywhere in
+  it shows positions throughout (`equatesDatabases`, used by `readOne`);
 * `c.post db t` — `t` is the target table of the requirement `c`, if `c` is a constant: the names
   are the ones its `columns` state (`Vocabulary.targets`), not those of the compiled SQL;
 * a part of a table (`filter`, `reverse`, `eraseDups`) is of the same table.
@@ -73,6 +74,15 @@ def anyDatabase (facts : List Fact) (db : Expr) : MetaM Bool := do
       let p := (← instantiateMVars p).consumeMData
       if p.isAppOfArity ``Eq 3 && ((p.getArg! 1).consumeMData == .fvar x || (p.getArg! 2).consumeMData == .fvar x) then return false
   return true
+
+/-- Whether a proposition says anywhere that one database is another: in a premise, inside a
+conjunction, after its use. Which database is then a computed one is not followed; no column of the
+statement is shown by its name. An equation written table by table (`∀ n, d n = …`) is not seen. -/
+def equatesDatabases (e : Expr) : MetaM Bool := do
+  let types ← IO.mkRef (#[] : Array Expr)
+  e.forEach fun s => do
+    if s.isAppOfArity ``Eq 3 && !(s.getArg! 0).hasLooseBVars then types.modify fun ts => if ts.contains (s.getArg! 0) then ts else ts.push (s.getArg! 0)
+  (← types.get).anyM fun t => withReducible (isDefEq t (.const ``Flowtract.Sql.Database []))
 
 partial def tableOf (v : Vocabulary) (facts : List Fact) (e : Expr) : MetaM (Option Origin) := do
   let e := (← instantiateMVars e).consumeMData

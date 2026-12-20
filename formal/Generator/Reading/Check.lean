@@ -242,6 +242,9 @@ def withBudget {α : Type} (act : MetaM α) : MetaM (Except String α) := do
 /-- The reading of a proposition (or of a definition, `isDef`). -/
 def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := false) : MetaM Reading := do
   let e := stripM e
+  -- what a computed database holds has no declared columns: no table is known, on the way out and back
+  let cat := if ← equatesDatabases e then
+    { cat with vocabulary := { cat.vocabulary with schemas := [], schemaSources := [], targets := [] } } else cat
   let avoid : Std.HashSet String := e.getUsedConstants.foldl (init := {}) fun s c =>
     match cat.vocabulary.shown[c]? with | some t => s.insert t | none => s
   let front (cfg : Config) : MetaM (Array ABlock × State) := do
