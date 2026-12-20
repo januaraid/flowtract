@@ -226,27 +226,18 @@ def plainLimit : Nat := 8
 /-- How often a reading is written again. -/
 def attemptLimit : Nat := 24
 
-/-- Work one attempt at a reading may take (in the unit of Lean's `maxHeartbeats`, which counts
-allocations and not time, so that the limit does not depend on the machine). Every attempt has
-a budget of its own, counted from its start: what an earlier attempt, an earlier reading or
-the instances an earlier reading prepared (`instances`) took is not charged to it. -/
-def attemptBudget : Nat := 100000000
+/-- Work one attempt at a reading may take. Every attempt has a budget of its own, counted from its
+start: what an earlier attempt, an earlier reading or the instances an earlier reading prepared
+(`instances`) took is not charged to it. -/
+def attemptBudget : Nat := partBudget
 
-/-- `act` with a budget of its own (`attemptBudget`), counted from now. An attempt that runs
-out of it, or ends with any other error, is an attempt that failed (its message), and the
-state of Lean is put back as it was before it. -/
+/-- `act` with a budget of its own (`attemptBudget`). An attempt that runs out of it, or ends with
+any other error, is an attempt that failed (its message). -/
 def withBudget {α : Type} (act : MetaM α) : MetaM (Except String α) := do
-  let s ← saveState
-  tryCatchRuntimeEx
-    (do
-      let r ← withCurrHeartbeats <|
-        withTheReader Core.Context (fun c => { c with maxHeartbeats := attemptBudget }) act
-      pure (.ok r))
-    fun ex => do
-      let m ← ex.toMessageData.toString
-      s.restore
-      -- the limit's message, without Lean's advice on raising it
-      pure (.error (if ex.isRuntime then ((m.splitOn "\n").headD m) else m))
+  match ← bounded act attemptBudget with
+  | .ok a => return .ok a
+  -- the limit's message, without Lean's advice on raising it
+  | .error (m, limit) => return .error (if limit then ((m.splitOn "\n").headD m) else m)
 
 /-- The reading of a proposition (or of a definition, `isDef`). -/
 def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := false) : MetaM Reading := do

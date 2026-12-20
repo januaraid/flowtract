@@ -292,8 +292,8 @@ use these names, why they show positions. -/
 def targetJ (v : Vocabulary) (n : Name) : MetaM (Option String) := do
   if !((← getEnv).find? n).any (·.type.isConstOf ``Flowtract.ReqDef) then return none
   let c : Expr := .const n []
-  let some t ← textOf (← whnf (mkApp (.const ``Flowtract.ReqDef.target []) c)) | return none
-  let some ts ← outputColumnsOf (mkApp (.const ``Flowtract.ReqDef.columns []) c)
+  let some t ← targetIn c | return none
+  let some ts ← columnsIn (mkApp (.const ``Flowtract.ReqDef.columns []) c)
     | return some (jobj [("table", jq t), ("columns", "null"),
         ("why", jq "この要件の文が述べる列の名前を、文から直接は読み取れないため、最終テーブルの列を位置で示しています。")])
   let type (c : Name) : String :=
@@ -434,7 +434,7 @@ def readingJ (cx : Context) (kind : String) (e printed : Expr) (numParams : Nat)
 def vocabularyJ (v : Vocabulary) : MetaM String := do
   let phrases ← v.entries.toList.mapM fun e => do
     let shown ← lambdaTelescope e.pattern fun _ b => do
-      match ← ppRuns b with
+      match (← bounded? (ppRuns b)).join with
       | some rs => return jarr (rs.toList.map fun (t, _, c) => if c.isEmpty then jq t else jarr [jq c, jq t])
       | none => return "null"
     let id := (e.name.componentsRev.head?.map (·.toString (escape := false))).getD ""
@@ -505,7 +505,7 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
     for (x, t) in (cat.vocabulary.rowNames[n]?).getD [] do
       if !r.namedUsed.contains x then
         unusedRows := unusedRows ++ [((privateToUserName n).toString, s!"reading_rows names the table {t} for {x}, and no column is shown by it: there is no such row variable, no written position of it, or the proposition itself says of which table the row is", true)]
-    let j ← try runCore env 0 (inNamespace n do
+    let j ← try runCore env readingLimit (inNamespace n do
         match env.find? n with
         | some (.thmInfo t) => return some (← readingJ cx "statement" (withoutDefaults t.type) (withoutDefaults t.type) 0 r)
         | some (.defnInfo d) =>
@@ -517,7 +517,11 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
           let target ← targetJ cat.vocabulary n
           return some (← readingJ cx kind (stripM e) d.value k r (target.toList.map (("target", ·))))
         | _ => return none)
-      catch _ => pure none
+      catch e =>
+        -- its reading could not be put into data within the bound: said in its place
+        let why := ((toString e).splitOn "\n").headD ""
+        pure (some (jobj [("extent", jq "none"), ("of", jq (if (env.find? n) matches some (.thmInfo _) then "statement" else "definition")), ("why", jq why), ("lean", "null")],
+          { extent := "none", why, made := false }))
     let some (j, f) := j | continue
     -- the phrases this reading uses: in its lines, and as the types of its variables (a
     -- variable named by the noun of its type shows the noun as its name)

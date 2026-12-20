@@ -831,7 +831,7 @@
     return pre;
   }
   /* Tables and data structures of definitions (decided and checked by the generator). */
-  var NOTABLE = { 'not-finite': '引数の型が有限の型ではない', 'too-many': '入力の組合せが上限を超える', 'no-value': '結果を値として評価できない', internal: '検査に通らなかった' };
+  var NOTABLE = { 'not-finite': '引数の型が有限の型ではない', 'too-many': '入力の組合せが上限を超える', 'no-value': '結果を値として評価できない', 'too-much': '評価の計算の量が上限に達した', internal: '検査に通らなかった' };
   function tableDecl(P, d) {
     var t = d.views.table, w = h('div', { class: 'dg' }), full = !t.folded;
     var body = h('div', { class: 'db' }), foot = h('div', { class: 'df' });

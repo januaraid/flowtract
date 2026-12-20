@@ -816,6 +816,9 @@ def load (sysroot : System.FilePath) (lib : String) (roots : List Name)
     catch _ => return env
   else return env
 
+/-- The extraction of one environment. It walks through the terms as they are written, in work proportional
+to their size, so the whole has no limit; the one question in it that evaluates a term has its own
+(`Generator.conv`). -/
 def runExtract (env : Environment) (req : Request) :
     IO (Except String Extraction × Std.HashMap String Name) := do
   let act : MetaM (Except String Extraction × St) := (extract env req).run {}
@@ -837,7 +840,7 @@ def assumptionTables (env : Environment) (x : Extraction) : IO (List (String × 
   ((x.index.flatMap (·.premises)).eraseDups.filter fun n =>
       (env.find? n.toName).any (·.type.isConstOf ``Flowtract.AssumptionDef)).mapM fun n => do
     let act : MetaM (Option (List String)) := do
-      let l ← Meta.whnf (mkApp (.const ``Flowtract.AssumptionDef.tables []) (.const n.toName []))
+      let some l ← bounded? (Meta.whnf (mkApp (.const ``Flowtract.AssumptionDef.tables []) (.const n.toName []))) | return none
       return (litList l).bind (·.mapM strLit)
     let ts ← try (·.1) <$> act.run'.toIO { fileName := "<catalog>", fileMap := default } { env } catch _ => pure none
     return (n, ts)

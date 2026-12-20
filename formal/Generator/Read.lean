@@ -1,4 +1,5 @@
 import Lean
+import Generator.Budget
 import Lake
 import Flowtract.Extract
 import Generator.Sha256
@@ -81,7 +82,10 @@ partial def conv (stack : Array (FVarId × String)) (e : Expr) : ConvM Tm := do
   | .forallE n ty b bi => do
     let ty' ← conv stack ty
     let x ← nameStr n
-    let p ← try isProp ty catch _ => do
+    -- the one question of this module that evaluates a term of the project: with a bound
+    let p ← match ← (bounded? (isProp ty) : MetaM (Option Bool)) with
+      | some p => pure p
+      | none => do
       problem "typing" x "whether the domain of this binder is a proposition could not be determined"
       pure false
     withLocalDecl n bi ty fun fv => do
