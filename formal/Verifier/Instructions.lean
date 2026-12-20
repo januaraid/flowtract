@@ -89,6 +89,13 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      "**If you only have to prove normal execution** (the pipeline cannot fail on an admissible input), you need only: \"What to prove\" (its last item, with the rows of the input tables), \"The generated module\" (the model), the theorem `myRun` in \"One way to start\", \"The evidence list\" and \"How to check your work\". The long section \"Definitions of the formal package\" is reference material."] ++
     (if p.usable then [] else
       ["", "**This package is NOT complete.** Some content could not be given (listed under \"Not available\" below). Missing dependency information is not \"no dependencies\"."])
+  let statedCols := i.system.outputColumns i.consts
+  let sqlCols := Verify.outputColumnsOf i.translation i.translation.target
+  let columns := section_ "Output columns of the final table"
+    (["The specification states the columns of the final table: their names (letter case counts), types and order. A verification is established only if the SQL gives the final table exactly these columns; the verifier compares them itself, and no proof is needed or can replace it.", ""] ++
+      Verify.columnLines statedCols sqlCols ++
+      (if (columnDifferences (statedCols.getD []) (sqlCols.getD [])).isEmpty then [] else
+        ["", "**As things are, no verification can be established, whatever is proved.** Either the SQL or the stated columns have to change. The stated columns are what readers of the table rely on: changing them is a change of the requirements, which the owner of the requirements decides. Do not change them to make the SQL fit."]))
   let goals := section_ "What to prove"
     (["Target table: `" ++ i.translation.target ++ "`. Requirement system: " ++ i.system.title ++ "",
       "",
@@ -396,7 +403,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      "* Requirement system: `" ++ i.specDigest ++ "`",
      "* Compiled artifacts: " ++ ", ".intercalate (i.translation.artifacts.map fun a => "--" ++ a.1 ++ " " ++ a.2.2),
      "* Declared schemas: `" ++ i.translation.schemasSha256 ++ "`"]
-  lines (head ++ goals ++ unformalized ++ files ++ model ++ statements ++ meaning ++ library ++
+  lines (head ++ columns ++ goals ++ unformalized ++ files ++ model ++ statements ++ meaning ++ library ++
     lemmas ++ hints ++ rules ++ evidence ++ counterexamples ++ check ++ notJudged ++ unavailable ++ identity)
 
 end Verifier.Instructions

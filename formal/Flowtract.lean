@@ -10,6 +10,7 @@ import Flowtract.Words.Run
 import Flowtract.Words.Review
 import Flowtract.Words.ReviewNames
 import Flowtract.Words.Status
+import Flowtract.Words.Columns
 import Flowtract.Words.Quality
 import Flowtract.Words.Examples
 import Flowtract.Describe
@@ -44,6 +45,7 @@ import Flowtract.Pipeline.Inline
 import Flowtract.Sql.Dml
 import Flowtract.Sql.DmlEquiv
 import Flowtract.Obligation
+import Flowtract.Columns
 import Flowtract.Obligations
 import Flowtract.Rejections
 import Flowtract.Examples.Fixtures

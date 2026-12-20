@@ -1,0 +1,43 @@
+import Flowtract.Words.Status
+import Flowtract.Verify.EndToEnd
+
+/-! # Flowtract.Words.Columns — words for the output columns a specification states -/
+
+namespace Flowtract.Words
+open Flowtract Flowtract.Verify
+
+reading_noun ocFault : "出力の列の一覧の不備"
+  note "列が 1 つも無い、名前が空、同じ名前が 2 つ以上、のどれか。" := ColumnFault
+reading_phrase ocFaults (cs : List OutputColumn) : "{cs}の不備の一覧" := columnFaults cs
+reading_noun ocDifference : "出力の列の食い違い"
+  note "位置（先頭が 0）と、仕様が述べる列と、SQL の列。" := ColumnDifference
+reading_phrase ocDifferenceMk (k : Nat) (s a : Option OutputColumn) : "位置{k}での、仕様の列{s}と SQL の列{a}の食い違い" := ColumnDifference.mk k s a
+reading_phrase ocDifferencePosition (d : ColumnDifference) : "{d}の位置" := d.position
+reading_phrase ocDifferenceStated (d : ColumnDifference) : "{d}の、仕様が述べる列" := d.stated
+reading_phrase ocDifferenceActual (d : ColumnDifference) : "{d}の、SQL の列" := d.actual
+reading_phrase ocDifferences (s a : List OutputColumn) : "仕様の列{s}と SQL の列{a}の、位置ごとの食い違いの一覧"
+  note "名前は、大文字と小文字の違いも区別して比べる。" := columnDifferences s a
+reading_phrase ocNameKey (s : String) : "大文字と小文字の違いを除いた{s}" := Schema.nameKey s
+
+reading_phrase ocRead (c : Checkers) (d : Digest) (t : String) : "{c}が成果物{d}から読む、{t}の出力の列の一覧" := c.outputColumns d t
+reading_phrase ocValid (c : Checkers) (r : Request) (p : PropSpec) :
+    "{c}のもとで、{r}の SQL の出力の列は、{p}の文が述べる列と、数・順序・名前・型のすべてが一致する" := OutputColumnsValid c r p
+reading_phrase ocValidB (c : Checkers) (r : Request) (p : PropSpec) :
+    "{c}のもとで、{r}の SQL の出力の列が、{p}の文が述べる列と一致するかどうかの計算" := outputColumnsOk c r p
+reading_phrase ocOk (c : Checkers) (r : Request) :
+    "{c}のもとで、{r}の SQL の出力の列が、どの命題の文が述べる列とも一致するかどうかの計算" := columnsOk c r
+reading_phrase ocReportStated (r : Report) : "{r}に載る、仕様が述べる出力の列" := r.statedColumns
+reading_phrase ocReportSql (r : Report) : "{r}に載る、SQL の出力の列" := r.sqlColumns
+reading_phrase ocReportDifferences (r : Report) : "{r}に載る、出力の列の食い違いの一覧" := r.columnDifferences
+reading_phrase ocReason : "出力の列の不一致という理由"
+  note "SQL の出力の列が、仕様の述べる列と違う。証明が無いことではない。" := NotProvedReason.outputColumns
+reading_noun ocCondition : "SQL の出力の列が仕様の述べる列と一致することの条件" := VerifyCondition.outputColumns
+reading_phrase ocOfTranslation (t : Translate.Translation) (n : String) : "{t}から読む、{n}の出力の列の一覧" := outputColumnsOf t n
+
+reading_phrase ocStatedColumns (cs : List Spec.ConstInfo) (n : Lean.Name) : "{cs}にある要件の文{n}が述べる出力の列の一覧" := Spec.statedColumns cs n
+reading_phrase ocSystemColumns (cs : List Spec.ConstInfo) (s : Spec.System) : "{s}が述べる、定数の一覧{cs}から読む出力の列の一覧" := s.outputColumns cs
+reading_phrase ocTargetColumns (t : Catalog.TargetInfo) : "{t}の、仕様が述べる出力の列の一覧" := t.columns
+reading_phrase ocTargetName (t : Catalog.TargetInfo) : "{t}のテーブル名" := t.name
+reading_phrase ocChanges (o n : List Catalog.TargetInfo) : "検証対象{o}から{n}への、仕様が述べる出力の列の違いの一覧" := Catalog.columnChanges o n
+
+end Flowtract.Words

@@ -1585,6 +1585,7 @@ counted beside it.
 
 意味: 対象 1 つについて、概要で最初に示す結論。 -/
 inductive Headline where
+  | columnsDiffer
   | allProved
   | notProved
   | counterexample
@@ -1600,15 +1601,17 @@ def verdictsIn (rs : List RequirementState) : List Verdict :=
   rs.flatMap fun r => r.conditions.flatMap fun c => c.propositions.map (·.2)
 
 /-- **The first sentence about a target**, from how its saved result compares with the present
-object, whether the saved run established its verification, and the states.
+object, whether the saved run established its verification, whether the output columns of the SQL
+differ from the stated ones, and the states. A difference of the output columns comes first.
 
-意味: 保存した結果と現在の対象との照合結果、保存した実行が成立したかどうか、証明状況から、最初に示す結論を決める。
-現在の対象と一致しない結果からは、証明についての結論を作らない。 -/
-def headline (c : Saved.Correspondence) (established : Bool) : States → Headline
+意味: 保存した結果と現在の対象との照合結果、保存した実行が成立したかどうか、SQL の出力の列が仕様の述べる列と
+違うかどうか、証明状況から、最初に示す結論を決める。現在の対象と一致しない結果からは、証明についての結論を作らない。
+出力の列の違いは、ほかのどの結論よりも先に示す。 -/
+def headline (c : Saved.Correspondence) (established differ : Bool) : States → Headline
   | st => match c with
     | .needsReverification => .needsReverification
     | .cannotBeConfirmed => .cannotBeConfirmed
-    | .corresponds => match st with
+    | .corresponds => if differ then .columnsDiffer else match st with
       | .abnormal k => .abnormal k
       | .incomplete _ => .incomplete
       | .states rs _ =>
@@ -1630,14 +1633,18 @@ execution, which Flowtract adds, among them — is recorded as proved.
 変数:
 * `c` — 保存した結果と現在の対象との照合結果
 * `established` — 保存した実行で検証が成立したか
+* `differ` — 保存した実行で、SQL の出力の列が仕様の述べる列と違っていたか
 * `st` — 証明状況 -/
-theorem headline_allProved (c : Saved.Correspondence) (established : Bool) (st : States)
-    (h : headline c established st = .allProved) :
-    c = .corresponds ∧ established = true ∧ ∃ rs n, st = .states rs n ∧
+theorem headline_allProved (c : Saved.Correspondence) (established differ : Bool) (st : States)
+    (h : headline c established differ st = .allProved) :
+    c = .corresponds ∧ established = true ∧ differ = false ∧ ∃ rs n, st = .states rs n ∧
       verdictsIn (rs.filter (·.id != Spec.normalExecutionId)) ≠ [] ∧
       ∀ v ∈ verdictsIn rs, v = .proved := by
   unfold headline at h
   cases c <;> simp only [reduceCtorEq] at h
+  cases differ
+  case true => simp at h
+  simp only [Bool.false_eq_true, ↓reduceIte] at h
   cases st with
   | abnormal k => cases h
   | incomplete w => cases h
@@ -1650,7 +1657,7 @@ theorem headline_allProved (c : Saved.Correspondence) (established : Bool) (st :
       · cases h
       · split at h
         · rename_i hp
-          exact ⟨rfl, hp.1, rs, n, rfl, hne, hp.2⟩
+          exact ⟨rfl, hp.1, rfl, rs, n, rfl, hne, hp.2⟩
         · cases h
 
 def RunKind.headlineJa : RunKind → String
@@ -1665,12 +1672,13 @@ def RunKind.headlineJa : RunKind → String
 
 /-- 意味: 最初に示す結論の名前（データの中の語）。 -/
 def Headline.name : Headline → String
-  | .allProved => "allProved" | .notProved => "notProved" | .counterexample => "counterexample"
+  | .columnsDiffer => "columnsDiffer" | .allProved => "allProved" | .notProved => "notProved" | .counterexample => "counterexample"
   | .nothingFormalized => "nothingFormalized" | .abnormal _ => "abnormal" | .incomplete => "incomplete"
   | .needsReverification => "needsReverification" | .cannotBeConfirmed => "cannotBeConfirmed"
 
 /-- 意味: 最初に示す結論の日本語の文。 -/
 def Headline.textJa : Headline → String
+  | .columnsDiffer => "SQL の出力の列が、仕様の述べる出力の列と一致しません"
   | .allProved => "形式化されたすべての条件を証明済み"
   | .notProved => "証明されていない条件があります"
   | .counterexample => "条件に反する反例があります"
@@ -1684,6 +1692,12 @@ def Headline.textJa : Headline → String
 def establishedIn (content : Json) : Bool :=
   match content.get? "established" with
   | some (.bool b) => b
+  | _ => false
+
+/-- 意味: 保存した文書が、出力の列の食い違いを 1 件以上記録しているか。 -/
+def columnsDifferIn (content : Json) : Bool :=
+  match ((content.get? "outputColumns").bind (·.get? "differences")).bind (·.items?) with
+  | some (_ :: _) => true
   | _ => false
 
 /-- **The state of one target as the catalog carries it**: the states of proof (or why there
@@ -1707,7 +1721,7 @@ def targetJson (file : String) (t : TargetStates) (saved current : Saved.Identit
     | _ => .normal
   let (rs, n) := statesJson t.target uses t.states
   let present := t.correspondence = .corresponds
-  let first := headline t.correspondence (establishedIn content) t.states
+  let first := headline t.correspondence (establishedIn content) (columnsDifferIn content) t.states
   .obj [("target", .str t.target), ("file", .str file),
     ("headline", .str first.name), ("headlineJa", .str first.textJa),
     -- the conditions of the author's requirements by mark; null without present states
@@ -1765,8 +1779,8 @@ adds nothing to the present states.
 変数:
 * `u` — 使えないファイル
 * `target` — そのファイルが名前を挙げた対象 -/
-theorem Unusable.states_nothing (u : Unusable) (target : String) (established : Bool) :
-    headline (u.states target).correspondence established (u.states target).states = .cannotBeConfirmed ∧
+theorem Unusable.states_nothing (u : Unusable) (target : String) (established differ : Bool) :
+    headline (u.states target).correspondence established differ (u.states target).states = .cannotBeConfirmed ∧
       presentKnown [u.states target] = [] := by
   constructor <;> rfl
 

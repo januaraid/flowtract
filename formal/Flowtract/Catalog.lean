@@ -1,4 +1,5 @@
 import Flowtract.Identity
+import Flowtract.Columns
 import Flowtract.Reach
 import Flowtract.Term
 import Flowtract.Describe
@@ -316,6 +317,9 @@ structure TargetInfo where
   about : String := ""
   /-- 意味: 検証対象の、役割ごとに分けた説明（任意）。 -/
   description : Describe.OverviewText := {}
+  /-- 意味: 仕様が述べる、最終テーブルの出力の列（名前と型、順序どおり）。検証の結果が無くても示せる。要件の文から読み取れ
+  なければ「なし」。 -/
+  columns : Option (List OutputColumn) := none
   deriving DecidableEq, Repr
 
 /-- A reference to a listed requirement: by verification target and identifier. -/
@@ -1522,6 +1526,38 @@ structure Diff where
   /-- Described verification targets. A changed one is in both lists. -/
   targetInfos : Change TargetInfo := ⟨[], []⟩
   deriving DecidableEq, Repr
+
+/-- **How the output columns that the specification states differ between two sets of
+requirements**, per verification target that both describe: by position, names exactly.
+
+意味: 両方の集合にある検証対象ごとの、仕様が述べる出力の列の違い（位置ごと。`stated` が古い方、`actual` が新しい方）。
+違いの無い対象は挙げない。片方の列を読み取れていなければ、その側には列が無いものとして挙げる。 -/
+def columnChanges (old new : List TargetInfo) : List (String × List ColumnDifference) :=
+  new.filterMap fun t =>
+    match old.find? (·.name == t.name) with
+    | none => none
+    | some o =>
+      match columnDifferences (o.columns.getD []) (t.columns.getD []) with
+      | [] => none
+      | ds => some (t.name, ds)
+
+/-- 題名: 検証対象の出力の列が 2 つの版で違えば、名前だけの違いでも、比較はその対象を列の違いとともに挙げる
+
+変数:
+* `old`、`new` — 古い版と新しい版の検証対象の一覧
+* `o`、`t` — 同じ対象の、古い版と新しい版の説明。例: 列 `amount` を `amount_cents` に改めた `mart.valid_orders` -/
+theorem columnChanges_listed (old new : List TargetInfo) (o t : TargetInfo) (ht : t ∈ new)
+    (ho : old.find? (·.name == t.name) = some o)
+    (h : o.columns.getD [] ≠ t.columns.getD []) :
+    ∃ ds, ds ≠ [] ∧ (t.name, ds) ∈ columnChanges old new := by
+  refine ⟨columnDifferences (o.columns.getD []) (t.columns.getD []),
+    fun he => h ((columnDifferences_nil_iff _ _).1 he), ?_⟩
+  refine List.mem_filterMap.2 ⟨t, ht, ?_⟩
+  rw [ho]
+  simp only
+  split
+  · rename_i he; exact absurd ((columnDifferences_nil_iff _ _).1 he) h
+  · rfl
 
 /-- **Comparison of two given sets of requirements.**
 

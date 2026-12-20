@@ -1612,19 +1612,19 @@ def TextSection.lines (i : Input) (r : Report) (s : TextSection) : List String :
 stated column.
 
 意味: 文の報告の、出力の列の行。食い違いがあればそれを先に、続いて仕様が述べる列を、位置の順に並べる。 -/
-def columnLines (r : Report) : List String :=
-  (match r.statedColumns, r.sqlColumns with
+def columnLines (stated actual : Option (List OutputColumn)) : List String :=
+  (match stated, actual with
     | some s, some a =>
       if columnDifferences s a = [] then ["  The SQL gives exactly these columns: the same names (letter case included), types and order."]
       else "  DIFFERENT IN THE SQL:" :: (columnDifferences s a).map fun d => "  - " ++ differenceText d
     | _, _ => ["  (not compared)"]) ++
-  (match r.statedColumns with
+  (match stated with
     | some s => s.zipIdx.map fun (c, k) => "  " ++ toString (k + 1) ++ ". " ++ columnText (some c)
     | none => [])
 
 /-- The sections of the text report that hold its results. -/
 def textSections (i : Input) (r : Report) : List TextSection :=
-  [{ head := ["Output columns of the final table, as the specification states them:"], other := columnLines r },
+  [{ head := ["Output columns of the final table, as the specification states them:"], other := columnLines r.statedColumns r.sqlColumns },
    { head := ["Propositions:"], kinds := [.propositions]
      empty := if r.obligations.isEmpty then ["  (none: there is nothing to verify)"] else [] },
    { head := ["Normal execution (the requirement " ++ Spec.normalExecutionId ++ ", which Flowtract adds to every requirement system; its author did not write it):"]
@@ -1887,6 +1887,7 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
     ("usable", .bool p.usable),
     ("unavailable", .arr (p.unavailable.map unavailableJson)),
     ("target", optStr p.target),
+    ("outputColumns", outputColumnsJson (i.system.outputColumns i.consts) (outputColumnsOf i.translation i.translation.target)),
     ("toolVersions", .arr (p.toolVersions.map fun v => .obj [("name", .str v.1), ("version", .str v.2)])),
     ("semanticsDigest", .str p.semanticsDigest),
     ("directives", strs (p.directives.map tag)),

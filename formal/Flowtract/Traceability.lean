@@ -3721,6 +3721,73 @@ def requirements : List Entry := [
           implementation := "JavaScript の動作であり、義務 OBL-READ-001 として残す。"
           notFormal := "画面を描く JavaScript の動作についての条件であり、証明の外にある。証明義務 OBL-READ-001 として残す。" },
         statements := [] }],
+    theorems := [] },
+  { id := "REQ-50",
+    title := "最終テーブルの出力の列の名前・型・順序を仕様に明示し、SQL の出力の列がそれと一致するときだけ検証を成立させる",
+    category := "証明と判定",
+    shape := .several,
+    purpose := "最終テーブルの列の名前は、それを読む人やシステムへの約束である。同じ型の 2 つの列が入れ替わっても、値の型も行数も変わらないので、気付かれないまま下流が誤った値を読む。そこで、列の名前を仕様に書き、業務の条件と同じく、SQL がそれに従うことを検証の対象にする。",
+    description := {
+      summary := "仕様が述べる最終テーブルの出力の列と、SQL の出力の列の照合。"
+      scope := [.list [
+        "列は、要件の文（ReqDef の columns）に、名前と型を順に並べて書く。一覧を 1 つの定数にして、どの文からも使う。",
+        "名前は、大文字と小文字の違いも区別して比べる。BigQuery は列名の大文字と小文字を区別しないが、テーブルを読む側が区別しないとは限らないので、安全な側に倒す。",
+        "SQL の出力の列は、今回の SQL を解析した結果から導く。証明は要らず、作成者がこの照合を省く方法は無い。",
+        "上流のテーブルの列の名前は、SQL の解析のときに解決されている。上流の列名を変えて参照が切れれば、SQL の解析が失敗するので、ここでは扱わない。"]]
+      outOfScope := [.list [
+        "実際のテーブルの列。SQL の実行の後で、枠組みや BigQuery、ほかの処理が列の名前を変えること。",
+        "最終テーブルを読む下流のビューやシステムが、その列名を使っていること。",
+        "列の説明、STRUCT の中の項目の順序。",
+        "述べた列名が、業務上正しい名前であること。"]]
+      trust := "SQL の解析器が、出力の列の名前と型を BigQuery と同じに解決すること。" },
+    guarantees := [
+      { title := "検証が成立した（終了コード 0）なら、SQL の最終テーブルの出力の列は、どの命題の文が述べる列とも、名前・型・順序のすべてが一致する",
+        description := {
+          summary := "成立の報告には、仕様の列と SQL の列の両方が載り、食い違いは無い。"
+          scene := some {
+            who := "最終テーブルを読む集計システムの担当者"
+            situation := "パイプラインの SQL が書き直され、検証は成立している"
+            wants := "列の名前・型・順序が約束のとおりであると知り、自分の側を直さずに読み続ける" }
+          confirm := [{ what := "実際のテーブルの列が、仕様の述べる列と同じであること"
+                        how := "デプロイの後で、テーブルの列名・型・順序を見比べる" }]
+          technical := "Lean のカーネルの答えは使わない。判定の定義（outputColumnsOk）と、SQL の答えから列を導く定義（Resolved.derivedColumns）だけで決まる。" },
+        statements := [``Flowtract.Verify.verified_output_columns, ``Flowtract.Verify.verified_columns_agree, ``Flowtract.established_columns, ``Flowtract.verify_columns_stated] },
+      { title := "出力の列が 1 つでも違えば、型が同じで名前だけの違いでも、どんな証明があっても検証は成立せず、違う列をすべて、位置と両方の名前・型とともに挙げる",
+        description := {
+          summary := "同じ型の 2 つの列の入れ替え、名前の変更、大文字と小文字だけの違いが当てはまる。理由は「SQL が、仕様の述べる列を持たない」ことであり、証明が足りないことではない。型と数が合っていれば、終了コードは 1 である。"
+          scene := some {
+            who := "SQL を書き直したデータ開発者"
+            situation := "注文番号と顧客番号の 2 つの整数の列の別名を、取り違えて書いた"
+            wants := "どの位置の列が、どの名前であるべきかを、検証の報告の最初で知る" }
+          technical := "型か数が違うときは、要件の文が対象に合わない入力の不備（終了コード 3）のままで、そのときも違う列を挙げる。" },
+        statements := [``Flowtract.output_columns_mismatch_rejected, ``Flowtract.output_columns_reason, ``Flowtract.columns_differences_listed, ``Flowtract.mem_columnDifferences, ``Flowtract.exchanged_columns_differ] },
+      { title := "仕様の不備が無いと判定した要件体系では、どの要件の文も同じ出力の列を述べ、列は 1 つ以上あり、名前は空でなく、大文字と小文字の違いを除いて重複しない",
+        description := {
+          summary := "列の無い一覧、名前の無い列、重複した名前、文どうしの違いは、SQL と比べる前に、仕様の不備として挙げる。"
+          scene := some {
+            who := "要件の文を書いた外部の AI"
+            situation := "列を 1 つ足したとき、ほかの列と大文字と小文字だけが違う名前を付けた"
+            wants := "BigQuery では同じ名前になる列だと、SQL と比べる前に知って直す" }
+          technical := "下書きの検査（check）と検証（verify）は、同じ定義（Spec.System.problems）を使う。" },
+        statements := [``Flowtract.Spec.problems_nil_columns, ``Flowtract.columnFaults_nil] },
+      { title := "2 つの版の要件の比較は、ある検証対象の出力の列が違えば、名前だけの違いでも、その対象を違う列とともに挙げる",
+        description := {
+          scene := some {
+            who := "要件の変更を承認する人"
+            situation := "変更の説明には、条件の追加のことしか書かれていない"
+            wants := "列の名前も変わっているなら、下流への影響を確かめてから承認する" } },
+        statements := [``Flowtract.Catalog.columnChanges_listed] },
+      { title := "仕様が述べる出力の列は、検証の結果が無くても、要件カタログと作業パッケージに示す",
+        description := {
+          scene := some {
+            who := "最終テーブルを使い始める分析担当者"
+            situation := "SQL はまだ書かれておらず、検証の結果も無い"
+            wants := "どの名前の列を、どの型で読めるようになるかを、要件のページで知る" }
+          confirm := [
+            { what := "検証の結果を渡さずに作ったカタログにも、列の名前・型・順序が載ること"
+              how := "scripts/check_saved_results.py が、結果を渡さずに作ったカタログの列を、仕様と見比べる" }]
+          notFormal := "カタログの生成器と画面が、読み取った列を書き出すことについての条件であり、形式仕様の定義の間の関係ではない。" },
+        statements := [] }],
     theorems := [] }]
 
 end Flowtract.Traceability
