@@ -1,5 +1,6 @@
 import Flowtract.Catalog
 import Flowtract.Describe.Doc
+import Flowtract.Schema.Compare
 import Std.Data.HashMap.Lemmas
 
 /-!
@@ -110,6 +111,9 @@ structure IndexItem where
   description : Describe.Description := []
   /-- Names of the assumptions it is stated under (`GeneralItem.premises`). -/
   premises : List String := []
+  /-- Names of the common assumptions of its requirement system
+  (`GeneralItem.commonPremises`). -/
+  commonPremises : List String := []
   deriving DecidableEq, Repr
 
 /-- 意味: 索引の要件が挙げる宣言の名前の全体。要件が挙げる文、条件だけが挙げる文、前提。 -/
@@ -152,9 +156,8 @@ structure Extraction where
   overview : Describe.OverviewText := {}
   /-- The descriptions that could not be read; each is shown as not written. -/
   unread : List Unread := []
-  /-- The name of the constant that declares the schemas of the external input tables; empty if
-  the project names none. -/
-  schemas : List String := []
+  /-- The declared schemas of the external input tables. -/
+  schemas : Schema.Declared := .none
   deriving DecidableEq, Repr
 
 /-! ## The project -/
@@ -255,7 +258,9 @@ def generalOf (find : String → Option Decl) (i : IndexItem) : GeneralItem :=
         statements := p.statements.filterMap fun n => (find n).map (·.digest)
         description := p.description, propositions := p.propositions }
     notes := i.notes, target := i.target, description := i.description
-    premises := i.premises.filterMap fun n => (find n).map (·.digest) }
+    premises := i.premises.filterMap fun n => (find n).map (·.digest)
+    commonPremises := i.commonPremises
+    missing := i.allStatements.filter fun n => (find n).isNone }
 
 /-- **The project the catalog is made from**, given what was extracted. -/
 def projectOf (x : Extraction) : Project :=
@@ -267,8 +272,7 @@ def projectOf (x : Extraction) : Project :=
     library := fun d => entries[d]?
     deps := fun d => (deps[d]?).join
     targets := x.targets
-    goals := x.goals
-    schemas := x.schemas.filterMap fun n => (find n).map (·.digest) }
+    goals := x.goals }
 
 theorem find_eq (x : Extraction) : (fun n => (nameTable x)[n]?) = x.find :=
   funext (nameTable_get x)
@@ -442,8 +446,7 @@ inductive Diagnostic where
   /-- The dependencies of the declaration are not available. -/
   | noDependencies (decl : String)
   /-- The index names a statement — of the requirement or of one of its conditions — or an
-  assumption that was not extracted; or the declaration of the input schemas was not (`item`:
-  empty). -/
+  assumption that was not extracted. -/
   | missingStatement (item : String) (name : String)
   /-- The declaration is not from outside and belongs to no extracted module. -/
   | noModule (decl : String)
@@ -462,42 +465,36 @@ def diagnostics (find : String → Option Decl) (x : Extraction) : List Diagnost
   (x.index.flatMap fun i =>
     (i.allStatements.filter fun n => (find n).isNone).map fun n => .missingStatement i.id n) ++
   ((x.decls.filter fun c => !c.external && !x.modules.any (·.name == c.module)).map
-    fun c => .noModule c.entry.name) ++
-  (x.schemas.filter fun n => (find n).isNone).map fun n => .missingStatement "" n
+    fun c => .noModule c.entry.name)
 
-/-- 題名: 抽出器の報告、外部でない宣言からの行き先の無い参照、依存が入手できない宣言、要件か条件が挙げているのに抽出されなかった文と前提、抽出されなかった入力スキーマの宣言は、すべて診断に載る
+/-- 題名: 抽出器の報告、外部でない宣言からの行き先の無い参照、依存が入手できない宣言、要件か条件が挙げているのに抽出されなかった文と前提は、すべて診断に載る
 
 **Whatever cannot be shown is listed**: every problem the extractor reported, every
 reference that leads nowhere (of a declaration whose references are followed), every
 declaration without available dependencies, and every statement of the index that was
-not extracted, whether the requirement names it or only one of its conditions, every such assumption and
-the declaration of the input schemas. -/
+not extracted, whether the requirement names it or only one of its conditions, and every such assumption. -/
 theorem diagnostics_complete (find : String → Option Decl) (x : Extraction) :
     (∀ p ∈ x.problems, .reported p ∈ diagnostics find x) ∧
     (∀ c ∈ x.decls, c.external = false → ∀ n ∈ c.entry.refs, find n = none →
       .unresolved c.entry.name n ∈ diagnostics find x) ∧
     (∀ c ∈ x.decls, depsOf find c = none → .noDependencies c.entry.name ∈ diagnostics find x) ∧
     (∀ i ∈ x.index, ∀ n, (n ∈ i.statements ∨ (∃ p ∈ i.parts, n ∈ p.statements) ∨
-        n ∈ i.premises) → find n = none → .missingStatement i.id n ∈ diagnostics find x) ∧
-    (∀ n ∈ x.schemas, find n = none → .missingStatement "" n ∈ diagnostics find x) := by
-  refine ⟨fun p hp => ?_, fun c hc he n hn hf => ?_, fun c hc hd => ?_, fun i hi n hn hf => ?_,
-    fun n hn hf => ?_⟩
+        n ∈ i.premises) → find n = none → .missingStatement i.id n ∈ diagnostics find x) := by
+  refine ⟨fun p hp => ?_, fun c hc he n hn hf => ?_, fun c hc hd => ?_, fun i hi n hn hf => ?_⟩
   · simp only [diagnostics, List.mem_append, List.mem_map]
-    exact Or.inl (Or.inl (Or.inl (Or.inl ⟨p, hp, rfl⟩)))
+    exact Or.inl (Or.inl (Or.inl ⟨p, hp, rfl⟩))
   · simp only [diagnostics, List.mem_append, List.mem_flatMap]
-    refine Or.inl (Or.inl (Or.inl (Or.inr ⟨c, hc, ?_⟩)))
+    refine Or.inl (Or.inl (Or.inr ⟨c, hc, ?_⟩))
     simp only [declDiagnostics, he, Bool.false_eq_true, ↓reduceIte, List.mem_append,
       List.mem_map, List.mem_filter]
     exact Or.inl (Or.inr ⟨(n, none), ⟨List.mem_map.2 ⟨n, List.mem_eraseDups.2 hn, by simp [hf]⟩,
       rfl⟩, rfl⟩)
   · simp only [diagnostics, List.mem_append, List.mem_flatMap]
-    refine Or.inl (Or.inl (Or.inl (Or.inr ⟨c, hc, ?_⟩)))
+    refine Or.inl (Or.inl (Or.inr ⟨c, hc, ?_⟩))
     simp [declDiagnostics, hd]
   · simp only [diagnostics, List.mem_append, List.mem_flatMap, List.mem_map, List.mem_filter]
-    refine Or.inl (Or.inl (Or.inr ⟨i, hi, n, ⟨?_, by simp [hf]⟩, rfl⟩))
+    refine Or.inl (Or.inr ⟨i, hi, n, ⟨?_, by simp [hf]⟩, rfl⟩)
     simpa [IndexItem.allStatements, or_assoc] using hn
-  · simp only [diagnostics, List.mem_append, List.mem_map, List.mem_filter]
-    exact Or.inr ⟨n, ⟨hn, by simp [hf]⟩, rfl⟩
 
 /-! ## Changes of wording -/
 
@@ -798,6 +795,8 @@ structure Display where
   bareGoals : List Purpose
   /-- Added, removed and changed listed requirements, if a second extraction was given. -/
   itemDelta : Option ItemDelta
+  /-- How the declared input schemas differ, if a second extraction was given. -/
+  schemas : Option Schema.Comparison := none
   /-- For every changed declaration, what differs, if a second extraction was given. -/
   declKinds : List (String × List DeclChange)
   deriving DecidableEq, Repr
@@ -825,6 +824,7 @@ def display (limit : Nat) (x : Extraction) (baseline : Option Extraction) : Disp
     bareGoals := bareGoals (projectOf x)
     itemDelta := baseline.map fun b =>
       requirementDelta (projectOf b).general (projectOf x).general
+    schemas := baseline.map fun b => Schema.compare b.schemas x.schemas
     declKinds := (baseline.map fun b => x.decls.filterMap fun c =>
       match b.find c.entry.name with
       | some o => if o.digest != c.digest then some (c.entry.name, declChangeKinds o.entry c.entry ++
@@ -963,14 +963,54 @@ theorem display_statements (limit : Nat) (x : Extraction) (b : Option Extraction
 theorem display_comparison (limit : Nat) (x old : Extraction) :
     ((display limit x none).itemDelta = none ∧ (display limit x none).catalog.diff = none ∧
       (display limit x none).declChanges = none ∧ (display limit x none).declKinds = [] ∧
-      (display limit x none).textChanges = []) ∧
+      (display limit x none).textChanges = [] ∧ (display limit x none).schemas = none) ∧
     ((display limit x (some old)).itemDelta =
         some (requirementDelta (projectOf old).general (projectOf x).general) ∧
-      (display limit x (some old)).catalog.diff = some (diff limit (projectOf old) (projectOf x))) ∧
+      (display limit x (some old)).catalog.diff = some (diff limit (projectOf old) (projectOf x)) ∧
+      (display limit x (some old)).schemas = some (Schema.compare old.schemas x.schemas)) ∧
     (display limit x (some old)).catalog.general = (display limit x none).catalog.general ∧
     (display limit x (some old)).modules = (display limit x none).modules ∧
     (display limit x (some old)).unplaced = (display limit x none).unplaced :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, rfl, rfl, rfl⟩
+
+/-- 題名: 比較のどの一覧にも挙がらない要件が挙げる文と前提は、古い方でも新しい方でも、すべて読み取れている
+
+**読み取れなかった文や前提のある要件を、「変わっていない」とはしない。**
+
+変数:
+* `limit` — 依存をたどる歩数の上限。例: 10000
+* `x` — 現在の抽出結果。例: 現在の仕様の抽出結果
+* `old` — 比較の相手の抽出結果。例: 以前の時点の仕様の抽出結果
+* `i` — 索引に挙げた要件。例: `R-01`
+* `o` — 変更の組の、古い方の要件。例: `R-01` の以前の版
+* `ks` — その組の違いの種類。例: 「前提」
+* `n` — 要件が挙げる文か前提の名前。例: `Shop.ordersLarge`
+* `c` — その名前の宣言。例: 前提 `Shop.ordersLarge`
+* `j` — 古い方の、同じ内容の要件。例: 以前の時点の `R-01` -/
+theorem unlisted_read (limit : Nat) (x old : Extraction) (i : IndexItem) (hi : i ∈ x.index)
+    (hadd : generalOf x.find i ∉
+      (requirementDelta (projectOf old).general (projectOf x).general).added)
+    (hch : ∀ o ks, (o, generalOf x.find i, ks) ∉
+      (requirementDelta (projectOf old).general (projectOf x).general).changed)
+    (haff : generalOf x.find i ∉ (diff limit (projectOf old) (projectOf x)).generalAffected)
+    (hun : generalOf x.find i ∉ (diff limit (projectOf old) (projectOf x)).generalUnconfirmed) :
+    (∀ n ∈ i.allStatements, ∃ c ∈ x.decls, c.entry.name = n ∧ x.find n = some c) ∧
+      ∃ j ∈ old.index, generalOf old.find j = generalOf x.find i ∧
+        ∀ n ∈ j.allStatements, ∃ c ∈ old.decls, c.entry.name = n ∧ old.find n = some c := by
+  have read : ∀ (y : Extraction) (k : IndexItem), (generalOf y.find k).missing = [] →
+      ∀ n ∈ k.allStatements, ∃ c ∈ y.decls, c.entry.name = n ∧ y.find n = some c := by
+    intro y k hm n hn
+    cases hf : y.find n with
+    | none =>
+      have : n ∈ (generalOf y.find k).missing := List.mem_filter.2 ⟨hn, by simp [hf]⟩
+      rw [hm] at this; cases this
+    | some c => exact ⟨c, ((y.find_spec n).1 c hf).1, ((y.find_spec n).1 c hf).2, rfl⟩
+  have hg : generalOf x.find i ∈ (projectOf x).general := by
+    rw [projectOf_general]; exact List.mem_map.2 ⟨i, hi, rfl⟩
+  obtain ⟨hold, hm, _⟩ := general_unlisted_unaffected limit _ _ _ hg hadd hch haff hun
+  rw [projectOf_general] at hold
+  obtain ⟨j, hj, he⟩ := List.mem_map.1 hold
+  exact ⟨read x i hm, j, hj, he, read old j (he ▸ hm)⟩
 
 /-- 題名: 索引に挙げたどの要件にも表示モデルのページがあり、抽出できた文のそれぞれに表示がある
 
