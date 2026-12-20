@@ -37,3 +37,18 @@ theorem usesG (g : Gamma) : g.inner.spec = g.inner.spec := rfl
 theorem usesOther (n : Nat) (_h : other n) : n = n := rfl
 
 end ReadbackCases.Vocab
+
+/-! Two ways to read one part: 「n の札の番号」 is the number of the tag of n, or the tag number of n.
+Only this part loses its words; the rest of the statement keeps them. -/
+namespace ReadbackCases.Vocab
+def tagOf (n : Nat) : Nat := n + 1
+def numberOf (n : Nat) : Nat := n + 2
+def tagNumberOf (n : Nat) : Nat := n + 3
+def weightOf (n : Nat) : Nat := n + 4
+reading_phrase tagWords (n : Nat) : "{n}の札" := tagOf n
+reading_phrase numberWords (n : Nat) : "{n}の番号" := numberOf n
+reading_phrase tagNumberWords (n : Nat) : "{n}の札の番号" := tagNumberOf n
+reading_phrase weightWords (n : Nat) : "{n}の重さ" := weightOf n
+def twoWays (n : Nat) : Prop := weightOf n = 1 ∧ numberOf (tagOf n) = 2 ∧ weightOf (n + 1) = 3
+def otherWay (n : Nat) : Prop := weightOf n = 1 ∧ tagNumberOf n = 2 ∧ weightOf (n + 1) = 3
+end ReadbackCases.Vocab

@@ -256,33 +256,41 @@ def schemasJ (v : Vocabulary) : String :=
 
 /-- The tables and columns the assumptions of the project read (`Generator.Premises.dependsOn`):
 the declaration, then per table the columns (name, position) or none for the whole row; none
-instead of the list where nothing is determined. -/
+instead of the list where nothing is determined, then also the reason if a limit was reached. -/
 def premisesJ (env : Environment) (v : Vocabulary) (names : List (String × Name)) : IO String := do
   let mut out := []
   for (s, n) in names do
     let some ci := env.find? n | continue
     if !ci.type.isConstOf ``Flowtract.AssumptionDef then continue
-    let r ← try runCore env attemptBudget (Premises.dependsOn n) catch _ => pure none
+    -- a condition nested too deep is not followed, like a declaration that is read (`tooDeep?`); an
+    -- error can only be the budget of Lean here
+    let (r, over) ← if (tooDeep? ci).isSome then pure (none, true) else
+      try runCore env attemptBudget (Premises.dependsOn n) catch _ => pure (none, true)
     let tables := r.map fun ts => jarr (ts.toList.map fun (t, cs) =>
       let names := (Flowtract.Reading.columnsFor? v.schemas t).getD []
       jarr [jq t, match cs with
         | none => "null"
         | some cs => jarr ((cs.qsort (· < ·)).toList.map fun i =>
             jarr [(Flowtract.Reading.nameAt? names i).elim "null" jq, toString i])])
-    out := out ++ [jarr [jq s, tables.getD "null"]]
+    out := out ++ [jarr ([jq s, tables.getD "null"] ++ if over then [jq "計算の量が上限に達したので、読むカラムを特定していない"] else [])]
   return jarr out
 
 /-- Of a requirement statement: the target table and, per position, the name and the type of the
-column it states. -/
-def targetJ (n : Name) : MetaM (Option String) := do
+column it states (none where they cannot be read from the statement); and, where the readings do not
+use these names, why they show positions. -/
+def targetJ (v : Vocabulary) (n : Name) : MetaM (Option String) := do
   if !((← getEnv).find? n).any (·.type.isConstOf ``Flowtract.ReqDef) then return none
   let c : Expr := .const n []
   let some t ← textOf (← whnf (mkApp (.const ``Flowtract.ReqDef.target []) c)) | return none
-  let some ts ← outputColumnsOf (mkApp (.const ``Flowtract.ReqDef.columns []) c) | return none
+  let some ts ← outputColumnsOf (mkApp (.const ``Flowtract.ReqDef.columns []) c)
+    | return some (jobj [("table", jq t), ("columns", "null"),
+        ("why", jq "この要件の文が述べる列の名前を、文から直接は読み取れないため、最終テーブルの列を位置で示しています。")])
   let type (c : Name) : String :=
     if c == ``Flowtract.Sql.SqlType.int64 then "INT64" else if c == ``Flowtract.Sql.SqlType.bool then "BOOL" else c.toString
-  return some (jobj [("table", jq t), ("columns", jarr (ts.toList.zipIdx.map fun ((n, c), i) =>
-    jarr [jq n, jq (type c), toString i]))])
+  return some (jobj ([("table", jq t), ("columns", jarr (ts.toList.zipIdx.map fun ((n, c), i) =>
+    jarr [jq n, jq (type c), toString i]))] ++
+    if (Flowtract.Reading.columnsFor? v.tables t).isSome then [] else
+      [("why", jq "同じテーブルの列の名前が、ほかの要件の文かスキーマの宣言と一致しないか、そこから読み取れないため、このテーブルの列を位置で示しています。")]))
 
 /-- The reading of one declaration as data. `kind`: `statement`, `definition` or `fields`;
 `e`: the proposition that was read; `printed`: what Lean prints beside it. -/
@@ -495,7 +503,7 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
             match b.getAppFn.constName?.bind env.find? with
             | some (.ctorInfo c) => return c.numParams
             | _ => return 0
-          let target ← targetJ n
+          let target ← targetJ cat.vocabulary n
           return some (← readingJ cx kind (stripM e) d.value k r (target.toList.map (("target", ·))))
         | _ => return none)
       catch _ => pure none

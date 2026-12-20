@@ -310,3 +310,7 @@ ReadbackCases.Columns.numNum ReadbackCases.Columns.numNumSwapped
 ReadbackCases.Columns.numLe ReadbackCases.Columns.numSum
 ReadbackCases.Columns.ltNum ReadbackCases.Columns.leNum
 ReadbackCases.Columns.twoRows ReadbackCases.Columns.twoRowsSwapped
+ReadbackCases.Vocab.twoWays ReadbackCases.Vocab.otherWay
+ReadbackCases.Columns.out4 ReadbackCases.Columns.out4other
+ReadbackCases.Columns.dbPlain ReadbackCases.Columns.dbEq
+ReadbackCases.Columns.dbPlain ReadbackCases.Columns.dbLet

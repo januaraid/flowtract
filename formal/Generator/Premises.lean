@@ -10,7 +10,10 @@ holds, as long as the number of the rows and the values in the listed columns st
 found from the term alone:
 
 * a table variable is one that the condition binds to the content of a named table
-  (`∃ t, db "name" = some t ∧ …`, `∀ t, db "name" = some t → …`, a `match` on `db "name"`);
+  (`∃ t, db "name" = some t ∧ …`, `∀ t, db "name" = some t → …`, the branch `some t` of a
+  `match` on `db "name"`). A `match` with any other pattern that looks into the table
+  (`some (r :: rest)`, `some []`) counts for all columns: which branch is taken, and what its
+  variables stand for, depends on the content;
 * a row variable is one bound to the elements of such a table (`∀ r ∈ t`, `∃ r ∈ t`, the
   function in `t.map f`, `t.filter f`, `t.all f`, …);
 * a row counts for the column `i` where it stands in `r[i]?` with a written position. **Every
@@ -19,7 +22,10 @@ found from the term alone:
   that count for less are the list in `application`, and nothing else is;
 * definitions of the project that get the database, a table or a row are unfolded.
 
-If the database is used in any other way, nothing is determined. Whether a premise *means* a key,
+If the database is used in any other way, nothing is determined. Nor is it where the search takes
+more than `stepLimit` steps: a `let` is looked at where its variable is used, and a definition where
+it is used, so that a short premise can stand for a term without bound. The catalog then shows the
+whole of every table the premise declares, and says so. Whether a premise *means* a key,
 a bound or a relation of two tables is not inferred; the composite key of two positions read in one
 function is seen as two columns of one table.
 
@@ -50,8 +56,13 @@ structure State where
   tables : Array (String × Use) := #[]
   /-- The database is used in a way that names no table. -/
   open_ : Bool := false
+  /-- The steps so far, up to `stepLimit`. -/
+  steps : Nat := 0
 
 abbrev P := StateRefT State MetaM
+
+/-- How many parts of a condition are looked at. An ordinary premise has some hundred. -/
+def stepLimit : Nat := 100000
 
 def reads (t : String) (c : Option Nat) (all : Bool) : P Unit := modify fun st =>
   let add (u : Use) : Use :=
@@ -102,11 +113,40 @@ def touched (as : Array Expr) : P Bool := as.anyM fun a => do
   let some x := a.consumeMData.fvarId? | return false
   return (← get).origins.contains x
 
+/-- What a pattern of a `match` on the content of a table takes from it. -/
+inductive Pattern where
+  /-- `some t`: the branch variable of this number is the table. -/
+  | table (i : Nat)
+  /-- `none`: the table is not there. -/
+  | absent
+  /-- A variable for all that is left, of this number. -/
+  | rest (i : Nat)
+  /-- It looks into the table. -/
+  | inside
+  deriving BEq
+
+/-- The patterns of a matching function with one value to distinguish, `f` applied to its
+parameters: each with the number of the variables of its branch. They are read from its type, where
+a branch is `∀ ys, motive pattern`. -/
+def patternsOf (f : Expr) (alts : Nat) : MetaM (Array (Pattern × Nat)) := do
+  forallBoundedTelescope (← inferType f) (some (2 + alts)) fun xs _ =>
+    (xs.extract 2 xs.size).mapM fun alt => do
+      forallTelescope (← inferType alt) fun ys b => do
+        let p := (b.getAppArgs.back?.getD b).consumeMData
+        let at_ (x : Expr) : Option Nat := ys.findIdx? (· == x.consumeMData)
+        let kind :=
+          if p.isAppOfArity ``Option.some 2 then ((at_ p.appArg!).map Pattern.table).getD .inside
+          else if p.isAppOfArity ``Option.none 1 then .absent
+          else ((at_ p).map Pattern.rest).getD .inside
+        return (kind, ys.size)
+
 mutual
 
 partial def visit (e : Expr) (depth : Nat := 0) : P Unit := do
   let e := e.consumeMData.headBeta
   if !e.hasFVar then return
+  if (← get).steps ≥ stepLimit then return
+  modify fun st => { st with steps := st.steps + 1 }
   match e with
   | .fvar _ => match ← originOf e with
     | some .database => modify fun st => { st with open_ := true }
@@ -181,11 +221,17 @@ partial def application (e : Expr) (depth : Nat) : P Unit := do
       if as.size ≥ m.params + 1 + m.discrs + m.alts && m.discrs == 1 then
         if let some t ← lookedUp as[m.params + 1]! then
           reads t none false
-          for a in as.extract (m.params + 2) as.size do
-            lambdaTelescope a fun xs b => do
-              for x in xs do
-                if (← whnfR (← inferType x)).isAppOfArity ``List 1 || (← inferType x).isConstOf ``Flowtract.Sql.Table then mark x (.table t)
+          let patterns ← patternsOf (mkAppN e.getAppFn (as.extract 0 m.params)) m.alts
+          for k in [0:m.alts] do
+            let (p, n) := patterns[k]?.getD (.inside, 0)
+            lambdaBoundedTelescope as[m.params + 2 + k]! n fun xs b => do
+              match p with
+              | .table i => if h : i < xs.size then mark xs[i] (.table t) else reads t none true
+              | .absent => pure ()
+              | .rest i => if xs[i]?.any (b.containsFVar ·.fvarId!) || xs.size < n then reads t none true
+              | .inside => reads t none true
               visit b depth
+          for a in as.extract (m.params + 2 + m.alts) as.size do visit a depth
           return
     -- a definition of the project that gets one of them
     if depth < 32 && (← touched as) then
@@ -214,13 +260,15 @@ partial def onRows (f : Expr) (t : String) (depth : Nat) : P Unit := do
 end
 
 /-- The tables and columns the condition of an assumption reads; none where they are not
-determined. A table is given with the positions read, or none for the whole row. -/
-def dependsOn (n : Name) : MetaM (Option (Array (String × Option (Array Nat)))) := do
+determined. A table is given with the positions read, or none for the whole row. The second
+component: whether the search ended at `stepLimit`. -/
+def dependsOn (n : Name) : MetaM (Option (Array (String × Option (Array Nat))) × Bool) := do
   let pred ← whnfD (mkApp (.const ``Flowtract.AssumptionDef.pred []) (.const n []))
-  let .lam x t b _ := pred | return none
+  let .lam x t b _ := pred | return (none, false)
   withLocalDeclD x t fun db => do
     let ((), st) ← (do mark db .database; visit (b.instantiate1 db) : P Unit).run {}
-    if st.open_ then return none
-    return some (st.tables.map fun (t, u) => (t, u.columns))
+    if st.steps ≥ stepLimit then return (none, true)
+    if st.open_ then return (none, false)
+    return (some (st.tables.map fun (t, u) => (t, u.columns)), false)
 
 end Generator.Premises

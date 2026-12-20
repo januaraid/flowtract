@@ -159,6 +159,8 @@ reading_phrase partDeltaChanged (d : Catalog.PartDelta) : "{d}で、題名で組
 reading_noun describeRole : "説明の役割" note "概要、利用シーン、対象外など、説明の中の節の役割。" := Describe.Role
 reading_noun describeRoleChange : "説明の変わり方" note "追加、削除、変更のどれか。" := Describe.RoleChange
 reading_phrase roleChangesOf (o n : Describe.Description) : "説明{o}（古い方）と{n}（新しい方）で違う役割と、その変わり方の一覧" := Describe.roleChanges o n
+reading_noun describeSection : "説明の節" note "説明の中の 1 つの節。役割と中身の組。" := Describe.Section
+reading_noun describeDescription : "構造化した説明" note "役割と中身を持つ節の並び。空なら、構造化した説明は無い。" := Describe.Description
 reading_phrase sectionRole (s : Describe.Section) : "{s}の役割" := s.role
 reading_phrase conditionDeltaWords (o n : Catalog.GeneralItem) : "要件{o}（古い方）と{n}（新しい方）の条件の違い" := conditionDelta o n
 reading_phrase conditionsRearrangedWords (o n : Catalog.GeneralItem) : "要件{o}と{n}の条件の違いが並び替えだけであること（真偽値）" := conditionsRearranged o n

@@ -239,7 +239,9 @@ partial def outputColumnsOf (e : Expr) (acc : Array (String × Name) := #[]) : M
 
 /-- The columns each requirement statement of the modules states for its final table, under the
 constant of the statement. Read from the statement alone: the same with or without a verification
-result, and whatever the compiled SQL says. A statement whose columns cannot be read is left out. -/
+result, and whatever the compiled SQL says. A statement whose columns cannot be read (a name that is
+computed) stands here without columns: it agrees with no other statement about the table, so that
+the columns of the table are shown by their positions (`Flowtract.Reading.columnsFor?`). -/
 def targetsIn (env : Environment) : MetaM (List (Name × Flowtract.Schema.Table)) := do
   let mut out := []
   for (m, data) in env.header.moduleNames.zip env.header.moduleData do
@@ -247,15 +249,12 @@ def targetsIn (env : Environment) : MetaM (List (Name × Flowtract.Schema.Table)
     for ci in data.constants do
       unless ci.type.isConstOf ``Flowtract.ReqDef do continue
       let c : Expr := .const ci.name []
-      let t? ← try
-          let some t ← textOf (← whnf (mkApp (.const ``Flowtract.ReqDef.target []) c)) | pure none
-          let some cs ← outputColumnsOf (mkApp (.const ``Flowtract.ReqDef.columns []) c) | pure none
-          let some cols := cs.toList.mapM fun (n, ty) =>
-            if ty == ``Flowtract.Sql.SqlType.int64 then some ({ name := n, type := .int64 } : Flowtract.Schema.Column)
-            else if ty == ``Flowtract.Sql.SqlType.bool then some { name := n, type := .bool } else none | pure none
-          pure (some (ci.name, ({ table := t, columns := cols } : Flowtract.Schema.Table)))
-        catch _ => pure none
-      out := t?.toList ++ out
+      let some t ← try textOf (← whnf (mkApp (.const ``Flowtract.ReqDef.target []) c)) catch _ => pure none | continue
+      let cs ← try outputColumnsOf (mkApp (.const ``Flowtract.ReqDef.columns []) c) catch _ => pure none
+      let columns := (cs.bind fun cs => cs.toList.mapM fun (n, ty) =>
+        if ty == ``Flowtract.Sql.SqlType.int64 then some ({ name := n, type := .int64 } : Flowtract.Schema.Column)
+        else if ty == ``Flowtract.Sql.SqlType.bool then some { name := n, type := .bool } else none).getD []
+      out := (ci.name, { table := t, columns }) :: out
   return out.reverse
 
 /-- Every table whose columns are known: those declared, and the final tables of the statements. -/
@@ -431,6 +430,9 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
   let declared := schemasIn env
   let schemas := declared.map (·.2)
   let targets ← targetsIn env
+  for (n, t) in targets do
+    if t.columns.isEmpty then
+      v := { v with problems := v.problems.push ⟨(privateToUserName n).toString, s!"this statement states no columns for {t.table} that can be read from it, so the readings show the columns of the table by position", true⟩ }
   for (n, ps) in v.rowNames.toList do
     for (x, t) in ps do
       if (Flowtract.Reading.columnsFor? (schemas ++ targets.map (·.2)) t).isNone then
