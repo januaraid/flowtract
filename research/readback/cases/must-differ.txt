@@ -309,3 +309,4 @@ ReadbackCases.Columns.numLe ReadbackCases.Columns.natLe
 ReadbackCases.Columns.numNum ReadbackCases.Columns.numNumSwapped
 ReadbackCases.Columns.numLe ReadbackCases.Columns.numSum
 ReadbackCases.Columns.ltNum ReadbackCases.Columns.leNum
+ReadbackCases.Columns.twoRows ReadbackCases.Columns.twoRowsSwapped

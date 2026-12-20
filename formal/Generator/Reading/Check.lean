@@ -78,6 +78,8 @@ structure Reading where
   reasons : Array String := #[]
   level : Nat := 0
   attempts : Nat := 0
+  /-- No reading was made because a limit on the work was reached, not because one was wrong. -/
+  limited : Bool := false
   deriving Inhabited
 
 /-- What serves a whole catalog. -/
@@ -203,6 +205,9 @@ partial def writtenNouns (v : Vocabulary) (ts : List A) : List String :=
 partial def blockTrees : ABlock → List A
   | .mk _ h ks => h :: ks.toList.flatMap blockTrees
 
+/-- What a reader is told where a limit on the work was reached. -/
+def overLimit : String := "計算の量が上限に達したので、日本語の読み下しを示さない。Lean の原文を見る"
+
 /-- How often a reading is written again. -/
 def attemptLimit : Nat := 24
 
@@ -262,7 +267,8 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
       -- an attempt that used up its budget: one more, and no third
       if tried matches .error _ then
         exhausted := exhausted + 1
-        if exhausted ≥ 2 then break
+        if exhausted ≥ 2 then
+          return { reasons := reasons.push overLimit, attempts := n, extent := .none, limited := true }
       if cfg.level ≥ 3 then break
       cfg := next cfg
     | .ok (blocks, st, (o, l, text)) =>
@@ -307,8 +313,8 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
           cfg := next cfg
       | .tooLong =>
         -- every further attempt writes a longer text
-        reasons := reasons.push "the text is too long to be read back (Flowtract.Reading.workLimit)"
-        break
+        return { reasons := #["the text is too long to be read back (Flowtract.Reading.workLimit)", overLimit]
+                 attempts := n, extent := .none, limited := true }
       | .failed m =>
         reasons := reasons.push m
         -- the positions say what the names of columns do not: they are tried first

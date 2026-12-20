@@ -300,7 +300,7 @@ def readingJ (cx : Context) (kind : String) (e printed : Expr) (numParams : Nat)
     | none => "null"
     | some rs => jarr (rs.toList.map fun (t, p, c) => jarr ([jq t, jq (placeText p)] ++ if c.isEmpty then [] else [jq c]))
   let failed (why : String) : String × Flowtract.Reading.Quality.ReadingFacts :=
-    (jobj [("extent", jq "none"), ("of", jq kind), ("why", jq why), ("lean", lean)], { extent := "none", why })
+    (jobj [("extent", jq "none"), ("of", jq kind), ("why", jq why), ("lean", lean)], { extent := "none", why, made := !r.limited })
   let some l := r.logic | return failed (r.reasons.back?.getD "")
   if r.extent == .none then return failed (((r.unread[0]?).map (·.2.2)).getD (r.reasons.back?.getD ""))
   let trees := lineTrees r.blocks
@@ -480,8 +480,8 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
       continue
     let some r ← readDeclaration cat env n | continue
     if let some why := (env.find? n).bind tooDeep? then
-      out := out.insert s (jobj [("extent", jq "none"), ("of", jq "definition"), ("why", jq why), ("lean", "null")])
-      facts := facts.insert s { extent := "none", why }
+      out := out.insert s (jobj [("extent", jq "none"), ("of", jq (if (env.find? n) matches some (.thmInfo _) then "statement" else "definition")), ("why", jq why), ("lean", "null")])
+      facts := facts.insert s { extent := "none", why, made := false }
       counts := counts.modify (match env.find? n with | some (.thmInfo _) => 2 | _ => 5) (· + 1)
       continue
     for (x, t) in (cat.vocabulary.rowNames[n]?).getD [] do

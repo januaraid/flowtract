@@ -105,7 +105,7 @@ def touched (as : Array Expr) : P Bool := as.anyM fun a => do
 mutual
 
 partial def visit (e : Expr) (depth : Nat := 0) : P Unit := do
-  let e := e.consumeMData
+  let e := e.consumeMData.headBeta
   if !e.hasFVar then return
   match e with
   | .fvar _ => match ← originOf e with
@@ -191,7 +191,7 @@ partial def application (e : Expr) (depth : Nat) : P Unit := do
     if depth < 32 && (← touched as) then
       let env ← getEnv
       let root := (env.getModuleIdxFor? c).bind fun i => env.header.moduleNames[i.toNat]?
-      if root.any (fun m => !([`Init, `Std, `Lean].contains m.getRoot)) then
+      if root.all (fun m => !([`Init, `Std, `Lean].contains m.getRoot)) then
         if let some e' ← unfoldDefinition? e then return ← visit e'.headBeta (depth + 1)
   visit e.getAppFn depth
   for a in as do visit a depth

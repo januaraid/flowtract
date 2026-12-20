@@ -67,7 +67,7 @@ def tooDeep? (ci : ConstantInfo) : Option String :=
     | .defnInfo d => d.value
     | _ => ci.type
   if nesting nestingLimit e > nestingLimit then
-    some s!"式の入れ子が {nestingLimit} 段より深いので、日本語の読み下しを作らない。原文を示す"
+    some s!"式の入れ子が {nestingLimit} 段より深いので、日本語の読み下しを示さない。Lean の原文を見る"
   else none
 
 /-- What a definition says, as a proposition about it: `∀ parameters, (c parameters ↔ body)`,
@@ -185,7 +185,7 @@ def catalogOf (basics : Array Entry) (env : Environment) (written : List Name)
 definition. -/
 def readDeclaration (cat : Catalog) (env : Environment) (n : Name) : IO (Option Reading) := do
   let some ci := env.find? n | return none
-  if let some why := tooDeep? ci then return some { reasons := #[why] }
+  if let some why := tooDeep? ci then return some { reasons := #[why], limited := true }
   let guarded (act : MetaM (Option Reading)) : IO (Option Reading) := do
     try runCore env readingLimit act
     catch e => return some { reasons := #[toString e] }

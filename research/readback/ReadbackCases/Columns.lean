@@ -1,5 +1,6 @@
 import Flowtract.Spec
 import Flowtract.Verify
+import Flowtract.Reading.Vocabulary
 
 /-! Constructed propositions for the names of columns and for values that are stated and named
 (`Generator/Reading/Columns.lean`, `reading_intro`). Two tables have the same column names at
@@ -31,6 +32,16 @@ def both1 : Prop := ∀ db : Database, ∀ t u, db "t.a" = some t → db "t.b" =
 -- what one alternative says of a table does not count in the other
 def orLeak0 : Prop := ∀ (db : Database) (t : Table) (r : Row), r ∈ t → db "t.a" = some t ∨ r[0]? = some none
 def orLeak1 : Prop := ∀ (db : Database) (t : Table) (r : Row), r ∈ t → db "t.a" = some t ∨ r[1]? = some none
+-- the content of a database computed from another one is of no declared table
+def emptied (db : Database) : Database := fun n => if n = "t.a" then some [] else db n
+def computed0 : Prop := ∀ db : Database, ∀ t, emptied db "t.a" = some t → ∀ r ∈ t, r[0]? ≠ some none
+-- two row variables, each of a table of its own; a name nobody declares; a variable that is none
+def twoRows (a b : Row) : Prop := a[1]? = b[1]?
+def twoRowsSwapped (a b : Row) : Prop := a[1]? = b[1]?
+reading_rows twoRows : a => "t.a", b => "t.b"
+reading_rows twoRowsSwapped : a => "t.b", b => "t.a"
+def rowsUnknown (a : Row) : Prop := a[1]? = none
+reading_rows rowsUnknown : z => "t.a"
 -- functions over the rows
 def keyA : Prop := ∀ db : Database, ∀ t, db "t.a" = some t → (t.map fun r => r[0]?).Nodup
 def keyB : Prop := ∀ db : Database, ∀ t, db "t.b" = some t → (t.map fun r => r[0]?).Nodup
