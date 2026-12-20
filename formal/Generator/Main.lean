@@ -264,13 +264,17 @@ def diagnosticJ : Diagnostic → String
   | .missingStatement i n => obj [("kind", q "missing-statement"), ("subject", q i), ("name", q n)]
   | .noModule d => obj [("kind", q "no-module"), ("subject", q d)]
 
-def itemJ (g : GeneralItem) : String :=
+/-- `named`: per condition the names of its propositions as the index gives them; those that could not be read
+(`GeneralItem.missing`) are shown with the condition. -/
+def itemJ (g : GeneralItem) (named : List (List String) := []) : String :=
   obj ([("id", q g.id), ("title", q g.title), ("group", q g.group),
     ("attributes", pairs g.attributes), ("statements", strs g.statements),
     ("category", q g.category), ("purpose", q g.purpose), ("subject", q g.subject),
-    ("parts", arr (g.parts.map fun p =>
+    ("parts", arr (g.parts.zipIdx.map fun (p, k) =>
+      let missing := (named[k]?.getD []).filter (g.missing.contains ·)
       obj (("title", q p.title) :: aboutJs p.about p.description ++
         [("statements", strs p.statements)] ++
+        (if missing.isEmpty then [] else [("missing", strs missing)]) ++
         (if p.propositions.isEmpty then [] else
           [("propositions", arr (p.propositions.map propositionJ))])))),
     ("notes", arr (g.notes.map fun n => arr [q n.1, strs n.2])), ("target", q g.target)] ++
@@ -317,15 +321,17 @@ def conditionJ (names : Std.HashMap String String) (p : Part) : String :=
   obj (("title", q p.title) :: aboutJs p.about p.description ++
     [("statements", strs (p.statements.map fun s => names[s]?.getD s))])
 
-/-- The difference of the conditions of a changed requirement (`Catalog.conditionDelta`).
-Of a changed condition also which statements it no longer names and which it names newly
+/-- The difference of the conditions of a changed requirement (`Catalog.conditionDelta`). A
+difference of the assumptions of a proposition is told per proposition (`premiseMoves`), not a
+second time here. Of a changed condition also which statements it no longer names and which it names newly
 (`Catalog.change`, by content identity). -/
 def conditionsJ (oldN newN : Std.HashMap String String) (d : PartDelta) : String :=
   obj [("added", arr (d.added.map (conditionJ newN))),
     ("removed", arr (d.removed.map (conditionJ oldN))),
-    ("changed", arr (d.changed.map fun (o, n, ks) =>
+    ("changed", arr ((d.changed.map fun (o, n, ks) => (o, n, ks.filter (· != PartChange.premises))).filterMap fun (o, n, ks) =>
+      if ks.isEmpty then none else
       let c := change o.statements n.statements
-      obj [("old", conditionJ oldN o), ("new", conditionJ newN n),
+      some <| obj [("old", conditionJ oldN o), ("new", conditionJ newN n),
         ("kinds", arr (ks.map partChangeJ)),
         ("statementsRemoved", strs (c.removed.map fun s => oldN[s]?.getD s)),
         ("statementsAdded", strs (c.added.map fun s => newN[s]?.getD s))]))]
@@ -423,6 +429,10 @@ structure Compared where
   old : Extraction
   /-- The concise notation of declarations of the old set. -/
   printed : Std.HashMap String String
+  /-- The constants the catalog was asked to read (index, targets, goals, project). -/
+  shown : List String := []
+  /-- The assumptions of the requirements with the tables they declare (`assumptionTables`). -/
+  tables : List (String × Option (List String)) := []
 
 /-- The constant at the head of a type, if it has one. -/
 def tmHead : Tm → Option String
@@ -439,14 +449,29 @@ theorems of the specification. -/
 def isDisplayVocabulary (c : Decl) : Bool :=
   (tmHead c.entry.type).any (·.startsWith "Flowtract.Reading.")
 
-/-- How the declared input schemas differ, per table and column (`Flowtract.Schema.compare`). -/
-def schemasJ : Flowtract.Schema.Comparison → String
-  | .notCompared o n => obj [("compared", bool false), ("oldWhy", opt q o), ("newWhy", opt q n)]
+/-- A column type in full: the fields of a STRUCT with their modes, the element of a RANGE. -/
+partial def typeText : Flowtract.Schema.ColType → String
+  | .struct fs => "STRUCT<" ++ ", ".intercalate (fs.map fun
+      | .mk n t m => n ++ " " ++ typeText t ++ (if m == .nullable then "" else " " ++ m.name)) ++ ">"
+  | .range t => "RANGE<" ++ typeText t ++ ">"
+  | t => t.name
+
+/-- How the declared input schemas differ, per table and column (`Flowtract.Schema.compare`), and
+whether that is a changed premise (`Comparison.premiseChanged`). `tablesOf`: the assumptions of the
+requirements with the tables they declare; none where they could not be read. -/
+def schemasJ (tablesOf : List (String × Option (List String))) (s : Flowtract.Schema.Comparison) : String :=
+  let warn := ("premiseChanged", bool s.premiseChanged)
+  match s with
+  | .notCompared o n => obj [("compared", bool false), warn, ("oldWhy", opt q o), ("newWhy", opt q n)]
   | .compared ts =>
     let side (old new : Bool) : String := if !old then q "added" else if !new then q "removed" else q "changed"
-    let column (c : Flowtract.Schema.Column) : String := obj [("type", q c.type.name), ("mode", q c.mode.name)]
-    obj [("compared", bool true), ("tables", arr (ts.map fun t =>
-      obj [("table", q t.table), ("change", side (!t.old.isEmpty) (!t.new.isEmpty)),
+    let column (c : Flowtract.Schema.Column) : String := obj [
+      ("type", q (typeText c.type ++ (if c.params.isEmpty then "" else "(" ++ ", ".intercalate (c.params.map toString) ++ ")") ++
+        (c.collation.elim "" (" COLLATE " ++ ·)))), ("mode", q c.mode.name)]
+    obj [("compared", bool true), warn,
+      ("undetermined", strs (if s.premiseChanged then (tablesOf.filter (·.2.isNone)).map (·.1) else [])), ("tables", arr (ts.map fun t =>
+      obj [("table", q t.table), ("change", side (!t.old.isEmpty) (!t.new.isEmpty)), ("positionsMoved", bool t.positionsMoved),
+        ("premises", strs ((tablesOf.filter fun a => (a.2.getD []).contains t.table).map (·.1))),
         ("columns", arr (if t.old.isEmpty || t.new.isEmpty then [] else t.columns.map fun (n, o, w) =>
           obj [("name", q n), ("change", side (!o.isEmpty) (!w.isEmpty)),
             ("old", arr (o.map column)), ("new", arr (w.map column))]))]))]
@@ -463,8 +488,8 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
   -- a declaration of the Lean distribution is not a cause that is looked at
   let own (t : Std.HashMap String Decl) (n : String) : Bool :=
     (t[n]?).any fun c => !(c.external && ofDistribution c.module)
-  let marksNew := (dc.changed.filter (own newT)).map (·, "changed") ++
-    (dc.added.filter (own newT)).map (·, "added")
+  -- one that is only referred to newly, or no more, says nothing beyond the declaration that does so
+  let marksNew := dc.changed.map (·, "changed") ++ (dc.added.filter (own newT)).map (·, "added")
   let marksOld := (dc.removed.filter (own oldT)).map (·, "removed")
   let namesOf (names : Std.HashMap String String) (ds : List Digest) : List String :=
     ds.map fun s => names[s]?.getD s
@@ -478,7 +503,28 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
   -- the changed, added and removed declarations that are themselves a premise of a listed requirement
   let premiseNames : Std.HashSet String := Std.HashSet.ofList
     (x.index.flatMap (·.premises) ++ old.index.flatMap (·.premises))
-  let item (g : GeneralItem) : String := obj [("item", itemJ g)]
+  -- what was found below a requirement, besides its own statements and premises, which are named as
+  -- changes of the requirement; nothing more is listed where only these differ
+  let impactJ (p : ItemImpact) : Option String :=
+    let roots := namesOf newN p.new.roots ++ namesOf oldN p.old.roots
+    let found := (causes newT newN p.new marksNew ++ causes oldT oldN p.old marksOld).filter
+      fun c => !roots.contains c.name
+    if p.impact == .possiblyAffected && p.old.roots != p.new.roots && found.isEmpty then none
+    else some (obj [("key", keyJ p.new), ("impact", q (if p.impact == .unconfirmed then "unconfirmed" else "affected")),
+      -- why not confirmed: its statements and assumptions that could not be read; none: the
+      -- dependencies of something below it are not available
+      ("missing", strs (p.old.missing ++ p.new.missing).eraseDups),
+      ("causes", arr ((found.filter fun c => own newT c.name || own oldT c.name).map causeJ))])
+  -- the remarks without those that repeat the assumptions, which are told per proposition
+  let remarks (g : GeneralItem) : List (String × List String) :=
+    g.notes.filter fun m => m.1 != Describe.Check.commonAssumptionsNote && m.1 != Describe.Check.assumptionsNote
+  let kindsOf (o n : GeneralItem) (ks : List ItemChange) : List ItemChange :=
+    if remarks o == remarks n && (ks.contains .premises || ks.contains .premisePlacement || ks.contains .statements)
+    then ks.filter (· != .notes) else ks
+  let item (g : GeneralItem) : String := obj [("item", itemJ { g with notes := remarks g })]
+  -- a proposition without a counterpart of its identifier and kind, with the assumptions it has
+  let unpaired (a b : GeneralItem) : String := arr ((unpairedPropositions a b).map fun p =>
+    obj [("id", q p.id), ("statement", q p.statement), ("premises", strs (a.premisesOf p).eraseDups)])
   let delta := disp.itemDelta.getD ⟨[], [], []⟩
   -- which goals refer to a requirement, where that differs (`Catalog.linkChanges`)
   let links := (linkChanges (projectOf old) (projectOf x)).map fun (g, a, b) =>
@@ -494,24 +540,20 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
       let c := change o.statements n.statements
       -- the same of the assumptions: one whose content changed is in both
       let a := change o.premises n.premises
-      obj [("old", item o), ("new", item n), ("kinds", arr (ks.map itemChangeJ)),
+      obj [("old", item o), ("new", item n), ("kinds", arr ((kindsOf o n ks).map itemChangeJ)),
         ("statementsRemoved", strs (c.removed.eraseDups.map fun s => oldN[s]?.getD s)),
         ("statementsAdded", strs (c.added.eraseDups.map fun s => newN[s]?.getD s)),
         ("premisesRemoved", strs (a.removed.eraseDups.map fun s => oldN[s]?.getD s)),
         ("premisesAdded", strs (a.added.eraseDups.map fun s => newN[s]?.getD s)),
+        ("propositionsRemoved", unpaired o n), ("propositionsAdded", unpaired n o),
         ("premiseMoves", arr ((premiseMoves o n).map fun m => obj [("proposition", q m.proposition),
-          ("kind", q m.kind), ("added", strs m.added), ("removed", strs m.removed)])),
+          ("kind", q m.kind),
+          ("statement", opt q ((n.propositions.find? fun p => p.id == m.proposition && p.kind == m.kind).map (·.statement))), ("added", strs m.added), ("removed", strs m.removed)])),
         ("conditions", conditionsJ oldN newN (conditionDelta o n)),
         ("conditionsRearranged", bool (conditionsRearranged o n))])),
-    ("affected", arr (d.generalAffected.map fun g =>
-      obj [("key", keyJ g), ("causes", arr ((causes newT newN g marksNew ++
-        causes oldT oldN g marksOld).map causeJ))])),
+    ("impacts", arr (d.impacts.filterMap impactJ)),
     ("premiseDeclarations", strs ((dc.changed ++ dc.added ++ dc.removed).filter premiseNames.contains)),
-    ("unconfirmed", arr (d.generalUnconfirmed.map keyJ)),
-    -- why: the statements and assumptions of the requirement that could not be read; none: the
-    -- dependencies of something below it are not available
-    ("unconfirmedMissing", arr (d.generalUnconfirmed.map fun g => arr [keyJ g, strs g.missing])),
-    ("schemas", opt schemasJ disp.schemas),
+    ("schemas", opt (schemasJ cmp.tables) disp.schemas),
     ("goals", goalsJ (goalDelta old.goals x.goals)),
     ("targetsAdded", arr (d.targetInfos.added.map targetJ)),
     ("targetsRemoved", arr (d.targetInfos.removed.map targetJ)),
@@ -532,6 +574,18 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
           ("written", bool (written c)),
           ("pp", cmp.printed[c.entry.name]?.getD "null")])
       else none))]
+
+/-- The constants that write the requirements themselves: those the catalog was asked to read and
+the parts of requirement systems they name. What differs in them is told with the requirements, so
+the lists of changed definitions leave them out. -/
+def requirementTexts (x : Extraction) (shown : List String) : List String :=
+  let table := nameTable x
+  let part (n : String) : Bool := (table[n]?).any fun c =>
+    let t := match c.entry.type with
+      | .app (.const "List" _) e => tmHead e
+      | t => tmHead t
+    t.any ["Flowtract.Spec.System", "Flowtract.Spec.Requirement", "Flowtract.Spec.Condition", "Flowtract.Spec.Proposition"].contains
+  shown ++ (search table shown).keys.filter part
 
 def displayJ (h : IO.FS.Stream) (x : Extraction) (d : Display) (cmp : Option Compared)
     (printedOf readingOf viewsOf : Std.HashMap String String) (header : List (String × String)) : IO Unit := do
@@ -561,10 +615,11 @@ def displayJ (h : IO.FS.Stream) (x : Extraction) (d : Display) (cmp : Option Com
     h.putStr (declJ printedOf readingOf viewsOf v)
   h.putStr "],\"requirements\":["
   first := true
-  for g in d.catalog.general do
+  -- (the requirements of the catalog are those of the index, in its order: `display_pages`)
+  for (g, i) in d.catalog.general.zip x.index do
     if !first then h.putStr ","
     first := false
-    h.putStr (obj [("item", itemJ g.item), ("statements", arr (g.statements.map (statementJ names)))])
+    h.putStr (obj [("item", itemJ g.item (i.parts.map (·.statements))), ("statements", arr (g.statements.map (statementJ names)))])
   let project := projectOf x
   h.putStr ("],\"targets\":" ++ arr (project.targetNames.map fun n =>
     match x.targets.find? (·.name == n) with
@@ -589,9 +644,10 @@ def displayJ (h : IO.FS.Stream) (x : Extraction) (d : Display) (cmp : Option Com
     let isDisp (t : Extraction) (n : String) : Bool := t.decls.any fun e => e.entry.name == n && isDisplayVocabulary e
     (c.added ++ c.changed).filter (isDisp x) ++
       (c.removed.filter fun n => (cmp.map fun o => isDisp o.old n).getD false)
+  let texts := Std.HashSet.ofList ((cmp.map fun c => requirementTexts x c.shown ++ requirementTexts c.old c.shown).getD [])
   h.putStr (",\"declChanges\":" ++ opt (fun (c : DeclChanges) =>
     obj [("added", strs c.added), ("removed", strs c.removed), ("changed", strs c.changed),
-      ("display", strs (display c))])
+      ("display", strs (display c)), ("requirementTexts", strs ((c.added ++ c.changed ++ c.removed).filter texts.contains))])
     d.declChanges)
   h.putStr (",\"declKinds\":" ++ arr (d.declKinds.map fun (n, ks) =>
     arr [q n, arr (ks.map declChangeJ)]))
@@ -608,26 +664,19 @@ def displayJ (h : IO.FS.Stream) (x : Extraction) (d : Display) (cmp : Option Com
 
 /-! ## The quality check of the readings -/
 
-/-- The name of a proposition a requirement lists: the catalog lists the digest of a declaration it
-knows, and the name as written of any other. -/
-def nameOfStatement (x : Extraction) : String → String :=
-  let names : Std.HashMap String String :=
-    x.decls.foldl (fun m c => m.insertIfNew c.digest c.entry.name) {}
-  fun s => names[s]?.getD s
-
 /-- The input of the quality check (`Flowtract.Reading.Quality`): every declaration of the
 catalog that was written by a person, with its title and what its reading found; the places
 of the listed requirements (each condition's statements, then the supporting ones); the
 findings of the vocabulary about declarations of the project itself (not of a package it requires).
 
-A proposition a requirement names counts wherever it is declared: of one in a required package
+The places are those the index names, as it names them (not those the catalog could read): a name that leads
+nowhere is a place too. A proposition a requirement names counts wherever it is declared: of one in a required package
 `titleOf` gives the title (`none`: there is no such declaration; then the check lists it as not
 found). The requirement Flowtract itself adds (normal execution) is left out: its words are
 Flowtract's, and the author of the project could not change them. -/
 def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) (titleOf : String → Option (Option String)) :
     Flowtract.Reading.Quality.Input :=
   let general := d.catalog.general.filter (!·.item.common)
-  let nameOf := nameOfStatement x
   let kindText : DeclKind → String
     | .thm => "theorem" | .defn => "definition" | _ => "other"
   let decls := (x.decls.filter fun c => !c.external && c.parent.isNone).map fun c =>
@@ -638,13 +687,13 @@ def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) (titleOf : S
     ({ place := { group := g.item.group, target := g.item.target, requirement := g.item.id, condition := k + 1
                   conditionText := p.title, declaration := "" }
        scene := (Describe.sceneAt p.description).isSome } : Flowtract.Reading.Quality.Condition)
-  let places := general.flatMap fun g =>
-    let i := g.item
+  let places := (x.index.filter (!·.attributes.contains addedByFlowtract)).flatMap fun i =>
     let at_ (k : Nat) (t : String) (s : String) : Flowtract.Reading.Quality.Place :=
       { group := i.group, target := i.target, requirement := i.id, condition := k, conditionText := t
-        declaration := nameOf s }
+        declaration := s }
     let direct := i.parts.zipIdx.flatMap fun (p, k) => p.statements.map (at_ (k + 1) p.title)
-    direct ++ (i.supporting.eraseDups.map (at_ 0 ""))
+    let named := i.parts.flatMap (·.statements)
+    direct ++ ((i.statements.eraseDups.filter (!named.contains ·)).map (at_ 0 ""))
   -- the vocabulary of a package the project requires (the formal package of Flowtract, for one) is not the project's:
   -- its findings are not reported as the project's, which could not fix them
   let own : Std.HashSet String := x.decls.foldl (fun m c => if c.external then m else m.insert c.entry.name) {}
@@ -772,6 +821,17 @@ def declaredSchemas (env : Environment) : Option Name → Flowtract.Schema.Decla
     | .ok ts => .tables ts
     | .error e => .unread e
 
+/-- The assumptions the requirements of the catalog state, with the tables each declares
+(`AssumptionDef.tables`); none where that is not written as a list of texts. -/
+def assumptionTables (env : Environment) (x : Extraction) : IO (List (String × Option (List String))) :=
+  ((x.index.flatMap (·.premises)).eraseDups.filter fun n =>
+      (env.find? n.toName).any (·.type.isConstOf ``Flowtract.AssumptionDef)).mapM fun n => do
+    let act : MetaM (Option (List String)) := do
+      let l ← Meta.whnf (mkApp (.const ``Flowtract.AssumptionDef.tables []) (.const n.toName []))
+      return (litList l).bind (·.mapM strLit)
+    let ts ← try (·.1) <$> act.run'.toIO { fileName := "<catalog>", fileMap := default } { env } catch _ => pure none
+    return (n, ts)
+
 /-- The declarations a person wrote, by the text of their name, and the goal of normal execution
 where a requirement states it: the one declaration of the formal package that is shown as the content
 of a proposition of the catalog. -/
@@ -868,7 +928,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
       -- an exception here (e.g. an unreadable source file) is reported as input, see above
       let extracted ← try
           runExtract env { roots := a.roots, indexes := a.indexes, targets := has a.targets,
-                           goals := has a.goals, project := has a.project, schemas := declaredSchemas env (has a.inputSchemas),
+                           goals := has a.goals, project := has a.project, schemas := declaredSchemas env a.inputSchemas,
                            systemsOf := Structured.systemsOf env, srcRoot := bs, libRoot := bl }
         catch e => IO.eprintln s!"baseline: {e}"; return 3
       match extracted with
@@ -905,9 +965,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true) shown (recorded.filterMap (·.2.1))
     catch e => pure { counts := s!"none: {e}" }
   let (readingOf, vocabulary, counts) := (rd.readings, rd.vocabulary, rd.counts)
-  let nameOf := nameOfStatement x
-  let titles ← (d.catalog.general.flatMap fun g =>
-      (g.item.parts.flatMap (·.statements) ++ g.item.supporting).map nameOf).eraseDups.filterMapM fun n => do
+  let titles ← (x.index.flatMap fun i => i.parts.flatMap (·.statements) ++ i.statements).eraseDups.filterMapM fun n => do
     if (env.find? n.toName).isNone then return none
     return some (n, (← findDocString? env n.toName).bind Flowtract.Describe.Doc.title?)
   let quality := qualityInput x d rd fun n => (titles.find? (·.1 == n)).map (·.2)
@@ -920,7 +978,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
       let p ← printAll (graft core benv) (written bx bnames want.contains)
       -- also declarations the old set has that changed in wording or content, without notation
       let p := want.fold (fun m k => if m.contains k then m else m.insert k "null") p
-      pure (some ({ old := bx, printed := p } : Compared))
+      pure (some ({ old := bx, printed := p, shown := shown.map toString, tables := ← assumptionTables env x } : Compared))
     | none => pure none
   let t4 ← IO.monoMsNow
   try
