@@ -290,13 +290,25 @@ def requirements : List Entry := [
           technical := "行き先がただ 1 つに決まることは、抽出した宣言の名前が重ならないことを仮定する（Lean の 1 つの環境の中では、宣言の名前は重ならない）。" }, statements := [``Flowtract.Catalog.view_references, ``Flowtract.Catalog.statementView_closure, ``Flowtract.Catalog.display_complete] },
       { title := "抽出した宣言は、すべて表示される",
         description := {
-          summary := "どの宣言も、属するモジュールの中か、どのモジュールにも属さないものの中に表示される。" }, statements := [``Flowtract.Catalog.display_complete] },
+          summary := "どの宣言も、属するモジュールの中か、どのモジュールにも属さないものの中に表示される。"
+          scene := some {
+            who := "形式仕様の専門家"
+            situation := "要件の説明には出てこない補助の定義を、カタログの中で探している"
+            wants := "見つからないときに、表示から漏れただけではないかと疑わずに済ませる" } }, statements := [``Flowtract.Catalog.display_complete] },
       { title := "要件に挙げた命題は、条件を直接述べる命題か、補助定理かの、どちらか一方に表示される",
         description := {
-          summary := "どの命題もどちらかに表示され、補助定理として表示されるものは、条件を直接述べる命題ではない。" }, statements := [``Flowtract.Catalog.GeneralItem.direct_or_supporting, ``Flowtract.Catalog.GeneralItem.supporting_not_direct] },
+          summary := "どの命題もどちらかに表示され、補助定理として表示されるものは、条件を直接述べる命題ではない。"
+          scene := some {
+            who := "要件のレビュー担当者"
+            situation := "1 つの要件に、20 を超える定理の名前が並んでいる"
+            wants := "条件そのものを述べるものから先に読み、補助の定理は必要なときだけ開く" } }, statements := [``Flowtract.Catalog.GeneralItem.direct_or_supporting, ``Flowtract.Catalog.GeneralItem.supporting_not_direct] },
       { title := "目的のツリーと要件の一覧に構造上の問題が報告されないなら、識別子は一意で、どの目標も根に届き、参照はただ 1 つの要件を指す",
         description := {
           summary := "目的のツリーの形の問題（同じ識別子の重複、根から切れた目標、指す先の定まらない参照）は、報告されなければ無い。"
+          scene := some {
+            who := "目的のツリーを直している人"
+            situation := "2 つの要件を 1 つにまとめ、片方の番号を消した"
+            wants := "消した番号を指したままの手段や、どこにもつながらない目標が残っていないかを確かめる" }
           notes := "構造上の問題は報告するだけで、検証の成否の条件にはしない（検証の成立の条件が、目的のツリーを入力に持たないことによる。定義の形によるもので、この命題は述べない）。"
           outOfScope := "目的と要件のつながりが妥当かどうか。この命題は述べない。" }, statements := [``Flowtract.Catalog.outline_wellformed] },
       { title := "要件の表示は、要件と Lean の宣言だけで決まり、検証の結果にも実装の指定にも左右されない",
@@ -334,12 +346,20 @@ def requirements : List Entry := [
       { title := "保存した結果は、命題ごとに属する条件を、条件の文によらない名前で記録し、別の条件に移った命題を見分ける",
         description := {
           summary := "命題が属する条件は、要件の識別子と、要件の中の位置で記録する。命題を別の条件に移せば、違いとして示す。条件の文を書き換えただけなら、移ったとは扱わない。"
+          scene := some {
+            who := "要件を整理しているデータ開発者"
+            situation := "検証の結果を保存した後で、1 つの命題を、別の条件の下へ移した"
+            wants := "移す前の記録を、移した先の条件が証明された記録と読み違えない" }
           technical := "命題の配置は仕様の識別にも入るので、命題が移れば、保存した結果は一致しない。"
           limits := "条件の順を入れ替えた場合や、前に条件を挿入した場合も、位置が変わるので違いになる。"
           notes := "この記録を持たない前の版の保存結果は、推測で補わずに、理由を付けて断る。" }, statements := [``Flowtract.Verify.propositionTexts_place, ``Flowtract.Verify.Status.movedIn_iff, ``Flowtract.Spec.specificationTree_arrangement, ``Flowtract.Verify.Status.PresentProp.of_withoutDisplay] },
       { title := "要件と条件の証明状況は、記録された命題の結果から決まった規則で集約し、命題の無い条件がある要件を「証明済み」とは示さない",
         description := {
           summary := "命題ごとの結果（証明済み・未証明・反例あり）から、条件と要件の状況を決まった規則で求める。命題の無い条件が 1 つでもある要件は「証明済み」ではなく「証明済み・未形式化あり」と示す。"
+          scene := some {
+            who := "要件の責任者"
+            situation := "要件の条件のうち 1 つだけが、まだ言葉でしか書かれていない"
+            wants := "ほかの条件が証明済みでも、要件の全部が証明されたとは受け取らず、残りの 1 つに気づく" }
           technical := [.list [
             "条件は、命題が無ければ未形式化、あれば、その命題の結果のうち最も悪いものである。",
             "要件は、命題が 1 つも無ければ未形式化、反例があれば反例あり、反例が無く未証明の命題があれば未証明、すべて証明済みで命題の無い条件があれば証明済み・未形式化あり、どの条件にも命題がありすべて証明済みなら証明済みである。",
@@ -351,6 +371,10 @@ def requirements : List Entry := [
       { title := "目的・目標・手段には状況を持たせず、下にある条件を状況ごとに 1 度ずつ数えるだけである",
         description := {
           summary := "目的・目標・手段そのものには、証明状況も達成の値も無い。示すのは、その下にある要件の条件を状況ごとに数えたものだけで、複数の手段の下にある条件も 1 度だけ数える。現在の対象についての検証結果が無い条件は、「未証明」とは数えず、形式化済みか未形式化かだけで数える。"
+          scene := some {
+            who := "事業の目的から要件をたどる責任者"
+            situation := "1 つの要件が、2 つの手段の両方に挙がっている"
+            wants := "ある目的の下に、証明できていない条件がいくつ残っているかを、重ねて数えずにつかむ" }
           technical := "数える状況は、現在の対象と一致する（比べた識別がすべて等しい）保存結果のものだけである。それ以外の保存結果の状況は、その実行の記録として別に持ち、現在の状況としては数えない。"
           outOfScope := "下の条件がすべて証明済みであることは、目的や目標が達成されたことを意味しない。" },
         statements := [``Flowtract.Verify.Status.goalBreakdown_total, ``Flowtract.Verify.Status.goalBreakdown_dup, ``Flowtract.Verify.Status.goalBreakdown_unknown, ``Flowtract.Verify.Status.presentKnown_corresponds, ``Flowtract.Verify.Status.stateOf_present] },
@@ -368,12 +392,20 @@ def requirements : List Entry := [
       { title := "通常に終わらなかった保存済みの実行からは証明状況を示さず、終わり方の種類として示す",
         description := {
           summary := "コマンドの誤用、入力の不備、対応範囲外、証拠の矛盾、中断、処理の失敗で終わった実行の保存結果からは、未証明などの証明状況を示さず、終わり方の種類として別に示す。"
+          scene := some {
+            who := "夜間に動かした検証の記録を、翌朝に見るデータ開発者"
+            situation := "実行が途中で失敗して終わり、その記録だけが保存されている"
+            wants := "命題を証明できなかったのではなく、実行が最後まで進まなかったのだと見分ける" }
           technical := "Flowtract の与えない終了コードも、終わり方の種類として示す。終了コード 5 の種類（証拠の矛盾、中断、処理の失敗など）は、終了コード 5 のときだけ与える。"
           state := "保存した結果が現在の対象についてのものかどうか（来歴）を、証明状況とは別の軸に、何を比べたかとともに示すことは、画面の側で行う。この条件の命題は、それを述べない（比べた識別の扱いは、この要件の別の条件が述べる）。" },
         statements := [``Flowtract.Verify.Status.statesOf_anomaly, ``Flowtract.Verify.Status.runKind_normal_iff, ``Flowtract.Verify.Status.runKind_five] },
       { title := "保存された検証結果として読むのは、知っている形式と版の、矛盾の無い文書だけである",
         description := {
           summary := "保存された結果の文書は、形式と版が分かり、中身が自分自身と食い違っていないときだけ読む。それ以外は、理由を付けて断る。"
+          scene := some {
+            who := "保存された検証結果を引き継いだデータ開発者"
+            situation := "リポジトリの統合で、記録のファイルの一部が別の内容と混ざった"
+            wants := "つじつまの合わない記録が結果として表示されず、読めない理由を知る" }
           technical := [
             "読むのは、次のすべてを満たす文書に限る。",
             .list [
@@ -389,6 +421,10 @@ def requirements : List Entry := [
       { title := "`verify` には、保存された検証結果を読む場所を指すオプションが無い",
         description := {
           summary := "保存された結果は表示のためのものであり、新しい検証の材料として `verify` に渡す方法は無い。"
+          scene := some {
+            who := "CI の時間を短くしたいデータ開発者"
+            situation := "前回の検証の成立した記録が、リポジトリに保存してある"
+            wants := "その記録を渡して検証を済ませる指定があるかどうかを確かめる" }
           technical := "保存された結果の場所を指すオプションは `verify` のオプションではなく、それも保存先のオプションも、`verify` が読む場所を指すオプションに入らない。"
           limits := "命題が述べるのは、コマンドラインについての事実だけである。保存された結果が新しい検証の入力にならないことは、設計による（検証の入力に、その項目が無い）。"
           implementation := "保存先が Lean プロジェクトやローカルのパッケージの中なら、何も実行する前に断る。これは製品の実装である。"
@@ -409,6 +445,10 @@ def requirements : List Entry := [
           trust := "カーネルが受理した証明の定理は、問うた目標を証明しているという仮定のもとで成り立つ。" }, statements := [``Flowtract.Verify.shown_is_proved] },
       { title := "カタログは、AI・サーバー・証明を使わずに、同じ入力から同じ内容の、1 つの自己完結した HTML として生成される",
         description := {
+          scene := some {
+            who := "社外に接続できない PC で要件をレビューする人"
+            situation := "カタログを、1 つのファイルとしてメールで受け取った"
+            wants := "何も導入せずにブラウザで開き、作った人が見ているものと同じ内容を読む" }
           confirm := [
             { what := "同じ入力から 2 回生成したページがバイト単位で同じで、1 つのファイルだけで開け、外部の読み込みが無いこと"
               how := "scripts/check_catalog.py に、2 回生成したページを渡す" }]
