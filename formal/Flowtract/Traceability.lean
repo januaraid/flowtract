@@ -1234,7 +1234,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Translate.step_command_line_first, ``Flowtract.Translate.step_reading_refused] },
       { title := "解析器、ランタイム、型の表のどれかが、固定したものと違えば、変換は終了コード 5 で断る",
         description := {
-          summary := "別の解析器で解釈した SQL を、変換の結果として出さない。"
+          summary := "それより前の判定（コマンドライン、成果物の読み取り）を通ったときのことである。別の解析器で解釈した SQL を、変換の結果として出さない。"
           scene := some {
             who := "Flowtract の配布物を作る保守担当者"
             situation := "違う版の解析器のモジュールを、誤って組み込んだ"
@@ -1242,7 +1242,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Translate.step_analyzer_refused] },
       { title := "依存閉包が読む外部テーブルのスキーマの宣言が 1 つでも欠けていれば、変換は終了コード 3 で断る",
         description := {
-          summary := "列の名前や型を、推測で補わない。"
+          summary := "それより前の判定（コマンドライン、成果物の読み取り、解析器）を通ったときのことである。列の名前や型を、推測で補わない。"
           scene := some {
             who := "初めて translate を動かしたデータ開発者"
             situation := "外部の入力テーブルのうち 1 つを、Lean で宣言し忘れた"
@@ -1250,7 +1250,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Translate.step_schema_missing_refused] },
       { title := "依存閉包に増分更新のノードがあれば、変換は終了コード 4 で断る",
         description := {
-          summary := "製品がまだ扱えない更新を、全件を作り直すテーブルとして扱わない。"
+          summary := "それより前の判定を通ったときのことであり、たとえばスキーマの宣言も欠けていれば、そちらが先に終了コード 3 で断られる。製品がまだ扱えない更新を、全件を作り直すテーブルとして扱わない。"
           scene := some {
             who := "増分更新のテーブルを検証しようとしたデータ開発者"
             situation := "対象の上流に、増分更新のテーブルが 1 つある"
@@ -1258,7 +1258,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Translate.step_incremental_refused] },
       { title := "SQL が読むテーブルが、宣言された依存と合わなければ、変換は終了コード 3 で断る",
         description := {
-          summary := "どちらが正しいかを推測せず、食い違いとして断る。"
+          summary := "それより前の判定（成果物、解析器、スキーマの宣言、ノードの種類）を通ったときのことである。どちらが正しいかを推測せず、食い違いとして断る。"
           scene := some {
             who := "依存を手で宣言しているデータ開発者"
             situation := "SQL から外したテーブルが、依存の宣言に残っている"
@@ -1266,7 +1266,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Translate.step_dependencies_refused] },
       { title := "解析器が拒否した文があれば、変換は終了コード 4 で断る",
         description := {
-          summary := "拒否された文を、読めたところまでで変換しない。"
+          summary := "それより前の判定を通ったときのことである。拒否された文を、読めたところまでで変換しない。"
           scene := some {
             who := "SQL を書き換えたデータ開発者"
             situation := "関数の名前の綴りを間違えたままコンパイルした"
@@ -1275,7 +1275,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Translate.step_rejection_refused] },
       { title := "変換が断って終わるときの終了コードは 2 以上であり、成功（0）とも、検証の不成立（1）とも取り違えられない",
         description := {
-          summary := "断る理由が何であっても、そうである。"
+          summary := "変換が自分の判定で断るときも、読み取り（read）の断りをそのまま返すときも、そうである。"
           scene := some {
             who := "CI で translate を動かしているデータ開発者"
             situation := "終了コードだけを見て、次の段へ進むかどうかを決めている"
@@ -1285,7 +1285,7 @@ def requirements : List Entry := [
               how := "scripts/check_translate.py が、一覧（testdata/shop/artifacts/TRANSLATE-CASES.md）の場合をすべて動かす。理由の文は、その出力を読んで確かめる" }]
           technical := "判定の全体（Translate.step）は形式仕様の定義であり、製品はそれをそのまま実行する。断る場合を、判定の順に 1 つずつ、条件として挙げている。どれも「それより前の判定を通ったなら、後に何があっても、この終わり方をする」という形である。"
           limits := "理由の文の内容は、命題で述べない。対象が論理ビューでテーブルを読む場合、型付けの失敗などの、ほかの断り方は、終了コードが 2 以上であることだけを述べる。" },
-        statements := [``Flowtract.Translate.step_stopped_exit] }],
+        statements := [``Flowtract.Translate.step_stopped_exit, ``Flowtract.Translate.reading_refused_exit] }],
     theorems := [``Flowtract.Translate.translate_closure_sound, ``Flowtract.Translate.translate_dag_sound, ``Flowtract.Pipeline.closureSem_asTables, ``Flowtract.Pipeline.closureSem_views_exact, ``Flowtract.Pipeline.exactView_read, ``Flowtract.Pipeline.withViews_unread, ``Flowtract.Pipeline.withViews_view_failure, ``Flowtract.Pipeline.inlined_permitted, ``Flowtract.Pipeline.Example.reader_fails_on_dropped_row, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.Resolved.message_fields_allowed, ``Flowtract.Resolved.builtinName_of_builtin, ``Flowtract.Resolved.Examples.builtins_injective, ``Flowtract.Verify.step_statements_faithful, ``Flowtract.Sql.lowerE_iff, ``Flowtract.Sql.Expr.type_progress, ``Flowtract.Sql.Expr.exact_sem, ``Flowtract.Sql.lowerQ_fails, ``Flowtract.Sql.Examples.badLower_unsound, ``Flowtract.Pipeline.stepExact_schema, ``Flowtract.Sql.Registry.apply_typed, ``Flowtract.Sql.Registry.apply_total, ``Flowtract.Sql.core_consistent, ``Flowtract.Sql.core_includesCore, ``Flowtract.Sql.conn_sem, ``Flowtract.Sql.Registry.apply_eager, ``Flowtract.Sql.Registry.apply_form, ``Flowtract.Sql.SigSpec.exactFn_spec, ``Flowtract.Sql.lowerCore_fails, ``Flowtract.Sql.exact_sem, ``Flowtract.Sql.success_of_rowFun, ``Flowtract.Sql.safe_no_caught_error, ``Flowtract.Sql.safe_uncaught_remains, ``Flowtract.Sql.safe_success, ``Flowtract.Sql.safe_arg_error, ``Flowtract.Sql.safe_abs_min, ``Flowtract.endToEnd_partial, ``Flowtract.endToEnd_total, ``Flowtract.verify_sound, ``Flowtract.Translate.translate_node_sound, ``Flowtract.Resolved.builtins_registered, ``Flowtract.Resolved.Examples.convert_validOrders, ``Flowtract.Resolved.Examples.read_timestamp_refused, ``Flowtract.Resolved.Examples.output_timestamp_refused, ``Flowtract.Resolved.Examples.disagreeing_tree_refused, ``Flowtract.Resolved.Examples.anonymous_output_refused, ``Flowtract.Resolved.Examples.no_output_refused, ``Flowtract.Resolved.Examples.misstated_kind_refused, ``Flowtract.Resolved.Examples.chain_premises, ``Flowtract.Resolved.Examples.chain_sound, ``Flowtract.Resolved.Examples.owner_example_request, ``Flowtract.Resolved.Examples.owner_example_convert, ``Flowtract.Resolved.Examples.unknown_type_refused, ``Flowtract.Translate.srcSem_success_typed, ``Flowtract.Translate.run_translated, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
   { id := "REQ-08",
     title := "証明する目標は要件から機械的に生成し、命題を弱めた証明や、仕様に明示されていない前提を使った証明ではなく、その目標の証明だけを証明済みと判定する",
@@ -2272,7 +2272,7 @@ def requirements : List Entry := [
     description := {
       summary := "コマンドの各操作に許される、ファイルの読み書き。"
       scope := [.list ["操作は describe、instruct、check、verify、read、translate、docs、docs-site の 8 つである。", "作用は、ファイルの読み取り・作成・置き換え、ビルド領域の自身のファイルの書き込み、ビルド領域のビルド用ディレクトリの削除、以前のカタログのファイルの削除、外部との通信、外部プログラムの起動として表したものに限る。"]]
-      outOfScope := [.list ["ビルドツール（lake）が書くもの。verify・check・instruct が起動する lake は、プロジェクト自身のモジュールのコンパイル結果をビルド領域（.flowtract/build）に書き、プロジェクトが要求するパッケージを、それぞれのディレクトリでビルドまたは取得する。これは起動したプログラムの作用であり、許可の定義（Effect）が表す作用に無い。利用者のビルド用ディレクトリ（.lake/build）を lake が読まず、書かないことは、出力先のキー（buildDir、leanLibDir、nativeLibDir、binDir、irDir）をビルド領域に向けた lakefile の写しを lake に渡すことに依り、製品の実装の検査に委ねる（未証明）。lake は、プロジェクトに lake-manifest.json が無いと、それを作る。製品は、lake-manifest.json の無いプロジェクトを、lake を起動する前に、使えない入力として断る（製品の実装の検査に委ねる）。", "出力ファイルの置き方。作成と置き換えは、同じ出力先に一時的な名前で全体を書いてから、その名前に移すことで行う。一時的な名前のファイルは、作用として表していない。", "シェルが削除するディレクトリが、実際に、指定されたプロジェクトの中の .flowtract/build であること（リンクやジャンクションでないことの確認は、製品の実装が行う。未証明）。", "Flowtract が起動する Lean（エラボレータ、証明検査器）が、利用者の Lean コードを処理する中で行う書き込み（Flowtract は制限しない。信頼できないコードのための隔離された環境の用意は、利用者または所属組織の責任である。REQ-30）。"]]
+      outOfScope := [.list ["ビルドツール（lake）が書くもの。verify・check・instruct が起動する lake は、プロジェクト自身のモジュールのコンパイル結果をビルド領域（.flowtract/build）に書き、在るままを使うパッケージを、古いと判断したときに、それぞれのディレクトリでビルドする。これは起動したプログラムの作用であり、許可の定義（Effect）が表す作用に無い。利用者のビルド用ディレクトリ（.lake/build）を lake が読まず、書かないことは、出力先のキー（buildDir、leanLibDir、nativeLibDir、binDir、irDir）をビルド領域に向けた lakefile の写しを lake に渡すことに依り、製品の実装の検査に委ねる（未証明）。lake は、プロジェクトに lake-manifest.json が無いと、それを作る。製品は、lake-manifest.json の無いプロジェクトを、lake を起動する前に、使えない入力として断る（製品の実装の検査に委ねる）。", "出力ファイルの置き方。作成と置き換えは、同じ出力先に一時的な名前で全体を書いてから、その名前に移すことで行う。一時的な名前のファイルは、作用として表していない。", "シェルが削除するディレクトリが、実際に、指定されたプロジェクトの中の .flowtract/build であること（リンクやジャンクションでないことの確認は、製品の実装が行う。未証明）。", "Flowtract が起動する Lean（エラボレータ、証明検査器）が、利用者の Lean コードを処理する中で行う書き込み（Flowtract は制限しない。信頼できないコードのための隔離された環境の用意は、利用者または所属組織の責任である。REQ-30）。"]]
       limits := [.list [
         "この要件の条件が述べる「書き込み」「入力」「既存のファイル」は、ビルド領域（.flowtract）の外の、利用者のファイルについてのものである。verify・check・instruct・translate は、出力先を指定しなくても、プロジェクトの中のビルド領域にロックのファイルを書き、そのビルド用ディレクトリを作り直す（条件 7、8）。",
         "形式命題が述べるのは、操作ごとに許される作用と、ファイルごとの書き方の規則である。実際のファイルシステムの上でそのとおりに動くことは、形式命題の無い条件（末尾の 2 つ）である。"]]
@@ -2432,9 +2432,9 @@ def requirements : List Entry := [
           confirm := [
             { what := "通信の機能を使うコードと、確認していない依存パッケージが無いこと"
               how := "scripts/check_no_network.py を動かす。実際の通信まで確かめるには、通信を記録する道具のもとで検証を動かす" }]
-          technical := "実装の証明義務（EFFECT_002）に依る。Flowtract が起動する Lean が、利用者の Lean コードを処理する中で行う通信は、ここに含まれない（Flowtract は制限しない。REQ-30）。Lean の導入のための通信も、ここに含まれない: verify・check・instruct・translate は、Flowtract が使う Lean のツールチェーンがまだ無いとき、lake を起動し、elan がそれを取得する。プロジェクトが指定するツールチェーンや依存パッケージ（Mathlib など）は、lake が取得する。read・docs・docs-site は、どれも取得せず、必要なら導入のしかたを示して終わる。"
+          technical := "実装の証明義務（EFFECT_002）に依る。Flowtract が起動する Lean が、利用者の Lean コードを処理する中で行う通信は、ここに含まれない（Flowtract は制限しない。REQ-30）。Lean の導入のための通信も、ここに含まれない: verify・check・instruct・translate は、Flowtract が使う Lean のツールチェーンがまだ無いとき、lake を起動し、elan がそれを取得する。プロジェクトが別の版のツールチェーンを指定していれば、elan がそれを取得することがある。依存パッケージ（Mathlib など）は取得しない: 製品は、リビジョンを固定したパッケージが、それ自身のリポジトリとして、マニフェストの指すリビジョンで手元にあることを、lake を起動する前に確かめ、そうでなければ断る。lake には、そのパッケージをディレクトリで示すので、lake は git を動かさない。read・docs・docs-site は、どれも取得せず、必要なら導入のしかたを示して終わる。"
           method := "製品の原文とビルドを、検査スクリプト check_no_network.py で調べる。通信の機能を名指す行が原文に無いこと、起動するプログラムと外部の関数の宣言が、確認済みのものだけであること、依存するパッケージが確認済みのものだけであること、Windows では、コマンドラインの実行ファイルが通信のライブラリを読み込まないことを確かめる。"
-          notFormal := "実行ファイルの動作についての条件で、形式仕様の規則（通信を許可しない）とプログラムとの対応は証明していない。検査は名前を探すものなので、名前の現れない通信は見つけられない。Flowtract が起動する別のプログラムの通信も、対象に入らない。" },
+          notFormal := "実行ファイルの動作についての条件で、形式仕様の規則（通信を許可しない）とプログラムとの対応は証明していない。検査は名前を探すものなので、名前の現れない通信は見つけられない。Flowtract が起動する別のプログラムの通信も、対象に入らない。依存パッケージの lakefile などのコードが自分で行う通信は、防がない。" },
         statements := [] }],
     theorems := [] },
   { id := "REQ-21",
@@ -2565,7 +2565,10 @@ def requirements : List Entry := [
             "上限の値の読み取り（Cli.parseLimit と既定の値）。操作 read と docs で、Lean のプログラムを起動する前に要る。",
             "操作 docs と docs-site のコマンドラインの読み取り。docs-site は Lean のプログラムを動かさない。",
             "ビルドが終わったときの終わり方（Cli.buildOutcome）。写しているのは、終了コードの 2 つの定数である。",
-            "以前のカタログを新しいものに置き換えてよいかの判定（Effects.replaceCatalog）と、カタログの記録の読み取り（Effects.recordedFiles）。ファイルを置く直前に、実際のファイルシステムを見て決める。"]]
+            "以前のカタログを新しいものに置き換えてよいかの判定（Effects.replaceCatalog）と、カタログの記録の読み取り（Effects.recordedFiles）。ファイルを置く直前に、実際のファイルシステムを見て決める。",
+            "出力するファイルの名前が、そのまま使える名前かどうかの判定（Effects.safeName）。どの操作の出力でも、ファイルを置く直前に見る。",
+            "結果の種類から終了コードへの対応（Cli.exitCode）。Lean のプログラムが答えを返す前に、または起動できずに終わるときにも要る。",
+            "生成したファイルの 1 行目の決まった文言。定義と同じ文字の定数を、シェルも持つ。"]]
           trust := "もう一度書いた実装が定義と一致することは、証明していない。"
           notFormal := "製品のプログラムの作り方についての条件であり、形式仕様の中からは述べられない。" },
         statements := [] },
@@ -2767,7 +2770,7 @@ def requirements : List Entry := [
         "上限が実際に働くことは製品の実装（シェル）が行うことで、証明していない。上限による停止は、限られた環境で、有限回確かめただけである。"]]
       trust := [.list ["OS とプロセスの制御（時間の上限の強制と外部プログラムの停止。Windows と Linux では、メモリの上限の、できる範囲の強制）。", "時間切れと技術的な失敗を、正しく区別して結果にすること（製品の入出力層）。"]] },
     guarantees := [
-      { title := "どの呼び出しにも、有限で正の、時間の上限とメモリの上限が適用される", description := { summary := "「無制限」になることはない。"
+      { title := "上限を持つどの操作にも、有限で正の、時間の上限とメモリの上限が決まる", description := { summary := "上限を持つ操作で、上限の値が「無制限」になることはない。"
                                                                        limits := "カタログを組み立てる操作 docs-site は、Lean のプログラムを起動せず、上限のオプションを持たず、どの上限も適用しない。命題が述べるのは、上限の値が決まることである。上限を実際に課すのはシェルで、メモリの上限は macOS には無い。操作 read と docs の上限の値は、シェルが同じ規則で読む（REQ-22）。"
                                                                        scene := some {
                                                                          who := "共用の計算機を管理する人"
@@ -3582,7 +3585,7 @@ def requirements : List Entry := [
             { what := "導入を済ませた環境で、外部への接続を切っても検証が終わること"
               how := "scripts/check_no_network.py で、製品に通信の機能が無いことを調べる。あわせて、接続を切った計算機でサンプルの検証を動かす" }]
           method := "Flowtract の実行ファイルに通信の機能が無いことは、REQ-20 と同じ検査で調べる。解析器のモジュールは、外の機能を 1 つも取り込まないものだけを受け付ける。"
-          limits := "Lean のツールチェーンは別に扱う: プロジェクトが指定するツールチェーンや依存パッケージ（Mathlib など）がまだ手元に無ければ、lake がそれを取得するために通信する。"
+          limits := "Lean のツールチェーンは別に扱う: Flowtract が使う版、またはプロジェクトが指定する版がまだ手元に無ければ、Lean の導入ツール（elan）がそれを取得するために通信する。依存パッケージ（Mathlib など）は、検証の前に、利用者が lake で取得しておく。手元に無いか壊れていれば、検証は、取得せずに、直し方を示して終わる。"
           notFormal := "実行ファイルと、それが起動するプログラムの通信についての条件である。形式仕様の作用の規則は通信を許可しないが（REQ-20）、プログラムがそのとおりに動くことの証明は無い。" },
         statements := [] },
       { title := "製品は、使う Lean のツールチェーンを自分で見つけ、利用者に検索パスの設定を求めない",

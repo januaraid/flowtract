@@ -71,9 +71,11 @@
 //!   run seeing it). A copied package is built with its `lakefile.toml`, of which the output directories
 //!   are taken out: one for which the manifest names another configuration file (`configFile`), or that
 //!   has a `lakefile.lean`, is outside the supported range (`lakefileNotToml`), and one whose
-//!   `lakefile.toml` is missing or cannot be read is refused. `lake` checks that the checkout of a package
-//!   at a revision is at the revision of the manifest (and checks it out if not) and only warns when the
-//!   checkout has local changes; their compiled files are used as `lake` finds them. A stated trust
+//!   `lakefile.toml` is missing or cannot be read is refused. That a package at a
+//!   revision is a repository of its own at the revision of the manifest is read from its files before
+//!   `lake` is started (`packages`; otherwise unusable input, `packageNotAsPinned`), and the manifest of the
+//!   copy names it by its directory, so that `lake` runs no `git` for it and fetches nothing. Local changes of
+//!   the checkout are not looked for; the compiled files are used as `lake` finds them. A stated trust
 //!   boundary of the reports;
 //! * the formal package of Flowtract, wherever the manifest places it: it is a part of the tool, not a part
 //!   of the project under verification. Compiling it anew in every run was measured: about 35 seconds and
@@ -136,8 +138,8 @@
 //! lock (the lock is one between runs of Flowtract, not against other programs); a source that reads, while
 //! it is elaborated, a file outside the directory of its package (by an absolute path, or by a relative one
 //! that leaves the directory: in the copy such a relative path leads elsewhere, and the build fails or
-//! reads another file); a package at a fixed revision whose checkout was changed by hand (`lake` warns and
-//! uses it); the file `.lake/package-overrides.json` of the project,
+//! reads another file); a package at a fixed revision whose checkout was changed by hand (it is
+//! used as it is); the file `.lake/package-overrides.json` of the project,
 //! which the copy does not have, so that lake's overrides of packages take no part.
 //!
 //! Only `.flowtract/build` is ever removed, and only when `.flowtract` and `.flowtract/build` are real
@@ -151,6 +153,7 @@ use std::time::Duration;
 use flowtract_core::read::sha256_hex;
 use flowtract_core::value::{self, Value};
 
+use crate::packages;
 use crate::read;
 use crate::stamp::{self, Named, Stamp, Unsettled};
 
@@ -223,7 +226,7 @@ pub(crate) enum Fault {
     /// The cause lies in what the project is (unusable input), with the word for the rule (`cause` of a
     /// JSON end; empty: none): `buildAreaNotOwn`, `sourcesNotCopied`, `namedPathNotFollowed`,
     /// `namedPathAccessDenied`, `namedPathNotUsable`,
-    /// `sourcesChanging`, `formalPackageNotOfThisTool`.
+    /// `sourcesChanging`, `formalPackageNotOfThisTool`, `packageNotAsPinned`.
     Input(&'static str, Told),
     /// Outside the supported range, with the word for the rule: `lakefileNotToml`.
     Unsupported(&'static str, Told),
@@ -257,6 +260,8 @@ pub(crate) struct Sources {
     /// the packages directory of the project, of every package the manifest names at a fixed revision, and
     /// the directory of a package named by a local path under the name of the formal package.
     pub(crate) as_found: Vec<Found>,
+    /// The packages directory of the project (resolved), if it is there.
+    pub(crate) packages_dir: Option<PathBuf>,
     /// Those of `as_found` that are a package named by a local path under the name of the formal package
     /// (resolved): the loading programs compare every module read from there with the ones they were
     /// built with.
@@ -854,12 +859,22 @@ impl Area {
                 match package.get("type").and_then(Value::str) {
                     // at a fixed revision: used as lake finds it, in its own directory of the packages directory
                     Some("git") => {
-                        let plain: String = name.chars().filter(|c| !matches!(c, '\u{ab}' | '\u{bb}')).collect();
+                        let plain = packages::name_of(package);
                         if plain.is_empty() || plain == "." || plain == ".." || plain.contains(['/', '\\']) {
                             return Err(not_copied(the_manifest.clone(), format!("it names a package at a revision of a repository under a name that is no name of a directory ({})", name), "correct the name of the package in its [[require]] in lakefile.toml and run `lake update`"));
                         }
                         let place = if Path::new(&written_packages).is_absolute() { format!("<package {}>", plain) } else { package_place(shown, &plain, &below(&written_packages, &plain)) };
-                        as_found.extend(packages_dir.as_ref().map(|d| Found { dir: d.join(&plain), name: place }));
+                        // looked at before lake is started (`packages`): lake would fetch or check out what is
+                        // missing, and git would take a damaged one for a part of the repository above it
+                        let at = packages_dir.clone().unwrap_or_else(|| project.join(&written_packages)).join(&plain);
+                        let rev = package.get("rev").and_then(Value::str).unwrap_or("");
+                        if let Some((why, remedy)) = packages::fault(&at, rev) {
+                            return Err(Fault::Input(
+                                "packageNotAsPinned",
+                                about(place.clone(), format!("the package {} of the Lean project {}, which lake-manifest.json names at a fixed revision of a repository, cannot be used. Where: {}. Why: {}. What to do: {}. Nothing was started, fetched or built", plain, shown, place, why, remedy)),
+                            ));
+                        }
+                        as_found.push(Found { dir: at, name: place });
                         placed.push(None)
                     }
                     // by the kind of the entry alone: a package named by a local path is never used as
@@ -1028,6 +1043,10 @@ impl Area {
                 for (k, v) in members.iter_mut() {
                     let (true, Value::Arr(packages)) = (k == "packages", v) else { continue };
                     for (package, place) in packages.iter_mut().zip(&placed) {
+                        if package.get("type").and_then(Value::str) == Some("git") {
+                            *package = packages::by_path(package, &below(&packages_from_copy, &packages::name_of(package)));
+                            continue;
+                        }
                         if let (Value::Obj(fields), Some(place)) = (package, place) {
                             for (k, v) in fields.iter_mut() {
                                 if k == "dir" {
@@ -1055,7 +1074,7 @@ impl Area {
             }
             let mut files: Vec<SourceFile> = first.iter().flat_map(|(_, _, label, entries)| files_found(label, entries)).collect();
             files.sort();
-            return Ok(Sources { project: at_project, packages: copied, as_found, formal, read, files });
+            return Ok(Sources { project: at_project, packages: copied, as_found, packages_dir, formal, read, files });
         }
         Err(Fault::Input(
             "sourcesChanging",
@@ -1331,7 +1350,7 @@ mod tests {
         fs::write(project.join("lakefile.toml"), "name = \"p\"\nbuildDir = \"out\"\n").unwrap();
         fs::write(
             project.join("lake-manifest.json"),
-            "{\"version\": \"1.3.0\", \"packagesDir\": \".lake/packages\", \"packages\": [{\"type\": \"path\", \"name\": \"helper\", \"dir\": \"../helper\"}, {\"type\": \"git\", \"name\": \"fetched\", \"rev\": \"0\"}, {\"type\": \"path\", \"name\": \"\u{ab}flowtract-formal\u{bb}\", \"dir\": \"../formal\"}, {\"type\": \"path\", \"name\": \"inner\", \"dir\": \".lake/packages/inner\"}]}",
+            "{\"version\": \"1.3.0\", \"packagesDir\": \".lake/packages\", \"packages\": [{\"type\": \"path\", \"name\": \"helper\", \"dir\": \"../helper\"}, {\"type\": \"git\", \"name\": \"fetched\", \"rev\": \"1111111111111111111111111111111111111111\", \"subDir\": \"lean\"}, {\"type\": \"path\", \"name\": \"\u{ab}flowtract-formal\u{bb}\", \"dir\": \"../formal\"}, {\"type\": \"path\", \"name\": \"inner\", \"dir\": \".lake/packages/inner\"}]}",
         )
         .unwrap();
         fs::write(project.join("P/A.lean"), "def a := 1\n").unwrap();
@@ -1344,6 +1363,10 @@ mod tests {
         fs::write(inner.join("lakefile.toml"), "name = \"inner\"\n").unwrap();
         fs::write(inner.join("flag.txt"), "inner").unwrap();
         fs::write(helper.join(".lake/stale.olean"), "x").unwrap();
+        for d in ["objects", "refs"] {
+            fs::create_dir_all(project.join(".lake/packages/fetched/.git").join(d)).unwrap();
+        }
+        fs::write(project.join(".lake/packages/fetched/.git/HEAD"), "1".repeat(40)).unwrap();
         let project = project.canonicalize().unwrap();
         let mut area = Area::open(&project, "proj").ok().unwrap();
         area.begin("proj").ok().unwrap();
@@ -1357,7 +1380,8 @@ mod tests {
         assert_eq!(fs::read_to_string(sources.project.join("lakefile.toml")).unwrap(), "packagesDir = \"../../../../.lake/packages\"\nname = \"p\"\n\n");
         let manifest = value::parse(&fs::read_to_string(sources.project.join("lake-manifest.json")).unwrap()).unwrap();
         let dirs: Vec<Option<&str>> = manifest.get("packages").unwrap().arr().iter().map(|p| p.get("dir").and_then(Value::str)).collect();
-        assert_eq!(dirs, vec![Some("../packages/p0"), None, Some("../../../../../formal"), Some("../packages/p3")]);
+        assert_eq!(dirs, vec![Some("../packages/p0"), Some("../../../../.lake/packages/fetched/lean"), Some("../../../../../formal"), Some("../packages/p3")]);
+        assert!(manifest.get("packages").unwrap().arr().iter().all(|p| p.get("type").and_then(Value::str) == Some("path") && p.get("rev").is_none()));
         assert_eq!(manifest.get("packagesDir").and_then(Value::str), Some("../../../../.lake/packages"));
         // the originals are as they were
         assert_eq!(fs::read_to_string(project.join("lakefile.toml")).unwrap(), "name = \"p\"\nbuildDir = \"out\"\n");
@@ -1374,6 +1398,8 @@ mod tests {
                 _ => "",
             }
         };
+        assert_eq!(refused(&|| fs::remove_dir(project.join(".lake/packages/fetched/.git/refs")).unwrap()), "packageNotAsPinned");
+        fs::create_dir(project.join(".lake/packages/fetched/.git/refs")).unwrap();
         assert_eq!(refused(&|| fs::write(formal.join("lakefile.toml"), "name = \"flowtract-formal\"\nbuildDir = \"x\"\n").unwrap()), "formalPackageNotOfThisTool");
         fs::write(formal.join("lakefile.toml"), "name = \"flowtract-formal\"\n").unwrap();
         assert_eq!(refused(&|| fs::write(helper.join("lakefile.lean"), "import Lake\n").unwrap()), "lakefileNotToml");

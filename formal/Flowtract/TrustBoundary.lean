@@ -1055,8 +1055,9 @@ formal model. What it rests on and does not establish:
     the packages are those of the manifest.
   - **The compiled modules of the packages at a fixed revision and of the formal
     package are taken as found** — the packages the manifest names with a revision of a
-    repository (Mathlib among them; `lake` compares the revision of the checkout with the
-    manifest and only warns of local changes in it) and the formal package of Flowtract: they are
+    repository (Mathlib among them; before `lake` is started the shell reads from the files of
+    its repository that it is one of its own at the revision of the manifest, and `lake`
+    fetches none; local changes of the checkout are not looked for) and the formal package of Flowtract: they are
     the files `lake` resolves for the project, are built by `lake` in their own
     directories when it finds them out of date and otherwise not at all. The bytes of the
     modules of a package at a fixed revision are compared with nothing. The modules of the

@@ -7,8 +7,8 @@ import Flowtract.Translate.Artifact
 analyzer, the declared schemas, the kinds of the nodes, the tables the SQL reads, the answers
 of the analyzer. Each theorem here takes one of these judgements, supposes that the ones
 before it passed and this one does not, and says how the run ends — whatever is wrong
-further on. `step_stopped_exit` says that no refusal looks like a success or like a
-verification that was not established.
+further on. `step_stopped_exit` and `reading_refused_exit` say that no refusal looks like a
+success or like a verification that was not established.
 -/
 
 namespace Flowtract.Translate
@@ -502,6 +502,16 @@ theorem refuses_finish (i : StepInput) (st : Static) (p : Progress) : Refuses (f
   · split
     · exact refuses_failed _
     · unfold deliver; refuses
+
+/-- 題名: 読み取りが答えを届けないとき、変換がそのまま返すその結果の終了コードは 2 以上である
+
+変数:
+* `i` — 1 段の入力 -/
+theorem reading_refused_exit (i : StepInput) (h : i.reading.outcome ≠ .delivered) :
+    2 ≤ Cli.exitCode i.reading.outcome := by
+  have hk : Adapter.readKind i.reading.outcome = true := Adapter.readAnswer_kind i.read
+  revert h hk
+  cases i.reading.outcome <;> intro h hk <;> first | exact absurd rfl h | (exact absurd hk (by decide)) | decide | cases hk
 
 /-- 題名: 変換が理由を示して断るとき、その終了コードは 2 以上であり、成功（0）とも、検証の不成立（1）とも取り違えられない
 

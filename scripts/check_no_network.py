@@ -24,7 +24,8 @@ definition of the specification (`Flowtract.Effects.no_network`); that the progr
 What it does not show: it is a search for names, not a proof. It does not see a connection made by a program
 the product starts. Three such connections are known and stated (REQ-20): `verify`, `check`, `instruct` and
 `translate` start `lake` so that elan fetches the toolchain Flowtract itself uses when it is not installed yet;
-`lake` fetches a toolchain or a package that a project names; and code of the user's project can do anything the
+elan fetches a toolchain that a project names (packages are not fetched: crates/flowtract-cli/src/packages.rs;
+scripts/check_verify.py, section `git-packages`); and code of the user's project can do anything the
 user can. `read` and `docs-site` start no `lake`; `docs --results` starts the one that lies in the installed
 toolchain (`&own_lake`), never the launcher of elan, and only to ask whether the project is up to date
 (`--no-build`; scripts/check_saved_results.py watches that run with a proxy that only records). The
