@@ -632,13 +632,25 @@ def requirements : List Entry := [
       { title := "受け付けるのは整った入力だけで、受け付けた内容は与えられたとおりである",
         description := {
           summary := "コマンドラインは、操作の語とどのオプションの名前も既知で、呼び出しが整っているとき、かつそのときに限り受け付ける。"
+          scene := some {
+            who := "検証を呼び出すスクリプトを書く人"
+            situation := "必須の指定を 1 つ書き忘れた"
+            wants := "書き忘れたまま何かが実行されず、呼び出しの誤りとして直せる" }
           technical := "呼び出しが整っているとは、その操作のオプションだけを使い、重複が無く、必須のものがそろい、値が受け付けられることである。" }, statements := [``Flowtract.Cli.parse_ok_iff] },
       { title := "未知の操作と未知のオプションは拒否する",
         description := {
-          summary := "未知のオプションは、どの位置にあっても拒否する。" }, statements := [``Flowtract.Cli.unknown_operation_rejected, ``Flowtract.Cli.unknown_option_rejected] },
+          summary := "未知のオプションは、どの位置にあっても拒否する。"
+          scene := some {
+            who := "検証を手で動かすデータ開発者"
+            situation := "時間の上限を指すオプションの綴りを間違えた"
+            wants := "上限を付けたつもりで、付いていない長い検証を走らせてしまわない" } }, statements := [``Flowtract.Cli.unknown_operation_rejected, ``Flowtract.Cli.unknown_option_rejected] },
       { title := "受け付けた呼び出しでは、1 つのオプションの値は 1 つである",
         description := {
-          summary := "同じオプションが 2 回あるときに、後のものを採るという扱いをしない。" }, statements := [``Flowtract.Cli.value_unique] },
+          summary := "同じオプションが 2 回あるときに、後のものを採るという扱いをしない。"
+          scene := some {
+            who := "CI の設定を共有するチーム"
+            situation := "共通の設定と個別の設定をつなげたら、検証の対象が 2 回指定された"
+            wants := "どちらのテーブルが検証されたのかと迷う前に、重複を直す" } }, statements := [``Flowtract.Cli.value_unique] },
       { title := "検証対象の名前は、ちょうど 1 つのノードを指すときだけ受け付け、あいまいな名前は、すべての候補を示して断る",
         description := {
           summary := "候補が無い名前は「不明」として、候補が複数ある名前は「あいまい」として断る。優先順位で 1 つを選ぶことをしない。"
@@ -649,6 +661,10 @@ def requirements : List Entry := [
       { title := "要件検証は、Lean のプロジェクト、コンパイル成果物、検証対象の 3 つが指定されたときだけ受け付ける",
         description := {
           summary := "どれか 1 つでも指定が無ければ、既定の場所や対象で補わず、呼び出し方の誤りとして断る。"
+          scene := some {
+            who := "Flowtract を初めて使うデータ開発者"
+            situation := "コンパイルした成果物の場所を指定せずに、検証を始めようとした"
+            wants := "手元に残っていた古い成果物が、知らないうちに使われることを防ぐ" }
           confirm := [{ what := "指定したコンパイル成果物が、検証したい現行のソースから作ったものであること" }]
           technical := "dbt の増分更新のモデルが対象の閉包にあるときに要る、ほかの状態のコンパイル結果が足りないことは、成果物を読んで判定する（REQ-06）。" }, statements := [``Flowtract.Cli.compiled_artifacts_named, ``Flowtract.Cli.verify_names_artifacts] }],
     theorems := [``Flowtract.Cli.describe_complete, ``Flowtract.Obligations.parse_refines, ``Flowtract.Examples.Interface.verify_accepted, ``Flowtract.Examples.Interface.defects_rejected] },
