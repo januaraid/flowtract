@@ -619,8 +619,8 @@ inductive Result where
   deriving DecidableEq, Repr
 
 /-- 意味: 結果が「未証明」である理由。証拠が出されていない、証拠どうしが食い違う、明示されて
-いない仮定の使用、仮定の矛盾、不明、対応範囲外、エラー、入力が使えない、のどれか一つ。はじめの
-二つは命題に出された証拠の全体について言う理由、最後の一つは証拠を見る前に決まる理由で、残りは
+いない仮定の使用、仮定の矛盾、不明、対応範囲外、エラー、入力が使えない、出力の列が仕様と違う、のどれか一つ。はじめの
+二つは命題に出された証拠の全体について言う理由、最後の二つは証拠を見る前に決まる理由で、残りは
 証拠一件への判定から決まる理由（`Verdict.reason`）である。
 
 例: 証明は検査を通ったが、要件に書かれていない仮定「order_id は重複しない」を使っていれば
@@ -662,6 +662,9 @@ inductive NotProvedReason where
   設定が読めない、依存閉包がコンパイル済み成果物のものと一致しない）、または命題の文が要件
   ライブラリに定義されていないか対象テーブルとその列の型に合わない。 -/
   | unusableInput
+  /-- 意味: 実装の SQL の出力の列が、仕様の述べる最終テーブルの列と違う（名前か順序）。証明が足りないの
+  ではなく、実装が仕様の述べる列を持っていない。どんな証拠があっても、証明済みにも反例ありにもしない。 -/
+  | outputColumns
   deriving DecidableEq, Repr
 
 /-- 意味: 内部の判定から、利用者に示す結果を決める対応。「証明済み」は証明済み、「反証」は
@@ -674,7 +677,7 @@ def Verdict.result : Verdict → Result
   | .conditional | .unknown | .unsupported | .invalidAssumptions | .error => .notProved
 
 /-- 意味: 証拠一件への内部の判定から、未証明の理由を決める対応。結果が証明済みまたは反例ありの
-判定には理由が無い。「証拠なし」「証拠の食い違い」「入力が使えない」は証拠一件からは決まらない
+判定には理由が無い。「証拠なし」「証拠の食い違い」「入力が使えない」「出力の列が仕様と違う」は証拠一件からは決まらない
 ので、ここには現れない（`Verdict.reason_of_evidence`）。
 
 例: 判定「エラー」の理由は「エラー」。判定「証明済み」には理由が無い。 -/
@@ -715,16 +718,16 @@ theorem result_refuted_iff (v : Verdict) : v.result = .refuted ↔ v = .refuted 
 theorem reason_some_iff (v : Verdict) : (∃ x, v.reason = some x) ↔ v.result = .notProved := by
   cases v <;> simp [Verdict.result, Verdict.reason]
 
-/-- 題名: 証拠 1 件の判定から決まる理由は、「証拠なし」「証拠の食い違い」「入力が使えない」のどれでもない
+/-- 題名: 証拠 1 件の判定から決まる理由は、「証拠なし」「証拠の食い違い」「入力が使えない」「出力の列が仕様と違う」のどれでもない
 
 証拠一件への判定から決まる理由は、「証拠なし」にも「証拠の食い違い」にも「入力が使えない」
-にもならない。
+にも「出力の列が仕様と違う」にもならない。
 
 変数:
 * `v` — 証拠一件への内部の判定。例: 「不明」 -/
 theorem Verdict.reason_of_evidence (v : Verdict) :
     v.reason ≠ some .noEvidence ∧ v.reason ≠ some .conflictingEvidence ∧
-      v.reason ≠ some .unusableInput := by
+      v.reason ≠ some .unusableInput ∧ v.reason ≠ some .outputColumns := by
   cases v <;> simp [Verdict.reason]
 
 /-- 題名: ツールの失敗・対応範囲外・時間切れ・探索の打ち切りという事実は、どれも結果「未証明」に分類される

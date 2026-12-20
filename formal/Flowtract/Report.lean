@@ -1,5 +1,6 @@
 import Flowtract.ReviewModel
 import Flowtract.Schema
+import Flowtract.Columns
 
 /-!
 # Flowtract.Report — the report of a requirement verification
@@ -517,6 +518,9 @@ inductive VerifyCondition where
   対象の正当な入力（閉包が読むソース、閉包の増分更新のノードの更新前の状態）だけを対象に宣言して
   いる。 -/
   | types
+  /-- 意味: どの命題の文が述べる最終テーブルの列も、実装の SQL の出力の列と、数・順序・名前・型の
+  すべてで一致する。成り立たなければ、実装が仕様の述べる列を持っていない。 -/
+  | outputColumns
   /-- 意味: 仕様に命題が 1 つ以上ある。成り立たなければ、検証する命題が無いので、成立としない。 -/
   | nonempty
   /-- 意味: 仕様のどの命題も証明済みで、確認済みの反例も前提の矛盾も出されていない。これが
@@ -531,10 +535,10 @@ decides the exit class.
 
 意味: 要件検証の条件すべてと、それぞれが成り立つかどうかの一覧。証拠に矛盾が無いことの条件、
 入力が使えるかの条件（仕様、対象、入力の仕様との一致、来歴、証拠と命題の対応、実装の版）、対応
-範囲の条件（実行環境、依存閉包）、文と対象テーブルの整合の条件、証明についての条件（命題が
+範囲の条件（実行環境、依存閉包）、文と対象テーブルの整合の条件、出力の列の条件、証明についての条件（命題が
 1 つ以上あること、すべて証明済みであること）の順に並ぶ。
 
-例: 12 個の条件のうち「来歴」だけが不成立、という一覧。 -/
+例: 13 個の条件のうち「来歴」だけが不成立、という一覧。 -/
 def verifyConditions (c : Checkers) (r : Request) : List (VerifyCondition × Bool) :=
   [(.evidenceConsistent, evidenceConsistentOk c r),
    (.wellFormed, decide r.spec.WellFormed), (.target, r.spec.target == r.target),
@@ -543,7 +547,7 @@ def verifyConditions (c : Checkers) (r : Request) : List (VerifyCondition × Boo
    (.implementation, identityOk c r.spec.target r.impl.version r.closureOrder),
    (.environment, environmentOk c r.impl.version r.closureOrder),
    (.support, closureStatus c r.impl.version == .supported), (.types, typesOk c r),
-   (.nonempty, !r.spec.propositions.isEmpty),
+   (.outputColumns, columnsOk c r), (.nonempty, !r.spec.propositions.isEmpty),
    (.obligations, obligationsOk c r)]
 
 /-- 題名: 検証が成立するのは、並べた成立の条件がすべて成り立つとき、かつそのときに限る
@@ -567,12 +571,12 @@ theorem verify_eq_conditions (c : Checkers) (r : Request) :
     cases evidenceMatchedOk r <;>
     cases identityOk c r.spec.target r.impl.version r.closureOrder <;>
     cases environmentOk c r.impl.version r.closureOrder <;>
-    cases (closureStatus c r.impl.version == .supported) <;> cases typesOk c r <;>
+    cases (closureStatus c r.impl.version == .supported) <;> cases typesOk c r <;> cases columnsOk c r <;>
     cases evidenceConsistentOk c r <;> cases obligationsOk c r <;> rfl
 
 /-- 意味: 条件が成り立たないときの終了の大分類。証拠に矛盾が無いことの条件は「処理エラー」、
 仕様・対象・入力の仕様との一致・来歴・証拠と命題の対応・実装の版・型の条件は「入力が使えない」、
-実行環境と依存閉包の対応の条件は「対応範囲外」、命題の有無と証明の条件は「成立しない」。
+実行環境と依存閉包の対応の条件は「対応範囲外」、出力の列の条件、命題の有無と証明の条件は「成立しない」。
 
 例: 条件「来歴」が成り立たないときの大分類は「入力が使えない」。条件「証拠に矛盾が無い」が
 成り立たないときは「処理エラー」。 -/
@@ -581,7 +585,7 @@ def VerifyCondition.exitClass : VerifyCondition → ExitClass
   | .types => .unusableInput
   | .environment | .support => .unsupported
   | .evidenceConsistent => .failure
-  | .nonempty | .obligations => .notEstablished
+  | .outputColumns | .nonempty | .obligations => .notEstablished
 
 /-! ### Aspects of the verification
 
@@ -617,7 +621,7 @@ def VerifyCondition.aspect : VerifyCondition → Aspect
   | .bindings | .evidenceMatched => .provenance
   | .evidenceConsistent | .obligations => .proof
   | .wellFormed | .target | .specification | .nonempty | .implementation | .environment
-  | .support | .types => .consistency
+  | .support | .types | .outputColumns => .consistency
 
 /-! ## Propositions of the specification: result per proposition -/
 
@@ -685,7 +689,8 @@ theorem provedNoConflict_hasVerdict (c : Checkers) (r : Request) (p : PropSpec) 
 
 * その命題の検査が形式化された意味論の中で行えないなら（`propositionPrecheck`）、どんな証拠が
   あっても「未証明」。理由は、実行環境か依存閉包が対応範囲外なら「対応範囲外」、実装の版の入力が
-  使えないか命題の文が対象テーブルに合わないなら「入力が使えない」。
+  使えないか命題の文が対象テーブルに合わないなら「入力が使えない」、SQL の出力の列の名前が
+  文の述べるものと違うなら「出力の列が仕様と違う」。
 * 検証の仕組みに技術的な異常があれば（`HasAnomaly`）「未証明」で、理由は「証拠の食い違い」だけ。
   異常とは、検査と監査を通り明示された前提だけを使う証明（充足可能性の証人の有無は問わない）と
   確認済みの反例の両方があること、または、この命題の証拠が有効な充足可能性の証人を持ち、その
@@ -814,15 +819,16 @@ theorem rowResult_proved_iff (c : Checkers) (r : Request) (p : PropSpec) :
     rowResult c r p = .proved ↔
       VersionValid c r.spec.target r.impl.version r.closureOrder ∧
       closureStatus c r.impl.version = .supported ∧ ReqTypeValid c r p ∧
+      OutputColumnsValid c r p ∧
       ProvedNoConflict r.evidence (fun e => e.key == p.key)
         (evidenceVerdict c r.spec r.impl.version p) ∧
       ¬ HasSatConflict c r p := by
   rw [rowResult_proved_precheck, propositionPrecheck_none_iff, provedNoConflict_hasVerdict]
   constructor
-  · rintro ⟨⟨h1, h2, h3⟩, h4, h5, h6, h7⟩
-    exact ⟨h1, h2, h3, ⟨h4, h5, h6⟩, h7⟩
-  · rintro ⟨h1, h2, h3, ⟨h4, h5, h6⟩, h7⟩
-    exact ⟨⟨h1, h2, h3⟩, h4, h5, h6, h7⟩
+  · rintro ⟨⟨h1, h2, h3, hc⟩, h4, h5, h6, h7⟩
+    exact ⟨h1, h2, h3, hc, ⟨h4, h5, h6⟩, h7⟩
+  · rintro ⟨h1, h2, h3, hc, ⟨h4, h5, h6⟩, h7⟩
+    exact ⟨⟨h1, h2, h3, hc⟩, h4, h5, h6, h7⟩
 
 /-- 題名: 命題の結果が「反例あり」になるのは、検査が形式化された意味論の中で行え、確認済みの反例があり、検査を通った証明も前提の食い違いも無いとき、かつそのときに限る
 
@@ -844,8 +850,9 @@ theorem rowResult_refuted_iff (c : Checkers) (r : Request) (p : PropSpec) :
     rowResult c r p = .refuted ↔
       VersionValid c r.spec.target r.impl.version r.closureOrder ∧
       closureStatus c r.impl.version = .supported ∧ ReqTypeValid c r p ∧
+      OutputColumnsValid c r p ∧
       HasVerdict c r p .refuted ∧ ¬ HasCheckedProof c r p ∧ ¬ HasSatConflict c r p := by
-  rw [rowResult_refuted_precheck, propositionPrecheck_none_iff, and_assoc, and_assoc]
+  rw [rowResult_refuted_precheck, propositionPrecheck_none_iff, and_assoc, and_assoc, and_assoc]
 
 /-- 題名: （検査器が健全なら）結果が「証明済み」の命題は、その証明目標が明示された前提のもとで成り立ち、前提は同時に成り立ちうる
 
@@ -863,10 +870,11 @@ theorem rowResult_proved_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c
     (r : Request) (p : PropSpec) (h : rowResult c r p = .proved) :
     VersionValid c r.spec.target r.impl.version r.closureOrder ∧
     closureStatus c r.impl.version = .supported ∧ ReqTypeValid c r p ∧
+      OutputColumnsValid c r p ∧
     (genGoal r.spec r.impl.version p (r.spec.statedFor p)).denote E ∧
     satDenote E (r.spec.statedFor p) := by
-  obtain ⟨hver, hs, hty, ⟨⟨e, _, _, hv⟩, _⟩, _⟩ := (rowResult_proved_iff c r p).1 h
-  exact ⟨hver, hs, hty, proved_semantics E c hc hv⟩
+  obtain ⟨hver, hs, hty, hcol, ⟨⟨e, _, _, hv⟩, _⟩, _⟩ := (rowResult_proved_iff c r p).1 h
+  exact ⟨hver, hs, hty, hcol, proved_semantics E c hc hv⟩
 
 /-- 題名: （検査器が健全なら）結果が「反例あり」の命題は、その証明目標が明示された前提のもとで成り立たない
 
@@ -884,10 +892,11 @@ theorem rowResult_refuted_sound (E : Elab) (c : Checkers) (hc : CheckersSound E 
     (r : Request) (p : PropSpec) (h : rowResult c r p = .refuted) :
     VersionValid c r.spec.target r.impl.version r.closureOrder ∧
     closureStatus c r.impl.version = .supported ∧ ReqTypeValid c r p ∧
+      OutputColumnsValid c r p ∧
     ¬ (genGoal r.spec r.impl.version p (r.spec.statedFor p)).denote E := by
-  obtain ⟨hver, hs, hty, ⟨e, _, _, hv⟩, _⟩ := (rowResult_refuted_iff c r p).1 h
+  obtain ⟨hver, hs, hty, hcol, ⟨e, _, _, hv⟩, _⟩ := (rowResult_refuted_iff c r p).1 h
   obtain ⟨w, _, hw⟩ := observeWith_refuted hv
-  exact ⟨hver, hs, hty, hc.counterexample _ _ hw⟩
+  exact ⟨hver, hs, hty, hcol, hc.counterexample _ _ hw⟩
 
 /-- 題名: （検査器が健全なら）結果が「反例あり」の命題は、文が定義され、検査した版の意味論のもとで要件そのものが成り立たない
 
@@ -1074,7 +1083,7 @@ theorem rowReasons_noEvidence_iff (c : Checkers) (r : Request) (p : PropSpec) :
         by_cases hr : HasVerdict c r p .refuted <;>
         by_cases hi : HasVerdict c r p .invalidAssumptions <;>
         simp [ha, hp, hr, hi, he, hall, hreason]
-  | some x => rcases propositionPrecheck_some c r p x hg with rfl | rfl <;> simp
+  | some x => rcases propositionPrecheck_some c r p x hg with rfl | rfl | rfl <;> simp
 
 /-- 題名: 理由「証拠の食い違い」が挙がるのは、その命題に技術的な異常があるとき、かつそのときに限る
 
@@ -1102,7 +1111,7 @@ theorem rowReasons_conflicting_iff (c : Checkers) (r : Request) (p : PropSpec) :
     simp [rowReasons, rowOutcome, hg, ha]
   unfold rowReasons rowOutcome
   cases hg : propositionPrecheck c r p with
-  | some x => rcases propositionPrecheck_some c r p x hg with rfl | rfl <;> simp [ha]
+  | some x => rcases propositionPrecheck_some c r p x hg with rfl | rfl | rfl <;> simp [ha]
   | none =>
     by_cases hp : HasVerdict c r p .proved <;>
       by_cases hr : HasVerdict c r p .refuted <;>
@@ -2290,11 +2299,12 @@ theorem attempt_reported (c : Checkers) (r : Request) (p : PropSpec) (e : ProofE
   ⟨attemptRow c r p e, List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, by simpa using hk⟩, rfl⟩,
     rfl, rfl, rfl, by simp [attemptRow]⟩
 
-/-- 題名: 実装の版が検査済みで対応範囲内、文が型に合うとき、証明の条件が成り立つのは、どの命題も「証明済み」と報告されるとき、かつそのときに限る
+/-- 題名: 実装の版が検査済みで対応範囲内、文が型に合い、出力の列が仕様と一致するとき、証明の条件が成り立つのは、どの命題も「証明済み」と報告されるとき、かつそのときに限る
 
 The verification's obligation condition holds exactly when every proposition of the
 specification is reported as proved, provided the implementation version is checked and
-supported, the closure translates and the statements are typed for the target.
+supported, the closure translates, the statements are typed for the target and the output has
+the columns they state.
 
 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
@@ -2302,15 +2312,16 @@ supported, the closure translates and the statements are typed for the target.
 * `p` — 仕様の命題の任意の一つ。例: 要件の事後条件「売上金額は負にならない」 -/
 theorem obligations_all_proved (c : Checkers) (r : Request)
     (hv : VersionValid c r.spec.target r.impl.version r.closureOrder)
-    (hs : closureStatus c r.impl.version = .supported) (ht : TypesValid c r) :
+    (hs : closureStatus c r.impl.version = .supported) (ht : TypesValid c r)
+    (hcol : ∀ p ∈ r.spec.propositions, OutputColumnsValid c r p) :
     obligationsOk c r = true ↔ ∀ p ∈ r.spec.propositions, rowResult c r p = .proved := by
   simp only [obligationsOk, List.all_eq_true, provedNoConflict_iff]
   constructor
   · intro h p hp
     exact (rowResult_proved_iff c r p).2
-      ⟨hv, hs, ht.1 p hp, h p hp, (obligations_no_satConflict c r h).2 p hp⟩
+      ⟨hv, hs, ht.1 p hp, hcol p hp, h p hp, (obligations_no_satConflict c r h).2 p hp⟩
   · intro h p hp
-    exact ((rowResult_proved_iff c r p).1 (h p hp)).2.2.2.1
+    exact ((rowResult_proved_iff c r p).1 (h p hp)).2.2.2.2.1
 
 /-! ### Evidence that matches no proposition -/
 
@@ -3273,7 +3284,25 @@ structure Report where
   /-- 意味: 依存閉包の外にあって、対応しているノードでないもの（閉包のテーブルに書き込みうる候補）の
   一覧。情報であり、検証の成否にも終了コードにも影響しない。 -/
   outsideWriters : List (String × List (String × String)) := []
+  /-- 意味: 仕様が述べる、最終テーブルの出力の列（名前と型、順序どおり）。SQL の出力の列と一致しない文があれば、その
+  最初の文の述べる列。文を読めなければ「なし」。 -/
+  statedColumns : Option (List OutputColumn) := none
+  /-- 意味: この実行の SQL が最終テーブルに与える出力の列（名前と型、順序どおり）。決まらなければ「なし」。 -/
+  sqlColumns : Option (List OutputColumn) := none
   deriving DecidableEq, Repr
+
+/-- 意味: 検証の依頼の仕様が述べる、最終テーブルの出力の列。SQL の出力の列と一致しない命題の文があれば、その最初の
+文から、無ければ最初の命題の文から取る。 -/
+def statedColumnsOf (c : Checkers) (r : Request) : Option (List OutputColumn) :=
+  ((r.spec.propositions.find? fun p => !outputColumnsOk c r p).or r.spec.propositions.head?).bind
+    fun p => (c.lib.req p.statement).map (·.columns)
+
+/-- 意味: 報告書から読み取る、出力の列の食い違いの一覧。仕様の列か SQL の列のどちらかが分からなければ空（その場合は
+`statedColumns` か `sqlColumns` が「なし」であることで見分けられる）。 -/
+def Report.columnDifferences (x : Report) : List ColumnDifference :=
+  match x.statedColumns, x.sqlColumns with
+  | some s, some a => Flowtract.columnDifferences s a
+  | _, _ => []
 
 /-- 意味: 要件検証の報告書を作る関数。検証と同じ入力（信頼する検査器と検証の依頼）だけから、
 報告書のすべての項目を計算する。
@@ -3300,7 +3329,9 @@ def mkReport (c : Checkers) (r : Request) : Report :=
     outsidePremises :=
       .noInterference (r.impl.version.closure.map (·.1)) :: .standardUpdate ::
         ((closureExpectedTables c r.impl.version).getD []).map .existingSchema
-    outsideWriters := outsideWriters c r.impl.version }
+    outsideWriters := outsideWriters c r.impl.version
+    statedColumns := statedColumnsOf c r
+    sqlColumns := c.outputColumns r.impl.version.compiledArtifact r.spec.target }
 
 /-! ### Reading the report -/
 
@@ -3538,7 +3569,8 @@ theorem mkReport_aspects (c : Checkers) (r : Request) :
       (decide r.spec.WellFormed && r.spec.target == r.target &&
         c.spec r.spec.specDigest r.target == some r.spec && !r.spec.propositions.isEmpty &&
         versionOk c r.spec.target r.impl.version r.closureOrder &&
-        (closureStatus c r.impl.version == .supported) && typesOk c r) := by
+        (closureStatus c r.impl.version == .supported) && typesOk c r &&
+        columnsOk c r) := by
   refine ⟨?_, ?_, ?_⟩
   · simp [Report.aspect, mkReport, verifyConditions, VerifyCondition.aspect]
   · show [(VerifyCondition.evidenceConsistent, evidenceConsistentOk c r),
@@ -3551,7 +3583,7 @@ theorem mkReport_aspects (c : Checkers) (r : Request) :
       cases (!r.spec.propositions.isEmpty) <;>
       cases identityOk c r.spec.target r.impl.version r.closureOrder <;>
       cases environmentOk c r.impl.version r.closureOrder <;>
-      cases (closureStatus c r.impl.version == .supported) <;> cases typesOk c r <;> rfl
+      cases (closureStatus c r.impl.version == .supported) <;> cases typesOk c r <;> cases columnsOk c r <;> rfl
 
 /-- 題名: 成立した報告書には、どの命題にも対応しない証拠が無い
 
@@ -3586,7 +3618,7 @@ theorem mkReport_established_aspects (c : Checkers) (r : Request) :
     cases (!r.spec.propositions.isEmpty) <;> cases bindingsOk r <;>
     cases evidenceMatchedOk r <;>
     cases versionOk c r.spec.target r.impl.version r.closureOrder <;>
-    cases (closureStatus c r.impl.version == .supported) <;> cases typesOk c r <;>
+    cases (closureStatus c r.impl.version == .supported) <;> cases typesOk c r <;> cases columnsOk c r <;>
     cases obligationsOk c r <;> rfl
 
 /-- 題名: 報告書に載る反例は、どれも範囲が「形式モデル上」である
@@ -3680,7 +3712,7 @@ theorem mkReport_proved_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c)
       (genGoal r.spec r.impl.version p (r.spec.statedFor p)).denote E ∧
       satDenote E (r.spec.statedFor p) := by
   obtain ⟨p, hpm, rfl⟩ := List.mem_map.1 hrow
-  exact ⟨p, hpm, rfl, rfl, rfl, (rowResult_proved_sound E c hc r p hp).2.2.2⟩
+  exact ⟨p, hpm, rfl, rfl, rfl, (rowResult_proved_sound E c hc r p hp).2.2.2.2⟩
 
 /-- 題名: （検査器が健全なら）報告書で「反例あり」の行は仕様の命題の行で、その証明目標は行に並ぶ前提のもとで成り立たない
 
@@ -3700,7 +3732,7 @@ theorem mkReport_refuted_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c
       row.assumptions = r.spec.statedFor p ∧
       ¬ (genGoal r.spec r.impl.version p (r.spec.statedFor p)).denote E := by
   obtain ⟨p, hpm, rfl⟩ := List.mem_map.1 hrow
-  exact ⟨p, hpm, rfl, rfl, rfl, (rowResult_refuted_sound E c hc r p hp).2.2.2⟩
+  exact ⟨p, hpm, rfl, rfl, rfl, (rowResult_refuted_sound E c hc r p hp).2.2.2.2⟩
 
 /-- 題名: 成立した報告書には満たされない条件が無く、依存閉包は対応範囲内で、どの命題の行も「証明済み」である
 
@@ -3720,7 +3752,7 @@ theorem mkReport_pass (c : Checkers) (r : Request) (h : (mkReport c r).establish
   refine ⟨(mkReport_failed_nil c r).2 h, hv.support, fun row hrow => ?_⟩
   obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hrow
   exact (rowResult_proved_iff c r p).2
-    ⟨hv.version, hv.support, hv.types.1 p hp, hv.obligations p hp,
+    ⟨hv.version, hv.support, hv.types.1 p hp, hv.columns p hp, hv.obligations p hp,
       (obligations_no_satConflict c r hv.obligations).2 p hp⟩
 
 /-- 題名: 報告書の前提の一覧は、仕様が明示した前提の全体である
@@ -3902,7 +3934,8 @@ theorem verify_ignores_unformalized (c : Checkers) (r : Request) (u : List Strin
     read r.spec.specDigest r.target == some { r.spec with unformalized := u } &&
     !r.spec.propositions.isEmpty && bindingsOk r && evidenceMatchedOk r &&
     versionOk c r.spec.target r.impl.version r.closureOrder &&
-    closureStatus c r.impl.version == .supported && typesOk c r && obligationsOk c r) = _
+    closureStatus c r.impl.version == .supported && typesOk c r && columnsOk c r &&
+    obligationsOk c r) = _
   rw [hb]
   rfl
 
@@ -3939,7 +3972,7 @@ theorem report_ignores_unformalized (c : Checkers) (r : Request) (u : List Strin
       (.implementation, identityOk c r.spec.target r.impl.version r.closureOrder),
       (.environment, environmentOk c r.impl.version r.closureOrder),
       (.support, closureStatus c r.impl.version == .supported), (.types, typesOk c r),
-      (.nonempty, !r.spec.propositions.isEmpty), (.obligations, obligationsOk c r)] = _
+      (.outputColumns, columnsOk c r), (.nonempty, !r.spec.propositions.isEmpty), (.obligations, obligationsOk c r)] = _
     rw [hb]
     rfl
   have hrow : assumptionRow { c with spec := read }
@@ -4158,7 +4191,7 @@ theorem exit_failure_iff (c : Checkers) (r : Request) :
         (.implementation, identityOk c r.spec.target r.impl.version r.closureOrder),
         (.environment, environmentOk c r.impl.version r.closureOrder),
         (.support, closureStatus c r.impl.version == .supported), (.types, typesOk c r),
-        (.nonempty, !r.spec.propositions.isEmpty), (.obligations, obligationsOk c r)]) =
+        (.outputColumns, columnsOk c r), (.nonempty, !r.spec.propositions.isEmpty), (.obligations, obligationsOk c r)]) =
     .failure ↔ _
   refine (exitClass_single_split VerifyCondition.exitClass _ _ _ _ _ (by decide) ?_ rfl ?_).trans ?_
   · simp
@@ -4205,7 +4238,7 @@ theorem exit_notEstablished_iff (c : Checkers) (r : Request) :
         (.implementation, identityOk c r.spec.target r.impl.version r.closureOrder),
         (.environment, environmentOk c r.impl.version r.closureOrder),
         (.support, closureStatus c r.impl.version == .supported), (.types, typesOk c r)]) ++
-       [(.nonempty, !r.spec.propositions.isEmpty), (.obligations, obligationsOk c r)]) =
+       [(.outputColumns, columnsOk c r), (.nonempty, !r.spec.propositions.isEmpty), (.obligations, obligationsOk c r)]) =
     .notEstablished ↔ _
   refine (exitClass_notEstablished_split VerifyCondition.exitClass _ _ ?_ ?_).trans ?_
   · simp [VerifyCondition.exitClass]
@@ -4213,26 +4246,133 @@ theorem exit_notEstablished_iff (c : Checkers) (r : Request) :
   rw [List.all_append, Bool.and_eq_true, inputConditions_iff]
   have hobl : VersionValid c r.spec.target r.impl.version r.closureOrder →
       closureStatus c r.impl.version = .supported → TypesValid c r →
-      (obligationsOk c r = false ↔ ∃ p ∈ r.spec.propositions, rowResult c r p ≠ .proved) := by
+      ((columnsOk c r = false ∨ obligationsOk c r = false) ↔
+        ∃ p ∈ r.spec.propositions, rowResult c r p ≠ .proved) := by
     intro hv hs ht
+    cases hcb : columnsOk c r with
+    | false =>
+      refine ⟨fun _ => Classical.byContradiction fun hno => ?_, fun _ => .inl rfl⟩
+      have : columnsOk c r = true := (columnsOk_iff c r).2 fun p hp =>
+        ((rowResult_proved_iff c r p).1
+          (Classical.byContradiction fun hne => hno ⟨p, hp, hne⟩)).2.2.2.1
+      rw [hcb] at this
+      cases this
+    | true =>
+    have hcol := (columnsOk_iff c r).1 hcb
+    simp only [Bool.true_eq_false, false_or]
     constructor
     · intro hf
       refine Classical.byContradiction fun hno => ?_
-      have : obligationsOk c r = true := (obligations_all_proved c r hv hs ht).2 fun p hp =>
+      have : obligationsOk c r = true := (obligations_all_proved c r hv hs ht hcol).2 fun p hp =>
         Classical.byContradiction fun hne => hno ⟨p, hp, hne⟩
       rw [hf] at this
       cases this
     · rintro ⟨p, hp, hne⟩
       cases hob : obligationsOk c r with
       | false => rfl
-      | true => exact absurd ((obligations_all_proved c r hv hs ht).1 hob p hp) hne
+      | true => exact absurd ((obligations_all_proved c r hv hs ht hcol).1 hob p hp) hne
   simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_false_iff,
     Bool.not_eq_false', List.isEmpty_iff, evidenceConsistentOk_iff]
   constructor
   · rintro ⟨⟨h0, h1, h2, h3, h4, hm, h5, h6, h7⟩, h9⟩
-    exact ⟨h0, h1, h2, h3, h4, hm, h5, h6, h7, h9.imp id (hobl h5 h6 h7).1⟩
+    refine ⟨h0, h1, h2, h3, h4, hm, h5, h6, h7, ?_⟩
+    rcases h9 with h | h | h
+    · exact .inr ((hobl h5 h6 h7).1 (.inl h))
+    · exact .inl h
+    · exact .inr ((hobl h5 h6 h7).1 (.inr h))
   · rintro ⟨h0, h1, h2, h3, h4, hm, h5, h6, h7, h9⟩
-    exact ⟨⟨h0, h1, h2, h3, h4, hm, h5, h6, h7⟩, h9.imp id (hobl h5 h6 h7).2⟩
+    refine ⟨⟨h0, h1, h2, h3, h4, hm, h5, h6, h7⟩, ?_⟩
+    rcases h9 with h | h
+    · exact .inr (.inl h)
+    · exact ((hobl h5 h6 h7).2 h).imp id .inr
+
+/-- 題名: 検証が成立した報告では、仕様が述べる出力の列と SQL の出力の列がどちらも分かっていて、同じであり、食い違いは 0 件である
+
+変数:
+* `c` — 信頼する検査器一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: `mart.valid_orders` についての依頼 -/
+theorem established_columns (c : Checkers) (r : Request) (h : (mkReport c r).established = true) :
+    ∃ cs, (mkReport c r).statedColumns = some cs ∧ (mkReport c r).sqlColumns = some cs ∧
+      (mkReport c r).columnDifferences = [] := by
+  have hv := (verify_iff c r).1 ((mkReport_established c r).symm.trans h)
+  obtain ⟨p, ps, hps⟩ := List.exists_cons_of_ne_nil hv.nonempty
+  have hf : r.spec.propositions.find? (fun p => !outputColumnsOk c r p) = none := by
+    rw [List.find?_eq_none]
+    intro q hq
+    simp [(outputColumnsOk_iff c r q).2 (hv.columns q hq)]
+  obtain ⟨rd, hrd, hc⟩ := hv.columns p (by rw [hps]; exact List.mem_cons_self)
+  have h1 : (mkReport c r).statedColumns = some rd.columns := by
+    show statedColumnsOf c r = _
+    unfold statedColumnsOf
+    rw [hf, hps]
+    simp [hrd]
+  have h2 : (mkReport c r).sqlColumns = some rd.columns := hc
+  refine ⟨rd.columns, h1, h2, ?_⟩
+  unfold Report.columnDifferences
+  rw [h1, h2]
+  exact (columnDifferences_nil_iff _ _).2 rfl
+
+/-- 題名: SQL の出力の列が仕様の述べる列と一致せず、どちらの列も分かっている報告には、食い違いが 1 件以上挙がっている
+
+変数:
+* `c` — 信頼する検査器一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 同じ型の 2 つの列の名前を入れ替えた SQL についての依頼
+* `s`、`a` — 報告の、仕様が述べる列と SQL の出力の列 -/
+theorem columns_differences_listed (c : Checkers) (r : Request) (h : columnsOk c r = false)
+    (s a : List OutputColumn) (hs : (mkReport c r).statedColumns = some s)
+    (ha : (mkReport c r).sqlColumns = some a) : (mkReport c r).columnDifferences ≠ [] := by
+  have hd : (mkReport c r).columnDifferences = Flowtract.columnDifferences s a := by
+    unfold Report.columnDifferences; rw [hs, ha]
+  rw [hd]
+  intro hn
+  have he := (columnDifferences_nil_iff s a).1 hn
+  have hs' : statedColumnsOf c r = some s := hs
+  have ha' : c.outputColumns r.impl.version.compiledArtifact r.spec.target = some a := ha
+  unfold statedColumnsOf at hs'
+  cases hf : r.spec.propositions.find? (fun p => !outputColumnsOk c r p) with
+  | none =>
+    rw [List.find?_eq_none] at hf
+    have : columnsOk c r = true := by
+      simp only [columnsOk, List.all_eq_true]
+      intro p hp; simpa using hf p hp
+    rw [h] at this; cases this
+  | some p =>
+    rw [hf] at hs'
+    have hp := List.find?_some hf
+    simp only [Option.some_or, Option.bind_some, Option.map_eq_some_iff] at hs'
+    obtain ⟨rd, hrd, rfl⟩ := hs'
+    simp [outputColumnsOk, hrd, ha', he] at hp
+
+/-- 題名: 入力が使え、対応範囲内で、型が合うのに、SQL の出力の列が仕様の述べる列と違えば、「成立しない」（終了コード 1）で終わり、理由は出力の列が違うことである
+
+**A difference of the output columns is its own reason.** Where the input is usable, the closure
+is in the supported range and the types agree, and the output of the SQL does not have the columns
+some statement states, the report ends with "not established", and the first condition that fails
+is the one about the output columns — not a missing proof, whatever evidence exists.
+
+変数:
+* `c` — 信頼する検査器一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 列 `order_id` を `id` と名付けて出力する SQL についての依頼 -/
+theorem output_columns_reason (c : Checkers) (r : Request)
+    (hnc : ∀ p ∈ r.spec.propositions, ¬ HasAnomaly c r p) (h1 : r.spec.WellFormed)
+    (h2 : r.spec.target = r.target) (h3 : c.spec r.spec.specDigest r.target = some r.spec)
+    (h4 : BindingsValid r) (h5 : EvidenceMatched r)
+    (h6 : VersionValid c r.spec.target r.impl.version r.closureOrder)
+    (h7 : closureStatus c r.impl.version = .supported) (h8 : TypesValid c r)
+    (h : columnsOk c r = false) :
+    (mkReport c r).exitClass = .notEstablished ∧
+      (mkReport c r).exitReason = some .outputColumns := by
+  have h0 := (evidenceConsistentOk_iff c r).2 hnc
+  have hin := (inputConditions_iff c r).2 ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
+  simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true] at hin
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ := hin
+  constructor
+  · show exitClassOf VerifyCondition.exitClass (verifyConditions c r) = _
+    simp only [verifyConditions, h0, a1, a2, a3, a4, a5, a6, a7, a8, a9, h]
+    rfl
+  · show firstFailed (verifyConditions c r) = _
+    simp only [verifyConditions, h0, a1, a2, a3, a4, a5, a6, a7, a8, a9, h]
+    rfl
 
 /-- 題名: 技術的な異常が無く、どの命題にも対応しない証拠を含む依頼は、「入力が使えない」（終了コード 3）で終わる
 
@@ -4645,7 +4785,7 @@ theorem empty_spec_no_evidence (c : Checkers) (r : Request) (he : r.spec.proposi
     simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true] at hin
     obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ := hin
     show firstFailed (verifyConditions c r) = some .nonempty
-    simp [verifyConditions, firstFailed, hcons, a1, a2, a3, a4, a5, a6, a7, a8, a9, he]
+    simp [verifyConditions, firstFailed, hcons, a1, a2, a3, a4, a5, a6, a7, a8, a9, he, columnsOk]
 
 /-- 題名: 命題が無いのに証拠がある検証は「入力が使えない」で終わり、どの証拠も「どの命題にも対応しない証拠」に並ぶ
 
@@ -4871,7 +5011,7 @@ theorem unused_evidence_no_effect (c : Checkers) (r : Request) (e : ProofEvidenc
     evidenceMatchedOk { r with evidence := e :: r.evidence } &&
     versionOk c r.spec.target r.impl.version r.closureOrder &&
     closureStatus c r.impl.version == .supported && typesOk c r &&
-    obligationsOk c { r with evidence := e :: r.evidence }) = _
+    columnsOk c r && obligationsOk c { r with evidence := e :: r.evidence }) = _
   rw [h1, h2, h3]
   rfl
 
@@ -5095,7 +5235,7 @@ theorem unstated_evidence_no_effect (c : Checkers) (r : Request) (e : ProofEvide
         (.implementation, identityOk c r.spec.target r.impl.version r.closureOrder),
         (.environment, environmentOk c r.impl.version r.closureOrder),
         (.support, closureStatus c r.impl.version == .supported), (.types, typesOk c r),
-        (.nonempty, !r.spec.propositions.isEmpty),
+        (.outputColumns, columnsOk c r), (.nonempty, !r.spec.propositions.isEmpty),
         (.obligations, obligationsOk c { r with evidence := e :: r.evidence })] = _
     rw [h0, h1, h2, h3]
     rfl

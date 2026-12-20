@@ -750,7 +750,101 @@ theorem confirmed_counterexample_realizable (sha : ByteArray → String) (si : S
 
 /-! ## One verification, end to end -/
 
-/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、どの命題についても、宣言に合い（REQUIRED の列に NULL が無いことを含む）、宣言された入力テーブルがすべて在り、その命題に明示された前提のある部分集合を満たす入力では（したがって明示された前提をすべて満たす入力では）、事後条件の命題なら今回の SQL の成功した実行の結果は要件の文を満たし、成功の命題なら実行には成功する結果があり、成功以外の結果は無い
+theorem translated_columns : ∀ (S : List Schema.Table) (items : List Item), Translated S items →
+    ∀ it ∈ items, Resolved.derivedColumns it.stmt = .ok it.columns
+  | _, [], _, _, h => by cases h
+  | S, x :: rest, ⟨_, _, hd, hr⟩, it, h => by
+    rcases List.mem_cons.1 h with rfl | h
+    · exact hd
+    · exact translated_columns _ rest hr it h
+
+/-- 題名: 変換が渡したノードについて読み取る出力の列は、今回の答えから読んだそのノードの文から導出した、名前・型・順序のとおりの列である
+
+**The output columns the verification compares with are those of the resolved statement of the
+run**: the names, types and order `Resolved.derivedColumns` gives for the statement that
+`Translate.step` read from the answer of this call.
+
+変数:
+* `sha`、`si`、`format`、`toFile`、`T` — `step_statements_faithful` と同じ
+* `node` — ノードの名前。例: `mart.valid_orders`
+* `cs` — 読み取った出力の列。例: `order_id`、`customer_id`、`amount_cents`（どれも INT64） -/
+theorem outputColumns_of_run (sha : ByteArray → String) (si : StepInput) (format : Cli.Format)
+    (toFile : Bool) (T : Translation) (h : step sha si = .done format toFile T)
+    (node : String) (cs : List OutputColumn) (hcs : outputColumnsOf T node = some cs) :
+    ∃ n ∈ T.nodes, n.name = node ∧
+      Resolved.derivedColumns n.stmt = .ok (cs.map fun c => ⟨c.name, c.type⟩) := by
+  unfold outputColumnsOf at hcs
+  cases hf : T.nodes.find? (·.name == node) with
+  | none => simp [hf] at hcs
+  | some n =>
+    simp only [hf, Option.map_some, Option.some.injEq] at hcs
+    have hn : n ∈ T.nodes := List.mem_of_find?_eq_some hf
+    refine ⟨n, hn, by simpa using List.find?_some hf, ?_⟩
+    have := translated_columns _ _ (step_translated sha si format toFile T h).translated
+      n.item (List.mem_map_of_mem hn)
+    subst hcs
+    simpa [NodeOut.item, Function.comp_def] using this
+
+/-- 題名: 終了コード 0 のとき、今回の SQL の最終テーブルの出力の列は、名前・型・順序のすべてで、どの命題の文が述べる列とも一致する
+
+**Exit code 0 says that the SQL of the run has the stated columns.** For every proposition the
+verification decides on (the proposition of normal execution included), the columns its
+statement states are the output columns of the resolved statement of the target: the same
+number, in the same order, with the same names — letter case included — and the same types. No
+fact of the kernel is used.
+
+述べていないこと: 実際のテーブルの列、下流のビュー、列の説明、STRUCT の中の列、枠組みや BigQuery による
+名前の変更。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — `step_statements_faithful` と同じ
+* `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
+* `L` — プロジェクトの実際の定義のライブラリ
+* `p` — 検証の対象の命題。例: `R-01.positive` -/
+theorem verified_output_columns (sha : ByteArray → String) (si : StepInput) (format : Cli.Format)
+    (toFile : Bool) (i : Input) (L : ReqLib)
+    (hstep : step sha si = .done format toFile i.translation)
+    (hshape : L.shape = (libOf i.consts).shape) (h : Cli.exitCode (outcome i) = 0) :
+    ∀ p ∈ i.spec.propositions, ∃ rd, L.req p.statement = some rd ∧
+      ∃ n ∈ i.translation.nodes, n.name = i.translation.target ∧
+        Resolved.derivedColumns n.stmt = .ok (rd.columns.map fun c => ⟨c.name, c.type⟩) := by
+  intro p hp
+  have h' : Cli.exitCode (outcomeWith i L) = 0 := by
+    rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]
+    exact h
+  have hv := (verify_iff _ _).1 (outcome_zero i L h')
+  obtain ⟨rd, hrd, hc⟩ := hv.columns p hp
+  have htarget : (request i).spec.target = i.translation.target := hv.target
+  rw [htarget] at hc
+  have hread : (checkers i L).outputColumns (request i).impl.version.compiledArtifact i.translation.target =
+      outputColumnsOf i.translation i.translation.target := by
+    simp only [checkers]
+    exact ite_eq_left rfl
+  rw [hread] at hc
+  exact ⟨rd, hrd, outputColumns_of_run sha si format toFile i.translation hstep _ _ hc⟩
+
+/-- 題名: 終了コード 0 のとき、同じ最終テーブルについてのどの 2 つの命題の文も、同じ列（名前・型・順序）を述べている
+
+変数: `verified_output_columns` と同じ。`p`、`q` は検証の対象の命題、`rd`、`rd'` はその文の定義。 -/
+theorem verified_columns_agree (i : Input) (L : ReqLib)
+    (hshape : L.shape = (libOf i.consts).shape) (h : Cli.exitCode (outcome i) = 0)
+    (p q : PropSpec) (hp : p ∈ i.spec.propositions) (hq : q ∈ i.spec.propositions)
+    (rd rd' : ReqDef) (hrd : L.req p.statement = some rd) (hrd' : L.req q.statement = some rd') :
+    rd.columns = rd'.columns := by
+  have h' : Cli.exitCode (outcomeWith i L) = 0 := by
+    rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]
+    exact h
+  have hv := (verify_iff _ _).1 (outcome_zero i L h')
+  obtain ⟨a, ha, hca⟩ := hv.columns p hp
+  obtain ⟨b, hb, hcb⟩ := hv.columns q hq
+  have ha' : L.req p.statement = some a := ha
+  have hb' : L.req q.statement = some b := hb
+  rw [hrd] at ha'; rw [hrd'] at hb'
+  cases ha'; cases hb'
+  rw [hca] at hcb
+  exact Option.some.inj hcb
+
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、どの命題についても、宣言に合い（REQUIRED の列に NULL が無いことを含む）、宣言された入力テーブルがすべて在り、その命題に明示された前提のある部分集合を満たす入力では（したがって明示された前提をすべて満たす入力では）、事後条件の命題なら今回の SQL の成功した実行の結果は要件の文を満たし、成功の命題なら実行には成功する結果があり、成功以外の結果は無い。SQL の出力の列は、どの命題の文が述べる列とも、名前・型・順序が一致する
 
 **What exit code 0 of a verification says about the SQL of the run.**
 
@@ -777,7 +871,7 @@ theorem confirmed_counterexample_realizable (sha : ByteArray → String) (si : S
 * `L` — 名前で挙げた定数の実際の定義のライブラリ（形は、プログラムが読んだものと同じ）。例: `Shop.amountsPositive` の定義を持つライブラリ
 * `p` — 検証の対象の命題（要件体系の命題と、正常実行の命題）。例: `R-01.positive` の事後条件
 * `user` — 証明が使う、名前で挙げた前提の参照。例: なし
-* `rd` — 命題の文の定義。例: 「金額はすべて正」
+* `rd` — 命題の文の定義。述べる列は SQL の出力の列と一致する。例: 「金額はすべて正」
 * `as` — `user` の定義。例: なし
 * `ctx` — 実行時の文脈。例: 現在時刻 2026-12-14 09:00 (UTC)
 * `db` — 宣言されたすべての列を持つ入力データベース。例: `raw.orders` に 6 列の行が 3 つ -/
@@ -791,6 +885,8 @@ theorem verified_run (sha : ByteArray → String) (si : StepInput) (format : Cli
     ∀ p ∈ i.spec.propositions, ∃ (user : AssumptionSet) (rd : ReqDef) (as : List AssumptionDef),
       (∀ a ∈ user, a ∈ i.spec.statedFor p) ∧
       L.req p.statement = some rd ∧ user.map L.assume = as.map some ∧
+      (∃ n ∈ i.translation.nodes, n.name = i.translation.target ∧
+        Resolved.derivedColumns n.stmt = .ok (rd.columns.map fun c => ⟨c.name, c.type⟩)) ∧
       ∀ (ctx : Ctx) (db : FullDb U), FullConforms i.translation.sources db →
         FullRequired i.translation.sources db →
         (∀ t ∈ i.translation.sources, (db t.table).isSome = true) →
@@ -808,7 +904,10 @@ theorem verified_run (sha : ByteArray → String) (si : StepInput) (format : Cli
     rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]
     exact h
   obtain ⟨user, rd, as, hsub, hreq, hasm, hgoal⟩ := established_goals i L hproof h' p hp
-  refine ⟨user, rd, as, hsub, hreq, hasm, fun ctx db hdb hnn hex has => ?_⟩
+  obtain ⟨rd', hreq', hcols⟩ := verified_output_columns sha si format toFile i L hstep hshape h p hp
+  rw [hreq] at hreq'
+  cases hreq'
+  refine ⟨user, rd, as, hsub, hreq, hasm, hcols, fun ctx db hdb hnn hex has => ?_⟩
   cases hk : p.kind with
   | post =>
     rw [hk] at hgoal
@@ -854,7 +953,7 @@ theorem holds_of_stated {L : ReqLib} {stated user : AssumptionSet} {as : List As
   obtain ⟨a, ha, hda⟩ := List.mem_map.1 this
   exact has a (hsub a ha) d hda
 
-/-- 題名: 終了コード 0 のとき、宣言に合い（REQUIRED の列に NULL が無いことを含む）、宣言された入力テーブルがすべて在り、要件体系の前提をすべて満たす入力で、今回の SQL の実行は必ず成功し、成功の結果はどの事後条件も満たす（受理された事実が正しいという仮定のもとで）
+/-- 題名: 終了コード 0 のとき、宣言に合い（REQUIRED の列に NULL が無いことを含む）、宣言された入力テーブルがすべて在り、要件体系の前提をすべて満たす入力で、今回の SQL の実行は必ず成功し、成功の結果はどの事後条件も満たし、SQL の出力の列は文が述べる列と一致する（受理された事実が正しいという仮定のもとで）
 
 **What exit code 0 of a verification says about the run of the SQL as a whole.** Let
 the translation of the input be the one `Translate.step` delivered for the hand-over `si`
@@ -869,7 +968,8 @@ system states** (as `L` defines them):
 * it has no other outcome — no run-time error of the formal SQL semantics and no run
   without a result;
 * for every postcondition proposition of the requirement system, every successful
-  outcome gives a table that satisfies the statement of the proposition.
+  outcome gives a table that satisfies the statement of the proposition, and the output columns
+  of the SQL are the columns the statement states (names, types and order).
 
 The first two parts are the proposition of normal execution, which Flowtract adds to
 every requirement system and without whose proof no verification ends with exit code 0;
@@ -884,7 +984,7 @@ stated assumptions.
 明示した前提のすべて**（`L` での定義）を満たすデータベースについて、(1) 今回の実行の解決済みの文の
 実行は、対象について成功する結果を持つ。(2) ほかの結果を持たない（形式意味論の実行時エラーも、結果の
 得られない実行も無い）。(3) 要件体系のどの事後条件の命題についても、成功したときの対象のテーブルは、
-その命題の文の条件を満たす。
+その命題の文の条件を満たし、その SQL の出力の列は、文が述べる列（名前・型・順序）である。
 
 (1) と (2) は、Flowtract がどの要件体系にも加える正常実行の命題であり、その証明が無ければ検証は終了
 コード 0 で終わらない。したがって、明示された前提のもとで失敗しうる実装について、事後条件だけが成立
@@ -919,6 +1019,8 @@ theorem verified_normal_run (sha : ByteArray → String) (si : StepInput) (forma
       (∀ o, closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts
         i.translation.target db o → ∃ t, o = .success t) ∧
       ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧
+        (∃ n ∈ i.translation.nodes, n.name = i.translation.target ∧
+          Resolved.derivedColumns n.stmt = .ok (rd.columns.map fun c => ⟨c.name, c.type⟩)) ∧
         ∀ t, closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts
           i.translation.target db (.success t) → rd.post (erase (layout i.translation) db) t := by
   intro ctx db hdb hnn hex has
@@ -939,7 +1041,10 @@ theorem verified_normal_run (sha : ByteArray → String) (si : StepInput) (forma
   refine ⟨hrun.1, hrun.2, fun p hp hk => ?_⟩
   obtain ⟨user, rd, as, hsub, hnp, hreq, hasm, hgoal⟩ := established_goals_named i L hproof h' p hp
   rw [hk] at hgoal
-  exact ⟨rd, hreq, fun t ht => postGoal_run sha si format toFile i.translation hstep rd as hgoal
+  obtain ⟨rd', hreq', hcols⟩ := verified_output_columns sha si format toFile i L hstep hshape h p hp
+  rw [hreq] at hreq'
+  cases hreq'
+  exact ⟨rd, hreq, hcols, fun t ht => postGoal_run sha si format toFile i.translation hstep rd as hgoal
     ctx db hdb hnn hex
     (holds_of_stated (fun a ha => Input.statedFor_sub i p hp a (hsub a ha) (hnp a ha)) hasm has)
     t ht⟩

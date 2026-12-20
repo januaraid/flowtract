@@ -1000,7 +1000,7 @@ def members : List (String × Shape) :=
   [("schema", .text), ("notice", .list), ("target", .text), ("established", .flag),
    ("exit", .number), ("reason", .object), ("message", .text), ("identity", .object),
    ("provenance", .object), ("targetScope", .textOrNull), ("implementation", .object),
-   ("sources", .list),
+   ("sources", .list), ("outputColumns", .object),
    ("conditions", .list), ("propositions", .list), ("normalExecution", .objectOrNull),
    ("counterexamples", .list), ("unformalizedConditions", .list), ("assumptions", .object),
    ("closure", .object), ("unusedEvidence", .list), ("unmatchedEvidence", .list),
@@ -1193,13 +1193,13 @@ def implementationIn (j : Json) : Option Implementation :=
 
 /-- The conditions of a verification, in the order every report lists them.
 
-意味: 検証の条件の、どの報告も並べる順の一覧（12 個）。 -/
+意味: 検証の条件の、どの報告も並べる順の一覧（13 個）。 -/
 def conditionOrder : List VerifyCondition :=
   [.evidenceConsistent, .wellFormed, .target, .specification, .bindings,
-   .evidenceMatched, .implementation, .environment, .support, .types, .nonempty,
+   .evidenceMatched, .implementation, .environment, .support, .types, .outputColumns, .nonempty,
    .obligations]
 
-/-- 題名: 検証の報告は、検証の 12 個の条件をいつも決まった順に並べる
+/-- 題名: 検証の報告は、検証の 13 個の条件をいつも決まった順に並べる
 
 **Every report lists exactly the conditions `conditionOrder`, in that order**: a document
 `verify` writes has these conditions, and `read` refuses any other list (`conditionsClosed`).
@@ -1224,6 +1224,20 @@ def resultNamed (n : String) : Option Result :=
 def rowIn (run : Bool) (x : Json) : Option (String × Bool × Result) := do
   pure (← x.getStr? "id", run, ← resultNamed (← x.getStr? "result"))
 
+/-- 意味: 保存した文書の、出力の列の並び（`stated` か `sql`）を読んだもの。`null` なら、中身が「なし」の値。読めなければ
+「なし」。 -/
+def columnsIn (j : Json) (side : String) : Option (Option (List OutputColumn)) := do
+  match ← (← j.get? "outputColumns").get? side with
+  | .null => pure none
+  | x => do
+    let cs ← (← x.items?).mapM fun c => do
+      let name ← c.getStr? "name"
+      match ← c.getStr? "type" with
+      | "BOOL" => pure ⟨name, Sql.SqlType.bool⟩
+      | "INT64" => pure ⟨name, Sql.SqlType.int64⟩
+      | _ => none
+    pure (some cs)
+
 /-- **The summary a document states** (`Verify.Summary`): its conditions, and the rows of its
 propositions followed by the row of normal execution, as in a report.
 
@@ -1235,7 +1249,12 @@ def summaryIn (j : Json) : Option Summary := do
   let run ← match ← j.get? "normalExecution" with
     | .null => pure []
     | x => do pure [← rowIn true x]
-  pure { conditions, rows := rows ++ run }
+  let stated ← columnsIn j "stated"
+  let actual ← columnsIn j "sql"
+  pure { conditions, rows := rows ++ run
+         differences := match stated, actual with
+           | some s, some a => columnDifferences s a
+           | _, _ => [] }
 
 /-- **The members a document has to have, computed from the rest of it**: whether the
 verification is established, the exit code, the reason and the first line from its summary
@@ -1248,13 +1267,15 @@ def expected (j : Json) : Option (List (String × Json)) := do
   let s ← summaryIn j
   pure [("established", .bool s.established), ("exit", nat s.exitCode),
     ("reason", verifiedReason s), ("message", .str (verifiedHeadline target s)),
+    ("outputColumns", outputColumnsJson (← columnsIn j "stated") (← columnsIn j "sql")),
     ("notice", strs notice), ("trustBoundary", strs (Translate.trustStatements ++ trustStatements))]
 
 /-- What a document that says "established" must state besides: there is at least one
 proposition, the result of every proposition and of normal execution is `proved`, and no
-counterexample is listed. -/
+counterexample is listed; and the output columns of the SQL are the stated ones. -/
 def rowsProved (j : Json) : Bool :=
   let rows := ((j.get? "propositions").bind (·.items?)).getD []
+  ((j.get? "outputColumns").bind (·.get? "agree")).bind Json.bool? == some true &&
   !rows.isEmpty &&
     (rows ++ [(j.get? "normalExecution").getD .null]).all (fun x =>
       x.getStr? "result" == some "proved") &&

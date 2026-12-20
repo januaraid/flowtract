@@ -472,6 +472,13 @@ def graphOf (t : Translation) : Dependency.Graph :=
         sqlRefs := n.reads, sqlDigest := n.definitionDigest }
     sources := t.sources.map (·.table) }
 
+/-- The output columns of a translated node, as the translation derived them from its resolved
+statement (`Resolved.derivedColumns`).
+
+意味: 変換したノードの、SQL の出力の列の名前と型を、出力の順に並べたもの。ノードが無ければ「なし」。 -/
+def outputColumnsOf (t : Translation) (node : String) : Option (List OutputColumn) :=
+  (t.nodes.find? (·.name == node)).map fun n => n.columns.map fun c => ⟨c.name, c.type⟩
+
 /-- **The library the product computes with**: for every named constant its shape. The
 propositional content is replaced by `True`; nothing the verification computes reads it
 (`outcome_lib_irrelevant`).
@@ -534,6 +541,7 @@ def checkers (i : Input) (L : ReqLib) : Checkers :=
     registry := Registry.core
     catalog := fun _ => i.model.catalog
     graph := fun d => if d = i.artifactId then some (graphOf i.translation) else none
+    outputColumns := fun d t => if d = i.artifactId then outputColumnsOf i.translation t else none
     /- Every write is atomic: the standard update statements replace a table as a whole.
     That the framework sends them is the outside premise `standardUpdate` of the report. -/
     config := fun d => if d = i.configId then some ⟨true, i.dialect, i.engine⟩ else none
@@ -1536,7 +1544,8 @@ def draftCheckers (consts : List Spec.ConstInfo) : Checkers :=
   { kernel := fun _ _ => false, audit := fun _ => false, counterexample := fun _ _ => false,
     satWitness := fun _ _ => false, satRefutation := fun _ _ => false, resolve := fun _ => none,
     lib := libOf consts, registry := Registry.core, catalog := fun _ _ => none,
-    graph := fun _ => none, config := fun _ => none, semantics := "", spec := fun _ _ => none }
+    graph := fun _ => none, outputColumns := fun _ _ => none, config := fun _ => none,
+    semantics := "", spec := fun _ _ => none }
 
 /-- **The problems of a requirement draft**: the structural problems of the concrete form
 (`Spec.System.problems`) and those of the abstract draft check (`Assist.draftProblems`),

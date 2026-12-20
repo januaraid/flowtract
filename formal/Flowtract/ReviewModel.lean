@@ -130,6 +130,7 @@ theorem refutation_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c) (r :
       x.closure = r.impl.version.closure ∧
       VersionValid c r.spec.target r.impl.version r.closureOrder ∧
       closureStatus c r.impl.version = .supported ∧ ReqTypeValid c r p ∧
+      OutputColumnsValid c r p ∧
       ¬ HasAnomaly c r p ∧
       ¬ (genGoal r.spec r.impl.version p (r.spec.statedFor p)).denote E := by
   simp only [refutations, List.mem_flatMap] at hx
@@ -144,9 +145,9 @@ theorem refutation_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c) (r :
     · rename_i hv
       cases hx
       obtain ⟨hpre, hev⟩ := requirementVerdict_refuted hv.2
-      obtain ⟨hver, hsup, hty⟩ := (propositionPrecheck_none_iff c r p).1 hpre
+      obtain ⟨hver, hsup, hty, hcol⟩ := (propositionPrecheck_none_iff c r p).1 hpre
       obtain ⟨w', _, hw⟩ := observeWith_refuted hev
-      exact ⟨p, hp, rfl, rfl, rfl, rfl, rfl, hver, hsup, hty, hcf, hc.counterexample _ _ hw⟩
+      exact ⟨p, hp, rfl, rfl, rfl, rfl, rfl, hver, hsup, hty, hcol, hcf, hc.counterexample _ _ hw⟩
     · cases hx
   · cases hx
 

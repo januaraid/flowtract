@@ -221,6 +221,7 @@ def c : Checkers where
   semantics := "semantics:example"
   catalog _ := cat
   graph d := if d == "artifact:1" then some graphE else none
+  outputColumns d t := if d == "artifact:1" && t == "mart.sales" then some [⟨"amount", .int64⟩] else none
   config d := if d == "config:1" then
     some ⟨true, supportedDialect, supportedEngine⟩ else none
   spec d t := if d == "spec:1" && t == "mart.sales" then some spec else none

@@ -58,6 +58,7 @@ def Checkers.withLib (c : Checkers) (L : ReqLib) : Checkers := { c with lib := L
 @[simp] theorem Checkers.withLib_registry (c : Checkers) (L : ReqLib) : (c.withLib L).registry = c.registry := rfl
 @[simp] theorem Checkers.withLib_catalog (c : Checkers) (L : ReqLib) : (c.withLib L).catalog = c.catalog := rfl
 @[simp] theorem Checkers.withLib_graph (c : Checkers) (L : ReqLib) : (c.withLib L).graph = c.graph := rfl
+@[simp] theorem Checkers.withLib_outputColumns (c : Checkers) (L : ReqLib) : (c.withLib L).outputColumns = c.outputColumns := rfl
 @[simp] theorem Checkers.withLib_config (c : Checkers) (L : ReqLib) : (c.withLib L).config = c.config := rfl
 @[simp] theorem Checkers.withLib_semantics (c : Checkers) (L : ReqLib) : (c.withLib L).semantics = c.semantics := rfl
 @[simp] theorem Checkers.withLib_spec (c : Checkers) (L : ReqLib) : (c.withLib L).spec = c.spec := rfl
@@ -106,6 +107,15 @@ def Checkers.withLib (c : Checkers) (L : ReqLib) : Checkers := { c with lib := L
     reqTypeOk (c.withLib c.lib.shape) = reqTypeOk c := by
   funext x1 x2; unfold reqTypeOk; simp
   cases c.lib.req x2.statement <;> simp
+
+@[simp] theorem outputColumnsOk_libShape (c : Checkers) :
+    outputColumnsOk (c.withLib c.lib.shape) = outputColumnsOk c := by
+  funext x1 x2; unfold outputColumnsOk; simp
+  cases c.lib.req x2.statement <;> simp
+
+@[simp] theorem columnsOk_libShape (c : Checkers) :
+    columnsOk (c.withLib c.lib.shape) = columnsOk c := by
+  funext x1; unfold columnsOk; simp
 
 @[simp] theorem assumptionsScopedOk_libShape (c : Checkers) :
     assumptionsScopedOk (c.withLib c.lib.shape) = assumptionsScopedOk c := by
@@ -298,6 +308,10 @@ library.**
 @[simp] theorem outsideWriters_libShape (c : Checkers) :
     outsideWriters (c.withLib c.lib.shape) = outsideWriters c := by
   funext x1; unfold outsideWriters; simp
+
+@[simp] theorem statedColumnsOf_libShape (c : Checkers) :
+    statedColumnsOf (c.withLib c.lib.shape) = statedColumnsOf c := by
+  funext x1; unfold statedColumnsOf; simp [Option.map_map, Function.comp_def]
 
 /-- **The report does not read the propositional content of the library.**
 

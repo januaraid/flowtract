@@ -442,11 +442,12 @@ theorem accepted_proof_counts (c : Checkers) (r : Request) (ev : ProofEvidence)
     ∃ p ∈ r.spec.propositions, p.key = ev.key ∧
       VersionValid c r.spec.target r.impl.version r.closureOrder ∧
       closureStatus c r.impl.version = .supported ∧ ReqTypeValid c r p ∧
+      OutputColumnsValid c r p ∧
       evidenceVerdict c r.spec r.impl.version p ev = .proved := by
   obtain ⟨hb, ⟨p, hp, hk⟩, hall⟩ := (diagnose_nil_iff c (.pipeline r) (.proof ev)).1 h
   obtain ⟨hg, heq⟩ := requirementVerdict_decisive c r p ev (Or.inl (hall p hp hk))
-  obtain ⟨hv, hs, ht⟩ := (propositionPrecheck_none_iff c r p).1 hg
-  exact ⟨hb, p, hp, hk, hv, hs, ht, heq ▸ hall p hp hk⟩
+  obtain ⟨hv, hs, ht, hcol⟩ := (propositionPrecheck_none_iff c r p).1 hg
+  exact ⟨hb, p, hp, hk, hv, hs, ht, hcol, heq ▸ hall p hp hk⟩
 
 /-- 題名: 検査で問題の無い証明が依頼の証拠にあれば、その命題は「証明済み」か、理由「証拠の食い違い」か「前提の矛盾」の未証明である
 
