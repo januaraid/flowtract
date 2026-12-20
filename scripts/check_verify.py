@@ -1426,7 +1426,8 @@ def check_git_packages(r, made):
     on, also for `docs --results`. With a damaged one `git` would work on
     the repository of the user: lake 4.36 then gave it another remote, fetched into it and checked a commit of the
     package out there. So a package that is damaged, missing or at another revision ends the run with 3, and nothing
-    of either repository is changed. Everything lies in the temporary directory, above which no `git` started here
+    of either repository is changed. Every text that sends the user to `lake` is followed as it stands, in each kind
+    of state: the repository of the user stays as it is, and the project can be verified afterwards. Everything lies in the temporary directory, above which no `git` started here
     looks (GIT_CEILING_DIRECTORIES); the package comes from a local repository, so nothing is fetched from a network."""
     print("a project that requires a package at a fixed revision, inside a repository of a user (Dataform artifact, the test system)")
     parent = made.tmp / "git-packages"
@@ -1504,37 +1505,55 @@ def check_git_packages(r, made):
     def files(directory, leave=()):
         return {f.relative_to(directory).as_posix(): f.read_bytes() for f in directory.rglob("*") if f.is_file() and not set(leave) & set(f.relative_to(directory).parts)}
 
-    def run(name, expected, cause, asked=True, names=("extra",), damaged=True):
+    def run(name, expected, cause, asked=True, names=("extra",), remedy="remove the whole packages directory", also=(), **more):
         before = files(user, (AREA,))
         trace.unlink(missing_ok=True)
-        end = verified(r, project, {**env, "GIT_TRACE": str(trace)})
+        end = verified(r, project, {**env, "GIT_TRACE": str(trace), **more})
         check(end[0] == expected and end[2] is (expected == 0) and end[3] == cause, f"{name}: the run ends with {expected} {cause or ''} (exit {end[0]}, cause {end[3]!r}: {text(end[4])[:300]})")
         check(files(user, (AREA,)) == before, f"{name}: no file of the repository of the user or of the package was changed")
         started = [l.split("trace: ", 1)[1] for l in trace.read_text(encoding="utf-8", errors="replace").splitlines() if "trace: " in l and "resolved executable dir" not in l] if trace.exists() else []
-        check(bool(started) is asked and all("git rev-parse --show-toplevel --absolute-git-dir HEAD" in l for l in started), f"{name}: the only git started is {'the question where it works' if asked else 'none'} ({started[:3]})")
+        check(bool(started) is asked and all(any(q in l for q in ("git rev-parse --show-toplevel --absolute-git-dir HEAD", *also)) for l in started), f"{name}: the only git started is {'the question where it works' if asked else 'none'} ({started[:3]})")
         if cause:
             check_end_document(end[4], end[0], f"{name} (json)")
             told = json.loads(end[4])
             said = said_by(told)
             check(all(f"{n}: " in said for n in names) and str(told.get("path", "")).endswith(tuple(f"/.lake/packages/{n}" for n in names)), f"{name}: the end names every package that cannot be used ({text(end[4])[:500]})")
-            remedy = said.partition("What to do: ")[2]
-            check(remedy.startswith("remove the whole packages directory" if damaged else "run `lake build` in the project once"), f"{name}: the end says what to do: {remedy[:200]}")
+            check(said.partition("What to do: ")[2].startswith(remedy), f"{name}: the end says what to do: {said.partition('What to do: ')[2][:300]}")
         print(f"  {name:<24} exit {end[0]}   {end[3] or ''}")
 
     def state():
         return [git(user, *a) for a in (("rev-parse", "HEAD"), ("remote", "-v"), ("show-ref",), ("status", "--porcelain"))], files(user, (AREA, ".lake"))
 
-    def advised(name, linked=None):
-        """What the message of a damaged package says, done as it stands: the packages directory goes, then lake
-        builds. The repository of the user is as it was, and the project can be verified."""
-        before = state()
-        if linked:
-            unlink_directory(linked)
-        remove_tree(packages)
-        lake("build")
-        check(state() == before, f"{name}: after the advice was followed, the repository of the user is as it was (HEAD, remotes, refs, status, files)")
+    def followed(name, said, before):
+        """Does what a text of the product says about lake, as it stands: removes the packages directory (of a link
+        the link only), if the text begins with that, and runs the command it names. `before`: the repository of the
+        user before anything was damaged; it has to be so again."""
+        remedy = re.search(r"([^`]*?)run `(lake (?:build|update))`", said[max(said.find("What to do: "), said.find("; instead: "), said.find("; then ")):])
+        check(remedy is not None, f"{name}: a text that says what to do with lake ({said[-600:]})")
+        if not remedy:
+            return
+        if "remove the whole packages directory" in remedy[1]:
+            for at in (project / ".lake", packages, *(packages.iterdir() if packages.exists() else ())):
+                if at.is_symlink() or (hasattr(at, "is_junction") and at.is_junction()):
+                    unlink_directory(at)
+            if packages.exists():
+                remove_tree(packages)
+        lake(remedy[2].split()[1])
+        now = state()
+        changed = [(a, b) for a, b in zip(before[0], now[0]) if a != b] + sorted(k for k in before[1].keys() | now[1].keys() if before[1].get(k) != now[1].get(k) and k != ".git/index")  # (the question for the status writes it)
+        check(not changed, f"{name}: after the advice was followed, the repository of the user is as it was (HEAD, remotes, refs, status, files; {changed[:5]})")
+        # (what is not built of a package is built by the run, in the directory of the package)
+        lake("build", "Extra.Basic", "Second.Basic")
         run(f"{name}, repaired", 0, None)
 
+    def advised(name, before):
+        """The same for the end of `verify`."""
+        end = verified(r, project, env)
+        check(end[0] == 3 and not end[2], f"{name}: unusable input (exit {end[0]})")
+        print(f"  {name:<24} exit {end[0]}   {end[3] or ''}")
+        followed(name, said_by(json.loads(end[4])), before)
+
+    pristine = state()
     run("sound", 0, None)
     git_dir, aside = package / ".git", parent / "aside"
     for part in ("refs", "objects", "HEAD"):
@@ -1545,14 +1564,14 @@ def check_git_packages(r, made):
     run("without .git", 3, "packageNotAsPinned")
     os.replace(aside, git_dir)
     os.replace(package, aside)
-    run("missing", 3, "packageNotAsPinned", damaged=False)
+    run("missing", 3, "packageNotAsPinned", remedy="run `lake build` in the project once")
     check(not package.exists(), "a missing package is not fetched")
     os.replace(second / ".git" / "refs", parent / "refs")
     run("missing, other damaged", 3, "packageNotAsPinned", asked=False, names=("extra", "second"))
     os.replace(parent / "refs", second / ".git" / "refs")
     os.replace(aside, package)
     git(package, "checkout", "-q", "--force", "--detach", commits["extra"][1])
-    run("another revision", 3, "packageNotAsPinned", damaged=False)
+    run("another revision", 3, "packageNotAsPinned", remedy="run `lake build` in the project once")
     # the files are those of a sound repository, and git works on the one of the user all the same
     config = (git_dir / "config").read_bytes()
     elsewhere = config + f"[core]\n\tworktree = {json.dumps(user.resolve().as_posix())}\n".encode()
@@ -1562,21 +1581,102 @@ def check_git_packages(r, made):
     git(package, "checkout", "-q", "--force", "--detach", commits["extra"][0])
     (git_dir / "config").write_bytes(elsewhere)
     run("another root", 3, "packageNotAsPinned")
-    advised("another root")
+    advised("another root", pristine)
     # what a tool that removes empty directories does: every package at once
     for at in (package, second):
         remove_tree(at / ".git" / "refs")
     run("both damaged", 3, "packageNotAsPinned", asked=False, names=("extra", "second"))
-    advised("both damaged")
+    advised("both damaged", pristine)
+    # nothing damaged: lake alone, and only what is needed is fetched
+    remove_tree(package)
+    advised("one missing", pristine)
+    git(package, "checkout", "-q", "--force", "--detach", commits["extra"][1])
+    advised("one behind", pristine)
+    remove_tree(package)
+    remove_tree(second / ".git" / "refs")
+    advised("one missing, one damaged", pristine)
+    os.replace(packages, parent / "shared")
+    if link_directory(packages, parent / "shared"):
+        remove_tree(parent / "shared" / "extra" / ".git" / "refs")
+        advised("linked packages, damaged", pristine)
+        check((parent / "shared" / "second" / ".git" / "refs").is_dir(), "what the link to the packages directory led to is still there")
+    else:
+        os.replace(parent / "shared", packages)
     os.replace(package, aside)
     if link_directory(package, aside):
         run("a link to the package", 0, None)
         remove_tree(aside / ".git" / "refs")
         run("a link, damaged", 3, "packageNotAsPinned")
-        advised("a link, damaged", package)
+        advised("a link, damaged", pristine)
         check((aside / "note.txt").is_file(), "what the link led to is still there")
+        # a link to a sound repository (of the user, say) that is at another commit: nothing is damaged, and lake
+        # would check out there
+        other = parent / "other"
+        git(parent, "clone", "-q", parent / "source-extra", other)
+        remove_tree(package)
+        link_directory(package, other)
+        linked = [git(other, *a) for a in (("rev-parse", "HEAD"), ("remote", "-v"), ("show-ref",))], files(other)
+        run("a link, other revision", 3, "packageNotAsPinned")
+        advised("a link, other revision", pristine)
+        check(([git(other, *a) for a in (("rev-parse", "HEAD"), ("remote", "-v"), ("show-ref",))], files(other)) == linked, "the repository the link led to is as it was")
     else:
         os.replace(aside, package)
+
+    # the other texts that send the user to lake, with a damaged package there: no manifest, none that can be read,
+    # one whose packages are no list, one without a package the lakefile requires (there lake itself proposes an update)
+    manifest = project / "lake-manifest.json"
+    written = manifest.read_bytes()
+    lacking = json.loads(written)
+    lacking["packages"] = [q for q in lacking["packages"] if q["name"] != "extra"]
+    for name, content in (("no manifest", None), ("manifest in conflict", b"<<<<<<< HEAD\n" + written), ("packages no list", b'{"version": "1.1.0", "packagesDir": ".lake/packages", "packages": {}, "name": "x", "lakeDir": ".lake"}'),
+                          ("not in the manifest", json.dumps(lacking).encode())):
+        remove_tree(git_dir / "refs")
+        manifest.unlink() if content is None else manifest.write_bytes(content)
+        advised(name, pristine)
+        check(manifest.read_bytes() == written, f"{name}: lake wrote the same manifest again")
+    # and nothing is removed without a reason: no manifest, and no packages either
+    remove_tree(packages)
+    manifest.unlink()
+    end = verified(r, project, env)
+    check(end[3] == "manifestMissing" and "What to do: run `lake update` in the project once" in said_by(json.loads(end[4])), f"no manifest, no packages: lake update alone ({text(end[4])[:400]})")
+    lake("update")
+    # docs without saved results: the compiled modules are not there
+    def catalog(name, *options, env=env):
+        p = subprocess.run([str(r.dev), "catalog", "--generator", str(r.generator), "--verifier", str(r.verifier), "--requirements", str(project), "--out", str(parent / f"catalog-{name.replace(' ', '-')}"), *map(str, options)], capture_output=True, env=env)
+        r.runs += 1
+        return p.returncode, text(p.stderr)
+
+    for name, gone in (("docs, not built", project / ".lake" / "build"), ("docs, package not built", package / ".lake")):
+        lake("build")
+        lake("build", "Shop.PipelineTest.Proofs")
+        remove_tree(gone)
+        remove_tree(git_dir / "refs")
+        code, said = catalog(name)
+        check(code == 3 and "remove the whole packages directory" in said, f"{name}, a package damaged: the packages go first (exit {code}: {said[-600:]})")
+        followed(name, said, pristine)
+    # git refuses a directory of another user: nothing is damaged, and nothing has to be fetched again
+    run("another owner", 3, "packageNotAsPinned", names=("extra", "second"), remedy="if you trust the packages directory", GIT_TEST_ASSUME_DIFFERENT_OWNER="1")
+
+    # a compiled release the package asks for in its own lakefile: the user's lake downloads it (here from a file),
+    # the lake of a run does not; where it is there, it is used
+    plain = (package / "lakefile.toml").read_bytes()
+    release = parent / "releases" / "download" / "v1"
+    release.mkdir(parents=True)
+    lake("build", "Extra.Basic")
+    subprocess.run(["tar", "-czf", str(release / "extra.tar.gz"), "-C", str(package / ".lake" / "build"), "."], check=True, capture_output=True)
+    (package / "lakefile.toml").write_text(f'name = "extra"\nversion = "0.1.0"\nreleaseRepo = {json.dumps(parent.resolve().as_uri())}\nbuildArchive = "extra.tar.gz"\n\n[[lean_lib]]\nname = "Extra"\nneeds = ["@extra:release"]\n', encoding="utf-8", newline="\n")
+    git(package, "tag", "v1")
+    before = files(package)
+    end = verified(r, project, env)
+    check(end[0] == 3 and end[3] == "projectDoesNotBuild" and "Flowtract lets lake download nothing" in said_by(json.loads(end[4])), f"a release that is not there is not downloaded, and the end says why (exit {end[0]}, cause {end[3]!r}: {text(end[4])[:900]})")
+    check(not [f for f in files(package) if f.endswith("extra.tar.gz")], f"no archive was written into the package ({sorted(files(package).keys() - before.keys())[:5]})")
+    print(f"  a release, not there     exit {end[0]}   {end[3] or ''}")
+    lake("build", "Extra.Basic")
+    check(bool([f for f in files(package) if f.endswith("extra.tar.gz")]), "the user's own lake fetches the release")
+    run("a release, fetched", 0, None, also=("git remote get-url origin", "git describe --tags --exact-match HEAD", "git rev-parse --verify"))
+    git(package, "tag", "-d", "v1")
+    (package / "lakefile.toml").write_bytes(plain)
+    lake("build", "Extra.Basic", "Second.Basic")
 
     # a package whose repository keeps its references in the other format git has (HEAD is no file to read there)
     own_root(package)
@@ -1628,6 +1728,10 @@ def check_git_packages(r, made):
     overrides.write_text(json.dumps({"version": "1.1.0", "packages": [{**entry, "rev": commits["extra"][1], "inputRev": commits["extra"][1]}, {**entry, "name": "unnamed"}]}), encoding="utf-8")
     shown("overrides of the user", True)
     run("overrides of the user", 0, None)
+    git(package, "checkout", "-q", "--force", "--detach", commits["extra"][1])
+    end = verified(r, project, env)
+    check(end[3] == "packageNotAsPinned" and "package-overrides.json" in said_by(json.loads(end[4])), f"overrides of the user, another revision: the end names the file lake follows ({text(end[4])[:600]})")
+    git(package, "checkout", "-q", "--force", "--detach", commits["extra"][0])
     overrides.unlink()
     remove_tree(second / ".git" / "refs")
     os.replace(git_dir / "refs", parent / "refs")

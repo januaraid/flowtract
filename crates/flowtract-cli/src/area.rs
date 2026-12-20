@@ -153,7 +153,7 @@ use std::time::Duration;
 use flowtract_core::read::sha256_hex;
 use flowtract_core::value::{self, Value};
 
-use crate::packages;
+use crate::packages::{self, Lake};
 use crate::read;
 use crate::stamp::{self, Named, Stamp, Unsettled};
 
@@ -385,7 +385,12 @@ enum Unread {
 type Entry = (String, String, Option<Stamp>);
 
 /// What to do about a package required by a local path that is not configured by a `lakefile.toml`.
-const TO_TOML: &str = "give the package a lakefile.toml instead (`lake translate-config toml` in its directory writes one from a lakefile.lean; what that file computes in Lean is lost, so compare the two), remove the lakefile.lean, check the package with `lake build`, and run `lake update` in the project, so that its lake-manifest.json names lakefile.toml";
+fn to_toml(project: &Path) -> String {
+    format!("give the package a lakefile.toml instead (`lake translate-config toml` in its directory writes one from a lakefile.lean; what that file computes in Lean is lost, so compare the two) and remove the lakefile.lean; then, so that lake-manifest.json of the project names lakefile.toml, {}", packages::advice(project, Lake::Update))
+}
+
+/// What to do about a link among the sources (`pass` does not know the project: `fill` says the rest).
+const NO_LINK: &str = "put the file or the directory itself in the place of the link. For a directory of definitions shared with other projects: make it a Lean package with a lakefile.toml of its own, remove the link, and require the package by a local path (a [[require]] with `name` and `path` in lakefile.toml of the project), after which lake has to write lake-manifest.json again. A link the build does not need can be moved out of the directory";
 
 /// What to do when the copy cannot be written.
 const WRITABLE: &str = "check that the build area .flowtract in the project can be written and that the disk has space for a copy of the sources";
@@ -481,7 +486,7 @@ fn pass(at: &Path, rel: &str, reading: Reading, entries: &mut Vec<Entry>) -> Res
                     return Err(Unread::Not(
                         below,
                         "it is a link (a symbolic link or a junction) to a file or a directory. The copy of the sources follows no link: what a link leads to can be exchanged without a trace in the directory that is copied, so that a copy through it need not be the content of one moment".to_string(),
-                        "put the file or the directory itself in the place of the link. For a directory of definitions shared with other projects: make it a Lean package with a lakefile.toml of its own, remove the link, and require the package by a local path (a [[require]] with `name` and `path` in lakefile.toml of the project, then `lake update`). A link the build does not need can be moved out of the directory".to_string(),
+                        NO_LINK.to_string(),
                     ))
                 }
             }
@@ -782,6 +787,10 @@ impl Area {
             Fault::Input("sourcesNotCopied", about(path, message))
         };
         let not_followed = |named: &Named, by: &stamp::Blocked| Fault::Input(by.cause(), about(named.typed.clone(), format!("{}. Nothing was built", named.blocked(by))));
+        // the remedy of a file that is not copied, with the rest where it needs lake
+        let in_full = |remedy: String| if remedy == NO_LINK { format!("{}. How lake writes it: {}", remedy, packages::advice(project, Lake::Update)) } else { remedy };
+        // a change of the lakefile, and then lake
+        let and_update = |change: &str| format!("{}; then {}", change, packages::advice(project, Lake::Update));
         let the_manifest = below(shown, "lake-manifest.json");
         let (at_project, at_packages) = (self.run.join("project"), self.run.join("packages"));
         // the last difference: the path, and what was seen
@@ -835,11 +844,11 @@ impl Area {
                     difference = (below(shown, &rel), what);
                     continue;
                 }
-                Err(Unread::Not(rel, why, remedy)) => return Err(not_copied(below(shown, &rel), why, &remedy)),
+                Err(Unread::Not(rel, why, remedy)) => return Err(not_copied(below(shown, &rel), why, &in_full(remedy))),
             }
             // --- the manifest, as copied: which packages are named by a local path
             let manifest_file = at_project.join("lake-manifest.json");
-            let mut manifest = fs::read_to_string(&manifest_file).map_err(|e| e.to_string()).and_then(|t| value::parse(&t)).map_err(|e| not_copied(the_manifest.clone(), format!("it cannot be read as a manifest of lake ({})", e), "run `lake update` in the project: lake writes the file again"))?;
+            let mut manifest = fs::read_to_string(&manifest_file).map_err(|e| e.to_string()).and_then(|t| value::parse(&t)).map_err(|e| not_copied(the_manifest.clone(), format!("it cannot be read as a manifest of lake ({})", e), &packages::advice(project, Lake::Update)))?;
             let written_packages = manifest.get("packagesDir").and_then(Value::str).unwrap_or(".lake/packages").to_string();
             let packages_dir = crate::translate::located(&project.join(&written_packages));
             // per package of the manifest: where the manifest of the copy places it (`None`: as written)
@@ -852,7 +861,7 @@ impl Area {
             let listed: Vec<Value> = match manifest.get("packages") {
                 Some(Value::Arr(ps)) => ps.clone(),
                 None => Vec::new(),
-                Some(_) => return Err(not_copied(the_manifest.clone(), "its packages are not a list".into(), "run `lake update` in the project: lake writes the file again")),
+                Some(_) => return Err(not_copied(the_manifest.clone(), "its packages are not a list".into(), &packages::advice(project, Lake::Update))),
             };
             // the packages at a fixed revision are looked at before lake is started, all of them (`packages`): lake
             // would fetch or check out what is missing, and git would take a damaged one for a part of the
@@ -861,14 +870,14 @@ impl Area {
             let mut pinned: Vec<packages::Pinned> = Vec::new();
             for package in listed.iter().filter(|p| p.get("type").and_then(Value::str) == Some("git")) {
                 let plain = packages::name_of(package);
-                if plain.is_empty() || plain == "." || plain == ".." || plain.contains(['/', '\\']) {
-                    return Err(not_copied(the_manifest.clone(), format!("it names a package at a revision of a repository under a name that is no name of a directory ({})", name_in_manifest(package)), "correct the name of the package in its [[require]] in lakefile.toml and run `lake update`"));
+                if !packages::is_directory_name(&plain) {
+                    return Err(not_copied(the_manifest.clone(), format!("it names a package at a revision of a repository under a name that is no name of a directory ({})", name_in_manifest(package)), &and_update("correct the name of the package in its [[require]] in lakefile.toml")));
                 }
                 let dir = packages_dir.clone().unwrap_or_else(|| project.join(&written_packages)).join(&plain);
                 pinned.push(packages::Pinned { name: plain, dir, rev: package.get("rev").and_then(Value::str).unwrap_or("").to_string() });
             }
             let pinned_place = |plain: &str| if Path::new(&written_packages).is_absolute() { format!("<package {}>", plain) } else { package_place(shown, plain, &below(&written_packages, plain)) };
-            if let Some((first, why)) = packages::faults(&pinned) {
+            if let Some((first, why)) = packages::faults(project, &written_packages, &pinned) {
                 return Err(Fault::Input(
                     "packageNotAsPinned",
                     about(pinned_place(&pinned[first].name), format!("packages of the Lean project {} that lake-manifest.json names at a fixed revision of a repository cannot be used. {}. lake was not started, and nothing was fetched or built", shown, why)),
@@ -889,7 +898,7 @@ impl Area {
                     // found because of the place it lies in
                     Some("path") => {
                         let Some(dir) = package.get("dir").and_then(Value::str) else {
-                            return Err(not_copied(the_manifest.clone(), format!("it names the package {} by a local path without a directory", name), "run `lake update` in the project: lake writes the file again"));
+                            return Err(not_copied(the_manifest.clone(), format!("it names the package {} by a local path without a directory", name), &packages::advice(project, Lake::Update)));
                         };
                         // lake reads the configuration the manifest names: only the file whose output
                         // directories this code takes out is read as the configuration of a copied package
@@ -903,7 +912,7 @@ impl Area {
                                     at.clone(),
                                     format!(
                                         "{}: {} names {} as the configuration file of the package {}, which is required by a local path. Why this is outside the supported range: such a package is copied and built in every run with its lakefile.toml, in which Flowtract takes out the output directories, and it has no such way for a lakefile.lean or a file with another name. What to do: {}; nothing was built",
-                                        at, the_manifest, config, name, TO_TOML
+                                        at, the_manifest, config, name, to_toml(project)
                                     ),
                                 ),
                             ));
@@ -922,11 +931,11 @@ impl Area {
                             }
                         };
                         let original = pin.place.clone().map_err(|(_, e)| {
-                            not_copied(place.clone(), format!("lake-manifest.json names it as the directory of the package {}, and it cannot be found ({})", name, e), "put the package there, or correct `path` in its [[require]] in lakefile.toml and run `lake update`")
+                            not_copied(place.clone(), format!("lake-manifest.json names it as the directory of the package {}, and it cannot be found ({})", name, e), &and_update("put the package there, or correct `path` in its [[require]] in lakefile.toml"))
                         })?;
                         pins.push(pin);
                         if let Some((_, other)) = named.iter().find(|(d, _)| *d == original) {
-                            return Err(not_copied(place, format!("lake-manifest.json names this directory twice by a local path, as the package {} and as {}, and one directory is one package", name, other), "remove one of the two [[require]] from lakefile.toml (of the project, or of the package that has it) and run `lake update`"));
+                            return Err(not_copied(place, format!("lake-manifest.json names this directory twice by a local path, as the package {} and as {}, and one directory is one package", name, other), &and_update("remove one of the two [[require]] from lakefile.toml (of the project, or of the package that has it)")));
                         }
                         named.push((original.clone(), format!("the package {}", name)));
                         // the manifest has `"configFile": "lakefile.toml"`; what the copy places is that file
@@ -940,10 +949,11 @@ impl Area {
                                     about(
                                         place.clone(),
                                         format!(
-                                            "the package in {} is required by a local path under the name of the formal package of Flowtract ({}) and is not configured as the formal package is: it has no lakefile.toml that can be read, has a lakefile.lean, or its lakefile.toml names an output directory ({}). Why it is refused: the formal package is used without being built again in the run, and only where it is built into its own default directories. What to do: require the formal package that belongs to this version of Flowtract, unchanged; or, if this is a package of your own, give it another name in its lakefile.toml and in the [[require]] and run `lake update`, so that it is copied and built in every run; nothing was built",
+                                            "the package in {} is required by a local path under the name of the formal package of Flowtract ({}) and is not configured as the formal package is: it has no lakefile.toml that can be read, has a lakefile.lean, or its lakefile.toml names an output directory ({}). Why it is refused: the formal package is used without being built again in the run, and only where it is built into its own default directories. What to do: require the formal package that belongs to this version of Flowtract, unchanged; or, if this is a package of your own, give it another name in its lakefile.toml and in the [[require]], so that it is copied and built in every run. Then {}; nothing was built",
                                             place,
                                             name,
-                                            OUTPUT_KEYS.join(", ")
+                                            OUTPUT_KEYS.join(", "),
+                                            packages::advice(project, Lake::Update)
                                         ),
                                     ),
                                 ));
@@ -969,7 +979,7 @@ impl Area {
                                     difference = (below(&place, &rel), what);
                                     continue 'attempts;
                                 }
-                                Err(Unread::Not(rel, why, remedy)) => return Err(not_copied(below(&place, &rel), format!("{} (it belongs to the package {}, which is required by a local path and copied like the project)", why, name), &remedy)),
+                                Err(Unread::Not(rel, why, remedy)) => return Err(not_copied(below(&place, &rel), format!("{} (it belongs to the package {}, which is required by a local path and copied like the project)", why, name), &in_full(remedy))),
                             }
                             first.push((original, place.clone(), package_label(&name), entries));
                             placed.push(Some(format!("../packages/{}", at.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())));
@@ -986,17 +996,17 @@ impl Area {
                                         "{} configures the package {}, which is required by a local path, in Lean. Why this is outside the supported range: such a package is copied and built in every run with a lakefile.toml, in which Flowtract takes out the output directories, and it has no such way for a lakefile written in Lean. What to do: {}. (A package required at a fixed revision of a repository may have a lakefile.lean.) Nothing was built",
                                         below(&place, "lakefile.lean"),
                                         name,
-                                        TO_TOML
+                                        to_toml(project)
                                     ),
                                 ),
                             ));
                         }
                         if fs::read_to_string(copy.join("lakefile.toml")).ok().and_then(|user| generated_lakefile(&user, None)).is_none() {
-                            return Err(not_copied(below(&place, "lakefile.toml"), format!("the package {}, which is required by a local path, has no such file, or one that cannot be read as TOML far enough to take out the output directories (a string or a bracket of its root table does not end, or a key has an escape TOML does not have)", name), "give the package a lakefile.toml with which `lake build` works in the directory of the package"));
+                            return Err(not_copied(below(&place, "lakefile.toml"), format!("the package {}, which is required by a local path, has no such file, or one that cannot be read as TOML far enough to take out the output directories (a string or a bracket of its root table does not end, or a key has an escape TOML does not have)", name), "give the package a lakefile.toml with which lake builds it"));
                         }
                         copied.push(Package { written: dir.to_string(), copy });
                     }
-                    other => return Err(not_copied(the_manifest.clone(), format!("it names the package {} in a way this version does not know (type {})", name, other.unwrap_or("not given")), "require the package by a local path or at a revision of a Git repository in lakefile.toml and run `lake update`")),
+                    other => return Err(not_copied(the_manifest.clone(), format!("it names the package {} in a way this version does not know (type {})", name, other.unwrap_or("not given")), &and_update("require the package by a local path or at a revision of a Git repository in lakefile.toml"))),
                 }
             }
             // --- the compiled artifacts, in the same passes: their first reading after the first reading

@@ -112,7 +112,7 @@ def check (env : Environment) (dirs : List System.FilePath) (named : List (Syste
     if ← e.isDir then
       let r ← IO.FS.realPath e
       if !entries.contains r then entries := r :: entries
-  let advice := ". Why it is refused: the formal package is used without being built again in the run, and so only when its compiled modules are exactly the ones this version of Flowtract was built with. What to do: require the formal package that belongs to this version of Flowtract, unchanged (the [[require]] for a release is printed by `flowtract --version`), run `lake update` and `lake build` in the project; if you changed the formal package yourself, build the executables of Flowtract again from it; a package of your own must not be named like the formal package and must not have modules named like its modules; nothing was verified"
+  let advice := ". Why it is refused: the formal package is used without being built again in the run, and so only when its compiled modules are exactly the ones this version of Flowtract was built with. What to do: require the formal package that belongs to this version of Flowtract, unchanged (the [[require]] for a release is printed by `flowtract --version`). " ++ Flowtract.Verify.renewPackages ++ ". If you changed the formal package yourself, build the executables of Flowtract again from it; a package of your own must not be named like the formal package and must not have modules named like its modules; nothing was verified"
   for m in env.header.moduleNames do
     let found ← try pure (some (← IO.FS.realPath (← findOLean m))) catch _ => pure none
     let mut files := found.toList

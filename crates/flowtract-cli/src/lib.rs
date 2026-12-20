@@ -57,6 +57,7 @@ mod toolchain;
 pub mod translate;
 pub use bounded::LIMITS_BOUNDARY;
 use output::{Inputs, Read};
+use packages::Lake;
 use places::Places;
 use claim::{Left, Out};
 use bounded::{Ended, Gate, Limits, Stopped, Written, DEFAULT_LIMITS};
@@ -241,7 +242,11 @@ pub(crate) fn project(dir: &Path) -> Result<Project, Outcome> {
         }
         Ok(p)
     };
-    let lib = sub(&m.lib, "compiled modules")?;
+    let lib = sub(&m.lib, "compiled modules").map_err(|e| match e {
+        Outcome::Input(m) if !dir.join("lakefile.lean").is_file() && !dir.join("lakefile.toml").is_file() => Outcome::Input(m),
+        Outcome::Input(m) => Outcome::Input(format!("{}. The catalog is made from the compiled modules of the project. What to do: {}", m, packages::advice(&dir, Lake::Build))),
+        other => other,
+    })?;
     let src = sub(&m.src, "sources")?;
     Ok(Project { typed: typed.to_path_buf(), dir, manifest: m, lib, src })
 }
@@ -534,9 +539,10 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
             // not write); 2, it refused its arguments, which are built from the manifest.
             Some(c @ (2 | 3)) => {
                 let hint = if stderr.contains("unknown module prefix") || stderr.contains("object file") {
-                    ". The catalog is made from the compiled modules of the project and of the packages it requires: run `lake build` in the project first; if a package is built into another directory than lake's default one, run the command as `lake env flowtract docs ...` in the project"
+                    let of_baseline = baseline.as_ref().map(|b| format!(". If it is the baseline {} that is not built, there: {}", shown(&b.typed), packages::advice(&b.dir, Lake::Build))).unwrap_or_default();
+                    format!(". The catalog is made from the compiled modules of the project and of the packages it requires. What to do: {}{}. If a package is then built into another directory than lake's default one, run the command as `lake env flowtract docs ...` in the project", packages::advice(&p.dir, Lake::Build), of_baseline)
                 } else {
-                    ""
+                    String::new()
                 };
                 Outcome::Input(format!("model generator refused the project (exit {}): {}{}", c, stderr, hint))
             }

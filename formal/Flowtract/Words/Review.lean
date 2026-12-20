@@ -464,7 +464,7 @@ reading_phrase effectFillArea (p : String) (ps : List String) : "プロジェク
 reading_phrase effectLookAtPackages (p : String) (ps : List String) : "プロジェクト{p}のパッケージ{ps}を調べること"
   note "リビジョンを固定したものは、在ることと、それ自身のリポジトリであることを確かめる。ローカルパスのものは、docs が、保存された結果と比べるためにソースを読む。書き込みはしない。" := Effects.Effect.lookAtPackages p ps
 reading_phrase effectHandOver (p : Effects.Program) : "プログラム{p}に一時ファイルで一覧を渡すこと"
-  note "システムの一時ファイルのディレクトリの、新しいファイル。プログラムが終わったら消す。" := Effects.Effect.handOver p
+  note "システムの一時ファイルのディレクトリの、新しいファイル。プログラムが終わったら消す（Flowtract が強制終了されれば残る）。" := Effects.Effect.handOver p
 reading_noun effectClassHandOver : "一時ファイルでの受け渡しという分類" := Effects.EffectClass.handOver
 reading_noun buildStateQueryWord : "ビルドツールへの問い" note "コンパイル済みのモジュールが今のソースのものかどうか。何もビルドしない。" := Effects.Program.buildStateQuery
 reading_phrase isQuestionWords (p : Effects.Program) : "{p}は、答えを聞くためだけに起動するプログラムである"
@@ -477,7 +477,7 @@ reading_phrase effectReadOutput (d n : String) : "出力先{d}に既にあるフ
 reading_phrase effectRemoveRecorded (d n : String) : "出力先{d}にある、以前のカタログのファイル{n}を削除すること" := Effects.Effect.removeRecorded d n
 reading_noun effectClassRemoval : "以前のカタログのファイルの削除という分類" := Effects.EffectClass.outputRemoval
 reading_phrase effectReadsFrom (e : Effects.Effect) : "{e}が中のファイルを読むディレクトリの一覧" := e.readsFrom
-reading_phrase effectRemoves (e : Effects.Effect) : "{e}は、何かを削除する働きかけである" := e.removes = true
+reading_phrase effectRemoves (e : Effects.Effect) : "{e}は、既にあるものを削除する働きかけである" := e.removes = true
 reading_phrase writesCatalogWords (o : Cli.Operation) : "{o}はカタログを書く操作である" := Effects.writesCatalog o = true
 reading_phrase nameOkWords (o : Cli.Operation) (n : String) : "{o}が出力先に書いてよいファイルの名前は{n}を含む"
   note "素直な名前。docs では、部分がすべて素直な名前の相対パスも。" := Effects.nameOk o n = true

@@ -266,7 +266,7 @@ Things to know:
   the repository has 142 characters. With the default setting of Git for Windows a
   path of 260 characters or more fails with `Filename too long`, `lake update` ends
   with an error and `flowtract verify` then ends with exit code 3 because there is no
-  `lake-manifest.json`. For the sample this happens as soon as the directory the
+  `lake-manifest.json`. Remove `.lake\packages` before you try again. For the sample this happens as soon as the directory the
   archive was unpacked in has a path of more than about 15 characters, so in practice
   almost always. `git config --global core.longpaths true` changes the setting of Git
   for your account; to change nothing permanently, set it for the current PowerShell
@@ -301,7 +301,8 @@ subDir = "formal"
 The revision must be the release your `flowtract` comes from: `verify` compares the
 semantics digest of the package the project is built against with its own, and a
 difference never establishes a verification (the report then says to make the revision
-the release that `flowtract --version` names and to run `lake update`). The version and
+the release that `flowtract --version` names and then to have `lake` take up the change,
+with a damaged or linked packages directory removed first). The version and
 the tag are provenance only; what a result is bound to is identified by content.
 The layout of such a project is under
 [Recommended layout of a user's repository](#recommended-layout-of-a-users-repository).
@@ -698,16 +699,20 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   The compiled modules of Flowtract's formal package are used as found only when they
   are those the tool was built with (3 otherwise); the Lean distribution is compared
   by version and revision. Flowtract itself fetches nothing and lets `lake` fetch and
-  check out no package (only a package whose own lakefile asks for its compiled release
-  has it downloaded by `lake`, when it is not there yet): before `lake` is started, every package pinned to a revision must be in the
+  check out no package, nor download the compiled release of one: before `lake` is started, every package pinned to a revision must be in the
   packages directory of the project (usually `.lake/packages`), be a Git repository of
   its own and be at the pinned revision; otherwise the run ends with 3, names every
   package that is not and says how to repair it (if one is damaged: remove the whole
   packages directory first, and only then run `lake build` once; if packages are only
-  missing or at another revision: run `lake build` once). Refused: a project
+  missing or at another revision: run `lake build` once). **Do the same before you run
+  `lake update` or `lake build` in a project whose packages directory is damaged, or whose
+  `lake-manifest.json` is missing or unreadable**: in a damaged package `lake` and `git`
+  work on a repository in a directory above it, which can be yours. Of a link remove only
+  the link, not what it leads to. Refused: a project
   configured with `lakefile.lean`, or naming by a local path a package with a
   `lakefile.lean` or another configuration file (4), a project without
-  `lake-manifest.json` (3; run `lake update` once), a `.flowtract` that is a link or
+  `lake-manifest.json` (3; remove the packages directory if there is one, then run
+  `lake update` once), a `.flowtract` that is a link or
   otherwise not the project's own (3; nothing is removed), a link inside the project
   or inside a path package that leads to a file or a directory (3). The details are
   under [Verifying](#verifying-a-final-table). `verify` and `instruct` write files only with `--out`,
@@ -1637,8 +1642,8 @@ content of the final table), one requirement system per final table (requirement
 conditions in words, and for each condition zero or more formal propositions), and
 later the list of evidence (which theorem proves which proposition). The project's
 `flowtract.toml` names them in a table `[verify]`. The project is configured with a
-`lakefile.toml` and has a `lake-manifest.json` (run `lake update` once); it may require
-other Lean packages.
+`lakefile.toml` and has a `lake-manifest.json` (run `lake update` once; a packages directory that is already
+there is removed first); it may require other Lean packages.
 
 ```sh
 # 1. check the structure of the requirement draft (reads no pipeline; not a verification)

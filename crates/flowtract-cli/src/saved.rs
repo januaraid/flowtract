@@ -6,7 +6,7 @@
 //! (`flowtract-verify --saved-results`) with the search path of the compiled project. Whether the command line
 //! is acceptable, whether a saved result can be read, what it is compared with and what the comparison says
 //! are decided there, by the definitions of the formal specification (`Flowtract.Verify.Saved`). Nothing is
-//! built, translated or proved, and nothing is written here but, for the question to lake below, a temporary file that is removed. `flowtract verify` does not use this module:
+//! built, translated or proved, and nothing is written here but, for the question to lake below, a temporary file that is removed (it stays when the program is killed). `flowtract verify` does not use this module:
 //! there is no way from a saved result to a verification.
 //!
 //! **How much is read** is not limited by this code. The files are held whole in the memory of this program, which
