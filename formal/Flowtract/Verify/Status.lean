@@ -1751,7 +1751,7 @@ structure Unusable where
 def Unusable.toJson (u : Unusable) : Json :=
   .obj [("file", .str u.file), ("target", match u.target with | some t => .str t | none => .null),
     ("text", .str u.why),
-    ("textJa", .str "この版の Flowtract が読まない形式で保存された検証結果です。足りない情報は推測で補いません。`flowtract verify --save-result` で保存し直してください。")]
+    ("textJa", .str "この版の Flowtract が読まない形式で保存された検証結果です。足りない情報は推測で補いません。flowtract verify --save-result で保存し直してください。")]
 
 /-- 意味: 使えないファイルが名前を挙げた対象の状況。状況は無く、有効性は確認できない。 -/
 def Unusable.states (u : Unusable) (target : String) : TargetStates :=
