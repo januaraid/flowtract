@@ -18,7 +18,8 @@
 //! * every text of this program that sends the user to `lake build` or `lake update` takes these words from one
 //!   function (`advice`), which looks at the packages of the project first: as long as one is there on which lake or
 //!   git would work at another place, or nobody can say whether one is, the packages directory goes first. (A test
-//!   below finds the words in other texts.);
+//!   below refuses every other text with one of a few phrases about running lake; a text that says it in quite
+//!   other words is not found.);
 //! * lake is told that these packages are in their directories (`entries`: its own list of package overrides,
 //!   which replaces the entries of the manifest), so that it runs no `git` for them at all
 //!   (`Lake.PackageEntry.materialize`; it may still ask one which release a package is), and no file
@@ -30,7 +31,10 @@
 //!   stop the compiled release a package asks for in its own lakefile (`needs = ["@<package>:release"]`,
 //!   `optRelease`); without the program lake takes the one that is there, builds from source where the release is
 //!   optional, and fails otherwise. lake 4.36 has no switch for this; its source calls the variable one for
-//!   internal use, so scripts/check_verify.py looks whether it still has this effect.
+//!   internal use, so scripts/check_verify.py looks whether it still has this effect;
+//! * lake deletes the archive of such a release before it downloads another one, and it wants another one where its
+//!   record of the archive (`.trace`) is missing or names another address. So for a package with an archive lake is
+//!   asked first, with `--no-build`, whether it would (`archives`, `Workspace::open`), and the run is refused then.
 //!
 //! Not covered: where no `git` can be started (none on the `PATH`, or a path too long for the system), the files
 //! alone decide (`head`); `lake` can start none there either. Where the packages change between the question and the
@@ -53,6 +57,27 @@ const GIT_PLACES: [&str; 6] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GI
 
 /// The program lake is given to download with: there is none of this name, and lake names it where it fails.
 const NO_DOWNLOAD: &str = "flowtract-lets-lake-download-nothing";
+
+/// The packages at a fixed revision with a file in their directory `.lake` that is an archive of a compiled release:
+/// the name of the package, the name of the file. Which name the archive has, the lakefile of the package says
+/// (`buildArchive`; by default it ends with `.tar.gz`): taken is every file with that ending or with a name the
+/// lakefile has in quotation marks. A lakefile in Lean that computes another name is not seen through.
+pub(crate) fn archives(manifest: &Value, packages: &Path) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for p in manifest.get("packages").map(Value::arr).unwrap_or(&[]).iter().filter(|p| p.get("type").and_then(Value::str) == Some("git")) {
+        let name = name_of(p);
+        let dir = packages.join(&name).join(p.get("subDir").and_then(Value::str).unwrap_or(""));
+        let says: String = ["lakefile.toml", "lakefile.lean"].iter().filter_map(|f| fs::read_to_string(dir.join(f)).ok()).collect();
+        for entry in fs::read_dir(dir.join(".lake")).into_iter().flatten().flatten().filter(|e| e.path().is_file()) {
+            let file = entry.file_name().to_string_lossy().into_owned();
+            if file.ends_with(".tar.gz") || says.contains(&format!("\"{}\"", file)) {
+                found.push((name.clone(), file));
+            }
+        }
+    }
+    found.sort();
+    found
+}
 
 /// The environment in which `lake` is started: `packages` is the packages directory of the project (resolved).
 pub(crate) fn own_only(cmd: &mut Command, packages: Option<&Path>) {
@@ -223,7 +248,7 @@ fn remedy(project: &Path, found: Vec<(usize, Wrong)>, what: Lake) -> String {
     } else if found.iter().any(|(_, w)| matches!(w, Wrong::Unsaid(..))) {
         let mut each: Vec<String> = found.into_iter().filter_map(|(_, w)| match w { Wrong::Unsaid(_, how) => Some(how), _ => None }).collect();
         each.dedup();
-        format!("{}. Nothing says that a package is damaged, and none has to be removed. Then run this command again, before lake is run in the project", each.join("; "))
+        format!("{}. Then run this command again, before lake is run in the project", each.join("; "))
     } else if what == Lake::Update {
         format!("{} (lake writes lake-manifest.json again and fetches what it names; changes you made in a package directory can be lost)", run)
     } else {
@@ -269,7 +294,7 @@ fn fault(dir: &Path, rev: &str) -> Option<Wrong> {
     let at = match asked(dir) {
         Answer::At(at) => Some(at),
         Answer::NoGit => head(&git),
-        Answer::Elsewhere(why) => return damaged(why),
+        Answer::Elsewhere(why) => return damaged(&why),
         Answer::Nothing(why, how) => return Some(Wrong::Unsaid(why, how)),
     };
     match at {
@@ -289,7 +314,7 @@ enum Answer {
     /// No git could be started.
     NoGit,
     /// It works on another place, or on none: why.
-    Elsewhere(&'static str),
+    Elsewhere(String),
     /// It did not say it, and that shows no damage: why, and what to do about it.
     Nothing(String, String),
 }
@@ -299,7 +324,7 @@ enum Answer {
 /// catches what the files do not show: `core.worktree` of the package, a format git does not know. `rev-parse` reads
 /// only; the ceiling keeps it from the directories above.
 fn asked(dir: &Path) -> Answer {
-    let Ok(own) = dir.canonicalize() else { return Answer::Elsewhere("its directory cannot be resolved") };
+    let Ok(own) = dir.canonicalize() else { return Answer::Elsewhere("its directory cannot be resolved".into()) };
     let mut cmd = Command::new("git");
     // in English, for the one reason that is read from the text below
     cmd.current_dir(crate::shown(&own)).env("LC_ALL", "C").env_remove("LANGUAGE").args(["rev-parse", "--show-toplevel", "--absolute-git-dir", "HEAD"]);
@@ -310,23 +335,45 @@ fn asked(dir: &Path) -> Answer {
         Ok(Ended::Exited { status, stdout, .. }) if status.success() => {
             let text = String::from_utf8_lossy(&stdout).into_owned();
             let lines: Vec<&str> = text.lines().collect();
-            let &[root, git, commit] = lines.as_slice() else { return Answer::Elsewhere("git did not answer which repository it works on there") };
+            let &[root, git, commit] = lines.as_slice() else { return Answer::Elsewhere("git did not answer which repository it works on there".into()) };
             let at = |l: &str| Path::new(l).canonicalize().ok();
             if at(root) != Some(own.clone()) || at(git) != own.join(".git").canonicalize().ok() {
-                return Answer::Elsewhere("git, started in it, works on another place: the root of the working tree, or the .git, that git names there is not the one of the package (core.worktree in its configuration, or in yours, can be the reason)");
+                return Answer::Elsewhere("git, started in it, works on another place: the root of the working tree, or the .git, that git names there is not the one of the package (core.worktree in its configuration, or in yours, can be the reason)".into());
             }
             Answer::At(commit.trim().to_string())
         }
         Ok(Ended::Exited { stderr, .. }) if String::from_utf8_lossy(&stderr).contains("dubious ownership") => Answer::Nothing(
             "git refuses to work in it, because the directory belongs to another user of the system (safe.directory in the documentation of git)".into(),
-            "if you trust the packages directory, make yourself the owner of it, or name every package in it to git with `git config --global --add safe.directory <directory of the package>` (git prints the spelling it wants when `git status` is run there)".into(),
+            "if you trust the packages directory, make yourself the owner of it, or name every package in it to git with `git config --global --add safe.directory <directory of the package>` (git prints the spelling it wants when `git status` is run there). Nothing says that a package is damaged, and none has to be removed".into(),
         ),
-        Ok(Ended::Exited { .. }) => Answer::Elsewhere("git does not work on it as a repository of its own with a commit (`git rev-parse` there fails)"),
+        Ok(Ended::Exited { stdout, stderr, .. }) => {
+            // damaged only where git says so: it finds no repository there, or (having named the root) no commit in it.
+            // Anything else can have its reason outside the package, as a configuration file git cannot read
+            let said = printed(&String::from_utf8_lossy(&stderr), &own);
+            if said.contains("not a git repository") {
+                Answer::Elsewhere(format!("git does not accept it as a repository of its own (git says: {})", said))
+            } else if !stdout.is_empty() {
+                Answer::Elsewhere(format!("git finds no commit in it (git says: {})", said))
+            } else {
+                Answer::Nothing(
+                    format!("git ended with an error when it was asked which repository it works on there (git says: {})", said),
+                    "correct what git names. If that is a configuration of yours or of the system, no package is damaged and none has to be removed; if it is a file in the directory .git of the package, the package is damaged: then remove the whole packages directory before lake is run in the project (of a link only the link)".into(),
+                )
+            }
+        }
         Ok(Ended::Stopped(_)) => Answer::Nothing(
             format!("git did not answer within {} seconds which repository it works on there", ANSWER.as_secs()),
-            "find out why git is so slow in the package (a busy machine, a slow or disconnected drive, a program that checks every file)".into(),
+            "find out why git is so slow in the package (a busy machine, a slow or disconnected drive, a program that checks every file). Nothing says that a package is damaged, and none has to be removed".into(),
         ),
     }
+}
+
+/// The first lines of what git printed, as one line, with the package and the home directory named as such.
+fn printed(said: &str, package: &Path) -> String {
+    let mut places = vec![(package.to_path_buf(), "<package>".to_string())];
+    places.extend(["USERPROFILE", "HOME"].iter().filter_map(std::env::var_os).map(|home| (PathBuf::from(home), "<home>".to_string())));
+    let lines: Vec<&str> = said.lines().map(str::trim).filter(|l| !l.is_empty()).take(3).collect();
+    crate::workspace::without_places(&lines.join(" "), &places).chars().take(400).collect()
 }
 
 /// The commit `HEAD` of a repository names: itself, or through a branch. For the case that no git can be started.
@@ -395,15 +442,122 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    // The words that send a user to lake are in `remedy` alone, which knows the state of the packages. A text of the
-    // program that has them itself is found here (comments are not looked at), and in the Lean sources every text
-    // but `Flowtract.Verify.renewPackages`, whose advice is right in every state.
+    /// The string literals of a source, as the program has them: literals next to each other, or joined with `+`
+    /// (`++` in Lean), as one, with white space as one space, in small letters and without backticks. Comments are
+    /// left out. Enough of the two languages for the sources of this repository.
+    fn literals(text: &str, lean: bool) -> Vec<String> {
+        let t: Vec<char> = text.chars().collect();
+        let at = |i: usize| t.get(i).copied().unwrap_or('\0');
+        let (mut out, mut open, mut i): (Vec<String>, bool, usize) = (Vec::new(), false, 0);
+        while i < t.len() {
+            let two = (at(i), at(i + 1));
+            if two == if lean { ('-', '-') } else { ('/', '/') } {
+                while i < t.len() && t[i] != '\n' {
+                    i += 1;
+                }
+            } else if lean && two == ('/', '-') {
+                let mut depth = 0;
+                loop {
+                    match (at(i), at(i + 1)) {
+                        ('/', '-') => (depth, i) = (depth + 1, i + 2),
+                        ('-', '/') => (depth, i) = (depth - 1, i + 2),
+                        _ => i += 1,
+                    }
+                    if depth == 0 || i >= t.len() {
+                        break;
+                    }
+                }
+            } else if t[i] == '\'' && (at(i + 2) == '\'' || at(i + 1) == '\\') {
+                // a character, which can be a quotation mark
+                i += if at(i + 1) == '\\' { 3 } else { 2 };
+                while i < t.len() && t[i] != '\'' {
+                    i += 1;
+                }
+                (open, i) = (false, i + 1);
+            } else if t[i] == '"' {
+                let hashes = t[..i].iter().rev().take_while(|c| **c == '#').count();
+                let before = t[..i - hashes].iter().rev().take(2).copied().collect::<Vec<_>>();
+                let raw = before.first() == Some(&'r') && !before.get(1).is_some_and(|c| c.is_alphanumeric());
+                let mut said = String::new();
+                i += 1;
+                while i < t.len() && !(t[i] == '"' && (!raw || t[i + 1..].iter().take_while(|c| **c == '#').count() >= hashes)) {
+                    if t[i] == '\\' && !raw {
+                        i += 1;
+                        match at(i) {
+                            '\n' => {
+                                while at(i + 1).is_whitespace() {
+                                    i += 1;
+                                }
+                            }
+                            'n' | 't' => said.push(' '),
+                            c => said.push(c),
+                        }
+                    } else {
+                        said.push(t[i]);
+                    }
+                    i += 1;
+                }
+                i += 1 + if raw { hashes } else { 0 };
+                match out.last_mut().filter(|_| open) {
+                    Some(last) => last.push_str(&said),
+                    None => out.push(said),
+                }
+                open = true;
+            } else {
+                open &= t[i].is_whitespace() || t[i] == '+';
+                i += 1;
+            }
+        }
+        out.iter().map(|s| s.replace('`', "").split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()).collect()
+    }
+
+    /// The phrases no text outside this file has, but where `ALLOWED` lists it.
+    fn phrases(said: &str) -> Vec<&'static str> {
+        let word_ends = |rest: &str| !rest.starts_with(|c: char| c.is_ascii_alphabetic());
+        ["lake build", "lake update", "lake exe", "with lake", "run lake", "lake で", "lake を"].into_iter().filter(|p| said.match_indices(p).any(|(i, _)| word_ends(&said[i + p.len()..]))).collect()
+    }
+
+    /// Texts that say what lake or Flowtract does, and the one Lean definition with the advice: file, words.
+    const ALLOWED: [(&str, &str); 14] = [
+        ("flowtract-cli/src/lib.rs", "(lake build --no-build: nothing is built"),
+        ("flowtract-cli/src/workspace.rs", "(lake build --no-build does not find it up to date)"),
+        ("flowtract-cli/src/verify.rs", "--project names with lake, in the build area"),
+        ("flowtract-cli/src/verify.rs", "and runs lake build in the copy"),
+        ("flowtract-cli/src/verify.rs", "makes lake build more than was asked for"),
+        ("Flowtract/Traceability.lean", "変更は lake に見えず、lake build でも直らない"),
+        ("Flowtract/Verify/Render.lean", "remove it first (of a link only the link, not what it leads to), and then run lake update and lake build in the project"),
+        ("Flowtract/Verify/Render.lean", "has lake build that copy"),
+        ("Flowtract/Verify/ReportJa.lean", "has lake build that copy"),
+        ("Flowtract/Verify/ReportJa.lean", "flowtract は、lake を起動する前に"),
+        ("Flowtract/Traceability.lean", "lake を起動する前に"),
+        ("Flowtract/Traceability.lean", "ツールチェーンがまだ無いとき、lake を起動し"),
+        ("Flowtract/Traceability.lean", "検証の前に、利用者が lake で取得しておく"),
+        ("Verifier/Instructions.lean", "both build the lean project with lake into the build area"),
+    ];
+
+    // The words that send a user to lake are in `remedy` alone, which knows the state of the packages, and in the
+    // Lean `Flowtract.Verify.renewPackages`, right in every state. A text of the program with one of the phrases is
+    // refused here, whatever it says, unless it is listed. What has none of the phrases is not found.
     #[test]
     fn no_other_text_sends_the_user_to_lake() {
-        let words = ["`lake build", "`lake update", "`lake exe", "run lake "];
+        // the two languages are read as they are meant to be
+        for (lean, source) in [
+            (false, "let a = \"build the project with lake first\";"),
+            (false, "format!(\"then run lake\")"),
+            (false, "f('\"', \"broken over \\\n     two lines: lake \\\n   build\")"),
+            (false, "r#\"a \"quoted\" `lake build`\"#"),
+            (false, "\"`lake update` を 1 回実行する\""),
+            (true, "/- \" -/ def a := \"use `lake \" ++\n  \"update`\""),
+            (true, "def b := \"先に `lake` を動かす\""),
+            (true, "throw \"(build the project with lake): \""),
+        ] {
+            assert!(literals(source, lean).iter().any(|s| !phrases(s).is_empty()), "{}", source);
+        }
+        assert!(literals("// \"lake build\"\nlet a = 'x'; let b: &'a str = \"lake builds it\";", false).iter().all(|s| phrases(s).is_empty()));
         let mut wrong = Vec::new();
+        let mut used = [false; ALLOWED.len()];
         let crates = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let mut open = vec![crates.join("src"), crates.join("../flowtract-core/src"), crates.join("../../formal/Flowtract"), crates.join("../../formal/Generator"), crates.join("../../formal/Verifier")];
+        let mut open: Vec<PathBuf> = ["src", "../flowtract-core/src", "../../formal/Flowtract", "../../formal/Generator", "../../formal/Verifier", "../../formal/Reader", "../../formal/Translator"].iter().map(|d| crates.join(d)).collect();
         let mut seen = 0;
         while let Some(at) = open.pop() {
             for entry in fs::read_dir(&at).unwrap().flatten() {
@@ -412,18 +566,23 @@ mod tests {
                     open.push(path);
                 } else if (name.ends_with(".rs") || name.ends_with(".lean")) && name != "packages.rs" {
                     seen += 1;
-                    let (lean, text) = (name.ends_with(".lean"), fs::read_to_string(&path).unwrap());
-                    for (n, line) in text.lines().enumerate().filter(|(_, l)| !l.trim_start().starts_with("//")) {
-                        // (in Lean a comment is not told from a text: only what says to run something is looked for)
-                        let found = if lean { line.contains("run `lake ") || line.contains("then `lake ") } else { words.iter().any(|w| line.contains(w)) };
-                        if found && !line.contains("def renewPackages") {
-                            wrong.push(format!("{}:{}", path.display(), n + 1));
+                    let place = path.canonicalize().unwrap().display().to_string().replace('\\', "/");
+                    for mut said in literals(&fs::read_to_string(&path).unwrap(), name.ends_with(".lean")) {
+                        for (i, (_, words)) in ALLOWED.iter().enumerate().filter(|(_, (file, _))| place.ends_with(file)) {
+                            if said.contains(words) {
+                                used[i] = true;
+                                said = said.replace(words, "");
+                            }
+                        }
+                        for phrase in phrases(&said) {
+                            wrong.push(format!("{}: \"{}\" in: {}", place, phrase, said.chars().skip(said[..said.find(phrase).unwrap()].chars().count().saturating_sub(60)).take(140).collect::<String>()));
                         }
                     }
                 }
             }
         }
-        assert!(seen > 50 && wrong.is_empty(), "use packages::advice (in Lean renewPackages): {:?}", wrong);
+        assert!(seen > 50 && wrong.is_empty(), "use packages::advice (in Lean renewPackages):\n{}", wrong.join("\n"));
+        assert!(used.iter().all(|u| *u), "a text of ALLOWED is gone: take it off the list ({:?})", used);
     }
 
     #[test]

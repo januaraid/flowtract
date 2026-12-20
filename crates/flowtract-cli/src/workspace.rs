@@ -189,7 +189,7 @@ pub(crate) struct Workspace {
 /// the system prints it, without the long-path prefix, with forward slashes, and with doubled backslashes.
 /// Where several places match, the longest spelling is taken (the project inside the home directory is
 /// named as the project).
-fn without_places(said: &str, places: &[(PathBuf, String)]) -> String {
+pub(crate) fn without_places(said: &str, places: &[(PathBuf, String)]) -> String {
     let mut spellings: Vec<(String, &str)> = Vec::new();
     for (place, name) in places {
         let printed = place.display().to_string();
@@ -421,6 +421,30 @@ impl Workspace {
                 nothing
             ))
             .into());
+        }
+        // --- an archive of a compiled release in a package: lake would delete one it does not take for the right one
+        // (it removes the file before it downloads another). lake says it itself, building nothing
+        if let (Some(packages_dir), Ok(manifest)) = (&workspace.sources.packages_dir, fs::read_to_string(workspace.sources.project.join("lake-manifest.json")).map_err(|e| e.to_string()).and_then(|t| value::parse(&t))) {
+            for (package, file) in packages::archives(&manifest, packages_dir) {
+                let asked = ["build".to_string(), "--no-build".to_string(), format!("@{}:release", package)];
+                // 3 (`Lake.noBuildCode`): it would have to fetch. Every other end, also one with an error (no tag, no
+                // address, no such target), comes before the file is touched, or shows that the archive is the right one
+                if lake(&workspace.sources.project, &asked, run, &workspace.cache, Some(packages_dir))?.0.code() == Some(3) {
+                    return Err(Refusal::Input(
+                        "releaseWouldBeReplaced",
+                        format!(
+                            "the package {} of the Lean project {} has an archive of a compiled release, .lake/{}, that lake does not take for the release of the package as it is now (the record beside it, {}.trace, is missing or is of another release). A build that needs the release would delete the file and download another one, and Flowtract neither downloads nor deletes anything in a package. What to do: move the file out of the directory .lake of the package (lake then builds the package from its sources, where the release is optional); or, where the package cannot do without the release, have lake fetch it: {}. Nothing was built and {}",
+                            package,
+                            shown(typed),
+                            file,
+                            file,
+                            packages::advice(dir, Lake::Build),
+                            nothing
+                        )
+                        .into(),
+                    ));
+                }
+            }
         }
         Ok(workspace)
     }

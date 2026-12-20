@@ -18,7 +18,9 @@
 //! source that was not compiled again is never passed over. Where the Lean sources differ and the answer matters,
 //! the verifier asks (`askLake`, `Flowtract.Verify.Saved.asksLake`): this code then has `lake` say whether the
 //! compiled project is up to date (`workspace::up_to_date`) and calls the verifier again with the answer, which
-//! `Flowtract.Verify.Saved.compiledIsPresent` judges. No `lake` is started otherwise.
+//! `Flowtract.Verify.Saved.compiledIsPresent` judges. No `lake` is started otherwise. Before the verifier is started
+//! the packages are looked at (`packages::advice`): what to do, should the compiled modules not be loadable, is handed
+//! over, so that the verifier has no words of its own for it.
 //!
 //! Decided here, because no definition does: a directory without such a file, a file that is not UTF-8, and a project without a `[verify]` table are unusable input (3).
 
@@ -32,6 +34,7 @@ use crate::bounded::{self, Bounds, Stopped};
 use crate::read::{exchange_with, stable_input_document};
 use crate::translate::{obj, protocol_of, values};
 use crate::places::Places;
+use crate::packages::{self, Lake};
 use crate::{workspace, as_typed, shown, Outcome, Project};
 
 /// The end of the name of a file with a saved result (`Verify.Saved.fileSuffix`).
@@ -93,10 +96,11 @@ pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)]
         ),
         Err(why) => Value::s(&format!("the source files of the project could not be listed: {}", why)),
     };
+    let advice = packages::advice(&p.dir, Lake::Modules);
     let list = |xs: &[String]| Value::Arr(xs.iter().map(|x| Value::s(x)).collect());
     // `compiled`: what lake said; null: it was not asked, true: up to date, a text: why not
     let document = |compiled: Value| obj(vec![
-        ("schema", Value::s("flowtract-saved-input/6")),
+        ("schema", Value::s("flowtract-saved-input/7")),
         ("options", Value::Arr(options.iter().map(|(k, v)| Value::Arr(vec![Value::s(k), Value::s(v)])).collect())),
         (
             "project",
@@ -115,6 +119,8 @@ pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)]
                 // the saved result recorded; a text says why there is none
                 ("sources", sources.clone()),
                 ("compiled", compiled),
+                // what to do where the compiled modules cannot be loaded, right for the state of the packages
+                ("advice", Value::s(&advice)),
             ]),
         ),
         ("files", Value::Arr(saved.iter().map(|(n, c)| obj(vec![("name", Value::s(n)), ("content", Value::s(c))])).collect())),
