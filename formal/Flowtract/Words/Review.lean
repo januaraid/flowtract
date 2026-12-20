@@ -156,6 +156,10 @@ reading_noun partDelta : "条件の違い" note "新しい方にだけある条�
 reading_phrase partDeltaAdded (d : Catalog.PartDelta) : "{d}で、新しい方にだけある条件" := d.added
 reading_phrase partDeltaRemoved (d : Catalog.PartDelta) : "{d}で、古い方にだけある条件" := d.removed
 reading_phrase partDeltaChanged (d : Catalog.PartDelta) : "{d}で、題名で組にした、違いのある条件" := d.changed
+reading_noun describeRole : "説明の役割" note "概要、利用シーン、対象外など、説明の中の節の役割。" := Describe.Role
+reading_noun describeRoleChange : "説明の変わり方" note "追加、削除、変更のどれか。" := Describe.RoleChange
+reading_phrase roleChangesOf (o n : Describe.Description) : "説明{o}（古い方）と{n}（新しい方）で違う役割と、その変わり方の一覧" := Describe.roleChanges o n
+reading_phrase sectionRole (s : Describe.Section) : "{s}の役割" := s.role
 reading_phrase conditionDeltaWords (o n : Catalog.GeneralItem) : "要件{o}（古い方）と{n}（新しい方）の条件の違い" := conditionDelta o n
 reading_phrase conditionsRearrangedWords (o n : Catalog.GeneralItem) : "要件{o}と{n}の条件の違いが並び替えだけであること（真偽値）" := conditionsRearranged o n
 reading_phrase itemChangesWords (o n : Catalog.GeneralItem) : "要件{o}（古い方）から{n}（新しい方）への違いの種類" := itemChanges o n

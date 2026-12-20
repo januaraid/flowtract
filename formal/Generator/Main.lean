@@ -312,6 +312,13 @@ def conditionJ (names : Std.HashMap String String) (p : Part) : String :=
   obj (("title", q p.title) :: aboutJs p.about p.description ++
     [("statements", strs (p.statements.map fun s => names[s]?.getD s))])
 
+/-- Which parts of a description differ, as (heading of the role, what happened to it). A free
+text of the earlier form counts as a part of its own. -/
+def rolesJ (oa : String) (o : Describe.Description) (na : String) (n : Describe.Description) : String :=
+  let all (about : String) (d : Describe.Description) : Describe.Description :=
+    if about.isEmpty then d else ⟨.unstructured, .text [.paragraph about]⟩ :: d
+  pairs ((Describe.roleChanges (all oa o) (all na n)).map fun (r, k) => (Describe.Ja.heading r, k.key))
+
 /-- The difference of the conditions of a changed requirement (`Catalog.conditionDelta`).
 Of a changed condition also which statements it no longer names and which it names newly
 (`Catalog.change`, by content identity). -/
@@ -322,6 +329,7 @@ def conditionsJ (oldN newN : Std.HashMap String String) (d : PartDelta) : String
       let c := change o.statements n.statements
       obj [("old", conditionJ oldN o), ("new", conditionJ newN n),
         ("kinds", arr (ks.map partChangeJ)),
+        ("roles", rolesJ o.about o.description n.about n.description),
         ("statementsRemoved", strs (c.removed.map fun s => oldN[s]?.getD s)),
         ("statementsAdded", strs (c.added.map fun s => newN[s]?.getD s))]))]
 
@@ -481,6 +489,7 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
       -- the same of the assumptions: one whose content changed is in both
       let a := change o.premises n.premises
       obj [("old", item o), ("new", item n), ("kinds", arr (ks.map itemChangeJ)),
+        ("roles", rolesJ "" o.description "" n.description), ("displayOnly", bool (displayOnly o n)),
         ("statementsRemoved", strs (c.removed.eraseDups.map fun s => oldN[s]?.getD s)),
         ("statementsAdded", strs (c.added.eraseDups.map fun s => newN[s]?.getD s)),
         ("premisesRemoved", strs (a.removed.eraseDups.map fun s => oldN[s]?.getD s)),

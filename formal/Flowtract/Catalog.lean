@@ -1020,6 +1020,13 @@ def partDelta (c : Change Part) : PartDelta :=
 例: `REQ-12` の以前の版と現在の版を比べ、「条件『返品は売上から除く』が追加（形式命題なし）」という結果。 -/
 def conditionDelta (o n : GeneralItem) : PartDelta := partDelta (change o.parts n.parts)
 
+/-- 意味: 要件の違いが、人に読ませる文だけの違いであるかどうか。挙げている命題、条件ごとの命題とその宣言、
+前提が、順序まで同じときに真。参照する定義が変わったかどうかは、ここでは述べない。 -/
+def displayOnly (o n : GeneralItem) : Bool :=
+  decide (o.statements = n.statements ∧ o.premises = n.premises ∧
+    o.parts.map (fun p => (p.statements, p.propositions)) =
+      n.parts.map (fun p => (p.statements, p.propositions)))
+
 theorem partCounterpart_some (own other : List Part) (p x : Part) (hp : p ∈ own)
     (h : partCounterpart own other p = some x) :
     x ∈ other ∧ x.title = p.title ∧ partCounterpart other own x = some p := by

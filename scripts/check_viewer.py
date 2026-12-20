@@ -23,6 +23,10 @@ checks what neither it nor a proof covers: the drawing by the page's own script 
    present state of a requirement is drawn in the side bar. Every drawn count of conditions (tree, list, overview) is
    compared with the counts of the data (`status.goals`, `conditionCounts`), and every purpose, goal, means and
    requirement with conditions has its count drawn.
+4. On the overview, every outside premise of a present saved result (the declared schemas apart) is in an item of
+   `modelConditions`, every item is drawn and named among what has to be confirmed; on a requirement page, every text the
+   author wrote about the requirement as a whole is drawn under its role; beside every counterexample of a present result
+   the SQL of every node the result records is drawn as recorded.
 It is a finite check of the drawing in one browser engine; it does not judge whether a reading, a title or a state is right.
 Standard library only.
 """
@@ -89,6 +93,8 @@ def drawn(page, exe):
         return None
     res = json.loads(text)
     check("error" not in res, "the self-check ended without an error: " + str(res.get("error")))
+    if "error" in res:
+        return None
     check(res["readings"] > 0 and res["pageReadings"] > 0, "readings were drawn")
     check(not res["mismatches"], f"{len(res['mismatches'])} drawn texts differ from the data: " + "; ".join(res["mismatches"][:5]))
     return res
@@ -108,6 +114,7 @@ def main(argv):
             print(f"drawn: {res['readings']} readings ({res['none']} not shown, {res['part']} partly in Lean), {res['lines']} lines, "
                   f"{res['varParts']} parts marked as variables; {res['overviews']} overviews; {res['pages']} requirement pages listing "
                   f"{res['listed']} propositions, {res['pageReadings']} readings drawn on them; {res['panels']} term panels; {res.get('states', 0)} drawn states and {res.get('counts', 0)} counts compared with the data; "
+                  f"{res['facts']} facts to confirm, {res['texts']} texts about requirements, {res['sql']} SQL texts beside counterexamples; "
                   f"{len(res['mismatches'])} differences")
     else:
         FAILS.append("no browser found for the drawing check (give --browser)")

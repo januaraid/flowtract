@@ -29,6 +29,19 @@ reading_phrase vsConditionStatus (vs : List Verify.Status.Verdict) : "命題の�
 reading_phrase vsRequirementStatus (cs : List (List Verify.Status.Verdict)) : "条件ごとの命題の結果{cs}から決まる要件の証明状況"
   note "命題が 1 つも無ければ未形式化。反例ありの命題があれば反例あり。なければ、未証明の命題があれば未証明。すべて証明済みで命題の無い条件があれば証明済み・未形式化あり。それ以外は証明済み。" := requirementStatus cs
 
+/-! ## What has to be confirmed of the real environment -/
+
+reading_noun mcEntry : "報告が挙げる前提" note "検証の報告が外部の前提として挙げる 1 件。種類、文、関わるテーブルを持つ。" := Verify.ModelConditions.Entry
+reading_phrase mcEntryText (e : Verify.ModelConditions.Entry) : "{e}の文" := e.text
+reading_phrase mcEntryTables (e : Verify.ModelConditions.Entry) : "{e}の関わるテーブル" := e.tables
+reading_noun mcItem : "まとめた項目" note "同じ事実についての前提を 1 つにまとめたもの。" := Verify.ModelConditions.Item
+reading_phrase mcItemTopic (i : Verify.ModelConditions.Item) : "{i}の事実" := i.topic
+reading_phrase mcItemSources (i : Verify.ModelConditions.Item) : "{i}に残したもとの文" := i.sources
+reading_phrase mcItemTables (i : Verify.ModelConditions.Item) : "{i}の関わるテーブル" := i.tables
+reading_phrase mcTopicOf (e : Verify.ModelConditions.Entry) : "{e}が述べる事実" := Verify.ModelConditions.topicOf e
+reading_phrase mcItemsOf (es : List Verify.ModelConditions.Entry) : "前提の一覧{es}を事実ごとに 1 項目にまとめたもの" := Verify.ModelConditions.itemsOf es
+reading_noun mcReadingTopics : "読み取りが挙げる前提の文と、それが述べる事実の表" := Verify.ModelConditions.readingTopics
+
 /-! ## Counts -/
 
 reading_noun vsBreakdown : "条件の状況別の数" note "証明済み、未証明、反例あり、未形式化の条件の数。" := Breakdown
