@@ -383,14 +383,14 @@ theorem System.mem_runAssumptions (s : System) (a : Lean.Name) :
 /-- What a named constant is, as far as the verification computes on it. The propositional
 content (`ReqDef.post`, `AssumptionDef.pred`) is not data and is not here.
 
-意味: 名前で挙げられた定数が何であるか。要件の文（対象のテーブルと列の型）、前提（内容を読む
+意味: 名前で挙げられた定数が何であるか。要件の文（対象のテーブルと、列の名前と型）、前提（内容を読む
 テーブルと、存在しないと述べるテーブル）、そのどちらでもないもの、のいずれか。命題としての中身
 （条件そのもの）はデータではないので、ここには無い。
 
-例: `Shop.amountsPositive` は、対象 `flowtract-fixture.mart.valid_orders`、列（INT64、INT64、INT64）の
-要件の文。 -/
+例: `Shop.amountsPositive` は、対象 `flowtract-fixture.mart.valid_orders`、列 `order_id`、`customer_id`、`amount_cents`（どれも
+INT64）の要件の文。 -/
 inductive ConstShape where
-  | statement (target : String) (columns : Sql.Schema)
+  | statement (target : String) (columns : List OutputColumn)
   | assumption (tables : List String) (absent : List String)
   /-- A constant of another type (a theorem, a definition of another type). -/
   | other

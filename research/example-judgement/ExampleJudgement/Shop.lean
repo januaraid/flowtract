@@ -79,7 +79,7 @@ fixture: its requirement R-03 has this condition in words only, without a propos
 Written here for the study. -/
 def uniqueOrderIds : ReqDef :=
   { target := "flowtract-fixture.mart.valid_orders"
-    columns := [.int64, .int64, .int64]
+    columns := [⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩]
     post := fun _ output => (output.map fun row => row[0]?).Nodup }
 
 def u01 : JStmt :=

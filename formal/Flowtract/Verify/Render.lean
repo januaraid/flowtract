@@ -1665,21 +1665,6 @@ module. A goal of a proposition has a name in guillemets followed by its kind
 識別子に種類を続けたものなので、重なることは無い。 -/
 def runGoalName : String := "normalExecution"
 
-/-- The columns of the target table of a run as Lean source: the names and types the
-translation derived from the SQL (`Translate.NodeOut.columns`), in order. No goal uses them.
-The readings of the catalog (`Flowtract.Reading.columnsFor?`) take the names of the columns of
-the target from here, so that a person reads `amount_cents` and not a position; a module left
-over from another run gives the names of that run, and nothing that is decided reads them.
-
-意味: 対象テーブルの列（SQL から導いた名前と型、順序どおり）を、Lean の定義にしたもの。証明目標は使わない。
-読み下しが、最終テーブルの列を位置でなく名前で示すために読む。 -/
-def targetTableLean (i : Input) : String :=
-  match i.translation.nodes.find? (·.name == i.translation.target) with
-  | none => ""
-  | some n =>
-    "/-- The columns of the target table of this run, derived from its SQL. No goal uses them; the\nreadings of the catalog show the columns of the target by these names. -/\n" ++
-    "def targetTable : Flowtract.Schema.Table :=\n" ++ (Translate.internalTable n.name n.columns).lean ++ "\n\n"
-
 /-- **The generated Lean module**: the model of the run and, for every proposition of the
 requirement system, the goal under the assumptions stated for it and the goal of their
 satisfiability; then the goal of normal execution under all the stated assumptions and
@@ -1713,7 +1698,6 @@ def goalsModule (i : Input) (namespaceName : Lean.Name) (imports : List Lean.Nam
   "namespace " ++ namespaceName.toString ++ "\n\nopen Flowtract Flowtract.Sql\n\n" ++
   "/-- The formal model of this run. -/\ndef model : Flowtract.Verify.Model :=\n  " ++
   i.model.lean ++ "\n\n" ++
-  targetTableLean i ++
   String.join (i.system.propositions.map fun p =>
     "/-- Goal of proposition " ++ inComment p.id ++ " (" ++ kindName p.kind ++ "). -/\n" ++
     "def " ++ goalName p.id p.kind ++ " : Prop :=\n  " ++

@@ -79,9 +79,9 @@ and the column types are compared with the implementation by the verification it
 * `rd` — 要件の文。例: 「金額は正」
 * `as` — 前提の一覧
 * `t` — 別の対象テーブル名
-* `cs` — 別の列の型の並び -/
+* `cs` — 別の列の一覧 -/
 theorem goal_without_identification (m : Model) (rd : ReqDef) (as : List AssumptionDef) (t : String)
-    (cs : Sql.Schema) :
+    (cs : List OutputColumn) :
     postGoal m { rd with target := t, columns := cs } as = postGoal m rd as ∧
       successGoal m { rd with target := t, columns := cs } as = successGoal m rd as := ⟨rfl, rfl⟩
 

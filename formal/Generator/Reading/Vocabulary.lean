@@ -99,6 +99,8 @@ structure Vocabulary where
   intros : Array Entry := #[]
   /-- The schemas the modules declare (`schemasIn`). -/
   schemas : List Flowtract.Schema.Table := []
+  /-- The final table of each requirement statement with the columns the statement states (`targetsIn`). -/
+  targets : List (Name × Flowtract.Schema.Table) := []
   /-- The constant each schema of `schemas` is written in. -/
   schemaSources : List Name := []
   /-- Declaration → its variables whose columns are called by the names of a table. -/
@@ -210,9 +212,58 @@ def vocabularyTypes : List Name :=
   [``Flowtract.Reading.Phrase, ``Flowtract.Reading.Alias, ``Flowtract.Reading.VariableNames,
    ``Flowtract.Reading.Keep, ``Flowtract.Reading.RowNames]
 
+/-- The text a term stands for: a literal, or a constant defined as one. -/
+def textOf (e : Expr) : MetaM (Option String) := do
+  let mut e := (← instantiateMVars e).consumeMData
+  for _ in [0:8] do
+    match e with
+    | .lit (.strVal s) => return some s
+    | .const .. => match ← unfoldDefinition? e with
+      | some x => e := x.consumeMData
+      | none => return none
+    | _ => return none
+  return none
+
+/-- The columns a list of `Flowtract.OutputColumn` states: the name and the constant of the type of
+each, in order. -/
+partial def outputColumnsOf (e : Expr) (acc : Array (String × Name) := #[]) : MetaM (Option (Array (String × Name))) := do
+  let e ← whnf e
+  if e.isAppOfArity ``List.nil 1 then return some acc
+  if e.isAppOfArity ``List.cons 3 then
+    let c ← whnf (e.getArg! 1)
+    if !c.isAppOfArity ``Flowtract.OutputColumn.mk 2 then return none
+    let some n ← textOf (c.getArg! 0) | return none
+    let .const t _ := (← whnf (c.getArg! 1)) | return none
+    return ← outputColumnsOf (e.getArg! 2) (acc.push (n, t))
+  return none
+
+/-- The columns each requirement statement of the modules states for its final table, under the
+constant of the statement. Read from the statement alone: the same with or without a verification
+result, and whatever the compiled SQL says. A statement whose columns cannot be read is left out. -/
+def targetsIn (env : Environment) : MetaM (List (Name × Flowtract.Schema.Table)) := do
+  let mut out := []
+  for (m, data) in env.header.moduleNames.zip env.header.moduleData do
+    if m.getRoot == `Init || m.getRoot == `Std || m.getRoot == `Lean then continue
+    for ci in data.constants do
+      unless ci.type.isConstOf ``Flowtract.ReqDef do continue
+      let c : Expr := .const ci.name []
+      let t? ← try
+          let some t ← textOf (← whnf (mkApp (.const ``Flowtract.ReqDef.target []) c)) | pure none
+          let some cs ← outputColumnsOf (mkApp (.const ``Flowtract.ReqDef.columns []) c) | pure none
+          let some cols := cs.toList.mapM fun (n, ty) =>
+            if ty == ``Flowtract.Sql.SqlType.int64 then some ({ name := n, type := .int64 } : Flowtract.Schema.Column)
+            else if ty == ``Flowtract.Sql.SqlType.bool then some { name := n, type := .bool } else none | pure none
+          pure (some (ci.name, ({ table := t, columns := cols } : Flowtract.Schema.Table)))
+        catch _ => pure none
+      out := t?.toList ++ out
+  return out.reverse
+
+/-- Every table whose columns are known: those declared, and the final tables of the statements. -/
+def Vocabulary.tables (v : Vocabulary) : List Flowtract.Schema.Table := v.schemas ++ v.targets.map (·.2)
+
 /-- **The schemas the modules declare**: the value of every constant of type `Schema.Table` or
 `List Schema.Table`, read as a literal (`Generator.Schemas`; no code is evaluated). Among them
-are the declared input tables and the columns of the target table in a generated goals module.
+are the declared input tables.
 A constant that is computed is not read. -/
 def schemasIn (env : Environment) : List (Name × Flowtract.Schema.Table) := Id.run do
   if (Schemas.shapeFault? env).isSome then return []
@@ -379,13 +430,14 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
     else v := { v with problems := v.problems.push ⟨e.name.toString, "the term does not begin with a definition", false⟩ }
   let declared := schemasIn env
   let schemas := declared.map (·.2)
+  let targets ← targetsIn env
   for (n, ps) in v.rowNames.toList do
     for (x, t) in ps do
-      if (Flowtract.Reading.columnsFor? schemas t).isNone then
+      if (Flowtract.Reading.columnsFor? (schemas ++ targets.map (·.2)) t).isNone then
         v := { v with problems := v.problems.push ⟨(privateToUserName n).toString, s!"no one schema is declared for the table {t}, whose column names {x} should have", false⟩ }
   -- the words with the name of the column before those with its position
   intros := intros.filter (·.column.isSome) ++ intros.filter (·.column.isNone)
-  return { v with entries := sorted, byHead, byRule, nouns, columns, intros, schemas, schemaSources := declared.map (·.1) }
+  return { v with entries := sorted, byHead, byRule, nouns, columns, intros, schemas, targets, schemaSources := declared.map (·.1) }
 
 /-- The statement of a theorem without the marks of default arguments: `autoParam T tac` and `optParam T v` are
 `T` (both are reducible definitions whose value is their first argument; the tactic or value
@@ -485,7 +537,7 @@ def Vocabulary.withNames (v : Vocabulary) (env : Environment) (used : Array Name
         let f := f.toString (escape := false)
         if Flowtract.Reading.nameOk f.toList then fields := fields.insert f
   for (c, _) in v.fieldWords.toList do fields := fields.insert (v.fieldText c)
-  for t in v.schemas do
+  for t in v.tables do
     for c in Flowtract.Reading.modelNames t do
       if columnNameOk c then fields := fields.insert c
   return { v with shown, ofShown, fields, matchers }

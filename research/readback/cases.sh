@@ -14,7 +14,8 @@ for m in ReadbackCases ReadbackCases.Contrast ReadbackCases.Env ReadbackCases.Fo
     ReadbackCases.Rev ReadbackCases.RevStd ReadbackCases.RevNoStd \
     ReadbackCases.Rv2 ReadbackCases.Rv3 ReadbackCases.Rv4 ReadbackCases.Rv5 ReadbackCases.Rv6 ReadbackCases.Rv7 \
     ReadbackCases.RevDeep ReadbackCases.RevC2 ReadbackCases.RevC3 ReadbackCases.RevC4a ReadbackCases.RevC4b \
-    ReadbackCases.RevC5 ReadbackCases.RevC6 ReadbackCases.Vocab ReadbackCases.Columns; do
+    ReadbackCases.RevC5 ReadbackCases.RevC6 ReadbackCases.Vocab ReadbackCases.Columns \
+    ReadbackCases.Nested; do
   roots+=(--root "$m")
 done
 cd "$root/formal"

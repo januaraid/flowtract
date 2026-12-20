@@ -612,7 +612,7 @@ open Flowtract Flowtract.Sql
 /-- %sA statement shared by several projects. -/
 def Common.sharedStatement : ReqDef :=
   { target := "flowtract-fixture.mart.valid_orders"
-    columns := [.int64, .int64, .int64]
+    columns := [⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩]
     post := fun _ _ => True }
 """
     (common / "Common.lean").write_text(statement % "", encoding="utf-8", newline="\n")

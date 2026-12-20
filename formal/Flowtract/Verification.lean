@@ -635,12 +635,12 @@ types**, in order — are the schema of the target. -/
 def reqTypeOk (c : Checkers) (r : Request) (p : PropSpec) : Bool :=
   match c.lib.req p.statement with
   | some rd => rd.target == r.spec.target &&
-      targetSchema c r.impl.version r.spec.target == some rd.columns
+      targetSchema c r.impl.version r.spec.target == some rd.schema
   | none => false
 
 def ReqTypeValid (c : Checkers) (r : Request) (p : PropSpec) : Prop :=
   ∃ rd, c.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧
-    targetSchema c r.impl.version r.spec.target = some rd.columns
+    targetSchema c r.impl.version r.spec.target = some rd.schema
 /-- 題名: 要件の型の確認（真偽値）が真になるのは、要件の型が正しいという性質が成り立つとき、かつそのときに限る -/
 
 theorem reqTypeOk_iff (c : Checkers) (r : Request) (p : PropSpec) :
@@ -2978,7 +2978,7 @@ or in the type of any column — is rejected.
 theorem column_type_mismatch_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
     (r : Request) (p : PropSpec) (hp : p ∈ r.spec.propositions) (rd : ReqDef)
     (hrd : c.lib.req p.statement = some rd)
-    (hne : targetSchema c r.impl.version r.spec.target ≠ some rd.columns) : g r ≠ true := by
+    (hne : targetSchema c r.impl.version r.spec.target ≠ some rd.schema) : g r ≠ true := by
   refine type_mismatch_rejected c g hg r p hp ?_
   rintro ⟨rd', hrd', -, hs⟩
   rw [hrd] at hrd'
@@ -2999,7 +2999,7 @@ declares exactly its columns.
 theorem verify_columns_typed (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
     (r : Request) (h : g r = true) (p : PropSpec) (hp : p ∈ r.spec.propositions) :
     ∃ rd, c.lib.req p.statement = some rd ∧
-      targetSchema c r.impl.version r.spec.target = some rd.columns := by
+      targetSchema c r.impl.version r.spec.target = some rd.schema := by
   obtain ⟨rd, hrd, -, hs⟩ := (hg r h).types.1 p hp
   exact ⟨rd, hrd, hs⟩
 

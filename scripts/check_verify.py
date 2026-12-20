@@ -346,7 +346,7 @@ def statement_in_proofs_module(project, made):
     # the requirement system names, as its statement, a constant that a module of the proofs defines: a weak
     # statement, with a theorem that proves it
     replace_in(project / "Shop" / "PipelineTest" / "Requirements.lean", "statement := ``Shop.PipelineTest.rowsFromOrders", "statement := `Shop.PipelineTest.Proofs.late")
-    set_proofs(project, 'def late : Flowtract.ReqDef :=\n  { target := "flowtract-fixture.mart.valid_orders"\n    columns := [.int64, .int64, .int64]\n    post := fun _ _ => True }\n\n' + SAT
+    set_proofs(project, 'def late : Flowtract.ReqDef :=\n  { target := "flowtract-fixture.mart.valid_orders"\n    columns := [⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩]\n    post := fun _ _ => True }\n\n' + SAT
                + "\n\ntheorem rowsFromOrders : postGoal Shop.PipelineTest.Goals.model late [] := by\n  first\n    | exact fun _ _ _ _ _ => True.intro\n    | sorry", ITEM % "")
 
 
@@ -2928,7 +2928,7 @@ def check_required(r, made):
             declare_required(project, "customer_id")
         requirements = project / "Shop" / "PipelineTest" / "Requirements.lean"
         replace_in(requirements, "/-- 意味: 製品の経路の検査に使う、小さな要件体系。", "/-- Every row of the output has a customer: its second value is an integer, not NULL. -/\n"
-                   "def everyOrderHasACustomer : ReqDef :=\n  { target := \"flowtract-fixture.mart.valid_orders\"\n    columns := [.int64, .int64, .int64]\n"
+                   "def everyOrderHasACustomer : ReqDef :=\n  { target := \"flowtract-fixture.mart.valid_orders\"\n    columns := [⟨\"order_id\", .int64⟩, ⟨\"customer_id\", .int64⟩, ⟨\"amount_cents\", .int64⟩]\n"
                    "    post := fun _ t => ∀ r ∈ t, ∃ c, r[1]? = some (Value.int c) }\n\n/-- 意味: 製品の経路の検査に使う、小さな要件体系。")
         replace_in(requirements, "statement := ``Shop.PipelineTest.rowsFromOrders", "statement := ``Shop.PipelineTest.everyOrderHasACustomer")
         code, out, err = r.run("instruct", ["--task", "prove", *r.pipeline("dataform", project), "--out", project / "Shop" / "PipelineTest", "--overwrite", "yes"])
@@ -3001,11 +3001,11 @@ namespace Shop.PipelineTest
 open Flowtract Flowtract.Sql
 
 def ordersOf : ReqDef :=
-  { target := "flowtract-fixture.mart.valid_orders", columns := [.int64, .int64, .int64]
+  { target := "flowtract-fixture.mart.valid_orders", columns := [⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩]
     post := fun db t => ∀ r ∈ t, fromAnOrder db r }
 
 def idsOf : ReqDef :=
-  { target := "flowtract-fixture.staging.stg_orders", columns := [.int64]
+  { target := "flowtract-fixture.staging.stg_orders", columns := [⟨"order_id", .int64⟩]
     post := fun db t => ∀ r ∈ t, fromAnOrder db r }
 
 def systems : List Flowtract.Spec.System :=

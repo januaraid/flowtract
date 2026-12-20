@@ -69,6 +69,8 @@ structure Reading where
   binders : Array Binder := #[]
   /-- The columns shown by name (`State.columnsShown`). -/
   columns : Array (Pos × String × Nat × String) := #[]
+  /-- The variables whose `reading_rows` gave a name that is shown. -/
+  namedUsed : Std.HashSet String := {}
   /-- The parts in Lean's notation, with the reason. -/
   unread : Array (Pos × String × String) := #[]
   extent : Extent := .none
@@ -76,6 +78,8 @@ structure Reading where
   reasons : Array String := #[]
   level : Nat := 0
   attempts : Nat := 0
+  /-- No reading was made because a limit on the work was reached, not because one was wrong. -/
+  limited : Bool := false
   deriving Inhabited
 
 /-- What serves a whole catalog. -/
@@ -115,17 +119,22 @@ def explicitAt (e : Expr) (p : Pos) (done : Std.HashSet Pos) : Option Pos := Id.
   return none
 
 /-- The smallest part of a line whose text is not read back to one structure, for the report
-of why a reading failed. `scope`: every name of the reading. -/
-partial def culprit (cat : Catalog) (scope : List Txt) (a : A) : Option A := do
+of why a reading failed. `scope`: every name of the reading. The state is the work done for this
+search; beyond `workLimit` it ends (`none`), however many parts are left. -/
+partial def culprit (cat : Catalog) (scope : List Txt) (a : A) : StateM Nat (Option A) := do
   match a with
-  | .tok .. => none
+  | .tok .. => return none
   | .node r _ _ ks =>
-    if let some c := ks.findSome? (culprit cat scope) then return c
+    for k in ks do
+      if let some c ← culprit cat scope k then return some c
+      if (← get) > Flowtract.Reading.workLimit then return none
     let text := a.tree.text
-    match (Flowtract.Reading.parse cat.index (text.length + 1) scope r.cat text {}).1 with
-    | ⟨.one _, _⟩ => none
-    | ⟨.none, _⟩ => some a
-    | ⟨.unsure, _⟩ => some a
+    let (found, tab) := Flowtract.Reading.parse cat.index (text.length + 1) scope r.cat text {}
+    modify (· + tab.work)
+    match found with
+    | ⟨.one _, _⟩ => return none
+    | ⟨.none, _⟩ => return some a
+    | ⟨.unsure, _⟩ => return some a
 
 partial def lineTrees (bs : Array ABlock) : Array A :=
   bs.flatMap fun | .mk _ h ks => #[h] ++ lineTrees ks
@@ -156,9 +165,16 @@ def roundTrip (cat : Catalog) (e : Expr) (blocks : Array ABlock) (st : State) : 
         let t := a.tree.text
         (Flowtract.Reading.parse cat.index (t.length + 1) scope .line t {}).2.work > Flowtract.Reading.workLimit
       if heavy then return (.tooLong, none, text)
-      match (lineTrees blocks).findSome? (culprit cat scope) with
+      let (at_, work) := (do
+        for a in lineTrees blocks do
+          if let some c ← culprit cat scope a then return some c
+          if (← get) > Flowtract.Reading.workLimit then return none
+        return none : StateM Nat (Option A)).run 0
+      match at_ with
       | some a => return (.unclear a, none, text)
-      | none => return (.failed "the text cannot be read back to one structure", none, text)
+      | none =>
+        if work > Flowtract.Reading.workLimit then return (.tooLong, none, text)
+        return (.failed "the text cannot be read back to one structure", none, text)
   if l != made then return (.failed "the text is read back to another structure", none, text)
   try
     let b ← proposition cat.vocabulary l
@@ -188,6 +204,9 @@ partial def writtenNouns (v : Vocabulary) (ts : List A) : List String :=
 
 partial def blockTrees : ABlock → List A
   | .mk _ h ks => h :: ks.toList.flatMap blockTrees
+
+/-- What a reader is told where a limit on the work was reached. -/
+def overLimit : String := "計算の量が上限に達したので、日本語の読み下しを示さない。Lean の原文を見る"
 
 /-- How often a reading is written again. -/
 def attemptLimit : Nat := 24
@@ -248,7 +267,8 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
       -- an attempt that used up its budget: one more, and no third
       if tried matches .error _ then
         exhausted := exhausted + 1
-        if exhausted ≥ 2 then break
+        if exhausted ≥ 2 then
+          return { reasons := reasons.push overLimit, attempts := n, extent := .none, limited := true }
       if cfg.level ≥ 3 then break
       cfg := next cfg
     | .ok (blocks, st, (o, l, text)) =>
@@ -256,7 +276,7 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
       | .ok =>
         let unread := (st.leaves.toArray.map fun (p, s, w) => (p, s, w)).qsort fun a b => showPos a.1 < showPos b.1
         let whole := unread.any fun u => u.1.isEmpty
-        return { blocks, logic := l, text, binders := st.binders, columns := st.columnsShown, unread, reasons, level := cfg.level, attempts := n
+        return { blocks, logic := l, text, binders := st.binders, columns := st.columnsShown, namedUsed := st.namedUsed, unread, reasons, level := cfg.level, attempts := n
                  extent := if whole then .none else if unread.isEmpty then .full else .part }
       | .differs p =>
         reasons := reasons.push s!"differs at {showPos p}"
@@ -293,8 +313,8 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
           cfg := next cfg
       | .tooLong =>
         -- every further attempt writes a longer text
-        reasons := reasons.push "the text is too long to be read back (Flowtract.Reading.workLimit)"
-        break
+        return { reasons := #["the text is too long to be read back (Flowtract.Reading.workLimit)", overLimit]
+                 attempts := n, extent := .none, limited := true }
       | .failed m =>
         reasons := reasons.push m
         -- the positions say what the names of columns do not: they are tried first

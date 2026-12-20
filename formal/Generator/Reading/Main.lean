@@ -109,6 +109,9 @@ unsafe def readings (argv : List String) : IO UInt32 := do
   let t3 ← IO.monoMsNow
   IO.println s!"theorems: full {full}, part {part}, none {none_}; definitions: full {dfull}, part {dpart}, none {dnone}"
   IO.println s!"time ms: load {t1 - t0}, vocabulary {t2 - t1}, readings {t3 - t2}; entries {cat.vocabulary.entries.size}"
+  let deep := ds.toArray.filterMap fun n => (env.find? n).map fun ci =>
+    (nesting (2 * nestingLimit) (match ci with | .defnInfo d => d.value | _ => ci.type), n)
+  for (d, n) in (deep.qsort (·.1 > ·.1)).toList.take 12 do IO.println s!"  nested {d} {n}"
   for (ms, n) in (slow.qsort (·.1 > ·.1)).toList.take 5 do IO.println s!"  {ms} ms {n}"
   let mut bad := 0
   if let some f := o.differ then

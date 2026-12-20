@@ -124,7 +124,7 @@ structure State where
   elements : Option Expr := none
   /-- The columns shown by name: the place of the position, the table, the position, the name. -/
   columnsShown : Array (Pos × String × Nat × String) := #[]
-  /-- The variables whose naming line was used. -/
+  /-- The variables whose naming line was used, by the names Lean has for them. -/
   namedUsed : Std.HashSet String := {}
 
 abbrev M := ReaderT Config (StateRefT State MetaM)
@@ -547,11 +547,12 @@ partial def fill (p : Entry) (hs : Holes) (pos : Pos) : M A := do
     let some (e, q) := hs[p.places[i]!]! | fail "a place of a phrase is empty"
     if (hole[i]!).1 == .field then
       let some (o, n, name) ← columnOf p hs | fail "a column without a name"
+      let by_ ← match o.2 with
+        | some (.fvar x) => pure (some (← x.getUserName).eraseMacroScopes.toString)
+        | _ => pure none
       modify fun st => { st with
         columnsShown := st.columnsShown.push (q, o.1, n, name)
-        namedUsed := match o.2 with
-          | some (.fvar x) => match st.names[x]? with | some s => st.namedUsed.insert s | none => st.namedUsed
-          | _ => st.namedUsed }
+        namedUsed := by_.elim st.namedUsed st.namedUsed.insert }
       kids := kids.push (.tok .field name q)
       before := (hole[i]!).2
       continue
@@ -907,9 +908,9 @@ def namedRow (n : Name) (fv : Expr) : M Unit := do
   let cfg ← read
   if !cfg.columns || cfg.level ≥ 2 then return
   let some ts := cfg.vocabulary.rowNames[cfg.declaration]? | return
-  let some (_, t) := ts.find? (·.1 == n.eraseMacroScopes.toString) | return
-  let name := (← get).names[fv.fvarId!]?
-  if cfg.namedRows.any fun used => name.all (!used.contains ·) then return
+  let name := n.eraseMacroScopes.toString
+  let some (_, t) := ts.find? (·.1 == name) | return
+  if cfg.namedRows.any (!·.contains name) then return
   learn (.named fv t)
 
 /-- The lines that say by which tables' names the columns of these variables are called. -/

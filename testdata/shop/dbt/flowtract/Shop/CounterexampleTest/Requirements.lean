@@ -34,7 +34,7 @@ not satisfied by its SQL.
 例: 行 `[1, 10, 500]` は満たす。`[7, 3, 1]` があれば満たさない。 -/
 def amountsAtLeastHundred : ReqDef :=
   { target := "flowtract-fixture.mart.valid_orders"
-    columns := [.int64, .int64, .int64]
+    columns := Shop.validOrdersColumns
     post := fun _ output =>
       ∀ row ∈ output, ∃ amount : Int, row[2]? = some (Value.int amount) ∧ 100 ≤ amount }
 

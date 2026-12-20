@@ -445,7 +445,7 @@ theorem world_sound (res : Digest → Option (NodeProgram Query)) (g : Dependenc
     intro gl prf hk _
     simp only [world, Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at hk
     obtain ⟨⟨⟨⟨_, hst⟩, hkind⟩, htgt⟩, ns, hns⟩ := hk
-    have hreq : libI.req gl.statement = some ⟨"mart.sales", [.int64], fun _ _ => True⟩ := by
+    have hreq : libI.req gl.statement = some ⟨"mart.sales", [⟨"amount", .int64⟩], fun _ _ => True⟩ := by
       simp [libI, lib₀, hst]
     unfold Goal.denote
     rw [hkind]

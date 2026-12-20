@@ -67,6 +67,7 @@ def Checkers.withLib (c : Checkers) (L : ReqLib) : Checkers := { c with lib := L
     L.shape.assume a = (L.assume a).map AssumptionDef.shape := rfl
 @[simp] theorem ReqDef.shape_target (rd : ReqDef) : rd.shape.target = rd.target := rfl
 @[simp] theorem ReqDef.shape_columns (rd : ReqDef) : rd.shape.columns = rd.columns := rfl
+@[simp] theorem ReqDef.shape_schema (rd : ReqDef) : rd.shape.schema = rd.schema := rfl
 @[simp] theorem AssumptionDef.shape_tables (d : AssumptionDef) : d.shape.tables = d.tables := rfl
 @[simp] theorem AssumptionDef.shape_absent (d : AssumptionDef) : d.shape.absent = d.absent := rfl
 

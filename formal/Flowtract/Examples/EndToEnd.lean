@@ -172,7 +172,7 @@ theorem nnDef_holds (db : Database) : nnDef.holds db ↔ nn db := by
   simp [AssumptionDef.holds, nnDef, nn, restrictTo]
 
 def lib : ReqLib where
-  req st := if st = stmt then some ⟨"mart.sales", [.int64], post⟩ else none
+  req st := if st = stmt then some ⟨"mart.sales", [⟨"amount", .int64⟩], post⟩ else none
   assume a := if a = aNN then some nnDef else none
 
 def resolveE : Digest → Option (NodeProgram Query) := fun d =>
@@ -239,7 +239,7 @@ theorem c_sound : CheckersSound E c where
     obtain ⟨_, rfl⟩ := hk
     show Goal.denote E goal
     simp only [Goal.denote, goal, genGoal, pE]
-    refine ⟨⟨"mart.sales", [.int64], post⟩, dagSem (nodeSem (srcSem env₁)) (tables nodes) "mart.sales", by simp [E, lib, stmt],
+    refine ⟨⟨"mart.sales", [⟨"amount", .int64⟩], post⟩, dagSem (nodeSem (srcSem env₁)) (tables nodes) "mart.sales", by simp [E, lib, stmt],
       rfl, by simp [versionSem, E, impl, ImplIdentity.version, spec, pipelineNodes_E], ?_⟩
     intro db t hadm hrun
     refine pipeline_correct env₁ core_includesCore db t ?_ hrun
@@ -300,7 +300,7 @@ theorem real_run_correct (real : Semantics Database Table)
     verify_passes pE (by simp [req, spec])
   simp only [Goal.denote, genGoal, pE] at hden
   obtain ⟨rd, sem, hrd, _, hsem, hpc⟩ := hden
-  have hrd' : rd = ⟨"mart.sales", [.int64], post⟩ := by simpa [E, lib, stmt] using hrd.symm
+  have hrd' : rd = ⟨"mart.sales", [⟨"amount", .int64⟩], post⟩ := by simpa [E, lib, stmt] using hrd.symm
   have hsem' : sem = dagSem (nodeSem (srcSem env₁)) (tables nodes) "mart.sales" := by
     have : versionSem E req.impl.version req.spec.target =
         some (dagSem (nodeSem (srcSem env₁)) (tables nodes) "mart.sales") := by
