@@ -51,12 +51,17 @@ def textOf (e : Expr) : MetaM (Option String) := do
     | _ => return none
   return none
 
-partial def typesOf (e : Expr) (acc : Array Name := #[]) : MetaM (Option (Array Name)) := do
+/-- The columns a list of `Flowtract.OutputColumn` states: the name and the constant of the type of
+each, in order. -/
+partial def outputColumnsOf (e : Expr) (acc : Array (String × Name) := #[]) : MetaM (Option (Array (String × Name))) := do
   let e ← whnf e
   if e.isAppOfArity ``List.nil 1 then return some acc
   if e.isAppOfArity ``List.cons 3 then
-    let .const c _ := (← whnf (e.getArg! 1)) | return none
-    return ← typesOf (e.getArg! 2) (acc.push c)
+    let c ← whnf (e.getArg! 1)
+    if !c.isAppOfArity ``Flowtract.OutputColumn.mk 2 then return none
+    let some n ← textOf (c.getArg! 0) | return none
+    let .const t _ := (← whnf (c.getArg! 1)) | return none
+    return ← outputColumnsOf (e.getArg! 2) (acc.push (n, t))
   return none
 
 def typeName : Flowtract.Sql.SqlType → Name
@@ -69,8 +74,8 @@ def targetTable (v : Vocabulary) (c : Expr) : MetaM (Option String) := do
   if c.hasFVar || c.hasExprMVar || !c.getAppFn.isConst then return none
   let some t ← textOf (← whnf (mkApp (.const ``Flowtract.ReqDef.target []) c)) | return none
   let some d := v.schemas.find? (·.table == t) | return none
-  let some ts ← typesOf (mkApp (.const ``Flowtract.ReqDef.columns []) c) | return none
-  return if ts.toList == d.modelSchema.map typeName then some t else none
+  let some ts ← outputColumnsOf (mkApp (.const ``Flowtract.ReqDef.columns []) c) | return none
+  return if ts.toList.map (·.2) == d.modelSchema.map typeName then some t else none
 
 /-- The list whose rows a list expression takes over. -/
 def partOf (e : Expr) : Option Expr :=

@@ -33,6 +33,13 @@ def amountOf (row : Row) : Int :=
   | some (some (Datum.int amount)) => amount
   | _ => 0
 
+/-- The columns of the final table, with their names and types, in order. Every statement about the
+table states them, and the verification compares them with the output of the SQL.
+
+意味: 最終テーブルの列の名前と型。注文番号、顧客番号、金額の順。 -/
+def validOrdersColumns : List OutputColumn :=
+  [⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩]
+
 /-- **Every amount in the final table is at least one cent.**
 
 意味: 最終テーブルのどの行も、金額が 1 セント以上である（金額が「1 以上の整数の集合」に属する）。
@@ -40,7 +47,7 @@ def amountOf (row : Row) : Int :=
 例: 行 `[1, 10, 500]` は満たす。`[1, 10, 0]` や `[1, 10, NULL]` があれば満たさない。 -/
 def amountsAtLeastOne : ReqDef :=
   { target := "flowtract-fixture.mart.valid_orders"
-    columns := [.int64, .int64, .int64]
+    columns := validOrdersColumns
     post := fun _ output => ∀ row ∈ output, amountOf row ∈ Set.Ici (1 : Int) }
 
 /-- **The total of the amounts is at least the number of rows.**
@@ -50,7 +57,7 @@ def amountsAtLeastOne : ReqDef :=
 例: 行が `[1, 10, 500]`、`[2, 11, 1]` なら合計 501 ≥ 2 で満たす。`[1, 10, 0]` だけなら満たさない。 -/
 def totalAtLeastCount : ReqDef :=
   { target := "flowtract-fixture.mart.valid_orders"
-    columns := [.int64, .int64, .int64]
+    columns := validOrdersColumns
     post := fun _ output => (output.length : Int) ≤ (output.map amountOf).sum }
 
 /-- 意味: Mathlib を使う例の要件体系。`mart.valid_orders` の 1 つ。 -/

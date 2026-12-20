@@ -13,7 +13,7 @@ mathematical objects:
   state);
 * requirement library `ReqLib` (the elaborated, stated Lean files; external obligation:
   digest ↔ elaborated definition):
-  - `req st`: target table, its columns with their types, postcondition `Database → Table → Prop`;
+  - `req st`: target table, its columns with their names and types, postcondition `Database → Table → Prop`;
   - `assume a`: the tables the assumption declares and its predicate, which is given the
     input database restricted to the declared tables (`AssumptionDef.holds`).
 * pipeline side: `versionSem` = composed semantics (`Pipeline.dagSem`) of the closure of
@@ -32,20 +32,40 @@ namespace Flowtract
 
 open Flowtract.Sql Flowtract.Pipeline
 
-/-- 意味: 要件の文 1 つの定義。対象テーブル名、対象テーブルの列とその型、対象テーブルが満たすべき条件からなる。
+/-- A column of the final table as the specification states it. The column names of the final
+table are its interface to the people and systems that read it, so a statement says them.
+
+意味: 最終テーブルの列 1 つ。列の名前と型からなる。列の位置は、一覧の中の順序で決まる。列の名前は、最終テーブルを
+読む人やシステムに対する約束なので、仕様が明示する。
+
+例: `⟨"amount_cents", .int64⟩`。 -/
+structure OutputColumn where
+  /-- 意味: 列の名前。大文字と小文字の違いも区別して、SQL の出力の列の名前と比べる。 -/
+  name : String
+  /-- 意味: 列の型。 -/
+  type : SqlType
+  deriving DecidableEq, Repr
+
+/-- 意味: 要件の文 1 つの定義。対象テーブル名、対象テーブルの列の名前と型、対象テーブルが満たすべき条件からなる。
 
 例: 対象が `sales_daily`、列が 2 つ、条件が「売上金額の列に負の値が無い」という定義。 -/
 structure ReqDef where
   target : String
-  /-- The columns of the target table the statement is about, with their types, in order
-  (type check: compared with the schema the compiled pipeline gives the target).
+  /-- The columns of the target table, with their names and types, in order: what a position of
+  a row means. Compared with the columns the compiled SQL gives the target.
 
-  意味: 要件の文が述べる対象テーブルの列の型の、順序どおりの並び。実装の対象テーブルのスキーマと照合される。 -/
-  columns : Schema
+  意味: 対象テーブルの列の名前と型の、順序どおりの並び。行の位置が何の列かは、これで決まる。実装の SQL が対象テーブルに
+  与える列と照合される。
+
+  例: `[⟨"order_id", .int64⟩, ⟨"amount_cents", .int64⟩]`。 -/
+  columns : List OutputColumn
   /-- 意味: 要件が求める条件そのもの。入力データベースと、できあがった対象テーブルの内容について述べる。
 
   例: 「対象テーブルのどの行も売上金額が 0 以上である」。 -/
   post : Database → Table → Prop
+
+/-- 意味: 要件の文が述べる列の型だけの、順序どおりの並び。 -/
+def ReqDef.schema (rd : ReqDef) : Schema := rd.columns.map (·.type)
 
 /-- 意味: 入力データベース `db` のうち、名前の一覧 `ts` にあるテーブルだけを残した見え方。一覧にある名前のテーブルは `db` のまま（テーブルが無いことと、あって 0 行であることの区別も残る）で、一覧に無い名前はどれも「テーブルが無い」になる。前提の条件には、この見え方だけが渡される。
 

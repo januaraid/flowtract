@@ -109,9 +109,13 @@ reading_phrase specTarget (s : SpecIdentity) : "{s}の対象テーブル名" := 
 reading_phrase statedFor (s : SpecIdentity) (p : PropSpec) : "{s}が{p}に明示した前提"
   note "共通の前提と、その命題だけに付く個別の前提を合わせたもの。" := s.statedFor p
 
-reading_noun reqDef : "要件の文" note "対象テーブル名、その列の型、満たすべき条件の組。" := ReqDef
+reading_noun reqDef : "要件の文" note "対象テーブル名、その列の名前と型、満たすべき条件の組。" := ReqDef
 reading_phrase reqTarget (d : ReqDef) : "{d}の対象テーブル名" := d.target
-reading_phrase reqColumns (d : ReqDef) : "{d}の列の型" := d.columns
+reading_phrase reqColumns (d : ReqDef) : "{d}の列の一覧" := d.columns
+reading_noun outputColumn : "最終テーブルの列" note "最終テーブルの列 1 つの、名前と型の組。" := OutputColumn
+reading_phrase outputColumnName (c : OutputColumn) : "{c}の名前" := c.name
+reading_phrase outputColumnType (c : OutputColumn) : "{c}の型" := c.type
+reading_phrase reqSchema (d : ReqDef) : "{d}の列の型" := d.schema
 reading_phrase reqCondition (d : ReqDef) : "{d}の条件" := d.post
 reading_phrase reqPost (d : ReqDef) (db : Database) (t : Table) : "{d}の条件は、{db}と{t}の組について成り立つ" := d.post db t
 reading_noun assumptionSet : "前提の参照一覧" note "前提を、名前と識別値の組で指したもののリスト。" := AssumptionSet

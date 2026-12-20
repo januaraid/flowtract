@@ -672,7 +672,7 @@ class Scenes:
         top = 9223372036854775807
         definitions = (
             "/-- Every row of the final table has three values. -/\ndef threeValues : ReqDef :=\n"
-            f'  {{ target := "{cv.VALID_ORDERS}"\n    columns := [.int64, .int64, .int64]\n    post := fun _ t => ∀ r ∈ t, r.length = 3 }}\n\n'
+            f'  {{ target := "{cv.VALID_ORDERS}"\n    columns := [⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩]\n    post := fun _ t => ∀ r ∈ t, r.length = 3 }}\n\n'
             "/-- No order has the largest INT64 value as its amount. -/\ndef amountBelowLargest : AssumptionDef :=\n"
             f'  {{ tables := ["{ORDERS}"]\n    pred := fun db => ∃ orders, db "{ORDERS}" = some orders ∧\n'
             f"      ∀ order ∈ orders, order[2]? ≠ some (Value.int {top}) }}\n\n")
