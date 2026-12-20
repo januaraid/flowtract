@@ -40,7 +40,8 @@ Lean 4 for requirements and proofs and Rust for the command line.
 > counterexamples, premises and saved results. The implementer's work on it ended at
 > `0a9373e` and is summarised under [Current status](#current-status). On 2026-12-19 the
 > owner, after reviewing the screens, decided on the open items and ordered phase E5-C3
-> (in progress): a re-evaluation of every condition against its propositions, normal
+> (under way; its state is under [Current status](#current-status)): a re-evaluation of
+> every condition against its propositions, normal
 > execution as a requirement Flowtract adds to every specification, a simpler overview
 > page, and the remaining questions of the distribution. These are decisions on policy;
 > **nothing that was written in E5-C2 or E5-C3 is approved as to its validity**.
@@ -730,10 +731,11 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   a limit ends with exit code 5, delivers no answer and writes no partial file (an
   output file is written whole or not at all). That a limit really stops a run is the
   work of this code and of the operating system; it is not proved. For `verify`, `check`
-  and `instruct`: on Linux the compilers that `lake` starts are not under the memory
-  limit. On Windows, when a compiler started by `lake` reached the memory limit and the
-  build failed, the run ends as stopped by the memory limit (5) and not as "the project
-  does not build" (3); other systems cannot tell the two apart. The programs `lake`
+  and `instruct`: on Linux the compilers that `lake` starts are sampled several times a
+  second, each on its own. When the memory limit is identified as the cause of a failed
+  build, the run ends with 5, otherwise with 3 ("the project does not build"): Windows
+  records it, Linux knows it when a compiler was stopped while being sampled, macOS has no
+  memory limit. The programs `lake`
   starts end with it: on Windows through a job object; on Linux and macOS `lake` is
   started in a process group of its own, which is killed at a limit, when `lake` has
   ended and on a signal from the terminal (SIGINT, SIGTERM, SIGHUP, SIGQUIT). This Unix
@@ -887,10 +889,18 @@ Available now:
   reviews were made; no review is called passed. The final checks on the three
   supported systems and in a browser are recorded in §3.25 of the plan.
 - **Phase E5-C3** (ordered by the owner on 2026-12-19; in progress; nothing of it is
-  approved): its scope and completion conditions are docs/completion-plan.md §5.8.
-  Until its work is merged, this file describes the state before it. The principles by
-  which Flowtract is developed become a project of their own in the catalog, apart from
-  the requirements of the product. No new binary is published in this phase.
+  approved). Built at `465d780`, with answers to independent reviews still under way:
+  every condition was evaluated again against its propositions (309 conditions, 272 with
+  propositions, 37 without), and each has a scene of use; normal execution is a
+  requirement Flowtract adds to every requirement system; a change of titles, purposes
+  or descriptions no longer asks for a new verification; the overview page is simpler;
+  the Lean executables use the shared libraries of the installed Lean toolchain; the
+  principles by which Flowtract is developed are a project of their own in the catalog.
+  Known limit, open for the owner's decision: a requirement refers to output columns by
+  position and type only, so two output columns of the same type whose names are swapped
+  in the SQL do not prevent an established verification. What changed, what is not
+  guaranteed and what was checked: docs/completion-plan.md §3.26 to §3.29; the open
+  items: its chapter 6, C3-1 to C3-8. No new binary is published in this phase.
 - **Phase E5-C1** (ordered by the owner on 2026-12-17; implemented by AI; on 2026-12-18
   the owner approved its basic design and work — **not the validity of what was
   written**; the final state of the implementer's work is `bddecfe`, and the
@@ -1658,7 +1668,7 @@ That the real table has that mode is listed in the report as a premise to confir
 outside. (Since phase E5-C1; the formats are `/3`.)
 
 **Saving the result.** With `--save-result <dir>`, `verify` also writes a deterministic
-document of the result (`flowtract-saved-result/2`) for review in Git, outside the Lean
+document of the result (`flowtract-saved-result/3`) for review in Git, outside the Lean
 project and outside its local-path packages — for example in a directory
 `flowtract-results/` beside `flowtract/` (see
 [Recommended layout](#recommended-layout-of-a-users-repository)); `flowtract docs
@@ -1680,7 +1690,7 @@ proved. The report shows it in a section of its own (`normalExecution` in JSON).
 an error is possible, handle it in the SQL, prove from the upstream SQL that it cannot
 arise, or state the property of the input that excludes it as an assumption in Lean
 (it is then reported as needing confirmation outside); Flowtract adds no assumption.
-Two limits to know (both reported to the owner, neither decided):
+Two limits to know (both follow from decisions of the owner):
 
 - **A `WHERE` guard does not discharge normal execution.** The formal semantics
   assumes no evaluation order and permits a failure of an expression of the select list
@@ -2012,8 +2022,8 @@ no revision labels; `flowtract-dev catalog` is the same operation with an explic
 translate --translator <flowtract-translate> --generator <flowtract-model>
 [--analyzer-bundle <dir>] ...` names them (and may name a bundle on disk instead of the
 embedded one); `flowtract verify`, `check` and `instruct` expect `flowtract-verify` and
-`flowtract-model` beside the executable and the Lean toolchain (`lake`, `lean`) on
-`PATH`, and `flowtract-dev verify --verifier <flowtract-verify> --generator
+`flowtract-model` beside the executable and an installed Lean toolchain, and
+`flowtract-dev verify --verifier <flowtract-verify> --generator
 <flowtract-model> [--analyzer-bundle <dir>] ...` names them. `docs` and `translate` start the generator on
 the project's compiled Lean modules without a sandbox (see
 [Trust boundary](#trust-boundary-of-running-flowtract)).

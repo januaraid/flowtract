@@ -325,6 +325,7 @@ fn prepare_out(out: &Path, overwrite: bool, inputs: &Inputs) -> Result<Out, Outc
         }
         // a run that is writing there, or what a killed one left
         let left = claim::look(&canon, out)?;
+        left.refuse_changed(out)?;
         let empty = input(fs::read_dir(&canon), "output directory", out)?.all(|e| e.is_ok_and(|e| left.owns(&e.file_name())));
         let (mut earlier, mut record) = (Vec::new(), None);
         if left.incomplete(&canon) {

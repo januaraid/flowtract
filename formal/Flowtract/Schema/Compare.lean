@@ -138,4 +138,59 @@ theorem compare_unread (old new : Declared) (w : String)
     compare old new = .notCompared old.why new.why ∧ (old.why = some w ∨ new.why = some w) := by
   rcases h with rfl | rfl <;> simp [compare, Declared.why]
 
+/-- A declared schema is a premise of every verification that reads the table. A table that was
+declared and is not declared the same now, or that could not be compared, is a changed premise; a
+table that is only new is not.
+
+意味: 宣言した入力スキーマの違いを、前提の変更として知らせるか。前からあった宣言が変わったか無くなったとき、または比べられなかったとき。新しいテーブルが加わっただけなら、知らせない。 -/
+def Comparison.premiseChanged : Comparison → Bool
+  | .notCompared .. => true
+  | .compared ts => ts.any fun c => !c.old.isEmpty
+
+/-- 題名: 入力スキーマについて前提の変更と知らせないのは、どちらの宣言も読み取れ、前に宣言していたどのテーブルの宣言も今と同じときに限る
+
+**列が REQUIRED になった、型が変わった、列やテーブルが無くなったといった違いは、必ず前提の変更として
+知らせる。** 比べられなかったときも知らせる。
+
+変数:
+* `old` — 古い方の宣言。例: 以前に宣言したテーブルの一覧
+* `new` — 新しい方の宣言。例: 列 `amount` を REQUIRED に変えた一覧
+* `t` — 以前に宣言していたテーブル。例: `raw.orders` -/
+theorem premiseChanged_iff (old new : Declared) :
+    (compare old new).premiseChanged = false ↔
+      old.why = none ∧ new.why = none ∧
+        ∀ t ∈ old.list, old.list.filter (·.table == t.table) = new.list.filter (·.table == t.table) := by
+  unfold compare
+  split
+  · rename_i h
+    simp only [Comparison.premiseChanged, Bool.true_eq_false, false_iff]
+    rintro ⟨h1, h2, _⟩
+    simp [h1, h2] at h
+  · rename_i h
+    simp only [Bool.or_eq_true, not_or, Option.not_isSome_iff_eq_none] at h
+    simp only [Comparison.premiseChanged, List.any_eq_false, List.forall_mem_map, h.1, h.2,
+      true_and]
+    constructor
+    · intro ha t ht
+      apply Decidable.byContradiction
+      intro hne
+      have := ha _ ((deltaBy_iff _ _ _ _ _ _).2 ⟨rfl, rfl, hne⟩)
+      have hm : t ∈ old.list.filter (·.table == t.table) := List.mem_filter.2 ⟨ht, by simp⟩
+      simp at this
+      exact absurd rfl (this t ht)
+    · rintro ha ⟨k, a, b⟩ hd
+      obtain ⟨rfl, rfl, hne⟩ := (deltaBy_iff _ _ _ _ _ _).1 hd
+      cases hf : old.list.filter (·.table == k) with
+      | nil => simp
+      | cons t xs =>
+        have : t ∈ old.list.filter (·.table == k) := by rw [hf]; simp
+        simp only [List.mem_filter, beq_iff_eq] at this
+        obtain ⟨ht, rfl⟩ := this
+        exact absurd (ha t ht) hne
+
+/-- 意味: 変わったテーブルの列の位置が、前と同じ列を指さなくなったか。前の列がすべて同じ位置に残っていれば、偽である。命題は列を位置で指すので、真なら、書き換えていない命題の指す列も変わりうる。 -/
+def TableChange.positionsMoved (c : TableChange) : Bool :=
+  !c.old.isEmpty && !c.new.isEmpty &&
+    !((c.old.flatMap (·.columns)).map (·.name)).isPrefixOf ((c.new.flatMap (·.columns)).map (·.name))
+
 end Flowtract.Schema

@@ -124,8 +124,9 @@
         var df = d.diff;
         df.added.forEach(function (x) { P.mark.set(keyOf(x.item), 'added'); });
         df.changed.forEach(function (x) { P.mark.set(keyOf(x.new.item), 'changed'); });
-        df.affected.forEach(function (x) { P.mark.set(x.key.join('\u0000'), 'affected'); });
-        df.unconfirmed.forEach(function (k) { P.mark.set(k.join('\u0000'), 'unconfirmed'); });
+        // what was found below a requirement, also of a changed one, whose mark stays 変更
+        P.impact = new Map();
+        df.impacts.forEach(function (x) { var k = x.key.join('\u0000'); P.impact.set(k, x); if (!P.mark.has(k)) P.mark.set(k, x.impact); });
         P.oldDecl = new Map(); df.oldDecls.forEach(function (o) { P.oldDecl.set(o.name, o); });
         P.declKinds = new Map(d.declKinds);
         P.declMark = new Map();
@@ -1034,6 +1035,8 @@
     declOf(P, name).then(function (d) { var tt = titleOf(d); if (tt) b.textContent = tt; else b.classList.add('code'); }, function () {});
     return b;
   }
+  /* A proposition by its identifier, with the title of its statement where the catalog has it: two may share a statement. */
+  function propName(P, statement, id) { return [h('code', null, id), statement && P.index.has(statement) ? ['（', premiseTitle(P, statement), '）'] : null]; }
   /* What a saved result says about one proposition, when Lean attached a state of that result to it. */
   function propResultView(P, sr, prop) {
     var x = resOf(sr), w = h('div', { class: 'pres' });
@@ -1322,7 +1325,7 @@
   var ITEMKIND = { title: '題名', category: '区分', purpose: '目的の文', subject: '対象の文', attributes: '属性', notes: '適用範囲・制約などの文', guarantees: '満たすべき条件の構成', statements: '挙げている命題', premises: '前提', premisePlacement: '前提の書き方（並び順や置き場所。どの命題の前提も同じ）', unread: '読み取れなかった宣言', description: '役割ごとに分けた説明' };
   var DECLKIND = { kind: '宣言の種類', body: '本体の有無', signature: '型', variables: '変数', premises: '前提', conclusion: '結論',
     'conclusion-unconfirmed': '結論（比較未確認: 変数の対応を確定できない）', arrangement: '変数と前提の並び', members: '構成子', title: '題名（著者）' };
-  var CONDKIND = { about: '説明文', statements: '挙げている形式命題', premises: '命題だけに置く前提', formalized: '形式命題が付いた', unformalized: '形式命題が無くなった' };
+  var CONDKIND = { about: '説明文', statements: '挙げている形式命題', formalized: '形式命題が付いた', unformalized: '形式命題が無くなった' };
   var CONDRULE = '条件は題名だけで対応づけている。題名が書き換えられた条件は、削除と追加として示す（どれがどれを引き継いだかは推測しない）。両方に同じ内容である条件は示さない。';
   /* Whether a change is of what is proved or of display data only is decided by Lean: a declaration whose
    * content differs is in declChanges; one whose content is the same and whose source, comment or title
@@ -1386,7 +1389,7 @@
     cd.changed.forEach(function (x) {
       var d = h('div', { class: 'cd' }, h('div', null, markSpan('changed'), ' ', h('b', null, x.new.title)),
         h('p', { class: 'meta' }, '違い: ' + x.kinds.map(function (k) { return CONDKIND[k] || k; }).join('、')),
-        h('p', { class: 'meta' }, '比較対象（旧）: ', formalSpan(x.old), '　現在（新）: ', formalSpan(x.new)));
+        x.kinds.indexOf('formalized') >= 0 || x.kinds.indexOf('unformalized') >= 0 ? h('p', { class: 'meta' }, '比較対象（旧）: ', formalSpan(x.old), '　現在（新）: ', formalSpan(x.new)) : null);
       if (x.kinds.indexOf('unformalized') >= 0) d.appendChild(h('p', { class: 'warn' }, 'この条件は形式命題を持たなくなった。この条件について、形式的には何も述べられなくなった。'));
       if (x.kinds.indexOf('about') >= 0) add(d, twoside('説明文', x.old.about, x.new.about));
       if (x.statementsRemoved.length || x.statementsAdded.length) d.appendChild(h('ul', { class: 'plain' },
@@ -1401,6 +1404,11 @@
     return h('div', { class: 'warn pwarn' }, h('p', null, h('b', null, '前提が変わっています。'), '前提が増えたり強くなったりした場合、保証される入力の範囲が狭くなっている可能性があります。狭くなったかどうかは証明されていないため、内容を確認してください。'),
       names && names.length ? h('ul', { class: 'plain' }, names) : null);
   }
+  /* Whether the difference tells a changed premise of a requirement: its own, or one something below it makes. */
+  function premiseOf(P, k, ch) {
+    var im = P.impact.get(k);
+    return !!(ch && ch.kinds.indexOf('premises') >= 0) || !!(im && im.causes.some(function (c) { return c.premise; }));
+  }
   /* One premise that differs: its title, with the way to its difference. */
   function premiseLine(P, name, mark) {
     var known = P.index.has(name);
@@ -1410,7 +1418,9 @@
     var w = h('div'), o = P.oldDecl.get(name), kinds = P.declKinds.get(name), tc = P.textChange.get(name);
     var scope = changeScope(P, name);
     if (scope) w.appendChild(h('p', { class: 'meta' }, scope));
-    if (kinds) w.appendChild(h('p', null, '構造の違い: ' + (kinds.length ? kinds.map(function (k) { return DECLKIND[k] || k; }).join('、') : '挙げられる違いは無い（内容の識別子は異なる）')));
+    var out = P.index.get(name) && P.index.get(name)[2] === 2;
+    if (out) w.appendChild(h('p', null, 'この宣言は、カタログに載せるモジュールの外にあるため、違いの内容は表示できません。原文で確認してください。'));
+    else if (kinds) w.appendChild(h('p', null, '構造の違い: ' + (kinds.length ? kinds.map(function (k) { return DECLKIND[k] || k; }).join('、') : '挙げられる違いは無い（内容の識別子は異なる）')));
     if ((kinds && kinds.indexOf('premises') >= 0) || (P.diff.diff.premiseDeclarations || []).indexOf(name) >= 0) w.appendChild(premiseWarning());
     return declOf(P, name).then(function (n) {
       if ((tc && tc.title) || (kinds && kinds.indexOf('title') >= 0)) add(w, twoside('題名（著者）', o && o.title, titleOf(n)));
@@ -1432,7 +1442,7 @@
     var it = r.item, k = keyOf(it), df = P.diff.diff, w = h('div');
     w.appendChild(h('p', { class: 'meta' }, '書かれたものと構造の違いを示します。意味が変わったかどうかは、内容を読んで判断してください。'));
     var ch = df.changed.filter(function (x) { return keyOf(x.new.item) === k; })[0];
-    if ((ch && ch.kinds.indexOf('premises') >= 0) || df.affected.some(function (x) { return x.key.join('\u0000') === k && x.causes.some(function (c) { return c.premise; }); })) w.appendChild(premiseWarning());
+    if (premiseOf(P, k, ch)) w.appendChild(premiseWarning());
     if (df.added.some(function (x) { return keyOf(x.item) === k; })) w.appendChild(h('p', null, markSpan('added'), ' この要件は比較対象には無い。'));
     if (ch) {
       w.appendChild(h('h2', null, '要件の記述の違い'));
@@ -1447,21 +1457,32 @@
       var cc = ch.conditions;
       if (cc.added.length + cc.removed.length + cc.changed.length || ch.conditionsRearranged) {
         w.appendChild(h('h3', null, '満たすべき条件'));
-        w.appendChild(h('p', { class: 'meta' }, CONDRULE));
+        if (cc.added.length + cc.removed.length) w.appendChild(h('p', { class: 'meta' }, CONDRULE));
         w.appendChild(condDiff(P, cc));
         if (ch.conditionsRearranged) w.appendChild(h('p', null, '追加・削除・変更された条件は無い。違うのは条件の並び順、または同じ内容の条件の数である。'));
       }
       function notes(x) { return x.notes.map(function (m) { return short(m[0]) + ':\n' + m[1].map(function (t) { return '  ・' + t; }).join('\n'); }).join('\n'); }
       if (hasK('notes')) add(w, twoside('適用範囲・制約など', notes(o), notes(n)));
       if (hasK('premises')) {
-        var both = ch.premisesAdded.filter(function (x) { return ch.premisesRemoved.indexOf(x) >= 0; });
-        add(w, [h('h3', null, '前提'), h('ul', { class: 'plain' }, both.map(function (x) { return premiseLine(P, x, 'changed'); }),
-          ch.premisesRemoved.filter(function (x) { return both.indexOf(x) < 0; }).map(function (x) { return premiseLine(P, x, 'removed'); }),
-          ch.premisesAdded.filter(function (x) { return both.indexOf(x) < 0; }).map(function (x) { return premiseLine(P, x, 'added'); }))]);
-        // the propositions stated under others than before, also under one the requirement had already for another proposition
+        // each premise once: under the propositions whose premises changed; here those whose content changed, and any told nowhere else
+        var both = ch.premisesAdded.filter(function (x) { return ch.premisesRemoved.indexOf(x) >= 0; }), told = new Set(both), by = new Map();
         ch.premiseMoves.forEach(function (m) {
-          add(w, [h('p', null, '命題 ', h('code', null, m.proposition), ' の前提'), h('ul', { class: 'plain' }, m.removed.map(function (x) { return premiseLine(P, x, 'removed'); }), m.added.map(function (x) { return premiseLine(P, x, 'added'); }))]);
+          m.removed.concat(m.added).forEach(function (x) { told.add(x); });
+          var g = JSON.stringify([m.removed, m.added]); if (!by.has(g)) by.set(g, []); by.get(g).push(m);
         });
+        ch.propositionsRemoved.concat(ch.propositionsAdded).forEach(function (p) { p.premises.forEach(function (x) { told.add(x); }); });
+        function rest(x) { return !told.has(x); }
+        var lines = both.map(function (x) { return premiseLine(P, x, 'changed'); }).concat(ch.premisesRemoved.filter(rest).map(function (x) { return premiseLine(P, x, 'removed'); }), ch.premisesAdded.filter(rest).map(function (x) { return premiseLine(P, x, 'added'); }));
+        w.appendChild(h('h3', null, '前提'));
+        if (lines.length) w.appendChild(h('ul', { class: 'plain' }, lines));
+        by.forEach(function (ms) {
+          add(w, [h('p', null, '命題 ', ms.map(function (m, i) { return [i ? '、' : '', propName(P, m.statement, m.proposition)]; }), ' の前提'), h('ul', { class: 'plain' }, ms[0].removed.map(function (x) { return premiseLine(P, x, 'removed'); }), ms[0].added.map(function (x) { return premiseLine(P, x, 'added'); }))]);
+        });
+      }
+      if (ch.propositionsRemoved.length || ch.propositionsAdded.length) {
+        function plist(m, ps) { return ps.map(function (p) { return h('li', null, markSpan(m), ' ', propName(P, p.statement, p.id), h('div', { class: 'meta' }, '前提: ', p.premises.length ? p.premises.map(function (x, i) { return [i ? '、' : '', P.index.has(x) ? premiseTitle(P, x) : h('code', null, x)]; }) : 'なし')); }); }
+        add(w, [h('h3', null, '命題の追加と削除'), ch.propositionsRemoved.length && ch.propositionsAdded.length ? h('p', { class: 'meta' }, '命題は識別子で対応づけています。識別子が変わった命題は、削除と追加として示します。') : null,
+          h('ul', { class: 'plain' }, plist('removed', ch.propositionsRemoved), plist('added', ch.propositionsAdded))]);
       }
       if (ch.statementsRemoved.length || ch.statementsAdded.length) {
         w.appendChild(h('h3', null, '挙げている命題'));
@@ -1479,8 +1500,8 @@
         else declDiff(P, s.name).then(function (x) { holder.appendChild(x); });
       });
     }
-    var af = df.affected.filter(function (x) { return x.key.join('\u0000') === k; })[0];
-    if (af) {
+    var af = P.impact.get(k);
+    if (af && af.causes.length) {
       w.appendChild(h('h2', null, '影響の可能性: 参照している定義の違い'));
       w.appendChild(h('p', { class: 'meta' }, 'この要件の命題と前提がたどって参照する宣言のうち、違いのあるもの。参照していることを示すだけで、この要件の意味が変わったことを示すものではない。'));
       w.appendChild(h('ul', { class: 'plain' }, af.causes.map(function (c) {
@@ -1488,7 +1509,7 @@
           c.path.length > 1 ? h('div', { class: 'meta' }, '参照の経路: ' + c.path.join(' → ')) : !c.path.length ? h('div', { class: 'meta' }, '参照の経路は確認できなかった。') : null);
       })));
     }
-    if (df.unconfirmed.some(function (x) { return x.join('\u0000') === k; })) w.appendChild(h('p', { class: 'warn' }, unconfirmedWhy(df, k.split('\u0000')) + ' 変わっていないとは言えません。'));
+    if (af && af.impact === 'unconfirmed') w.appendChild(h('p', { class: 'warn' }, unconfirmedWhy(af) + ' 変わっていないとは言えません。'));
     return w;
   }
 
@@ -1747,23 +1768,23 @@
     w.appendChild(h('div', { class: 'scroll' }, tb));
     return w;
   }
-  function unconfirmedWhy(df, key) {
-    var x = (df.unconfirmedMissing || []).filter(function (y) { return y[0].join('\u0000') === key.join('\u0000'); })[0];
-    return x && x[1].length ? '読み取れなかった文または前提があり、比べられませんでした: ' + x[1].join('、') : '参照している定義の一部を読み取れず、比べられませんでした。';
+  function unconfirmedWhy(x) {
+    return x.missing.length ? '読み取れなかった文または前提があり、比べられませんでした: ' + x.missing.join('、') : '参照している定義の一部を読み取れず、比べられませんでした。';
   }
   /* The declared input schemas, once: which requirement reads which table is not known to the catalog. */
-  function schemaDiff(s) {
+  function schemaDiff(P, s) {
     if (!s || (s.compared && !s.tables.length)) return null;
     var head = h('h2', null, '入力テーブルのスキーマの違い');
     if (!s.compared) return [head, h('p', { class: 'warn' }, '宣言を読み取れず、比べられませんでした。変わっていないとは言えません。' + [s.oldWhy ? '比較対象: ' + s.oldWhy : '', s.newWhy ? '現在: ' + s.newWhy : ''].filter(Boolean).join('　'))];
     function col(c) { return c.type + (c.mode === 'NULLABLE' ? '' : ' ' + c.mode); }
-    return [head, h('p', null, '宣言したスキーマは検証の前提です。どの最終テーブルがこれらを読むかは、ここでは分かりません。該当するテーブルを読む要件を確認してください。'),
+    return [head, s.tables.some(function (t) { return t.positionsMoved; }) ? h('p', { class: 'warn' }, '列の位置が変わったテーブルがあります。命題は列を位置で指すため、書き換えていない命題でも、指す列が変わっていることがあります。') : null,
+      h('p', null, '宣言したスキーマは検証の前提です。どの最終テーブルがこれらを読むかは、ここでは分かりません。該当するテーブルを読む要件を確認してください。'),
       h('ul', { class: 'plain' }, s.tables.map(function (t) {
-        return h('li', null, markSpan(t.change), ' ', h('code', null, t.table), t.columns.length ? h('ul', { class: 'plain' }, t.columns.map(function (c) {
+        return h('li', null, markSpan(t.change), ' ', h('code', null, t.table), t.premises.length ? h('div', { class: 'meta' }, 'このテーブルについての前提: ', t.premises.map(function (x, i) { return [i ? '、' : '', P.index.has(x) ? premiseTitle(P, x) : h('code', null, x)]; })) : null, t.columns.length ? h('ul', { class: 'plain' }, t.columns.map(function (c) {
           var a = c.old.map(col).join('、'), b = c.new.map(col).join('、');
-          return h('li', null, markSpan(c.change), ' 列 ', h('code', null, c.name), '　', a && b ? (a === b ? a + '（型の内側か、型の引数が違う）' : a + ' → ' + b) : a || b);
+          return h('li', null, markSpan(c.change), ' 列 ', h('code', null, c.name), '　', a && b ? a + ' → ' + b : a || b);
         })) : t.change === 'changed' ? h('span', { class: 'meta' }, '　列の並び順が違う') : null);
-      }))];
+      })), s.undetermined.length ? h('p', { class: 'meta' }, '対象のテーブルを読み取れなかった前提: ', h('code', null, s.undetermined.join('、'))) : null];
   }
   function diffPage(P) {
     var df = P.diff.diff, dc = P.diff.declChanges, w = h('article');
@@ -1771,19 +1792,24 @@
     w.appendChild(h('h1', null, '比較対象との差分'));
     w.appendChild(h('p', { class: 'meta' }, '比較対象: ', P.cat.project.baselineRevision ? h('code', null, P.cat.project.baselineRevision) : none('版の指定なし'), '　現在: ', P.cat.project.revision ? h('code', null, P.cat.project.revision) : none('指定なし')));
     // a changed premise once, at the head, with how many requirements it reaches
-    var pd = df.premiseDeclarations || [], byPremise = df.changed.filter(function (x) { return x.kinds.indexOf('premises') >= 0; }).length + df.affected.filter(function (x) { return x.causes.some(function (c) { return c.premise; }); }).length;
-    if (pd.length || byPremise) {
+    var pd = df.premiseDeclarations || [], chOf = new Map(), byPremise;
+    df.changed.forEach(function (x) { chOf.set(keyOf(x.new.item), x); });
+    byPremise = new Set(Array.from(chOf.keys()).concat(Array.from(P.impact.keys())).filter(function (k) { return premiseOf(P, k, chOf.get(k)); })).size;
+    var sch = df.schemas, schWarn = !!(sch && sch.premiseChanged);
+    if (pd.length || byPremise || schWarn) {
       w.appendChild(premiseWarning(pd.map(function (n) { return premiseLine(P, n, P.declMark.get(n) || 'changed'); })));
+      if (schWarn) w.lastChild.appendChild(h('p', null, sch.compared ? '宣言した入力テーブルのスキーマも変わっています（下に示します）。' : '宣言した入力テーブルのスキーマは比べられませんでした（下に示します）。'));
       if (byPremise) w.lastChild.appendChild(h('p', null, '関係する要件: ' + byPremise + ' 件'));
     }
-    var sc = schemaDiff(df.schemas); if (sc) add(w, sc);
+    var sc = schemaDiff(P, df.schemas); if (sc) add(w, sc);
     w.appendChild(h('p', { class: 'meta' }, '書かれたものと構造の違いを示します。意味が変わったかどうかは、内容を読んで判断してください。'));
     // a requirement is named by its verification target and its identifier: the same identifier under another target is
     // another requirement, so the lists are grouped by target and every line names its target
     function tgtWord(t) { var x = (P.cat.targets || []).filter(function (y) { return y.name === t; })[0]; return t ? (x && x.title ? x.title + '（' + t + '）' : t) : '対象を持たない要件'; }
     var empty = [];
     function reqs(title, m, xs, extra) {
-      if (!xs.length) { empty.push(title); return; }
+      // with a changed schema it is not known that no requirement is concerned
+      if (!xs.length) { if (!(schWarn && (m === 'affected' || m === 'unconfirmed'))) empty.push(title); return; }
       w.appendChild(h('h2', null, title + ' ' + xs.length + ' 件'));
       var by = new Map();
       xs.forEach(function (x) { var t = x.item.target || ''; if (!by.has(t)) by.set(t, []); by.get(t).push(x); });
@@ -1802,8 +1828,11 @@
       var unf = cc.changed.filter(function (y) { return y.kinds.indexOf('unformalized') >= 0; }).length;
       return s + (cc.added.length + cc.removed.length + cc.changed.length ? '。条件: 追加 ' + cc.added.length + '・削除 ' + cc.removed.length + '・変更 ' + cc.changed.length : '') + (unf ? '。形式命題が無くなった条件 ' + unf : '');
     });
-    reqs('影響の可能性がある要件（自身は同じで、参照する定義が違う）', 'affected', df.affected.map(function (a) { var r = P.byKey.get(a.key.join('\u0000')); return { item: r ? r.item : { id: a.key[2], title: '', group: a.key[0], target: a.key[1] }, causes: a.causes }; }), function (x) { return '違いのある宣言 ' + x.causes.length + ' 件'; });
-    reqs('影響を確認できない要件', 'unconfirmed', df.unconfirmed.map(function (k) { var r = P.byKey.get(k.join('\u0000')); return { key: k, item: r ? r.item : { id: k[2], title: '', group: k[0], target: k[1] } }; }), function (x) { return unconfirmedWhy(df, x.key); });
+    // also a requirement that is listed as changed above: what differs below it is another fact
+    function impacts(kind) { return df.impacts.filter(function (x) { return x.impact === kind; }).map(function (x) { var r = P.byKey.get(x.key.join('\u0000')); return { item: r ? r.item : { id: x.key[2], title: '', group: x.key[0], target: x.key[1] }, x: x }; }); }
+    function below(x) { return x.causes.length ? '参照する宣言の違い ' + x.causes.length + ' 件' + (x.causes.some(function (c) { return c.premise; }) ? '（前提の違いを含む）' : '') : ''; }
+    reqs('影響の可能性がある要件（参照する宣言が違う）', 'affected', impacts('affected'), function (y) { return below(y.x) || 'Lean の配布物にある宣言だけが違う'; });
+    reqs('影響を確認できない要件', 'unconfirmed', impacts('unconfirmed'), function (y) { return unconfirmedWhy(y.x) + below(y.x); });
     if (empty.length) w.appendChild(h('p', { class: 'meta' }, '次の要件はありません: ' + empty.join('、')));
     var gd = df.goals;
     if (gd.added.length || gd.removed.length || gd.changed.length || df.links.length) {
@@ -1816,10 +1845,10 @@
         gd.changed.map(function (x) { return h('li', null, markSpan('changed'), ' ' + gword(x.new), h('div', { class: 'meta' }, '違い: ' + x.kinds.map(function (k) { return GOALKIND[k] || k; }).join('、')), x.kinds.indexOf('title') >= 0 ? twoside('題名', x.old.title, x.new.title) : null, x.kinds.indexOf('about') >= 0 ? twoside('説明文', x.old.about, x.new.about) : null); }),
         df.links.map(function (l) { return h('li', null, markSpan('changed'), ' ' + l.key[2] + ' を挙げる項目: ' + (l.old.join('、') || 'なし') + ' → ' + (l.new.join('、') || 'なし')); })));
     }
-    w.appendChild(h('h2', null, '定義・定理の違い'));
+    var defs = h('h2', null, '定義・定理の違い'); w.appendChild(defs);
     function own(n) { var e = P.index.get(n), o = P.oldDecl.get(n); return e ? e[2] === 0 : !!(o && o.written); }
     // display vocabulary (words of readings; Lean decides which declarations are such) is listed apart from the specification
-    var disp = new Set(dc.display || []);
+    var disp = new Set((dc.display || []).concat(dc.requirementTexts || []));
     function list(title, names, note) {
       var mine = names.filter(function (n) { return own(n) && !disp.has(n); });
       if (!mine.length) return;
@@ -1852,6 +1881,7 @@
       w.appendChild(h('h3', null, '表示だけの変更（内容は同じで、題名・説明文・原文だけが違う）' + textOnly.length + ' 件'));
       w.appendChild(h('ul', { class: 'names' }, textOnly.map(function (t) { return h('li', null, link(declRoute(P, t.name), null, t.name), h('span', { class: 'meta' }, ' ' + [t.title ? '題名' : '', t.doc ? '説明文' : '', t.source ? '原文' : ''].filter(Boolean).join('・') + (t.spaceOnly ? '（空白のみ）' : ''))); })));
     }
+    if (!defs.nextSibling) defs.remove();
     return w;
   }
   function declPage(P, name) {
