@@ -443,9 +443,7 @@ def check_shared(x, results):
     require = f'\n[[require]]\nname = "flowtract-formal"\npath = {formal}\n'
     (common / "lakefile.toml").write_text('name = "common"\nversion = "0.1.0"\n\n[[lean_lib]]\nname = "Common"\n' + require, encoding="utf-8", newline="\n")
     shutil.copyfile(project / "lean-toolchain", common / "lean-toolchain")
-    # Flowtract.Verify.Counterexample is imported because `docs` refuses a project that imports Flowtract.Verify only
     statement = """import Flowtract.Verify
-import Flowtract.Verify.Counterexample
 
 open Flowtract Flowtract.Sql
 
@@ -496,7 +494,8 @@ def Common.sharedStatement : ReqDef :=
         quality = json.loads((pages / "quality.json").read_text(encoding="utf-8")) if code == 0 else {"findings": []}
         untitled = [f.get("declaration") for f in quality["findings"] if f.get("issue") == "no-title"]
         check(code == 0 and ("Common.sharedStatement" in untitled) == (not title), f"the quality check {'lists' if not title else 'does not list'} the proposition of the package as untitled ({untitled})")
-        check("flowtract:normal-execution" not in json.dumps(quality), "the quality check asks the author nothing about the requirement Flowtract adds")
+        check(code == 0 and not [f for f in quality["findings"] if f.get("issue") == "not-found"], "the quality check finds every proposition the systems name")
+        check(code == 0 and "flowtract:normal-execution" not in json.dumps(quality), "the quality check asks the author nothing about the requirement Flowtract adds")
 
 
 def check_untitled(x):

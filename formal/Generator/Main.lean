@@ -607,6 +607,13 @@ def displayJ (h : IO.FS.Stream) (x : Extraction) (d : Display) (cmp : Option Com
 
 /-! ## The quality check of the readings -/
 
+/-- The name of a proposition a requirement lists: the catalog lists the digest of a declaration it
+knows, and the name as written of any other. -/
+def nameOfStatement (x : Extraction) : String → String :=
+  let names : Std.HashMap String String :=
+    x.decls.foldl (fun m c => m.insertIfNew c.digest c.entry.name) {}
+  fun s => names[s]?.getD s
+
 /-- The input of the quality check (`Flowtract.Reading.Quality`): every declaration of the
 catalog that was written by a person, with its title and what its reading found; the places
 of the listed requirements (each condition's statements, then the supporting ones); the
@@ -619,8 +626,7 @@ Flowtract's, and the author of the project could not change them. -/
 def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) (titleOf : String → Option (Option String)) :
     Flowtract.Reading.Quality.Input :=
   let general := d.catalog.general.filter (!·.item.common)
-  let names : Std.HashMap String String :=
-    x.decls.foldl (fun m c => m.insertIfNew c.digest c.entry.name) {}
+  let nameOf := nameOfStatement x
   let kindText : DeclKind → String
     | .thm => "theorem" | .defn => "definition" | _ => "other"
   let decls := (x.decls.filter fun c => !c.external && c.parent.isNone).map fun c =>
@@ -635,7 +641,7 @@ def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) (titleOf : S
     let i := g.item
     let at_ (k : Nat) (t : String) (s : String) : Flowtract.Reading.Quality.Place :=
       { group := i.group, target := i.target, requirement := i.id, condition := k, conditionText := t
-        declaration := names[s]?.getD s }
+        declaration := nameOf s }
     let direct := i.parts.zipIdx.flatMap fun (p, k) => p.statements.map (at_ (k + 1) p.title)
     direct ++ (i.supporting.eraseDups.map (at_ 0 ""))
   -- the vocabulary of a package the project requires (the formal package of Flowtract, for one) is not the project's:
@@ -865,7 +871,9 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true) shown
     catch e => pure { counts := s!"none: {e}" }
   let (readingOf, vocabulary, counts) := (rd.readings, rd.vocabulary, rd.counts)
-  let titles ← (d.catalog.general.flatMap fun g => g.item.parts.flatMap (·.statements) ++ g.item.supporting).eraseDups.filterMapM fun n => do
+  let nameOf := nameOfStatement x
+  let titles ← (d.catalog.general.flatMap fun g =>
+      (g.item.parts.flatMap (·.statements) ++ g.item.supporting).map nameOf).eraseDups.filterMapM fun n => do
     if (env.find? n.toName).isNone then return none
     return some (n, (← findDocString? env n.toName).bind Flowtract.Describe.Doc.title?)
   let quality := qualityInput x d rd fun n => (titles.find? (·.1 == n)).map (·.2)
