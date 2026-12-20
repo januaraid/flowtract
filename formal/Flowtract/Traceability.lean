@@ -337,27 +337,38 @@ def requirements : List Entry := [
           implementation := "現在のファイルの一覧が `verify` の写す規則どおりに作られていること、スキーマ・証明・意味論の識別をコンパイル済みのプロジェクトから計算するコードは、製品の実装である。" }, statements := [``Flowtract.Verify.Saved.corresponds_iff, ``Flowtract.Verify.Saved.needsReverification_iff, ``Flowtract.Verify.Saved.missing_not_corresponds] },
       { title := "題名や説明などの表示用の情報だけの変更では再検証を求めず、表示用の情報を比べないことによって、別の対象の結果を現在の対象の結果として示すことも無い",
         description := {
-          summary := "題名、目的、条件の文、説明、利用シーンは証明に影響しないので、書き換えても、保存した検証結果はそのまま現在の対象と一致する。命題、前提、命題がどの条件に属するか、実装、スキーマ、証明、意味論のどれかが違えば、一致しない。"
+          summary := "題名、目的、条件の文、説明、利用シーンは証明に影響しないので、書き換えても、保存した検証結果はそのまま現在の対象と一致する。命題の無い条件を書き加えたり直したりしただけの場合も同じである。命題、前提、命題がどの条件に属するか、実装、スキーマ、証明、意味論のどれかが違えば、一致しない。"
           scene := some {
             who := "要件の文章を直している業務担当者"
             situation := "検証済みの要件の題名と条件の文を、分かりやすく書き直した"
             wants := "検証をやり直さずに済み、書き直した文のレビューだけを頼む" }
           technical := [.list [
-            "一致するなら、要約関数が衝突しない限り、要件体系は表示用の情報を除いて同じで、文と前提の内容も、実装も、Lean のソースでないファイルも同じである。",
-            "仕様・スキーマ・証明・意味論の識別は、コンパイル済みのプロジェクトから求める。それを使うのは、Lean のソースが保存したときとバイト単位で同じか、コンパイル済みのモジュールが最新だと lake が答えたときだけである。そうでなければ「確認できない」とする。",
+            "一致するなら、要約関数が衝突しない限り、要件体系は表示用の情報と命題の無い条件を除いて同じで、文と前提の内容も、実装も、Lean のソースでないファイルも同じである。",
+            "仕様・スキーマ・証明・意味論の識別は、コンパイル済みのプロジェクトから求める。それを使うのは、Lean のソースと `flowtract.toml` が保存したときとバイト単位で同じときか、コンパイル中にファイルを読むかもしれないソースが 1 つも無く、Lean のソースが同じか、コンパイル済みのモジュールが最新だと lake が答えたときだけである。そうでなければ「確認できない」とする。",
+            "別の Lean のソースや `flowtract.toml` を文字として読むソース（`include_str` など）があると、読まれる側の変更は lake に見えず、`lake build` でも直らない。そのため、どれかが違えば「確認できない」とし、検証のやり直しを求める。読むかもしれないかは、ソースに現れる語（`Flowtract.Verify.Saved.readingWords`）で、安全側に判断する。",
             "Lean のソースでないファイルは、コンパイル中に読まれるかもしれないので、バイト単位で比べ、違えば再検証を求める。`flowtract.toml` は、それが挙げる要件体系・証拠・スキーマを内容で比べる。",
             "題名などの変更は、要件の比較（変更の種類）に示す。"]]
-          limits := "Lean のコードがコンパイル中に、プロジェクトの外のファイルや、別の Lean のソースを文字として読む場合、それだけの変更は、コンパイルし直さない限り見つからない。プロジェクトのコードの信頼境界である。" }, statements := [``Flowtract.Verify.Saved.corresponds_same_object, ``Flowtract.Verify.Saved.corresponds_compiled, ``Flowtract.Spec.specificationIdentity_same, ``Flowtract.Spec.specificationIdentity_display, ``Flowtract.Verify.Saved.files_differ] },
-      { title := "保存した結果は、命題ごとに属する条件を、条件の文によらない名前で記録し、別の条件に移った命題を見分ける",
+          limits := "次の変更は見つからない。固定した版のパッケージや Lean のマクロが、決めた語をソースに書かせずにプロジェクトのファイルを読む場合、語が現れないように組み立てた名前で読む場合、プロジェクトの外のファイルを読む場合。プロジェクトのコードの信頼境界である。" }, statements := [``Flowtract.Verify.Saved.corresponds_same_object, ``Flowtract.Verify.Saved.corresponds_compiled, ``Flowtract.Verify.Saved.reading_not_corresponds, ``Flowtract.Verify.Saved.compiledIsPresent_asksLake, ``Flowtract.Spec.specificationIdentity_same, ``Flowtract.Spec.specificationIdentity_display, ``Flowtract.Spec.specificationIdentity_unformalized, ``Flowtract.Verify.Saved.files_differ] },
+      { title := "保存した結果は、命題ごとに属する条件を記録し、別の条件に移った命題、位置だけが変わった条件、文が変わった条件を見分ける",
         description := {
-          summary := "命題が属する条件は、要件の識別子と、要件の中の位置で記録する。命題を別の条件に移せば、違いとして示す。条件の文を書き換えただけなら、移ったとは扱わない。"
+          summary := "別の条件に属するようになった命題は、移った命題として示す。前に条件を書き加えて位置だけがずれた条件は「条件の位置が変わった」、文を書き換えた条件は「条件の文が変わった」と示す。どれも、それだけで証明が無効になるわけではないので、同じ条件に属する命題の組が変わらない限り、再検証は求めない。"
           scene := some {
-            who := "要件を整理しているデータ開発者"
-            situation := "検証の結果を保存した後で、1 つの命題を、別の条件の下へ移した"
-            wants := "移す前の記録を、移した先の条件が証明された記録と読み違えない" }
-          technical := "命題の配置は仕様の識別にも入るので、命題が移れば、保存した結果は一致しない。"
-          limits := "条件の順を入れ替えた場合や、前に条件を挿入した場合も、位置が変わるので違いになる。"
-          notes := "この記録を持たない前の版の保存結果は、推測で補わずに、理由を付けて断る。" }, statements := [``Flowtract.Verify.propositionTexts_place, ``Flowtract.Verify.Status.movedIn_iff, ``Flowtract.Spec.specificationTree_arrangement, ``Flowtract.Verify.Status.PresentProp.of_withoutDisplay] },
+            who := "検証済みの要件を見直している業務担当者"
+            situation := "証明は現在のものと一致しているが、保存した後に、2 つの条件の文が入れ替わっていた"
+            wants := "証明された命題と条件の文が合っているかを、もう一度見るべき条件を知る" }
+          technical := "条件は、そこに属する命題の一覧で識別する。保存した結果には、要件の識別子、条件の位置、条件の文も記録し、違いの種類を決めるためだけに使う。命題の組の分け方は仕様の識別にも入るので、命題がほかの命題と同じ条件になったり分かれたりすれば、保存した結果は一致しない。"
+          limits := "条件の位置と文の両方が変わったときは、別の条件に移ったものとして示す（前に条件を加えて文も直した場合と、命題の無かった条件へ移した場合は、見分けられない）。命題のある条件どうしの順を入れ替えると、仕様の識別が変わり、再検証を求める。"
+          notes := "この記録を持たない前の版の保存結果は、推測で補わずに、使えないファイルとして示す。" }, statements := [``Flowtract.Verify.propositionTexts_place, ``Flowtract.Verify.Status.changeOf_moved, ``Flowtract.Verify.Status.changeOf_none, ``Flowtract.Spec.specificationTree_arrangement, ``Flowtract.Verify.Status.PresentProp.of_withoutDisplay] },
+      { title := "現在の対象と一致しない保存結果も、記録された要件ごとに、過去の記録として示し、ほかの要件の変更によって失われない",
+        description := {
+          summary := "保存した後に要件や実装が変わっても、保存したときに要件ごとに何が証明されていたかを、過去の記録として読める。ある要件を書き換えても、ほかの要件の記録は残る。"
+          scene := some {
+            who := "変更後の要件をレビューしている担当者"
+            situation := "要件を 1 つ書き換えたため、保存した結果は現在の対象と一致しない"
+            wants := "書き換えていない要件が、前の検証でどこまで証明されていたかを確かめる" }
+          technical := "記録は、保存した文書だけから、要件ごとに作る。条件の文も、保存したときのものを示す。現在の証明状況とは別の項目に入れ、数にも入れない。"
+          limits := "通常に終わらなかった実行の結果からは作らない。条件の記録が欠けている要件の記録は示さない。" },
+        statements := [``Flowtract.Verify.Status.recordedRequirement_own, ``Flowtract.Verify.Status.recordedRequirement_records] },
       { title := "要件と条件の証明状況は、記録された命題の結果から決まった規則で集約し、命題の無い条件がある要件を「証明済み」とは示さない",
         description := {
           summary := "命題ごとの結果（証明済み・未証明・反例あり）から、条件と要件の状況を決まった規則で求める。命題の無い条件が 1 つでもある要件は「証明済み」ではなく「証明済み・未形式化あり」と示す。"
@@ -369,9 +380,9 @@ def requirements : List Entry := [
             "条件は、命題が無ければ未形式化、あれば、その命題の結果のうち最も悪いものである。",
             "要件は、命題が 1 つも無ければ未形式化、反例があれば反例あり、反例が無く未証明の命題があれば未証明、すべて証明済みで命題の無い条件があれば証明済み・未形式化あり、どの条件にも命題がありすべて証明済みなら証明済みである。",
             "条件の状況ごとの数が添えられ、その和は条件の数である。",
-            "記録された命題の結果を現在の命題に付けるのは、識別子、種類、要件、属する条件、文（名前と識別値）、前提が現在と同じ記録があるときだけである。条件は、要件の識別子と位置で決まる名前で照合し、条件の文は使わない。状況を与えるのは、命題の並びと属する条件、命題の無い条件が記録と同じ要件だけで、記録に無い命題がある要件体系には状況を示さない。",
+            "記録された命題の結果を現在の命題に付けるのは、識別子、種類、要件、属する条件、文（名前と識別値）、前提が現在と同じ記録があるときだけである。条件は、属する命題の一覧で照合し、条件の文も位置も使わない。状況を与えるのは、命題の並びと属する条件が記録と同じ要件だけで、記録に無い命題がある要件体系には状況を示さない。",
             "命題に添える前提ごとの分類（この実行の証明が使った・使わなかった・確定できない）は、保存した実行の報告の分類を、名前と識別値が現在の前提と同じ項目から取り、現在の前提と同じ順に並べる。"]]
-          notes := "条件の文の書き換えは、命題が別の条件に移ったこととは扱わない。文の違いは、要件の比較（変更の種類）で示す。" },
+          notes := "命題の無い条件は、記録と比べず、現在のとおり未形式化と数える。" },
         statements := [``Flowtract.Verify.Status.requirementStatus_proved_iff, ``Flowtract.Verify.Status.requirementStatus_provedWithUnformalized_iff, ``Flowtract.Verify.Status.requirementStatus_notProved_iff, ``Flowtract.Verify.Status.requirementStatus_counterexample_iff, ``Flowtract.Verify.Status.requirementStatus_unformalized_iff, ``Flowtract.Verify.Status.breakdown_total, ``Flowtract.Verify.Status.statesOf_incomplete, ``Flowtract.Verify.Status.verdictFor_matches, ``Flowtract.Verify.Status.statesOf_recorded, ``Flowtract.Verify.Status.requirementState_conditions, ``Flowtract.Verify.Status.PresentProp.of_withoutDisplay, ``Flowtract.Verify.Status.premisesUse_recorded] },
       { title := "目的・目標・手段には状況を持たせず、下にある条件を状況ごとに 1 度ずつ数えるだけである",
         description := {

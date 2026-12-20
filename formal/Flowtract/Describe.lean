@@ -452,6 +452,9 @@ inductive Fault where
   | titleNotOneLine
   /-- Two titles are written for one declaration. -/
   | twoTitles
+  /-- A requirement or a proposition of the author uses the identifier reserved for normal
+  execution. `verify` and `check` refuse it (`Spec.Problem.reservedRequirement`). -/
+  | reservedIdentifier (id : String)
   deriving DecidableEq, Repr
 
 def blank (s : String) : Bool := s.all (·.isWhitespace)
@@ -505,7 +508,7 @@ def Fault.key : Fault → String
   | .noSuchVariable _ => "no-such-variable" | .repeatedVariable _ => "repeated-variable"
   | .malformedVariable _ => "malformed-variable" | .summaryRepeatsName => "summary-repeats-name"
   | .unreadable _ => "unreadable" | .titleNotOneLine => "title-not-one-line"
-  | .twoTitles => "two-titles"
+  | .twoTitles => "two-titles" | .reservedIdentifier _ => "reserved-identifier"
 
 /-- What the problem is about: a role, a part of the scene, a text or a variable. -/
 def Fault.subject : Fault → String
@@ -517,6 +520,7 @@ def Fault.subject : Fault → String
   | .noSuchVariable n | .repeatedVariable n => n
   | .malformedVariable l => l
   | .unreadable w => w
+  | .reservedIdentifier i => i
 
 /-- 意味: 書き方の問題を、1 行の文にしたもの。 -/
 def Fault.describe : Fault → String
@@ -535,6 +539,7 @@ def Fault.describe : Fault → String
   | .unreadable w => "a text for people cannot be read and is shown as not written: " ++ w
   | .titleNotOneLine => "the title is not one line of text (it has a list, a heading or more than one paragraph)"
   | .twoTitles => "two titles are written"
+  | .reservedIdentifier i => "the identifier " ++ i ++ " is reserved for the requirement of normal execution that Flowtract adds; verify and check refuse a requirement system that uses it"
 
 /-- **構造化した説明を何も書かなければ、書き方の問題も報告されない。** これまでの書き方のままの
 プロジェクトに、移行を求めない。 -/

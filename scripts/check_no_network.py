@@ -25,7 +25,9 @@ What it does not show: it is a search for names, not a proof. It does not see a 
 the product starts. Three such connections are known and stated (REQ-20): `verify`, `check`, `instruct` and
 `translate` start `lake` so that elan fetches the toolchain Flowtract itself uses when it is not installed yet;
 `lake` fetches a toolchain or a package that a project names; and code of the user's project can do anything the
-user can. `read`, `docs` and `docs-site` start no `lake`. The
+user can. `read` and `docs-site` start no `lake`; `docs --results` starts the one that lies in the installed
+toolchain (`&own_lake`), never the launcher of elan, and only to ask whether the project is up to date
+(`--no-build`; scripts/check_saved_results.py watches that run with a proxy that only records). The
 packages that Cargo.lock lists were judged by their purpose, not by reading their code. Standard library only.
 """
 import re
@@ -53,7 +55,7 @@ winapi-util windows-link windows-sys
 RUST = re.compile(r"\b(?:std|core|tokio|mio|socket2)::net\b|\bnet::|\b(?:TcpStream|TcpListener|UdpSocket|UnixStream|ToSocketAddrs|SocketAddr|IpAddr)\b|\blibc::|\bws2_32\b")
 # what a source may start: the Lean programs beside the executable (by their path) and `lake`
 PROGRAM = re.compile(r"\bCommand::new\(([^)]*)\)|\b(?:posix_spawn|execv\w*|CreateProcess\w*|ShellExecute\w*)\b")
-PROGRAMS = {("bounded.rs", "exe"), ("lib.rs", "&generator"), ("translate.rs", "&generator"), ("toolchain.rs", '"lake"'), ("workspace.rs", '"lake"')}
+PROGRAMS = {("bounded.rs", "exe"), ("lib.rs", "&generator"), ("translate.rs", "&generator"), ("toolchain.rs", '"lake"'), ("toolchain.rs", "&own_lake"), ("workspace.rs", '"lake"')}
 WINDOWS = {"Foundation", "System::JobObjects", "System::ProcessStatus", "System::LibraryLoader", "Storage::FileSystem"}
 FOREIGN = {"bounded.rs"}
 LEAN = re.compile(r"\bStd\.Net\b|\bStd\.Http\b|\bStd\.Internal\.(?:UV|IO|Async|Http)\b|\b(?:TCP|UDP|DNS)\.|@\[[^\]]*\bextern\b|\battribute\s*\[[^\]]*\bextern\b|\bIO\.Process\b|\bProcess\.(?:spawn|output|run)\b")

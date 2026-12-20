@@ -1,8 +1,7 @@
 //! `docs --results`: the I/O around the reading of saved verification results.
 //!
 //! What this code does: it reads the files `*.flowtract-result.json` that lie directly in the directory named
-//! (untrusted input: bytes to this code, apart from that they are UTF-8; how much is read is bounded by the
-//! resource limits of the run alone) and, if
+//! (untrusted input: bytes to this code, apart from that they are UTF-8) and, if
 //! `--compiled...` options are given, the compiled artifacts as `read` does, and hands both to the verifier
 //! (`flowtract-verify --saved-results`) with the search path of the compiled project. Whether the command line
 //! is acceptable, whether a saved result can be read, what it is compared with and what the comparison says
@@ -10,11 +9,16 @@
 //! built, translated or proved, and nothing is written here. `flowtract verify` does not use this module:
 //! there is no way from a saved result to a verification.
 //!
+//! **How much is read** is not limited by this code. The files are held whole in the memory of this program, which
+//! needs about eight times their size (measured once, with 70 MB); the limits of the command line hold for the
+//! programs it starts and not for itself.
+//!
 //! Also handed over: the source files of the project as they are now (`area::present_files`, the rule by which
 //! `verify` copies them), which the verifier compares with the list a saved result recorded, so that an edited
-//! source that was not compiled again is never passed over. Where the Lean sources differ, the compiled project is
-//! used only if `lake` confirms that it is up to date (`workspace::up_to_date`, asked here, judged by
-//! `Flowtract.Verify.Saved.compiledIsPresent`).
+//! source that was not compiled again is never passed over. Where the Lean sources differ and the answer matters,
+//! the verifier asks (`askLake`, `Flowtract.Verify.Saved.asksLake`): this code then has `lake` say whether the
+//! compiled project is up to date (`workspace::up_to_date`) and calls the verifier again with the answer, which
+//! `Flowtract.Verify.Saved.compiledIsPresent` judges. No `lake` is started otherwise.
 //!
 //! Decided here, because no definition does: a directory without such a file, a file that is not UTF-8, and a project without a `[verify]` table are unusable input (3).
 
@@ -80,15 +84,19 @@ pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)]
         )));
     };
     let read = if values(options, "compiled").is_empty() { Value::Null } else { stable_input_document(options).map_err(Outcome::Input)? };
-    // whether the compiled project is the compilation of the present sources; null: yes, a text: why not
-    let modules: Vec<String> = v.specification.iter().chain(&v.proofs).cloned().collect();
-    let compiled = match workspace::up_to_date(&p.dir, &modules, bounds, &stopped)? {
-        None => Value::Null,
-        Some(why) => Value::s(&why),
+    let sources = match unknown.clone().map_or_else(|| area::present_files(whole), Err) {
+        Ok(files) => Value::Arr(
+            files
+                .iter()
+                .map(|(f, text)| obj(vec![("place", Value::s(&f.place)), ("path", Value::s(&f.path)), ("sha256", Value::s(&f.sha256)), ("text", text.as_deref().map(Value::s).unwrap_or(Value::Null))]))
+                .collect(),
+        ),
+        Err(why) => Value::s(&format!("the source files of the project could not be listed: {}", why)),
     };
     let list = |xs: &[String]| Value::Arr(xs.iter().map(|x| Value::s(x)).collect());
-    let document = obj(vec![
-        ("schema", Value::s("flowtract-saved-input/5")),
+    // `compiled`: what lake said; null: it was not asked, true: up to date, a text: why not
+    let document = |compiled: Value| obj(vec![
+        ("schema", Value::s("flowtract-saved-input/6")),
         ("options", Value::Arr(options.iter().map(|(k, v)| Value::Arr(vec![Value::s(k), Value::s(v)])).collect())),
         (
             "project",
@@ -105,28 +113,31 @@ pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)]
                 ("roots", list(&p.manifest.roots)),
                 // the source files as they are now, by the rule verify copies them by: compared with the list
                 // the saved result recorded; a text says why there is none
-                (
-                    "sources",
-                    match unknown.clone().map_or_else(|| area::present_files(whole), Err) {
-                        Ok(files) => Value::Arr(files.iter().map(|f| obj(vec![("place", Value::s(&f.place)), ("path", Value::s(&f.path)), ("sha256", Value::s(&f.sha256))])).collect()),
-                        Err(why) => Value::s(&format!("the source files of the project could not be listed: {}", why)),
-                    },
-                ),
+                ("sources", sources.clone()),
                 ("compiled", compiled),
             ]),
         ),
         ("files", Value::Arr(saved.iter().map(|(n, c)| obj(vec![("name", Value::s(n)), ("content", Value::s(c))])).collect())),
-        ("read", read),
+        ("read", read.clone()),
     ]);
     let verifier = verifier.canonicalize().map_err(|e| Outcome::Failed(format!("the {} could not be started (it is expected beside this executable): {}", VERIFIER, e)))?;
-    let mut cmd = bounded::command(&verifier, &["--saved-results"]);
-    // with the toolchain of this program (as the generator) and the compiled modules the catalog is generated from
-    cmd.current_dir(&p.dir);
-    crate::toolchain::as_sysroot(&mut cmd);
-    let libs = std::iter::once(p.lib.clone()).chain(places.package_libs.iter().cloned()).map(|l| shown(&l));
-    cmd.env("LEAN_PATH", std::env::join_paths(libs).map_err(|e| Outcome::Input(format!("the compiled modules of {}: {}", shown(&p.typed), e)))?);
-    let answer = exchange_with(cmd, VERIFIER, document.text(), Some(bounds), stopped)?;
-    let step = value::parse(&answer).map_err(|e| protocol(&e))?;
+    let ask = |compiled: Value| -> Result<Value, Outcome> {
+        let mut cmd = bounded::command(&verifier, &["--saved-results"]);
+        // with the toolchain of this program (as the generator) and the compiled modules the catalog is generated from
+        cmd.current_dir(&p.dir);
+        crate::toolchain::as_sysroot(&mut cmd);
+        let libs = std::iter::once(p.lib.clone()).chain(places.package_libs.iter().cloned()).map(|l| shown(&l));
+        cmd.env("LEAN_PATH", std::env::join_paths(libs).map_err(|e| Outcome::Input(format!("the compiled modules of {}: {}", shown(&p.typed), e)))?);
+        value::parse(&exchange_with(cmd, VERIFIER, document(compiled).text(), Some(bounds), &stopped)?).map_err(|e| protocol(&e))
+    };
+    let mut step = ask(Value::Null)?;
+    if step.get("kind").and_then(Value::str) == Some("askLake") {
+        let modules: Vec<String> = v.specification.iter().chain(&v.proofs).cloned().collect();
+        step = ask(match workspace::up_to_date(&p.dir, &modules, bounds, &stopped)? {
+            None => Value::Bool(true),
+            Some(why) => Value::s(&why),
+        })?;
+    }
     let text = |key: &str| step.get(key).and_then(Value::str).ok_or_else(|| protocol(&format!("no text {}", key)));
     match text("kind")? {
         "results" => Ok((value::parse(text("results")?).map_err(|e| protocol(&e))?, value::parse(text("status")?).map_err(|e| protocol(&e))?)),

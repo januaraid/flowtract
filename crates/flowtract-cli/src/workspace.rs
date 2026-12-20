@@ -229,15 +229,20 @@ const NOT_HANDED_ON: [&str; 7] = ["LEAN_PATH", "LEAN_SRC_PATH", "LEAN_GITHASH", 
 /// named import, in the project and in the packages it names by a local path, and ends with an error at the
 /// first that is not up to date (it may then leave a file `.trace.nobuild` beside that record; nothing else
 /// is written). Before it is asked, every package at a fixed revision must lie in the packages directory at
-/// the revision the manifest names, so that lake has nothing to fetch and nothing to check out. `Ok(None)`:
-/// up to date. `Ok(Some(why))`: not, or not known. A file a module reads while it is compiled is not among
-/// what lake compares (the specification compares such files itself: `Flowtract.Verify.Saved.otherFiles`).
+/// the revision the manifest names, so that lake has nothing to fetch and nothing to check out; and the `lake`
+/// started is the one in the toolchain of this program (`toolchain::own_lake`), never the launcher of elan, so
+/// that no toolchain is fetched. `Ok(None)`: up to date. `Ok(Some(why))`: not, or not known. A file a module
+/// reads while it is compiled is not among what lake compares: it is asked only when no source can read one
+/// (`Flowtract.Verify.Saved.asksLake`).
 pub(crate) fn up_to_date(dir: &Path, modules: &[String], bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<Option<String>, Outcome> {
     let remedy = "run `lake build` for the modules flowtract.toml names under [verify] and generate the catalog again";
     if let Some(why) = packages_differ(dir) {
         return Ok(Some(format!("{}; {}", why, remedy)));
     }
-    let mut cmd = Command::new("lake");
+    let mut cmd = match crate::toolchain::own_lake(dir) {
+        Ok(cmd) => cmd,
+        Err(why) => return Ok(Some(format!("whether the compiled modules are those of the present sources could not be asked: {}", why))),
+    };
     cmd.current_dir(dir).args(["build", "--no-build"]).args(modules);
     for name in NOT_HANDED_ON {
         cmd.env_remove(name);

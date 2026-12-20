@@ -909,7 +909,9 @@
         h('td', null, c.current != null ? h('code', { class: 'small', title: String(c.current) }, idShort(c.current)) : [none('なし'), c.whyNotAvailable ? h('div', { class: 'meta', lang: 'en' }, c.whyNotAvailable) : null])));
     });
     return [h('p', null, ts.provenanceTextJa), ts.provenanceDetailJa ? h('p', null, ts.provenanceDetailJa) : null,
-      ts.moved && ts.moved.length ? h('p', null, '別の条件に移った命題: ', ts.moved.map(function (m, i) { return [i ? '、' : '', h('code', null, m.id), '（' + m.recorded + ' → ' + m.present + '）']; })) : null,
+      ts.changes && ts.changes.length ? h('div', null, h('p', null, '保存した後に、属する条件が変わった命題'), h('ul', null, ts.changes.map(function (m) {
+        return h('li', null, h('code', null, m.id), ': ' + m.textJa + (m.recorded !== m.present ? '（' + m.recorded + ' → ' + m.present + '）' : ''));
+      }))) : null,
       ts.run !== 'normal' ? h('p', null, ts.runTextJa) : null,
       h('div', { class: 'scroll' }, tb),
       h('dl', { class: 'kv' }, h('dt', null, '終了コード'), h('dd', null, String(x.exit) + (x.reason && x.reason.code ? '（' + x.reason.code + '）' : '')),
@@ -1151,7 +1153,9 @@
         if (!rec) return h('p', null, 'この要件について示せる記録はありません。');
         return [h('p', null, '保存した時点の検証対象についての記録です。現在の証明状況ではありません。'),
           h('table', { class: 'st' }, h('tr', null, h('th', null, '条件'), h('th', null, '保存時の記録')), (rec.conditions || []).map(function (c) {
-            return h('tr', null, h('td', null, it.parts[c.index - 1] ? it.parts[c.index - 1].title : c.condition), h('td', null, stWord(c.status, ofCond(it, c.index - 1), true)));
+            var ps = c.propositions || [];
+            return h('tr', null, h('td', null, c.text || c.condition), h('td', null, stWord(c.status, ofCond(it, c.index - 1), true),
+              ps.length > 1 ? h('ul', { class: 'plain' }, ps.map(function (q) { return h('li', null, h('code', null, q.id), ' ', stWord(q.status, ofProp(it, c.index - 1, q.position - 1), true)); })) : null));
           })),
           (resOf(sr).counterexamples || []).filter(function (c) { return c.requirement === it.id; }).map(function (c) { return cxView(P, c, sr); })];
       }, 'sm') : null);
@@ -1191,6 +1195,9 @@
       function roles(p) { desc.filter(p).forEach(function (s) { sec.appendChild(section(P, s)); }); }
       sec.appendChild(h('h2', null, h('span', { class: 'cn' }, '条件 ' + (i + 1), ' ', formal ? (cs ? stWord(cs.status, ofCond(it, i)) : null) : factMark(true)), c.title));
       add(sec, problemsOf(P, [it.group, it.target, it.id, String(i + 1)]));
+      // proved as it was, and perhaps read under other words: a person looks at it again
+      var ch = cs && ts ? (ts.changes || []).filter(function (m) { return m.change !== 'position' && (c.propositions || []).some(function (q) { return q.id === m.id; }); })[0] : null;
+      if (ch) add(sec, h('p', { class: 'warn' }, ch.change === 'words' ? '検証結果を保存した後に、この条件の文が変わりました。形式命題は同じです。保存時の文: ' : '検証結果を保存したとき、この形式命題は別の条件に属していました。保存時の条件の文: ', ch.recordedText || none('記録なし')));
       if (desc.length) desc.filter(function (s) { return s.role === 'summary'; }).forEach(function (s) { add(sec, h('div', { class: 'summary' }, blocks(s.blocks))); });
       else if (c.about) sec.appendChild(h('p', { class: 'summary pre' }, c.about));
       roles(function (s) { return s.role === 'scene'; });
@@ -1712,10 +1719,14 @@
       if (head.length < c.project.about.length) w.appendChild(fold('説明の続き', function () { return h('p', { class: 'meta' }, c.project.about.slice(head.length)); }, 'sm'));
     }
     var names = c.targets.map(function (t) { return [t.name, t.title]; });
-    P.results.forEach(function (sr) { if (!names.some(function (n) { return n[0] === sr.target; })) names.push([sr.target, '']); });
+    var lost = P.status && P.status.unusable || [];
+    P.results.concat(lost).forEach(function (sr) { if (sr.target && !names.some(function (n) { return n[0] === sr.target; })) names.push([sr.target, '']); });
     function hasResult(n) { return !!resultFor(P, n[0]) && P.targetStatus.has(n[0]); }
     names.filter(hasResult).forEach(function (n) { w.appendChild(targetBlock(P, n[0], n[1], prem)); });
-    var bare = names.filter(function (n) { return !hasResult(n); });
+    if (lost.length) w.appendChild(h('section', { class: 'otr' }, h('h2', null, '使えない検証結果のファイル'), h('ul', null, lost.map(function (u) {
+      return h('li', null, h('code', null, u.file), u.target ? ['（', h('code', null, u.target), '）'] : null, ': ', u.textJa, fold('英語の原文', function () { return h('p', { class: 'meta', lang: 'en' }, u.text); }, 'sm'));
+    }))));
+    var bare = names.filter(function (n) { return !hasResult(n) && !lost.some(function (u) { return u.target === n[0]; }); });
     if (bare.length) w.appendChild(h('section', { class: 'otr' }, h('h2', null, '検証結果のない検証対象'), h('ul', { class: 'plain' }, bare.map(function (n) { return h('li', null, n[1] ? n[1] + ' ' : null, h('code', null, n[0])); }))));
     if (prem.confirm.length) add(w, [h('h2', { id: 'prem' }, '外部で確認する前提'), h('p', null, '検証結果全体を保証として利用するには、以下の前提がすべて満たされていることを確認してください。'), premiseTable(P, prem.confirm), confirmView(P, un)]);
     if (prem.unused.length) add(w, [h('h2', null, '証明に使用されなかった前提'), h('p', null, 'この前提が必要か、関連する要件に不足がないかを確認してください。'), premiseTable(P, prem.unused)]);
