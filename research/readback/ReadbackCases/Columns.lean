@@ -108,3 +108,17 @@ def numNum : Prop := (100 : Int) ≤ 200
 def numNumSwapped : Prop := (200 : Int) ≤ 100
 def numSum (x y : Int) : Prop := 100 ≤ x + y
 end ReadbackCases.Columns
+
+/-! A database computed from another one has no declared columns; a statement whose column names
+cannot be read leaves its table with positions, for every statement about it. -/
+namespace ReadbackCases.Columns
+open Flowtract Flowtract.Sql
+def swapDb (db : Database) : Database := fun n => (db n).map (·.map List.reverse)
+def dbLet : Prop := ∀ db : Database, let d := swapDb db; ∀ t, d "t.out1" = some t → ∀ r ∈ t, r[1]? ≠ some none
+def dbHave : Prop := ∀ db : Database, have d := swapDb db; ∀ t, d "t.out1" = some t → ∀ r ∈ t, r[1]? ≠ some none
+def dbEq : Prop := ∀ db d : Database, d = swapDb db → ∀ t, d "t.out1" = some t → ∀ r ∈ t, r[1]? ≠ some none
+def dbPlain : Prop := ∀ d : Database, ∀ t, d "t.out1" = some t → ∀ r ∈ t, r[1]? ≠ some none
+def computedName (s : String) : String := s ++ "x"
+def out4 : ReqDef := { target := "t.out4", columns := [⟨computedName "a", .int64⟩, ⟨"b", .int64⟩], post := fun _ t => ∀ r ∈ t, r[0]? ≠ some none }
+def out4other : ReqDef := { target := "t.out4", columns := [⟨"b", .int64⟩, ⟨"a", .int64⟩], post := fun _ t => ∀ r ∈ t, r[0]? ≠ some none }
+end ReadbackCases.Columns

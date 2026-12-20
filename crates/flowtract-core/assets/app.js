@@ -93,7 +93,7 @@
       P.status = cat.status || null;
       P.reqStatus = new Map(); P.goalStatus = new Map(); P.recStatus = new Map();
       P.formalGoals = new Map(); cat.conditionCounts.goals.forEach(function (x) { P.formalGoals.set(x[0], x[1]); });
-      P.premises = new Map(); (cat.premises || []).forEach(function (x) { P.premises.set(x[0], x[1]); });
+      P.premises = new Map(); P.premiseWhy = new Map(); (cat.premises || []).forEach(function (x) { P.premises.set(x[0], x[1]); if (x[2]) P.premiseWhy.set(x[0], x[2]); });
       P.schemas = new Map(); (cat.schemas || []).forEach(function (x) { P.schemas.set(x[0], x[2]); });
       P.targetStatus = new Map();
       if (P.status) {
@@ -517,7 +517,7 @@
       // what only identifies the table and its columns is behind a button; every constraint stays (the kinds are Lean's)
       var tb = h('button', { type: 'button', class: 'techb', 'aria-expanded': 'false' }, '対象テーブルと出力の列' + (R.target && R.target.columns.length ? '（' + R.target.columns.length + '）: ' + R.target.columns.map(function (c) { return c[0] == null ? '位置 ' + c[2] : c[0]; }).join('、') : ''));
       tb.addEventListener('click', function () { techOpen = !techOpen; tb.setAttribute('aria-expanded', techOpen ? 'true' : 'false'); apply(); });
-      var cols = R.target ? columnsTable(R.target.columns.map(function (c) { return [c[0] == null ? '位置 ' + c[2] : c[0], c[1]]; }), R.target.table) : null;
+      var cols = R.target && R.target.columns ? columnsTable(R.target.columns.map(function (c) { return [c[0], c[1]]; }), R.target.table) : null;
       box.insertBefore(h('div', { class: 'tech' }, tb, cols), rows[tech[0]]);
     }
     function apply() {
@@ -542,6 +542,7 @@
       rows[f.l].insertBefore(b, rows[f.l].firstChild);
     });
     apply();
+    if (R.target && R.target.why) box.insertBefore(h('p', { class: 'meta' }, R.target.why), box.firstChild);
     var chosen = null;
     box.addEventListener('click', function (ev) {
       var s = ev.target.closest && ev.target.closest('.sg');
@@ -1340,7 +1341,8 @@
   /* The places a premise is about, from the formal model (catalog `premises`): table and columns, as far as they could be
    * determined; otherwise the tables the author declared for it. */
   function placesOf(P, p) {
-    var e = P.premises.get(textOf(p)), whole = 'テーブル全体';
+    var e = P.premises.get(textOf(p)), whole = 'テーブル全体', why = P.premiseWhy.get(textOf(p));
+    if (why) whole = [whole, h('div', { class: 'meta' }, why + '。')];
     if (!e) return (p.tables && p.tables.length ? p.tables : ['特定できない']).map(function (t) { return [t, whole]; });
     return e.map(function (x) { return [x[0], !x[1] || !x[1].length ? whole : x[1].map(function (c, i) { return [i ? '、' : '', c[0] != null ? h('code', null, c[0]) : '位置 ' + c[1] + '（先頭が 0）']; })]; });
   }

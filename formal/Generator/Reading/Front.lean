@@ -85,6 +85,11 @@ structure Config where
   unread : Std.HashSet Pos := {}
   /-- Places whose parts stand in brackets, because the line could not be read back without. -/
   bracket : Std.HashSet Pos := {}
+  /-- Places where no phrase is used: its words there could be read in another way too. -/
+  plain : Std.HashSet Pos := {}
+  /-- Words that name no variable in this reading: they could be read in another way too. The
+  variable keeps the name its author gave it in Lean. -/
+  unnamed : Std.HashSet String := {}
   /-- Definitions whose unwritten arguments are shown, because they cannot be found. -/
   inFull : Std.HashSet Name := {}
   /-- Numbers that are shown with their type, because the type of a number with this value was
@@ -304,7 +309,7 @@ def numberFits (p : Entry) (hs : Holes) : Bool :=
 /-- The phrase for a term, with the terms in its places. -/
 def findPhrase (e : Expr) (pos : Pos) (clause : Bool) : M (Option (Entry × Holes)) := do
   let cfg ← read
-  if cfg.level ≥ 3 || cfg.explicit.contains pos then return none
+  if cfg.level ≥ 3 || cfg.explicit.contains pos || cfg.plain.contains pos then return none
   let some c := e.getAppFn.constName? | return none
   if cfg.inFull.contains c then return none
   let n := e.getAppNumArgs
@@ -406,11 +411,11 @@ def chooseName (n : Name) (noun : Option String) (ty : String) : M (String × Bo
     if let some (s, carried) := given then
       if Flowtract.Reading.nameOk s.toList then
         let t ← fresh s
-        return (t, noun != some t, carried)
+        if !cfg.unnamed.contains t then return (t, noun != some t, carried)
     if let some s := noun then
       if cfg.nouns.getD s 0 ≤ 1 then
         let t ← fresh s
-        return (t, t != s, none)
+        if !cfg.unnamed.contains t then return (t, t != s, none)
   return (← fresh orig, true, none)
 
 /-! ### Terms -/
@@ -997,7 +1002,7 @@ vocabulary has words for it (`reading_intro`) and nothing else of the first part
 None where it has none. -/
 partial def introduction (e : Expr) (pos : Pos) : M (Option (Array ABlock)) := do
   let cfg ← read
-  if !cfg.intros || cfg.level ≥ 3 || cfg.explicit.contains pos || cfg.unread.contains pos then return none
+  if !cfg.intros || cfg.level ≥ 3 || cfg.explicit.contains pos || cfg.plain.contains pos || cfg.unread.contains pos then return none
   let .lam n t b _ := e.getArg! 1 | return none
   if !b.isAppOfArity ``And 2 then return none
   withLocalDeclD n t fun fv => do

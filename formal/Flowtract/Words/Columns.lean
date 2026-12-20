@@ -53,7 +53,5 @@ reading_names Flowtract.Spec.problems_nil_columns : "consts" => "定数の一覧
 reading_names Flowtract.outputColumns_hide_no_counterexample : "f" => "別の読み取り"
 reading_names Flowtract.columnFaults_nil : "cs" => "述べられた列"
 reading_names Flowtract.Catalog.columnChanges_listed : "old" => "比較対象の一覧", "new" => "現在の一覧", "ds" => "違いの一覧"
-reading_names Flowtract.Verify.row_evidence_printed : "es" => "証拠の項目の一覧", "facts" => "事実の項目"
-reading_names Flowtract.Verify.goals_same_content : "as" => "前提の一覧"
 
 end Flowtract.Words

@@ -73,8 +73,8 @@
 //!   has a `lakefile.lean`, is outside the supported range (`lakefileNotToml`), and one whose
 //!   `lakefile.toml` is missing or cannot be read is refused. That a package at a
 //!   revision is a repository of its own at the revision of the manifest is read from its files before
-//!   `lake` is started (`packages`; otherwise unusable input, `packageNotAsPinned`), and the manifest of the
-//!   copy names it by its directory, so that `lake` runs no `git` for it and fetches nothing. Local changes of
+//!   `lake` is started (`packages`; otherwise unusable input, `packageNotAsPinned`), and `lake` is told its directory
+//!   (`packages::entries`), so that it runs no `git` to fetch it or check it out. Local changes of
 //!   the checkout are not looked for; the compiled files are used as `lake` finds them. A stated trust
 //!   boundary of the reports;
 //! * the formal package of Flowtract, wherever the manifest places it: it is a part of the tool, not a part
@@ -140,7 +140,7 @@
 //! that leaves the directory: in the copy such a relative path leads elsewhere, and the build fails or
 //! reads another file); a package at a fixed revision whose checkout was changed by hand (it is
 //! used as it is); the file `.lake/package-overrides.json` of the project,
-//! which the copy does not have, so that lake's overrides of packages take no part.
+//! in whose place the copy has the one of `packages::entries`, so that the overrides of the user take no part.
 //!
 //! Only `.flowtract/build` is ever removed, and only when `.flowtract` and `.flowtract/build` are real
 //! directories inside the project (not links, junctions or files): otherwise the run ends and nothing is
@@ -854,27 +854,35 @@ impl Area {
                 None => Vec::new(),
                 Some(_) => return Err(not_copied(the_manifest.clone(), "its packages are not a list".into(), "run `lake update` in the project: lake writes the file again")),
             };
+            // the packages at a fixed revision are looked at before lake is started, all of them (`packages`): lake
+            // would fetch or check out what is missing, and git would take a damaged one for a part of the
+            // repository above it
+            let name_in_manifest = |p: &Value| p.get("name").and_then(Value::str).unwrap_or("").trim_start_matches('\u{ab}').trim_end_matches('\u{bb}').to_string();
+            let mut pinned: Vec<packages::Pinned> = Vec::new();
+            for package in listed.iter().filter(|p| p.get("type").and_then(Value::str) == Some("git")) {
+                let plain = packages::name_of(package);
+                if plain.is_empty() || plain == "." || plain == ".." || plain.contains(['/', '\\']) {
+                    return Err(not_copied(the_manifest.clone(), format!("it names a package at a revision of a repository under a name that is no name of a directory ({})", name_in_manifest(package)), "correct the name of the package in its [[require]] in lakefile.toml and run `lake update`"));
+                }
+                let dir = packages_dir.clone().unwrap_or_else(|| project.join(&written_packages)).join(&plain);
+                pinned.push(packages::Pinned { name: plain, dir, rev: package.get("rev").and_then(Value::str).unwrap_or("").to_string() });
+            }
+            let pinned_place = |plain: &str| if Path::new(&written_packages).is_absolute() { format!("<package {}>", plain) } else { package_place(shown, plain, &below(&written_packages, plain)) };
+            if let Some((first, why)) = packages::faults(&pinned) {
+                return Err(Fault::Input(
+                    "packageNotAsPinned",
+                    about(pinned_place(&pinned[first].name), format!("packages of the Lean project {} that lake-manifest.json names at a fixed revision of a repository cannot be used. {}. lake was not started, and nothing was fetched or built", shown, why)),
+                ));
+            }
+            let mut pinned = pinned.into_iter();
             for package in &listed {
-                let name = package.get("name").and_then(Value::str).unwrap_or("").trim_start_matches('\u{ab}').trim_end_matches('\u{bb}').to_string();
+                let name = name_in_manifest(package);
                 match package.get("type").and_then(Value::str) {
                     // at a fixed revision: used as lake finds it, in its own directory of the packages directory
                     Some("git") => {
-                        let plain = packages::name_of(package);
-                        if plain.is_empty() || plain == "." || plain == ".." || plain.contains(['/', '\\']) {
-                            return Err(not_copied(the_manifest.clone(), format!("it names a package at a revision of a repository under a name that is no name of a directory ({})", name), "correct the name of the package in its [[require]] in lakefile.toml and run `lake update`"));
+                        if let Some(p) = pinned.next() {
+                            as_found.push(Found { dir: p.dir, name: pinned_place(&p.name) });
                         }
-                        let place = if Path::new(&written_packages).is_absolute() { format!("<package {}>", plain) } else { package_place(shown, &plain, &below(&written_packages, &plain)) };
-                        // looked at before lake is started (`packages`): lake would fetch or check out what is
-                        // missing, and git would take a damaged one for a part of the repository above it
-                        let at = packages_dir.clone().unwrap_or_else(|| project.join(&written_packages)).join(&plain);
-                        let rev = package.get("rev").and_then(Value::str).unwrap_or("");
-                        if let Some((why, remedy)) = packages::fault(&at, rev) {
-                            return Err(Fault::Input(
-                                "packageNotAsPinned",
-                                about(place.clone(), format!("the package {} of the Lean project {}, which lake-manifest.json names at a fixed revision of a repository, cannot be used. Where: {}. Why: {}. What to do: {}. lake was not started, and nothing was fetched or built", plain, shown, place, why, remedy)),
-                            ));
-                        }
-                        as_found.push(Found { dir: at, name: place });
                         placed.push(None)
                     }
                     // by the kind of the entry alone: a package named by a local path is never used as
@@ -1043,10 +1051,6 @@ impl Area {
                 for (k, v) in members.iter_mut() {
                     let (true, Value::Arr(packages)) = (k == "packages", v) else { continue };
                     for (package, place) in packages.iter_mut().zip(&placed) {
-                        if package.get("type").and_then(Value::str) == Some("git") {
-                            *package = packages::by_path(package, &below(&packages_from_copy, &packages::name_of(package)));
-                            continue;
-                        }
                         if let (Value::Obj(fields), Some(place)) = (package, place) {
                             for (k, v) in fields.iter_mut() {
                                 if k == "dir" {
@@ -1058,6 +1062,10 @@ impl Area {
                 }
             }
             fs::write(&manifest_file, manifest.text()).map_err(|e| cannot("the manifest", e))?;
+            // where the packages are, in the file in which lake looks for it: it runs no git for them then, and the
+            // manifest still names them as the lakefile does (the file of the user is not copied)
+            let told = at_project.join(".lake").join("package-overrides.json");
+            fs::create_dir_all(at_project.join(".lake")).and_then(|_| fs::write(&told, packages::entries(&manifest, &[], &packages_from_copy).text())).map_err(|e| cannot("the list of the packages", e))?;
             let lakefile = at_project.join("lakefile.toml");
             let user = fs::read_to_string(&lakefile).map_err(|e| Fault::Input("", about(below(shown, "lakefile.toml"), format!("lakefile.toml of the Lean project {}: {}; nothing was built", shown, e))))?;
             let Some(own) = generated_lakefile(&user, Some(&packages_from_copy)) else {
@@ -1374,14 +1382,18 @@ mod tests {
         assert_eq!((sources.packages.len(), sources.as_found.len(), sources.formal.len()), (2, 2, 1));
         assert_eq!(fs::read_to_string(sources.packages[1].copy.join("flag.txt")).unwrap(), "inner");
         assert_eq!(fs::read_to_string(sources.project.join("P/A.lean")).unwrap(), "def a := 1\n");
-        assert!(!sources.project.join(".lake").exists() && !sources.project.join(".git").exists() && !sources.packages[0].copy.join(".lake").exists());
+        assert!(!sources.project.join(".lake/build").exists() && !sources.project.join(".git").exists() && !sources.packages[0].copy.join(".lake").exists());
         assert_eq!(fs::read_to_string(sources.packages[0].copy.join("flag.txt")).unwrap(), "yes");
         assert_eq!(fs::read_to_string(sources.packages[0].copy.join("lakefile.toml")).unwrap(), "name = \"helper\"\n\n");
         assert_eq!(fs::read_to_string(sources.project.join("lakefile.toml")).unwrap(), "packagesDir = \"../../../../.lake/packages\"\nname = \"p\"\n\n");
         let manifest = value::parse(&fs::read_to_string(sources.project.join("lake-manifest.json")).unwrap()).unwrap();
         let dirs: Vec<Option<&str>> = manifest.get("packages").unwrap().arr().iter().map(|p| p.get("dir").and_then(Value::str)).collect();
-        assert_eq!(dirs, vec![Some("../packages/p0"), Some("../../../../.lake/packages/fetched/lean"), Some("../../../../../formal"), Some("../packages/p3")]);
-        assert!(manifest.get("packages").unwrap().arr().iter().all(|p| p.get("type").and_then(Value::str) == Some("path") && p.get("rev").is_none()));
+        assert_eq!(dirs, vec![Some("../packages/p0"), None, Some("../../../../../formal"), Some("../packages/p3")]);
+        // lake is told where the package at a fixed revision is, beside the manifest that still names its revision
+        let told = value::parse(&fs::read_to_string(sources.project.join(".lake/package-overrides.json")).unwrap()).unwrap();
+        let told = told.get("packages").unwrap().arr();
+        assert_eq!(told[1].get("dir").and_then(Value::str), Some("../../../../.lake/packages/fetched/lean"));
+        assert!(told.len() == 4 && told.iter().all(|p| p.get("type").and_then(Value::str) == Some("path") && p.get("rev").is_none()));
         assert_eq!(manifest.get("packagesDir").and_then(Value::str), Some("../../../../.lake/packages"));
         // the originals are as they were
         assert_eq!(fs::read_to_string(project.join("lakefile.toml")).unwrap(), "name = \"p\"\nbuildDir = \"out\"\n");

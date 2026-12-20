@@ -14,8 +14,9 @@ leads to no position, and the reading is written with positions.
 A table is determined by
 
 * `db "name" = some t` — a premise, or a part of the same conjunction further left, about the
-  input database, which has to be a variable: `t` is the table `name` (the name may be a
-  constant that stands for a text);
+  input database: `t` is the table `name` (the name may be a constant that stands for a text).
+  The database has to be a variable that stands for any database: not the name of a computed one
+  (`let d := …`, or `d = …` as a premise);
 * `c.post db t` — `t` is the target table of the requirement `c`, if `c` is a constant: the names
   are the ones its `columns` state (`Vocabulary.targets`), not those of the compiled SQL;
 * a part of a table (`filter`, `reverse`, `eraseDups`) is of the same table.
@@ -61,6 +62,18 @@ def oneOrigin (xs : Array Origin) : Option Origin := do
   let x ← xs[0]?
   if xs.all (·.1 == x.1) then (xs.find? (·.2.isNone)).getD x else none
 
+/-- Whether `db` is a variable for any database: it has no value (`let`), and nothing said so far
+makes it equal to another one. Only such an equation of the whole database is seen; one that is said
+of every table by itself (`∀ n, d n = …`) is not. -/
+def anyDatabase (facts : List Fact) (db : Expr) : MetaM Bool := do
+  let .fvar x := db.consumeMData | return false
+  if !(← inferType db).isConstOf ``Flowtract.Sql.Database || (← x.getDecl).isLet then return false
+  for f in facts do
+    if let .holds p := f then
+      let p := (← instantiateMVars p).consumeMData
+      if p.isAppOfArity ``Eq 3 && ((p.getArg! 1).consumeMData == .fvar x || (p.getArg! 2).consumeMData == .fvar x) then return false
+  return true
+
 partial def tableOf (v : Vocabulary) (facts : List Fact) (e : Expr) : MetaM (Option Origin) := do
   let e := (← instantiateMVars e).consumeMData
   if let some l := partOf e then return ← tableOf v facts l
@@ -72,8 +85,8 @@ partial def tableOf (v : Vocabulary) (facts : List Fact) (e : Expr) : MetaM (Opt
       let p := (← instantiateMVars p).consumeMData
       if p.isAppOfArity ``Eq 3 && (p.getArg! 2).isAppOfArity ``Option.some 2 && (p.getArg! 2).appArg! == e then
         if let .app db n := (p.getArg! 1).consumeMData then
-          -- a variable: the content of a database computed from another one is of no declared table
-          if db.consumeMData.isFVar && (← inferType db).isConstOf ``Flowtract.Sql.Database then
+          -- the content of a database computed from another one is of no declared table
+          if ← anyDatabase facts db then
             if let some t ← textOf n then out := out.push (t, none)
       if p.isAppOfArity ``Flowtract.ReqDef.post 3 && p.getArg! 2 == e then
         if let some t := targetTable v (p.getArg! 0) then out := out.push (t, none)

@@ -1425,7 +1425,8 @@ def check_read_file(r, made):
 
 def check_git_packages(r, made):
     """A package at a fixed revision of a repository, in a project that lies in the repository of a user (the
-    recommended layout). With a sound package the only `git` of the run is the question which repository it works on. With a damaged one `git` would work on
+    recommended layout). With a sound package the only `git` of the run is the question which repository it works
+    on, also for `docs --results`. With a damaged one `git` would work on
     the repository of the user: lake 4.36 then gave it another remote, fetched into it and checked a commit of the
     package out there. So a package that is damaged, missing or at another revision ends the run with 3, and nothing
     of either repository is changed. Everything lies in the temporary directory, above which no `git` started here
@@ -1441,11 +1442,11 @@ def check_git_packages(r, made):
     env["GIT_CEILING_DIRECTORIES"] = str(parent.resolve())
 
     def own_root(directory):
-        """The repository git works on from `directory` is `directory` itself, and not one above it. Asked before
-        every command that writes; otherwise the whole check stops."""
-        p = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=directory, capture_output=True, env=env)
-        root = text(p.stdout).strip()
-        if p.returncode != 0 or not os.path.samefile(root, directory):
+        """The repository git works on from `directory` is the one of `directory` itself (root and `.git`), and not one
+        above it. Asked before every command that writes; otherwise the whole check stops."""
+        p = subprocess.run(["git", "rev-parse", "--show-toplevel", "--absolute-git-dir"], cwd=directory, capture_output=True, env=env)
+        root, _, at = text(p.stdout).strip().partition("\n")
+        if p.returncode != 0 or not os.path.samefile(root, directory) or not os.path.samefile(at.strip(), directory / ".git"):
             raise SystemExit(f"git in {directory} would work on {root or 'no repository'}: nothing more is done")
 
     def git(directory, *args):
@@ -1456,38 +1457,49 @@ def check_git_packages(r, made):
         check(p.returncode == 0, f"git {args[0]} in {directory.name} ({text(p.stderr)[-200:]})")
         return text(p.stdout).strip()
 
-    # the package: two commits and a tag, in a repository of its own
-    (source / "Extra").mkdir(parents=True)
-    git(source, "init", "-q")
-    (source / "Extra" / "Basic.lean").write_text("theorem Extra.holds : True := True.intro\n", encoding="utf-8", newline="\n")
-    (source / "lakefile.toml").write_text('name = "extra"\nversion = "0.1.0"\n\n[[lean_lib]]\nname = "Extra"\n', encoding="utf-8", newline="\n")
-    (source / "lake-manifest.json").write_text('{"version": "1.1.0", "packagesDir": ".lake/packages", "packages": [], "name": "extra", "lakeDir": ".lake"}\n', encoding="utf-8", newline="\n")
-    (source / ".gitignore").write_text("/.lake\n", encoding="utf-8", newline="\n")
-    shutil.copyfile(project / "lean-toolchain", source / "lean-toolchain")
-    commits = []
-    for n in (1, 2):
-        (source / "note.txt").write_text(f"{n}\n", encoding="utf-8", newline="\n")
-        git(source, "add", "-A")
-        git(source, "commit", "-q", "-m", f"commit {n}")
-        commits.append(git(source, "rev-parse", "HEAD"))
-    git(source, "tag", "tag-of-the-package")
-    git(parent, "clone", "-q", "--bare", source, bare)
-    # the project requires it, inside the repository of the user
+    # two packages (a project with Mathlib has nine): each two commits and a tag, in a repository of its own
+    required, commits = "", {}
+    for name in ("extra", "second"):
+        source, bare, module = parent / f"source-{name}", parent / f"{name}.git", name.capitalize()
+        (source / module).mkdir(parents=True)
+        git(source, "init", "-q")
+        (source / module / "Basic.lean").write_text(f"theorem {module}.holds : True := True.intro\n", encoding="utf-8", newline="\n")
+        (source / "lakefile.toml").write_text(f'name = "{name}"\nversion = "0.1.0"\n\n[[lean_lib]]\nname = "{module}"\n', encoding="utf-8", newline="\n")
+        (source / "lake-manifest.json").write_text(json.dumps({"version": "1.1.0", "packagesDir": ".lake/packages", "packages": [], "name": name, "lakeDir": ".lake"}) + "\n", encoding="utf-8", newline="\n")
+        (source / ".gitignore").write_text("/.lake\n", encoding="utf-8", newline="\n")
+        shutil.copyfile(project / "lean-toolchain", source / "lean-toolchain")
+        commits[name] = []
+        for n in (1, 2):
+            (source / "note.txt").write_text(f"{n}\n", encoding="utf-8", newline="\n")
+            git(source, "add", "-A")
+            git(source, "commit", "-q", "-m", f"commit {n}")
+            commits[name].append(git(source, "rev-parse", "HEAD"))
+        git(source, "tag", f"tag-of-{name}")
+        git(parent, "clone", "-q", "--bare", source, bare)
+        required += f'\n[[require]]\nname = "{name}"\ngit = {json.dumps(bare.resolve().as_posix())}\nrev = "{commits[name][0]}"\n'
+    # the project requires them, inside the repository of the user
     lakefile = (project / "lakefile.toml").read_text(encoding="utf-8")
-    (project / "lakefile.toml").write_text(lakefile + f'\n[[require]]\nname = "extra"\ngit = {json.dumps(bare.resolve().as_posix())}\nrev = "{commits[0]}"\n', encoding="utf-8", newline="\n")
+    (project / "lakefile.toml").write_text(lakefile + required, encoding="utf-8", newline="\n")
     (project / ".gitignore").write_text(".lake/\n.flowtract/\n", encoding="utf-8", newline="\n")
     (user / "user.txt").write_text("a file of the user\n", encoding="utf-8", newline="\n")
+    (user / "note.txt").write_text("a file of the user with a name the packages have too\n", encoding="utf-8", newline="\n")
     set_post(project, "fun _ _ => True")
     set_proofs(project, SAT + f"\n\ntheorem rowsFromOrders : {GOAL} := fun _ _ _ _ _ => Extra.holds", ITEM % "")
-    replace_in(proofs_file(project), "import Shop.PipelineTest.Goals\n", "import Shop.PipelineTest.Goals\nimport Extra.Basic\n")
+    replace_in(proofs_file(project), "import Shop.PipelineTest.Goals\n", "import Shop.PipelineTest.Goals\nimport Extra.Basic\nimport Second.Basic\n")
     git(user, "init", "-q")
     (project / "lake-manifest.json").unlink()
-    package = project / ".lake" / "packages" / "extra"
-    for args in (["update"], ["build", "Extra.Basic"]):
-        if package.exists():
-            own_root(package)
+    packages = project / ".lake" / "packages"
+    package, second = packages / "extra", packages / "second"
+
+    def lake(*args):
+        for at in (package, second):
+            if at.exists():
+                own_root(at)
         p = subprocess.run(["lake", *args], cwd=project, capture_output=True, env=env)
-        check(p.returncode == 0, f"lake {args[0]} obtains the package, as a user does ({text(p.stdout + p.stderr)[-300:]})")
+        check(p.returncode == 0, f"lake {args[0]}, as a user runs it ({text(p.stdout + p.stderr)[-300:]})")
+
+    lake("update")
+    lake("build", "Extra.Basic", "Second.Basic")
     git(user, "add", "-A")
     git(user, "commit", "-q", "-m", "the work of the user")
     git(user, "remote", "add", "origin", "https://example.invalid/user.git")
@@ -1495,21 +1507,38 @@ def check_git_packages(r, made):
     def files(directory, leave=()):
         return {f.relative_to(directory).as_posix(): f.read_bytes() for f in directory.rglob("*") if f.is_file() and not set(leave) & set(f.relative_to(directory).parts)}
 
-    def run(name, expected, cause, asked=False):
+    def run(name, expected, cause, asked=True, names=("extra",), damaged=True):
         before = files(user, (AREA,))
         trace.unlink(missing_ok=True)
         end = verified(r, project, {**env, "GIT_TRACE": str(trace)})
         check(end[0] == expected and end[2] is (expected == 0) and end[3] == cause, f"{name}: the run ends with {expected} {cause or ''} (exit {end[0]}, cause {end[3]!r}: {text(end[4])[:300]})")
         check(files(user, (AREA,)) == before, f"{name}: no file of the repository of the user or of the package was changed")
         started = [l.split("trace: ", 1)[1] for l in trace.read_text(encoding="utf-8", errors="replace").splitlines() if "trace: " in l and "resolved executable dir" not in l] if trace.exists() else []
-        check(bool(started) is asked and all("git rev-parse --show-toplevel --absolute-git-dir" in l for l in started), f"{name}: the only git started is {'the question where it works' if asked else 'none'} ({started[:3]})")
+        check(bool(started) is asked and all("git rev-parse --show-toplevel --absolute-git-dir HEAD" in l for l in started), f"{name}: the only git started is {'the question where it works' if asked else 'none'} ({started[:3]})")
         if cause:
             check_end_document(end[4], end[0], f"{name} (json)")
             told = json.loads(end[4])
-            check("extra" in said_by(told) and "What to do: " in said_by(told) and str(told.get("path", "")).endswith("/.lake/packages/extra"), f"{name}: the end names the package and what to do ({text(end[4])[:500]})")
+            said = said_by(told)
+            check(all(f"{n}: " in said for n in names) and str(told.get("path", "")).endswith(tuple(f"/.lake/packages/{n}" for n in names)), f"{name}: the end names every package that cannot be used ({text(end[4])[:500]})")
+            remedy = said.partition("What to do: ")[2]
+            check(remedy.startswith("remove the whole packages directory" if damaged else "run `lake build` in the project once"), f"{name}: the end says what to do: {remedy[:200]}")
         print(f"  {name:<24} exit {end[0]}   {end[3] or ''}")
 
-    run("sound", 0, None, asked=True)
+    def state():
+        return [git(user, *a) for a in (("rev-parse", "HEAD"), ("remote", "-v"), ("show-ref",), ("status", "--porcelain"))], files(user, (AREA, ".lake"))
+
+    def advised(name, linked=None):
+        """What the message of a damaged package says, done as it stands: the packages directory goes, then lake
+        builds. The repository of the user is as it was, and the project can be verified."""
+        before = state()
+        if linked:
+            unlink_directory(linked)
+        remove_tree(packages)
+        lake("build")
+        check(state() == before, f"{name}: after the advice was followed, the repository of the user is as it was (HEAD, remotes, refs, status, files)")
+        run(f"{name}, repaired", 0, None)
+
+    run("sound", 0, None)
     git_dir, aside = package / ".git", parent / "aside"
     for part in ("refs", "objects", "HEAD"):
         os.replace(git_dir / part, aside)
@@ -1519,18 +1548,93 @@ def check_git_packages(r, made):
     run("without .git", 3, "packageNotAsPinned")
     os.replace(aside, git_dir)
     os.replace(package, aside)
-    run("missing", 3, "packageNotAsPinned")
+    run("missing", 3, "packageNotAsPinned", damaged=False)
     check(not package.exists(), "a missing package is not fetched")
+    os.replace(second / ".git" / "refs", parent / "refs")
+    run("missing, other damaged", 3, "packageNotAsPinned", asked=False, names=("extra", "second"))
+    os.replace(parent / "refs", second / ".git" / "refs")
     os.replace(aside, package)
-    git(package, "checkout", "-q", "--force", "--detach", commits[1])
-    run("another revision", 3, "packageNotAsPinned")
-    git(package, "checkout", "-q", "--force", "--detach", commits[0])
+    git(package, "checkout", "-q", "--force", "--detach", commits["extra"][1])
+    run("another revision", 3, "packageNotAsPinned", damaged=False)
     # the files are those of a sound repository, and git works on the one of the user all the same
     config = (git_dir / "config").read_bytes()
-    (git_dir / "config").write_bytes(config + f"[core]\n\tworktree = {json.dumps(user.resolve().as_posix())}\n".encode())
-    run("another root", 3, "packageNotAsPinned", asked=True)
+    elsewhere = config + f"[core]\n\tworktree = {json.dumps(user.resolve().as_posix())}\n".encode()
+    (git_dir / "config").write_bytes(elsewhere)
+    run("another root and revision", 3, "packageNotAsPinned")
     (git_dir / "config").write_bytes(config)
-    run("sound again", 0, None, asked=True)
+    git(package, "checkout", "-q", "--force", "--detach", commits["extra"][0])
+    (git_dir / "config").write_bytes(elsewhere)
+    run("another root", 3, "packageNotAsPinned")
+    advised("another root")
+    # what a tool that removes empty directories does: every package at once
+    for at in (package, second):
+        remove_tree(at / ".git" / "refs")
+    run("both damaged", 3, "packageNotAsPinned", asked=False, names=("extra", "second"))
+    advised("both damaged")
+    os.replace(package, aside)
+    if link_directory(package, aside):
+        run("a link to the package", 0, None)
+        remove_tree(aside / ".git" / "refs")
+        run("a link, damaged", 3, "packageNotAsPinned")
+        advised("a link, damaged", package)
+        check((aside / "note.txt").is_file(), "what the link led to is still there")
+    else:
+        os.replace(aside, package)
+
+    # a package whose repository keeps its references in the other format git has (HEAD is no file to read there)
+    own_root(package)
+    if subprocess.run(["git", "refs", "migrate", "--ref-format=reftable"], cwd=package, capture_output=True, env=env).returncode == 0:
+        run("the reftable format", 0, None)
+    else:
+        print("  the reftable format: SKIPPED: this git cannot migrate to it")
+    # a build that fails: lake is not made to say that the manifest is out of date, and that it should be updated
+    proofs = proofs_file(project)
+    kept = proofs.read_bytes()
+    proofs.write_bytes(kept + b"\ntheorem broken : 1 = 2 := rfl\n")
+    code, out, err = r.run("verify", r.pipeline("dataform", project), env=env)
+    check(code == 3 and "Proofs.lean" in text(out + err) and "build failed" in text(out + err) and "out of date" not in text(out + err) and "lake update" not in text(out + err), f"a failed build shows no hint to update the packages (exit {code}: {text(out + err)[-800:]})")
+    proofs.write_bytes(kept)
+
+    # docs --results asks lake in the project itself: the overrides of the user name another revision there, and an
+    # address is written in another way than the manifest has it; nothing of a package is changed by the question
+    results = parent / "results"
+    code, _, err = r.run("verify", [*r.pipeline("dataform", project), "--save-result", results], env=env)
+    check(code == 0, f"the result is saved (exit {code}: {text(err)[:300]})")
+    requirements = project / "Shop" / "PipelineTest" / "Requirements.lean"
+    requirements.write_text(requirements.read_text(encoding="utf-8") + "\n-- a comment\n", encoding="utf-8", newline="\n")
+    lake("build")
+    lake("build", "Shop.PipelineTest.Proofs")
+
+    def shown(name, expected):
+        before, held = files(user, (AREA,)), set(os.listdir(tempfile.gettempdir()))
+        trace.unlink(missing_ok=True)
+        out = parent / f"catalog-{name.replace(' ', '-')}"
+        p = subprocess.run([str(r.dev), "catalog", "--generator", str(r.generator), "--verifier", str(r.verifier), "--requirements", str(project), "--out", str(out), "--results", str(results),
+                            "--framework", "dataform", *AXES, *map(str, r.artifacts("dataform"))], capture_output=True, env={**env, "GIT_TRACE": str(trace), **INSTEAD})
+        r.runs += 1
+        found = json.loads((out / "results.json").read_text(encoding="utf-8")) if p.returncode == 0 else [{}]
+        check(p.returncode == 0 and (found[0].get("correspondence") == "corresponds") is expected, f"docs --results, {name}: {found[0].get('correspondence')} (exit {p.returncode}: {text(p.stderr)[:300]})")
+        after = files(user, (AREA,))
+        changed = sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k) and not k.endswith(".trace.nobuild"))
+        check(not changed, f"docs --results, {name}: no file of the repository of the user or of a package was changed ({changed[:5]})")
+        started = [l.split("trace: ", 1)[1] for l in trace.read_text(encoding="utf-8", errors="replace").splitlines() if "trace: " in l and "resolved executable dir" not in l] if trace.exists() else []
+        check(all("git rev-parse --show-toplevel --absolute-git-dir HEAD" in l for l in started) and bool(started) is expected, f"docs --results, {name}: the only git started is the question where it works ({started[:3]})")
+        left = [f for f in set(os.listdir(tempfile.gettempdir())) - held if f.startswith("flowtract-packages-")]
+        check(not left, f"docs --results, {name}: no temporary file is left ({left})")
+        print(f"  docs --results, {name:<24} {found[0].get('correspondence')}")
+
+    INSTEAD = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.file:///other/.insteadOf", "GIT_CONFIG_VALUE_0": parent.resolve().as_posix() + "/"}
+    os.utime(package / "note.txt", (1, 1))
+    shown("sound", True)
+    overrides = project / ".lake" / "package-overrides.json"
+    entry = next(p for p in json.loads((project / "lake-manifest.json").read_text(encoding="utf-8"))["packages"] if p["name"] == "extra")
+    overrides.write_text(json.dumps({"version": "1.1.0", "packages": [{**entry, "rev": commits["extra"][1], "inputRev": commits["extra"][1]}, {**entry, "name": "unnamed"}]}), encoding="utf-8")
+    shown("overrides of the user", True)
+    run("overrides of the user", 0, None)
+    overrides.unlink()
+    remove_tree(second / ".git" / "refs")
+    os.replace(git_dir / "refs", parent / "refs")
+    shown("both damaged", False)
 
 
 def nested_packages(project):

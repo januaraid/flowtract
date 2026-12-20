@@ -26,7 +26,7 @@ inductive PartKind where
   | constraint
   /-- 何についての文かを示す名前。 -/
   | identification
-  /-- 対象のテーブルの列の型。 -/
+  /-- 対象のテーブルの列の一覧。 -/
   | columnTypes
   /-- 前提が読むテーブルの一覧。 -/
   | scope
@@ -55,7 +55,7 @@ def PartKind.key : PartKind → String
 
 /-- 題名: 技術的な定義として扱うのは、要件の文の対象テーブル名と出力の列の一覧（名前と型）だけである
 
-**Only the target name and the column types of a requirement statement are technical.**
+**Only the target name and the list of columns of a requirement statement are technical.**
 
 変数:
 * `f` — 構造体の項目の名前。例: `Flowtract.ReqDef.columns` -/
@@ -70,9 +70,9 @@ theorem technical_fields {f : String} (h : (partKind f).technical = true) :
 
 /-- 題名: 技術的な定義として扱う項目を変えても、要件の証明目標は変わらない
 
-**The entries called technical are no part of what is proved.** Whatever target name and column
-types a requirement statement has, its proof goals are those of its condition. (The target name
-and the column types are compared with the implementation by the verification itself.)
+**The entries called technical are no part of what is proved.** Whatever target name and
+columns a requirement statement has, its proof goals are those of its condition. (The target name
+and the columns are compared with the implementation by the verification itself.)
 
 変数:
 * `m` — 形式モデル。例: `mart.valid_orders` を作るモデル

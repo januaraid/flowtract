@@ -32,6 +32,7 @@ reading_phrase vsRequirementStatus (cs : List (List Verify.Status.Verdict)) : "�
 /-! ## What has to be confirmed of the real environment -/
 
 reading_noun mcEntry : "報告が挙げる前提" note "検証の報告が外部の前提として挙げる 1 件。種類、文、関わるテーブルを持つ。" := Verify.ModelConditions.Entry
+reading_noun mcTopic : "確認する事実の種類" note "実行環境について確認する事実の種類。知らない文は「その他」として、その文のまま持つ。" := Verify.ModelConditions.Topic
 reading_phrase mcEntryText (e : Verify.ModelConditions.Entry) : "{e}に書かれた文" := e.text
 reading_phrase mcEntryTables (e : Verify.ModelConditions.Entry) : "{e}の関わるテーブル" := e.tables
 reading_noun mcItem : "まとめた項目" note "同じ事実についての前提を 1 つにまとめたもの。" := Verify.ModelConditions.Item
