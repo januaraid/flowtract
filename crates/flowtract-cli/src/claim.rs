@@ -145,8 +145,9 @@ fn take(dir: &Path, typed: &Path, make: bool) -> Result<Option<(fs::File, Left)>
         Err(e) if e.kind() == ErrorKind::NotFound && !make => return Ok(None),
         opened => failed(opened, "output file", &typed.join(CLAIM))?,
     };
-    // a run that only looks holds the lock for a moment: one that is going to write waits that long
-    let mut tries = if make { 10 } else { 1 };
+    // the lock can be held for a moment without a run that writes: by a run that only looks, and on Unix by a process
+    // that was just made and still has the open files of its parent. So it is asked for a second.
+    let mut tries = 10;
     loop {
         match file.try_lock() {
             Ok(()) => break,
