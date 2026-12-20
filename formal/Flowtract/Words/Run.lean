@@ -35,6 +35,13 @@ reading_noun vrRenderFast : "JSON の文字への書き出し（実行される�
 reading_noun vrFeeds : "改行の変換（定義どおりのもの）" := @Verify.Saved.feeds
 reading_noun vrFeedsFast : "改行の変換（実行される高速なもの）" := @Verify.Saved.feedsFast
 
+/-! ## The rows of the printed report -/
+
+reading_phrase vrObligationJson (i : Verify.Input) (row : ObligationRow) : "{i}の JSON の報告に書かれる、命題の行{row}" := Verify.obligationJson i row
+reading_phrase vrNormalExecutionJson (i : Verify.Input) (row : ObligationRow) : "{i}の JSON の報告に、正常実行の行として書かれる{row}" := Verify.normalExecutionJson i row
+reading_phrase vrEntryJson (i : Verify.Input) (en : Verify.Entry) : "{i}の JSON の報告に書かれる、{en}" := Verify.entryJson i en
+reading_phrase vrTheoremFactJson (f : Verify.TheoremFact) : "JSON の報告に書かれる、{f}" := Verify.theoremFactJson f
+
 /-! ## A run -/
 
 reading_phrase vrInputConsts (i : Verify.Input) : "{i}で読み取った定数の一覧" := i.consts
