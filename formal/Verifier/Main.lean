@@ -214,7 +214,7 @@ goals module, the work package as `Translator.markedObject`, the instruction tex
 
     flowtract-verify --saved-results
 
-is not part of a verification. It reads one document `flowtract-saved-input/4` — the options
+is not part of a verification. It reads one document `flowtract-saved-input/6` — the options
 of `docs` as typed, the configuration of the project (with the root modules of the catalog, from
 which the purposes and goals are read when the specification and the proofs do not declare them), the files of the directory `docs
 --results` names, and the hand-over document of `read` if compiled artifacts are named, or
@@ -1118,6 +1118,7 @@ def main (args : List String) : IO UInt32 := do
       | .error e => fail e
       | .ok (.usage m) => answer "usage" "message" (.str m)
       | .ok (.refused m) => answer "refused" "message" (.str m)
+      | .ok .askLake => answer "askLake" "message" .null
       | .ok (.results t st) =>
         put (Json.mkObj [("schema", .str Verifier.stepSchema), ("kind", .str "results"),
           ("results", .str t), ("status", .str st)])

@@ -643,10 +643,12 @@ reading_phrase regeneratesValue (o : Cli.Operation) : "{o}が生成し直すフ�
 
 reading_phrase systemItemsWords (g : String) (s : Spec.System) : "{s}の要件から作る、索引{g}の要件の一覧"
   note "作成者の要件に続けて、Flowtract が加える正常実行の要件が並ぶ。" := Describe.Check.systemItems g s
-reading_phrase shownStatementWords (p : Spec.Proposition) : "{p}の内容として示す定数の名前"
-  note "作成者の命題なら要件の文、正常実行の命題なら証明目標の定義の名前。" := Describe.Check.shownStatement p
-reading_phrase propositionInfoWords (p : Spec.Proposition) : "{p}についてカタログが持つ情報"
-  note "識別子、種類、内容として示す定数の名前（作成者の命題なら要件の文、正常実行の命題なら証明目標の定義）、その命題だけに置く前提の名前。" := Describe.Check.propositionInfo p
+reading_phrase shownRequirementsWords (s : Spec.System) : "{s}のうちカタログに並べる要件（それぞれに、Flowtract が加えたかどうかの真偽値が付く）の一覧"
+  note "作成者の要件に続けて、Flowtract が加える正常実行の要件が並ぶ。どちらかは、識別子ではなく、どこから来た要件かで決まる。" := Describe.Check.shownRequirements s
+reading_phrase shownStatementWords (a : Bool) (p : Spec.Proposition) : "{p}の内容として示す定数の名前（Flowtract が加えたか：{a}）"
+  note "作成者の命題なら要件の文、Flowtract が加えた正常実行の命題なら証明目標の定義の名前。" := Describe.Check.shownStatement a p
+reading_phrase propositionInfoWords (a : Bool) (p : Spec.Proposition) : "{p}についてカタログが持つ情報（Flowtract が加えたか：{a}）"
+  note "識別子、種類、内容として示す定数の名前（作成者の命題なら要件の文、Flowtract が加えた正常実行の命題なら証明目標の定義）、その命題だけに置く前提の名前。" := Describe.Check.propositionInfo a p
 reading_phrase shownCommonWords (g : Catalog.GeneralItem) : "{g}に載る共通の前提の名前の一覧" := Describe.Check.shownCommonAssumptions g
 reading_phrase kindWordWords (k : ObligationKind) : "{k}をカタログに示す語" := Describe.Check.kindWord k
 reading_phrase indexRequirementStatements (i : Catalog.IndexItem) : "{i}が挙げる文の名前の一覧" := i.statements
@@ -659,7 +661,7 @@ reading_phrase notationRuleMean (r : Notation.Rule) : "{r}の意味の説明" :=
 reading_noun notationRules : "記号の規則の一覧" := Notation.rules
 reading_phrase notationEntries (u : List String) : "規則{u}の説明の項目の一覧（項目の無い規則があれば値なし）" := Notation.entries? u
 
-reading_noun propositionInfoFn : "要件体系の形式命題から、カタログが持つ情報を作る関数" := Describe.Check.propositionInfo
+reading_phrase propositionInfoFn (a : Bool) : "要件体系の形式命題から、カタログが持つ情報を作る関数（Flowtract が加えたか：{a}）" := Describe.Check.propositionInfo a
 reading_phrase propositionInfoId (p : Catalog.PropositionInfo) : "{p}の命題の識別子" := p.id
 reading_phrase propositionInfoKind (p : Catalog.PropositionInfo) : "{p}の命題の種類を示す語" := p.kind
 reading_phrase propositionInfoStatement (p : Catalog.PropositionInfo) : "{p}の文の定数の名前" := p.statement

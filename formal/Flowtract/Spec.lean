@@ -546,6 +546,79 @@ theorem System.withoutDisplay_identity (consts : List ConstInfo) (specDigest : D
     hp, hu]
   rfl
 
+/-! ## What is left without the conditions that are not formalized -/
+
+/-- **The formalized part of a requirement system**: every condition without a proposition is left
+out, and with them every requirement of which nothing is left. A requirement that uses the
+identifier reserved for normal execution stays in any case, because a verification refuses it.
+
+意味: 要件体系から、命題の無い条件を除いたもの。条件が 1 つも残らない要件も除く。ただし、正常実行のために
+予約された識別子を使っている要件は、検証が断るので、残す。
+
+例: 要件 `R-01` の条件 3 つのうち 1 つに命題が無ければ、`R-01` の条件は 2 つになる。 -/
+def System.formalized (s : System) : System :=
+  { s with requirements :=
+      (s.requirements.map fun r =>
+        { r with conditions := r.conditions.filter fun c => !c.propositions.isEmpty }).filter fun r =>
+          !r.conditions.isEmpty || r.id == normalExecutionId }
+
+private theorem flatMap_formalized (cs : List Condition) :
+    (cs.filter fun c => !c.propositions.isEmpty).flatMap (·.propositions) =
+      cs.flatMap (·.propositions) := by
+  induction cs with
+  | nil => rfl
+  | cons c cs ih =>
+    cases h : c.propositions with
+    | nil => simp [h, ih]
+    | cons p ps => simp [h, ih]
+
+theorem System.formalized_propositions (s : System) :
+    s.formalized.propositions = s.propositions := by
+  simp only [System.propositions, System.formalized]
+  induction s.requirements with
+  | nil => rfl
+  | cons r rs ih =>
+    have hr := flatMap_formalized r.conditions
+    simp only [List.map_cons, List.filter_cons, List.flatMap_cons]
+    split
+    · simp only [List.flatMap_cons, ih, hr]
+    · rename_i h
+      simp only [Bool.or_eq_true, not_or, Bool.not_eq_true, Bool.not_eq_false',
+        List.isEmpty_iff] at h
+      rw [ih, ← hr, h.1]; rfl
+
+theorem System.formalized_reserved (s : System) :
+    s.formalized.requirements.any (·.id == normalExecutionId) =
+      s.requirements.any (·.id == normalExecutionId) := by
+  simp only [System.formalized]
+  induction s.requirements with
+  | nil => rfl
+  | cons r rs ih =>
+    simp only [List.map_cons, List.filter_cons, List.any_cons]
+    split
+    · simp only [List.any_cons, ih]
+    · rename_i h
+      simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at h
+      rw [ih, h.2, Bool.false_or]
+
+theorem System.formalized_withoutDisplay (s : System) :
+    s.formalized.withoutDisplay = s.withoutDisplay.formalized := by
+  simp only [System.formalized, System.withoutDisplay, System.mk.injEq, true_and, and_true]
+  induction s.requirements with
+  | nil => rfl
+  | cons r rs ih =>
+    have hc : ((r.conditions.filter fun c => !c.propositions.isEmpty).map Condition.withoutDisplay) =
+        (r.conditions.map Condition.withoutDisplay).filter fun c => !c.propositions.isEmpty := by
+      simp [List.filter_map, Function.comp_def, Condition.withoutDisplay]
+    have he : ((r.conditions.map Condition.withoutDisplay).filter fun c =>
+        !c.propositions.isEmpty).isEmpty =
+          (r.conditions.filter fun c => !c.propositions.isEmpty).isEmpty := by
+      rw [← hc, List.isEmpty_map]
+    simp only [List.map_cons, List.filter_cons, Requirement.withoutDisplay, he]
+    split
+    · simp only [List.map_cons, ih, Requirement.withoutDisplay, hc]
+    · exact ih
+
 /-! ## Structural problems of the concrete form -/
 
 /-- 意味: 要件体系や証拠の書き方の、構造上の問題。識別子が空、要件の識別子の重複、命題の識別子と

@@ -26,9 +26,11 @@ and runs no analyzer; nothing it answers is a verification.
 `verify` copies them by, each with the SHA-256 of its bytes), and the project as the user had it
 compiled (`.lake/build`), from which the specification, the schemas, the proofs and the semantics
 are computed. What is computed from the compiled project is used only if that is known to be the
-compilation of the present Lean sources: they are the recorded ones byte for byte, or `lake`
-confirmed that the modules are up to date (`compiled`, asked by the shell; `Saved.Object.gate`). The
-files that are no Lean sources are compared by their bytes. What is compared by nothing is stated in
+compilation of the present files (`Saved.compiledIsPresent`, `Saved.Object.gate`): they are the
+recorded ones byte for byte, or no source can read a file while it is compiled and `lake` confirmed
+that the modules are up to date. The question to `lake` is asked by the shell, and only when the
+first answer of this step says that it matters (`Answer.askLake`, `Saved.asksLake`). The files that
+are no Lean sources are compared by their bytes. What can still be missed is stated in
 `Flowtract.Verify.Saved` ("The limit").
 
 Trust boundary: loading compiled modules, reading the declarations, the serialization
@@ -196,30 +198,52 @@ structure Doc where
   /-- The source files of the project as the shell found them when `docs` ran, or why they
   could not be read. -/
   sources : Except String (List Saved.SourceFile)
+  /-- The texts of the Lean sources among them; a text whose SHA-256 is not the one listed is left
+  out, and so is a file that is not UTF-8. -/
+  texts : List (Saved.SourceFile × String)
   /-- Whether `lake` found the compiled modules of the project up to date with its sources, or why
-  that is not known. -/
-  compiled : Except String Unit
+  that is not known; none: it was not asked. -/
+  compiled : Option (Except String Unit)
+
+def filesIn {α : Type} (read : Json → Except String α) (j : Json) : Except String (List α) := do
+  match j with
+  | .arr xs => xs.toList.mapM read
+  | _ => throw "input document: the source files are not a list"
+
+def sourceFileIn (f : Json) : Except String Saved.SourceFile := do
+  pure { place := ← Reader.strField f "place", path := ← Reader.strField f "path"
+         sha256 := ← Reader.strField f "sha256" }
 
 /-- A list of source files as the shell hands it over: objects with `place`, `path` and
 `sha256`. -/
-def sourceFilesIn (j : Json) : Except String (List Saved.SourceFile) := do
-  (← match j with
-    | .arr xs => pure xs.toList
-    | _ => throw "input document: the source files are not a list").mapM fun f => do
-    Reader.onlyKeys "a source file" ["place", "path", "sha256"] f
-    pure { place := ← Reader.strField f "place", path := ← Reader.strField f "path"
-           sha256 := ← Reader.strField f "sha256" }
+def sourceFilesIn : Json → Except String (List Saved.SourceFile) := filesIn fun f => do
+  Reader.onlyKeys "a source file" ["place", "path", "sha256"] f
+  sourceFileIn f
+
+/-- The same with the member `text`: the content of a Lean source, otherwise null. -/
+def sourceTextsIn : Json → Except String (List (Saved.SourceFile × Option String)) := filesIn fun f => do
+  Reader.onlyKeys "a source file" ["place", "path", "sha256", "text"] f
+  let file ← sourceFileIn f
+  match ← Reader.field f "text" with
+  | .null => pure (file, none)
+  | .str t => pure (file, if sha t == file.sha256 then some t else none)
+  | _ => throw "input document: the text of a source file is neither null nor a string"
 
 def docIn (j : Json) : Except String Doc := do
   Reader.onlyKeys "the document" ["schema", "options", "project", "files", "read"] j
   let schema ← Reader.strField j "schema"
-  if schema != "flowtract-saved-input/5" then throw ("input document: unknown schema " ++ schema)
+  if schema != "flowtract-saved-input/6" then throw ("input document: unknown schema " ++ schema)
   let p ← Reader.field j "project"
   Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "schemas", "goals", "roots", "sources", "compiled"] p
   let strings (k : String) : Except String (List String) := do
     (← Reader.arrField p k).mapM fun
       | .str s => pure s
       | _ => throw ("input document: key " ++ k ++ " is not an array of strings")
+  let (sources, texts) ← match ← Reader.field p "sources" with
+    | .str why => pure (Except.error why, [])
+    | v => do
+      let fs ← sourceTextsIn v
+      pure (Except.ok (fs.map (·.1)), fs.filterMap fun (f, t) => t.map (f, ·))
   pure { options := ← (← Reader.arrField j "options").mapM Reader.optionIn
          systems := ← Reader.strField p "systems", evidence := ← Reader.strField p "evidence"
          specification := ← strings "specification", proofs := ← strings "proofs"
@@ -238,13 +262,12 @@ def docIn (j : Json) : Except String Doc := do
          read := ← match ← Reader.field j "read" with
            | .null => pure none
            | r => do pure (some (← Reader.readInput r))
-         sources := ← match ← Reader.field p "sources" with
-           | .str why => pure (.error why)
-           | v => do pure (.ok (← sourceFilesIn v))
+         sources, texts
          compiled := ← match ← Reader.field p "compiled" with
-           | .null => pure (.ok ())
-           | .str why => pure (.error why)
-           | _ => throw "input document: key compiled is neither null nor a string" }
+           | .null => pure none
+           | .bool true => pure (some (.ok ()))
+           | .str why => pure (some (.error why))
+           | _ => throw "input document: key compiled is neither null, true nor a string" }
 
 /-- The compiled project, with the modules of the proofs if they can be loaded. `proofs`:
 why they could not. -/
@@ -304,7 +327,8 @@ def current (doc : Doc) (x : Present) (proofs : Except String String) (target : 
     { configuration, files := doc.sources, specification := read.map fun r => (r.2.consts, r.1)
       schemas := x.schemas, implementation, proofs, projectSemantics := semantics
       toolSemantics := .ok Digest.toolSemantics, analyzer := .ok Saved.analyzerIdentity }
-  return object.gate (Saved.compiledIsPresent was doc.sources doc.compiled)
+  return object.gate (Saved.compiledIsPresent was doc.sources doc.texts
+    (doc.compiled.getD (.error "lake was not asked whether the compiled modules are up to date")))
 
 /-- **The purposes and goals the states are counted over**: the constant `[catalog] goals`, read
 as the catalog reads it (`Generator.readGoals`), from the modules of the specification and of the
@@ -328,12 +352,16 @@ inductive Answer where
   | usage (message : String)
   /-- A saved result, or the project, cannot be used. -/
   | refused (message : String)
+  /-- Whether the compiled modules are up to date matters (`Saved.asksLake`): the shell asks `lake`
+  and calls again with its answer. -/
+  | askLake
   /-- The saved results as the catalog carries them, as JSON text, and the states of proof
   they give (`Flowtract.Verify.Status`), as JSON text. -/
   | results (text : String) (status : String)
 
 /-- **The saved results named with `docs --results`**: the command line is judged
-(`Cli.parse`), every file is read (`Saved.read`; one refusal ends the run), the present
+(`Cli.parse`), every file is read (`Saved.read`; one refusal ends the run, except of a file of
+another version of the format, which is listed as unusable: `Status.Unusable`), the present
 identifications are computed, and every result is given with its comparison
 (`Saved.shownJson`). Two files about one target are refused: which of them is meant is not
 guessed. -/
@@ -348,16 +376,23 @@ def savedStep (j : Json) (semanticsModules : List String) : IO (Except String An
       | e => Reader.usageMessage e))
   | .ok _ => pure ()
   let mut documents : List (String × Saved.Document) := []
+  let mut unusable : List Status.Unusable := []
   for (name, content) in doc.files do
-    let d := (Translator.parseStrict "it" content.toUTF8).bind fun v =>
-      Saved.read hash content (Translator.plain v)
-    match d with
+    let v := (Translator.parseStrict "it" content.toUTF8).map Translator.plain
+    if let .ok v := v then
+      if Saved.otherVersion v then
+        if let .error why := Saved.read hash content v then
+          unusable := unusable ++ [⟨name, v.getStr? "target", why⟩]
+          continue
+    match v.bind (Saved.read hash content) with
     | .error e => return .ok (.refused ("the saved verification result " ++ name ++ " cannot be used: " ++ e))
     | .ok d =>
       if let some other := documents.find? (·.2.target == d.target) then
         return .ok (.refused ("the saved verification results " ++ other.1 ++ " and " ++ name ++
           " are about the same target " ++ d.target ++ "; which one is meant is not guessed"))
       documents := documents ++ [(name, d)]
+  if doc.compiled.isNone && documents.any fun d => Saved.asksLake d.2.sources doc.sources doc.texts then
+    return .ok .askLake
   let x ← match ← present doc semanticsModules with
     | .ok x => pure x
     | .error e => return .ok (.refused e)
@@ -377,14 +412,14 @@ def savedStep (j : Json) (semanticsModules : List String) : IO (Except String An
     -- present ones, which are computed from the constants read as `verify` reads them
     -- with the states, the class the saved run gave each premise of a proposition (by name and
     -- identification, in the order of the present premises)
-    let mut moved : List Status.Moved := []
+    let mut changes : List Status.Change := []
     let (st, uses) ← match x.systems.filter (·.target == d.target) with
       | [s] => do
         match ← (try pure (Except.ok (← Facts.read x.loaded doc.systems.toName s []))
                  catch e => pure (Except.error (firstLine e))) with
         | .ok r =>
           let rec' := Status.recordedIn d.content
-          moved := Status.movedIn rec' s
+          changes := Status.changesIn rec' s
           pure (Status.statesOf (Status.runKindIn d.content) rec' (Spec.refOf r.consts) s,
             Status.premisesUseJson rec' (Spec.refOf r.consts) s)
         | .error e => pure (.incomplete ("the identifications of the present propositions could not be computed (" ++ e ++ "): no state of proof is shown"), fun _ => .arr [])
@@ -392,11 +427,18 @@ def savedStep (j : Json) (semanticsModules : List String) : IO (Except String An
     let t : Status.TargetStates :=
       { target := d.target, correspondence := Saved.correspondence d.identities c, states := st }
     computed := computed ++ [t]
-    targets := targets ++ [Status.targetJson name t d.identities c uses moved d.content]
+    targets := targets ++ [Status.targetJson name t d.identities c uses changes d.content]
+  -- a target only an unusable file names: not confirmed, with the reason
+  for u in unusable do
+    if let some t := u.target then
+      if !computed.any (·.target == t) then
+        let st := u.states t
+        computed := computed ++ [st]
+        targets := targets ++ [Status.targetJson u.file st (fun _ => none) (fun _ => none)]
   let goals ← goalsOf doc x
   let (goalCounts, goalsUnread) := Status.goalsSection doc.goals goals x.systems computed
   let status := Adapter.Json.obj [("note", .str Status.note), ("targets", .arr targets),
-    ("goals", goalCounts), ("goalsUnread", goalsUnread)]
+    ("goals", goalCounts), ("goalsUnread", goalsUnread), ("unusable", .arr (unusable.map (·.toJson)))]
   return .ok (.results (Translate.renderJson (.arr shown)) (Translate.renderJson status))
 
 end Verifier.SavedResults

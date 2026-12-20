@@ -304,15 +304,20 @@ fn files_found(place: &str, entries: &[Entry]) -> Vec<SourceFile> {
 /// written. For `docs --results`, which compares them with the list a saved result recorded. `Err`: why they
 /// cannot be listed (then the comparison of the sources cannot be made). That this listing and the one of
 /// `fill` follow the same rule is this code, not a theorem; a difference between the two can only make the
-/// lists differ, never agree for different contents.
-pub(crate) fn present_files(project: &Path) -> Result<Vec<SourceFile>, String> {
+/// lists differ, never agree for different contents. With every Lean source comes its text, read once more
+/// (none: it is not UTF-8 or could not be read); the verifier uses a text only if it has the SHA-256 listed.
+pub(crate) fn present_files(project: &Path) -> Result<Vec<(SourceFile, Option<String>)>, String> {
     let unread = |place: &str, u: Unread| match u {
         Unread::Changing(rel, what) => format!("{} of {}: {}", if rel.is_empty() { "." } else { &rel }, place, what),
         Unread::Not(rel, why, _) => format!("{} of {}: {}", if rel.is_empty() { "." } else { &rel }, place, why),
     };
     let mut entries = Vec::new();
     pass(project, "", Reading::First(None), &mut entries).map_err(|u| unread("the project", u))?;
-    let mut files = files_found(PROJECT_PLACE, &entries);
+    let with_texts = |dir: &Path, found: Vec<SourceFile>| -> Vec<(SourceFile, Option<String>)> {
+        let text = |f: &SourceFile| f.path.ends_with(".lean").then(|| fs::read_to_string(dir.join(&f.path)).ok()).flatten();
+        found.into_iter().map(|f| (f.clone(), text(&f))).collect()
+    };
+    let mut files = with_texts(project, files_found(PROJECT_PLACE, &entries));
     let manifest = fs::read_to_string(project.join("lake-manifest.json")).map_err(|e| format!("lake-manifest.json of the project cannot be read ({})", e))?;
     let manifest = value::parse(&manifest).map_err(|e| format!("lake-manifest.json of the project cannot be read ({})", e))?;
     for package in manifest.get("packages").map(Value::arr).unwrap_or(&[]) {
@@ -334,7 +339,7 @@ pub(crate) fn present_files(project: &Path) -> Result<Vec<SourceFile>, String> {
         let label = package_label(&name);
         let mut entries = Vec::new();
         pass(&original, "", Reading::First(None), &mut entries).map_err(|u| unread(&label, u))?;
-        files.extend(files_found(&label, &entries));
+        files.extend(with_texts(&original, files_found(&label, &entries)));
     }
     files.sort();
     Ok(files)

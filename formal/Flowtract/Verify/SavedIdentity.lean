@@ -8,21 +8,32 @@ A saved verification result is compared with the present object by identificatio
 (`Flowtract.Verify.Saved`). The identification of the **specification** is defined here. It
 covers exactly what a verification reads of the requirement system of the target:
 
-* the certified tree of the system (`Spec.systemTree`): the target, the requirements by
-  identifier and in order, their conditions in order, the propositions of each condition with
-  identifier, kind, statement and assumptions, and the common assumptions;
+* the certified tree (`Spec.systemTree`) of the **formalized part** of the system
+  (`System.formalized`): the target, the requirements by identifier and in order, their conditions
+  that have a proposition in order, the propositions of each with identifier, kind, statement and
+  assumptions, and the common assumptions;
 * for every statement and assumption it names, the name and the content identity of the
   constant (`Spec.refOf`; the digest of the closure of its declaration, so a changed definition
-  it depends on changes it).
+  it depends on changes it);
+* the requirement identifiers that are used more than once, which a result could not be told
+  apart by.
 
 It leaves out what no verification depends on (`Verify.outcome_display_irrelevant`): the titles,
 the purposes, the words of the conditions, the descriptions and the scenes of use. A change of
 those needs a review by a person and no new verification; it is shown in the requirement
-difference (`Catalog.itemChanges`, `Catalog.change` of the targets).
+difference (`Catalog.itemChanges`, `Catalog.change` of the targets). It leaves out, too, the
+conditions without a proposition: a verification states nothing about them and reports them apart
+(`Flowtract.report_ignores_unformalized`), so writing one down, rewording or removing it changes
+nothing that was proved. What a requirement shows as its state is computed over its present
+conditions, so such a condition is shown as not formalized at once.
 
-`specificationIdentity_same` states that equal identifications mean the same system up to its
-display data with the same named constants, unless the hash function collides on the two byte
-strings; `specificationIdentity_display`, that display data do not change the identification. A
+A condition is thereby identified by the propositions it has, not by its position among all the
+conditions: a condition without a proposition inserted before it is no difference.
+
+`specificationIdentity_same` states that equal identifications mean the same formalized part up to
+its display data with the same named constants, unless the hash function collides on the two byte
+strings; `specificationIdentity_display`, that display data do not change the identification;
+`specificationIdentity_unformalized`, that conditions without a proposition do not. A
 proposition moved to another condition is a different system (`specificationTree_arrangement`).
 The bytes are the injective encoding of a tree (`Tree.bytes_inj`).
 -/
@@ -124,10 +135,12 @@ theorem refTree_inj (a b : String × Digest) : refTree a = refTree b ↔ a = b :
 def System.refs (consts : List ConstInfo) (s : System) : List (String × Digest) :=
   (s.statements ++ s.assumptions).map (refOf consts)
 
-/-- 意味: 要件体系のうち、証明に影響しうるもののすべての木。カーネルが確かめる木（`systemTree`）と、名前で
-挙げた文と前提の、名前と内容の識別値。題名、目的、条件の文、説明、利用シーンは入らない。 -/
+/-- 意味: 要件体系のうち、証明に影響しうるもののすべての木。命題のある条件だけを残した要件体系
+（`System.formalized`）の、カーネルが確かめる木（`systemTree`）と、名前で挙げた文と前提の、名前と内容の
+識別値と、2 度以上使われている要件の識別子。題名、目的、条件の文、説明、利用シーン、命題の無い条件は入らない。 -/
 def specificationTree (consts : List ConstInfo) (s : System) : Tree :=
-  .node [systemTree s, Tree.ofList refTree (s.refs consts)]
+  .node [systemTree s.formalized, Tree.ofList refTree (s.refs consts),
+    Tree.ofList .str (duplicates (s.requirements.map (·.id)))]
 
 /-- **The identification of a specification**: the hash of `specificationTree`. `none`: the
 content identity of a named constant is missing, so there is nothing to compare.
@@ -141,18 +154,20 @@ def specificationIdentity (sha : ByteArray → String) (consts : List ConstInfo)
 
 theorem specificationTree_eq_iff (ca cb : List ConstInfo) (a b : System) :
     specificationTree ca a = specificationTree cb b ↔
-      a.withoutDisplay = b.withoutDisplay ∧ a.refs ca = b.refs cb := by
-  simp [specificationTree, systemTree_eq_iff, Tree.ofList_inj refTree_inj]
+      a.formalized.withoutDisplay = b.formalized.withoutDisplay ∧ a.refs ca = b.refs cb ∧
+        duplicates (a.requirements.map (·.id)) = duplicates (b.requirements.map (·.id)) := by
+  simp [specificationTree, systemTree_eq_iff, Tree.ofList_inj refTree_inj,
+    Tree.ofList_inj (f := Tree.str) (fun a b => by simp)]
 
-/-- 題名: 仕様の識別が同じ 2 つの要件体系は、要約関数が衝突しない限り、表示用の情報を除いて同じ要件体系で、挙げている文と前提の内容も同じである
+/-- 題名: 仕様の識別が同じ 2 つの要件体系は、要約関数が衝突しない限り、命題のある条件について、表示用の情報を除いて同じ要件体系で、挙げている文と前提の内容も同じである
 
 **Equal identifications of two specifications mean the same requirement system up to its display
-data, with the same statements and assumptions** (names and content identities), unless the hash
+data and its conditions without a proposition, with the same statements and assumptions** (names and content identities), unless the hash
 collides on the two byte strings. So a proof is never taken for another proposition, other
 assumptions or another arrangement of conditions because the identification ignores titles and
 texts.
 
-**識別が同じ 2 つの仕様は、題名・目的・条件の文・説明を除けば同じ要件体系で、名前で挙げている文と前提の名前と
+**識別が同じ 2 つの仕様は、題名・目的・条件の文・説明と、命題の無い条件を除けば同じ要件体系で、名前で挙げている文と前提の名前と
 内容の識別値も同じである。** 仮定は、要約関数がその 2 つのバイト列で衝突しないことだけである。
 
 変数:
@@ -167,14 +182,43 @@ theorem specificationIdentity_same (sha : ByteArray → String) (ca cb : List Co
     (hcoll : sha (specificationTree ca a).bytes = sha (specificationTree cb b).bytes →
       (specificationTree ca a).bytes = (specificationTree cb b).bytes)
     (ha : specificationIdentity sha ca a = some v) (hb : specificationIdentity sha cb b = some v) :
-    a.withoutDisplay = b.withoutDisplay ∧ a.refs ca = b.refs cb := by
+    a.formalized.withoutDisplay = b.formalized.withoutDisplay ∧ a.refs ca = b.refs cb := by
   unfold specificationIdentity at ha hb
   split at ha
   · cases ha
   split at hb
   · cases hb
   simp only [Option.some.injEq] at ha hb
-  exact (specificationTree_eq_iff ca cb a b).1 (Tree.identity_inj hcoll (ha.trans hb.symm))
+  have h := (specificationTree_eq_iff ca cb a b).1 (Tree.identity_inj hcoll (ha.trans hb.symm))
+  exact ⟨h.1, h.2.1⟩
+
+/-- 題名: 命題の無い条件を書き加えても、書き換えても、除いても、仕様の識別は変わらない
+
+**Conditions without a proposition do not change the identification of a specification**: two
+systems with the same formalized part up to display data, and the same requirement identifiers
+used more than once (as a rule none), have the same one.
+
+**命題のある条件について同じで、表示用の情報と、命題の無い条件だけが違う 2 つの要件体系は、同じ識別を持つ。**
+命題の無い条件は、検証では何も証明されないので、その追加や変更だけでは、再検証は要求されない。
+
+変数:
+* `sha` — バイト列を要約値にする関数。例: SHA-256
+* `consts` — 読み取った定数の一覧
+* `a` — 要件体系。例: 検証したときの要件体系
+* `b` — 命題のある条件が同じ要件体系。例: まだ形式化していない条件を書き加えたもの -/
+theorem specificationIdentity_unformalized (sha : ByteArray → String) (consts : List ConstInfo)
+    (a b : System) (h : a.formalized.withoutDisplay = b.formalized.withoutDisplay)
+    (hd : duplicates (a.requirements.map (·.id)) = duplicates (b.requirements.map (·.id))) :
+    specificationIdentity sha consts a = specificationIdentity sha consts b := by
+  have hp : a.propositions = b.propositions := by
+    rw [← a.formalized_propositions, ← b.formalized_propositions,
+      ← a.formalized.withoutDisplay_propositions, ← b.formalized.withoutDisplay_propositions, h]
+  have hc : a.commonAssumptions = b.commonAssumptions := by
+    simpa [System.withoutDisplay, System.formalized] using congrArg System.commonAssumptions h
+  have hr : a.refs consts = b.refs consts := by
+    simp only [System.refs, System.statements, System.assumptions, hp, hc]
+  have ht := (specificationTree_eq_iff consts consts a b).2 ⟨h, hr, hd⟩
+  simp only [specificationIdentity, hr, ht]
 
 /-- 題名: 題名・目的・条件の文・説明だけを変えても、仕様の識別は変わらない
 
@@ -192,23 +236,21 @@ only in titles, purposes, words of conditions and descriptions have the same one
 theorem specificationIdentity_display (sha : ByteArray → String) (consts : List ConstInfo)
     (a b : System) (h : a.withoutDisplay = b.withoutDisplay) :
     specificationIdentity sha consts a = specificationIdentity sha consts b := by
-  have hp : a.propositions = b.propositions := by
-    rw [← a.withoutDisplay_propositions, ← b.withoutDisplay_propositions, h]
-  have hc : a.commonAssumptions = b.commonAssumptions := by
-    simpa [System.withoutDisplay] using congrArg System.commonAssumptions h
-  have hr : a.refs consts = b.refs consts := by
-    simp only [System.refs, System.statements, System.assumptions, hp, hc]
-  have ht := (specificationTree_eq_iff consts consts a b).2 ⟨h, hr⟩
-  simp only [specificationIdentity, hr, ht]
+  refine specificationIdentity_unformalized sha consts a b
+    (by rw [a.formalized_withoutDisplay, b.formalized_withoutDisplay, h]) ?_
+  have hi : ∀ x : System, x.withoutDisplay.requirements.map (·.id) = x.requirements.map (·.id) := by
+    intro x; simp [System.withoutDisplay, Requirement.withoutDisplay, Function.comp_def]
+  rw [← hi a, ← hi b, h]
 
 /-- 題名: 識別の対象が同じ 2 つの仕様では、要件の識別子の並びも、どの命題がどの条件に属するかも同じである
 
 **A proposition that moved to another condition is seen**: specifications with the same tree have
-the same requirements in order, each with the same propositions at every position of its
-conditions.
+the same requirements with a formalized condition in order, each with the same propositions in
+every one of its formalized conditions, in order.
 
-**仕様の木が同じなら、要件の識別子の並びが同じで、各要件の、位置ごとの条件が持つ命題も同じである。**
-命題を別の条件に移した要件体系は、違う仕様として識別される（条件の文の書き換えは、違いにならない）。
+**仕様の木が同じなら、命題のある要件の識別子の並びが同じで、各要件の、命題のある条件が順に持つ命題も同じである。**
+命題を別の条件に移した要件体系は、違う仕様として識別される（条件の文の書き換えや、命題の無い条件の追加は、
+違いにならない）。
 
 変数:
 * `ca` — 一方の環境から読み取った定数
@@ -217,8 +259,8 @@ conditions.
 * `b` — もう一方の要件体系 -/
 theorem specificationTree_arrangement (ca cb : List ConstInfo) (a b : System)
     (h : specificationTree ca a = specificationTree cb b) :
-    a.requirements.map (fun r => (r.id, r.conditions.map (·.propositions))) =
-      b.requirements.map (fun r => (r.id, r.conditions.map (·.propositions))) := by
+    a.formalized.requirements.map (fun r => (r.id, r.conditions.map (·.propositions))) =
+      b.formalized.requirements.map (fun r => (r.id, r.conditions.map (·.propositions))) := by
   have hr := congrArg System.requirements ((specificationTree_eq_iff ca cb a b).1 h).1
   have := congrArg (List.map fun r : Requirement => (r.id, r.conditions.map (·.propositions))) hr
   simpa [System.withoutDisplay, Requirement.withoutDisplay, Condition.withoutDisplay,

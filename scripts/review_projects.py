@@ -200,7 +200,7 @@ def samples(catalogs, out):
         cat["project"]["displaySample"] = True
         for t in cat["status"]["targets"]:
             # as Lean gives a run that did not end normally: no states of proof, the kind of end and its text
-            t.update({"headline": "abnormal", "headlineJa": ARTIFICIAL + ("証拠が互いに矛盾しています" if run == "conflictingEvidence" else "検証は処理の失敗で終わりました"), "breakdown": None, "moved": [],
+            t.update({"headline": "abnormal", "headlineJa": ARTIFICIAL + ("証拠が互いに矛盾しています" if run == "conflictingEvidence" else "検証は処理の失敗で終わりました"), "breakdown": None, "changes": [],
                       "run": run, "runText": ARTIFICIAL, "runTextJa": ARTIFICIAL + "終わり方の種類だけを、画面の確認のために書き換えた。",
                       "normalExecution": None, "requirements": [], "recorded": None, "incomplete": None})
         # the saved result as the page shows it: the same change of the end (the part's digest and size are written again)

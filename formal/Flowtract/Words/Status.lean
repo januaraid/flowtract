@@ -66,18 +66,17 @@ reading_noun vsRecorded : "命題の記録"
   note "保存した結果に記録された、命題 1 つの識別子、種類、属する要件と条件、文の名前と識別値（正常実行の命題には無い）、前提（先頭にスキーマの前提が並ぶことがある）、結果。" := Recorded
 reading_phrase vsRecordedResult (x : Recorded) : "{x}の記録した結果" := x.result
 reading_noun vsPresentProp : "現在の命題の識別"
-  note "コンパイル済みのプロジェクトから検証と同じ方法で求めた、命題 1 つの識別子、種類、属する要件と条件、文の名前と識別値（正常実行の命題には無い）、前提。" := PresentProp
-reading_phrase vsPresentPropOf (ref : Lean.Name → String × String) (s : Spec.System) (r : Spec.Requirement) (k : Nat) (p : Spec.Proposition) :
-    "{s}の{r}の、位置{k}（先頭が位置 0）の条件の命題としての{p}の、{ref}で求めた現在の識別" := PresentProp.of ref s r k p
-reading_phrase vsPresentPropCondition (p : PresentProp) : "現在の識別{p}が示す条件の名前" := p.condition
+  note "コンパイル済みのプロジェクトから検証と同じ方法で求めた、命題 1 つの識別子、種類、属する要件、同じ条件に属する命題の一覧、文の名前と識別値（正常実行の命題には無い）、前提。" := PresentProp
+reading_phrase vsPresentPropOf (ref : Lean.Name → String × String) (s : Spec.System) (r : Spec.Requirement) (c : Spec.Condition) (p : Spec.Proposition) :
+    "{s}の{r}の{c}の命題としての{p}の、{ref}で求めた現在の識別" := PresentProp.of ref s r c p
 reading_phrase vsRecordedMatches (x : Recorded) (p : PresentProp) : "{x}が{p}についての記録である"
-  note "識別子、種類、要件、属する条件（要件の識別子と位置で決まる名前）が同じで、文の名前と識別値が同じ（識別値が求められなければ一致しない）で、前提が同じ（記録の並びが、実行がすべての命題に置くスキーマの前提に続いて、現在の前提と順序どおり同じで、現在の前提の識別値がすべて求められていること）。" := x.matches p = true
+  note "識別子、種類、要件、属する条件（同じ条件に属する命題の一覧）が同じで、文の名前と識別値が同じ（識別値が求められなければ一致しない）で、前提が同じ（記録の並びが、実行がすべての命題に置くスキーマの前提に続いて、現在の前提と順序どおり同じで、現在の前提の識別値がすべて求められていること）。" := x.matches p = true
 reading_phrase vsVerdictFor (recs : List Recorded) (p : PresentProp) : "記録の一覧{recs}にある、{p}についての記録の結果（無ければ値なし）" := verdictFor recs p
 reading_noun vsRecordedSystem : "要件体系の記録"
   note "保存した結果に記録された、命題とその結果（作成者の命題に続けて正常実行の命題）、命題の無い条件。" := RecordedSystem
 reading_phrase vsRecordedSystemProps (x : RecordedSystem) : "{x}の命題の記録の一覧" := x.propositions
 reading_phrase vsStructureMatches (x : RecordedSystem) (r : Spec.Requirement) : "{r}の形が{x}の記録と同じである"
-  note "命題（識別子、種類、属する条件）の並びと、命題の無い条件の名前の並びが、記録と同じ。" := structureMatches x r = true
+  note "命題（識別子、種類）の並びと、命題ごとの、同じ条件に属する命題の一覧が、記録と同じ。命題の無い条件は比べない。" := structureMatches x r = true
 
 /-! ## States of requirements and of a requirement system -/
 
@@ -99,13 +98,24 @@ reading_phrase vsStatesOf (k : RunKind) (x : RecordedSystem) (ref : Lean.Name �
     "{k}で終わった実行の記録{x}から、識別の求め方{ref}で求めた、{s}の証明状況（求められなければその理由）"
   note "通常の終わり方で、現在のすべての要件（作成者の要件と、Flowtract が加える正常実行の要件）の形が記録と同じで、すべての命題にその命題についての記録があるときだけ、要件ごとの状況を求める。" := statesOf k x ref s
 
-reading_phrase vsMovedMk (i k a b : String) : "識別子：{i}、種類：{k}、記録された条件：{a}、現在の条件：{b}からなる移動" := Moved.mk i k a b
-reading_noun vsMoved : "別の条件に移った命題" note "保存した結果では別の条件に属していた命題。識別子、種類、記録された条件の名前、現在の条件の名前。" := Moved
-reading_phrase vsMovedIn (rec : RecordedSystem) (s : Spec.System) : "{rec}と{s}を比べて見つけた、別の条件に移った命題の一覧"
-  note "同じ識別子と種類の命題を、記録が別の条件の名前で持つもの。" := movedIn rec s
-reading_phrase vsRecordedId (x : Recorded) : "記録{x}が指す命題の識別子" := x.id
-reading_phrase vsRecordedKind (x : Recorded) : "記録{x}が指す命題の種類の名前" := x.kind
+reading_noun vsChangeMoved : "別の条件に移ったという違い" note "要件が違うか、条件の位置も文も違う。" := ChangeKind.moved
+reading_phrase vsChangeOf (x : Recorded) (t : Verify.PropositionText) : "記録{x}と現在の所属{t}の、条件についての違い（無ければ値なし）"
+  note "別の条件に移った、条件の位置が変わった、条件の文が変わった、のどれか。" := changeOf x t
+reading_phrase vsRecordedRequirementOf (x : Recorded) : "記録{x}が示す要件の識別子" := x.requirement
 reading_phrase vsRecordedCondition (x : Recorded) : "記録{x}が示す条件の名前" := x.condition
+reading_phrase vsRecordedWords (x : Recorded) : "記録{x}が示す条件の文（無ければ値なし）" := x.words
+reading_phrase vsTextCondition (t : Verify.PropositionText) : "所属の記述{t}が示す条件の文" := t.condition
+reading_noun vsNotReadText : "読めない文の代わりに置く決まった文" note "文字列として書かれていないため、検証器が読まなかった文。" := Spec.notReadText
+reading_phrase vsRecordsOf (x : RecordedSystem) (id : String) : "{x}のうち要件{id}についての記録（命題の記録の一覧と、命題の無い条件の記録の一覧の組）" := recordsOf x id
+reading_noun vsRecordedRequirement : "要件の過去の記録" note "保存した結果が要件 1 つについて記録した、状況、条件の状況ごとの数、条件ごとの文と状況と命題の結果。" := RecordedRequirement
+reading_phrase vsRecordedRequirementFn (x : RecordedSystem) (id : String) : "{x}から作った、要件{id}の過去の記録（作れなければ値なし）"
+  note "その要件の記録だけから作る。条件の名前が位置 1 から順にそろっていなければ値なし。" := recordedRequirement x id
+reading_phrase vsRecordedRequirementState (x : RecordedRequirement) : "{x}の状況" := x.state
+reading_phrase vsRecordedRequirementConditions (x : RecordedRequirement) : "{x}の条件ごとの記録" := x.conditions
+reading_noun vsRecordedCondition' : "条件の過去の記録" note "保存したときの条件の名前と文、状況、命題ごとの記録。" := RecordedCondition
+reading_phrase vsRecordedConditionProps (c : RecordedCondition) : "{c}の命題ごとの記録" := c.propositions
+reading_noun vsUnusable : "使えない保存ファイル" note "別の版の形式で書かれた保存結果のファイル。ファイル名、名前を挙げた対象、理由。" := Unusable
+reading_phrase vsUnusableStates (u : Unusable) (t : String) : "{u}だけが挙げた対象{t}についてカタログが持つ内容" note "状況は無く、有効性は確認できないとする。" := u.states t
 reading_noun vsPropositionText : "命題の所属の記述" note "命題と、それが属する要件と条件。条件は、要件の識別子と位置で決まる名前で指す。文は表示のためだけに持つ。" := Verify.PropositionText
 reading_phrase vsPropositionTexts (s : Spec.System) : "{s}の命題の所属の一覧"
   note "作成者の命題と、それぞれが属する要件と条件。" := Verify.propositionTexts s

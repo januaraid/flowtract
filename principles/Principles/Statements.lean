@@ -101,26 +101,26 @@ The catalog keeps every condition of a requirement system, with or without a pro
 変数:
 * `group` — カタログの索引の名前
 * `s` — 要件体系。例: 形式命題の無い条件を含む要件体系
-* `r` — その要件
+* `x` — その要件と、Flowtract が加えたものかどうか
 * `c` — 要件の条件
 * `i` — カタログの項目
 * `p` — カタログの項目の条件 -/
 theorem catalog_keeps_every_condition (group : String) (s : Spec.System) :
-    ∀ r ∈ s.allRequirements, ∀ c ∈ r.conditions,
-      ∃ i ∈ Describe.Check.systemItems group s, i.id = r.id ∧
+    ∀ x ∈ Describe.Check.shownRequirements s, ∀ c ∈ x.2.conditions,
+      ∃ i ∈ Describe.Check.systemItems group s, i.id = x.2.id ∧
         ∃ p ∈ i.parts, p.title = c.text ∧
-          p.statements = c.propositions.map (fun q => (Describe.Check.propositionInfo q).statement) ∧
+          p.statements = c.propositions.map (fun q => (Describe.Check.propositionInfo x.1 q).statement) ∧
           p.description = c.description.sections := by
-  intro r hr c hc
+  intro x hr c hc
   have h := Describe.Check.systemItems_conditions group s
-  have hm := List.mem_map_of_mem (f := fun r : Spec.Requirement => (s.target, r.id,
-    r.conditions.map fun c => (c.text, c.propositions.map (fun q => (Describe.Check.propositionInfo q).statement),
+  have hm := List.mem_map_of_mem (f := fun x : Bool × Spec.Requirement => (s.target, x.2.id,
+    x.2.conditions.map fun c => (c.text, c.propositions.map (fun q => (Describe.Check.propositionInfo x.1 q).statement),
       c.description.sections))) hr
   rw [← h] at hm
   obtain ⟨i, hi, he⟩ := List.mem_map.1 hm
   simp only [Prod.mk.injEq] at he
   have hc' := List.mem_map_of_mem (f := fun c : Spec.Condition => (c.text,
-    c.propositions.map (fun q => (Describe.Check.propositionInfo q).statement), c.description.sections)) hc
+    c.propositions.map (fun q => (Describe.Check.propositionInfo x.1 q).statement), c.description.sections)) hc
   rw [← he.2.2] at hc'
   obtain ⟨p, hp, hq⟩ := List.mem_map.1 hc'
   simp only [Prod.mk.injEq] at hq

@@ -30,12 +30,21 @@ structure Problem where
   fault : Fault
   deriving DecidableEq, Repr
 
+/-- 意味: 作成者の要件または命題が、正常実行のために予約された識別子を使っているという問題。Flowtract が加えた
+要件には無い。 -/
+def reserved (i : IndexItem) : List Problem :=
+  if i.attributes.contains addedByFlowtract then [] else
+    let key := [i.group, i.target, i.id]
+    (if i.id == Spec.normalExecutionId then [⟨"requirement", key, .reservedIdentifier i.id⟩] else []) ++
+      i.parts.zipIdx.flatMap fun (p, k) => (p.propositions.filter (·.id == Spec.normalExecutionId)).map
+        fun q => ⟨"condition", key ++ [toString (k + 1)], .reservedIdentifier q.id⟩
+
 /-- The problems of a requirement and of its conditions. The title of a requirement is
 optional (`Flowtract.Spec.Requirement.title`), so a requirement without one has no problem
 for that; the text of a condition is its name and must be written. -/
 def ofItem (i : IndexItem) : List Problem :=
   let key := [i.group, i.target, i.id]
-  (Ja.textFaults i.title "" i.description).map (⟨"requirement", key, ·⟩) ++
+  reserved i ++ (Ja.textFaults i.title "" i.description).map (⟨"requirement", key, ·⟩) ++
     i.parts.zipIdx.flatMap fun (p, k) =>
       (Ja.faultsOf p.title p.about p.description).map
         (⟨"condition", key ++ [toString (k + 1)], ·⟩)
@@ -87,23 +96,38 @@ the fields of the types they are declared in. -/
 def commonAssumptionsNote : String := "Flowtract.Spec.System.commonAssumptions"
 def assumptionsNote : String := "Flowtract.Spec.Proposition.assumptions"
 
-/-- The constant shown as the content of a proposition: its statement, and for the proposition of
-normal execution, which reads no statement of the author, the definition of its goal.
+/-- **The requirements of a system as they are shown**: those of the author, and after them the one
+Flowtract adds, each with whether Flowtract added it. This is told by where a requirement comes
+from, never by its identifier: what an author wrote is shown as the author's, also under the
+reserved identifier.
 
-意味: 命題の内容として示す定数の名前。作成者の命題なら要件の文、正常実行の命題なら証明目標の定義
-（`Spec.normalExecutionGoal`）。 -/
-def shownStatement (p : Spec.Proposition) : String :=
-  if p.id = Spec.normalExecutionId then Spec.normalExecutionGoal.toString else p.statement.toString
+意味: 要件体系のうち、カタログに並べる要件。作成者の要件に続けて、Flowtract が加える要件。それぞれに、
+Flowtract が加えたものかどうかが付く。識別子では見分けない。 -/
+def shownRequirements (s : Spec.System) : List (Bool × Spec.Requirement) :=
+  s.requirements.map (false, ·) ++ [(true, s.commonRequirement)]
+
+theorem shownRequirements_all (s : Spec.System) :
+    (shownRequirements s).map (·.2) = s.allRequirements := by
+  simp [shownRequirements, Spec.System.allRequirements, Function.comp_def]
+
+/-- The constant shown as the content of a proposition: its statement, and for the proposition of
+normal execution that Flowtract adds (`added`), which reads no statement of the author, the
+definition of its goal.
+
+意味: 命題の内容として示す定数の名前。作成者の命題なら要件の文、Flowtract が加えた正常実行の命題なら
+証明目標の定義（`Spec.normalExecutionGoal`）。 -/
+def shownStatement (added : Bool) (p : Spec.Proposition) : String :=
+  if added then Spec.normalExecutionGoal.toString else p.statement.toString
 
 /-- What the catalog holds of a proposition of a requirement system. -/
-def propositionInfo (p : Spec.Proposition) : PropositionInfo :=
-  ⟨p.id, kindWord p.kind, shownStatement p, p.assumptions.map (·.toString)⟩
+def propositionInfo (added : Bool) (p : Spec.Proposition) : PropositionInfo :=
+  ⟨p.id, kindWord p.kind, shownStatement added p, p.assumptions.map (·.toString)⟩
 
-def conditionPart (c : Spec.Condition) : IndexPart :=
+def conditionPart (added : Bool) (c : Spec.Condition) : IndexPart :=
   { title := c.text, about := ""
-    statements := c.propositions.map shownStatement
+    statements := c.propositions.map (shownStatement added)
     description := c.description.sections
-    propositions := c.propositions.map propositionInfo }
+    propositions := c.propositions.map (propositionInfo added) }
 
 /-- The requirements of a requirement system as entries of the index, filed under its final
 table, the common requirement of normal execution after those of the author. The common
@@ -114,11 +138,11 @@ is kept out of the purposes of the author. The title of a condition is its text.
 その最終テーブルの下に並ぶ。作成者の要件に続けて、Flowtract が加える共通の要件（正常実行）が並び、
 それには「Flowtract が加えた」という属性が付く。条件の文がそのまま条件の題名になる。 -/
 def systemItems (group : String) (s : Spec.System) : List IndexItem :=
-  s.allRequirements.map fun r =>
-    let parts := r.conditions.map conditionPart
+  (shownRequirements s).map fun (added, r) =>
+    let parts := r.conditions.map (conditionPart added)
     let own := (r.conditions.flatMap (·.propositions.flatMap (·.assumptions))).eraseDups
     { id := r.id, title := r.title, group
-      attributes := if r.id = Spec.normalExecutionId then [addedByFlowtract] else []
+      attributes := if added then [addedByFlowtract] else []
       statements := (parts.flatMap (·.statements)).eraseDups
       purpose := r.purpose, parts, target := s.target
       notes := (if s.commonAssumptions.isEmpty then [] else
@@ -143,19 +167,20 @@ def systemTarget (s : Spec.System) : TargetInfo :=
 theorem systemItems_conditions (group : String) (s : Spec.System) :
     (systemItems group s).map (fun i =>
         (i.target, i.id, i.parts.map fun p => (p.title, p.statements, p.description))) =
-      s.allRequirements.map (fun r =>
+      (shownRequirements s).map (fun (added, r) =>
         (s.target, r.id, r.conditions.map fun c =>
-          (c.text, c.propositions.map (fun q => (propositionInfo q).statement), c.description.sections))) := by
+          (c.text, c.propositions.map (fun q => (propositionInfo added q).statement),
+            c.description.sections))) := by
   simp [systemItems, conditionPart, propositionInfo, Function.comp_def]
 
-/-- 題名: 一覧には、どの要件体系についても正常実行の要件が、Flowtract が加えたという属性とともに入り、ほかの要件にはその属性は付かない
+/-- 題名: 一覧には、どの要件体系についても正常実行の要件が、Flowtract が加えたという属性とともに入り、作成者の要件には、識別子が何であっても、その属性は付かない
 
 **The requirement of normal execution is listed with its mark, and no requirement of the author
-with another identifier carries it** (an author cannot use the reserved one:
-`Spec.Problem.reservedRequirement`).
+carries it**, whatever identifier the author gave it.
 
 **一覧には、どの要件体系についても正常実行の要件が、Flowtract が加えたという属性とともに入る。** 属性が
-付くのは、識別子が正常実行のために予約されたものである項目だけで、ほかの項目は作成者の要件である。
+付くのは、Flowtract が加えた要件の項目だけで、ほかの項目は、どれも作成者の要件のものである。作成者が、予約された
+識別子を使っても、Flowtract が加えた要件としては示さない。
 
 変数:
 * `group` — 索引の名前。例: `requirements`
@@ -165,20 +190,19 @@ theorem systemItems_common (group : String) (s : Spec.System) :
     (∃ i ∈ systemItems group s, i.id = Spec.normalExecutionId ∧ i.target = s.target ∧
         addedByFlowtract ∈ i.attributes) ∧
       ∀ i ∈ systemItems group s,
-        (addedByFlowtract ∈ i.attributes ↔ i.id = Spec.normalExecutionId) ∧
-          (i.id = Spec.normalExecutionId ∨ ∃ r ∈ s.requirements, r.id = i.id) := by
+        (addedByFlowtract ∈ i.attributes ∧ i.title = s.commonRequirement.title) ∨
+          (addedByFlowtract ∉ i.attributes ∧ ∃ r ∈ s.requirements, r.id = i.id ∧ r.title = i.title) := by
   constructor
-  · refine ⟨_, List.mem_map.2 ⟨s.commonRequirement, List.mem_append_right _ (by simp), rfl⟩, ?_⟩
+  · refine ⟨_, List.mem_map.2 ⟨(true, s.commonRequirement), List.mem_append_right _ (by simp), rfl⟩, ?_⟩
     simp [Spec.System.commonRequirement]
   · intro i hi
-    obtain ⟨r, hr', rfl⟩ := List.mem_map.1 hi
-    by_cases h : r.id = Spec.normalExecutionId
-    · simp [h]
-    · refine ⟨by simp [h], Or.inr ?_⟩
-      rcases List.mem_append.1 hr' with h' | h'
-      · exact ⟨r, h', rfl⟩
-      · rw [List.mem_singleton.1 h'] at h
-        exact absurd rfl h
+    obtain ⟨⟨a, r⟩, hr', rfl⟩ := List.mem_map.1 hi
+    rcases List.mem_append.1 hr' with h' | h'
+    · obtain ⟨r', hr, he⟩ := List.mem_map.1 h'
+      cases he
+      exact .inr ⟨by simp, r, hr, rfl, rfl⟩
+    · cases List.mem_singleton.1 h'
+      exact .inl ⟨by simp, rfl⟩
 
 /-- 題名: 要件体系から作る索引のどの項目も、要件体系の共通の前提と、その項目の命題に置いた前提を、すべて前提として持つ
 
@@ -196,7 +220,7 @@ theorem systemItems_premises (group : String) (s : Spec.System) (i : IndexItem)
     (hi : i ∈ systemItems group s) :
     (∀ a ∈ s.commonAssumptions, a.toString ∈ i.premises) ∧
       ∀ p ∈ i.parts, ∀ q ∈ p.propositions, ∀ n ∈ q.assumptions, n ∈ i.premises := by
-  obtain ⟨r, _, rfl⟩ := List.mem_map.1 hi
+  obtain ⟨⟨_, r⟩, _, rfl⟩ := List.mem_map.1 hi
   refine ⟨fun a ha => List.mem_map.2 ⟨a, List.mem_append_left _ ha, rfl⟩, fun p hp q hq n hn => ?_⟩
   obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hp
   obtain ⟨sp, hsp, rfl⟩ := List.mem_map.1 hq
@@ -225,6 +249,7 @@ def shownCommonAssumptions (g : GeneralItem) : List String :=
 * `b` — 比較の相手として指定された 2 つ目の抽出結果（指定が無ければ「無し」）。例: 以前の時点の抽出結果
 * `group` — 索引の名前。例: `requirements`
 * `s` — 要件体系。例: `mart.valid_orders` の要件体系
+* `added` — その要件を Flowtract が加えたか
 * `r` — その要件。例: `R-01`
 * `j` — 要件体系から作った索引の項目。例: `R-01` の項目
 * `g` — その要件のページ。例: `R-01` のページ
@@ -232,21 +257,21 @@ def shownCommonAssumptions (g : GeneralItem) : List String :=
 * `c` — 要件体系の条件。例: 「金額は正である」 -/
 theorem system_shown (limit : Nat) (x : Extraction) (b : Option Extraction) (group : String)
     (s : Spec.System) (hs : ∀ j ∈ systemItems group s, j ∈ x.index)
-    (r : Spec.Requirement) (hr : r ∈ s.allRequirements) :
+    (added : Bool) (r : Spec.Requirement) (hr : (added, r) ∈ shownRequirements s) :
     ∃ g ∈ (display limit x b).catalog.general,
       g.item.target = s.target ∧ g.item.id = r.id ∧ g.item.title = r.title ∧
       g.item.parts.map (fun p => (p.title, p.description, p.propositions)) =
         r.conditions.map (fun c =>
-          (c.text, c.description.sections, c.propositions.map propositionInfo)) ∧
+          (c.text, c.description.sections, c.propositions.map (propositionInfo added))) ∧
       shownCommonAssumptions g.item = s.commonAssumptions.map (·.toString) := by
   obtain ⟨j, hj, ht, hid, hti, hp, hn⟩ : ∃ j ∈ systemItems group s,
       j.target = s.target ∧ j.id = r.id ∧ j.title = r.title ∧
       j.parts.map (fun p => (p.title, p.description, p.propositions)) =
         r.conditions.map (fun c =>
-          (c.text, c.description.sections, c.propositions.map propositionInfo)) ∧
+          (c.text, c.description.sections, c.propositions.map (propositionInfo added))) ∧
       (j.notes.filter (·.1 == commonAssumptionsNote)).flatMap (·.2) =
         s.commonAssumptions.map (·.toString) := by
-    refine ⟨_, List.mem_map.2 ⟨r, hr, rfl⟩, rfl, rfl, rfl, ?_, ?_⟩
+    refine ⟨_, List.mem_map.2 ⟨(added, r), hr, rfl⟩, rfl, rfl, rfl, ?_, ?_⟩
     · simp [conditionPart, Function.comp_def]
     · have hne : (assumptionsNote == commonAssumptionsNote) = false := by decide
       simp only [List.filter_append, List.flatMap_append]
