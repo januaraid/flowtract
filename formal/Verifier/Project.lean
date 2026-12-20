@@ -60,28 +60,16 @@ namespace Verifier.Project
 open Flowtract
 open Generator.Schemas (peel ctorApp text list signature number)
 
-/-- The types the reading of a requirement system relies on, the statements and assumptions it
-names included. -/
-def systemTypes : List Name :=
+/-- The types whose shape the reading relies on. -/
+def shapeTypes : List Name :=
   [``ObligationKind, ``Spec.Proposition, ``Spec.Condition, ``Spec.Requirement, ``Spec.System,
-    ``ReqDef, ``AssumptionDef, ``Sql.SqlType]
-
-/-- The types the reading of the evidence relies on. -/
-def evidenceTypes : List Name := [``ObligationKind, ``Spec.Evidence]
-
-/-- The types the reading of the data of a counterexample relies on. A project that gives no
-counterexample need not import their modules. -/
-def counterexampleTypes : List Name :=
-  [``Sql.Datum, ``Outcome, ``Verify.Counterexample, ``Verify.Cause, ``Sql.ErrorPart,
-    ``Sql.SqlError, ``Sql.FnRef]
-
-/-- The types whose shape the readings of this file rely on. -/
-def shapeTypes : List Name := systemTypes ++ evidenceTypes ++ counterexampleTypes
+    ``Spec.Evidence, ``ReqDef, ``AssumptionDef, ``Sql.SqlType, ``Sql.Datum, ``Outcome,
+    ``Verify.Counterexample, ``Verify.Cause, ``Sql.ErrorPart, ``Sql.SqlError, ``Sql.FnRef]
 
 /-- Per type its constructors in order, each with its signature (`Generator.Schemas.signature`). -/
 def shapeOf (env : Environment) : List (String × List (String × List (String × String))) :=
   shapeTypes.map fun t =>
-    (t.toString,
+    (if env.contains t then t.toString else "",
       match env.find? t with
       | some (.inductInfo v) =>
         v.ctors.map fun c =>
@@ -96,12 +84,12 @@ elab "spec_shape%" : term => do
 /-- The shape this program was compiled with. -/
 def expectedShape : List (String × List (String × List (String × String))) := spec_shape%
 
-/-- The first of the named types whose shape in the loaded environment is not the one this
-program was compiled with. Asked for the types the reading at hand relies on: a draft without
-proofs need not import the types of the evidence and of counterexamples. -/
-def shapeFault? (env : Environment) (types : List Name) : Option String :=
+/-- The first type whose shape in the loaded environment is not the one this program was
+compiled with. A type the project does not load at all is no fault: no value the project states
+has it (a project of requirements alone loads no type of evidence). -/
+def shapeFault? (env : Environment) : Option String :=
   ((shapeOf env).zip expectedShape).findSome? fun (actual, expected) =>
-    if types.any (·.toString == expected.1) && actual != expected then some expected.1 else none
+    if actual.1 = "" || actual = expected then none else some expected.1
 
 def notLiteral {α : Type} (what : String) (e : Expr) : Except String α :=
   .error s!"{what}: not a literal (found {(toString (peel e)).take 80})"
@@ -179,11 +167,10 @@ def evidence (what : String) (e : Expr) : Except String Spec.Evidence :=
              counterexample := ← optName cx }
   | _ => notLiteral (what ++ ": an item of evidence") e
 
-/-- The value of a constant whose type is `List T`, written as such, as the list of its elements.
-`types` are the types the reading of the elements relies on. -/
-def listConstant (env : Environment) (types : List Name) (constant element : Name) : Except String (List Expr) := do
+/-- The value of a constant whose type is `List T`, written as such, as the list of its elements. -/
+def listConstant (env : Environment) (constant element : Name) : Except String (List Expr) := do
   let c := constant.toString
-  if let some t := shapeFault? env types then
+  if let some t := shapeFault? env then
     throw s!"{c}: the project was built with a declaration of {t} that is not the one this program reads (another version of the formal package); nothing was read"
   let some ci := env.find? constant
     | throw s!"{c}: no such constant in the compiled project"
@@ -196,11 +183,11 @@ def listConstant (env : Environment) (types : List Name) (constant element : Nam
 
 /-- The requirement systems the constant states. -/
 def readSystems (env : Environment) (constant : Name) : Except String (List Spec.System) := do
-  (← listConstant env systemTypes constant ``Spec.System).mapM (system constant.toString)
+  (← listConstant env constant ``Spec.System).mapM (system constant.toString)
 
 /-- The evidence the constant states. -/
 def readEvidence (env : Environment) (constant : Name) : Except String (List Spec.Evidence) := do
-  (← listConstant env evidenceTypes constant ``Spec.Evidence).mapM (evidence constant.toString)
+  (← listConstant env constant ``Spec.Evidence).mapM (evidence constant.toString)
 
 /-- An integer written as a numeral, with or without a minus sign. -/
 partial def int (what : String) (e : Expr) : Except String Int :=
@@ -278,7 +265,7 @@ def cause (what : String) (e : Expr) : Except String Verify.Cause :=
 /-- **The data of a counterexample**, read from the value of the constant as a literal. -/
 def counterexample (env : Environment) (constant : Name) : Except String Verify.Counterexample := do
   let c := constant.toString
-  if let some t := shapeFault? env counterexampleTypes then
+  if let some t := shapeFault? env then
     throw s!"{c}: the project was built with a declaration of {t} that is not the one this program reads"
   let some ci := env.find? constant | throw s!"{c}: no such constant in the compiled project"
   let typeOk := match peel ci.type with

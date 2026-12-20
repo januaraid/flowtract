@@ -479,15 +479,17 @@ reading_phrase unchangedWords (h : String → String) (c : String) : "内容{c}�
   note "1 行目が、残り全体のハッシュ値を持つどれかの種類の印の行と一致するとき。" := Effects.unchanged h c = true
 reading_phrase writeEffectWords (h : String → String) (rg ov inp : Bool) (ex : Option String) (d n : String) :
     "既にある内容{ex}のもとで、ディレクトリ{d}にファイル{n}を書くときの働きかけ（生成し直すものか：{rg}、上書きの指定：{ov}、入力として読むファイルか：{inp}、ハッシュ：{h}、書かないなら値なし）"
-  note "ファイルが無ければ作る。上書きの指定があれば置き換える。ただし、入力として読むファイルは、生成ファイルの印で始まるときだけ置き換える。生成し直すもので変更されていなければ生成したファイルとして置き換える。それ以外は書かない。" := Effects.writeEffect h rg ov inp ex d n
-reading_phrase markedWords (c : String) : "内容{c}は、生成ファイルの印で始まる"
-  note "Flowtract が生成したファイルの 1 行目の決まった始まりで始まること。あとから人が書き換えたかどうかは問わない。" := Effects.marked c = true
-reading_phrase unmarkedWords (c : String) : "内容{c}は、生成ファイルの印で始まらない"
-  note "Flowtract が生成したファイルではない。" := Effects.marked c = false
+  note "ファイルが無ければ作る。上書きの指定があれば置き換える。ただし、入力として読むファイルには、上書きの指定は効かない。生成し直すもので変更されていなければ生成したファイルとして置き換える。それ以外は書かない。" := Effects.writeEffect h rg ov inp ex d n
+reading_phrase changedWords (h : String → String) (c : String) : "内容{c}は、{h}で求めた印の行から、生成したままではないと判定される"
+  note "Flowtract が生成したファイルではないか、人が手を入れている。" := Effects.unchanged h c = false
+reading_noun textMarkingWord : "普通のテキストの印の行の書き方" := Effects.textMarking
 reading_noun filesWord : "ファイル一式" note "ディレクトリとファイル名の組ごとの、そこにあるファイルの内容（無ければ値なし）。" := Effects.Files
 reading_noun outputFileWord : "出力ファイル" note "ディレクトリ、ファイル名、書く内容。" := Effects.Output
 reading_phrase outputPlace (o : Effects.Output) : "{o}の場所" note "ディレクトリとファイル名の組。" := o.place
 reading_noun outputPlaceFn : "書き込み位置の取り出し" note "出力ファイルに、そのディレクトリとファイル名の組を対応させる関数。" := Effects.Output.place
+reading_phrase replaceCatalogWords (inp : String × String → Bool) (fs : Effects.Files) (rs : List (String × String)) (os : List Effects.Output) :
+    "{fs}のもとで、記録に挙がった場所{rs}のファイルを除き、カタログの出力ファイル{os}を書いたあとのファイルの内容（読むファイルの場所：{inp}、書き直せないなら値なし）"
+  note "読むファイルの場所や、記録に無い既存のファイルの場所が含まれるときは、何も削除せず、何も書かない。" := Effects.replaceCatalog inp fs rs os
 reading_phrase writeOutputsWords (h : String → String) (rg ov : Bool) (inp : String × String → Bool) (fs : Effects.Files) (os : List Effects.Output) :
     "{fs}のもとで出力ファイル{os}を書いたあとのファイルの内容（生成し直すものか：{rg}、上書きの指定：{ov}、入力として読む場所：{inp}、ハッシュ：{h}、1 つでも書けなければ何も書かず値なし）"
   note "すべての出力ファイルの書き方を先に決め、1 つでも書けないものがあれば何も書かない。" := Effects.writeOutputs h rg ov inp fs os
@@ -669,9 +671,32 @@ reading_phrase displayDeclKinds (d : Catalog.Display) : "{d}の変わった宣�
 reading_phrase displayTextChanges (d : Catalog.Display) : "{d}の文言の変更の一覧" := d.textChanges
 reading_phrase shownRequirementPremises (g : Catalog.GeneralItem) : "{g}の置く前提の内容識別子" := g.premises
 reading_phrase indexRequirementPremises (i : Catalog.IndexItem) : "{i}に書かれた前提の名前" := i.premises
-reading_phrase shownRequirementRoots (g : Catalog.GeneralItem) (p : Catalog.Project) : "{p}で{g}が拠って立つ宣言"
-  note "文、前提、最終テーブルの要件なら宣言された入力スキーマ。それぞれ内容識別子で持つ。" := g.roots p
-reading_phrase extractionSchemas (x : Catalog.Extraction) : "{x}の入力スキーマの宣言の名前" := x.schemas
+reading_phrase shownRequirementRoots (g : Catalog.GeneralItem) : "{g}が拠って立つ宣言"
+  note "文と前提。それぞれ内容識別子で持つ。" := g.roots
+reading_phrase shownRequirementMissing (g : Catalog.GeneralItem) : "{g}の読み取れなかった文と前提の名前" := g.missing
+reading_phrase shownRequirementCommon (g : Catalog.GeneralItem) : "{g}の置く共通の前提の名前" := g.commonPremises
+reading_phrase indexRequirementCommon (i : Catalog.IndexItem) : "{i}に書かれた共通の前提の名前" := i.commonPremises
+reading_phrase indexRequirementNames (i : Catalog.IndexItem) : "{i}が挙げる文と前提の名前の一覧" := i.allStatements
+reading_phrase shownRequirementPropositions (g : Catalog.GeneralItem) : "{g}の形式命題の一覧" := g.propositions
+reading_phrase propositionPremises (g : Catalog.GeneralItem) (p : Catalog.PropositionInfo) : "{g}の命題{p}の置く前提の名前" := g.premisesOf p
+reading_phrase premiseMovesWords (o n : Catalog.GeneralItem) : "{o}（古い方）と{n}（新しい方）の、置く前提の変わった命題の一覧" := premiseMoves o n
+reading_noun premiseMoveWord : "置く前提の変わった命題" := Catalog.PremiseMove
+reading_phrase premiseMoveProposition (m : Catalog.PremiseMove) : "{m}の命題識別子" := m.proposition
+reading_phrase premiseMoveKind (m : Catalog.PremiseMove) : "{m}の命題種別" := m.kind
+reading_phrase premiseMoveAdded (m : Catalog.PremiseMove) : "{m}に加わった前提の名前" := m.added
+reading_phrase premiseMoveRemoved (m : Catalog.PremiseMove) : "{m}から外れた前提の名前" := m.removed
+reading_phrase extractionSchemas (x : Catalog.Extraction) : "{x}の入力スキーマの宣言" := x.schemas
+reading_phrase displaySchemas (d : Catalog.Display) : "{d}の入力スキーマの違い（比較の相手が無ければ値なし）" := d.schemas
+reading_noun declaredSchemasWord : "入力スキーマの宣言" := Schema.Declared
+reading_phrase declaredUnread (w : String) : "理由{w}で読み取れなかった宣言" := Schema.Declared.unread w
+reading_phrase declaredList (d : Schema.Declared) : "{d}のテーブルの一覧" := d.list
+reading_phrase declaredWhy (d : Schema.Declared) : "{d}を読み取れなかった理由（読み取れていれば値なし）" := d.why
+reading_phrase schemaCompareWords (o n : Schema.Declared) : "{o}（古い方）と{n}（新しい方）の入力スキーマの比較" := Schema.compare o n
+reading_phrase schemaCompared (ts : List Schema.TableChange) : "違いのあるテーブル{ts}を挙げた比較" := Schema.Comparison.compared ts
+reading_phrase schemaNotCompared (o n : Option String) : "比べていないという結果（古い方の理由：{o}、新しい方の理由：{n}）" := Schema.Comparison.notCompared o n
+reading_noun tableChangeWord : "テーブルの違い" := Schema.TableChange
+reading_phrase tableChangeTable (c : Schema.TableChange) : "{c}のテーブル名" := c.table
+reading_phrase deltaByWords {α κ : Type} [DecidableEq α] [DecidableEq κ] (k : α → κ) (o n : List α) : "{o}（古い方）と{n}（新しい方）の、見出し{k}ごとの違い" := Schema.deltaBy k o n
 reading_noun itemChangePremises : "前提の違い" := Catalog.ItemChange.premises
 reading_noun itemChangeWord : "要件の変化の分類" := Catalog.ItemChange
 reading_noun itemChangeGuarantees : "条件の文の違い" := Catalog.ItemChange.guarantees

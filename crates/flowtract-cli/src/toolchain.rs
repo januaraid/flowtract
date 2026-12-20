@@ -243,8 +243,9 @@ pub(crate) fn not_loaded(status: &ExitStatus, stderr: &[u8]) -> Option<NotStarte
     let said = String::from_utf8_lossy(stderr);
     let said = said.trim();
     let loader = match status.code() {
-        // STATUS_DLL_NOT_FOUND, STATUS_INVALID_IMAGE_FORMAT, STATUS_ENTRYPOINT_NOT_FOUND, STATUS_ORDINAL_NOT_FOUND
-        Some(c) if cfg!(windows) => matches!(c as u32, 0xC000_0135 | 0xC000_007B | 0xC000_0139 | 0xC000_0138),
+        // STATUS_DLL_NOT_FOUND, STATUS_INVALID_IMAGE_FORMAT, STATUS_ENTRYPOINT_NOT_FOUND, STATUS_ORDINAL_NOT_FOUND and,
+        // for an empty or zeroed file, STATUS_INVALID_FILE_FOR_SECTION, STATUS_INVALID_IMAGE_NOT_MZ
+        Some(c) if cfg!(windows) => matches!(c as u32, 0xC000_0135 | 0xC000_007B | 0xC000_0139 | 0xC000_0138 | 0xC000_0020 | 0xC000_012F),
         Some(c) => c == 127 && (said.contains("error while loading shared libraries") || said.contains("symbol lookup error")),
         None => said.starts_with("dyld"),
     };

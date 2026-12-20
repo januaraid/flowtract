@@ -153,7 +153,7 @@ and a Lean project to the printed report, delivers those decisions:
 * two requirement systems for two final tables that use one definition and one assumption of a shared module
   are read and identified from that module, and a change of the shared definition changes the statement of both;
 * an output directory inside the project is allowed, and a source of the project that Flowtract did not
-  generate is never replaced by an output of the same name, also not with `--overwrite yes`; a place the run
+  generate, or that a person changed afterwards, is never replaced by an output of the same name, also not with `--overwrite yes`; a place the run
   reads is recognised under another spelling (a link, another letter case, a short name on Windows);
 * the report written with `--out` has the text of the standard output after its marker line; two runs give the same bytes; no
   output contains a path of this machine (other than an argument repeated as it was typed) — also not the
@@ -2435,6 +2435,24 @@ def check_output_places(r, made):
             file.unlink()
         else:
             file.write_bytes(kept)
+    # a generated file that a person changed is a source like any other
+    goals = shop / "PipelineTest" / "Goals.lean"
+    generated = goals.read_bytes()
+    changed = generated + b"-- a line of a person\n"
+    goals.write_bytes(changed)
+    code, _, err = r.run("instruct", ["--task", "prove", *pipeline, "--out", goals.parent, "--overwrite", "yes"])
+    check(code == 3 and goals.read_bytes() == changed and "remove or rename" in text(err), f"a generated file among the sources that a person changed is not replaced with --overwrite yes (exit {code}: {text(err)[:300]})")
+    goals.write_bytes(generated)
+    # a place where no file can be made is the mistake of the caller, found before anything is built
+    places = [shop / "Requirements.lean" / "x", shop / "Requirements.lean", project / ".LAKE" / "x", project / ".git" / "x"]
+    if os.name == "nt":
+        places.append(shop / "Requirements.lean:x")
+    had = sorted(f.name for f in project.iterdir())
+    for place in places:
+        for operation, args in (("verify", pipeline), ("instruct", ["--task", "prove", *pipeline])):
+            start = time.perf_counter()
+            code, _, err = r.run(operation, [*args, "--out", place])
+            check(code == 3 and sorted(f.name for f in project.iterdir()) == had, f"{operation} --out {place.relative_to(project)}: unusable input (exit {code}, {time.perf_counter() - start:.1f} s: {text(err)[:200]})")
     # the same file by another way: a link to the directory, another letter case, the short name
     report = shop / "flowtract-verify-report.txt"
     report.write_bytes(mine)
@@ -2698,7 +2716,7 @@ def check_instruct(r, made, tmp):
                 check(code == 3 and state() == expected, f"{fw} {name}: {file.name}, {what}: the file is not replaced, and no other file is written (exit {code})")
                 file.write_bytes(before[file.name])
             module.write_bytes(b"-- a file of the user\n")
-            code, _, _ = r.run("instruct", [*args, "--overwrite", "yes"])
+            code, _, _ = r.run("instruct", [*args, "--overwrite", "yes"])  # outside the project: no source of the run
             check(code == 0 and {f.name: f.read_bytes() for f in out_dir.iterdir()} == before, f"{fw} {name}: with --overwrite yes everything is written again, with the same bytes (exit {code})")
 
 

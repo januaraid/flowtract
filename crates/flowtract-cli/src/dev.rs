@@ -33,13 +33,17 @@
 //! `build-record` is the product operation of the same name (the record of the build of this executable;
 //! the two executables of one build embed the same machine code).
 //!
+//! `catalog-record` reads a JSON array of texts from the standard input and prints what the code of `docs` and
+//! `docs-site` reads from each as the record of a catalog (an array of names, or null): the counterpart of
+//! `flowtract-translate --catalog-record`, with which scripts/check_translate.py compares it.
+//!
 //! `verify`, `check` and `instruct` with `--verifier <flowtract-verify> --generator <flowtract-model>
 //! [--analyzer-bundle <dir>]` first are the product operations of the same names with the paths of the Lean
 //! executables given.
 
 use std::path::PathBuf;
 
-use flowtract_cli::{build_record, docs, finish, parse_docs, read, read_input, translate, verify, Labels, Outcome, Tools, VerifyTools, LIMITS_BOUNDARY, TRUST_BOUNDARY};
+use flowtract_cli::{build_record, catalog_records, docs, finish, parse_docs, read, read_input, translate, verify, Labels, Outcome, Tools, VerifyTools, LIMITS_BOUNDARY, TRUST_BOUNDARY};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -58,6 +62,7 @@ fn main() {
             Err(o) => o,
         },
         Some("build-record") => build_record(&args[1..]),
+        Some("catalog-record") => catalog_records(),
         Some("read-input") => read_input(&args[1..]),
         Some("read") => match (args.get(1).map(String::as_str), args.get(2)) {
             (Some("--reader"), Some(reader)) => read(&args[3..], &PathBuf::from(reader)),
