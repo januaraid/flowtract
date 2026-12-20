@@ -903,8 +903,9 @@ Available now:
   (below, [The requirement catalog](#the-requirement-catalog)). Nineteen independent
   reviews were made; no review is called passed. The final checks on the three
   supported systems and in a browser are recorded in §3.25 of the plan.
-- **Phase E5-C3** (ordered by the owner on 2026-12-19; in progress; nothing of it is
-  approved). State `1786fe35`; the final checks are still under way:
+- **Phase E5-C3** (ordered by the owner on 2026-12-19; nothing of it is
+  approved). State `3b3264f5`; the implementer's work is finished and waits for
+  the owner's review; the checks are recorded in §3.29 of the plan:
   every condition was evaluated again against its propositions (34 requirements, 323
   conditions, 288 with propositions, 35 without; docs/condition-evaluation.md), and each
   has a scene of use; the specification states the output columns of the final table
@@ -1286,7 +1287,8 @@ approved as to its validity, and the work stopped there for the owner's review o
 screens. Phase E5-C1 followed (owner decision 2026-12-17); on 2026-12-18 the owner
 approved its basic design and work, not the validity of what was written, and ordered
 E5-C2; on 2026-12-19 the owner decided on the open items of E5-C2 and ordered E5-C3,
-which is in progress (nothing of either is approved as to its validity); E6 and the
+whose work is finished and waits for review (nothing of either is approved as to its
+validity); E6 and the
 later phases have not been started.
 
 ### Commands in the command-line contract
