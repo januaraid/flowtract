@@ -235,6 +235,7 @@ reading_noun vvSavedComparisonMissing : "識別を比べられないという比
 reading_phrase vvSavedCorrespondence (saved : Verify.Saved.Identities) (current : Verify.Saved.Identities) :
     "保存した識別：{saved}と現在の識別：{current}の対応の判定"
   note "1 つでも違う識別があれば再検証が必要、違うものは無いが比べられない識別があれば一致を確認できない、すべて両方にあり等しいときだけ一致する。検証の結果とは別の情報である。" := Verify.Saved.correspondence saved current
+reading_noun vvSavedCorrespondenceType : "照合の判定" note "一致する、再検証が必要、一致を確認できない、のどれか。" := Verify.Saved.Correspondence
 reading_noun vvSavedCorresponds : "一致するという判定"
   note "比べる識別が、すべて両方にあり、すべて等しい。検証をし直したことは意味しない。" := Verify.Saved.Correspondence.corresponds
 reading_noun vvSavedNeedsReverification : "再検証が必要という判定"
@@ -269,9 +270,15 @@ reading_phrase vvSavedCurrentIdentities (c : Verify.Saved.Current) : "{c}から�
   note "値の無い種類は、値なしになる。" := c.identities
 reading_phrase vvSavedObjectHashed (o : Verify.Saved.Object) : "対象の記述{o}を要約するときのバイト列の一覧"
   note "仕様、実装、Lean のソースでないファイル。" := o.hashed
-reading_phrase vvSavedCompiledIsPresent (was : List Verify.Saved.SourceFile) (files : Except String (List Verify.Saved.SourceFile)) (up : Except String Unit) :
-    "記録されたファイル{was}、現在のファイル{files}、lake の答え{up}から決まる、コンパイル済みの内容を使えるかの判断"
-  note "コンパイル済みのプロジェクトが現在の Lean のソースのものだと分かっていれば使える。Lean のソースが記録とバイト単位で同じなら、分かっている。違えば、コンパイル済みのモジュールが最新かという問いへの lake の答えによる。" := Verify.Saved.compiledIsPresent was files up
+reading_phrase vvSavedCompiledIsPresent (was : List Verify.Saved.SourceFile) (files : Except String (List Verify.Saved.SourceFile)) (texts : List (Verify.Saved.SourceFile × String)) (up : Except String Unit) :
+    "記録されたファイル{was}、現在のファイル{files}、現在の Lean のソースの内容{texts}、lake の答え{up}から決まる、コンパイル済みの内容を使えるかの判断"
+  note "Lean のソースと flowtract.toml が記録とバイト単位で同じなら使える。違うときは、どのソースもコンパイル中にファイルを読まないと言えて、Lean のソースが同じか、コンパイル済みのモジュールが最新だと lake が答えたときだけ使える。" := Verify.Saved.compiledIsPresent was files texts up
+reading_phrase vvSavedAsksLake (was : List Verify.Saved.SourceFile) (files : Except String (List Verify.Saved.SourceFile)) (texts : List (Verify.Saved.SourceFile × String)) :
+    "記録されたファイル{was}、現在のファイル{files}、ソースの内容{texts}について lake に尋ねる必要があるかの判定値" := Verify.Saved.asksLake was files texts
+reading_phrase vvSavedReadsNothing (texts : List (Verify.Saved.SourceFile × String)) (now : List Verify.Saved.SourceFile) :
+    "内容{texts}から見て、ファイルの一覧{now}のどの Lean のソースもコンパイル中にファイルを読まないと言えるかの判定値"
+  note "内容が分からないソースと、ファイルを読む手段になりうる語（include_str、IO、elab など）を含むソースは、読むかもしれないとする。" := Verify.Saved.readsNothing texts now
+reading_phrase vvSavedViaCompiled (xs : List Verify.Saved.SourceFile) : "ファイルの一覧{xs}から選んだ、Lean のソースと flowtract.toml" := Verify.Saved.viaCompiled xs
 reading_phrase vvSavedObjectGate (o : Verify.Saved.Object) (k : Except String Unit) : "対象の記述{o}のコンパイル済みの内容を、判断{k}に応じて残した記述"
   note "コンパイル済みのプロジェクトから求めた内容（仕様、スキーマ、証明、プロジェクトの意味論）を、それが現在のソースのものだと分かっているときだけ残す。分かっていなければ、理由に置き換える。" := o.gate k
 reading_phrase vvSavedSourcesJson (xs : List Verify.Saved.SourceFile) : "ソースファイルの記録一覧{xs}を書いた JSON の値" := Verify.Saved.sourcesJson xs

@@ -14,11 +14,16 @@ the definitions of `Flowtract.Verify.Saved`, and the theorems there say what tho
 repeats none of them. It checks what no theorem covers: that the bytes the product writes are the same in two
 runs and contain no path of the machine and no time; that the identifications computed by the run that verified
 (from the build area) and by `docs` (from the build of the user and the files as they are) are equal when
-nothing was changed, and when only titles, purposes, condition texts, descriptions or comments were; that a changed
+nothing was changed, and when only titles, purposes, condition texts, descriptions, comments or conditions without
+a proposition were; that a changed
 artifact, proof, statement, assumption or place of a proposition arrives as a difference of the identification it
 belongs to; that a source edited without a new build of the user is never shown as corresponding (what `lake` says
-reaches the judgement), nor a file that a module reads while it is compiled; that the names of the output columns on the page are those of
-the SQL given, also after two of them were exchanged, and that otherwise there are positions and a reason;
+reaches the judgement), nor one of a project in which a module can read a Lean source or flowtract.toml as text, also
+when it was built again, nor a file that a module reads while it is compiled; that `docs --results` fetches no toolchain;
+that the record of a requirement stays readable when another one is changed; that a file of an earlier format does not
+take the other results with it; that a requirement of the author under the reserved identifier is named;
+that the names of the output columns on the page are those of the SQL given, also after two of them were exchanged,
+and that otherwise there are positions and a reason;
 that files that were altered, are of another version or contradict themselves (also when the hash of the first
 line was computed again: a result made "established", a notice or a first line written by hand, an empty list
 of conditions) reach the
@@ -37,9 +42,11 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -53,10 +60,10 @@ SCHEMA = "flowtract-saved-result/3"
 ALL = ["configuration", "otherFiles", "specification", "schemas", "implementation", "proofs", "projectSemantics", "toolSemantics", "analyzer"]
 
 
-def docs(r, project, out, args=()):
+def docs(r, project, out, args=(), env=None):
     """`flowtract docs` (as `flowtract-dev catalog`): exit code, output, and the saved results of the catalog."""
     command = [str(r.dev), "catalog", "--generator", str(r.generator), "--verifier", str(r.verifier), "--requirements", str(project), "--out", str(out), *[str(a) for a in args]]
-    p = subprocess.run(command, capture_output=True, env=r.env)
+    p = subprocess.run(command, capture_output=True, env=env or r.env)
     cv.LAST = [command[1:], p.returncode, p.stdout, p.stderr, False]
     r.runs += 1
     part = Path(out) / "results.json"
@@ -164,6 +171,7 @@ def check_changes(x, project, results):
     check_display(x, project, results)
     check_moves(x, project, results)
     check_read_files(x, project, results)
+    check_no_fetch(x, project, results)
 
 
 POSITIONS = {0: {None}, 1: {None}, 2: {None}}
@@ -258,25 +266,151 @@ def check_display(x, project, results):
 
 
 def check_moves(x, project, results):
-    """A condition is put before the one a proposition belongs to: the proposition is under another condition."""
+    """Conditions are added, reworded and reordered; a proposition moves to another condition."""
     r, requirements = x.r, project / "Shop" / "PipelineTest" / "Requirements.lean"
     old = requirements.read_text(encoding="utf-8")
-    first = '{ text := "Every row consists'
-    assert first in old
-    cases = [("a proposition under another condition", old.replace(first, '{ text := "a new first condition" },\n                ' + first, 1))]
-    for name, changed in cases:
+    first, word = '{ text := "Every row consists', '{ text := "Cancelled orders are not included.'
+    proposition = re.search(r" *propositions :=\s*\[ \{ id := \"T-01\.from-orders\".*?\} \]\n", old, re.S).group(0)
+    assert first in old and word in old
+    new = '{ text := "a new first condition" },\n                '
+    moved = old.replace(proposition, "").replace('(Not formalized in this test system.)"\n', '(Not formalized in this test system.)"\n' + proposition)
+    cases = [("a condition without a proposition added before", old.replace(first, new + first, 1), True, "position"),
+             ("another condition without a proposition reworded", old.replace(word, '{ text := "No cancelled order is there.', 1), True, None),
+             ("the condition of a proposition reworded", old.replace(first, '{ text := "Each row consists', 1), True, "words"),
+             ("a proposition moved to another condition", moved, None, "moved")]
+    for name, changed, corresponds, what in cases:
         assert changed != old, name
         requirements.write_text(changed, encoding="utf-8", newline="\n")
         lake(r, project)
         out = x.fresh("catalog")
         code, said, found = docs(r, project, out, ["--results", results, "--framework", "dataform", *AXES, *r.artifacts("dataform")])
-        s = found[0] if code == 0 else {"correspondence": None, "comparisons": []}
-        check(s["correspondence"] == "needsReverification" and different(s) == ["specification"], f"{name}: needs re-verification, for the specification ({s['correspondence']}: {different(s)}; {text(said)[:200]})")
-        if code == 0:
-            t = json.loads((out / "catalog.json").read_text(encoding="utf-8"))["status"]["targets"][0]
-            check(t["requirements"] == [] and [(m["recorded"], m["present"]) for m in t["moved"]] == [("T-01#1", "T-01#2")], f"{name}: no present state is given, and the move is named ({t['moved']})")
+        if not check(code == 0, f"{name}: docs ends with 0 (exit {code}: {text(said)[:300]})"):
+            continue
+        s, t = found[0], json.loads((out / "catalog.json").read_text(encoding="utf-8"))["status"]["targets"][0]
+        # (moving the only proposition to the other condition leaves one condition with it: the same system as before
+        # for the proof, and other words for a person)
+        check(corresponds is None or s["correspondence"] == "corresponds", f"{name}: no new verification is asked for ({s['correspondence']}: {different(s)}, {missing(s)})")
+        check(all(p["status"] == "proved" for q in t["requirements"] for c in q["conditions"] for p in c["propositions"]), f"{name}: the states are those of the saved result")
+        check([m["change"] for m in t["changes"]] == ([what] if what else []), f"{name}: what changed about the condition is named ({t['changes']})")
     requirements.write_text(old, encoding="utf-8", newline="\n")
     lake(r, project)
+
+
+def check_texts_read(x):
+    """A module reads another Lean source, and flowtract.toml, as text: lake does not see a change, a build cures nothing."""
+    print("Lean sources that are read as text")
+    r, project = x.r, x.made.project("dataform", "reads-text")
+    note, toml = project / "Shop" / "PipelineTest" / "Note.lean", project / "flowtract.toml"
+    note.write_text("-- 1\n", encoding="utf-8", newline="\n")
+    replace_in(project / "Shop" / "PipelineTest" / "Requirements.lean", "open Flowtract Flowtract.Sql\n", 'open Flowtract Flowtract.Sql\n\ndef note : String := include_str "Note.lean"\ndef settings : String := include_str "../../flowtract.toml"\n')
+    results = x.fresh("results")
+    code, _, err = r.run("verify", [*r.pipeline("dataform", project), "--save-result", results])
+    lake(r, project)
+    s = x.shown("dataform", project, results, what="text read, nothing changed")
+    check(code == 0 and s["correspondence"] == "corresponds", f"nothing changed: the saved result corresponds (exit {code}: {text(err)[:300]}; {missing(s)}, {different(s)})")
+    for path in (note, toml):
+        was = path.read_text(encoding="utf-8")
+        path.write_text(was + ("-- 2\n" if path == note else "# 2\n"), encoding="utf-8", newline="\n")
+        lake(r, project)
+        s = x.shown("dataform", project, results, what=f"{path.name} changed")
+        check(s["correspondence"] == "cannotBeConfirmed" and missing(s) == COMPILED and not different(s), f"{path.name}, read as text by a module, changed and lake build done: cannot be confirmed ({s['correspondence']}: {missing(s)}, {different(s)})")
+        check(any("verify" in (c["whyNotAvailable"] or "") for c in s["comparisons"] if c["result"] == "missing"), f"{path.name}: the reason says to verify again")
+        path.write_text(was, encoding="utf-8", newline="\n")
+
+
+class Recorder:
+    """A proxy that answers nothing and counts who connects."""
+
+    def __enter__(self):
+        self.seen, self.socket = 0, socket.create_server(("127.0.0.1", 0))
+        threading.Thread(target=self.serve, daemon=True).start()
+        return self
+
+    def serve(self):
+        while True:
+            try:
+                connection, _ = self.socket.accept()
+            except OSError:
+                return
+            self.seen += 1
+            connection.close()
+
+    def env(self, env):
+        proxy = f"http://127.0.0.1:{self.socket.getsockname()[1]}"
+        return {**env, **{k: proxy for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")}, "NO_PROXY": "", "no_proxy": ""}
+
+    def __exit__(self, *_):
+        self.socket.close()
+
+
+def check_no_fetch(x, project, results):
+    """The project names a toolchain that is not installed, and lake would be asked."""
+    print("docs --results fetches nothing")
+    r, named, requirements = x.r, project / "lean-toolchain", project / "Shop" / "PipelineTest" / "Requirements.lean"
+    was, source = named.read_bytes(), requirements.read_bytes()
+    requirements.write_bytes(source + b"\n-- edited\n")
+    with Recorder() as proxy:
+        # the recorder does see what elan does with such a toolchain
+        if shutil.which("elan", path=r.env.get("PATH")):
+            subprocess.run(["elan", "run", "--install", "leanprover/lean4:v4.0.0-flowtract-none", "lean", "--version"], capture_output=True, env=proxy.env(r.env), timeout=120)
+            check(proxy.seen > 0, "the recording proxy sees a fetch of elan")
+        proxy.seen = 0
+        for toolchain, others in ((was, []), (b"leanprover/lean4:v4.0.0-flowtract-none\n", ["otherFiles"])):
+            named.write_bytes(toolchain)
+            code, said, found = docs(r, project, x.fresh("catalog"), ["--results", results, "--framework", "dataform", *AXES, *r.artifacts("dataform")], proxy.env(r.env))
+            s = found[0] if code == 0 else {"comparisons": []}
+            check(code == 0 and proxy.seen == 0, f"{toolchain.decode().strip()}: docs ends with 0 and nothing connected (exit {code}, {proxy.seen} connections: {text(said)[:300]})")
+            check(missing(s) == COMPILED and different(s) == others, f"{toolchain.decode().strip()}: what comes from the compiled project cannot be confirmed ({missing(s)}, {different(s)})")
+        check(all("elan toolchain install" in c["whyNotAvailable"] for c in s["comparisons"] if c["result"] == "missing"), "the reason names the command that installs the toolchain")
+    named.write_bytes(was)
+    requirements.write_bytes(source)
+
+
+def check_records(x):
+    """One statement is changed: what the saved result recorded about every requirement stays readable."""
+    print("the record of every requirement")
+    r, project = x.r, x.made.project("dataform", "records")
+    toml = project / "flowtract.toml"
+    toml.write_text(toml.read_text(encoding="utf-8").replace(TEST, "Shop"), encoding="utf-8", newline="\n")
+    results = x.fresh("results")
+    code, _, err = r.run("verify", [*r.pipeline("dataform", project), "--save-result", results])
+    lake(r, project)
+
+    def status():
+        out = x.fresh("catalog")
+        code, said, _ = docs(r, project, out, ["--results", results, "--framework", "dataform", *AXES, *r.artifacts("dataform")])
+        found = json.loads((out / "catalog.json").read_text(encoding="utf-8"))["status"]["targets"][0] if code == 0 else None
+        check(code == 0, f"docs ends with 0 (exit {code}: {text(said)[:300]})")
+        return found or {"requirements": [], "recorded": None, "correspondence": None}
+
+    now = {q["key"][1]: q["status"] for q in status()["requirements"]}
+    check(code == 0 and len(now) >= 4, f"the saved result gives the states of every requirement (exit {code}: {text(err)[:300]}; {now})")
+    # only the specification is built: the proofs are about the statement as it was
+    requirements = project / "Shop" / "Requirements.lean"
+    text_ = requirements.read_text(encoding="utf-8")
+    changed = re.sub(r"(def amountsPositive[^§]*?)0 < ", r"\g<1>1 < ", text_, count=1)
+    assert changed != text_
+    requirements.write_text(changed, encoding="utf-8", newline="\n")
+    replace_in(toml, 'roots = ["Shop"]', 'roots = ["Shop.Inputs", "Shop.Requirements"]')
+    p = subprocess.run(["lake", "build", "Shop.Requirements"], cwd=project, env=r.env, capture_output=True)
+    check(p.returncode == 0, f"lake builds the specification ({text(p.stdout)[-300:]})")
+    t = status()
+    recorded = {q["key"][1]: q["status"] for q in (t["recorded"] or {}).get("requirements", [])}
+    check(t["requirements"] == [] and t["correspondence"] != "corresponds" and recorded == now, f"no state is given as present, and the record of every requirement is there ({t['correspondence']}: {recorded})")
+
+
+def check_reserved(x):
+    """The author uses the reserved identifier: verify and check refuse it, and docs names it and calls nothing Flowtract's that is not."""
+    print("the reserved identifier used by the author")
+    r, project = x.r, x.made.project("dataform", "reserved")
+    replace_in(project / "Shop" / "PipelineTest" / "Requirements.lean", '{ id := "T-01"\n', '{ id := "flowtract:normal-execution"\n')
+    lake(r, project)
+    out = x.fresh("catalog")
+    code, said, _ = docs(r, project, out)
+    catalog = json.loads((out / "catalog.json").read_text(encoding="utf-8")) if code == 0 else {"requirements": [], "descriptionProblems": []}
+    check(code == 0 and [p["subject"] for p in catalog["descriptionProblems"] if p["fault"] == "reserved-identifier"] != [], f"docs names the problem (exit {code}: {text(said)[:300]}; {catalog['descriptionProblems']})")
+    marks = [(q["item"]["title"], any(a[0] == "addedBy" for a in q["item"]["attributes"])) for q in catalog["requirements"]]
+    check(len(marks) == 2 and [m for t, m in marks if t.startswith("Every valid order")] == [False] and sum(m for _, m in marks) == 1, f"the author's requirement is not marked as added by Flowtract, the common one is ({marks})")
 
 
 def check_read_files(x, project, results):
@@ -295,8 +429,6 @@ def check_refusals(x, project, data):
     doubled = swap(b'\n  "established": true,', b'\n  "established": true,\n  "established": true,')
     cases = [
         ("changed", swap(b'"established": true', b'"established": false'), "changed after it was written"),
-        ("another version", rehashed(swap(SCHEMA.encode(), b"flowtract-saved-result/1")), "flowtract-saved-result/1"),
-        ("the version before, which records no condition of a proposition", rehashed(swap(SCHEMA.encode(), b"flowtract-saved-result/2")), "cannot be confirmed"),
         ("another document", rehashed(swap(SCHEMA.encode(), b"flowtract-verify-output/3")), "flowtract-verify-output/3"),
         ("contradictory", rehashed(swap(b'\n  "exit": 0,', b'\n  "exit": 1,')), "contradicts itself"),
         ("a notice written by hand", rehashed(swap(b'"This is a record of one verification', b'"AUTHENTIC: Flowtract certifies this record of one verification')), "contradicts itself"),
@@ -316,6 +448,20 @@ def check_refusals(x, project, data):
         (directory / NAME).write_bytes(content)
         code, said, _ = docs(r, project, out, ["--results", directory])
         check(code == 3 and word in text(said) and not (out / "catalog.json").exists(), f"{name}: docs ends with 3 and a reason and writes no catalog (exit {code}: {text(said)[:300]})")
+    # a file of an earlier version of the format is one file that cannot be used
+    earlier = rehashed(swap(SCHEMA.encode(), b"flowtract-saved-result/2"))
+    for what, target, good in (("beside a good one", b"flowtract-fixture.mart.other", True), ("alone", VALID_ORDERS.encode(), False)):
+        directory, out = x.fresh("earlier"), x.fresh("catalog")
+        directory.mkdir()
+        (directory / "earlier.flowtract-result.json").write_bytes(rehashed(earlier.replace(b'"target": "' + VALID_ORDERS.encode(), b'"target": "' + target, 1)))
+        if good:
+            (directory / NAME).write_bytes(data)
+        code, said, found = docs(r, project, out, ["--results", directory])
+        status = json.loads((out / "catalog.json").read_text(encoding="utf-8"))["status"] if code == 0 else {}
+        check(code == 0 and len(found or []) == good and [u["file"] for u in status["unusable"]] == ["earlier.flowtract-result.json"] and "flowtract-saved-result/2" in status["unusable"][0]["text"],
+              f"a file of the format before {what}: it is named with the reason, and the rest is shown (exit {code}: {text(said)[:300]})")
+        of = [t for t in status.get("targets", []) if t["target"] == target.decode()]
+        check(len(of) == 1 and of[0]["correspondence"] == "cannotBeConfirmed" and of[0]["requirements"] == [], f"a file of the format before {what}: its target is not confirmed and has no state ({of})")
     directory = x.fresh("refused")
     directory.mkdir()
     code, _, _ = docs(r, project, x.fresh("catalog"), ["--results", directory])
@@ -799,6 +945,9 @@ def main():
             check_not_established(x, project)
             check_changes(x, project, results)
         check_column_names(x)
+        check_texts_read(x)
+        check_records(x)
+        check_reserved(x)
         check_counterexample(x)
         check_untitled(x)
         check_difference(x)
