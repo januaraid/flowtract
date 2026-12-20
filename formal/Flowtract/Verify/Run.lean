@@ -787,7 +787,13 @@ theorem outcome_lib_irrelevant (i : Input) (L L' : ReqLib) (h : L.shape = L'.sha
 
 /-! ## What exit code 0 rests on -/
 
-/-- A run that ends before a report never ends with exit code 0. -/
+/-- 題名: 報告の前に終わる検証は、終了コード 0 で終わらない
+
+A run that ends before a report never ends with exit code 0.
+
+変数:
+* `i` — 検証の入力
+* `o` — 報告の前に終わらせる結果。例: 処理の失敗 -/
 theorem fault_exit (i : Input) (o : Cli.Outcome) (h : fault i = some o) : Cli.exitCode o ≠ 0 := by
   unfold fault at h
   repeat' split at h
@@ -835,6 +841,13 @@ theorem established_certified (i : Input) (L : ReqLib)
     rw [hi] at hc
     cases m <;> cases s <;> cases e <;> simp [certificateFailure, Option.orElse] at hc ⊢
 
+/-- 題名: 製品の検証が終了コード 0 で終わるなら、検証が成立する条件がすべて満たされている
+
+Exit code 0 of the run implies that the request of the run is verified (`Flowtract.verify`).
+
+変数:
+* `i` — 検証の入力
+* `L` — ライブラリ -/
 theorem outcome_zero (i : Input) (L : ReqLib) (h : Cli.exitCode (outcomeWith i L) = 0) :
     verify (checkers i L) (request i) = true := by
   unfold outcomeWith at h
@@ -1515,6 +1528,16 @@ theorem counterexample_not_established (i : Input) (L : ReqLib) (p : PropSpec)
 
 /-! ## Checking one product (`flowtract check`) -/
 
+/-- The checkers of a draft: the statements and assumptions of the project, and nothing that
+could accept a proof.
+
+意味: 下書きの検査に使う検査器の一式。プロジェクトの要件の文と前提だけを持ち、証明も反例も受理しない。 -/
+def draftCheckers (consts : List Spec.ConstInfo) : Checkers :=
+  { kernel := fun _ _ => false, audit := fun _ => false, counterexample := fun _ _ => false,
+    satWitness := fun _ _ => false, satRefutation := fun _ _ => false, resolve := fun _ => none,
+    lib := libOf consts, registry := Registry.core, catalog := fun _ _ => none,
+    graph := fun _ => none, config := fun _ => none, semantics := "", spec := fun _ _ => none }
+
 /-- **The problems of a requirement draft**: the structural problems of the concrete form
 (`Spec.System.problems`) and those of the abstract draft check (`Assist.draftProblems`),
 as lines of text. A draft without any proposition has no problem unless something else is
@@ -1525,13 +1548,8 @@ wrong. `target` is the target named on the command line, if one was.
 コマンドラインで対象を指定したときの対象。 -/
 def draftProblems (consts : List Spec.ConstInfo) (specDigest : Digest) (s : Spec.System)
     (target : Option String) : List String :=
-  let c : Checkers :=
-    { kernel := fun _ _ => false, audit := fun _ => false, counterexample := fun _ _ => false,
-      satWitness := fun _ _ => false, satRefutation := fun _ _ => false, resolve := fun _ => none,
-      lib := libOf consts, registry := Registry.core, catalog := fun _ _ => none,
-      graph := fun _ => none, config := fun _ => none, semantics := "", spec := fun _ _ => none }
   (s.problems consts).map Spec.Problem.describe ++
-    (Assist.draftProblems c (target.getD s.target) ⟨s.identity consts specDigest []⟩).filterMap fun
+    (Assist.draftProblems (draftCheckers consts) (target.getD s.target) ⟨s.identity consts specDigest []⟩).filterMap fun
       | .notWellFormed => some "the requirement system is not well formed: a proposition key is repeated, or one assumption name has two contents"
       | .wrongTarget => some ("the requirement system is about " ++ s.target ++ ", not about the named target")
       | .assumptionUndefined a => some ("the assumption " ++ a.1 ++ " is not defined")

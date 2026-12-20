@@ -1,0 +1,435 @@
+import Flowtract.Verify.ProductRun
+
+/-!
+# Flowtract.Verify.PrintedReport — the report of a run, as it is printed
+
+`Flowtract.mkReport` defines what a report holds. What `flowtract verify` prints is made from
+it by `Verify.resultMembers` and `Verify.reportJson`. The theorems here are about the printed
+lists: which counterexamples, which items of evidence, which assumptions and which conditions
+without a proposition are in them, and what every end names.
+-/
+
+namespace Flowtract
+
+/-! ## Reasons of a result that is not proved -/
+
+/-- 題名: 未証明の理由に「対応範囲外」が挙がるのは、証拠を見る前の検査がそう決めたとき、または、証明・反例・異常がどれも無く、対応範囲外と判定された証拠があるとき、かつそのときに限る
+
+変数:
+* `c` — 検査器の一式
+* `r` — 検証の依頼
+* `p` — 仕様の命題 -/
+theorem rowReasons_unsupported_iff (c : Checkers) (r : Request) (p : PropSpec) :
+    .unsupported ∈ rowReasons c r p ↔
+      propositionPrecheck c r p = some .unsupported ∨
+      (propositionPrecheck c r p = none ∧ ¬ HasAnomaly c r p ∧ ¬ HasVerdict c r p .proved ∧
+        ¬ HasVerdict c r p .refuted ∧ HasVerdict c r p .unsupported) := by
+  have hv : HasVerdict c r p .unsupported ↔
+      ∃ e ∈ attemptsOf r p, (evidenceVerdict c r.spec r.impl.version p e).reason = some .unsupported := by
+    simp only [HasVerdict, attemptsOf, List.mem_filter, beq_iff_eq, and_assoc]
+    constructor
+    · rintro ⟨e, h1, h2, h3⟩; exact ⟨e, h1, h2, by rw [h3]; rfl⟩
+    · rintro ⟨e, h1, h2, h3⟩
+      refine ⟨e, h1, h2, ?_⟩
+      cases h : evidenceVerdict c r.spec r.impl.version p e <;> rw [h] at h3 <;> simp_all [Verdict.reason]
+  unfold rowReasons rowOutcome
+  cases hg : propositionPrecheck c r p with
+  | some x => rcases propositionPrecheck_some c r p x hg with rfl | rfl <;> simp
+  | none =>
+    by_cases ha : HasAnomaly c r p <;> by_cases hp : HasVerdict c r p .proved <;>
+      by_cases hr : HasVerdict c r p .refuted <;>
+      by_cases hi : HasVerdict c r p .invalidAssumptions <;>
+      by_cases he : (attemptsOf r p).isEmpty = true <;> simp [ha, hp, hr, hi, he, hv]
+    all_goals
+      rw [List.isEmpty_iff] at he; simp [he]
+
+/-- 題名: 未証明の理由に「入力が使えない」が挙がるのは、証拠を見る前の検査がそう決めたとき、かつそのときに限る
+
+変数:
+* `c` — 検査器の一式
+* `r` — 検証の依頼
+* `p` — 仕様の命題 -/
+theorem rowReasons_unusable_iff (c : Checkers) (r : Request) (p : PropSpec) :
+    .unusableInput ∈ rowReasons c r p ↔ propositionPrecheck c r p = some .unusableInput := by
+  have hreason : ∀ e : ProofEvidence,
+      (evidenceVerdict c r.spec r.impl.version p e).reason ≠ some .unusableInput :=
+    fun e => (Verdict.reason_of_evidence _).2.2
+  unfold rowReasons rowOutcome
+  cases hg : propositionPrecheck c r p with
+  | some x => rcases propositionPrecheck_some c r p x hg with rfl | rfl <;> simp
+  | none =>
+    by_cases ha : HasAnomaly c r p <;> by_cases hp : HasVerdict c r p .proved <;>
+      by_cases hr : HasVerdict c r p .refuted <;>
+      by_cases hi : HasVerdict c r p .invalidAssumptions <;>
+      by_cases he : (attemptsOf r p).isEmpty = true <;> simp [ha, hp, hr, hi, he, hreason]
+
+/-- The conditions on the input of a verification, which come before the supported range.
+
+意味: 検証の条件のうち、対応範囲より先に確かめる、入力が使えるかの条件がすべて成り立つこと。仕様が整っている、
+対象が一致する、仕様が読み取ったものと一致する、証拠の来歴、証拠と命題の対応、実装の識別。 -/
+def inputUsable (c : Checkers) (r : Request) : Bool :=
+  decide r.spec.WellFormed && r.spec.target == r.target &&
+    c.spec r.spec.specDigest r.target == some r.spec && bindingsOk r && evidenceMatchedOk r &&
+    identityOk c r.spec.target r.impl.version r.closureOrder
+
+/-- The conditions on the supported range.
+
+意味: 検証の条件のうち、対応範囲の条件（実行設定と依存閉包）がすべて成り立つこと。 -/
+def rangeSupported (c : Checkers) (r : Request) : Bool :=
+  environmentOk c r.impl.version r.closureOrder && closureStatus c r.impl.version == .supported
+
+/-- 題名: 報告の終了の大分類は、証拠の矛盾（処理エラー）、使えない入力、対応範囲外、文の型（使えない入力）、証明の不足、の順に最初に当たるもので決まる
+
+**The order in which the conditions of a report decide its exit class**, spelled out: the first
+of the five groups that does not hold gives the class, and "success" means that all hold.
+
+変数:
+* `c` — 検査器の一式
+* `r` — 検証の依頼 -/
+theorem exitClass_order (c : Checkers) (r : Request) :
+    (mkReport c r).exitClass =
+      if evidenceConsistentOk c r = false then .failure
+      else if inputUsable c r = false then .unusableInput
+      else if rangeSupported c r = false then .unsupported
+      else if typesOk c r = false then .unusableInput
+      else if r.spec.propositions = [] ∨ obligationsOk c r = false then .notEstablished
+      else .success := by
+  show exitClassOf VerifyCondition.exitClass (verifyConditions c r) = _
+  unfold exitClassOf firstFailed verifyConditions inputUsable rangeSupported
+  cases h1 : evidenceConsistentOk c r
+  · simp [VerifyCondition.exitClass]
+  cases h2 : decide r.spec.WellFormed
+  · simp [VerifyCondition.exitClass]
+  cases h3 : r.spec.target == r.target
+  · simp [VerifyCondition.exitClass]
+  cases h4 : c.spec r.spec.specDigest r.target == some r.spec
+  · simp [VerifyCondition.exitClass]
+  cases h5 : bindingsOk r
+  · simp [VerifyCondition.exitClass]
+  cases h6 : evidenceMatchedOk r
+  · simp [VerifyCondition.exitClass]
+  cases h7 : identityOk c r.spec.target r.impl.version r.closureOrder
+  · simp [VerifyCondition.exitClass]
+  cases h8 : environmentOk c r.impl.version r.closureOrder
+  · simp [VerifyCondition.exitClass]
+  cases h9 : closureStatus c r.impl.version == .supported
+  · simp [VerifyCondition.exitClass]
+  cases h10 : typesOk c r
+  · simp [VerifyCondition.exitClass]
+  cases h11 : r.spec.propositions with
+  | nil => simp [VerifyCondition.exitClass]
+  | cons p ps =>
+    cases h12 : obligationsOk c r <;> simp [VerifyCondition.exitClass]
+
+/-- 題名: 成功した実行が同じ 2 つの意味のもとでは、事後条件の性質が成り立つかどうかは同じである
+
+**A postcondition says nothing about runs that do not succeed**: failures may be added or
+removed without changing whether it holds.
+
+変数:
+* `run` — 実行の意味
+* `run'` — 成功した実行だけが同じ、別の実行の意味。例: 失敗する場合を加えたもの
+* `c` — 前提と事後条件
+* `i` — 入力
+* `s` — 成功した実行の結果 -/
+theorem partialCorrect_only_success {I S : Type} (run run' : Semantics I S) (c : Contract I S)
+    (h : ∀ i s, run i (.success s) ↔ run' i (.success s)) :
+    PartialCorrect run c ↔ PartialCorrect run' c := by
+  simp [PartialCorrect, h]
+
+/-- 題名: （検査器が健全なら）成功の命題の行が、テーブルが既にある実行の「すべて」に及ぶと示すなら、更新前の状態をどう差し替えても、使う前提を満たす入力で実行は必ず成功する
+
+変数:
+* `E` — 信頼される翻訳
+* `c` — 検査器の一式
+* `r` — 検証の依頼
+* `p` — 成功の保証の命題
+* `cv` — その行が示す範囲
+* `rd` — 命題の文
+* `sem` — 検証した版のパイプラインの意味
+* `db` — 入力のデータベース
+* `pre` — 対象テーブルの、更新前の状態
+* `t` — 成功した実行の結果
+* `o` — 実行の結果 -/
+theorem coverage_success_every_prestate (E : Elab) (c : Checkers) (hc : CheckersSound E c)
+    (r : Request) (p : PropSpec) (hk : p.kind = .success) (cv : PreStateCoverage)
+    (h : rowCoverage c r p = some cv) (hu : cv.update = .every) :
+    ∃ rd sem, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧
+      versionSem E r.impl.version r.spec.target = some sem ∧
+      ∀ (db : Sql.Database) (pre : Pipeline.PreState), asDenote E (rowUsed c r p) db →
+        (∃ t, sem (Pipeline.withPre db r.spec.target pre) (.success t)) ∧
+        ∀ o, sem (Pipeline.withPre db r.spec.target pre) o → ∃ t, o = .success t := by
+  have hpr := coverage_only_proved c r p cv h (Or.inr (by rw [hu]; decide))
+  unfold rowCoverage at h
+  split at h
+  · cases h
+    have hall := ((coverageOf_spec _ _).2.1.1 hu).2
+    have hg := rowUsed_sufficient E c hc r p hpr
+    simp only [Goal.denote, genGoal, hk] at hg
+    obtain ⟨rd, sem, h1, h2, h3, hpc⟩ := hg
+    refine ⟨rd, sem, h1, h2, h3, fun db pre ha => hpc _ ?_⟩
+    refine (row_covers_every_prestate E c hc r p (fun u hu' => ?_) db pre).2 ha
+    obtain ⟨hm, hab⟩ := (row_used_iff c r p u).1 hu'
+    rw [hab]
+    exact hall _ (List.mem_map.2 ⟨_, hm, rfl⟩)
+  · cases h
+
+end Flowtract
+
+namespace Flowtract.Verify
+
+open Flowtract Flowtract.Sql Flowtract.Pipeline
+open Flowtract.Adapter (Json)
+
+/-! ## The counterexamples of the printed report -/
+
+/-- 題名: 報告に反例として並ぶのは、結果が「反例あり」の命題の行と、その命題について確認された反例の証拠との組であり、そのすべてである
+
+変数:
+* `i` — 検証の入力
+* `r` — 報告
+* `x` — 命題の行と証拠の組 -/
+theorem mem_confirmedCounterexamples (i : Input) (r : Report) (x : ObligationRow × Entry) :
+    x ∈ confirmedCounterexamples i r ↔
+      x.1 ∈ r.obligations ∧ x.1.result = .refuted ∧ x.2 ∈ entries i ∧ x.2.refutes = true ∧
+        (x.2.evidence.proposition, x.2.evidence.kind) = x.1.key := by
+  simp only [confirmedCounterexamples, List.mem_flatMap, List.mem_filter, List.mem_map,
+    Bool.and_eq_true, beq_iff_eq]
+  constructor
+  · rintro ⟨row, ⟨h1, h2⟩, en, ⟨h3, h4, h5⟩, rfl⟩
+    exact ⟨h1, h2, h3, h5, h4⟩
+  · rintro ⟨h1, h2, h3, h5, h4⟩
+    exact ⟨x.1, ⟨h1, h2⟩, x.2, ⟨h3, h4, h5⟩, rfl⟩
+
+/-- 題名: 終了コード 1 で終わった検証では、確認された反例は 1 つも漏れずに報告に並ぶ
+
+**No confirmed counterexample is missing from the report** of a run that ends with "not
+established". (With a checked proof and a confirmed counterexample of one proposition the run
+ends with 5 instead.)
+
+変数:
+* `i` — 検証の入力
+* `L` — ライブラリ
+* `r` — その実行の報告
+* `en` — 確認された反例の証拠
+* `row` — その命題の行 -/
+theorem confirmed_printed (i : Input) (L : ReqLib) (r : Report)
+    (ho : outcomeWith i L = .verified r) (h1 : Cli.exitCode (outcomeWith i L) = 1)
+    (en : Entry) (hen : en ∈ entries i) (hr : en.refutes = true) :
+    ∃ row, (row, en) ∈ confirmedCounterexamples i r := by
+  obtain ⟨hf, h1'⟩ := (outcome_one i L).1 h1
+  have hrep : r = mkReport (checkers i L) (request i) := by
+    simp only [outcomeWith, hf, Cli.verifyOutcome, Cli.Outcome.verified.injEq] at ho
+    exact ho.symm
+  have hcls : (mkReport (checkers i L) (request i)).exitClass = .notEstablished := by
+    simp only [Cli.verifyOutcome, Cli.exitCode, Cli.Outcome.exitClass] at h1'
+    cases hx : (mkReport (checkers i L) (request i)).exitClass <;> rw [hx] at h1' <;>
+      simp [ExitClass.code] at h1' ⊢
+  obtain ⟨hno, -, -, -, -, -, hver, hsup, hty, -⟩ := (exit_notEstablished_iff _ _).1 hcls
+  have hen' := hen
+  simp only [entries, List.mem_map] at hen
+  obtain ⟨⟨e, k⟩, -, hee⟩ := hen
+  have hr' := hr
+  simp only [Entry.refutes, Bool.and_eq_true] at hr'
+  obtain ⟨hc, hm⟩ := hr'
+  have hce : e.counterexample.isSome = true := by rw [← hee] at hc; exact hc
+  have hx : ∃ x, expected i.system e = some x := by
+    rw [← hee] at hm
+    cases hx : expected i.system e with
+    | none => rw [hx] at hm; split at hm <;> simp_all
+    | some x => exact ⟨x, rfl⟩
+  obtain ⟨x, hx⟩ := hx
+  simp only [expected, Option.map_eq_some_iff] at hx
+  obtain ⟨sp, hsp, -⟩ := hx
+  cases hp : i.propOf e with
+  | none => rw [propOf_propositionOf, hsp] at hp; cases hp
+  | some p =>
+    have hf' := hp
+    simp only [Input.propOf] at hf'
+    have hkey := List.find?_some hf'
+    simp only [beq_iff_eq] at hkey
+    have hpm : p ∈ i.spec.propositions := List.mem_of_find?_eq_some hf'
+    have hgoal : en.goal = some (genGoal i.spec i.impl.version p (i.spec.statedFor p)) := by
+      rw [← hee]; simp [hp, Input.goalRefs, hce]
+    have hcx : (checkers i L).counterexample (genGoal i.spec i.impl.version p (i.spec.statedFor p))
+        en.proofDigest = true := by
+      simp only [checkers, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
+      exact ⟨en, hen', ⟨hgoal, rfl⟩, hr⟩
+    have hev : (en.evidence.proposition, en.evidence.kind) = p.key := by rw [← hee]; exact hkey.symm
+    have href : HasVerdict (checkers i L) (request i) p .refuted := by
+      refine ⟨Entry.toEvidence i en, List.mem_map.2 ⟨en, hen', rfl⟩, by simp [Entry.toEvidence, hev], ?_⟩
+      show classify (observeWith (checkers i L) (i.spec.statedFor p) (genGoal i.spec i.impl.version p)
+        (Entry.toEvidence i en).goal (Entry.toEvidence i en).artifact _ _) = .refuted
+      have hg' : (Entry.toEvidence i en).goal =
+          genGoal i.spec i.impl.version p (i.spec.statedFor p) := by simp [Entry.toEvidence, hgoal]
+      have hart : (Entry.toEvidence i en).artifact = .counterexample en.proofDigest := by
+        simp [Entry.toEvidence, hc]
+      rw [hg', hart]
+      simp [observeWith, hcx, classify]
+    have hpre : propositionPrecheck (checkers i L) (request i) p = none :=
+      (propositionPrecheck_none_iff _ _ _).2 ⟨hver, hsup, hty.1 p hpm⟩
+    have hres : rowResult (checkers i L) (request i) p = .refuted :=
+      (rowResult_refuted_iff _ _ _).2 ⟨hver, hsup, hty.1 p hpm, href,
+        fun h => hno p hpm (.inl ⟨hpre, h, href⟩), fun h => hno p hpm (.inr h)⟩
+    refine ⟨obligationRow (checkers i L) (request i) p, (mem_confirmedCounterexamples i r _).2 ?_⟩
+    rw [hrep]
+    exact ⟨List.mem_map.2 ⟨p, hpm, rfl⟩, hres, hen', hr, hev⟩
+
+/-- 題名: 報告の反例はどれも、形式モデル上の反例で BigQuery では再現を確かめていないと記され、カーネルが確かめたデータを内容に持つ
+
+**What a printed counterexample says about itself.** The scope is always the formal model, the
+member about BigQuery is always "not reproduced", and the content is made from the data the
+kernel was asked about.
+
+変数:
+* `i` — 検証の入力
+* `row` — 命題の行
+* `en` — 確認された反例の証拠
+* `cx` — その反例のデータ -/
+theorem confirmedJson_facts (i : Input) (row : ObligationRow) (en : Entry) (cx : Counterexample)
+    (h : en.fact.bind (·.counterexample) = some cx) :
+    (confirmedJson i row en).get? "scope" = some (.str "formalModel") ∧
+    (confirmedJson i row en).get? "reproducedOnBigQuery" = some (.bool false) ∧
+    (confirmedJson i row en).get? "content" = some (counterexampleDataJson i true cx) := by
+  refine ⟨rfl, rfl, ?_⟩
+  show some (match en.fact.bind (·.counterexample) with
+    | some cx => counterexampleDataJson i true cx
+    | none => .null) = _
+  rw [h]
+
+/-! ## The other lists -/
+
+/-- 題名: 証拠はどれも、その命題の行か、どの命題にも当たらない証拠の一覧に書かれる
+
+**No item of evidence disappears from the printed report.** The row of a proposition prints
+every entry with its key (`obligationJson`, `normalExecutionJson`).
+
+変数:
+* `i` — 検証の入力
+* `L` — ライブラリ
+* `en` — 証拠と事実の組
+* `row` — 報告の、命題の行
+* `u` — 報告の、どの命題にも当たらない証拠 -/
+theorem evidence_printed (i : Input) (L : ReqLib) (en : Entry) (hen : en ∈ entries i) :
+    (∃ row ∈ (mkReport (checkers i L) (request i)).obligations,
+      en ∈ (entries i).filter fun en => (en.evidence.proposition, en.evidence.kind) == row.key) ∨
+    ∃ u ∈ (mkReport (checkers i L) (request i)).unmatched,
+      u.key = (en.evidence.proposition, en.evidence.kind) := by
+  rcases evidence_reported (checkers i L) (request i) (Entry.toEvidence i en)
+    (List.mem_map.2 ⟨en, hen, rfl⟩) with ⟨p, hp, hk, -⟩ | ⟨u, hu, hk, -⟩
+  · exact .inl ⟨_, (mkReport_obligations _ _).2 p hp, List.mem_filter.2 ⟨hen, beq_iff_eq.2 hk⟩⟩
+  · exact .inr ⟨u, hu, hk⟩
+
+/-- 題名: 報告の前提の行から重なりを除いても、どの前提も、その使用の区分とともに残り、新しい行は増えない
+
+変数:
+* `r` — 報告
+* `a` — 前提の行 -/
+theorem rowsOnce_same (r : Report) :
+    (∀ a ∈ r.assumptionRows, ∃ b ∈ rowsOnce r, b.assumption = a.assumption ∧ b.use = a.use) ∧
+      ∀ b ∈ rowsOnce r, b ∈ r.assumptionRows := by
+  have key : ∀ (xs acc : List AssumptionRow),
+      let out := xs.foldl (fun acc a =>
+        if acc.any (fun b => b.assumption == a.assumption && b.use == a.use) then acc else acc ++ [a]) acc
+      (∀ a, a ∈ acc ∨ a ∈ xs → ∃ b ∈ out, b.assumption = a.assumption ∧ b.use = a.use) ∧
+        ∀ b ∈ out, b ∈ acc ∨ b ∈ xs := by
+    intro xs
+    induction xs with
+    | nil =>
+      intro acc
+      exact ⟨fun a ha => ⟨a, ha.resolve_right (by simp), rfl, rfl⟩, fun b hb => .inl hb⟩
+    | cons x xs ih =>
+      intro acc
+      simp only [List.foldl_cons]
+      by_cases hx : acc.any (fun b => b.assumption == x.assumption && b.use == x.use) = true
+      · rw [ite_eq_left hx]
+        obtain ⟨h1, h2⟩ := ih acc
+        refine ⟨fun a ha => ?_, fun b hb => ?_⟩
+        · rcases ha with ha | ha
+          · exact h1 a (.inl ha)
+          · rcases List.mem_cons.1 ha with rfl | ha
+            · obtain ⟨c, hc, he⟩ := List.any_eq_true.1 hx
+              simp only [Bool.and_eq_true, beq_iff_eq] at he
+              obtain ⟨b, hb, h3, h4⟩ := h1 c (.inl hc)
+              exact ⟨b, hb, h3.trans he.1, h4.trans he.2⟩
+            · exact h1 a (.inr ha)
+        · exact (h2 b hb).imp_right (List.mem_cons_of_mem _)
+      · rw [ite_eq_right hx]
+        obtain ⟨h1, h2⟩ := ih (acc ++ [x])
+        refine ⟨fun a ha => h1 a ?_, fun b hb => ?_⟩
+        · rcases ha with ha | ha
+          · exact .inl (List.mem_append_left _ ha)
+          · rcases List.mem_cons.1 ha with rfl | ha
+            · exact .inl (by simp)
+            · exact .inr ha
+        · rcases h2 b hb with h | h
+          · rcases List.mem_append.1 h with h | h
+            · exact .inl h
+            · exact .inr (by simp at h; simp [h])
+          · exact .inr (List.mem_cons_of_mem _ h)
+  obtain ⟨h1, h2⟩ := key r.assumptionRows []
+  exact ⟨fun a ha => h1 a (.inr ha), fun b hb => (h2 b hb).resolve_left (by simp)⟩
+
+/-- 題名: 報告の「形式命題の無い条件」に並ぶのは、要件体系の条件のうち命題が 1 つも無いものであり、そのすべてである
+
+変数:
+* `s` — 要件体系
+* `x` — 報告に書く条件。名前、要件の識別子、条件の文
+* `q` — 要件体系の要件
+* `k` — 要件の中での条件の順番
+* `c` — 要件の条件 -/
+theorem mem_unformalizedConditions (s : Spec.System) (x : UnformalizedCondition) :
+    x ∈ unformalizedConditions s ↔ ∃ q ∈ s.requirements, ∃ (k : Nat) (c : Spec.Condition),
+      q.conditions[k]? = some c ∧ c.propositions = [] ∧
+        x = ⟨Spec.conditionLabel q.id k, q.id, c.text⟩ := by
+  simp only [unformalizedConditions, List.mem_flatMap, List.mem_filterMap, Prod.exists,
+    List.mem_zipIdx_iff_getElem?, List.isEmpty_iff]
+  constructor
+  · rintro ⟨q, hq, c, k, hc, h⟩
+    split at h
+    · rename_i he; cases h; exact ⟨q, hq, k, c, hc, he, rfl⟩
+    · cases h
+  · rintro ⟨q, hq, k, c, hc, he, rfl⟩
+    exact ⟨q, hq, c, k, hc, by simp [he]⟩
+
+/-! ## What every end names -/
+
+/-- 題名: JSON の報告はどの終わり方でも、終了コード・機械可読の理由・見出しを持ち、それは今回の結果のものである
+
+変数:
+* `i` — 検証の入力
+* `g` — 要件体系と証拠の出どころ
+* `o` — 検証の結果 -/
+theorem reportJson_exit (i : Input) (g : Origin) (o : Cli.Outcome) :
+    (reportJson i g o).get? "exit" = some (Translate.nat (Cli.exitCode o)) ∧
+    (reportJson i g o).get? "reason" = some (reasonJson o) ∧
+    (reportJson i g o).get? "message" = some (.str (headline i.translation.target o)) := by
+  refine ⟨?_, ?_, ?_⟩ <;> rfl
+
+/-- 題名: 報告に至らなかった検証の JSON は、成立していないと書かれ、命題の結果を 1 つも持たない
+
+変数:
+* `i` — 検証の入力
+* `g` — 要件体系と証拠の出どころ
+* `o` — 報告を伴わない結果。例: 処理の失敗
+* `r` — 報告 -/
+theorem reportJson_no_result (i : Input) (g : Origin) (o : Cli.Outcome)
+    (h : ∀ r, o ≠ .verified r) :
+    (reportJson i g o).get? "established" = some (.bool false) ∧
+    (reportJson i g o).get? "propositions" = none := by
+  cases o <;> first | (exact absurd rfl (h _)) | skip
+  all_goals
+    constructor
+    · rfl
+    · unfold reportJson; by_cases hv : viewTarget i.model <;> simp [hv, basisMembers] <;> rfl
+
+/-- 題名: 中断の機械可読の理由が同じなら、中断させた上限の種類（時間かメモリか）も同じである
+
+変数:
+* `k` — 中断させた上限の種類
+* `k'` — 別の中断の、上限の種類 -/
+theorem interrupted_names_limit (k k' : Cli.LimitKind)
+    (h : reasonJson (.interrupted k) = reasonJson (.interrupted k')) : k = k' := by
+  cases k <;> cases k' <;> first | rfl | (simp [reasonJson] at h)
+
+end Flowtract.Verify

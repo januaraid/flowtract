@@ -45,8 +45,9 @@ inductive UpdatePath where
   deriving DecidableEq, Repr
 
 /-- **A presentation of one run of an incremental node**, with the five parts kept apart.
-`violation` is the author's pointer to what violates the requirement (rows of the state after
-the update, for display); what is confirmed is decided by the refutation, not by it.
+`violation` are rows of the state after the update that show where the requirement is violated;
+that they are rows of that state is part of what is confirmed (`ViolatesPost`), that they are
+the cause is not.
 
 意味: 増分更新のノード 1 回の実行の提示。更新前の対象テーブルの状態、今回の入力データ、実行の経路、
 更新後の状態、要件に違反した箇所（表示のための行）を別々に持つ。 -/
@@ -58,7 +59,7 @@ structure UpdateCounterexample where
   path : UpdatePath
   /-- 意味: 更新後の状態（または失敗）。 -/
   postState : Outcome Table
-  /-- 意味: 要件に違反した行（表示のため。確認されるのは反駁の定理による）。 -/
+  /-- 意味: 要件に違反した箇所として示す、更新後の状態の行。 -/
   violation : List Row := []
 
 /-- **The database a presentation runs the node on**: the inputs, with the node's own table
@@ -191,14 +192,25 @@ theorem nodeSem_iff_path {α : Type} (sem : α → Semantics Database Table) (n 
         cases h1
         exact .inr h2
 
-/-- **A presentation violates a postcondition** when its path is permitted on its database and
-the state after the update is a table on which the postcondition fails.
+/-- **A presentation violates a postcondition** when its path is permitted on its database, the
+state after the update is a table on which the postcondition fails, and the rows shown as the
+place of the violation are rows of that table.
 
 意味: 提示が事後条件に違反すること。経路がそのデータベースで許され、更新後の状態が、事後条件の成り立たない
-テーブルであること。 -/
+テーブルで、違反した箇所として示す行が、どれもそのテーブルの行であること。 -/
 def ViolatesPost {α : Type} (sem : α → Semantics Database Table) (n : String) (P : NodeProgram α)
     (inc : Incremental α) (post : Table → Prop) (c : UpdateCounterexample) : Prop :=
-  Permits sem n P inc (c.db n) c.path c.postState ∧ ∃ t, c.postState = .success t ∧ ¬ post t
+  Permits sem n P inc (c.db n) c.path c.postState ∧
+    ∃ t, c.postState = .success t ∧ ¬ post t ∧ ∀ r ∈ c.violation, r ∈ t
+
+/-- **A presentation violates normal execution** when its path is permitted on its database and
+does not end with a table.
+
+意味: 提示が正常実行に違反すること。経路がそのデータベースで許され、更新後の状態が成功ではないこと（失敗、
+または停止しない）。 -/
+def ViolatesSuccess {α : Type} (sem : α → Semantics Database Table) (n : String)
+    (P : NodeProgram α) (inc : Incremental α) (c : UpdateCounterexample) : Prop :=
+  Permits sem n P inc (c.db n) c.path c.postState ∧ ∀ t, c.postState ≠ .success t
 
 /-- 題名: 増分更新のノードについて違反を示す提示があれば、「ノードのどの成功した実行でも事後条件が成り立つ」は成り立たない
 
@@ -218,8 +230,44 @@ theorem violates_refutes {α : Type} (sem : α → Semantics Database Table) (n 
     (c : UpdateCounterexample) (hv : ViolatesPost sem n P inc post c) :
     ¬ ∀ db t, nodeSem sem n P db (.success t) → post t := by
   intro hall
-  obtain ⟨hp, t, ht, hn⟩ := hv
+  obtain ⟨hp, t, ht, hn, -⟩ := hv
   rw [ht] at hp
   exact hn (hall _ t ((nodeSem_iff_path sem n P inc h _ _).2 ⟨c.path, hp⟩))
+
+/-- 題名: 前提を満たす提示が違反を示せば、前提を満たすどの入力についても事後条件が成り立つ、とは言えず、正常に終わる、とも言えない
+
+**An admissible presentation refutes what is stated about the admissible inputs only.** The
+domain is the one of `domain_eq`: databases that satisfy the premises about the inputs, with a
+state before the update that satisfies the premises about that state.
+
+**前提を満たす提示が違反を示せば、同じ前提を満たすデータベースに限って述べた性質も成り立たない。**
+事後条件についても、正常実行（どの実行も成功で終わること）についても同じである。
+
+変数:
+* `sem` — クエリの意味
+* `n` — ノードの名前
+* `P` — ノードの定義
+* `inc` — 増分の宣言
+* `InputsOK` — 入力についての前提。ノード自身のテーブルを読まない
+* `PreOK` — 更新前の状態についての前提
+* `post` — 事後条件。例: 金額はすべて正
+* `c` — 前提を満たす提示 -/
+theorem admissible_violation_refutes {α : Type} (sem : α → Semantics Database Table) (n : String)
+    (P : NodeProgram α) (inc : Incremental α) (h : P.incremental = some inc)
+    (InputsOK : Database → Prop) (PreOK : PreState → Prop)
+    (hI : ∀ db s, InputsOK (withPre db n s) ↔ InputsOK db) (post : Table → Prop)
+    (c : UpdateCounterexample) (ha : Admissible InputsOK PreOK c) :
+    (ViolatesPost sem n P inc post c →
+      ¬ ∀ db, InputsOK db ∧ PreOK (db n) → ∀ t, nodeSem sem n P db (.success t) → post t) ∧
+    (ViolatesSuccess sem n P inc c →
+      ¬ ∀ db, InputsOK db ∧ PreOK (db n) → ∀ o, nodeSem sem n P db o → ∃ t, o = .success t) := by
+  have hadm : InputsOK (c.db n) ∧ PreOK (c.db n n) :=
+    ⟨(hI _ _).2 ha.1, by rw [UpdateCounterexample.db_self]; exact ha.2⟩
+  refine ⟨fun hv hall => ?_, fun hv hall => ?_⟩
+  · obtain ⟨hp, t, ht, hn, -⟩ := hv
+    rw [ht] at hp
+    exact hn (hall _ hadm t ((nodeSem_iff_path sem n P inc h _ _).2 ⟨_, hp⟩))
+  · obtain ⟨t, ht⟩ := hall _ hadm _ ((nodeSem_iff_path sem n P inc h _ _).2 ⟨_, hv.1⟩)
+    exact hv.2 t ht
 
 end Flowtract.Verify.Update

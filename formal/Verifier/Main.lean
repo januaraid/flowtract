@@ -640,14 +640,6 @@ def projectTexts (l : Kernel.Loaded) (x : Catalog.Extraction) (p : ProjectIn) (n
     | none => []).eraseDups
   return { text := fun d => (texts.lookup d).join, deps := fun d => (deps.lookup d).join, outside }
 
-/-- The system of the target among the systems read. -/
-def systemFor (target : String) (systems : List Spec.System) (constant : String) :
-    Except String Spec.System :=
-  match systems.filter (·.target == target) with
-  | [s] => pure s
-  | [] => throw ("the constant " ++ constant ++ " states no requirement system for the target " ++ target)
-  | _ => throw ("the constant " ++ constant ++ " states more than one requirement system for the target " ++ target)
-
 /-- The answer of `check`: the first line, then the problems. In the text form every
 problem and every confirmed counterexample is one physical line (`firstLine`): they name
 identifiers of propositions, which authors wrote. -/
@@ -844,7 +836,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
   match p.mode, translation with
   | .checkRequirement, _ =>
     let chosen ← if target.isEmpty then pure systems else
-      match systemFor target systems cfg.systems with
+      match Verify.systemFor target systems cfg.systems with
       | .ok s => pure [s]
       | .error e => return unusable p.shape e
     let mut problems : List String := []
@@ -862,7 +854,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
     return checkEnd p "requirement" target o problems []
   | _, none => return failed p.shape "an operation about a pipeline was run without a translation"
   | mode, some t =>
-    let s ← match systemFor target systems cfg.systems with
+    let s ← match Verify.systemFor target systems cfg.systems with
       | .ok s => pure s
       | .error e => return unusable p.shape e
     let evidence ← if p.proofs then
