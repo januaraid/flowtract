@@ -128,9 +128,10 @@ a release was actually tried on is on its release page.
   artifacts.
 
 Not needed: Rust, a C or C++ compiler, Bazel, a WebAssembly toolchain, Docker, WSL,
-Python, administrator rights. Flowtract itself connects to nothing. `lake`, the build
-tool of Lean, which Flowtract starts in your Lean project, fetches the Lean packages
-that project requires — among them the Flowtract Lean package, from this repository.
+Python, administrator rights. Flowtract itself connects to nothing. The Lean packages
+your project requires — among them the Flowtract Lean package, from this repository —
+are fetched by you, once, with `lake`, the build tool of Lean (the steps below);
+Flowtract does not fetch them.
 
 ### Install
 
@@ -672,7 +673,7 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   and the project's `flowtract.toml`, **have `lake` build the Lean project into
   Flowtract's build area `<project>/.flowtract`** — which executes the project's
   lakefile and Lean code, also the code of a proof file, with your rights, without a
-  sandbox, and may make `lake` fetch a toolchain or a package the project names —, run
+  sandbox, and may make elan fetch a toolchain the project names —, run
   the analyzer module as `translate` does, and start the verifier (`flowtract-verify`),
   which decides everything: it translates the SQL again, reads the requirement systems
   and the evidence from the compiled modules as literals (no code of the project is
@@ -696,7 +697,11 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   named by a local path is copied with the project and compiled again in every run.
   The compiled modules of Flowtract's formal package are used as found only when they
   are those the tool was built with (3 otherwise); the Lean distribution is compared
-  by version and revision. Flowtract itself fetches nothing. Refused: a project
+  by version and revision. Flowtract itself fetches nothing and lets `lake` fetch no
+  package: before `lake` is started, every package pinned to a revision must be in the
+  packages directory of the project (usually `.lake/packages`), be a Git repository of
+  its own and be at the pinned revision; otherwise the run ends with 3 and says how to
+  repair it (for a missing package: run `lake build` in the project once). Refused: a project
   configured with `lakefile.lean`, or naming by a local path a package with a
   `lakefile.lean` or another configuration file (4), a project without
   `lake-manifest.json` (3; run `lake update` once), a `.flowtract` that is a link or
@@ -1740,7 +1745,8 @@ data-dependent run-time errors — that is what normal execution proves).
 
 Other ends: 1 a proposition or normal execution is not proved, a counterexample was
 confirmed, or there is nothing to verify; 2 wrong use; 3 unusable input (no `[verify]`
-table, a project that does not build — a package that cannot be fetched included —, no
+table, a project that does not build, a package that is missing, damaged or at another
+revision — Flowtract fetches none; run `lake build` in the project once —, no
 `lake-manifest.json`, a `.flowtract` that is not the project's own, a requirement
 system that cannot be read as written or uses the reserved identifier, a module or
 constant in a place the rules below refuse, a compiled file of the specification that

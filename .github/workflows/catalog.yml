@@ -201,6 +201,8 @@ jobs:
       - name: Build the baseline specification
         if: steps.baseline.outputs.sha != ''
         run: |
+          # git works on the checkout itself, before it writes
+          [ "$(git rev-parse --show-toplevel)" -ef "$PWD" ] || { echo "git does not work on the checkout in $PWD" >&2; exit 1; }
           git worktree add --detach "$RUNNER_TEMP/baseline" "${{ steps.baseline.outputs.sha }}"
           # start from the build outputs of this commit: Lake rebuilds only what differs
           cp -r formal/.lake "$RUNNER_TEMP/baseline/formal/.lake"
