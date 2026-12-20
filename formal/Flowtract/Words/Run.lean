@@ -22,7 +22,7 @@ reading_phrase vrEvidenceProblems (cs : List Spec.ConstInfo) (s : Spec.System) (
 
 reading_phrase vrInputConsts (i : Verify.Input) : "{i}で読み取った定数の一覧" := i.consts
 reading_phrase vrInputEvidence (i : Verify.Input) : "{i}の証拠の一覧" := i.evidence
-reading_phrase vrInputFacts (i : Verify.Input) : "{i}が持つ、証拠についての事実の一覧" := i.facts
+reading_phrase vrInputFacts (i : Verify.Input) : "{i}の確認事実の一覧" := i.facts
 reading_phrase vrInputPremises (i : Verify.Input) : "{i}の実行が加える、入力テーブルのスキーマの前提" := i.premises
 reading_phrase vrInputTranslation (i : Verify.Input) : "{i}の、SQL の変換の結果" := i.translation
 reading_phrase vrInputAdd (i : Verify.Input) (e : Spec.Evidence) (f : Option Verify.EvidenceFact) :
@@ -51,12 +51,12 @@ reading_phrase vrIdentity (cs : List Spec.ConstInfo) (d : Digest) (ps : Assumpti
     "{s}を、検証が判定する形にした仕様（定数の一覧{cs}、識別値{d}、実行が加える前提{ps}）" := s.identity cs d ps
 reading_phrase vrSystemUnformalized (s : Spec.System) : "要件体系{s}の、言葉だけの条件の名前の一覧" := s.unformalized
 reading_phrase vrRequirementUnformalized (r : Spec.Requirement) : "要件{r}の、言葉だけの条件の名前の一覧" := r.unformalized
-reading_phrase vrInputRevision (i : Verify.Input) : "{i}のソースの版" := i.revision
+reading_phrase vrInputRevision (i : Verify.Input) : "{i}に添えた版の名札" := i.revision
 reading_phrase vrInputArtifact (i : Verify.Input) : "{i}が読んだ成果物から求めた識別の文字列" := i.artifactId
-reading_phrase vrInputClosure (i : Verify.Input) : "{i}の依存閉包の識別（ノードの名前と識別値の一覧）" := i.closure
+reading_phrase vrInputClosure (i : Verify.Input) : "{i}のノードごとの識別値の一覧" := i.closure
 reading_phrase vrInputConfig (i : Verify.Input) : "{i}の設定から求めた識別の文字列" := i.configId
-reading_phrase vrInputProjectSemantics (i : Verify.Input) : "{i}のプロジェクトの意味論のダイジェスト" := i.projectSemantics
-reading_phrase vrInputToolVersions (i : Verify.Input) : "{i}のツールの版の一覧" := i.toolVersions
+reading_phrase vrInputProjectSemantics (i : Verify.Input) : "{i}のプロジェクト側の意味論ダイジェスト" := i.projectSemantics
+reading_phrase vrInputToolVersions (i : Verify.Input) : "{i}で使ったツールの一覧" := i.toolVersions
 reading_phrase vrNatJson (n : Nat) : "数{n}の JSON" := Translate.nat n
 
 /-! ## The goals asked of the theorems -/
