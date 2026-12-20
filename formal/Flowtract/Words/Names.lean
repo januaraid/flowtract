@@ -36,7 +36,7 @@ reading_names Flowtract.Effects.no_overwrite_unless_explicit : dir => "ディレ
 reading_names Flowtract.Effects.permitted_safe : trace => "働きかけの並び"
 reading_names Flowtract.Effects.removal_confined : project => "プロジェクトのディレクトリ"
 reading_names Flowtract.Effects.removal_only : dir => "出力先のディレクトリ", name => "ファイル名", project => "プロジェクトのディレクトリ"
-reading_names Flowtract.Effects.reading_confined : dir => "ディレクトリ", packages => "ローカルパスのパッケージ", project => "プロジェクトのディレクトリ"
+reading_names Flowtract.Effects.reading_confined : dir => "ディレクトリ", packages => "マニフェストのパッケージ", project => "プロジェクトのディレクトリ"
 reading_names Flowtract.Effects.safePath_stays : n => "相対パス", c => "パスの部分"
 reading_names Flowtract.Effects.recordedFiles_generated : body => "本文", hash => "ハッシュ関数", names => "ファイル名の一覧", record => "記録の内容"
 reading_names Flowtract.Effects.save_only_verify : dir => "保存先のディレクトリ"

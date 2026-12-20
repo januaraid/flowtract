@@ -80,6 +80,19 @@ def git(repo, *args, data=None, env=None, check=True):
     return p
 
 
+def own_root(repo):
+    """git, started in `repo`, works on the repository whose root is `repo`, and not on one above it (git goes on to
+    the directories above when `repo` holds no repository it accepts). Asked before anything is written."""
+    if not repo.is_dir():
+        fail(f"{repo} is not a directory")
+    p = git(repo, "rev-parse", "--show-toplevel", check=False)
+    root = p.stdout.decode(errors="replace").strip()
+    if p.returncode != 0 or not root:
+        fail(f"{repo} is not the root of a working tree git accepts: nothing was written ({p.stderr.decode(errors='replace').strip()})")
+    if not os.path.samefile(root, repo):
+        fail(f"git, started in {repo}, works on the repository {root}: give the root of the repository itself with --repo; nothing was written")
+
+
 def out(repo, *args, **kw):
     return git(repo, *args, **kw).stdout.decode().strip()
 
@@ -236,6 +249,7 @@ def main():
     version = m.group(1)
     package_tag = "lean-v" + version
     repo = Path(a.repo)
+    own_root(repo)
     tagged = git(repo, "rev-parse", "-q", "--verify", f"refs/tags/{a.source_tag}^{{commit}}", check=False)
     if tagged.returncode != 0:
         fail(f"the source tag {a.source_tag} does not exist in {repo}")
