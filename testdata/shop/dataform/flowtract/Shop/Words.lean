@@ -16,6 +16,7 @@ namespace Shop
 
 open Flowtract Flowtract.Sql
 
+reading_noun validOrdersColumnsWords : "有効な注文の表の列" note "order_id、customer_id、amount_cents。どれも INT64。" := validOrdersColumns
 reading_noun ordersTableWords : "注文の入力テーブル名" note "flowtract-fixture.raw.orders" := ordersTable
 reading_phrase qualifiesWords (order : Row) : "{order}は有効な注文である"
   note "取消でなく（取消の列が FALSE。NULL は有効としない）、金額が NULL でない正の数である注文の行。" := qualifies order = true

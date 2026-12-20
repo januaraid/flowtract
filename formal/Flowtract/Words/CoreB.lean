@@ -265,7 +265,7 @@ reading_phrase vdConsistentOk (c : Checkers) (r : Flowtract.Request) :
 reading_phrase vdConsistentValue (c : Checkers) (r : Flowtract.Request) :
     "{c}のもとで、{r}のどの命題にも検証の仕組みの異常が無いかの判定値" := evidenceConsistentOk c r
 
-reading_noun vdCondition : "検証の条件の名前"
+reading_noun vdCondition : "検証条件名"
   note "検証の成立の条件それぞれを指す名前。報告書では、終了の大分類を決める順に並ぶ。" := VerifyCondition
 reading_noun vdCondConsistent : "証拠に矛盾が無いことの条件" := VerifyCondition.evidenceConsistent
 reading_noun vdCondWellFormed : "仕様が整っていることの条件" := VerifyCondition.wellFormed

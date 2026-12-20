@@ -10,6 +10,9 @@ Checks of the data and the page, without a browser:
 * the page embeds exactly the parts of the catalog data, compressed: every part is
   expanded here with Python's gzip (an implementation independent of the one that
   compressed it) and compared with the data, so nothing is lost by the compression;
+* in the project `flowtract` no reading shows a name without words, or a variable without a name, that
+  the quality check counts as missing. This is a check of the specification of this repository, never
+  a condition of a verification, and other projects may have such names;
 * the page loads nothing from elsewhere: one script and one style, which are the
   application of this repository, with the hashes the content-security policy names;
 * the application never assigns markup (innerHTML, document.write, eval, ...) and
@@ -84,6 +87,13 @@ def main():
                 for n in d["usedBy"] + d["generated"] + d["members"]:
                     if n not in names:
                         bad.append("%s: %s lists %s, which is not in the catalog" % (pid, d["name"], n))
+        if pid == "flowtract":
+            # an ambiguous phrase or a new definition without words shows here at once
+            findings = json.loads(get("quality.json"))["findings"]
+            lost = [f for f in findings if f["class"] == "missing" and f["issue"] in ("bare-name", "unnamed-variable")]
+            if lost:
+                bad.append("%s: %d names without words in %d declarations: %s" % (pid, len(lost), len({f["declaration"] for f in lost}),
+                    "; ".join("%s in %s" % (f["subject"], f["declaration"]) for f in lost[:8])))
         stats.append("%s: requirements %d, statements %d, declarations %d, references %d" % (pid, len(keys), nstat, len(names), refs))
     js = read(os.path.join(ASSETS, "app.js")).decode("utf-8")
     css = read(os.path.join(ASSETS, "style.css")).decode("utf-8")

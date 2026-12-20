@@ -98,7 +98,7 @@ goals = "Shop.Goals"               # 生成される証明目標のモジュー�
 ```lean
 def amountsPositive : Flowtract.ReqDef :=
   { target := "my-project.mart.valid_orders"       -- 対象のテーブルの完全な名前
-    columns := [.int64, .int64, .int64]            -- 文が前提にする、出力の列の型
+    columns := [⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩]  -- 出力の列の名前と型（順序どおり）
     post := fun _db output =>                      -- 入力のデータベースと、対象のテーブルの内容についての命題
       ∀ row ∈ output, ∃ amount : Int, row[2]? = some (Flowtract.Sql.Value.int amount) ∧ 0 < amount }
 ```
@@ -643,7 +643,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
   自分の仕様のコンパイル結果を書き換えるプロジェクト、またはほかのプログラムが書き換えているファイル——が使えない、という判断。
   「この実行がコンパイルしていないモジュール」が 3 であることに合わせた）は、実装者の判断である。
 - SQL を変えたあとは、生成されたモジュールが古くなる。古いモジュールに対する証明が、そのままビルドできれば 1、できなければ 3 になる。
-  ただし、SQL の変更が今回の目標を変えないとき（たとえば、同じ型の出力の列の別名だけを入れ替えたとき。要件は出力の列を位置と型で指す）は、古いままでも成立する。
+  ただし、SQL の変更が今回の目標を変えないときは、古いままでも成立する。
   `instruct` で作り直す。
 
 **資源の上限。** `--time-limit`（秒。実行の全体。既定 3,600）と `--memory-limit`（MB。起動したプログラム 1 つごと。既定 8,192）。
