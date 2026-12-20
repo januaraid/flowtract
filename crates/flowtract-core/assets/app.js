@@ -1466,10 +1466,11 @@
         ch.propositionsRemoved.concat(ch.propositionsAdded).forEach(function (p) { p.premises.forEach(function (x) { told.add(x); }); });
         function rest(x) { return !told.has(x); }
         var lines = both.map(function (x) { return premiseLine(P, x, 'changed'); }).concat(ch.premisesRemoved.filter(rest).map(function (x) { return premiseLine(P, x, 'removed'); }), ch.premisesAdded.filter(rest).map(function (x) { return premiseLine(P, x, 'added'); }));
-        w.appendChild(h('h3', null, '前提'));
+        // a premise that came with a proposition of another identifier is told with the propositions below
+        if (lines.length || by.size) w.appendChild(h('h3', null, '前提'));
         if (lines.length) w.appendChild(h('ul', { class: 'plain' }, lines));
         by.forEach(function (ms) {
-          add(w, [h('p', null, '命題 ', ms.map(function (m, i) { return [i ? '、' : '', propName(P, m.statement, m.proposition)]; }), ' の前提'), h('ul', { class: 'plain' }, ms[0].removed.map(function (x) { return premiseLine(P, x, 'removed'); }), ms[0].added.map(function (x) { return premiseLine(P, x, 'added'); }))]);
+          add(w, [h('p', null, '命題 ', ms.map(function (m, i) { return [i ? '、' : '', propName(P, m.statement, m.proposition)]; }), 'の前提'), h('ul', { class: 'plain' }, ms[0].removed.map(function (x) { return premiseLine(P, x, 'removed'); }), ms[0].added.map(function (x) { return premiseLine(P, x, 'added'); }))]);
         });
       }
       if (ch.propositionsRemoved.length || ch.propositionsAdded.length) {
@@ -1763,8 +1764,8 @@
   /* The declared input schemas, once: which requirement reads which table is not known to the catalog. */
   function schemaDiff(P, s) {
     if (!s || (s.compared && !s.tables.length)) return null;
-    var head = h('h2', null, '入力テーブルのスキーマの違い');
-    if (!s.compared) return [head, h('p', { class: 'warn' }, '宣言を読み取れず、比べられませんでした。変わっていないとは言えません。' + [s.oldWhy ? '比較対象: ' + s.oldWhy : '', s.newWhy ? '現在: ' + s.newWhy : ''].filter(Boolean).join('　'))];
+    var head = h('h2', null, s.compared ? '入力テーブルのスキーマの違い' : '入力テーブルのスキーマ');
+    if (!s.compared) return [head, h('p', { class: 'warn' }, '宣言した入力テーブルのスキーマを読み取れず、比べられませんでした。この前提が変わったかどうかは、確認できていません。' + [s.oldWhy ? '比較対象: ' + s.oldWhy : '', s.newWhy ? '現在: ' + s.newWhy : ''].filter(Boolean).join('　'))];
     function col(c) { return c.type + (c.mode === 'NULLABLE' ? '' : ' ' + c.mode); }
     return [head, s.tables.some(function (t) { return t.positionsMoved; }) ? h('p', { class: 'warn' }, '列の位置が変わったテーブルがあります。命題は列を位置で指すため、書き換えていない命題でも、指す列が変わっていることがあります。') : null,
       h('p', null, '宣言したスキーマは検証の前提です。どの最終テーブルがこれらを読むかは、ここでは分かりません。該当するテーブルを読む要件を確認してください。'),
@@ -1784,10 +1785,11 @@
     var pd = df.premiseDeclarations || [], chOf = new Map(), byPremise;
     df.changed.forEach(function (x) { chOf.set(keyOf(x.new.item), x); });
     byPremise = new Set(Array.from(chOf.keys()).concat(Array.from(P.impact.keys())).filter(function (k) { return premiseOf(P, k, chOf.get(k)); })).size;
-    var sch = df.schemas, schWarn = !!(sch && sch.premiseChanged);
+    // schemas that could only not be compared are no changed premise: their section, next, says that it is not known
+    var sch = df.schemas, schOpen = !!(sch && sch.premiseChanged), schWarn = schOpen && sch.compared;
     if (pd.length || byPremise || schWarn) {
       w.appendChild(premiseWarning(pd.map(function (n) { return premiseLine(P, n, P.declMark.get(n) || 'changed'); })));
-      if (schWarn) w.lastChild.appendChild(h('p', null, sch.compared ? '宣言した入力テーブルのスキーマも変わっています（下に示します）。' : '宣言した入力テーブルのスキーマは比べられませんでした（下に示します）。'));
+      if (schWarn) w.lastChild.appendChild(h('p', null, pd.length || byPremise ? '宣言した入力テーブルのスキーマも変わっています（下に示します）。' : '変わったのは、宣言した入力テーブルのスキーマです（下に示します）。'));
       if (byPremise) w.lastChild.appendChild(h('p', null, '関係する要件: ' + byPremise + ' 件'));
     }
     var sc = schemaDiff(P, df.schemas); if (sc) add(w, sc);
@@ -1798,7 +1800,7 @@
     var empty = [];
     function reqs(title, m, xs, extra) {
       // with a changed schema it is not known that no requirement is concerned
-      if (!xs.length) { if (!(schWarn && (m === 'affected' || m === 'unconfirmed'))) empty.push(title); return; }
+      if (!xs.length) { if (!(schOpen && (m === 'affected' || m === 'unconfirmed'))) empty.push(title); return; }
       w.appendChild(h('h2', null, title + ' ' + xs.length + ' 件'));
       var by = new Map();
       xs.forEach(function (x) { var t = x.item.target || ''; if (!by.has(t)) by.set(t, []); by.get(t).push(x); });

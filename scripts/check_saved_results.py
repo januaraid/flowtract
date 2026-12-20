@@ -630,13 +630,20 @@ def check_difference(x):
               and all(any(c["premise"] for c in a["causes"]) for a in affected.values()),
               f"{what}: both requirements are listed as possibly affected through a premise, the retitled one too ({sorted(affected)}, {sorted(changed)})")
 
-    def renamed(what, d, changed, affected, unconfirmed):
-        c = changed.get("T-01", {"kinds": [], "propositionsAdded": [], "propositionsRemoved": []})
-        check([p["id"] for p in c["propositionsRemoved"]] == ["T-01.second"] and [(p["id"], large in p["premises"], far in p["premises"]) for p in c["propositionsAdded"]] == [("T-01.other", True, True)],
-              f"{what}: both propositions are shown, with the assumptions of each ({c['propositionsRemoved']}, {c['propositionsAdded']})")
+    def renamed(more):
+        def expect(what, d, changed, affected, unconfirmed):
+            c = changed.get("T-01", {"kinds": [], "propositionsAdded": [], "propositionsRemoved": []})
+            check([p["id"] for p in c["propositionsRemoved"]] == ["T-01.second"] and [(p["id"], large in p["premises"], far in p["premises"]) for p in c["propositionsAdded"]] == [("T-01.other", more, True)],
+                  f"{what}: both propositions are shown, with the assumptions of each ({c['propositionsRemoved']}, {c['propositionsAdded']})")
+            check(("premises" in c["kinds"]) is more and not affected, f"{what}: the requirement is listed as changed in its premises: {more} ({c['kinds']})")
+        return expect
 
-    def constant(what, d, changed, affected, unconfirmed):
-        check(d["schemas"]["compared"] is False and d["schemas"]["premiseChanged"] is True, f"{what}: the schemas are not compared, and that is said as a changed premise ({d['schemas']})")
+    def unreadable(what, d, changed, affected, unconfirmed):
+        check(d["schemas"]["compared"] is False and not d["schemas"]["oldWhy"] and d["schemas"]["newWhy"], f"{what}: the schemas are not compared, with the reason ({d['schemas']})")
+
+    def undeclared(what, d, changed, affected, unconfirmed):
+        check(d["schemas"]["compared"] is True and d["schemas"]["premiseChanged"] is True and len(d["schemas"]["tables"]) == tables and all(t["change"] == "removed" for t in d["schemas"]["tables"]),
+              f"{what}: every table the baseline declares is listed as removed, as a changed premise ({d['schemas']})")
 
     def schema(table, change, columns, premise):
         def expect(what, d, changed, affected, unconfirmed):
@@ -663,6 +670,7 @@ def check_difference(x):
 
     requirements = "PipelineTest/Requirements.lean"
     old = project("difference-old")
+    tables = (old / "Shop" / "Inputs.lean").read_text(encoding="utf-8").count("{ table := ")
     build(old)
     new = project("difference-new")
     cases = [("nothing", lambda new: None, nothing),
@@ -675,9 +683,13 @@ def check_difference(x):
                                                                                 edit(requirements, "commonAssumptions := [``Shop.PipelineTest.ordersEnough]", "commonAssumptions := [``Shop.PipelineTest.ordersEnough, ``Shop.PipelineTest.ordersLarge]")(new)), moved),
              ("the mode of a column of a declared input schema", required, schema("flowtract-fixture.raw.orders", "changed", [("customer_id", "changed")], True)),
              ("the type of a column of a declared input schema", edit("Inputs.lean", 'name := "amount_cents", type := .int64', 'name := "amount_cents", type := .numeric'), schema("flowtract-fixture.raw.orders", "changed", [("amount_cents", "changed")], True)),
-             ("the name of the constant that declares the schemas", schemas_renamed, constant),
+             ("the name of the constant that declares the schemas", schemas_renamed, nothing),
+             ("the schemas, which cannot be read any more", edit("Inputs.lean", "def inputs :", "def inputTables :"), unreadable),
+             ("the key that names the schemas, which is gone", lambda new: replace_in(new / "flowtract.toml", 'schemas = "Shop.inputs"\n', ""), undeclared),
+             ("the content of an assumption, which uses a definition now that was there before", edit(requirements, "some t ∧ 0 ≤ t.length", "some t ∧ enough t.length"), content(large)),
              ("a definition below a common assumption, and the title of the requirement", lambda new: (edit(requirements, "Prop := 0 ≤ n", "Prop := 1000 ≤ n")(new), edit(requirements, 'title := "Every valid order is an order of the source."', 'title := "Valid orders come from the source."')(new)), retitled),
-             ("the identifier of a proposition, and one more assumption of it", lambda new: (edit(requirements, "T-01.second", "T-01.other")(new), edit(requirements, "assumptions := [``Shop.PipelineTest.far]", "assumptions := [``Shop.PipelineTest.far, ``Shop.PipelineTest.ordersLarge]")(new)), renamed),
+             ("the identifier of a proposition, and one more assumption of it", lambda new: (edit(requirements, "T-01.second", "T-01.other")(new), edit(requirements, "assumptions := [``Shop.PipelineTest.far]", "assumptions := [``Shop.PipelineTest.far, ``Shop.PipelineTest.ordersLarge]")(new)), renamed(True)),
+             ("the identifier of a proposition", edit(requirements, "T-01.second", "T-01.other"), renamed(False)),
              ("a table added to the declared input schemas", edit("Inputs.lean", '  [ { table := "flowtract-fixture.raw.orders"', '  [ { table := "flowtract-fixture.raw.new", columns := [ { name := "a", type := .int64 } ] },\n    { table := "flowtract-fixture.raw.orders"'),
               schema("flowtract-fixture.raw.new", "added", [], False))]
     files = [new / "flowtract.toml", new / "Shop" / requirements, new / "Shop" / "PipelineTest" / "Far.lean", new / "Shop" / "Inputs.lean"]
