@@ -689,8 +689,7 @@ theorem provedNoConflict_hasVerdict (c : Checkers) (r : Request) (p : PropSpec) 
 
 * その命題の検査が形式化された意味論の中で行えないなら（`propositionPrecheck`）、どんな証拠が
   あっても「未証明」。理由は、実行環境か依存閉包が対応範囲外なら「対応範囲外」、実装の版の入力が
-  使えないか命題の文が対象テーブルに合わないなら「入力が使えない」、SQL の出力の列の名前が
-  文の述べるものと違うなら「出力の列が仕様と違う」。
+  使えないか命題の文が対象テーブルに合わないなら「入力が使えない」。
 * 検証の仕組みに技術的な異常があれば（`HasAnomaly`）「未証明」で、理由は「証拠の食い違い」だけ。
   異常とは、検査と監査を通り明示された前提だけを使う証明（充足可能性の証人の有無は問わない）と
   確認済みの反例の両方があること、または、この命題の証拠が有効な充足可能性の証人を持ち、その
@@ -698,7 +697,9 @@ theorem provedNoConflict_hasVerdict (c : Checkers) (r : Request) (p : PropSpec) 
   よい）有効と判定されていること、あるいは、有効な矛盾の証明を持ち、その集合を含む集合の証人も
   どこかで有効と判定されていること。どちらの側も結果にしない。証人と矛盾の証明は、検査と監査を通り明示
   された前提だけを使う証明に添えられたものだけを数える。
-* 異常が無く、判定「証明済み」の証明があり、仮定の矛盾を示す証拠が無ければ「証明済み」。
+* 異常が無く、判定「証明済み」の証明があり、仮定の矛盾を示す証拠が無ければ「証明済み」。ただし、
+  SQL の出力の列が文の述べる列と違うなら「未証明」で、理由は「出力の列が仕様と違う」。出力の列の
+  違いが取り消すのは「証明済み」だけで、反例も、ほかの理由も、違いが無いときと変わらない。
 * 異常が無く、判定「証明済み」の証明があるが、仮定の矛盾を示す証拠もあれば「未証明」（理由:
   仮定の矛盾）。異常が無いので、その矛盾は、異常に数えられない矛盾である: その集合を含む集合
   （同じ集合を含む）についての、数えられる有効な証人がどこにも無い矛盾か、仕様に無い前提を使う
@@ -720,7 +721,8 @@ def rowOutcome (c : Checkers) (r : Request) (p : PropSpec) : Result × List NotP
     if HasAnomaly c r p then (.notProved, [.conflictingEvidence])
     else if HasVerdict c r p .proved then
       if HasVerdict c r p .invalidAssumptions then (.notProved, [.invalidAssumptions])
-      else (.proved, [])
+      else if outputColumnsOk c r p then (.proved, [])
+      else (.notProved, [.outputColumns])
     else if HasVerdict c r p .refuted then (.refuted, [])
     else if (attemptsOf r p).isEmpty then (.notProved, [.noEvidence])
     else (.notProved, (attemptsOf r p).filterMap fun e =>
@@ -744,8 +746,8 @@ def rowReasons (c : Checkers) (r : Request) (p : PropSpec) : List NotProvedReaso
 * `p` — 結果を出す対象の、要件の命題。例: 要件の事後条件「売上金額は負にならない」 -/
 theorem rowResult_proved_precheck (c : Checkers) (r : Request) (p : PropSpec) :
     rowResult c r p = .proved ↔
-      propositionPrecheck c r p = none ∧ HasVerdict c r p .proved ∧ ¬ HasVerdict c r p .refuted ∧
-        ¬ HasVerdict c r p .invalidAssumptions ∧ ¬ HasSatConflict c r p := by
+      propositionPrecheck c r p = none ∧ OutputColumnsValid c r p ∧
+        HasVerdict c r p .proved ∧ ¬ HasVerdict c r p .refuted ∧ ¬ HasVerdict c r p .invalidAssumptions ∧ ¬ HasSatConflict c r p := by
   have hpc := hasVerdict_proved_checkedProof c r p
   unfold rowResult rowOutcome
   cases hg : propositionPrecheck c r p with
@@ -759,8 +761,9 @@ theorem rowResult_proved_precheck (c : Checkers) (r : Request) (p : PropSpec) :
       by_cases hi : HasVerdict c r p .invalidAssumptions <;>
       by_cases hcp : HasCheckedProof c r p <;>
       by_cases hsc : HasSatConflict c r p <;>
+      cases hco : outputColumnsOk c r p <;>
       by_cases he : (attemptsOf r p).isEmpty = true <;>
-      simp [hA, hp, hr, hi, hcp, hsc, he]
+      simp [hA, hp, hr, hi, hcp, hsc, he, hco, ← outputColumnsOk_iff]
     all_goals exact absurd (hpc hp) hcp
 
 /-- 変数:
@@ -784,6 +787,7 @@ theorem rowResult_refuted_precheck (c : Checkers) (r : Request) (p : PropSpec) :
       by_cases hi : HasVerdict c r p .invalidAssumptions <;>
       by_cases hcp : HasCheckedProof c r p <;>
       by_cases hsc : HasSatConflict c r p <;>
+      cases outputColumnsOk c r p <;>
       by_cases he : (attemptsOf r p).isEmpty = true <;>
       simp [hA, hp, hr, hi, hcp, hsc, he]
     all_goals exact absurd (hpc hp) hcp
@@ -825,10 +829,10 @@ theorem rowResult_proved_iff (c : Checkers) (r : Request) (p : PropSpec) :
       ¬ HasSatConflict c r p := by
   rw [rowResult_proved_precheck, propositionPrecheck_none_iff, provedNoConflict_hasVerdict]
   constructor
-  · rintro ⟨⟨h1, h2, h3, hc⟩, h4, h5, h6, h7⟩
+  · rintro ⟨⟨h1, h2, h3⟩, hc, h4, h5, h6, h7⟩
     exact ⟨h1, h2, h3, hc, ⟨h4, h5, h6⟩, h7⟩
   · rintro ⟨h1, h2, h3, hc, ⟨h4, h5, h6⟩, h7⟩
-    exact ⟨⟨h1, h2, h3, hc⟩, h4, h5, h6, h7⟩
+    exact ⟨⟨h1, h2, h3⟩, hc, h4, h5, h6, h7⟩
 
 /-- 題名: 命題の結果が「反例あり」になるのは、検査が形式化された意味論の中で行え、確認済みの反例があり、検査を通った証明も前提の食い違いも無いとき、かつそのときに限る
 
@@ -850,9 +854,24 @@ theorem rowResult_refuted_iff (c : Checkers) (r : Request) (p : PropSpec) :
     rowResult c r p = .refuted ↔
       VersionValid c r.spec.target r.impl.version r.closureOrder ∧
       closureStatus c r.impl.version = .supported ∧ ReqTypeValid c r p ∧
-      OutputColumnsValid c r p ∧
       HasVerdict c r p .refuted ∧ ¬ HasCheckedProof c r p ∧ ¬ HasSatConflict c r p := by
-  rw [rowResult_refuted_precheck, propositionPrecheck_none_iff, and_assoc, and_assoc, and_assoc]
+  rw [rowResult_refuted_precheck, propositionPrecheck_none_iff, and_assoc, and_assoc]
+
+/-- 題名: SQL の出力の列が何であっても、命題の結果が「反例あり」かどうかは変わらない
+
+**A difference of the output columns hides no counterexample.** The result "counterexample" is the
+same whatever columns the SQL gives; the difference is reported beside it and withholds only "proved".
+
+変数:
+* `c` — 信頼する検査器一式。例: 製品に組み込まれた検査器
+* `r` — 検証の依頼。例: 対象テーブル sales_daily についての依頼
+* `p` — 要件の命題。例: 要件の事後条件「売上金額は負にならない」
+* `f` — SQL の出力の列の、別の読み取り結果。例: 2 つの列の名前を入れ替えたもの -/
+theorem outputColumns_hide_no_counterexample (c : Checkers) (r : Request) (p : PropSpec)
+    (f : Digest → String → Option (List OutputColumn)) :
+    rowResult { c with outputColumns := f } r p = .refuted ↔ rowResult c r p = .refuted := by
+  rw [rowResult_refuted_precheck, rowResult_refuted_precheck]
+  exact Iff.rfl
 
 /-- 題名: （検査器が健全なら）結果が「証明済み」の命題は、その証明目標が明示された前提のもとで成り立ち、前提は同時に成り立ちうる
 
@@ -892,11 +911,10 @@ theorem rowResult_refuted_sound (E : Elab) (c : Checkers) (hc : CheckersSound E 
     (r : Request) (p : PropSpec) (h : rowResult c r p = .refuted) :
     VersionValid c r.spec.target r.impl.version r.closureOrder ∧
     closureStatus c r.impl.version = .supported ∧ ReqTypeValid c r p ∧
-      OutputColumnsValid c r p ∧
     ¬ (genGoal r.spec r.impl.version p (r.spec.statedFor p)).denote E := by
-  obtain ⟨hver, hs, hty, hcol, ⟨e, _, _, hv⟩, _⟩ := (rowResult_refuted_iff c r p).1 h
+  obtain ⟨hver, hs, hty, ⟨e, _, _, hv⟩, _⟩ := (rowResult_refuted_iff c r p).1 h
   obtain ⟨w, _, hw⟩ := observeWith_refuted hv
-  exact ⟨hver, hs, hty, hcol, hc.counterexample _ _ hw⟩
+  exact ⟨hver, hs, hty, hc.counterexample _ _ hw⟩
 
 /-- 題名: （検査器が健全なら）結果が「反例あり」の命題は、文が定義され、検査した版の意味論のもとで要件そのものが成り立たない
 
@@ -958,7 +976,8 @@ theorem failure_row_notProved (c : Checkers) (r : Request) (p : PropSpec)
   unfold rowResult rowOutcome
   cases hg : propositionPrecheck c r p with
   | some x => rfl
-  | none => by_cases he : (attemptsOf r p).isEmpty = true <;> simp [hna, hnp, hnr, he]
+  | none =>
+    by_cases he : (attemptsOf r p).isEmpty = true <;> simp [hna, hnp, hnr, he]
 
 /-- 題名: 検査を形式化された意味論の中で行えない命題は「未証明」で、理由はその行えない理由だけである
 
@@ -1033,6 +1052,7 @@ theorem rowReasons_nil_iff (c : Checkers) (r : Request) (p : PropSpec) :
   by_cases hp : HasVerdict c r p .proved <;>
     by_cases hr : HasVerdict c r p .refuted <;>
     by_cases hi : HasVerdict c r p .invalidAssumptions <;>
+    cases outputColumnsOk c r p <;>
     by_cases he : (attemptsOf r p).isEmpty = true <;> simp [ha, hp, hr, hi, he]
   -- evidence was presented, none of it a proof or a counterexample: each has a reason
   all_goals
@@ -1082,8 +1102,9 @@ theorem rowReasons_noEvidence_iff (c : Checkers) (r : Request) (p : PropSpec) :
         by_cases hp : HasVerdict c r p .proved <;>
         by_cases hr : HasVerdict c r p .refuted <;>
         by_cases hi : HasVerdict c r p .invalidAssumptions <;>
+        cases outputColumnsOk c r p <;>
         simp [ha, hp, hr, hi, he, hall, hreason]
-  | some x => rcases propositionPrecheck_some c r p x hg with rfl | rfl | rfl <;> simp
+  | some x => rcases propositionPrecheck_some c r p x hg with rfl | rfl <;> simp
 
 /-- 題名: 理由「証拠の食い違い」が挙がるのは、その命題に技術的な異常があるとき、かつそのときに限る
 
@@ -1111,11 +1132,12 @@ theorem rowReasons_conflicting_iff (c : Checkers) (r : Request) (p : PropSpec) :
     simp [rowReasons, rowOutcome, hg, ha]
   unfold rowReasons rowOutcome
   cases hg : propositionPrecheck c r p with
-  | some x => rcases propositionPrecheck_some c r p x hg with rfl | rfl | rfl <;> simp [ha]
+  | some x => rcases propositionPrecheck_some c r p x hg with rfl | rfl <;> simp [ha]
   | none =>
     by_cases hp : HasVerdict c r p .proved <;>
       by_cases hr : HasVerdict c r p .refuted <;>
       by_cases hi : HasVerdict c r p .invalidAssumptions <;>
+      cases outputColumnsOk c r p <;>
       by_cases he : (attemptsOf r p).isEmpty = true <;> simp [ha, hp, hr, hi, he, hreason]
 
 /-! ### The stated assumptions the accepted proofs use
@@ -1246,7 +1268,7 @@ theorem rowUsed_checked_goal (c : Checkers) (r : Request) (p : PropSpec) (a : St
 theorem rowUsed_sufficient (E : Elab) (c : Checkers) (hc : CheckersSound E c) (r : Request)
     (p : PropSpec) (h : rowResult c r p = .proved) :
     (genGoal r.spec r.impl.version p (rowUsed c r p)).denote E := by
-  obtain ⟨_, ⟨e, he, hk, hv⟩, _⟩ := (rowResult_proved_precheck c r p).1 h
+  obtain ⟨_, _, ⟨e, he, hk, hv⟩, _⟩ := (rowResult_proved_precheck c r p).1 h
   obtain ⟨prf, used, ha, _, hker, haud, _, _⟩ := observeWith_proved hv
   exact denote_weaken E (genGoal r.spec r.impl.version p used) _
     (fun x hx => (mem_rowUsed_iff c r p x).2 ⟨h, e, he, hk, hv, prf, used, ha, hx⟩)
@@ -3732,7 +3754,7 @@ theorem mkReport_refuted_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c
       row.assumptions = r.spec.statedFor p ∧
       ¬ (genGoal r.spec r.impl.version p (r.spec.statedFor p)).denote E := by
   obtain ⟨p, hpm, rfl⟩ := List.mem_map.1 hrow
-  exact ⟨p, hpm, rfl, rfl, rfl, (rowResult_refuted_sound E c hc r p hp).2.2.2.2⟩
+  exact ⟨p, hpm, rfl, rfl, rfl, (rowResult_refuted_sound E c hc r p hp).2.2.2⟩
 
 /-- 題名: 成立した報告書には満たされない条件が無く、依存閉包は対応範囲内で、どの命題の行も「証明済み」である
 
@@ -4670,7 +4692,7 @@ theorem proved_row_no_contradiction (c : Checkers) (r : Request) (p : PropSpec)
     (h : rowResult c r p = .proved) (C : AssumptionSet)
     (hsub : subAssumptions C (r.spec.statedFor p) = true) :
     ¬ HasSatClaim c r C .contradictory := by
-  obtain ⟨hpre, hpr, _, _, hns⟩ := (rowResult_proved_precheck c r p).1 h
+  obtain ⟨hpre, _, hpr, _, _, hns⟩ := (rowResult_proved_precheck c r p).1 h
   exact fun hcl => hns (hasSatConflict_of_proved c r p hpre hpr ⟨C, hsub, hcl⟩)
 
 /-- 題名: 反例も前提の充足可能性の食い違いも無ければ、前提の矛盾を示す証拠があっても処理エラーにはならず、その命題は未証明で検証は成立しない
@@ -4707,7 +4729,7 @@ theorem assumption_contradiction_not_conflict (c : Checkers) (r : Request) (p : 
     · exact hno q hq hc.2.2
     · exact hnw ((satConflict_iff c r).2 ⟨q, hq, hc⟩)
   have hnp : rowResult c r p ≠ .proved :=
-    fun h => ((rowResult_proved_precheck c r p).1 h).2.2.2.1 hi
+    fun h => ((rowResult_proved_precheck c r p).1 h).2.2.2.2.1 hi
   have hnr : rowResult c r p ≠ .refuted := fun h => hno p hp ((rowResult_refuted_precheck c r p).1 h).2.1
   refine ⟨fun h => ?_, fun h => ?_, ?_, fun h1 h2 h3 h4 h5 h6 h7 h8 => ?_⟩
   · obtain ⟨q, hq, hc⟩ := (exit_failure_iff c r).1 h
@@ -5248,9 +5270,9 @@ theorem unstated_evidence_no_effect (c : Checkers) (r : Request) (e : ProofEvide
   · have hpv : rowResult c { r with evidence := e :: r.evidence } p = .proved ↔
         rowResult c r p = .proved := by
       rw [rowResult_proved_precheck, rowResult_proved_precheck]
-      exact and_congr Iff.rfl (and_congr (hV p hp _ (Or.inl rfl))
+      exact and_congr Iff.rfl (and_congr Iff.rfl (and_congr (hV p hp _ (Or.inl rfl))
         (and_congr (not_congr (hV p hp _ (Or.inr (Or.inl rfl))))
-          (and_congr (not_congr (hV p hp _ (Or.inr (Or.inr rfl)))) (not_congr (hSC p hp)))))
+          (and_congr (not_congr (hV p hp _ (Or.inr (Or.inr rfl)))) (not_congr (hSC p hp))))))
     have hrf : rowResult c { r with evidence := e :: r.evidence } p = .refuted ↔
         rowResult c r p = .refuted := by
       rw [rowResult_refuted_precheck, rowResult_refuted_precheck]

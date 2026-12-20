@@ -211,8 +211,8 @@ def fixed : List (String × String) :=
     ("the input of this proposition cannot be used (the statement is not defined for the target with its columns, or the implementation identity does not check)",
      "この命題の入力が使えない（文が、対象とその列について定義されていない、または実装の識別が確かめられない）"),
     -- reason of a proposition that is not proved
-    ("not judged: the SQL does not give the final table the output columns the specification states (their names, types and order; letter case counts)",
-     "判定していない。SQL の出力の列が、仕様の述べる最終テーブルの出力の列と一致しない（名前・型・順序。大文字と小文字の違いも区別する）") ]
+    ("a proof was accepted, but the proposition is not shown as proved: the SQL does not give the final table the output columns the specification states (their names, types and order; letter case counts)",
+     "証明は受理されたが、証明済みと示さない。SQL の出力の列が、仕様の述べる最終テーブルの出力の列と一致しない（名前・型・順序。大文字と小文字の違いも区別する）") ]
 
 /-- 意味: 入力テーブルのスキーマについての外部の前提の文の、テーブル名の前と後の部分（英語）。 -/
 def schemaBefore : String := "The table "

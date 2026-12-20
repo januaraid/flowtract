@@ -75,7 +75,7 @@ def reasonText : NotProvedReason → String
   | .unsupported => "the closure or the execution environment is outside the supported range"
   | .error => "the theorem named as the proof is missing, is not a proof of the goal generated in this run, was not accepted by the kernel, or depends on an axiom that is not allowed; or a counterexample candidate given for this proposition was not confirmed (such a candidate is not a counterexample)"
   | .unusableInput => "the input of this proposition cannot be used (the statement is not defined for the target with its columns, or the implementation identity does not check)"
-  | .outputColumns => "not judged: the SQL does not give the final table the output columns the specification states (their names, types and order; letter case counts)"
+  | .outputColumns => "a proof was accepted, but the proposition is not shown as proved: the SQL does not give the final table the output columns the specification states (their names, types and order; letter case counts)"
 
 def conditionName : VerifyCondition → String
   | .evidenceConsistent => "evidenceConsistent"

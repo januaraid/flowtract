@@ -327,17 +327,19 @@ def usedOf : Artifact → AssumptionSet
 /-- The problems of evidence for one proposition. The verdict is the one the verification
 report uses for the proposition (`requirementVerdict`): a proof about an implementation
 that is not the checked closure of the compiled artifact, that lies outside the supported
-range, or for a statement that is not defined for the target, is not accepted. -/
+range, or for a statement that is not defined for the target, is not accepted. Neither is a proof
+for an implementation whose output does not have the columns the statement states: no proof makes
+such a verification established. -/
 def proofProblems (c : Checkers) (r : Request) (ev : ProofEvidence) : List Diagnostic :=
   (if ev.binding = genBinding r.spec r.impl then [] else [.foreignProvenance]) ++
   (if (r.spec.propositions.filter fun p => p.key == ev.key).isEmpty
     then [.noSuchProposition ev.key] else []) ++
   ((r.spec.propositions.filter fun p => p.key == ev.key).filter fun p =>
-      requirementVerdict c r p ev != .proved).map fun p =>
+      requirementVerdict c r p ev != .proved || !outputColumnsOk c r p).map fun p =>
     .notProved (genGoal r.spec r.impl.version p (usedOf ev.artifact)) ev.goal
       (observeWith c (r.spec.statedFor p) (genGoal r.spec r.impl.version p) ev.goal
         ev.artifact ev.statedSat ev.usedSat)
-      (requirementVerdict c r p ev)
+      (if outputColumnsOk c r p then requirementVerdict c r p ev else .error)
 
 /-- **The problems of a product**, machine-readable.
 
@@ -357,7 +359,7 @@ def diagnose (c : Checkers) : Subject → Product → List Diagnostic
 意味: 成果物が受け入れられるものであること。要件の下書きなら構造的に健全であること。証明の
 証拠なら、この依頼の仕様と実装に結び付いており、該当する命題があり、その命題について、検証の
 報告が使う判定（`requirementVerdict`）が「証明済み」であること。実装の版が検査済みでない、
-対応範囲外である、命題の文が対象テーブルに合わない、のいずれかなら受け入れられない。
+対応範囲外である、命題の文が対象テーブルに合わない、SQL の出力の列が文の述べる列と違う、のいずれかなら受け入れられない。
 パイプラインなしの証明の証拠は受け入れられない。
 
 例: `sales_daily` の検証の依頼に結び付いた、要件 `REQ-SALES-01` の事後条件の証明で、検査の
@@ -370,7 +372,7 @@ def Acceptable (c : Checkers) : Subject → Product → Prop
     ev.binding = genBinding r.spec r.impl ∧
     (∃ p ∈ r.spec.propositions, p.key = ev.key) ∧
     ∀ p ∈ r.spec.propositions, p.key = ev.key →
-      requirementVerdict c r p ev = .proved
+      requirementVerdict c r p ev = .proved ∧ OutputColumnsValid c r p
 
 /-- 題名: 証明の検査が問題を 1 つも報告しないのは、その証明が受け入れられるとき、かつそのときに限る -/
 theorem proofProblems_nil_iff (c : Checkers) (r : Request) (ev : ProofEvidence) :
@@ -390,9 +392,10 @@ theorem proofProblems_nil_iff (c : Checkers) (r : Request) (ev : ProofEvidence) 
         simp only [List.mem_filter, beq_iff_eq] at hq
         exact ⟨q, hq.1, hq.2⟩
     · have := h3 p ⟨hp, hk⟩
-      simpa using this
+      simpa [outputColumnsOk_iff] using this
   · rintro ⟨hb, ⟨q, hq, hk⟩, hall⟩
-    refine ⟨by simp [hb], ?_, fun p hp => by simp [hall p hp.1 hp.2]⟩
+    refine ⟨by simp [hb], ?_, fun p hp => by
+      simp [(hall p hp.1 hp.2).1, (outputColumnsOk_iff c r p).2 (hall p hp.1 hp.2).2]⟩
     have hq' : q ∈ r.spec.propositions.filter (fun p => p.key == ev.key) := by
       simp [hq, hk]
     cases hf : r.spec.propositions.filter (fun p => p.key == ev.key) with
@@ -445,9 +448,10 @@ theorem accepted_proof_counts (c : Checkers) (r : Request) (ev : ProofEvidence)
       OutputColumnsValid c r p ∧
       evidenceVerdict c r.spec r.impl.version p ev = .proved := by
   obtain ⟨hb, ⟨p, hp, hk⟩, hall⟩ := (diagnose_nil_iff c (.pipeline r) (.proof ev)).1 h
-  obtain ⟨hg, heq⟩ := requirementVerdict_decisive c r p ev (Or.inl (hall p hp hk))
-  obtain ⟨hv, hs, ht, hcol⟩ := (propositionPrecheck_none_iff c r p).1 hg
-  exact ⟨hb, p, hp, hk, hv, hs, ht, hcol, heq ▸ hall p hp hk⟩
+  obtain ⟨hrv, hcol⟩ := hall p hp hk
+  obtain ⟨hg, heq⟩ := requirementVerdict_decisive c r p ev (Or.inl hrv)
+  obtain ⟨hv, hs, ht⟩ := (propositionPrecheck_none_iff c r p).1 hg
+  exact ⟨hb, p, hp, hk, hv, hs, ht, hcol, heq ▸ hrv⟩
 
 /-- 題名: 検査で問題の無い証明が依頼の証拠にあれば、その命題は「証明済み」か、理由「証拠の食い違い」か「前提の矛盾」の未証明である
 
@@ -474,15 +478,16 @@ theorem accepted_proof_row (c : Checkers) (r : Request) (ev : ProofEvidence)
       (rowResult c r p = .proved ∨ rowReasons c r p = [.conflictingEvidence] ∨
         rowReasons c r p = [.invalidAssumptions]) := by
   obtain ⟨_, ⟨p, hp, hk⟩, hall⟩ := (diagnose_nil_iff c (.pipeline r) (.proof ev)).1 h
-  obtain ⟨hg, heq⟩ := requirementVerdict_decisive c r p ev (Or.inl (hall p hp hk))
-  have hpr : HasVerdict c r p .proved := ⟨ev, hmem, hk.symm, heq ▸ hall p hp hk⟩
+  obtain ⟨hrv, hcol⟩ := hall p hp hk
+  obtain ⟨hg, heq⟩ := requirementVerdict_decisive c r p ev (Or.inl hrv)
+  have hpr : HasVerdict c r p .proved := ⟨ev, hmem, hk.symm, heq ▸ hrv⟩
   refine ⟨p, hp, hk, ?_⟩
   by_cases ha : HasAnomaly c r p
   · exact Or.inr (Or.inl (by simp [rowReasons, rowOutcome, hg, ha]))
   · by_cases hi : HasVerdict c r p .invalidAssumptions
     · exact Or.inr (Or.inr (by simp [rowReasons, rowOutcome, hg, ha, hpr, hi]))
     · exact Or.inl ((rowResult_proved_precheck c r p).2
-        ⟨hg, hpr, fun hr => ha (Or.inl (hasConflict_of_proved c r p hg hpr hr)), hi,
+        ⟨hg, hcol, hpr, fun hr => ha (Or.inl (hasConflict_of_proved c r p hg hpr hr)), hi,
           fun hs => ha (Or.inr hs)⟩)
 
 /-- The result of checking a product. -/

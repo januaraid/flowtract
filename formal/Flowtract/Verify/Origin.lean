@@ -73,7 +73,7 @@ theorem checked (h : Alike c c' r r' f) (p : PropSpec) (e : ProofEvidence)
 theorem precheck (h : Alike c c' r r' f) (p : PropSpec) :
     propositionPrecheck c' r' p = propositionPrecheck c r p := by
   unfold propositionPrecheck
-  rw [h.identity, h.environment, h.closure, h.types, h.columns]
+  rw [h.identity, h.environment, h.closure, h.types]
 
 theorem hasVerdict (h : Alike c c' r r' f) (p : PropSpec) (v : Verdict) :
     HasVerdict c' r' p v ↔ HasVerdict c r p v :=
@@ -147,7 +147,7 @@ theorem row (h : Alike c c' r r' f) (p : PropSpec) : rowOutcome c' r' p = rowOut
       simp only [Function.comp, h.verdict p e (List.mem_filter.1 he).1]
     have he : (attemptsOf r' p).isEmpty = (attemptsOf r p).isEmpty := by
       rw [h.attempts, List.isEmpty_map]
-    simp only [h.anomaly, h.hasVerdict, hf, he]
+    simp only [h.anomaly, h.hasVerdict, h.columns, hf, he]
 
 private theorem all_congr {α : Type} {l : List α} {p q : α → Bool} (h : ∀ a ∈ l, p a = q a) :
     l.all p = l.all q := by

@@ -935,10 +935,9 @@ def propositionPrecheck (c : Checkers) (r : Request) (p : PropSpec) : Option Not
   else if environmentOk c r.impl.version r.closureOrder = false then some .unsupported
   else if closureStatus c r.impl.version ≠ .supported then some .unsupported
   else if reqTypeOk c r p = false then some .unusableInput
-  else if outputColumnsOk c r p = false then some .outputColumns
   else none
 
-/-- 題名: 命題の事前の確認に問題が無いのは、実装の版が正しく、依存閉包が対応範囲内で、要件の文の列の型と名前が対象テーブルと合うとき、かつそのときに限る
+/-- 題名: 命題の事前の確認に問題が無いのは、実装の版が正しく、依存閉包が対応範囲内で、要件の文の列の型が対象テーブルと合うとき、かつそのときに限る
 
 The precheck passes exactly when the implementation version is checked and supported, the
 closure translates, and the statement is defined and typed for the target.
@@ -950,13 +949,12 @@ closure translates, and the statement is defined and typed for the target.
 theorem propositionPrecheck_none_iff (c : Checkers) (r : Request) (p : PropSpec) :
     propositionPrecheck c r p = none ↔
       VersionValid c r.spec.target r.impl.version r.closureOrder ∧
-      closureStatus c r.impl.version = .supported ∧ ReqTypeValid c r p ∧
-      OutputColumnsValid c r p := by
-  rw [← versionOk_iff, versionOk_split, ← reqTypeOk_iff, ← outputColumnsOk_iff]
+      closureStatus c r.impl.version = .supported ∧ ReqTypeValid c r p := by
+  rw [← versionOk_iff, versionOk_split, ← reqTypeOk_iff]
   unfold propositionPrecheck
   cases identityOk c r.spec.target r.impl.version r.closureOrder <;>
     cases environmentOk c r.impl.version r.closureOrder <;>
-    cases reqTypeOk c r p <;> cases outputColumnsOk c r p <;>
+    cases reqTypeOk c r p <;>
     by_cases hs : closureStatus c r.impl.version = .supported <;> simp [hs]
 
 /-- The verdict reported for one piece of evidence of a proposition: the verdict of the
@@ -1034,8 +1032,7 @@ theorem requirementVerdict_decisive (c : Checkers) (r : Request) (p : PropSpec)
 * `p` — 要件の命題 1 つ。例: 「売上金額は負にならない」という命題
 * `x` — 検査が成り立たない理由。例: 「未対応」 -/
 theorem propositionPrecheck_some (c : Checkers) (r : Request) (p : PropSpec) (x : NotProvedReason)
-    (h : propositionPrecheck c r p = some x) : x = .unusableInput ∨ x = .unsupported ∨
-      x = .outputColumns := by
+    (h : propositionPrecheck c r p = some x) : x = .unusableInput ∨ x = .unsupported := by
   unfold propositionPrecheck at h
   repeat' split at h
   all_goals first | (cases h; simp) | cases h
@@ -1065,7 +1062,7 @@ theorem refuted_semantics (E : Elab) (c : Checkers) (hc : CheckersSound E c) {r 
       match p.kind with
       | .post => ¬ PartialCorrect sem ⟨asDenote E (r.spec.statedFor p), rd.post, false⟩
       | .success => ¬ TotalSuccess sem ⟨asDenote E (r.spec.statedFor p), rd.post, true⟩ := by
-  obtain ⟨_, hsup, ⟨rd, hrd, htg, _⟩, _⟩ := (propositionPrecheck_none_iff c r p).1 hpre
+  obtain ⟨_, hsup, rd, hrd, htg, _⟩ := (propositionPrecheck_none_iff c r p).1 hpre
   obtain ⟨ns, _, _, hns, _, _, _⟩ := (closureStatus_supported_iff c r.impl.version).1 hsup
   obtain ⟨w, _, hw⟩ := observeWith_refuted h
   have hnd := hc.counterexample _ _ hw
