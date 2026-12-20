@@ -73,8 +73,6 @@ What the report keeps apart:
   `specification`: the request states what the trusted reader reads from the
   specification text); apart from that agreement it changes no result
   (`report_ignores_unformalized`).
-* **Not guaranteed** — `notGuaranteed`: postconditions without a covering success
-  obligation.
 * **Outside premises** — `outsidePremises`, `expectedTables`, `outsideWriters`: what the
   report names as to be confirmed outside, about the world outside the verified closure
   and about the fidelity of the model, and that Flowtract cannot establish. They are
@@ -3255,8 +3253,6 @@ structure Report where
   意味: 仕様に言葉で書かれているが形式命題の無い条件の一覧。「形式化されていない条件」として
   並べるだけで、これらについては何も主張しない。検証の成否にも終了コードにも影響しない。 -/
   unformalized : List String
-  /-- Postconditions without a covering success obligation. -/
-  notGuaranteed : List Review.NotGuaranteed
   /-- For every incremental table of the closure: the table and the concrete schema its
   existing table is expected to have. To be confirmed outside; never compared with a real
   table by Flowtract.
@@ -3300,7 +3296,6 @@ def mkReport (c : Checkers) (r : Request) : Report :=
     assumptions := r.spec.allAssumptions
     assumptionRows := r.spec.allAssumptions.map (assumptionRow c r)
     unformalized := r.spec.unformalized
-    notGuaranteed := Review.notGuaranteed r.spec
     expectedTables := closureExpectedTables c r.impl.version
     outsidePremises :=
       .noInterference (r.impl.version.closure.map (·.1)) :: .standardUpdate ::

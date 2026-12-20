@@ -105,7 +105,7 @@ def systemsOf (env : Environment) (constant : Name) :
   if t.isAppOfArity ``List 1 && t.appArg!.isConstOf ``Flowtract.Spec.System then
     some do
       let ss ← Verifier.Project.readSystems env constant
-      let es ← Verifier.Project.listConstant env constant ``Spec.System
+      let es ← Verifier.Project.listConstant env Verifier.Project.systemTypes constant ``Spec.System
       let read := (ss.zip es).map fun (s, e) => system env constant.toString s e
       return (read.map (·.1) ++ ss.drop read.length, read.flatMap (·.2))
   else none
