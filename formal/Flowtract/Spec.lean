@@ -255,7 +255,11 @@ condition and its description are display data like those of any requirement.
 def System.commonRequirement (s : System) : Requirement :=
   { id := normalExecutionId
     title := commonRequirementTitle
-    conditions := [{ text := commonConditionText, propositions := [s.normalExecution] }]
+    conditions := [{ text := commonConditionText, propositions := [s.normalExecution]
+                     description := { scene := some {
+                       who := "最終テーブルを使う業務の担当者"
+                       situation := "注文や売上の入力に、ふだんと違う値が含まれる日がある"
+                       wants := "そのような日も、計算のエラーで更新が止まらず、最終テーブルが作られる" } } }]
     description := { outOfScope :=
       "形式モデルに無い失敗（権限の不足、割り当てや資源の上限、基盤・フレームワーク・ジョブの障害）は、この要件の対象ではない。" } }
 

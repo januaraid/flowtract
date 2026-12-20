@@ -914,10 +914,10 @@
       }))) : null,
       ts.run !== 'normal' ? h('p', null, ts.runTextJa) : null,
       h('div', { class: 'scroll' }, tb),
-      h('dl', { class: 'kv' }, h('dt', null, '終了コード'), h('dd', null, String(x.exit) + (x.reason && x.reason.code ? '（' + x.reason.code + '）' : '')),
+      h('dl', { class: 'kv' }, h('dt', null, '保存した実行の終了コード'), h('dd', null, String(x.exit) + (x.reason && x.reason.code ? '（' + x.reason.code + '）' : '')),
         h('dt', null, '保存したファイル'), h('dd', null, h('code', null, sr.file || '')),
         P.cat.project.revision ? [h('dt', null, 'カタログの版'), h('dd', null, h('code', null, P.cat.project.revision))] : null),
-      x.message ? h('p', { lang: 'en', class: 'msg' }, x.message) : null];
+      x.message ? [h('p', { class: 'meta' }, '保存した実行が表示したメッセージ' + (ts.correspondence === 'corresponds' ? '' : '（現在の検証対象についての結果ではありません）')), h('p', { lang: 'en', class: 'msg' }, x.message)] : null];
   }
   /* a hash is shortened (the whole value is its title); any other identification (the framework, dialect and engine) in full */
   function idShort(v) { var t = String(v); return /^(sha256:)?[0-9a-f]{24,}$/.test(t) ? t.slice(0, 16) + '…' : t; }
@@ -990,8 +990,9 @@
     else { head('実行時エラー'); w.appendChild(h('p', null, known && cause.error ? jaInline(sr, cause.error.text) : out.kind === 'failure' ? '実行は失敗し、結果は書かれません。' : jaInline(sr, out.text || out.kind || ''))); }
     head(known ? '確認された原因' : '確認された違反');
     if (known) w.appendChild(h('p', null, '印（◀）の行から ', stepText(cause), cause.call ? [' を計算するとき、', h('code', { class: 'cxval' }, callText(cause.call)), ' がこのエラーになります。'] : ' を計算するときに、このエラーになります。'));
-    else if (out.kind === 'success') w.appendChild(h('p', null, 'この入力に対して、上の出力は許される結果で、条件を満たしません。どの行が違反したかは特定していません。'));
+    else if (out.kind === 'success') w.appendChild(h('p', null, 'この入力に対して、上の出力は許される結果で、条件を満たしません。どの行が違反したか、SQL のどの処理が原因かは、この検証では特定できません。'));
     else w.appendChild(h('p', null, 'この入力に対して、実行が失敗し得ます。失敗する箇所は特定していません。'));
+    add(w, sqlView(P, sr, known ? cause.node : null));
     var texts = [];
     function ja(t) { if (t) texts.push(t); return jaText(sr, t); }
     w.appendChild(fold('この入力が許される理由（スキーマと前提）', function () {
@@ -1003,7 +1004,7 @@
       }), h('p', null, '入力は、このスキーマに合うことを確認済みです（型、NULL の無いカラムに NULL が無いこと）。'),
         as.length ? [h('p', null, '入力は、次の前提をすべて満たすことを確認済みです。'), h('ul', null, as.map(function (a) { return h('li', null, premiseTitle(P, textOf(a))); }))] : h('p', null, 'この条件に明示された前提はありません。')];
     }, 'sm'));
-    w.appendChild(fold('値と処理の詳細', function () {
+    w.appendChild(fold(cause ? '値と処理の詳細' : '実行の詳細', function () {
       return [cause ? h('dl', { class: 'kv' },
         h('dt', null, 'ノード'), h('dd', null, h('code', null, cause.node || '')),
         h('dt', null, '処理'), h('dd', null, stepText(cause)),
@@ -1021,6 +1022,21 @@
         ja(c.scopeText), c.realizability ? ja(c.realizability.text) : null, [c.reason, c.expected, c.premisesThatHold && c.premisesThatHold.text].map(ja), originals(sr, texts)];
     }, 'sm'));
     return w;
+  }
+  /* The compiled SQL of the nodes the saved result is about, the final one first: what a person compares the input and the
+   * output with. Where the check determined the node of an error, that one is open instead. */
+  var SQLLINES = 20;
+  function sqlView(P, sr, node) {
+    var im = resOf(sr).implementation || {}, cl = (im.closure || []).filter(function (n) { return (n.sql || []).length; }), first = node && cl.some(function (n) { return n.node === node; }) ? node : im.target;
+    if (!cl.length) return [h('h5', null, '処理（SQL）'), h('p', null, 'この検証結果には SQL が記録されていません。')];
+    cl = cl.filter(function (n) { return n.node === first; }).concat(cl.filter(function (n) { return n.node !== first; }).reverse());
+    return [h('h5', null, '処理（SQL）'), cl.map(function (n) {
+      var ls = n.sql.slice(), f;
+      while (ls.length && !ls[0].trim()) ls.shift();
+      while (ls.length && !ls[ls.length - 1].trim()) ls.pop();
+      f = fold([h('code', null, n.node), n.node === im.target ? '（最終テーブル）' : ''], function () { return h('pre', { class: 'lean src sql' }, ls.join('\n')); }, 'sm', n.node === first && ls.length <= SQLLINES);
+      f.setAttribute('data-sql', n.node); return f;
+    })];
   }
   /* the step of the SQL a cause names */
   function stepText(cause) {
@@ -1048,6 +1064,25 @@
   }
 
   /* ---------- a requirement page ---------- */
+  function charsOf(s) { return (s.blocks || []).reduce(function (n, b) { return n + (Array.isArray(b[1]) ? b[1].join('') : String(b[1])).length; }, 0); }
+  /* What the author wrote about a requirement as a whole. Its scope, what it does not cover and its limits are named in
+   * view: a short one is read in place, a long one opens under its name; trust boundary and the like are one fold. */
+  var BOUNDS = ['scope', 'outOfScope', 'limits', 'confirm'], SHORT = 160;
+  function boundPart(P, s) {
+    var e = s.role === 'confirm' || charsOf(s) <= SHORT ? section(P, s) : fold(P.words.get(s.role) || s.role, function () { return h('div', { class: 'ds' }, blocks(s.blocks)); }, 'sm');
+    e.setAttribute('data-role', s.role); return e;
+  }
+  function itemText(P, it) {
+    var desc = it.description || [], w = h('div', { class: 'bounds' }), rest = desc.filter(function (s) { return s.role !== 'summary' && BOUNDS.indexOf(s.role) < 0; });
+    desc.filter(function (s) { return s.role === 'summary'; }).forEach(function (s) { w.appendChild(h('div', { class: 'summary' }, blocks(s.blocks))); });
+    BOUNDS.forEach(function (role) {
+      desc.filter(function (s) { return s.role === role; }).forEach(function (s) {
+        w.appendChild(boundPart(P, s));
+      });
+    });
+    if (rest.length) { var f = fold('要件の技術的な説明', function () { return rest.map(function (s) { return section(P, s); }); }, 'sm'); f.setAttribute('data-role', rest.map(function (s) { return s.role; }).join(' ')); w.appendChild(f); }
+    return w.childNodes.length ? w : null;
+  }
   var INPLACE = { notFormal: 1, outOfScope: 1, limits: 1, confirm: 1 };
   /* A proposition: title first (the author's title, else the Lean name, marked), the reading, then on demand the rest. */
   function propBlock(P, name, prop, ctx) {
@@ -1149,8 +1184,7 @@
   function pastView(P, r, ts, sr) {
     var it = r.item, rec = P.recStatus.get(stKey(it));
     return h('section', { class: 'past' }, h('p', { class: 'warn' }, ts.headlineJa),
-      rec || sr ? fold('過去の検証結果の記録', function () {
-        if (!rec) return h('p', null, 'この要件について示せる記録はありません。');
+      rec ? fold('過去の検証結果の記録', function () {
         return [h('p', null, '保存した時点の検証対象についての記録です。現在の証明状況ではありません。'),
           h('table', { class: 'st' }, h('tr', null, h('th', null, '条件'), h('th', null, '保存時の記録')), (rec.conditions || []).map(function (c) {
             var ps = c.propositions || [];
@@ -1160,15 +1194,16 @@
           (resOf(sr).counterexamples || []).filter(function (c) { return c.requirement === it.id; }).map(function (c) { return cxView(P, c, sr); })];
       }, 'sm') : null);
   }
-  function reqPage(P, r, cond) {
+  /* With more conditions than this, a requirement page is first the list of its conditions: each one opens in its place. */
+  var MANY = 3;
+  function reqPage(P, r, cond, kept) {
     var it = r.item, ready = [], mk = P.mark.get(keyOf(it));
     var tgt = (P.cat.targets || []).filter(function (t) { return t.name === it.target; })[0];
     var sr = it.target ? resultFor(P, it.target) : null, ts = it.target ? P.targetStatus.get(it.target) : null;
     // the assumptions every proposition of the requirement system is stated under (a note of a requirement system)
     var COMMON = 'Flowtract.Spec.System.commonAssumptions', common = ((it.notes || []).filter(function (n) { return n[0] === COMMON; })[0] || [null, []])[1];
     var notes = (it.notes || []).filter(function (n) { return n[0] !== COMMON; });
-    // a long requirement does not unfold the reading of every condition at once: its propositions open on demand
-    var foldOne = it.parts.length > 5;
+    var foldOne = it.parts.length > MANY, wasOpen = function (id) { return !!kept && kept.indexOf(id) >= 0; };
     var page = h('article', { class: 'req' },
       h('p', { class: 'crumb' }, link(route('p', P.id), null, P.cat.project.title || P.id), ' › ', link(route('p', P.id, 'reqs'), null, '要件一覧'), it.target ? [' › ', tgt && tgt.title ? tgt.title + ' ' : null, h('code', null, it.target)] : null, it.category ? ' › ' + it.category : null),
       h('h1', null, isCommon(it) ? null : h('span', { class: 'rid' }, it.id), it.title || none('題名が書かれていない'), commonMark(it)),
@@ -1180,43 +1215,52 @@
     if (gs.length) page.appendChild(h('div', { class: 'gpath' }, gs.map(function (g) {
       return h('div', null, goalPath(P, g.id).map(function (x, i) { return [i ? ' › ' : '', h('span', { class: 'gk' }, GKIND[x.kind] || ''), ' ', link(route('p', P.id) + '?g=' + encodeURIComponent(x.id), null, x.title)]; }));
     })));
+    add(page, itemText(P, it));
     if (ts && ts.correspondence !== 'corresponds') page.appendChild(pastView(P, r, ts, sr));
     else if (ts && !isPresent(ts)) page.appendChild(h('p', { class: 'warn' }, link(route('p', P.id) + '?t=' + encodeURIComponent(it.target), null, ts.headlineJa)));
-    else if (ts && ts.normalExecution !== 'proved' && !isCommon(it) && reqCounts(P, r).proved) page.appendChild(normalNote(P, it.target));
-    /* the conditions: an index, then each */
-    if (it.parts.length > 1) page.appendChild(h('nav', { class: 'cindex', 'aria-label': '条件の一覧' }, h('p', { class: 'meta' }, '条件（' + it.parts.length + ' 件）'),
+    else if (ts && ts.normalExecution !== 'proved' && r !== normalOf(P, it.target) && reqCounts(P, r).proved) page.appendChild(normalNote(P, it.target));
+    /* the conditions: a few with an index before them, many as a list whose entries open; what narrows a condition
+     * (its own premises, what it leaves out, its limits) stays visible while it is closed */
+    if (foldOne) {
+      if (common.length) page.appendChild(h('p', { class: 'narrow' }, 'どの条件も、次の前提がすべて成り立つ入力についてだけ述べています: ', common.map(function (n, i) { return [i ? '、' : '', premiseTitle(P, String(n))]; })));
+      page.appendChild(h('div', { class: 'clhead' }, h('p', { class: 'meta' }, '条件（' + it.parts.length + ' 件）'),
+        h('button', { type: 'button', class: 'pbtn', onclick: function () { Array.prototype.forEach.call(page.querySelectorAll('details.cbody'), function (d) { d.open = true; }); } }, 'すべて開く')));
+    } else if (it.parts.length > 1) page.appendChild(h('nav', { class: 'cindex', 'aria-label': '条件の一覧' }, h('p', { class: 'meta' }, '条件（' + it.parts.length + ' 件）'),
       h('ol', null, it.parts.map(function (c, i) {
         var cs = condStatus(P, r, i);
         return h('li', null, h('a', { href: reqRoute(P, r) + '/' + (i + 1) }, c.title), ' ', c.statements.length ? (cs ? stIcon(cs.status, ofCond(it, i)) : null) : factMark(true));
       }))));
     if (!it.parts.length) page.appendChild(h('p', { class: 'warn' }, '条件は書かれていません。'));
     it.parts.forEach(function (c, i) {
-      var desc = c.description || [], sec = h('section', { class: 'cond', id: 'c' + (i + 1), tabindex: '-1' }), cs = condStatus(P, r, i), formal = c.statements.length > 0;
-      function roles(p) { desc.filter(p).forEach(function (s) { sec.appendChild(section(P, s)); }); }
-      sec.appendChild(h('h2', null, h('span', { class: 'cn' }, '条件 ' + (i + 1), ' ', formal ? (cs ? stWord(cs.status, ofCond(it, i)) : null) : factMark(true)), c.title));
+      var desc = c.description || [], sec = h('section', { class: 'cond' + (foldOne ? ' cl' : ''), id: 'c' + (i + 1), tabindex: '-1' }), cs = condStatus(P, r, i), formal = c.statements.length > 0;
+      // `body` is what opens: the whole section where there are few conditions
+      var body = sec, did = 'c' + (i + 1) + 'd', opened = foldOne && (cond === i + 1 || wasOpen(did));
+      function roles(p) { desc.filter(p).forEach(function (s) { body.appendChild(section(P, s)); }); }
+      var num = '条件 ' + (i + 1), head = h('h2', null, h('span', { class: 'cn' }, foldOne ? link(reqRoute(P, r) + '/' + (i + 1), null, num) : num, ' ', formal ? (cs ? stWord(cs.status, ofCond(it, i)) : null) : factMark(true)), c.title);
+      if (foldOne) { body = h('details', { class: 'cbody', id: did, open: opened }, h('summary', null, head)); sec.appendChild(body); } else sec.appendChild(head);
       add(sec, problemsOf(P, [it.group, it.target, it.id, String(i + 1)]));
       // proved as it was, and perhaps read under other words: a person looks at it again
       var ch = cs && ts ? (ts.changes || []).filter(function (m) { return m.change !== 'position' && (c.propositions || []).some(function (q) { return q.id === m.id; }); })[0] : null;
       if (ch) add(sec, h('p', { class: 'warn' }, ch.change === 'words' ? '検証結果を保存した後に、この条件の文が変わりました。形式命題は同じです。保存時の文: ' : '検証結果を保存したとき、この形式命題は別の条件に属していました。保存時の条件の文: ', ch.recordedText || none('記録なし')));
-      if (desc.length) desc.filter(function (s) { return s.role === 'summary'; }).forEach(function (s) { add(sec, h('div', { class: 'summary' }, blocks(s.blocks))); });
-      else if (c.about) sec.appendChild(h('p', { class: 'summary pre' }, c.about));
+      if (desc.length) desc.filter(function (s) { return s.role === 'summary'; }).forEach(function (s) { add(body, h('div', { class: 'summary' }, blocks(s.blocks))); });
+      else if (c.about) body.appendChild(h('p', { class: 'summary pre' }, c.about));
       roles(function (s) { return s.role === 'scene'; });
       if (c.missing) sec.appendChild(h('p', { class: 'warn' }, '挙げられた形式命題の宣言が見つかりません: ', c.missing.map(function (n, j) { return [j ? '、' : null, h('code', null, n)]; }), '。名前を確かめてください。'));
       if (!formal) {
-        if (it.target) sec.appendChild(h('p', null, '形式命題がないため、この条件は検証では保証されません。'));
+        if (it.target) body.appendChild(h('p', null, '形式命題がないため、この条件は検証では保証されません。'));
         roles(function (s) { return s.role === 'notFormal'; });
         roles(function (s) { return s.role === 'confirm'; });
       }
       var items = condStatements(r, c), many = items.length > 2, list = many ? h('ol', { class: 'plist' }) : null, blocksOf = [];
-      if (many) sec.appendChild(h('div', { class: 'pindex' }, h('p', { class: 'meta' }, '形式命題（' + items.length + ' 件）'), list,
+      if (many) body.appendChild(h('div', { class: 'pindex' }, h('p', { class: 'meta' }, '形式命題（' + items.length + ' 件）'), list,
         h('button', { type: 'button', class: 'pbtn', onclick: function () { blocksOf.forEach(function (d) { d.open = true; }); } }, 'すべて開く')));
       items.forEach(function (x, j) {
         var s = x.s, prop = propOf(c, j);
-        if (!s || !s.available) { sec.appendChild(h('p', { class: 'warn' }, '命題 ', h('code', null, s ? s.name : x.dg), ' の宣言がカタログにありません。')); return; }
+        if (!s || !s.available) { body.appendChild(h('p', { class: 'warn' }, '命題 ', h('code', null, s ? s.name : x.dg), ' の宣言がカタログにありません。')); return; }
         var ps0 = propStatus(P, r, i, j);
         // the state of the only proposition of a condition is the state beside the condition
         var pctx = { only: items.length === 1, result: sr, state: ps0 ? { status: ps0.status, of: ofProp(it, i, j), uses: ps0.assumptions || [] } : null, common: common };
-        if (!many && !foldOne) { var pb = propBlock(P, s.name, prop, pctx); ready.push(pb.ready); sec.appendChild(pb); return; }
+        if (!many && !foldOne) { var pb = propBlock(P, s.name, prop, pctx); ready.push(pb.ready); body.appendChild(pb); return; }
         // many propositions: each is a block that opens and closes, its title in the summary and in the list
         var ttl = h('span', { class: 'pt' }, '…'), lt = h('span', null, '…'), li = h('li', null, h('a', { href: '#' }, lt));
         var made = null, id = 'c' + (i + 1) + 'p' + (j + 1);
@@ -1226,13 +1270,18 @@
         declOf(P, s.name).then(function (d) { ttl.textContent = ''; add(ttl, propTitle(P, s.name, d)); lt.textContent = ''; add(lt, propTitle(P, s.name, d)); });
         li.firstChild.addEventListener('click', function (ev) { ev.preventDefault(); w.open = true; w.scrollIntoView(); });
         if (list) list.appendChild(li);
-        blocksOf.push(w); sec.appendChild(w);
-        // the first proposition of a condition is open; on a long requirement only the condition asked for (or the first)
-        if (j === 0 && (!foldOne || cond === i + 1 || (cond == null && i === 0))) { w.open = true; ready.push(make().ready); }
+        blocksOf.push(w); body.appendChild(w);
+        // the first proposition of an open condition is open; a page come back to has open what was open
+        if (kept ? wasOpen(id) && (!foldOne || opened) : j === 0 && (!foldOne || opened)) { w.open = true; ready.push(make().ready); }
       });
-      roles(function (s) { return INPLACE[s.role] && s.role !== 'notFormal' && (formal || s.role !== 'confirm'); });
+      if (foldOne) {
+        body.addEventListener('toggle', function () { if (body.open && !opened) { opened = true; if (blocksOf[0]) blocksOf[0].open = true; } });
+        var own = []; (c.propositions || []).forEach(function (q) { (q.assumptions || []).forEach(function (a) { if (own.indexOf(String(a)) < 0) own.push(String(a)); }); });
+        if (own.length) sec.appendChild(h('p', { class: 'narrow own' }, '前提: ', own.map(function (n, k) { return [k ? '、' : '', premiseTitle(P, n)]; })));
+      }
+      desc.filter(function (s) { return INPLACE[s.role] && s.role !== 'notFormal' && (formal || s.role !== 'confirm'); }).forEach(function (s) { sec.appendChild(foldOne ? boundPart(P, s) : section(P, s)); });
       var rest = desc.filter(function (s) { return !INPLACE[s.role] && s.role !== 'scene' && s.role !== 'summary'; });
-      if (rest.length) sec.appendChild(fold('技術的な説明', function () { return rest.map(function (s) { return section(P, s); }); }));
+      if (rest.length) body.appendChild(fold('技術的な説明', function () { return rest.map(function (s) { return section(P, s); }); }));
       page.appendChild(sec);
     });
     var direct = {};
@@ -1261,9 +1310,9 @@
     return page;
   }
   /* A proof about the output speaks of runs that succeed: said wherever such proofs are shown and normal execution is not proved. */
-  function commonOf(P, target) { return P.cat.requirements.filter(function (q) { return q.item.target === target && isCommon(q.item); })[0]; }
+  function normalOf(P, target) { var ts = P.targetStatus.get(target); return P.cat.requirements.filter(function (q) { return !!ts && q.item.target === target && q.item.id === ts.normalExecutionOf; })[0]; }
   function normalNote(P, target) {
-    var ts = P.targetStatus.get(target), q = commonOf(P, target); if (!ts || !ts.normalExecution || !q) return null;
+    var ts = P.targetStatus.get(target), q = normalOf(P, target); if (!ts || !ts.normalExecution || !q) return null;
     return h('p', { class: 'warn' }, link(reqRoute(P, q), null, '正常実行'), ' は ', stWord(ts.normalExecution, ofReq(q.item)), ' です。「証明済み」の条件は、実行が成功したときの出力についての保証です。');
   }
   /* The propositions a saved report gives the reason of conflicting evidence, with the evidence it lists for them. */
@@ -1303,9 +1352,9 @@
       if (!isPresent(P.targetStatus.get(sr.target))) return;
       var x = resOf(sr), a = x.assumptions || {};
       (x.outsidePremises || []).forEach(function (p) {
-        if (p.kind === 'inputSchema') out.confirm.push([[[p.table, 'テーブル全体']], ['宣言したスキーマと一致する', fold('期待するカラム（' + (p.columns || []).length + '）', function () { return columnsTable((p.columns || []).map(function (c) { return [c.name, c.type && c.type.kind || textOf(c.type), c.mode]; })); }, 'sm')]]);
+        if (p.kind === 'inputSchema') out.confirm.push([[[p.table, 'テーブル全体']], ['宣言したスキーマと一致する', fold('期待するカラム（' + (p.columns || []).length + '）', function () { return columnsTable((p.columns || []).map(function (c) { return [c.name, c.type && c.type.kind || textOf(c.type), c.mode]; })); }, 'sm')], sr.target]);
       });
-      function row(p, note) { return [placesOf(P, p), [premiseTitle(P, textOf(p)), note ? h('span', { class: 'meta' }, '　' + note) : null]]; }
+      function row(p, note) { return [placesOf(P, p), [premiseTitle(P, textOf(p)), note ? h('span', { class: 'meta' }, '　' + note) : null], sr.target]; }
       // the declared schemas are the rows above
       function stated(xs) { return (xs || []).filter(function (p) { return p.scope !== 'declaredSchema'; }); }
       stated(a.needingOutsideConfirmation).forEach(function (p) { out.confirm.push(row(p)); });
@@ -1313,6 +1362,16 @@
       stated(a.unusedInThisRun).forEach(function (p) { out.unused.push(row(p)); });
     });
     return out;
+  }
+  /* What has to be confirmed of the real environment, each fact once (Lean put the entries of the report together,
+   * Flowtract.Verify.ModelConditions); the entries themselves on demand. */
+  function modelView(P, ts, sr) {
+    var ms = ts.modelConditions || [];
+    return [h('ul', { class: 'mc' }, ms.map(function (m) {
+      return h('li', { 'data-mc': m.name }, h('b', null, m.name), '　', m.known ? m.textJa : jaInline(sr, m.textJa),
+        m.tables.length ? h('div', { class: 'meta' }, '対象: ', m.tables.map(function (t, i) { return [i ? '、' : '', h('code', null, t)]; })) : null,
+        m.candidates.length ? fold('検証対象に含まれない処理 ' + m.candidates.length + ' 件（SQL は解析していない）', function () { return h('ul', null, m.candidates.map(function (c) { return h('li', null, h('code', null, c)); })); }, 'sm') : null);
+    })), fold('検証の報告の文', function () { return textList(sr, ms.reduce(function (a, m) { return a.concat(m.sources); }, [])); }, 'sm')];
   }
   function textList(sr, xs) { var ts = xs.map(textOf); return [h('ul', { class: 'tb' }, ts.map(function (t) { return h('li', null, jaInline(sr, t)); })), originals(sr, ts)]; }
 
@@ -1381,6 +1440,18 @@
     return [h('h4', null, title), h('div', { class: 'twoside' }, h('div', { class: 'o' }, h('b', null, '比較対象（旧）'), a || none('なし')), h('div', { class: 'nw' }, h('b', null, '現在（新）'), b || none('なし')))];
   }
   function formalSpan(c) { return c.statements.length ? h('span', { class: 'stv fo', 'data-fact': 'formalization' }, icon('formalized'), ' 形式化済み') : factMark(true); }
+  /* The parts of a description that differ, each by its name (Lean: Describe.roleChanges). */
+  var ROLECH = { added: 'の追加', removed: 'の削除', changed: 'の変更' };
+  function roleWords(rs) { return (rs || []).map(function (x) { return x[0] + (ROLECH[x[1]] || ''); }); }
+  function uniq(xs) { return xs.filter(function (x, i) { return xs.indexOf(x) === i; }); }
+  /* Statements no longer named and newly named; one named on both sides is the same name with another content. */
+  function stmtMarks(P, rm, ad) {
+    var both = rm.filter(function (n) { return ad.indexOf(n) >= 0; });
+    function li(m, n) { return h('li', null, markSpan(m), ' ', m !== 'removed' && P.index.has(n) ? termBtn(P, { k: 'decl', name: n }, n, 'code') : h('code', null, n)); }
+    return h('ul', { class: 'plain' }, both.map(function (n) { return li('changed', n); }), rm.filter(function (n) { return both.indexOf(n) < 0; }).map(function (n) { return li('removed', n); }), ad.filter(function (n) { return both.indexOf(n) < 0; }).map(function (n) { return li('added', n); }));
+  }
+  function condKinds(x) { return [].concat.apply([], x.kinds.map(function (k) { return k === 'about' && (x.roles || []).length ? roleWords(x.roles) : [CONDKIND[k] || k]; })); }
+  function itemKinds(ch) { return [].concat.apply([], ch.kinds.map(function (k) { return k === 'description' && (ch.roles || []).length ? roleWords(ch.roles).map(function (t) { return '要件の' + t; }) : [ITEMKIND[k] || k]; })); }
   function condDiff(P, cd) {
     var w = h('div', { class: 'cds' });
     function one(m, c) { w.appendChild(h('div', { class: 'cd' }, h('div', null, markSpan(m), ' ', h('b', null, c.title), '　', formalSpan(c)), c.about ? h('p', { class: 'say' }, c.about) : null)); }
@@ -1388,13 +1459,11 @@
     cd.removed.forEach(function (c) { one('removed', c); });
     cd.changed.forEach(function (x) {
       var d = h('div', { class: 'cd' }, h('div', null, markSpan('changed'), ' ', h('b', null, x.new.title)),
-        h('p', { class: 'meta' }, '違い: ' + x.kinds.map(function (k) { return CONDKIND[k] || k; }).join('、')),
+        h('p', { class: 'meta' }, '違い: ' + condKinds(x).join('、')),
         x.kinds.indexOf('formalized') >= 0 || x.kinds.indexOf('unformalized') >= 0 ? h('p', { class: 'meta' }, '比較対象（旧）: ', formalSpan(x.old), '　現在（新）: ', formalSpan(x.new)) : null);
       if (x.kinds.indexOf('unformalized') >= 0) d.appendChild(h('p', { class: 'warn' }, 'この条件は形式命題を持たなくなった。この条件について、形式的には何も述べられなくなった。'));
-      if (x.kinds.indexOf('about') >= 0) add(d, twoside('説明文', x.old.about, x.new.about));
-      if (x.statementsRemoved.length || x.statementsAdded.length) d.appendChild(h('ul', { class: 'plain' },
-        x.statementsRemoved.map(function (n) { return h('li', null, markSpan('removed'), ' ', h('code', null, n)); }),
-        x.statementsAdded.map(function (n) { return h('li', null, markSpan('added'), ' ', P.index.has(n) ? termBtn(P, { k: 'decl', name: n }, n, 'code') : h('code', null, n)); })));
+      if (x.kinds.indexOf('about') >= 0) add(d, twoside('説明', x.old.about, x.new.about));
+      if (x.statementsRemoved.length || x.statementsAdded.length) d.appendChild(stmtMarks(P, x.statementsRemoved, x.statementsAdded));
       w.appendChild(d);
     });
     return w;
@@ -1446,7 +1515,7 @@
     if (df.added.some(function (x) { return keyOf(x.item) === k; })) w.appendChild(h('p', null, markSpan('added'), ' この要件は比較対象には無い。'));
     if (ch) {
       w.appendChild(h('h2', null, '要件の記述の違い'));
-      w.appendChild(h('p', null, '違いのある項目: ' + ch.kinds.map(function (x) { return ITEMKIND[x] || x; }).join('、')));
+      w.appendChild(h('p', null, '違いのある項目: ' + itemKinds(ch).join('、') + (ch.displayOnly ? '（挙げている命題と前提は同じ）' : '')));
       var o = ch.old.item, n = ch.new.item;
       function hasK(kind) { return ch.kinds.indexOf(kind) >= 0; }
       if (hasK('title')) add(w, twoside('題名', o.title, n.title));
@@ -1461,7 +1530,7 @@
         w.appendChild(condDiff(P, cc));
         if (ch.conditionsRearranged) w.appendChild(h('p', null, '追加・削除・変更された条件は無い。違うのは条件の並び順、または同じ内容の条件の数である。'));
       }
-      function notes(x) { return x.notes.map(function (m) { return short(m[0]) + ':\n' + m[1].map(function (t) { return '  ・' + t; }).join('\n'); }).join('\n'); }
+      function notes(x) { return x.notes.map(function (m) { return (P.words.get(short(m[0])) || P.words.get(m[0]) || short(m[0])) + ':\n' + m[1].map(function (t) { return '  ・' + t; }).join('\n'); }).join('\n'); }
       if (hasK('notes')) add(w, twoside('適用範囲・制約など', notes(o), notes(n)));
       if (hasK('premises')) {
         // each premise once: under the propositions whose premises changed; here those whose content changed, and any told nowhere else
@@ -1487,8 +1556,7 @@
       }
       if (ch.statementsRemoved.length || ch.statementsAdded.length) {
         w.appendChild(h('h3', null, '挙げている命題'));
-        w.appendChild(h('ul', { class: 'plain' }, ch.statementsRemoved.map(function (x) { return h('li', null, markSpan('removed'), ' ', h('code', null, x)); }),
-          ch.statementsAdded.map(function (x) { return h('li', null, markSpan('added'), ' ', P.index.has(x) ? termBtn(P, { k: 'decl', name: x }, x, 'code') : h('code', null, x)); })));
+        w.appendChild(stmtMarks(P, ch.statementsRemoved, ch.statementsAdded));
       }
     }
     var own = r.statements.filter(function (s) { return s.name && (P.declMark.get(s.name) || P.textChange.get(s.name)); });
@@ -1669,7 +1737,7 @@
   function outputColumnsView(P, name) {
     var t = (P.cat.targets || []).filter(function (x) { return x.name === name; })[0], cs = t && t.columns;
     var bad = t && t.columnProblems && t.columnProblems.length ? h('ul', { class: 'warn' }, t.columnProblems.map(function (x) { return h('li', null, x); })) : null;
-    return cs && cs.length ? [bad, fold('出力の列（' + cs.length + '）: ' + cs.map(function (c) { return c[0]; }).join('、'), function () { return columnsTable(cs, name); }, 'sm')] : bad;
+    return cs && cs.length ? [bad, kfold(P, 'cols|' + name, '出力の列（' + cs.length + '）: ' + cs.map(function (c) { return c[0]; }).join('、'), function () { return columnsTable(cs, name); })] : bad;
   }
   /* Where two lists of output columns differ, by position. */
   function columnDifferenceTable(ds, heads) {
@@ -1678,6 +1746,12 @@
       return h('tr', null, h('td', null, String(d[0] + 1)), side(d[1]), side(d[2]));
     })));
   }
+  /* a fold of the overview that is open again when the reader comes back (the position is kept, so its height must be too) */
+  function kfold(P, key, title, make) {
+    var S = stateOf(P), k = 'f:' + key, f = fold(title, make, 'sm', S.open.has(k));
+    f.addEventListener('toggle', function () { if (f.open) S.open.add(k); else S.open.delete(k); saveState(P); });
+    return f;
+  }
   function targetBlock(P, name, title, prem) {
     var sr = resultFor(P, name), ts = P.targetStatus.get(name), w = h('section', { class: 'otr', 'data-t': name }, h('h2', null, title || null, title ? ' ' : null, h('code', null, name)));
     w.appendChild(tagSt(h('p', { class: 'hline ' + (STCLS[GOOD[ts.headline]] || 'ng') }, GOOD[ts.headline] ? icon(GOOD[ts.headline]) : h('span', { class: 'ic', 'aria-hidden': 'true' }, '⚠'), ' ', ts.headlineJa), 'e|' + name, ts.headline));
@@ -1685,37 +1759,40 @@
     if (ts.correspondence === 'corresponds' && diffs.length) w.appendChild(columnDifferenceTable(diffs, ['仕様', 'SQL']));
     add(w, outputColumnsView(P, name));
     if (isPresent(ts)) {
-      var b = ts.breakdown, ne = ts.normalExecution, cq = commonOf(P, name), nl = cq ? link(reqRoute(P, cq), null, '正常実行') : '正常実行';
+      var b = ts.breakdown, ne = ts.normalExecution, cq = normalOf(P, name), nl = cq ? link(reqRoute(P, cq), null, '正常実行') : '正常実行';
       var say = function (s) {
         var out = [];
-        P.cat.requirements.forEach(function (r) { if (r.item.target !== name || isCommon(r.item)) return; r.item.parts.forEach(function (c, i) { var cs = condStatus(P, r, i); if (cs && cs.status === s) out.push(link(reqRoute(P, r) + '/' + (i + 1), null, r.item.id + ' 条件 ' + (i + 1))); }); });
+        P.cat.requirements.forEach(function (r) { if (r.item.target !== name || r === cq) return; r.item.parts.forEach(function (c, i) { var cs = condStatus(P, r, i); if (cs && cs.status === s) out.push(link(reqRoute(P, r) + '/' + (i + 1), null, isCommon(r.item) ? r.item.title : r.item.id + ' 条件 ' + (i + 1))); }); });
         return out.map(function (x, i) { return [i ? '、' : '', x]; });
       };
-      var not = [];
+      var not = [], ms = ts.modelConditions || [], mid = 'mc' + P.results.indexOf(sr), mine = prem.confirm.filter(function (q) { return q[2] === name; }).length;
       if (b.counterexample) not.push(h('li', null, icon('counterexample'), ' 反例あり: ', say('counterexample')));
       if (ne !== 'proved') not.push(h('li', null, icon(ne), ' ', nl, ': ' + (WORD[ne] || '結果なし') + '。' + (b.proved ? '証明済みの条件は、実行が成功したときの出力についての保証です。' : '')));
       if (b.notProved) not.push(h('li', null, icon('notProved'), ' 未証明: ', say('notProved')));
       if (b.unformalized) not.push(h('li', null, icon('unformalized'), ' ', link('#unf', 'here', '形式化していない条件 ' + b.unformalized + ' 件')));
       w.appendChild(h('dl', { class: 'kv sum' },
         h('dt', null, '保証されていること'), h('dd', null, b.proved || ne === 'proved' ? [b.proved ? ['証明済みの条件 ', h('span', { 'data-cnt': 't|' + name }, String(b.proved)), ' 件'] : null, ne === 'proved' ? [b.proved ? 'と、' : null, nl] : null, oc.agree === true ? 'と、出力の列の名前・型・順序' : null] : 'なし'),
-        h('dt', null, '保証されていないこと'), h('dd', null, not.length ? h('ul', { class: 'plain' }, not) : 'なし（形式化された条件の範囲）'),
-        prem.confirm.length ? [h('dt', null, '別途確認すること'), h('dd', null, link('#prem', 'here', '外部で確認する前提 ' + prem.confirm.length + ' 件'))] : null));
-      var x = resOf(sr), op = (x.outsidePremises || []).filter(function (p) { return p.kind !== 'inputSchema'; });
-      if (op.length) w.appendChild(fold('形式モデルが実際の動作と合うための条件', function () { return textList(sr, op); }, 'sm'));
-      if (x.trustBoundary) w.appendChild(fold('検証が信頼しているもの（一般）', function () { return textList(sr, x.trustBoundary); }, 'sm'));
+        not.length ? [h('dt', null, '保証されていないこと'), h('dd', null, h('ul', { class: 'plain' }, not))] : null,
+        mine || ms.length ? [h('dt', null, '別途確認すること'), h('dd', null, h('ul', { class: 'plain' },
+          mine ? h('li', null, link('#prem', 'here', '外部で確認する前提 ' + mine + ' 件')) : null,
+          ms.length ? h('li', null, link('#' + mid, 'here', '実行環境について確認すること ' + ms.length + ' 件'), h('span', { class: 'meta' }, '（' + ms.map(function (m) { return m.name; }).join('、') + '）')) : null))] : null));
+      if (ms.length) { var mf = kfold(P, 'model|' + name, '実行環境について確認すること（' + ms.length + ' 件）', function () { return modelView(P, ts, sr); }); mf.id = mid; w.appendChild(mf); }
+      var x = resOf(sr);
+      if (x.trustBoundary) w.appendChild(kfold(P, 'trust|' + name, '検証が信頼しているもの（一般）', function () { return textList(sr, x.trustBoundary); }));
     } else conflictsView(P, sr, w);
-    w.appendChild(fold('検証の記録', function () { return recordView(P, ts, sr); }, 'sm'));
+    w.appendChild(kfold(P, 'rec|' + name, isPresent(ts) ? '検証の記録' : '保存された検証の記録', function () { return recordView(P, ts, sr); }));
     return w;
   }
   var LONG = 10;
   function unformalizedView(P, un) {
     function desc(c, role) { return (c.description || []).filter(function (s) { return s.role === role; })[0]; }
     var why = un.some(function (x) { return desc(x[2], 'notFormal'); });
-    var t = h('div', { class: 'scroll' }, h('table', { class: 'st unf' }, h('tr', null, h('th', null, '要件'), h('th', null, '条件'), why ? h('th', null, '形式化していない理由') : null), un.map(function (x) {
-      var s = desc(x[2], 'notFormal');
-      return h('tr', null, h('td', null, link(reqRoute(P, x[0]), null, h('span', { class: 'rid' }, x[0].item.id)), ' ', x[0].item.title), h('td', null, link(reqRoute(P, x[0]) + '/' + (x[1] + 1), null, x[2].title)), why ? h('td', null, s ? blocks(s.blocks) : none()) : null);
+    var t = h('div', { class: 'scroll' }, h('table', { class: 'st unf' }, h('tr', null, h('th', null, '要件'), h('th', null, '条件'), why ? h('th', null, '形式化していない理由') : null), un.map(function (x, k) {
+      var s = desc(x[2], 'notFormal'), n = 1;
+      if (k && un[k - 1][0] === x[0]) n = 0; else while (un[k + n] && un[k + n][0] === x[0]) n++;
+      return h('tr', null, n ? h('td', { rowspan: String(n) }, link(reqRoute(P, x[0]), null, h('span', { class: 'rid' }, x[0].item.id)), ' ', x[0].item.title) : null, h('td', null, link(reqRoute(P, x[0]) + '/' + (x[1] + 1), null, x[2].title)), why ? h('td', null, s ? blocks(s.blocks) : none()) : null);
     })));
-    return un.length > LONG ? fold('一覧を開く', function () { return t; }, 'sm') : t;
+    return un.length > LONG ? kfold(P, 'unf', '一覧を開く', function () { return t; }) : t;
   }
   /* What the author asks to confirm for the conditions the result does not speak of (never made up here). */
   function confirmView(P, un) {
@@ -1731,7 +1808,7 @@
     c.requirements.forEach(function (r) { r.item.parts.forEach(function (p, i) { if (!p.statements.length) un.push([r, i, p]); }); });
     w.appendChild(h('h1', null, c.project.title || P.id));
     if (c.project.about) {
-      var cut = c.project.about.indexOf('。'), head = cut > 0 && cut < c.project.about.length - 1 ? c.project.about.slice(0, cut + 1) : c.project.about;
+      var cut = c.project.about.length > SHORT ? c.project.about.indexOf('。') : -1, head = cut > 0 && cut < c.project.about.length - 1 ? c.project.about.slice(0, cut + 1) : c.project.about;
       w.appendChild(h('p', { class: 'lead' }, head));
       if (head.length < c.project.about.length) w.appendChild(fold('説明の続き', function () { return h('p', { class: 'meta' }, c.project.about.slice(head.length)); }, 'sm'));
     }
@@ -1745,7 +1822,7 @@
     }))));
     var bare = names.filter(function (n) { return !hasResult(n) && !lost.some(function (u) { return u.target === n[0]; }); });
     if (bare.length) w.appendChild(h('section', { class: 'otr' }, h('h2', null, '検証結果のない検証対象'), h('ul', { class: 'plain' }, bare.map(function (n) { return h('li', null, n[1] ? n[1] + ' ' : null, h('code', null, n[0]), outputColumnsView(P, n[0])); }))));
-    if (prem.confirm.length) add(w, [h('h2', { id: 'prem' }, '外部で確認する前提'), h('p', null, '検証結果全体を保証として利用するには、以下の前提がすべて満たされていることを確認してください。'), premiseTable(P, prem.confirm), confirmView(P, un)]);
+    if (prem.confirm.length) add(w, [h('h2', { id: 'prem' }, '外部で確認する前提'), h('p', null, '検証結果全体を保証として利用するには、以下の前提と、検証対象ごとに示す「実行環境について確認すること」が、すべて満たされていることを確認してください。'), premiseTable(P, prem.confirm), confirmView(P, un)]);
     if (prem.unused.length) add(w, [h('h2', null, '証明に使用されなかった前提'), h('p', null, 'この前提が必要か、関連する要件に不足がないかを確認してください。'), premiseTable(P, prem.unused)]);
     // the tree, the main entrance of a review
     if (c.goals.length) {
@@ -1765,7 +1842,7 @@
     if (probs.length) w.appendChild(fold('仕様の作成者が直す表示の問題（' + probs.filter(function (x) { return x.tagName === 'UL'; }).reduce(function (a, u) { return a + u.childNodes.length; }, 0) + ' 件）', function () { return probs; }));
     w.addEventListener('click', function (ev) {
       var a = ev.target.closest && ev.target.closest('a.here'); if (!a) return;
-      ev.preventDefault(); var e = w.querySelector(a.getAttribute('href')); if (e) e.scrollIntoView();
+      ev.preventDefault(); var e = w.querySelector(a.getAttribute('href')); if (e) { if (e.tagName === 'DETAILS') e.open = true; e.scrollIntoView(); }
     });
     return w;
   }
@@ -1828,6 +1905,11 @@
     // another requirement, so the lists are grouped by target and every line names its target
     function tgtWord(t) { var x = (P.cat.targets || []).filter(function (y) { return y.name === t; })[0]; return t ? (x && x.title ? x.title + '（' + t + '）' : t) : '対象を持たない要件'; }
     var empty = [];
+    // a premise that differs: one the requirement states, one in a proposition it lists, or one it rests on
+    function premChanged(x, cur) {
+      return premiseOf(P, keyOf(x.item), x.ch) ||
+        !!cur && cur.statements.some(function (s) { var k = s.name && P.declKinds.get(s.name); return !!k && k.indexOf('premises') >= 0; });
+    }
     function reqs(title, m, xs, extra) {
       // with a changed schema it is not known that no requirement is concerned
       if (!xs.length) { if (!(schOpen && (m === 'affected' || m === 'unconfirmed'))) empty.push(title); return; }
@@ -1838,16 +1920,19 @@
         if (by.size > 1 || t) w.appendChild(h('h4', { class: 'dtg' }, '検証対象: ', tgtWord(t)));
         w.appendChild(h('ul', { class: 'dl' }, ys.map(function (x) {
           var it = x.item, cur = P.byKey.get(keyOf(it));
-          return h('li', null, markSpan(m), ' ', h('span', { class: 'rid' }, isCommon(it) ? '共通' : it.id), ' ', cur && m !== 'removed' ? link(reqRoute(P, cur) + (m === 'added' ? '' : '/diff'), null, it.title || '（題名なし）') : it.title, extra ? h('div', { class: 'meta' }, extra(x)) : null);
+          return h('li', null, markSpan(m), ' ', h('span', { class: 'rid' }, isCommon(it) ? '共通' : it.id), ' ', cur && m !== 'removed' ? link(reqRoute(P, cur) + (m === 'added' ? '' : '/diff'), null, it.title || '（題名なし）') : it.title, premChanged(x, cur) ? h('span', { class: 'warn-i' }, ' 前提の変更') : null, extra ? h('div', { class: 'meta' }, extra(x)) : null);
         })));
       });
     }
     reqs('追加された要件', 'added', df.added);
     reqs('削除された要件', 'removed', df.removed, function () { return '削除が正しいかどうかは、ここでは判断しない。'; });
-    reqs('記述・条件・命題が変更された要件', 'changed', df.changed.map(function (c) { return { item: c.new.item, kinds: c.kinds, conditions: c.conditions }; }), function (x) {
-      var cc = x.conditions, s = x.kinds.map(function (q) { return ITEMKIND[q] || q; }).join('、');
+    reqs('記述・条件・命題が変更された要件', 'changed', df.changed.map(function (c) { return { item: c.new.item, ch: c, conditions: c.conditions }; }), function (x) {
+      // the conditions are counted below, with what changed of them
+      var cc = x.conditions, what = itemKinds({ kinds: x.ch.kinds.filter(function (k) { return k !== 'guarantees' || x.ch.conditionsRearranged; }), roles: x.ch.roles });
+      var s = what.concat(uniq([].concat.apply([], cc.changed.map(condKinds))).map(function (t) { return '条件の' + t; })).join('、');
       var unf = cc.changed.filter(function (y) { return y.kinds.indexOf('unformalized') >= 0; }).length;
-      return s + (cc.added.length + cc.removed.length + cc.changed.length ? '。条件: 追加 ' + cc.added.length + '・削除 ' + cc.removed.length + '・変更 ' + cc.changed.length : '') + (unf ? '。形式命題が無くなった条件 ' + unf : '');
+      return [s, cc.added.length + cc.removed.length + cc.changed.length ? '条件: 追加 ' + cc.added.length + '・削除 ' + cc.removed.length + '・変更 ' + cc.changed.length : '',
+        unf ? '形式命題が無くなった条件 ' + unf : '', x.ch.displayOnly ? '挙げている命題と前提は同じ' : ''].filter(Boolean).join('。');
     });
     // also a requirement that is listed as changed above: what differs below it is another fact
     function impacts(kind) { return df.impacts.filter(function (x) { return x.impact === kind; }).map(function (x) { var r = P.byKey.get(x.key.join('\u0000')); return { item: r ? r.item : { id: x.key[2], title: '', group: x.key[0], target: x.key[1] }, x: x }; }); }
@@ -2004,18 +2089,21 @@
   /* The reading position of every page is kept in its own history entry, so that Back returns to it (also on a page
    * reached by an address with a condition, whose anchor would otherwise win). Only a drawn page records its position. */
   var drawn = null, scrollTimer = null;
-  window.addEventListener('scroll', function () {
+  function keepPlace() {
     if (scrollTimer) return;
     scrollTimer = setTimeout(function () {
       scrollTimer = null;
       if (drawn !== location.hash) return;
-      try { history.replaceState({ y: window.scrollY, h: location.hash }, ''); } catch (e) { /* the position is not kept */ }
+      var open = Array.prototype.filter.call(main.querySelectorAll('.cond details[id]'), function (d) { return d.open; }).map(function (d) { return d.id; });
+      try { history.replaceState({ y: window.scrollY, h: location.hash, o: open }, ''); } catch (e) { /* the position is not kept */ }
     }, 150);
-  });
+  }
+  window.addEventListener('scroll', keepPlace);
+  document.addEventListener('toggle', keepPlace, true);
   function show() {
     drawn = null;
     var leftY = window.scrollY;
-    var back = history.state && history.state.h === location.hash && typeof history.state.y === 'number' ? history.state.y : null;
+    var back = history.state && history.state.h === location.hash && typeof history.state.y === 'number' ? history.state.y : null, kept = back != null ? history.state.o : null;
     var my = ++turn, raw = location.hash.replace(/^#\/?/, ''), q = '', qi = raw.indexOf('?');
     if (qi >= 0) { q = raw.slice(qi + 1); raw = raw.slice(0, qi); }
     var parts = raw === '' ? [] : raw.split('/').map(function (x) { try { return decodeURIComponent(x); } catch (e) { return ''; } });
@@ -2043,7 +2131,7 @@
       else if (v === 'req' && (n === 4 || n === 5)) {
         // a requirement named by its identifier (a stable address); several requirements with that identifier are listed
         var found = P.cat.requirements.filter(function (q0) { return q0.item.id === parts[3]; });
-        if (found.length === 1) { cur = found[0].n; here = 'req'; cond = parts[4] && /^[0-9]+$/.test(parts[4]) ? Number(parts[4]) : null; page = reqPage(P, found[0], cond); }
+        if (found.length === 1) { cur = found[0].n; here = 'req'; cond = parts[4] && /^[0-9]+$/.test(parts[4]) ? Number(parts[4]) : null; page = reqPage(P, found[0], cond, kept); }
         else if (found.length > 1) page = h('article', null, h('h1', null, parts[3]), h('p', null, 'この識別子の要件は複数ある（検証対象が違う）。'), h('ul', null, found.map(function (q0) { return h('li', null, link(reqRoute(P, q0), null, (q0.item.target || '対象なし') + ' — ' + q0.item.title)); })));
       }
       else if (v === 'r' && (n === 4 || n === 5)) {
@@ -2051,7 +2139,7 @@
         if (r && String(Number(parts[3])) === parts[3]) {
           cur = r.n; here = 'req';
           if (parts[4] === 'diff' && P.diff) page = h('article', null, h('p', { class: 'crumb' }, link(reqRoute(P, r), null, r.item.id + ' ' + r.item.title), ' › 差分'), h('h1', null, h('span', { class: 'rid' }, r.item.id), r.item.title), reqDiff(P, r));
-          else { cond = parts[4] && /^[0-9]+$/.test(parts[4]) ? Number(parts[4]) : null; page = reqPage(P, r, cond); }
+          else { cond = parts[4] && /^[0-9]+$/.test(parts[4]) ? Number(parts[4]) : null; page = reqPage(P, r, cond, kept); }
         }
       }
       else if (v === 'diff' && n === 3 && P.diff) { here = 'diff'; page = diffPage(P); }
@@ -2195,16 +2283,66 @@
     });
     return seen;
   }
+  /* What must stand on the overview and on a requirement page: the facts to confirm of the environment, what the author
+   * wrote about a requirement as a whole, the SQL beside a counterexample. Compared with the data by text. */
+  function hasText(e, t) { return !!e && e.textContent.replace(/\s+/g, '').indexOf(String(t).replace(/\s+/g, '')) >= 0; }
+  function checkModel(P, ov, where, bad, result) {
+    P.results.forEach(function (sr, k) {
+      var ts = P.targetStatus.get(sr.target), box = ov.querySelector('#mc' + k), ms = ts.modelConditions;
+      if (!isPresent(ts)) { if (box) bad.push(where + ': the environment is asked about for a result that is not present'); return; }
+      var all = (resOf(sr).outsidePremises || []).filter(function (p) { return p.kind !== 'inputSchema'; }), src = ms.reduce(function (a, m) { return a.concat(m.sources); }, []);
+      all.forEach(function (p) { if (src.indexOf(textOf(p)) < 0) bad.push(where + ': an outside premise is in no item: ' + textOf(p).slice(0, 60)); });
+      if (!ms.length) return;
+      if (!box) { bad.push(where + ': the facts to confirm of the environment are not drawn'); return; }
+      var row = box.parentNode.querySelector('dl.sum');
+      ms.forEach(function (m) { result.facts++; if (!hasText(box, m.known ? m.textJa : m.name) || !hasText(row, m.name)) bad.push(where + ': not told to confirm: ' + m.name); });
+    });
+  }
+  function checkItemText(P, r, pg, where, bad, result) {
+    (r.item.description || []).forEach(function (s) {
+      var e = Array.prototype.filter.call(pg.querySelectorAll('.bounds [data-role], .bounds .summary'), function (x) { return s.role === 'summary' ? x.classList.contains('summary') : (x.getAttribute('data-role') || '').split(' ').indexOf(s.role) >= 0; })[0];
+      result.texts++;
+      (s.blocks || []).forEach(function (b) { [].concat(b[1]).forEach(function (t) { if (!hasText(e, t)) bad.push(where + ': not drawn of ' + s.role + ': ' + String(t).slice(0, 60)); }); });
+    });
+  }
+  function checkSql(P, r, pg, where, bad, result) {
+    var sr = r.item.target ? resultFor(P, r.item.target) : null, ts = P.targetStatus.get(r.item.target);
+    if (!sr || !isPresent(ts)) return;
+    var n = (resOf(sr).counterexamples || []).filter(function (c) { return c.requirement === r.item.id; }).length, bs = pg.querySelectorAll('.cxb');
+    if (bs.length !== n) bad.push(where + ': ' + bs.length + ' counterexamples drawn, the result has ' + n);
+    Array.prototype.forEach.call(bs, function (b) {
+      (resOf(sr).implementation.closure || []).forEach(function (c) {
+        if (!(c.sql || []).length) return;
+        result.sql++;
+        var e = Array.prototype.filter.call(b.querySelectorAll('[data-sql]'), function (x) { return x.getAttribute('data-sql') === c.node; })[0], pre = e && e.querySelector('pre');
+        if (!pre || pre.textContent.trim() !== c.sql.join('\n').trim()) bad.push(where + ': the SQL of ' + c.node + ' is not drawn beside the counterexample');
+      });
+    });
+  }
   function waitLoaded(e) {
     return new Promise(function (ok) { setTimeout(ok, 0); }).then(function wait() {
       if (e.querySelector('.loading')) return new Promise(function (ok) { setTimeout(ok, 5); }).then(wait);
+    });
+  }
+  /* On a page that begins with the list of conditions, every condition is closed, and its text and what narrows it are
+   * outside of what is closed. */
+  function checkClosed(P, r, root, where, bad, result) {
+    var many = r.item.parts.length > MANY; if (root.querySelectorAll('details.cbody').length !== (many ? r.item.parts.length : 0)) bad.push(where + ': the conditions are not drawn as a list');
+    if (!many) return;
+    r.item.parts.forEach(function (c, i) {
+      var sec = root.querySelector('#c' + (i + 1)), d = sec.querySelector('details.cbody'), copy = sec.cloneNode(true), at = where + ' condition ' + (i + 1); result.listedConditions++;
+      if (d.open) bad.push(at + ': open at first');
+      var b = copy.querySelector('details.cbody'); while (b.childNodes.length > 1) b.removeChild(b.lastChild);
+      if (!hasText(copy, c.title)) bad.push(at + ': its text is not in the list');
+      (c.description || []).forEach(function (s) { if ((s.role === 'outOfScope' || s.role === 'limits') && !copy.querySelector('[data-role="' + s.role + '"]')) bad.push(at + ': ' + s.role + ' is only seen when opened'); });
+      (c.propositions || []).forEach(function (q) { if ((q.assumptions || []).length && !copy.querySelector('.narrow.own')) bad.push(at + ': its premises are only seen when opened'); });
     });
   }
   function selftest() {
     main.textContent = '';
     var out = h('pre', { id: 'selftest' }, 'running'), stage = h('div', { class: 'stage' });
     main.appendChild(out); main.appendChild(stage);
-    var result = { readings: 0, lines: 0, none: 0, part: 0, pages: 0, pageReadings: 0, listed: 0, panels: 0, varParts: 0, overviews: 0, states: 0, counts: 0, mismatches: [] };
+    var result = { readings: 0, lines: 0, none: 0, part: 0, pages: 0, pageReadings: 0, listed: 0, panels: 0, varParts: 0, overviews: 0, states: 0, counts: 0, facts: 0, texts: 0, sql: 0, listedConditions: 0, mismatches: [] };
     var bad = result.mismatches, chain = Promise.resolve();
     LIST.projects.forEach(function (p) {
       chain = chain.then(function () { return openProject(p.id); }).then(function (P) {
@@ -2223,6 +2361,9 @@
           // the overview with every node of the tree opened, the list, the difference, the reference
           var ov = projectPage(P); stage.appendChild(ov); result.overviews++;
           Array.prototype.forEach.call(ov.querySelectorAll('.tbar .pbtn'), function (b, i, all) { if (i === all.length - 2) b.click(); });
+          Array.prototype.forEach.call(ov.querySelectorAll('.otr details'), function (d) { d.open = true; });
+          return waitLoaded(ov).then(function () { checkModel(P, ov, p.id + ' overview', bad, result); return ov; });
+        }).then(function (ov) {
           var inTree = checkStates(P, ov, p.id + ' overview', bad, result);
           // every purpose, goal and means with conditions below it carries its count
           stateTables(P).counts.forEach(function (v, k) { if (k.charAt(0) === 'g' && v !== '' && !inTree.has(k)) bad.push(p.id + ' overview: the count of ' + k + ' is not drawn'); });
@@ -2238,6 +2379,7 @@
             return acc.then(function () {
               var pg = reqPage(P, r, null), holder = h('div'); holder.appendChild(pg); main.appendChild(holder);
               result.pages++;
+              checkClosed(P, r, holder, p.id + ' page ' + r.n, bad, result);
               Array.prototype.forEach.call(holder.querySelectorAll('details'), function (d) { d.open = true; });
               return waitLoaded(holder).then(function () {
                 Array.prototype.forEach.call(holder.querySelectorAll('details'), function (d) { d.open = true; });
@@ -2248,6 +2390,7 @@
                 r.item.parts.forEach(function (c) { c.statements.forEach(function (dg) { direct[dg] = 1; if (avail[dg]) want++; }); });
                 r.statements.forEach(function (x) { if (!direct[x.digest] && avail[x.digest]) want++; });
                 checkStates(P, holder, p.id + ' page ' + r.n, bad, result);
+                checkItemText(P, r, holder, p.id + ' page ' + r.n, bad, result); checkSql(P, r, holder, p.id + ' page ' + r.n, bad, result);
                 var props = holder.querySelectorAll('.prop:not(.dprop)');
                 if (props.length !== want) bad.push(p.id + ' page ' + r.n + ': ' + props.length + ' propositions drawn, ' + want + ' listed');
                 result.listed += want;
