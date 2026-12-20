@@ -146,6 +146,10 @@ and a Lean project to the printed report, delivers those decisions:
   report says established (whether its proofs exist is not this script's matter);
 * the SQL of the fixture written in pipe syntax (`FROM … |> WHERE … |> SELECT …`, a compile result with replaced
   SQL) is verified with the fixture's requirement system and its committed proofs as they are (exit code 0);
+* the text report and the JSON report of one input state the same exit code, results, conditions without a
+  proposition and assumptions (they are written by two definitions);
+* a draft in words only, whose project imports nothing but `Flowtract.Spec`, passes `check --artifact requirement`
+  and is shown in the catalog;
 * two requirement systems for two final tables that use one definition and one assumption of a shared module
   are read and identified from that module, and a change of the shared definition changes the statement of both;
 * an output directory inside the project is allowed, and a source of the project that Flowtract did not
@@ -2537,6 +2541,73 @@ def check_without_toolchain(r, made):
     print("  not installed: verify, check and instruct end with 5 and name the command that installs it")
 
 
+def check_same_content(as_text, report, what):
+    """The text report and the JSON report of one input are written by two definitions from the same data; that they say
+    the same is proved nowhere. Compared: exit code, result of every proposition and of normal execution, conditions
+    without a proposition, assumptions per class of use."""
+    lines = as_text.splitlines()
+    words = {"proved": "PROVED (", "notProved": "NOT PROVED", "counterexample": "COUNTEREXAMPLE ("}
+    check(f"Exit code: {report.get('exit')}" in lines, f"{what}: the text report names the exit code of the JSON report")
+    rows = [*report.get("propositions", []), report.get("normalExecution") or {}]
+    stated = [line.strip() for line in lines if re.match(r"  \S+ \[(post|success)\]: (PROVED|NOT PROVED|COUNTEREXAMPLE)", line)]
+    check(len(stated) == len(rows) and all(any(x.startswith(f"{p.get('id')} [{p.get('kind')}]: {words.get(p.get('result'))}") for x in stated) for p in rows),
+          f"{what}: the text report states the results of the JSON report, and no other ({stated} / {[(p.get('id'), p.get('kind'), p.get('result')) for p in rows]})")
+
+    def listed(heading):
+        at = next((n for n, line in enumerate(lines) if line.startswith(heading)), None)
+        if at is None:
+            return None
+        found = []
+        for line in lines[at + 1:]:
+            if not line.startswith("  "):
+                break
+            found.append(line.strip())
+        return [] if found == ["(none)"] else [x.removeprefix("- ") for x in found]
+
+    open_conditions = [f"{c.get('condition')}: {c.get('text')}" for c in report.get("unformalizedConditions", [])]
+    check(listed("Conditions written in words without a formal proposition") == open_conditions, f"{what}: the text report lists the conditions without a proposition of the JSON report")
+    for heading, key in (("Assumptions that need confirmation outside Flowtract", "needingOutsideConfirmation"), ("Assumptions stated and not used", "unusedInThisRun"),
+                         ("Assumptions whose use could not be determined", "undetermined")):
+        names = [a.get("name") for a in report.get("assumptions", {}).get(key, [])]
+        check([x.split(" (tables: ")[0] for x in listed(heading) or []] == names, f"{what}: the text report lists the assumptions of the JSON report under {key}")
+
+
+DRAFT = """import Flowtract.Spec
+
+/-- A draft: one requirement whose conditions are written in words only. -/
+def Shop.systems : List Flowtract.Spec.System :=
+  [ { target := "flowtract-fixture.mart.valid_orders"
+      title := "Valid orders (draft)"
+      requirements :=
+        [ { id := "D-01"
+            title := "Only orders that count are in the table."
+            conditions := [ { text := "Cancelled orders are not included." }, { text := "Every amount is positive." } ] } ] } ]
+"""
+
+
+def check_draft(r, made):
+    """A draft in words only, before any proof: the project imports nothing but the type of requirement systems."""
+    print("a draft without proofs (one module that imports Flowtract.Spec only)")
+    project = made.project("dataform", "draft")
+    shutil.rmtree(project / "Shop")
+    (project / "Shop").mkdir()
+    (project / "Shop" / "Draft.lean").write_text(DRAFT, encoding="utf-8", newline="\n")
+    (project / "Shop.lean").write_text("import Shop.Draft\n", encoding="utf-8", newline="\n")
+    toml = project / "flowtract.toml"
+    for old, new in ((f'"{TEST}.systems"', '"Shop.systems"'), (f'["{TEST}.Requirements"]', '["Shop.Draft"]'), ('schemas = "Shop.inputs"\n', "")):
+        replace_in(toml, old, new)
+    code, out, err = r.run("check", ["--artifact", "requirement", "--project", project])
+    check(code == 0 and not says_established(out, err), f"check --artifact requirement ends with 0 on the draft (exit {code}: {text(err)[:400]})")
+    built = subprocess.run(["lake", "build"], cwd=project, capture_output=True, env=r.env)
+    if not check(built.returncode == 0, f"the draft builds with lake ({text(built.stdout + built.stderr)[-300:]})"):
+        return
+    pages = made.tmp / "catalog-draft"
+    made_catalog = subprocess.run([str(r.dev), "catalog", "--requirements", str(project), "--out", str(pages), "--generator", str(r.generator)], capture_output=True, env=r.env)
+    data = (pages / "catalog.json").read_text(encoding="utf-8") if (pages / "catalog.json").is_file() else ""
+    check(made_catalog.returncode == 0 and all(x in data for x in ("D-01", "Cancelled orders are not included.", "Every amount is positive.")),
+          f"the catalog shows the draft with its conditions (exit {made_catalog.returncode}: {text(made_catalog.stdout + made_catalog.stderr)[-400:]})")
+
+
 def check_established(r, made, answers, tmp):
     print("established verification (the test system Shop.PipelineTest)")
     for fw in ("dataform", "dbt"):
@@ -2544,6 +2615,7 @@ def check_established(r, made, answers, tmp):
         code, out, err = r.run("verify", r.pipeline(fw, project))
         check(code == 0, f"{fw}: verify ends with 0 (it ended with {code}: {text(err)[:300]} {text(out)[:300]})")
         check(text(out).startswith(ESTABLISHED), f"{fw}: the report begins with {ESTABLISHED}")
+        as_text = text(out)
         code, out, err = r.run("verify", [*r.pipeline(fw, project), "--format", "json"])
         try:
             report = json.loads(out)
@@ -2557,6 +2629,7 @@ def check_established(r, made, answers, tmp):
         check(run.get("result") == "proved" and run.get("generatedByFlowtract") is True and all(p.get("id") != run.get("id") for p in props),
               f"{fw}: normal execution is reported apart from the propositions, as proved")
         check(len(report.get("unformalizedConditions", [])) == 1, f"{fw}: the condition without a proposition is in the report")
+        check_same_content(as_text, report, fw)
         digest = report.get("identity", {}).get("semanticsDigest", {})
         check(digest.get("same") is True and str(digest.get("tool", "")).startswith("sha256:"), f"{fw}: the semantics digest of the project is the one of the tool")
         check(len(report.get("outsidePremises", [])) > 0 and len(report.get("trustBoundary", [])) > 0, f"{fw}: the report lists outside premises and the trust boundary")
@@ -3112,6 +3185,7 @@ SECTIONS = {
     "required": lambda r, made: check_required(r, made),
     "shared": lambda r, made: check_shared(r, made),
     "display-texts": lambda r, made: check_display_texts(r, made),
+    "draft": lambda r, made: check_draft(r, made),
     "cases": lambda r, made: check_cases(r, made),
     "compiled-replaced": lambda r, made: check_compiled_replaced(r, made),
     "read-file": lambda r, made: check_read_file(r, made),
@@ -3140,7 +3214,7 @@ SECTIONS = {
     "measure": lambda r, made: measure(r, made),
 }
 PARTS = {
-    2: [["established", "instruct", "fixture", "pipe-syntax", "required", "shared", "display-texts", "cases", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
+    2: [["established", "instruct", "fixture", "pipe-syntax", "required", "shared", "display-texts", "draft", "cases", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
         ["layouts", "cache", "build-time-code", "race", "identity", "removal", "output-places", "users-build", "lakefile", "packages", "formal-package", "package-places", "named-paths",
          "concurrent", "interrupted", "left-over", "memory", "usage", "without-toolchain", "measure"]],
 }
