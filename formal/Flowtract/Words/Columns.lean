@@ -49,9 +49,9 @@ reading_phrase ocWithoutUnformalized (o : Cli.Outcome) : "{o}の、形式化さ�
 reading_names Flowtract.Verify.verified_output_columns : "sha" => "SHA-256の計算", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Verify.verified_columns_agree : "rd" => "先の要件の文", "rd'" => "後の要件の文"
 reading_names Flowtract.established_columns : "cs" => "一致した出力の列"
-reading_names Flowtract.Spec.problems_nil_columns : "consts" => "定数の一覧", "cs" => "述べられた列"
+reading_names Flowtract.Spec.problems_nil_columns : "consts" => "定数の一覧", "cs" => "述べられた列", "n" => "文の名前"
 reading_names Flowtract.outputColumns_hide_no_counterexample : "f" => "別の読み取り"
 reading_names Flowtract.columnFaults_nil : "cs" => "述べられた列"
-reading_names Flowtract.Catalog.columnChanges_listed : "old" => "比較対象の一覧", "new" => "現在の一覧", "ds" => "違いの一覧"
+reading_names Flowtract.Catalog.columnChanges_listed : "old" => "比較対象の一覧", "new" => "現在の一覧", "ds" => "違いの一覧", "o" => "古い方の説明", "t" => "新しい方の説明"
 
 end Flowtract.Words

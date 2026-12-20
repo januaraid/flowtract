@@ -56,16 +56,16 @@ reading_phrase dbtForeignMacro (kv : String × Adapter.Json) : "{kv}は、組み
 reading_phrase dbtAddMacro (kv : String × Adapter.Json) (c : Adapter.Dbt.Compiled) : "{c}のマクロの一覧に{kv}を足したもの" := c.addMacro kv
 reading_phrase dbtMacroFree (k : String) (c : Adapter.Dbt.Compiled) : "{c}のマニフェストにはマクロの一覧があり、識別名{k}はまだ使われていない"
   note "マニフェストが無いときは、何も求めない。" := c.MacroFree k
-reading_names Flowtract.Adapter.Dbt.added_macro_only_warns : "kv" => "足すマクロ", "__src" => "足した後の読み取り結果", "__src#2" => "足す前の読み取り結果"
+reading_names Flowtract.Adapter.Dbt.added_macro_only_warns : "kv" => "足すマクロ", "__src" => "足した後の読み取り結果", "__src#2" => "足す前の読み取り結果", "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果", "m" => "マニフェスト"
 
 reading_noun targetErrorWord : "対象の名前を断る理由" := Cli.TargetError
 reading_phrase targetErrorUnknown (n : String) : "名前{n}は不明という理由" := Cli.TargetError.unknown n
 reading_phrase targetErrorAmbiguous (n : String) (cs : List String) : "名前{n}はあいまいという理由（候補は{cs}）" := Cli.TargetError.ambiguous n cs
 reading_phrase stringParts (s t : String) : "文字列{s}を{t}で区切った部分の一覧" := s.splitOn t
 reading_names Flowtract.Translate.interruptedFinal_exit : "seen" => "上限の到達の種類"
-reading_names Flowtract.Adapter.Dbt.added_macro_same_judgement : "kv" => "足すマクロ"
-reading_names Flowtract.Reading.Quality.fallback_listed : "q" => "原文の部分"
-reading_names Flowtract.Reading.Quality.bareName_listed : "n" => "残った名前"
+reading_names Flowtract.Adapter.Dbt.added_macro_same_judgement : "kv" => "足すマクロ", "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果", "m" => "マニフェスト"
+reading_names Flowtract.Reading.Quality.fallback_listed : "q" => "原文の部分", "d" => "その場所の宣言"
+reading_names Flowtract.Reading.Quality.bareName_listed : "n" => "残った名前", "d" => "その場所の宣言"
 reading_names Flowtract.Reading.Quality.kept_grounds : "kept" => "原文のままの名前の一覧", "n" => "名前", "r" => "その理由", "v" => "変数の名前"
 
 end Flowtract.Words
