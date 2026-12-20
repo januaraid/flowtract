@@ -195,10 +195,13 @@ def classify (kept : List (String × String)) : Issue → Class × String
   | .noSuchVariable _ | .vocabulary _ | .unusedPhrase | .nounNotUsable .. => (.metadata, "")
   | .carriedName .. => (.confirm, "")
 
-/-- The issues of one declaration, in a fixed order: title (for a theorem only: titles of
-definitions are optional), the reading, the names given. -/
+/-- The issues of one declaration, in a fixed order: title, the reading, the names given. A
+missing title counts for a declaration a requirement names as a proposition, whatever its
+kind: in Flowtract's own specification that is a theorem, in the project of a user a
+definition. For a definition that only occurs in a reading a title is optional
+(`findings` leaves that issue out). -/
 def issuesOf (d : Decl) : List Issue :=
-  (if d.kind == "theorem" && d.title.isNone then [.noTitle] else []) ++
+  (if d.title.isNone then [.noTitle] else []) ++
   (match d.reading with
     | none => []
     | some r =>
@@ -368,21 +371,22 @@ theorem fallback_listed (x : Input) (p : Place) (d : Decl) (r : ReadingFacts)
 
 /-- 題名: 題名の無い形式命題は、その場所とともに「未整備」として検査の結果に挙がる
 
-**A proposition at a place without a title is listed there.**
+**A proposition at a place without a title is listed there**, whether it is a theorem (as
+in Flowtract's own specification) or a definition (as in the project of a user).
 
 変数:
 * `x` — 検査の入力
 * `p` — レビューで宣言に出会う場所
 * `d` — その場所の形式命題 -/
 theorem noTitle_listed (x : Input) (p : Place) (d : Decl) (hp : p ∈ x.places)
-    (hd : x.decls.find? (·.name == p.declaration) = some d) (hk : d.kind = "theorem")
+    (hd : x.decls.find? (·.name == p.declaration) = some d)
     (ht : d.title = none) :
     ∃ f ∈ findings x, f.place = some p ∧ f.issue = .noTitle ∧ f.cls = .missing := by
   refine ⟨finding x.kept d.name (some p) .noTitle, ?_, rfl, rfl, rfl⟩
   simp only [findings, List.mem_append, List.mem_flatMap]
   refine Or.inr (Or.inl (Or.inl (Or.inl ⟨p, hp, ?_⟩)))
   simp only [hd, List.mem_map]
-  exact ⟨.noTitle, by simp [issuesOf, hk, ht], rfl⟩
+  exact ⟨.noTitle, by simp [issuesOf, ht], rfl⟩
 
 /-- 題名: 言葉の無い定義の名前が読み下しに残っていれば、その場所とともに検査の結果に挙がる
 
@@ -604,9 +608,9 @@ def json (x : Input) : String :=
     ",".intercalate ((notRead x).map fun (n, w) => "{\"declaration\":" ++ jstr n ++ ",\"why\":" ++ jstr w ++ "}") ++ "]}"
 
 -- A definition with no reading made is listed with its reason, not as a failed check.
-#guard issuesOf (Decl.mk "c" "definition" none (some { extent := "none", why := "w", made := false }) []) ==
+#guard issuesOf (Decl.mk "c" "definition" (some "t") (some { extent := "none", why := "w", made := false }) []) ==
   [Issue.notRead "w"]
-#guard issuesOf (Decl.mk "c" "definition" none (some { extent := "none", why := "w" }) []) ==
+#guard issuesOf (Decl.mk "c" "definition" (some "t") (some { extent := "none", why := "w" }) []) ==
   [Issue.readbackFailed "w"]
 
 -- Short mathematical names are kept; words are not.

@@ -8,20 +8,24 @@ Flowtract does not communicate (REQ-20) and needs no outside service for a verif
 definition of the specification (`Flowtract.Effects.no_network`); that the programs keep to it is looked at here:
 
 * no Rust source of the crates that are shipped names the socket interface of the standard library
-  (`std::net`, its types) or `curl`, `wget` and the like as a program;
+  (`std::net`, its types);
+* the programs those sources start, the parts of the Windows interface they use and the files that declare
+  functions of the C library are the ones that were looked at (PROGRAMS, WINDOWS, FOREIGN below): anything
+  else fails this check;
 * no package in Cargo.lock is outside the list of the packages that were looked at (PACKAGES below): none of
   them is a client or a server of a network protocol, and a new dependency fails this check until somebody has
   looked at it and added it here;
 * no module of the specification or of the Lean programs names the socket interface of Lean (`Std.Net`,
-  `Std.Internal.*TCP/UDP/DNS`, `Std.Http`), declares a foreign function, or starts `curl` (Lean's standard
-  library has no other way out);
+  `Std.Internal.*TCP/UDP/DNS`, `Std.Http`), declares a foreign function, or starts a program (`IO.Process`);
 * on Windows, for the executables named: no import of the socket or HTTP libraries of the system. The Lean
   programs are not given: the runtime of Lean links its event library, which imports the sockets whether or
   not a program uses them.
 
 What it does not show: it is a search for names, not a proof. It does not see a connection made by a program
-the product starts. `lake`, which the product starts, does connect when a toolchain or a package a project names
-is not there yet, and code of the user's project can do anything the user can (both are stated limits). The
+the product starts. Three such connections are known and stated (REQ-20): `verify`, `check`, `instruct` and
+`translate` start `lake` so that elan fetches the toolchain Flowtract itself uses when it is not installed yet;
+`lake` fetches a toolchain or a package that a project names; and code of the user's project can do anything the
+user can. `read`, `docs` and `docs-site` start no `lake`. The
 packages that Cargo.lock lists were judged by their purpose, not by reading their code. Standard library only.
 """
 import re
@@ -46,8 +50,13 @@ wasmtime-internal-core wasmtime-internal-cranelift wasmtime-internal-fiber wasmt
 wasmtime-internal-jit-icache-coherence wasmtime-internal-unwinder wasmtime-internal-versioned-export-macros
 winapi-util windows-link windows-sys
 """.split())
-RUST = re.compile(r"\b(?:std|core|tokio|mio|socket2)::net\b|\bnet::|\b(?:TcpStream|TcpListener|UdpSocket|UnixStream|ToSocketAddrs|SocketAddr|IpAddr)\b|\"(?:curl|wget|ssh|nc|powershell)(?:\.exe)?\"")
-LEAN = re.compile(r"\bStd\.Net\b|\bStd\.Http\b|\bStd\.Internal\.(?:UV|IO|Async|Http)\b|\b(?:TCP|UDP|DNS)\.|@\[\s*extern\b|\"(?:curl|wget|ssh)(?:\.exe)?\"")
+RUST = re.compile(r"\b(?:std|core|tokio|mio|socket2)::net\b|\bnet::|\b(?:TcpStream|TcpListener|UdpSocket|UnixStream|ToSocketAddrs|SocketAddr|IpAddr)\b|\blibc::|\bws2_32\b")
+# what a source may start: the Lean programs beside the executable (by their path) and `lake`
+PROGRAM = re.compile(r"\bCommand::new\(([^)]*)\)|\b(?:posix_spawn|execv\w*|CreateProcess\w*|ShellExecute\w*)\b")
+PROGRAMS = {("bounded.rs", "exe"), ("lib.rs", "&generator"), ("translate.rs", "&generator"), ("toolchain.rs", '"lake"'), ("workspace.rs", '"lake"')}
+WINDOWS = {"Foundation", "System::JobObjects", "System::ProcessStatus", "System::LibraryLoader", "Storage::FileSystem"}
+FOREIGN = {"bounded.rs"}
+LEAN = re.compile(r"\bStd\.Net\b|\bStd\.Http\b|\bStd\.Internal\.(?:UV|IO|Async|Http)\b|\b(?:TCP|UDP|DNS)\.|@\[[^\]]*\bextern\b|\battribute\s*\[[^\]]*\bextern\b|\bIO\.Process\b|\bProcess\.(?:spawn|output|run)\b")
 LIBRARIES = ("ws2_32.dll", "wsock32.dll", "winhttp.dll", "wininet.dll", "dnsapi.dll", "mswsock.dll", "urlmon.dll")
 
 
@@ -101,6 +110,22 @@ def main(args):
         if n == 0:
             bad.append(f"no {what} were found")
         bad += hits
+    started = []
+    for f in rust:
+        for k, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if line.lstrip().startswith("//"):
+                continue
+            at = f"{f.relative_to(REPO).as_posix()}:{k}: {line.strip()[:120]}"
+            for m in PROGRAM.finditer(line):
+                started.append(at)
+                if (f.name, m.group(1)) not in PROGRAMS:
+                    bad.append(f"a program that was not looked at: {at}")
+            bad += [f"a part of the Windows interface that was not looked at: {at}" for m in re.finditer(r"windows_sys::Win32::(\w+(?:::[A-Z]\w+)?)", line) if m.group(1) not in WINDOWS]
+            if re.search(r'\bextern "', line) and f.name not in FOREIGN:
+                bad.append(f"a foreign function that was not looked at: {at}")
+    print(f"programs started by the Rust sources: {len(started)} places")
+    if len(started) < len(PROGRAMS):
+        bad.append("fewer places start a program than were looked at: correct the list")
     locked = set(re.findall(r'^name = "([^"]+)"', (REPO / "Cargo.lock").read_text(encoding="utf-8"), re.M))
     print(f"Cargo.lock: {len(locked)} packages, {len(locked - PACKAGES)} not on the list")
     if not locked:
