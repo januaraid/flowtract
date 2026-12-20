@@ -116,7 +116,7 @@ def main(argv):
             print(f"drawn: {res['readings']} readings ({res['none']} not shown, {res['part']} partly in Lean), {res['lines']} lines, "
                   f"{res['varParts']} parts marked as variables; {res['overviews']} overviews; {res['pages']} requirement pages listing "
                   f"{res['listed']} propositions, {res['pageReadings']} readings drawn on them; {res['panels']} term panels; {res.get('states', 0)} drawn states and {res.get('counts', 0)} counts compared with the data; "
-                  f"{res['facts']} facts to confirm, {res['texts']} texts about requirements, {res['sql']} SQL texts beside counterexamples, {res['listedConditions']} conditions listed closed; "
+                  f"{res['facts']} facts to confirm, {res['texts']} texts about requirements, {res['sql']} SQL texts beside counterexamples, {res['listedConditions']} conditions listed closed, {res['differences']} requirements in differences; "
                   f"{len(res['mismatches'])} differences")
     else:
         FAILS.append("no browser found for the drawing check (give --browser)")

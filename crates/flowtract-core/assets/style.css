@@ -1,7 +1,7 @@
 /* Flowtract catalog viewer. Achromatic base, one brand colour; red and green only for differences and
    pass/fail, never colour alone; hierarchy by type, space and indentation; no cards, no badges. */
 :root {
-  --ink: #1b2326; --soft: #545f63; --mute: #7a868a; --rule: #dbe1e3; --faint: #f4f6f6; --paper: #fff;
+  --ink: #1b2326; --soft: #545f63; --mute: #626e72; --rule: #dbe1e3; --faint: #f4f6f6; --paper: #fff;
   --brand: #0e5a6b; --brand-ink: #0a4350; --hl: #d4e9ec; --hl-strong: #a7cfd6; --vsel: #fff0b8;
   --add: #1a7f37; --add-bg: #e9f6ec; --add-hi: #b4e6c0; --del: #b42318; --del-bg: #fdeeec; --del-hi: #f5bdb6;
   --sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans JP", system-ui, sans-serif;
@@ -13,6 +13,8 @@ html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; color: var(--ink); background: var(--paper); font: 15px/1.7 var(--sans); }
 a { color: var(--brand-ink); text-decoration: none; }
 a:hover { text-decoration: underline; }
+p a, dd a, li a, td a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; text-decoration-color: #6fa8b3; }
+#side li a, .tabs a { text-decoration: none; }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 [hidden] { display: none !important; }
 code, .code { font-family: var(--mono); font-size: .9em; }
@@ -50,6 +52,12 @@ ul.rq a { display: grid; grid-template-columns: 4.4em minmax(0, 1fr) auto auto; 
 ul.rq a:hover { background: var(--paper); text-decoration: none; }
 ul.rq a.cur { box-shadow: inset 3px 0 0 var(--brand); background: var(--paper); }
 .dm { font-size: .72rem; color: var(--brand); }
+.slegend { margin-top: .9rem; padding-top: .5rem; border-top: 1px solid var(--rule); font-size: .78rem; color: var(--soft); }
+ul.subst { list-style: none; margin: .1rem 0 .1rem; padding-left: 1rem; font-size: .92rem; }
+ul.subst li { margin: .1rem 0; }
+ul.subst ul { margin: 0; padding-left: 1.4rem; }
+.oneside { border: 1px solid var(--rule); padding: .4rem .7rem; white-space: pre-line; margin: .3rem 0 .8rem; }
+.oneside b { display: block; font-size: .76rem; color: var(--soft); font-weight: 400; }
 .rid { font-family: var(--mono); font-size: .82em; color: var(--soft); }
 main, #side, #panel { overflow-wrap: anywhere; }
 main { min-width: 0; padding: 1.6rem 2.4rem 6rem; outline: none; }

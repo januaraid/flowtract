@@ -144,9 +144,18 @@ partial def rowsOf (ns : Nodes) (l : Logic) (n : Nat) : List (String × List Str
     else [("conclusion", [lines (n, n + lineCount l - 1)])]
   | .claim _ => [("conclusion", [lines (n, n)])]
 
+/-- The texts of a list of texts that is written out. -/
+partial def strings? (e : Expr) : Option (List String) :=
+  if e.isAppOfArity ``List.nil 1 then some []
+  else if e.isAppOfArity ``List.cons 3 then
+    match e.getArg! 1, strings? (e.getArg! 2) with
+    | .lit (.strVal s), some xs => some (s :: xs)
+    | _, _ => none
+  else none
+
 /-- The statements about the fields of one value, if every entry of the conclusion is one:
 the word of the field, the field, the first and the last line, what the entry is
-(`Flowtract.Reading.partKind`); and the place of the value in the first of them. -/
+(`Flowtract.Reading.rowKind`) and the names a list of names gives; and the place of the value in the first of them. -/
 def fieldRows (v : Vocabulary) (ns : Nodes) (e : Expr) (l : Logic) : MetaM (Option String) := do
   let rec last (l : Logic) (n : Nat) (fuel : Nat) : Option (List Logic × Nat) :=
     match fuel, l with
@@ -185,11 +194,13 @@ def fieldRows (v : Vocabulary) (ns : Nodes) (e : Expr) (l : Logic) : MetaM (Opti
       found := some (f, s.lowerLooseBVars depth depth, (at_.push (j + 1)).push (info.numParams + 1))
       break
     let some (f, s, p) := found | return none
+    -- the names in a list of names written out, `field = ["a", "b"]`
+    let names := if depth == 0 && c.isAppOfArity ``Eq 3 then strings? (c.getArg! 2) else none
     match subject with
     | none => subject := some (s, p)
     | some (s', _) => if s' != s then return none
     rows := rows ++ [jarr [jq (v.fieldText f), jq (f.toString (escape := true)), toString i, toString (i + lineCount part - 1),
-      jq (Flowtract.Reading.partKind (f.toString (escape := false))).key]]
+      jq (Flowtract.Reading.rowKind (f.toString (escape := false)) names).key, jarr ((names.getD []).map jq)]]
     i := i + lineCount part
   let some (_, p) := subject | return none
   let node := (ns.nodes.findIdx? (·.place == p)).map toString

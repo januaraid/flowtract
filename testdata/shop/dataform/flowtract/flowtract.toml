@@ -1,8 +1,8 @@
 # The settings of the fixture project for Flowtract.
 # Nothing here is a verification result.
 [catalog]
-title = "Shop fixture"
-about = "A fictional online shop. Requirement system of one final table; no real data or business."
+title = "Shop（検証用の見本）"
+about = "架空のオンラインショップ。最終テーブル 1 つの要件体系で、実在のデータや業務ではない。"
 roots = ["Shop"]
 lib = ".lake/build/lib/lean"
 src = "."
