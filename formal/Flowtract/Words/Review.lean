@@ -170,13 +170,18 @@ reading_phrase propositionCoreWords (p : Catalog.PropositionInfo) : "{p}の、�
 reading_noun substanceWord : "保証に関わる変更の分類" := Catalog.Substance
 reading_noun substanceUnformalized : "条件の形式命題が無くなったこと" := Catalog.Substance.unformalized
 reading_noun substanceConditionRemoved : "条件が無くなったこと" := Catalog.Substance.conditionRemoved
-reading_phrase reviewListWords (o n : List Catalog.GeneralItem) (d : Catalog.Diff) : "{o}（古い方）と{n}（新しい方）の両方にある要件の違いの一覧（参照する宣言についての判定は{d}による）"
-  note "違いのある要件ごとに 1 行。どの行も、見る目的で分けたまとまりを 1 つ持つ。" := reviewList o n d
-reading_noun reviewEntryWord : "違いの一覧の 1 行" note "要件の古い方と新しい方、入れるまとまり。" := Catalog.ReviewEntry
+reading_phrase targetChangesWords (o n : Catalog.Project) (so sn : Schema.Declared) (g : Catalog.GeneralItem) : "{o}（古い方、入力スキーマは{so}）から{n}（新しい方、入力スキーマは{sn}）への、要件{g}の検証対象の、出力の列と入力テーブルの宣言の変更の種類"
+  note "出力の列が違うこと、前からあった入力テーブルの宣言が変わったこと、それぞれが比べられないこと。" := targetChanges o n so sn g
+reading_phrase statedColumnsWords (p : Catalog.Project) (t : String) : "{p}が検証対象{t}の出力の列について述べていること（読み取れた列と、その問題）" := p.statedColumns t
+reading_phrase reviewEntryChanges (e : Catalog.ReviewEntry) : "{e}に付く、保証に関わる変更の種類" := e.changes
+reading_noun reviewGroupTarget : "検証対象の変更" note "要件自身の変更は無く、検証対象の出力の列か、入力テーブルの宣言が変わったもの。" := Catalog.ReviewGroup.target
+reading_phrase reviewListWords (o n : Catalog.Project) (so sn : Schema.Declared) (d : Catalog.Diff) : "{o}（古い方、入力スキーマは{so}）と{n}（新しい方、入力スキーマは{sn}）の両方にある要件の違いの一覧（参照する宣言についての判定は{d}による）"
+  note "違いのある要件ごとに 1 行。どの行も、見る目的で分けたまとまりを 1 つ持つ。" := reviewList o n so sn d
+reading_noun reviewEntryWord : "違いの一覧の 1 行" note "要件の古い方と新しい方、入れるまとまり、保証に関わる変更の種類。" := Catalog.ReviewEntry
 reading_phrase reviewEntryOld (e : Catalog.ReviewEntry) : "{e}の古い方の要件" := e.old
 reading_phrase reviewEntryNew (e : Catalog.ReviewEntry) : "{e}の新しい方の要件" := e.new
 reading_phrase reviewEntryGroup (e : Catalog.ReviewEntry) : "{e}のまとまり" := e.group
-reading_noun reviewGroupWord : "違いのまとまり" note "保証に関わる変更、影響未確認、影響の可能性、表示の文だけの変更のどれか。" := Catalog.ReviewGroup
+reading_noun reviewGroupWord : "違いのまとまり" note "保証に関わる変更、検証対象の変更、影響未確認、影響の可能性、表示の文だけの変更のどれか。" := Catalog.ReviewGroup
 reading_noun reviewGroupText : "表示の文だけの変更" := Catalog.ReviewGroup.text
 reading_noun reviewGroupGuarantee : "保証に関わる変更" := Catalog.ReviewGroup.guarantee
 reading_phrase itemChangesWords (o n : Catalog.GeneralItem) : "要件{o}（古い方）から{n}（新しい方）への違いの種類" := itemChanges o n

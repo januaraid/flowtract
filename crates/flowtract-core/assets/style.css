@@ -21,7 +21,7 @@ code, .code { font-family: var(--mono); font-size: .9em; }
 .meta { color: var(--soft); font-size: .86rem; }
 .none { color: var(--mute); }
 .warn { color: var(--ink); border-left: 3px solid var(--ink); padding-left: .7em; }
-.warn-i { font-size: .82rem; color: var(--ink); border-bottom: 1px solid var(--ink); margin-left: .5em; }
+.warn-i { font-size: .82rem; color: var(--ink); font-weight: 600; margin-left: .5em; }
 .diag { font-family: var(--mono); font-size: .82rem; color: var(--soft); overflow-wrap: anywhere; }
 .pre { white-space: pre-line; }
 .small { font-size: .82rem; }

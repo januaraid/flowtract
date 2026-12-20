@@ -422,7 +422,7 @@
 | REQ-43 の 7 | 要件は、最終テーブルと識別子が同じものどうしだけを対応づけ、候補が複数あるときは、先に現れたものを選ばない | 5 | 不足（大） | 追加・削除・変更の一覧に、漏れも余分も無いことを証明した | 証明済み |  | ＋`Catalog.requirementDelta_sound`、＋`Catalog.requirementDelta_paired` |
 | REQ-43 の 8 | 要件の題名・分類・目的と対象の文・条件の文・注記・命題の割り当て・前提の違いは、変更の種類として名指される | 6 | 不足（小） | 条件の文を直した。条件を直接述べない定理を外した | 証明済み |  | `Catalog.itemChanges_nil` |
 | REQ-43 の 9 | 変更された要件の条件は、形式命題の有無にかかわらず、追加・削除・変更が条件ごとに漏れなく示される | 7 | 覆っている | 定理を加えた。説明を直した | 証明済み |  | `Catalog.conditionDelta_covers`、`Catalog.conditionDelta_sound`、`Catalog.conditionDelta_paired`、＋`Describe.roleChanges_iff`、`Catalog.partChanges_nil`、`Catalog.conditionsRearranged_iff` |
-| REQ-43 の 10 | 保証に関わる変更は、人向けの文だけの変更と分け、失われた条件や形式命題を名指して、要件ごとに 1 度だけ示す | 無し | ― | 新しい条件。まとまりの分け方に漏れも重なりも無いことを証明した。並べ方と見出しは画面の動作で、命題では述べない | 証明済み |  | ＋`Catalog.reviewList_covers`、＋`Catalog.reviewList_groups`、＋`Catalog.substance_nil`、＋`Catalog.formalization_loss_named` |
+| REQ-43 の 10 | 保証に関わる変更は、人向けの文だけの変更と分け、失われた条件や形式命題を名指して、要件ごとに 1 度だけ示す | 無し | ― | 新しい条件。まとまりの分け方に漏れも重なりも無いこと、出力の列と入力テーブルの宣言も同じときに限り文だけの変更とすることを証明した。並べ方と見出しは画面の動作で、命題では述べない | 証明済み |  | ＋`Catalog.reviewList_covers`、＋`Catalog.reviewList_groups`、＋`Catalog.substance_nil`、＋`Catalog.targetChanges_nil`、＋`Catalog.formalization_loss_named` |
 | REQ-43 の 11 | 目的・目標・手段とのつながりの変更も、比較に示される | 9 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Catalog.goalDelta_covers`、`Catalog.goalDelta_sound`、`Catalog.goalDelta_paired`、`Catalog.purposeChanges_nil` |
 
 ### REQ-45
@@ -487,7 +487,7 @@
 | REQ-49 の 6 | 対応する 2 つの項は、書かれる部分がすべて一致し、同じ文字列の読み下しに対応する 2 つの命題は、書かれる部分がすべて一致する | 6 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Reading.written_eq`、`Reading.written_resolved`、`Reading.corresponds_determined` |
 | REQ-49 の 7 | 一部を Lean の原文で示すのは、その文字から元の命題のその部分が読み戻せるときだけで、そうできなければ命題全体を原文で示す | 7 | 不足（小） | 説明を直した | 一部を証明済み | 読み下しを作れない命題を原文で示すことは、読み下しを作るプログラムの動きで、命題は述べていない。 | `Reading.check_sound`、`Reading.corresponds_determined` |
 | REQ-49 の 8 | 行の列を位置の代わりに名前で示すのは、その名前がテーブルの宣言から元の位置に 1 つに戻るときだけである | 無し | ― | 新しい条件。列の名前で示せる場合を形式化した | 証明済み | 最終テーブルの列の名前は、要件の文が明示したものである。 | ＋`Reading.posOf_nameAt`、＋`Reading.nameAt_inj`、＋`Reading.nameAt_declared`、＋`Reading.columnsFor_agree` |
-| REQ-49 の 9 | 命題の守るべきことと分けて示すのは、要件の文の対象テーブル名と出力の列の一覧、前提が読むテーブルの一覧、空である「無いと述べるテーブル」の一覧だけで、どれにも制約は隠れない | 無し | ― | 新しい条件。分けて示すものが証明目標を変えないことを証明した | 証明済み |  | ＋`Reading.technical_fields`、＋`Reading.goal_without_identification`、＋`Reading.folded_fields`、＋`Reading.holds_without_absence` |
+| REQ-49 の 9 | 命題の守るべきことと分けて示すのは、対象テーブル名と出力の列の一覧、前提が読むテーブルの一覧、空である「無いと述べるテーブル」の一覧だけである。対象テーブル名と出力の列は証明目標の内容を変えず、前提が読むテーブルの名前は見出しに残る | 無し | ― | 新しい条件。分けて示すものが証明目標を変えないことを証明した | 証明済み |  | ＋`Reading.technical_fields`、＋`Reading.goal_without_identification`、＋`Reading.folded_fields`、＋`Reading.holds_without_absence` |
 | REQ-49 の 10 | 利用シーンの書かれていない条件は、品質検査が、その場所とともに必ず挙げる | 無し | ― | 新しい条件 | 証明済み |  | ＋`Reading.Quality.noScene_listed` |
 | REQ-49 の 11 | 読み下し、構造の表、数式、Lean の原文は、同じ部分に同じ場所を持つ | 8 | 未形式化。モデルの拡張が要る | 説明を直した。確かめ方を書いた | モデルの拡張で証明できる | 場所を付けて照合するのは生成器のプログラムである。 | 無し |
 | REQ-49 の 12 | 品質検査は、題名の無い命題、言葉の無い名前が残った読み下し、示せなかった読み下しを、どれも場所とともに挙げる | 無し | ― | 新しい条件 | 証明済み |  | ＋`Reading.Quality.issue_listed`、＋`Reading.Quality.noTitle_listed`、＋`Reading.Quality.notFound_listed`、＋`Reading.Quality.bareName_listed`、＋`Reading.Quality.fallback_listed` |
