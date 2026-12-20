@@ -295,3 +295,17 @@ ReadbackCases.Columns.oth ReadbackCases.Columns.othTrue
 ReadbackCases.Columns.oth ReadbackCases.Columns.othUses
 ReadbackCases.Columns.othProp ReadbackCases.Columns.othPropSwapped
 ReadbackCases.Columns.othThree ReadbackCases.Columns.othThreeOrder
+ReadbackCases.Columns.numLe ReadbackCases.Columns.leNum
+ReadbackCases.Columns.numLe ReadbackCases.Columns.geNum
+ReadbackCases.Columns.numLe ReadbackCases.Columns.numGe
+ReadbackCases.Columns.leNum ReadbackCases.Columns.numGe
+ReadbackCases.Columns.numLe ReadbackCases.Columns.numLt
+ReadbackCases.Columns.numLt ReadbackCases.Columns.ltNum
+ReadbackCases.Columns.numLt ReadbackCases.Columns.gtNum
+ReadbackCases.Columns.numLe ReadbackCases.Columns.zeroLe
+ReadbackCases.Columns.zeroLe ReadbackCases.Columns.zeroLt
+ReadbackCases.Columns.numLe ReadbackCases.Columns.negLe
+ReadbackCases.Columns.numLe ReadbackCases.Columns.natLe
+ReadbackCases.Columns.numNum ReadbackCases.Columns.numNumSwapped
+ReadbackCases.Columns.numLe ReadbackCases.Columns.numSum
+ReadbackCases.Columns.ltNum ReadbackCases.Columns.leNum
