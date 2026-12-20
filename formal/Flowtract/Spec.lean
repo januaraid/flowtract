@@ -794,7 +794,7 @@ def Problem.describe : Problem → String
     "the proposition " ++ id ++ " (" ++ (match k with | .post => "post" | .success => "success") ++
       ") is declared more than once"
   | .unknownConstant n => "the constant " ++ n.toString ++ " is not in the compiled project"
-  | .notStatement n => "the constant " ++ n.toString ++ " is named as a statement and is not of type Flowtract.ReqDef , or its target or its output columns cannot be read, because they are computed. " ++ howToStateColumns
+  | .notStatement n => "the constant " ++ n.toString ++ " is named as a statement and is not of type Flowtract.ReqDef, or its target or its output columns cannot be read, because they are computed. " ++ howToStateColumns
   | .notAssumption n => "the constant " ++ n.toString ++ " is named as an assumption and is not of type Flowtract.AssumptionDef (or its declared tables are not literals)"
   | .noSuchProposition id k =>
     "evidence names the proposition " ++ id ++ " (" ++ (match k with | .post => "post" | .success => "success") ++
@@ -808,7 +808,7 @@ def Problem.describe : Problem → String
   | .columns n (.emptyName k) =>
     "the statement " ++ n.toString ++ " states no name for column " ++ toString (k + 1) ++ " of the final table"
   | .columns n (.repeatedName c) =>
-    "the statement " ++ n.toString ++ " states the column name " ++ shownName c ++ " of the final table more than once (letter case does not tell column names apart in BigQuery)"
+    "the statement " ++ n.toString ++ " states the column name " ++ c ++ " of the final table more than once (letter case does not tell column names apart in BigQuery)"
   | .otherColumns n m =>
     "the statement " ++ n.toString ++ " states other output columns of the final table than the statement " ++ m.toString ++ "; a final table has one list of columns: write it once as a constant and use it in every statement"
 

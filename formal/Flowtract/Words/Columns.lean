@@ -58,7 +58,15 @@ reading_names Flowtract.Catalog.columnChanges_listed : "old" => "比較対象の
 
 reading_names Flowtract.Assist.accepted_proof_not_called_missing :
   "e" => "今回の証明目標", "d" => "宣言された証明目標", "o" => "観察結果", "v" => "報告された判定"
-reading_names Flowtract.Verify.Status.headline_abnormal : "established" => "成立したかどうか", "differ" => "列の相違の有無"
+reading_names Flowtract.Verify.Status.headline_abnormal : "established" => "成立したかどうか", "columns" => "列の違いの記録"
+reading_noun ocState : "保存した実行が記録する出力の列の違い"
+  note "違いが無い、違いがある、型か数の違いが実行を終わらせた、のどれか。" := Status.ColumnsState
+reading_noun ocStateAgree : "出力の列に違いが無いこと" := Status.ColumnsState.agree
+reading_noun ocStateEnded : "出力の列の型か数の違いが実行を終わらせたこと" := Status.ColumnsState.endedRun
+reading_phrase ocTypesDiffer (ds : List ColumnDifference) : "{ds}に型か数の違いがあるかどうかの計算" := typesDiffer ds
+reading_names Flowtract.typesDiffer_false_iff : "s" => "仕様の述べる列", "a" => "SQL の出力の列"
+reading_names Flowtract.Assist.evidence_problem_named :
+  "e" => "今回の証明目標", "d" => "宣言された証明目標", "o" => "観察結果", "v" => "報告された判定"
 
 reading_names Flowtract.Verify.fault_none_statements : "n" => "文の定数名", "cs" => "述べられた列"
 

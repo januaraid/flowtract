@@ -3377,6 +3377,8 @@ def check_output_columns(r, made):
              ("letter case", stated.replace("order_id", "Order_ID"), 1, "outputColumns", [(0, "Order_ID", "order_id")]),
              ("one column missing", stated.rsplit(", ⟨", 1)[0], 3, "types", [(2, None, "amount_cents")]),
              ("a space after a name", stated.replace("order_id", "order_id "), 1, "outputColumns", [(0, "order_id ", "order_id")]),
+             ("another type", stated.replace('"customer_id", .int64', '"customer_id", .bool'), 3, "types", [(1, "customer_id", "customer_id")]),
+             ("a Japanese name", stated.replace("order_id", "注文番号"), 1, "outputColumns", [(0, "注文番号", "order_id")]),
              ("a name twice", stated.replace("customer_id", "ORDER_ID"), 3, None, "ORDER_ID"),
              ("no column", "", 3, None, "What to do: write every output column"),
              ("a computed list", stated + "] ++ [", 3, None, "What to do: write every output column")]
@@ -3395,6 +3397,10 @@ def check_output_columns(r, made):
             check(code == expected and not says_established(out, err), f"{fw}, {name}: ends with {expected} and nothing says established (exit {code}: {text(err)[:400]})")
             if reason is None:
                 check(found in text(err) + text(out) and "rowsFromOrders" in text(err) + text(out), f"{fw}, {name}: the fault of the stated columns is named ({text(err)[:400]})")
+                if name == "a computed list":
+                    code, out, err = r.run("check", ["--artifact", "requirement", "--project", project, "--format", "json"])
+                    problems = [p for p in json.loads(out)["problems"] if "rowsFromOrders" in p or "from-orders" in p]
+                    check(code == 1 and len(problems) == 1, f"{fw}, {name}: the statement that cannot be read is named once (exit {code}: {problems})")
                 continue
             doc = json.loads(out)
             check(doc["reason"]["code"] == reason and doc["outputColumns"]["agree"] is False and differences(doc) == found,
@@ -3402,6 +3408,21 @@ def check_output_columns(r, made):
             check(all(p["result"] == "notProved" for p in doc["propositions"]) and not doc["established"], f"{fw}, {name}: no proposition is shown as proved")
             if name == "a space after a name":
                 check("U+0020" in doc["reason"]["text"], f"{fw}, {name}: the character that cannot be seen is named ({doc['reason']['text'][:300]})")
+            if name == "a Japanese name":
+                check("U+" not in text(out), f"{fw}, {name}: no character of it is listed ({doc['reason']['text'][:300]})")
+            if name == "another type":
+                # the proofs are the right ones, then one evidence names the theorem of the other: only then a proof is at fault
+                proofs = proofs_file(project).read_text(encoding="utf-8")
+                for what, change in [("the right theorems", None), ("the theorem of another proposition", "Proofs.normalExecution"), ("a theorem that does not exist", "Proofs.noSuchTheorem")]:
+                    if change:
+                        changed = proofs.replace("proof := ``Shop.PipelineTest.Proofs.rowsFromOrders", "proof := `Shop.PipelineTest." + change)
+                        assert changed != proofs
+                        proofs_file(project).write_text(changed, encoding="utf-8", newline="\n")
+                    code, out, err = r.run("check", ["--artifact", "proof", *r.pipeline(fw, project), "--format", "json"])
+                    problems = [p for p in json.loads(out)["problems"] if "T-01" in p]
+                    missing = [p for p in problems if "does not establish the goal" in p]
+                    check(code == 1 and len(missing) == (1 if change else 0) and any("customer_id" in p for p in problems)
+                          and any("no defect of the proof" in p for p in problems) == (not change), f"{fw}, {name}, {what}: the check of proofs names the columns, and a proof only where it is at fault (exit {code}: {problems})")
             if name == "exchanged":
                 # the proofs are accepted: nothing tells the reader to write or repair one
                 code, out, err = r.run("check", ["--artifact", "proof", *r.pipeline(fw, project), "--format", "json"])
