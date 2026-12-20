@@ -1,0 +1,515 @@
+# 条件の再評価の記録
+
+要件の条件 1 件ごとに、E5-C3 の開始時（`0a9373e`）の評価、行ったこと、いまの分類、残ること、挙がっている定理を追えるようにした表である。分類と評価は実装者の判断で、承認されていない。証明済みと書いてあるのは、挙げた定理を Lean が確かめたことだけを意味し、定理が条件の文に忠実であることは、人とレビューの判断である。要件体系をどう変えたかは `docs/requirement-restructuring.md` 7.19 節、レビューは `docs/formal-review.md` の R54 以降にある。
+
+## 読み方と更新のしかた
+
+- **開始時**: `0a9373e` での条件の番号。「無し」は、そのあとに加えた条件。**開始時の評価**の「不足」は、条件の文が命題より広かった、または命題が足りなかったもの。
+- **いまの分類**: 「一部を証明済み」は、条件の文の一部だけを定理が述べるもの。「製品の経路は無い」は、その定義を使う操作が製品にまだ無いもの。ほかは、定理が無い条件の、無い理由の種類。
+- **残ること・命題が無い理由**: `Traceability.lean` に書いた説明の最初の一文。全文はカタログの条件のページにある。
+- **定理**: 名前の `Flowtract.` を省いた。＋は、`0a9373e` でその要件に挙がっていなかったもの。
+- **更新**: `python scripts/condition_evaluation.py`。番号、条件の文、残ること、定理は、毎回 `Traceability.lean` から作り直す。人が書くのは「開始時」から「いまの分類」までの 4 列で、この表だけに置く。条件の文が変わっても引き継ぎ、引き継げない条件には「要記入」と書き、終了コード 1 で終わる。
+
+## 条件ごとの記録
+
+### REQ-01
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-01 の 1 | 新しい要件の作成は、対象の指定だけで始められる | 1 | 不足（大） | 製品がこの作業パッケージをまだ作らないことを書いた | 定義について証明済み（製品の経路は無い） | この材料を出す操作は、まだ製品に無い。 | `Assist.formalize_package` |
+| REQ-01 の 2 | 要件の変更では、現行の要件一式を受け取れる | 2 | 不足（大） | 製品がこの作業パッケージをまだ作らないことを書いた | 定義について証明済み（製品の経路は無い） | この材料を出す操作は、まだ製品に無い。 | `Assist.amend_gives_current` |
+| REQ-01 の 3 | 要件が依存する定義は、パッケージに入っているか、不足として報告される | 3 | 不足（小） | 外のパッケージの定義を、名前の一覧で挙げるようにした | 一部を証明済み | 命題が述べるのは、依存の情報を渡された範囲である。 | `Assist.requirement_dependencies` |
+| REQ-01 の 4 | 作業パッケージが使えるとされるのは、名指すものすべてに Lean の文が付き、依存が確定しているときだけである | 4 | 覆っている | 利用シーンを書いた | 証明済み |  | `Assist.usable_iff` |
+| REQ-01 の 5 | 作成段階の構造検査が問題を報告しないのは、下書きが構造的に健全なとき、かつそのときに限る | 5 | 不足（小） | 検査が問題を挙げないことと、構造に問題が無いことが同じであることを証明した | 証明済み |  | ＋`Verify.draftProblems_nil_iff`、`Assist.draftProblems_nil_iff` |
+| REQ-01 の 6 | 形式命題が 1 つも無い下書きも、ほかに構造上の問題が無ければ、構造検査に通る | 6 | 不足（小） | 検査が問題を挙げないことと、構造に問題が無いことが同じであることを証明した | 証明済み |  | ＋`Verify.draft_words_only_ok`、＋`Verify.draftOutcome_zero`、`Assist.draft_without_proposition_ok` |
+
+### REQ-03
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-03 の 1 | Lean の文は書かれたとおりに表示され、表示する構造は元の項をちょうど表す | 1 | 不足（小） | 製品が作る表示についての定理に置き換えた | 証明済み |  | ＋`Catalog.declView_faithful` |
+| REQ-03 の 2 | 抽出できなかった文は、ページに載せずに診断に挙げ、別の文で埋めない | 2 | 不足（小） | 空の名前の宣言も診断に挙げるようにし、漏れが無いことを証明した | 証明済み | 条件が挙げる文が 1 つも手に入らなければ、その条件は、ページの上では、文を挙げていない条件と同じに見える。 | ＋`Catalog.display_statements`、＋`Catalog.display_diagnostics`、＋`Catalog.diagnostics_complete` |
+| REQ-03 の 3 | 要件のどれにもページがあり、そのページは、要件の条件を、書かれたとおりに、同じ順で、すべて持つ | 3 | 不足（大） | 条件の文を直した。定理を加えた。条件を直接述べない定理を外した | 証明済み |  | ＋`Catalog.display_general`、＋`Catalog.display_conditions`、＋`Describe.Check.systemItems_conditions` |
+| REQ-03 の 4 | 要件体系の命題は、種類と明示された前提とともに、過不足なく表示される | 4 | 不足（大） | 条件の文を直した。定理を加えた。条件を直接述べない定理を外した | 証明済み |  | ＋`Describe.Check.system_shown`、＋`Describe.Check.kindWord_injective` |
+| REQ-03 の 5 | 要件の一覧は、プロジェクトの要件を、書かれた順に、1 件も漏らさず、余分も無く持つ | 6 | 不足（大） | ページの並びが索引の要件とちょうど同じであることを証明した | 証明済み |  | ＋`Catalog.display_pages` |
+| REQ-03 の 6 | 文が参照する名前はすべて挙げられ、その行き先は、その名前の宣言である。依存先は、どの深さのものも挙げられる | 7 | 不足（小） | 条件の文を直した。定理を加えた。条件を直接述べない定理を外した | 証明済み |  | ＋`Catalog.view_references`、＋`Catalog.statementView_closure`、`Catalog.display_complete` |
+| REQ-03 の 7 | 抽出した宣言は、すべて表示される | 8 | 覆っている | 利用シーンを書いた | 証明済み |  | `Catalog.display_complete` |
+| REQ-03 の 8 | 要件に挙げた命題は、条件を直接述べる命題か、補助定理かの、どちらか一方に表示される | 9 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Catalog.GeneralItem.direct_or_supporting`、`Catalog.GeneralItem.supporting_not_direct` |
+| REQ-03 の 9 | 目的のツリーと要件の一覧に構造上の問題が報告されないなら、識別子は一意で、どの目標も根に届き、参照はただ 1 つの要件を指す | 10 | 覆っている | 利用シーンを書いた | 証明済み |  | `Catalog.outline_wellformed` |
+| REQ-03 の 10 | 要件の表示は、要件と Lean の宣言だけで決まり、検証の結果にも実装の指定にも左右されない | 11 | 不足（小） | ページの並びが索引の要件とちょうど同じであることを証明した | 証明済み |  | ＋`Catalog.display_pages` |
+| REQ-03 の 11 | 保存された検証結果が「記録された識別がすべて一致する」と表示されるのは、比べる識別のすべてが両方にあり、すべて等しいときだけである | 13 | 覆っている | 条件を直接述べない定理を外した。説明を直した | 証明済み |  | `Verify.Saved.corresponds_iff`、`Verify.Saved.needsReverification_iff`、`Verify.Saved.missing_not_corresponds` |
+| REQ-03 の 12 | 題名や説明などの表示用の情報だけの変更では再検証を求めず、表示用の情報を比べないことによって、別の対象の結果を現在の対象の結果として示すことも無い | 無し | ― | 新しい条件。14 回目の指示の決定を形式化した | 証明済み | 次の変更は見つからない。 | ＋`Verify.Saved.corresponds_same_object`、＋`Verify.Saved.corresponds_compiled`、＋`Verify.Saved.reading_not_corresponds`、＋`Verify.Saved.compiledIsPresent_asksLake`、＋`Spec.specificationIdentity_same`、＋`Spec.specificationIdentity_display`、＋`Spec.specificationIdentity_unformalized`、＋`Verify.outcome_formalized`、＋`Verify.Saved.files_differ` |
+| REQ-03 の 13 | 保存した結果は、命題ごとに属する条件を記録し、別の条件に移った命題、位置だけが変わった条件、文が変わった条件を見分ける | 無し | ― | 新しい条件。条件の移動・並べ替え・言い換えを見分ける形にした | 証明済み | 条件の位置と文の両方が変わったときは、別の条件に移ったものとして示す（前に条件を加えて文も直した場合と、命題の無かった条件へ移した場合は、見分けられない）。 | ＋`Verify.propositionTexts_place`、＋`Verify.Status.changeOf_moved`、＋`Verify.Status.changeOf_none`、＋`Spec.specificationTree_arrangement`、＋`Verify.Status.PresentProp.of_withoutDisplay` |
+| REQ-03 の 14 | 現在の対象と一致しない保存結果も、記録された要件ごとに、過去の記録として示し、ほかの要件の変更によって失われない | 無し | ― | 新しい条件。14 回目の指示の決定を形式化した | 証明済み | 通常に終わらなかった実行の結果からは作らない。 | ＋`Verify.Status.recordedRequirement_own`、＋`Verify.Status.recordedRequirement_records` |
+| REQ-03 の 15 | 要件と条件の証明状況は、記録された命題の結果から決まった規則で集約し、命題の無い条件がある要件を「証明済み」とは示さない | 14 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | `Verify.Status.requirementStatus_proved_iff`、`Verify.Status.requirementStatus_provedWithUnformalized_iff`、`Verify.Status.requirementStatus_notProved_iff`、`Verify.Status.requirementStatus_counterexample_iff`、`Verify.Status.requirementStatus_unformalized_iff`、`Verify.Status.breakdown_total`、`Verify.Status.statesOf_incomplete`、`Verify.Status.verdictFor_matches`、`Verify.Status.statesOf_recorded`、`Verify.Status.requirementState_conditions`、＋`Verify.Status.PresentProp.of_withoutDisplay`、`Verify.Status.premisesUse_recorded` |
+| REQ-03 の 16 | 目的・目標・手段には状況を持たせず、下にある条件を状況ごとに 1 度ずつ数えるだけである | 15 | 不足（小） | 条件の文を直した。定理を加えた | 証明済み |  | `Verify.Status.goalBreakdown_total`、`Verify.Status.goalBreakdown_dup`、＋`Verify.Status.goalBreakdown_unknown`、`Verify.Status.presentKnown_corresponds`、`Verify.Status.stateOf_present` |
+| REQ-03 の 17 | 概要で「形式化されたすべての条件を証明済み」と示すのは、現在の対象についての成立した検証結果で、すべての命題が証明済みのときだけである | 無し | ― | 新しい条件。14 回目の指示の決定を形式化した | 証明済み | 形式化していない条件が残っていても、この文は示される。 | ＋`Verify.Status.headline_allProved` |
+| REQ-03 の 18 | 実行環境について確認することは、報告が挙げる前提のどれも漏らさず、同じことは 1 つにまとめて示される | 無し | ― | 新しい条件。同じ事実を 1 つにまとめても、どの前提も落ちないことを証明した | 証明済み | 項目の短い説明が、もとの文と同じことを言うことは、証明していない（人向けの文として、レビューの対象である）。 | ＋`Verify.ModelConditions.itemsOf_covers`、＋`Verify.ModelConditions.reading_known` |
+| REQ-03 の 19 | 通常に終わらなかった保存済みの実行からは証明状況を示さず、終わり方の種類として示す | 16 | 覆っている | 利用シーンを書いた | 証明済み | 保存した結果が現在の対象についてのものかどうか（来歴）を、証明状況とは別の軸に、何を比べたかとともに示すことは、画面の側で行う。 | `Verify.Status.statesOf_anomaly`、`Verify.Status.runKind_normal_iff`、`Verify.Status.runKind_five` |
+| REQ-03 の 20 | 保存された検証結果として読むのは、知っている形式と版の、矛盾の無い文書だけである | 17 | 不足（小） | 説明を直した | 証明済み |  | `Verify.Saved.read_accepted`、`Verify.Saved.consistent_expected`、`Verify.Saved.verifyConditions_order` |
+| REQ-03 の 21 | `verify` には、保存された検証結果を読む場所を指すオプションが無い | 18 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み | 命題が述べるのは、コマンドラインについての事実だけである。 | `Verify.Saved.no_input_of_verify` |
+| REQ-03 の 22 | 比較は、比較対象が与えられたときだけ、与えられた 2 つの集合について行う | 19 | 不足（小） | 定理を加えた。条件を直接述べない定理を外した。説明を直した | 証明済み |  | ＋`Catalog.display_comparison` |
+| REQ-03 の 23 | 検証が成立したとき、カタログに表示される命題は、表示される前提のもとで証明された命題である | 20 | 不足（大） | 終了コード 0 と表示される命題を結ぶ定理を加え、述べる範囲を書いた | 一部を証明済み |  | ＋`Verify.shown_is_proved` |
+| REQ-03 の 24 | カタログは、AI・サーバー・証明を使わずに、同じ入力から同じ内容の、1 つの自己完結した HTML として生成される | 21 | 未形式化。実装の検査 | 説明を直した。確かめ方を書いた | 実装に依存（機械の検査） | ファイルを作って画面に描く、生成器とブラウザーの動作についての条件である。 | 無し |
+
+### REQ-04
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-04 の 1 | 証明目標は、種類・対象・実装の版・命題の文・前提を決める | 1 | 覆っている | 利用シーンを書いた | 証明済み |  | `genGoal_inj` |
+| REQ-04 の 2 | 証明目標は、どの意味論のもとで述べられたかを、機械的に計算したダイジェストで識別し、別の意味論のもとで作られた証拠を、現在の意味論についての証明として数えない | 2 | 不足（小） | 説明を直した | 証明済み | 製品の証拠は、証明目標も、意味論の識別も宣言しない。 | `other_semantics_not_proved`、`declaredGoalMismatch_otherSemantics_iff` |
+| REQ-04 の 3 | 意味論のダイジェストの対象は、証明目標の意味を定める宣言と、そこから参照をたどって届くすべての宣言の内容であり、対象の外の変更では値が変わらない。対象が違えば値が違うことは、要約関数が衝突しないという仮定のもとでだけ述べる | 3 | 覆っている（限界あり） | 説明を直した | 証明済み |  | `SemanticsDigest.closure_covers`、`SemanticsDigest.closure_stable`、`SemanticsDigest.digest_stable`、`SemanticsDigest.digest_sensitive`、`SemanticsDigest.digest_eq_same_semantics`、`SemanticsDigest.missing_root_no_digest` |
+| REQ-04 の 4 | 検証が成立するのは、どの命題についても、今回の実行で生成した証明目標を証明すると今回確かめた定理があるときだけである | 4 | 不足（大） | 検証の成立から、受理された証拠を引く定理を加えた | 証明済み |  | ＋`Verify.established_accepted` |
+| REQ-04 の 5 | 別の実装の版についての証拠だけでは、検証は成立しない | 5 | 不足（小） | 検証の成立から、受理された証拠を引く定理を加えた | 証明済み |  | ＋`Verify.unaccepted_not_established`、`stale_rejected` |
+| REQ-04 の 6 | 成立する検証に、以前の実装について書いた証明が証拠として残っていても、検証は成立したままである | 6 | 不足（大） | 製品の証拠に合わせて言い換え、余分な証明が成立を妨げないことを証明した | 証明済み | プロジェクトがビルドできることが前提である。 | ＋`Verify.extra_proof_no_harm` |
+| REQ-04 の 7 | 仕様のどの命題にも当たらない証拠を 1 つでも含む依頼は、検証が成立しない | 7 | 覆っている | 利用シーンを書いた | 証明済み |  | `unmatched_evidence_rejected` |
+| REQ-04 の 8 | 検証が成立したなら、仕様のどの命題にも、今回の検証の来歴を持ち、今回生成される証明目標を宣言する証拠がある | 8 | 覆っている（限界あり） | 検証の成立から、受理された証拠を引く定理を加えた | 証明済み |  | `proved_evidence_bound`、＋`Verify.established_accepted` |
+| REQ-04 の 9 | 検証が成立したなら、検証した仕様の内容は、入力の仕様の本文にあるものと同じである | 9 | 不足（大） | 入力の本文が同じであることに言い換え、カーネルによる確認の定理を挙げた | 証明済み |  | ＋`Verify.established_certified`、＋`Spec.systemsTree_injective`、`spec_difference_rejected`、`unread_spec_rejected` |
+| REQ-04 の 10 | 証拠の来歴の記録を書き換えても、証明の判定は変わらない | 10 | 文の問題 | 説明を直した | 証明済み |  | `verdict_ignores_binding`、`rebinding_cannot_forge` |
+
+### REQ-05
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-05 の 1 | 受け付けるのは整った入力だけで、受け付けた内容は与えられたとおりである | 1 | 不足（小） | 説明を直した | 一部を証明済み | 操作 docs と docs-site のコマンドラインは、Rust のプログラムが別に読む（REQ-22）。 | `Cli.parse_ok_iff` |
+| REQ-05 の 2 | 未知の操作と未知のオプションは拒否する | 2 | 不足（小） | 説明を直した | 一部を証明済み | 操作 docs と docs-site のコマンドラインは、Rust のプログラムが別に読む（REQ-22）。 | `Cli.unknown_operation_rejected`、`Cli.unknown_option_rejected` |
+| REQ-05 の 3 | 受け付けた呼び出しでは、1 つのオプションの値は 1 つである | 3 | 不足（小） | 説明を直した | 一部を証明済み | 操作 docs と docs-site のコマンドラインは、Rust のプログラムが別に読む（REQ-22）。 | `Cli.value_unique` |
+| REQ-05 の 4 | 検証対象の名前は、ちょうど 1 つのノードを指すときだけ受け付け、あいまいな名前は、すべての候補を示して断る | 4 | 覆っている | 条件の文を直した。定理を加えた | 証明済み |  | `Cli.resolveTarget_unique`、＋`Cli.resolveTarget_refused` |
+| REQ-05 の 5 | 要件検証は、Lean のプロジェクト、コンパイル成果物、検証対象の 3 つが指定されたときだけ受け付ける | 5 | 不足（小） | 文を、命題が述べる範囲に合わせた | 証明済み |  | `Cli.compiled_artifacts_named`、＋`Cli.verify_names_artifacts` |
+
+### REQ-06
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-06 の 1 | 抽出した内容は、整合しているときだけ受け付け、補修しない | 1 | 覆っている | 利用シーンを書いた | 証明済み |  | `Adapter.normalize_ok_iff` |
+| REQ-06 の 2 | テーブル・ビュー・増分更新のノードでコンパイル済み SQL の無いものと、行き先の無い依存は拒否する | 2 | 覆っている | 利用シーンを書いた | 証明済み |  | `Adapter.missing_sql_rejected`、`Adapter.dangling_dependency_rejected` |
+| REQ-06 の 3 | 依存閉包の検査に通ったなら、閉包は最終テーブルから到達できる上流とちょうど一致し（不足も余分も無い）、循環・曖昧さが無い | 3 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | `Dependency.checkClosure_closed`、`Dependency.checkClosure_reachable`、`Dependency.checkClosure_acyclic`、`Dependency.checkClosure_refs`、`Dependency.checkClosure_unique_names`、＋`Dependency.checkClosure_disjoint` |
+| REQ-06 の 4 | ノードが自分自身を参照してよいのは、増分更新のノードの増分クエリの中だけであり、それ以外の自己参照と循環は、依存閉包の検査に通らない | 4 | 覆っている | 利用シーンを書いた | 証明済み |  | `Dependency.self_reference_only_incremental`、`Dependency.self_reference_nonincremental_rejected`、`Dependency.creation_self_reference_rejected`、`Dependency.dependency_cycle_rejected`、`Dependency.checkClosure_incremental_declared` |
+| REQ-06 の 5 | 検証は、成果物の読み取りが答えを届け、その依存閉包が成果物の依存グラフの上で検査に通った変換の上でだけ行われ、成立した結果は、実装の識別に結びついている | 5 | 不足（大） | 文を、命題が述べる範囲に合わせた | 証明済み | 書き込みが不可分であることは、成果物に書かれておらず、読み取らない。 | ＋`Translate.step_reading_delivered`、＋`Translate.step_closure_exact`、`verify_version_sound` |
+| REQ-06 の 6 | 検証が成立したなら、閉包のどのノードの解決済みのクエリも、依存グラフでそのノードの依存先として宣言されたテーブルを読む。増分更新のノードの増分クエリだけは、自分のテーブルの更新前の状態も読める | 6 | 不足（大） | 読むテーブルと、宣言された依存とが、両方向で一致することを証明した | 証明済み |  | ＋`Translate.step_reads_declared`、`verify_reads_declared` |
+| REQ-06 の 7 | グラフを読めない成果物、閉包の識別子が合わない依頼、欠落または拒否された成果物では、検証が成立しない | 7 | 不足（大） | 定理を加えた。説明を直した | 証明済み |  | ＋`Translate.refused_reading_never_translated`、`missing_graph_rejected`、`closure_mismatch_rejected`、`Adapter.rejected_artifact_blocks_verification` |
+| REQ-06 の 8 | 正規化は、読み取ったノードの種別・依存先・意味を定めていない宣言された機能を、落とさず書き換えず、SQL の中の参照は SQL の解析がそのノードのコンパイル済み SQL から見つけたものとし、ノードの識別値を、種別・作成の SQL・増分更新の宣言・意味を定めていない宣言された機能を合わせた定義から計算する | 8 | 覆っている | 利用シーンを書いた | 証明済み |  | `Adapter.normalize_nodes` |
+| REQ-06 の 9 | 増分更新のノードは、増分更新の宣言がコンパイル済みの増分クエリとともにそろっているときだけ受け付け、欠けているものを補わない | 9 | 覆っている | 利用シーンを書いた | 証明済み |  | `Adapter.incrementalProblem_none_iff`、`Adapter.incomplete_incremental_rejected`、`Adapter.normalize_incremental_delivered` |
+| REQ-06 の 10 | 読み取りの規則は、作成のクエリ、増分クエリ、全件更新のクエリ、更新の宣言、宣言された依存先を、成果物の JSON の値に書かれたとおりに読み取り、規則が読む節のどの要素も落とさない | 10 | 不足（小） | 説明を直した | 証明済み |  | `Adapter.Dataform.table_read`、`Adapter.Dataform.actions_read`、`Adapter.Dbt.node_read`、`Adapter.Dbt.entries_read` |
+| REQ-06 の 11 | 誤りを報告しているコンパイル結果、--empty を付けた・別のコマンドの・別の実行の・SQL を変えうる引数を付けたコンパイル結果、同じコンパイル結果を 2 つの役割で渡したもの、全件更新の指定の記録が役割に合わないコンパイル結果は、使えないとし、操作 read は「入力が使えない」（終了コード 3）で終わる | 11 | 不足（大） | 説明を直した | 証明済み | dbt のそのほかの検査（形式の版、成功しなかったノード、コンパイル済みのファイルと compiled_code の一致 — compiled_path は区切りと「.」だけの区切りを正規化して比べ、「..」は解決しない —、コンパイル結果どうしの一致、空のコンパイル済みコード、全件更新のコンパイル結果にコードが無い増分更新のモデル）は定義（compiledOf、Dbt.malformed）にあり、個別の命題にはしていない。 | `Adapter.Dataform.graph_errors_unusable`、`Adapter.Dbt.run_unusable`、`Adapter.malformed_unusable`、`Adapter.Dbt.wrong_role_unusable` |
+| REQ-06 の 12 | 宣言された依存を順に並べられたなら循環は無く、循環のある成果物は、読み取りの時点で受け付けない | 12 | 覆っている | 利用シーンを書いた | 証明済み |  | `Adapter.dependencyOrder_sound`、`Adapter.ordered_acyclic`、`Adapter.normalize_acyclic` |
+| REQ-06 の 13 | 読み取りの時点での対象の名前の解決は、検証のときと同じ結果を与え、対象の依存閉包（宣言された依存の上）は、検査に通ったものだけを返す | 13 | 覆っている | 利用シーンを書いた | 証明済み |  | `Adapter.resolveTarget_toGraph`、`Adapter.targetClosure_sound` |
+| REQ-06 の 14 | 操作 read が終了コード 0 で終わるのは、コマンドラインが確認を通り、成果物が見分けられて読み取られ、読み取りが全面的に受け付けられたときだけである | 14 | 覆っている | 利用シーンを書いた | 証明済み |  | `Adapter.read_exit_zero_iff`、`Adapter.judge_delivered`、`Adapter.read_delivered` |
+| REQ-06 の 15 | 対象の依存閉包の外にあって対応しているノードでないもの（操作、フック、テスト、クエリの前後に文を実行するテーブルなど）は、理由とともに、すべて一覧に挙がる | 15 | 覆っている | 変更なし | 証明済み | 一覧は、閉包の中のテーブルに「書き込まない」と言えないものの一覧であり、「書き込む」ものの一覧ではない。 | `Adapter.outsideUnanalysed_complete` |
+| REQ-06 の 16 | 読み取りの規則に渡る JSON の値は、成果物のファイルの内容と一致する | 16 | 未形式化。分ける | 確かめられる 1 つの条件に書き直し、列の名前の部分を分けた | 実装に依存（機械の検査） | ファイルを読んで JSON の値にする処理は、形式仕様の外のプログラムである。 | 無し |
+| REQ-06 の 17 | 実行時にコンパイルされるテーブルは、成果物の全体を拒否せずに、対応範囲の外にあるノードとして読み取る。必要なコンパイル結果が与えられていない dbt の増分更新のモデルは、増分更新のノードとして読み取らず、それを依存閉包に含む対象は「入力が使えない」（終了コード 3）で終わる。どちらも、クエリを推測で補わない | 17 | 不足（小） | 依存閉包のノードから終了コード 3 までを、1 つの定理で結んだ | 証明済み |  | `Adapter.Dataform.jit_unsupported`、`Adapter.Dbt.incremental_without_result_missing`、`Adapter.Dbt.incremental_without_refresh_missing`、`Adapter.missing_result_unusable`、＋`Adapter.missing_result_judged` |
+| REQ-06 の 18 | 調べた版でない成果物は、構造を解釈できるときに限り、「互換性を仮定しているが、確認していない」という警告とともに読み取り、版を来歴として残す | 18 | 不足（小） | dbt でも、版の番号だけでは断らないことを証明した | 証明済み |  | `Adapter.Dataform.unconfirmed_version_warned`、＋`Adapter.Dbt.unconfirmed_version_warned` |
+| REQ-06 の 19 | 操作 read の終了コード 0 は、読み取りが成功したことを表し、検証が成立したことを表さない。答えは、そのことを最初の文で述べ、外部で確認する前提と警告を挙げる | 19 | 未形式化。いま証明できる | 定理を加えた。説明を直した | 証明済み |  | ＋`Adapter.deliveredMessage_first`、＋`Adapter.readAnswer_never_verifies`、＋`Adapter.noInterference_listed` |
+| REQ-06 の 20 | Dataform の成果物は、ツールの版の番号の値だけを理由に拒否しない | 18 | ― | 分けてできた条件 | 証明済み | 数字を 1 つも含まない値は、版が書かれていないものとして扱い、使えないとする。 | ＋`Adapter.Dataform.version_alone_accepted` |
+| REQ-06 の 21 | dbt の成果物は、dbt の版の番号の値だけを理由に拒否しない | 18 | ― | 分けてできた条件。dbt でも、版の番号だけでは断らないことを証明した | 証明済み |  | ＋`Adapter.Dbt.version_alone_accepted` |
+
+### REQ-07
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-07 の 1 | 対応範囲の判定に使う内部の表現への変換は、意味を保存する | 1 | 不足（小） | 条件の文を直した | 証明済み |  | `Sql.lowerQ_sound`、`Pipeline.dagLowering_sound` |
+| REQ-07 の 2 | 対応していない呼び出しは変換されない | 2 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | ＋`Translate.step_calls_defined`、＋`Sql.lowerQ_isSome_iff`、`Sql.lowerE_supported` |
+| REQ-07 の 3 | 型検査は健全で、変換は型を保つ | 3 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | `Sql.Expr.type_sound`、`Sql.lowerE_typeOf`、＋`Translate.srcSem_success_typed`、＋`Sql.core_consistent` |
+| REQ-07 の 4 | 検証が扱う意味論は、変換された依存閉包の意味論である | 4 | 不足（小） | 定理を加えた。説明を直した | 証明済み | verify_semantics_lowered は、検証のモデルの証明目標について述べたもので、論理ビューも、結果を保持するテーブルとして扱う。 | `verify_semantics_lowered`、＋`Verify.step_statements_faithful` |
+| REQ-07 の 5 | 解析器が解決した問い合わせ文を形式モデルのクエリに変換しても、宣言に合うどの入力に対しても、許される実行結果は変わらない | 5 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み | NULL、3 値論理、関数のエラー、行の重複度（多重集合）の扱いは、両側の意味が同じ定義（関数の登録簿、行ごとの評価、Sql.srcCore）を共有しているので、作りによって同じであり、この定理は、それらの扱いが正しいことを独立に確かめたものではない。 | `Resolved.convert_preserves` |
+| REQ-07 の 6 | 値の意味論が扱わない型の列（TIMESTAMP、STRING など）の中身は、変換が受け付けた文の結果に影響しない | 6 | 覆っている | 変更なし | 証明済み |  | `Resolved.unread_irrelevant` |
+| REQ-07 の 7 | 変換したノードの出力の列の型と名前は、解析器の木から導出し、型は変換後のクエリの型付けが与える出力の列の型と一致する | 7 | 文の問題 | 定理を加えた。説明を直した | 証明済み |  | `Resolved.derived_types_eq`、`Resolved.derived_names_eq`、`Translate.step_translated`、＋`Translate.step_request_of_compiled_sql` |
+| REQ-07 の 8 | 値の意味論が扱わない型の列を式が読む文、そのような列を出力する文、名前の無い出力の列を持つ文、宣言と食い違う木は、変換しない | 8 | 未形式化。いま証明できる | 定理を加えた。説明を直した | 証明済み |  | ＋`Resolved.convert_values`、＋`Resolved.derived_names_ordinary` |
+| REQ-07 の 9 | 解析器の答えのバイト列は、復号した内容の符号化であり、同じ内容に復号される 2 つのバイト列は同じ内容を運ぶ | 9 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Proto.decode_faithful` |
+| REQ-07 の 10 | 解析器の答えは、書き戻せる規則で読み、受け付けた答えは、読み取った内容を規則が書き戻したものにちょうど一致する。規則の無い種類・項目・値を持つ答えは断り、同じ文として読まれる 2 つの答えは、決まった一覧の無視してよい情報でしか違わない | 10 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Resolved.read_written`、`Resolved.read_refuses_unwritten`、`Resolved.read_determines` |
+| REQ-07 の 11 | 変換の 1 段（Translate.step）が変換の結果を出したなら、宣言された入力のスキーマに合うどのデータベースに対しても、解決済みの文を依存の順に実行して対象を見た結果は、出した形式モデルの意味と同じである。テーブルと論理ビューは区別する | 11 | 不足（小） | 文を、命題が述べる範囲に合わせた | 証明済み |  | `Translate.step_sound`、`Translate.step_translated`、＋`Translate.step_closure_exact`、＋`Translate.step_request_of_compiled_sql` |
+| REQ-07 の 12 | 変換の結果を出さずに終わった実行は、出力ファイルを書かない | 12 | ― | 分けてできた条件 | 証明済み |  | ＋`Translate.final_file_only_on_success` |
+| REQ-07 の 13 | 資源の上限に達した変換の実行は、終了コード 5 で終わり、標準出力にもファイルにも何も出さない | 12 | ― | 分けてできた条件 | 証明済み |  | ＋`Translate.interruptedFinal_exit` |
+| REQ-07 の 14 | 変換の結果を出すのは、成果物の読み取り（read）が対象を受け付け、閉包のどのノードの SQL が読むテーブルも宣言された依存と合うときだけである | 12 | ― | 分けてできた条件 | 証明済み |  | ＋`Translate.step_reading_delivered`、＋`Translate.step_reads_declared`、＋`Translate.step_closure_exact` |
+| REQ-07 の 15 | 変換の結果を出すのは、全体が型付けでき、対象が対応している形で、各ノードの文が解析器の答えをそのまま読んだものであるときだけである | 12 | ― | 分けてできた条件 | 証明済み |  | `Translate.step_translated` |
+| REQ-07 の 16 | 解析器の答えを使う前の判定と、解析器への最初の依頼は、渡された答えによって変わらない | 12 | ― | 分けてできた条件 | 証明済み | 2 回目以降の依頼が段のあいだで変わらないこと、段の数の上限が毎回小さくなることは、定理ではない。 | ＋`Translate.static_responses` |
+| REQ-07 の 17 | コマンドラインの誤りと、読み取り（read）が断る成果物は、変換も同じ結果で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_command_line_first`、＋`Translate.step_reading_refused` |
+| REQ-07 の 18 | 解析器、ランタイム、型の表のどれかが、固定したものと違えば、変換は終了コード 5 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_analyzer_refused` |
+| REQ-07 の 19 | 依存閉包が読む外部テーブルのスキーマの宣言が 1 つでも欠けていれば、変換は終了コード 3 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_schema_missing_refused` |
+| REQ-07 の 20 | 依存閉包に増分更新のノードがあれば、変換は終了コード 4 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_incremental_refused` |
+| REQ-07 の 21 | SQL が読むテーブルが、宣言された依存と合わなければ、変換は終了コード 3 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_dependencies_refused` |
+| REQ-07 の 22 | 解析器が拒否した文があれば、変換は終了コード 4 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_rejection_refused` |
+| REQ-07 の 23 | 変換が断って終わるときの終了コードは 2 以上であり、成功（0）とも、検証の不成立（1）とも取り違えられない | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み | 理由の文の内容は、命題で述べない。 | ＋`Translate.step_stopped_exit`、＋`Translate.reading_refused_exit` |
+
+### REQ-08
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-08 の 1 | 証明済みと判定されたなら、生成された証明目標が成り立ち、明示された前提は同時に成り立ちうる | 1 | 不足（小） | 成立した検証の前提に、満たす入力があることを、ビューを含めて証明した | 証明済み |  | `proved_semantics`、`verify_semantic_sound`、＋`Verify.established_satisfiable` |
+| REQ-08 の 2 | 証明する目標は生成されたものであり、証明する側は選べない | 2 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | `proved_goal_generated`、`substitution_error`、＋`Verify.unaccepted_not_established` |
+| REQ-08 の 3 | ある命題について、生成された目標の証明が 1 つも受け付けられなければ、検証は成立しない | 3 | 不足（小） | 文を、命題が述べる範囲に合わせた | 証明済み |  | ＋`Verify.unaccepted_not_established`、`substitution_rejected` |
+| REQ-08 の 4 | 仕様が明示していない前提を使った証明は、証明済みと判定しない | 4 | 覆っている | 変更なし | 証明済み |  | `unstated_assumption_not_proved`、`classify_proved_iff` |
+| REQ-08 の 5 | 検証が成立した（終了コード 0）なら、前提を満たすどの入力についても、変換した SQL の解決済みの文を依存の順に実行して成功したとき、対象は仕様のどの命題の文も満たす | 5 | 文の問題 | 文を、命題が述べる範囲に合わせた | 証明済み | ビューを含む閉包について、抽象的な証明目標の意味（Goal.denote）との橋渡しの定理は無い（Goal.denote はノードをテーブルとして読む）。 | `Verify.verified_run`、`Verify.established_goals`、`Verify.postGoal_run`、`Verify.successGoal_run`、`Verify.established_accepted`、`Verify.Model.toTree_injective`、`Verify.certPost_iff`、`Verify.certSuccess_iff`、`Verify.certRun_iff`、`Verify.certSat_iff` |
+| REQ-08 の 6 | 外部の入力テーブルで REQUIRED と宣言した列が NULL でないことは、どの証明目標でも前提になり、Flowtract が加える | 6 | 不足（小） | 4 種の証明目標のどれにも REQUIRED の前提が入ることを証明した | 証明済み |  | `Verify.inputsConform_iff`、`Schema.Table.mem_modelRequired`、`Verify.inputsConform_erase`、＋`Verify.goals_input_premise` |
+| REQ-08 の 7 | STRUCT の中の REQUIRED の項目は、存在する親の STRUCT についてだけ NULL を許さず、親が NULL であることとは区別する | 7 | 不足（小） | 説明を直した | 定義について証明済み（製品の経路は無い） | BigQuery の公式の文書から読み取った規則であり、実際の BigQuery との比較は、STRUCT に対応するときに行う。 | `Schema.parent_null_admitted`、`Schema.required_field_null_not_admitted`、`Schema.required_not_null`、`Schema.nullCause_requiredField_not_admitted`、`Schema.nullCause_parent` |
+| REQ-08 の 8 | 検証が成立した（終了コード 0）なら、その実行で変換した SQL の解決済みの文の実行は、前提を満たすどの入力についても正常に終わり、成功した実行の対象は、事後条件のどの命題の文も満たす | 8 | 覆っている | 説明を直した | 証明済み |  | `Verify.verified_normal_run`、`Verify.successGoal_iff_runGoal`、`Spec.System.mem_runAssumptions`、`Spec.System.allPropositions_nil` |
+| REQ-08 の 9 | 正常実行は、Flowtract がどの要件体系にも自分で加える要件であり、作成者は外すことも置き換えることもできず、それだけでは検証は成立しない | 無し | ― | 新しい条件。正常実行を共通の要件にした | 証明済み |  | ＋`Spec.System.commonRequirement_added`、＋`Spec.System.allPropositions_requirements`、＋`Verify.no_proposition_not_established`、＋`Verify.reserved_identifier_not_established`、＋`Describe.Check.systemItems_common`、＋`Verify.Status.requirementsBelow_common` |
+| REQ-08 の 10 | 検証が成立したなら、モデルの項、要件体系の読み取り、証拠の読み取りは、どれも Lean のカーネルが確かめたものである | 9 | 不足（小） | カーネルが確かめなかったときに 5 で終わり、報告が無いことを証明した | 証明済み |  | `Verify.established_certified`、`Spec.systemsTree_injective`、`Spec.evidenceTree_injective`、＋`Verify.uncertified_exit` |
+| REQ-08 の 11 | 証明を提出しても、何を証明するか（仕様・実装・対象）は変わらない | 10 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | `Assist.proof_keeps_requirement`、＋`Verify.evidence_keeps_question` |
+| REQ-08 の 12 | 前提は、自身が宣言したテーブルだけについて述べる | 11 | 覆っている | 利用シーンを書いた | 証明済み |  | `AssumptionDef.holds_congr`、`asDenote_congr` |
+| REQ-08 の 13 | 検証が成立したなら、明示された前提はどれも定義されていて、検証対象の正当な入力だけを宣言している | 12 | 覆っている | 利用シーンを書いた | 証明済み |  | `verify_assumptions_scoped`、`verify_assumptions_inputs_only` |
+| REQ-08 の 14 | 正当な入力でないテーブルを宣言した前提を持つ仕様の検証は成立せず、ほかに先に終わる事情が無ければ、入力が使えない（終了コード 3）として終わる | 13 | 覆っている（限界あり） | 文を、命題が述べる範囲に合わせた | 証明済み | どの前提のどのテーブルかを挙げる診断の一覧（assumptionScopeViolations）は定義にあるだけで、その内容を述べる命題は挙げていない。 | `assumption_outside_inputs_rejected`、`assumption_scope_unusable` |
+
+### REQ-11
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-11 の 1 | 前提を満たす入力と実行で要件に反するものが無いことと、要件が成り立つことは同じである | 1 | 文の問題 | 文を、命題が述べる範囲に合わせた | 証明済み | ここで言うのは、形式意味論の上に在る入力と実行である。 | `partialCorrect_iff_no_postViolation`、`totalSuccess_iff_no_successViolation` |
+| REQ-11 の 2 | 反証と判定するのは、反例が検査に通ったときだけである | 2 | 覆っている | 利用シーンを書いた | 証明済み |  | `classify_refuted_iff`、`unvalidated_counterexample_not_refuted` |
+| REQ-11 の 3 | 表示する反例は、検査器が確認したものであり、形式意味論のもとで目標が偽である | 3 | 不足（小） | 報告に並ぶ反例が、確認された反例とちょうど同じであることを証明した | 証明済み |  | `Review.refutation_sound`、`refuted_semantics`、＋`Verify.mem_confirmedCounterexamples`、`Verify.confirmed_counterexample` |
+| REQ-11 の 4 | 検査に通った反例は、その命題に技術的な異常が無ければ、漏れなく表示される | 4 | 不足（小） | 報告に並ぶ反例が、確認された反例とちょうど同じであることを証明した | 一部を証明済み | 製品の報告に漏れなく並ぶことを述べたのは、終了コード 1 で終わった検証についてだけである。 | `Review.refutation_complete`、`Review.refutation_sound`、`conflict_reported`、`assumptionConflict_reported`、＋`Verify.confirmed_printed` |
+| REQ-11 の 5 | 反例は形式モデル上のものとして表示し、実環境で再現できるとは表示しない | 5 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | `Review.refutation_formal_only`、＋`Verify.confirmedJson_facts` |
+| REQ-11 の 6 | 確認済みの反例がある命題を含む依頼は、検証が成立しない | 6 | 覆っている | 利用シーンを書いた | 証明済み |  | `conflicting_evidence_rejected` |
+| REQ-11 の 7 | 反例は、前提を満たす具体的な入力と、形式モデルがその入力に許す実行であり、それがあれば命題の証明目標は成り立たない | 7 | 覆っている | 利用シーンを書いた | 証明済み |  | `Verify.postRefutes_not_goal`、`Verify.runRefutes_not_goal`、`Verify.runRefutes_not_success` |
+| REQ-11 の 8 | 反例と判定するのは、今回の実行のモデル・命題の文・その命題に明示された前提のすべて・読み取ったデータについての反例の定理を、カーネルが受理したときだけである | 8 | 覆っている | 利用シーンを書いた | 証明済み |  | `Verify.counterexample_accepted`、`Verify.unconfirmed_not_counterexample`、`Verify.confirmed_counterexample`、`Verify.certPostRefutes_iff`、`Verify.certRunRefutes_iff`、`Verify.Counterexample.toTree_injective` |
+| REQ-11 の 9 | 確認された反例がある命題を含む検証は、終了コード 0 で終わらない（製品の実行経路） | 9 | 覆っている | 定理を加えた | 証明済み |  | ＋`Verify.confirmed_not_established`、`Verify.counterexample_not_established` |
+| REQ-11 の 10 | 形式モデルでの反例の実行は、今回の実行の解決済みの文の実行でもある | 10 | 覆っている | 利用シーンを書いた | 証明済み |  | `Verify.counterexample_run` |
+| REQ-11 の 11 | 確認された反例の入力には、宣言されたすべてのテーブルとすべての列を持つ完全な入力データベースが、形式モデルの上に存在する | 11 | 覆っている | 利用シーンを書いた | 証明済み |  | `Verify.counterexample_realizable`、`Verify.confirmed_counterexample_realizable` |
+| REQ-11 の 12 | 増分更新のノードの反例は、証明目標と同じ入力（更新前の対象テーブルの状態を含む）を示せ、更新前の状態、今回の入力、実行の経路、更新後の状態、違反した箇所を分けて持つ | 12 | 不足（小） | 違反の行が更新後の状態の行であることを、確認の条件に加えた | 定義について証明済み（製品の経路は無い） | 増分更新の証明目標はまだ無いので、命題は前提を引数として置いて述べる。 | `Verify.Update.domain_eq`、`Verify.Update.nodeSem_iff_path`、`Verify.Update.violates_refutes`、＋`Verify.Update.admissible_violation_refutes` |
+| REQ-11 の 13 | 証明目標が対象にする入力の、宣言された入力テーブルの内容は、どれも反例のデータとして書ける | 13 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Verify.admissible_data` |
+| REQ-11 の 14 | 実行時エラーの反例が原因を述べるとき、確認される内容は、その原因（ノード、クエリの箇所、行、エラーの種類、述べていれば関数の呼び出しと引数の値）を含む | 14 | 覆っている | 利用シーンを書いた | 証明済み |  | `Verify.runRefutes_cause`、`Verify.Counterexample.caused_fails`、`Verify.Counterexample.caused_call`、`Sql.Expr.sem_error_of_callErr`、`Sql.Registry.core_propagates`、`Verify.postRefutes_no_cause`、`Sql.Query.rowErr_of_partErr`、`Verify.Counterexample.causeChecks_sound`、`Verify.Counterexample.fails_sound`、`Verify.runRefutes_of_cause`、`Verify.Counterexample.toTree_injective`、`Verify.Example.guarded_refutes_cause` |
+| REQ-11 の 15 | 具体的な行の上で計算した実行結果は、形式モデルが許す結果である | 15 | 覆っている | 利用シーンを書いた | 証明済み |  | `Sql.Expr.run_sound`、`Sql.srcSem_of_output`、`Sql.srcSem_of_failsOn`、`Verify.Model.run_sound`、`Verify.postRefutes_of_runs`、`Verify.runRefutes_of_runs`、`Verify.Counterexample.runs_of_parts`、`Verify.runRefutes_of_select_error`、`Verify.Example.guarded_run`、`Verify.Example.guarded_refutes` |
+| REQ-11 の 16 | 検査に通った反例は、仮想の入力テーブル・出力テーブル（または実行時エラー）・成り立たなかった条件として示す | 16 | 不足（小） | 表示を述べていなかった命題を外し、確かめ方を書いた | 実装に依存（機械の検査） | 報告と画面の表し方についての条件である。 | 無し |
+
+### REQ-12
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-12 の 1 | 結果が「証明済み」になるのは、判定が証明済みのときだけである | 1 | 覆っている | 利用シーンを書いた | 証明済み |  | `result_proved_iff`、`classify_proved_iff` |
+| REQ-12 の 2 | 結果が「反例あり」になるのは、判定が反証のときだけである | 2 | 覆っている | 利用シーンを書いた | 証明済み |  | `result_refuted_iff` |
+| REQ-12 の 3 | 未証明の結果には必ず理由があり、理由があるのは未証明の結果だけである | 3 | 覆っている | 利用シーンを書いた | 証明済み |  | `reason_some_iff`、`Verdict.reason_of_evidence`、`rowReasons_nil_iff` |
+| REQ-12 の 4 | 技術的な失敗、対応範囲外、時間切れ、探索の打ち切りは、証明済みにも反例ありにもならない | 4 | 不足（小） | 検査の失敗が 5 で終わることを証明した | 証明済み |  | `failure_not_decisive`、`search_failure_unknown`、`failure_row_notProved`、＋`Verify.checkFailure_exit` |
+| REQ-12 の 5 | 命題の結果が「証明済み」「反例あり」になる条件は、決まっている | 5 | 覆っている | 説明を直した | 証明済み |  | `rowResult_proved_iff`、`rowResult_refuted_iff`、`rowResult_refuted_not_proved` |
+| REQ-12 の 6 | 未証明の理由「証拠なし」「証拠の食い違い」「対応範囲外」「入力が使えない」は、決まった場合にだけ挙がる | 6 | 不足（小） | 定理を加えた | 証明済み |  | `rowReasons_noEvidence_iff`、`rowReasons_conflicting_iff`、`rowOutcome_unsupported`、`rowOutcome_unusable`、`rowOutcome_prechecked`、＋`rowReasons_unsupported_iff`、＋`rowReasons_unusable_iff` |
+| REQ-12 の 7 | 同じ命題に検査を通った証明と確認済みの反例の両方があるとき、および、ある前提の集合の充足可能性の証人と、その集合に含まれる集合（同じ集合か真部分集合）の矛盾の証明の両方が有効と判定されたとき（検査と監査を通り、明示された前提だけを使う証明に添えられたものに限る）、どちらも優先せず、食い違った証拠を診断として示す | 7 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | `rowConflict_iff`、`conflict_reported`、`checkedProof_iff`、`checkedProof_ignores_sat`、`checkedProof_verdicts`、`checked_proof_counterexample_failure`、`hasConflict_unsound`、`rowReasons_conflicting_iff`、`assumptionConflict_reported`、`witness_contradiction_failure`、`satConflict_iff`、`proved_row_no_contradiction`、`satOf_accepted`、`carriesSat_within`、`carriesSat_current_goal`、`unstated_carries_nothing`、`unstated_evidence_no_anomaly`、`hasSatConflict_cons_inert`、`satConflict_unsound`、`hasSatConflict_unsound`、`hasAnomaly_unsound`、＋`Verify.run_no_invalid` |
+| REQ-12 の 8 | 「証明済み」「反例あり」とされた命題は、形式モデルの上でそのとおりである | 8 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `rowResult_proved_sound`、`rowResult_refuted_sound`、`rowResult_refuted_real` |
+
+### REQ-13
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-13 の 1 | カーネルの再確認か監査に通らなかった証明は、エラーと判定し、証明済みにしない | 1 | 文の問題 | 利用シーンを書いた | 証明済み |  | `mismatch_or_audit_failure_error`、`classify_proved_iff` |
+| REQ-13 の 2 | 検証が成立したなら、どの命題の証明も、依存する公理として記録されたものが、Lean の標準の 3 つ（propext、Classical.choice、Quot.sound）だけである | 2 | 未形式化。分けて一部を証明できる | 検証の成立から、公理が許したものだけであることを引く定理を加え、記録の完全さを分けた | 証明済み |  | ＋`Verify.established_axioms` |
+| REQ-13 の 3 | 証明が依存する公理の記録に、漏れが無い | 2 | ― | 分けてできた条件 | 実装に依存（機械の検査） | 公理を集めるのは、Lean の環境を読む検証器のプログラムである。 | 無し |
+
+### REQ-14
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-14 の 1 | 要件検証の報告は、何についての報告かを特定する | 1 | 覆っている | 利用シーンを書いた | 証明済み |  | `report_identifies` |
+| REQ-14 の 2 | 成立した報告では、使われた証拠はすべて、報告に書かれた仕様の本文とツールの版に対して作られている | 2 | 不足（小） | 検証の成立から、受理された証拠を引く定理を加えた | 証明済み |  | `established_report_bound`、＋`Verify.established_accepted` |
+| REQ-14 の 3 | 提示された証拠は、使われなかったものも含めて、どれも報告に現れる | 3 | 不足（小） | 証拠についての事実が報告に印刷されることを証明し、来歴についての文を外した | 証明済み |  | `attempt_reported`、`evidence_reported`、`unmatched_matches_none`、＋`Verify.evidence_printed` |
+| REQ-14 の 4 | 今回の証明目標を証明しなかった証拠も、報告から落とさず、その命題の行に、確かめた事実とともに示す | 4 | 不足（大） | 証拠についての事実が報告に印刷されることを証明し、来歴についての文を外した | 証明済み |  | `evidence_accounted`、＋`Verify.evidence_printed`、＋`Verify.row_evidence_printed`、＋`Verify.unused_nil` |
+| REQ-14 の 5 | どの命題にも当たらなかった証拠がある報告は、成立していない | 5 | 覆っている | 利用シーンを書いた | 証明済み |  | `unmatched_nil_iff`、`established_no_unmatched`、`unmatched_unusable` |
+
+### REQ-16
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-16 の 1 | 報告の成否は、検証の成否そのものである | 1 | 覆っている | 利用シーンを書いた | 証明済み |  | `mkReport_established`、`mkReport_failed_nil` |
+| REQ-16 の 2 | 成立した報告では、依存閉包は対応範囲内で、仕様の命題の行はすべて「証明済み」である | 2 | 覆っている | 利用シーンを書いた | 証明済み |  | `mkReport_pass` |
+| REQ-16 の 3 | 仕様の命題のそれぞれに、ちょうど 1 行があり、ほかの行は無い | 3 | 覆っている | 利用シーンを書いた | 証明済み |  | `mkReport_obligations` |
+| REQ-16 の 4 | 「証明済み」の行は証明であり、その行に並ぶ前提が、その命題が依る前提である | 4 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `mkReport_proved_sound` |
+| REQ-16 の 5 | 「反例あり」の行と、報告の反例は、形式モデルの上のものである | 5 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `mkReport_refuted_sound`、`mkReport_counterexamples` |
+| REQ-16 の 6 | 仕様が明示した前提は、すべて、宣言したテーブルと今回の検証での使用の区分とともに報告に挙がる | 6 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | `mkReport_assumptions`、`mkReport_assumptionRows`、＋`Verify.rowsOnce_same` |
+| REQ-16 の 7 | 報告は、外部の入力テーブルのどの列が REQUIRED であることに証明目標が依っているかを、外部で確かめる前提として挙げる | 7 | 未形式化。いま証明できる | REQUIRED の列と入力スキーマが報告に載ることを証明した | 証明済み |  | ＋`Schema.Table.mem_requiredNames`、＋`Verify.inputSchema_listed` |
+| REQ-16 の 8 | 形式命題の無い条件は、形式化されていない条件の一覧にだけ現れる | 8 | 覆っている | 利用シーンを書いた | 証明済み |  | `report_ignores_unformalized` |
+| REQ-16 の 9 | 検証の条件は、整合性・来歴・証明の 3 つの観点に分けて読める | 9 | 不足（小） | 説明を直した | 証明済み | 製品の報告は、条件を 1 つの一覧で示し、観点は表示しない。 | `mkReport_aspects`、`mkReport_established_aspects` |
+| REQ-16 の 10 | 技術的な異常は、対象の命題と食い違った証拠とともに報告に現れ、異常が無ければ現れない | 10 | 不足（小） | 条件の文を直した。定理を加えた | 証明済み |  | `conflict_reported`、`conflicts_nil_iff`、`assumptionConflict_reported`、`assumptionConflicts_nil_iff`、`decided_consistent`、＋`Verify.run_no_invalid` |
+| REQ-16 の 11 | 明示された前提を、今回受理された証明が使ったもの（外部確認が必要）と、今回の証明では未使用のものに分けて示し、使用状況が確定できないときは、そう示す | 11 | 覆っている | 変更なし | 証明済み |  | `assumptionUse_iff`、`mem_assumptionsWith_iff`、`unused_sound_usage` |
+| REQ-16 の 12 | 検証が成立したとき、明示された前提はどれも、「外部確認が必要」と「今回の証明では未使用」のちょうど一方に並ぶ | 12 | 覆っている | 利用シーンを書いた | 証明済み |  | `established_assumptions_partition` |
+| REQ-16 の 13 | 「使われた」と報告される前提は、受理された証明が証明した証明目標の仮定である | 13 | 覆っている | 利用シーンを書いた | 証明済み |  | `mem_rowUsed_iff`、`rowUsed_checked_goal`、`rowUsed_sub_stated`、`row_used_iff` |
+| REQ-16 の 14 | 証明済みの命題は、受理された証明が使う前提だけのもとで成り立ち、上流のテーブルについての定理を使った証明でも同じである | 14 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `rowUsed_sufficient`、`established_holds_under_confirmed`、`proved_goal_generated` |
+| REQ-16 の 15 | 命題の行は、受理された証明が使う前提のそれぞれが、対象テーブルの初期状態、更新前の状態、ほかの入力のどれについてのものかを示す | 15 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `row_used_iff`、`AssumptionDef.about_iff`、`row_covers_every_prestate`、`row_initial_state_only` |
+| REQ-16 の 16 | 対象テーブルが増分更新のノードであるとき、命題の行は、受理された証明が、テーブルがまだ無い状態からの実行と、テーブルが既にある実行のそれぞれについて、どこまでに及ぶかを示し、示す範囲は、証明が確立していることを超えない | 16 | 不足（小） | 初期状態と維持の報告が、どの更新前の状態も覆うことを証明した | 証明済み |  | `coverageOf_spec`、`coverage_only_proved`、`coverage_every_prestate`、`coverage_update_nothing`、`AssumptionDef.preState_scope_undetermined`、＋`coverage_success_every_prestate` |
+| REQ-16 の 17 | 対象テーブルが増分更新のノードであるとき、報告は、同じ文と種類を持つ命題の行を、初期状態について確立しているものと、テーブルが既にある実行について確立しているものに分けて、それぞれが依る前提とともに並べる | 17 | 覆っている（限界あり） | 利用シーンを書いた | 定義について証明済み（製品の経路は無い） | これは報告の定義の性質である。 | `statementCoverage_reported`、`mem_coveringRows_iff` |
+
+### REQ-17
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-17 の 1 | 終了コードが 0 になるのは、要件検証が成立したとき、成果物の検査で問題が無かったとき、答えを返す操作が完了したときだけである | 1 | 覆っている | 定理を加えた | 証明済み |  | `Cli.exit_verify`、`Cli.exit_zero_iff`、＋`Verify.fault_exit`、＋`Verify.outcome_zero` |
+| REQ-17 の 2 | 要件検証の終了コードが 1 になるのは、入力が使え、処理が対応範囲内にあり、証拠に矛盾が無く、それでも証明が足りないとき、かつそのときに限る | 2 | 覆っている | 終了コード 1 になるちょうどの条件を証明した | 証明済み |  | `Cli.exit_verify_one_iff`、`exit_notEstablished_iff`、`satConflict_iff`、＋`Verify.outcome_one` |
+| REQ-17 の 3 | 検証する命題が 1 つも無い仕様の検証は、終了コード 0 にならない | 3 | 覆っている | 定理を加えた | 証明済み |  | `empty_rejected`、`Cli.exit_verify`、`Cli.exit_verify_one_iff`、＋`Verify.no_proposition_not_established` |
+| REQ-17 の 4 | 入力が使え、処理が対応範囲内なら、命題が 1 つも無い仕様の検証は、証拠が無ければ終了コード 1、証拠が添えられていれば終了コード 3 で終わり、それぞれの理由が報告に明示される | 4 | 文の問題 | 文を、命題が述べる範囲に合わせた | 証明済み |  | `empty_spec_no_evidence`、`empty_spec_with_evidence`、`failed_nonempty_iff`、`failed_evidenceMatched_iff`、`Report.exitClass_reason` |
+| REQ-17 の 5 | 報告に至った要件検証の終了コードが 5 になるのは、ある命題に、検査を通った証明と確認済みの反例の両方が出されているか、ある前提の集合の充足可能性の証人と、その集合に含まれる集合（同じ集合か真部分集合）の矛盾の証明の両方が有効と判定されている（検査と監査を通り、明示された前提だけを使う証明に添えられたものに限る）とき、かつそのときに限る | 5 | 不足（小） | 定理を加えた。説明を直した | 証明済み | 製品は、前提が矛盾することの証明を証拠として受け取らない。 | `Cli.exit_verify_five_iff`、`exit_failure_iff`、`checked_proof_counterexample_failure`、`checkedProof_iff`、`checkedProof_ignores_sat`、`hasConflict_of_proved`、`hasConflict_unsound`、`witness_contradiction_failure`、`satConflict_iff`、`satConflict_unsound`、`hasSatConflict_unsound`、`hasAnomaly_unsound`、`hasAnomaly_precheck`、`carriesSat_current_goal`、＋`Verify.run_no_invalid` |
+| REQ-17 の 6 | 明示された前提の矛盾だけが示された検証は、処理エラー（5）ではなく、命題が未証明であること（1）として終わる | 6 | 不足（小） | 定理を加えた。説明を直した | 証明済み | 製品は、前提が矛盾することの証明を証拠として受け取らない。 | `assumption_contradiction_not_conflict`、`rowReasons_conflicting_iff`、＋`Verify.run_no_invalid` |
+| REQ-17 の 7 | 呼び出し方の誤り、使えない入力、対応範囲外、処理エラーは、それぞれ決まった、互いに違う 0 以外の終了コードになる | 7 | 覆っている | 利用シーンを書いた | 証明済み |  | `Cli.exit_classes`、`Cli.exit_two_iff`、`Cli.exit_five_iff`、`ExitClass.code_inj` |
+| REQ-17 の 8 | 報告を伴う結果の終了の大分類は、報告の条件のうち、決まった順で最初に成り立たないものから決まる | 8 | 不足（小） | 終了コードを決める順の全体を証明した | 証明済み |  | `Report.exitClass_success_iff`、`Report.exitClass_not_usage`、`Report.exitClass_failure_iff`、`Report.exitClass_reason`、＋`exitClass_order` |
+| REQ-17 の 9 | 失敗したビルドは、資源の上限への到達が特定できれば、どの OS でも処理エラー（5）で、特定できなければ、使えない入力（3）で終わる | 9 | 未形式化。分けて一部を証明できる | 上限が原因と特定できたときの区分を、どの OS でも 5 にした | 証明済み |  | ＋`Cli.buildOutcome_exit`、＋`Cli.buildOutcome_none_iff` |
+| REQ-17 の 10 | 証明の検査そのものが失敗したか、実行のデータをカーネルが確かめなかった検証は、処理エラー（5）で終わり、命題の結果を持つ報告を作らない | 無し | ― | カーネルが確かめなかったときに 5 で終わり、報告が無いことを証明した | 証明済み |  | ＋`Verify.checkFailure_exit`、＋`Verify.uncertified_exit`、＋`Verify.reportJson_no_result` |
+| REQ-17 の 11 | 起動したプログラムの異常終了と、資源の上限や信号による中断も、処理エラー（5）で終わり、証拠や命題の結果として現れない | 9 | 未形式化。分けて一部を証明できる | 命題で述べられる部分を条件 9・10・14 に分けた | 実装に依存（機械の検査） | プログラムの終わり方を見て結果を決めるのは、製品のシェルと OS である。 | 無し |
+| REQ-17 の 12 | 形式命題の無い条件が残っていることは、検証の成否を変えない | 10 | 覆っている | 利用シーンを書いた | 証明済み |  | `verify_ignores_unformalized` |
+| REQ-17 の 13 | 起こりうる終了コードは、意味とともに自己記述に載る | 11 | 不足（大） | この操作がまだ製品に無いことを書いた | 定義について証明済み（製品の経路は無い） | 自己記述を出す操作 describe は、まだ製品に無い。 | `Cli.describe_exit_codes` |
+| REQ-17 の 14 | JSON の報告は、どの終わり方でも、終了コードとその理由を持ち、報告に至らなかった検証では、命題の結果を 1 つも持たない | 12 | ― | 分けてできた条件 | 証明済み |  | ＋`Verify.reportJson_exit`、＋`Verify.reportJson_no_result` |
+| REQ-17 の 15 | 文の報告と JSON の報告は、同じ実行について、同じ内容を述べる | 12 | ― | 分けてできた条件 | 証明済み | 項目の 1 つ 1 つについて、文と JSON が同じことを述べることは、命題の識別子と結果についてだけ命題にしている。 | ＋`Verify.reports_same_items`、＋`Verify.result_forms_agree` |
+
+### REQ-18
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-18 の 1 | 検査が問題を報告しないのは、受け入れられる成果物だけである | 1 | 不足（小） | 検査が問題を挙げないことの意味を、ちょうどの条件で証明した | 証明済み | 証明の検査は、証拠の一覧の全体を調べる。 | `Assist.diagnose_nil_iff`、＋`Verify.proofOutcome_zero`、＋`Verify.draftProblems_nil_iff` |
+| REQ-18 の 2 | 検査の終了コードが 0 になるのは、受け入れられる成果物のとき、かつそのときに限る | 2 | 不足（小） | 検査が問題を挙げないことの意味を、ちょうどの条件で証明した | 証明済み |  | ＋`Verify.proofOutcome_zero`、＋`Verify.draftOutcome_zero`、`Assist.exit_check` |
+| REQ-18 の 3 | 検査で受け入れられた証明は、検証が数える証拠である | 3 | 覆っている | 利用シーンを書いた | 証明済み |  | `Assist.accepted_proof_counts`、`Assist.accepted_proof_row` |
+| REQ-18 の 4 | 証明を書くための材料を、作業パッケージとして受け取れる | 4 | 不足（小） | 修正用のパッケージを製品がまだ作らないことを書いた | 定義について証明済み（製品の経路は無い） | 成果物を修正するための作業パッケージを出す操作は、まだ製品に無い（指定すると、対応範囲外として終わる）。 | `Assist.prove_package`、`Assist.repair_package` |
+
+### REQ-19
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-19 の 1 | 出力先を指定しない限り、ビルド領域の外の利用者のファイルへの書き込みは許可されない | 1 | 覆っている（限界あり） | ビルド領域の外の、利用者のファイルについての文に絞った | 証明済み |  | `Effects.no_write_without_out`、`Effects.save_only_verify` |
+| REQ-19 の 2 | ビルド領域の外の利用者のファイルへの書き込みが許可されるのは、呼び出しが指定した出力先か保存先の中の、単純な名前のファイルだけである | 2 | 不足（小） | ビルド領域の外の、利用者のファイルについての文に絞った | 証明済み |  | `Effects.write_confined`、＋`Effects.safePath_stays` |
+| REQ-19 の 3 | 読み取る場所として名指したディレクトリそのものには、ビルド領域の外の利用者のファイルを書き込まない | 3 | 不足（小） | ビルド領域の外の、利用者のファイルについての文に絞った | 証明済み |  | `Effects.inputs_not_written` |
+| REQ-19 の 4 | 実行が入力として読むファイルは、生成したまま変更されていないものを除き、どのオプションを付けても、作り替えない | 無し | ― | 新しい条件。入力ファイルの保護を形式化した | 証明済み |  | ＋`Effects.outputs_keep_inputs`、＋`Effects.writeEffect_input` |
+| REQ-19 の 5 | カタログを作る操作は、読むファイルも、以前のカタログの記録に無い既存のファイルも、削除せず、作り替えない | 無し | ― | 新しい条件。入力ファイルの保護を形式化した | 証明済み | 調べたあとに OS がファイルの削除や移動を拒んだ場合や、書き直しの途中で強制終了した場合は、以前のカタログの一部が失われることがある。 | ＋`Effects.catalog_keeps_inputs` |
+| REQ-19 の 6 | 生成したまま変更されていないファイルとビルド領域のロックのファイルを除き、既存のファイルは、明示のオプションなしに置き換えない | 4 | 覆っている（限界あり） | ビルド領域の外の、利用者のファイルについての文に絞った | 証明済み |  | `Effects.no_overwrite_unless_explicit` |
+| REQ-19 の 7 | 明示のオプションなしに置き換えるのは、生成したまま誰も変更していないファイルだけである | 5 | 覆っている（限界あり） | 説明を直した | 証明済み | 人が、変更した内容のハッシュ値を自分で 1 行目に書いた場合は、変更されていないファイルと区別できない。 | `Effects.writeEffect_keeps_changes`、`Effects.unchanged_generated`、`Effects.generated_unchanged`、`Effects.generated_unchanged_of_hash` |
+| REQ-19 の 8 | ビルド領域への作用は、プロジェクトをビルドする操作が、指定されたプロジェクトの中で行うものに限る | 6 | 覆っている | 利用シーンを書いた | 証明済み | 以前の実行がコンパイルしたモジュールを使い直さないこと、写しが一時点の内容であることは、製品の実装（シェルのコード）の振る舞いで、定理の内容ではない（信頼境界の記述と、製品の実装の検査に委ねる）。 | `Effects.area_confined`、`Effects.area_only_when_building` |
+| REQ-19 の 9 | 既にあるもののうち削除が許可されるのは、ビルド領域のビルド用ディレクトリと、明示のオプションでカタログを書き直すときの、以前のカタログのファイルだけである | 7 | 不足（大） | 決まっている例外を、文に加えた | 証明済み | 以前のカタログのファイルに人が手を入れていても、書き直せば失われる。 | ＋`Effects.removal_only`、`Effects.removal_confined`、＋`Effects.recordedFiles_generated` |
+| REQ-19 の 10 | describe・check・read は、どのオプションを付けても、ビルド領域の外の利用者のファイルを作らず、置き換えない | 8 | 不足（小） | ビルド領域の外の、利用者のファイルについての文に絞った | 証明済み |  | `Effects.answer_operations_write_nothing` |
+| REQ-19 の 11 | 出力先や出力ファイルの場所が入力かどうかは、リンク、短い名前、大文字小文字の違いをたどった、実際の場所で見分ける | 無し | ― | 新しい条件。実際のファイルシステムで確かめる部分 | 実装に依存（機械の検査） | パスが実際にどの場所を指すかは、OS のファイルシステムが決める。 | 無し |
+| REQ-19 の 12 | 製品の実装は、許可された作用だけを行う | 9 | 未形式化。実装の検査 | 説明を直した。確かめ方を書いた | 実装に依存（機械の検査） | 形式仕様は、許可する作用を決めている。 | 無し |
+
+### REQ-20
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-20 の 1 | 外部との通信は、どの呼び出しでも許可されない | 1 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Effects.no_network` |
+| REQ-20 の 2 | 許可された作用だけから成る実行には、外部との通信が含まれない | 2 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み | 実装の義務 OBL-EFFECT-002 は未証明で、製品の実装については何も確立していない。 | `Effects.permitted_safe`、`Obligations.effects_bounded_safe` |
+| REQ-20 の 3 | 製品の実装そのものは、実際に外部と通信しない | 3 | 未形式化。実装の検査 | 固定したパッケージを取り寄せないようにし、検査の範囲を書いた | 実装に依存（機械の検査） | 実行ファイルの動作についての条件で、形式仕様の規則（通信を許可しない）とプログラムとの対応は証明していない。 | 無し |
+
+### REQ-21
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-21 の 1 | 変換の結果の内容が同じなら、証明目標は、フレームワークに依らず同じである | 1 | 不足（小） | 変換の結果が同じなら、証明目標と終わり方が同じであることを、製品が動かす定義について証明した | 証明済み | 同じ意味のパイプラインを Dataform と dbt で書けば同じ内容に変換される、とは述べていない。 | ＋`Verify.goals_same_content`、`Adapter.normalize_neutral` |
+| REQ-21 の 2 | 変換の結果の内容が同じなら、検証の終了コードと、命題ごとの結果と理由は、フレームワークに依らない | 2 | 不足（大） | 変換の結果が同じなら、証明目標と終わり方が同じであることを、製品が動かす定義について証明した | 証明済み | 同じ意味のパイプラインを Dataform と dbt で書けば同じ内容に変換される、とは述べていない。 | ＋`Verify.outcome_same_content` |
+| REQ-21 の 3 | 要件検証の呼び出しは、フレームワーク・SQL 方言・実行エンジンの 3 つを、すべて明示している | 3 | 覆っている | 利用シーンを書いた | 証明済み |  | `Cli.verify_names_combination` |
+| REQ-21 の 4 | 対応している組合せは、既知のフレームワークと、形式意味論のある SQL 方言・実行エンジンの組だけである | 4 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Cli.supported_combination` |
+| REQ-21 の 5 | 対応していない組合せと、コンパイル済みの成果物・実行設定と食い違った組合せは、推測で処理しない | 5 | 不足（小） | 方言とエンジンの組の検査を、変換の手順について証明した | 証明済み |  | ＋`Translate.step_combination_checked`、`Cli.combination_checked`、`Cli.framework_mismatch_rejected`、`Cli.combination_exit`、`Adapter.declared_framework_checked` |
+| REQ-21 の 6 | 操作 read が答えを届けるのは、明示された枠組み・方言・エンジンが、成果物から見分けた枠組みと、成果物に書かれた実行先に一致するときだけである | 6 | 文の問題 | 説明を直した | 証明済み |  | `Adapter.judge_delivered` |
+| REQ-21 の 7 | 実行設定が対応していない SQL 方言または実行エンジンを示す実装の検証は、成立しない | 7 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `unsupported_environment_rejected` |
+| REQ-21 の 8 | SQL 方言と実行エンジンごとの意味論は、共通の検証の仕組みから分かれている | 8 | 未形式化。人の判断か大きな拡張 | 説明を直した。確かめ方を書いた | いまは満たしていない設計の方針 | いまの形式仕様には、GoogleSQL と BigQuery の意味論が 1 つあるだけで、方言を引数に取る形になっていない。 | 無し |
+
+### REQ-22
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-22 の 1 | 形式仕様の実行できる定義は、Lean の定義そのものを実行する。別に書いた実装を使うのは、Lean のプログラムを動かす前か、動かさない操作で必要になる、ここに挙げたものだけである | 1 | 未形式化。実装の検査 | 別に書いた実装のすべてと、その理由を挙げた | 実装に依存（コードのレビュー） | 製品のプログラムの作り方についての条件であり、形式仕様の中からは述べられない。 | 無し |
+| REQ-22 の 2 | 形式仕様の定義を速くするための実装は、定義と等しいことが証明されている | 2 | 不足（小） | 置き換えた 3 つの実装を挙げ、証明の無いカタログ側の 1 つを書いた | 証明済み | カタログを作るプログラム（formal/Generator）は、形式仕様の定義の外にある。 | `Reach.reach_eq_impl`、＋`Translate.renderJson_eq_fast`、＋`Verify.Saved.feeds_eq_fast` |
+| REQ-22 の 3 | 参照定義と一致する実装は、参照定義について証明した性質を受け継ぐ | 3 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Obligations.parse_refines`、`Obligations.exit_code_refines`、`Obligations.limits_refines`、`Obligations.effects_bounded_safe` |
+| REQ-22 の 4 | Lean のまま実行するときに残る信頼境界を明示する | 4 | 未形式化。人の判断 | 説明を直した。確かめ方を書いた | 人の判断 | 信頼しているものの挙げ方に漏れが無いことは、形式仕様の外にあるものについての判断なので、人が確かめる。 | 無し |
+
+### REQ-23
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-23 の 1 | 事後条件の性質は、失敗について何も述べない | 1 | 覆っている（限界あり） | 定理を加えた。説明を直した | 証明済み |  | ＋`partialCorrect_only_success`、`partialCorrect_of_noSuccess` |
+| REQ-23 の 2 | 事後条件の義務と正常終了の義務は、別の証明目標になる | 2 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | `genGoal_inj`、`proved_goal_generated`、`substitution_error`、＋`Verify.expected_kind` |
+
+### REQ-24
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-24 の 1 | 命題が 1 つも無い仕様の要件検証は、成立しない | 1 | 覆っている | 利用シーンを書いた | 証明済み |  | `empty_rejected`、`failed_nonempty_iff`、`empty_spec_no_evidence`、`empty_spec_with_evidence` |
+| REQ-24 の 2 | 検証の証明の条件が成り立つのは、仕様のすべての命題が証明済みと報告されるとき、かつそのときに限る | 2 | 覆っている | 利用シーンを書いた | 証明済み |  | `obligations_all_proved` |
+| REQ-24 の 3 | 検証が成立したなら、入力の仕様の本文から読み取った命題は、すべて証明済みである | 3 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | `verify_covers_read_spec`、`omitted_proposition_rejected`、`changed_assumptions_rejected`、＋`Verify.established_every_proposition`、＋`Spec.System.identity_keys` |
+| REQ-24 の 4 | 同じ識別子と種類の命題が 2 つある仕様の検証は、成立しない | 4 | 覆っている | 利用シーンを書いた | 証明済み |  | `duplicate_keys_rejected` |
+
+### REQ-25
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-25 の 1 | 明示された前提の充足可能性が確認されていなければ、証明済みにも条件つきにも判定しない | 1 | 覆っている | 変更なし | 証明済み |  | `stated_unwitnessed_not_accepted`、`classify_proved_iff`、`classify_conditional_iff` |
+| REQ-25 の 2 | 明示された前提の矛盾、または明示された前提だけを使った証明が使った前提の矛盾が示されたら、前提の矛盾と判定する | 2 | 不足（小） | 定理を加えた。説明を直した | 証明済み | 製品の証拠には、前提が矛盾することの証明を書く項目が無い。 | `contradiction_invalid`、`classify_invalidAssumptions_iff`、`unstated_contradiction_conditional`、`unstated_evidence_no_effect`、`unstated_evidence_no_anomaly`、＋`Verify.run_no_invalid` |
+| REQ-25 の 3 | 前提の矛盾が示された証拠がある命題を含む依頼は、検証が成立しない | 3 | 不足（小） | 定理を加えた。説明を直した | 証明済み | 製品の証拠には、前提が矛盾することの証明を書く項目が無い。 | `conflicting_evidence_rejected`、`assumption_contradiction_not_conflict`、`witness_contradiction_failure`、`statedSat_contradictory_invalid`、＋`Verify.run_no_invalid` |
+| REQ-25 の 4 | 検証が成立したなら、どの命題でも、明示された前提を同時に満たす入力が存在する | 4 | 不足（小） | 成立した検証の前提に、満たす入力があることを、ビューを含めて証明した | 証明済み |  | ＋`Verify.established_satisfiable`、`proved_semantics` |
+
+### REQ-26
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-26 の 1 | 検証が成立したなら、依存閉包は、最終テーブルから到達できる上流とちょうど一致する（不足も余分も無い） | 1 | 不足（大） | 定理を加えた。説明を直した | 証明済み |  | ＋`Translate.step_closure_exact`、`verify_version_sound`、`Dependency.checkClosure_reachable` |
+| REQ-26 の 2 | コンパイル成果物に情報が欠けていることを理由に、内部の依存を外部の入力に置き換えない | 2 | 不足（大） | 読むテーブルと、宣言された依存とが、両方向で一致することを証明した | 証明済み |  | ＋`Translate.step_reads_declared`、＋`Adapter.judge_delivered`、`Adapter.dangling_dependency_rejected`、`verify_reads_declared` |
+
+### REQ-28
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-28 の 1 | 上限を持つどの操作にも、有限で正の、時間の上限とメモリの上限が決まる | 1 | 不足（小） | 上限や例外の無い操作を断り、述べる範囲に合わせた | 一部を証明済み | カタログを組み立てる操作 docs-site は、Lean のプログラムを起動せず、上限のオプションを持たず、どの上限も適用しない。 | `Cli.limits_positive` |
+| REQ-28 の 2 | 上限を指定しなければ既定の上限が適用され、コマンドラインのオプションで指定すれば、その値が適用される | 2 | 不足（小） | 既定の値を、オプションごとに証明した | 証明済み |  | `Cli.limits_default`、`Cli.limits_given`、`Cli.parse_ok_iff` |
+| REQ-28 の 3 | プログラムを起動する操作は、どれも時間とメモリの上限のオプションを受け付ける | 3 | 覆っている | 利用シーンを書いた | 証明済み |  | `Effects.limits_cover_programs` |
+| REQ-28 の 4 | 中断の結果は、成功にも、要件の不成立にもならず、時間切れを申告した証拠は、証明済みにも反例にもならない | 4 | 覆っている | 利用シーンを書いた | 証明済み |  | `Cli.exit_classes`、`ExitClass.code_inj`、`failure_not_decisive` |
+| REQ-28 の 5 | 途中で止まった実行が行ったことは、すべて許可の範囲内である | 5 | 覆っている（限界あり） | 説明を直した | 証明済み |  | `Effects.permitted_prefix` |
+| REQ-28 の 6 | 時間の上限はどの OS でも、メモリの上限は Windows と Linux でだけ、Lean の内部の制限に依らず、外部プロセスや OS の仕組みで課される | 6 | 未形式化。実装の検査 | 上限の仕組みの違いを、OS ごとに書いた | 実装に依存（機械の検査） | 上限を課すのは、製品のシェルと OS の仕組みである。 | 無し |
+| REQ-28 の 7 | 中断された検証は、どの上限で中断されたかとともに報告される | 7 | 未形式化。いま証明できる | 定理を加えた。説明を直した | 証明済み | 人が読む文の言い回しについての命題は無い。 | ＋`Verify.interrupted_names_limit`、＋`Verify.reportJson_exit` |
+| REQ-28 の 8 | 中断によって、書きかけの出力や既存の成果物が、壊れた状態で残らない | 8 | 未形式化。実装の検査 | 説明を直した。確かめ方を書いた | 実装に依存（機械の検査） | ファイルをどの順に書き、どこで止まりうるかは、シェルと OS の動作である。 | 無し |
+
+### REQ-30
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-30 の 1 | 起動が許されるのは、その操作に決められたプログラムだけである | 1 | 覆っている | 説明を直した | 証明済み |  | `Effects.spawn_bound` |
+| REQ-30 の 2 | ビルド領域の外の利用者のファイルへの書き込みが許されるのは、呼び出しが指定した出力ディレクトリか保存先のディレクトリの中の、単純な名前のファイルだけである | 2 | 不足（小） | 上限や例外の無い操作を断り、述べる範囲に合わせた | 証明済み |  | `Effects.write_confined`、`Effects.safeName_no_separator`、＋`Effects.hand_over_confined` |
+| REQ-30 の 3 | 読み取りが許されるのは、呼び出しが指定した場所と、指定されたプロジェクトのパッケージとして一緒に写す・調べるディレクトリだけである | 3 | 不足（大） | 決まっている例外を、文に加えた | 証明済み | パッケージの場所は、製品が、プロジェクトのマニフェスト（lake-manifest.json）から取る。 | ＋`Effects.reading_confined`、`Effects.read_confined` |
+| REQ-30 の 4 | カタログのページは、外部から来た文字列を、マークアップやスクリプトとして解釈される位置に置かない | 4 | 未形式化。実装の検査 | 説明を直した。確かめ方を書いた | 実装に依存（機械の検査） | ページを組み立てるプログラムと、ブラウザーの動作についての条件である。 | 無し |
+| REQ-30 の 5 | 利用者の Lean コードを処理する操作があること、その副作用を制限しないこと、隔離された環境の用意が利用者の責任であることを、コマンドラインの自己記述と利用案内に明示する | 5 | 未形式化。人の判断 | 説明を直した。確かめ方を書いた | 人の判断 | 注記が取り違えなく伝わるかどうかは、文を読む人が判断することである。 | 無し |
+
+### REQ-31
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-31 の 1 | クエリを変換できるのは、順序に依存する句が無く、すべての関数呼び出しに使用可能な定義がある場合、ちょうどその場合である | 1 | 覆っている | 利用シーンを書いた | 証明済み |  | `Sql.lowerQ_isSome_iff` |
+| REQ-31 の 2 | 依存閉包が対応範囲に無い依頼は、どんな証拠があっても、検証が成立しない | 2 | 不足（小） | 対応範囲の判定を、依存閉包の全体について証明した | 証明済み |  | ＋`Translate.step_closure_supported`、＋`Translate.step_calls_defined`、`unsupported_closure_rejected`、`order_dependent_rejected`、`unsupported_call_rejected` |
+| REQ-31 の 3 | 更新方式に意味が定められていない増分更新のノードが依存閉包に 1 つでもあれば、どんな証拠があっても、検証は成立しない | 3 | 覆っている（限界あり） | 定理を加えた。説明を直した | 証明済み |  | ＋`Translate.step_no_incremental`、`unsupported_update_rejected`、`closureStatus_unsupportedUpdate`、`Adapter.mapped_other_rejected` |
+| REQ-31 の 4 | 実行設定または依存閉包が対応範囲に無いとき、証拠への判定は「対応範囲外」である | 4 | 覆っている | 利用シーンを書いた | 証明済み |  | `requirementVerdict_unsupported` |
+| REQ-31 の 5 | ノードを対応済みと報告するのは、その定義を解決でき、更新方式に意味が定められており、どのクエリも変換できる場合、ちょうどその場合である。対応範囲に無い閉包では、原因のノードが理由つきで報告される | 5 | 不足（大） | 範囲外の理由が、漏れなく挙がることを証明した | 証明済み | SQL の原因で変換が断るとき、挙げるのは最初に断ったノードだけである。 | ＋`Adapter.closureUnsupported_complete`、`nodeSupport_supported_iff`、`closure_supported_nodes`、`closure_unsupported_located`、`mem_unsupportedCalls`、`nodeSupport_unsupportedUpdate_iff` |
+| REQ-31 の 6 | 要件が宣言する列の数と型が、対象テーブルのスキーマと違えば、検証は成立しない | 6 | 覆っている | 利用シーンを書いた | 証明済み |  | `column_type_mismatch_rejected`、`verify_columns_typed` |
+| REQ-31 の 7 | 依存閉包に、table・view・incremental 以外の種類のノードが 1 つでもあれば、検証は成立しない | 7 | 不足（小） | 表・ビュー・増分更新のどれでもない種類と、グラフに無い名前のすべてに広げた | 証明済み |  | `unsupported_kind_rejected`、`other_kind_unsupported` |
+| REQ-31 の 8 | 書き込みが不可分でない設定、または、実行中のツールのものと違う意味論のダイジェストを持つ実装の識別では、検証は成立しない | 8 | 不足（小） | 説明を直した | 証明済み | 書き込みが不可分であるかどうかは、成果物に書かれておらず、Flowtract は確かめない。 | `unsupported_config_rejected` |
+| REQ-31 の 9 | 成果物が、依存閉包のノードについて、形式的な意味を定めていない機能を宣言していれば、検証は成立せず、そのノードと機能が報告される | 9 | 不足（大） | 対応範囲の判定を、依存閉包の全体について証明した | 証明済み |  | ＋`Translate.step_closure_supported`、＋`Adapter.closureUnsupported_complete`、`declared_unsupported_kind`、`Adapter.declared_unsupported_rejected`、`declared_unsupported_located` |
+| REQ-31 の 10 | 読み取りの規則は、対応している種別のノードと、その中の、規則が読むオブジェクトのすべてのキーを分類し、知らないキーと、使われている「意味を定めていない機能」のキーを、読み飛ばさずに、そのノードが対応範囲の外にある理由として挙げる | 10 | 不足（小） | 入れ子の設定の、知らないキーと使われている機能のすべてに広げた | 証明済み |  | `Adapter.classify_unknown`、`Adapter.classify_feature`、`Adapter.classify_nil`、`Adapter.classifyAt_unknown`、`Adapter.Dataform.table_unknown_or_feature_unsupported`、`Adapter.Dataform.table_nested_unsupported`、`Adapter.Dbt.model_unknown_or_feature_unsupported`、`Adapter.Dbt.model_nested_unsupported`、`Adapter.supportedKind_iff_unsupported_nil`、`Adapter.unsupported_node_rejected`、＋`Adapter.Dataform.table_nested_key_unsupported`、＋`Adapter.Dbt.model_nested_key_unsupported` |
+| REQ-31 の 11 | 組み込み以外のパッケージのマクロがあることだけを理由に、dbt の成果物を拒否しない | 11 | 不足（小） | 条件の文を直した。定理を加えた。条件を直接述べない定理を外した | 証明済み | 宣言された方式やマテリアライゼーションが対応していないときの拒否は、ほかの条件が扱う。 | ＋`Adapter.Dbt.added_macro_only_warns`、＋`Adapter.Dbt.added_macro_same_judgement` |
+| REQ-31 の 12 | 組み込みのマクロに取って代わりうる名前のマクロは、警告として必ず挙げる | 11 | 不足（小） | 条件の文を直した。確かめ方を書いた | 証明済み | マクロの本文は読まない。 | `Adapter.Dbt.macro_replacement_warned` |
+| REQ-31 の 13 | 前提を書いても、対応していない SQL の機能は検証できるようにならない | 12 | 覆っている | 変更なし | 証明済み |  | `unsupported_kind_rejected`、`unsupported_closure_rejected` |
+| REQ-31 の 14 | 型が合わないために対応範囲に無い閉包でも、原因のノードが報告される | 13 | 不足（小） | 説明を直した | 証明済み | 原因のノードより後のノードについては何も述べない。 | `closure_illTyped_located`、`Pipeline.typeDag_none_iff_culprit`、`Pipeline.typeCulprit_spec`、`Pipeline.typeNode_ok_iff`、`Pipeline.incrementalFault_spec` |
+| REQ-31 の 15 | 依存閉包の外の処理が閉包のテーブルに書き込みうることだけを理由に、対象を対応範囲外にしない。閉包の外からの干渉が無いことは、外部で確認する前提として報告に挙げる | 14 | 未形式化。いま証明できる | 閉包の外のノードが、結果を変えないことを証明した | 証明済み |  | ＋`Adapter.outside_never_rejects`、＋`Adapter.closureUnsupported_congr`、＋`Translate.step_noInterference_listed` |
+
+### REQ-32
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-32 の 1 | 結果が厳密に決まる範囲のパイプラインは、適合する入力に対して必ず正常終了し、行の順序を除いて結果が 1 つに決まる | 1 | 不足（小） | テーブルとビューが混ざった閉包で、結果が 1 つに決まることを証明した | 証明済み | exactDag_run と exactDag_det は、ビューも、結果を保持するテーブルとして扱う形のモデルについてのものである。 | `Pipeline.exactDag_run`、`Pipeline.exactDag_det`、`Sql.exact_deterministic`、`Sql.FnSem.deterministic_unique`、＋`Pipeline.exactClosure_run_det` |
+| REQ-32 の 2 | AND・OR の片方の項が失敗するとき、もう片方の値によって起こりうる結果のすべてを、許される結果とする | 2 | 未形式化。分けて一部を証明できる | AND と OR の条件に絞り、一般の文を条件 20 に分けた | 証明済み |  | ＋`Sql.Examples.conn_absorbs_error`、＋`Sql.Examples.conn_null_error`、＋`Sql.Examples.conn_nondeciding_error` |
+| REQ-32 の 3 | 増分更新のノードの意味は、コードが許す実行のすべてである: 初回の作成は作成のクエリの結果、増分実行は増分クエリの結果を宣言された更新方式で更新前の状態に適用したもの、全件更新が許されていれば全件更新のクエリ（別に持たなければ作成のクエリ）の結果でもよく、ある実行が全件更新かどうかは入力に含めない | 3 | 覆っている（限界あり） | 説明を直した | 定義について証明済み（製品の経路は無い） | 製品は、いまは増分更新のノードを含む依存閉包を扱わない。 | `Pipeline.nodeSem_creation`、`Pipeline.nodeSem_existing`、`Pipeline.nodeSem_incremental`、`Pipeline.nodeSem_allowed_iff`、`Pipeline.fullRefresh_is_creation`、`Pipeline.runDag_frame`、`Pipeline.runDag_node_prestate`、`Pipeline.dagSem_target_prestate`、`verify_target_prestate`、`Pipeline.nodeSem_absent` |
+| REQ-32 の 4 | 更新方式「追加」の適用は、増分クエリが成功したなら必ず成功し、最終状態は、更新前の行と増分クエリの結果の行を合わせたものである | 4 | 覆っている | 利用シーンを書いた | 証明済み |  | `Pipeline.updated_append_iff`、`Pipeline.append_keeps_prestate_rows` |
+| REQ-32 の 5 | 更新方式「キーによる更新と追加」は、既にある 1 行に増分クエリの結果の 2 行以上が一致すれば失敗し、そうでなければ成功して、一致した行を結果の行で置き換え、一致しない結果の行を追加し、一致しない既にある行を残す | 5 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Pipeline.updated_merge_conflict`、`Pipeline.updated_merge_ok`、`Pipeline.matchesKey_null`、`Pipeline.merge_inserts_unmatched`、`Pipeline.merge_keeps_unmatched`、`Pipeline.merge_replaces_matched`、`Pipeline.merge_row_count`、`Pipeline.merge_removes_replaced`、`Pipeline.merge_preserves_key_uniqueness` |
+| REQ-32 の 6 | 増分クエリが自分のテーブルを読むことは、更新前の状態への参照であって依存ではなく、増分更新のノードの増分クエリの中だけで認める | 6 | 覆っている | 利用シーンを書いた | 証明済み |  | `Dependency.self_reference_only_incremental`、`Dependency.self_reference_nonincremental_rejected`、`Dependency.creation_self_reference_rejected`、`Dependency.dependency_cycle_rejected` |
+| REQ-32 の 7 | 成果物が宣言する更新（方式の名前とキー）から形式モデルの更新への対応づけは、形式仕様の定義であり、知らない方式や正確に決められないキーを、近い方式に読み替えない | 7 | 不足（小） | 定理を加えた。説明を直した | 証明済み | 対応づけた更新のキーは、書かれたままの列名（大文字・小文字も書かれたまま）であり、形式モデルのキー（列の位置）との対応（DeclaredUpdate.Agrees）と、書かれた名前の列への解決は、列の並びが決まってから確かめるもので、まだ行っていない（製品は、増分更新のノードを変換しない。 | `Adapter.dataformUpdate_merge`、`Adapter.dataformUpdate_append`、`Adapter.dataformUpdate_unknown`、`Adapter.dbtUpdate_merge`、`Adapter.dbtUpdate_append`、`Adapter.dbtUpdate_unknown`、`Adapter.dbtUpdate_text_key`、`Adapter.mapped_other_rejected`、＋`Translate.step_no_incremental` |
+| REQ-32 の 8 | 生成される証明目標が入力に課す条件は、明示された前提だけであり、更新前の状態についても同じである | 8 | 不足（小） | 定理を加えた。説明を直した | 証明済み | 製品は増分更新のノードを含む閉包を断るので、製品の証明目標に、更新前の状態についてのものは無い。 | `goal_covers_every_prestate`、`success_goal_covers_every_prestate`、＋`Verify.goal_post_iff`、＋`Verify.goal_success_iff` |
+| REQ-32 の 9 | 実行のたびに成り立つ性質は、初期状態についての証明と、保存についての証明の両方があって初めて言える | 9 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Pipeline.invariant_after_runs`、`goals_invariant_after_runs`、`Pipeline.preservation_alone_insufficient`、`Pipeline.initial_alone_insufficient` |
+| REQ-32 の 10 | 全件更新のクエリの意味が作成のクエリの意味と同じなら、そのノードの意味は、全件更新のクエリを別に持たないノードの意味と同じであり、全件更新のための証明を別に書く必要が無い | 10 | 覆っている（限界あり） | 利用シーンを書いた | 定義について証明済み（製品の経路は無い） | 形式モデルの上の性質である。 | `Pipeline.nodeSem_refresh_same` |
+| REQ-32 の 11 | 増分更新のノードの既にあるテーブルに期待するスキーマは、作成のクエリの出力から導出し、利用者に別に宣言させない。実際のテーブルがそれに合うことは外部で確認する事項として、どのテーブルがどのスキーマを持つべきかを報告に示し、導出できないときは「提供できない」とする | 11 | 不足（小） | 定理を加えた。説明を直した | 証明済み | 証明目標に形の仮定を入れるかどうかは、決まっていない。 | `Pipeline.expectedTables_derived`、`Pipeline.expectedTables_available_iff`、＋`Pipeline.expectedTables_complete` |
+| REQ-32 の 12 | 既にあるテーブルについてのスキーマの前提は、テーブルの形だけを述べ、証明すべき出力の性質を持ち込まない | 12 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Pipeline.preConforms_shape_only` |
+| REQ-32 の 13 | 正確に扱える範囲のクエリからなる、型の付いた 1 つのノードの 1 回の実行では、その実行の入力がカタログに適合し、既にあるテーブルが期待するスキーマに合っていれば、その実行（初回の作成、全件更新、増分実行のどれでも）の後のテーブルも、同じスキーマに合っている | 13 | 覆っている（限界あり） | 利用シーンを書いた | 定義について証明済み（製品の経路は無い） | 期待するテーブルの一覧（expectedTables_derived）とこの命題をつなぐ命題も無い。 | `Pipeline.exactNode_keeps_schema` |
+| REQ-32 の 14 | 増分クエリと全件更新のクエリの出力の列の型が、期待する列の型と、数と順序まで一致しなければ、対応範囲外とする | 14 | 未形式化。モデルの拡張が要る | 型と順序の条件にし、列の名前を条件 19 に分けた | 定義について証明済み（製品の経路は無い） | 製品は、増分更新のノードを含む閉包を、列を比べる前に断る（step_no_incremental）。 | ＋`Pipeline.typeNode_same_columns` |
+| REQ-32 の 15 | CREATE OR REPLACE TABLE … AS SELECT の文の意味は、全件置換のノードの意味と同じである。増分更新のノードでは、テーブルがまだ無く、全件更新のクエリを別に持たないとき、作成のクエリによる文の意味は、ノードの意味と同じである。全件更新が許されていて、全件更新のクエリの意味が自分のテーブルに依らないとき、全件更新のクエリによる文が許す結果は、ノードの意味が許す結果である | 15 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み | ビューも、モデルでは、この文で置き換えられるテーブルとして扱う（CREATE OR REPLACE VIEW の意味は定義していない）。 | `Sql.Dml.createOrReplace_iff_table`、`Sql.Dml.createOrReplace_iff_creation`、`Sql.Dml.createOrReplace_refresh_permitted` |
+| REQ-32 の 16 | 列を並べた INSERT … SELECT の文と、挿入だけの MERGE の文の意味は、更新方式「追加」の増分実行の意味と同じである | 16 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Sql.Dml.insertColumns_iff_append`、`Sql.Dml.insertOnlyMerge_iff_append` |
+| REQ-32 の 17 | キーの列の等しさを条件とし、一致した行のすべての列を更新して一致しない行を挿入する MERGE の文の意味は、更新方式「キーによる更新と追加」の増分実行の意味と同じである | 17 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Sql.Dml.keyMerge_iff_mergeByKey` |
+| REQ-32 の 18 | 対応している更新方式のノードについて、作成と全件更新のクエリの意味が自分のテーブルに依らず、既存のテーブルの行と増分クエリの結果の行が同じ列数を持つとき、ノードの意味が許す結果は、テーブルの有無と全件更新の宣言から決まる標準の文のどれかの意味が許す結果と一致する | 18 | 覆っている | 利用シーンを書いた | 証明済み |  | `Sql.Dml.nodeSem_iff_statements` |
+| REQ-32 の 19 | 増分クエリと全件更新のクエリの出力の列の名前が、期待する列の名前と、順序まで一致しなければ、対応範囲外とする | 14 | ― | 分けてできた条件 | モデルの拡張で証明できる | 形式モデルのクエリは、出力の列の名前を持たない。 | 無し |
+| REQ-32 の 20 | 結果が 1 つに決まらない処理を、許される結果の関係として表す | 2 | ― | 分けてできた条件 | 型の形で決まる | 定義の形で成り立つことであり、別に証明する命題が無い。 | 無し |
+
+### REQ-33
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-33 の 1 | 対応表は、登録されたすべての関数の、すべてのシグネチャの項目を載せる | 1 | 覆っている | 利用シーンを書いた | 証明済み |  | `Sql.Registry.supportTable_complete` |
+| REQ-33 の 2 | 検証報告の対応表は、関数レジストリの対応表そのものである | 2 | 不足（大） | 製品の報告に対応表がまだ載っていないことを書いた | 定義について証明済み（製品の経路は無い） | この条件は、まだ満たしていない。 | `mkReport_support` |
+| REQ-33 の 3 | 関数を完全対応と表示するのは、シグネチャの一覧が完全であると宣言され、その宣言がレビューされ、すべてのシグネチャに完全な意味論がある場合、ちょうどその場合である | 3 | 覆っている | 利用シーンを書いた | 証明済み |  | `Sql.FnSpec.level_full_iff`、`Sql.FnSpec.completeness_reviewed_iff` |
+| REQ-33 の 4 | 実装が形式的に証明されていないものは、製品が対応済みとは表示しない | 4 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み | 命題が述べるのは、記録と表についての判定の定義の性質である。 | `Sql.SupportRecord.not_shown_without_proof`、`Sql.Registry.supportTable_not_implemented` |
+
+### REQ-43
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-43 の 1 | どちらの集合の要件も、両方に同じ内容であるか、追加・削除・変更のいずれかに挙がる | 1 | 不足（大） | 追加・削除・変更の一覧に、漏れも余分も無いことを証明した | 証明済み |  | ＋`Catalog.requirementDelta_covers`、＋`Catalog.requirementDelta_sound` |
+| REQ-43 の 2 | 最終テーブルの要件がまるごと無くなっても、その要件は、すべて削除として挙がる | 2 | 不足（大） | 追加・削除・変更の一覧に、漏れも余分も無いことを証明した | 証明済み |  | ＋`Catalog.requirementDelta_target` |
+| REQ-43 の 3 | 両方の集合にある要件は、題名など、ほかに何が変わっていても、文・前提・それらの依存先の違いが漏れなく示される | 3 | 不足（大） | 両方にあるどの要件についても、ほかに何が変わっていても違いが示されることを証明した | 証明済み | 違うのが要件自身の文か前提と、Lean の配布物の宣言だけである要件は、変更としてだけ挙げる。 | ＋`Catalog.common_compared`、＋`Catalog.unread_named`、＋`Describe.Check.systemItems_premises` |
+| REQ-43 の 4 | 宣言した入力スキーマの違いは、テーブルごとに漏れなく 1 度だけ示し、前の宣言が変わっていれば前提の変更として知らせる | 無し | ― | 新しい条件。スキーマの変更を前提の変更として示す | 証明済み | どの最終テーブルが、どの入力テーブルを読むかは、カタログでは分からない。 | ＋`Schema.compare_tables`、＋`Schema.deltaBy_iff`、＋`Schema.premiseChanged_iff`、＋`Schema.compare_unread` |
+| REQ-43 の 5 | 命題の置く前提が変われば、その命題と、加わった前提・外れた前提が、前提の変更として名指される | 無し | ― | 新しい条件。命題ごとの前提の増減を名指す | 証明済み | 命題は、識別子と種類で対応づける。 | ＋`Catalog.premise_change_named` |
+| REQ-43 の 6 | 依存の情報を取得できないものは「影響未確認」とし、「変更なし」としない | 4 | 覆っている | 利用シーンを書いた | 証明済み |  | `Catalog.impact_unconfirmed`、`Catalog.unaffected_same_dependencies` |
+| REQ-43 の 7 | 要件は、最終テーブルと識別子が同じものどうしだけを対応づけ、候補が複数あるときは、先に現れたものを選ばない | 5 | 不足（大） | 追加・削除・変更の一覧に、漏れも余分も無いことを証明した | 証明済み |  | ＋`Catalog.requirementDelta_sound`、＋`Catalog.requirementDelta_paired` |
+| REQ-43 の 8 | 要件の題名・分類・目的と対象の文・条件の文・注記・命題の割り当て・前提の違いは、変更の種類として名指される | 6 | 不足（小） | 条件の文を直した。条件を直接述べない定理を外した | 証明済み |  | `Catalog.itemChanges_nil` |
+| REQ-43 の 9 | 変更された要件の条件は、形式命題の有無にかかわらず、追加・削除・変更が条件ごとに漏れなく示される | 7 | 覆っている | 定理を加えた。説明を直した | 証明済み |  | `Catalog.conditionDelta_covers`、`Catalog.conditionDelta_sound`、`Catalog.conditionDelta_paired`、＋`Describe.roleChanges_iff`、`Catalog.partChanges_nil`、`Catalog.conditionsRearranged_iff` |
+| REQ-43 の 10 | 目的・目標・手段とのつながりの変更も、比較に示される | 9 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Catalog.goalDelta_covers`、`Catalog.goalDelta_sound`、`Catalog.goalDelta_paired`、`Catalog.purposeChanges_nil` |
+
+### REQ-45
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-45 の 1 | 表示する論理構造は、元の項をちょうど表す | 1 | 覆っている | 利用シーンを書いた | 証明済み |  | `Catalog.toTm_ofTm`、`Catalog.ofTm_injective` |
+| REQ-45 の 2 | 宣言は、その型と本体をちょうど表す構造で表示される | 2 | 覆っている | 製品が作る表示についての定理に置き換えた | 証明済み |  | `Catalog.declView_faithful` |
+| REQ-45 の 3 | 読みやすい表示のほかに、省略の無い完全形があり、完全形は項を決める | 3 | 覆っている | 条件を直接述べない定理を外した。説明を直した | 証明済み |  | `Catalog.declView_complete` |
+| REQ-45 の 4 | 索引に挙げた要件は、どれもページを持ち、抽出できた文のそれぞれに表示がある | 4 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Catalog.display_general` |
+| REQ-45 の 5 | ドキュメントコメント（意味の説明や具体例を含む）は、書かれたとおりに示し、書かれていなければ無いと示す | 5 | 不足（小） | 製品が作る表示についての定理に置き換えた | 証明済み |  | `Catalog.declView_faithful` |
+| REQ-45 の 6 | 畳んだ表が検査に通るのは、すべての入力が覆われ、当てはまる行がどれも元の表と同じ結果を与えるとき、かつそのときに限る | 6 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Table.agrees_iff` |
+| REQ-45 の 7 | 数学記法の式は、表示モデルを項に読み戻し、元の項と一致したときだけ示す | 7 | 未形式化。モデルの拡張が要る | 説明を直した。確かめ方を書いた | モデルの拡張で証明できる | 照合は生成のたびに行うが、読み戻す処理は生成器のプログラムで、形式仕様の定義ではない。 | 無し |
+| REQ-45 の 8 | 記号の説明は、変換の規則ごとに 1 つの、固定の項目である | 8 | 未形式化。実装の検査 | 記号の表を形式仕様に移し、規則の重なりが無いことを証明した | 証明済み |  | ＋`Notation.rules_unique`、＋`Notation.rules_told_apart`、＋`Notation.entries_sound` |
+| REQ-45 の 9 | 変数は型と有効範囲とともに示し、参照している定義は、その場で開ける | 9 | 未形式化。ブラウザーの検査 | 説明を直した。確かめ方を書いた | 実装に依存（機械の検査） | 画面の操作についての条件である。 | 無し |
+| REQ-45 の 10 | 形式命題の無い条件は、表示モデルから落ちない | 10 | 覆っている | 利用シーンを書いた | 証明済み |  | `Catalog.display_conditions` |
+| REQ-45 の 11 | 人に見せる説明は、役割ごとに分けて書け、どの役割に書いた内容も落ちない | 11 | 覆っている | 利用シーンを書いた | 証明済み |  | `Describe.OverviewText.sections_inj`、`Describe.OutlineText.sections_inj`、`Describe.RequirementText.sections_inj`、`Describe.ConditionText.sections_inj` |
+| REQ-45 の 12 | 利用シーンは条件に付き、誰が、どの状況で、何をしようとしているかを示す | 12 | 覆っている（限界あり） | 変更なし | 証明済み |  | `Catalog.display_conditions` |
+| REQ-45 の 13 | 題名、目的、条件の文、説明の有無と内容と書き方は、検証の判定も終了コードも変えない | 13 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Verify.outcome_display_irrelevant`、`Verify.outcome_of_systemTree`、`Spec.systemTree_eq_iff` |
+| REQ-45 の 14 | 形式命題ごとに人向けの題名を付けられ、題名は命題の見出しとして、書かれたとおりに示す | 無し | ― | 新しい条件。命題ごとの題名と、人向けの言葉についてのもの | 実装に依存（機械の検査） | ドキュメントコメントから題名を取り出す処理と、画面への描画についての条件で、どちらも形式仕様の外のプログラムである。 | 無し |
+| REQ-45 の 15 | 形式命題の題名と、定義・変数の人向けの言葉は、検証の判定も終了コードも変えない | 無し | ― | 新しい条件。命題ごとの題名と、人向けの言葉についてのもの | 型の形で決まる | 検証の入力を表す型に、題名も言葉も無いので、命題にしても定義の形の言い換えにしかならない。 | 無し |
+| REQ-45 の 16 | 前提と結論、参照する定義は、命題から機械的に求め、説明には書かせない | 14 | 文の問題 | 製品が作る表示についての定理に置き換えた | 証明済み |  | `Catalog.declView_faithful` |
+
+### REQ-46
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-46 の 1 | 検証は、対象の最終テーブル（またはビュー）の、ただ 1 つの要件体系の全体について行い、一部の命題だけでは成立しない | 1 | 不足（小） | 対象ごとの要件体系を選ぶ規則を形式仕様に移し、1 つに決まることを証明した | 証明済み |  | `verify_covers_read_spec`、`omitted_proposition_rejected`、`type_mismatch_rejected`、＋`Verify.systemFor_unique`、＋`Verify.draftSetProblems_nil_iff`、＋`Verify.established_every_proposition` |
+| REQ-46 の 2 | 検証は、現在入力された仕様だけを使い、変更の案件ごとの要件体系も、以前の版の要件も求めない | 2 | 未形式化。型の形で決まる | 説明を直した。確かめ方を書いた | 型の形で決まる | 依頼の型が、仕様を 1 つと実装の版を 1 つしか持たないことによる。 | 無し |
+| REQ-46 の 3 | 複数の最終テーブルの要件体系が、共通の定義と前提を参照できる | 3 | 未形式化。実装の検査 | 説明を直した。確かめ方を書いた | 実装に依存（機械の検査） | 共有の仕組みは Lean のモジュールと定義であり、Flowtract の定義ではない。 | 無し |
+| REQ-46 の 4 | 要件体系の履歴・変更・承認を、Flowtract は管理しない | 4 | 未形式化。範囲の宣言 | 説明を直した。確かめ方を書いた | 型の形で決まる | 製品が持たない機能についての条件である。 | 無し |
+
+### REQ-47
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-47 の 1 | 形式命題の無い条件があっても、形式化済みの条件の検証の成否は変わらない | 1 | 覆っている | 変更なし | 証明済み |  | `verify_ignores_unformalized` |
+| REQ-47 の 2 | 形式命題の無い条件は、報告で、形式化されていない条件の一覧にだけ現れる | 2 | 不足（小） | 命題の無い条件の一覧が、ちょうど全部であることを証明した | 証明済み |  | `report_ignores_unformalized`、＋`Verify.mem_unformalizedConditions` |
+| REQ-47 の 3 | 形式命題の無い条件は、カタログの表示モデルから落ちない | 3 | 不足（小） | 定理を加えた。条件を直接述べない定理を外した。説明を直した | 証明済み |  | `Catalog.display_conditions`、＋`Describe.Check.systemItems_conditions` |
+
+### REQ-48
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-48 の 1 | Windows・macOS・Linux のそれぞれで、その OS のまま利用できる | 1 | 未形式化。環境の検査 | 命題が無い理由と、確かめ方を書いた | 環境と実装に依存（機械の検査） | 配布物と、それを動かす OS についての条件である。 | 無し |
+| REQ-48 の 2 | 利用者に、WSL や Docker の導入を求めない | 2 | 未形式化。環境の検査 | 命題が無い理由と、確かめ方を書いた | 環境と実装に依存（機械の検査） | 利用者の環境に何が要るかについての条件であり、形式仕様の定義の間の関係ではない。 | 無し |
+| REQ-48 の 3 | 利用者に、C++ などのビルド環境の構築を求めない | 3 | 未形式化。環境の検査 | 命題が無い理由と、確かめ方を書いた | 環境と実装に依存（機械の検査） | 利用者の環境に何が要るかについての条件であり、形式仕様の定義の間の関係ではない。 | 無し |
+| REQ-48 の 4 | 可能な限り、管理者権限なしで導入できる | 4 | 未形式化。人の判断 | 命題が無い理由と、確かめ方を書いた | 人の判断 | 「可能な限り」がどこまでかは、配布の方法と利用者の組織の決まりによるので、人が判断する。 | 無し |
+| REQ-48 の 5 | OS によって、SQL の解釈と検証結果が変わらない | 5 | 未形式化。分ける。実装の検査 | 命題が無い理由と、確かめ方を書いた | 環境と実装に依存（機械の検査） | 判定を決める定義は OS を入力に持たないので、定義の側で述べることは残っていない。 | 無し |
+| REQ-48 の 6 | 検証のときに、外部のサービスへの接続を求めない | 6 | 未形式化。実装の検査 | 命題が無い理由と、確かめ方を書いた | 環境と実装に依存（機械の検査） | 実行ファイルと、それが起動するプログラムの通信についての条件である。 | 無し |
+| REQ-48 の 7 | 製品は、使う Lean のツールチェーンを自分で見つけ、利用者に検索パスの設定を求めない | 無し | ― | 新しい条件。ツールチェーンを製品が自分で見つけるようにした | 環境と実装に依存（機械の検査） | 利用者の計算機でファイルを探し、プログラムを起動する処理についての条件であり、形式仕様の定義の間の関係ではない。 | 無し |
+
+### REQ-49
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-49 の 1 | 読み下しは、表示する文字列だけから、ただ 1 つの構造として読み戻せたときにだけ示す | 1 | 覆っている | 変更なし | 証明済み |  | `Reading.read_sound`、`Reading.read_unique` |
+| REQ-49 の 2 | 示す 2 つの読み下しが同じ文字列なら、論理の構造も同じである | 2 | 覆っている | 利用シーンを書いた | 証明済み |  | `Reading.same_text` |
+| REQ-49 の 3 | 画面に渡す断片は、つなぐと、読み戻しを確かめた文字列にちょうど等しい | 3 | 覆っている | 利用シーンを書いた | 証明済み |  | `Reading.segments_text` |
+| REQ-49 の 4 | 作者が書く型板は、示すべき引数をちょうど 1 回ずつ使い、ほかの名前を使わない | 4 | 覆っている | 利用シーンを書いた | 証明済み |  | `Reading.check_places` |
+| REQ-49 の 5 | 文字列から読み戻して組み立て直した Lean の項が、元の命題に対応したときにだけ示す | 5 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Reading.check_sound`、`Reading.readback_sound`、`Reading.corresponds_gapfree` |
+| REQ-49 の 6 | 対応する 2 つの項は、書かれる部分がすべて一致し、同じ文字列の読み下しに対応する 2 つの命題は、書かれる部分がすべて一致する | 6 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Reading.written_eq`、`Reading.written_resolved`、`Reading.corresponds_determined` |
+| REQ-49 の 7 | 一部を Lean の原文で示すのは、その文字から元の命題のその部分が読み戻せるときだけで、そうできなければ命題全体を原文で示す | 7 | 不足（小） | 説明を直した | 一部を証明済み | 読み下しを作れない命題を原文で示すことは、読み下しを作るプログラムの動きで、命題は述べていない。 | `Reading.check_sound`、`Reading.corresponds_determined` |
+| REQ-49 の 8 | 行の列を位置の代わりに名前で示すのは、その名前がテーブルの宣言から元の位置に 1 つに戻るときだけである | 無し | ― | 新しい条件。列の名前で示せる場合を形式化した | 証明済み | 最終テーブルの列の名前は、要件の文が明示したものである。 | ＋`Reading.posOf_nameAt`、＋`Reading.nameAt_inj`、＋`Reading.nameAt_declared`、＋`Reading.columnsFor_agree` |
+| REQ-49 の 9 | 命題の守るべきことと分けて示すのは、要件の文の対象テーブル名と出力の列の一覧だけで、どちらも証明目標の内容を変えない | 無し | ― | 新しい条件。分けて示すものが証明目標を変えないことを証明した | 証明済み |  | ＋`Reading.technical_fields`、＋`Reading.goal_without_identification` |
+| REQ-49 の 10 | 利用シーンの書かれていない条件は、品質検査が、その場所とともに必ず挙げる | 無し | ― | 新しい条件 | 証明済み |  | ＋`Reading.Quality.noScene_listed` |
+| REQ-49 の 11 | 読み下し、構造の表、数式、Lean の原文は、同じ部分に同じ場所を持つ | 8 | 未形式化。モデルの拡張が要る | 説明を直した。確かめ方を書いた | モデルの拡張で証明できる | 場所を付けて照合するのは生成器のプログラムである。 | 無し |
+| REQ-49 の 12 | 品質検査は、題名の無い命題、言葉の無い名前が残った読み下し、示せなかった読み下しを、どれも場所とともに挙げる | 無し | ― | 新しい条件 | 証明済み |  | ＋`Reading.Quality.issue_listed`、＋`Reading.Quality.noTitle_listed`、＋`Reading.Quality.notFound_listed`、＋`Reading.Quality.bareName_listed`、＋`Reading.Quality.fallback_listed` |
+| REQ-49 の 13 | 品質検査が「意図して原文のまま」と扱うのは、作者が理由とともに宣言した名前と、短い数学の変数だけである | 無し | ― | 新しい条件 | 証明済み |  | ＋`Reading.Quality.kept_grounds` |
+| REQ-49 の 14 | 読み下しを作れないことと、品質検査の結果は、検証の判定も終了コードも変えない | 9 | 未形式化。型の形で決まる | 条件の文を直した。確かめ方を書いた | 型の形で決まる | 検証の入力を表す型に、読み下しも品質検査の結果も無い。 | 無し |
+| REQ-49 の 15 | 画面は、渡された断片の文字を、変えず、落とさず、足さずに描く | 10 | 未形式化。ブラウザーの検査 | 説明を直した。確かめ方を書いた | 実装に依存（機械の検査） | 画面を描く JavaScript の動作についての条件であり、証明の外にある。 | 無し |
+
+### REQ-50
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-50 の 1 | 検証が成立した（終了コード 0）なら、SQL の最終テーブルの出力の列は、どの命題の文が述べる列とも、名前・型・順序のすべてが一致する | 無し | ― | 新しい要件。出力の列の名前・型・順序を仕様に入れた | 証明済み |  | ＋`Verify.verified_output_columns`、＋`Verify.verified_columns_agree`、＋`established_columns`、＋`verify_columns_stated` |
+| REQ-50 の 2 | 出力の列が 1 つでも違えば、型が同じで名前だけの違いでも、どんな証明があっても検証は成立せず、違う列をすべて、位置と両方の名前・型とともに挙げる | 無し | ― | 新しい要件。出力の列の名前・型・順序を仕様に入れた | 証明済み |  | ＋`output_columns_mismatch_rejected`、＋`output_columns_reason`、＋`columns_differences_listed`、＋`mem_columnDifferences`、＋`exchanged_columns_differ`、＋`rowReasons_outputColumns_iff`、＋`outputColumns_hide_no_counterexample` |
+| REQ-50 の 3 | 仕様の不備が無いと判定した要件体系では、どの要件の文も同じ出力の列を述べ、列は 1 つ以上あり、名前は空でなく、大文字と小文字の違いを除いて重複しない | 無し | ― | 新しい要件。出力の列の名前・型・順序を仕様に入れた | 証明済み |  | ＋`Spec.problems_nil_columns`、＋`Verify.fault_none_columns`、＋`columnFaults_nil` |
+| REQ-50 の 4 | 2 つの版の要件の比較は、ある検証対象の出力の列が違えば、名前だけの違いでも、その対象を違う列とともに挙げる | 無し | ― | 新しい要件。出力の列の名前・型・順序を仕様に入れた | 証明済み |  | ＋`Catalog.columnChanges_listed` |
+| REQ-50 の 5 | 仕様が述べる出力の列は、検証の結果が無くても、要件カタログと作業パッケージに示す | 無し | ― | 新しい要件。出力の列の名前・型・順序を仕様に入れた | 実装に依存（機械の検査） | カタログの生成器と画面が、読み取った列を書き出すことについての条件であり、形式仕様の定義の間の関係ではない。 | 無し |
+
+## 除いた条件
+
+番号は `0a9373e` のもの。オーナーの確認を待つ（`docs/completion-plan.md` 6 章 C3-5）。
+
+| 番号 | 除いた理由 | 内容のある所 |
+|---|---|---|
+| REQ-03 の 5 | 正常実行が必ず要るので、正常終了の保証が無い事後条件は、成立した検証に残らない | REQ-08 の 8、9 |
+| REQ-03 の 12 | 保存した結果と現在の対象の比較の条件が、より詳しく述べる | REQ-03 の 11、14 |
+| REQ-43 の 8 | 命題の無い条件も、ほかの条件と同じく比較する | REQ-43 の 1、9 |
