@@ -229,7 +229,7 @@ reading_noun unsupportedError : "対応範囲外の理由" := Cli.UnsupportedErr
 /-! ## What an operation may do -/
 
 reading_phrase allowedWords (g : Effects.Grant) (e : Effects.Effect) : "{g}のもとで働きかけ{e}が許されること（真偽値）"
-  note "読み取りは操作が読む場所だけ、書き込みは指定された出力先へ単純な名前でだけ。既にあるファイルの置き換えは、上書きのオプションがあるときか、生成し直す操作が生成したファイルとして置き換えるとき（この判定はファイルが変えられていないかを見ない。それを確かめて置き換え方を選ぶのは、書き方の決定 writeEffect である）だけ。ビルド領域への働きかけ（領域のファイルを書く、ビルド用ディレクトリを作り直す、ソースの写しを置く）は、プロジェクトをビルドする操作が、呼び出しの指定したプロジェクトに対して行うときだけ（オプションは要らない）。リビジョンを固定したパッケージを調べるのは、ビルドツールを起動する操作が、呼び出しの指定したプロジェクトについて行うときだけ。起動はその操作のプログラムだけ。外部との通信は許されない。" := Effects.allowed g e
+  note "読み取りは操作が読む場所だけ、書き込みは指定された出力先へ単純な名前でだけ。既にあるファイルの置き換えは、上書きのオプションがあるときか、生成し直す操作が生成したファイルとして置き換えるとき（この判定はファイルが変えられていないかを見ない。それを確かめて置き換え方を選ぶのは、書き方の決定 writeEffect である）だけ。ビルド領域への働きかけ（領域のファイルを書く、ビルド用ディレクトリを作り直す、ソースの写しを置く）は、プロジェクトをビルドする操作が、呼び出しの指定したプロジェクトに対して行うときだけ（オプションは要らない）。パッケージを調べるのは、git に問える呼び出しが、その指定したプロジェクトについて行うときだけ。起動はその操作のプログラムだけ（docs の二つの問いは、保存された検証結果の指定があるときだけ）。一時ファイルでの受け渡しは、その docs のビルドツールへの問いだけ。外部との通信は許されない。" := Effects.allowed g e
 reading_phrase grantInvocation (g : Effects.Grant) : "{g}のもとになるコマンドの呼び出し" := g.invocation
 reading_phrase permittedWords (g : Effects.Grant) (es : List Effects.Effect) : "{es}の働きかけは、{g}のもとでどれも許されている" := Effects.Permitted g es
 reading_noun effectWord : "働きかけ" note "操作が外に対して行うこと 1 つ。ファイルの読み書き、通信、プログラムの起動。" := Effects.Effect
@@ -461,10 +461,18 @@ reading_phrase effectWriteArea (p n : String) : "プロジェクト{p}のビル�
 reading_phrase effectClearArea (p : String) : "プロジェクト{p}のビルド領域のビルドのディレクトリを作り直すこと" := Effects.Effect.clearArea p
 reading_phrase effectFillArea (p : String) (ps : List String) : "プロジェクト{p}とローカルパスのパッケージ{ps}のソースの写しを、そのプロジェクトのビルド領域の、この実行のディレクトリに置くこと"
   note "プロジェクトと、ローカルパスで挙げたパッケージのファイル（.lake、.flowtract、.git を除く）。リンクはたどらない。" := Effects.Effect.fillArea p ps
-reading_phrase effectLookAtPackages (p : String) (ps : List String) : "プロジェクト{p}のマニフェストがリビジョンを固定して挙げるパッケージ{ps}を調べること"
-  note "在ること、それ自身のリポジトリであること、どのコミットに在るかを、ファイルを読んで確かめる。書き込みはしない。" := Effects.Effect.lookAtPackages p ps
-reading_phrase looksAtPackagesWords (o : Cli.Operation) : "{o}はリビジョンを固定したパッケージを調べる"
-  note "Lean のビルドツールの起動の前に、git に問える操作。" := Effects.looksAtPackages o = true
+reading_phrase effectLookAtPackages (p : String) (ps : List String) : "プロジェクト{p}のパッケージ{ps}を調べること"
+  note "リビジョンを固定したものは、在ることと、それ自身のリポジトリであることを確かめる。ローカルパスのものは、docs が、保存された結果と比べるためにソースを読む。書き込みはしない。" := Effects.Effect.lookAtPackages p ps
+reading_phrase effectHandOver (p : Effects.Program) : "プログラム{p}に一時ファイルで一覧を渡すこと"
+  note "システムの一時ファイルのディレクトリの、新しいファイル。プログラムが終わったら消す。" := Effects.Effect.handOver p
+reading_noun effectClassHandOver : "一時ファイルでの受け渡しという分類" := Effects.EffectClass.handOver
+reading_noun buildStateQueryWord : "ビルドツールへの問い" note "コンパイル済みのモジュールが今のソースのものかどうか。何もビルドしない。" := Effects.Program.buildStateQuery
+reading_phrase isQuestionWords (p : Effects.Program) : "{p}は、答えを聞くためだけに起動するプログラムである"
+  note "git への問いと、ビルドツールへの問い。" := p.isQuestion = true
+reading_phrase projectOptionWords (o : Cli.Operation) : "{o}のプロジェクトを指すオプション"
+  note "docs では、仕様のディレクトリのオプション。" := Effects.projectOption o
+reading_phrase looksAtPackagesWords (i : Cli.Invocation) : "{i}はパッケージを調べる"
+  note "git に問える呼び出し。" := Effects.looksAtPackages i = true
 reading_phrase effectReadOutput (d n : String) : "出力先{d}に既にあるファイル{n}を読むこと" := Effects.Effect.readOutput d n
 reading_phrase effectRemoveRecorded (d n : String) : "出力先{d}にある、以前のカタログのファイル{n}を削除すること" := Effects.Effect.removeRecorded d n
 reading_noun effectClassRemoval : "以前のカタログのファイルの削除という分類" := Effects.EffectClass.outputRemoval

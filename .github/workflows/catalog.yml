@@ -202,7 +202,8 @@ jobs:
         if: steps.baseline.outputs.sha != ''
         run: |
           # git works on the checkout itself, before it writes
-          [ "$(git rev-parse --show-toplevel)" -ef "$PWD" ] || { echo "git does not work on the checkout in $PWD" >&2; exit 1; }
+          unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE
+          [ "$(git rev-parse --show-toplevel)" -ef "$PWD" ] && [ "$(git rev-parse --absolute-git-dir)" -ef "$PWD/.git" ] || { echo "git does not work on the checkout in $PWD" >&2; exit 1; }
           git worktree add --detach "$RUNNER_TEMP/baseline" "${{ steps.baseline.outputs.sha }}"
           # start from the build outputs of this commit: Lake rebuilds only what differs
           cp -r formal/.lake "$RUNNER_TEMP/baseline/formal/.lake"
