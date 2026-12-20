@@ -433,7 +433,7 @@ impl Workspace {
                     return Err(Refusal::Input(
                         "releaseWouldBeReplaced",
                         format!(
-                            "the package {} of the Lean project {} has an archive of a compiled release, .lake/{}, that lake does not take for the release of the package as it is now (the record beside it, {}.trace, is missing or is of another release). lake would delete the file and download the release, and Flowtract neither downloads nor deletes anything in a package. What to do: move the file out of the directory .lake of the package (lake then builds the package from its sources, where the release is optional); or, where the package cannot do without the release, have lake fetch it: {}. Nothing was built and {}",
+                            "the package {} of the Lean project {} has an archive of a compiled release, .lake/{}, that lake does not take for the release of the package as it is now (the record beside it, {}.trace, is missing or is of another release). A build that needs the release would delete the file and download another one, and Flowtract neither downloads nor deletes anything in a package. What to do: move the file out of the directory .lake of the package (lake then builds the package from its sources, where the release is optional); or, where the package cannot do without the release, have lake fetch it: {}. Nothing was built and {}",
                             package,
                             shown(typed),
                             file,
