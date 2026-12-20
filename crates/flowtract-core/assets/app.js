@@ -515,7 +515,7 @@
     var fs = folds(R), closed = new Set(), tech = technicalLines(R), techOpen = !tech.length;
     if (tech.length) {
       // what only identifies the table and its columns is behind a button; every constraint stays (the kinds are Lean's)
-      var tb = h('button', { type: 'button', class: 'techb', 'aria-expanded': 'false' }, '対象テーブルと列');
+      var tb = h('button', { type: 'button', class: 'techb', 'aria-expanded': 'false' }, '対象テーブルと出力の列' + (R.target && R.target.columns.length ? '（' + R.target.columns.length + '）: ' + R.target.columns.map(function (c) { return c[0] == null ? '位置 ' + c[2] : c[0]; }).join('、') : ''));
       tb.addEventListener('click', function () { techOpen = !techOpen; tb.setAttribute('aria-expanded', techOpen ? 'true' : 'false'); apply(); });
       var cols = R.target && R.target.columns ? columnsTable(R.target.columns.map(function (c) { return [c[0], c[1]]; }), R.target.table) : null;
       box.insertBefore(h('div', { class: 'tech' }, tb, cols), rows[tech[0]]);
@@ -987,8 +987,12 @@
       w.appendChild(h('div', { class: 'meta' }, h('code', null, t.table || '')));
       w.appendChild(rowsTable(t.columns || [], t.columnTypes, t.rows, cause && cause.sourceTable === t.table ? markRow : null));
     });
-    if (out.kind === 'success') { head('出力データ'); w.appendChild(h('div', { class: 'meta' }, h('code', null, out.table || ''))); w.appendChild(rowsTable(out.columns || [], out.columnTypes, out.rows, null)); }
-    else { head('実行時エラー'); w.appendChild(h('p', null, known && cause.error ? jaInline(sr, cause.error.text) : out.kind === 'failure' ? '実行は失敗し、結果は書かれません。' : jaInline(sr, out.text || out.kind || ''))); }
+    if (out.kind === 'success') {
+      head('出力データ'); w.appendChild(h('div', { class: 'meta' }, h('code', null, out.table || '')));
+      var cd = sqlDifferences(sr);
+      if (cd.length) { w.appendChild(h('p', null, '列の名前は仕様のものです。SQL の出力の列は、次の位置で仕様と違います。')); w.appendChild(columnDifferenceTable(cd, ['仕様', 'SQL'])); }
+      w.appendChild(rowsTable(out.columns || [], out.columnTypes, out.rows, null));
+    } else { head('実行時エラー'); w.appendChild(h('p', null, known && cause.error ? jaInline(sr, cause.error.text) : out.kind === 'failure' ? '実行は失敗し、結果は書かれません。' : jaInline(sr, out.text || out.kind || ''))); }
     head(known ? '確認された原因' : '確認された違反');
     if (known) w.appendChild(h('p', null, '印（◀）の行から ', stepText(cause), cause.call ? [' を計算するとき、', h('code', { class: 'cxval' }, callText(cause.call)), ' がこのエラーになります。'] : ' を計算するときに、このエラーになります。'));
     else if (out.kind === 'success') w.appendChild(h('p', null, 'この入力に対して、上の出力は許される結果で、条件を満たしません。どの行が違反したか、SQL のどの処理が原因かは、この検証では特定できません。'));
@@ -1735,15 +1739,35 @@
   /* One verification target on the overview: what is guaranteed, what is not, what is to be confirmed. The first sentence
    * and the counts are Lean's (Status.headline, Status.countMarks). */
   var GOOD = { allProved: 'proved', notProved: 'notProved', counterexample: 'counterexample', nothingFormalized: 'unformalized' };
+  /* The output columns the specification states for a target: there with and without a result. */
+  function outputColumnsView(P, name) {
+    var t = (P.cat.targets || []).filter(function (x) { return x.name === name; })[0], cs = t && t.columns;
+    var bad = t && t.columnProblems && t.columnProblems.length ? h('ul', { class: 'warn' }, t.columnProblems.map(function (x) { return h('li', null, x); })) : null;
+    return cs && cs.length ? [bad, kfold(P, 'cols|' + name, '出力の列（' + cs.length + '）: ' + cs.map(function (c) { return c[0]; }).join('、'), function () { return columnsTable(cs, name); })] : bad;
+  }
+  /* Where two lists of output columns differ, by position. */
+  function columnDifferenceTable(ds, heads) {
+    function side(c) { return h('td', null, c ? [h('code', null, c[0]), ' ', c[1]] : none('なし')); }
+    return h('div', { class: 'scroll' }, h('table', { class: 'dt small', 'data-disp': 'output-columns' }, h('tr', null, h('th', null, '順'), heads.map(function (x) { return h('th', null, x); })), ds.map(function (d) {
+      return h('tr', null, h('td', null, String(d[0] + 1)), side(d[1]), side(d[2]));
+    })));
+  }
   /* a fold of the overview that is open again when the reader comes back (the position is kept, so its height must be too) */
   function kfold(P, key, title, make) {
     var S = stateOf(P), k = 'f:' + key, f = fold(title, make, 'sm', S.open.has(k));
     f.addEventListener('toggle', function () { if (f.open) S.open.add(k); else S.open.delete(k); saveState(P); });
     return f;
   }
+  /* Where the output columns of the SQL differ from the stated ones, as the result records it. */
+  function sqlDifferences(sr) {
+    return ((resOf(sr).outputColumns || {}).differences || []).map(function (d) { return [d.position, d.stated && [d.stated.name, d.stated.type], d.sql && [d.sql.name, d.sql.type]]; });
+  }
   function targetBlock(P, name, title, prem) {
     var sr = resultFor(P, name), ts = P.targetStatus.get(name), w = h('section', { class: 'otr', 'data-t': name }, h('h2', null, title || null, title ? ' ' : null, h('code', null, name)));
     w.appendChild(tagSt(h('p', { class: 'hline ' + (STCLS[GOOD[ts.headline]] || 'ng') }, GOOD[ts.headline] ? icon(GOOD[ts.headline]) : h('span', { class: 'ic', 'aria-hidden': 'true' }, '⚠'), ' ', ts.headlineJa), 'e|' + name, ts.headline));
+    var oc = resOf(sr).outputColumns || {}, diffs = sqlDifferences(sr);
+    if (ts.correspondence === 'corresponds' && diffs.length) w.appendChild(columnDifferenceTable(diffs, ['仕様', 'SQL']));
+    add(w, outputColumnsView(P, name));
     if (isPresent(ts)) {
       var b = ts.breakdown, ne = ts.normalExecution, cq = normalOf(P, name), nl = cq ? link(reqRoute(P, cq), null, '正常実行') : '正常実行';
       var say = function (s) {
@@ -1757,7 +1781,7 @@
       if (b.notProved) not.push(h('li', null, icon('notProved'), ' 未証明: ', say('notProved')));
       if (b.unformalized) not.push(h('li', null, icon('unformalized'), ' ', link('#unf', 'here', '形式化していない条件 ' + b.unformalized + ' 件')));
       w.appendChild(h('dl', { class: 'kv sum' },
-        h('dt', null, '保証されていること'), h('dd', null, b.proved || ne === 'proved' ? [b.proved ? ['証明済みの条件 ', h('span', { 'data-cnt': 't|' + name }, String(b.proved)), ' 件'] : null, ne === 'proved' ? [b.proved ? 'と、' : null, nl] : null] : 'なし'),
+        h('dt', null, '保証されていること'), h('dd', null, b.proved || ne === 'proved' ? [b.proved ? ['証明済みの条件 ', h('span', { 'data-cnt': 't|' + name }, String(b.proved)), ' 件'] : null, ne === 'proved' ? [b.proved ? 'と、' : null, nl] : null, oc.agree === true ? 'と、出力の列の名前・型・順序' : null] : 'なし'),
         not.length ? [h('dt', null, '保証されていないこと'), h('dd', null, h('ul', { class: 'plain' }, not))] : null,
         mine || ms.length ? [h('dt', null, '別途確認すること'), h('dd', null, h('ul', { class: 'plain' },
           mine ? h('li', null, link('#prem', 'here', '外部で確認する前提 ' + mine + ' 件')) : null,
@@ -1807,7 +1831,7 @@
       return h('li', null, h('code', null, u.file), u.target ? ['（', h('code', null, u.target), '）'] : null, ': ', u.textJa, fold('英語の原文', function () { return h('p', { class: 'meta', lang: 'en' }, u.text); }, 'sm'));
     }))));
     var bare = names.filter(function (n) { return !hasResult(n) && !lost.some(function (u) { return u.target === n[0]; }); });
-    if (bare.length) w.appendChild(h('section', { class: 'otr' }, h('h2', null, '検証結果のない検証対象'), h('ul', { class: 'plain' }, bare.map(function (n) { return h('li', null, n[1] ? n[1] + ' ' : null, h('code', null, n[0])); }))));
+    if (bare.length) w.appendChild(h('section', { class: 'otr' }, h('h2', null, '検証結果のない検証対象'), h('ul', { class: 'plain' }, bare.map(function (n) { return h('li', null, n[1] ? n[1] + ' ' : null, h('code', null, n[0]), outputColumnsView(P, n[0])); }))));
     if (prem.confirm.length) add(w, [h('h2', { id: 'prem' }, '外部で確認する前提'), h('p', null, '検証結果全体を保証として利用するには、以下の前提と、検証対象ごとに示す「実行環境について確認すること」が、すべて満たされていることを確認してください。'), premiseTable(P, prem.confirm), confirmView(P, un)]);
     if (prem.unused.length) add(w, [h('h2', null, '証明に使用されなかった前提'), h('p', null, 'この前提が必要か、関連する要件に不足がないかを確認してください。'), premiseTable(P, prem.unused)]);
     // the tree, the main entrance of a review
@@ -1882,6 +1906,9 @@
       if (schWarn) w.lastChild.appendChild(h('p', null, pd.length || byPremise ? '宣言した入力テーブルのスキーマも変わっています（下に示します）。' : '変わったのは、宣言した入力テーブルのスキーマです（下に示します）。'));
       if (byPremise) w.lastChild.appendChild(h('p', null, '関係する要件: ' + byPremise + ' 件'));
     }
+    if ((df.outputColumns || []).length) add(w, [h('h2', null, '出力の列の違い'), df.outputColumns.map(function (t) {
+      return [h('p', null, h('code', null, t.target)), columnDifferenceTable(t.differences.map(function (d) { return [d.position, d.old, d.new]; }), ['比較対象', '現在'])];
+    })]);
     var sc = schemaDiff(P, df.schemas); if (sc) add(w, sc);
     w.appendChild(h('p', { class: 'meta' }, '書かれたものと構造の違いを示します。意味が変わったかどうかは、内容を読んで判断してください。'));
     // a requirement is named by its verification target and its identifier: the same identifier under another target is

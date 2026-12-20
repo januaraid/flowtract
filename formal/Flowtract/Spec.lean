@@ -1,4 +1,5 @@
 import Flowtract.Obligation
+import Flowtract.Columns
 import Flowtract.Words.Sql
 import Flowtract.Describe
 
@@ -607,6 +608,15 @@ theorem System.formalized_reserved (s : System) :
       simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at h
       rw [ih, h.2, Bool.false_or]
 
+theorem System.formalized_unformalized (s : System) : s.formalized.unformalized = [] := by
+  simp only [System.unformalized, System.formalized, Requirement.unformalized,
+    List.flatMap_eq_nil_iff, List.mem_filter, List.mem_map]
+  rintro _ ⟨⟨r, _, rfl⟩, _⟩
+  rw [List.filterMap_eq_nil_iff]
+  intro c hc
+  have hm := (List.mem_filter.1 (List.fst_mem_of_mem_zipIdx hc)).2
+  simp_all
+
 theorem System.formalized_withoutDisplay (s : System) :
     s.formalized.withoutDisplay = s.withoutDisplay.formalized := by
   simp only [System.formalized, System.withoutDisplay, System.mk.injEq, true_and, and_true]
@@ -643,6 +653,8 @@ inductive Problem where
   | noSuchProposition (id : String) (kind : ObligationKind)
   | reservedProposition
   | reservedRequirement
+  | columns (statement : Lean.Name) (fault : ColumnFault)
+  | otherColumns (statement : Lean.Name) (first : Lean.Name)
   deriving DecidableEq, Repr
 
 /-- The values that occur more than once in a list, each once.
@@ -669,13 +681,52 @@ def assumptionProblem (consts : List ConstInfo) (n : Lean.Name) : Option Problem
     | .assumption _ _ => none
     | _ => some (.notAssumption n)
 
+/-- 意味: 要件の文として挙げた名前の定数が述べる、最終テーブルの出力の列（名前と型、順序どおり）。定数が環境に無いか、
+要件の文でなければ「なし」。 -/
+def statedColumns (consts : List ConstInfo) (n : Lean.Name) : Option (List OutputColumn) :=
+  match lookup consts n with
+  | none => none
+  | some c =>
+    match c.shape with
+    | .statement _ cs => some cs
+    | _ => none
+
+/-- **The output columns a requirement system states for its final table**: those of its first
+statement that can be read. Without a structural problem every statement of the system states the
+same (`problems_nil_columns`).
+
+意味: 要件体系が述べる、最終テーブルの出力の列（名前と型、順序どおり）。検証の結果が無くても、仕様だけから決まる。
+読み取れる最初の要件の文から取る。構造上の問題が無ければ、どの文の述べる列も同じである。要件の文が 1 つも無い
+下書きでは「なし」。
+
+例: `Shop.validOrders` では `order_id` INT64、`amount_cents` INT64 など。 -/
+def System.outputColumns (consts : List ConstInfo) (s : System) : Option (List OutputColumn) :=
+  s.statements.findSome? (statedColumns consts)
+
+/-- 意味: 要件の文が述べる出力の列の問題の一覧。文ごとに、一覧の欠陥（列が無い、名前が空、名前の重複）と、同じ
+要件体系の最初の文と違う列を述べていること。 -/
+def System.columnProblems (consts : List ConstInfo) (s : System) : List Problem :=
+  s.statements.eraseDups.flatMap fun n =>
+    match statedColumns consts n with
+    | none => []
+    | some cs => (columnFaults cs).map (.columns n) ++
+        (if s.outputColumns consts = some cs then [] else
+          [.otherColumns n ((s.statements.find? fun m => (statedColumns consts m).isSome).getD n)])
+
+theorem System.columnProblems_statements (consts : List ConstInfo) {s t : System}
+    (h : s.statements = t.statements) : s.columnProblems consts = t.columnProblems consts := by
+  have ho : s.outputColumns consts = t.outputColumns consts := by
+    simp only [System.outputColumns, h]
+  unfold System.columnProblems
+  rw [h, ho]
+
 /-- **The structural problems of a requirement system**, beyond those of the abstract
 draft check. A system without any proposition and without assumptions has none unless an
 identifier is empty or repeated.
 
 意味: 要件体系の、構造上の問題の一覧（抽象的な下書きの検査 `Assist.draftProblems` が調べるもの以外）。
 対象や識別子が空、正常実行のための識別子の使用、要件の識別子の重複、命題の識別子と種類の組の
-重複、名前で挙げた定数の問題。命題が
+重複、名前で挙げた定数の問題、要件の文が述べる出力の列の問題。命題が
 1 つも無い下書きは、識別子に問題が無ければ、問題なしである。
 
 例: 要件 `R-01` が 2 つあれば「要件の識別子の重複」。 -/
@@ -688,7 +739,28 @@ def System.problems (consts : List ConstInfo) (s : System) : List Problem :=
   (duplicates (s.requirements.map (·.id))).map .duplicateRequirement ++
   (duplicates (s.propositions.map fun p => (p.id, p.kind))).map (fun k => .duplicateProposition k.1 k.2) ++
   s.statements.eraseDups.filterMap (statementProblem consts) ++
-  s.assumptions.eraseDups.filterMap (assumptionProblem consts)
+  s.assumptions.eraseDups.filterMap (assumptionProblem consts) ++
+  s.columnProblems consts
+
+/-- 題名: 構造上の問題が無い要件体系では、どの要件の文も同じ出力の列を述べ、列は 1 つ以上あり、名前は空でなく重複しない
+
+変数:
+* `consts` — プロジェクトの定数の一覧。例: `Shop.amountPositive` とその型と内容
+* `s` — 要件体系。例: `Shop.validOrders`
+* `n` — 要件の文として挙げた定数の名前。例: `Shop.amountPositive`
+* `cs` — その文が述べる出力の列。例: `order_id`、`amount_cents` の 2 列 -/
+theorem problems_nil_columns (consts : List ConstInfo) (s : System) (h : s.problems consts = [])
+    (n : Lean.Name) (hn : n ∈ s.statements) (cs : List OutputColumn)
+    (hc : statedColumns consts n = some cs) :
+    s.outputColumns consts = some cs ∧ cs ≠ [] ∧ (∀ c ∈ cs, c.name ≠ "") ∧
+      (cs.map fun c => Schema.nameKey c.name).Nodup := by
+  have h' : s.columnProblems consts = [] := (List.append_eq_nil_iff.1 h).2
+  have hp := List.flatMap_eq_nil_iff.1 h' n (List.mem_eraseDups.2 hn)
+  simp only [hc, List.append_eq_nil_iff, List.map_eq_nil_iff] at hp
+  refine ⟨?_, columnFaults_nil cs hp.1⟩
+  false_or_by_contra
+  rename_i hne
+  simp [hne] at hp
 
 /-- 意味: 証拠の一覧の、構造上の問題。指している命題が、要件体系にも、正常実行の命題としても無い、使う前提として挙げた名前が
 環境に無いか前提でない。挙げた定理が環境にあるか、その文が証明目標かは、ここでは調べない（検証の
@@ -708,7 +780,7 @@ def Problem.describe : Problem → String
     "the proposition " ++ id ++ " (" ++ (match k with | .post => "post" | .success => "success") ++
       ") is declared more than once"
   | .unknownConstant n => "the constant " ++ n.toString ++ " is not in the compiled project"
-  | .notStatement n => "the constant " ++ n.toString ++ " is named as a statement and is not of type Flowtract.ReqDef (or its target and columns are not literals)"
+  | .notStatement n => "the constant " ++ n.toString ++ " is named as a statement and is not of type Flowtract.ReqDef (or its target and its columns with their names and types are not literals). A statement states the output columns of the final table as `columns := [⟨\"order_id\", .int64⟩, …]`"
   | .notAssumption n => "the constant " ++ n.toString ++ " is named as an assumption and is not of type Flowtract.AssumptionDef (or its declared tables are not literals)"
   | .noSuchProposition id k =>
     "evidence names the proposition " ++ id ++ " (" ++ (match k with | .post => "post" | .success => "success") ++
@@ -717,5 +789,24 @@ def Problem.describe : Problem → String
     "the proposition identifier " ++ normalExecutionId ++ " is reserved for the proposition of normal execution that Flowtract generates"
   | .reservedRequirement =>
     "the requirement identifier " ++ normalExecutionId ++ " is reserved for the requirement of normal execution that Flowtract adds to every requirement system"
+  | .columns n .noColumns =>
+    "the statement " ++ n.toString ++ " states no output column of the final table; write every column with its name and type, in order: `columns := [⟨\"order_id\", .int64⟩, …]`"
+  | .columns n (.emptyName k) =>
+    "the statement " ++ n.toString ++ " states no name for column " ++ toString (k + 1) ++ " of the final table"
+  | .columns n (.repeatedName c) =>
+    "the statement " ++ n.toString ++ " states the column name " ++ c ++ " of the final table more than once (letter case does not tell column names apart in BigQuery)"
+  | .otherColumns n m =>
+    "the statement " ++ n.toString ++ " states other output columns of the final table than the statement " ++ m.toString ++ "; a final table has one list of columns: write it once as a constant and use it in every statement"
+
+/-- 意味: 仕様が述べる出力の列の問題を、画面に示す日本語の文にしたもの。ほかの問題は `Problem.describe` のまま。 -/
+def Problem.describeJa : Problem → String
+  | .columns n .noColumns => "要件の文 " ++ n.toString ++ " が、最終テーブルの出力の列を 1 つも述べていません。"
+  | .columns n (.emptyName k) =>
+    "要件の文 " ++ n.toString ++ " の述べる出力の列のうち、" ++ toString (k + 1) ++ " 番目に名前がありません。"
+  | .columns n (.repeatedName c) =>
+    "要件の文 " ++ n.toString ++ " の述べる出力の列に、名前 " ++ c ++ " が 2 つ以上あります（大文字と小文字の違いは区別しません）。"
+  | .otherColumns n m =>
+    "要件の文 " ++ n.toString ++ " の述べる出力の列が、要件の文 " ++ m.toString ++ " の述べる列と違います。"
+  | p => p.describe
 
 end Flowtract.Spec

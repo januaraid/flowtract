@@ -300,10 +300,10 @@ reading_phrase vvSavedDocumentImplementation (d : Verify.Saved.Document) : "{d}�
 reading_noun vvSavedFormat : "保存結果の形式の名前と版" note "flowtract-saved-result/3。" := Verify.Saved.format
 reading_phrase vvSavedRead (hash : ByteArray → String) (text : String) (j : Adapter.Json) :
     "{hash}を使い、ファイルの本文：{text}と JSON の値：{j}から保存結果を読み取った結果"
-  note "形式名、最初の行のハッシュによる改変の検出、項目の形、実装とソースの識別、検証の 12 個の条件、自己矛盾の無さを順に確かめ、最初に満たさなかったものを理由として断る。ハッシュは本文について、ほかの検査は JSON の値について行い、この定義は両者の関係を確かめない（製品は同じ本文を読んだ JSON の値を渡す。それはこの定義の外のこと）。" := Verify.Saved.read hash text j
+  note "形式名、最初の行のハッシュによる改変の検出、項目の形、実装とソースの識別、検証の 13 個の条件、自己矛盾の無さを順に確かめ、最初に満たさなかったものを理由として断る。ハッシュは本文について、ほかの検査は JSON の値について行い、この定義は両者の関係を確かめない（製品は同じ本文を読んだ JSON の値を渡す。それはこの定義の外のこと）。" := Verify.Saved.read hash text j
 reading_phrase vvSavedLineFeeds (s : String) : "{s}の改行 CR LF を LF にそろえた文字列" := Verify.Saved.lineFeeds s
 reading_phrase vvSavedFeeds (cs : List Char) : "文字の並び{cs}の CR LF を LF にした並び" := Verify.Saved.feeds cs
-reading_noun vvSavedConditionOrder : "検証の 12 個の条件の決まった並び"
+reading_noun vvSavedConditionOrder : "検証の 13 個の条件の決まった並び"
   note "どの報告も、検証の条件をこの順に並べる。" := Verify.Saved.conditionOrder
 reading_phrase vvSavedSummaryIn (j : Adapter.Json) : "{j}が述べる報告の要約（読めなければ値なし）" := Verify.Saved.summaryIn j
 reading_phrase vvSavedConditionsClosed (j : Adapter.Json) : "{j}が述べる条件は、検証の条件の決まった並びのとおりであると判定される"

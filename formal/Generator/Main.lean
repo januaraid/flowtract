@@ -290,6 +290,10 @@ def goalJ (g : Purpose) : String :=
     [("parent", q g.parent), ("requirements", arr (g.requirements.map refJ)),
      ("targets", strs g.targets), ("kind", q g.kind)])
 
+/-- The output columns a specification states, in order: name and type of each. -/
+def columnsJ (cs : List Flowtract.OutputColumn) : String :=
+  arr (cs.map fun c => arr [q c.name, q (Flowtract.Translate.typeName c.type)])
+
 def targetJ (t : TargetInfo) : String :=
   obj ([("name", q t.name), ("title", q t.title)] ++ aboutJs t.about t.description.sections)
 
@@ -568,6 +572,11 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
     ("premiseDeclarations", strs ((dc.changed ++ dc.added ++ dc.removed).filter premiseNames.contains)),
     ("schemas", opt (schemasJ cmp.tables) disp.schemas),
     ("goals", goalsJ (goalDelta old.goals x.goals)),
+    ("outputColumns", arr ((columnChanges old.targets x.targets).map fun (t, ds) =>
+      let side (c : Option Flowtract.OutputColumn) : String :=
+        opt (fun c => arr [q c.name, q (Flowtract.Translate.typeName c.type)]) c
+      obj [("target", q t), ("differences", arr (ds.map fun d =>
+        obj [("position", toString d.position), ("old", side d.stated), ("new", side d.actual)]))])),
     ("targetsAdded", arr (d.targetInfos.added.map targetJ)),
     ("targetsRemoved", arr (d.targetInfos.removed.map targetJ)),
     ("links", arr links),
@@ -636,9 +645,9 @@ def displayJ (h : IO.FS.Stream) (x : Extraction) (d : Display) (cmp : Option Com
   let project := projectOf x
   h.putStr ("],\"targets\":" ++ arr (project.targetNames.map fun n =>
     match x.targets.find? (·.name == n) with
-    | some t => obj ([("name", q n), ("title", q t.title)] ++
+    | some t => obj ([("name", q n), ("title", q t.title), ("columns", opt columnsJ t.columns), ("columnProblems", strs t.columnProblems)] ++
         aboutJs t.about t.description.sections ++ [("described", "true")])
-    | none => obj [("name", q n), ("title", q ""), ("about", q ""), ("described", "false")]))
+    | none => obj [("name", q n), ("title", q ""), ("about", q ""), ("columns", "null"), ("described", "false")]))
   h.putStr (",\"goals\":" ++ arr (x.goals.map goalJ))
   -- the listed requirements each goal refers to (`ItemRef.names`)
   h.putStr (",\"goalItems\":" ++ arr (x.goals.map fun g =>
@@ -887,6 +896,31 @@ def runSchemas (a : Args) (constant : Name) : IO UInt32 := do
     out.flush
     return 0
 
+/-- The targets with the output columns the specification states: read from the
+statements listed for the target, with what is wrong with them. Which columns a system states and
+what is a problem are the definitions of the specification (`Flowtract.Spec.System.outputColumns`,
+`columnProblems`), run on the statements as they were read. -/
+def withColumns (env : Environment) (x : Extraction) : IO Extraction := do
+  let columnsOf (n : Name) : MetaM (Option (List Flowtract.OutputColumn)) := do
+    if !(env.find? n).any (·.type.isConstOf ``Flowtract.ReqDef) then return none
+    let some ts ← Readings.outputColumnsOf (mkApp (.const ``Flowtract.ReqDef.columns []) (.const n [])) | return none
+    return ts.toList.mapM fun (c, t) =>
+      if t == ``Flowtract.Sql.SqlType.int64 then some ⟨c, .int64⟩
+      else if t == ``Flowtract.Sql.SqlType.bool then some ⟨c, .bool⟩ else none
+  let targets ← x.targets.mapM fun t => do
+    let names := ((x.index.filter (·.target == t.name)).flatMap (·.allStatements)).eraseDups
+    let mut consts : List Flowtract.Spec.ConstInfo := []
+    for n in names do
+      if let some cs ← try Readings.runCore env Readings.attemptBudget (columnsOf n.toName) catch _ => pure none then
+        consts := consts ++ [⟨n.toName, "", .statement t.name cs⟩]
+    -- the definitions of the specification, asked about the statements listed for the target
+    let s : Flowtract.Spec.System :=
+      { target := t.name, title := "", requirements := [{ id := "", title := "", conditions :=
+          [{ text := "", propositions := consts.map fun c => { id := "", statement := c.name } }] }] }
+    return { t with columns := s.outputColumns consts
+                    columnProblems := (s.columnProblems consts).map (·.describeJa) }
+  return { x with targets }
+
 unsafe def run (argv : List String) : IO UInt32 := do
   let a ← match parseArgs argv {} with
     | .ok a => pure a
@@ -915,7 +949,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
                            systemsOf := Structured.systemsOf env, srcRoot := bs, libRoot := bl }
         catch e => IO.eprintln s!"baseline: {e}"; return 3
       match extracted with
-      | (.ok x, names) => pure (some (env, x, names))
+      | (.ok x, names) => pure (some (env, ← withColumns env x, names))
       | (.error e, _) => IO.eprintln s!"baseline: {e}"; return 3
     | _, _ => pure none
   let env ← try load sysroot lib (a.roots ++ a.imports) paths catch e => IO.eprintln s!"{e}"; return 3
@@ -926,7 +960,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
                        systemsOf := Structured.systemsOf env, srcRoot := src, libRoot := lib }
     catch e => IO.eprintln s!"{e}"; return 3
   let (x, names) ← match extracted with
-    | (.ok x, names) => pure (x, names)
+    | (.ok x, names) => pure (← withColumns env x, names)
     | (.error e, _) => IO.eprintln e; return 3
   let t2 ← IO.monoMsNow
   let d := display a.limit x (baseline.map (·.2.1))

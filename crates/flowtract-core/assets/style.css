@@ -233,6 +233,7 @@ details.sup > summary { font-size: .95rem; }
 .cxb { margin: .6rem 0; padding: .4rem 0 .4rem .9rem; border-left: 3px solid var(--del); }
 .cxb .cxh { margin: 0 0 .3rem; }
 .cxb h5 { font-size: .82rem; color: var(--soft); margin: .6rem 0 .2rem; font-weight: 600; }
+.cxb .scroll + .scroll { margin-top: .9rem; }
 table.cx th, table.cx td { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
 table.cx td { font-family: var(--mono); font-size: .84rem; }
 tr.cxrow td { background: var(--del-bg); }

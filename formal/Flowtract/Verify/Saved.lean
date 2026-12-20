@@ -553,13 +553,16 @@ def Object.current (sha : ByteArray → String) (o : Object) : Current
 
 /-- **The words by which a Lean source can read a file while it is compiled**: the elaborators that
 read files, the names of `IO` (reading, processes), the ways to run code at compile time and to
-write an elaborator, and the ways to run code that Lean does not see.
+write an elaborator, and the ways to run code that Lean does not see. The names below `IO`
+(`IO.FS`, `IO.Process`, `readFile`, ...) are not listed: a source cannot use them without writing
+`IO` itself, also after `open`, and some of them are ordinary words of titles and comments.
 
-意味: Lean のソースが、コンパイル中にファイルを読む手段になりうる語。ファイルを読む構文（`include_str` など）、
+意味: Lean のソースが、コンパイル中にファイルを読む手段になりうる語。`IO` の下の名前（`IO.Process` など）は、
+`IO` を書かずには使えないので挙げない（題名や注釈にふつうに現れる語もある）。ファイルを読む構文（`include_str` など）、
 `IO` の名前、コンパイル中にコードを実行する構文、elaborator を書くための名前、外部のコードを呼ぶ指定。 -/
 def readingWords : List String :=
   ["include_str", "include_bytes", "includeStr", "includeBytes", "elabIncludeStr", "elabIncludeBytes",
-   "IO", "EIO", "BaseIO", "FS", "readFile", "readBinFile", "FilePath", "Handle", "Process",
+   "IO", "EIO", "BaseIO", "FilePath",
    "#eval", "#eval!", "run_cmd", "run_elab", "run_meta", "run_tac", "run_io", "by_elab",
    "elab", "elab_rules", "term_elab", "command_elab", "Elab", "TermElabM", "CommandElabM", "TacticM",
    "MetaM", "CoreM", "AttrM", "simproc", "dsimproc", "simproc_decl", "dsimproc_decl",
@@ -1000,7 +1003,7 @@ def members : List (String × Shape) :=
   [("schema", .text), ("notice", .list), ("target", .text), ("established", .flag),
    ("exit", .number), ("reason", .object), ("message", .text), ("identity", .object),
    ("provenance", .object), ("targetScope", .textOrNull), ("implementation", .object),
-   ("sources", .list),
+   ("sources", .list), ("outputColumns", .object),
    ("conditions", .list), ("propositions", .list), ("normalExecution", .objectOrNull),
    ("counterexamples", .list), ("unformalizedConditions", .list), ("assumptions", .object),
    ("closure", .object), ("unusedEvidence", .list), ("unmatchedEvidence", .list),
@@ -1193,13 +1196,13 @@ def implementationIn (j : Json) : Option Implementation :=
 
 /-- The conditions of a verification, in the order every report lists them.
 
-意味: 検証の条件の、どの報告も並べる順の一覧（12 個）。 -/
+意味: 検証の条件の、どの報告も並べる順の一覧（13 個）。 -/
 def conditionOrder : List VerifyCondition :=
   [.evidenceConsistent, .wellFormed, .target, .specification, .bindings,
-   .evidenceMatched, .implementation, .environment, .support, .types, .nonempty,
+   .evidenceMatched, .implementation, .environment, .support, .types, .outputColumns, .nonempty,
    .obligations]
 
-/-- 題名: 検証の報告は、検証の 12 個の条件をいつも決まった順に並べる
+/-- 題名: 検証の報告は、検証の 13 個の条件をいつも決まった順に並べる
 
 **Every report lists exactly the conditions `conditionOrder`, in that order**: a document
 `verify` writes has these conditions, and `read` refuses any other list (`conditionsClosed`).
@@ -1224,6 +1227,20 @@ def resultNamed (n : String) : Option Result :=
 def rowIn (run : Bool) (x : Json) : Option (String × Bool × Result) := do
   pure (← x.getStr? "id", run, ← resultNamed (← x.getStr? "result"))
 
+/-- 意味: 保存した文書の、出力の列の並び（`stated` か `sql`）を読んだもの。`null` なら、中身が「なし」の値。読めなければ
+「なし」。 -/
+def columnsIn (j : Json) (side : String) : Option (Option (List OutputColumn)) := do
+  match ← (← j.get? "outputColumns").get? side with
+  | .null => pure none
+  | x => do
+    let cs ← (← x.items?).mapM fun c => do
+      let name ← c.getStr? "name"
+      match ← c.getStr? "type" with
+      | "BOOL" => pure ⟨name, Sql.SqlType.bool⟩
+      | "INT64" => pure ⟨name, Sql.SqlType.int64⟩
+      | _ => none
+    pure (some cs)
+
 /-- **The summary a document states** (`Verify.Summary`): its conditions, and the rows of its
 propositions followed by the row of normal execution, as in a report.
 
@@ -1235,7 +1252,12 @@ def summaryIn (j : Json) : Option Summary := do
   let run ← match ← j.get? "normalExecution" with
     | .null => pure []
     | x => do pure [← rowIn true x]
-  pure { conditions, rows := rows ++ run }
+  let stated ← columnsIn j "stated"
+  let actual ← columnsIn j "sql"
+  pure { conditions, rows := rows ++ run
+         differences := match stated, actual with
+           | some s, some a => columnDifferences s a
+           | _, _ => [] }
 
 /-- **The members a document has to have, computed from the rest of it**: whether the
 verification is established, the exit code, the reason and the first line from its summary
@@ -1248,13 +1270,15 @@ def expected (j : Json) : Option (List (String × Json)) := do
   let s ← summaryIn j
   pure [("established", .bool s.established), ("exit", nat s.exitCode),
     ("reason", verifiedReason s), ("message", .str (verifiedHeadline target s)),
+    ("outputColumns", outputColumnsJson (← columnsIn j "stated") (← columnsIn j "sql")),
     ("notice", strs notice), ("trustBoundary", strs (Translate.trustStatements ++ trustStatements))]
 
 /-- What a document that says "established" must state besides: there is at least one
 proposition, the result of every proposition and of normal execution is `proved`, and no
-counterexample is listed. -/
+counterexample is listed; and the output columns of the SQL are the stated ones. -/
 def rowsProved (j : Json) : Bool :=
   let rows := ((j.get? "propositions").bind (·.items?)).getD []
+  ((j.get? "outputColumns").bind (·.get? "agree")).bind Json.bool? == some true &&
   !rows.isEmpty &&
     (rows ++ [(j.get? "normalExecution").getD .null]).all (fun x =>
       x.getStr? "result" == some "proved") &&
@@ -1370,7 +1394,7 @@ def read (hash : ByteArray → String) (text : String) (j : Json) : Except Strin
               content := .obj (members.filterMap fun m => (j.get? m.1).map fun v => (m.1, v)) }
     | _, _, _, _ => .error "its implementation, its list of source files, its target or its identification cannot be read"
 
-/-- 題名: 読み取りが受け付ける保存結果は、既知の形式で 1 行目が残りと合い、12 個の条件を順に並べ、自分と矛盾せず、SQL とソースが記録された識別どおりである
+/-- 題名: 読み取りが受け付ける保存結果は、既知の形式で 1 行目が残りと合い、13 個の条件を順に並べ、自分と矛盾せず、SQL とソースが記録された識別どおりである
 
 **What is accepted is of the known format, has a first line that fits the rest, states
 exactly the conditions of a verification in their order (`conditionsClosed`), does not
@@ -1381,7 +1405,7 @@ and that a document `verify` writes is accepted — the agreement of the writer 
 reading is no theorem and rests on the finite runs of `scripts/check_saved_results.py`.
 
 **受け付けるのは、知っている形式と版の文書で、1 行目のハッシュ値が残りの内容と合い、条件がちょうど検証の
-12 個の条件をその順に並べたもので（`conditionsClosed`）、自分自身と矛盾せず
+13 個の条件をその順に並べたもので（`conditionsClosed`）、自分自身と矛盾せず
 （`consistent`）、表示する SQL と依存先が、記録されている実装の識別どおりのもので、並べたソースファイルが、
 Lean のソースを除いて、記録されているファイルの識別どおりのものだけである。** 本物であること（Flowtract が書いたこと）は、この
 命題は述べていない。ハッシュ値は、だれでも計算して書ける。`verify` が書いた文書をこの読み取りが受け付ける

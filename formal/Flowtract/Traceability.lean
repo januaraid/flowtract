@@ -348,10 +348,10 @@ def requirements : List Entry := [
             "別の Lean のソースや `flowtract.toml` を文字として読むソース（`include_str` など）があると、読まれる側の変更は lake に見えず、`lake build` でも直らない。そのため、どれかが違えば「確認できない」とし、検証のやり直しを求める。読むかもしれないかは、ソースに現れる語（`Flowtract.Verify.Saved.readingWords`）で、安全側に判断する。",
             "Lean のソースでないファイルは、コンパイル中に読まれるかもしれないので、バイト単位で比べ、違えば再検証を求める。`flowtract.toml` は、それが挙げる要件体系・証拠・スキーマを内容で比べる。",
             "題名などの変更は、要件の比較（変更の種類）に示す。"]]
-          limits := "次の変更は見つからない。固定した版のパッケージや Lean のマクロが、決めた語をソースに書かせずにプロジェクトのファイルを読む場合、語が現れないように組み立てた名前で読む場合、プロジェクトの外のファイルを読む場合。プロジェクトのコードの信頼境界である。" }, statements := [``Flowtract.Verify.Saved.corresponds_same_object, ``Flowtract.Verify.Saved.corresponds_compiled, ``Flowtract.Verify.Saved.reading_not_corresponds, ``Flowtract.Verify.Saved.compiledIsPresent_asksLake, ``Flowtract.Spec.specificationIdentity_same, ``Flowtract.Spec.specificationIdentity_display, ``Flowtract.Spec.specificationIdentity_unformalized, ``Flowtract.Verify.Saved.files_differ] },
+          limits := "次の変更は見つからない。固定した版のパッケージや Lean のマクロが、決めた語をソースに書かせずにプロジェクトのファイルを読む場合、語が現れないように組み立てた名前で読む場合、プロジェクトの外のファイルを読む場合。プロジェクトのコードの信頼境界である。" }, statements := [``Flowtract.Verify.Saved.corresponds_same_object, ``Flowtract.Verify.Saved.corresponds_compiled, ``Flowtract.Verify.Saved.reading_not_corresponds, ``Flowtract.Verify.Saved.compiledIsPresent_asksLake, ``Flowtract.Spec.specificationIdentity_same, ``Flowtract.Spec.specificationIdentity_display, ``Flowtract.Spec.specificationIdentity_unformalized, ``Flowtract.Verify.outcome_formalized, ``Flowtract.Verify.Saved.files_differ] },
       { title := "保存した結果は、命題ごとに属する条件を記録し、別の条件に移った命題、位置だけが変わった条件、文が変わった条件を見分ける",
         description := {
-          summary := "別の条件に属するようになった命題は、移った命題として示す。前に条件を書き加えて位置だけがずれた条件は「条件の位置が変わった」、文を書き換えた条件は「条件の文が変わった」と示す。どれも、それだけで証明が無効になるわけではないので、同じ条件に属する命題の組が変わらない限り、再検証は求めない。"
+          summary := "別の条件に属するようになった命題は、移った命題として示す。前に条件を書き加えて位置だけがずれた条件は「条件の位置が変わった」、文を書き換えた条件は「条件の文が変わった」と示す。2 つの条件の文が入れ替わったときは、今の文が保存したときは別の条件の文だったので、移った命題として示す。どれも、それだけで証明が無効になるわけではないので、同じ条件に属する命題の組が変わらない限り、再検証は求めない。"
           scene := some {
             who := "検証済みの要件を見直している業務担当者"
             situation := "証明は現在のものと一致しているが、保存した後に、2 つの条件の文が入れ替わっていた"
@@ -436,7 +436,7 @@ def requirements : List Entry := [
             "読むのは、次のすべてを満たす文書に限る。",
             .list [
               "1 行目のハッシュ値が残りの内容と合う。",
-              "条件がちょうど検証の 12 個の条件を報告と同じ順に 1 回ずつ並べたものである。",
+              "条件がちょうど検証の 13 個の条件を報告と同じ順に 1 回ずつ並べたものである。",
               "成立したか・終了コード・理由・最初の行が、条件と命題の結果から計算したとおりである。",
               "読み手への注意と信頼境界の文がこの版の決まった文である。",
               "「成立」なら証明されていない命題も反例も無い。",
@@ -1353,7 +1353,7 @@ def requirements : List Entry := [
           technical := "判定が「証明済み」になる場合を漏れなく述べる同値（classify_proved_iff）が、使った前提が明示された前提の範囲内であることを含む。" }, statements := [``Flowtract.unstated_assumption_not_proved, ``Flowtract.classify_proved_iff] },
       { title := "検証が成立した（終了コード 0）なら、前提を満たすどの入力についても、変換した SQL の解決済みの文を依存の順に実行して成功したとき、対象は仕様のどの命題の文も満たす",
         description := {
-          summary := "検証が成立したなら、宣言されたスキーマと明示された前提を満たすどの入力についても、その実行で変換した SQL を依存の順に実行して成功したとき、結果は要件のどの命題の文も満たす。実行が成功すること自体は、正常実行の命題（条件 8）が保証する。"
+          summary := "検証が成立したなら、宣言されたスキーマと明示された前提を満たすどの入力についても、その実行で変換した SQL を依存の順に実行して成功したとき、結果は要件のどの命題の文も満たす。対象の出力の列は、仕様の述べる列と名前・型・順序が一致する（REQ-50）。実行が成功すること自体は、正常実行の命題（条件 8）が保証する。"
           scene := some {
             who := "検証の報告を受け取ったデータ開発者"
             situation := "報告は検証の成立を示していて、終了コードは 0 である"
@@ -1408,7 +1408,7 @@ def requirements : List Entry := [
             "正常実行の命題は Spec.System.allPropositions が加える。種類は成功の保証である。",
             "その前提は、共通の前提と、すべての命題の前提を重複なく並べたものである（Spec.System.mem_runAssumptions）。",
             "命題が 1 つも無い要件体系には加えない（検証するものが無い、のままである。System.allPropositions_nil）。",
-            "前提は verified_run と同じ 2 つ。結論は、宣言されたスキーマに合い（列と型、値のモデルに残る REQUIRED の列に NULL が無いこと）、宣言された入力のテーブルがすべて存在し、要件体系に明示された前提をすべて満たす、どのデータベースと実行文脈についても成り立つ: 成功する実行があり、どの実行も成功であり、事後条件のどの命題についても、成功した実行の対象はその文を満たす（verified_normal_run）。",
+            "前提は verified_run と同じ 2 つ。結論は、宣言されたスキーマに合い（列と型、値のモデルに残る REQUIRED の列に NULL が無いこと）、宣言された入力のテーブルがすべて存在し、要件体系に明示された前提をすべて満たす、どのデータベースと実行文脈についても成り立つ: 成功する実行があり、どの実行も成功であり、事後条件のどの命題についても、成功した実行の対象はその文を満たす（verified_normal_run）。対象の出力の列が仕様の述べる列と一致することも、結論に入っている。",
             "正常実行の目標は、成功の保証の目標と同じ内容で、文を読まない（successGoal_iff_runGoal）。"]
           outOfScope := "verified_run と同じもの。加えて、モデルが許す実行の結果が BigQuery の実行を含むこと（意味論の忠実性）。" }, statements := [``Flowtract.Verify.verified_normal_run, ``Flowtract.Verify.successGoal_iff_runGoal, ``Flowtract.Spec.System.mem_runAssumptions, ``Flowtract.Spec.System.allPropositions_nil] },
       { title := "正常実行は、Flowtract がどの要件体系にも自分で加える要件であり、作成者は外すことも置き換えることもできず、それだけでは検証は成立しない",
@@ -1710,7 +1710,7 @@ def requirements : List Entry := [
             who := "検証の結果を説明する形式仕様の専門家"
             situation := "1 つの命題に、正しい証明、別の版の証明、反例の候補が、まとめて出されている"
             wants := "どの組合せがどの結果になるのかを示して、その命題の表示の根拠を説明する" }
-          technical := "証明済みは、実装の版が検査済みで（識別が整合し、実行設定が対応範囲内）、依存閉包が対応範囲内で、命題の文が対象テーブルに対して定義され列の型が合い、検査を通った証明があり、確認済みの反例も前提の矛盾も無く、その命題の証拠が前提の充足可能性についての食い違い（同じ前提の集合についての有効な証人と有効な矛盾の証明。相手はほかの命題の証拠でもよい）に加わっていないとき、かつそのときに限る。反例ありは、同じ 3 つのことが成り立ち、確認済みの反例があり、検査と監査を通り明示された前提だけを使う証明が無く、その命題の証拠が前提の充足可能性についての食い違いに加わっていないとき、かつそのときに限る（充足可能性の証人の無い証明や、明示された前提の矛盾が示された証明でも、検査と監査を通り明示された前提だけを使うものがあれば、反例ありにはならない。そのとき判定が証明済みの証拠も無い）。版が検査済みでない、または文が対象に合わない命題は、証拠が何であっても、証明済みにも反例ありにもならない。" },
+          technical := "証明済みは、実装の版が検査済みで（識別が整合し、実行設定が対応範囲内）、依存閉包が対応範囲内で、命題の文が対象テーブルに対して定義され列の型が合い、SQL の出力の列の名前と順序も文の述べるとおりで、検査を通った証明があり、確認済みの反例も前提の矛盾も無く、その命題の証拠が前提の充足可能性についての食い違い（同じ前提の集合についての有効な証人と有効な矛盾の証明。相手はほかの命題の証拠でもよい）に加わっていないとき、かつそのときに限る。反例ありは、版・依存閉包・列の型の 3 つについて同じことが成り立ち（出力の列の名前は問わない）、確認済みの反例があり、検査と監査を通り明示された前提だけを使う証明が無く、その命題の証拠が前提の充足可能性についての食い違いに加わっていないとき、かつそのときに限る（充足可能性の証人の無い証明や、明示された前提の矛盾が示された証明でも、検査と監査を通り明示された前提だけを使うものがあれば、反例ありにはならない。そのとき判定が証明済みの証拠も無い）。版が検査済みでない、または文が対象に合わない命題は、証拠が何であっても、証明済みにも反例ありにもならない。" },
         statements := [``Flowtract.rowResult_proved_iff, ``Flowtract.rowResult_refuted_iff, ``Flowtract.rowResult_refuted_not_proved] },
       { title := "未証明の理由「証拠なし」「証拠の食い違い」「対応範囲外」「入力が使えない」は、決まった場合にだけ挙がる",
         description := {
@@ -3664,12 +3664,12 @@ def requirements : List Entry := [
           trust := "行がどのテーブルのものかを、組み立て直した命題から決めること（formal/Generator/Reading/Columns.lean）。"
           limits := "最終テーブルの列の名前は、要件の文が明示したものである。コンパイルした SQL の列の名前と一致するかは、検証が確かめる。" },
         statements := [``Flowtract.Reading.posOf_nameAt, ``Flowtract.Reading.nameAt_inj, ``Flowtract.Reading.nameAt_declared, ``Flowtract.Reading.columnsFor_agree] },
-      { title := "技術的な定義として扱うのは、要件の文の対象テーブル名と列の一覧だけで、どちらも証明目標の内容を変えない", description := {
+      { title := "命題の守るべきことと分けて示すのは、要件の文の対象テーブル名と出力の列の一覧だけで、どちらも証明目標の内容を変えない", description := {
           scene := some {
             who := "業務の要件を確かめる担当者"
-            situation := "要件の読み下しに、守るべきことと、列の一覧などの技術的な定義が並んでいる"
+            situation := "要件の読み下しに、値について守るべきことと、対象テーブルと列の一覧が並んでいる"
             wants := "守るべきことだけを先に読み、たたまれた部分に制約が隠れていないと信頼する" }
-          summary := "区別の根拠は構造体の項目だけである。挙げていない項目は、すべて守るべきこととして扱う。" },
+          summary := "区別の根拠は構造体の項目だけである。挙げていない項目は、すべて守るべきこととして扱う。出力の列も守るべき約束であり、証明ではなく、SQL の出力の列との照合が確かめる（REQ-50）。画面は、列の名前を、たたんだ見出しにも示す。" },
         statements := [``Flowtract.Reading.technical_fields, ``Flowtract.Reading.goal_without_identification] },
       { title := "利用シーンの書かれていない条件は、品質検査が、その場所とともに必ず挙げる", description := {
           scene := some {
@@ -3735,6 +3735,73 @@ def requirements : List Entry := [
               how := "ページの自己検査と scripts/check_viewer.py が、描いた文字とデータの文字列を比べる" }]
           implementation := "JavaScript の動作であり、義務 OBL-READ-001 として残す。"
           notFormal := "画面を描く JavaScript の動作についての条件であり、証明の外にある。証明義務 OBL-READ-001 として残す。" },
+        statements := [] }],
+    theorems := [] },
+  { id := "REQ-50",
+    title := "最終テーブルの出力の列の名前・型・順序を仕様に明示し、SQL の出力の列がそれと一致するときだけ検証を成立させる",
+    category := "証明と判定",
+    shape := .several,
+    purpose := "最終テーブルの列の名前は、それを読む人やシステムへの約束である。同じ型の 2 つの列が入れ替わっても、値の型も行数も変わらないので、気付かれないまま下流が誤った値を読む。そこで、列の名前を仕様に書き、業務の条件と同じく、SQL がそれに従うことを検証の対象にする。",
+    description := {
+      summary := "仕様が述べる最終テーブルの出力の列と、SQL の出力の列の照合。"
+      scope := [.list [
+        "列は、要件の文（ReqDef の columns）に、名前と型を順に並べて書く。一覧を 1 つの定数にして、どの文からも使う。",
+        "名前は、大文字と小文字の違いも区別して比べる。BigQuery は列名の大文字と小文字を区別しないが、テーブルを読む側が区別しないとは限らないので、安全な側に倒す。",
+        "SQL の出力の列は、今回の SQL を解析した結果から導く。証明は要らず、作成者がこの照合を省く方法は無い。",
+        "上流のテーブルの列の名前は、SQL の解析のときに解決されている。上流の列名を変えて参照が切れれば、SQL の解析が失敗するので、ここでは扱わない。"]]
+      outOfScope := [.list [
+        "実際のテーブルの列。SQL の実行の後で、枠組みや BigQuery、ほかの処理が列の名前を変えること。",
+        "最終テーブルを読む下流のビューやシステムが、その列名を使っていること。",
+        "列の説明、STRUCT の中の項目の順序。",
+        "述べた列名が、業務上正しい名前であること。"]]
+      trust := "SQL の解析器が、出力の列の名前と型を BigQuery と同じに解決すること。" },
+    guarantees := [
+      { title := "検証が成立した（終了コード 0）なら、SQL の最終テーブルの出力の列は、どの命題の文が述べる列とも、名前・型・順序のすべてが一致する",
+        description := {
+          summary := "成立の報告には、仕様の列と SQL の列の両方が載り、食い違いは無い。"
+          scene := some {
+            who := "最終テーブルを読む集計システムの担当者"
+            situation := "パイプラインの SQL が書き直され、検証は成立している"
+            wants := "列の名前・型・順序が約束のとおりであると知り、自分の側を直さずに読み続ける" }
+          confirm := [{ what := "実際のテーブルの列が、仕様の述べる列と同じであること"
+                        how := "デプロイの後で、テーブルの列名・型・順序を見比べる" }]
+          technical := "Lean のカーネルの答えは使わない。判定の定義（outputColumnsOk）と、SQL の答えから列を導く定義（Resolved.derivedColumns）だけで決まる。" },
+        statements := [``Flowtract.Verify.verified_output_columns, ``Flowtract.Verify.verified_columns_agree, ``Flowtract.established_columns, ``Flowtract.verify_columns_stated] },
+      { title := "出力の列が 1 つでも違えば、型が同じで名前だけの違いでも、どんな証明があっても検証は成立せず、違う列をすべて、位置と両方の名前・型とともに挙げる",
+        description := {
+          summary := "同じ型の 2 つの列の入れ替え、名前の変更、大文字と小文字だけの違いが当てはまる。検証の理由は「SQL が、仕様の述べる列を持たない」ことであり、証明が足りないことではない。型と数が合っていれば、終了コードは 1 である。確認された反例は、列の違いがあっても反例として示す。"
+          scene := some {
+            who := "SQL を書き直したデータ開発者"
+            situation := "注文番号と顧客番号の 2 つの整数の列の別名を、取り違えて書いた"
+            wants := "どの位置の列が、どの名前であるべきかを、検証の報告の最初で知る" }
+          technical := "型か数が違うときは、要件の文が対象に合わない入力の不備（終了コード 3）のままで、そのときも違う列を挙げる。" },
+        statements := [``Flowtract.output_columns_mismatch_rejected, ``Flowtract.output_columns_reason, ``Flowtract.columns_differences_listed, ``Flowtract.mem_columnDifferences, ``Flowtract.exchanged_columns_differ, ``Flowtract.rowReasons_outputColumns_iff, ``Flowtract.outputColumns_hide_no_counterexample] },
+      { title := "仕様の不備が無いと判定した要件体系では、どの要件の文も同じ出力の列を述べ、列は 1 つ以上あり、名前は空でなく、大文字と小文字の違いを除いて重複しない",
+        description := {
+          summary := "列の無い一覧、名前の無い列、重複した名前、文どうしの違いは、SQL と比べる前に、仕様の不備として挙げる。"
+          scene := some {
+            who := "要件の文を書いた外部の AI"
+            situation := "列を 1 つ足したとき、ほかの列と大文字と小文字だけが違う名前を付けた"
+            wants := "BigQuery では同じ名前になる列だと、SQL と比べる前に知って直す" }
+          technical := "下書きの検査（check）と検証（verify）は、同じ定義（Spec.System.columnProblems）を使う。検証は、この不備があれば、入力の不備（終了コード 3）で終わる。" },
+        statements := [``Flowtract.Spec.problems_nil_columns, ``Flowtract.Verify.fault_none_columns, ``Flowtract.columnFaults_nil] },
+      { title := "2 つの版の要件の比較は、ある検証対象の出力の列が違えば、名前だけの違いでも、その対象を違う列とともに挙げる",
+        description := {
+          scene := some {
+            who := "要件の変更を承認する人"
+            situation := "変更の説明には、条件の追加のことしか書かれていない"
+            wants := "列の名前も変わっているなら、下流への影響を確かめてから承認する" } },
+        statements := [``Flowtract.Catalog.columnChanges_listed] },
+      { title := "仕様が述べる出力の列は、検証の結果が無くても、要件カタログと作業パッケージに示す",
+        description := {
+          scene := some {
+            who := "最終テーブルを使い始める分析担当者"
+            situation := "SQL はまだ書かれておらず、検証の結果も無い"
+            wants := "どの名前の列を、どの型で読めるようになるかを、要件のページで知る" }
+          confirm := [
+            { what := "検証の結果を渡さずに作ったカタログにも、列の名前・型・順序が載ること"
+              how := "scripts/check_saved_results.py が、結果を渡さずに作ったカタログの列を、仕様と見比べる" }]
+          notFormal := "カタログの生成器と画面が、読み取った列を書き出すことについての条件であり、形式仕様の定義の間の関係ではない。" },
         statements := [] }],
     theorems := [] }]
 

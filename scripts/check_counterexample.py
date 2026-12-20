@@ -256,15 +256,21 @@ class Scenes:
             return report.get("normalExecution") or {}
         return next((p for p in report.get("propositions", []) if p.get("id") == proposition), {})
 
-    def expect_confirmed(self, what, code, out, report, proposition, violates, rows, outcome, sample=None, jout=b""):
+    def expect_confirmed(self, what, code, out, report, proposition, violates, rows, outcome, sample=None, jout=b"", differ=False):
         """The run reports exactly one confirmed counterexample, for `proposition`, with the data given
-        (`rows`: the rows of the orders; `outcome`: the rows of the target, or None for a failing run)."""
+        (`rows`: the rows of the orders; `outcome`: the rows of the target, or None for a failing run).
+        `differ`: the SQL also gives other output columns than stated, which is the first reason of the report;
+        the counterexample is reported all the same."""
         self.confirmed += 1
         check(code == 1, f"{what}: verify ends with 1 (it ended with {code})")
         check(out.startswith(NOT_ESTABLISHED) and not says_established(out.encode(), b""), f"{what}: the headline is {NOT_ESTABLISHED}")
         check("COUNTEREXAMPLE" in out and "counterexample CONFIRMED" in out and "BigQuery" in out, f"{what}: the text report names the confirmed counterexample and its scope")
-        check(report.get("established") is False and (report.get("reason") or {}).get("code") == "counterexample" and proposition in (report.get("reason") or {}).get("propositions", []),
-              f"{what}: the reason of the JSON report is a counterexample for {proposition} ({report.get('reason')!r})")
+        if differ:
+            check(report.get("established") is False and (report.get("reason") or {}).get("code") == "outputColumns" and (report.get("outputColumns") or {}).get("differences"),
+                  f"{what}: the first reason is the output columns, and the report lists them ({report.get('reason')!r})")
+        else:
+            check(report.get("established") is False and (report.get("reason") or {}).get("code") == "counterexample" and proposition in (report.get("reason") or {}).get("propositions", []),
+                  f"{what}: the reason of the JSON report is a counterexample for {proposition} ({report.get('reason')!r})")
         check(self.rows(report, proposition).get("result") == "counterexample", f"{what}: the result of {proposition} is counterexample")
         others = [p.get("id") for p in report.get("propositions", []) + [report.get("normalExecution") or {}] if p.get("result") == "counterexample" and p.get("id") != proposition]
         check(others == [], f"{what}: no other proposition is reported as counterexample ({others})")
@@ -301,6 +307,8 @@ class Scenes:
               f"{what}: the confirmed facts and the note of the author are apart")
         check(isinstance(c.get("expected"), str) and isinstance(c.get("reason"), str) and isinstance((c.get("premisesThatHold") or {}).get("statedAssumptions"), list),
               f"{what}: it states the expected property, the reason and the premises that hold")
+        if outcome is not None:
+            check(result.get("columns") == ["order_id", "customer_id", "amount_cents"], f"{what}: the rows of the result stand under the column names the specification states ({result.get('columns')!r})")
         if violates == "businessRequirement":
             check(all(isinstance(c.get(k), str) and c.get(k) for k in ("requirement", "condition", "statement")), f"{what}: it names the requirement, the condition and the statement")
         if sample and self.samples:
@@ -516,7 +524,7 @@ class Scenes:
         original = module_path(project, TEST + ".Proofs").read_text(encoding="utf-8")
         write(module_path(project, TEST + ".Proofs"), stale)
         code, out, report, _ = self.verify("scene 5 (changed SQL)", project, compiled)
-        self.expect_confirmed("scene 5 (changed SQL)", code, out, report, "T-01.from-orders", "businessRequirement", [[1, 2, 3, False]], [[2, 1, 3]])
+        self.expect_confirmed("scene 5 (changed SQL)", code, out, report, "T-01.from-orders", "businessRequirement", [[1, 2, 3, False]], [[2, 1, 3]], differ=True)
         # the SQL of the fixture; the Lean files, the generated module included, are left as they were
         code, out, report, _ = self.verify("scene 5 (the fixture's SQL, files left)", project, None)
         self.expect_none("scene 5 (the fixture's SQL, files left)", code, out, report, 1, "T-01.from-orders", 1)

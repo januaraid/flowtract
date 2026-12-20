@@ -405,6 +405,7 @@ def world (res : Digest → Option (NodeProgram Query)) (g : Dependency.Graph)
   semantics := "semantics:example"
   catalog _ := cat₀
   graph d := if d == "art" then some g else none
+  outputColumns d t := if d == "art" && t == "mart.sales" then some [⟨"amount", .int64⟩] else none
   config d := if d == "cfg" then some ⟨true, supportedDialect, supportedEngine⟩
     else none
   spec d t := if d == sp.specDigest && t == "mart.sales" then some sp else none

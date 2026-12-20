@@ -35,6 +35,7 @@ structure Alike (c c' : Checkers) (r r' : Request) (f : ProofEvidence → ProofE
     environmentOk c r.impl.version r.closureOrder
   closure : closureStatus c' r'.impl.version = closureStatus c r.impl.version
   types : ∀ p, reqTypeOk c' r' p = reqTypeOk c r p
+  columns : ∀ p, outputColumnsOk c' r' p = outputColumnsOk c r p
   allTypes : typesOk c' r' = typesOk c r
   observed : ∀ e ∈ r.evidence, ∀ p,
     observeWith c' (r.spec.statedFor p) (genGoal r.spec r'.impl.version p) (f e).goal
@@ -146,7 +147,7 @@ theorem row (h : Alike c c' r r' f) (p : PropSpec) : rowOutcome c' r' p = rowOut
       simp only [Function.comp, h.verdict p e (List.mem_filter.1 he).1]
     have he : (attemptsOf r' p).isEmpty = (attemptsOf r p).isEmpty := by
       rw [h.attempts, List.isEmpty_map]
-    simp only [h.anomaly, h.hasVerdict, hf, he]
+    simp only [h.anomaly, h.hasVerdict, h.columns, hf, he]
 
 private theorem all_congr {α : Type} {l : List α} {p q : α → Bool} (h : ∀ a ∈ l, p a = q a) :
     l.all p = l.all q := by
@@ -172,13 +173,23 @@ theorem conditions (h : Alike c c' r r' f) : verifyConditions c' r' = verifyCond
     rw [Bool.eq_iff_iff, provedNoConflict_iff, provedNoConflict_iff,
       ← h.spec, provedNoConflict_hasVerdict, h.spec, provedNoConflict_hasVerdict]
     simp only [h.hasVerdict]
+  have h4 : columnsOk c' r' = columnsOk c r := by
+    unfold columnsOk
+    rw [h.spec]
+    exact all_congr fun p _ => h.columns p
   unfold verifyConditions
-  rw [h1, h2, h3, h.bindings, h.identity, h.environment, h.closure, h.allTypes, h.readSpec,
+  rw [h1, h2, h3, h4, h.bindings, h.identity, h.environment, h.closure, h.allTypes, h.readSpec,
     h.spec, h.target]
 
 end Alike
 
 /-! ## Two runs on translations with the same content -/
+
+private theorem columns_read (j : Input) (L : ReqLib) (n : String) :
+    (checkers j L).outputColumns (request j).impl.version.compiledArtifact n =
+      outputColumnsOf j.translation n := by
+  simp only [checkers]
+  exact ite_eq_left rfl
 
 /-- **The two translations say the same**: the same target, the same nodes (name, kind, query,
 definition) in the same order, the same declared input tables. Nothing is said about the rest:
@@ -299,6 +310,19 @@ private theorem alike_from (i : Input) (L : ReqLib) (t : Translation) (rv : Dige
     intro p
     unfold reqTypeOk targetSchema
     rw [hlib, hres, hcat, hcc, hst]; rfl
+  have hcol : ∀ p, outputColumnsOk (checkers (i.from t rv) L) (request (i.from t rv)) p =
+      outputColumnsOk (checkers i L) (request i) p := by
+    intro p
+    have hout : ∀ n, outputColumnsOf t n = outputColumnsOf i.translation n := by
+      intro n; unfold outputColumnsOf; rw [h.nodes]
+    have hread : (checkers (i.from t rv) L).outputColumns
+          (request (i.from t rv)).impl.version.compiledArtifact =
+        (checkers i L).outputColumns (request i).impl.version.compiledArtifact := by
+      funext n
+      rw [columns_read, columns_read]
+      exact hout n
+    unfold outputColumnsOk
+    rw [hread, hst]; rfl
   have hw : ∀ as a, satResult (checkers (i.from t rv) L) as a = satResult (checkers i L) as a := by
     intro as a
     have : (checkers (i.from t rv) L).satWitness as = (checkers i L).satWitness as := by
@@ -346,6 +370,7 @@ private theorem alike_from (i : Input) (L : ReqLib) (t : Translation) (rv : Dige
       environment := ?_
       closure := ?_
       types := hty
+      columns := hcol
       allTypes := ?_
       observed := ?_ }
   · show (if _ then some (i.from t rv).spec else none) = (if _ then some i.spec else none)

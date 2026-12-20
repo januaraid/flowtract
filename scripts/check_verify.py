@@ -44,6 +44,9 @@ and a Lean project to the printed report, delivers those decisions:
   the whole area as a run of the weaker project left it, and the build directory of the user — the sources
   stay as they are, and the verification is still not established and identifies the same statement as
   before;
+* output columns: stated columns that are exchanged, renamed, written in another letter case, fewer, or
+  repeated, and exchanged aliases in the SQL, keep a verification with valid proofs from being established;
+  the report and the work package name exactly the columns that differ;
 * the same project is used for all the cases that must not be established, one after the other, with its
   build area kept: what an earlier run built for other sources (another proof, another generated module,
   another requirement) never makes a later run established;
@@ -3323,6 +3326,54 @@ def check_cases(r, made):
     check(code == 0 and text(out).startswith(ESTABLISHED), f"the project of the cases, put back as it was, is established again (exit {code})")
 
 
+def check_output_columns(r, made):
+    """The stated output columns against those of the SQL. The proofs are the ones that prove the goals of the run: only
+    the columns of the statement (or the aliases of the SQL) are changed."""
+    print("output columns of the final table")
+    made.shop = r.shop
+    stated = '⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩'
+    exchanged = [(1, "amount_cents", "customer_id"), (2, "customer_id", "amount_cents")]
+    cases = [("exchanged", '⟨"order_id", .int64⟩, ⟨"amount_cents", .int64⟩, ⟨"customer_id", .int64⟩', 1, "outputColumns", exchanged),
+             ("renamed", stated.replace("amount_cents", "amount"), 1, "outputColumns", [(2, "amount", "amount_cents")]),
+             ("letter case", stated.replace("order_id", "Order_ID"), 1, "outputColumns", [(0, "Order_ID", "order_id")]),
+             ("one column missing", stated.rsplit(", ⟨", 1)[0], 3, "types", [(2, None, "amount_cents")]),
+             ("a name twice", stated.replace("customer_id", "ORDER_ID"), 3, None, None),
+             ("no column", "", 3, None, None)]
+
+    def named(c):
+        return c and c["name"]
+
+    def differences(doc):
+        return [(d["position"], named(d["stated"]), named(d["sql"])) for d in (doc.get("outputColumns") or {}).get("differences", [])]
+
+    for fw in ("dataform", "dbt"):
+        for name, columns, expected, reason, found in cases if fw == "dataform" else cases[:1]:
+            project = made.project(fw, f"columns-{fw}")
+            replace_in(project / "Shop" / "PipelineTest" / "Requirements.lean", stated, columns)
+            code, out, err = r.run("verify", [*r.pipeline(fw, project), "--format", "json"])
+            check(code == expected and not says_established(out, err), f"{fw}, {name}: ends with {expected} and nothing says established (exit {code}: {text(err)[:400]})")
+            if found is None:
+                check("output column" in text(err) + text(out), f"{fw}, {name}: the fault of the stated columns is named ({text(err)[:400]})")
+                continue
+            doc = json.loads(out)
+            check(doc["reason"]["code"] == reason and doc["outputColumns"]["agree"] is False and differences(doc) == found,
+                  f"{fw}, {name}: the reason is {reason}, and the report lists exactly the columns that differ ({doc['reason']['code']}: {differences(doc)})")
+            check(all(p["result"] == "notProved" for p in doc["propositions"]) and not doc["established"], f"{fw}, {name}: no proposition is shown as proved")
+            if name == "exchanged":
+                out_dir = made.tmp / f"columns-package-{fw}"
+                code, out, err = r.run("instruct", ["--task", "prove", *r.pipeline(fw, project), "--out", out_dir, "--overwrite", "yes"])
+                package = out_dir / "flowtract-work-package.json"
+                check(code == 0 and package.is_file() and differences(json.loads(package.read_bytes())) == found, f"{fw}, {name}: the work package lists the same differences (exit {code}: {text(err)[:300]})")
+    # the aliases of the SQL are exchanged, the specification stays
+    compiled = sql(f"SELECT order_id, amount_cents AS customer_id, customer_id AS amount_cents FROM {ORDERS} WHERE NOT is_cancelled AND 0 < amount_cents")(project, made)
+    code, out, err = r.run("verify", [*r.pipeline("dataform", made.project("dataform", "columns-dataform"), ["--compiled", compiled])])
+    check(code == 1 and not says_established(out, err), f"a SQL whose columns hold each other's values under the stated names is not established (exit {code})")
+    compiled = sql(f"SELECT order_id, customer_id AS amount_cents, amount_cents AS customer_id FROM {ORDERS} WHERE NOT is_cancelled AND 0 < amount_cents")(project, made)
+    code, out, err = r.run("verify", [*r.pipeline("dataform", made.project("dataform", "columns-dataform"), ["--compiled", compiled]), "--format", "json"])
+    doc = json.loads(out)
+    check(code == 1 and doc["reason"]["code"] == "outputColumns" and differences(doc) == [(p, b, a) for p, a, b in exchanged], f"exchanged aliases in the SQL: not established, for the columns (exit {code}: {doc['reason']})")
+
+
 def check_usage(r, made):
     print("command line")
     project = made.project("dataform", "established-dataform")
@@ -3517,6 +3568,7 @@ SECTIONS = {
     "display-texts": lambda r, made: check_display_texts(r, made),
     "draft": lambda r, made: check_draft(r, made),
     "cases": lambda r, made: check_cases(r, made),
+    "output-columns": lambda r, made: check_output_columns(r, made),
     "compiled-replaced": lambda r, made: check_compiled_replaced(r, made),
     "read-file": lambda r, made: check_read_file(r, made),
     "package-read-file": lambda r, made: check_package_read_file(r, made),
@@ -3545,7 +3597,7 @@ SECTIONS = {
     "measure": lambda r, made: measure(r, made),
 }
 PARTS = {
-    2: [["established", "instruct", "fixture", "pipe-syntax", "required", "shared", "display-texts", "draft", "cases", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
+    2: [["established", "instruct", "fixture", "pipe-syntax", "required", "shared", "display-texts", "draft", "cases", "output-columns", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
         ["layouts", "cache", "build-time-code", "race", "identity", "removal", "output-places", "users-build", "lakefile", "packages", "git-packages", "formal-package", "package-places", "named-paths",
          "concurrent", "interrupted", "left-over", "memory", "usage", "without-toolchain", "measure"]],
 }

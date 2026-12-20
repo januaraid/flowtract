@@ -102,6 +102,8 @@ structure Checkers where
   catalog : Digest → Catalog
   /-- 意味: コンパイル済み成果物の識別子から、ノードの依存グラフを読む読取り器。読めなければ結果は無い。 -/
   graph : Digest → Option Dependency.Graph
+  /-- 意味: コンパイル済み成果物の識別子とノードの名前から、そのノードの出力の列の名前と型を、SQL の出力の順に読む読取り器。読めなければ結果は無い。 -/
+  outputColumns : Digest → String → Option (List OutputColumn)
   /-- 意味: 実行設定の識別子から、実行設定（書込みが不可分か、方言、エンジン）を読む読取り器。読めなければ結果は無い。 -/
   config : Digest → Option ExecConfig
   /-- The digest of the formal semantics these checkers work with: what the running tool
@@ -648,6 +650,29 @@ theorem reqTypeOk_iff (c : Checkers) (r : Request) (p : PropSpec) :
   unfold reqTypeOk ReqTypeValid
   cases c.lib.req p.statement <;> simp
 
+/-- The output columns of the target — their names, types and order — are those the statement
+states. Names are compared exactly, letter case included: BigQuery ignores the case of a column
+name, the readers of the table need not.
+
+意味: 命題の文が述べる最終テーブルの列が、実装の SQL の出力の列と、数・順序・名前・型のすべてで一致するかを計算する。名前は、大文字と小文字の違いも区別して比べる（BigQuery は区別しないが、テーブルを読む側のシステムが区別することがある）。
+
+例: 文が `order_id`、`amount_cents` の 2 列を述べ、SQL が `amount_cents`、`order_id` の順に出力すれば false。型がどちらも INT64 でも false。 -/
+def outputColumnsOk (c : Checkers) (r : Request) (p : PropSpec) : Bool :=
+  match c.lib.req p.statement with
+  | some rd => c.outputColumns r.impl.version.compiledArtifact r.spec.target == some rd.columns
+  | none => false
+
+/-- 意味: 命題の文が述べる最終テーブルの列が、実装の SQL の出力の列と、数・順序・名前・型のすべてで一致すること。 -/
+def OutputColumnsValid (c : Checkers) (r : Request) (p : PropSpec) : Prop :=
+  ∃ rd, c.lib.req p.statement = some rd ∧
+    c.outputColumns r.impl.version.compiledArtifact r.spec.target = some rd.columns
+
+/-- 題名: 出力の列の確認（真偽値）が真になるのは、文が述べる列と SQL の出力の列が一致するとき、かつそのときに限る -/
+theorem outputColumnsOk_iff (c : Checkers) (r : Request) (p : PropSpec) :
+    outputColumnsOk c r p = true ↔ OutputColumnsValid c r p := by
+  unfold outputColumnsOk OutputColumnsValid
+  cases c.lib.req p.statement <;> simp
+
 /-! ### The tables a stated assumption is about
 
 An assumption declares the tables it is about (`AssumptionDef.declared`), and its truth
@@ -791,6 +816,15 @@ theorem typesOk_iff (c : Checkers) (r : Request) : typesOk c r = true ↔ TypesV
   simp [typesOk, TypesValid, List.all_eq_true, reqTypeOk_iff, Option.isSome_iff_exists,
     assumptionsScopedOk_iff, and_assoc]
 
+/-- 意味: 仕様の命題のすべてについて、文が述べる最終テーブルの列が SQL の出力の列と一致すること（`outputColumnsOk`）を計算する。 -/
+def columnsOk (c : Checkers) (r : Request) : Bool :=
+  r.spec.propositions.all (outputColumnsOk c r)
+
+/-- 題名: 出力の列の検査の計算が真であることと、どの命題の文が述べる列も SQL の出力の列と一致することは同値 -/
+theorem columnsOk_iff (c : Checkers) (r : Request) :
+    columnsOk c r = true ↔ ∀ p ∈ r.spec.propositions, OutputColumnsValid c r p := by
+  simp [columnsOk, List.all_eq_true, outputColumnsOk_iff]
+
 /-! ### Whole-closure support
 
 For constructs without formal semantics the source semantics is a deliberate
@@ -893,7 +927,7 @@ environment is supported, the whole closure translates, and the statement of the
 proposition is defined for the target with the target's columns. `none` when all of this
 holds; otherwise the reason why the proposition is not proved, whatever evidence exists.
 
-意味: 命題 1 つの検査が、形式化された意味論の中で行われるかどうか。実装の版の入力が使えない（依存グラフや実行設定が読めない、依存閉包が成果物のものと一致しない）なら「入力が使えない」、実行環境が対応範囲外か依存閉包が翻訳できない（意味の定められていない更新方式を含む）なら「未対応」、命題の文が要件ライブラリに定義されていないか対象テーブルとその列の型に合わないなら「入力が使えない」。どれにも当たらなければ「なし」で、そのときだけ証拠の判定が命題の結果になる。
+意味: 命題 1 つの検査が、形式化された意味論の中で行われるかどうか。実装の版の入力が使えない（依存グラフや実行設定が読めない、依存閉包が成果物のものと一致しない）なら「入力が使えない」、実行環境が対応範囲外か依存閉包が翻訳できない（意味の定められていない更新方式を含む）なら「未対応」、命題の文が要件ライブラリに定義されていないか対象テーブルとその列の型に合わないなら「入力が使えない」、SQL の出力の列の名前が文の述べるものと違うなら「出力の列が仕様と違う」。どれにも当たらなければ「なし」で、そのときだけ証拠の判定が命題の結果になる。
 
 例: 書込みが不可分でない実行設定なら「未対応」。依存閉包の記録がコンパイル済み成果物の依存グラフと一致しなければ「入力が使えない」。 -/
 def propositionPrecheck (c : Checkers) (r : Request) (p : PropSpec) : Option NotProvedReason :=
@@ -2098,7 +2132,7 @@ def obligationsOk (c : Checkers) (r : Request) : Bool :=
   r.spec.propositions.all fun p =>
     provedNoConflict r.evidence (fun e => e.key == p.key) (evidenceVerdict c r.spec r.impl.version p)
 
-/-- 意味: 要件検証の基準となる定義。依頼 r の検証が成立するなら true。仕様が整っていること、対象テーブルの一致、依頼の仕様が入力の仕様から読んだ内容そのものであること、命題が 1 つ以上あること、証拠の来歴、証拠がどれも仕様の命題に対応すること、版の検査、閉包が対応範囲内であること、型、命題の証明のすべての検査に通ったときだけ true になる。技術的な条件だけを判定し、要件が妥当か、承認されたかは判定しない。明示された前提が実データで成り立つかも判定しない。
+/-- 意味: 要件検証の基準となる定義。依頼 r の検証が成立するなら true。仕様が整っていること、対象テーブルの一致、依頼の仕様が入力の仕様から読んだ内容そのものであること、命題が 1 つ以上あること、証拠の来歴、証拠がどれも仕様の命題に対応すること、版の検査、閉包が対応範囲内であること、型、出力の列、命題の証明のすべての検査に通ったときだけ true になる。技術的な条件だけを判定し、要件が妥当か、承認されたかは判定しない。明示された前提が実データで成り立つかも判定しない。
 
 例: 命題 5 件すべてに証明済みの証拠があり、ほかの検査にもすべて通る `sales_daily` の依頼は true。証拠が 1 件でも反証済みなら false。 -/
 def verify (c : Checkers) (r : Request) : Bool :=
@@ -2106,9 +2140,10 @@ def verify (c : Checkers) (r : Request) : Bool :=
     c.spec r.spec.specDigest r.target == some r.spec && !r.spec.propositions.isEmpty &&
     bindingsOk r && evidenceMatchedOk r &&
     versionOk c r.spec.target r.impl.version r.closureOrder &&
-    closureStatus c r.impl.version == .supported && typesOk c r && obligationsOk c r
+    closureStatus c r.impl.version == .supported && typesOk c r &&
+    columnsOk c r && obligationsOk c r
 
-/-- 意味: 要件検証が成立する依頼の条件を、項目ごとに述べたもの。仕様が整っている、対象テーブルが一致する、依頼の仕様が入力の仕様から読んだ内容そのものである、命題が 1 つ以上ある、証拠の来歴がこの依頼のものである、証拠がどれも仕様の命題に対応する、実装の版が検査済みで対応範囲内、閉包全体が翻訳できる、型が合う、命題がすべて証明済みで矛盾する証拠が無い。`verify` はこの条件が成り立つときに限り true を返す（`verify_iff`）。
+/-- 意味: 要件検証が成立する依頼の条件を、項目ごとに述べたもの。仕様が整っている、対象テーブルが一致する、依頼の仕様が入力の仕様から読んだ内容そのものである、命題が 1 つ以上ある、証拠の来歴がこの依頼のものである、証拠がどれも仕様の命題に対応する、実装の版が検査済みで対応範囲内、閉包全体が翻訳できる、型が合う、出力の列が仕様と一致する、命題がすべて証明済みで矛盾する証拠が無い。`verify` はこの条件が成り立つときに限り true を返す（`verify_iff`）。
 
 例: 対象テーブル `sales_daily` について、仕様の命題 5 件すべてに、この依頼のために作られた証明済みの証拠がある依頼。 -/
 structure VerifyValid (c : Checkers) (r : Request) : Prop where
@@ -2143,6 +2178,10 @@ structure VerifyValid (c : Checkers) (r : Request) : Prop where
   /-- 意味: どの命題の文も対象テーブルとその列の型に合い、明示された前提がすべて定義されており、
   明示された前提が宣言したテーブルがすべて検証対象の正当な入力である。 -/
   types : TypesValid c r
+  /-- The output of the compiled SQL has exactly the columns every statement states.
+
+  意味: どの命題の文が述べる最終テーブルの列も、実装の SQL の出力の列と、数・順序・名前・型のすべてで一致する。 -/
+  columns : ∀ p ∈ r.spec.propositions, OutputColumnsValid c r p
   /-- 意味: 仕様のどの命題にも、証明済みの証拠があり、反証済みや前提が矛盾の証拠が無い。この
   項目が成り立てば、検証の仕組みの技術的な異常は無い: 検査を通った証明と確認済みの反例が並ぶ
   ことも、ある前提の集合の充足可能性の証人と、その集合に含まれる集合（同じ集合を含む）の矛盾の
@@ -2182,14 +2221,14 @@ Sound and complete: the reference definition accepts exactly the valid requests.
 theorem verify_iff (c : Checkers) (r : Request) : verify c r = true ↔ VerifyValid c r := by
   simp only [verify, obligationsOk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq,
     Bool.not_eq_true', List.isEmpty_eq_false_iff, ne_eq,
-    bindingsOk_iff, evidenceMatchedOk_iff, versionOk_iff, typesOk_iff, List.all_eq_true,
+    bindingsOk_iff, evidenceMatchedOk_iff, versionOk_iff, typesOk_iff, columnsOk_iff, List.all_eq_true,
     provedNoConflict_iff]
   constructor
-  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨hwf, ht⟩, hrd⟩, hne⟩, hbd⟩, hm⟩, hv⟩, hsp⟩, hty⟩, hob⟩
-    exact ⟨hwf, ht, hrd, hne, hbd, hm, hv, hsp, hty, hob⟩
+  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hwf, ht⟩, hrd⟩, hne⟩, hbd⟩, hm⟩, hv⟩, hsp⟩, hty⟩, hcol⟩, hob⟩
+    exact ⟨hwf, ht, hrd, hne, hbd, hm, hv, hsp, hty, hcol, hob⟩
   · intro hv
-    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨hv.wellFormed, hv.target⟩, hv.specification⟩, hv.nonempty⟩, hv.bindings⟩,
-      hv.matched⟩, hv.version⟩, hv.support⟩, hv.types⟩, hv.obligations⟩
+    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv.wellFormed, hv.target⟩, hv.specification⟩, hv.nonempty⟩, hv.bindings⟩,
+      hv.matched⟩, hv.version⟩, hv.support⟩, hv.types⟩, hv.columns⟩, hv.obligations⟩
 
 /-- 題名: 基準の検証の定義が受け入れた依頼は、検証が成立する条件をすべて満たす
 
@@ -3002,5 +3041,38 @@ theorem verify_columns_typed (c : Checkers) (g : Request → Bool) (hg : VerifyS
       targetSchema c r.impl.version r.spec.target = some rd.schema := by
   obtain ⟨rd, hrd, -, hs⟩ := (hg r h).types.1 p hp
   exact ⟨rd, hrd, hs⟩
+
+/-- 題名: （検証の判定が健全なら）検証が成立したとき、SQL の出力の列は、名前・型・順序のすべてで、どの命題の文が述べる列とも一致する
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `g` — 任意の検証の判定（検証の依頼を受け入れるかどうかを決める関数）。例: 製品が実装する要件検証 `verify c`
+* `r` — 検証の依頼。例: 対象テーブル sales_daily についての依頼
+* `p` — 依頼の仕様の命題の 1 つ。例: 「売上金額は負にならない」という命題 -/
+theorem verify_columns_stated (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
+    (r : Request) (h : g r = true) (p : PropSpec) (hp : p ∈ r.spec.propositions) :
+    OutputColumnsValid c r p := (hg r h).columns p hp
+
+/-- 題名: （検証の判定が健全なら）SQL の出力の列が、ある命題の文が述べる列と違えば、検証は成立しない
+
+**A difference in one column name keeps the verification from being established**, whatever
+evidence exists: also where the types agree, as when two columns of one type are exchanged.
+
+変数:
+* `c` — 検査器の一式。例: 製品に組み込まれた検査器
+* `g` — 任意の検証の判定（検証の依頼を受け入れるかどうかを決める関数）。例: 製品が実装する要件検証 `verify c`
+* `r` — 検証の依頼。例: 対象テーブル sales_daily についての依頼
+* `p` — 依頼の仕様の命題の 1 つ。例: 「売上金額は負にならない」という命題
+* `rd` — その命題の文の定義。例: 列 `order_id`、`amount_cents` を述べる要件の文 -/
+theorem output_columns_mismatch_rejected (c : Checkers) (g : Request → Bool)
+    (hg : VerifySound c g) (r : Request) (p : PropSpec) (hp : p ∈ r.spec.propositions)
+    (rd : ReqDef) (hrd : c.lib.req p.statement = some rd)
+    (hne : c.outputColumns r.impl.version.compiledArtifact r.spec.target ≠ some rd.columns) :
+    g r ≠ true := by
+  intro h
+  obtain ⟨rd', hrd', hc⟩ := (hg r h).columns p hp
+  rw [hrd] at hrd'
+  cases hrd'
+  exact hne hc
 
 end Flowtract

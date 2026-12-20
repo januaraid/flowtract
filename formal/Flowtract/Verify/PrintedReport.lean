@@ -39,7 +39,8 @@ theorem rowReasons_unsupported_iff (c : Checkers) (r : Request) (p : PropSpec) :
     by_cases ha : HasAnomaly c r p <;> by_cases hp : HasVerdict c r p .proved <;>
       by_cases hr : HasVerdict c r p .refuted <;>
       by_cases hi : HasVerdict c r p .invalidAssumptions <;>
-      by_cases he : (attemptsOf r p).isEmpty = true <;> simp [ha, hp, hr, hi, he, hv]
+      by_cases he : (attemptsOf r p).isEmpty = true <;>
+      cases outputColumnsOk c r p <;> simp [ha, hp, hr, hi, he, hv]
     all_goals
       rw [List.isEmpty_iff] at he; simp [he]
 
@@ -53,7 +54,7 @@ theorem rowReasons_unusable_iff (c : Checkers) (r : Request) (p : PropSpec) :
     .unusableInput ∈ rowReasons c r p ↔ propositionPrecheck c r p = some .unusableInput := by
   have hreason : ∀ e : ProofEvidence,
       (evidenceVerdict c r.spec r.impl.version p e).reason ≠ some .unusableInput :=
-    fun e => (Verdict.reason_of_evidence _).2.2
+    fun e => (Verdict.reason_of_evidence _).2.2.1
   unfold rowReasons rowOutcome
   cases hg : propositionPrecheck c r p with
   | some x => rcases propositionPrecheck_some c r p x hg with rfl | rfl <;> simp
@@ -61,6 +62,44 @@ theorem rowReasons_unusable_iff (c : Checkers) (r : Request) (p : PropSpec) :
     by_cases ha : HasAnomaly c r p <;> by_cases hp : HasVerdict c r p .proved <;>
       by_cases hr : HasVerdict c r p .refuted <;>
       by_cases hi : HasVerdict c r p .invalidAssumptions <;>
+      cases outputColumnsOk c r p <;>
+      by_cases he : (attemptsOf r p).isEmpty = true <;> simp [ha, hp, hr, hi, he, hreason]
+
+/-- 題名: 未証明の理由に「出力の列が仕様と違う」が挙がるのは、命題の文が定義され型は合うのに、受理された証明があり、食い違う証拠も無いが、SQL の出力の列が文の述べる列と違うとき、かつそのときに限る
+
+**The reason says that the implementation lacks the stated columns only where it does**, and only
+for a proposition that would otherwise be proved: a proposition without a proof keeps its own reason,
+and a confirmed counterexample stays a counterexample.
+
+変数:
+* `c` — 検査器の一式
+* `r` — 検証の依頼
+* `p` — 仕様の命題 -/
+theorem rowReasons_outputColumns_iff (c : Checkers) (r : Request) (p : PropSpec) :
+    .outputColumns ∈ rowReasons c r p ↔
+      VersionValid c r.spec.target r.impl.version r.closureOrder ∧
+      closureStatus c r.impl.version = .supported ∧ ReqTypeValid c r p ∧
+      ¬ OutputColumnsValid c r p ∧ ¬ HasAnomaly c r p ∧ HasVerdict c r p .proved ∧
+      ¬ HasVerdict c r p .invalidAssumptions := by
+  have hreason : ∀ e : ProofEvidence,
+      (evidenceVerdict c r.spec r.impl.version p e).reason ≠ some .outputColumns :=
+    fun e => (Verdict.reason_of_evidence _).2.2.2
+  have hpre : (VersionValid c r.spec.target r.impl.version r.closureOrder ∧
+      closureStatus c r.impl.version = .supported ∧ ReqTypeValid c r p ∧
+      ¬ OutputColumnsValid c r p ∧ ¬ HasAnomaly c r p ∧ HasVerdict c r p .proved ∧
+      ¬ HasVerdict c r p .invalidAssumptions) ↔
+      propositionPrecheck c r p = none ∧ outputColumnsOk c r p = false ∧ ¬ HasAnomaly c r p ∧
+        HasVerdict c r p .proved ∧ ¬ HasVerdict c r p .invalidAssumptions := by
+    rw [propositionPrecheck_none_iff, ← outputColumnsOk_iff, Bool.not_eq_true, and_assoc, and_assoc]
+  rw [hpre]
+  unfold rowReasons rowOutcome
+  cases hg : propositionPrecheck c r p with
+  | some x => rcases propositionPrecheck_some c r p x hg with rfl | rfl <;> simp
+  | none =>
+    by_cases ha : HasAnomaly c r p <;> by_cases hp : HasVerdict c r p .proved <;>
+      by_cases hr : HasVerdict c r p .refuted <;>
+      by_cases hi : HasVerdict c r p .invalidAssumptions <;>
+      cases outputColumnsOk c r p <;>
       by_cases he : (attemptsOf r p).isEmpty = true <;> simp [ha, hp, hr, hi, he, hreason]
 
 /-- The conditions on the input of a verification, which come before the supported range.
@@ -78,10 +117,10 @@ def inputUsable (c : Checkers) (r : Request) : Bool :=
 def rangeSupported (c : Checkers) (r : Request) : Bool :=
   environmentOk c r.impl.version r.closureOrder && closureStatus c r.impl.version == .supported
 
-/-- 題名: 報告の終了の大分類は、証拠の矛盾（処理エラー）、使えない入力、対応範囲外、文の型（使えない入力）、証明の不足、の順に最初に当たるもので決まる
+/-- 題名: 報告の終了の大分類は、証拠の矛盾（処理エラー）、使えない入力、対応範囲外、文の型（使えない入力）、出力の列（成立しない）、証明の不足、の順に最初に当たるもので決まる
 
 **The order in which the conditions of a report decide its exit class**, spelled out: the first
-of the five groups that does not hold gives the class, and "success" means that all hold.
+of the six groups that does not hold gives the class, and "success" means that all hold.
 
 変数:
 * `c` — 検査器の一式
@@ -92,6 +131,7 @@ theorem exitClass_order (c : Checkers) (r : Request) :
       else if inputUsable c r = false then .unusableInput
       else if rangeSupported c r = false then .unsupported
       else if typesOk c r = false then .unusableInput
+      else if columnsOk c r = false then .notEstablished
       else if r.spec.propositions = [] ∨ obligationsOk c r = false then .notEstablished
       else .success := by
   show exitClassOf VerifyCondition.exitClass (verifyConditions c r) = _
@@ -115,6 +155,8 @@ theorem exitClass_order (c : Checkers) (r : Request) :
   cases h9 : closureStatus c r.impl.version == .supported
   · simp [VerifyCondition.exitClass]
   cases h10 : typesOk c r
+  · simp [VerifyCondition.exitClass]
+  cases h10' : columnsOk c r
   · simp [VerifyCondition.exitClass]
   cases h11 : r.spec.propositions with
   | nil => simp [VerifyCondition.exitClass]
@@ -201,11 +243,11 @@ theorem mem_confirmedCounterexamples (i : Input) (r : Report) (x : ObligationRow
   · rintro ⟨h1, h2, h3, h5, h4⟩
     exact ⟨x.1, ⟨h1, h2⟩, x.2, ⟨h3, h4, h5⟩, rfl⟩
 
-/-- 題名: 終了コード 1 で終わった検証では、確認された反例は 1 つも漏れずに報告に並ぶ
+/-- 題名: 終了コード 1 で終わる検証では、確認された反例は 1 つも漏れずに報告に並ぶ
 
 **No confirmed counterexample is missing from the report** of a run that ends with "not
-established". (With a checked proof and a confirmed counterexample of one proposition the run
-ends with 5 instead.)
+established", also where the output columns differ from the stated ones. (With a checked proof and
+a confirmed counterexample of one proposition the run ends with 5 instead.)
 
 変数:
 * `i` — 検証の入力

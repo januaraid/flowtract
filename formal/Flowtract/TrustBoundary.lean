@@ -793,7 +793,10 @@ formal model. What it rests on and does not establish:
   `Verify.Model.toTree_injective` is the goal of that model, `Verify.certPost_iff` and
   its siblings). `Verify.verified_normal_run` adds, under the same premises, that every
   run of the resolved statements succeeds (the generated proposition of normal
-  execution). **The fact table is trusted**: it is produced by the verifier
+  execution). Both say, too, that the columns derived from the resolved statement of the
+  target are the stated ones, in number, order, name (letter case included) and type; this
+  part rests on no answer of the kernel, and on the analyzer for the names. Not covered:
+  the columns of the real table, what reads them, and a renaming after the SQL. **The fact table is trusted**: it is produced by the verifier
   program through Lean's programming interface — loading the compiled modules of the
   project, asking the kernel, replaying the theorem and what it depends on, collecting
   axioms. Since E3.5 the large model term the verifier builds (`toExpr`) is **not**

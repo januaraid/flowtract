@@ -45,7 +45,7 @@ theorem draftProblems_nil_iff (consts : List Spec.ConstInfo) (d : Digest) (s : S
   have hres : ∀ p ∈ s.propositions, p.id ≠ Spec.normalExecutionId := by
     intro p hm he
     simp only [Spec.System.problems, List.append_eq_nil_iff] at hp
-    have h4 := hp.1.1.1.1.1.2
+    have h4 := hp.1.1.1.1.1.1.2
     split at h4
     · cases h4
     · rename_i h; exact h (List.any_eq_true.2 ⟨p, hm, by simp [he]⟩)
@@ -130,7 +130,7 @@ theorem draft_words_only_ok (consts : List Spec.ConstInfo) (d : Digest) (s : Spe
       rw [List.any_eq_false]; intro r hr; simpa using (hid r hr).1
     have h2 : (s.requirements.any (·.id == Spec.normalExecutionId)) = false := by
       rw [List.any_eq_false]; intro r hr; simpa using (hid r hr).2
-    simp [Spec.System.problems, ht, h1, h2, hdup, hp, Spec.System.statements,
+    simp [Spec.System.problems, ht, h1, h2, hdup, hp, Spec.System.statements, Spec.System.columnProblems,
       Spec.System.assumptions, ha, show Spec.duplicates ([] : List (String × ObligationKind)) = [] from rfl]
   · constructor <;> simp [Spec.System.identity, hall, ha, SpecIdentity.allAssumptions]
   · simp [Spec.System.identity, hall, ha, SpecIdentity.allAssumptions]
@@ -576,7 +576,7 @@ theorem extra_proof_no_harm (i : Input) (L : ReqLib) (e : Spec.Evidence) (f : Op
   rw [hf]
   refine (Cli.exit_verify _ _).2 ((verify_iff _ _).2 ?_)
   refine ⟨hv.wellFormed, hv.target, hv.specification, hv.nonempty, ?_, ?_, hv.version, hv.support,
-    hv.types, ?_⟩
+    hv.types, hv.columns, ?_⟩
   · intro x hx
     rw [hev] at hx
     rcases List.mem_append.1 hx with hx | hx

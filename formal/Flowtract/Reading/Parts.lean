@@ -53,7 +53,7 @@ def PartKind.key : PartKind → String
 #guard partKind (``ReqDef.post).toString == .constraint && partKind (``AssumptionDef.pred).toString == .constraint &&
   partKind (``AssumptionDef.absent).toString == .constraint
 
-/-- 題名: 技術的な定義として扱うのは、要件の文の対象テーブル名と列の一覧だけである
+/-- 題名: 技術的な定義として扱うのは、要件の文の対象テーブル名と出力の列の一覧（名前と型）だけである
 
 **Only the target name and the list of columns of a requirement statement are technical.**
 

@@ -63,6 +63,7 @@ def reasonName : NotProvedReason → String
   | .unsupported => "unsupported"
   | .error => "error"
   | .unusableInput => "unusableInput"
+  | .outputColumns => "outputColumns"
 
 /-- What to do after a change of the packages a project requires, in words that are right in
 every state of the packages. These texts are constants and do not know the state; where the
@@ -83,6 +84,7 @@ def reasonText : NotProvedReason → String
   | .unsupported => "the closure or the execution environment is outside the supported range"
   | .error => "the theorem named as the proof is missing, is not a proof of the goal generated in this run, was not accepted by the kernel, or depends on an axiom that is not allowed; or a counterexample candidate given for this proposition was not confirmed (such a candidate is not a counterexample)"
   | .unusableInput => "the input of this proposition cannot be used (the statement is not defined for the target with its columns, or the implementation identity does not check)"
+  | .outputColumns => "a proof was accepted, but the proposition is not shown as proved: the SQL does not give the final table the output columns the specification states (their names, types and order; letter case counts)"
 
 def conditionName : VerifyCondition → String
   | .evidenceConsistent => "evidenceConsistent"
@@ -95,6 +97,7 @@ def conditionName : VerifyCondition → String
   | .environment => "environment"
   | .support => "support"
   | .types => "types"
+  | .outputColumns => "outputColumns"
   | .nonempty => "nonempty"
   | .obligations => "obligations"
 
@@ -110,6 +113,7 @@ def conditionText : VerifyCondition → String
   | .environment => "the execution environment is outside the supported range (the semantics digest of the project is not the one of this tool, or the dialect, the engine or a node kind is not supported). When the two semantics digests of the identification differ, the Flowtract Lean package the project is built against is not the one of this tool: make the revision the project requires (the entry flowtract-formal of its lakefile.toml) the release this tool comes from, which `flowtract --version` names. " ++ renewPackages
   | .support => "the dependency closure is outside the supported range"
   | .types => "a statement does not fit the target and its columns, an assumption is not defined, or an assumption is about a table that is not a legitimate input"
+  | .outputColumns => "the SQL does not give the final table the output columns the specification states (their names, types and order; letter case counts)"
   | .nonempty => "the requirement system has no proposition: there is nothing to verify"
   | .obligations => "a proposition is not proved"
 
@@ -166,11 +170,14 @@ computed again from the rest of it.
 structure Summary where
   conditions : List (VerifyCondition × Bool)
   rows : List (String × Bool × Result)
+  /-- 意味: 仕様が述べる出力の列と、SQL の出力の列の、食い違い。 -/
+  differences : List ColumnDifference
 
 /-- 意味: 報告の要約。 -/
 def Summary.of (r : Report) : Summary :=
   { conditions := r.conditions
-    rows := r.obligations.map fun row => (row.key.1, isRunKey row.key, row.result) }
+    rows := r.obligations.map fun row => (row.key.1, isRunKey row.key, row.result)
+    differences := r.columnDifferences }
 
 /-- 意味: 要約から読み取る、検証が成立したかどうか。条件がすべて成り立つときに真。 -/
 def Summary.established (s : Summary) : Bool := s.conditions.all (·.2)
@@ -202,6 +209,23 @@ def Summary.refutedKeys (s : Summary) : List String :=
 theorem Summary.of_agrees (r : Report) :
     (Summary.of r).established = r.established ∧
       (Summary.of r).exitCode = Cli.exitCode (.verified r) := ⟨rfl, rfl⟩
+
+/-- 意味: 出力の列 1 つを、名前と型で書いた文。列が無ければ no column。 -/
+def columnText : Option OutputColumn → String
+  | some c => c.name ++ " " ++ Translate.typeName c.type
+  | none => "no column"
+
+/-- 意味: 出力の列の食い違い 1 件を述べる文。位置は、人が読む文では先頭を 1 と数える。
+
+例: `column 2: stated amount_cents INT64, in the SQL price INT64`。 -/
+def differenceText (d : ColumnDifference) : String :=
+  "column " ++ toString (d.position + 1) ++ ": stated " ++ columnText d.stated ++
+    ", in the SQL " ++ columnText d.actual
+
+/-- 意味: 出力の列が食い違う報告の、最初の行に書く理由。実装の SQL が、仕様の述べる列を持たないこと。 -/
+def columnsHeadline (ds : List ColumnDifference) : String :=
+  "the SQL does not give the final table the output columns the specification states (" ++
+    "; ".intercalate (ds.map differenceText) ++ ")"
 
 /-- What a confirmed counterexample is and is not; written wherever one is reported.
 
@@ -248,7 +272,7 @@ def provedScope : String :=
 def verifiedHeadline (target : String) (s : Summary) : String :=
   if s.established then
     "VERIFICATION ESTABLISHED: every formal proposition of the requirement system of " ++ target ++
-      " (" ++ toString s.businessCount ++ ") is proved, and so is the normal execution of the pipeline under the stated assumptions." ++ provedScope
+      " (" ++ toString s.businessCount ++ ") is proved, and so is the normal execution of the pipeline under the stated assumptions; the SQL gives the final table exactly the output columns the specification states (names, types and order)." ++ provedScope
   else
     "VERIFICATION NOT ESTABLISHED for " ++ target ++ ": " ++
       (match firstFailed s.conditions with
@@ -258,6 +282,9 @@ def verifiedHeadline (target : String) (s : Summary) : String :=
             "every formal proposition of the requirement system (" ++ toString s.businessCount ++
               ") is proved, but " ++ runUnprovedText
           else conditionText .obligations
+        | some .outputColumns => columnsHeadline s.differences
+        | some .types =>
+          if s.differences = [] then conditionText .types else columnsHeadline s.differences
         | some k => conditionText k
         | none => "a condition of the verification does not hold") ++ "." ++ provedScope
 
@@ -483,8 +510,14 @@ def nodeColumns (i : Input) (node : String) : List String :=
   | some n => n.columns.map (·.name)
   | none => []
 
-/-- 意味: モデルの最終成果物の出力の列の名前（変換が導出したもの）。 -/
-def targetColumns (i : Input) : List String := nodeColumns i i.translation.target
+/-- 意味: 反例の出力の行を示すときの、最終テーブルの列の名前。仕様が述べる名前を、位置の順に使う（命題は位置で列を
+指し、人はその名前で命題を読む）。SQL の出力の列の名前との違いは、出力の列の項目が別に示す。述べる列が読み取れないか、
+数が SQL と違えば、SQL から導出した名前を使う。 -/
+def targetColumns (i : Input) : List String :=
+  let sql := nodeColumns i i.translation.target
+  match i.system.outputColumns i.consts with
+  | some cs => if cs.length = sql.length then cs.map (·.name) else sql
+  | none => sql
 
 /-- 意味: モデルの最終成果物の出力の列の型の名前。 -/
 def targetTypes (i : Input) : List String :=
@@ -1078,6 +1111,12 @@ def verifiedReason (s : Summary) : Json :=
     else if s.onlyRunUnproved then
       .obj [("code", .str "normalExecutionNotProved"), ("text", .str runUnprovedText)]
     else .obj [("code", .str (conditionName .obligations)), ("text", .str (conditionText .obligations))]
+  | some .outputColumns =>
+    .obj [("code", .str (conditionName .outputColumns)), ("text", .str (columnsHeadline s.differences))]
+  | some .types =>
+    .obj [("code", .str (conditionName .types)), ("text", .str
+      (if s.differences = [] then conditionText .types
+        else columnsHeadline s.differences ++ "; " ++ conditionText .types))]
   | some k => .obj [("code", .str (conditionName k)), ("text", .str (conditionText k))]
 
 /-- The machine-readable reason of an end. For a report that is not established only
@@ -1181,7 +1220,31 @@ def itemJson (i : Input) : ReportItem → Json
 def itemsJson (i : Input) (r : Report) (k : ItemKind) : Json :=
   .arr ((reportItems i r k).map (itemJson i))
 
-/-- **The members of the report that hold its results**: the conditions of an established
+/-- 意味: 出力の列の並びを JSON で書いたもの。位置は先頭が 0。分からなければ `null`。 -/
+def columnListJson : Option (List OutputColumn) → Json
+  | none => .null
+  | some cs => .arr (cs.zipIdx.map fun (c, k) =>
+      .obj [("position", nat k), ("name", .str c.name), ("type", .str (Translate.typeName c.type))])
+
+/-- **The output columns of the final table, as a member of the report**: the stated ones, those of
+the SQL, whether they agree (`null` when one of the two is not known), and every difference.
+
+意味: 報告の、出力の列の項目。仕様が述べる列、SQL の出力の列、一致するか（どちらかが分からなければ `null`）、
+位置ごとの食い違い。 -/
+def outputColumnsJson (stated actual : Option (List OutputColumn)) : Json :=
+  let side (c : Option OutputColumn) : Json := match c with
+    | none => .null
+    | some c => .obj [("name", .str c.name), ("type", .str (Translate.typeName c.type))]
+  .obj [("agree", match stated, actual with
+      | some s, some a => .bool (decide (columnDifferences s a = []))
+      | _, _ => .null),
+    ("stated", columnListJson stated), ("sql", columnListJson actual),
+    ("differences", .arr ((match stated, actual with
+      | some s, some a => columnDifferences s a
+      | _, _ => []).map fun (d : ColumnDifference) =>
+        .obj [("position", nat d.position), ("stated", side d.stated), ("sql", side d.actual)]))]
+
+/-- **The members of the report that hold its results**: the output columns, the conditions of an established
 verification, the result of every proposition and of normal execution, the confirmed
 counterexamples, the conditions without a proposition, the assumptions by class, the
 closure, the evidence that was not used, the outside premises. The report
@@ -1191,7 +1254,8 @@ same members.
 意味: 報告のうち、結果を持つ項目の並び。検証の報告（`reportJson`）と、保存する検証結果
 （`Flowtract.Verify.Saved.document`）は、どちらもこの同じ項目で書く。 -/
 def resultMembers (i : Input) (r : Report) : List (String × Json) :=
-  [("conditions", .arr (r.conditions.map fun c =>
+  [("outputColumns", outputColumnsJson r.statedColumns r.sqlColumns),
+   ("conditions", .arr (r.conditions.map fun c =>
       .obj [("condition", .str (conditionName c.1)), ("holds", .bool c.2)])),
    ("propositions", itemsJson i r .propositions),
    ("normalExecution", match reportItems i r .normalExecution with
@@ -1559,9 +1623,24 @@ def TextSection.lines (i : Input) (r : Report) (s : TextSection) : List String :
   let body := s.kinds.flatMap (fun k => (reportItems i r k).flatMap (itemLines i)) ++ s.other
   s.head ++ (if body.isEmpty then s.empty else body) ++ [""]
 
+/-- The lines about the output columns in the text report: the differences first, then every
+stated column.
+
+意味: 文の報告の、出力の列の行。食い違いがあればそれを先に、続いて仕様が述べる列を、位置の順に並べる。 -/
+def columnLines (stated actual : Option (List OutputColumn)) : List String :=
+  (match stated, actual with
+    | some s, some a =>
+      if columnDifferences s a = [] then ["  The SQL gives exactly these columns: the same names (letter case included), types and order."]
+      else "  DIFFERENT IN THE SQL:" :: (columnDifferences s a).map fun d => "  - " ++ differenceText d
+    | _, _ => ["  (not compared)"]) ++
+  (match stated with
+    | some s => s.zipIdx.map fun (c, k) => "  " ++ toString (k + 1) ++ ". " ++ columnText (some c)
+    | none => [])
+
 /-- The sections of the text report that hold its results. -/
 def textSections (i : Input) (r : Report) : List TextSection :=
-  [{ head := ["Propositions:"], kinds := [.propositions]
+  [{ head := ["Output columns of the final table, as the specification states them:"], other := columnLines r.statedColumns r.sqlColumns },
+   { head := ["Propositions:"], kinds := [.propositions]
      empty := if r.obligations.isEmpty then ["  (none: there is nothing to verify)"] else [] },
    { head := ["Normal execution (the requirement " ++ Spec.normalExecutionId ++ ", which Flowtract adds to every requirement system; its author did not write it):"]
      kinds := [.normalExecution]
@@ -1807,6 +1886,7 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
     ("usable", .bool p.usable),
     ("unavailable", .arr (p.unavailable.map unavailableJson)),
     ("target", optStr p.target),
+    ("outputColumns", outputColumnsJson (i.system.outputColumns i.consts) (outputColumnsOf i.translation i.translation.target)),
     ("toolVersions", .arr (p.toolVersions.map fun v => .obj [("name", .str v.1), ("version", .str v.2)])),
     ("semanticsDigest", .str p.semanticsDigest),
     ("directives", strs (p.directives.map tag)),

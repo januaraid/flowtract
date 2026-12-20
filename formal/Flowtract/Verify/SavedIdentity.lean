@@ -23,7 +23,7 @@ the purposes, the words of the conditions, the descriptions and the scenes of us
 those needs a review by a person and no new verification; it is shown in the requirement
 difference (`Catalog.itemChanges`, `Catalog.change` of the targets). It leaves out, too, the
 conditions without a proposition: a verification states nothing about them and reports them apart
-(`Flowtract.report_ignores_unformalized`), so writing one down, rewording or removing it changes
+(`Flowtract.Verify.outcome_formalized`), so writing one down, rewording or removing it changes
 nothing that was proved. What a requirement shows as its state is computed over its present
 conditions, so such a condition is shown as not formalized at once.
 

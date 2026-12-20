@@ -472,6 +472,13 @@ def graphOf (t : Translation) : Dependency.Graph :=
         sqlRefs := n.reads, sqlDigest := n.definitionDigest }
     sources := t.sources.map (·.table) }
 
+/-- The output columns of a translated node, as the translation derived them from its resolved
+statement (`Resolved.derivedColumns`).
+
+意味: 変換したノードの、SQL の出力の列の名前と型を、出力の順に並べたもの。ノードが無ければ「なし」。 -/
+def outputColumnsOf (t : Translation) (node : String) : Option (List OutputColumn) :=
+  (t.nodes.find? (·.name == node)).map fun n => n.columns.map fun c => ⟨c.name, c.type⟩
+
 /-- **The library the product computes with**: for every named constant its shape. The
 propositional content is replaced by `True`; nothing the verification computes reads it
 (`outcome_lib_irrelevant`).
@@ -534,6 +541,7 @@ def checkers (i : Input) (L : ReqLib) : Checkers :=
     registry := Registry.core
     catalog := fun _ => i.model.catalog
     graph := fun d => if d = i.artifactId then some (graphOf i.translation) else none
+    outputColumns := fun d t => if d = i.artifactId then outputColumnsOf i.translation t else none
     /- Every write is atomic: the standard update statements replace a table as a whole.
     That the framework sends them is the outside premise `standardUpdate` of the report. -/
     config := fun d => if d = i.configId then some ⟨true, i.dialect, i.engine⟩ else none
@@ -603,7 +611,8 @@ def certificateFailure (c : Certificates) : Option String :=
 実行のデータの項（モデル、読み取った要件体系と証拠）をカーネルが確かめなかった（処理の失敗、
 終了コード 5）、入力の変換が `Translate.step` の渡すものでない（処理の失敗、終了コード 5。`step` の
 成功した値を渡す限り起こらない）、作成者の要件か命題が正常実行のための識別子を使っている（入力が
-使えない、終了コード 3）、または入力が `premisesOk` を満たさない（入力が使えない、終了コード 3）。
+使えない、終了コード 3）、仕様の述べる出力の列に問題がある（入力が使えない、終了コード 3。列が無い、名前が空、
+名前の重複、文どうしの違い）、または入力が `premisesOk` を満たさない（入力が使えない、終了コード 3）。
 無ければ「なし」。 -/
 def fault (i : Input) : Option Cli.Outcome :=
   match checkFailure i with
@@ -618,6 +627,8 @@ def fault (i : Input) : Option Cli.Outcome :=
         some (.input (.artifact (Spec.Problem.describe .reservedProposition)))
       else if i.system.requirements.any (·.id == Spec.normalExecutionId) then
         some (.input (.artifact (Spec.Problem.describe .reservedRequirement)))
+      else if (i.system.columnProblems i.consts).isEmpty = false then
+        some (.input (.artifact ("; ".intercalate ((i.system.columnProblems i.consts).map Spec.Problem.describe))))
       else if premisesOk i then none
       else some (.input (.artifact
         "the declared input tables, the named assumptions or the node definitions of the closure cannot be told apart by their identifications"))
@@ -692,9 +703,86 @@ theorem outcome_display_irrelevant (i : Input) :
     have hr : i.system.withoutDisplay.requirements.any (·.id == Spec.normalExecutionId) =
         i.system.requirements.any (·.id == Spec.normalExecutionId) := by
       simp only [Spec.System.withoutDisplay, List.any_map]; rfl
-    simp only [fault, premisesOk, hp, ha, hr]
+    have hcp : i.system.withoutDisplay.columnProblems i.consts = i.system.columnProblems i.consts :=
+      Spec.System.columnProblems_statements _ (by simp only [Spec.System.statements, hp])
+    simp only [fault, premisesOk, hp, ha, hr, hcp]
     rfl
   simp only [outcome, outcomeWith, hreq, hchk, hfault]
+
+/-- 意味: 検証の終わり方から、形式命題の無い条件の一覧だけを空にしたもの。報告に至らなかった終わり方は、
+そのままである。 -/
+def withoutUnformalized : Cli.Outcome → Cli.Outcome
+  | .verified r => .verified { r with unformalized := [] }
+  | o => o
+
+/-- 題名: 命題の無い条件をすべて除いた要件体系の検証の終わり方は、報告の「形式化されていない条件」の一覧を除いて、元の要件体系のものと同じである
+
+**Conditions without a proposition change nothing in the outcome of a run but their own list.**
+With every such condition taken out of the requirement system (and every requirement of which
+nothing is left), everything else of the input being equal, the run ends in the same way: the same
+verdicts, reasons, assumptions and exit code; only the list of the conditions not formalized is empty.
+
+**命題の無い条件は、検証の終わり方を変えない。** ほかの入力が同じなら、命題の無い条件を書き加えても、直しても、
+消しても、命題ごとの結果、理由、前提の区分、終了コードは同じで、変わるのは、形式化されていない条件の一覧だけである。
+
+変数:
+* `i` — 検証の入力。例: 5 つの条件のうち 1 つに命題が無い要件体系の検証の入力 -/
+theorem outcome_formalized (i : Input) :
+    outcome { i with system := i.system.formalized } = withoutUnformalized (outcome i) := by
+  have hp := i.system.formalized_propositions
+  have hc : i.system.formalized.commonAssumptions = i.system.commonAssumptions := rfl
+  have ht : i.system.formalized.target = i.system.target := rfl
+  have ha : i.system.formalized.assumptions = i.system.assumptions := by
+    simp only [Spec.System.assumptions, hp, hc]
+  have hall : i.system.formalized.allPropositions = i.system.allPropositions := by
+    simp only [Spec.System.allPropositions, Spec.System.runProposition, Spec.System.runAssumptions,
+      hp, hc]
+  have hpo : propositionOf i.system.formalized = propositionOf i.system := by
+    funext e; simp only [propositionOf, hall]
+  have hspec : Input.spec { i with system := i.system.formalized } =
+      { i.spec with unformalized := [] } := by
+    show Spec.System.identity _ _ _ _ = { Spec.System.identity _ _ _ _ with unformalized := [] }
+    simp only [Spec.System.identity, hall, hc, ht, i.system.formalized_unformalized]
+    rfl
+  have hexp : expected i.system.formalized = expected i.system := by
+    funext e; simp only [expected, hpo, hc]
+  have hent : entries { i with system := i.system.formalized } = entries i := by
+    simp only [entries, Input.propOf, Input.goalRefs, hspec, hexp]
+    rfl
+  have hreq : request { i with system := i.system.formalized } =
+      { request i with spec := { (request i).spec with unformalized := [] } } := by
+    simp only [request, hspec, hent]
+    rfl
+  have hchk : ∀ L, checkers { i with system := i.system.formalized } L =
+      { checkers i L with
+        spec := fun d target =>
+          if d = i.specDigest ∧ target = i.system.target then
+            some { i.spec with unformalized := [] } else none } := by
+    intro L
+    simp only [checkers, hspec, hent, ht]
+    rfl
+  have hfault : fault { i with system := i.system.formalized } = fault i := by
+    have hcp : i.system.formalized.columnProblems i.consts = i.system.columnProblems i.consts :=
+      Spec.System.columnProblems_statements _ (by simp only [Spec.System.statements, hp])
+    simp only [fault, premisesOk, hp, ha, i.system.formalized_reserved, hcp]
+    rfl
+  have hno : ∀ o, fault i = some o → withoutUnformalized o = o := by
+    intro o h
+    unfold fault at h
+    (repeat' split at h) <;> first | (cases h; rfl) | cases h
+  simp only [outcome, outcomeWith, hfault]
+  cases hf : fault i with
+  | some o => exact (hno o hf).symm
+  | none =>
+    show Cli.verifyOutcome _ _ = withoutUnformalized (Cli.verifyOutcome _ _)
+    rw [hreq, hchk]
+    simp only [Cli.verifyOutcome, withoutUnformalized]
+    congr 1
+    refine report_ignores_unformalized (checkers i (libOf i.consts)) (request i) [] _ ?_
+    by_cases h : i.spec.specDigest = i.specDigest ∧ i.translation.target = i.system.target
+    · exact iff_of_true (ite_eq_left h) (ite_eq_left h)
+    · exact iff_of_false (fun e => nomatch (ite_eq_right h).symm.trans e)
+        (fun e => nomatch (ite_eq_right h).symm.trans e)
 
 /-- **Two requirement systems that differ only in their display data give the same outcome.**
 
@@ -809,8 +897,23 @@ theorem fault_none (i : Input) (h : fault i = none) :
   unfold fault at h
   repeat' split at h
   all_goals try cases h
-  rename_i hc hd _ _ hp
+  rename_i hc hd _ _ _ hp
   exact ⟨by simpa using hd, hp, hc⟩
+
+/-- 題名: 仕様の述べる出力の列に問題があれば、検証は判定に進まない
+
+Without a fault, the stated output columns have no problem: every statement states the same
+columns, at least one, each with a name, no name twice (`Spec.problems_nil_columns`).
+
+変数:
+* `i` — 検証の入力。例: 2 つの列に `order_id` と `ORDER_ID` という名前を付けた要件体系の検証の入力 -/
+theorem fault_none_columns (i : Input) (h : fault i = none) :
+    i.system.columnProblems i.consts = [] := by
+  unfold fault at h
+  repeat' split at h
+  all_goals try cases h
+  rename_i hp _
+  simpa using hp
 
 /-- 題名: 終了コード 0 のとき、モデル・要件体系・証拠の 3 つの証明書をカーネルがすべて確かめている
 
@@ -1038,7 +1141,7 @@ theorem reserved_identifier_not_established (i : Input) (L : ReqLib)
   unfold fault at hf
   repeat' split at hf
   all_goals try cases hf
-  rename_i hp hr _
+  rename_i hp hr _ _
   rcases h with ⟨r, hr', he⟩ | ⟨p, hp', he⟩
   · exact hr (List.any_eq_true.2 ⟨r, hr', by simp [he]⟩)
   · exact hp (List.any_eq_true.2 ⟨p, hp', by simp [he]⟩)
@@ -1536,7 +1639,8 @@ def draftCheckers (consts : List Spec.ConstInfo) : Checkers :=
   { kernel := fun _ _ => false, audit := fun _ => false, counterexample := fun _ _ => false,
     satWitness := fun _ _ => false, satRefutation := fun _ _ => false, resolve := fun _ => none,
     lib := libOf consts, registry := Registry.core, catalog := fun _ _ => none,
-    graph := fun _ => none, config := fun _ => none, semantics := "", spec := fun _ _ => none }
+    graph := fun _ => none, outputColumns := fun _ _ => none, config := fun _ => none,
+    semantics := "", spec := fun _ _ => none }
 
 /-- **The problems of a requirement draft**: the structural problems of the concrete form
 (`Spec.System.problems`) and those of the abstract draft check (`Assist.draftProblems`),
