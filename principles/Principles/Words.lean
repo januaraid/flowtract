@@ -19,13 +19,6 @@ reading_phrase requirementConditions (r : Requirement) : "{r}の条件の一覧"
 reading_phrase conditionStatements (c : Condition) : "{c}に挙げた形式命題の一覧" := c.statements
 reading_phrase conditionDescription (c : Condition) : "{c}の説明" := c.description
 
-/-! ## Descriptions and requirement systems -/
-
-reading_phrase confirmOf (d : Describe.ConditionText) : "{d}に書いた、基準と確かめ方の一覧" := d.confirm
-reading_noun confirmNoun : "確認事項" := Describe.Confirm
-reading_phrase confirmWhat (k : Describe.Confirm) : "{k}の基準" := k.what
-reading_phrase confirmHow (k : Describe.Confirm) : "{k}の確かめ方" := k.how
-
 /-! ## The quality check of the readings -/
 
 reading_noun qualityInput : "品質検査の入力" := Quality.Input
@@ -47,6 +40,8 @@ reading_phrase issueBareName (n : String) : "内部の名前{n}が残ってい�
 /-! ## Variables -/
 
 reading_names open_conditions_say_how_to_check : "r" => "対象の原則", "c" => "対象の条件", "k" => "記載事項"
+reading_names product_open_conditions_give_reason : "r" => "対象の要件", "c" => "対象の条件"
+reading_names product_open_conditions_say_how_to_check : "r" => "対象の要件", "c" => "対象の条件", "k" => "記載事項"
 reading_names proved_requirement_has_no_open_condition : "cs" => "条件別の結果", "c" => "条件の結果"
 reading_names present_state_needs_correspondence : "ts" => "対象別の内容", "tg" => "対象の名前", "x" => "要件の状況", "t" => "対象の内容"
 reading_names writes_stay_in_named_places : "dir" => "出力先", "name" => "ファイル名"
