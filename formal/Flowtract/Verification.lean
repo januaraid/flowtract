@@ -1,3 +1,4 @@
+import Flowtract.Columns
 import Flowtract.Obligation
 import Flowtract.Dependency
 
@@ -661,6 +662,12 @@ def outputColumnsOk (c : Checkers) (r : Request) (p : PropSpec) : Bool :=
   match c.lib.req p.statement with
   | some rd => c.outputColumns r.impl.version.compiledArtifact r.spec.target == some rd.columns
   | none => false
+
+/-- 意味: 命題の文が述べる最終テーブルの列と、実装の SQL の出力の列の、食い違いの一覧。どちらかを読めなければ空。 -/
+def statementColumnDifferences (c : Checkers) (r : Request) (p : PropSpec) : List ColumnDifference :=
+  match c.lib.req p.statement, c.outputColumns r.impl.version.compiledArtifact r.spec.target with
+  | some rd, some cs => columnDifferences rd.columns cs
+  | _, _ => []
 
 /-- 意味: 命題の文が述べる最終テーブルの列が、実装の SQL の出力の列と、数・順序・名前・型のすべてで一致すること。 -/
 def OutputColumnsValid (c : Checkers) (r : Request) (p : PropSpec) : Prop :=

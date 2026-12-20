@@ -25,6 +25,8 @@ reading_phrase ocValid (c : Checkers) (r : Request) (p : PropSpec) :
     "{c}のもとで、{r}の SQL の出力の列は、{p}の文が述べる列と、数・順序・名前・型のすべてが一致する" := OutputColumnsValid c r p
 reading_phrase ocValidB (c : Checkers) (r : Request) (p : PropSpec) :
     "{c}のもとで、{r}の SQL の出力の列が、{p}の文が述べる列と一致するかどうかの計算" := outputColumnsOk c r p
+reading_phrase ocStatementDifferences (c : Checkers) (r : Request) (p : PropSpec) :
+    "{c}のもとで、{p}の文が述べる列と{r}の SQL の出力の列の、食い違いの一覧" := statementColumnDifferences c r p
 reading_phrase ocOk (c : Checkers) (r : Request) :
     "{c}のもとで、{r}の SQL の出力の列が、どの命題の文が述べる列とも一致するかどうかの計算" := columnsOk c r
 reading_phrase ocReportStated (r : Report) : "{r}に載る、仕様が述べる出力の列" := r.statedColumns
@@ -53,5 +55,9 @@ reading_names Flowtract.Spec.problems_nil_columns : "consts" => "定数の一覧
 reading_names Flowtract.outputColumns_hide_no_counterexample : "f" => "別の読み取り"
 reading_names Flowtract.columnFaults_nil : "cs" => "述べられた列"
 reading_names Flowtract.Catalog.columnChanges_listed : "old" => "比較対象の一覧", "new" => "現在の一覧", "ds" => "違いの一覧"
+
+reading_names Flowtract.Assist.accepted_proof_not_called_missing :
+  "e" => "今回の証明目標", "d" => "宣言された証明目標", "o" => "観察結果", "v" => "報告された判定"
+reading_names Flowtract.Verify.Status.headline_abnormal : "established" => "成立したかどうか", "differ" => "列の相違の有無"
 
 end Flowtract.Words

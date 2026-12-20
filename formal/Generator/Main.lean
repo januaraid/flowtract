@@ -899,10 +899,9 @@ def runSchemas (a : Args) (constant : Name) : IO UInt32 := do
 /-- The targets with the output columns the specification states: read from the
 statements listed for the target, with what is wrong with them. Which columns a system states and
 what is a problem are the definitions of the specification (`Flowtract.Spec.System.outputColumns`,
-`columnProblems`), run on the statements as they were read. -/
+`statementFaults`), run on the statements as they were read. -/
 def withColumns (env : Environment) (x : Extraction) : IO Extraction := do
   let columnsOf (n : Name) : MetaM (Option (List Flowtract.OutputColumn)) := do
-    if !(env.find? n).any (·.type.isConstOf ``Flowtract.ReqDef) then return none
     let some ts ← Readings.outputColumnsOf (mkApp (.const ``Flowtract.ReqDef.columns []) (.const n [])) | return none
     return ts.toList.mapM fun (c, t) =>
       if t == ``Flowtract.Sql.SqlType.int64 then some ⟨c, .int64⟩
@@ -911,14 +910,16 @@ def withColumns (env : Environment) (x : Extraction) : IO Extraction := do
     let names := ((x.index.filter (·.target == t.name)).flatMap (·.allStatements)).eraseDups
     let mut consts : List Flowtract.Spec.ConstInfo := []
     for n in names do
-      if let some cs ← try Readings.runCore env Readings.attemptBudget (columnsOf n.toName) catch _ => pure none then
-        consts := consts ++ [⟨n.toName, "", .statement t.name cs⟩]
+      if !(env.find? n.toName).any (·.type.isConstOf ``Flowtract.ReqDef) then continue
+      -- columns that cannot be read are a fault the page names
+      let cs ← try Readings.runCore env Readings.attemptBudget (columnsOf n.toName) catch _ => pure none
+      consts := consts ++ [⟨n.toName, "", cs.elim .other (.statement t.name)⟩]
     -- the definitions of the specification, asked about the statements listed for the target
     let s : Flowtract.Spec.System :=
       { target := t.name, title := "", requirements := [{ id := "", title := "", conditions :=
           [{ text := "", propositions := consts.map fun c => { id := "", statement := c.name } }] }] }
     return { t with columns := s.outputColumns consts
-                    columnProblems := (s.columnProblems consts).map (·.describeJa) }
+                    columnProblems := (s.statementFaults consts).map (·.describeJa) }
   return { x with targets }
 
 unsafe def run (argv : List String) : IO UInt32 := do

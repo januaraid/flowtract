@@ -3752,9 +3752,9 @@ def requirements : List Entry := [
       outOfScope := [.list [
         "実際のテーブルの列。SQL の実行の後で、枠組みや BigQuery、ほかの処理が列の名前を変えること。",
         "最終テーブルを読む下流のビューやシステムが、その列名を使っていること。",
-        "列の説明、STRUCT の中の項目の順序。",
+        "列の説明。STRUCT の中の項目の名前・型・順序（STRUCT 型の列は、いまは扱えない）。",
         "述べた列名が、業務上正しい名前であること。"]]
-      trust := "SQL の解析器が、出力の列の名前と型を BigQuery と同じに解決すること。" },
+      trust := "SQL の解析器が、出力の列の名前と型を BigQuery と同じに解決すること。コンパイル済みの要件の文から、述べられた列を読み取る検証器のプログラムが、書かれたとおりに読むこと。" },
     guarantees := [
       { title := "検証が成立した（終了コード 0）なら、SQL の最終テーブルの出力の列は、どの命題の文が述べる列とも、名前・型・順序のすべてが一致する",
         description := {
@@ -3769,13 +3769,13 @@ def requirements : List Entry := [
         statements := [``Flowtract.Verify.verified_output_columns, ``Flowtract.Verify.verified_columns_agree, ``Flowtract.established_columns, ``Flowtract.verify_columns_stated] },
       { title := "出力の列が 1 つでも違えば、型が同じで名前だけの違いでも、どんな証明があっても検証は成立せず、違う列をすべて、位置と両方の名前・型とともに挙げる",
         description := {
-          summary := "同じ型の 2 つの列の入れ替え、名前の変更、大文字と小文字だけの違いが当てはまる。検証の理由は「SQL が、仕様の述べる列を持たない」ことであり、証明が足りないことではない。型と数が合っていれば、終了コードは 1 である。確認された反例は、列の違いがあっても反例として示す。"
+          summary := "同じ型の 2 つの列の入れ替え、名前の変更、大文字と小文字だけの違いが当てはまる。検証の理由は「SQL が、仕様の述べる列を持たない」ことであり、証明が足りないことではない。型と数が合っていれば、終了コードは 1 である。確認された反例は、列の違いがあっても反例として示す。証拠の矛盾や処理の失敗で終わった実行は、まずその終わり方を示す。"
           scene := some {
             who := "SQL を書き直したデータ開発者"
             situation := "注文番号と顧客番号の 2 つの整数の列の別名を、取り違えて書いた"
             wants := "どの位置の列が、どの名前であるべきかを、検証の報告の最初で知る" }
           technical := "型か数が違うときは、要件の文が対象に合わない入力の不備（終了コード 3）のままで、そのときも違う列を挙げる。" },
-        statements := [``Flowtract.output_columns_mismatch_rejected, ``Flowtract.output_columns_reason, ``Flowtract.columns_differences_listed, ``Flowtract.mem_columnDifferences, ``Flowtract.exchanged_columns_differ, ``Flowtract.rowReasons_outputColumns_iff, ``Flowtract.outputColumns_hide_no_counterexample] },
+        statements := [``Flowtract.output_columns_mismatch_rejected, ``Flowtract.output_columns_reason, ``Flowtract.columns_differences_listed, ``Flowtract.mem_columnDifferences, ``Flowtract.exchanged_columns_differ, ``Flowtract.rowReasons_outputColumns_iff, ``Flowtract.outputColumns_hide_no_counterexample, ``Flowtract.Assist.accepted_proof_not_called_missing, ``Flowtract.Verify.Status.headline_abnormal] },
       { title := "仕様の不備が無いと判定した要件体系では、どの要件の文も同じ出力の列を述べ、列は 1 つ以上あり、名前は空でなく、大文字と小文字の違いを除いて重複しない",
         description := {
           summary := "列の無い一覧、名前の無い列、重複した名前、文どうしの違いは、SQL と比べる前に、仕様の不備として挙げる。"
@@ -3783,8 +3783,8 @@ def requirements : List Entry := [
             who := "要件の文を書いた外部の AI"
             situation := "列を 1 つ足したとき、ほかの列と大文字と小文字だけが違う名前を付けた"
             wants := "BigQuery では同じ名前になる列だと、SQL と比べる前に知って直す" }
-          technical := "下書きの検査（check）と検証（verify）は、同じ定義（Spec.System.columnProblems）を使う。検証は、この不備があれば、入力の不備（終了コード 3）で終わる。" },
-        statements := [``Flowtract.Spec.problems_nil_columns, ``Flowtract.Verify.fault_none_columns, ``Flowtract.columnFaults_nil] },
+          technical := "下書きの検査（check）と検証（verify）は、同じ定義（Spec.System.columnProblems）を使う。列の一覧を読み取れない要件の文（計算で作った一覧など）も、その定数の名前と書き方を挙げて断る。検証は、この不備があれば、入力の不備（終了コード 3）で終わる。" },
+        statements := [``Flowtract.Spec.problems_nil_columns, ``Flowtract.Verify.fault_none_columns, ``Flowtract.Verify.fault_none_statements, ``Flowtract.columnFaults_nil] },
       { title := "2 つの版の要件の比較は、ある検証対象の出力の列が違えば、名前だけの違いでも、その対象を違う列とともに挙げる",
         description := {
           scene := some {

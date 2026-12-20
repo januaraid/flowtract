@@ -317,6 +317,9 @@ inductive Diagnostic where
   /-- The evidence does not establish the goal: the goal generated for the assumptions
   the evidence uses, the goal it declares, what the checkers observed, and the verdict. -/
   | notProved (expected declared : Goal) (observed : Observation) (verdict : Verdict)
+  /-- The SQL does not give the final table the output columns the statement states. This says
+  nothing against the proof. -/
+  | otherColumns (differences : List ColumnDifference)
   deriving DecidableEq, Repr
 
 /-- The assumptions a proof artifact says it uses. -/
@@ -329,17 +332,23 @@ report uses for the proposition (`requirementVerdict`): a proof about an impleme
 that is not the checked closure of the compiled artifact, that lies outside the supported
 range, or for a statement that is not defined for the target, is not accepted. Neither is a proof
 for an implementation whose output does not have the columns the statement states: no proof makes
-such a verification established. -/
+such a verification established. That is a problem of its own, with the columns that differ: the
+proof is not called missing or wrong for it (`accepted_proof_not_called_missing`). -/
 def proofProblems (c : Checkers) (r : Request) (ev : ProofEvidence) : List Diagnostic :=
   (if ev.binding = genBinding r.spec r.impl then [] else [.foreignProvenance]) ++
   (if (r.spec.propositions.filter fun p => p.key == ev.key).isEmpty
     then [.noSuchProposition ev.key] else []) ++
   ((r.spec.propositions.filter fun p => p.key == ev.key).filter fun p =>
-      requirementVerdict c r p ev != .proved || !outputColumnsOk c r p).map fun p =>
+      statementColumnDifferences c r p != []).map (fun p =>
+        .otherColumns (statementColumnDifferences c r p)) ++
+  ((r.spec.propositions.filter fun p => p.key == ev.key).filter fun p =>
+      if statementColumnDifferences c r p != [] then
+        requirementVerdict c r p ev != .proved && reqTypeOk c r p
+      else requirementVerdict c r p ev != .proved || !outputColumnsOk c r p).map fun p =>
     .notProved (genGoal r.spec r.impl.version p (usedOf ev.artifact)) ev.goal
       (observeWith c (r.spec.statedFor p) (genGoal r.spec r.impl.version p) ev.goal
         ev.artifact ev.statedSat ev.usedSat)
-      (if outputColumnsOk c r p then requirementVerdict c r p ev else .error)
+      (if requirementVerdict c r p ev = .proved then .error else requirementVerdict c r p ev)
 
 /-- **The problems of a product**, machine-readable.
 
@@ -377,10 +386,16 @@ def Acceptable (c : Checkers) : Subject → Product → Prop
 /-- 題名: 証明の検査が問題を 1 つも報告しないのは、その証明が受け入れられるとき、かつそのときに限る -/
 theorem proofProblems_nil_iff (c : Checkers) (r : Request) (ev : ProofEvidence) :
     proofProblems c r ev = [] ↔ Acceptable c (.pipeline r) (.proof ev) := by
+  have hd : ∀ p, outputColumnsOk c r p = true → statementColumnDifferences c r p = [] := by
+    intro p hp
+    obtain ⟨rd, h1, h2⟩ := (outputColumnsOk_iff c r p).1 hp
+    unfold statementColumnDifferences
+    rw [h1, h2]
+    exact (columnDifferences_nil_iff _ _).2 rfl
   simp only [proofProblems, Acceptable, List.append_eq_nil_iff, List.map_eq_nil_iff,
     List.filter_eq_nil_iff, List.mem_filter, beq_iff_eq, and_assoc]
   constructor
-  · rintro ⟨h1, h2, h3⟩
+  · rintro ⟨h1, h2, h4, h3⟩
     refine ⟨?_, ?_, fun p hp hk => ?_⟩
     · by_cases hb : ev.binding = genBinding r.spec r.impl
       · exact hb
@@ -391,16 +406,43 @@ theorem proofProblems_nil_iff (c : Checkers) (r : Request) (ev : ProofEvidence) 
         have hq : q ∈ r.spec.propositions.filter (fun p => p.key == ev.key) := by simp [hf]
         simp only [List.mem_filter, beq_iff_eq] at hq
         exact ⟨q, hq.1, hq.2⟩
-    · have := h3 p ⟨hp, hk⟩
-      simpa [outputColumnsOk_iff] using this
+    · have h5 : statementColumnDifferences c r p = [] := by simpa using h4 p ⟨hp, hk⟩
+      have := h3 p ⟨hp, hk⟩
+      simpa [h5, outputColumnsOk_iff] using this
   · rintro ⟨hb, ⟨q, hq, hk⟩, hall⟩
-    refine ⟨by simp [hb], ?_, fun p hp => by
-      simp [(hall p hp.1 hp.2).1, (outputColumnsOk_iff c r p).2 (hall p hp.1 hp.2).2]⟩
+    have hok := fun p (hp : p ∈ r.spec.propositions ∧ p.key = ev.key) =>
+      (outputColumnsOk_iff c r p).2 (hall p hp.1 hp.2).2
+    refine ⟨by simp [hb], ?_, fun p hp => by simp [hd p (hok p hp)], fun p hp => by
+      simp [(hall p hp.1 hp.2).1, hok p hp, hd p (hok p hp)]⟩
     have hq' : q ∈ r.spec.propositions.filter (fun p => p.key == ev.key) := by
       simp [hq, hk]
     cases hf : r.spec.propositions.filter (fun p => p.key == ev.key) with
     | nil => rw [hf] at hq'; cases hq'
     | cons _ _ => simp
+
+/-- 題名: 判定が「証明済み」の証明は、出力の列が違うだけなら「証明が成立していない」とは報告されない
+
+**A difference of the output columns is never reported as a missing proof**: for evidence whose verdict is
+"proved" for every proposition it is about, where the columns of the SQL differ from the stated ones, the
+check of proofs lists no problem of the kind "the evidence does not establish the goal".
+
+変数:
+* `c` — 検査に使う検査の一式。例: 製品が実装する検査の一式
+* `r` — 検証の依頼。例: SQL が `customer_id` を出力し、文が `client_id` を述べる依頼
+* `ev` — 検査を受ける証明の証拠。例: 判定が「証明済み」の証明
+* `e`、`d`、`o`、`v` — 「証明が成立していない」という問題の、証明目標、宣言された証明目標、検査器が見たこと、判定 -/
+theorem accepted_proof_not_called_missing (c : Checkers) (r : Request) (ev : ProofEvidence)
+    (h : ∀ p ∈ r.spec.propositions, p.key = ev.key →
+      requirementVerdict c r p ev = .proved ∧ statementColumnDifferences c r p ≠ [])
+    (e d : Goal) (o : Observation) (v : Verdict) :
+    Diagnostic.notProved e d o v ∉ proofProblems c r ev := by
+  intro hm
+  simp only [proofProblems, List.mem_append, List.mem_map, List.mem_filter, beq_iff_eq] at hm
+  rcases hm with ((hm | hm) | ⟨p, _, hm⟩) | ⟨p, ⟨⟨hp, hk⟩, hf⟩, _⟩
+  · split at hm <;> simp at hm
+  · split at hm <;> simp at hm
+  · cases hm
+  · simp [(h p hp hk).1, (h p hp hk).2] at hf
 
 /-- 題名: 成果物の検査が問題を 1 つも報告しないのは、成果物が受け入れられるとき、かつそのときに限る
 

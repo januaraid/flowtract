@@ -158,7 +158,9 @@ reading_noun vaWrongTarget : "仕様の対象が指定と違うという問題" 
 reading_phrase vaAssumptionUndefined (a : String × Digest) : "前提{a}の定義がライブラリに無いという問題" := DraftProblem.assumptionUndefined a
 reading_phrase vaStatementUndefined (k : String × ObligationKind) : "{k}の命題の文が、対象の要件としてライブラリに定義されていないという問題" := DraftProblem.statementUndefined k
 reading_phrase vaProofProblems (c : Checkers) (r : Flowtract.Request) (ev : ProofEvidence) : "{c}で{r}に照らして調べた、{ev}の証明としての問題一覧"
-  note "この依頼の仕様と実装のものでない、該当する命題が無い、命題についての判定が「証明済み」でない、を挙げる。" := proofProblems c r ev
+  note "この依頼の仕様と実装のものでない、該当する命題が無い、命題についての判定が「証明済み」でない、SQL の出力の列が文の述べる列と違う、を挙げる。" := proofProblems c r ev
+reading_phrase vaNotProvedDiagnostic (e d : Goal) (o : Observation) (v : Verdict) :
+    "証明が成立していないという診断（今回の証明目標{e}、宣言された証明目標{d}、検査器の観察結果{o}、判定{v}）" := Diagnostic.notProved e d o v
 reading_phrase vaDiagnosticDraft (p : DraftProblem) : "下書きの問題{p}を挙げる診断" := Diagnostic.draft p
 reading_noun vaPipelineNeeded : "パイプラインが必要という診断"
   note "証明の成果物が、パイプラインなしに出されたこと。照らし合わせる証明目標が無い。" := Diagnostic.pipelineNeeded

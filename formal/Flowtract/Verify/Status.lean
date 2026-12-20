@@ -718,16 +718,20 @@ inductive ChangeKind where
   | position
   /-- 意味: 位置は同じで、条件の文が書き換わった。 -/
   | words
+  /-- 意味: 条件の位置が変わり、記録された文か今の文を読めないので、同じ条件の位置が変わったのか、別の条件に移ったのかが
+  分からない。 -/
+  | unread
   deriving DecidableEq, Repr
 
 def ChangeKind.name : ChangeKind → String
-  | .moved => "moved" | .position => "position" | .words => "words"
+  | .moved => "moved" | .position => "position" | .words => "words" | .unread => "unread"
 
 /-- 意味: 画面に示す語。 -/
 def ChangeKind.textJa : ChangeKind → String
   | .moved => "別の条件に移った"
   | .position => "条件の位置が変わった"
   | .words => "条件の文が変わった"
+  | .unread => "条件の位置が変わった（条件の文を読めないので、同じ条件かどうかは分からない）"
 
 /-- **A proposition whose condition is not recorded as it is now**: its identifier and kind, what
 changed, and the condition by its label and its words, as recorded and now. It is shown for a review
@@ -751,13 +755,14 @@ def otherWords (rec : RecordedSystem) (x : Recorded) : List String :=
     (rec.unformalized.filter fun u => u.1 == x.requirement && u.2.1 != x.condition).map (·.2.2)
 
 /-- 意味: 記録された条件と現在の条件の違いの種類。`others` は、保存したときの、同じ要件の別の条件の文。違いが
-無ければ「なし」。条件の文が文字列として書かれていないため読めないときは、同じ文だとは言わない。 -/
+無ければ「なし」。条件の文が文字列として書かれていないため読めないときは、同じ文だとも、別の条件に移ったとも言わない。 -/
 def changeOf (others : List String) (x : Recorded) (t : Verify.PropositionText) : Option ChangeKind :=
   let same := x.words == some t.condition
   if x.requirement != t.requirement then some .moved
   else if x.condition == t.label then
-    if same then none else if others.contains t.condition then some .moved else some .words
-  else if same && t.condition != Spec.notReadText then some .position
+    if same then none else if t.condition != Spec.notReadText && others.contains t.condition then some .moved else some .words
+  else if t.condition == Spec.notReadText || x.words == some Spec.notReadText then some .unread
+  else if same then some .position
   else some .moved
 
 /-- 意味: 要件体系の命題のうち、保存した結果が、属する条件を今と違う位置や文で記録しているもの。 -/
@@ -767,16 +772,16 @@ def changesIn (rec : RecordedSystem) (s : Spec.System) : List Change :=
       x.kind == Verify.kindName t.proposition.kind).filterMap fun x => (changeOf (otherWords rec x) x t).map fun w =>
         ⟨x.id, x.kind, w, x.condition, x.words.getD "", t.label, t.condition⟩
 
-/-- 題名: 命題が「別の条件に移った」と示されるのは、要件が違うか、条件の名前が違って文が同じだと言えないか、今の文が別の条件の文として記録されているときだけである
+/-- 題名: 命題が「別の条件に移った」と示されるのは、要件が違うか、読めた文について、条件の名前も文も違うか、今の文が別の条件の文として記録されているときだけである
 
 **A proposition is shown as moved only when its requirement is another one, or the label of its
 condition is another one and the words did not go along, or the present words are those recorded for
-another condition of the requirement (two conditions exchanged their words).** A condition that only stands at another
+another condition of the requirement (two conditions exchanged their words).** Words that could not be read are never
+the ground of it. A condition that only stands at another
 position, with the same words, is shown as that.
 
-**「別の条件に移った」と示すのは、属する要件が記録と違うときか、条件の名前（位置）が違い、条件の文も同じだと
-言えないときと、条件の名前は同じでも、今の文が、保存したときは同じ要件の別の条件の文だったとき（2 つの条件の文が
-入れ替わったときなど）だけである。** 前に条件が書き加えられて位置だけがずれた条件の命題は、「別の条件に移った」とは示さない。
+**「別の条件に移った」と示すのは、属する要件が記録と違うときか、条件の名前（位置）が違い、条件の文も違うときと、条件の名前は同じでも、今の文が、保存したときは同じ要件の別の条件の文だったとき（2 つの条件の文が
+入れ替わったときなど）だけである。** 読めなかった文を、移ったことの根拠にはしない。 前に条件が書き加えられて位置だけがずれた条件の命題は、「別の条件に移った」とは示さない。
 
 変数:
 * `others` — 保存したときの、同じ要件の別の条件の文
@@ -785,19 +790,17 @@ position, with the same words, is shown as that.
 theorem changeOf_moved (others : List String) (x : Recorded) (t : Verify.PropositionText)
     (h : changeOf others x t = some .moved) :
     x.requirement ≠ t.requirement ∨
-      x.condition ≠ t.label ∧ (x.words ≠ some t.condition ∨ t.condition = Spec.notReadText) ∨
-      x.words ≠ some t.condition ∧ t.condition ∈ others := by
+      t.condition ≠ Spec.notReadText ∧ x.words ≠ some t.condition ∧
+        (x.condition ≠ t.label ∧ x.words ≠ some Spec.notReadText ∨ t.condition ∈ others) := by
   unfold changeOf at h
   by_cases h1 : x.requirement = t.requirement
   · by_cases h2 : x.condition = t.label
     · by_cases h3 : x.words = some t.condition
       · simp [h1, h2, h3] at h
-      · by_cases h4 : t.condition ∈ others
-        · exact .inr (.inr ⟨h3, h4⟩)
-        · simp [h1, h2, h3, h4] at h
-    · refine .inr (.inl ?_)
-      by_cases h3 : x.words = some t.condition <;> by_cases h4 : t.condition = Spec.notReadText <;>
-        simp_all
+      · by_cases h4 : t.condition ∈ others <;> by_cases h5 : t.condition = Spec.notReadText <;>
+          simp_all
+    · by_cases h3 : x.words = some t.condition <;> by_cases h4 : t.condition = Spec.notReadText <;>
+        by_cases h5 : x.words = some Spec.notReadText <;> simp_all
   · exact .inl h1
 
 /-- 題名: 条件についての違いを示さないのは、要件、条件の位置、条件の文がどれも記録と同じときだけである
@@ -819,7 +822,7 @@ theorem changeOf_none (others : List String) (x : Recorded) (t : Verify.Proposit
   unfold changeOf at h
   by_cases h1 : x.requirement = t.requirement <;> by_cases h2 : x.condition = t.label <;>
     by_cases h3 : x.words = some t.condition <;> by_cases h4 : t.condition = Spec.notReadText <;>
-    by_cases h5 : t.condition ∈ others <;> simp_all
+    by_cases h5 : t.condition ∈ others <;> by_cases h6 : x.words = some Spec.notReadText <;> simp_all
 
 /-! ## The states of a requirement system from a saved result -/
 
@@ -1624,20 +1627,24 @@ def verdictsIn (rs : List RequirementState) : List Verdict :=
 
 /-- **The first sentence about a target**, from how its saved result compares with the present
 object, whether the saved run established its verification, whether the output columns of the SQL
-differ from the stated ones, and the states. A difference of the output columns comes first.
+differ from the stated ones, and the states. A run that did not end in the ordinary way is said first; after
+that a difference of the output columns. A run that ended for unusable input is headed by the difference, as in
+the report of the verifier: columns of another type or number are such an input.
 
 意味: 保存した結果と現在の対象との照合結果、保存した実行が成立したかどうか、SQL の出力の列が仕様の述べる列と
 違うかどうか、証明状況から、最初に示す結論を決める。現在の対象と一致しない結果からは、証明についての結論を作らない。
-出力の列の違いは、ほかのどの結論よりも先に示す。 -/
+矛盾する証拠、中断、処理の失敗などで終わった実行は、まずそのことを示す。出力の列の違いは、その次に、ほかの結論より先に
+示す。入力の不備で終わった実行では、列の違い（型か数の違い）のほうを示す。 -/
 def headline (c : Saved.Correspondence) (established differ : Bool) : States → Headline
   | st => match c with
     | .needsReverification => .needsReverification
     | .cannotBeConfirmed => .cannotBeConfirmed
-    | .corresponds => if differ then .columnsDiffer else match st with
-      | .abnormal k => .abnormal k
-      | .incomplete _ => .incomplete
+    | .corresponds => match st with
+      | .abnormal k => if differ ∧ k = .invalidInput then .columnsDiffer else .abnormal k
+      | .incomplete _ => if differ then .columnsDiffer else .incomplete
       | .states rs _ =>
-        if verdictsIn (rs.filter (·.id != Spec.normalExecutionId)) = [] then .nothingFormalized
+        if differ then .columnsDiffer
+        else if verdictsIn (rs.filter (·.id != Spec.normalExecutionId)) = [] then .nothingFormalized
         else if .counterexample ∈ verdictsIn rs then .counterexample
         else if established ∧ ∀ v ∈ verdictsIn rs, v = .proved then .allProved
         else .notProved
@@ -1664,14 +1671,13 @@ theorem headline_allProved (c : Saved.Correspondence) (established differ : Bool
       ∀ v ∈ verdictsIn rs, v = .proved := by
   unfold headline at h
   cases c <;> simp only [reduceCtorEq] at h
-  cases differ
-  case true => simp at h
-  simp only [Bool.false_eq_true, ↓reduceIte] at h
   cases st with
-  | abnormal k => cases h
-  | incomplete w => cases h
+  | abnormal k => simp only at h; split at h <;> cases h
+  | incomplete w => simp only at h; split at h <;> cases h
   | states rs n =>
-    simp only at h
+    cases differ
+    case true => simp at h
+    simp only [Bool.false_eq_true, ↓reduceIte] at h
     split at h
     · cases h
     · rename_i hne
@@ -1681,6 +1687,20 @@ theorem headline_allProved (c : Saved.Correspondence) (established differ : Bool
         · rename_i hp
           exact ⟨rfl, hp.1, rfl, rs, n, rfl, hne, hp.2⟩
         · cases h
+
+/-- 題名: 矛盾する証拠、中断、処理の失敗などで終わった実行は、出力の列が違っていても、まずその終わり方を示す
+
+**An anomaly is never hidden behind a difference of the output columns**: the first sentence about a corresponding
+result whose run did not end in the ordinary way is that end — except for unusable input, where columns of another
+type or number are the cause to name.
+
+変数:
+* `established` — 保存した実行で検証が成立したか
+* `differ` — 保存した実行で、SQL の出力の列が仕様の述べる列と違っていたか
+* `k` — 実行の終わり方。例: 証拠が互いに矛盾している -/
+theorem headline_abnormal (established differ : Bool) (k : RunKind) (h : k ≠ .invalidInput) :
+    headline .corresponds established differ (.abnormal k) = .abnormal k := by
+  simp [headline, h]
 
 def RunKind.headlineJa : RunKind → String
   | .normal => "検証は終わっています"

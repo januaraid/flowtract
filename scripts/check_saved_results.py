@@ -267,6 +267,12 @@ def check_columns(x, project, results):
         if to:
             s = x.shown("dataform", project, results, what=name)
             check(s["correspondence"] != "corresponds" and "specification" in different(s), f"{name}: the saved result is not taken for the changed specification ({s['correspondence']}: {different(s)})")
+    requirements.write_text(re.sub(r"columns := \[(.*)\]", r"columns := [\1] ++ []", old), encoding="utf-8", newline="\n")
+    lake(r, project)
+    out = x.fresh("catalog")
+    code, said, _ = docs(r, project, out)
+    found = [t for t in json.loads((out / "catalog.json").read_text(encoding="utf-8"))["targets"] if t["name"] == VALID_ORDERS]
+    check(code == 0 and [(t["columns"], len(t["columnProblems"])) for t in found] == [(None, 1)], f"a computed list of columns, which a verification refuses, is named as a fault ({code}: {found})")
     requirements.write_text(old, encoding="utf-8", newline="\n")
     lake(r, project)
 
