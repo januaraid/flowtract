@@ -294,7 +294,8 @@ theorem established_goals …
 | 指摘（`issue`） | 区分（`class`） |
 |---|---|
 | `no-scene` 利用シーンの無い条件 | `missing`（未整備） |
-| `no-title` 題名の無い定理 | `missing`（未整備） |
+| `no-title` 題名の無い形式命題（要件が挙げるもの。要求するパッケージで宣言されたものを含む） | `missing`（未整備） |
+| `not-found` 要件が挙げるが、宣言が見つからない形式命題 | `failure` |
 | `bare-name` 言葉の無い定義・項目 | `missing`。`reading_keep` があれば `kept` |
 | `unnamed-variable` Lean の名前のままの変数 | `missing`。1 文字＋数字・添字・プライムだけの名前（型が横に示される数学の変数）は `kept` |
 | `readback-failed`、`fallback`、`unresolved` | `failure`（原文へのフォールバック、参照できない名前） |

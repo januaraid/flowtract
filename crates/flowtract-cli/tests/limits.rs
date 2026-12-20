@@ -9,6 +9,7 @@
 //! development executable `flowtract-dev`, which takes the path of the reader and of the generator, so what
 //! is looked at is what a caller sees: the exit code, the standard output and the files.
 
+use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
@@ -33,8 +34,8 @@ fn stand_in(mode: &str) -> i32 {
         "slow" if args.is_empty() => hang(),
         // a generator that has begun to write the model when it stops answering
         "slow" => {
-            let at = args.iter().position(|a| a == "--out").expect("the generator is told where to write the model");
-            std::fs::write(&args[at + 1], "{\"half\":").unwrap();
+            print!("{{\"half\":");
+            std::io::stdout().flush().unwrap();
             hang()
         }
         // up to twice the memory limit of the run (256 MB), in small steps and written to, so that it is
@@ -99,7 +100,7 @@ fn checks() {
     assert!(flowtract_cli::LIMITS_BOUNDARY.contains("there is no memory limit on any other system (macOS among them)"));
     assert!(flowtract_cli::LIMITS_BOUNDARY.contains("The time limit is enforced on every system"));
 
-    // --- docs, time: the generator is killed at the deadline; what it had written of the model is removed
+    // --- docs, time: the generator is killed at the deadline; of the model it had begun to write nothing is left
     let project = work.join("project");
     std::fs::create_dir_all(project.join("lib")).unwrap();
     std::fs::write(project.join("flowtract.toml"), "[catalog]\nroots = [\"Shop\"]\nlib = \"lib\"\nsrc = \".\"\n").unwrap();

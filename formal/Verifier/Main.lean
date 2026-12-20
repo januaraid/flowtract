@@ -464,7 +464,6 @@ def proceedJ (p : Plan) : Json :=
         [("time", Json.mkObj (endMembers (interruptedEnd p .time))),
          ("memory", Json.mkObj (endMembers (interruptedEnd p .memory))),
          ("buildMemory", Json.mkObj (endMembers (interruptedEnd p .memory .buildFailed)))]),
-      ("build", Translator.buildCodesJ),
       ("plan", Json.mkObj
         [("pipeline", .bool p.pipeline), ("proofs", .bool p.proofs),
          ("translateOptions", pairsJ p.translateOptions),
