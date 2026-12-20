@@ -1899,7 +1899,8 @@
       var cc = x.conditions, what = itemKinds({ kinds: x.ch.kinds.filter(function (k) { return k !== 'guarantees' || x.ch.conditionsRearranged; }), roles: x.ch.roles });
       var s = what.concat(uniq([].concat.apply([], cc.changed.map(condKinds))).map(function (t) { return '条件の' + t; })).join('、');
       var unf = cc.changed.filter(function (y) { return y.kinds.indexOf('unformalized') >= 0; }).length;
-      return s + (cc.added.length + cc.removed.length + cc.changed.length ? '。条件: 追加 ' + cc.added.length + '・削除 ' + cc.removed.length + '・変更 ' + cc.changed.length : '') + (unf ? '。形式命題が無くなった条件 ' + unf : '') + (x.ch.displayOnly ? '。挙げている命題と前提は同じ' : '');
+      return [s, cc.added.length + cc.removed.length + cc.changed.length ? '条件: 追加 ' + cc.added.length + '・削除 ' + cc.removed.length + '・変更 ' + cc.changed.length : '',
+        unf ? '形式命題が無くなった条件 ' + unf : '', x.ch.displayOnly ? '挙げている命題と前提は同じ' : ''].filter(Boolean).join('。');
     });
     // also a requirement that is listed as changed above: what differs below it is another fact
     function impacts(kind) { return df.impacts.filter(function (x) { return x.impact === kind; }).map(function (x) { var r = P.byKey.get(x.key.join('\u0000')); return { item: r ? r.item : { id: x.key[2], title: '', group: x.key[0], target: x.key[1] }, x: x }; }); }
