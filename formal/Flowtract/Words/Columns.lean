@@ -64,7 +64,7 @@ reading_noun ocState : "保存した実行が記録する出力の列の違い"
 reading_noun ocStateAgree : "出力の列に違いが無いこと" := Status.ColumnsState.agree
 reading_noun ocStateEnded : "出力の列の型か数の違いが実行を終わらせたこと" := Status.ColumnsState.endedRun
 reading_phrase ocTypesDiffer (ds : List ColumnDifference) : "{ds}に型か数の違いがあるかどうかの計算" := typesDiffer ds
-reading_names Flowtract.typesDiffer_false_iff : "s" => "仕様の述べる列", "a" => "SQL の出力の列"
+reading_names Flowtract.typesDiffer_false_iff : "s" => "仕様の述べる列", "a" => "実装の出力の列"
 reading_names Flowtract.Assist.evidence_problem_named :
   "e" => "今回の証明目標", "d" => "宣言された証明目標", "o" => "観察結果", "v" => "報告された判定"
 
