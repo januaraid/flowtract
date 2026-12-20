@@ -134,6 +134,21 @@ nav.cindex li { padding: .1rem 0; }
 .cond { scroll-margin-top: calc(var(--top) + .8rem); margin-top: 2.6rem; padding-top: 1.4rem; border-top: 1px solid var(--rule); outline: none; }
 .cond h2 { font-size: 1.18rem; line-height: 1.5; margin: 0 0 .5rem; font-weight: 700; border: 0; padding: 0; }
 .cond h2 .cn { display: block; font-size: .8rem; font-weight: 600; color: var(--brand-ink); margin-bottom: .15rem; }
+.clhead { display: flex; align-items: baseline; gap: 1rem; margin: 1.6rem 0 .3rem; }
+.clhead p { margin: 0; }
+.cond.cl { margin-top: 0; padding: .7rem 0; }
+.cond.cl h2 { font-size: 1.02rem; margin: 0; display: inline-block; width: calc(100% - 1.4em); vertical-align: top; }
+.cbody > summary { cursor: pointer; list-style: none; }
+.cbody > summary::-webkit-details-marker { display: none; }
+.cbody > summary::before { content: "▸"; display: inline-block; width: 1.2em; color: var(--mute); }
+.cbody[open] > summary::before { content: "▾"; }
+.cbody > :not(summary), .cond.cl > :not(details.cbody) { margin-left: 1.2em; }
+.cbody[open] { margin-bottom: 1.2rem; }
+.cbody[open] > summary { margin-bottom: .5rem; }
+.cond.cl > .ds { margin-top: .3rem; margin-bottom: 0; font-size: .9rem; }
+ul.plain ul.plain { margin: 0 0 .3rem 1.6rem; }
+.narrow { font-size: .9rem; margin: .3rem 0; }
+.cbody[open] ~ .narrow { display: none; }
 .summary { color: var(--soft); }
 .summary p { margin: 0 0 .4rem; }
 .ds { margin: 1rem 0; }

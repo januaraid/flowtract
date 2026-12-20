@@ -26,7 +26,9 @@ checks what neither it nor a proof covers: the drawing by the page's own script 
 4. On the overview, every outside premise of a present saved result (the declared schemas apart) is in an item of
    `modelConditions`, every item is drawn and named among what has to be confirmed; on a requirement page, every text the
    author wrote about the requirement as a whole is drawn under its role; beside every counterexample of a present result
-   the SQL of every node the result records is drawn as recorded.
+   the SQL of every node the result records is drawn as recorded. On a requirement page that begins with the list of its
+   conditions, every condition is closed at first, and its text, its own premises, what it leaves out and its limits are
+   outside of what is closed.
 It is a finite check of the drawing in one browser engine; it does not judge whether a reading, a title or a state is right.
 Standard library only.
 """
@@ -114,7 +116,7 @@ def main(argv):
             print(f"drawn: {res['readings']} readings ({res['none']} not shown, {res['part']} partly in Lean), {res['lines']} lines, "
                   f"{res['varParts']} parts marked as variables; {res['overviews']} overviews; {res['pages']} requirement pages listing "
                   f"{res['listed']} propositions, {res['pageReadings']} readings drawn on them; {res['panels']} term panels; {res.get('states', 0)} drawn states and {res.get('counts', 0)} counts compared with the data; "
-                  f"{res['facts']} facts to confirm, {res['texts']} texts about requirements, {res['sql']} SQL texts beside counterexamples; "
+                  f"{res['facts']} facts to confirm, {res['texts']} texts about requirements, {res['sql']} SQL texts beside counterexamples, {res['listedConditions']} conditions listed closed; "
                   f"{len(res['mismatches'])} differences")
     else:
         FAILS.append("no browser found for the drawing check (give --browser)")

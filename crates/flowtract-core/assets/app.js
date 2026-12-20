@@ -1063,13 +1063,16 @@
   /* What the author wrote about a requirement as a whole. Its scope, what it does not cover and its limits are named in
    * view: a short one is read in place, a long one opens under its name; trust boundary and the like are one fold. */
   var BOUNDS = ['scope', 'outOfScope', 'limits', 'confirm'], SHORT = 160;
+  function boundPart(P, s) {
+    var e = s.role === 'confirm' || charsOf(s) <= SHORT ? section(P, s) : fold(P.words.get(s.role) || s.role, function () { return h('div', { class: 'ds' }, blocks(s.blocks)); }, 'sm');
+    e.setAttribute('data-role', s.role); return e;
+  }
   function itemText(P, it) {
     var desc = it.description || [], w = h('div', { class: 'bounds' }), rest = desc.filter(function (s) { return s.role !== 'summary' && BOUNDS.indexOf(s.role) < 0; });
     desc.filter(function (s) { return s.role === 'summary'; }).forEach(function (s) { w.appendChild(h('div', { class: 'summary' }, blocks(s.blocks))); });
     BOUNDS.forEach(function (role) {
       desc.filter(function (s) { return s.role === role; }).forEach(function (s) {
-        var e = role === 'confirm' || charsOf(s) <= SHORT ? section(P, s) : fold(P.words.get(role) || role, function () { return h('div', { class: 'ds' }, blocks(s.blocks)); }, 'sm');
-        e.setAttribute('data-role', role); w.appendChild(e);
+        w.appendChild(boundPart(P, s));
       });
     });
     if (rest.length) { var f = fold('要件の技術的な説明', function () { return rest.map(function (s) { return section(P, s); }); }, 'sm'); f.setAttribute('data-role', rest.map(function (s) { return s.role; }).join(' ')); w.appendChild(f); }
@@ -1184,15 +1187,16 @@
           (resOf(sr).counterexamples || []).filter(function (c) { return c.requirement === it.id; }).map(function (c) { return cxView(P, c, sr); })];
       }, 'sm') : null);
   }
-  function reqPage(P, r, cond) {
+  /* With more conditions than this, a requirement page is first the list of its conditions: each one opens in its place. */
+  var MANY = 3;
+  function reqPage(P, r, cond, kept) {
     var it = r.item, ready = [], mk = P.mark.get(keyOf(it));
     var tgt = (P.cat.targets || []).filter(function (t) { return t.name === it.target; })[0];
     var sr = it.target ? resultFor(P, it.target) : null, ts = it.target ? P.targetStatus.get(it.target) : null;
     // the assumptions every proposition of the requirement system is stated under (a note of a requirement system)
     var COMMON = 'Flowtract.Spec.System.commonAssumptions', common = ((it.notes || []).filter(function (n) { return n[0] === COMMON; })[0] || [null, []])[1];
     var notes = (it.notes || []).filter(function (n) { return n[0] !== COMMON; });
-    // a long requirement does not unfold the reading of every condition at once: its propositions open on demand
-    var foldOne = it.parts.length > 5;
+    var foldOne = it.parts.length > MANY, wasOpen = function (id) { return !!kept && kept.indexOf(id) >= 0; };
     var page = h('article', { class: 'req' },
       h('p', { class: 'crumb' }, link(route('p', P.id), null, P.cat.project.title || P.id), ' › ', link(route('p', P.id, 'reqs'), null, '要件一覧'), it.target ? [' › ', tgt && tgt.title ? tgt.title + ' ' : null, h('code', null, it.target)] : null, it.category ? ' › ' + it.category : null),
       h('h1', null, isCommon(it) ? null : h('span', { class: 'rid' }, it.id), it.title || none('題名が書かれていない'), commonMark(it)),
@@ -1208,36 +1212,44 @@
     if (ts && ts.correspondence !== 'corresponds') page.appendChild(pastView(P, r, ts, sr));
     else if (ts && !isPresent(ts)) page.appendChild(h('p', { class: 'warn' }, link(route('p', P.id) + '?t=' + encodeURIComponent(it.target), null, ts.headlineJa)));
     else if (ts && ts.normalExecution !== 'proved' && !isCommon(it) && reqCounts(P, r).proved) page.appendChild(normalNote(P, it.target));
-    /* the conditions: an index, then each */
-    if (it.parts.length > 1) page.appendChild(h('nav', { class: 'cindex', 'aria-label': '条件の一覧' }, h('p', { class: 'meta' }, '条件（' + it.parts.length + ' 件）'),
+    /* the conditions: a few with an index before them, many as a list whose entries open; what narrows a condition
+     * (its own premises, what it leaves out, its limits) stays visible while it is closed */
+    if (foldOne) {
+      if (common.length) page.appendChild(h('p', { class: 'narrow' }, 'どの条件も、次の前提がすべて成り立つ入力についてだけ述べています: ', common.map(function (n, i) { return [i ? '、' : '', premiseTitle(P, String(n))]; })));
+      page.appendChild(h('div', { class: 'clhead' }, h('p', { class: 'meta' }, '条件（' + it.parts.length + ' 件）'),
+        h('button', { type: 'button', class: 'pbtn', onclick: function () { Array.prototype.forEach.call(page.querySelectorAll('details.cbody'), function (d) { d.open = true; }); } }, 'すべて開く')));
+    } else if (it.parts.length > 1) page.appendChild(h('nav', { class: 'cindex', 'aria-label': '条件の一覧' }, h('p', { class: 'meta' }, '条件（' + it.parts.length + ' 件）'),
       h('ol', null, it.parts.map(function (c, i) {
         var cs = condStatus(P, r, i);
         return h('li', null, h('a', { href: reqRoute(P, r) + '/' + (i + 1) }, c.title), ' ', c.statements.length ? (cs ? stIcon(cs.status, ofCond(it, i)) : null) : factMark(true));
       }))));
     if (!it.parts.length) page.appendChild(h('p', { class: 'warn' }, '条件は書かれていません。'));
     it.parts.forEach(function (c, i) {
-      var desc = c.description || [], sec = h('section', { class: 'cond', id: 'c' + (i + 1), tabindex: '-1' }), cs = condStatus(P, r, i), formal = c.statements.length > 0;
-      function roles(p) { desc.filter(p).forEach(function (s) { sec.appendChild(section(P, s)); }); }
-      sec.appendChild(h('h2', null, h('span', { class: 'cn' }, '条件 ' + (i + 1), ' ', formal ? (cs ? stWord(cs.status, ofCond(it, i)) : null) : factMark(true)), c.title));
+      var desc = c.description || [], sec = h('section', { class: 'cond' + (foldOne ? ' cl' : ''), id: 'c' + (i + 1), tabindex: '-1' }), cs = condStatus(P, r, i), formal = c.statements.length > 0;
+      // `body` is what opens: the whole section where there are few conditions
+      var body = sec, did = 'c' + (i + 1) + 'd', opened = foldOne && (cond === i + 1 || wasOpen(did));
+      function roles(p) { desc.filter(p).forEach(function (s) { body.appendChild(section(P, s)); }); }
+      var num = '条件 ' + (i + 1), head = h('h2', null, h('span', { class: 'cn' }, foldOne ? link(reqRoute(P, r) + '/' + (i + 1), null, num) : num, ' ', formal ? (cs ? stWord(cs.status, ofCond(it, i)) : null) : factMark(true)), c.title);
+      if (foldOne) { body = h('details', { class: 'cbody', id: did, open: opened }, h('summary', null, head)); sec.appendChild(body); } else sec.appendChild(head);
       add(sec, problemsOf(P, [it.group, it.target, it.id, String(i + 1)]));
-      if (desc.length) desc.filter(function (s) { return s.role === 'summary'; }).forEach(function (s) { add(sec, h('div', { class: 'summary' }, blocks(s.blocks))); });
-      else if (c.about) sec.appendChild(h('p', { class: 'summary pre' }, c.about));
+      if (desc.length) desc.filter(function (s) { return s.role === 'summary'; }).forEach(function (s) { add(body, h('div', { class: 'summary' }, blocks(s.blocks))); });
+      else if (c.about) body.appendChild(h('p', { class: 'summary pre' }, c.about));
       roles(function (s) { return s.role === 'scene'; });
       if (!formal) {
-        if (it.target) sec.appendChild(h('p', null, '形式命題がないため、この条件は検証では保証されません。'));
+        if (it.target) body.appendChild(h('p', null, '形式命題がないため、この条件は検証では保証されません。'));
         roles(function (s) { return s.role === 'notFormal'; });
         roles(function (s) { return s.role === 'confirm'; });
       }
       var items = condStatements(r, c), many = items.length > 2, list = many ? h('ol', { class: 'plist' }) : null, blocksOf = [];
-      if (many) sec.appendChild(h('div', { class: 'pindex' }, h('p', { class: 'meta' }, '形式命題（' + items.length + ' 件）'), list,
+      if (many) body.appendChild(h('div', { class: 'pindex' }, h('p', { class: 'meta' }, '形式命題（' + items.length + ' 件）'), list,
         h('button', { type: 'button', class: 'pbtn', onclick: function () { blocksOf.forEach(function (d) { d.open = true; }); } }, 'すべて開く')));
       items.forEach(function (x, j) {
         var s = x.s, prop = propOf(c, j);
-        if (!s || !s.available) { sec.appendChild(h('p', { class: 'warn' }, '命題 ', h('code', null, s ? s.name : x.dg), ' の宣言がカタログにありません。')); return; }
+        if (!s || !s.available) { body.appendChild(h('p', { class: 'warn' }, '命題 ', h('code', null, s ? s.name : x.dg), ' の宣言がカタログにありません。')); return; }
         var ps0 = propStatus(P, r, i, j);
         // the state of the only proposition of a condition is the state beside the condition
         var pctx = { only: items.length === 1, result: sr, state: ps0 ? { status: ps0.status, of: ofProp(it, i, j), uses: ps0.assumptions || [] } : null, common: common };
-        if (!many && !foldOne) { var pb = propBlock(P, s.name, prop, pctx); ready.push(pb.ready); sec.appendChild(pb); return; }
+        if (!many && !foldOne) { var pb = propBlock(P, s.name, prop, pctx); ready.push(pb.ready); body.appendChild(pb); return; }
         // many propositions: each is a block that opens and closes, its title in the summary and in the list
         var ttl = h('span', { class: 'pt' }, '…'), lt = h('span', null, '…'), li = h('li', null, h('a', { href: '#' }, lt));
         var made = null, id = 'c' + (i + 1) + 'p' + (j + 1);
@@ -1247,13 +1259,18 @@
         declOf(P, s.name).then(function (d) { ttl.textContent = ''; add(ttl, propTitle(P, s.name, d)); lt.textContent = ''; add(lt, propTitle(P, s.name, d)); });
         li.firstChild.addEventListener('click', function (ev) { ev.preventDefault(); w.open = true; w.scrollIntoView(); });
         if (list) list.appendChild(li);
-        blocksOf.push(w); sec.appendChild(w);
-        // the first proposition of a condition is open; on a long requirement only the condition asked for (or the first)
-        if (j === 0 && (!foldOne || cond === i + 1 || (cond == null && i === 0))) { w.open = true; ready.push(make().ready); }
+        blocksOf.push(w); body.appendChild(w);
+        // the first proposition of an open condition is open; a page come back to has open what was open
+        if (kept ? wasOpen(id) && (!foldOne || opened) : j === 0 && (!foldOne || opened)) { w.open = true; ready.push(make().ready); }
       });
-      roles(function (s) { return INPLACE[s.role] && s.role !== 'notFormal' && (formal || s.role !== 'confirm'); });
+      if (foldOne) {
+        body.addEventListener('toggle', function () { if (body.open && !opened) { opened = true; if (blocksOf[0]) blocksOf[0].open = true; } });
+        var own = []; (c.propositions || []).forEach(function (q) { (q.assumptions || []).forEach(function (a) { if (own.indexOf(String(a)) < 0) own.push(String(a)); }); });
+        if (own.length) sec.appendChild(h('p', { class: 'narrow own' }, '前提: ', own.map(function (n, k) { return [k ? '、' : '', premiseTitle(P, n)]; })));
+      }
+      desc.filter(function (s) { return INPLACE[s.role] && s.role !== 'notFormal' && (formal || s.role !== 'confirm'); }).forEach(function (s) { sec.appendChild(foldOne ? boundPart(P, s) : section(P, s)); });
       var rest = desc.filter(function (s) { return !INPLACE[s.role] && s.role !== 'scene' && s.role !== 'summary'; });
-      if (rest.length) sec.appendChild(fold('技術的な説明', function () { return rest.map(function (s) { return section(P, s); }); }));
+      if (rest.length) body.appendChild(fold('技術的な説明', function () { return rest.map(function (s) { return section(P, s); }); }));
       page.appendChild(sec);
     });
     var direct = {};
@@ -2008,18 +2025,21 @@
   /* The reading position of every page is kept in its own history entry, so that Back returns to it (also on a page
    * reached by an address with a condition, whose anchor would otherwise win). Only a drawn page records its position. */
   var drawn = null, scrollTimer = null;
-  window.addEventListener('scroll', function () {
+  function keepPlace() {
     if (scrollTimer) return;
     scrollTimer = setTimeout(function () {
       scrollTimer = null;
       if (drawn !== location.hash) return;
-      try { history.replaceState({ y: window.scrollY, h: location.hash }, ''); } catch (e) { /* the position is not kept */ }
+      var open = Array.prototype.filter.call(main.querySelectorAll('.cond details[id]'), function (d) { return d.open; }).map(function (d) { return d.id; });
+      try { history.replaceState({ y: window.scrollY, h: location.hash, o: open }, ''); } catch (e) { /* the position is not kept */ }
     }, 150);
-  });
+  }
+  window.addEventListener('scroll', keepPlace);
+  document.addEventListener('toggle', keepPlace, true);
   function show() {
     drawn = null;
     var leftY = window.scrollY;
-    var back = history.state && history.state.h === location.hash && typeof history.state.y === 'number' ? history.state.y : null;
+    var back = history.state && history.state.h === location.hash && typeof history.state.y === 'number' ? history.state.y : null, kept = back != null ? history.state.o : null;
     var my = ++turn, raw = location.hash.replace(/^#\/?/, ''), q = '', qi = raw.indexOf('?');
     if (qi >= 0) { q = raw.slice(qi + 1); raw = raw.slice(0, qi); }
     var parts = raw === '' ? [] : raw.split('/').map(function (x) { try { return decodeURIComponent(x); } catch (e) { return ''; } });
@@ -2047,7 +2067,7 @@
       else if (v === 'req' && (n === 4 || n === 5)) {
         // a requirement named by its identifier (a stable address); several requirements with that identifier are listed
         var found = P.cat.requirements.filter(function (q0) { return q0.item.id === parts[3]; });
-        if (found.length === 1) { cur = found[0].n; here = 'req'; cond = parts[4] && /^[0-9]+$/.test(parts[4]) ? Number(parts[4]) : null; page = reqPage(P, found[0], cond); }
+        if (found.length === 1) { cur = found[0].n; here = 'req'; cond = parts[4] && /^[0-9]+$/.test(parts[4]) ? Number(parts[4]) : null; page = reqPage(P, found[0], cond, kept); }
         else if (found.length > 1) page = h('article', null, h('h1', null, parts[3]), h('p', null, 'この識別子の要件は複数ある（検証対象が違う）。'), h('ul', null, found.map(function (q0) { return h('li', null, link(reqRoute(P, q0), null, (q0.item.target || '対象なし') + ' — ' + q0.item.title)); })));
       }
       else if (v === 'r' && (n === 4 || n === 5)) {
@@ -2055,7 +2075,7 @@
         if (r && String(Number(parts[3])) === parts[3]) {
           cur = r.n; here = 'req';
           if (parts[4] === 'diff' && P.diff) page = h('article', null, h('p', { class: 'crumb' }, link(reqRoute(P, r), null, r.item.id + ' ' + r.item.title), ' › 差分'), h('h1', null, h('span', { class: 'rid' }, r.item.id), r.item.title), reqDiff(P, r));
-          else { cond = parts[4] && /^[0-9]+$/.test(parts[4]) ? Number(parts[4]) : null; page = reqPage(P, r, cond); }
+          else { cond = parts[4] && /^[0-9]+$/.test(parts[4]) ? Number(parts[4]) : null; page = reqPage(P, r, cond, kept); }
         }
       }
       else if (v === 'diff' && n === 3 && P.diff) { here = 'diff'; page = diffPage(P); }
@@ -2240,11 +2260,25 @@
       if (e.querySelector('.loading')) return new Promise(function (ok) { setTimeout(ok, 5); }).then(wait);
     });
   }
+  /* On a page that begins with the list of conditions, every condition is closed, and its text and what narrows it are
+   * outside of what is closed. */
+  function checkClosed(P, r, root, where, bad, result) {
+    var many = r.item.parts.length > MANY; if (root.querySelectorAll('details.cbody').length !== (many ? r.item.parts.length : 0)) bad.push(where + ': the conditions are not drawn as a list');
+    if (!many) return;
+    r.item.parts.forEach(function (c, i) {
+      var sec = root.querySelector('#c' + (i + 1)), d = sec.querySelector('details.cbody'), copy = sec.cloneNode(true), at = where + ' condition ' + (i + 1); result.listedConditions++;
+      if (d.open) bad.push(at + ': open at first');
+      var b = copy.querySelector('details.cbody'); while (b.childNodes.length > 1) b.removeChild(b.lastChild);
+      if (!hasText(copy, c.title)) bad.push(at + ': its text is not in the list');
+      (c.description || []).forEach(function (s) { if ((s.role === 'outOfScope' || s.role === 'limits') && !copy.querySelector('[data-role="' + s.role + '"]')) bad.push(at + ': ' + s.role + ' is only seen when opened'); });
+      (c.propositions || []).forEach(function (q) { if ((q.assumptions || []).length && !copy.querySelector('.narrow.own')) bad.push(at + ': its premises are only seen when opened'); });
+    });
+  }
   function selftest() {
     main.textContent = '';
     var out = h('pre', { id: 'selftest' }, 'running'), stage = h('div', { class: 'stage' });
     main.appendChild(out); main.appendChild(stage);
-    var result = { readings: 0, lines: 0, none: 0, part: 0, pages: 0, pageReadings: 0, listed: 0, panels: 0, varParts: 0, overviews: 0, states: 0, counts: 0, facts: 0, texts: 0, sql: 0, mismatches: [] };
+    var result = { readings: 0, lines: 0, none: 0, part: 0, pages: 0, pageReadings: 0, listed: 0, panels: 0, varParts: 0, overviews: 0, states: 0, counts: 0, facts: 0, texts: 0, sql: 0, listedConditions: 0, mismatches: [] };
     var bad = result.mismatches, chain = Promise.resolve();
     LIST.projects.forEach(function (p) {
       chain = chain.then(function () { return openProject(p.id); }).then(function (P) {
@@ -2281,6 +2315,7 @@
             return acc.then(function () {
               var pg = reqPage(P, r, null), holder = h('div'); holder.appendChild(pg); main.appendChild(holder);
               result.pages++;
+              checkClosed(P, r, holder, p.id + ' page ' + r.n, bad, result);
               Array.prototype.forEach.call(holder.querySelectorAll('details'), function (d) { d.open = true; });
               return waitLoaded(holder).then(function () {
                 Array.prototype.forEach.call(holder.querySelectorAll('details'), function (d) { d.open = true; });

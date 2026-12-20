@@ -28,6 +28,9 @@ written). There is no limit on its size: what bounds the work is the budget of a
 reason. -/
 def definitionOf (d : DefinitionVal) : MetaM (Option Expr) := do
   let env ← getEnv
+  -- what Lean makes for a notation or a macro: there is nothing in it for a person to read
+  if [``Lean.ParserDescr, ``Lean.TrailingParserDescr, ``Lean.Macro, ``Lean.PrettyPrinter.Unexpander].any d.type.isConstOf then
+    return none
   -- a field of a structure, and an instance
   if (env.getProjectionFnInfo? d.name).isSome || isInstanceCore env d.name then return none
   let v := stripM d.value

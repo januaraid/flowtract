@@ -223,13 +223,15 @@ reading_word neNil {α : Type u} (l : List α) : "{l}は空でない" := l ≠ [
 reading_word lt_nat (a b : Nat) : "{a}は{b}より小さい" := a < b
 reading_word lt_int (a b : Int) : "{a}は{b}より小さい" := a < b
 reading_word lt_inst {α : Type u} [LT α] (a b : α) : "{a}は{b}より小さい（この型に定義された順序で）" := a < b
-reading_word pos_nat (a : Nat) : "{a}は0より大きい" := 0 < a
-reading_word pos_int (a : Int) : "{a}は0より大きい" := 0 < a
+-- a number on the left: what it is compared with is the subject (`100 ≤ x`: 「xは100以上である」). The
+-- words of `x ≥ 100` and `x > 100`, which are other terms, have the sign beside them
+reading_word_number lt_number_nat (a b : Nat) : "{b}は{a}より大きい" number a := a < b
+reading_word_number lt_number_int (a b : Int) : "{b}は{a}より大きい" number a := a < b
 reading_word le_nat (a b : Nat) : "{a}は{b}以下である" := a ≤ b
 reading_word le_int (a b : Int) : "{a}は{b}以下である" := a ≤ b
 reading_word le_inst {α : Type u} [LE α] (a b : α) : "{a}は{b}以下である（この型に定義された順序で）" := a ≤ b
-reading_word nonneg_nat (a : Nat) : "{a}は0以上である" := 0 ≤ a
-reading_word nonneg_int (a : Int) : "{a}は0以上である" := 0 ≤ a
+reading_word_number le_number_nat (a b : Nat) : "{b}は{a}以上である" number a := a ≤ b
+reading_word_number le_number_int (a b : Int) : "{b}は{a}以上である" number a := a ≤ b
 reading_word gt_nat (a b : Nat) : "{a}は{b}より大きい（＞）" := a > b
 reading_word gt_int (a b : Int) : "{a}は{b}より大きい（＞）" := a > b
 reading_word gt_inst {α : Type u} [LT α] (a b : α) : "{a}は{b}より大きい（＞、この型に定義された順序で）" := a > b
@@ -285,6 +287,8 @@ reading_word mem_list {α : Type u} (a : α) (l : List α) : "{a}は{l}に含ま
 reading_word notMem_list {α : Type u} (a : α) (l : List α) : "{a}は{l}に含まれない" := a ∉ l
 reading_word subset_list {α : Type u} (a b : List α) : "{a}の要素はすべて{b}にも含まれる" := a ⊆ b
 reading_word length {α : Type u} (l : List α) : "{l}の要素数" := l.length
+reading_word sum_nat (l : List Nat) : "{l}の要素の合計（空なら0）" := l.sum
+reading_word sum_int (l : List Int) : "{l}の要素の合計（空なら0）" := l.sum
 reading_word map {α : Type u} {β : Type v} (f : α → β) (l : List α) : "{l}の各要素に{f}を適用した結果のリスト" := l.map f
 reading_word filter {α : Type u} (p : α → Bool) (l : List α) : "{l}のうち{p}の結果が真になる要素だけを、順序と重複を保って残したリスト" := l.filter p
 reading_word any {α : Type u} (l : List α) (p : α → Bool) : "〔{l}の少なくとも1つの要素で{p}の結果が真になるかどうか〕" := l.any p
