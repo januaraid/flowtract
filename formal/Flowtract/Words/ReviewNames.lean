@@ -257,7 +257,7 @@ reading_names Flowtract.Verify.Status.goalBreakdown_total : "marks" => "要件�
 reading_names Flowtract.Verify.ModelConditions.itemsOf_covers : "es" => "前提の一覧", "e" => "前提", "i" => "項目", "t" => "テーブル", "s" => "文"
 reading_names Flowtract.Verify.ModelConditions.reading_known : "r" => "読み取りの結果", "p" => "前提の文"
 reading_names Flowtract.Describe.roleChanges_iff : "o" => "古い説明", "n" => "新しい説明", "r" => "役割", "k" => "変わり方"
-reading_names Flowtract.Verify.Status.headline_allProved : "c" => "対応", "established" => "成立したかどうか", "st" => "証明状況", "rs" => "要件の状況の一覧", "differ" => "列の相違の有無", "n" => "命題の結果の有無", "x" => "要件の状況", "v" => "命題の結果"
+reading_names Flowtract.Verify.Status.headline_allProved : "c" => "対応", "established" => "成立したかどうか", "st" => "証明状況", "rs" => "要件の状況の一覧", "columns" => "列の違いの記録", "n" => "命題の結果の有無", "x" => "要件の状況", "v" => "命題の結果"
 reading_names Flowtract.Verify.Status.goalBreakdown_unknown : "known" => "状況の分かった要件の一覧", "formal" => "要件別の命題の有無", "refs" => "要件の参照の一覧", "b" => "条件の数"
 reading_names Flowtract.Verify.Status.presentKnown_corresponds : "ts" => "対象の証明状況の一覧", "tg" => "対象テーブル名", "rs" => "要件の状況の一覧", "x" => "要件の状況", "t" => "対象の状況", "n" => "命題の結果の有無"
 reading_names Flowtract.Verify.Status.requirementStatus_counterexample_iff : "cs" => "条件別の命題の結果"

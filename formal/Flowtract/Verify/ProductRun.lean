@@ -49,6 +49,10 @@ theorem draftProblems_nil_iff (consts : List Spec.ConstInfo) (d : Digest) (s : S
     split at h4
     · cases h4
     · rename_i h; exact h (List.any_eq_true.2 ⟨p, hm, by simp [he]⟩)
+  have hread : ∀ p ∈ s.propositions, Spec.statementProblem consts p.statement = none := by
+    intro p hm
+    simp only [Spec.System.problems, List.append_eq_nil_iff] at hp
+    exact List.filterMap_eq_nil_iff.1 hp.1.1.2 _ (List.mem_eraseDups.2 (List.mem_map.2 ⟨p, hm, rfl⟩))
   constructor
   · intro h
     simp only [Assist.draftProblems, List.mem_append, List.mem_map, List.mem_filter] at h
@@ -80,6 +84,8 @@ theorem draftProblems_nil_iff (consts : List Spec.ConstInfo) (d : Digest) (s : S
       | false =>
         have := h (.statementUndefined q.key) (.inr ⟨q, ⟨hq, by simp [hx]⟩, rfl⟩)
         simp [PropSpec.key, q, hres p hm] at this
+        obtain ⟨x, hx1, -, -, hx2⟩ := this
+        exact absurd (hread x hx1) hx2
   · rintro ⟨hw, ht, ha, hs⟩ x hx
     simp only [Assist.draftProblems, List.mem_append, List.mem_map, List.mem_filter] at hx
     rcases hx with ((hx | hx) | ⟨a, ⟨h1, h2⟩, rfl⟩) | ⟨q, ⟨h1, h2⟩, rfl⟩

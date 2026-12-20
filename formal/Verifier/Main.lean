@@ -955,6 +955,9 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
           some ("proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++
             "): CONFIRMED COUNTEREXAMPLE in the formal model; the goal of this run does not hold")
         | _ => none
+      let faulty := found.filterMap fun (ev, d) => match d with
+        | .notProved .. => some ev.key
+        | _ => none
       let problems :=
         (Spec.evidenceProblems i.consts i.system i.evidence).map Spec.Problem.describe ++
         (found.filterMap fun (ev, d) =>
@@ -965,7 +968,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
                 "): the evidence does not establish the goal of this run (" ++ reprStr verdict ++ ")")
             | .otherColumns ds =>
               some ("proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++ "): " ++ Verify.columnsHeadline ds ++
-                "; this is no defect of the proof: correct the SQL, or the stated columns if they are wrong")
+                (if faulty.contains ev.key then "; correct the SQL, or the stated columns if they are wrong"
+                  else "; this is no defect of the proof: correct the SQL, or the stated columns if they are wrong"))
             | .noSuchProposition k => some ("evidence names the proposition " ++ k.1 ++ " (" ++
                 Verify.kindName k.2 ++ "), which the requirement system does not have")
             | .foreignProvenance => some ("evidence for " ++ ev.key.1 ++ " does not belong to this run")

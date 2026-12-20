@@ -153,7 +153,7 @@ reading_noun vsHeadline : "概要の最初の文"
 reading_phrase vsHeadlineAbnormal (k : RunKind) : "実行が{k}で終わったことを述べる文" := Headline.abnormal k
 reading_noun vsHeadlineAllProved : "形式化済みの条件がどれも証明済みという文" := Headline.allProved
 reading_noun vsCorrespondence : "照合結果" note "保存した検証結果と現在の対象との対応。一致する、再検証が要る、確認できない、のどれか。検証の結果とは別の情報である。" := Verify.Saved.Correspondence
-reading_phrase vsHeadlineOf (c : Verify.Saved.Correspondence) (e d : Bool) (st : States) : "照合結果{c}、検証が成立したか{e}、出力の列が違うか{d}、状況{st}から決まる、概要の最初の文" := headline c e d st
+reading_phrase vsHeadlineOf (c : Verify.Saved.Correspondence) (e : Bool) (d : ColumnsState) (st : States) : "照合結果{c}、検証が成立したか{e}、出力の列の違い{d}、状況{st}から決まる、概要の最初の文" := headline c e d st
 reading_phrase vsVerdictsIn (rs : List RequirementState) : "要件の状況の一覧{rs}に現れる命題ごとの結果の並び" := verdictsIn rs
 
 /-! ## Classes of the premises in a saved result -/

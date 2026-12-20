@@ -1687,8 +1687,10 @@ def draftProblems (consts : List Spec.ConstInfo) (specDigest : Digest) (s : Spec
       | .assumptionUndefined a => some ("the assumption " ++ a.1 ++ " is not defined")
       | .statementUndefined k =>
         /- The proposition of normal execution names the statement of the first proposition:
-        the same problem is already reported for that one. -/
-        if k.1 = Spec.normalExecutionId then none
+        the same problem is already reported for that one. A statement that cannot be read is already
+        reported by its name. -/
+        if k.1 = Spec.normalExecutionId ∨ s.propositions.any (fun p =>
+            (p.id, p.kind) == k && (Spec.statementProblem consts p.statement).isSome) then none
         else some ("the statement of proposition " ++ k.1 ++ " is not defined for the target")
 
 /-- 意味: 要件の下書きの検査（`flowtract check --artifact requirement`）の結果。問題の件数を伴う

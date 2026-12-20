@@ -1625,25 +1625,32 @@ inductive Headline where
 def verdictsIn (rs : List RequirementState) : List Verdict :=
   rs.flatMap fun r => r.conditions.flatMap fun c => c.propositions.map (·.2)
 
+/-- 意味: 保存した実行が記録する、出力の列の違い。違いが無い（`agree`）、違いがある（`differ`）、型か数が違い、
+そのために入力の不備として終わった（`endedRun`）。 -/
+inductive ColumnsState where
+  | agree
+  | differ
+  | endedRun
+  deriving DecidableEq, Repr
+
 /-- **The first sentence about a target**, from how its saved result compares with the present
 object, whether the saved run established its verification, whether the output columns of the SQL
 differ from the stated ones, and the states. A run that did not end in the ordinary way is said first; after
-that a difference of the output columns. A run that ended for unusable input is headed by the difference, as in
-the report of the verifier: columns of another type or number are such an input.
+that a difference of the output columns. A run that ended for unusable input is headed by the difference only
+where the difference is what ended it: columns of another type or number.
 
-意味: 保存した結果と現在の対象との照合結果、保存した実行が成立したかどうか、SQL の出力の列が仕様の述べる列と
-違うかどうか、証明状況から、最初に示す結論を決める。現在の対象と一致しない結果からは、証明についての結論を作らない。
+意味: 保存した結果と現在の対象との照合結果、保存した実行が成立したかどうか、SQL の出力の列の違い、証明状況から、最初に示す結論を決める。現在の対象と一致しない結果からは、証明についての結論を作らない。
 矛盾する証拠、中断、処理の失敗などで終わった実行は、まずそのことを示す。出力の列の違いは、その次に、ほかの結論より先に
-示す。入力の不備で終わった実行では、列の違い（型か数の違い）のほうを示す。 -/
-def headline (c : Saved.Correspondence) (established differ : Bool) : States → Headline
+示す。入力の不備で終わった実行では、型か数の違いがその原因であるときだけ、列の違いを示す。 -/
+def headline (c : Saved.Correspondence) (established : Bool) (columns : ColumnsState) : States → Headline
   | st => match c with
     | .needsReverification => .needsReverification
     | .cannotBeConfirmed => .cannotBeConfirmed
     | .corresponds => match st with
-      | .abnormal k => if differ ∧ k = .invalidInput then .columnsDiffer else .abnormal k
-      | .incomplete _ => if differ then .columnsDiffer else .incomplete
+      | .abnormal k => if columns = .endedRun ∧ k = .invalidInput then .columnsDiffer else .abnormal k
+      | .incomplete _ => if columns = .agree then .incomplete else .columnsDiffer
       | .states rs _ =>
-        if differ then .columnsDiffer
+        if columns ≠ .agree then .columnsDiffer
         else if verdictsIn (rs.filter (·.id != Spec.normalExecutionId)) = [] then .nothingFormalized
         else if .counterexample ∈ verdictsIn rs then .counterexample
         else if established ∧ ∀ v ∈ verdictsIn rs, v = .proved then .allProved
@@ -1662,11 +1669,11 @@ execution, which Flowtract adds, among them — is recorded as proved.
 変数:
 * `c` — 保存した結果と現在の対象との照合結果
 * `established` — 保存した実行で検証が成立したか
-* `differ` — 保存した実行で、SQL の出力の列が仕様の述べる列と違っていたか
+* `columns` — 保存した実行が記録する、出力の列の違い
 * `st` — 証明状況 -/
-theorem headline_allProved (c : Saved.Correspondence) (established differ : Bool) (st : States)
-    (h : headline c established differ st = .allProved) :
-    c = .corresponds ∧ established = true ∧ differ = false ∧ ∃ rs n, st = .states rs n ∧
+theorem headline_allProved (c : Saved.Correspondence) (established : Bool) (columns : ColumnsState) (st : States)
+    (h : headline c established columns st = .allProved) :
+    c = .corresponds ∧ established = true ∧ columns = .agree ∧ ∃ rs n, st = .states rs n ∧
       verdictsIn (rs.filter (·.id != Spec.normalExecutionId)) ≠ [] ∧
       ∀ v ∈ verdictsIn rs, v = .proved := by
   unfold headline at h
@@ -1675,9 +1682,10 @@ theorem headline_allProved (c : Saved.Correspondence) (established differ : Bool
   | abnormal k => simp only at h; split at h <;> cases h
   | incomplete w => simp only at h; split at h <;> cases h
   | states rs n =>
-    cases differ
-    case true => simp at h
-    simp only [Bool.false_eq_true, ↓reduceIte] at h
+    by_cases hc : columns = .agree
+    case neg => simp [hc] at h
+    subst hc
+    simp only [ne_eq, not_true_eq_false, ↓reduceIte] at h
     split at h
     · cases h
     · rename_i hne
@@ -1688,19 +1696,21 @@ theorem headline_allProved (c : Saved.Correspondence) (established differ : Bool
           exact ⟨rfl, hp.1, rfl, rs, n, rfl, hne, hp.2⟩
         · cases h
 
-/-- 題名: 矛盾する証拠、中断、処理の失敗などで終わった実行は、出力の列が違っていても、まずその終わり方を示す
+/-- 題名: 通常でない終わり方をした実行は、出力の列の型か数の違いがその原因でなければ、まずその終わり方を示す
 
 **An anomaly is never hidden behind a difference of the output columns**: the first sentence about a corresponding
-result whose run did not end in the ordinary way is that end — except for unusable input, where columns of another
-type or number are the cause to name.
+result whose run did not end in the ordinary way is that end — except where columns of another type or number are
+what ended it.
 
 変数:
 * `established` — 保存した実行で検証が成立したか
-* `differ` — 保存した実行で、SQL の出力の列が仕様の述べる列と違っていたか
+* `columns` — 保存した実行が記録する、出力の列の違い
 * `k` — 実行の終わり方。例: 証拠が互いに矛盾している -/
-theorem headline_abnormal (established differ : Bool) (k : RunKind) (h : k ≠ .invalidInput) :
-    headline .corresponds established differ (.abnormal k) = .abnormal k := by
-  simp [headline, h]
+theorem headline_abnormal (established : Bool) (columns : ColumnsState) (k : RunKind)
+    (h : columns = .endedRun → k ≠ .invalidInput) :
+    headline .corresponds established columns (.abnormal k) = .abnormal k := by
+  simp only [headline, ite_eq_right_iff, and_imp]
+  exact fun h1 h2 => absurd h2 (h h1)
 
 def RunKind.headlineJa : RunKind → String
   | .normal => "検証は終わっています"
@@ -1736,11 +1746,30 @@ def establishedIn (content : Json) : Bool :=
   | some (.bool b) => b
   | _ => false
 
-/-- 意味: 保存した文書が、出力の列の食い違いを 1 件以上記録しているか。 -/
-def columnsDifferIn (content : Json) : Bool :=
+/-- 意味: 保存した文書が記録する、出力の列の違い。型か数の違いが実行を終わらせた（`endedRun`）と読むのは、
+記録された理由が型の不一致（`types`）で、食い違いの中に型か数の違いがあるときだけである。 -/
+def columnsIn (content : Json) : ColumnsState :=
+  let type (d : Json) (side : String) := ((d.get? side).bind (·.get? "type")).bind (·.str?)
   match ((content.get? "outputColumns").bind (·.get? "differences")).bind (·.items?) with
-  | some (_ :: _) => true
-  | _ => false
+  | some (d :: ds) =>
+    if ((content.get? "reason").bind (·.get? "code")).bind (·.str?) = some (conditionName .types) ∧
+        (d :: ds).any (fun d => type d "stated" != type d "sql") then .endedRun
+    else .differ
+  | _ => .agree
+
+/-- 意味: 列 1 つの違いを記録した、終了の理由 `code` の文書の例。 -/
+private def oneDifference (code stated sql : String) : Json :=
+  .obj [("reason", .obj [("code", .str code)]), ("outputColumns", .obj [("differences", .arr [.obj
+    [("stated", .obj [("name", .str "client_id"), ("type", .str stated)]),
+      ("sql", .obj [("name", .str "customer_id"), ("type", .str sql)])]])])]
+
+#guard columnsIn (oneDifference "types" "BOOL" "INT64") == .endedRun
+-- only a name differs: another defect of the input ended the run
+#guard columnsIn (oneDifference "types" "INT64" "INT64") == .differ
+#guard headline .corresponds false (columnsIn (oneDifference "types" "INT64" "INT64")) (.abnormal .invalidInput)
+  == .abnormal .invalidInput
+#guard columnsIn (oneDifference "wellFormed" "BOOL" "INT64") == .differ
+#guard columnsIn (.obj []) == .agree
 
 /-- **The state of one target as the catalog carries it**: the states of proof (or why there
 are none), the end of the saved run, and the provenance — members that are never merged. The
@@ -1763,7 +1792,7 @@ def targetJson (file : String) (t : TargetStates) (saved current : Saved.Identit
     | _ => .normal
   let (rs, n) := statesJson t.target uses t.states
   let present := t.correspondence = .corresponds
-  let first := headline t.correspondence (establishedIn content) (columnsDifferIn content) t.states
+  let first := headline t.correspondence (establishedIn content) (columnsIn content) t.states
   .obj [("target", .str t.target), ("file", .str file),
     ("headline", .str first.name), ("headlineJa", .str first.textJa),
     -- the conditions of the author's requirements by mark; null without present states
@@ -1825,8 +1854,8 @@ adds nothing to the present states.
 変数:
 * `u` — 使えないファイル
 * `target` — そのファイルが名前を挙げた対象 -/
-theorem Unusable.states_nothing (u : Unusable) (target : String) (established differ : Bool) :
-    headline (u.states target).correspondence established differ (u.states target).states = .cannotBeConfirmed ∧
+theorem Unusable.states_nothing (u : Unusable) (target : String) (established : Bool) (columns : ColumnsState) :
+    headline (u.states target).correspondence established columns (u.states target).states = .cannotBeConfirmed ∧
       presentKnown [u.states target] = [] := by
   constructor <;> rfl
 
