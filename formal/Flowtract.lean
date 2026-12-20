@@ -26,6 +26,7 @@ import Flowtract.Sql.Exact
 import Flowtract.Sql.Lemmas
 import Flowtract.Sql.Run
 import Flowtract.Schema
+import Flowtract.Schema.Compare
 import Flowtract.Resolved.Syntax
 import Flowtract.Resolved.Sem
 import Flowtract.Resolved.Convert

@@ -244,7 +244,7 @@ def requirements : List Entry := [
           technical := "宣言の表示は、抽出した宣言（原文、ドキュメントコメント、種類。無ければ無し）をそのまま持ち、その論理構造から、宣言の型と本体を復元できる。" }, statements := [``Flowtract.Catalog.declView_faithful] },
       { title := "抽出できなかった文は、ページに載せずに診断に挙げ、別の文で埋めない",
         description := {
-          summary := "要件のページに載る文は、要件が挙げた名前の宣言だけである。要件か条件が挙げた文や前提、宣言した入力スキーマが手に入らなければ、その名前を、表示できないものの一覧に挙げる。"
+          summary := "要件のページに載る文は、要件が挙げた名前の宣言だけである。要件か条件が挙げた文や前提が手に入らなければ、その名前を、表示できないものの一覧に挙げる。"
           scene := some { who := "要件を書く人", situation := "文の名前を変えたのに、要件の側の名前を直し忘れた", wants := "黙って別の文が示されたり消えたりせず、手に入らない名前が知らされる" }
           technical := "診断には、抽出できなかった文のほかに、抽出器が報告した問題、行き先の無い参照、依存を取得できない宣言も載る。"
           limits := "条件が挙げる文が 1 つも手に入らなければ、その条件は、ページの上では、文を挙げていない条件と同じに見える。違いは診断で分かる。" }, statements := [``Flowtract.Catalog.display_statements, ``Flowtract.Catalog.display_diagnostics, ``Flowtract.Catalog.diagnostics_complete] },
@@ -2205,12 +2205,26 @@ def requirements : List Entry := [
         statements := [``Flowtract.Catalog.requirementDelta_target] },
       { title := "どの一覧にも挙がらない要件は、文も前提も、それらの依存先も同じである",
         description := {
-          summary := "追加・変更・影響の可能性あり・影響未確認のどれにも挙がらない要件について述べる。書かれた内容、命題の文、置いている前提（要件体系の共通の前提と、命題だけの前提）が同じで、それらが直接または間接に参照する定義も同じである。前提の内容だけが変わっても、その前提を使う要件は、前提の変更として挙がる。最終テーブルの要件では、宣言した入力スキーマも前提に数える。"
+          summary := "追加・変更・影響の可能性あり・影響未確認のどれにも挙がらない要件について述べる。書かれた内容、命題の文、置いている前提（要件体系の共通の前提と、命題だけの前提）が同じで、それらが直接または間接に参照する定義も同じである。前提の内容だけが変わっても、その前提を使う要件は、前提の変更として挙がる。文か前提に読み取れなかったものがある要件は、変わっていないとはせず、「影響未確認」に、読み取れなかったものの名前とともに挙げる。"
           scene := some { who := "要件のレビュー担当者", situation := "要件が数十あり、比較には数件だけが挙がっている", wants := "挙がっていない要件は読み直さなくてよいと判断する" }
-          limits := "どの入力テーブルをその最終テーブルが読むかは、この比較では分からない。そのため、宣言した入力スキーマのどこかが変われば、最終テーブルの要件のすべてを「影響の可能性あり」に挙げる。手に入らない前提や文は比べられず、診断に挙がる（REQ-03）。"
+          limits := "宣言した入力スキーマの違いは含まない（次の条件）。カタログの対象外のモジュールにある定義は、Lean の配布物のものを除いて中身まで比べる。Lean の配布物は、Lean の版で比べる。"
         },
-        statements := [``Flowtract.Catalog.general_unlisted_unaffected, ``Flowtract.Describe.Check.systemItems_premises] },
-      { title := "依存の情報を取得できないものは「影響未確認」とし、「変更なし」としない", description := { summary := "「影響なし」とするのは、推移的な依存が両方の集合で同じであると確かめられたときだけである。" },
+        statements := [``Flowtract.Catalog.general_unlisted_unaffected, ``Flowtract.Catalog.unlisted_read, ``Flowtract.Describe.Check.systemItems_premises] },
+      { title := "宣言した入力スキーマの違いは、テーブルごとに、漏れなく 1 度だけ示す",
+        description := {
+          summary := "宣言したテーブルの追加・削除・変更と、変わったテーブルの列の違いを示す。どちらかの宣言が読み取れなければ、比べていないことと、その理由を示す。"
+          scene := some { who := "要件のレビュー担当者", situation := "新しい入力テーブルの宣言が増え、既存のテーブルの列も 1 つ変わっている", wants := "多くの要件に同じ印が付いて埋もれることなく、変わったテーブルと列を確かめる" }
+          limits := "どの最終テーブルが、どの入力テーブルを読むかは、カタログでは分からない。そのため、スキーマの違いを理由に、個々の要件を「影響の可能性あり」には挙げない。画面には、そのことを 1 度だけ書く。"
+        },
+        statements := [``Flowtract.Schema.compare_tables, ``Flowtract.Schema.deltaBy_iff, ``Flowtract.Schema.compare_unread] },
+      { title := "命題の置く前提が変われば、その命題と、加わった前提・外れた前提が、前提の変更として名指される",
+        description := {
+          summary := "前提の内容が変わったときも、ある命題の前提が別の命題にも置かれたとき、別の命題へ移ったとき、共通の前提に変わったときも、前提の変更として示す。その要件が、別の命題のために同じ前提を前から置いていても同じである。前提の並び順だけの違いや、置く前提が同じままの書き方の違いは、前提の変更とはしない。"
+          scene := some { who := "要件のレビュー担当者", situation := "外部の AI が、証明を通すために、すでにある前提を、ほかの命題にも加えた", wants := "その命題が保証する入力の範囲が狭くなったかもしれないと気付く" }
+          limits := "命題は、識別子と種類で対応づける。識別子が書き換えられた命題は、命題の違いとして示す。"
+        },
+        statements := [``Flowtract.Catalog.premise_change_named] },
+      { title := "依存の情報を取得できないものは「影響未確認」とし、「変更なし」としない", description := { summary := "「影響なし」とするのは、推移的な依存が両方の集合で同じであると確かめられたときだけである。", scene := some { who := "要件のレビュー担当者", situation := "要件が使う定義の 1 つが、手元の環境では読み取れない", wants := "確かめられていない要件を、変わっていないものと取り違えない" } },
         statements := [``Flowtract.Catalog.impact_unconfirmed, ``Flowtract.Catalog.unaffected_same_dependencies] },
       { title := "要件は、最終テーブルと識別子が同じものどうしだけを対応づけ、候補が複数あるときは、先に現れたものを選ばない",
         description := {
@@ -2220,7 +2234,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Catalog.requirementDelta_sound, ``Flowtract.Catalog.requirementDelta_paired] },
       { title := "要件の題名・分類・目的と対象の文・条件の文・注記・命題の割り当て・前提の違いは、変更の種類として名指される", description := { summary := "同じ識別子の 2 つの要件について、変更の種類が 1 つも挙がらなければ、2 つは同じである。" },
         statements := [``Flowtract.Catalog.itemChanges_nil] },
-      { title := "変更された要件の条件は、形式命題の有無にかかわらず、追加・削除・変更が条件ごとに漏れなく示される", description := { scene := some { who := "要件のレビュー担当者", situation := "外部の AI が、既存の要件の条件を書き換えた", wants := "どの条件が追加・削除・変更されたかを、見落とさずに確認する" }, summary := [.paragraph "条件は題名だけで対応づける。両方に同じ内容である条件は挙げない。題名が同じで違いのある条件がそれぞれちょうど 1 件なら変更として、説明文の違い、挙げている形式命題の違い、形式命題が付いたこと、形式命題が無くなったことを種類として名指す。", .paragraph "題名が書き換えられた条件は、削除と追加として挙がる（どれがどれを引き継いだかを推測しない）。挙がるのは実際に違う条件だけで、変更として挙がる組には違いの種類が必ず挙がる。条件の並び順と、同じ内容の条件の数の違いは、条件ごとの違いには挙げない。条件の一覧が違うのに条件ごとの違いが 1 つも挙がらないのは、両方が同じ条件を持ち、並び順か数だけが違うときに限る。"], technical := "変更として対にすることのうち、命題（conditionDelta_paired）が述べるのは、どちらの要件でもその題名の条件が 1 件だけで、内容が違う場合である。同じ題名の条件がほかにもあり、違いのあるものだけを数えると 1 件ずつになる場合に対にすることは、定義の形による。" },
+      { title := "変更された要件の条件は、形式命題の有無にかかわらず、追加・削除・変更が条件ごとに漏れなく示される", description := { scene := some { who := "要件のレビュー担当者", situation := "外部の AI が、既存の要件の条件を書き換えた", wants := "どの条件が追加・削除・変更されたかを、見落とさずに確認する" }, summary := [.paragraph "条件は題名だけで対応づける。両方に同じ内容である条件は挙げない。題名が同じで違いのある条件がそれぞれちょうど 1 件なら変更として、説明文の違い、挙げている形式命題の違い、命題だけに置く前提の違い、形式命題が付いたこと、形式命題が無くなったことを種類として名指す。", .paragraph "題名が書き換えられた条件は、削除と追加として挙がる（どれがどれを引き継いだかを推測しない）。挙がるのは実際に違う条件だけで、変更として挙がる組には違いの種類が必ず挙がる。条件の並び順と、同じ内容の条件の数の違いは、条件ごとの違いには挙げない。条件の一覧が違うのに条件ごとの違いが 1 つも挙がらないのは、両方が同じ条件を持ち、並び順か数だけが違うときに限る。"], technical := "変更として対にすることのうち、命題（conditionDelta_paired）が述べるのは、どちらの要件でもその題名の条件が 1 件だけで、内容が違う場合である。同じ題名の条件がほかにもあり、違いのあるものだけを数えると 1 件ずつになる場合に対にすることは、定義の形による。" },
         statements := [``Flowtract.Catalog.conditionDelta_covers, ``Flowtract.Catalog.conditionDelta_sound, ``Flowtract.Catalog.conditionDelta_paired, ``Flowtract.Describe.roleChanges_iff, ``Flowtract.Catalog.partChanges_nil, ``Flowtract.Catalog.conditionsRearranged_iff] },
       { title := "目的・目標・手段とのつながりの変更も、比較に示される", description := { summary := [.paragraph "目的のツリーの項目（目的・目標・手段）は、識別子だけで対応づける。両方に同じ内容である項目は挙げない。識別子が同じで違いのある項目がそれぞれちょうど 1 件なら変更として、種別、題名、説明文、親の項目、挙げている要件、関わる検証対象の違いを種類として名指す（同じ識別子の項目が複数あるときの扱いは、定義による）。", .paragraph "項目が挙げている要件の一覧は項目の内容の一部なので、要件とのつながりの変更は、項目の追加・削除・変更のいずれかとして漏れなく挙がる。挙がるのは実際に違う項目だけで、変更として挙がる組には違いの種類が必ず挙がる。"], technical := "変更として対にすることのうち、命題（goalDelta_paired）が述べるのは、どちらの構成でもその識別子の項目が 1 件だけで、内容が違う場合である。同じ識別子の項目がほかにもある場合の扱いは、定義の形による。" },
         statements := [``Flowtract.Catalog.goalDelta_covers, ``Flowtract.Catalog.goalDelta_sound, ``Flowtract.Catalog.goalDelta_paired, ``Flowtract.Catalog.purposeChanges_nil] }],
