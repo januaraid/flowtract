@@ -1,5 +1,6 @@
 import Lean
 import Generator.Read
+import Generator.Budget
 
 /-!
 # The concise notation of a statement
@@ -396,7 +397,8 @@ def printedJ (p : Printed) : String :=
     ",\"params\":" ++ o readingJ p.params ++ ",\"body\":" ++ o readingJ p.body ++ "}"
 
 /-- The concise notation of every declaration named, by name. Printed in the namespace of
-the declaration, without open namespaces. -/
+the declaration, without open namespaces. Where the work for one reaches its bound, its source
+text is shown instead. -/
 def printAll (env : Environment) (names : List (String × Name)) :
     IO (Std.HashMap String String) := do
   let mut out : Std.HashMap String String := {}
@@ -404,7 +406,7 @@ def printAll (env : Environment) (names : List (String × Name)) :
     let some ci := env.find? n | continue
     let act : MetaM String := do return printedJ (← printed ci)
     let ctx : Core.Context :=
-      { fileName := "<catalog>", fileMap := default, maxHeartbeats := 0
+      { fileName := "<catalog>", fileMap := default, maxHeartbeats := partBudget
         currNamespace := n.getPrefix, openDecls := [] }
     try
       let (j, _) ← (act.run' {}).toIO ctx { env }

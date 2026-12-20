@@ -1,5 +1,6 @@
 import Lean
 import Generator.Pretty
+import Generator.Budget
 import Generator.Math
 import Flowtract.Table
 
@@ -17,7 +18,9 @@ comment or a convention, and nothing is added that the declaration does not say.
   complete is a proposition (`∀ x, List.Mem x inputs`) whose proof term is built here
   and **checked by the Lean kernel**, and every row is checked by the kernel to be the
   value of the function (definitional equality). The folded table is shown only if it
-  passes `Flowtract.Table.agrees`, run as the definition of the formal specification.
+  passes `Flowtract.Table.agrees`, run as the definition of the formal specification. The
+  work for one table is bounded (`Generator.Budget`); beyond it there is no table, and the page
+  says so.
 * **Data structure** (`fields`): the constructors of a type with their fields.
 
 Where a table cannot be made, the reason is given instead; nothing is guessed.
@@ -208,10 +211,12 @@ partial def proveMem (ty l : Expr) (at' : Expr → Option Expr) (t : Expr) :
       minors := minors.push m
     return mkAppN (.const (i.name ++ `casesOn) (.zero :: i.levels)) (i.params ++ #[motive, v] ++ minors)
 
-def kernelOk {α : Type} (r : Except Kernel.Exception α) : Option α :=
-  match r with
-  | .ok a => some a
-  | .error _ => none
+/-- The kernel has to accept the proof of the statement; `what` names the question otherwise. -/
+def confirm (statement proof : Expr) (what : String) : M Unit := do
+  match kernelAccepts (← getEnv) statement proof with
+  | .yes => return
+  | .no => fail "internal" ("the kernel did not accept " ++ what)
+  | .tooMuch => fail "too-much" what
 
 /-- The values of the type, with the kernel's check that no value is missing. -/
 def complete (ty : Expr) : M (Array Expr) := do
@@ -236,31 +241,73 @@ def complete (ty : Expr) : M (Array Expr) := do
     let p ← proveMem ty l at' x [x]
     (mkLambdaFVars #[x] p : MetaM Expr)
   let stmt := Expr.forallE `x ty (mkMem ty (.bvar 0) l) .default
-  let env ← getEnv
-  match kernelOk (Kernel.check env {} proof) with
-  | some t =>
-    if kernelOk (Kernel.isDefEq env {} t stmt) == some true then return vs
-    else fail "internal" ("the kernel did not accept the completeness proof")
-  | none => fail "internal" ("the kernel did not accept the completeness proof")
+  confirm stmt proof "the completeness proof"
+  return vs
 
 /-! ## Values -/
 
-/-- The value of a closed term: constructors and literals only, by the kernel's
-evaluation. -/
-partial def value (e : Expr) (fuel : Nat := 4000) : M Expr := do
+/-- `act` with every definition open, and unfolded as it is compiled: what Lean notes beside a
+definition for its own unfolding is not loaded for the modules of a project. -/
+def evaluating {α : Type} (act : MetaM α) : MetaM α :=
+  withTransparency .all <| withOptions (smartUnfolding.set · false) act
+
+/-- A closed term of type `String` as literals put together with `String.append`, and the text. Evaluating
+such a term further leads to the bytes of the text and the proofs about them, so it is taken apart
+only as far as the literals, and the kernel is asked about each joining by a theorem about lists of
+characters, whose check takes work in proportion to the length. -/
+partial def textValue (e : Expr) : M (Expr × String) := do
+  let e := (← evaluating (whnfCore e)).consumeMData
+  let both (a b : Expr) : M (Expr × String) := do
+    let (a, x) ← textValue a
+    let (b, y) ← textValue b
+    let string : Expr := .const ``String []
+    let joined := mkApp2 (.const ``String.append []) (mkStrLit x) (mkStrLit y)
+    let whole := mkStrLit (x ++ y)
+    confirm (mkApp3 (.const ``Eq [1]) string joined whole)
+      (mkApp4 (.const ``Eq.symm [1]) string whole joined
+        (mkApp2 (.const ``String.ofList_append []) (toExpr x.toList) (toExpr y.toList))) "a text"
+    return (mkApp2 (.const ``String.append []) a b, x ++ y)
+  match e with
+  | .lit (.strVal s) => return (e, s)
+  | _ =>
+    if e.isAppOfArity ``HAppend.hAppend 6 && (e.getAppArgs.toList.take 3).all (·.isConstOf ``String) then
+      both (e.getArg! 4) (e.getArg! 5)
+    else if e.isAppOfArity ``Append.append 4 then both (e.getArg! 2) (e.getArg! 3)
+    else if e.isAppOfArity ``String.append 2 then both (e.getArg! 0) (e.getArg! 1)
+    else match ← (evaluating (unfoldDefinition? e) : MetaM (Option Expr)) with
+      | some e => textValue e
+      | none => fail "no-value"
+
+/-- The value of a closed term, constructors and literals only, twice: as the kernel is to check it with
+the row it stands in (a text still in its parts, `textValue`), and as it is shown. Evaluated by Lean's
+elaborator, whose work is bounded. A proof inside a value stays as it is: it is no part of what is
+shown. -/
+partial def value (e : Expr) (fuel : Nat := 4000) : M (Expr × Expr) := do
   if fuel == 0 then fail "no-value"
-  let env ← getEnv
-  let some w := kernelOk (Kernel.whnf env {} e) | fail "no-value"
+  let ty ← (inferType e : MetaM Expr)
+  if ← (isProp ty : MetaM Bool) then return (e, e)
+  let ty ← (whnf ty : MetaM Expr)
+  if ty.isConstOf ``String then
+    let (parts, s) ← textValue e
+    return (parts, mkStrLit s)
+  let w ← (evaluating (whnf e) : MetaM Expr)
+  if ty.isConstOf ``Nat then
+    if w.isAppOfArity ``Nat.succ 1 then
+      let (_, .lit (.natVal n)) ← value w.appArg! (fuel - 1) | fail "no-value"
+      return (mkRawNatLit (n + 1), mkRawNatLit (n + 1))
+    if w.isConstOf ``Nat.zero then return (mkRawNatLit 0, mkRawNatLit 0)
   match w.getAppFn with
   | .const c _ =>
-    let some (.ctorInfo cv) := env.find? c | fail "no-value"
+    let some (.ctorInfo cv) := (← getEnv).find? c | fail "no-value"
     let args := w.getAppArgs
-    let mut out : Array Expr := #[]
+    let mut checked : Array Expr := #[]
+    let mut shown : Array Expr := #[]
     for h : k in [0:args.size] do
-      if k < cv.numParams then out := out.push args[k]
-      else out := out.push (← value args[k] (fuel / 2 + 1))
-    return mkAppN w.getAppFn out
-  | .lit _ => return w
+      let (a, b) ← if k < cv.numParams then pure (args[k], args[k]) else value args[k] (fuel / 2 + 1)
+      checked := checked.push a
+      shown := shown.push b
+    return (mkAppN w.getAppFn checked, mkAppN w.getAppFn shown)
+  | .lit _ => return (w, w)
   | _ => fail "no-value"
 
 /-- A name a person wrote; a generated one (of a pattern-matching definition) is shown by
@@ -371,7 +418,7 @@ def tableOf (ci : ConstantInfo) : M String := do
     argsJ := argsJ.push (jarr [jq (shownName n pos), jq (← (typeText d : MetaM String)), jq (headName d)])
     pos := pos + 1
   let inputs ← complete prodTy
-  let env ← getEnv
+  let level ← (getLevel res : MetaM Level)
   let fn : Expr := .const ci.name []
   let mut full : Array (List String × String) := #[]
   for i in inputs do
@@ -383,14 +430,13 @@ def tableOf (ci : ConstantInfo) : M String := do
       cur := cur.appArg!
     comps := comps.push cur
     let call := mkAppN fn comps
-    let r ← value call
-    unless kernelOk (Kernel.isDefEq env {} call r) == some true do
-      fail "internal" ("the kernel did not accept a row")
+    let (r, shown) ← value call
+    confirm (mkApp3 (.const ``Eq [level]) res call r) (mkApp2 (.const ``Eq.refl [level]) res r) "a row"
     let mut cs : Array String := #[]
     for (c, (_, d)) in comps.toList.zip as do
       cs := cs ++ (← cells d (some c))
     if cs.size != heads.size then fail "internal" ("columns")
-    full := full.push (cs.toList, ← (text r : MetaM String))
+    full := full.push (cs.toList, ← (text shown : MetaM String))
   let rows := full.toList
   -- different inputs must read differently, or "any" could not be checked by text
   if (rows.map (·.1)).eraseDups.length != rows.length then
@@ -426,21 +472,16 @@ def fieldsOf (ci : ConstantInfo) : MetaM (Option String) := do
 
 /-! ## All views of the declarations a person wrote -/
 
-def viewsOf (ci : ConstantInfo) (expected : Option String) : MetaM String := do
-  let m ← Math.mathOf ci
-  let t ← treeOf ci expected (m.bind (·.2))
-  let f ← fieldsOf ci
-  let table ← try
-      pure (some (← tableOf ci))
-    catch e =>
-      let m ← e.toMessageData.toString
-      match m.splitOn "|" with
-      | code :: rest =>
-        if code == "skip" then pure none
-        else pure (some (jobj [("none", jq code), ("detail", jq ("|".intercalate rest))]))
-      | [] => pure none
-  let o (x : Option String) : String := x.getD "null"
-  return jobj [("tree", o t), ("fields", o f), ("table", o table), ("math", o (m.map (·.1)))]
+def tableJ (ci : ConstantInfo) : MetaM (Option String) := do
+  match ← bounded (tableOf ci) with
+  | .ok t => return some t
+  | .error (_, true) => return some (jobj [("none", jq "too-much"), ("detail", jq "")])
+  | .error (m, _) =>
+    match m.splitOn "|" with
+    | code :: rest =>
+      if code == "skip" then return none
+      else return some (jobj [("none", jq code), ("detail", jq ("|".intercalate rest))])
+    | [] => return none
 
 def all (env : Environment) (names : List (String × Name))
     (expected : Std.HashMap String String) : IO (Std.HashMap String String) := do
@@ -448,11 +489,21 @@ def all (env : Environment) (names : List (String × Name))
   for (s, n) in names do
     let some ci := env.find? n | continue
     let ctx : Core.Context :=
-      { fileName := "<catalog>", fileMap := default, maxHeartbeats := 0
+      { fileName := "<catalog>", fileMap := default, maxHeartbeats := partBudget
         currNamespace := n.getPrefix, openDecls := [] }
+    let run {α : Type} (act : MetaM α) : IO α := do return (← (act.run' {}).toIO ctx { env }).1
     try
-      let (j, _) ← ((viewsOf ci expected[s]?).run' {}).toIO ctx { env }
-      out := out.insert s j
+      let (m, t, f) ← run do
+        let m := (← bounded? (Math.mathOf ci)).getD (some (jobj [("none", jq "error")], none))
+        let t ← bounded? (treeOf ci expected[s]? (m.bind (·.2)))
+        let f ← bounded? (fieldsOf ci)
+        return (m, t.join, f.join)
+      -- a table is a function's: a thread of its own only where there can be one
+      let table ← match ci with
+        | .defnInfo v => if v.type.isForall then alone (run (tableJ ci)) else pure none
+        | _ => pure none
+      let o (x : Option String) : String := x.getD "null"
+      out := out.insert s (jobj [("tree", o t), ("fields", o f), ("table", o table), ("math", o (m.map (·.1)))])
     catch _ => pure ()
   return out
 
