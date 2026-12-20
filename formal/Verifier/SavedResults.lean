@@ -1,6 +1,5 @@
 import Translator.Transport
 import Flowtract.Verify.Saved
-import Flowtract.Verify.SavedColumns
 import Flowtract.Verify.Status
 import Generator.Read
 import Verifier.Facts
@@ -357,9 +356,8 @@ inductive Answer where
   and calls again with its answer. -/
   | askLake
   /-- The saved results as the catalog carries them, as JSON text, and the states of proof
-  they give (`Flowtract.Verify.Status`), and the output columns of the targets for the generator
-  (`Saved.columnsShownJson`), as JSON text. -/
-  | results (text : String) (status : String) (columns : String)
+  they give (`Flowtract.Verify.Status`), as JSON text. -/
+  | results (text : String) (status : String)
 
 /-- **The saved results named with `docs --results`**: the command line is judged
 (`Cli.parse`), every file is read (`Saved.read`; one refusal ends the run, except of a file of
@@ -404,12 +402,10 @@ def savedStep (j : Json) (semanticsModules : List String) : IO (Except String An
   let mut shown : List Adapter.Json := []
   let mut targets : List Adapter.Json := []
   let mut computed : List Status.TargetStates := []
-  let mut columns : List Adapter.Json := []
   for (name, d) in documents do
     let cur := (← current doc x proofs d.target d.sources).current hash
     let c := cur.identities
     shown := shown ++ [Saved.shownJson name d cur]
-    columns := columns ++ [Saved.columnsShownJson d c]
     -- the states of proof, by the rules of the specification, over the present requirement
     -- system of the target (none: the project declares none or several for it); a recorded
     -- result is attached to a present proposition only when its identifications are the
@@ -443,7 +439,6 @@ def savedStep (j : Json) (semanticsModules : List String) : IO (Except String An
   let (goalCounts, goalsUnread) := Status.goalsSection doc.goals goals x.systems computed
   let status := Adapter.Json.obj [("note", .str Status.note), ("targets", .arr targets),
     ("goals", goalCounts), ("goalsUnread", goalsUnread), ("unusable", .arr (unusable.map (·.toJson)))]
-  return .ok (.results (Translate.renderJson (.arr shown)) (Translate.renderJson status)
-    (Translate.renderJson (.arr columns)))
+  return .ok (.results (Translate.renderJson (.arr shown)) (Translate.renderJson status))
 
 end Verifier.SavedResults

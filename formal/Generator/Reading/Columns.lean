@@ -38,7 +38,7 @@ inductive Fact where
 
 /-- Whether a statement can determine a table; others are not kept. -/
 def Fact.useful (e : Expr) : Bool :=
-  e.isAppOfArity ``Eq 3 || e.isAppOfArity ``Membership.mem 5 || e.isAppOfArity ``Flowtract.ReqDef.post 3
+  e.isAppOfArity ``Eq 3 || e.isAppOfArity ``Membership.mem 5
 
 /-- The text a term stands for: a literal, or a constant defined as one. -/
 def textOf (e : Expr) : MetaM (Option String) := do
@@ -59,20 +59,6 @@ partial def typesOf (e : Expr) (acc : Array Name := #[]) : MetaM (Option (Array 
     let .const c _ := (← whnf (e.getArg! 1)) | return none
     return ← typesOf (e.getArg! 2) (acc.push c)
   return none
-
-def typeName : Flowtract.Sql.SqlType → Name
-  | .bool => ``Flowtract.Sql.SqlType.bool
-  | .int64 => ``Flowtract.Sql.SqlType.int64
-
-/-- The target table of a requirement statement that is a constant, if the column types it
-states are those of the known columns of the table. Known are only the columns of the present SQL
-(`Vocabulary.targets`); a declaration of the project is never taken for them. -/
-def targetTable (v : Vocabulary) (c : Expr) : MetaM (Option String) := do
-  if c.hasFVar || c.hasExprMVar || !c.getAppFn.isConst then return none
-  let some t ← textOf (← whnf (mkApp (.const ``Flowtract.ReqDef.target []) c)) | return none
-  let some d := v.targets.find? (·.table == t) | return none
-  let some ts ← typesOf (mkApp (.const ``Flowtract.ReqDef.columns []) c) | return none
-  return if ts.toList == d.modelSchema.map typeName then some t else none
 
 /-- The list whose rows a list expression takes over. -/
 def partOf (e : Expr) : Option Expr :=
@@ -103,8 +89,6 @@ partial def tableOf (v : Vocabulary) (facts : List Fact) (e : Expr) : MetaM (Opt
           -- a variable: the content of a database computed from another one is of no declared table
           if db.consumeMData.isFVar && (← inferType db).isConstOf ``Flowtract.Sql.Database then
             if let some t ← textOf n then out := out.push (t, none)
-      if p.isAppOfArity ``Flowtract.ReqDef.post 3 && p.getArg! 2 == e then
-        if let some t ← targetTable v (p.getArg! 0) then out := out.push (t, none)
     | .elem .. => pure ()
   return oneOrigin out
 
@@ -127,7 +111,7 @@ def rowTable (v : Vocabulary) (facts : List Fact) (r : Expr) : MetaM (Option Ori
 /-- The column names of a row, with where they come from. -/
 def columnsOfRow (v : Vocabulary) (facts : List Fact) (r : Expr) : MetaM (Option (Origin × List String)) := do
   let some o ← rowTable v facts r | return none
-  return (Flowtract.Reading.columnsFor? v.tables o.1).map (o, ·)
+  return (Flowtract.Reading.columnsFor? v.schemas o.1).map (o, ·)
 
 /-- The position a term writes as a number. -/
 def positionOf (e : Expr) : Option Nat :=

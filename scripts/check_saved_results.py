@@ -22,8 +22,6 @@ reaches the judgement), nor one of a project in which a module can read a Lean s
 when it was built again, nor a file that a module reads while it is compiled; that `docs --results` fetches no toolchain;
 that the record of a requirement stays readable when another one is changed; that a file of an earlier format does not
 take the other results with it; that a requirement of the author under the reserved identifier is named;
-that the names of the output columns on the page are those of the SQL given, also after two of them were exchanged,
-and that otherwise there are positions and a reason;
 that files that were altered, are of another version or contradict themselves (also when the hash of the first
 line was computed again: a result made "established", a notice or a first line written by hand, an empty list
 of conditions) reach the
@@ -172,65 +170,6 @@ def check_changes(x, project, results):
     check_moves(x, project, results)
     check_read_files(x, project, results)
     check_no_fetch(x, project, results)
-
-
-POSITIONS = {0: {None}, 1: {None}, 2: {None}}
-
-
-def check_column_names(x):
-    """The names of the output columns on the page are those of the present SQL, or there are none."""
-    print("two output columns of the same type exchange their names")
-    r = x.r
-    project = x.made.project("dataform", "names")
-    replace_in(project / "flowtract.toml", f'"{TEST}.', '"Shop.')
-    lake(r, project)
-    real = r.real / "dataform" / "compile.json"
-    swapped = x.fresh("swapped") / "compile.json"
-    swapped.parent.mkdir(parents=True)
-    source, columns = real.read_text(encoding="utf-8"), "customer_id,\\n  amount_cents\\nFROM `flowtract-fixture.raw.orders`\\nWHERE NOT is_cancelled AND 0 < amount_cents"
-    assert source.count(columns) == 1
-    swapped.write_text(source.replace(columns, columns.replace("customer_id,", "customer_id AS amount_cents,").replace("amount_cents\\nFROM", "amount_cents AS customer_id\\nFROM")), encoding="utf-8", newline="\n")
-
-    def seen(args):
-        out = x.fresh("catalog")
-        code, said, _ = docs(r, project, out, args)
-        if not check(code == 0, f"docs ends with 0 (exit {code}: {text(said)[:300]})"):
-            return None, None
-        why = dict(json.loads((out / "catalog.json").read_text(encoding="utf-8"))["targetColumns"]).get(VALID_ORDERS)
-        found = {}
-        for part in (out / "reading").iterdir():
-            for d in json.loads(part.read_text(encoding="utf-8")).values():
-                # in the table of the output columns, and in the words of the reading
-                for name, _, position in d.get("target", {}).get("columns", []) if d.get("target") else []:
-                    found.setdefault(position, set()).add(name)
-                for name, table, position in d.get("columns") or []:
-                    if table == VALID_ORDERS:
-                        found.setdefault(position, set()).add(name)
-        return why, found
-
-    def verified(compiled):
-        results = x.fresh("results")
-        code, out, err = r.run("verify", ["--project", project, *AXES, "--framework", "dataform", "--compiled", compiled, "--target", VALID_ORDERS, "--save-result", results])
-        check(code == 0, f"the verification is established, also with the exchanged names: a statement binds a column by its position and type (exit {code}: {text(err)[:300]})")
-        return results, text(out)
-
-    def against(results, compiled):
-        return seen(["--results", results, "--framework", "dataform", *AXES, "--compiled", compiled])
-
-    before, report = verified(real)
-    check("0 order_id INT64, 1 customer_id INT64, 2 amount_cents INT64" in report, "the report lists the output columns of the run")
-    why, names = against(before, real)
-    check(why is None and names.get(2) == {"amount_cents"}, f"with the result of the present SQL the columns are shown by its names ({why}, {names})")
-    why, names = against(before, swapped)
-    check(bool(why) and names == POSITIONS, f"with the result of the SQL before the change there are positions and a reason ({why}, {names})")
-    after, report = verified(swapped)
-    check("0 order_id INT64, 1 amount_cents INT64, 2 customer_id INT64" in report, "the report of the changed SQL lists the exchanged names")
-    why, names = against(after, swapped)
-    check(why is None and names.get(2) == {"customer_id"}, f"after a new verification the names are those of the changed SQL ({why}, {names})")
-    why, names = against(after, real)
-    check(bool(why) and names == POSITIONS, f"and they are not shown for the SQL before the change ({why}, {names})")
-    why, names = seen([])
-    check(bool(why) and names == POSITIONS, f"without a saved result there are positions and a reason ({why}, {names})")
 
 
 COMPILED = ["specification", "schemas", "proofs", "projectSemantics"]
@@ -944,7 +883,6 @@ def main():
             check_writing(x, project)
             check_not_established(x, project)
             check_changes(x, project, results)
-        check_column_names(x)
         check_texts_read(x)
         check_records(x)
         check_reserved(x)

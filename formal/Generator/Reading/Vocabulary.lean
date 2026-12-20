@@ -99,9 +99,6 @@ structure Vocabulary where
   intros : Array Entry := #[]
   /-- The schemas the modules declare (`schemasIn`). -/
   schemas : List Flowtract.Schema.Table := []
-  /-- The output columns of final tables as a saved verification result recorded them, if they are
-  those of the present SQL (`Flowtract.Verify.Saved.targetNames`). -/
-  targets : List Flowtract.Schema.Table := []
   /-- The constant each schema of `schemas` is written in. -/
   schemaSources : List Name := []
   /-- Declaration → its variables whose columns are called by the names of a table. -/
@@ -213,9 +210,6 @@ def vocabularyTypes : List Name :=
   [``Flowtract.Reading.Phrase, ``Flowtract.Reading.Alias, ``Flowtract.Reading.VariableNames,
    ``Flowtract.Reading.Keep, ``Flowtract.Reading.RowNames]
 
-/-- Every table whose columns are known. -/
-def Vocabulary.tables (v : Vocabulary) : List Flowtract.Schema.Table := v.schemas ++ v.targets
-
 /-- **The schemas the modules declare**: the value of every constant of type `Schema.Table` or
 `List Schema.Table`, read as a literal (`Generator.Schemas`; no code is evaluated). Among them
 are the declared input tables.
@@ -242,7 +236,7 @@ for an operation on several types (which is meant is decided by the types on the
 Two phrases of a project with the same words, or with words that look the same, are both
 refused, as are words of the language. `basics` are the words for Lean's own library
 (`basics`, below); those whose definitions the project does not load are left out. -/
-def collect (basics : Array Entry) (targets : List Flowtract.Schema.Table := []) : MetaM Vocabulary := do
+def collect (basics : Array Entry) : MetaM Vocabulary := do
   let env ← getEnv
   let mut found : Array Entry := basics.filter fun e => e.pattern.getUsedConstants.all env.contains
   let mut v : Vocabulary := {}
@@ -387,11 +381,11 @@ def collect (basics : Array Entry) (targets : List Flowtract.Schema.Table := [])
   let schemas := declared.map (·.2)
   for (n, ps) in v.rowNames.toList do
     for (x, t) in ps do
-      if (Flowtract.Reading.columnsFor? (schemas ++ targets) t).isNone then
+      if (Flowtract.Reading.columnsFor? schemas t).isNone then
         v := { v with problems := v.problems.push ⟨(privateToUserName n).toString, s!"no one schema is declared for the table {t}, whose column names {x} should have", false⟩ }
   -- the words with the name of the column before those with its position
   intros := intros.filter (·.column.isSome) ++ intros.filter (·.column.isNone)
-  return { v with entries := sorted, byHead, byRule, nouns, columns, intros, schemas, targets, schemaSources := declared.map (·.1) }
+  return { v with entries := sorted, byHead, byRule, nouns, columns, intros, schemas, schemaSources := declared.map (·.1) }
 
 /-- The statement of a theorem without the marks of default arguments: `autoParam T tac` and `optParam T v` are
 `T` (both are reducible definitions whose value is their first argument; the tactic or value

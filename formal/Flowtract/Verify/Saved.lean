@@ -1004,7 +1004,7 @@ def members : List (String × Shape) :=
    ("conditions", .list), ("propositions", .list), ("normalExecution", .objectOrNull),
    ("counterexamples", .list), ("unformalizedConditions", .list), ("assumptions", .object),
    ("closure", .object), ("unusedEvidence", .list), ("unmatchedEvidence", .list),
-   ("outsidePremises", .list), ("outputColumns", .list), ("trustBoundary", .list), ("warnings", .list),
+   ("outsidePremises", .list), ("trustBoundary", .list), ("warnings", .list),
    ("notAnalysed", .list)]
 
 /-- **What is saved has exactly the members the reading expects, in that order.**

@@ -272,18 +272,17 @@ def premisesJ (env : Environment) (v : Vocabulary) (names : List (String × Name
     out := out ++ [jarr [jq s, tables.getD "null"]]
   return jarr out
 
-/-- Of a requirement statement: the target table and, per position, the type it states and the
-name of the column (none where it is not known). -/
-def targetJ (v : Vocabulary) (n : Name) : MetaM (Option String) := do
+/-- Of a requirement statement: the target table and, per position, the type it states; the
+statement names no column, so the place of the name is empty. -/
+def targetJ (n : Name) : MetaM (Option String) := do
   if !((← getEnv).find? n).any (·.type.isConstOf ``Flowtract.ReqDef) then return none
   let c : Expr := .const n []
   let some t ← textOf (← whnf (mkApp (.const ``Flowtract.ReqDef.target []) c)) | return none
   let some ts ← typesOf (mkApp (.const ``Flowtract.ReqDef.columns []) c) | return none
-  let names := if (← targetTable v c).isSome then (Flowtract.Reading.columnsFor? v.tables t).getD [] else []
   let type (c : Name) : String :=
     if c == ``Flowtract.Sql.SqlType.int64 then "INT64" else if c == ``Flowtract.Sql.SqlType.bool then "BOOL" else c.toString
   return some (jobj [("table", jq t), ("columns", jarr (ts.toList.zipIdx.map fun (c, i) =>
-    jarr [(Flowtract.Reading.nameAt? names i).elim "null" jq, jq (type c), toString i]))])
+    jarr ["null", jq (type c), toString i]))])
 
 /-- The reading of one declaration as data. `kind`: `statement`, `definition` or `fields`;
 `e`: the proposition that was read; `printed`: what Lean prints beside it. -/
@@ -455,8 +454,8 @@ structure All where
 with the counts (full, part, none) of theorems and of definitions. A failure here is the
 absence of readings, never a failure of the catalog. `shown`: the constants the catalog is made
 from (requirements, purposes, targets, description of the project), which are not read. -/
-def all (basics : Array Entry) (env : Environment) (names : List (String × Name)) (shown : List Name := []) (targets : List Flowtract.Schema.Table := []) : IO All := do
-  let cat ← match ← catalogOf basics env (names.map (·.2)) targets with
+def all (basics : Array Entry) (env : Environment) (names : List (String × Name)) (shown : List Name := []) : IO All := do
+  let cat ← match ← catalogOf basics env (names.map (·.2)) with
     | .ok c => pure c
     | .error e => return { counts := e }
   let cx : Context :=
@@ -496,7 +495,7 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
             match b.getAppFn.constName?.bind env.find? with
             | some (.ctorInfo c) => return c.numParams
             | _ => return 0
-          let target ← targetJ cat.vocabulary n
+          let target ← targetJ n
           return some (← readingJ cx kind (stripM e) d.value k r (target.toList.map (("target", ·))))
         | _ => return none)
       catch _ => pure none

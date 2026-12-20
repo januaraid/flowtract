@@ -1107,20 +1107,6 @@ def unformalizedConditions (s : Spec.System) : List UnformalizedCondition :=
   s.requirements.flatMap fun q => q.conditions.zipIdx.filterMap fun (c, k) =>
     if c.propositions.isEmpty then some ⟨Spec.conditionLabel q.id k, q.id, c.text⟩ else none
 
-/-- **The output columns of the target, as the run derived them from the SQL**, in the order of
-the positions of a row. The propositions bind them by position and type, not by name.
-
-意味: 最終テーブルの出力の列の名前と型。この検証が SQL から導いたもので、行の値の順に並ぶ。要件の命題は、
-列を位置と型で指し、名前では指さない。 -/
-def outputColumnsJson (i : Input) : Json :=
-  .arr (((targetColumns i).zip (targetTypes i)).map fun c => .obj [("name", .str c.1), ("type", .str c.2)])
-
-/-- The output columns in the text report, with what a requirement binds. -/
-def outputColumnsLine (i : Input) : String :=
-  "output columns of " ++ i.translation.target ++ " (a requirement binds a column by its position and type, NOT by its name; check that each position has the column meant): " ++
-    ", ".intercalate (((targetColumns i).zip (targetTypes i)).zipIdx.map fun c =>
-      toString c.2 ++ " " ++ c.1.1 ++ " " ++ c.1.2)
-
 /-! ### The items both reports print -/
 
 /-- 意味: 報告に並ぶ項目の種類。作成者の命題、正常実行、形式命題の無い条件、前提（外部で確認が要るもの、
@@ -1215,8 +1201,7 @@ def resultMembers (i : Input) (r : Report) : List (String × Json) :=
    ("closure", .obj [("status", .str (closureName r.closure)), ("nodes", itemsJson i r .nodes)]),
    ("unusedEvidence", itemsJson i r .unusedEvidence),
    ("unmatchedEvidence", itemsJson i r .unmatchedEvidence),
-   ("outsidePremises", itemsJson i r .outsidePremises),
-   ("outputColumns", outputColumnsJson i)]
+   ("outsidePremises", itemsJson i r .outsidePremises)]
 
 /-- The members of the report about what it rests on: the trust boundary, the warnings of
 the reading, the nodes outside the closure that were not analysed.
@@ -1613,7 +1598,6 @@ def reportLines (i : Input) (g : Origin) (o : Cli.Outcome) : List String :=
      "Framework, dialect, engine: " ++ t.framework ++ ", " ++ i.dialect ++ ", " ++ i.engine,
      "Declared schemas: " ++ t.schemasSha256,
      "Analyzer module: " ++ t.bundle.moduleSha256 ++ " (descriptor set " ++ t.bundle.descriptorSha256 ++ ")",
-     outputColumnsLine i,
      "Semantics digest: project " ++ i.projectSemantics ++ ", tool " ++ i.toolSemantics,
      "Tools: " ++ ", ".intercalate (i.toolVersions.map fun v => v.1 ++ " " ++ v.2), ""]
   let body :=
@@ -1693,7 +1677,7 @@ The file is a convenience for the author and never an input of the judgement: th
 verifier builds the goal from the translation of the run and compares the type of the
 theorem with it, so a module left over from another run makes the proof not accepted.
 
-意味: 生成する Lean モジュールのソース。今回の実行のモデルと、要件体系の命題ごとに、明示された前提の
+意味: 生成する Lean モジュールのソース。今回の実行のモデルと、対象テーブルの列と、要件体系の命題ごとに、明示された前提の
 もとでの証明目標と、その前提の充足可能性の目標の定義。続いて、正常実行の証明目標（要件体系が明示した
 前提すべてのもと）と、その前提の充足可能性の目標の定義（`normalExecution`、`normalExecution.sat`）。生成したファイルの印の行は含まない（書き出すときに `Effects.generated` が先頭に付ける）。証明の
 作者は、これらの定義を使って定理を書ける。このファイルは作者のための便宜であり、判定の入力では

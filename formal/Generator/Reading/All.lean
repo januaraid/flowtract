@@ -174,9 +174,8 @@ def basics : IO (Array Entry) := do
     return (v.entries ++ (v.fieldWords.toArray.map (·.2))).qsort fun a b => a.name.toString < b.name.toString
   catch _ => return #[]
 
-def catalogOf (basics : Array Entry) (env : Environment) (written : List Name)
-    (targets : List Flowtract.Schema.Table := []) : IO (Except String Catalog) := do
-  let v ← runCore env 0 do (← collect basics targets).withNames env (usedIn env written)
+def catalogOf (basics : Array Entry) (env : Environment) (written : List Name) : IO (Except String Catalog) := do
+  let v ← runCore env 0 do (← collect basics).withNames env (usedIn env written)
   match v.grammar with
   | none => return .error "the words of the vocabulary do not make a grammar"
   | some g => return .ok { vocabulary := v, grammar := g, index := Flowtract.Reading.Index.build g }

@@ -1183,9 +1183,6 @@
     if (ts && ts.correspondence !== 'corresponds') page.appendChild(pastView(P, r, ts, sr));
     else if (ts && !isPresent(ts)) page.appendChild(h('p', { class: 'warn' }, link(route('p', P.id) + '?t=' + encodeURIComponent(it.target), null, ts.headlineJa)));
     else if (ts && ts.normalExecution !== 'proved' && !isCommon(it) && reqCounts(P, r).proved) page.appendChild(normalNote(P, it.target));
-    // the names of the output columns are those of the present SQL, or there are none (Saved.targetNames)
-    var why = ((P.cat.targetColumns || []).filter(function (t) { return t[0] === it.target; })[0] || [])[1];
-    if (why && !isCommon(it)) page.appendChild(h('p', { class: 'meta' }, why));
     /* the conditions: an index, then each */
     if (it.parts.length > 1) page.appendChild(h('nav', { class: 'cindex', 'aria-label': '条件の一覧' }, h('p', { class: 'meta' }, '条件（' + it.parts.length + ' 件）'),
       h('ol', null, it.parts.map(function (c, i) {

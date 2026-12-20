@@ -1,4 +1,3 @@
-import Flowtract.Verify.SavedColumns
 import Flowtract.Traceability
 
 /-! # Flowtract.Words.Verify — words for the definitions of a verification run, its counterexamples, certificates and saved results -/
@@ -263,9 +262,6 @@ reading_phrase vvSavedObjectImplementation (o : Verify.Saved.Object) : "対象�
 reading_phrase vvSavedObjectCurrent (sha : ByteArray → String) (o : Verify.Saved.Object) : "{sha}で計算した、対象の記述{o}の識別（無ければ理由）"
   note "比べる識別の種類ごとの値、または、無い理由。" := o.current sha
 reading_phrase vvSavedObjectCurrentAt (sha : ByteArray → String) (o : Verify.Saved.Object) (k : Verify.Saved.Kind) : "{sha}で計算した、対象の記述{o}の、種類{k}の識別（無ければ理由）" := o.current sha k
-reading_phrase vvSavedTargetNames (recorded : Schema.Table) (saved : Verify.Saved.Identities) (current : Verify.Saved.Identities) :
-  "{saved}と{current}を比べて決まる、{recorded}のうち名前として示すもの"
-  note "保存した検証結果が現在の対象と一致すれば、記録した列。そうでなければ、なし（位置で示す）。" := Verify.Saved.targetNames recorded saved current
 reading_phrase vvSavedCurrentIdentities (c : Verify.Saved.Current) : "{c}から理由を除いた識別"
   note "値の無い種類は、値なしになる。" := c.identities
 reading_phrase vvSavedObjectHashed (o : Verify.Saved.Object) : "対象の記述{o}を要約するときのバイト列の一覧"

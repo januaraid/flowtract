@@ -6,7 +6,6 @@ import Generator.Formal
 import Generator.Structured
 import Generator.Reading.Json
 import Flowtract.Verify.Status
-import Flowtract.Verify.SavedColumns
 
 /-!
 # flowtract-model — the display model of the requirement catalog, as JSON
@@ -722,9 +721,6 @@ structure Args where
   baselineSrc : Option String := none
   limit : Nat := 1000000
   schemas : Option Name := none
-  /-- Whether the standard input has the columns of final tables by a saved verification result
-  (`--target-columns`; `Flowtract.Verify.Saved.columnsShownJson`). -/
-  targetColumns : Bool := false
   /-- The same constant, for the catalog: a premise of the requirements of every final table
   (`--input-schemas`). -/
   inputSchemas : Option Name := none
@@ -756,7 +752,6 @@ def parseArgs : List String → Args → Except String Args
   | "--baseline-lib" :: v :: r, a => parseArgs r { a with baselineLib := some v }
   | "--baseline-src" :: v :: r, a => parseArgs r { a with baselineSrc := some v }
   | "--input-schemas" :: v :: r, a => parseArgs r { a with inputSchemas := some v.toName }
-  | "--target-columns" :: r, a => parseArgs r { a with targetColumns := true }
   | "--schemas" :: v :: r, a => parseArgs r { a with schemas := some v.toName }
   | "--path" :: v :: r, a => parseArgs r { a with paths := a.paths ++ [v] }
   | "--baseline-path" :: v :: r, a => parseArgs r { a with baselinePaths := a.baselinePaths ++ [v] }
@@ -768,31 +763,6 @@ def parseArgs : List String → Args → Except String Args
     | some n => parseArgs r { a with limit := n }
     | none => .error s!"--limit expects a number: {v}"
   | x :: _, _ => .error s!"unknown or incomplete option: {x}"
-
-/-- The output columns of final tables as the verifier gave them: the table, and its columns or why
-they are not known. -/
-def targetColumnsIn (j : Lean.Json) : Except String (List (String × Option Flowtract.Schema.Table × String)) := do
-  (← j.getArr?).toList.mapM fun t => do
-    let table ← t.getObjValAs? String "table"
-    match ← t.getObjVal? "columns" with
-    | .null => return (table, none, ← t.getObjValAs? String "why")
-    | cs =>
-      let columns ← (← cs.getArr?).toList.mapM fun c => do
-        let type ← match ← c.getObjValAs? String "type" with
-          | "BOOL" => pure Flowtract.Schema.ColType.bool
-          | "INT64" => pure Flowtract.Schema.ColType.int64
-          | x => throw s!"unknown type {x}"
-        return ({ name := ← c.getObjValAs? String "name", type } : Flowtract.Schema.Column)
-      return (table, some { table, columns }, "")
-
-/-- Per final table: why its columns are shown by position, or nothing where they are known. -/
-def targetColumnsJ (targets : List String) (recorded : List (String × Option Flowtract.Schema.Table × String)) : String :=
-  arr (targets.map fun t =>
-    let why := match recorded.find? (·.1 == t) with
-      | some (_, some _, _) => none
-      | some (_, none, why) => some why
-      | none => some (Flowtract.Verify.Saved.whyPositions none)
-    arr [q t, why.elim "null" q])
 
 def load (sysroot : System.FilePath) (lib : String) (roots : List Name)
     (more : List System.FilePath := []) : IO Environment := do
@@ -910,10 +880,6 @@ unsafe def run (argv : List String) : IO UInt32 := do
   if a.roots.isEmpty then IO.eprintln "at least one --root is required"; return 2
   if a.baselineLib.isSome != a.baselineSrc.isSome then
     IO.eprintln "--baseline-lib and --baseline-src are given together"; return 2
-  let recorded ← if !a.targetColumns then pure [] else do
-    match Json.parse (← (← IO.getStdin).readToEnd) >>= targetColumnsIn with
-    | .ok g => pure g
-    | .error e => IO.eprintln s!"the columns of the final tables: {e}"; return 5
   let t0 ← IO.monoMsNow
   -- the toolchain is not part of the project given: its absence is the generator's failure
   -- (a project naming an unusable toolchain ends here too; see the header)
@@ -962,7 +928,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let tv ← IO.monoMsNow
   -- the readings in words, each compared with its proposition; without them the catalog is whole
   let shown := a.indexes.map (·.1) ++ a.targets.toList ++ a.goals.toList ++ a.project.toList
-  let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true) shown (recorded.filterMap (·.2.1))
+  let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true) shown
     catch e => pure { counts := s!"none: {e}" }
   let (readingOf, vocabulary, counts) := (rd.readings, rd.vocabulary, rd.counts)
   let titles ← (x.index.flatMap fun i => i.parts.flatMap (·.statements) ++ i.statements).eraseDups.filterMapM fun n => do
@@ -990,7 +956,6 @@ unsafe def run (argv : List String) : IO UInt32 := do
       else IO.FS.withFile out .write fun h => write (.ofHandle h)
     to fun h =>
       displayJ h x d cmp printedOf readingOf viewsOf [("readings", vocabulary), ("premises", rd.premises), ("schemas", rd.schemas),
-        ("targetColumns", targetColumnsJ ((d.catalog.general.map (·.item.target)).filter (· != "")).eraseDups recorded),
         ("quality", Flowtract.Reading.Quality.json quality), ("qualityText", q (Flowtract.Reading.Quality.text quality)), ("lean", q Lean.versionString), ("roots", strs (a.roots.map (·.toString))),
         ("limit", toString a.limit), ("compared", bool baseline.isSome),
         ("symbols", Math.rulesJ)]

@@ -68,9 +68,8 @@ fn files(dir: &Path) -> Result<Vec<(String, String)>, Outcome> {
 }
 
 /// The saved results as the catalog carries them (a JSON array), and the states of proof they give as the
-/// verifier computed them (`Flowtract.Verify.Status`; carried unread), and the output columns of the final tables, or why they are not
-/// known, as JSON text for the model generator (`Flowtract.Verify.Saved.columnsShownJson`; unread). `options`: the options of `docs` as typed.
-pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)], verifier: &Path, bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<(Value, Value, String), Outcome> {
+/// verifier computed them (`Flowtract.Verify.Status`; carried unread). `options`: the options of `docs` as typed.
+pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)], verifier: &Path, bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<(Value, Value), Outcome> {
     let protocol = |what: &str| protocol_of(VERIFIER, what);
     let (whole, unknown) = places.whole.as_ref().ok_or_else(|| protocol("the saved results were asked for without the places of the sources"))?;
     let saved = match values(options, "results").first() {
@@ -141,11 +140,7 @@ pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)]
     }
     let text = |key: &str| step.get(key).and_then(Value::str).ok_or_else(|| protocol(&format!("no text {}", key)));
     match text("kind")? {
-        "results" => Ok((
-            value::parse(text("results")?).map_err(|e| protocol(&e))?,
-            value::parse(text("status")?).map_err(|e| protocol(&e))?,
-            text("columns")?.to_string(),
-        )),
+        "results" => Ok((value::parse(text("results")?).map_err(|e| protocol(&e))?, value::parse(text("status")?).map_err(|e| protocol(&e))?)),
         "usage" => Err(Outcome::Usage(text("message")?.to_string())),
         "refused" => Err(Outcome::Input(as_typed(text("message")?, &[(&p.lib, &p.typed), (&p.dir, &p.typed)]))),
         other => Err(protocol(&format!("kind {}", other))),
