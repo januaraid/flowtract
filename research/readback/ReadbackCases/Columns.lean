@@ -117,6 +117,8 @@ def swapDb (db : Database) : Database := fun n => (db n).map (·.map List.revers
 def dbLet : Prop := ∀ db : Database, let d := swapDb db; ∀ t, d "t.out1" = some t → ∀ r ∈ t, r[1]? ≠ some none
 def dbHave : Prop := ∀ db : Database, have d := swapDb db; ∀ t, d "t.out1" = some t → ∀ r ∈ t, r[1]? ≠ some none
 def dbEq : Prop := ∀ db d : Database, d = swapDb db → ∀ t, d "t.out1" = some t → ∀ r ∈ t, r[1]? ≠ some none
+def dbEqInside : Prop := ∀ db d : Database, (d = swapDb db ∧ db "t.out1" ≠ none) → ∀ t, d "t.out1" = some t → ∀ r ∈ t, r[1]? ≠ some none
+def dbEqLater : Prop := ∀ db d : Database, ∀ t, d "t.out1" = some t → ∀ r ∈ t, r[1]? ≠ some none → d = swapDb db → False
 def dbPlain : Prop := ∀ d : Database, ∀ t, d "t.out1" = some t → ∀ r ∈ t, r[1]? ≠ some none
 def computedName (s : String) : String := s ++ "x"
 def out4 : ReqDef := { target := "t.out4", columns := [⟨computedName "a", .int64⟩, ⟨"b", .int64⟩], post := fun _ t => ∀ r ∈ t, r[0]? ≠ some none }

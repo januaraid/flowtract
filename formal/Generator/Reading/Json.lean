@@ -532,7 +532,11 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
             | some (.ctorInfo c) => return c.numParams
             | _ => return 0
           let target ← targetJ cat.vocabulary n
-          return some (← readingJ cx kind (stripM e) d.value k r (target.toList.map (("target", ·))))
+          -- a constant whose words are its own value (the name of a table): the page shows it once
+          let same : Bool := match d.value.consumeMData with
+            | .lit (.strVal s) => cat.vocabulary.entries.any fun w => w.noun && !w.own && w.body == .const n [] && w.text == s
+            | _ => false
+          return some (← readingJ cx kind (stripM e) d.value k r (target.toList.map (("target", ·)) ++ if same then [("same", "true")] else []))
         | _ => return none)
       catch e =>
         -- its reading could not be put into data within the bound: said in its place
@@ -552,14 +556,15 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
   let mut runs := #[]
   let goal := Flowtract.Spec.normalExecutionGoal
   for (target, assumptions) in systems do
-    let some e := runStatement? env assumptions | continue
-    let some (r, j) ← try runCore env readingLimit (inNamespace goal do
+    -- a statement that cannot be made or read is said in its place, with the reason
+    let failed (why : String) := jobj [("extent", jq "none"), ("of", jq "statement"), ("why", jq why), ("lean", "null")]
+    let some e := runStatement? env assumptions
+      | runs := runs.push (jarr [jq target, failed "a constant the statement names is not in the project"])
+    let (blocks, j) ← try runCore env readingLimit (inNamespace goal do
         let r ← readOne cat goal e
-        if r.extent == .none then return none
-        return some (r, (← readingJ cx "statement" e e 0 r).1))
-      catch _ => pure none
-      | continue
-    for t in lineTrees r.blocks do used := phrasesIn t used
+        return (if r.extent == .none then #[] else r.blocks, (← readingJ cx "statement" e e 0 r).1))
+      catch ex => pure (#[], failed (((toString ex).splitOn "\n").headD ""))
+    for t in lineTrees blocks do used := phrasesIn t used
     runs := runs.push (jarr [jq target, j])
   let v ← runCore env 0 (vocabularyJ cat.vocabulary)
   let c (i : Nat) : String := toString counts[i]!

@@ -53,7 +53,7 @@ reading_phrase vrInputAdd (i : Verify.Input) (e : Spec.Evidence) (f : Option Ver
     "{i}に証拠{e}（確かめた事実は{f}）を足した入力" := i.add e f
 
 reading_phrase vrRequest (i : Verify.Input) : "{i}から作る検証の依頼" := Verify.request i
-reading_phrase vrFault (i : Verify.Input) : "{i}の検証を、報告の前に終わらせる事情"
+reading_phrase vrFault (i : Verify.Input) : "{i}について、報告の前に検証を終わらせる事情"
   note "検査の失敗、カーネルが確かめなかったデータ、使えない入力。そのような事情が無ければ値なし。" := Verify.fault i
 reading_phrase vrCheckFailure (i : Verify.Input) : "{i}の検査で、検査そのものが失敗した理由"
   note "失敗が無ければ値なし。" := Verify.checkFailure i
@@ -201,7 +201,7 @@ reading_names Flowtract.Verify.draftOutcome_zero : "consts" => "定数の一覧"
 reading_names Flowtract.Verify.established_satisfiable : "as" => "前提の定義一覧", "user" => "名指しした前提の一覧"
 reading_names Flowtract.Verify.goals_input_premise : "as" => "前提の一覧", "db" => "入力データ"
 reading_names Flowtract.Verify.evidence_keeps_question : "es" => "別の証拠の一覧", "fs" => "別の事実の一覧"
-reading_names Flowtract.Verify.extra_proof_no_harm : "p" => "対象の命題", "e" => "足す証拠", "f" => "追加分の事実", "en" => "既存の証拠", "g" => "追加する証拠", "x" => "ほかの証拠"
+reading_names Flowtract.Verify.extra_proof_no_harm : "p" => "対象の命題", "e" => "足す証拠", "f" => "追加分の事実", "en" => "既存の証拠", "g" => "追加された事実", "x" => "受け取った事実"
 reading_names Flowtract.Verify.established_every_proposition : "p" => "対象の命題", "q" => "判定する命題"
 reading_names Flowtract.Verify.expected_kind : "p" => "対象の命題", "x" => "求める定理の形", "st" => "文の名前", "as" => "前提の名前の一覧", "c" => "データの名前"
 reading_names Flowtract.Verify.evidence_printed : "en" => "対象の証拠"
