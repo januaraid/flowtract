@@ -422,7 +422,7 @@
 | REQ-43 の 7 | 要件は、最終テーブルと識別子が同じものどうしだけを対応づけ、候補が複数あるときは、先に現れたものを選ばない | 5 | 不足（大） | 追加・削除・変更の一覧に、漏れも余分も無いことを証明した | 証明済み |  | ＋`Catalog.requirementDelta_sound`、＋`Catalog.requirementDelta_paired` |
 | REQ-43 の 8 | 要件の題名・分類・目的と対象の文・条件の文・注記・命題の割り当て・前提の違いは、変更の種類として名指される | 6 | 不足（小） | 条件の文を直した。条件を直接述べない定理を外した | 証明済み |  | `Catalog.itemChanges_nil` |
 | REQ-43 の 9 | 変更された要件の条件は、形式命題の有無にかかわらず、追加・削除・変更が条件ごとに漏れなく示される | 7 | 覆っている | 定理を加えた。説明を直した | 証明済み |  | `Catalog.conditionDelta_covers`、`Catalog.conditionDelta_sound`、`Catalog.conditionDelta_paired`、＋`Describe.roleChanges_iff`、`Catalog.partChanges_nil`、`Catalog.conditionsRearranged_iff` |
-| REQ-43 の 10 | 保証に関わる変更は、人向けの文だけの変更と分け、失われた条件や形式命題を名指して、要件ごとに 1 度だけ示す | 無し | ― | 新しい条件。まとまりの分け方に漏れも重なりも無いこと、出力の列と入力テーブルの宣言も同じときに限り文だけの変更とすることを証明した。並べ方と見出しは画面の動作で、命題では述べない | 証明済み |  | ＋`Catalog.reviewList_covers`、＋`Catalog.reviewList_groups`、＋`Catalog.substance_nil`、＋`Catalog.targetChanges_nil`、＋`Catalog.formalization_loss_named` |
+| REQ-43 の 10 | 保証に関わる変更は、人向けの文だけの変更と分け、失われた条件や形式命題を名指して、要件ごとに 1 度だけ示す | 無し | ― | 新しい条件。まとまりの分け方に漏れも重なりも無いこと、出力の列と入力テーブルの宣言も同じときに限り文だけの変更とすることを証明した。並べ方と見出しは画面の動作で、命題では述べない | 証明済み | 条件は題名で対応づけるので、題名だけを書き換えた条件は、条件の削除と追加として「保証に関わる変更」に入る。 | ＋`Catalog.reviewList_covers`、＋`Catalog.reviewList_groups`、＋`Catalog.substance_nil`、＋`Catalog.targetChanges_nil`、＋`Catalog.formalization_loss_named` |
 | REQ-43 の 11 | 目的・目標・手段とのつながりの変更も、比較に示される | 9 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Catalog.goalDelta_covers`、`Catalog.goalDelta_sound`、`Catalog.goalDelta_paired`、`Catalog.purposeChanges_nil` |
 
 ### REQ-45
@@ -500,8 +500,8 @@
 | 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
 |---|---|---|---|---|---|---|---|
 | REQ-50 の 1 | 検証が成立した（終了コード 0）なら、SQL の最終テーブルの出力の列は、どの命題の文が述べる列とも、名前・型・順序のすべてが一致する | 無し | ― | 新しい要件。出力の列の名前・型・順序を仕様に入れた | 証明済み |  | ＋`Verify.verified_output_columns`、＋`Verify.verified_columns_agree`、＋`established_columns`、＋`verify_columns_stated` |
-| REQ-50 の 2 | 出力の列が 1 つでも違えば、型が同じで名前だけの違いでも、どんな証明があっても検証は成立せず、違う列をすべて、位置と両方の名前・型とともに挙げる | 無し | ― | 新しい要件。出力の列の名前・型・順序を仕様に入れた | 証明済み |  | ＋`output_columns_mismatch_rejected`、＋`output_columns_reason`、＋`columns_differences_listed`、＋`mem_columnDifferences`、＋`exchanged_columns_differ`、＋`rowReasons_outputColumns_iff`、＋`outputColumns_hide_no_counterexample` |
-| REQ-50 の 3 | 仕様の不備が無いと判定した要件体系では、どの要件の文も同じ出力の列を述べ、列は 1 つ以上あり、名前は空でなく、大文字と小文字の違いを除いて重複しない | 無し | ― | 新しい要件。出力の列の名前・型・順序を仕様に入れた | 証明済み |  | ＋`Spec.problems_nil_columns`、＋`Verify.fault_none_columns`、＋`columnFaults_nil` |
+| REQ-50 の 2 | 出力の列が 1 つでも違えば、型が同じで名前だけの違いでも、どんな証明があっても検証は成立せず、違う列をすべて、位置と両方の名前・型とともに挙げる | 無し | ― | 新しい要件。出力の列の名前・型・順序を仕様に入れた | 証明済み |  | ＋`output_columns_mismatch_rejected`、＋`output_columns_reason`、＋`columns_differences_listed`、＋`mem_columnDifferences`、＋`exchanged_columns_differ`、＋`rowReasons_outputColumns_iff`、＋`outputColumns_hide_no_counterexample`、＋`Assist.accepted_proof_not_called_missing`、＋`Assist.evidence_problem_named`、＋`Verify.Status.headline_abnormal`、＋`typesDiffer_false_iff` |
+| REQ-50 の 3 | 仕様の不備が無いと判定した要件体系では、どの要件の文も同じ出力の列を述べ、列は 1 つ以上あり、名前は空でなく、大文字と小文字の違いを除いて重複しない | 無し | ― | 新しい要件。出力の列の名前・型・順序を仕様に入れた | 証明済み |  | ＋`Spec.problems_nil_columns`、＋`Verify.fault_none_columns`、＋`Verify.fault_none_statements`、＋`columnFaults_nil` |
 | REQ-50 の 4 | 2 つの版の要件の比較は、ある検証対象の出力の列が違えば、名前だけの違いでも、その対象を違う列とともに挙げる | 無し | ― | 新しい要件。出力の列の名前・型・順序を仕様に入れた | 証明済み |  | ＋`Catalog.columnChanges_listed` |
 | REQ-50 の 5 | 仕様が述べる出力の列は、検証の結果が無くても、要件カタログと作業パッケージに示す | 無し | ― | 新しい要件。出力の列の名前・型・順序を仕様に入れた | 実装に依存（機械の検査） | カタログの生成器と画面が、読み取った列を書き出すことについての条件であり、形式仕様の定義の間の関係ではない。 | 無し |
 

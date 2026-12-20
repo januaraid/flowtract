@@ -261,9 +261,12 @@ def check_columns(x, project, results):
         found = [t for t in json.loads((out / "catalog.json").read_text(encoding="utf-8"))["targets"] if t["name"] == VALID_ORDERS]
         check([t["columns"] for t in found] == [now], f"{name}: the page has the stated columns ({found})")
         check([len(t["columnProblems"]) for t in found] == [problems], f"{name}: a fault of the stated columns is named ({found})")
-        diff = json.loads((out / "diff.json").read_text(encoding="utf-8"))["diff"]["outputColumns"]
-        check(diff == ([] if to is None else [{"target": VALID_ORDERS, "differences": [{"position": 0, "old": stated[0], "new": now[0]}]}]),
-              f"{name}: the requirement difference shows the changed column ({diff})")
+        diff = json.loads((out / "diff.json").read_text(encoding="utf-8"))["diff"]
+        check(diff["outputColumns"] == ([] if to is None or problems else [{"target": VALID_ORDERS, "differences": [{"position": 0, "old": stated[0], "new": now[0]}]}]),
+              f"{name}: the requirement difference shows the changed column ({diff['outputColumns']})")
+        # (a list with a fault is not compared: the fault stands there instead, on the side it is on)
+        check([(u["target"], len(u["old"]), len(u["new"])) for u in diff["outputColumnsUnread"]] == ([(VALID_ORDERS, 0, problems)] if problems else []),
+              f"{name}: the requirement difference names a list that cannot be compared ({diff['outputColumnsUnread']})")
         if to:
             s = x.shown("dataform", project, results, what=name)
             check(s["correspondence"] != "corresponds" and "specification" in different(s), f"{name}: the saved result is not taken for the changed specification ({s['correspondence']}: {different(s)})")
