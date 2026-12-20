@@ -17,8 +17,8 @@ import Generator.Pretty
    (`Flowtract.Reading.check`, run by `compare`; its soundness is `Flowtract.Reading.check_sound`).
 
 If a step fails, the reading is written once more with more detail: the arguments nobody
-writes, brackets around every part, no words at the one place where they could be read in two
-ways, the Lean names, no phrases at all, and last the part that
+writes, brackets around every part, no words at the one place, or for the one variable, where
+they could be read in two ways, the Lean names, no phrases at all, and last the part that
 fails in Lean's notation. If nothing leads back, there is no reading, and the reason is
 given.
 
@@ -144,6 +144,11 @@ partial def lineTrees (bs : Array ABlock) : Array A :=
 partial def phrasePlaces : A → Array Pos
   | .tok .. => #[]
   | .node _ p n ks => (if n.isSome then #[p] else #[]) ++ ks.flatMap phrasePlaces
+
+/-- The names of variables that stand in a part. -/
+partial def nameTexts : A → Array String
+  | .tok k s _ => if k matches .var | .name then #[s] else #[]
+  | .node _ _ _ ks => ks.flatMap nameTexts
 
 inductive Outcome where
   | ok
@@ -314,8 +319,19 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
             if cfg.level ≥ 3 then break
             cfg := next cfg
         | none =>
-          if cfg.level ≥ 3 then break
-          cfg := next cfg
+          -- no words of a phrase: the words that name a variable, the longest first
+          let names := (nameTexts a).filter fun s =>
+            !cfg.unnamed.contains s && st.binders.any fun b => b.name == s && b.original != s
+          let longest := names.foldl (fun m s => if m.any (·.length ≥ s.length) then m else some s) none
+          match longest with
+          | some s =>
+            if cfg.unnamed.size < plainLimit && cfg.level < 2 then cfg := { cfg with unnamed := cfg.unnamed.insert s }
+            else
+              if cfg.level ≥ 3 then break
+              cfg := next cfg
+          | none =>
+            if cfg.level ≥ 3 then break
+            cfg := next cfg
       | .untypedNumber vs =>
         reasons := reasons.push s!"a number whose type the rest of the text does not decide: {vs}"
         if vs.any (!cfg.typedNumbers.contains ·) then

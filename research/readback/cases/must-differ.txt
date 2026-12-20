@@ -314,3 +314,4 @@ ReadbackCases.Vocab.twoWays ReadbackCases.Vocab.otherWay
 ReadbackCases.Columns.out4 ReadbackCases.Columns.out4other
 ReadbackCases.Columns.dbPlain ReadbackCases.Columns.dbEq
 ReadbackCases.Columns.dbPlain ReadbackCases.Columns.dbLet
+ReadbackCases.Vocab.nameTwoWays ReadbackCases.Vocab.nameOtherWay

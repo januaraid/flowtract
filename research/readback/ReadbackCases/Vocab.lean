@@ -52,3 +52,12 @@ reading_phrase weightWords (n : Nat) : "{n}の重さ" := weightOf n
 def twoWays (n : Nat) : Prop := weightOf n = 1 ∧ numberOf (tagOf n) = 2 ∧ weightOf (n + 1) = 3
 def otherWay (n : Nat) : Prop := weightOf n = 1 ∧ tagNumberOf n = 2 ∧ weightOf (n + 1) = 3
 end ReadbackCases.Vocab
+
+/-! The name of one variable can be read as a phrase about another one: only this variable keeps
+its name in Lean. -/
+namespace ReadbackCases.Vocab
+def nameTwoWays (n m k : Nat) : Prop := weightOf m = 1 ∧ weightOf n = 2 ∧ weightOf k = 3
+def nameOtherWay (n k : Nat) : Prop := weightOf (numberOf n) = 1 ∧ weightOf n = 2 ∧ weightOf k = 3
+reading_names nameTwoWays : "n" => "左の荷物", "m" => "左の荷物の番号", "k" => "右の荷物"
+reading_names nameOtherWay : "n" => "左の荷物", "k" => "右の荷物"
+end ReadbackCases.Vocab

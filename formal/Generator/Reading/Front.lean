@@ -87,6 +87,9 @@ structure Config where
   bracket : Std.HashSet Pos := {}
   /-- Places where no phrase is used: its words there could be read in another way too. -/
   plain : Std.HashSet Pos := {}
+  /-- Words that name no variable in this reading: they could be read in another way too. The
+  variable keeps the name its author gave it in Lean. -/
+  unnamed : Std.HashSet String := {}
   /-- Definitions whose unwritten arguments are shown, because they cannot be found. -/
   inFull : Std.HashSet Name := {}
   /-- Numbers that are shown with their type, because the type of a number with this value was
@@ -408,11 +411,11 @@ def chooseName (n : Name) (noun : Option String) (ty : String) : M (String × Bo
     if let some (s, carried) := given then
       if Flowtract.Reading.nameOk s.toList then
         let t ← fresh s
-        return (t, noun != some t, carried)
+        if !cfg.unnamed.contains t then return (t, noun != some t, carried)
     if let some s := noun then
       if cfg.nouns.getD s 0 ≤ 1 then
         let t ← fresh s
-        return (t, t != s, none)
+        if !cfg.unnamed.contains t then return (t, t != s, none)
   return (← fresh orig, true, none)
 
 /-! ### Terms -/
