@@ -226,7 +226,7 @@ Lean の項′ ◀──組み立て（語彙の辞書を使う）── 構造 
 | 場所 | 項目 | 内容 |
 |---|---|---|
 | `reading/<n>.json` | `columns` | 名前で示した列。`[[名前, 表の名前, 位置], …]`。節の種類 `column` の参照は、この並びの番号 |
-| 〃 | `fields.rows` の 5 番目 | 項目の役割。`constraint`（守るべきこと）、`identification`（対象の名前）、`columnTypes`（列の一覧）、`scope`（前提が読む表）。根拠は構造体の項目だけで、挙げていない項目はすべて `constraint`（`Flowtract/Reading/Parts.lean`。定理 `technical_fields`、`goal_without_identification`）。たたんでよいのは `identification` と `columnTypes` だけ |
+| 〃 | `fields.rows` の 5 番目 | 項目の役割。`constraint`（守るべきこと）、`identification`（対象の名前）、`columnTypes`（列の一覧）、`scope`（前提が読む表）、`noAbsence`（前提が「無い」と述べる表の空の一覧）。6 番目は、一覧から読み取れた表の名前。根拠は構造体の項目と一覧の値だけで、挙げていない項目はすべて `constraint`（`Flowtract/Reading/Parts.lean`。定理 `technical_fields`、`goal_without_identification`）、`folded_fields`、`holds_without_absence`）。`identification` と `columnTypes` は 1 つの見出しにたたみ、`scope` と `noAbsence` は、読む表の名前を示す見出しにたたむ |
 | 〃 | `target` | 要件の文だけ。`{table, columns: [[名前, 型, 位置], …]か null, why?}`。`why` は、列を名前でなく位置で示す理由 |
 | `catalog.json` | `schemas` | プロジェクトが宣言する表。`[[表, [定数], [[列名, 型, モード, 行での位置か null], …]か null], …]`。宣言どうしが食い違えば、列は `null` |
 | 〃 | `runs` | 正常実行の命題を、その最終テーブルについての文として読んだもの。`[[最終テーブル, 読み下し（`reading/<n>.json` の 1 件と同じ形）], …]`。証明目標 `Verify.runGoal` を、表示のためだけの定数 `Verify.pipelineModel`（「このパイプラインの形式モデル」）と、要件体系が述べるすべての前提（共通と個別）の一覧に当てた命題を、ほかの読み下しと同じ照合に通す。カタログはコンパイル結果を読まずに作るので、形式モデルの中身は出せない。読めないときは項目が無く、画面は定義の読み下しを出す |

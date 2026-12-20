@@ -314,6 +314,14 @@ def itemChangeJ : ItemChange → String
   | .statements => q "statements" | .description => q "description" | .premises => q "premises"
   | .premisePlacement => q "premisePlacement" | .unread => q "unread"
 
+def substanceJ : Substance → String
+  | .conditionRemoved => q "conditionRemoved" | .unformalized => q "unformalized"
+  | .propositions => q "propositions" | .premises => q "premises" | .unread => q "unread"
+  | .conditionAdded => q "conditionAdded" | .formalized => q "formalized" | .supporting => q "supporting"
+
+def reviewGroupJ : ReviewGroup → String
+  | .guarantee => q "guarantee" | .unconfirmed => q "unconfirmed" | .affected => q "affected" | .text => q "text"
+
 def partChangeJ : PartChange → String
   | .about => q "about" | .premises => q "premises" | .statements => q "statements"
   | .formalized => q "formalized" | .unformalized => q "unformalized"
@@ -343,6 +351,8 @@ def conditionsJ (oldN newN : Std.HashMap String String) (d : PartDelta) : String
       let c := change o.statements n.statements
       some <| obj [("old", conditionJ oldN o), ("new", conditionJ newN n),
         ("kinds", arr (ks.map partChangeJ)),
+        -- what differs is only what is written for people
+        ("text", bool (ks.all (·.ofText))),
         ("roles", rolesJ o.about o.description n.about n.description),
         ("statementsRemoved", strs (c.removed.map fun s => oldN[s]?.getD s)),
         ("statementsAdded", strs (c.added.map fun s => newN[s]?.getD s))]))]
@@ -556,8 +566,9 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
       let a := change o.premises n.premises
       obj [("old", item o), ("new", item n), ("kinds", arr ((kindsOf o n ks).map itemChangeJ)),
         ("roles", rolesJ "" o.description "" n.description),
-        -- a changed schema is a changed premise of every requirement that reads the table
-        ("displayOnly", bool (displayOnly o n && !disp.schemas.any (·.premiseChanged))),
+        -- what matters for the guarantee, and which kinds concern only what is written for people
+        ("substance", arr ((substance o n).map substanceJ)),
+        ("textKinds", arr (((kindsOf o n ks).filter (·.ofText)).map itemChangeJ)),
         ("statementsRemoved", strs (c.removed.eraseDups.map fun s => oldN[s]?.getD s)),
         ("statementsAdded", strs (c.added.eraseDups.map fun s => newN[s]?.getD s)),
         ("premisesRemoved", strs (a.removed.eraseDups.map fun s => oldN[s]?.getD s)),
@@ -569,6 +580,9 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
         ("conditions", conditionsJ oldN newN (conditionDelta o n)),
         ("conditionsRearranged", bool (conditionsRearranged o n))])),
     ("impacts", arr (d.impacts.map impactJ)),
+    -- every requirement of both sets with a difference, once, with the group it is looked at for
+    ("review", arr ((reviewList (projectOf old).general (projectOf x).general d).map fun e =>
+      obj [("key", keyJ e.new), ("group", reviewGroupJ e.group)])),
     ("premiseDeclarations", strs ((dc.changed ++ dc.added ++ dc.removed).filter premiseNames.contains)),
     ("schemas", opt (schemasJ cmp.tables) disp.schemas),
     ("goals", goalsJ (goalDelta old.goals x.goals)),

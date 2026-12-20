@@ -1191,11 +1191,6 @@ def partDelta (c : Change Part) : PartDelta :=
 例: `REQ-12` の以前の版と現在の版を比べ、「条件『返品は売上から除く』が追加（形式命題なし）」という結果。 -/
 def conditionDelta (o n : GeneralItem) : PartDelta := partDelta (change o.parts n.parts)
 
-/-- 意味: 要件の違いが、人に読ませる文だけの違いであるかどうか。挙げている命題が条件ごとに同じで、どの命題の置く前提も同じであり、
-両方の宣言をすべて読み取れたときに真。参照する定義やスキーマの宣言が変わったかどうかは、ここでは述べない。 -/
-def displayOnly (o n : GeneralItem) : Bool :=
-  decide (sameStatements o n ∧ o.missing = [] ∧ n.missing = []) && !premisesDiffer o n
-
 theorem partCounterpart_some (own other : List Part) (p x : Part) (hp : p ∈ own)
     (h : partCounterpart own other p = some x) :
     x ∈ other ∧ x.title = p.title ∧ partCounterpart other own x = some p := by
@@ -1344,6 +1339,158 @@ theorem conditionsRearranged_iff (o n : GeneralItem) :
       · simp [hch] at h1
   · have := (change_empty_iff o.parts n.parts).2 h
     simp [conditionDelta, partDelta, this.1, this.2]
+
+/-! ### What of a change matters for the guarantee
+
+A review asks first what a change does to the guarantee. Two things are told apart: what is written
+for people (titles, purposes, explanations, scenes of use, remarks, the order), and what the
+requirement says formally (its conditions, whether they have a formal proposition, the propositions,
+their assumptions). A condition that was added or removed counts as the second also without a formal
+proposition: what is required is another. Whether a meaning changed is not decided. -/
+
+/-- 意味: 要件の変更のうち、保証に関わるものの種類。題名・目的・説明・利用シーン・注記の書き換えや、並び順の違いは、ここに入らない。 -/
+inductive Substance where
+  /-- 意味: 条件が無くなった。 -/
+  | conditionRemoved
+  /-- 意味: 形式命題のあった条件が、形式命題を持たなくなった。 -/
+  | unformalized
+  /-- 意味: 条件の挙げている形式命題が変わった。 -/
+  | propositions
+  /-- 意味: 命題の置く前提が変わった（`premisesDiffer`）。 -/
+  | premises
+  /-- 意味: 読み取れない文か前提が変わった。 -/
+  | unread
+  /-- 意味: 条件が加わった。 -/
+  | conditionAdded
+  /-- 意味: 形式命題の無かった条件に、形式命題が付いた。 -/
+  | formalized
+  /-- 意味: どの条件にも割り当てられていない、要件を支える文が変わった。 -/
+  | supporting
+  deriving DecidableEq, Repr
+
+/-- 意味: 同じ要件の古い方 `o` と新しい方 `n` の違いのうち、保証に関わるものの種類の一覧。空なら、違いは人向けの文か並び順だけである（`substance_nil`）。失われたものから先に並ぶ。
+
+例: 条件の形式命題が無くなり、ほかの条件に利用シーンが付いた要件なら「形式命題が無くなった」だけ。 -/
+def substance (o n : GeneralItem) : List Substance :=
+  let d := conditionDelta o n
+  let ks := d.changed.flatMap (·.2.2)
+  (if d.removed = [] then [] else [.conditionRemoved]) ++
+  (if .unformalized ∈ ks then [.unformalized] else []) ++
+  (if .statements ∈ ks then [.propositions] else []) ++
+  (if premisesDiffer o n then [.premises] else []) ++
+  (if o.missing = n.missing then [] else [.unread]) ++
+  (if d.added = [] then [] else [.conditionAdded]) ++
+  (if .formalized ∈ ks then [.formalized] else []) ++
+  (if (change o.supporting n.supporting).added = [] ∧
+      (change o.supporting n.supporting).removed = [] then [] else [.supporting])
+
+/-- A kind of change of a condition that concerns only what is written for people.
+
+意味: 条件の違いの種類のうち、人向けの文だけに関わるもの（説明文の違い）か。 -/
+def PartChange.ofText : PartChange → Bool
+  | .about => true
+  | _ => false
+
+/-- A kind of change of a requirement that concerns only what is written for people. A difference of
+the guarantees is told condition by condition.
+
+意味: 要件の違いの種類のうち、人向けの文か書き方だけに関わるものか。 -/
+def ItemChange.ofText : ItemChange → Bool
+  | .statements | .premises | .unread => false
+  | _ => true
+
+theorem partChanges_same (o n : Part) (h1 : PartChange.unformalized ∉ partChanges o n)
+    (h2 : PartChange.statements ∉ partChanges o n) (h3 : PartChange.formalized ∉ partChanges o n) :
+    o.statements = n.statements ∧ o.propositions.map (·.core) = n.propositions.map (·.core) := by
+  by_cases hs : o.statements = n.statements
+  · by_cases hc : o.propositions.map (·.core) = n.propositions.map (·.core)
+    · exact ⟨hs, hc⟩
+    · simp [partChanges, hs, hc] at h2
+  · by_cases h4 : o.statements = []
+    · have h5 : n.statements ≠ [] := fun h5 => hs (h4.trans h5.symm)
+      have h6 : [] ≠ n.statements := fun h => h5 h.symm
+      simp [partChanges, h4, h6] at h3
+    · by_cases h5 : n.statements = []
+      · simp [partChanges, h4, h5] at h1
+      · simp [partChanges, hs, h4, h5] at h2
+
+/-- 題名: 保証に関わる変更が 1 つも挙がらなければ、条件とその形式命題、前提、支える文、読み取れなかったものは、両方で同じである
+
+**違いが人向けの文か並び順だけだとするのは、次のときに限る。** 古い方のどの条件にも、新しい方に同じ題名の
+条件があって、同じ形式命題を持つ。その逆も成り立つ。要件を支える文は同じで、前提の変更は挙がらず、
+読み取れなかったものも同じである。
+
+変数:
+* `o` — 古い方の要件。例: `REQ-12` の以前の版
+* `n` — 新しい方の要件。例: 利用シーンだけを書き足した `REQ-12`
+* `q` — 古い方の条件。例: 条件「合計は負にならない」（形式命題 1 件）
+* `p` — 新しい方の条件。例: 条件「合計は負にならない」（形式命題 1 件、利用シーンあり）
+* `d` — 要件を支える文の内容識別子。例: 補題 `sum_nonneg` の内容識別子 -/
+theorem substance_nil (o n : GeneralItem) (h : substance o n = []) :
+    (∀ q ∈ o.parts, ∃ p ∈ n.parts, p.title = q.title ∧ p.statements = q.statements ∧
+      p.propositions.map (·.core) = q.propositions.map (·.core)) ∧
+    (∀ p ∈ n.parts, ∃ q ∈ o.parts, q.title = p.title ∧ q.statements = p.statements ∧
+      q.propositions.map (·.core) = p.propositions.map (·.core)) ∧
+    (∀ d, d ∈ o.supporting ↔ d ∈ n.supporting) ∧
+    ItemChange.premises ∉ itemChanges o n ∧ o.missing = n.missing := by
+  simp only [substance, List.append_eq_nil_iff, ite_eq_left_iff, ite_eq_right_iff, reduceCtorEq,
+    imp_false, Decidable.not_not] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨hr, hu⟩, hs⟩, hp⟩, hm⟩, ha⟩, hf⟩, ht⟩ := h
+  have same : ∀ q p, (q, p, partChanges q p) ∈ (conditionDelta o n).changed →
+      q.statements = p.statements ∧ q.propositions.map (·.core) = p.propositions.map (·.core) :=
+    fun q p hc =>
+      have no : ∀ k, k ∉ (conditionDelta o n).changed.flatMap (·.2.2) → k ∉ partChanges q p :=
+        fun k hk hm => hk (List.mem_flatMap.2 ⟨_, hc, hm⟩)
+      partChanges_same q p (no _ hu) (no _ hs) (no _ hf)
+  refine ⟨fun q hq => ?_, fun p hp' => ?_, fun d => ?_, ?_, hm⟩
+  · rcases (conditionDelta_covers o n).2 q hq with h | h | ⟨p, hpn, htl, hc⟩
+    · exact ⟨q, h, rfl, rfl, rfl⟩
+    · rw [hr] at h; cases h
+    · exact ⟨p, hpn, htl.symm, (same q p hc).1.symm, (same q p hc).2.symm⟩
+  · rcases (conditionDelta_covers o n).1 p hp' with h | h | ⟨q, hqo, htl, hc⟩
+    · exact ⟨p, h, rfl, rfl, rfl⟩
+    · rw [ha] at h; cases h
+    · exact ⟨q, hqo, htl, (same q p hc).1, (same q p hc).2⟩
+  · constructor
+    · intro hd
+      exact Decidable.byContradiction fun hn => by
+        have := (mem_change_removed _ _ d).2 ⟨hd, hn⟩
+        rw [ht.2] at this; cases this
+    · intro hd
+      exact Decidable.byContradiction fun hn => by
+        have := (mem_change_added _ _ d).2 ⟨hd, hn⟩
+        rw [ht.1] at this; cases this
+  · intro hin
+    simp only [itemChanges, hp] at hin
+    simp at hin
+
+/-- 題名: 形式命題のあった条件が、条件ごと、または形式命題だけ無くなれば、そのことが保証に関わる変更として名指される
+
+**形式化されていた条件は、黙って失われない。** 古い方で形式命題を持っていた条件は、新しい方に同じ題名で
+形式命題を持つ条件があるか、「形式命題が無くなった」または「条件が無くなった」が挙がるかのいずれかである。
+
+変数:
+* `o` — 古い方の要件。例: `REQ-12` の以前の版
+* `n` — 新しい方の要件。例: `REQ-12` の現在の版
+* `q` — 古い方の、形式命題を持つ条件。例: 条件「合計は負にならない」（形式命題 1 件）
+* `p` — 新しい方の、同じ題名の条件。例: 条件「合計は負にならない」（別の形式命題 1 件） -/
+theorem formalization_loss_named (o n : GeneralItem) (q : Part) (hq : q ∈ o.parts)
+    (hs : q.statements ≠ []) :
+    (∃ p ∈ n.parts, p.title = q.title ∧ p.statements ≠ []) ∨
+      Substance.unformalized ∈ substance o n ∨ Substance.conditionRemoved ∈ substance o n := by
+  rcases (conditionDelta_covers o n).2 q hq with h | h | ⟨p, hpn, ht, hc⟩
+  · exact Or.inl ⟨q, h, rfl, hs⟩
+  · refine Or.inr (Or.inr ?_)
+    have : (conditionDelta o n).removed ≠ [] := fun he => by rw [he] at h; cases h
+    simp [substance, this]
+  · by_cases hp : p.statements = []
+    · refine Or.inr (Or.inl ?_)
+      have hk : PartChange.unformalized ∈ partChanges q p := by
+        simp [partChanges, hs, hp]
+      have : PartChange.unformalized ∈ (conditionDelta o n).changed.flatMap (·.2.2) :=
+        List.mem_flatMap.2 ⟨_, hc, hk⟩
+      simp only [substance, this, ite_true, List.mem_append, List.mem_singleton, true_or, or_true]
+    · exact Or.inl ⟨p, hpn, ht.symm, hp⟩
 
 /-! ### What changed of the outline of purposes
 
@@ -1693,6 +1840,143 @@ theorem common_compared (limit : Nat) (old new : Project) (g : GeneralItem)
             List.contains_eq_mem, decide_eq_true_eq, or_assoc] at hw
           exact ⟨x, y, reach_covers _ _ _ _ hx, reach_covers _ _ _ _ hy, hw.1, hw.2⟩
         · cases hw
+
+/-! ### One list of what to review
+
+Every requirement of both sets with a difference stands in one list, once, with the one group a
+reader looks at it for: first what matters for the guarantee, then what may be affected from below,
+last what only concerns the text. The added and the removed requirements are told before it
+(`requirementDelta`). -/
+
+/-- 意味: 両方の集合にある要件の違いを、何のために見るかで分けたまとまり。 -/
+inductive ReviewGroup where
+  /-- 意味: 保証に関わる変更がある（`substance`）。 -/
+  | guarantee
+  /-- 意味: 影響を確認できない。 -/
+  | unconfirmed
+  /-- 意味: 要件の書かれ方は保証に関わる所では同じだが、参照する宣言に違いがある。 -/
+  | affected
+  /-- 意味: 違うのは、人向けの文か並び順だけである。 -/
+  | text
+  deriving DecidableEq, Repr
+
+/-- 意味: 同じ要件の古い方 `o` と新しい方 `n` を入れるまとまり。`i` は参照する宣言についての判定で、何も挙がっていなければ「なし」。違いが無ければ、どのまとまりにも入れない。 -/
+def reviewGroup (o n : GeneralItem) (i : Option Impact) : Option ReviewGroup :=
+  if substance o n ≠ [] then some .guarantee
+  else if i = some .unconfirmed then some .unconfirmed
+  else if i.isSome then some .affected
+  else if o = n then none else some .text
+
+/-- 意味: 比較の一覧の 1 行。要件の古い方と新しい方、入れるまとまり。 -/
+structure ReviewEntry where
+  old : GeneralItem
+  new : GeneralItem
+  group : ReviewGroup
+  deriving DecidableEq, Repr
+
+/-- 意味: 比較 `d` で、要件の古い方 `o` と新しい方 `n` の組について挙がった、参照する宣言についての判定。挙がっていなければ「なし」。 -/
+def Diff.impactOf (d : Diff) (o n : GeneralItem) : Option Impact :=
+  (d.impacts.find? fun i => i.old == o && i.new == n).map (·.impact)
+
+/-- 意味: 両方の集合にある要件のうち、違いのあるものの一覧。比較 `d` の、参照する宣言についての判定を合わせて、要件ごとにまとまりを 1 つ決める。 -/
+def reviewList (old new : List GeneralItem) (d : Diff) : List ReviewEntry :=
+  (commonItems old new).filterMap fun p =>
+    (reviewGroup p.1 p.2 (d.impactOf p.1 p.2)).map fun g => ⟨p.1, p.2, g⟩
+
+theorem Diff.impactOf_none (d : Diff) (o n : GeneralItem) (h : d.impactOf o n = none) (i : Impact) :
+    ⟨o, n, i⟩ ∉ d.impacts := by
+  intro hm
+  simp only [Diff.impactOf, Option.map_eq_none_iff, List.find?_eq_none] at h
+  simpa using h _ hm
+
+/-- 題名: 両方にある要件の違いは、比較の一覧に漏れなく挙がり、同じ組が 2 つのまとまりに入ることは無い
+
+**一覧に挙がらない要件は、書かれた内容が同じで、参照する宣言についても何も挙がっていない。** 新しい方の要件は、
+「追加」に挙がらなければ、古い方のどの要件と比べたかが決まり、その組が一覧に挙がるか、2 つが同じ内容かの
+いずれかである。一覧の中で、同じ組に 2 つのまとまりが付くことは無い。
+
+変数:
+* `old` — 古い方の要件の一覧。例: 以前の時点の要件一式
+* `new` — 新しい方の要件の一覧。例: 現在の要件一式
+* `d` — 参照する宣言についての判定を持つ比較の結果。例: 同じ 2 つの集合の比較
+* `g` — 新しい方の要件。例: 利用シーンを書き足した `REQ-12`
+* `o` — 比べた、古い方の要件。例: `REQ-12` の以前の版
+* `e` — 一覧の 1 行。例: `REQ-12` の行（保証に関わる変更）
+* `i` — 参照する宣言についての判定。例: 「影響の可能性」
+* `x` — 一覧の 1 行。例: `REQ-12` の行
+* `y` — 一覧の 1 行。例: `REQ-13` の行 -/
+theorem reviewList_covers (old new : List GeneralItem) (d : Diff) :
+    (∀ g ∈ new, g ∉ (requirementDelta old new).added →
+      ∃ o ∈ old, o.key = g.key ∧
+        ((∃ e ∈ reviewList old new d, e.old = o ∧ e.new = g) ∨
+          (o = g ∧ ∀ i, ⟨o, g, i⟩ ∉ d.impacts))) ∧
+    ∀ x ∈ reviewList old new d, ∀ y ∈ reviewList old new d,
+      x.old = y.old → x.new = y.new → x.group = y.group := by
+  refine ⟨fun g hg hadd => ?_, fun x hx y hy ho hn => ?_⟩
+  · have pair : ∃ o ∈ old, o.key = g.key ∧ (o, g) ∈ commonItems old new := by
+      rcases (requirementDelta_covers old new).1 g hg with h | h | ⟨o, ho, hk, h⟩
+      · exact ⟨g, h, rfl, List.mem_append_left _
+          (List.mem_map.2 ⟨g, List.mem_filter.2 ⟨hg, by simpa using h⟩, rfl⟩)⟩
+      · exact absurd h hadd
+      · exact ⟨o, ho, hk, List.mem_append_right _ (List.mem_map.2 ⟨_, h, rfl⟩)⟩
+    obtain ⟨o, ho, hk, hp⟩ := pair
+    refine ⟨o, ho, hk, ?_⟩
+    cases hr : reviewGroup o g (d.impactOf o g) with
+    | some r => exact Or.inl ⟨⟨o, g, r⟩, List.mem_filterMap.2 ⟨_, hp, by simp [hr]⟩, rfl, rfl⟩
+    | none =>
+      refine Or.inr ?_
+      unfold reviewGroup at hr
+      split at hr
+      · cases hr
+      · split at hr
+        · cases hr
+        · split at hr
+          · cases hr
+          · rename_i hi
+            split at hr
+            · rename_i he
+              exact ⟨he, d.impactOf_none o g (by simpa using hi)⟩
+            · cases hr
+  · simp only [reviewList, List.mem_filterMap, Option.map_eq_some_iff] at hx hy
+    obtain ⟨p, _, r, hr, rfl⟩ := hx
+    obtain ⟨q, _, t, ht, rfl⟩ := hy
+    simp only at ho hn
+    rw [ho, hn] at hr
+    exact Option.some.inj (hr.symm.trans ht)
+
+/-- 題名: 「表示の文だけの変更」に入る要件には、保証に関わる変更も、参照する宣言について挙がったものも無い。保証に関わる変更のある要件は、必ず「保証に関わる変更」に入る
+
+変数:
+* `old` — 古い方の要件の一覧。例: 以前の時点の要件一式
+* `new` — 新しい方の要件の一覧。例: 現在の要件一式
+* `d` — 参照する宣言についての判定を持つ比較の結果。例: 同じ 2 つの集合の比較
+* `e` — 一覧の 1 行。例: 利用シーンだけを書き足した `REQ-12` の行
+* `i` — 参照する宣言についての判定。例: 「影響の可能性」 -/
+theorem reviewList_groups (old new : List GeneralItem) (d : Diff) (e : ReviewEntry)
+    (h : e ∈ reviewList old new d) :
+    (e.group = .text → substance e.old e.new = [] ∧ (∀ i, ⟨e.old, e.new, i⟩ ∉ d.impacts) ∧
+      e.old ≠ e.new) ∧
+    (e.group = .guarantee ↔ substance e.old e.new ≠ []) := by
+  simp only [reviewList, List.mem_filterMap, Option.map_eq_some_iff] at h
+  obtain ⟨p, _, r, hr, rfl⟩ := h
+  simp only
+  unfold reviewGroup at hr
+  split at hr
+  · rename_i hs
+    cases hr
+    exact ⟨fun h => (by cases h), by simpa using hs⟩
+  · rename_i hs
+    have hs' : substance p.1 p.2 = [] := Decidable.not_not.1 hs
+    split at hr
+    · cases hr; exact ⟨fun h => (by cases h), by simp [hs']⟩
+    · split at hr
+      · cases hr; exact ⟨fun h => (by cases h), by simp [hs']⟩
+      · rename_i hi
+        split at hr
+        · cases hr
+        · rename_i hne
+          cases hr
+          exact ⟨fun _ => ⟨hs', d.impactOf_none _ _ (by simpa using hi), hne⟩, by simp [hs']⟩
 
 /-! ## The catalog -/
 
