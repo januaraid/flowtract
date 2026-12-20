@@ -3400,6 +3400,10 @@ def requirements : List Entry := [
       { title := "形式命題の無い条件は、報告で、形式化されていない条件の一覧にだけ現れる",
         description := {
           summary := "条件の成否、命題ごとの行、終了の大分類のどれも変わらず、形式化されていない条件について何かを主張する行は無い。"
+          scene := some {
+            who := "検証の報告を、業務の担当者に説明するデータ開発者"
+            situation := "報告には、証明済みの命題と、まだ形式化していない条件の両方が載っている"
+            wants := "形式化していない条件を、証明されたものや、反例の出たものと取り違えさせない" }
           technical := "製品の報告に並ぶのは、要件体系の条件のうち、命題が 1 つも無いものであり、そのすべてである（mem_unformalizedConditions）。文の報告と JSON の報告は、この同じ一覧を書く。" },
         statements := [``Flowtract.report_ignores_unformalized, ``Flowtract.Verify.mem_unformalizedConditions] },
       { title := "形式命題の無い条件は、カタログの表示モデルから落ちない", description := { summary := "要件のページは、その条件を、命題を挙げていないものも含めて、題名と説明を書かれたとおりに持つ。検証に使う要件体系から作るページも同じである。", implementation := "それを「形式化されていない」として画面に示すことは描画の動作で、これらの命題の文には現れない（REQ-45）。", scene := some { who := "要件のレビュー担当者", situation := "条件の一部は、まだ形式命題に書かれていない", wants := "形式化されていない条件も含めた全部を読み、何が保証の対象外かを知る" } },
