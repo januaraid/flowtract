@@ -257,7 +257,7 @@ end
 
 意味: 保存した文書に現れる文字列のうち、訳のあるものと、その訳の組（同じ文字列は 1 回）。 -/
 def pairs (content : Json) : List (String × String) :=
-  (strings content).eraseDups.filterMap fun s => (ja s).map (s, ·)
+  ((strings content).filterMap fun s => (ja s).map (s, ·)).eraseDups
 
 /-- 題名: 文書に付ける訳の組は、どれも、その英語の文の訳そのものである
 
@@ -272,7 +272,7 @@ no Japanese is attached to a text it does not belong to.
 * `j` — 日本語の文 -/
 theorem pairs_ja (c : Json) (e j : String) (h : (e, j) ∈ pairs c) : ja e = some j := by
   unfold pairs at h
-  obtain ⟨s, -, hs⟩ := List.mem_filterMap.1 h
+  obtain ⟨s, -, hs⟩ := List.mem_filterMap.1 (List.mem_eraseDups.1 h)
   cases hj : ja s with
   | none => simp [hj] at hs
   | some j' => simp [hj] at hs; obtain ⟨rfl, rfl⟩ := hs; exact hj
