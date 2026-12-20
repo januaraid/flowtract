@@ -3161,11 +3161,19 @@ def requirements : List Entry := [
           scene := some { who := "要件のレビュー担当者", situation := "同じ識別子の要件が、誤って 2 つ書かれている", wants := "違う要件どうしが 1 つの変更として並べられて、誤解することがないようにする" }
           technical := "索引（要件の一覧の名前）も同じでなければ対応づけない。どちらの集合にも 1 件だけで内容が違えば、必ず変更として組になる。" },
         statements := [``Flowtract.Catalog.requirementDelta_sound, ``Flowtract.Catalog.requirementDelta_paired] },
-      { title := "要件の題名・分類・目的と対象の文・条件の文・注記・命題の割り当て・前提の違いは、変更の種類として名指される", description := { summary := "同じ識別子の 2 つの要件について、変更の種類が 1 つも挙がらなければ、2 つは同じである。" },
+      { title := "要件の題名・分類・目的と対象の文・条件の文・注記・命題の割り当て・前提の違いは、変更の種類として名指される", description := { summary := "同じ識別子の 2 つの要件について、変更の種類が 1 つも挙がらなければ、2 つは同じである。"
+                                                                                           scene := some {
+                                                                                             who := "要件の変更をレビューする人"
+                                                                                             situation := "命題は前と同じだが、題名や条件の文が書き換えられている"
+                                                                                             wants := "何が書き換わったのかを種類で知り、意味が変わっていないかを読み直す" } },
         statements := [``Flowtract.Catalog.itemChanges_nil] },
       { title := "変更された要件の条件は、形式命題の有無にかかわらず、追加・削除・変更が条件ごとに漏れなく示される", description := { scene := some { who := "要件のレビュー担当者", situation := "外部の AI が、既存の要件の条件を書き換えた", wants := "どの条件が追加・削除・変更されたかを、見落とさずに確認する" }, summary := [.paragraph "条件は題名だけで対応づける。両方に同じ内容である条件は挙げない。題名が同じで違いのある条件がそれぞれちょうど 1 件なら変更として、説明文の違い、挙げている形式命題の違い、命題だけに置く前提の違い、形式命題が付いたこと、形式命題が無くなったことを種類として名指す。", .paragraph "題名が書き換えられた条件は、削除と追加として挙がる（どれがどれを引き継いだかを推測しない）。挙がるのは実際に違う条件だけで、変更として挙がる組には違いの種類が必ず挙がる。条件の並び順と、同じ内容の条件の数の違いは、条件ごとの違いには挙げない。条件の一覧が違うのに条件ごとの違いが 1 つも挙がらないのは、両方が同じ条件を持ち、並び順か数だけが違うときに限る。"], technical := "変更として対にすることのうち、命題（conditionDelta_paired）が述べるのは、どちらの要件でもその題名の条件が 1 件だけで、内容が違う場合である。同じ題名の条件がほかにもあり、違いのあるものだけを数えると 1 件ずつになる場合に対にすることは、定義の形による。" },
         statements := [``Flowtract.Catalog.conditionDelta_covers, ``Flowtract.Catalog.conditionDelta_sound, ``Flowtract.Catalog.conditionDelta_paired, ``Flowtract.Catalog.partChanges_nil, ``Flowtract.Catalog.conditionsRearranged_iff] },
-      { title := "目的・目標・手段とのつながりの変更も、比較に示される", description := { summary := [.paragraph "目的のツリーの項目（目的・目標・手段）は、識別子だけで対応づける。両方に同じ内容である項目は挙げない。識別子が同じで違いのある項目がそれぞれちょうど 1 件なら変更として、種別、題名、説明文、親の項目、挙げている要件、関わる検証対象の違いを種類として名指す（同じ識別子の項目が複数あるときの扱いは、定義による）。", .paragraph "項目が挙げている要件の一覧は項目の内容の一部なので、要件とのつながりの変更は、項目の追加・削除・変更のいずれかとして漏れなく挙がる。挙がるのは実際に違う項目だけで、変更として挙がる組には違いの種類が必ず挙がる。"], technical := "変更として対にすることのうち、命題（goalDelta_paired）が述べるのは、どちらの構成でもその識別子の項目が 1 件だけで、内容が違う場合である。同じ識別子の項目がほかにもある場合の扱いは、定義の形による。" },
+      { title := "目的・目標・手段とのつながりの変更も、比較に示される", description := { summary := [.paragraph "目的のツリーの項目（目的・目標・手段）は、識別子だけで対応づける。両方に同じ内容である項目は挙げない。識別子が同じで違いのある項目がそれぞれちょうど 1 件なら変更として、種別、題名、説明文、親の項目、挙げている要件、関わる検証対象の違いを種類として名指す（同じ識別子の項目が複数あるときの扱いは、定義による）。", .paragraph "項目が挙げている要件の一覧は項目の内容の一部なので、要件とのつながりの変更は、項目の追加・削除・変更のいずれかとして漏れなく挙がる。挙がるのは実際に違う項目だけで、変更として挙がる組には違いの種類が必ず挙がる。"],
+                                                                scene := some {
+                                                                  who := "事業の目的と要件の対応を管理する責任者"
+                                                                  situation := "要件の内容は変わらず、どの手段の下に置くかだけが変わった"
+                                                                  wants := "つながりの変更を見落とさず、目的に必要な要件が外れていないかを確かめる" }, technical := "変更として対にすることのうち、命題（goalDelta_paired）が述べるのは、どちらの構成でもその識別子の項目が 1 件だけで、内容が違う場合である。同じ識別子の項目がほかにもある場合の扱いは、定義の形による。" },
         statements := [``Flowtract.Catalog.goalDelta_covers, ``Flowtract.Catalog.goalDelta_sound, ``Flowtract.Catalog.goalDelta_paired, ``Flowtract.Catalog.purposeChanges_nil] }],
     theorems := [``Flowtract.Catalog.change_empty_iff, ``Flowtract.Catalog.declChanges_complete, ``Flowtract.Catalog.textChanges_same_content, ``Flowtract.Catalog.depsOf_none, ``Flowtract.Examples.ReviewExample.removed_shown] },
   { id := "REQ-45",
