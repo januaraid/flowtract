@@ -1191,6 +1191,7 @@
       if (desc.length) desc.filter(function (s) { return s.role === 'summary'; }).forEach(function (s) { add(sec, h('div', { class: 'summary' }, blocks(s.blocks))); });
       else if (c.about) sec.appendChild(h('p', { class: 'summary pre' }, c.about));
       roles(function (s) { return s.role === 'scene'; });
+      if (c.missing) sec.appendChild(h('p', { class: 'warn' }, '挙げられた形式命題の宣言が見つかりません: ', c.missing.map(function (n, j) { return [j ? '、' : null, h('code', null, n)]; }), '。名前を確かめてください。'));
       if (!formal) {
         if (it.target) sec.appendChild(h('p', null, '形式命題がないため、この条件は検証では保証されません。'));
         roles(function (s) { return s.role === 'notFormal'; });
