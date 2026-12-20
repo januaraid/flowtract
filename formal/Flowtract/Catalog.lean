@@ -65,7 +65,7 @@ where the older one comes from (a Git checkout, a copy) is not Flowtract's conce
 * the purposes, goals and means (`goalDelta`);
 * the unchanged requirements below which something differs — **transitively**: `reach`
   follows the dependencies of the statements and of the assumptions (`GeneralItem.roots`) to
-  the end (`general_unlisted_unaffected`).
+  the end (`common_compared`).
 
 Three rules keep the comparison from saying more than it knows:
 
