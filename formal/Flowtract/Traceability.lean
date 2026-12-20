@@ -1410,7 +1410,7 @@ def requirements : List Entry := [
             "命題が 1 つも無い要件体系には加えない（検証するものが無い、のままである。System.allPropositions_nil）。",
             "前提は verified_run と同じ 2 つ。結論は、宣言されたスキーマに合い（列と型、値のモデルに残る REQUIRED の列に NULL が無いこと）、宣言された入力のテーブルがすべて存在し、要件体系に明示された前提をすべて満たす、どのデータベースと実行文脈についても成り立つ: 成功する実行があり、どの実行も成功であり、事後条件のどの命題についても、成功した実行の対象はその文を満たす（verified_normal_run）。対象の出力の列が仕様の述べる列と一致することも、結論に入っている。",
             "正常実行の目標は、成功の保証の目標と同じ内容で、文を読まない（successGoal_iff_runGoal）。"]
-          outOfScope := "verified_run と同じもの。加えて、モデルが許す実行の結果が BigQuery の実行を含むこと（意味論の忠実性）。" }, statements := [``Flowtract.Verify.verified_normal_run, ``Flowtract.Verify.successGoal_iff_runGoal, ``Flowtract.Spec.System.mem_runAssumptions, ``Flowtract.Spec.System.allPropositions_nil] },
+          outOfScope := "要件の文が、業務上の意図を正しく表していること。モデルが許す実行の結果が BigQuery の実行を含むこと（意味論の忠実性）。" }, statements := [``Flowtract.Verify.verified_normal_run, ``Flowtract.Verify.successGoal_iff_runGoal, ``Flowtract.Spec.System.mem_runAssumptions, ``Flowtract.Spec.System.allPropositions_nil] },
       { title := "正常実行は、Flowtract がどの要件体系にも自分で加える要件であり、作成者は外すことも置き換えることもできず、それだけでは検証は成立しない",
         description := {
           summary := "正常実行は、識別子・条件・形式命題を持つ要件として、作成者の要件に加わる。作成者が書く必要は無く、目的のツリーにも入らない。作成者の命題が 1 つも無ければ、正常実行の要件があっても検証は成立しない。"
@@ -3262,6 +3262,13 @@ def requirements : List Entry := [
         statements := [``Flowtract.Catalog.itemChanges_nil] },
       { title := "変更された要件の条件は、形式命題の有無にかかわらず、追加・削除・変更が条件ごとに漏れなく示される", description := { scene := some { who := "要件のレビュー担当者", situation := "外部の AI が、既存の要件の条件を書き換えた", wants := "どの条件が追加・削除・変更されたかを、見落とさずに確認する" }, summary := [.paragraph "条件は題名だけで対応づける。両方に同じ内容である条件は挙げない。題名が同じで違いのある条件がそれぞれちょうど 1 件なら変更として、説明文の違い、挙げている形式命題の違い、命題だけに置く前提の違い、形式命題が付いたこと、形式命題が無くなったことを種類として名指す。命題だけに置く前提の違いは、画面では、条件ごとではなく命題ごとにまとめて示す。", .paragraph "題名が書き換えられた条件は、削除と追加として挙がる（どれがどれを引き継いだかを推測しない）。挙がるのは実際に違う条件だけで、変更として挙がる組には違いの種類が必ず挙がる。条件の並び順と、同じ内容の条件の数の違いは、条件ごとの違いには挙げない。条件の一覧が違うのに条件ごとの違いが 1 つも挙がらないのは、両方が同じ条件を持ち、並び順か数だけが違うときに限る。"], technical := "変更として対にすることのうち、命題（conditionDelta_paired）が述べるのは、どちらの要件でもその題名の条件が 1 件だけで、内容が違う場合である。同じ題名の条件がほかにもあり、違いのあるものだけを数えると 1 件ずつになる場合に対にすることは、定義の形による。" },
         statements := [``Flowtract.Catalog.conditionDelta_covers, ``Flowtract.Catalog.conditionDelta_sound, ``Flowtract.Catalog.conditionDelta_paired, ``Flowtract.Describe.roleChanges_iff, ``Flowtract.Catalog.partChanges_nil, ``Flowtract.Catalog.conditionsRearranged_iff] },
+      { title := "保証に関わる変更は、人向けの文だけの変更と分け、失われた条件や形式命題を名指して、要件ごとに 1 度だけ示す",
+        description := {
+          summary := "両方の集合にある要件の違いは、要件ごとに 1 つのまとまりに入る。条件の追加と削除、形式命題が付いたことと無くなったこと、挙げている命題・前提・補助的な定理の変更、読み取れないものの違いがあれば「保証に関わる変更」である。無ければ、参照する宣言の違いにより「影響未確認」か「影響の可能性」に入る。題名・目的・説明・利用シーンの書き換えや並び順だけの違いは「表示の文だけの変更」に入る。"
+          scene := some { who := "要件のレビュー担当者", situation := "利用シーンを全部の要件に書き足した変更の中に、形式命題を失った条件が 1 つある", wants := "多数の文の変更に埋もれさせず、保証されなくなった条件に最初に気付く" }
+          limits := "条件は題名で対応づけるので、題名だけを書き換えた条件は、条件の削除と追加として「保証に関わる変更」に入る。入力スキーマの宣言と出力の列の違いは、要件ごとではなく、別に示す。まとまりの並べ方や見出しは画面の動作で、命題では述べない。"
+        },
+        statements := [``Flowtract.Catalog.reviewList_covers, ``Flowtract.Catalog.reviewList_groups, ``Flowtract.Catalog.substance_nil, ``Flowtract.Catalog.formalization_loss_named] },
       { title := "目的・目標・手段とのつながりの変更も、比較に示される", description := { summary := [.paragraph "目的のツリーの項目（目的・目標・手段）は、識別子だけで対応づける。両方に同じ内容である項目は挙げない。識別子が同じで違いのある項目がそれぞれちょうど 1 件なら変更として、種別、題名、説明文、親の項目、挙げている要件、関わる検証対象の違いを種類として名指す（同じ識別子の項目が複数あるときの扱いは、定義による）。", .paragraph "項目が挙げている要件の一覧は項目の内容の一部なので、要件とのつながりの変更は、項目の追加・削除・変更のいずれかとして漏れなく挙がる。挙がるのは実際に違う項目だけで、変更として挙がる組には違いの種類が必ず挙がる。"],
                                                                 scene := some {
                                                                   who := "事業の目的と要件の対応を管理する責任者"
@@ -3664,13 +3671,13 @@ def requirements : List Entry := [
           trust := "行がどのテーブルのものかを、組み立て直した命題から決めること（formal/Generator/Reading/Columns.lean）。"
           limits := "最終テーブルの列の名前は、要件の文が明示したものである。コンパイルした SQL の列の名前と一致するかは、検証が確かめる。" },
         statements := [``Flowtract.Reading.posOf_nameAt, ``Flowtract.Reading.nameAt_inj, ``Flowtract.Reading.nameAt_declared, ``Flowtract.Reading.columnsFor_agree] },
-      { title := "命題の守るべきことと分けて示すのは、要件の文の対象テーブル名と出力の列の一覧だけで、どちらも証明目標の内容を変えない", description := {
+      { title := "命題の守るべきことと分けて示すのは、要件の文の対象テーブル名と出力の列の一覧、前提が読むテーブルの一覧、空である「無いと述べるテーブル」の一覧だけで、どれにも制約は隠れない", description := {
           scene := some {
             who := "業務の要件を確かめる担当者"
             situation := "要件の読み下しに、値について守るべきことと、対象テーブルと列の一覧が並んでいる"
             wants := "守るべきことだけを先に読み、たたまれた部分に制約が隠れていないと信頼する" }
-          summary := "区別の根拠は構造体の項目だけである。挙げていない項目は、すべて守るべきこととして扱う。出力の列も守るべき約束であり、証明ではなく、SQL の出力の列との照合が確かめる（REQ-50）。画面は、列の名前を、たたんだ見出しにも示す。" },
-        statements := [``Flowtract.Reading.technical_fields, ``Flowtract.Reading.goal_without_identification] },
+          summary := "区別の根拠は構造体の項目と、一覧の値だけである。挙げていない項目は、すべて守るべきこととして扱う。対象テーブル名と出力の列は、証明目標の内容を変えない。前提が読むテーブルは、その名前を見出しに示すときだけたたむ。「無いと述べるテーブル」の一覧は、空なら何も求めず、空でなければたたまない。出力の列も守るべき約束であり、証明ではなく、SQL の出力の列との照合が確かめる（REQ-50）。画面は、列の名前を、たたんだ見出しにも示す。" },
+        statements := [``Flowtract.Reading.technical_fields, ``Flowtract.Reading.goal_without_identification, ``Flowtract.Reading.folded_fields, ``Flowtract.Reading.holds_without_absence] },
       { title := "利用シーンの書かれていない条件は、品質検査が、その場所とともに必ず挙げる", description := {
           scene := some {
             who := "仕様を書く人（外部の AI を含む）"
