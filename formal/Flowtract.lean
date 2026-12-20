@@ -79,6 +79,7 @@ import Flowtract.Translate.Model
 import Flowtract.Translate
 import Flowtract.Translate.Sound
 import Flowtract.Translate.Artifact
+import Flowtract.Translate.Refusal
 import Flowtract.Reach
 import Flowtract.Assist
 import Flowtract.Term

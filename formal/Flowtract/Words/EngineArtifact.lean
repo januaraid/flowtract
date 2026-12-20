@@ -92,8 +92,8 @@ reading_phrase runClosureOf (sem : Query → Semantics Database Table) (reads : 
     "閉包{nodes}を入力{db}で実行した結果として{o}が許される（クエリの解釈は{sem}、読むテーブルは{reads}、絞り込みの除去は{unf}、それまでのビューは{views}）"
   := RunClosure sem reads unf views nodes db o
 reading_phrase requiredNamesOf (t : Schema.Table) : "{t}の、値のモデルに残る REQUIRED の列の名前の一覧" := t.requiredNames
-reading_phrase outsidePremisesJsonOf (i : Verify.Input) (r : Report) : "{i}の検証の報告{r}が挙げる、外部で確認する前提"
-  := Verify.outsidePremisesJson i r
+reading_phrase itemsJsonOf (i : Verify.Input) (r : Report) (k : Verify.ItemKind) : "{i}の検証の報告{r}に{k}として並ぶ項目（JSON の値）"
+  := Verify.itemsJson i r k
 reading_phrase inputSchemaPremise (t : Schema.Table) : "実際のテーブルが宣言{t}のとおりであるという前提" := OutsidePremise.inputSchema t
 reading_phrase premiseJsonOf (p : OutsidePremise) : "報告に書いた前提{p}" := Verify.premiseJson p
 

@@ -1,5 +1,6 @@
 import Flowtract.Words.EngineMore
 import Flowtract.Traceability.Open
+import Flowtract.Translate.Refusal
 
 /-! # Flowtract.Words.Run — words for the runs of `verify` and `check`, and for the lists of the printed report -/
 
@@ -90,6 +91,67 @@ reading_phrase vrReportJson (i : Verify.Input) (g : Verify.Origin) (o : Cli.Outc
 reading_phrase vrReasonJson (o : Cli.Outcome) : "結果{o}の機械可読の理由" := Verify.reasonJson o
 reading_phrase vrHeadline (t : String) (o : Cli.Outcome) : "対象{t}の検証が結果{o}で終わったときの見出し" := Verify.headline t o
 reading_noun vrOrigin : "出どころの記録" := Verify.Origin
+
+/-! ## The items both reports print -/
+
+reading_noun vrItemKind : "報告項目の種別" := Verify.ItemKind
+reading_noun vrReportItem : "報告の項目" := Verify.ReportItem
+reading_phrase vrReportItems (i : Verify.Input) (r : Report) (k : Verify.ItemKind) : "{i}の検証の報告{r}に並べる、種別{k}の項目の一覧" := Verify.reportItems i r k
+reading_phrase vrItemJson (i : Verify.Input) (x : Verify.ReportItem) : "{i}の報告の項目{x}を JSON の値にしたもの" := Verify.itemJson i x
+reading_phrase vrItemLines (i : Verify.Input) (x : Verify.ReportItem) : "{i}の報告の項目{x}を文の行にしたもの" := Verify.itemLines i x
+reading_phrase vrJsonItems (d : Adapter.Json) (k : Verify.ItemKind) : "JSON の報告{d}に書かれた、種別{k}の項目の並び"
+  note "その項目を書く場所が見つかったときの値。" := Verify.jsonItems d k
+reading_phrase vrReportLines (i : Verify.Input) (g : Verify.Origin) (o : Cli.Outcome) : "{i}の検証が結果{o}で終わったときの文の報告の行の並び（出どころ{g}）" := Verify.reportLines i g o
+reading_phrase vrTextSections (i : Verify.Input) (r : Report) : "{i}の検証の報告{r}を書く、文の報告の節の並び" := Verify.textSections i r
+reading_noun vrTextSection : "文の報告の節" := Verify.TextSection
+reading_phrase vrSectionKinds (s : Verify.TextSection) : "{s}に書く種別の並び" := s.kinds
+reading_phrase vrOneLine (s : String) : "{s}の改行を、見える文字に直した 1 行" := Verify.oneLine s
+reading_phrase vrResultWord (r : Result) : "文の報告で結果{r}を表す語" := Verify.resultWord r
+reading_phrase vrResultName (r : Result) : "JSON の報告で結果{r}を表す名前" := Verify.resultName r
+reading_phrase vrItemProposition (row : ObligationRow) : "作成者の命題の行{row}からなる項目" := Verify.ReportItem.proposition row
+reading_phrase vrItemRun (row : ObligationRow) : "正常実行の行{row}からなる項目" := Verify.ReportItem.run row
+reading_noun vrKindPremises : "外部で確認する前提という種別" := Verify.ItemKind.outsidePremises
+
+/-! ## Drafts of several requirement systems -/
+
+reading_phrase vrDraftSet (t : Option String) (ds : List (Spec.System × List Spec.ConstInfo × Digest)) :
+    "製品の下書き検査が、要件体系と読み取った事実の組の一覧{ds}の全体について挙げる問題（指定した対象{t}）" := Verify.draftSetProblems t ds
+
+/-! ## The order in which `translate` refuses -/
+
+reading_phrase vrEndsWith (o : Translate.StepOutput) (n : Nat) : "{o}は、理由を示して終了コード{n}で断る答えである" := o.EndsWith n
+reading_phrase vrStepStopped (c : Cli.Outcome) (m : String) : "理由の文{m}を示して、結果{c}で断る答え" := Translate.StepOutput.stopped c m
+reading_phrase vrStepRefused (a : Adapter.Answer) : "読み取りの答え{a}をそのまま返して終わる答え" := Translate.StepOutput.refused a
+reading_phrase vrInvocationFault (o : List (String × String)) : "コマンドライン{o}だけで決まる、実行の終わり"
+  note "コマンドラインが正しいときは値なし。" := Translate.invocationFault? o
+reading_phrase vrCommandAccepted (i : Translate.StepInput) : "{i}のコマンドラインは正しく、渡された項目と一致する" := Translate.CommandAccepted i
+reading_phrase vrTargetRead (i : Translate.StepInput) (rep : Adapter.ReadReport) (tr : Adapter.TargetReport) :
+    "{i}のコマンドラインが受け付けられ、成果物の読み取りが報告{rep}を届け、その対象の報告が{tr}である" := Translate.TargetRead i rep tr
+reading_phrase vrAnalyzerPinned (sha : ByteArray → String) (i : Translate.StepInput) :
+    "{i}が伝える解析器・ランタイム・型の表は、固定したものと同じである（SHA-256 は{sha}で求める）" := Translate.AnalyzerPinned sha i
+reading_phrase vrSchemasRead (sha : ByteArray → String) (i : Translate.StepInput) (rep : Adapter.ReadReport) (tr : Adapter.TargetReport) (d : List Schema.Table) :
+    "{i}の変換は、読み取り（報告{rep}、対象{tr}）と解析器の照合を通り、スキーマの宣言を{d}と読んだ（SHA-256 は{sha}で求める）" := Translate.SchemasRead sha i rep tr d
+reading_phrase vrDependenciesReached (sha : ByteArray → String) (i : Translate.StepInput) (g : Dependency.Graph) (t : String) (c : List String) :
+    "{i}の変換は、それより前の判定を通り、対象{t}の依存閉包{c}を依存グラフ{g}に照らす判定に至った（SHA-256 は{sha}で求める）"
+  note "SQL が読むテーブルの名前についての、解析器の答えがそろっている。" := Translate.DependenciesReached sha i g t c
+reading_phrase vrNamesReached (sha : ByteArray → String) (i : Translate.StepInput) (n : String) (r : Translate.Request) :
+    "{i}の変換は、それより前の判定を通り、ノード{n}のテーブル名を尋ねた要求{r}への答えを見るところに至った（SHA-256 は{sha}で求める）"
+  note "依存の順でそれより前のノードへの答えも、すべて受け付けられている。" := Translate.NamesReached sha i n r
+reading_phrase vrAnalysisReached (sha : ByteArray → String) (i : Translate.StepInput) (n : String) (r : Translate.Request) :
+    "{i}の変換は、それより前の判定を通り、ノード{n}の SQL の解析を求めた要求{r}への答えを見るところに至った（SHA-256 は{sha}で求める）"
+  note "宣言された依存との照合も通り、依存の順でそれより前のノードの変換も誤りなく済んでいる。" := Translate.AnalysisReached sha i n r
+
+reading_names Flowtract.Translate.step_command_line_first : "sha" => "SHA-256の計算", "o" => "実行の終わり"
+reading_names Flowtract.Translate.step_reading_refused : "sha" => "SHA-256の計算"
+reading_names Flowtract.Translate.step_analyzer_refused : "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告"
+reading_names Flowtract.Translate.step_schema_missing_refused : "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言"
+reading_names Flowtract.Translate.step_incremental_refused : "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言", "m" => "閉包のノード名", "raw" => "成果物のノード", "n" => "増分更新のノード"
+reading_names Flowtract.Translate.step_dependencies_refused : "sha" => "SHA-256の計算", "target" => "対象名", "closure" => "依存閉包"
+reading_names Flowtract.Translate.step_rejection_refused : "sha" => "SHA-256の計算", "node" => "ノード名", "r" => "要求", "a" => "答え", "payload" => "答えの内容"
+reading_names Flowtract.Translate.step_stopped_exit : "sha" => "SHA-256の計算", "c" => "断りの結果", "t" => "理由の文"
+reading_names Flowtract.Verify.reports_same_items : "g" => "出どころの記録", "k" => "種別", "x" => "項目", "l" => "行", "before" => "前の行", "after" => "後の行"
+reading_names Flowtract.Verify.result_forms_agree : "row" => "命題の行", "item" => "項目", "rest" => "行の残り", "tail" => "続きの行"
+reading_names Flowtract.Verify.draftSetProblems_nil_iff : "target" => "指定した対象", "ds" => "下書きの一覧", "d" => "下書き"
 
 /-! ## Violations of an incremental update -/
 

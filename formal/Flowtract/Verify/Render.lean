@@ -1009,17 +1009,29 @@ def premiseJson : OutsidePremise → Json
 def runErrorsStatement : String :=
   "That the compiled SQL is valid in BigQuery does not include that it runs without an error that depends on the input data (an overflow, a failing function call): that is not a premise but the proposition of normal execution, which is proved or reported as not proved in this report, under the stated assumptions and within the formal SQL semantics. Not covered by that proposition and not confirmed by Flowtract: failures the formal semantics does not have (quotas, resource limits, permissions, failures of the framework or of the job)."
 
+/-- 意味: 報告に書く、外部で確認する前提 1 件。報告の前提と入力テーブルのスキーマ、SQL が BigQuery で有効で
+あること、その有効性に含まれないこと、読み取りの前提の文。 -/
+inductive PrintedPremise where
+  | premise (p : OutsidePremise)
+  | sqlValidity
+  | sqlValidityScope
+  | reading (text : String)
+
 /-- The outside premises of a run: those of the report, the concrete schema of every
 declared input table (which column of which table is expected to be what), and the
-premises of the reading.
+premises of the reading. The text report and the JSON report print this list.
 
-意味: 実行の外部の前提。報告の前提、宣言された外部入力テーブルごとの具体的なスキーマ（どのテーブルの
+意味: 実行の外部の前提の一覧。報告の前提、宣言された外部入力テーブルごとの具体的なスキーマ（どのテーブルの
 どの列が何であると期待しているか）、読み取りの前提。実際の環境は参照していない。 -/
-def outsidePremisesJson (i : Input) (r : Report) : Json :=
-  .arr (r.outsidePremises.map premiseJson ++ i.model.inputs.map (premiseJson ∘ .inputSchema) ++
-    [.obj [("kind", .str "sqlValidity"), ("text", .str Translate.sqlValidityStatement)],
-     .obj [("kind", .str "sqlValidityScope"), ("text", .str runErrorsStatement)]] ++
-    i.translation.readingPremises.map fun p => .obj [("kind", .str "statement"), ("text", .str p)])
+def printedPremises (i : Input) (r : Report) : List PrintedPremise :=
+  (r.outsidePremises ++ i.model.inputs.map OutsidePremise.inputSchema).map PrintedPremise.premise ++
+    [.sqlValidity, .sqlValidityScope] ++ i.translation.readingPremises.map PrintedPremise.reading
+
+def PrintedPremise.toJson : PrintedPremise → Json
+  | .premise p => premiseJson p
+  | .sqlValidity => .obj [("kind", .str "sqlValidity"), ("text", .str Translate.sqlValidityStatement)]
+  | .sqlValidityScope => .obj [("kind", .str "sqlValidityScope"), ("text", .str runErrorsStatement)]
+  | .reading p => .obj [("kind", .str "statement"), ("text", .str p)]
 
 def identityJson (i : Input) (g : Origin) : Json :=
   let t := i.translation
@@ -1095,6 +1107,71 @@ def unformalizedConditions (s : Spec.System) : List UnformalizedCondition :=
   s.requirements.flatMap fun q => q.conditions.zipIdx.filterMap fun (c, k) =>
     if c.propositions.isEmpty then some ⟨Spec.conditionLabel q.id k, q.id, c.text⟩ else none
 
+/-! ### The items both reports print -/
+
+/-- 意味: 報告に並ぶ項目の種類。作成者の命題、正常実行、形式命題の無い条件、前提（外部で確認が要るもの、
+今回の証明で使われなかったもの、使用を判定できないもの）、依存閉包のノード、使わなかった証拠、どの命題にも
+当たらない証拠、外部で確認する前提。 -/
+inductive ItemKind where
+  | propositions
+  | normalExecution
+  | unformalized
+  | needsConfirmation
+  | unusedAssumptions
+  | undetermined
+  | nodes
+  | unusedEvidence
+  | unmatchedEvidence
+  | outsidePremises
+  deriving DecidableEq, Repr
+
+/-- 意味: 報告に並ぶ項目 1 件。 -/
+inductive ReportItem where
+  | proposition (row : ObligationRow)
+  | run (row : ObligationRow)
+  | unformalized (c : UnformalizedCondition)
+  | assumption (a : AssumptionRow)
+  | node (n : NodeRow)
+  | unused (u : UnusedEvidence)
+  | unmatched (u : UnmatchedEvidence)
+  | premise (p : PrintedPremise)
+
+/-- **The items of a report**, per kind and in order. The text report and the JSON report
+print these and nothing else of their kinds (`reports_same_items`).
+
+意味: 報告に並べる項目の、種類ごとの一覧。文の報告と JSON の報告は、この同じ一覧から作る。 -/
+def reportItems (i : Input) (r : Report) : ItemKind → List ReportItem
+  | .propositions => (businessRows r).map .proposition
+  | .normalExecution => (runRow r).toList.map .run
+  | .unformalized => (unformalizedConditions i.system).map .unformalized
+  | .needsConfirmation => ((rowsOnce r).filter (·.use == .needsConfirmation)).map .assumption
+  | .unusedAssumptions => ((rowsOnce r).filter (·.use == .unused)).map .assumption
+  | .undetermined => ((rowsOnce r).filter (·.use == .undetermined)).map .assumption
+  | .nodes => r.nodes.map .node
+  | .unusedEvidence => r.unused.map .unused
+  | .unmatchedEvidence => r.unmatched.map .unmatched
+  | .outsidePremises => (printedPremises i r).map .premise
+
+/-- 意味: 報告の項目 1 件を、JSON の値にしたもの。 -/
+def itemJson (i : Input) : ReportItem → Json
+  | .proposition row => obligationJson i row
+  | .run row => normalExecutionJson i row
+  | .unformalized x => .obj [("condition", .str x.label), ("requirement", .str x.requirement),
+      ("text", .str x.text)]
+  | .assumption a => assumptionJson i a
+  | .node n => .obj [("node", .str n.name), ("definitionDigest", .str n.sql),
+      ("support", .str (supportName n.support)),
+      ("declaredUnsupported", .arr (n.declaredUnsupported.map fun d =>
+        .obj [("feature", .str d.1), ("declared", .str d.2)]))]
+  | .unused u => .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
+      ("reason", .str (unusedName u.reason))]
+  | .unmatched u => .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
+      ("reason", .str "the requirement system has no such proposition")]
+  | .premise p => p.toJson
+
+def itemsJson (i : Input) (r : Report) (k : ItemKind) : Json :=
+  .arr ((reportItems i r k).map (itemJson i))
+
 /-- **The members of the report that hold its results**: the conditions of an established
 verification, the result of every proposition and of normal execution, the confirmed
 counterexamples, the conditions without a proposition, the assumptions by class, the
@@ -1107,37 +1184,24 @@ same members.
 def resultMembers (i : Input) (r : Report) : List (String × Json) :=
   [("conditions", .arr (r.conditions.map fun c =>
       .obj [("condition", .str (conditionName c.1)), ("holds", .bool c.2)])),
-   ("propositions", .arr ((businessRows r).map (obligationJson i))),
-   ("normalExecution", match runRow r with
-      | some row => normalExecutionJson i row
-      | none => .null),
+   ("propositions", itemsJson i r .propositions),
+   ("normalExecution", match reportItems i r .normalExecution with
+      | x :: _ => itemJson i x
+      | [] => .null),
    ("counterexamples", .arr ((confirmedCounterexamples i r).map fun x => confirmedJson i x.1 x.2)),
-   ("unformalizedConditions", .arr ((unformalizedConditions i.system).map fun x =>
-      .obj [("condition", .str x.label), ("requirement", .str x.requirement),
-        ("text", .str x.text)])),
+   ("unformalizedConditions", itemsJson i r .unformalized),
    ("assumptions", .obj
-      [("needingOutsideConfirmation", .arr (((rowsOnce r).filter
-          (·.use == .needsConfirmation)).map (assumptionJson i))),
-       ("unusedInThisRun", .arr (((rowsOnce r).filter (·.use == .unused)).map (assumptionJson i))),
-       ("undetermined", .arr (((rowsOnce r).filter
-          (·.use == .undetermined)).map (assumptionJson i))),
+      [("needingOutsideConfirmation", itemsJson i r .needsConfirmation),
+       ("unusedInThisRun", itemsJson i r .unusedAssumptions),
+       ("undetermined", itemsJson i r .undetermined),
        ("stated", .obj [("common", strs (i.system.commonAssumptions.map (·.toString))),
           ("individual", .arr (i.system.runAssumptions.map fun a =>
             .obj [("name", .str a.toString), ("propositions", strs (statedBy i a.toString))])),
           ("text", .str statedKindsText)])]),
-   ("closure", .obj [("status", .str (closureName r.closure)),
-      ("nodes", .arr (r.nodes.map fun n =>
-        .obj [("node", .str n.name), ("definitionDigest", .str n.sql),
-          ("support", .str (supportName n.support)),
-          ("declaredUnsupported", .arr (n.declaredUnsupported.map fun d =>
-            .obj [("feature", .str d.1), ("declared", .str d.2)]))]))]),
-   ("unusedEvidence", .arr (r.unused.map fun u =>
-      .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
-        ("reason", .str (unusedName u.reason))])),
-   ("unmatchedEvidence", .arr (r.unmatched.map fun u =>
-      .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
-        ("reason", .str "the requirement system has no such proposition")])),
-   ("outsidePremises", outsidePremisesJson i r)]
+   ("closure", .obj [("status", .str (closureName r.closure)), ("nodes", itemsJson i r .nodes)]),
+   ("unusedEvidence", itemsJson i r .unusedEvidence),
+   ("unmatchedEvidence", itemsJson i r .unmatchedEvidence),
+   ("outsidePremises", itemsJson i r .outsidePremises)]
 
 /-- The members of the report about what it rests on: the trust boundary, the warnings of
 the reading, the nodes outside the closure that were not analysed.
@@ -1444,11 +1508,80 @@ def inWords (s : String) : String :=
     "in target.notAnalysed" "under \"Nodes outside the dependency closure\"").replace
     "target.notAnalysed" "the list \"Nodes outside the dependency closure\""
 
-/-- **The verification report as text.** The first line is `headline`.
+def premiseText : OutsidePremise → String
+  | .noInterference _ =>
+    "Nothing outside the dependency closure writes the tables of the closure during the run."
+  | .standardUpdate =>
+    "The framework replaces the table of each node as a whole by the result of its query, and creates a logical view with the query of its node."
+  | .existingSchema e => "The existing table " ++ e.table ++ " has the expected schema."
+  | .inputSchema t => inputSchemaText t
 
-意味: 検証の報告を、人が読む文にしたもの。最初の行は `headline`。内容は `reportJson` と同じ報告から
-作り、判定を変えない。 -/
-def reportText (i : Input) (g : Origin) (o : Cli.Outcome) : String :=
+def PrintedPremise.text : PrintedPremise → String
+  | .premise p => premiseText p
+  | .sqlValidity => Translate.sqlValidityStatement
+  | .sqlValidityScope => runErrorsStatement
+  | .reading p => inWords p
+
+/-- 意味: 報告の項目 1 件を、文の報告の行にしたもの。対応範囲内で、宣言された未対応の機能も無いノードは、
+行を持たない。 -/
+def itemLines (i : Input) : ReportItem → List String
+  | .proposition row => obligationLines i row
+  | .run row => runLines i row
+  | .unformalized x => ["  - " ++ (x.label ++ ": " ++ x.text)]
+  | .assumption a => ["  - " ++ (match a.use with
+      | .needsConfirmation => a.assumption.1 ++ " (tables: " ++ ", ".intercalate a.declared ++ ")"
+      | _ => a.assumption.1)]
+  | .node n => if n.support != .supported || !n.declaredUnsupported.isEmpty then
+      ["  - " ++ (n.name ++ ": " ++ supportName n.support)] else []
+  | .unused u => ["  - " ++ (u.key.1 ++ " [" ++ kindName u.key.2 ++ "]: " ++ unusedName u.reason)]
+  | .unmatched u => ["  - " ++ (u.key.1 ++ " [" ++ kindName u.key.2 ++
+      "]: the requirement system has no such proposition")]
+  | .premise p => ["  - " ++ p.text]
+
+/-- One section of the text report: its heading, the kinds of items printed under it, other
+lines, and what stands there when there is nothing. -/
+structure TextSection where
+  head : List String
+  kinds : List ItemKind := []
+  other : List String := []
+  empty : List String := ["  (none)"]
+
+def TextSection.lines (i : Input) (r : Report) (s : TextSection) : List String :=
+  let body := s.kinds.flatMap (fun k => (reportItems i r k).flatMap (itemLines i)) ++ s.other
+  s.head ++ (if body.isEmpty then s.empty else body) ++ [""]
+
+/-- The sections of the text report that hold its results. -/
+def textSections (i : Input) (r : Report) : List TextSection :=
+  [{ head := ["Propositions:"], kinds := [.propositions]
+     empty := if r.obligations.isEmpty then ["  (none: there is nothing to verify)"] else [] },
+   { head := ["Normal execution (the requirement " ++ Spec.normalExecutionId ++ ", which Flowtract adds to every requirement system; its author did not write it):"]
+     kinds := [.normalExecution]
+     empty := ["  (none: a requirement system without a proposition has nothing to verify)"] },
+   { head := ["Conditions written in words without a formal proposition (nothing is claimed for them):"]
+     kinds := [.unformalized] },
+   { head := ["Stated assumptions: " ++ statedKindsText,
+       "  common (the whole requirement system): " ++ namesText i.system.commonAssumptions,
+       "  individual: " ++ (if i.system.runAssumptions.isEmpty then "(none)" else
+          "; ".intercalate (i.system.runAssumptions.map fun a =>
+            a.toString ++ " (" ++ ", ".intercalate (statedBy i a.toString) ++ ")"))]
+     empty := [] },
+   { head := ["Assumptions that need confirmation outside Flowtract (a proof established in this run has them among its hypotheses; this does not mean that the proof could not do without them):"]
+     kinds := [.needsConfirmation] },
+   { head := ["Assumptions stated and not used by a proof established in this run (this does not mean that they hold):"]
+     kinds := [.unusedAssumptions] },
+   { head := ["Assumptions whose use could not be determined:"], kinds := [.undetermined] },
+   { head := ["Dependency closure: " ++ closureName r.closure], kinds := [.nodes] },
+   { head := ["Nodes outside the dependency closure that were not analysed (information, not a rejection):"]
+     other := i.translation.notAnalysed.map fun f => "  - " ++ (f.1 ++ ": " ++ f.2.1 ++ " " ++ f.2.2) },
+   { head := ["Evidence that was not used:"], kinds := [.unusedEvidence, .unmatchedEvidence] },
+   { head := ["Outside premises (not confirmed by Flowtract; no real environment was read):"]
+     kinds := [.outsidePremises] }]
+
+/-- **The lines of the verification report as text.** The first line is `headline`.
+
+意味: 人が読む検証の報告の、行の並び。最初の行は `headline`。結果を書く節は、`reportJson` と同じ項目の
+一覧（`reportItems`）から作り、判定を変えない。 -/
+def reportLines (i : Input) (g : Origin) (o : Cli.Outcome) : List String :=
   let t := i.translation
   let inModule (m : String) := if m.isEmpty then "" else " (module " ++ m ++ ")"
   let head :=
@@ -1456,7 +1589,7 @@ def reportText (i : Input) (g : Origin) (o : Cli.Outcome) : String :=
      "Exit code: " ++ toString (Cli.exitCode o), "",
      "Target: " ++ t.target] ++
     (if viewTarget i.model then ["Scope of a view target: " ++ viewScope] else []) ++
-    [     "Requirement systems: the constant " ++ g.systems ++ inModule g.systemsModule ++
+    ["Requirement systems: the constant " ++ g.systems ++ inModule g.systemsModule ++
        "; evidence: the constant " ++ g.evidence ++ inModule g.evidenceModule,
      "Specification (identification of the requirement system as compiled in this run): " ++ i.specDigest,
      "Compiled artifacts (" ++ toString t.artifacts.length ++ " file(s); option, file, SHA-256):"] ++
@@ -1469,46 +1602,13 @@ def reportText (i : Input) (g : Origin) (o : Cli.Outcome) : String :=
      "Tools: " ++ ", ".intercalate (i.toolVersions.map fun v => v.1 ++ " " ++ v.2), ""]
   let body :=
     match o with
-    | .verified r =>
-      ["Propositions:"] ++
-      (if r.obligations.isEmpty then ["  (none: there is nothing to verify)"]
-        else (businessRows r).flatMap (obligationLines i)) ++
-      ["", "Normal execution (the requirement " ++ Spec.normalExecutionId ++ ", which Flowtract adds to every requirement system; its author did not write it):"] ++
-      (match runRow r with
-        | some row => runLines i row
-        | none => ["  (none: a requirement system without a proposition has nothing to verify)"]) ++
-      ["", "Conditions written in words without a formal proposition (nothing is claimed for them):"] ++
-      bullet ((unformalizedConditions i.system).map fun x => x.label ++ ": " ++ x.text) ++
-      ["", "Stated assumptions: " ++ statedKindsText,
-       "  common (the whole requirement system): " ++ namesText i.system.commonAssumptions,
-       "  individual: " ++ (if i.system.runAssumptions.isEmpty then "(none)" else
-          "; ".intercalate (i.system.runAssumptions.map fun a =>
-            a.toString ++ " (" ++ ", ".intercalate (statedBy i a.toString) ++ ")"))] ++
-      ["", "Assumptions that need confirmation outside Flowtract (a proof established in this run has them among its hypotheses; this does not mean that the proof could not do without them):"] ++
-      bullet (((rowsOnce r).filter (·.use == .needsConfirmation)).map fun a =>
-        a.assumption.1 ++ " (tables: " ++ ", ".intercalate a.declared ++ ")") ++
-      ["", "Assumptions stated and not used by a proof established in this run (this does not mean that they hold):"] ++
-      bullet (((rowsOnce r).filter (·.use == .unused)).map (·.assumption.1)) ++
-      ["", "Assumptions whose use could not be determined:"] ++
-      bullet (((rowsOnce r).filter (·.use == .undetermined)).map (·.assumption.1)) ++
-      ["", "Dependency closure: " ++ closureName r.closure] ++
-      bullet ((r.nodes.filter fun n => n.support != .supported || !n.declaredUnsupported.isEmpty).map
-        fun n => n.name ++ ": " ++ supportName n.support) ++
-      ["", "Nodes outside the dependency closure that were not analysed (information, not a rejection):"] ++
-      bullet (t.notAnalysed.map fun f => f.1 ++ ": " ++ f.2.1 ++ " " ++ f.2.2) ++
-      ["", "Evidence that was not used:"] ++
-      bullet (r.unused.map (fun u => u.key.1 ++ " [" ++ kindName u.key.2 ++ "]: " ++ unusedName u.reason) ++
-        r.unmatched.map fun u => u.key.1 ++ " [" ++ kindName u.key.2 ++
-          "]: the requirement system has no such proposition") ++
-      ["", "Outside premises (not confirmed by Flowtract; no real environment was read):"] ++
-      bullet (i.model.inputs.map inputSchemaText ++ t.readingPremises.map inWords ++
-        ["Nothing outside the dependency closure writes the tables of the closure during the run.",
-         "The framework replaces the table of each node as a whole by the result of its query, and creates a logical view with the query of its node.",
-         Translate.sqlValidityStatement, runErrorsStatement]) ++
-      [""]
+    | .verified r => (textSections i r).flatMap (·.lines i r)
     | _ => ["No proposition was judged.", ""]
-  lines ((head ++ body ++ ["What this verification rests on and cannot establish:"] ++
-    bullet ((Translate.trustStatements ++ trustStatements).map inWords)).map oneLine)
+  (head ++ body ++ (["What this verification rests on and cannot establish:"] ++
+    bullet ((Translate.trustStatements ++ trustStatements).map inWords))).map oneLine
+
+/-- 意味: 検証の報告を、人が読む文にしたもの。 -/
+def reportText (i : Input) (g : Origin) (o : Cli.Outcome) : String := lines (reportLines i g o)
 
 /-! ## The generated Lean module -/
 

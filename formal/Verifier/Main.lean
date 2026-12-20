@@ -27,7 +27,7 @@ it has built the project. This program
 4. computes the identities (`Verifier.Digest`, `Verifier.Facts.read`) and asks the kernel
    about every theorem the evidence names (`Verifier.Facts.facts`);
 5. applies the definitions of the specification unchanged: `Flowtract.Verify.outcome`,
-   `proofOutcome`, `draftProblems`, `reportJson`, `reportText`, `goalsModule`,
+   `proofOutcome`, `draftSetProblems`, `reportJson`, `reportText`, `goalsModule`,
    `Flowtract.Assist.package`, `workPackageJson`. The exit code is `Flowtract.Cli.exitCode`
    of the outcome.
 
@@ -839,16 +839,15 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
       match Verify.systemFor target systems cfg.systems with
       | .ok s => pure [s]
       | .error e => return unusable p.shape e
-    let mut problems : List String := []
+    let mut drafts : List (Spec.System × List Spec.ConstInfo × Digest) := []
     for s in chosen do
       if let some c := (Facts.namedConstants s []).find? fun c => !ownConstant c then
         return unusable p.shape (notOfThisRun ("the constant " ++ c.toString ++ ", which the requirement system names,")) "constantNotOfThisRun"
       if let some c := (Facts.namedConstants s []).find? fun c => !specConstant c then
         return unusable p.shape (notOfSpecification ("the constant " ++ c.toString ++ ", which the requirement system names,")) "constantNotOfSpecification"
       let r ← Facts.read l systemsConst s []
-      problems := problems ++
-        ((Verify.draftProblems r.consts (r.specDigest.getD "") s (if target.isEmpty then none else some target)).map
-          fun d => s.target ++ ": " ++ d)
+      drafts := drafts ++ [(s, r.consts, r.specDigest.getD "")]
+    let problems := Verify.draftSetProblems (if target.isEmpty then none else some target) drafts
     if let .error e ← identified then return e
     let o : Cli.Outcome := .checked problems.length
     return checkEnd p "requirement" target o problems []

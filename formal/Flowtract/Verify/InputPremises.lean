@@ -19,9 +19,8 @@ namespace Flowtract.Verify
 * `l` — 報告の、外部で確認する前提の一覧。例: `raw.orders` のスキーマと、決まった前提の文 -/
 theorem inputSchema_listed (i : Input) (r : Report) (t : Schema.Table)
     (h : t ∈ i.model.inputs) :
-    ∃ l, outsidePremisesJson i r = .arr l ∧ premiseJson (.inputSchema t) ∈ l := by
-  refine ⟨_, rfl, ?_⟩
-  simp only [List.mem_append, List.mem_map]
-  exact .inl (.inl (.inr ⟨t, h, rfl⟩))
+    ∃ l, itemsJson i r .outsidePremises = .arr l ∧ premiseJson (.inputSchema t) ∈ l := by
+  refine ⟨_, rfl, List.mem_map.2 ⟨.premise (.premise (.inputSchema t)), ?_, rfl⟩⟩
+  simp [reportItems, printedPremises, h]
 
 end Flowtract.Verify

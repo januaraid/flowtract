@@ -392,6 +392,123 @@ theorem mem_unformalizedConditions (s : Spec.System) (x : UnformalizedCondition)
   · rintro ⟨q, hq, k, c, hc, he, rfl⟩
     exact ⟨q, hq, c, k, hc, by simp [he]⟩
 
+/-! ## The text report and the JSON report -/
+
+/-- 意味: JSON の報告から、種類 `k` の項目の並びを取り出したもの。その場所が無ければ「なし」。正常実行は
+1 件だけの項目で、無いときは `null` と書かれている。 -/
+def jsonItems (doc : Json) : ItemKind → Option (List Json)
+  | .propositions => (doc.get? "propositions").bind Json.items?
+  | .normalExecution => (doc.get? "normalExecution").map fun
+      | .null => []
+      | v => [v]
+  | .unformalized => (doc.get? "unformalizedConditions").bind Json.items?
+  | .needsConfirmation => (doc.get? "assumptions").bind fun a =>
+      (a.get? "needingOutsideConfirmation").bind Json.items?
+  | .unusedAssumptions => (doc.get? "assumptions").bind fun a =>
+      (a.get? "unusedInThisRun").bind Json.items?
+  | .undetermined => (doc.get? "assumptions").bind fun a =>
+      (a.get? "undetermined").bind Json.items?
+  | .nodes => (doc.get? "closure").bind fun a => (a.get? "nodes").bind Json.items?
+  | .unusedEvidence => (doc.get? "unusedEvidence").bind Json.items?
+  | .unmatchedEvidence => (doc.get? "unmatchedEvidence").bind Json.items?
+  | .outsidePremises => (doc.get? "outsidePremises").bind Json.items?
+
+/-- The lines of a section appear in the text report one after another. -/
+theorem section_lines (i : Input) (g : Origin) (r : Report) (s : TextSection)
+    (hs : s ∈ textSections i r) (k : ItemKind) (hk : k ∈ s.kinds) :
+    ∃ before after, reportLines i g (.verified r) =
+      before ++ ((reportItems i r k).flatMap (itemLines i)).map oneLine ++ after := by
+  obtain ⟨a, b, hab⟩ := List.append_of_mem hk
+  have hb : ∃ x y, s.lines i r = x ++ (reportItems i r k).flatMap (itemLines i) ++ y := by
+    unfold TextSection.lines
+    dsimp only
+    split
+    · rename_i h
+      rw [List.isEmpty_iff, hab] at h
+      have h0 : (reportItems i r k).flatMap (itemLines i) = [] := by
+        simp only [List.flatMap_append, List.flatMap_cons, List.append_eq_nil_iff] at h
+        exact h.1.2.1
+      exact ⟨s.head ++ s.empty ++ [""], [], by rw [h0]; simp⟩
+    · exact ⟨s.head ++ a.flatMap (fun k => (reportItems i r k).flatMap (itemLines i)),
+        b.flatMap (fun k => (reportItems i r k).flatMap (itemLines i)) ++ s.other ++ [""], by
+          rw [hab]; simp [List.flatMap_append, List.flatMap_cons, List.append_assoc]⟩
+  obtain ⟨x, y, hxy⟩ := hb
+  obtain ⟨c, d, hcd⟩ := List.append_of_mem hs
+  have h1 : (reportItems i r k).flatMap (itemLines i) <:+: (textSections i r).flatMap (·.lines i r) := by
+    rw [hcd, List.flatMap_append, List.flatMap_cons, hxy]
+    exact ⟨c.flatMap (·.lines i r) ++ x, y ++ d.flatMap (·.lines i r), by simp only [List.append_assoc]⟩
+  have h2 : ∀ p q : List String, (textSections i r).flatMap (·.lines i r) <:+:
+      p ++ (textSections i r).flatMap (·.lines i r) ++ q := fun p q => ⟨p, q, rfl⟩
+  obtain ⟨u, v, huv⟩ := (h1.trans (h2 _ _)).map oneLine
+  exact ⟨u, v, huv.symm⟩
+
+/-- 題名: 文の報告と JSON の報告は、どの種類の項目についても、同じ一覧の項目を、同じ順に、漏れも追加も無く書く
+
+**Both reports print exactly the items of one list.** In the JSON report the items of a kind
+are the JSON forms of `reportItems`; in the text report the lines of the same items stand one
+after another, and every kind has exactly one section.
+
+変数:
+* `i` — 検証の入力
+* `g` — 要件体系と証拠の出どころ
+* `r` — 報告
+* `k` — 項目の種類。例: 形式命題の無い条件
+* `before` — 文の報告の、それより前の行
+* `after` — 文の報告の、それより後の行
+* `x` — 報告の項目、または文の報告の節
+* `l` — 文の報告の行 -/
+theorem reports_same_items (i : Input) (g : Origin) (r : Report) (k : ItemKind) :
+    jsonItems (reportJson i g (.verified r)) k = some ((reportItems i r k).map fun x => itemJson i x) ∧
+    ((textSections i r).flatMap (·.kinds)).count k = 1 ∧
+    ∃ before after, reportLines i g (.verified r) =
+      before ++ ((reportItems i r k).flatMap fun x => itemLines i x).map (fun l => oneLine l) ++ after := by
+  have hc : ((textSections i r).flatMap (·.kinds)).count k = 1 := by cases k <;> rfl
+  refine ⟨?_, hc, ?_⟩
+  · unfold reportJson
+    by_cases hv : viewTarget i.model <;> simp only [hv, ↓reduceIte, Bool.false_eq_true] <;> cases k
+    case pos.normalExecution | neg.normalExecution =>
+      simp only [jsonItems, resultMembers, reportItems]
+      cases runRow r <;> rfl
+    all_goals rfl
+  · have hm : k ∈ (textSections i r).flatMap (·.kinds) := List.count_pos_iff.1 (by omega)
+    obtain ⟨s, hs, hk⟩ := List.mem_flatMap.1 hm
+    exact section_lines i g r s hs k hk
+
+/-- 意味: 文の報告が結果を表す語。 -/
+def resultWord : Result → String
+  | .proved => "PROVED"
+  | .notProved => "NOT PROVED"
+  | .refuted => "COUNTEREXAMPLE"
+
+/-- 題名: 命題の行は、JSON の報告にも文の報告の 1 行目にも、同じ識別子と、同じ結果を書く
+
+変数:
+* `i` — 検証の入力
+* `row` — 報告の、命題の行
+* `item` — その行を項目にしたもの
+* `rest` — 1 行目の残り
+* `tail` — 2 行目以降 -/
+theorem result_forms_agree (i : Input) (row : ObligationRow) (item : ReportItem)
+    (hi : item = .proposition row ∨ item = .run row) :
+    (itemJson i item).get? "id" = some (.str row.key.1) ∧
+    (itemJson i item).get? "kind" = some (.str (kindName row.key.2)) ∧
+    (itemJson i item).get? "result" = some (.str (resultName row.result)) ∧
+    ∃ rest tail, itemLines i item =
+      ("  " ++ row.key.1 ++ " [" ++ kindName row.key.2 ++ "]: " ++ resultWord row.result ++ rest) :: tail := by
+  have key : ∀ (a b c : String) (x : String) (t : List String), c = b ++ x → (a ++ c) :: t = (a ++ b ++ x) :: t := by
+    intro a b c x t h; rw [h, String.append_assoc]
+  rcases hi with rfl | rfl
+  · refine ⟨rfl, rfl, rfl, ?_⟩
+    cases h : row.result <;> simp only [itemLines, obligationLines, h, resultWord, List.cons_append]
+    · exact ⟨" (under the assumptions listed for it)", _, key _ _ _ _ _ (by decide)⟩
+    · exact ⟨"", _, key _ _ _ _ _ (by decide)⟩
+    · exact ⟨" (in the formal model: the requirement is violated; see the confirmed counterexample below)", _, key _ _ _ _ _ (by decide)⟩
+  · refine ⟨rfl, rfl, rfl, ?_⟩
+    cases h : row.result <;> simp only [itemLines, runLines, h, resultWord, List.cons_append]
+    · exact ⟨" (under the assumptions listed for it)", _, key _ _ _ _ _ (by decide)⟩
+    · exact ⟨"", _, key _ _ _ _ _ (by decide)⟩
+    · exact ⟨" (in the formal model: a run that is not a success is permitted; see the confirmed counterexample below)", _, key _ _ _ _ _ (by decide)⟩
+
 /-! ## What every end names -/
 
 /-- 題名: JSON の報告はどの終わり方でも、終了コード・機械可読の理由・見出しを持ち、それは今回の結果のものである

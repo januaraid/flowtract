@@ -41,6 +41,7 @@ import Flowtract.Verify.InputPremises
 import Flowtract.Verify.EndToEnd
 import Flowtract.Verify.ProductRun
 import Flowtract.Verify.PrintedReport
+import Flowtract.Translate.Refusal
 import Flowtract.Verify.Saved
 import Flowtract.Verify.Status
 import Flowtract.Schema.Nested
@@ -1011,8 +1012,8 @@ def requirements : List Entry := [
               how := "scripts/check_translate.py が、一覧（testdata/shop/artifacts/TRANSLATE-CASES.md）の場合をすべて動かす。理由の文は、その出力を読んで確かめる" }]
           technical := "判定の全体（Translate.step）は形式仕様の定義であり、製品はそれをそのまま実行する。解析器が拒否した文は終了コード 4、型付けの失敗は 5 とする（理由は Flowtract.Translate の冒頭）。"
           implementation := "製品の検査（テスト用プロジェクトのすべての対象と、改変した成果物）で、場合ごとの終了コードを確かめている。"
-          notFormal := "判定の全体は形式仕様の定義であり、命題にできる。場合が多く、順を 1 つの命題で述べる形をまだ作っていない。渡された変換が満たすこと（段階ごとの検査を通っていること）は、ほかの条件の命題が述べる。" },
-        statements := [] }],
+          limits := "命題は、題名に挙げた場合を、判定の順に 1 つずつ述べる。どれも「それより前の判定を通ったなら、後に何があっても、この終わり方をする」という形である。理由の文の内容、対象が論理ビューでテーブルを読む場合、型付けの失敗などの、ほかの断り方は、個別には述べない（どれも終了コードは 2 以上である）。" },
+        statements := [``Flowtract.Translate.step_command_line_first, ``Flowtract.Translate.step_reading_refused, ``Flowtract.Translate.step_analyzer_refused, ``Flowtract.Translate.step_schema_missing_refused, ``Flowtract.Translate.step_incremental_refused, ``Flowtract.Translate.step_dependencies_refused, ``Flowtract.Translate.step_rejection_refused, ``Flowtract.Translate.step_stopped_exit] }],
     theorems := [``Flowtract.Translate.translate_closure_sound, ``Flowtract.Translate.translate_dag_sound, ``Flowtract.Pipeline.closureSem_asTables, ``Flowtract.Pipeline.closureSem_views_exact, ``Flowtract.Pipeline.exactView_read, ``Flowtract.Pipeline.withViews_unread, ``Flowtract.Pipeline.withViews_view_failure, ``Flowtract.Pipeline.inlined_permitted, ``Flowtract.Pipeline.Example.reader_fails_on_dropped_row, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.Resolved.message_fields_allowed, ``Flowtract.Resolved.builtinName_of_builtin, ``Flowtract.Resolved.Examples.builtins_injective, ``Flowtract.Verify.step_statements_faithful, ``Flowtract.Sql.lowerE_iff, ``Flowtract.Sql.Expr.type_progress, ``Flowtract.Sql.Expr.exact_sem, ``Flowtract.Sql.lowerQ_fails, ``Flowtract.Sql.Examples.badLower_unsound, ``Flowtract.Pipeline.stepExact_schema, ``Flowtract.Sql.Registry.apply_typed, ``Flowtract.Sql.Registry.apply_total, ``Flowtract.Sql.core_consistent, ``Flowtract.Sql.core_includesCore, ``Flowtract.Sql.conn_sem, ``Flowtract.Sql.Registry.apply_eager, ``Flowtract.Sql.Registry.apply_form, ``Flowtract.Sql.SigSpec.exactFn_spec, ``Flowtract.Sql.lowerCore_fails, ``Flowtract.Sql.exact_sem, ``Flowtract.Sql.success_of_rowFun, ``Flowtract.Sql.safe_no_caught_error, ``Flowtract.Sql.safe_uncaught_remains, ``Flowtract.Sql.safe_success, ``Flowtract.Sql.safe_arg_error, ``Flowtract.Sql.safe_abs_min, ``Flowtract.endToEnd_partial, ``Flowtract.endToEnd_total, ``Flowtract.verify_sound, ``Flowtract.Translate.translate_node_sound, ``Flowtract.Resolved.builtins_registered, ``Flowtract.Resolved.Examples.convert_validOrders, ``Flowtract.Resolved.Examples.read_timestamp_refused, ``Flowtract.Resolved.Examples.output_timestamp_refused, ``Flowtract.Resolved.Examples.disagreeing_tree_refused, ``Flowtract.Resolved.Examples.anonymous_output_refused, ``Flowtract.Resolved.Examples.no_output_refused, ``Flowtract.Resolved.Examples.misstated_kind_refused, ``Flowtract.Resolved.Examples.chain_premises, ``Flowtract.Resolved.Examples.chain_sound, ``Flowtract.Resolved.Examples.owner_example_request, ``Flowtract.Resolved.Examples.owner_example_convert, ``Flowtract.Resolved.Examples.unknown_type_refused, ``Flowtract.Translate.srcSem_success_typed, ``Flowtract.Translate.run_translated, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
   { id := "REQ-08",
     title := "証明する目標は要件から機械的に生成し、命題を弱めた証明や、仕様に明示されていない前提を使った証明ではなく、その目標の証明だけを証明済みと判定する",
@@ -1706,8 +1707,9 @@ def requirements : List Entry := [
           confirm := [
             { what := "同じ入力の文の報告と JSON の報告で、終了コード、命題ごとの結果、形式命題の無い条件、前提の一覧が同じであること"
               how := "scripts/check_verify.py の established の節が、テスト用プロジェクトの検証を両方の形式で出し、この 4 つを見比べる" }]
-          notFormal := "どちらも同じ報告から作るが、文にする定義と JSON にする定義は別で、2 つの内容が同じであることを述べる共通の形がまだ無い。共通の項目の一覧から両方を作るようにすれば、命題にできる。" },
-        statements := [] }],
+          technical := "報告の項目（命題の結果、正常実行、形式命題の無い条件、前提、ノード、使わなかった証拠、外部で確認する前提）は 1 つの一覧（reportItems）で決まり、2 つの報告はどちらもそれを書く。"
+          limits := "項目の 1 つ 1 つについて、文と JSON が同じことを述べることは、命題の識別子と結果についてだけ命題にしている。それ以外の項目は、JSON のほうが詳しいことがある（例: 文の報告は、対応範囲内のノードを書かない）。確認された反例は、文の報告ではその命題の行の中に、JSON の報告では独立した一覧にも書く。" },
+        statements := [``Flowtract.Verify.reports_same_items, ``Flowtract.Verify.result_forms_agree] }],
     theorems := [``Flowtract.verify_iff, ``Flowtract.exitClass_single_split, ``Flowtract.inputConditions_iff, ``Flowtract.decided_consistent, ``Flowtract.unmatched_unusable, ``Flowtract.Obligations.exit_code_refines, ``Flowtract.Obligations.outcome_refines, ``Flowtract.Cli.exit_format_independent, ``Flowtract.Examples.verification_satisfiable, ``Flowtract.Examples.EndToEnd.verify_passes, ``Flowtract.assumption_scope_unusable, ``Flowtract.statedSatOf_checked, ``Flowtract.usedSatOf_checked, ``Flowtract.carriesSat_checked, ``Flowtract.hasSatConflict_intro, ``Flowtract.hasSatConflict_of_proved, ``Flowtract.sameAssumptions_iff, ``Flowtract.subAssumptions_iff, ``Flowtract.satDenote_congr, ``Flowtract.satDenote_mono, ``Flowtract.sat_answers_unsound, ``Flowtract.hasSubContradiction_iff, ``Flowtract.hasSuperWitness_iff, ``Flowtract.satClaim_candidate, ``Flowtract.assumptionConflictsOf_spec, ``Flowtract.attemptRow_carriesSat_iff, ``Flowtract.mem_satEvidence_iff, ``Flowtract.distinctAssumptionSets_covers, ``Flowtract.verify_sound] },
   { id := "REQ-18",
     title := "外部の AI や人が作った成果物を、AI を使わずに、成果物の内容だけで決定的に検査できる",
@@ -2552,9 +2554,8 @@ def requirements : List Entry := [
             who := "最終テーブルの要件を変更する人"
             situation := "変更の案件のために、別の要件体系をもう 1 つ作ろうとしている"
             wants := "同じテーブルの要件が 2 か所に分かれたまま、片方だけで検証が成立することは無いと知る" }
-          technical := "対象の要件体系が選ばれるのは、ちょうど 1 つあるときだけである（systemFor_unique）。成立した検証では、その要件体系のどの命題にも、証明済みと判定された証拠がある（established_every_proposition）。仕様の命題の文が、別のテーブルについて定義されていれば、検証は成立しない（type_mismatch_rejected）。いくつも書けることは、データの形（一覧）による。"
-          limits := "対象を指定しない下書きの検査は、挙げられた要件体系を 1 つずつ調べるので、同じ対象のものが 2 つあることは、対象を指定したときと検証のときにだけ分かる。" },
-        statements := [``Flowtract.verify_covers_read_spec, ``Flowtract.omitted_proposition_rejected, ``Flowtract.type_mismatch_rejected, ``Flowtract.Verify.systemFor_unique, ``Flowtract.Verify.established_every_proposition] },
+          technical := "対象の要件体系が選ばれるのは、ちょうど 1 つあるときだけである（systemFor_unique）。成立した検証では、その要件体系のどの命題にも、証明済みと判定された証拠がある（established_every_proposition）。対象を指定しない下書きの検査も、同じ対象の要件体系が 2 つあれば問題として報告する（draftSetProblems_nil_iff）。仕様の命題の文が、別のテーブルについて定義されていれば、検証は成立しない（type_mismatch_rejected）。いくつも書けることは、データの形（一覧）による。" },
+        statements := [``Flowtract.verify_covers_read_spec, ``Flowtract.omitted_proposition_rejected, ``Flowtract.type_mismatch_rejected, ``Flowtract.Verify.systemFor_unique, ``Flowtract.Verify.draftSetProblems_nil_iff, ``Flowtract.Verify.established_every_proposition] },
       { title := "検証は、現在入力された仕様だけを使い、変更の案件ごとの要件体系も、以前の版の要件も求めない",
         description := {
           summary := "変更は、既存の要件体系の更新として行う。要件検証の依頼は、仕様を 1 つと実装の版を 1 つだけ持ち、以前の版の要件も、要件の版の登録も入力に持たない。"

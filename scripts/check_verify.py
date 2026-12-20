@@ -2542,8 +2542,8 @@ def check_without_toolchain(r, made):
 
 
 def check_same_content(as_text, report, what):
-    """The text report and the JSON report of one input are written by two definitions from the same data; that they say
-    the same is proved nowhere. Compared: exit code, result of every proposition and of normal execution, conditions
+    """The text report and the JSON report of one input are made from one list of items (theorem
+    reports_same_items); printing and the program around it are not proved. Compared: exit code, result of every proposition and of normal execution, conditions
     without a proposition, assumptions per class of use."""
     lines = as_text.splitlines()
     words = {"proved": "PROVED (", "notProved": "NOT PROVED", "counterexample": "COUNTEREXAMPLE ("}
@@ -2598,6 +2598,14 @@ def check_draft(r, made):
         replace_in(toml, old, new)
     code, out, err = r.run("check", ["--artifact", "requirement", "--project", project])
     check(code == 0 and not says_established(out, err), f"check --artifact requirement ends with 0 on the draft (exit {code}: {text(err)[:400]})")
+    twice = DRAFT.replace("def Shop.systems", "def Shop.draft") + "\ndef Shop.systems : List Flowtract.Spec.System := Shop.draft ++ Shop.draft\n"
+    (project / "Shop" / "Draft.lean").write_text(twice, encoding="utf-8", newline="\n")
+    for target in ([], ["--target", "flowtract-fixture.mart.valid_orders"]):
+        code, out, err = r.run("check", ["--artifact", "requirement", "--project", project, *target])
+        said = text(out) + text(err)
+        check(code == (3 if target else 1) and "more than one requirement system" in said,
+              f"two requirement systems for one target are refused {'with' if target else 'without'} --target (exit {code}: {said[:400]})")
+    (project / "Shop" / "Draft.lean").write_text(DRAFT, encoding="utf-8", newline="\n")
     built = subprocess.run(["lake", "build"], cwd=project, capture_output=True, env=r.env)
     if not check(built.returncode == 0, f"the draft builds with lake ({text(built.stdout + built.stderr)[-300:]})"):
         return
