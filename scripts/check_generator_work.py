@@ -2,7 +2,7 @@
 
     python scripts/check_generator_work.py <flowtract-model executable>
 
-`lake build ReadbackCases` in research/readback has to be done before, and formal/ has to be built.
+`lake build ReadbackCases` in research/readback has to be done before, and formal/ has to be built; `lean` (elan) has to be on the PATH.
 
 The generator evaluates definitions of the project in order to make tables. How long that takes is not
 decided by any theorem, so the cases of research/readback/ReadbackCases/Work.lean are given to the real
@@ -30,14 +30,28 @@ EXPECTED = {
 SECONDS = 300
 
 
-def generate(exe, out):
+def environment():
+    """The shared libraries of the Lean toolchain, as the command line sets them for the executables beside it."""
+    prefix = subprocess.run(["lean", "--print-prefix"], cwd=os.path.join(ROOT, "formal"), capture_output=True,
+                            encoding="utf-8", errors="replace", check=True).stdout.strip()
+    env = dict(os.environ)
+    if os.name == "nt":
+        env["PATH"] = os.path.join(prefix, "bin") + os.pathsep + env.get("PATH", "")
+    else:
+        for name in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):
+            env[name] = os.pathsep.join([os.path.join(prefix, "lib", "lean")] + ([env[name]] if env.get(name) else []))
+    return env
+
+
+def generate(exe, out, env):
     project = os.path.join(ROOT, "research", "readback")
     formal = os.path.join(ROOT, "formal", ".lake", "build", "lib", "lean")
     started = time.perf_counter()
     done = subprocess.run(
         [exe, "--lib", os.path.join(project, ".lake", "build", "lib", "lean"), "--path", formal,
          "--src", project, "--out", out, "--root", MODULE],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=SECONDS)
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=SECONDS,
+        cwd=project, env=env)
     if done.returncode != 0:
         sys.exit("flowtract-model ended with %d: %s" % (done.returncode, done.stderr.decode("utf-8", "replace")[-800:]))
     with open(out, "rb") as f:
@@ -60,11 +74,11 @@ def declarations(value, found):
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
-    exe, bad = os.path.abspath(sys.argv[1]), []
+    exe, bad, env = os.path.abspath(sys.argv[1]), [], environment()
     with tempfile.TemporaryDirectory() as tmp:
         try:
-            first, seconds = generate(exe, os.path.join(tmp, "a.json"))
-            second, _ = generate(exe, os.path.join(tmp, "b.json"))
+            first, seconds = generate(exe, os.path.join(tmp, "a.json"), env)
+            second, _ = generate(exe, os.path.join(tmp, "b.json"), env)
         except subprocess.TimeoutExpired:
             sys.exit("flowtract-model did not end within %d s: some work of the generator has no bound" % SECONDS)
     if first != second:
