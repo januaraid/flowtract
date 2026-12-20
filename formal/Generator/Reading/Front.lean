@@ -230,7 +230,10 @@ partial def matchTerm (nb : Nat) (pat e : Expr) (pos : Pos) (hs : Holes) : MetaM
   | .sort _ => return if e.isSort then some hs else none
   -- a function in a pattern stands among the arguments Lean does not write; whether it is
   -- the same one is decided by the comparison
-  | .lam .. => return some hs
+  -- (a condition that is not written as a function does not stand where the pattern writes one)
+  | .lam .. =>
+    if e.isLambda then return some hs
+    return if (← try inferType e catch _ => pure (.sort .zero)).getForallBody.isProp then none else some hs
   | _ => return if pat == e then some hs else none
 
 /-- The holes of a phrase that the term does not fill: each must be an instance the
@@ -284,6 +287,20 @@ def columnOf (p : Entry) (hs : Holes) : M (Option (Origin × Nat × String)) := 
   let some name := Flowtract.Reading.nameAt? names n | return none
   return if columnNameOk name then some (o, n, name) else none
 
+/-- A number as it is written: digits, or the negation of one. -/
+def writtenNumber (e : Expr) : Bool :=
+  let e := e.consumeMData
+  (positionOf e).isSome || (e.isAppOfArity ``Neg.neg 3 && (positionOf e.appArg!).isSome)
+
+/-- Whether a phrase that asks for a written number at one place has one there, and none at the
+other places of the template. -/
+def numberFits (p : Entry) (hs : Holes) : Bool :=
+  match p.literal with
+  | none => true
+  | some i => p.places.all fun k => match hs[k]? with
+    | some (some (x, _)) => writtenNumber x == (k == i)
+    | _ => false
+
 /-- The phrase for a term, with the terms in its places. -/
 def findPhrase (e : Expr) (pos : Pos) (clause : Bool) : M (Option (Entry × Holes)) := do
   let cfg ← read
@@ -301,6 +318,7 @@ def findPhrase (e : Expr) (pos : Pos) (clause : Bool) : M (Option (Entry × Hole
     if (p.rule.cat == .clause) != clause then continue
     if p.body.getAppNumArgs != n then continue
     if let some hs ← matchTerm p.params p.body e pos (Array.replicate p.params none) then
+      if !numberFits p hs then continue
       if let some hs ← completeHoles p hs pos then
         -- an instance the words do not show is the usual one
         let mut usual := true

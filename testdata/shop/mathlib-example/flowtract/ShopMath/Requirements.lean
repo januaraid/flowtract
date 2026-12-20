@@ -25,7 +25,7 @@ open Flowtract Flowtract.Sql
 /-- The amount of a row of the final table, in cents: its third value if that is a number,
 and 0 otherwise (NULL, another type, no third value).
 
-意味: 最終テーブルの行の金額（セント）。3 列目が数ならその値、そうでなければ 0。
+意味: 最終テーブルの行の金額（セント）。`amount_cents` 列の値が数ならその値、そうでなければ 0。
 
 例: `[1, 10, 500]` では 500。`[1, 10, NULL]` では 0。 -/
 def amountOf (row : Row) : Int :=

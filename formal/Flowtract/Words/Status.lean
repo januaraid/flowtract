@@ -126,6 +126,7 @@ reading_phrase vsStateOf (known : List (String × RequirementState)) (r : Catalo
 reading_noun vsHeadline : "概要の最初の文"
   note "対象 1 つについて、概要で最初に示す結論。証明済み、未証明あり、反例あり、形式化された条件なし、通常でない終わり方、状況を求められない、再検証が必要、確認できない、のどれか。" := Headline
 reading_noun vsHeadlineAllProved : "形式化済みの条件がどれも証明済みという文" := Headline.allProved
+reading_noun vsCorrespondence : "照合結果" note "保存した検証結果と現在の対象との対応。一致する、再検証が要る、確認できない、のどれか。検証の結果とは別の情報である。" := Verify.Saved.Correspondence
 reading_phrase vsHeadlineOf (c : Verify.Saved.Correspondence) (e : Bool) (st : States) : "照合結果{c}、検証が成立したか{e}、状況{st}から決まる、概要の最初の文" := headline c e st
 reading_phrase vsVerdictsIn (rs : List RequirementState) : "要件の状況の一覧{rs}に現れる命題ごとの結果の並び" := verdictsIn rs
 
