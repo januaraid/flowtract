@@ -55,8 +55,7 @@ array of pairs `[name, value]`) and answers what the command line alone decides
 — the resource limits of the run (`Cli.Invocation.limits`) and, for each of them, the end
 the shell prints when that limit stops the run (`Flowtract.Translate.interruptedFinal`;
 `buildMemory`: when the build of the project failed and a program of it had reached the
-memory limit). `build`: the exit codes of a failed build without an identified limit
-(`Cli.buildCodes`).
+memory limit).
 The shell asks for this before it starts the model generator, because the limits apply to
 everything it starts.
 

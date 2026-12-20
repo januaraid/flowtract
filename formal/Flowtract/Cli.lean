@@ -1571,10 +1571,10 @@ without such a limit, is a project that cannot be used (3): the cause is not ide
 further. A build tool that did not end by itself, without an identified limit, is a failure
 of the processing (5).
 
-The rule has no operating system among its arguments. The shell has the exit codes it gives
-before it builds anything (`buildCodes`) and the end for a reached limit (`limitText`); which
-of the cases it is — a status from 1 to 255 is one of the build tool's own, any other end is
-none — is found by the shell (`workspace.rs`).
+The rule has no operating system among its arguments. The shell has the end for a reached limit
+before it builds anything (`limitText`). Which of the cases it is — a status from 1 to 255 is
+one of the build tool's own, any other end is none — is found by the shell (`workspace.rs`),
+which ends as this rule says: a second writing of two constants, 3 and 5.
 
 意味: ビルドが終わったときの、実行の終わり方。成功なら「なし」（実行は続く）。達した上限が特定できた
 なら「上限による中断」（5）。上限が特定できず、ビルドが自分で失敗したなら「入力が使えない」（3）。
@@ -1624,15 +1624,6 @@ theorem buildOutcome_none_iff (b : BuildEnd) (detail : String) :
   | some 0, _ => simp [buildOutcome]
   | some (n + 1), none | some (n + 1), some _ => simp [buildOutcome]
   | none, none | none, some _ => simp [buildOutcome]
-
-/-- The exit codes of `buildOutcome` without an identified limit, as the shell is told them:
-for a build that failed on its own, and for a build tool that did not end by itself.
-
-意味: 上限が特定できないときの、`buildOutcome` の終了コード。ビルドが自分で失敗したときと、ビルドツールが
-自分で終わらなかったとき。シェルは、ビルドの前にこれを受け取る。 -/
-def buildCodes : List (String × Nat) :=
-  [("failed", ⟨some 1, none⟩), ("noStatus", ⟨none, none⟩)].map fun (k, b) =>
-    (k, ((buildOutcome b "").map exitCode).getD 0)
 
 /-- **What the end of a run says when a limit was reached**, told apart by what is known:
 the shell stopped a program at the limit, or a build failed by itself and the operating

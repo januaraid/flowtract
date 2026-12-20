@@ -280,7 +280,7 @@ pub(crate) struct SourceFile {
 }
 
 /// What a saved result calls the project itself.
-const PROJECT_PLACE: &str = "project";
+pub(crate) const PROJECT_PLACE: &str = "project";
 
 /// What a saved result calls a package that is copied on its own.
 fn package_label(name: &str) -> String {
@@ -297,24 +297,24 @@ fn files_found(place: &str, entries: &[Entry]) -> Vec<SourceFile> {
         .collect()
 }
 
-/// **The source files of the project `project` (resolved) as they are now**, by the rule `Area::fill` copies
-/// them by — the project directory, and the directory of every package its manifest names by a local path
-/// that does not lie inside the project where the copy of the project has it, the formal package excepted;
-/// directories named `.lake`, `.flowtract` and `.git` left out; no link followed —, read once, nothing
-/// written. For `docs --results`, which compares them with the list a saved result recorded. `Err`: why they
-/// cannot be listed (then the comparison of the sources cannot be made). That this listing and the one of
-/// `fill` follow the same rule is this code, not a theorem; a difference between the two can only make the
-/// lists differ, never agree for different contents.
-pub(crate) fn present_files(project: &Path) -> Result<Vec<SourceFile>, String> {
-    let unread = |place: &str, u: Unread| match u {
-        Unread::Changing(rel, what) => format!("{} of {}: {}", if rel.is_empty() { "." } else { &rel }, place, what),
-        Unread::Not(rel, why, _) => format!("{} of {}: {}", if rel.is_empty() { "." } else { &rel }, place, why),
+/// A directory whose files are sources of a project: what it is called in a list of source files
+/// (`PROJECT_PLACE`, `package <name>`), and where it is.
+pub(crate) struct SourcePlace {
+    pub(crate) label: String,
+    pub(crate) dir: PathBuf,
+}
+
+/// **The directories that hold the sources of the project `project` (resolved)**, by the rule `Area::fill` copies
+/// them by: the project directory, and the directory of every package its manifest names by a local path that does
+/// not lie inside the project where the copy of the project has it, the formal package excepted. The second part:
+/// why there can be more that are not known (then the sources cannot be listed).
+pub(crate) fn source_places(project: &Path) -> (Vec<SourcePlace>, Option<String>) {
+    let mut places = vec![SourcePlace { label: PROJECT_PLACE.to_string(), dir: project.to_path_buf() }];
+    let mut unknown = None;
+    let manifest = match fs::read_to_string(project.join("lake-manifest.json")).map_err(|e| e.to_string()).and_then(|t| value::parse(&t)) {
+        Ok(m) => m,
+        Err(e) => return (places, Some(format!("lake-manifest.json of the project cannot be read ({})", e))),
     };
-    let mut entries = Vec::new();
-    pass(project, "", Reading::First(None), &mut entries).map_err(|u| unread("the project", u))?;
-    let mut files = files_found(PROJECT_PLACE, &entries);
-    let manifest = fs::read_to_string(project.join("lake-manifest.json")).map_err(|e| format!("lake-manifest.json of the project cannot be read ({})", e))?;
-    let manifest = value::parse(&manifest).map_err(|e| format!("lake-manifest.json of the project cannot be read ({})", e))?;
     for package in manifest.get("packages").map(Value::arr).unwrap_or(&[]) {
         if package.get("type").and_then(Value::str) != Some("path") {
             continue;
@@ -324,17 +324,39 @@ pub(crate) fn present_files(project: &Path) -> Result<Vec<SourceFile>, String> {
             continue;
         }
         let Some(dir) = package.get("dir").and_then(Value::str) else {
-            return Err(format!("lake-manifest.json names the package {} by a local path without a directory", name));
-        };
-        let original = project.join(dir).canonicalize().map_err(|e| format!("the directory of the package {} cannot be found ({})", name, e))?;
-        let in_project = original.strip_prefix(project).ok().is_some_and(|inside| !inside.components().any(|c| NOT_COPIED.iter().any(|n| c.as_os_str().to_string_lossy().eq_ignore_ascii_case(n))));
-        if in_project {
+            unknown = Some(format!("lake-manifest.json names the package {} by a local path without a directory", name));
             continue;
+        };
+        let original = match project.join(dir).canonicalize() {
+            Ok(d) => d,
+            Err(e) => {
+                unknown = Some(format!("the directory of the package {} cannot be found ({})", name, e));
+                continue;
+            }
+        };
+        let in_project = original.strip_prefix(project).ok().is_some_and(|inside| !inside.components().any(|c| NOT_COPIED.iter().any(|n| c.as_os_str().to_string_lossy().eq_ignore_ascii_case(n))));
+        if !in_project {
+            places.push(SourcePlace { label: package_label(&name), dir: original });
         }
-        let label = package_label(&name);
+    }
+    (places, unknown)
+}
+
+/// **The source files in `places` (`source_places`) as they are now**, by the rule `Area::fill` copies them by:
+/// directories named `.lake`, `.flowtract` and `.git` left out, no link followed, read once, nothing
+/// written. For `docs --results`, which compares them with the list a saved result recorded. `Err`: why they
+/// cannot be listed (then the comparison of the sources cannot be made). That this listing and the one of
+/// `fill` follow the same rule is this code, not a theorem; a difference between the two can only make the
+/// lists differ, never agree for different contents.
+pub(crate) fn present_files(places: &[SourcePlace]) -> Result<Vec<SourceFile>, String> {
+    let mut files = Vec::new();
+    for place in places {
+        let called = if place.label == PROJECT_PLACE { "the project" } else { &place.label };
         let mut entries = Vec::new();
-        pass(&original, "", Reading::First(None), &mut entries).map_err(|u| unread(&label, u))?;
-        files.extend(files_found(&label, &entries));
+        pass(&place.dir, "", Reading::First(None), &mut entries).map_err(|u| match u {
+            Unread::Changing(rel, why) | Unread::Not(rel, why, _) => format!("{} of {}: {}", if rel.is_empty() { "." } else { &rel }, called, why),
+        })?;
+        files.extend(files_found(&place.label, &entries));
     }
     files.sort();
     Ok(files)
