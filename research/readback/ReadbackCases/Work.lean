@@ -39,4 +39,9 @@ def slowly : Bool → Bool
   | true => true
   | false => count 100000000 0 == 5
 
+/-- No table: the value is too long to be printed. -/
+def long : Bool → List Bool
+  | true => []
+  | false => List.replicate 20000 true
+
 end ReadbackCases.Work

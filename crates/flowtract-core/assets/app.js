@@ -408,6 +408,8 @@
       } else if (r && r.extent === 'none') body.push(h('p', { class: 'meta' }, label(P, 'none', '読み下しは示さない。'), ' ', h('span', { lang: 'en', class: 'diag' }, r.why || '')));
       var v = d.views || {};
       if (v.table && !v.table.none) body.push(fold('表（すべての入力について評価した値）', function () { return tableDecl(P, d); }));
+      // most functions have no table for a plain reason (their arguments are not finite); said is only that one was begun and given up
+      if (v.table && (v.table.none === 'too-much' || v.table.none === 'too-long')) body.push(h('p', { class: 'meta' }, '値の表は無い: ' + NOTABLE[v.table.none] + '。'));
       if (v.fields) body.push(fold('データ構造', function () { return fieldsDecl(P, d); }));
       if (v.math && !v.math.none && !(r && r.lines)) body.push(fold(v.math.of === 'body' ? '定義の内容を数式で見る' : '数式で見る', function () { return formulaView(P, d); }));
       if (d.source) body.push(fold('ファイルに書かれた原文', function () { return h('pre', { class: 'lean small' }, d.source); }));
@@ -832,7 +834,7 @@
     return pre;
   }
   /* Tables and data structures of definitions (decided and checked by the generator). */
-  var NOTABLE = { 'not-finite': '引数の型が有限の型ではない', 'too-many': '入力の組合せが上限を超える', 'no-value': '結果を値として評価できない', 'too-much': '評価の計算の量が上限に達した', internal: '検査に通らなかった' };
+  var NOTABLE = { 'not-finite': '引数の型が有限の型ではない', 'too-many': '入力の組合せが上限を超える', 'no-value': '結果を値として評価できない', 'too-much': '評価の計算の量が上限に達した', 'too-long': '値が大きすぎて、書き出せない', internal: '検査に通らなかった' };
   function tableDecl(P, d) {
     var t = d.views.table, w = h('div', { class: 'dg' }), full = !t.folded;
     var body = h('div', { class: 'db' }), foot = h('div', { class: 'df' });

@@ -315,8 +315,13 @@ its position. -/
 def shownName (n : Name) (pos : Nat) : String :=
   if n.hasMacroScopes || n.isAnonymous then "#" ++ toString pos else n.toString
 
-def text (e : Expr) : MetaM String := do
-  try return (← ppExpr e).pretty 100000 catch _ => return "?"
+/-- What Lean prints for a value. The printer used is the one that fails where it cannot print a value (one
+too deep, a list of many thousand elements); `Meta.ppExpr` would give a sentence of Lean about the failure,
+which is no value. -/
+def text (e : Expr) : M String := do
+  match ← (bounded (do return (← PrettyPrinter.ppExpr e).pretty 100000) : MetaM (Except (String × Bool) String)) with
+  | .ok s => return s
+  | .error _ => fail "too-long"
 
 /-- The cells of a value of the type (`none`: the cells of a part that the value does
 not have, all empty). A type whose constructors have no fields is one cell. The fields of
@@ -436,7 +441,7 @@ def tableOf (ci : ConstantInfo) : M String := do
     for (c, (_, d)) in comps.toList.zip as do
       cs := cs ++ (← cells d (some c))
     if cs.size != heads.size then fail "internal" ("columns")
-    full := full.push (cs.toList, ← (text shown : MetaM String))
+    full := full.push (cs.toList, ← text shown)
   let rows := full.toList
   -- different inputs must read differently, or "any" could not be checked by text
   if (rows.map (·.1)).eraseDups.length != rows.length then
@@ -483,6 +488,11 @@ def tableJ (ci : ConstantInfo) : MetaM (Option String) := do
       else return some (jobj [("none", jq code), ("detail", jq ("|".intercalate rest))])
     | [] => return none
 
+/-- Before the table of a function is evaluated, its name is written to the standard error, after these words.
+The size of a number is not bounded by any limit of Lean: a shift by 2^36 ends the program at once. The
+command line shows the last such line if the program ends abnormally, and none otherwise. -/
+def workingOn : String := "flowtract-model: evaluating the table of "
+
 def all (env : Environment) (names : List (String × Name))
     (expected : Std.HashMap String String) : IO (Std.HashMap String String) := do
   let mut out : Std.HashMap String String := {}
@@ -500,7 +510,11 @@ def all (env : Environment) (names : List (String × Name))
         return (m, t.join, f.join)
       -- a table is a function's: a thread of its own only where there can be one
       let table ← match ci with
-        | .defnInfo v => if v.type.isForall then alone (run (tableJ ci)) else pure none
+        | .defnInfo v =>
+          if v.type.isForall then
+            IO.eprintln (workingOn ++ n.toString)
+            alone (run (tableJ ci))
+          else pure none
         | _ => pure none
       let o (x : Option String) : String := x.getD "null"
       out := out.insert s (jobj [("tree", o t), ("fields", o f), ("table", o table), ("math", o (m.map (·.1)))])

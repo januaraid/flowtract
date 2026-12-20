@@ -435,6 +435,16 @@ pub fn docs(args: &DocsArgs, labels: &Labels, generator: &Path, verifier: &Path)
     })
 }
 
+/// What the generator said, without the lines that only tell what it was working on
+/// (`workingOn` in `formal/Generator/Views.lean`), and a sentence with the last of them: a
+/// number too large for the machine ends the generator without a word about the definition.
+fn generator_said(stderr: &str) -> (String, String) {
+    const AT: &str = "flowtract-model: evaluating the table of ";
+    let last = stderr.lines().filter_map(|l| l.strip_prefix(AT)).last();
+    let said = stderr.lines().filter(|l| !l.starts_with(AT)).collect::<Vec<_>>().join("\n");
+    (said, last.map(|n| format!(". The last definition whose table it began to evaluate: {}", n)).unwrap_or_default())
+}
+
 fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &Path), limits: &Limits, started: Instant, gate: &Gate) -> Result<Outcome, Outcome> {
     let revision = label("--revision", &labels.revision)?;
     let baseline_revision = label("--baseline-revision", &labels.baseline_revision)?;
@@ -532,7 +542,8 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
         }
         // (after those: a package inside the project is named below it)
         places.extend(packages.iter().map(|lib| (lib.as_path(), Path::new("<the compiled modules of a required package>"))));
-        let stderr = as_typed(String::from_utf8_lossy(&stderr).trim(), &places);
+        let (stderr, last) = generator_said(&String::from_utf8_lossy(&stderr));
+        let stderr = as_typed(stderr.trim(), &places);
         return Err(match status.code() {
             // The exit codes `formal/Generator/Main.lean` defines: 3, it could not use the
             // project (modules not loadable, extraction refused, content this version does
@@ -551,11 +562,11 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
             // an internal error after the project was read). Not unusable input: a
             // toolchain that is not installed is a problem of the execution environment
             // (decided: exit code 5).
-            Some(5) => Outcome::Failed(format!("model generator failed (exit 5): {}", stderr)),
+            Some(5) => Outcome::Failed(format!("model generator failed (exit 5): {}{}", stderr, last)),
             // Any other code is not one the generator defines (a crash); no code means it
             // was ended from outside.
-            Some(c) => Outcome::Failed(format!("model generator ended abnormally (exit {}): {}", c, stderr)),
-            None => Outcome::Failed(format!("model generator {}: {}", bounded::without_code(&status), stderr)),
+            Some(c) => Outcome::Failed(format!("model generator ended abnormally (exit {}): {}{}", c, stderr, last)),
+            None => Outcome::Failed(format!("model generator {}: {}{}", bounded::without_code(&status), stderr, last)),
         });
     }
     let text = String::from_utf8(stdout).map_err(|_| Outcome::Failed("the model of the generator is not UTF-8 text".into()))?;
@@ -743,6 +754,16 @@ pub fn finish(o: Outcome) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A generator that ends abnormally says nothing about the definition; its progress names it.
+    #[test]
+    fn the_last_definition_is_named() {
+        let at = |n: &str| format!("flowtract-model: evaluating the table of {}\n", n);
+        let (said, last) = generator_said(&format!("{}{}INTERNAL PANIC: too big\n", at("A.f"), at("A.g")));
+        assert_eq!(said, "INTERNAL PANIC: too big");
+        assert!(last.ends_with(": A.g"));
+        assert_eq!(generator_said("refused"), ("refused".into(), String::new()));
+    }
 
     /// The resolved path is named as typed, also where it stands in a JSON document.
     #[test]
