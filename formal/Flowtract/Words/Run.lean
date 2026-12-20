@@ -168,7 +168,7 @@ reading_names Flowtract.Translate.step_rejection_refused : "sha" => "SHA-256の�
 reading_names Flowtract.Translate.step_stopped_exit : "sha" => "SHA-256の計算", "c" => "断りの結果", "t" => "理由の文"
 reading_names Flowtract.Verify.reports_same_items : "g" => "出どころの記録", "k" => "種別", "x" => "項目", "l" => "行", "before" => "前の行", "after" => "後の行"
 reading_names Flowtract.Verify.result_forms_agree : "row" => "命題の行", "item" => "項目", "rest" => "行の残り", "tail" => "続きの行"
-reading_names Flowtract.Verify.draftSetProblems_nil_iff : "target" => "指定した対象", "ds" => "下書きの一覧", "d" => "下書き", "x" => "要件体系"
+reading_names Flowtract.Verify.draftSetProblems_nil_iff : "target" => "指定した対象", "ds" => "下書きの一覧", "d" => "下書き", "x" => "一覧の要件体系"
 
 /-! ## Violations of an incremental update -/
 
@@ -212,7 +212,7 @@ reading_names Flowtract.coverage_success_every_prestate : "cv" => "証明の及�
 reading_names Flowtract.partialCorrect_only_success : "run" => "実行の意味", "run'" => "別の実行の意味", "c" => "契約", "s" => "成功した結果"
 reading_names Flowtract.Spec.System.identity_keys : "consts" => "定数の一覧", "p" => "対象の命題"
 reading_names Flowtract.Spec.System.identity : "consts" => "定数の一覧", "p" => "対象の命題"
-reading_names Flowtract.Verify.systemFor_unique : "t" => "対象名", "ss" => "要件体系の一覧", "c" => "定数の名前", "s" => "選ばれた要件体系", "s'" => "別の要件体系", "x" => "要件体系"
+reading_names Flowtract.Verify.systemFor_unique : "t" => "対象名", "ss" => "要件体系の一覧", "c" => "定数の名前", "s" => "選ばれた要件体系", "s'" => "別の要件体系", "x" => "対象の要件体系"
 reading_names Flowtract.Traceability.open_conditions_explained : "r" => "対象の要件", "c" => "対象の条件", "k" => "記載事項"
 
 end Flowtract.Words

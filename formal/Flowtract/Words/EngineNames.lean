@@ -96,7 +96,7 @@ reading_names Flowtract.Translate.translate_closure_sound : "env" => "評価環�
 reading_names Flowtract.Translate.translate_dag_sound : "env" => "評価環境", "sources" => "入力テーブルの宣言一覧", "items" => "変換したノードの並び", "target" => "対象の名前", "db" => "全列の入力データ"
 reading_names Flowtract.Translate.run_translated : "env" => "評価環境", "items" => "変換したノードの並び", "db" => "全列の入力データ"
 reading_names Flowtract.Translate.translate_node_sound : "env" => "評価環境", "schemas" => "入力テーブルの宣言一覧", "db" => "全列の入力データ"
-reading_names Flowtract.Translate.srcSem_success_typed : "env" => "評価環境", "os" => "出力の列の型", "k" => "列の型の並び"
+reading_names Flowtract.Translate.srcSem_success_typed : "env" => "評価環境", "os" => "出力の列の型", "k" => "テーブルの列の型"
 reading_names Flowtract.Translate.final_file_only_on_success : "readMessage" => "読み取りの答えの文の作り方"
 reading_names Flowtract.Translate.step_sound : "sha" => "SHA-256の計算", "toFile" => "ファイルへ書くかどうか", "db" => "全列の入力データ"
 reading_names Flowtract.Translate.step_translated : "sha" => "SHA-256の計算", "toFile" => "ファイルへ書くかどうか"

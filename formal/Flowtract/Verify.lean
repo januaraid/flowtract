@@ -565,8 +565,6 @@ reading_phrase admissibleWords (m : Model) (as : List AssumptionDef) (db : Datab
 reading_phrase admissibleFnWords (m : Model) (as : List AssumptionDef) : "{m}と{as}が定める入力の条件" := Admissible m as
 reading_phrase runUnderWords (ctx : Ctx) (m : Model) (as : List AssumptionDef) : "{ctx}のもとで、入力テーブルの宣言と{as}を満たすどの入力でも、{m}の実行は必ず成功する"
   note "成功する結果があり、失敗する結果も、結果の得られない実行も無い。" := TotalSuccess (modelSem ctx m) ⟨Admissible m as, fun _ _ => True, true⟩
-reading_phrase runUnderAlone (ctx : Ctx) (m : Model) : "{ctx}のもとで、入力テーブルの宣言に合うどの入力でも、{m}の実行は必ず成功する"
-  note "成功する結果があり、失敗する結果も、結果の得られない実行も無い。宣言のほかに前提は無い。" := TotalSuccess (modelSem ctx m) ⟨Admissible m [], fun _ _ => True, true⟩
 reading_names runGoal : as => "前提の一覧"
 reading_names postGoal : rd => "要件の文", as => "前提の一覧"
 reading_names successGoal : rd => "要件の文", as => "前提の一覧"

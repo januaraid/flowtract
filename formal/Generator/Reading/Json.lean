@@ -460,17 +460,17 @@ structure All where
   /-- `runsJ`. -/
   runs : String := "[]"
 
-/-- What the goal of normal execution says for one requirement system: the body of the goal's definition
-(`Flowtract.Spec.normalExecutionGoal`) with the assumptions the system states, and with
+/-- The goal of normal execution of one requirement system (`Flowtract.Spec.normalExecutionGoal`), applied
+to all assumptions the system states, common and individual, as `Verify.runStated` gives them, and to
 `Flowtract.Verify.pipelineModel` for the model of its pipeline. -/
 def runStatement? (env : Environment) (assumptions : List Name) : Option Expr := do
   let model := ``Flowtract.Verify.pipelineModel
-  let some (.defnInfo d) := env.find? Flowtract.Spec.normalExecutionGoal | none
-  if !env.contains model || !assumptions.all env.contains then none
+  let goal := Flowtract.Spec.normalExecutionGoal
+  if !env.contains goal || !env.contains model || !assumptions.all env.contains then none
   let type : Expr := .const ``Flowtract.AssumptionDef []
   let list := assumptions.foldr (fun a l => mkApp3 (.const ``List.cons [.zero]) type (.const a []) l)
     (.app (.const ``List.nil [.zero]) type)
-  return d.value.beta #[.const model [], list]
+  return mkApp2 (.const goal []) (.const model []) list
 
 /-- The readings of the declarations given, by the text of their names, and the vocabulary;
 with the counts (full, part, none) of theorems and of definitions. A failure here is the
