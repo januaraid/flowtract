@@ -2,6 +2,7 @@ import Lean
 import Flowtract.Reading.Ja
 import Flowtract.Reading.Columns
 import Generator.Schemas
+import Generator.Budget
 
 /-!
 # The vocabulary of a catalog, as found in the compiled modules
@@ -139,6 +140,13 @@ partial def pairs? (e : Expr) : MetaM (Option (List (String × String))) := do
     return some ((a, b) :: rest)
   return none
 
+/-- The last argument of a declaration of words, read by `f`. The value is a term of the project, so
+the work for it is bounded; beyond the bound it counts as not written as a literal. -/
+def writtenAs {α : Type} (f : Expr → MetaM (Option α)) (value : Expr) : MetaM (Option α) := do
+  return (← bounded? do
+    let .app _ a ← whnfR value | return none
+    f a).join
+
 /-- The word of a field, if the phrase is `{x}の` followed by a name, for the field alone.
 Such a phrase is no rule of its own: the word stands where the name of the field stands,
 also where a reading says which fields of a value are changed. -/
@@ -237,6 +245,14 @@ partial def outputColumnsOf (e : Expr) (acc : Array (String × Name) := #[]) : M
     return ← outputColumnsOf (e.getArg! 2) (acc.push (n, t))
   return none
 
+/-- `outputColumnsOf`, with a bound: the columns of a statement are a term of the project. -/
+def columnsIn (e : Expr) : MetaM (Option (Array (String × Name))) :=
+  return (← bounded? (outputColumnsOf e)).join
+
+/-- The final table a requirement statement names, with a bound as well. -/
+def targetIn (statement : Expr) : MetaM (Option String) :=
+  return (← bounded? do textOf (← whnf (mkApp (.const ``Flowtract.ReqDef.target []) statement))).join
+
 /-- The columns each requirement statement of the modules states for its final table, under the
 constant of the statement. Read from the statement alone: the same with or without a verification
 result, and whatever the compiled SQL says. A statement whose columns cannot be read (a name that is
@@ -249,8 +265,8 @@ def targetsIn (env : Environment) : MetaM (List (Name × Flowtract.Schema.Table)
     for ci in data.constants do
       unless ci.type.isConstOf ``Flowtract.ReqDef do continue
       let c : Expr := .const ci.name []
-      let some t ← try textOf (← whnf (mkApp (.const ``Flowtract.ReqDef.target []) c)) catch _ => pure none | continue
-      let cs ← try outputColumnsOf (mkApp (.const ``Flowtract.ReqDef.columns []) c) catch _ => pure none
+      let some t ← targetIn c | continue
+      let cs ← columnsIn (mkApp (.const ``Flowtract.ReqDef.columns []) c)
       let columns := (cs.bind fun cs => cs.toList.mapM fun (n, ty) =>
         if ty == ``Flowtract.Sql.SqlType.int64 then some ({ name := n, type := .int64 } : Flowtract.Schema.Column)
         else if ty == ``Flowtract.Sql.SqlType.bool then some { name := n, type := .bool } else none).getD []
@@ -298,13 +314,14 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
       let h := d.type.getAppFn
       let bad (m : String) : Problem := ⟨(privateToUserName d.name).toString, m, false⟩
       if h.isConstOf ``Flowtract.Reading.Phrase then
-        let r ← try readPhrase d.name m d.levelParams d.type.appArg! d.value catch e => pure (.error (← e.toMessageData.toString))
+        let r ← match ← bounded (readPhrase d.name m d.levelParams d.type.appArg! d.value) with
+          | .ok r => pure r
+          | .error (e, _) => pure (.error e)
         match r with
         | .ok e => found := found.push e
         | .error e => v := { v with problems := v.problems.push (bad e) }
       else if h.isConstOf ``Flowtract.Reading.Alias then
-        let value ← whnfR d.value
-        let some s ← strLit? value.appArg!
+        let some s ← writtenAs strLit? d.value
           | v := { v with problems := v.problems.push (bad "the name is not written as a literal") }
         let rec under (e : Expr) (n : Nat) : Expr × Nat := match e with
           | .lam _ _ b _ => under b (n + 1)
@@ -314,9 +331,8 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
           v := { v with problems := v.problems.push (bad "the name cannot be used") }
         else v := { v with aliases := v.aliases.push ⟨d.name, n, b, s⟩ }
       else if h.isConstOf ``Flowtract.Reading.VariableNames then
-        let value ← whnfR d.value
         let target := d.type.appArg!.getAppFn
-        match target.constName?, ← pairs? value.appArg! with
+        match target.constName?, ← writtenAs pairs? d.value with
         | some t, some ps =>
           if v.names.contains t then
             v := { v with problems := v.problems.push (bad s!"the variables of {t} are named twice") }
@@ -327,16 +343,14 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
             v := { v with names := v.names.insert t ps }
         | _, _ => v := { v with problems := v.problems.push (bad "the names are not written as literals") }
       else if h.isConstOf ``Flowtract.Reading.Keep then
-        let value ← whnfR d.value
-        match d.type.appArg!.getAppFn.constName?, ← strLit? value.appArg! with
+        match d.type.appArg!.getAppFn.constName?, ← writtenAs strLit? d.value with
         | some t, some r =>
           if v.kept.contains t then
             v := { v with problems := v.problems.push (bad s!"{t} is kept twice") }
           else v := { v with kept := v.kept.insert t r }
         | _, _ => v := { v with problems := v.problems.push (bad "the reason is not written as a literal") }
       else if h.isConstOf ``Flowtract.Reading.RowNames then
-        let value ← whnfR d.value
-        match d.type.appArg!.getAppFn.constName?, ← pairs? value.appArg! with
+        match d.type.appArg!.getAppFn.constName?, ← writtenAs pairs? d.value with
         | some t, some ps =>
           if v.rowNames.contains t then
             v := { v with problems := v.problems.push (bad s!"the tables of the variables of {t} are named twice") }
@@ -506,7 +520,7 @@ def matcherOf (c : Name) : MetaM (Option Matcher) := do
         arity ← forallTelescope d.type fun ys _ => pure ys.size
     let some m := at_ | return none
     let alts := xs.extract (m + 1 + arity) xs.size
-    let overlaps ← try patternsOverlap alts catch _ => pure true
+    let overlaps := (← bounded? (patternsOverlap alts)).getD true
     return some ⟨m, arity, xs.size - m - 1 - arity, overlaps⟩
 
 /-- The definitions `used` in the catalog, each with the shortest end of its name that no
