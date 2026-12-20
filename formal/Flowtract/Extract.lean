@@ -973,30 +973,26 @@ theorem display_comparison (limit : Nat) (x old : Extraction) :
     (display limit x (some old)).unplaced = (display limit x none).unplaced :=
   ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, rfl, rfl, rfl⟩
 
-/-- 題名: 比較のどの一覧にも挙がらない要件が挙げる文と前提は、古い方でも新しい方でも、すべて読み取れている
+/-- 題名: 両方の集合にある要件は、ほかに何が変わっていても、挙げる文と前提が古い方でも新しい方でもすべて読み取れているか、「影響未確認」に挙がるかのどちらかである
 
-**読み取れなかった文や前提のある要件を、「変わっていない」とはしない。**
+**読み取れなかった文や前提のある要件を、「変わっていない」とはせず、題名などの変更に隠さない。**
 
 変数:
 * `limit` — 依存をたどる歩数の上限。例: 10000
 * `x` — 現在の抽出結果。例: 現在の仕様の抽出結果
 * `old` — 比較の相手の抽出結果。例: 以前の時点の仕様の抽出結果
-* `i` — 索引に挙げた要件。例: `R-01`
-* `o` — 変更の組の、古い方の要件。例: `R-01` の以前の版
-* `ks` — その組の違いの種類。例: 「前提」
+* `i` — 索引に挙げた要件。例: 題名を書き換えた `R-01`
+* `j` — 比べた、古い方の要件。例: 以前の時点の `R-01`
 * `n` — 要件が挙げる文か前提の名前。例: `Shop.ordersLarge`
-* `c` — その名前の宣言。例: 前提 `Shop.ordersLarge`
-* `j` — 古い方の、同じ内容の要件。例: 以前の時点の `R-01` -/
-theorem unlisted_read (limit : Nat) (x old : Extraction) (i : IndexItem) (hi : i ∈ x.index)
+* `c` — その名前の宣言。例: 前提 `Shop.ordersLarge` -/
+theorem unread_named (limit : Nat) (x old : Extraction) (i : IndexItem) (hi : i ∈ x.index)
     (hadd : generalOf x.find i ∉
-      (requirementDelta (projectOf old).general (projectOf x).general).added)
-    (hch : ∀ o ks, (o, generalOf x.find i, ks) ∉
-      (requirementDelta (projectOf old).general (projectOf x).general).changed)
-    (haff : generalOf x.find i ∉ (diff limit (projectOf old) (projectOf x)).generalAffected)
-    (hun : generalOf x.find i ∉ (diff limit (projectOf old) (projectOf x)).generalUnconfirmed) :
-    (∀ n ∈ i.allStatements, ∃ c ∈ x.decls, c.entry.name = n ∧ x.find n = some c) ∧
-      ∃ j ∈ old.index, generalOf old.find j = generalOf x.find i ∧
-        ∀ n ∈ j.allStatements, ∃ c ∈ old.decls, c.entry.name = n ∧ old.find n = some c := by
+      (requirementDelta (projectOf old).general (projectOf x).general).added) :
+    ∃ j ∈ old.index, (generalOf old.find j).key = (generalOf x.find i).key ∧
+      (⟨generalOf old.find j, generalOf x.find i, .unconfirmed⟩ ∈
+          (diff limit (projectOf old) (projectOf x)).impacts ∨
+        (∀ n ∈ i.allStatements, ∃ c ∈ x.decls, c.entry.name = n ∧ x.find n = some c) ∧
+          ∀ n ∈ j.allStatements, ∃ c ∈ old.decls, c.entry.name = n ∧ old.find n = some c) := by
   have read : ∀ (y : Extraction) (k : IndexItem), (generalOf y.find k).missing = [] →
       ∀ n ∈ k.allStatements, ∃ c ∈ y.decls, c.entry.name = n ∧ y.find n = some c := by
     intro y k hm n hn
@@ -1007,10 +1003,16 @@ theorem unlisted_read (limit : Nat) (x old : Extraction) (i : IndexItem) (hi : i
     | some c => exact ⟨c, ((y.find_spec n).1 c hf).1, ((y.find_spec n).1 c hf).2, rfl⟩
   have hg : generalOf x.find i ∈ (projectOf x).general := by
     rw [projectOf_general]; exact List.mem_map.2 ⟨i, hi, rfl⟩
-  obtain ⟨hold, hm, _⟩ := general_unlisted_unaffected limit _ _ _ hg hadd hch haff hun
+  obtain ⟨o, hold, hk, _, hun, _⟩ := common_compared limit _ _ _ hg hadd
   rw [projectOf_general] at hold
-  obtain ⟨j, hj, he⟩ := List.mem_map.1 hold
-  exact ⟨read x i hm, j, hj, he, read old j (he ▸ hm)⟩
+  obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hold
+  refine ⟨j, hj, hk, ?_⟩
+  by_cases hm : (generalOf old.find j).missing = [] ∧ (generalOf x.find i).missing = []
+  · exact Or.inr ⟨read x i hm.2, read old j hm.1⟩
+  · exact Or.inl (hun (by
+      by_cases h : (generalOf old.find j).missing = []
+      · exact Or.inr fun h' => hm ⟨h, h'⟩
+      · exact Or.inl h))
 
 /-- 題名: 索引に挙げたどの要件にも表示モデルのページがあり、抽出できた文のそれぞれに表示がある
 

@@ -630,43 +630,26 @@ theorem impact_unconfirmed (limit : Nat) (po pn : Project) (ro rn : List Digest)
 
 /-! ### The two sets -/
 
-/-- What the comparison finds besides the added, removed and changed requirements
-(`requirementDelta`): the unchanged requirements below which something differs, and the
-described verification targets.
-
-意味: 与えられた 2 つの要件の集合（古い方と新しい方）の比較のうち、下の依存に違いがある要件、検証対象の説明の増減。書かれているものの比較であり、意味が変わったかどうかは判定しない。 -/
-structure Diff where
-  /-- Unchanged requirements below which something differs. -/
-  generalAffected : List GeneralItem
-  /-- Unchanged requirements whose dependencies cannot be compared. -/
-  generalUnconfirmed : List GeneralItem
-  /-- Described verification targets. A changed one is in both lists. -/
-  targetInfos : Change TargetInfo := ⟨[], []⟩
-  deriving DecidableEq, Repr
-
 /-- What a requirement rests on: its statements and its assumptions.
 
 意味: 要件が拠って立つ宣言。比較で、影響を調べるときの起点になる。文と前提。 -/
 def GeneralItem.roots (g : GeneralItem) : List Digest := g.statements ++ g.premises
 
-/-- A requirement that names something that could not be read is not compared: it is never
-unaffected.
+/-- A requirement that is in both sets, with what was found of its statements, its assumptions and
+everything below them. Whatever else differs of the requirement plays no part.
 
-意味: 要件の影響の判定。文か前提に、読み取れなかったものがあれば「影響未確認」である。 -/
-def generalImpact (limit : Nat) (old new : Project) (g : GeneralItem) : Impact :=
-  if g.missing = [] then impact limit old new g.roots g.roots else .unconfirmed
+意味: 両方の集合にある要件 1 つについて、文と前提とそれらの依存を比べた結果。古い方と新しい方の要件と、影響の判定。要件の題名や説明が同時に変わっていても、判定は変わらない。 -/
+structure ItemImpact where
+  old : GeneralItem
+  new : GeneralItem
+  impact : Impact
+  deriving DecidableEq, Repr
 
-/-- **Comparison of two given sets of requirements.**
+/-- If one of the two names something that could not be read, the impact is unconfirmed.
 
-意味: 与えられた 2 つの要件の集合 `old`（古い方）と `new`（新しい方）を比べる。下の依存に違いがある要件、依存を比べられない要件、検証対象の説明の増減を求める。
-
-例: 基準として渡された以前の要件一式と、現在の要件一式の比較。 -/
-def diff (limit : Nat) (old new : Project) : Diff :=
-  { generalAffected := new.general.filter fun g =>
-      old.general.contains g && generalImpact limit old new g == .possiblyAffected
-    generalUnconfirmed := new.general.filter fun g =>
-      old.general.contains g && generalImpact limit old new g == .unconfirmed
-    targetInfos := change old.targets new.targets }
+意味: 同じ要件の古い方 `o` と新しい方 `n` の、影響の判定。どちらかの文か前提に、読み取れなかったものがあれば「影響未確認」である。 -/
+def itemImpact (limit : Nat) (old new : Project) (o n : GeneralItem) : Impact :=
+  if o.missing = [] ∧ n.missing = [] then impact limit old new o.roots n.roots else .unconfirmed
 
 /-! ### What changed of a listed requirement
 
@@ -736,6 +719,10 @@ def premiseMoves (o n : GeneralItem) : List PremiseMove :=
       let c := change (o.premisesOf q) (n.premisesOf p)
       if c.added = [] ∧ c.removed = [] then none
       else some ⟨p.id, p.kind, c.added.eraseDups, c.removed.eraseDups⟩
+
+/-- 意味: 要件 `own` の命題のうち、識別子と種類が同じ命題が要件 `other` に無いもの。 -/
+def unpairedPropositions (own other : GeneralItem) : List PropositionInfo :=
+  own.propositions.filter fun p => !other.propositions.any fun q => q.id == p.id && q.kind == p.kind
 
 /-- 意味: 2 つの要件の前提が違うか。前提の内容が違うか、同じ命題の置く前提が違うとき。並び順の違いは数えない。 -/
 def premisesDiffer (o n : GeneralItem) : Bool :=
@@ -1515,44 +1502,89 @@ def linkChanges (old new : Project) : List (GeneralItem × List String × List S
       if a = b then none else some (g, a, b)
     | _ => none
 
-/-- 題名: 追加・変更・影響の可能性あり・影響未確認のどれにも挙がらない要件は、文も前提も、それらの推移的な依存も古い方と同じで、読み取れなかったものは 1 つも無い
+/-- The requirements that are in both sets: the ones with the same content, and the pairs listed as
+changed.
 
-**どの一覧にも挙がらない要件は、変わっておらず、同じものに依っている。** 題名や説明も、挙げている文も、
-置いている前提（共通の前提と命題だけの前提）も同じで、それらが直接または間接に依存するものも、両方の集合で
-同じである。文か前提に読み取れなかったものがある要件は、必ず、どれかの一覧に挙がる。
+意味: 両方の集合にある要件の、古い方と新しい方の組の一覧。内容が同じ要件と、変更として組になった要件。 -/
+def commonItems (old new : List GeneralItem) : List (GeneralItem × GeneralItem) :=
+  (new.filter old.contains).map (fun g => (g, g)) ++
+    (requirementDelta old new).changed.map fun c => (c.1, c.2.1)
+
+/-- What the comparison finds besides the added, removed and changed requirements
+(`requirementDelta`): what was found below every requirement that is in both sets, and the
+described verification targets.
+
+意味: 与えられた 2 つの要件の集合（古い方と新しい方）の比較のうち、文・前提・依存に違いがあるか確かめられない要件と、検証対象の説明の増減。書かれているものの比較であり、意味が変わったかどうかは判定しない。 -/
+structure Diff where
+  /-- The requirements in both sets whose statements, assumptions or dependencies differ or could
+  not be compared. -/
+  impacts : List ItemImpact
+  /-- Described verification targets. A changed one is in both lists. -/
+  targetInfos : Change TargetInfo := ⟨[], []⟩
+  deriving DecidableEq, Repr
+
+/-- **Comparison of two given sets of requirements.**
+
+意味: 与えられた 2 つの要件の集合 `old`（古い方）と `new`（新しい方）を比べる。両方にあるすべての要件について、文・前提・依存に違いがあるか、確かめられないものと、検証対象の説明の増減を求める。
+
+例: 基準として渡された以前の要件一式と、現在の要件一式の比較。 -/
+def diff (limit : Nat) (old new : Project) : Diff :=
+  { impacts := ((commonItems old.general new.general).map fun p =>
+      ⟨p.1, p.2, itemImpact limit old new p.1 p.2⟩).filter (·.impact != .unaffected)
+    targetInfos := change old.targets new.targets }
+
+/-- 題名: 両方の集合にある要件は、ほかに何が変わっていても、文も前提もそれらの推移的な依存も同じであるか、影響があるもの・確かめられないものとして挙がるかのどちらかである
+
+**両方にある要件のすべてについて述べる。** 題名や説明だけが同時に変わった要件も含む。新しい方の要件は、
+「追加」に挙がらなければ、古い方のどの要件と比べたかが決まる。比べた 2 つのどちらかに、読み取れなかった
+文か前提があれば、必ず「影響未確認」として挙がる。何も挙がらなければ、文と前提も、それらが直接または
+間接に依存するものも、両方の集合で同じである。
 
 変数:
 * `limit` — 依存をたどる歩数の上限。例: 10000
 * `old` — 古い方の要件の集合のプロジェクト。例: 以前の時点の要件一式
 * `new` — 新しい方の要件の集合のプロジェクト。例: 現在の要件一式
-* `g` — 新しい方の要件。例: `REQ-12`
-* `o` — 変更の組の、古い方の要件。例: `REQ-12` の以前の版
-* `ks` — その組の違いの種類。例: 「条件の文」
-* `r` — その要件の文と前提から下の依存の全体（両方の集合に共通するもの）。例: 文、前提、定義 `totalAmount` と、それぞれの依存先 -/
-theorem general_unlisted_unaffected (limit : Nat) (old new : Project) (g : GeneralItem)
-    (hg : g ∈ new.general) (hadd : g ∉ (requirementDelta old.general new.general).added)
-    (hch : ∀ o ks, (o, g, ks) ∉ (requirementDelta old.general new.general).changed)
-    (haff : g ∉ (diff limit old new).generalAffected)
-    (hun : g ∉ (diff limit old new).generalUnconfirmed) :
-    g ∈ old.general ∧ g.missing = [] ∧
-      ∃ r, Covers old.deps g.roots r ∧ Covers new.deps g.roots r := by
-  have hold : g ∈ old.general := by
-    rcases (requirementDelta_covers old.general new.general).1 g hg with h | h | ⟨o, _, _, h⟩
-    · exact h
+* `g` — 新しい方の要件。例: 題名を書き換えた `REQ-12`
+* `o` — 比べた、古い方の要件。例: `REQ-12` の以前の版
+* `ks` — 変更の組の違いの種類。例: 「題名」
+* `i` — その要件について挙がった影響の判定。例: 「影響の可能性」
+* `r` — 文と前提から下の依存の全体（両方の集合に共通するもの）。例: 文、前提、定義 `totalAmount` と、それぞれの依存先 -/
+theorem common_compared (limit : Nat) (old new : Project) (g : GeneralItem)
+    (hg : g ∈ new.general) (hadd : g ∉ (requirementDelta old.general new.general).added) :
+    ∃ o ∈ old.general, o.key = g.key ∧
+      (o = g ∨ ∃ ks, (o, g, ks) ∈ (requirementDelta old.general new.general).changed) ∧
+      ((o.missing ≠ [] ∨ g.missing ≠ []) → ⟨o, g, .unconfirmed⟩ ∈ (diff limit old new).impacts) ∧
+      ((∃ i, ⟨o, g, i⟩ ∈ (diff limit old new).impacts) ∨
+        o.roots = g.roots ∧ ∃ r, Covers old.deps o.roots r ∧ Covers new.deps g.roots r) := by
+  have pair : ∃ o ∈ old.general, o.key = g.key ∧
+      (o = g ∨ ∃ ks, (o, g, ks) ∈ (requirementDelta old.general new.general).changed) ∧
+      (o, g) ∈ commonItems old.general new.general := by
+    rcases (requirementDelta_covers old.general new.general).1 g hg with h | h | ⟨o, ho, hk, h⟩
+    · exact ⟨g, h, rfl, Or.inl rfl, List.mem_append_left _
+        (List.mem_map.2 ⟨g, List.mem_filter.2 ⟨hg, by simpa using h⟩, rfl⟩)⟩
     · exact absurd h hadd
-    · exact absurd h (hch _ _)
-  simp only [diff, List.mem_filter, hg, true_and, Bool.and_eq_true, List.contains_iff_mem,
-    hold, beq_iff_eq] at haff hun
-  have hi : generalImpact limit old new g = .unaffected := by
-    cases h : generalImpact limit old new g
-    · rfl
-    · exact absurd h haff
-    · exact absurd h hun
-  unfold generalImpact at hi
-  by_cases hm : g.missing = []
-  · simp only [hm, ite_true] at hi
-    exact ⟨hold, hm, (unaffected_same_dependencies _ _ _ _ _ hi).2⟩
-  · simp [hm] at hi
+    · exact ⟨o, ho, hk, Or.inr ⟨_, h⟩, List.mem_append_right _ (List.mem_map.2 ⟨_, h, rfl⟩)⟩
+  obtain ⟨o, ho, hk, hc, hp⟩ := pair
+  have listed : itemImpact limit old new o g ≠ .unaffected →
+      ⟨o, g, itemImpact limit old new o g⟩ ∈ (diff limit old new).impacts := fun h =>
+    List.mem_filter.2 ⟨List.mem_map.2 ⟨_, hp, rfl⟩, by simpa using h⟩
+  refine ⟨o, ho, hk, hc, fun hm => ?_, ?_⟩
+  · have hi : itemImpact limit old new o g = .unconfirmed := by
+      unfold itemImpact
+      split
+      · rename_i h
+        exact absurd h fun h => hm.elim (· h.1) (· h.2)
+      · rfl
+    have := listed (by rw [hi]; decide)
+    rwa [hi] at this
+  · by_cases hi : itemImpact limit old new o g = .unaffected
+    · refine Or.inr ?_
+      unfold itemImpact at hi
+      split at hi
+      · obtain ⟨hr, r, h1, h2⟩ := unaffected_same_dependencies _ _ _ _ _ hi
+        exact ⟨hr, r, h1, hr ▸ h2⟩
+      · cases hi
+    · exact Or.inl ⟨_, listed hi⟩
 
 /-! ## The catalog -/
 

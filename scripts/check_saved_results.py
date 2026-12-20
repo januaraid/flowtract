@@ -577,7 +577,7 @@ def check_difference(x):
             return None
         d = json.loads((out / "diff.json").read_text(encoding="utf-8"))["diff"]
         check(not d["added"] and not d["removed"], f"{what}: no requirement is listed as added or removed")
-        return d, {c["new"]["item"]["id"]: c for c in d["changed"]}, {a["key"][2]: a for a in d["affected"]}, sorted(k[2] for k in d["unconfirmed"])
+        return d, {c["new"]["item"]["id"]: c for c in d["changed"]}, {a["key"][2]: a for a in d["impacts"] if a["impact"] == "affected"}, {a["key"][2]: a for a in d["impacts"] if a["impact"] == "unconfirmed"}
 
     def content(name):
         def expect(what, d, changed, affected, unconfirmed):
@@ -597,21 +597,42 @@ def check_difference(x):
         check(not changed and not unconfirmed and set(affected) == {"T-01", common} and all(any(c["premise"] for c in a["causes"]) for a in affected.values()),
               f"{what}: every requirement is listed as possibly affected through a premise ({sorted(affected)})")
 
-    def schema(table, change, columns):
+    def retitled(what, d, changed, affected, unconfirmed):
+        """A changed definition below a premise is told of a requirement whose title changed at the same time too."""
+        check(changed.get("T-01", {}).get("kinds") == ["title"] and not unconfirmed and set(affected) == {"T-01", common}
+              and all(any(c["premise"] for c in a["causes"]) for a in affected.values()),
+              f"{what}: both requirements are listed as possibly affected through a premise, the retitled one too ({sorted(affected)}, {sorted(changed)})")
+
+    def renamed(what, d, changed, affected, unconfirmed):
+        c = changed.get("T-01", {"kinds": [], "propositionsAdded": [], "propositionsRemoved": []})
+        check([p["id"] for p in c["propositionsRemoved"]] == ["T-01.second"] and [(p["id"], large in p["premises"], far in p["premises"]) for p in c["propositionsAdded"]] == [("T-01.other", True, True)],
+              f"{what}: both propositions are shown, with the assumptions of each ({c['propositionsRemoved']}, {c['propositionsAdded']})")
+
+    def constant(what, d, changed, affected, unconfirmed):
+        check(d["schemas"]["compared"] is False and d["schemas"]["premiseChanged"] is True, f"{what}: the schemas are not compared, and that is said as a changed premise ({d['schemas']})")
+
+    def schema(table, change, columns, premise):
         def expect(what, d, changed, affected, unconfirmed):
+            named = d["schemas"]["tables"][0]["premises"] if d["schemas"]["tables"] else []
+            check(d["schemas"]["premiseChanged"] is premise and (set(named) == {large, enough, far}) is premise,
+                  f"{what}: announced as a changed premise, with the assumptions about the table: {premise} ({d['schemas']['premiseChanged']}, {named})")
             check(not changed and not affected and not unconfirmed and d["schemas"]["compared"] is True
                   and [(t["table"], t["change"], [(c["name"], c["change"]) for c in t["columns"]]) for t in d["schemas"]["tables"]] == [(table, change, columns)],
                   f"{what}: the table is listed once, and no requirement ({d['schemas']})")
         return expect
 
     def nothing(what, d, changed, affected, unconfirmed):
-        check(not changed and not affected and not unconfirmed and not d["premiseDeclarations"] and d["schemas"] == {"compared": True, "tables": []}, f"{what} changed: nothing is listed")
+        check(not changed and not affected and not unconfirmed and not d["premiseDeclarations"] and d["schemas"] == {"compared": True, "premiseChanged": False, "undetermined": [], "tables": []}, f"{what} changed: nothing is listed")
 
     def required(new):
         cv.declare_required(new, "customer_id")
 
     def edit(name, before, after):
         return lambda new: replace_in(new / "Shop" / name, before, after)
+
+    def schemas_renamed(new):
+        replace_in(new / "flowtract.toml", 'schemas = "Shop.inputs"', 'schemas = "Shop.inputTables"')
+        replace_in(new / "Shop" / "Inputs.lean", "def inputs :", "def inputTables :")
 
     requirements = "PipelineTest/Requirements.lean"
     old = project("difference-old")
@@ -625,10 +646,14 @@ def check_difference(x):
              ("an assumption of one proposition, put on another one too", edit(requirements, "assumptions := [``Shop.PipelineTest.far]", "assumptions := [``Shop.PipelineTest.far, ``Shop.PipelineTest.ordersLarge]"), moved),
              ("an assumption of one proposition, made a common one", lambda new: (edit(requirements, "assumptions := [``Shop.PipelineTest.ordersLarge]", "assumptions := []")(new),
                                                                                 edit(requirements, "commonAssumptions := [``Shop.PipelineTest.ordersEnough]", "commonAssumptions := [``Shop.PipelineTest.ordersEnough, ``Shop.PipelineTest.ordersLarge]")(new)), moved),
-             ("the mode of a column of a declared input schema", required, schema("flowtract-fixture.raw.orders", "changed", [("customer_id", "changed")])),
+             ("the mode of a column of a declared input schema", required, schema("flowtract-fixture.raw.orders", "changed", [("customer_id", "changed")], True)),
+             ("the type of a column of a declared input schema", edit("Inputs.lean", 'name := "amount_cents", type := .int64', 'name := "amount_cents", type := .numeric'), schema("flowtract-fixture.raw.orders", "changed", [("amount_cents", "changed")], True)),
+             ("the name of the constant that declares the schemas", schemas_renamed, constant),
+             ("a definition below a common assumption, and the title of the requirement", lambda new: (edit(requirements, "Prop := 0 ≤ n", "Prop := 1000 ≤ n")(new), edit(requirements, 'title := "Every valid order is an order of the source."', 'title := "Valid orders come from the source."')(new)), retitled),
+             ("the identifier of a proposition, and one more assumption of it", lambda new: (edit(requirements, "T-01.second", "T-01.other")(new), edit(requirements, "assumptions := [``Shop.PipelineTest.far]", "assumptions := [``Shop.PipelineTest.far, ``Shop.PipelineTest.ordersLarge]")(new)), renamed),
              ("a table added to the declared input schemas", edit("Inputs.lean", '  [ { table := "flowtract-fixture.raw.orders"', '  [ { table := "flowtract-fixture.raw.new", columns := [ { name := "a", type := .int64 } ] },\n    { table := "flowtract-fixture.raw.orders"'),
-              schema("flowtract-fixture.raw.new", "added", []))]
-    files = [new / "Shop" / requirements, new / "Shop" / "PipelineTest" / "Far.lean", new / "Shop" / "Inputs.lean"]
+              schema("flowtract-fixture.raw.new", "added", [], False))]
+    files = [new / "flowtract.toml", new / "Shop" / requirements, new / "Shop" / "PipelineTest" / "Far.lean", new / "Shop" / "Inputs.lean"]
     originals = [f.read_bytes() for f in files]
     for what, change, expect in cases:
         change(new)
@@ -639,13 +664,18 @@ def check_difference(x):
             f.write_bytes(data)
 
     # a name that no declaration has: compared with itself, the requirement is not "unchanged"
+    # and neither is it when its title changed at the same time
     unread = project("difference-unread", "[`Shop.PipelineTest.nowhere]")
     build(unread)
-    found = compared("an assumption that cannot be read", unread, unread)
-    if found:
-        d, changed, affected, unconfirmed = found
-        check(unconfirmed == ["T-01", common] and not changed and not affected and all(names == ["Shop.PipelineTest.nowhere"] for _, names in d["unconfirmedMissing"]),
-              f"an assumption that cannot be read: the requirements are listed as not confirmed, with the name ({d['unconfirmedMissing']})")
+    other = project("difference-unread-title", "[`Shop.PipelineTest.nowhere]")
+    edit(requirements, 'title := "Every valid order is an order of the source."', 'title := "Valid orders come from the source."')(other)
+    for what, made, kinds in (("an assumption that cannot be read", unread, {}), ("an assumption that cannot be read, and the title", other, {"T-01": ["title"]})):
+        found = compared(what, made, unread)
+        if found:
+            _, changed, affected, unconfirmed = found
+            check(set(unconfirmed) == {"T-01", common} and {k: c["kinds"] for k, c in changed.items() if k == "T-01"} == kinds and not affected
+                  and all(x["missing"] == ["Shop.PipelineTest.nowhere"] for x in unconfirmed.values()),
+                  f"{what}: the requirements are listed as not confirmed, with the name ({unconfirmed}, {sorted(changed)})")
 
 
 def main():
