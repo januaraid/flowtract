@@ -47,7 +47,7 @@ reading_names Flowtract.Catalog.display_comparison : "limit" => "歩数の上限
 reading_names Flowtract.Describe.Check.systemItems_conditions : "group" => "索引の名前"
 reading_names Flowtract.Describe.Check.systemItems_premises : "group" => "索引の名前"
 reading_names Flowtract.Catalog.unlisted_read : "limit" => "歩数の上限", "old" => "比較の基準", "ks" => "違いの種類"
-reading_names Flowtract.Schema.deltaBy_iff : "key" => "見出しの求め方", "old" => "古い方", "new" => "新しい方"
+reading_names Flowtract.Schema.deltaBy_iff : "eqItem" => "項目の等しさの判定手続き", "eqKey" => "見出しの等しさの判定手続き", "key" => "見出しの求め方", "old" => "古い方", "new" => "新しい方"
 reading_names Flowtract.Schema.compare_tables : "old" => "古い方", "new" => "新しい方", "ts" => "違いのあるテーブル"
 reading_names Flowtract.Schema.compare_unread : "old" => "古い方", "new" => "新しい方"
 reading_names Flowtract.Describe.Check.system_shown : "limit" => "歩数の上限", "group" => "索引の名前"

@@ -33,7 +33,7 @@ def deltaBy {α κ : Type} [DecidableEq α] [DecidableEq κ] (key : α → κ) (
 * `k` — 見出し。例: `flowtract-fixture.raw.orders`
 * `a` — その見出しを持つ古い方の項目。例: 以前の列を持つテーブル
 * `b` — その見出しを持つ新しい方の項目。例: 現在の列を持つテーブル -/
-theorem deltaBy_iff {α κ : Type} [DecidableEq α] [DecidableEq κ] (key : α → κ)
+theorem deltaBy_iff {α κ : Type} [eqItem : DecidableEq α] [eqKey : DecidableEq κ] (key : α → κ)
     (old new : List α) (k : κ) (a b : List α) :
     (k, a, b) ∈ deltaBy key old new ↔
       a = old.filter (key · == k) ∧ b = new.filter (key · == k) ∧ a ≠ b := by
