@@ -60,4 +60,6 @@ reading_names Flowtract.Assist.accepted_proof_not_called_missing :
   "e" => "今回の証明目標", "d" => "宣言された証明目標", "o" => "観察結果", "v" => "報告された判定"
 reading_names Flowtract.Verify.Status.headline_abnormal : "established" => "成立したかどうか", "differ" => "列の相違の有無"
 
+reading_names Flowtract.Verify.fault_none_statements : "n" => "文の定数名", "cs" => "述べられた列"
+
 end Flowtract.Words

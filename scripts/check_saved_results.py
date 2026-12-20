@@ -417,7 +417,7 @@ def check_refusals(x, project, data):
         ("a trust statement left out", rehashed(swap(b'\n  "trustBoundary": [\n    "', b'\n  "trustBoundary": [\n    "(left out) ')), "contradicts itself"),
         ("a source file shown otherwise", rehashed(swap(b'"path": "lakefile.toml"', b'"path": "lakefile2.toml"')), "identification of the files"),
         ("other SQL shown", rehashed(swap(b"0 < amount_cents", b"9 < amount_cents")), "identification of the implementation"),
-        ("no conditions", rehashed(re.sub(rb'\n  "conditions": \[\n.*?\n  \],', b'\n  "conditions": [],', data, count=1, flags=re.S)), "twelve conditions"),
+        ("no conditions", rehashed(re.sub(rb'\n  "conditions": \[\n.*?\n  \],', b'\n  "conditions": [],', data, count=1, flags=re.S)), "not exactly the conditions of a verification"),
         ("a member more", rehashed(swap(b'\n  "established"', b'\n  "approved": true,\n  "established"')), "members"),
         ("a key twice", rehashed(doubled), "cannot be used"),
         ("not JSON", data[:200], "cannot be used"),

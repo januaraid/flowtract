@@ -71,6 +71,7 @@ reading_noun vsRunKind : "保存した実行の終わり方"
 reading_noun vsRunKindNormal : "通常の終わり方" note "終了コード 0 か 1。" := RunKind.normal
 reading_noun vsRunKindConflicting : "証拠の矛盾による終わり方" note "終了コード 5、理由のコード evidenceConsistent。" := RunKind.conflictingEvidence
 reading_noun vsRunKindInterrupted : "資源の上限による中断" note "終了コード 5、理由のコード timeLimit か memoryLimit。" := RunKind.interrupted
+reading_noun vsRunKindInvalid : "入力の不備による終わり方" note "終了コード 3。" := RunKind.invalidInput
 reading_noun vsRunKindAnomaly : "処理の失敗による終わり方" note "それ以外の終了コード 5。" := RunKind.technicalAnomaly
 reading_phrase vsRunKindOf (e : Nat) (c : String) : "終了コード：{e}と理由のコード：{c}から決まる実行の終わり方" := runKind e c
 
@@ -149,6 +150,7 @@ reading_phrase vsPresentKnown (ts : List TargetStates) : "{ts}のうち、保存
 reading_phrase vsStateOf (known : List (String × RequirementState)) (r : Catalog.ItemRef) : "{known}にある{r}の要件の証明状況の記録（無ければ値なし）" := stateOf known r
 reading_noun vsHeadline : "概要の最初の文"
   note "対象 1 つについて、概要で最初に示す結論。証明済み、未証明あり、反例あり、形式化された条件なし、通常でない終わり方、状況を求められない、再検証が必要、確認できない、のどれか。" := Headline
+reading_phrase vsHeadlineAbnormal (k : RunKind) : "実行が{k}で終わったことを述べる文" := Headline.abnormal k
 reading_noun vsHeadlineAllProved : "形式化済みの条件がどれも証明済みという文" := Headline.allProved
 reading_noun vsCorrespondence : "照合結果" note "保存した検証結果と現在の対象との対応。一致する、再検証が要る、確認できない、のどれか。検証の結果とは別の情報である。" := Verify.Saved.Correspondence
 reading_phrase vsHeadlineOf (c : Verify.Saved.Correspondence) (e d : Bool) (st : States) : "照合結果{c}、検証が成立したか{e}、出力の列が違うか{d}、状況{st}から決まる、概要の最初の文" := headline c e d st
