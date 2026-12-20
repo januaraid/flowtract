@@ -30,6 +30,7 @@
    メッセージの先頭に「語: 」の形で書く。メッセージは、どのパスが、なぜ断られ、どうすればよいかを書く。3 で終わるときに標準エラーに出る 1 行の JSON には、規則の語が `cause`、そのパスが `path` として
    別のメンバーでも入る（4 はテキストだけ。モデル生成器が断ったもの〔`formalPackageNotOfThisTool` など〕は、メッセージの中だけに書かれる。書き方は `docs/verify-guide.md` 7 章と同じ）。
    そのために要ること: プロジェクトに **`lakefile.toml`**（`lakefile.lean` のプロジェクトは 4。ローカルのパスで要求したパッケージに `lakefile.lean` が在る場合も 4）と **`lake-manifest.json`**（無ければ 3。`lake update` を 1 回実行して作る）が在ること、
+   リビジョンを固定して要求したパッケージ（Mathlib など）が、マニフェストのリビジョンで取得済みであること（無い、壊れている、別のリビジョンに在るときは、取得せずに 3、`packageNotAsPinned`。`docs/verify-guide.md` 7 章）、
    Lean のツールチェーンが入っていること（場所は `flowtract` が見つける。`docs/verify-guide.md` 2 章）。ビルドは、プロジェクトの Lean のコードを、呼び出した人の権限で実行しうる（`verify` と同じ。隔離はしない）。
    同じプロジェクトへの実行は、`verify`・`check`・`instruct`・`translate` のどれも、領域のロックで 1 つずつになる（2 つめは待つ）。`.flowtract` は、Git の管理から外す。
    時間の目安（開発機の Windows、この fixture、`scripts/check_translate.py` の測定、5 回の実行）: `mart.valid_orders` の 1 回の `translate` は、宣言のモジュールのビルドを含めて、

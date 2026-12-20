@@ -509,9 +509,10 @@ theorem refuses_finish (i : StepInput) (st : Static) (p : Progress) : Refuses (f
 * `i` — 1 段の入力 -/
 theorem reading_refused_exit (i : StepInput) (h : i.reading.outcome ≠ .delivered) :
     2 ≤ Cli.exitCode i.reading.outcome := by
-  have hk : Adapter.readKind i.reading.outcome = true := Adapter.readAnswer_kind i.read
+  have hk : Adapter.readKind i.reading.outcome = true := Adapter.readAnswer_kind _
   revert h hk
-  cases i.reading.outcome <;> intro h hk <;> first | exact absurd rfl h | (exact absurd hk (by decide)) | decide | cases hk
+  cases i.reading.outcome <;> intro h hk <;>
+    first | exact absurd rfl h | exact Nat.le_of_ble_eq_true rfl | cases hk
 
 /-- 題名: 変換が理由を示して断るとき、その終了コードは 2 以上であり、成功（0）とも、検証の不成立（1）とも取り違えられない
 
