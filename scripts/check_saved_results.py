@@ -28,7 +28,7 @@ of conditions) reach the
 refusal; that a result is not saved inside the Lean project; that the writing follows
 the rules for generated files; that the catalog carries the results, and that `verify` takes none; that `docs` and
 `docs-site` change no file they read and none that is not in the record of their earlier catalog, also when they
-fail or two of them run at once; that a proposition of a required package is looked at by the quality check.
+fail, two of them run at once or one is killed; that a proposition of a required package is looked at by the quality check, and one that is not declared is listed and shown as missing.
 
 It also runs the comparison of two sets of requirements (`docs --baseline`) through the product: a change of the
 content of an assumption (also of one in a module the catalog is not about), of a definition below it, or of which
@@ -567,6 +567,23 @@ def check_outputs(x, project, results):
     codes = sorted(p.returncode for p in runs)
     r.runs += 2
     check(codes in ([0, 0], [0, 3]) and state(both) == own, f"two runs at once into one directory: one delivers the whole catalog, the other ends with 0 or 3 (exits {codes}: {[text(s)[-200:] for s in said]})")
+    # a run that is killed while it writes: the next one is not blocked, delivers the whole catalog and leaves nothing else
+    # (every step of the writing is gone through by the unit test of claim.rs; here the process is really ended)
+    for place in ("a new directory", "an earlier catalog"):
+        for after in (0, 0.002, 0.005):
+            out = x.fresh("killed")
+            if place == "an earlier catalog":
+                shutil.copytree(both, out, dirs_exist_ok=True)
+            more = [] if place == "a new directory" else ["--overwrite", "yes"]
+            p = subprocess.Popen(command(out) + more, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=r.env)
+            while p.poll() is None and not (out / ".flowtract-catalog.writing").exists():
+                pass
+            time.sleep(after)
+            p.kill()
+            p.wait()
+            found = len(state(out)) if out.is_dir() else 0
+            code, said, _ = docs(r, project, out, ["--overwrite", "yes"])
+            check(code == 0 and state(out) == own, f"after a run killed while it wrote into {place} ({found} files found), the next one delivers the catalog and nothing else (exit {code}: {text(said)[:200]})")
     # docs-site meets a file that is not in the record of the catalog it would replace
     product = r.dev.with_name(r.dev.name.replace("flowtract-dev", "flowtract"))
     catalogs, page = x.fresh("catalogs"), "flowtract-catalog.html"
@@ -660,6 +677,16 @@ def check_untitled(x):
         expected = [] if titled else [f"{TEST}.{name}"]
         check(found is not None and [f.get("declaration") for f in found] == expected and all(f.get("place") for f in found),
               f"the quality check lists the proposition {'no more' if titled else 'with its place'} ({found})")
+    # a condition that names a proposition nobody declared
+    replace_in(requirements, "statement := ``Shop.PipelineTest.rowsFromOrders }", "statement := ``Shop.PipelineTest.rowsFromOrders }, { id := \"T-01.gone\", statement := `Shop.PipelineTest.notThere }")
+    lake(x.r, project)
+    pages = x.fresh("catalog")
+    code, said, _ = docs(x.r, project, pages)
+    quality = json.loads((pages / "quality.json").read_text(encoding="utf-8")) if code == 0 else {}
+    found = [(f.get("declaration"), bool(f.get("place"))) for f in quality.get("findings", []) if f.get("issue") == "not-found"]
+    check(found == [(f"{TEST}.notThere", True)], f"the quality check lists a named proposition that is not declared, with its place ({code}, {found}: {text(said)[:200]})")
+    shown = [p.get("missing") for c in json.loads((pages / "catalog.json").read_text(encoding="utf-8"))["requirements"] for p in c["item"]["parts"] if p.get("missing")] if code == 0 else None
+    check(shown == [[f"{TEST}.notThere"]], f"the catalog gives its condition the missing name ({shown})")
 
 
 ASSUMPTIONS = """def enough (n : Nat) : Prop := 0 ≤ n
