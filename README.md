@@ -422,7 +422,8 @@ there. What exit code 0 means, and what it does not, is under
 ## How it is meant to work
 
 1. **Requirements are Lean propositions.** A requirement on a final table is written in
-   Lean 4. The Lean specification is the only source of truth of a requirement; there
+   Lean 4. It also states the output columns of the table (name, type, order), which have
+   to be those of the SQL. The Lean specification is the only source of truth of a requirement; there
    is no separate natural-language requirement document.
 2. **SQL is translated deterministically** into a Lean model with a formal semantics
    (bags, NULL and three-valued logic, type bounds, errors, non-determinism).
@@ -699,16 +700,14 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   The compiled modules of Flowtract's formal package are used as found only when they
   are those the tool was built with (3 otherwise); the Lean distribution is compared
   by version and revision. Flowtract itself fetches nothing and lets `lake` fetch and
-  check out no package, nor download the compiled release of one: before `lake` is started, every package pinned to a revision must be in the
-  packages directory of the project (usually `.lake/packages`), be a Git repository of
-  its own and be at the pinned revision; otherwise the run ends with 3, names every
-  package that is not and says how to repair it (if one is damaged: remove the whole
-  packages directory first, and only then run `lake build` once; if packages are only
-  missing or at another revision: run `lake build` once). **Do the same before you run
-  `lake update` or `lake build` in a project whose packages directory is damaged, or whose
-  `lake-manifest.json` is missing or unreadable**: in a damaged package `lake` and `git`
-  work on a repository in a directory above it, which can be yours. Of a link remove only
-  the link, not what it leads to. Refused: a project
+  check out no package, nor download the compiled release of one. Before `lake` is
+  started, every package pinned to a revision must be there, be a Git repository of its
+  own and be at that revision; otherwise the run ends with 3, names every package that is
+  not and says how to repair it. **Before you run `lake` yourself in a project whose
+  packages are damaged or whose `lake-manifest.json` is missing, remove the whole
+  packages directory** (usually `.lake/packages`; of a link only the link): in a damaged
+  package `lake` and `git` work on a repository above it, which can be yours. The cases
+  are in `docs/verify-guide.md`, chapter 7. Refused: a project
   configured with `lakefile.lean`, or naming by a local path a package with a
   `lakefile.lean` or another configuration file (4), a project without
   `lake-manifest.json` (3; remove the packages directory if there is one, then run
@@ -765,8 +764,9 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   version does not have, a project the generator refuses); 5 a failure of the processing
   itself: the generator could not be started, reported a failure of its own processing
   (its exit code 5: the Lean toolchain is not installed or the distribution cannot be
-  loaded, the model cannot be written, an internal error after the project was read), ended without an exit code
-  or with a code it does not define, the model it wrote cannot be read or is malformed
+  loaded, the model cannot be written, an internal error after the project was read),
+  ended without an exit code or with a code it does not define, the model it wrote
+  cannot be read or is malformed
   (the model is the generator's own output; malformed catalog data given to `docs-site`
   is input, 3), a worker thread
   failed, or writing into the prepared output directory failed. 5 is used only where the
@@ -778,8 +778,10 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   where it is expected is reported as unusable input (3). A required toolchain that is
   not installed is a problem of the execution environment and ends with 5. `verify`,
   `check`, `instruct` and `translate` first have elan fetch it, within the time limit;
-  `read`, `docs` and `import-bq-schema` fetch nothing and name the command that installs it. 1 is used by `verify` and `check` only, 4 by `read`,
-  `translate` and the verification commands (see below).
+  `read`, `docs` and `import-bq-schema` fetch nothing and name the command that installs
+  it. 1 is used by `verify` and `check` only (for example a proposition is not proved, a
+  counterexample is confirmed, or an output column has another name than the
+  specification states), 4 by `read`, `translate` and the verification commands (see below).
 - No command connects to a database or runs SQL; there is no code for it.
 
 ## Current status
@@ -902,18 +904,20 @@ Available now:
   reviews were made; no review is called passed. The final checks on the three
   supported systems and in a browser are recorded in §3.25 of the plan.
 - **Phase E5-C3** (ordered by the owner on 2026-12-19; in progress; nothing of it is
-  approved). Built at `465d780`, with answers to independent reviews still under way:
-  every condition was evaluated again against its propositions (309 conditions, 272 with
-  propositions, 37 without), and each has a scene of use; normal execution is a
-  requirement Flowtract adds to every requirement system; a change of titles, purposes
+  approved). State `31be220e`; the last reviews and final checks are still under way:
+  every condition was evaluated again against its propositions (34 requirements, 322
+  conditions, 287 with propositions, 35 without; docs/condition-evaluation.md), and each
+  has a scene of use; the specification states the output columns of the final table
+  (name, type, order), and a difference from the SQL prevents an established
+  verification; normal execution is a
+  requirement Flowtract adds to every requirement system; packages are looked at before
+  `lake` is started and never fetched by Flowtract; a change of titles, purposes
   or descriptions no longer asks for a new verification; the overview page is simpler;
   the Lean executables use the shared libraries of the installed Lean toolchain; the
   principles by which Flowtract is developed are a project of their own in the catalog.
-  Known limit, open for the owner's decision: a requirement refers to output columns by
-  position and type only, so two output columns of the same type whose names are swapped
-  in the SQL do not prevent an established verification. What changed, what is not
+  What changed, what is not
   guaranteed and what was checked: docs/completion-plan.md §3.26 to §3.29; the open
-  items: its chapter 6, C3-1 to C3-8. No new binary is published in this phase.
+  items: its chapter 6, C3-2 to C3-8. No new binary is published in this phase.
 - **Phase E5-C1** (ordered by the owner on 2026-12-17; implemented by AI; on 2026-12-18
   the owner approved its basic design and work — **not the validity of what was
   written**; the final state of the implementer's work is `bddecfe`, and the
@@ -937,7 +941,7 @@ Available now:
     rebuilt from that structure equals the proposition (checked on every run by program
     code); otherwise the original Lean is shown. That the Japanese wording is right and
     that a reader understands it are not guaranteed (docs/readback-design.md). New
-    requirement REQ-49 (33 requirements now; its wording is the implementer's).
+    requirement REQ-49 (33 requirements then; its wording is the implementer's).
     Whether a reading can be made never changes a verification result.
   - *Structured descriptions.* The texts shown to people (overview, purposes, requirement
     and condition texts, scenes of use per condition) have typed roles in Lean. The
@@ -1637,13 +1641,14 @@ fixed revision may be used as compiled); the validity of what was written is not
 approved, and the formats, causes and exit classes are the implementer's design.
 
 What you write, in a Lean project of your own that depends on Flowtract's formal
-package: the requirement statements (propositions about the input database and the
-content of the final table), one requirement system per final table (requirements,
+package: the requirement statements (the output columns of the final table, and
+propositions about the input database and the content of that table), one requirement
+system per final table (requirements,
 conditions in words, and for each condition zero or more formal propositions), and
 later the list of evidence (which theorem proves which proposition). The project's
 `flowtract.toml` names them in a table `[verify]`. The project is configured with a
-`lakefile.toml` and has a `lake-manifest.json` (run `lake update` once; a packages directory that is already
-there is removed first); it may require other Lean packages.
+`lakefile.toml` and has a `lake-manifest.json` (run `lake update` once; remove a packages
+directory that is already there first); it may require other Lean packages.
 
 ```sh
 # 1. check the structure of the requirement draft (reads no pipeline; not a verification)
