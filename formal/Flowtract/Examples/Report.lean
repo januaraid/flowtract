@@ -87,10 +87,8 @@ theorem established_support :
     established.functions.all (fun x => !x.implemented && !x.implProved) = true ∧
     established.signatures.all (fun x => !x.implemented) = true := by decide
 
-/-- No counterexample. What is not guaranteed is listed. -/
-theorem established_limits :
-    established.refutations = [] ∧
-    established.notGuaranteed = [.successNotCovered ("ORDERS-PRESERVED", .post)] := by decide
+/-- No counterexample. -/
+theorem established_limits : established.refutations = [] := by decide
 
 /-! ### No proof presented -/
 

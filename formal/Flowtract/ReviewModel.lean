@@ -6,11 +6,6 @@ import Flowtract.Rejections
 Derived mechanically from a specification and a verification request, for the report
 (`Flowtract.Report`):
 
-* what is *not guaranteed* as far as the specification itself shows it (`notGuaranteed`):
-  the postconditions without a covering success obligation. A success guarantee counts as
-  covering a postcondition only where that follows: same statement, assumptions included
-  (`SuccessCovers`, `success_covered_sound`). An established verification of the product also
-  requires the proof of normal execution (`Flowtract.Verify.verified_normal_run`);
 * the counterexamples. One is shown only if it was validated against the generated goal
   under the stated assumptions and the proposition has no conflicting evidence
   (`refutation_sound`), and every validated counterexample of a proposition without
@@ -29,94 +24,6 @@ How the requirements themselves are shown to people is the catalog (`Flowtract.C
 namespace Flowtract.Review
 
 open Flowtract
-
-/-! ## What the specification does not guarantee -/
-
-/-- The success obligation `q` covers the proposition `p`: it belongs to the same
-requirement, has the **same statement**, and every assumption stated for it is stated
-for `p`. Then, wherever the assumptions of `p` hold, the run is guaranteed to succeed with
-an output that satisfies the statement of `p` (`success_covered_sound`). A success
-obligation with another statement or with further assumptions does not cover `p`. -/
-def SuccessCovers (s : SpecIdentity) (p q : PropSpec) : Prop :=
-  q.key = (p.id, .success) ∧ q.statement = p.statement ∧
-    ∀ a ∈ s.statedFor q, a ∈ s.statedFor p
-
-instance (s : SpecIdentity) (p q : PropSpec) : Decidable (SuccessCovers s p q) :=
-  inferInstanceAs (Decidable (q.key = (p.id, .success) ∧ q.statement = p.statement ∧
-    ∀ a ∈ s.statedFor q, a ∈ s.statedFor p))
-
-/-- Some success obligation of the specification covers `p`.
-
-意味: 命題 `p` が、同じ仕様のどれかの成功の義務に覆われていること。その成功の義務は同じ要件の識別子と同じ文を持ち、その前提はすべて `p` の前提でもある。覆われていれば、`p` の前提の下で実行の成功まで保証の対象になる。
-
-例: 事後条件「合計は負にならない」に対し、同じ文・同じ前提の成功の義務が仕様にある場合。 -/
-def SuccessCovered (s : SpecIdentity) (p : PropSpec) : Prop :=
-  ∃ q ∈ s.propositions, SuccessCovers s p q
-
-instance (s : SpecIdentity) (p : PropSpec) : Decidable (SuccessCovered s p) :=
-  inferInstanceAs (Decidable (∃ q ∈ s.propositions, SuccessCovers s p q))
-
-/-- What is **not** guaranteed, as far as it follows from the specification itself. A
-requirement that was never written down is not in this list: it cannot be.
-
-意味: 仕様そのものから分かる範囲での「保証されないこと」1 件。書かれなかった要件はここには現れない。
-
-例: 事後条件 `REQ-12` について「実行が成功することは保証の対象になっていない」。 -/
-inductive NotGuaranteed where
-  /-- The postcondition is not covered by a success obligation (`SuccessCovers`): under
-  its assumptions, a failing run is not excluded.
-
-  意味: その識別子の事後条件が、どの成功の義務にも覆われていないこと。その前提の下で、実行が失敗する場合は排除されていない。 -/
-  | successNotCovered (key : String × ObligationKind)
-  deriving DecidableEq, Repr
-
-/-- 意味: 仕様 `s` について「保証されないこと」の一覧を作る。成功の義務に覆われていない事後条件を、漏れなく、それだけを挙げる。
-
-例: 事後条件 2 件のうち 1 件だけに対応する成功の義務がある仕様なら、残りの 1 件が挙がる。 -/
-def notGuaranteed (s : SpecIdentity) : List NotGuaranteed :=
-  (s.propositions.filter fun p => decide (p.kind = .post ∧ ¬ SuccessCovered s p)).map
-    fun p => .successNotCovered p.key
-
-/-- 題名: 成功の保証が無いと挙がるのは、その識別の事後条件がどの成功の義務にも覆われていないとき、かつそのときに限る
-
-A missing success guarantee is listed for every postcondition that no success
-obligation covers — also when a success obligation with the same identifier exists but
-has another statement or further assumptions — and for nothing else.
-
-変数:
-* `s` — 要件の仕様。例: `sales_daily` の現在の仕様
-* `k` — 命題の識別子と保証の種類の組。例: （`REQ-12`、事後条件）
-* `p` — 仕様の命題で、その識別子と種類を持つもの。例: 事後条件「合計は負にならない」 -/
-theorem mem_notGuaranteed_success (s : SpecIdentity) (k : String × ObligationKind) :
-    .successNotCovered k ∈ notGuaranteed s ↔
-      ∃ p ∈ s.propositions, p.key = k ∧ p.kind = .post ∧ ¬ SuccessCovered s p := by
-  simp only [notGuaranteed, List.mem_map, List.mem_filter, decide_eq_true_eq,
-    NotGuaranteed.successNotCovered.injEq]
-  constructor
-  · rintro ⟨p, ⟨hp, hk, hn⟩, rfl⟩
-    exact ⟨p, hp, rfl, hk, hn⟩
-  · rintro ⟨p, hp, rfl, hk, hn⟩
-    exact ⟨p, ⟨hp, hk, hn⟩, rfl⟩
-
-/-! ## Covered postconditions and the verification -/
-
-/-- 題名: 検査器と検証の判定が健全で検証が成立したとき、成功の義務に覆われた事後条件には、同じ文の成功の証明目標がその前提の下で成り立つ
-
-**When a success guarantee is shown as covering a postcondition, it does.** If the
-verification is established (with sound checkers and a sound judgement `g`) and the proposition `p` is covered (`SuccessCovered`),
-there is a success obligation with the statement of `p` whose generated goal holds under
-the assumptions of `p`: wherever those assumptions hold, the run succeeds with an output
-satisfying that statement. -/
-theorem success_covered_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c)
-    (g : Request → Bool) (hg : VerifySound c g) (r : Request) (h : g r = true) (p : PropSpec)
-    (hcov : SuccessCovered r.spec p) :
-    ∃ q ∈ r.spec.propositions, q.kind = .success ∧ q.statement = p.statement ∧
-      (genGoal r.spec r.impl.version q (r.spec.statedFor p)).denote E := by
-  obtain ⟨q, hq, hk, hst, hsub⟩ := hcov
-  have hsem := verify_semantic_sound E c hc g hg r h
-  refine ⟨q, hq, ?_, hst, ?_⟩
-  · simpa [PropSpec.key] using (congrArg Prod.snd hk)
-  · exact denote_weaken E _ (r.spec.statedFor p) hsub (hsem q hq).1
 
 /-! ## Counterexamples -/
 
