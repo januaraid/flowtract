@@ -515,7 +515,7 @@
     var fs = folds(R), closed = new Set(), tech = technicalLines(R), techOpen = !tech.length;
     if (tech.length) {
       // what only identifies the table and its columns is behind a button; every constraint stays (the kinds are Lean's)
-      var tb = h('button', { type: 'button', class: 'techb', 'aria-expanded': 'false' }, '対象テーブルと列');
+      var tb = h('button', { type: 'button', class: 'techb', 'aria-expanded': 'false' }, '対象テーブルと出力の列' + (R.target && R.target.columns.length ? '（' + R.target.columns.length + '）: ' + R.target.columns.map(function (c) { return c[0] == null ? '位置 ' + c[2] : c[0]; }).join('、') : ''));
       tb.addEventListener('click', function () { techOpen = !techOpen; tb.setAttribute('aria-expanded', techOpen ? 'true' : 'false'); apply(); });
       var cols = R.target ? columnsTable(R.target.columns.map(function (c) { return [c[0] == null ? '位置 ' + c[2] : c[0], c[1]]; }), R.target.table) : null;
       box.insertBefore(h('div', { class: 'tech' }, tb, cols), rows[tech[0]]);

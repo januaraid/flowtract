@@ -3664,12 +3664,12 @@ def requirements : List Entry := [
           trust := "行がどのテーブルのものかを、組み立て直した命題から決めること（formal/Generator/Reading/Columns.lean）。"
           limits := "最終テーブルの列の名前は、要件の文が明示したものである。コンパイルした SQL の列の名前と一致するかは、検証が確かめる。" },
         statements := [``Flowtract.Reading.posOf_nameAt, ``Flowtract.Reading.nameAt_inj, ``Flowtract.Reading.nameAt_declared, ``Flowtract.Reading.columnsFor_agree] },
-      { title := "技術的な定義として扱うのは、要件の文の対象テーブル名と列の一覧だけで、どちらも証明目標の内容を変えない", description := {
+      { title := "命題の守るべきことと分けて示すのは、要件の文の対象テーブル名と出力の列の一覧だけで、どちらも証明目標の内容を変えない", description := {
           scene := some {
             who := "業務の要件を確かめる担当者"
-            situation := "要件の読み下しに、守るべきことと、列の一覧などの技術的な定義が並んでいる"
+            situation := "要件の読み下しに、値について守るべきことと、対象テーブルと列の一覧が並んでいる"
             wants := "守るべきことだけを先に読み、たたまれた部分に制約が隠れていないと信頼する" }
-          summary := "区別の根拠は構造体の項目だけである。挙げていない項目は、すべて守るべきこととして扱う。" },
+          summary := "区別の根拠は構造体の項目だけである。挙げていない項目は、すべて守るべきこととして扱う。出力の列も守るべき約束であり、証明ではなく、SQL の出力の列との照合が確かめる（REQ-50）。画面は、列の名前を、たたんだ見出しにも示す。" },
         statements := [``Flowtract.Reading.technical_fields, ``Flowtract.Reading.goal_without_identification] },
       { title := "利用シーンの書かれていない条件は、品質検査が、その場所とともに必ず挙げる", description := {
           scene := some {

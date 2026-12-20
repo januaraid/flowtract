@@ -19,6 +19,8 @@ reading_phrase ocDifferences (s a : List OutputColumn) : "仕様の列{s}と SQL
   note "名前は、大文字と小文字の違いも区別して比べる。" := columnDifferences s a
 
 reading_phrase ocRead (c : Checkers) (d : Digest) (t : String) : "{c}が成果物{d}から読む、{t}の出力の列の一覧" := c.outputColumns d t
+reading_phrase ocWith (c : Checkers) (f : Digest → String → Option (List OutputColumn)) :
+    "SQL の出力の列の読み取りだけを{f}に替えた{c}" := c.withOutputColumns f
 reading_phrase ocValid (c : Checkers) (r : Request) (p : PropSpec) :
     "{c}のもとで、{r}の SQL の出力の列は、{p}の文が述べる列と、数・順序・名前・型のすべてが一致する" := OutputColumnsValid c r p
 reading_phrase ocValidB (c : Checkers) (r : Request) (p : PropSpec) :
@@ -48,6 +50,7 @@ reading_names Flowtract.Verify.verified_output_columns : "sha" => "SHA-256の計
 reading_names Flowtract.Verify.verified_columns_agree : "rd" => "先の要件の文", "rd'" => "後の要件の文"
 reading_names Flowtract.established_columns : "cs" => "一致した出力の列"
 reading_names Flowtract.Spec.problems_nil_columns : "consts" => "定数の一覧", "cs" => "述べられた列"
+reading_names Flowtract.outputColumns_hide_no_counterexample : "f" => "別の読み取り"
 reading_names Flowtract.columnFaults_nil : "cs" => "述べられた列"
 reading_names Flowtract.Catalog.columnChanges_listed : "old" => "比較対象の一覧", "new" => "現在の一覧", "ds" => "違いの一覧"
 reading_names Flowtract.Verify.row_evidence_printed : "es" => "証拠の項目の一覧", "facts" => "事実の項目"

@@ -857,6 +857,10 @@ theorem rowResult_refuted_iff (c : Checkers) (r : Request) (p : PropSpec) :
       HasVerdict c r p .refuted ∧ ¬ HasCheckedProof c r p ∧ ¬ HasSatConflict c r p := by
   rw [rowResult_refuted_precheck, propositionPrecheck_none_iff, and_assoc, and_assoc]
 
+/-- 意味: 検査器一式の、SQL の出力の列の読み取りだけを `f` に替えたもの。 -/
+def Checkers.withOutputColumns (c : Checkers) (f : Digest → String → Option (List OutputColumn)) :
+    Checkers := { c with outputColumns := f }
+
 /-- 題名: SQL の出力の列が何であっても、命題の結果が「反例あり」かどうかは変わらない
 
 **A difference of the output columns hides no counterexample.** The result "counterexample" is the
@@ -869,7 +873,7 @@ same whatever columns the SQL gives; the difference is reported beside it and wi
 * `f` — SQL の出力の列の、別の読み取り結果。例: 2 つの列の名前を入れ替えたもの -/
 theorem outputColumns_hide_no_counterexample (c : Checkers) (r : Request) (p : PropSpec)
     (f : Digest → String → Option (List OutputColumn)) :
-    rowResult { c with outputColumns := f } r p = .refuted ↔ rowResult c r p = .refuted := by
+    rowResult (c.withOutputColumns f) r p = .refuted ↔ rowResult c r p = .refuted := by
   rw [rowResult_refuted_precheck, rowResult_refuted_precheck]
   exact Iff.rfl
 
