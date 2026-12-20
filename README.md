@@ -595,8 +595,10 @@ here.
   `instruct --out` writes (the goals module, the work package, the instruction text)
   carry on their first line a marker with the SHA-256 of the rest of the file; a file
   is replaced without `--overwrite yes` only while that line is the marker for its
-  present content. If one of them was changed, or another file is in the way, nothing
-  is written (exit code 3). A marker comment alone is never relied on (only someone who
+  present content. A file among the sources of the Lean project, or of a package it
+  requires by a local path, is replaced only under this condition, whatever the options.
+  If one of them was changed, or another file is in the way, nothing is written (exit
+  code 3). A marker comment alone is never relied on (only someone who
   writes the hash of the changed text into the first line themselves defeats this).
 - **The build area.** `verify`, `check`, `instruct` and `translate` have `lake` build a
   copy of the sources of the Lean project they are given — and of every package the
@@ -661,8 +663,9 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   decides everything. It runs no compiler, executes no SQL anywhere, connects to nothing,
   and writes at most one file, into the directory `--out` names (never the project directory itself
   nor a place the invocation reads — the artifact paths, `flowtract.toml`, the library
-  directory of the project and its `.lake` directory —, and an existing file only with
-  `--overwrite yes`). See
+  directory of the project and its `.lake` directory —, an existing file only with
+  `--overwrite yes` or if nobody has changed it since Flowtract generated it, and never a
+  source of the project that is not such an unchanged generated file). See
   [Translating compiled SQL](#translating-compiled-sql-into-the-formal-model).
 - `flowtract verify`, `flowtract check` and `flowtract instruct` read the artifact files
   and the project's `flowtract.toml`, **have `lake` build the Lean project into
@@ -702,8 +705,9 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   under the rules of `translate`, with the exception for unchanged generated files
   stated above. See [Verifying](#verifying-a-final-table) and `docs/verify-guide.md`.
 - The catalog commands write only into the named output directory, refuse an output directory
-  that is inside or contains an input, replace an earlier catalog only with
-  `--overwrite yes`, and open no network connection; they fetch nothing.
+  that is inside or contains a place they read, replace an earlier catalog only with
+  `--overwrite yes`, change no file that is not in the record of that catalog, and open
+  no network connection; they fetch nothing.
 - **Resource limits.** `read`, `translate`, `docs`, `verify`, `check` and `instruct` accept `--time-limit <seconds>`
   (default 3,600; one deadline for the whole run, at which a started program is killed
   and the work of `flowtract` itself is abandoned) and `--memory-limit <megabytes>`
@@ -2074,8 +2078,10 @@ dataform-project/
   may be committed, as material for review and reference (the owner's decision of
   2026-12-15): `verify` never reads it as an input of its judgement and always
   generates the goals again. If Git converts line endings, leave the generated files
-  out of that conversion: a converted file counts as changed and is then not replaced
-  without `--overwrite yes`.
+  out of that conversion (in `.gitattributes`, for example `Goals.lean text eol=lf`): a
+  converted file counts as changed. Inside the Lean project a changed file is never
+  replaced, also not with `--overwrite yes`: delete it if nobody edited it, and run
+  `flowtract instruct` again.
 - `lake-manifest.json` of the Lean project is committed: the verification commands
   refuse a project without one.
 - Saved verification results (`flowtract verify --save-result <dir>`) must lie outside

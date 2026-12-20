@@ -15,11 +15,14 @@ definitions of the formal specification (`Flowtract.Catalog.display`, run as the
 and writes it as JSON for the renderer. Decides nothing about how it is shown.
 
     flowtract-model --root <Module> [--root ...] [--index <Constant>=<group> ...]
-                    --lib <dir of .olean> --src <dir of .lean> --out <file>
+                    --lib <dir of .olean> --src <dir of .lean> --out <file or ->
                     [--targets <Constant>] [--goals <Constant>] [--project <Constant>]
                     [--import <Module> ...] [--path <dir> ...]
                     [--baseline-lib <dir> --baseline-src <dir> [--baseline-path <dir> ...]]
                     [--limit <n>]
+
+`--out -` writes the model to the standard output (what `flowtract docs` uses: no file of the
+model is ever made beside files of a person).
 
 `--path` and `--baseline-path` name the directories with the compiled modules of the
 packages the project (the baseline) requires; they are looked in after `--lib`
@@ -513,7 +516,7 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
           ("pp", cmp.printed[c.entry.name]?.getD "null")])
       else none))]
 
-def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Compared)
+def displayJ (h : IO.FS.Stream) (x : Extraction) (d : Display) (cmp : Option Compared)
     (printedOf readingOf viewsOf : Std.HashMap String String) (header : List (String × String)) : IO Unit := do
   -- content identity → name of the first declaration that has it (as `Extraction.byDigest`)
   let names : Std.HashMap String String :=
@@ -591,8 +594,15 @@ def displayJ (h : IO.FS.Handle) (x : Extraction) (d : Display) (cmp : Option Com
 /-- The input of the quality check (`Flowtract.Reading.Quality`): every declaration of the
 catalog that was written by a person, with its title and what its reading found; the places
 of the listed requirements (each condition's statements, then the supporting ones); the
-findings of the vocabulary about declarations of the project itself (not of a package it requires). -/
-def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) : Flowtract.Reading.Quality.Input :=
+findings of the vocabulary about declarations of the project itself (not of a package it requires).
+
+A proposition a requirement names counts wherever it is declared: of one in a required package
+`titleOf` gives the title (`none`: there is no such declaration; then the check lists it as not
+found). The requirement Flowtract itself adds (normal execution) is left out: its words are
+Flowtract's, and the author of the project could not change them. -/
+def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) (titleOf : String → Option (Option String)) :
+    Flowtract.Reading.Quality.Input :=
+  let general := d.catalog.general.filter (!·.item.common)
   let names : Std.HashMap String String :=
     x.decls.foldl (fun m c => m.insertIfNew c.digest c.entry.name) {}
   let kindText : DeclKind → String
@@ -601,11 +611,11 @@ def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) : Flowtract.
     ({ name := c.entry.name, kind := kindText c.entry.kind, title := c.entry.title
        reading := rd.facts[c.entry.name]?, namesGiven := (rd.namesGiven[c.entry.name]?).getD [] } :
       Flowtract.Reading.Quality.Decl)
-  let conditions := d.catalog.general.flatMap fun g => g.item.parts.zipIdx.map fun (p, k) =>
+  let conditions := general.flatMap fun g => g.item.parts.zipIdx.map fun (p, k) =>
     ({ place := { group := g.item.group, target := g.item.target, requirement := g.item.id, condition := k + 1
                   conditionText := p.title, declaration := "" }
        scene := (Describe.sceneAt p.description).isSome } : Flowtract.Reading.Quality.Condition)
-  let places := d.catalog.general.flatMap fun g =>
+  let places := general.flatMap fun g =>
     let i := g.item
     let at_ (k : Nat) (t : String) (s : String) : Flowtract.Reading.Quality.Place :=
       { group := i.group, target := i.target, requirement := i.id, condition := k, conditionText := t
@@ -615,7 +625,13 @@ def qualityInput (x : Extraction) (d : Display) (rd : Readings.All) : Flowtract.
   -- the vocabulary of a package the project requires (the formal package of Flowtract, for one) is not the project's:
   -- its findings are not reported as the project's, which could not fix them
   let own : Std.HashSet String := x.decls.foldl (fun m c => if c.external then m else m.insert c.entry.name) {}
-  { decls, places, conditions, kept := rd.kept, vocabulary := rd.problems.filter (own.contains ·.1),
+  let listed : Std.HashSet String := Std.HashSet.ofList (decls.map (·.name))
+  let required := ((places.map (·.declaration)).eraseDups.filter (!listed.contains ·)).filterMap fun n =>
+    (titleOf n).map fun title =>
+      ({ name := n, kind := "required", title
+         reading := some { extent := "none", made := false, why := "declared in a package the project requires" } } :
+        Flowtract.Reading.Quality.Decl)
+  { decls := decls ++ required, places, conditions, kept := rd.kept, vocabulary := rd.problems.filter (own.contains ·.1),
     unusedPhrases := rd.unusedPhrases.filter own.contains }
 
 structure Args where
@@ -825,7 +841,10 @@ unsafe def run (argv : List String) : IO UInt32 := do
   let rd ← try Readings.all (← Readings.basics) (Readings.prepare core env) (written x names fun _ => true) shown
     catch e => pure { counts := s!"none: {e}" }
   let (readingOf, vocabulary, counts) := (rd.readings, rd.vocabulary, rd.counts)
-  let quality := qualityInput x d rd
+  let titles ← (d.catalog.general.flatMap fun g => g.item.parts.flatMap (·.statements) ++ g.item.supporting).eraseDups.filterMapM fun n => do
+    if (env.find? n.toName).isNone then return none
+    return some (n, (← findDocString? env n.toName).bind Flowtract.Describe.Doc.title?)
+  let quality := qualityInput x d rd fun n => (titles.find? (·.1 == n)).map (·.2)
   let tr ← IO.monoMsNow
   let cmp ← match baseline with
     | some (benv, bx, bnames) => do
@@ -839,7 +858,13 @@ unsafe def run (argv : List String) : IO UInt32 := do
     | none => pure none
   let t4 ← IO.monoMsNow
   try
-    IO.FS.withFile out .write fun h =>
+    let to (write : IO.FS.Stream → IO Unit) : IO Unit := do
+      if out == "-" then
+        let h ← IO.getStdout
+        write h
+        h.flush
+      else IO.FS.withFile out .write fun h => write (.ofHandle h)
+    to fun h =>
       displayJ h x d cmp printedOf readingOf viewsOf [("readings", vocabulary), ("premises", rd.premises), ("schemas", rd.schemas),
         ("quality", Flowtract.Reading.Quality.json quality), ("qualityText", q (Flowtract.Reading.Quality.text quality)), ("lean", q Lean.versionString), ("roots", strs (a.roots.map (·.toString))),
         ("limit", toString a.limit), ("compared", bool baseline.isSome),

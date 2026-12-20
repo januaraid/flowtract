@@ -36,13 +36,25 @@ use crate::stamp;
 use crate::translate::{failed, located, obj, plain_name, protocol_of};
 use crate::Outcome;
 
+/// A place that is read: where it is (links resolved), and what it is, for the message that refuses an output there.
+#[derive(Debug, Clone)]
+pub(crate) struct Read {
+    pub(crate) at: PathBuf,
+    pub(crate) what: String,
+}
+
+/// The places the options name that are read beside a project: compiled artifacts, saved results.
+pub(crate) fn named_places(options: &[(String, String)]) -> Vec<Read> {
+    options.iter().filter(|(k, _)| k == "results" || k.starts_with("compiled")).filter_map(|(k, v)| located(Path::new(v)).map(|at| Read { at, what: format!("{}, which --{} names", v, k) })).collect()
+}
+
 /// What the invocation reads, where it really is (symbolic links resolved).
 pub(crate) struct Inputs {
     /// The project directory: the output directory must not be this directory itself.
     pub(crate) project: Option<PathBuf>,
     /// Files and directories that are read and are no sources of the project: neither the output directory
     /// nor the file may be one of them or lie inside one.
-    pub(crate) read: Vec<PathBuf>,
+    pub(crate) read: Vec<Read>,
     /// The directories whose files are copied as the sources of the run: the project, and the packages it
     /// requires by a local path.
     pub(crate) sources: Vec<PathBuf>,
@@ -53,7 +65,7 @@ impl Inputs {
     /// requires by a local path are sources, the packages used as lake finds them are only read.
     pub(crate) fn add_packages(&mut self, project: &Path, copied: &Sources) {
         self.sources.extend(copied.packages.iter().filter_map(|p| located(&project.join(&p.written))));
-        self.read.extend(copied.as_found.iter().map(|f| f.dir.clone()));
+        self.read.extend(copied.as_found.iter().map(|f| Read { at: f.dir.clone(), what: format!("{}, a package used as lake finds it", f.name) }));
     }
 }
 
@@ -75,8 +87,11 @@ pub(crate) struct Judge<'a> {
 
 /// The places of a project (resolved: `dir`) that an output must not be written into: its `flowtract.toml`,
 /// the library directory that file names, lake's directory and the build area of Flowtract.
-pub(crate) fn project_places(dir: &Path, settings: &flowtract_core::manifest::Manifest) -> Vec<PathBuf> {
-    [dir.join("flowtract.toml"), dir.join(&settings.lib), dir.join(".lake"), dir.join(crate::area::AREA)].iter().filter_map(|x| located(x)).collect()
+pub(crate) fn project_places(dir: &Path, settings: &flowtract_core::manifest::Manifest) -> Vec<Read> {
+    [("flowtract.toml", "flowtract.toml"), (settings.lib.as_str(), "the library directory"), (".lake", "the .lake directory"), (crate::area::AREA, "the build area .flowtract")]
+        .iter()
+        .filter_map(|(x, what)| located(&dir.join(x)).map(|at| Read { at, what: format!("{} of the project", what) }))
+        .collect()
 }
 
 /// A file that is there: its text for the judgement of the write — all of it (whether a generated file was
@@ -97,11 +112,8 @@ pub(crate) fn place(out: &Path, inputs: &Inputs) -> Result<PathBuf, String> {
     if cfg!(windows) && dir.components().any(|c| matches!(c, Component::Normal(n) if n.to_string_lossy().contains(':'))) {
         return Err(format!("output directory {} is no name of a directory (it has a colon)", out.display()));
     }
-    if inputs.read.iter().any(|r| inside(&dir, r)) {
-        return Err(format!(
-            "output directory {} is, or is inside, a place this invocation reads (a path --compiled... names, flowtract.toml, the library directory, the .lake directory or the build area .flowtract of the project, a package used as lake finds it); inputs are never written",
-            out.display()
-        ));
+    if let Some(r) = inputs.read.iter().find(|r| inside(&dir, &r.at)) {
+        return Err(format!("output directory {} is, or is inside, a place this invocation reads: {}; inputs are never written", out.display(), r.what));
     }
     if let Some(there) = dir.ancestors().find(|a| fs::symlink_metadata(a).is_ok()) {
         if !there.is_dir() {
@@ -140,7 +152,7 @@ pub(crate) fn permitted(out: &Path, names: &[String], overwrite: bool, inputs: &
         }
         let file = dir.join(name);
         let target = located(&file).unwrap_or_else(|| file.clone());
-        if inputs.read.iter().any(|r| inside(&target, r)) {
+        if inputs.read.iter().any(|r| inside(&target, &r.at)) {
             return Err(refused(format!("the file {} in the output directory {} is, or leads to, a file this invocation reads; inputs are never written", name, out.display())));
         }
         there.push(match fs::symlink_metadata(&file) {
@@ -172,14 +184,14 @@ pub(crate) fn permitted(out: &Path, names: &[String], overwrite: bool, inputs: &
             "replace" | "replaceGenerated" => replaced.push(was.map(|(_, sha)| sha)),
             "none" if input && overwrite => {
                 return Err(refused(format!(
-                    "the file {} in the output directory {} is one of the sources this run reads (it lies in the Lean project or in a package required by a local path) and is not a generated file as Flowtract wrote it: a person wrote it or changed it. Such a file is never replaced, also not with --overwrite yes. What to do: remove or rename the file if it is not needed any more, or name another output directory",
+                    "the file {} in the output directory {} is one of the sources this run reads (it lies in the Lean project or in a package required by a local path) and is not a generated file as Flowtract wrote it: a person wrote it or changed it, or its line ends were converted (by a checkout of Git, for example), which counts as a change. Such a file is never replaced, also not with --overwrite yes. What to do: remove or rename the file if it is not needed any more, or name another output directory",
                     name,
                     out.display()
                 )))
             }
             "none" => {
                 return Err(refused(format!(
-                    "the file {} exists in the output directory {} and is not a file Flowtract generated, or it was changed since Flowtract wrote it (its first line does not carry the SHA-256 of the rest); nothing of it is replaced without --overwrite yes",
+                    "the file {} exists in the output directory {} and is not a file Flowtract generated, or it was changed since Flowtract wrote it (its first line does not carry the SHA-256 of the rest; converted line ends count as a change); nothing of it is replaced without --overwrite yes",
                     name,
                     out.display()
                 )))
@@ -212,13 +224,18 @@ pub(crate) fn write_files(places: &[Place], overwrite: bool, inputs: &Inputs, ju
             }
         }
         let beside = |dir: &Path, name: &str| dir.join(format!(".{}.{}.new", name, std::process::id()));
+        // the temporary files this run made, and no other file of such a name
+        let made = std::cell::Cell::new(0);
         let clean = || {
-            for (_, dir, name, ..) in &files {
+            for (_, dir, name, ..) in &files[..made.get()] {
                 let _ = fs::remove_file(beside(dir, name));
             }
         };
         for (out, dir, name, content, _) in &files {
-            let written = fs::OpenOptions::new().write(true).create_new(true).open(beside(dir, name)).and_then(|mut f| f.write_all(content.as_bytes()).and_then(|_| f.sync_all()));
+            let written = fs::OpenOptions::new().write(true).create_new(true).open(beside(dir, name)).and_then(|mut f| {
+                made.set(made.get() + 1);
+                f.write_all(content.as_bytes()).and_then(|_| f.sync_all())
+            });
             if let Err(e) = written {
                 clean();
                 return Err(failed(format!("output file {} in {}: {}; no file of this run was put in place", name, out.display(), e)));

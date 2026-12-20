@@ -141,8 +141,8 @@ use flowtract_core::value::{self, Value};
 use crate::area::{self, Told};
 use crate::bounded::{self, Bounds, Gate, Stopped};
 use crate::read::{exchange_with, options_of};
-use crate::output::{inside, permitted, project_places, write_files, Inputs, Judge, Place};
-use crate::translate::{build_codes, bundle, failed, located, obj, pipeline_head, protocol_of, values, Answers, Run, Tools};
+use crate::output::{inside, named_places, permitted, project_places, write_files, Inputs, Judge, Place};
+use crate::translate::{bundle, failed, located, obj, pipeline_head, protocol_of, values, Answers, Run, Tools};
 use crate::workspace::{self, Refusal, Workspace};
 use crate::{shown, toolchain, Outcome};
 
@@ -353,7 +353,7 @@ fn command_line(operation: &str, options: &[(String, String)], tools: &VerifyToo
     };
     let plan = Plan { pipeline: flag(plan, "pipeline")?, proofs: flag(plan, "proofs")?, translate_options, semantics_modules: texts(plan, "semanticsModules")?, files: texts(plan, "files")?, saved: texts(plan, "saved")? };
     let deadline = started.checked_add(Duration::from_secs(seconds)).ok_or_else(|| protocol("a time limit that cannot be applied"))?;
-    Ok((Run { bounds: Bounds { deadline, memory: megabytes.saturating_mul(1 << 20) }, on_time: stopped_end("time")?, on_memory: stopped_end("memory")?, on_build_memory: stopped_end("buildMemory")?, build: build_codes(&checked).ok_or_else(|| protocol("no exit codes of a failed build"))? }, plan))
+    Ok((Run { bounds: Bounds { deadline, memory: megabytes.saturating_mul(1 << 20) }, on_time: stopped_end("time")?, on_memory: stopped_end("memory")?, on_build_memory: stopped_end("buildMemory")? }, plan))
 }
 
 /// `flowtract verify`, `flowtract check`, `flowtract instruct` (`operation` is that word).
@@ -438,7 +438,7 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
     }
     let mut inputs = Inputs {
         project: Some(looked.dir.clone()),
-        read: options.iter().filter(|(k, _)| matches!(k.as_str(), "compiled" | "compiled-incremental" | "compiled-full-refresh")).filter_map(|(_, v)| located(Path::new(v))).collect(),
+        read: named_places(options),
         sources: vec![looked.dir.clone()],
     };
     let judge = Judge { who: VERIFIER, ask: &|document| ask(tools, &["--write-effects", operation], &[], document, Some(run)), nothing: "nothing was written and nothing was delivered" };
