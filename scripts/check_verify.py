@@ -1422,7 +1422,7 @@ def check_read_file(r, made):
 
 def check_git_packages(r, made):
     """A package at a fixed revision of a repository, in a project that lies in the repository of a user (the
-    recommended layout). With a sound package the run starts no `git` at all. With a damaged one `git` would work on
+    recommended layout). With a sound package the only `git` of the run is the question which repository it works on. With a damaged one `git` would work on
     the repository of the user: lake 4.36 then gave it another remote, fetched into it and checked a commit of the
     package out there. So a package that is damaged, missing or at another revision ends the run with 3, and nothing
     of either repository is changed. Everything lies in the temporary directory, above which no `git` started here
@@ -1437,7 +1437,17 @@ def check_git_packages(r, made):
     env = {k: v for k, v in r.env.items() if not k.startswith("GIT_")}
     env["GIT_CEILING_DIRECTORIES"] = str(parent.resolve())
 
+    def own_root(directory):
+        """The repository git works on from `directory` is `directory` itself, and not one above it. Asked before
+        every command that writes; otherwise the whole check stops."""
+        p = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=directory, capture_output=True, env=env)
+        root = text(p.stdout).strip()
+        if p.returncode != 0 or not os.path.samefile(root, directory):
+            raise SystemExit(f"git in {directory} would work on {root or 'no repository'}: nothing more is done")
+
     def git(directory, *args):
+        if args[0] not in ("init", "clone", "rev-parse"):
+            own_root(directory)
         p = subprocess.run(["git", "-c", "user.name=check", "-c", "user.email=check@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *map(str, args)],
                            cwd=directory, capture_output=True, env=env)
         check(p.returncode == 0, f"git {args[0]} in {directory.name} ({text(p.stderr)[-200:]})")
@@ -1469,31 +1479,34 @@ def check_git_packages(r, made):
     replace_in(proofs_file(project), "import Shop.PipelineTest.Goals\n", "import Shop.PipelineTest.Goals\nimport Extra.Basic\n")
     git(user, "init", "-q")
     (project / "lake-manifest.json").unlink()
+    package = project / ".lake" / "packages" / "extra"
     for args in (["update"], ["build", "Extra.Basic"]):
+        if package.exists():
+            own_root(package)
         p = subprocess.run(["lake", *args], cwd=project, capture_output=True, env=env)
         check(p.returncode == 0, f"lake {args[0]} obtains the package, as a user does ({text(p.stdout + p.stderr)[-300:]})")
     git(user, "add", "-A")
     git(user, "commit", "-q", "-m", "the work of the user")
     git(user, "remote", "add", "origin", "https://example.invalid/user.git")
-    package = project / ".lake" / "packages" / "extra"
 
     def files(directory, leave=()):
         return {f.relative_to(directory).as_posix(): f.read_bytes() for f in directory.rglob("*") if f.is_file() and not set(leave) & set(f.relative_to(directory).parts)}
 
-    def run(name, expected, cause):
+    def run(name, expected, cause, asked=False):
         before = files(user, (AREA,))
         trace.unlink(missing_ok=True)
         end = verified(r, project, {**env, "GIT_TRACE": str(trace)})
         check(end[0] == expected and end[2] is (expected == 0) and end[3] == cause, f"{name}: the run ends with {expected} {cause or ''} (exit {end[0]}, cause {end[3]!r}: {text(end[4])[:300]})")
         check(files(user, (AREA,)) == before, f"{name}: no file of the repository of the user or of the package was changed")
-        check(not trace.exists(), f"{name}: no git was started")
+        started = [l.split("trace: ", 1)[1] for l in trace.read_text(encoding="utf-8", errors="replace").splitlines() if "trace: " in l and "resolved executable dir" not in l] if trace.exists() else []
+        check(bool(started) is asked and all("git rev-parse --show-toplevel --absolute-git-dir" in l for l in started), f"{name}: the only git started is {'the question where it works' if asked else 'none'} ({started[:3]})")
         if cause:
             check_end_document(end[4], end[0], f"{name} (json)")
             told = json.loads(end[4])
             check("extra" in said_by(told) and "What to do: " in said_by(told) and str(told.get("path", "")).endswith("/.lake/packages/extra"), f"{name}: the end names the package and what to do ({text(end[4])[:500]})")
         print(f"  {name:<24} exit {end[0]}   {end[3] or ''}")
 
-    run("sound", 0, None)
+    run("sound", 0, None, asked=True)
     git_dir, aside = package / ".git", parent / "aside"
     for part in ("refs", "objects", "HEAD"):
         os.replace(git_dir / part, aside)
@@ -1509,7 +1522,12 @@ def check_git_packages(r, made):
     git(package, "checkout", "-q", "--force", "--detach", commits[1])
     run("another revision", 3, "packageNotAsPinned")
     git(package, "checkout", "-q", "--force", "--detach", commits[0])
-    run("sound again", 0, None)
+    # the files are those of a sound repository, and git works on the one of the user all the same
+    config = (git_dir / "config").read_bytes()
+    (git_dir / "config").write_bytes(config + f"[core]\n\tworktree = {json.dumps(user.resolve().as_posix())}\n".encode())
+    run("another root", 3, "packageNotAsPinned", asked=True)
+    (git_dir / "config").write_bytes(config)
+    run("sound again", 0, None, asked=True)
 
 
 def nested_packages(project):

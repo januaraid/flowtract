@@ -871,7 +871,7 @@ impl Area {
                         if let Some((why, remedy)) = packages::fault(&at, rev) {
                             return Err(Fault::Input(
                                 "packageNotAsPinned",
-                                about(place.clone(), format!("the package {} of the Lean project {}, which lake-manifest.json names at a fixed revision of a repository, cannot be used. Where: {}. Why: {}. What to do: {}. Nothing was started, fetched or built", plain, shown, place, why, remedy)),
+                                about(place.clone(), format!("the package {} of the Lean project {}, which lake-manifest.json names at a fixed revision of a repository, cannot be used. Where: {}. Why: {}. What to do: {}. lake was not started, and nothing was fetched or built", plain, shown, place, why, remedy)),
                             ));
                         }
                         as_found.push(Found { dir: at, name: place });

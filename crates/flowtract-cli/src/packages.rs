@@ -1,5 +1,5 @@
 //! The packages at a fixed revision (`"type": "git"` in `lake-manifest.json`) that lie in the packages directory of
-//! a Lean project, looked at by reading files alone: no program is started.
+//! a Lean project, looked at before `lake` is started.
 //!
 //! **Why they are looked at before `lake` is started.** For such a package lake runs `git` in the directory of the
 //! package. `git` does not accept a `.git` directory without `HEAD`, `objects` or `refs` (an empty `refs` is
@@ -10,14 +10,19 @@
 //!
 //! What is done about it:
 //! * every package at a fixed revision must be a repository of its own at the revision of the manifest
-//!   (`fault`); otherwise the run is refused with what to do, and nothing is started;
+//!   (`fault`); otherwise the run is refused with what to do. First files are read: `.git` is a directory with
+//!   `HEAD`, `objects` and `refs`, and `HEAD` names the revision. That these exist does not say where git works, so
+//!   git itself is asked then, by a command that only reads (`elsewhere`): the root of the working tree and the
+//!   `.git` it names from there have to be the ones of the package, compared as resolved paths;
 //! * the manifest in the copy of the project names these packages by their directory (`by_path`), so that lake
 //!   runs no `git` for them at all (`Lake.PackageEntry.materialize`); their compiled files are found up to date as
 //!   before, since no trace of lake holds the kind of the entry;
 //! * every `lake` of a run gets `GIT_CEILING_DIRECTORIES` with the packages directory, none of the variables that
 //!   point `git` at a repository, and `LAKE_NO_CACHE`, by which lake downloads no compiled package (`own_only`).
 //!
-//! Not covered: what code of the project, of a package or of a lakefile does itself when it is run.
+//! Not covered: where no `git` can be started (none on the `PATH`, or a path too long for the system), the files
+//! alone decide; `lake` can start none there either. Where the caller's configuration of git changes between the question
+//! and the start of `lake`, the answer is of the time of the question. And what code of the project, of a package or of a lakefile does itself when it is run.
 
 use std::ffi::OsString;
 use std::fs;
@@ -25,6 +30,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use flowtract_core::value::Value;
+
+use crate::bounded::{self, Ended};
 
 /// The variables that name a repository, or a part of one, to `git` whatever its directory is (a hook of `git` sets
 /// some of them for the programs it starts).
@@ -78,7 +85,30 @@ pub(crate) fn fault(dir: &Path, rev: &str) -> Option<(String, &'static str)> {
     match head(&git) {
         None => Some(("the revision it is at cannot be read from its directory .git".into(), DAMAGED)),
         Some(at) if at != rev => Some((format!("it is at the revision {}, and the manifest names {}", at, rev), "run `lake build` in the project once: lake checks out the revision the manifest names (changes you made in the package directory can be lost), or `lake update` if the manifest is not the one you want")),
-        Some(_) => None,
+        Some(_) => elsewhere(dir),
+    }
+}
+
+/// Where `git`, started in the package directory `dir`, works on something else than the package: the root and the
+/// `.git` it answers are compared with those of the package, both resolved (links, letter case, separators). It
+/// catches what the files do not show: `core.worktree` of the package, a format git does not know, an owner git
+/// does not trust. `rev-parse` reads only; the ceiling keeps it from the directories above.
+fn elsewhere(dir: &Path) -> Option<(String, &'static str)> {
+    const REMEDY: &str = "look at the directory .git of this package and at your configuration of git (core.worktree, safe.directory); if you did not set it up so on purpose, remove the whole directory of the package and only then run `lake build` in the project: lake fetches the package again";
+    let own = dir.canonicalize().ok()?;
+    let mut cmd = Command::new("git");
+    cmd.current_dir(crate::shown(&own)).args(["rev-parse", "--show-toplevel", "--absolute-git-dir"]);
+    own_only(&mut cmd, own.parent());
+    match bounded::run(cmd, Vec::new(), None) {
+        Err(_) => None,
+        Ok(Ended::Exited { status, stdout, .. }) if status.success() => {
+            let text = String::from_utf8_lossy(&stdout).into_owned();
+            let at: Vec<Option<PathBuf>> = text.lines().map(|l| Path::new(l).canonicalize().ok()).collect();
+            let expected = [Some(own.clone()), own.join(".git").canonicalize().ok()];
+            (at != expected).then(|| ("git, started in it, works on another place: the root of the working tree, or the .git, that git names there is not the one of the package".into(), REMEDY))
+        }
+        Ok(Ended::Exited { .. }) => Some(("git does not work on it as a repository of its own (`git rev-parse --show-toplevel` in the directory of the package says why)".into(), REMEDY)),
+        Ok(Ended::Stopped(_)) => Some(("git did not answer which repository it works on there".into(), REMEDY)),
     }
 }
 
@@ -145,6 +175,12 @@ mod tests {
         assert!(fault(&dir, &two).is_none());
         fs::write(git.join("config"), "[core]\n\turl = no\n[remote \"origin\"]\n\turl = https://example.invalid/p\n\tfetch = x\n").unwrap();
         assert!(has_remote(&dir, "https://example.invalid/p") && !has_remote(&dir, "https://example.invalid/q"));
+        // sound files, and git works on another directory all the same
+        if Command::new("git").arg("--version").output().is_ok() {
+            fs::create_dir_all(root.join("other")).unwrap();
+            fs::write(git.join("config"), "[core]\n\trepositoryformatversion = 0\n\tworktree = ../../other\n").unwrap();
+            assert!(fault(&dir, &two).unwrap().0.contains("another place"));
+        }
         fs::remove_dir_all(&root).unwrap();
     }
 }
