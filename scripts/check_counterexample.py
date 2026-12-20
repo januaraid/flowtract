@@ -307,6 +307,8 @@ class Scenes:
               f"{what}: the confirmed facts and the note of the author are apart")
         check(isinstance(c.get("expected"), str) and isinstance(c.get("reason"), str) and isinstance((c.get("premisesThatHold") or {}).get("statedAssumptions"), list),
               f"{what}: it states the expected property, the reason and the premises that hold")
+        if outcome is not None:
+            check(result.get("columns") == ["order_id", "customer_id", "amount_cents"], f"{what}: the rows of the result stand under the column names the specification states ({result.get('columns')!r})")
         if violates == "businessRequirement":
             check(all(isinstance(c.get(k), str) and c.get(k) for k in ("requirement", "condition", "statement")), f"{what}: it names the requirement, the condition and the statement")
         if sample and self.samples:

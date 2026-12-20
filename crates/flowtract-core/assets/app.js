@@ -986,8 +986,12 @@
       w.appendChild(h('div', { class: 'meta' }, h('code', null, t.table || '')));
       w.appendChild(rowsTable(t.columns || [], t.columnTypes, t.rows, cause && cause.sourceTable === t.table ? markRow : null));
     });
-    if (out.kind === 'success') { head('出力データ'); w.appendChild(h('div', { class: 'meta' }, h('code', null, out.table || ''))); w.appendChild(rowsTable(out.columns || [], out.columnTypes, out.rows, null)); }
-    else { head('実行時エラー'); w.appendChild(h('p', null, known && cause.error ? jaInline(sr, cause.error.text) : out.kind === 'failure' ? '実行は失敗し、結果は書かれません。' : jaInline(sr, out.text || out.kind || ''))); }
+    if (out.kind === 'success') {
+      head('出力データ'); w.appendChild(h('div', { class: 'meta' }, h('code', null, out.table || '')));
+      var cd = sqlDifferences(sr);
+      if (cd.length) { w.appendChild(h('p', null, '列の名前は仕様のものです。SQL の出力の列は、次の位置で仕様と違います。')); w.appendChild(columnDifferenceTable(cd, ['仕様', 'SQL'])); }
+      w.appendChild(rowsTable(out.columns || [], out.columnTypes, out.rows, null));
+    } else { head('実行時エラー'); w.appendChild(h('p', null, known && cause.error ? jaInline(sr, cause.error.text) : out.kind === 'failure' ? '実行は失敗し、結果は書かれません。' : jaInline(sr, out.text || out.kind || ''))); }
     head(known ? '確認された原因' : '確認された違反');
     if (known) w.appendChild(h('p', null, '印（◀）の行から ', stepText(cause), cause.call ? [' を計算するとき、', h('code', { class: 'cxval' }, callText(cause.call)), ' がこのエラーになります。'] : ' を計算するときに、このエラーになります。'));
     else if (out.kind === 'success') w.appendChild(h('p', null, 'この入力に対して、上の出力は許される結果で、条件を満たしません。どの行が違反したか、SQL のどの処理が原因かは、この検証では特定できません。'));
@@ -1752,10 +1756,14 @@
     f.addEventListener('toggle', function () { if (f.open) S.open.add(k); else S.open.delete(k); saveState(P); });
     return f;
   }
+  /* Where the output columns of the SQL differ from the stated ones, as the result records it. */
+  function sqlDifferences(sr) {
+    return ((resOf(sr).outputColumns || {}).differences || []).map(function (d) { return [d.position, d.stated && [d.stated.name, d.stated.type], d.sql && [d.sql.name, d.sql.type]]; });
+  }
   function targetBlock(P, name, title, prem) {
     var sr = resultFor(P, name), ts = P.targetStatus.get(name), w = h('section', { class: 'otr', 'data-t': name }, h('h2', null, title || null, title ? ' ' : null, h('code', null, name)));
     w.appendChild(tagSt(h('p', { class: 'hline ' + (STCLS[GOOD[ts.headline]] || 'ng') }, GOOD[ts.headline] ? icon(GOOD[ts.headline]) : h('span', { class: 'ic', 'aria-hidden': 'true' }, '⚠'), ' ', ts.headlineJa), 'e|' + name, ts.headline));
-    var oc = resOf(sr).outputColumns || {}, diffs = (oc.differences || []).map(function (d) { return [d.position, d.stated && [d.stated.name, d.stated.type], d.sql && [d.sql.name, d.sql.type]]; });
+    var oc = resOf(sr).outputColumns || {}, diffs = sqlDifferences(sr);
     if (ts.correspondence === 'corresponds' && diffs.length) w.appendChild(columnDifferenceTable(diffs, ['仕様', 'SQL']));
     add(w, outputColumnsView(P, name));
     if (isPresent(ts)) {

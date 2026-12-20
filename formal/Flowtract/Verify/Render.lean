@@ -501,8 +501,14 @@ def nodeColumns (i : Input) (node : String) : List String :=
   | some n => n.columns.map (·.name)
   | none => []
 
-/-- 意味: モデルの最終成果物の出力の列の名前（変換が導出したもの）。 -/
-def targetColumns (i : Input) : List String := nodeColumns i i.translation.target
+/-- 意味: 反例の出力の行を示すときの、最終テーブルの列の名前。仕様が述べる名前を、位置の順に使う（命題は位置で列を
+指し、人はその名前で命題を読む）。SQL の出力の列の名前との違いは、出力の列の項目が別に示す。述べる列が読み取れないか、
+数が SQL と違えば、SQL から導出した名前を使う。 -/
+def targetColumns (i : Input) : List String :=
+  let sql := nodeColumns i i.translation.target
+  match i.system.outputColumns i.consts with
+  | some cs => if cs.length = sql.length then cs.map (·.name) else sql
+  | none => sql
 
 /-- 意味: モデルの最終成果物の出力の列の型の名前。 -/
 def targetTypes (i : Input) : List String :=
