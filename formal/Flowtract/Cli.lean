@@ -996,15 +996,17 @@ theorem limits_positive (inv : Invocation) :
       obtain ⟨v, _, hv⟩ := Option.bind_eq_some_iff.1 h
       exact parseLimit_pos hv
 
-/-- 題名: 時間とメモリの上限を指定しない呼び出しには、既定の上限が適用される
+/-- 題名: 指定しなかった上限には、時間とメモリのそれぞれについて、既定の値が適用される
 
-**上限を指定しない呼び出しには、既定の上限が適用される。**
+**時間の上限を指定しなければ既定の時間が、メモリの上限を指定しなければ既定のメモリが適用される。**
+もう一方を指定したかどうかには依らない。
 
 変数:
-* `inv` — 時間の上限もメモリの上限も指定していない呼び出し。例: `flowtract verify` を上限のオプションなしで呼んだもの -/
-theorem limits_default (inv : Invocation) (ht : inv.get .timeLimit = none)
-    (hm : inv.get .memoryLimit = none) : inv.limits = defaultLimits := by
-  simp [Invocation.limits, ht, hm, defaultLimits]
+* `inv` — コマンドの呼び出し。例: `--time-limit 600` だけを指定した「要件検証」の呼び出し（メモリの上限は既定の値） -/
+theorem limits_default (inv : Invocation) :
+    (inv.get .timeLimit = none → inv.limits.timeSeconds = defaultLimits.timeSeconds) ∧
+      (inv.get .memoryLimit = none → inv.limits.memoryMegabytes = defaultLimits.memoryMegabytes) :=
+  ⟨fun h => by simp [Invocation.limits, h], fun h => by simp [Invocation.limits, h]⟩
 
 /-- 題名: 整った呼び出しで指定された時間とメモリの上限は、正の数として読め、読んだ値がそのまま適用される
 

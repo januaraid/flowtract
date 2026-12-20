@@ -1001,6 +1001,7 @@ theorem feedsTo_eq (acc cs : List Char) : feedsTo acc cs = acc.reverse ++ feeds 
 
 def feedsFast (cs : List Char) : List Char := feedsTo [] cs
 
+/-- 題名: 保存した結果の改行を変換する、実行される高速な処理は、定義どおりの変換と等しい -/
 @[csimp] theorem feeds_eq_fast : @feeds = @feedsFast := by
   funext cs; simp [feedsFast, feedsTo_eq]
 

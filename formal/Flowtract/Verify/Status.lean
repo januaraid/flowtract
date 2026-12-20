@@ -1376,7 +1376,8 @@ def requirementJson (target : String) (normal : Option Verdict) (uses : Spec.Pro
       .obj [("condition", .str c.label), ("index", nat (k + 1)), ("status", .str c.state.name),
         ("propositions", .arr (c.propositions.zipIdx.map fun ((p, v), j) =>
           .obj [("id", .str p.id), ("position", nat (j + 1)), ("kind", .str (Verify.kindName p.kind)),
-            ("statement", .str p.statement.toString), ("status", .str v.name),
+            ("statement", if r.id == Spec.normalExecutionId then .null else .str p.statement.toString),
+            ("status", .str v.name),
             ("assumptions", uses p)]))]))]
 
 /-- 意味: 命題の前提ごとの分類のデータ（`premisesUse`。前提の名前と、分類の名前、分類が無ければ null）。 -/
