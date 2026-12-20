@@ -193,8 +193,8 @@ project the invocation names and only for the listed file (`area_confined`,
 (`removal_confined`), and the only other removal is that of a recorded earlier catalog
 (`removal_only`). **Not covered,
 and no theorem of this module says anything about it**: what the build tool writes — the
-compiled files in `.flowtract/build`, and whatever it builds or fetches for the packages
-at a fixed revision and for the formal package, in their own directories — is the effect
+compiled files in `.flowtract/build`, and whatever it builds for the packages at a fixed
+revision and for the formal package, in their own directories — is the effect
 of a started program, not an effect of the type `Effect`; that the copy of the sources is
 complete and is the content of one moment (the reading of the directories, the second
 reading and their comparison are program code of the shell); that the directory the shell removes is really the
@@ -234,14 +234,14 @@ inductive Program where
   files of the project, and of the packages it requires by a local path, into the build
   directory of the build area of Flowtract (`.flowtract/build` inside the project, from
   the copy of the sources there; the build directory `.lake/build` of the user is not
-  used), and builds or fetches the packages at a fixed revision in their own
+  used), and builds the packages at a fixed revision, when they are out of date, in their own
   directories. What it writes is not an effect of the type `Effect` (module text, "The
   build area").
 
   意味: Lean のソースを解釈して証明の対象にするプログラム。ソースに含まれるコードを実行する。
   プロジェクトのコンパイルした結果は、Flowtract のビルド領域のビルド用ディレクトリ（プロジェクトの中の
   `.flowtract/build`）に書く。利用者のビルド用ディレクトリ（`.lake/build`）は使わない。プロジェクトが
-  要求するパッケージは、それぞれのディレクトリでビルドまたは取得する。このプログラムが書くものは、
+  要求するパッケージは、古くなっているときに、それぞれのディレクトリでビルドする。このプログラムが書くものは、
   `Effect` が表す働きかけには含まれない。 -/
   | leanElaborator
   /-- Builds the display model of the catalog. It loads the compiled modules of the

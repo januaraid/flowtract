@@ -287,7 +287,6 @@ reading_phrase vaClosureOfDigest (ctx : Context) (d : Digest) : "{ctx}で識別�
 
 reading_phrase vaRefOfFn (cs : List Spec.ConstInfo) : "{cs}から名前で定数の参照を引く関数" := Spec.refOf cs
 reading_phrase vaWithoutDisplayFn : "要件体系から人に見せる文を取り除く関数" := Spec.System.withoutDisplay
-reading_phrase vaRequirementId (r : Spec.Requirement) : "{r}の要件の識別子" := r.id
 
 end
 
