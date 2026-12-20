@@ -376,6 +376,10 @@ structure Project where
 
   意味: 内容識別子から、その項目が直接依存する項目の内容識別子の一覧を引く表。依存の情報が入手できないときは「無し」を返す（「依存なし」とは区別する）。 -/
   deps : Digest → Option (List Digest)
+  /-- The declarations of the Lean distribution, which are identified by the version of Lean.
+
+  意味: 内容識別子の項目が、Lean の配布物にある宣言か。 -/
+  distributed : Digest → Bool := fun _ => false
   /-- The verification targets the author describes; possibly none. -/
   targets : List TargetInfo := []
   /-- The outline of purposes; possibly none. -/
@@ -651,6 +655,23 @@ structure ItemImpact where
 def itemImpact (limit : Nat) (old new : Project) (o n : GeneralItem) : Impact :=
   if o.missing = [] ∧ n.missing = [] then impact limit old new o.roots n.roots else .unconfirmed
 
+/-- `r`: what is below `roots` in `own`. Nothing in it is new or changed against `other`, the roots
+themselves and the Lean distribution left out.
+
+意味: 依存の全体 `r`（起点 `roots`、集合 `own`）のうち、起点自身と Lean の配布物の宣言を除くすべてが、もう一方の集合 `other` にも同じ内容であるか。 -/
+def sameBelow (own other : Project) (roots : List Digest) (r : List (Digest × List Digest)) : Bool :=
+  r.all fun e => roots.contains e.1 || own.distributed e.1 || (other.deps e.1).isSome
+
+/-- Only the statements and assumptions themselves differ, which the change of the requirement names
+(`itemChanges`): nothing more is to be said of what is below them.
+
+意味: 同じ要件の古い方 `o` と新しい方 `n` で、違うのが要件自身の文か前提だけで、その下の定義に違いが無いか。読み取れなかったものがあるとき、依存をたどりきれないときは、偽である。 -/
+def onlyOwn (limit : Nat) (old new : Project) (o n : GeneralItem) : Bool :=
+  o.missing == [] && n.missing == [] && o.roots != n.roots &&
+    match reach old.deps limit o.roots [], reach new.deps limit n.roots [] with
+    | some x, some y => sameBelow old new o.roots x && sameBelow new old n.roots y
+    | _, _ => false
+
 /-! ### What changed of a listed requirement
 
 A requirement of the new set and one of the old set with the same `key` are one
@@ -724,10 +745,16 @@ def premiseMoves (o n : GeneralItem) : List PremiseMove :=
 def unpairedPropositions (own other : GeneralItem) : List PropositionInfo :=
   own.propositions.filter fun p => !other.propositions.any fun q => q.id == p.id && q.kind == p.kind
 
-/-- 意味: 2 つの要件の前提が違うか。前提の内容が違うか、同じ命題の置く前提が違うとき。並び順の違いは数えない。 -/
+/-- 意味: 対応する命題の無い新しい命題が置く前提のうち、対応する命題の無い古い命題のどれも置いていなかったもの。識別子を変えた命題に加わった前提は、ここに入る。対応する命題の無い古い命題が無ければ（命題が増えただけなら）、空である。 -/
+def replacedPremises (o n : GeneralItem) : List String :=
+  if unpairedPropositions o n = [] then []
+  else ((unpairedPropositions n o).flatMap n.premisesOf).filter fun a =>
+    !((unpairedPropositions o n).flatMap o.premisesOf).contains a
+
+/-- 意味: 2 つの要件の前提が違うか。前提の内容が違うか、同じ命題の置く前提が違うか、識別子の変わった命題に、前の命題に無かった前提があるとき。並び順の違いは数えない。 -/
 def premisesDiffer (o n : GeneralItem) : Bool :=
   decide (¬ ((change o.premises n.premises).added = [] ∧
-    (change o.premises n.premises).removed = [] ∧ premiseMoves o n = []))
+    (change o.premises n.premises).removed = [] ∧ premiseMoves o n = [] ∧ replacedPremises o n = []))
 
 /-- What a proposition is, apart from its assumptions. -/
 def PropositionInfo.core (p : PropositionInfo) : String × String × String :=
@@ -800,11 +827,13 @@ theorem itemChanges_nil (o n : GeneralItem) (hk : o.key = n.key) (h : itemChange
   cases o; cases n
   simp_all
 
-/-- 題名: 前提の違いは、内容の違いも、ほかの命題へ移ったり広がったりした違いも、必ず「前提」の変更として名指され、どの命題に何が加わり何が外れたかも挙がる
+/-- 題名: 前提の違いは、内容の違いも、ほかの命題へ移ったり広がったりした違いも、必ず「前提」の変更として名指され、同じ識別子の命題については、何が加わり何が外れたかも挙がる
 
 **同じ命題が前と違う前提のもとで述べられていれば、必ず前提の変更として名指す。** その要件が、別の命題の
 ためにその前提を前から置いていた場合も、共通の前提と命題だけの前提のあいだで置き場所が変わって、別の命題の
-前提が変わった場合も同じである。命題は、識別子と種類で対応づける。
+前提が変わった場合も同じである。命題は、識別子と種類で対応づける。対応する命題の無くなった命題と、
+新しい命題があるとき、新しい命題に、無くなったどの命題にも無かった前提があれば、それも前提の変更と
+して名指す。
 
 変数:
 * `o` — 古い方の要件。例: `R-01` の以前の版
@@ -817,11 +846,13 @@ theorem itemChanges_nil (o n : GeneralItem) (hk : o.key = n.key) (h : itemChange
 theorem premise_change_named (o n : GeneralItem) :
     (∀ d, (d ∈ n.premises ∧ d ∉ o.premises ∨ d ∈ o.premises ∧ d ∉ n.premises) →
       .premises ∈ itemChanges o n) ∧
-    ∀ q ∈ o.propositions, ∀ p ∈ n.propositions, q.id = p.id → q.kind = p.kind → ∀ a,
+    (∀ q ∈ o.propositions, ∀ p ∈ n.propositions, q.id = p.id → q.kind = p.kind → ∀ a,
       (a ∈ n.premisesOf p → a ∉ o.premisesOf q → .premises ∈ itemChanges o n ∧
         ∃ m ∈ premiseMoves o n, m.proposition = p.id ∧ m.kind = p.kind ∧ a ∈ m.added) ∧
       (a ∈ o.premisesOf q → a ∉ n.premisesOf p → .premises ∈ itemChanges o n ∧
-        ∃ m ∈ premiseMoves o n, m.proposition = p.id ∧ m.kind = p.kind ∧ a ∈ m.removed) := by
+        ∃ m ∈ premiseMoves o n, m.proposition = p.id ∧ m.kind = p.kind ∧ a ∈ m.removed)) ∧
+    ∀ p ∈ unpairedPropositions n o, unpairedPropositions o n ≠ [] → ∀ a ∈ n.premisesOf p,
+      (∀ q ∈ unpairedPropositions o n, a ∉ o.premisesOf q) → .premises ∈ itemChanges o n := by
   have named : premisesDiffer o n = true → ItemChange.premises ∈ itemChanges o n := by
     intro h; simp [itemChanges, h]
   have move : ∀ q ∈ o.propositions, ∀ p ∈ n.propositions, q.id = p.id → q.kind = p.kind →
@@ -836,9 +867,10 @@ theorem premise_change_named (o n : GeneralItem) :
   have moved : ∀ m, m ∈ premiseMoves o n → premisesDiffer o n = true := by
     intro m hm
     simp only [premisesDiffer, decide_eq_true_eq]
-    rintro ⟨_, _, h⟩
+    rintro ⟨_, _, h, _⟩
     rw [h] at hm; cases hm
-  refine ⟨fun d hd => named ?_, fun q hq p hp hi hk a => ⟨fun h1 h2 => ?_, fun h1 h2 => ?_⟩⟩
+  refine ⟨fun d hd => named ?_, fun q hq p hp hi hk a => ⟨fun h1 h2 => ?_, fun h1 h2 => ?_⟩,
+    fun p hp hne a ha hno => named ?_⟩
   · simp only [premisesDiffer, decide_eq_true_eq]
     rintro ⟨ha, hr, _⟩
     rcases hd with hd | hd
@@ -852,6 +884,16 @@ theorem premise_change_named (o n : GeneralItem) :
   · have hm := (mem_change_removed (o.premisesOf q) (n.premisesOf p) a).2 ⟨h1, h2⟩
     have hin := move q hq p hp hi hk (by rintro ⟨_, h⟩; rw [h] at hm; cases hm)
     exact ⟨named (moved _ hin), _, hin, rfl, rfl, List.mem_eraseDups.2 hm⟩
+  · have hin : a ∈ replacedPremises o n := by
+      simp only [replacedPremises, hne, ite_false]
+      refine List.mem_filter.2 ⟨List.mem_flatMap.2 ⟨p, hp, ha⟩, ?_⟩
+      simp only [Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not]
+      rintro h
+      obtain ⟨q, hq, hqa⟩ := List.mem_flatMap.1 h
+      exact hno q hq hqa
+    simp only [premisesDiffer, decide_eq_true_eq]
+    rintro ⟨_, _, _, h⟩
+    rw [h] at hin; cases hin
 
 structure ItemDelta where
   added : List GeneralItem
@@ -1142,6 +1184,11 @@ def partDelta (c : Change Part) : PartDelta :=
 
 例: `REQ-12` の以前の版と現在の版を比べ、「条件『返品は売上から除く』が追加（形式命題なし）」という結果。 -/
 def conditionDelta (o n : GeneralItem) : PartDelta := partDelta (change o.parts n.parts)
+
+/-- 意味: 要件の違いが、人に読ませる文だけの違いであるかどうか。挙げている命題が条件ごとに同じで、どの命題の置く前提も同じであり、
+両方の宣言をすべて読み取れたときに真。参照する定義やスキーマの宣言が変わったかどうかは、ここでは述べない。 -/
+def displayOnly (o n : GeneralItem) : Bool :=
+  decide (sameStatements o n ∧ o.missing = [] ∧ n.missing = []) && !premisesDiffer o n
 
 theorem partCounterpart_some (own other : List Part) (p x : Part) (hp : p ∈ own)
     (h : partCounterpart own other p = some x) :
@@ -1514,10 +1561,11 @@ def commonItems (old new : List GeneralItem) : List (GeneralItem × GeneralItem)
 (`requirementDelta`): what was found below every requirement that is in both sets, and the
 described verification targets.
 
-意味: 与えられた 2 つの要件の集合（古い方と新しい方）の比較のうち、文・前提・依存に違いがあるか確かめられない要件と、検証対象の説明の増減。書かれているものの比較であり、意味が変わったかどうかは判定しない。 -/
+意味: 与えられた 2 つの要件の集合（古い方と新しい方）の比較のうち、文と前提の下に違いがあるか確かめられない要件と、検証対象の説明の増減。書かれているものの比較であり、意味が変わったかどうかは判定しない。 -/
 structure Diff where
-  /-- The requirements in both sets whose statements, assumptions or dependencies differ or could
-  not be compared. -/
+  /-- The requirements in both sets with a difference below their statements and assumptions, or
+  where that could not be compared. One of which only these themselves differ is not repeated here:
+  it is among the changed ones (`onlyOwn`). -/
   impacts : List ItemImpact
   /-- Described verification targets. A changed one is in both lists. -/
   targetInfos : Change TargetInfo := ⟨[], []⟩
@@ -1525,20 +1573,23 @@ structure Diff where
 
 /-- **Comparison of two given sets of requirements.**
 
-意味: 与えられた 2 つの要件の集合 `old`（古い方）と `new`（新しい方）を比べる。両方にあるすべての要件について、文・前提・依存に違いがあるか、確かめられないものと、検証対象の説明の増減を求める。
+意味: 与えられた 2 つの要件の集合 `old`（古い方）と `new`（新しい方）を比べる。両方にあるすべての要件について、文と前提の下に違いがあるか、確かめられないものと、検証対象の説明の増減を求める。違うのが要件自身の文か前提だけなら、要件の変更として挙がるので、ここには挙げない。
 
 例: 基準として渡された以前の要件一式と、現在の要件一式の比較。 -/
 def diff (limit : Nat) (old new : Project) : Diff :=
   { impacts := ((commonItems old.general new.general).map fun p =>
-      ⟨p.1, p.2, itemImpact limit old new p.1 p.2⟩).filter (·.impact != .unaffected)
+      ⟨p.1, p.2, itemImpact limit old new p.1 p.2⟩).filter fun i =>
+        i.impact != .unaffected && !onlyOwn limit old new i.old i.new
     targetInfos := change old.targets new.targets }
 
-/-- 題名: 両方の集合にある要件は、ほかに何が変わっていても、文も前提もそれらの推移的な依存も同じであるか、影響があるもの・確かめられないものとして挙がるかのどちらかである
+/-- 題名: 両方の集合にある要件は、ほかに何が変わっていても、文も前提もそれらの推移的な依存も同じであるか、影響があるもの・確かめられないものとして挙がるか、違うのが要件自身の文か前提だけで、その下に違いが無いかのいずれかである
 
 **両方にある要件のすべてについて述べる。** 題名や説明だけが同時に変わった要件も含む。新しい方の要件は、
 「追加」に挙がらなければ、古い方のどの要件と比べたかが決まる。比べた 2 つのどちらかに、読み取れなかった
-文か前提があれば、必ず「影響未確認」として挙がる。何も挙がらなければ、文と前提も、それらが直接または
-間接に依存するものも、両方の集合で同じである。
+文か前提があれば、必ず「影響未確認」として挙がる。何も挙がらないのは、次の 2 つの場合に限る。文と前提も、
+それらが直接または間接に依存するものも、両方の集合で同じである場合と、文か前提そのものは違うが（要件の
+変更として挙がる）、その下にあるものは、Lean の配布物の宣言を除いて、すべてもう一方の集合にも同じ内容で
+ある場合である。
 
 変数:
 * `limit` — 依存をたどる歩数の上限。例: 10000
@@ -1548,14 +1599,20 @@ def diff (limit : Nat) (old new : Project) : Diff :=
 * `o` — 比べた、古い方の要件。例: `REQ-12` の以前の版
 * `ks` — 変更の組の違いの種類。例: 「題名」
 * `i` — その要件について挙がった影響の判定。例: 「影響の可能性」
-* `r` — 文と前提から下の依存の全体（両方の集合に共通するもの）。例: 文、前提、定義 `totalAmount` と、それぞれの依存先 -/
+* `r` — 文と前提から下の依存の全体（両方の集合に共通するもの）。例: 文、前提、定義 `totalAmount` と、それぞれの依存先
+* `x` — 古い方の文と前提から下の依存の全体。例: 以前の前提と、それが使う定義 `lower`
+* `y` — 新しい方の文と前提から下の依存の全体。例: 現在の前提と、それが使う定義 `lower`
+* `e` — その中の宣言 1 つと、その依存先。例: 定義 `lower` -/
 theorem common_compared (limit : Nat) (old new : Project) (g : GeneralItem)
     (hg : g ∈ new.general) (hadd : g ∉ (requirementDelta old.general new.general).added) :
     ∃ o ∈ old.general, o.key = g.key ∧
       (o = g ∨ ∃ ks, (o, g, ks) ∈ (requirementDelta old.general new.general).changed) ∧
       ((o.missing ≠ [] ∨ g.missing ≠ []) → ⟨o, g, .unconfirmed⟩ ∈ (diff limit old new).impacts) ∧
       ((∃ i, ⟨o, g, i⟩ ∈ (diff limit old new).impacts) ∨
-        o.roots = g.roots ∧ ∃ r, Covers old.deps o.roots r ∧ Covers new.deps g.roots r) := by
+        (o.roots = g.roots ∧ ∃ r, Covers old.deps o.roots r ∧ Covers new.deps g.roots r) ∨
+        (o.roots ≠ g.roots ∧ ∃ x y, Covers old.deps o.roots x ∧ Covers new.deps g.roots y ∧
+          (∀ e ∈ x, e.1 ∈ o.roots ∨ old.distributed e.1 = true ∨ (new.deps e.1).isSome = true) ∧
+          ∀ e ∈ y, e.1 ∈ g.roots ∨ new.distributed e.1 = true ∨ (old.deps e.1).isSome = true)) := by
   have pair : ∃ o ∈ old.general, o.key = g.key ∧
       (o = g ∨ ∃ ks, (o, g, ks) ∈ (requirementDelta old.general new.general).changed) ∧
       (o, g) ∈ commonItems old.general new.general := by
@@ -1565,9 +1622,9 @@ theorem common_compared (limit : Nat) (old new : Project) (g : GeneralItem)
     · exact absurd h hadd
     · exact ⟨o, ho, hk, Or.inr ⟨_, h⟩, List.mem_append_right _ (List.mem_map.2 ⟨_, h, rfl⟩)⟩
   obtain ⟨o, ho, hk, hc, hp⟩ := pair
-  have listed : itemImpact limit old new o g ≠ .unaffected →
-      ⟨o, g, itemImpact limit old new o g⟩ ∈ (diff limit old new).impacts := fun h =>
-    List.mem_filter.2 ⟨List.mem_map.2 ⟨_, hp, rfl⟩, by simpa using h⟩
+  have listed : itemImpact limit old new o g ≠ .unaffected → onlyOwn limit old new o g = false →
+      ⟨o, g, itemImpact limit old new o g⟩ ∈ (diff limit old new).impacts := fun h h' =>
+    List.mem_filter.2 ⟨List.mem_map.2 ⟨_, hp, rfl⟩, by simp [h, h']⟩
   refine ⟨o, ho, hk, hc, fun hm => ?_, ?_⟩
   · have hi : itemImpact limit old new o g = .unconfirmed := by
       unfold itemImpact
@@ -1575,16 +1632,29 @@ theorem common_compared (limit : Nat) (old new : Project) (g : GeneralItem)
       · rename_i h
         exact absurd h fun h => hm.elim (· h.1) (· h.2)
       · rfl
-    have := listed (by rw [hi]; decide)
+    have := listed (by rw [hi]; decide) (by
+      rcases hm with h | h <;> simp [onlyOwn, h])
     rwa [hi] at this
   · by_cases hi : itemImpact limit old new o g = .unaffected
-    · refine Or.inr ?_
+    · refine Or.inr (Or.inl ?_)
       unfold itemImpact at hi
       split at hi
       · obtain ⟨hr, r, h1, h2⟩ := unaffected_same_dependencies _ _ _ _ _ hi
         exact ⟨hr, r, h1, hr ▸ h2⟩
       · cases hi
-    · exact Or.inl ⟨_, listed hi⟩
+    · cases hw : onlyOwn limit old new o g with
+      | false => exact Or.inl ⟨_, listed hi hw⟩
+      | true =>
+        refine Or.inr (Or.inr ?_)
+        simp only [onlyOwn, Bool.and_eq_true, bne_iff_ne] at hw
+        obtain ⟨⟨_, hne⟩, hw⟩ := hw
+        refine ⟨hne, ?_⟩
+        split at hw
+        · rename_i x y hx hy
+          simp only [Bool.and_eq_true, sameBelow, List.all_eq_true, Bool.or_eq_true,
+            List.contains_eq_mem, decide_eq_true_eq, or_assoc] at hw
+          exact ⟨x, y, reach_covers _ _ _ _ hx, reach_covers _ _ _ _ hy, hw.1, hw.2⟩
+        · cases hw
 
 /-! ## The catalog -/
 

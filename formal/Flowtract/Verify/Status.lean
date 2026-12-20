@@ -1,4 +1,5 @@
 import Flowtract.Verify.Saved
+import Flowtract.Verify.ModelConditions
 import Flowtract.Catalog
 
 /-!
@@ -1732,6 +1733,10 @@ def targetJson (file : String) (t : TargetStates) (saved current : Saved.Identit
       | .incomplete why => .str why
       | _ => .null),
     ("normalExecution", if present then n else .null),
+    -- which requirement of the catalog that is: there may be others that Flowtract adds
+    ("normalExecutionOf", .str Spec.normalExecutionId),
+    -- what has to be confirmed of the real environment, each fact once (of the saved run)
+    ("modelConditions", ModelConditions.json content),
     ("requirements", .arr (if present then rs else [])),
     ("recorded", if present then .null else
       match recordedRequirements (runKindIn content) (recordedIn content) with

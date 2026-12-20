@@ -578,10 +578,6 @@ They are leaves: what is below them is not shown. Their content identity covers 
 all the same, so that the comparison notices a change in a package or in a module that the catalog
 is not about. The modules of the Lean distribution are identified by the version of Lean. -/
 
-/-- The module belongs to the Lean distribution. -/
-def ofDistribution (m : String) : Bool :=
-  ["Init", "Std", "Lean", "Lake"].contains ((m.splitOn ".").headD "")
-
 /-- The content of declarations read for the identity of a leaf: the identity of each alone and
 the names it refers to. -/
 abbrev Contents := Std.HashMap Name (Option String × List Name)

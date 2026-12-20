@@ -405,6 +405,16 @@ def requirements : List Entry := [
           limits := "形式化していない条件が残っていても、この文は示される。その件数は、同じ場所に別に示す。"
           trust := "文が画面に正しく出ることは、描画の検査による。" },
         statements := [``Flowtract.Verify.Status.headline_allProved] },
+      { title := "実行環境について確認することは、報告が挙げる前提のどれも漏らさず、同じことは 1 つにまとめて示される",
+        description := {
+          summary := "報告と成果物の読み取りは、同じことを別の文で挙げることがある。利用者が同じ確認を 2 度読まずに済むよう、事実ごとに 1 項目にする。もとの文は、項目に付けて残す。"
+          scene := some {
+            who := "検証結果をもとに、本番の運用を始めようとしているデータ開発者"
+            situation := "証明済みの結果を得て、Flowtract の外で確かめることが残っていないかを見ている"
+            wants := "確かめることの全部を、重なりの無い短い一覧で知る" }
+          limits := "項目の短い説明が、もとの文と同じことを言うことは、証明していない（人向けの文として、レビューの対象である）。"
+          technical := "知らない文は、それだけで 1 項目になり、その文のまま示される。宣言されたスキーマは、前提の表に別に示す。" },
+        statements := [``Flowtract.Verify.ModelConditions.itemsOf_covers, ``Flowtract.Verify.ModelConditions.reading_known] },
       { title := "通常に終わらなかった保存済みの実行からは証明状況を示さず、終わり方の種類として示す",
         description := {
           summary := "コマンドの誤用、入力の不備、対応範囲外、証拠の矛盾、中断、処理の失敗で終わった実行の保存結果からは、未証明などの証明状況を示さず、終わり方の種類として別に示す。"
@@ -3212,9 +3222,9 @@ def requirements : List Entry := [
         statements := [``Flowtract.Catalog.requirementDelta_target] },
       { title := "両方の集合にある要件は、題名など、ほかに何が変わっていても、文・前提・それらの依存先の違いが漏れなく示される",
         description := {
-          summary := "文も前提も、それらが直接または間接に参照する定義も同じでなければ、「影響の可能性」として挙げる。文か前提に読み取れなかったものがあれば、「影響未確認」に、その名前とともに挙げる。題名や説明が同時に変わっていても、この扱いは変わらない。どの一覧にも挙がらない要件は、書かれた内容も、文・前提・依存先も同じである。"
+          summary := "文や前提が直接または間接に参照する定義に違いがあれば、「影響の可能性」として挙げる。違うのが要件自身の文か前提だけなら、要件の変更として挙げる。文か前提に読み取れなかったものがあれば、「影響未確認」に、その名前とともに挙げる。題名や説明が同時に変わっていても、この扱いは変わらない。どの一覧にも挙がらない要件は、書かれた内容も、文・前提・依存先も同じである。"
           scene := some { who := "要件のレビュー担当者", situation := "外部の AI が要件の題名を直すついでに、前提の使う定義のしきい値も変えた", wants := "題名の違いだけを見て終わらず、保証される範囲も変わったかもしれないと気付く" }
-          limits := "違うのが要件自身の命題か前提だけで、その下の定義に違いが無い要件は、画面では変更としてだけ挙げる。宣言した入力スキーマの違いは含まない（次の条件）。カタログの対象外のモジュールにある定義は、Lean の配布物のものを除いて中身まで比べる。Lean の配布物は、Lean の版で比べる。"
+          limits := "違うのが要件自身の文か前提と、Lean の配布物の宣言だけである要件は、変更としてだけ挙げる。違いのある定義の名前と、そこまでの参照の経路を画面に示す処理は、命題では述べない。宣言した入力スキーマの違いは含まない（次の条件）。カタログの対象外のモジュールにある定義は、Lean の配布物のものを除いて中身まで比べる。Lean の配布物は、Lean の版で比べる。"
         },
         statements := [``Flowtract.Catalog.common_compared, ``Flowtract.Catalog.unread_named, ``Flowtract.Describe.Check.systemItems_premises] },
       { title := "宣言した入力スキーマの違いは、テーブルごとに漏れなく 1 度だけ示し、前の宣言が変わっていれば前提の変更として知らせる",
@@ -3246,7 +3256,7 @@ def requirements : List Entry := [
                                                                                              wants := "何が書き換わったのかを種類で知り、意味が変わっていないかを読み直す" } },
         statements := [``Flowtract.Catalog.itemChanges_nil] },
       { title := "変更された要件の条件は、形式命題の有無にかかわらず、追加・削除・変更が条件ごとに漏れなく示される", description := { scene := some { who := "要件のレビュー担当者", situation := "外部の AI が、既存の要件の条件を書き換えた", wants := "どの条件が追加・削除・変更されたかを、見落とさずに確認する" }, summary := [.paragraph "条件は題名だけで対応づける。両方に同じ内容である条件は挙げない。題名が同じで違いのある条件がそれぞれちょうど 1 件なら変更として、説明文の違い、挙げている形式命題の違い、命題だけに置く前提の違い、形式命題が付いたこと、形式命題が無くなったことを種類として名指す。命題だけに置く前提の違いは、画面では、条件ごとではなく命題ごとにまとめて示す。", .paragraph "題名が書き換えられた条件は、削除と追加として挙がる（どれがどれを引き継いだかを推測しない）。挙がるのは実際に違う条件だけで、変更として挙がる組には違いの種類が必ず挙がる。条件の並び順と、同じ内容の条件の数の違いは、条件ごとの違いには挙げない。条件の一覧が違うのに条件ごとの違いが 1 つも挙がらないのは、両方が同じ条件を持ち、並び順か数だけが違うときに限る。"], technical := "変更として対にすることのうち、命題（conditionDelta_paired）が述べるのは、どちらの要件でもその題名の条件が 1 件だけで、内容が違う場合である。同じ題名の条件がほかにもあり、違いのあるものだけを数えると 1 件ずつになる場合に対にすることは、定義の形による。" },
-        statements := [``Flowtract.Catalog.conditionDelta_covers, ``Flowtract.Catalog.conditionDelta_sound, ``Flowtract.Catalog.conditionDelta_paired, ``Flowtract.Catalog.partChanges_nil, ``Flowtract.Catalog.conditionsRearranged_iff] },
+        statements := [``Flowtract.Catalog.conditionDelta_covers, ``Flowtract.Catalog.conditionDelta_sound, ``Flowtract.Catalog.conditionDelta_paired, ``Flowtract.Describe.roleChanges_iff, ``Flowtract.Catalog.partChanges_nil, ``Flowtract.Catalog.conditionsRearranged_iff] },
       { title := "目的・目標・手段とのつながりの変更も、比較に示される", description := { summary := [.paragraph "目的のツリーの項目（目的・目標・手段）は、識別子だけで対応づける。両方に同じ内容である項目は挙げない。識別子が同じで違いのある項目がそれぞれちょうど 1 件なら変更として、種別、題名、説明文、親の項目、挙げている要件、関わる検証対象の違いを種類として名指す（同じ識別子の項目が複数あるときの扱いは、定義による）。", .paragraph "項目が挙げている要件の一覧は項目の内容の一部なので、要件とのつながりの変更は、項目の追加・削除・変更のいずれかとして漏れなく挙がる。挙がるのは実際に違う項目だけで、変更として挙がる組には違いの種類が必ず挙がる。"],
                                                                 scene := some {
                                                                   who := "事業の目的と要件の対応を管理する責任者"

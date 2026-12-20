@@ -152,7 +152,7 @@ def systems : List Flowtract.Spec.System :=
             title := "有効な注文は、すべて最終テーブルに在る。"
             purpose := "有効な注文が欠けると、売上が過小になる。"
             conditions :=
-              [ { text := "取消でなく金額が正の注文の行は、その件数だけ最終テーブルに現れる。"
+              [ { text := "取消でなく金額が正の注文の行は、その件数以上、最終テーブルに現れる。"
                   propositions :=
                     [ { id := "R-03.all-qualifying", statement := ``Shop.allQualifyingOrders } ]
                   description := {

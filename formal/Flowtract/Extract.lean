@@ -262,15 +262,21 @@ def generalOf (find : String → Option Decl) (i : IndexItem) : GeneralItem :=
     commonPremises := i.commonPremises
     missing := i.allStatements.filter fun n => (find n).isNone }
 
+/-- 意味: モジュール `m` が、Lean の配布物のものか。 -/
+def ofDistribution (m : String) : Bool :=
+  ["Init", "Std", "Lean", "Lake"].contains ((m.splitOn ".").headD "")
+
 /-- **The project the catalog is made from**, given what was extracted. -/
 def projectOf (x : Extraction) : Project :=
   let names := nameTable x
   let find := fun n => names[n]?
   let entries := tableOf (·.digest) (·.entry) x.decls
   let deps := tableOf (·.digest) (depsOf find) x.decls
+  let distributed := tableOf (·.digest) (fun c => c.external && ofDistribution c.module) x.decls
   { general := x.index.map (generalOf find)
     library := fun d => entries[d]?
     deps := fun d => (deps[d]?).join
+    distributed := fun d => distributed[d]?.getD false
     targets := x.targets
     goals := x.goals }
 

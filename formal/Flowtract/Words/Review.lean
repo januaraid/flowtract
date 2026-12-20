@@ -140,7 +140,7 @@ reading_noun comparison : "要件の比較結果"
   note "2 つの要件の集合を比べて、要件は同じでも依存先に違いのあるもの、依存先を比べられないもの、検証対象の説明の増減を挙げたもの。" := Catalog.Diff
 reading_phrase diffWords (n : Nat) (o m : Catalog.Project) : "{o}（古い方）と{m}（新しい方）の比較結果（依存をたどる歩数の上限は{n}）" := diff n o m
 reading_phrase diffImpacts (d : Catalog.Diff) : "{d}の、影響があるか確かめられない要件の一覧"
-  note "両方の集合にある要件のうち、文・前提・依存に違いがあるか、確かめられないもの。ほかに何が変わっていても挙げる。" := d.impacts
+  note "両方の集合にある要件のうち、文と前提の下に違いがあるか、確かめられないもの。ほかに何が変わっていても挙げる。違うのが要件自身の文か前提だけなら、挙げない（要件の変更として挙がる）。" := d.impacts
 reading_phrase itemImpactOf (o n : Catalog.GeneralItem) (i : Catalog.Impact) : "要件{o}（古い方）と{n}（新しい方）の影響の判定が{i}であるという結果" := Catalog.ItemImpact.mk o n i
 reading_phrase changeAdded {α : Type} (c : Catalog.Change α) : "{c}の追加の一覧" := c.added
 reading_phrase changeRemoved {α : Type} (c : Catalog.Change α) : "{c}の古い方にだけある項目の一覧"
@@ -156,6 +156,10 @@ reading_noun partDelta : "条件の違い" note "新しい方にだけある条�
 reading_phrase partDeltaAdded (d : Catalog.PartDelta) : "{d}で、新しい方にだけある条件" := d.added
 reading_phrase partDeltaRemoved (d : Catalog.PartDelta) : "{d}で、古い方にだけある条件" := d.removed
 reading_phrase partDeltaChanged (d : Catalog.PartDelta) : "{d}で、題名で組にした、違いのある条件" := d.changed
+reading_noun describeRole : "説明の役割" note "概要、利用シーン、対象外など、説明の中の節の役割。" := Describe.Role
+reading_noun describeRoleChange : "説明の変わり方" note "追加、削除、変更のどれか。" := Describe.RoleChange
+reading_phrase roleChangesOf (o n : Describe.Description) : "説明{o}（古い方）と{n}（新しい方）で違う役割と、その変わり方の一覧" := Describe.roleChanges o n
+reading_phrase sectionRole (s : Describe.Section) : "{s}の役割" := s.role
 reading_phrase conditionDeltaWords (o n : Catalog.GeneralItem) : "要件{o}（古い方）と{n}（新しい方）の条件の違い" := conditionDelta o n
 reading_phrase conditionsRearrangedWords (o n : Catalog.GeneralItem) : "要件{o}と{n}の条件の違いが並び替えだけであること（真偽値）" := conditionsRearranged o n
 reading_phrase itemChangesWords (o n : Catalog.GeneralItem) : "要件{o}（古い方）から{n}（新しい方）への違いの種類" := itemChanges o n
@@ -682,6 +686,8 @@ reading_phrase indexRequirementNames (i : Catalog.IndexItem) : "{i}が挙げる�
 reading_phrase shownRequirementPropositions (g : Catalog.GeneralItem) : "{g}の形式命題の一覧" := g.propositions
 reading_phrase propositionPremises (g : Catalog.GeneralItem) (p : Catalog.PropositionInfo) : "{g}の命題{p}の置く前提の名前" := g.premisesOf p
 reading_phrase premiseMovesWords (o n : Catalog.GeneralItem) : "{o}（古い方）と{n}（新しい方）の、置く前提の変わった命題の一覧" := premiseMoves o n
+reading_phrase projectDistributed (p : Catalog.Project) (d : Digest) : "内容識別子{d}の宣言が、{p}の、Lean の配布物にある宣言か（真偽値）" := p.distributed d
+reading_phrase unpairedPropositionsWords (a b : Catalog.GeneralItem) : "{a}の命題のうち、対応する命題（識別子と種類が同じもの）を{b}に欠くもの" := unpairedPropositions a b
 reading_noun premiseMoveWord : "置く前提の変わった命題" := Catalog.PremiseMove
 reading_phrase premiseMoveProposition (m : Catalog.PremiseMove) : "{m}の命題識別子" := m.proposition
 reading_phrase premiseMoveKind (m : Catalog.PremiseMove) : "{m}の命題種別" := m.kind
