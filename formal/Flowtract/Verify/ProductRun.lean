@@ -212,6 +212,45 @@ theorem systemFor_unique (t : String) (ss : List Spec.System) (c : String) :
       exact ⟨ha.1, by simpa using ha.2,
         fun s' h1 h2 => (hm s').1 (List.mem_filter.2 ⟨h1, by simp [h2]⟩)⟩
 
+/-- 意味: 挙げた要件体系のうち、2 つ以上の要件体系が同じ対象を持つとき、その対象の名前の一覧。 -/
+def repeatedTargets (ss : List Spec.System) : List String :=
+  (ss.map (·.target)).eraseDups.filter fun t => 1 < (ss.map (·.target)).count t
+
+/-- **The problems of the drafts a check is about**: a target with more than one requirement
+system, and the problems of each draft (`draftProblems`). Every draft comes with the facts
+read for it.
+
+意味: 下書きの検査（`flowtract check --artifact requirement`）が、検査する要件体系の全体について挙げる問題。
+同じ対象の要件体系が 2 つ以上あることと、要件体系ごとの問題である。 -/
+def draftSetProblems (target : Option String)
+    (ds : List (Spec.System × List Spec.ConstInfo × Digest)) : List String :=
+  (repeatedTargets (ds.map (·.1))).map (fun t =>
+      "more than one requirement system is stated for the target " ++ t ++
+        "; a target has exactly one: merge their requirements into one system") ++
+    ds.flatMap fun d => (draftProblems d.2.1 d.2.2 d.1 target).map fun p => d.1.target ++ ": " ++ p
+
+/-- 題名: 下書きの検査に問題が無いのは、同じ対象の要件体系が 2 つ無く、どの要件体系にも問題が無いとき、かつそのときに限る
+
+変数:
+* `target` — 指定された対象（あれば）
+* `ds` — 検査する要件体系と、それぞれについて読み取った定数の一覧と識別値の組
+* `d` — そのうちの 1 組 -/
+theorem draftSetProblems_nil_iff (target : Option String)
+    (ds : List (Spec.System × List Spec.ConstInfo × Digest)) :
+    draftSetProblems target ds = [] ↔
+      (ds.map (·.1.target)).Nodup ∧ ∀ d ∈ ds, draftProblems d.2.1 d.2.2 d.1 target = [] := by
+  have h : repeatedTargets (ds.map (·.1)) = [] ↔ (ds.map (·.1.target)).Nodup := by
+    unfold repeatedTargets
+    rw [List.filter_eq_nil_iff, List.nodup_iff_count, List.map_map]
+    simp only [List.mem_eraseDups, decide_eq_true_eq, Nat.not_lt]
+    constructor
+    · intro h t
+      by_cases ht : t ∈ ds.map (·.1.target)
+      · exact h t ht
+      · rw [List.count_eq_zero.2 ht]; exact Nat.zero_le 1
+    · intro h t _; exact h t
+  simp only [draftSetProblems, List.append_eq_nil_iff, List.map_eq_nil_iff, List.flatMap_eq_nil_iff, h]
+
 /-! ## The evidence of a run -/
 
 /-- 題名: 検証が成立したなら、どの命題にも、今回の目標を証明し、依存する公理が propext・Classical.choice・Quot.sound だけの定理がある
