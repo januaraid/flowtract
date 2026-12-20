@@ -69,11 +69,13 @@ def fail(message, code=1):
     sys.exit(code)
 
 
+GIT_PLACES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE")
+
+
 def git(repo, *args, data=None, env=None, check=True):
-    full_env = None
-    if env is not None:
-        full_env = dict(os.environ)
-        full_env.update(env)
+    # without the variables that name a repository whatever the directory is (a hook of git sets some of them)
+    full_env = {k: v for k, v in os.environ.items() if k not in GIT_PLACES}
+    full_env.update(env or {})
     p = subprocess.run(["git", "-C", str(repo), *args], input=data, capture_output=True, env=full_env)
     if check and p.returncode != 0:
         fail(f"git {' '.join(args)} ended with {p.returncode}: {p.stderr.decode(errors='replace').strip()}")
@@ -82,15 +84,22 @@ def git(repo, *args, data=None, env=None, check=True):
 
 def own_root(repo):
     """git, started in `repo`, works on the repository whose root is `repo`, and not on one above it (git goes on to
-    the directories above when `repo` holds no repository it accepts). Asked before anything is written."""
+    the directories above when `repo` holds no repository it accepts). The root of the working tree and the directory
+    of the repository are compared: `.git` there, or, in a worktree, the place its file `.git` names. Asked before
+    anything is written."""
     if not repo.is_dir():
         fail(f"{repo} is not a directory")
-    p = git(repo, "rev-parse", "--show-toplevel", check=False)
-    root = p.stdout.decode(errors="replace").strip()
-    if p.returncode != 0 or not root:
+    p = git(repo, "rev-parse", "--show-toplevel", "--absolute-git-dir", check=False)
+    root, _, at = p.stdout.decode(errors="replace").strip().partition("\n")
+    if p.returncode != 0 or not root or not at:
         fail(f"{repo} is not the root of a working tree git accepts: nothing was written ({p.stderr.decode(errors='replace').strip()})")
     if not os.path.samefile(root, repo):
         fail(f"git, started in {repo}, works on the repository {root}: give the root of the repository itself with --repo; nothing was written")
+    own = repo / ".git"
+    if own.is_file():
+        own = repo / own.read_text(encoding="utf-8").strip().removeprefix("gitdir: ")
+    if not own.is_dir() or not os.path.samefile(at.strip(), own):
+        fail(f"git, started in {repo}, works on the repository in {at.strip()}, which is not the one of that directory; nothing was written")
 
 
 def out(repo, *args, **kw):

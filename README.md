@@ -697,11 +697,14 @@ model (`flowtract translate`, with the development forms `flowtract-dev translat
   named by a local path is copied with the project and compiled again in every run.
   The compiled modules of Flowtract's formal package are used as found only when they
   are those the tool was built with (3 otherwise); the Lean distribution is compared
-  by version and revision. Flowtract itself fetches nothing and lets `lake` fetch no
-  package: before `lake` is started, every package pinned to a revision must be in the
+  by version and revision. Flowtract itself fetches nothing and lets `lake` fetch and
+  check out no package (only a package whose own lakefile asks for its compiled release
+  has it downloaded by `lake`, when it is not there yet): before `lake` is started, every package pinned to a revision must be in the
   packages directory of the project (usually `.lake/packages`), be a Git repository of
-  its own and be at the pinned revision; otherwise the run ends with 3 and says how to
-  repair it (for a missing package: run `lake build` in the project once). Refused: a project
+  its own and be at the pinned revision; otherwise the run ends with 3, names every
+  package that is not and says how to repair it (if one is damaged: remove the whole
+  packages directory first, and only then run `lake build` once; if packages are only
+  missing or at another revision: run `lake build` once). Refused: a project
   configured with `lakefile.lean`, or naming by a local path a package with a
   `lakefile.lean` or another configuration file (4), a project without
   `lake-manifest.json` (3; run `lake update` once), a `.flowtract` that is a link or
@@ -1746,7 +1749,7 @@ data-dependent run-time errors — that is what normal execution proves).
 Other ends: 1 a proposition or normal execution is not proved, a counterexample was
 confirmed, or there is nothing to verify; 2 wrong use; 3 unusable input (no `[verify]`
 table, a project that does not build, a package that is missing, damaged or at another
-revision — Flowtract fetches none; run `lake build` in the project once —, no
+revision — Flowtract fetches none, and the message says what to do —, no
 `lake-manifest.json`, a `.flowtract` that is not the project's own, a requirement
 system that cannot be read as written or uses the reserved identifier, a module or
 constant in a place the rules below refuse, a compiled file of the specification that

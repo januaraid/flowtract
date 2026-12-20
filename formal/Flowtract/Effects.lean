@@ -9,11 +9,11 @@ The permission (`allowed`) is stated **per operation**:
 | operation | reads | writes | runs |
 |---|---|---|---|
 | `describe` | nothing | nothing | nothing |
-| `instruct` | Lean project, specification, compiled artifacts | the generated Lean module and the work package, if an output directory is named; the build area | model generator, translator, analyzer, Lean build, proof checker |
-| `check` | Lean project, specification, compiled artifacts | nothing but the build area | model generator, translator, analyzer, Lean build, proof checker |
-| `verify` | Lean project, specification, compiled artifacts | the report, if an output directory is named; the saved result, if a directory for it is named; the build area | model generator, translator, analyzer, Lean build, proof checker |
-| `translate` | Lean project, compiled artifacts | the translation, if an output directory is named; the build area | model generator, translator, analyzer, Lean build |
-| `docs` | project, specification, baseline, given saved results and, to compare them, compiled artifacts | the catalog | model generator (reads the compiled modules of the project) and, if saved results are given, the proof checker's program, which reads them and is asked about no proof |
+| `instruct` | Lean project, specification, compiled artifacts | the generated Lean module and the work package, if an output directory is named; the build area | model generator, translator, analyzer, Lean build, proof checker, the question to `git` |
+| `check` | Lean project, specification, compiled artifacts | nothing but the build area | model generator, translator, analyzer, Lean build, proof checker, the question to `git` |
+| `verify` | Lean project, specification, compiled artifacts | the report, if an output directory is named; the saved result, if a directory for it is named; the build area | model generator, translator, analyzer, Lean build, proof checker, the question to `git` |
+| `translate` | Lean project, compiled artifacts | the translation, if an output directory is named; the build area | model generator, translator, analyzer, Lean build, the question to `git` |
+| `docs` | project, specification, baseline, given saved results and, to compare them, compiled artifacts and the packages the project requires | the catalog; if saved results are given, a temporary file for the question to the build tool | model generator (reads the compiled modules of the project) and, if saved results are given, the proof checker's program, which reads them and is asked about no proof, and the questions to `git` and to the Lean build tool |
 | `docs-site` | generated catalog data | the assembled catalog | nothing |
 
 Proved about the permission:
@@ -88,7 +88,8 @@ Proved about the permission:
   — for an operation that builds the project — the directories of the packages the project
   requires by a local path, which its manifest names and the invocation does not, and the
   packages it requires at a fixed revision, which are looked at before the build tool is
-  started (`Effect.lookAtPackages`).
+  started (`Effect.lookAtPackages`; `docs` looks at both kinds, and only when saved results
+  are given). That the directories are those the manifest names is not part of the model.
 * **Untrusted input does not widen the permission.** The permission is a function of the
   invocation only. No compiled artifact, SQL text, Lean source, proof artifact or other
   product appears in it. A file name derived from untrusted input is used only if it is a
@@ -286,21 +287,26 @@ inductive Program where
   実行する。要求を受け取り、バイト列を答える。 -/
   | analyzer
   /-- `git`, asked one question that only reads (`git rev-parse --show-toplevel
-  --absolute-git-dir`): which repository it works on in the directory of a package the
-  manifest names at a fixed revision. The answer has to be the package itself and no
+  --absolute-git-dir HEAD`): which repository it works on in the directory of a package the
+  manifest names at a fixed revision, and at which commit that is. The answer has to be the package itself and no
   repository above it, before the build tool is started. Flowtract starts `git` with no
   other command; it fetches, checks out and changes nothing with it.
 
   意味: `git` への、読むだけの問い。リビジョンを固定したパッケージのディレクトリで、`git` がどのリポジトリを
-  操作するかを聞く。ビルドツールを起動する前に、それが上のディレクトリのリポジトリ（利用者のものなど）でなく、
+  操作するかと、そのコミットを聞く。ビルドツールを起動する前に、それが上のディレクトリのリポジトリ（利用者のものなど）でなく、
   パッケージ自身であることを確かめるために使う。取得、チェックアウト、変更の命令では起動しない。 -/
   | repositoryQuery
   /-- The Lean build tool of the installed toolchain, asked whether the compiled modules of
   the project are up to date with its sources (`lake build --no-build`). It builds
-  nothing; it can leave a file that says so beside the build record of a module.
+  nothing; it can leave a file that says so beside the build record of a module. To answer, it
+  loads the configuration of the project and of its packages, as for every build. It is told
+  where the packages at a fixed revision are (`Effect.handOver`), so that it starts no `git`
+  to fetch or check one out.
 
   意味: コンパイル済みのモジュールが今のソースのものかどうかの、Lean のビルドツールへの問い
-  （`lake build --no-build`）。何もビルドしない。 -/
+  （`lake build --no-build`）。何もビルドしない。答えるために、プロジェクトとパッケージの設定（lakefile）を
+  読み込む。リビジョンを固定したパッケージの場所を渡すので（`Effect.handOver`）、取得やチェックアウトのための
+  `git` は動かさない。 -/
   | buildStateQuery
   deriving DecidableEq, Repr
 
@@ -378,17 +384,28 @@ inductive Effect where
 
   例: 検証の初めに、要件と証明のソースを、この実行のディレクトリに写す。 -/
   | fillArea (project : String) (packages : List String)
-  /-- Look at the packages at a fixed revision that the manifest of the project in directory
-  `project` names, `packages` their directories (under the packages directory the manifest
-  names): whether each is there, whether its `.git` has what `git` requires, the commit it
-  is at and, for `docs`, the address it came from. Files are read; nothing is written.
+  /-- Look at the packages of the project in directory `project`, `packages` their directories.
+  Of one at a fixed revision: whether it is there, whether its `.git` has what `git`
+  requires, and, where no `git` can be started, the commit it is at. Of one named by a local
+  path (only for `docs`): its source files, as they are compared with the list a saved result
+  recorded. Files are read; nothing is written.
 
-  意味: ディレクトリ `project` のプロジェクトのマニフェストが、リビジョンを固定して挙げるパッケージを調べること。
-  `packages` は、そのディレクトリの一覧である。在ること、`.git` に要るものがそろっていること、どのコミットに在るかを、
-  ファイルを読んで確かめる。何も書かない。
+  意味: ディレクトリ `project` のプロジェクトのパッケージを調べること。`packages` は、そのディレクトリの一覧である。
+  リビジョンを固定したものは、在ること、`.git` に要るものがそろっていること（`git` を起動できないときは、どのコミットに
+  在るかも）を確かめる。ローカルパスのものは、`docs` が保存された結果と比べるために、ソースのファイルを読む。何も書かない。
 
   例: 検証の初めに、Mathlib が、マニフェストの指すリビジョンに在ることを確かめる。 -/
   | lookAtPackages (project : String) (packages : List String)
+  /-- Hand the program `program` a list it reads from a file: write it into a new file in the
+  directory of the system for temporary files, and remove this file when the program has
+  ended. Nothing that is already there is written to. Used for the Lean build tool
+  (`Program.buildStateQuery`), which takes the places of the packages from a file only.
+
+  意味: プログラム `program` に、ファイルで渡す一覧を、システムの一時ファイルのディレクトリの新しいファイルに書き、
+  プログラムが終わったら、そのファイルを消すこと。既にあるものには書かない。
+
+  例: `docs` が、パッケージの場所の一覧を、ビルドツールへの問いに添える。 -/
+  | handOver (program : Program)
   /-- Clear the build directory of the build area of the Lean project in directory
   `project` (`.flowtract/build` inside it): remove it with everything in it and make it
   again with the new, empty directories of the run in it (the directory the build tool
@@ -430,6 +447,8 @@ inductive EffectClass where
   | execution
   /-- 意味: Flowtract のビルド領域（プロジェクトの中の `.flowtract`）への働きかけという分類。 -/
   | buildArea
+  /-- 意味: 起動するプログラムに渡す、一時ファイルの書き込みと削除という分類。 -/
+  | handOver
   deriving DecidableEq, Repr
 
 /-- 意味: 一つの働きかけが、どの大分類に属するかを答える。ファイルを作ることと置き換える
@@ -447,6 +466,7 @@ def Effect.cls : Effect → EffectClass
   | .clearArea _ => .buildArea
   | .fillArea .. => .buildArea
   | .lookAtPackages .. => .localRead
+  | .handOver _ => .handOver
   | .network _ => .externalCommunication
   | .spawn .. => .execution
 
@@ -566,11 +586,35 @@ area: those that may run the Lean build tool.
 操作だけが、ビルド領域を使う。 -/
 def builds (op : Operation) : Bool := (programs op).contains .leanElaborator
 
-/-- The operations that look at the packages at a fixed revision before they start the Lean
-build tool: those that may ask `git` about them.
+/-- The programs that are started only to answer a question.
 
-意味: リビジョンを固定したパッケージを、Lean のビルドツールの起動の前に調べる操作（`git` に問える操作）。 -/
-def looksAtPackages (op : Operation) : Bool := (programs op).contains .repositoryQuery
+意味: 答えを聞くためだけに起動するプログラム（`git` への問いと、ビルドツールへの問い）。 -/
+def Program.isQuestion : Program → Bool
+  | .repositoryQuery | .buildStateQuery => true
+  | _ => false
+
+/-- Whether an invocation may start a program: one of its operation; for `docs` the two
+questions only when saved results are given, with which the project is compared.
+
+意味: 呼び出し `inv` で、プログラム `p` を起動してよいか。その操作のプログラムであること。`docs` では、二つの問いは、
+保存された検証結果が指定されたときだけ。 -/
+def mayStart (inv : Invocation) (p : Program) : Bool :=
+  (programs inv.operation).contains p &&
+    (inv.operation != .docs || !p.isQuestion || (inv.get .results).isSome)
+
+/-- Whether an invocation looks at the packages of the project: where it may ask `git` about
+them.
+
+意味: 呼び出しが、プロジェクトのパッケージを調べるか（`git` に問える呼び出し）。 -/
+def looksAtPackages (inv : Invocation) : Bool := mayStart inv .repositoryQuery
+
+/-- The option that names the Lean project of an operation: `docs` takes it from
+`requirements`.
+
+意味: 操作が、Lean のプロジェクトを受け取るオプション。`docs` では、仕様のディレクトリのオプション。 -/
+def projectOption : Operation → Opt
+  | .docs => .requirements
+  | _ => .project
 
 /-- The name of the build area of Flowtract inside a Lean project.
 
@@ -640,9 +684,11 @@ def allowed (g : Grant) : Effect → Bool
   | .fillArea project _ =>
     builds g.invocation.operation && g.invocation.get .project == some project
   | .lookAtPackages project _ =>
-    looksAtPackages g.invocation.operation && g.invocation.get .project == some project
+    looksAtPackages g.invocation &&
+      g.invocation.get (projectOption g.invocation.operation) == some project
+  | .handOver p => mayStart g.invocation p && p == .buildStateQuery
   | .network _ => false
-  | .spawn p => (programs g.invocation.operation).contains p
+  | .spawn p => mayStart g.invocation p
 
 /-- Everything an operation did is permitted. The obligation of the implementation.
 
@@ -695,7 +741,7 @@ theorem write_writable (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     simp only [allowed, Bool.and_eq_true] at h
     exact ⟨d, n, h.1, Or.inr (Or.inr rfl)⟩
   | readFile _ _ | readOutput _ _ | removeRecorded _ _ | network _ | spawn _ | writeArea _ _
-  | clearArea _ | fillArea _ _ | lookAtPackages _ _ => cases he
+  | clearArea _ | fillArea _ _ | lookAtPackages _ _ | handOver _ => cases he
 
 /-- 題名: （ビルド領域の外の）手元のファイルへの許される書き込みは、呼び出しが指定した出力先か保存先のディレクトリへの、通常のファイル名（docs では、通常の名前だけからなる相対パスも）での作成・置き換えだけである
 
@@ -806,18 +852,41 @@ theorem answer_operations_write_nothing (g : Grant)
     have := ((writable_iff g dir name).1 hw).1
     rcases hop with ho | ho | ho <;> simp [writes, ho] at this
 
-/-- 題名: プログラムの起動が許されるのは、そのプログラムがその操作の使う一覧にあるとき、かつそのときに限る
+/-- 題名: プログラムの起動が許されるのは、そのプログラムがその操作の使う一覧にあり、docs の二つの問いについては保存された検証結果も指定されているとき、かつそのときに限る
 
 **起動できるプログラムは、その操作が使うものだけである。** 起動できるプログラムは決まった
 一覧（成果物の読み取り、SQL の変換、解析器、モデルの生成、Lean のビルド、証明の検査の各プログラムと、`git`・ビルドツールへの問い。`programs`）に限られ、そのうち、その操作が使うものだけが
-許される。任意のコマンドを起動する許可は無い。
+許される。`docs` の二つの問い（`git` とビルドツール）は、保存された検証結果が指定されたときだけである。任意のコマンドを起動する許可は無い。
 
 変数:
 * `g` — 許可の根拠。例: `check` の呼び出しから作った許可の根拠
 * `p` — 起動される外部プログラム。例: 証明検査プログラム -/
 theorem spawn_bound (g : Grant) (p : Program) :
-    allowed g (.spawn p) = true ↔ p ∈ programs g.invocation.operation := by
-  simp [allowed]
+    allowed g (.spawn p) = true ↔ p ∈ programs g.invocation.operation ∧
+      (g.invocation.operation = .docs → p.isQuestion = true →
+        (g.invocation.get .results).isSome = true) := by
+  simp only [allowed, mayStart, Bool.and_eq_true, List.contains_iff_mem, Bool.or_eq_true,
+    bne_iff_ne, ne_eq, Bool.not_eq_true', and_congr_right_iff]
+  intro _
+  cases p.isQuestion <;> cases (g.invocation.get .results).isSome <;> simp
+
+/-- 題名: 一時ファイルでの受け渡しが許されるのは、保存された検証結果を指定した docs が、ビルドツールに問うときだけである
+
+**The temporary file of a hand-over**: only `docs`, only with saved results, only for the
+question to the Lean build tool.
+
+変数:
+* `g` — 許可の根拠。例: `flowtract docs … --results flowtract-results` の呼び出しから作った許可の根拠
+* `p` — ファイルを渡されるプログラム。例: ビルドツールへの問い -/
+theorem hand_over_confined (g : Grant) (p : Program) (h : allowed g (.handOver p) = true) :
+    p = .buildStateQuery ∧ g.invocation.operation = .docs ∧
+      (g.invocation.get .results).isSome = true := by
+  simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨h, rfl⟩ := h
+  have hs := (spawn_bound g .buildStateQuery).1 h
+  have ho : g.invocation.operation = .docs := by
+    cases ho : g.invocation.operation <;> simp [programs, ho] at hs ⊢
+  exact ⟨rfl, ho, hs.2 ho rfl⟩
 
 /-- 題名: ファイルの読み取りが許されるなら、そのディレクトリは、その操作が読むものとして呼び出しが指定したディレクトリである
 
@@ -844,29 +913,29 @@ def Effect.readsFrom : Effect → List String
   | .lookAtPackages project packages => project :: packages
   | _ => []
 
-/-- 題名: Flowtract 自身が読むのは、読む場所・書く場所として指定されたディレクトリと、指定されたプロジェクトのマニフェストが挙げるパッケージだけである
+/-- 題名: Flowtract 自身が読むのは、読む場所・書く場所として指定されたディレクトリと、指定されたプロジェクトのパッケージとして一緒に写す・調べるディレクトリだけである
 
 **Everything Flowtract itself reads is in one of four places**: a directory the
 invocation names for what the operation reads, a directory it names for writing (a file
 that is already there is looked at before it is replaced), or — for an operation that
 builds the named project — the project and the packages it requires by a local path, which
-are copied with it, or — for an operation that starts the Lean build tool — the packages
-the project requires at a fixed revision, which are looked at before. The packages are named
-by the manifest of the project, not by the invocation.
+are copied with it, or — for an invocation that may ask `git` about them — the packages of
+the named project that are looked at. Which directories the effect lists as the packages is not
+bounded here: the shell takes them from the manifest of the project, and no theorem says so.
 
 変数:
 * `g` — 許可の根拠。例: `flowtract verify --project flowtract …` の呼び出しから作った許可の根拠
 * `e` — 許可された働きかけ。例: ソースの写しを置くこと
 * `dir` — 中のファイルが読まれるディレクトリ。例: 共有の定義のパッケージ
-* `project`、`packages` — 指定されたプロジェクトと、そのマニフェストが挙げるパッケージ（写すときはローカルパスのもの、調べるときはリビジョンを固定したもの） -/
+* `project`、`packages` — 指定されたプロジェクトと、その働きかけが挙げるパッケージのディレクトリの一覧（製品はマニフェストから取る。この定理は、そのことを述べない） -/
 theorem reading_confined (g : Grant) (e : Effect) (h : allowed g e = true) (dir : String)
     (hd : dir ∈ e.readsFrom) :
     dir ∈ readRoots g.invocation ∨ dir ∈ outRoots g.invocation ∨
       ∃ project packages,
         (e = .fillArea project packages ∧ builds g.invocation.operation = true ∨
-          e = .lookAtPackages project packages ∧
-            looksAtPackages g.invocation.operation = true) ∧
-        g.invocation.get .project = some project ∧ (dir = project ∨ dir ∈ packages) := by
+          e = .lookAtPackages project packages ∧ looksAtPackages g.invocation = true) ∧
+        g.invocation.get (projectOption g.invocation.operation) = some project ∧
+        (dir = project ∨ dir ∈ packages) := by
   cases e with
   | readFile d n =>
     simp only [Effect.readsFrom, List.mem_singleton] at hd
@@ -878,7 +947,10 @@ theorem reading_confined (g : Grant) (e : Effect) (h : allowed g e = true) (dir 
     exact Or.inr (Or.inl ((writable_iff g dir n).1 h).2.1)
   | fillArea p ps =>
     simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
-    exact Or.inr (Or.inr ⟨p, ps, .inl ⟨rfl, h.1⟩, h.2, List.mem_cons.1 hd⟩)
+    have hp : projectOption g.invocation.operation = .project := by
+      have hb := h.1
+      cases ho : g.invocation.operation <;> simp [builds, programs, projectOption, ho] at hb ⊢
+    exact Or.inr (Or.inr ⟨p, ps, .inl ⟨rfl, h.1⟩, hp ▸ h.2, List.mem_cons.1 hd⟩)
   | lookAtPackages p ps =>
     simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
     exact Or.inr (Or.inr ⟨p, ps, .inr ⟨rfl, h.1⟩, h.2, List.mem_cons.1 hd⟩)
@@ -900,7 +972,7 @@ theorem permitted_safe (g : Grant) (trace : List Effect) (h : Permitted g trace)
   | network d => cases this
   | readFile _ _ | createFile _ _ | replaceFile _ _ | replaceGenerated _ _ | spawn _
   | readOutput _ _ | removeRecorded _ _ | writeArea _ _ | clearArea _ | fillArea _ _
-  | lookAtPackages _ _ =>
+  | lookAtPackages _ _ | handOver _ =>
     simp [Effect.cls]
 
 /-! ## The build area -/
@@ -940,7 +1012,7 @@ theorem area_confined (g : Grant) (e : Effect) (he : e.cls = .buildArea)
     simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
     exact ⟨h.1, p, h.2, Or.inr (Or.inl ⟨ps, rfl⟩)⟩
   | readFile _ _ | readOutput _ _ | removeRecorded _ _ | createFile _ _ | replaceFile _ _
-  | replaceGenerated _ _ | network _ | spawn _ | lookAtPackages _ _ => cases he
+  | replaceGenerated _ _ | network _ | spawn _ | lookAtPackages _ _ | handOver _ => cases he
 
 /-- 題名: ビルド領域への働きかけが許されるのは、verify・check・instruct・translate だけである
 
@@ -996,7 +1068,8 @@ def Effect.removes : Effect → Bool
 **What an operation may remove**: the build directory of the build area of the named
 project, for an operation that builds; or a file of an earlier catalog, for an operation
 that writes a catalog, in the output directory it names, which is no place it reads, and
-only with the explicit option. Nothing else is removed by a permitted effect.
+only with the explicit option. Nothing else is removed by a permitted effect, apart from a
+temporary file the run made itself to hand it over to a program (`hand_over_confined`).
 
 変数:
 * `g` — 許可の根拠。例: `flowtract docs … --out site --overwrite yes` の呼び出しから作った許可の根拠

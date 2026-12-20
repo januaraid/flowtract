@@ -128,7 +128,7 @@
 //! Run-time behaviour: `lake build` runs the build of the user's Lean project — its lakefile, and the
 //! elaboration of its Lean files, which can run arbitrary code with the rights of the caller. Nothing here
 //! restricts it (no sandbox). elan may fetch a toolchain the project names if it is missing;
-//! packages are not fetched (`packages`), and this program itself connects to nothing. The verifier loads the compiled modules as data and
+//! no package is fetched or checked out (`packages`; lake downloads the compiled release of a package whose own lakefile asks for one), and this program itself connects to nothing. The verifier loads the compiled modules as data and
 //! evaluates no code of the project.
 
 use std::fs;
