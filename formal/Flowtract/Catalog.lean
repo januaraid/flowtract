@@ -64,8 +64,8 @@ where the older one comes from (a Git checkout, a copy) is not Flowtract's conce
   only (`conditionDelta`);
 * the purposes, goals and means (`goalDelta`);
 * the unchanged requirements below which something differs — **transitively**: `reach`
-  follows the dependencies of the statements, of the assumptions and of the declared input
-  schemas (`GeneralItem.roots`) to the end (`general_unlisted_unaffected`).
+  follows the dependencies of the statements and of the assumptions (`GeneralItem.roots`) to
+  the end (`general_unlisted_unaffected`).
 
 Three rules keep the comparison from saying more than it knows:
 
@@ -229,6 +229,15 @@ structure GeneralItem where
 
   意味: この要件の命題が置く前提の内容識別子。要件体系の共通の前提と、命題だけに置く前提を合わせたもの。 -/
   premises : List Digest := []
+  /-- The names of the common assumptions of its requirement system: they hold for each of its
+  propositions.
+
+  意味: 要件体系の共通の前提の名前。この要件のどの命題も、これらの前提のもとで述べられている。 -/
+  commonPremises : List String := []
+  /-- The names of its statements and assumptions that could not be read.
+
+  意味: この要件が挙げる文と前提のうち、読み取れなかったものの名前。 -/
+  missing : List String := []
   /-- The structured description of the requirement (empty: none is written).
 
   意味: 要件の、役割ごとに分けた説明。空なら書かれていない。 -/
@@ -371,11 +380,6 @@ structure Project where
   targets : List TargetInfo := []
   /-- The outline of purposes; possibly none. -/
   goals : List Purpose := []
-  /-- The declaration of the schemas of the external input tables, if the project has one: a
-  premise of every requirement of a final table.
-
-  意味: 外部入力テーブルのスキーマの宣言。最終テーブルのどの要件にとっても前提である。 -/
-  schemas : List Digest := []
 
 /-- Every verification target of the project: those the author describes, then those
 requirements are filed under, each once. -/
@@ -640,19 +644,17 @@ structure Diff where
   targetInfos : Change TargetInfo := ⟨[], []⟩
   deriving DecidableEq, Repr
 
-/-- What a requirement rests on: its statements, its assumptions and, for a requirement of a
-final table, the declared schemas of the external input tables (that the input conforms to them,
-NULL excluded in REQUIRED columns, is a premise of every proof goal). Which input tables the
-pipeline of the final table reads is not known here, so every change of the declared schemas
-counts for every requirement of a final table.
+/-- What a requirement rests on: its statements and its assumptions.
 
-意味: 要件が拠って立つ宣言。比較で、影響を調べるときの起点になる。文、前提、そして最終テーブルの
-要件なら、宣言された入力スキーマ。 -/
-def GeneralItem.roots (g : GeneralItem) (p : Project) : List Digest :=
-  g.statements ++ g.premises ++ if g.target = "" then [] else p.schemas
+意味: 要件が拠って立つ宣言。比較で、影響を調べるときの起点になる。文と前提。 -/
+def GeneralItem.roots (g : GeneralItem) : List Digest := g.statements ++ g.premises
 
+/-- A requirement that names something that could not be read is not compared: it is never
+unaffected.
+
+意味: 要件の影響の判定。文か前提に、読み取れなかったものがあれば「影響未確認」である。 -/
 def generalImpact (limit : Nat) (old new : Project) (g : GeneralItem) : Impact :=
-  impact limit old new (g.roots old) (g.roots new)
+  if g.missing = [] then impact limit old new g.roots g.roots else .unconfirmed
 
 /-- **Comparison of two given sets of requirements.**
 
@@ -690,14 +692,68 @@ inductive ItemChange where
   /-- Which statements it has, by content identity — one was added, removed or changed —
   or which statement states which guarantee. -/
   | statements
-  /-- The assumptions it is stated under, by content identity: one was added, removed or
-  changed. The range of inputs the requirement is guaranteed for may have changed.
+  /-- The assumptions: one was added, removed or changed in content, or a proposition is stated
+  under others than before, also when the requirement had them already for another proposition
+  (`premisesDiffer`). The range of inputs the requirement is guaranteed for may have changed.
 
-  意味: 前提が違う（加わった、外れた、内容が変わった）。保証される入力の範囲が変わった可能性がある。 -/
+  意味: 前提が違う（加わった、外れた、内容が変わった、ほかの命題へ移った・広がった）。保証される入力の範囲が変わった可能性がある。 -/
   | premises
+  /-- Only the order in which assumptions are written, or whether they are written as common or
+  for each proposition.
+
+  意味: 前提の書き方だけが違う（並び順、共通の前提として書くか命題ごとに書くか）。どの命題が置く前提も同じである。 -/
+  | premisePlacement
+  /-- Which of its declarations could not be read. -/
+  | unread
   /-- The structured description of the requirement. -/
   | description
   deriving DecidableEq, Repr
+
+/-! #### Assumptions, proposition by proposition -/
+
+/-- 意味: 要件の形式命題のすべて。 -/
+def GeneralItem.propositions (g : GeneralItem) : List PropositionInfo :=
+  g.parts.flatMap (·.propositions)
+
+/-- 意味: 要件 `g` の命題 `p` が置く前提の名前。要件体系の共通の前提と、その命題だけに置く前提。 -/
+def GeneralItem.premisesOf (g : GeneralItem) (p : PropositionInfo) : List String :=
+  g.commonPremises ++ p.assumptions
+
+/-- A proposition that is stated under other assumptions than before.
+
+意味: 置く前提が変わった命題 1 つ。識別子、種類、加わった前提と外れた前提の名前。 -/
+structure PremiseMove where
+  proposition : String
+  kind : String
+  added : List String
+  removed : List String
+  deriving DecidableEq, Repr
+
+/-- 意味: 識別子と種類が同じ命題ごとに、置く前提を、古い方 `o` と新しい方 `n` で比べる。違いのある命題だけを挙げる。 -/
+def premiseMoves (o n : GeneralItem) : List PremiseMove :=
+  n.propositions.flatMap fun p =>
+    (o.propositions.filter fun q => q.id == p.id && q.kind == p.kind).filterMap fun q =>
+      let c := change (o.premisesOf q) (n.premisesOf p)
+      if c.added = [] ∧ c.removed = [] then none
+      else some ⟨p.id, p.kind, c.added.eraseDups, c.removed.eraseDups⟩
+
+/-- 意味: 2 つの要件の前提が違うか。前提の内容が違うか、同じ命題の置く前提が違うとき。並び順の違いは数えない。 -/
+def premisesDiffer (o n : GeneralItem) : Bool :=
+  decide (¬ ((change o.premises n.premises).added = [] ∧
+    (change o.premises n.premises).removed = [] ∧ premiseMoves o n = []))
+
+/-- What a proposition is, apart from its assumptions. -/
+def PropositionInfo.core (p : PropositionInfo) : String × String × String :=
+  (p.id, p.kind, p.statement)
+
+/-- 意味: 2 つの要件が挙げている文と命題（前提を除く）が、条件ごとに同じか。 -/
+def sameStatements (o n : GeneralItem) : Prop :=
+  o.statements = n.statements ∧
+    o.parts.map (fun p => (p.statements, p.propositions.map (·.core))) =
+      n.parts.map (fun p => (p.statements, p.propositions.map (·.core)))
+
+instance (o n : GeneralItem) : Decidable (sameStatements o n) :=
+  inferInstanceAs (Decidable (_ ∧ _))
 
 def itemChanges (o n : GeneralItem) : List ItemChange :=
   (if o.title = n.title then [] else [.title]) ++
@@ -709,12 +765,14 @@ def itemChanges (o n : GeneralItem) : List ItemChange :=
   (if o.parts.map (fun p => (p.title, p.about, p.description)) =
       n.parts.map (fun p => (p.title, p.about, p.description))
     then [] else [.guarantees]) ++
-  (if o.statements = n.statements ∧
-      o.parts.map (fun p => (p.statements, p.propositions)) =
-        n.parts.map (fun p => (p.statements, p.propositions))
-    then [] else [.statements]) ++
+  (if sameStatements o n then [] else [.statements]) ++
   (if o.description = n.description then [] else [.description]) ++
-  (if o.premises = n.premises then [] else [.premises])
+  (if premisesDiffer o n then [.premises]
+    else if sameStatements o n ∧ ¬ (o.premises = n.premises ∧
+        o.commonPremises = n.commonPremises ∧ o.parts.map (fun p => (p.statements, p.propositions)) =
+          n.parts.map (fun p => (p.statements, p.propositions))) then [.premisePlacement]
+    else []) ++
+  (if o.missing = n.missing then [] else [.unread])
 
 theorem parts_eq : ∀ (a b : List Part),
     a.map (fun p => (p.title, p.about, p.description)) =
@@ -738,11 +796,75 @@ theorem itemChanges_nil (o n : GeneralItem) (hk : o.key = n.key) (h : itemChange
     o = n := by
   simp only [itemChanges, List.append_eq_nil_iff, ite_eq_left_iff, reduceCtorEq, imp_false,
     Decidable.not_not] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h3'⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
-  have hp := parts_eq _ _ h6 h7.2
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h3'⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
+  have h9' : o.premises = n.premises ∧ o.commonPremises = n.commonPremises ∧
+      o.parts.map (fun p => (p.statements, p.propositions)) =
+        n.parts.map (fun p => (p.statements, p.propositions)) := by
+    by_cases hd : premisesDiffer o n = true
+    · simp [hd] at h9
+    · simp only [hd, Bool.false_eq_true, ite_false, ite_eq_right_iff, reduceCtorEq,
+        imp_false] at h9
+      exact Decidable.byContradiction fun hc => h9 ⟨h7, hc⟩
+  have hp := parts_eq _ _ h6 h9'.2.2
+  have hs := h7.1
+  have hp1 := h9'.1
+  have hp2 := h9'.2.1
   simp only [GeneralItem.key, Prod.mk.injEq] at hk
   cases o; cases n
   simp_all
+
+/-- 題名: 前提の違いは、内容の違いも、ほかの命題へ移ったり広がったりした違いも、必ず「前提」の変更として名指され、どの命題に何が加わり何が外れたかも挙がる
+
+**同じ命題が前と違う前提のもとで述べられていれば、必ず前提の変更として名指す。** その要件が、別の命題の
+ためにその前提を前から置いていた場合も、共通の前提と命題だけの前提のあいだで置き場所が変わって、別の命題の
+前提が変わった場合も同じである。命題は、識別子と種類で対応づける。
+
+変数:
+* `o` — 古い方の要件。例: `R-01` の以前の版
+* `n` — 新しい方の要件。例: `R-01` の現在の版
+* `d` — 前提の内容識別子。例: `Shop.ordersLarge` の内容識別子
+* `q` — 古い方の命題。例: 以前の `R-01.positive`
+* `p` — 新しい方の、同じ識別子と種類の命題。例: 現在の `R-01.positive`
+* `a` — 前提の名前。例: `Shop.ordersLarge`
+* `m` — 置く前提が変わった命題として挙がったもの。例: `R-01.positive` に `Shop.ordersLarge` が加わったこと -/
+theorem premise_change_named (o n : GeneralItem) :
+    (∀ d, (d ∈ n.premises ∧ d ∉ o.premises ∨ d ∈ o.premises ∧ d ∉ n.premises) →
+      .premises ∈ itemChanges o n) ∧
+    ∀ q ∈ o.propositions, ∀ p ∈ n.propositions, q.id = p.id → q.kind = p.kind → ∀ a,
+      (a ∈ n.premisesOf p → a ∉ o.premisesOf q → .premises ∈ itemChanges o n ∧
+        ∃ m ∈ premiseMoves o n, m.proposition = p.id ∧ m.kind = p.kind ∧ a ∈ m.added) ∧
+      (a ∈ o.premisesOf q → a ∉ n.premisesOf p → .premises ∈ itemChanges o n ∧
+        ∃ m ∈ premiseMoves o n, m.proposition = p.id ∧ m.kind = p.kind ∧ a ∈ m.removed) := by
+  have named : premisesDiffer o n = true → ItemChange.premises ∈ itemChanges o n := by
+    intro h; simp [itemChanges, h]
+  have move : ∀ q ∈ o.propositions, ∀ p ∈ n.propositions, q.id = p.id → q.kind = p.kind →
+      ¬ ((change (o.premisesOf q) (n.premisesOf p)).added = [] ∧
+        (change (o.premisesOf q) (n.premisesOf p)).removed = []) →
+      (⟨p.id, p.kind, (change (o.premisesOf q) (n.premisesOf p)).added.eraseDups,
+        (change (o.premisesOf q) (n.premisesOf p)).removed.eraseDups⟩ : PremiseMove) ∈
+          premiseMoves o n := by
+    intro q hq p hp hi hk hne
+    refine List.mem_flatMap.2 ⟨p, hp, List.mem_filterMap.2 ⟨q, ?_, by simp only [hne, ite_false]⟩⟩
+    exact List.mem_filter.2 ⟨hq, by simp [hi, hk]⟩
+  have moved : ∀ m, m ∈ premiseMoves o n → premisesDiffer o n = true := by
+    intro m hm
+    simp only [premisesDiffer, decide_eq_true_eq]
+    rintro ⟨_, _, h⟩
+    rw [h] at hm; cases hm
+  refine ⟨fun d hd => named ?_, fun q hq p hp hi hk a => ⟨fun h1 h2 => ?_, fun h1 h2 => ?_⟩⟩
+  · simp only [premisesDiffer, decide_eq_true_eq]
+    rintro ⟨ha, hr, _⟩
+    rcases hd with hd | hd
+    · have := (mem_change_added o.premises n.premises d).2 hd
+      rw [ha] at this; cases this
+    · have := (mem_change_removed o.premises n.premises d).2 hd
+      rw [hr] at this; cases this
+  · have hm := (mem_change_added (o.premisesOf q) (n.premisesOf p) a).2 ⟨h1, h2⟩
+    have hin := move q hq p hp hi hk (by rintro ⟨h, _⟩; rw [h] at hm; cases hm)
+    exact ⟨named (moved _ hin), _, hin, rfl, rfl, List.mem_eraseDups.2 hm⟩
+  · have hm := (mem_change_removed (o.premisesOf q) (n.premisesOf p) a).2 ⟨h1, h2⟩
+    have hin := move q hq p hp hi hk (by rintro ⟨_, h⟩; rw [h] at hm; cases hm)
+    exact ⟨named (moved _ hin), _, hin, rfl, rfl, List.mem_eraseDups.2 hm⟩
 
 structure ItemDelta where
   added : List GeneralItem
@@ -941,10 +1063,14 @@ inductive PartChange where
   意味: 条件の説明（説明文、または役割ごとに分けた説明）が違う。 -/
   | about
   /-- They name other formal propositions (by content identity), or declare them with
-  other identifiers, kinds or assumptions.
+  other identifiers or kinds.
 
-  意味: 挙げている形式命題が違う（内容の識別子で比べる）。または、その識別子・種類・前提の宣言が違う。 -/
+  意味: 挙げている形式命題が違う（内容の識別子で比べる）。または、その識別子・種類が違う。 -/
   | statements
+  /-- A proposition has other assumptions of its own.
+
+  意味: 命題だけに置く前提が違う。 -/
+  | premises
   /-- The old one has no formal proposition, the new one has.
 
   意味: 古い方には形式命題が無く、新しい方にはある。 -/
@@ -955,13 +1081,16 @@ inductive PartChange where
   | unformalized
   deriving DecidableEq, Repr
 
-/-- 意味: 題名が同じ 2 つの条件 `o`（古い方）と `n`（新しい方）について、違いの種類を挙げる。説明文の違いと、形式命題の違い（有るものが無くなった、無かったものが付いた、挙げている命題が違う、のどれか 1 つ）。
+/-- 意味: 題名が同じ 2 つの条件 `o`（古い方）と `n`（新しい方）について、違いの種類を挙げる。説明文の違いと、形式命題の違い（有るものが無くなった、無かったものが付いた、挙げている命題が違う、のどれか 1 つ）。命題は同じで、命題だけに置く前提が違えば、前提の違いとして挙げる。
 
 例: 説明文が書き直され、形式命題が無くなった条件なら「説明文」と「形式命題が無くなった」の 2 つ。 -/
 def partChanges (o n : Part) : List PartChange :=
   (if o.about = n.about ∧ o.description = n.description then [] else [.about]) ++
+  (if o.propositions.map (fun p => (p.core, p.assumptions)) =
+      n.propositions.map (fun p => (p.core, p.assumptions)) ∨
+      o.propositions.map (·.core) ≠ n.propositions.map (·.core) then [] else [.premises]) ++
   (if o.statements = n.statements then
-    (if o.propositions = n.propositions then [] else [.statements])
+    (if o.propositions.map (·.core) = n.propositions.map (·.core) then [] else [.statements])
    else if o.statements = [] then [.formalized]
    else if n.statements = [] then [.unformalized]
    else [.statements])
@@ -979,11 +1108,18 @@ theorem partChanges_nil (o n : Part) (ht : o.title = n.title) (h : partChanges o
     by_cases ha : o.about = n.about ∧ o.description = n.description
     · exact ha
     · simp [partChanges, ha] at h
+  have hinj : ∀ a b : List PropositionInfo,
+      a.map (fun p => (p.core, p.assumptions)) = b.map (fun p => (p.core, p.assumptions)) → a = b :=
+    fun a b hab => List.map_inj_right (f := fun p : PropositionInfo => (p.core, p.assumptions))
+      (fun x y hxy => by cases x; cases y; simp_all [PropositionInfo.core]) |>.1 hab
   have hs : o.statements = n.statements ∧ o.propositions = n.propositions := by
     by_cases hs : o.statements = n.statements
-    · by_cases hp : o.propositions = n.propositions
-      · exact ⟨hs, hp⟩
-      · simp [partChanges, hs, hp] at h
+    · by_cases hc : o.propositions.map (·.core) = n.propositions.map (·.core)
+      · by_cases hp : o.propositions.map (fun p => (p.core, p.assumptions)) =
+            n.propositions.map (fun p => (p.core, p.assumptions))
+        · exact ⟨hs, hinj _ _ hp⟩
+        · simp [partChanges, hs, hc, hp] at h
+      · simp [partChanges, hs, hc] at h
     · by_cases h1 : o.statements = [] <;> by_cases h2 : n.statements = [] <;>
         first | exact absurd (h1.trans h2.symm) hs | simp [partChanges, hs, h1, h2] at h
   cases o; cases n
@@ -1379,11 +1515,11 @@ def linkChanges (old new : Project) : List (GeneralItem × List String × List S
       if a = b then none else some (g, a, b)
     | _ => none
 
-/-- 題名: 追加・変更・影響の可能性あり・影響未確認のどれにも挙がらない要件は、文も前提も入力スキーマの宣言も、それらの推移的な依存も、古い方と同じである
+/-- 題名: 追加・変更・影響の可能性あり・影響未確認のどれにも挙がらない要件は、文も前提も、それらの推移的な依存も古い方と同じで、読み取れなかったものは 1 つも無い
 
 **どの一覧にも挙がらない要件は、変わっておらず、同じものに依っている。** 題名や説明も、挙げている文も、
-置いている前提（共通の前提と命題だけの前提）も同じで、最終テーブルの要件なら、宣言された入力スキーマも
-同じである。それらが直接または間接に依存するものも、両方の集合で同じである。
+置いている前提（共通の前提と命題だけの前提）も同じで、それらが直接または間接に依存するものも、両方の集合で
+同じである。文か前提に読み取れなかったものがある要件は、必ず、どれかの一覧に挙がる。
 
 変数:
 * `limit` — 依存をたどる歩数の上限。例: 10000
@@ -1392,14 +1528,14 @@ def linkChanges (old new : Project) : List (GeneralItem × List String × List S
 * `g` — 新しい方の要件。例: `REQ-12`
 * `o` — 変更の組の、古い方の要件。例: `REQ-12` の以前の版
 * `ks` — その組の違いの種類。例: 「条件の文」
-* `r` — その要件の文・前提・入力スキーマから下の依存の全体（両方の集合に共通するもの）。例: 文、前提、定義 `totalAmount` と、それぞれの依存先 -/
+* `r` — その要件の文と前提から下の依存の全体（両方の集合に共通するもの）。例: 文、前提、定義 `totalAmount` と、それぞれの依存先 -/
 theorem general_unlisted_unaffected (limit : Nat) (old new : Project) (g : GeneralItem)
     (hg : g ∈ new.general) (hadd : g ∉ (requirementDelta old.general new.general).added)
     (hch : ∀ o ks, (o, g, ks) ∉ (requirementDelta old.general new.general).changed)
     (haff : g ∉ (diff limit old new).generalAffected)
     (hun : g ∉ (diff limit old new).generalUnconfirmed) :
-    g ∈ old.general ∧ g.roots old = g.roots new ∧
-      ∃ r, Covers old.deps (g.roots old) r ∧ Covers new.deps (g.roots old) r := by
+    g ∈ old.general ∧ g.missing = [] ∧
+      ∃ r, Covers old.deps g.roots r ∧ Covers new.deps g.roots r := by
   have hold : g ∈ old.general := by
     rcases (requirementDelta_covers old.general new.general).1 g hg with h | h | ⟨o, _, _, h⟩
     · exact h
@@ -1412,7 +1548,11 @@ theorem general_unlisted_unaffected (limit : Nat) (old new : Project) (g : Gener
     · rfl
     · exact absurd h haff
     · exact absurd h hun
-  exact ⟨hold, unaffected_same_dependencies _ _ _ _ _ hi⟩
+  unfold generalImpact at hi
+  by_cases hm : g.missing = []
+  · simp only [hm, ite_true] at hi
+    exact ⟨hold, hm, (unaffected_same_dependencies _ _ _ _ _ hi).2⟩
+  · simp [hm] at hi
 
 /-! ## The catalog -/
 

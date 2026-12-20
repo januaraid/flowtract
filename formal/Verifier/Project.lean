@@ -69,7 +69,7 @@ def shapeTypes : List Name :=
 /-- Per type its constructors in order, each with its signature (`Generator.Schemas.signature`). -/
 def shapeOf (env : Environment) : List (String × List (String × List (String × String))) :=
   shapeTypes.map fun t =>
-    (t.toString,
+    (if env.contains t then t.toString else "",
       match env.find? t with
       | some (.inductInfo v) =>
         v.ctors.map fun c =>
@@ -85,10 +85,11 @@ elab "spec_shape%" : term => do
 def expectedShape : List (String × List (String × List (String × String))) := spec_shape%
 
 /-- The first type whose shape in the loaded environment is not the one this program was
-compiled with. -/
+compiled with. A type the project does not load at all is no fault: no value the project states
+has it (a project of requirements alone loads no type of evidence). -/
 def shapeFault? (env : Environment) : Option String :=
   ((shapeOf env).zip expectedShape).findSome? fun (actual, expected) =>
-    if actual = expected then none else some expected.1
+    if actual.1 = "" || actual = expected then none else some expected.1
 
 def notLiteral {α : Type} (what : String) (e : Expr) : Except String α :=
   .error s!"{what}: not a literal (found {(toString (peel e)).take 80})"
