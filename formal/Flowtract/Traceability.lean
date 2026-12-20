@@ -202,13 +202,25 @@ def requirements : List Entry := [
         statements := [``Flowtract.Assist.amend_gives_current] },
       { title := "要件が依存する定義は、パッケージに入っているか、不足として報告される",
         description := {
-          summary := "要件が使う定義のうち、依存の情報を取得できないものは、「依存なし」としては扱わず、不足として挙げる。取得できたものは、たどれる先の定義までパッケージに入る。" }, statements := [``Flowtract.Assist.requirement_dependencies] },
+          summary := "要件が使う定義のうち、依存の情報を取得できないものは、「依存なし」としては扱わず、不足として挙げる。取得できたものは、たどれる先の定義までパッケージに入る。"
+          scene := some {
+            who := "要件の変更を AI に頼むための材料を設計する保守担当者"
+            situation := "要件が使う定義の 1 つを読み取れず、その先に何があるかが分からない"
+            wants := "足りない定義が黙って省かれず、不足として AI に伝わる形になることを確かめる" } }, statements := [``Flowtract.Assist.requirement_dependencies] },
       { title := "作業パッケージが使えるとされるのは、名指すものすべてに Lean の文が付き、依存が確定しているときだけである",
         description := {
-          summary := "識別子（ダイジェスト）だけを渡しても、内容を渡したことにはならない。名指したものの中身が欠けていれば、そのパッケージは使えるとはされない。" }, statements := [``Flowtract.Assist.usable_iff] },
+          summary := "識別子（ダイジェスト）だけを渡しても、内容を渡したことにはならない。名指したものの中身が欠けていれば、そのパッケージは使えるとはされない。"
+          scene := some {
+            who := "作業パッケージの形を設計する保守担当者"
+            situation := "定義の名前は並んでいても、中身まで入っているとは限らない"
+            wants := "中身の欠けた材料が、そのまま使えるものとして外部の AI に渡らないことを確かめる" } }, statements := [``Flowtract.Assist.usable_iff] },
       { title := "作成段階の構造検査が問題を報告しないのは、下書きが構造的に健全なとき、かつそのときに限る",
         description := {
           summary := "下書きの検査は、構造上の問題が無いときにだけ「問題なし」と答え、問題があれば必ず挙げる。"
+          scene := some {
+            who := "要件の下書きを書いた外部の AI と、それを受け取る人"
+            situation := "まだ SQL も証明も無く、下書きだけがある"
+            wants := "レビューの時間を使う前に、対象の取り違えや、書き忘れた定義を直す" }
           scope := "この検査は、パイプラインも証明も必要としない。"
           technical := "構造的に健全とは、対象と識別子が空でなく重なりも無いこと、正常実行のための識別子を使っていないこと、仕様が整っていること、対象が指定のものと一致すること、前提と命題の文がどれも定義されていることである。1 つ目の命題は、操作 check が実行する検査についてのもの、2 つ目は、その中で使う一般の検査についてのものである。" },
         statements := [``Flowtract.Verify.draftProblems_nil_iff, ``Flowtract.Assist.draftProblems_nil_iff] },
