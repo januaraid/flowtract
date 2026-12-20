@@ -2598,7 +2598,9 @@ def check_draft(r, made):
         replace_in(toml, old, new)
     code, out, err = r.run("check", ["--artifact", "requirement", "--project", project])
     check(code == 0 and not says_established(out, err), f"check --artifact requirement ends with 0 on the draft (exit {code}: {text(err)[:400]})")
-    twice = DRAFT.replace("def Shop.systems", "def Shop.draft") + "\ndef Shop.systems : List Flowtract.Spec.System := Shop.draft ++ Shop.draft\n"
+    start = DRAFT.index("  [ {") + 4
+    system = DRAFT[start:DRAFT.rindex("]")].rstrip()
+    twice = DRAFT[:start] + system + ",\n    " + system + " ]\n"
     (project / "Shop" / "Draft.lean").write_text(twice, encoding="utf-8", newline="\n")
     for target in ([], ["--target", "flowtract-fixture.mart.valid_orders"]):
         code, out, err = r.run("check", ["--artifact", "requirement", "--project", project, *target])
