@@ -142,7 +142,7 @@ judgement:
   `cause`. Some ends also have the member `path`: the path the end is about, as the caller
   would write it (`endDocument`);
 * `verify --save-result <dir>` writes, beside the report, the result as the document
-  `flowtract-saved-result/2` (`Flowtract.Verify.Saved`, `Verifier.SavedResults`), whenever
+  `flowtract-saved-result/3` (`Flowtract.Verify.Saved`, `Verifier.SavedResults`), whenever
   the run has a report — also when the verification is not established —, under a name of
   its own per target (`Saved.fileName`), with the list of source files the shell copied
   (`sources` of the project). A run without a report saves nothing and says so. Saving does
@@ -963,6 +963,9 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
             | .notProved _ _ _ verdict =>
               some ("proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++
                 "): the evidence does not establish the goal of this run (" ++ reprStr verdict ++ ")")
+            | .otherColumns ds =>
+              some ("proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++ "): " ++ Verify.columnsHeadline ds ++
+                "; this is no defect of the proof: correct the SQL, or the stated columns if they are wrong")
             | .noSuchProposition k => some ("evidence names the proposition " ++ k.1 ++ " (" ++
                 Verify.kindName k.2 ++ "), which the requirement system does not have")
             | .foreignProvenance => some ("evidence for " ++ ev.key.1 ++ " does not belong to this run")

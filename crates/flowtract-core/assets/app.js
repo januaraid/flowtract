@@ -1256,7 +1256,7 @@
       add(sec, problemsOf(P, [it.group, it.target, it.id, String(i + 1)]));
       // proved as it was, and perhaps read under other words: a person looks at it again
       var ch = cs && ts ? (ts.changes || []).filter(function (m) { return m.change !== 'position' && (c.propositions || []).some(function (q) { return q.id === m.id; }); })[0] : null;
-      if (ch) add(sec, h('p', { class: 'warn' }, ch.change === 'words' ? '検証結果を保存した後に、この条件の文が変わりました。形式命題は同じです。保存時の文: ' : '検証結果を保存したとき、この形式命題は別の条件に属していました。保存時の条件の文: ', ch.recordedText || none('記録なし')));
+      if (ch) add(sec, h('p', { class: 'warn' }, ch.change === 'words' ? '検証結果を保存した後に、この条件の文が変わりました。形式命題は同じです。保存時の文: ' : ch.change === 'unread' ? '検証結果を保存した後に、この条件の位置が変わりました。条件の文を読めないので、同じ条件かどうかは分かりません。保存時の文: ' : '検証結果を保存したとき、この形式命題は別の条件に属していました。保存時の条件の文: ', ch.recordedText || none('記録なし')));
       if (desc.length) desc.filter(function (s) { return s.role === 'summary'; }).forEach(function (s) { add(body, h('div', { class: 'summary' }, blocks(s.blocks))); });
       else if (c.about) body.appendChild(h('p', { class: 'summary pre' }, c.about));
       roles(function (s) { return s.role === 'scene'; });
@@ -1757,7 +1757,7 @@
   }
   /* Where two lists of output columns differ, by position. */
   function columnDifferenceTable(ds, heads) {
-    function side(c) { return h('td', null, c ? [h('code', null, c[0]), ' ', c[1]] : none('なし')); }
+    function side(c) { return h('td', null, c ? [h('code', null, c[0]), ' ', c[1], c[2] ? h('div', { class: 'meta' }, c[2]) : null] : none('なし')); }
     return h('div', { class: 'scroll' }, h('table', { class: 'dt small', 'data-disp': 'output-columns' }, h('tr', null, h('th', null, '順'), heads.map(function (x) { return h('th', null, x); })), ds.map(function (d) {
       return h('tr', null, h('td', null, String(d[0] + 1)), side(d[1]), side(d[2]));
     })));
@@ -1770,7 +1770,9 @@
   }
   /* Where the output columns of the SQL differ from the stated ones, as the result records it. */
   function sqlDifferences(sr) {
-    return ((resOf(sr).outputColumns || {}).differences || []).map(function (d) { return [d.position, d.stated && [d.stated.name, d.stated.type], d.sql && [d.sql.name, d.sql.type]]; });
+    // characters of a name that cannot be seen or told from others, as Lean lists them (Columns.unusualCharacters)
+    function odd(c) { return c.characters ? c.characters.replace(/character (\d+): /g, '$1 文字目: ').replace(/, /g, '、') : null; }
+    return ((resOf(sr).outputColumns || {}).differences || []).map(function (d) { return [d.position, d.stated && [d.stated.name, d.stated.type, odd(d.stated)], d.sql && [d.sql.name, d.sql.type, odd(d.sql)]]; });
   }
   function targetBlock(P, name, title, prem) {
     var sr = resultFor(P, name), ts = P.targetStatus.get(name), w = h('section', { class: 'otr', 'data-t': name }, h('h2', null, title || null, title ? ' ' : null, h('code', null, name)));

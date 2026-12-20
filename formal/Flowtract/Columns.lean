@@ -128,6 +128,25 @@ theorem exchanged_columns_differ (x y : OutputColumn) (h : x.name ≠ y.name) :
   have h1 : x ≠ y := fun e => h (by rw [e])
   simp [columnDifferences, List.range_succ, h1, h1.symm]
 
+/-- 意味: 文字の符号位置を、`U+` と 4 桁以上の 16 進数で書いた文。例: 空白は `U+0020`。 -/
+def codePoint (c : Char) : String :=
+  let d := (Nat.toDigits 16 c.toNat).map Char.toUpper
+  "U+" ++ String.ofList (List.replicate (4 - d.length) '0' ++ d)
+
+/-- 意味: 列の名前のうち、見えない文字や、ほかの文字と見分けにくいかもしれない文字（空白、制御文字、ASCII でない文字）を、
+何文字目か（先頭を 1 と数える）と符号位置で書いた文。無ければ空の文字列。 -/
+def unusualCharacters (name : String) : String :=
+  ", ".intercalate ((name.toList.zipIdx.filter fun x => x.1.toNat < 33 || 126 < x.1.toNat).map
+    fun x => "character " ++ toString (x.2 + 1) ++ ": " ++ codePoint x.1)
+
+/-- 意味: 理由を述べる文に書く列の名前。見分けにくい文字があれば、その位置と符号位置を添える。 -/
+def shownName (name : String) : String :=
+  if unusualCharacters name = "" then name else name ++ " (" ++ unusualCharacters name ++ ")"
+
+#guard shownName "order_id" == "order_id"
+#guard shownName "id " == "id  (character 3: U+0020)"
+#guard shownName "\u03bfrder" == "\u03bfrder (character 1: U+03BF)"
+
 example : columnDifferences [⟨"order_id", .int64⟩] [⟨"Order_ID", .int64⟩] =
     [⟨0, some ⟨"order_id", .int64⟩, some ⟨"Order_ID", .int64⟩⟩] := by decide
 

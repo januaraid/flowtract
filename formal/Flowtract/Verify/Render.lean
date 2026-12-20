@@ -215,12 +215,17 @@ def columnText : Option OutputColumn → String
   | some c => c.name ++ " " ++ Translate.typeName c.type
   | none => "no column"
 
+/-- 意味: 食い違いを述べる文での、出力の列 1 つ。名前に見分けにくい文字があれば、その位置と符号位置を添える。 -/
+def differingColumnText : Option OutputColumn → String
+  | some c => shownName c.name ++ " " ++ Translate.typeName c.type
+  | none => "no column"
+
 /-- 意味: 出力の列の食い違い 1 件を述べる文。位置は、人が読む文では先頭を 1 と数える。
 
 例: `column 2: stated amount_cents INT64, in the SQL price INT64`。 -/
 def differenceText (d : ColumnDifference) : String :=
-  "column " ++ toString (d.position + 1) ++ ": stated " ++ columnText d.stated ++
-    ", in the SQL " ++ columnText d.actual
+  "column " ++ toString (d.position + 1) ++ ": stated " ++ differingColumnText d.stated ++
+    ", in the SQL " ++ differingColumnText d.actual
 
 /-- 意味: 出力の列が食い違う報告の、最初の行に書く理由。実装の SQL が、仕様の述べる列を持たないこと。 -/
 def columnsHeadline (ds : List ColumnDifference) : String :=
@@ -1230,11 +1235,12 @@ def columnListJson : Option (List OutputColumn) → Json
 the SQL, whether they agree (`null` when one of the two is not known), and every difference.
 
 意味: 報告の、出力の列の項目。仕様が述べる列、SQL の出力の列、一致するか（どちらかが分からなければ `null`）、
-位置ごとの食い違い。 -/
+位置ごとの食い違い。食い違う列の名前に見分けにくい文字があれば、その位置と符号位置（`characters`）。 -/
 def outputColumnsJson (stated actual : Option (List OutputColumn)) : Json :=
   let side (c : Option OutputColumn) : Json := match c with
     | none => .null
-    | some c => .obj [("name", .str c.name), ("type", .str (Translate.typeName c.type))]
+    | some c => .obj ([("name", .str c.name), ("type", .str (Translate.typeName c.type))] ++
+        (if unusualCharacters c.name = "" then [] else [("characters", .str (unusualCharacters c.name))]))
   .obj [("agree", match stated, actual with
       | some s, some a => .bool (decide (columnDifferences s a = []))
       | _, _ => .null),
@@ -1550,7 +1556,8 @@ def runLines (i : Input) (row : ObligationRow) : List String :=
   (match row.result with
     | .proved => []
     | .refuted => []
-    | .notProved => ["      to do: " ++ runUnprovedText ++ "."]) ++
+    -- with an accepted proof and other output columns there is nothing to do about normal execution
+    | .notProved => if row.reasons = [.outputColumns] then [] else ["      to do: " ++ runUnprovedText ++ "."]) ++
   row.reasons.map (fun x => "      reason: " ++ rowReasonText i row x) ++
   own.flatMap (entryLines i) ++
   (if row.used.isEmpty then [] else
