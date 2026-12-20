@@ -519,7 +519,7 @@
     if (tech.length) {
       // what only identifies the table and its columns is behind a button; every constraint stays (the kinds are Lean's)
       var sc = R.fields.rows.filter(function (r) { return r[4] === 'scope'; })[0], scopeNames = sc && sc[5];
-      var tb = h('button', { type: 'button', class: 'techb', 'aria-expanded': 'false' }, scopeNames ? '前提が読むテーブル: ' + scopeNames.join('、') : '対象テーブルと出力の列' + (R.target && R.target.columns.length ? '（' + R.target.columns.length + '）: ' + R.target.columns.map(function (c) { return c[0] == null ? '位置 ' + c[2] : c[0]; }).join('、') : ''));
+      var tb = h('button', { type: 'button', class: 'techb', 'aria-expanded': 'false' }, scopeNames ? '前提が読むテーブル: ' + scopeNames.join('、') : '対象テーブルと出力の列' + (R.target && !R.target.columns ? '（列の一覧を読み取れない）' : R.target && R.target.columns.length ? '（' + R.target.columns.length + '）: ' + R.target.columns.map(function (c) { return c[0] == null ? '位置 ' + c[2] : c[0]; }).join('、') : ''));
       tb.addEventListener('click', function () { techOpen = !techOpen; tb.setAttribute('aria-expanded', techOpen ? 'true' : 'false'); apply(); });
       var cols = R.target && R.target.columns ? columnsTable(R.target.columns.map(function (c) { return [c[0], c[1]]; }), R.target.table) : null;
       box.insertBefore(h('div', { class: 'tech' }, tb, cols), rows[tech[0]]);
@@ -1512,9 +1512,12 @@
     supporting: ['ch', '補助的な定理の違い', function () { return []; }],
     // what changed of its target, not of its text (Lean: Catalog.targetChanges)
     outputColumns: ['ch', '出力の列の変更', function () { return []; }, true],
-    outputColumnsUnread: ['rm', '出力の列に問題があり、比べられない', function () { return []; }, true],
+    outputColumnsUnread: ['rm', '出力の列を比べられない', function () { return []; }, true],
     inputSchemas: ['ch', '前提にしている入力テーブルの宣言の変更', function (P) { return P.diff.diff.premiseTables.map(function (t) { return h('code', null, t); }); }, true],
     inputSchemasUnread: ['rm', '入力テーブルの宣言を読み取れず、比べられない', function () { return []; }, true] };
+  // what the comparison of two specifications cannot know of a verification target
+  function diffLimit() { return h('p', { class: 'meta' }, 'SQL と、検証対象がテーブルかビューかは、ここでは比べていません。新しく宣言された入力テーブルを検証対象が読むかどうかは、SQL で決まります。'); }
+  function columnsUnread(t) { return h('div', { class: 'warn' }, h('p', null, '出力の列の一覧に問題があり、比べられません。'), h('ul', { class: 'plain' }, t.old.map(function (x) { return h('li', null, '比較対象: ' + x); }), t.new.map(function (x) { return h('li', null, '現在: ' + x); }))); }
   function substanceOf(P, k) { var e = P.review.get(k); return e ? e.substance : []; }
   function ownSubstance(P, ch) { return substanceOf(P, keyOf(ch.new.item)).filter(function (s) { return !(SUBSTANCE[s] || [])[3]; }); }
   function condName(c) { return [tx(c.title), c.statements.length ? null : h('span', { class: 'meta' }, '（形式命題なし）')]; }
@@ -1586,13 +1589,14 @@
    * fold, what is written for people. */
   function reqDiff(P, r) {
     var it = r.item, k = keyOf(it), df = P.diff.diff, w = h('div'), ch = P.change.get(k);
+    if (it.target) w.appendChild(diffLimit());
     if (premiseOf(P, k, ch)) w.appendChild(premiseWarning());
     if (df.added.some(function (x) { return keyOf(x.item) === k; })) { w.appendChild(h('p', null, markSpan('added'), ' この要件は比較対象には無い。')); return w; }
     function dname(n) { var t = h('span'); declOf(P, n).then(function (d) { add(t, propTitle(P, n, d)); }); return t; }
     var own0 = ch ? ownSubstance(P, ch) : [], tgt = substanceOf(P, k).filter(function (s) { return (SUBSTANCE[s] || [])[3]; });
     if (own0.length || tgt.length) w.appendChild(h('h2', null, '保証に関わる変更'));
     if (tgt.length) {
-      add(w, [substanceView(P, ch, tgt), df.outputColumns.filter(function (t) { return t.target === it.target; }).map(function (t) { return columnDifferenceTable(t.differences.map(function (d) { return [d.position, d.old, d.new]; }), ['比較対象', '現在']); }),
+      add(w, [substanceView(P, ch, tgt), df.outputColumnsUnread.filter(function (t) { return t.target === it.target; }).map(columnsUnread), df.outputColumns.filter(function (t) { return t.target === it.target; }).map(function (t) { return columnDifferenceTable(t.differences.map(function (d) { return [d.position, d.old, d.new]; }), ['比較対象', '現在']); }),
         tgt.some(function (s) { return s.indexOf('inputSchemas') === 0; }) ? h('p', { class: 'meta' }, '入力テーブルの宣言は、検証対象を持つすべての要件の前提です。', link(route('p', P.id, 'diff'), null, '違いを見る')) : null]);
     }
     if (own0.length) {
@@ -1629,7 +1633,7 @@
       }
       var supR = ch.statementsRemoved.filter(function (x) { return !told.has(x); }), supA = ch.statementsAdded.filter(function (x) { return !told.has(x); });
       if (supR.length || supA.length) add(w, fold('補助的な定理の違い（' + uniq(supR.concat(supA)).length + ' 件）', function () { return stmtMarks(P, supR, supA); }, 'sm'));
-    } else if (P.review.has(k) && P.review.get(k).group === 'text') w.appendChild(h('p', null, '条件、形式命題、前提、出力の列は、比較対象と同じです。'));
+    } else if (P.review.has(k) && P.review.get(k).group === 'text') w.appendChild(h('p', null, it.target ? '条件、形式命題、明示された前提、出力の列、以前から宣言されている入力テーブルは、比較対象と同じです。' : '条件、形式命題、前提は、比較対象と同じです。'));
     var own = r.statements.filter(function (s) { return s.name && P.declMark.get(s.name) === 'changed'; });
     if (own.length) add(w, [h('h2', null, '形式命題そのものの違い'), own.map(function (s) {
       return fold(dname(s.name), function () { var b = h('div'); declDiff(P, s.name).then(function (x) { b.appendChild(x); }); return b; }, 'sm', own.length === 1);
@@ -1979,6 +1983,7 @@
     w.appendChild(h('p', { class: 'crumb' }, link(route('p', P.id), null, P.cat.project.title || P.id), ' › 差分'));
     w.appendChild(h('h1', null, '比較対象との差分'));
     w.appendChild(h('p', { class: 'meta' }, '比較対象: ', P.cat.project.baselineRevision ? h('code', null, P.cat.project.baselineRevision) : none('版の指定なし'), '　現在: ', P.cat.project.revision ? h('code', null, P.cat.project.revision) : none('指定なし')));
+    if (P.cat.requirements.some(function (r) { return r.item.target; })) w.appendChild(diffLimit());
     // a changed premise once, at the head, with how many requirements it reaches
     var pd = df.premiseDeclarations || [], byPremise = df.review.filter(function (x) { var k = x.key.join('\u0000'); return premiseOf(P, k, P.change.get(k)); }).length;
     // schemas that could only not be compared are no changed premise: their section, next, says that it is not known
@@ -1988,7 +1993,7 @@
       if (schWarn) w.lastChild.appendChild(h('p', null, pd.length ? '宣言した入力テーブルのスキーマも変わっています（下に示します）。' : '変わったのは、宣言した入力テーブルのスキーマです（下に示します）。'));
       if (byPremise) w.lastChild.appendChild(h('p', null, '関係する要件: ' + byPremise + ' 件'));
     }
-    if ((df.outputColumns || []).length) add(w, [h('h2', null, '出力の列の違い'), df.outputColumns.map(function (t) {
+    if (df.outputColumns.length + df.outputColumnsUnread.length) add(w, [h('h2', null, '出力の列の違い'), df.outputColumnsUnread.map(function (t) { return [h('p', null, h('code', null, t.target)), columnsUnread(t)]; }), df.outputColumns.map(function (t) {
       return [h('p', null, h('code', null, t.target)), columnDifferenceTable(t.differences.map(function (d) { return [d.position, d.old, d.new]; }), ['比較対象', '現在'])];
     })]);
     var sc = schemaDiff(P, df.schemas); if (sc) add(w, sc);
@@ -2017,7 +2022,7 @@
     function within(x) { var cur = P.byKey.get(keyOf(x.item)); return x.ch && x.su.indexOf('premises') < 0 && cur && cur.statements.some(function (s) { var k = s.name && P.declKinds.get(s.name); return !!k && k.indexOf('premises') >= 0; }) ? h('div', null, h('span', { class: 'warn-i' }, '形式命題の中の前提の変更')) : null; }
     var main0 = [reqs('削除された要件', 'removed', df.removed),
       reqs('保証に関わる変更がある要件', 'changed', group('guarantee').sort(function (a, b) { return (b.su.indexOf('unformalized') >= 0) - (a.su.indexOf('unformalized') >= 0); }), function (x) { return [substanceView(P, x.ch, x.su), within(x), meta(below(x.im), x.im && x.im.impact === 'unconfirmed' ? unconfirmedWhy(x.im) : '')]; }),
-      reqs('出力の列か入力テーブルの宣言だけが違うか、比べられない要件', 'changed', group('target'), function (x) { return [substanceView(P, x.ch, x.su), within(x), meta(below(x.im), x.im && x.im.impact === 'unconfirmed' ? unconfirmedWhy(x.im) : '')]; }),
+      reqs('条件・命題・前提の書かれ方は同じで、出力の列か入力テーブルの宣言が違うか、比べられない要件', 'changed', group('target'), function (x) { return [substanceView(P, x.ch, x.su), within(x), meta(below(x.im), x.im && x.im.impact === 'unconfirmed' ? unconfirmedWhy(x.im) : '')]; }),
       reqs('追加された要件', 'added', df.added),
       reqs('影響を確認できない要件', 'unconfirmed', group('unconfirmed'), function (x) { return meta(unconfirmedWhy(x.im), below(x.im)); }),
       reqs('影響の可能性がある要件（参照する宣言が違う）', 'affected', group('affected'), function (x) { return meta(below(x.im) || 'Lean の配布物にある宣言だけが違う'); })];

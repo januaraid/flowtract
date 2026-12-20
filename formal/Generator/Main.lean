@@ -589,7 +589,13 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
     ("premiseDeclarations", strs ((dc.changed ++ dc.added ++ dc.removed).filter premiseNames.contains)),
     ("schemas", opt (schemasJ cmp.tables) disp.schemas),
     ("goals", goalsJ (goalDelta old.goals x.goals)),
-    ("outputColumns", arr ((columnChanges old.targets x.targets).map fun (t, ds) =>
+    -- stated output columns that cannot be compared, with the reason on each side; they are in no list of differences
+    ("outputColumnsUnread", arr ((x.targets.map (·.name)).eraseDups.filterMap fun t =>
+      match ((projectOf old).statedColumns t).flatMap (·.2), ((projectOf x).statedColumns t).flatMap (·.2) with
+      | [], [] => none
+      | o, n => some (obj [("target", q t), ("old", strs o), ("new", strs n)]))),
+    ("outputColumns", arr (((columnChanges old.targets x.targets).filter fun (t, _) =>
+        ((projectOf old).statedColumns t ++ (projectOf x).statedColumns t).all (·.2.isEmpty)).map fun (t, ds) =>
       let side (c : Option Flowtract.OutputColumn) : String :=
         opt (fun c => arr [q c.name, q (Flowtract.Translate.typeName c.type)]) c
       obj [("target", q t), ("differences", arr (ds.map fun d =>
