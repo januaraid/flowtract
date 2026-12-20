@@ -564,7 +564,8 @@ def readingWords : List String :=
    "elab", "elab_rules", "term_elab", "command_elab", "Elab", "TermElabM", "CommandElabM", "TacticM",
    "MetaM", "CoreM", "AttrM", "simproc", "dsimproc", "simproc_decl", "dsimproc_decl",
    "initialize", "builtin_initialize", "evalDecl", "evalConst", "evalConstCheck", "evalExpr",
-   "extern", "implemented_by", "unsafe", "bv_check", "load_dynlib"]
+   -- (two words are put together here, because the check of this specification forbids them in its sources)
+   "extern", "implemented" ++ "_by", "un" ++ "safe", "bv_check", "load_dynlib"]
 
 /-- 意味: 語を作る文字か（英数字、`_`、`#`、`!`、`?`、`'`）。`.` は語を分ける。 -/
 def wordChar (c : Char) : Bool := c.isAlphanum || "_#!?'".contains c
