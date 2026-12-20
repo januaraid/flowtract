@@ -1681,7 +1681,11 @@ def check_git_packages(r, made):
     said = said_by(json.loads(end[4]))
     check(end[0] == 3 and end[3] == "packageNotAsPinned" and "extra: git ended with an error" in said and "second: git ended with an error" in said and "bad config line" in said and "What to do: correct what git names" in said,
           f"git cannot read its configuration: its words are shown, and no package is called damaged (exit {end[0]}, cause {end[3]!r}: {said[:900]})")
-    run("another owner", 3, "packageNotAsPinned", names=("extra", "second"), remedy="if you trust the packages directory", GIT_TEST_ASSUME_DIFFERENT_OWNER="1")
+    # (with no configuration of the machine: that of a hosted runner trusts every directory)
+    plain = parent / "plain-config"
+    plain.write_text("", encoding="utf-8")
+    run("another owner", 3, "packageNotAsPinned", names=("extra", "second"), remedy="if you trust the packages directory", GIT_TEST_ASSUME_DIFFERENT_OWNER="1",
+        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(plain))
 
     # a compiled release the package asks for in its own lakefile: the user's lake downloads it (here from a file),
     # the lake of a run does not; where it is there, it is used
