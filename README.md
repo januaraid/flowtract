@@ -904,9 +904,9 @@ Available now:
   reviews were made; no review is called passed. The final checks on the three
   supported systems and in a browser are recorded in §3.25 of the plan.
 - **Phase E5-C3** (ordered by the owner on 2026-12-19; in progress; nothing of it is
-  approved). State `31be220e`; the last reviews and final checks are still under way:
-  every condition was evaluated again against its propositions (34 requirements, 322
-  conditions, 287 with propositions, 35 without; docs/condition-evaluation.md), and each
+  approved). State `1786fe35`; the final checks are still under way:
+  every condition was evaluated again against its propositions (34 requirements, 323
+  conditions, 288 with propositions, 35 without; docs/condition-evaluation.md), and each
   has a scene of use; the specification states the output columns of the final table
   (name, type, order), and a difference from the SQL prevents an established
   verification; normal execution is a
