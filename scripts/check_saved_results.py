@@ -26,7 +26,9 @@ that files that were altered, are of another version or contradict themselves (a
 line was computed again: a result made "established", a notice or a first line written by hand, an empty list
 of conditions) reach the
 refusal; that a result is not saved inside the Lean project; that the writing follows
-the rules for generated files; that the catalog carries the results, and that `verify` takes none.
+the rules for generated files; that the catalog carries the results, and that `verify` takes none; that `docs` and
+`docs-site` change no file they read and none that is not in the record of their earlier catalog, also when they
+fail or two of them run at once; that a proposition of a required package is looked at by the quality check.
 
 It also runs the comparison of two sets of requirements (`docs --baseline`) through the product: a change of the
 content of an assumption (also of one in a module the catalog is not about), of a definition below it, or of which
@@ -35,6 +37,7 @@ changed input schema is listed once, per table; an assumption that cannot be rea
 """
 import hashlib
 import json
+import os
 import re
 import shutil
 import socket
@@ -509,7 +512,6 @@ def check_page(x, project, results):
     elsewhere, linked = x.fresh("elsewhere"), x.fresh("linked")
     shutil.copytree(catalogs / "shop", elsewhere)
     linked.mkdir()
-    state = lambda d: {f.relative_to(d).as_posix(): f.read_bytes() for f in sorted(d.rglob("*")) if f.is_file()}  # noqa: E731
     was = state(elsewhere)
     if cv.link_directory(linked / "one", elsewhere):
         p = subprocess.run([str(product), "docs-site", "--catalogs", str(linked), "--out", str(elsewhere), "--overwrite", "yes"], capture_output=True, env=x.r.env)
@@ -526,6 +528,119 @@ def check_page(x, project, results):
     plain = x.fresh("catalog")
     code, _, found = docs(x.r, project, plain)
     check(code == 0 and found is None and not {"savedResults", "status"} & set(json.loads((plain / "catalog.json").read_text(encoding="utf-8"))), f"without --results the catalog has no such part and no states (exit {code})")
+
+
+def state(directory):
+    return {f.relative_to(directory).as_posix(): f.read_bytes() for f in sorted(Path(directory).rglob("*")) if f.is_file()}
+
+
+def check_outputs(x, project, results):
+    """What `docs` and `docs-site` leave alone in the place they write to, and where they refuse to write."""
+    print("the output place of a catalog")
+    r, model = x.r, ".flowtract-model.json"
+    made = x.fresh("catalog")
+    docs(r, project, made)
+    own = state(made)
+    # a file a person has in the directory of an earlier catalog, under the name of the intermediate file of earlier versions
+    source = project / "Shop" / "Inputs.lean"
+    was = source.read_bytes()
+    for what in ("a file of a person", "a hard link to a source of the project"):
+        (made / model).unlink(missing_ok=True)
+        if what.startswith("a file"):
+            (made / model).write_bytes(b"notes")
+        else:
+            os.link(source, made / model)
+        kept = (made / model).read_bytes()
+        code, said, _ = docs(r, project, made, ["--overwrite", "yes"])
+        check(code == 0 and source.read_bytes() == was and state(made) == {**own, model: kept}, f"docs replaces its catalog and leaves {what} beside it (exit {code}: {text(said)[:200]})")
+    before = state(made)
+    broken = x.made.project("dataform", "broken-constant")
+    replace_in(broken / "flowtract.toml", '[catalog]\n', '[catalog]\ngoals = "Shop.notThere"\n')
+    lake(r, broken)
+    code, _, _ = docs(r, broken, made, ["--overwrite", "yes"])
+    check(code == 3 and state(made) == before, f"docs that ends with 3 changes nothing in the output place (exit {code})")
+    # two runs at once into one new directory
+    command = lambda out: [str(r.dev), "catalog", "--generator", str(r.generator), "--verifier", str(r.verifier), "--requirements", str(project), "--out", str(out)]  # noqa: E731
+    both = x.fresh("both")
+    runs = [subprocess.Popen(command(both), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=r.env) for _ in range(2)]
+    said = [p.communicate()[1] for p in runs]
+    codes = sorted(p.returncode for p in runs)
+    r.runs += 2
+    check(codes in ([0, 0], [0, 3]) and state(both) == own, f"two runs at once into one directory: one delivers the whole catalog, the other ends with 0 or 3 (exits {codes}: {[text(s)[-200:] for s in said]})")
+    # docs-site meets a file that is not in the record of the catalog it would replace
+    product = r.dev.with_name(r.dev.name.replace("flowtract-dev", "flowtract"))
+    catalogs, page = x.fresh("catalogs"), "flowtract-catalog.html"
+    shutil.copytree(made, catalogs / "shop", ignore=shutil.ignore_patterns(model))
+    (made / page).write_bytes(b"a page of a person")
+    before = state(made)
+    p = subprocess.run([str(product), "docs-site", "--catalogs", str(catalogs), "--out", str(made), "--overwrite", "yes"], stdin=subprocess.DEVNULL, capture_output=True, env=r.env)
+    check(p.returncode == 3 and state(made) == before, f"docs-site that cannot place its page removes nothing of the earlier catalog (exit {p.returncode}: {text(p.stderr)[:200]})")
+
+
+def check_shared(x, results):
+    """A project that requires a package by a local path: where `docs` writes, and a proposition declared there."""
+    print("a package required by a local path")
+    r = x.r
+    project = x.made.project("dataform", "shared")
+    common = project.parent / "common"
+    common.mkdir()
+    formal = json.dumps(x.made.formal.resolve().as_posix())
+    require = f'\n[[require]]\nname = "flowtract-formal"\npath = {formal}\n'
+    (common / "lakefile.toml").write_text('name = "common"\nversion = "0.1.0"\n\n[[lean_lib]]\nname = "Common"\n' + require, encoding="utf-8", newline="\n")
+    shutil.copyfile(project / "lean-toolchain", common / "lean-toolchain")
+    statement = """import Flowtract.Verify
+
+open Flowtract Flowtract.Sql
+
+/-- %sA statement shared by several projects. -/
+def Common.sharedStatement : ReqDef :=
+  { target := "flowtract-fixture.mart.valid_orders"
+    columns := [.int64, .int64, .int64]
+    post := fun _ _ => True }
+"""
+    (common / "Common.lean").write_text(statement % "", encoding="utf-8", newline="\n")
+    with open(project / "lakefile.toml", "a", encoding="utf-8", newline="\n") as f:
+        f.write('\n[[require]]\nname = "common"\npath = "../common"\n')
+    manifest = json.loads((project / "lake-manifest.json").read_text(encoding="utf-8"))
+    manifest["packages"].append({**manifest["packages"][0], "name": "common", "dir": "../common"})
+    (project / "lake-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8", newline="\n")
+    requirements = project / "Shop" / "PipelineTest" / "Requirements.lean"
+    replace_in(requirements, "import Flowtract.Spec\n", "import Flowtract.Spec\nimport Common\n")
+    replace_in(requirements, "statement := ``Shop.PipelineTest.rowsFromOrders }", "statement := ``Shop.PipelineTest.rowsFromOrders }, { id := \"T-01.shared\", statement := ``Common.sharedStatement }")
+    replace_in(project / "flowtract.toml", 'roots = ["Shop"]', 'roots = ["Shop.Inputs", "Shop.PipelineTest.Requirements"]')
+
+    def build():
+        p = subprocess.run(["lake", "build", "Shop.PipelineTest.Requirements"], cwd=project, env=r.env, stdin=subprocess.DEVNULL, capture_output=True)
+        check(p.returncode == 0, f"lake builds the specification ({text(p.stdout)[-300:]})")
+
+    build()
+    sources = lambda: {k: v for d in (project, common) for k, v in ((d.name + "/" + k, v) for k, v in state(d).items()) if "/.lake/" not in k}  # noqa: E731
+    was = sources()
+    with_results = ["--results", results]
+    for what, out, more in (("in the package, with --results", common / "cat", with_results), ("in the project, with --results", project / "cat", with_results),
+                            ("among the sources that are shown", project / "Shop" / "PipelineTest" / "Requirements" / "cat", []), ("in .lake", project / ".lake" / "cat", []),
+                            ("at the project", project, [])):
+        code, said, _ = docs(r, project, out, more)
+        check(code == 3 and "model generator" not in text(said) and sources() == was and (out == project or not out.exists()), f"docs does not write {what} (exit {code}: {text(said)[:300]})")
+    baseline = ["--baseline", project, *with_results]
+    code, said, _ = docs(r, x.made.project("dataform", "shared-after"), common / "cat", baseline)
+    check(code == 3 and "model generator" not in text(said) and sources() == was, f"docs --results does not write into a package of the baseline (exit {code})")
+    for what, out in (("package", common / "cat"), ("project", project / "cat")):
+        for more in ([], ["--overwrite", "yes"]):
+            code, said, _ = docs(r, project, out, more)
+            check(code == 0 and {k: v for k, v in sources().items() if "/cat/" not in k} == was, f"without --results the output can be a directory in the {what} (exit {code}: {text(said)[:200]})")
+        shutil.rmtree(out)
+    # the titles of the propositions the systems name, wherever they are declared; the added requirement is not asked about
+    for title in ("", "題名: 共有の命題\n\n"):
+        (common / "Common.lean").write_text(statement % title, encoding="utf-8", newline="\n")
+        build()
+        pages = x.fresh("catalog")
+        code, _, _ = docs(r, project, pages)
+        quality = json.loads((pages / "quality.json").read_text(encoding="utf-8")) if code == 0 else {"findings": []}
+        untitled = [f.get("declaration") for f in quality["findings"] if f.get("issue") == "no-title"]
+        check(code == 0 and ("Common.sharedStatement" in untitled) == (not title), f"the quality check {'lists' if not title else 'does not list'} the proposition of the package as untitled ({untitled})")
+        check(code == 0 and not [f for f in quality["findings"] if f.get("issue") == "not-found"], "the quality check finds every proposition the systems name")
+        check(code == 0 and "flowtract:normal-execution" not in json.dumps(quality), "the quality check asks the author nothing about the requirement Flowtract adds")
 
 
 def check_untitled(x):
@@ -706,6 +821,8 @@ def main():
             project, results, data = saved
             check_refusals(x, project, data)
             check_page(x, project, results)
+            check_outputs(x, project, results)
+            check_shared(x, results)
             check_writing(x, project)
             check_not_established(x, project)
             check_changes(x, project, results)

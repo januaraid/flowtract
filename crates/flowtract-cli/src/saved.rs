@@ -31,7 +31,8 @@ use crate::area;
 use crate::bounded::{self, Bounds, Stopped};
 use crate::read::{exchange_with, stable_input_document};
 use crate::translate::{obj, protocol_of, values};
-use crate::{workspace, as_typed, package_libs, shown, Outcome, Project};
+use crate::places::Places;
+use crate::{workspace, as_typed, shown, Outcome, Project};
 
 /// The end of the name of a file with a saved result (`Verify.Saved.fileSuffix`).
 const SUFFIX: &str = ".flowtract-result.json";
@@ -68,8 +69,9 @@ fn files(dir: &Path) -> Result<Vec<(String, String)>, Outcome> {
 
 /// The saved results as the catalog carries them (a JSON array), and the states of proof they give as the
 /// verifier computed them (`Flowtract.Verify.Status`; carried unread). `options`: the options of `docs` as typed.
-pub(crate) fn results(p: &Project, options: &[(String, String)], verifier: &Path, bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<(Value, Value), Outcome> {
+pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)], verifier: &Path, bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<(Value, Value), Outcome> {
     let protocol = |what: &str| protocol_of(VERIFIER, what);
+    let (whole, unknown) = places.whole.as_ref().ok_or_else(|| protocol("the saved results were asked for without the places of the sources"))?;
     let saved = match values(options, "results").first() {
         Some(dir) => files(Path::new(dir))?,
         // the verifier refuses the command line
@@ -82,7 +84,7 @@ pub(crate) fn results(p: &Project, options: &[(String, String)], verifier: &Path
         )));
     };
     let read = if values(options, "compiled").is_empty() { Value::Null } else { stable_input_document(options).map_err(Outcome::Input)? };
-    let sources = match area::present_files(&p.dir) {
+    let sources = match unknown.clone().map_or_else(|| area::present_files(whole), Err) {
         Ok(files) => Value::Arr(
             files
                 .iter()
@@ -124,7 +126,7 @@ pub(crate) fn results(p: &Project, options: &[(String, String)], verifier: &Path
         // with the toolchain of this program (as the generator) and the compiled modules the catalog is generated from
         cmd.current_dir(&p.dir);
         crate::toolchain::as_sysroot(&mut cmd);
-        let libs = std::iter::once(p.lib.clone()).chain(package_libs(&p.dir)).map(|l| shown(&l));
+        let libs = std::iter::once(p.lib.clone()).chain(places.package_libs.iter().cloned()).map(|l| shown(&l));
         cmd.env("LEAN_PATH", std::env::join_paths(libs).map_err(|e| Outcome::Input(format!("the compiled modules of {}: {}", shown(&p.typed), e)))?);
         value::parse(&exchange_with(cmd, VERIFIER, document(compiled).text(), Some(bounds), &stopped)?).map_err(|e| protocol(&e))
     };

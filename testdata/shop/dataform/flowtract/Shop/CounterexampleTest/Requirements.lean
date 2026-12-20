@@ -28,7 +28,7 @@ open Flowtract Flowtract.Sql
 **Every amount in the final table is at least 100.** Not a requirement of the shop, and
 not satisfied by its SQL.
 
-意味: 最終テーブルのどの行も、3 列目（金額）が 100 以上の数である。店の要件ではなく、フィクスチャの SQL は
+意味: 最終テーブルのどの行も、`amount_cents` 列の値（金額）が 100 以上の数である。店の要件ではなく、フィクスチャの SQL は
 これを満たさない（反例の検査のために、わざと置いた文）。
 
 例: 行 `[1, 10, 500]` は満たす。`[7, 3, 1]` があれば満たさない。 -/
@@ -42,7 +42,7 @@ def amountsAtLeastHundred : ReqDef :=
 
 **No order has the amount 0.** An assumption about the input table of orders.
 
-意味: 注文のテーブルが在り、金額（3 列目）が 0 の行が無い、という入力についての前提。
+意味: 注文のテーブルが在り、金額（`amount_cents` 列）が 0 の行が無い、という入力についての前提。
 
 例: 注文が `[1, 10, 500, FALSE]`、`[2, 10, -5, FALSE]` なら成り立つ。`[3, 10, 0, FALSE]` があれば
 成り立たない。 -/

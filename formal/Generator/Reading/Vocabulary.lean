@@ -38,6 +38,8 @@ structure Entry where
   /-- The line that introduces a value with these words, or empty. The body then has one bound
   variable more than `params`, the last: the value that is introduced. -/
   introduces : String := ""
+  /-- The parameter that has to be a written number, the others not. -/
+  literal : Option Nat := none
   deriving Inhabited
 
 structure AliasEntry where
@@ -165,7 +167,7 @@ def jaRules : Std.HashMap String Rule := Flowtract.Reading.Ja.rules.foldl (fun m
 /-- Reads one declaration of a phrase; an error is a problem shown in the catalog. -/
 def readPhrase (n module : Name) (ls : List Name) (pattern value : Expr) : MetaM (Except String Entry) := do
   let value ← whnfR value
-  if !value.isAppOfArity ``Flowtract.Reading.Phrase.mk 7 then return .error "the declaration is not written as a literal"
+  if !value.isAppOfArity ``Flowtract.Reading.Phrase.mk 8 then return .error "the declaration is not written as a literal"
   let some text ← strLit? (value.getArg! 2) | return .error "the template is not written as a literal"
   let noun := (value.getArg! 3).isConstOf ``Bool.true
   let note := (← strLit? (value.getArg! 4)).getD ""
@@ -173,12 +175,14 @@ def readPhrase (n module : Name) (ls : List Name) (pattern value : Expr) : MetaM
   let own := module != jaModule
   let some column ← strLit? (value.getArg! 5) | return .error "the column is not written as a literal"
   let some introduces ← strLit? (value.getArg! 6) | return .error "the line is not written as a literal"
+  let some literal ← strLit? (value.getArg! 7) | return .error "the number is not written as a literal"
   let pattern := stripM pattern
   lambdaTelescope pattern fun all body => do
     let xs := if introduces.isEmpty then all else all.pop
     if !introduces.isEmpty && (all.isEmpty || !jaRules.contains introduces) then return .error "there is no value to introduce"
     let mut at_ : Option Nat := none
     let mut row : Option Nat := none
+    let mut lit : Option Nat := none
     let mut shown : Array String := #[]
     let mut kinds : Std.HashMap String (Cat × Nat) := {}
     let mut i := 0
@@ -189,6 +193,7 @@ def readPhrase (n module : Name) (ls : List Name) (pattern value : Expr) : MetaM
         shown := shown.push s
         kinds := kinds.insert s (if d.type.isProp then .clause else if !column.isEmpty && s == column then .field else .phrase, i)
       if !column.isEmpty && s == column then at_ := some i
+      if !literal.isEmpty && s == literal then lit := some i
       if row.isNone && d.type.isConstOf ``Flowtract.Sql.Row then row := some i
       i := i + 1
     if !column.isEmpty && (at_.isNone || row.isNone) then return .error "a column needs a row and its position"
@@ -198,7 +203,7 @@ def readPhrase (n module : Name) (ls : List Name) (pattern value : Expr) : MetaM
     let places := (t.places.map fun p => ((kinds[p.1]?).map (·.2)).getD 0).toArray
     let abs := body.abstract all
     return .ok { name := n, levels := ls, params := xs.size, pattern, body := abs, rule, places, noun, own, text, note, size := termSize abs
-                 column := at_.bind fun i => row.map (i, ·), introduces }
+                 column := at_.bind fun i => row.map (i, ·), introduces, literal := lit }
 
 /-- The types of the declarations of words; they are no part of the catalog's content. -/
 def vocabularyTypes : List Name :=
@@ -350,7 +355,9 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
         for w in Flowtract.Reading.notableIn e.text.toList do
           v := { v with problems := v.problems.push (bad s!"the template has the word {w}, which a reader could take for a part of the logic" true) }
       entries := entries.push e
-  let sorted := entries.qsort fun a b => a.size > b.size || (a.size == b.size && a.name.toString < b.name.toString)
+  -- the more specific first; of the same size those that ask for a written number
+  let sorted := entries.qsort fun a b => a.size > b.size || (a.size == b.size &&
+    ((a.literal.isSome && b.literal.isNone) || (a.literal.isSome == b.literal.isSome && a.name.toString < b.name.toString)))
   let mut byHead : Std.HashMap Name (Array Entry) := {}
   let mut byRule : Std.HashMap String (Array Entry) := {}
   let mut nouns : Std.HashMap String Entry := {}

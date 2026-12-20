@@ -33,7 +33,7 @@ def ordersPresent : AssumptionDef :=
 
 **No order has the amount 0.** An assumption about the input table of orders.
 
-意味: 注文のテーブルが在り、金額（3 列目）が 0 の行が無い、という入力についての前提。
+意味: 注文のテーブルが在り、金額（`amount_cents` 列）が 0 の行が無い、という入力についての前提。
 
 例: 注文が `[1, 10, 500, FALSE]` だけなら成り立つ。`[3, 10, 0, FALSE]` があれば成り立たない。 -/
 def noZeroAmountOrders : AssumptionDef :=

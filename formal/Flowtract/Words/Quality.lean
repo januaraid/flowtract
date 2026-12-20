@@ -33,6 +33,7 @@ reading_phrase vqFindingClass (f : Finding) : "{f}が付ける分類" := f.cls
 reading_noun vqIssue : "品質の問題" := Issue
 reading_phrase vqIssuesOf (d : Reading.Quality.Decl) : "{d}について検査が見つける問題の一覧" := issuesOf d
 reading_noun vqNoTitle : "題名が無いという問題" := Issue.noTitle
+reading_noun vqNotFound : "命題の宣言が見つからないという問題" := Issue.notFound
 reading_noun vqNoScene : "利用シーンが書かれていないという問題" := Issue.noScene
 reading_noun vqCondition : "検査する条件" note "要件の条件 1 つと、その説明に利用シーンが書かれているか。" := Reading.Quality.Condition
 reading_phrase vqConditions (x : Reading.Quality.Input) : "{x}のうち、条件の一覧" := x.conditions
@@ -45,6 +46,7 @@ reading_phrase vqNotRead (w : String) : "読み下しを作っていないとい
 reading_phrase vqFallback (p o w : String) : "場所{p}の部分を原文{o}で示したという問題（理由は{w}）" := Issue.fallback p o w
 reading_noun vqClass : "問題の分類" note "未整備、意図して原文のまま、読み下しの失敗、表示データの不備、作者の確認待ちのどれか。" := Class
 reading_noun vqMissing : "未整備という分類" := Class.missing
+reading_noun vqFailure : "読み下しの失敗という分類" := Class.failure
 reading_noun vqKept : "意図して原文のままという分類" := Class.kept
 reading_phrase vqClassify (k : List (String × String)) (i : Issue) : "{i}の分類とその理由（原文のまま残すと宣言された名前は{k}）" := Reading.Quality.classify k i
 reading_phrase vqMathLike (s : String) : "名前{s}は、短い数学の変数の形である" note "1 文字と、それに続く数字・プライムだけの名前。" := mathLike s = true

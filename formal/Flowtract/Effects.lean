@@ -60,7 +60,10 @@ Proved about the permission:
   exception: they remove and write no file they read at all, and no file that is there
   and is not in the record of the earlier catalog (`replaceCatalog`,
   `catalog_keeps_inputs`). Which file on the disk is an input is found by the shell
-  (see "External trust boundary").
+  (see "External trust boundary"). For `verify`, `instruct` and `translate` the shell asks
+  this specification for every file (`writeEffect`); `replaceCatalog` is run by no program,
+  because `docs-site` starts no Lean program: the shell takes the same decision in code of
+  its own, and that the two agree is checked by tests, not proved.
 * **Generated files.** Every file that `instruct`, `verify` and `translate` write is one
   that Flowtract generates: the Lean module of the goals, the work package, the instruction
   text, the report, the saved result, the translation.
@@ -1459,10 +1462,15 @@ place — unless one of all these places is a file the run reads, or a new file 
 place of a file that is there and is not recorded; then nothing is removed or written
 (`none`). Places are where the files really are, links resolved.
 
+No program runs this definition: the shell (`write_all`, `prepare_out`) takes the decision in
+its own code, all of it before the first file is removed. A removal or a move that the
+operating system refuses afterwards, and files the shell makes under temporary names, are not
+in this model.
+
 意味: `docs` と `docs-site` が、以前のカタログを新しいカタログに置き換えたあとの、ファイルの内容。
 以前のカタログの記録に挙がったファイル（`recorded`）を削除し、新しいファイルを置く。そのうちの
 1 つでも、この実行が読むファイルの場所であるとき、または、記録に無い既存のファイルの場所に書くことに
-なるときは、何も削除せず、何も書かない（「なし」）。場所は、リンクをたどった、実際の場所である。 -/
+なるときは、何も削除せず、何も書かない（「なし」）。場所は、リンクをたどった、実際の場所である。製品はこの定義を実行せず、同じ判断を自分のコードで行う。 -/
 def replaceCatalog (input : String × String → Bool) (files : Files)
     (recorded : List (String × String)) (outs : List Output) : Option Files :=
   if (recorded.all fun p => !input p) &&

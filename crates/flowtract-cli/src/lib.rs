@@ -22,7 +22,7 @@
 //! `translate` and `docs` by one mechanism (module `bounded`, which says what is enforced on which
 //! operating system; the usage text `LIMITS_BOUNDARY` says the same). `docs-site` has no such option in
 //! the specification and none here. For `docs`: one deadline for the whole run; the model generator is
-//! killed at the deadline or at the memory limit (the file it was writing is removed), everything else is
+//! killed at the deadline or at the memory limit, everything else is
 //! given up at the deadline, and the catalog is written under the lock of the deadline. A run that a limit
 //! stops ends with exit code 5 and leaves an earlier catalog in the output directory as it was: the files
 //! of the new catalog are first written completely under temporary names, and only then the earlier files
@@ -43,6 +43,7 @@ use std::time::Instant;
 use flowtract_core::{catalog, manifest, site, value};
 
 mod output;
+mod places;
 pub mod read;
 mod area;
 mod import;
@@ -53,6 +54,8 @@ mod stamp;
 mod toolchain;
 pub mod translate;
 pub use bounded::LIMITS_BOUNDARY;
+use output::{Inputs, Read};
+use places::Places;
 use bounded::{Ended, Gate, Limits, Stopped, Written, DEFAULT_LIMITS};
 pub use read::{read, read_input, READ_BOUNDARY};
 pub use translate::{build_record, translate, Tools, BUILD_RECORD_SCHEMA, TRANSLATE_BOUNDARY};
@@ -202,7 +205,8 @@ pub fn parse_docs(args: &[String], extra: &[&str]) -> Result<(DocsArgs, Vec<(Str
 }
 
 const MARKER: &str = ".flowtract-catalog";
-const MODEL: &str = ".flowtract-model.json";
+/// What a run makes first in the output directory and removes last: two runs never write there at once.
+const CLAIM: &str = ".flowtract-catalog.writing";
 
 fn input<T>(r: std::io::Result<T>, what: &str, p: &Path) -> Result<T, Outcome> {
     r.map_err(|e| Outcome::Input(format!("{} {}: {}", what, p.display(), e)))
@@ -263,12 +267,6 @@ pub(crate) fn as_typed(said: &str, places: &[(&Path, &Path)]) -> String {
     said
 }
 
-/// An input directory: as the caller typed it (for the messages), and where it is.
-struct Place<'a> {
-    typed: &'a Path,
-    dir: &'a Path,
-}
-
 /// The output directory of a run.
 struct Out {
     /// As the caller typed it: what messages and the answer name.
@@ -278,6 +276,8 @@ struct Out {
     /// The files of the catalog an earlier run wrote there, which this run replaces: removed when the new
     /// catalog is written, not before.
     earlier: Vec<PathBuf>,
+    /// The record of those files, as it was read.
+    record: Option<String>,
 }
 
 /// The beginning of the first line of the record of a catalog (`Flowtract.Effects.textMarking`); the SHA-256 of
@@ -325,54 +325,19 @@ fn stays(dir: &Path, rel: &str) -> bool {
 /// The output directory, checked and — if it did not exist — created: new, empty, or a catalog written
 /// earlier that the invocation allows to replace. Never a directory with other content, and never a
 /// directory that is or contains an input. Nothing that exists is changed here.
-fn prepare_out(out: &Path, overwrite: bool, inputs: &[Place]) -> Result<Out, Outcome> {
-    // Where the output would be, before anything is created: the nearest existing
-    // ancestor, resolved, and the rest of the path below it.
-    {
-        let mut base = out.to_path_buf();
-        let mut rest: Vec<std::ffi::OsString> = Vec::new();
-        while !base.exists() {
-            match (base.file_name().map(|n| n.to_os_string()), base.parent().map(|p| p.to_path_buf())) {
-                (Some(n), Some(p)) => {
-                    rest.push(n);
-                    base = if p.as_os_str().is_empty() { PathBuf::from(".") } else { p };
-                }
-                _ => return Err(Outcome::Input(format!("output directory {} cannot be located", out.display()))),
-            }
-        }
-        let mut at = input(base.canonicalize(), "output directory", out)?;
-        for n in rest.iter().rev() {
-            if n == ".." || n == "." {
-                return Err(Outcome::Input(format!("output directory {} cannot be located", out.display())));
-            }
-            at.push(n);
-        }
-        for i in inputs {
-            if output::inside(&at, i.dir) {
-                return Err(Outcome::Input(format!(
-                    "output directory {} is inside an input directory {}: inputs are never written",
-                    out.display(),
-                    i.typed.display()
-                )));
-            }
-        }
-    }
+fn prepare_out(out: &Path, overwrite: bool, inputs: &Inputs) -> Result<Out, Outcome> {
+    // where the output would be, before anything is created
+    output::place(out, inputs).map_err(Outcome::Input)?;
     if out.exists() {
         let canon = input(out.canonicalize(), "output directory", out)?;
-        for i in inputs {
-            if output::inside(i.dir, &canon) {
-                return Err(Outcome::Input(format!(
-                    "output directory {} is or contains an input directory {}",
-                    out.display(),
-                    i.typed.display()
-                )));
-            }
+        if let Some(i) = inputs.read.iter().find(|i| output::inside(&i.at, &canon)) {
+            return Err(Outcome::Input(format!("output directory {} contains a place this invocation reads: {}; inputs are never written", out.display(), i.what)));
         }
         if !canon.is_dir() {
             return Err(Outcome::Input(format!("output {} exists and is not a directory", out.display())));
         }
         let empty = input(fs::read_dir(&canon), "output directory", out)?.next().is_none();
-        let mut earlier = Vec::new();
+        let (mut earlier, mut record) = (Vec::new(), None);
         if !empty {
             let marker = canon.join(MARKER);
             let Ok(list) = fs::read_to_string(&marker) else {
@@ -405,11 +370,12 @@ fn prepare_out(out: &Path, overwrite: bool, inputs: &[Place]) -> Result<Out, Out
             }
             earlier.extend(names.iter().map(PathBuf::from));
             earlier.push(PathBuf::from(MARKER));
+            record = Some(list);
         }
-        Ok(Out { typed: out.to_path_buf(), dir: canon, earlier })
+        Ok(Out { typed: out.to_path_buf(), dir: canon, earlier, record })
     } else {
         input(fs::create_dir_all(out), "output directory", out)?;
-        Ok(Out { typed: out.to_path_buf(), dir: input(out.canonicalize(), "output directory", out)?, earlier: Vec::new() })
+        Ok(Out { typed: out.to_path_buf(), dir: input(out.canonicalize(), "output directory", out)?, earlier: Vec::new(), record: None })
     }
 }
 
@@ -471,36 +437,6 @@ pub fn docs(args: &DocsArgs, labels: &Labels, generator: &Path, verifier: &Path)
     })
 }
 
-/// The directories of the compiled modules of the packages `lake-manifest.json` names, where lake builds them
-/// by default, if they are there. The catalog shows a project as it was built and builds nothing, so these are
-/// used as found; a manifest that is missing or cannot be read names none, and a module that is then not found
-/// is reported by the generator.
-fn package_libs(project: &Path) -> Vec<PathBuf> {
-    let Some(m) = fs::read_to_string(project.join("lake-manifest.json")).ok().and_then(|t| value::parse(&t).ok()) else {
-        return Vec::new();
-    };
-    let text = |v: &value::Value, k: &str| v.get(k).and_then(value::Value::str).map(str::to_string);
-    let fetched = text(&m, "packagesDir").unwrap_or_else(|| ".lake/packages".into());
-    m.get("packages")
-        .map(value::Value::arr)
-        .unwrap_or(&[])
-        .iter()
-        .filter_map(|p| match text(p, "type").as_deref() {
-            Some("path") => Some(project.join(text(p, "dir")?)),
-            Some("git") => {
-                let dir = project.join(&fetched).join(text(p, "name")?.trim_matches(|c| c == '\u{ab}' || c == '\u{bb}'));
-                Some(match text(p, "subDir") {
-                    Some(s) => dir.join(s),
-                    None => dir,
-                })
-            }
-            _ => None,
-        })
-        .map(|d| d.join(".lake/build/lib/lean"))
-        .filter(|d| d.is_dir())
-        .collect()
-}
-
 fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &Path), limits: &Limits, started: Instant, gate: &Gate) -> Result<Outcome, Outcome> {
     let revision = label("--revision", &labels.revision)?;
     let baseline_revision = label("--baseline-revision", &labels.baseline_revision)?;
@@ -515,34 +451,23 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
     if !generator.is_file() {
         return Err(Outcome::Input(format!("model generator not found: {}", generator.display())));
     }
-    let mut inputs = vec![Place { typed: &p.typed, dir: &p.dir }];
-    if let Some(b) = &baseline {
-        inputs.push(Place { typed: &b.typed, dir: &b.dir });
-    }
-    // the saved results and what they are compared with are read before anything is written, and are inputs:
-    // the output is never written into them
+    // every place that is read, computed once: what reads them is given these lists, and the output is kept out
+    // of them (`places`)
+    let places = Places::of(&p, false, args.saved);
+    let baseline_places = baseline.as_ref().map(|b| Places::of(b, true, args.saved));
     let saved_results = match args.saved {
-        true => Some(saved::results(&p, &args.typed, verifier, &limits.bounds(started), |by| limits.interrupted(by, NO_CATALOG))?),
+        true => Some(saved::results(&p, &places, &args.typed, verifier, &limits.bounds(started), |by| limits.interrupted(by, NO_CATALOG))?),
         false => None,
     };
-    let named: Vec<(PathBuf, PathBuf)> = args
-        .typed
-        .iter()
-        .filter(|(k, _)| k == "results" || k.starts_with("compiled"))
-        .filter_map(|(_, v)| Path::new(v).canonicalize().ok().map(|d| (PathBuf::from(v), d)))
-        .collect();
-    inputs.extend(named.iter().map(|(typed, dir)| Place { typed, dir }));
-    // the places the projects name, where they really are: a link can lead them out of the project
-    let mut led: Vec<(&Path, PathBuf)> = Vec::new();
-    for q in std::iter::once(&p).chain(&baseline) {
-        led.extend([q.lib.clone(), q.src.clone()].into_iter().chain(package_libs(&q.dir)).filter_map(|d| Some((q.typed.as_path(), d.canonicalize().ok()?))));
-    }
-    inputs.extend(led.iter().map(|(typed, dir)| Place { typed, dir }));
+    let inputs = Inputs {
+        project: None,
+        read: output::named_places(&args.typed).into_iter().chain(places.inputs()).chain(baseline_places.iter().flat_map(Places::inputs)).collect(),
+        sources: std::iter::once(&p).chain(&baseline).map(|q| q.dir.clone()).collect(),
+    };
     let out = prepare_out(args.out.as_deref().unwrap(), args.overwrite, &inputs)?;
 
-    // the display model, computed by the Lean definitions
-    let model_file = out.dir.join(MODEL);
-    let model_typed = out.typed.join(MODEL);
+    // the display model, computed by the Lean definitions; it comes over the standard output, so that no file but
+    // those of the catalog is ever made in the output directory
     // by its full path: a relative one would be resolved differently per platform once
     // the generator is started in another directory
     let typed_generator = generator;
@@ -578,31 +503,26 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
     if let Some(c) = &p.manifest.schemas {
         cmd.arg("--input-schemas").arg(c);
     }
-    cmd.arg("--lib").arg(&p.lib).arg("--src").arg(&p.src).arg("--out").arg(&model_file);
+    cmd.arg("--lib").arg(&p.lib).arg("--src").arg(&p.src).arg("--out").arg("-");
     if let Some(b) = &baseline {
         cmd.arg("--baseline-lib").arg(&b.lib).arg("--baseline-src").arg(&b.src);
     }
-    let mut packages = baseline.as_ref().map(|b| package_libs(&b.dir)).unwrap_or_default();
+    let mut packages = baseline_places.map(|b| b.package_libs).unwrap_or_default();
     for lib in &packages {
         cmd.arg("--baseline-path").arg(shown(lib));
     }
-    for lib in package_libs(&p.dir) {
+    for lib in places.package_libs {
         cmd.arg("--path").arg(shown(&lib));
         packages.push(lib);
     }
     // the generator exists and the inputs were read: not being able to start it is a
     // failure of the processing
     let run = bounded::run_lean(cmd, Vec::new(), Some(&limits.bounds(started))).map_err(|e| Outcome::Failed(format!("the model generator {} {}", typed_generator.display(), e)))?;
-    let (status, stderr) = match run {
-        Ended::Exited { status, stderr, .. } => (status, stderr),
-        Ended::Stopped(by) => {
-            // what the generator had written of the model, if anything
-            let _ = fs::remove_file(&model_file);
-            return Err(limits.interrupted(by, NO_CATALOG));
-        }
+    let (status, stdout, stderr) = match run {
+        Ended::Exited { status, stdout, stderr, .. } => (status, stdout, stderr),
+        Ended::Stopped(by) => return Err(limits.interrupted(by, NO_CATALOG)),
     };
     if !status.success() {
-        let _ = fs::remove_file(&model_file);
         // the generator was given resolved paths; what it says names the directories as the caller did
         let mut places: Vec<(&Path, &Path)> = vec![(&out.dir, &out.typed), (&p.dir, &p.typed)];
         if let Some(b) = &baseline {
@@ -635,9 +555,7 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
             None => Outcome::Failed(format!("model generator {}: {}", bounded::without_code(&status), stderr)),
         });
     }
-    let text = fs::read_to_string(&model_file);
-    let _ = fs::remove_file(&model_file);
-    let text = failed(text, "model", &model_typed)?;
+    let text = String::from_utf8(stdout).map_err(|_| Outcome::Failed("the model of the generator is not UTF-8 text".into()))?;
 
     let id = p.manifest.id.clone().unwrap_or_else(|| p.manifest.roots.first().map(|r| r.to_lowercase().replace('.', "-")).unwrap_or_default());
     let opts = catalog::Options {
@@ -680,70 +598,98 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
 /// earlier run wrote there. Under the lock of the deadline (`bounded::write_once`): a run the time limit
 /// stopped writes nothing, and a write that has begun is completed.
 ///
-/// Order: 1. every new file, and the record of their names, completely under a temporary name beside its
-/// place — an error up to here removes the temporary files and leaves the directory as it was, an earlier
-/// catalog included; 2. the files of the earlier catalog are removed, by name; 3. the new files are moved to
-/// their names (never over an existing file), the record last. The inputs were accepted and the directory
-/// was prepared: an error is a failure of the processing (exit code 5); after an error in step 2 or 3 the
-/// directory may hold an incomplete catalog without the record of its files. The files are not forced to
-/// the disk before the run ends (a power failure is not what the lock is about).
+/// Order: 1. the file `CLAIM` is made; if one is there, another run is writing (or was ended while it wrote), and
+/// this one ends; 2. every new file, and the record of their names, completely under a temporary name beside its
+/// place; 3. **everything is decided before anything is removed**, as `Flowtract.Effects.replaceCatalog` says it:
+/// the record of the earlier catalog is still the one that was read, and no new file takes the place of a file
+/// that is there and is not in it — an error up to here removes what this run made and leaves the directory as it
+/// was; 4. the files of the earlier catalog are removed, by name; 5. the new files are moved to their names, the
+/// record last. After an error in step 4 or 5 the directory may hold an incomplete catalog without the record of
+/// its files, and the message says so. Only files this run made are removed on a failure. The files are not forced
+/// to the disk before the run ends (a power failure is not what the lock is about).
 fn write_all(out: &Out, files: &[(String, String)], gate: &Gate) -> Result<usize, Outcome> {
     bounded::write_once(gate, || {
-        let mut list = String::new();
-        let mut bytes = 0usize;
-        for (rel, content) in files {
-            bytes += content.len();
-            list.push_str(rel);
-            list.push('\n');
+        let claim = out.dir.join(CLAIM);
+        if let Err(e) = fs::OpenOptions::new().write(true).create_new(true).open(&claim) {
+            return Err(if e.kind() == std::io::ErrorKind::AlreadyExists {
+                Outcome::Input(format!("another run is writing a catalog into the output directory {}: this run removed and wrote nothing. If no run is going on, one was ended while it wrote: remove the file {} and run the command again", out.typed.display(), CLAIM))
+            } else {
+                Outcome::Failed(format!("output file {}: {}", out.typed.join(CLAIM).display(), e))
+            });
         }
-        let record = record_of(&list);
-        // (temporary name, final name, name for the messages)
-        let mut moves: Vec<(PathBuf, PathBuf, PathBuf)> = Vec::new();
-        let mut made: Vec<PathBuf> = Vec::new();
-        let written = files.iter().map(|(rel, content)| (rel.as_str(), content.as_str())).chain([(MARKER, record.as_str())]).try_for_each(|(rel, content)| {
-            let (path, typed) = (out.dir.join(rel), out.typed.join(rel));
-            let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
-                return Err(Outcome::Failed(format!("output file {}: not a file name", typed.display())));
-            };
-            if !stays(&out.dir, rel) {
-                return Err(Outcome::Input(format!("output file {}: a link is on the way to it in the output directory; nothing was removed or written", typed.display())));
-            }
-            if !dir.is_dir() {
-                failed(fs::create_dir_all(dir), "output directory", typed.parent().unwrap_or(&typed))?;
-                made.push(dir.to_path_buf());
-            }
-            let mut temporary = std::ffi::OsString::from(".");
-            temporary.push(name);
-            temporary.push(format!(".{}.new", std::process::id()));
-            let temporary = dir.join(temporary);
-            // create, never replace
-            let created = fs::OpenOptions::new().write(true).create_new(true).open(&temporary);
-            moves.push((temporary, path, typed));
-            let (_, _, typed) = moves.last().unwrap();
-            failed(created.and_then(|mut f| f.write_all(content.as_bytes())), "output file", typed)
-        });
-        if let Err(e) = written {
-            for (temporary, _, _) in &moves {
+        let (mut made, mut dirs) = (Vec::new(), Vec::new());
+        let end = place_all(out, files, &mut made, &mut dirs);
+        if end.is_err() {
+            // (those that were moved to their names are no longer there)
+            for temporary in &made {
                 let _ = fs::remove_file(temporary);
             }
             // the directories made for them, if nothing else is in them
-            for dir in made.iter().rev() {
+            for dir in dirs.iter().rev() {
                 let _ = fs::remove_dir(dir);
             }
-            return Err(e);
         }
-        for rel in &out.earlier {
-            let _ = fs::remove_file(out.dir.join(rel));
-        }
-        for (temporary, path, typed) in &moves {
-            // what was there before has been removed, by name: a file that is still there is not replaced
-            if fs::symlink_metadata(path).is_ok() {
-                return Err(Outcome::Failed(format!("output file {}: exists and was not written by the earlier run", typed.display())));
-            }
-            failed(fs::rename(temporary, path), "output file", typed)?;
-        }
-        Ok(bytes)
+        let _ = fs::remove_file(&claim);
+        end
     })
+}
+
+/// Steps 2 to 5 of `write_all`. `made`, `dirs`: the temporary files and the directories this run has made.
+fn place_all(out: &Out, files: &[(String, String)], made: &mut Vec<PathBuf>, dirs: &mut Vec<PathBuf>) -> Result<usize, Outcome> {
+    let list: String = files.iter().flat_map(|(rel, _)| [rel.as_str(), "\n"]).collect();
+    let record = record_of(&list);
+    // (temporary name, final name, name in the directory)
+    let mut moves: Vec<(PathBuf, PathBuf, &str)> = Vec::new();
+    for (rel, content) in files.iter().map(|(rel, content)| (rel.as_str(), content.as_str())).chain([(MARKER, record.as_str())]) {
+        let (path, typed) = (out.dir.join(rel), out.typed.join(rel));
+        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+            return Err(Outcome::Failed(format!("output file {}: not a file name", typed.display())));
+        };
+        if !stays(&out.dir, rel) {
+            return Err(Outcome::Input(format!("output file {}: a link is on the way to it in the output directory; nothing was removed or written", typed.display())));
+        }
+        if !dir.is_dir() {
+            if fs::symlink_metadata(dir).is_ok() {
+                return Err(Outcome::Input(format!("output file {}: a file that Flowtract did not write has the name of its directory; nothing was removed or written", typed.display())));
+            }
+            failed(fs::create_dir_all(dir), "output directory", typed.parent().unwrap_or(&typed))?;
+            dirs.push(dir.to_path_buf());
+        }
+        let mut temporary = std::ffi::OsString::from(".");
+        temporary.push(name);
+        temporary.push(format!(".{}.new", std::process::id()));
+        let temporary = dir.join(temporary);
+        // create, never replace
+        let mut file = failed(fs::OpenOptions::new().write(true).create_new(true).open(&temporary), "output file", &typed)?;
+        made.push(temporary.clone());
+        failed(file.write_all(content.as_bytes()), "output file", &typed)?;
+        moves.push((temporary, path, rel));
+    }
+    // the decision, before anything is removed
+    if fs::read_to_string(out.dir.join(MARKER)).ok() != out.record {
+        return Err(Outcome::Input(format!("the catalog in the output directory {} was changed by another run in the meantime: this run removed and wrote nothing", out.typed.display())));
+    }
+    if let Some((_, _, rel)) = moves.iter().find(|(_, path, rel)| fs::symlink_metadata(path).is_ok() && !out.earlier.iter().any(|e| e == Path::new(rel))) {
+        return Err(Outcome::Input(format!(
+            "the output directory {} has a file {} that is not in the record of an earlier catalog, so Flowtract did not write it: nothing was removed or written. What to do: move or rename the file, or name another output directory",
+            out.typed.display(),
+            rel
+        )));
+    }
+    let incomplete = |what: String| Outcome::Failed(format!("{}; {}the output directory {} holds an incomplete catalog: remove it and run the command again", what, if out.earlier.is_empty() { "" } else { "files of the earlier catalog were removed, and " }, out.typed.display()));
+    for rel in &out.earlier {
+        match fs::remove_file(out.dir.join(rel)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(incomplete(format!("the file {} of the earlier catalog: {}", rel.display(), e))),
+            _ => {}
+        }
+    }
+    for (temporary, path, rel) in &moves {
+        if fs::symlink_metadata(path).is_ok() {
+            return Err(incomplete(format!("output file {}: it appeared while the catalog was written", rel)));
+        }
+        fs::rename(temporary, path).map_err(|e| incomplete(format!("output file {}: {}", rel, e)))?;
+    }
+    Ok(files.iter().map(|(_, content)| content.len()).sum())
 }
 
 #[derive(Debug, Default)]
@@ -838,7 +784,11 @@ fn docs_site_inner(args: &SiteArgs) -> Result<Outcome, Outcome> {
         }
         projects.push(site::Project { files });
     }
-    let out = prepare_out(args.out.as_deref().unwrap(), args.overwrite, &places.iter().map(|dir| Place { typed: typed_root, dir }).collect::<Vec<_>>())?;
+    let out = prepare_out(
+        args.out.as_deref().unwrap(),
+        args.overwrite,
+        &Inputs { project: None, read: places.into_iter().map(|at| Read { at, what: format!("the catalog data in {}", shown(typed_root)) }).collect(), sources: Vec::new() },
+    )?;
     let worker = std::thread::Builder::new().stack_size(1 << 28).spawn(move || site::assemble(&projects));
     let s = match worker.map(|h| h.join()) {
         Ok(Ok(Ok(v))) => v,

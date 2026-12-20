@@ -72,3 +72,21 @@ def othPropSwapped (a : Option Nat) (p q : Prop) : Prop := match a with | some 0
 def othThree (a : Nat) (p q r : Prop) : Prop := match a with | 0 => p | 1 => q | _ => r
 def othThreeOrder (a : Nat) (p q r : Prop) : Prop := match a with | 1 => q | 0 => p | _ => r
 end ReadbackCases.Columns
+
+/-! A number on one side of a comparison: which side, which order, strict or not. -/
+namespace ReadbackCases.Columns
+def numLe (x : Int) : Prop := 100 ≤ x
+def leNum (x : Int) : Prop := x ≤ 100
+def geNum (x : Int) : Prop := x ≥ 100
+def numGe (x : Int) : Prop := 100 ≥ x
+def numLt (x : Int) : Prop := 100 < x
+def ltNum (x : Int) : Prop := x < 100
+def gtNum (x : Int) : Prop := x > 100
+def zeroLe (x : Int) : Prop := 0 ≤ x
+def zeroLt (x : Int) : Prop := 0 < x
+def negLe (x : Int) : Prop := -100 ≤ x
+def natLe (x : Nat) : Prop := 100 ≤ x
+def numNum : Prop := (100 : Int) ≤ 200
+def numNumSwapped : Prop := (200 : Int) ≤ 100
+def numSum (x y : Int) : Prop := 100 ≤ x + y
+end ReadbackCases.Columns
