@@ -553,13 +553,16 @@ def Object.current (sha : ByteArray → String) (o : Object) : Current
 
 /-- **The words by which a Lean source can read a file while it is compiled**: the elaborators that
 read files, the names of `IO` (reading, processes), the ways to run code at compile time and to
-write an elaborator, and the ways to run code that Lean does not see.
+write an elaborator, and the ways to run code that Lean does not see. The names below `IO`
+(`IO.FS`, `IO.Process`, `readFile`, ...) are not listed: a source cannot use them without writing
+`IO` itself, also after `open`, and some of them are ordinary words of titles and comments.
 
-意味: Lean のソースが、コンパイル中にファイルを読む手段になりうる語。ファイルを読む構文（`include_str` など）、
+意味: Lean のソースが、コンパイル中にファイルを読む手段になりうる語。`IO` の下の名前（`IO.Process` など）は、
+`IO` を書かずには使えないので挙げない（題名や注釈にふつうに現れる語もある）。ファイルを読む構文（`include_str` など）、
 `IO` の名前、コンパイル中にコードを実行する構文、elaborator を書くための名前、外部のコードを呼ぶ指定。 -/
 def readingWords : List String :=
   ["include_str", "include_bytes", "includeStr", "includeBytes", "elabIncludeStr", "elabIncludeBytes",
-   "IO", "EIO", "BaseIO", "FS", "readFile", "readBinFile", "FilePath", "Handle", "Process",
+   "IO", "EIO", "BaseIO", "FilePath",
    "#eval", "#eval!", "run_cmd", "run_elab", "run_meta", "run_tac", "run_io", "by_elab",
    "elab", "elab_rules", "term_elab", "command_elab", "Elab", "TermElabM", "CommandElabM", "TacticM",
    "MetaM", "CoreM", "AttrM", "simproc", "dsimproc", "simproc_decl", "dsimproc_decl",

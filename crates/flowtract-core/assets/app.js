@@ -1668,7 +1668,8 @@
   /* The output columns the specification states for a target: there with and without a result. */
   function outputColumnsView(P, name) {
     var t = (P.cat.targets || []).filter(function (x) { return x.name === name; })[0], cs = t && t.columns;
-    return cs && cs.length ? fold('出力の列（' + cs.length + '）: ' + cs.map(function (c) { return c[0]; }).join('、'), function () { return columnsTable(cs, name); }, 'sm') : null;
+    var bad = t && t.columnProblems && t.columnProblems.length ? h('ul', { class: 'warn' }, t.columnProblems.map(function (x) { return h('li', null, x); })) : null;
+    return cs && cs.length ? [bad, fold('出力の列（' + cs.length + '）: ' + cs.map(function (c) { return c[0]; }).join('、'), function () { return columnsTable(cs, name); }, 'sm')] : bad;
   }
   /* Where two lists of output columns differ, by position. */
   function columnDifferenceTable(ds, heads) {

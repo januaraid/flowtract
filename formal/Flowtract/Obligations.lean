@@ -76,6 +76,8 @@ Run directly, without an obligation:
   that nothing is decided for a translation the step would not deliver), the
   identification of the requirement system (`Spec.System.identity`), the structural
   problems (`Spec.System.problems`, `Spec.evidenceProblems`, `Verify.draftProblems`), the
+  stated output columns and those of the SQL (`Spec.System.outputColumns`,
+  `Verify.outputColumnsOf`, `columnDifferences`), the
   expected theorems of an evidence item (`Verify.expected`, for a counterexample the
   refutation it must prove), the judgement of the facts about a theorem
   (`Verify.TheoremFact.accepted`, `Verify.allowedAxioms`) and about a counterexample

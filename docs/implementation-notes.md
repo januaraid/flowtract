@@ -9,6 +9,7 @@ Built in E5-C3 (state `465d780`; not approved) and differing from what is writte
 - Saved results have the format `flowtract-saved-result/3`: the comparison leaves out titles, purposes, condition texts and descriptions, and the condition of every proposition is recorded. Earlier formats are not read; the limit of 64 MiB per file is gone.
 - The four Lean executables use the shared libraries of the installed Lean toolchain, GMP among them; the command line finds the toolchain itself. The importer of table metadata is the operation `flowtract import-bq-schema`.
 - A file the run reads is replaced only if it is a generated file nobody changed, whatever the options; places are compared as file system entries, not as names.
+- The columns of the final table (names, types, order) are part of every statement (`ReqDef.columns`). The verifier compares them with the columns derived from the SQL, letter case included (`Verify.outputColumnsOf`, condition `outputColumns`); no proof is involved. A difference of names ends with 1 and its own reason, a difference of types or number with 3 as before. The semantics digest has no new root.
 - Goals modules also state the target table with the names of its columns, for the readings only; no goal depends on it.
 
 Details: docs/completion-plan.md §3.26 to §3.29.

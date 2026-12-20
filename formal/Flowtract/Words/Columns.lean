@@ -40,4 +40,8 @@ reading_phrase ocTargetColumns (t : Catalog.TargetInfo) : "{t}の、仕様が述
 reading_phrase ocTargetName (t : Catalog.TargetInfo) : "{t}のテーブル名" := t.name
 reading_phrase ocChanges (o n : List Catalog.TargetInfo) : "検証対象{o}から{n}への、仕様が述べる出力の列の違いの一覧" := Catalog.columnChanges o n
 
+reading_phrase ocColumnProblems (cs : List Spec.ConstInfo) (s : Spec.System) : "{s}が述べる出力の列の問題の一覧（定数の一覧{cs}から読む）" := s.columnProblems cs
+reading_phrase ocFormalized (s : Spec.System) : "{s}から命題の無い条件を除いた要件体系" := s.formalized
+reading_phrase ocWithoutUnformalized (o : Cli.Outcome) : "{o}の、形式化されていない条件の一覧だけを空にしたもの" := withoutUnformalized o
+
 end Flowtract.Words

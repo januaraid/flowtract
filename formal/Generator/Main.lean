@@ -634,7 +634,7 @@ def displayJ (h : IO.FS.Stream) (x : Extraction) (d : Display) (cmp : Option Com
   let project := projectOf x
   h.putStr ("],\"targets\":" ++ arr (project.targetNames.map fun n =>
     match x.targets.find? (·.name == n) with
-    | some t => obj ([("name", q n), ("title", q t.title), ("columns", opt columnsJ t.columns)] ++
+    | some t => obj ([("name", q n), ("title", q t.title), ("columns", opt columnsJ t.columns), ("columnProblems", strs t.columnProblems)] ++
         aboutJs t.about t.description.sections ++ [("described", "true")])
     | none => obj [("name", q n), ("title", q ""), ("about", q ""), ("columns", "null"), ("described", "false")]))
   h.putStr (",\"goals\":" ++ arr (x.goals.map goalJ))
@@ -885,9 +885,10 @@ def runSchemas (a : Args) (constant : Name) : IO UInt32 := do
     out.flush
     return 0
 
-/-- The targets with the output columns the specification states: those of the first statement listed
-for the target whose columns can be read (a requirement system whose statements disagree is refused
-by the verification: `Flowtract.Spec.System.columnProblems`). -/
+/-- The targets with the output columns the specification states: read from the
+statements listed for the target, with what is wrong with them. Which columns a system states and
+what is a problem are the definitions of the specification (`Flowtract.Spec.System.outputColumns`,
+`columnProblems`), run on the statements as they were read. -/
 def withColumns (env : Environment) (x : Extraction) : IO Extraction := do
   let columnsOf (n : Name) : MetaM (Option (List Flowtract.OutputColumn)) := do
     if !(env.find? n).any (·.type.isConstOf ``Flowtract.ReqDef) then return none
@@ -897,8 +898,16 @@ def withColumns (env : Environment) (x : Extraction) : IO Extraction := do
       else if t == ``Flowtract.Sql.SqlType.bool then some ⟨c, .bool⟩ else none
   let targets ← x.targets.mapM fun t => do
     let names := ((x.index.filter (·.target == t.name)).flatMap (·.allStatements)).eraseDups
-    let cs ← names.findSomeM? fun n => try Readings.runCore env Readings.attemptBudget (columnsOf n.toName) catch _ => pure none
-    return { t with columns := cs }
+    let mut consts : List Flowtract.Spec.ConstInfo := []
+    for n in names do
+      if let some cs ← try Readings.runCore env Readings.attemptBudget (columnsOf n.toName) catch _ => pure none then
+        consts := consts ++ [⟨n.toName, "", .statement t.name cs⟩]
+    -- the definitions of the specification, asked about the statements listed for the target
+    let s : Flowtract.Spec.System :=
+      { target := t.name, title := "", requirements := [{ id := "", title := "", conditions :=
+          [{ text := "", propositions := consts.map fun c => { id := "", statement := c.name } }] }] }
+    return { t with columns := s.outputColumns consts
+                    columnProblems := (s.columnProblems consts).map (·.describeJa) }
   return { x with targets }
 
 unsafe def run (argv : List String) : IO UInt32 := do

@@ -604,6 +604,15 @@ theorem System.formalized_reserved (s : System) :
       simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at h
       rw [ih, h.2, Bool.false_or]
 
+theorem System.formalized_unformalized (s : System) : s.formalized.unformalized = [] := by
+  simp only [System.unformalized, System.formalized, Requirement.unformalized,
+    List.flatMap_eq_nil_iff, List.mem_filter, List.mem_map]
+  rintro _ ⟨⟨r, _, rfl⟩, _⟩
+  rw [List.filterMap_eq_nil_iff]
+  intro c hc
+  have hm := (List.mem_filter.1 (List.fst_mem_of_mem_zipIdx hc)).2
+  simp_all
+
 theorem System.formalized_withoutDisplay (s : System) :
     s.formalized.withoutDisplay = s.withoutDisplay.formalized := by
   simp only [System.formalized, System.withoutDisplay, System.mk.injEq, true_and, and_true]
@@ -700,6 +709,13 @@ def System.columnProblems (consts : List ConstInfo) (s : System) : List Problem 
         (if s.outputColumns consts = some cs then [] else
           [.otherColumns n ((s.statements.find? fun m => (statedColumns consts m).isSome).getD n)])
 
+theorem System.columnProblems_statements (consts : List ConstInfo) {s t : System}
+    (h : s.statements = t.statements) : s.columnProblems consts = t.columnProblems consts := by
+  have ho : s.outputColumns consts = t.outputColumns consts := by
+    simp only [System.outputColumns, h]
+  unfold System.columnProblems
+  rw [h, ho]
+
 /-- **The structural problems of a requirement system**, beyond those of the abstract
 draft check. A system without any proposition and without assumptions has none unless an
 identifier is empty or repeated.
@@ -777,5 +793,16 @@ def Problem.describe : Problem → String
     "the statement " ++ n.toString ++ " states the column name " ++ c ++ " of the final table more than once (letter case does not tell column names apart in BigQuery)"
   | .otherColumns n m =>
     "the statement " ++ n.toString ++ " states other output columns of the final table than the statement " ++ m.toString ++ "; a final table has one list of columns: write it once as a constant and use it in every statement"
+
+/-- 意味: 仕様が述べる出力の列の問題を、画面に示す日本語の文にしたもの。ほかの問題は `Problem.describe` のまま。 -/
+def Problem.describeJa : Problem → String
+  | .columns n .noColumns => "要件の文 " ++ n.toString ++ " が、最終テーブルの出力の列を 1 つも述べていません。"
+  | .columns n (.emptyName k) =>
+    "要件の文 " ++ n.toString ++ " の述べる出力の列のうち、" ++ toString (k + 1) ++ " 番目に名前がありません。"
+  | .columns n (.repeatedName c) =>
+    "要件の文 " ++ n.toString ++ " の述べる出力の列に、名前 " ++ c ++ " が 2 つ以上あります（大文字と小文字の違いは区別しません）。"
+  | .otherColumns n m =>
+    "要件の文 " ++ n.toString ++ " の述べる出力の列が、要件の文 " ++ m.toString ++ " の述べる列と違います。"
+  | p => p.describe
 
 end Flowtract.Spec

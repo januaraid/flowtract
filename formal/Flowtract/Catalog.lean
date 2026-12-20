@@ -320,6 +320,8 @@ structure TargetInfo where
   /-- 意味: 仕様が述べる、最終テーブルの出力の列（名前と型、順序どおり）。検証の結果が無くても示せる。要件の文から読み取れ
   なければ「なし」。 -/
   columns : Option (List OutputColumn) := none
+  /-- 意味: 仕様が述べる出力の列の問題（`Spec.System.columnProblems`）を、画面に示す文にしたもの。 -/
+  columnProblems : List String := []
   deriving DecidableEq, Repr
 
 /-- A reference to a listed requirement: by verification target and identifier. -/

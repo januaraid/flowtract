@@ -98,9 +98,9 @@ reading_phrase vsStatesOf (k : RunKind) (x : RecordedSystem) (ref : Lean.Name �
     "{k}で終わった実行の記録{x}から、識別の求め方{ref}で求めた、{s}の証明状況（求められなければその理由）"
   note "通常の終わり方で、現在のすべての要件（作成者の要件と、Flowtract が加える正常実行の要件）の形が記録と同じで、すべての命題にその命題についての記録があるときだけ、要件ごとの状況を求める。" := statesOf k x ref s
 
-reading_noun vsChangeMoved : "別の条件に移ったという違い" note "要件が違うか、条件の位置も文も違う。" := ChangeKind.moved
-reading_phrase vsChangeOf (x : Recorded) (t : Verify.PropositionText) : "記録{x}と現在の所属{t}の、条件についての違い（無ければ値なし）"
-  note "別の条件に移った、条件の位置が変わった、条件の文が変わった、のどれか。" := changeOf x t
+reading_noun vsChangeMoved : "別の条件に移ったという違い" note "要件が違うか、条件の位置も文も違うか、今の文が、保存したときは別の条件の文だった。" := ChangeKind.moved
+reading_phrase vsChangeOf (o : List String) (x : Recorded) (t : Verify.PropositionText) : "記録{x}と現在の所属{t}の、条件についての違い（別の条件の文として記録されたもの：{o}、無ければ値なし）"
+  note "別の条件に移った、条件の位置が変わった、条件の文が変わった、のどれか。" := changeOf o x t
 reading_phrase vsRecordedRequirementOf (x : Recorded) : "記録{x}が示す要件の識別子" := x.requirement
 reading_phrase vsRecordedCondition (x : Recorded) : "記録{x}が示す条件の名前" := x.condition
 reading_phrase vsRecordedWords (x : Recorded) : "記録{x}が示す条件の文（無ければ値なし）" := x.words

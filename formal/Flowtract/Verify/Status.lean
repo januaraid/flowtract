@@ -710,7 +710,8 @@ def structureMatches (rec : RecordedSystem) (r : Spec.Requirement) : Bool :=
 
 /-- 意味: 命題が属する条件について、保存したときと今の違いの種類。 -/
 inductive ChangeKind where
-  /-- 意味: 別の条件に移った（要件が違うか、条件の位置も文も違う）。 -/
+  /-- 意味: 別の条件に移った（要件が違うか、条件の位置も文も違うか、今の文が、保存したときは同じ要件の別の条件の
+  文だった）。 -/
   | moved
   /-- 意味: 条件の文は同じで、要件の中の位置だけが変わった。 -/
   | position
@@ -743,12 +744,18 @@ structure Change where
   presentWords : String
   deriving DecidableEq, Repr
 
-/-- 意味: 記録された条件と現在の条件の違いの種類。違いが無ければ「なし」。条件の文が文字列として書かれて
-いないため読めないときは、同じ文だとは言わない。 -/
-def changeOf (x : Recorded) (t : Verify.PropositionText) : Option ChangeKind :=
+/-- 意味: 保存した結果が、要件 `x.requirement` の、`x` が属するものとは別の条件について記録した文。 -/
+def otherWords (rec : RecordedSystem) (x : Recorded) : List String :=
+  (rec.propositions.filter fun y => y.requirement == x.requirement && y.condition != x.condition).filterMap (·.words) ++
+    (rec.unformalized.filter fun u => u.1 == x.requirement && u.2.1 != x.condition).map (·.2.2)
+
+/-- 意味: 記録された条件と現在の条件の違いの種類。`others` は、保存したときの、同じ要件の別の条件の文。違いが
+無ければ「なし」。条件の文が文字列として書かれていないため読めないときは、同じ文だとは言わない。 -/
+def changeOf (others : List String) (x : Recorded) (t : Verify.PropositionText) : Option ChangeKind :=
   let same := x.words == some t.condition
   if x.requirement != t.requirement then some .moved
-  else if x.condition == t.label then if same then none else some .words
+  else if x.condition == t.label then
+    if same then none else if others.contains t.condition then some .moved else some .words
   else if same && t.condition != Spec.notReadText then some .position
   else some .moved
 
@@ -756,29 +763,39 @@ def changeOf (x : Recorded) (t : Verify.PropositionText) : Option ChangeKind :=
 def changesIn (rec : RecordedSystem) (s : Spec.System) : List Change :=
   (Verify.propositionTexts s).flatMap fun t =>
     (rec.propositions.filter fun x => x.id == t.proposition.id &&
-      x.kind == Verify.kindName t.proposition.kind).filterMap fun x => (changeOf x t).map fun w =>
+      x.kind == Verify.kindName t.proposition.kind).filterMap fun x => (changeOf (otherWords rec x) x t).map fun w =>
         ⟨x.id, x.kind, w, x.condition, x.words.getD "", t.label, t.condition⟩
 
-/-- 題名: 命題が「別の条件に移った」と示されるのは、要件が違うか、条件の名前が違い、かつ、文が同じだと言えないときだけである
+/-- 題名: 命題が「別の条件に移った」と示されるのは、要件が違うか、条件の名前が違って文が同じだと言えないか、今の文が別の条件の文として記録されているときだけである
 
 **A proposition is shown as moved only when its requirement is another one, or the label of its
-condition is another one and the words did not go along.** A condition that only stands at another
+condition is another one and the words did not go along, or the present words are those recorded for
+another condition of the requirement (two conditions exchanged their words).** A condition that only stands at another
 position, with the same words, is shown as that.
 
 **「別の条件に移った」と示すのは、属する要件が記録と違うときか、条件の名前（位置）が違い、条件の文も同じだと
-言えないときだけである。** 前に条件が書き加えられて位置だけがずれた条件の命題は、「別の条件に移った」とは示さない。
+言えないときと、条件の名前は同じでも、今の文が、保存したときは同じ要件の別の条件の文だったとき（2 つの条件の文が
+入れ替わったときなど）だけである。** 前に条件が書き加えられて位置だけがずれた条件の命題は、「別の条件に移った」とは示さない。
 
 変数:
+* `others` — 保存したときの、同じ要件の別の条件の文
 * `x` — 保存した結果の記録
 * `t` — 現在の命題と、それが属する条件 -/
-theorem changeOf_moved (x : Recorded) (t : Verify.PropositionText) (h : changeOf x t = some .moved) :
+theorem changeOf_moved (others : List String) (x : Recorded) (t : Verify.PropositionText)
+    (h : changeOf others x t = some .moved) :
     x.requirement ≠ t.requirement ∨
-      x.condition ≠ t.label ∧ (x.words ≠ some t.condition ∨ t.condition = Spec.notReadText) := by
+      x.condition ≠ t.label ∧ (x.words ≠ some t.condition ∨ t.condition = Spec.notReadText) ∨
+      x.words ≠ some t.condition ∧ t.condition ∈ others := by
   unfold changeOf at h
   by_cases h1 : x.requirement = t.requirement
   · by_cases h2 : x.condition = t.label
-    · by_cases h3 : x.words = some t.condition <;> simp [h1, h2, h3] at h
-    · by_cases h3 : x.words = some t.condition <;> by_cases h4 : t.condition = Spec.notReadText <;>
+    · by_cases h3 : x.words = some t.condition
+      · simp [h1, h2, h3] at h
+      · by_cases h4 : t.condition ∈ others
+        · exact .inr (.inr ⟨h3, h4⟩)
+        · simp [h1, h2, h3, h4] at h
+    · refine .inr (.inl ?_)
+      by_cases h3 : x.words = some t.condition <;> by_cases h4 : t.condition = Spec.notReadText <;>
         simp_all
   · exact .inl h1
 
@@ -792,14 +809,16 @@ corresponds although two conditions exchanged their words is shown with that cha
 書き換えた場合は、証明が現在のものと一致するときも、文が変わったことを示す。
 
 変数:
+* `others` — 保存したときの、同じ要件の別の条件の文
 * `x` — 保存した結果の記録
 * `t` — 現在の命題と、それが属する条件 -/
-theorem changeOf_none (x : Recorded) (t : Verify.PropositionText) (h : changeOf x t = none) :
+theorem changeOf_none (others : List String) (x : Recorded) (t : Verify.PropositionText)
+    (h : changeOf others x t = none) :
     x.requirement = t.requirement ∧ x.condition = t.label ∧ x.words = some t.condition := by
   unfold changeOf at h
   by_cases h1 : x.requirement = t.requirement <;> by_cases h2 : x.condition = t.label <;>
     by_cases h3 : x.words = some t.condition <;> by_cases h4 : t.condition = Spec.notReadText <;>
-    simp_all
+    by_cases h5 : t.condition ∈ others <;> simp_all
 
 /-! ## The states of a requirement system from a saved result -/
 
@@ -1553,13 +1572,14 @@ def requirementJson (target : String) (normal : Option Verdict) (uses : Spec.Pro
             ("assumptions", uses p)]))]))]
 
 /-- 意味: 要件 1 つの過去の記録のデータ。形は現在の状況（`requirementJson`）と同じで、条件に、記録された文
-（`text`）が付く。前提の分類は付けない。 -/
+（`text`。Flowtract が加えた正常実行の条件には、保存した報告の英語の文ではなく、同じ条件の日本語の文）が付く。
+前提の分類は付けない。 -/
 def recordedJson (target : String) (r : RecordedRequirement) : Json :=
   .obj [("key", strs [target, r.id]), ("status", .str r.state.name),
     ("addedByFlowtract", .bool (r.id == Spec.normalExecutionId)),
     ("breakdown", breakdownJson r.breakdown),
     ("conditions", .arr (r.conditions.zipIdx.map fun (c, k) =>
-      .obj [("condition", .str c.label), ("text", .str c.words), ("index", nat (k + 1)),
+      .obj [("condition", .str c.label), ("text", .str (if r.id == Spec.normalExecutionId then Spec.commonConditionText else c.words)), ("index", nat (k + 1)),
         ("status", .str c.state.name),
         ("propositions", .arr (c.propositions.zipIdx.map fun (p, j) =>
           .obj [("id", .str p.id), ("position", nat (j + 1)), ("kind", .str p.kind),

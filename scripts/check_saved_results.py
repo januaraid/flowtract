@@ -180,7 +180,7 @@ def check_display(x, project, results):
     r, requirements = x.r, project / "Shop" / "PipelineTest" / "Requirements.lean"
     old = requirements.read_text(encoding="utf-8")
     assert 'title := "' in old and '{ text := "' in old
-    changed = old.replace('title := "', 'title := "changed ').replace('{ text := "', '{ text := "changed ') + "\n-- a comment\n"
+    changed = old.replace('title := "', 'title := "changed ').replace('{ text := "', '{ text := "changed ') + "\n-- Process: Handle orders (FS, readFile): words that read no file without IO\n"
     requirements.write_text(changed, encoding="utf-8", newline="\n")
     # edited and not compiled again: what the compiled project gives is not known to be about the present sources
     s = x.shown("dataform", project, results, what="display data changed, not compiled")
@@ -213,9 +213,13 @@ def check_moves(x, project, results):
     assert first in old and word in old
     new = '{ text := "a new first condition" },\n                '
     moved = old.replace(proposition, "").replace('(Not formalized in this test system.)"\n', '(Not formalized in this test system.)"\n' + proposition)
+    words = re.findall(r'\{ text := ("(?:[^"\\]|\\.)*")', old)
+    assert len(words) == 2
+    exchanged = old.replace(words[0], "§").replace(words[1], words[0]).replace("§", words[1])
     cases = [("a condition without a proposition added before", old.replace(first, new + first, 1), True, "position"),
              ("another condition without a proposition reworded", old.replace(word, '{ text := "No cancelled order is there.', 1), True, None),
              ("the condition of a proposition reworded", old.replace(first, '{ text := "Each row consists', 1), True, "words"),
+             ("the words of two conditions exchanged", exchanged, True, "moved"),
              ("a proposition moved to another condition", moved, None, "moved")]
     for name, changed, corresponds, what in cases:
         assert changed != old, name
