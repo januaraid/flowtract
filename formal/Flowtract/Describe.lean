@@ -267,6 +267,51 @@ def ofConfirm : List Confirm → Description
   | [] => []
   | cs => [⟨.confirm, .confirm cs⟩]
 
+/-- 意味: 同じ役割の説明の、古い方から新しい方への変わり方。 -/
+inductive RoleChange where
+  | added | removed | changed
+  deriving DecidableEq, Repr
+
+def RoleChange.key : RoleChange → String
+  | .added => "added" | .removed => "removed" | .changed => "changed"
+
+/-- **Which parts of a description differ, by role**: a usage scene that was written newly is
+said to be that, not a changed explanation.
+
+意味: 2 つの説明で、どの役割の文が、追加・削除・変更されたか。 -/
+def roleChanges (o n : Description) : List (Role × RoleChange) :=
+  Role.all.filterMap fun r =>
+    let a := o.filter (·.role = r)
+    let b := n.filter (·.role = r)
+    if a = b then none
+    else some (r, if a = [] then .added else if b = [] then .removed else .changed)
+
+theorem Role.mem_all (r : Role) : r ∈ Role.all := by cases r <;> decide
+
+/-- 題名: 説明の違いに挙がる役割は、その役割の文が実際に違うものすべてで、それ以外は挙がらない
+
+**A role is listed exactly when its sections differ.**
+
+**役割が違いに挙がるのは、その役割の文が違うとき、かつそのときに限る。**
+
+変数:
+* `o` — 古い方の説明
+* `n` — 新しい方の説明
+* `r` — 役割。例: 利用シーン -/
+theorem roleChanges_iff (o n : Description) (r : Role) :
+    (∃ k, (r, k) ∈ roleChanges o n) ↔ o.filter (·.role = r) ≠ n.filter (·.role = r) := by
+  simp only [roleChanges, List.mem_filterMap]
+  constructor
+  · rintro ⟨k, r', -, h⟩ he
+    split at h
+    · cases h
+    · rename_i hne
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, -⟩ := h
+      exact hne he
+  · intro h
+    exact ⟨_, r, Role.mem_all r, by rw [ite_eq_right h]⟩
+
 def OverviewText.sections (t : OverviewText) : Description :=
   ofText .summary t.summary ++ (ofText .scope t.scope ++ (ofText .outOfScope t.outOfScope ++
     (ofConfirm t.confirm ++ (ofText .limits t.limits ++ (ofText .notes t.notes ++
