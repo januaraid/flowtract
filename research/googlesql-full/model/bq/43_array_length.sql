@@ -1,0 +1,4 @@
+WITH t AS (SELECT * FROM UNNEST(ARRAY<STRUCT<id INT64, tags ARRAY<STRING>>>[STRUCT<id INT64, tags ARRAY<STRING>>(1, ['a', 'b', 'a']),
+    STRUCT<id INT64, tags ARRAY<STRING>>(2, []),
+    STRUCT<id INT64, tags ARRAY<STRING>>(3, NULL)]))
+SELECT id, ARRAY_LENGTH(tags) AS l FROM t
