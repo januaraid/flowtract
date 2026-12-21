@@ -37,6 +37,8 @@ functions. Incremental tables, joins and aggregation are still refused.
   counterexamples in place, a difference and a reference. `flowtract docs` also writes a quality
   check of titles and words (`quality.json`, `quality.txt`); it never affects `verify`.
 - **Normal execution** is shown as a requirement that Flowtract adds to every requirement system.
+  Its identifier `flowtract:normal-execution`, reserved for propositions before, is reserved for
+  requirements too: a requirement of your own must not use it.
 
 ### Changed
 
@@ -62,12 +64,14 @@ functions. Incremental tables, joins and aggregation are still refused.
 ### Migrating a project from v0.1.0-dev.1 or v0.1.0-dev.2
 
 In this order (tried on the sample of `v0.1.0-dev.2`, on one Windows machine). `flowtract upgrade`
-makes the change of step 1 and lists what else is to do.
+makes the change of step 1 and prints the other steps in the same order.
 
 1. **The Lean package and the toolchain.** `flowtract upgrade --project <dir>` reports the change,
    `flowtract upgrade --project <dir> --apply yes` makes it: in `lakefile.toml` the line `rev`
    becomes `rev = "lean-v0.1.0-dev.3"` and the line `subDir = "formal"` goes; `lean-toolchain`
-   names the toolchain of the release. Nothing else is changed. By hand, the entry is:
+   names the toolchain of the release. Nothing else is changed. It changes nothing when the package
+   is required by a local path (`path = …`), and leaves the entry alone when it has no `rev`. By hand,
+   the entry is:
 
    ```toml
    [[require]]
@@ -81,7 +85,8 @@ makes the change of step 1 and lists what else is to do.
    `lake build` yet: the project does not compile before the next steps.
 2. **Names.** In the files you wrote, replace `Flowtract.Sql` by `Flowtract.GoogleSql`,
    `Flowtract.Resolved` by `Flowtract.GoogleSql.Resolved` and `Flowtract.Analyzer` by
-   `Flowtract.GoogleSql.Analyzer`, in `import`, `open` and qualified names. `Flowtract.Schema` stays.
+   `Flowtract.GoogleSql.Analyzer`, in `import`, `open` and qualified names — also in names that
+   `open Flowtract` shortened: `Sql.Row` is `GoogleSql.Row` now. `Flowtract.Schema` stays.
 3. **Output columns.** For every final table write its columns once and use the list in every
    statement about the table — from what the readers of the table rely on, not copied from the SQL:
 
@@ -95,8 +100,9 @@ makes the change of step 1 and lists what else is to do.
 
    `flowtract check --artifact requirement --project <dir>` checks the structure of the result.
 4. **The goals module.** Run `flowtract instruct --task prove …` with the options and the `--out`
-   you used before: it writes `Goals.lean` again. A file that somebody edited is not replaced;
-   delete it if the edits are not needed, and run it again.
+   you used before. It writes three files again: `Goals.lean`, `flowtract-work-package.json` and
+   `FLOWTRACT-INSTRUCTIONS.md`. If one of them was edited, it writes none of them and ends with exit
+   code 3; delete the edited file if the edits are not needed, and run it again.
 5. **Proofs.** The premise about a row of an input table now also says that REQUIRED columns are
    not NULL. Where a proof took the types of the row from it (`h r hr`), take its field:
    `(h r hr).typed`. Then `flowtract check --artifact proof …` lists what is left.

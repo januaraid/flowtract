@@ -518,7 +518,7 @@ mod tests {
     }
 
     /// Texts that say what lake or Flowtract does, and the one Lean definition with the advice: file, words.
-    const ALLOWED: [(&str, &str); 14] = [
+    const ALLOWED: [(&str, &str); 16] = [
         ("flowtract-cli/src/lib.rs", "(lake build --no-build: nothing is built"),
         ("flowtract-cli/src/workspace.rs", "(lake build --no-build does not find it up to date)"),
         ("flowtract-cli/src/verify.rs", "--project names with lake, in the build area"),
@@ -526,6 +526,8 @@ mod tests {
         ("flowtract-cli/src/verify.rs", "makes lake build more than was asked for"),
         ("Flowtract/Traceability.lean", "変更は lake に見えず、lake build でも直らない"),
         ("Flowtract/Verify/Render.lean", "remove it first (of a link only the link, not what it leads to), and then run lake update flowtract-formal and lake build in the project"),
+        ("Flowtract/Verify/Render.lean", "then run lake update flowtract-formal in the project: it moves the flowtract lean package only"),
+        ("Flowtract/Verify/Render.lean", ", run lake update flowtract-formal and then lake build: this fetches the lean package"),
         ("Flowtract/Verify/Render.lean", "has lake build that copy"),
         ("Flowtract/Verify/ReportJa.lean", "has lake build that copy"),
         ("Flowtract/Verify/ReportJa.lean", "flowtract は、lake を起動する前に"),
@@ -536,7 +538,8 @@ mod tests {
     ];
 
     // The words that send a user to lake are in `remedy` alone, which knows the state of the packages, and in the
-    // Lean `Flowtract.Verify.renewPackages`, right in every state. A text of the program with one of the phrases is
+    // Lean `Flowtract.Verify.renewPackages`, right in every state (beside it: the step of a migration without the
+    // build, and the one of a new project, which has no packages directory). A text of the program with one of the phrases is
     // refused here, whatever it says, unless it is listed. What has none of the phrases is not found.
     #[test]
     fn no_other_text_sends_the_user_to_lake() {

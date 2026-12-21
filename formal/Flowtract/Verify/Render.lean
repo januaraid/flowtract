@@ -74,6 +74,16 @@ damaged package `lake` and `git` work on a repository in a directory above it.
 このとおりに行えば、上のディレクトリのリポジトリに触れない。 -/
 def renewPackages : String := "Then have lake take up the change: if the packages directory of the project (.lake/packages) has a link in it, is one, or has a package you do not know to be a sound repository of its own, remove it first (of a link only the link, not what it leads to), and then run `lake update flowtract-formal` and `lake build` in the project (this moves the Flowtract Lean package only; every other package stays at the revision lake-manifest.json pins)"
 
+/-- The step after a change of the package a project requires when the project cannot be compiled yet:
+as `renewPackages`, without the build.
+
+意味: プロジェクトがまだコンパイルできないとき（仕様の移行の途中）に、パッケージだけを取り替える手順の文。 -/
+def updatePackage : String := "If the packages directory of the project (.lake/packages) has a link in it, is one, or has a package you do not know to be a sound repository of its own, remove it first (of a link only the link, not what it leads to); otherwise remove the directory .lake/packages/flowtract-formal. Then run `lake update flowtract-formal` in the project: it moves the Flowtract Lean package only"
+
+/-- The step after `init`: the project is new and has no packages directory. -/
+def firstPackage (dir : String) : String :=
+  "In " ++ dir ++ ", run `lake update flowtract-formal` and then `lake build`: this fetches the Lean package of this release (Flowtract itself fetches nothing) and writes lake-manifest.json"
+
 /-- What a reason means, in one sentence. -/
 def reasonText : NotProvedReason → String
   | .noEvidence => "no evidence was given for this proposition"

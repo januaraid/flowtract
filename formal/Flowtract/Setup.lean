@@ -123,7 +123,7 @@ def initFiles (r : Release) (root : String) : List (String × String) :=
        "namespace " ++ root,
        "",
        "/-- The declared schemas of the external input tables. Generate each declaration with",
-       "`flowtract import-bq-schema <Constant> < metadata.json` from the table metadata; do not",
+       "`flowtract import-bq-schema <Constant>` from the table metadata (on its standard input); do not",
        "transcribe a schema by hand. -/",
        "def inputs : List Flowtract.Schema.Table := []",
        "",
@@ -176,11 +176,19 @@ def initFormat : String := "flowtract-init-output/1"
 /-- The format of the document of `upgrade --format json`. -/
 def upgradeFormat : String := "flowtract-upgrade-output/1"
 
+/-- How the table metadata is converted into a declaration, in a shell that hands files over as bytes
+and in PowerShell, which has no `<` and changes characters in a pipe and with `>`.
+
+意味: テーブルのメタデータを宣言に変えるコマンド。PowerShell は `<` を持たず、パイプと `>` で文字を
+変えるので、`cmd` を通す形も示す。 -/
+def importSchema : String :=
+  "`flowtract import-bq-schema <Constant> < metadata.json > <a new .lean file>`; in PowerShell through cmd, because PowerShell has no `<` and changes characters outside ASCII in a pipe: `cmd /c \"flowtract import-bq-schema <Constant> < metadata.json > <a new .lean file>\"` (and `cmd /c \"bq show … > metadata.json\"`)"
+
 /-- What a user does after `init`. -/
 def initSteps (dir : String) : List String :=
-  ["Fetch the formal package of this release in " ++ dir ++ " (Flowtract fetches nothing). " ++ Verify.renewPackages ++ ".",
-   "Declare the schemas of the external input tables: obtain the table metadata with the permission of the people who own the environment, `flowtract import-bq-schema <Constant> < metadata.json`, put the declaration into Inputs.lean, delete the metadata file.",
-   "Compile the pipeline with Dataform (`dataform compile --json`) or dbt (`dbt compile`), as you run it.",
+  [Verify.firstPackage dir ++ ".",
+   "Declare the schemas of the external input tables: obtain the table metadata with the permission of the people who own the environment, convert it with " ++ importSchema ++ ", put the declaration into Inputs.lean, delete the metadata file.",
+   "Compile the pipeline with Dataform (`dataform compile --json`, its output saved to a file; in PowerShell `cmd /c \"dataform compile --json > compiled.json\"`, because `>` of Windows PowerShell writes UTF-16) or dbt (`dbt compile`), as you run it.",
    "Write the requirements of a final table: `flowtract instruct --task formalize --project " ++ dir ++ " --target <the full table name> --out <a directory outside the project>`.",
    "Read `flowtract describe` for the operations and the rules of the work."]
 
@@ -442,20 +450,37 @@ structure Migration where
   what : String
   how : String
 
-/-- **The steps of migration** of a specification written for an earlier release. -/
+/-- **The steps of migration** of a specification written for an earlier release, in the order in which
+they are done: each step works on the state the steps before it leave (a check needs the fetched
+package, a build needs the names, the columns, the goals and the proofs). `CHANGELOG.md` has the same
+steps in the same order.
+
+意味: 以前のリリースのために書かれた仕様を移す手順。行う順に並べる。 -/
 def migrations : List Migration :=
-  [ { since := "projects written for v0.1.0-dev.2 or earlier"
-      what := "Every statement (`Flowtract.ReqDef`) states the output columns of its final table: `columns : List Flowtract.OutputColumn`, the names (letter case counts), the types and the order (REQ-50). The earlier field `columns : Schema` (types without names) is gone, and a statement written that way does not compile."
-      how := "For every requirement system, write one list `List OutputColumn` of the final table — the columns its readers rely on, not a copy of the SQL — and use it as `columns` in every statement of that target. `flowtract translate` shows the columns the present SQL gives, as a fact of the SQL; `flowtract check --artifact requirement` reports statements of one target whose columns differ, and `flowtract verify` compares them with the SQL." },
+  [ { since := "every upgrade"
+      what := "The formal package and the executable belong to one release: a project built against another version of the package is never established by `flowtract verify`."
+      how := "Let `flowtract upgrade --project <dir> --apply yes` write the changes above. " ++ Verify.updatePackage ++ ". The project need not compile before the steps below are done; do not build it yet." },
     { since := "projects written for v0.1.0-dev.2 or earlier"
       what := "The semantics of GoogleSQL has a namespace of its own: `Flowtract.Sql` is `Flowtract.GoogleSql`, `Flowtract.Resolved` is `Flowtract.GoogleSql.Resolved`, `Flowtract.Analyzer` is `Flowtract.GoogleSql.Analyzer`. `Flowtract.Schema` is unchanged. A file with the old names does not compile."
-      how := "In the files you wrote, replace the names in `import`, `open` and qualified names. Do not edit the generated goals module: `flowtract instruct --task prove` writes it again." },
+      how := "In the files you wrote, replace the names in `import`, `open` and qualified names, also where `open Flowtract` shortened them (`Sql.Row` is `GoogleSql.Row`). Do not edit the generated goals module." },
+    { since := "projects written for v0.1.0-dev.2 or earlier"
+      what := "Every statement (`Flowtract.ReqDef`) states the output columns of its final table: `columns : List Flowtract.OutputColumn`, the names (letter case counts), the types and the order (REQ-50). The earlier field `columns : Schema` (types without names) is gone, and a statement written that way does not compile."
+      how := "For every requirement system, write one list `List OutputColumn` of the final table — the columns its readers rely on, not a copy of the SQL — and use it as `columns` in every statement of that target. Then `flowtract check --artifact requirement --project <dir>`; `flowtract translate` shows the columns the present SQL gives, as a fact of the SQL." },
+    { since := "every upgrade"
+      what := "The goals of an earlier release are not the ones of this release; the generated goals module may not compile."
+      how := "Run `flowtract instruct --task prove` for every target, with the options and the `--out` you used before. It writes three files; if somebody edited one of them, it writes none and ends with 3: delete the edited file if the edits are not needed, and run it again." },
     { since := "projects written for v0.1.0-dev.2 or earlier"
       what := "A column of a declared input table with the mode REQUIRED holds no NULL: this is a premise of every goal now, and the premise about the rows of an input table is `Flowtract.Verify.InputRow` (before: the types of the row only)."
-      how := "Generate the goals again with `flowtract instruct --task prove` (before the first `verify`; the goals module of an earlier release does not compile or is not the present one). In a proof that used the types of an input row, take them from the field `typed` of the new premise: `(h r hr).typed` where it was `h r hr`." },
+      how := "In a proof that used the types of an input row, take them from the field `typed` of the new premise: `(h r hr).typed` where it was `h r hr`." },
     { since := "every upgrade"
-      what := "The formal package and the executable belong to one release: a project built against another version of the package is refused by `flowtract verify`."
-      how := Verify.renewPackages ++ ". After that, `flowtract check --artifact requirement --project <dir>` and `flowtract verify` for every target; correct what they report." } ]
+      what := "Proofs are checked against the goals of this release."
+      how := "Run `flowtract check --artifact proof` and correct the proofs it reports; then `flowtract verify` for every target." },
+    { since := "every upgrade"
+      what := "A saved verification result belongs to the release that wrote it; one of another format is listed as unusable, one made under another semantics asks for a new verification."
+      how := "If you keep saved results, write them again with `flowtract verify … --save-result <dir>`." },
+    { since := "every upgrade"
+      what := "The formats of the JSON output can have another version (the member `schema`)."
+      how := "Adapt the programs that read it; CHANGELOG.md lists the versions and what changed." } ]
 
 /-- Whether `lean-toolchain` differs from the toolchain of the release. -/
 def toolchainChanges (r : Release) (p : ProjectFiles) : Bool :=
@@ -525,7 +550,8 @@ def upgradeReport (r : Release) (inv : Cli.Invocation) (p : ProjectFiles) : Answ
               ("applied", .bool apply), ("changes", strs changes),
               ("migrations", .arr (migrations.map fun m => .obj [("since", .str m.since), ("what", .str m.what), ("how", .str m.how)]))]) ++ "\n"
           else String.join (([message, "", "Changes:"] ++ (if changes.isEmpty then ["  none"] else changes.map ("  " ++ ·)) ++
-            ["", "Then:"] ++ steps.map ("  * " ++ ·)).map (· ++ "\n")) }
+            ["", "Steps of migrating the project, in this order (each says which projects need it; CHANGELOG.md of the release has them with examples):"] ++
+              steps.zipIdx.map (fun (s, k) => "  " ++ toString (k + 1) ++ ". " ++ s)).map (· ++ "\n")) }
 
 /-- **What `upgrade` answers**: the report, and the files of `upgradeWrites`.
 

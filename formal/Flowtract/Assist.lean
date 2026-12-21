@@ -813,24 +813,28 @@ def notJudged : List NotJudged :=
 
 /-- The steps of the work, in order. -/
 inductive Step where
+  | compile
   | getPackage
   | produce
   | check
   | correct
+  | verify
   | reportOpenItems
   | generateCatalog
   deriving DecidableEq, Repr
 
 def workflow : List Step :=
-  [.getPackage, .produce, .check, .correct, .reportOpenItems, .generateCatalog]
+  [.compile, .getPackage, .produce, .check, .correct, .verify, .reportOpenItems, .generateCatalog]
 
 /-- The operation of the command line a step uses; `none` for the AI's own work. Every
 operation is described by `Cli.describe` (`Cli.describe_complete`). -/
 def Step.operation : Step → Option Operation
+  | .compile => none
   | .getPackage => some .instruct
   | .produce => none
   | .check => some .check
   | .correct => some .instruct
+  | .verify => some .verify
   | .reportOpenItems => none
   | .generateCatalog => some .docs
 
@@ -845,10 +849,12 @@ def NotJudged.text : NotJudged → String
 
 /-- The text of a step of the work. -/
 def Step.text : Step → String
+  | .compile => "Compile the pipeline with Dataform or dbt, outside Flowtract, and again after every change of its code or of what the compiled SQL depends on (writing or changing a requirement needs no compiled artifact; proving and verifying do)."
   | .getPackage => "Get the work package of the task (`flowtract instruct`)."
   | .produce => "Write the product (a requirement draft or proofs) in the Lean project."
   | .check => "Check the product (`flowtract check`); a passing check is not a verification."
   | .correct => "Correct the product from the reported problems: for a requirement, `flowtract instruct --task repair --artifact requirement` gives them back with the package; for proofs, `flowtract check --artifact proof` lists them and `flowtract instruct --task prove` gives the goals again."
+  | .verify => "Verify the final table (`flowtract verify`), once requirements and proofs pass the check: only this establishes a verification (exit code 0). After a change of the SQL or of a requirement, verify again."
   | .reportOpenItems => "Report to the people who own the requirement what Flowtract does not judge and what is still open."
   | .generateCatalog => "Generate the catalog for people to review: `flowtract docs` writes its data, `flowtract docs-site` makes the page `flowtract-catalog.html` of it."
 

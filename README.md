@@ -241,6 +241,19 @@ pipeline yourself, write the requirements (`flowtract instruct --task formalize`
 package with a skeleton), prove them (`--task prove`), verify. The commands are in
 [Verifying a final table](#verifying-a-final-table).
 
+**PowerShell: files that Flowtract reads have to be UTF-8.** Windows PowerShell 5.1 writes
+UTF-16 with `>`, has no `<`, and in a pipe replaces characters outside ASCII (a column name can
+become `????` without any error). Run commands that read or write such files through `cmd`,
+which keeps the bytes:
+
+```powershell
+cmd /c "dataform compile --json > compiled.json"
+cmd /c "bq show --format=json my-project:raw.orders > metadata.json"
+cmd /c "flowtract import-bq-schema inputs < metadata.json > new-inputs.lean"
+```
+
+A compiled file in UTF-16 is refused (exit code 3), and the message says so.
+
 **With an external AI.** Writing requirements and proofs is meant to be done with an AI agent
 of your choice; Flowtract itself calls none and checks what the agent writes. The archive has an
 Agent Skill, a plain Markdown file with the steps per situation: copy `skills/flowtract` to
@@ -266,7 +279,8 @@ those lines and `lean-toolchain` only with `--apply yes`.
 
 The revision must be the release your `flowtract` comes from: `verify` compares the
 semantics digest of the package the project is built against with its own, and a
-difference never establishes a verification (the report then says to make the revision
+difference never establishes a verification (exit code 4, or 3 when the project does not
+compile against that package; the report then says to make the revision
 the release that `flowtract --version` names and then to have `lake` take up the change,
 with a damaged or linked packages directory removed first). The version and
 the tag are provenance only; what a result is bound to is identified by content.
@@ -480,10 +494,12 @@ update today, and cannot translate one either.
   recovery and switching to a full refresh are operation and out of scope.
 - **No history and no version control.** Choosing commits, fetching sources and
   compiling are done by people, CI and dbt/Dataform. Flowtract reads the artifacts it
-  is given and keeps no requirement repository, no stored verification results and no
-  proof cache.
-- **No AI inside.** Flowtract calls no AI and generates no translation, summary or
-  explanation.
+  is given and keeps no requirement repository and no proof cache. It writes a verification
+  result only into the directory you name (`--save-result`), and a saved result is never
+  evidence for a later run.
+- **No AI inside.** Flowtract calls no AI. The readings of propositions in the catalog are
+  built by fixed rules from the proposition and the author's words; it writes no free
+  translation, summary or explanation.
 
 ## Who is responsible for what
 
@@ -625,15 +641,15 @@ commands that write and update a user's Lean project (`flowtract init`,
   standard input and prints its answer. It writes no file, runs neither Dataform nor
   dbt, loads no Lean code of a project and opens no connection. See
   [Reading compiled artifacts](#reading-compiled-dataform-and-dbt-artifacts).
-- `flowtract translate` reads the artifact files as `read` does, starts the model
-  generator (`flowtract-model`) in the project named with `--project` to obtain the
-  schemas the project declares (it loads the compiled Lean modules of that project and
-  reads one constant as a literal; no code of the project is evaluated by it, and the
-  boundary stated for `docs` applies all the same), runs the analyzer module that is
+- `flowtract translate` reads the artifact files as `read` does, **has `lake` build the
+  modules that declare the schemas in Flowtract's build area `<project>/.flowtract`** — which
+  executes the project's lakefile and Lean code with your rights, without a sandbox, as
+  for `verify` below —, starts the model generator (`flowtract-model`), which loads those
+  compiled modules and reads one constant as a literal, runs the analyzer module that is
   built into the executable (WebAssembly without any import: it reaches no file, clock,
   environment or network) and starts the translator (`flowtract-translate`), which
-  decides everything. It runs no compiler, executes no SQL anywhere, connects to nothing,
-  and writes at most one file, into the directory `--out` names (never the project directory itself
+  decides everything. It executes no SQL anywhere and connects to nothing itself (elan may
+  fetch a toolchain the project names). Outside the build area it writes at most one file, into the directory `--out` names (never the project directory itself
   nor a place the invocation reads — the artifact paths, `flowtract.toml`, the library
   directory of the project and its `.lake` directory —, an existing file only with
   `--overwrite yes` or if nobody has changed it since Flowtract generated it, and never a
@@ -653,7 +669,7 @@ commands that write and update a user's Lean project (`flowtract init`,
   with an empty artifact cache; **nothing an earlier run compiled of the project is
   used again, so an unchanged project is not verified faster.** The user's build
   output (`.lake/build`), the sources, `flowtract.toml` and `lake-manifest.json` are
-  not written; `translate`, `docs` and an editor keep using `.lake/build`, and no
+  not written; `docs` and an editor keep using `.lake/build`, and no
   `lake build` is needed after a verification. The build has two phases, the
   specification first and the proofs second. After the first phase the verifier
   computes an identification (SHA-256) of the declarations it loaded as the
@@ -779,9 +795,11 @@ that connects the parts. The report of every `verify` lists these statements; th
 `formal/Flowtract/TrustBoundary.lean` and [docs/implementation-notes.md](docs/implementation-notes.md).
 
 **What the owner approved.** The development goes in phases; the record of approvals, with what
-each one does not mean, is [docs/approvals.md](docs/approvals.md). In short: the basic design and
-the work of the phases up to E5-C3 (requirement catalog, verification results, output columns;
-approved on 2026-12-21) are approved. **This does not mean** that the owner confirmed that the
+each one does not mean, is [docs/approvals.md](docs/approvals.md). In short, the basic design or
+policy and the work of these phases are approved: E0, E2, E3 (basic design and direction of the
+implementation), E3.5, E4, E4.5, E5-A, E5-B, E5-C1 and E5-C3 (2026-12-21, with the review of its
+screens). For E1 and E5-C2 no such approval is recorded; the owner decided there on policies and on
+the next phase. **This does not mean** that the owner confirmed that the
 individual formal propositions say what they should, that the proofs as a whole or the
 implementation are correct, or that the unreviewed parts and known limits are settled. Phase E6 —
 the interface for external AI, `init` and `upgrade`, the Agent Skill, this first-installation
@@ -806,7 +824,7 @@ built, what it does not guarantee, and what was run on which system, is
 | `verify` | Requirement verification of one final table. | implemented for the closures and the SQL fragment `translate` supports; proofs and counterexample candidates are checked by the Lean kernel |
 | `read` | Reads the compiled artifacts of Dataform or dbt and reports what was read. Analyses no SQL and verifies nothing. | implemented (no memory limit on macOS) |
 | `translate` | Converts the compiled SQL of one target and of its dependency closure into the formal model, using the schemas declared in the Lean project. Generates no proof goal and verifies nothing. | implemented for closures of tables and logical views (views restricted, see below) and a small fragment of GoogleSQL (no memory limit on macOS) |
-| `docs` | Catalog data of one project. Starts the model generator, which loads the project's compiled Lean modules (see [Trust boundary](#trust-boundary-of-running-flowtract)). | implemented without `--project`, `--framework` (no memory limit on macOS) |
+| `docs` | Catalog data of one project. Starts the model generator, which loads the project's compiled Lean modules (see [Trust boundary](#trust-boundary-of-running-flowtract)). | implemented without `--project` and `--target`; `--framework`, `--dialect`, `--engine` and `--compiled…` are taken together with `--results` (no memory limit on macOS) |
 | `docs-site` | Assembles catalog data into one self-contained page. Runs no Lean code. | implemented |
 
 Exit codes of the contract:
@@ -1032,11 +1050,12 @@ flowtract translate --framework dataform --dialect googlesql --engine bigquery \
 
 `--project` names the Lean project that declares the schemas of the external input
 tables: one constant of type `List Flowtract.Schema.Table`, named by the key `schemas`
-of the section `[catalog]` of its `flowtract.toml`, in a project that has been built
-with `lake build`. Lean is the source of truth of these schemas; Flowtract reads no real
+of the section `[catalog]` of its `flowtract.toml`, in a project whose packages have been
+fetched (it has a `lake-manifest.json`); `translate` builds the modules it needs itself. Lean is the source of truth of these schemas; Flowtract reads no real
 table. A declaration can be generated from the output of `bq show --format=json` with
-`flowtract import-bq-schema <Constant>` (a deterministic conversion that
-connects to nothing; you or your AI run `bq`). With dbt the three compile results are
+`flowtract import-bq-schema <Constant> < metadata.json` (a deterministic conversion that
+connects to nothing; you or your AI run `bq`; in PowerShell run it through `cmd`, see
+[A project of your own](#a-project-of-your-own)). With dbt the three compile results are
 given as for `read`. `--format` is `json` (default; format name
 `flowtract-translate-output/2`) or `lean` (the model as the source of a Lean module);
 `--out <dir>` writes the answer as one file instead of printing it.
@@ -1270,7 +1289,8 @@ revision — Flowtract fetches none, and the message says what to do —, no
 system that cannot be read as written or uses the reserved identifier, a module or
 constant in a place the rules below refuse, a compiled file of the specification that
 changed during the run, and whatever `translate` refuses as input); 4 outside the
-supported range (the SQL, an incremental table, a task other than `prove`, a project
+supported range (the SQL, an incremental table, `instruct --task formalize` or `amend` with
+`--compiled`, `instruct --task repair --artifact proof`, a project
 configured with `lakefile.lean`, a project built against another formal semantics than
 the tool's); 5 a failure of the tool, a resource limit, a missing or different Lean
 toolchain, a certificate the kernel did not confirm. A failure is never a statement
@@ -1589,14 +1609,18 @@ dataform-project/
   definitions/
   includes/
   workflow_settings.yaml
-  flowtract/
-    requirements/
-    proofs/
+  flowtract/                 (written by `flowtract init --out flowtract --name Shop`)
     flowtract.toml
     lakefile.toml
-    lake-manifest.json
     lean-toolchain
-    .flowtract/        (Flowtract's build area; generated, ignored by Git)
+    .gitignore               (.lake/ and .flowtract/)
+    Shop.lean
+    Shop/Inputs.lean         (declared schemas of the external input tables)
+    Shop/Requirements.lean   (requirement systems)
+    Shop/Proofs.lean         (proofs and evidence)
+    Shop/Goals.lean          (generated later, by `flowtract instruct --task prove --out flowtract/Shop`)
+    lake-manifest.json       (written by `lake update`; commit it)
+    .flowtract/              (Flowtract's build area; generated, ignored by Git)
   flowtract-results/    (saved verification results, if you keep them; optional)
   .gitignore
 ```

@@ -164,16 +164,30 @@ A Lean project that Flowtract verifies has a `lean-toolchain` file with the line
 and the `[[require]]` entry shown above in its `lakefile.toml`. The revision it names must be
 the release this `flowtract` comes from (`flowtract --version` prints the entry): `flowtract
 verify` compares the semantics digest of the package the project is built against with its
-own, and a difference never establishes a verification (exit code 4). When you install another
-release of Flowtract, `flowtract upgrade --project <dir>` says what to change (with
-`--apply yes` it changes `rev` and `lean-toolchain`); then run
-`lake update flowtract-formal`, which moves that package only, and `lake build`.
-CHANGELOG.md has the steps of migrating the specification and the proofs.
+own, and a difference never establishes a verification (exit code 4, or 3 when the project does
+not compile against that package). When you install another
+release of Flowtract, `flowtract upgrade --project <dir>` says what to change, and prints the
+steps of migrating the project in the order in which to do them; CHANGELOG.md has the same steps
+with examples. With `--apply yes` it makes the first change itself: `rev` in `lakefile.toml`, the
+line `subDir` of the earlier form (deleted) and `lean-toolchain`. A project of an earlier build
+does not compile before the other steps are done, so do not start with `lake build`.
 
 `flowtract init --out <dir> --name <Module>` writes a new project with these files (it replaces
 nothing) and prints the next steps, from the first `lake update flowtract-formal` on. `flowtract
 describe` lists the operations and the steps of the work, and `flowtract instruct` gives work
 packages for writing requirements and proofs, for a person or an AI agent.
+
+Files Flowtract reads have to be UTF-8. Windows PowerShell writes UTF-16 with `>`, has no `<`,
+and changes characters outside ASCII in a pipe; run such commands through cmd, for example
+
+    cmd /c "dataform compile --json > compiled.json"
+    cmd /c "flowtract import-bq-schema inputs < metadata.json > new-inputs.lean"
+
+CONFIDENTIAL CONTENT. What Flowtract writes contains your SQL, table and column names, schemas,
+requirement texts and, with a counterexample, its data: saved results (`--save-result`), reports
+and translations written with `--out`, the work package and the instructions of `flowtract
+instruct`, the generated goals module (`Goals.lean`), and the catalog and its page. Check them
+before you commit, share or publish them.
 
 The user guides (how to declare input schemas, write requirements and proofs, read the report)
 are docs/verify-guide.md and docs/translate-guide.md of the repository; they are written in

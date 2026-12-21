@@ -18,7 +18,10 @@ programs run are the ones of the archive, found through PATH):
   5. `flowtract verify` of mart.valid_orders ends with 0 and its first line begins with
      "VERIFICATION ESTABLISHED" and names flowtract-fixture.mart.valid_orders, for the Dataform artifact and for
      the three dbt compile results; the report names the same semantics digest for the tool and for the
-     project, and it is the one VERSION states.
+     project, and it is the one VERSION states;
+  6. a project of one's own: `flowtract init` writes one, `lake update flowtract-formal` and `lake build`
+     compile it, `flowtract instruct --task formalize` gives the work package of a table, `flowtract check
+     --artifact requirement` finds no problem in the empty project, and `flowtract upgrade` only reports.
 
 --override-git / --override-rev: the sample of the archive requires the Lean package from the public
 repository at the tag of the release. Before the tag exists there (a trial run of the release workflow, a
@@ -178,6 +181,29 @@ def main():
                 raise Failed(f"the semantics digests of the report ({digests}) are not the one VERSION names ({stated.get('semantics-digest')})")
             if report.get("exit") != 0:
                 raise Failed("the JSON report does not state exit 0")
+        own = work / "own"
+        own.mkdir()
+        step("flowtract init", ["flowtract", "init", "--out", "flowtract", "--name", "Shop"], own, env)
+        project = own / "flowtract"
+        if f'rev = "lean-v{version}"' not in (project / "lakefile.toml").read_text(encoding="utf-8"):
+            raise Failed("the lakefile init wrote does not name the Lean package of the release")
+        if a.override_git:
+            lakefile = project / "lakefile.toml"
+            text = lakefile.read_text(encoding="utf-8")
+            changed = re.sub(r'(?m)^git = "[^"]*"\nrev = "[^"]*"$', lambda _: f'git = "{a.override_git}"\nrev = "{a.override_rev}"', text)
+            if changed == text:
+                raise Failed("the lakefile init wrote has no git and rev lines to rewrite")
+            lakefile.write_text(changed, encoding="utf-8", newline="\n")
+        step("lake update flowtract-formal (own project)", ["lake", "update", "flowtract-formal"], project, env)
+        step("lake build (own project)", ["lake", "build"], project, env)
+        step("flowtract instruct --task formalize", ["flowtract", "instruct", "--task", "formalize", "--project", "flowtract", "--target", "my-project.mart.orders", "--out", "work"], own, env)
+        if not (own / "work" / "FLOWTRACT-INSTRUCTIONS.md").is_file():
+            raise Failed("instruct --task formalize wrote no instructions")
+        step("flowtract check --artifact requirement", ["flowtract", "check", "--artifact", "requirement", "--project", "flowtract"], own, env)
+        before = (project / "lakefile.toml").read_bytes()
+        step("flowtract upgrade (report only)", ["flowtract", "upgrade", "--project", "flowtract"], own, env)
+        if (project / "lakefile.toml").read_bytes() != before:
+            raise Failed("upgrade without --apply yes changed lakefile.toml")
         print(f"semantics digest of tool and project: {stated.get('semantics-digest')}")
         print(f"ok: the first run from {archive.name} reached VERIFICATION ESTABLISHED for Dataform and dbt")
         return 0

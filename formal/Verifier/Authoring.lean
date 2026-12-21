@@ -1,5 +1,6 @@
 import Flowtract.Verify.Render
 import Verifier.Library
+import Flowtract.Setup
 import Verifier.Instructions
 
 /-!
@@ -110,7 +111,7 @@ def text (p : Assist.Package) (info : Info) : String :=
   let scenes := section_ "Usage scenes (a required step)"
     ["Every condition gets a usage scene in its `description`: who (`who`), in which situation (`situation`), wants to do what (`wants`), in the words of the business, without internal implementation. It lets a person compare the formal proposition with the business intent. Do not invent a scene: if you do not know it, ask the people who own the requirement, and until then leave `scene` empty and report the condition. A missing scene never prevents a verification; `flowtract docs` lists it in `quality.json` (issue `no-scene`)."]
   let schemas := section_ "Declared schemas of the external input tables"
-    ["The schema of every external input table the target reads is declared in Lean (`Flowtract.Schema.Table`, a list constant that `schemas` in the section `[catalog]` of `flowtract.toml` names). Do not transcribe it by hand: obtain the table metadata (for BigQuery, the JSON of `bq show --format=json <table>`, with the permission of the people who own the environment) and convert it with `flowtract import-bq-schema <Constant> < metadata.json`. Keep no environment-specific identifiers or data in the project beyond what the declaration needs, and delete the temporary metadata. A column declared REQUIRED holds no NULL in every goal; constraints BigQuery does not enforce (PRIMARY KEY) are never premises."]
+    ["The schema of every external input table the target reads is declared in Lean (`Flowtract.Schema.Table`, a list constant that `schemas` in the section `[catalog]` of `flowtract.toml` names). Do not transcribe it by hand: obtain the table metadata (for BigQuery, the JSON of `bq show --format=json <table>`, with the permission of the people who own the environment) and convert it with " ++ Setup.importSchema ++ ". Keep no environment-specific identifiers or data in the project beyond what the declaration needs, and delete the temporary metadata. A column declared REQUIRED holds no NULL in every goal; constraints BigQuery does not enforce (PRIMARY KEY) are never premises."]
   let rules := section_ "Rules" (p.directives.map fun d => "* " ++ d.text ++ " (`" ++ tag d ++ "`)")
   let check := section_ "How to check your work"
     ["1. `" ++ info.checkCommand ++ "` — the structural check (identifiers, one system per target, statements defined for the target, assumptions defined, output columns stated alike). Exit code 0 means no problem was found; it is not a verification. Correct what it reports (`flowtract instruct --task repair --artifact requirement …` gives the problems back with this package).",

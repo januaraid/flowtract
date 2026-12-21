@@ -76,12 +76,16 @@ pub fn in_order(v: Value) -> Value {
     }
 }
 
+/// What is said of a file in UTF-16: `>` of Windows PowerShell 5.1 writes one.
+const UTF16: &str = "the file is UTF-16 and not UTF-8 (Windows PowerShell writes UTF-16 with >); write it again through cmd, which keeps the bytes: cmd /c \"<the command> > <file>\"";
+
 /// A file read as JSON: `json` (the value, in the form of `in_order`) if the bytes are one
 /// JSON value, else `error`.
 pub fn json_file(name: &str, bytes: &[u8]) -> Value {
     let mut m = described("name", name, bytes);
     let parsed = match std::str::from_utf8(bytes) {
         Ok(t) => value::parse(t),
+        Err(_) if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) => Err(UTF16.to_string()),
         Err(e) => Err(format!("not UTF-8 at byte {}", e.valid_up_to())),
     };
     match parsed {

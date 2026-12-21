@@ -16,23 +16,26 @@ from the command line itself, not from this file:
    the operations, their options, the exit codes, the work tasks with their rules, the steps of
    the work and what Flowtract does not judge. If this file and `describe` disagree, `describe`
    wins.
-2. For every task, run `flowtract instruct --task <task> … --out <directory outside the project>`
-   and read `FLOWTRACT-INSTRUCTIONS.md` there (the same content is in
-   `flowtract-work-package.json`). Follow its rules.
+2. For every task, run `flowtract instruct --task <task> … --out <directory>` and read
+   `FLOWTRACT-INSTRUCTIONS.md` there (the same content is in `flowtract-work-package.json`). Follow
+   its rules. For `formalize`, `amend` and `repair` the directory lies outside the Lean project; for
+   `prove` it is the source directory of the module `goals` of `flowtract.toml` (after
+   `flowtract init --out flowtract --name Shop`: `flowtract/Shop`), because the proofs import the
+   generated `Goals.lean`.
+
+**PowerShell**: run commands that read or write files with `<` or `>` through cmd
+(`cmd /c "<command> > <file>"`). PowerShell has no `<`, Windows PowerShell writes UTF-16 with `>`, and
+in a pipe it replaces characters outside ASCII without an error.
 
 ## Scenes and the commands, in order
 
 - **Start in a Dataform or dbt project**: the user installs Flowtract and Lean (`README.txt` of the
   release archive). `flowtract init --out flowtract` writes a new Lean project there (it never
-  replaces a file); then, in it: if the packages directory of the project (.lake/packages) has a
-  link in it, is one, or has a package you do not know to be a sound repository of its own, remove
-  it first (of a link only the link, not what it leads to), and then run
-  `lake update flowtract-formal` and `lake build` in the project (this moves the Flowtract Lean
-  package only; every other package stays at the revision lake-manifest.json pins) — the same
-  words `flowtract` prints after `init` and `upgrade`. For an existing project,
-  `flowtract upgrade --project <dir>` reports how to bring it to the installed release and the
-  steps of migrating the specification; run it with `--apply yes` only when the user agrees,
-  because it changes their `lakefile.toml` and `lean-toolchain`.
+  replaces a file); then run `lake update flowtract-formal` and `lake build` in it. For an existing
+  project, `flowtract upgrade --project <dir>` reports how to bring it to the installed release and
+  prints the steps of migrating it: do them in that order (the project does not compile before they
+  are done). Run it with `--apply yes` only when the user agrees, because it changes their
+  `lakefile.toml` and `lean-toolchain`.
 - **Declare the schemas of the external input tables**: get the table metadata with the user's
   permission (`bq show --format=json <table>`), convert it with
   `flowtract import-bq-schema <Constant> < metadata.json`, put the output into a module of the
@@ -65,7 +68,8 @@ from the command line itself, not from this file:
 - **Conditions that cannot be formalized yet**: write the condition in words without a proposition,
   with the reason (`notFormal`) and how it can be confirmed (`confirm`) in its description. It stays
   visible as not formalized in the report and the catalog; never call it verified.
-- **Prove**: `flowtract instruct --task prove` with the pipeline options (`describe` lists them).
+- **Prove**: `flowtract instruct --task prove` with the pipeline options (`describe` lists them) and
+  `--out <the source directory of the goals module>`.
   Write the proofs and the evidence list; check with `flowtract check --artifact proof`; then
   `flowtract verify`. If satisfiability of the assumptions cannot be proved, look for a
   contradiction or a missing piece; report a contradiction only when you proved it in Lean,
@@ -79,11 +83,12 @@ from the command line itself, not from this file:
 - **Save and review**: `flowtract verify … --save-result <directory outside the project>`, then
   `lake build` in the Lean project, `flowtract docs --requirements <the Lean project> --results <dir
   of saved results> <the pipeline options of
-  verify, without --target> --out <catalogs>/<name>` (without the pipeline
+  verify, without --project and --target> --out <catalogs>/<name>` (without the pipeline
   options the agreement with the present SQL cannot be confirmed) and `flowtract docs-site --catalogs <catalogs> --out
   <site>`; people open `<site>/flowtract-catalog.html`, a single file. The catalog says whether a
   saved result agrees with the present specification and SQL or asks for a new verification. Saved
-  results and the page may hold confidential SQL and schemas.
+  results, the page, the work package and `Goals.lean` hold SQL, schemas, requirement texts and the
+  data of counterexamples, which may be confidential: say so before the user commits or shares them.
 - **Readability of the specification**: `flowtract docs` writes `quality.json`; fix the rows of
   the classes `missing` and `metadata` for your target (titles, names, usage scenes).
 
