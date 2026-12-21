@@ -15,6 +15,8 @@ The permission (`allowed`) is stated **per operation**:
 | `translate` | Lean project, compiled artifacts | the translation, if an output directory is named; the build area | model generator, translator, analyzer, Lean build, the question to `git` |
 | `docs` | project, specification, baseline, given saved results and, to compare them, compiled artifacts and the packages the project requires | the catalog; if saved results are given, a temporary file for the question to the build tool | model generator (reads the compiled modules of the project) and, if saved results are given, the proof checker's program, which reads them and is asked about no proof, and the questions to `git` and to the Lean build tool |
 | `docs-site` | generated catalog data | the assembled catalog | nothing |
+| `init` | nothing but whether its files are already in the output directory | the files of a new project, each only where no file is (`Flowtract.Setup.init_writes_nothing_over`) | nothing |
+| `upgrade` | `lakefile.toml`, `lakefile.lean` (whether it is there) and `lean-toolchain` of the project | with `--apply yes` only, `lakefile.toml` and `lean-toolchain` of the project (`amend_only_upgrade_apply`) | nothing |
 
 Proved about the permission:
 
@@ -432,6 +434,13 @@ inductive Effect where
 
   例: 証明検査プログラムを起動する。 -/
   | spawn (program : Program)
+  /-- Replace the file `name` of the Lean project in directory `project` with its upgraded
+  content (`Flowtract.Setup.upgrade`): only `lakefile.toml` and `lean-toolchain`
+  (`upgradeFiles`), only by `upgrade`, only with `--apply yes`.
+
+  意味: ディレクトリ `project` の Lean プロジェクトのファイル `name` を、更新した内容で置き換えること。
+  `lakefile.toml` と `lean-toolchain` だけで、`upgrade` が `--apply yes` のときだけ許される。 -/
+  | amendProject (project name : String)
   deriving DecidableEq
 
 /-- 意味: 働きかけの大分類。手元のファイルの読み取り、手元のファイルへの書き込み、外部との
@@ -449,6 +458,8 @@ inductive EffectClass where
   | buildArea
   /-- 意味: 起動するプログラムに渡す、一時ファイルの書き込みと削除という分類。 -/
   | handOver
+  /-- 意味: `upgrade` が、指定されたプロジェクトの `lakefile.toml` と `lean-toolchain` を書き換えるという分類。 -/
+  | projectAmend
   deriving DecidableEq, Repr
 
 /-- 意味: 一つの働きかけが、どの大分類に属するかを答える。ファイルを作ることと置き換える
@@ -469,6 +480,7 @@ def Effect.cls : Effect → EffectClass
   | .handOver _ => .handOver
   | .network _ => .externalCommunication
   | .spawn .. => .execution
+  | .amendProject .. => .projectAmend
 
 /-- A plain file name: letters, digits, `-`, `_`, `.`; not empty, not `.` or `..`.
 
@@ -536,11 +548,14 @@ def reads : Operation → List Opt
     [.project, .requirements, .baseline, .results, .compiled, .compiledIncremental,
       .compiledFullRefresh]
   | .docsSite => [.catalogs]
+  | .init => []
+  | .upgrade => [.project]
 
-/-- The operations that write files (into the output directory). -/
+/-- The operations that write files (into the output directory). `upgrade` writes into no
+output directory: what it may change is the effect of its own `Effect.amendProject`. -/
 def writes : Operation → Bool
-  | .verify | .instruct | .translate | .docs | .docsSite => true
-  | .describe | .check | .read => false
+  | .verify | .instruct | .translate | .docs | .docsSite | .init => true
+  | .describe | .check | .read | .upgrade => false
 
 /-- The operations that write files Flowtract generates anew at every run (the Lean
 module with the model and the goals, the work package, the instruction text, the report, the
@@ -568,7 +583,7 @@ name; for `docs` also a path whose parts are plain names.
 意味: 操作が、出力先に、この名前のファイルを書いてよいか。素直な名前のとき。`docs` では、部分がすべて
 素直な名前の相対パスのときも。 -/
 def nameOk (op : Operation) (name : String) : Bool :=
-  safeName name || (op == .docs && safePath name)
+  safeName name || ((op == .docs || op == .init) && safePath name)
 
 /-- The programs an operation may run. -/
 def programs : Operation → List Program
@@ -577,7 +592,7 @@ def programs : Operation → List Program
   | .docs => [.modelGenerator, .proofChecker, .repositoryQuery, .buildStateQuery]
   | .read => [.artifactReader]
   | .translate => [.modelGenerator, .translator, .analyzer, .leanElaborator, .repositoryQuery]
-  | .describe | .docsSite => []
+  | .describe | .docsSite | .init | .upgrade => []
 
 /-- The operations that build the Lean project of the user, and therefore use the build
 area: those that may run the Lean build tool.
@@ -628,6 +643,11 @@ the build tool.)
 意味: ビルド領域にある Flowtract 自身のファイル。ロックのファイルだけである。
 （並びにある `build` ディレクトリは、実行の初めに作り直し、ソースの写しを置き、ビルドツールが書く。） -/
 def areaFiles : List String := ["lock"]
+
+/-- The files of a Lean project that `upgrade` may change.
+
+意味: `upgrade` が書き換えてよい、プロジェクトのファイル。 -/
+def upgradeFiles : List String := ["lakefile.toml", "lean-toolchain"]
 
 /-- The directories an invocation reads. -/
 def readRoots (inv : Invocation) : List String :=
@@ -689,6 +709,9 @@ def allowed (g : Grant) : Effect → Bool
   | .handOver p => mayStart g.invocation p && p == .buildStateQuery
   | .network _ => false
   | .spawn p => mayStart g.invocation p
+  | .amendProject project name =>
+    g.invocation.operation == .upgrade && g.invocation.get .apply == some "yes" &&
+      g.invocation.get .project == some project && upgradeFiles.contains name
 
 /-- Everything an operation did is permitted. The obligation of the implementation.
 
@@ -698,6 +721,23 @@ def allowed (g : Grant) : Effect → Bool
 例: `verify` の実行で行われた、要件ファイルの読み取り、証明検査プログラムの起動、
 報告ファイルの作成が、どれも許可の範囲内である。 -/
 def Permitted (g : Grant) (trace : List Effect) : Prop := ∀ e ∈ trace, allowed g e = true
+
+/-- 題名: プロジェクトのファイルを書き換えてよいのは、--apply yes を付けた upgrade が、指定されたプロジェクトの lakefile.toml か lean-toolchain を書き換えるときだけである
+
+**Only `upgrade --apply yes` changes a file of the project, and only `lakefile.toml` and
+`lean-toolchain` of the project it names.** Without the option the operation changes nothing
+(its output is a report); no other operation has this effect.
+
+変数:
+* `g` — 許可の根拠
+* `project` — 書き換えるプロジェクトのディレクトリ。例: `flowtract`
+* `name` — 書き換えるファイル。例: `lakefile.toml` -/
+theorem amend_only_upgrade_apply (g : Grant) (project name : String)
+    (h : allowed g (.amendProject project name) = true) :
+    g.invocation.operation = .upgrade ∧ g.invocation.get .apply = some "yes" ∧
+      g.invocation.get .project = some project ∧ name ∈ upgradeFiles := by
+  simp only [allowed, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at h
+  exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
 
 /-- 題名: どの呼び出しのもとでも、外部との通信は許されない
 
@@ -741,13 +781,13 @@ theorem write_writable (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     simp only [allowed, Bool.and_eq_true] at h
     exact ⟨d, n, h.1, Or.inr (Or.inr rfl)⟩
   | readFile _ _ | readOutput _ _ | removeRecorded _ _ | network _ | spawn _ | writeArea _ _
-  | clearArea _ | fillArea _ _ | lookAtPackages _ _ | handOver _ => cases he
+  | clearArea _ | fillArea _ _ | lookAtPackages _ _ | handOver _ | amendProject _ _ => cases he
 
 /-- 題名: （ビルド領域の外の）手元のファイルへの許される書き込みは、呼び出しが指定した出力先か保存先のディレクトリへの、通常のファイル名（docs では、通常の名前だけからなる相対パスも）での作成・置き換えだけである
 
 **Writes to files of the user are confined**: only into a directory the invocation names
 for writing — the output directory, or the directory a verification result is saved
-into —, under a plain file name or, for `docs`, a relative path all of whose parts are plain
+into —, under a plain file name or, for `docs` and `init`, a relative path all of whose parts are plain
 names (`safePath_stays`: it stays below the directory). The build area of Flowtract inside the project has
 effects of its own, which `area_confined` bounds.
 
@@ -759,7 +799,8 @@ effects of its own, which `area_confined` bounds.
 theorem write_confined (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     (h : allowed g e = true) : ∃ dir name,
       (g.invocation.get .out = some dir ∨ g.invocation.get .saveResult = some dir) ∧
-      (safeName name = true ∨ (g.invocation.operation = .docs ∧ safePath name = true)) ∧
+      (safeName name = true ∨ ((g.invocation.operation = .docs ∨ g.invocation.operation = .init) ∧
+        safePath name = true)) ∧
         (e = .createFile dir name ∨ e = .replaceFile dir name ∨ e = .replaceGenerated dir name) := by
   obtain ⟨dir, name, hw, hk⟩ := write_writable g e he h
   have := (writable_iff g dir name).1 hw
@@ -972,7 +1013,7 @@ theorem permitted_safe (g : Grant) (trace : List Effect) (h : Permitted g trace)
   | network d => cases this
   | readFile _ _ | createFile _ _ | replaceFile _ _ | replaceGenerated _ _ | spawn _
   | readOutput _ _ | removeRecorded _ _ | writeArea _ _ | clearArea _ | fillArea _ _
-  | lookAtPackages _ _ | handOver _ =>
+  | lookAtPackages _ _ | handOver _ | amendProject _ _ =>
     simp [Effect.cls]
 
 /-! ## The build area -/
@@ -1012,7 +1053,8 @@ theorem area_confined (g : Grant) (e : Effect) (he : e.cls = .buildArea)
     simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
     exact ⟨h.1, p, h.2, Or.inr (Or.inl ⟨ps, rfl⟩)⟩
   | readFile _ _ | readOutput _ _ | removeRecorded _ _ | createFile _ _ | replaceFile _ _
-  | replaceGenerated _ _ | network _ | spawn _ | lookAtPackages _ _ | handOver _ => cases he
+  | replaceGenerated _ _ | network _ | spawn _ | lookAtPackages _ _ | handOver _
+  | amendProject _ _ => cases he
 
 /-- 題名: ビルド領域への働きかけが許されるのは、verify・check・instruct・translate だけである
 

@@ -22,23 +22,28 @@ from the command line itself, not from this file:
 
 ## Scenes and the commands, in order
 
-- **Start in a Dataform or dbt project**: the user installs Flowtract and Lean (README). Create a
-  directory `flowtract/` with a Lean project that requires the formal package of the installed
-  release (`flowtract --version` prints the line for `lakefile.toml`) and a `flowtract.toml`
-  (`docs/verify-guide.md` §2 of the release). Add `.flowtract/` to `.gitignore`.
+- **Start in a Dataform or dbt project**: the user installs Flowtract and Lean (`README.txt` of the
+  release archive). `flowtract init --out flowtract` writes a new Lean project there (it never
+  replaces a file); then run `lake update` and `lake build` in it. For an existing project,
+  `flowtract upgrade --project <dir>` reports how to bring it to the installed release and the
+  steps of migrating the specification; run it with `--apply yes` only when the user agrees,
+  because it changes their `lakefile.toml` and `lean-toolchain`.
 - **Declare the schemas of the external input tables**: get the table metadata with the user's
   permission (`bq show --format=json <table>`), convert it with
   `flowtract import-bq-schema <Constant> < metadata.json`, put the output into a module of the
   project, name the constant under `schemas` in `[catalog]`, delete the metadata file. Never
   transcribe a schema by hand.
-- **Compile**: run `dataform compile --json` or `dbt compile` yourself. Find what can change the
+- **Compile**: run `dataform compile --json` or `dbt compile` yourself. `dbt compile` connects to
+  the warehouse with the user's credentials: ask the user before you run it. Find what can change the
   compiled SQL (vars, environment variables, targets, dates, Jinja or JavaScript branches,
   incremental and full-refresh paths), list those conditions, show the user a plan of which
   combinations to compile and verify, and say which ones stay unverified. Flowtract verifies the
   artifacts it is given and nothing else.
 - **Write a new requirement system**: `flowtract instruct --task formalize --project <dir>
-  --target <full table name> --out <dir>`. Ask the people who own the table what they need; the
-  present SQL shows what the table does, not what it must do. Write a usage scene for every
+  --target <full table name> --out <dir>`. `flowtract read … --target <name>` (the closure and the
+  external inputs) and `flowtract translate …` (the output columns of the present SQL, the declared
+  schemas it reads, or why it is not supported) give the facts of the present SQL. Ask the people
+  who own the table what they need; the present SQL shows what the table does, not what it must do. Write a usage scene for every
   condition (ask; never invent one). Then `flowtract check --artifact requirement --project <dir>
   --target <name>`, and `flowtract instruct --task repair --artifact requirement …` if it reports
   problems.
@@ -48,8 +53,9 @@ from the command line itself, not from this file:
 - **Prove**: `flowtract instruct --task prove` with the pipeline options (`describe` lists them).
   Write the proofs and the evidence list; check with `flowtract check --artifact proof`; then
   `flowtract verify`. If satisfiability of the assumptions cannot be proved, look for a
-  contradiction or a missing piece and explain it; a proof you could not find is not a
-  contradiction and not a violation.
+  contradiction or a missing piece; report a contradiction only when you proved it in Lean,
+  otherwise say that satisfiability is unproved, what you suspect and what you tried. A proof you
+  could not find is not a contradiction and not a violation.
 - **A goal is false**: write a counterexample with as little and as simple data as shows the
   violation; `check --artifact proof` and `verify` check it. Tell the user whether the SQL or the
   requirement looks wrong; they decide.

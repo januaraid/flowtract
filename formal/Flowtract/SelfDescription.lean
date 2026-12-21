@@ -74,6 +74,17 @@ def aids : List (String × String) :=
    ("flowtract import-bq-schema <Constant>", "Converts table metadata (the JSON of `bq show --format=json`) on the standard input into the Lean declaration of a declared schema on the standard output. Connects to nothing; obtaining the metadata is done outside Flowtract, with the permission of the people who own the environment."),
    ("flowtract build-record", "What this executable was built from and for (the analyzer module, the machine code compiled from it, the target).")]
 
+/-- The forms of the operations that this version builds, where `operations` lists more options than
+one form takes: the other combinations end with 4 (not supported in this version) or 2 (wrong use).
+A statement about the present program (Verifier/Main.lean), kept here by hand. -/
+def builtForms : List String :=
+  ["instruct --task prove: with a pipeline (--project, --compiled [--compiled-incremental, --compiled-full-refresh], --target, --framework, --dialect, --engine).",
+   "instruct --task formalize | amend: with --project and --target, without a pipeline (with --compiled: 4; flowtract read and flowtract translate show what the present SQL does, as facts, not as the requirement).",
+   "instruct --task repair --artifact requirement: with --project [--target]; --artifact proof: 4 (flowtract check --artifact proof lists the problems, flowtract instruct --task prove gives the goals again).",
+   "check --artifact requirement: --project [--target]; check --artifact proof and verify: with a pipeline, as instruct --task prove.",
+   "--requirements (a specification outside the project): 4 in check, instruct and verify.",
+   "init: --out [--name]; upgrade: --project [--apply yes]."]
+
 def message : String :=
   "DESCRIPTION OF THE COMMAND LINE AND OF THE WORK; NOTHING WAS READ, VERIFIED OR CHECKED."
 
@@ -88,6 +99,7 @@ def json (d : Cli.Description) (w : WorkDescription) : Json :=
     ("defaultLimits", .obj [("timeSeconds", nat d.defaultLimits.timeSeconds),
       ("memoryMegabytes", nat d.defaultLimits.memoryMegabytes)]),
     ("notes", strs d.notes),
+    ("builtForms", strs builtForms),
     ("aids", .arr (aids.map fun (c, x) => .obj [("command", .str c), ("text", .str x)])),
     ("tasks", .arr (w.tasks.map fun t =>
       .obj [("task", .str (taskWord t.task)),
@@ -112,6 +124,7 @@ def text (d : Cli.Description) (w : WorkDescription) : String :=
     d.exitCodes.map (fun (c, k) => "  " ++ toString c ++ " " ++ exitClassWord k ++ ": " ++ exitClassText k) ++
     ["", "Default limits: " ++ toString d.defaultLimits.timeSeconds ++ " seconds, " ++
       toString d.defaultLimits.memoryMegabytes ++ " megabytes (provisional; --time-limit, --memory-limit)."] ++
+    ["", "Forms this version builds (other combinations end with 4 or 2):"] ++ builtForms.map ("  * " ++ ·) ++
     ["", "Notes:"] ++ d.notes.map ("  * " ++ ·) ++
     ["", "Aids (no operation of the specification):"] ++ aids.map (fun (c, x) => "  " ++ c ++ " — " ++ x) ++
     ["", "The work (an external AI or a person writes; Flowtract checks):"] ++

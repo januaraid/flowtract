@@ -181,6 +181,7 @@ def check(archive, allow_git, listing, facts):
         for framework in ("dataform", "dbt"):
             required |= {f"examples/shop/{framework}/flowtract/{f}" for f in ("lakefile.toml", "lean-toolchain", "flowtract.toml", "Shop.lean")}
         required |= {"examples/shop/artifacts/dataform/compile.json", "examples/shop/artifacts/dbt/creation/manifest.json"}
+        required |= {"skills/flowtract/SKILL.md"}
         for r in sorted(required - set(relative)):
             problems.append(f"{r} is missing")
         for r in relative:
@@ -192,6 +193,7 @@ def check(archive, allow_git, listing, facts):
                 or (parts[0] == "licenses" and len(parts) > 2 and parts[1] in ("analyzer-module", "lean", "rust-crates"))
                 or (parts[:2] == ["examples", "shop"] and len(parts) > 3 and parts[2] in ("dataform", "dbt", "artifacts"))
                 or (parts[:3] == ["examples", "shop", "artifacts"] and len(parts) == 4)
+                or r == "skills/flowtract/SKILL.md"
             )
             if not known:
                 problems.append(f"{r}: a file this check does not expect in a release")

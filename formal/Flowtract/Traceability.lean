@@ -24,6 +24,7 @@ import Flowtract.Examples.Report
 import Flowtract.Examples.Incremental
 import Flowtract.Obligations
 import Flowtract.Effects
+import Flowtract.Setup
 import Flowtract.Examples.Interface
 import Flowtract.Extract
 import Flowtract.SemanticsDigest
@@ -185,7 +186,7 @@ def requirements : List Entry := [
             situation := "作りたいテーブルの名前だけが決まっていて、要件も SQL もまだ無い場合がある"
             wants := "材料を出す操作ができたときに、テーブルを名指しするだけで、要件を書き始める材料を渡せることを確かめる" }
           outOfScope := "渡される定義のどれにも Lean の文が付いていること。作業パッケージが使えるとされる条件は、この要件の別の条件が扱う。"
-          state := "この材料を出す操作は、まだ製品に無い。操作 instruct が作るのは、証明を書くためのパッケージだけで、ほかの作業を指定すると、対応範囲外（終了コード 4）として終わる。命題が述べるのは、パッケージの内容を決める定義である。" },
+          state := "この材料は、操作 instruct --task formalize が、Lean のプロジェクトと対象を指定されたときに出す（パイプラインを指定する形はまだ無く、対応範囲外（終了コード 4）として終わる）。命題が述べるのは、パッケージの内容を決める定義である。" },
         statements := [``Flowtract.Assist.formalize_package] },
       { title := "要件の変更では、現行の要件一式を受け取れる",
         description := {
@@ -201,7 +202,7 @@ def requirements : List Entry := [
             "その対象（最終テーブル）",
             "すべての命題と前提の Lean の文",
             "参照する定義"]]
-          state := "この材料を出す操作は、まだ製品に無い。操作 instruct が作るのは、証明を書くためのパッケージだけで、ほかの作業を指定すると、対応範囲外（終了コード 4）として終わる。命題が述べるのは、パッケージの内容を決める定義である。" },
+          state := "この材料は、操作 instruct --task amend が出す（パイプラインを指定する形はまだ無く、対応範囲外（終了コード 4）として終わる）。命題が述べるのは、パッケージの内容を決める定義である。" },
         statements := [``Flowtract.Assist.amend_gives_current] },
       { title := "要件が依存する定義は、パッケージに入っているか、不足として報告される",
         description := {
@@ -254,7 +255,7 @@ def requirements : List Entry := [
         "外部の AI の出力は、非信頼の入力として扱う。",
         "Lean のエラボレータ（命題の型と構造の検査）。",
         "依存の情報と Lean の文を、Lean の環境から読み取る処理。"]] },
-    theorems := [``Flowtract.Assist.package_current, ``Flowtract.Assist.directives_common, ``Flowtract.Assist.verified_draft_ok] },
+    theorems := [``Flowtract.Assist.package_current, ``Flowtract.Assist.directives_common, ``Flowtract.Assist.verified_draft_ok, ``Flowtract.Assist.workDescription_task] },
   { id := "REQ-03",
     title := "プロジェクトの要件の全体を、Lean に書かれたとおりに、漏れも推測もないカタログとして読める",
     category := "要件の記述と閲覧",
@@ -2215,13 +2216,13 @@ def requirements : List Entry := [
             wants := "作業中のファイルを退避させておかなくても、試してよいかを知る" }
           technical := "出力先は、生成物の出力先（--out）と、検証結果を保存する場所（--save-result、`verify` だけにある）の 2 つである。どちらも指定しなければ、ファイルの作成も置き換えも許可されない。" },
         statements := [``Flowtract.Effects.no_write_without_out, ``Flowtract.Effects.save_only_verify] },
-      { title := "ビルド領域の外の利用者のファイルへの書き込みが許可されるのは、呼び出しが指定した出力先か保存先の中の、単純な名前のファイルだけである",
+      { title := "ビルド領域の外の利用者のファイルへの書き込みが許可されるのは、呼び出しが指定した出力先か保存先の中の、単純な名前のファイルだけである（upgrade に --apply yes を付けたときの、プロジェクトの lakefile.toml と lean-toolchain を除く）",
         description := {
           scene := some {
             who := "テーブル名から出力ファイルの名前を決めているデータ開発者"
             situation := "名前の中に、上のディレクトリを指す文字が混ざっているかもしれない"
             wants := "名前のせいで、指定した出力先の外にファイルができることを防ぐ" }
-          scope := "docs は、出力先の下のディレクトリにも書く。その場所は、単純な名前だけからなる相対パスに限られ、出力先の外には出ない。"
+          scope := "docs と init は、出力先の下のディレクトリにも書く。その場所は、単純な名前だけからなる相対パスに限られ、出力先の外には出ない。upgrade が書き換えるファイルは、次の条件が述べる。"
           technical := "単純な名前とは、英数字と「-」「_」「.」だけから成り、空でなく、「.」「..」でもない名前である。" },
         statements := [``Flowtract.Effects.write_confined, ``Flowtract.Effects.safePath_stays] },
       { title := "読み取る場所として名指したディレクトリそのものには、ビルド領域の外の利用者のファイルを書き込まない",
@@ -2296,6 +2297,19 @@ def requirements : List Entry := [
             wants := "read なら相手のファイルを増やしも変えもしないと知り、プロジェクトの中にビルド領域を作る check は、写しの上で動かす" }
           notes := "instruct は、出力先を指定されたときに、生成した Lean のモジュールと作業パッケージをその出力先に書く（出力先が無ければ何も書かない）。" },
         statements := [``Flowtract.Effects.answer_operations_write_nothing] },
+      { title := "init は既にあるファイルを置き換えず、書くファイルの一つでも既にあれば何も書かない。upgrade は --apply yes が無ければ何も書かず、付けたときも、lakefile.toml の形式パッケージの要求の rev と subDir の行と、lean-toolchain だけを変える",
+        description := {
+          summary := "どちらも、利用者のプロジェクトのほかの依存やほかの行に手を触れない。"
+          scene := some {
+            who := "既存の Lean プロジェクトに Flowtract を入れる、または新しいリリースに上げるデータ開発者"
+            situation := "プロジェクトには、Mathlib などのほかの依存や、手で書いた設定がある"
+            wants := "まず変更の一覧を見てから、自分で同意したときだけ、名前の付いた行だけを変えさせる" }
+          technical := "書く内容と判断は `Flowtract.Setup` の定義で、`flowtract-translate` の --init と --upgrade がそのまま実行する。書く前に既にあるかを調べ、書き換える前に読んだ内容と同じかを読み直すのは、シェルである（信頼境界）。"
+          limits := "init が書くのは新しいプロジェクトのひな形であり、その内容が利用者のパイプラインに合っていることは述べていない。upgrade は形式パッケージの取得もビルドもしない（取得とビルドは利用者が行う）。" },
+        statements := [``Flowtract.Setup.init_writes_nothing_over, ``Flowtract.Setup.init_all_or_nothing,
+          ``Flowtract.Setup.upgrade_without_apply_writes_nothing, ``Flowtract.Setup.upgrade_files_named,
+          ``Flowtract.Setup.upgrade_edits_named, ``Flowtract.Setup.upgrade_lakefile_keeps,
+          ``Flowtract.Effects.amend_only_upgrade_apply] },
       { title := "出力先や出力ファイルの場所が入力かどうかは、リンク、短い名前、大文字小文字の違いをたどった、実際の場所で見分ける",
         description := {
           summary := "別の書き方で指定しても、同じ場所なら同じ場所として扱う。"

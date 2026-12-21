@@ -444,6 +444,8 @@ def main():
 
     # --- the sample, the identity, the installation text
     examples(stage, a.require_git, a.tag)
+    # the Agent Skill: a thin list of steps over `flowtract describe` and `flowtract instruct`
+    copy(ROOT / "skills" / "flowtract" / "SKILL.md", stage / "skills" / "flowtract" / "SKILL.md")
     said = version_file(stage, a.tag, version, a.commit, name, triple, prefix, a.analyzer_identity)
     readme = (ROOT / "distribution" / "README.txt").read_text(encoding="utf-8")
     for key, value in (("@TAG@", a.tag), ("@VERSION@", version), ("@TARGET@", name), ("@COMMIT@", a.commit),

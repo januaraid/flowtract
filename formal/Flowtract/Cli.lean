@@ -196,10 +196,27 @@ inductive Operation where
   file that is read in a browser. Reads only generated catalog data; processes no Lean
   source and publishes nothing. -/
   | docsSite
+  /-- Prepare a new Lean project for Flowtract in the output directory: `flowtract.toml`,
+  `lakefile.toml`, `lean-toolchain`, `.gitignore` and empty modules of the requirement systems,
+  the declared schemas and the evidence (`Flowtract.Setup.initFiles`). It writes nothing when one
+  of these files exists already, reads nothing else, starts nothing and fetches nothing.
+
+  意味: 出力先に、Flowtract のための新しい Lean プロジェクトを用意する操作。書くファイルの一つでも
+  既にあれば、何も書かない。ほかに読むものも、起動するものも、取得するものも無い。 -/
+  | init
+  /-- Report how the Lean project of a release of Flowtract is brought to the release of this
+  executable: the revision of the formal package in `lakefile.toml`, the `lean-toolchain`, and
+  the steps of migration of the specification. Only with `--apply yes` it changes, in the project,
+  exactly the line of the revision (and the line `subDir` of the earlier form) of the requirement of
+  the formal package and the file `lean-toolchain`, and nothing else (`Flowtract.Setup.upgrade`).
+
+  意味: プロジェクトを、この実行ファイルのリリースに合わせる方法を報告する操作。`--apply yes` のときだけ、
+  形式パッケージの要求の `rev` の行（以前の形の `subDir` の行）と `lean-toolchain` を書き換え、ほかは変えない。 -/
+  | upgrade
   deriving DecidableEq, Repr
 
 def Operation.all : List Operation :=
-  [.describe, .instruct, .check, .verify, .read, .translate, .docs, .docsSite]
+  [.describe, .instruct, .check, .verify, .read, .translate, .docs, .docsSite, .init, .upgrade]
 
 theorem Operation.mem_all (o : Operation) : o ∈ Operation.all := by
   cases o <;> simp [Operation.all]
@@ -216,6 +233,8 @@ def Operation.name : Operation → String
   | .translate => "translate"
   | .docs => "docs"
   | .docsSite => "docs-site"
+  | .init => "init"
+  | .upgrade => "upgrade"
 
 /-- 意味: コマンドラインで指定できるオプションの種類（フレームワーク、方言、実行エンジン、
 プロジェクト、仕様のディレクトリ、対象、出力先、資源の上限など）。
@@ -349,6 +368,15 @@ inductive Opt where
   意味: 実行のメモリの上限（メガバイト）を指定するオプション。値は正の整数。
   例: `--memory-limit 4096`。 -/
   | memoryLimit
+  /-- The root of the Lean modules `init` writes: a Lean name of one component that begins with
+  an upper-case letter.
+
+  意味: `init` が書く Lean のモジュールの根の名前。例: `--name Sales`。 -/
+  | moduleName
+  /-- The permission of `upgrade` to change the project. Its only value is `yes`.
+
+  意味: `upgrade` にプロジェクトの変更を許すオプション。値は `yes` だけ。 -/
+  | apply
   deriving DecidableEq, Repr
 
 def Opt.all : List Opt :=
@@ -356,7 +384,7 @@ def Opt.all : List Opt :=
    .compiledFullRefresh, .requirements,
    .target, .task,
    .artifact, .format, .baseline, .results, .catalogs, .out, .saveResult, .overwrite,
-   .timeLimit, .memoryLimit]
+   .timeLimit, .memoryLimit, .moduleName, .apply]
 
 theorem Opt.mem_all (o : Opt) : o ∈ Opt.all := by
   cases o <;> simp [Opt.all]
@@ -385,6 +413,8 @@ def Opt.name : Opt → String
   | .overwrite => "overwrite"
   | .timeLimit => "time-limit"
   | .memoryLimit => "memory-limit"
+  | .moduleName => "name"
+  | .apply => "apply"
 
 theorem Operation.name_inj (a b : Operation) (h : a.name = b.name) : a = b := by
   cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
@@ -416,6 +446,8 @@ def Operation.required : Operation → List Opt
   | .translate => axisOpts ++ [.project, .compiled, .target]
   | .docs => [.requirements, .out]
   | .docsSite => [.catalogs, .out]
+  | .init => [.out]
+  | .upgrade => [.project]
 
 /-- Options that may be given in addition. -/
 def Operation.optional : Operation → List Opt
@@ -436,6 +468,8 @@ def Operation.optional : Operation → List Opt
     [.project, .framework, .baseline, .results, .dialect, .engine, .compiled,
       .compiledIncremental, .compiledFullRefresh, .overwrite] ++ limitOpts
   | .docsSite => [.overwrite]
+  | .init => [.moduleName, .format]
+  | .upgrade => [.apply, .format]
 
 def Operation.allowed (o : Operation) : List Opt := o.required ++ o.optional
 
@@ -573,6 +607,15 @@ value means "unlimited".
 def parseLimit (v : String) : Option Nat :=
   (parseNat v).bind fun n => if n = 0 then none else some n
 
+/-- A root name of Lean modules that `init` may write: one component, an upper-case ASCII letter
+followed by ASCII letters and digits (so it is also a plain file name).
+
+意味: `init` が書くモジュールの根の名前として受け付けるもの。英大文字で始まり、英字と数字だけからなる。 -/
+def moduleNameOk (v : String) : Bool :=
+  match v.toList with
+  | c :: rest => c.isUpper && c.toNat < 128 && rest.all fun d => d.isAlphanum && d.toNat < 128
+  | [] => false
+
 /-- Values of options with a fixed set of values must be one of them, a limit must be a
 positive number, and an empty value is never accepted. The values of the three axes are
 names: whether the named combination is supported is not a question of usage but an
@@ -583,7 +626,8 @@ def valueOk (o : Opt) (v : String) : Bool :=
     | .format => (parseFormat v).isSome
     | .task => (parseTask v).isSome
     | .artifact => (parseArtifact v).isSome
-    | .overwrite => v == "yes"
+    | .overwrite | .apply => v == "yes"
+    | .moduleName => moduleNameOk v
     | .timeLimit | .memoryLimit => (parseLimit v).isSome
     | _ => true
 
@@ -1802,7 +1846,7 @@ the tables do not say. Fixed sentences.
 おくべきことを、決まった文で述べる。信頼境界（Flowtract 自身が行うことと、利用者が与えた Lean の
 コードが行うことの違い）と、資源の上限の既定値が暫定であることを含む。 -/
 def usageNotes : List String :=
-  ["Flowtract itself does not modify its input files, writes outside its build area `.flowtract` only into the output directory that is named, replaces an existing file there only with the explicit option or by generating again a generated file nobody changed, communicates with nothing outside, and neither connects to a database nor runs SQL.",
+  ["Flowtract itself does not modify its input files, writes outside its build area `.flowtract` only into the output directory that is named (and, for `upgrade --apply yes` only, `lakefile.toml` and `lean-toolchain` of the named project), replaces an existing file there only with the explicit option or by generating again a generated file nobody changed (`init` never replaces one), communicates with nothing outside, and neither connects to a database nor runs SQL.",
    "The operations check and verify let Lean elaborate and check the Lean code of the specification and of the proofs; docs runs the model generator, which loads the compiled Lean modules of the project. Flowtract does not restrict the side effects of that code and requires no isolation mechanism. Run these operations only on code you trust, or inside an isolated environment that you or your organization prepare.",
    "Isolation of the environment and logical soundness of proofs are different matters: the kernel check and the audit of axioms are applied in every environment.",
    "The default resource limits are provisional. Exceeding a limit or an interruption ends the run with exit code 5; it is neither a failed requirement nor a counterexample."]
