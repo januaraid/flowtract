@@ -610,16 +610,44 @@ def mayReadText (texts : List (SourceFile × String)) (now : List SourceFile) : 
     ((leanSources now).findSome? (mayRead texts)).getD "" ++
     "): lake does not see that such a file changed, so what the compiled project says cannot be matched with the present files. Run `flowtract verify` again, which compiles everything from its sources"
 
-/-- **Whether the compiled project is known to be the one of the present files**: `lake` said that
-the compiled modules are up to date with the present sources (`upToDate`; `error`: why not), and
+/-- **What the shell found out about the compiled modules it reads**, each `ok` or why it does not hold or
+is not known. The comparison of directories and of files is made on the real file system (a trust boundary).
+
+意味: カタログと照合が読むコンパイル済みのモジュールについて、シェルが確かめた 3 つの事実。どれも、成り立つか、
+成り立たない（または分からない）理由。
+
+* `upToDate` — `lake` が、自分のコンパイル済みのモジュールは現在のソースについて最新だと答えた。
+* `directories` — 読んだ場所は、どれも、`lake` がコンパイルの結果を置く場所である。
+* `unchanged` — `lake` に尋ねる前から読み終えるまで、読むファイルは変わっていない。
+
+例: `flowtract.toml` の `lib` が、以前のコンパイル結果の写しを指していると、`directories` が成り立たない。 -/
+structure Compiled where
+  upToDate : Except String Unit
+  directories : Except String Unit
+  unchanged : Except String Unit
+
+/-- 意味: 3 つの事実がすべて成り立つか。そうでなければ、最初の理由。 -/
+def Compiled.known (c : Compiled) : Except String Unit :=
+  match c.upToDate, c.directories, c.unchanged with
+  | .ok _, .ok _, r => r
+  | .ok _, .error why, _ => .error why
+  | .error why, _, _ => .error why
+
+private theorem Compiled.known_ok {c : Compiled} (h : c.known = .ok ()) :
+    c.upToDate = .ok () ∧ c.directories = .ok () ∧ c.unchanged = .ok () := by
+  rcases c with ⟨_ | _, _ | _, r⟩ <;> simp_all [Compiled.known]
+
+/-- **Whether the compiled project is known to be the one of the present files**: the modules read are the
+ones `lake` compiles, `lake` said that they are up to date with the present sources, and nothing changed
+meanwhile (`Compiled`); and
 that answer can be relied on, because the Lean sources and `flowtract.toml` are those the saved
 result recorded, byte for byte, or no source can read a file while it is compiled.
 
 Equal sources alone are not enough: `verify` compiles the present sources in an area of its own, so
 the project as the user has it compiled can be older than the sources a result was saved for.
 
-意味: コンパイル済みのプロジェクトが、現在のファイルのものだと分かっているか。コンパイル済みのモジュールが最新で
-あると `lake` が答え、しかも、その答えに頼れるとき。頼れるのは、Lean のソースと `flowtract.toml` が、保存した
+意味: コンパイル済みのプロジェクトが、現在のファイルのものだと分かっているか。読んだモジュールが `lake` の
+コンパイルしたもので、最新であると `lake` が答え、その間にファイルが変わらず、しかも、その答えに頼れるとき。頼れるのは、Lean のソースと `flowtract.toml` が、保存した
 結果が記録したものとバイト単位で同じときか、どのソースもコンパイル中にファイルを読まないと言えるときである。
 そうでなければ、その理由。
 
@@ -627,11 +655,11 @@ the project as the user has it compiled can be older than the sources a result w
 検証しただけで、利用者のプロジェクトをコンパイルし直していなければ、ソースが記録と同じでも、分かっていることには
 ならない。 -/
 def compiledIsPresent (saved : List SourceFile) (files : Except String (List SourceFile))
-    (texts : List (SourceFile × String)) (upToDate : Except String Unit) : Except String Unit :=
+    (texts : List (SourceFile × String)) (compiled : Compiled) : Except String Unit :=
   match files with
   | .error why => .error why
   | .ok now =>
-    if viaCompiled saved = viaCompiled now ∨ readsNothing texts now = true then upToDate
+    if viaCompiled saved = viaCompiled now ∨ readsNothing texts now = true then compiled.known
     else .error (mayReadText texts now)
 
 /-- **The present object with what was computed from the compiled project only if that is the
@@ -659,8 +687,8 @@ private theorem gate_ok {sha : ByteArray → String} {saved : Identities} {o : O
 **A saved result never corresponds through a compiled project that may be older than its
 sources, or that read a file nobody tracks.**
 
-**「一致する」と判定されるなら、コンパイル済みのモジュールが最新であると `lake` が答えている。** そのうえ、現在の
-ファイルの一覧が分かっていて、現在の Lean のソースと `flowtract.toml` が、記録されたものとバイト単位で同じで
+**「一致する」と判定されるなら、コンパイル済みのモジュールが最新であると `lake` が答え、読んだ場所は `lake` が
+コンパイルの結果を置く場所で、その間に読むファイルは変わっていない。** そのうえ、現在のファイルの一覧が分かっていて、現在の Lean のソースと `flowtract.toml` が、記録されたものとバイト単位で同じで
 あるか、どのソースもコンパイル中にファイルを読まないと言える。
 
 変数:
@@ -669,12 +697,12 @@ sources, or that read a file nobody tracks.**
 * `o` — 現在の対象
 * `was` — 保存した結果が記録したファイルの一覧
 * `texts` — 現在の Lean のソースの内容
-* `upToDate` — コンパイル済みのモジュールが最新かという問いへの `lake` の答え -/
+* `compiled` — コンパイル済みのモジュールについて確かめた事実（最新か、読んだ場所、読む間の変更） -/
 theorem corresponds_compiled (sha : ByteArray → String) (saved : Identities) (o : Object)
-    (was : List SourceFile) (texts : List (SourceFile × String)) (upToDate : Except String Unit)
+    (was : List SourceFile) (texts : List (SourceFile × String)) (compiled : Compiled)
     (h : correspondence saved
-      ((o.gate (compiledIsPresent was o.files texts upToDate)).current sha).identities = .corresponds) :
-    upToDate = .ok () ∧ ∃ now, o.files = .ok now ∧
+      ((o.gate (compiledIsPresent was o.files texts compiled)).current sha).identities = .corresponds) :
+    compiled.upToDate = .ok () ∧ compiled.directories = .ok () ∧ compiled.unchanged = .ok () ∧ ∃ now, o.files = .ok now ∧
       (viaCompiled was = viaCompiled now ∨ readsNothing texts now = true) := by
   have hk := gate_ok h
   unfold compiledIsPresent at hk
@@ -682,7 +710,9 @@ theorem corresponds_compiled (sha : ByteArray → String) (saved : Identities) (
   · cases hk
   · rename_i now hf
     split at hk
-    · rename_i hc; exact ⟨hk, now, hf, hc⟩
+    · rename_i hc
+      obtain ⟨h1, h2, h3⟩ := Compiled.known_ok hk
+      exact ⟨h1, h2, h3, now, hf, hc⟩
     · cases hk
 
 /-- 題名: Lean のソースか `flowtract.toml` が保存したときと違い、ファイルを読むかもしれないソースがあれば、`lake` がどう答えても「一致する」とは判定されない
@@ -701,15 +731,15 @@ the identifications computed from the compiled project say and whatever `lake` a
 * `was` — 保存した結果が記録したファイルの一覧
 * `now` — 現在のファイルの一覧。例: `include_str` で読まれる Lean のソースを書き換えたもの
 * `texts` — 現在の Lean のソースの内容
-* `upToDate` — `lake` の答え。例: 最新である -/
+* `compiled` — コンパイル済みのモジュールについて確かめた事実。例: 3 つとも成り立つ -/
 theorem reading_not_corresponds (sha : ByteArray → String) (saved : Identities) (o : Object)
-    (was now : List SourceFile) (texts : List (SourceFile × String)) (upToDate : Except String Unit)
+    (was now : List SourceFile) (texts : List (SourceFile × String)) (compiled : Compiled)
     (hf : o.files = .ok now) (hd : viaCompiled was ≠ viaCompiled now)
     (hr : readsNothing texts now = false) :
     correspondence saved
-      ((o.gate (compiledIsPresent was o.files texts upToDate)).current sha).identities ≠ .corresponds := by
+      ((o.gate (compiledIsPresent was o.files texts compiled)).current sha).identities ≠ .corresponds := by
   intro h
-  obtain ⟨-, now', h1, h2⟩ := corresponds_compiled sha saved o was texts upToDate h
+  obtain ⟨-, -, -, now', h1, h2⟩ := corresponds_compiled sha saved o was texts compiled h
   rw [hf] at h1
   cases h1
   rcases h2 with h2 | h2

@@ -36,6 +36,9 @@ pub struct Options {
     /// The states of proof the saved results give, as the verifier computed them by the definitions of the
     /// specification (`Flowtract.Verify.Status`): carried unread as the member `status` of `catalog.json`.
     pub saved_status: Option<Value>,
+    /// Which projects (`project`, `baseline`) were read from compiled modules that are not known to be those of
+    /// their present sources; the member `notCurrent` of `project` is there only if there is one.
+    pub not_current: Vec<&'static str>,
 }
 
 pub fn hex(d: &[u8]) -> String {
@@ -266,7 +269,7 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
         ("format", Value::s(FORMAT)),
         (
             "project",
-            obj(vec![
+            obj([vec![
                 ("id", Value::s(&opts.id)),
                 ("title", Value::s(&opts.title)),
                 ("about", Value::s(&opts.about)),
@@ -278,7 +281,7 @@ pub fn split(mut model: Value, opts: &Options) -> Res<Vec<(String, String)>> {
                 ("compared", Value::Bool(compared)),
                 ("revision", Value::s(&opts.revision)),
                 ("baselineRevision", Value::s(&opts.baseline_revision)),
-            ]),
+            ], if opts.not_current.is_empty() { vec![] } else { vec![("notCurrent", Value::Arr(opts.not_current.iter().map(|n| Value::s(n)).collect()))] }].concat()),
         ),
         ("requirements", Value::Arr(reqs_out)),
     ];

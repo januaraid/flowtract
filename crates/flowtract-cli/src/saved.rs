@@ -15,10 +15,11 @@
 //!
 //! Also handed over: the source files of the project as they are now (`area::present_files`, the rule by which
 //! `verify` copies them), which the verifier compares with the list a saved result recorded, so that an edited
-//! source that was not compiled again is never passed over; and what `lake` said about the compiled project (up to date
-//! or not, `workspace::up_to_date`), which `Flowtract.Verify.Saved.compiledIsPresent` judges. Before the verifier is started
-//! the packages are looked at (`packages::advice`): what to do, should the compiled modules not be loadable, is handed
-//! over, so that the verifier has no words of its own for it.
+//! source that was not compiled again is never passed over; and what is known about the compiled modules (up to
+//! date by `lake`, in the directories of `lake`, unchanged meanwhile: `workspace::compiled`), which
+//! `Flowtract.Verify.Saved.compiledIsPresent` judges. Before the verifier is started the packages are looked at
+//! (`packages::advice`): what to do, should the compiled modules not be loadable, is handed over, so that the
+//! verifier has no words of its own for it.
 //!
 //! Decided here, because no definition does: a directory without such a file, a file that is not UTF-8, and a project without a `[verify]` table are unusable input (3).
 
@@ -33,7 +34,7 @@ use crate::read::{exchange_with, stable_input_document};
 use crate::translate::{obj, protocol_of, values};
 use crate::places::Places;
 use crate::packages::{self, Lake};
-use crate::{as_typed, shown, Outcome, Project};
+use crate::{as_typed, shown, workspace, Outcome, Project};
 
 /// The end of the name of a file with a saved result (`Verify.Saved.fileSuffix`).
 const SUFFIX: &str = ".flowtract-result.json";
@@ -70,8 +71,8 @@ fn files(dir: &Path) -> Result<Vec<(String, String)>, Outcome> {
 
 /// The saved results as the catalog carries them (a JSON array), and the states of proof they give as the
 /// verifier computed them (`Flowtract.Verify.Status`; carried unread). `options`: the options of `docs` as typed.
-/// `outdated`: why the compiled modules are not known to be up to date (`workspace::up_to_date`).
-pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)], outdated: Option<&str>, verifier: &Path, bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<(Value, Value), Outcome> {
+/// `compiled`: what is known about the compiled modules that are read (`workspace::compiled`).
+pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)], compiled: &workspace::Compiled, verifier: &Path, bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<(Value, Value), Outcome> {
     let protocol = |what: &str| protocol_of(VERIFIER, what);
     let (whole, unknown) = places.whole.as_ref().ok_or_else(|| protocol("the saved results were asked for without the places of the sources"))?;
     let saved = match values(options, "results").first() {
@@ -98,7 +99,7 @@ pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)]
     let advice = packages::advice(&p.dir, Lake::Modules);
     let list = |xs: &[String]| Value::Arr(xs.iter().map(|x| Value::s(x)).collect());
     let document = obj(vec![
-        ("schema", Value::s("flowtract-saved-input/8")),
+        ("schema", Value::s("flowtract-saved-input/9")),
         ("options", Value::Arr(options.iter().map(|(k, v)| Value::Arr(vec![Value::s(k), Value::s(v)])).collect())),
         (
             "project",
@@ -116,8 +117,11 @@ pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)]
                 // the source files as they are now, by the rule verify copies them by: compared with the list
                 // the saved result recorded; a text says why there is none
                 ("sources", sources.clone()),
-                // what lake said; true: up to date, a text: why not
-                ("compiled", outdated.map_or(Value::Bool(true), Value::s)),
+                // each fact: true, or why it does not hold or is not known
+                ("compiled", {
+                    let fact = |why: &Option<String>| why.as_deref().map_or(Value::Bool(true), Value::s);
+                    obj(vec![("upToDate", fact(&compiled.up_to_date)), ("directories", fact(&compiled.directories)), ("unchanged", fact(&compiled.unchanged))])
+                }),
                 // what to do where the compiled modules cannot be loaded, right for the state of the packages
                 ("advice", Value::s(&advice)),
             ]),

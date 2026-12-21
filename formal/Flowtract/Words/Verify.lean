@@ -266,9 +266,13 @@ reading_phrase vvSavedCurrentIdentities (c : Verify.Saved.Current) : "{c}から�
   note "値の無い種類は、値なしになる。" := c.identities
 reading_phrase vvSavedObjectHashed (o : Verify.Saved.Object) : "対象の記述{o}を要約するときのバイト列の一覧"
   note "仕様、実装、Lean のソースでないファイル。" := o.hashed
-reading_phrase vvSavedCompiledIsPresent (was : List Verify.Saved.SourceFile) (files : Except String (List Verify.Saved.SourceFile)) (texts : List (Verify.Saved.SourceFile × String)) (up : Except String Unit) :
-    "記録されたファイル{was}、現在のファイル{files}、現在の Lean のソースの内容{texts}、lake の答え{up}から決まる、コンパイル済みの内容を使えるかの判断"
-  note "コンパイル済みのモジュールが最新だと lake が答え、しかも、Lean のソースと flowtract.toml が記録とバイト単位で同じか、どのソースもコンパイル中にファイルを読まないと言えるときだけ使える。" := Verify.Saved.compiledIsPresent was files texts up
+reading_noun vvSavedCompiledType : "コンパイル済みのモジュールについて確かめた事実の組" := Verify.Saved.Compiled
+reading_phrase vvSavedCompiledUpToDate (c : Verify.Saved.Compiled) : "{c}のうち、最新だという lake の答え" := c.upToDate
+reading_phrase vvSavedCompiledDirectories (c : Verify.Saved.Compiled) : "{c}のうち、読んだ場所が lake の場所だという事実" := c.directories
+reading_phrase vvSavedCompiledUnchanged (c : Verify.Saved.Compiled) : "{c}のうち、読む間にファイルが変わっていないという事実" := c.unchanged
+reading_phrase vvSavedCompiledIsPresent (was : List Verify.Saved.SourceFile) (files : Except String (List Verify.Saved.SourceFile)) (texts : List (Verify.Saved.SourceFile × String)) (up : Verify.Saved.Compiled) :
+    "記録されたファイル{was}、現在のファイル{files}、現在の Lean のソースの内容{texts}、コンパイル済みのモジュールについて確かめた事実{up}から決まる、コンパイル済みの内容を使えるかの判断"
+  note "コンパイル済みのモジュールが最新だと lake が答え、読んだ場所が lake の場所で、読む間に変わらず、しかも、Lean のソースと flowtract.toml が記録とバイト単位で同じか、どのソースもコンパイル中にファイルを読まないと言えるときだけ使える。" := Verify.Saved.compiledIsPresent was files texts up
 reading_phrase vvSavedReadsNothing (texts : List (Verify.Saved.SourceFile × String)) (now : List Verify.Saved.SourceFile) :
     "内容{texts}から見て、ファイルの一覧{now}のどの Lean のソースもコンパイル中にファイルを読まないと言えるかの判定値"
   note "内容が分からないソースと、ファイルを読む手段になりうる語（include_str、IO、elab など）を含むソースは、読むかもしれないとする。" := Verify.Saved.readsNothing texts now

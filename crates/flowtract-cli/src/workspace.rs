@@ -227,7 +227,77 @@ pub(crate) fn without_places(said: &str, places: &[(PathBuf, String)]) -> String
 /// revision lake writes into its traces, and the settings of a remote artifact cache.
 const NOT_HANDED_ON: [&str; 7] = ["LEAN_PATH", "LEAN_SRC_PATH", "LEAN_GITHASH", "LAKE_CACHE_KEY", "LAKE_CACHE_ARTIFACT_ENDPOINT", "LAKE_CACHE_REVISION_ENDPOINT", "LAKE_CACHE_SERVICE"];
 
-/// **Whether the compiled modules of the project `dir` are up to date with its sources**, for `docs`:
+/// What is known about the compiled modules `docs` reads of a project, for each fact why it does not hold or is not
+/// known (`None`: it holds). What it is worth for a saved result is judged by `Flowtract.Verify.Saved.compiledIsPresent`.
+pub(crate) struct Compiled {
+    /// lake finds what it compiled up to date with the present sources.
+    pub(crate) up_to_date: Option<String>,
+    /// Every directory that is read is one lake compiles into (or, for the sources, reads).
+    pub(crate) directories: Option<String>,
+    /// Nothing that is read changed from before lake was asked until all was read (`Seen`).
+    pub(crate) unchanged: Option<String>,
+}
+
+impl Compiled {
+    /// Why the compiled modules are not known to be those of the present sources: the first fact that does not hold.
+    pub(crate) fn why(&self) -> Option<&str> {
+        [&self.up_to_date, &self.directories, &self.unchanged].into_iter().flatten().next().map(String::as_str)
+    }
+}
+
+/// A directory `docs` reads: where it is, whether it holds sources, and how the user would call it.
+pub(crate) struct ReadFrom {
+    pub(crate) at: PathBuf,
+    pub(crate) sources: bool,
+    pub(crate) called: String,
+}
+
+/// The files `docs` reads as they are at one moment: of a compiled module and of a source of a root its size and the
+/// time of its last change; with `--results` every file of the project and of its local packages with its content. An
+/// error is part of the state.
+#[derive(PartialEq)]
+pub(crate) struct Seen {
+    files: std::collections::BTreeMap<PathBuf, Option<(u64, std::time::SystemTime)>>,
+    sources: Option<Result<Vec<(String, String, String)>, String>>,
+}
+
+impl Seen {
+    /// `directories`: of the compiled modules. `sources`: files, or directories of files, of the sources.
+    pub(crate) fn now(directories: &[PathBuf], sources: &[PathBuf], whole: Option<&[crate::area::SourcePlace]>) -> Seen {
+        let mut files = std::collections::BTreeMap::new();
+        let mut open: Vec<(PathBuf, bool)> = directories.iter().map(|d| (d.clone(), false)).chain(sources.iter().map(|s| (s.clone(), true))).collect();
+        while let Some((at, source)) = open.pop() {
+            if let Ok(entries) = fs::read_dir(&at) {
+                for entry in entries {
+                    let Ok(entry) = entry else {
+                        files.insert(at.clone(), None);
+                        continue;
+                    };
+                    let (path, name) = (entry.path(), entry.file_name().to_string_lossy().into_owned());
+                    if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                        open.push((path, source));
+                    } else if if source { name.ends_with(".lean") } else { name.contains(".olean") || name.ends_with(".ilean") } {
+                        files.insert(path.clone(), moment(&path));
+                    }
+                }
+            } else {
+                files.insert(at.clone(), moment(&at));
+            }
+        }
+        let sources = whole.map(|w| crate::area::present_files(w).map(|fs| fs.into_iter().map(|(f, _)| (f.place, f.path, f.sha256)).collect()));
+        Seen { files, sources }
+    }
+}
+
+fn moment(path: &Path) -> Option<(u64, std::time::SystemTime)> {
+    let m = fs::metadata(path).ok()?;
+    Some((m.len(), m.modified().ok()?))
+}
+
+/// What the fact `unchanged` says when it does not hold.
+pub(crate) const CHANGED: &str = "files of the project were changed while the catalog was generated. What to do: generate the catalog again when nothing changes them";
+
+/// **What is known about the compiled modules of the project `dir`**, for `docs`: whether they are up to date by
 /// `lake build --no-build` for the modules named, in the project as the user has it. Nothing is built: lake
 /// compares the sources, the settings and the imports with the build record (`.trace`) of every module the ones
 /// named import, in the project and in the packages it names by a local path, and ends with an error at the
@@ -237,16 +307,21 @@ const NOT_HANDED_ON: [&str; 7] = ["LEAN_PATH", "LEAN_SRC_PATH", "LEAN_GITHASH", 
 /// replaces the entries of the manifest and of `.lake/package-overrides.json` (`packages::entries`; a temporary file
 /// outside the project, removed afterwards; it stays there when this program is killed): so lake runs no `git`, as in the copy the other commands build. The `lake`
 /// started is the one in the toolchain of this program (`toolchain::own_lake`), never the launcher of elan, so
-/// that no toolchain is fetched. `Ok(None)`: up to date. `Ok(Some(why))`: not, or not known. A file a module
+/// that no toolchain is fetched. The fact `unchanged` is left to the caller (`Seen`). A file a module
 /// reads while it is compiled is not among what lake compares: what the answer is worth for a saved result is
-/// judged by `Flowtract.Verify.Saved.compiledIsPresent`. The directory of compiled modules lake speaks about is
-/// the one of the lakefile; that `[catalog] lib` names the same one is the user's setting.
-pub(crate) fn up_to_date(dir: &Path, modules: &[String], bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<Option<String>, Outcome> {
-    let unknown = |why: String| Ok(Some(format!("whether the compiled modules are those of the present sources could not be asked: {}", why)));
-    let read = |file: &str| fs::read_to_string(dir.join(file)).map_err(|e| e.to_string()).and_then(|t| value::parse(&t));
-    let Ok(manifest) = read("lake-manifest.json") else { return unknown("lake-manifest.json of the project cannot be read".into()) };
+/// judged by `Flowtract.Verify.Saved.compiledIsPresent`. The compiled modules lake speaks about are those of the
+/// lakefile, which can be in another directory than the one `[catalog] lib` names: lake is asked for its directories
+/// too (`lake env`, which prints them and compiles nothing), and every directory of `read` has to be one of them.
+pub(crate) fn compiled(dir: &Path, modules: &[String], read: &[ReadFrom], bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<Compiled, Outcome> {
+    let not = |up_to_date: Option<String>, directories: Option<String>| Ok(Compiled { up_to_date, directories, unchanged: None });
+    let unknown = |why: String| {
+        let why = Some(format!("whether the compiled modules are those of the present sources could not be asked: {}", why));
+        not(why.clone(), why)
+    };
+    let json = |file: &str| fs::read_to_string(dir.join(file)).map_err(|e| e.to_string()).and_then(|t| value::parse(&t));
+    let Ok(manifest) = json("lake-manifest.json") else { return unknown("lake-manifest.json of the project cannot be read".into()) };
     let overrides = ".lake/package-overrides.json";
-    let also = match dir.join(overrides).exists().then(|| read(overrides)) {
+    let also = match dir.join(overrides).exists().then(|| json(overrides)) {
         None => Vec::new(),
         Some(Ok(v)) => v.get("packages").map(Value::arr).unwrap_or(&[]).to_vec(),
         Some(Err(_)) => return unknown(format!("{} of the project cannot be read", overrides)),
@@ -259,25 +334,63 @@ pub(crate) fn up_to_date(dir: &Path, modules: &[String], bounds: &Bounds, stoppe
     if let Some((_, why)) = packages::faults(dir, written, &pinned) {
         return unknown(format!("packages that lake-manifest.json names at a fixed revision cannot be used. {}; then generate the catalog again", why));
     }
-    let mut cmd = match crate::toolchain::own_lake(dir) {
-        Ok(cmd) => cmd,
-        Err(why) => return unknown(why.to_string()),
-    };
     let told = match Temporary::new(&packages::entries(&manifest, &also, written).text()) {
         Ok(told) => told,
         Err(e) => return unknown(format!("the list of the packages for lake could not be written into the directory for temporary files ({})", e)),
     };
-    cmd.current_dir(dir).arg("--packages").arg(&told.0).args(["build", "--no-build"]).args(modules);
-    for name in NOT_HANDED_ON.iter().chain(&["LAKE_PKG_URL_MAP"]) {
-        cmd.env_remove(name);
+    let ask = |arguments: &[String]| -> Result<Result<(bool, String), String>, Outcome> {
+        let mut cmd = match crate::toolchain::own_lake(dir) {
+            Ok(cmd) => cmd,
+            Err(why) => return Ok(Err(why.to_string())),
+        };
+        cmd.current_dir(dir).arg("--packages").arg(&told.0).args(arguments);
+        for name in NOT_HANDED_ON.iter().chain(&["LAKE_PKG_URL_MAP"]) {
+            cmd.env_remove(name);
+        }
+        packages::own_only(&mut cmd, Some(&fetched));
+        match bounded::run(cmd, Vec::new(), Some(bounds)) {
+            Err(e) => Ok(Err(format!("the Lean build tool lake could not be started ({})", e.kind()))),
+            Ok(Ended::Stopped(by)) => Err(stopped(by)),
+            Ok(Ended::Exited { status, stdout, .. }) => Ok(Ok((status.success(), String::from_utf8_lossy(&stdout).into_owned()))),
+        }
+    };
+    let directories = match ask(&["env".to_string()])? {
+        Err(why) => return unknown(why),
+        Ok((true, said)) => other_directory(dir, read, &said),
+        Ok((false, _)) => Some("lake did not say into which directories it compiles the project (lake env ended with an error)".to_string()),
+    };
+    // each module by itself (`+`): a name alone can be that of a library, which stands for more or for less
+    let wanted: Vec<String> = ["build", "--no-build"].iter().map(|s| s.to_string()).chain(modules.iter().map(|m| format!("+{}", m))).collect();
+    match ask(&wanted)? {
+        Err(why) => unknown(why),
+        Ok((true, _)) => not(None, directories),
+        Ok((false, _)) => not(Some(format!("the compiled modules of the project are not known to be the compilation of the present sources (lake build --no-build does not find them up to date). What to do: {}; then generate the catalog again", packages::advice(dir, Lake::Modules))), directories),
     }
-    packages::own_only(&mut cmd, Some(&fetched));
-    match bounded::run(cmd, Vec::new(), Some(bounds)) {
-        Err(e) => Ok(Some(format!("the Lean build tool lake could not be started to say whether the compiled modules are those of the present sources ({})", e.kind()))),
-        Ok(Ended::Stopped(by)) => Err(stopped(by)),
-        Ok(Ended::Exited { status, .. }) if status.success() => Ok(None),
-        Ok(Ended::Exited { .. }) => Ok(Some(format!("the compiled modules of the project are not known to be the compilation of the present sources (lake build --no-build does not find them up to date). What to do: {}; then generate the catalog again", packages::advice(dir, Lake::Modules)))),
-    }
+}
+
+/// The first directory of `read` that is none of lake's, in words; `said`: what `lake env` printed. No path outside the
+/// project is named: the words can stand in the catalog.
+fn other_directory(dir: &Path, read: &[ReadFrom], said: &str) -> Option<String> {
+    let listed = |name: &str| -> Option<Vec<PathBuf>> {
+        let value = said.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix('='))?;
+        Some(std::env::split_paths(value).filter(|p| !p.as_os_str().is_empty()).map(|p| located(&dir.join(&p)).unwrap_or(p)).collect())
+    };
+    let (Some(compiled), Some(sources)) = (listed("LEAN_PATH"), listed("LEAN_SRC_PATH")) else {
+        return Some("lake did not say into which directories it compiles the project (lake env names none)".to_string());
+    };
+    let home = located(dir).unwrap_or_else(|| dir.to_path_buf());
+    let inside = |of: &[PathBuf]| -> String {
+        let own: Vec<String> = of.iter().filter_map(|p| p.strip_prefix(&home).ok()).filter(|p| !p.starts_with(".lake/packages")).map(|p| if p.as_os_str().is_empty() { ".".to_string() } else { p.display().to_string().replace('\\', "/") }).collect();
+        if own.is_empty() { "a directory outside the project".to_string() } else { own.join(", ") }
+    };
+    let other = read.iter().find(|r| {
+        let at = located(&r.at).unwrap_or_else(|| r.at.clone());
+        !(if r.sources { &sources } else { &compiled }).contains(&at)
+    })?;
+    Some(match other.sources {
+        false => format!("the catalog reads the compiled modules in {}, and lake compiles this project into another directory ({}). What to do: let flowtract.toml name the directory lake compiles into, or unset LEAN_PATH if that names the other one; then generate the catalog again", other.called, inside(&compiled)),
+        true => format!("the catalog reads the sources in {}, and lake compiles those of another directory ({}). What to do: let flowtract.toml name the directory of the sources lake compiles; then generate the catalog again", other.called, inside(&sources)),
+    })
 }
 
 /// A new file in the directory of the system for temporary files, removed when this value goes (not when the program

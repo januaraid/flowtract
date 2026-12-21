@@ -216,7 +216,7 @@ goals module, the work package as `Translator.markedObject`, the instruction tex
 
     flowtract-verify --saved-results
 
-is not part of a verification. It reads one document `flowtract-saved-input/8` — the options
+is not part of a verification. It reads one document `flowtract-saved-input/9` — the options
 of `docs` as typed, the configuration of the project (with the root modules of the catalog, from
 which the purposes and goals are read when the specification and the proofs do not declare them), the files of the directory `docs
 --results` names, and the hand-over document of `read` if compiled artifacts are named, or
@@ -600,15 +600,14 @@ def projectTexts (l : Kernel.Loaded) (x : Catalog.Extraction) (p : ProjectIn) (n
     match Kernel.moduleOf l.env n with
     | some m => roots.contains m.getRoot
     | none => false
-  let refs (n : Name) : List Name :=
+  -- what a constant refers to, the proof of a theorem left out (used for both lists below)
+  let direct (n : Name) : List Name :=
     match l.env.find? n with
-    | some ci =>
-      let all := match ci with
-        | .thmInfo v => v.type.getUsedConstantsAsSet.toList
-        | .opaqueInfo v => v.type.getUsedConstantsAsSet.toList
-        | _ => Kernel.refsOf ci
-      all.eraseDups.filter fun r => r != n && ownProject r
+    | some (.thmInfo v) => v.type.getUsedConstantsAsSet.toList
+    | some (.opaqueInfo v) => v.type.getUsedConstantsAsSet.toList
+    | some ci => Kernel.refsOf ci
     | none => []
+  let refs (n : Name) : List Name := (direct n).eraseDups.filter fun r => r != n && ownProject r
   -- the constants of the project the named ones reach
   let mut seen : List Name := []
   let mut work := named.filter ownProject
@@ -667,9 +666,7 @@ def projectTexts (l : Kernel.Loaded) (x : Catalog.Extraction) (p : ProjectIn) (n
               | .str _ last => ["ctorIdx", "toCtorIdx", "ctorElim", "ctorElimType"].contains last
               | _ => false) then n.getPrefix else n
   let outside := (seen.flatMap fun n =>
-    match l.env.find? n with
-    | some ci => ((Kernel.refsOf ci).filter fun r => !ownProject r && l.own r).map typeOf
-    | none => []).eraseDups.map fun n =>
+    ((direct n).filter fun r => !ownProject r && l.own r).map typeOf).eraseDups.map fun n =>
       { name := n, module := (Kernel.moduleOf l.env n).getD .anonymous }
   let named := names.reverse
   return { text := fun d => (texts.lookup d).join, deps := fun d => (deps.lookup d).join, outside

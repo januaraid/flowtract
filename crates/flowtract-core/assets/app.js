@@ -1918,6 +1918,10 @@
       w.appendChild(h('p', { class: 'lead' }, head));
       if (head.length < c.project.about.length) w.appendChild(fold('説明の続き', function () { return h('p', { class: 'meta' }, c.project.about.slice(head.length)); }, 'sm'));
     }
+    // only in a catalog made from compiled modules that are not known to be those of the present sources
+    var old = c.project.notCurrent || [];
+    if (old.indexOf('project') >= 0) w.appendChild(h('p', { class: 'warn' }, 'このカタログの内容は、現在の Lean のソースより古い可能性があります。'));
+    if (old.indexOf('baseline') >= 0) w.appendChild(h('p', { class: 'warn' }, '比較元の内容は、比較元の現在の Lean のソースと違う可能性があります。'));
     var names = c.targets.map(function (t) { return [t.name, t.title]; });
     var lost = P.status && P.status.unusable || [];
     P.results.concat(lost).forEach(function (sr) { if (sr.target && !names.some(function (n) { return n[0] === sr.target; })) names.push([sr.target, '']); });

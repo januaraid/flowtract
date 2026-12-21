@@ -201,9 +201,8 @@ structure Doc where
   /-- The texts of the Lean sources among them; a text whose SHA-256 is not the one listed is left
   out, and so is a file that is not UTF-8. -/
   texts : List (Saved.SourceFile × String)
-  /-- Whether `lake` found the compiled modules of the project up to date with its sources, or why
-  that is not known. -/
-  compiled : Except String Unit
+  /-- What the shell found out about the compiled modules that are read. -/
+  compiled : Saved.Compiled
   /-- What to do where the compiled modules cannot be loaded, in the words of the shell, which looked at
   the packages of the project before. No text of this program sends the user to `lake` itself. -/
   advice : String
@@ -235,7 +234,7 @@ def sourceTextsIn : Json → Except String (List (Saved.SourceFile × Option Str
 def docIn (j : Json) : Except String Doc := do
   Reader.onlyKeys "the document" ["schema", "options", "project", "files", "read"] j
   let schema ← Reader.strField j "schema"
-  if schema != "flowtract-saved-input/8" then throw ("input document: unknown schema " ++ schema)
+  if schema != "flowtract-saved-input/9" then throw ("input document: unknown schema " ++ schema)
   let p ← Reader.field j "project"
   Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "schemas", "goals", "roots", "sources", "compiled", "advice"] p
   let strings (k : String) : Except String (List String) := do
@@ -266,10 +265,15 @@ def docIn (j : Json) : Except String Doc := do
            | .null => pure none
            | r => do pure (some (← Reader.readInput r))
          sources, texts
-         compiled := ← match ← Reader.field p "compiled" with
-           | .bool true => pure (.ok ())
-           | .str why => pure (.error why)
-           | _ => throw "input document: key compiled is neither true nor a string"
+         compiled := ← do
+           let c ← Reader.field p "compiled"
+           Reader.onlyKeys "compiled" ["upToDate", "directories", "unchanged"] c
+           let fact (k : String) : Except String (Except String Unit) := do
+             match ← Reader.field c k with
+             | .bool true => pure (.ok ())
+             | .str why => pure (.error why)
+             | _ => throw ("input document: key " ++ k ++ " is neither true nor a string")
+           pure { upToDate := ← fact "upToDate", directories := ← fact "directories", unchanged := ← fact "unchanged" }
          advice := ← Reader.strField p "advice" }
 
 /-- The compiled project, with the modules of the proofs if they can be loaded. `proofs`:

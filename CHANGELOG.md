@@ -18,9 +18,13 @@ saved by an earlier build is shown as made with another one.
   catalog.** `docs` reads the compiled modules in the project's `.lake/build`. When they were not the
   compilation of the present sources (not built after a change, or the build failed), the catalog
   showed the older requirements beside a saved result of the present ones. `docs` now asks `lake`
-  whether the modules are up to date (it builds and fetches nothing). If they are not, it warns,
-  writes `"compiledUpToDate": false` in its answer, and shows a saved result as one whose
-  correspondence cannot be confirmed. What to do: `lake build`, then `flowtract docs` again.
+  (it builds and fetches nothing) whether its modules are up to date and where they are, compares
+  that with the directories it reads (`lib` and `src` in `flowtract.toml`, the packages,
+  `LEAN_PATH`), and looks whether the files changed while it read them. If one of these does not
+  hold or is not known, it warns with the reason, writes `"compiledUpToDate": false` in its answer
+  (`"baselineUpToDate"` for a baseline), says it in one sentence on the overview of the catalog,
+  and shows a saved result as one whose correspondence cannot be confirmed. What to do, as a rule:
+  `lake build`, then `flowtract docs` again.
 - **The work package said "NOT COMPLETE" without a reason** when a statement used an instance
   that Lean had proved with auxiliary theorems (an own `Decidable` instance, for example).
 
@@ -35,6 +39,8 @@ saved by an earlier build is shown as made with another one.
   is established, and gives the author's reason for each. When only the satisfiability theorem is
   missing it says so, and what to do in each case. When a theorem does not fit its goal it names
   a difference between `used` and the type of the theorem as a possible cause.
+- In the text report control characters and controls of the text direction in texts of an author are
+  written as visible numbers (`\u001b`), as line breaks were before.
 - **`flowtract describe` lists the supported SQL.** A refusal (exit code 4) names the construct in the
   words of SQL (JOIN, GROUP BY) beside the name of the analyzer, and says what to do next.
 - **`flowtract import-bq-schema`** says what it expects when it is given the column list of

@@ -20,6 +20,7 @@ artifact, proof, statement, assumption or place of a proposition arrives as a di
 belongs to; that a source edited without a new build of the user is never shown as corresponding (what `lake` says
 reaches the judgement), nor one of a project in which a module can read a Lean source or flowtract.toml as text, also
 when it was built again, nor a file that a module reads while it is compiled; that `docs --results` fetches no toolchain;
+that compiled modules in another directory than the one of lake, or changed during the run, are never the ground of "corresponds", and are named;
 that the record of a requirement stays readable when another one is changed; that a file of an earlier format does not
 take the other results with it; that a requirement of the author under the reserved identifier is named;
 that files that were altered, are of another version or contradict themselves (also when the hash of the first
@@ -174,6 +175,73 @@ def check_changes(x, project, results):
 
 
 COMPILED = ["specification", "schemas", "proofs", "projectSemantics"]
+
+
+def check_directories(x):
+    """The compiled modules `docs` reads are not those lake speaks about, or change while it reads them."""
+    print("compiled modules in another directory than the one of lake, or changed during the run")
+    r = x.r
+    project = x.made.project("dataform", "saved-directories")
+    requirements, toml, lakefile = project / "Shop" / "PipelineTest" / "Requirements.lean", project / "flowtract.toml", project / "lakefile.toml"
+    lake(r, project)
+    shutil.copytree(project / ".lake" / "build" / "lib" / "lean", project / ".lake" / "kept")
+    replace_in(toml, 'lib = ".lake/build/lib/lean"', 'lib = ".lake/kept"')
+    results = x.fresh("results")
+    code, _, err = r.run("verify", [*r.pipeline("dataform", project), "--save-result", results])
+    check(code == 0, f"the project whose lib is a copy of the compiled modules is verified and saved (exit {code}: {text(err)[:200]})")
+
+    def unconfirmed(what, words, options=()):
+        out = x.fresh("catalog")
+        code, said, found = docs(r, project, out, ["--results", results, *AXES, "--framework", "dataform", "--compiled", r.real / "dataform" / "compile.json", *options])
+        s = found[0] if found else {"correspondence": None, "comparisons": []}
+        catalog = json.loads((out / "catalog.json").read_text(encoding="utf-8")) if code == 0 else {"project": {}}
+        check(code == 0 and s["correspondence"] == "cannotBeConfirmed" and missing(s) == COMPILED and not different(s), f"{what}: the saved result cannot be confirmed (exit {code}, {s['correspondence']}: {missing(s)}, {different(s)} {text(said)[:200]})")
+        check(words in text(said) and '"compiledUpToDate":false' in text(said) and catalog["project"].get("notCurrent") == ["project"], f"{what}: the warning says why, and the answer and the catalog that it is not known to be current ({text(said)[:400]})")
+        whole = json.dumps([s, catalog["project"]]).replace("\\\\", "/")
+        check(words in whole and not any(p.as_posix() in whole for p in (x.tmp, x.tmp.resolve(), REPO)), f"{what}: the reason stands at the identifications and names no path of this machine")
+
+    unconfirmed("lib names a copy, nothing changed", ".lake/kept (lib in flowtract.toml)")
+    old = requirements.read_text(encoding="utf-8")
+    requirements.write_text(old.replace('title := "', 'title := "changed '), encoding="utf-8", newline="\n")
+    lake(r, project)
+    unconfirmed("lib names an older copy, the project built again", ".lake/kept (lib in flowtract.toml)")
+    # lake compiles into another directory, and lib still names the default one with the older modules
+    replace_in(toml, 'lib = ".lake/kept"', 'lib = ".lake/build/lib/lean"')
+    settings = lakefile.read_text(encoding="utf-8")
+    lakefile.write_text('buildDir = "build2"\n' + settings, encoding="utf-8", newline="\n")
+    requirements.write_text(old, encoding="utf-8", newline="\n")
+    lake(r, project)
+    code, said, _ = docs(r, project, x.fresh("catalog"))
+    check(code == 0 and "build2/lib/lean" in text(said) and '"compiledUpToDate":false' in text(said), f"buildDir of the lakefile names another directory than lib: said (exit {code}: {text(said)[:300]})")
+    shutil.rmtree(project / "build2")
+    lakefile.write_text(settings, encoding="utf-8", newline="\n")
+    lake(r, project)
+    # the same project as the baseline of one that is current: the answer tells the two apart
+    base = x.fresh("baseline")
+    shutil.copytree(project, base)
+    replace_in(base / "flowtract.toml", 'lib = ".lake/build/lib/lean"', 'lib = ".lake/kept"')
+    code, said, _ = docs(r, project, x.fresh("catalog"), ["--baseline", base])
+    check(code == 0 and "compiled modules of the baseline" in text(said) and '"compiledUpToDate":true,"baselineUpToDate":false' in text(said), f"a baseline read from another directory is named as the baseline (exit {code}: {text(said)[:300]})")
+    code, _, _ = r.run("verify", [*r.pipeline("dataform", project), "--save-result", results])
+    # a compiled module is written again and again while docs runs, with the same content: lake finds it up to date
+    module, done = project / ".lake" / "build" / "lib" / "lean" / "Shop" / "PipelineTest" / "Requirements.olean", threading.Event()
+
+    def touch():
+        while not done.wait(0.05):
+            try:
+                os.utime(module)
+            except OSError:
+                pass
+
+    writer = threading.Thread(target=touch)
+    writer.start()
+    try:
+        unconfirmed("a compiled module written during the run", "were changed while the catalog was generated")
+    finally:
+        done.set()
+        writer.join()
+    s = x.shown("dataform", project, results, what="the same project left alone")
+    check(code == 0 and s["correspondence"] == "corresponds", f"the same project left alone corresponds ({s['correspondence']}: {missing(s)}, {different(s)})")
 
 
 def check_display(x, project, results):
@@ -950,6 +1018,7 @@ def main():
             check_writing(x, project)
             check_not_established(x, project)
             check_changes(x, project, results)
+        check_directories(x)
         check_texts_read(x)
         check_records(x)
         check_reserved(x)

@@ -447,6 +447,50 @@ fn generator_said(stderr: &str) -> (String, String) {
     (said, last.map(|n| format!(". The last definition whose table it began to evaluate: {}", n)).unwrap_or_default())
 }
 
+/// A project the catalog reads, with what is known about its compiled modules.
+struct Asked<'a> {
+    project: &'a Project,
+    baseline: bool,
+    directories: Vec<PathBuf>,
+    sources: Vec<PathBuf>,
+    whole: Option<&'a [area::SourcePlace]>,
+    before: workspace::Seen,
+    compiled: workspace::Compiled,
+}
+
+impl<'a> Asked<'a> {
+    fn of(p: &'a Project, baseline: bool, places: &'a Places, results: bool, limits: &Limits, started: Instant) -> Result<Asked<'a>, Outcome> {
+        let named = p.manifest.verify.iter().flat_map(|v| v.specification.iter().chain(v.proofs.iter().filter(|_| results)));
+        let mut modules: Vec<String> = Vec::new();
+        for m in p.manifest.roots.iter().chain(named) {
+            if !modules.contains(m) {
+                modules.push(m.clone());
+            }
+        }
+        // the generator also searches the directories the caller's LEAN_PATH names, before all others
+        let given: Vec<PathBuf> = std::env::var_os("LEAN_PATH").iter().flat_map(std::env::split_paths).filter(|d| !d.as_os_str().is_empty()).map(|d| p.dir.join(d)).filter(|d| d.is_dir()).collect();
+        let from = |at: &PathBuf, sources: bool, called: String| workspace::ReadFrom { at: at.clone(), sources, called };
+        let read: Vec<workspace::ReadFrom> = std::iter::once(from(&p.lib, false, format!("{} (lib in flowtract.toml)", p.manifest.lib)))
+            .chain(places.package_libs.iter().map(|d| from(d, false, "the default build directory of a required package".into())))
+            .chain(given.iter().map(|d| from(d, false, "a directory the environment variable LEAN_PATH names".into())))
+            .chain(std::iter::once(from(&p.src, true, format!("{} (src in flowtract.toml)", p.manifest.src))))
+            .collect();
+        let directories: Vec<PathBuf> = read.iter().filter(|r| !r.sources).map(|r| r.at.clone()).collect();
+        let sources = p.manifest.roots.iter().map(|r| p.src.join(r.replace('.', "/"))).flat_map(|at| [at.with_extension("lean"), at]).collect::<Vec<_>>();
+        let whole = if results { places.whole.as_ref().map(|w| w.0.as_slice()) } else { None };
+        let before = workspace::Seen::now(&directories, &sources, whole);
+        let compiled = workspace::compiled(&p.dir, &modules, &read, &limits.bounds(started), |by| limits.interrupted(by, NO_CATALOG))?;
+        Ok(Asked { project: p, baseline, directories, sources, whole, before, compiled })
+    }
+
+    /// Looks at the files once more, when all was read.
+    fn again(&mut self) {
+        if workspace::Seen::now(&self.directories, &self.sources, self.whole) != self.before {
+            self.compiled.unchanged = Some(workspace::CHANGED.to_string());
+        }
+    }
+}
+
 fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &Path), limits: &Limits, started: Instant, gate: &Gate) -> Result<Outcome, Outcome> {
     let revision = label("--revision", &labels.revision)?;
     let baseline_revision = label("--baseline-revision", &labels.baseline_revision)?;
@@ -466,25 +510,15 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
     let places = Places::of(&p, false, args.saved);
     let baseline_places = baseline.as_ref().map(|b| Places::of(b, true, args.saved));
     // whether what is read is what the sources say: the catalog is written either way, and what is not known is said
-    // (one question per project, over every module read for the catalog and for the saved results)
-    let mut outdated = None;
-    for (q, results) in std::iter::once((&p, args.saved)).chain(baseline.as_ref().map(|b| (b, false))) {
-        let named = q.manifest.verify.iter().flat_map(|v| v.specification.iter().chain(v.proofs.iter().filter(|_| results)));
-        let mut modules: Vec<String> = Vec::new();
-        for m in q.manifest.roots.iter().chain(named) {
-            if !modules.contains(m) {
-                modules.push(m.clone());
-            }
-        }
-        if let Some(why) = workspace::up_to_date(&q.dir, &modules, &limits.bounds(started), |by| limits.interrupted(by, NO_CATALOG))? {
-            eprintln!("WARNING: the catalog is generated from the compiled modules of {}, which may be older than its Lean sources: {}", shown(&q.typed), why);
-            if std::ptr::eq(q, &p) {
-                outdated = Some(why);
-            }
-        }
+    // (one question per project, over every module read for the catalog and for the saved results). What is read is
+    // looked at before lake is asked and once more when all was read
+    let mut asked = vec![Asked::of(&p, false, &places, args.saved, limits, started)?];
+    if let (Some(b), Some(at)) = (&baseline, &baseline_places) {
+        asked.push(Asked::of(b, true, at, false, limits, started)?);
     }
-    let saved_results = match args.saved {
-        true => Some(saved::results(&p, &places, &args.typed, outdated.as_deref(), verifier, &limits.bounds(started), |by| limits.interrupted(by, NO_CATALOG))?),
+    let compare = |c: &workspace::Compiled| saved::results(&p, &places, &args.typed, c, verifier, &limits.bounds(started), |by| limits.interrupted(by, NO_CATALOG));
+    let mut saved_results = match args.saved {
+        true => Some(compare(&asked[0].compiled)?),
         false => None,
     };
     let inputs = Inputs {
@@ -539,13 +573,13 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
             cmd.arg("--baseline-input-schemas").arg(c);
         }
     }
-    let mut packages = baseline_places.map(|b| b.package_libs).unwrap_or_default();
+    let mut packages = baseline_places.as_ref().map(|b| b.package_libs.clone()).unwrap_or_default();
     for lib in &packages {
         cmd.arg("--baseline-path").arg(shown(lib));
     }
-    for lib in places.package_libs {
-        cmd.arg("--path").arg(shown(&lib));
-        packages.push(lib);
+    for lib in &places.package_libs {
+        cmd.arg("--path").arg(shown(lib));
+        packages.push(lib.clone());
     }
     // the generator exists and the inputs were read: not being able to start it is a
     // failure of the processing
@@ -590,6 +624,17 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
         });
     }
     let text = String::from_utf8(stdout).map_err(|_| Outcome::Failed("the model of the generator is not UTF-8 text".into()))?;
+    asked.iter_mut().for_each(Asked::again);
+    for a in &asked {
+        if let Some(why) = a.compiled.why() {
+            eprintln!("WARNING: the catalog is generated from the compiled modules of the {} {}, which may be older than its Lean sources: {}", if a.baseline { "baseline" } else { "project" }, shown(&a.project.typed), why);
+        }
+    }
+    if asked[0].compiled.unchanged.is_some() && saved_results.is_some() {
+        // compared with what was read before the change: judged again, with this fact
+        saved_results = Some(compare(&asked[0].compiled)?);
+    }
+    let current = |baseline: bool| asked.iter().find(|a| a.baseline == baseline).map(|a| a.compiled.why().is_none());
 
     let id = p.manifest.id.clone().unwrap_or_else(|| p.manifest.roots.first().map(|r| r.to_lowercase().replace('.', "-")).unwrap_or_default());
     let opts = catalog::Options {
@@ -603,6 +648,7 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
             ("generator".into(), "flowtract-model".into()),
             ("compared".into(), if baseline.is_some() { "yes".into() } else { "no".into() }),
         ],
+        not_current: [("project", false), ("baseline", true)].into_iter().filter(|(_, b)| current(*b) == Some(false)).map(|(n, _)| n).collect(),
         saved_status: saved_results.as_ref().map(|r| r.1.clone()),
         saved_results: saved_results.map(|r| r.0),
     };
@@ -619,14 +665,15 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
         eprintln!("WARNING: {}", SAVED_WARNING);
     }
     Ok(Outcome::Delivered(format!(
-        "{{\"operation\":\"docs\",\"outcome\":\"delivered\",\"out\":{},\"entry\":{},\"files\":{},\"bytes\":{},\"compared\":{},\"compiledUpToDate\":{}}}",
+        "{{\"operation\":\"docs\",\"outcome\":\"delivered\",\"out\":{},\"entry\":{},\"files\":{},\"bytes\":{},\"compared\":{},\"compiledUpToDate\":{},\"baselineUpToDate\":{}}}",
         json_str(&shown(&out.typed)),
         json_str(&shown(&out.typed.join("catalog.json"))),
         files.len(),
         bytes,
         baseline.is_some(),
-        // false: not known to be; the reason is in the warning
-        outdated.is_none()
+        // false: not known to be, the reason is in the warning; null: no baseline
+        current(false) == Some(true),
+        current(true).map_or("null", |c| if c { "true" } else { "false" })
     )))
 }
 
