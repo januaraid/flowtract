@@ -2935,8 +2935,11 @@ def check_same_content(as_text, report, what):
             found.append(line.strip())
         return [] if found == ["(none)"] else [x.removeprefix("- ") for x in found]
 
-    open_conditions = [f"{c.get('condition')}: {c.get('text')}" for c in report.get("unformalizedConditions", [])]
-    check(listed("Conditions written in words without a formal proposition") == open_conditions, f"{what}: the text report lists the conditions without a proposition of the JSON report")
+    open_conditions = [line for c in report.get("unformalizedConditions", []) for line in (
+        f"{c.get('condition')}: {c.get('text')}",
+        f"why it is not formalized (the author's words): {c['notFormalizedBecause']}" if c["notFormalizedBecause"] is not None
+        else "why it is not formalized: not stated by the author")]
+    check(listed("Conditions written in words without a formal proposition") == open_conditions, f"{what}: the text report lists the conditions without a proposition of the JSON report, each with its reason")
     for heading, key in (("Assumptions that need confirmation outside Flowtract", "needingOutsideConfirmation"), ("Assumptions stated and not used", "unusedInThisRun"),
                          ("Assumptions whose use could not be determined", "undetermined")):
         names = [a.get("name") for a in report.get("assumptions", {}).get(key, [])]
