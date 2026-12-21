@@ -1,0 +1,69 @@
+---
+name: flowtract
+description: Write formal requirements in Lean for a final table of a Dataform or dbt pipeline on BigQuery, prove that the compiled SQL satisfies them, and check the result with the Flowtract command line. Use when a user wants to formalize, change, prove or verify requirements of a data pipeline with Flowtract, or to understand a Flowtract verification report.
+---
+
+# Flowtract
+
+Flowtract checks, deterministically and without any AI, that compiled SQL satisfies a formal
+specification written in Lean. You (an AI or a person) write requirements and proofs;
+Flowtract checks them. People decide whether a requirement is the right one.
+
+This skill is a list of steps. The rules you must follow and the details of every command come
+from the command line itself, not from this file:
+
+1. **Run `flowtract describe` first** (`--format json` for the machine-readable form). It lists
+   the operations, their options, the exit codes, the work tasks with their rules, the steps of
+   the work and what Flowtract does not judge. If this file and `describe` disagree, `describe`
+   wins.
+2. For every task, run `flowtract instruct --task <task> … --out <directory outside the project>`
+   and read `FLOWTRACT-INSTRUCTIONS.md` there (the same content is in
+   `flowtract-work-package.json`). Follow its rules.
+
+## Scenes and the commands, in order
+
+- **Start in a Dataform or dbt project**: the user installs Flowtract and Lean (README). Create a
+  directory `flowtract/` with a Lean project that requires the formal package of the installed
+  release (`flowtract --version` prints the line for `lakefile.toml`) and a `flowtract.toml`
+  (`docs/verify-guide.md` §2 of the release). Add `.flowtract/` to `.gitignore`.
+- **Declare the schemas of the external input tables**: get the table metadata with the user's
+  permission (`bq show --format=json <table>`), convert it with
+  `flowtract import-bq-schema <Constant> < metadata.json`, put the output into a module of the
+  project, name the constant under `schemas` in `[catalog]`, delete the metadata file. Never
+  transcribe a schema by hand.
+- **Compile**: run `dataform compile --json` or `dbt compile` yourself. Find what can change the
+  compiled SQL (vars, environment variables, targets, dates, Jinja or JavaScript branches,
+  incremental and full-refresh paths), list those conditions, show the user a plan of which
+  combinations to compile and verify, and say which ones stay unverified. Flowtract verifies the
+  artifacts it is given and nothing else.
+- **Write a new requirement system**: `flowtract instruct --task formalize --project <dir>
+  --target <full table name> --out <dir>`. Ask the people who own the table what they need; the
+  present SQL shows what the table does, not what it must do. Write a usage scene for every
+  condition (ask; never invent one). Then `flowtract check --artifact requirement --project <dir>
+  --target <name>`, and `flowtract instruct --task repair --artifact requirement …` if it reports
+  problems.
+- **Change requirements**: `flowtract instruct --task amend --project <dir> --target <name>
+  --out <dir>`. Keep unchanged requirements as they are. Report every added assumption with why
+  it is valid and how to confirm it outside.
+- **Prove**: `flowtract instruct --task prove` with the pipeline options (`describe` lists them).
+  Write the proofs and the evidence list; check with `flowtract check --artifact proof`; then
+  `flowtract verify`. If satisfiability of the assumptions cannot be proved, look for a
+  contradiction or a missing piece and explain it; a proof you could not find is not a
+  contradiction and not a violation.
+- **A goal is false**: write a counterexample with as little and as simple data as shows the
+  violation; `check --artifact proof` and `verify` check it. Tell the user whether the SQL or the
+  requirement looks wrong; they decide.
+- **Re-verify after a change of SQL**: compile again and run `flowtract verify`. Proofs that no
+  longer fit are reported; fix the proofs, never the requirement, unless its owner changes it.
+- **Save and review**: `flowtract verify … --save-result <file outside the project>`, then
+  `flowtract docs --requirements <dir> --results <dir of saved results> --out <dir>` and open the
+  catalog. Saved results may hold confidential SQL and schemas.
+- **Readability of the specification**: `flowtract docs` writes `quality.json`; fix the rows of
+  the classes `missing` and `metadata` for your target (titles, names, usage scenes).
+
+## Report to the user
+
+Always say: what was verified (exit code 0 of `verify` only), what is assumed and must be
+confirmed outside, which conditions have no formal proposition, which compile conditions were
+not verified, and what you could not do. Never call anything verified that `verify` did not
+establish.
