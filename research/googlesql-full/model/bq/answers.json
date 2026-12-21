@@ -1,0 +1,877 @@
+{
+ "01_inner_join": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "10",
+    "1",
+    "100"
+   ],
+   [
+    "1",
+    "10",
+    "1",
+    "100"
+   ],
+   [
+    "1",
+    "11",
+    "1",
+    "100"
+   ],
+   [
+    "1",
+    "11",
+    "1",
+    "100"
+   ]
+  ]
+ },
+ "02_left_join": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "10",
+    "1",
+    "100"
+   ],
+   [
+    "1",
+    "10",
+    "1",
+    "100"
+   ],
+   [
+    "1",
+    "11",
+    "1",
+    "100"
+   ],
+   [
+    "1",
+    "11",
+    "1",
+    "100"
+   ],
+   [
+    "2",
+    "20",
+    null,
+    null
+   ],
+   [
+    null,
+    "30",
+    null,
+    null
+   ]
+  ]
+ },
+ "03_full_join": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "10",
+    "1",
+    "100"
+   ],
+   [
+    "1",
+    "10",
+    "1",
+    "100"
+   ],
+   [
+    "1",
+    "11",
+    "1",
+    "100"
+   ],
+   [
+    "1",
+    "11",
+    "1",
+    "100"
+   ],
+   [
+    "2",
+    "20",
+    null,
+    null
+   ],
+   [
+    null,
+    "30",
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    "3",
+    "300"
+   ],
+   [
+    null,
+    null,
+    null,
+    "400"
+   ]
+  ]
+ },
+ "04_left_join_on_filter": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "10",
+    "100"
+   ],
+   [
+    "1",
+    "10",
+    "100"
+   ],
+   [
+    "1",
+    "11",
+    null
+   ],
+   [
+    "2",
+    "20",
+    null
+   ],
+   [
+    null,
+    "30",
+    null
+   ]
+  ]
+ },
+ "05_left_join_where": {
+  "ok": true,
+  "rows": [
+   [
+    "2",
+    "20",
+    null
+   ],
+   [
+    null,
+    "30",
+    null
+   ]
+  ]
+ },
+ "06_join_on_error_elsewhere": {
+  "ok": false,
+  "message": "division by zero: 10 / 0"
+ },
+ "07_group_by_null_key": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "5",
+    "2",
+    "1"
+   ],
+   [
+    null,
+    "15",
+    "2",
+    "2"
+   ],
+   [
+    "2",
+    null,
+    "1",
+    "0"
+   ]
+  ]
+ },
+ "08_min_max_null": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "5",
+    "5"
+   ],
+   [
+    null,
+    "7",
+    "8"
+   ],
+   [
+    "2",
+    null,
+    null
+   ]
+  ]
+ },
+ "09_aggregate_empty": {
+  "ok": true,
+  "rows": [
+   [
+    null,
+    "0",
+    null,
+    null
+   ]
+  ]
+ },
+ "10_group_by_empty": {
+  "ok": true,
+  "rows": []
+ },
+ "11_sum_overflow_between": {
+  "ok": false,
+  "message": "Error in SUM aggregation: integer overflow"
+ },
+ "12_sum_overflow_total": {
+  "ok": false,
+  "message": "Error in SUM aggregation: integer overflow"
+ },
+ "13_having_error_group": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "1"
+   ],
+   [
+    null,
+    "2"
+   ]
+  ]
+ },
+ "14_any_value": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "5"
+   ]
+  ]
+ },
+ "15_array_agg_order": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    [
+     "5",
+     "6",
+     "7"
+    ]
+   ]
+  ]
+ },
+ "16_array_agg_keeps_null": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "2"
+   ]
+  ]
+ },
+ "17_array_agg_null_output": {
+  "ok": false,
+  "message": "Array cannot have a null element; error in writing field vs"
+ },
+ "18_if_unselected_error": {
+  "ok": true,
+  "rows": [
+   [
+    "10",
+    "5"
+   ],
+   [
+    "10",
+    "0"
+   ],
+   [
+    "7",
+    null
+   ]
+  ]
+ },
+ "19_case_unselected_error": {
+  "ok": true,
+  "rows": [
+   [
+    "10",
+    "5"
+   ],
+   [
+    "10",
+    "0"
+   ],
+   [
+    "7",
+    "-1"
+   ]
+  ]
+ },
+ "20_coalesce_unselected_error": {
+  "ok": true,
+  "rows": [
+   [
+    "10"
+   ],
+   [
+    "10"
+   ],
+   [
+    "7"
+   ]
+  ]
+ },
+ "21_if_selected_error": {
+  "ok": false,
+  "message": "division by zero: 10 / 0"
+ },
+ "22_where_and_guard": {
+  "ok": true,
+  "rows": [
+   [
+    "10",
+    "2"
+   ]
+  ]
+ },
+ "23_where_and_guard_reversed": {
+  "ok": false,
+  "message": "division by zero: 10 / 0"
+ },
+ "24_where_or_guard": {
+  "ok": true,
+  "rows": [
+   [
+    "10",
+    "2"
+   ],
+   [
+    "10",
+    "0"
+   ]
+  ]
+ },
+ "25_filtered_row_error": {
+  "ok": true,
+  "rows": [
+   [
+    "5"
+   ]
+  ]
+ },
+ "26_filtered_row_error_subquery": {
+  "ok": true,
+  "rows": [
+   [
+    "5"
+   ]
+  ]
+ },
+ "27_aggregate_filtered_error": {
+  "ok": true,
+  "rows": [
+   [
+    "5"
+   ]
+  ]
+ },
+ "28_safe_div": {
+  "ok": true,
+  "rows": [
+   [
+    "10",
+    "5"
+   ],
+   [
+    "10",
+    null
+   ],
+   [
+    "7",
+    null
+   ]
+  ]
+ },
+ "29_safe_argument_error": {
+  "ok": false,
+  "message": "division by zero: 10 / 0"
+ },
+ "30_safe_abs_min": {
+  "ok": true,
+  "rows": [
+   [
+    null
+   ],
+   [
+    "3"
+   ]
+  ]
+ },
+ "31_div_truncates": {
+  "ok": true,
+  "rows": [
+   [
+    "-7",
+    "2",
+    "-3"
+   ],
+   [
+    "7",
+    "-2",
+    "-3"
+   ],
+   [
+    "-7",
+    "-2",
+    "3"
+   ]
+  ]
+ },
+ "32_div_min_by_minus_one": {
+  "ok": false,
+  "message": "Integer Overflow"
+ },
+ "33_row_number_ties": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "a"
+   ]
+  ]
+ },
+ "34_row_number_nulls_asc": {
+  "ok": true,
+  "rows": [
+   [
+    null,
+    "1"
+   ],
+   [
+    "1",
+    "2"
+   ],
+   [
+    "2",
+    "3"
+   ]
+  ]
+ },
+ "35_row_number_nulls_desc": {
+  "ok": true,
+  "rows": [
+   [
+    "2",
+    "1"
+   ],
+   [
+    "1",
+    "2"
+   ],
+   [
+    null,
+    "3"
+   ]
+  ]
+ },
+ "36_lag": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    null
+   ],
+   [
+    "2",
+    "5"
+   ],
+   [
+    "3",
+    null
+   ]
+  ]
+ },
+ "37_running_sum": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "5"
+   ],
+   [
+    "2",
+    "5"
+   ],
+   [
+    "3",
+    "12"
+   ]
+  ]
+ },
+ "38_running_sum_range_ties": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "5",
+    "11"
+   ],
+   [
+    "1",
+    "6",
+    "11"
+   ],
+   [
+    "2",
+    "7",
+    "18"
+   ]
+  ]
+ },
+ "39_limit_unordered": {
+  "ok": true,
+  "rows": [
+   [
+    "1"
+   ],
+   [
+    "2"
+   ]
+  ]
+ },
+ "40_limit_ties": {
+  "ok": true,
+  "rows": [
+   [
+    "0",
+    "7"
+   ],
+   [
+    "1",
+    "5"
+   ]
+  ]
+ },
+ "41_unnest_comma": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "a"
+   ],
+   [
+    "1",
+    "b"
+   ],
+   [
+    "1",
+    "a"
+   ]
+  ]
+ },
+ "42_unnest_left": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "a"
+   ],
+   [
+    "1",
+    "b"
+   ],
+   [
+    "1",
+    "a"
+   ],
+   [
+    "2",
+    null
+   ],
+   [
+    "3",
+    null
+   ]
+  ]
+ },
+ "43_array_length": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "3"
+   ],
+   [
+    "2",
+    "0"
+   ],
+   [
+    "3",
+    null
+   ]
+  ]
+ },
+ "44_distinct_null": {
+  "ok": true,
+  "rows": [
+   [
+    "1"
+   ],
+   [
+    null
+   ]
+  ]
+ },
+ "45_union_all": {
+  "ok": true,
+  "rows": [
+   [
+    "1"
+   ],
+   [
+    "1"
+   ],
+   [
+    "2"
+   ],
+   [
+    null
+   ],
+   [
+    "1"
+   ],
+   [
+    "1"
+   ],
+   [
+    "3"
+   ],
+   [
+    null
+   ]
+  ]
+ },
+ "46_exists_correlated": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "10"
+   ],
+   [
+    "1",
+    "11"
+   ]
+  ]
+ },
+ "47_scalar_subquery_none": {
+  "ok": true,
+  "rows": [
+   [
+    "10",
+    null
+   ],
+   [
+    "11",
+    null
+   ],
+   [
+    "20",
+    null
+   ],
+   [
+    "30",
+    null
+   ]
+  ]
+ },
+ "48_scalar_subquery_many": {
+  "ok": false,
+  "message": "Scalar subquery produced more than one element"
+ },
+ "49_subquery_unselected_branch": {
+  "ok": false,
+  "message": "Scalar subquery produced more than one element"
+ },
+ "50_string_order": {
+  "ok": true,
+  "rows": [
+   [
+    "a",
+    "B",
+    false,
+    false
+   ],
+   [
+    "",
+    "a",
+    true,
+    false
+   ],
+   [
+    "é",
+    "z",
+    false,
+    false
+   ],
+   [
+    "～",
+    "😀",
+    true,
+    false
+   ],
+   [
+    "ab",
+    "abc",
+    true,
+    false
+   ],
+   [
+    null,
+    "a",
+    null,
+    null
+   ]
+  ]
+ },
+ "51_string_functions": {
+  "ok": true,
+  "rows": [
+   [
+    "abc",
+    "3",
+    "ABC",
+    "abcx"
+   ],
+   [
+    "",
+    "0",
+    "",
+    "x"
+   ],
+   [
+    "日本",
+    "2",
+    "日本",
+    "日本x"
+   ],
+   [
+    "😀",
+    "1",
+    "😀",
+    "😀x"
+   ],
+   [
+    null,
+    null,
+    null,
+    null
+   ]
+  ]
+ },
+ "52_empty_string_key": {
+  "ok": true,
+  "rows": [
+   [
+    "",
+    "2"
+   ],
+   [
+    null,
+    "1"
+   ]
+  ]
+ },
+ "53_date_trunc_month": {
+  "ok": true,
+  "rows": [
+   [
+    "0001-01-01",
+    "0001-01-01"
+   ],
+   [
+    "0001-01-31",
+    "0001-01-01"
+   ],
+   [
+    "1900-02-28",
+    "1900-02-01"
+   ],
+   [
+    "1900-03-01",
+    "1900-03-01"
+   ],
+   [
+    "1969-12-31",
+    "1969-12-01"
+   ],
+   [
+    "1970-01-01",
+    "1970-01-01"
+   ],
+   [
+    "2000-02-29",
+    "2000-02-01"
+   ],
+   [
+    "2000-03-01",
+    "2000-03-01"
+   ],
+   [
+    "9999-12-31",
+    "9999-12-01"
+   ]
+  ]
+ },
+ "54_date_add_limit": {
+  "ok": true,
+  "rows": [
+   [
+    "9999-12-31"
+   ],
+   [
+    "1970-01-02"
+   ]
+  ]
+ },
+ "55_date_add_overflow": {
+  "ok": false,
+  "message": "Overflow in DATE + INT64 operator."
+ },
+ "56_current_date_once": {
+  "ok": true,
+  "rows": [
+   [
+    true
+   ]
+  ]
+ },
+ "57_uuid_column_twice": {
+  "ok": true,
+  "rows": [
+   [
+    true
+   ]
+  ]
+ },
+ "58_uuid_with_twice": {
+  "ok": true,
+  "rows": [
+   [
+    false
+   ]
+  ]
+ }
+}

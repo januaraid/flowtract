@@ -13,7 +13,7 @@ theorem Den.mem_keysOf {key : Row → Row} {rows : List Row} {k : Row} :
     k ∈ Den.keysOf key rows ↔ ∃ r ∈ rows, key r = k := by
   simp [Den.keysOf, List.mem_eraseDups, List.mem_map]
 
-theorem nodup_eraseDups (l : List Row) : l.eraseDups.Nodup := by
+theorem nodup_eraseDups {α : Type} [BEq α] [LawfulBEq α] (l : List α) : l.eraseDups.Nodup := by
   match l with
   | [] => simp
   | a :: l =>
