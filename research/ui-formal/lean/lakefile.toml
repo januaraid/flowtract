@@ -1,0 +1,16 @@
+name = "ui-study"
+version = "0.0.0"
+defaultTargets = ["UiStudy"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, warningAsError = true }
+
+# A study (research/ui-formal/README.md). Neither the product nor formal/ depends on it.
+[[require]]
+name = "flowtract-formal"
+path = "../../../formal"
+
+[[lean_lib]]
+name = "UiStudy"
+
+[[lean_exe]]
+name = "ui-native"
+root = "UiStudy.Native"
