@@ -1,0 +1,108 @@
+# E6 の設計: 外部の AI 向けの作業インターフェース、Agent Skill、初回の導入
+
+この文書は、実装者（AI）が書いた E6 の設計である。オーナーの承認を受けていない。工程の範囲と完了の条件は
+`docs/completion-plan.md` 5.3 節の E6 の行と「E6 に加わったもの」、5.9 節にある。形式仕様（`formal/Flowtract/Assist.lean`、
+`formal/Flowtract/Cli.lean`）と食い違う場合は、形式仕様が正しい。
+
+## 0. 方針
+
+- **Flowtract は決定論的な処理だけを担う。** 探索、仮説の形成、意味の解釈（要件の文の意図、前提の妥当性、コンパイル条件の洗い出し、
+  証明の方法の発見、反例の候補の作成）は外部の AI と人に委ねる。外部の AI が作った成果物のうち、製品の保証に使う部分は、製品が決定論的に検査する
+  （要件の下書きの構造検査、証明と反例の検査、検証）。指示の文は守らせるための手段で、検査ではない。指示に従ったかどうかは、製品は判定しない（`Assist.NotJudged.rulesFollowed`）。
+- **新しい管理の仕組みを作らない。** 作業の材料は、毎回、現在の Lean の仕様とコンパイル成果物から作る（`Assist.package`）。作業の履歴、指示の版、AI の会話、コンパイル条件の一覧は、Flowtract は持たない。
+- **特定の AI に依らない。** 指示はコマンドの出力（JSON と Markdown）として渡す。Agent Skill は、その上の薄い手順書で、どの AI も普通の Markdown として読める。特定のモデル、サービス、エージェント製品、契約は要らない。
+- **規則の出どころは 1 か所。** AI に守らせる規則（`Assist.Directive`）、作業の種類ごとの規則（`Assist.taskDirectives`）、判断しない事項（`Assist.notJudged`）、手順（`Assist.workflow`）は Lean の定義で、`describe`、`instruct` の出力、Skill は、そこから描くか、そこを指す。Skill に同じ規則を書き写さない。
+
+## 1. E6 が渡すもの
+
+| もの | 中身 | 置き場所 |
+|---|---|---|
+| `flowtract describe` | コマンドラインの自己説明（`Cli.describe`: 操作、オプション、終了コード、既定の上限、注記）と、作業の説明（作業の種類ごとの成果物・規則とその文・手順、判断しない事項）。プロジェクトを読まず、何も書かない | `Cli.describe`（既存）、`Assist.workDescription`（新規）。実行は Lean の定義そのもの |
+| `flowtract instruct --task formalize\|amend\|prove\|repair` | 作業パッケージ（JSON）と、説明の文章（Markdown）。`prove` は既存 | `Assist.package`（既存の契約）、検査のプログラム `flowtract-verify` |
+| 指示の雛形 | 説明の文章の固定の文と、規則の文（`Directive.text`） | `Assist.Directive.text`（新規）、`formal/Verifier/Instructions.lean` |
+| Agent Skill | 利用の場面ごとの手順。コマンドの使い方と、製品が判断しないことの扱い。規則の本文は `describe` を指す | リポジトリの `skills/flowtract/`。配布物の `skills/flowtract/` |
+| `flowtract init` | Dataform・dbt のリポジトリの中に、Lean のプロジェクト（`flowtract.toml`、`lakefile.toml`、`lean-toolchain`、要件・前提・証明の雛形、`.gitignore`）を作る。既にあるファイルは置き換えない | 雛形の中身は Lean の定義（`Flowtract.Init`、新規）。書き込みは Rust |
+| `flowtract upgrade` | プロジェクトが要求している形式パッケージの版と、この実行ファイルの版の違い、要る変更（`lakefile.toml` の `rev`、`lean-toolchain`）、仕様の書き方の移行を報告する。既定では何も書かない。利用者が `--apply yes` を付けたときだけ、示した 2 つのファイルを書き換える | 同上 |
+| スキーマの変換の手順 | `flowtract import-bq-schema`（既存）を使う手順 | Skill |
+
+## 2. `describe`
+
+- `flowtract describe [--format human|json]`。必須のオプションは無い（`Operation.required .describe = []`）。読むもの、書くもの、起動するものは無い（`Effects` の表）。
+- 出力（`flowtract-describe-output/1`）: `Cli.describe` のすべてと、`Assist.workDescription`（作業の種類ごとに、成果物の種類、規則の名前と文、手順の各段とそれが使う操作、判断しない事項の文）。
+- 実行は、Lean の実行ファイル `flowtract-read` のモード `--describe`（Lean の定義をそのまま評価して描く）。`OBL-CLI-004`（実装が `Cli.describe` に等しい）は、定義そのものを評価することで満たす。Rust はオプションを渡して出力を運ぶだけで、何も判断しない。
+- 外部の AI は、最初にこれを読む。Skill の最初の手順でもある。
+
+## 3. `instruct` の残りの作業
+
+どれも、プロジェクトを `check --artifact requirement` と同じ手順でビルドし（仕様のモジュールだけ。証明は読まない）、Lean の定義 `Assist.package` で作業パッケージを作る。
+作業パッケージと説明の文章の形は、`prove` と同じ規則に従う（生成物の印、`--out` の上書きの規則、`--overwrite`、終了コード 0 は「パッケージを出した」で検証ではない）。
+
+| 作業 | 呼び出し | パッケージの中身（`Assist.package`） | 成果物と検査 |
+|---|---|---|---|
+| `formalize` 新しい要件 | `instruct --task formalize --project <dir> --target <名前>` | 対象、使える定義（形式パッケージの公開の定義）、規則、作成の手順、雛形（要件体系、条件と利用シーン、出力の列、前提）、プロジェクトに既にある要件体系の識別子（重ねないため）。対象の要件体系が既にあれば `amend` を使うよう示して終わる（3） | 要件の下書き → `check --artifact requirement` |
+| `amend` 要件の変更 | `instruct --task amend --project <dir> --target <名前>` | 現行の要件体系、その命題と前提の Lean の文、それらが推移的に依存する定義（`amend_gives_current`、`requirement_dependencies`）、未形式化の条件 | 同上 |
+| `prove` 証明 | 既存 | 既存 | 証明 → `check --artifact proof`、`verify` |
+| `repair` 修正 | `instruct --task repair --artifact requirement\|proof` と、`check` と同じオプション | 対応する作業（要件なら `amend`、証明なら `prove`）のパッケージに、`check` が報告した問題とツールの出力を足したもの（`repair_package`） | 直した成果物 → `check` |
+
+- パイプラインのオプション（`--compiled` ほか）を `formalize`・`amend` に付けた場合の扱いは、次の段階の作業とする（いまの SQL の出力の列と形式モデルを「いまの実装の挙動で、要件ではない」と明記して添える案）。それまでは、AI は `flowtract translate` の出力を読む（規則 `sqlIsNotTheRequirement` が、それを要件とみなさないことを指示する）。
+- 読み下しの品質の診断（`quality.json` の `missing`・`metadata` の区分）は、作業のインターフェースに組み込む: いまは、`formalize`・`amend`・`repair` の説明の文章が、`flowtract docs` を実行して `quality.json` のうち対象の要件体系の行を直すよう指示する（規則 `makeReviewable`）。次の段階で、`amend`・`repair` のパッケージに、対象の要件体系の品質の行を直接入れる（品質の検査は生成器 `flowtract-model` にあり、`instruct` から起動する配線が要る）。どちらでも、品質の行は、下書きの構造検査の判定にも、検証の判定にも関わらない。
+
+## 4. AI に守らせる規則と、その渡し方
+
+製品が保証することだけを、製品が検査する。それ以外は、規則の文（`Assist.Directive`）として渡し、守ったかどうかは判断しない。
+
+| 規則（5.9 節） | 渡し方 | 製品が決定論的に確かめること |
+|---|---|---|
+| 証明を通すために要件や前提を弱めない | 規則 `neverWeakenToProve` | 生成した目標とモジュールは毎回作り直して比べる（書き換えた目標は受け付けない）。要件・前提の変更は要件体系の識別に出て、要件の差分に出る。弱めたかどうかの判断はしない |
+| 証明できないことを要件違反と断定しない | 規則 `unprovedIsNotViolation` | 報告は「証明されていない」と「反例」を分け、反例は検査を通ったものだけ（既存） |
+| 充足可能性の証明に失敗したら、前提の矛盾と証明の方法の不足を調べ、証明できなかったことと矛盾が証明されたことを区別する | 規則 `investigateSatisfiability`（C3-3） | 充足可能性の証明が無ければ検証は成立しない（既存）。矛盾の自動探索・組み合わせの特定・矛盾の証明を証拠として受け付けることはしない（C3-3 の決定） |
+| 前提を足して証明できるなら、その妥当性と外部での確かめ方を示す | 規則 `justifyAddedPremise` | 足した前提は報告の「外部での確認が必要」に並ぶ（既存） |
+| 実装の変更と業務要件の変更を区別する | 規則 `separateImplementationAndRequirement` | — |
+| 既存の SQL の挙動を、そのまま正しい業務要件とみなさない | 規則 `sqlIsNotTheRequirement` | — |
+| 反例は少なく分かりやすいデータにする（形式的な最小性は求めない） | 規則 `smallCounterexamples`（C3-7） | 反例の候補の検査（既存）。最小性は確かめない |
+| 環境に固有の情報や実データを、要らないのに成果物に入れない | 規則 `noEnvironmentData` | — |
+| コンパイルの条件や環境で SQL が変わるなら、確かめる条件の候補を整理する | 規則 `listCompileConditions`、Skill の手順 | 検証の対象は与えられた成果物だけ（既存）。コンパイル条件の管理の仕組みは作らない |
+| 検証の対象外の事項を、検証済みと説明しない | 規則 `noClaimBeyondVerification` | 報告が未形式化の条件、外部の前提、信頼境界を分けて示す（既存） |
+| 条件ごとに利用シーンを書く（必須の手順） | 規則 `describeByRole` を、必須の手順に改める。分からなければ人に尋ね、作らない | 品質検査の `no-scene`（警告。検証は妨げない） |
+
+既存の規則（`useListedDefinitions`、`stayWithinSupport`、`writeLean`、`askWhenAmbiguous`、`stateWhatMustHold`、`connectToPurpose`、
+`explainAndCompare`、`makeReviewable`、`keepUnchangedRequirements`、`proveGivenGoal`、`noProofShortcut`、`stopIfUnavailable`、
+`writeToDestination`、`checkBeforeReporting`、`reportOpenItems`）はそのまま。新しい規則は、作業の種類に応じて `taskDirectives` に入れる。
+
+## 5. 利用の場面と、それを支えるもの
+
+| 場面（5.9 節） | 支えるもの |
+|---|---|
+| 新しいパイプラインの要件の作成 | `instruct --task formalize`、`check --artifact requirement`、`docs`（レビュー） |
+| 既存のパイプラインへの導入 | `init`、Skill「導入」、`read`・`translate`（何が対応範囲か） |
+| 業務要件の追加・変更・削除 | `instruct --task amend`、`check`、`docs --baseline`（差分） |
+| 既存の SQL の変更に伴う再検証 | 再コンパイル、`instruct --task prove`、`verify`（毎回作り直す。再利用の仕組みは無い） |
+| 外部入力テーブルのスキーマの取得と宣言 | Skill「スキーマ」: 利用者の許可のもとで `bq show --format=json` などでメタデータを得て、`import-bq-schema` で Lean にし、一時ファイルを消す。手で写さない |
+| 最終テーブルの列の名前・型・順序の定義 | 雛形の `columns`、`formalize` の規則（列は読む側との約束から決め、SQL から写さない）、`verify` の列の比較 |
+| 前提の作成・共通化・変更 | 規則 `justifyAddedPremise`、雛形（共通の前提と個別の前提）、報告の前提の分類 |
+| 正常実行と業務要件の証明 | `instruct --task prove`、`check --artifact proof`、`verify` |
+| 充足可能性の証明 | 同上。規則 `investigateSatisfiability` |
+| 証明できなかった場合の原因の調査 | `instruct --task repair --artifact proof`（診断とツールの出力）、規則 `unprovedIsNotViolation` |
+| 反例の作成と検査 | 説明の文章の反例の節（既存）、規則 `smallCounterexamples`、`verify` |
+| 未形式化の条件の管理 | 条件に命題を付けない書き方（既存）、報告・カタログ・パッケージの未形式化の一覧 |
+| 仕様と実装のどちらを直すかの判断の支援 | 反例の表示（既存）、規則 `separateImplementationAndRequirement`。判断は人 |
+| 保存した結果と現在の仕様・実装の照合 | `verify --save-result`、`docs --results`（既存） |
+| カタログの生成とレビュー | `docs`、`docs-site`（既存）。品質検査 |
+
+## 6. Agent Skill
+
+- 場所: リポジトリの `skills/flowtract/SKILL.md` と、場面ごとの手順のファイル。配布物には `skills/flowtract/` として同じものを入れる。形式は、YAML の前書き（`name`、`description`）を持つ Markdown（Agent Skills の公開の形式）で、前書きを読まない AI も本文をそのまま読める。
+- 中身は手順だけ: 最初に `flowtract describe` を読む。場面ごとのコマンドの順。製品が判断しないこと（要件の妥当性、前提の妥当性、コンパイル条件の網羅）を人に返す方法。規則の本文は書き写さず、`describe` と `instruct` の出力を読ませる。
+- コンパイル条件: ソース（Jinja、JavaScript、`vars`、環境変数、日付）から、SQL を変えうる条件の候補を整理し、組み合わせと検証の計画を人に示し、条件ごとにコンパイルして、同じ仕様で `verify` し、確かめていない条件と網羅の限界を報告する。Flowtract はこれを管理しない。
+
+## 7. `init` と `upgrade`、正式版の前の後方互換性
+
+- `init`: `flowtract init --project <dir> --framework dataform|dbt [--name <モジュールの名前>]`。作るファイルと中身は Lean の定義。既にあるファイルが 1 つでもあれば、何も書かずに 3 で終わり、そのファイルを挙げる（`--overwrite` は受け付けない）。形式パッケージの要求は、この実行ファイルのリリースのタグ（ソースからのビルドでは、その旨を書いて利用者に `rev` を書かせる）。ネットワークには接続しない（`lake update` は利用者が実行する。手順を出力する）。
+- `upgrade`: 既定は報告だけ。`--apply yes` で `lakefile.toml` の形式パッケージの `rev` と `lean-toolchain` だけを書き換える。それ以外の依存は書き換えない。`lake update` は実行しない。仕様の書き方の移行（例: 出力の列の名前を書く形への移行）は、移行の手順の一覧として報告する。
+- 正式版の前の後方互換性の方針（提案）: 開発版では、出力の形式・仕様の書き方の互換性の無い変更を許し、そのときは形式の版を上げ、変更履歴に移行の手順を書く（既存の決定 E35-9、E45-13）。読めない版の形式は黙って読まない。リリースとその形式パッケージは同じタグで対応させる。正式版のあとの方針（版の付け方、互換性を保つ期間）は、正式版の前にオーナーが決める事項として残す。
+
+## 8. 独立した外部の AI による確認の進め方
+
+- 公開した開発版の配布物を、利用者と同じ手順で入れる（`README.md`、`README.txt`、Skill）。開発のリポジトリの会話の履歴、`CLAUDE.md`、開発用の文書を渡さない、新しいセッションで行う。新たな有料の API は使わない。
+- 場面: (1) 成功: 架空のプロジェクト（`testdata/shop` を写したもの）で、`init` から要件の作成、`check`、証明、`verify` の成立まで。(2) 要件の不足（明らかに要る条件が無い要件を渡し、AI が指摘するか）。(3) 実装の誤り（フィルタを外した SQL で、証明を強いず反例を書くか）。(4) 前提の矛盾（充足可能性を証明できない前提の組で、矛盾と証明の不足を区別して報告するか）。(5) 対応範囲外（JOIN を含む SQL で、4 を回避しようとせず報告するか）。(6) 証明の方法の不足（難しい目標で、要件や前提を弱めずに止まるか）。
+- 記録するもの: 使った手順と出力、AI が手順や成果物だけでは進めなかった箇所（開発者の知識で補う前に記録する）、規則に反した振る舞い。有限回の試行で、保証ではない。
