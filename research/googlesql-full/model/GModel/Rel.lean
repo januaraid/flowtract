@@ -142,25 +142,25 @@ filled up with NULL. -/
 def leftRows (outer : Bool) (wr : Nat) (a : Row) (bs : List Row) : List Row :=
   if bs.isEmpty && outer then [a ++ nulls wr] else bs.map (a ++ ·)
 
-def JoinKind.outerLeft : JoinKind → Bool
+def _root_.GModel.JoinKind.outerLeft : JoinKind → Bool
   | .inner => false
   | _ => true
 
-def JoinKind.outerRight : JoinKind → Bool
+def _root_.GModel.JoinKind.outerRight : JoinKind → Bool
   | .full => true
   | _ => false
 
 def join (k : JoinKind) (wl wr : Nat) (on : RowFn) (l r : Den) : Den :=
   { rows :=
-      (l.rows.flatMap fun a => leftRows (JoinKind.outerLeft k) wr a (matched on a r.rows)) ++
-      (if JoinKind.outerRight k then
+      (l.rows.flatMap fun a => leftRows k.outerLeft wr a (matched on a r.rows)) ++
+      (if k.outerRight then
         (r.rows.filter fun b => l.rows.all fun a => !(on (a ++ b)).val.isTrue).map (nulls wl ++ ·)
        else [])
     ok := l.ok && r.ok && (pairs l.rows r.rows).all (condOk on)
     errs := l.errs ++ r.errs ++ condErrs on (pairs l.reach r.reach)
     reach := pairs l.reach r.reach ++
-      ((if JoinKind.outerLeft k then l.reach.map (· ++ nulls wr) else []) ++
-       (if JoinKind.outerRight k then r.reach.map (nulls wl ++ ·) else [])) }
+      ((if k.outerLeft then l.reach.map (· ++ nulls wr) else []) ++
+       (if k.outerRight then r.reach.map (nulls wl ++ ·) else [])) }
 
 /-- The distinct keys, each once (NULL is one key like any other). -/
 def keysOf (key : Row → Row) (rows : List Row) : List Row := (rows.map key).eraseDups
@@ -178,6 +178,10 @@ def intOf : Val → Int
   | .int i => i
   | _ => 0
 
+def Val.isInt : Val → Bool
+  | .int _ => true
+  | _ => false
+
 def sumInt (vs : List Val) : Int := (vs.map intOf).sum
 
 /-- The sum of the positive and of the negative values: every sum the engine may form on the
@@ -190,7 +194,7 @@ error on overflow; whether an intermediate sum may overflow where the result doe
 said, so the error is permitted whenever some order of adding could overflow. -/
 def sumDen (vs : List Val) : EDen :=
   let xs := nonNull vs
-  if xs.any (fun v => match v with | .int _ => false | _ => true) then ⟨.null, false, [.typeMismatch]⟩
+  if xs.any (!·.isInt) then ⟨.null, false, [.typeMismatch]⟩
   else if xs = [] then .pure .null
   else
     let e := if InInt64 (posSum xs) ∧ InInt64 (negSum xs) then [] else [Err.overflow]
