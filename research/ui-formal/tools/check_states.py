@@ -58,6 +58,11 @@ with tempfile.TemporaryDirectory() as d:
     for v in pages:
         fs = facts(v[v.index("B\x1fmain\x1f"):])
         rid = fs[0][0]
+        drawn = {f[0][3:] for f in fs[1:] if f[0].startswith("条件 ")}
+        for k in exp["conditions"]:
+            if k.split("|")[1] == rid and k.split("|")[2] not in drawn:
+                bad += 1
+                print(f"{k}: not on the page, product {exp['conditions'][k]}")
         for f in fs[1:]:
             if f[0].startswith("条件 "):
                 key = next((k for k in exp["conditions"] if k.split("|")[1:] == [rid, f[0][3:]]), None)

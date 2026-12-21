@@ -1,0 +1,77 @@
+ショップの検証例：目的ツリーと検証結果5P有効な注文の一覧を、売上の集計に安心して使えるpurpose0G1一覧に載る注文は、すべて正しい注文であるPgoal0G1-1金額と取消の状態で、注文を選ぶG1means2flowtract-fixture.mart.valid_ordersR-01flowtract-fixture.mart.valid_ordersR-02G2有効な注文は、一覧から漏れないPgoal0G2-1有効な注文を、すべて一覧に入れるG2means2flowtract-fixture.mart.valid_ordersR-03flowtract-fixture.mart.valid_ordersR-024flowtract-fixture.mart.valid_ordersR-01最終テーブルの金額は、すべて正の数である。corresponds1どの行も、金額が NULL でない正の数である。誰が: 売上の集計を作る担当者
+状況: 取消や入力の誤りで、0 円の注文や金額の無い注文が、元データに残っていることがある
+したいこと: 有効な注文の表を、金額を確かめ直さずに合計する01R-01.amounts-positive最終テーブルのどの行も、`amount_cents` 列の値（金額）が NULL でない正の数である次のすべてが成り立つ。
+・要件『金額は正』の対象テーブル名は"flowtract-fixture.mart.valid_orders"に等しい。
+・要件『金額は正』の列の一覧は有効な注文の表の列に等しい。
+・すべての入力データ、最終テーブル（テーブルの内容）について、
+　「要件『金額は正』の条件は、入力データと最終テーブルの組について成り立つ」とは、次をいう。
+　・最終テーブルに含まれるすべての行について、
+　　行の `amount_cents` 列の値は、NULL でない整数である。この値を「金額」とする。
+　　金額は0より大きい。Flowtract.ReqDef/-- 題名: 最終テーブルのどの行も、`amount_cents` 列の値（金額）が NULL でない正の数である
+
+**Every amount in the final table is a number greater than zero.**
+
+意味: 最終テーブルのどの行も、`amount_cents` 列の値（金額）が NULL でない正の数である。
+
+例: 行 `[1, 10, 500]` は満たす。`[1, 10, 0]` や `[1, 10, NULL]` があれば満たさない。 -/
+def amountsPositive : ReqDef :=
+  { target := "flowtract-fixture.mart.valid_orders"
+    columns := validOrdersColumns
+    post := fun _ output =>
+      ∀ row ∈ output, ∃ amount : Int, row[2]? = some (Value.int amount) ∧ 0 < amount }provedflowtract-fixture.mart.valid_ordersR-02最終テーブルは、有効な注文に由来する行だけを持つ。corresponds1どの行も、取消でなく金額が正の注文の行に由来し、その注文の件数より多くは現れない。誰が: 売上の集計を作る担当者
+状況: 注文が後から取り消されることがあり、元データには取消の行も残っている
+したいこと: 取り消された注文や二重に数えた注文が、売上に入っていないと分かった上で合計する01R-02.only-qualifying注文のテーブルがあり、最終テーブルのどの行も、有効な注文から作る出力行として現れる回数より多くは現れない次のすべてが成り立つ。
+・要件『有効な注文だけ』の対象テーブル名は"flowtract-fixture.mart.valid_orders"に等しい。
+・要件『有効な注文だけ』の列の一覧は有効な注文の表の列に等しい。
+・すべての入力データ、最終テーブル（テーブルの内容）について、
+　「要件『有効な注文だけ』の条件は、入力データと最終テーブルの組について成り立つ」とは、次をいう。
+　・入力データにはflowtract-fixture.raw.ordersという名前のテーブルがある。その内容を「注文の一覧」とする。
+　　すべての行について、
+　　「最終テーブルに行と同じ行が現れる回数」は「注文の一覧のうち有効な注文から作る出力行の一覧に行と同じ行が現れる回数」以下である。Flowtract.ReqDef/-- 題名: 注文のテーブルがあり、最終テーブルのどの行も、有効な注文から作る出力行として現れる回数より多くは現れない
+
+**The final table holds no row that does not come from a qualifying order**: the
+table of orders exists, and every row occurs in the final table at most as often as it is
+the output row of a qualifying order.
+
+意味: 最終テーブルには、有効な注文に由来しない行が無い。注文のテーブルが在り、どの行についても、
+最終テーブルでの出現回数は、有効な注文の出力の行としての出現回数以下である。したがって、取消された
+注文や金額が正でない注文の行は出力されず、同じ注文が水増しされることも無い。
+
+例: 注文が `[1, 10, 500, FALSE]`、`[2, 10, 500, TRUE]` のとき、最終テーブルが `[1, 10, 500]` の
+1 行なら満たす。`[2, 10, 500]` を含むか、`[1, 10, 500]` が 2 行あれば満たさない。 -/
+def onlyQualifyingOrders : ReqDef :=
+  { target := "flowtract-fixture.mart.valid_orders"
+    columns := validOrdersColumns
+    post := fun db output =>
+      ∃ orders, db ordersTable = some orders ∧
+        ∀ row : Row, output.count row ≤ (expectedRows orders).count row }provedflowtract-fixture.mart.valid_ordersR-03有効な注文は、すべて最終テーブルに在る。corresponds2取消でなく金額が正の注文の行は、その件数以上、最終テーブルに現れる。誰が: 売上の集計を作る担当者
+状況: 集計した売上が、注文の件数から見込んだ額より少なく見える
+したいこと: 有効な注文が 1 件も抜けていないことを前提に、減った理由をほかに探す01R-03.all-qualifying注文のテーブルがあり、有効な注文から作る出力行は、どれも、その回数以上、最終テーブルに現れる次のすべてが成り立つ。
+・要件『有効な注文はすべて』の対象テーブル名は"flowtract-fixture.mart.valid_orders"に等しい。
+・要件『有効な注文はすべて』の列の一覧は有効な注文の表の列に等しい。
+・すべての入力データ、最終テーブル（テーブルの内容）について、
+　「要件『有効な注文はすべて』の条件は、入力データと最終テーブルの組について成り立つ」とは、次をいう。
+　・入力データにはflowtract-fixture.raw.ordersという名前のテーブルがある。その内容を「注文の一覧」とする。
+　　すべての行について、
+　　「注文の一覧のうち有効な注文から作る出力行の一覧に行と同じ行が現れる回数」は「最終テーブルに行と同じ行が現れる回数」以下である。Flowtract.ReqDef/-- 題名: 注文のテーブルがあり、有効な注文から作る出力行は、どれも、その回数以上、最終テーブルに現れる
+
+**Every qualifying order is in the final table**: the table of orders exists, and
+every row occurs in the final table at least as often as it is the output row of a
+qualifying order.
+
+意味: 有効な注文は、すべて最終テーブルに在る。注文のテーブルが在り、どの行についても、最終テーブル
+での出現回数は、有効な注文の出力の行としての出現回数以上である。したがって、有効な注文が欠ける
+ことも、同じ内容の 2 件の注文が 1 行にまとめられることも無い。
+
+例: 注文が `[1, 10, 500, FALSE]`、`[7, 11, 500, FALSE]` のとき、最終テーブルが空なら満たさない。
+`[1, 10, 500]` と `[7, 11, 500]` を含めば満たす。 -/
+def allQualifyingOrders : ReqDef :=
+  { target := "flowtract-fixture.mart.valid_orders"
+    columns := validOrdersColumns
+    post := fun db output =>
+      ∃ orders, db ordersTable = some orders ∧
+        ∀ row : Row, (expectedRows orders).count row ≤ output.count row }proved同じ注文番号の行は 2 つ以上現れない。誰が: 注文ごとの明細を、ほかの表と結合する担当者
+状況: 同じ注文番号の行が 2 つあると、結合した後の金額が倍になる
+したいこと: 注文番号だけで結合してよいかを判断する1この条件には形式命題がありません。検証の対象ではありません。0flowtract-fixture.mart.valid_ordersflowtract:normal-execution明示された前提を満たすすべての入力について、形式モデル上でパイプラインが正常に実行されるcorresponds1宣言されたスキーマと、この要件体系が明示したすべての前提を満たす入力なら、形式モデル上の実行は必ず成功する。実行時エラーで終わることも、結果が得られないことも無い。誰が: 最終テーブルを使う業務の担当者
+状況: 注文や売上の入力に、ふだんと違う値が含まれる日がある
+したいこと: そのような日も、計算のエラーで更新が止まらず、最終テーブルが作られる01flowtract:normal-executionFlowtract.Verify.runGoal読み下しはありません。Flowtract.Verify.runGoalFlowtract.Verify.runGoalproved

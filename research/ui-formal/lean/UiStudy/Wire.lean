@@ -1,4 +1,5 @@
 import UiStudy.Css
+import Std.Data.String.ToNat
 
 /-!
 # The boundary to the shell
@@ -54,25 +55,107 @@ def put (out s : String) : String := (out ++ s).push sep
 def onWord {μ : Type} : On μ → String
   | .click _ => "click" | .key .left _ => "ArrowLeft" | .key .right _ => "ArrowRight" | .drag _ => "drag"
 
-def controlHead (out : String) (c : Control) (label : String) : String :=
-  match c with
-  | .button => put (put (put out "C") "button") label
-  | .link => put (put (put out "C") "link") label
-  | .separator now lo hi => put (put (put (put (put (put out "S") "separator") label) (toString now)) (toString lo)) (toString hi)
+/-- The words of a control: its kind, its label and, for a separator, its value and bounds. -/
+def controlWords (l : String) : Control → List String
+  | .button => ["C", "button", l] | .link => ["C", "link", l]
+  | .separator now lo hi => ["S", "separator", l, toString now, toString lo, toString hi]
+
+def widthWord : Option Nat → String
+  | some n => toString n | none => ""
 
 mutual
-def emit (out : String) : V → String
-  | .text s => put (put out "T") s
-  | .fact f =>
-    let ws := words f
-    ws.foldl (fun o w => put (put o w.1) w.2) (put (put out "F") (toString ws.length))
-  | .box b w ks =>
-    emitL (put (put (put (put out "B") (Css.boxName b)) (match w with | some n => toString n | none => "")) (toString ks.length)) ks
-  | .control c l on ks =>
-    emitL (put (put (controlHead out c l) (" ".intercalate (on.map onWord))) (toString ks.length)) ks
-def emitL (out : String) : List V → String
-  | [] => out
-  | k :: ks => emitL (emit out k) ks
+/-- The view as tokens. -/
+def toks : V → List String
+  | .text s => ["T", s]
+  | .fact f => "F" :: toString (words f).length :: (words f).flatMap fun w => [w.1, w.2]
+  | .box b w ks => "B" :: Css.boxName b :: widthWord w :: toString ks.length :: toksL ks
+  | .control c l on ks => controlWords l c ++ " ".intercalate (on.map onWord) :: toString ks.length :: toksL ks
+def toksL : List V → List String
+  | [] => []
+  | k :: ks => toks k ++ toksL ks
+end
+
+def emit (v : V) : String := (toks v).foldl put ""
+
+/-! ### The tokens can be read back
+
+What a reader gets from the tokens is the view with every handler replaced by the name of its event. So no element,
+control or word is lost or moved between the view the theorems speak of and what the shell receives. -/
+
+inductive Shown where
+  | text (s : String)
+  | words (ws : List (String × String))
+  | box (name width : String) (kids : List Shown)
+  | control (head : List String) (on : String) (kids : List Shown)
+
+mutual
+def shown : V → Shown
+  | .text s => .text s
+  | .fact f => .words (words f)
+  | .box b w ks => .box (Css.boxName b) (widthWord w) (shownL ks)
+  | .control c l on ks => .control (controlWords l c) (" ".intercalate (on.map onWord)) (shownL ks)
+def shownL : List V → List Shown
+  | [] => []
+  | k :: ks => shown k :: shownL ks
+end
+
+def pairs : Nat → List String → Option (List (String × String) × List String)
+  | 0, r => some ([], r)
+  | n + 1, a :: b :: r => (pairs n r).map fun x => ((a, b) :: x.1, x.2)
+  | _, _ => none
+
+mutual
+/-- A reader of the format; the first argument bounds the depth. -/
+def readOne : Nat → List String → Option (Shown × List String)
+  | 0, _ => none
+  | _ + 1, "T" :: s :: r => some (.text s, r)
+  | _ + 1, "F" :: n :: r => (n.toNat?.bind (pairs · r)).map fun x => (.words x.1, x.2)
+  | d + 1, "B" :: b :: w :: n :: r => (n.toNat?.bind (readMany d · r)).map fun x => (.box b w x.1, x.2)
+  | d + 1, "C" :: k :: l :: on :: n :: r =>
+    (n.toNat?.bind (readMany d · r)).map fun x => (.control ["C", k, l] on x.1, x.2)
+  | d + 1, "S" :: k :: l :: a :: b :: c :: on :: n :: r =>
+    (n.toNat?.bind (readMany d · r)).map fun x => (.control ["S", k, l, a, b, c] on x.1, x.2)
+  | _, _ => none
+termination_by d => (d, 0)
+def readMany : Nat → Nat → List String → Option (List Shown × List String)
+  | _, 0, r => some ([], r)
+  | d, n + 1, r => (readOne d r).bind fun x => (readMany d n x.2).map fun y => (x.1 :: y.1, y.2)
+termination_by d n => (d, n + 1)
+end
+
+mutual
+def depth : V → Nat
+  | .text _ | .fact _ => 1
+  | .box _ _ ks | .control _ _ _ ks => depthL ks + 1
+def depthL : List V → Nat
+  | [] => 0
+  | k :: ks => max (depth k) (depthL ks)
+end
+
+private theorem pairs_words (ws : List (String × String)) (r : List String) :
+    pairs ws.length ((ws.flatMap fun w => [w.1, w.2]) ++ r) = some (ws, r) := by
+  induction ws with
+  | nil => rfl
+  | cons w ws ih => simp [pairs, ih]
+
+mutual
+/-- **The view can be recovered from what the shell receives.** -/
+theorem readOne_toks (r : List String) : ∀ (v : V) (d : Nat), depth v ≤ d → readOne d (toks v ++ r) = some (shown v, r)
+  | .text s, 0, h | .fact f, 0, h | .box b w ks, 0, h | .control c l on ks, 0, h => by simp [depth] at h
+  | .text s, d + 1, _ => by simp [toks, readOne, shown]
+  | .fact f, d + 1, _ => by simp [toks, readOne, shown, Nat.toNat?_repr, pairs_words]
+  | .box b w ks, d + 1, h => by
+    have := readMany_toks r ks d (by simpa [depth] using h)
+    simp [toks, readOne, shown, Nat.toNat?_repr, this]
+  | .control c l on ks, d + 1, h => by
+    have := readMany_toks r ks d (by simpa [depth] using h)
+    cases c <;> simp [toks, controlWords, readOne, shown, Nat.toNat?_repr, this]
+theorem readMany_toks (r : List String) : ∀ (ks : List V) (d : Nat), depthL ks ≤ d →
+    readMany d ks.length (toksL ks ++ r) = some (shownL ks, r)
+  | [], d, _ => by simp [readMany, shownL, toksL]
+  | k :: ks, d, h => by
+    simp only [depthL, Nat.max_le] at h
+    simp [readMany, toksL, shownL, readOne_toks _ k d h.1, readMany_toks r ks d h.2]
 end
 
 /-! ## Reading the data -/
@@ -120,7 +203,7 @@ def readEv (kind x : UInt32) : Ev :=
 @[export ui_start] def uiStart (data : String) (width : UInt32) (wide : UInt8) : App := start (decode data) width.toNat (wide ≠ 0)
 @[export ui_event] def uiEvent (a : App) (path : String) (kind x : UInt32) : App := step a (readPath path) (readEv kind x)
 @[export ui_env] def uiEnv (a : App) (wide : UInt8) : App := update a (.viewport (wide ≠ 0))
-@[export ui_view] def uiView (a : App) : String := emit "" (view a)
+@[export ui_view] def uiView (a : App) : String := emit (view a)
 @[export ui_width] def uiWidth (a : App) : UInt32 := a.width.toUInt32
 
 end UiStudy.Wire

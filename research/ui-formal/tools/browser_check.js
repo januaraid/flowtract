@@ -2,14 +2,30 @@
 //  1. read-back: what stands in the DOM, read token by token, is the view the program gave (after every event);
 //  2. reach: every control of the view has a place where nothing covers it (elementFromPoint), after scrolling to it, a
 //     size of at least MIN pixels, and a drawing the user can see (opacity, ink against ground);
-//  3. operation: a random walk of real input (mouse, keys, drag) on the controls found; after every step 1 holds;
+//  3. operation: a random walk of real input (mouse, keys, drag) on the controls found; after every step 1 holds, and
+//     the view is the one the program gives for that event at that place (the same program run beside the page): so the
+//     input reached the program, and as the event it was;
 //  4. the width: dragging the separator with the mouse gives the side bar that width on the screen, a reload keeps it.
 // node browser_check.js <page.html> [steps] [seed]     PLAYWRIGHT=<dir of playwright-core>
+//     MODEL=<generated program + core_js.js> DATA=<data file> for the second half of 3
 const path = require('path'), url = require('url');
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright-core');
 const [, , page, steps = '60', seed = '1'] = process.argv;
 let state = +seed;
 function rand(n) { state = (state * 1103515245 + 12345) % 2147483648; return state % n; }
+
+const KIND = { click: 0, ArrowLeft: 1, ArrowRight: 2, drag: 3 };
+let model = null;
+if (process.env.MODEL) {
+  const fs = require('fs');
+  model = new Function(fs.readFileSync(process.env.MODEL, 'utf8') + 'return leanCore;')();
+  model.start(fs.readFileSync(process.env.DATA, 'utf8'), 300, 1);
+}
+function placeOf(e) {
+  const p = [];
+  for (const root = document.getElementById('app'); e.parentElement !== root; e = e.parentElement) p.unshift(Array.prototype.indexOf.call(e.parentElement.children, e));
+  return p.join('.');
+}
 
 // Runs in the page. Written against the wire format only, not with the shell's code.
 function readBack() {
@@ -92,22 +108,35 @@ async function main() {
     note('start', await p.evaluate(readBack));
     let r = await p.evaluate(reach, 6), seen = r.n;
     for (const b of r.bad.slice(0, 5)) note('start', b);
+    const used = {};
     for (let s = 0; s < +steps && problems.length <= 12; s++) {
+      // among a few random choices the pair of control and event that was used least
       const all = await p.$$('[data-on]');
-      const e = all[rand(all.length)];
-      const on = (await e.getAttribute('data-on')).split(' '), kind = on[rand(on.length)];
-      const label = await e.getAttribute('aria-label');
+      let e, kind, key;
+      for (let c = 0; c < 30; c++) {
+        const e1 = all[rand(all.length)], on = (await e1.getAttribute('data-on')).split(' '), k1 = on[rand(on.length)];
+        const key1 = await e1.getAttribute('class') + ' ' + await e1.getAttribute('aria-label') + ' ' + k1;
+        if (!e || (used[key1] || 0) < (used[key] || 0)) { e = e1; kind = k1; key = key1; }
+      }
+      used[key] = (used[key] || 0) + 1;
+      const label = await e.getAttribute('aria-label'), place = await e.evaluate(placeOf);
+      let to = 0;
       try {
         if (kind === 'click') await e.click({ timeout: 2000 });
         else if (kind === 'drag') {
           const b = await e.boundingBox();
           await p.mouse.move(b.x + b.width / 2, 300);
           await p.mouse.down();
-          await p.mouse.move(100 + rand(700), 300, { steps: 3 });
+          to = 100 + rand(700);
+          await p.mouse.move(to, 300, { steps: 3 });
           await p.mouse.up();
         } else { await e.focus(); await p.keyboard.press(kind); }
       } catch (x) { note('step ' + s, kind + ' on ' + label + ': ' + x.message.split('\n')[0]); }
       note('step ' + s, await p.evaluate(readBack));
+      if (model) {
+        model.event(place, KIND[kind], to);
+        if (await p.evaluate(() => window.core.view()) !== model.view()) note('step ' + s, kind + ' on ' + label + ' did not have the effect the program gives');
+      }
       if (s % 10 === 9) {
         r = await p.evaluate(reach, 6);
         seen += r.n;
@@ -149,7 +178,7 @@ async function main() {
       await p.waitForTimeout(100);
       await p.screenshot({ path: process.env.SHOT + '-wide.png' });
     }
-    console.log(steps + ' steps, ' + seen + ' controls looked at');
+    console.log(steps + ' steps on ' + Object.keys(used).length + ' kinds of operation, ' + seen + ' controls looked at');
   }
   await browser.close();
   for (const e of problems) console.log('PROBLEM ' + e);

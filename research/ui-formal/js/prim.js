@@ -32,6 +32,7 @@ function lean_array_push(_, a, x) {
 }
 function lean_array_get_size(_, a) { return a.n; }
 function lean_array_fget_borrowed(_, a, i, p) { return a.b[i]; }
+function lean_array_fget(_, a, i, p) { return a.b[i]; }
 function lean_array_to_list(_, a) { let l = 0; for (let i = a.n - 1; i >= 0; i--) l = [1, a.b[i], l]; return l; }
 
 function lean_nat_add(a, b) { if (small(a, b)) { const r = a + b; if (r <= LIM) return r; } return nat(BigInt(a) + BigInt(b)); }
@@ -47,6 +48,7 @@ function lean_nat_dec_lt(a, b) { return a < b ? 1 : 0; }
 function lean_uint32_dec_eq(a, b) { return a === b ? 1 : 0; }
 function lean_uint32_dec_le(a, b) { return a <= b ? 1 : 0; }
 function lean_uint32_of_nat(n) { return typeof n === 'number' ? n % 4294967296 : Number(n % 4294967296n); }
+function lean_uint32_of_nat_mk(n) { return n; }
 function lean_uint32_to_nat(n) { return n; }
 function lean_uint8_dec_eq(a, b) { return a === b ? 1 : 0; }
 function lean_usize_of_nat(n) { return lean_uint32_of_nat(n); }

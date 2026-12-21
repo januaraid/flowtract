@@ -1,0 +1,136 @@
+SIDE-1 広い画面では、利用者は一覧の幅を、範囲内のどの幅にも、マウスでもキーでも変えられる
+  theorem UiStudy.resize_available : ∀ (a : UiStudy.App),
+  Eq a.wide Bool.true →
+    ∀ (w : Nat),
+      instLENat.le UiStudy.minWidth w →
+        instLENat.le w UiStudy.maxWidth →
+          Exists fun p =>
+            And
+              (Exists fun c =>
+                Exists fun on =>
+                  Exists fun ks =>
+                    Eq (UiStudy.Html.at? (UiStudy.view a) p)
+                      (Option.some (UiStudy.Html.control c UiStudy.gripLabel on ks)))
+              (And
+                (Eq (UiStudy.step a p (UiStudy.Ev.drag w))
+                  { data := a.data, width := w, wide := a.wide, drawer := a.drawer, page := a.page,
+                    opened := a.opened, form := a.form })
+                (Exists fun q =>
+                  Exists fun ks =>
+                    Eq (UiStudy.Html.at? (UiStudy.view (UiStudy.step a p (UiStudy.Ev.drag w))) q)
+                      (Option.some (UiStudy.Html.box UiStudy.Box.side (Option.some w) ks))))
+  theorem UiStudy.resize_by_key : ∀ (a : UiStudy.App),
+  Eq a.wide Bool.true →
+    And
+      (Exists fun p =>
+        Eq (UiStudy.step a p (UiStudy.Ev.key UiStudy.Key.right))
+          { data := a.data, width := UiStudy.clamp (instHAdd.hAdd a.width 16), wide := a.wide,
+            drawer := a.drawer, page := a.page, opened := a.opened, form := a.form })
+      (Exists fun p =>
+        Eq (UiStudy.step a p (UiStudy.Ev.key UiStudy.Key.left))
+          { data := a.data, width := UiStudy.clamp (instHSub.hSub a.width 16), wide := a.wide,
+            drawer := a.drawer, page := a.page, opened := a.opened, form := a.form })
+SIDE-2 幅を変えても、表示している内容と選択は変わらない
+  theorem UiStudy.resize_keeps : ∀ (a : UiStudy.App) (x : Nat),
+  And (Eq (UiStudy.update a (UiStudy.Msg.resize x)).page a.page)
+    (And (Eq (UiStudy.update a (UiStudy.Msg.resize x)).opened a.opened)
+      (And (Eq (UiStudy.update a (UiStudy.Msg.resize x)).form a.form)
+        (Eq (UiStudy.mainView (UiStudy.update a (UiStudy.Msg.resize x))) (UiStudy.mainView a))))
+SIDE-3 変えた幅は、ページの移動・再表示の後も保たれ、範囲を外れない
+  theorem UiStudy.width_kept : ∀ (a : UiStudy.App) (m : UiStudy.Msg),
+  (∀ (x : Nat), Ne m (UiStudy.Msg.resize x)) → Eq (UiStudy.update a m).width a.width
+  theorem UiStudy.width_restored : ∀ (a : UiStudy.App),
+  And (instLENat.le UiStudy.minWidth a.width) (instLENat.le a.width UiStudy.maxWidth) →
+    ∀ (d : UiStudy.Data) (wide : Bool), Eq (UiStudy.start d a.width wide).width a.width
+  theorem UiStudy.width_bounds : ∀ (d : UiStudy.Data) (w : Nat) (wide : Bool) (ms : List UiStudy.Msg),
+  And (instLENat.le UiStudy.minWidth (List.foldl UiStudy.update (UiStudy.start d w wide) ms).width)
+    (instLENat.le (List.foldl UiStudy.update (UiStudy.start d w wide) ms).width UiStudy.maxWidth)
+SIDE-4 狭い画面では、一覧は一つの操作で開く
+  theorem UiStudy.drawer_available : ∀ (a : UiStudy.App),
+  Eq a.wide Bool.false →
+    Eq a.drawer Bool.false →
+      And (UiStudy.Html.Offers (UiStudy.view a) "一覧" UiStudy.Ev.click UiStudy.Msg.drawer)
+        (Exists fun ks =>
+          And (List.instMembership.mem ks (UiStudy.side a))
+            (Eq (UiStudy.Html.at? (UiStudy.view (UiStudy.update a UiStudy.Msg.drawer)) (List.cons 1 List.nil))
+              (Option.some (UiStudy.Html.box UiStudy.Box.body Option.none ks))))
+SIDE-5 広い画面では、どの要件のページへも一覧から一つの操作で移れる
+  theorem UiStudy.requirement_reachable : ∀ (a : UiStudy.App),
+  Eq a.wide Bool.true →
+    ∀ (r : Nat) (q : UiStudy.ReqData),
+      Eq (List.instGetElem?NatLtLength.getElem? a.data.reqs r) (Option.some q) →
+        UiStudy.Html.Offers (UiStudy.view a) "要件のページへ" UiStudy.Ev.click
+          (UiStudy.Msg.goto (UiStudy.Page.req r))
+TREE-1 ツリーを、選んだ段まで一つの操作で開ける
+  theorem UiStudy.level_available : ∀ (a : UiStudy.App),
+  Eq a.page UiStudy.Page.overview →
+    ∀ (l : UiStudy.Level),
+      UiStudy.Html.Offers (UiStudy.view a) l.label UiStudy.Ev.click (UiStudy.Msg.openTo l)
+  theorem UiStudy.openTo_iff : ∀ (a : UiStudy.App) (l : UiStudy.Level) (k : UiStudy.NodeKey),
+  Iff (List.instMembership.mem (UiStudy.update a (UiStudy.Msg.openTo l)).opened k)
+    (Exists fun n =>
+      And (List.instMembership.mem (UiStudy.treeKeys a.data) { fst := k, snd := n })
+        (instLTNat.lt n (ite (Eq l UiStudy.Level.reqs) 4 l.rank)))
+TREE-2 節を一つ開閉しても、ほかの節は変わらない
+  theorem UiStudy.toggle_other : ∀ (a : UiStudy.App) (k k' : UiStudy.NodeKey),
+  Ne k' k →
+    Iff (List.instMembership.mem (UiStudy.update a (UiStudy.Msg.toggle k)).opened k')
+      (List.instMembership.mem a.opened k')
+  theorem UiStudy.toggle_self : ∀ (a : UiStudy.App) (k : UiStudy.NodeKey),
+  Iff (List.instMembership.mem (UiStudy.update a (UiStudy.Msg.toggle k)).opened k)
+    (Not (List.instMembership.mem a.opened k))
+TREE-3 操作は、要件・条件・検証結果を変えない
+  theorem UiStudy.data_kept : ∀ (a : UiStudy.App) (m : UiStudy.Msg), Eq (UiStudy.update a m).data a.data
+TREE-4 開いた要件の下には、未形式化を含むすべての条件が並ぶ
+  theorem UiStudy.tree_lists_every_condition : ∀ (a : UiStudy.App) (g : String) (r : Nat) (q : UiStudy.ReqData),
+  List.instMembership.mem a.opened (UiStudy.NodeKey.req g r) →
+    ∀ (i : Nat) (c : UiStudy.CondData),
+      Eq (List.instGetElem?NatLtLength.getElem? q.conds i) (Option.some c) →
+        List.instMembership.mem (UiStudy.Html.facts (UiStudy.treeReq a g r q)) (UiStudy.condFact r q i c)
+RES-1 画面の題名・状態・件数・命題の各形式は、名指しした対象のものである
+  theorem UiStudy.facts_ok : ∀ (a : UiStudy.App) (f : UiStudy.Fact),
+  List.instMembership.mem (UiStudy.Html.facts (UiStudy.view a)) f → UiStudy.FactOk a.data f
+RES-2 「証明済み」は、現在の対象と一致する結果で、すべての命題が証明済みの条件だけに出る
+  theorem UiStudy.shown_proved : ∀ (a : UiStudy.App) (r i : Nat) (t : String) (rec : Option Flowtract.Verify.Status.Mark),
+  List.instMembership.mem (UiStudy.Html.facts (UiStudy.view a))
+      (UiStudy.Fact.cond r i t Flowtract.Verify.Status.Mark.proved rec) →
+    Exists fun q =>
+      Exists fun c =>
+        And (Eq (List.instGetElem?NatLtLength.getElem? a.data.reqs r) (Option.some q))
+          (And (Eq (List.instGetElem?NatLtLength.getElem? q.conds i) (Option.some c))
+            (And (Eq c.title t)
+              (And (Ne c.props List.nil)
+                (And (Eq q.corr (Option.some Flowtract.Verify.Saved.Correspondence.corresponds))
+                  (∀ (p : UiStudy.PropData),
+                    List.instMembership.mem c.props p →
+                      Eq p.verdict (Option.some Flowtract.Verify.Status.Verdict.proved))))))
+RES-3 未形式化の条件は、必ず未形式化と示す
+  theorem UiStudy.unformalized_shown : ∀ (q : UiStudy.ReqData) (c : UiStudy.CondData),
+  Eq c.props List.nil → Eq (UiStudy.condMark q.corr c) Flowtract.Verify.Status.Mark.unformalized
+RES-4 確認された反例は、必ず反例と示す
+  theorem UiStudy.counterexample_shown : ∀ (q : UiStudy.ReqData) (c : UiStudy.CondData) (vs : List Flowtract.Verify.Status.Verdict),
+  Eq q.corr (Option.some Flowtract.Verify.Saved.Correspondence.corresponds) →
+    Eq (List.mapM UiStudy.PropData.verdict c.props) (Option.some vs) →
+      List.instMembership.mem vs Flowtract.Verify.Status.Verdict.counterexample →
+        Eq (UiStudy.condMark q.corr c) Flowtract.Verify.Status.Mark.counterexample
+RES-5 現在の対象と一致しない結果は、現在の状態として出さず、一致しないことを示す
+  theorem UiStudy.old_result_never_present : ∀ (q : UiStudy.ReqData) (c : UiStudy.CondData),
+  Ne q.corr (Option.some Flowtract.Verify.Saved.Correspondence.corresponds) →
+    Or (Eq (UiStudy.condMark q.corr c) Flowtract.Verify.Status.Mark.unformalized)
+      (Eq (UiStudy.condMark q.corr c) Flowtract.Verify.Status.Mark.formalized)
+  theorem UiStudy.stale_said : ∀ (a : UiStudy.App) (r : Nat) (q : UiStudy.ReqData) (c : Flowtract.Verify.Saved.Correspondence),
+  Eq a.page (UiStudy.Page.req r) →
+    Eq (List.instGetElem?NatLtLength.getElem? a.data.reqs r) (Option.some q) →
+      Eq q.corr (Option.some c) →
+        Ne c Flowtract.Verify.Saved.Correspondence.corresponds →
+          List.instMembership.mem (UiStudy.Html.facts (UiStudy.view a)) (UiStudy.Fact.stale r c)
+RES-6 要件のページは、すべての条件とその状態・制限を、閉じていても示す
+  theorem UiStudy.every_condition_shown : ∀ (a : UiStudy.App) (r : Nat) (q : UiStudy.ReqData),
+  Eq a.page (UiStudy.Page.req r) →
+    Eq (List.instGetElem?NatLtLength.getElem? a.data.reqs r) (Option.some q) →
+      ∀ (i : Nat) (c : UiStudy.CondData),
+        Eq (List.instGetElem?NatLtLength.getElem? q.conds i) (Option.some c) →
+          And (List.instMembership.mem (UiStudy.Html.facts (UiStudy.view a)) (UiStudy.condFact r q i c))
+            (∀ (t : String),
+              List.instMembership.mem c.limits t →
+                List.instMembership.mem (UiStudy.Html.texts (UiStudy.view a)) t)

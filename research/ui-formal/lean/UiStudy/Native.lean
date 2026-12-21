@@ -1,4 +1,5 @@
 import UiStudy.Decl
+import UiStudy.Probe
 
 /-! The same definitions run natively: `ui-native css` prints the style sheet, `ui-native doc <data>` the
 document of rival C; `ui-native run <data> <trace>` prints the
@@ -9,6 +10,7 @@ open UiStudy UiStudy.Wire
 def main : List String → IO UInt32
   | ["doc", data] => do IO.print (Decl.docText (Decl.pageDoc (decode (← IO.FS.readFile data)))); return 0
   | ["css"] => do IO.print Css.text; return 0
+  | ["probe"] => do IO.println (Probe.run ""); return 0
   | ["run", data, trace, width] => do
     let d ← IO.FS.readFile data
     let out ← IO.getStdout
