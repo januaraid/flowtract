@@ -204,7 +204,7 @@ def readPhrase (n module : Name) (ls : List Name) (pattern value : Expr) : MetaM
         kinds := kinds.insert s (if d.type.isProp then .clause else if !column.isEmpty && s == column then .field else .phrase, i)
       if !column.isEmpty && s == column then at_ := some i
       if !literal.isEmpty && s == literal then lit := some i
-      if row.isNone && d.type.isConstOf ``Flowtract.Sql.Row then row := some i
+      if row.isNone && d.type.isConstOf ``Flowtract.GoogleSql.Row then row := some i
       i := i + 1
     if !column.isEmpty && (at_.isNone || row.isNone) then return .error "a column needs a row and its position"
     if let .error p := t.check shown.toList own then return .error p.message
@@ -268,8 +268,8 @@ def targetsIn (env : Environment) : MetaM (List (Name × Flowtract.Schema.Table)
       let some t ← targetIn c | continue
       let cs ← columnsIn (mkApp (.const ``Flowtract.ReqDef.columns []) c)
       let columns := (cs.bind fun cs => cs.toList.mapM fun (n, ty) =>
-        if ty == ``Flowtract.Sql.SqlType.int64 then some ({ name := n, type := .int64 } : Flowtract.Schema.Column)
-        else if ty == ``Flowtract.Sql.SqlType.bool then some { name := n, type := .bool } else none).getD []
+        if ty == ``Flowtract.GoogleSql.SqlType.int64 then some ({ name := n, type := .int64 } : Flowtract.Schema.Column)
+        else if ty == ``Flowtract.GoogleSql.SqlType.bool then some { name := n, type := .bool } else none).getD []
       out := (ci.name, { table := t, columns }) :: out
   return out.reverse
 

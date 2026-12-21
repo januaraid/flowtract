@@ -20,7 +20,7 @@ if every order has an amount), in three situations:
 
 namespace Flowtract.Examples.ReportExample
 
-open Flowtract Flowtract.Sql Flowtract.Examples Flowtract.Examples.EndToEnd
+open Flowtract Flowtract.GoogleSql Flowtract.Examples Flowtract.Examples.EndToEnd
 
 -- The decisions below unfold whole reports; the default limit of the elaborator is too
 -- low for them.

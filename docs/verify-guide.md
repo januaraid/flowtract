@@ -103,7 +103,7 @@ def amountsPositive : Flowtract.ReqDef :=
   { target := "my-project.mart.valid_orders"       -- 対象のテーブルの完全な名前
     columns := columns
     post := fun _db output =>                      -- 入力のデータベースと、対象のテーブルの内容についての命題
-      ∀ row ∈ output, ∃ amount : Int, row[2]? = some (Flowtract.Sql.Value.int amount) ∧ 0 < amount }
+      ∀ row ∈ output, ∃ amount : Int, row[2]? = some (Flowtract.GoogleSql.Value.int amount) ∧ 0 < amount }
 ```
 
 - **出力の列は、SQL の出力の列と、名前・型・順序のすべてが一致しなければならない。** 一致しなければ、証明があっても検証は成立しない。
@@ -201,8 +201,8 @@ flowtract instruct --task prove \
 - **形式パッケージの定義**: 証明目標の定義（`postGoal`、`successGoal`、`satGoal`）と、下の補題の文が、直接に、またはほかの定義を通して使う
   形式パッケージの宣言の**すべて**を、ソースに書かれたとおりに載せる（機械的に求めた推移閉包。Lean の配布物の宣言は載せない）。
   載っている定義に現れる形式パッケージの名前は、それ自体も載っている。
-- **よく役に立つ補題**（`Flowtract.Sql.Lemmas` ほか）: 証明済みの一般的な補題。文書コメントと、Lean が表示する文だけを載せる（証明は載せない）。
-  生成されるモジュールが `Flowtract.Sql.Lemmas` を import するので、証明のファイルからそのまま使える。
+- **よく役に立つ補題**（`Flowtract.GoogleSql.Lemmas` ほか）: 証明済みの一般的な補題。文書コメントと、Lean が表示する文だけを載せる（証明は載せない）。
+  生成されるモジュールが `Flowtract.GoogleSql.Lemmas` を import するので、証明のファイルからそのまま使える。
 - **宣言スキーマ**: 今回読んだ値を Flowtract が書き出したもの（そう明記してある）。プロジェクトのソースそのものではない。
 - **載っていないもの**は、「Not available or not printed」の節に並ぶ: Lean の配布物の宣言、一覧にない形式パッケージの補題、
   プロジェクトの文が参照していて載せられなかった宣言（あれば、名前が並ぶ）。
@@ -288,7 +288,7 @@ obtain ⟨n, hn⟩ := (hrows r hr).int (p := 1) (by decide) (by decide)   -- hn 
 それを除く入力の性質を、前提として Lean に明示する（前提は、外部で確かめるものとして報告される）。偽の目標を、こじつけて証明しない。
 
 **WHERE の条件は、SELECT の式の実行時エラーを、モデルの上では除かない（モデルの限界。独立したレビュー R7 の指摘 M-1）。** 形式意味論は、条件と SELECT の式の
-評価の順序を仮定せず、**WHERE が落とす行の上でも、SELECT の式の失敗を許す**（`Flowtract.Sql.Query.RowErr`）。たとえば `SELECT x + 1 FROM t WHERE x < 100` は、
+評価の順序を仮定せず、**WHERE が落とす行の上でも、SELECT の式の失敗を許す**（`Flowtract.GoogleSql.Query.RowErr`）。たとえば `SELECT x + 1 FROM t WHERE x < 100` は、
 `x` が INT64 の最大値の行を条件が落とすのに、モデルの上では桁あふれで失敗しうる。したがって、SELECT に `+` や `ABS` がある SQL の正常実行は、WHERE でその行を除いていても、
 そのままでは証明できない。方法は 2 つ: 入力についての前提（すべての行について値の範囲を限るもの）を Lean に明示するか、関数の `SAFE.` の形を使う。
 この場合に確認されうる反例（5.1 節）は、実際の BigQuery ではおそらく再現しない。意味論をこの点で狭めるかどうかは、決まっていない（オーナーの判断を待つ事項）。
@@ -372,7 +372,7 @@ import Flowtract.Verify.Counterexample   -- 反例の定義と補題
 
 namespace Shop.Cx
 
-open Flowtract Flowtract.Sql Flowtract.Verify
+open Flowtract Flowtract.GoogleSql Flowtract.Verify
 
 /-- 金額が 0 の注文 1 件。SQL からフィルタが消えていて、この注文が出力に入る。 -/
 def zeroOrder : Counterexample :=

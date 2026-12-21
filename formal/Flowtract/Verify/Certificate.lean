@@ -49,7 +49,7 @@ The certified goals are roots of the semantics digest (`Flowtract.SemanticsDiges
 
 namespace Flowtract.Verify
 
-open Flowtract.Sql Flowtract.Pipeline
+open Flowtract.GoogleSql Flowtract.Pipeline
 
 /-- A value written with numbers, texts and lists only.
 

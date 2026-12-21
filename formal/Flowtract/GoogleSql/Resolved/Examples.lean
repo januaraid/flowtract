@@ -1,11 +1,11 @@
-import Flowtract.Sql.CoreFns
-import Flowtract.Resolved.Preserve
-import Flowtract.Analyzer.Request
-import Flowtract.Resolved.Builtins
+import Flowtract.GoogleSql.CoreFns
+import Flowtract.GoogleSql.Resolved.Preserve
+import Flowtract.GoogleSql.Analyzer.Request
+import Flowtract.GoogleSql.Resolved.Builtins
 import Flowtract.Translate.Sound
 
 /-!
-# Flowtract.Resolved.Examples — the conversion on the fixture table `mart.valid_orders`
+# Flowtract.GoogleSql.Resolved.Examples — the conversion on the fixture table `mart.valid_orders`
 
 The fictional shop of `testdata/shop` (invented names, no real data):
 
@@ -37,9 +37,9 @@ Examples are explanations; they are neither a proof of the general theorems nor 
 an analyzer.
 -/
 
-namespace Flowtract.Resolved.Examples
+namespace Flowtract.GoogleSql.Resolved.Examples
 
-open Flowtract Flowtract.Sql Flowtract.Resolved
+open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Resolved
 
 /-- Equality of conversion results is decidable (used by the examples only). -/
 instance {ε α : Type} [DecidableEq ε] [DecidableEq α] : DecidableEq (Except ε α)
@@ -78,7 +78,7 @@ def ordersScan : Scan :=
     ⟨6, 5, "updated_at", .noValue "TIMESTAMP"⟩ ]
 
 /-- `NOT is_cancelled AND 0 < amount_cents` on the column ids. -/
-def validPred : Resolved.Expr :=
+def validPred : GoogleSql.Resolved.Expr :=
   .call ⟨"$and", false⟩ connSig [
     .call ⟨"$not", false⟩ notSig [.colRef 4 .bool],
     .call ⟨"$less", false⟩ (intInt .bool) [.lit .int64 (Value.int 0), .colRef 3 .int64] ]
@@ -89,7 +89,7 @@ def validOrders : QueryStmt :=
     scan := .project (.filter ordersScan validPred) [1, 2, 3] [] }
 
 /-- The expected positional query over the value model (four columns). -/
-def validOrdersQuery : Sql.Query :=
+def validOrdersQuery : GoogleSql.Query :=
   { source := "flowtract-fixture.raw.orders",
     select := [.col 0, .col 1, .col 2],
     filter :=
@@ -156,7 +156,7 @@ theorem ordersDb_erased (stamp : String) :
 query have the same permitted outcomes on this database. -/
 theorem validOrders_preserved (env : Env) (stamp : String) (o : Outcome Table) :
     validOrders.sem env (ordersDb stamp) o ↔
-      Sql.srcSem env validOrdersQuery (erase (layoutOf inputs) (ordersDb stamp)) o :=
+      GoogleSql.srcSem env validOrdersQuery (erase (layoutOf inputs) (ordersDb stamp)) o :=
   convert_preserves env (ordersDb stamp) convert_validOrders (ordersDb_conforms stamp) o
 
 theorem ordersDb_erase_eq (a b : String) :
@@ -287,13 +287,13 @@ def eventsStmt : QueryStmt :=
 /-- 題名: 例: 値の意味の無い型の列を含むテーブルでも、宣言は正しく、すべての列のまま解析器に渡す表を作れる
 
 The declaration is well formed and the table, with every column, can be put into the
-catalog the analyzer is given (`Analyzer.tableProto`, the one place where a request is
+catalog the analyzer is given (`GoogleSql.Analyzer.tableProto`, the one place where a request is
 refused for a column): nothing is refused for the unused columns. (The splitting of the
-table name into three parts, the other step of `Analyzer.catalog`, is not part of this
+table name into three parts, the other step of `GoogleSql.Analyzer.catalog`, is not part of this
 example.) -/
 theorem owner_example_request :
     Schema.wellFormed [events] = true ∧
-      (Analyzer.tableProto events events.table).toOption.isSome = true := by
+      (GoogleSql.Analyzer.tableProto events events.table).toOption.isSome = true := by
   decide +kernel
 
 /-- 題名: 例: 値の意味の無い型の列を使わない文は変換され、値のモデルは INT64 と BOOL の2列だけを持つ
@@ -310,9 +310,9 @@ theorem owner_example_convert :
 
 With one more column of a type the analyzer does not know, no request can be built for
 a statement that reads the table — also for this statement, which does not use the column.
-This is the stated limitation (`Flowtract.Analyzer.Request`). -/
+This is the stated limitation (`Flowtract.GoogleSql.Analyzer.Request`). -/
 theorem unknown_type_refused :
-    (Analyzer.tableProto
+    (GoogleSql.Analyzer.tableProto
         { events with columns := events.columns ++ [{ name := "x", type := .other "FUTURETYPE" }] }
         events.table).toOption = none := by
   decide +kernel
@@ -397,7 +397,7 @@ theorem viewChain_sound (env : Env) (hreg : env.reg = Registry.core) (stamp : St
     Translate.closureStmtsSem env (layoutOf (Translate.schemasAfter inputs [stgView, martItem]))
         (Translate.closureStmts [stgView, martItem]) "flowtract-fixture.mart.open_orders"
         (ordersDb stamp) o ↔
-      Pipeline.closureSem (Sql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered
+      Pipeline.closureSem (GoogleSql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered
         (Translate.closureModel [stgView, martItem]) "flowtract-fixture.mart.open_orders"
         (erase (layoutOf (Translate.schemasAfter inputs [stgView, martItem])) (ordersDb stamp)) o :=
   Translate.translate_closure_sound (hreg ▸ core_consistent) inputs [stgView, martItem] _
@@ -411,4 +411,4 @@ example :
       Pipeline.inexactView? Registry.core (fun _ => none) (Translate.catalogOf inputs) []
         (Translate.closureModel [stgView]) = none := by decide
 
-end Flowtract.Resolved.Examples
+end Flowtract.GoogleSql.Resolved.Examples

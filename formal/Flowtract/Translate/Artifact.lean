@@ -28,7 +28,7 @@ namespace Flowtract.Translate
 open Flowtract.Adapter (RawNode Content ReadReport TargetReport toGraph)
 open Flowtract.Dependency (Graph Edge Reach Path checkClosure)
 open Flowtract.Proto (Descriptors)
-open Flowtract.Sql (Query Registry)
+open Flowtract.GoogleSql (Query Registry)
 
 theorem bind_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β}
     (h : x >>= f = .ok b) : ∃ a, x = .ok a ∧ f a = .ok b := by
@@ -216,8 +216,8 @@ structure NodeFacts (ds : Descriptors) (g : Graph) (x : Mentioned) (n : NodeOut)
   reads : ∀ t, t ∈ n.reads ↔ t ∈ x.names.filterMap g.resolve
 
 theorem translateNode_reads {tables : List Schema.Table} {node : String}
-    {mentioned : List String} {m : Proto.Msg} {r : Resolved.QueryStmt} {q : Sql.Query}
-    {cols : List Resolved.DerivedColumn} {reads : List String}
+    {mentioned : List String} {m : Proto.Msg} {r : GoogleSql.Resolved.QueryStmt} {q : GoogleSql.Query}
+    {cols : List GoogleSql.Resolved.DerivedColumn} {reads : List String}
     (h : translateNode tables node mentioned m = .ok (r, q, cols, reads)) :
     ∀ t, t ∈ reads ↔ t ∈ mentioned := by
   unfold translateNode at h
@@ -799,7 +799,7 @@ theorem step_calls_defined (sha : ByteArray → String) (i : StepInput) (format 
   intro n hn
   have E := step_translated sha i format toFile T h
   have hit : ∀ (S : List Schema.Table) (items : List Item), Translated S items →
-      ∀ it ∈ items, Resolved.convert it.tables it.stmt = .ok it.query := by
+      ∀ it ∈ items, GoogleSql.Resolved.convert it.tables it.stmt = .ok it.query := by
     intro S items
     induction items generalizing S with
     | nil => intro _ it hit; cases hit
@@ -820,8 +820,8 @@ theorem step_calls_defined (sha : ByteArray → String) (i : StepInput) (format 
   split at hq
   · split at hq
     · rename_i s _ hf
-      have h1 := (Sql.Expr.supported_iff _ _).1 (Sql.Expr.typeOf_supported _ _ _ _ hf)
-      have h2 := (Sql.Expr.supportedList_iff _ _).1 (Sql.Expr.typesOf_supported _ _ _ _ hq)
+      have h1 := (GoogleSql.Expr.supported_iff _ _).1 (GoogleSql.Expr.typeOf_supported _ _ _ _ hf)
+      have h2 := (GoogleSql.Expr.supportedList_iff _ _).1 (GoogleSql.Expr.typesOf_supported _ _ _ _ hq)
       intro x hx
       rcases List.mem_append.1 hx with hx | hx
       · exact h1 x hx

@@ -1,4 +1,4 @@
-import Flowtract.Sql.Value
+import Flowtract.GoogleSql.Value
 
 /-!
 # Flowtract.Schema — declared schemas of external input tables
@@ -22,7 +22,7 @@ Three classes of column type are kept apart (eighth directive §4):
 Nothing of a declaration is dropped: the value model is derived from the declaration, and
 the declaration itself stays the content of the outside premise "the real table has this
 schema". That a column left out of the value model cannot influence the result of a
-converted query is a theorem (`Flowtract.Resolved.unread_irrelevant`), not a premise the
+converted query is a theorem (`Flowtract.GoogleSql.Resolved.unread_irrelevant`), not a premise the
 user writes.
 
 Names are compared without regard to ASCII letter case (`nameKey`). Letters outside ASCII
@@ -34,7 +34,7 @@ declaration from a compiled Lean project.
 
 namespace Flowtract.Schema
 
-open Flowtract.Sql (SqlType)
+open Flowtract.GoogleSql (SqlType)
 
 /-- 意味: BigQuery の列のモード。NULL を許す（NULLABLE）、NULL を許さない（REQUIRED）、
 同じ型の値の並び（REPEATED、つまり配列）のいずれか。
@@ -213,7 +213,7 @@ instance : Repr Table where
 
 /-- Value-level type of the column, if the value semantics covers it.
 
-意味: この列の値を、値の意味論（`Flowtract.Sql.Value`）が扱えるなら、その型。扱えない型、
+意味: この列の値を、値の意味論（`Flowtract.GoogleSql.Value`）が扱えるなら、その型。扱えない型、
 REPEATED の列、照合順序つきの列は「なし」。
 
 例: `amount_cents INT64` は INT64。`ordered_at TIMESTAMP` は「なし」。 -/
@@ -249,7 +249,7 @@ def Table.kept (t : Table) : List Nat := t.keptTyped.map (·.1)
 /-- 意味: 値のモデルでのテーブルのスキーマ。残した列の型を順に並べたもの。
 
 例: 列が（INT64、TIMESTAMP、BOOL）なら、（INT64、BOOL）。 -/
-def Table.modelSchema (t : Table) : Flowtract.Sql.Schema := t.keptTyped.map (·.2)
+def Table.modelSchema (t : Table) : Flowtract.GoogleSql.Schema := t.keptTyped.map (·.2)
 
 /-- 意味: 値のモデルの位置（0 始まり）のうち、宣言のモードが REQUIRED の列に当たるものの一覧。値の
 モデルに残らない列（値の意味論が扱わない型、REPEATED、照合順序つき）は、REQUIRED と宣言されていても、

@@ -5,7 +5,7 @@ import Flowtract.Translate.Refusal
 /-! # Flowtract.Words.Run — words for the runs of `verify` and `check`, and for the lists of the printed report -/
 
 namespace Flowtract.Words
-open Flowtract Flowtract.Sql Flowtract.Pipeline
+open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
 
 /-! ## The check of a draft and of proofs -/
 

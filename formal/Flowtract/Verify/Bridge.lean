@@ -43,7 +43,7 @@ statements of the run) is in `Flowtract.Verify.EndToEnd`.
 
 namespace Flowtract.Verify
 
-open Flowtract.Sql Flowtract.Pipeline
+open Flowtract.GoogleSql Flowtract.Pipeline
 
 /-! ## The elaboration of a run -/
 

@@ -18,7 +18,7 @@ the proof.
 
 namespace Flowtract.Reading
 
-open Flowtract Flowtract.Verify Flowtract.Sql
+open Flowtract Flowtract.Verify Flowtract.GoogleSql
 
 /-- 意味: 読み下しの項目の役割。 -/
 inductive PartKind where

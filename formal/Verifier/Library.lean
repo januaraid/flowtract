@@ -1,6 +1,6 @@
 import Lean
 import Flowtract.Verify
-import Flowtract.Sql.Lemmas
+import Flowtract.GoogleSql.Lemmas
 import Flowtract.Verify.Counterexample
 import Verifier.Digest
 
@@ -25,10 +25,10 @@ with, and are part of the executable:
   it refers to is followed. The order is the order of the source: modules in import order,
   declarations by line. A theorem is never followed into its proof.
 * **Lemmas** (`group = "lemma"`): every theorem and definition of the module
-  `Flowtract.Sql.Lemmas` (supporting lemmas about the evaluation of SQL, written for
+  `Flowtract.GoogleSql.Lemmas` (supporting lemmas about the evaluation of SQL, written for
   authors of proofs), then the fixed list `goalLemmas`. A theorem is shown by its
   documentation comment and its statement as Lean prints it from the checked type (with
-  the namespaces `Flowtract`, `Flowtract.Sql` and `Flowtract.Verify` open) — not as
+  the namespaces `Flowtract`, `Flowtract.GoogleSql` and `Flowtract.Verify` open) — not as
   written, and never with a part of its proof.
 
 The selection is for the reader; it is not a definition of what a proof may use (a proof
@@ -64,13 +64,13 @@ instance : ToExpr Item where
   toExpr x := mkApp5 (.const ``Item.mk []) (toExpr x.name) (toExpr x.kind) (toExpr x.group)
     (toExpr x.digest) (toExpr x.text)
 
-open Flowtract Flowtract.Sql Flowtract.Verify in
+open Flowtract Flowtract.GoogleSql Flowtract.Verify in
 /-- The roots of the definitions: the goals. -/
 def goalRoots : List Name :=
   [``postGoal, ``successGoal, ``runGoal, ``satGoal, ``postRefutes, ``runRefutes]
 
-open Flowtract Flowtract.Sql Flowtract.Verify in
-/-- The lemmas shown besides those of `Flowtract.Sql.Lemmas`, in the order they are shown. -/
+open Flowtract Flowtract.GoogleSql Flowtract.Verify in
+/-- The lemmas shown besides those of `Flowtract.GoogleSql.Lemmas`, in the order they are shown. -/
 def goalLemmas : List Name :=
   [ ``postGoal_single, ``modelSem_single, ``satGoal_nil, ``inputsConform_iff, ``InputRow.int, ``InputRow.bool,
     ``Schema.Table.mem_modelRequired, ``Admissible.mono,
@@ -83,7 +83,7 @@ def goalLemmas : List Name :=
     ``srcSem_of_output, ``srcSem_of_failsOn, ``postRefutes_not_goal, ``runRefutes_not_goal ]
 
 /-- The module of the supporting lemmas. -/
-def lemmasModule : Name := `Flowtract.Sql.Lemmas
+def lemmasModule : Name := `Flowtract.GoogleSql.Lemmas
 
 /-- What a declaration refers to, for the selection: its type; for a definition also its
 body; for an inductive type its constructors and the types defined with it. A theorem is
@@ -172,9 +172,9 @@ elab "library_items%" : term => do
         let doc := match ← findDocString? env n with
           | some s => "/-- " ++ s.trimAscii.copy ++ " -/\n"
           | none => ""
-        -- printed as under `open Flowtract Flowtract.Sql Flowtract.Verify`
+        -- printed as under `open Flowtract Flowtract.GoogleSql Flowtract.Verify`
         let sig ← withTheReader Core.Context (fun c => { c with
-            openDecls := [.simple `Flowtract [], .simple `Flowtract.Sql [], .simple `Flowtract.Verify []] })
+            openDecls := [.simple `Flowtract [], .simple `Flowtract.GoogleSql [], .simple `Flowtract.Verify []] })
           (PrettyPrinter.ppSignature n)
         pure (doc ++ "theorem " ++ (sig.fmt.pretty 100))
       else do

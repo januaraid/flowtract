@@ -1,5 +1,5 @@
-import Flowtract.Sql.CoreFns
-import Flowtract.Sql.CoreSem
+import Flowtract.GoogleSql.CoreFns
+import Flowtract.GoogleSql.CoreSem
 import Flowtract.Rejections
 import Flowtract.TrustBoundary
 
@@ -40,7 +40,7 @@ behaviour.
 
 namespace Flowtract.Examples.EndToEnd
 
-open Flowtract Flowtract.Sql Flowtract.Pipeline
+open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
 
 /-! ## Pipeline and requirement -/
 

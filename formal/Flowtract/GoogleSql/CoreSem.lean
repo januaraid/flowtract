@@ -1,8 +1,8 @@
-import Flowtract.Sql.Source
-import Flowtract.Sql.CoreFns
+import Flowtract.GoogleSql.Source
+import Flowtract.GoogleSql.CoreFns
 
 /-!
-# Flowtract.Sql.CoreSem — the core operators as expressions
+# Flowtract.GoogleSql.CoreSem — the core operators as expressions
 
 Constructors for calls of core entries with their resolved signatures, and what these
 calls mean as expressions, in **every registry that includes the core entries**:
@@ -13,7 +13,7 @@ calls mean as expressions, in **every registry that includes the core entries**:
 * `not_sem` — `NOT e` on an operand that has a value.
 -/
 
-namespace Flowtract.Sql
+namespace Flowtract.GoogleSql
 
 def Conn.id : Conn → FnId
   | .and => "$and"
@@ -96,4 +96,4 @@ theorem not_sem (e : Expr) (r : Row) (v : Value) (he : ∀ x, e.Sem env r x ↔ 
 
 end
 
-end Flowtract.Sql
+end Flowtract.GoogleSql

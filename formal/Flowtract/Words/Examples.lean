@@ -7,7 +7,7 @@ compute with. Each name below is the example constant itself, read before it was
 words say "例の" so that a reader never takes it for a definition of the product. -/
 
 namespace Flowtract.Words
-open Flowtract Flowtract.Sql
+open Flowtract Flowtract.GoogleSql
 
 /-! ## The end-to-end example (`Flowtract.Examples.EndToEnd`) -/
 

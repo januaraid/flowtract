@@ -3,7 +3,7 @@ import Flowtract.Traceability
 /-! # Flowtract.Words.Verify — words for the definitions of a verification run, its counterexamples, certificates and saved results -/
 
 namespace Flowtract.Words
-open Flowtract Flowtract.Sql Flowtract.Pipeline
+open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
 
 /-! ## The model of a run (`Flowtract.Verify`) -/
 

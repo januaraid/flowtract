@@ -1,5 +1,5 @@
-import Flowtract.Sql.Lowering
-import Flowtract.Sql.Exact
+import Flowtract.GoogleSql.Lowering
+import Flowtract.GoogleSql.Exact
 import Flowtract.Identity
 
 /-!
@@ -39,7 +39,7 @@ extended by each node's output schema). For databases conforming to `cat`:
 
 namespace Flowtract.Pipeline
 
-open Flowtract Flowtract.Sql
+open Flowtract Flowtract.GoogleSql
 
 def setTable (db : Database) (n : String) (t : Table) : Database :=
   fun x => if x = n then some t else db x
@@ -1984,7 +1984,7 @@ schema** (`expectedTables`).
 * **Derived, never declared a second time.** The expected schema of an incremental node is
   computed from the output of its creation query: the column types in order from the
   typing of the closure, the column names from the SQL analysis (the translation derives
-  the output column names of a translated node, `Resolved.derivedColumns`, and does not
+  the output column names of a translated node, `GoogleSql.Resolved.derivedColumns`, and does not
   connect them to the expected tables, because it translates no incremental node; they are
   "not provided" here, never invented), the kind of
   relation (always a table: only incremental nodes have an expected table, and an
@@ -2949,7 +2949,7 @@ theorem viewTarget?_asTables {α : Type} (views : List (String × α)) (target :
 定理と証明は、そのまま使える。
 
 変数:
-* `sem` — クエリの意味。例: `Sql.srcSem env`
+* `sem` — クエリの意味。例: `GoogleSql.srcSem env`
 * `reads` — クエリが読むテーブルの名前。例: `queryReads`
 * `nodes` — テーブルの定義の並び（依存の順）。例: `stg.orders` と `mart.sales`
 * `target` — 対象のテーブルの名前。例: `mart.sales` -/
@@ -2972,7 +2972,7 @@ theorem closureSem_asTables {α : Type} (sem : α → Semantics Database Table)
 とくに、クエリが失敗するビューがあっても、それを読まないクエリは、そのために失敗しない。
 
 変数:
-* `sem` — クエリの意味。例: `Sql.srcSem env`
+* `sem` — クエリの意味。例: `GoogleSql.srcSem env`
 * `reads` — クエリが読むテーブルの名前。例: `queryReads`
 * `v`、`av` — いちばん新しいビューの名前とクエリ。例: `stg.broken` と、必ず失敗するクエリ
 * `earlier` — それより前に定義されたビュー。例: `stg.open`
@@ -3025,7 +3025,7 @@ successful runs hold vacuously. Therefore:
 * **No meaning is claimed for a view whose query may fail.** The product refuses a
   closure that contains such a view (`inexactView?`; outside the supported range).
 * A view is supported when its query, read through the views before it, is in the
-  **exact fragment** (`Sql.Query.ExactIn`: well typed, every call an entry of the registry
+  **exact fragment** (`GoogleSql.Query.ExactIn`: well typed, every call an entry of the registry
   that never fails) — `exactOut`. On a database that has the tables of the catalog with
   their schemas, such a view has exactly one outcome up to row order, a success
   (`exactView_read`), so "the view at the moment it is read" is well defined.
@@ -3042,7 +3042,7 @@ the exact fragment cannot fail on typed rows, with or without the filters
 (`exactView_read`). -/
 
 /-- 意味: クエリ `a` を、ビューの定義 `views`（新しいものから順）のもとで読むときに、`a` と、`a` が
-（直接・間接に）読むビューのクエリがすべて、失敗しない範囲（`Sql.Query.ExactIn`）にあれば、`a` の
+（直接・間接に）読むビューのクエリがすべて、失敗しない範囲（`GoogleSql.Query.ExactIn`）にあれば、`a` の
 出力の列の型。そうでなければ「なし」。`cat` は、その時点でデータを持つテーブルの列の型。評価の順は
 `withViews` と同じである。
 

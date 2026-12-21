@@ -46,13 +46,13 @@ Run directly, without an obligation:
   trust boundary (`TrustBoundary`);
 * the translation of compiled SQL (the operation `translate`, executable
   `flowtract-translate`) — `Translate.step` with everything it uses: `Cli.parse`,
-  `Adapter.readAnswer`, the pinned analyzer build and its settings (`Analyzer.pinned`,
-  `Analyzer.pinnedRuntime`, `Analyzer.settings`), the requests (`Analyzer.analyzeRequest`,
-  `Analyzer.extractRequest`, `Proto.encode`), the decoding and reading of the answers
-  (`Proto.decode`, about which `Proto.decode_faithful` is proved, and `Resolved.read`,
-  the invertible rules of `Resolved.Rule`, about which `Resolved.read_written` and
-  `Resolved.read_determines` are proved), the conversion (`Resolved.convert`,
-  `Resolved.derivedColumns`), the dependency check (`Adapter.toGraph`,
+  `Adapter.readAnswer`, the pinned analyzer build and its settings (`GoogleSql.Analyzer.pinned`,
+  `GoogleSql.Analyzer.pinnedRuntime`, `GoogleSql.Analyzer.settings`), the requests (`GoogleSql.Analyzer.analyzeRequest`,
+  `GoogleSql.Analyzer.extractRequest`, `Proto.encode`), the decoding and reading of the answers
+  (`Proto.decode`, about which `Proto.decode_faithful` is proved, and `GoogleSql.Resolved.read`,
+  the invertible rules of `GoogleSql.Resolved.Rule`, about which `GoogleSql.Resolved.read_written` and
+  `GoogleSql.Resolved.read_determines` are proved), the conversion (`GoogleSql.Resolved.convert`,
+  `GoogleSql.Resolved.derivedColumns`), the dependency check (`Adapter.toGraph`,
   `Dependency.checkClosure`), the phases of the step (`Translate.static`,
   `Translate.prepare`, `Translate.roundBStep`, `Translate.finish`, `Translate.deliver`),
   the model of the closure with tables and logical views (`Translate.Translation.model`,

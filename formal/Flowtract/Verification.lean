@@ -47,7 +47,7 @@ assumptions to be confirmed outside.
 
 namespace Flowtract
 
-open Flowtract.Sql Flowtract.Pipeline
+open Flowtract.GoogleSql Flowtract.Pipeline
 
 /-- Execution configuration read from `VersionIdentity.configuration`.
 

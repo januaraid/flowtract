@@ -11,7 +11,7 @@ type of each theorem named below is the goal of the run.
 
 namespace Shop.PipelineTest.Proofs
 
-open Flowtract Flowtract.Sql Flowtract.Verify
+open Flowtract Flowtract.GoogleSql Flowtract.Verify
 
 /-- The stated assumptions (none) can hold together. -/
 theorem sat : Shop.PipelineTest.Goals.«T-01.from-orders».post.sat := satGoal_nil _

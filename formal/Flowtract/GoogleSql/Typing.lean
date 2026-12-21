@@ -1,7 +1,7 @@
-import Flowtract.Sql.Source
+import Flowtract.GoogleSql.Source
 
 /-!
-# Flowtract.Sql.Typing — type checking of expressions and its soundness
+# Flowtract.GoogleSql.Typing — type checking of expressions and its soundness
 
 `Expr.typeOf g s e` is the type of `e` over a table with schema `s`, if `e` is well typed:
 column references are in the schema, literals have their declared type, and every call
@@ -15,7 +15,7 @@ General theorems, for **every** consistent registry (so for every entry added la
 * `Expr.type_progress` — a well-typed expression has a permitted result.
 -/
 
-namespace Flowtract.Sql
+namespace Flowtract.GoogleSql
 
 mutual
 /-- 意味: SQL の式に対する型検査。スキーマと関数レジストリのもとで式の型を計算し、型が合わない場合や使用可能な関数の定義が無い場合は「型なし」とする。
@@ -168,4 +168,4 @@ end
 
 end
 
-end Flowtract.Sql
+end Flowtract.GoogleSql

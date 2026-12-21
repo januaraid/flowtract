@@ -1,5 +1,5 @@
 import Flowtract.Pipeline
-import Flowtract.Sql.CoreSem
+import Flowtract.GoogleSql.CoreSem
 
 /-!
 # Flowtract.Pipeline.Inline — a reader of a view against the inlined statement
@@ -9,7 +9,7 @@ query of the view into the reader and runs **one** statement, whose expressions 
 evaluate in any order. This file states that statement concretely for the supported
 fragment (`inlineQuery`: one reader over one view over one table) and proves that the
 meaning of a reader of views (`Pipeline.withViews`) permits **every outcome that the
-model of one statement (`Sql.srcSem`) permits for the inlined statement**
+model of one statement (`GoogleSql.srcSem`) permits for the inlined statement**
 (`inlined_permitted`), for a view of the exact fragment.
 
 In particular a failure is permitted whenever an expression of the reader — of its select
@@ -27,7 +27,7 @@ boundary (`Flowtract.TrustBoundary`).
 
 namespace Flowtract.Pipeline
 
-open Flowtract Flowtract.Sql
+open Flowtract Flowtract.GoogleSql
 
 mutual
 /-- 意味: 式が読む列の位置が、どれも `n` より小さいこと。
@@ -329,7 +329,7 @@ ORDER BY も LIMIT も無くビューの列だけを参照するクエリにつ�
 許される結果を、すべて許す。**
 失敗しない範囲のビュー（クエリ `qv`）を 1 つ読むクエリ `a` について、展開した文（`inlineQuery`:
 ビューが読むテーブルの上で、`ビューの条件 AND 読む側の条件` のもとに、読む側の式を評価する文）に、
-1 つの文のモデル（`Sql.srcSem`）が許す結果は、成功も失敗も、ビューを読むクエリの意味
+1 つの文のモデル（`GoogleSql.srcSem`）が許す結果は、成功も失敗も、ビューを読むクエリの意味
 （`withViews`）が許す。とくに、読む側の式（SELECT の式も、WHERE の条件も）が、ビューの絞り込みで
 落ちる行の上で失敗するなら、失敗が許される: 「この実行は失敗しない」という命題は、そのような失敗が
 ありえないときにしか証明できない。

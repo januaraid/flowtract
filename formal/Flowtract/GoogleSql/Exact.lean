@@ -1,7 +1,7 @@
-import Flowtract.Sql.Typing
+import Flowtract.GoogleSql.Typing
 
 /-!
-# Flowtract.Sql.Exact — the exact fragment
+# Flowtract.GoogleSql.Exact — the exact fragment
 
 The source semantics has several permitted outcomes only through run-time errors
 (evaluation order, overflow, missing columns, type errors), nondeterministic or
@@ -24,7 +24,7 @@ Entries that can fail (`$add`, `ABS`), nondeterministic and context-dependent en
 stay outside; extending the fragment by stated range assumptions is future work.
 -/
 
-namespace Flowtract.Sql
+namespace Flowtract.GoogleSql
 
 open Flowtract
 
@@ -361,4 +361,4 @@ theorem exact_deterministic (env : Env) (hg : env.reg.Consistent) (q : Query) (s
   obtain ⟨rows, hrows, hsch⟩ := hdb
   exact ⟨_, exact_sem env hg q s hq db rows hrows hsch⟩
 
-end Flowtract.Sql
+end Flowtract.GoogleSql

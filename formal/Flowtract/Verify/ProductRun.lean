@@ -16,7 +16,7 @@ proof that assumptions contradict each other is accepted.
 
 namespace Flowtract.Verify
 
-open Flowtract Flowtract.Sql Flowtract.Pipeline
+open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
 
 /-! ## The check of a draft and of proofs (`flowtract check`) -/
 

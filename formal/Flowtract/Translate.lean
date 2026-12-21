@@ -1,7 +1,7 @@
 import Flowtract.Translate.Model
 import Flowtract.Translate.Sound
-import Flowtract.Resolved.Read
-import Flowtract.Resolved.Preserve
+import Flowtract.GoogleSql.Resolved.Read
+import Flowtract.GoogleSql.Resolved.Preserve
 import Flowtract.Schema.Json
 
 /-!
@@ -48,9 +48,9 @@ described here and not proved.
    (`Adapter.readAnswer`, with the options `read` has). Whatever `read` refuses is
    refused here with the same outcome (`refused`).
 3. **The analyzer bundle and the runtime** the shell reports must be exactly the pinned
-   ones (`Analyzer.pinned`, `Analyzer.pinnedRuntime` — among them that the machine code
+   ones (`GoogleSql.Analyzer.pinned`, `GoogleSql.Analyzer.pinnedRuntime` — among them that the machine code
    of the analyzer is the one compiled when the executable was built and embedded in it),
-   the machine that code was compiled for must be a pinned one (`Analyzer.pinnedMachines`:
+   the machine that code was compiled for must be a pinned one (`GoogleSql.Analyzer.pinnedMachines`:
    the base instruction set of the architecture, no optional CPU feature), and the
    descriptor set handed over must have the pinned digest and must be readable: otherwise
    failure (5). The digest of the module is the one the build of the executable recorded
@@ -77,14 +77,14 @@ described here and not proved.
    and every declared dependency is read. A disagreement is unusable input (3).
 7. **Round B, analysis in dependency order**: the catalog of a node holds exactly its
    declared dependencies — a declared source with its declared schema, a node with the
-   output schema derived from its own translation (`Resolved.derivedColumns`,
+   output schema derived from its own translation (`GoogleSql.Resolved.derivedColumns`,
    `internalTable`). A node is asked for once all the nodes it depends on are translated.
 8. **Per answer**: a statement the analyzer rejects is outside the supported range (4),
    with the analyzer's message verbatim — it cannot be told apart whether the SQL is
    invalid or the analyzer build or the declared schema does not accept valid SQL; a
    request the module does not serve, a failure of the module and a trap are failures
    (5). An accepted answer is decoded (`Proto.decode`; a failure is 5), read
-   (`Resolved.read`) and converted (`Resolved.convert`); their refusals are 4 or 5 by
+   (`GoogleSql.Resolved.read`) and converted (`GoogleSql.Resolved.convert`); their refusals are 4 or 5 by
    their kind. The table the converted query reads must be the tables of round A
    (otherwise the two entry points of the analyzer disagree: 5).
 9. **The model** (`deliver`): every node is a table or a logical view
@@ -95,7 +95,7 @@ described here and not proved.
    is a node whose typed output schema is not the list of its derived column types: these
    are internal inconsistencies (see the judgements below). A logical view whose query —
    read through the views before it — is not in the fragment that cannot fail
-   (`Pipeline.inexactView?`, `Sql.Query.ExactIn`: for example a view with `+` or `ABS`) is
+   (`Pipeline.inexactView?`, `GoogleSql.Query.ExactIn`: for example a view with `+` or `ABS`) is
    outside the supported range (4): BigQuery was observed to run readers of such a view
    successfully without evaluating the failing expression, and the model gives no meaning
    to that.
@@ -113,11 +113,11 @@ to the owner's decision.
   apart, and nothing here guesses: the outcome is 4 and the message says both
   possibilities ("invalid SQL, or SQL/schema this analyzer build does not accept"). So a
   fixture whose SQL is invalid on purpose ends with 4.
-* **A typing failure of the translated closure is 5.** `Resolved.read` accepts a call only
+* **A typing failure of the translated closure is 5.** `GoogleSql.Resolved.read` accepts a call only
   with a usable registry entry for exactly its signature, with arguments of exactly the
   parameter types and a literal of its type, and `convert` replaces a column reference by
   a position of the same type; a query built this way is expected to type-check, and its
-  output types are the derived ones (`Resolved.derived_types_eq`). There is no theorem
+  output types are the derived ones (`GoogleSql.Resolved.derived_types_eq`). There is no theorem
   that the typing cannot fail; if it does, the parts of the tool disagree with each other,
   which is not a property of the SQL.
 * **A memory limit below the fixed memory of the analyzer is 3.** See the resource limits
@@ -125,7 +125,7 @@ to the owner's decision.
 * **A declaration nested deeper than `Schema.maxDepth` is 4** (a limit of this reader on
   what a declaration may contain); **a declaration that is not well formed is 3**.
 * **A column of a type unknown to the analyzer in a table a statement reads is 4**, also
-  when the statement does not use the column (`Flowtract.Analyzer.Request`, limitation).
+  when the statement does not use the column (`Flowtract.GoogleSql.Analyzer.Request`, limitation).
 
 ## Resource limits
 
@@ -140,7 +140,7 @@ before anything is started (`proceed?`), with the end of the run for each limit
   generator, every call of the translator and every call of the analyzer module;
 * **memory** — each started program (the model generator, the translator), and the
   analyzer module. The memory of the analyzer module is the fixed limit of the pinned
-  runtime (`Analyzer.pinnedRuntime.memoryLimit`, 1 GiB), which is part of the identity of
+  runtime (`GoogleSql.Analyzer.pinnedRuntime.memoryLimit`, 1 GiB), which is part of the identity of
   the analysis and is not changed by the option; a call that exceeds it is a trap (5).
   A requested memory limit below that fixed memory cannot be applied to the analyzer and
   is refused as unusable input (3) rather than ignored.
@@ -176,7 +176,7 @@ answer is matched with its request by the identifier the shell returns with it, 
 nothing else. What the content of an answer does bind: the tables the resolved statement
 scans must be exactly the tables the other entry point listed for the same node, and
 every scanned column must agree with the catalog of this request (position, name, type:
-`Resolved.convert`). An answer to another statement over the same tables and columns
+`GoogleSql.Resolved.convert`). An answer to another statement over the same tables and columns
 would not be noticed. That the shell pairs requests and answers correctly is a trust
 boundary of the transport.
 
@@ -190,7 +190,7 @@ evaluates the view — means the same as the pipeline model of the converted que
 that theorem is a theorem as well** (`step_translated`), about `step` itself, which is
 written as a composition of named phases for that purpose (`static`, `prepare`,
 `roundBStep`, `finish`, `deliver`); `step_sound` composes the two. They are statements
-about one call: every resolved statement is `Resolved.read` of `Proto.decode` of the
+about one call: every resolved statement is `GoogleSql.Resolved.read` of `Proto.decode` of the
 answer that call was handed for the request `analyze:<node>`.
 
 ## What is proved and what is left to checks of the implementation
@@ -204,11 +204,11 @@ run); "trusted" means neither.
 |---|---|---|---|
 | requests of the first round (table names) | they do not depend on any answer: `static_responses` | — | — |
 | requests of the second round (analysis) | — | the catalog of a request is built from the declarations and the translations so far | that the request of a node is the same in every call of a run; that `roundsLeft` falls |
-| answer ↔ request | every delivered statement is `Resolved.read` of `Proto.decode` of the answer handed over under the identifier of the node's request: `step_translated`, `Verify.step_statements_faithful` | scanned tables = tables the other entry point listed; scanned columns agree with the catalog of the request; identifiers unique | that the answer is the module's answer to that request (an answer repeats neither the SQL nor the catalog); that the shell hands the same answers to every call |
+| answer ↔ request | every delivered statement is `GoogleSql.Resolved.read` of `Proto.decode` of the answer handed over under the identifier of the node's request: `step_translated`, `Verify.step_statements_faithful` | scanned tables = tables the other entry point listed; scanned columns agree with the catalog of the request; identifiers unique | that the answer is the module's answer to that request (an answer repeats neither the SQL nor the catalog); that the shell hands the same answers to every call |
 | bytes → message | `Proto.decode_faithful` | descriptor set has the pinned SHA-256 | that `Proto.Encodes` is the protocol-buffer encoding; that the descriptor set describes the module's messages |
-| message → statement | `Resolved.read_written`, `Resolved.read_refuses_unwritten`, `Resolved.read_determines`, `Resolved.message_fields_allowed` | — | the reasons of the ignorable information (`Resolved.Ignorable`); the table of defaults |
-| function name and signature number → registered function | one registry function per pair and one pair per function: `Resolved.builtins_registered`, `Resolved.Examples.builtins_injective`; the name read back from an accepted call is the name of the table: `Resolved.builtinName_of_builtin` | argument and result types of the call agree with the registry entry | that the number means that function in the pinned build |
-| statement → query | `Resolved.convert_preserves`, `Resolved.unread_irrelevant` | — | that `Resolved.sem` is the meaning of GoogleSQL and BigQuery |
+| message → statement | `GoogleSql.Resolved.read_written`, `GoogleSql.Resolved.read_refuses_unwritten`, `GoogleSql.Resolved.read_determines`, `GoogleSql.Resolved.message_fields_allowed` | — | the reasons of the ignorable information (`GoogleSql.Resolved.Ignorable`); the table of defaults |
+| function name and signature number → registered function | one registry function per pair and one pair per function: `GoogleSql.Resolved.builtins_registered`, `GoogleSql.Resolved.Examples.builtins_injective`; the name read back from an accepted call is the name of the table: `GoogleSql.Resolved.builtinName_of_builtin` | argument and result types of the call agree with the registry entry | that the number means that function in the pinned build |
+| statement → query | `GoogleSql.Resolved.convert_preserves`, `GoogleSql.Resolved.unread_irrelevant` | — | that `GoogleSql.Resolved.sem` is the meaning of GoogleSQL and BigQuery |
 | closure | `step_translated`, `step_sound` (tables and logical views: `Pipeline.closureSem`; the statement side treats views by the same definition as the model, so the treatment of a reader of a view is not checked by them) | — | that the framework and BigQuery run the statements this way; how BigQuery evaluates a reader of a view (`Flowtract.TrustBoundary`) |
 | translation ↔ artifact (`Flowtract.Translate.Artifact`) | the reading was delivered and target and closure are its own: `step_reading_delivered`; the nodes are the closure in order, exactly what the declared dependencies reach: `step_closure_exact`; a node reads exactly its declared dependencies: `step_reads_declared`; its statement answers the request built from its compiled SQL: `step_request_of_compiled_sql`; nothing outside the supported range, no incremental node: `step_closure_supported`, `step_no_incremental` | — | that the artifact describes the project that is run |
 | module, runtime, limits | — | SHA-256 of module and descriptor set, runtime name, version and limits as the shell reports them equal the pinned ones | that the shell reports what it applied; the runtime; the operating system |
@@ -225,7 +225,7 @@ namespace Flowtract.Translate
 
 open Flowtract.Adapter (Json ReadInput Answer RawNode Content)
 open Flowtract.Proto (Descriptors Msg)
-open Flowtract.Sql (Query Registry SqlType)
+open Flowtract.GoogleSql (Query Registry SqlType)
 
 /-! ## What the shell hands over and what a step answers -/
 
@@ -243,7 +243,7 @@ structure Response where
 /-- 意味: 解析器への要求 1 つ。識別名（実行全体で一意）、入口、要求のバイト列。 -/
 structure Request where
   id : String
-  entry : Analyzer.Entry
+  entry : GoogleSql.Analyzer.Entry
   payload : ByteArray
 
 /-- What the shell hands over in every round.
@@ -397,7 +397,7 @@ missing required option (`--framework`, `--dialect`, `--engine`, `--project`,
 `lean`, `--overwrite` other than `yes`, a limit that is not a positive number) is wrong
 use (2). The resource limits (`--time-limit`, `--memory-limit`) are accepted; the limits
 of the run are `Cli.Invocation.limits` (the defaults where none is given). A memory limit
-below the fixed memory of the analyzer (`Analyzer.pinnedRuntime.memoryLimit`) cannot be
+below the fixed memory of the analyzer (`GoogleSql.Analyzer.pinnedRuntime.memoryLimit`) cannot be
 applied to the analyzer and is refused as unusable input (3) rather than ignored.
 
 意味: コマンドラインの判定。打たれたままのオプションを、`translate` の呼び出しとして `Cli.parse` で
@@ -408,11 +408,11 @@ def invocation (options : List (String × String)) : M Cli.Invocation :=
   match Cli.parse ⟨Cli.Operation.translate.name, options⟩ with
   | .error e => .error (.stopped (.usage e) (usageMessage e))
   | .ok inv =>
-    if inv.limits.memoryMegabytes * megabyte < Analyzer.pinnedRuntime.memoryLimit then
+    if inv.limits.memoryMegabytes * megabyte < GoogleSql.Analyzer.pinnedRuntime.memoryLimit then
       stopInput ("option --" ++ Cli.Opt.memoryLimit.name ++ " " ++
         toString inv.limits.memoryMegabytes ++
         " is below the fixed memory of the analyzer (" ++
-        toString (Analyzer.pinnedRuntime.memoryLimit / megabyte) ++
+        toString (GoogleSql.Analyzer.pinnedRuntime.memoryLimit / megabyte) ++
         " megabytes), which this version cannot lower: the limit cannot be applied")
     else pure inv
 
@@ -483,7 +483,7 @@ def readOptions (options : List (String × String)) : List (String × String) :=
 
 /-- The first difference between the reported bundle and the pinned one. -/
 def bundleFault? (b : Bundle) : Option String :=
-  let p := Analyzer.pinned
+  let p := GoogleSql.Analyzer.pinned
   if b.abiVersion ≠ p.abiVersion then
     some ("the analyzer module has interface version " ++ toString b.abiVersion ++
       ", the pinned one is " ++ toString p.abiVersion)
@@ -495,9 +495,9 @@ def bundleFault? (b : Bundle) : Option String :=
       p.descriptorSha256 ++ ")")
   else if b.identity ≠ p.identity then
     some "the identity text of the analyzer module is not the pinned one"
-  else if b.runtime ≠ Analyzer.pinnedRuntime then
+  else if b.runtime ≠ GoogleSql.Analyzer.pinnedRuntime then
     some "the WebAssembly runtime, its limits or the way the machine code of the analyzer is made are not the pinned ones"
-  else if b.machine ∉ Analyzer.pinnedMachines then
+  else if b.machine ∉ GoogleSql.Analyzer.pinnedMachines then
     some ("the machine code of the analyzer was compiled for the architecture " ++ b.machine.architecture ++
       " with the CPU features [" ++ ", ".intercalate b.machine.cpuFeatures ++
       "], which is not a pinned machine (the base instruction set of x86_64 or of aarch64, no optional CPU feature)")
@@ -505,11 +505,11 @@ def bundleFault? (b : Bundle) : Option String :=
 
 /-- The report of an executable that is the pinned one except for the runtime settings and
 the machine given (for the examples below). -/
-private def reportWith (r : Analyzer.Runtime) (m : Analyzer.Machine) : Bundle :=
-  { moduleSha256 := Analyzer.pinned.moduleSha256
-    descriptorSha256 := Analyzer.pinned.descriptorSha256
-    identity := Analyzer.pinned.identity
-    abiVersion := Analyzer.pinned.abiVersion
+private def reportWith (r : GoogleSql.Analyzer.Runtime) (m : GoogleSql.Analyzer.Machine) : Bundle :=
+  { moduleSha256 := GoogleSql.Analyzer.pinned.moduleSha256
+    descriptorSha256 := GoogleSql.Analyzer.pinned.descriptorSha256
+    identity := GoogleSql.Analyzer.pinned.identity
+    abiVersion := GoogleSql.Analyzer.pinned.abiVersion
     runtime := r
     machine := m }
 
@@ -517,22 +517,22 @@ set_option maxRecDepth 100000 in
 /-- Machine code compiled at build time for the base instruction set of x86-64, and of
 AArch64, is accepted. -/
 example :
-    bundleFault? (reportWith Analyzer.pinnedRuntime ⟨"x86_64", []⟩) = none ∧
-      bundleFault? (reportWith Analyzer.pinnedRuntime ⟨"aarch64", []⟩) = none := by decide
+    bundleFault? (reportWith GoogleSql.Analyzer.pinnedRuntime ⟨"x86_64", []⟩) = none ∧
+      bundleFault? (reportWith GoogleSql.Analyzer.pinnedRuntime ⟨"aarch64", []⟩) = none := by decide
 
 set_option maxRecDepth 100000 in
 /-- A program that reports any other way of making the machine code (compiling at start,
 a cache), machine code that uses an optional CPU feature, and machine code for another
 architecture are not the pinned ones. -/
 example :
-    (bundleFault? (reportWith { Analyzer.pinnedRuntime with machineCode := "compiled-at-start" }
+    (bundleFault? (reportWith { GoogleSql.Analyzer.pinnedRuntime with machineCode := "compiled-at-start" }
         ⟨"x86_64", []⟩)).isSome ∧
-      (bundleFault? (reportWith Analyzer.pinnedRuntime ⟨"x86_64", ["has_avx2"]⟩)).isSome ∧
-      (bundleFault? (reportWith Analyzer.pinnedRuntime ⟨"riscv64", []⟩)).isSome := by decide
+      (bundleFault? (reportWith GoogleSql.Analyzer.pinnedRuntime ⟨"x86_64", ["has_avx2"]⟩)).isSome ∧
+      (bundleFault? (reportWith GoogleSql.Analyzer.pinnedRuntime ⟨"riscv64", []⟩)).isSome := by decide
 
 /-! ## Messages of refusals -/
 
-def scopeFaultText : Resolved.ScopeFault → String
+def scopeFaultText : GoogleSql.Resolved.ScopeFault → String
   | .indexOutOfRange t i =>
     "the scan of " ++ t ++ " lists position " ++ toString i ++ ", which the table given to the analyzer does not have"
   | .columnDisagrees t i =>
@@ -543,7 +543,7 @@ def scopeFaultText : Resolved.ScopeFault → String
   | .outputNotProjected id => "output column id " ++ toString id ++ " is not passed on by the top projection"
 
 /-- 意味: 変換を断る理由を述べた文。 -/
-def refusalText : Resolved.Refusal → String
+def refusalText : GoogleSql.Resolved.Refusal → String
   | .noOutputColumn => "the analyzer's answer is inconsistent: the statement has no output column"
   | .unsupportedShape =>
     "the statement is not of the supported form (a selection of columns and expressions over one table, with an optional WHERE condition)"
@@ -561,7 +561,7 @@ def refusalText : Resolved.Refusal → String
   | .tableNotDeclared t => "the statement scans " ++ t ++ ", which is not a table given to the analyzer"
   | .illScoped f => "the analyzer's answer is inconsistent: " ++ scopeFaultText f
 
-def stopRefusal {α : Type} (node : String) (kind : Resolved.RefusalKind) (text : String) : M α :=
+def stopRefusal {α : Type} (node : String) (kind : GoogleSql.Resolved.RefusalKind) (text : String) : M α :=
   match kind with
   | .unsupported => stopUnsupported node "SQL" text
   | .toolFailure => stopFailed ("node " ++ node ++ ": " ++ text)
@@ -606,7 +606,7 @@ def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r :
     | .answer s _ =>
       stopFailed ("request " ++ r.id ++ ": unknown status " ++ toString s)
 
-def encodeRequest (ds : Descriptors) (id : String) (entry : Analyzer.Entry) (m : Msg) : M Request :=
+def encodeRequest (ds : Descriptors) (id : String) (entry : GoogleSql.Analyzer.Entry) (m : Msg) : M Request :=
   match Proto.encode ds m with
   | .ok b => .ok ⟨id, entry, b⟩
   | .error e => stopFailed ("request " ++ id ++ " cannot be encoded with the descriptor set: " ++ e)
@@ -650,21 +650,21 @@ structure Progress where
   /-- The exchanges of the translated nodes. -/
   exchanges : List Exchange
 
-/-- 意味: ノード 1 つの解析の答えを、形式モデルのクエリにする。答えを読み（`Resolved.read`）、変換し
-（`Resolved.convert`）、出力の列を求め（`Resolved.derivedColumns`）、読むテーブルが、テーブル名の
+/-- 意味: ノード 1 つの解析の答えを、形式モデルのクエリにする。答えを読み（`GoogleSql.Resolved.read`）、変換し
+（`GoogleSql.Resolved.convert`）、出力の列を求め（`GoogleSql.Resolved.derivedColumns`）、読むテーブルが、テーブル名の
 取り出しの結果（`mentioned`。解決済みの名前）と同じであること、解析器に渡したテーブルをどれも走査
 していることを確かめる。 -/
 def translateNode (tables : List Schema.Table) (node : String) (mentioned : List String)
     (response : Msg) :
-    M (Resolved.QueryStmt × Query × List Resolved.DerivedColumn × List String) :=
-  match Resolved.read response with
+    M (GoogleSql.Resolved.QueryStmt × Query × List GoogleSql.Resolved.DerivedColumn × List String) :=
+  match GoogleSql.Resolved.read response with
   | .error e => stopRefusal node e.kind e.describe
   | .ok r =>
-    match Resolved.convert tables r, Resolved.derivedColumns r with
+    match GoogleSql.Resolved.convert tables r, GoogleSql.Resolved.derivedColumns r with
     | .error e, _ => stopRefusal node e.kind (refusalText e)
     | _, .error e => stopRefusal node e.kind (refusalText e)
     | .ok q, .ok cols =>
-      let reads := Analyzer.distinct (scanTables r.scan)
+      let reads := GoogleSql.Analyzer.distinct (scanTables r.scan)
       if reads.all mentioned.contains && mentioned.all reads.contains then
         if tables.all fun t => (scanTables r.scan).contains t.table then .ok (r, q, cols, reads)
         else
@@ -726,7 +726,7 @@ def checkBundle (sha : ByteArray → String) (i : StepInput) : M Unit :=
   match bundleFault? i.bundle with
   | some fault => stopFailed fault
   | none =>
-    if sha i.descriptor ≠ Analyzer.pinned.descriptorSha256 then
+    if sha i.descriptor ≠ GoogleSql.Analyzer.pinned.descriptorSha256 then
       stopFailed "the descriptor set handed over does not have the pinned digest"
     else
       match Descriptors.ofFileDescriptorSet i.descriptor with
@@ -842,7 +842,7 @@ no answer takes part.
 def namesRequests (ds : Descriptors) (sqls : List (RawNode × String)) : M (List Request) :=
   sqls.mapM fun x =>
     encodeRequest ds (namesId x.1.name) .extractTableNames
-      (Analyzer.extractRequest Analyzer.settings x.2)
+      (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings x.2)
 
 /-- Round A: the answers to the requests for table names; the requests still unanswered
 are asked for. -/
@@ -852,7 +852,7 @@ def roundA (ds : Descriptors) (responses : List Response) (sqls : List (RawNode 
     match ← answerOf ds responses n.name r with
     | none => pure (n, sql, r, none)
     | some (m, payload) =>
-      match Analyzer.tableNames? m with
+      match GoogleSql.Analyzer.tableNames? m with
       | some names => pure (n, sql, r, some (names, payload))
       | none => stopFailed ("request " ++ r.id ++ ": the answer is not a list of table names"))
   let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
@@ -905,12 +905,12 @@ through the derived columns in `tables`.
 決まる。 -/
 def analyzeRequestOf (ds : Descriptors) (tables : List Schema.Table) (node sql : String) :
     M Request :=
-  match Analyzer.analyzeRequest Analyzer.settings tables sql with
+  match GoogleSql.Analyzer.analyzeRequest GoogleSql.Analyzer.settings tables sql with
   | .ok m => encodeRequest ds (analyzeId node) .analyze m
   | .error (.unknownType t c ty) =>
     stopUnsupported node "type unknown to the analyzer"
-      (Analyzer.RequestRefusal.describe (.unknownType t c ty))
-  | .error (.tableName t) => stopInput (Analyzer.RequestRefusal.describe (.tableName t))
+      (GoogleSql.Analyzer.RequestRefusal.describe (.unknownType t c ty))
+  | .error (.tableName t) => stopInput (GoogleSql.Analyzer.RequestRefusal.describe (.tableName t))
 
 /-- Steps 7 and 8 for one node of the closure: skipped while a node it depends on is not
 translated; asked for when its answer is missing; otherwise translated. -/
@@ -952,7 +952,7 @@ def assemble (i : StepInput) (st : Static) (progress : Progress) : Translation :
     nodes := progress.done
     sources := st.sources
     bundle := i.bundle
-    settings := Analyzer.settings
+    settings := GoogleSql.Analyzer.settings
     schemasSha256 := st.schemasDigest
     artifacts := i.read.artifacts.flatMap fun a =>
       a.files.map (fun f => (a.option, f.name, f.sha256)) ++
@@ -1050,7 +1050,7 @@ def step (sha : ByteArray → String) (i : StepInput) : StepOutput :=
 The theorems of this section are about `step` itself, the function the executable runs.
 For one call that ends with a delivered translation they establish the premises of
 `translate_closure_sound` and say where every resolved statement comes from: it is
-`Resolved.read` of `Proto.decode` of the answer the hand-over carries for the request
+`GoogleSql.Resolved.read` of `Proto.decode` of the answer the hand-over carries for the request
 `analyze:<node>`. They say nothing about a run of several calls (that the answers of a
 later call are those of an earlier one is the shell's), about the analyzer (that the
 answer is the resolution of the SQL of the node against the catalog of the request), or
@@ -1094,8 +1094,8 @@ theorem mapM_ok_mem {α β ε : Type} (f : α → Except ε β) :
 theorem translated_snoc : ∀ (items : List Item) (S : List Schema.Table) (it : Item),
     Translated S items →
     (∀ t ∈ it.tables, (S ++ items.map Item.table).find? (·.table == t.table) = some t) →
-    Resolved.convert it.tables it.stmt = .ok it.query →
-    Resolved.derivedColumns it.stmt = .ok it.columns →
+    GoogleSql.Resolved.convert it.tables it.stmt = .ok it.query →
+    GoogleSql.Resolved.derivedColumns it.stmt = .ok it.columns →
     Translated S (items ++ [it])
   | [], S, it, _, h1, h2, h3 => ⟨by simpa using h1, h2, h3, trivial⟩
   | x :: rest, S, it, h, h1, h2, h3 => by
@@ -1174,10 +1174,10 @@ theorem answerOf_some {ds : Descriptors} {responses : List Response} {node : Str
     · cases h
 
 theorem translateNode_ok {tables : List Schema.Table} {node : String} {mentioned : List String}
-    {m : Msg} {r : Resolved.QueryStmt} {q : Query} {cols : List Resolved.DerivedColumn}
+    {m : Msg} {r : GoogleSql.Resolved.QueryStmt} {q : Query} {cols : List GoogleSql.Resolved.DerivedColumn}
     {reads : List String} (h : translateNode tables node mentioned m = .ok (r, q, cols, reads)) :
-    Resolved.read m = .ok r ∧ Resolved.convert tables r = .ok q ∧
-      Resolved.derivedColumns r = .ok cols ∧ ∀ t ∈ tables, t.table ∈ scanTables r.scan := by
+    GoogleSql.Resolved.read m = .ok r ∧ GoogleSql.Resolved.convert tables r = .ok q ∧
+      GoogleSql.Resolved.derivedColumns r = .ok cols ∧ ∀ t ∈ tables, t.table ∈ scanTables r.scan := by
   unfold translateNode at h
   split at h
   · unfold stopRefusal at h
@@ -1204,7 +1204,7 @@ theorem translateNode_ok {tables : List Schema.Table} {node : String} {mentioned
 /-- 意味: 変換したノードの解決済みの文が、渡された答えから読んだものであること。要求
 `analyze:<ノード名>` への答えが渡された答えの中にあり、解析器がそれを受理した答え（状態 0）として
 返していて、その中身を記述子集合で復号し（`Proto.decode`）、許可リストで読んだもの
-（`Resolved.read`）が、そのノードの文である。加えて、その文は、解析のときに渡されたテーブルを
+（`GoogleSql.Resolved.read`）が、そのノードの文である。加えて、その文は、解析のときに渡されたテーブルを
 どれも走査している。
 
 例: `mart.valid_orders` の文は、要求 `analyze:flowtract-fixture.mart.valid_orders` への答えの
@@ -1213,8 +1213,8 @@ def Analysed (ds : Descriptors) (responses : List Response) (n : NodeOut) : Prop
   (∀ t ∈ n.tables, t.table ∈ scanTables n.stmt.scan) ∧
     ∃ resp payload m, responses.find? (·.id == analyzeId n.name) = some resp ∧
       resp.reply = .answer 0 payload ∧
-      Proto.decode ds Analyzer.Entry.analyze.responseType payload = .ok m ∧
-      Resolved.read m = .ok n.stmt
+      Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok m ∧
+      GoogleSql.Resolved.read m = .ok n.stmt
 
 theorem roundBStep_inv (sha : ByteArray → String) (ds : Descriptors) (responses : List Response)
     (names : List String) (sources : List Schema.Table) (g : Dependency.Graph)
@@ -1393,7 +1393,7 @@ theorem step_translated (sha : ByteArray → String) (i : StepInput) (format : C
 解決済みの文の上に書き直したものなので、この定理は、ビューを読む文の扱い（ビューを先に評価してから
 読む。加えて、ビューの絞り込みを外した行の上で読む側が失敗するなら、失敗を許す）を独立には確かめて
 いない（信頼境界）。
-解析器の答えが、その SQL の解決であること。読み取り（`Resolved.read`）と復号（`Proto.decode`）が、
+解析器の答えが、その SQL の解決であること。読み取り（`GoogleSql.Resolved.read`）と復号（`Proto.decode`）が、
 答えの意味を落としていないこと。
 
 変数:
@@ -1402,16 +1402,16 @@ theorem step_translated (sha : ByteArray → String) (i : StepInput) (format : C
 * `db` — 宣言されたすべての列を持つ入力データベース。例: `raw.orders` に 6 列の行が 3 つ
 * `o` — 対象についての結果。例: 2 行のテーブルを返して成功した -/
 theorem step_sound {U : Type} (sha : ByteArray → String) (i : StepInput) (format : Cli.Format)
-    (toFile : Bool) (T : Translation) (h : step sha i = .done format toFile T) (ctx : Sql.Ctx)
-    (db : Resolved.FullDb U) (hdb : Resolved.FullConforms T.sources db) (o : Outcome Sql.Table) :
-    closureStmtsSem ⟨Registry.core, ctx⟩ (Resolved.layoutOf (schemasAfter T.sources T.items))
+    (toFile : Bool) (T : Translation) (h : step sha i = .done format toFile T) (ctx : GoogleSql.Ctx)
+    (db : GoogleSql.Resolved.FullDb U) (hdb : GoogleSql.Resolved.FullConforms T.sources db) (o : Outcome GoogleSql.Table) :
+    closureStmtsSem ⟨Registry.core, ctx⟩ (GoogleSql.Resolved.layoutOf (schemasAfter T.sources T.items))
         T.stmts T.target db o ↔
-      Pipeline.closureSem (Sql.srcSem ⟨Registry.core, ctx⟩) Pipeline.queryReads
+      Pipeline.closureSem (GoogleSql.srcSem ⟨Registry.core, ctx⟩) Pipeline.queryReads
         Pipeline.queryUnfiltered T.model T.target
-        (Resolved.erase (Resolved.layoutOf (schemasAfter T.sources T.items)) db) o := by
+        (GoogleSql.Resolved.erase (GoogleSql.Resolved.layoutOf (schemasAfter T.sources T.items)) db) o := by
   have e := step_translated sha i format toFile T h
   rw [← e.model]
-  exact translate_closure_sound (env := ⟨Registry.core, ctx⟩) Sql.core_consistent T.sources
+  exact translate_closure_sound (env := ⟨Registry.core, ctx⟩) GoogleSql.core_consistent T.sources
     T.items T.target e.nodup e.translated e.scanned e.typed db hdb o
 
 /-- 題名: 変換の判定の1〜5と第A段の解析器への要求は、渡された解析器の答えによらない

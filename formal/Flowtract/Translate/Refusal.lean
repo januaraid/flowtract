@@ -33,7 +33,7 @@ def TargetRead (i : StepInput) (rep : ReadReport) (tr : TargetReport) : Prop :=
 
 /-- 意味: 解析器、そのランタイム、型の表の識別が、固定したものと同じであること。 -/
 def AnalyzerPinned (sha : ByteArray → String) (i : StepInput) : Prop :=
-  bundleFault? i.bundle = none ∧ sha i.descriptor = Analyzer.pinned.descriptorSha256
+  bundleFault? i.bundle = none ∧ sha i.descriptor = GoogleSql.Analyzer.pinned.descriptorSha256
 
 /-- 意味: 読み取りと解析器の照合を通り、プロジェクトのスキーマの宣言が `declared` と読めたこと。 -/
 def SchemasRead (sha : ByteArray → String) (i : StepInput) (rep : ReadReport)
@@ -58,7 +58,7 @@ def namesAnswer (ds : Descriptors) (responses : List Response)
   match ← answerOf ds responses x.1.1.name x.2 with
   | none => pure (x.1.1, x.1.2, x.2, none)
   | some (m, payload) =>
-    match Analyzer.tableNames? m with
+    match GoogleSql.Analyzer.tableNames? m with
     | some names => pure (x.1.1, x.1.2, x.2, some (names, payload))
     | none => stopFailed ("request " ++ x.2.id ++ ": the answer is not a list of table names")
 
@@ -184,7 +184,7 @@ theorem step_analyzer_refused (sha : ByteArray → String) (i : StepInput) (rep 
     cases hf : bundleFault? i.bundle with
     | some f => exact ⟨f, rfl⟩
     | none =>
-      have : sha i.descriptor ≠ Analyzer.pinned.descriptorSha256 := fun he => h ⟨hf, he⟩
+      have : sha i.descriptor ≠ GoogleSql.Analyzer.pinned.descriptorSha256 := fun he => h ⟨hf, he⟩
       simp only [this, ne_eq, not_false_eq_true, ↓reduceIte]
       exact ⟨_, rfl⟩
   obtain ⟨d, hd⟩ := hb
@@ -382,7 +382,7 @@ theorem refuses_unsupported {α : Type} (n f d : String) : Refuses (stopUnsuppor
   fun _ _ h => by cases h; show 2 ≤ 4; decide
 theorem refuses_failed {α : Type} (d : String) : Refuses (stopFailed d : M α) :=
   fun _ _ h => by cases h; show 2 ≤ 5; decide
-theorem refuses_refusal {α : Type} (n : String) (k : Resolved.RefusalKind) (d : String) :
+theorem refuses_refusal {α : Type} (n : String) (k : GoogleSql.Resolved.RefusalKind) (d : String) :
     Refuses (stopRefusal n k d : M α) := by
   cases k
   · exact refuses_unsupported _ _ _
@@ -415,7 +415,7 @@ macro "refuses" : tactic => `(tactic|
     | exact refuses_input _ | exact refuses_unsupported _ _ _ | exact refuses_failed _
     | exact refuses_refusal _ _ _ | assumption | split)
 
-theorem refuses_encode (ds : Descriptors) (id : String) (e : Analyzer.Entry) (m : Proto.Msg) :
+theorem refuses_encode (ds : Descriptors) (id : String) (e : GoogleSql.Analyzer.Entry) (m : Proto.Msg) :
     Refuses (encodeRequest ds id e m) := by unfold encodeRequest; refuses
 
 theorem refuses_answerOf (ds : Descriptors) (rs : List Response) (n : String) (r : Request) :

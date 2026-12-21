@@ -15,7 +15,7 @@ must.
 
 namespace Flowtract.Verify
 
-open Flowtract Flowtract.Sql Flowtract.Pipeline Flowtract.Translate
+open Flowtract Flowtract.GoogleSql Flowtract.Pipeline Flowtract.Translate
 
 /-! ## Two requests that the checkers answer alike -/
 

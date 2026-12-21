@@ -260,7 +260,7 @@ def set_proofs(project, theorems, evidence):
     namespace Shop.PipelineTest.Proofs) and the evidence list. The theorems of normal execution (RUN) are
     always there, so that a case fails for what it changes and not for a missing proof of normal execution."""
     proofs_file(project).write_text(
-        "import Shop.PipelineTest.Goals\n\nnamespace Shop.PipelineTest.Proofs\n\nopen Flowtract Flowtract.Sql Flowtract.Verify\n\n"
+        "import Shop.PipelineTest.Goals\n\nnamespace Shop.PipelineTest.Proofs\n\nopen Flowtract Flowtract.GoogleSql Flowtract.Verify\n\n"
         + theorems + "\n\n" + RUN + "\n\nend Shop.PipelineTest.Proofs\n\nnamespace Shop.PipelineTest\n\n"
         "def evidence : List Flowtract.Spec.Evidence :=\n  " + evidence + "\n\nend Shop.PipelineTest\n", encoding="utf-8", newline="\n")
 
@@ -640,7 +640,7 @@ def helper_package(project):
     source = requirements.read_text(encoding="utf-8")
     start = source.index("    post := ") + len("    post := ")
     end = source.index(" }\n\n/-- ", start)
-    (package / "Helper" / "Post.lean").write_text("import Flowtract.Verify\n\nopen Flowtract Flowtract.Sql\n\ndef Helper.post : Database → Table → Prop :=\n  " + source[start:end] + "\n", encoding="utf-8", newline="\n")
+    (package / "Helper" / "Post.lean").write_text("import Flowtract.Verify\n\nopen Flowtract Flowtract.GoogleSql\n\ndef Helper.post : Database → Table → Prop :=\n  " + source[start:end] + "\n", encoding="utf-8", newline="\n")
     requirements.write_text(source[:start].replace("import Shop.Inputs\n", "import Shop.Inputs\nimport Helper.Post\n") + "Helper.post" + source[end:], encoding="utf-8", newline="\n")
     lakefile = (project / "lakefile.toml").read_text(encoding="utf-8")
     formal = lakefile[lakefile.index("[[require]]"):]
@@ -1797,7 +1797,7 @@ def nested_packages(project):
     (base / "Base" / "Flag.lean").write_text('def Base.flag : String := include_str "flag.txt"\n', encoding="utf-8", newline="\n")
     (base / "lakefile.toml").write_text('name = "base"\nversion = "0.1.0"\n\n[[lean_lib]]\nname = "Base"\n', encoding="utf-8", newline="\n")
     (helper / "Helper" / "Post.lean").write_text(
-        'import Flowtract.Verify\nimport Base.Flag\n\nopen Flowtract Flowtract.Sql\n\ndef Helper.flag : String := include_str "flag.txt"\n\n'
+        'import Flowtract.Verify\nimport Base.Flag\n\nopen Flowtract Flowtract.GoogleSql\n\ndef Helper.flag : String := include_str "flag.txt"\n\n'
         'def Helper.post : Database → Table → Prop :=\n  fun _ _ => Helper.flag = "yes" ∧ Base.flag = "yes"\n', encoding="utf-8", newline="\n")
     (helper / "lakefile.toml").write_text('name = "helper"\nversion = "0.1.0"\n\n[[lean_lib]]\nname = "Helper"\n\n' + formal + '\n[[require]]\nname = "base"\npath = "../base"\n', encoding="utf-8", newline="\n")
     for package in (helper, base):
@@ -1949,7 +1949,7 @@ def check_package_places(r, made):
         (directory / "Helper").mkdir(parents=True)
         lakefile = (project / "lakefile.toml").read_text(encoding="utf-8")
         (directory / "Helper" / "Post.lean").write_text(
-            'import Flowtract.Verify\n\nopen Flowtract Flowtract.Sql\n\ndef Helper.flag : String := include_str "flag.txt"\n\n'
+            'import Flowtract.Verify\n\nopen Flowtract Flowtract.GoogleSql\n\ndef Helper.flag : String := include_str "flag.txt"\n\n'
             'def Helper.post : Database → Table → Prop :=\n  fun _ _ => Helper.flag = "yes"\n', encoding="utf-8", newline="\n")
         (directory / "lakefile.toml").write_text('name = "helper"\nversion = "0.1.0"\n\n[[lean_lib]]\nname = "Helper"\n\n' + lakefile[lakefile.index("[[require]]"):], encoding="utf-8", newline="\n")
         shutil.copyfile(project / "lean-toolchain", directory / "lean-toolchain")
@@ -3236,7 +3236,7 @@ SHARED = """import Flowtract.Verify
 
 namespace Shop.PipelineTest
 
-open Flowtract Flowtract.Sql
+open Flowtract Flowtract.GoogleSql
 
 /-- Shared by two requirement systems: the first value of a row is the first value of an order. -/
 def fromAnOrder (db : Database) (row : Row) : Prop :=
@@ -3254,7 +3254,7 @@ import Shop.Inputs
 
 namespace Shop.PipelineTest
 
-open Flowtract Flowtract.Sql
+open Flowtract Flowtract.GoogleSql
 
 def ordersOf : ReqDef :=
   { target := "flowtract-fixture.mart.valid_orders", columns := [⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩]

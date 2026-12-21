@@ -1,5 +1,5 @@
 /-!
-# Flowtract.Sql.Value — typed values, schemas, errors (layer L0)
+# Flowtract.GoogleSql.Value — typed values, schemas, errors (layer L0)
 
 * `SqlType` — the value types formalized so far: BOOL and INT64. Further types (NUMERIC,
   STRING, DATE, ARRAY, STRUCT, ...) are added as constructors of `SqlType` and `Datum`.
@@ -21,7 +21,7 @@ ARRAY, STRUCT, JSON, GEOGRAPHY, collation, column names and modes in schemas, ty
 coercion rules, and a typed NULL (the value NULL does not record its static type).
 -/
 
-namespace Flowtract.Sql
+namespace Flowtract.GoogleSql
 
 def int64Min : Int := -9223372036854775808
 def int64Max : Int := 9223372036854775807
@@ -203,4 +203,4 @@ theorem Value.asBool_of_hasType {v : Value} (h : v.HasType .bool) :
     | bool b => exact ⟨some b, rfl, rfl⟩
     | int i => exact absurd (h _ rfl) (by simp [Datum.HasType])
 
-end Flowtract.Sql
+end Flowtract.GoogleSql

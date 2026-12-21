@@ -20,7 +20,7 @@ short enough to be read.
 
 **`toExpr m` — the model term, which is not trusted.** The instances below (those Lean
 derives for the plain types, and three written by hand for the nested types `ColType` with
-`Field` and `Sql.Expr`) build the model as a term `M` of constructor applications and
+`Field` and `GoogleSql.Expr`) build the model as a term `M` of constructor applications and
 literals. Nothing is believed about `M`: the kernel must accept a theorem
 `Model.toTree M = T` for the tree literal `T` (`Verifier.Facts.certify`), and every
 theorem of the evidence is checked as a proof of the goal stated over `T`
@@ -36,10 +36,10 @@ namespace Verifier
 open Flowtract Flowtract.Pipeline
 
 deriving instance ToExpr for Schema.Mode
-deriving instance ToExpr for Sql.SqlType
-deriving instance ToExpr for Sql.Datum
-deriving instance ToExpr for Sql.Signature
-deriving instance ToExpr for Sql.FnRef
+deriving instance ToExpr for GoogleSql.SqlType
+deriving instance ToExpr for GoogleSql.Datum
+deriving instance ToExpr for GoogleSql.Signature
+deriving instance ToExpr for GoogleSql.FnRef
 deriving instance ToExpr for UpdateMethod
 deriving instance ToExpr for FullRefresh
 deriving instance ToExpr for Incremental
@@ -97,18 +97,18 @@ instance : ToExpr Schema.ColType where
 deriving instance ToExpr for Schema.Column
 deriving instance ToExpr for Schema.Table
 
-partial def sqlExpr : Sql.Expr → Expr
-  | .col i => .app (.const ``Sql.Expr.col []) (toExpr i)
-  | .lit t v => mkApp2 (.const ``Sql.Expr.lit []) (toExpr t) (toExpr (α := Option Sql.Datum) v)
+partial def sqlExpr : GoogleSql.Expr → Expr
+  | .col i => .app (.const ``GoogleSql.Expr.col []) (toExpr i)
+  | .lit t v => mkApp2 (.const ``GoogleSql.Expr.lit []) (toExpr t) (toExpr (α := Option GoogleSql.Datum) v)
   | .call f sig args =>
-    mkApp3 (.const ``Sql.Expr.call []) (toExpr f) (toExpr sig)
-      (listExpr (.const ``Sql.Expr []) (args.map sqlExpr))
+    mkApp3 (.const ``GoogleSql.Expr.call []) (toExpr f) (toExpr sig)
+      (listExpr (.const ``GoogleSql.Expr []) (args.map sqlExpr))
 
-instance : ToExpr Sql.Expr where
+instance : ToExpr GoogleSql.Expr where
   toExpr := sqlExpr
-  toTypeExpr := .const ``Sql.Expr []
+  toTypeExpr := .const ``GoogleSql.Expr []
 
-deriving instance ToExpr for Sql.Query
+deriving instance ToExpr for GoogleSql.Query
 deriving instance ToExpr for Verify.Model
 
 end Verifier

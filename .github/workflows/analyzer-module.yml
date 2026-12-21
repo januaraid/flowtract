@@ -24,7 +24,7 @@
 # (always judged against analyzer/bundle.sha256) and in every job of product.yml that embeds the module (judged
 # against analyzer/bundle.sha256 after the download, before anything is built with it). The command line built
 # with the module compares the SHA-256 of the module once more with the value pinned in the formal
-# specification (formal/Flowtract/Analyzer/Pinned.lean) at every run of `translate`.
+# specification (formal/Flowtract/GoogleSql/Analyzer/Pinned.lean) at every run of `translate`.
 #
 # Not avoided: when one push starts both callers and the cache has no entry, both build the module (a push
 # that changes the inputs of the build together with analyzer/bundle.sha256). The key of the cache cannot be

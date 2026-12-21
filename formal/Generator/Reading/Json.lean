@@ -297,7 +297,7 @@ def targetJ (v : Vocabulary) (n : Name) : MetaM (Option String) := do
     | return some (jobj [("table", jq t), ("columns", "null"),
         ("why", jq "この要件の文が述べる列の名前を、文から直接は読み取れないため、最終テーブルの列を位置で示しています。")])
   let type (c : Name) : String :=
-    if c == ``Flowtract.Sql.SqlType.int64 then "INT64" else if c == ``Flowtract.Sql.SqlType.bool then "BOOL" else c.toString
+    if c == ``Flowtract.GoogleSql.SqlType.int64 then "INT64" else if c == ``Flowtract.GoogleSql.SqlType.bool then "BOOL" else c.toString
   return some (jobj ([("table", jq t), ("columns", jarr (ts.toList.zipIdx.map fun ((n, c), i) =>
     jarr [jq n, jq (type c), toString i]))] ++
     if (Flowtract.Reading.columnsFor? v.tables t).isSome then [] else

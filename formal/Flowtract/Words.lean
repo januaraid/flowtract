@@ -17,7 +17,7 @@ follow a sentence; the definition itself is one step away in the list of terms, 
 
 namespace Flowtract.Words
 
-open Flowtract Flowtract.Sql Flowtract.Pipeline Flowtract.Resolved Flowtract.Translate
+open Flowtract Flowtract.GoogleSql Flowtract.Pipeline Flowtract.GoogleSql.Resolved Flowtract.Translate
 
 /-! ## Translation of the compiled SQL -/
 
@@ -161,7 +161,7 @@ reading_noun elabWord : "SQLの解釈環境"
 reading_noun sqlQuery : "SQLクエリ"
   note "`SELECT 式の並び FROM テーブル WHERE 条件` の形のクエリ。" := Query
 reading_noun sqlExpr : "SQLの式"
-  note "名前解決を終えた式。列の参照、定数、関数（演算子や AND・OR を含む）の呼び出しのいずれか。" := Sql.Expr
+  note "名前解決を終えた式。列の参照、定数、関数（演算子や AND・OR を含む）の呼び出しのいずれか。" := GoogleSql.Expr
 reading_noun sqlEnv : "SQLの評価環境"
   note "関数の登録簿と、実行時の文脈（現在時刻、タイムゾーンなど）の組。" := Env
 reading_noun registryWord : "関数登録簿"
@@ -215,8 +215,8 @@ reading_noun adapterContent : "読み取った検証対象の内容" note "ノ�
 reading_phrase contentNodes (c : Adapter.Content) : "{c}のノード一覧" := c.nodes
 reading_noun counterexampleData : "反例のデータ"
   note "宣言された外部入力テーブルそれぞれの内容、提示する実行の結果、作成者の覚え書き。" := Verify.Counterexample
-reading_noun columnTypes : "列の型の並び" note "テーブルの各列の型を、位置の順に並べたもの（列名は持たない）。" := Sql.Schema
-reading_noun signatureWord : "解決済みのシグネチャ" note "1 つの関数呼び出しについて決まった、引数の型の並びと結果の型。" := Sql.Signature
+reading_noun columnTypes : "列の型の並び" note "テーブルの各列の型を、位置の順に並べたもの（列名は持たない）。" := GoogleSql.Schema
+reading_noun signatureWord : "解決済みのシグネチャ" note "1 つの関数呼び出しについて決まった、引数の型の並びと結果の型。" := GoogleSql.Signature
 reading_noun grantWord : "許可の根拠" note "一回のコマンド実行に与えられる許可の根拠。コマンドの呼び出し内容だけからなる。" := Effects.Grant
 reading_phrase specDigestOf (s : SpecIdentity) : "{s}の仕様の本文の識別値" := s.specDigest
 reading_phrase evidenceGoal (e : ProofEvidence) : "{e}が証明したと申告する証明目標" := e.goal

@@ -186,7 +186,7 @@ Explanations by a person or an AI are not part of the report either.
 
 namespace Flowtract
 
-open Flowtract.Sql Flowtract.Pipeline
+open Flowtract.GoogleSql Flowtract.Pipeline
 
 /-! ## Exit classes
 

@@ -17,7 +17,7 @@ shape makes the filter fail or drops the row, and does not qualify.
 
 namespace Shop
 
-open Flowtract Flowtract.Sql Flowtract.Verify
+open Flowtract Flowtract.GoogleSql Flowtract.Verify
 
 namespace ProofAux
 

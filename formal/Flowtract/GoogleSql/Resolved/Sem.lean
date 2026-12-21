@@ -1,17 +1,17 @@
 import Flowtract.Core.Outcome
-import Flowtract.Resolved.Syntax
+import Flowtract.GoogleSql.Resolved.Syntax
 
 /-!
-# Flowtract.Resolved.Sem — the meaning of the consumed Resolved AST fragment
+# Flowtract.GoogleSql.Resolved.Sem — the meaning of the consumed Resolved AST fragment
 
-A denotational semantics of `Flowtract.Resolved.QueryStmt`, stated **on the tree itself**:
+A denotational semantics of `Flowtract.GoogleSql.Resolved.QueryStmt`, stated **on the tree itself**:
 a scan denotes rows that are *bindings from column ids to cells*, over tables that carry
 **every declared column**, also the columns whose type the value semantics does not cover.
 A cell is a value (`Cell.v`) or an opaque content of such a type (`Cell.o`); the carrier
 `U` of opaque contents is a parameter, so nothing can be computed from an opaque cell.
 
-This semantics does not mention `Flowtract.Sql.Query`, positions in a value-model row or
-the conversion. It shares with `Flowtract.Sql.Source` only the meaning of a function call
+This semantics does not mention `Flowtract.GoogleSql.Query`, positions in a value-model row or
+the conversion. It shares with `Flowtract.GoogleSql.Source` only the meaning of a function call
 (`Registry.Apply`, the function registry), the reading of a value as BOOL
 (`Value.asBool`) and the types of values, results and outcomes.
 
@@ -55,10 +55,10 @@ the Resolved AST (the GoogleSQL analyzer).
 Divergence is not a permitted outcome of this fragment.
 -/
 
-namespace Flowtract.Resolved
+namespace Flowtract.GoogleSql.Resolved
 
 open Flowtract
-open Flowtract.Sql (Value Res Env SqlError okAll Pointwise Row Table)
+open Flowtract.GoogleSql (Value Res Env SqlError okAll Pointwise Row Table)
 
 /-- 意味: 宣言されたテーブルの 1 つのマスの中身。値の意味論が扱える型の列なら値（`v`）、
 扱えない型の列なら中身の分からないもの（`o`）。`U` は後者の中身の型で、何であってもよい。
@@ -213,4 +213,4 @@ def QueryStmt.sem (env : Env) (q : QueryStmt) : Semantics (FullDb U) Table := fu
       o = .success t ∧ List.Perm rows t) ∨
   (o = .failure ∧ ∃ e, q.scan.MayFail env db e)
 
-end Flowtract.Resolved
+end Flowtract.GoogleSql.Resolved

@@ -1,5 +1,5 @@
 import Flowtract.Extract
-import Flowtract.Sql.CoreFns
+import Flowtract.GoogleSql.CoreFns
 import Flowtract.Translate
 import Flowtract.Verify
 import Flowtract.Verify.Certificate
@@ -19,7 +19,7 @@ for users; it is not what identifies the semantics.
   its update, of SQL evaluation, and the meaning of stated assumptions), the meaning of
   satisfiability of assumptions (`satDenote`), the decision whether a closure is inside the
   formalized range (`closureStatus`: resolution, update methods, lowering, typing), the
-  schema of the target (`targetSchema`) and the function registry (`Sql.Registry.core`) —
+  schema of the target (`targetSchema`) and the function registry (`GoogleSql.Registry.core`) —
   and every declaration reachable from them by references. The list of roots is a choice,
   written here explicitly; what is reachable is not a choice.
 * **Deliberately outside the scope.** The generation of proof goals and the decisions of
@@ -34,9 +34,9 @@ for users; it is not what identifies the semantics.
   the phases `static`, `prepare`, `roundBStep`, `finish` and `deliver`, all reachable from
   it: what is asked of the analyzer, the pinned analyzer build, its settings and the
   limits of its runtime — the digests of the module and of the descriptor set are
-  constants of `Analyzer.pinned` and so part of the content —, the decoding
-  (`Proto.decode`) and the reading by rules (`Resolved.read`) of its answers, the
-  conversion `Resolved.convert`, the derivation of output schemas, the distinction of
+  constants of `GoogleSql.Analyzer.pinned` and so part of the content —, the decoding
+  (`Proto.decode`) and the reading by rules (`GoogleSql.Resolved.read`) of its answers, the
+  conversion `GoogleSql.Resolved.convert`, the derivation of output schemas, the distinction of
   tables and logical views, the checks before a translation is delivered, the judgement)
   and `Translate.Translation.render` (the Lean source `translate` hands on). A change of
   any of these changes the digest. **Outside the scope, and a trust boundary:** the
@@ -57,7 +57,7 @@ for users; it is not what identifies the semantics.
   digest value may be presented as computed where that program did not compute it.
 * **The concrete proof goals** are in the scope: the roots `Verify.modelSem` (the meaning
   of the model of a run: `Pipeline.closureSem`, the closure of tables and logical views,
-  with `Sql.srcSem` under the core registry — all reachable from it),
+  with `GoogleSql.srcSem` under the core registry — all reachable from it),
   `Verify.inputsConform` (the schema premise of the declared input
   tables, with `Verify.InputRow`: types, number of columns, no NULL in a REQUIRED column), `Verify.postGoal`, `Verify.successGoal`, `Verify.runGoal` and `Verify.satGoal`
   (the propositions a proof is checked against). The type of every theorem a verification
@@ -122,7 +122,7 @@ file is compiled, so a renamed or deleted root breaks the build.
 
 意味: 意味論のダイジェストの出発点とする宣言の一覧。証明目標の意味（`Goal.denote`）、前提が同時に
 成り立ちうることの意味（`satDenote`）、依存閉包が対応範囲にあるかの判定（`closureStatus`）、対象
-テーブルのスキーマ（`targetSchema`）、関数レジストリ（`Sql.Registry.core`）。この一覧は選択であり、
+テーブルのスキーマ（`targetSchema`）、関数レジストリ（`GoogleSql.Registry.core`）。この一覧は選択であり、
 ここに明示する。一覧から参照をたどって届く宣言は、選択ではなく機械的に決まる。
 
 意図して一覧の外に置くもの: 証明目標の生成（`genGoal`）と受理の判定（`verify`、`classify`、証拠の
@@ -131,7 +131,7 @@ file is compiled, so a renamed or deleted root breaks the build.
 
 SQL から形式モデルへの変換は、Lean の定義である範囲で対象に入る: 変換の 1 段 `Translate.step`
 （解析器への要求、固定した解析器のビルドとその設定・ランタイムの上限、答えの復号と規則による
-読み取り、変換 `Resolved.convert`、出力の列の導出、テーブルと論理ビューの区別、変換を渡す前の検査、
+読み取り、変換 `GoogleSql.Resolved.convert`、出力の列の導出、テーブルと論理ビューの区別、変換を渡す前の検査、
 判定。`step` を構成する各段の関数は、すべて `step` から届く）と、`translate` が渡す Lean のソースの
 書き出し `Translate.Translation.render`。これらが変われば、ダイジェストは変わる。対象の外にあり、
 信頼境界であるもの: 解析器のモジュールそのもの（固定したダイジェストで識別するだけ）と、それを
@@ -142,7 +142,7 @@ SQL から形式モデルへの変換は、Lean の定義である範囲で対�
 目標そのものである。
 
 具体的な証明目標も対象に入る: モデルの意味 `Verify.modelSem`（テーブルと論理ビューの閉包の意味
-`Pipeline.closureSem` と、SQL の評価 `Sql.srcSem` に届く）、外部入力テーブルのスキーマの前提
+`Pipeline.closureSem` と、SQL の評価 `GoogleSql.srcSem` に届く）、外部入力テーブルのスキーマの前提
 `Verify.inputsConform`、証明が検査される命題 `Verify.postGoal`・`Verify.successGoal`・
 `Verify.runGoal`（正常実行）・`Verify.satGoal`。検証が受理する定理の型は、これらを今回のモデルに適用した
 ものなので、これらや、これらが参照する定義が変われば、ダイジェストは変わる。カーネルに問うときの形も
@@ -156,7 +156,7 @@ SQL から形式モデルへの変換は、Lean の定義である範囲で対�
 `nodeSem`、SQL の評価、前提の成立 `AssumptionDef.holds` に届く。 -/
 def roots : List Lean.Name :=
   [``Flowtract.Goal.denote, ``Flowtract.satDenote, ``Flowtract.closureStatus,
-    ``Flowtract.targetSchema, ``Flowtract.Sql.Registry.core,
+    ``Flowtract.targetSchema, ``Flowtract.GoogleSql.Registry.core,
     ``Flowtract.Translate.step, ``Flowtract.Translate.Translation.render,
     ``Flowtract.Verify.modelSem, ``Flowtract.Verify.inputsConform,
     ``Flowtract.Verify.postGoal, ``Flowtract.Verify.successGoal, ``Flowtract.Verify.satGoal,

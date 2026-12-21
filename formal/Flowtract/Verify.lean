@@ -1,7 +1,7 @@
 import Flowtract.Obligation
 import Flowtract.Words.Sql
 import Flowtract.Schema
-import Flowtract.Sql.Lemmas
+import Flowtract.GoogleSql.Lemmas
 import Flowtract.Spec
 
 /-!
@@ -16,7 +16,7 @@ checks the proof; nobody but Flowtract writes the goal.
   the external input tables, and the nodes of the dependency closure in dependency order,
   each a table or a logical view with its query in the formal model
   (`Pipeline.ClosureNode`; it is the closure `Translate.Translation.model` delivers).
-* `modelSem` — the meaning of a model: `Pipeline.closureSem` with `Sql.srcSem` under the
+* `modelSem` — the meaning of a model: `Pipeline.closureSem` with `GoogleSql.srcSem` under the
   core function registry, in an execution context `ctx` (time, time zone, user,
   parameters). For a target table: the permitted outcomes for the stored table after the
   nodes are run in order (a logical view upstream is evaluated when a table reads it).
@@ -50,7 +50,7 @@ when one does.)
 **What the premise about REQUIRED covers.** Only the rows of the external input tables, only
 columns the value model keeps (BOOL and INT64, not repeated, not collated). Not covered,
 because the model has no value for them and no converted query reads them
-(`Flowtract.Resolved.unread_irrelevant`): a REQUIRED column of another type, a REQUIRED
+(`Flowtract.GoogleSql.Resolved.unread_irrelevant`): a REQUIRED column of another type, a REQUIRED
 field inside a STRUCT, the elements of a REPEATED column. Nothing is derived from a
 constraint BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY): the declaration of a schema
 has no place for one, and uniqueness stays an assumption an author states. Nothing is said
@@ -74,7 +74,7 @@ a change of any of them, or of anything they refer to, changes the digest.
 
 namespace Flowtract.Verify
 
-open Flowtract.Sql Flowtract.Pipeline
+open Flowtract.GoogleSql Flowtract.Pipeline
 
 /-- The formal model of one run: the result of the translation, as the goals read it.
 
@@ -104,7 +104,7 @@ def coreEnv (ctx : Ctx) : Env := ⟨Registry.core, ctx⟩
 
 /-- **The meaning of a model**: the outcomes permitted for the target by the closure of
 tables and logical views (`Pipeline.closureSem`), with the meaning of a query given by
-`Sql.srcSem` under the core registry in the execution context `ctx`. A table holds the
+`GoogleSql.srcSem` under the core registry in the execution context `ctx`. A table holds the
 result of the evaluation made when its node is run; a logical view is evaluated by the
 node that reads it, on the database of that moment. For a target view whose closure has
 only views this is the evaluation of the view on the input database. (For a target view
@@ -116,7 +116,7 @@ it; `Translate.step` refuses such a target, so no generated model has that shape
 後の、対象のテーブルについて許される結果（成功して得られるテーブル、失敗、終わらない）。テーブルは
 実行したときの評価結果を保持し、論理ビューは、それを読むノードが、その時点のデータベースで評価する。
 対象が論理ビューで閉包がビューだけなら、入力のデータベースでそのビューを評価した結果。クエリの意味は
-`Sql.srcSem`、関数は中核のレジストリ、実行時の文脈は `ctx` である。証明目標は、すべてこの定義を
+`GoogleSql.srcSem`、関数は中核のレジストリ、実行時の文脈は `ctx` である。証明目標は、すべてこの定義を
 通して述べる。（対象が論理ビューで閉包にテーブルがある形は、どの結果も許すので何も証明できない。
 変換がその形を断るので、生成されるモデルにその形は無い。）
 
@@ -505,7 +505,7 @@ theorem modelSem_single_outcome (ctx : Ctx) (m : Model) (P : NodeProgram Query)
 
 /-- **The goal of normal execution of a closure with one table node is a statement about
 its query**: in every execution context, for every admissible input, the query has a
-successful outcome and no other. `Flowtract.Sql.srcSem_total` and `Query.row_total` show
+successful outcome and no other. `Flowtract.GoogleSql.srcSem_total` and `Query.row_total` show
 this for a query whose filter and SELECT list cannot fail.
 
 **依存閉包がテーブル 1 つだけのとき、正常実行の証明目標は、そのクエリについての命題である。** 対象が

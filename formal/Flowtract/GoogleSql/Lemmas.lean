@@ -1,8 +1,8 @@
-import Flowtract.Sql.CoreFns
-import Flowtract.Sql.Source
+import Flowtract.GoogleSql.CoreFns
+import Flowtract.GoogleSql.Source
 
 /-!
-# Flowtract.Sql.Lemmas — supporting lemmas for authors of proofs about queries
+# Flowtract.GoogleSql.Lemmas — supporting lemmas for authors of proofs about queries
 
 A proof that a query satisfies a requirement starts from `srcSem` and has to open, step by
 step, the definitions of the source semantics: the outcome of a query (`srcSem`,
@@ -48,7 +48,7 @@ is the only core entry with a `SAFE.` variant, and a `SAFE.` call of another cor
 has no usable entry (no formal meaning; nothing can be proved about it).
 -/
 
-namespace Flowtract.Sql
+namespace Flowtract.GoogleSql
 
 /-! ## The outcome of a query -/
 
@@ -1686,4 +1686,4 @@ theorem srcSem_total {env : Env} {q : Query} (hof : q.OrderFree) {db : Database}
       simp only [srcSem, hof, ↓reduceIte, srcCore] at ho
       rcases ho with ⟨_, _, _, _, _, h, _⟩ | ⟨h, _⟩ <;> cases h
 
-end Flowtract.Sql
+end Flowtract.GoogleSql

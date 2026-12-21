@@ -1,5 +1,5 @@
 /-!
-# Flowtract.Analyzer.Pinned — the one analyzer build and its settings
+# Flowtract.GoogleSql.Analyzer.Pinned — the one analyzer build and its settings
 
 Flowtract analyses GoogleSQL with **one** build of the GoogleSQL analyzer: a WebAssembly
 module that this project builds from the official GoogleSQL source (directory `analyzer/`
@@ -37,7 +37,7 @@ ships, or that it analyses as BigQuery does. It is our own build of the publishe
 its correctness is a trust boundary (`Flowtract.TrustBoundary`).
 -/
 
-namespace Flowtract.Analyzer
+namespace Flowtract.GoogleSql.Analyzer
 
 /-- 意味: 解析器のビルド 1 つの識別。モジュール（WebAssembly）の SHA-256、記述子集合の SHA-256、
 モジュールのインターフェースの版、モジュール自身が答える識別の文（GoogleSQL のタグとコミット、
@@ -321,7 +321,7 @@ def languageFeatures : List String :=
   default is another zone; the request always sets this one.)
 * `prune_unused_columns = false`: a table scan lists every column of the declared table,
   so that the positions in the answer are positions in the declared schema; dropping
-  unread columns is done in Lean, by a rule with a theorem (`Flowtract.Resolved`).
+  unread columns is done in Lean, by a rule with a theorem (`Flowtract.GoogleSql.Resolved`).
 * `preserve_column_aliases = true`: the output column names are the names the query
   wrote.
 * Error messages in one line.
@@ -337,4 +337,4 @@ def settings : Settings :=
     pruneUnusedColumns := false
     preserveColumnAliases := true }
 
-end Flowtract.Analyzer
+end Flowtract.GoogleSql.Analyzer

@@ -1,4 +1,4 @@
-import Flowtract.Sql.Lowering
+import Flowtract.GoogleSql.Lowering
 import Flowtract.Verification
 
 /-!
@@ -32,27 +32,27 @@ common formal model. The SQL a framework actually sends (the `INSERT`, `MERGE`,
 comparison; obtaining or submitting it is never a condition of using the product, and
 there is no verification mode that takes it as an input. `CREATE OR REPLACE TABLE … AS`,
 `INSERT … SELECT` and `MERGE` by key have a formal semantics of their own since E2
-(`Sql.Dml`), with theorems of equivalence with the corresponding update of the model
-under stated hypotheses (`Sql.DmlEquiv`); no product path uses them, because the product
+(`GoogleSql.Dml`), with theorems of equivalence with the corresponding update of the model
+under stated hypotheses (`GoogleSql.DmlEquiv`); no product path uses them, because the product
 refuses every closure with an incremental node. **Such an equivalence proof does not
 show that the framework in fact generates that DML**: that it does
 stays a trust boundary, supported only by finite comparisons with real runs.
 
 **User-defined functions of BigQuery** (same directive) are a different thing from the
 macros that generate SQL. Nothing is implemented for them: a call of a function without
-an entry in the registry of functions (`Sql.Registry`) has no meaning and is
+an entry in the registry of functions (`GoogleSql.Registry`) has no meaning and is
 unsupported, and its meaning is never guessed. The design that is allowed, not built: a
 function whose definition can be obtained and formalized is verified with that
 definition; otherwise what is required of it is an assumption stated in Lean — the place
 where it would attach is the meaning of a registry entry, which is already a relation on
-argument values (`Sql.FnSem`), with the property stated like any other outside
+argument values (`GoogleSql.FnSem`), with the property stated like any other outside
 assumption and reported as needing outside confirmation. Without the needed meaning no
 verification is established.
 
 **SQL parser** (same directive, and the owner's additional directive of the same day).
 For GoogleSQL the official analyzer is adopted conditionally (owner decision 2026-12-13,
 eighth directive): Flowtract's own WebAssembly build of the official source, pinned in
-`Analyzer.pinned` and run by the shell since E2. The analyzer itself is not part of this
+`GoogleSql.Analyzer.pinned` and run by the shell since E2. The analyzer itself is not part of this
 specification; the reading of its answers and the conversion are (`Translate.step`).
 Pipeline framework, SQL
 dialect, execution engine and SQL parser are independent axes; the first three are named
@@ -112,7 +112,7 @@ External obligations (not established by Lean):
   of the reading (`Spec.systemsTree`, `Spec.evidenceTree`) are roots. The conversion from SQL to the formal model is among the roots as
   far as it is a Lean definition (`Translate.step`, `Translate.Translation.render`). **Not
   reachable from the roots:** the analyzer module itself (identified only by the digest
-  pinned in `Analyzer.pinned`). `Checkers.resolve` / `Elab.resolve` is still an argument
+  pinned in `GoogleSql.Analyzer.pinned`). `Checkers.resolve` / `Elab.resolve` is still an argument
   of `Goal.denote`; in a run of `verify` it is built from the translation
   `Translate.step` delivered in that run (`Verify.modelOf`, `Verify.checkers`).
   The computation over a real environment is program code of the verifier since E3
@@ -147,8 +147,8 @@ External obligations (not established by Lean):
   ninth directive). The documentation of BigQuery guarantees the three-valued truth
   table and says only that the order of the operands may change and that an evaluation
   may be skipped when it is unnecessary; it does not bound what "unnecessary" means. The
-  rule of the model (`Sql.Conn.Out`; its policy and the observations are in the module
-  text of `Flowtract.Sql.CoreFns`) permits the error of an operand, the deciding value
+  rule of the model (`GoogleSql.Conn.Out`; its policy and the observations are in the module
+  text of `Flowtract.GoogleSql.CoreFns`) permits the error of an operand, the deciding value
   alone, and NULL when one operand is NULL and the other fails. The last was observed on
   real BigQuery for AND (`WHERE keep AND ABS(x) = 1` with `keep` NULL on the failing
   rows succeeded) and, under a negation, for OR (`WHERE NOT (p OR ABS(x) = 1)` with `p`
@@ -206,7 +206,7 @@ External obligations (not established by Lean):
   list (`Pipeline.expectedTables_available_iff`). Column names are part of the expected
   table but are "not provided" until the SQL analysis delivers them. There is no product
   output of the list: `verify` (E3) refuses every closure with an incremental node, and
-  the column names E2 derives for a translated node (`Resolved.derivedColumns`) are not
+  the column names E2 derives for a translated node (`GoogleSql.Resolved.derivedColumns`) are not
   connected to the expected tables.
 * Catalog conformance: that the real input tables have the schemas of the catalog the
   type check of the closure uses (`Checkers.catalog`) is not established by Lean.
@@ -559,9 +559,9 @@ formal model. What it rests on and does not establish:
   the module resolves a statement as BigQuery does — names, types, implicit coercions,
   signatures, the folding of literals — is assumed; a finite number of comparisons was
   made, which is not a proof. The module is identified by the SHA-256 of its bytes
-  (`Analyzer.pinned`); a different module ends every run with a failure (5).
+  (`GoogleSql.Analyzer.pinned`); a different module ends every run with a failure (5).
 * **The runtime.** The module is run by the shell in a WebAssembly runtime (name,
-  version and limits pinned in `Analyzer.pinnedRuntime`; the shell reports what it
+  version and limits pinned in `GoogleSql.Analyzer.pinnedRuntime`; the shell reports what it
   applied, `Translate.step` compares the report). That the runtime executes the module
   correctly and deterministically, that it applies the limits it reports, that every
   call starts from a fresh instance, and that the shell hands over exactly the bytes of
@@ -571,7 +571,7 @@ formal model. What it rests on and does not establish:
   program does not compile the module when it starts. The build of the executable
   compiles the module to machine code with the compiler of the pinned runtime, for the
   architecture and operating system of the executable, and embeds the result; at run
-  time only that embedded code is loaded (`Analyzer.precompiledEmbedded`). The same
+  time only that embedded code is loaded (`GoogleSql.Analyzer.precompiledEmbedded`). The same
   WebAssembly module is compiled on every operating system. There is no cache of
   compiled code in the environment of the user, and the product has no function that
   takes compiled code from a file, an option, an environment variable or the network.
@@ -627,7 +627,7 @@ formal model. What it rests on and does not establish:
     text, not a proof — and not checked at run time.
   - *Judged by the specification*: the report of the shell that the machine code is
     made in this way, and for which architecture with which CPU features
-    (`Analyzer.pinnedRuntime`, `Analyzer.pinnedMachines`: the base instruction set of
+    (`GoogleSql.Analyzer.pinnedRuntime`, `GoogleSql.Analyzer.pinnedMachines`: the base instruction set of
     x86-64 or of AArch64, no optional feature, so that the code does not depend on the
     processor of the build machine). These are statements of the shell — how it was
     built, and what it read in the record of the compiler —; `Translate.step` refuses a
@@ -642,42 +642,42 @@ formal model. What it rests on and does not establish:
 * **The decoder and the reader.** Proved about the definitions the product runs:
   `Proto.decode_faithful` (the bytes `Proto.decode` accepts are an encoding of the
   decoded message, and two inputs decoded to the same message carry the same content up
-  to the order of fields); `Resolved.read_written`, `Resolved.read_refuses_unwritten`
-  and `Resolved.read_determines` (an accepted answer is exactly what the rules write
+  to the order of fields); `GoogleSql.Resolved.read_written`, `GoogleSql.Resolved.read_refuses_unwritten`
+  and `GoogleSql.Resolved.read_determines` (an accepted answer is exactly what the rules write
   back from what they read; a message no content writes is refused; two answers read as
-  the same statement differ only in the ignorable information of `Resolved.Ignorable`).
+  the same statement differ only in the ignorable information of `GoogleSql.Resolved.Ignorable`).
   **Trusted**: that the specification of the encoding (`Proto.Encodes`) is the
   protocol-buffer encoding (examples only; there is no round-trip theorem
   decode ∘ encode); that the descriptor set describes the messages the module writes;
   that the table of defaults of the reader equals the defaults of the descriptors
   (compared by hand); and the reason given for each of the eight kinds of ignorable
-  information (table in the module text of `Flowtract.Resolved.Read`) — that such
+  information (table in the module text of `Flowtract.GoogleSql.Resolved.Read`) — that such
   information does not change the meaning of a statement is part of the judgement that
-  `Resolved.sem` is the meaning of GoogleSQL. **The signature numbers of the built-in
-  functions are trusted.** The table `Resolved.builtin?` maps the pair of a function
+  `GoogleSql.Resolved.sem` is the meaning of GoogleSQL. **The signature numbers of the built-in
+  functions are trusted.** The table `GoogleSql.Resolved.builtin?` maps the pair of a function
   name and the signature number of the analyzer (`context_id`) to a function of the
   registry; proved is that the table names only functions of the registry, each pair
-  once and each function once (`Resolved.builtins_registered`,
-  `Resolved.Examples.builtins_injective`, `Resolved.builtinName_of_builtin`). That a
+  once and each function once (`GoogleSql.Resolved.builtins_registered`,
+  `GoogleSql.Resolved.Examples.builtins_injective`, `GoogleSql.Resolved.builtinName_of_builtin`). That a
   number means that function with those argument types in the pinned analyzer build is
   taken from the source of that build and is checked only through the argument and
   result types the same answer states (which the reader compares with the registry
   entry) and through the finite comparisons with real runs; with another build the
   numbers are reviewed again. That every field which can change the meaning of a
   statement is among the fields the descriptor set declares is a property of GoogleSQL.
-* **The meaning of the resolved statement.** `Resolved.convert_preserves` relates
-  `Resolved.QueryStmt.sem` with the meaning of the converted query. That
-  `Resolved.QueryStmt.sem` is the meaning GoogleSQL and BigQuery give to the resolved
+* **The meaning of the resolved statement.** `GoogleSql.Resolved.convert_preserves` relates
+  `GoogleSql.Resolved.QueryStmt.sem` with the meaning of the converted query. That
+  `GoogleSql.Resolved.QueryStmt.sem` is the meaning GoogleSQL and BigQuery give to the resolved
   tree (bags, NULL, three-valued logic, errors of the functions of the registry) is the
   judgement of the people who wrote and review the specification, aided by comparisons
   with the real warehouse made by the developers; it is not proved.
 * **Time zones.** The module carries its own time-zone data (version and digests in the
   identity text). No function of the registry depends on a time zone today; the default
-  time zone of a request is fixed (`Analyzer.settings`). Whether the embedded data is
+  time zone of a request is fixed (`GoogleSql.Analyzer.settings`). Whether the embedded data is
   what BigQuery uses is not examined. **Trusted property of the analyzer**: every literal
   produced by folding an explicit cast carries `has_explicit_type = true`, and no implicit
   coercion produces a BOOL or INT64 literal from a time-dependent literal; the reader
-  refuses `has_explicit_type = true` (`Resolved.literalRule`), which is what keeps folded
+  refuses `has_explicit_type = true` (`GoogleSql.Resolved.literalRule`), which is what keeps folded
   casts (including the known wrong NULL of SAFE_CAST for host-style time zone names) out
   of the supported range. Observed for a finite list of statements (163, through the
   product command, on one machine), not proved.
@@ -726,7 +726,7 @@ formal model. What it rests on and does not establish:
 * **Only the query.** A translation covers the SELECT statement of each node. The
   statements that create and update the table are the premise of the standard update
   statements; the semantics of DML statements and their equivalence with the update of
-  the model (`Sql.Dml`, `Sql.DmlEquiv`) say nothing about which statements a framework
+  the model (`GoogleSql.Dml`, `GoogleSql.DmlEquiv`) say nothing about which statements a framework
   sends, and no incremental node is translated in this version.
 * **The whole closure.** Proved: a translation that `Translate.step` delivers satisfies
   the premises of the closure theorem, and each of its statements is the reading of the
@@ -758,8 +758,8 @@ formal model. What it rests on and does not establish:
   fails on a row the view has when **no filter of a view is applied** — the engine may
   evaluate the expressions of the one statement in any order, so also on rows a view's
   filter drops; and (4) it fails in **no other** case. (3) is deliberately wide: it is
-  what the model of one statement already says of one statement (`Sql.Query.RowErr`,
-  `Sql.Conn.Out`), and for one reader over one non-failing view every outcome the model
+  what the model of one statement already says of one statement (`GoogleSql.Query.RowErr`,
+  `GoogleSql.Conn.Out`), and for one reader over one non-failing view every outcome the model
   permits for the inlined statement is permitted (`Pipeline.inlined_permitted`, proved;
   the form of the inlined statement, `Pipeline.inlineQuery`, is itself part of the
   assumption). Not proved and not observed: (4), and (3) for a chain of several views
@@ -878,16 +878,16 @@ formal model. What it rests on and does not establish:
   function inside the expression of the stated part gives the stated error on the stated
   argument values, and that this error is a permitted result of the whole expression
   (`Verify.Counterexample.caused_call`). The latter rests on a stated property of the
-  function registry, proved for the core registry (`Sql.Registry.Propagates`,
-  `Sql.Registry.core_propagates`: every call hands an error of an argument on as one of
+  function registry, proved for the core registry (`GoogleSql.Registry.Propagates`,
+  `GoogleSql.Registry.core_propagates`: every call hands an error of an argument on as one of
   its permitted results); a registry with a form that may skip an argument without
   permitting its error does not have it, and the proof fails for it. Not confirmed: that
   the error is the only permitted result, and which of several equal calls is meant. What a report prints beyond that about "where the failure arises"
   (`Verify.failureDetail`, `Verify.computedNote`) is computed by the evaluator of
-  `Sql.Run` for information, is marked as auxiliary and is not part of what the kernel
+  `GoogleSql.Run` for information, is marked as auxiliary and is not part of what the kernel
   confirmed. **A limit of
   the model that a counterexample to normal execution may show** (independent review R7,
-  M-1; the semantics was not changed, the question is the owner's): `Sql.Query.RowErr`
+  M-1; the semantics was not changed, the question is the owner's): `GoogleSql.Query.RowErr`
   permits the failure of an expression of the select list also on a row the WHERE filter
   drops — no order of evaluation between the filter and the select list is assumed. So
   for `SELECT x + 1 FROM t WHERE x < 100` and a row with the largest INT64 the refutation

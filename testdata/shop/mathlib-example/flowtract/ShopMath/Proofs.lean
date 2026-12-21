@@ -22,7 +22,7 @@ requirement system.
 
 namespace ShopMath
 
-open Flowtract Flowtract.Sql Flowtract.Verify
+open Flowtract Flowtract.GoogleSql Flowtract.Verify
 
 /-- The name of the external input table of orders.
 

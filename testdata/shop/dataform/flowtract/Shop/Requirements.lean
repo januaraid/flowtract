@@ -19,7 +19,7 @@ TIMESTAMP columns have no value in the model). A value is `none` for NULL.
 
 namespace Shop
 
-open Flowtract Flowtract.Sql
+open Flowtract Flowtract.GoogleSql
 
 /-- The name of the external input table of orders.
 

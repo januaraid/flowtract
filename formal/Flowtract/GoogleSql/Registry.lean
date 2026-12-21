@@ -1,11 +1,11 @@
-import Flowtract.Sql.Value
+import Flowtract.GoogleSql.Value
 
 /-!
-# Flowtract.Sql.Registry — execution context and function registry (core)
+# Flowtract.GoogleSql.Registry — execution context and function registry (core)
 
 Functions, operators and conditional forms are not special cases of the expression
 semantics. Each is an entry of a **registry**; the expression semantics
-(`Flowtract.Sql.Source`), the type checker, the IR, lowering and the exact fragment all go
+(`Flowtract.GoogleSql.Source`), the type checker, the IR, lowering and the exact fragment all go
 through the registry only. Adding a function is adding an entry and proving its
 consistency; the general theorems (type soundness, progress, lowering, exactness, SAFE)
 then apply to it unchanged.
@@ -52,7 +52,7 @@ registration (`Registry.entry_perm`, `Registry.entry_reorder_sigs`).
 Scalar results cannot diverge (`Res` has no such outcome).
 -/
 
-namespace Flowtract.Sql
+namespace Flowtract.GoogleSql
 
 /-- Execution context (layer L5): values a query can observe besides its input tables. -/
 structure Ctx where
@@ -1015,4 +1015,4 @@ theorem Registry.functionTable_not_implemented (g : Registry) (x : FnSupport)
   cases hs : s.sigs <;>
     simp [FnSpec.summary, FnSpec.supportRecords, SigSpec.support, hs]
 
-end Flowtract.Sql
+end Flowtract.GoogleSql

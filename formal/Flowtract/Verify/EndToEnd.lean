@@ -16,16 +16,16 @@ premise of a meaning-preservation theorem is left as a hypothesis.
    and two answers that decode to the same message carry the same content
    (`Proto.WireEquiv`). Decoding loses nothing.
 2. **Message to statement.** The decoded message is read by rules that can be written
-   back. `Resolved.read_written`: an accepted message is exactly what the rules write
-   back from what they read; `Resolved.read_determines`: two messages read as the same
-   statement differ only in the listed ignorable information (`Resolved.Ignorable`; the
-   list and its reasons are in the head of `Flowtract.Resolved.Read`);
-   `Resolved.read_refuses_unwritten`: a message with anything else is refused.
+   back. `GoogleSql.Resolved.read_written`: an accepted message is exactly what the rules write
+   back from what they read; `GoogleSql.Resolved.read_determines`: two messages read as the same
+   statement differ only in the listed ignorable information (`GoogleSql.Resolved.Ignorable`; the
+   list and its reasons are in the head of `Flowtract.GoogleSql.Resolved.Read`);
+   `GoogleSql.Resolved.read_refuses_unwritten`: a message with anything else is refused.
    `step_statements_faithful` (below) states 1 and 2 for the statements of a delivered
    translation.
 3. **Statement to query, node by node, and the closure.** `Translate.step_translated`:
    a delivered translation satisfies every premise of the closure theorem, and each of
-   its statements is `Resolved.read` of `Proto.decode` of the answer this call was
+   its statements is `GoogleSql.Resolved.read` of `Proto.decode` of the answer this call was
    handed for the request `analyze:<node>`. `Translate.step_sound`: on every database
    that conforms to the declared schemas, running those statements (a table statement
    stores its result, a view statement stores nothing and is evaluated by its reader)
@@ -51,7 +51,7 @@ premise of a meaning-preservation theorem is left as a hypothesis.
 * That the analyzer's answer is the resolution BigQuery makes of the SQL of the node
   against the catalog of the request, and that an answer belongs to its request (matched
   by identifier).
-* That `Resolved.QueryStmt.sem` and the run of the statements (`closureStmtsSem`) are
+* That `GoogleSql.Resolved.QueryStmt.sem` and the run of the statements (`closureStmtsSem`) are
   what GoogleSQL, the framework and BigQuery do; the reasons why the ignorable
   information of step 2 is ignorable are part of this.
 * That the fact table is true: the Lean kernel and the verifier's use of it (which
@@ -62,7 +62,7 @@ premise of a meaning-preservation theorem is left as a hypothesis.
 
 namespace Flowtract.Verify
 
-open Flowtract.Sql Flowtract.Pipeline Flowtract.Translate Flowtract.Resolved
+open Flowtract.GoogleSql Flowtract.Pipeline Flowtract.Translate Flowtract.GoogleSql.Resolved
 
 variable {U : Type}
 
@@ -84,9 +84,9 @@ call was handed for the request `analyze:<node>` and its decoded message `m` suc
 
 * `payload` is an encoding of `m`, and every other input that decodes to `m` carries the
   same content (`Proto.WireEquiv`);
-* the statement of the node is `Resolved.read m`, and every message that is read as the
+* the statement of the node is `GoogleSql.Resolved.read m`, and every message that is read as the
   same statement differs from `m` only in the ignorable information
-  (`Resolved.Ignorable`).
+  (`GoogleSql.Resolved.Ignorable`).
 
 So the statements the meaning-preservation theorems speak of are functions of the answer
 bytes that lose only what the list of ignorable information names.
@@ -95,8 +95,8 @@ bytes that lose only what the list of ignorable information names.
 ものである。** `step` が `T` を渡したなら、渡された記述子集合は表 `ds` として読め、`T` のどのノード
 `n` についても、要求 `analyze:<ノード>` への答えのバイト列 `payload` と、それを復号したメッセージ `m` が
 あって、(1) `payload` は `m` の符号化であり、`m` に復号される入力はどれも同じ内容を運ぶ
-（`Proto.WireEquiv`）。(2) ノードの文は `Resolved.read m` であり、同じ文に読まれるメッセージは、`m` と、
-無視してよい情報（`Resolved.Ignorable`）だけで違う。
+（`Proto.WireEquiv`）。(2) ノードの文は `GoogleSql.Resolved.read m` であり、同じ文に読まれるメッセージは、`m` と、
+無視してよい情報（`GoogleSql.Resolved.Ignorable`）だけで違う。
 
 述べていないこと: 答えが、そのノードの SQL の解決であること。無視してよい情報の一覧の理由が正しい
 こと（解決済みの木の意味論への信頼の一部）。
@@ -115,18 +115,18 @@ theorem step_statements_faithful (sha : ByteArray → String) (si : StepInput) (
       ∀ n ∈ T.nodes, ∃ resp payload m,
         si.responses.find? (·.id == analyzeId n.name) = some resp ∧
         resp.reply = .answer 0 payload ∧
-        Proto.decode ds Analyzer.Entry.analyze.responseType payload = .ok m ∧
-        Resolved.read m = .ok n.stmt ∧
-        Proto.Encodes ds Analyzer.Entry.analyze.responseType m payload ∧
-        (∀ b', Proto.decode ds Analyzer.Entry.analyze.responseType b' = .ok m →
-          Proto.WireEquiv ds Analyzer.Entry.analyze.responseType payload b') ∧
-        ∀ m', Resolved.read m' = .ok n.stmt → Resolved.Ignorable m m' := by
+        Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok m ∧
+        GoogleSql.Resolved.read m = .ok n.stmt ∧
+        Proto.Encodes ds GoogleSql.Analyzer.Entry.analyze.responseType m payload ∧
+        (∀ b', Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType b' = .ok m →
+          Proto.WireEquiv ds GoogleSql.Analyzer.Entry.analyze.responseType payload b') ∧
+        ∀ m', GoogleSql.Resolved.read m' = .ok n.stmt → GoogleSql.Resolved.Ignorable m m' := by
   obtain ⟨ds, hds, hall⟩ := (step_translated sha si format toFile T h).analysed
   refine ⟨ds, hds, fun n hn => ?_⟩
   obtain ⟨-, resp, payload, m, hf, hr, hd, hread⟩ := hall n hn
   exact ⟨resp, payload, m, hf, hr, hd, hread, (Proto.decode_faithful hds hd hd).1,
     fun b' hb' => (Proto.decode_faithful hds hd hb').2,
-    fun m' hm' => Resolved.read_determines hread hm'⟩
+    fun m' hm' => GoogleSql.Resolved.read_determines hread hm'⟩
 
 /-! ## The schema premise of a goal, from the full database -/
 
@@ -186,15 +186,15 @@ and every declared column with the mode REQUIRED whose position is one the value
 that is not NULL.
 
 This is the part about modes of the outside premise "the real table has the declared schema"
-(`Resolved.FullConforms` is the part about columns and types). It is a hypothesis of every
+(`GoogleSql.Resolved.FullConforms` is the part about columns and types). It is a hypothesis of every
 theorem below that turns a goal into a statement about the run (`postGoal_run`,
 `verified_run`, …), because the goals are stated for inputs without NULL in those columns
 (`InputRow`); the theorems about the conversion (`Translate.step_sound`,
-`Resolved.convert_preserves`) do not need it and hold with NULL there as well.
+`GoogleSql.Resolved.convert_preserves`) do not need it and hold with NULL there as well.
 
 Nothing is said about a REQUIRED column outside the value model: its cell holds a content of
 the abstract type `U`, and the model has no notion of NULL for such a content. Nothing is
-needed either: no converted statement reads such a column (`Resolved.unread_irrelevant`),
+needed either: no converted statement reads such a column (`GoogleSql.Resolved.unread_irrelevant`),
 and a requirement statement or an assumption cannot refer to it.
 
 意味: 宣言のモードが REQUIRED で、値のモデルに残る列のマスに、NULL でない値が入っていること。一覧の、
@@ -416,7 +416,7 @@ theorem fillRow_length (u : U) : ∀ (cs : List Schema.Column) (r : Row),
     unfold fillRow
     split <;> simp [fillRow_length u cs]
 
-theorem hasSchema_cons {v : Value} {xs : Row} {s : SqlType} {S : Sql.Schema}
+theorem hasSchema_cons {v : Value} {xs : Row} {s : SqlType} {S : GoogleSql.Schema}
     (h : Row.HasSchema (v :: xs) (s :: S)) : Value.HasType v s ∧ Row.HasSchema xs S := by
   refine ⟨?_, fun i t hi => ?_⟩
   · obtain ⟨x, hx, hty⟩ := h 0 s rfl
@@ -424,7 +424,7 @@ theorem hasSchema_cons {v : Value} {xs : Row} {s : SqlType} {S : Sql.Schema}
     exact hx ▸ hty
   · simpa using h (i + 1) t (by simpa using hi)
 
-theorem hasSchema_head {r : Row} {s : SqlType} {S : Sql.Schema} (h : Row.HasSchema r (s :: S)) :
+theorem hasSchema_head {r : Row} {s : SqlType} {S : GoogleSql.Schema} (h : Row.HasSchema r (s :: S)) :
     ∃ v xs, r = v :: xs := by
   obtain ⟨x, hx, -⟩ := h 0 s rfl
   cases r with
@@ -751,7 +751,7 @@ theorem confirmed_counterexample_realizable (sha : ByteArray → String) (si : S
 /-! ## One verification, end to end -/
 
 theorem translated_columns : ∀ (S : List Schema.Table) (items : List Item), Translated S items →
-    ∀ it ∈ items, Resolved.derivedColumns it.stmt = .ok it.columns
+    ∀ it ∈ items, GoogleSql.Resolved.derivedColumns it.stmt = .ok it.columns
   | _, [], _, _, h => by cases h
   | S, x :: rest, ⟨_, _, hd, hr⟩, it, h => by
     rcases List.mem_cons.1 h with rfl | h
@@ -761,7 +761,7 @@ theorem translated_columns : ∀ (S : List Schema.Table) (items : List Item), Tr
 /-- 題名: 変換が渡したノードについて読み取る出力の列は、今回の答えから読んだそのノードの文から導出した、名前・型・順序のとおりの列である
 
 **The output columns the verification compares with are those of the resolved statement of the
-run**: the names, types and order `Resolved.derivedColumns` gives for the statement that
+run**: the names, types and order `GoogleSql.Resolved.derivedColumns` gives for the statement that
 `Translate.step` read from the answer of this call.
 
 変数:
@@ -772,7 +772,7 @@ theorem outputColumns_of_run (sha : ByteArray → String) (si : StepInput) (form
     (toFile : Bool) (T : Translation) (h : step sha si = .done format toFile T)
     (node : String) (cs : List OutputColumn) (hcs : outputColumnsOf T node = some cs) :
     ∃ n ∈ T.nodes, n.name = node ∧
-      Resolved.derivedColumns n.stmt = .ok (cs.map fun c => ⟨c.name, c.type⟩) := by
+      GoogleSql.Resolved.derivedColumns n.stmt = .ok (cs.map fun c => ⟨c.name, c.type⟩) := by
   unfold outputColumnsOf at hcs
   cases hf : T.nodes.find? (·.name == node) with
   | none => simp [hf] at hcs
@@ -807,7 +807,7 @@ theorem verified_output_columns (sha : ByteArray → String) (si : StepInput) (f
     (hshape : L.shape = (libOf i.consts).shape) (h : Cli.exitCode (outcome i) = 0) :
     ∀ p ∈ i.spec.propositions, ∃ rd, L.req p.statement = some rd ∧
       ∃ n ∈ i.translation.nodes, n.name = i.translation.target ∧
-        Resolved.derivedColumns n.stmt = .ok (rd.columns.map fun c => ⟨c.name, c.type⟩) := by
+        GoogleSql.Resolved.derivedColumns n.stmt = .ok (rd.columns.map fun c => ⟨c.name, c.type⟩) := by
   intro p hp
   have h' : Cli.exitCode (outcomeWith i L) = 0 := by
     rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]
@@ -886,7 +886,7 @@ theorem verified_run (sha : ByteArray → String) (si : StepInput) (format : Cli
       (∀ a ∈ user, a ∈ i.spec.statedFor p) ∧
       L.req p.statement = some rd ∧ user.map L.assume = as.map some ∧
       (∃ n ∈ i.translation.nodes, n.name = i.translation.target ∧
-        Resolved.derivedColumns n.stmt = .ok (rd.columns.map fun c => ⟨c.name, c.type⟩)) ∧
+        GoogleSql.Resolved.derivedColumns n.stmt = .ok (rd.columns.map fun c => ⟨c.name, c.type⟩)) ∧
       ∀ (ctx : Ctx) (db : FullDb U), FullConforms i.translation.sources db →
         FullRequired i.translation.sources db →
         (∀ t ∈ i.translation.sources, (db t.table).isSome = true) →
@@ -1020,7 +1020,7 @@ theorem verified_normal_run (sha : ByteArray → String) (si : StepInput) (forma
         i.translation.target db o → ∃ t, o = .success t) ∧
       ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧
         (∃ n ∈ i.translation.nodes, n.name = i.translation.target ∧
-          Resolved.derivedColumns n.stmt = .ok (rd.columns.map fun c => ⟨c.name, c.type⟩)) ∧
+          GoogleSql.Resolved.derivedColumns n.stmt = .ok (rd.columns.map fun c => ⟨c.name, c.type⟩)) ∧
         ∀ t, closureStmtsSem (coreEnv ctx) (layout i.translation) i.translation.stmts
           i.translation.target db (.success t) → rd.post (erase (layout i.translation) db) t := by
   intro ctx db hdb hnn hex has

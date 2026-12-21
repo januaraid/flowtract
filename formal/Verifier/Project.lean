@@ -63,8 +63,8 @@ open Generator.Schemas (peel ctorApp text list signature number)
 /-- The types whose shape the reading relies on. -/
 def shapeTypes : List Name :=
   [``ObligationKind, ``Spec.Proposition, ``Spec.Condition, ``Spec.Requirement, ``Spec.System,
-    ``Spec.Evidence, ``ReqDef, ``OutputColumn, ``AssumptionDef, ``Sql.SqlType, ``Sql.Datum, ``Outcome,
-    ``Verify.Counterexample, ``Verify.Cause, ``Sql.ErrorPart, ``Sql.SqlError, ``Sql.FnRef]
+    ``Spec.Evidence, ``ReqDef, ``OutputColumn, ``AssumptionDef, ``GoogleSql.SqlType, ``GoogleSql.Datum, ``Outcome,
+    ``Verify.Counterexample, ``Verify.Cause, ``GoogleSql.ErrorPart, ``GoogleSql.SqlError, ``GoogleSql.FnRef]
 
 /-- Per type its constructors in order, each with its signature (`Generator.Schemas.signature`). -/
 def shapeOf (env : Environment) : List (String × List (String × List (String × String))) :=
@@ -222,38 +222,38 @@ def bool (what : String) (e : Expr) : Except String Bool :=
   | some (``Bool.false, #[]) => .ok false
   | _ => notLiteral (what ++ ": TRUE or FALSE") e
 
-def datum (what : String) (e : Expr) : Except String Sql.Datum :=
+def datum (what : String) (e : Expr) : Except String GoogleSql.Datum :=
   match ctorApp e with
-  | some (``Sql.Datum.int, #[n]) => do return .int (← int what n)
-  | some (``Sql.Datum.bool, #[b]) => do return .bool (← bool what b)
+  | some (``GoogleSql.Datum.int, #[n]) => do return .int (← int what n)
+  | some (``GoogleSql.Datum.bool, #[b]) => do return .bool (← bool what b)
   | _ => notLiteral (what ++ ": a value") e
 
 /-- A value of the value model: `Value.int n`, `Value.bool b`, `none`, `some d`. -/
-def value (what : String) (e : Expr) : Except String Sql.Value :=
+def value (what : String) (e : Expr) : Except String GoogleSql.Value :=
   match ctorApp e with
-  | some (``Sql.Value.int, #[n]) => do return some (.int (← int what n))
-  | some (``Sql.Value.bool, #[b]) => do return some (.bool (← bool what b))
+  | some (``GoogleSql.Value.int, #[n]) => do return some (.int (← int what n))
+  | some (``GoogleSql.Value.bool, #[b]) => do return some (.bool (← bool what b))
   | some (``Option.none, #[_]) => .ok none
   | some (``Option.some, #[_, d]) => do return some (← datum what d)
   | _ => notLiteral (what ++ ": a value (Value.int n, Value.bool b or none)") e
 
-def rows (what : String) (e : Expr) : Except String Sql.Table := do
+def rows (what : String) (e : Expr) : Except String GoogleSql.Table := do
   (← list what e).mapM fun r => do (← list what r).mapM (value what)
 
-def errorPart (what : String) (e : Expr) : Except String Sql.ErrorPart :=
+def errorPart (what : String) (e : Expr) : Except String GoogleSql.ErrorPart :=
   match ctorApp e with
-  | some (``Sql.ErrorPart.filter, #[]) => .ok .filter
-  | some (``Sql.ErrorPart.filterNotBool, #[]) => .ok .filterNotBool
-  | some (``Sql.ErrorPart.select, #[i]) => do return .select (← number what i)
+  | some (``GoogleSql.ErrorPart.filter, #[]) => .ok .filter
+  | some (``GoogleSql.ErrorPart.filterNotBool, #[]) => .ok .filterNotBool
+  | some (``GoogleSql.ErrorPart.select, #[i]) => do return .select (← number what i)
   | _ => notLiteral (what ++ ": a part of a query (.filter, .filterNotBool or .select i)") e
 
-def sqlError (what : String) (e : Expr) : Except String Sql.SqlError :=
+def sqlError (what : String) (e : Expr) : Except String GoogleSql.SqlError :=
   match ctorApp e with
-  | some (``Sql.SqlError.overflow, #[]) => .ok .overflow
-  | some (``Sql.SqlError.unknownColumn, #[]) => .ok .unknownColumn
-  | some (``Sql.SqlError.unknownTable, #[]) => .ok .unknownTable
-  | some (``Sql.SqlError.typeMismatch, #[]) => .ok .typeMismatch
-  | some (``Sql.SqlError.unformalized, #[]) => .ok .unformalized
+  | some (``GoogleSql.SqlError.overflow, #[]) => .ok .overflow
+  | some (``GoogleSql.SqlError.unknownColumn, #[]) => .ok .unknownColumn
+  | some (``GoogleSql.SqlError.unknownTable, #[]) => .ok .unknownTable
+  | some (``GoogleSql.SqlError.typeMismatch, #[]) => .ok .typeMismatch
+  | some (``GoogleSql.SqlError.unformalized, #[]) => .ok .unformalized
   | _ => notLiteral (what ++ ": a kind of error") e
 
 /-- The stated cause of a failure, written as a structure instance of literals. -/
@@ -266,8 +266,8 @@ def cause (what : String) (e : Expr) : Except String Verify.Cause :=
         match ctorApp x with
         | some (``Prod.mk, #[_, _, f, vs]) =>
           match ctorApp f with
-          | some (``Sql.FnRef.mk, #[i, sf]) => do
-            pure (some (({ id := ← text (what ++ ": the name of a function") i, safe := ← bool what sf } : Sql.FnRef),
+          | some (``GoogleSql.FnRef.mk, #[i, sf]) => do
+            pure (some (({ id := ← text (what ++ ": the name of a function") i, safe := ← bool what sf } : GoogleSql.FnRef),
               ← (← list what vs).mapM (value what)))
           | _ => notLiteral (what ++ ": a function (⟨\"name\", false⟩)") f
         | _ => notLiteral (what ++ ": a pair of a function and its argument values") x
@@ -306,10 +306,10 @@ def counterexample (env : Environment) (constant : Name) : Except String Verify.
     return { inputs, outcome, note := ← text (c ++ ": the note") note, cause }
   | _ => notLiteral (c ++ ": the data of a counterexample") v
 
-def sqlType (e : Expr) : Option Sql.SqlType :=
+def sqlType (e : Expr) : Option GoogleSql.SqlType :=
   match ctorApp e with
-  | some (``Sql.SqlType.bool, #[]) => some .bool
-  | some (``Sql.SqlType.int64, #[]) => some .int64
+  | some (``GoogleSql.SqlType.bool, #[]) => some .bool
+  | some (``GoogleSql.SqlType.int64, #[]) => some .int64
   | _ => none
 
 /-- A term with the definitions it is named by replaced by their values: a list of columns that

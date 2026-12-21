@@ -1,10 +1,10 @@
-import Flowtract.Sql.DmlEquiv
+import Flowtract.GoogleSql.DmlEquiv
 
 /-!
 # Flowtract.Examples.Dml — the statements on concrete tables
 
-Small checked examples of the semantics of the statements (`Flowtract.Sql.Dml`) and of its
-agreement with the update model (`Flowtract.Sql.DmlEquiv`). The tables are invented; nothing
+Small checked examples of the semantics of the statements (`Flowtract.GoogleSql.Dml`) and of its
+agreement with the update model (`Flowtract.GoogleSql.DmlEquiv`). The tables are invented; nothing
 here was run on BigQuery, and an example is neither a proof of the general theorems nor a
 comparison with the engine.
 
@@ -22,7 +22,7 @@ comparison with the engine.
 
 namespace Flowtract.Examples.Dml
 
-open Flowtract Flowtract.Sql Flowtract.Sql.Dml Flowtract.Pipeline
+open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Dml Flowtract.Pipeline
 
 /-- 意味: 例のための注文の行。列 0 が注文 ID、列 1 が金額。
 

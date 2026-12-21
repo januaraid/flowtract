@@ -12,10 +12,10 @@ import Flowtract.Verify.Shown
 import Flowtract.TrustBoundary
 import Flowtract.Pipeline
 import Flowtract.Pipeline.Inline
-import Flowtract.Sql.Exact
-import Flowtract.Sql.CoreFns
+import Flowtract.GoogleSql.Exact
+import Flowtract.GoogleSql.CoreFns
 import Flowtract.Core.Examples
-import Flowtract.Sql.Examples
+import Flowtract.GoogleSql.Examples
 import Flowtract.Examples.Fixtures
 import Flowtract.Examples.EndToEnd
 import Flowtract.ReviewModel
@@ -28,15 +28,15 @@ import Flowtract.Examples.Interface
 import Flowtract.Extract
 import Flowtract.SemanticsDigest
 import Flowtract.Table
-import Flowtract.Sql.DmlEquiv
-import Flowtract.Resolved.Preserve
-import Flowtract.Resolved.Examples
-import Flowtract.Resolved.Builtins
+import Flowtract.GoogleSql.DmlEquiv
+import Flowtract.GoogleSql.Resolved.Preserve
+import Flowtract.GoogleSql.Resolved.Examples
+import Flowtract.GoogleSql.Resolved.Builtins
 import Flowtract.Schema.Json
 import Flowtract.Schema.Import
 import Flowtract.Translate.Sound
 import Flowtract.Translate.Artifact
-import Flowtract.Resolved.Accepted
+import Flowtract.GoogleSql.Resolved.Accepted
 import Flowtract.Verify.InputPremises
 import Flowtract.Verify.EndToEnd
 import Flowtract.Verify.ProductRun
@@ -1033,7 +1033,7 @@ def requirements : List Entry := [
     purpose := "証明の対象は、SQL そのものではなく、SQL を変換した中間表現である。変換が意味を変えていれば、証明は実際のパイプラインについて何も言わない。そこで、変換が SQL の形式意味論を保存することを証明し、対応していない構文は変換せずに拒否する。",
     description := {
       summary := "SQL の式・クエリ・パイプラインから中間表現への変換、および式の型検査。"
-      technical := "証明目標が扱う中間表現は、解析器が解決した文から変換したクエリのモデル（Sql.Query）と、それを並べた閉包のモデルである（Resolved.convert、Translate.step）。形式仕様には、もう 1 つ、評価の手順を並べた内部の表現（Sql.IR。lowerQ、lowerDag）がある。検証は、これを対応範囲にあるかどうかの判定にだけ使い、証明目標には使わない。"
+      technical := "証明目標が扱う中間表現は、解析器が解決した文から変換したクエリのモデル（GoogleSql.Query）と、それを並べた閉包のモデルである（GoogleSql.Resolved.convert、Translate.step）。形式仕様には、もう 1 つ、評価の手順を並べた内部の表現（GoogleSql.IR。lowerQ、lowerDag）がある。検証は、これを対応範囲にあるかどうかの判定にだけ使い、証明目標には使わない。"
       scope := [.list [
         "形式化済みの構文と、関数レジストリに登録された関数・シグネチャに限る。",
         "順序に依存するクエリ（ORDER BY・LIMIT）と、意味を定めていない更新方式の増分更新は、未対応として拒否する（REQ-31）。"]]
@@ -1053,7 +1053,7 @@ def requirements : List Entry := [
             who := "形式意味論をレビューする専門家"
             situation := "対応範囲の判定は、SQL のモデルそのものではなく、評価の手順に直した表現の上で行われている"
             wants := "直した表現が、もとのクエリと別のものになっていないことを確かめる" }
-          scope := "クエリのモデル（Sql.Query）から、評価の手順を並べた内部の表現（Sql.IR）への変換についての条件である。SQL の文からクエリのモデルへの変換が意味を変えないことは、解析器が解決した文の変換についての条件と、変換の 1 段についての条件が述べる。" }, statements := [``Flowtract.Sql.lowerQ_sound, ``Flowtract.Pipeline.dagLowering_sound] },
+          scope := "クエリのモデル（GoogleSql.Query）から、評価の手順を並べた内部の表現（GoogleSql.IR）への変換についての条件である。SQL の文からクエリのモデルへの変換が意味を変えないことは、解析器が解決した文の変換についての条件と、変換の 1 段についての条件が述べる。" }, statements := [``Flowtract.GoogleSql.lowerQ_sound, ``Flowtract.Pipeline.dagLowering_sound] },
       { title := "対応していない呼び出しは変換されない",
         description := {
           summary := "対応していない関数の呼び出しを、近似や推測で置き換えることはせず、変換を失敗させる。"
@@ -1063,7 +1063,7 @@ def requirements : List Entry := [
             wants := "似た別の関数とみなした検証の結果を受け取らず、書き換えるか、対応を待つかを決める" }
           technical := [.list [
             "製品が渡した変換のどのクエリにも、順序に依存する句は無く、どの呼び出しにも、その引数の型の定義が登録簿にある（step_calls_defined）。",
-            "内部の表現に変換できるのは、ちょうどそのときである（lowerQ_isSome_iff。式 1 つについては lowerE_supported）。"]] }, statements := [``Flowtract.Translate.step_calls_defined, ``Flowtract.Sql.lowerQ_isSome_iff, ``Flowtract.Sql.lowerE_supported] },
+            "内部の表現に変換できるのは、ちょうどそのときである（lowerQ_isSome_iff。式 1 つについては lowerE_supported）。"]] }, statements := [``Flowtract.Translate.step_calls_defined, ``Flowtract.GoogleSql.lowerQ_isSome_iff, ``Flowtract.GoogleSql.lowerE_supported] },
       { title := "型検査は健全で、変換は型を保つ",
         description := {
           summary := "型の付いたクエリが成功したとき、結果の行は、型検査が求めた列の型に合う。内部の表現に変換しても、式の型は変わらない。"
@@ -1075,7 +1075,7 @@ def requirements : List Entry := [
             "式: 型の付いた式の評価が成功したなら、値はその型のものである（Expr.type_sound）。",
             "クエリ: 型の付いたクエリが成功したなら、結果のどの行も、出力の列の型に合う（srcSem_success_typed）。",
             "どちらも、関数の登録簿が整合していることを前提にする。製品の登録簿は整合している（core_consistent）。",
-            "変換したノードの出力の列の型が、解析器の木から導出した型と同じであることは、別の条件が述べる。"]] }, statements := [``Flowtract.Sql.Expr.type_sound, ``Flowtract.Sql.lowerE_typeOf, ``Flowtract.Translate.srcSem_success_typed, ``Flowtract.Sql.core_consistent] },
+            "変換したノードの出力の列の型が、解析器の木から導出した型と同じであることは、別の条件が述べる。"]] }, statements := [``Flowtract.GoogleSql.Expr.type_sound, ``Flowtract.GoogleSql.lowerE_typeOf, ``Flowtract.Translate.srcSem_success_typed, ``Flowtract.GoogleSql.core_consistent] },
       { title := "検証が扱う意味論は、変換された依存閉包の意味論である",
         description := {
           summary := "検証で証明する対象は、依存閉包の SQL が持つ意味そのものであり、変換によって別のものに置き換わっていない。"
@@ -1093,11 +1093,11 @@ def requirements : List Entry := [
             situation := "SQL は 30 列のテーブルから 3 列だけを使い、形式モデルには使う列だけが並んでいる"
             wants := "列を減らし番号を付け直したモデルで考えても、もとの文と違う結果を論じることにならない" }
           technical := [.list [
-            "変換（Resolved.convert）が受け付けた文について、解析器の木の意味（Resolved.QueryStmt.sem。宣言されたすべての列を持つデータベースの上。宣言のモードが REQUIRED の列に NULL があってもよい）と、変換後のクエリの意味（Sql.srcSem。値のモデルに直したデータベースの上）は、成功・失敗・終わらないのどの結果についても同じである。",
+            "変換（GoogleSql.Resolved.convert）が受け付けた文について、解析器の木の意味（GoogleSql.Resolved.QueryStmt.sem。宣言されたすべての列を持つデータベースの上。宣言のモードが REQUIRED の列に NULL があってもよい）と、変換後のクエリの意味（GoogleSql.srcSem。値のモデルに直したデータベースの上）は、成功・失敗・終わらないのどの結果についても同じである。",
             "この定理が述べるのは、列の番号の付け替えと、使わない列を値のモデルから除くことが、意味を変えないことである。",
             "translate_node_sound は、同じことを、全件置換のノードの意味（Pipeline.nodeSem）で読んだ補助定理である。"]]
-          limits := "NULL、3 値論理、関数のエラー、行の重複度（多重集合）の扱いは、両側の意味が同じ定義（関数の登録簿、行ごとの評価、Sql.srcCore）を共有しているので、作りによって同じであり、この定理は、それらの扱いが正しいことを独立に確かめたものではない。"
-          trust := "解析器の木の意味が GoogleSQL と BigQuery の意味であること、SQL の文字列から木を作る解析器の正しさは、この命題の外にある（信頼境界）。" }, statements := [``Flowtract.Resolved.convert_preserves] },
+          limits := "NULL、3 値論理、関数のエラー、行の重複度（多重集合）の扱いは、両側の意味が同じ定義（関数の登録簿、行ごとの評価、GoogleSql.srcCore）を共有しているので、作りによって同じであり、この定理は、それらの扱いが正しいことを独立に確かめたものではない。"
+          trust := "解析器の木の意味が GoogleSQL と BigQuery の意味であること、SQL の文字列から木を作る解析器の正しさは、この命題の外にある（信頼境界）。" }, statements := [``Flowtract.GoogleSql.Resolved.convert_preserves] },
       { title := "値の意味論が扱わない型の列（TIMESTAMP、STRING など）の中身は、変換が受け付けた文の結果に影響しない",
         description := {
           summary := "入力のテーブルに、Flowtract が値を扱えない型の列があっても、変換が受け付けた文（その列を読まない文）なら、宣言に合う入力で、その列に何が入っていても、許される結果は同じである。その列を読まないことだけでは足りず、変換が文を受け付けている必要がある。"
@@ -1107,7 +1107,7 @@ def requirements : List Entry := [
             wants := "それらの列の中身が、検証する結果に関係しないことを確かめる" }
           technical := [.list [
             "値のモデルに直すと同じになる 2 つのデータベース（どちらも宣言に合うもの）の上で、変換が受け付けた文が許す結果は同じである。",
-            "値のモデルは、行の数と順序、扱える型の列の値と NULL を残し、扱わない型の列だけを落とす。"]] }, statements := [``Flowtract.Resolved.unread_irrelevant] },
+            "値のモデルは、行の数と順序、扱える型の列の値と NULL を残し、扱わない型の列だけを落とす。"]] }, statements := [``Flowtract.GoogleSql.Resolved.unread_irrelevant] },
       { title := "変換したノードの出力の列の型と名前は、解析器の木から導出し、型は変換後のクエリの型付けが与える出力の列の型と一致する",
         description := {
           summary := "あるノードが作るテーブルの列は、そのノードの SQL から求め、後のノードは、そのテーブルがこの列を持つものとして解析される。"
@@ -1116,9 +1116,9 @@ def requirements : List Entry := [
             situation := "下流の SQL が、上流の SQL の作る列を名前で読んでいる"
             wants := "途中のテーブルの列を自分で宣言し直さずに、下流まで検証する" }
           technical := [.list [
-            "導出した列（Resolved.derivedColumns）の型の並びは、変換後のクエリを入力のテーブルの値のモデルのスキーマで型付けした出力の列の型の並びであり、名前の並びは、文の出力の列の名前の並びである。",
+            "導出した列（GoogleSql.Resolved.derivedColumns）の型の並びは、変換後のクエリを入力のテーブルの値のモデルのスキーマで型付けした出力の列の型の並びであり、名前の並びは、文の出力の列の名前の並びである。",
             "後のノードは、このノードのテーブルがこの列を持つものとして変換される（step_translated）。解析器への要求も、同じテーブルの並びから作る（step_request_of_compiled_sql）。"]]
-          outOfScope := "BigQuery が実際に作るテーブルの列がこのとおりであること（名前、順序、NULL を許すこと）。確かめていない。" }, statements := [``Flowtract.Resolved.derived_types_eq, ``Flowtract.Resolved.derived_names_eq, ``Flowtract.Translate.step_translated, ``Flowtract.Translate.step_request_of_compiled_sql] },
+          outOfScope := "BigQuery が実際に作るテーブルの列がこのとおりであること（名前、順序、NULL を許すこと）。確かめていない。" }, statements := [``Flowtract.GoogleSql.Resolved.derived_types_eq, ``Flowtract.GoogleSql.Resolved.derived_names_eq, ``Flowtract.Translate.step_translated, ``Flowtract.Translate.step_request_of_compiled_sql] },
       { title := "値の意味論が扱わない型の列を式が読む文、そのような列を出力する文、名前の無い出力の列を持つ文、宣言と食い違う木は、変換しない",
         description := {
           scene := some {
@@ -1129,7 +1129,7 @@ def requirements : List Entry := [
           technical := [.list [
             "変換した文では、走査が挙げるどの列も、宣言の列と名前と型で一致し、式が読むどの列も、そのまま出力するどの列も、値の意味論が扱う型の列である（convert_values）。",
             "出力の列を導出した文では、どの出力の列にも普通の名前があり、大文字・小文字を区別しない重複は無い（derived_names_ordinary）。",
-            "断る理由の全体は、定義 Resolved.Refusal が列挙している。"]] }, statements := [``Flowtract.Resolved.convert_values, ``Flowtract.Resolved.derived_names_ordinary] },
+            "断る理由の全体は、定義 GoogleSql.Resolved.Refusal が列挙している。"]] }, statements := [``Flowtract.GoogleSql.Resolved.convert_values, ``Flowtract.GoogleSql.Resolved.derived_names_ordinary] },
       { title := "解析器の答えのバイト列は、復号した内容の符号化であり、同じ内容に復号される 2 つのバイト列は同じ内容を運ぶ",
         description := {
           summary := "解析器から受け取った答えを、復号の段階で取り違えない。復号した内容は、答えのバイト列が実際に表していたものであり、同じ内容に復号された 2 つの答えは、項目の並び方を除いて同じものを運んでいる。"
@@ -1151,15 +1151,15 @@ def requirements : List Entry := [
             situation := "新しい版の答えに、これまで無かった項目が加わった"
             wants := "知らない項目が黙って捨てられ、SQL が別の意味で検証されることを防ぐ" }
           technical := [
-            "読み取りの規則（Resolved.read）は形式仕様の定義であり、製品はそれをそのまま実行する。",
+            "読み取りの規則（GoogleSql.Resolved.read）は形式仕様の定義であり、製品はそれをそのまま実行する。",
             .list [
               "受け付けた答えは、規則が読み取った内容から書き戻したメッセージそのものである（read_written）。",
               "どの内容からも書き戻せないメッセージは断る（read_refuses_unwritten）。",
-              "同じ文として読まれる 2 つの答えの違いは、無視してよい情報（Resolved.Ignorable。8 種類で、Resolved.Read の冒頭の表に理由とともに挙げる）に限られる（read_determines）。",
+              "同じ文として読まれる 2 つの答えの違いは、無視してよい情報（GoogleSql.Resolved.Ignorable。8 種類で、GoogleSql.Resolved.Read の冒頭の表に理由とともに挙げる）に限られる（read_determines）。",
               "組み込み関数の表は、関数レジストリにある関数だけを、それぞれ 1 回ずつ挙げ、（名前、番号）の組と関数は 1 対 1 に対応する（builtins_registered、builtins_injective、builtinName_of_builtin）。"]]
           outOfScope := [.list [
-            "無視してよいとした理由そのもの（その情報が文の意味を変えないこと）。これは、解決済みの木の意味（Resolved.sem）が GoogleSQL の意味であるという信頼境界の一部である。",
-            "既定値の表が、記述子の既定値と同じであること。手で確かめたものである。"]] }, statements := [``Flowtract.Resolved.read_written, ``Flowtract.Resolved.read_refuses_unwritten, ``Flowtract.Resolved.read_determines] },
+            "無視してよいとした理由そのもの（その情報が文の意味を変えないこと）。これは、解決済みの木の意味（GoogleSql.Resolved.sem）が GoogleSQL の意味であるという信頼境界の一部である。",
+            "既定値の表が、記述子の既定値と同じであること。手で確かめたものである。"]] }, statements := [``Flowtract.GoogleSql.Resolved.read_written, ``Flowtract.GoogleSql.Resolved.read_refuses_unwritten, ``Flowtract.GoogleSql.Resolved.read_determines] },
       { title := "変換の 1 段（Translate.step）が変換の結果を出したなら、宣言された入力のスキーマに合うどのデータベースに対しても、解決済みの文を依存の順に実行して対象を見た結果は、出した形式モデルの意味と同じである。テーブルと論理ビューは区別する",
         description := {
           summary := "translate が変換の結果を出したなら、それは元の SQL を依存の順に実行したときと同じ意味を持つ。成功した結果、失敗、終わらない場合のすべてが一致する。テーブルは作ったときの結果を保持し、論理ビューは読まれるたびに評価されるものとして扱う。"
@@ -1286,7 +1286,7 @@ def requirements : List Entry := [
           technical := "判定の全体（Translate.step）は形式仕様の定義であり、製品はそれをそのまま実行する。断る場合を、判定の順に 1 つずつ、条件として挙げている。どれも「それより前の判定を通ったなら、後に何があっても、この終わり方をする」という形である。"
           limits := "理由の文の内容は、命題で述べない。対象が論理ビューでテーブルを読む場合、型付けの失敗などの、ほかの断り方は、終了コードが 2 以上であることだけを述べる。" },
         statements := [``Flowtract.Translate.step_stopped_exit, ``Flowtract.Translate.reading_refused_exit] }],
-    theorems := [``Flowtract.Translate.translate_closure_sound, ``Flowtract.Translate.translate_dag_sound, ``Flowtract.Pipeline.closureSem_asTables, ``Flowtract.Pipeline.closureSem_views_exact, ``Flowtract.Pipeline.exactView_read, ``Flowtract.Pipeline.withViews_unread, ``Flowtract.Pipeline.withViews_view_failure, ``Flowtract.Pipeline.inlined_permitted, ``Flowtract.Pipeline.Example.reader_fails_on_dropped_row, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.Resolved.message_fields_allowed, ``Flowtract.Resolved.builtinName_of_builtin, ``Flowtract.Resolved.Examples.builtins_injective, ``Flowtract.Verify.step_statements_faithful, ``Flowtract.Sql.lowerE_iff, ``Flowtract.Sql.Expr.type_progress, ``Flowtract.Sql.Expr.exact_sem, ``Flowtract.Sql.lowerQ_fails, ``Flowtract.Sql.Examples.badLower_unsound, ``Flowtract.Pipeline.stepExact_schema, ``Flowtract.Sql.Registry.apply_typed, ``Flowtract.Sql.Registry.apply_total, ``Flowtract.Sql.core_consistent, ``Flowtract.Sql.core_includesCore, ``Flowtract.Sql.conn_sem, ``Flowtract.Sql.Registry.apply_eager, ``Flowtract.Sql.Registry.apply_form, ``Flowtract.Sql.SigSpec.exactFn_spec, ``Flowtract.Sql.lowerCore_fails, ``Flowtract.Sql.exact_sem, ``Flowtract.Sql.success_of_rowFun, ``Flowtract.Sql.safe_no_caught_error, ``Flowtract.Sql.safe_uncaught_remains, ``Flowtract.Sql.safe_success, ``Flowtract.Sql.safe_arg_error, ``Flowtract.Sql.safe_abs_min, ``Flowtract.endToEnd_partial, ``Flowtract.endToEnd_total, ``Flowtract.verify_sound, ``Flowtract.Translate.translate_node_sound, ``Flowtract.Resolved.builtins_registered, ``Flowtract.Resolved.Examples.convert_validOrders, ``Flowtract.Resolved.Examples.read_timestamp_refused, ``Flowtract.Resolved.Examples.output_timestamp_refused, ``Flowtract.Resolved.Examples.disagreeing_tree_refused, ``Flowtract.Resolved.Examples.anonymous_output_refused, ``Flowtract.Resolved.Examples.no_output_refused, ``Flowtract.Resolved.Examples.misstated_kind_refused, ``Flowtract.Resolved.Examples.chain_premises, ``Flowtract.Resolved.Examples.chain_sound, ``Flowtract.Resolved.Examples.owner_example_request, ``Flowtract.Resolved.Examples.owner_example_convert, ``Flowtract.Resolved.Examples.unknown_type_refused, ``Flowtract.Translate.srcSem_success_typed, ``Flowtract.Translate.run_translated, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
+    theorems := [``Flowtract.Translate.translate_closure_sound, ``Flowtract.Translate.translate_dag_sound, ``Flowtract.Pipeline.closureSem_asTables, ``Flowtract.Pipeline.closureSem_views_exact, ``Flowtract.Pipeline.exactView_read, ``Flowtract.Pipeline.withViews_unread, ``Flowtract.Pipeline.withViews_view_failure, ``Flowtract.Pipeline.inlined_permitted, ``Flowtract.Pipeline.Example.reader_fails_on_dropped_row, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.GoogleSql.Resolved.message_fields_allowed, ``Flowtract.GoogleSql.Resolved.builtinName_of_builtin, ``Flowtract.GoogleSql.Resolved.Examples.builtins_injective, ``Flowtract.Verify.step_statements_faithful, ``Flowtract.GoogleSql.lowerE_iff, ``Flowtract.GoogleSql.Expr.type_progress, ``Flowtract.GoogleSql.Expr.exact_sem, ``Flowtract.GoogleSql.lowerQ_fails, ``Flowtract.GoogleSql.Examples.badLower_unsound, ``Flowtract.Pipeline.stepExact_schema, ``Flowtract.GoogleSql.Registry.apply_typed, ``Flowtract.GoogleSql.Registry.apply_total, ``Flowtract.GoogleSql.core_consistent, ``Flowtract.GoogleSql.core_includesCore, ``Flowtract.GoogleSql.conn_sem, ``Flowtract.GoogleSql.Registry.apply_eager, ``Flowtract.GoogleSql.Registry.apply_form, ``Flowtract.GoogleSql.SigSpec.exactFn_spec, ``Flowtract.GoogleSql.lowerCore_fails, ``Flowtract.GoogleSql.exact_sem, ``Flowtract.GoogleSql.success_of_rowFun, ``Flowtract.GoogleSql.safe_no_caught_error, ``Flowtract.GoogleSql.safe_uncaught_remains, ``Flowtract.GoogleSql.safe_success, ``Flowtract.GoogleSql.safe_arg_error, ``Flowtract.GoogleSql.safe_abs_min, ``Flowtract.endToEnd_partial, ``Flowtract.endToEnd_total, ``Flowtract.verify_sound, ``Flowtract.Translate.translate_node_sound, ``Flowtract.GoogleSql.Resolved.builtins_registered, ``Flowtract.GoogleSql.Resolved.Examples.convert_validOrders, ``Flowtract.GoogleSql.Resolved.Examples.read_timestamp_refused, ``Flowtract.GoogleSql.Resolved.Examples.output_timestamp_refused, ``Flowtract.GoogleSql.Resolved.Examples.disagreeing_tree_refused, ``Flowtract.GoogleSql.Resolved.Examples.anonymous_output_refused, ``Flowtract.GoogleSql.Resolved.Examples.no_output_refused, ``Flowtract.GoogleSql.Resolved.Examples.misstated_kind_refused, ``Flowtract.GoogleSql.Resolved.Examples.chain_premises, ``Flowtract.GoogleSql.Resolved.Examples.chain_sound, ``Flowtract.GoogleSql.Resolved.Examples.owner_example_request, ``Flowtract.GoogleSql.Resolved.Examples.owner_example_convert, ``Flowtract.GoogleSql.Resolved.Examples.unknown_type_refused, ``Flowtract.Translate.srcSem_success_typed, ``Flowtract.Translate.run_translated, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
   { id := "REQ-08",
     title := "証明する目標は要件から機械的に生成し、命題を弱めた証明や、仕様に明示されていない前提を使った証明ではなく、その目標の証明だけを証明済みと判定する",
     category := "証明と判定",
@@ -1634,7 +1634,7 @@ def requirements : List Entry := [
             wants := "どのテーブルを作るときの、どの行の、どの式を直せばよいかを知る" }
           outOfScope := "述べられた原因は、原因の 1 つであり、ほかの行・ほかの箇所・ほかのノードが失敗しないことは述べない。"
           technical := "原因は反例のデータの一部であり、反例の命題（runRefutes）は、述べられた原因がモデルの上で成り立つこと（テーブルだけの閉包のそのノードが、上流を実行したあとのデータベースでその行を読み、クエリのその箇所が、その行の上でそのエラーを許すこと。関数の呼び出しを述べていれば、その箇所の式の中のその関数の呼び出しが、その引数の値でそのエラーになり、その式の中のどの呼び出しも引数の数がシグネチャに合うこと）を含む。呼び出しを述べた原因が成り立てば、その呼び出しのエラーは、外側のどの呼び出しでも結果として許され、その箇所の式全体に許される結果である（Counterexample.caused_call）。これは、レジストリのどの定義も引数のエラーを呼び出しの結果として許すという性質（Registry.Propagates）に依っており、中核のレジストリについて証明している（Registry.core_propagates）。引数を評価せずに済ませ、そのエラーを許さない形の関数（IF、CASE、COALESCE など）を加えると、この証明は通らなくなる。そのエラーが式全体に許される唯一の結果であること、同じ関数・同じ引数の値の呼び出しが複数あるときにそのどれであるかは、述べない。原因が成り立てば、モデルは失敗する実行を許す。原因を述べないデータでは、エラーの箇所と種類は確認されず、報告が添える評価器の計算結果は、確認されていない補助の情報として分けて示す。事後条件の命題への反例のデータは、原因を述べない。データの木は原因を含むので、原因だけが違うデータについての定理は、受理されない。" },
-        statements := [``Flowtract.Verify.runRefutes_cause, ``Flowtract.Verify.Counterexample.caused_fails, ``Flowtract.Verify.Counterexample.caused_call, ``Flowtract.Sql.Expr.sem_error_of_callErr, ``Flowtract.Sql.Registry.core_propagates, ``Flowtract.Verify.postRefutes_no_cause, ``Flowtract.Sql.Query.rowErr_of_partErr, ``Flowtract.Verify.Counterexample.causeChecks_sound, ``Flowtract.Verify.Counterexample.fails_sound, ``Flowtract.Verify.runRefutes_of_cause, ``Flowtract.Verify.Counterexample.toTree_injective, ``Flowtract.Verify.Example.guarded_refutes_cause] },
+        statements := [``Flowtract.Verify.runRefutes_cause, ``Flowtract.Verify.Counterexample.caused_fails, ``Flowtract.Verify.Counterexample.caused_call, ``Flowtract.GoogleSql.Expr.sem_error_of_callErr, ``Flowtract.GoogleSql.Registry.core_propagates, ``Flowtract.Verify.postRefutes_no_cause, ``Flowtract.GoogleSql.Query.rowErr_of_partErr, ``Flowtract.Verify.Counterexample.causeChecks_sound, ``Flowtract.Verify.Counterexample.fails_sound, ``Flowtract.Verify.runRefutes_of_cause, ``Flowtract.Verify.Counterexample.toTree_injective, ``Flowtract.Verify.Example.guarded_refutes_cause] },
       { title := "具体的な行の上で計算した実行結果は、形式モデルが許す結果である",
         description := {
           summary := "反例を書く人が、提示する実行が形式モデルで許されることを、具体的な行の上の計算で示せる。"
@@ -1644,7 +1644,7 @@ def requirements : List Entry := [
             wants := "具体的な行を計算した結果を使って、反例を仕上げる" }
           outOfScope := "逆（計算しない結果は許されない）は述べない: 評価器が成功と計算する入力について、モデルが失敗も許す例がある（WHERE の条件が落とす行の上の、SELECT の式の桁あふれ。Example.guarded_run、Example.guarded_refutes）。"
           technical := "反例の作成者が、提示する実行がモデルに許されることを、カーネルの計算で示せるようにするための補助である。式・行・クエリ・テーブルだけの閉包について計算した結果（出力、または失敗）は、形式意味論が許す結果である。計算による判定は、部分に分けてカーネルに渡せる（Counterexample.runs_of_parts。データが原因を述べるときは、原因が成り立つことの部分が加わる）。評価器が計算しない失敗（条件が落とす行の上の SELECT の式の失敗）を反例として示す補題が、runRefutes_of_select_error である。" },
-        statements := [``Flowtract.Sql.Expr.run_sound, ``Flowtract.Sql.srcSem_of_output, ``Flowtract.Sql.srcSem_of_failsOn, ``Flowtract.Verify.Model.run_sound, ``Flowtract.Verify.postRefutes_of_runs, ``Flowtract.Verify.runRefutes_of_runs, ``Flowtract.Verify.Counterexample.runs_of_parts, ``Flowtract.Verify.runRefutes_of_select_error, ``Flowtract.Verify.Example.guarded_run, ``Flowtract.Verify.Example.guarded_refutes] },
+        statements := [``Flowtract.GoogleSql.Expr.run_sound, ``Flowtract.GoogleSql.srcSem_of_output, ``Flowtract.GoogleSql.srcSem_of_failsOn, ``Flowtract.Verify.Model.run_sound, ``Flowtract.Verify.postRefutes_of_runs, ``Flowtract.Verify.runRefutes_of_runs, ``Flowtract.Verify.Counterexample.runs_of_parts, ``Flowtract.Verify.runRefutes_of_select_error, ``Flowtract.Verify.Example.guarded_run, ``Flowtract.Verify.Example.guarded_refutes] },
       { title := "検査に通った反例は、仮想の入力テーブル・出力テーブル（または実行時エラー）・成り立たなかった条件として示す",
         description := {
           summary := "反例は、入力のテーブル、出力のテーブル（または実行時エラー）、成り立たなかった条件として示す。示すのは形式モデルの上で確認した反例であり、実際のデータで見つかった不具合ではない。"
@@ -2451,7 +2451,7 @@ def requirements : List Entry := [
         "フレームワークは、指定されたオプションからではなく、成果物そのものから見分ける（Dataform は dataformCoreVersion を持つ文書のファイル、dbt は manifest.json を持つディレクトリ）。実行先は、Dataform では projectConfig.warehouse、dbt では metadata.adapter_type から読み、bigquery のときだけ方言 googlesql・エンジン bigquery とする。それ以外の実行先では方言を決めず、どの組合せとも一致しないので、処理は進まない。",
         "書き込みが不可分かどうかは成果物に書かれていないので、操作 read の読み取りは偽とする。検証は、成果物から読んだ実行設定を使わず、検証の入力が持つ方言とエンジンに、書き込みを不可分としたものを実行設定とする。フレームワークが標準の更新の文を送ることは、報告が挙げる、外部で確かめる前提である。"]]
       limits := [.list [
-        "形式意味論は、GoogleSQL・BigQuery のものが 1 つあるだけである。SQL 方言・実行エンジンごとの意味論を、共通の部分から分ける構造は、形式仕様に無い。"]] },
+        "形式意味論は、GoogleSQL・BigQuery のもの 1 つである。それは独立した領域（Flowtract.GoogleSql）にまとまっているが、方言を引数に取る形にはなっておらず、方言に依らない部分は GoogleSQL の型を直接使う（docs/dialect-separation.md）。"]] },
     guarantees := [
       { title := "変換の結果の内容が同じなら、証明目標は、フレームワークに依らず同じである",
         description := {
@@ -2518,17 +2518,19 @@ def requirements : List Entry := [
             situation := "同じ SQL を、対応していない実行エンジンでも動かすことになった"
             wants := "BigQuery のつもりの検証が、そのエンジンで動く実装についても成立することを防ぐ" } },
         statements := [``Flowtract.unsupported_environment_rejected] },
-      { title := "SQL 方言と実行エンジンごとの意味論は、共通の検証の仕組みから分かれている",
+      { title := "GoogleSQL の意味論と、GoogleSQL の解析器の答えからの変換は、独立した領域にまとまっており、方言に依らない部分を読み込まない",
         description := {
+          summary := "GoogleSQL に固有の定義（値と型、NULL と三値論理、関数、式とクエリの意味、実行時エラー、DML、解析器の答えの読み取りと変換、それらについての証明）は、モジュールの領域 Flowtract.GoogleSql にまとまっている。この領域は、要件、証明目標、検証、報告、カタログ、読み下しのような、方言に依らない部分を読み込まない。"
           scene := some {
-            who := "別の SQL 方言への対応を考えている保守担当者"
-            situation := "いまある意味論は GoogleSQL と BigQuery のもの 1 つだけで、方言ごとに分ける形になっていない"
-            wants := "ほかの方言を足すときに、いまの方言についての保証を作り直さずに済むよう、先に何を分けておくべきかを知る" }
+            who := "GoogleSQL の対応範囲を広げる保守担当者"
+            situation := "JOIN や集約の意味論を GoogleSQL に足す作業を始めようとしている"
+            wants := "変更が GoogleSQL の領域の中で閉じ、ほかの方言を後で足すときにも GoogleSQL の意味論と証明を書き換えずに済む形になっていることを確かめる" }
           confirm := [
-            { what := "新しい方言やエンジンを加えるときに、証明目標・検査・報告の定義を書き換えずに済む分け方になっていること"
-              how := "方言を加える設計のレビューで、変更が要る定義を数えて確かめる" }]
-          technical := "現行の形式仕様には、GoogleSQL・BigQuery の意味論が 1 つあるだけで、分ける構造は無い。"
-          notFormal := "いまの形式仕様には、GoogleSQL と BigQuery の意味論が 1 つあるだけで、方言を引数に取る形になっていない。2 つ目の方言に対応するときに、意味論を引数にし、共通の部分が方言によらないことを命題にする。" },
+            { what := "GoogleSQL の領域のモジュールが、名前を挙げた例外のほかに、方言に依らない部分を直接にも間接にも読み込んでいないこと"
+              how := "formal/scripts/verify.sh commit の段階 dialect-boundary（formal/scripts/DialectBoundary.lean）を実行し、違反が無いことを見る" }]
+          technical := "領域の境界は、検査 formal/scripts/DialectBoundary.lean（verify.sh commit の段階）が、コンパイルされた環境に記録された読み込みの関係で確かめる。領域のモジュールが直接・間接に読み込むのは、領域のモジュール、実行の結果（Flowtract.Core.Outcome）、protobuf の符号（Flowtract.Proto）、テーブルの宣言（Flowtract.Schema）とそれが使う JSON の値（Flowtract.Adapter.Json）、Lean 自身のモジュールだけである。例外は名前を挙げた 2 つだけである: GoogleSQL の文と依存閉包の更新のモデルが一致することの証明（Flowtract.GoogleSql.DmlEquiv。Flowtract.Pipeline を読む）と、フィクスチャでの例（Flowtract.GoogleSql.Resolved.Examples。Flowtract.Translate.Sound を読む）。"
+          limits := "逆向きの依存は残る: 方言に依らない部分（依存閉包の合成 Flowtract.Pipeline、変換の 1 段 Flowtract.Translate、検証 Flowtract.Verify、要件 Flowtract.Spec）は、いまは GoogleSQL の行・テーブル・クエリを直接使う。2 つ目の方言を加えるときに書き換えが要るのは、こちらの側である。テーブルの宣言（Flowtract.Schema）は BigQuery の型とモードを書くもので、領域の外に置いている。方言と実行エンジンは、領域の中では分けていない（形式意味論が拠る公式の仕様が、BigQuery での GoogleSQL を述べているため）。理由と、ほかの方言を加えるときに変わるものは docs/dialect-separation.md にある。"
+          notFormal := "モジュールが何を読み込むかは Lean の命題として述べられないので、形式命題は無く、機械的な検査で確かめる。" },
         statements := [] }],
     theorems := [``Flowtract.Examples.Interface.combination_not_guessed, ``Flowtract.verify_sound] },
   { id := "REQ-22",
@@ -2919,7 +2921,7 @@ def requirements : List Entry := [
                                                                                                    who := "検証できる形に SQL を書こうとしているデータ開発者"
                                                                                                    situation := "1 つのテーブルから行と列を選ぶ SQL で、並べ替えや、珍しい関数を使うかどうかを迷っている"
                                                                                                    wants := "並べ替えと関数について、変換できる書き方とできない書き方の境目を知ってから書く" }, technical := "関数呼び出しは、関数、SAFE. の有無、解決されたシグネチャの組で判定する。" },
-        statements := [``Flowtract.Sql.lowerQ_isSome_iff] },
+        statements := [``Flowtract.GoogleSql.lowerQ_isSome_iff] },
       { title := "依存閉包が対応範囲に無い依頼は、どんな証拠があっても、検証が成立しない", description := { summary := "閉包のどこかのノードのどれかのクエリ（テーブルを作るクエリ、または増分クエリ）に、順序に依存するクエリ、または使用可能な定義の無い関数呼び出しがある場合を含む。",
                                                                          scene := some {
                                                                            who := "最終テーブルの検証を急いでいるデータ開発者"
@@ -3006,7 +3008,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.closure_illTyped_located, ``Flowtract.Pipeline.typeDag_none_iff_culprit, ``Flowtract.Pipeline.typeCulprit_spec, ``Flowtract.Pipeline.typeNode_ok_iff, ``Flowtract.Pipeline.incrementalFault_spec] },
       { title := "依存閉包の外の処理が閉包のテーブルに書き込みうることだけを理由に、対象を対応範囲外にしない。閉包の外からの干渉が無いことは、外部で確認する前提として報告に挙げる", description := { scene := some { who := "最終テーブルを検証しようとしているデータ開発者", situation := "同じプロジェクトに、最終テーブルと関係の無い運用の操作がある", wants := "その操作のために検証を断られず、干渉しないことは自分で確かめる" }, summary := [.paragraph "依存閉包の外のアクション・フック、ほかのプロジェクト、手作業の変更が、閉包のテーブルに干渉しないことは、Flowtract は確かめられない。dbt の on-run-start・on-run-end のフックは、依存閉包の外の処理として扱い、干渉しないことを外部で確認する事項とする。", .paragraph "一方、閉包のノード自身の処理の一部である、意味を定めていない書き込み（クエリの前後に実行する文、フック）があれば、検証は成立しない。"], technical := [.list ["依存閉包に、不足も対応範囲外の理由も無ければ、閉包の外に何があっても、対象の判定は「答えを届けた」であり、外にあるものは一覧に挙がるだけである（outside_never_rejects）。閉包の外の違いは、閉包の中の理由を変えない（closureUnsupported_congr）。", "渡された変換は、干渉が無いことを外部で確認する前提として必ず持ち（step_noInterference_listed）、検証の報告は、それを挙げる。", "閉包の外の処理の一覧は、検証の成否にも終了コードにも影響しない（成否と終了の大分類は、報告の成立の条件の一覧だけから計算する定義である）。", "閉包のノード自身の、意味を定めていない書き込みは、そのノードの「意味を定めていない宣言された機能」として扱う（この要件の、形式的な意味を定めていない機能を宣言したノードについての条件）。"]], implementation := "検証報告は、これを外部の前提（Report.outsidePremises の noInterference）として持ち、見つけられる候補（閉包の外にあって対応しているノードでないもの）を情報として挙げる（Report.outsideWriters、操作 read の target.notAnalysed）。" },
         statements := [``Flowtract.Adapter.outside_never_rejects, ``Flowtract.Adapter.closureUnsupported_congr, ``Flowtract.Translate.step_noInterference_listed] }],
-    theorems := [``Flowtract.Sql.lowerQ_sound, ``Flowtract.Sql.lowerE_supported, ``Flowtract.Sql.Examples.unknown_function_rejected, ``Flowtract.Sql.Examples.uncovered_signature_rejected, ``Flowtract.Sql.Expr.supported_iff, ``Flowtract.Sql.lowerE_of_supported, ``Flowtract.nodeSupport_unresolved_iff, ``Flowtract.closureStatus_supported_iff, ``Flowtract.verify_closure_supported, ``Flowtract.requirementVerdict_checked, ``Flowtract.requirementVerdict_decisive, ``Flowtract.propositionPrecheck_none_iff, ``Flowtract.unlowerable_node_rejected, ``Flowtract.reqTypeOk_iff, ``Flowtract.Sql.only?_eq_some, ``Flowtract.Sql.only?_perm, ``Flowtract.Sql.FnSpec.resolve_unique, ``Flowtract.Sql.FnSpec.resolve_conflict, ``Flowtract.Sql.FnSpec.resolve_perm, ``Flowtract.Sql.Registry.find_perm, ``Flowtract.Sql.Registry.entry_perm, ``Flowtract.Sql.Registry.entry_reorder_sigs, ``Flowtract.Sql.Registry.apply_perm, ``Flowtract.Sql.Registry.apply_reorder_sigs, ``Flowtract.Sql.Examples.conflicting_signatures_rejected, ``Flowtract.Examples.Incremental.unsupported_method_rejected, ``Flowtract.Examples.Incremental.inconsistent_declaration_unusable, ``Flowtract.Examples.Incremental.merge_key_out_of_range, ``Flowtract.verify_sound] },
+    theorems := [``Flowtract.GoogleSql.lowerQ_sound, ``Flowtract.GoogleSql.lowerE_supported, ``Flowtract.GoogleSql.Examples.unknown_function_rejected, ``Flowtract.GoogleSql.Examples.uncovered_signature_rejected, ``Flowtract.GoogleSql.Expr.supported_iff, ``Flowtract.GoogleSql.lowerE_of_supported, ``Flowtract.nodeSupport_unresolved_iff, ``Flowtract.closureStatus_supported_iff, ``Flowtract.verify_closure_supported, ``Flowtract.requirementVerdict_checked, ``Flowtract.requirementVerdict_decisive, ``Flowtract.propositionPrecheck_none_iff, ``Flowtract.unlowerable_node_rejected, ``Flowtract.reqTypeOk_iff, ``Flowtract.GoogleSql.only?_eq_some, ``Flowtract.GoogleSql.only?_perm, ``Flowtract.GoogleSql.FnSpec.resolve_unique, ``Flowtract.GoogleSql.FnSpec.resolve_conflict, ``Flowtract.GoogleSql.FnSpec.resolve_perm, ``Flowtract.GoogleSql.Registry.find_perm, ``Flowtract.GoogleSql.Registry.entry_perm, ``Flowtract.GoogleSql.Registry.entry_reorder_sigs, ``Flowtract.GoogleSql.Registry.apply_perm, ``Flowtract.GoogleSql.Registry.apply_reorder_sigs, ``Flowtract.GoogleSql.Examples.conflicting_signatures_rejected, ``Flowtract.Examples.Incremental.unsupported_method_rejected, ``Flowtract.Examples.Incremental.inconsistent_declaration_unusable, ``Flowtract.Examples.Incremental.merge_key_out_of_range, ``Flowtract.verify_sound] },
   { id := "REQ-32",
     title := "パイプラインの実行を、更新前のテーブルの状態を入力に含む状態の遷移として、結果が 1 つに決まらない処理も含めて表す",
     category := "SQL の意味論",
@@ -3042,9 +3044,9 @@ def requirements : List Entry := [
                                                                                                  situation := "作り直すたびに、数字が変わるのではないかと心配している"
                                                                                                  wants := "どのような SQL なら、作り直しても行の順のほかは変わらないと言えるかを知る" }
                                                                                                limits := "exactDag_run と exactDag_det は、ビューも、結果を保持するテーブルとして扱う形のモデルについてのものである。", summary := "全件置換（table・view）のノードだけからなるパイプラインについての、形式意味論の性質である。関数レジストリが整合していることが前提である。論理ビューを、読まれるたびに評価するものとして扱う閉包（テーブルがビューを読むものを含む）についても、同じことが成り立つ（exactClosure_run_det）。決定的と分類された関数は、実行文脈に依らず結果が 1 つである。" },
-        statements := [``Flowtract.Pipeline.exactDag_run, ``Flowtract.Pipeline.exactDag_det, ``Flowtract.Sql.exact_deterministic, ``Flowtract.Sql.FnSem.deterministic_unique, ``Flowtract.Pipeline.exactClosure_run_det] },
+        statements := [``Flowtract.Pipeline.exactDag_run, ``Flowtract.Pipeline.exactDag_det, ``Flowtract.GoogleSql.exact_deterministic, ``Flowtract.GoogleSql.FnSem.deterministic_unique, ``Flowtract.Pipeline.exactClosure_run_det] },
       { title := "AND・OR の片方の項が失敗するとき、もう片方の値によって起こりうる結果のすべてを、許される結果とする", description := { scene := some { who := "データパイプラインの開発者", situation := "WHERE に、失敗しうる式と、それを避けるための条件を AND で並べた", wants := "条件が先に評価されるとは限らないことを前提に、要件が成り立つかを知る" }, summary := "片方の項が結果を決める値（AND の FALSE、OR の TRUE）か NULL で、もう片方が失敗するときは、その値とエラーの両方が許される。片方の項が結果を決めない値（AND の TRUE、OR の FALSE）なら、エラーだけが許される。", notes := "NULL と失敗の組で NULL も許すのは、実際の BigQuery で観測した挙動に合わせたものである（AND は複数の例、OR は 1 例）。有限回の観測であり、証明ではない。", trust := "BigQuery が、ここで許した結果以外の結果を返さないこと。" },
-        statements := [``Flowtract.Sql.Examples.conn_absorbs_error, ``Flowtract.Sql.Examples.conn_null_error, ``Flowtract.Sql.Examples.conn_nondeciding_error] },
+        statements := [``Flowtract.GoogleSql.Examples.conn_absorbs_error, ``Flowtract.GoogleSql.Examples.conn_null_error, ``Flowtract.GoogleSql.Examples.conn_nondeciding_error] },
       { title := "増分更新のノードの意味は、コードが許す実行のすべてである: 初回の作成は作成のクエリの結果、増分実行は増分クエリの結果を宣言された更新方式で更新前の状態に適用したもの、全件更新が許されていれば全件更新のクエリ（別に持たなければ作成のクエリ）の結果でもよく、ある実行が全件更新かどうかは入力に含めない", description := { scene := some { who := "増分更新のテーブルを、いずれ検証したい開発者", situation := "普段は増分で更新し、ときどき全件更新でテーブルを作り直す", wants := "対応したときには、増分実行でも全件更新でも要件が成り立つことを、どちらも示す必要があると知る" }, summary := [.paragraph "検証するのは特定の実行時点の処理ではなく、パイプラインとして定義されたコード全体の振る舞いであり、実行時の全件更新の指定によって検証の範囲を狭めない。更新前の状態は入力のデータベースの一部で、通常の入力テーブルとも、実行後の状態とも別のものである。「テーブルがまだ無い」と「テーブルがあって 0 行」は別の状態として区別する。", .paragraph "テーブルが既にあるとき、許される結果は、増分実行の結果と、全件更新が許されていれば全件更新のクエリの結果の両方であり、それだけである。テーブルがまだ無いとき、許される結果は、作成のクエリの結果と、全件更新が許されていて全件更新のクエリを別に持てばその結果である（全件更新の指定を付けた実行は、テーブルが無くても全件更新のクエリを評価する）。全件更新のクエリを別に持たなければ、作成のクエリの結果だけである。したがって、増分更新のテーブルについての命題は、ノードが持つすべてのクエリについて成り立たなければ証明できず、一部のクエリだけでは成立しない。全件更新を許すかどうかは、実行の設定ではなく、プロジェクトのコードの宣言である: 全件更新を行わないと宣言されたノード（Dataform の protected、dbt の full_refresh: false に当たる）では、既にあるテーブルへの実行は増分実行だけであり、宣言が無ければ全件更新は許される。上流の増分更新のノードにも同じ意味を使う。", .paragraph "増分クエリは、更新前の状態を含む入力で評価される。", .paragraph "専用の検証方式は無く、要件は、ほかのノードと同じく、入力（更新前の状態を含む）と結果（実行後の最終状態）についての命題として書き、同じ証明目標と同じ検査で確かめる。全件更新をいつ行うかは Flowtract が決めることではなく、入力にも含まれない。"], technical := [.paragraph "増分更新のノードは、全件更新のクエリを、作成のクエリとは別の構成要素として持てる（Incremental.refresh。dbt は全件更新の指定のもとでモデルをもう一度展開するため。Dataform は持たず、作成のクエリで作り直す）。", .paragraph "作成のクエリと全件更新のクエリは、自分のテーブルを存在しないものとした入力で評価し、その結果は自分のテーブルの更新前の状態に依らない（上流の増分更新のノードのテーブルの状態には依りうる）。", .paragraph "パイプライン全体の実行でも、ノードの名前が重複しなければ、対象のノードが見る自分のテーブルは、入力のデータベースのもの（更新前の状態）のままであり、パイプラインの結果である対象テーブルは、そのノードの実行の結果である。検証が成立したときは、ノードの名前は重複せず、対象テーブルのノードが閉包にあるので、要件の文が入力のデータベースの対象テーブルとして述べる更新前の状態は、対象のノードの意味が使う更新前の状態と同じものである。"], limits := "製品は、いまは増分更新のノードを含む依存閉包を扱わない。translate、instruct、check（証明の検査）、verify は、対応範囲外（終了コード 4）として断る。ここで述べるのは、形式モデルでの意味である。全件更新では既にあるテーブルの内容が捨てられること、既にあるテーブルの列や設定が違う場合の実際の挙動の違いは、形式モデルは表さない。" },
         statements := [``Flowtract.Pipeline.nodeSem_creation, ``Flowtract.Pipeline.nodeSem_existing, ``Flowtract.Pipeline.nodeSem_incremental, ``Flowtract.Pipeline.nodeSem_allowed_iff, ``Flowtract.Pipeline.fullRefresh_is_creation, ``Flowtract.Pipeline.runDag_frame, ``Flowtract.Pipeline.runDag_node_prestate, ``Flowtract.Pipeline.dagSem_target_prestate, ``Flowtract.verify_target_prestate, ``Flowtract.Pipeline.nodeSem_absent] },
       { title := "更新方式「追加」の適用は、増分クエリが成功したなら必ず成功し、最終状態は、更新前の行と増分クエリの結果の行を合わせたものである", description := { summary := "ここで言う成功は、増分クエリの結果を更新前の状態に適用する段階のものである。増分クエリそのものが失敗すれば、ノードの実行は失敗する（ノードの実行が必ず成功するとは述べない）。多重集合としての和であり（順序を除く）、重複は調べない。更新前の行はすべて最終状態に残る。",
@@ -3113,26 +3115,26 @@ def requirements : List Entry := [
                                                                                                                                                                                                                                                 who := "テーブルの作成の意味を確かめる専門家"
                                                                                                                                                                                                                                                 situation := "実際に動くのは、テーブルを作り直す文である"
                                                                                                                                                                                                                                                 wants := "形式モデルの「全件を置き換える」という扱いが、その文の意味と合っているかを確かめる" }
-                                                                                                                                                                                                                                              technical := [.paragraph "文の形式意味論（Sql.Dml）と、更新のモデル（Pipeline.nodeSem）は、別々に定義されている。全件置換のノードについては前提が無い（createOrReplace_iff_table）。", .paragraph "初回の作成（createOrReplace_iff_creation）の前提は、テーブルが無いことと、全件更新のクエリを別に持たないことである。全件更新（createOrReplace_refresh_permitted）は、ノードの意味についての片方向の命題で、前提は、全件更新が許されていることと、クエリの意味が自分のテーブルの有無に依らないことである。補助定理 createOrReplace_iff_refresh は、同じ前提のもとで、文の意味を、自分のテーブルを「存在しない」とした入力でのクエリの意味として述べる（ノードの意味についての命題ではない）。"], limits := "ビューも、モデルでは、この文で置き換えられるテーブルとして扱う（CREATE OR REPLACE VIEW の意味は定義していない）。", trust := "この同値は、枠組みが実際にこの文を生成することを示すものではない（信頼境界。外部の前提「標準の更新の文」）。" },
-        statements := [``Flowtract.Sql.Dml.createOrReplace_iff_table, ``Flowtract.Sql.Dml.createOrReplace_iff_creation, ``Flowtract.Sql.Dml.createOrReplace_refresh_permitted] },
+                                                                                                                                                                                                                                              technical := [.paragraph "文の形式意味論（GoogleSql.Dml）と、更新のモデル（Pipeline.nodeSem）は、別々に定義されている。全件置換のノードについては前提が無い（createOrReplace_iff_table）。", .paragraph "初回の作成（createOrReplace_iff_creation）の前提は、テーブルが無いことと、全件更新のクエリを別に持たないことである。全件更新（createOrReplace_refresh_permitted）は、ノードの意味についての片方向の命題で、前提は、全件更新が許されていることと、クエリの意味が自分のテーブルの有無に依らないことである。補助定理 createOrReplace_iff_refresh は、同じ前提のもとで、文の意味を、自分のテーブルを「存在しない」とした入力でのクエリの意味として述べる（ノードの意味についての命題ではない）。"], limits := "ビューも、モデルでは、この文で置き換えられるテーブルとして扱う（CREATE OR REPLACE VIEW の意味は定義していない）。", trust := "この同値は、枠組みが実際にこの文を生成することを示すものではない（信頼境界。外部の前提「標準の更新の文」）。" },
+        statements := [``Flowtract.GoogleSql.Dml.createOrReplace_iff_table, ``Flowtract.GoogleSql.Dml.createOrReplace_iff_creation, ``Flowtract.GoogleSql.Dml.createOrReplace_refresh_permitted] },
       { title := "列を並べた INSERT … SELECT の文と、挿入だけの MERGE の文の意味は、更新方式「追加」の増分実行の意味と同じである", description := { summary := "クエリの結果の行が対象のテーブルの列の数を持つという前提のもとで述べる（前提が要ることは、例で示してある）。",
                                                                                                          scene := some {
                                                                                                            who := "行を足すだけの更新の意味を確かめる専門家"
                                                                                                            situation := "同じ更新でも、行を挿入する文と、挿入だけを書いた MERGE 文の 2 通りがある"
                                                                                                            wants := "どちらの文が使われても、形式モデルの「追加」と同じ結果になる条件を確かめる" }, trust := "枠組みが実際にこれらの文を生成することを示すものではない。" },
-        statements := [``Flowtract.Sql.Dml.insertColumns_iff_append, ``Flowtract.Sql.Dml.insertOnlyMerge_iff_append] },
+        statements := [``Flowtract.GoogleSql.Dml.insertColumns_iff_append, ``Flowtract.GoogleSql.Dml.insertOnlyMerge_iff_append] },
       { title := "キーの列の等しさを条件とし、一致した行のすべての列を更新して一致しない行を挿入する MERGE の文の意味は、更新方式「キーによる更新と追加」の増分実行の意味と同じである", description := { summary := "テーブルが既にあり、その行と増分クエリの成功した結果の行が、どれも文に書かれた数の列をちょうど持つという前提のもとで述べる。成功の結果、対象の 1 行に 2 行以上が一致したときの実行時エラー、クエリの失敗、終わらない場合のすべてが一致する。キーが NULL の行は一致しない（挿入される）。",
                                                                                                                            scene := some {
                                                                                                                              who := "キーで更新するテーブルの意味を確かめる専門家"
                                                                                                                              situation := "MERGE 文は、キーが重なったときにエラーになり、キーが NULL の行は別に扱われる"
                                                                                                                              wants := "形式モデルの更新が、そうした細かい場合も含めて、MERGE 文の意味と合っているかを確かめる" }, trust := "枠組みが実際にこの文を生成することを示すものではない。" },
-        statements := [``Flowtract.Sql.Dml.keyMerge_iff_mergeByKey] },
+        statements := [``Flowtract.GoogleSql.Dml.keyMerge_iff_mergeByKey] },
       { title := "対応している更新方式のノードについて、作成と全件更新のクエリの意味が自分のテーブルに依らず、既存のテーブルの行と増分クエリの結果の行が同じ列数を持つとき、ノードの意味が許す結果は、テーブルの有無と全件更新の宣言から決まる標準の文のどれかの意味が許す結果と一致する", description := { summary := "前提のもとで、ノードの意味が許す結果は、テーブルの有無と全件更新の宣言から決まる標準の文（作成、挿入、MERGE）のどれかの意味が許す結果と同じである。前提は 4 つ: 更新方式が対応しているものであること、作成のクエリと全件更新のクエリの意味が自分のテーブルの有無に依らないこと、既存のテーブルのどの行も決まった列数を持つこと、増分クエリの成功した結果のどの行もその列数を持つこと。",
                                                                                                                                                                          scene := some {
                                                                                                                                                                            who := "増分更新への対応を進める保守担当者"
                                                                                                                                                                            situation := "テーブルの有無や、作り直しを許すかどうかによって、動く文が変わる"
-                                                                                                                                                                           wants := "どの場合についても、形式モデルに足りない結果や余分な結果が無いことを確かめてから、製品に取り入れる" }, technical := "更新方式ごとの標準の文（作成、挿入、MERGE）を、ノードの定義から決め（Sql.Dml.nodeStmts）、そのどれかの文の意味が許す結果と、更新のモデルでのノードの意味が許す結果が同じであることを述べる。", trust := "枠組みが実際にこれらの文を生成することを示すものではなく、製品は、増分更新のノードをまだ変換しない。" },
-        statements := [``Flowtract.Sql.Dml.nodeSem_iff_statements] },
+                                                                                                                                                                           wants := "どの場合についても、形式モデルに足りない結果や余分な結果が無いことを確かめてから、製品に取り入れる" }, technical := "更新方式ごとの標準の文（作成、挿入、MERGE）を、ノードの定義から決め（GoogleSql.Dml.nodeStmts）、そのどれかの文の意味が許す結果と、更新のモデルでのノードの意味が許す結果が同じであることを述べる。", trust := "枠組みが実際にこれらの文を生成することを示すものではなく、製品は、増分更新のノードをまだ変換しない。" },
+        statements := [``Flowtract.GoogleSql.Dml.nodeSem_iff_statements] },
       { title := "増分クエリと全件更新のクエリの出力の列の名前が、期待する列の名前と、順序まで一致しなければ、対応範囲外とする",
         description := {
           summary := "枠組みが生成する文は、列を名前で、既にあるテーブルの列に当てる。形式モデルは位置で当てる。名前の並びが違えば、両者は食い違うので、断る。"
@@ -3154,7 +3156,7 @@ def requirements : List Entry := [
           trust := "許される結果の範囲が、BigQuery で起こりうる結果をすべて含むこと。"
           notFormal := "定義の形で成り立つことであり、別に証明する命題が無い。どの処理にどの結果を許したかは、処理ごとの条件と、意味論の定義のレビューで確かめる。" },
         statements := [] }],
-    theorems := [``Flowtract.Pipeline.dagLowering_sound, ``Flowtract.verify_semantics_lowered, ``Flowtract.Examples.Incremental.first_run_creates, ``Flowtract.Examples.Incremental.empty_table_is_updated, ``Flowtract.Examples.Incremental.absent_differs_from_empty, ``Flowtract.Examples.Incremental.existing_table_permits_both_runs, ``Flowtract.Examples.Incremental.full_refresh_drops_existing_rows, ``Flowtract.Examples.Incremental.append_adds_rows, ``Flowtract.Examples.Incremental.merge_updates_and_inserts, ``Flowtract.Examples.Incremental.merge_outcome, ``Flowtract.Examples.Incremental.merge_duplicate_source_fails, ``Flowtract.Examples.Incremental.merge_duplicate_new_keys_inserted, ``Flowtract.Examples.Incremental.merge_null_key_inserted, ``Flowtract.Examples.Incremental.append_preserves_existing_rows, ``Flowtract.Examples.Incremental.merge_node_preserves_key_uniqueness, ``Flowtract.Examples.Incremental.merge_pipeline_preserves_key_uniqueness, ``Flowtract.Examples.Incremental.merge_needs_unique_source, ``Flowtract.Examples.Incremental.world_sound, ``Flowtract.Examples.Incremental.append_accepted, ``Flowtract.Examples.Incremental.merge_accepted, ``Flowtract.Examples.Incremental.unstated_prestate_assumption_rejected, ``Flowtract.Examples.Incremental.stated_prestate_assumption_listed, ``Flowtract.Examples.Incremental.incremental_verification_satisfiable, ``Flowtract.Adapter.dataformByKey_merge, ``Flowtract.Adapter.dbtByKey_merge, ``Flowtract.Examples.Interface.update_mapping, ``Flowtract.Examples.Interface.unknown_key_reported, ``Flowtract.Pipeline.updated_keeps_schema, ``Flowtract.Pipeline.expectedTable_schema, ``Flowtract.Pipeline.nodeSem_keeps_schema, ``Flowtract.Pipeline.typedExact_schema, ``Flowtract.Pipeline.typeDag_cons_ok, ``Flowtract.verify_sound, ``Flowtract.Sql.Dml.createOrReplace_iff, ``Flowtract.Sql.Dml.createOrReplace_iff_refresh, ``Flowtract.Sql.Dml.insertSelect_iff_append, ``Flowtract.Sql.Dml.keyMerge_applied_iff, ``Flowtract.Examples.Dml.width_premise_needed, ``Flowtract.Examples.Dml.merge_agrees_with_model] },
+    theorems := [``Flowtract.Pipeline.dagLowering_sound, ``Flowtract.verify_semantics_lowered, ``Flowtract.Examples.Incremental.first_run_creates, ``Flowtract.Examples.Incremental.empty_table_is_updated, ``Flowtract.Examples.Incremental.absent_differs_from_empty, ``Flowtract.Examples.Incremental.existing_table_permits_both_runs, ``Flowtract.Examples.Incremental.full_refresh_drops_existing_rows, ``Flowtract.Examples.Incremental.append_adds_rows, ``Flowtract.Examples.Incremental.merge_updates_and_inserts, ``Flowtract.Examples.Incremental.merge_outcome, ``Flowtract.Examples.Incremental.merge_duplicate_source_fails, ``Flowtract.Examples.Incremental.merge_duplicate_new_keys_inserted, ``Flowtract.Examples.Incremental.merge_null_key_inserted, ``Flowtract.Examples.Incremental.append_preserves_existing_rows, ``Flowtract.Examples.Incremental.merge_node_preserves_key_uniqueness, ``Flowtract.Examples.Incremental.merge_pipeline_preserves_key_uniqueness, ``Flowtract.Examples.Incremental.merge_needs_unique_source, ``Flowtract.Examples.Incremental.world_sound, ``Flowtract.Examples.Incremental.append_accepted, ``Flowtract.Examples.Incremental.merge_accepted, ``Flowtract.Examples.Incremental.unstated_prestate_assumption_rejected, ``Flowtract.Examples.Incremental.stated_prestate_assumption_listed, ``Flowtract.Examples.Incremental.incremental_verification_satisfiable, ``Flowtract.Adapter.dataformByKey_merge, ``Flowtract.Adapter.dbtByKey_merge, ``Flowtract.Examples.Interface.update_mapping, ``Flowtract.Examples.Interface.unknown_key_reported, ``Flowtract.Pipeline.updated_keeps_schema, ``Flowtract.Pipeline.expectedTable_schema, ``Flowtract.Pipeline.nodeSem_keeps_schema, ``Flowtract.Pipeline.typedExact_schema, ``Flowtract.Pipeline.typeDag_cons_ok, ``Flowtract.verify_sound, ``Flowtract.GoogleSql.Dml.createOrReplace_iff, ``Flowtract.GoogleSql.Dml.createOrReplace_iff_refresh, ``Flowtract.GoogleSql.Dml.insertSelect_iff_append, ``Flowtract.GoogleSql.Dml.keyMerge_applied_iff, ``Flowtract.Examples.Dml.width_premise_needed, ``Flowtract.Examples.Dml.merge_agrees_with_model] },
   { id := "REQ-33",
     title := "関数とシグネチャごとの対応状況を、段階を分けた表として示し、根拠の無い「対応済み」を表示しない",
     category := "入力と対応範囲",
@@ -3174,7 +3176,7 @@ def requirements : List Entry := [
                                                            who := "関数の対応表を管理する保守担当者"
                                                            situation := "同じ関数でも、引数の型によって対応が違うかもしれない"
                                                            wants := "登録した組合せが表から漏れていないことを確かめ、表に無い組合せは登録されていないと判断する" } },
-                                                       statements := [``Flowtract.Sql.Registry.supportTable_complete] },
+                                                       statements := [``Flowtract.GoogleSql.Registry.supportTable_complete] },
       { title := "検証報告の対応表は、関数レジストリの対応表そのものである",
         description := {
           summary := "シグネチャごとに 1 件、関数ごとに 1 行である。製品の実装を示す項目は 1 つも無く、関数が完全対応と表示されるのは、完全性のレビューの記録がある場合だけである。"
@@ -3191,14 +3193,14 @@ def requirements : List Entry := [
                                                                                                                         who := "関数の対応表をレビューする専門家"
                                                                                                                         situation := "「完全対応」という言葉が、どこまでを指すのかを確かめたい"
                                                                                                                         wants := "一部の引数の型しか扱えない関数が、そう示されることは無いと確かめる" } },
-        statements := [``Flowtract.Sql.FnSpec.level_full_iff, ``Flowtract.Sql.FnSpec.completeness_reviewed_iff] },
+        statements := [``Flowtract.GoogleSql.FnSpec.level_full_iff, ``Flowtract.GoogleSql.FnSpec.completeness_reviewed_iff] },
       { title := "実装が形式的に証明されていないものは、製品が対応済みとは表示しない", description := { summary := "対応済みと示してよいかの判定は、実装の確かめ方が形式的な証明でない記録（テストやレビューだけで確かめたもの）では「示さない」になる。関数レジストリから作る表は、実装を記録しないので、対応済みと示してよい項目を持たない。",
                                                                        scene := some {
                                                                          who := "関数の対応表の見せ方を決める保守担当者"
                                                                          situation := "ある関数は、いくつかの例で試して、正しい結果になっている"
                                                                          wants := "例で試しただけのものが、証明された対応として示されない決まりになっていることを確かめる" }, limits := "命題が述べるのは、記録と表についての判定の定義の性質である。製品のどの画面や報告がこの判定だけを通して表示するかは、命題では述べない。" },
-        statements := [``Flowtract.Sql.SupportRecord.not_shown_without_proof, ``Flowtract.Sql.Registry.supportTable_not_implemented] }],
-    theorems := [``Flowtract.Sql.SigSpec.support_full, ``Flowtract.Sql.FnSpec.incomplete_not_full, ``Flowtract.Sql.FnSpec.unreviewed_not_full, ``Flowtract.Sql.Registry.functionTable_full, ``Flowtract.Sql.Registry.functionTable_not_implemented, ``Flowtract.Examples.ReportExample.established_support] },
+        statements := [``Flowtract.GoogleSql.SupportRecord.not_shown_without_proof, ``Flowtract.GoogleSql.Registry.supportTable_not_implemented] }],
+    theorems := [``Flowtract.GoogleSql.SigSpec.support_full, ``Flowtract.GoogleSql.FnSpec.incomplete_not_full, ``Flowtract.GoogleSql.FnSpec.unreviewed_not_full, ``Flowtract.GoogleSql.Registry.functionTable_full, ``Flowtract.GoogleSql.Registry.functionTable_not_implemented, ``Flowtract.Examples.ReportExample.established_support] },
   { id := "REQ-43",
     title := "利用者が指定した 2 つの要件の集合を比べ、追加・変更・削除された要件・条件・命題を漏れなく示す",
     category := "要件の記述と閲覧",
@@ -3772,7 +3774,7 @@ def requirements : List Entry := [
             wants := "列の名前・型・順序が約束のとおりであると知り、自分の側を直さずに読み続ける" }
           confirm := [{ what := "実際のテーブルの列が、仕様の述べる列と同じであること"
                         how := "デプロイの後で、テーブルの列名・型・順序を見比べる" }]
-          technical := "Lean のカーネルの答えは使わない。判定の定義（outputColumnsOk）と、SQL の答えから列を導く定義（Resolved.derivedColumns）だけで決まる。" },
+          technical := "Lean のカーネルの答えは使わない。判定の定義（outputColumnsOk）と、SQL の答えから列を導く定義（GoogleSql.Resolved.derivedColumns）だけで決まる。" },
         statements := [``Flowtract.Verify.verified_output_columns, ``Flowtract.Verify.verified_columns_agree, ``Flowtract.established_columns, ``Flowtract.verify_columns_stated] },
       { title := "出力の列が 1 つでも違えば、型が同じで名前だけの違いでも、どんな証明があっても検証は成立せず、違う列をすべて、位置と両方の名前・型とともに挙げる",
         description := {

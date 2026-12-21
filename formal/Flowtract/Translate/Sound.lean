@@ -1,11 +1,11 @@
-import Flowtract.Resolved.Preserve
+import Flowtract.GoogleSql.Resolved.Preserve
 import Flowtract.Pipeline
-import Flowtract.Sql.Typing
+import Flowtract.GoogleSql.Typing
 
 /-!
 # Flowtract.Translate.Sound — the translated closure in the pipeline model
 
-`Flowtract.Resolved.convert_preserves` relates the meaning of one resolved statement with
+`Flowtract.GoogleSql.Resolved.convert_preserves` relates the meaning of one resolved statement with
 the meaning of the converted query. This file lifts it to a dependency closure of
 **create-only nodes** (tables and views; no incremental node).
 
@@ -16,7 +16,7 @@ the meaning of the converted query. This file lifts it to a dependency closure o
   statement becomes the table of its node, which later statements scan: a table with
   exactly the output columns of the statement, every cell a value (`setFull`). This is a
   definition of this file, written on the meaning of one statement
-  (`Resolved.QueryStmt.sem`); it mentions neither the converted queries nor the pipeline
+  (`GoogleSql.Resolved.QueryStmt.sem`); it mentions neither the converted queries nor the pipeline
   model. In `RunStmts` every node is a table. Tables and logical views are told apart by
   the second half of this file (`Stmt`, `RunClosureStmts`, `closureStmtsSem`): a statement
   that creates a view evaluates nothing, and a statement that scans a view evaluates the
@@ -27,13 +27,13 @@ the meaning of the converted query. This file lifts it to a dependency closure o
   every outcome permitted on both sides for a view target over a table).
 * **The pipeline model** (`Pipeline.dagSem` with `Pipeline.nodeSem`) of the converted
   queries, each as a node created by replacement (`NodeProgram.table`), over the value
-  model of the database (`Resolved.erase`).
+  model of the database (`GoogleSql.Resolved.erase`).
 
 ## The theorems
 
 * `srcSem_success_typed` — every row of a successful result of a well-typed query on
   typed input has exactly as many values as the output schema has columns, each of its
-  type (for every consistent registry; `Sql.Expr.types_sound`).
+  type (for every consistent registry; `GoogleSql.Expr.types_sound`).
 * `translate_node_sound` — one node (the theorem that existed before).
 * `run_translated` — a run of the statements and a run of the model correspond step by
   step: every outcome of one is the outcome of the other, erased through the layout.
@@ -58,14 +58,14 @@ the meaning of the converted query. This file lifts it to a dependency closure o
 ## Premises of the lifting (hypotheses of the theorems)
 
 1. `Translated sources items` — for every node, in order: its statement was converted
-   (`Resolved.convert`) against tables that are the declared sources and the tables of
+   (`GoogleSql.Resolved.convert`) against tables that are the declared sources and the tables of
    the nodes before it, the latter with the derived columns of their own translation
-   (`internalTable`, `Resolved.derivedColumns`).
+   (`internalTable`, `GoogleSql.Resolved.derivedColumns`).
 2. The names of the sources and of the nodes are pairwise different.
 3. The model is well typed as a whole (`Pipeline.typeDag`, under the model schemas of the
    sources) and the registry is consistent.
 4. The input database conforms to the declared schemas of the sources
-   (`Resolved.FullConforms`): the outside premise in the form of the model.
+   (`GoogleSql.Resolved.FullConforms`): the outside premise in the form of the model.
 
 ## What is not established here
 
@@ -89,8 +89,8 @@ the meaning of the converted query. This file lifts it to a dependency closure o
 
 namespace Flowtract.Translate
 
-open Flowtract.Sql (Env Table Row Query SqlType Value Database)
-open Flowtract.Resolved (FullDb FullRow Cell Layout DerivedColumn QueryStmt erase layoutOf
+open Flowtract.GoogleSql (Env Table Row Query SqlType Value Database)
+open Flowtract.GoogleSql.Resolved (FullDb FullRow Cell Layout DerivedColumn QueryStmt erase layoutOf
   FullConforms RowConforms)
 
 variable {U : Type}
@@ -101,7 +101,7 @@ variable {U : Type}
 statement `convert` accepts, the meaning the pipeline model gives to the node defined by
 the converted query, on the value model of a conforming database, allows exactly the
 results the resolved statement allows on that database. A supporting theorem: it is
-`Resolved.convert_preserves` read through the definition of `Pipeline.nodeSem` for a node
+`GoogleSql.Resolved.convert_preserves` read through the definition of `Pipeline.nodeSem` for a node
 without an incremental declaration.
 
 変数:
@@ -112,18 +112,18 @@ without an incremental declaration.
 * `n` — ノードの名前。例: `flowtract-fixture.mart.valid_orders`
 * `db` — 宣言されたすべての列を持つ入力データベース。例: `raw.orders` に 6 列の行が 3 つ
 * `o` — 実行結果。例: 2 行のテーブルを返して成功した -/
-theorem translate_node_sound (env : Env) {schemas : List Schema.Table} {r : Resolved.QueryStmt}
-    {q : Sql.Query} (n : String) (db : Resolved.FullDb U) (hc : Resolved.convert schemas r = .ok q)
-    (hdb : Resolved.FullConforms schemas db) (o : Outcome Table) :
+theorem translate_node_sound (env : Env) {schemas : List Schema.Table} {r : GoogleSql.Resolved.QueryStmt}
+    {q : GoogleSql.Query} (n : String) (db : GoogleSql.Resolved.FullDb U) (hc : GoogleSql.Resolved.convert schemas r = .ok q)
+    (hdb : GoogleSql.Resolved.FullConforms schemas db) (o : Outcome Table) :
     r.sem env db o ↔
-      Pipeline.nodeSem (Sql.srcSem env) n (Pipeline.NodeProgram.table q)
-        (Resolved.erase (Resolved.layoutOf schemas) db) o := by
+      Pipeline.nodeSem (GoogleSql.srcSem env) n (Pipeline.NodeProgram.table q)
+        (GoogleSql.Resolved.erase (GoogleSql.Resolved.layoutOf schemas) db) o := by
   simpa [Pipeline.nodeSem, Pipeline.NodeProgram.table] using
-    Resolved.convert_preserves env db hc hdb o
+    GoogleSql.Resolved.convert_preserves env db hc hdb o
 
 /-! ## The rows of a successful result -/
 
-theorem argsTyped_length : ∀ {vs : List Value} {ts : List SqlType}, Sql.ArgsTyped vs ts →
+theorem argsTyped_length : ∀ {vs : List Value} {ts : List SqlType}, GoogleSql.ArgsTyped vs ts →
     vs.length = ts.length
   | [], [], _ => rfl
   | _ :: _, _ :: _, h => by simp [argsTyped_length h.2]
@@ -145,10 +145,10 @@ theorem argsTyped_length : ∀ {vs : List Value} {ts : List SqlType}, Sql.ArgsTy
 * `t` — 成功した結果のテーブル。例: 2 行
 * `r` — その任意の行。例: （`121`） -/
 theorem srcSem_success_typed {env : Env} (hg : env.reg.Consistent) (q : Query)
-    (hq : q.OrderFree) (k os : Sql.Schema) (hos : Sql.Expr.typesOf env.reg k q.select = some os)
-    (db : Database) (hk : ∀ rows, db q.source = some rows → ∀ r ∈ rows, Sql.Row.HasSchema r k)
-    (t : Table) (h : Sql.srcSem env q db (.success t)) : ∀ r ∈ t, Sql.ArgsTyped r os := by
-  simp only [Sql.srcSem, hq, ite_true, Sql.srcCore] at h
+    (hq : q.OrderFree) (k os : GoogleSql.Schema) (hos : GoogleSql.Expr.typesOf env.reg k q.select = some os)
+    (db : Database) (hk : ∀ rows, db q.source = some rows → ∀ r ∈ rows, GoogleSql.Row.HasSchema r k)
+    (t : Table) (h : GoogleSql.srcSem env q db (.success t)) : ∀ r ∈ t, GoogleSql.ArgsTyped r os := by
+  simp only [GoogleSql.srcSem, hq, ite_true, GoogleSql.srcCore] at h
   rcases h with ⟨rows, xs, t', hrows, hpw, ht, hperm⟩ | ⟨hf, -⟩
   · cases ht
     intro r hr
@@ -159,15 +159,15 @@ theorem srcSem_success_typed {env : Env} (hg : env.reg.Consistent) (q : Query)
     obtain ⟨v, -, h1 | ⟨b, -, -, hnone⟩⟩ := hsem
     · obtain ⟨-, out, hout, heq⟩ := h1
       cases heq
-      exact Sql.resTyped_okAll.1 (Sql.Expr.types_sound hg (hk rows hrows r₀ hr₀) q.select os hos _ hout)
+      exact GoogleSql.resTyped_okAll.1 (GoogleSql.Expr.types_sound hg (hk rows hrows r₀ hr₀) q.select os hos _ hout)
     · cases hnone
   · cases hf
 
 /-- The meaning of a query depends on the database only through its source table. -/
 theorem srcSem_congr (env : Env) (q : Query) {db db' : Database}
-    (h : db q.source = db' q.source) : Sql.srcSem env q db = Sql.srcSem env q db' := by
+    (h : db q.source = db' q.source) : GoogleSql.srcSem env q db = GoogleSql.srcSem env q db' := by
   funext o
-  simp only [Sql.srcSem, Sql.srcCore, Sql.Query.Fails, h]
+  simp only [GoogleSql.srcSem, GoogleSql.srcCore, GoogleSql.Query.Fails, h]
 
 /-! ## The table of a translated node -/
 
@@ -237,31 +237,31 @@ def setFull (db : FullDb U) (n : String) (t : Table) : FullDb U :=
   fun x => if x = n then some (fullRows t) else db x
 
 theorem eraseRow_values : ∀ (vs pre : List Value),
-    Resolved.eraseRow (List.range' pre.length vs.length) (((pre ++ vs).map Cell.v) : FullRow U) =
+    GoogleSql.Resolved.eraseRow (List.range' pre.length vs.length) (((pre ++ vs).map Cell.v) : FullRow U) =
       some vs
   | [], _ => rfl
   | v :: vs, pre => by
     have ih := eraseRow_values vs (pre ++ [v])
     simp only [List.length_append, List.length_cons, List.length_nil, List.append_assoc,
       List.cons_append, List.nil_append] at ih
-    simp only [List.length_cons, List.range'_succ, Resolved.eraseRow, ih]
+    simp only [List.length_cons, List.range'_succ, GoogleSql.Resolved.eraseRow, ih]
     simp
 
 theorem eraseRows_fullRows (w : Nat) : ∀ (t : Table), (∀ r ∈ t, r.length = w) →
-    Resolved.eraseRows (List.range' 0 w) (fullRows (U := U) t) = some t
+    GoogleSql.Resolved.eraseRows (List.range' 0 w) (fullRows (U := U) t) = some t
   | [], _ => rfl
   | r :: t, h => by
     have hr := h r List.mem_cons_self
-    have h1 : Resolved.eraseRow (List.range' 0 w) ((r.map Cell.v : FullRow U)) = some r := by
+    have h1 : GoogleSql.Resolved.eraseRow (List.range' 0 w) ((r.map Cell.v : FullRow U)) = some r := by
       have := eraseRow_values (U := U) r []
       simpa [hr] using this
     have h2 := eraseRows_fullRows w t fun x hx => h x (List.mem_cons_of_mem _ hx)
     simp only [fullRows, List.map_cons] at h2 ⊢
-    simp only [Resolved.eraseRows, h1, h2]
+    simp only [GoogleSql.Resolved.eraseRows, h1, h2]
 
 /-- A row of values of the derived types conforms to the table of the translated node. -/
 theorem rowConforms_internal (name : String) (cols : List DerivedColumn) (r : Row)
-    (h : Sql.ArgsTyped r (cols.map (·.type))) :
+    (h : GoogleSql.ArgsTyped r (cols.map (·.type))) :
     RowConforms (internalTable name cols) ((r.map Cell.v : FullRow U)) := by
   have hlen : r.length = cols.length := by simpa using argsTyped_length h
   refine ⟨by simp [internalTable_columns, hlen], ?_⟩
@@ -274,7 +274,7 @@ theorem rowConforms_internal (name : String) (cols : List DerivedColumn) (r : Ro
     subst hc
     rw [internalColumn_sem] at hs
     cases hs
-    obtain ⟨x, hx, hty⟩ := Sql.argsTyped_hasSchema h i d.type (by simp [hci])
+    obtain ⟨x, hx, hty⟩ := GoogleSql.argsTyped_hasSchema h i d.type (by simp [hci])
     exact ⟨x, by simp [hx], hty⟩
 
 /-! ## A run of the statements -/
@@ -282,7 +282,7 @@ theorem rowConforms_internal (name : String) (cols : List DerivedColumn) (r : Ro
 /-- 意味: 解決済みの文を、与えられた順に、宣言されたすべての列を持つデータベースの上で実行した
 結果。各文は、その時点のデータベースを読み、成功すれば、自分のノードの名前のテーブルを、文の結果
 （出力の列だけを持ち、どのマスも値であるテーブル）に置き換える。どれかの文が失敗すれば、全体が
-失敗する。文の意味（`Resolved.QueryStmt.sem`）は「終わらない」を許さないので、その場合は無い。
+失敗する。文の意味（`GoogleSql.Resolved.QueryStmt.sem`）は「終わらない」を許さないので、その場合は無い。
 view も table と同じく、その時点の文の結果を内容とするテーブルとして扱う。
 
 例: `stg.orders`、`mart.valid_orders` の順の 2 つの文。2 つ目の文は、1 つ目の文の結果を
@@ -298,7 +298,7 @@ inductive RunStmts (env : Env) :
       r.sem env db .failure → RunStmts env ((n, r) :: rest) db .failure
 
 /-- 意味: 宣言されたすべての列を持つデータベースについての結果を、値のモデルのデータベースに
-ついての結果にしたもの（成功したときのデータベースを `Resolved.erase` で直す）。 -/
+ついての結果にしたもの（成功したときのデータベースを `GoogleSql.Resolved.erase` で直す）。 -/
 def eraseOutcome (L : Layout) : Outcome (FullDb U) → Outcome Database
   | .success db => .success (erase L db)
   | .failure => .failure
@@ -388,8 +388,8 @@ def catalogOf (schemas : List Schema.Table) : Pipeline.Catalog :=
 
 /-- 意味: ノードの並びが、宣言 `S`（入力のテーブルと、それより前のノードのテーブル）のもとで
 順に変換されたものであること。各ノードについて: 文を変換したときのテーブルの宣言は、どれも `S` の
-中の、その名前の宣言である。変換（`Resolved.convert`）がその文を受け付けてそのクエリを返した。
-出力の列は、その文から導出したもの（`Resolved.derivedColumns`）である。次のノードからは、この
+中の、その名前の宣言である。変換（`GoogleSql.Resolved.convert`）がその文を受け付けてそのクエリを返した。
+出力の列は、その文から導出したもの（`GoogleSql.Resolved.derivedColumns`）である。次のノードからは、この
 ノードのテーブル（導出した列）が `S` に加わる。
 
 例: `stg.orders` を `raw.orders` の宣言のもとで変換し、`mart.valid_orders` を、`stg.orders` の
@@ -398,8 +398,8 @@ def Translated (S : List Schema.Table) : List Item → Prop
   | [] => True
   | it :: rest =>
     (∀ t ∈ it.tables, S.find? (·.table == t.table) = some t) ∧
-      Resolved.convert it.tables it.stmt = .ok it.query ∧
-      Resolved.derivedColumns it.stmt = .ok it.columns ∧
+      GoogleSql.Resolved.convert it.tables it.stmt = .ok it.query ∧
+      GoogleSql.Resolved.derivedColumns it.stmt = .ok it.columns ∧
       Translated (S ++ [it.table]) rest
 
 theorem schemasAfter_cons (S : List Schema.Table) (it : Item) (rest : List Item) :
@@ -409,16 +409,16 @@ theorem schemasAfter_cons (S : List Schema.Table) (it : Item) (rest : List Item)
 /-- A converted query reads a table of the list it was converted against, and has no
 order-dependent clause. -/
 theorem convert_source {schemas : List Schema.Table} {r : QueryStmt} {q : Query}
-    (h : Resolved.convert schemas r = .ok q) :
+    (h : GoogleSql.Resolved.convert schemas r = .ok q) :
     q.OrderFree ∧ ∃ t, schemas.find? (·.table == q.source) = some t := by
   obtain ⟨output, scan⟩ := r
-  simp only [Resolved.convert] at h
+  simp only [GoogleSql.Resolved.convert] at h
   split at h
   · cases h
   · split at h
-    · obtain ⟨t, _, _, _, ht, _, _, _, _, rfl⟩ := Resolved.convertCore_ok h
+    · obtain ⟨t, _, _, _, ht, _, _, _, _, rfl⟩ := GoogleSql.Resolved.convertCore_ok h
       exact ⟨⟨rfl, rfl⟩, t, ht⟩
-    · obtain ⟨t, _, _, _, ht, _, _, _, _, rfl⟩ := Resolved.convertCore_ok h
+    · obtain ⟨t, _, _, _, ht, _, _, _, _, rfl⟩ := GoogleSql.Resolved.convertCore_ok h
       exact ⟨⟨rfl, rfl⟩, t, ht⟩
     · cases h
 
@@ -457,13 +457,13 @@ theorem node_step (hg : env.reg.Consistent) (S : List Schema.Table) (it : Item)
     (rest : List Item) (db : FullDb U)
     (hnd : (S.map (·.table) ++ (it :: rest).map (·.name)).Nodup)
     (htab : ∀ t ∈ it.tables, S.find? (·.table == t.table) = some t)
-    (hconv : Resolved.convert it.tables it.stmt = .ok it.query)
-    (hder : Resolved.derivedColumns it.stmt = .ok it.columns)
-    (os : Sql.Schema) (hty : Pipeline.typeQ env.reg (catalogOf S) it.query = some os)
+    (hconv : GoogleSql.Resolved.convert it.tables it.stmt = .ok it.query)
+    (hder : GoogleSql.Resolved.derivedColumns it.stmt = .ok it.columns)
+    (os : GoogleSql.Schema) (hty : Pipeline.typeQ env.reg (catalogOf S) it.query = some os)
     (hdb : FullConforms S db) :
     let L := layoutOf (schemasAfter S (it :: rest))
     os = it.columns.map (·.type) ∧
-    (∀ o, it.stmt.sem env db o ↔ Sql.srcSem env it.query (erase L db) o) ∧
+    (∀ o, it.stmt.sem env db o ↔ GoogleSql.srcSem env it.query (erase L db) o) ∧
     ∀ t, it.stmt.sem env db (.success t) →
       erase L (setFull db it.name t) = Pipeline.setTable (erase L db) it.name t ∧
         FullConforms (S ++ [it.table]) (setFull db it.name t) := by
@@ -477,12 +477,12 @@ theorem node_step (hg : env.reg.Consistent) (S : List Schema.Table) (it : Item)
     hdb t (List.mem_of_find?_eq_some (htab t ht)) rows hrows r hr
   -- the two erasures agree on the source table
   have hagree : erase L db it.query.source = erase (layoutOf it.tables) db it.query.source := by
-    rw [Resolved.erase_eq (schemas := schemasAfter S (it :: rest)) (find_append_left hS),
-      Resolved.erase_eq ht₀]
-  have hiff : ∀ o, it.stmt.sem env db o ↔ Sql.srcSem env it.query (erase L db) o := by
+    rw [GoogleSql.Resolved.erase_eq (schemas := schemasAfter S (it :: rest)) (find_append_left hS),
+      GoogleSql.Resolved.erase_eq ht₀]
+  have hiff : ∀ o, it.stmt.sem env db o ↔ GoogleSql.srcSem env it.query (erase L db) o := by
     intro o
     rw [srcSem_congr env it.query hagree]
-    exact Resolved.convert_preserves env db hconv hconfT o
+    exact GoogleSql.Resolved.convert_preserves env db hconv hconfT o
   -- typing
   have hcat : catalogOf S it.query.source = some t₀.modelSchema := by
     simp [catalogOf, hS]
@@ -493,15 +493,15 @@ theorem node_step (hg : env.reg.Consistent) (S : List Schema.Table) (it : Item)
     · simpa [hf] using hty
     · simp [hf] at hty
   have hos : os = it.columns.map (·.type) :=
-    (Resolved.derived_types_eq hconv hder ht₀ hout).symm
+    (GoogleSql.Resolved.derived_types_eq hconv hder ht₀ hout).symm
   refine ⟨hos, hiff, ?_⟩
   intro t hsem
-  have hsrc : Sql.srcSem env it.query (erase (layoutOf it.tables) db) (.success t) :=
-    (Resolved.convert_preserves env db hconv hconfT _).1 hsem
-  have htyped : ∀ r ∈ t, Sql.ArgsTyped r (it.columns.map (·.type)) := by
+  have hsrc : GoogleSql.srcSem env it.query (erase (layoutOf it.tables) db) (.success t) :=
+    (GoogleSql.Resolved.convert_preserves env db hconv hconfT _).1 hsem
+  have htyped : ∀ r ∈ t, GoogleSql.ArgsTyped r (it.columns.map (·.type)) := by
     rw [← hos]
     exact srcSem_success_typed hg it.query hof t₀.modelSchema os hout _
-      (fun rows hrows => Resolved.erase_hasSchema ht₀ hconfT hrows) t hsrc
+      (fun rows hrows => GoogleSql.Resolved.erase_hasSchema ht₀ hconfT hrows) t hsrc
   have hname : it.name ∉ S.map (·.table) := by
     intro hmem
     have := List.nodup_append.1 hnd
@@ -510,7 +510,7 @@ theorem node_step (hg : env.reg.Consistent) (S : List Schema.Table) (it : Item)
   · apply erase_setFull L db it.name it.columns.length t
     · have hfind : ((it :: rest).map Item.table).find? (·.table == it.name) = some it.table := by
         simp [Item.table, internalTable]
-      rw [Resolved.layoutOf_find, schemasAfter, find_append_right hname, hfind]
+      rw [GoogleSql.Resolved.layoutOf_find, schemasAfter, find_append_right hname, hfind]
       simp only [Option.map_some, Item.table, internalTable_kept]
     · intro r hr
       simpa using argsTyped_length (htyped r hr)
@@ -543,7 +543,7 @@ theorem catalogOf_append (S : List Schema.Table) (it : Item) (hname : it.name �
 /-- The node meaning used for the translated model: `Pipeline.nodeSem` over the meaning of
 queries. -/
 abbrev nodeMeaning (env : Env) : String → Pipeline.NodeProgram Query → Semantics Database Table :=
-  fun n P => Pipeline.nodeSem (Sql.srcSem env) n P
+  fun n P => Pipeline.nodeSem (GoogleSql.srcSem env) n P
 
 /-- 題名: 登録簿が整合しているとき、名前が重複せず、変換に通り、型の付く全件置換のノードの並びでは、宣言に合う入力で、文の並びの実行の結果とモデルでの実行の結果が、値のモデルに直して互いに対応する
 
@@ -675,7 +675,7 @@ end Lifting
 
 The statements of a closure in which tables and logical views are told apart. This is the
 statement side of `Pipeline.closureSem`; it is written on the meaning of one resolved
-statement (`Resolved.QueryStmt.sem`) and mentions neither the converted queries nor the
+statement (`GoogleSql.Resolved.QueryStmt.sem`) and mentions neither the converted queries nor the
 pipeline model.
 
 * A statement that creates a **table** (`Stmt.createTable`, in the statement model
@@ -695,7 +695,7 @@ reader's statement was analysed against (`internalTable`). -/
 /-- The tables of a scan tree.
 
 意味: 走査の木が読むテーブルの名前。 -/
-def scanTables : Resolved.Scan → List String
+def scanTables : GoogleSql.Resolved.Scan → List String
   | .table name _ => [name]
   | .filter input _ => scanTables input
   | .project input _ _ => scanTables input
@@ -715,7 +715,7 @@ def Stmt.isView : Stmt → Bool
 /-- 意味: 走査の木から、絞り込みの走査をすべて取り除いたもの。
 
 例: 「列の選択 ← 絞り込み ← テーブルの走査」は「列の選択 ← テーブルの走査」になる。 -/
-def unfilteredScan : Resolved.Scan → Resolved.Scan
+def unfilteredScan : GoogleSql.Resolved.Scan → GoogleSql.Resolved.Scan
   | .table name cols => .table name cols
   | .filter input _ => unfilteredScan input
   | .project input out computed => .project (unfilteredScan input) out computed
@@ -957,15 +957,15 @@ theorem viewQueries_cons (v : Item) (vs : List Item) :
 
 /-- A converted query reads exactly the table its statement scans. -/
 theorem convert_scanTables {schemas : List Schema.Table} {r : QueryStmt} {q : Query}
-    (h : Resolved.convert schemas r = .ok q) : scanTables r.scan = [q.source] := by
+    (h : GoogleSql.Resolved.convert schemas r = .ok q) : scanTables r.scan = [q.source] := by
   obtain ⟨output, scan⟩ := r
-  simp only [Resolved.convert] at h
+  simp only [GoogleSql.Resolved.convert] at h
   split at h
   · cases h
   · split at h
-    · obtain ⟨t, _, _, _, ht, _, _, _, _, rfl⟩ := Resolved.convertCore_ok h
+    · obtain ⟨t, _, _, _, ht, _, _, _, _, rfl⟩ := GoogleSql.Resolved.convertCore_ok h
       simp_all [scanTables]
-    · obtain ⟨t, _, _, _, ht, _, _, _, _, rfl⟩ := Resolved.convertCore_ok h
+    · obtain ⟨t, _, _, _, ht, _, _, _, _, rfl⟩ := GoogleSql.Resolved.convertCore_ok h
       simp_all [scanTables]
     · cases h
 
@@ -982,19 +982,19 @@ theorem find_of_mem {G : List Schema.Table} (hG : (G.map (·.table)).Nodup) {t :
 
 /-! ### Statements and queries without their filter -/
 
-theorem scanTables_unfiltered : ∀ s : Resolved.Scan, scanTables (unfilteredScan s) = scanTables s
+theorem scanTables_unfiltered : ∀ s : GoogleSql.Resolved.Scan, scanTables (unfilteredScan s) = scanTables s
   | .table _ _ => rfl
   | .filter input _ => scanTables_unfiltered input
   | .project input _ _ => scanTables_unfiltered input
 
 theorem convertCore_unfiltered {schemas : List Schema.Table}
-    {output : List (String × Resolved.ColId)} {name : String} {cols : List Resolved.ScanCol}
-    {pred : Resolved.Expr} {out : List Resolved.ColId}
-    {comp : List (Resolved.ColId × Resolved.Expr)} {q : Query}
-    (h : Resolved.convertCore schemas output name cols pred out comp = .ok q) :
-    Resolved.convertCore schemas output name cols Resolved.litTrue out comp =
+    {output : List (String × GoogleSql.Resolved.ColId)} {name : String} {cols : List GoogleSql.Resolved.ScanCol}
+    {pred : GoogleSql.Resolved.Expr} {out : List GoogleSql.Resolved.ColId}
+    {comp : List (GoogleSql.Resolved.ColId × GoogleSql.Resolved.Expr)} {q : Query}
+    (h : GoogleSql.Resolved.convertCore schemas output name cols pred out comp = .ok q) :
+    GoogleSql.Resolved.convertCore schemas output name cols GoogleSql.Resolved.litTrue out comp =
       .ok (Pipeline.queryUnfiltered q) := by
-  simp only [Resolved.convertCore] at h ⊢
+  simp only [GoogleSql.Resolved.convertCore] at h ⊢
   split at h
   · cases h
   · rename_i t ht
@@ -1007,7 +1007,7 @@ theorem convertCore_unfiltered {schemas : List Schema.Table}
         split at h
         · rename_i f sel hf hsel
           cases h
-          simp only [Resolved.litTrue, Resolved.Expr.toSql]
+          simp only [GoogleSql.Resolved.litTrue, GoogleSql.Resolved.Expr.toSql]
           rw [hsel]
           rfl
         · cases h
@@ -1020,34 +1020,34 @@ theorem convertCore_unfiltered {schemas : List Schema.Table}
 * `r` — 解決済みの文。例: `SELECT order_id FROM raw.orders WHERE NOT is_cancelled`
 * `q` — `r` を変換したクエリ -/
 theorem convert_unfiltered {schemas : List Schema.Table} {r : QueryStmt} {q : Query}
-    (h : Resolved.convert schemas r = .ok q) :
-    Resolved.convert schemas (unfilteredStmt r) = .ok (Pipeline.queryUnfiltered q) := by
+    (h : GoogleSql.Resolved.convert schemas r = .ok q) :
+    GoogleSql.Resolved.convert schemas (unfilteredStmt r) = .ok (Pipeline.queryUnfiltered q) := by
   obtain ⟨output, scan⟩ := r
-  simp only [Resolved.convert] at h
+  simp only [GoogleSql.Resolved.convert] at h
   split at h
   · cases h
   · rename_i hne
     split at h
     · have h' := convertCore_unfiltered h
-      simpa [Resolved.convert, unfilteredStmt, unfilteredScan, hne] using h'
+      simpa [GoogleSql.Resolved.convert, unfilteredStmt, unfilteredScan, hne] using h'
     · have h' := convertCore_unfiltered h
-      simpa [Resolved.convert, unfilteredStmt, unfilteredScan, hne] using h'
+      simpa [GoogleSql.Resolved.convert, unfilteredStmt, unfilteredScan, hne] using h'
     · cases h
 
 theorem derivedColumns_unfiltered {r : QueryStmt} {cols : List DerivedColumn}
-    (h : Resolved.derivedColumns r = .ok cols) :
-    Resolved.derivedColumns (unfilteredStmt r) = .ok cols := by
+    (h : GoogleSql.Resolved.derivedColumns r = .ok cols) :
+    GoogleSql.Resolved.derivedColumns (unfilteredStmt r) = .ok cols := by
   obtain ⟨output, scan⟩ := r
-  simp only [Resolved.derivedColumns] at h
+  simp only [GoogleSql.Resolved.derivedColumns] at h
   split at h
   · cases h
   · rename_i hne
     split at h
-    · simpa [Resolved.derivedColumns, unfilteredStmt, unfilteredScan, hne] using h
-    · simpa [Resolved.derivedColumns, unfilteredStmt, unfilteredScan, hne] using h
+    · simpa [GoogleSql.Resolved.derivedColumns, unfilteredStmt, unfilteredScan, hne] using h
+    · simpa [GoogleSql.Resolved.derivedColumns, unfilteredStmt, unfilteredScan, hne] using h
     · cases h
 
-theorem typeQ_unfiltered {g : Sql.Registry} {cat : Pipeline.Catalog} {q : Query}
+theorem typeQ_unfiltered {g : GoogleSql.Registry} {cat : Pipeline.Catalog} {q : Query}
     (h : (Pipeline.typeQ g cat q).isSome) :
     (Pipeline.typeQ g cat (Pipeline.queryUnfiltered q)).isSome := by
   have ht : Value.HasType (Value.bool true) .bool := Value.ofBool_hasType (some true)
@@ -1060,7 +1060,7 @@ theorem typeQ_unfiltered {g : Sql.Registry} {cat : Pipeline.Catalog} {q : Query}
     simp only [hk] at h ⊢
     by_cases hf : q.filter.typeOf g k = some .bool
     · simp only [hf, ↓reduceIte] at h
-      simpa [Pipeline.queryUnfiltered, Sql.Expr.typeOf, ht, Sql.Query.outSchema] using h
+      simpa [Pipeline.queryUnfiltered, GoogleSql.Expr.typeOf, ht, GoogleSql.Query.outSchema] using h
     · simp [hf] at h
 
 /-- 意味: 変換したノードの、文とクエリの両方から絞り込みを外したもの（名前、渡したテーブル、導出した
@@ -1092,14 +1092,14 @@ variable {env : Env}
 /-- What is known of one translated node with respect to the tables `G` of the whole
 closure (the declared sources and the table of every node): it was converted against
 tables of `G`, and its query is well typed in the catalog of `G`. -/
-structure ItemOK (reg : Sql.Registry) (G : List Schema.Table) (it : Item) : Prop where
+structure ItemOK (reg : GoogleSql.Registry) (G : List Schema.Table) (it : Item) : Prop where
   tables : ∀ t ∈ it.tables, t ∈ G
-  conv : Resolved.convert it.tables it.stmt = .ok it.query
-  der : Resolved.derivedColumns it.stmt = .ok it.columns
+  conv : GoogleSql.Resolved.convert it.tables it.stmt = .ok it.query
+  der : GoogleSql.Resolved.derivedColumns it.stmt = .ok it.columns
   typed : (Pipeline.typeQ reg (catalogOf G) it.query).isSome
   own : it.table ∈ G
 
-theorem ItemOK.unfiltered {reg : Sql.Registry} {G : List Schema.Table} {it : Item}
+theorem ItemOK.unfiltered {reg : GoogleSql.Registry} {G : List Schema.Table} {it : Item}
     (h : ItemOK reg G it) : ItemOK reg G it.unfiltered :=
   ⟨h.tables, convert_unfiltered h.conv, derivedColumns_unfiltered h.der,
     typeQ_unfiltered h.typed, h.own⟩
@@ -1110,8 +1110,8 @@ rows of the derived columns. -/
 theorem item_fact (hg : env.reg.Consistent) {G : List Schema.Table}
     (hG : (G.map (·.table)).Nodup) {it : Item} (h : ItemOK env.reg G it) (db : FullDb U)
     (hdb : FullConforms it.tables db) :
-    (∀ o, it.stmt.sem env db o ↔ Sql.srcSem env it.query (erase (layoutOf G) db) o) ∧
-    ∀ t, it.stmt.sem env db (.success t) → ∀ r ∈ t, Sql.ArgsTyped r (it.columns.map (·.type)) := by
+    (∀ o, it.stmt.sem env db o ↔ GoogleSql.srcSem env it.query (erase (layoutOf G) db) o) ∧
+    ∀ t, it.stmt.sem env db (.success t) → ∀ r ∈ t, GoogleSql.ArgsTyped r (it.columns.map (·.type)) := by
   obtain ⟨hof, t₀, ht₀⟩ := convert_source h.conv
   have hname : t₀.table = it.query.source := by simpa using List.find?_some ht₀
   have hS : G.find? (·.table == it.query.source) = some t₀ := by
@@ -1119,11 +1119,11 @@ theorem item_fact (hg : env.reg.Consistent) {G : List Schema.Table}
     rwa [hname] at this
   have hagree : erase (layoutOf G) db it.query.source =
       erase (layoutOf it.tables) db it.query.source := by
-    rw [Resolved.erase_eq hS, Resolved.erase_eq ht₀]
-  have hiff : ∀ o, it.stmt.sem env db o ↔ Sql.srcSem env it.query (erase (layoutOf G) db) o := by
+    rw [GoogleSql.Resolved.erase_eq hS, GoogleSql.Resolved.erase_eq ht₀]
+  have hiff : ∀ o, it.stmt.sem env db o ↔ GoogleSql.srcSem env it.query (erase (layoutOf G) db) o := by
     intro o
     rw [srcSem_congr env it.query hagree]
-    exact Resolved.convert_preserves env db h.conv hdb o
+    exact GoogleSql.Resolved.convert_preserves env db h.conv hdb o
   have hcat : catalogOf G it.query.source = some t₀.modelSchema := by
     simp [catalogOf, hS]
   obtain ⟨os, hty⟩ := Option.isSome_iff_exists.1 h.typed
@@ -1134,19 +1134,19 @@ theorem item_fact (hg : env.reg.Consistent) {G : List Schema.Table}
     · simpa [hf] using hty
     · simp [hf] at hty
   have hos : os = it.columns.map (·.type) :=
-    (Resolved.derived_types_eq h.conv h.der ht₀ hout).symm
+    (GoogleSql.Resolved.derived_types_eq h.conv h.der ht₀ hout).symm
   refine ⟨hiff, fun t hsem => ?_⟩
-  have hsrc : Sql.srcSem env it.query (erase (layoutOf it.tables) db) (.success t) :=
-    (Resolved.convert_preserves env db h.conv hdb _).1 hsem
+  have hsrc : GoogleSql.srcSem env it.query (erase (layoutOf it.tables) db) (.success t) :=
+    (GoogleSql.Resolved.convert_preserves env db h.conv hdb _).1 hsem
   rw [← hos]
   exact srcSem_success_typed hg it.query hof t₀.modelSchema os hout _
-    (fun rows hrows => Resolved.erase_hasSchema ht₀ hdb hrows) t hsrc
+    (fun rows hrows => GoogleSql.Resolved.erase_hasSchema ht₀ hdb hrows) t hsrc
 
 /-- Writing the result of a node under its name: erasing commutes with it, and the
 database conforms to the tables known so far together with the table of the node. -/
 theorem set_fact {G : List Schema.Table} (hG : (G.map (·.table)).Nodup) {it : Item}
     (hown : it.table ∈ G) (db : FullDb U) (t : Table)
-    (ht : ∀ r ∈ t, Sql.ArgsTyped r (it.columns.map (·.type))) :
+    (ht : ∀ r ∈ t, GoogleSql.ArgsTyped r (it.columns.map (·.type))) :
     erase (layoutOf G) (setFull db it.name t) =
         Pipeline.setTable (erase (layoutOf G) db) it.name t ∧
       ∀ K : List Schema.Table, FullConforms K db → it.name ∉ K.map (·.table) →
@@ -1154,7 +1154,7 @@ theorem set_fact {G : List Schema.Table} (hG : (G.map (·.table)).Nodup) {it : I
   constructor
   · apply erase_setFull (layoutOf G) db it.name it.columns.length t
     · have hfind : G.find? (·.table == it.name) = some it.table := find_of_mem hG hown
-      rw [Resolved.layoutOf_find, hfind]
+      rw [GoogleSql.Resolved.layoutOf_find, hfind]
       simp only [Option.map_some, Item.table, internalTable_kept]
     · intro r hr
       simpa using argsTyped_length (ht r hr)
@@ -1180,11 +1180,11 @@ def ReadsOK (K : List Schema.Table) (vs : List Item) (it : Item) : Prop :=
 
 /-- The views defined so far (latest first) are translated nodes, each reading tables of
 `K` and views defined before it. -/
-def ViewsOK (reg : Sql.Registry) (G K : List Schema.Table) : List Item → Prop
+def ViewsOK (reg : GoogleSql.Registry) (G K : List Schema.Table) : List Item → Prop
   | [] => True
   | v :: earlier => ItemOK reg G v ∧ ReadsOK K earlier v ∧ ViewsOK reg G K earlier
 
-theorem ViewsOK.mono {reg : Sql.Registry} {G K K' : List Schema.Table} (h : ∀ t ∈ K, t ∈ K') :
+theorem ViewsOK.mono {reg : GoogleSql.Registry} {G K K' : List Schema.Table} (h : ∀ t ∈ K, t ∈ K') :
     ∀ {vs : List Item}, ViewsOK reg G K vs → ViewsOK reg G K' vs
   | [], _ => trivial
   | _ :: _, ⟨h1, h2, h3⟩ =>
@@ -1199,7 +1199,7 @@ theorem ReadsOK.unfiltered {K : List Schema.Table} {vs : List Item} {it : Item}
   rw [scanTables_unfiltered]
   exact h'.2
 
-theorem ViewsOK.unfiltered {reg : Sql.Registry} {G K : List Schema.Table} :
+theorem ViewsOK.unfiltered {reg : GoogleSql.Registry} {G K : List Schema.Table} :
     ∀ {vs : List Item}, ViewsOK reg G K vs → ViewsOK reg G K (vs.map Item.unfiltered)
   | [], _ => trivial
   | _ :: _, ⟨h1, h2, h3⟩ => ⟨h1.unfiltered, h2.unfiltered, ViewsOK.unfiltered h3⟩
@@ -1218,10 +1218,10 @@ theorem read_fact (hg : env.reg.Consistent) {G : List Schema.Table}
     (db : FullDb U), ItemOK env.reg G a → ReadsOK K vs a → ViewsOK env.reg G K vs →
     FullConforms K db → (∀ v ∈ vs, v.name ∉ K.map (·.table)) → (vs.map (·.name)).Nodup →
     (∀ o, stmtReadViews env (viewStmts vs) a.stmt db o ↔
-      Pipeline.readViews (Sql.srcSem env) Pipeline.queryReads (viewQueries vs) a.query
+      Pipeline.readViews (GoogleSql.srcSem env) Pipeline.queryReads (viewQueries vs) a.query
         (erase (layoutOf G) db) o) ∧
     ∀ t, stmtReadViews env (viewStmts vs) a.stmt db (.success t) →
-      ∀ r ∈ t, Sql.ArgsTyped r (a.columns.map (·.type))
+      ∀ r ∈ t, GoogleSql.ArgsTyped r (a.columns.map (·.type))
   | [], a, K, db, ha, hr, _, hdb, _, _ => by
     have hconf : FullConforms a.tables db := fun t ht rows hrows r hr' =>
       hdb t ((hr t ht).resolve_right (by simp)) rows hrows r hr'
@@ -1276,7 +1276,7 @@ theorem read_fact (hg : env.reg.Consistent) {G : List Schema.Table}
             have h1' := (ihv.1 _).2 h1
             have hs := set_fact hG hv.own db t (ihv.2 t h1')
             refine ⟨.success t, h1', ?_⟩
-            have h2' : Pipeline.readViews (Sql.srcSem env) Pipeline.queryReads
+            have h2' : Pipeline.readViews (GoogleSql.srcSem env) Pipeline.queryReads
                 (viewQueries earlier) a.query
                 (Pipeline.setTable (erase (layoutOf G) db) v.name t) o := h2
             rw [← hs.1] at h2'
@@ -1324,10 +1324,10 @@ theorem views_fact (hg : env.reg.Consistent) {G : List Schema.Table}
     (db : FullDb U), ItemOK env.reg G a → ReadsOK K vs a → ViewsOK env.reg G K vs →
     FullConforms K db → (∀ v ∈ vs, v.name ∉ K.map (·.table)) → (vs.map (·.name)).Nodup →
     (∀ o, stmtWithViews env (viewStmts vs) a.stmt db o ↔
-      Pipeline.withViews (Sql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered
+      Pipeline.withViews (GoogleSql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered
         (viewQueries vs) a.query (erase (layoutOf G) db) o) ∧
     ∀ t, stmtWithViews env (viewStmts vs) a.stmt db (.success t) →
-      ∀ r ∈ t, Sql.ArgsTyped r (a.columns.map (·.type))
+      ∀ r ∈ t, GoogleSql.ArgsTyped r (a.columns.map (·.type))
   | [], a, K, db, ha, hr, _, hdb, _, _ => by
     have hconf : FullConforms a.tables db := fun t ht rows hrows r hr' =>
       hdb t ((hr t ht).resolve_right (by simp)) rows hrows r hr'
@@ -1357,7 +1357,7 @@ theorem views_fact (hg : env.reg.Consistent) {G : List Schema.Table}
         rcases hmem with hmem | hmem
         · exact hK' u hu hmem
         · exact hnd'.1 (List.mem_map.2 ⟨u, hu, hmem⟩)
-      have iha := fun t (ht : ∀ r ∈ t, Sql.ArgsTyped r (v.columns.map (·.type))) =>
+      have iha := fun t (ht : ∀ r ∈ t, GoogleSql.ArgsTyped r (v.columns.map (·.type))) =>
         views_fact hg hG earlier a (K ++ [v.table]) (setFull db v.name t) ha hra
           (hearlier.mono fun t ht => List.mem_append_left _ ht)
           ((set_fact hG hv.own db t ht).2 K hdb hvK) hnames hnd'.2
@@ -1371,12 +1371,12 @@ theorem views_fact (hg : env.reg.Consistent) {G : List Schema.Table}
       rw [viewStmts_unfiltered, viewQueries_unfiltered] at hu
       have hu1 : ∀ o, stmtReadViews env (unfilteredStmtViews (viewStmts earlier))
           (unfilteredStmt v.stmt) db o ↔
-          Pipeline.readViews (Sql.srcSem env) Pipeline.queryReads
+          Pipeline.readViews (GoogleSql.srcSem env) Pipeline.queryReads
             (Pipeline.unfilteredViews Pipeline.queryUnfiltered (viewQueries earlier))
             (Pipeline.queryUnfiltered v.query) (erase (layoutOf G) db) o := hu.1
       have hu2 : ∀ t, stmtReadViews env (unfilteredStmtViews (viewStmts earlier))
           (unfilteredStmt v.stmt) db (.success t) →
-          ∀ r ∈ t, Sql.ArgsTyped r (v.columns.map (·.type)) := hu.2
+          ∀ r ∈ t, GoogleSql.ArgsTyped r (v.columns.map (·.type)) := hu.2
       refine ⟨fun o => ?_, fun t ht => ?_⟩
       · rw [viewStmts_cons, viewQueries_cons, stmtWithViews_cons, Pipeline.withViews_cons]
         simp only [hread, hread', ↓reduceIte]
@@ -1405,7 +1405,7 @@ theorem views_fact (hg : env.reg.Consistent) {G : List Schema.Table}
               have h1' := (ihv.1 _).2 h1
               have hs := set_fact hG hv.own db t (ihv.2 t h1')
               refine ⟨.success t, h1', ?_⟩
-              have h2' : Pipeline.withViews (Sql.srcSem env) Pipeline.queryReads
+              have h2' : Pipeline.withViews (GoogleSql.srcSem env) Pipeline.queryReads
                   Pipeline.queryUnfiltered (viewQueries earlier) a.query
                   (Pipeline.setTable (erase (layoutOf G) db) v.name t) o := h2
               rw [← hs.1] at h2'
@@ -1447,7 +1447,7 @@ theorem views_fact (hg : env.reg.Consistent) {G : List Schema.Table}
 /-- The nodes still to run are translated nodes; each reads tables that hold data at its
 moment and views defined before it. `K` grows by the table of a table node, `vs` by a
 view node. -/
-def RestOK (reg : Sql.Registry) (G : List Schema.Table) :
+def RestOK (reg : GoogleSql.Registry) (G : List Schema.Table) :
     List Schema.Table → List Item → List Item → Prop
   | _, _, [] => True
   | K, vs, it :: rest =>
@@ -1488,9 +1488,9 @@ theorem run_closure (hg : env.reg.Consistent) {G : List Schema.Table}
     (∀ v ∈ vs, v.name ∉ K.map (·.table)) → (∀ x ∈ rest, x.name ∉ K.map (·.table)) →
     (vs.map (·.name) ++ rest.map (·.name)).Nodup →
     (∀ o', RunClosureStmts env (viewStmts vs) (closureStmts rest) db o' →
-      Pipeline.RunClosure (Sql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered (viewQueries vs)
+      Pipeline.RunClosure (GoogleSql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered (viewQueries vs)
         (closureModel rest) (erase (layoutOf G) db) (eraseOutcome (layoutOf G) o')) ∧
-    (∀ O, Pipeline.RunClosure (Sql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered (viewQueries vs)
+    (∀ O, Pipeline.RunClosure (GoogleSql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered (viewQueries vs)
         (closureModel rest) (erase (layoutOf G) db) O →
       ∃ o', RunClosureStmts env (viewStmts vs) (closureStmts rest) db o' ∧
         eraseOutcome (layoutOf G) o' = O)
@@ -1619,7 +1619,7 @@ theorem restOK_of_translated {G : List Schema.Table} (hG : (G.map (·.table)).No
       · simpa [hf] using hq
       · simp [hf] at hq
     have hos : os = it.columns.map (·.type) :=
-      (Resolved.derived_types_eq hconv hder ht₀ hout).symm
+      (GoogleSql.Resolved.derived_types_eq hconv hder ht₀ hout).symm
     have hok : ItemOK env.reg G it :=
       ⟨fun t ht => hsub t (List.mem_append_left _ (List.mem_of_find?_eq_some (htab t ht))),
         hconv, hder, by simp [hqG], hsub _ (by simp)⟩
@@ -1806,7 +1806,7 @@ theorem translate_closure_sound (hg : env.reg.Consistent) (sources : List Schema
     (hty : (Pipeline.typeClosure env.reg (catalogOf sources) (closureModel items)).isSome)
     (db : FullDb U) (hdb : FullConforms sources db) (o : Outcome Table) :
     closureStmtsSem env (layoutOf (schemasAfter sources items)) (closureStmts items) target db o ↔
-      Pipeline.closureSem (Sql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered (closureModel items) target
+      Pipeline.closureSem (GoogleSql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered (closureModel items) target
         (erase (layoutOf (schemasAfter sources items)) db) o := by
   have hG : ((schemasAfter sources items).map (·.table)).Nodup := by
     have : (items.map Item.table).map (·.table) = items.map (·.name) := by

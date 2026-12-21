@@ -21,7 +21,7 @@ Everything is fictional; there is no real data or business behind it.
 
 namespace Shop.CounterexampleTest
 
-open Flowtract Flowtract.Sql
+open Flowtract Flowtract.GoogleSql
 
 /-- 題名: 最終テーブルの金額は、どれも 100 以上の整数である（わざと満たされない文）
 

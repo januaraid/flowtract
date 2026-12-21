@@ -111,7 +111,7 @@ def boolField (j : Lean.Json) (k : String) : Except String Bool := do
   | .bool b => pure b
   | _ => throw ("input document: key " ++ k ++ " is not a boolean")
 
-def runtimeIn (j : Lean.Json) : Except String Analyzer.Runtime := do
+def runtimeIn (j : Lean.Json) : Except String GoogleSql.Analyzer.Runtime := do
   Reader.onlyKeys "bundle.runtime" ["name", "version", "maxWasmStack", "memoryLimit", "fuel",
     "freshInstancePerCall", "machineCode", "nanCanonicalization"] j
   pure { name := ← Reader.strField j "name", version := ← Reader.strField j "version"
@@ -122,7 +122,7 @@ def runtimeIn (j : Lean.Json) : Except String Analyzer.Runtime := do
          machineCode := ← Reader.strField j "machineCode"
          nanCanonicalization := ← boolField j "nanCanonicalization" }
 
-def machineIn (j : Lean.Json) : Except String Analyzer.Machine := do
+def machineIn (j : Lean.Json) : Except String GoogleSql.Analyzer.Machine := do
   Reader.onlyKeys "bundle.machine" ["architecture", "cpuFeatures"] j
   let features ← match (← Reader.field j "cpuFeatures") with
     | .arr a => a.toList.mapM fun

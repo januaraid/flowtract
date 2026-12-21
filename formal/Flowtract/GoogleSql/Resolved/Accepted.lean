@@ -1,7 +1,7 @@
-import Flowtract.Resolved.Preserve
+import Flowtract.GoogleSql.Resolved.Preserve
 
 /-!
-# Flowtract.Resolved.Accepted — what an accepted statement may read and output
+# Flowtract.GoogleSql.Resolved.Accepted — what an accepted statement may read and output
 
 `convert` and `derivedColumns` refuse with a reason. This module states what that leaves:
 in an accepted statement every column an expression reads and every column of the scanned
@@ -9,9 +9,9 @@ table that is output has value semantics in the declaration, the listed columns 
 the declaration in name and type, and the output columns have ordinary, different names.
 -/
 
-namespace Flowtract.Resolved
+namespace Flowtract.GoogleSql.Resolved
 
-open Flowtract.Sql (SqlType)
+open Flowtract.GoogleSql (SqlType)
 
 mutual
 /-- 意味: 式が読む列（の識別番号）の一覧。関数の引数の中のものも含む。 -/
@@ -149,7 +149,7 @@ theorem scopeOf_agrees {table : String} {t : Schema.Table} : ∀ {cols : List Sc
         exact ⟨c, List.mem_cons_of_mem _ hc, hc'⟩
 
 mutual
-theorem toSql_reads {table : String} {sc : Scope} : ∀ (e : Expr) (e' : Sql.Expr),
+theorem toSql_reads {table : String} {sc : Scope} : ∀ (e : Expr) (e' : GoogleSql.Expr),
     e.toSql table sc = .ok e' → ∀ c ∈ e.reads, ∃ p s, lookupId c sc = some (.value p s)
   | .colRef c t, e', h, d, hd => by
     simp only [Expr.reads, List.mem_singleton] at hd
@@ -165,7 +165,7 @@ theorem toSql_reads {table : String} {sc : Scope} : ∀ (e : Expr) (e' : Sql.Exp
     · rename_i as' has
       exact toSqlList_reads as as' has d hd
     · cases h
-theorem toSqlList_reads {table : String} {sc : Scope} : ∀ (es : List Expr) (es' : List Sql.Expr),
+theorem toSqlList_reads {table : String} {sc : Scope} : ∀ (es : List Expr) (es' : List GoogleSql.Expr),
     Expr.toSqlList table sc es = .ok es' →
       ∀ c ∈ Expr.readsList es, ∃ p s, lookupId c sc = some (.value p s)
   | [], _, _, _, hd => by cases hd
@@ -186,7 +186,7 @@ theorem passSlot_value {table : String} {sc : Scope} {id : ColId} {p : Nat}
   exact ⟨s, hl⟩
 
 theorem selectOf_values {table : String} {sc : Scope} :
-    ∀ (os : List (String × ColId)) (comp : List (ColId × Expr)) (sel : List Sql.Expr),
+    ∀ (os : List (String × ColId)) (comp : List (ColId × Expr)) (sel : List GoogleSql.Expr),
       selectOf table sc os comp = .ok sel →
       (∀ o ∈ os, o.2 ∈ comp.map (·.1) ∨ ∃ p s, lookupId o.2 sc = some (.value p s)) ∧
       ∀ ce ∈ comp, ∀ c ∈ ce.2.reads, ∃ p s, lookupId c sc = some (.value p s)
@@ -229,7 +229,7 @@ theorem selectOf_values {table : String} {sc : Scope} :
 /-- The statement about the one accepted shape (with a filter). -/
 theorem convertCore_values {schemas : List Schema.Table} {output : List (String × ColId)}
     {name : String} {cols : List ScanCol} {pred : Expr} {out : List ColId}
-    {comp : List (ColId × Expr)} {q : Sql.Query}
+    {comp : List (ColId × Expr)} {q : GoogleSql.Query}
     (h : convertCore schemas output name cols pred out comp = .ok q) :
     ∃ t ∈ schemas, t.table = q.source ∧ (∀ col ∈ cols, Agrees t col) ∧
       (∀ id ∈ pred.reads ++ comp.flatMap (·.2.reads), ∃ col ∈ cols, col.id = id ∧ HasValue t col) ∧
@@ -264,7 +264,7 @@ theorem convertCore_values {schemas : List Schema.Table} {output : List (String 
 * `col` — 走査が挙げる列。例: 位置 3 の `is_cancelled`
 * `id` — 式が読む列の識別番号。例: 4
 * `o` — 出力の列（名前と識別番号）。例: （`order_id`、1） -/
-theorem convert_values {schemas : List Schema.Table} {r : QueryStmt} {q : Sql.Query}
+theorem convert_values {schemas : List Schema.Table} {r : QueryStmt} {q : GoogleSql.Query}
     (h : convert schemas r = .ok q) :
     ∃ t ∈ schemas, t.table = q.source ∧ (∀ col ∈ r.scan.listed, Agrees t col) ∧
       (∀ id ∈ r.scan.reads, ∃ col ∈ r.scan.listed, col.id = id ∧ HasValue t col) ∧
@@ -351,4 +351,4 @@ theorem derived_names_ordinary {r : QueryStmt} {cs : List DerivedColumn}
   obtain ⟨a, b, -, d⟩ := h1 o.1 (List.mem_map.2 ⟨o, ho, rfl⟩)
   exact ⟨a, b, d⟩
 
-end Flowtract.Resolved
+end Flowtract.GoogleSql.Resolved

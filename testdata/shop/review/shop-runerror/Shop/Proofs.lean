@@ -3,7 +3,7 @@ import Flowtract.Verify.Counterexample
 
 namespace Shop.Cx
 
-open Flowtract Flowtract.Sql Flowtract.Verify
+open Flowtract Flowtract.GoogleSql Flowtract.Verify
 
 def boundAmount : Counterexample :=
   { inputs := [("flowtract-fixture.raw.orders", [[Value.int (1), Value.int (10), Value.int (9223372036854775807), Value.bool false]])]

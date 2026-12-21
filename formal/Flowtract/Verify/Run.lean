@@ -72,7 +72,7 @@ is not data). The report and the outcome do not depend on the propositional cont
 
 namespace Flowtract.Verify
 
-open Flowtract.Sql Flowtract.Pipeline Flowtract.Translate
+open Flowtract.GoogleSql Flowtract.Pipeline Flowtract.Translate
 
 /-! ## The facts -/
 
@@ -473,7 +473,7 @@ def graphOf (t : Translation) : Dependency.Graph :=
     sources := t.sources.map (·.table) }
 
 /-- The output columns of a translated node, as the translation derived them from its resolved
-statement (`Resolved.derivedColumns`).
+statement (`GoogleSql.Resolved.derivedColumns`).
 
 意味: 変換したノードの、SQL の出力の列の名前と型を、出力の順に並べたもの。ノードが無ければ「なし」。 -/
 def outputColumnsOf (t : Translation) (node : String) : Option (List OutputColumn) :=

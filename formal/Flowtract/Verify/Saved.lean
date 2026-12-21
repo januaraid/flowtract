@@ -1,6 +1,6 @@
 import Flowtract.Verify.Render
 import Flowtract.Adapter.Read
-import Flowtract.Analyzer.Pinned
+import Flowtract.GoogleSql.Analyzer.Pinned
 import Flowtract.Verify.ReportJa
 import Flowtract.Verify.SavedIdentity
 
@@ -888,7 +888,7 @@ theorem files_differ (sha : ByteArray → String) (saved current : Identities)
 
 /-- The identification of the analyzer this version is pinned to. -/
 def analyzerIdentity : String :=
-  Analyzer.pinned.moduleSha256 ++ " " ++ Analyzer.pinned.descriptorSha256
+  GoogleSql.Analyzer.pinned.moduleSha256 ++ " " ++ GoogleSql.Analyzer.pinned.descriptorSha256
 
 def configurationIdentity (framework dialect engine : String) : String :=
   framework ++ ", " ++ dialect ++ ", " ++ engine
@@ -962,7 +962,7 @@ def document (i : Input) (g : Origin) (r : Report) (x : Implementation)
           ("specification", g.toJson),
           ("compiledArtifacts", .arr (i.translation.artifacts.map fun a =>
             .obj [("option", .str a.1), ("name", .str a.2.1)])),
-          ("analyzer", strs Analyzer.pinnedIdentityLines)]),
+          ("analyzer", strs GoogleSql.Analyzer.pinnedIdentityLines)]),
        ("targetScope", if viewTarget i.model then .str viewScope else .null),
        ("implementation", x.toJson),
        ("sources", sourcesJson src)] ++
@@ -1236,8 +1236,8 @@ def columnsIn (j : Json) (side : String) : Option (Option (List OutputColumn)) :
     let cs ← (← x.items?).mapM fun c => do
       let name ← c.getStr? "name"
       match ← c.getStr? "type" with
-      | "BOOL" => pure ⟨name, Sql.SqlType.bool⟩
-      | "INT64" => pure ⟨name, Sql.SqlType.int64⟩
+      | "BOOL" => pure ⟨name, GoogleSql.SqlType.bool⟩
+      | "INT64" => pure ⟨name, GoogleSql.SqlType.int64⟩
       | _ => none
     pure (some cs)
 

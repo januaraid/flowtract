@@ -6,10 +6,10 @@ import Flowtract.Pipeline
 ## Shared data model and interface
 Stated requirement Lean and the Lean obtained from SQL speak about the **same**
 mathematical objects:
-* input: `Sql.Database` — named bags of rows of nullable values (`Sql.Value`): the
+* input: `GoogleSql.Database` — named bags of rows of nullable values (`GoogleSql.Value`): the
   ordinary input tables and, under the name of a pipeline node, the state of that node's
   table before the run (absent, or present with its rows; `Pipeline.PreState`);
-* output: `Sql.Table` — the bag of rows of the target table after the run (its final
+* output: `GoogleSql.Table` — the bag of rows of the target table after the run (its final
   state);
 * requirement library `ReqLib` (the elaborated, stated Lean files; external obligation:
   digest ↔ elaborated definition):
@@ -30,7 +30,7 @@ statement and the obligation kind.
 
 namespace Flowtract
 
-open Flowtract.Sql Flowtract.Pipeline
+open Flowtract.GoogleSql Flowtract.Pipeline
 
 /-- A column of the final table as the specification states it. The column names of the final
 table are its interface to the people and systems that read it, so a statement says them.

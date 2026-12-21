@@ -88,11 +88,11 @@ ARRAY, BOOL, BYTES, DATE, DATETIME, GEOGRAPHY, GRAPH_ELEMENT, GRAPH_PATH, INTERV
 
 ## 2. 現行 Lean 形式仕様との差分
 ### 2.1 現行で形式化済みの範囲
-- **値:** nullable INT64 のみ（`Sql.Value := Option Int`）、検査付き加算（overflow は失敗）。
+- **値:** nullable INT64 のみ（`GoogleSql.Value := Option Int`）、検査付き加算（overflow は失敗）。
 - **式と条件:** 列参照（位置）、リテラル、`=`、`<`、IS NULL、AND / OR / NOT（Kleene 三値論理）。
 - **クエリ:** 単一表の SELECT 式列 / WHERE。bag 意味論と、評価順序による失敗の非決定性を扱う。ORDER BY / LIMIT と不透明関数は拒否する。
 - **パイプライン:** full refresh の table / view を、トポロジカル順に原子的に置換する DAG 合成（`RunDag`）。
-- **結果が厳密に決まる範囲:** 列参照・定数・比較・三値論理だけの最小構文（`Sql.Exact`、`Pipeline.exactDag`）。
+- **結果が厳密に決まる範囲:** 列参照・定数・比較・三値論理だけの最小構文（`GoogleSql.Exact`、`Pipeline.exactDag`）。
 
 ### 2.2 差分（機能群別）
 | 機能群 | 現行 | 差分 |
@@ -169,7 +169,7 @@ ARRAY, BOOL, BYTES, DATE, DATETIME, GEOGRAPHY, GRAPH_ELEMENT, GRAPH_PATH, INTERV
 ### 4.1 目的
 標準関数を個別の特殊処理で実装せず、共通のレジストリに登録した**仕様**から、型検査・評価関係・lowering・厳密性判定・対応表を一様に導く。
 
-### 4.2 Lean の型（当初案。現行の定義は `formal/Flowtract/Sql/Registry.lean`: シグネチャ単位の `SigSpec`、呼出し規約 `FnBody`）
+### 4.2 Lean の型（当初案。現行の定義は `formal/Flowtract/GoogleSql/Registry.lean`: シグネチャ単位の `SigSpec`、呼出し規約 `FnBody`）
 ```lean
 /-- 関数の種類（呼び出し規約が異なる）。 -/
 inductive FnKind | scalar | aggregate | window | tableValued
@@ -241,7 +241,7 @@ structure FnSpec where
   - 外部に依存する関数（§5）のための、契約による意味論の種類は設けない。そのような関数は、形式モデルへ変換する方法が対応範囲に入るまで UNSUPPORTED である。関数に求める性質を Lean に前提として書いても、UNSUPPORTED は変わらない（REQ-31）。
   - `partial` は定義域外を UNSUPPORTED とする。
   - `unsupported` は fail-closed とする。
-- **結果が厳密に決まる範囲（`Sql.Exact`）:** `deterministic ∧ precision = exact`（またはコンテキスト固定で決定的）な関数だけからなる式を、この範囲に加える。
+- **結果が厳密に決まる範囲（`GoogleSql.Exact`）:** `deterministic ∧ precision = exact`（またはコンテキスト固定で決定的）な関数だけからなる式を、この範囲に加える。
 - **対応表（REQ-33）:** レジストリから自動導出する。
 
 ### 4.5 対応状況の管理（指示 §5）
@@ -305,7 +305,7 @@ G0 基盤改修（型付き値・統一式・call・レジストリ核・Outcome
  └─ G9 大規模構文: PIVOT/UNPIVOT・パイプ構文（脱糖）、MATCH_RECOGNIZE、GRAPH_TABLE、再帰 WITH、手続き言語全体
 ```
 - **G0 がすべての前提:** 現行の `Value := Option Int`・`Cond` 分離・関数呼び出しなしの構造では、レジストリを載せられない。
-- **G2 が実務上の最初の山場:** 多くの Dataform / dbt パイプラインが必要とする JOIN と集約を含む。結果が厳密に決まる範囲（`Sql.Exact`）も、決定的な集約で拡張する。
+- **G2 が実務上の最初の山場:** 多くの Dataform / dbt パイプラインが必要とする JOIN と集約を含む。結果が厳密に決まる範囲（`GoogleSql.Exact`）も、決定的な集約で拡張する。
 - **G5 は REQ-32（増分更新）に直結する。** 増分更新は、更新前のテーブルの状態を入力の一部とする形式モデルとして扱い、専用の検証方式は設けない（オーナー決定 2026-12-12）。追記とキーによる MERGE の 2 つの更新方式は、クエリの結果をテーブルの状態に適用する規則として形式化済みである（`Pipeline.nodeSem`）。DML の文（INSERT・MERGE など）そのものの意味論と、ほかの更新方式は G5 に残る。
 - **G6・G7・G8 は G1 以降と並行して進められる:** レジストリのエントリ追加として独立性が高い。
 - **全段で共通の受入条件:** 既存の保証を一般の定理として保つ（回帰の例ではなく）。公理監査・監査の自己検査・独立カーネル検査を維持する。公式仕様の該当節をダイジェスト付きで根拠として記録する。

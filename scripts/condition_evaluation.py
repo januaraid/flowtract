@@ -74,6 +74,19 @@ def short(theorem):
     return theorem.removeprefix("Flowtract.")
 
 
+# Names at START that were renamed later without a change of meaning (the GoogleSQL area, docs/dialect-separation.md):
+# a renamed theorem is not marked as new.
+RENAMED = [("Flowtract.Sql.", "Flowtract.GoogleSql."), ("Flowtract.Resolved.", "Flowtract.GoogleSql.Resolved."),
+           ("Flowtract.Analyzer.", "Flowtract.GoogleSql.Analyzer.")]
+
+
+def renamed(theorem):
+    for old, new in RENAMED:
+        if theorem.startswith(old):
+            return new + theorem[len(old):]
+    return theorem
+
+
 def carry(now, rows):
     """index of the present condition -> old row"""
     found, free = {}, list(rows)
@@ -111,7 +124,7 @@ def main(check):
     show = subprocess.run(["git", "-C", str(ROOT), "show", START + ":" + LEAN], capture_output=True)
     before = {}
     for c in conditions(show.stdout.decode("utf-8")) if show.returncode == 0 else []:
-        before.setdefault(c[0], set()).update(c[4])
+        before.setdefault(c[0], set()).update(renamed(t) for t in c[4])
     found, gone = carry(now, rows)
     lines, todo = [], []
     for i, (requirement, number, title, body, theorems) in enumerate(now):

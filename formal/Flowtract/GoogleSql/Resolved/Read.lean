@@ -1,15 +1,15 @@
-import Flowtract.Resolved.Rule
-import Flowtract.Resolved.Builtins
+import Flowtract.GoogleSql.Resolved.Rule
+import Flowtract.GoogleSql.Resolved.Builtins
 
 /-!
-# Flowtract.Resolved.Read — from the analyzer's answer to the typed model
+# Flowtract.GoogleSql.Resolved.Read — from the analyzer's answer to the typed model
 
 `read` turns the decoded answer of the analyzer (`googlesql.local_service.AnalyzeResponse`,
 a `Flowtract.Proto.Msg`: the fields **present on the wire**, by name) into the typed model
-`Flowtract.Resolved.QueryStmt`. It has two steps, and both are definitions of this file:
+`Flowtract.GoogleSql.Resolved.QueryStmt`. It has two steps, and both are definitions of this file:
 
 1. `answerRule.parse` reads the answer by **rules that can be written back**
-   (`Flowtract.Resolved.Rule`). Its result, a `RawStmt`, holds everything that was in the
+   (`Flowtract.GoogleSql.Resolved.Rule`). Its result, a `RawStmt`, holds everything that was in the
    accepted answer: the answer is recomputed from it (`answerRule.unparse`,
    `read_written`). A field without a rule, a field with another value than its rule
    states, a field out of the order of the descriptor: the answer is refused.
@@ -45,7 +45,7 @@ Everything `RawStmt.erase` resets, and nothing else:
 | `uses_operation_collation` | `FunctionSignatureOptionsProto` | It says that the function would take a collation from its arguments. Every argument here is an expression of type BOOL or INT64 without annotation (`type_annotation_map`, `collation_list`), so no collation exists. |
 | `table_name` of a column, where the column is defined | the columns of a table scan; the `column` of a computed column | A label. A column of the Resolved AST is identified by its `column_id`; the table a scan reads is `ResolvedTableScanProto.table`, which is kept. Every other occurrence of the column must repeat the label exactly, so it is one piece of information per column. |
 | `name` of a computed column | `ResolvedComputedColumnProto.column` | A label, as above. The name of an output column of the statement is `ResolvedOutputColumnProto.name`, which is kept; the name of a table column is kept and compared with the declared schema by the conversion. |
-| The parts of a type other than BOOL and INT64 (`array_type`, `struct_type`, …) | the columns of a table scan | A column of such a type has no value in the model: an expression that reads it is refused here, a statement that outputs it is refused by the conversion (`Flowtract.Resolved.convert`), and the content of such a column cannot change the outcome (`Flowtract.Resolved.unread_irrelevant`). The name of the kind is kept and compared with the declared schema. |
+| The parts of a type other than BOOL and INT64 (`array_type`, `struct_type`, …) | the columns of a table scan | A column of such a type has no value in the model: an expression that reads it is refused here, a statement that outputs it is refused by the conversion (`Flowtract.GoogleSql.Resolved.convert`), and the content of such a column cannot change the outcome (`Flowtract.GoogleSql.Resolved.unread_irrelevant`). The name of the kind is kept and compared with the declared schema. |
 | The shape of a signature: per argument `cardinality` and `num_occurrences` | `FunctionArgumentTypeProto` of `FunctionSignatureProto.argument` | Kept is the list of argument types the shape stands for, which must be the types of the actual arguments. The shape says how the declared signature of the function was matched; the meaning of the call is the registry's meaning of the function (name and signature number) at these argument types and this result type. |
 
 Whether each reason is right about GoogleSQL is a judgement of people; that the list is
@@ -109,7 +109,7 @@ of an output column — is read by the rule `occurrence`: the columns in scope a
 for the first one with the same id, and the occurrence must be exactly that column, in all
 four parts (the parts of its type included); otherwise the answer contradicts itself and is
 refused as an inconsistent tree. The result keeps the id only. Two different columns with
-the same id in one list are refused by the conversion (`Resolved.convert`, uniqueness of
+the same id in one list are refused by the conversion (`GoogleSql.Resolved.convert`, uniqueness of
 ids). The `name` of a `ResolvedOutputColumnProto` is the name the statement gives the
 output (an alias); it is not the name of the column and is not compared with it.
 
@@ -125,7 +125,7 @@ inconsistent tree.
 ## The function of a call
 
 The pair of `function.name` and `signature.context_id` must be in the table of built-in
-functions (`Flowtract.Resolved.builtin?`). The signature of the call is taken from the
+functions (`Flowtract.GoogleSql.Resolved.builtin?`). The signature of the call is taken from the
 analyzer's signature: every argument contributes `num_occurrences` times its type, the
 result type is `return_type`. That list must be the types of the actual arguments, and the
 result type the type of the call. Finally the function registry must give this function a
@@ -144,13 +144,13 @@ is refused: the registry defines the binary connective only.
   a field is not at its place in the order of the descriptor or occurs twice, types that
   must agree disagree, a list has the wrong length, the nesting exceeds the bound.
 
-What is **not** done here, because the conversion does it (`Flowtract.Resolved.convert`):
+What is **not** done here, because the conversion does it (`Flowtract.GoogleSql.Resolved.convert`):
 the comparison of the columns of a table scan with the declared schema, the uniqueness of
 column ids, and the restriction to the accepted shape of scans.
 
 ## What is not proved
 
-* That the answer means, in GoogleSQL, what `Flowtract.Resolved.QueryStmt.sem` says of the
+* That the answer means, in GoogleSQL, what `Flowtract.GoogleSql.Resolved.QueryStmt.sem` says of the
   result: there is no semantics of the message tree. This includes the reasons of the table
   of forgotten components, the choice of the D and = values, and **the fields the
   descriptor declares and no rule names**: such a field must be absent, and what its
@@ -160,10 +160,10 @@ column ids, and the restriction to the accepted shape of scans.
   false in general, because the writer also writes what a check refuses.
 -/
 
-namespace Flowtract.Resolved
+namespace Flowtract.GoogleSql.Resolved
 
 open Flowtract.Proto (Msg Val)
-open Flowtract.Sql (SqlType Value FnRef Signature Registry FnId)
+open Flowtract.GoogleSql (SqlType Value FnRef Signature Registry FnId)
 
 /-! ## Types -/
 
@@ -340,7 +340,7 @@ def valueRule (t : SqlType) : Rule Msg Value where
           if n = "int64_value" then
             match v, t with
             | .int i, .int64 =>
-              if Sql.InInt64 i then .ok (some (.int i))
+              if GoogleSql.InInt64 i then .ok (some (.int i))
               else .error (.inconsistent valueT "int64_value outside the INT64 range")
             | _, _ => .error (.inconsistent valueT "the value is of another kind than its type")
           else if n = "bool_value" then
@@ -1295,4 +1295,4 @@ theorem read_refuses_unwritten {m : Msg} (h : ∀ r, m ≠ answerRule.unparse r)
     obtain ⟨r, _, hm, _⟩ := read_written hr
     exact absurd hm (h r)
 
-end Flowtract.Resolved
+end Flowtract.GoogleSql.Resolved

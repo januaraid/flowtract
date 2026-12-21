@@ -1,7 +1,7 @@
-import Flowtract.Sql.Lemmas
+import Flowtract.GoogleSql.Lemmas
 
 /-!
-# Flowtract.Sql.Run — one permitted run of a query on concrete rows, computed
+# Flowtract.GoogleSql.Run — one permitted run of a query on concrete rows, computed
 
 The meaning of a query (`srcSem`) is a relation: on one input it may permit several
 outcomes. To show that a **concrete** outcome is permitted on **concrete** rows — which is
@@ -14,7 +14,7 @@ functions that compute one outcome, and proves that what they compute is permitt
   `SAFE.` call, a nondeterministic entry, an own evaluation rule — `AND`, `OR` — next to an
   operand that fails or with operands that are not of its types). `none` never means that
   the expression has no result: it means that the result has to be shown by hand, with the
-  lemmas of `Flowtract.Sql.Lemmas`.
+  lemmas of `Flowtract.GoogleSql.Lemmas`.
 * `Query.runRow` — what the query makes of one row: kept and projected, dropped, or an
   error.
 * `Query.output` — the output table when every row is kept or dropped;
@@ -29,7 +29,7 @@ The functions are structural recursions over closed data, so that the Lean kerne
 them (`by decide`) for literal rows.
 -/
 
-namespace Flowtract.Sql
+namespace Flowtract.GoogleSql
 
 /-- The values of the results when every result is a value, otherwise the first error.
 
@@ -842,4 +842,4 @@ theorem Expr.sem_error_of_callErr {env : Env} (hp : env.reg.Propagates) {r : Row
   obtain ⟨y, s, hmem, rfl, hargs, hent, hrule⟩ := h
   exact Expr.sem_error_of_callSite hp hargs hent hrule x ha hx hmem
 
-end Flowtract.Sql
+end Flowtract.GoogleSql

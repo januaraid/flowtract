@@ -1,8 +1,8 @@
-import Flowtract.Sql.Lowering
-import Flowtract.Sql.CoreSem
+import Flowtract.GoogleSql.Lowering
+import Flowtract.GoogleSql.CoreSem
 
 /-!
-# Flowtract.Sql.Examples — consequences of the semantics a reviewer can check by eye
+# Flowtract.GoogleSql.Examples — consequences of the semantics a reviewer can check by eye
 
 * `conn_null_error`, `conn_nondeciding_error` (general): `NULL AND <error>` may give NULL or
   the error; `TRUE AND <error>` gives the error only.
@@ -15,12 +15,12 @@ import Flowtract.Sql.CoreSem
 * `badLower_unsound`: the translation obligation `LoweringSound` is refutable — the
   typical NULL bug (`x IS NULL` translated to `x = NULL`) is **not** sound.
 
-`SAFE.ABS` is in `Flowtract.Sql.CoreFns` (`safe_abs_min`).
+`SAFE.ABS` is in `Flowtract.GoogleSql.CoreFns` (`safe_abs_min`).
 -/
 
-namespace Flowtract.Sql.Examples
+namespace Flowtract.GoogleSql.Examples
 
-open Flowtract Flowtract.Sql Flowtract.Sql.IR
+open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.IR
 
 /-- 題名: 中核の関数を含む登録簿で、AND・OR の左の項が結果を決める値を、右の項がエラーを許すなら、その決まる値もエラーも許される結果である
 
@@ -164,4 +164,4 @@ theorem badLower_unsound : ¬ LoweringSound badLowerQ (srcSem env₀) (irSem env
       | dropNull _ => exact absurd hperm.length_eq (by decide)
   · cases ho
 
-end Flowtract.Sql.Examples
+end Flowtract.GoogleSql.Examples

@@ -3,9 +3,9 @@ import Flowtract.Traceability
 /-! # Flowtract.Words.CoreA — words for the abstract model of a verification (evidence, checkers, verdicts, report rows) -/
 
 namespace Flowtract.Words
-open Flowtract Flowtract.Sql Flowtract.Pipeline
+open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
 
-/-! ## Runs, contracts and the trust in the engine (`Flowtract.Core.Outcome`, `TrustBoundary`, `Sql.Lowering`) -/
+/-! ## Runs, contracts and the trust in the engine (`Flowtract.Core.Outcome`, `TrustBoundary`, `GoogleSql.Lowering`) -/
 
 reading_phrase vcOutcome (S : Type) : "成功・失敗・停止しない実行（失敗とは別の、結果の得られない実行）のいずれかになる実行の結果（成功のときは{S}の値つき）"
   note "1 回の実行で許される結果の 1 つ。成功（値つき）、実行時エラーによる失敗、停止しない実行（失敗とは別の、結果の得られない実行）、のどれか。" := Outcome S

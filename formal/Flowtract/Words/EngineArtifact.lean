@@ -1,17 +1,17 @@
 import Flowtract.Words.EngineNames
 import Flowtract.Translate.Artifact
-import Flowtract.Resolved.Accepted
+import Flowtract.GoogleSql.Resolved.Accepted
 import Flowtract.Verify.InputPremises
 
 /-!
 # Flowtract.Words.EngineArtifact — words for the propositions that tie a translation to its artifact
 
 The definitions named by the propositions of `Flowtract.Translate.Artifact`,
-`Flowtract.Resolved.Accepted` and of the reading rules added with them, and the names of
+`Flowtract.GoogleSql.Resolved.Accepted` and of the reading rules added with them, and the names of
 their variables. Written after reading each definition, as in `Flowtract.Words.Engine`.
 -/
 
-open Flowtract Flowtract.Sql Flowtract.Pipeline
+open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
 
 namespace Flowtract.Words
 
@@ -65,21 +65,21 @@ reading_noun dbtConfirmedVersions : "調べた dbt の版の一覧" := Adapter.D
 
 /-! ## Accepted statements -/
 
-reading_noun scanColWord : "走査の列" := Resolved.ScanCol
+reading_noun scanColWord : "走査の列" := GoogleSql.Resolved.ScanCol
 reading_phrase listPrefixOf {α : Type} [BEq α] (a b : List α) : "{b}が{a}で始まるかの判定値" := a.isPrefixOf b
 reading_phrase shapeArray (es : List Schema.Shape) : "要素の値の形が{es}の配列の形" := Schema.Shape.array es
 
-reading_phrase scanListed (s : Resolved.Scan) : "{s}が読むテーブルの列の一覧" := s.listed
-reading_phrase scanReads (s : Resolved.Scan) : "{s}の式（絞り込みの条件と計算する列）が読む列の識別番号の一覧" := s.reads
-reading_phrase scanComputedIds (s : Resolved.Scan) : "{s}が計算する列の識別番号の一覧" := s.computedIds
-reading_phrase hasValueOf (t : Schema.Table) (c : Resolved.ScanCol) : "{c}は、{t}の、値の意味論が扱う型の列である"
-  note "いま扱うのは、INT64 と BOOL の列（REPEATED と照合順序つきを除く）である。" := Resolved.HasValue t c
-reading_phrase agreesOf (t : Schema.Table) (c : Resolved.ScanCol) : "{c}は、{t}の宣言の列と、名前と型で一致する"
-  := Resolved.Agrees t c
-reading_phrase internalNameOf (s : String) : "{s}が空か、解析器が内部で付けた名前（$ で始まる）かの判定値" := Resolved.internalName s
-reading_phrase classicNameOf (s : String) : "{s}が、英字か _ で始まり英数字と _ だけの名前かの判定値" := Resolved.classicName s
+reading_phrase scanListed (s : GoogleSql.Resolved.Scan) : "{s}が読むテーブルの列の一覧" := s.listed
+reading_phrase scanReads (s : GoogleSql.Resolved.Scan) : "{s}の式（絞り込みの条件と計算する列）が読む列の識別番号の一覧" := s.reads
+reading_phrase scanComputedIds (s : GoogleSql.Resolved.Scan) : "{s}が計算する列の識別番号の一覧" := s.computedIds
+reading_phrase hasValueOf (t : Schema.Table) (c : GoogleSql.Resolved.ScanCol) : "{c}は、{t}の、値の意味論が扱う型の列である"
+  note "いま扱うのは、INT64 と BOOL の列（REPEATED と照合順序つきを除く）である。" := GoogleSql.Resolved.HasValue t c
+reading_phrase agreesOf (t : Schema.Table) (c : GoogleSql.Resolved.ScanCol) : "{c}は、{t}の宣言の列と、名前と型で一致する"
+  := GoogleSql.Resolved.Agrees t c
+reading_phrase internalNameOf (s : String) : "{s}が空か、解析器が内部で付けた名前（$ で始まる）かの判定値" := GoogleSql.Resolved.internalName s
+reading_phrase classicNameOf (s : String) : "{s}が、英字か _ で始まり英数字と _ だけの名前かの判定値" := GoogleSql.Resolved.classicName s
 reading_phrase nameKeyOf (s : String) : "{s}を、大文字・小文字を区別せずに比べる形にした文字の並び" := Schema.nameKey s
-reading_noun reservedPrefixesWord : "BigQuery が予約している列名の始まりの一覧" := Resolved.reservedPrefixes
+reading_noun reservedPrefixesWord : "BigQuery が予約している列名の始まりの一覧" := GoogleSql.Resolved.reservedPrefixes
 
 /-! ## The closure with views, the report -/
 
@@ -115,8 +115,8 @@ reading_names Flowtract.Adapter.outside_never_rejects : "same" => "増分も作�
 reading_names Flowtract.Adapter.deliveredMessage_first : "rep" => "読み取りの報告", "rest" => "続きの文"
 reading_names Flowtract.Adapter.Dataform.table_nested_key_unsupported : "table" => "キーの表", "t" => "テーブルの要素", "v" => "中のオブジェクト"
 reading_names Flowtract.Adapter.Dbt.model_nested_key_unsupported : "map" => "名前の対応表", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "table" => "キーの表", "e" => "モデルの要素", "v" => "中のオブジェクト"
-reading_names Flowtract.Resolved.convert_values : "schemas" => "入力テーブルの宣言一覧", "col" => "走査の列", "id" => "列の識別番号", "t" => "走査するテーブルの宣言", "o" => "出力の列"
-reading_names Flowtract.Resolved.derived_names_ordinary : "cs" => "出力の列", "p" => "予約された始まり"
+reading_names Flowtract.GoogleSql.Resolved.convert_values : "schemas" => "入力テーブルの宣言一覧", "col" => "走査の列", "id" => "列の識別番号", "t" => "走査するテーブルの宣言", "o" => "出力の列"
+reading_names Flowtract.GoogleSql.Resolved.derived_names_ordinary : "cs" => "出力の列", "p" => "予約された始まり"
 reading_names Flowtract.Pipeline.exactClosure_run_det : "env" => "評価環境", "nodes" => "閉包のノード", "cat" => "テーブルの列の型", "views" => "先行のビュー", "db" => "元の入力データ", "db'" => "並び順だけ違う入力データ", "o" => "実行の結果", "o'" => "もう一方の結果", "d'" => "もう一方の入力データ"
 reading_names Flowtract.Pipeline.expectedTables_complete : "names" => "列名の求め方", "nodes" => "閉包のノード", "cat" => "テーブルの列の型", "es" => "期待するスキーマの一覧"
 reading_names Flowtract.Pipeline.typeNode_same_columns : "cat" => "テーブルの列の型", "os" => "作成のクエリの出力の列の型", "inc" => "増分更新の宣言", "n" => "ノードの名前", "P" => "ノードの定義", "r" => "全件更新のクエリ"

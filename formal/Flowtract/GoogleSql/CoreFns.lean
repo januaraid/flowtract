@@ -1,7 +1,7 @@
-import Flowtract.Sql.Registry
+import Flowtract.GoogleSql.Registry
 
 /-!
-# Flowtract.Sql.CoreFns — builders for strict functions and the core registry
+# Flowtract.GoogleSql.CoreFns — builders for strict functions and the core registry
 
 ## Builders
 Most scalar functions are eager and **NULL-strict**: a NULL argument gives NULL, and
@@ -107,7 +107,7 @@ hand-written copy of this rule, not the Lean definition.
 Operators have no `SAFE.` variant. `core_consistent` proves the consistency of every entry.
 -/
 
-namespace Flowtract.Sql
+namespace Flowtract.GoogleSql
 
 /-! ## Strict functions -/
 
@@ -741,4 +741,4 @@ theorem safe_abs_min (c : Ctx) :
     · rintro ⟨_, rfl, rfl⟩; rfl
     · rintro rfl; exact ⟨_, rfl, rfl⟩
 
-end Flowtract.Sql
+end Flowtract.GoogleSql

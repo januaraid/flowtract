@@ -3,7 +3,7 @@ import Flowtract.Traceability
 /-! # Flowtract.Words.CoreB — words for verdicts, the verification of a request and its report -/
 
 namespace Flowtract.Words
-open Flowtract Flowtract.Sql Flowtract.Pipeline
+open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
 
 /-! ## Identities, requirement libraries, assumptions (`Flowtract.Identity`, `Flowtract.Obligation`) -/
 

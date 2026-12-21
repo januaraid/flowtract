@@ -12,12 +12,12 @@ them without naming them. The rest of the words is in `Flowtract.Words`.
 
 namespace Flowtract.Words
 
-open Flowtract Flowtract.Sql Flowtract.Pipeline
+open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
 
 /-! ## SQL values, rows, tables -/
 
 reading_noun datum : "真偽値か整数のSQLの値" note "NULL でない SQL の値（真偽値または整数）。" := Datum
-reading_noun table : "テーブルの内容" note "行のリストとして表す。同じ行が何回現れるかは区別し、行の並び順には意味を持たせない。" := Sql.Table
+reading_noun table : "テーブルの内容" note "行のリストとして表す。同じ行が何回現れるかは区別し、行の並び順には意味を持たせない。" := GoogleSql.Table
 reading_noun row : "行" note "列の値を、列の順に並べたもの。" := Row
 reading_noun value : "SQLの値" note "NULL、または NULL でない値（いまは INT64 の整数と BOOL の真偽値）。" := Value
 reading_noun database : "入力データ" note "テーブル名から、そのテーブルの内容を引く。テーブルが存在しないことと、存在して 0 行であることを区別する。" := Database
@@ -84,7 +84,7 @@ reading_noun sqlContext : "SQLの実行環境"
 /-! ## Results of a run -/
 
 reading_noun tableOutcome : "実行結果"
-  note "パイプラインを 1 回実行したときの結果。成功（結果のテーブルつき）、実行時エラーによる失敗、停止しない実行（失敗とは別の、結果の得られない実行）、のどれか。" := Outcome Sql.Table
+  note "パイプラインを 1 回実行したときの結果。成功（結果のテーブルつき）、実行時エラーによる失敗、停止しない実行（失敗とは別の、結果の得られない実行）、のどれか。" := Outcome GoogleSql.Table
 reading_phrase succeeded {S : Type} (s : S) : "{s}を出力する成功" := Outcome.success s
 reading_phrase failed {S : Type} : "失敗（実行時エラー）" := @Outcome.failure S
 reading_phrase diverged {S : Type} : "停止しない（失敗とは別に、結果が得られない）こと" := @Outcome.divergence S

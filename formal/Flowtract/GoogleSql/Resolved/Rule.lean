@@ -1,8 +1,8 @@
-import Flowtract.Resolved.Convert
+import Flowtract.GoogleSql.Resolved.Convert
 import Flowtract.Proto.Decode
 
 /-!
-# Flowtract.Resolved.Rule — reading rules that can be written back
+# Flowtract.GoogleSql.Resolved.Rule — reading rules that can be written back
 
 The answer of the analyzer is read by **rules that go both ways**. A `Rule α β` has a
 reader `parse : α → R β`, a writer `unparse : β → α` and the proof `sound`: whatever the
@@ -13,7 +13,7 @@ reader accepts is exactly what the writer writes from the result,
 So the result of a rule holds **everything** that was in the accepted input: nothing can be
 present in the input and absent from the result, because the input is recomputed from the
 result. The combinators of this file build rules from rules and carry the proof along;
-`Flowtract.Resolved.Read` builds the rules of the analyzer's answer from them, and its
+`Flowtract.GoogleSql.Resolved.Read` builds the rules of the analyzer's answer from them, and its
 theorems about what `read` forgets rest on `sound` alone.
 
 A message is read **field by field in the order of its descriptor** (`FRule`, `message`):
@@ -27,7 +27,7 @@ Only `sound` is proved. The other direction (`parse (unparse b) = .ok b`) does n
 general (a writer can write what a later check refuses) and is not needed.
 -/
 
-namespace Flowtract.Resolved
+namespace Flowtract.GoogleSql.Resolved
 
 open Flowtract.Proto (Msg Val)
 
@@ -540,4 +540,4 @@ def oneArm {β : Type} (t name : String) (r : Rule Msg β) : Rule Msg β where
       rw [armOf_ok h1, hn, r.sound x b h]
     · cases h
 
-end Flowtract.Resolved
+end Flowtract.GoogleSql.Resolved

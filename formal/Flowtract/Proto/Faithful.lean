@@ -4,7 +4,7 @@ import Flowtract.Proto.WireSound
 /-!
 # Flowtract.Proto.Faithful — `decode` loses nothing of its input
 
-The answer of the analyzer reaches the rules of `Flowtract.Resolved.read` only as the tree
+The answer of the analyzer reaches the rules of `Flowtract.GoogleSql.Resolved.read` only as the tree
 `Msg` that `decode` returns. This module proves, for the real `decode` and for every input,
 that the tree carries everything the bytes carry.
 

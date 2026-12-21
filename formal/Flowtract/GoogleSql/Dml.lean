@@ -1,11 +1,11 @@
-import Flowtract.Sql.Source
+import Flowtract.GoogleSql.Source
 
 /-!
-# Flowtract.Sql.Dml — semantics of the statements that write a table
+# Flowtract.GoogleSql.Dml — semantics of the statements that write a table
 
 A formal semantics of three GoogleSQL statements, stated the way SQL defines them and
 **independently of the update model** of `Flowtract.Pipeline` (this file does not import
-it; `Flowtract.Sql.DmlEquiv` proves that the two agree):
+it; `Flowtract.GoogleSql.DmlEquiv` proves that the two agree):
 
 * `CREATE OR REPLACE TABLE T AS <query>` — the table is replaced by the result of the
   query, whether or not it exists;
@@ -111,9 +111,9 @@ that this semantics does not describe.
     (`TrustBoundary.EngineConformance`). A finite number of agreeing runs is not a proof.
 -/
 
-namespace Flowtract.Sql.Dml
+namespace Flowtract.GoogleSql.Dml
 
-open Flowtract Flowtract.Sql
+open Flowtract Flowtract.GoogleSql
 
 /-! ## Writing a table -/
 
@@ -645,4 +645,4 @@ theorem merge_updates_matched (c : MergeClauses) (upd : Row → Row → Row)
   refine List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨(t, s), ?_, rfl⟩))
   exact List.mem_flatMap.2 ⟨t, ht, List.mem_map.2 ⟨s, List.mem_filter.2 ⟨hs, hm⟩, rfl⟩⟩
 
-end Flowtract.Sql.Dml
+end Flowtract.GoogleSql.Dml

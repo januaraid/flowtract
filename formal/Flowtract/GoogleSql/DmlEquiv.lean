@@ -1,12 +1,12 @@
-import Flowtract.Sql.Dml
+import Flowtract.GoogleSql.Dml
 import Flowtract.Pipeline
 
 /-!
-# Flowtract.Sql.DmlEquiv — the update model and the statements agree
+# Flowtract.GoogleSql.DmlEquiv — the update model and the statements agree
 
 `Flowtract.Pipeline` states what a node does to its table as an **update model**
 (`nodeSem`: replacement by the creation query, `Updated .append`, `Updated (.mergeByKey …)`
-with `mergeRows` and `mergeConflict`). `Flowtract.Sql.Dml` states, independently, what the
+with `mergeRows` and `mergeConflict`). `Flowtract.GoogleSql.Dml` states, independently, what the
 **statements** `CREATE OR REPLACE TABLE … AS`, `INSERT … SELECT` and `MERGE` do to a
 database. This file proves that the two say the same, for exactly the three modelled
 methods and for the forms of the statements that Dataform and dbt-bigquery send:
@@ -34,7 +34,7 @@ The premises are explicit hypotheses of the theorems and are **not** established
   come from the typing of the closure and from the expected-schema premise
   (`Pipeline.PreConforms`) about the existing table; that the names and the order of the
   columns agree is the part of that premise this positional model cannot state
-  (`Flowtract.Sql.Dml`, item 2 of its list).
+  (`Flowtract.GoogleSql.Dml`, item 2 of its list).
 * **no reading of the node's own table by the creation and the full-refresh query** — the
   model evaluates these queries on the database without the node's table
   (`Pipeline.dropTable`), the statement evaluates its query on the database as it is. The
@@ -49,15 +49,15 @@ both sides (`matched_keyOn`), and the update of an empty key list matches every 
 both sides. Whether such declarations are accepted at all is decided elsewhere (typing of
 the closure, reading of the artifacts).
 
-What stays outside is listed in `Flowtract.Sql.Dml`: above all, that the framework really
+What stays outside is listed in `Flowtract.GoogleSql.Dml`: above all, that the framework really
 sends these statements (trust boundary), and everything the real statements do that the
 formalised forms do not describe. For `UpdateMethod.other` nothing is proved and no
 statement is given (`incrementalStmts` is empty): no verification can rest on it.
 -/
 
-namespace Flowtract.Sql.Dml
+namespace Flowtract.GoogleSql.Dml
 
-open Flowtract Flowtract.Sql Flowtract.Pipeline
+open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
 
 /-! ## From the outcome of a node to the outcome of a statement -/
 
@@ -715,4 +715,4 @@ theorem nodeSem_iff_statements {α : Type} (sem : α → Semantics Database Tabl
         · obtain ⟨o, h, rfl⟩ := hI.1 ⟨st, hst, hsem⟩
           exact ⟨o, (hnode o).2 (Or.inr h), rfl⟩
 
-end Flowtract.Sql.Dml
+end Flowtract.GoogleSql.Dml

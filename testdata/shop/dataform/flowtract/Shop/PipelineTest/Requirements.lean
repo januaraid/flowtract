@@ -16,7 +16,7 @@ this test.
 
 namespace Shop.PipelineTest
 
-open Flowtract Flowtract.Sql
+open Flowtract Flowtract.GoogleSql
 
 /-- **Every row of `mart.valid_orders` consists of the first three values of a row of
 `raw.orders`.**

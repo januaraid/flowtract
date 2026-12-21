@@ -39,6 +39,7 @@ s_tokens() {
   echo "none"
 }
 s_audit() { lake env lean scripts/Audit.lean | tee "$OUT/audit.txt"; return "${PIPESTATUS[0]}"; }
+s_dialect_boundary() { lake env lean scripts/DialectBoundary.lean; }
 s_audit_selftest() {
   # The audit is not formally verified: check that it rejects sorry, native_decide and a
   # project axiom (the same audit code, with four bad declarations inserted).
@@ -66,6 +67,7 @@ stage build s_build || finish
 stage forbidden-tokens s_tokens
 stage audit s_audit
 stage audit-selftest s_audit_selftest
+stage dialect-boundary s_dialect_boundary
 if [ "$MODE" = phase ]; then
   stage leanchecker s_leanchecker
   stage nanoda s_nanoda

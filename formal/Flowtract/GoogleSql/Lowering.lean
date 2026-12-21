@@ -1,8 +1,8 @@
-import Flowtract.Sql.Typing
-import Flowtract.Sql.IR
+import Flowtract.GoogleSql.Typing
+import Flowtract.GoogleSql.IR
 
 /-!
-# Flowtract.Sql.Lowering — translation obligation and its proof
+# Flowtract.GoogleSql.Lowering — translation obligation and its proof
 
 `LoweringSound` is the generic translation obligation: whenever lowering
 succeeds, the *independently defined* source and target semantics permit exactly the
@@ -34,9 +34,9 @@ def LoweringSound {A B I S : Type} (lower : A → Option B)
 
 end Flowtract
 
-namespace Flowtract.Sql
+namespace Flowtract.GoogleSql
 
-open Flowtract.Sql.IR
+open Flowtract.GoogleSql.IR
 
 mutual
 /-- 意味: SQL の式を中間表現の式に変換する。使用可能な定義がレジストリに無い関数呼び出しを含む式は変換せず、「変換できない」とする。
@@ -384,4 +384,4 @@ theorem lowerL_typesOf {g : Registry} (s : Schema) : ∀ (es : List Expr) (ies :
     cases Expr.typeOf g s e <;> cases Expr.typesOf g s es <;> rfl
 end
 
-end Flowtract.Sql
+end Flowtract.GoogleSql

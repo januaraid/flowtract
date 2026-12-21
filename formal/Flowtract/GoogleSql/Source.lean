@@ -1,8 +1,8 @@
 import Flowtract.Core.Outcome
-import Flowtract.Sql.Registry
+import Flowtract.GoogleSql.Registry
 
 /-!
-# Flowtract.Sql.Source — source-side (resolved AST) semantics (layer L1 and the first block of L2)
+# Flowtract.GoogleSql.Source — source-side (resolved AST) semantics (layer L1 and the first block of L2)
 
 Denotational semantics of the resolved AST
 
@@ -12,7 +12,7 @@ over **one expression language** with three constructors. A condition is an expr
 type BOOL.
 
 * `col i` — column reference by position; `lit t v` — literal of type `t`.
-* `call f sig args` — call of a registry entry (`Flowtract.Sql.Registry`), also `SAFE.f`,
+* `call f sig args` — call of a registry entry (`Flowtract.GoogleSql.Registry`), also `SAFE.f`,
   with its **resolved signature** `sig`. Operators (`+`, `=`, `<`, `NOT`, `IS NULL`),
   connectives and conditional forms (`AND`, `OR`, later `IF`, `CASE`, `COALESCE`) and
   functions are all calls. The meaning of a call is `Registry.Apply` only: the entry
@@ -42,7 +42,7 @@ BigQuery's behaviour is contained in these outcomes is an external conformance o
 (`TrustBoundary.EngineConformance`).
 -/
 
-namespace Flowtract.Sql
+namespace Flowtract.GoogleSql
 
 /-- Resolved scalar expression.
 
@@ -234,4 +234,4 @@ verification rejects every pipeline that does not lower.
 def srcSem (env : Env) (q : Query) : Semantics Database Table := fun db o =>
   if q.OrderFree then srcCore env q db o else True
 
-end Flowtract.Sql
+end Flowtract.GoogleSql

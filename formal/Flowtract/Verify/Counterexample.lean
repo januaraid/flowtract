@@ -1,5 +1,5 @@
 import Flowtract.Verify.Certificate
-import Flowtract.Sql.Run
+import Flowtract.GoogleSql.Run
 
 /-!
 # Flowtract.Verify.Counterexample — a counterexample as data and a Lean proposition
@@ -29,7 +29,7 @@ proof; the Lean kernel checks the proof; nobody but Flowtract writes the proposi
   no other row, part or node makes the run fail. Where the cause states a function call,
   a call of that function inside the expression of the part gives the error on the stated
   argument values, and that error is a permitted result of the whole expression
-  (`Counterexample.caused_call`, by `Flowtract.Sql.Registry.core_propagates`). The list `as` is the list the goal of
+  (`Counterexample.caused_call`, by `Flowtract.GoogleSql.Registry.core_propagates`). The list `as` is the list the goal of
   the proposition is stated under — the common assumptions of the requirement system
   followed by the individual assumptions of the proposition, for normal execution all
   stated assumptions (`Flowtract.Verify.expected`).
@@ -67,7 +67,7 @@ cause a report prints with a confirmed counterexample is part of what the kernel
 confirmed. `postRefutes_no_cause`: data of a counterexample to a postcondition state none.
 
 `Counterexample.runs` computes, for a closure of tables whose queries have no ORDER BY or
-LIMIT, whether the presented outcome is the one `Flowtract.Sql.Query.output` computes and
+LIMIT, whether the presented outcome is the one `Flowtract.GoogleSql.Query.output` computes and
 whether a stated cause holds; `postRefutes_of_runs` and `runRefutes_of_runs` turn that
 computation (checked by the kernel, `by decide`) into the refutation.
 `Counterexample.fails` computes whether the data are well formed and a stated cause holds,
@@ -94,7 +94,7 @@ The refutation propositions are roots of the semantics digest.
 
 namespace Flowtract.Verify
 
-open Flowtract.Sql Flowtract.Pipeline
+open Flowtract.GoogleSql Flowtract.Pipeline
 
 /-- **One stated cause of a failing run**: the node whose query fails, the part of the query,
 the row of the node's source table, the kind of the error and, optionally, the function call
@@ -143,10 +143,10 @@ def Counterexample.db (cx : Counterexample) : Database :=
 `c.node` can run successfully on the input of the data, in some execution context; in the
 database they leave, the source table of the query of `c.node` (a query without ORDER BY and
 LIMIT) has the row `c.row`; the part `c.part` of that query permits the error `c.error` on
-that row (`Flowtract.Sql.Query.PartErr`); and, if a call is stated, the expression of that
+that row (`Flowtract.GoogleSql.Query.PartErr`); and, if a call is stated, the expression of that
 part contains a call of that function which gives that error on the stated argument values
-(`Flowtract.Sql.Expr.CallErr`), and every call of that expression has as many arguments as
-its signature has parameters (`Flowtract.Sql.Expr.arityOk`). With the latter the error of the
+(`Flowtract.GoogleSql.Expr.CallErr`), and every call of that expression has as many arguments as
+its signature has parameters (`Flowtract.GoogleSql.Expr.arityOk`). With the latter the error of the
 stated call is a permitted result of the whole expression of the part, handed on by every
 call around it (`Counterexample.caused_call`).
 
@@ -634,7 +634,7 @@ theorem tablesOf_sound : ∀ {nodes : List (String × ClosureNode Query)}
   | (_, .view _) :: _, ns, h => by simp [tablesOf] at h
 
 /-- **One run of a pipeline of tables, computed**: the nodes in order, each replaced by the
-output `Flowtract.Sql.Query.output` computes for its query on the database of that moment;
+output `Flowtract.GoogleSql.Query.output` computes for its query on the database of that moment;
 a failure when a row of a node is computed to give an error. `none`: not computed here (an
 incremental node, a query with ORDER BY or LIMIT, a source table that does not exist, an
 expression for which no result is computed).
@@ -741,7 +741,7 @@ theorem runDag_append {α : Type} {sem : String → α → Semantics Database Ta
 /-- 題名: 述べた原因がモデルの上で成り立つなら、モデルはその入力に対して失敗を許す
 
 **A stated cause that holds is a reason why the model permits a failure.** Whether the
-filter of the query keeps the row or not (`Flowtract.Sql.Query.RowErr`).
+filter of the query keeps the row or not (`Flowtract.GoogleSql.Query.RowErr`).
 
 **述べた原因がモデルの上で成り立つなら、モデルは、その入力に対して失敗を許す。** WHERE の条件がその行を
 残すかどうかには依らない。
@@ -766,8 +766,8 @@ theorem Counterexample.caused_fails {m : Model} {cx : Counterexample} {c : Cause
 part.** If the stated cause holds in the model and states a call, the expression `x` of the
 stated part contains a call of the stated function that gives the stated error on the stated
 argument values, and — because every function of the core registry hands an error of an
-argument on (`Flowtract.Sql.Registry.core_propagates`) — that error is a permitted result of
-`x` on the stated row (`Flowtract.Sql.Expr.sem_error_of_callErr`).
+argument on (`Flowtract.GoogleSql.Registry.core_propagates`) — that error is a permitted result of
+`x` on the stated row (`Flowtract.GoogleSql.Expr.sem_error_of_callErr`).
 
 What is not said: that the error is the only permitted result of `x` on that row (AND and OR
 may permit a value next to an error of an operand), that no other call gives an error, and
@@ -1183,7 +1183,7 @@ theorem runRefutes_of_select_error {m : Model} {as : List AssumptionDef} {cx : C
 
 /-! ## A limit of the model: a failure on a row the filter drops
 
-`Flowtract.Sql.Query.RowErr` permits the failure of an expression of the select list on
+`Flowtract.GoogleSql.Query.RowErr` permits the failure of an expression of the select list on
 every row of the source, also on a row the WHERE filter drops: the model assumes no order of
 evaluation between the filter and the select list. So a WHERE guard does not discharge
 normal execution for a select-list expression that can fail, and a failing run on such a

@@ -168,7 +168,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
     (Library.items.filter (·.group == group)).flatMap fun it =>
       ["### `" ++ it.name ++ "` (" ++ it.kind ++ ")", ""] ++ fenced "lean" it.text ++ [""]
   let library := section_ "Definitions of the formal package"
-    (["The generated module imports `Flowtract.Verify` and `Flowtract.Sql.Lemmas`; a proof that imports the generated module has everything below.",
+    (["The generated module imports `Flowtract.Verify` and `Flowtract.GoogleSql.Lemmas`; a proof that imports the generated module has everything below.",
       "",
       "Printed here: every declaration of the formal package that the goal definitions `Flowtract.Verify.postGoal`, `successGoal`, `runGoal` and `satGoal`, or the statement of a lemma of the next section, use — directly or through the type or the body of another printed definition — in the order of the source (" ++
         toString (Library.items.filter (·.group == "definition")).length ++ " declarations). A name of the formal package that occurs in a printed definition is therefore itself printed; a name that is not printed here and not in your project belongs to the Lean distribution (`List`, `Option`, `Except`, `Int`, `List.Perm`, …). Constructors, projections and instances of `deriving` clauses are part of the text of their type. Definitions are printed as written, with their documentation comments (the Japanese part of a comment says the same as the English part or explains the meaning; it is not needed for the task).",
@@ -176,7 +176,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "You do not need all of it. For a model with one node and one query, the definitions that matter are `Value`, `Row`, `Table`, `Database`, `Res`, `Expr`, `Query`, `Expr.Sem`, `Expr.SemAll`, `Query.RowSem`, `srcSem`, the entries of `Registry.core`, `Conn.Out`, `ReqDef`, `AssumptionDef`, `Admissible`, `inputsConform` and the goals; the definitions about pipelines of several nodes, logical views and incremental updates (`Flowtract.Pipeline.…`) are needed only if you open `modelSem` yourself instead of using `postGoal_single` and `runGoal_single`.",
       ""] ++ shownItems "definition")
   let lemmas := section_ "Lemmas that usually help"
-    (["All of these are proved in the formal package (`Flowtract.Sql.Lemmas`, `Flowtract.Verify`, `Flowtract.Sql.Registry`); you may use them, or any other declaration of the formal package and of the Lean distribution, or open the definitions yourself. Each is given by its documentation comment and its statement as Lean prints it under `open Flowtract Flowtract.Sql Flowtract.Verify` (not as written in the source, and without its proof).",
+    (["All of these are proved in the formal package (`Flowtract.GoogleSql.Lemmas`, `Flowtract.Verify`, `Flowtract.GoogleSql.Registry`); you may use them, or any other declaration of the formal package and of the Lean distribution, or open the definitions yourself. Each is given by its documentation comment and its statement as Lean prints it under `open Flowtract Flowtract.GoogleSql Flowtract.Verify` (not as written in the source, and without its proof).",
       ""] ++ shownItems "lemma")
   let singleQuery :=
     match i.model.nodes with
@@ -188,7 +188,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
   let hints := section_ "One way to start (not a rule)"
     (["When the model has exactly one node, a table created from one query, `postGoal_single` turns the goal into a statement about `srcSem` of that query. The queries of the supported range are order-free (`q.OrderFree` is proved by `⟨rfl, rfl⟩`), and `srcSem_filter_map` then reduces the goal to what the query makes of one row.",
       "",
-      "`postGoal_single m q hn s as` needs the query `q` of the model as a term of its own and the proof `hn` that the model is exactly one table made by `q`. The generated module defines the model as a whole (`" ++ ns ++ ".model`) and no constant for the query, so **restate the query in your proofs module**: copy the `Flowtract.Sql.Query` literal from `" ++ ns ++ ".model` (the term after `Flowtract.Pipeline.NodeProgram.table`). `hn` is then `rfl` — Lean compares your `q` with the model, so a `q` that is not the query of the model is not accepted there, and nothing has to be trusted about the copy." ++
+      "`postGoal_single m q hn s as` needs the query `q` of the model as a term of its own and the proof `hn` that the model is exactly one table made by `q`. The generated module defines the model as a whole (`" ++ ns ++ ".model`) and no constant for the query, so **restate the query in your proofs module**: copy the `Flowtract.GoogleSql.Query` literal from `" ++ ns ++ ".model` (the term after `Flowtract.Pipeline.NodeProgram.table`). `hn` is then `rfl` — Lean compares your `q` with the model, so a `q` that is not the query of the model is not accepted there, and nothing has to be trusted about the copy." ++
         (match singleQuery with
           | some _ => " For this run the copy is written out below."
           | none => " (The model of this run is not of that shape: `postGoal_single` does not apply, and the skeleton below is only an illustration of the lemmas.)"),
@@ -200,7 +200,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      fenced "lean"
        ("import " ++ ns ++ "\n\n" ++
         "namespace " ++ proofsNs ++ "\n\n" ++
-        "open Flowtract Flowtract.Sql Flowtract.Verify\n\n" ++
+        "open Flowtract Flowtract.GoogleSql Flowtract.Verify\n\n" ++
         (match singleQuery with
           | some q =>
             "/-- The query of the model, restated (the same term as in `" ++ ns ++ ".model`). -/\n" ++
@@ -325,7 +325,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      fenced "lean"
        ("import " ++ ns ++ "\nimport Flowtract.Verify.Counterexample   -- the definitions and lemmas of counterexamples\n\n" ++
         "namespace " ++ proofsNs ++ "\n\n" ++
-        "open Flowtract Flowtract.Sql Flowtract.Verify\n\n" ++
+        "open Flowtract Flowtract.GoogleSql Flowtract.Verify\n\n" ++
         "/-- The input rows and the run that violates the statement. -/\n" ++
         "def myCounterexample : Counterexample :=\n" ++
         "  { inputs := [" ++ ",\n               ".intercalate (i.model.inputs.map fun t =>

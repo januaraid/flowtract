@@ -1,13 +1,13 @@
 import Flowtract.Core.Outcome
-import Flowtract.Sql.Registry
+import Flowtract.GoogleSql.Registry
 
 /-!
-# Flowtract.Sql.IR — IR and its own semantics
+# Flowtract.GoogleSql.IR — IR and its own semantics
 
 The IR is defined *independently* of the source AST: its own data types, its own type
 checker and its own semantics, given as **inference rules** (the source semantics is a
 recursive denotation). Nothing in this file refers to the source side; the connection is
-the lowering theorem in `Flowtract.Sql.Lowering`.
+the lowering theorem in `Flowtract.GoogleSql.Lowering`.
 
 Shared with the source side, by design, is only the registry: the meaning of an entry is
 defined once and used by both. What is defined twice and proved to agree is everything
@@ -19,9 +19,9 @@ resolved signature. The IR cannot represent a call without a usable registry ent
 lowering rejects it (fail closed).
 -/
 
-namespace Flowtract.Sql.IR
+namespace Flowtract.GoogleSql.IR
 
-open Flowtract Flowtract.Sql
+open Flowtract Flowtract.GoogleSql
 
 /-- 意味: 中間表現（SQL を変換した後の検証用の表現）の式。列の参照、型つきの定数、関数の適用のいずれか。SQL の式とは別に定義されている。
 
@@ -109,4 +109,4 @@ def irSem (env : Env) (p : Plan) : Semantics Database Table := fun db o =>
       List.Perm (xs.filterMap id) t) ∨
   (o = .failure ∧ ∃ e, p.Fails env db e)
 
-end Flowtract.Sql.IR
+end Flowtract.GoogleSql.IR

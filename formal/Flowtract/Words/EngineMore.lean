@@ -1,10 +1,10 @@
 import Flowtract.Words.Engine
-import Flowtract.Sql.Lowering
-import Flowtract.Sql.Typing
-import Flowtract.Sql.CoreSem
-import Flowtract.Sql.Examples
+import Flowtract.GoogleSql.Lowering
+import Flowtract.GoogleSql.Typing
+import Flowtract.GoogleSql.CoreSem
+import Flowtract.GoogleSql.Examples
 import Flowtract.Pipeline.Inline
-import Flowtract.Analyzer.Request
+import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.Adapter.Read
 import Flowtract.Adapter.Dataform
 import Flowtract.Translate.Sound
@@ -12,8 +12,8 @@ import Flowtract.Proto.Faithful
 import Flowtract.Proto.WireSound
 import Flowtract.Schema.Import
 import Flowtract.Schema.Nested
-import Flowtract.Resolved.Examples
-import Flowtract.Resolved.Read
+import Flowtract.GoogleSql.Resolved.Examples
+import Flowtract.GoogleSql.Resolved.Read
 import Flowtract.Translate
 
 /-!
@@ -27,7 +27,7 @@ definition means as far as a reader needs it to follow a sentence.
 
 namespace Flowtract.Words
 
-open Flowtract Flowtract.Sql Flowtract.Pipeline
+open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
 
 /-! ## The SQL model: functions, signatures, the registry -/
 
@@ -124,50 +124,50 @@ reading_phrase supportPartial : "一部の範囲だけ意味が形式化され�
 
 /-! ## Expressions and queries -/
 
-reading_phrase exprCol (i : Nat) : "位置{i}（先頭が位置 0）の列の参照" := Sql.Expr.col i
-reading_phrase exprCall (f : FnRef) (sig : Signature) (args : List Sql.Expr) : "{f}を{sig}で引数{args}に適用する式" := Sql.Expr.call f sig args
-reading_phrase exprConn (c : Conn) (a b : Sql.Expr) : "{a}と{b}を{c}で結んだ式" := Sql.Expr.conn c a b
+reading_phrase exprCol (i : Nat) : "位置{i}（先頭が位置 0）の列の参照" := GoogleSql.Expr.col i
+reading_phrase exprCall (f : FnRef) (sig : Signature) (args : List GoogleSql.Expr) : "{f}を{sig}で引数{args}に適用する式" := GoogleSql.Expr.call f sig args
+reading_phrase exprConn (c : Conn) (a b : GoogleSql.Expr) : "{a}と{b}を{c}で結んだ式" := GoogleSql.Expr.conn c a b
 reading_noun connWord : "ANDかORかの区別" := Conn
 reading_phrase connAbsorbing (c : Conn) : "{c}が単独で決める真偽値（AND では FALSE、OR では TRUE）" := c.absorbing
 reading_phrase connOut (c : Conn) (ra rb res : Res) : "{res}は、オペランドの評価結果{ra}と{rb}を{c}で結んだときに許される結果である"
   note "オペランドのエラーはそのまま出てよい。結果を単独で決める値のオペランドがあれば、その値になってよい。一方が NULL で他方がエラーなら NULL になってもよい。どちらも値なら 3 値論理で結ぶ。" := Conn.Out c ra rb res
-reading_phrase exprSupported (g : Registry) (e : Sql.Expr) : "{e}のどの関数呼び出しにも{g}に使える定義があるかどうか" := e.supported g
-reading_phrase exprSupportedList (g : Registry) (es : List Sql.Expr) : "{es}のどの式のどの関数呼び出しにも{g}に使える定義があるかどうか" := Sql.Expr.supportedList g es
-reading_phrase exprTypeOf (g : Registry) (s : Sql.Schema) (e : Sql.Expr) : "{g}のもとで列の型{s}に照らした{e}の型（型が付かなければ値なし）" := e.typeOf g s
-reading_phrase exprTypesOf (g : Registry) (s : Sql.Schema) (es : List Sql.Expr) : "{g}のもとで列の型{s}に照らした{es}の型の並び（一部に型が付かなければ値なし）" := Sql.Expr.typesOf g s es
-reading_phrase exprCalls (e : Sql.Expr) : "{e}の関数呼び出しの一覧（関数と解決済みのシグネチャの組）" := e.calls
+reading_phrase exprSupported (g : Registry) (e : GoogleSql.Expr) : "{e}のどの関数呼び出しにも{g}に使える定義があるかどうか" := e.supported g
+reading_phrase exprSupportedList (g : Registry) (es : List GoogleSql.Expr) : "{es}のどの式のどの関数呼び出しにも{g}に使える定義があるかどうか" := GoogleSql.Expr.supportedList g es
+reading_phrase exprTypeOf (g : Registry) (s : GoogleSql.Schema) (e : GoogleSql.Expr) : "{g}のもとで列の型{s}に照らした{e}の型（型が付かなければ値なし）" := e.typeOf g s
+reading_phrase exprTypesOf (g : Registry) (s : GoogleSql.Schema) (es : List GoogleSql.Expr) : "{g}のもとで列の型{s}に照らした{es}の型の並び（一部に型が付かなければ値なし）" := GoogleSql.Expr.typesOf g s es
+reading_phrase exprCalls (e : GoogleSql.Expr) : "{e}の関数呼び出しの一覧（関数と解決済みのシグネチャの組）" := e.calls
 reading_phrase queryCalls (q : Query) : "{q}の関数呼び出しの一覧（WHERE の条件と SELECT の式から集めたもの）" := q.calls
-reading_phrase exprRuns (g : Registry) (c : Ctx) (r : Row) (es : List Sql.Expr) : "{g}と{c}を使って{es}を{r}の上で位置ごとに計算した結果（一部を計算しなければ値なし）" := Sql.Expr.runs g c r es
-reading_phrase exprExact (g : Registry) (e : Sql.Expr) : "{e}のどの関数呼び出しも、SAFE. 付きでなく、{g}の中に決定的で決して失敗しない定義を持つかどうか" := e.exact g
-reading_phrase exprEvalX (g : Registry) (r : Row) (e : Sql.Expr) : "{g}を使って{e}を{r}の上で計算した値（関数が登録簿に無いか厳密な定義を持たないか、行にその位置の列が無いか、計算がエラーになれば値なし）"
+reading_phrase exprRuns (g : Registry) (c : Ctx) (r : Row) (es : List GoogleSql.Expr) : "{g}と{c}を使って{es}を{r}の上で位置ごとに計算した結果（一部を計算しなければ値なし）" := GoogleSql.Expr.runs g c r es
+reading_phrase exprExact (g : Registry) (e : GoogleSql.Expr) : "{e}のどの関数呼び出しも、SAFE. 付きでなく、{g}の中に決定的で決して失敗しない定義を持つかどうか" := e.exact g
+reading_phrase exprEvalX (g : Registry) (r : Row) (e : GoogleSql.Expr) : "{g}を使って{e}を{r}の上で計算した値（関数が登録簿に無いか厳密な定義を持たないか、行にその位置の列が無いか、計算がエラーになれば値なし）"
   note "SAFE. 付きかどうかは見ない。" := e.evalX g r
-reading_phrase queryExactIn (g : Registry) (q : Query) (s : Sql.Schema) : "{q}は、{g}のもとで、列の型が{s}のテーブルを読む厳密な断片のクエリである"
+reading_phrase queryExactIn (g : Registry) (q : Query) (s : GoogleSql.Schema) : "{q}は、{g}のもとで、列の型が{s}のテーブルを読む厳密な断片のクエリである"
   note "ORDER BY と LIMIT が無く、WHERE の条件は BOOL 型で、どの式にも型が付き、どの関数呼び出しも SAFE. 付きでなく、決定的で決して失敗しない定義を持つ。" := q.ExactIn g s
-reading_phrase queryOutSchema (g : Registry) (q : Query) (s : Sql.Schema) : "{g}のもとで、列の型が{s}のテーブルを読む{q}の出力の列の型（選択リストに型が付かなければ値なし）"
+reading_phrase queryOutSchema (g : Registry) (q : Query) (s : GoogleSql.Schema) : "{g}のもとで、列の型が{s}のテーブルを読む{q}の出力の列の型（選択リストに型が付かなければ値なし）"
   note "選択リストの式の型だけから求め、WHERE の条件の型は見ない。" := q.outSchema g s
 reading_phrase queryFails (env : Env) (q : Query) (db : Database) (e : SqlError) : "{q}は、{env}のもとで{db}に対して、エラー{e}で失敗しうる"
   note "読むテーブルが無いか、どれかの行で WHERE の条件か SELECT の式がエラーになりうること。" := q.Fails env db e
 reading_phrase queryRowSem (env : Env) (q : Query) (r : Row) (x : Option Row) :
     "{x}は、{env}のもとで{q}が{r}について許す扱いである（値ありなら残して計算した行、値なしなら落とすこと）" := q.RowSem env r x
-reading_phrase rowResultOf (g : Registry) (q : Query) (r : Row) : "{g}を使って{q}が{r}から作る出力の行（落とすなら値なし）" := Sql.rowResult g q r
-reading_phrase rowResultWith (g : Registry) (q : Query) : "{g}を使って{q}が各行から作る出力の行を求める関数" := Sql.rowResult g q
-reading_phrase shapedOf (db : Database) (q : Query) (s : Sql.Schema) : "{db}には{q}が読むテーブルがあり、その各行は{s}の各位置にその型の値を持つ" := Shaped db q s
-reading_phrase queryMk (src : String) (sel : List Sql.Expr) (w : Sql.Expr) (ob : List Sql.Expr) (lim : Option Nat) :
+reading_phrase rowResultOf (g : Registry) (q : Query) (r : Row) : "{g}を使って{q}が{r}から作る出力の行（落とすなら値なし）" := GoogleSql.rowResult g q r
+reading_phrase rowResultWith (g : Registry) (q : Query) : "{g}を使って{q}が各行から作る出力の行を求める関数" := GoogleSql.rowResult g q
+reading_phrase shapedOf (db : Database) (q : Query) (s : GoogleSql.Schema) : "{db}には{q}が読むテーブルがあり、その各行は{s}の各位置にその型の値を持つ" := Shaped db q s
+reading_phrase queryMk (src : String) (sel : List GoogleSql.Expr) (w : GoogleSql.Expr) (ob : List GoogleSql.Expr) (lim : Option Nat) :
     "テーブル{src}を読み、SELECT の式：{sel}、WHERE の条件：{w}、ORDER BY のキー：{ob}、LIMIT：{lim}からなるクエリ" := Query.mk src sel w ob lim
 reading_phrase envMk (reg : Registry) (c : Ctx) : "関数登録簿を{reg}、実行の文脈を{c}とする評価環境" := Env.mk reg c
-reading_phrase badLowerWord : "IS NULL の条件を誤って変換する例の変換" := Sql.Examples.badLowerQ
-reading_noun env0Word : "例に使う評価環境（中核の関数登録簿、時刻 0、UTC）" := Sql.Examples.env₀
+reading_phrase badLowerWord : "IS NULL の条件を誤って変換する例の変換" := GoogleSql.Examples.badLowerQ
+reading_noun env0Word : "例に使う評価環境（中核の関数登録簿、時刻 0、UTC）" := GoogleSql.Examples.env₀
 
 /-! ## The intermediate representation -/
 
-reading_noun iexprWord : "中間表現の式" := Sql.IR.IExpr
-reading_phrase iexprTypeOf (g : Registry) (s : Sql.Schema) (e : Sql.IR.IExpr) : "{g}のもとで列の型{s}に照らした中間表現の式{e}の型（型が付かなければ値なし）" := e.typeOf g s
-reading_phrase iEval (env : Env) (r : Row) (e : Sql.IR.IExpr) (res : Res) : "{res}は、{env}のもとで中間表現の式{e}を{r}の上で評価したときに許される結果である" := Sql.IR.IEval env r e res
-reading_phrase irRuns (env : Env) (p : Sql.IR.Plan) (db : Database) (o : Outcome Sql.Table) :
-    "{o}は、{env}のもとで実行計画{p}を{db}に対して実行したときに許される結果である" := Sql.IR.irSem env p db o
-reading_phrase planFails (env : Env) (p : Sql.IR.Plan) (db : Database) (e : SqlError) : "実行計画{p}は、{env}のもとで{db}に対して、エラー{e}で失敗しうる" := Sql.IR.Plan.Fails env p db e
+reading_noun iexprWord : "中間表現の式" := GoogleSql.IR.IExpr
+reading_phrase iexprTypeOf (g : Registry) (s : GoogleSql.Schema) (e : GoogleSql.IR.IExpr) : "{g}のもとで列の型{s}に照らした中間表現の式{e}の型（型が付かなければ値なし）" := e.typeOf g s
+reading_phrase iEval (env : Env) (r : Row) (e : GoogleSql.IR.IExpr) (res : Res) : "{res}は、{env}のもとで中間表現の式{e}を{r}の上で評価したときに許される結果である" := GoogleSql.IR.IEval env r e res
+reading_phrase irRuns (env : Env) (p : GoogleSql.IR.Plan) (db : Database) (o : Outcome GoogleSql.Table) :
+    "{o}は、{env}のもとで実行計画{p}を{db}に対して実行したときに許される結果である" := GoogleSql.IR.irSem env p db o
+reading_phrase planFails (env : Env) (p : GoogleSql.IR.Plan) (db : Database) (e : SqlError) : "実行計画{p}は、{env}のもとで{db}に対して、エラー{e}で失敗しうる" := GoogleSql.IR.Plan.Fails env p db e
 reading_phrase lowerQWith (g : Registry) : "{g}で SQL クエリを実行計画に変換する関数" := lowerQ g
-reading_phrase irSemWith (env : Env) : "実行計画を{env}のもとで実行したときの意味" := Sql.IR.irSem env
+reading_phrase irSemWith (env : Env) : "実行計画を{env}のもとで実行したときの意味" := GoogleSql.IR.irSem env
 reading_phrase lowerCoreOf (g : Registry) (q : Query) : "{g}で{q}の WHERE と SELECT を変換した実行計画（ORDER BY と LIMIT は見ず、変換できなければ値なし）" := lowerCore g q
 
 /-! ## Statements that write a table -/
@@ -181,10 +181,10 @@ reading_phrase sourceColumnsWith (w : Nat) : "先頭から{w}個の列を並べ�
 reading_phrase sourceColumnsOf (w : Nat) (s : Row) : "{s}の先頭から{w}個の列を並べた行（不足の列は NULL）" := Dml.sourceColumns w s
 reading_phrase keyMergeOf (keys : List Nat) (w : Nat) : "{keys}の位置の列をキーとし、{w}個の列を書く、キーによる MERGE の句" := Dml.keyMerge keys w
 reading_phrase insertOnlyOf (row : Row → Row) : "どの行も一致させず、ソースの各行を{row}で作った行として挿入する MERGE の句" := Dml.insertOnly row
-reading_phrase mergeApplied (c : Dml.MergeClauses) (tgt src : Sql.Table) (o : Outcome Sql.Table) :
+reading_phrase mergeApplied (c : Dml.MergeClauses) (tgt src : GoogleSql.Table) (o : Outcome GoogleSql.Table) :
     "{o}は、句{c}を対象の行：{tgt}とソースの行：{src}に適用したときに許される結果である"
   note "更新する句があり、対象の 1 行にソースの 2 行以上が一致すれば、失敗だけが許される。" := c.Applied tgt src o
-reading_phrase mergeRowsOf (c : Dml.MergeClauses) (tgt src : Sql.Table) : "句{c}を対象の行：{tgt}とソースの行：{src}に適用して成功したときの、文の後の対象の行" := c.rows tgt src
+reading_phrase mergeRowsOf (c : Dml.MergeClauses) (tgt src : GoogleSql.Table) : "句{c}を対象の行：{tgt}とソースの行：{src}に適用して成功したときの、文の後の対象の行" := c.rows tgt src
 reading_phrase nodeStmtsOf {α : Type} (n : String) (w : Nat) (P : NodeProgram α) (db : Database) : "{db}に対する実行で、フレームワークが名前{n}のノード{P}（書く列は{w}個）について送りうる文の一覧" := Dml.nodeStmts n w P db
 
 /-! ## The model of a pipeline -/
@@ -197,15 +197,15 @@ reading_phrase faultIncremental : "増分クエリに型が付かないか、そ
 reading_phrase faultKey (key : Nat) : "キー{key}が列の位置の外にあること" := TypeFault.keyOutOfRange key
 reading_phrase typeCulpritOf (g : Registry) (cat : Pipeline.Catalog) (nodes : List (String × NodeProgram Query)) :
     "{g}のもとで{cat}から始めて{nodes}を順に型付けしたとき、最初に型付けに失敗するノードの名前と理由（全部に型が付けば値なし）" := typeCulprit g cat nodes
-reading_phrase incrementalTypedOf (g : Registry) (cat : Pipeline.Catalog) (n : String) (os : Sql.Schema) (inc : Incremental Query) :
+reading_phrase incrementalTypedOf (g : Registry) (cat : Pipeline.Catalog) (n : String) (os : GoogleSql.Schema) (inc : Incremental Query) :
     "{inc}が、{g}のもとで{cat}に照らして、名前{n}の作成のクエリの出力の列{os}に合うかどうか"
   note "増分クエリを、自分のテーブルに列を与えて型付けした出力の列が同じであり、キーによる更新と追加ならキーがどれも列の位置であること。" := incrementalTyped g cat n os inc
-reading_phrase refreshTypedOf (g : Registry) (cat : Pipeline.Catalog) (os : Sql.Schema) (inc : Incremental Query) :
+reading_phrase refreshTypedOf (g : Registry) (cat : Pipeline.Catalog) (os : GoogleSql.Schema) (inc : Incremental Query) :
     "{inc}の全件更新専用のクエリが、{g}のもとで{cat}に照らして出力の列{os}に合うかどうか（そのクエリが無ければ合う）" := refreshTyped g cat os inc
-reading_phrase incrementalFaultOf (g : Registry) (cat : Pipeline.Catalog) (n : String) (os : Sql.Schema) (inc : Incremental Query) :
+reading_phrase incrementalFaultOf (g : Registry) (cat : Pipeline.Catalog) (n : String) (os : GoogleSql.Schema) (inc : Incremental Query) :
     "{inc}が、{g}のもとで{cat}に照らして名前{n}の作成のクエリの出力の列{os}に合わない理由（合えば値なし）" := incrementalFault g cat n os inc
-reading_phrase catalogSet (cat : Pipeline.Catalog) (n : String) (s : Sql.Schema) : "{cat}で、テーブル{n}の列の型を{s}にしたもの（既にあれば置き換える）" := cat.set n s
-reading_phrase catalogSetAt (cat : Pipeline.Catalog) (n : String) (s : Sql.Schema) (x : String) :
+reading_phrase catalogSet (cat : Pipeline.Catalog) (n : String) (s : GoogleSql.Schema) : "{cat}で、テーブル{n}の列の型を{s}にしたもの（既にあれば置き換える）" := cat.set n s
+reading_phrase catalogSetAt (cat : Pipeline.Catalog) (n : String) (s : GoogleSql.Schema) (x : String) :
     "{cat}でテーブル{n}の列の型を{s}にしたうえでの、テーブル{x}の列の型（無ければ値なし）" := cat.set n s x
 reading_phrase keepAllOf (src : String) : "{src}の各行の先頭の列を取り出す例のクエリ" := keepAll src
 reading_phrase typeClosureOf (g : Registry) (cat : Pipeline.Catalog) (nodes : List (String × ClosureNode Query)) :
@@ -221,8 +221,8 @@ reading_phrase lowerPOf (g : Registry) (P : NodeProgram Query) : "{g}で{P}の�
 reading_phrase updateOther (name : String) : "成果物での名前が{name}の、意味が未定義の更新方式" := UpdateMethod.other name
 reading_phrase keyMatchesB (keys : List Nat) (t s : Row) : "{t}と{s}が、{keys}の位置の列のキーで一致するかどうか"
   note "キーのどの列も両方の行にあって NULL でなく、値が等しいときだけ一致とする（NULL はどの値とも一致しない）。キーの列が 1 つも無ければ一致とする。" := matchesKey keys t s
-reading_phrase mergeConflictB (keys : List Nat) (pre src : Sql.Table) : "{pre}の中に、{keys}の位置の列のキーで{src}の 2 行以上と一致する行があるかどうか" := mergeConflict keys pre src
-reading_phrase keyUnique (keys : List Nat) (t : Sql.Table) : "{t}の中に、{keys}の位置の列のキーで一致する 2 行は無い"
+reading_phrase mergeConflictB (keys : List Nat) (pre src : GoogleSql.Table) : "{pre}の中に、{keys}の位置の列のキーで{src}の 2 行以上と一致する行があるかどうか" := mergeConflict keys pre src
+reading_phrase keyUnique (keys : List Nat) (t : GoogleSql.Table) : "{t}の中に、{keys}の位置の列のキーで一致する 2 行は無い"
   note "キーの列のどれかが NULL の行は、どの行とも一致しない。キーの列の並びが空なら、どの 2 行も一致する。" := KeyUnique keys t
 reading_phrase runDagOf {α : Type} (sem : String → α → Semantics Database Table) (nodes : List (String × α)) (db : Database) (o : Outcome Database) :
     "{o}は、{sem}で解釈した{nodes}を{db}に対して順に実行したときの、データベースについて許される結果である" := RunDag sem nodes db o
@@ -247,8 +247,8 @@ reading_phrase exactOutOf (g : Registry) (cat : Pipeline.Catalog) (views : List 
     "{a}の出力の列の型（ビューの定義：{views}、データを持つテーブルの列の型：{cat}、関数登録簿：{g}のもとで、読むビューも含めて厳密な断片の外なら値なし）" := exactOut g cat views a
 reading_phrase inexactViewOf (g : Registry) (typed cat : Pipeline.Catalog) (views : List (String × Query)) (nodes : List (String × ClosureNode Query)) :
     "閉包{nodes}の中で、クエリが失敗しうる最初の論理ビューの名前（{g}のもとで、型付け後の列の型：{typed}、データを持つテーブルの列の型：{cat}、定義済みのビュー{views}に照らし、無ければ値なし）" := inexactView? g typed cat views nodes
-reading_phrase colsBelowOf (n : Nat) (e : Sql.Expr) : "{e}が読む列の位置が全部{n}より小さいかどうか" := colsBelow n e
-reading_phrase colsBelowListOf (n : Nat) (es : List Sql.Expr) : "{es}のどの式も、読む列の位置が{n}より小さいかどうか" := colsBelowList n es
+reading_phrase colsBelowOf (n : Nat) (e : GoogleSql.Expr) : "{e}が読む列の位置が全部{n}より小さいかどうか" := colsBelow n e
+reading_phrase colsBelowListOf (n : Nat) (es : List GoogleSql.Expr) : "{es}のどの式も、読む列の位置が{n}より小さいかどうか" := colsBelowList n es
 reading_phrase inlineQueryOf (qv a : Query) : "ビューのクエリ{qv}を読む{a}を、ビューが読むテーブルの上の 1 つの文に書き直したクエリ" := inlineQuery qv a
 reading_phrase exampleEnv (ctx : Ctx) : "中核の関数登録簿と{ctx}からなる、例の評価環境" := Pipeline.Example.env ctx
 reading_noun exampleViewQuery : "例のビューのクエリ（SELECT c0 FROM t WHERE c1）" := Pipeline.Example.viewQuery
@@ -259,7 +259,7 @@ reading_phrase expectedSchema (e : ExpectedTable) : "{e}の列の型の並び" :
 reading_phrase expectedName (e : ExpectedTable) : "{e}のテーブル名" := e.table
 reading_phrase expectedKind (e : ExpectedTable) : "{e}のリレーションの種別" := e.kind
 reading_phrase relationTable : "リレーションの種別としてのテーブル" := RelationKind.table
-reading_phrase expectedTableOf (n : String) (names : Option (List String)) (os : Sql.Schema) : "ノード{n}の、列の型：{os}と列名：{names}から作った期待するスキーマ" := expectedTable n names os
+reading_phrase expectedTableOf (n : String) (names : Option (List String)) (os : GoogleSql.Schema) : "ノード{n}の、列の型：{os}と列名：{names}から作った期待するスキーマ" := expectedTable n names os
 reading_phrase expectedTablesOf (g : Registry) (names : String → Option (List String)) (cat : Pipeline.Catalog) (nodes : List (String × NodeProgram Query)) :
     "{nodes}の増分更新のノードの、既にあるテーブルに期待するスキーマの一覧（{g}のもとで{cat}から型付けし、列名は{names}から求め、型が付かなければ値なし）" := expectedTables g names cat nodes
 reading_phrase preConformsOf (E : List ExpectedTable) (db : Database) : "{db}で、{E}のどのテーブルも、あればその各行は期待する列の型の各位置にその型の値を持つ"
@@ -283,9 +283,9 @@ reading_phrase edgeOf (g : Dependency.Graph) (a b : String) : "{g}で、{a}は{b
 
 /-! ## The request to the analyzer -/
 
-reading_phrase tableProtoOf (t : Schema.Table) (n : String) : "{t}を解析器のカタログに名前{n}で登録するメッセージ（断るときは理由）" := Analyzer.tableProto t n
-reading_phrase entryResponseType (e : Analyzer.Entry) : "入口{e}の答えのメッセージの型" := e.responseType
-reading_phrase entryAnalyze : "文を解析する入口" := Analyzer.Entry.analyze
+reading_phrase tableProtoOf (t : Schema.Table) (n : String) : "{t}を解析器のカタログに名前{n}で登録するメッセージ（断るときは理由）" := GoogleSql.Analyzer.tableProto t n
+reading_phrase entryResponseType (e : GoogleSql.Analyzer.Entry) : "入口{e}の答えのメッセージの型" := e.responseType
+reading_phrase entryAnalyze : "文を解析する入口" := GoogleSql.Analyzer.Entry.analyze
 
 /-! ## The reading of compiled artifacts -/
 
@@ -456,70 +456,70 @@ reading_phrase judgeTargetOf (e : Adapter.Content) (same : List String) (t : Str
 
 /-! ## The conversion of the analyzer's answer -/
 
-reading_noun colIdWord : "列の識別番号" note "解析器が 1 つの文の中で列に付ける番号。列を名前でなくこの番号で指す。" := Resolved.ColId
+reading_noun colIdWord : "列の識別番号" note "解析器が 1 つの文の中で列に付ける番号。列を名前でなくこの番号で指す。" := GoogleSql.Resolved.ColId
 reading_phrase readOf (m : Proto.Msg) : "解析器の答え{m}から読んだ問い合わせ文（読めなければ理由）"
-  note "表に無い項目、期待と違う値、知らない種類のノード、値の意味論が扱わない型の式、登録簿に無い関数は、理由をつけて断る。" := Resolved.read m
-reading_phrase derivedColumnsOf (r : Resolved.QueryStmt) : "{r}の出力の列（名前と型を出力の順に並べ、断るときは理由）" := Resolved.derivedColumns r
-reading_noun derivedColumnWord : "出力の列の名前及び型" := Resolved.DerivedColumn
-reading_phrase derivedName (c : Resolved.DerivedColumn) : "{c}の列名" := c.name
-reading_phrase derivedType (c : Resolved.DerivedColumn) : "{c}の値の型" := c.type
-reading_phrase derivedMk (n : String) (t : SqlType) : "名前：{n}、型：{t}の出力の列" := Resolved.DerivedColumn.mk n t
-reading_phrase stmtSem {U : Type} (env : Env) (q : Resolved.QueryStmt) (db : Resolved.FullDb U) (o : Outcome Sql.Table) :
+  note "表に無い項目、期待と違う値、知らない種類のノード、値の意味論が扱わない型の式、登録簿に無い関数は、理由をつけて断る。" := GoogleSql.Resolved.read m
+reading_phrase derivedColumnsOf (r : GoogleSql.Resolved.QueryStmt) : "{r}の出力の列（名前と型を出力の順に並べ、断るときは理由）" := GoogleSql.Resolved.derivedColumns r
+reading_noun derivedColumnWord : "出力の列の名前及び型" := GoogleSql.Resolved.DerivedColumn
+reading_phrase derivedName (c : GoogleSql.Resolved.DerivedColumn) : "{c}の列名" := c.name
+reading_phrase derivedType (c : GoogleSql.Resolved.DerivedColumn) : "{c}の値の型" := c.type
+reading_phrase derivedMk (n : String) (t : SqlType) : "名前：{n}、型：{t}の出力の列" := GoogleSql.Resolved.DerivedColumn.mk n t
+reading_phrase stmtSem {U : Type} (env : Env) (q : GoogleSql.Resolved.QueryStmt) (db : GoogleSql.Resolved.FullDb U) (o : Outcome GoogleSql.Table) :
     "{o}は、解析済みの文{q}を{env}のもとで全列の{db}に対して実行したときに許される結果である" := q.sem env db o
-reading_phrase scanMayFail {U : Type} (env : Env) (db : Resolved.FullDb U) (sc : Resolved.Scan) (e : SqlError) :
-    "走査の木{sc}は、{env}のもとで{db}に対して、エラー{e}で失敗しうる" := Resolved.Scan.MayFail env db sc e
-reading_noun rawStmtWord : "読んだ問い合わせ文" note "型つきモデルの文に、is_value_table が既定値で書かれていたかどうかを加えたもの。" := Resolved.RawStmt
-reading_phrase rawStmtForget (r : Resolved.RawStmt) : "{r}から作った型つきモデルの文" := r.forget
-reading_phrase rawStmtErase (r : Resolved.RawStmt) : "{r}から型つきモデルに残らない情報を消した文" := r.erase
-reading_phrase rawStmtOfStmt (q : Resolved.QueryStmt) : "{q}から、残らない情報を全部既定の値にした読んだ文" := Resolved.RawStmt.ofStmt q
-reading_phrase answerRuleWord : "解析器の答えの読み書きの規則" := Resolved.answerRule
-reading_phrase ruleParse {α β : Type} (r : Resolved.Rule α β) : "{r}の読む向き" := r.parse
-reading_phrase ruleUnparse {α β : Type} (r : Resolved.Rule α β) : "{r}の書き戻す向き" := r.unparse
-reading_phrase ignorableOf (a b : Proto.Msg) : "{a}と{b}は、どちらも規則が書き戻した答えで、型つきモデルに残らない情報だけが違う" := Resolved.Ignorable a b
-reading_phrase builtinsWord : "意味を定めている解析器の組み込み関数の表" := Resolved.builtins
-reading_noun builtinWord : "組み込み関数の表の行" := Resolved.Builtin
-reading_phrase builtinFn (b : Resolved.Builtin) : "{b}の対応する登録簿の関数" := b.fn
-reading_phrase builtinNameF (b : Resolved.Builtin) : "{b}の解析器での関数名" := b.name
-reading_phrase builtinContext (b : Resolved.Builtin) : "{b}のシグネチャの番号" := b.contextId
-reading_phrase builtinOf (name : String) (cid : Int) : "解析器の関数名：{name}とシグネチャの番号：{cid}に対応する登録簿の関数（表に無ければ値なし）" := Resolved.builtin? name cid
-reading_phrase builtinNameOf (f : FnId) : "登録簿の関数{f}の、解析器での関数名とシグネチャの番号" := Resolved.builtinName f
-reading_phrase builtinFnsWord : "組み込み関数の表が指す登録簿の関数の一覧" := Resolved.builtinFns
-reading_phrase rExprColRef (c : Resolved.ColId) (t : SqlType) : "型{t}の、識別番号{c}の列の参照" := Resolved.Expr.colRef c t
-reading_phrase rExprLit (t : SqlType) (v : Value) : "型{t}の定数{v}" := Resolved.Expr.lit t v
-reading_phrase rExprCall (f : FnRef) (sig : Signature) (args : List Resolved.Expr) : "{f}を{sig}で引数{args}に適用する、解析済みの式" := Resolved.Expr.call f sig args
-reading_phrase scanTable (name : String) (cols : List Resolved.ScanCol) : "テーブル{name}を読み、列{cols}を出す走査" := Resolved.Scan.table name cols
-reading_phrase scanFilter (input : Resolved.Scan) (pred : Resolved.Expr) : "{input}の行のうち{pred}が真の行を残す走査" := Resolved.Scan.filter input pred
-reading_phrase scanColMk (id : Resolved.ColId) (i : Nat) (n : String) (t : Resolved.Ty) : "識別番号：{id}、位置：{i}、名前：{n}、型：{t}の走査の列" := Resolved.ScanCol.mk id i n t
-reading_phrase scanColId (c : Resolved.ScanCol) : "{c}の識別番号" := c.id
-reading_phrase scanColIndex (c : Resolved.ScanCol) : "{c}の宣言上の位置" := c.index
-reading_phrase scanColName (c : Resolved.ScanCol) : "{c}の列名" := c.name
-reading_phrase scanColType (c : Resolved.ScanCol) : "{c}の解析器上の型" := c.type
-reading_phrase tyKnown (t : SqlType) : "値の意味を扱う型{t}" := Resolved.Ty.known t
-reading_phrase tyNoValue (kind : String) : "値の意味論が扱わない型（解析器での名前は{kind}）" := Resolved.Ty.noValue kind
-reading_phrase refusalKind (r : Resolved.Refusal) : "{r}の分類（対応範囲外か道具の失敗か）" := r.kind
-reading_phrase refusalIllScoped (f : Resolved.ScopeFault) : "木の不整合{f}" := Resolved.Refusal.illScoped f
-reading_phrase refusalNoValueRead (t c k : String) : "テーブル{t}の列{c}（型：{k}）を式が読むこと" := Resolved.Refusal.noValueRead t c k
-reading_phrase refusalNoValueOutput (t c k : String) : "テーブル{t}の列{c}（型：{k}）を出力すること" := Resolved.Refusal.noValueOutput t c k
-reading_phrase refusalInternalName (n : String) : "出力の列の名前{n}が解析器の内部の名前であること" := Resolved.Refusal.outputNameInternal n
-reading_phrase refusalNoOutput : "出力の列が無いこと" := Resolved.Refusal.noOutputColumn
-reading_phrase scopeColumnDisagrees (t : String) (i : Nat) : "テーブル{t}の位置{i}の列が宣言と食い違うこと" := Resolved.ScopeFault.columnDisagrees t i
-reading_phrase refusalToolFailure : "道具の側の失敗（解析結果の不整合）" := Resolved.RefusalKind.toolFailure
-reading_noun readRefusalWord : "解析器の答えの読み取りの拒否理由" := Resolved.ReadRefusal
-reading_phrase fRuleOf (β : Type) : "メッセージの項目の先頭を読む規則（結果は{β}）" := Resolved.FRule β
-reading_phrase messageRule {β : Type} (t : String) (allowed : List String) (f : Resolved.FRule β) :
-    "型の名前が{t}で、項目が{allowed}にあるメッセージを{f}で読む規則" := Resolved.message t allowed f
+reading_phrase scanMayFail {U : Type} (env : Env) (db : GoogleSql.Resolved.FullDb U) (sc : GoogleSql.Resolved.Scan) (e : SqlError) :
+    "走査の木{sc}は、{env}のもとで{db}に対して、エラー{e}で失敗しうる" := GoogleSql.Resolved.Scan.MayFail env db sc e
+reading_noun rawStmtWord : "読んだ問い合わせ文" note "型つきモデルの文に、is_value_table が既定値で書かれていたかどうかを加えたもの。" := GoogleSql.Resolved.RawStmt
+reading_phrase rawStmtForget (r : GoogleSql.Resolved.RawStmt) : "{r}から作った型つきモデルの文" := r.forget
+reading_phrase rawStmtErase (r : GoogleSql.Resolved.RawStmt) : "{r}から型つきモデルに残らない情報を消した文" := r.erase
+reading_phrase rawStmtOfStmt (q : GoogleSql.Resolved.QueryStmt) : "{q}から、残らない情報を全部既定の値にした読んだ文" := GoogleSql.Resolved.RawStmt.ofStmt q
+reading_phrase answerRuleWord : "解析器の答えの読み書きの規則" := GoogleSql.Resolved.answerRule
+reading_phrase ruleParse {α β : Type} (r : GoogleSql.Resolved.Rule α β) : "{r}の読む向き" := r.parse
+reading_phrase ruleUnparse {α β : Type} (r : GoogleSql.Resolved.Rule α β) : "{r}の書き戻す向き" := r.unparse
+reading_phrase ignorableOf (a b : Proto.Msg) : "{a}と{b}は、どちらも規則が書き戻した答えで、型つきモデルに残らない情報だけが違う" := GoogleSql.Resolved.Ignorable a b
+reading_phrase builtinsWord : "意味を定めている解析器の組み込み関数の表" := GoogleSql.Resolved.builtins
+reading_noun builtinWord : "組み込み関数の表の行" := GoogleSql.Resolved.Builtin
+reading_phrase builtinFn (b : GoogleSql.Resolved.Builtin) : "{b}の対応する登録簿の関数" := b.fn
+reading_phrase builtinNameF (b : GoogleSql.Resolved.Builtin) : "{b}の解析器での関数名" := b.name
+reading_phrase builtinContext (b : GoogleSql.Resolved.Builtin) : "{b}のシグネチャの番号" := b.contextId
+reading_phrase builtinOf (name : String) (cid : Int) : "解析器の関数名：{name}とシグネチャの番号：{cid}に対応する登録簿の関数（表に無ければ値なし）" := GoogleSql.Resolved.builtin? name cid
+reading_phrase builtinNameOf (f : FnId) : "登録簿の関数{f}の、解析器での関数名とシグネチャの番号" := GoogleSql.Resolved.builtinName f
+reading_phrase builtinFnsWord : "組み込み関数の表が指す登録簿の関数の一覧" := GoogleSql.Resolved.builtinFns
+reading_phrase rExprColRef (c : GoogleSql.Resolved.ColId) (t : SqlType) : "型{t}の、識別番号{c}の列の参照" := GoogleSql.Resolved.Expr.colRef c t
+reading_phrase rExprLit (t : SqlType) (v : Value) : "型{t}の定数{v}" := GoogleSql.Resolved.Expr.lit t v
+reading_phrase rExprCall (f : FnRef) (sig : Signature) (args : List GoogleSql.Resolved.Expr) : "{f}を{sig}で引数{args}に適用する、解析済みの式" := GoogleSql.Resolved.Expr.call f sig args
+reading_phrase scanTable (name : String) (cols : List GoogleSql.Resolved.ScanCol) : "テーブル{name}を読み、列{cols}を出す走査" := GoogleSql.Resolved.Scan.table name cols
+reading_phrase scanFilter (input : GoogleSql.Resolved.Scan) (pred : GoogleSql.Resolved.Expr) : "{input}の行のうち{pred}が真の行を残す走査" := GoogleSql.Resolved.Scan.filter input pred
+reading_phrase scanColMk (id : GoogleSql.Resolved.ColId) (i : Nat) (n : String) (t : GoogleSql.Resolved.Ty) : "識別番号：{id}、位置：{i}、名前：{n}、型：{t}の走査の列" := GoogleSql.Resolved.ScanCol.mk id i n t
+reading_phrase scanColId (c : GoogleSql.Resolved.ScanCol) : "{c}の識別番号" := c.id
+reading_phrase scanColIndex (c : GoogleSql.Resolved.ScanCol) : "{c}の宣言上の位置" := c.index
+reading_phrase scanColName (c : GoogleSql.Resolved.ScanCol) : "{c}の列名" := c.name
+reading_phrase scanColType (c : GoogleSql.Resolved.ScanCol) : "{c}の解析器上の型" := c.type
+reading_phrase tyKnown (t : SqlType) : "値の意味を扱う型{t}" := GoogleSql.Resolved.Ty.known t
+reading_phrase tyNoValue (kind : String) : "値の意味論が扱わない型（解析器での名前は{kind}）" := GoogleSql.Resolved.Ty.noValue kind
+reading_phrase refusalKind (r : GoogleSql.Resolved.Refusal) : "{r}の分類（対応範囲外か道具の失敗か）" := r.kind
+reading_phrase refusalIllScoped (f : GoogleSql.Resolved.ScopeFault) : "木の不整合{f}" := GoogleSql.Resolved.Refusal.illScoped f
+reading_phrase refusalNoValueRead (t c k : String) : "テーブル{t}の列{c}（型：{k}）を式が読むこと" := GoogleSql.Resolved.Refusal.noValueRead t c k
+reading_phrase refusalNoValueOutput (t c k : String) : "テーブル{t}の列{c}（型：{k}）を出力すること" := GoogleSql.Resolved.Refusal.noValueOutput t c k
+reading_phrase refusalInternalName (n : String) : "出力の列の名前{n}が解析器の内部の名前であること" := GoogleSql.Resolved.Refusal.outputNameInternal n
+reading_phrase refusalNoOutput : "出力の列が無いこと" := GoogleSql.Resolved.Refusal.noOutputColumn
+reading_phrase scopeColumnDisagrees (t : String) (i : Nat) : "テーブル{t}の位置{i}の列が宣言と食い違うこと" := GoogleSql.Resolved.ScopeFault.columnDisagrees t i
+reading_phrase refusalToolFailure : "道具の側の失敗（解析結果の不整合）" := GoogleSql.Resolved.RefusalKind.toolFailure
+reading_noun readRefusalWord : "解析器の答えの読み取りの拒否理由" := GoogleSql.Resolved.ReadRefusal
+reading_phrase fRuleOf (β : Type) : "メッセージの項目の先頭を読む規則（結果は{β}）" := GoogleSql.Resolved.FRule β
+reading_phrase messageRule {β : Type} (t : String) (allowed : List String) (f : GoogleSql.Resolved.FRule β) :
+    "型の名前が{t}で、項目が{allowed}にあるメッセージを{f}で読む規則" := GoogleSql.Resolved.message t allowed f
 
 /-! ### Examples of the conversion -/
 
-reading_noun exInputs : "例の入力テーブル宣言の一覧（raw.orders だけ）" := Resolved.Examples.inputs
-reading_noun exOrdersScan : "例の raw.orders の走査（6 列、識別番号 1 から 6）" := Resolved.Examples.ordersScan
-reading_noun exEvents : "例の架空のテーブル raw.events の宣言（INT64 と BOOL のほか、値の意味論が扱わない型の列を持つ）" := Resolved.Examples.events
-reading_noun exEventsStmt : "例の文 SELECT n FROM raw.events WHERE flag の解析済みの形" := Resolved.Examples.eventsStmt
-reading_noun exStgItem : "例の変換したノード staging.stg_open" := Resolved.Examples.stgItem
-reading_noun exMartItem : "例の変換したノード mart.open_orders" := Resolved.Examples.martItem
-reading_noun exValidOrders : "例の mart.valid_orders の解析済みの文" := Resolved.Examples.validOrders
-reading_noun exValidOrdersQuery : "例の mart.valid_orders の変換後に期待するクエリ" := Resolved.Examples.validOrdersQuery
-reading_phrase exOrdersDb (stamp : String) : "例の入力（raw.orders の行、時刻の列の値は{stamp}）" := Resolved.Examples.ordersDb stamp
+reading_noun exInputs : "例の入力テーブル宣言の一覧（raw.orders だけ）" := GoogleSql.Resolved.Examples.inputs
+reading_noun exOrdersScan : "例の raw.orders の走査（6 列、識別番号 1 から 6）" := GoogleSql.Resolved.Examples.ordersScan
+reading_noun exEvents : "例の架空のテーブル raw.events の宣言（INT64 と BOOL のほか、値の意味論が扱わない型の列を持つ）" := GoogleSql.Resolved.Examples.events
+reading_noun exEventsStmt : "例の文 SELECT n FROM raw.events WHERE flag の解析済みの形" := GoogleSql.Resolved.Examples.eventsStmt
+reading_noun exStgItem : "例の変換したノード staging.stg_open" := GoogleSql.Resolved.Examples.stgItem
+reading_noun exMartItem : "例の変換したノード mart.open_orders" := GoogleSql.Resolved.Examples.martItem
+reading_noun exValidOrders : "例の mart.valid_orders の解析済みの文" := GoogleSql.Resolved.Examples.validOrders
+reading_noun exValidOrdersQuery : "例の mart.valid_orders の変換後に期待するクエリ" := GoogleSql.Resolved.Examples.validOrdersQuery
+reading_phrase exOrdersDb (stamp : String) : "例の入力（raw.orders の行、時刻の列の値は{stamp}）" := GoogleSql.Resolved.Examples.ordersDb stamp
 
 /-! ## Declared schemas -/
 
@@ -579,20 +579,20 @@ reading_phrase translatedOf (S : List Schema.Table) (items : List Translate.Item
 reading_phrase translateModel (items : List Translate.Item) : "{items}の、全件置換のノードからなる形式モデル" := Translate.model items
 reading_phrase translateStmts (items : List Translate.Item) : "{items}の解決済みの文の並び" := Translate.stmts items
 reading_phrase nodeMeaningOf (env : Env) : "{env}のもとでのクエリの意味によるノードの実行の意味" := Translate.nodeMeaning env
-reading_phrase closureStmtsSemOf {U : Type} (env : Env) (L : Resolved.Layout) (stmts : List (String × Translate.Stmt)) (target : String) :
+reading_phrase closureStmtsSemOf {U : Type} (env : Env) (L : GoogleSql.Resolved.Layout) (stmts : List (String × Translate.Stmt)) (target : String) :
     "{env}のもとで、テーブルとビューを作る文{stmts}の、{target}についての意味（取り出す配置は{L}）" := Translate.closureStmtsSem (U := U) env L stmts target
-reading_phrase stmtsSemRuns {U : Type} (env : Env) (L : Resolved.Layout) (stmts : List (String × Resolved.QueryStmt)) (target : String)
-    (db : Resolved.FullDb U) (o : Outcome Sql.Table) :
+reading_phrase stmtsSemRuns {U : Type} (env : Env) (L : GoogleSql.Resolved.Layout) (stmts : List (String × GoogleSql.Resolved.QueryStmt)) (target : String)
+    (db : GoogleSql.Resolved.FullDb U) (o : Outcome GoogleSql.Table) :
     "{o}は、{env}のもとで{stmts}を{db}に対して順に実行し、{target}を配置{L}で値のモデルに取り出したときに許される結果である" := Translate.stmtsSem env L stmts target db o
-reading_phrase closureStmtsRuns {U : Type} (env : Env) (L : Resolved.Layout) (stmts : List (String × Translate.Stmt)) (target : String)
-    (db : Resolved.FullDb U) (o : Outcome Sql.Table) :
+reading_phrase closureStmtsRuns {U : Type} (env : Env) (L : GoogleSql.Resolved.Layout) (stmts : List (String × Translate.Stmt)) (target : String)
+    (db : GoogleSql.Resolved.FullDb U) (o : Outcome GoogleSql.Table) :
     "{o}は、{env}のもとで{stmts}（テーブルとビューを作る文）を{db}に対して実行したときの、{target}について許される結果である（取り出す配置は{L}）" := Translate.closureStmtsSem env L stmts target db o
-reading_phrase runStmtsOf {U : Type} (env : Env) (stmts : List (String × Resolved.QueryStmt)) (db : Resolved.FullDb U) (o : Outcome (Resolved.FullDb U)) :
+reading_phrase runStmtsOf {U : Type} (env : Env) (stmts : List (String × GoogleSql.Resolved.QueryStmt)) (db : GoogleSql.Resolved.FullDb U) (o : Outcome (GoogleSql.Resolved.FullDb U)) :
     "{o}は、{env}のもとで{stmts}を{db}に対して順に実行したときに許される結果である" := Translate.RunStmts env stmts db o
-reading_phrase eraseOutcomeOf {U : Type} (L : Resolved.Layout) (o : Outcome (Resolved.FullDb U)) : "{o}を配置{L}で値のモデルのデータベースの結果にしたもの" := Translate.eraseOutcome L o
+reading_phrase eraseOutcomeOf {U : Type} (L : GoogleSql.Resolved.Layout) (o : Outcome (GoogleSql.Resolved.FullDb U)) : "{o}を配置{L}で値のモデルのデータベースの結果にしたもの" := Translate.eraseOutcome L o
 reading_phrase itemStmt (it : Translate.Item) : "{it}の解決済みの文" := it.stmt
 reading_phrase itemTables (it : Translate.Item) : "{it}の変換に使った宣言" := it.tables
-reading_phrase scanTablesOf (sc : Resolved.Scan) : "走査の木{sc}が読むテーブルの名前" := Translate.scanTables sc
+reading_phrase scanTablesOf (sc : GoogleSql.Resolved.Scan) : "走査の木{sc}が読むテーブルの名前" := Translate.scanTables sc
 reading_phrase closureStmtsOf (items : List Translate.Item) : "{items}の、テーブルとビューを作る文の並び" := Translate.closureStmts items
 reading_phrase translationItems (t : Translate.Translation) : "{t}の変換したノードの並び" := t.items
 reading_phrase translationStmts (t : Translate.Translation) : "{t}のテーブルとビューを作る文の並び" := t.stmts

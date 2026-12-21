@@ -1,15 +1,15 @@
-import Flowtract.Sql.Registry
+import Flowtract.GoogleSql.Registry
 
 /-!
-# Flowtract.Resolved.Syntax — the consumed fragment of the GoogleSQL Resolved AST
+# Flowtract.GoogleSql.Resolved.Syntax — the consumed fragment of the GoogleSQL Resolved AST
 
 A typed model of the part of the Resolved AST (the output of the GoogleSQL analyzer) that
 Flowtract gives a meaning to. It keeps the form of the analyzer's tree: columns are
 identified by **column ids**, a table scan lists the columns it provides with their
 position in the **full** declared schema, and a scan node refers to the columns of the
-scan below it by id. Nothing here is positional in the sense of `Flowtract.Sql.Query`;
-the conversion into that positional model is `Flowtract.Resolved.convert`, and that the
-conversion keeps the meaning is a theorem (`Flowtract.Resolved.convert_preserves`).
+scan below it by id. Nothing here is positional in the sense of `Flowtract.GoogleSql.Query`;
+the conversion into that positional model is `Flowtract.GoogleSql.Resolved.convert`, and that the
+conversion keeps the meaning is a theorem (`Flowtract.GoogleSql.Resolved.convert_preserves`).
 
 | Here | Resolved AST |
 |---|---|
@@ -26,9 +26,9 @@ reading the analyzer's output into this model, and refusing what has no place, i
 part of this file.
 -/
 
-namespace Flowtract.Resolved
+namespace Flowtract.GoogleSql.Resolved
 
-open Flowtract.Sql (SqlType Value FnRef Signature)
+open Flowtract.GoogleSql (SqlType Value FnRef Signature)
 
 /-- 意味: 解析器が列に付ける識別番号。1 つの文の中で、列（テーブルの列、計算した列）を
 名前ではなくこの番号で指す。
@@ -135,4 +135,4 @@ structure QueryStmt where
   scan : Scan
   deriving DecidableEq
 
-end Flowtract.Resolved
+end Flowtract.GoogleSql.Resolved

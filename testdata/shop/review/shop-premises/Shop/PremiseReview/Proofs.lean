@@ -13,7 +13,7 @@ orders is empty conforms to the declarations and satisfies the assumption.
 
 namespace Shop.PremiseReview
 
-open Flowtract Flowtract.Sql Flowtract.Verify
+open Flowtract Flowtract.GoogleSql Flowtract.Verify
 
 theorem amountsPositive_post : postGoal Shop.PremiseReview.Goals.model Shop.amountsPositive [] :=
   Shop.amountsPositive_post

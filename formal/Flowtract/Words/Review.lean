@@ -308,12 +308,12 @@ reading_phrase conditionSections (t : Describe.ConditionText) : "{t}を役割つ
 
 reading_phrase exOrder (i a : Int) : "例の注文の行（注文 ID {i}、金額 {a}）" := Examples.Incremental.order i a
 reading_phrase exOrderDml (i a : Int) : "DML の例の注文の行（注文 ID {i}、金額 {a}）" := Examples.Dml.order i a
-reading_phrase exFixed (t : Sql.Table) : "どの入力でも{t}を返して成功する例のクエリの意味" := Examples.Incremental.fixed t
+reading_phrase exFixed (t : GoogleSql.Table) : "どの入力でも{t}を返して成功する例のクエリの意味" := Examples.Incremental.fixed t
 reading_phrase exSalesAppend (fr : Pipeline.FullRefresh) : "例の、追加で更新する増分更新のノード（全件更新の宣言は{fr}）"
   note "作成のクエリの結果は注文 1・2、増分クエリの結果は注文 3。" := Examples.Incremental.salesAppend fr
 reading_noun exDbAbsent : "mart.sales がまだ無い例の入力" := Examples.Incremental.dbAbsent
-reading_phrase exDbWith (rows : Sql.Table) : "mart.sales があって行が{rows}である例の入力" := Examples.Incremental.dbWith rows
-reading_phrase exWorld (res : Digest → Option (Pipeline.NodeProgram Sql.Query)) (g : Dependency.Graph) (sp : SpecIdentity) :
+reading_phrase exDbWith (rows : GoogleSql.Table) : "mart.sales があって行が{rows}である例の入力" := Examples.Incremental.dbWith rows
+reading_phrase exWorld (res : Digest → Option (Pipeline.NodeProgram GoogleSql.Query)) (g : Dependency.Graph) (sp : SpecIdentity) :
     "例の検査器の一式（解決表：{res}、依存グラフ：{g}、仕様：{sp}）" := Examples.Incremental.world res g sp
 reading_phrase exResInc (m : Pipeline.UpdateMethod) : "更新方式が{m}の、例の増分更新の解決表" := Examples.Incremental.resInc m
 reading_noun exGOk : "増分クエリの自己参照を記録した例の依存グラフ" := Examples.Incremental.gOk
@@ -753,7 +753,7 @@ reading_phrase posOfIs (ns : List String) (n : String) (i : Nat) : "{ns}で、{n
 reading_phrase nameAtIs (ns : List String) (i : Nat) (n : String) : "{ns}で、位置{i}は{n}という名前で示される" := Reading.nameAt? ns i = some n
 reading_phrase columnsForIs (ds : List Schema.Table) (t : String) (ns : List String) : "{ds}から、{t}の表の列名は{ns}と 1 つに決まる" := Reading.columnsFor? ds t = some ns
 reading_phrase partKindTechnical (f : String) : "{f}は、技術的な定義として扱われる項目である" := (Reading.partKind f).technical = true
-reading_phrase restrictToWords (db : Sql.Database) (ts : List String) : "{db}のうち、{ts}にあるテーブルだけを残した見え方" := restrictTo db ts
+reading_phrase restrictToWords (db : GoogleSql.Database) (ts : List String) : "{db}のうち、{ts}にあるテーブルだけを残した見え方" := restrictTo db ts
 reading_phrase rowKindFolded (f : String) (ns : Option (List String)) : "{f}は、値から読み取れたテーブル名の一覧が{ns}のとき、たたんで示す項目である" := (Reading.rowKind f ns).folded = true
 
 end Flowtract.Words

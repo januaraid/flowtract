@@ -38,7 +38,7 @@ The illegitimate self-references and the dependency cycle on the graph are the e
 
 namespace Flowtract.Examples.Incremental
 
-open Flowtract Flowtract.Sql Flowtract.Pipeline Flowtract.Examples
+open Flowtract Flowtract.GoogleSql Flowtract.Pipeline Flowtract.Examples
 
 /-! ## 1. The update of one table -/
 

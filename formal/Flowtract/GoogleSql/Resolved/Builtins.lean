@@ -1,17 +1,17 @@
-import Flowtract.Sql.CoreFns
+import Flowtract.GoogleSql.CoreFns
 
 /-!
-# Flowtract.Resolved.Builtins — which built-in functions of the analyzer have a meaning
+# Flowtract.GoogleSql.Resolved.Builtins — which built-in functions of the analyzer have a meaning
 
 The analyzer names the function of a call by a name (`GoogleSQL:$add`) and a signature
 number (`context_id`, the number of the signature in the analyzer's own list of built-in
 signatures). The table of this file says which of these pairs stand for which function of
-the function registry (`Flowtract.Sql.Registry`). A pair that is not in the table has no
+the function registry (`Flowtract.GoogleSql.Registry`). A pair that is not in the table has no
 formal meaning here: the call is refused, never mapped to a function with a similar name.
 
 The table decides only **which** function is meant. Whether the registry gives the call a
 meaning for the argument and result types the analyzer resolved is decided, per call, by
-the registry itself (`Registry.core.entry`, in `Flowtract.Resolved.read`): the table
+the registry itself (`Registry.core.entry`, in `Flowtract.GoogleSql.Resolved.read`): the table
 states no types of its own.
 
 That the analyzer's pair means the registered function — that `GoogleSQL:$add` with
@@ -21,9 +21,9 @@ GoogleSQL, which is a trust boundary (`Flowtract.TrustBoundary`). The numbers we
 from answers of the pinned analyzer build.
 -/
 
-namespace Flowtract.Resolved
+namespace Flowtract.GoogleSql.Resolved
 
-open Flowtract.Sql (FnId Registry)
+open Flowtract.GoogleSql (FnId Registry)
 
 /-- 意味: 解析器の組み込み関数の表の 1 行。解析器での関数の名前、シグネチャの番号、対応する
 レジストリの関数。
@@ -70,11 +70,11 @@ theorem builtins_registered :
   · intro b hb
     simp only [builtins, List.mem_cons, List.not_mem_nil, or_false] at hb
     rcases hb with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-      simp [Registry.core, Sql.addSpec, Sql.equalSpec, Sql.lessSpec, Sql.notSpec,
-        Sql.isNullSpec, Sql.absSpec, Sql.andSpec, Sql.orSpec]
+      simp [Registry.core, GoogleSql.addSpec, GoogleSql.equalSpec, GoogleSql.lessSpec, GoogleSql.notSpec,
+        GoogleSql.isNullSpec, GoogleSql.absSpec, GoogleSql.andSpec, GoogleSql.orSpec]
   · intro id hid
     simp only [Registry.core, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil,
       or_false] at hid
     rcases hid with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
 
-end Flowtract.Resolved
+end Flowtract.GoogleSql.Resolved

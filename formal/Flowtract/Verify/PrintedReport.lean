@@ -198,7 +198,7 @@ theorem coverage_success_every_prestate (E : Elab) (c : Checkers) (hc : Checkers
     (h : rowCoverage c r p = some cv) (hu : cv.update = .every) :
     ∃ rd sem, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧
       versionSem E r.impl.version r.spec.target = some sem ∧
-      ∀ (db : Sql.Database) (pre : Pipeline.PreState), asDenote E (rowUsed c r p) db →
+      ∀ (db : GoogleSql.Database) (pre : Pipeline.PreState), asDenote E (rowUsed c r p) db →
         (∃ t, sem (Pipeline.withPre db r.spec.target pre) (.success t)) ∧
         ∀ o, sem (Pipeline.withPre db r.spec.target pre) o → ∃ t, o = .success t := by
   have hpr := coverage_only_proved c r p cv h (Or.inr (by rw [hu]; decide))
@@ -220,7 +220,7 @@ end Flowtract
 
 namespace Flowtract.Verify
 
-open Flowtract Flowtract.Sql Flowtract.Pipeline
+open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
 open Flowtract.Adapter (Json)
 
 /-! ## The counterexamples of the printed report -/

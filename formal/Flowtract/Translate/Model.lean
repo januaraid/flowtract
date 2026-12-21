@@ -1,6 +1,6 @@
 import Flowtract.Adapter.Read
-import Flowtract.Analyzer.Request
-import Flowtract.Resolved.Convert
+import Flowtract.GoogleSql.Analyzer.Request
+import Flowtract.GoogleSql.Resolved.Convert
 import Flowtract.Schema.Import
 import Flowtract.Pipeline
 
@@ -9,7 +9,7 @@ import Flowtract.Pipeline
 
 A translation (`Flowtract.Translate.step`) ends, when it succeeds, with a `Translation`:
 the target, its dependency closure in dependency order, for every node of the closure the
-query of the formal model (`Flowtract.Sql.Query`) with its output columns and the tables
+query of the formal model (`Flowtract.GoogleSql.Query`) with its output columns and the tables
 it reads, the declared schemas of the external input tables, and the identification of
 everything that took part. This file defines that value and the two forms in which it is
 written:
@@ -33,7 +33,7 @@ that a later step can read it from the compiled module and need not parse a comm
 namespace Flowtract.Translate
 
 open Flowtract.Adapter (Json)
-open Flowtract.Sql (SqlType Value Query)
+open Flowtract.GoogleSql (SqlType Value Query)
 
 /-- 意味: 変換の答えの形式の名前。 -/
 def outputFormat : String := "flowtract-translate-output/2"
@@ -65,11 +65,11 @@ structure NodeOut where
   read (`Pipeline.ClosureNode.view`). Otherwise the node is a table. -/
   view : Bool
   query : Query
-  columns : List Resolved.DerivedColumn
+  columns : List GoogleSql.Resolved.DerivedColumn
   reads : List String
-  /-- The resolved statement the query was converted from (`Resolved.read` of the decoded
+  /-- The resolved statement the query was converted from (`GoogleSql.Resolved.read` of the decoded
   answer of the analyzer). Not written into the answer. -/
-  stmt : Resolved.QueryStmt
+  stmt : GoogleSql.Resolved.QueryStmt
   /-- The tables the statement was analysed and converted against. Not written into the
   answer. -/
   tables : List Schema.Table
@@ -87,11 +87,11 @@ structure Bundle where
   descriptorSha256 : String
   identity : String
   abiVersion : Nat
-  runtime : Analyzer.Runtime
+  runtime : GoogleSql.Analyzer.Runtime
   /-- For which architecture, and with which CPU features, the embedded machine code was
   compiled. Judged by `Translate.step`; not written into the answer, which is the same on
   every machine. -/
-  machine : Analyzer.Machine
+  machine : GoogleSql.Analyzer.Machine
   deriving DecidableEq, Repr
 
 /-- 意味: 成功した変換の結果。対象、依存の順に並べた依存閉包、ノードごとの形式モデルのクエリ、
@@ -106,7 +106,7 @@ structure Translation where
   /-- The declared schemas of the external input tables the closure reads. -/
   sources : List Schema.Table
   bundle : Bundle
-  settings : Analyzer.Settings
+  settings : GoogleSql.Analyzer.Settings
   schemasSha256 : String
   /-- The artifact files that were read: option, file name, SHA-256. -/
   artifacts : List (String × String × String)
@@ -151,8 +151,8 @@ statement says what is proved (with the name of the theorem) and what is trusted
 証明されていること（定理の名前つき）と、信頼していることを分けて述べる。 -/
 def trustStatements : List String :=
   [ "The analyzer is a WebAssembly module that the Flowtract project builds from the published GoogleSQL source (identity.analyzer); it is not a product or a guarantee of the authors of GoogleSQL. That it resolves a statement as BigQuery does is assumed, not proved. An answer is matched with its request by the identifier of the request only: the answer repeats neither the SQL text nor the catalog. What is checked of its content: the tables the resolved statement scans are the tables the other entry point of the analyzer listed for the node, and every scanned column agrees with the catalog of the request. That the shell sent the bytes of each request and returned the bytes of the module's answer, the WebAssembly runtime and the operating system are trusted.",
-    "The answer of the analyzer is decoded with the descriptor set of that build (Flowtract.Proto.decode) and read by rules that can be written back (Flowtract.Resolved.read). Proved: the bytes are an encoding of the decoded message, and two inputs decoded to the same message carry the same content (Flowtract.Proto.decode_faithful); an accepted answer is exactly what the rules write back from what they read, an answer with any other field or value is refused, and two answers read as the same statement differ only in a fixed list of ignorable information (Flowtract.Resolved.read_written, read_refuses_unwritten, read_determines). Trusted: that the specification of the encoding these theorems use is the protocol-buffer encoding, that the descriptor set describes the messages of the module, and the reason given for each kind of ignorable information (the list is in Flowtract.Resolved.Read).",
-    "The conversion of the resolved statement into the query of the formal model keeps the meaning (theorem Flowtract.Resolved.convert_preserves) with respect to the meaning the specification gives to the resolved statement (Flowtract.Resolved.sem). That this meaning is the meaning of GoogleSQL and of BigQuery is assumed, not proved; the pair of function name and signature number of the analyzer is read as the registered function of that name and signature (one entry per pair, proved: Flowtract.Resolved.Examples.builtins_injective, Flowtract.Resolved.builtinName_of_builtin), and that this is the function BigQuery runs is part of the same assumption.",
+    "The answer of the analyzer is decoded with the descriptor set of that build (Flowtract.Proto.decode) and read by rules that can be written back (Flowtract.GoogleSql.Resolved.read). Proved: the bytes are an encoding of the decoded message, and two inputs decoded to the same message carry the same content (Flowtract.Proto.decode_faithful); an accepted answer is exactly what the rules write back from what they read, an answer with any other field or value is refused, and two answers read as the same statement differ only in a fixed list of ignorable information (Flowtract.GoogleSql.Resolved.read_written, read_refuses_unwritten, read_determines). Trusted: that the specification of the encoding these theorems use is the protocol-buffer encoding, that the descriptor set describes the messages of the module, and the reason given for each kind of ignorable information (the list is in Flowtract.GoogleSql.Resolved.Read).",
+    "The conversion of the resolved statement into the query of the formal model keeps the meaning (theorem Flowtract.GoogleSql.Resolved.convert_preserves) with respect to the meaning the specification gives to the resolved statement (Flowtract.GoogleSql.Resolved.sem). That this meaning is the meaning of GoogleSQL and of BigQuery is assumed, not proved; the pair of function name and signature number of the analyzer is read as the registered function of that name and signature (one entry per pair, proved: Flowtract.GoogleSql.Resolved.Examples.builtins_injective, Flowtract.GoogleSql.Resolved.builtinName_of_builtin), and that this is the function BigQuery runs is part of the same assumption.",
     "Only the query of each node was translated. That the framework creates the table of a node by replacing it with the result of that query, and a logical view with the query of its node, is the premise of the standard update statements (outsidePremises); the statements the framework sends are in no compiled artifact.",
     "Tables and logical views are different in the model (Flowtract.Pipeline.closureSem): a table holds the result of its query from the moment its node is run; a logical view holds its query, nothing is evaluated when its node is run, and a node that reads the view evaluates the query of the view at that moment. A view target is translated only when every node of its closure is a view; what is said of it is said of its evaluation on the inputs of any moment of reference. Only a view whose query cannot fail (the exact fragment, Flowtract.Pipeline.exactOut) is translated. Assumed, not proved, about how BigQuery evaluates a reader of such a view: it runs one statement with the query of the view in the place of the view; a successful run returns the rows of the query of the view followed by the reader (observed in a finite number of cases); and the run may fail when an expression of the reader fails on a row of the view with no filter of a view applied, also on a row the filter of the view drops, because the expressions of the one statement may be evaluated in any order (the model permits that failure: Flowtract.Pipeline.withViews, Flowtract.Pipeline.inlined_permitted), and in no other case. The resolved-statement side of Flowtract.Translate.step_sound treats views by the same definition, so that theorem does not check this assumption. A view whose query may fail, a view target whose closure contains a table, and a materialized view are refused.",
     "The schema of the table of a node of the closure is not declared: it is derived from the node's own translation (the names and types of its output columns, in output order, every column NULLABLE) and given to the analyzer for the statements of the later nodes. That the framework and BigQuery create the table with exactly these columns in this order is assumed, not proved.",
@@ -306,14 +306,14 @@ def valueJson : Value → Json
 mutual
 /-- 意味: 形式モデルの式を、JSON の値として書いたもの。列の参照は位置、定数は型と値、関数の
 呼び出しは関数の名前・`SAFE.` かどうか・シグネチャ・引数。 -/
-def exprJson : Sql.Expr → Json
+def exprJson : GoogleSql.Expr → Json
   | .col i => .obj [("kind", .str "column"), ("position", nat i)]
   | .lit t v => .obj [("kind", .str "literal"), ("type", .str (typeName t)), ("value", valueJson v)]
   | .call f sig args =>
     .obj [("kind", .str "call"), ("function", .str f.id), ("safe", .bool f.safe),
       ("parameterTypes", strs (sig.params.map typeName)), ("resultType", .str (typeName sig.ret)),
       ("arguments", .arr (exprsJson args))]
-def exprsJson : List Sql.Expr → List Json
+def exprsJson : List GoogleSql.Expr → List Json
   | [] => []
   | e :: es => exprJson e :: exprsJson es
 end
@@ -353,13 +353,13 @@ def sourceJson (t : Schema.Table) : Json :=
         some (.obj [("declaredPosition", nat i), ("name", .str c.name),
           ("type", .str c.type.name), ("reason", .str (droppedReason c))])))]
 
-def runtimeJson (r : Analyzer.Runtime) : Json :=
+def runtimeJson (r : GoogleSql.Analyzer.Runtime) : Json :=
   .obj [("name", .str r.name), ("version", .str r.version), ("maxWasmStack", nat r.maxWasmStack),
     ("memoryLimit", nat r.memoryLimit), ("fuel", nat r.fuel),
     ("freshInstancePerCall", .bool r.freshInstancePerCall), ("machineCode", .str r.machineCode),
     ("nanCanonicalization", .bool r.nanCanonicalization)]
 
-def settingsJson (s : Analyzer.Settings) : Json :=
+def settingsJson (s : GoogleSql.Analyzer.Settings) : Json :=
   .obj [("productMode", .str s.productMode), ("statementKinds", strs s.statementKinds),
     ("defaultTimeZone", .str s.defaultTimeZone), ("errorMessageMode", .str s.errorMessageMode),
     ("pruneUnusedColumns", .bool s.pruneUnusedColumns),
@@ -420,14 +420,14 @@ def valueLean : Value → String
 
 mutual
 /-- 意味: 形式モデルの式を、Lean の式として書いたもの。 -/
-def exprLean : Sql.Expr → String
+def exprLean : GoogleSql.Expr → String
   | .col i => "(.col " ++ toString i ++ ")"
   | .lit t v => "(.lit " ++ typeLean t ++ " " ++ valueLean v ++ ")"
   | .call f sig args =>
     "(.call ⟨" ++ leanStr f.id ++ ", " ++ (if f.safe then "true" else "false") ++ "⟩ ⟨[" ++
       ", ".intercalate (sig.params.map typeLean) ++ "], " ++ typeLean sig.ret ++ "⟩ [" ++
       exprsLean args ++ "])"
-def exprsLean : List Sql.Expr → String
+def exprsLean : List GoogleSql.Expr → String
   | [] => ""
   | [e] => exprLean e
   | e :: f :: es => exprLean e ++ ", " ++ exprsLean (f :: es)
@@ -454,7 +454,7 @@ def Translation.render (t : Translation) : String :=
   "import Flowtract.Pipeline\nimport Flowtract.Schema\n\n" ++
   "/-!\nWritten by `flowtract translate`. NO VERIFICATION WAS PERFORMED OR ESTABLISHED.\n\n" ++
   "The formal model of the compiled SQL of the target below and of its dependency closure:\n" ++
-  "one query (`Flowtract.Sql.Query`) per node, in dependency order, each node a table or a\n" ++
+  "one query (`Flowtract.GoogleSql.Query`) per node, in dependency order, each node a table or a\n" ++
   "logical view (`Flowtract.Pipeline.ClosureNode`), and the declared schemas of the external\n" ++
   "input tables. A column of a query is a position in the model table of its\n" ++
   "source (`Flowtract.Schema.Table.modelSchema`). This file states no requirement and proves\n" ++
@@ -464,7 +464,7 @@ def Translation.render (t : Translation) : String :=
   String.join (trustStatements.map fun x => "* " ++ commentSafe x ++ "\n") ++
   "* " ++ commentSafe "The schemas of the external input tables are the ones declared in Lean (`inputs`); that the real tables have them is an outside premise." ++ "\n" ++
   "-/\n\n" ++
-  "namespace Translated\n\nopen Flowtract Flowtract.Sql\n\n" ++
+  "namespace Translated\n\nopen Flowtract Flowtract.GoogleSql\n\n" ++
   "/-- The target of the translation. -/\ndef target : String := " ++ leanStr t.target ++ "\n\n" ++
   "/-- The declared schemas of the external input tables the closure reads. -/\n" ++
   "def inputs : List Schema.Table := [" ++

@@ -250,7 +250,7 @@ normal execution and in the trust statements.
 計算する入力についても、手で証明した「失敗する実行」の反例が確認されうること、そのような反例は実際の
 BigQuery ではおそらく再現しないことを述べた文。正常実行への反例の報告と、信頼境界の文に書く。 -/
 def droppedRowLimit : String :=
-  "The formal model permits the failure of an expression of the select list also on a row that the WHERE filter drops (Flowtract.Sql.Query.RowErr: the model assumes no order of evaluation between the filter and the select list). So a WHERE guard does not exclude a run-time error of a select-list expression in the model, and a failing run on such a row is a confirmable counterexample to normal execution although an evaluation that filters first succeeds; such a counterexample most likely does not reproduce on BigQuery. Ways out: a stated assumption on the input, or the SAFE. form of the function."
+  "The formal model permits the failure of an expression of the select list also on a row that the WHERE filter drops (Flowtract.GoogleSql.Query.RowErr: the model assumes no order of evaluation between the filter and the select list). So a WHERE guard does not exclude a run-time error of a select-list expression in the model, and a failing run on such a row is a confirmable counterexample to normal execution although an evaluation that filters first succeeds; such a counterexample most likely does not reproduce on BigQuery. Ways out: a stated assumption on the input, or the SAFE. form of the function."
 
 /-- 意味: 反例が確認された報告の、最初の行に書く理由。 -/
 def counterexampleHeadline (s : Summary) : String :=
@@ -335,8 +335,8 @@ def trustStatements : List String :=
     "Trusted in addition: the build tool lake and the Lean compiler, that is, that the compiled files of the first phase are the compilation of source files, and of the source files the reader takes for the sources of the project; for the compiled modules of a package at a fixed revision, which is used as found, also that lake builds a module again when its source or what it imports has changed (lake does not see a file that a source of such a package reads while it is compiled). Trusted as program code that is proved nowhere: the copying of the sources and the comparison that shows the copy to be the content of one moment (not seen: a file that is changed and changed back between the two readings through a memory mapping, or by a program that also sets the times of the file back; a link on the way to a named path that is pointed elsewhere and pointed back in quick succession between the two times the way is looked at (on Windows the change time of a junction follows such a change with a lag); a directory on the way to a named path that is no link and is exchanged by renames for another one and exchanged back between the two times the way is looked at; a change on a file system that does not keep which file a file is and when it was changed, or whose clock differs from the clock of this machine), the manifest written for the copy, and the lock. Which files lake compiles is what the lakefile of the project, and of a package it requires, says; in the lakefile.toml of the copy of the project and of a copied package Flowtract takes out the keys of the output directories (buildDir, leanLibDir, nativeLibDir, binDir, irDir) and sets, for the project, the directory of the fetched packages, and changes nothing else. Not covered by the copy: a file outside the project directory and outside the directories of the copied packages that a lakefile names as a source or that a source reads while it is compiled by an absolute path or by a path that leaves its package; such a file is read where it is, at the moment the build reads it. A package named by a local path that is configured by a lakefile written in Lean, or for which the manifest names another configuration file than lakefile.toml, is outside the supported range: the run ends before anything is built.",
     "The compiled modules of the packages that are used as found — the packages the manifest of the project names at a fixed revision of a repository, Mathlib for example, and the formal package of Flowtract, which is part of the tool and which a project names by a local path — are the files lake resolves for the project: before lake is started, Flowtract reads from the files of the repository of a package at a fixed revision that it is a repository of its own at the revision the manifest names, and asks git, where git can be started, whether the repository it works on there is that one and none above it (local changes in a checkout are not looked for), lake is told where they are and fetches and checks out none (nor does it download the compiled release of a package whose own lakefile asks for one), lake builds their modules in their own directories when it finds them out of date, the run does not build them from nothing, and the bytes of the modules of a package at a fixed revision are compared with nothing. Of the formal package, when the project names it by a local path, every compiled module the project loads must have the size and the 64-bit hash (the hash function of the Lean runtime, which is not a cryptographic hash) of the compiled module this tool was built with, and a module the tool does not have is refused: the name of the package identifies nothing, and a formal package that was changed and compiled again is not used. That comparison is program code of the verifier; it reads the file again after the module was loaded, it does not withstand a file constructed to have the same size and hash, and it is not made for a formal package that a project obtains as a package at a fixed revision. How a package was fetched and built is outside Flowtract. Checked of them: the declarations that the semantics digest covers are compared with the ones of this tool; every declaration a theorem or a goal refers to is checked again by the kernel (which shows that it is well typed, not that it is the compilation of its source), and every axiom a theorem reaches, in whatever package, is collected, so that a proof resting on an axiom other than the permitted three is not accepted; and those of their declarations that the specification and the proof goals refer to are part of the identification described above and of the identification of the requirement system, so that a change of a definition the specification depends on changes them, and a change during the run, after the first phase, ends the run. Not detected: a compiled module of a package at a fixed revision that was altered before the run, unless its declarations covered by these identifications differ. Such a module can change what the source files of the project mean when they are compiled — an added macro, notation, elaborator, instance or coercion can make the compiled requirement another one than its source text says — and it can give a declaration that the identifications do not cover another content than its source.",
     "The Lean distribution is the one the toolchain selection of the project names; the version and the source revision written in its compiled files must be those of the Lean this tool was built with, and its content is not compared with anything.",
-    "What a proved goal says about the SQL of this run is a theorem (Flowtract.Verify.postGoal_run, Flowtract.Verify.successGoal_run, Flowtract.Verify.verified_run, Flowtract.Verify.verified_normal_run): on every database that conforms to the declared schemas (columns, types, and no NULL in a column declared REQUIRED that the value model keeps: Flowtract.Resolved.FullConforms and Flowtract.Verify.FullRequired), has the declared input tables and satisfies all the stated assumptions, running the resolved statements read from the analyzer's answers of this run has a successful outcome and no other outcome, and every successful outcome gives a target that satisfies the statement of every postcondition proposition. Its only premise about the translation is that the translation step delivered it; what the translation itself rests on is stated above. Normal execution is a statement about the formal SQL semantics: failures that semantics does not have (quotas, resource limits, permissions, failures of the framework or of the job) are not excluded by it.",
-    "A proposition is reported as counterexample only when the Lean kernel accepted a theorem of the project as a proof that the data of a constant of the project are a counterexample for the model of this run (Flowtract.Verify.postRefutes, runRefutes): the data name declared input tables only, every row has exactly the columns of the value model, no value of a column declared REQUIRED is NULL (the same schema premise as that of the proof goals, Flowtract.Verify.InputRow), and the data satisfy the stated assumptions the goal of the proposition is stated under (the common assumptions and the individual assumptions of the proposition; for normal execution all stated assumptions), the formal model permits the presented run on them, and that run violates the statement or is not a success; allowed axioms only. The question is put over the tree of the model of this run and over the tree of the data the verifier read from the constant, which the kernel must find equal to the tree of the constant itself (Flowtract.Verify.certPostRefutes and certRunRefutes, equivalent to the refutation by certPostRefutes_iff and certRunRefutes_iff), so the data printed in a report are the data the theorem is about. A candidate for which any of this is not confirmed is reported as not confirmed and is not a counterexample. A counterexample is one in the formal model: nothing was run on BigQuery, the model permits every result the documented semantics does not exclude, and a run it permits need not occur on a real system; the execution context of the presented run is not reported. Where the data of a failing run state a cause (the node, the part of its query, the row, the kind of the error and optionally the function call with its argument values), that cause is part of the proposition the kernel confirmed (Flowtract.Verify.Counterexample.Caused, for closures of tables whose queries have no ORDER BY and LIMIT) and is reported as confirmed: it is one cause that exists in the formal model, never shown to be the only one. Where the data state no cause, no place and no kind of error is confirmed. In both cases the report may add, clearly apart and marked as auxiliary, what an evaluator of the specification computes for the reader; that is not part of what the kernel confirmed, and where the evaluator computes no failure on the input, the report says so. That a complete input database of the formal model exists for the input of a confirmed counterexample — every declared table with every declared column, conforming to the declared schemas and satisfying the stated assumptions, on which the resolved statements permit the presented outcome — is a theorem of the specification (Flowtract.Verify.counterexample_realizable); in that database no column declared REQUIRED that the value model keeps holds NULL (Flowtract.Verify.FullRequired); it says nothing about a real environment, and the contents of the columns outside the value model are abstract in the model (for a REQUIRED column outside the value model nothing more is said than that its cells hold such an abstract content). Proofs and counterexamples speak about the same contents of the declared input tables: one definition says what a row of an input table is (Flowtract.Verify.InputRow), it is the schema premise of every proof goal and what the data of a counterexample have to satisfy, and the declared input tables of every database a goal speaks about can be written as such data (Flowtract.Verify.admissible_data). A difference remains for tables that are not declared inputs (the state of the target table before the run, for example): a goal speaks also about databases that have them, and the data of a counterexample cannot name them. Where the data state a function call as part of a cause, confirmed is that a call of that function inside the expression of the stated part gives the stated error on the stated argument values and that this error is then a permitted result of the whole expression (Flowtract.Verify.Counterexample.caused_call: every function of the core registry hands an error of an argument on, Flowtract.Sql.Registry.core_propagates); not that it is the only permitted result. In machine-readable documents every INT64 value is a text of decimal digits with its type beside it, never a JSON number. " ++ droppedRowLimit ++ " Trusted as for a proof: the kernel, the loading of the compiled modules, and the code of the verifier that reads the data, writes their tree as a literal, puts the question and records the answer.",
+    "What a proved goal says about the SQL of this run is a theorem (Flowtract.Verify.postGoal_run, Flowtract.Verify.successGoal_run, Flowtract.Verify.verified_run, Flowtract.Verify.verified_normal_run): on every database that conforms to the declared schemas (columns, types, and no NULL in a column declared REQUIRED that the value model keeps: Flowtract.GoogleSql.Resolved.FullConforms and Flowtract.Verify.FullRequired), has the declared input tables and satisfies all the stated assumptions, running the resolved statements read from the analyzer's answers of this run has a successful outcome and no other outcome, and every successful outcome gives a target that satisfies the statement of every postcondition proposition. Its only premise about the translation is that the translation step delivered it; what the translation itself rests on is stated above. Normal execution is a statement about the formal SQL semantics: failures that semantics does not have (quotas, resource limits, permissions, failures of the framework or of the job) are not excluded by it.",
+    "A proposition is reported as counterexample only when the Lean kernel accepted a theorem of the project as a proof that the data of a constant of the project are a counterexample for the model of this run (Flowtract.Verify.postRefutes, runRefutes): the data name declared input tables only, every row has exactly the columns of the value model, no value of a column declared REQUIRED is NULL (the same schema premise as that of the proof goals, Flowtract.Verify.InputRow), and the data satisfy the stated assumptions the goal of the proposition is stated under (the common assumptions and the individual assumptions of the proposition; for normal execution all stated assumptions), the formal model permits the presented run on them, and that run violates the statement or is not a success; allowed axioms only. The question is put over the tree of the model of this run and over the tree of the data the verifier read from the constant, which the kernel must find equal to the tree of the constant itself (Flowtract.Verify.certPostRefutes and certRunRefutes, equivalent to the refutation by certPostRefutes_iff and certRunRefutes_iff), so the data printed in a report are the data the theorem is about. A candidate for which any of this is not confirmed is reported as not confirmed and is not a counterexample. A counterexample is one in the formal model: nothing was run on BigQuery, the model permits every result the documented semantics does not exclude, and a run it permits need not occur on a real system; the execution context of the presented run is not reported. Where the data of a failing run state a cause (the node, the part of its query, the row, the kind of the error and optionally the function call with its argument values), that cause is part of the proposition the kernel confirmed (Flowtract.Verify.Counterexample.Caused, for closures of tables whose queries have no ORDER BY and LIMIT) and is reported as confirmed: it is one cause that exists in the formal model, never shown to be the only one. Where the data state no cause, no place and no kind of error is confirmed. In both cases the report may add, clearly apart and marked as auxiliary, what an evaluator of the specification computes for the reader; that is not part of what the kernel confirmed, and where the evaluator computes no failure on the input, the report says so. That a complete input database of the formal model exists for the input of a confirmed counterexample — every declared table with every declared column, conforming to the declared schemas and satisfying the stated assumptions, on which the resolved statements permit the presented outcome — is a theorem of the specification (Flowtract.Verify.counterexample_realizable); in that database no column declared REQUIRED that the value model keeps holds NULL (Flowtract.Verify.FullRequired); it says nothing about a real environment, and the contents of the columns outside the value model are abstract in the model (for a REQUIRED column outside the value model nothing more is said than that its cells hold such an abstract content). Proofs and counterexamples speak about the same contents of the declared input tables: one definition says what a row of an input table is (Flowtract.Verify.InputRow), it is the schema premise of every proof goal and what the data of a counterexample have to satisfy, and the declared input tables of every database a goal speaks about can be written as such data (Flowtract.Verify.admissible_data). A difference remains for tables that are not declared inputs (the state of the target table before the run, for example): a goal speaks also about databases that have them, and the data of a counterexample cannot name them. Where the data state a function call as part of a cause, confirmed is that a call of that function inside the expression of the stated part gives the stated error on the stated argument values and that this error is then a permitted result of the whole expression (Flowtract.Verify.Counterexample.caused_call: every function of the core registry hands an error of an argument on, Flowtract.GoogleSql.Registry.core_propagates); not that it is the only permitted result. In machine-readable documents every INT64 value is a text of decimal digits with its type beside it, never a JSON number. " ++ droppedRowLimit ++ " Trusted as for a proof: the kernel, the loading of the compiled modules, and the code of the verifier that reads the data, writes their tree as a literal, puts the question and records the answer.",
     "Whether a requirement is the right requirement, and whether its Lean statement says what was intended, is not established by any proof. People judge it.",
     "The stated assumptions and the declared schemas of the external input tables are premises of the proofs. Of a declared schema the premises are: the columns of the value model with their types, and for a column of the value model with the mode REQUIRED that it holds no NULL; Flowtract generates them from the declaration, and the author states nothing twice. For a REQUIRED column outside the value model (a type without value semantics, a collation), for a REQUIRED field inside a STRUCT and for a REPEATED column no such premise is stated, and none is needed, because no converted statement reads them. A constraint that BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY) is never a premise unless it is stated as an assumption. The columns of intermediate tables and of the target are never taken as REQUIRED. That they hold in a real environment is confirmed outside Flowtract (they are listed in the report as outside premises and as assumptions needing outside confirmation). An assumption is listed there because it is among the hypotheses of an accepted proof, not because the proof could not do without it.",
     "The verified object is the formal model of the given compiled artifacts. That these artifacts are what production runs, that the compile conditions are exhaustive, that the compiled SQL is valid in the real BigQuery environment, and that nothing outside the dependency closure writes the tables is not established.",
@@ -478,7 +478,7 @@ def theoremFactJson (f : TheoremFact) : Json :=
 
 /-- 意味: SQL の値 1 つを、報告に書く文字にしたもの。NULL は `NULL`、真偽値は `TRUE`・`FALSE`、整数は
 10 進の数字。 -/
-def valueText : Sql.Value → String
+def valueText : GoogleSql.Value → String
   | none => "NULL"
   | some (.bool true) => "TRUE"
   | some (.bool false) => "FALSE"
@@ -496,12 +496,12 @@ JSON の数ではなく、10 進の数字の文字列（負なら先頭に `-`�
 一覧（`columnTypes`）を添える。
 
 例: `9223372036854775807` は `{"type":"INT64","value":"9223372036854775807"}`。 -/
-def valueJson : Sql.Value → Json
+def valueJson : GoogleSql.Value → Json
   | none => .null
   | some (.bool b) => .obj [("type", .str "BOOL"), ("value", .bool b)]
   | some (.int n) => .obj [("type", .str "INT64"), ("value", .str (toString n))]
 
-def rowsJson (t : Sql.Table) : Json := .arr (t.map fun r => .arr (r.map valueJson))
+def rowsJson (t : GoogleSql.Table) : Json := .arr (t.map fun r => .arr (r.map valueJson))
 
 /-- 意味: 宣言されたテーブルの、値のモデルに残した列の名前（宣言の順）。反例のデータの行は、この列を
 この順に持つ。 -/
@@ -532,7 +532,7 @@ def targetTypes (i : Input) : List String :=
   | some n => n.columns.map fun c => Translate.typeName c.type
   | none => []
 
-def errorName : Sql.SqlError → String
+def errorName : GoogleSql.SqlError → String
   | .overflow => "overflow (the result is outside the range of INT64)"
   | .unknownColumn => "unknown column"
   | .unknownTable => "unknown table"
@@ -540,7 +540,7 @@ def errorName : Sql.SqlError → String
   | .unformalized => "not formalized"
 
 /-- 意味: エラーの種類の、機械可読の名前。 -/
-def errorCode : Sql.SqlError → String
+def errorCode : GoogleSql.SqlError → String
   | .overflow => "overflow"
   | .unknownColumn => "unknownColumn"
   | .unknownTable => "unknownTable"
@@ -548,7 +548,7 @@ def errorCode : Sql.SqlError → String
   | .unformalized => "unformalized"
 
 /-- 意味: クエリの箇所を言葉にしたもの。 -/
-def partText : Sql.ErrorPart → String
+def partText : GoogleSql.ErrorPart → String
   | .filter => "the filter (WHERE) expression"
   | .filterNotBool => "the value of the filter (WHERE) expression, which cannot be read as BOOL"
   | .select k => "expression " ++ toString k ++ " of the select list (counted from 0)"
@@ -584,7 +584,7 @@ def realizabilityText : String :=
 
 /-- **What a confirmed counterexample says about the execution context**: nothing. The
 confirmed claim (`Counterexample.Presents`) is that the model permits the presented outcome on
-the input in *some* execution context (`Sql.Ctx`: the moment of the run, the default time zone,
+the input in *some* execution context (`GoogleSql.Ctx`: the moment of the run, the default time zone,
 the session user, the query parameters); which one is not part of the claim, so none is
 reported, and none is guessed. When the supported range grows to functions that read the
 context, the context they read becomes part of what must be stated and confirmed (plan,
@@ -691,29 +691,29 @@ def causeJson (i : Input) (confirmed : Bool) (c : Cause) : Json :=
       else "Stated by the author of the candidate. The candidate was NOT confirmed, so this cause is not a confirmed fact."))]
 
 /-- **Where the presented failure arises, computed for the report.** The nodes are run in
-order with the evaluator of `Flowtract.Sql.Run`; for the first node with a row on which
+order with the evaluator of `Flowtract.GoogleSql.Run`; for the first node with a row on which
 the evaluator computes an error, the node, the row and the error are named. This is an
 explanation computed by Flowtract next to the confirmed fact (that the model permits a
 failure on the input, which the kernel checked); it takes no part in any judgement, and it
 is empty when the evaluator computes nothing (a closure with a view, for example).
 
-意味: 提示された失敗がどこで起こるかを、報告のために計算したもの。ノードを順に `Flowtract.Sql.Run` の
+意味: 提示された失敗がどこで起こるかを、報告のために計算したもの。ノードを順に `Flowtract.GoogleSql.Run` の
 評価器で実行し、評価器がエラーを計算した行を持つ最初のノードについて、ノード・行・エラーを挙げる。
 確認された事実（モデルがその入力で失敗を許すこと。カーネルが検査した）に添える説明であり、判定には
 関わらない。評価器が何も計算しないとき（論理ビューのある閉包など）は空。 -/
-def failureDetail (m : Model) (cx : Counterexample) : List (String × Sql.Row × String) :=
-  let rec go : List (String × Pipeline.ClosureNode Sql.Query) → Sql.Database →
-      List (String × Sql.Row × String)
+def failureDetail (m : Model) (cx : Counterexample) : List (String × GoogleSql.Row × String) :=
+  let rec go : List (String × Pipeline.ClosureNode GoogleSql.Query) → GoogleSql.Database →
+      List (String × GoogleSql.Row × String)
     | [], _ => []
     | (n, .table ⟨q, none⟩) :: rest, db =>
       match db q.source with
       | none => []
       | some rows =>
-        match q.output Sql.Registry.core cxCtx rows with
+        match q.output GoogleSql.Registry.core cxCtx rows with
         | some t => go rest (Pipeline.setTable db n t)
         | none =>
           rows.filterMap fun r =>
-            match q.runRow Sql.Registry.core cxCtx r with
+            match q.runRow GoogleSql.Registry.core cxCtx r with
             | some (.error e) => some (n, r, errorName e)
             | _ => none
     | _ :: _, _ => []
@@ -1416,7 +1416,7 @@ def causeLines (i : Input) (confirmed : Bool) (c : Cause) : List String :=
   (if confirmed then ["          " ++ causeScope] ++
     (if c.call.isSome then ["          " ++ callScope] else []) else [])
 
-def tableLines (indent : String) (columns : List String) (t : Sql.Table) : List String :=
+def tableLines (indent : String) (columns : List String) (t : GoogleSql.Table) : List String :=
   [indent ++ "columns: " ++ (if columns.isEmpty then "(by position)" else ", ".intercalate columns)] ++
   (if t.isEmpty then [indent ++ "(no rows)"] else
     t.map fun r => indent ++ "row: " ++ ", ".intercalate (r.map valueText))
@@ -1786,7 +1786,7 @@ theorem with it, so a module left over from another run makes the proof not acce
 例: `def «R-01.positive».post : Prop := Flowtract.Verify.postGoal model Shop.amountsPositive []`。 -/
 def goalsModule (i : Input) (namespaceName : Lean.Name) (imports : List Lean.Name) : String :=
   let stated := fun (p : Spec.Proposition) => i.system.commonAssumptions ++ p.assumptions
-  "import Flowtract.Verify\nimport Flowtract.Sql.Lemmas\n" ++ String.join (imports.map fun m => "import " ++ m.toString ++ "\n") ++
+  "import Flowtract.Verify\nimport Flowtract.GoogleSql.Lemmas\n" ++ String.join (imports.map fun m => "import " ++ m.toString ++ "\n") ++
   "\n/-!\nGenerated by Flowtract from the compiled artifacts of one run. NOTHING IS PROVED HERE.\n\n" ++
   "The formal model of the dependency closure of " ++ inComment i.translation.target ++ " and the proof\n" ++
   "goals of its requirement system. A proof of a goal is a theorem whose type is the goal.\n" ++
@@ -1794,7 +1794,7 @@ def goalsModule (i : Input) (namespaceName : Lean.Name) (imports : List Lean.Nam
   (if i.model.inputs.all (·.modelRequired.isEmpty) then "" else
     "Every goal has as a premise that the input tables have their declared schemas: no NULL in a\ncolumn declared `mode := .required` below (`Flowtract.Verify.InputRow`).\n") ++
   "A verification is established only if the goal of normal execution (`normalExecution`) is\nproved as well.\n-/\n\n" ++
-  "namespace " ++ namespaceName.toString ++ "\n\nopen Flowtract Flowtract.Sql\n\n" ++
+  "namespace " ++ namespaceName.toString ++ "\n\nopen Flowtract Flowtract.GoogleSql\n\n" ++
   "/-- The formal model of this run. -/\ndef model : Flowtract.Verify.Model :=\n  " ++
   i.model.lean ++ "\n\n" ++
   String.join (i.system.propositions.map fun p =>
@@ -1844,7 +1844,7 @@ def contextOf (i : Input) (imports : List String) (library : List Digest)
     Assist.Context :=
   { toolVersions := i.toolVersions
     semanticsDigest := i.toolSemantics
-    registry := Sql.Registry.core
+    registry := GoogleSql.Registry.core
     imports := imports
     library := library
     text := text

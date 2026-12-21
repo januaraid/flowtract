@@ -1,12 +1,12 @@
-import Flowtract.Analyzer.Pinned
+import Flowtract.GoogleSql.Analyzer.Pinned
 import Flowtract.Proto.Decode
 import Flowtract.Schema
 
 /-!
-# Flowtract.Analyzer.Request — the requests sent to the analyzer
+# Flowtract.GoogleSql.Analyzer.Request — the requests sent to the analyzer
 
 Every byte the analyzer module receives is built here, from the pinned settings
-(`Flowtract.Analyzer.settings`), the SQL text of one node and the catalog of the tables
+(`Flowtract.GoogleSql.Analyzer.settings`), the SQL text of one node and the catalog of the tables
 that statement may read. The shell transports the bytes and knows nothing of their
 content.
 
@@ -56,7 +56,7 @@ that reads its table.** The owner's rule (eighth directive §4) is that the mere
 of a column whose values have no formal semantics does not refuse a target. That holds
 for the second class — a statement that selects an INT64 column under a BOOL condition
 is translated although its table also has TIMESTAMP, JSON, GEOGRAPHY, NUMERIC, STRING or
-DATE columns (`Flowtract.Resolved.Examples.owner_example_request`,
+DATE columns (`Flowtract.GoogleSql.Resolved.Examples.owner_example_request`,
 `owner_example_convert`) — and it does **not** hold for the third class. The reason:
 the only way to analyse without such a column is to leave it out of the catalog, and
 that is not safe as long as the use of the column cannot be seen. A reference to the
@@ -77,10 +77,10 @@ weaker statement; the mode is a premise of the proof goals, `Verify.InputRow`, a
 the analysis).
 -/
 
-namespace Flowtract.Analyzer
+namespace Flowtract.GoogleSql.Analyzer
 
 open Flowtract.Proto (Msg Val)
-open Flowtract.Schema (ColType Field Mode Column Table)
+open Flowtract.Schema (ColType Field Mode Column)
 
 /-- 意味: 要求を作れない理由。解析器に見せるカタログに載せられない型の列がある（テーブル、列、型の
 名前つき）、またはテーブル名が `project.dataset.table` の形でない。 -/
@@ -164,7 +164,7 @@ end
 見せられない型の列は「なし」。 -/
 def Column.typeProto? (c : Column) : Option Msg :=
   if c.collation.isSome then none
-  else (Analyzer.typeProto? c.type).map fun p => if c.mode = .repeated then arrayType p else p
+  else (GoogleSql.Analyzer.typeProto? c.type).map fun p => if c.mode = .repeated then arrayType p else p
 
 /-- The type name a refusal shows for a column: the declared name, with the collation if
 that is what cannot be represented. -/
@@ -186,7 +186,7 @@ def nameParts? (table : String) : Option (String × String × String) :=
 /-- One table as `googlesql.SimpleTableProto`, under the name `nameInCatalog`. `name` and
 `full_name` are the full name in both registrations, so that the resolved statement
 names the table by its full name whichever way the SQL wrote it. -/
-def tableProto (t : Table) (nameInCatalog : String) : Except RequestRefusal Msg := do
+def tableProto (t : Schema.Table) (nameInCatalog : String) : Except RequestRefusal Msg := do
   let cols ← t.columns.mapM fun c =>
     match Column.typeProto? c with
     | some ty =>
@@ -227,7 +227,7 @@ def catalogProto (name : String) (tables catalogs : List Msg)
 
 例: `p.raw.orders` は、ルートのテーブル `p.raw.orders` と、カタログ `p` の中のカタログ `raw` の
 テーブル `orders` として登録される。 -/
-def catalog (s : Settings) (tables : List Table) : Except RequestRefusal Msg := do
+def catalog (s : Settings) (tables : List Schema.Table) : Except RequestRefusal Msg := do
   let parts ← tables.mapM fun t =>
     match nameParts? t.table with
     | some x => pure (t, x)
@@ -272,7 +272,7 @@ def analyzerOptions (s : Settings) : Msg :=
 
 /-- 意味: 1 つの文を解析する要求（`googlesql.local_service.AnalyzeRequest`）。設定、カタログ、SQL の
 文からなる。カタログに載せられないテーブルがあれば、理由を返す。 -/
-def analyzeRequest (s : Settings) (tables : List Table) (sql : String) :
+def analyzeRequest (s : Settings) (tables : List Schema.Table) (sql : String) :
     Except RequestRefusal Msg := do
   let cat ← catalog s tables
   pure (.mk "googlesql.local_service.AnalyzeRequest"
@@ -302,4 +302,4 @@ def tableNames? (m : Msg) : Option (List String) :=
           | _ => none).map fun xs => ".".intercalate xs
       | _ => none
 
-end Flowtract.Analyzer
+end Flowtract.GoogleSql.Analyzer

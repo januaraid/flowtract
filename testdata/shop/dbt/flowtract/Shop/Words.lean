@@ -14,7 +14,7 @@ what the definition means is for a person to judge.
 
 namespace Shop
 
-open Flowtract Flowtract.Sql
+open Flowtract Flowtract.GoogleSql
 
 reading_noun validOrdersColumnsWords : "有効な注文の表の列" note "order_id、customer_id、amount_cents。どれも INT64。" := validOrdersColumns
 reading_phrase qualifiesWords (order : Row) : "{order}は有効な注文である"

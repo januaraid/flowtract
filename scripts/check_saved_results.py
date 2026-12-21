@@ -286,7 +286,7 @@ def check_texts_read(x):
     r, project = x.r, x.made.project("dataform", "reads-text")
     note, toml = project / "Shop" / "PipelineTest" / "Note.lean", project / "flowtract.toml"
     note.write_text("-- 1\n", encoding="utf-8", newline="\n")
-    replace_in(project / "Shop" / "PipelineTest" / "Requirements.lean", "open Flowtract Flowtract.Sql\n", 'open Flowtract Flowtract.Sql\n\ndef note : String := include_str "Note.lean"\ndef settings : String := include_str "../../flowtract.toml"\n')
+    replace_in(project / "Shop" / "PipelineTest" / "Requirements.lean", "open Flowtract Flowtract.GoogleSql\n", 'open Flowtract Flowtract.GoogleSql\n\ndef note : String := include_str "Note.lean"\ndef settings : String := include_str "../../flowtract.toml"\n')
     results = x.fresh("results")
     code, _, err = r.run("verify", [*r.pipeline("dataform", project), "--save-result", results])
     lake(r, project)
@@ -652,7 +652,7 @@ def check_shared(x, results):
     shutil.copyfile(project / "lean-toolchain", common / "lean-toolchain")
     statement = """import Flowtract.Verify
 
-open Flowtract Flowtract.Sql
+open Flowtract Flowtract.GoogleSql
 
 /-- %sA statement shared by several projects. -/
 def Common.sharedStatement : ReqDef :=

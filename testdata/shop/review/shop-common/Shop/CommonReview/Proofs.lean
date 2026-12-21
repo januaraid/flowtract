@@ -15,7 +15,7 @@ conforms to the declarations and satisfies both assumptions.
 
 namespace Shop.CommonReview
 
-open Flowtract Flowtract.Sql Flowtract.Verify
+open Flowtract Flowtract.GoogleSql Flowtract.Verify
 
 theorem amountsPositive_post : postGoal Shop.CommonReview.Goals.model Shop.amountsPositive [noZeroAmountOrders] :=
   postGoal_mono (by simp) Shop.amountsPositive_post

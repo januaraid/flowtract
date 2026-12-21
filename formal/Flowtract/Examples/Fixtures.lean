@@ -1,5 +1,5 @@
 import Flowtract.Verification
-import Flowtract.Sql.CoreFns
+import Flowtract.GoogleSql.CoreFns
 
 /-!
 # Flowtract.Examples.Fixtures — a small complete world in which the verification is established
@@ -17,7 +17,7 @@ by examples.
 
 namespace Flowtract.Examples
 
-open Flowtract Flowtract.Sql Flowtract.Pipeline
+open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
 
 def qStg₀ : Query := keepAll "raw.orders"
 def qMart₀ : Query := keepAll "stg.orders"

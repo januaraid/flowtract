@@ -190,7 +190,7 @@ def zero_theorem(model, assumptions="[]", name="zeroOrder"):
 def proofs_module(ns, body, items, extra_imports=(), goals=None):
     """A module of proofs: the theorems in the namespace `<ns>.Cx`, the evidence as `<ns>.evidence`."""
     return ("".join(f"import {m}\n" for m in (goals or f"{ns}.Goals", "Flowtract.Verify.Counterexample", *extra_imports))
-            + f"\nnamespace {ns}.Cx\n\nopen Flowtract Flowtract.Sql Flowtract.Verify\n\n{body}\nend {ns}.Cx\n\nnamespace {ns}\n\n"
+            + f"\nnamespace {ns}.Cx\n\nopen Flowtract Flowtract.GoogleSql Flowtract.Verify\n\n{body}\nend {ns}.Cx\n\nnamespace {ns}\n\n"
             "def evidence : List Flowtract.Spec.Evidence :=\n  [ " + ",\n    ".join(items) + f" ]\n\nend {ns}\n")
 
 
@@ -533,7 +533,7 @@ class Scenes:
         project = self.project("dataform", "scene5-proved", TEST)
         write(module_path(project, TEST + ".OldGoals"), old)
         write(module_path(project, TEST + ".Stale"),
-              f"import {TEST}.Proofs\nimport {TEST}.OldGoals\nimport Flowtract.Verify.Counterexample\n\nnamespace {TEST}.Cx\n\nopen Flowtract Flowtract.Sql Flowtract.Verify\n\n"
+              f"import {TEST}.Proofs\nimport {TEST}.OldGoals\nimport Flowtract.Verify.Counterexample\n\nnamespace {TEST}.Cx\n\nopen Flowtract Flowtract.GoogleSql Flowtract.Verify\n\n"
               + body(f"{TEST}.OldGoals.model") + f"\nend {TEST}.Cx\n\nnamespace {TEST}\n\ndef staleEvidence : List Flowtract.Spec.Evidence :=\n  [ "
               + ",\n    ".join(['{ proposition := "T-01.from-orders", proof := ``Shop.PipelineTest.Proofs.rowsFromOrders, witness := ``Shop.PipelineTest.Proofs.sat }', cv.RUN_ITEM,
                                item(TEST, "T-01.from-orders", "swapped")]) + f" ]\n\nend {TEST}\n")
@@ -549,7 +549,7 @@ class Scenes:
     def scene6(self):
         print("scene 6: a failure of the select list on a row the filter drops (a limit of the model)")
         # `amount_cents + 1` overflows on the row, and the filter `amount_cents < 100` drops the row. The evaluator
-        # computes a success; the model permits the failure too (Flowtract.Sql.Query.RowErr), so the refutation of
+        # computes a success; the model permits the failure too (Flowtract.GoogleSql.Query.RowErr), so the refutation of
         # normal execution is provable by hand and is confirmed. The report has to say that the evaluator computed
         # no failure and that such a counterexample most likely does not reproduce on BigQuery (review R7, M-1).
         compiled = self.artifact("guarded")
@@ -618,7 +618,7 @@ class Scenes:
                    "[ { id := \"T-01.from-orders\", statement := ``Shop.PipelineTest.rowsFromOrders },\n                      { id := \"T-02.vacuous\", statement := ``Shop.PipelineTest.rowsFromOrders, assumptions := [``Shop.PipelineTest.impossible] } ]")
         impossible = "(hadm.2 _ (List.mem_singleton.2 rfl)).2.elim"
         write(module_path(project, TEST + ".Vacuous"),
-              f"import {TEST}.Proofs\n\nnamespace {TEST}.Proofs\n\nopen Flowtract Flowtract.Sql Flowtract.Verify\n\n"
+              f"import {TEST}.Proofs\n\nnamespace {TEST}.Proofs\n\nopen Flowtract Flowtract.GoogleSql Flowtract.Verify\n\n"
               f"theorem vacuousPost : postGoal {TEST}.Goals.model {TEST}.rowsFromOrders [{TEST}.impossible] :=\n  fun _ _ _ hadm _ => {impossible}\n\n"
               f"theorem vacuousRun : runGoal {TEST}.Goals.model [{TEST}.impossible] :=\n  fun _ _ hadm => {impossible}\n\nend {TEST}.Proofs\n\nnamespace {TEST}\n\n"
               "def vacuousEvidence : List Flowtract.Spec.Evidence :=\n  [ { proposition := \"T-01.from-orders\", proof := ``Shop.PipelineTest.Proofs.rowsFromOrders, witness := ``Shop.PipelineTest.Proofs.sat },\n"

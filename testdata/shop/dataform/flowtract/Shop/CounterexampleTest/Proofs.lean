@@ -18,7 +18,7 @@ A counterexample is one in the formal model. Nothing here was run on BigQuery.
 
 namespace Shop.CounterexampleTest.Proofs
 
-open Flowtract Flowtract.Sql Flowtract.Verify
+open Flowtract Flowtract.GoogleSql Flowtract.Verify
 
 /-- One order of 1 cent that is not cancelled; the final table holds its row. -/
 def oneCentOrder : Counterexample :=

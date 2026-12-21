@@ -1,12 +1,12 @@
-import Flowtract.Sql.Exact
-import Flowtract.Resolved.Convert
+import Flowtract.GoogleSql.Exact
+import Flowtract.GoogleSql.Resolved.Convert
 
 /-!
-# Flowtract.Resolved.Preserve — the conversion keeps the meaning
+# Flowtract.GoogleSql.Resolved.Preserve — the conversion keeps the meaning
 
 Two semantics are stated separately: `QueryStmt.sem` on the tree of the analyzer, over
-tables with every declared column (`Flowtract.Resolved.Sem`), and `Sql.srcSem` on the
-positional query, over tables of the value model (`Flowtract.Sql.Source`). Neither is
+tables with every declared column (`Flowtract.GoogleSql.Resolved.Sem`), and `GoogleSql.srcSem` on the
+positional query, over tables of the value model (`Flowtract.GoogleSql.Source`). Neither is
 defined through the other or through `convert`. The theorems here connect them.
 
 * `convert_preserves` — for a statement that `convert` accepts and a database that
@@ -14,7 +14,7 @@ defined through the other or through `convert`. The theorems here connect them.
   the permitted outcomes of the converted query on the erased database. It is an
   equivalence, not only the inclusion soundness needs: the two semantics give an engine
   the same freedom (an expression may be evaluated, and may fail, on a row the filter
-  drops; see the module text of `Flowtract.Resolved.Sem`).
+  drops; see the module text of `Flowtract.GoogleSql.Resolved.Sem`).
 * `unread_irrelevant` — two conforming databases with the same erasure give a converted
   statement the same permitted outcomes. The erasure keeps every row (multiplicity and
   order) and every value and NULL of the columns of the value model, and drops exactly
@@ -37,10 +37,10 @@ defined through the other or through `convert`. The theorems here connect them.
 * Nothing is proved about a statement `convert` refuses.
 -/
 
-namespace Flowtract.Resolved
+namespace Flowtract.GoogleSql.Resolved
 
 open Flowtract
-open Flowtract.Sql (SqlType Value Res Env SqlError okAll Pointwise Row Table)
+open Flowtract.GoogleSql (SqlType Value Res Env SqlError okAll Pointwise Row Table)
 
 variable {U : Type}
 
@@ -334,7 +334,7 @@ variable (env : Env) {table : String} {sc : Scope} {ρ : Binding U} {r : Row}
 mutual
 /-- A converted expression has, on the erased row, exactly the results the expression of
 the tree has on the row of the scan. -/
-theorem toSql_sem (hb : ScopeAgrees sc ρ r) : ∀ (e : Expr) (e' : Sql.Expr),
+theorem toSql_sem (hb : ScopeAgrees sc ρ r) : ∀ (e : Expr) (e' : GoogleSql.Expr),
     e.toSql table sc = .ok e' → ∀ res, e.Sem env ρ res ↔ e'.Sem env r res
   | .colRef c t, e', h, res => by
     simp only [Expr.toSql] at h
@@ -343,39 +343,39 @@ theorem toSql_sem (hb : ScopeAgrees sc ρ r) : ∀ (e : Expr) (e' : Sql.Expr),
       split at h
       · cases h
         obtain ⟨x, hx, hr⟩ := hb c p s hl
-        simp only [Expr.Sem, Sql.Expr.Sem, hx, hr]
+        simp only [Expr.Sem, GoogleSql.Expr.Sem, hx, hr]
       · cases h
     · cases h
     · cases h
   | .lit t v, e', h, res => by
     simp only [Expr.toSql, Except.ok.injEq] at h
     subst h
-    simp only [Expr.Sem, Sql.Expr.Sem]
+    simp only [Expr.Sem, GoogleSql.Expr.Sem]
   | .call f sig args, e', h, res => by
     simp only [Expr.toSql] at h
     split at h
     · rename_i as has
       cases h
-      simp only [Expr.Sem, Sql.Expr.Sem]
+      simp only [Expr.Sem, GoogleSql.Expr.Sem]
       constructor
       · rintro ⟨rs, hrs, hap⟩
         exact ⟨rs, (toSqlList_sem hb args as has rs).1 hrs, hap⟩
       · rintro ⟨rs, hrs, hap⟩
         exact ⟨rs, (toSqlList_sem hb args as has rs).2 hrs, hap⟩
     · cases h
-theorem toSqlList_sem (hb : ScopeAgrees sc ρ r) : ∀ (es : List Expr) (es' : List Sql.Expr),
+theorem toSqlList_sem (hb : ScopeAgrees sc ρ r) : ∀ (es : List Expr) (es' : List GoogleSql.Expr),
     Expr.toSqlList table sc es = .ok es' →
-      ∀ rs, Expr.SemAll env ρ es rs ↔ Sql.Expr.SemAll env r es' rs
+      ∀ rs, Expr.SemAll env ρ es rs ↔ GoogleSql.Expr.SemAll env r es' rs
   | [], es', h, rs => by
     simp only [Expr.toSqlList, Except.ok.injEq] at h
     subst h
-    simp only [Expr.SemAll, Sql.Expr.SemAll]
+    simp only [Expr.SemAll, GoogleSql.Expr.SemAll]
   | a :: as, es', h, rs => by
     simp only [Expr.toSqlList] at h
     split at h
     · rename_i a' as' ha has
       cases h
-      simp only [Expr.SemAll, Sql.Expr.SemAll]
+      simp only [Expr.SemAll, GoogleSql.Expr.SemAll]
       constructor
       · rintro ⟨x, rest, hx, hrest, rfl⟩
         exact ⟨x, rest, (toSql_sem hb a a' ha x).1 hx, (toSqlList_sem hb as as' has rest).1 hrest, rfl⟩
@@ -449,14 +449,14 @@ variable (env : Env) {table : String} {sc : Scope} {ρ : Binding U} {r : Row}
 /-- The results of the converted SELECT list on the erased row are exactly the weavings
 of the results of the computed columns on the row of the scan. -/
 theorem select_sem (hb : ScopeAgrees sc ρ r) :
-    ∀ (output : List (String × ColId)) (comp : List (ColId × Expr)) (sel : List Sql.Expr),
+    ∀ (output : List (String × ColId)) (comp : List (ColId × Expr)) (sel : List GoogleSql.Expr),
       selectOf table sc output comp = .ok sel → ∀ rs',
-        Sql.Expr.SemAll env r sel rs' ↔
+        GoogleSql.Expr.SemAll env r sel rs' ↔
           ∃ rs, Expr.SemAll env ρ (comp.map (·.2)) rs ∧ rs' = weave ρ output comp rs
   | [], [], sel, h, rs' => by
     simp only [selectOf, Except.ok.injEq] at h
     subst h
-    simp [Sql.Expr.SemAll, Expr.SemAll, weave]
+    simp [GoogleSql.Expr.SemAll, Expr.SemAll, weave]
   | [], (cid, e) :: comp, sel, h, rs' => by simp [selectOf] at h
   | (n, id) :: os, [], sel, h, rs' => by
     simp only [selectOf] at h
@@ -466,7 +466,7 @@ theorem select_sem (hb : ScopeAgrees sc ρ r) :
       obtain ⟨s, hl⟩ := passSlot_ok hp
       obtain ⟨x, hx, hr⟩ := hb id p s hl
       have ih := select_sem hb os [] sel' hsel
-      simp only [Sql.Expr.SemAll, Sql.Expr.Sem, hr, weave, cellRes, hx]
+      simp only [GoogleSql.Expr.SemAll, GoogleSql.Expr.Sem, hr, weave, cellRes, hx]
       constructor
       · rintro ⟨y, rest, rfl, hrest, rfl⟩
         obtain ⟨rs, hrs, rfl⟩ := (ih rest).1 hrest
@@ -486,7 +486,7 @@ theorem select_sem (hb : ScopeAgrees sc ρ r) :
         · rename_i e' sel' he hsel
           cases h
           have ih := select_sem hb os comp sel' hsel
-          simp only [Sql.Expr.SemAll, List.map_cons, Expr.SemAll]
+          simp only [GoogleSql.Expr.SemAll, List.map_cons, Expr.SemAll]
           constructor
           · rintro ⟨y, rest, hy, hrest, rfl⟩
             obtain ⟨rs, hrs, rfl⟩ := (ih rest).1 hrest
@@ -504,7 +504,7 @@ theorem select_sem (hb : ScopeAgrees sc ρ r) :
           obtain ⟨s, hl⟩ := passSlot_ok hp
           obtain ⟨x, hx, hr⟩ := hb id p s hl
           have ih := select_sem hb os ((cid, e) :: comp) sel' hsel
-          simp only [Sql.Expr.SemAll, Sql.Expr.Sem, hr, weave, hid, ↓reduceIte, cellRes, hx]
+          simp only [GoogleSql.Expr.SemAll, GoogleSql.Expr.Sem, hr, weave, hid, ↓reduceIte, cellRes, hx]
           constructor
           · rintro ⟨y, rest, rfl, hrest, rfl⟩
             obtain ⟨rs, hrs, rfl⟩ := (ih rest).1 hrest
@@ -521,7 +521,7 @@ theorem cellRes_not_error (ρ : Binding U) (id : ColId) (e : SqlError) :
 
 /-- An error among the woven results is an error of a computed column. -/
 theorem weave_error :
-    ∀ (output : List (String × ColId)) (comp : List (ColId × Expr)) (sel : List Sql.Expr),
+    ∀ (output : List (String × ColId)) (comp : List (ColId × Expr)) (sel : List GoogleSql.Expr),
       selectOf table sc output comp = .ok sel → ∀ rs : List Res, rs.length = comp.length →
         ∀ e, (.error e ∈ weave ρ output comp rs ↔ .error e ∈ rs)
   | [], [], sel, h, rs, hlen, e => by
@@ -577,7 +577,7 @@ theorem okAll_cons_eq {x : Res} {xs : List Res} {row : Row} (h : x :: xs = okAll
 /-- The woven results are the values `row` exactly when the computed columns have values
 and `row` shows the output columns of the row extended by those values. -/
 theorem weave_ok (hb : ScopeAgrees sc ρ r) :
-    ∀ (output : List (String × ColId)) (comp : List (ColId × Expr)) (sel : List Sql.Expr),
+    ∀ (output : List (String × ColId)) (comp : List (ColId × Expr)) (sel : List GoogleSql.Expr),
       selectOf table sc output comp = .ok sel → ∀ rs : List Res, rs.length = comp.length →
         ∀ row : Row, (weave ρ output comp rs = okAll row ↔
           ∃ vs, rs = okAll vs ∧
@@ -697,9 +697,9 @@ theorem weave_ok (hb : ScopeAgrees sc ρ r) :
 /-- The converted SELECT list has the values `row` on the erased row exactly when the
 projection of the tree has values and `row` shows its output columns. -/
 theorem select_ok (hb : ScopeAgrees sc ρ r) {output : List (String × ColId)}
-    {comp : List (ColId × Expr)} {sel : List Sql.Expr}
+    {comp : List (ColId × Expr)} {sel : List GoogleSql.Expr}
     (hsel : selectOf table sc output comp = .ok sel) (row : Row) :
-    Sql.Expr.SemAll env r sel (okAll row) ↔
+    GoogleSql.Expr.SemAll env r sel (okAll row) ↔
       ∃ vs, Expr.SemAll env ρ (comp.map (·.2)) (okAll vs) ∧
         Pointwise (OutCell (extend ρ (comp.map (·.1)) vs)) output row := by
   rw [select_sem env hb output comp sel hsel]
@@ -716,9 +716,9 @@ theorem select_ok (hb : ScopeAgrees sc ρ r) {output : List (String × ColId)}
 /-- The converted SELECT list may have the error `e` on the erased row exactly when a
 computed column of the tree may have it. -/
 theorem select_err (hb : ScopeAgrees sc ρ r) {output : List (String × ColId)}
-    {comp : List (ColId × Expr)} {sel : List Sql.Expr}
+    {comp : List (ColId × Expr)} {sel : List GoogleSql.Expr}
     (hsel : selectOf table sc output comp = .ok sel) (e : SqlError) :
-    (∃ rs', Sql.Expr.SemAll env r sel rs' ∧ .error e ∈ rs') ↔
+    (∃ rs', GoogleSql.Expr.SemAll env r sel rs' ∧ .error e ∈ rs') ↔
       ∃ rs, Expr.SemAll env ρ (comp.map (·.2)) rs ∧ .error e ∈ rs := by
   constructor
   · rintro ⟨rs', hrs', he⟩
@@ -736,8 +736,8 @@ end Select
 section Rows
 
 variable (env : Env) {table : String} {sc : Scope} {ρ : Binding U} {r : Row}
-  {pred : Expr} {f : Sql.Expr} {output : List (String × ColId)} {out : List ColId}
-  {comp : List (ColId × Expr)} {sel : List Sql.Expr}
+  {pred : Expr} {f : GoogleSql.Expr} {output : List (String × ColId)} {out : List ColId}
+  {comp : List (ColId × Expr)} {sel : List GoogleSql.Expr}
 
 /-- What filter, projection and output of the tree make of one row is what the converted
 query makes of the erased row. -/
@@ -746,7 +746,7 @@ theorem row_sem (hb : ScopeAgrees sc ρ r) (hf : pred.toSql table sc = .ok f)
     (x : Option Row) :
     chainStep (FilterStep env pred)
         (fun ρ₁ row => ∃ ρ₂, ProjectStep env out comp ρ₁ ρ₂ ∧ OutRow output ρ₂ row) ρ x ↔
-      Sql.Query.RowSem env { source := table, select := sel, filter := f } r x := by
+      GoogleSql.Query.RowSem env { source := table, select := sel, filter := f } r x := by
   have hres : ∀ (vs : List Value) (row : Row),
       OutRow output (restrict out (extend ρ (comp.map (·.1)) vs)) row ↔
         Pointwise (OutCell (extend ρ (comp.map (·.1)) vs)) output row := by
@@ -758,7 +758,7 @@ theorem row_sem (hb : ScopeAgrees sc ρ r) (hf : pred.toSql table sc = .ok f)
       exact outCell_congr (by simp only [restrict, hout oc hoc, ↓reduceIte]) b
     exact ⟨pointwise_imp_mem fun oc hoc b => (hcell oc hoc b).1,
       pointwise_imp_mem fun oc hoc b => (hcell oc hoc b).2⟩
-  simp only [Sql.Query.RowSem, FilterStep, chainStep]
+  simp only [GoogleSql.Query.RowSem, FilterStep, chainStep]
   constructor
   · rintro ⟨y, ⟨v, hv, hcase⟩, hm⟩
     have hv' := (toSql_sem env hb pred f hf _).1 hv
@@ -780,8 +780,8 @@ converted query may have on the erased row. -/
 theorem row_err (hb : ScopeAgrees sc ρ r) (hf : pred.toSql table sc = .ok f)
     (hsel : selectOf table sc output comp = .ok sel) (e : SqlError) :
     (FilterErr env pred ρ e ∨ ProjectErr env comp ρ e) ↔
-      Sql.Query.RowErr env { source := table, select := sel, filter := f } r e := by
-  simp only [Sql.Query.RowErr, FilterErr, ProjectErr, select_err env hb hsel e]
+      GoogleSql.Query.RowErr env { source := table, select := sel, filter := f } r e := by
+  simp only [GoogleSql.Query.RowErr, FilterErr, ProjectErr, select_err env hb hsel e]
   constructor
   · rintro ((h | ⟨v, hv, hb₁⟩) | h)
     · exact Or.inl ((toSql_sem env hb pred f hf _).1 h)
@@ -813,7 +813,7 @@ theorem scopeFault_none {cols : List ScanCol} {out : List ColId} {comp : List (C
 
 theorem convertCore_ok {schemas : List Schema.Table} {output : List (String × ColId)}
     {name : String} {cols : List ScanCol} {pred : Expr} {out : List ColId}
-    {comp : List (ColId × Expr)} {q : Sql.Query}
+    {comp : List (ColId × Expr)} {q : GoogleSql.Query}
     (h : convertCore schemas output name cols pred out comp = .ok q) :
     ∃ t sc f sel, schemas.find? (·.table == name) = some t ∧ scopeOf name t cols = .ok sc ∧
       (∀ oc ∈ output, oc.2 ∈ out) ∧ pred.toSql name sc = .ok f ∧
@@ -839,11 +839,11 @@ theorem convertCore_ok {schemas : List Schema.Table} {output : List (String × C
 /-- Meaning preservation for the shape with a filter scan. -/
 theorem convertCore_preserves (env : Env) {schemas : List Schema.Table}
     {output : List (String × ColId)} {name : String} {cols : List ScanCol} {pred : Expr}
-    {out : List ColId} {comp : List (ColId × Expr)} {q : Sql.Query} (db : FullDb U)
+    {out : List ColId} {comp : List (ColId × Expr)} {q : GoogleSql.Query} (db : FullDb U)
     (hc : convertCore schemas output name cols pred out comp = .ok q)
     (hdb : FullConforms schemas db) (o : Outcome Table) :
     QueryStmt.sem env ⟨output, .project (.filter (.table name cols) pred) out comp⟩ db o ↔
-      Sql.srcSem env q (erase (layoutOf schemas) db) o := by
+      GoogleSql.srcSem env q (erase (layoutOf schemas) db) o := by
   obtain ⟨t, sc, f, sel, ht, hsc, hout, hf, hsel, rfl⟩ := convertCore_ok hc
   have herase := erase_eq (db := db) ht
   have hrow : ∀ (rF : FullRow U) (r : Row), eraseRow t.kept rF = some r →
@@ -853,11 +853,11 @@ theorem convertCore_preserves (env : Env) {schemas : List Schema.Table}
       chainStep (FilterStep env pred)
           (fun ρ₁ row => ∃ ρ₂, ProjectStep env out comp ρ₁ ρ₂ ∧ OutRow output ρ₂ row)
           (bindRow cols rF) x ↔
-        Sql.Query.RowSem env { source := name, select := sel, filter := f } r x :=
+        GoogleSql.Query.RowSem env { source := name, select := sel, filter := f } r x :=
     fun rF r hr x => row_sem env (hrow rF r hr) hf hsel hout x
-  simp only [Sql.srcSem, show Sql.Query.OrderFree
-    { source := name, select := sel, filter := f } from ⟨rfl, rfl⟩, ↓reduceIte, Sql.srcCore,
-    QueryStmt.sem, Scan.Rows, Scan.MayFail, Scan.Spec, Sql.Query.Fails, herase]
+  simp only [GoogleSql.srcSem, show GoogleSql.Query.OrderFree
+    { source := name, select := sel, filter := f } from ⟨rfl, rfl⟩, ↓reduceIte, GoogleSql.srcCore,
+    QueryStmt.sem, Scan.Rows, Scan.MayFail, Scan.Spec, GoogleSql.Query.Fails, herase]
   constructor
   · rintro (⟨bs, rows, tb, ⟨bs₀, ⟨_, xs, ⟨rowsF, hdbn, rfl⟩, hfs, rfl⟩, hps⟩, hrows, rfl, hperm⟩ |
       ⟨rfl, e, he⟩)
@@ -976,7 +976,7 @@ theorem filter_true_sem (env : Env) (output : List (String × ColId)) (s : Scan)
 意味が許す実行結果は、変換後のクエリが、値のモデルに直したデータベースの上で許す実行結果と
 ちょうど同じである（成功して得られるテーブル、行の重複の数、NULL、失敗してよいかどうかを含む）。
 
-2 つの意味は別々に定義されている（`QueryStmt.sem` は識別番号で列を指す木の上、`Sql.srcSem` は
+2 つの意味は別々に定義されている（`QueryStmt.sem` は識別番号で列を指す木の上、`GoogleSql.srcSem` は
 位置で列を指すクエリの上）。解析器の木の意味が GoogleSQL の意味であること、SQL の文字列から
 木を得る解析器の正しさは、この定理の外にある。
 
@@ -989,9 +989,9 @@ theorem filter_true_sem (env : Env) (output : List (String × ColId)) (s : Scan)
 * `db` — 宣言されたすべての列を持つ入力データベース。例: `raw.orders` に 6 列の行が 3 つ
 * `o` — 実行結果。例: 2 行のテーブルを返して成功した -/
 theorem convert_preserves (env : Env) {schemas : List Schema.Table} {r : QueryStmt}
-    {q : Sql.Query} (db : FullDb U) (hc : convert schemas r = .ok q)
+    {q : GoogleSql.Query} (db : FullDb U) (hc : convert schemas r = .ok q)
     (hdb : FullConforms schemas db) (o : Outcome Table) :
-    r.sem env db o ↔ Sql.srcSem env q (erase (layoutOf schemas) db) o := by
+    r.sem env db o ↔ GoogleSql.srcSem env q (erase (layoutOf schemas) db) o := by
   obtain ⟨output, scan⟩ := r
   simp only [convert] at hc
   split at hc
@@ -1019,7 +1019,7 @@ theorem convert_preserves (env : Env) {schemas : List Schema.Table} {r : QuerySt
 * `db'` — もう 1 つの入力データベース。例: `ordered_at` だけが違う値の行を持つもの
 * `o` — 実行結果。例: 2 行のテーブルを返して成功した -/
 theorem unread_irrelevant (env : Env) {schemas : List Schema.Table} {r : QueryStmt}
-    {q : Sql.Query} (db db' : FullDb U) (hc : convert schemas r = .ok q)
+    {q : GoogleSql.Query} (db db' : FullDb U) (hc : convert schemas r = .ok q)
     (hdb : FullConforms schemas db) (hdb' : FullConforms schemas db')
     (h : erase (layoutOf schemas) db = erase (layoutOf schemas) db') (o : Outcome Table) :
     r.sem env db o ↔ r.sem env db' o :=
@@ -1040,7 +1040,7 @@ theorem unread_irrelevant (env : Env) {schemas : List Schema.Table} {r : QuerySt
 theorem erase_hasSchema {schemas : List Schema.Table} {name : String} {t : Schema.Table}
     {db : FullDb U} {rows : Table} (ht : schemas.find? (·.table == name) = some t)
     (hdb : FullConforms schemas db) (h : erase (layoutOf schemas) db name = some rows) :
-    ∀ r ∈ rows, Sql.Row.HasSchema r t.modelSchema := by
+    ∀ r ∈ rows, GoogleSql.Row.HasSchema r t.modelSchema := by
   have hmem : t ∈ schemas := List.mem_of_find?_eq_some ht
   have hname : t.table = name := by simpa using List.find?_some ht
   rw [erase_eq ht] at h
@@ -1067,9 +1067,9 @@ theorem erase_hasSchema {schemas : List Schema.Table} {name : String} {t : Schem
 
 /-! ## The derived output schema -/
 
-theorem toSql_type {g : Sql.Registry} {ms : Sql.Schema} {table : String} {sc : Scope}
+theorem toSql_type {g : GoogleSql.Registry} {ms : GoogleSql.Schema} {table : String} {sc : Scope}
     (hms : ∀ c p s, lookupId c sc = some (.value p s) → ms[p]? = some s) (e : Expr)
-    (e' : Sql.Expr) (h : e.toSql table sc = .ok e') (ty : SqlType)
+    (e' : GoogleSql.Expr) (h : e.toSql table sc = .ok e') (ty : SqlType)
     (hty : e'.typeOf g ms = some ty) : ty = e.type := by
   cases e with
   | colRef c t =>
@@ -1079,7 +1079,7 @@ theorem toSql_type {g : Sql.Registry} {ms : Sql.Schema} {table : String} {sc : S
       split at h
       · rename_i hst
         cases h
-        simp only [Sql.Expr.typeOf, hms c p s hl, Option.some.injEq] at hty
+        simp only [GoogleSql.Expr.typeOf, hms c p s hl, Option.some.injEq] at hty
         simp only [Expr.type]
         rw [← hty, hst]
       · cases h
@@ -1088,7 +1088,7 @@ theorem toSql_type {g : Sql.Registry} {ms : Sql.Schema} {table : String} {sc : S
   | lit t v =>
     simp only [Expr.toSql, Except.ok.injEq] at h
     subst h
-    simp only [Sql.Expr.typeOf] at hty
+    simp only [GoogleSql.Expr.typeOf] at hty
     split at hty
     · cases hty
       rfl
@@ -1097,7 +1097,7 @@ theorem toSql_type {g : Sql.Registry} {ms : Sql.Schema} {table : String} {sc : S
     simp only [Expr.toSql] at h
     split at h
     · cases h
-      obtain ⟨-, -, -, hret⟩ := Sql.Expr.typeOf_call hty
+      obtain ⟨-, -, -, hret⟩ := GoogleSql.Expr.typeOf_call hty
       exact hret.symm
     · cases h
 
@@ -1135,28 +1135,28 @@ theorem derivedTypes_cons {table : String} {cols : List ScanCol} {comp : List (C
 
 section Types
 
-variable {g : Sql.Registry} {table : String} {t : Schema.Table} {cols : List ScanCol} {sc : Scope}
+variable {g : GoogleSql.Registry} {table : String} {t : Schema.Table} {cols : List ScanCol} {sc : Scope}
 
 theorem outType_pass (hsc : scopeOf table t cols = .ok sc) {comp : List (ColId × Expr)}
     {id : ColId} {p : Nat} (hp : passSlot table sc id = .ok p) (hnot : id ∉ comp.map (·.1))
     {s : SqlType} (hs : outType table cols comp id = .ok s) :
-    (Sql.Expr.col p).typeOf g t.modelSchema = some s := by
+    (GoogleSql.Expr.col p).typeOf g t.modelSchema = some s := by
   obtain ⟨s', hl⟩ := passSlot_ok hp
   obtain ⟨hm, col, hfind, hty⟩ := scope_model hsc id p s' hl
   simp only [outType, lookupId_of_not_mem hnot, hfind, hty, Except.ok.injEq] at hs
   subst hs
-  simpa only [Sql.Expr.typeOf] using hm
+  simpa only [GoogleSql.Expr.typeOf] using hm
 
 theorem types_core (hsc : scopeOf table t cols = .ok sc) :
-    ∀ (output : List (String × ColId)) (comp : List (ColId × Expr)) (sel : List Sql.Expr),
-      selectOf table sc output comp = .ok sel → ∀ (cs : List DerivedColumn) (os : Sql.Schema),
+    ∀ (output : List (String × ColId)) (comp : List (ColId × Expr)) (sel : List GoogleSql.Expr),
+      selectOf table sc output comp = .ok sel → ∀ (cs : List DerivedColumn) (os : GoogleSql.Schema),
         derivedTypes table cols comp output = .ok cs →
-        Sql.Expr.typesOf g t.modelSchema sel = some os → cs.map (·.type) = os
+        GoogleSql.Expr.typesOf g t.modelSchema sel = some os → cs.map (·.type) = os
   | [], [], sel, h, cs, os, hd, ho => by
     simp only [selectOf, Except.ok.injEq] at h
     subst h
     simp only [derivedTypes, Except.ok.injEq] at hd
-    simp only [Sql.Expr.typesOf, Option.some.injEq] at ho
+    simp only [GoogleSql.Expr.typesOf, Option.some.injEq] at ho
     subst hd
     subst ho
     rfl
@@ -1167,7 +1167,7 @@ theorem types_core (hsc : scopeOf table t cols = .ok sc) :
     · rename_i p sel' hp hsel
       cases h
       obtain ⟨s, rest, hs, hrest, rfl⟩ := derivedTypes_cons hd
-      obtain ⟨t₀, ts, ht₀, hts, rfl⟩ := Sql.Expr.typesOf_cons ho
+      obtain ⟨t₀, ts, ht₀, hts, rfl⟩ := GoogleSql.Expr.typesOf_cons ho
       have := outType_pass (g := g) hsc hp (by simp) hs
       rw [ht₀] at this
       cases this
@@ -1186,7 +1186,7 @@ theorem types_core (hsc : scopeOf table t cols = .ok sc) :
         · rename_i e' sel' he hsel
           cases h
           obtain ⟨s, rest, hs, hrest, rfl⟩ := derivedTypes_cons hd
-          obtain ⟨t₀, ts, ht₀, hts, rfl⟩ := Sql.Expr.typesOf_cons ho
+          obtain ⟨t₀, ts, ht₀, hts, rfl⟩ := GoogleSql.Expr.typesOf_cons ho
           have hms : ∀ c p s, lookupId c sc = some (.value p s) → t.modelSchema[p]? = some s :=
             fun c p s hl => (scope_model hsc c p s hl).1
           have ht : t₀ = e.type := toSql_type hms e e' he t₀ ht₀
@@ -1207,7 +1207,7 @@ theorem types_core (hsc : scopeOf table t cols = .ok sc) :
         · rename_i p sel' hp hsel
           cases h
           obtain ⟨s, rest, hs, hrest, rfl⟩ := derivedTypes_cons hd
-          obtain ⟨t₀, ts, ht₀, hts, rfl⟩ := Sql.Expr.typesOf_cons ho
+          obtain ⟨t₀, ts, ht₀, hts, rfl⟩ := GoogleSql.Expr.typesOf_cons ho
           have := outType_pass (g := g) hsc hp (comp := (cid, e) :: comp)
             (by
               simp only [List.map_cons, List.mem_cons, not_or]
@@ -1231,8 +1231,8 @@ theorem derivedCore_ok {output : List (String × ColId)} {table : String} {cols 
 
 theorem derivedCore_types {schemas : List Schema.Table} {output : List (String × ColId)}
     {name : String} {cols : List ScanCol} {pred : Expr} {out : List ColId}
-    {comp : List (ColId × Expr)} {q : Sql.Query} {cs : List DerivedColumn} {t : Schema.Table}
-    {g : Sql.Registry} {os : Sql.Schema}
+    {comp : List (ColId × Expr)} {q : GoogleSql.Query} {cs : List DerivedColumn} {t : Schema.Table}
+    {g : GoogleSql.Registry} {os : GoogleSql.Schema}
     (hc : convertCore schemas output name cols pred out comp = .ok q)
     (hd : derivedCore output name cols comp = .ok cs)
     (ht : schemas.find? (·.table == q.source) = some t)
@@ -1257,8 +1257,8 @@ theorem derivedCore_types {schemas : List Schema.Table} {output : List (String �
 * `t` — クエリが読むテーブルの宣言。例: `raw.orders` の宣言
 * `g` — 関数レジストリ。例: 中核の関数のレジストリ
 * `os` — 変換後のクエリの出力スキーマ。例: （INT64、INT64、INT64） -/
-theorem derived_types_eq {schemas : List Schema.Table} {r : QueryStmt} {q : Sql.Query}
-    {cs : List DerivedColumn} {t : Schema.Table} {g : Sql.Registry} {os : Sql.Schema}
+theorem derived_types_eq {schemas : List Schema.Table} {r : QueryStmt} {q : GoogleSql.Query}
+    {cs : List DerivedColumn} {t : Schema.Table} {g : GoogleSql.Registry} {os : GoogleSql.Schema}
     (hc : convert schemas r = .ok q) (hd : derivedColumns r = .ok cs)
     (ht : schemas.find? (·.table == q.source) = some t)
     (ho : q.outSchema g t.modelSchema = some os) : cs.map (·.type) = os := by
@@ -1303,4 +1303,4 @@ theorem derived_names_eq {r : QueryStmt} {cs : List DerivedColumn}
     · exact key _ _ (derivedCore_ok hd)
     · cases hd
 
-end Flowtract.Resolved
+end Flowtract.GoogleSql.Resolved

@@ -1,22 +1,22 @@
 import Flowtract.Words.Sql
 import Flowtract.Pipeline
-import Flowtract.Sql.Run
-import Flowtract.Sql.Exact
+import Flowtract.GoogleSql.Run
+import Flowtract.GoogleSql.Exact
 import Flowtract.Adapter
 import Flowtract.Adapter.Dbt
-import Flowtract.Resolved.Convert
+import Flowtract.GoogleSql.Resolved.Convert
 import Flowtract.Proto.Decode
-import Flowtract.Sql.DmlEquiv
+import Flowtract.GoogleSql.DmlEquiv
 import Flowtract.Translate.Sound
 import Flowtract.Translate.Model
 
 /-!
 # Flowtract.Words.Engine — words for the definitions of the verification engine
 
-What the definitions of the engine are called in a reading: the SQL model (`Flowtract.Sql`),
+What the definitions of the engine are called in a reading: the SQL model (`Flowtract.GoogleSql`),
 the model of a pipeline (`Flowtract.Pipeline`), the reading of compiled artifacts
 (`Flowtract.Adapter`), the dependency graph (`Flowtract.Dependency`) and the conversion of the
-analyzer's answer (`Flowtract.Resolved`, `Flowtract.Proto`). Each entry was written after
+analyzer's answer (`Flowtract.GoogleSql.Resolved`, `Flowtract.Proto`). Each entry was written after
 reading its definition; the words say what the definition means as far as a reader needs it
 to follow a sentence, and the definition itself is one step away in the list of terms. The
 words for SQL values, rows, tables and the requirement statements are in
@@ -29,7 +29,7 @@ node of the graph), because two templates that read alike are refused by the voc
 
 namespace Flowtract.Words
 
-open Flowtract Flowtract.Sql Flowtract.Pipeline
+open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
 
 /-! ## The SQL model -/
 
@@ -66,15 +66,15 @@ reading_phrase querySelect (q : Query) : "{q}の SELECT の式の並び" := q.se
 reading_phrase queryFilter (q : Query) : "{q}の WHERE の条件" := q.filter
 reading_phrase orderFree (q : Query) : "{q}には ORDER BY も LIMIT も無い"
   note "形式的な意味が定義されているのは、この形のクエリだけである。" := q.OrderFree
-reading_phrase rowFits (r : Row) (s : Sql.Schema) : "{r}は、{s}の各位置にその型の値を持つ"
+reading_phrase rowFits (r : Row) (s : GoogleSql.Schema) : "{r}は、{s}の各位置にその型の値を持つ"
   note "列の型の並びのどの位置についても、行にその位置の値があり、宣言された型を持つ（NULL も許す）。" := r.HasSchema s
-reading_phrase exprSem (env : Env) (r : Row) (e : Sql.Expr) (res : Res) :
+reading_phrase exprSem (env : Env) (r : Row) (e : GoogleSql.Expr) (res : Res) :
     "{res}は、{env}のもとで{e}を{r}の上で評価したときに許される結果である" := e.Sem env r res
-reading_phrase exprRun (g : Registry) (c : Ctx) (r : Row) (e : Sql.Expr) :
+reading_phrase exprRun (g : Registry) (c : Ctx) (r : Row) (e : GoogleSql.Expr) :
     "{g}と{c}を使って{e}を{r}の上で計算した結果（計算しなければ値なし）"
   note "評価器による計算。計算した結果は、許される結果の 1 つである。" := e.run g c r
-reading_phrase exprArityOk (e : Sql.Expr) : "{e}のどの関数呼び出しも、引数の数がシグネチャに合う" := e.arityOk = true
-reading_phrase exprCallErr (env : Env) (r : Row) (x : Sql.Expr) (f : FnRef) (vs : List Value) (e : SqlError) :
+reading_phrase exprArityOk (e : GoogleSql.Expr) : "{e}のどの関数呼び出しも、引数の数がシグネチャに合う" := e.arityOk = true
+reading_phrase exprCallErr (env : Env) (r : Row) (x : GoogleSql.Expr) (f : FnRef) (vs : List Value) (e : SqlError) :
     "{x}の中の{f}の呼び出しは、{env}のもとで{r}の上で引数の値{vs}になり、エラー{e}になりうる" := x.CallErr env r f vs e
 reading_noun errorPart : "クエリの箇所"
   note "WHERE の条件、WHERE の条件が真偽値にならないこと、SELECT の何番目かの式、のどれか。" := ErrorPart
@@ -84,9 +84,9 @@ reading_phrase queryRowErr (env : Env) (q : Query) (r : Row) (e : SqlError) :
     "{q}は、{env}のもとで{r}の上でエラー{e}を許す"
   note "WHERE の条件か、SELECT のどれかの式が、その行でエラーになりうること。WHERE がその行を残すかどうかは問わない。" := q.RowErr env r e
 reading_phrase queryPartExpr (q : Query) (p : ErrorPart) : "{q}の{p}の式（無ければ値なし）" := q.partExpr p
-reading_phrase queryOutput (g : Registry) (c : Ctx) (q : Query) (rows : Sql.Table) :
+reading_phrase queryOutput (g : Registry) (c : Ctx) (q : Query) (rows : GoogleSql.Table) :
     "{g}と{c}を使って{q}を{rows}の上で計算した出力（計算しなければ値なし）" := q.output g c rows
-reading_phrase queryFailsOn (g : Registry) (c : Ctx) (q : Query) (rows : Sql.Table) :
+reading_phrase queryFailsOn (g : Registry) (c : Ctx) (q : Query) (rows : GoogleSql.Table) :
     "{g}と{c}を使って計算すると、{q}は{rows}のどれかの行でエラーになる" := q.failsOn g c rows = true
 
 /-! ## The model of a pipeline -/
@@ -121,11 +121,11 @@ reading_phrase nodeMeaningBy {α : Type} (sem : α → Semantics Database Table)
 reading_phrase dropTable' (db : Database) (n : String) : "{db}の{n}を、まだ無いテーブルにした入力" := dropTable db n
 reading_phrase withPreState (db : Database) (n : String) (pre : PreState) :
     "{db}の{n}の更新前の状態だけを{pre}に差し替えた入力" := withPre db n pre
-reading_phrase mergeRows' (keys : List Nat) (pre src : Sql.Table) :
+reading_phrase mergeRows' (keys : List Nat) (pre src : GoogleSql.Table) :
     "{pre}を、{keys}の位置の列をキーとして{src}で更新し、一致しなかった結果の行を足した行" := mergeRows keys pre src
-reading_phrase updatedBy (m : UpdateMethod) (pre q : Sql.Table) (o : Outcome Sql.Table) :
+reading_phrase updatedBy (m : UpdateMethod) (pre q : GoogleSql.Table) (o : Outcome GoogleSql.Table) :
     "{o}は、{pre}に{q}を{m}で適用したときに許される結果である" := Updated m pre q o
-reading_phrase updateRun (run : Outcome Sql.Table → Prop) (m : UpdateMethod) (pre : Sql.Table) (o : Outcome Sql.Table) :
+reading_phrase updateRun (run : Outcome GoogleSql.Table → Prop) (m : UpdateMethod) (pre : GoogleSql.Table) (o : Outcome GoogleSql.Table) :
     "{o}は、{pre}に対する増分実行として許される結果である（増分クエリの結果として{run}が許すもののうち、成功ならそれを{m}で適用した結果、失敗か停止しない実行ならそのまま）"
   note "増分クエリが失敗するか終わらないときは、更新方式を適用せず、その失敗・停止しないことがそのまま実行の結果になる。" := UpdateRun run m pre o
 reading_phrase dagMeaning {α : Type} (sem : String → α → Semantics Database Table) (nodes : List (String × α)) (target : String) :
@@ -194,37 +194,37 @@ reading_phrase closureChecked (g : Dependency.Graph) (root : String) (S : List S
 /-! ## The conversion of the analyzer's answer -/
 
 reading_noun queryStmt : "解析済みの問い合わせ文"
-  note "SQL 解析器の答えから読んだ文。走査の木と、出力する列（名前と識別番号）の並び。" := Resolved.QueryStmt
-reading_phrase stmtScan (s : Resolved.QueryStmt) : "{s}の走査の木" := s.scan
-reading_phrase stmtOutput (s : Resolved.QueryStmt) : "{s}の出力の列の並び" := s.output
-reading_phrase convertOf (schemas : List Schema.Table) (r : Resolved.QueryStmt) :
+  note "SQL 解析器の答えから読んだ文。走査の木と、出力する列（名前と識別番号）の並び。" := GoogleSql.Resolved.QueryStmt
+reading_phrase stmtScan (s : GoogleSql.Resolved.QueryStmt) : "{s}の走査の木" := s.scan
+reading_phrase stmtOutput (s : GoogleSql.Resolved.QueryStmt) : "{s}の出力の列の並び" := s.output
+reading_phrase convertOf (schemas : List Schema.Table) (r : GoogleSql.Resolved.QueryStmt) :
     "{schemas}のもとで{r}から変換したクエリ（断るときは理由）"
-  note "「列の選択・計算 ←（絞り込み）← テーブルの走査」の形だけを受け付け、それ以外と、値の意味論が扱わない型の列を読む・出力する文は、理由をつけて断る。" := Resolved.convert schemas r
-reading_phrase layoutOf' (schemas : List Schema.Table) : "{schemas}から決まる、値を扱う列の配置" := Resolved.layoutOf schemas
-reading_phrase eraseBy {U : Type} (L : Resolved.Layout) (db : Resolved.FullDb U) : "{db}から、{L}が残す列だけを取り出した入力" := Resolved.erase L db
+  note "「列の選択・計算 ←（絞り込み）← テーブルの走査」の形だけを受け付け、それ以外と、値の意味論が扱わない型の列を読む・出力する文は、理由をつけて断る。" := GoogleSql.Resolved.convert schemas r
+reading_phrase layoutOf' (schemas : List Schema.Table) : "{schemas}から決まる、値を扱う列の配置" := GoogleSql.Resolved.layoutOf schemas
+reading_phrase eraseBy {U : Type} (L : GoogleSql.Resolved.Layout) (db : GoogleSql.Resolved.FullDb U) : "{db}から、{L}が残す列だけを取り出した入力" := GoogleSql.Resolved.erase L db
 reading_noun protoMessage : "メッセージ"
   note "プロトコルバッファのメッセージ 1 つ。型の名前と、ワイヤ上に現れたフィールドの並び。" := Proto.Msg
 
 /-! ## Fully applied meanings: one run with its input and its result -/
 
-reading_phrase nodeRuns {α : Type} (sem : α → Semantics Database Table) (n : String) (P : NodeProgram α) (db : Database) (o : Outcome Sql.Table) :
+reading_phrase nodeRuns {α : Type} (sem : α → Semantics Database Table) (n : String) (P : NodeProgram α) (db : Database) (o : Outcome GoogleSql.Table) :
     "{o}は、{sem}でクエリを解釈したとき、名前{n}のノード{P}を{db}に対して実行した結果として許される"
   note "増分更新のノードでは、許されるどの実行（増分実行と、許されるなら全件更新）の結果も許される。" := nodeSem sem n P db o
-reading_phrase queryRuns (env : Env) (q : Query) (db : Database) (o : Outcome Sql.Table) :
+reading_phrase queryRuns (env : Env) (q : Query) (db : Database) (o : Outcome GoogleSql.Table) :
     "{o}は、{env}のもとで{q}を{db}に対して実行したときに許される結果である"
   note "ORDER BY や LIMIT のあるクエリには意味を定めておらず、どの結果も許される。" := srcSem env q db o
-reading_phrase dagRuns {α : Type} (sem : String → α → Semantics Database Table) (nodes : List (String × α)) (target : String) (db : Database) (o : Outcome Sql.Table) :
+reading_phrase dagRuns {α : Type} (sem : String → α → Semantics Database Table) (nodes : List (String × α)) (target : String) (db : Database) (o : Outcome GoogleSql.Table) :
     "{o}は、{sem}で解釈した{nodes}を{db}に対して順に実行したときの、{target}について許される結果である" := dagSem sem nodes target db o
 reading_phrase stmtRuns {α : Type} (sem : α → Semantics Database Table) (s : Dml.Stmt α) (db : Database) (O : Outcome Database) :
     "{O}は、{sem}でクエリを解釈して、文{s}を{db}に対して実行したときに許される結果である" := Dml.Stmt.Sem sem s db O
-reading_phrase writtenTo (db : Database) (n : String) (o : Outcome Sql.Table) :
+reading_phrase writtenTo (db : Database) (n : String) (o : Outcome GoogleSql.Table) :
     "{o}を{db}の{n}に書き込んだ、データベースについての結果" := Dml.written db n o
 
 /-! ## More of the pipeline and of the reading -/
 
 reading_phrase keyMatches (keys : List Nat) (t s : Row) : "{t}と{s}は、{keys}の位置の列のキーで一致する"
   note "キーのどの列でも、両方の値が NULL でなく等しい。NULL は何とも一致しない。" := matchesKey keys t s = true
-reading_phrase mergeConflicts (keys : List Nat) (pre src : Sql.Table) : "{pre}の中に、{keys}の位置の列のキーで{src}の 2 行以上と一致する行がある"
+reading_phrase mergeConflicts (keys : List Nat) (pre src : GoogleSql.Table) : "{pre}の中に、{keys}の位置の列のキーで{src}の 2 行以上と一致する行がある"
   note "キーによる更新と追加が実行時エラーになる場合。" := mergeConflict keys pre src = true
 reading_phrase tablesOf {α : Type} (nodes : List (String × α)) : "{nodes}の各クエリを、増分の宣言の無いノードの定義にした並び" := tables nodes
 reading_noun declaredUpdate : "宣言が表す更新"
@@ -246,11 +246,11 @@ reading_noun protoDescriptors : "メッセージ型と列挙型の表"
 /-! ## Closures with views, typing, lowering, translated items -/
 
 reading_phrase closureRuns {α : Type} (sem : α → Semantics Database Table) (reads : α → List String) (unf : α → α)
-    (nodes : List (String × ClosureNode α)) (target : String) (db : Database) (o : Outcome Sql.Table) :
+    (nodes : List (String × ClosureNode α)) (target : String) (db : Database) (o : Outcome GoogleSql.Table) :
     "{o}は、{sem}でクエリを解釈し（読むテーブル名は{reads}、絞り込みを外す変換は{unf}で求める）、{nodes}を{db}に対して順に実行したときの、{target}について許される結果である"
   note "テーブルのノードは実行時に作り直し、論理ビューのノードは何も評価せず、読まれた時点で評価する。" := closureSem sem reads unf nodes target db o
 reading_phrase viewsRuns {α : Type} (sem : α → Semantics Database Table) (reads : α → List String) (unf : α → α)
-    (views : List (String × α)) (a : α) (db : Database) (o : Outcome Sql.Table) :
+    (views : List (String × α)) (a : α) (db : Database) (o : Outcome GoogleSql.Table) :
     "{o}は、{sem}でクエリを解釈し（読むテーブル名は{reads}、絞り込みを外す変換は{unf}で求める）、ビュー{views}を読む{a}を{db}に対して実行したときに許される結果である"
   note "読む側の式が、ビューの絞り込みで落ちる行の上で評価されて失敗することも許す。成功した結果は、ビューを先に評価してから読んだときのものだけである。" := withViews sem reads unf views a db o
 reading_noun queryReadsFn : "クエリが読むテーブル名を求める関数" := queryReads
@@ -261,10 +261,10 @@ reading_phrase reachOf (g : Dependency.Graph) (root n : String) : "{g}で、{roo
 reading_phrase typeQOf (g : Registry) (cat : Pipeline.Catalog) (q : Query) :
     "{g}のもとで{cat}に照らした{q}の出力の列の型（型が付かなければ値なし）" := typeQ g cat q
 reading_noun irPlan : "実行計画"
-  note "検証用の中間表現のクエリ。テーブルを読み、条件で絞り込み、式で列を計算する 1 段の形。" := Sql.IR.Plan
+  note "検証用の中間表現のクエリ。テーブルを読み、条件で絞り込み、式で列を計算する 1 段の形。" := GoogleSql.IR.Plan
 reading_phrase lowerQOf (g : Registry) (q : Query) : "{g}で{q}を変換した実行計画（変換できなければ値なし）" := lowerQ g q
-reading_phrase lowerEOf (g : Registry) (e : Sql.Expr) : "{g}で{e}を中間表現に変換した式（変換できなければ値なし）" := lowerE g e
-reading_phrase irSemOf (env : Env) (p : Sql.IR.Plan) : "{env}のもとでの、実行計画{p}の許される結果" := Sql.IR.irSem env p
+reading_phrase lowerEOf (g : Registry) (e : GoogleSql.Expr) : "{g}で{e}を中間表現に変換した式（変換できなければ値なし）" := lowerE g e
+reading_phrase irSemOf (env : Env) (p : GoogleSql.IR.Plan) : "{env}のもとでの、実行計画{p}の許される結果" := GoogleSql.IR.irSem env p
 reading_phrase lowerDagOf (g : Registry) (nodes : List (String × NodeProgram Query)) :
     "{g}で{nodes}の各クエリを実行計画に変換した並び（一部を変換できなければ値なし）" := lowerDag g nodes
 reading_phrase queryOrderBy (q : Query) : "{q}の ORDER BY のキーの並び" := q.orderBy
@@ -283,9 +283,9 @@ reading_phrase readingMalformed (r : Adapter.Reading) : "{r}の、成果物の�
 reading_noun keyRule : "読み取りの規則のキーの定義" := Adapter.Field
 reading_noun dbtCompiled : "dbtのコンパイル結果1つ" := Adapter.Dbt.Compiled
 reading_phrase dbtManifest (c : Adapter.Dbt.Compiled) : "{c}の manifest.json の値（無ければ値なし）" := c.manifest
-reading_phrase stmtMk (output : List (String × Resolved.ColId)) (scan : Resolved.Scan) : "出力の列：{output}と走査の木：{scan}からなる問い合わせ文" := Resolved.QueryStmt.mk output scan
-reading_phrase scanProject (input : Resolved.Scan) (out : List Resolved.ColId) (computed : List (Resolved.ColId × Resolved.Expr)) :
-    "{input}の各行で{computed}を計算し、{out}の列を渡す走査" := Resolved.Scan.project input out computed
+reading_phrase stmtMk (output : List (String × GoogleSql.Resolved.ColId)) (scan : GoogleSql.Resolved.Scan) : "出力の列：{output}と走査の木：{scan}からなる問い合わせ文" := GoogleSql.Resolved.QueryStmt.mk output scan
+reading_phrase scanProject (input : GoogleSql.Resolved.Scan) (out : List GoogleSql.Resolved.ColId) (computed : List (GoogleSql.Resolved.ColId × GoogleSql.Resolved.Expr)) :
+    "{input}の各行で{computed}を計算し、{out}の列を渡す走査" := GoogleSql.Resolved.Scan.project input out computed
 reading_noun translatedItem : "変換したノード"
   note "名前、解決済みの文、変換したときに使ったテーブルの宣言、変換後のクエリ、導出した出力の列。" := Translate.Item
 reading_phrase itemName (it : Translate.Item) : "{it}の変換したノード名" := it.name

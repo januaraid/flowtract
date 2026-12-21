@@ -101,7 +101,7 @@ is an obligation of the product implementation.
 
 namespace Flowtract.Assist
 
-open Flowtract Flowtract.Cli Flowtract.Review Flowtract.Sql
+open Flowtract Flowtract.Cli Flowtract.Review Flowtract.GoogleSql
 
 /-! ## Products -/
 
