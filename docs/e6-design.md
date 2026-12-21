@@ -45,7 +45,7 @@
 | `repair` 修正 | `instruct --task repair --artifact requirement\|proof` と、`check` と同じオプション | 対応する作業（要件なら `amend`、証明なら `prove`）のパッケージに、`check` が報告した問題とツールの出力を足したもの（`repair_package`） | 直した成果物 → `check` |
 
 - 実装の状態（E6D の作業の時点）: `formalize`・`amend`・`repair --artifact requirement` は、上の表のとおりに作業パッケージ（`flowtract-work-package.json`。`Verify.requirementPackageJson`）と説明の文章（`FLOWTRACT-INSTRUCTIONS.md`。`Verifier.Authoring.text`）を出す。使える定義は、要件体系・文・前提・出力の列・宣言したスキーマ・証拠の型から形式パッケージの中でたどれる宣言（`Verifier.Library.authorItems`）で、補題は含めない。`repair --artifact requirement` の問題は、`check --artifact requirement` と同じ定義（`Verify.draftSetProblems`）で求める。`repair --artifact proof` は、この版では 4 で終わり、`check --artifact proof` と `instruct --task prove` を案内する（証明の修正に要るものは、その二つが既に出す）。`formalize`・`amend` に `--compiled` を付けると 4（下の項）。
-- パイプラインのオプション（`--compiled` ほか）を `formalize`・`amend` に付けた場合の扱いは、次の段階の作業とする（いまの SQL の出力の列と形式モデルを「いまの実装の挙動で、要件ではない」と明記して添える案）。それまでは、AI は `flowtract translate` の出力を読む（規則 `sqlIsNotTheRequirement` が、それを要件とみなさないことを指示する）。
+- `formalize`・`amend` は、パイプラインのオプション（`--compiled` ほか）を受け取らない。Flowtract の範囲外と決まった（オーナーの決定、第 16 回の指示）。付けた呼び出しは、呼び出し方の誤り（2）になる（`Cli.authoring_takes_no_pipeline`）。既にあるパイプラインの要件を書くときは、外部の AI が、必要に応じてソースコードとコンパイル成果物を自分で読んで、要件の案を作る。実装を調べることと、実装の挙動を正しい業務要件とみなすことは別で、後者をしないことは規則 `sqlIsNotTheRequirement` が指示する。
 - 読み下しの品質の診断（`quality.json` の `missing`・`metadata` の区分）は、作業のインターフェースに組み込む: いまは、`formalize`・`amend`・`repair` の説明の文章が、`flowtract docs` を実行して `quality.json` のうち対象の要件体系の行を直すよう指示する（規則 `makeReviewable`）。次の段階で、`amend`・`repair` のパッケージに、対象の要件体系の品質の行を直接入れる（品質の検査は生成器 `flowtract-model` にあり、`instruct` から起動する配線が要る）。どちらでも、品質の行は、下書きの構造検査の判定にも、検証の判定にも関わらない。
 
 ## 4. AI に守らせる規則と、その渡し方
@@ -57,7 +57,7 @@
 | 証明を通すために要件や前提を弱めない | 規則 `neverWeakenToProve` | 生成した目標とモジュールは毎回作り直して比べる（書き換えた目標は受け付けない）。要件・前提の変更は要件体系の識別に出て、要件の差分に出る。弱めたかどうかの判断はしない |
 | 証明できないことを要件違反と断定しない | 規則 `unprovedIsNotViolation` | 報告は「証明されていない」と「反例」を分け、反例は検査を通ったものだけ（既存） |
 | 充足可能性の証明に失敗したら、前提の矛盾と証明の方法の不足を調べ、証明できなかったことと矛盾が証明されたことを区別する | 規則 `investigateSatisfiability`（C3-3） | 充足可能性の証明が無ければ検証は成立しない（既存）。矛盾の自動探索・組み合わせの特定・矛盾の証明を証拠として受け付けることはしない（C3-3 の決定） |
-| 前提を足して証明できるなら、その妥当性と外部での確かめ方を示す | 規則 `justifyAddedPremise` | 足した前提は報告の「外部での確認が必要」に並ぶ（既存） |
+| 新しく加える前提について、必要な理由、根拠、保証が狭まる範囲、実データでの確かめ方、種類（5 つ）を示す。証明の成功を、業務上の妥当性の確認とみなさない | 規則 `justifyAddedPremise`（文はここにだけ書き、指示・作業パッケージ・`describe` はそれを出し、Skill はそれを指す） | 足した前提は報告の「外部での確認が必要」に並ぶ（既存） |
 | 実装の変更と業務要件の変更を区別する | 規則 `separateImplementationAndRequirement` | — |
 | 既存の SQL の挙動を、そのまま正しい業務要件とみなさない | 規則 `sqlIsNotTheRequirement` | — |
 | 反例は少なく分かりやすいデータにする（形式的な最小性は求めない） | 規則 `smallCounterexamples`（C3-7） | 反例の候補の検査（既存）。最小性は確かめない |

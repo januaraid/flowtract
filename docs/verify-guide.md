@@ -191,7 +191,7 @@ flowtract instruct --task repair --artifact requirement --project flowtract [--t
 - `repair --artifact requirement`: `check --artifact requirement` が報告するのと同じ問題を、現行の要件体系と一緒に載せる。
   `--target` があれば `check` と同じ規則で要件体系を選び（無い・あいまいなら 3）、無ければプロジェクトの唯一の要件体系を使う（無い・複数なら 3）。
   `repair --artifact proof` は、この版では 4 で終わる（`check --artifact proof` と `instruct --task prove` を使う）。
-- `formalize`・`amend` に `--compiled` などのパイプラインのオプションを付けると 4（いまの SQL は要件ではない。SQL が何をするかは `flowtract translate` で見る）。
+- `formalize`・`amend` は、`--compiled` などのパイプラインのオプションを受け取らない（付けると、呼び出し方の誤り 2）。いまのパイプラインが何をするかは、外部の AI や人が、ソースコードとコンパイル成果物を自分で読むか、`flowtract read`・`flowtract translate` で調べる。調べて分かったことは実装の事実で、正しい業務要件とは限らない。
 - `--out` には、`flowtract-work-package.json`（形式 `flowtract-work-package/3`。`task` が `formalize`・`amend`・`repair`。
   `currentSystem`、`otherTargets`、`unformalizedConditions`、`problems`、`checkCommand`、規則の文 `directiveTexts`、手順と Flowtract が判断しない事項の文 `workflowTexts`・`notJudgedTexts`（証明の作業パッケージにもある。`workflow`・`notJudged` はどちらでも名前の一覧）を持ち、形式モデルと証明目標は持たない）と
   `FLOWTRACT-INSTRUCTIONS.md`（最初に、行番号の付いた目次。第 1 部が作業に要るもので、書き方、雛形、利用シーンの手順、宣言スキーマの作り方、規則、確かめ方、作者が使う形式パッケージの定義）の 2 つを書く。
@@ -255,7 +255,7 @@ flowtract instruct --task prove \
 - **生成されたモジュール（`Goals.lean`）を Git で管理してよい。** それは、レビューと参照のための資料である。検証のときには、目標は、必ず今回の入力から
   作り直され、定理の型と比べられる。
 - 終了コード 0 は「作業パッケージを出した」で、検証ではない。出力の最初に、そう書いてある。
-- `prove` のほかに、`formalize`・`amend`・`repair --artifact requirement` がある（上の「要件を書く作業のパッケージ」）。それらに成果物（`--compiled`）を付けたものと、`repair --artifact proof` は、対応範囲外（4）である。
+- `prove` のほかに、`formalize`・`amend`・`repair --artifact requirement` がある（上の「要件を書く作業のパッケージ」）。`formalize`・`amend` に成果物（`--compiled`）を付けると呼び出し方の誤り（2）、`repair --artifact proof` は対応範囲外（4）である。
 - 作業パッケージは、依存の情報が得られないものを「無い」とは扱わない。得られないものがあれば、`usable` が偽になり、何が得られなかったかが並ぶ。
 
 **生成されたモジュールは、検証の入力ではない。** `verify` は、目標をコンパイル成果物から作り直し、定理の型がその目標であるかを Lean のカーネルで比べる。

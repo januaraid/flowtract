@@ -55,7 +55,8 @@ in a pipe it replaces characters outside ASCII without an error.
   --target <full table name> --out <dir>`. `flowtract read ... --target <name>` (the closure and the
   external inputs) and `flowtract translate ...` (the output columns of the present SQL, the declared
   schemas it reads, or why it is not supported: exit code 4; then report it, and do not rewrite the SQL
-  only to get past it) give the facts of the present SQL. Ask the people
+  only to get past it) give the facts of the present SQL; read the source and the compiled artifacts
+  yourself where you need more (`instruct` takes none for this task). Ask the people
   who own the table what they need; the present SQL shows what the table does, not what it must do. The usual case is NULL (a row the
   `WHERE` drops because a column is NULL): ask what they want, and until then write it as a condition
   without a proposition. Write a usage scene for every
@@ -66,8 +67,8 @@ in a pipe it replaces characters outside ASCII without an error.
   --out <dir>`, also to add, change or retire a requirement, a condition or an assumption. Keep
   unchanged requirements as they are. An assumption that several requirements or normal execution
   need goes into the common assumptions, any other to its proposition; a definition can be shared
-  between final tables. Report every added assumption with why it is valid and how to confirm it
-  outside. For the review, show the difference: `flowtract docs ... --baseline <a built copy of
+  between final tables. For every premise you introduce, here or
+  while proving, report what the rule `justifyAddedPremise` asks for (`describe` prints it). For the review, show the difference: `flowtract docs ... --baseline <a built copy of
   the Lean project as it was before the change>`. Then prove and verify again.
 - **Conditions that cannot be formalized yet**: write the condition in words without a proposition,
   with the reason (`notFormal`) and how it can be confirmed (`confirm`) in its description. It stays

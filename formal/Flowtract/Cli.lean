@@ -28,12 +28,15 @@ change without changing the contract.
   artifacts, named with the options of `translate` (`compiled`, and for dbt
   `compiled-incremental` and `compiled-full-refresh`), and the current Lean specification
   in the Lean project `project` (`verify_names_artifacts`). `check` and `instruct` take
-  the same options when they are about a pipeline. Flowtract fetches no sources, chooses
+  the same options when they are about a pipeline (checking, proving, repairing a proof).
+  Flowtract fetches no sources, chooses
   no commit and runs no compiler.
 * The Lean specification may lie in the project itself or in another directory
   (`Invocation.requirementsRoot`); nothing requires either to be a Git repository.
 * A requirement is **authored** without a pipeline: `instruct` for a new requirement
   takes the target, for an amendment also the directory of the specification (`taskOk`);
+  naming a pipeline there is wrong use (`authoring_takes_no_pipeline`): what an existing
+  pipeline does is examined by the external AI and people themselves, and is not the requirement.
   `check` without a pipeline checks a requirement draft structurally. The option
   `artifact` names the kind of product (`requirement` or `proof`); a proof is checked
   only with a pipeline (`selectionOk`). Flowtract takes no
@@ -503,7 +506,7 @@ inductive UsageError where
   | missingOption (opt : Opt)
   | invalidValue (opt : Opt) (value : String)
   /-- `instruct` and `check` name one pipeline completely or none; and `instruct` is given
-  what its task needs. -/
+  what its task needs, and no pipeline where its task takes none. -/
   | incompleteSelection
   deriving DecidableEq, Repr
 
@@ -667,12 +670,14 @@ def selectionOf (gs : List Opt) : Option Selection :=
 /-- What a task needs to be told. A **new** requirement is written for a target: no
 pipeline, no verification request. **Amending** needs, in addition, where the current
 specification is: the directory that holds it, or the Lean project whose requirement systems it
-is. Proving is about one pipeline. Repairing is about one product; a proof is repaired against
+is. Neither takes a pipeline (`authoring_takes_no_pipeline`): an external AI that wants to know
+what a pipeline does now reads its source and its compiled artifacts itself. Proving is about one pipeline. Repairing is about one product; a proof is repaired against
 the goals of one pipeline, as it is checked (`selectionOk`). -/
 def taskOk (t : Task) (gs : List Opt) (sel : Selection) : Bool :=
   match t with
-  | .formalize => gs.contains .target
-  | .amend => gs.contains .target && (gs.contains .requirements || gs.contains .project)
+  | .formalize => gs.contains .target && sel == .none
+  | .amend =>
+    gs.contains .target && (gs.contains .requirements || gs.contains .project) && sel == .none
   | .prove => sel != .none
   | .repair => gs.contains .artifact
 
@@ -1260,6 +1265,46 @@ theorem verify_names_artifacts (raw : Raw) (inv : Invocation) (h : parse raw = .
   obtain ⟨_, _, hw⟩ := (parse_ok_iff raw inv).1 h
   exact ⟨lookup_of_mem (hw.complete .compiled (by rw [hop]; decide)),
     lookup_of_mem (hw.complete .target (by rw [hop]; decide))⟩
+
+/-- 題名: 要件を書く作業（新規作成と変更）の呼び出しは、パイプラインを指すオプションが 1 つでもあれば受け付けられない
+
+**An accepted request for writing or changing a requirement names no pipeline**: neither an axis
+nor a compiled artifact. What the present SQL does is therefore never handed over by this
+operation as if it were material of the requirement.
+
+変数:
+* `raw` — コマンドラインに打たれたままの入力。例: 操作の語 `instruct` と `(task, formalize)` などの組の並び
+* `inv` — その入力から得られるコマンドの呼び出し
+* `o` — パイプラインを指すオプション。例: `--compiled` -/
+theorem authoring_takes_no_pipeline (raw : Raw) (inv : Invocation) (h : parse raw = .ok inv)
+    (hop : inv.operation = .instruct)
+    (ht : taskOf inv.options = some .formalize ∨ taskOf inv.options = some .amend) :
+    ∀ o ∈ [Opt.framework, .dialect, .engine, .compiled, .compiledIncremental, .compiledFullRefresh],
+      inv.get o = none := by
+  obtain ⟨_, _, hw⟩ := (parse_ok_iff raw inv).1 h
+  have hs := hw.selection
+  have key : selectionOf (inv.options.map (·.1)) = some .none := by
+    rw [hop] at hs
+    simp only [selectionOk] at hs
+    cases hsel : selectionOf (inv.options.map (·.1)) with
+    | none => simp [hsel] at hs
+    | some sel =>
+      cases sel with
+      | none => rfl
+      | pipeline => rcases ht with ht | ht <;> simp [hsel, ht, taskOk] at hs
+  have hall : ∀ o ∈ axisOpts ++ [Opt.compiled, .compiledIncremental, .compiledFullRefresh],
+      o ∉ inv.options.map (·.1) := by
+    unfold selectionOf at key
+    split at key
+    · rename_i hc
+      intro o ho
+      simpa using List.all_eq_true.1 hc o ho
+    · split at key <;> simp at key
+  intro o ho
+  have hn := hall o (by simpa [axisOpts] using ho)
+  cases hg : inv.get o with
+  | none => rfl
+  | some v => exact absurd (List.mem_map_of_mem (f := (·.1)) (lookup_mem hg)) hn
 
 /-! ## Outcomes and exit codes -/
 

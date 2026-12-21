@@ -3465,13 +3465,13 @@ def check_usage(r, made):
         ("verify", [*r.pipeline("dataform", project)[:-2], "--format", "json"], 2),
         ("verify", ["--format", "json", *r.pipeline("dataform", project), "stray"], 2),
         ("check", ["--artifact", "requirement", "--project", project.parent / "nothing", "--format", "json"], 3),
-        ("instruct", ["--task", "formalize", *r.pipeline("dataform", project), "--format", "json"], 4),
+        ("instruct", ["--task", "formalize", *r.pipeline("dataform", project), "--format", "json"], 2),
         ("verify", r.pipeline("dataform", project)[:-2], 2),
         ("verify", [*r.pipeline("dataform", project), "--format", "lean"], 2),
         ("check", r.pipeline("dataform", project), 2),
         ("instruct", r.pipeline("dataform", project), 2),
         ("check", ["--artifact", "requirement", "--project", project, "--out", project / "x"], 2),
-        ("instruct", ["--task", "formalize", *r.pipeline("dataform", project)], 4),
+        ("instruct", ["--task", "amend", *r.pipeline("dataform", project)], 2),
         ("verify", r.pipeline("dataform", project.parent / "nothing"), 3),
     ):
         code, out, err = r.run(operation, args)

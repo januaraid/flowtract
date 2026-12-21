@@ -690,15 +690,23 @@ inductive Directive where
   contradiction and the proof method for what is missing. The report says which of the two it
   is, and never presents a failed proof of satisfiability as a proved contradiction. -/
   | investigateSatisfiability
-  /-- An assumption proposed so that a goal becomes provable comes with the reason it is
-  believed to hold and with how it can be confirmed outside (a test or an assertion of the
-  pipeline, for example); adding it is the owner's decision. -/
+  /-- The rule about a premise the AI introduces. It may be proposed, and a proof may be written
+  under it, but it is reported with why it is needed, its ground, which inputs the guarantee no
+  longer covers, how it can be confirmed on real data, and its kind: guaranteed by the business;
+  guaranteed by a schema or an external system; proposed for the proof; to be confirmed on real
+  data or by an outside test; waiting for a judgement of the business. A proof under a premise
+  confirms neither the premise nor its validity for the business; adding it is the owner's
+  decision. `Directive.text` is the only place this rule is written out: the instructions, the
+  work package, `describe` and the skill print it or point to it. -/
   | justifyAddedPremise
   /-- A change of the SQL (the implementation) and a change of the business requirement are
   kept apart; which of the two is at fault is put to the people who own them. -/
   | separateImplementationAndRequirement
   /-- What the present SQL does is not taken as the business requirement: a requirement is
-  written from what the people who use the table need, not copied from the query. -/
+  written from what the people who use the table need, not copied from the query. Examining the
+  source and the compiled artifacts of an existing pipeline is allowed and is the AI's own work:
+  Flowtract hands them over in no task about a requirement
+  (`Cli.authoring_takes_no_pipeline`). -/
   | sqlIsNotTheRequirement
   /-- A counterexample uses as few rows and as simple values as show the violation; no formal
   minimality is asked for. -/
@@ -741,9 +749,9 @@ def Directive.text : Directive → String
   | .neverWeakenToProve => "Never weaken, narrow or remove a requirement, a condition, a statement or an assumption in order to make a proof pass. Such a change is a change of the requirement, which its owner decides."
   | .unprovedIsNotViolation => "A proof that could not be written is not a violation of the requirement. Only a counterexample that `flowtract verify` confirmed shows a violation, and only in the formal model."
   | .investigateSatisfiability => "If the satisfiability goal of a set of assumptions cannot be proved, examine whether the assumptions contradict each other and whether the proof method is missing something. Report a contradiction only when you proved it in Lean; otherwise report that satisfiability is unproved, with the cause you suspect and what you tried. A failed proof of satisfiability is never a proved contradiction."
-  | .justifyAddedPremise => "If an additional assumption would make a goal provable, propose it with the reason it is believed to hold and how it can be confirmed outside (a test or an assertion of the pipeline, for example). Adding it is the owner's decision."
+  | .justifyAddedPremise => "If a goal needs a premise the specification does not state, you may propose it and write a proof under it in a working copy; adding it to the specification is the owner's decision. For every premise you introduce, report (a) why the proof needs it; (b) the ground for believing it; (c) which inputs the guarantee no longer covers because of it: a premise can narrow what is guaranteed; (d) how it can be confirmed on the real data (a test or an assertion of the pipeline, for example); (e) of which kind it is, naming every kind that applies: already guaranteed by the business; guaranteed by a schema or an external system; newly proposed by you for the proof; to be confirmed on real data or by an outside test; needing a judgement of the business, validity not confirmed. The first two kinds need a source you can name. That a proof succeeds under a premise confirms neither the premise nor that it is right for the business: leave that judgement to the people who own the requirement. Never add or change a premise silently, or only to keep an existing proof passing."
   | .separateImplementationAndRequirement => "Keep a change of the SQL (the implementation) apart from a change of the business requirement. When the two disagree, put the question which one is at fault to the people who own them."
-  | .sqlIsNotTheRequirement => "Do not take what the present SQL does as the business requirement: write the requirement from what the readers of the table need, not by copying the query. The usual case is NULL: that the query drops or keeps a row because a column is NULL (`WHERE NOT x` drops it when x is NULL), or gives NULL, is a fact of the SQL and not a decision of anyone. Ask what the readers want for NULL; until it is answered, write it as a condition without a proposition, with the open question as the reason, and not into the statement or its wording as if it were decided."
+  | .sqlIsNotTheRequirement => "To learn what an existing pipeline does, read its source code and compiled artifacts yourself. Do not take what the present SQL does as the business requirement: write the requirement from what the readers of the table need, not by copying the query. The usual case is NULL: that the query drops or keeps a row because a column is NULL (`WHERE NOT x` drops it when x is NULL), or gives NULL, is a fact of the SQL and not a decision of anyone. Ask what the readers want for NULL; until it is answered, write it as a condition without a proposition, with the open question as the reason, and not into the statement or its wording as if it were decided."
   | .smallCounterexamples => "A counterexample uses as few rows and as simple values as show the violation. No formal minimality is required."
   | .noEnvironmentData => "Put no information specific to an environment (project or dataset ids, accounts, local paths, credentials) and no real data into the products unless it is needed and permitted."
   | .listCompileConditions => "Where compile variables, the date, environment variables or other conditions can change the compiled SQL, list the conditions that could matter so that people decide which compiled artifacts to verify. Only the artifacts given are verified."
