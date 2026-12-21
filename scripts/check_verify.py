@@ -3479,6 +3479,7 @@ def check_usage(r, made):
             ("formalize", ["--target", "flowtract-fixture.mart.not_yet_written"], 0, ["flowtract-work-package.json", "FLOWTRACT-INSTRUCTIONS.md"]),
             ("amend", ["--target", VALID_ORDERS], 0, ["flowtract-work-package.json", "FLOWTRACT-INSTRUCTIONS.md"]),
             ("repair", ["--artifact", "requirement"], 0, ["flowtract-work-package.json", "FLOWTRACT-INSTRUCTIONS.md"]),
+            ("repair", ["--artifact", "requirement", "--target", "flowtract-fixture.mart.nope"], 3, []),
         ):
             out_dir = Path(tmp) / f"{task}-{expected}"
             code, out, err = r.run("instruct", ["--task", task, "--project", project, *extra, "--out", out_dir])

@@ -740,7 +740,7 @@ def Directive.text : Directive → String
   | .reportOpenItems => "Report what Flowtract does not judge (listed under `notJudged`), so that people review it."
   | .neverWeakenToProve => "Never weaken, narrow or remove a requirement, a condition, a statement or an assumption in order to make a proof pass. Such a change is a change of the requirement, which its owner decides."
   | .unprovedIsNotViolation => "A proof that could not be written is not a violation of the requirement. Only a counterexample that `flowtract verify` confirmed shows a violation, and only in the formal model."
-  | .investigateSatisfiability => "If the satisfiability goal of a set of assumptions cannot be proved, examine whether the assumptions contradict each other and whether the proof method is missing something. Report which it is; never present a failed proof of satisfiability as a proved contradiction."
+  | .investigateSatisfiability => "If the satisfiability goal of a set of assumptions cannot be proved, examine whether the assumptions contradict each other and whether the proof method is missing something. Report a contradiction only when you proved it in Lean; otherwise report that satisfiability is unproved, with the cause you suspect and what you tried. A failed proof of satisfiability is never a proved contradiction."
   | .justifyAddedPremise => "If an additional assumption would make a goal provable, propose it with the reason it is believed to hold and how it can be confirmed outside (a test or an assertion of the pipeline, for example). Adding it is the owner's decision."
   | .separateImplementationAndRequirement => "Keep a change of the SQL (the implementation) apart from a change of the business requirement. When the two disagree, put the question which one is at fault to the people who own them."
   | .sqlIsNotTheRequirement => "Do not take what the present SQL does as the business requirement: write the requirement from what the readers of the table need, not by copying the query."
@@ -769,11 +769,11 @@ def taskDirectives : Task → List Directive
   | .prove =>
     [.proveGivenGoal, .noProofShortcut, .useListedDefinitions, .stayWithinSupport,
      .unprovedIsNotViolation, .investigateSatisfiability, .justifyAddedPremise,
-     .smallCounterexamples, .separateImplementationAndRequirement] ++ commonDirectives
+     .smallCounterexamples, .separateImplementationAndRequirement, .listCompileConditions] ++ commonDirectives
   | .repair =>
     [.noProofShortcut, .askWhenAmbiguous, .stayWithinSupport, .keepUnchangedRequirements,
      .unprovedIsNotViolation, .investigateSatisfiability, .justifyAddedPremise,
-     .smallCounterexamples, .separateImplementationAndRequirement] ++ commonDirectives
+     .smallCounterexamples, .separateImplementationAndRequirement, .sqlIsNotTheRequirement] ++ commonDirectives
 
 /-- 題名: どの作業の規則にも、全作業に共通の規則（利用できない内容があれば止める、出力先にだけ書く、報告前に検査する、判断しない事項を報告する）がすべて含まれる
 
@@ -848,7 +848,7 @@ def Step.text : Step → String
   | .getPackage => "Get the work package of the task (`flowtract instruct`)."
   | .produce => "Write the product (a requirement draft or proofs) in the Lean project."
   | .check => "Check the product (`flowtract check`); a passing check is not a verification."
-  | .correct => "Correct the product from the reported problems (`flowtract instruct --task repair` gives them back with the package)."
+  | .correct => "Correct the product from the reported problems: for a requirement, `flowtract instruct --task repair --artifact requirement` gives them back with the package; for proofs, `flowtract check --artifact proof` lists them and `flowtract instruct --task prove` gives the goals again."
   | .reportOpenItems => "Report to the people who own the requirement what Flowtract does not judge and what is still open."
   | .generateCatalog => "Generate the catalog (`flowtract docs`) for people to review."
 

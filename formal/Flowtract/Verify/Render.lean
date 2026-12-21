@@ -1921,8 +1921,10 @@ def requirementPackageJson (p : Assist.Package) (current : Option Spec.System)
     ("semanticsDigest", .str p.semanticsDigest),
     ("directives", strs (p.directives.map tag)),
     ("directiveTexts", directiveTextsJson p),
-    ("notJudged", .arr (p.notJudged.map fun n => .obj [("name", .str (tag n)), ("text", .str n.text)])),
-    ("workflow", .arr (p.workflow.map fun x => .obj [("step", .str (tag x)), ("text", .str x.text)])),
+    ("notJudged", strs (p.notJudged.map tag)),
+    ("notJudgedTexts", .arr (p.notJudged.map fun n => .obj [("name", .str (tag n)), ("text", .str n.text)])),
+    ("workflow", strs (p.workflow.map tag)),
+    ("workflowTexts", .arr (p.workflow.map fun x => .obj [("step", .str (tag x)), ("text", .str x.text)])),
     ("products", .arr (p.products.map fun x =>
       .obj [("kind", .str (tag x.kind)), ("destination", .str x.destination),
         ("schema", strs (x.schema.map (·.toString)))])),
@@ -1967,7 +1969,9 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
     ("directives", strs (p.directives.map tag)),
     ("directiveTexts", directiveTextsJson p),
     ("notJudged", strs (p.notJudged.map tag)),
+    ("notJudgedTexts", .arr (p.notJudged.map fun n => .obj [("name", .str (tag n)), ("text", .str n.text)])),
     ("workflow", strs (p.workflow.map tag)),
+    ("workflowTexts", .arr (p.workflow.map fun x => .obj [("step", .str (tag x)), ("text", .str x.text)])),
     ("products", .arr (p.products.map fun x =>
       .obj [("kind", .str (tag x.kind)), ("destination", .str x.destination),
         ("schema", strs (x.schema.map (·.toString)))])),

@@ -831,9 +831,21 @@ def authorEnd (p : Plan) (cfg : ProjectIn) (l : Kernel.Loaded) (systemsConst : N
       match Verify.systemFor target systems cfg.systems with
       | .ok s => pure (some s)
       | .error e => return unusable p.shape e
-    | _ => pure (forTarget.head?)
-  -- the systems the structural check reads (repair): the target's, or all of them
-  let checked := if task == .repair then (if target.isEmpty then systems else forTarget) else current.toList
+    | _ =>
+      -- repair: with --target, the system of that target by the rule of `check` (unknown or
+      -- ambiguous: unusable input); without it, the one system of the project
+      if !target.isEmpty then
+        match Verify.systemFor target systems cfg.systems with
+        | .ok s => pure (some s)
+        | .error e => return unusable p.shape e
+      else match systems with
+        | [s] => pure (some s)
+        | [] => return unusable p.shape ("the project states no requirement system (" ++ cfg.systems ++
+            " is empty): there is nothing to repair; a new one is written with --task formalize") "noSystem"
+        | _ => return unusable p.shape ("the project states " ++ toString systems.length ++
+            " requirement systems; name the one to repair with --target (flowtract check --artifact requirement lists the problems of all of them)") "severalSystems"
+  -- the systems the structural check reads (repair): the one repaired
+  let checked := current.toList
   let mut drafts : List (Spec.System × List Spec.ConstInfo × Digest) := []
   for s in checked do
     if let some c := (Facts.namedConstants s []).find? fun c => !ownConstant c then
@@ -843,7 +855,8 @@ def authorEnd (p : Plan) (cfg : ProjectIn) (l : Kernel.Loaded) (systemsConst : N
     let r ← Facts.read l systemsConst s []
     drafts := drafts ++ [(s, r.consts, r.specDigest.getD "")]
   if let .error e ← identified then return e
-  let problems := if task == .repair then Verify.draftSetProblems (if target.isEmpty then none else some target) drafts else []
+  let target := if target.isEmpty then (current.map (·.target)).getD "" else target
+  let problems := if task == .repair then Verify.draftSetProblems (some target) drafts else []
   -- the texts of the statements and assumptions of the current system, and what they reach
   let (consts, specDigest, extraction) ← match current with
     | some s => do
@@ -866,12 +879,13 @@ def authorEnd (p : Plan) (cfg : ProjectIn) (l : Kernel.Loaded) (systemsConst : N
   let work : Assist.Work := match task, req with
     | .amend, some d => .amend d
     | .repair, some d => .repair (.draft target) (.requirement d)
-    | .repair, none => .repair (.draft target) (.requirement
-        ⟨{ target, specDigest := "", propositions := [], commonAssumptions := [], unformalized := [] }⟩)
     | _, _ => .formalize target
   let package := Assist.package c ctx work
   let otherTargets := (systems.filter (·.target != target)).map (·.target)
-  let outside := (texts.map (·.outside)).getD []
+  -- the declarations outside the project that the package prints anyway (the library of authoring)
+  -- are not listed as not printed
+  let printed := Library.authorItems.map (·.name)
+  let outside := ((texts.map (·.outside)).getD []).filter fun o => !printed.contains o.name.toString
   let checkCommand := requirementCheckCommand p
   let packageText := Verify.renderDocument
     (Verify.requirementPackageJson package current otherTargets outside problems checkCommand)
