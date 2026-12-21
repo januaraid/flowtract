@@ -45,11 +45,15 @@
 #             release page, and creates the release with `gh release create --prerelease`. A failure in any
 #             job publishes nothing.
 #
-# The sample in a trial run: the sample of the archive requires the Flowtract Lean package from the public
-# repository at the TAG. In a run started by a pushed tag the tag exists, and the sample is used as a user
-# gets it. In a trial run the tag does not exist, so the smoke test rewrites the two lakefiles of its copy of
-# the sample to the commit of the run (scripts/release_smoke.py says so in its output); that the lakefile a
-# user gets works is then not tested.
+# The Lean package and the sample: the sample of the archive requires the Flowtract Lean package from the
+# public repository at the tag lean-v<version>, which holds the Lean package only (scripts/lean_package_tag.py
+# computes its commit from the commit of the product tag; a lightweight tag whose commit records the product
+# tag and the full commit id). Order of a publication: make lean-v<version> with that script and push it, then
+# push the product tag v<version>. A run started by the product tag recomputes the package commit, refuses to
+# continue unless the public lean-v<version> names exactly it, and the smoke test uses the sample as a user
+# gets it. In a trial run the package tag does not exist: the package commit is made in the runner's checkout
+# only, and the smoke test rewrites the two lakefiles of its copy of the sample to that checkout and commit
+# (scripts/release_smoke.py says so in its output); that the lakefile a user gets works is then not tested.
 #
 # Permissions and secrets: the token of the run can only read the repository, except in the job `publish`,
 # which may write contents (it creates the release). No other secret is used. Actions are pinned by commit.
@@ -314,18 +318,44 @@ jobs:
         run: |
           $PY scripts/release_check.py "dist/flowtract-${TAG#v}-${{ matrix.target }}.${{ matrix.archive }}" --list
 
+      # The Lean package of this release: the commit scripts/lean_package_tag.py computes from the commit of the
+      # tag (deterministic: the same source commit gives the same package commit on any machine). In a run of a
+      # pushed tag the tag lean-v<version> must already be on the public repository and name exactly that
+      # commit (it is pushed before the product tag; this workflow pushes no tag). In a trial run the package
+      # commit and a tag of it exist only in this checkout of the runner, which nothing pushes.
+      - name: The Lean package of this release (lean-v<version>)
+        id: package
+        run: |
+          set -euo pipefail
+          if ! git rev-parse -q --verify "refs/tags/$TAG" > /dev/null; then
+            git tag "$TAG" "$COMMIT"   # trial run: a local tag of the runner's checkout only, never pushed
+          fi
+          if [ "$PUBLISH" = true ]; then
+            out="$($PY scripts/lean_package_tag.py --repo . --source-tag "$TAG" --source-commit "$COMMIT" --check-remote origin)"
+            echo "$out"
+            if ! printf '%s\n' "$out" | grep -q "^remote origin: same tag present$"; then
+              echo "::error::The tag lean-${TAG} is not on the public repository: push it (made by scripts/lean_package_tag.py --create-tag) before the product tag. Nothing is published."
+              exit 1
+            fi
+          else
+            $PY scripts/lean_package_tag.py --repo . --source-tag "$TAG" --source-commit "$COMMIT" --create-tag
+          fi
+          echo "commit=$(git rev-parse "refs/tags/lean-$TAG^{commit}" 2>/dev/null || git ls-remote --tags origin "refs/tags/lean-$TAG" | cut -f1)" >> "$GITHUB_OUTPUT"
+
       # In a clean directory outside the checkout, with the programs of the archive.
       - name: Smoke test of the packaged archive (first run of a user, up to VERIFICATION ESTABLISHED)
         env:
-          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+          PACKAGE_COMMIT: ${{ steps.package.outputs.commit }}
         run: |
           work="$RUNNER_TEMP/flowtract-smoke"
           rm -rf "$work"
           if [ "$PUBLISH" = true ]; then
             $PY scripts/release_smoke.py "dist/flowtract-${TAG#v}-${{ matrix.target }}.${{ matrix.archive }}" --work "$work"
           else
+            # the package commit from this checkout (a path Git clones from, with forward slashes in the lakefile)
+            here="$GITHUB_WORKSPACE"; if command -v cygpath > /dev/null; then here="$(cygpath -m "$here")"; fi
             $PY scripts/release_smoke.py "dist/flowtract-${TAG#v}-${{ matrix.target }}.${{ matrix.archive }}" --work "$work" \
-              --override-git "$REPOSITORY_URL" --override-rev "$COMMIT"
+              --override-git "$here" --override-rev "$PACKAGE_COMMIT"
           fi
 
       - name: Upload the archive
