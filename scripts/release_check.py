@@ -61,7 +61,7 @@ from release_package import LEAN_RUNTIME_LICENCES, stated_licences  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 EXECUTABLES = ["flowtract", "flowtract-model", "flowtract-read", "flowtract-translate", "flowtract-verify"]
-TOP_FILES = {"LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md", "VERSION", "README.txt"}
+TOP_FILES = {"CHANGELOG.md", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md", "VERSION", "README.txt"}
 TOP_DIRECTORIES = {"bin", "lib", "licenses", "examples"}
 LEAN_LICENCES = {"LICENSE", "LICENSES"} | set(LEAN_RUNTIME_LICENCES)
 # home directories of GitHub-hosted runners: looked for wherever this check runs

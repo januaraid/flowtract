@@ -1863,7 +1863,7 @@ classes, the default resource limits, and the notes.
 意味: `describe` 操作が答える、コマンドライン自身の説明。操作とそのオプション、終了コードと
 その意味（終了の大分類）、資源の上限の既定値、注記からなる。
 
-例: 操作 8 個、終了コード 0〜5、既定の上限（時間とメモリ）、信頼境界についての注記。 -/
+例: 操作 10 個、終了コード 0〜5、既定の上限（時間とメモリ）、信頼境界についての注記。 -/
 structure Description where
   /-- 意味: 操作それぞれの説明（名前、必須のオプション、任意のオプション）。 -/
   operations : List OperationDoc

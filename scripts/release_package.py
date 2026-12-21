@@ -447,6 +447,7 @@ def main():
     prefix = lean_prefix()
     copy(ROOT / "LICENSE", stage / "LICENSE")
     copy(ROOT / "NOTICE", stage / "NOTICE")
+    copy(ROOT / "CHANGELOG.md", stage / "CHANGELOG.md")
     copy(ROOT / "distribution" / "THIRD-PARTY-NOTICES.md", stage / "THIRD-PARTY-NOTICES.md")
     analyzer_licences(stage)
     lean_licences(stage, prefix)

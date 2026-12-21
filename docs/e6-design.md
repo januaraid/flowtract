@@ -83,7 +83,7 @@
 | 前提の作成・共通化・変更 | 規則 `justifyAddedPremise`、雛形（共通の前提と個別の前提）、報告の前提の分類 |
 | 正常実行と業務要件の証明 | `instruct --task prove`、`check --artifact proof`、`verify` |
 | 充足可能性の証明 | 同上。規則 `investigateSatisfiability` |
-| 証明できなかった場合の原因の調査 | `instruct --task repair --artifact proof`（診断とツールの出力）、規則 `unprovedIsNotViolation` |
+| 証明できなかった場合の原因の調査 | `check --artifact proof`（診断とツールの出力）、`instruct --task prove`（目標を出し直す）、規則 `unprovedIsNotViolation`・`investigateSatisfiability`。`instruct --task repair --artifact proof` は作っていない（4） |
 | 反例の作成と検査 | 説明の文章の反例の節（既存）、規則 `smallCounterexamples`、`verify` |
 | 未形式化の条件の管理 | 条件に命題を付けない書き方（既存）、報告・カタログ・パッケージの未形式化の一覧 |
 | 仕様と実装のどちらを直すかの判断の支援 | 反例の表示（既存）、規則 `separateImplementationAndRequirement`。判断は人 |
@@ -100,7 +100,8 @@
 
 - `init`: `flowtract init --out <dir> [--name <モジュールの名前>] [--format human|json]`（実装済み）。書くファイルと中身、判断は Lean の定義 `Flowtract.Setup.initFiles`・`initAnswer` で、`flowtract-translate --init` がそのまま実行する。書くのは `flowtract.toml`、`lakefile.toml`、`lean-toolchain`、`.gitignore`（`.lake/` と `.flowtract/`）、`<名前>.lean` と、空の一覧を持つ `<名前>/Inputs.lean`（宣言したスキーマ）・`Requirements.lean`（要件体系）・`Proofs.lean`（証拠）。名前の既定は `Pipeline`。設計の段階では `--project` と `--framework` を考えたが、実装では、ほかの操作と同じ「指定した出力先にだけ書く」許可（`Effects.write_confined`）に載せるため `--out` とし、フレームワークは、書く内容がどちらでも同じなので取らない（実装者の判断）。既にあるファイルが 1 つでもあれば、また出力先に `lakefile.lean` か `lake-manifest.json` があれば（既に Lake のプロジェクトである。`Setup.initBlockers`）、何も書かずに 3 で終わり、そのファイルを挙げる（`--overwrite` は受け付けない。`init_writes_nothing_over`、`init_all_or_nothing`）。モジュールの名前は、英大文字で始まる英数字で、Windows が装置に予約した名前（`CON`、`NUL`、`COM1` など。大文字小文字を問わない）ではないもの（`Cli.moduleNameOk`。違えば 2）。シェルは `create_new` で書き、途中で現れたファイルがあれば、この実行で書いたファイルを消して 3 で終わる。形式パッケージの要求は、この実行ファイルのリリースのタグから作る `rev = "lean-v<版>"`（`subDir` なし）。ソースからのビルドでは、その旨と書くべき形をコメントで書く。ネットワークには接続しない（`lake update` は利用者が実行する。次の手順を出力する）。
 - `upgrade`: `flowtract upgrade --project <dir> [--apply yes] [--format human|json]`（実装済み）。判断と書く内容は `Flowtract.Setup.upgradeAnswer`・`upgradeWrites`。既定は報告だけ（`upgrade_without_apply_writes_nothing`）。`--apply yes` で、`lakefile.toml` の形式パッケージの要求（`name = "flowtract-formal"` の `[[require]]`）の `rev` の行を `lean-v<版>` にし、`subDir` の行を消し、`lean-toolchain` をこのリリースのものにする。要求に `rev` の行が無いときは、その要求を変えない（`subDir` だけを消すと、リポジトリの根を要求することになるため）。報告がそう述べ、書き方を示す。ほかの行・ほかの依存は変えない（`upgrade_files_named`、`upgrade_edits_named`、`upgrade_lakefile_keeps`。変えない行はバイトのまま: `textOf_linesOf`）。ツールチェーンを変え、ほかの `[[require]]` があるときは、その版が新しいツールチェーンに合う必要があることを報告する（upgrade はそれらを変えない）。報告は、版の新旧を判断せず「change to」と言う。`lakefile.lean` のプロジェクトは 4（`lake translate-config toml` を案内する）、`lakefile.toml` が無い・形式パッケージを要求していないときは 3、形式パッケージをローカルのパスで要求しているときは何も変えずに 0、リリースでない実行ファイルでは報告だけ（`--apply yes` なら 4）。シェルは、書く前にファイルを読み直し、渡した内容と違えば何も書かずに 3 で終わる。置き換えは、`<名前>.flowtract-upgrade` を書いて名前を付け替える。その名前のファイルが既にあれば、それに触れず、何も書かずに 3 で終わり、原因と直し方を述べる。この一時ファイルと、`init` が止まったときに自分で作ったファイルを消すことは、`Effects` のモデルの外の書き込みで、信頼境界として `Effects` と `setup.rs` に書いた。`lake update` は実行しない。仕様の書き方の移行は、移行の手順の一覧（`Setup.migrations`）として報告する。いまの一覧: 出力列の名前と型を書く形（REQ-50、`columns : List OutputColumn`。v0.1.0-dev.2 の後に入った）と、版を上げたあとの確認（`lake update flowtract-formal` と `lake build`、`check --artifact requirement`、`verify`）。`lake update` を名前なしで勧めない: 固定していないほかの依存まで動くため。案内の文は、どれも `Verify.renewPackages` 一つから出る。
-- 形式パッケージのタグ `lean-v<版>` はまだ作られていない（作成はオーナーの承認待ち）。それまで、`init` と `upgrade` が書く `rev` は、取得できない。
+- 形式パッケージのタグ `lean-v<版>` は、製品のタグと一緒に、版ごとに作る（`v0.1.0-dev.3` と `lean-v0.1.0-dev.3` の公開は、15 回目の指示で承認された）。リリースでないビルドの `init` と `upgrade` が書く `rev` は、取得できないことがある。
+- 以前の開発版からの移行の手順は `CHANGELOG.md` にあり、書庫にも入る。
 - 正式版の前の後方互換性の方針（提案）: 開発版では、出力の形式・仕様の書き方の互換性の無い変更を許し、そのときは形式の版を上げ、変更履歴に移行の手順を書く（既存の決定 E35-9、E45-13）。読めない版の形式は黙って読まない。リリースとその形式パッケージは同じタグで対応させる。正式版のあとの方針（版の付け方、互換性を保つ期間）は、正式版の前にオーナーが決める事項として残す。
 
 ## 8. 独立した外部の AI による確認の進め方
