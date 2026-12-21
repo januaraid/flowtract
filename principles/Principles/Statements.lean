@@ -45,6 +45,27 @@ theorem written_proof_counts_after_check (i : Verify.Input)
       ∃ d, ∃ en ∈ Verify.entries i, en.witnesses (i.spec.statedFor p) d = true :=
   Verify.established_accepted i _ h
 
+/-- 題名: 外部 AI の作業の規則は、コマンドの説明でも、その作業の作業パッケージでも、同じ規則が同じ順で、規則ごとに定めた文とともに示される
+
+What `describe` prints about a task and what the work package of that task carries are the same
+rules, each printed with the one text the specification gives it.
+
+モデルの限界: コマンドの説明と作業パッケージを作る定義についての保証。README や Skill のような文書に書かれた文が、この規則と一致することは述べない。
+
+変数:
+* `c` — 成果物を検査するための検査器
+* `ctx` — 作業パッケージの材料になる、ツールとプロジェクトの情報
+* `w` — 外部 AI に渡す作業。例: 対象 `sales_daily` の要件を新しく書く作業
+* `d` — コマンドの説明の、その作業についての部分 -/
+theorem task_rules_have_one_source (c : Checkers) (ctx : Assist.Context) (w : Assist.Work) :
+    ∃ d ∈ Assist.workDescription.tasks, d.task = w.task ∧
+      d.directives = (Assist.package c ctx w).directives.map fun r => (r, r.text) := by
+  obtain ⟨d, hd, ht, hr, htext, _⟩ := Assist.workDescription_task w.task
+  refine ⟨d, hd, ht, ?_⟩
+  rw [(Assist.package_current c ctx w).2.2.2.2.2.2.1, ← hr, List.map_map]
+  refine (List.map_id _).symm.trans (List.map_congr_left fun x hx => ?_)
+  exact Prod.ext rfl (htext x hx)
+
 /-! ## B. Development driven by the formal specification -/
 
 /-- 題名: 要件が「証明済み」と示されるなら、形式命題の無い条件は 1 つも無い
@@ -201,5 +222,25 @@ theorem same_reading_same_proposition {G : Reading.Grammar} {ix : Reading.Index 
   obtain rfl : l = l' := Option.some.inj (readA.symm.trans readB)
   exact Reading.corresponds_determined (Reading.check_sound O ans [] a (meaning l) checkA answersA)
     (Reading.check_sound O ans' [] b (meaning l) checkB answersB) whole
+
+/-! ## H. Keeping what was given to users -/
+
+/-- 題名: 前の版にあった要件は、今の版に同じ内容で残っているか、要件の差分に、無くなった要件か変わった要件として必ず挙がる
+
+A requirement of the earlier version that is not in the present one as it was is listed by the
+requirement difference, as removed or as changed.
+
+モデルの限界: 要件どうしの比較についての保証。機能が製品から消えたのに、その要件が残っていることは、この比較には表れない。
+
+変数:
+* `old` — 前の版の要件の一覧
+* `new` — 今の版の要件の一覧
+* `o` — 前の版の要件。例: 今の版では削られた要件 `R-07`
+* `n` — 今の版で、同じ対象の同じ番号の要件 -/
+theorem dropped_requirement_is_listed (old new : List Catalog.GeneralItem) :
+    ∀ o ∈ old, o ∈ new ∨ o ∈ (Catalog.requirementDelta old new).removed ∨
+      ∃ n ∈ new, o.key = n.key ∧
+        (o, n, Catalog.itemChanges o n) ∈ (Catalog.requirementDelta old new).changed :=
+  (Catalog.requirementDelta_covers old new).2
 
 end Principles

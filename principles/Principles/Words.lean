@@ -33,5 +33,7 @@ reading_names internal_name_in_reading_is_listed : "x" => "検査の材料", "p"
 reading_names catalog_keeps_every_condition : "group" => "索引名", "x" => "対象の要件", "c" => "対象の条件", "i" => "カタログの項目", "p" => "項目の条件"
 reading_names rewording_does_not_change_outcome : "s" => "元の要件体系", "t" => "改稿後の要件体系"
 reading_names same_reading_same_proposition : "ix" => "文法の索引", "meaning" => "項の組み立て方", "ans" => "命題Aへの答え", "ans'" => "命題Bへの答え", "l" => "構造A", "l'" => "構造B", "a" => "命題A", "b" => "命題B"
+reading_names task_rules_have_one_source : "c" => "検査器", "ctx" => "ツールの情報", "w" => "渡す作業", "d" => "作業の説明"
+reading_names dropped_requirement_is_listed : "old" => "前の版の要件一覧", "new" => "今の版の要件一覧", "o" => "前の版の要件", "n" => "今の版の要件"
 
 end Principles
