@@ -1109,7 +1109,7 @@ E5-C1 の製品の画面と E5-C2 の製品の画面は、描くものが違う�
 | WSL2 の Linux、Mac の実機 | ビルド、単体テスト、`verify.sh commit`、`check_generator_work`・`check_read`・`check_translate`・`check_counterexample`・`check_saved_results`・`check_verify`（全体）が通った |
 | GitHub Actions の 3 つの OS と、OS の間の出力の一致 | すべてのジョブが成功した。Mathlib を使う例は、Linux で通った |
 
-`a3928883` で流し直したもの: 1 台の Windows 機で `cargo test` と `check_saved_results.py`（299 検査）。通った。
+`a3928883` の製品のコードで流し直したもの: `cargo test` と `check_saved_results.py`（299 検査）。1 台の Windows 機では `a3928883`、WSL2 と Mac の実機では取り込みのコミット `2818c041` で、すべて通った。 GitHub Actions では、`2818c041` で 3 つの OS の検査のすべてのジョブと、OS の間の出力の一致が成功した（59 分。Mathlib を使う例は Linux）。
 
 `v0.1.0-dev.3`（`dfa92575`）の公開の前の検査も、同じ組で、すべて通った。3 つの OS の GitHub の検査だけは、README の 1 文だけが違う `78ceedc8` で動かした。
 
