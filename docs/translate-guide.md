@@ -102,7 +102,7 @@ schemas = "Shop.inputs"
 ```
 
 プロジェクトは、Flowtract の形式仕様の Lean パッケージに依存する必要がある（`import Flowtract.Schema` のため）。試験用のプロジェクトは、このリポジトリの
-`formal/` へのパスで依存している（`lakefile.toml` の `[[require]]`）。リポジトリの外のプロジェクトは、Git で依存する: `lakefile.toml` の `[[require]]` に `name = "flowtract-formal"`、`git = "https://github.com/januaraid/flowtract"`、`rev = "lean-v<版>"`（形式パッケージだけを持つタグ。まだ作られていない）と書く（`flowtract --version` が表示し、`flowtract init` が書き、`flowtract upgrade --apply yes` が書き換える。実装者の設計）。
+`formal/` へのパスで依存している（`lakefile.toml` の `[[require]]`）。リポジトリの外のプロジェクトは、Git で依存する: `lakefile.toml` の `[[require]]` に `name = "flowtract-formal"`、`git = "https://github.com/januaraid/flowtract"`、`rev = "lean-v<版>"`（形式パッケージだけを持つタグ）と書く（`flowtract --version` が表示し、`flowtract init` が書き、`flowtract upgrade --apply yes` が書き換える。実装者の設計）。
 
 **実環境のテーブルが宣言のとおりであることは、Flowtract は確かめない。** 外部で確認する前提であり、`translate` の答えが、確認すべき具体的なスキーマを挙げる（4 章）。
 

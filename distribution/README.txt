@@ -22,6 +22,7 @@ What is in this directory
   skills/flowtract/        the Agent Skill: steps for an AI agent that works with Flowtract (copy the
                            directory to where your agent reads skills; `flowtract describe` is the
                            source of the rules, the skill only lists the steps)
+  CHANGELOG.md             what changed since the earlier builds, and how to migrate a project
   VERSION                  where this build comes from, and its identification
   LICENSE, NOTICE          the licence of Flowtract (Apache License 2.0) and its copyright notice
   THIRD-PARTY-NOTICES.md   the third-party software in the executables
@@ -43,8 +44,9 @@ What you need besides this directory
     The programs of Flowtract use the shared libraries of this toolchain. `flowtract` finds them
     itself, whether the toolchain was installed by elan or its `lean` is on the search path:
     there is nothing to set. If elan has not downloaded the toolchain yet, `verify`, `check`,
-    `instruct` and `translate` have elan do it; the other commands download nothing and say which
-    command does.
+    `instruct` and `translate` have elan do it. `read` and `docs` download nothing: without the
+    toolchain they end with exit code 5 and print the command that installs it,
+    `elan toolchain install @TOOLCHAIN@`.
   * To compile a pipeline of your own: Dataform or dbt. The sample comes with compiled artifacts.
 
 Not needed: Rust, a C or C++ compiler, Bazel, a WebAssembly toolchain, Docker, WSL, Python.
@@ -166,7 +168,12 @@ own, and a difference never establishes a verification (exit code 4). When you i
 release of Flowtract, `flowtract upgrade --project <dir>` says what to change (with
 `--apply yes` it changes `rev` and `lean-toolchain`); then run
 `lake update flowtract-formal`, which moves that package only, and `lake build`.
-`flowtract init --out <dir>` writes a new project with these files.
+CHANGELOG.md has the steps of migrating the specification and the proofs.
+
+`flowtract init --out <dir> --name <Module>` writes a new project with these files (it replaces
+nothing) and prints the next steps, from the first `lake update flowtract-formal` on. `flowtract
+describe` lists the operations and the steps of the work, and `flowtract instruct` gives work
+packages for writing requirements and proofs, for a person or an AI agent.
 
 The user guides (how to declare input schemas, write requirements and proofs, read the report)
 are docs/verify-guide.md and docs/translate-guide.md of the repository; they are written in

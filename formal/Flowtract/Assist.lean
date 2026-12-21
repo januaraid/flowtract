@@ -850,7 +850,7 @@ def Step.text : Step → String
   | .check => "Check the product (`flowtract check`); a passing check is not a verification."
   | .correct => "Correct the product from the reported problems: for a requirement, `flowtract instruct --task repair --artifact requirement` gives them back with the package; for proofs, `flowtract check --artifact proof` lists them and `flowtract instruct --task prove` gives the goals again."
   | .reportOpenItems => "Report to the people who own the requirement what Flowtract does not judge and what is still open."
-  | .generateCatalog => "Generate the catalog (`flowtract docs`) for people to review."
+  | .generateCatalog => "Generate the catalog for people to review: `flowtract docs` writes its data, `flowtract docs-site` makes the page `flowtract-catalog.html` of it."
 
 /-- What `describe` tells about one task: the products, the rules with their texts, and the
 operation that checks the products.

@@ -114,7 +114,7 @@ def text (p : Assist.Package) (info : Info) : String :=
   let rules := section_ "Rules" (p.directives.map fun d => "* " ++ d.text ++ " (`" ++ tag d ++ "`)")
   let check := section_ "How to check your work"
     ["1. `" ++ info.checkCommand ++ "` — the structural check (identifiers, one system per target, statements defined for the target, assumptions defined, output columns stated alike). Exit code 0 means no problem was found; it is not a verification. Correct what it reports (`flowtract instruct --task repair --artifact requirement …` gives the problems back with this package).",
-     "2. `flowtract docs --requirements <the project> --out <a directory outside the project>` — the catalog for people, and `quality.json` / `quality.txt`, the quality check of the readings: work through the classes `missing` and `metadata` for this target (titles, words for definitions, names of variables, usage scenes). It is not a verification.",
+     "2. `flowtract docs --requirements <the project> --out <a directory outside the project>` — the catalog for people, and `quality.json` / `quality.txt`, the quality check of the readings: work through the classes `missing` and `metadata` for this target (titles, words for definitions, names of variables, usage scenes). It is not a verification. `flowtract docs-site --catalogs <the directory that holds it> --out <another directory>` makes the page `flowtract-catalog.html` for the people who review.",
      "3. Report to the people who own the requirement what you wrote, what you assumed and what is open (below)."]
   let notJudged := section_ "What Flowtract does not judge (report it for people to review)"
     (p.notJudged.map fun n => "* " ++ n.text)
