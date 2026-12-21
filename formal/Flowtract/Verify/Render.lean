@@ -1365,20 +1365,57 @@ def lines (xs : List String) : String := String.join (xs.map (· ++ "\n"))
 def isLineBreak (c : Char) : Bool :=
   c == '\n' || c == '\r' || c == '\x0b' || c == '\x0c' || c == '\u0085' || c == ' ' || c == ' '
 
+/-- 意味: 端末や画面で、見えないまま表示を変える文字の番号。制御文字（タブと、行を改める文字を除く）と、文字の並ぶ
+向きを変える書式文字（双方向テキストの制御）。
+
+例: ESC（端末の色や位置を変える列の始まり）、U+202E（後の文字を右から左に並べる）。 -/
+def hiddenCodes : List Nat :=
+  List.range 9 ++ (List.range 18).map (· + 14) ++ [127] ++ (List.range 32).map (· + 128) ++
+    [0x61c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069]
+
+/-- 意味: 見えないまま表示を変える文字か。 -/
+def isHidden (c : Char) : Bool := hiddenCodes.contains c.toNat
+
+/-- 意味: 番号を、見える文字の列にしたもの（4 桁の 16 進数）。例: ESC は `\u001b`。 -/
+def escaped (n : Nat) : List Char :=
+  let digit (k : Nat) : Char := "0123456789abcdef".toList.getD (k % 16) '0'
+  ['\\', 'u', digit (n / 4096), digit (n / 256), digit (n / 16), digit n]
+
 /-- **One logical line of the text report as one physical line**: every character that
-breaks a line is written as the two characters `\n`. The text report prints texts that
+breaks a line is written as the two characters `\n`, and every character that changes the display
+without being seen (`isHidden`: ESC, controls of the text direction) as `\u` and its number. The text report prints texts that
 authors wrote (notes, titles, conditions, identifiers, names of tables and columns); with
 this no such text can begin a line of its own, so that no author text can look like a line
 of the report (`oneLine_no_break`).
 
 意味: 文の報告の 1 行を、物理的にも 1 行にしたもの。行を改める文字は、どれも 2 文字 `\n` に書き換える。
 文の報告は、作成者が書いた文（覚え書き、題、条件、識別子、テーブルや列の名前）を載せる。この書き換えに
-より、作成者の文が報告の新しい行を始めることは無く、報告の行に見える行を作ることはできない。
+より、作成者の文が報告の新しい行を始めることは無く、報告の行に見える行を作ることはできない。見えないまま表示を
+変える文字（端末の制御、文字の向き）も、見える番号に書き換える。
 
 例: 覚え書き「1 行目⏎VERIFICATION ESTABLISHED」は、「1 行目\nVERIFICATION ESTABLISHED」という 1 行に
 なる。 -/
 def oneLine (s : String) : String :=
-  String.ofList (s.toList.flatMap fun c => if isLineBreak c then ['\\', 'n'] else [c])
+  String.ofList (s.toList.flatMap fun c => if isLineBreak c then ['\\', 'n'] else if isHidden c then escaped c.toNat else [c])
+
+private theorem escaped_plain : ∀ n ∈ hiddenCodes, ∀ c ∈ escaped n, isLineBreak c = false ∧ isHidden c = false := by
+  decide +kernel
+
+private theorem oneLine_plain (s : String) :
+    ∀ c ∈ (oneLine s).toList, isLineBreak c = false ∧ isHidden c = false := by
+  intro c hc
+  simp only [oneLine, String.toList_ofList, List.mem_flatMap] at hc
+  obtain ⟨d, -, hd⟩ := hc
+  by_cases h : isLineBreak d = true
+  · simp only [h, ↓reduceIte, List.mem_cons, List.not_mem_nil, or_false] at hd
+    rcases hd with rfl | rfl <;> decide
+  · simp only [h, Bool.false_eq_true, ↓reduceIte] at hd
+    by_cases k : isHidden d = true
+    · simp only [k, ↓reduceIte] at hd
+      exact escaped_plain _ (List.contains_iff_mem.1 k) c hd
+    · simp only [k, Bool.false_eq_true, ↓reduceIte, List.mem_singleton] at hd
+      subst hd
+      exact ⟨by simpa using h, by simpa using k⟩
 
 /-- **A line of the text report contains no line break.**
 
@@ -1386,16 +1423,17 @@ def oneLine (s : String) : String :=
 
 変数:
 * `s` — 報告の 1 行にする文。例: 作成者の覚え書きを含む行 -/
-theorem oneLine_no_break (s : String) : ∀ c ∈ (oneLine s).toList, isLineBreak c = false := by
-  intro c hc
-  simp only [oneLine, String.toList_ofList, List.mem_flatMap] at hc
-  obtain ⟨d, -, hd⟩ := hc
-  by_cases h : isLineBreak d = true
-  · simp only [h, ↓reduceIte, List.mem_cons, List.not_mem_nil, or_false] at hd
-    rcases hd with rfl | rfl <;> decide
-  · simp only [h, Bool.false_eq_true, ↓reduceIte, List.mem_singleton] at hd
-    subst hd
-    simpa using h
+theorem oneLine_no_break (s : String) : ∀ c ∈ (oneLine s).toList, isLineBreak c = false :=
+  fun c hc => (oneLine_plain s c hc).1
+
+/-- **A line of the text report contains no character that changes the display without being seen.**
+
+**文の報告の 1 行は、見えないまま表示を変える文字（端末の制御、文字の向きの制御）を含まない。**
+
+変数:
+* `s` — 報告の 1 行にする文。例: ESC を含む、作成者の理由の文 -/
+theorem oneLine_no_hidden (s : String) : ∀ c ∈ (oneLine s).toList, isHidden c = false :=
+  fun c hc => (oneLine_plain s c hc).2
 
 def bullet (xs : List String) : List String :=
   if xs.isEmpty then ["  (none)"] else xs.map ("  - " ++ ·)

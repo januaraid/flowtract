@@ -123,7 +123,7 @@ reading_phrase vrReportLines (i : Verify.Input) (g : Verify.Origin) (o : Cli.Out
 reading_phrase vrTextSections (i : Verify.Input) (r : Report) : "{i}の検証の報告{r}を書く、文の報告の節の並び" := Verify.textSections i r
 reading_noun vrTextSection : "文の報告の節" := Verify.TextSection
 reading_phrase vrSectionKinds (s : Verify.TextSection) : "{s}に書く種別の並び" := s.kinds
-reading_phrase vrOneLine (s : String) : "{s}の改行を、見える文字に直した 1 行" := Verify.oneLine s
+reading_phrase vrOneLine (s : String) : "{s}の改行と制御文字を、見える文字に直した 1 行" := Verify.oneLine s
 reading_phrase vrResultWord (r : Result) : "文の報告で結果{r}を表す語" := Verify.resultWord r
 reading_phrase vrResultName (r : Result) : "JSON の報告で結果{r}を表す名前" := Verify.resultName r
 reading_phrase vrItemProposition (row : ObligationRow) : "作成者の命題の行{row}からなる項目" := Verify.ReportItem.proposition row
