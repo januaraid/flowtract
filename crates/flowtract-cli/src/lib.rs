@@ -467,19 +467,24 @@ impl<'a> Asked<'a> {
                 modules.push(m.clone());
             }
         }
-        // the generator also searches the directories the caller's LEAN_PATH names, before all others
+        // the generator also searches the directories the caller's LEAN_PATH names, after those it is given
         let given: Vec<PathBuf> = std::env::var_os("LEAN_PATH").iter().flat_map(std::env::split_paths).filter(|d| !d.as_os_str().is_empty()).map(|d| p.dir.join(d)).filter(|d| d.is_dir()).collect();
-        let from = |at: &PathBuf, sources: bool, called: String| workspace::ReadFrom { at: at.clone(), sources, called };
-        let read: Vec<workspace::ReadFrom> = std::iter::once(from(&p.lib, false, format!("{} (lib in flowtract.toml)", p.manifest.lib)))
-            .chain(places.package_libs.iter().map(|d| from(d, false, "the default build directory of a required package".into())))
-            .chain(given.iter().map(|d| from(d, false, "a directory the environment variable LEAN_PATH names".into())))
-            .chain(std::iter::once(from(&p.src, true, format!("{} (src in flowtract.toml)", p.manifest.src))))
+        let from = |at: &PathBuf, own: bool, sources: bool, called: String| workspace::ReadFrom { at: at.clone(), own, sources, called };
+        // the words can stand in the catalog: a directory flowtract.toml names by an absolute path is not repeated
+        let named = |written: &str, key: &str| match Path::new(written).has_root() || Path::new(written).is_absolute() || written.contains(':') {
+            true => format!("the directory {} in flowtract.toml names by an absolute path", key),
+            false => format!("{} ({} in flowtract.toml)", written, key),
+        };
+        let read: Vec<workspace::ReadFrom> = std::iter::once(from(&p.lib, true, false, named(&p.manifest.lib, "lib")))
+            .chain(places.package_libs.iter().map(|d| from(d, false, false, "the default build directory of a required package".into())))
+            .chain(given.iter().map(|d| from(d, false, false, "a directory the environment variable LEAN_PATH names".into())))
+            .chain(std::iter::once(from(&p.src, true, true, named(&p.manifest.src, "src"))))
             .collect();
         let directories: Vec<PathBuf> = read.iter().filter(|r| !r.sources).map(|r| r.at.clone()).collect();
         let sources = p.manifest.roots.iter().map(|r| p.src.join(r.replace('.', "/"))).flat_map(|at| [at.with_extension("lean"), at]).collect::<Vec<_>>();
         let whole = if results { places.whole.as_ref().map(|w| w.0.as_slice()) } else { None };
         let before = workspace::Seen::now(&directories, &sources, whole);
-        let compiled = workspace::compiled(&p.dir, &modules, &read, &limits.bounds(started), |by| limits.interrupted(by, NO_CATALOG))?;
+        let compiled = workspace::compiled(&p.dir, &modules, &read, &places.packages, &limits.bounds(started), |by| limits.interrupted(by, NO_CATALOG))?;
         Ok(Asked { project: p, baseline, directories, sources, whole, before, compiled })
     }
 

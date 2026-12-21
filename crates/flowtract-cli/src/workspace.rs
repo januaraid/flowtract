@@ -245,9 +245,11 @@ impl Compiled {
     }
 }
 
-/// A directory `docs` reads: where it is, whether it holds sources, and how the user would call it.
+/// A directory `docs` reads: where it is, whether it is read as one of the project itself (`lib`, `src`), whether it
+/// holds sources, and how the user would call it. `called` can stand in the catalog and names no absolute path.
 pub(crate) struct ReadFrom {
     pub(crate) at: PathBuf,
+    pub(crate) own: bool,
     pub(crate) sources: bool,
     pub(crate) called: String,
 }
@@ -312,7 +314,7 @@ pub(crate) const CHANGED: &str = "files of the project were changed while the ca
 /// judged by `Flowtract.Verify.Saved.compiledIsPresent`. The compiled modules lake speaks about are those of the
 /// lakefile, which can be in another directory than the one `[catalog] lib` names: lake is asked for its directories
 /// too (`lake env`, which prints them and compiles nothing), and every directory of `read` has to be one of them.
-pub(crate) fn compiled(dir: &Path, modules: &[String], read: &[ReadFrom], bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<Compiled, Outcome> {
+pub(crate) fn compiled(dir: &Path, modules: &[String], read: &[ReadFrom], required: &[PathBuf], bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<Compiled, Outcome> {
     let not = |up_to_date: Option<String>, directories: Option<String>| Ok(Compiled { up_to_date, directories, unchanged: None });
     let unknown = |why: String| {
         let why = Some(format!("whether the compiled modules are those of the present sources could not be asked: {}", why));
@@ -356,7 +358,7 @@ pub(crate) fn compiled(dir: &Path, modules: &[String], read: &[ReadFrom], bounds
     };
     let directories = match ask(&["env".to_string()])? {
         Err(why) => return unknown(why),
-        Ok((true, said)) => other_directory(dir, read, &said),
+        Ok((true, said)) => other_directory(dir, read, required, &said),
         Ok((false, _)) => Some("lake did not say into which directories it compiles the project (lake env ended with an error)".to_string()),
     };
     // each module by itself (`+`): a name alone can be that of a library, which stands for more or for less
@@ -368,9 +370,11 @@ pub(crate) fn compiled(dir: &Path, modules: &[String], read: &[ReadFrom], bounds
     }
 }
 
-/// The first directory of `read` that is none of lake's, in words; `said`: what `lake env` printed. No path outside the
-/// project is named: the words can stand in the catalog.
-fn other_directory(dir: &Path, read: &[ReadFrom], said: &str) -> Option<String> {
+/// The first directory of `read` that is none of lake's, in words; `said`: what `lake env` printed. lake names the
+/// directories of the project and of its packages in one list, so a directory read as one of the project itself is also
+/// refused when it lies in a package of `required` (one that does not contain the project). No path outside the project
+/// is named: the words can stand in the catalog.
+fn other_directory(dir: &Path, read: &[ReadFrom], required: &[PathBuf], said: &str) -> Option<String> {
     let listed = |name: &str| -> Option<Vec<PathBuf>> {
         let value = said.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix('='))?;
         Some(std::env::split_paths(value).filter(|p| !p.as_os_str().is_empty()).map(|p| located(&dir.join(&p)).unwrap_or(p)).collect())
@@ -379,13 +383,14 @@ fn other_directory(dir: &Path, read: &[ReadFrom], said: &str) -> Option<String> 
         return Some("lake did not say into which directories it compiles the project (lake env names none)".to_string());
     };
     let home = located(dir).unwrap_or_else(|| dir.to_path_buf());
+    let of_a_package = |at: &Path| required.iter().filter_map(|p| located(p)).any(|p| at.starts_with(&p) && !home.starts_with(&p));
     let inside = |of: &[PathBuf]| -> String {
         let own: Vec<String> = of.iter().filter_map(|p| p.strip_prefix(&home).ok()).filter(|p| !p.starts_with(".lake/packages")).map(|p| if p.as_os_str().is_empty() { ".".to_string() } else { p.display().to_string().replace('\\', "/") }).collect();
         if own.is_empty() { "a directory outside the project".to_string() } else { own.join(", ") }
     };
     let other = read.iter().find(|r| {
         let at = located(&r.at).unwrap_or_else(|| r.at.clone());
-        !(if r.sources { &sources } else { &compiled }).contains(&at)
+        !(if r.sources { &sources } else { &compiled }).contains(&at) || (r.own && of_a_package(&at))
     })?;
     Some(match other.sources {
         false => format!("the catalog reads the compiled modules in {}, and lake compiles this project into another directory ({}). What to do: let flowtract.toml name the directory lake compiles into, or unset LEAN_PATH if that names the other one; then generate the catalog again", other.called, inside(&compiled)),

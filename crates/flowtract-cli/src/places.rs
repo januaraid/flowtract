@@ -17,6 +17,8 @@ use crate::translate::located;
 use crate::{shown, Project};
 
 pub(crate) struct Places {
+    /// The directories of the packages `lake-manifest.json` names, as it places them.
+    pub(crate) packages: Vec<PathBuf>,
     /// The directories of the compiled modules of the packages `lake-manifest.json` names, where lake builds them
     /// by default, if they are there.
     pub(crate) package_libs: Vec<PathBuf>,
@@ -32,7 +34,8 @@ impl Places {
     /// projects.
     pub(crate) fn of(p: &Project, baseline: bool, results: bool) -> Places {
         let typed = shown(&p.typed);
-        let package_libs = package_libs(&p.dir);
+        let packages = package_dirs(&p.dir);
+        let package_libs = packages.iter().map(|d| d.join(".lake/build/lib/lean")).filter(|d| d.is_dir()).collect::<Vec<_>>();
         let whole = results.then(|| area::source_places(&p.dir));
         let mut inputs = Vec::new();
         let mut add = |place: PathBuf, what: String| inputs.extend(located(&place).map(|at| Read { at, what }));
@@ -56,7 +59,7 @@ impl Places {
         for lib in &package_libs {
             add(lib.clone(), format!("the compiled modules of a package the Lean project {} requires", typed));
         }
-        Places { package_libs, whole, inputs }
+        Places { packages, package_libs, whole, inputs }
     }
 
     /// Every place, as an input of the run.
@@ -68,7 +71,7 @@ impl Places {
 /// The catalog shows a project as it was built and builds nothing, so the compiled modules of the packages are
 /// used as found; a manifest that is missing or cannot be read names none, and a module that is then not found
 /// is reported by the generator.
-fn package_libs(project: &Path) -> Vec<PathBuf> {
+fn package_dirs(project: &Path) -> Vec<PathBuf> {
     let Some(m) = std::fs::read_to_string(project.join("lake-manifest.json")).ok().and_then(|t| value::parse(&t).ok()) else {
         return Vec::new();
     };
@@ -89,7 +92,5 @@ fn package_libs(project: &Path) -> Vec<PathBuf> {
             }
             _ => None,
         })
-        .map(|d| d.join(".lake/build/lib/lean"))
-        .filter(|d| d.is_dir())
         .collect()
 }
