@@ -177,7 +177,7 @@ reading_phrase vaWithEvidence (r : Flowtract.Request) (p : Product) : "{r}に{p}
 
 reading_phrase vaTaskDirectives (t : Cli.Task) : "{t}の作業で守る規則一覧" := taskDirectives t
 reading_noun vaCommonDirectives : "全作業に共通の規則一覧"
-  note "利用できない内容があれば止める、出力先にだけ書く、報告前に検査する、判断しない事項を報告する。" := commonDirectives
+  note "利用できない内容があれば止める、出力先にだけ書く、報告前に検査する、判断しない事項を報告する、証明を通すために要件を弱めない、環境に固有の情報を入れない、検証の対象外を検証済みと言わない。" := commonDirectives
 reading_noun vaUseListedDefinitions : "挙げられた定義・型・モジュールだけを使うという規則" := Directive.useListedDefinitions
 reading_noun vaStayWithinSupport : "対応範囲の外のものは回避せず対応外と報告するという規則" := Directive.stayWithinSupport
 reading_noun vaWriteLean : "要件を Lean で書き、目的や背景は文書コメントに書くという規則" := Directive.writeLean
@@ -185,7 +185,8 @@ reading_noun vaAskWhenAmbiguous : "曖昧な点は解釈を選ばずに人に尋
 reading_noun vaStateWhatMustHold : "要件の表題を成り立つべきことを言う文にし、要件と条件を分けて条件ごとに文を挙げるという規則" := Directive.stateWhatMustHold
 reading_noun vaConnectToPurpose : "要件を書かれた目的・目標・手段につなげ、埋めるためだけにはつながないという規則" := Directive.connectToPurpose
 reading_noun vaExplainAndCompare : "定義と変数に意味と例を書き、報告の前に文を命題と読み比べるという規則" := Directive.explainAndCompare
-reading_noun vaDescribeByRole : "人に向けた文を役割ごとの項目に書き、条件ごとに分かっている利用シーンを書くという規則" := Directive.describeByRole
+reading_noun vaDescribeByRole : "人に向けた文を役割ごとの項目に書き、条件ごとに利用シーンを書くことを必須の手順とするという規則"
+  note "利用シーンは作らない。分からなければ人に尋ね、それまでは空のまま報告する。" := Directive.describeByRole
 reading_noun vaMakeReviewable : "Lean を読めない人がレビューできるように、題名と語彙を整えるという規則"
   note "形式命題ごとの題名、命題が使う定義の言葉、変数の名前、意図して原語のまま示す名前とその理由。読み下しの品質検査で不足を埋める。" := Directive.makeReviewable
 reading_noun vaKeepUnchangedRequirements : "変えない要件の要件ID・文・前提をそのままにするという規則" := Directive.keepUnchangedRequirements
@@ -195,6 +196,28 @@ reading_noun vaStopIfUnavailable : "利用できない内容を挙げる作業�
 reading_noun vaWriteToDestination : "成果物の出力先にだけ書き、仕様のディレクトリには書かないという規則" := Directive.writeToDestination
 reading_noun vaCheckBeforeReporting : "報告の前に成果物を検査し、挙がった問題を直すという規則" := Directive.checkBeforeReporting
 reading_noun vaReportOpenItems : "Flowtract が判断しない事項を報告するという規則" := Directive.reportOpenItems
+reading_noun vaNeverWeakenToProve : "証明を通すために要件・条件・文・前提を弱めたり外したりしないという規則" := Directive.neverWeakenToProve
+reading_noun vaUnprovedIsNotViolation : "証明できないことを要件の違反と断定しないという規則" := Directive.unprovedIsNotViolation
+reading_noun vaInvestigateSatisfiability : "充足可能性を証明できないとき、前提の矛盾と証明の方法の不足を調べ、どちらかを区別して報告するという規則" := Directive.investigateSatisfiability
+reading_noun vaJustifyAddedPremise : "前提を足すことを提案するときは、成り立つと考える理由と外部での確かめ方を添えるという規則" := Directive.justifyAddedPremise
+reading_noun vaSeparateImplementationAndRequirement : "実装の変更と業務要件の変更を分けるという規則" := Directive.separateImplementationAndRequirement
+reading_noun vaSqlIsNotTheRequirement : "いまの SQL の挙動を業務要件とみなさないという規則" := Directive.sqlIsNotTheRequirement
+reading_noun vaSmallCounterexamples : "反例は、違反を示すのに要るだけの少ない行と単純な値で書くという規則" := Directive.smallCounterexamples
+reading_noun vaNoEnvironmentData : "環境に固有の情報や実データを、要らないのに成果物に入れないという規則" := Directive.noEnvironmentData
+reading_noun vaListCompileConditions : "コンパイル済み SQL を変えうるコンパイルの条件の候補を整理するという規則" := Directive.listCompileConditions
+reading_noun vaNoClaimBeyondVerification : "検証の対象外のことを検証済みと説明しないという規則" := Directive.noClaimBeyondVerification
+reading_phrase vaDirectiveText (d : Directive) : "{d}の文" := d.text
+reading_phrase vaNotJudgedText (n : NotJudged) : "{n}の文" := n.text
+reading_phrase vaStepText (s : Step) : "作業の手順の段{s}の文" := s.text
+reading_noun vaTaskDoc : "作業の種類 1 つについての説明"
+  note "作業の種類、成果物の種類、規則（名前と文）、成果物を検査する操作。" := TaskDoc
+reading_noun vaWorkDescription : "外部の AI 向けの作業の説明"
+  note "作業の種類ごとの成果物と規則、作業の手順、判断しない事項。作業パッケージと同じ定義から求める。" := workDescription
+reading_noun vaAllTasks : "作業の種類のすべて" := allTasks
+reading_phrase vaWorkDescriptionTasks (w : WorkDescription) : "{w}の作業の種類ごとの説明一覧" := w.tasks
+reading_phrase vaTaskDocTask (d : TaskDoc) : "{d}の作業の種類" := d.task
+reading_phrase vaTaskDocDirectives (d : TaskDoc) : "{d}の規則（名前と文）の一覧" := d.directives
+reading_phrase vaTaskDocProducts (d : TaskDoc) : "{d}の成果物の種類一覧" := d.products
 
 reading_noun vaNotJudgedAll : "Flowtract が判断しない事項のすべて"
   note "忠実性、要件の妥当性、要件の網羅性、前提の受け入れ可否、言葉とつながりの適否、規則が守られたか。" := notJudged

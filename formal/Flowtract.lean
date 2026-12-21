@@ -86,6 +86,7 @@ import Flowtract.Translate.Artifact
 import Flowtract.Translate.Refusal
 import Flowtract.Reach
 import Flowtract.Assist
+import Flowtract.SelfDescription
 import Flowtract.Term
 import Flowtract.Catalog
 import Flowtract.Extract

@@ -1,0 +1,127 @@
+import Flowtract.Assist
+import Flowtract.Translate.Model
+
+/-!
+# Flowtract.SelfDescription — what `flowtract describe` prints
+
+`describe` tells a person or an external AI how to use the command line and how the work with
+Flowtract goes, before anything else is run: the operations with their options, the exit codes
+with their classes, the default resource limits and the notes (`Flowtract.Cli.describe`), and
+the description of the work (`Flowtract.Assist.workDescription`: every task with its products and
+its rules, the steps of the work, what Flowtract does not judge). It reads nothing, writes
+nothing and starts nothing; the document is a function of the tool alone.
+
+Both forms are renderings of these two values, defined here and run as they are (the executable
+`flowtract-translate`, mode `--describe`). That the description lists every operation with exactly
+the options the parser accepts is `Cli.describe_complete`; that it gives every task the rules of
+its work package is `Assist.workDescription_task`.
+-/
+
+namespace Flowtract.SelfDescription
+
+open Flowtract Flowtract.Adapter Flowtract.Cli Flowtract.Assist Flowtract.Translate
+
+/-- The format of the document `describe --format json` prints. -/
+def format : String := "flowtract-describe-output/1"
+
+/-- The word of an exit class in the document. -/
+def exitClassWord : ExitClass → String
+  | .success => "success"
+  | .notEstablished => "notEstablished"
+  | .usage => "usage"
+  | .unusableInput => "unusableInput"
+  | .unsupported => "unsupported"
+  | .failure => "failure"
+
+/-- What an exit class means, in one sentence. -/
+def exitClassText : ExitClass → String
+  | .success => "Delivered. For verify: the verification is established (at least one formal proposition, all proved, normal execution included). For check: no problem was found. For the other operations: the answer was delivered; it is not a verification."
+  | .notEstablished => "verify: a proposition is not proved or has a confirmed counterexample, or there is nothing to verify; check: a product has a problem."
+  | .usage => "Wrong use of the command line; nothing was run."
+  | .unusableInput => "An input cannot be used (missing, inconsistent, not of this run). This is not a statement that a requirement fails."
+  | .unsupported => "Something is outside the supported range (a feature, an SQL construct, a version or a combination). This is neither a failed proof nor a counterexample."
+  | .failure => "A failure of Flowtract's own processing, a resource limit or an interruption, or a technical anomaly of the check results. Nothing is established."
+
+def taskWord : Task → String
+  | .formalize => "formalize"
+  | .amend => "amend"
+  | .prove => "prove"
+  | .repair => "repair"
+
+def productWord : ProductKind → String
+  | .requirement => "requirement"
+  | .proof => "proof"
+
+/-- The last component of the printed name of a constructor (`Flowtract.Assist.Directive.writeLean`
+gives `writeLean`). -/
+def tag {α : Type} [Repr α] (x : α) : String :=
+  ((reprStr x).splitOn ".").getLast!
+
+/-- One line for a usage error of `describe`. -/
+def usageMessage : Cli.UsageError → String
+  | .unknownOperation w => "unknown operation: " ++ w
+  | .unknownOption n => "unknown option: --" ++ n
+  | .notApplicable o => "option --" ++ o.name ++ " cannot be used with describe (it takes only --format human|json)"
+  | .duplicateOption o => "option --" ++ o.name ++ " is given more than once"
+  | .missingOption o => "required option --" ++ o.name ++ " is missing"
+  | .invalidValue o v => "option --" ++ o.name ++ " has a value that is not accepted: " ++ v
+  | .incompleteSelection => "the options do not name one pipeline completely"
+
+/-- The aids of the command line that are no operation of the specification: they judge nothing
+about a pipeline or a project (`flowtract_cli::import_bq_schema`, `build_record`, `--version`). -/
+def aids : List (String × String) :=
+  [("flowtract --version", "Where this executable comes from (release tag, commit) and how a Lean project requires the formal package of this release. Provenance, not identification."),
+   ("flowtract import-bq-schema <Constant>", "Converts table metadata (the JSON of `bq show --format=json`) on the standard input into the Lean declaration of a declared schema on the standard output. Connects to nothing; obtaining the metadata is done outside Flowtract, with the permission of the people who own the environment."),
+   ("flowtract build-record", "What this executable was built from and for (the analyzer module, the machine code compiled from it, the target).")]
+
+def message : String :=
+  "DESCRIPTION OF THE COMMAND LINE AND OF THE WORK; NOTHING WAS READ, VERIFIED OR CHECKED."
+
+/-- The document `flowtract-describe-output/1`. -/
+def json (d : Cli.Description) (w : WorkDescription) : Json :=
+  .obj [("schema", .str format),
+    ("message", .str message),
+    ("operations", .arr (d.operations.map fun o =>
+      .obj [("name", .str o.name), ("required", strs o.required), ("optional", strs o.optional)])),
+    ("exitCodes", .arr (d.exitCodes.map fun (c, k) =>
+      .obj [("code", nat c), ("class", .str (exitClassWord k)), ("text", .str (exitClassText k))])),
+    ("defaultLimits", .obj [("timeSeconds", nat d.defaultLimits.timeSeconds),
+      ("memoryMegabytes", nat d.defaultLimits.memoryMegabytes)]),
+    ("notes", strs d.notes),
+    ("aids", .arr (aids.map fun (c, x) => .obj [("command", .str c), ("text", .str x)])),
+    ("tasks", .arr (w.tasks.map fun t =>
+      .obj [("task", .str (taskWord t.task)),
+        ("products", strs (t.products.map productWord)),
+        ("check", .str t.check.name),
+        ("directives", .arr (t.directives.map fun (x, s) =>
+          .obj [("name", .str (tag x)), ("text", .str s)]))])),
+    ("workflow", .arr (w.workflow.map fun (s, o, x) =>
+      .obj [("step", .str (tag s)), ("operation", match o with
+          | some o => .str o.name
+          | none => .null), ("text", .str x)])),
+    ("notJudged", .arr (w.notJudged.map fun (n, x) => .obj [("name", .str (tag n)), ("text", .str x)]))]
+
+/-- The text for people: the same content as the document, in sections. -/
+def text (d : Cli.Description) (w : WorkDescription) : String :=
+  let ls : List String :=
+    [message, "", "Operations (required options; optional options):"] ++
+    d.operations.map (fun o => "  flowtract " ++ o.name ++ " — required: " ++
+      (if o.required.isEmpty then "none" else ", ".intercalate (o.required.map ("--" ++ ·))) ++
+      "; optional: " ++ (if o.optional.isEmpty then "none" else ", ".intercalate (o.optional.map ("--" ++ ·)))) ++
+    ["", "Exit codes:"] ++
+    d.exitCodes.map (fun (c, k) => "  " ++ toString c ++ " " ++ exitClassWord k ++ ": " ++ exitClassText k) ++
+    ["", "Default limits: " ++ toString d.defaultLimits.timeSeconds ++ " seconds, " ++
+      toString d.defaultLimits.memoryMegabytes ++ " megabytes (provisional; --time-limit, --memory-limit)."] ++
+    ["", "Notes:"] ++ d.notes.map ("  * " ++ ·) ++
+    ["", "Aids (no operation of the specification):"] ++ aids.map (fun (c, x) => "  " ++ c ++ " — " ++ x) ++
+    ["", "The work (an external AI or a person writes; Flowtract checks):"] ++
+    w.workflow.zipIdx.map (fun ((_, _, x), k) => "  " ++ toString (k + 1) ++ ". " ++ x) ++
+    w.tasks.flatMap (fun t =>
+      ["", "Task " ++ taskWord t.task ++ " (products: " ++ ", ".intercalate (t.products.map productWord) ++
+        "; checked with flowtract " ++ t.check.name ++ "). Rules:"] ++
+      t.directives.map fun (x, s) => "  * [" ++ tag x ++ "] " ++ s) ++
+    ["", "What Flowtract does not judge (people review it):"] ++
+    w.notJudged.map (fun (n, x) => "  * [" ++ tag n ++ "] " ++ x)
+  String.join (ls.map (· ++ "\n"))
+
+end Flowtract.SelfDescription

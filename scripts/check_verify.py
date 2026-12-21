@@ -3470,6 +3470,21 @@ def check_usage(r, made):
         check(code == expected and not says_established(out, err), f"{operation} {' '.join(str(a) for a in args[-3:])}: ends with {expected} (it ended with {code}: {text(err)[:200]})")
         if "json" in [str(a) for a in args]:
             check_end_document(out, code, f"{operation} {' '.join(str(a) for a in args[-3:])}")
+    # the work packages of a requirement (E6): the shell carries them like those of prove — the
+    # exit code of the verifier, the two generated files written into the named directory and
+    # nowhere else; what they contain is a definition of the specification and is not asserted here
+    with tempfile.TemporaryDirectory() as tmp:
+        for task, extra, expected, files in (
+            ("formalize", ["--target", VALID_ORDERS], 3, []),
+            ("formalize", ["--target", "flowtract-fixture.mart.not_yet_written"], 0, ["flowtract-work-package.json", "FLOWTRACT-INSTRUCTIONS.md"]),
+            ("amend", ["--target", VALID_ORDERS], 0, ["flowtract-work-package.json", "FLOWTRACT-INSTRUCTIONS.md"]),
+            ("repair", ["--artifact", "requirement"], 0, ["flowtract-work-package.json", "FLOWTRACT-INSTRUCTIONS.md"]),
+        ):
+            out_dir = Path(tmp) / f"{task}-{expected}"
+            code, out, err = r.run("instruct", ["--task", task, "--project", project, *extra, "--out", out_dir])
+            written = sorted(os.listdir(out_dir)) if out_dir.is_dir() else []
+            check(code == expected and written == sorted(files) and not says_established(out, err),
+                  f"instruct --task {task} {' '.join(str(a) for a in extra)}: ends with {expected} and writes {files} (it ended with {code}, wrote {written}: {text(err)[:200]})")
     toml = project / "flowtract.toml"
     kept = toml.read_text(encoding="utf-8")
     toml.write_text(kept[:kept.index("[verify]")], encoding="utf-8", newline="\n")

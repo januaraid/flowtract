@@ -48,7 +48,7 @@ mod places;
 pub mod read;
 mod area;
 mod import;
-pub use import::import_bq_schema;
+pub use import::{describe, import_bq_schema};
 mod saved;
 mod bounded;
 mod claim;

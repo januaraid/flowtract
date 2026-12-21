@@ -176,6 +176,28 @@ def systems : List Flowtract.Spec.System :=
 存在しない定数、型の合わない定数など）を並べる。パイプラインは読まない。終了コード 0 は「問題が見つからなかった」で、**検証ではない**。
 命題が 1 つも無い下書きも、ほかに問題が無ければ通る。
 
+**要件を書く作業のパッケージ。** 外部の AI（または人）に要件を書かせるときは、作業パッケージを出す。どれもパイプラインを読まず、
+仕様のモジュールだけをビルドする（`check --artifact requirement` と同じ）。終了コード 0 は「作業パッケージを出した」で、**検証ではない**。
+
+```
+flowtract instruct --task formalize --project flowtract --target my-project.mart.valid_orders --out <プロジェクトの外のディレクトリ>
+flowtract instruct --task amend     --project flowtract --target my-project.mart.valid_orders --out <…>
+flowtract instruct --task repair --artifact requirement --project flowtract [--target <名前>] --out <…>
+```
+
+- `formalize`: 対象の要件体系がまだ無いときに使う。既にあれば 3 で終わり、`amend` を案内する。
+- `amend`: 対象の現行の要件体系（要件、条件、命題、利用シーンの有無）と、その文と前提の Lean の本文を載せる。対象の要件体系がちょうど 1 つでなければ 3。
+- `repair --artifact requirement`: `check --artifact requirement` が報告するのと同じ問題を、現行の要件体系と一緒に載せる。
+  `repair --artifact proof` は、この版では 4 で終わる（`check --artifact proof` と `instruct --task prove` を使う）。
+- `formalize`・`amend` に `--compiled` などのパイプラインのオプションを付けると 4（いまの SQL は要件ではない。SQL が何をするかは `flowtract translate` で見る）。
+- `--out` には、`flowtract-work-package.json`（形式 `flowtract-work-package/3`。`task` が `formalize`・`amend`・`repair`。
+  `currentSystem`、`otherTargets`、`unformalizedConditions`、`problems`、`checkCommand`、規則の文 `directiveTexts` を持ち、形式モデルと証明目標は持たない）と
+  `FLOWTRACT-INSTRUCTIONS.md`（書き方、雛形、利用シーンの手順、宣言スキーマの作り方、規則、確かめ方、作者が使う形式パッケージの定義）の 2 つを書く。
+  生成物の印と上書きの規則は 4 章と同じ。
+
+**コマンド自身の説明。** `flowtract describe [--format human|json]` は、操作とオプション、終了コード、資源の上限の既定値、作業の種類ごとの規則の文、
+作業の手順、Flowtract が判断しないことを出す（形式 `flowtract-describe-output/1`）。何も読まず、書かず、検証しない。外部の AI は最初にこれを読む。
+
 ## 4. 証明目標と作業パッケージを作る（手順 5）
 
 ```

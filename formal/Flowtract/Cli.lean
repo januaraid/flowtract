@@ -615,13 +615,14 @@ def selectionOf (gs : List Opt) : Option Selection :=
   else none
 
 /-- What a task needs to be told. A **new** requirement is written for a target: no
-pipeline, no verification request. **Amending** needs, in addition, the directory that
-holds the current specification. Proving is about one pipeline. Repairing is about one
-product. -/
+pipeline, no verification request. **Amending** needs, in addition, where the current
+specification is: the directory that holds it, or the Lean project whose requirement systems it
+is. Proving is about one pipeline. Repairing is about one product; a proof is repaired against
+the goals of one pipeline, as it is checked (`selectionOk`). -/
 def taskOk (t : Task) (gs : List Opt) (sel : Selection) : Bool :=
   match t with
   | .formalize => gs.contains .target
-  | .amend => gs.contains .target && gs.contains .requirements
+  | .amend => gs.contains .target && (gs.contains .requirements || gs.contains .project)
   | .prove => sel != .none
   | .repair => gs.contains .artifact
 
@@ -659,7 +660,7 @@ def selectionOk (op : Operation) (opts : List (Opt × String)) : Bool :=
     | none => false
     | some sel =>
       match taskOf opts with
-      | some t => taskOk t gs sel
+      | some t => taskOk t gs sel && (t != .repair || artifactOf opts != some .proof || sel == .pipeline)
       | none => true
   | .check =>
     match selectionOf gs with

@@ -16,6 +16,8 @@ use std::io::Read;
 use std::path::Path;
 use std::time::Instant;
 
+use flowtract_core::value::Value;
+
 use crate::bounded::{self, Ended, DEFAULT_LIMITS};
 use crate::Outcome;
 
@@ -37,6 +39,37 @@ pub fn import_bq_schema(args: &[String], translator: &Path) -> Outcome {
             match (status.code(), String::from_utf8(stdout)) {
                 (Some(0), Ok(source)) => Outcome::Final { code: 0, stdout: Some(source), stderr: String::new() },
                 (Some(3), _) => Outcome::Input(said),
+                (Some(0), Err(_)) => failed("gave an answer that is not UTF-8".into()),
+                (Some(c), _) => failed(format!("failed (exit {}): {}", c, said)),
+                (None, _) => failed(format!("{}: {}", bounded::without_code(&status), said)),
+            }
+        }
+    }
+}
+
+/// `flowtract describe [--format human|json]`: the description of the command line and of the work.
+///
+/// The options as typed go to the mode `--describe` of `flowtract-translate`, which judges them with
+/// `Flowtract.Cli.parse` (2 for wrong use) and prints `Flowtract.SelfDescription.text` or `.json` of
+/// `Flowtract.Cli.describe` and `Flowtract.Assist.workDescription`, the definitions run as they are (the
+/// obligation OBL-CLI-004). Nothing is decided here: the output and the exit class come back. It reads no
+/// file, writes none and connects to nothing; the limits are the defaults.
+pub fn describe(args: &[String], translator: &Path) -> Outcome {
+    let options = match crate::read::options_of("describe", args) {
+        Ok(o) => o,
+        Err(o) => return o,
+    };
+    let typed = Value::Arr(options.iter().map(|(k, v)| Value::Arr(vec![Value::s(k), Value::s(v)])).collect()).text();
+    let failed = |m: String| Outcome::Failed(format!("the describer flowtract-translate {}", m));
+    let cmd = bounded::command(translator, &["--describe"]);
+    match bounded::run_lean(cmd, typed.into_bytes(), Some(&DEFAULT_LIMITS.bounds(Instant::now()))) {
+        Err(e) => failed(e.to_string()),
+        Ok(Ended::Stopped(by)) => DEFAULT_LIMITS.interrupted(by, "nothing is printed"),
+        Ok(Ended::Exited { status, stdout, stderr, .. }) => {
+            let said = String::from_utf8_lossy(&stderr).trim().to_string();
+            match (status.code(), String::from_utf8(stdout)) {
+                (Some(0), Ok(text)) => Outcome::Final { code: 0, stdout: Some(text), stderr: String::new() },
+                (Some(2), _) => Outcome::Usage(said),
                 (Some(0), Err(_)) => failed("gave an answer that is not UTF-8".into()),
                 (Some(c), _) => failed(format!("failed (exit {}): {}", c, said)),
                 (None, _) => failed(format!("{}: {}", bounded::without_code(&status), said)),
