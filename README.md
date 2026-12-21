@@ -279,8 +279,7 @@ those lines and `lean-toolchain` only with `--apply yes`.
 
 The revision must be the release your `flowtract` comes from: `verify` compares the
 semantics digest of the package the project is built against with its own, and a
-difference never establishes a verification (exit code 4, or 3 when the project does not
-compile against that package; the report then says to make the revision
+difference never establishes a verification (exit code 3 or 4; the report then says to make the revision
 the release that `flowtract --version` names and then to have `lake` take up the change,
 with a damaged or linked packages directory removed first). The version and
 the tag are provenance only; what a result is bound to is identified by content.
