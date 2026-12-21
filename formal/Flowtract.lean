@@ -122,5 +122,6 @@ import Flowtract.Examples.Review
 import Flowtract.Examples.Report
 import Flowtract.Examples.Incremental
 import Flowtract.Examples.Dml
+import Flowtract.Examples.TwoTables
 import Flowtract.Traceability
 import Flowtract.Traceability.Open

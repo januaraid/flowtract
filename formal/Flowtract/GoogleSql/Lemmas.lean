@@ -1420,6 +1420,121 @@ theorem Expr.safe_is_null {c : Ctx} {r : Row} {a : Expr} {t : SqlType}
   Expr.safe_call1 (g := fun v => .ok (Value.bool v.isNone)) (core_is_null c t)
     (fun _ _ => ⟨_, rfl, Value.bool_hasType _⟩) ha
 
+/-- `a + b` on INT64 cannot fail when `a` and `b` cannot fail and the sum of the values they can have
+stays in the range of INT64. The bound usually comes from a stated assumption about the input
+(`0 ≤ x ≤ 100000`), and what is left is arithmetic: `by simp only [InInt64, int64Min, int64Max]; omega`.
+
+**INT64 どうしの `+` は、両方のオペランドがエラーにならない INT64 の式で、取りうる値の和が INT64 の範囲に
+収まるなら、エラーになりえない。** 範囲は、ふつう入力についての前提（たとえば 0 以上 100,000 以下）から
+得る。どちらかが NULL なら結果は NULL で、範囲の条件は要らない。
+
+変数:
+* `c` — 実行時の文脈
+* `r` — 行
+* `a`、`b` — オペランドの式
+* `i`、`j` — それぞれの式がその行で取りうる整数の値 -/
+theorem Expr.safe_add {c : Ctx} {r : Row} {a b : Expr}
+    (ha : a.Safe ⟨Registry.core, c⟩ r .int64) (hb : b.Safe ⟨Registry.core, c⟩ r .int64)
+    (h : ∀ i j : Int, a.Sem ⟨Registry.core, c⟩ r (.ok (Value.int i)) →
+      b.Sem ⟨Registry.core, c⟩ r (.ok (Value.int j)) → InInt64 (i + j)) :
+    (Expr.call ⟨"$add", false⟩ ⟨[.int64, .int64], .int64⟩ [a, b]).Safe ⟨Registry.core, c⟩ r .int64 := by
+  have val : ∀ x y : Value, x.HasType .int64 → y.HasType .int64 →
+      a.Sem ⟨Registry.core, c⟩ r (.ok x) → b.Sem ⟨Registry.core, c⟩ r (.ok y) →
+      ∃ w : Value, strict2 addD [x, y] = .ok w ∧ w.HasType .int64 := by
+    intro x y hx hy hsx hsy
+    rcases Value.int64_cases hx with rfl | ⟨i, rfl⟩
+    · exact ⟨none, rfl, Value.null_hasType _⟩
+    · rcases Value.int64_cases hy with rfl | ⟨j, rfl⟩
+      · exact ⟨none, rfl, Value.null_hasType _⟩
+      · have hin := h i j hsx hsy
+        refine ⟨Value.int (i + j), ?_, ?_⟩
+        · show addD (.int i) (.int j) = _
+          rw [addD_int, ite_eq_left hin]
+        · simpa [Value.int, Value.HasType, Datum.HasType] using hin
+  obtain ⟨⟨x, hsx⟩, halla⟩ := ha
+  obtain ⟨⟨y, hsy⟩, hallb⟩ := hb
+  constructor
+  · obtain ⟨_, hx', hx⟩ := halla _ hsx
+    obtain ⟨_, hy', hy⟩ := hallb _ hsy
+    cases hx'; cases hy'
+    obtain ⟨w, hw, _⟩ := val x y hx hy hsx hsy
+    exact ⟨w, (Expr.sem_call2 _ _ _ _ _ _ _).2
+      ⟨_, _, hsx, hsy, (core_add c _ _ _).2 (Or.inl ⟨x, y, rfl, rfl, hw.symm⟩)⟩⟩
+  · intro res hres
+    obtain ⟨ra, rb, hra, hrb, hap⟩ := (Expr.sem_call2 _ _ _ _ _ _ _).1 hres
+    obtain ⟨x', rfl, hx⟩ := halla _ hra
+    obtain ⟨y', rfl, hy⟩ := hallb _ hrb
+    rcases (core_add c _ _ _).1 hap with ⟨_, _, hx', hy', rfl⟩ | ⟨e, he | he, _⟩
+    · cases hx'; cases hy'
+      exact val x' y' hx hy hra hrb
+    · cases he
+    · cases he
+
+/-- `a + b` of two columns cannot fail when the values the row has there are INT64 values whose
+sum stays in the range of INT64 (nothing is asked when one of them is NULL).
+
+**2 つの列の `+` は、行のその 2 つの値が INT64 の値（NULL を含む）で、どちらも NULL でないときの和が INT64 の
+範囲に収まるなら、エラーになりえない。**
+
+変数:
+* `c` — 実行時の文脈
+* `r` — 行
+* `i`、`j` — 列の位置
+* `v`、`w` — その位置の値
+* `x`、`y` — 2 つの値が整数のときの、その整数 -/
+theorem Expr.safe_add_cols {c : Ctx} {r : Row} {i j : Nat} {v w : Value}
+    (hv : r[i]? = some v) (hw : r[j]? = some w) (tv : v.HasType .int64) (tw : w.HasType .int64)
+    (h : ∀ x y : Int, v = Value.int x → w = Value.int y → InInt64 (x + y)) :
+    (Expr.call ⟨"$add", false⟩ ⟨[.int64, .int64], .int64⟩ [.col i, .col j]).Safe
+      ⟨Registry.core, c⟩ r .int64 :=
+  Expr.safe_add (Expr.safe_col hv tv) (Expr.safe_col hw tw) fun x y hx hy => by
+    rw [Expr.sem_col, colResult_of_get hv] at hx
+    rw [Expr.sem_col, colResult_of_get hw] at hy
+    cases hx; cases hy
+    exact h x y rfl rfl
+
+/-- `ABS(a)` on INT64 cannot fail when `a` cannot fail and is never the smallest INT64 value.
+
+**INT64 の `ABS` は、オペランドがエラーにならない INT64 の式で、INT64 の最小値にならないなら、エラーに
+なりえない。**
+
+変数:
+* `c` — 実行時の文脈
+* `r` — 行
+* `a` — オペランドの式
+* `i` — その式がその行で取りうる整数の値 -/
+theorem Expr.safe_abs {c : Ctx} {r : Row} {a : Expr}
+    (ha : a.Safe ⟨Registry.core, c⟩ r .int64)
+    (h : ∀ i : Int, a.Sem ⟨Registry.core, c⟩ r (.ok (Value.int i)) → i ≠ int64Min) :
+    (Expr.call ⟨"ABS", false⟩ ⟨[.int64], .int64⟩ [a]).Safe ⟨Registry.core, c⟩ r .int64 := by
+  have val : ∀ x : Value, x.HasType .int64 → a.Sem ⟨Registry.core, c⟩ r (.ok x) →
+      ∃ w : Value, strict1 absD [x] = .ok w ∧ w.HasType .int64 := by
+    intro x hx hs
+    rcases Value.int64_cases hx with rfl | ⟨i, rfl⟩
+    · exact ⟨none, rfl, Value.null_hasType _⟩
+    · have hr : InInt64 i := by simpa [Value.int, Value.HasType, Datum.HasType] using hx
+      have hne := h i hs
+      have hin : InInt64 i.natAbs := by
+        simp only [InInt64, int64Min, int64Max] at hr hne ⊢; omega
+      refine ⟨Value.int i.natAbs, ?_, ?_⟩
+      · show absD (.int i) = _
+        rw [absD_int, ite_eq_left hin]
+      · simpa [Value.int, Value.HasType, Datum.HasType] using hin
+  obtain ⟨⟨x, hsx⟩, halla⟩ := ha
+  constructor
+  · obtain ⟨_, hx', hx⟩ := halla _ hsx
+    cases hx'
+    obtain ⟨w, hw, _⟩ := val x hx hsx
+    exact ⟨w, (Expr.sem_call1 _ _ _ _ _ _).2
+      ⟨_, hsx, (core_abs c _ _).2 (Or.inl ⟨x, rfl, hw.symm⟩)⟩⟩
+  · intro res hres
+    obtain ⟨ra, hra, hap⟩ := (Expr.sem_call1 _ _ _ _ _ _).1 hres
+    obtain ⟨x', rfl, hx⟩ := halla _ hra
+    rcases (core_abs c _ _).1 hap with ⟨_, hx', rfl⟩ | ⟨e, he, _⟩
+    · cases hx'
+      exact val x' hx hra
+    · cases he
+
 /-- `a < b` on INT64 cannot fail when `a` and `b` cannot fail.
 
 **INT64 どうしの `<` は、両方のオペランドがエラーにならない INT64 の式なら、エラーになりえない。**
@@ -1652,6 +1767,41 @@ theorem Pointwise.exists_of_forall {α β : Type} {R : α → β → Prop} :
     let ⟨b, hb⟩ := h a List.mem_cons_self
     let ⟨bs, hbs⟩ := Pointwise.exists_of_forall as fun x hx => h x (List.mem_cons_of_mem _ hx)
     ⟨b :: bs, .cons hb hbs⟩
+
+/-- Every row a query returns was made from a row of its source: what is known of the rows of the
+source (types, bounds, a filter) is carried to the rows of the result with it.
+
+**クエリが返したどの行も、参照元のテーブルのある行から作られている。** 上流のテーブルの行について
+分かっていること（型、範囲、絞り込みの条件）を、下流のテーブルの行へ運ぶときに使う。
+
+変数:
+* `env` — 実行環境
+* `q` — クエリ（ORDER BY も LIMIT も無い）
+* `db` — 入力のデータベース
+* `t` — クエリが成功して返したテーブル
+* `out` — そのテーブルの行
+* `rows`、`r` — 参照元のテーブルの行の並びと、`out` の元になった行 -/
+theorem srcSem_mem {env : Env} {q : Query} (hof : q.OrderFree) {db : Database} {t : Table}
+    (h : srcSem env q db (.success t)) {out : Row} (hout : out ∈ t) :
+    ∃ rows, db q.source = some rows ∧ ∃ r ∈ rows, q.RowSem env r (some out) := by
+  obtain ⟨rows, xs, hdb, hp, hperm⟩ := (srcSem_success hof db t).1 h
+  have key : ∀ (rows : Table) (xs : List (Option Row)), Pointwise (q.RowSem env) rows xs →
+      out ∈ xs.filterMap id → ∃ r ∈ rows, q.RowSem env r (some out) := by
+    intro rows xs hp
+    induction hp with
+    | nil => simp
+    | @cons a b as bs hab _ ih =>
+      intro hm
+      cases b with
+      | none =>
+        obtain ⟨r, hr, hs⟩ := ih (by simpa using hm)
+        exact ⟨r, List.mem_cons_of_mem _ hr, hs⟩
+      | some o =>
+        rcases List.mem_cons.1 (show out ∈ o :: bs.filterMap id from hm) with rfl | h'
+        · exact ⟨a, List.mem_cons_self, hab⟩
+        · obtain ⟨r, hr, hs⟩ := ih h'
+          exact ⟨r, List.mem_cons_of_mem _ hr, hs⟩
+  exact ⟨rows, hdb, key rows xs hp (hperm.mem_iff.2 hout)⟩
 
 /-- **The normal-execution lemma for one query.** If the source table exists and, on each
 of its rows, the query makes something of the row and the row cannot make the query fail,

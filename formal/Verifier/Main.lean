@@ -578,10 +578,21 @@ structure Texts where
   constants of the project reach directly (a constructor, a projection or a recursor is
   named by its type), each with its module. -/
   outside : List Verify.OutsideDefinition
+  /-- What a digest is the digest of (the first constant with that content), so that a missing
+  dependency can be named and not only given by its digest. -/
+  nameOf : Digest → Option Name
+  /-- The constants of the project with a dependency whose content could not be read, and
+  those dependencies. -/
+  gaps : List (Name × List Name)
 
 /-- Reads, for the named constants and the constants of the project they reach, the
 content identity, the source text of the defining module and the direct dependencies
-inside the project. -/
+inside the project. What a declaration depends on is what its content identity covers
+(`Generator.readDecl`): the constants of its type, those of its body where the body is part
+of the content (a definition), and what belongs to an inductive type. The proof of a theorem
+is not followed: which proof Lean stored says nothing about what a statement means, and a
+theorem Lean generated inside a definition (a `Decidable` instance, a definition by
+well-founded recursion) refers in its proof to constants that nothing else reaches. -/
 def projectTexts (l : Kernel.Loaded) (x : Catalog.Extraction) (p : ProjectIn) (named : List Name)
     (schemas : Digest) (schemasText : String) : IO Texts := do
   let roots := projectRoots p
@@ -591,7 +602,12 @@ def projectTexts (l : Kernel.Loaded) (x : Catalog.Extraction) (p : ProjectIn) (n
     | none => false
   let refs (n : Name) : List Name :=
     match l.env.find? n with
-    | some ci => (Kernel.refsOf ci).eraseDups.filter fun r => r != n && ownProject r
+    | some ci =>
+      let all := match ci with
+        | .thmInfo v => v.type.getUsedConstantsAsSet.toList
+        | .opaqueInfo v => v.type.getUsedConstantsAsSet.toList
+        | _ => Kernel.refsOf ci
+      all.eraseDups.filter fun r => r != n && ownProject r
     | none => []
   -- the constants of the project the named ones reach
   let mut seen : List Name := []
@@ -606,7 +622,14 @@ def projectTexts (l : Kernel.Loaded) (x : Catalog.Extraction) (p : ProjectIn) (n
       if !seen.contains n then
         seen := n :: seen
         work := refs n ++ work
-  let digestOf (n : Name) : Option Digest := Digest.closureDigest x [n]
+  -- what the extraction of the run does not hold is read here (`v.all` of a mutual type, for example)
+  let held : NameSet := x.decls.foldl (fun s d => s.insert d.entry.name.toName) {}
+  let missing := seen.filter fun n => !held.contains n && (Digest.closureDigest x [n]).isNone
+  let more ← if missing.isEmpty then pure x else Digest.extraction l.env l.own {} missing
+  let digestOf (n : Name) : Option Digest :=
+    (Digest.closureDigest x [n]).orElse fun _ => Digest.closureDigest more [n]
+  let mut names : List (Digest × Name) := []
+  let mut gaps : List (Name × List Name) := []
   let mut sources : Std.HashMap Name (Option String) := {}
   let mut texts : List (Digest × Option String) := [(schemas, some schemasText)]
   let mut deps : List (Digest × Option (List Digest)) := [(schemas, some [])]
@@ -626,6 +649,9 @@ def projectTexts (l : Kernel.Loaded) (x : Catalog.Extraction) (p : ProjectIn) (n
     texts := (d, source.map fun s =>
       "-- Source of the project module " ++ m.toString ++ ".\n" ++ s) :: texts
     deps := (d, (refs n).mapM digestOf) :: deps
+    names := (d, n) :: names
+    let unread := (refs n).filter fun r => (digestOf r).isNone
+    if !unread.isEmpty then gaps := (n, unread) :: gaps
   let typeOf (n : Name) : Name :=
     match l.env.find? n with
     | some (.ctorInfo v) => v.induct
@@ -645,7 +671,26 @@ def projectTexts (l : Kernel.Loaded) (x : Catalog.Extraction) (p : ProjectIn) (n
     | some ci => ((Kernel.refsOf ci).filter fun r => !ownProject r && l.own r).map typeOf
     | none => []).eraseDups.map fun n =>
       { name := n, module := (Kernel.moduleOf l.env n).getD .anonymous }
-  return { text := fun d => (texts.lookup d).join, deps := fun d => (deps.lookup d).join, outside }
+  let named := names.reverse
+  return { text := fun d => (texts.lookup d).join, deps := fun d => (deps.lookup d).join, outside
+           nameOf := fun d => named.lookup d, gaps := gaps.reverse }
+
+/-- One line per thing a package names without giving it: what it is, by name where the
+project has one, and what to do. -/
+def unavailableLines (texts : Option Texts) (p : Assist.Package) : List String :=
+  let name (d : Digest) : String := match texts.bind (·.nameOf d) with
+    | some n => "`" ++ n.toString ++ "`"
+    | none => "the content " ++ d
+  let gaps := (texts.map (·.gaps)).getD []
+  let gapText := if gaps.isEmpty then "" else
+    " Not readable in this project: " ++ "; ".intercalate (gaps.map fun (n, ms) =>
+      ", ".intercalate (ms.map fun m => "`" ++ m.toString ++ "`") ++ " (referred to by `" ++ n.toString ++ "`)") ++ "."
+  p.unavailable.map fun u => match u with
+    | .text d => "the Lean source of " ++ name d ++ " could not be read; report it"
+    | .goal k => "the proof goal of proposition " ++ k.1 ++ " (" ++ Verify.kindName k.2 ++ ") could not be written; report it"
+    | .node n => "the Lean text of the node " ++ n ++ " could not be written; report it"
+    | .dependencies d => "what " ++ name d ++ " depends on could not be determined." ++ gapText ++
+        " Write the definition with fewer generated parts (a function to Bool instead of a predicate with an instance of your own, for example) or report it; missing dependency information is never \"no dependencies\""
 
 /-- The answer of `check`: the first line, then the problems. In the text form every
 problem and every confirmed counterexample is one physical line (`firstLine`): they name
@@ -878,11 +923,11 @@ def authorEnd (p : Plan) (cfg : ProjectIn) (l : Kernel.Loaded) (systemsConst : N
     (Verify.requirementPackageJson package current otherTargets outside problems checkCommand)
   let instructions := Authoring.text package
     { target, current, otherTargets, systemsConst := cfg.systems, specModules := cfg.specification
-      problems, checkCommand, notPrinted := outside.map (·.name.toString) }
+      problems, checkCommand, unavailable := unavailableLines texts package, notPrinted := outside.map (·.name.toString) }
   let sha : String → String := fun s => Generator.Sha256.hex s.toUTF8
   let message := firstLine ("WORK PACKAGE DELIVERED (" ++ Verify.tag task ++ ") for " ++ Authoring.targetWords target ++
     "; NO VERIFICATION WAS PERFORMED OR ESTABLISHED." ++
-    (if package.usable then "" else " THE PACKAGE IS NOT COMPLETE: some content could not be given (see `unavailable`).")) ++ "\n"
+    (if package.usable then "" else " THE PACKAGE IS NOT COMPLETE: " ++ "; ".intercalate (unavailableLines texts package) ++ ".")) ++ "\n"
   if p.out then
     return { exit := Cli.exitCode .delivered, stderr := message
              files := [(packageFile, Translator.markedObject sha packageText),
@@ -1130,11 +1175,12 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
           goalsNamespace := ns, goalsFile, packageFile
           specModules := cfg.specification, proofModules := cfg.proofs
           systemsConst := cfg.systems, evidenceConst := cfg.evidence
+          unavailable := unavailableLines (some texts) package
           notPrinted := notPrinted.map (·.name.toString) }
       let instructions := Instructions.text i package info moduleSource
       let message := firstLine ("WORK PACKAGE DELIVERED for " ++ target ++
         "; NO VERIFICATION WAS PERFORMED OR ESTABLISHED." ++
-        (if package.usable then "" else " THE PACKAGE IS NOT COMPLETE: some content could not be given (see `unavailable`).")) ++ "\n"
+        (if package.usable then "" else " THE PACKAGE IS NOT COMPLETE: " ++ "; ".intercalate (unavailableLines (some texts) package) ++ ".")) ++ "\n"
       if p.out then
         -- as files, the work package and the instruction text carry the marker line of generated
         -- files too (`Effects.generatedAs`), so that the next run replaces all three while nobody has

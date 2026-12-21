@@ -536,6 +536,140 @@ theorem runGoal_single (m : Model) (q : Query)
     obtain ⟨⟨t, ht⟩, hall⟩ := h ctx db hadm
     exact ⟨⟨t, (key ctx db _).2 ht⟩, fun o ho => hall o ((key ctx db o).1 ho)⟩
 
+/-! ## A closure of several tables
+
+The ordinary shape of a project — a staging table read by the final table — has more than one
+node. The two theorems below turn the goals of a closure of any number of tables, each created from
+one query, into statements about the queries, one after the other, so that a proof needs neither
+the run of the closure (`Pipeline.RunDag`) nor the definition of the model. -/
+
+/-- 意味: クエリで作るテーブルの並び `qs` を、依存の順に実行していくとき、どの成功した結果でも、最後に
+対象のテーブル `target` の中身が性質 `Q` を満たすこと。1 つずつ、「そのクエリが返しうるどのテーブル `t`
+についても、`t` を置いたデータベースで、残りについて同じことが言える」と述べる。 -/
+def TablesPost (env : Env) (target : String) (Q : Table → Prop) :
+    List (String × Query) → Database → Prop
+  | [], db => ∀ t, db target = some t → Q t
+  | (n, q) :: rest, db =>
+    ∀ t, srcSem env q db (.success t) → TablesPost env target Q rest (setTable db n t)
+
+/-- 意味: クエリで作るテーブルの並び `qs` を、依存の順に実行していくとき、どのクエリも必ず成功し
+（成功する結果があり、ほかの結果が無い）、最後に対象のテーブル `target` があること。 -/
+def TablesRun (env : Env) (target : String) : List (String × Query) → Database → Prop
+  | [], db => ∃ t, db target = some t
+  | (n, q) :: rest, db =>
+    ((∃ t, srcSem env q db (.success t)) ∧ ∀ o, srcSem env q db o → ∃ t, o = .success t) ∧
+      ∀ t, srcSem env q db (.success t) → TablesRun env target rest (setTable db n t)
+
+theorem dagSem_tables_success (env : Env) (target : String) (Q : Table → Prop) :
+    ∀ (qs : List (String × Query)) (db : Database),
+      TablesPost env target Q qs db ↔
+        ∀ t, dagSem (nodeSem (srcSem env)) (qs.map fun x => (x.1, NodeProgram.table x.2)) target db
+          (.success t) → Q t
+  | [], db => by
+    constructor
+    · rintro h t ⟨o', hrun, hout⟩
+      cases hrun
+      cases ht : db target with
+      | none => simp [output, ht] at hout
+      | some t' =>
+        simp only [output, ht, Outcome.success.injEq] at hout
+        subst hout
+        exact h _ ht
+    · intro h t ht
+      exact h t ⟨.success db, .nil _, by simp [output, ht]⟩
+  | (n, q) :: rest, db => by
+    constructor
+    · rintro h t ⟨o', hrun, hout⟩
+      cases hrun with
+      | step hsem hrest =>
+        exact (dagSem_tables_success env target Q rest _).1 (h _ hsem) t ⟨_, hrest, hout⟩
+      | fail _ => cases hout
+      | diverge _ => cases hout
+    · intro h t ht
+      refine (dagSem_tables_success env target Q rest _).2 fun u hu => ?_
+      obtain ⟨o', hrun, hout⟩ := hu
+      exact h u ⟨o', .step ht hrun, hout⟩
+
+theorem dagSem_tables_total (env : Env) (target : String) :
+    ∀ (qs : List (String × Query)) (db : Database), TablesRun env target qs db →
+      (∃ t, dagSem (nodeSem (srcSem env)) (qs.map fun x => (x.1, NodeProgram.table x.2)) target db
+        (.success t)) ∧
+      ∀ o, dagSem (nodeSem (srcSem env)) (qs.map fun x => (x.1, NodeProgram.table x.2)) target db o →
+        ∃ t, o = .success t
+  | [], db, ⟨t, ht⟩ => by
+    refine ⟨⟨t, .success db, .nil _, by simp [output, ht]⟩, ?_⟩
+    rintro o ⟨o', hrun, hout⟩
+    cases hrun
+    exact ⟨t, by simpa [output, ht] using hout.symm⟩
+  | (n, q) :: rest, db, ⟨⟨⟨t, ht⟩, hall⟩, hrest⟩ => by
+    constructor
+    · obtain ⟨u, o', hrun, hout⟩ := (dagSem_tables_total env target rest _ (hrest t ht)).1
+      exact ⟨u, o', .step ht hrun, hout⟩
+    · rintro o ⟨o', hrun, hout⟩
+      cases hrun with
+      | step hsem hr => exact (dagSem_tables_total env target rest _ (hrest _ hsem)).2 o ⟨_, hr, hout⟩
+      | fail h => obtain ⟨_, h⟩ := hall _ h; cases h
+      | diverge h => obtain ⟨_, h⟩ := hall _ h; cases h
+
+/-- **The goal of a closure of several tables is a statement about its queries, one after the
+other.** `qs` is the list of the nodes with their queries, in the order of the model; `hn` is `rfl`
+when they are copied from it. After `refine (postGoal_tables _ qs rfl _ _).2 ?_`, `intro ctx db hadm`,
+`simp only [qs, TablesPost]` and `intro t₁ h₁ t₂ h₂ …`, `hₖ` says that query `k` returned `tₖ` on the
+database that holds the tables before it, and the last premise (`setTable … target = some t`) is
+solved by `simp [setTable]`.
+
+**依存閉包がいくつかのテーブルからなるとき、事後条件の証明目標は、そのクエリを順に実行したときについての
+命題である。** ノードがどれも 1 つのクエリによる全件置換で作られるなら、証明目標は「対象にするどの入力でも、
+クエリが順に返しうるどのテーブルの列についても、最後に得られる対象のテーブルが要件の文の条件を満たす」と
+同じである。
+
+変数:
+* `m` — 形式モデル。例: ノードが `staging.stg_orders` と `mart.valid_orders` の 2 つのモデル
+* `qs` — ノードの名前とクエリの並び（依存の順）
+* `rd` — 要件の文。例: 「金額はすべて正」
+* `as` — 前提の並び。例: 前提なし
+* `ctx` — 実行時の文脈。例: 現在時刻 2026-12-14 09:00 (UTC)
+* `db` — 対象にする入力のデータベース。例: `raw.orders` に 3 行 -/
+theorem postGoal_tables (m : Model) (qs : List (String × Query))
+    (hn : m.nodes = qs.map fun x => (x.1, .table (NodeProgram.table x.2)))
+    (rd : ReqDef) (as : List AssumptionDef) :
+    postGoal m rd as ↔
+      ∀ (ctx : Ctx) (db : Database), Admissible m as db →
+        TablesPost (coreEnv ctx) m.target (rd.post db) qs db := by
+  have hm : ∀ ctx, modelSem ctx m = dagSem (nodeSem (srcSem (coreEnv ctx)))
+      (qs.map fun x => (x.1, NodeProgram.table x.2)) m.target := fun ctx =>
+    modelSem_asTables ctx m _ (by rw [hn]; simp [asTables])
+  unfold postGoal PartialCorrect
+  constructor
+  · intro h ctx db hadm
+    refine (dagSem_tables_success _ _ _ qs db).2 fun t ht => h ctx db t hadm ?_
+    rw [hm]; exact ht
+  · intro h ctx db t hadm hrun
+    rw [hm] at hrun
+    exact (dagSem_tables_success _ _ _ qs db).1 (h ctx db hadm) t hrun
+
+/-- **Normal execution of a closure of several tables, query by query**: when every query, on the
+database that holds the tables before it, has a successful outcome and no other
+(`Flowtract.GoogleSql.srcSem_total` and `Query.row_total` show that), the pipeline runs normally.
+What the rows of an upstream table are like comes from `Flowtract.GoogleSql.srcSem_mem`.
+
+**依存閉包がいくつかのテーブルからなるとき、どのクエリも、それより前のテーブルを置いたデータベースで必ず
+成功するなら、パイプラインは正常に終わる。**
+
+変数:
+* `m` — 形式モデル。例: ノードが `staging.stg_orders` と `mart.valid_orders` の 2 つのモデル
+* `qs` — ノードの名前とクエリの並び（依存の順）
+* `as` — 前提の並び。例: 前提なし
+* `ctx` — 実行時の文脈。例: 現在時刻 2026-12-14 09:00 (UTC)
+* `db` — 対象にする入力のデータベース。例: `raw.orders` に 3 行 -/
+theorem runGoal_tables (m : Model) (qs : List (String × Query))
+    (hn : m.nodes = qs.map fun x => (x.1, .table (NodeProgram.table x.2))) (as : List AssumptionDef)
+    (h : ∀ (ctx : Ctx) (db : Database), Admissible m as db → TablesRun (coreEnv ctx) m.target qs db) :
+    runGoal m as := by
+  intro ctx db hadm
+  rw [modelSem_asTables ctx m (qs.map fun x => (x.1, NodeProgram.table x.2)) (by rw [hn]; simp [asTables])]
+  exact dagSem_tables_total _ _ qs db (h ctx db hadm)
+
 /-! ## What the goals are called in a reading -/
 
 reading_noun modelWords : "形式モデル" note "コンパイル済み SQL から作ったモデル。対象のテーブルまたは論理ビューの名前、外部入力テーブルの宣言、依存閉包の各ノード（テーブルか論理ビューか、形式モデルでのクエリ）を含む。" := Model

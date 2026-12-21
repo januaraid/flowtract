@@ -31,6 +31,8 @@ structure Info where
   /-- Declarations outside the project and outside the Lean distribution that the
   statements and assumptions of the project refer to and that this text does not print. -/
   notPrinted : List String
+  /-- What the package names without giving it, one line each (`Verifier.unavailableLines`). -/
+  unavailable : List String := []
 
 def quoteArg (v : String) : String :=
   if v.any (fun c => c == ' ' || c == '"') || v.isEmpty then "\"" ++ v.replace "\"" "\\\"" ++ "\"" else v
@@ -388,7 +390,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
   let unavailable := section_ "Not available or not printed"
     ((if p.unavailable.isEmpty then ["Every text and every dependency the work package names could be given."] else
       ["Could not be given (missing dependency information is not \"no dependencies\"):"] ++
-        p.unavailable.map fun u => "* " ++ renderJson (unavailableJson u)) ++
+        info.unavailable.map ("* " ++ ·)) ++
      ["",
       (if info.notPrinted.isEmpty then
         "Every declaration outside your project that its statements and assumptions refer to is printed above or belongs to the Lean distribution."

@@ -33,6 +33,8 @@ structure Info where
   /-- The command that checks the product, with the options as typed. -/
   checkCommand : String
   notPrinted : List String
+  /-- What the package names without giving it, one line each (`Verifier.unavailableLines`). -/
+  unavailable : List String := []
 
 /-- The target as the text names it: a repair without a target is about every system. -/
 def targetWords (t : String) : String :=
@@ -129,7 +131,7 @@ def text (p : Assist.Package) (info : Info) : String :=
     (["The declarations of the formal package that a requirement system, a statement, an assumption, the output columns, a declared schema and the evidence are written with, and what they refer to inside the formal package, as written in its source."] ++
       Library.authorItems.flatMap fun it => [""] ++ fenced "lean" it.text)
   let unavailable := section_ "Not available or not printed"
-    ((p.unavailable.map fun u => "* " ++ reprStr u) ++
+    (info.unavailable.map ("* " ++ ·) ++
      (info.notPrinted.map fun n => "* `" ++ n ++ "` (a declaration outside the project that a statement refers to; not printed)") ++
      (if p.unavailable.isEmpty && info.notPrinted.isEmpty then ["Nothing."] else []))
   let identity := section_ "Identification"
