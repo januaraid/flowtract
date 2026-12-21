@@ -188,6 +188,10 @@ jobs:
             archive: tar.gz
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
+    # the package commit every system computed (the same on each: the computation is deterministic, and the
+    # publish job compares it with the public tag again)
+    outputs:
+      package-commit: ${{ steps.package.outputs.commit }}
     defaults:
       run:
         shell: bash
@@ -331,16 +335,21 @@ jobs:
             git tag "$TAG" "$COMMIT"   # trial run: a local tag of the runner's checkout only, never pushed
           fi
           if [ "$PUBLISH" = true ]; then
-            out="$($PY scripts/lean_package_tag.py --repo . --source-tag "$TAG" --source-commit "$COMMIT" --check-remote origin)"
-            echo "$out"
-            if ! printf '%s\n' "$out" | grep -q "^remote origin: same tag present$"; then
-              echo "::error::The tag lean-${TAG} is not on the public repository: push it (made by scripts/lean_package_tag.py --create-tag) before the product tag. Nothing is published."
+            # ends with 1 unless the public lean-<tag> names exactly the computed commit
+            if ! out="$($PY scripts/lean_package_tag.py --repo . --source-tag "$TAG" --source-commit "$COMMIT" --check-remote origin)"; then
+              echo "$out"
+              echo "::error::The tag lean-${TAG} on the public repository is missing or names another commit: push the one scripts/lean_package_tag.py --create-tag makes, before the product tag. Nothing is published."
               exit 1
             fi
+            echo "$out"
+            printf '%s\n' "$out" | grep -qx "remote origin: same tag present"
           else
-            $PY scripts/lean_package_tag.py --repo . --source-tag "$TAG" --source-commit "$COMMIT" --create-tag
+            out="$($PY scripts/lean_package_tag.py --repo . --source-tag "$TAG" --source-commit "$COMMIT" --create-tag)"
+            echo "$out"
           fi
-          echo "commit=$(git rev-parse "refs/tags/lean-$TAG^{commit}" 2>/dev/null || git ls-remote --tags origin "refs/tags/lean-$TAG" | cut -f1)" >> "$GITHUB_OUTPUT"
+          package="$(printf '%s\n' "$out" | sed -n 's/^package commit \([0-9a-f]\{40\}\) .*/\1/p')"
+          [ -n "$package" ]
+          echo "commit=$package" >> "$GITHUB_OUTPUT"
 
       # In a clean directory outside the checkout, with the programs of the archive.
       - name: Smoke test of the packaged archive (first run of a user, up to VERIFICATION ESTABLISHED)
@@ -380,6 +389,7 @@ jobs:
     env:
       TAG: ${{ needs.setup.outputs.tag }}
       COMMIT: ${{ needs.setup.outputs.commit }}
+      PACKAGE_COMMIT: ${{ needs.build.outputs.package-commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -400,8 +410,9 @@ jobs:
           v="${TAG#v}"
           python3 scripts/release_check.py \
             "dist/flowtract-$v-linux-x86_64.tar.gz" "dist/flowtract-$v-windows-x86_64.zip" "dist/flowtract-$v-macos-arm64.tar.gz" \
-            --write-sums dist/SHA256SUMS --write-notes notes.md
+            --write-sums dist/SHA256SUMS --write-notes notes.md --package-commit "$PACKAGE_COMMIT"
           grep -q "Built from commit \`$COMMIT\` (tag \`$TAG\`)" notes.md
+          grep -q "package commit \`$PACKAGE_COMMIT\`" notes.md
           (cd dist && sha256sum -c SHA256SUMS)
           cat notes.md
 
@@ -411,6 +422,15 @@ jobs:
         run: |
           set -euo pipefail
           v="${TAG#v}"
+          # once more, just before the release is made: the public lean-<tag> (exactly this reference; for an
+          # annotated tag the commit it points to) must name the package commit the build computed
+          listed="$(git ls-remote origin "refs/tags/lean-$TAG" "refs/tags/lean-$TAG^{}")"
+          remote="$(printf '%s\n' "$listed" | awk -v r="refs/tags/lean-$TAG^{}" '$2 == r { print $1 }')"
+          [ -n "$remote" ] || remote="$(printf '%s\n' "$listed" | awk -v r="refs/tags/lean-$TAG" '$2 == r { print $1 }')"
+          if [ -z "$PACKAGE_COMMIT" ] || [ "$remote" != "$PACKAGE_COMMIT" ]; then
+            echo "::error::The public tag lean-$TAG names '${remote}', the build computed '${PACKAGE_COMMIT}'. Nothing is published."
+            exit 1
+          fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
             --title "Flowtract $v (development build)" --notes-file notes.md \
             "dist/flowtract-$v-linux-x86_64.tar.gz" "dist/flowtract-$v-linux-x86_64.tar.gz.sha256" \

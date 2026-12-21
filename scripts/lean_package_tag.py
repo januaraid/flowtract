@@ -37,8 +37,9 @@ Rules about tags (the script refuses with exit code 1):
   - the source tag must exist and, when --source-commit is given, name that commit;
   - an existing local tag `lean-v<version>` is never moved or rewritten: if it names the commit this run computes,
     the script says so and ends with 0; if it names another commit, it refuses;
-  - with --check-remote <remote>, the tags of that remote are listed (`git ls-remote --tags`, read-only), and a
-    remote `lean-v<version>` that names another commit is refused in the same way.
+  - with --check-remote <remote>, the exact reference refs/tags/lean-v<version> of that remote is read
+    (`git ls-remote --tags`, read-only): the script prints "remote <remote>: same tag present" only when it names
+    the commit this run computes; a missing tag or one that names another commit is refused (exit 1).
 The script never pushes, never deletes a tag and never changes a branch or the working tree.
 
 --tree-out <dir>: also writes the files of the package into <dir> (which must not exist), to look at them.
@@ -282,9 +283,13 @@ def main():
         refs = dict(reversed(line.split("\t")) for line in listed.splitlines())
         # an annotated tag is listed twice; the line with ^{} names the commit it points to
         remote = refs.get(f"refs/tags/{package_tag}^{{}}", refs.get(f"refs/tags/{package_tag}"))
-        if remote is not None and remote != commit:
+        if remote is None:
+            print(f"remote {a.check_remote}: no {package_tag}")
+            fail(f"the remote {a.check_remote} has no tag {package_tag}: push it (made by --create-tag) before the product tag")
+        if remote != commit:
+            print(f"remote {a.check_remote}: {package_tag} at {remote}")
             fail(f"the remote {a.check_remote} has {package_tag} at {remote}, not at {commit}: a published tag is never rewritten")
-        print(f"remote {a.check_remote}: " + ("same tag present" if listed else f"no {package_tag}"))
+        print(f"remote {a.check_remote}: same tag present")
     if existing.returncode == 0:
         present = existing.stdout.decode().strip()
         if present != commit:
