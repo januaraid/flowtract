@@ -446,7 +446,7 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
     else
       if e.own then
         for w in Flowtract.Reading.notableIn e.text.toList do
-          v := { v with problems := v.problems.push (bad s!"the template has the word {w}, which a reader could take for a part of the logic" true) }
+          v := { v with problems := v.problems.push (bad s!"the template has the word {w}, which a reader could take for a part of the logic; reword it if the meaning allows (`対象外` instead of `対象でない`), or keep it when the definition really says so" true) }
       entries := entries.push e
   -- the more specific first; of the same size those that ask for a written number
   let sorted := entries.qsort fun a b => a.size > b.size || (a.size == b.size &&

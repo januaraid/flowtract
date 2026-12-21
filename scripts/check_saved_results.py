@@ -162,7 +162,7 @@ def check_changes(x, project, results):
     toml = (project / "flowtract.toml").read_text(encoding="utf-8")
     replace_in(project / "flowtract.toml", f'["{TEST}.Proofs"]', f'["{TEST}.Proofs", "{TEST}.NotCompiled"]')
     s = x.shown("dataform", project, results, what="proofs not compiled")
-    check(s["correspondence"] == "cannotBeConfirmed" and missing(s) == ["proofs"] and different(s) == [], f"proofs that are not compiled cannot be compared, and the settings of the project are no difference of their own ({missing(s)}, {different(s)})")
+    check(s["correspondence"] == "cannotBeConfirmed" and missing(s) == COMPILED and different(s) == [], f"with a module of the proofs that is not compiled the compiled project is not known to be up to date, and the settings of the project are no difference of their own ({missing(s)}, {different(s)})")
     check(not any(p.as_posix() in json.dumps(s).replace("\\\\", "/") for p in (x.tmp, x.tmp.resolve(), REPO)), "the reason why an identification is missing names no path of this machine")
     (project / "flowtract.toml").write_text(toml, encoding="utf-8", newline="\n")
     lake(r, project)
@@ -188,7 +188,17 @@ def check_display(x, project, results):
     check(s["correspondence"] == "cannotBeConfirmed" and missing(s) == COMPILED and not different(s), f"sources edited and not compiled again cannot be confirmed ({s['correspondence']}: {missing(s)}, {different(s)})")
     whys = {c["whyNotAvailable"] for c in s["comparisons"] if c["result"] == "missing"}
     check(len(whys) == 1 and "lake build" in next(iter(whys)), f"the reason names the remedy ({whys})")
+    # the result is saved for the edited sources, which verify compiles in an area of its own: the project as the user
+    # has it compiled is still the old one, and the catalog read from it must not say that the result corresponds
+    newer = x.fresh("results")
+    code, _, err = r.run("verify", [*r.pipeline("dataform", project), "--save-result", newer])
+    s = x.shown("dataform", project, newer, what="saved for the present sources, over an older compiled project")
+    check(code == 0 and s["correspondence"] == "cannotBeConfirmed" and missing(s) == COMPILED and not different(s), f"a result of the present sources over an older compiled project cannot be confirmed (exit {code}, {s['correspondence']}: {missing(s)}, {different(s)})")
+    code, said, _ = docs(r, project, x.fresh("catalog"))
+    check(code == 0 and "WARNING: the catalog is generated from the compiled modules" in text(said) and '"compiledUpToDate":false' in text(said), f"docs without results says that the compiled modules may be older than the sources (exit {code}: {text(said)[:300]})")
     lake(r, project)
+    code, said, _ = docs(r, project, x.fresh("catalog"))
+    check(code == 0 and "may be older" not in text(said) and '"compiledUpToDate":true' in text(said), f"after lake build it does not (exit {code}: {text(said)[:300]})")
     s = x.shown("dataform", project, results, what="display data changed")
     check(s["correspondence"] == "corresponds", f"a change of titles, condition texts and comments alone needs no new verification ({s['correspondence']}: {different(s)}, {missing(s)})")
     # the change is in the requirement difference

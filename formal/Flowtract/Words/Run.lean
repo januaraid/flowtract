@@ -103,7 +103,8 @@ reading_phrase vrCounterexampleData (i : Verify.Input) (b : Bool) (cx : Verify.C
 reading_phrase vrRowsOnce (r : Report) : "{r}の前提の行から、重なりを除いた一覧" := Verify.rowsOnce r
 reading_phrase vrUnformalizedConditions (s : Spec.System) : "報告に並べる、{s}の言葉だけの条件の一覧" := Verify.unformalizedConditions s
 reading_noun vrUnformalizedCondition : "言葉だけの条件の記載" := Verify.UnformalizedCondition
-reading_phrase vrUnformalizedConditionMk (l r t : String) : "名前{l}、要件{r}、文{t}からなる、報告に書く条件" := Verify.UnformalizedCondition.mk l r t
+reading_phrase vrUnformalizedConditionMk (l r t w : String) : "名前{l}、要件{r}、文{t}、形式化していない理由{w}からなる、報告に書く条件" := Verify.UnformalizedCondition.mk l r t w
+reading_phrase vrFlatText (t : Describe.Text) : "説明の文{t}を 1 つにつないだ文" := Verify.flatText t
 reading_phrase vrReportJson (i : Verify.Input) (g : Verify.Origin) (o : Cli.Outcome) : "{i}の検証が結果{o}で終わったときの JSON の報告（出どころ{g}）" := Verify.reportJson i g o
 reading_phrase vrReasonJson (o : Cli.Outcome) : "結果{o}の機械可読の理由" := Verify.reasonJson o
 reading_phrase vrHeadline (t : String) (o : Cli.Outcome) : "対象{t}の検証が結果{o}で終わったときの見出し" := Verify.headline t o

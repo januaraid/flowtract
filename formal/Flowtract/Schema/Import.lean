@@ -38,7 +38,7 @@ columns a query sees was not examined.
 | `rangeElementType` (`type`; no other member) | consumed for `RANGE`; refused on any other type |
 | `maxLength`; `precision`, `scale` | consumed as the type parameters (`[maxLength]`; `[precision]` or `[precision, scale]`), a decimal number written as a number or as a text; refused inside a STRUCT (a declared STRUCT field has no place for them) |
 | `collation` | consumed; refused inside a STRUCT (no place for it) |
-| `description` | ignored: documentation |
+| `description` | ignored: documentation (it is not carried into the declaration) |
 | `policyTags` | ignored: access control of the column; the shape of the table does not depend on it |
 | `defaultValueExpression`, `roundingMode` and every other member | refused, by name |
 
@@ -188,6 +188,18 @@ def ignoredTableMembers : List String :=
     "numPartitions",
     "timePartitioning", "rangePartitioning", "clustering", "requirePartitionFilter"]
 
+/-- What the importer takes, said where something else was given. -/
+def expectedMetadata : String :=
+  "expected is the whole table resource, an object with the members tableReference, schema and type (or an array of such objects): the output of `bq show --format=json <project>:<dataset>.<table>`, without the option --schema"
+
+/-- 意味: テーブルの資源でなく、列の一覧だけ（`bq show --schema` の出力）の要素、または `fields` だけの
+スキーマに見えるか。テーブルの名前と種類が書かれていないので、宣言にはできない。
+
+例: `{"name": "id", "type": "INTEGER"}` は当たる。 -/
+def looksLikeSchemaOnly (j : Json) : Bool :=
+  (j.get? "tableReference").isNone &&
+    (((j.get? "name").isSome && (j.get? "type").isSome) || (j.get? "fields").isSome)
+
 /-- 意味: BigQuery のテーブルのメタデータ（`bq show --format=json` の出力の JSON の値）から、
 テーブルの宣言を作る。読む項目・読まない理由を述べた項目・拒否する項目は、冒頭の表のとおり。
 どこにも接続しない。
@@ -195,7 +207,9 @@ def ignoredTableMembers : List String :=
 例: `tableReference` が（`p`、`raw`、`orders`）で、`schema.fields` に `order_id`（`INTEGER`）が
 あるメタデータは、テーブル `p.raw.orders` と INT64 の列 `order_id` の宣言になる。 -/
 def ofBigQueryTableJson (j : Json) : Except String Table :=
-  if !j.isObj then .error "table metadata: not an object"
+  if !j.isObj then .error ("table metadata: not an object; " ++ expectedMetadata)
+  else if looksLikeSchemaOnly j then
+    .error ("table metadata: this is a list of columns only (as `bq show --schema` prints it); it says neither which table it is nor of which kind, so no declaration is made from it; " ++ expectedMetadata)
   else
     match unknownMember (["tableReference", "schema", "type"] ++ ignoredTableMembers) j with
     | some k => .error ("table metadata: member " ++ k ++ " is not supported")
@@ -203,7 +217,7 @@ def ofBigQueryTableJson (j : Json) : Except String Table :=
       match j.get? "tableReference", j.get? "schema" with
       | some r, some s =>
         match j.getStr? "type" with
-        | none => .error "table metadata: member type is missing or not a text (the kind of the resource must be stated, and must be TABLE)"
+        | none => .error ("table metadata: member type is missing or not a text (the kind of the resource must be stated, and must be TABLE); " ++ expectedMetadata)
         | some kind =>
         if kind ≠ "TABLE" then
           .error ("table metadata: a resource of type " ++ kind ++ " is not supported (only TABLE)")
@@ -225,8 +239,8 @@ def ofBigQueryTableJson (j : Json) : Except String Table :=
         | some k, _, _, _ => .error ("table metadata: tableReference: member " ++ k ++ " is not supported")
         | none, _, _, _ =>
           .error "table metadata: tableReference: projectId, datasetId and tableId must be texts"
-      | none, _ => .error "table metadata: member tableReference is missing"
-      | _, none => .error "table metadata: member schema is missing"
+      | none, _ => .error ("table metadata: member tableReference is missing; " ++ expectedMetadata)
+      | _, none => .error ("table metadata: member schema is missing; " ++ expectedMetadata)
 
 /-! ## Rendering a declaration as Lean source -/
 
@@ -332,6 +346,11 @@ theorem example_import :
             { name := "x", type := .other "FUTURETYPE" } ] } = true := by
   decide +kernel
 
+/-- 題名: 例: 列の一覧だけが与えられたら、項目の拒否でなく、テーブルの資源を求める理由で断る -/
+theorem example_import_schema_only :
+    ofBigQueryTableJson (.obj [("mode", .str "REQUIRED"), ("name", .str "id"), ("type", .str "INTEGER")]) =
+      .error ("table metadata: this is a list of columns only (as `bq show --schema` prints it); it says neither which table it is nor of which kind, so no declaration is made from it; " ++ expectedMetadata) := rfl
+
 /-- 題名: 例: 未対応の項目、TABLE 以外の種類や種類の記載が無いこと、既定値の式、STRUCT 内の型の引数などを持つメタデータは、理由を付けて断られる
 
 Metadata with a member the importer has no rule for (`view`), a resource of a kind other
@@ -344,7 +363,7 @@ theorem example_import_refusals :
       ∧ isError (ofBigQueryTableJson (.obj [("type", .str "VIEW"), ("tableReference", .null),
         ("schema", .null)])) "table metadata: a resource of type VIEW is not supported (only TABLE)" = true
       ∧ isError (ofBigQueryTableJson (.obj [("tableReference", .null), ("schema", .null)]))
-        "table metadata: member type is missing or not a text (the kind of the resource must be stated, and must be TABLE)" = true
+        ("table metadata: member type is missing or not a text (the kind of the resource must be stated, and must be TABLE); " ++ expectedMetadata) = true
       ∧ isError (fieldOfJson maxDepth (.obj [("name", .str "a"), ("type", .str "INT64"),
           ("defaultValueExpression", .str "1")]))
         "schema field a: member defaultValueExpression is not supported" = true

@@ -795,7 +795,7 @@ def Problem.describe : Problem → String
       ") is declared more than once"
   | .unknownConstant n => "the constant " ++ n.toString ++ " is not in the compiled project"
   | .notStatement n => "the constant " ++ n.toString ++ " is named as a statement and is not of type Flowtract.ReqDef, or its target or its output columns cannot be read, because they are computed. " ++ howToStateColumns
-  | .notAssumption n => "the constant " ++ n.toString ++ " is named as an assumption and is not of type Flowtract.AssumptionDef (or its declared tables are not literals)"
+  | .notAssumption n => "the constant " ++ n.toString ++ " is named as an assumption, but it cannot be read as one. If it is a constant of type Flowtract.AssumptionDef, the reason is that it is not a structure with its tables written out. What to do: write `{ tables := [\"project.dataset.table\"], pred := fun db => … }` with the full table names as texts in this place (not a constant that holds a name or the list)"
   | .noSuchProposition id k =>
     "evidence names the proposition " ++ id ++ " (" ++ (match k with | .post => "post" | .success => "success") ++
       "), which the requirement system does not have"

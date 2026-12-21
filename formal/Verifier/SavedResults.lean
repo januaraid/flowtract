@@ -26,10 +26,10 @@ and runs no analyzer; nothing it answers is a verification.
 `verify` copies them by, each with the SHA-256 of its bytes), and the project as the user had it
 compiled (`.lake/build`), from which the specification, the schemas, the proofs and the semantics
 are computed. What is computed from the compiled project is used only if that is known to be the
-compilation of the present files (`Saved.compiledIsPresent`, `Saved.Object.gate`): they are the
-recorded ones byte for byte, or no source can read a file while it is compiled and `lake` confirmed
-that the modules are up to date. The question to `lake` is asked by the shell, and only when the
-first answer of this step says that it matters (`Answer.askLake`, `Saved.asksLake`). The files that
+compilation of the present files (`Saved.compiledIsPresent`, `Saved.Object.gate`): `lake` confirmed
+that the modules are up to date, and the sources are the recorded ones byte for byte or no source
+can read a file while it is compiled. The question to `lake` is asked by the shell, which hands over
+the answer. The files that
 are no Lean sources are compared by their bytes. What can still be missed is stated in
 `Flowtract.Verify.Saved` ("The limit").
 
@@ -202,8 +202,8 @@ structure Doc where
   out, and so is a file that is not UTF-8. -/
   texts : List (Saved.SourceFile × String)
   /-- Whether `lake` found the compiled modules of the project up to date with its sources, or why
-  that is not known; none: it was not asked. -/
-  compiled : Option (Except String Unit)
+  that is not known. -/
+  compiled : Except String Unit
   /-- What to do where the compiled modules cannot be loaded, in the words of the shell, which looked at
   the packages of the project before. No text of this program sends the user to `lake` itself. -/
   advice : String
@@ -235,7 +235,7 @@ def sourceTextsIn : Json → Except String (List (Saved.SourceFile × Option Str
 def docIn (j : Json) : Except String Doc := do
   Reader.onlyKeys "the document" ["schema", "options", "project", "files", "read"] j
   let schema ← Reader.strField j "schema"
-  if schema != "flowtract-saved-input/7" then throw ("input document: unknown schema " ++ schema)
+  if schema != "flowtract-saved-input/8" then throw ("input document: unknown schema " ++ schema)
   let p ← Reader.field j "project"
   Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "schemas", "goals", "roots", "sources", "compiled", "advice"] p
   let strings (k : String) : Except String (List String) := do
@@ -267,10 +267,9 @@ def docIn (j : Json) : Except String Doc := do
            | r => do pure (some (← Reader.readInput r))
          sources, texts
          compiled := ← match ← Reader.field p "compiled" with
-           | .null => pure none
-           | .bool true => pure (some (.ok ()))
-           | .str why => pure (some (.error why))
-           | _ => throw "input document: key compiled is neither null, true nor a string"
+           | .bool true => pure (.ok ())
+           | .str why => pure (.error why)
+           | _ => throw "input document: key compiled is neither true nor a string"
          advice := ← Reader.strField p "advice" }
 
 /-- The compiled project, with the modules of the proofs if they can be loaded. `proofs`:
@@ -331,8 +330,7 @@ def current (doc : Doc) (x : Present) (proofs : Except String String) (target : 
     { configuration, files := doc.sources, specification := read.map fun r => (r.2.consts, r.1)
       schemas := x.schemas, implementation, proofs, projectSemantics := semantics
       toolSemantics := .ok Digest.toolSemantics, analyzer := .ok Saved.analyzerIdentity }
-  return object.gate (Saved.compiledIsPresent was doc.sources doc.texts
-    (doc.compiled.getD (.error "lake was not asked whether the compiled modules are up to date")))
+  return object.gate (Saved.compiledIsPresent was doc.sources doc.texts doc.compiled)
 
 /-- **The purposes and goals the states are counted over**: the constant `[catalog] goals`, read
 as the catalog reads it (`Generator.readGoals`), from the modules of the specification and of the
@@ -356,9 +354,6 @@ inductive Answer where
   | usage (message : String)
   /-- A saved result, or the project, cannot be used. -/
   | refused (message : String)
-  /-- Whether the compiled modules are up to date matters (`Saved.asksLake`): the shell asks `lake`
-  and calls again with its answer. -/
-  | askLake
   /-- The saved results as the catalog carries them, as JSON text, and the states of proof
   they give (`Flowtract.Verify.Status`), as JSON text. -/
   | results (text : String) (status : String)
@@ -395,8 +390,6 @@ def savedStep (j : Json) (semanticsModules : List String) : IO (Except String An
         return .ok (.refused ("the saved verification results " ++ other.1 ++ " and " ++ name ++
           " are about the same target " ++ d.target ++ "; which one is meant is not guessed"))
       documents := documents ++ [(name, d)]
-  if doc.compiled.isNone && documents.any fun d => Saved.asksLake d.2.sources doc.sources doc.texts then
-    return .ok .askLake
   let x ← match ← present doc semanticsModules with
     | .ok x => pure x
     | .error e => return .ok (.refused e)

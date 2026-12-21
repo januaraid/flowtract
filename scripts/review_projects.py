@@ -154,9 +154,10 @@ def make(out):
     art.write_text(json.dumps(graph, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     for name, (_, _, _, ns, _, _) in CASES.items():
         if name != "shop":
-            # the modules [verify] names, which the root module of the fixture need not import
+            # the root module, which the catalog is made from (`docs` asks lake whether both are up to date), and the
+            # modules [verify] names, which the root module of the fixture need not import
             extra = [f"{ns}.Requirements", f"{ns}.Proofs"] if ns else []
-            subprocess.run(["lake", "build", *extra], cwd=out / name, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["lake", "build", "Shop", *extra], cwd=out / name, check=True, stdout=subprocess.DEVNULL)
 
 
 def artifacts(out, which):

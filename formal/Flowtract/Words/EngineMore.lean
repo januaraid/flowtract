@@ -562,6 +562,7 @@ reading_phrase schemaWellFormed (ts : List Schema.Table) : "{ts}が形として�
 reading_phrase schemaOfJson (j : Adapter.Json) : "受け渡しの文書{j}から読んだ宣言の一覧（読めなければ理由）" := Schema.ofJson j
 reading_phrase schemaToJson (ts : List Schema.Table) : "{ts}を書いた受け渡しの文書" := Schema.toJson ts
 reading_phrase schemaOfBq (j : Adapter.Json) : "BigQuery のテーブルのメタデータ{j}から作ったテーブルの宣言（作れなければ理由）" := Schema.ofBigQueryTableJson j
+reading_noun schemaExpectedMetadata : "受け付けるメタデータの形を述べる文" := Schema.expectedMetadata
 reading_phrase colTypeOfJson (fuel : Nat) (j : Adapter.Json) : "受け渡しの形式の{j}から読んだ型（入れ子の深さの残りは{fuel}、読めなければ理由）" := Schema.ColType.ofJson fuel j
 reading_phrase fieldOfJsonOf (fuel : Nat) (j : Adapter.Json) : "メタデータの項目{j}から読んだ名前・型・モード・型の引数・照合順序（入れ子の深さの残りは{fuel}、読めなければ理由）" := Schema.fieldOfJson fuel j
 reading_phrase schemaMaxDepth : "型の入れ子の深さの上限" := Schema.maxDepth

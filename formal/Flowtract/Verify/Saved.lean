@@ -56,15 +56,16 @@ files, unless the hash collides (`corresponds_same_object`). The identifications
 specification, the schemas, the proofs and the semantics of the project are computed from the
 **compiled** project, which can be older than its sources. They are therefore used only when the
 compiled project is known to be the one of the present files (`Object.gate`, `compiledIsPresent`):
+`lake` confirmed, without building anything, that the compiled modules are up to date with the
+present sources — also when these are the ones the saved result recorded, because `verify` compiles
+in an area of its own and leaves the project as the user has it compiled —, and moreover
 
-* the Lean sources and `flowtract.toml` are byte for byte those the saved result recorded — then
-  what they compile to is what was verified —; or
+* the Lean sources and `flowtract.toml` are byte for byte those the saved result recorded; or
 * no present source of the project or of a package required by a local path can read a file while
-  it is compiled (`readsNothing`), and the Lean sources are the recorded ones or `lake` confirmed,
-  without building anything, that the compiled modules are up to date with them.
+  it is compiled (`readsNothing`).
 
 Otherwise the correspondence cannot be confirmed, and the result is not shown as a present one
-(`corresponds_compiled`, `reading_not_corresponds`). The second case asks for both, because `lake`
+(`corresponds_compiled`, `reading_not_corresponds`). The last two are asked for, because `lake`
 does not track a Lean source or `flowtract.toml` that another module reads as a text
 (`include_str`): the module that reads it is not compiled again, so neither `lake build` nor the
 answer of `lake` shows the change. The remedy there is a new verification, which compiles
@@ -609,65 +610,29 @@ def mayReadText (texts : List (SourceFile × String)) (now : List SourceFile) : 
     ((leanSources now).findSome? (mayRead texts)).getD "" ++
     "): lake does not see that such a file changed, so what the compiled project says cannot be matched with the present files. Run `flowtract verify` again, which compiles everything from its sources"
 
-/-- **Whether the answer of `lake` is needed**: the Lean sources are not the recorded ones and no
-source can read a file. In every other case the answer changes nothing
-(`compiledIsPresent_asksLake`) and `lake` is not started.
+/-- **Whether the compiled project is known to be the one of the present files**: `lake` said that
+the compiled modules are up to date with the present sources (`upToDate`; `error`: why not), and
+that answer can be relied on, because the Lean sources and `flowtract.toml` are those the saved
+result recorded, byte for byte, or no source can read a file while it is compiled.
 
-意味: コンパイル済みのモジュールが最新かを `lake` に尋ねる必要があるか。Lean のソースが記録と違い、どの
-ソースもファイルを読まないと言えるときだけ。 -/
-def asksLake (saved : List SourceFile) (files : Except String (List SourceFile))
-    (texts : List (SourceFile × String)) : Bool :=
-  match files with
-  | .ok now => leanSources saved != leanSources now && readsNothing texts now
-  | .error _ => false
+Equal sources alone are not enough: `verify` compiles the present sources in an area of its own, so
+the project as the user has it compiled can be older than the sources a result was saved for.
 
-/-- **Whether the compiled project is known to be the one of the present files**: the Lean sources
-and `flowtract.toml` are those the saved result recorded, byte for byte; or no source can read a
-file while it is compiled, and the Lean sources are the recorded ones or `lake` said that the
-compiled modules are up to date (`upToDate`; `error`: why not).
+意味: コンパイル済みのプロジェクトが、現在のファイルのものだと分かっているか。コンパイル済みのモジュールが最新で
+あると `lake` が答え、しかも、その答えに頼れるとき。頼れるのは、Lean のソースと `flowtract.toml` が、保存した
+結果が記録したものとバイト単位で同じときか、どのソースもコンパイル中にファイルを読まないと言えるときである。
+そうでなければ、その理由。
 
-意味: コンパイル済みのプロジェクトが、現在のファイルのものだと分かっているか。Lean のソースと
-`flowtract.toml` が、保存した結果が記録したものとバイト単位で同じとき。または、どのソースもコンパイル中に
-ファイルを読まないと言えて、Lean のソースが記録と同じか、コンパイル済みのモジュールが最新であると `lake` が
-答えたとき。どれでもなければ、その理由。
-
-例: 題名だけを書き換えてコンパイルした普通のプロジェクトでは、分かっている。`include_str` を使うプロジェクトで
-Lean のソースを書き換えると、コンパイルし直しても、分かっていることにはならない。 -/
+例: 題名だけを書き換えてコンパイルした普通のプロジェクトでは、分かっている。ソースを書き換えて `verify` で
+検証しただけで、利用者のプロジェクトをコンパイルし直していなければ、ソースが記録と同じでも、分かっていることには
+ならない。 -/
 def compiledIsPresent (saved : List SourceFile) (files : Except String (List SourceFile))
     (texts : List (SourceFile × String)) (upToDate : Except String Unit) : Except String Unit :=
   match files with
   | .error why => .error why
   | .ok now =>
-    if viaCompiled saved = viaCompiled now then .ok ()
-    else if readsNothing texts now then
-      if leanSources saved = leanSources now then .ok () else upToDate
+    if viaCompiled saved = viaCompiled now ∨ readsNothing texts now = true then upToDate
     else .error (mayReadText texts now)
-
-/-- 題名: `lake` に尋ねないときは、`lake` がどう答えても、コンパイル済みの内容を使えるかの判断は変わらない
-
-**Where `lake` is not asked, its answer would change nothing.**
-
-変数:
-* `saved` — 保存した結果が記録したファイルの一覧
-* `files` — 現在のファイルの一覧、または、読めなかった理由
-* `texts` — 現在の Lean のソースの内容
-* `u` — `lake` の答え
-* `v` — 別の答え -/
-theorem compiledIsPresent_asksLake (saved : List SourceFile) (files : Except String (List SourceFile))
-    (texts : List (SourceFile × String)) (u v : Except String Unit)
-    (h : asksLake saved files texts = false) :
-    compiledIsPresent saved files texts u = compiledIsPresent saved files texts v := by
-  unfold asksLake at h
-  unfold compiledIsPresent
-  split
-  · rfl
-  · split
-    · rfl
-    · split
-      · rename_i hr
-        simp only [hr, Bool.and_true, bne_eq_false_iff_eq] at h
-        simp [h]
-      · rfl
 
 /-- **The present object with what was computed from the compiled project only if that is the
 compilation of the present sources**; otherwise the reason why it is not used.
@@ -694,9 +659,9 @@ private theorem gate_ok {sha : ByteArray → String} {saved : Identities} {o : O
 **A saved result never corresponds through a compiled project that may be older than its
 sources, or that read a file nobody tracks.**
 
-**「一致する」と判定されるなら、現在のファイルの一覧が分かっていて、次のどちらかである。** 現在の Lean のソースと
-`flowtract.toml` は、記録されたものとバイト単位で同じである。または、どのソースもコンパイル中にファイルを
-読まないと言えて、Lean のソースが記録と同じか、コンパイル済みのモジュールが最新であると `lake` が答えている。
+**「一致する」と判定されるなら、コンパイル済みのモジュールが最新であると `lake` が答えている。** そのうえ、現在の
+ファイルの一覧が分かっていて、現在の Lean のソースと `flowtract.toml` が、記録されたものとバイト単位で同じで
+あるか、どのソースもコンパイル中にファイルを読まないと言える。
 
 変数:
 * `sha` — バイト列を要約値にする関数。例: SHA-256
@@ -709,22 +674,16 @@ theorem corresponds_compiled (sha : ByteArray → String) (saved : Identities) (
     (was : List SourceFile) (texts : List (SourceFile × String)) (upToDate : Except String Unit)
     (h : correspondence saved
       ((o.gate (compiledIsPresent was o.files texts upToDate)).current sha).identities = .corresponds) :
-    ∃ now, o.files = .ok now ∧ (viaCompiled was = viaCompiled now ∨
-      readsNothing texts now = true ∧ (leanSources was = leanSources now ∨ upToDate = .ok ())) := by
+    upToDate = .ok () ∧ ∃ now, o.files = .ok now ∧
+      (viaCompiled was = viaCompiled now ∨ readsNothing texts now = true) := by
   have hk := gate_ok h
   unfold compiledIsPresent at hk
   split at hk
   · cases hk
   · rename_i now hf
-    refine ⟨now, hf, ?_⟩
     split at hk
-    · rename_i he; exact .inl he
-    · split at hk
-      · rename_i hr
-        split at hk
-        · rename_i he; exact .inr ⟨hr, .inl he⟩
-        · exact .inr ⟨hr, .inr hk⟩
-      · cases hk
+    · rename_i hc; exact ⟨hk, now, hf, hc⟩
+    · cases hk
 
 /-- 題名: Lean のソースか `flowtract.toml` が保存したときと違い、ファイルを読むかもしれないソースがあれば、`lake` がどう答えても「一致する」とは判定されない
 
@@ -750,10 +709,10 @@ theorem reading_not_corresponds (sha : ByteArray → String) (saved : Identities
     correspondence saved
       ((o.gate (compiledIsPresent was o.files texts upToDate)).current sha).identities ≠ .corresponds := by
   intro h
-  obtain ⟨now', h1, h2⟩ := corresponds_compiled sha saved o was texts upToDate h
+  obtain ⟨-, now', h1, h2⟩ := corresponds_compiled sha saved o was texts upToDate h
   rw [hf] at h1
   cases h1
-  rcases h2 with h2 | ⟨h2, -⟩
+  rcases h2 with h2 | h2
   · exact hd h2
   · rw [hr] at h2; cases h2
 
@@ -954,7 +913,7 @@ def document (i : Input) (g : Origin) (r : Report) (x : Implementation)
        ("established", .bool r.established),
        ("exit", nat (Cli.exitCode (.verified r))),
        ("reason", reasonJson (.verified r)),
-       ("message", .str (headline i.translation.target (.verified r))),
+       ("message", .str (verifiedHeadline i.translation.target (Summary.of r))),
        ("identity", identitiesJson ids),
        ("provenance", .obj
          [("toolVersions", .arr (i.toolVersions.map fun v =>

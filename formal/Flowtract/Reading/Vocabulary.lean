@@ -180,7 +180,7 @@ open Lean in
 /-- A short name for a term that occurs more than once. -/
 macro "reading_alias " n:ident bs:bracketedBinder* " : " s:str " := " v:term : command => do
   if !nameOk s.getString.toList then
-    Macro.throwErrorAt s "the name cannot be used: it is empty, begins with a digit, or has a sign or a word (は, が, を, に, と, で, ない, かつ, …) that is not allowed in a name"
+    Macro.throwErrorAt s (nameProblem s.getString.toList)
   let body ← asFun bs v
   `(def $n : Flowtract.Reading.Alias ($body) := { name := $s })
 
@@ -192,7 +192,7 @@ macro "reading_names " d:ident " : " ps:sepBy1(group((ident <|> str) " => " str)
     let key := match k.isStrLit? with | some s => s | none => k.getId.eraseMacroScopes.toString
     let name : TSyntax `str := ⟨p.raw[2]⟩
     if !nameOk name.getString.toList then
-      Macro.throwErrorAt name "the name cannot be used: it is empty, begins with a digit, or has a sign or a word (は, が, を, に, と, で, ない, かつ, …) that is not allowed in a name"
+      Macro.throwErrorAt name (nameProblem name.getString.toList)
     `(($(Syntax.mkStrLit key), $name))
   let n := mkIdent (d.getId ++ `readingNames)
   `(def $n : Flowtract.Reading.VariableNames @$d := { names := [$items,*] })

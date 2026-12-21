@@ -1,5 +1,7 @@
 import Flowtract.Assist
 import Flowtract.Translate.Model
+import Flowtract.GoogleSql.Resolved.Builtins
+import Flowtract.GoogleSql.PlainWords
 
 /-!
 # Flowtract.SelfDescription — what `flowtract describe` prints
@@ -71,7 +73,7 @@ def usageMessage : Cli.UsageError → String
 about a pipeline or a project (`flowtract_cli::import_bq_schema`, `build_record`, `--version`). -/
 def aids : List (String × String) :=
   [("flowtract --version", "Where this executable comes from (release tag, commit) and how a Lean project requires the formal package of this release. Provenance, not identification."),
-   ("flowtract import-bq-schema <Constant>", "Converts table metadata (the JSON of `bq show --format=json`) on the standard input into the Lean declaration of a declared schema on the standard output. Connects to nothing; obtaining the metadata is done outside Flowtract, with the permission of the people who own the environment."),
+   ("flowtract import-bq-schema <Constant>", "Converts table metadata on the standard input into the Lean declaration of a declared schema on the standard output. The metadata is the whole table resource, the JSON of `bq show --format=json <project>:<dataset>.<table>` (or an array of several); the column list of `bq show --schema` is refused, because it names neither the table nor its kind. The table is named as the resource names it; column descriptions are not carried over. The output is a whole Lean module that declares `<Constant>`: with `<Module>.inputs` it can replace the file `<Module>/Inputs.lean` that `flowtract init` wrote. Connects to nothing; obtaining the metadata is done outside Flowtract, with the permission of the people who own the environment."),
    ("flowtract build-record", "What this executable was built from and for (the analyzer module, the machine code compiled from it, the target).")]
 
 /-- **The combinations of options this version does not build** (end 4), with the reason; none for
@@ -115,6 +117,27 @@ def builtForms : List String :=
    "check --artifact requirement: --project [--target]; check --artifact proof and verify: with a pipeline, as instruct --task prove.",
    "--requirements (a specification outside the project): 4 in check, instruct and verify.",
    "init: --out [--name]; upgrade: --project [--apply yes]."]
+
+/-- The functions and operators the reader accepts, in the words of SQL: one per row of the table of
+built-in functions it reads with (`GoogleSql.Resolved.builtins`); a row without a word shows the
+name of the analyzer.
+
+意味: 対応している関数と演算子。解析器の答えを読むのに使う表そのものから作る。 -/
+def supportedFunctions : List String :=
+  GoogleSql.Resolved.builtins.map fun b => (GoogleSql.plainWords.lookup b.name).getD b.name
+
+/-- What SQL this version can translate and verify, for a reader who has not run it yet. The list
+of functions is computed from the table the reader uses; the shape of a statement and the types
+are said in words, and the refusal of `flowtract translate` is what decides. -/
+def supportedSql : List String :=
+  ["One SELECT list over one table (or view of the project), with an optional WHERE; the pipe form FROM t |> WHERE c |> SELECT cols of the same query too. Each table of the dependency closure is such a query; several of them may stand one after the other.",
+   "Values of type BOOL and INT64, NULL included, and literals of these types. A table may have columns of other types as long as the query does not read them.",
+   "Functions and operators: " ++ ", ".intercalate supportedFunctions ++ "; AND and OR with exactly two operands (a AND b AND c is refused, (a AND b) AND c is read); the form SAFE.<function> only where it is registered. Every other function is refused, also one that could be written with these (> is refused, 0 < x is read).",
+   "Among what is refused (exit code 4): JOIN, GROUP BY and aggregate functions, DISTINCT, window functions, UNION, WITH, subqueries, UNNEST, ORDER BY, LIMIT, CASE, IF, COALESCE, CAST; incremental tables; materialized views; a view over a table as the target; a view whose query can fail.",
+   "To find out for a pipeline: flowtract translate (it converts, and proves nothing), before a requirement is proved. What it refuses is reported to the people who own the pipeline; the SQL is not rewritten only to get past it."]
+
+-- Every function the reader accepts has a word.
+#guard GoogleSql.Resolved.builtins.all fun b => (GoogleSql.plainWords.lookup b.name).isSome
 
 /-- Whether a command line is built (`formGap` gives none); false for a command line that is wrong use. -/
 def built (op : String) (opts : List (String × String)) : Bool :=
@@ -162,6 +185,7 @@ def json (d : Cli.Description) (w : WorkDescription) : Json :=
       ("memoryMegabytes", nat d.defaultLimits.memoryMegabytes)]),
     ("notes", strs d.notes),
     ("builtForms", strs builtForms),
+    ("supportedSql", strs supportedSql),
     ("aids", .arr (aids.map fun (c, x) => .obj [("command", .str c), ("text", .str x)])),
     ("tasks", .arr (w.tasks.map fun t =>
       .obj [("task", .str (taskWord t.task)),
@@ -187,6 +211,7 @@ def text (d : Cli.Description) (w : WorkDescription) : String :=
     ["", "Default limits: " ++ toString d.defaultLimits.timeSeconds ++ " seconds, " ++
       toString d.defaultLimits.memoryMegabytes ++ " megabytes (provisional; --time-limit, --memory-limit)."] ++
     ["", "Forms this version builds (other combinations end with 4 or 2):"] ++ builtForms.map ("  * " ++ ·) ++
+    ["", "Supported SQL (GoogleSQL; everything else is refused with exit code 4):"] ++ supportedSql.map ("  * " ++ ·) ++
     ["", "Notes:"] ++ d.notes.map ("  * " ++ ·) ++
     ["", "Aids (no operation of the specification):"] ++ aids.map (fun (c, x) => "  " ++ c ++ " — " ++ x) ++
     ["", "The work (an external AI or a person writes; Flowtract checks):"] ++

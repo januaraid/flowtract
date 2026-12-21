@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Resolved.Convert
 import Flowtract.Proto.Decode
+import Flowtract.GoogleSql.PlainWords
 
 /-!
 # Flowtract.GoogleSql.Resolved.Rule — reading rules that can be written back
@@ -62,14 +63,14 @@ def ReadRefusal.describe : ReadRefusal → String
   | .value m f found expected =>
     "the analyzer's answer has " ++ f ++ " = " ++ found ++ " in " ++ m ++
       "; only " ++ expected ++ " has a rule"
-  | .node m arm => "the analyzer's answer has a node of kind " ++ arm ++ " (" ++ m ++
-      "), for which no rule exists"
+  | .node m arm => "the analyzer's answer has a node of kind " ++ arm ++ inSql arm ++ ", in " ++ m ++
+      ", for which no rule exists"
   | .exprType k => "an expression of type " ++ k ++ ", which has no value semantics"
   | .noValueRead t c k =>
     "column " ++ c ++ " of table " ++ t ++ " has type " ++ k ++
       ", which has no value semantics, and the statement reads it"
   | .function n id sig =>
-    "function " ++ n ++ " (signature number " ++ toString id ++ ") with signature " ++ sig ++
+    "function " ++ n ++ inSql n ++ " (signature number " ++ toString id ++ ") with signature " ++ sig ++
       " has no entry in the function registry"
   | .inconsistent m d => "the analyzer's answer is inconsistent: " ++ m ++ ": " ++ d
 

@@ -73,10 +73,10 @@ def goalRoots : List Name :=
 open Flowtract Flowtract.GoogleSql Flowtract.Verify in
 /-- The lemmas shown besides those of `Flowtract.GoogleSql.Lemmas`, in the order they are shown. -/
 def goalLemmas : List Name :=
-  [ ``postGoal_single, ``modelSem_single, ``satGoal_nil, ``inputsConform_iff, ``InputRow.int, ``InputRow.bool,
+  [ ``postGoal_single, ``postGoal_tables, ``modelSem_single, ``satGoal_nil, ``inputsConform_iff, ``inputRowB_sound, ``InputRow.int, ``InputRow.bool,
     ``Schema.Table.mem_modelRequired, ``Admissible.mono,
     ``postGoal_mono, ``successGoal_mono,
-    ``runGoal_single, ``runGoal_mono, ``successGoal_iff_runGoal,
+    ``runGoal_single, ``runGoal_tables, ``runGoal_mono, ``successGoal_iff_runGoal,
     ``Registry.apply_fn, ``Registry.apply_eager, ``Registry.apply_form, ``eagerLift_okAll,
     ``postRefutes_of_runs, ``runRefutes_of_runs, ``Counterexample.runs_of_parts, ``runRefutes_of_select_error,
     ``runRefutes_of_cause, ``runRefutes_cause, ``Counterexample.fails_sound, ``Counterexample.caused_fails,

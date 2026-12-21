@@ -272,6 +272,18 @@ def runScope : String :=
 def runUnprovedText : String :=
   "normal execution is not proved: nothing shows that the pipeline runs without a run-time error under the stated assumptions. If a run-time error is possible, handle it in the SQL, prove from the upstream SQL that it cannot occur, or state the property of the input that excludes it as an assumption in Lean. A WHERE filter does not discharge it for an expression of the select list that can fail (`+`, `ABS`): the formal model also permits the failure of a select-list expression on a row the filter drops, because it assumes no order of evaluation between the filter and the select list; use the `SAFE.` form of the function, or a stated assumption that bounds the input"
 
+/-- What it means that an item of evidence names no satisfiability theorem, and what is to be done.
+That none was given shows nothing about the assumptions.
+
+意味: 証拠に、充足可能性の定理が挙がっていないときに述べる文。証明できなかったことと、前提が矛盾していることを
+混同しないように、考えられる場合を分けて、それぞれで何をするかを述べる。 -/
+def noWitnessText : String :=
+  "no satisfiability theorem was given (the field `witness` of the evidence is missing): a proof counts only together with a theorem that the stated assumptions can hold together, because assumptions that cannot would prove anything. That none was given does not show that they contradict each other"
+
+/-- What to do about a missing satisfiability theorem, per case. -/
+def noWitnessTodo : String :=
+  "the proof is accepted by the kernel; what is missing is the satisfiability theorem, so the SQL need not change for this. (1) It was forgotten: name it in `witness` (without stated assumptions it is `satGoal_nil _`). (2) No method was found: write one concrete input that satisfies every stated assumption and the declared schemas, and prove `satGoal` with it. (3) The assumptions cannot hold together: prove that (from all of them, `False`), and tell the owner of the requirements which ones; do not drop or weaken one to get a result. Say which of the three you established: a proof that was not found is not a contradiction"
+
 /-! ## The first line -/
 
 /-- The words that say what "proved" means, at the end of the first line of a report. -/
@@ -280,11 +292,11 @@ def provedScope : String :=
 
 /-- **The first line of a report**, from its summary (`headline` of a report is this).
 
-意味: 報告の最初の行を、報告の要約から作ったもの。 -/
-def verifiedHeadline (target : String) (s : Summary) : String :=
+意味: 報告の最初の行を、報告の要約から作ったもの。`extra` は、成立したときに、結びの文の前に置く文。 -/
+def verifiedHeadline (target : String) (s : Summary) (extra : String := "") : String :=
   if s.established then
     "VERIFICATION ESTABLISHED: every formal proposition of the requirement system of " ++ target ++
-      " (" ++ toString s.businessCount ++ ") is proved, and so is the normal execution of the pipeline under the stated assumptions; the SQL gives the final table exactly the output columns the specification states (names, types and order)." ++ provedScope
+      " (" ++ toString s.businessCount ++ ") is proved, and so is the normal execution of the pipeline under the stated assumptions; the SQL gives the final table exactly the output columns the specification states (names, types and order)." ++ extra ++ provedScope
   else
     "VERIFICATION NOT ESTABLISHED for " ++ target ++ ": " ++
       (match firstFailed s.conditions with
@@ -300,6 +312,15 @@ def verifiedHeadline (target : String) (s : Summary) : String :=
         | some k => conditionText k
         | none => "a condition of the verification does not hold") ++ "." ++ provedScope
 
+/-- The sentence of the first line that says how many conditions are not formalized; empty when there
+is none.
+
+意味: 最初の行で、形式命題の無い条件の件数を述べる文。無ければ空。 -/
+def unformalizedHeadline (n : Nat) : String :=
+  if n = 0 then "" else
+    " NOT COVERED: " ++ toString n ++ (if n = 1 then " condition is" else " conditions are") ++
+      " written in words only, and nothing is claimed for " ++ (if n = 1 then "it" else "them") ++ " (see the report)."
+
 /-- **The first line of every answer of `verify`.** ESTABLISHED only for a report in which
 every condition holds; everything else is NOT ESTABLISHED, with what kind of end it is.
 
@@ -307,12 +328,13 @@ every condition holds; everything else is NOT ESTABLISHED, with what kind of end
 （ESTABLISHED）、それ以外はすべて「不成立」（NOT ESTABLISHED）で、どういう終わり方かを添える。
 成立の行は、作成者の命題の件数と、正常実行も証明済みであることを述べる。作成者の命題がすべて証明済みで
 正常実行だけが証明されていないときは、そのことを述べる。
+成立の行は、形式命題の無い条件があれば、その件数も述べる。
 「証明済み」が、並べた前提のもとでの証明であり、実データで確かめたものではないことも述べる。
 
 例: 命題 3 件がすべて証明済みなら `VERIFICATION ESTABLISHED: …`。 -/
 def headline (target : String) (o : Cli.Outcome) : String :=
   match o with
-  | .verified r => verifiedHeadline target (Summary.of r)
+  | .verified r => verifiedHeadline target (Summary.of r) (unformalizedHeadline r.unformalized.length)
   | .failed d =>
     "VERIFICATION NOT ESTABLISHED for " ++ target ++
       ": the processing of the tool failed and nothing is concluded (" ++ d ++ "). This is not a statement about the requirements or the SQL."
@@ -1150,14 +1172,22 @@ def reasonJson (o : Cli.Outcome) : Json :=
   | .checked n => .obj [("code", .str "checked"), ("problems", nat n)]
   | .delivered => .obj [("code", .str "delivered")]
 
-/-- 意味: 報告に書く、形式命題の無い条件 1 件。条件の名前、要件の識別子、条件の文。
+/-- 意味: 報告に書く、形式命題の無い条件 1 件。条件の名前、要件の識別子、条件の文、作成者が書いた、形式化して
+いない理由（書いていなければ空）。
 
-例: `R-03#2`、`R-03`、「返品は売上から除く」。 -/
+例: `R-03#2`、`R-03`、「返品は売上から除く」、「返品の表がまだ無い」。 -/
 structure UnformalizedCondition where
   label : String
   requirement : String
   text : String
+  reason : String
   deriving DecidableEq, Repr
+
+/-- 意味: 説明の文を、段落・見出し・箇条書きの区別なしに 1 つにつないだもの。 -/
+def flatText (t : Describe.Text) : String :=
+  " ".intercalate (t.flatMap fun
+    | .heading s | .paragraph s => [s]
+    | .list xs => xs)
 
 /-- The conditions without a formal proposition, as the text report and the JSON report
 list them.
@@ -1165,7 +1195,7 @@ list them.
 意味: 報告に並べる、形式命題の無い条件の一覧。要件体系の順。文の報告と JSON の報告は、この同じ一覧を書く。 -/
 def unformalizedConditions (s : Spec.System) : List UnformalizedCondition :=
   s.requirements.flatMap fun q => q.conditions.zipIdx.filterMap fun (c, k) =>
-    if c.propositions.isEmpty then some ⟨Spec.conditionLabel q.id k, q.id, c.text⟩ else none
+    if c.propositions.isEmpty then some ⟨Spec.conditionLabel q.id k, q.id, c.text, flatText c.description.notFormal⟩ else none
 
 /-! ### The items both reports print -/
 
@@ -1216,7 +1246,7 @@ def itemJson (i : Input) : ReportItem → Json
   | .proposition row => obligationJson i row
   | .run row => normalExecutionJson i row
   | .unformalized x => .obj [("condition", .str x.label), ("requirement", .str x.requirement),
-      ("text", .str x.text)]
+      ("text", .str x.text), ("notFormalizedBecause", if x.reason = "" then .null else .str x.reason)]
   | .assumption a => assumptionJson i a
   | .node n => .obj [("node", .str n.name), ("definitionDigest", .str n.sql),
       ("support", .str (supportName n.support)),
@@ -1382,13 +1412,14 @@ theorem is accepted for its goal and depends on allowed axioms only.
 役割の呼び名）。目標の定理として受理され、認められた公理だけに依存していれば空。 -/
 def factProblems (role : String) (f : TheoremFact) : List String :=
   let name := "`" ++ f.name.toString ++ "`"
+  if f.name == .anonymous then [noWitnessText] else
   if !f.present then [role ++ " " ++ name ++ " is not in the compiled project"] else
     (match f.replayed with
       | .yes => []
       | .no => [role ++ " " ++ name ++ " was not accepted by the Lean kernel in the second check"]
       | .failed d => [role ++ " " ++ name ++ ": the check gave no answer (" ++ d ++ ")"]) ++
     (match f.replayed, f.typeMatches with
-      | .yes, .no => [role ++ " " ++ name ++ " is a theorem of another proposition than the goal generated in this run (the kernel did not accept it as a proof of that goal). If the theorem was written against the generated goals module, the model of this run may differ from the module on disk (the compiled SQL, the requirement system or the declared schemas changed since it was generated): run `flowtract instruct` again and compare; if a goal is now false, write a counterexample instead of a proof"]
+      | .yes, .no => [role ++ " " ++ name ++ " is a theorem of another proposition than the goal generated in this run (the kernel did not accept it as a proof of that goal), which is " ++ GoalTerm.lean f.goal ++ ". Compare the type of the theorem with it: the statement, and the list of assumptions — the goal of a proof is stated under exactly the ones listed in `used` of its evidence, in that order, so a theorem stated under other assumptions than `used` names does not fit. If the theorem was written against the generated goals module, the model of this run may differ from the module on disk (the compiled SQL, the requirement system or the declared schemas changed since it was generated): run `flowtract instruct` again and compare; if a goal is now false, write a counterexample instead of a proof"]
       | .yes, .failed d => [role ++ " " ++ name ++ ": the comparison of its type with the goal gave no answer (" ++ d ++ ")"]
       | _, _ => []) ++
     (if f.clean then [] else
@@ -1494,6 +1525,27 @@ def candidateLines (i : Input) (en : Entry) : List String :=
         data ++ "`, theorem `" ++ en.evidence.proof.toString ++ "`"] ++
     (candidateProblems i en).map ("        problem: " ++ ·)
 
+/-- What is wrong with one item of evidence, in words: a proof with its satisfiability theorems, or a
+counterexample candidate.
+
+意味: 証拠 1 件についての不都合を言葉にしたもの。証明なら、証明と充足可能性の定理について、反例の候補なら、
+その候補について。 -/
+def entryProblems (i : Input) (en : Entry) : List String :=
+  if en.evidence.counterexample.isSome then (if en.refutes then [] else candidateProblems i en) else
+  match en.fact with
+  | none => []
+  | some f =>
+    factProblems "the proof" f.proof ++ factProblems "the satisfiability theorem" f.witness ++
+      (match f.usedWitness with
+        | some w => factProblems "the satisfiability theorem of the used assumptions" w
+        | none => [])
+
+/-- 意味: 証明は、この実行の目標の証明として受理され、足りないのが充足可能性の定理だけである証拠か。 -/
+def onlyWitnessMissing (en : Entry) : Bool :=
+  en.evidence.counterexample.isNone && (match en.fact with
+    | some f => f.witness.name == .anonymous && (factProblems "" f.proof).isEmpty
+    | none => false)
+
 /-- The lines of one item of evidence in the text report: the theorems it names and what
 was established about each.
 
@@ -1501,6 +1553,7 @@ was established about each.
 def entryLines (i : Input) (en : Entry) : List String :=
   if en.evidence.counterexample.isSome then candidateLines i en else
   let one (role : String) (f : TheoremFact) : List String :=
+    if f.name == .anonymous then ["      " ++ role ++ ": none given"] else
     ["      " ++ role ++ " `" ++ f.name.toString ++ "`: in the project " ++ (if f.present then "yes" else "no") ++
       "; accepted by the kernel " ++ checkWord f.replayed ++
       "; it proves the goal of this run " ++ checkWord f.typeMatches ++
@@ -1513,10 +1566,7 @@ def entryLines (i : Input) (en : Entry) : List String :=
       (match f.usedWitness with
         | some w => one "satisfiability theorem of the used assumptions" w
         | none => []) ++
-    (factProblems "the proof" f.proof ++ factProblems "the satisfiability theorem" f.witness ++
-      (match f.usedWitness with
-        | some w => factProblems "the satisfiability theorem of the used assumptions" w
-        | none => [])).map ("      problem: " ++ ·)
+    (entryProblems i en).map ("      problem: " ++ ·)
 
 def namesText (ns : List Lean.Name) : String :=
   if ns.isEmpty then "(none)" else ", ".intercalate (ns.map (·.toString))
@@ -1562,7 +1612,7 @@ def runLines (i : Input) (row : ObligationRow) : List String :=
     | .proved => []
     | .refuted => []
     -- with an accepted proof and other output columns there is nothing to do about normal execution
-    | .notProved => if row.reasons = [.outputColumns] then [] else ["      to do: " ++ runUnprovedText ++ "."]) ++
+    | .notProved => if row.reasons = [.outputColumns] then [] else ["      to do: " ++ (if own.any onlyWitnessMissing then noWitnessTodo else runUnprovedText) ++ "."]) ++
   row.reasons.map (fun x => "      reason: " ++ rowReasonText i row x) ++
   own.flatMap (entryLines i) ++
   (if row.used.isEmpty then [] else
@@ -1612,7 +1662,9 @@ def PrintedPremise.text : PrintedPremise → String
 def itemLines (i : Input) : ReportItem → List String
   | .proposition row => obligationLines i row
   | .run row => runLines i row
-  | .unformalized x => ["  - " ++ (x.label ++ ": " ++ x.text)]
+  | .unformalized x => ["  - " ++ (x.label ++ ": " ++ x.text),
+      "      " ++ (if x.reason = "" then "why it is not formalized: not stated by the author" else
+        "why it is not formalized (the author's words): " ++ x.reason)]
   | .assumption a => ["  - " ++ (match a.use with
       | .needsConfirmation => a.assumption.1 ++ " (tables: " ++ ", ".intercalate a.declared ++ ")"
       | _ => a.assumption.1)]

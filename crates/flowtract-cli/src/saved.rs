@@ -15,10 +15,8 @@
 //!
 //! Also handed over: the source files of the project as they are now (`area::present_files`, the rule by which
 //! `verify` copies them), which the verifier compares with the list a saved result recorded, so that an edited
-//! source that was not compiled again is never passed over. Where the Lean sources differ and the answer matters,
-//! the verifier asks (`askLake`, `Flowtract.Verify.Saved.asksLake`): this code then has `lake` say whether the
-//! compiled project is up to date (`workspace::up_to_date`) and calls the verifier again with the answer, which
-//! `Flowtract.Verify.Saved.compiledIsPresent` judges. No `lake` is started otherwise. Before the verifier is started
+//! source that was not compiled again is never passed over; and what `lake` said about the compiled project (up to date
+//! or not, `workspace::up_to_date`), which `Flowtract.Verify.Saved.compiledIsPresent` judges. Before the verifier is started
 //! the packages are looked at (`packages::advice`): what to do, should the compiled modules not be loadable, is handed
 //! over, so that the verifier has no words of its own for it.
 //!
@@ -35,7 +33,7 @@ use crate::read::{exchange_with, stable_input_document};
 use crate::translate::{obj, protocol_of, values};
 use crate::places::Places;
 use crate::packages::{self, Lake};
-use crate::{workspace, as_typed, shown, Outcome, Project};
+use crate::{as_typed, shown, Outcome, Project};
 
 /// The end of the name of a file with a saved result (`Verify.Saved.fileSuffix`).
 const SUFFIX: &str = ".flowtract-result.json";
@@ -72,7 +70,8 @@ fn files(dir: &Path) -> Result<Vec<(String, String)>, Outcome> {
 
 /// The saved results as the catalog carries them (a JSON array), and the states of proof they give as the
 /// verifier computed them (`Flowtract.Verify.Status`; carried unread). `options`: the options of `docs` as typed.
-pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)], verifier: &Path, bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<(Value, Value), Outcome> {
+/// `outdated`: why the compiled modules are not known to be up to date (`workspace::up_to_date`).
+pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)], outdated: Option<&str>, verifier: &Path, bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<(Value, Value), Outcome> {
     let protocol = |what: &str| protocol_of(VERIFIER, what);
     let (whole, unknown) = places.whole.as_ref().ok_or_else(|| protocol("the saved results were asked for without the places of the sources"))?;
     let saved = match values(options, "results").first() {
@@ -98,9 +97,8 @@ pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)]
     };
     let advice = packages::advice(&p.dir, Lake::Modules);
     let list = |xs: &[String]| Value::Arr(xs.iter().map(|x| Value::s(x)).collect());
-    // `compiled`: what lake said; null: it was not asked, true: up to date, a text: why not
-    let document = |compiled: Value| obj(vec![
-        ("schema", Value::s("flowtract-saved-input/7")),
+    let document = obj(vec![
+        ("schema", Value::s("flowtract-saved-input/8")),
         ("options", Value::Arr(options.iter().map(|(k, v)| Value::Arr(vec![Value::s(k), Value::s(v)])).collect())),
         (
             "project",
@@ -118,7 +116,8 @@ pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)]
                 // the source files as they are now, by the rule verify copies them by: compared with the list
                 // the saved result recorded; a text says why there is none
                 ("sources", sources.clone()),
-                ("compiled", compiled),
+                // what lake said; true: up to date, a text: why not
+                ("compiled", outdated.map_or(Value::Bool(true), Value::s)),
                 // what to do where the compiled modules cannot be loaded, right for the state of the packages
                 ("advice", Value::s(&advice)),
             ]),
@@ -127,23 +126,13 @@ pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)]
         ("read", read.clone()),
     ]);
     let verifier = verifier.canonicalize().map_err(|e| Outcome::Failed(format!("the {} could not be started (it is expected beside this executable): {}", VERIFIER, e)))?;
-    let ask = |compiled: Value| -> Result<Value, Outcome> {
-        let mut cmd = bounded::command(&verifier, &["--saved-results"]);
-        // with the toolchain of this program (as the generator) and the compiled modules the catalog is generated from
-        cmd.current_dir(&p.dir);
-        crate::toolchain::as_sysroot(&mut cmd);
-        let libs = std::iter::once(p.lib.clone()).chain(places.package_libs.iter().cloned()).map(|l| shown(&l));
-        cmd.env("LEAN_PATH", std::env::join_paths(libs).map_err(|e| Outcome::Input(format!("the compiled modules of {}: {}", shown(&p.typed), e)))?);
-        value::parse(&exchange_with(cmd, VERIFIER, document(compiled).text(), Some(bounds), &stopped)?).map_err(|e| protocol(&e))
-    };
-    let mut step = ask(Value::Null)?;
-    if step.get("kind").and_then(Value::str) == Some("askLake") {
-        let modules: Vec<String> = v.specification.iter().chain(&v.proofs).cloned().collect();
-        step = ask(match workspace::up_to_date(&p.dir, &modules, bounds, &stopped)? {
-            None => Value::Bool(true),
-            Some(why) => Value::s(&why),
-        })?;
-    }
+    let mut cmd = bounded::command(&verifier, &["--saved-results"]);
+    // with the toolchain of this program (as the generator) and the compiled modules the catalog is generated from
+    cmd.current_dir(&p.dir);
+    crate::toolchain::as_sysroot(&mut cmd);
+    let libs = std::iter::once(p.lib.clone()).chain(places.package_libs.iter().cloned()).map(|l| shown(&l));
+    cmd.env("LEAN_PATH", std::env::join_paths(libs).map_err(|e| Outcome::Input(format!("the compiled modules of {}: {}", shown(&p.typed), e)))?);
+    let step = value::parse(&exchange_with(cmd, VERIFIER, document.text(), Some(bounds), &stopped)?).map_err(|e| protocol(&e))?;
     let text = |key: &str| step.get(key).and_then(Value::str).ok_or_else(|| protocol(&format!("no text {}", key)));
     match text("kind")? {
         "results" => Ok((value::parse(text("results")?).map_err(|e| protocol(&e))?, value::parse(text("status")?).map_err(|e| protocol(&e))?)),

@@ -1,6 +1,7 @@
 import Lean
 import Flowtract.Spec
 import Flowtract.Verify.Counterexample
+import Generator.Describe
 import Generator.Schemas
 
 /-!
@@ -23,7 +24,8 @@ What the verifier reads from the compiled modules of the user's project, and how
   constant "is not a literal").
 * **The texts for people are display data and are not certified.** The field `description`
   of a system, of a requirement and of a condition (`Flowtract.Describe`) is skipped: whatever
-  it holds it is read as the empty description. The title and the purpose of a system and of
+  it holds it is read as the empty description — but for one field: why a condition has no formal
+  proposition (`notFormal`), which the report prints beside the condition. The title and the purpose of a system and of
   a requirement and the words of a condition are read only for the report and the work
   package (`displayText`): a text literal as it is, anything else — a shared constant, a
   computed text — as `Spec.notReadText`, never by evaluating it. The certified tree leaves
@@ -58,7 +60,7 @@ open Lean
 namespace Verifier.Project
 
 open Flowtract
-open Generator.Schemas (peel ctorApp text list signature number)
+open Generator.Schemas (peel ctorApp text list signature number notLiteral)
 
 /-- The types whose shape the reading relies on. -/
 def shapeTypes : List Name :=
@@ -105,9 +107,6 @@ def shapeFault? (env : Environment) : Option String :=
   (((shapeOf env).zip expectedShape).zip expectedModules).findSome? fun ((actual, expected), module) =>
     if (actual.1 = "" && !loaded.contains module) || actual = expected then none else some expected.1
 
-def notLiteral {α : Type} (what : String) (e : Expr) : Except String α :=
-  .error s!"{what}: not a literal (found {(toString (peel e)).take 80})"
-
 /-- A name literal (`` `a.b `` or ``` ``a.b ```). -/
 def name (what : String) (e : Expr) : Except String Name :=
   match Generator.litName (peel e) with
@@ -139,30 +138,43 @@ def displayText (e : Expr) : String :=
   | .ok t => t
   | .error _ => Spec.notReadText
 
-def condition (what : String) (e : Expr) : Except String Spec.Condition :=
+/-- Why a condition is not formalized, as its author wrote it: for the report only. Text literals as they
+are, anything else as `Spec.notReadText`; never a reason to refuse. -/
+def notFormal (env : Environment) (e : Expr) : Describe.Text :=
+  match (Generator.Describe.checked env (fun w e => match ctorApp e with
+      | some (``Describe.ConditionText.mk, xs) =>
+        match xs.back? with
+        | some x => Generator.Describe.blocks w x
+        | none => notLiteral w e
+      | _ => notLiteral w e) "" e) with
+  | .ok t => t
+  | .error _ => [.paragraph Spec.notReadText]
+
+def condition (env : Environment) (what : String) (e : Expr) : Except String Spec.Condition :=
   match ctorApp e with
-  | some (``Spec.Condition.mk, #[t, ps, _]) => do
-    return { text := displayText t
-             propositions := ← (← list what ps).mapM (proposition what) }
+  | some (``Spec.Condition.mk, #[t, ps, d]) => do
+    let propositions ← (← list what ps).mapM (proposition what)
+    return { text := displayText t, propositions
+             description := { notFormal := if propositions.isEmpty then notFormal env d else [] } }
   | _ => notLiteral (what ++ ": a condition") e
 
-def requirement (what : String) (e : Expr) : Except String Spec.Requirement :=
+def requirement (env : Environment) (what : String) (e : Expr) : Except String Spec.Requirement :=
   match ctorApp e with
   | some (``Spec.Requirement.mk, #[i, t, p, cs, _]) => do
     let id ← text (what ++ ": the identifier of a requirement") i
     let what := what ++ ": requirement " ++ id
     return { id, title := displayText t, purpose := displayText p
              conditions := ← (← list what cs).zipIdx.mapM fun (c, k) =>
-               condition (what ++ ": condition " ++ toString (k + 1)) c }
+               condition env (what ++ ": condition " ++ toString (k + 1)) c }
   | _ => notLiteral (what ++ ": a requirement") e
 
-def system (what : String) (e : Expr) : Except String Spec.System :=
+def system (env : Environment) (what : String) (e : Expr) : Except String Spec.System :=
   match ctorApp e with
   | some (``Spec.System.mk, #[tg, t, p, rs, cas, _]) => do
     let target ← text (what ++ ": the target of a requirement system") tg
     let what := what ++ ": " ++ target
     return { target, title := displayText t, purpose := displayText p
-             requirements := ← (← list what rs).mapM (requirement what)
+             requirements := ← (← list what rs).mapM (requirement env what)
              commonAssumptions := ← names what cas }
   | _ => notLiteral (what ++ ": a requirement system") e
 
@@ -197,7 +209,7 @@ def listConstant (env : Environment) (constant element : Name) : Except String (
 
 /-- The requirement systems the constant states. -/
 def readSystems (env : Environment) (constant : Name) : Except String (List Spec.System) := do
-  (← listConstant env constant ``Spec.System).mapM (system constant.toString)
+  (← listConstant env constant ``Spec.System).mapM (system env constant.toString)
 
 /-- The evidence the constant states. -/
 def readEvidence (env : Environment) (constant : Name) : Except String (List Spec.Evidence) := do

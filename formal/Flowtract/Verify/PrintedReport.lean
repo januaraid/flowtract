@@ -437,14 +437,14 @@ theorem rowsOnce_same (r : Report) :
 
 変数:
 * `s` — 要件体系
-* `x` — 報告に書く条件。名前、要件の識別子、条件の文
+* `x` — 報告に書く条件。名前、要件の識別子、条件の文、形式化していない理由
 * `q` — 要件体系の要件
 * `k` — 要件の中での条件の順番
 * `c` — 要件の条件 -/
 theorem mem_unformalizedConditions (s : Spec.System) (x : UnformalizedCondition) :
     x ∈ unformalizedConditions s ↔ ∃ q ∈ s.requirements, ∃ (k : Nat) (c : Spec.Condition),
       q.conditions[k]? = some c ∧ c.propositions = [] ∧
-        x = ⟨Spec.conditionLabel q.id k, q.id, c.text⟩ := by
+        x = ⟨Spec.conditionLabel q.id k, q.id, c.text, flatText c.description.notFormal⟩ := by
   simp only [unformalizedConditions, List.mem_flatMap, List.mem_filterMap, Prod.exists,
     List.mem_zipIdx_iff_getElem?, List.isEmpty_iff]
   constructor

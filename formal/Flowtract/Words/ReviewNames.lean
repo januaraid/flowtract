@@ -237,7 +237,6 @@ reading_names Flowtract.Verify.Saved.read_accepted : "hash" => "ハッシュ関�
 reading_names Flowtract.Verify.Saved.corresponds_same_object : "sha" => "ハッシュ関数", "a" => "保存時の対象", "b" => "現在の対象"
 reading_names Flowtract.Verify.Saved.corresponds_compiled : "sha" => "ハッシュ関数", "saved" => "保存結果の識別", "o" => "現在の対象", "was" => "記録済みのファイル", "texts" => "ソースの内容", "upToDate" => "最新確認の結果", "now" => "現在のファイル"
 reading_names Flowtract.Verify.Saved.reading_not_corresponds : "sha" => "ハッシュ関数", "saved" => "保存結果の識別", "o" => "現在の対象", "was" => "記録済みのファイル", "texts" => "ソースの内容", "upToDate" => "最新確認の結果", "now" => "現在のファイル"
-reading_names Flowtract.Verify.Saved.compiledIsPresent_asksLake : "saved" => "記録済みのファイル", "files" => "現在のファイル", "texts" => "ソースの内容", "u" => "最新確認の結果", "v" => "他方の最新確認の結果"
 reading_names Flowtract.Spec.specificationIdentity_unformalized : "sha" => "ハッシュ関数", "consts" => "照合用の定数", "a" => "元の要件体系", "b" => "追加後の要件体系"
 reading_names Flowtract.Verify.Status.changeOf_moved : "others" => "別の条件の文", "x" => "命題の記録", "t" => "現在の所属"
 reading_names Flowtract.Verify.Status.changeOf_none : "others" => "別の条件の文", "x" => "命題の記録", "t" => "現在の所属"

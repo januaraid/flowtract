@@ -23,7 +23,7 @@ use crate::Outcome;
 
 pub fn import_bq_schema(args: &[String], translator: &Path) -> Outcome {
     let [constant] = args else {
-        return Outcome::Usage("import-bq-schema takes one argument, the Lean constant to declare, and the table metadata (JSON of bq show --format=json) on the standard input: flowtract import-bq-schema <Constant> < <file>".into());
+        return Outcome::Usage("import-bq-schema takes one argument, the Lean constant to declare, and the table metadata (the JSON of bq show --format=json <project>:<dataset>.<table>, not of bq show --schema) on the standard input: flowtract import-bq-schema <Constant> < <file>".into());
     };
     let mut metadata = Vec::new();
     if let Err(e) = std::io::stdin().lock().read_to_end(&mut metadata) {

@@ -124,7 +124,7 @@ pub fn exit_code(o: &Outcome) -> i32 {
 }
 
 /// The trust boundary of `docs`, as stated in the usage text.
-pub const TRUST_BOUNDARY: &str = "Trust boundary: generating the catalog runs the model generator, which loads the compiled Lean modules of the project given. Flowtract provides no sandbox and does not restrict what Lean code of the project can do when it is built or loaded. With --results it also asks lake whether the compiled modules are up to date with their sources (lake build --no-build: nothing is built and nothing is fetched; lake reads the lakefile, is told by a temporary file where the packages at a fixed revision are, and may leave a file .trace.nobuild beside the record of a module that is not up to date). Run it only on projects you trust, or inside an isolation that you or your organization prepare.";
+pub const TRUST_BOUNDARY: &str = "Trust boundary: generating the catalog runs the model generator, which loads the compiled Lean modules of the project given. Flowtract provides no sandbox and does not restrict what Lean code of the project can do when it is built or loaded. It also asks lake whether the compiled modules are up to date with their sources (lake build --no-build: nothing is built and nothing is fetched; lake reads the lakefile, is told by a temporary file where the packages at a fixed revision are, and may leave a file .trace.nobuild beside the record of a module that is not up to date). Run it only on projects you trust, or inside an isolation that you or your organization prepare.";
 
 #[derive(Debug, Default, Clone)]
 pub struct DocsArgs {
@@ -465,8 +465,26 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
     // of them (`places`)
     let places = Places::of(&p, false, args.saved);
     let baseline_places = baseline.as_ref().map(|b| Places::of(b, true, args.saved));
+    // whether what is read is what the sources say: the catalog is written either way, and what is not known is said
+    // (one question per project, over every module read for the catalog and for the saved results)
+    let mut outdated = None;
+    for (q, results) in std::iter::once((&p, args.saved)).chain(baseline.as_ref().map(|b| (b, false))) {
+        let named = q.manifest.verify.iter().flat_map(|v| v.specification.iter().chain(v.proofs.iter().filter(|_| results)));
+        let mut modules: Vec<String> = Vec::new();
+        for m in q.manifest.roots.iter().chain(named) {
+            if !modules.contains(m) {
+                modules.push(m.clone());
+            }
+        }
+        if let Some(why) = workspace::up_to_date(&q.dir, &modules, &limits.bounds(started), |by| limits.interrupted(by, NO_CATALOG))? {
+            eprintln!("WARNING: the catalog is generated from the compiled modules of {}, which may be older than its Lean sources: {}", shown(&q.typed), why);
+            if std::ptr::eq(q, &p) {
+                outdated = Some(why);
+            }
+        }
+    }
     let saved_results = match args.saved {
-        true => Some(saved::results(&p, &places, &args.typed, verifier, &limits.bounds(started), |by| limits.interrupted(by, NO_CATALOG))?),
+        true => Some(saved::results(&p, &places, &args.typed, outdated.as_deref(), verifier, &limits.bounds(started), |by| limits.interrupted(by, NO_CATALOG))?),
         false => None,
     };
     let inputs = Inputs {
@@ -601,12 +619,14 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
         eprintln!("WARNING: {}", SAVED_WARNING);
     }
     Ok(Outcome::Delivered(format!(
-        "{{\"operation\":\"docs\",\"outcome\":\"delivered\",\"out\":{},\"entry\":{},\"files\":{},\"bytes\":{},\"compared\":{}}}",
+        "{{\"operation\":\"docs\",\"outcome\":\"delivered\",\"out\":{},\"entry\":{},\"files\":{},\"bytes\":{},\"compared\":{},\"compiledUpToDate\":{}}}",
         json_str(&shown(&out.typed)),
         json_str(&shown(&out.typed.join("catalog.json"))),
         files.len(),
         bytes,
-        baseline.is_some()
+        baseline.is_some(),
+        // false: not known to be; the reason is in the warning
+        outdated.is_none()
     )))
 }
 

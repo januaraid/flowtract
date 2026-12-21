@@ -227,7 +227,7 @@ pub(crate) fn without_places(said: &str, places: &[(PathBuf, String)]) -> String
 /// revision lake writes into its traces, and the settings of a remote artifact cache.
 const NOT_HANDED_ON: [&str; 7] = ["LEAN_PATH", "LEAN_SRC_PATH", "LEAN_GITHASH", "LAKE_CACHE_KEY", "LAKE_CACHE_ARTIFACT_ENDPOINT", "LAKE_CACHE_REVISION_ENDPOINT", "LAKE_CACHE_SERVICE"];
 
-/// **Whether the compiled modules of the project `dir` are up to date with its sources**, for `docs --results`:
+/// **Whether the compiled modules of the project `dir` are up to date with its sources**, for `docs`:
 /// `lake build --no-build` for the modules named, in the project as the user has it. Nothing is built: lake
 /// compares the sources, the settings and the imports with the build record (`.trace`) of every module the ones
 /// named import, in the project and in the packages it names by a local path, and ends with an error at the
@@ -238,8 +238,9 @@ const NOT_HANDED_ON: [&str; 7] = ["LEAN_PATH", "LEAN_SRC_PATH", "LEAN_GITHASH", 
 /// outside the project, removed afterwards; it stays there when this program is killed): so lake runs no `git`, as in the copy the other commands build. The `lake`
 /// started is the one in the toolchain of this program (`toolchain::own_lake`), never the launcher of elan, so
 /// that no toolchain is fetched. `Ok(None)`: up to date. `Ok(Some(why))`: not, or not known. A file a module
-/// reads while it is compiled is not among what lake compares: it is asked only when no source can read one
-/// (`Flowtract.Verify.Saved.asksLake`).
+/// reads while it is compiled is not among what lake compares: what the answer is worth for a saved result is
+/// judged by `Flowtract.Verify.Saved.compiledIsPresent`. The directory of compiled modules lake speaks about is
+/// the one of the lakefile; that `[catalog] lib` names the same one is the user's setting.
 pub(crate) fn up_to_date(dir: &Path, modules: &[String], bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<Option<String>, Outcome> {
     let unknown = |why: String| Ok(Some(format!("whether the compiled modules are those of the present sources could not be asked: {}", why)));
     let read = |file: &str| fs::read_to_string(dir.join(file)).map_err(|e| e.to_string()).and_then(|t| value::parse(&t));
@@ -275,7 +276,7 @@ pub(crate) fn up_to_date(dir: &Path, modules: &[String], bounds: &Bounds, stoppe
         Err(e) => Ok(Some(format!("the Lean build tool lake could not be started to say whether the compiled modules are those of the present sources ({})", e.kind()))),
         Ok(Ended::Stopped(by)) => Err(stopped(by)),
         Ok(Ended::Exited { status, .. }) if status.success() => Ok(None),
-        Ok(Ended::Exited { .. }) => Ok(Some(format!("the Lean sources differ from those of the saved result, and the compiled project is not known to be the compilation of the present ones (lake build --no-build does not find it up to date). What to do: {}; then generate the catalog again", packages::advice(dir, Lake::Modules)))),
+        Ok(Ended::Exited { .. }) => Ok(Some(format!("the compiled modules of the project are not known to be the compilation of the present sources (lake build --no-build does not find them up to date). What to do: {}; then generate the catalog again", packages::advice(dir, Lake::Modules)))),
     }
 }
 

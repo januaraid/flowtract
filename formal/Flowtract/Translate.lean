@@ -563,7 +563,7 @@ def refusalText : GoogleSql.Resolved.Refusal → String
 
 def stopRefusal {α : Type} (node : String) (kind : GoogleSql.Resolved.RefusalKind) (text : String) : M α :=
   match kind with
-  | .unsupported => stopUnsupported node "SQL" text
+  | .unsupported => stopUnsupported node "SQL" (text ++ "." ++ GoogleSql.unsupportedAdvice)
   | .toolFailure => stopFailed ("node " ++ node ++ ": " ++ text)
 
 /-! ## The exchange with the analyzer -/

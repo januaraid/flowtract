@@ -58,6 +58,33 @@ def fenced (lang text : String) : List String :=
 def section_ (title : String) (body : List String) : List String :=
   ["", "## " ++ title, ""] ++ body
 
+/-- The number of lines the elements take when they are written. -/
+def lineCount (ls : List String) : Nat :=
+  ls.foldl (fun n l => n + (l.splitOn "\n").length) 0
+
+/-- **The text in two parts with a table of contents**: `head`, the contents, the sections of the first
+part (what the task needs), and the sections of the second (reference, to be looked up). A section is a
+value of `section_`; its title is read from it and its first line is counted, so that a reader can open
+the text at a section without reading what stands before it. -/
+def withContents (head first reference : List String × List (List String)) : List String :=
+  let part (n : String) (p : List String × List (List String)) := (["", "# " ++ n, ""] ++ p.1, p.2)
+  let one := part "Part 1: what the task needs" first
+  let two := part "Part 2: reference, to be looked up" reference
+  let title (s : List String) : String := (((s[1]?).getD "").drop 3).toString
+  let lead := head.1 ++ ["", "## Contents", ""]
+  -- one line per section, one per part and one empty line between the parts, so that the length is known beforehand
+  -- (one more line: the marker of a generated file is written before the text, `Effects.marked`)
+  let start := 1 + lineCount lead + first.2.length + reference.2.length + 3
+  let rec entries (line : Nat) : List (List String) → List String
+    | [] => []
+    | s :: rest => ("* line " ++ toString (line + 2) ++ ": " ++ title s) :: entries (line + lineCount s) rest
+  let startOne := start + lineCount one.1
+  let startTwo := startOne + lineCount one.2.flatten + lineCount two.1
+  lead ++
+    ["**Part 1, what the task needs** (line " ++ toString (start + 2) ++ "). It is enough to begin."] ++ entries startOne one.2 ++
+    ["", "**Part 2, reference** (line " ++ toString (startOne + lineCount one.2.flatten + 2) ++ "). Look things up in it; do not read it through."] ++ entries startTwo two.2 ++
+    one.1 ++ one.2.flatten ++ two.1 ++ two.2.flatten
+
 /-- The rows of one declared input table in the value model: position among the kept
 columns, name and type of every kept column, and the declared columns that are left out. -/
 def modelRowLine (t : Schema.Table) : String :=
@@ -84,11 +111,11 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      "",
      "You are asked to write Lean 4 proofs. Flowtract generated the proof goals below from the compiled SQL of a data pipeline and from a requirement system written in Lean. Your proofs are checked by the Lean kernel; nothing you write here, and nothing in this text, can change a goal or a verdict.",
      "",
-     "This text is written to be enough for the task for a reader who knows Lean 4 and nothing about Flowtract. It prints the goals, the formal model of the pipeline, the statements of your project, every definition of the formal package that the goal definitions use — directly or through other definitions, down to the Lean standard library, which is not printed — and the statements of lemmas that usually help. What it does not print is listed under \"Not available or not printed\". The work package `" ++ info.packageFile ++ "` (format `" ++ packageFormat ++ "`) has the goals, the model and the statements in machine-readable form.",
+     "This text is written to be enough for the task for a reader who knows Lean 4 and nothing about Flowtract. **Part 1 is what you need to read; part 2 is long and is there to look things up.** The text gives the goals, the formal model of the pipeline, the statements of your project, every definition of the formal package that the goal definitions use — directly or through other definitions, down to the Lean standard library, which is not printed — and the statements of lemmas that usually help. What it does not print is listed under \"Not available or not printed\". The work package `" ++ info.packageFile ++ "` (format `" ++ packageFormat ++ "`) has the goals, the model and the statements in machine-readable form.",
      "",
      "The Lean project depends on the formal package of Flowtract, on the Lean distribution and on whatever other package its `lakefile.toml` requires. A project may require Mathlib or another package, and a proof may use its theorems and tactics: `flowtract verify` checks every theorem again with the kernel and collects its axioms through every package (only `propext`, `Classical.choice` and `Quot.sound` are permitted). If the lakefile of this project requires no such package, there is no Mathlib: `simp`, `omega`, `decide`, `rcases`, `obtain`, `induction`, `cases`, `exact`, `refine` are available; tactics of Mathlib (`linarith`, `norm_num`, `aesop`, `ring`, …) are not. Do not add a package to the project yourself unless you were asked to." ] ++
     ["",
-     "**If you only have to prove normal execution** (the pipeline cannot fail on an admissible input), you need only: \"What to prove\" (its last item, with the rows of the input tables), \"The generated module\" (the model), the theorem `myRun` in \"One way to start\", \"The evidence list\" and \"How to check your work\". The long section \"Definitions of the formal package\" is reference material."] ++
+     "**If you only have to prove normal execution** (the pipeline cannot fail on an admissible input), you need only: \"What to prove\" (its last item, with the rows of the input tables), \"The generated module\" (the model), the theorem `myRun` in \"One way to start\", \"The evidence list\" and \"How to check your work\"."] ++
     (if p.usable then [] else
       ["", "**This package is NOT complete.** Some content could not be given (listed under \"Not available\" below). Missing dependency information is not \"no dependencies\"."])
   let statedCols := i.system.outputColumns i.consts
@@ -136,7 +163,8 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
     (if i.system.unformalized.isEmpty then ["None."] else
       ["These conditions of the requirement system have no formal proposition. Nothing is to be proved for them, and nothing may be claimed for them.", ""] ++
         i.system.requirements.flatMap fun q => (q.conditions.zipIdx.filter fun c => c.1.propositions.isEmpty).map fun c =>
-          "* " ++ Spec.conditionLabel q.id c.2 ++ ": " ++ c.1.text)
+          "* " ++ Spec.conditionLabel q.id c.2 ++ ": " ++ c.1.text ++
+            (if c.1.description.notFormal.isEmpty then "" else " Why it has none, in the author's words: " ++ flatText c.1.description.notFormal))
   let files := section_ "Files"
     ["* `" ++ info.goalsFile ++ "` — the generated Lean module (namespace `" ++ ns ++ "`): the formal model of the pipeline (`" ++ ns ++ ".model`) and one definition per goal. It must be in the source directory of the Lean project so that it is the module `" ++ ns ++ "`. **Do not edit it.** It is a convenience: the checker builds the goals again from the compiled SQL at every run and compares the type of your theorem with them, so an edited or outdated copy only makes your proof not accepted.",
      "* The statements and assumptions are defined in the project module(s) " ++
@@ -165,17 +193,17 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      "* A row of the formal model holds only the columns whose type has a value semantics (BOOL, INT64), in declaration order; columns of other types are left out, so a column index in the model is the position among the kept columns.",
      "* SQL semantics: bags of rows (a table is a list of rows up to permutation), NULL as `none`, three-valued logic, errors and permitted outcomes as relations. Do not assume more than the definitions say.",
      "",
-     "The exact definitions follow in the next section; they are authoritative, this summary is not."]
+     "The exact definitions are in \"Definitions of the formal package\" below; they are authoritative, this summary is not."]
   let shownItems (group : String) : List String :=
     (Library.items.filter (·.group == group)).flatMap fun it =>
       ["### `" ++ it.name ++ "` (" ++ it.kind ++ ")", ""] ++ fenced "lean" it.text ++ [""]
   let library := section_ "Definitions of the formal package"
     (["The generated module imports `Flowtract.Verify` and `Flowtract.GoogleSql.Lemmas`; a proof that imports the generated module has everything below.",
       "",
-      "Printed here: every declaration of the formal package that the goal definitions `Flowtract.Verify.postGoal`, `successGoal`, `runGoal` and `satGoal`, or the statement of a lemma of the next section, use — directly or through the type or the body of another printed definition — in the order of the source (" ++
+      "Printed here: every declaration of the formal package that the goal definitions `Flowtract.Verify.postGoal`, `successGoal`, `runGoal` and `satGoal`, or the statement of a lemma of \"Lemmas that usually help\", use — directly or through the type or the body of another printed definition — in the order of the source (" ++
         toString (Library.items.filter (·.group == "definition")).length ++ " declarations). A name of the formal package that occurs in a printed definition is therefore itself printed; a name that is not printed here and not in your project belongs to the Lean distribution (`List`, `Option`, `Except`, `Int`, `List.Perm`, …). Constructors, projections and instances of `deriving` clauses are part of the text of their type. Definitions are printed as written, with their documentation comments (the Japanese part of a comment says the same as the English part or explains the meaning; it is not needed for the task).",
       "",
-      "You do not need all of it. For a model with one node and one query, the definitions that matter are `Value`, `Row`, `Table`, `Database`, `Res`, `Expr`, `Query`, `Expr.Sem`, `Expr.SemAll`, `Query.RowSem`, `srcSem`, the entries of `Registry.core`, `Conn.Out`, `ReqDef`, `AssumptionDef`, `Admissible`, `inputsConform` and the goals; the definitions about pipelines of several nodes, logical views and incremental updates (`Flowtract.Pipeline.…`) are needed only if you open `modelSem` yourself instead of using `postGoal_single` and `runGoal_single`.",
+      "You do not need all of it. For a model with one node and one query, the definitions that matter are `Value`, `Row`, `Table`, `Database`, `Res`, `Expr`, `Query`, `Expr.Sem`, `Expr.SemAll`, `Query.RowSem`, `srcSem`, the entries of `Registry.core`, `Conn.Out`, `ReqDef`, `AssumptionDef`, `Admissible`, `inputsConform` and the goals; the definitions about pipelines of several nodes, logical views and incremental updates (`Flowtract.Pipeline.…`) are needed only if you open `modelSem` yourself instead of using `postGoal_single`, `postGoal_tables`, `runGoal_single` and `runGoal_tables`.",
       ""] ++ shownItems "definition")
   let lemmas := section_ "Lemmas that usually help"
     (["All of these are proved in the formal package (`Flowtract.GoogleSql.Lemmas`, `Flowtract.Verify`, `Flowtract.GoogleSql.Registry`); you may use them, or any other declaration of the formal package and of the Lean distribution, or open the definitions yourself. Each is given by its documentation comment and its statement as Lean prints it under `open Flowtract Flowtract.GoogleSql Flowtract.Verify` (not as written in the source, and without its proof).",
@@ -184,6 +212,42 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
     match i.model.nodes with
     | [(n, .table P)] => if n == i.model.target && P.incremental.isNone then some P.create else none
     | _ => none
+  -- several nodes, all of them tables made by one query: the shape of `postGoal_tables`
+  let tableQueries : Option (List (String × GoogleSql.Query)) := i.model.nodes.mapM fun n => match n.2 with
+    | .table P => if P.incremental.isNone then some (n.1, P.create) else none
+    | _ => none
+  let severalTables : List (String × GoogleSql.Query) := match singleQuery, tableQueries with
+    | none, some qs => qs
+    | _, _ => []
+  let asNames (as : List Lean.Name) : String := "[" ++ ", ".intercalate (as.map (·.toString)) ++ "]"
+  -- the first proposition, for the names in the skeletons
+  let firstPost := props.find? fun t => t.proposition.kind == .post
+  let postType := match firstPost with
+    | some t => if (stated t.proposition).isEmpty then ns ++ "." ++ goalName t.proposition.id .post
+        else "postGoal " ++ ns ++ ".model " ++ t.proposition.statement.toString ++ " []"
+    | none => ns ++ ".«…».post"
+  let postNote := match firstPost with
+    | some t => if (stated t.proposition).isEmpty then "" else
+        "-- No assumption is used (`[]`). If the proof needs some, write exactly those: " ++ asNames (stated t.proposition) ++
+        " is all that is\n-- stated, and `" ++ ns ++ "." ++ goalName t.proposition.id .post ++ "` is the goal under all of them. `used` of the evidence lists the same ones.\n"
+    | none => ""
+  let runType := if (runStated i.system).isEmpty then ns ++ "." ++ runGoalName else
+    "runGoal " ++ ns ++ ".model []"
+  let runNote := if (runStated i.system).isEmpty then "" else
+    "-- As above: `[]`, or exactly the assumptions the proof needs, of " ++ asNames (runStated i.system) ++ " (`" ++ ns ++ "." ++ runGoalName ++ "` has all).\n"
+  let zeroRow (t : Schema.Table) : String :=
+    "[" ++ ", ".intercalate (t.keptTyped.map fun c => match c.2 with
+      | .bool => "Value.bool false" | .int64 => "Value.int 0") ++ "]"
+  let satText (name goal : String) (as : List Lean.Name) : String :=
+    if as.isEmpty then "theorem " ++ name ++ " : " ++ goal ++ " := satGoal_nil _   -- no assumption is stated\n\n" else
+      "-- " ++ goal ++ ": the assumptions can hold together. Give one input for which they do; an example\n" ++
+      "-- worked out is `satisfiable` in the file named below.\n" ++
+      "theorem " ++ name ++ " : satGoal " ++ ns ++ ".model " ++ asNames as ++ " := by\n" ++
+      "  refine ⟨fun n =>" ++ String.join (i.model.inputs.map fun t => "\n    if n = \"" ++ t.table ++ "\" then some [" ++ zeroRow t ++ "] else") ++ " none, ?_, ?_⟩\n" ++
+      "  · -- the input conforms to the declared schemas: (inputsConform_iff _ _).2, and per row inputRowB_sound (by decide)\n" ++
+      "    sorry\n" ++
+      "  · -- every stated assumption holds on it: `simp [restrictTo, <the assumption>]` opens one\n" ++
+      "    sorry\n\n"
   let evidenceName := info.evidenceConst.toName
   let evidenceNs := evidenceName.getPrefix
   let proofsNs := firstProofModule
@@ -193,9 +257,17 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "`postGoal_single m q hn s as` needs the query `q` of the model as a term of its own and the proof `hn` that the model is exactly one table made by `q`. The generated module defines the model as a whole (`" ++ ns ++ ".model`) and no constant for the query, so **restate the query in your proofs module**: copy the `Flowtract.GoogleSql.Query` literal from `" ++ ns ++ ".model` (the term after `Flowtract.Pipeline.NodeProgram.table`). `hn` is then `rfl` — Lean compares your `q` with the model, so a `q` that is not the query of the model is not accepted there, and nothing has to be trusted about the copy." ++
         (match singleQuery with
           | some _ => " For this run the copy is written out below."
-          | none => " (The model of this run is not of that shape: `postGoal_single` does not apply, and the skeleton below is only an illustration of the lemmas.)"),
-      "",
-      "Where things go: the skeleton puts your theorems into the namespace `" ++ proofsNs ++ "` (any namespace of your own will do; the evidence names them by their full names). The evidence constant must have exactly the name `" ++ info.evidenceConst ++ "`" ++
+          | none => if severalTables.isEmpty then
+              " (The model of this run is not of that shape: `postGoal_single` does not apply, and the skeleton below is only an illustration of the lemmas.)"
+            else
+              " **The model of this run has several tables**, so `postGoal_single` does not apply; the skeleton below uses the lemmas for this shape instead."),
+      ""] ++
+     (if severalTables.isEmpty then [] else
+      ["**Several tables, one after the other.** `postGoal_tables m queries rfl s as` turns the goal into `TablesPost`: for every table the first query returns, for every table the second returns on the database that now holds the first, and so on, the statement holds for the last. `runGoal_tables` does the same for normal execution (`TablesRun`). There is no need to open `modelSem` or `dagSem`. Between the tables: `srcSem_mem` gives, for a row of the table a query returned, the row of its source it comes from, with `q.RowSem` between the two; so a property of a final row is followed back query by query. A bound for `+` is `Expr.safe_add_cols` (two columns) or `Expr.safe_add`, for `ABS` `Expr.safe_abs`: they ask for the bounds of the values, which come from an assumption about the input, carried over the tables in the same way. For uniqueness and for \"every row that should be there is there\" use `srcSem_filter_map` per query (`List.Perm`, `List.Nodup`, `List.filter`, `List.map`).",
+       "",
+       "**A worked example of exactly this shape** (two tables, an assumption, a sum, all theorems) is in the formal package your project has fetched: `.lake/packages/flowtract-formal/Flowtract/Examples/TwoTables.lean`. Read it before you start.",
+       ""]) ++
+     ["Where things go: the skeleton puts your theorems into the namespace `" ++ proofsNs ++ "` (any namespace of your own will do; the evidence names them by their full names). The evidence constant must have exactly the name `" ++ info.evidenceConst ++ "`" ++
         (if evidenceNs.isAnonymous then ": define it outside every `namespace`."
          else ": define it as `def evidence` inside `namespace " ++ evidenceNs.toString ++ "`, or as `def " ++ info.evidenceConst ++ "` outside every `namespace` — not inside the namespace of your theorems, where its name would become `" ++ proofsNs ++ "." ++ info.evidenceConst ++ "`."),
       ""] ++
@@ -206,12 +278,20 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         (match singleQuery with
           | some q =>
             "/-- The query of the model, restated (the same term as in `" ++ ns ++ ".model`). -/\n" ++
-            "def q : Query :=\n  " ++ queryLean q ++ "\n\n"
-          | none =>
-            "-- def q : Query := …   -- the query, copied from `" ++ ns ++ ".model`\n\n") ++
+            "def q : Query :=\n      " ++ queryLean q ++ "\n\n"
+          | none => if severalTables.isEmpty then
+              "-- def q : Query := …   -- the query, copied from `" ++ ns ++ ".model`\n\n"
+            else
+              "/-! The queries of the model, restated in its order (the same terms as in `" ++ ns ++ ".model`). -/\n\n" ++
+              String.join (severalTables.zipIdx.map fun (n, k) =>
+                "/-- " ++ n.1 ++ " -/\nabbrev q" ++ toString (k + 1) ++ " : Query :=\n      " ++ queryLean n.2 ++ "\n\n") ++
+              "abbrev queries : List (String × Query) :=\n  [" ++ ", ".intercalate (severalTables.zipIdx.map fun (n, k) =>
+                "(\"" ++ n.1 ++ "\", q" ++ toString (k + 1) ++ ")") ++ "]\n\n" ++
+              "-- Below: `q` is one of them; write the lemma `rowSem_eq` for each query you need it for.\n") ++
         "-- `keep : Row → Bool` and `out : Row → Row` are your own description of what `q` does\n" ++
         "-- (which rows it keeps, what it makes of a kept row); define them, or use definitions\n" ++
         "-- of the project's statements if they have them.\n" ++
+        (if severalTables.isEmpty then "" else "/-\n") ++
         "theorem rowSem_eq (ctx : Ctx) (r : Row) (x : Option Row) (h : q.RowSem (coreEnv ctx) r x) :\n" ++
         "    x = if keep r then some (out r) else none := by\n" ++
         "  refine Query.rowSem_eq (keep := keep) (out := out) ?_ ?_ ?_ h\n" ++
@@ -225,17 +305,44 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "  · intro hk o hsel -- `keep r`: the select list gives `out r`\n" ++
         "    -- have := (Expr.semAll_cols_ok _ _ [0, 1, 2] o).1 hsel\n" ++
         "    -- or, for the first n columns in order: (Expr.semAll_cols_range _ _ 3 o).1 hsel : 3 ≤ r.length ∧ o = r.take 3\n" ++
-        "    sorry\n\n" ++
-        "theorem myProof : " ++ ns ++ ".«…».post := by\n" ++
+        "    sorry\n" ++ (if severalTables.isEmpty then "" else "-/\n") ++ "\n" ++
+        postNote ++
+        "theorem myProof : " ++ postType ++ " := by\n" ++
+        (if !severalTables.isEmpty then
+          "  refine (postGoal_tables _ queries rfl _ _).2 ?_   -- `rfl`: these are the queries of the model\n" ++
+          "  intro ctx db hadm\n" ++
+          "  simp only [TablesPost]\n" ++
+          "  intro" ++ String.join (severalTables.zipIdx.map fun (_, k) => " t" ++ toString (k + 1) ++ " h" ++ toString (k + 1)) ++ " t ht\n" ++
+          "  -- h1 : srcSem … q1 db (.success t1) ; h2 : srcSem … q2 <db with t1> (.success t2) ; … ; ht : `t` is the final table:\n" ++
+          "  obtain rfl : t" ++ toString severalTables.length ++ " = t := by simpa [Pipeline.setTable, " ++ ns ++ ".model] using ht\n" ++
+          "  -- a row of a table: obtain ⟨src, hsrc, r, hr, hsem⟩ := srcSem_mem ⟨rfl, rfl⟩ h2 hrow ; hsem : q2.RowSem _ r (some row)\n" ++
+          "  sorry\n\n"
+        else
         "  refine (postGoal_single _ q rfl _ _).2 ?_   -- `rfl`: the model is one table made by `q`\n" ++
         "  intro ctx db t hadm hsem\n" ++
         "  obtain ⟨rows, hdb, hperm⟩ :=\n" ++
         "    srcSem_filter_map (q := q) ⟨rfl, rfl⟩ (fun _ _ r _ x hx => rowSem_eq ctx r x hx) hsem\n" ++
         "  -- hperm : ((rows.filter keep).map out).Perm t ; now show the statement for t\n" ++
-        "  sorry\n\n" ++
-        "theorem mySat : " ++ ns ++ ".«…».post.sat := satGoal_nil _   -- when no assumption is stated\n\n" ++
+        "  sorry\n\n") ++
+        (match firstPost with
+          | some t => satText "mySat" (ns ++ "." ++ goalName t.proposition.id .post ++ ".sat") (stated t.proposition)
+          | none => "theorem mySat : " ++ ns ++ ".«…».post.sat := satGoal_nil _   -- when no assumption is stated\n\n") ++
         "-- Normal execution: the query has a successful result and no other, on every admissible input.\n" ++
-        "theorem myRun : " ++ ns ++ "." ++ runGoalName ++ " := by\n" ++
+        runNote ++
+        "theorem myRun : " ++ runType ++ " := by\n" ++
+        (if !severalTables.isEmpty then
+          "  refine runGoal_tables _ queries rfl _ ?_\n" ++
+          "  intro ctx db hadm\n" ++
+          "  -- per declared input table `t`: (inputsConform_iff _ db).1 hadm.1 t (by simp [" ++ ns ++ ".model]) gives its rows and,\n" ++
+          "  -- with (hrows r hr).typed : Row.HasSchema r …, the types of their values\n" ++
+          "  simp only [TablesRun]\n" ++
+          "  -- per query, in order: it has a successful result and no other, `srcSem_total (rows := …) ⟨rfl, rfl⟩ <the source> fun r hr => …`\n" ++
+          "  -- with `Query.row_total ?filter ?select` from Expr.safe_not, Expr.safe_and, Expr.safe_or, Expr.safe_less_int,\n" ++
+          "  -- Expr.safe_equal_int, Expr.safe_is_null, Expr.safe_lit, Expr.safe_col_of_schema, Expr.safe_col, Expr.safe_add_cols,\n" ++
+          "  -- Expr.safe_abs, Expr.safeAll_cons, Expr.safeAll_nil; then the same for the next query, on the table this one returned;\n" ++
+          "  -- at the end the final table is there: ⟨_, by simp [Pipeline.setTable, " ++ ns ++ ".model]⟩\n" ++
+          "  sorry\n\n"
+        else
         "  refine (runGoal_single _ q rfl _).2 ?_\n" ++
         "  intro ctx db hadm\n" ++
         "  -- the source table exists and its rows conform to the declared schema:\n" ++
@@ -247,13 +354,14 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "  -- refine Query.row_total ?filter ?select, built along the shape of the expressions with\n" ++
         "  -- Expr.safe_and, Expr.safe_or, Expr.safe_not, Expr.safe_less_int, Expr.safe_equal_int, Expr.safe_is_null,\n" ++
         "  -- Expr.safe_lit (v := Value.int 0) (by decide), Expr.safe_col_of_schema hs rfl,\n" ++
-        "  -- Expr.safeAll_cons, Expr.safeAll_nil. There is no such lemma for `+` and `ABS` (they can overflow).\n" ++
+        "  -- Expr.safeAll_cons, Expr.safeAll_nil. `+` and `ABS` can overflow: Expr.safe_add, Expr.safe_add_cols and\n" ++
+        "  -- Expr.safe_abs ask for a proof that the result is an INT64, from bounds an assumption gives.\n" ++
         "  -- Shortcut for a select list of plain columns: Expr.safeAll_cols (cols := [0, 1, 2]) (fun i hi => …),\n" ++
         "  -- which needs only `i < r.length` for every listed column (from `hs`), not their types.\n" ++
         "  -- Several input tables: `(inputsConform_iff _ db).1 hadm.1 t ht` gives the rows of every declared table `t`;\n" ++
         "  -- prove `ht : t ∈ " ++ ns ++ ".model.inputs` with `by simp [" ++ ns ++ ".model]` (or List.mem_cons_self, List.mem_cons_of_mem).\n" ++
-        "  sorry\n\n" ++
-        "theorem myRunSat : " ++ ns ++ "." ++ runGoalName ++ ".sat := satGoal_nil _   -- when no assumption is stated\n\n" ++
+        "  sorry\n\n") ++
+        satText "myRunSat" (ns ++ "." ++ runGoalName ++ ".sat") (runStated i.system) ++
         "end " ++ proofsNs ++ "\n\n" ++
         (if evidenceNs.isAnonymous then
           "def " ++ info.evidenceConst ++ " : List Flowtract.Spec.Evidence := [ … ]   -- see \"The evidence list\""
@@ -263,7 +371,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
           "end " ++ evidenceNs.toString)) ++
      ["",
       "The `sorry`s mark what is left to you; a proof that still contains one is not accepted. Without the lemmas: `srcSem` is `if q.OrderFree then … else …` (`simp only [srcSem, (⟨rfl, rfl⟩ : q.OrderFree), ↓reduceIte]` opens it), and `simp only [Expr.Sem, Expr.SemAll]` opens expressions.",
-      "With stated assumptions the satisfiability goal needs a concrete input database for which they hold (and which conforms to the declared schemas)."])
+      "With stated assumptions the satisfiability goal needs a concrete input database for which they hold (and which conforms to the declared schemas). A worked example with every theorem of a verification — an assumption, its satisfiability, a sum that needs bounds — is `.lake/packages/flowtract-formal/Flowtract/Examples/TwoTables.lean`, in the formal package your project has fetched."])
   let rules := section_ "Rules"
     (["* The proof method is free. Only the final theorem is checked: by the Lean kernel, again, in a fresh environment.",
       "* Allowed axioms: " ++ ", ".intercalate (allowedAxioms.map fun a => "`" ++ a.toString ++ "`") ++ ". A theorem that depends on any other axiom is not accepted. An omitted proof (`sorry`) is such a dependence.",
@@ -286,15 +394,18 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
             | .post => ""
             | .success => ", kind := .success") ++
           ", proof := `<your theorem>, " ++
-          (if (stated t.proposition).isEmpty then "" else
-            "used := [" ++ ", ".intercalate ((stated t.proposition).map fun a => "``" ++ a.toString) ++ "], ") ++
           "witness := `<your satisfiability theorem> }") ++
         (if i.system.propositions.isEmpty then "" else
           ",\n    -- normal execution (generated by Flowtract; always this id and kind)\n    { proposition := \"" ++ Spec.normalExecutionId ++ "\", kind := .success, proof := `<your theorem of " ++ runGoalName ++ ">, " ++
-          (if (runStated i.system).isEmpty then "" else
-            "used := [" ++ ", ".intercalate ((runStated i.system).map fun a => "``" ++ a.toString) ++ "], ") ++
           "witness := `<your theorem of " ++ runGoalName ++ ".sat> }") ++ " ]") ++
-     ["", "Fields: `proposition` (identifier), `kind` (`.post` by default, or `.success`), `proof` (theorem of the goal for the assumptions in `used`), `used` (the assumptions the proof uses, in the order of the goal; empty by default), `witness` (theorem of the satisfiability goal of the stated assumptions), `usedWitness` (optional: theorem of `satGoal model used` when `used` differs from the stated assumptions)."])
+     ["", "Fields: `proposition` (identifier), `kind` (`.post` by default, or `.success`), `proof` (theorem of the goal for the assumptions in `used`), `used` (the assumptions the proof uses, in the order of the goal; empty by default), `witness` (theorem of the satisfiability goal of the stated assumptions), `usedWitness` (optional: theorem of `satGoal model used` when `used` differs from the stated assumptions)."] ++
+     (if (runStated i.system).isEmpty then [] else
+       ["",
+        "**Choosing `used`.** The list above has no `used`, which says: the theorem is the goal under no assumption, `postGoal " ++ ns ++ ".model <statement> []` (`runGoal " ++ ns ++ ".model []`). Begin with that; many statements need none, and an assumption that no proof uses is reported as such instead of as something to confirm. If a proof needs assumptions, state the theorem under exactly those and list exactly those in `used`, in the same order: `used := [" ++ ", ".intercalate ((runStated i.system).map fun a => "``" ++ a.toString) ++ "]` when it is all of them (then the type may be written as the generated definition, which has all that are stated). When `used` and the type of the theorem differ, the check answers that the theorem is not the goal of this run. Listing more than the proof needs asks people to confirm things that did not matter.",
+        "",
+        "`witness` does not depend on `used`: it is always about **all** assumptions stated for the proposition (for normal execution: all of the system)."]) ++
+     ["",
+      "**When you cannot write the satisfiability theorem**, leave `witness` out and keep the rest. The item is then reported as not proved and nothing is established: an omission, a proof method that is missing and assumptions that cannot hold together look the same to Flowtract, and it does not guess. Look for the contradiction: take the smallest input that could satisfy the assumptions and see which one fails. Report a contradiction only if you proved it in Lean (`¬ satGoal " ++ ns ++ ".model [ … ]`, in your own file; it is no evidence for Flowtract), otherwise say that satisfiability is unproved, what you suspect and what you tried. Changing an assumption is its owner's decision; the SQL is not the cause."])
   let counterexamples := section_ "If a goal is false: a counterexample"
     (["A proof that cannot be written and a requirement that is violated are different things. If the SQL does not satisfy a statement, or can fail on an admissible input, you can show it: write a **counterexample**, which Flowtract checks. Without a checked counterexample the result of the proposition is only \"not proved\".",
       "",
@@ -318,7 +429,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "",
       "**The cause of a run-time error.** For the outcome `.failure` the data can state why the run fails: `cause := some { node := \"<node>\", part := <part>, row := [<the row of the table the node reads>], error := <kind>, call := <optional call> }`, where `<part>` is `.select k` (expression `k` of the select list, counted from 0), `.filter` (the WHERE expression fails) or `.filterNotBool` (its value cannot be read as BOOL; the error is then `.typeMismatch`), `<kind>` is a `SqlError` (`.overflow`, …), and `call` is `none` or `some (⟨\"<function id>\", false⟩, [<argument values>])` for a call inside that expression that gives the error on these argument values (functions are named as in the model, `$add` for `+`; a `SAFE.` call gives no error and cannot be stated). A stated cause is part of the proposition: the theorem `runRefutes … <data>` then also proves that this part of the query of this node permits this error on this row (`Counterexample.Caused`), and the report shows the cause as **confirmed by the kernel** — as one cause in the formal model, not as the only one. Without `cause` the report says that no place and no kind of error was confirmed, and what it then prints about the error is auxiliary output of an evaluator. State the cause whenever you can. A cause can be stated for a model whose nodes are all tables whose queries have no ORDER BY and LIMIT; data for a proposition of the kind `post` state none.",
       "",
-      "For a model whose nodes are all tables, the theorem is usually a computation the kernel does: `postRefutes_of_runs` and `runRefutes_of_runs` take `by decide` for the check `Counterexample.runs` (the data name the declared input tables, the rows have the declared types, and the presented outcome is the one the evaluator `Model.run` computes — rows in the order of the input rows). What is left to you is that the stated assumptions hold on your input and that the presented table violates the statement. If `by decide` fails, the presented outcome is not what the evaluator computes (check the rows and their order), or the evaluator computes nothing for this model (a logical view; `AND`/`OR` next to a failing operand; a `SAFE.` call): then prove `Counterexample.Presents` by hand with the lemmas above.",
+      "For a model whose nodes are all tables, the theorem is usually a computation the kernel does: `postRefutes_of_runs` and `runRefutes_of_runs` take `by decide` for the check `Counterexample.runs` (the data name the declared input tables, the rows have the declared types, and the presented outcome is the one the evaluator `Model.run` computes — rows in the order of the input rows). What is left to you is that the stated assumptions hold on your input and that the presented table violates the statement. If `by decide` fails, the presented outcome is not what the evaluator computes (check the rows and their order), or the evaluator computes nothing for this model (a logical view; `AND`/`OR` next to a failing operand; a `SAFE.` call): then prove `Counterexample.Presents` by hand (\"Lemmas that usually help\").",
       "",
       "**Which part of the check fails?** A failing `by decide` does not say. Give the parts separately: `postRefutes_of_runs (Counterexample.runs_of_parts (by decide) (by decide) (by decide) (by decide)) …` (a fifth `(by decide)` for the stated cause, if the data state one). The `by decide` that Lean rejects is the part that does not hold, in this order: (1) no table is named twice; (2) only declared input tables are named; (3) every row has exactly the kept columns with values of the declared types or `none`, and no `none` in a column declared REQUIRED (a BOOL in an INT64 column, a row that is too short, or a NULL in a REQUIRED column fails here — and such data are no counterexample: the input must conform to the declared schemas, exactly as every goal assumes it); (4) the presented outcome is exactly what the evaluator computes (rows in the order of the input rows; `.failure` only if the evaluator computes a failure); (5) the stated cause holds (the node exists and reads the row, and the stated part gives the stated error on it).",
       "",
@@ -336,9 +447,23 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "    outcome := .success [[ … ]]   -- the rows of " ++ i.translation.target ++ " in that run; or `.failure`\n" ++
         "    note := \"what goes wrong, in your words (not checked by Flowtract)\" }\n\n" ++
         "theorem myCounterexample_refutes :\n" ++
-        "    postRefutes " ++ ns ++ ".model <statement> [] myCounterexample :=\n" ++
+        "    postRefutes " ++ ns ++ ".model " ++ (match firstPost with
+            | some t => t.proposition.statement.toString ++ " " ++ asNames (stated t.proposition)
+            | none => "<statement> []") ++ " myCounterexample :=\n" ++
         "  postRefutes_of_runs (by decide)\n" ++
-        "    (by simp)        -- every stated assumption holds on the input (none stated here)\n" ++
+        (if (runStated i.system).isEmpty then
+          "    (by simp)        -- every stated assumption holds on the input (none is stated)\n"
+         else
+          "    (by              -- every stated assumption holds on the input; `by simp` when the list is empty\n" ++
+          "      intro a ha\n" ++
+          "      simp only [List.mem_cons, List.not_mem_nil, or_false] at ha\n" ++
+          "      -- several assumptions: `rcases ha with rfl | rfl | …`, then the same for each\n" ++
+          "      subst ha\n" ++
+          "      refine ⟨by simp [<the assumption>], ?_⟩      -- it says of no table that it is absent\n" ++
+          "      -- the assumption sees its declared tables only (`restrictTo`); `hd` gives the rows of the data:\n" ++
+          "      have hd : myCounterexample.db \"<table>\" = some [[<the rows written in the data>]] :=\n" ++
+          "        Counterexample.db_eq_of_mem (by decide) (by decide)\n" ++
+          "      simp [restrictTo, <the assumption>, hd])\n") ++
         "    rfl              -- the presented outcome is `.success t`\n" ++
         "    (by sorry)       -- `t` does not satisfy the statement: ¬ <statement>.post myCounterexample.db t\n\n" ++
         "-- When the statement mentions an input table (`∃ rows, db \"<table>\" = some rows ∧ …`), the last argument\n" ++
@@ -393,9 +518,9 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         info.unavailable.map ("* " ++ ·)) ++
      ["",
       (if info.notPrinted.isEmpty then
-        "Every declaration outside your project that its statements and assumptions refer to is printed above or belongs to the Lean distribution."
+        "Every declaration outside your project that its statements and assumptions refer to is printed in part 2 or belongs to the Lean distribution."
        else
-        "Declarations your statements and assumptions refer to that are outside your project, not part of the Lean distribution and NOT printed above by themselves: " ++
+        "Declarations your statements and assumptions refer to that are outside your project, not part of the Lean distribution and NOT printed here by themselves: " ++
           ", ".intercalate (info.notPrinted.map fun n => "`" ++ n ++ "`") ++
           ". A name of this list that begins with `inst` is an instance (those of a `deriving` clause are generated by Lean from the printed type: `instDecidableEq…`, `instRepr…`, `instBEq…`); any other one is a declaration to read in the source of the package that defines it."),
       "Not printed in any case: the declarations of the Lean distribution; the lemmas of the formal package other than the ones listed; the source of the generated goals of other targets."])
@@ -405,7 +530,9 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      "* Requirement system: `" ++ i.specDigest ++ "`",
      "* Compiled artifacts: " ++ ", ".intercalate (i.translation.artifacts.map fun a => "--" ++ a.1 ++ " " ++ a.2.2),
      "* Declared schemas: `" ++ i.translation.schemasSha256 ++ "`"]
-  lines (head ++ columns ++ goals ++ unformalized ++ files ++ model ++ statements ++ meaning ++ library ++
-    lemmas ++ hints ++ rules ++ evidence ++ counterexamples ++ check ++ notJudged ++ unavailable ++ identity)
+  lines (withContents (head, [])
+    ([], [columns, goals, files, hints, evidence, rules, counterexamples, check, unformalized, notJudged, unavailable, identity])
+    (["The definitions here are authoritative; the same texts are in the formal package (`.lake/packages/flowtract-formal`) and, machine-readable, in `" ++ info.packageFile ++ "`."],
+      [model, meaning, statements, library, lemmas]))
 
 end Verifier.Instructions

@@ -216,7 +216,7 @@ goals module, the work package as `Translator.markedObject`, the instruction tex
 
     flowtract-verify --saved-results
 
-is not part of a verification. It reads one document `flowtract-saved-input/7` — the options
+is not part of a verification. It reads one document `flowtract-saved-input/8` — the options
 of `docs` as typed, the configuration of the project (with the root modules of the catalog, from
 which the purposes and goals are read when the specification and the proofs do not declare them), the files of the directory `docs
 --results` names, and the hand-over document of `read` if compiled artifacts are named, or
@@ -1123,7 +1123,11 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
             | .notProved _ _ _ .refuted => none
             | .notProved _ _ _ verdict =>
               some ("proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++
-                "): the evidence does not establish the goal of this run (" ++ reprStr verdict ++ ")")
+                "): the evidence does not establish the goal of this run: " ++
+                match ((Verify.entries i).filter fun en =>
+                    en.evidence.proposition == ev.key.1 && en.evidence.kind == ev.key.2).flatMap (Verify.entryProblems i) with
+                | [] => "no proof was accepted together with a satisfiability theorem (" ++ reprStr verdict ++ ")"
+                | ps => "; ".intercalate ps.eraseDups)
             | .otherColumns ds =>
               some ("proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++ "): " ++ Verify.columnsHeadline ds ++
                 (if faulty.contains ev.key then "; correct the SQL, or the stated columns if they are wrong"
@@ -1276,7 +1280,6 @@ def main (args : List String) : IO UInt32 := do
       | .error e => fail e
       | .ok (.usage m) => answer "usage" "message" (.str m)
       | .ok (.refused m) => answer "refused" "message" (.str m)
-      | .ok .askLake => answer "askLake" "message" .null
       | .ok (.results t st) =>
         put (Json.mkObj [("schema", .str Verifier.stepSchema), ("kind", .str "results"),
           ("results", .str t), ("status", .str st)])

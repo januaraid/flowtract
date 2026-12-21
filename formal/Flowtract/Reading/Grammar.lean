@@ -166,6 +166,22 @@ def nameOk (cs : Txt) : Bool :=
   !cs.isEmpty && cs.all nameChar && !(cs.head?.any fun c => c.isDigit || c == '-') &&
   !(reservedInNames.any fun w => occurs w.toList cs)
 
+/-- What is wrong with a text that is no name (`nameOk`), naming the sign or the word, and what to do.
+For the messages only; `nameOk` decides. -/
+def nameProblem (cs : Txt) : String :=
+  let example_ := " Reword it, for example `番号つき金額` or `金額_税抜` instead of `番号と金額` or `番号・金額`."
+  if cs.isEmpty then "the name is empty."
+  else match cs.find? (!nameChar ·) with
+  | some c => "the name `" ++ String.ofList cs ++ "` has the sign `" ++ c.toString ++
+      "`, which a name cannot have (letters, digits, `_`)." ++ example_
+  | none =>
+    if cs.head?.any fun c => c.isDigit || c == '-' then
+      "the name `" ++ String.ofList cs ++ "` begins with a digit or `-`."
+    else match reservedInNames.find? fun w => occurs w.toList cs with
+      | some w => "the name `" ++ String.ofList cs ++ "` holds `" ++ w ++
+          "`, a word the sentences of a reading are built with (all of them: " ++ "、".intercalate reservedInNames ++ ")." ++ example_
+      | none => ""
+
 /-- Digits of a natural number, without a zero before them. -/
 def numOk (cs : Txt) : Bool :=
   !cs.isEmpty && cs.all Char.isDigit && (cs.length == 1 || cs.head? != some '0')

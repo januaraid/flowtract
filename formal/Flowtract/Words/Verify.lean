@@ -268,9 +268,7 @@ reading_phrase vvSavedObjectHashed (o : Verify.Saved.Object) : "対象の記述{
   note "仕様、実装、Lean のソースでないファイル。" := o.hashed
 reading_phrase vvSavedCompiledIsPresent (was : List Verify.Saved.SourceFile) (files : Except String (List Verify.Saved.SourceFile)) (texts : List (Verify.Saved.SourceFile × String)) (up : Except String Unit) :
     "記録されたファイル{was}、現在のファイル{files}、現在の Lean のソースの内容{texts}、lake の答え{up}から決まる、コンパイル済みの内容を使えるかの判断"
-  note "Lean のソースと flowtract.toml が記録とバイト単位で同じなら使える。違うときは、どのソースもコンパイル中にファイルを読まないと言えて、Lean のソースが同じか、コンパイル済みのモジュールが最新だと lake が答えたときだけ使える。" := Verify.Saved.compiledIsPresent was files texts up
-reading_phrase vvSavedAsksLake (was : List Verify.Saved.SourceFile) (files : Except String (List Verify.Saved.SourceFile)) (texts : List (Verify.Saved.SourceFile × String)) :
-    "記録されたファイル{was}、現在のファイル{files}、ソースの内容{texts}について lake に尋ねる必要があるかの判定値" := Verify.Saved.asksLake was files texts
+  note "コンパイル済みのモジュールが最新だと lake が答え、しかも、Lean のソースと flowtract.toml が記録とバイト単位で同じか、どのソースもコンパイル中にファイルを読まないと言えるときだけ使える。" := Verify.Saved.compiledIsPresent was files texts up
 reading_phrase vvSavedReadsNothing (texts : List (Verify.Saved.SourceFile × String)) (now : List Verify.Saved.SourceFile) :
     "内容{texts}から見て、ファイルの一覧{now}のどの Lean のソースもコンパイル中にファイルを読まないと言えるかの判定値"
   note "内容が分からないソースと、ファイルを読む手段になりうる語（include_str、IO、elab など）を含むソースは、読むかもしれないとする。" := Verify.Saved.readsNothing texts now

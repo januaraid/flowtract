@@ -340,11 +340,11 @@ def requirements : List Entry := [
             wants := "検証をやり直さずに済み、書き直した文のレビューだけを頼む" }
           technical := [.list [
             "一致するなら、要約関数が衝突しない限り、要件体系は表示用の情報と命題の無い条件を除いて同じで、文と前提の内容も、実装も、Lean のソースでないファイルも同じである。",
-            "仕様・スキーマ・証明・意味論の識別は、コンパイル済みのプロジェクトから求める。それを使うのは、Lean のソースと `flowtract.toml` が保存したときとバイト単位で同じときか、コンパイル中にファイルを読むかもしれないソースが 1 つも無く、Lean のソースが同じか、コンパイル済みのモジュールが最新だと lake が答えたときだけである。そうでなければ「確認できない」とする。",
+            "仕様・スキーマ・証明・意味論の識別は、コンパイル済みのプロジェクトから求める。それを使うのは、コンパイル済みのモジュールが最新だと lake が答え、しかも、Lean のソースと `flowtract.toml` が保存したときとバイト単位で同じか、コンパイル中にファイルを読むかもしれないソースが 1 つも無いときだけである。ソースが保存したときと同じでも、`verify` は自分の領域でコンパイルするので、利用者のコンパイル済みのモジュールは古いことがある。そうでなければ「確認できない」とする。",
             "別の Lean のソースや `flowtract.toml` を文字として読むソース（`include_str` など）があると、読まれる側の変更は lake に見えず、`lake build` でも直らない。そのため、どれかが違えば「確認できない」とし、検証のやり直しを求める。読むかもしれないかは、ソースに現れる語（`Flowtract.Verify.Saved.readingWords`）で、安全側に判断する。",
             "Lean のソースでないファイルは、コンパイル中に読まれるかもしれないので、バイト単位で比べ、違えば再検証を求める。`flowtract.toml` は、それが挙げる要件体系・証拠・スキーマを内容で比べる。",
             "題名などの変更は、要件の比較（変更の種類）に示す。"]]
-          limits := "次の変更は見つからない。固定した版のパッケージや Lean のマクロが、決めた語をソースに書かせずにプロジェクトのファイルを読む場合、語が現れないように組み立てた名前で読む場合、プロジェクトの外のファイルを読む場合。プロジェクトのコードの信頼境界である。" }, statements := [``Flowtract.Verify.Saved.corresponds_same_object, ``Flowtract.Verify.Saved.corresponds_compiled, ``Flowtract.Verify.Saved.reading_not_corresponds, ``Flowtract.Verify.Saved.compiledIsPresent_asksLake, ``Flowtract.Spec.specificationIdentity_same, ``Flowtract.Spec.specificationIdentity_display, ``Flowtract.Spec.specificationIdentity_unformalized, ``Flowtract.Verify.outcome_formalized, ``Flowtract.Verify.Saved.files_differ] },
+          limits := "次の変更は見つからない。固定した版のパッケージや Lean のマクロが、決めた語をソースに書かせずにプロジェクトのファイルを読む場合、語が現れないように組み立てた名前で読む場合、プロジェクトの外のファイルを読む場合。プロジェクトのコードの信頼境界である。" }, statements := [``Flowtract.Verify.Saved.corresponds_same_object, ``Flowtract.Verify.Saved.corresponds_compiled, ``Flowtract.Verify.Saved.reading_not_corresponds, ``Flowtract.Spec.specificationIdentity_same, ``Flowtract.Spec.specificationIdentity_display, ``Flowtract.Spec.specificationIdentity_unformalized, ``Flowtract.Verify.outcome_formalized, ``Flowtract.Verify.Saved.files_differ] },
       { title := "保存した結果は、命題ごとに属する条件を記録し、別の条件に移った命題、位置だけが変わった条件、文が変わった条件を見分ける",
         description := {
           summary := "別の条件に属するようになった命題は、移った命題として示す。前に条件を書き加えて位置だけがずれた条件は「条件の位置が変わった」、文を書き換えた条件は「条件の文が変わった」と示す。2 つの条件の文が入れ替わったときは、今の文が保存したときは別の条件の文だったので、移った命題として示す。どれも、それだけで証明が無効になるわけではないので、同じ条件に属する命題の組が変わらない限り、再検証は求めない。"

@@ -520,7 +520,7 @@ mod tests {
     /// Texts that say what lake or Flowtract does, and the one Lean definition with the advice: file, words.
     const ALLOWED: [(&str, &str); 16] = [
         ("flowtract-cli/src/lib.rs", "(lake build --no-build: nothing is built"),
-        ("flowtract-cli/src/workspace.rs", "(lake build --no-build does not find it up to date)"),
+        ("flowtract-cli/src/workspace.rs", "(lake build --no-build does not find them up to date)"),
         ("flowtract-cli/src/verify.rs", "--project names with lake, in the build area"),
         ("flowtract-cli/src/verify.rs", "and runs lake build in the copy"),
         ("flowtract-cli/src/verify.rs", "makes lake build more than was asked for"),

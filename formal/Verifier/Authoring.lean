@@ -1,6 +1,7 @@
 import Flowtract.Verify.Render
 import Verifier.Library
 import Flowtract.Setup
+import Flowtract.Reading.Template
 import Verifier.Instructions
 
 /-!
@@ -45,6 +46,32 @@ def taskTitle : Cli.Task → String
   | .amend => "Change a requirement system"
   | .repair => "Correct a requirement system"
   | .prove => "Prove"
+
+/-- Words for the readings: the forms, one example each, for the instructions. The names are those of
+`template`. -/
+def wordsTemplate : String :=
+  "import Flowtract.Reading.Ja\nimport MyProject.Requirements\n\nnamespace MyProject\n\nopen Flowtract Flowtract.GoogleSql\n\n" ++
+  "-- a definition without arguments (also a type): the name of the declaration, the words, the definition\n" ++
+  "reading_noun outputColumnsWords : \"最終テーブルの列\" := outputColumns\n\n" ++
+  "-- a definition with arguments: every argument stands in the words once, as {name}\n" ++
+  "reading_phrase isPaidWords (order : Row) : \"{order}は支払い済みである\" := isPaid order = true\n\n" ++
+  "-- the variables of one statement or definition, by their names in Lean\n" ++
+  "reading_names amountsPositive : output => \"最終テーブル\", row => \"出力行\", amount => \"金額\"\n\n" ++
+  "-- a name that is right as it is, with the reason\n" ++
+  "reading_keep customer360 : \"利用者が使っている製品名\"\n\nend MyProject"
+
+/-- What to know about the words, beside `wordsTemplate`. -/
+def wordsRules : List String :=
+  ["* Put them into a module of their own (`MyProject/Words.lean`) that imports the specification, and import it from the root module of the project (`MyProject.lean`; `roots` in the section `[catalog]` of `flowtract.toml`), because the catalog reads only modules that are compiled. The specification does not import it.",
+   "* The readings are Japanese sentences, so the words are Japanese. A name of a variable (`reading_names`) may have letters, digits and `_` only, and may not hold: " ++
+     ", ".intercalate (Flowtract.Reading.reservedInNames.map fun w => "`" ++ w ++ "`") ++ " (not `番号と金額` or `番号・金額` but `番号つき金額`). The words of `reading_noun` and `reading_phrase` may not hold: " ++
+     ", ".intercalate (Flowtract.Reading.reservedInTemplates.map fun w => "`" ++ w ++ "`") ++ ".",
+   "* Nothing here takes part in a check or a verification: `flowtract check --artifact requirement` does not compile this module, so its exit code 0 says nothing about it. An error in it shows when the project is compiled, and `flowtract docs` lists missing and inconsistent words in `quality.json`."]
+
+/-- A skeleton of an assumption, for the instructions. -/
+def assumptionTemplate (table : String) : String :=
+  "/-- 題名: <what is assumed about the data, never more>\n\n意味: … -/\n" ++
+  "def orderIdUnique : AssumptionDef :=\n  { tables := [\"" ++ table ++ "\"]   -- the full names, written here: not a constant\n    pred := fun db => ∃ rows, db \"" ++ table ++ "\" = some rows ∧ (rows.map (·[0]?)).Nodup }"
 
 /-- A skeleton of a requirement system for the target, to be filled in. -/
 def template (target : String) : String :=
@@ -109,14 +136,20 @@ def text (p : Assist.Package) (info : Info) : String :=
       "* The systems and the evidence are read as written literals (no `map`, no `++` in the lists); texts for people may be literals, shared constants or computed: they never change a verdict.",
       "* Every statement and assumption gets a documentation comment whose first paragraph is `題名: …` (a human title, never stronger than the proposition), followed by `意味:` and `例:` where they help.", "",
       "A skeleton (names, columns and texts are placeholders to replace):", ""] ++
-     fenced "lean" (template info.target))
+     fenced "lean" (template info.target) ++
+     ["", "An assumption, if one is needed (the row positions are those of the declared columns with value semantics). It is named in `assumptions := [``MyProject.orderIdUnique]` of a proposition, or in `commonAssumptions := […]` of the system:", ""] ++
+     fenced "lean" (assumptionTemplate "<project>.<dataset>.<table>") ++
+     ["", "**Written out where it is read.** The table names in `tables` and `target`, the output columns, the list of systems, the list `schemas` names and the evidence are read as written, without computing anything: write the texts, lists and structures themselves in these places (a constant for the output columns, as in the skeleton, is followed; a constant for a table name inside `tables` is not)."])
+  let words := section_ "Words for the readings"
+    (["The people who review the requirement read a Japanese sentence that Flowtract makes from each proposition. The words for your definitions and variables come from you; without them the reading shows the Lean names. The forms, one example each:", ""] ++
+      fenced "lean" wordsTemplate ++ ["", "(`isPaid` and `customer360` stand for definitions of your own.)", ""] ++ wordsRules)
   let scenes := section_ "Usage scenes (a required step)"
     ["Every condition gets a usage scene in its `description`: who (`who`), in which situation (`situation`), wants to do what (`wants`), in the words of the business, without internal implementation. It lets a person compare the formal proposition with the business intent. Do not invent a scene: if you do not know it, ask the people who own the requirement, and until then leave `scene` empty and report the condition. A missing scene never prevents a verification; `flowtract docs` lists it in `quality.json` (issue `no-scene`)."]
   let schemas := section_ "Declared schemas of the external input tables"
     ["The schema of every external input table the target reads is declared in Lean (`Flowtract.Schema.Table`, a list constant that `schemas` in the section `[catalog]` of `flowtract.toml` names). Do not transcribe it by hand: obtain the table metadata (for BigQuery, the JSON of `bq show --format=json <table>`, with the permission of the people who own the environment) and convert it with " ++ Setup.importSchema ++ ". Keep no environment-specific identifiers or data in the project beyond what the declaration needs, and delete the temporary metadata. A column declared REQUIRED holds no NULL in every goal; constraints BigQuery does not enforce (PRIMARY KEY) are never premises."]
   let rules := section_ "Rules" (p.directives.map fun d => "* " ++ d.text ++ " (`" ++ tag d ++ "`)")
   let check := section_ "How to check your work"
-    ["1. `" ++ info.checkCommand ++ "` — the structural check (identifiers, one system per target, statements defined for the target, assumptions defined, output columns stated alike). Exit code 0 means no problem was found; it is not a verification. Correct what it reports (`flowtract instruct --task repair --artifact requirement …` gives the problems back with this package).",
+    ["1. `" ++ info.checkCommand ++ "` — the structural check (identifiers, one system per target, statements defined for the target, assumptions defined, output columns stated alike). Exit code 0 means no problem was found in the specification; it is not a verification, and it does not look at the module with the words for the readings. Correct what it reports (`flowtract instruct --task repair --artifact requirement …` gives the problems back with this package).",
      "2. `flowtract docs --requirements <the project> --out <a directory outside the project>` — the catalog for people, and `quality.json` / `quality.txt`, the quality check of the readings: work through the classes `missing` and `metadata` for this target (titles, words for definitions, names of variables, usage scenes). It is not a verification. `flowtract docs-site --catalogs <the directory that holds it> --out <another directory>` makes the page `flowtract-catalog.html` for the people who review.",
      "3. Report to the people who own the requirement what you wrote, what you assumed and what is open (below)."]
   let notJudged := section_ "What Flowtract does not judge (report it for people to review)"
@@ -136,8 +169,10 @@ def text (p : Assist.Package) (info : Info) : String :=
      (if p.unavailable.isEmpty && info.notPrinted.isEmpty then ["Nothing."] else []))
   let identity := section_ "Identification"
     (p.toolVersions.map (fun v => "* " ++ v.1 ++ " " ++ v.2) ++ ["* semantics digest " ++ p.semanticsDigest])
-  let ls := head ++ taskBody ++ problems ++ current ++ others ++ howToWrite ++ scenes ++ schemas ++ rules ++
-    check ++ notJudged ++ statements ++ library ++ unavailable ++ identity
+  let ls := withContents (head, [])
+    ([], [taskBody] ++ (if problems.isEmpty then [] else [problems]) ++ [current, others, howToWrite, scenes, words, schemas, rules, check, notJudged,
+      unavailable, identity])
+    ([], [statements, library])
   String.join (ls.map (· ++ "\n"))
 
 end Verifier.Authoring

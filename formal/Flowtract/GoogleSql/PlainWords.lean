@@ -1,0 +1,84 @@
+/-!
+# Flowtract.GoogleSql.PlainWords — what a writer of SQL calls the kinds of the analyzer
+
+The analyzer names the nodes of its answer and the functions by internal names
+(`resolved_join_scan_node`, `GoogleSQL:$greater`). A refusal says these names, because they
+identify exactly what was found; this table adds the word a writer of SQL knows. It is a help
+for reading a message only: nothing is decided with it, and a name that is not in it is shown
+without a word.
+-/
+
+namespace Flowtract.GoogleSql
+
+/-- 意味: 解析器の内部の名前（ノードの種類、関数）と、SQL を書く人が使う言葉の対応表。
+
+例: `resolved_join_scan_node` は「JOIN」。 -/
+def plainWords : List (String × String) :=
+  [ -- scans
+    ("resolved_join_scan_node", "JOIN, or several tables in FROM"),
+    ("resolved_aggregate_scan_node", "GROUP BY, DISTINCT or an aggregate function"),
+    ("resolved_aggregate_scan_base_node", "GROUP BY, DISTINCT or an aggregate function"),
+    ("resolved_analytic_scan_node", "a window function (OVER)"),
+    ("resolved_set_operation_scan_node", "UNION, INTERSECT or EXCEPT"),
+    ("resolved_order_by_scan_node", "ORDER BY"),
+    ("resolved_limit_offset_scan_node", "LIMIT or OFFSET"),
+    ("resolved_with_scan_node", "WITH (a common table expression)"),
+    ("resolved_with_ref_scan_node", "a reference to a WITH table"),
+    ("resolved_recursive_scan_node", "WITH RECURSIVE"),
+    ("resolved_array_scan_node", "UNNEST"),
+    ("resolved_single_row_scan_node", "SELECT without FROM"),
+    ("resolved_sample_scan_node", "TABLESAMPLE"),
+    ("resolved_pivot_scan_node", "PIVOT"),
+    ("resolved_unpivot_scan_node", "UNPIVOT"),
+    ("resolved_tvfscan_node", "a table function"),
+    -- expressions
+    ("resolved_cast_node", "CAST or an implicit conversion of a type"),
+    ("resolved_subquery_expr_node", "a subquery in an expression (IN, EXISTS, a scalar subquery)"),
+    ("resolved_make_struct_node", "STRUCT"),
+    ("resolved_get_struct_field_node", "a field of a STRUCT"),
+    ("resolved_get_json_field_node", "a field of a JSON value"),
+    ("resolved_aggregate_function_call_node", "an aggregate function"),
+    ("resolved_analytic_function_call_node", "a window function (OVER)"),
+    -- functions
+    ("GoogleSQL:$add", "+"),
+    ("GoogleSQL:$and", "AND"),
+    ("GoogleSQL:$or", "OR"),
+    ("GoogleSQL:$not", "NOT"),
+    ("GoogleSQL:$equal", "="),
+    ("GoogleSQL:$less", "<"),
+    ("GoogleSQL:$is_null", "IS NULL"),
+    ("GoogleSQL:abs", "ABS"),
+    ("GoogleSQL:$subtract", "-"),
+    ("GoogleSQL:$multiply", "*"),
+    ("GoogleSQL:$divide", "/"),
+    ("GoogleSQL:$unary_minus", "- (sign)"),
+    ("GoogleSQL:$greater", ">"),
+    ("GoogleSQL:$greater_or_equal", ">="),
+    ("GoogleSQL:$less_or_equal", "<="),
+    ("GoogleSQL:$not_equal", "!= or <>"),
+    ("GoogleSQL:$between", "BETWEEN"),
+    ("GoogleSQL:$in", "IN"),
+    ("GoogleSQL:$in_array", "IN UNNEST"),
+    ("GoogleSQL:$like", "LIKE"),
+    ("GoogleSQL:$case_no_value", "CASE"),
+    ("GoogleSQL:$case_with_value", "CASE"),
+    ("GoogleSQL:$is_true", "IS TRUE"),
+    ("GoogleSQL:$is_false", "IS FALSE"),
+    ("GoogleSQL:$is_distinct_from", "IS DISTINCT FROM"),
+    ("GoogleSQL:$is_not_distinct_from", "IS NOT DISTINCT FROM"),
+    ("GoogleSQL:$extract", "EXTRACT"),
+    ("GoogleSQL:$count_star", "COUNT(*)") ]
+
+/-- 意味: 内部の名前の後に付ける言葉（括弧つき）。表に無い名前には何も付けない。 -/
+def inSql (name : String) : String :=
+  match plainWords.lookup name with
+  | some w => " (in SQL: " ++ w ++ ")"
+  | none => ""
+
+/-- What to do when the SQL is outside the supported range: said with every such refusal.
+
+意味: SQL が対応範囲の外だったときに、次にすること。 -/
+def unsupportedAdvice : String :=
+  " What to do next: report this to the people who own the pipeline; nothing was verified, and it is no result about the requirements. Do not rewrite the SQL only to get past this: a rewritten query is another implementation, and whether to change it, to verify only the tables before it (as targets of their own) or to go without a verification is decided by people. `flowtract describe` lists the SQL this version supports."
+
+end Flowtract.GoogleSql

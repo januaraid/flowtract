@@ -30,8 +30,9 @@ def ctorApp (e : Expr) : Option (Name × Array Expr) :=
   | .const n _ => some (n, e.getAppArgs)
   | _ => none
 
+/-- The message for a value that is not written out where it is read. -/
 def notLiteral {α : Type} (what : String) (e : Expr) : Except String α :=
-  .error s!"{what}: not a literal (found {(toString (peel e)).take 80})"
+  .error (s!"{what}: not a literal (found {(toString (peel e)).take 80})" ++ ". What to do: write the value itself in this place (a list `[…]`, a text `\"…\"`, a structure `{ … }`); the name of another constant, `++`, `map` and other computations are not followed here")
 
 def text (what : String) (e : Expr) : Except String String :=
   match peel e with
