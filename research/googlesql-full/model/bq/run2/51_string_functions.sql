@@ -1,0 +1,6 @@
+WITH t AS (SELECT * FROM UNNEST(ARRAY<STRUCT<a STRING>>[STRUCT<a STRING>('abc'),
+    STRUCT<a STRING>(''),
+    STRUCT<a STRING>('日本'),
+    STRUCT<a STRING>('😀'),
+    STRUCT<a STRING>(NULL)]))
+SELECT a, LENGTH(a) AS l, UPPER(a) AS u, a || 'x' AS x FROM t

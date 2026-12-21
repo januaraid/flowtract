@@ -30,7 +30,9 @@ theorem nth_perm : ∀ k l, (nth k l).Perm l
     rw [List.take_append_drop]
     exact nth_perm _ xs
 
-def oracle (k : Nat) : Choice := ⟨fun _ l => nth k l, fun _ l => nth_perm k l, fun _ n => .int n⟩
+def oracle (k : Nat) : Choice := ⟨fun _ l => nth k l, fun _ l => nth_perm k l,
+  -- even numbers: the same values at every place; odd: a value per place
+  fun p n => .int (if k % 2 = 0 then n else n + 100 * p.foldl (fun a b => 7 * a + b + 1) 0 : Nat)⟩
 
 structure Tab where
   name : String
@@ -119,7 +121,16 @@ def tags : Tab := ⟨"t", [("id", .int64), ("tags", .array .string)],
   [[i 1, .arr [s "a", s "b", s "a"]], [i 2, .arr []], [i 3, .null]]⟩
 def div := f2 .div
 
+def yes : E := .lit (.bool true)
 def on : E := f2 .eq (c 0) (c 2)
+
+def pPos : E := f2 .lt (n 0) (c 1)
+/-- The second branch of `IF(q, _, subquery)`. -/
+def notChosen (q : E) : E := .ite q (.lit (.bool false)) yes
+def manyB : Rel := .project [c 3] (.filter (f2 .eq (c 2) (c 0)) (.table "b"))
+/-- `SELECT u FROM a` with `a` a WITH entry, inlined at each reference. The columns of the
+enclosing row come first, so the column of the entry is the last one. -/
+def uuid : Rel := .volatile (.values [[]])
 
 def cases : List Case := [
   -- joins
@@ -217,13 +228,14 @@ def cases : List Case := [
   ⟨"union_all", [left, right], "SELECT k FROM a UNION ALL SELECT k FROM b",
     some (.union (.project [c 0] (.table "a")) (.project [c 0] (.table "b"))), ""⟩,
   ⟨"exists_correlated", [left, right], "SELECT k, p FROM a WHERE EXISTS (SELECT 1 FROM b WHERE b.k = a.k)",
-    some (.project [c 0, c 1] (.filter (c 2) (.apply .exists (.filter (f2 .eq (c 2) (c 0)) (.table "b")) (.table "a")))), ""⟩,
+    some (.project [c 0, c 1] (.filter (c 2) (.apply .exists yes (.filter (f2 .eq (c 2) (c 0)) (.table "b")) (.table "a")))), ""⟩,
   ⟨"scalar_subquery_none", [left, right], "SELECT p, (SELECT b.q FROM b WHERE b.k = a.p) AS q FROM a",
-    some (.project [c 1, c 2] (.apply .scalar (.project [c 3] (.filter (f2 .eq (c 2) (c 1)) (.table "b"))) (.table "a"))), "NULL without a row"⟩,
+    some (.project [c 1, c 2] (.apply .scalar yes (.project [c 3] (.filter (f2 .eq (c 2) (c 1)) (.table "b"))) (.table "a"))), "NULL without a row"⟩,
   ⟨"scalar_subquery_many", [left, right], "SELECT p, (SELECT b.q FROM b WHERE b.k = a.k) AS q FROM a",
-    some (.project [c 1, c 2] (.apply .scalar (.project [c 3] (.filter (f2 .eq (c 2) (c 0)) (.table "b"))) (.table "a"))), "two rows for k = 1"⟩,
+    some (.project [c 1, c 2] (.apply .scalar yes (.project [c 3] (.filter (f2 .eq (c 2) (c 0)) (.table "b"))) (.table "a"))), "two rows for k = 1"⟩,
   ⟨"subquery_unselected_branch", [left, right], "SELECT p, IF(p > 0, 0, (SELECT b.q FROM b WHERE b.k = a.k)) AS q FROM a",
-    none, "a failing subquery in a branch that is not chosen; needs a guard on the subquery"⟩,
+    some (.project [c 1, .ite pPos (n 0) (c 2)] (.apply .scalar (notChosen pPos) manyB (.table "a"))),
+    "documented: ignored; the first observed run failed; both are permitted (the operator was changed after that run)"⟩,
   -- strings and dates
   ⟨"string_order", [⟨"t", [("a", .string), ("b", .string)],
       [[s "a", s "B"], [s "", s "a"], [s "é", s "z"], [s "～", s "😀"], [s "ab", s "abc"], [.null, s "a"]]⟩],
@@ -246,7 +258,35 @@ def cases : List Case := [
   ⟨"uuid_column_twice", [], "SELECT u = v AS same FROM (SELECT u, u AS v FROM (SELECT GENERATE_UUID() AS u))",
     some (.project [f2 .eq (c 0) (c 0)] (.volatile (.values [[]]))), "one evaluation, used twice"⟩,
   ⟨"uuid_with_twice", [], "WITH a AS (SELECT GENERATE_UUID() AS u) SELECT (SELECT u FROM a) = (SELECT u FROM a) AS same",
-    none, "whether a WITH entry is evaluated once per statement or once per reference"⟩ ]
+    some (.project [f2 .eq (c 0) (c 1)] (.apply .scalar yes uuid (.apply .scalar yes uuid (.values [[]])))),
+    "documented: a CTE is executed once per reference; the model does not assume that the values differ"⟩,
+  -- second set
+  ⟨"subquery_unselected_case", [left, right], "SELECT p, CASE WHEN p > 0 THEN 0 ELSE (SELECT b.q FROM b WHERE b.k = a.k) END AS q FROM a",
+    some (.project [c 1, .ite pPos (n 0) (c 2)] (.apply .scalar (notChosen pPos) manyB (.table "a"))), ""⟩,
+  ⟨"subquery_unselected_coalesce", [left, right], "SELECT p, COALESCE(p, (SELECT b.q FROM b WHERE b.k = a.k)) AS q FROM a",
+    some (.project [c 1, .ifNull (c 1) (c 2)] (.apply .scalar (f1 .isNull (c 1)) manyB (.table "a"))), ""⟩,
+  ⟨"subquery_unselected_uncorrelated", [left, right], "SELECT p, IF(p > 0, 0, (SELECT b.q FROM b)) AS q FROM a",
+    some (.project [c 1, .ite pPos (n 0) (c 2)] (.apply .scalar (notChosen pPos) (.project [c 3] (.table "b")) (.table "a"))), ""⟩,
+  ⟨"subquery_unselected_division", [left, right], "SELECT p, IF(p > 0, 0, (SELECT MAX(DIV(1, b.q - b.q)) FROM b)) AS q FROM a",
+    some (.project [c 1, .ite pPos (n 0) (c 2)] (.apply .scalar (notChosen pPos)
+      (.agg [] [.max (div (n 1) (f2 .sub (c 3) (c 3)))] (.table "b")) (.table "a"))), "an expression that fails inside the subquery"⟩,
+  ⟨"subquery_selected_many", [left, right], "SELECT p, IF(p > 0, (SELECT b.q FROM b WHERE b.k = a.k), 0) AS q FROM a",
+    some (.project [c 1, .ite pPos (c 2) (n 0)] (.apply .scalar (.ite pPos yes (.lit (.bool false))) manyB (.table "a"))), "no success permitted"⟩,
+  ⟨"sum_overflow_order", [tX [[i (-1)], [i int64Max], [i 1]]], "SELECT SUM(x) AS s FROM t",
+    some (.agg [] [.sum (c 0)] (.table "t")), "as 11, in an order in which no partial sum overflows"⟩,
+  ⟨"running_sum_overflow", [tKV [[i 1, i int64Max], [i 2, i 1], [i 3, i (-1)]]],
+    "SELECT k, SUM(v) OVER (ORDER BY k ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS s FROM t",
+    some (.project [c 0, c 2] (.window [] [(c 0, asc)] (.sumRows (c 1)) (.table "t"))), "the second sum does not fit"⟩,
+  ⟨"any_value_null_first", [tKV [[i 1, .null], [i 1, i 5]]], "SELECT k, ANY_VALUE(v) AS v FROM t GROUP BY k",
+    some (.agg [c 0] [.anyValue (c 1)] (.table "t")), "documented: NULL is passed over"⟩,
+  ⟨"any_value_all_null", [tKV [[i 1, .null], [i 1, .null]]], "SELECT k, ANY_VALUE(v) AS v FROM t GROUP BY k",
+    some (.agg [c 0] [.anyValue (c 1)] (.table "t")), ""⟩,
+  ⟨"join_filter_select_error", [left, right], "SELECT a.p, DIV(100, b.q - 300) AS r FROM a LEFT JOIN b ON a.k = b.k",
+    some (.project [c 1, div (n 100) (f2 .sub (c 3) (n 300))] (.join .left 2 2 on (.table "a") (.table "b"))),
+    "the failing right row matches no left row"⟩,
+  ⟨"row_number_dropped_error", [tX [[i 5], [i 0]]], "SELECT DIV(10, x) AS r FROM t WHERE TRUE QUALIFY ROW_NUMBER() OVER (ORDER BY x DESC) = 1",
+    some (.project [div (n 10) (c 0)] (.filter (f2 .eq (c 1) (n 1)) (.window [] [(c 0, desc)] .rowNumber (.table "t")))),
+    "the row with 0 is dropped by QUALIFY"⟩ ]
 
 end Expected
 

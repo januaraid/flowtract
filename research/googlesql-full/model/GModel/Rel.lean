@@ -54,7 +54,8 @@ inductive Agg where
   | sum (e : Expr)
   | min (e : Expr)
   | max (e : Expr)
-  /-- The value of some row of the group (NULL included). -/
+  /-- A non-NULL value of some row of the group; NULL only if there is none (documented:
+  behaves as with IGNORE NULLS). -/
   | anyValue (e : Expr)
   /-- The values in an unspecified order; NULL elements stay. -/
   | arrayAgg (e : Expr)
@@ -86,8 +87,12 @@ inductive Rel where
   | union (l r : Rel)
   | distinct (q : Rel)
   | limit (order : List (Expr × Dir)) (n : Nat) (q : Rel)
-  /-- Appends the value of a subquery that may refer to the row (its columns come first). -/
-  | apply (k : SubKind) (sub : Rel) (q : Rel)
+  /-- Appends the value of a subquery that may refer to the row (its columns come first).
+  `need` says whether a conditional expression above chooses the branch with the subquery
+  (TRUE where there is none). Where it does not, the value is not used, a failure of the
+  subquery does not make success impossible (documented: errors of unchosen expressions are
+  ignored), and it stays permitted (observed: `bq/`, query 49 fails). -/
+  | apply (k : SubKind) (need : Expr) (sub : Rel) (q : Rel)
   /-- Appends a column with a value of a volatile function per row. -/
   | volatile (q : Rel)
 
@@ -210,7 +215,7 @@ def Agg.den (w : World) (ch : Choice) (p : List Nat) (out : Row) (g : List Row) 
   | .sum e => sumDen (g.map fun r => (e.den w (out ++ r)).val)
   | .min e => .pure (extreme (fun a b => a.le b) (g.map fun r => (e.den w (out ++ r)).val))
   | .max e => .pure (extreme (fun a b => b.le a) (g.map fun r => (e.den w (out ++ r)).val))
-  | .anyValue e => .pure (((ch.order p g).map fun r => (e.den w (out ++ r)).val).headD .null)
+  | .anyValue e => .pure ((nonNull ((ch.order p g).map fun r => (e.den w (out ++ r)).val)).headD .null)
   | .arrayAgg e => .pure (if g = [] then .null else .arr ((ch.order p g).map fun r => (e.den w (out ++ r)).val))
 
 def Agg.args : Agg → List Expr
@@ -289,8 +294,10 @@ def applyWith (one : Nat → Row → EDen) (d : Den) : Den :=
     errs := d.errs ++ all.flatMap fun x => (one x.2 x.1).errs
     reach := (all.filter fun x => (one x.2 x.1).ok).map fun x => x.1 ++ [(one x.2 x.1).val] }
 
-def apply (k : SubKind) (sub : Nat → Row → Den) (d : Den) : Den :=
-  applyWith (fun i r => subVal k (sub i r)) d
+def ifNeeded (need e : EDen) : EDen := if need.ok && need.val.isTrue then e else ⟨.null, true, e.errs⟩
+
+def apply (k : SubKind) (need : RowFn) (sub : Nat → Row → Den) (d : Den) : Den :=
+  applyWith (fun i r => ifNeeded (need r) (subVal k (sub i r))) d
 
 def volatile (v : Nat → Val) (d : Den) : Den := applyWith (fun i _ => .pure (v i)) d
 
@@ -332,8 +339,8 @@ def Rel.den (w : World) (ch : Choice) (db : Database) : Rel → List Nat → Row
   | .limit order n q, p, out =>
     .limit (order.map fun e r => e.1.den w (out ++ r)) (order.map (·.2)) n (ch.order (1 :: p))
       (q.den w ch db (0 :: p) out)
-  | .apply k sub q, p, out =>
-    .apply k (fun i r => sub.den w ch db (i :: 1 :: p) (out ++ r)) (q.den w ch db (0 :: p) out)
+  | .apply k need sub q, p, out =>
+    .apply k (fun r => need.den w (out ++ r)) (fun i r => sub.den w ch db (i :: 1 :: p) (out ++ r)) (q.den w ch db (0 :: p) out)
   | .volatile q, p, out => .volatile (ch.fresh (1 :: p)) (q.den w ch db (0 :: p) out)
 
 /-- The meaning of a query at the top. -/

@@ -199,6 +199,12 @@ theorem subVal_good {k : SubKind} {s : Den} (h : s.Sound) : (subVal k s).Good :=
     · exact h.ok he
     · simp at he
 
+theorem ifNeeded_good {n e : EDen} (h : e.Good) : (ifNeeded n e).Good := by
+  unfold ifNeeded
+  split
+  · exact h
+  · exact fun _ => rfl
+
 end Den
 
 theorem Agg.den_good (w : World) (ch : Choice) (p : List Nat) (out : Row) (g : List Row) (a : Agg) :
@@ -246,9 +252,9 @@ theorem Rel.den_sound (w : World) (ch : Choice) (db : Database) :
   | .distinct q, p, out => Den.distinct_sound (q.den_sound w ch db _ _)
   | .limit order n q, p, out =>
     Den.limit_sound (ch.perm _) (q.den_sound w ch db _ _) (mapFn_good w out (·.1) order)
-  | .apply k sub q, p, out => by
+  | .apply k need sub q, p, out => by
     unfold Rel.den
-    exact Den.applyWith_sound (q.den_sound w ch db _ _) fun i r => Den.subVal_good (sub.den_sound w ch db _ _)
+    exact Den.applyWith_sound (q.den_sound w ch db _ _) fun i r => Den.ifNeeded_good (Den.subVal_good (sub.den_sound w ch db _ _))
   | .volatile q, p, out => by
     unfold Rel.den
     exact Den.applyWith_sound (q.den_sound w ch db _ _) fun _ _ _ => rfl
@@ -301,7 +307,7 @@ def Rel.det : Rel → Bool
   | .filter _ q | .project _ q | .unnest _ _ q | .distinct q => q.det
   | .join _ _ _ _ l r | .union l r => l.det && r.det
   | .agg _ aggs q => aggs.all Agg.det && q.det
-  | .apply _ sub q => sub.det && q.det
+  | .apply _ _ sub q => sub.det && q.det
   | .window .. | .limit .. | .volatile _ => false
 
 theorem Agg.det_eq {w : World} {ch ch' : Choice} {p p' : List Nat} {out : Row} {g : List Row} {a : Agg}
@@ -329,7 +335,7 @@ theorem Rel.det_den {w : World} {ch ch' : Choice} {db : Database} : ∀ (q : Rel
     refine List.map_congr_left fun x hx => ?_
     funext i g
     exact Agg.det_eq (h.1 _ (List.fst_mem_of_mem_zipIdx hx))
-  | .apply k sub q, h, p, p', out => by
+  | .apply k need sub q, h, p, p', out => by
     simp only [Rel.det, Bool.and_eq_true] at h
     simp only [Rel.den, det_den (ch' := ch') q h.2 (0 :: p) (0 :: p') out]
     congr 1
@@ -372,7 +378,7 @@ theorem Rel.den_at (w : World) (ch : Choice) (db : Database) (p : List Nat) : �
     simp only [Rel.den, ← List.cons_append, den_at w ch db p q]; rfl
   | .limit order n q, r, out => by
     simp only [Rel.den, ← List.cons_append, den_at w ch db p q]; rfl
-  | .apply k sub q, r, out => by
+  | .apply k need sub q, r, out => by
     simp only [Rel.den, ← List.cons_append, den_at w ch db p q, den_at w ch db p sub]
   | .volatile q, r, out => by
     simp only [Rel.den, ← List.cons_append, den_at w ch db p q]; rfl

@@ -39,6 +39,8 @@ def two : Database := db [[i 1, i 5], [i 1, i 6]]
 
 example : ((Rel.agg [.col 0] [.anyValue (.col 1)] t).run w0 .id two).rows = [[i 1, i 5]] := by decide
 example : ((Rel.agg [.col 0] [.anyValue (.col 1)] t).run w0 .rev two).rows = [[i 1, i 6]] := by decide
+/-- ANY_VALUE passes over NULL. -/
+example : ((Rel.agg [.col 0] [.anyValue (.col 1)] t).run w0 .id (db [[i 1, .null], [i 1, i 5]])).rows = [[i 1, i 5]] := by decide
 example : ((Rel.agg [.col 0] [.arrayAgg (.col 1)] t).run w0 .rev (db [[i 1, i 5], [i 1, .null]])).rows =
     [[i 1, .arr [.null, i 5]]] := by decide
 example : ((Rel.limit [] 1 t).run w0 .rev two).rows = [[i 1, i 6]] := by decide
@@ -60,17 +62,18 @@ example : ((Rel.distinct t).run w0 .id (db [[.null], [i 1], [.null]])).rows = [[
 
 /-! ## Subqueries -/
 
-def sub (k : SubKind) : Rel := .apply k (.filter (.call .eq [.col 0, .col 1]) (.values [[i 1], [i 2], [i 2]])) t
+def sub (k : SubKind) (need : Expr := .lit (.bool true)) : Rel := .apply k need (.filter (.call .eq [.col 0, .col 1]) (.values [[i 1], [i 2], [i 2]])) t
 example : ((sub .scalar).run w0 .id (db [[i 1], [i 3]])).rows = [[i 1, i 1], [i 3, .null]] := by decide
 example : ((sub .exists).run w0 .id (db [[i 2], [.null]])).rows = [[i 2, .bool true], [.null, .bool false]] := by decide
 /-- Two rows in a scalar subquery: the statement cannot succeed. -/
 example : ((sub .scalar).run w0 .id (db [[i 2]])).errs = [.manyRows, .manyRows] ∧
     ((sub .scalar).run w0 .id (db [[i 2]])).ok = false := by decide
 
-/-- **Known gap.** `apply` evaluates its subquery for every row. Placed below an IF whose
-branch is not chosen it reports a certain failure where BigQuery may succeed. A conversion
-must refuse this shape, or the subquery needs a guard. -/
-example : ((Rel.project [.ite (.call .lt [.lit (i 0), .col 0]) (.lit (i 0)) (.col 1)] (sub .scalar)).run
-    w0 .id (db [[i 2]])).ok = false := by decide
+/-- `IF(x > 0, 0, (subquery with two rows))`: success and failure are both permitted. The
+documentation says the error is ignored; the one observed run failed (`bq/`, 49). -/
+example : let pos : Expr := .call .lt [.lit (i 0), .col 0]
+    let d := (Rel.project [.ite pos (.lit (i 0)) (.col 1)] (sub .scalar (.ite pos (.lit (.bool false)) (.lit (.bool true))))).run
+      w0 .id (db [[i 2]])
+    d.rows = [[i 0]] ∧ d.ok = true ∧ d.errs = [.manyRows, .manyRows] := by decide
 
 end Cases.Boundary
