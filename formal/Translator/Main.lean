@@ -1,5 +1,6 @@
 import Translator.Transport
 import Flowtract.SelfDescription
+import Flowtract.Setup
 
 /-!
 # flowtract-translate — the translation step of the specification, run as it is
@@ -75,11 +76,51 @@ for each what `Flowtract.Effects.recordedFiles` reads from it as the record of a
 array of names, or null). No operation uses it; scripts/check_translate.py compares with it
 what the shell reads from the same texts.
 
+A sixth and a seventh mode carry `flowtract init` and `flowtract upgrade`; what they write and
+decide is `Flowtract.Setup`, run as it is:
+
+    flowtract-translate --init      {"options":[[name,value],…],"tag":null|"v…","existing":null|[path,…]}
+    flowtract-translate --upgrade   {"options":…,"tag":…,"lakefileToml":null|"…","lakefileLean":bool,"toolchain":null|"…"}
+
+`--init` with `existing` null answers `{"need":[path,…]}`, the files `Setup.initFiles` would
+write, so that the shell can say which of them are there; with `existing` it answers
+`{"exit":n,"stdout":"…","stderr":"…","files":[{"name":…,"content":…},…]}` (`Setup.initAnswer`).
+`--upgrade` answers the same form (`Setup.upgradeAnswer`). The toolchain of the release is the
+one this executable was built with (`Lean.versionString`). Wrong use: status 2, with the
+message on the standard error.
+
 Exit status of the step mode: 0 if a step document was written, whatever it says; 1 if
 this program itself failed (the input document is not what the protocol says).
 -/
 
 open Flowtract Flowtract.Adapter Flowtract.Translate
+
+/-- The options, the release tag and the rest of the input of `--init` and `--upgrade`. -/
+def setupInput (op : String) (input : ByteArray) (keys : List String) :
+    Except String (((Lean.Json × Flowtract.Cli.Invocation) ⊕ String) × Flowtract.Setup.Release) := do
+  let j ← Translator.parseStrict "the input" input
+  Reader.onlyKeys "the input" keys j
+  let xs ← (← j.getObjVal? "options").getArr?
+  let options ← xs.toList.mapM Reader.optionIn
+  let tag : Option String := match j.getObjValAs? String "tag" with
+    | .ok t => some t
+    | .error _ => none
+  let release : Flowtract.Setup.Release :=
+    { tag, toolchain := "leanprover/lean4:v" ++ Lean.versionString }
+  match Flowtract.Cli.parse ⟨op, options⟩ with
+  | .error e => pure (.inr (Flowtract.SelfDescription.usageMessage e), release)
+  | .ok inv => pure (.inl (j, inv), release)
+
+def answerJ (a : Flowtract.Setup.Answer) : Lean.Json :=
+  Lean.Json.mkObj [("exit", Lean.Json.num a.exit), ("stdout", .str a.stdout), ("stderr", .str a.stderr),
+    ("files", .arr (a.files.map fun f => Lean.Json.mkObj [("name", .str f.1), ("content", .str f.2)]).toArray)]
+
+def optStr (j : Lean.Json) (k : String) : Except String (Option String) :=
+  match j.getObjVal? k with
+  | .ok .null => pure none
+  | .ok v => some <$> v.getStr?
+  | .error _ => throw ("the input has no member " ++ k)
+
 
 def main (args : List String) : IO UInt32 := do
   let err ← IO.getStderr
@@ -124,6 +165,39 @@ def main (args : List String) : IO UInt32 := do
           | some .json => renderJson (SelfDescription.json Cli.describe Assist.workDescription) ++ "\n"
           | _ => SelfDescription.text Cli.describe Assist.workDescription
         out.putStr doc; out.flush; pure 0
+  | ["--init"] =>
+    match setupInput "init" input ["options", "tag", "existing"] with
+    | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
+    | .ok (.inr m, _) => err.putStrLn ("flowtract init: " ++ m); pure 2
+    | .ok (.inl (j, inv), release) =>
+      let root := (inv.get .moduleName).getD Setup.defaultRoot
+      match j.getObjVal? "existing" with
+      | .ok .null =>
+        let need := (Setup.initFiles release root).map (·.1)
+        out.putStr (Lean.Json.mkObj [("need", .arr (need.map Lean.Json.str).toArray)]).compress
+        out.putStr "\n"; out.flush; pure 0
+      | .ok v =>
+        match (do let xs ← v.getArr?; xs.toList.mapM (·.getStr?) : Except String (List String)) with
+        | .error e => err.putStrLn ("flowtract-translate: existing: " ++ e); pure 1
+        | .ok existing =>
+          out.putStr (answerJ (Setup.initAnswer release inv existing)).compress
+          out.putStr "\n"; out.flush; pure 0
+      | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
+  | ["--upgrade"] =>
+    match setupInput "upgrade" input ["options", "tag", "lakefileToml", "lakefileLean", "toolchain"] with
+    | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
+    | .ok (.inr m, _) => err.putStrLn ("flowtract upgrade: " ++ m); pure 2
+    | .ok (.inl (j, inv), release) =>
+      let files : Except String Setup.ProjectFiles := do
+        let lakefileToml ← optStr j "lakefileToml"
+        let toolchain ← optStr j "toolchain"
+        let lakefileLean ← j.getObjValAs? Bool "lakefileLean"
+        pure { lakefileToml, lakefileLean, toolchain }
+      match files with
+      | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
+      | .ok p =>
+        out.putStr (answerJ (Setup.upgradeAnswer release inv p)).compress
+        out.putStr "\n"; out.flush; pure 0
   | ["--write-effects", operation] =>
     match (Translator.parseStrict "the input" input).bind (Translator.writeEffects operation) with
     | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1

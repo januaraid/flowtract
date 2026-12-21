@@ -87,6 +87,7 @@ import Flowtract.Translate.Refusal
 import Flowtract.Reach
 import Flowtract.Assist
 import Flowtract.SelfDescription
+import Flowtract.Setup
 import Flowtract.Term
 import Flowtract.Catalog
 import Flowtract.Extract
