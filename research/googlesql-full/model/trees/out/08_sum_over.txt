@@ -1,0 +1,84 @@
+resolved_statement
+  resolved_query_stmt_node
+    output_column_list { name: "order_id" column: #1 order_id INT64 }
+    output_column_list { name: "running" column: #9 running INT64 }
+    output_column_list { name: "prev" column: #10 prev INT64 }
+    query
+      resolved_project_scan_node
+        column_list: #1 order_id INT64
+        column_list: #9 running INT64
+        column_list: #10 prev INT64
+        input_scan
+          resolved_analytic_scan_node
+            column_list: #1 order_id INT64
+            column_list: #2 customer_id INT64
+            column_list: #3 amount INT64
+            column_list: #4 status STRING
+            column_list: #5 ordered_on DATE
+            column_list: #6 updated_at TIMESTAMP
+            column_list: #9 running INT64
+            column_list: #10 prev INT64
+            input_scan
+              resolved_table_scan_node
+                column_list: #1 order_id INT64
+                column_list: #2 customer_id INT64
+                column_list: #3 amount INT64
+                column_list: #4 status STRING
+                column_list: #5 ordered_on DATE
+                column_list: #6 updated_at TIMESTAMP
+                table { name: "p.raw.orders" full_name: "p.raw.orders" }
+                column_index_list: 0
+                column_index_list: 1
+                column_index_list: 2
+                column_index_list: 3
+                column_index_list: 4
+                column_index_list: 5
+                alias: ""
+            function_group_list
+              partition_by { partition_by_list { type: INT64 column: #2 customer_id INT64 } }
+              order_by
+                order_by_item_list
+                  column_ref { type: DATE column: #5 ordered_on DATE }
+                  is_descending: false
+                  null_order: ORDER_UNSPECIFIED
+                  collation {  }
+              analytic_function_list
+                resolved_computed_column_impl_node
+                  resolved_computed_column_node
+                    column: #9 running INT64
+                    expr
+                      resolved_function_call_base_node
+                        resolved_non_scalar_function_call_base_node
+                          resolved_analytic_function_call_node
+                            type: INT64
+                            function { name: "GoogleSQL:sum" }
+                            signature_id: 1410
+                            argument_list { resolved_column_ref_node { type: INT64 column: #3 amount INT64 } }
+                            distinct: false
+                            null_handling_modifier: DEFAULT_NULL_HANDLING
+                            window_frame
+                              frame_unit: RANGE
+                              start_expr { boundary_type: UNBOUNDED_PRECEDING }
+                              end_expr { boundary_type: CURRENT_ROW }
+            function_group_list
+              partition_by { partition_by_list { type: INT64 column: #2 customer_id INT64 } }
+              order_by
+                order_by_item_list
+                  column_ref { type: DATE column: #5 ordered_on DATE }
+                  is_descending: false
+                  null_order: ORDER_UNSPECIFIED
+                  collation {  }
+              analytic_function_list
+                resolved_computed_column_impl_node
+                  resolved_computed_column_node
+                    column: #10 prev INT64
+                    expr
+                      resolved_function_call_base_node
+                        resolved_non_scalar_function_call_base_node
+                          resolved_analytic_function_call_node
+                            type: INT64
+                            function { name: "GoogleSQL:lag" }
+                            signature_id: 1507
+                            argument_list { resolved_column_ref_node { type: INT64 column: #3 amount INT64 } }
+                            distinct: false
+                            null_handling_modifier: DEFAULT_NULL_HANDLING

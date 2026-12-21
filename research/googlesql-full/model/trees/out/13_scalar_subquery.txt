@@ -1,0 +1,76 @@
+resolved_statement
+  resolved_query_stmt_node
+    output_column_list { name: "order_id" column: #1 order_id INT64 }
+    output_column_list { name: "country" column: #11 country STRING }
+    output_column_list { name: "known" column: #12 known BOOL }
+    query
+      resolved_project_scan_node
+        column_list: #1 order_id INT64
+        column_list: #11 country STRING
+        column_list: #12 known BOOL
+        expr_list
+          column: #11 country STRING
+          expr
+            resolved_subquery_expr_node
+              type: STRING
+              subquery_type: SCALAR
+              parameter_list { type: INT64 column: #2 customer_id INT64 }
+              in_collation {  }
+              subquery
+                resolved_project_scan_node
+                  column_list: #8 country STRING
+                  input_scan
+                    resolved_filter_scan_node
+                      column_list: #7 customer_id INT64
+                      column_list: #8 country STRING
+                      input_scan
+                        resolved_table_scan_node
+                          column_list: #7 customer_id INT64
+                          column_list: #8 country STRING
+                          table { name: "p.raw.customers" full_name: "p.raw.customers" }
+                          column_index_list: 0
+                          column_index_list: 1
+                          alias: "c"
+                      filter_expr
+                        resolved_function_call_base_node
+                          resolved_function_call_node
+                            type: BOOL
+                            function { name: "GoogleSQL:$equal" }
+                            signature_id: 42
+                            argument_list { resolved_column_ref_node { type: INT64 column: #7 customer_id INT64 } }
+                            argument_list { resolved_column_ref_node { type: INT64 column: #2 customer_id INT64 is_correlated: true } }
+        expr_list
+          column: #12 known BOOL
+          expr
+            resolved_subquery_expr_node
+              type: BOOL
+              subquery_type: IN
+              in_expr { resolved_column_ref_node { type: INT64 column: #2 customer_id INT64 } }
+              in_collation {  }
+              subquery
+                resolved_project_scan_node
+                  column_list: #9 customer_id INT64
+                  input_scan
+                    resolved_table_scan_node
+                      column_list: #9 customer_id INT64
+                      column_list: #10 country STRING
+                      table { name: "p.raw.customers" full_name: "p.raw.customers" }
+                      column_index_list: 0
+                      column_index_list: 1
+                      alias: ""
+        input_scan
+          resolved_table_scan_node
+            column_list: #1 order_id INT64
+            column_list: #2 customer_id INT64
+            column_list: #3 amount INT64
+            column_list: #4 status STRING
+            column_list: #5 ordered_on DATE
+            column_list: #6 updated_at TIMESTAMP
+            table { name: "p.raw.orders" full_name: "p.raw.orders" }
+            column_index_list: 0
+            column_index_list: 1
+            column_index_list: 2
+            column_index_list: 3
+            column_index_list: 4
+            column_index_list: 5
+            alias: "o"

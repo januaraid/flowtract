@@ -1,0 +1,1 @@
+MERGE `p.raw.customers` T USING (SELECT customer_id, ANY_VALUE(status) AS country FROM `p.raw.orders` GROUP BY customer_id) S ON T.customer_id = S.customer_id WHEN MATCHED THEN UPDATE SET country = S.country WHEN NOT MATCHED THEN INSERT (customer_id, country) VALUES (customer_id, country)

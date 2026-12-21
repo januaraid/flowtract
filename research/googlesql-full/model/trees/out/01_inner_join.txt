@@ -1,0 +1,51 @@
+resolved_statement
+  resolved_query_stmt_node
+    output_column_list { name: "order_id" column: #1 order_id INT64 }
+    output_column_list { name: "country" column: #8 country STRING }
+    query
+      resolved_project_scan_node
+        column_list: #1 order_id INT64
+        column_list: #8 country STRING
+        input_scan
+          resolved_join_scan_node
+            column_list: #1 order_id INT64
+            column_list: #2 customer_id INT64
+            column_list: #3 amount INT64
+            column_list: #4 status STRING
+            column_list: #5 ordered_on DATE
+            column_list: #6 updated_at TIMESTAMP
+            column_list: #7 customer_id INT64
+            column_list: #8 country STRING
+            join_type: INNER
+            left_scan
+              resolved_table_scan_node
+                column_list: #1 order_id INT64
+                column_list: #2 customer_id INT64
+                column_list: #3 amount INT64
+                column_list: #4 status STRING
+                column_list: #5 ordered_on DATE
+                column_list: #6 updated_at TIMESTAMP
+                table { name: "p.raw.orders" full_name: "p.raw.orders" }
+                column_index_list: 0
+                column_index_list: 1
+                column_index_list: 2
+                column_index_list: 3
+                column_index_list: 4
+                column_index_list: 5
+                alias: "o"
+            right_scan
+              resolved_table_scan_node
+                column_list: #7 customer_id INT64
+                column_list: #8 country STRING
+                table { name: "p.raw.customers" full_name: "p.raw.customers" }
+                column_index_list: 0
+                column_index_list: 1
+                alias: "c"
+            join_expr
+              resolved_function_call_base_node
+                resolved_function_call_node
+                  type: BOOL
+                  function { name: "GoogleSQL:$equal" }
+                  signature_id: 42
+                  argument_list { resolved_column_ref_node { type: INT64 column: #2 customer_id INT64 } }
+                  argument_list { resolved_column_ref_node { type: INT64 column: #7 customer_id INT64 } }

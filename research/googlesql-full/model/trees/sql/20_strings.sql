@@ -1,0 +1,1 @@
+SELECT UPPER(TRIM(status)) AS a, CONCAT(status, '-', CAST(order_id AS STRING)) AS b, SUBSTR(status, 1, 2) AS c, status LIKE 'a%' AS d, REGEXP_CONTAINS(status, r'^x') AS e, LENGTH(status) AS f, amount / 2 AS g, CAST(status AS INT64) AS h, SAFE_CAST(status AS INT64) AS i FROM `p.raw.orders`

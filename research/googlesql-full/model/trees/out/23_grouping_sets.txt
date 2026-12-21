@@ -1,0 +1,54 @@
+resolved_statement
+  resolved_query_stmt_node
+    output_column_list { name: "customer_id" column: #8 customer_id INT64 }
+    output_column_list { name: "status" column: #9 status STRING }
+    output_column_list { name: "s" column: #7 s INT64 }
+    query
+      resolved_project_scan_node
+        column_list: #8 customer_id INT64
+        column_list: #9 status STRING
+        column_list: #7 s INT64
+        input_scan
+          resolved_aggregate_scan_base_node
+            resolved_aggregate_scan_node
+              column_list: #8 customer_id INT64
+              column_list: #9 status STRING
+              column_list: #7 s INT64
+              input_scan
+                resolved_table_scan_node
+                  column_list: #1 order_id INT64
+                  column_list: #2 customer_id INT64
+                  column_list: #3 amount INT64
+                  column_list: #4 status STRING
+                  column_list: #5 ordered_on DATE
+                  column_list: #6 updated_at TIMESTAMP
+                  table { name: "p.raw.orders" full_name: "p.raw.orders" }
+                  column_index_list: 0
+                  column_index_list: 1
+                  column_index_list: 2
+                  column_index_list: 3
+                  column_index_list: 4
+                  column_index_list: 5
+                  alias: ""
+              group_by_list
+                column: #8 customer_id INT64
+                expr { resolved_column_ref_node { type: INT64 column: #2 customer_id INT64 } }
+              group_by_list { column: #9 status STRING expr { resolved_column_ref_node { type: STRING column: #4 status STRING } } }
+              aggregate_list
+                resolved_computed_column_impl_node
+                  resolved_computed_column_node
+                    column: #7 s INT64
+                    expr
+                      resolved_function_call_base_node
+                        resolved_non_scalar_function_call_base_node
+                          resolved_aggregate_function_call_node
+                            type: INT64
+                            function { name: "GoogleSQL:sum" }
+                            signature_id: 1410
+                            argument_list { resolved_column_ref_node { type: INT64 column: #3 amount INT64 } }
+                            distinct: false
+                            null_handling_modifier: DEFAULT_NULL_HANDLING
+              grouping_set_list
+                resolved_rollup_node
+                  rollup_column_list { column_list { type: INT64 column: #8 customer_id INT64 } }
+                  rollup_column_list { column_list { type: STRING column: #9 status STRING } }

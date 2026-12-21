@@ -1,0 +1,52 @@
+resolved_statement
+  resolved_query_stmt_node
+    output_column_list { name: "basket_id" column: #1 basket_id INT64 }
+    output_column_list { name: "sku" column: #6 sku STRING }
+    output_column_list { name: "qty" column: #7 qty INT64 }
+    output_column_list { name: "off" column: #5 off INT64 }
+    query
+      resolved_project_scan_node
+        column_list: #1 basket_id INT64
+        column_list: #6 sku STRING
+        column_list: #7 qty INT64
+        column_list: #5 off INT64
+        expr_list
+          column: #6 sku STRING
+          expr
+            resolved_get_struct_field_node
+              type: STRING
+              expr
+                resolved_column_ref_node { type: STRUCT<sku STRING, qty INT64> column: #4 i STRUCT<sku STRING, qty INT64> }
+              field_idx: 0
+              field_expr_is_positional: false
+        expr_list
+          column: #7 qty INT64
+          expr
+            resolved_get_struct_field_node
+              type: INT64
+              expr
+                resolved_column_ref_node { type: STRUCT<sku STRING, qty INT64> column: #4 i STRUCT<sku STRING, qty INT64> }
+              field_idx: 1
+              field_expr_is_positional: false
+        input_scan
+          resolved_array_scan_node
+            column_list: #1 basket_id INT64
+            column_list: #2 items ARRAY<STRUCT<sku STRING, qty INT64>>
+            column_list: #3 tags ARRAY<STRING>
+            column_list: #4 i STRUCT<sku STRING, qty INT64>
+            column_list: #5 off INT64
+            input_scan
+              resolved_table_scan_node
+                column_list: #1 basket_id INT64
+                column_list: #2 items ARRAY<STRUCT<sku STRING, qty INT64>>
+                column_list: #3 tags ARRAY<STRING>
+                table { name: "p.raw.baskets" full_name: "p.raw.baskets" }
+                column_index_list: 0
+                column_index_list: 1
+                column_index_list: 2
+                alias: "b"
+            array_expr_list
+              resolved_column_ref_node { type: ARRAY<STRUCT<sku STRING, qty INT64>> column: #2 items ARRAY<STRUCT<sku STRING, qty INT64>> }
+            element_column_list: #4 i STRUCT<sku STRING, qty INT64>
+            array_offset_column { column: #5 off INT64 }
+            is_outer: false
