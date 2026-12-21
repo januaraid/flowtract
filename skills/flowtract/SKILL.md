@@ -24,7 +24,12 @@ from the command line itself, not from this file:
 
 - **Start in a Dataform or dbt project**: the user installs Flowtract and Lean (`README.txt` of the
   release archive). `flowtract init --out flowtract` writes a new Lean project there (it never
-  replaces a file); then run `lake update` and `lake build` in it. For an existing project,
+  replaces a file); then, in it: if the packages directory of the project (.lake/packages) has a
+  link in it, is one, or has a package you do not know to be a sound repository of its own, remove
+  it first (of a link only the link, not what it leads to), and then run
+  `lake update flowtract-formal` and `lake build` in the project (this moves the Flowtract Lean
+  package only; every other package stays at the revision lake-manifest.json pins) — the same
+  words `flowtract` prints after `init` and `upgrade`. For an existing project,
   `flowtract upgrade --project <dir>` reports how to bring it to the installed release and the
   steps of migrating the specification; run it with `--apply yes` only when the user agrees,
   because it changes their `lakefile.toml` and `lean-toolchain`.

@@ -5,13 +5,20 @@
 //! hands it over, and puts the files of the answer in place; it decides nothing about their content.
 //!
 //! What the shell does, and what is therefore a trust boundary (`Flowtract.Effects`, external trust boundary):
-//! * `init`: it asks the translator which files it would write, looks which of them are there, and hands that
-//!   over. It writes the files of the answer only where none is (`create_new`, so that a file that appeared in
-//!   the meantime is never replaced); when one appeared, it removes the files it wrote in this run and ends with 3.
+//! * `init`: it asks the translator which paths matter (the files it would write and `Setup.initBlockers`),
+//!   looks which of them are there, and hands that over. It writes the files of the answer only where none is
+//!   (`create_new`, so that a file that appeared in the meantime is never replaced); when one appeared, it removes
+//!   the files it created in this run, and only those, and ends with 3.
 //! * `upgrade`: it reads `lakefile.toml` and `lean-toolchain` of the project and whether a `lakefile.lean` is
 //!   there, and hands that over. Before it writes a file of the answer, it reads the file again: when it is no
 //!   longer what was handed over, nothing is written and the run ends with 3. A file is replaced by writing a
-//!   new file beside it and renaming it over the old one.
+//!   new file `<name>.flowtract-upgrade` beside it and renaming it over the old one; when such a file is there
+//!   before the run writes anything, nothing is written and the run ends with 3 (the file is not the run's own,
+//!   and it is left alone).
+//! Writes that are not in the answer, and so outside `Flowtract.Effects` (a trust boundary of this shell): the
+//! removal of the files `init` created in the same run when it stops, and the temporary file of `upgrade`
+//! beside the file it replaces, which the rename consumes or which is removed after a failed write; both
+//! concern only files this run created itself.
 //! Neither starts any program but the translator, and neither connects to anything; `lake update` is a step the
 //! answer tells the user to run.
 
@@ -127,6 +134,7 @@ pub fn init(args: &[String], translator: &Path, tag: Option<&str>) -> Outcome {
     if let Some((p, _)) = answer.files.iter().find(|(p, _)| !paths.contains(p)) {
         return Outcome::Failed(format!("flowtract-translate --init answered a file it did not name before: {}", p));
     }
+    // the files this run created, and only those, are removed when it stops
     let mut written: Vec<PathBuf> = Vec::new();
     let undo = |written: &[PathBuf]| {
         for w in written.iter().rev() {
@@ -141,15 +149,20 @@ pub fn init(args: &[String], translator: &Path, tag: Option<&str>) -> Outcome {
                 return Outcome::Input(format!("the directory {} could not be created: {}; nothing was written", parent.display(), e));
             }
         }
-        let made = fs::OpenOptions::new().write(true).create_new(true).open(&path).and_then(|mut f| f.write_all(content.as_bytes()));
-        match made {
-            Ok(()) => written.push(path),
+        match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut f) => {
+                written.push(path.clone());
+                if let Err(e) = f.write_all(content.as_bytes()) {
+                    drop(f);
+                    undo(&written);
+                    return Outcome::Failed(format!("writing {} failed: {}; nothing was written", path.display(), e));
+                }
+            }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                 undo(&written);
                 return Outcome::Input(format!("{} appeared while init ran; init never replaces a file, and nothing was written", path.display()));
             }
             Err(e) => {
-                let _ = fs::remove_file(&path);
                 undo(&written);
                 return Outcome::Failed(format!("writing {} failed: {}; nothing was written", path.display(), e));
             }
@@ -222,11 +235,28 @@ pub fn upgrade(args: &[String], translator: &Path, tag: Option<&str>) -> Outcome
             Err(o) => return o,
         }
     }
+    // the temporary files: none may be there, before anything is written
+    let temporary = |name: &str| project.join(format!("{}.flowtract-upgrade", name));
+    if let Some(tmp) = answer.files.iter().map(|(n, _)| temporary(n)).find(|t| fs::symlink_metadata(t).is_ok()) {
+        return Outcome::Input(format!(
+            "{} is there: upgrade writes a new file under this name beside the file it replaces, and does not touch one it did not make. It may be left from an interrupted upgrade; look at it, remove or rename it, and run upgrade again. Nothing was changed",
+            tmp.display()
+        ));
+    }
     for (name, content) in &answer.files {
         let path = project.join(name);
-        let tmp = project.join(format!("{}.flowtract-upgrade", name));
-        let made = fs::OpenOptions::new().write(true).create_new(true).open(&tmp).and_then(|mut f| f.write_all(content.as_bytes())).and_then(|_| fs::rename(&tmp, &path));
-        if let Err(e) = made {
+        let tmp = temporary(name);
+        let mut f = match fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                return Outcome::Input(format!("{} appeared while upgrade ran; it was left alone (the files named before it in the answer may have been written)", tmp.display()));
+            }
+            Err(e) => return Outcome::Failed(format!("writing {} failed: {} (the files named before it in the answer may have been written)", tmp.display(), e)),
+        };
+        let made = f.write_all(content.as_bytes()).and_then(|_| f.sync_all());
+        drop(f);
+        if let Err(e) = made.and_then(|_| fs::rename(&tmp, &path)) {
+            // the temporary file is this run's own
             let _ = fs::remove_file(&tmp);
             return Outcome::Failed(format!("writing {} failed: {} (the files named before it in the answer may have been written)", path.display(), e));
         }

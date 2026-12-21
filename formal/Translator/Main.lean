@@ -82,8 +82,8 @@ decide is `Flowtract.Setup`, run as it is:
     flowtract-translate --init      {"options":[[name,value],…],"tag":null|"v…","existing":null|[path,…]}
     flowtract-translate --upgrade   {"options":…,"tag":…,"lakefileToml":null|"…","lakefileLean":bool,"toolchain":null|"…"}
 
-`--init` with `existing` null answers `{"need":[path,…]}`, the files `Setup.initFiles` would
-write, so that the shell can say which of them are there; with `existing` it answers
+`--init` with `existing` null answers `{"need":[path,…]}`, the paths `Setup.initNeed` asks about (the files `Setup.initFiles` would
+write and `Setup.initBlockers`), so that the shell can say which of them are there; with `existing` it answers
 `{"exit":n,"stdout":"…","stderr":"…","files":[{"name":…,"content":…},…]}` (`Setup.initAnswer`).
 `--upgrade` answers the same form (`Setup.upgradeAnswer`). The toolchain of the release is the
 one this executable was built with (`Lean.versionString`). Wrong use: status 2, with the
@@ -173,7 +173,7 @@ def main (args : List String) : IO UInt32 := do
       let root := (inv.get .moduleName).getD Setup.defaultRoot
       match j.getObjVal? "existing" with
       | .ok .null =>
-        let need := (Setup.initFiles release root).map (·.1)
+        let need := Setup.initNeed release root
         out.putStr (Lean.Json.mkObj [("need", .arr (need.map Lean.Json.str).toArray)]).compress
         out.putStr "\n"; out.flush; pure 0
       | .ok v =>

@@ -245,8 +245,15 @@ def analyzer_licences(stage):
         copy(f, out / "LICENSES" / f.name)
 
 
+def package_tag(tag):
+    """The tag of the Lean package of the release `tag` (v<version> -> lean-v<version>; owner decision 2026-12-18,
+    made by scripts/lean_package_tag.py): the same form `flowtract --version`, `flowtract init` and
+    `flowtract upgrade` write (Flowtract.Setup.packageTag)."""
+    return "lean-" + tag
+
+
 def require_entry(git, tag):
-    return f'[[require]]\nname = "{LEAN_PACKAGE}"\ngit = "{git}"\nrev = "{tag}"\nsubDir = "formal"\n'
+    return f'[[require]]\nname = "{LEAN_PACKAGE}"\ngit = "{git}"\nrev = "{package_tag(tag)}"\n'
 
 
 def examples(stage, git, tag):
@@ -290,6 +297,9 @@ def version_file(stage, tag, version, commit, name, triple, prefix, analyzer_ide
     if f"release tag: {tag}\n" not in said or f"commit: {commit}\n" not in said:
         fail("bin/flowtract --version does not name the tag and the commit given here: the executable was not built "
              "with FLOWTRACT_RELEASE_TAG and FLOWTRACT_RELEASE_COMMIT set to them. It printed:\n" + said)
+    if f'rev = "{package_tag(tag)}"' not in said:
+        fail(f"bin/flowtract --version does not name the Lean package tag {package_tag(tag)}, which the sample, VERSION "
+             "and README.txt name. It printed:\n" + said)
     module = re.search(r"analyzer module: sha256 ([0-9a-f]{64}) \(descriptor set: sha256 ([0-9a-f]{64})\)", said)
     if not module:
         fail("bin/flowtract --version names no analyzer module: the executable was built without the analyzer bundle")
@@ -310,7 +320,7 @@ def version_file(stage, tag, version, commit, name, triple, prefix, analyzer_ide
         ("target", name),
         ("rust-target", triple),
         ("repository", REPOSITORY),
-        ("lean-package", f'name = "{LEAN_PACKAGE}", git = "{REPOSITORY}", rev = "{tag}", subDir = "formal"'),
+        ("lean-package", f'name = "{LEAN_PACKAGE}", git = "{REPOSITORY}", rev = "{package_tag(tag)}"'),
         ("lean-toolchain", (ROOT / "formal" / "lean-toolchain").read_text(encoding="utf-8").strip()),
         ("lean", identity["lean"]),
         ("semantics-digest", identity["semanticsDigest"]),
@@ -448,11 +458,11 @@ def main():
     copy(ROOT / "skills" / "flowtract" / "SKILL.md", stage / "skills" / "flowtract" / "SKILL.md")
     said = version_file(stage, a.tag, version, a.commit, name, triple, prefix, a.analyzer_identity)
     readme = (ROOT / "distribution" / "README.txt").read_text(encoding="utf-8")
-    for key, value in (("@TAG@", a.tag), ("@VERSION@", version), ("@TARGET@", name), ("@COMMIT@", a.commit),
+    for key, value in (("@TAG@", a.tag), ("@PACKAGE_TAG@", package_tag(a.tag)), ("@VERSION@", version), ("@TARGET@", name), ("@COMMIT@", a.commit),
                        ("@TOOLCHAIN@", (ROOT / "formal" / "lean-toolchain").read_text(encoding="utf-8").strip()),
                        ("@TOP@", stage.name), ("@GIT@", a.require_git)):
         readme = readme.replace(key, value)
-    if re.search(r"@[A-Z]+@", readme):
+    if re.search(r"@[A-Z_]+@", readme):
         fail("distribution/README.txt has a placeholder this script does not know")
     (stage / "README.txt").write_text(readme, encoding="utf-8", newline="\n")
 
