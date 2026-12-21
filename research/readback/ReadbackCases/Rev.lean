@@ -8,7 +8,7 @@ division by zero, …). Constructed propositions, most of them false; none is pr
 them are in `cases/must-differ.txt`. -/
 
 namespace ReadbackCases.Rev
-open Flowtract.Sql
+open Flowtract.GoogleSql
 
 -- integer division and remainder by zero
 def modNonneg : Prop := ∀ a b : Int, 0 ≤ a % b
@@ -126,7 +126,7 @@ def cWild : Prop := ∀ n : Nat, n ≤ 3 ∧ (match n with | 0 => True | _ => n 
 end ReadbackCases.Rev3
 
 namespace ReadbackCases.Rev4
-open Flowtract.Sql
+open Flowtract.GoogleSql
 def cellNe : Prop := ∀ (r : Row), r[2]? ≠ none
 def cellSome : Prop := ∀ (r : Row), r[2]?.isSome = true
 def cellNoneEq : Prop := ∀ (r : Row) (i : Nat), i < r.length → r[i]? ≠ none

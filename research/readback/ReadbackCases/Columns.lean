@@ -8,7 +8,7 @@ other positions; one name is declared twice with another order; one has a column
 leaves out. Constructed propositions, not a specification. -/
 namespace ReadbackCases.Columns
 
-open Flowtract Flowtract.Sql
+open Flowtract Flowtract.GoogleSql
 
 def inputs : List Schema.Table := [
   { table := "t.a", columns := [{ name := "id", type := .int64 }, { name := "at", type := .timestamp }, { name := "amount", type := .int64 }] },
@@ -112,7 +112,7 @@ end ReadbackCases.Columns
 /-! A database computed from another one has no declared columns; a statement whose column names
 cannot be read leaves its table with positions, for every statement about it. -/
 namespace ReadbackCases.Columns
-open Flowtract Flowtract.Sql
+open Flowtract Flowtract.GoogleSql
 def swapDb (db : Database) : Database := fun n => (db n).map (·.map List.reverse)
 def dbLet : Prop := ∀ db : Database, let d := swapDb db; ∀ t, d "t.out1" = some t → ∀ r ∈ t, r[1]? ≠ some none
 def dbHave : Prop := ∀ db : Database, have d := swapDb db; ∀ t, d "t.out1" = some t → ∀ r ∈ t, r[1]? ≠ some none

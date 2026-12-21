@@ -20,7 +20,7 @@ Research prototype of E5-A.
 
 namespace ExampleJudgement.Shop
 
-open Flowtract Flowtract.Sql Flowtract.Verify ExampleJudgement
+open Flowtract Flowtract.GoogleSql Flowtract.Verify ExampleJudgement
 
 /-- **The proposition to prove for a verdict.** -/
 def exampleGoal (s : Sys) (ex : Example) (c : Claim) (v : Verdict) : Prop :=

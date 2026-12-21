@@ -10,7 +10,7 @@ proof (`ExampleJudgement.Shop.carried`); nothing is written by hand. The documen
 time, no path and no machine-specific value: two runs print the same bytes.
 -/
 
-open Lean Flowtract Flowtract.Sql Flowtract.Verify ExampleJudgement ExampleJudgement.Shop
+open Lean Flowtract Flowtract.GoogleSql Flowtract.Verify ExampleJudgement ExampleJudgement.Shop
 
 /-- INT64 as a decimal string, BOOL as a JSON boolean, NULL as `null`. -/
 def valueJson : Value → Json

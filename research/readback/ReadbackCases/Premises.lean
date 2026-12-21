@@ -7,7 +7,7 @@ columns and never too few. The expected answers stand beside the premises; a dif
 build of this module. Constructed premises, and a finite number of them: no proof.
 -/
 namespace ReadbackCases.Premises
-open Flowtract Flowtract.Sql Lean Meta
+open Flowtract Flowtract.GoogleSql Lean Meta
 
 /-- A premise about the table `t.a`, if it is there. -/
 def on (p : Table → Prop) : AssumptionDef := { tables := ["t.a"], pred := fun db => ∀ t, db "t.a" = some t → p t }

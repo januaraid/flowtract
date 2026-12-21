@@ -26,7 +26,7 @@ Two computable judgements, each proved sound once:
 
 namespace ExampleJudgement
 
-open Flowtract Flowtract.Sql
+open Flowtract Flowtract.GoogleSql
 
 /-- The verdict classes. -/
 inductive Verdict where

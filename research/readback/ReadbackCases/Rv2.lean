@@ -5,7 +5,7 @@ import Flowtract.Verify
 /-! Re-review cases (reviewer's own; not committed). -/
 
 namespace ReadbackCases.Rv2
-open Flowtract.Sql
+open Flowtract.GoogleSql
 
 /-! ## match variants -/
 -- nested, inner overlapping

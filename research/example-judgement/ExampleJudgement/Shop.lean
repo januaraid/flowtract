@@ -20,7 +20,7 @@ others are made for this study from the same statements.
 
 namespace ExampleJudgement.Shop
 
-open Flowtract Flowtract.Sql Flowtract.Verify ExampleJudgement
+open Flowtract Flowtract.GoogleSql Flowtract.Verify ExampleJudgement
 
 /-! ## The statements of the fixture as instances of the combinators -/
 

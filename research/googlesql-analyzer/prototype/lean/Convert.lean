@@ -1,6 +1,6 @@
 import Lean.Data.Json
 import Flowtract.Pipeline
-import Flowtract.Sql.CoreFns
+import Flowtract.GoogleSql.CoreFns
 
 /-!
 # Convert — Resolved AST (official proto, as JSON) into the formal model (research prototype)
@@ -8,7 +8,7 @@ import Flowtract.Sql.CoreFns
 Research code, not product code and not part of the formal specification.
 
 Input: the canonical proto JSON of an `AnyResolvedStatementProto` of the official GoogleSQL
-analyzer. Output: a `Flowtract.Sql.Query` — the type of the formal specification itself, no
+analyzer. Output: a `Flowtract.GoogleSql.Query` — the type of the formal specification itself, no
 parallel model — or a rejection that names the node and the field.
 
 ## The rule this file is an experiment for
@@ -37,7 +37,7 @@ specification). The finished query must lower (`lowerQ`).
 namespace Convert
 
 open Lean (Json)
-open Flowtract.Sql
+open Flowtract.GoogleSql
 
 /-- Why a statement was not converted: the class of the reason, where, and what. -/
 structure Reject where
@@ -499,7 +499,7 @@ def statement (j : Json) : Conv Converted := do
       fail "model-gate" "query" "lowerQ Registry.core rejects the converted query"
     pure ⟨q, src, outputs⟩
 
-/-! ## Canonical rendering: Lean syntax that elaborates against `Flowtract.Sql` -/
+/-! ## Canonical rendering: Lean syntax that elaborates against `Flowtract.GoogleSql` -/
 
 def renderTy : SqlType → String
   | .bool => ".bool"

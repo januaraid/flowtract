@@ -142,7 +142,7 @@ structure Phrase where
   /-- A condition on all arguments (the ones not shown included). -/
   guard : Array Expr → Bool := fun _ => true
 
-def isDatum (e : Expr) : Bool := e.isConstOf `Flowtract.Sql.Datum
+def isDatum (e : Expr) : Bool := e.isConstOf `Flowtract.GoogleSql.Datum
 
 /-- What the reading says after an arithmetic operation whose result depends on the type:
 the wording of the symbol reference of the catalog (`Generator.Math.rules`, field `mean`),
@@ -233,11 +233,11 @@ def terms : List Phrase := [
     guard := fun as => (as[1]?.map (·.isConstOf `Int.instNegInt)).getD false },
   { id := "unit", const := ``Unit.unit, arity := 0, phrase := "()" },
   -- value forms of the formal package
-  { id := "value-int", const := `Flowtract.Sql.Value.int, arity := 1, phrase := "NULL でない整数値 {0}" },
-  { id := "value-bool", const := `Flowtract.Sql.Value.bool, arity := 1, phrase := "NULL でない真偽値 {0}" },
-  { id := "value-null", const := `Flowtract.Sql.Value.null, arity := 0, phrase := "NULL" },
-  { id := "datum-int", const := `Flowtract.Sql.Datum.int, arity := 1, phrase := "整数値 {0}" },
-  { id := "datum-bool", const := `Flowtract.Sql.Datum.bool, arity := 1, phrase := "真偽値 {0}" },
+  { id := "value-int", const := `Flowtract.GoogleSql.Value.int, arity := 1, phrase := "NULL でない整数値 {0}" },
+  { id := "value-bool", const := `Flowtract.GoogleSql.Value.bool, arity := 1, phrase := "NULL でない真偽値 {0}" },
+  { id := "value-null", const := `Flowtract.GoogleSql.Value.null, arity := 0, phrase := "NULL" },
+  { id := "datum-int", const := `Flowtract.GoogleSql.Datum.int, arity := 1, phrase := "整数値 {0}" },
+  { id := "datum-bool", const := `Flowtract.GoogleSql.Datum.bool, arity := 1, phrase := "真偽値 {0}" },
   { id := "success", const := `Flowtract.Outcome.success, arity := 1, phrase := "成功（結果 {0}）" },
   { id := "failure", const := `Flowtract.Outcome.failure, arity := 0, phrase := "失敗" },
   { id := "divergence", const := `Flowtract.Outcome.divergence, arity := 0, phrase := "停止しない実行" }]

@@ -13,7 +13,7 @@ for hidden arguments, shadowed names, orders of quantifiers and structures.
 -/
 
 namespace ReadbackCases.G
-open Flowtract.Sql
+open Flowtract.GoogleSql
 
 -- 1 negation over a quantifier / implication / disjunction
 def n1a : Prop := ∀ (p : Nat → Prop), ¬ ∀ x, p x
@@ -137,7 +137,7 @@ def u2 : Prop := ∀ (n : Nat), (n : Int) - 1 < 0
 end ReadbackCases.G
 
 namespace ReadbackCases.G2
-open Flowtract.Sql
+open Flowtract.GoogleSql
 abbrev Amt := Nat
 abbrev Amts := List Nat
 def a1 : Prop := ∀ (x y : Amt), x - y = 0
@@ -197,7 +197,7 @@ def e20 : Prop := ∀ (x y z : Nat), x ≤ y ∧ y ≤ z
 end ReadbackCases.G2
 
 namespace ReadbackCases.P
-open Flowtract.Sql
+open Flowtract.GoogleSql
 -- shadowed names: the inner x, and the outer one
 def shadowInner : Prop := ∀ x : Nat, ∃ y : Nat, ∀ x : Nat, x ≤ y
 def shadowOuter : Prop := ∀ x : Nat, ∃ y : Nat, ∀ _ : Nat, x ≤ y

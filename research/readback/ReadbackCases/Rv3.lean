@@ -1,7 +1,7 @@
 import Std
 import Flowtract.Words.Sql
 namespace ReadbackCases.Rv3
-open Flowtract.Sql
+open Flowtract.GoogleSql
 def maxPolyJI : Prop := ∀ (α : Type) (i j : Max α) (a b : α), @max α j a b = @max α i a b
 def maxPolyIJ : Prop := ∀ (α : Type) (i j : Max α) (a b : α), @max α i a b = @max α j a b
 def maxPolyJJ : Prop := ∀ (α : Type) (i j : Max α) (a b : α), @max α j a b = @max α j a b

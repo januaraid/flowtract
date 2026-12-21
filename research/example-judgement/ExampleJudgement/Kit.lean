@@ -25,7 +25,7 @@ Research prototype of E5-A. Not part of the formal specification of Flowtract.
 
 namespace ExampleJudgement
 
-open Flowtract Flowtract.Sql Flowtract.Verify
+open Flowtract Flowtract.GoogleSql Flowtract.Verify
 
 /-! ## Shape of an output table -/
 

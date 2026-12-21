@@ -16,7 +16,7 @@ it; the helper writes the document from a decoded proto message, which has none)
 -/
 
 open Lean (Json)
-open Convert Flowtract.Sql
+open Convert Flowtract.GoogleSql
 
 /-- The analyzer the field rules of `Convert` were written against. A document from any
 other analyzer, proto schema or option set is rejected: the rules are not known to be
