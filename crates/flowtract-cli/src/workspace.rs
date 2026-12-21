@@ -232,7 +232,8 @@ const NOT_HANDED_ON: [&str; 7] = ["LEAN_PATH", "LEAN_SRC_PATH", "LEAN_GITHASH", 
 pub(crate) struct Compiled {
     /// lake finds what it compiled up to date with the present sources.
     pub(crate) up_to_date: Option<String>,
-    /// Every directory that is read is one lake compiles into (or, for the sources, reads).
+    /// Every directory that is read is one lake compiles into (or, for the sources, reads), and no module lies
+    /// compiled in two of them.
     pub(crate) directories: Option<String>,
     /// Nothing that is read changed from before lake was asked until all was read (`Seen`).
     pub(crate) unchanged: Option<String>,
@@ -313,7 +314,10 @@ pub(crate) const CHANGED: &str = "files of the project were changed while the ca
 /// reads while it is compiled is not among what lake compares: what the answer is worth for a saved result is
 /// judged by `Flowtract.Verify.Saved.compiledIsPresent`. The compiled modules lake speaks about are those of the
 /// lakefile, which can be in another directory than the one `[catalog] lib` names: lake is asked for its directories
-/// too (`lake env`, which prints them and compiles nothing), and every directory of `read` has to be one of them.
+/// too (`lake env`, which prints them and compiles nothing), and every directory of `read` has to be one of them. A
+/// module that was moved from the project to a package (or back) leaves its compiled file where it was: lake speaks of
+/// the one it compiles now, and the generator reads the one it finds first; so a module that lies in two of the
+/// directories is refused (`twice`).
 pub(crate) fn compiled(dir: &Path, modules: &[String], read: &[ReadFrom], required: &[PathBuf], bounds: &Bounds, stopped: impl Fn(Stopped) -> Outcome) -> Result<Compiled, Outcome> {
     let not = |up_to_date: Option<String>, directories: Option<String>| Ok(Compiled { up_to_date, directories, unchanged: None });
     let unknown = |why: String| {
@@ -370,7 +374,33 @@ pub(crate) fn compiled(dir: &Path, modules: &[String], read: &[ReadFrom], requir
     }
 }
 
-/// The first directory of `read` that is none of lake's, in words; `said`: what `lake env` printed. lake names the
+/// The first module that lies compiled in two of the directories `of` (each resolved), with the two.
+fn twice(of: &[PathBuf]) -> Option<(String, &PathBuf, &PathBuf)> {
+    let mut found: std::collections::BTreeMap<PathBuf, &PathBuf> = std::collections::BTreeMap::new();
+    for (i, top) in of.iter().enumerate().filter(|(i, top)| !of[..*i].contains(top)) {
+        let mut open = vec![top.clone()];
+        while let Some(at) = open.pop() {
+            for entry in fs::read_dir(&at).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                    // one of the directories inside another is looked at by itself
+                    if !of.contains(&path) {
+                        open.push(path);
+                    }
+                } else if path.extension().is_some_and(|e| e == "olean") {
+                    let Ok(module) = path.strip_prefix(top) else { continue };
+                    if let Some(first) = found.insert(module.to_path_buf(), &of[i]) {
+                        let name: Vec<String> = module.with_extension("").iter().map(|c| c.to_string_lossy().into_owned()).collect();
+                        return Some((name.join("."), first, &of[i]));
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The first directory of `read` that is none of lake's, or the first module that is in two of them, in words; `said`: what `lake env` printed. lake names the
 /// directories of the project and of its packages in one list, so a directory read as one of the project itself is also
 /// refused when it lies in a package of `required` (one that does not contain the project). No path outside the project
 /// is named: the words can stand in the catalog.
@@ -385,13 +415,18 @@ fn other_directory(dir: &Path, read: &[ReadFrom], required: &[PathBuf], said: &s
     let home = located(dir).unwrap_or_else(|| dir.to_path_buf());
     let of_a_package = |at: &Path| required.iter().filter_map(|p| located(p)).any(|p| at.starts_with(&p) && !home.starts_with(&p));
     let inside = |of: &[PathBuf]| -> String {
-        let own: Vec<String> = of.iter().filter_map(|p| p.strip_prefix(&home).ok()).filter(|p| !p.starts_with(".lake/packages")).map(|p| if p.as_os_str().is_empty() { ".".to_string() } else { p.display().to_string().replace('\\', "/") }).collect();
+        let own: Vec<String> = of.iter().filter_map(|p| p.strip_prefix(&home).ok()).filter(|p| !p.starts_with(".lake/packages") && !of_a_package(&home.join(p))).map(|p| if p.as_os_str().is_empty() { ".".to_string() } else { p.display().to_string().replace('\\', "/") }).collect();
         if own.is_empty() { "a directory outside the project".to_string() } else { own.join(", ") }
     };
-    let other = read.iter().find(|r| {
+    // what the generator can find a compiled module in, and what lake compiles into
+    let all: Vec<PathBuf> = read.iter().filter(|r| !r.sources).map(|r| located(&r.at).unwrap_or_else(|| r.at.clone())).chain(compiled.iter().cloned()).collect();
+    let Some(other) = read.iter().find(|r| {
         let at = located(&r.at).unwrap_or_else(|| r.at.clone());
         !(if r.sources { &sources } else { &compiled }).contains(&at) || (r.own && of_a_package(&at))
-    })?;
+    }) else {
+        let place = |p: &Path| p.strip_prefix(&home).map(|p| p.display().to_string().replace('\\', "/")).unwrap_or_else(|_| "a directory outside the project".to_string());
+        return twice(&all).map(|(module, a, b)| format!("the compiled module {} lies in two of the directories that are read ({} and {}), so one of the two can be left over from before the module was moved, and be the one that is read. What to do: delete its compiled files (.olean, .ilean, .trace) in the directory of the project or package that has no source of it any more (others can follow); {}; then generate the catalog again", module, place(a), place(b), packages::advice(dir, Lake::Modules)));
+    };
     Some(match other.sources {
         false => format!("the catalog reads the compiled modules in {}, and lake compiles this project into another directory ({}). What to do: let flowtract.toml name the directory lake compiles into, or unset LEAN_PATH if that names the other one; then generate the catalog again", other.called, inside(&compiled)),
         true => format!("the catalog reads the sources in {}, and lake compiles those of another directory ({}). What to do: let flowtract.toml name the directory of the sources lake compiles; then generate the catalog again", other.called, inside(&sources)),

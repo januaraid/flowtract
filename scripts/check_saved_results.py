@@ -69,8 +69,8 @@ def docs(r, project, out, args=(), env=None):
     return p.returncode, p.stdout + p.stderr, json.loads(part.read_text(encoding="utf-8")) if p.returncode == 0 and part.is_file() else None
 
 
-def lake(r, project):
-    p = subprocess.run(["lake", "build"], cwd=project, capture_output=True, env=r.env)
+def lake(r, project, *targets):
+    p = subprocess.run(["lake", "build", *targets], cwd=project, capture_output=True, env=r.env)
     assert p.returncode == 0, text(p.stdout + p.stderr)
 
 
@@ -227,6 +227,18 @@ def check_directories(x):
     code, said, _ = docs(r, project, x.fresh("catalog"))
     check(code == 0 and '"compiledUpToDate":false' in text(said) and "helper/.lake/build/lib/lean (lib in flowtract.toml)" in text(said), f"lib names the build directory of a required package: said (exit {code}: {text(said)[:400]})")
     replace_in(toml, 'lib = "helper/.lake/build/lib/lean"', 'lib = ".lake/build/lib/lean"')
+    # the same modules compiled in the project and in the package: which one is read is not left to the order
+    code, said, _ = docs(r, project, x.fresh("catalog"))
+    check(code == 0 and '"compiledUpToDate":false' in text(said) and "lies in two of the directories" in text(said), f"modules compiled in the project and in a package: said (exit {code}: {text(said)[:400]})")
+    shutil.rmtree(helper / ".lake" / "build" / "lib" / "lean" / "Shop")
+    (helper / ".lake" / "build" / "lib" / "lean" / "Shop.olean").unlink(missing_ok=True)
+    # a module of the package that the project had before: its older compiled file is still in the project
+    leftover, compiled = project / ".lake" / "build" / "lib" / "lean" / "Helper.olean", helper / ".lake" / "build" / "lib" / "lean" / "Helper.olean"
+    lake(r, project, "Helper")
+    shutil.copyfile(compiled, leftover)
+    code, said, _ = docs(r, project, x.fresh("catalog"))
+    check(code == 0 and '"compiledUpToDate":false' in text(said) and "the compiled module Helper lies in two" in text(said) and x.tmp.name not in text(said).split("older than its Lean sources:")[-1], f"a leftover of a module that moved to a package: said (exit {code}: {text(said)[:400]})")
+    leftover.unlink()
     code, said, _ = docs(r, project, x.fresh("catalog"))
     check(code == 0 and '"compiledUpToDate":true' in text(said), f"the same project with its own directory is current (exit {code}: {text(said)[:400]})")
     replace_in(toml, 'lib = ".lake/build/lib/lean"', 'lib = ".lake/kept"')

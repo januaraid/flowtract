@@ -25,7 +25,8 @@ change of names. From an earlier build, follow the steps of `v0.1.0-dev.3` below
   showed the older requirements beside a saved result of the present ones. `docs` now asks `lake`
   (it builds and fetches nothing) whether its modules are up to date and where they are, compares
   that with the directories it reads (`lib` and `src` in `flowtract.toml`, the packages,
-  `LEAN_PATH`), and looks whether the files changed while it read them. If one of these does not
+  `LEAN_PATH`), looks whether a module lies compiled in two of them (left over after it was moved to
+  a package), and whether the files changed while it read them. If one of these does not
   hold or is not known, it warns with the reason, writes `"compiledUpToDate": false` in its answer
   (`"baselineUpToDate"` for a baseline), says it in one sentence on the overview of the catalog,
   and shows a saved result as one whose correspondence cannot be confirmed. What to do, as a rule:

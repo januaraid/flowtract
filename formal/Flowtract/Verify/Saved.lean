@@ -617,7 +617,7 @@ is not known. The comparison of directories and of files is made on the real fil
 成り立たない（または分からない）理由。
 
 * `upToDate` — `lake` が、自分のコンパイル済みのモジュールは現在のソースについて最新だと答えた。
-* `directories` — 読んだ場所は、どれも、`lake` がコンパイルの結果を置く場所である。
+* `directories` — 読んだ場所は、どれも、`lake` がコンパイルの結果を置く場所で、同じモジュールが 2 か所に無い。
 * `unchanged` — `lake` に尋ねる前から読み終えるまで、読むファイルは変わっていない。
 
 例: `flowtract.toml` の `lib` が、以前のコンパイル結果の写しを指していると、`directories` が成り立たない。 -/
