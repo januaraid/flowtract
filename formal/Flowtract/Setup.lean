@@ -178,7 +178,7 @@ def upgradeFormat : String := "flowtract-upgrade-output/1"
 
 /-- What a user does after `init`. -/
 def initSteps (dir : String) : List String :=
-  ["In " ++ dir ++ ": " ++ Verify.renewPackages ++ ". That fetches the formal package of this release; Flowtract fetches nothing.",
+  ["Fetch the formal package of this release in " ++ dir ++ " (Flowtract fetches nothing). " ++ Verify.renewPackages ++ ".",
    "Declare the schemas of the external input tables: obtain the table metadata with the permission of the people who own the environment, `flowtract import-bq-schema <Constant> < metadata.json`, put the declaration into Inputs.lean, delete the metadata file.",
    "Compile the pipeline with Dataform (`dataform compile --json`) or dbt (`dbt compile`), as you run it.",
    "Write the requirements of a final table: `flowtract instruct --task formalize --project " ++ dir ++ " --target <the full table name> --out <a directory outside the project>`.",
@@ -449,7 +449,7 @@ def migrations : List Migration :=
       how := "For every requirement system, write one list `List OutputColumn` of the final table — the columns its readers rely on, not a copy of the SQL — and use it as `columns` in every statement of that target. `flowtract translate` shows the columns the present SQL gives, as a fact of the SQL; `flowtract check --artifact requirement` reports statements of one target whose columns differ, and `flowtract verify` compares them with the SQL." },
     { since := "every upgrade"
       what := "The formal package and the executable belong to one release: a project built against another version of the package is refused by `flowtract verify`."
-      how := "After the change: " ++ Verify.renewPackages ++ ". Then `flowtract check --artifact requirement --project <dir>` and `flowtract verify` for every target; correct what they report." } ]
+      how := Verify.renewPackages ++ ". After that, `flowtract check --artifact requirement --project <dir>` and `flowtract verify` for every target; correct what they report." } ]
 
 /-- Whether `lean-toolchain` differs from the toolchain of the release. -/
 def toolchainChanges (r : Release) (p : ProjectFiles) : Bool :=
