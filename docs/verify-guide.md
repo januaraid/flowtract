@@ -466,7 +466,7 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
   テーブルごとに、列の名前（`columns`）と型（`columnTypes`）が並ぶので、NULL の型も分かる。作業パッケージと `translate` の答えの中のモデルの式でも、INT64 の定数の値は文字列である。
   この書き方は、形式の `/2` の版からである（`translate` は `flowtract-translate-output/2` のまま）。
 - **形式の版。** 今の形式は `flowtract-verify-output/4`・`flowtract-work-package/3`・`flowtract-check-output/3` である。
-  `flowtract-verify-output/4` は、`/3` から項目 `unusedEvidence`（申告した証明目標が今回の目標と違う証拠の一覧）を除いたものである。製品の証拠は証明目標を申告しないので、この一覧は、命題のキーに重複の無い仕様では、製品の実行でいつも空だった（定理 `Flowtract.Verify.unused_nil`）。キーに重複のある仕様は整っておらず、入力が使えないもの（終了コード 3）として、その理由とともに終わる。
+  `flowtract-verify-output/4` は、`/3` から項目 `unusedEvidence`（申告した証明目標が今回の目標と違う証拠の一覧）を除いたものである。製品の証拠は証明目標を申告しないので、この一覧は、命題のキーに重複の無い仕様では、製品の実行でいつも空だった（定理 `Flowtract.Verify.unused_nil`）。キーに重複のある仕様は整っておらず、検証は成り立たない（多くは入力が使えないものとして、終了コード 3）。
   `/3` と `/2` の違いは、項目の形ではなく意味である:
   REQUIRED の列に NULL が無いことが目標の前提に入ったので、「proved」が語る入力の範囲が変わった。`/2` の報告の「proved」は、REQUIRED の列に NULL を持つ入力についても述べていた。
   古い版の文書を、今の版として読んではならない。
