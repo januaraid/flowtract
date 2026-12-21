@@ -3,6 +3,7 @@ import Flowtract.Verify.Render
 import Flowtract.Effects
 import Verifier.Facts
 import Verifier.Instructions
+import Flowtract.SelfDescription
 import Verifier.Authoring
 import Verifier.SavedResults
 import Generator.Formal
@@ -419,31 +420,17 @@ def plan (operation : String) (options : List (String × String)) : Except End P
   let inv ← match Cli.parse ⟨operation, options⟩ with
     | .ok inv => pure inv
     | .error e => throw (endOf sh (.usage e) (usageMessage e))
-  if (inv.get .requirements).isSome then
-    throw (unsupported sh "the option --requirements (a specification outside the project) is not implemented; the requirement systems are read from the project")
-  let mode ← match inv.operation with
-    | .verify => pure Mode.verify
-    | .check =>
-      if Cli.artifactOf inv.options == some .proof then pure Mode.checkProof else pure Mode.checkRequirement
+  -- the combinations this version does not build: one judgement with `describe` (`SelfDescription.formGap`)
+  if let some what := SelfDescription.formGap inv then
+    throw (unsupported sh what)
+  let mode := match inv.operation with
+    | .verify => Mode.verify
+    | .check => if Cli.artifactOf inv.options == some .proof then Mode.checkProof else Mode.checkRequirement
     | _ =>
       match Cli.taskOf inv.options with
-      | some .prove =>
-        if (inv.get .project).isNone || (inv.get .compiled).isNone then
-          throw (unsupported sh "this version gives the work package of proving for a pipeline of a project only (--project, --compiled, --target and the three axes)")
-        else pure Mode.prove
-      | some .formalize | some .amend =>
-        if (inv.get .project).isNone then
-          throw (unsupported sh "this version gives the work package of a requirement for a Lean project only (--project and --target); a project is prepared with flowtract init")
-        else if (inv.get .compiled).isSome then
-          throw (unsupported sh "this version gives the work package of a requirement without a pipeline: leave out --compiled and the three axes (flowtract translate shows what the present SQL does; it is not the requirement)")
-        else pure Mode.author
-      | some .repair =>
-        if Cli.artifactOf inv.options == some .proof then
-          throw (unsupported sh "this version repairs a requirement only (--artifact requirement); for proofs, `flowtract check --artifact proof` lists the problems and `flowtract instruct --task prove` gives the goals again")
-        else if (inv.get .project).isNone then
-          throw (unsupported sh "this version repairs a requirement of a Lean project only (--project)")
-        else pure Mode.repairRequirement
-      | none => throw (unsupported sh "no task")
+      | some .prove => Mode.prove
+      | some .formalize | some .amend => Mode.author
+      | _ => Mode.repairRequirement
   let translateOptions := options.filter fun o => pipelineNames.contains o.1
   if mode != .checkRequirement && mode != .author && mode != .repairRequirement then
     match proceed? translateOptions with

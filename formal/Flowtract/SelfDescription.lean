@@ -74,9 +74,40 @@ def aids : List (String × String) :=
    ("flowtract import-bq-schema <Constant>", "Converts table metadata (the JSON of `bq show --format=json`) on the standard input into the Lean declaration of a declared schema on the standard output. Connects to nothing; obtaining the metadata is done outside Flowtract, with the permission of the people who own the environment."),
    ("flowtract build-record", "What this executable was built from and for (the analyzer module, the machine code compiled from it, the target).")]
 
+/-- **The combinations of options this version does not build** (end 4), with the reason; none for
+a combination it builds. The verifier refuses with this judgement (`plan` in Verifier/Main.lean),
+and `builtForms` says the same in words for `describe`; the checks below this definition run one
+invocation of each line of `builtForms` through it, so that the two cannot drift apart unnoticed.
+
+意味: この版が作っていないオプションの組み合わせ（終了コード 4）と、その理由。作っている組み合わせでは無い。 -/
+def formGap (inv : Cli.Invocation) : Option String :=
+  if (inv.get .requirements).isSome then
+    some "the option --requirements (a specification outside the project) is not implemented; the requirement systems are read from the project"
+  else match inv.operation with
+  | .instruct =>
+    match Cli.taskOf inv.options with
+    | some .prove =>
+      if (inv.get .project).isNone || (inv.get .compiled).isNone then
+        some "this version gives the work package of proving for a pipeline of a project only (--project, --compiled, --target and the three axes)"
+      else none
+    | some .formalize | some .amend =>
+      if (inv.get .project).isNone then
+        some "this version gives the work package of a requirement for a Lean project only (--project and --target); a project is prepared with flowtract init"
+      else if (inv.get .compiled).isSome then
+        some "this version gives the work package of a requirement without a pipeline: leave out --compiled and the three axes (flowtract translate shows what the present SQL does; it is not the requirement)"
+      else none
+    | some .repair =>
+      if Cli.artifactOf inv.options == some .proof then
+        some "this version repairs a requirement only (--artifact requirement); for proofs, `flowtract check --artifact proof` lists the problems and `flowtract instruct --task prove` gives the goals again"
+      else if (inv.get .project).isNone then
+        some "this version repairs a requirement of a Lean project only (--project)"
+      else none
+    | none => some "no task"
+  | _ => none
+
 /-- The forms of the operations that this version builds, where `operations` lists more options than
-one form takes: the other combinations end with 4 (not supported in this version) or 2 (wrong use).
-A statement about the present program (Verifier/Main.lean), kept here by hand. -/
+one form takes: the other combinations end with 4 (not supported in this version, `formGap`) or 2
+(wrong use). -/
 def builtForms : List String :=
   ["instruct --task prove: with a pipeline (--project, --compiled [--compiled-incremental, --compiled-full-refresh], --target, --framework, --dialect, --engine).",
    "instruct --task formalize | amend: with --project and --target, without a pipeline (with --compiled: 4; flowtract read and flowtract translate show what the present SQL does, as facts, not as the requirement).",
@@ -84,6 +115,37 @@ def builtForms : List String :=
    "check --artifact requirement: --project [--target]; check --artifact proof and verify: with a pipeline, as instruct --task prove.",
    "--requirements (a specification outside the project): 4 in check, instruct and verify.",
    "init: --out [--name]; upgrade: --project [--apply yes]."]
+
+/-- Whether a command line is built (`formGap` gives none); false for a command line that is wrong use. -/
+def built (op : String) (opts : List (String × String)) : Bool :=
+  match Cli.parse ⟨op, opts⟩ with
+  | .ok inv => (formGap inv).isNone
+  | .error _ => false
+
+/-- Whether a command line is wrong use or not built. -/
+def notBuilt (op : String) (opts : List (String × String)) : Bool :=
+  match Cli.parse ⟨op, opts⟩ with
+  | .ok inv => (formGap inv).isSome
+  | .error _ => false
+
+-- One invocation per line of `builtForms`, judged by `formGap` (run when this module is built).
+private def pipe : List (String × String) :=
+  [("project", "p"), ("compiled", "c.json"), ("target", "a.b.c"), ("framework", "dataform"), ("dialect", "googlesql"), ("engine", "bigquery")]
+#guard built "instruct" ([("task", "prove")] ++ pipe)
+#guard built "instruct" [("task", "formalize"), ("project", "p"), ("target", "a.b.c")]
+#guard built "instruct" [("task", "amend"), ("project", "p"), ("target", "a.b.c")]
+#guard notBuilt "instruct" ([("task", "formalize")] ++ pipe)
+#guard built "instruct" [("task", "repair"), ("artifact", "requirement"), ("project", "p")]
+#guard built "instruct" [("task", "repair"), ("artifact", "requirement"), ("project", "p"), ("target", "a.b.c")]
+#guard notBuilt "instruct" ([("task", "repair"), ("artifact", "proof")] ++ pipe)
+#guard built "check" [("artifact", "requirement"), ("project", "p")]
+#guard built "check" ([("artifact", "proof")] ++ pipe)
+#guard built "verify" pipe
+#guard notBuilt "verify" (pipe ++ [("requirements", "r")])
+#guard notBuilt "check" [("artifact", "requirement"), ("project", "p"), ("requirements", "r")]
+#guard built "init" [("out", "o")]
+#guard built "init" [("out", "o"), ("name", "Shop")]
+#guard built "upgrade" [("project", "p"), ("apply", "yes")]
 
 def message : String :=
   "DESCRIPTION OF THE COMMAND LINE AND OF THE WORK; NOTHING WAS READ, VERIFIED OR CHECKED."

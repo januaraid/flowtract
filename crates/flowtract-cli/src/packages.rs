@@ -525,7 +525,7 @@ mod tests {
         ("flowtract-cli/src/verify.rs", "and runs lake build in the copy"),
         ("flowtract-cli/src/verify.rs", "makes lake build more than was asked for"),
         ("Flowtract/Traceability.lean", "変更は lake に見えず、lake build でも直らない"),
-        ("Flowtract/Verify/Render.lean", "remove it first (of a link only the link, not what it leads to), and then run lake update and lake build in the project"),
+        ("Flowtract/Verify/Render.lean", "remove it first (of a link only the link, not what it leads to), and then run lake update flowtract-formal and lake build in the project"),
         ("Flowtract/Verify/Render.lean", "has lake build that copy"),
         ("Flowtract/Verify/ReportJa.lean", "has lake build that copy"),
         ("Flowtract/Verify/ReportJa.lean", "flowtract は、lake を起動する前に"),

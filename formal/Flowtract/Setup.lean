@@ -150,6 +150,17 @@ def initFiles (r : Release) (root : String) : List (String × String) :=
        "",
        "end " ++ root]) ]
 
+/-- Files that are not written by `init` but make the output directory a Lake project already: a
+`lakefile.lean` beside the `lakefile.toml` it would write, or a `lake-manifest.json` of another
+project. When one is there, `init` writes nothing, as for its own files.
+
+意味: `init` は書かないが、あれば出力先が既に Lake のプロジェクトであることを示すファイル。 -/
+def initBlockers : List String := ["lakefile.lean", "lake-manifest.json"]
+
+/-- The paths whose presence `init` asks the shell about: the files it writes and `initBlockers`. -/
+def initNeed (r : Release) (root : String) : List String :=
+  (initFiles r root).map (·.1) ++ initBlockers
+
 /-- The answer of `init` and `upgrade`: exit code, what is printed, the one line on the standard
 error, and the files to write (path and content). -/
 structure Answer where
@@ -173,12 +184,13 @@ def initSteps (dir : String) : List String :=
    "Write the requirements of a final table: `flowtract instruct --task formalize --project " ++ dir ++ " --target <the full table name> --out <a directory outside the project>`.",
    "Read `flowtract describe` for the operations and the rules of the work."]
 
-/-- **What `init` writes**, given the files of `initFiles` that exist already (`existing`): all of
-them when none is there, otherwise nothing.
+/-- **What `init` writes**, given the paths of `need` that exist already (`existing`): all the
+files when none of `need` is there, otherwise nothing.
 
-意味: `init` が書くもの。書くファイルのどれも無ければ全部、一つでもあれば何も書かない。 -/
-def initWrites (files : List (String × String)) (existing : List String) : List (String × String) :=
-  if ((files.map (·.1)).filter existing.contains).isEmpty then files else []
+意味: `init` が書くもの。確かめるパスのどれも無ければ全部、一つでもあれば何も書かない。 -/
+def initWrites (need : List String) (files : List (String × String)) (existing : List String) :
+    List (String × String) :=
+  if (need.filter existing.contains).isEmpty then files else []
 
 /-- **What `init` answers**, given the files of `initFiles` that exist already (`existing`).
 
@@ -187,17 +199,17 @@ def initAnswer (r : Release) (inv : Cli.Invocation) (existing : List String) : A
   let root := (inv.get .moduleName).getD defaultRoot
   let dir := (inv.get .out).getD "."
   let files := initFiles r root
-  let there := (files.map (·.1)).filter existing.contains
+  let there := (initNeed r root).filter existing.contains
   let json := inv.format == .json
   let ok := there.isEmpty
   let message := if ok then
       "PROJECT PREPARED in " ++ dir ++ " (" ++ toString files.length ++ " files); NOTHING WAS VERIFIED." ++
         (if r.tag.isNone then " This executable is not a release: lakefile.toml names no revision of the formal package (see the comment in it)." else "")
     else
-      "unusable input: these files of a new project exist already in " ++ dir ++ ": " ++
-        ", ".intercalate there ++ ". init writes into a directory without them and never replaces a file; nothing was written"
+      "unusable input: these files exist already in " ++ dir ++ ": " ++
+        ", ".intercalate there ++ ". init writes a new project only into a directory that has none of its files and is no Lake project (no lakefile.lean, no lake-manifest.json), and never replaces a file; for a project that exists, use flowtract upgrade. Nothing was written"
   { exit := if ok then 0 else 3
-    files := initWrites files existing
+    files := initWrites (initNeed r root) files existing
     stderr := message ++ "\n"
     stdout :=
       if json then
@@ -216,34 +228,34 @@ not find. -/
 theorem init_writes_nothing_over (r : Release) (inv : Cli.Invocation) (existing : List String)
     (f : String × String) (h : f ∈ (initAnswer r inv existing).files) : f.1 ∉ existing := by
   intro hf
-  change f ∈ initWrites _ existing at h
+  change f ∈ initWrites _ _ existing at h
   unfold initWrites at h
   split at h
   · rename_i hthere
-    have hm : f.1 ∈ (List.map (·.1) (initFiles r ((inv.get .moduleName).getD defaultRoot))).filter
-        existing.contains := List.mem_filter.2 ⟨List.mem_map.2 ⟨f, h, rfl⟩, by simpa using hf⟩
+    have hm : f.1 ∈ (initNeed r ((inv.get .moduleName).getD defaultRoot)).filter existing.contains :=
+      List.mem_filter.2 ⟨List.mem_append_left _ (List.mem_map.2 ⟨f, h, rfl⟩), by simpa using hf⟩
     rw [List.isEmpty_iff] at hthere
     rw [hthere] at hm
     simp at hm
   · simp at h
 
-/-- 題名: init は、書くファイルのすべてを書くか、どれも書かない。一つでも既にあれば、何も書かない
+/-- 題名: init は、書くファイルのすべてを書くか、どれも書かない。書くファイルか lakefile.lean・lake-manifest.json が一つでも既にあれば、何も書かない
 
-**All or nothing**: the answer writes either every file of the new project or none, and none when
-one of them exists already. -/
+**All or nothing**: the answer writes either every file of the new project, when none of the files
+it writes and none of `initBlockers` is there, or none, when one of them is there. -/
 theorem init_all_or_nothing (r : Release) (inv : Cli.Invocation) (existing : List String) :
     ((initAnswer r inv existing).files = initFiles r ((inv.get .moduleName).getD defaultRoot) ∧
-      ∀ f ∈ initFiles r ((inv.get .moduleName).getD defaultRoot), f.1 ∉ existing) ∨
+      ∀ n ∈ initNeed r ((inv.get .moduleName).getD defaultRoot), n ∉ existing) ∨
     ((initAnswer r inv existing).files = [] ∧
-      ∃ f ∈ initFiles r ((inv.get .moduleName).getD defaultRoot), f.1 ∈ existing) := by
-  change (initWrites _ existing = _ ∧ _) ∨ (initWrites _ existing = [] ∧ _)
+      ∃ n ∈ initNeed r ((inv.get .moduleName).getD defaultRoot), n ∈ existing) := by
+  change (initWrites _ _ existing = _ ∧ _) ∨ (initWrites _ _ existing = [] ∧ _)
   unfold initWrites
   split
   · rename_i hthere
     left
-    refine ⟨rfl, fun f hf hmem => ?_⟩
-    have hm : f.1 ∈ (List.map (·.1) (initFiles r ((inv.get .moduleName).getD defaultRoot))).filter
-        existing.contains := List.mem_filter.2 ⟨List.mem_map.2 ⟨f, hf, rfl⟩, by simpa using hmem⟩
+    refine ⟨rfl, fun n hn hmem => ?_⟩
+    have hm : n ∈ (initNeed r ((inv.get .moduleName).getD defaultRoot)).filter existing.contains :=
+      List.mem_filter.2 ⟨hn, by simpa using hmem⟩
     rw [List.isEmpty_iff] at hthere
     rw [hthere] at hm
     simp at hm
@@ -252,8 +264,7 @@ theorem init_all_or_nothing (r : Release) (inv : Cli.Invocation) (existing : Lis
     refine ⟨rfl, ?_⟩
     obtain ⟨p, hp⟩ := List.exists_mem_of_ne_nil _ (by intro h0; exact hthere (List.isEmpty_iff.2 h0))
     obtain ⟨hp1, hp2⟩ := List.mem_filter.1 hp
-    obtain ⟨f, hf, rfl⟩ := List.mem_map.1 hp1
-    exact ⟨f, hf, by simpa using hp2⟩
+    exact ⟨p, hp1, by simpa using hp2⟩
 
 /-! ## `upgrade` -/
 
@@ -269,10 +280,18 @@ structure ProjectFiles where
   deriving DecidableEq, Repr
 
 /-- The lines of a text; a carriage return stays at the end of its line. -/
-def linesOf (s : String) : List String := s.splitOn "\n"
+def linesOf (s : String) : List String := (s.toList.splitOn '\n').map String.ofList
 
 /-- A text from its lines. -/
-def textOf (ls : List String) : String := "\n".intercalate ls
+def textOf (ls : List String) : String := String.ofList (['\n'].intercalate (ls.map String.toList))
+
+/-- 題名: 行に分けて戻した文字列は、元の文字列と同じである
+
+**Splitting into lines and joining them again gives the text back**, byte for byte: so a line
+`upgrade` does not change keeps its bytes, carriage returns included, and a file without changes
+is written as it was read. -/
+theorem textOf_linesOf (s : String) : textOf (linesOf s) = s := by
+  simp [textOf, linesOf, List.map_map, Function.comp_def, List.intercalate_splitOn]
 
 /-- The key of a line `key = value` of TOML, trimmed; none for any other line. -/
 def keyOf (l : String) : Option String :=
@@ -313,6 +332,12 @@ def formalBlock (ls : List String) : List (String × Nat) :=
     | some h => isFormalRequire ls h
     | none => false
 
+/-- Whether the requirement of the formal package has a line `rev`. Without one nothing in it is
+changed: deleting its `subDir` alone would leave a requirement of the root of the repository.
+
+意味: 形式パッケージの要求に `rev` の行があるかどうか。無ければ、その要求は変えない。 -/
+def hasRev (ls : List String) : Bool := (formalBlock ls).any fun (l, _) => keyOf l == some "rev"
+
 /-- One change of a line: the line at `idx` becomes `new` (none: it is deleted). -/
 structure Edit where
   idx : Nat
@@ -324,6 +349,7 @@ package names the package tag of the release; its line `subDir` is deleted.
 
 意味: `lakefile.toml` の変更。形式パッケージの要求の `rev` の行をリリースのパッケージのタグにし、`subDir` の行を消す。 -/
 def edits (tag : String) (ls : List String) : List Edit :=
+  if !hasRev ls then [] else
   (formalBlock ls).filterMap fun (l, i) =>
     match keyOf l with
     | some "rev" =>
@@ -347,6 +373,8 @@ theorem upgrade_edits_named (tag : String) (ls : List String) (e : Edit) (h : e 
     ∃ l, ls[e.idx]? = some l ∧ (keyOf l = some "rev" ∨ keyOf l = some "subDir") ∧
       ∃ hd, ownerOf ls e.idx = some hd ∧ isFormalRequire ls hd = true := by
   unfold edits at h
+  split at h
+  · simp at h
   obtain ⟨⟨l, i⟩, hm, he⟩ := List.mem_filterMap.1 h
   obtain ⟨hz, hb⟩ := List.mem_filter.1 hm
   have hl : ls[i]? = some l := by
@@ -475,12 +503,14 @@ def upgradeReport (r : Release) (inv : Cli.Invocation) (p : ProjectFiles) : Answ
           "lakefile.toml line " ++ toString (e.idx + 1) ++ ": " ++ old.trimAscii.copy ++ " → " ++
             ((e.new.map (·.trimAscii.copy)).getD "(deleted)")) ++
         (if toolchainChanges r p then ["lean-toolchain: " ++ ((p.toolchain.map (·.trimAscii.copy)).getD "(none)") ++ " → " ++ r.toolchain] else [])
-      let noRev := !(formalBlock ls).any fun (l, _) => keyOf l == some "rev"
+      let noRev := !hasRev ls
+      let others := (ls.filter fun l => l.trimAscii.copy == "[[require]]").length > 1
       let message :=
-        (if changes.isEmpty then "the project already names the formal package and the toolchain of " ++ tag ++ ". NOTHING WAS CHANGED."
-         else if apply then "UPGRADED to " ++ tag ++ ": " ++ toString changes.length ++ " change(s) written; no other line and no other dependency was changed."
-         else "upgrade to " ++ tag ++ ": " ++ toString changes.length ++ " change(s) to make; NOTHING WAS CHANGED (give --apply yes to write them).") ++
-        (if noRev then " The requirement of the formal package names no rev: write rev = \"" ++ packageTag tag ++ "\" in it yourself." else "")
+        (if noRev then "the requirement of the formal package in lakefile.toml names no rev, so upgrade does not change it (deleting its subDir alone would require the root of the repository): write rev = \"" ++ packageTag tag ++ "\" in it and delete its line subDir yourself. " else "") ++
+        (if changes.isEmpty then "Nothing differs from " ++ tag ++ " in what upgrade changes. NOTHING WAS CHANGED."
+         else if apply then "CHANGED to " ++ tag ++ ": " ++ toString changes.length ++ " change(s) written; no other line of lakefile.toml was changed."
+         else "change to " ++ tag ++ ": " ++ toString changes.length ++ " change(s) to make; NOTHING WAS CHANGED (give --apply yes to write them).") ++
+        (if others && toolchainChanges r p then " The project requires other packages: their revisions are not changed and must suit the toolchain " ++ r.toolchain ++ " too (for Mathlib, a revision made for that toolchain)." else "")
       let steps := migrations.map fun m => m.since ++ ": " ++ m.what ++ " " ++ m.how
       { exit := 0, files := [], stderr := message ++ "\n"
         stdout := if json then

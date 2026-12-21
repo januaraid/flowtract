@@ -608,10 +608,16 @@ def parseLimit (v : String) : Option Nat :=
   (parseNat v).bind fun n => if n = 0 then none else some n
 
 /-- A root name of Lean modules that `init` may write: one component, an upper-case ASCII letter
-followed by ASCII letters and digits (so it is also a plain file name).
+followed by ASCII letters and digits (so it is also a plain file name), and not a name Windows
+reserves for a device (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, in any letter case),
+which cannot be the name of a file or directory there.
 
-意味: `init` が書くモジュールの根の名前として受け付けるもの。英大文字で始まり、英字と数字だけからなる。 -/
+意味: `init` が書くモジュールの根の名前として受け付けるもの。英大文字で始まり、英字と数字だけからなり、
+Windows が装置に予約した名前（大文字と小文字を区別しない）ではない。 -/
 def moduleNameOk (v : String) : Bool :=
+  let reserved := ["CON", "PRN", "AUX", "NUL"] ++
+    ((List.range 9).map fun k => "COM" ++ toString (k + 1)) ++ ((List.range 9).map fun k => "LPT" ++ toString (k + 1))
+  !reserved.contains v.toUpper &&
   match v.toList with
   | c :: rest => c.isUpper && c.toNat < 128 && rest.all fun d => d.isAlphanum && d.toNat < 128
   | [] => false

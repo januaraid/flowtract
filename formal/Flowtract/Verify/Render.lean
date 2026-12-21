@@ -72,7 +72,7 @@ damaged package `lake` and `git` work on a repository in a directory above it.
 
 意味: プロジェクトが要求するパッケージを変えたあとの手順の文。パッケージのディレクトリがどんな状態でも、
 このとおりに行えば、上のディレクトリのリポジトリに触れない。 -/
-def renewPackages : String := "Then have lake take up the change: if the packages directory of the project (.lake/packages) has a link in it, is one, or has a package you do not know to be a sound repository of its own, remove it first (of a link only the link, not what it leads to), and then run `lake update` and `lake build` in the project"
+def renewPackages : String := "Then have lake take up the change: if the packages directory of the project (.lake/packages) has a link in it, is one, or has a package you do not know to be a sound repository of its own, remove it first (of a link only the link, not what it leads to), and then run `lake update flowtract-formal` and `lake build` in the project (this moves the Flowtract Lean package only; every other package stays at the revision lake-manifest.json pins)"
 
 /-- What a reason means, in one sentence. -/
 def reasonText : NotProvedReason → String
