@@ -6,11 +6,16 @@ output formats and the way specifications are written without keeping the earlie
 to do about it is then stated here. That something is listed here says nothing about its
 correctness or about an approval.
 
-## Unreleased
+## v0.1.0-dev.4
 
-Changes made after `v0.1.0-dev.3`; no build has them yet. No format that users read or save got a new version and no
-exit code changed. The semantics digest differs (the texts of refusals belong to it), so a result
-saved by an earlier build is shown as made with another one.
+Compared with `v0.1.0-dev.3`. The supported SQL is the same. No format that users read or save got
+a new version and no exit code changed. The semantics digest differs (the texts of refusals belong
+to it), so a result saved by an earlier build is shown as made with another one: verify again.
+
+To move a project from `v0.1.0-dev.3`: `flowtract upgrade --project <dir> --apply yes`, then
+`lake update flowtract-formal` and `lake build` in the project. Specifications and proofs need no
+change of names. From an earlier build, follow the steps of `v0.1.0-dev.3` below with the tag
+`lean-v0.1.0-dev.4`.
 
 ### Fixed
 

@@ -47,7 +47,7 @@ and a later build may change commands, formats and the way specifications are wr
 package of a package manager yet. The officially supported systems are Windows x86_64,
 Linux x86_64 and macOS arm64.
 
-This section is written for `v0.1.0-dev.3`. The two earlier builds, `v0.1.0-dev.1` and
+This section is written for `v0.1.0-dev.4`. The two earliest builds, `v0.1.0-dev.1` and
 `v0.1.0-dev.2`, were withdrawn on 2026-12-17 because notices of third-party components were
 missing from their archives. The archives of a release are built, checked and tried by the
 workflow `.github/workflows/release.yml`: on each of the three systems it unpacks the
@@ -102,7 +102,7 @@ Flowtract. For another release, change the tag in the first line.
 Windows (PowerShell):
 
 ```powershell
-$tag = "v0.1.0-dev.3"; $name = "flowtract-$($tag.Substring(1))-windows-x86_64"
+$tag = "v0.1.0-dev.4"; $name = "flowtract-$($tag.Substring(1))-windows-x86_64"
 curl.exe -sSfLO "https://github.com/januaraid/flowtract/releases/download/$tag/$name.zip"
 curl.exe -sSfLO "https://github.com/januaraid/flowtract/releases/download/$tag/$name.zip.sha256"
 (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower(); Get-Content "$name.zip.sha256"   # the same value twice
@@ -114,7 +114,7 @@ flowtract --version
 Linux (bash) and macOS (zsh, bash):
 
 ```sh
-tag=v0.1.0-dev.3; name=flowtract-${tag#v}-linux-x86_64      # on a Mac: ...-macos-arm64
+tag=v0.1.0-dev.4; name=flowtract-${tag#v}-linux-x86_64      # on a Mac: ...-macos-arm64
 curl -sSfLO "https://github.com/januaraid/flowtract/releases/download/$tag/$name.tar.gz"
 curl -sSfLO "https://github.com/januaraid/flowtract/releases/download/$tag/$name.tar.gz.sha256"
 sha256sum -c "$name.tar.gz.sha256"                           # on a Mac: shasum -a 256 -c ...
@@ -199,13 +199,13 @@ flowtract translate --framework dataform --dialect googlesql --engine bigquery \
 
 Things to know:
 
-- **Known problem of `v0.1.0-dev.3`: run `lake build` before `flowtract docs --results`.** `docs`
-  reads the project's own `.lake/build`, `verify` compiles the present sources in an area of its
-  own. After a change that was verified and saved but not built with `lake build` (or whose build
-  failed), the catalog shows the older requirements and still says that the saved result
-  corresponds. The verdict of `verify` is not affected. (Fixed after that build, see "Unreleased"
-  in [CHANGELOG.md](CHANGELOG.md): `docs` then checks whether what it reads is the compilation of
-  the present sources, says so when it is not, and does not call the result corresponding.)
+- **Known problem of `v0.1.0-dev.3`, fixed in `v0.1.0-dev.4`.** In that build, run `lake build`
+  before `flowtract docs --results`: `docs` reads the project's own `.lake/build`, `verify`
+  compiles the present sources in an area of its own. After a change that was verified and saved
+  but not built with `lake build` (or whose build failed), the catalog shows the older
+  requirements and still says that the saved result corresponds. The verdict of `verify` is not
+  affected. Since `v0.1.0-dev.4`, `docs` checks whether what it reads is the compilation of the
+  present sources, says so when it is not, and does not call the result corresponding.
 - **Windows: Git must be allowed long paths, or the sample must lie close to the root
   of a drive.** `lake update` makes Git clone this repository into
   `.lake\packages\flowtract-formal` of the Lean project, and Git checks out the default
@@ -280,7 +280,7 @@ the release in its `lakefile.toml`, from the tag that holds that package only:
 [[require]]
 name = "flowtract-formal"
 git = "https://github.com/januaraid/flowtract"
-rev = "lean-v0.1.0-dev.3"
+rev = "lean-v0.1.0-dev.4"
 ```
 
 Development builds up to `v0.1.0-dev.2` used `rev = "v0.1.0-dev.N"` with
