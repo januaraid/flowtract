@@ -1673,6 +1673,45 @@
 
   /* ---------- the frame ---------- */
   var side, drawerBtn, projBox;
+  /* The width of the navigation: the reader drags its edge or moves it with the arrow keys. It holds for every screen,
+   * because the frame is drawn once, and for the next visit where the browser keeps it. The style limits it to a part of
+   * the window; on a narrow screen the navigation is a drawer and has no edge to move. */
+  var grip = null, SIDE = { key: 'flowtract.side.width', least: 200, most: 640, usual: 280, step: 16 };
+  function sideMost() { return Math.max(SIDE.least, Math.min(SIDE.most, Math.floor(window.innerWidth * (panel.isOpen() && window.innerWidth >= 1180 ? 0.3 : 0.4)))); }
+  function setSide(w, keep) {
+    w = Math.round(Math.max(SIDE.least, Math.min(sideMost(), w)));
+    document.documentElement.style.setProperty('--side', w + 'px');
+    sayWidth();
+    if (keep) try { window.localStorage.setItem(SIDE.key, String(w)); } catch (e) { /* the width lasts for this visit only */ }
+  }
+  function sayWidth() { grip.setAttribute('aria-valuemax', sideMost()); grip.setAttribute('aria-valuenow', Math.round(side.getBoundingClientRect().width) || SIDE.usual); }
+  function restoreSide() {
+    var s = null;
+    try { s = window.localStorage.getItem(SIDE.key); } catch (e) { s = null; }
+    var w = /^[0-9]{3}$/.test(s || '') ? Number(s) : SIDE.usual;
+    // not limited to this window: a width chosen in a wide window is there again when the window is wide again
+    document.documentElement.style.setProperty('--side', Math.max(SIDE.least, Math.min(SIDE.most, w)) + 'px');
+    sayWidth();
+  }
+  function gripEl() {
+    var g = h('div', { id: 'grip', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-controls': 'side', 'aria-label': '横の一覧の幅', 'aria-valuemin': SIDE.least, title: 'ドラッグか、左右の矢印キーで、一覧の幅を変える' });
+    var from = null;
+    g.addEventListener('pointerdown', function (ev) {
+      if (ev.button !== 0) return;
+      ev.preventDefault(); g.focus({ preventScroll: true });
+      from = { x: ev.clientX, w: side.getBoundingClientRect().width }; g.classList.add('on');
+      try { g.setPointerCapture(ev.pointerId); } catch (e) { /* the edge follows while the pointer is on it */ }
+    });
+    g.addEventListener('pointermove', function (ev) { if (from) setSide(from.w + ev.clientX - from.x, false); });
+    function end(ev) { if (!from) return; from = null; g.classList.remove('on'); setSide(side.getBoundingClientRect().width, true); }
+    g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end); g.addEventListener('lostpointercapture', end);
+    g.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight' || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      ev.preventDefault(); setSide(side.getBoundingClientRect().width + (ev.key === 'ArrowLeft' ? -SIDE.step : SIDE.step), true);
+    });
+    window.addEventListener('resize', sayWidth); g.addEventListener('focus', sayWidth);
+    return g;
+  }
   function frame() {
     var app = document.getElementById('app'); app.textContent = '';
     drawerBtn = h('button', { type: 'button', class: 'menu', 'aria-expanded': 'false', 'aria-controls': 'side' }, '☰ 一覧');
@@ -1684,7 +1723,9 @@
     side = h('nav', { id: 'side', 'aria-label': 'ナビゲーション' });
     main = h('main', { id: 'main', tabindex: '-1' });
     panel = new Panel();
-    app.appendChild(h('div', { class: 'body' }, side, main, panel.el));
+    grip = gripEl();
+    app.appendChild(h('div', { class: 'body' }, side, grip, main, panel.el));
+    restoreSide();
     side.addEventListener('click', function (ev) { if (ev.target.closest && ev.target.closest('a')) { document.body.classList.remove('drawer'); drawerBtn.setAttribute('aria-expanded', 'false'); } });
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape') {
@@ -2209,7 +2250,7 @@
     // leaving the overview keeps its scroll position for the way back
     if (lastRoute && lastRoute.home && projects[lastRoute.home]) projects[lastRoute.home].then(function (P) { stateOf(P).y = leftY; saveState(P); });
     lastRoute = null;
-    if (parts[0] === 'selftest') { selftest(); return; }
+    if (parts[0] === 'selftest') { if (parts[1] === 'side') sideTest(); else selftest(); return; }
     if (parts[0] !== 'p' || !parts[1] || !/^[a-z0-9-]+$/.test(parts[1])) {
       sideFor(null); main.textContent = ''; main.appendChild(parts.length ? h('p', { class: 'warn' }, 'このアドレスに当たるページは無い。') : homePage()); window.scrollTo(0, 0); return;
     }
@@ -2539,6 +2580,70 @@
     });
     chain.then(function () { stage.textContent = ''; out.textContent = JSON.stringify(result); document.title = 'selftest done'; },
       function (e) { result.error = String(e && e.stack || e); out.textContent = JSON.stringify(result); document.title = 'selftest done'; });
+  }
+
+  /* The self-check of the navigation, in a wide and in a narrow window (scripts/check_viewer.py): the edge is operated by
+   * events as a reader would, and what is compared is what is laid out, not the value that was set. */
+  function sideTest() {
+    var out = h('pre', { id: 'selftest' }, 'running'), result = { width: window.innerWidth, narrow: window.innerWidth <= 860, checks: 0, mismatches: [] };
+    document.body.appendChild(out);
+    var P = LIST.projects[0];
+    function ok(c, what) { result.checks++; if (!c) result.mismatches.push(what + ' (navigation ' + wide() + ' px of ' + window.innerWidth + ')'); }
+    function wide() { return Math.round(side.getBoundingClientRect().width); }
+    function near(a, b) { return Math.abs(a - b) <= 1; }
+    function stored() { return window.localStorage.getItem(SIDE.key); }
+    function go(hash) {
+      location.hash = hash;
+      return new Promise(function (done, no) {
+        var n = 0; (function look() { if (drawn === '#' + hash.replace(/^#/, '') && !main.querySelector('.wait')) done(); else if (++n > 600) no(new Error('the page ' + hash + ' was not drawn')); else setTimeout(look, 50); })();
+      });
+    }
+    function pull(to) {
+      var b = grip.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + 100;
+      function ev(t, cx) { grip.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 1, button: 0, buttons: t === 'pointerup' ? 0 : 1, clientX: cx, clientY: y })); }
+      ev('pointerdown', x); ev('pointermove', (x + to) / 2); ev('pointermove', to); ev('pointerup', to);
+    }
+    function key(k) { grip.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); }
+    function fits(what) {
+      ok(document.documentElement.scrollWidth <= window.innerWidth, what + ': the page is wider than the window');
+      if (!result.narrow) {
+        var g = grip.getBoundingClientRect(), s = side.getBoundingClientRect();
+        ok(near(g.left + g.width / 2, s.right), what + ': the edge to pull is not at the side of the navigation');
+        ok(near(main.getBoundingClientRect().left, s.right), what + ': the document does not begin beside the navigation');
+        ok(document.elementFromPoint(g.left + g.width / 2, g.top + 100) === grip, what + ': the edge to pull is covered');
+      }
+    }
+    var wideRun = function () {
+      ok(getComputedStyle(grip).display !== 'none' && grip.tabIndex === 0 && grip.getAttribute('role') === 'separator', 'the edge to pull is shown and can be reached with the keyboard');
+      ok(wide() === SIDE.usual, 'the usual width at the first visit'); fits('first');
+      pull(SIDE.usual + 60); ok(near(wide(), SIDE.usual + 60), 'pulled to the right by 60'); fits('pulled');
+      ok(stored() === String(wide()), 'the width is kept');
+      var w = wide(); key('ArrowLeft'); ok(near(wide(), w - SIDE.step), 'one key press to the left'); key('ArrowRight'); ok(near(wide(), w), 'one key press back');
+      ok(Number(grip.getAttribute('aria-valuenow')) === wide(), 'the width said to assistive technology');
+      pull(window.innerWidth - 5); ok(wide() <= SIDE.most && wide() <= window.innerWidth * 0.4 + 1 && wide() > w, 'pulled as far as it goes'); fits('widest');
+      pull(2); ok(wide() === SIDE.least, 'pushed together as far as it goes'); fits('least');
+      pull(320); ok(near(wide(), 320), 'pulled to 320');
+      var kept = stored();
+      return go(route('p', P.id, 'reqs')).then(function () { ok(near(wide(), 320), 'another screen: the width stays'); fits('list'); return go(route('p', P.id, 'r', '0')); }).then(function () {
+        var c = side.querySelector('a.cur');
+        ok(near(wide(), 320) && c && c.getAttribute('href') === route('p', P.id, 'r', '0'), 'a requirement: the width and the selected requirement');
+        pull(340); ok(near(wide(), 340) && location.hash === route('p', P.id, 'r', '0') && side.querySelector('a.cur') === c && c.isConnected, 'a change of the width leaves the screen and the selection');
+        document.documentElement.style.removeProperty('--side'); restoreSide(); ok(near(wide(), 340) && stored() !== kept, 'the kept width at the next visit');
+        window.localStorage.setItem(SIDE.key, '9x'); restoreSide(); ok(wide() === SIDE.usual, 'a kept value that is no width is not used');
+      });
+    };
+    var narrowRun = function () {
+      window.localStorage.setItem(SIDE.key, '600'); restoreSide();
+      ok(getComputedStyle(grip).display === 'none' && getComputedStyle(side).display === 'none', 'a narrow window shows neither the navigation nor its edge');
+      ok(near(main.getBoundingClientRect().width, document.documentElement.clientWidth), 'the document has the whole width'); fits('narrow');
+      drawerBtn.click(); ok(wide() > 0 && wide() <= window.innerWidth * 0.88 + 1 && drawerBtn.getAttribute('aria-expanded') === 'true', 'the drawer opens inside the window'); fits('drawer');
+      var a = side.querySelector('ul.rq a'); ok(!!a, 'the drawer lists the requirements'); if (a) a.click();
+      ok(getComputedStyle(side).display === 'none', 'choosing a requirement closes the drawer');
+    };
+    go(route('p', P.id)).then(function () { return result.narrow ? narrowRun() : wideRun(); }).then(null, function (e) { result.error = String(e && e.stack || e); }).then(function () {
+      try { window.localStorage.removeItem(SIDE.key); } catch (e) { /* nothing was kept */ }
+      out.textContent = JSON.stringify(result); document.title = 'selftest done';
+    });
   }
 
   /* ---------- start ---------- */

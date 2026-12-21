@@ -29,6 +29,12 @@ checks what neither it nor a proof covers: the drawing by the page's own script 
    the SQL of every node the result records is drawn as recorded. On a requirement page that begins with the list of its
    conditions, every condition is closed at first, and its text, its own premises, what it leaves out and its limits are
    outside of what is closed.
+5. The page is opened at #/selftest/side in a wide and in a narrow window (REQ-51). Its own code operates the edge of the
+   navigation with pointer and key events and compares what is laid out: the width follows, stays inside its limits, is
+   the same on other screens with the selected requirement still marked, and is taken up again from what the browser
+   kept; the edge is not covered and nothing is wider than the window; in the narrow window there is no edge, the
+   document has the whole width and the navigation opens as a drawer. A second opening of the page with the same browser
+   profile, the only other sign that a real visit keeps the width, is not part of it.
 It is a finite check of the drawing in one browser engine; it does not judge whether a reading, a title or a state is right.
 Standard library only.
 """
@@ -81,21 +87,36 @@ def static(html, catalogs):
     check(not found, "no name of a requirement or of a stated proposition in the script or the style: " + ", ".join(found[:5]))
 
 
-def drawn(page, exe):
+def selfcheck(page, exe, route, *options):
     with tempfile.TemporaryDirectory() as tmp:
-        url = Path(page).resolve().as_uri() + "#/selftest"
-        cmd = [exe, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", f"--user-data-dir={tmp}",
+        url = Path(page).resolve().as_uri() + route
+        cmd = [exe, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", f"--user-data-dir={tmp}", *options,
                "--virtual-time-budget=1800000", "--run-all-compositor-stages-before-draw", "--dump-dom", url]
         out = subprocess.run(cmd, capture_output=True, timeout=3600).stdout.decode("utf-8", "replace")
     m = re.search(r'<pre id="selftest">(.*?)</pre>', out, re.S)
-    if not check(m is not None, "the self-check of the page ran"):
+    if not check(m is not None, f"the self-check of the page ran ({route})"):
         return None
     text = m.group(1).replace("&quot;", '"').replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
-    if not check(text != "running", "the self-check of the page finished"):
+    if not check(text != "running", f"the self-check of the page finished ({route})"):
         return None
     res = json.loads(text)
-    check("error" not in res, "the self-check ended without an error: " + str(res.get("error")))
-    if "error" in res:
+    if not check("error" not in res, f"the self-check ended without an error ({route}): " + str(res.get("error"))):
+        return None
+    return res
+
+
+def navigation(page, exe):
+    for size, narrow in ((1280, False), (600, True)):
+        res = selfcheck(page, exe, "#/selftest/side", f"--window-size={size},900")
+        if res:
+            check(res["narrow"] == narrow, f"the window of {size} is {'narrow' if narrow else 'wide'} (it was {res['width']})")
+            check(not res["mismatches"], f"navigation, window {res['width']}: " + "; ".join(res["mismatches"][:5]))
+            print(f"navigation: window {res['width']} px, {res['checks']} checks, {len(res['mismatches'])} failed")
+
+
+def drawn(page, exe):
+    res = selfcheck(page, exe, "#/selftest")
+    if not res:
         return None
     check(res["readings"] > 0 and res["pageReadings"] > 0, "readings were drawn")
     check(not res["mismatches"], f"{len(res['mismatches'])} drawn texts differ from the data: " + "; ".join(res["mismatches"][:5]))
@@ -111,6 +132,7 @@ def main(argv):
     html = Path(page).read_text(encoding="utf-8")
     static(html, catalogs)
     if exe:
+        navigation(page, exe)
         res = drawn(page, exe)
         if res:
             print(f"drawn: {res['readings']} readings ({res['none']} not shown, {res['part']} partly in Lean), {res['lines']} lines, "

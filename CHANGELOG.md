@@ -6,6 +6,24 @@ output formats and the way specifications are written without keeping the earlie
 to do about it is then stated here. That something is listed here says nothing about its
 correctness or about an approval.
 
+## Unreleased
+
+### Fixed
+
+- **The width of the side list of the catalog can be changed again**, by dragging its edge or with
+  the arrow keys on it. The function was lost when the screens were rewritten for `v0.1.0-dev.3`.
+  The width stays from screen to screen and, where the browser keeps it, for the next visit.
+
+### Changed
+
+- **`instruct --task formalize` and `--task amend` with options that name a pipeline or compiled
+  artifacts end with 2** (wrong use) and no longer with 4: these tasks do not take them, and no
+  later build is meant to. To learn what an existing pipeline does, the external AI reads its source
+  and its compiled artifacts itself. Without these options nothing changes.
+- The rule for external AI about a premise it adds (`justifyAddedPremise`) says what has to be
+  reported and tells five kinds of premise apart.
+- The semantics digest differs, so a result saved by an earlier build has to be made again.
+
 ## v0.1.0-dev.4
 
 Compared with `v0.1.0-dev.3`. The supported SQL is the same. No format that users read or save got
