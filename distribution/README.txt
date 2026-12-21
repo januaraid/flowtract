@@ -164,8 +164,7 @@ A Lean project that Flowtract verifies has a `lean-toolchain` file with the line
 and the `[[require]]` entry shown above in its `lakefile.toml`. The revision it names must be
 the release this `flowtract` comes from (`flowtract --version` prints the entry): `flowtract
 verify` compares the semantics digest of the package the project is built against with its
-own, and a difference never establishes a verification (exit code 4, or 3 when the project does
-not compile against that package). When you install another
+own, and a difference never establishes a verification (exit code 3 or 4). When you install another
 release of Flowtract, `flowtract upgrade --project <dir>` says what to change, and prints the
 steps of migrating the project in the order in which to do them; CHANGELOG.md has the same steps
 with examples. With `--apply yes` it makes the first change itself: `rev` in `lakefile.toml`, the
