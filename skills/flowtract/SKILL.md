@@ -60,8 +60,8 @@ from the command line itself, not from this file:
   unchanged requirements as they are. An assumption that several requirements or normal execution
   need goes into the common assumptions, any other to its proposition; a definition can be shared
   between final tables. Report every added assumption with why it is valid and how to confirm it
-  outside. For the review, show the difference: `flowtract docs … --baseline <catalog data written
-  before the change>`. Then prove and verify again.
+  outside. For the review, show the difference: `flowtract docs … --baseline <a built copy of
+  the Lean project as it was before the change>`. Then prove and verify again.
 - **Conditions that cannot be formalized yet**: write the condition in words without a proposition,
   with the reason (`notFormal`) and how it can be confirmed (`confirm`) in its description. It stays
   visible as not formalized in the report and the catalog; never call it verified.
@@ -76,9 +76,11 @@ from the command line itself, not from this file:
   requirement looks wrong; they decide.
 - **Re-verify after a change of SQL**: compile again and run `flowtract verify`. Proofs that no
   longer fit are reported; fix the proofs, never the requirement, unless its owner changes it.
-- **Save and review**: `flowtract verify … --save-result <file outside the project>`, then
+- **Save and review**: `flowtract verify … --save-result <directory outside the project>`, then
   `lake build` in the Lean project, `flowtract docs --requirements <the Lean project> --results <dir
-  of saved results> --out <catalogs>/<name>` and `flowtract docs-site --catalogs <catalogs> --out
+  of saved results> <the pipeline options of
+  verify, without --target> --out <catalogs>/<name>` (without the pipeline
+  options the agreement with the present SQL cannot be confirmed) and `flowtract docs-site --catalogs <catalogs> --out
   <site>`; people open `<site>/flowtract-catalog.html`, a single file. The catalog says whether a
   saved result agrees with the present specification and SQL or asks for a new verification. Saved
   results and the page may hold confidential SQL and schemas.

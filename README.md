@@ -59,7 +59,7 @@ archive in a clean directory and runs the sample below up to the established ver
 - **The archive of your system** from the release page:
   `flowtract-<version>-windows-x86_64.zip`, `flowtract-<version>-linux-x86_64.tar.gz` or
   `flowtract-<version>-macos-arm64.tar.gz`. The release page states the sizes (the Windows
-  archive is about 110 MB, about 380 MB unpacked).
+  archive is about 116 MB, 412 MB unpacked).
 - **Git**.
 - **Lean**, through its toolchain manager [elan](https://github.com/leanprover/elan)
   (about 3 GB on disk). Flowtract uses the toolchain for checking proofs and takes its
@@ -177,11 +177,10 @@ Expected: exit code 0 and a report that begins `VERIFICATION ESTABLISHED: every 
 proposition of the requirement system of flowtract-fixture.mart.valid_orders (3) is
 proved, and so is the normal execution of the pipeline under the stated assumptions.`
 What exit code 0 means, and what it does not, is under
-[Verifying a final table](#verifying-a-final-table). On the one Windows machine this
-was tried on, `lake update` took about 5 seconds, `lake build` 11 to 13 seconds (it
-compiles the about twenty modules of the Flowtract package the sample imports, not the
-whole package) and one `verify` 10 to 33 seconds; the first use of a toolchain adds its
-download.
+[Verifying a final table](#verifying-a-final-table). On the one Windows machine
+this was tried on, `lake build` took about 15 seconds (it compiles the about sixty modules of
+the Flowtract package the sample imports, not the whole package) and one `verify` 10 to 35
+seconds; the first use of a toolchain adds its download.
 
 The same table from the three dbt compile results, and the translation alone (which is
 not a verification):

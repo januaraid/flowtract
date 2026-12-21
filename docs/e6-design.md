@@ -72,11 +72,13 @@
 
 ## 5. 利用の場面と、それを支えるもの
 
+書庫の中のもの（CLI、Skill、`README.txt`）だけで、どの場面も始められる。場面ごとの足りない所は、表に書いた。
+
 | 場面（5.9 節） | 支えるもの |
 |---|---|
 | 新しいパイプラインの要件の作成 | `instruct --task formalize`、`check --artifact requirement`、`docs`（レビュー） |
 | 既存のパイプラインへの導入 | `init`、Skill「導入」、`read`・`translate`（何が対応範囲か） |
-| 業務要件の追加・変更・削除 | `instruct --task amend`、`check`、`docs --baseline`（差分） |
+| 業務要件の追加・変更・削除 | `instruct --task amend`、`check`、`docs --baseline`（差分。比べる相手は、変更の前のプロジェクトのビルド済みの写しで、利用者が用意する） |
 | 既存の SQL の変更に伴う再検証 | 再コンパイル、`instruct --task prove`、`verify`（毎回作り直す。再利用の仕組みは無い） |
 | 外部入力テーブルのスキーマの取得と宣言 | Skill「スキーマ」: 利用者の許可のもとで `bq show --format=json` などでメタデータを得て、`import-bq-schema` で Lean にし、一時ファイルを消す。手で写さない |
 | 最終テーブルの列の名前・型・順序の定義 | 雛形の `columns`、`formalize` の規則（列は読む側との約束から決め、SQL から写さない）、`verify` の列の比較 |
@@ -85,9 +87,9 @@
 | 充足可能性の証明 | 同上。規則 `investigateSatisfiability` |
 | 証明できなかった場合の原因の調査 | `check --artifact proof`（診断とツールの出力）、`instruct --task prove`（目標を出し直す）、規則 `unprovedIsNotViolation`・`investigateSatisfiability`。`instruct --task repair --artifact proof` は作っていない（4） |
 | 反例の作成と検査 | 説明の文章の反例の節（既存）、規則 `smallCounterexamples`、`verify` |
-| 未形式化の条件の管理 | 条件に命題を付けない書き方（既存）、報告・カタログ・パッケージの未形式化の一覧 |
+| 未形式化の条件の管理 | Skill「形式化できない条件」（理由と確かめ方を説明の項目に書く）、報告・カタログ・パッケージの未形式化の一覧 |
 | 仕様と実装のどちらを直すかの判断の支援 | 反例の表示（既存）、規則 `separateImplementationAndRequirement`。判断は人 |
-| 保存した結果と現在の仕様・実装の照合 | `verify --save-result`、`docs --results`（既存） |
+| 保存した結果と現在の仕様・実装の照合 | `verify --save-result`、`docs --results`（既存。いまの SQL との一致まで見るには、成果物の指定も付ける） |
 | カタログの生成とレビュー | `docs`、`docs-site`（既存）。品質検査 |
 
 ## 6. Agent Skill

@@ -61,7 +61,8 @@ functions. Incremental tables, joins and aggregation are still refused.
 
 ### Migrating a project from v0.1.0-dev.1 or v0.1.0-dev.2
 
-In this order. `flowtract upgrade` prints the same steps for the project it is given.
+In this order (tried on the sample of `v0.1.0-dev.2`, on one Windows machine). `flowtract upgrade`
+makes the change of step 1 and lists what else is to do.
 
 1. **The Lean package and the toolchain.** `flowtract upgrade --project <dir>` reports the change,
    `flowtract upgrade --project <dir> --apply yes` makes it: in `lakefile.toml` the line `rev`
