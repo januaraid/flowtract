@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The checks of a release archive before it is published.
 
-    python scripts/release_check.py <archive> ... [--write-sums <file>] [--write-notes <file>] [--list]
+    python scripts/release_check.py <archive> ... [--write-sums <file>] [--write-notes <file> --package-commit <id>] [--list]
 
 For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <archive>.sha256 beside it):
 
@@ -33,7 +33,9 @@ For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <a
 --write-sums <file>: after all archives passed, writes the list of their SHA-256 in the form of sha256sum.
 --write-notes <file>: after all archives passed, writes the text of the release page (Markdown) from what the
 archives state about themselves; it fails if the archives do not agree on tag, commit, semantics digest,
-analyzer module and Lean toolchain.
+analyzer module and Lean toolchain. It needs --package-commit: the full commit id of the Lean package of the
+release (what scripts/lean_package_tag.py computed, which the tag lean-<tag> names), stated on the page so that
+users can compare it with the tag they fetch.
 --list: prints every file of every archive with its size.
 
 Exit code 0: every check passed. 1: a check failed (each failure is printed). 2: wrong use.
@@ -367,6 +369,10 @@ rev = "lean-{tag}"
 
 and selects the Lean toolchain `{toolchain}` in its `lean-toolchain` file.
 
+The tag `lean-{tag}` names the package commit `{package_commit}`, made by `scripts/lean_package_tag.py` from
+the commit above: `git ls-remote {repository} refs/tags/lean-{tag}` shows what the tag names, and the
+`lake-manifest.json` of a project records the commit Lake fetched.
+
 ## What is and is not supported
 
 Supported systems: Windows x86_64, Linux x86_64, macOS arm64. Frameworks: compiled artifacts of Dataform and
@@ -401,7 +407,7 @@ says what about the licences is open.
 SYSTEMS = {"windows-x86_64": "Windows x86_64", "linux-x86_64": "Linux x86_64", "macos-arm64": "macOS arm64"}
 
 
-def notes(facts):
+def notes(facts, package_commit):
     """The text of the release page, or the reason why the archives do not make one release."""
     common = {}
     for key in ("release-tag", "commit", "semantics-digest", "analyzer-module-sha256", "lean", "lean-toolchain", "repository", "analyzer-module-identity"):
@@ -414,17 +420,20 @@ def notes(facts):
         for name, f in sorted(facts.items(), key=lambda kv: list(SYSTEMS).index(kv[1]["target"])))
     return NOTES.format(commit=common["commit"], tag=common["release-tag"], rows=rows, repository=common["repository"],
                         toolchain=common["lean-toolchain"], digest=common["semantics-digest"], module=common["analyzer-module-sha256"],
-                        module_identity=common["analyzer-module-identity"], lean=common["lean"]), None
+                        module_identity=common["analyzer-module-identity"], lean=common["lean"], package_commit=package_commit), None
 
 
 def main(argv):
     archives, sums, notes_file, listing, allow_git = [], None, None, False, "https://github.com/januaraid/flowtract"
+    package_commit = None
     i = 0
     while i < len(argv):
         if argv[i] == "--write-sums" and i + 1 < len(argv):
             sums = Path(argv[i + 1]); i += 2
         elif argv[i] == "--write-notes" and i + 1 < len(argv):
             notes_file = Path(argv[i + 1]); i += 2
+        elif argv[i] == "--package-commit" and i + 1 < len(argv):
+            package_commit = argv[i + 1]; i += 2
         elif argv[i] == "--allow-git" and i + 1 < len(argv):
             allow_git = argv[i + 1]; i += 2
         elif argv[i] == "--list":
@@ -433,8 +442,10 @@ def main(argv):
             archives = []; break
         else:
             archives.append(Path(argv[i])); i += 1
+    if notes_file is not None and not (package_commit and re.fullmatch(r"[0-9a-f]{40}", package_commit)):
+        archives = []
     if not archives:
-        sys.stderr.write("usage: release_check.py <archive> ... [--write-sums <file>] [--write-notes <file>] [--allow-git <url>] [--list]\n")
+        sys.stderr.write("usage: release_check.py <archive> ... [--write-sums <file>] [--write-notes <file> --package-commit <40 hex digits>] [--allow-git <url>] [--list]\n")
         return 2
     failed, facts = False, {}
     for archive in archives:
@@ -456,7 +467,7 @@ def main(argv):
         sums.write_text(lines, encoding="utf-8", newline="\n")
         print(f"wrote {sums.name}:\n{lines}", end="")
     if notes_file is not None:
-        text, reason = notes(facts)
+        text, reason = notes(facts, package_commit)
         if text is None:
             print(f"FAIL {reason}")
             return 1
