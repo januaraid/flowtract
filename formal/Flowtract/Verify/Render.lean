@@ -1876,6 +1876,70 @@ def outsideJson (d : OutsideDefinition) : Json :=
     ("library", .str d.module.getRoot.toString),
     ("text", .str "provided by this library, not included in the package; the project can import the module")]
 
+/-- The rules of a package with their texts (`Assist.Directive.text`). -/
+def directiveTextsJson (p : Assist.Package) : Json :=
+  .arr (p.directives.map fun d => .obj [("name", .str (tag d)), ("text", .str d.text)])
+
+/-- What a person reads of the requirements of a system, for the work package of a requirement:
+every requirement with its title and its conditions, every condition with its label, its text, its
+propositions (identifier, kind, statement constant, individual assumptions) and whether it has a
+usage scene. Texts for people are as the verifier read them. -/
+def systemJson (s : Spec.System) : Json :=
+  .obj [("target", .str s.target), ("title", .str s.title),
+    ("commonAssumptions", strs (s.commonAssumptions.map (·.toString))),
+    ("requirements", .arr (s.requirements.map fun r =>
+      .obj [("id", .str r.id), ("title", .str r.title),
+        ("conditions", .arr (r.conditions.zipIdx.map fun (c, k) =>
+          .obj [("label", .str (Spec.conditionLabel r.id k)), ("text", .str c.text),
+            ("propositions", .arr (c.propositions.map fun q =>
+              .obj [("id", .str q.id), ("kind", .str (kindName q.kind)),
+                ("statement", .str q.statement.toString),
+                ("individualAssumptions", strs (q.assumptions.map (·.toString)))]))]))]))]
+
+/-- **The work package of a requirement as a document** (`flowtract-work-package/3`, tasks
+`formalize`, `amend` and `repair` of a requirement): the package of `Assist.package` (task, rules
+with their texts, definitions with their Lean text, statements, what is unavailable, products, how
+to check, what Flowtract does not judge, the steps) together with what the project gives: the
+current requirement system of the target (for `amend` and `repair`), the targets the project's
+other requirement systems are about, the conditions without a formal proposition, and the problems
+the check reported (for `repair`). The members of the work package of a proof that concern a
+pipeline (model, goals, nodes, output columns of the SQL) are not in it: no pipeline was read.
+
+意味: 要件の作業パッケージの文書。`Assist.package` のパッケージに、プロジェクトから得るもの（対象の
+現行の要件体系、ほかの要件体系の対象、命題の無い条件、修正なら検査が挙げた問題）を添える。
+パイプラインは読まないので、形式モデルや証明目標は入らない。 -/
+def requirementPackageJson (p : Assist.Package) (current : Option Spec.System)
+    (otherTargets : List String) (outside : List OutsideDefinition) (problems : List String)
+    (checkCommand : String) : Json :=
+  .obj [("schema", .str packageFormat),
+    ("message", .str "WORK PACKAGE; NO VERIFICATION WAS PERFORMED OR ESTABLISHED. A requirement draft is checked with `flowtract check --artifact requirement`; a passing check is about structure only."),
+    ("task", .str (tag p.task)),
+    ("usable", .bool p.usable),
+    ("unavailable", .arr (p.unavailable.map unavailableJson)),
+    ("target", optStr p.target),
+    ("toolVersions", .arr (p.toolVersions.map fun v => .obj [("name", .str v.1), ("version", .str v.2)])),
+    ("semanticsDigest", .str p.semanticsDigest),
+    ("directives", strs (p.directives.map tag)),
+    ("directiveTexts", directiveTextsJson p),
+    ("notJudged", .arr (p.notJudged.map fun n => .obj [("name", .str (tag n)), ("text", .str n.text)])),
+    ("workflow", .arr (p.workflow.map fun x => .obj [("step", .str (tag x)), ("text", .str x.text)])),
+    ("products", .arr (p.products.map fun x =>
+      .obj [("kind", .str (tag x.kind)), ("destination", .str x.destination),
+        ("schema", strs (x.schema.map (·.toString)))])),
+    ("check", .str p.check.name),
+    ("checkCommand", .str checkCommand),
+    ("imports", strs p.imports),
+    ("currentSystem", match current with
+      | some s => systemJson s
+      | none => .null),
+    ("otherTargets", strs otherTargets),
+    ("unformalizedConditions", strs ((current.map (·.unformalized)).getD [])),
+    ("problems", strs problems),
+    ("definitions", .arr (p.definitions.map materialJson)),
+    ("statements", .arr (p.statements.map materialJson)),
+    ("undeterminedDependencies", strs p.undetermined),
+    ("definitionsNotIncluded", .arr (outside.map outsideJson))]
+
 /-- **The work package as a document** (`flowtract-work-package/3`): the package of
 `Assist.package` (task, rules, definitions with their Lean text, goals, nodes, products,
 how to check, what Flowtract does not judge, what is unavailable) together with what is
@@ -1901,6 +1965,7 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
     ("toolVersions", .arr (p.toolVersions.map fun v => .obj [("name", .str v.1), ("version", .str v.2)])),
     ("semanticsDigest", .str p.semanticsDigest),
     ("directives", strs (p.directives.map tag)),
+    ("directiveTexts", directiveTextsJson p),
     ("notJudged", strs (p.notJudged.map tag)),
     ("workflow", strs (p.workflow.map tag)),
     ("products", .arr (p.products.map fun x =>

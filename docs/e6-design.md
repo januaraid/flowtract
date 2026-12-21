@@ -29,7 +29,7 @@
 
 - `flowtract describe [--format human|json]`。必須のオプションは無い（`Operation.required .describe = []`）。読むもの、書くもの、起動するものは無い（`Effects` の表）。
 - 出力（`flowtract-describe-output/1`）: `Cli.describe` のすべてと、`Assist.workDescription`（作業の種類ごとに、成果物の種類、規則の名前と文、手順の各段とそれが使う操作、判断しない事項の文）。
-- 実行は、Lean の実行ファイル `flowtract-read` のモード `--describe`（Lean の定義をそのまま評価して描く）。`OBL-CLI-004`（実装が `Cli.describe` に等しい）は、定義そのものを評価することで満たす。Rust はオプションを渡して出力を運ぶだけで、何も判断しない。
+- 実行は、Lean の実行ファイル `flowtract-translate` のモード `--describe`（スキーマの変換と同じく、パイプラインを読まない補助のモード。Lean の定義をそのまま評価して描く）。`OBL-CLI-004`（実装が `Cli.describe` に等しい）は、定義そのものを評価することで満たす。Rust はオプションを渡して出力を運ぶだけで、何も判断しない。
 - 外部の AI は、最初にこれを読む。Skill の最初の手順でもある。
 
 ## 3. `instruct` の残りの作業
@@ -44,6 +44,7 @@
 | `prove` 証明 | 既存 | 既存 | 証明 → `check --artifact proof`、`verify` |
 | `repair` 修正 | `instruct --task repair --artifact requirement\|proof` と、`check` と同じオプション | 対応する作業（要件なら `amend`、証明なら `prove`）のパッケージに、`check` が報告した問題とツールの出力を足したもの（`repair_package`） | 直した成果物 → `check` |
 
+- 実装の状態（E6D の作業の時点）: `formalize`・`amend`・`repair --artifact requirement` は、上の表のとおりに作業パッケージ（`flowtract-work-package.json`。`Verify.requirementPackageJson`）と説明の文章（`FLOWTRACT-INSTRUCTIONS.md`。`Verifier.Authoring.text`）を出す。使える定義は、要件体系・文・前提・出力の列・宣言したスキーマ・証拠の型から形式パッケージの中でたどれる宣言（`Verifier.Library.authorItems`）で、補題は含めない。`repair --artifact requirement` の問題は、`check --artifact requirement` と同じ定義（`Verify.draftSetProblems`）で求める。`repair --artifact proof` は、この版では 4 で終わり、`check --artifact proof` と `instruct --task prove` を案内する（証明の修正に要るものは、その二つが既に出す）。`formalize`・`amend` に `--compiled` を付けると 4（下の項）。
 - パイプラインのオプション（`--compiled` ほか）を `formalize`・`amend` に付けた場合の扱いは、次の段階の作業とする（いまの SQL の出力の列と形式モデルを「いまの実装の挙動で、要件ではない」と明記して添える案）。それまでは、AI は `flowtract translate` の出力を読む（規則 `sqlIsNotTheRequirement` が、それを要件とみなさないことを指示する）。
 - 読み下しの品質の診断（`quality.json` の `missing`・`metadata` の区分）は、作業のインターフェースに組み込む: いまは、`formalize`・`amend`・`repair` の説明の文章が、`flowtract docs` を実行して `quality.json` のうち対象の要件体系の行を直すよう指示する（規則 `makeReviewable`）。次の段階で、`amend`・`repair` のパッケージに、対象の要件体系の品質の行を直接入れる（品質の検査は生成器 `flowtract-model` にあり、`instruct` から起動する配線が要る）。どちらでも、品質の行は、下書きの構造検査の判定にも、検証の判定にも関わらない。
 

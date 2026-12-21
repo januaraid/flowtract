@@ -43,7 +43,7 @@
 
 use std::path::PathBuf;
 
-use flowtract_cli::{build_record, catalog_records, docs, finish, parse_docs, read, read_input, translate, verify, Labels, Outcome, Tools, VerifyTools, LIMITS_BOUNDARY, TRUST_BOUNDARY};
+use flowtract_cli::{build_record, catalog_records, describe, docs, finish, parse_docs, read, read_input, translate, verify, Labels, Outcome, Tools, VerifyTools, LIMITS_BOUNDARY, TRUST_BOUNDARY};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -60,6 +60,10 @@ fn main() {
                 }
             }
             Err(o) => o,
+        },
+        Some("describe") => match (args.get(1).map(String::as_str), args.get(2)) {
+            (Some("--translator"), Some(translator)) => describe(&args[3..], &PathBuf::from(translator)),
+            _ => Outcome::Usage("flowtract-dev describe needs --translator <flowtract-translate> as its first option".into()),
         },
         Some("build-record") => build_record(&args[1..]),
         Some("catalog-record") => catalog_records(),
@@ -113,7 +117,7 @@ fn main() {
             }
         }
         _ => Outcome::Usage(format!(
-            "usage: flowtract-dev catalog --requirements <dir> --out <dir> --generator <flowtract-model> [--verifier <flowtract-verify>] [--baseline <dir>] [--results <dir> [--framework <dataform|dbt> --dialect googlesql --engine bigquery --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>]]] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] [--revision <label>] [--baseline-revision <label>] | flowtract-dev read-input <the options of flowtract read> (prints the input document of the reader; starts nothing) | flowtract-dev read --reader <flowtract-read> <the options of flowtract read> | flowtract-dev translate --translator <flowtract-translate> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of flowtract translate> | flowtract-dev translate-input <the same> (prints the last hand-over to the translator) | flowtract-dev verify|check|instruct --verifier <flowtract-verify> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of the operation>. {} {}",
+            "usage: flowtract-dev catalog --requirements <dir> --out <dir> --generator <flowtract-model> [--verifier <flowtract-verify>] [--baseline <dir>] [--results <dir> [--framework <dataform|dbt> --dialect googlesql --engine bigquery --compiled <path> [--compiled-incremental <path>] [--compiled-full-refresh <path>]]] [--overwrite yes] [--time-limit <seconds>] [--memory-limit <megabytes>] [--revision <label>] [--baseline-revision <label>] | flowtract-dev read-input <the options of flowtract read> (prints the input document of the reader; starts nothing) | flowtract-dev read --reader <flowtract-read> <the options of flowtract read> | flowtract-dev translate --translator <flowtract-translate> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of flowtract translate> | flowtract-dev translate-input <the same> (prints the last hand-over to the translator) | flowtract-dev describe --translator <flowtract-translate> [--format human|json] | flowtract-dev verify|check|instruct --verifier <flowtract-verify> --generator <flowtract-model> [--analyzer-bundle <dir>] <the options of the operation>. {} {}",
             TRUST_BOUNDARY, LIMITS_BOUNDARY
         )),
     };

@@ -1,4 +1,5 @@
 import Translator.Transport
+import Flowtract.SelfDescription
 
 /-!
 # flowtract-translate — the translation step of the specification, run as it is
@@ -59,6 +60,11 @@ memory limit).
 The shell asks for this before it starts the model generator, because the limits apply to
 everything it starts.
 
+The mode `flowtract-translate --describe` reads the options of `flowtract describe` as typed (a
+JSON array of pairs `[name, value]`), judges them with `Flowtract.Cli.parse` (status 2 for wrong
+use) and prints `Flowtract.SelfDescription.text` or, with `--format json`, the document
+`Flowtract.SelfDescription.json` of `Flowtract.Cli.describe` and `Flowtract.Assist.workDescription`.
+
 A fourth mode, `flowtract-translate --write-effects translate`, reads what is at the place
 of the file to write and answers what `Flowtract.Effects.writeEffect` decides
 (`Translator.writeEffects`; the document is described at `flowtract-verify`, which has the
@@ -101,6 +107,23 @@ def main (args : List String) : IO UInt32 := do
       out.putStr "\n"
       out.flush
       pure 0
+  | ["--describe"] =>
+    -- The options of `describe` as typed (a JSON array of pairs [name, value]); the command
+    -- line is judged by `Cli.parse`, and the description is the definition run as it is.
+    let parsed : Except String (List (String × String)) := do
+      let j ← Translator.parseStrict "the input" input
+      let xs ← j.getArr?
+      xs.toList.mapM Reader.optionIn
+    match parsed with
+    | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
+    | .ok options =>
+      match Cli.parse ⟨"describe", options⟩ with
+      | .error e => err.putStrLn ("flowtract describe: " ++ SelfDescription.usageMessage e); pure 2
+      | .ok inv =>
+        let doc := match (inv.get .format).bind Cli.parseFormat with
+          | some .json => renderJson (SelfDescription.json Cli.describe Assist.workDescription) ++ "\n"
+          | _ => SelfDescription.text Cli.describe Assist.workDescription
+        out.putStr doc; out.flush; pure 0
   | ["--write-effects", operation] =>
     match (Translator.parseStrict "the input" input).bind (Translator.writeEffects operation) with
     | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1

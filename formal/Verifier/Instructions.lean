@@ -270,8 +270,8 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "* If a goal is false (the SQL does not satisfy the statement), do not force a proof. Write a counterexample instead (see \"If a goal is false: a counterexample\"): a concrete input and a run of the model that violates the statement, which Flowtract checks and reports to the people who own the requirement and the SQL.",
       "* If a goal cannot be proved because an assumption about the input data is missing, say which one. Adding an assumption is a change of the requirement system and its owner's decision."] ++
      (if p.directives.isEmpty then [] else
-       ["", "Directives of the work package (machine-readable names): " ++
-         ", ".intercalate (p.directives.map fun d => "`" ++ tag d ++ "`") ++ "."]))
+       ["", "The rules of the work package (`directives` and `directiveTexts` in the package):"] ++
+         p.directives.map fun d => "* " ++ d.text ++ " (`" ++ tag d ++ "`)"))
   let evidence := section_ "The evidence list"
     (["`" ++ info.evidenceConst ++ "` is a list literal of `Flowtract.Spec.Evidence`, one item per proposition you proved, and one item for normal execution (the proposition `" ++ Spec.normalExecutionId ++ "` of kind `.success`; without it no verification is established). It is read as written (names and text literals only, no computation). Write theorem names with a single backtick, by their full names (namespace included). The definition below is written for the top level of the module, outside every `namespace`" ++
         (if evidenceNs.isAnonymous then "." else "; inside `namespace " ++ evidenceNs.toString ++ "` write `def evidence` instead.") ++
