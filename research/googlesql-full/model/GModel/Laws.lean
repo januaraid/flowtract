@@ -32,6 +32,35 @@ theorem condErrs_nil {f : RowFn} {rows : List Row} (h : condErrs f rows = []) {r
   · simp [hb] at h2
   · simp [condOk, hok, hb]
 
+/-! ## AND and OR with any number of operands
+
+`a AND b AND c` reaches the conversion as one call with three operands. Nesting the binary
+connective gives it a meaning that does not depend on the nesting. -/
+
+/-- The value is NULL where there is no success (every `Expr.den` of a condition is so). -/
+def EDen.Norm (d : EDen) : Prop := d.ok = false → d.val = .null
+
+theorem EDen.conn_assoc (abs : Bool) {a b c : EDen} (ha : a.val.isBoolish = true)
+    (hb : b.val.isBoolish = true) (hc : c.val.isBoolish = true) (na : a.Norm) (nb : b.Norm) (nc : c.Norm) :
+    EDen.conn abs (EDen.conn abs a b) c = EDen.conn abs a (EDen.conn abs b c) := by
+  have four : ∀ d : EDen, d.val.isBoolish = true → d.Norm → ∃ v ok, d = ⟨v, ok, d.errs⟩ ∧
+      ((v = .null ∧ ok = false) ∨ (v = .null ∧ ok = true) ∨ (v = .bool abs ∧ ok = true) ∨
+        (v = .bool !abs ∧ ok = true)) := by
+    rintro ⟨v, ok, e⟩ hv hn
+    refine ⟨v, ok, rfl, ?_⟩
+    cases ok
+    · exact .inl ⟨hn rfl, rfl⟩
+    · cases v <;> simp [Val.isBoolish] at hv ⊢
+      rename_i x; cases x <;> cases abs <;> simp
+  obtain ⟨av, ao, ea, ka⟩ := four a ha na
+  obtain ⟨bv, bo, eb, kb⟩ := four b hb nb
+  obtain ⟨cv, co, ec, kc⟩ := four c hc nc
+  rw [ea, eb, ec]
+  rcases ka with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+    rcases kb with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+    rcases kc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+    cases abs <;> simp [EDen.conn, Val.isBoolish]
+
 def GoodFn (f : RowFn) : Prop := ∀ r, (f r).Good
 
 theorem allOk_of {fs : List RowFn} {rows : List Row} (h : errsOnAll fs rows = [])

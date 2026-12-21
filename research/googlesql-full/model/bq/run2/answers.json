@@ -873,5 +873,88 @@
     false
    ]
   ]
+ },
+ "59_subquery_unselected_case": {
+  "ok": false,
+  "message": "Scalar subquery produced more than one element"
+ },
+ "60_subquery_unselected_coalesce": {
+  "ok": false,
+  "message": "Scalar subquery produced more than one element"
+ },
+ "61_subquery_unselected_uncorrelated": {
+  "ok": false,
+  "message": "Scalar subquery produced more than one element"
+ },
+ "62_subquery_unselected_division": {
+  "ok": false,
+  "message": "division by zero: 1 / 0"
+ },
+ "63_subquery_selected_many": {
+  "ok": false,
+  "message": "Scalar subquery produced more than one element"
+ },
+ "64_sum_overflow_order": {
+  "ok": true,
+  "rows": [
+   [
+    "9223372036854775807"
+   ]
+  ]
+ },
+ "65_running_sum_overflow": {
+  "ok": false,
+  "message": "Error in analytic SUM aggregation: integer overflow"
+ },
+ "66_any_value_null_first": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "5"
+   ]
+  ]
+ },
+ "67_any_value_all_null": {
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    null
+   ]
+  ]
+ },
+ "68_join_filter_select_error": {
+  "ok": true,
+  "rows": [
+   [
+    "10",
+    "0"
+   ],
+   [
+    "10",
+    "0"
+   ],
+   [
+    "11",
+    "0"
+   ],
+   [
+    "11",
+    "0"
+   ],
+   [
+    "20",
+    null
+   ],
+   [
+    "30",
+    null
+   ]
+  ]
+ },
+ "69_row_number_dropped_error": {
+  "ok": false,
+  "message": "division by zero: 10 / 0"
  }
 }
