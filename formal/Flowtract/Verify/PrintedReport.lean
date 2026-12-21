@@ -472,7 +472,6 @@ def jsonItems (doc : Json) : ItemKind → Option (List Json)
   | .undetermined => (doc.get? "assumptions").bind fun a =>
       (a.get? "undetermined").bind Json.items?
   | .nodes => (doc.get? "closure").bind fun a => (a.get? "nodes").bind Json.items?
-  | .unusedEvidence => (doc.get? "unusedEvidence").bind Json.items?
   | .unmatchedEvidence => (doc.get? "unmatchedEvidence").bind Json.items?
   | .outsidePremises => (doc.get? "outsidePremises").bind Json.items?
 

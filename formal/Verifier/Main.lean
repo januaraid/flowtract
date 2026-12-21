@@ -143,7 +143,7 @@ judgement:
   `cause`. Some ends also have the member `path`: the path the end is about, as the caller
   would write it (`endDocument`);
 * `verify --save-result <dir>` writes, beside the report, the result as the document
-  `flowtract-saved-result/3` (`Flowtract.Verify.Saved`, `Verifier.SavedResults`), whenever
+  `flowtract-saved-result/4` (`Flowtract.Verify.Saved`, `Verifier.SavedResults`), whenever
   the run has a report — also when the verification is not established —, under a name of
   its own per target (`Saved.fileName`), with the list of source files the shell copied
   (`sources` of the project). A run without a report saves nothing and says so. Saving does

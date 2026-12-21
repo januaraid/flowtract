@@ -245,7 +245,7 @@ fn ask(tools: &VerifyTools, args: &[&str], environment: &[(String, String)], doc
 /// without the verifier (step 11 of the head comment).
 fn schema_of(operation: &str) -> &'static str {
     match operation {
-        "verify" => "flowtract-verify-output/3",
+        "verify" => "flowtract-verify-output/4",
         "check" => "flowtract-check-output/3",
         _ => "flowtract-instruct-output/1",
     }
