@@ -1,0 +1,492 @@
+import Flowtract.Pipeline
+import Flowtract.Adapter.Json
+
+/-!
+# Flowtract.Adapter.Update — from the declared update of a framework to the update of the model
+
+An incremental node declares, in the compiled artifact, how the result of its incremental
+query is applied to the existing table: a strategy, a unique key, and whether the table may
+be rebuilt. This module is the **rule** that maps such a declaration to the update method
+of the formal model (`Pipeline.UpdateMethod`: append, merge by key) — or to "no formal
+meaning", with the reason. The rule is a definition and is run as it is; no second
+implementation exists.
+
+The result keeps the key **column names** as written (`DeclaredUpdate.mergeByKey`),
+including their upper and lower case. The formal model identifies key columns by position;
+the positions are found when the SQL is analysed (phase E2), against the output columns of
+the query. `DeclaredUpdate.Agrees` is the relation that analysis has to establish between
+the mapped update and the update method of the model; it is the stated prerequisite of E2
+and nothing in E1 proves it. BigQuery column names are case-insensitive, so `Order_ID` and
+`order_id` name the same column: resolving a written name to a column — and rejecting a
+name that denotes no column or more than one — belongs to that step, not to this rule. A
+key list that names the same column twice **as written** is not mapped (it has no formal
+meaning here); two entries that differ only in case are not recognised as the same column
+by this rule and must be rejected by E2. Nothing is lost here and nothing is resolved by a
+guess.
+
+**Columns by name, not by position.** The statements both tools generate (`INSERT`,
+`MERGE`) match the columns of the incremental query to the columns of the existing table
+**by name**. The formal model (`Pipeline.merge`) applies the rows of the query to the
+table by position. The two agree only if the output columns of the incremental query are
+the columns of the table in the same order; this is not checked in E1 (no SQL is analysed)
+and is a condition E2 has to check (REQ-06, REQ-32 limits).
+
+**What the rule rests on.** For the examined versions — Dataform core 3.2.1, dbt-core
+1.12.8 with dbt-bigquery 1.12.5 — the statements the rule assumes were read in the tools'
+sources and compared with the statements and the resulting tables of real runs on a
+BigQuery development project: the statements and the behaviour agreed for those versions.
+That is a finite comparison of the cases that were run, not a proof, and other versions
+were not compared. That the tools behave as the rule says is a trust boundary; the reading
+reports whether the version of the artifact is one of those examined
+(`Flowtract.Adapter.Reading.versionConfirmed`).
+
+* **Dataform.** Strategy not declared, `INCREMENTAL_STRATEGY_UNSPECIFIED` or `MERGE`:
+  without `uniqueKey` (absent or empty) the run is a plain `INSERT` — append; with
+  `uniqueKey` it is a `MERGE` on equality of those columns — merge by key. Any other
+  strategy (`INSERT_OVERWRITE`, an unknown name) has no formal meaning. `protected: true`
+  declares that the table is never rebuilt.
+* **dbt (BigQuery).** `incremental_strategy` not declared (`null`) or `merge`: without
+  `unique_key` the statement is `MERGE … ON FALSE`, which only inserts — append; with a
+  `unique_key` written as a **list** of column names it is a `MERGE` on plain equality of
+  those columns — merge by key. A `unique_key` written as a **string** has no formal
+  meaning, also when the string is a column name. With the default settings a string key
+  behaves like the list with that one column, but whether a NULL key matches a NULL key
+  then changes with the behaviour flag `enable_truthy_nulls_equals_macro`, which is in no
+  compiled artifact, and the string is pasted into the statement as an expression.
+  An empty list, and every other strategy (`insert_overwrite`, `microbatch`, an unknown
+  name), has no formal meaning. `full_refresh: false` declares that the table is never
+  rebuilt. **The statements are those of the built-in macros** of the packages `dbt` and
+  `dbt_bigquery`. A project or an installed package can define macros that take their
+  place (a materialization, `get_merge_sql`, an adapter-dispatched `bigquery__…` /
+  `default__…` macro); the compiled code does not show it. That the update follows the
+  standard processing is an outside confirmation; the reading of the manifest reports a
+  macro of another package that can replace a built-in one as a warning and does not
+  refuse the manifest for it (`Flowtract.Adapter.Dbt.macroWarnings`; owner decision
+  2026-12-13, seventh directive; the limits are stated there).
+* A key entry that is not a plain column identifier (`plainColumn`) gives no merge by key:
+  both tools paste the entry into the statement as text. A key list that names the same
+  column twice gives no merge by key either.
+* **Full refresh.** `protected: true` (Dataform) and `full_refresh: false` (dbt) declare
+  that the table is never rebuilt. **Without such a declaration the reading is
+  `allowed`** — a default, chosen on the side on which more has to be verified (both the
+  incremental run and the full refresh); an absent declaration is not a defect. In the runs that were compared, Dataform with
+  `--full-refresh` on a protected table still ran the incremental statement, and only
+  `--override-protected` rebuilt the table: such a run is outside the model. What a full
+  refresh runs when it is allowed is the creation query (`Flowtract.Adapter.Dataform`,
+  `Flowtract.Adapter.Dbt` say what that leaves open for each tool).
+* First creation and full replacement (table, view) are not incremental: there is nothing
+  to map.
+
+A declaration that maps to "no formal meaning" makes the node unsupported in the common
+graph (`Flowtract.Adapter.toGraph`, `Flowtract.Adapter.mapped_other_rejected`).
+-/
+
+namespace Flowtract.Adapter
+
+open Flowtract.Pipeline
+
+/-- The unique key of an incremental node, as the artifact writes it.
+
+意味: 増分更新のノードの一意キーの宣言。成果物に書かれたままの形で持つ。宣言なし、文字列 1 つ、
+文字列の一覧、それ以外（書かれた JSON のまま）のいずれか。
+
+例: dbt の `unique_key: "order_id"` は「文字列」、`unique_key: ["order_id"]` は「一覧」。 -/
+inductive DeclaredKey where
+  /-- 意味: キーの宣言が無い（項目が無い、または `null`）。 -/
+  | absent
+  /-- 意味: 文字列 1 つとして書かれたキー。例: `"order_id"`。 -/
+  | text (written : String)
+  /-- 意味: 文字列の一覧として書かれたキー。例: `["order_id", "day"]`。 -/
+  | columns (names : List String)
+  /-- 意味: それ以外の形で書かれたキー（書かれた JSON のまま）。 -/
+  | other (written : String)
+  deriving DecidableEq, Repr
+
+/-- 意味: 成果物のキーの項目の値から、宣言されたキーを読む。項目が無いか `null` なら「宣言なし」、
+文字列なら「文字列」、文字列だけの配列なら「一覧」、それ以外は書かれた JSON のまま。
+
+例: `["event_id"]` は一覧 `event_id`。 -/
+def DeclaredKey.ofJson : Option Json → DeclaredKey
+  | none => .absent
+  | some .null => .absent
+  | some (.str s) => .text s
+  | some j =>
+    match j.strs? with
+    | some names => .columns names
+    | none => .other j.render
+
+/-- 意味: 宣言されたキーを、報告のために文字にしたもの。 -/
+def DeclaredKey.written : DeclaredKey → String
+  | .absent => ""
+  | .text s => Json.quote s
+  | .columns names => (Json.arr (names.map .str)).render
+  | .other w => w
+
+/-- The update a declaration means: a method of the formal model with the key column names
+as written, or no formal meaning.
+
+意味: 宣言が表す更新。「追加」、「キーによる更新と追加」（キーの列名を、成果物に書かれたまま持つ）、
+または「形式的な意味を定めていない」（理由つき）。キーの列の位置は、SQL を解析するとき（E2）に、
+クエリの出力の列に照らして決める。
+
+例: Dataform の `uniqueKey: ["order_id"]` は、列 `order_id` をキーとする「キーによる更新と追加」。 -/
+inductive DeclaredUpdate where
+  | append
+  | mergeByKey (columns : List String)
+  /-- 意味: 形式的な意味を定めていない更新。`reason` は、成果物に書かれた方式の名前、または
+  対応づけられない理由。 -/
+  | other (reason : String)
+  deriving DecidableEq, Repr
+
+/-- 意味: 文字列が、そのまま列の名前として読める識別子かどうか。英字か `_` で始まり、英数字と
+`_` だけからなる。式、修飾つきの名前、引用符つきの名前、空の文字列は当たらない。
+
+例: `order_id` は真。`a.b`、`CONCAT(a, b)`、`a, b` は偽。 -/
+def plainColumn (s : String) : Bool :=
+  match s.toList with
+  | [] => false
+  | c :: cs => (c.isAlpha || c == '_') && cs.all fun d => d.isAlphanum || d == '_'
+
+/-- 意味: 更新が「形式的な意味を定めていない」とき、そのことを、意味を定めていない宣言された機能
+として表したもの（機能の名前 `update method` と理由）。それ以外では空。 -/
+def DeclaredUpdate.unsupported : DeclaredUpdate → List (String × String)
+  | .other reason => [("update method", reason)]
+  | _ => []
+
+/-- 意味: 宣言が表す更新 `u` と、形式モデルの更新方式 `m` が合っていること。`columns` はクエリの
+出力の列名（位置の順）。「追加」どうし、「意味を定めていない」どうしは合う。「キーによる更新と追加」
+どうしは、`m` のキーの位置の列名が、`u` のキーの列名とこの順で一致するときに合う。SQL を解析して
+ノードの定義を作る処理（E2）が満たすべき関係（E2 の前提条件）であり、E1 では確かめず、E1 の
+どの定理もこれを使わない。列名は書かれたまま比べる。BigQuery は列名の大文字・小文字を区別
+しないので、書かれた名前をどの列に解決するか（どの列にも当たらない名前、複数の列に当たる名前を
+拒否することを含む）は、E2 がこの関係を確かめる前に決めなければならない。
+
+例: 出力の列が `order_id`、`amount` で、宣言のキーが `order_id` なら、キーの位置 0 と合う。 -/
+def DeclaredUpdate.Agrees (columns : List String) : DeclaredUpdate → UpdateMethod → Prop
+  | .append, .append => True
+  | .mergeByKey names, .mergeByKey positions => positions.map (columns[·]?) = names.map some
+  | .other _, .other _ => True
+  | _, _ => False
+
+/-! ## Dataform -/
+
+/-- 意味: Dataform の方式の名前のうち、キーの有無で「追加」か「キーによる更新と追加」に決まるもの。
+方式が書かれていない場合も同じ扱いである。 -/
+def dataformKeyed : List String := ["INCREMENTAL_STRATEGY_UNSPECIFIED", "MERGE"]
+
+/-- 意味: Dataform で、方式がキーの有無で決まるときの更新。キーの宣言が無いか空なら「追加」、
+列名だけの、同じ名前の重複が無い一覧なら「キーによる更新と追加」、それ以外（同じ列名を 2 回
+挙げた一覧を含む）は意味を定めていない。列名の大文字・小文字は書かれたまま持つ（列への解決は E2）。 -/
+def dataformByKey : DeclaredKey → DeclaredUpdate
+  | .absent => .append
+  | .columns [] => .append
+  | .columns names =>
+    if names.all plainColumn then
+      if names.Nodup then .mergeByKey names
+      else .other ("uniqueKey names the same column more than once: " ++
+        (DeclaredKey.columns names).written)
+    else .other ("uniqueKey has an entry that is not a plain column name: " ++
+      (DeclaredKey.columns names).written)
+  | k => .other ("uniqueKey is not a list of column names: " ++ k.written)
+
+/-- The update a Dataform declaration means (Dataform core 3.2.x).
+
+意味: Dataform の宣言（`incrementalStrategy` と `uniqueKey`。書かれたまま）が表す更新。方式が
+書かれていない、`INCREMENTAL_STRATEGY_UNSPECIFIED`、`MERGE` のときはキーの有無で決まる。それ以外の
+方式は、書かれた名前を理由として、意味を定めていない。
+
+例: 方式の宣言なし・キーなしは「追加」。`INSERT_OVERWRITE` は意味を定めていない。 -/
+def dataformUpdate (strategy : Option String) (key : DeclaredKey) : DeclaredUpdate :=
+  match strategy with
+  | none => dataformByKey key
+  | some s => if dataformKeyed.contains s then dataformByKey key else .other s
+
+/-- 意味: Dataform の `protected` の宣言から、全件更新を許すかどうかを決める。`true` のときだけ
+「作り直さない」。宣言が無い、または `false` なら「許される」。
+
+`--override-protected` を付けた実行は、この宣言に反して作り直す。そのような実行は形式モデルの
+外である（信頼境界）。 -/
+def dataformFullRefresh (protectedFlag : Option Bool) : FullRefresh :=
+  if protectedFlag = some true then .never else .allowed
+
+/-! ## dbt (BigQuery) -/
+
+/-- 意味: dbt（BigQuery）で、方式が `merge`（または宣言なし）のときの更新。キーの宣言が無ければ
+「追加」、列名だけの、同じ名前の重複が無い空でない一覧なら「キーによる更新と追加」、文字列で
+書かれたキー・空の一覧・列名でない要素を含む一覧・同じ列名を 2 回挙げた一覧は意味を定めていない。
+列名の大文字・小文字は書かれたまま持つ（列への解決は E2）。 -/
+def dbtByKey : DeclaredKey → DeclaredUpdate
+  | .absent => .append
+  | .columns [] => .other "unique_key is an empty list"
+  | .columns names =>
+    if names.all plainColumn then
+      if names.Nodup then .mergeByKey names
+      else .other ("unique_key names the same column more than once: " ++
+        (DeclaredKey.columns names).written)
+    else .other ("unique_key has an entry that is not a plain column name: " ++
+      (DeclaredKey.columns names).written)
+  | .text s =>
+    .other ("unique_key is written as a string (" ++ Json.quote s ++
+      "): the string is pasted into the MERGE condition as an expression, and whether a NULL " ++
+      "key matches depends on the behaviour flag enable_truthy_nulls_equals_macro, which is " ++
+      "not in the compiled artifacts; write the key as a list of column names")
+  | .other w => .other ("unique_key is neither a string nor a list of strings: " ++ w)
+
+/-- The update a dbt declaration means (dbt-core 1.12.x, dbt-bigquery 1.12.x).
+
+意味: dbt（BigQuery）の宣言（`incremental_strategy` と `unique_key`。書かれたまま）が表す更新。
+方式が書かれていない（`null`）か `merge` のときはキーで決まる。それ以外の方式（`insert_overwrite`、
+`microbatch`、知らない名前）は、書かれた名前を理由として、意味を定めていない。
+
+例: 方式の宣言なし・`unique_key: ["order_id"]` は、列 `order_id` をキーとする「キーによる更新と
+追加」。`unique_key: "order_id"` は意味を定めていない。 -/
+def dbtUpdate (strategy : Option String) (key : DeclaredKey) : DeclaredUpdate :=
+  match strategy with
+  | none => dbtByKey key
+  | some s => if s = "merge" then dbtByKey key else .other s
+
+/-- 意味: dbt の `full_refresh` の設定から、全件更新を許すかどうかを決める。`false` のときだけ
+「作り直さない」。設定が無い（`null`）なら「許される」。`true`（常に作り直す）は、増分クエリが
+実行されないことを意味し、形式モデルに無いので、読み取りが「意味を定めていない機能」として
+別に挙げる（ここでは「許される」のままにする）。 -/
+def dbtFullRefresh (fullRefresh : Option Bool) : FullRefresh :=
+  if fullRefresh = some false then .never else .allowed
+
+/-! ## What the rule never does -/
+
+/-- 題名: Dataform のキーの宣言がキーによる更新と追加に対応づけられたなら、キーは重複の無い単純な列名の空でない並びである
+
+補助定理: Dataform で、キーから決まる更新が「キーによる更新と追加」になるのは、キーが、
+列名として読める識別子だけからなる、重複の無い空でない一覧のときだけである
+（`dataformUpdate_merge` の証明に使う）。
+
+変数:
+* `key` — 成果物に書かれたキー。例: 一覧 `order_id`
+* `cols` — 対応づけの結果のキーの列名。例: `order_id` -/
+theorem dataformByKey_merge (key : DeclaredKey) (cols : List String)
+    (h : dataformByKey key = .mergeByKey cols) :
+    key = .columns cols ∧ cols ≠ [] ∧ (∀ c ∈ cols, plainColumn c = true) ∧ cols.Nodup := by
+  cases key with
+  | absent => simp [dataformByKey] at h
+  | text s => simp [dataformByKey] at h
+  | other w => simp [dataformByKey] at h
+  | columns names =>
+    cases names with
+    | nil => simp [dataformByKey] at h
+    | cons a t =>
+      simp only [dataformByKey] at h
+      split at h
+      · rename_i hp
+        split at h
+        · rename_i hnd
+          cases h
+          exact ⟨rfl, by simp, fun c hc => List.all_eq_true.1 hp c hc, hnd⟩
+        · cases h
+      · cases h
+
+/-- 題名: dbt のキーの宣言がキーによる更新と追加に対応づけられたなら、キーは重複の無い単純な列名の空でない並びである
+
+補助定理: dbt で、キーから決まる更新が「キーによる更新と追加」になるのは、キーが、列名として
+読める識別子だけからなる、重複の無い空でない一覧のときだけである（`dbtUpdate_merge` の証明に使う）。
+
+変数:
+* `key` — 成果物に書かれたキー。例: 一覧 `order_id`
+* `cols` — 対応づけの結果のキーの列名。例: `order_id` -/
+theorem dbtByKey_merge (key : DeclaredKey) (cols : List String)
+    (h : dbtByKey key = .mergeByKey cols) :
+    key = .columns cols ∧ cols ≠ [] ∧ (∀ c ∈ cols, plainColumn c = true) ∧ cols.Nodup := by
+  cases key with
+  | absent => simp [dbtByKey] at h
+  | text s => simp [dbtByKey] at h
+  | other w => simp [dbtByKey] at h
+  | columns names =>
+    cases names with
+    | nil => simp [dbtByKey] at h
+    | cons a t =>
+      simp only [dbtByKey] at h
+      split at h
+      · rename_i hp
+        split at h
+        · rename_i hnd
+          cases h
+          exact ⟨rfl, by simp, fun c hc => List.all_eq_true.1 hp c hc, hnd⟩
+        · cases h
+      · cases h
+
+/-- 題名: Dataform の宣言がキーによる更新と追加に対応づけられたなら、宣言されたキーは重複の無い単純な列名の空でない並びで、戦略は、名前があれば、キーの有無で方式が決まる戦略（MERGE か未指定）である
+
+**Dataform の宣言が「キーによる更新と追加」に対応づけられるのは、キーが、列名として読める
+識別子だけからなる、同じ名前の重複が無い空でない一覧として書かれており、方式が書かれていないか、キーの有無で決まる
+方式（`INCREMENTAL_STRATEGY_UNSPECIFIED`、`MERGE`）のときだけである。** そのときのキーの列名は、
+成果物に書かれた一覧そのものである。
+
+変数:
+* `strategy` — 成果物に書かれた方式の名前（無ければ「なし」）。例: `INCREMENTAL_STRATEGY_UNSPECIFIED`
+* `key` — 成果物に書かれたキー。例: 一覧 `order_id`
+* `cols` — 対応づけの結果のキーの列名。例: `order_id` -/
+theorem dataformUpdate_merge (strategy : Option String) (key : DeclaredKey) (cols : List String)
+    (h : dataformUpdate strategy key = .mergeByKey cols) :
+    key = .columns cols ∧ cols ≠ [] ∧ (∀ c ∈ cols, plainColumn c = true) ∧ cols.Nodup ∧
+      ∀ s, strategy = some s → s ∈ dataformKeyed := by
+  cases strategy with
+  | none => exact ⟨(dataformByKey_merge key cols h).1, (dataformByKey_merge key cols h).2.1,
+      (dataformByKey_merge key cols h).2.2.1, (dataformByKey_merge key cols h).2.2.2,
+      fun s hs => by cases hs⟩
+  | some s =>
+    simp only [dataformUpdate] at h
+    split at h
+    · rename_i hk
+      have := dataformByKey_merge key cols h
+      exact ⟨this.1, this.2.1, this.2.2.1, this.2.2.2, fun s' hs' => by
+        cases hs'
+        simpa using hk⟩
+    · cases h
+
+/-- 題名: Dataform の宣言が追加に対応づけられたなら、キーは無いか空で、戦略は、名前があれば、キーの有無で方式が決まる戦略（MERGE か未指定）である
+
+**Dataform の宣言が「追加」に対応づけられるのは、キーの宣言が無いか空の一覧で、方式が書かれて
+いないか、キーの有無で決まる方式のときだけである。** キーを正確に決められない宣言（文字列、
+列名でない要素など）が「追加」になることは無い。
+
+変数:
+* `strategy` — 成果物に書かれた方式の名前（無ければ「なし」）。例: 「なし」
+* `key` — 成果物に書かれたキー。例: 宣言なし -/
+theorem dataformUpdate_append (strategy : Option String) (key : DeclaredKey)
+    (h : dataformUpdate strategy key = .append) :
+    (key = .absent ∨ key = .columns []) ∧ ∀ s, strategy = some s → s ∈ dataformKeyed := by
+  have hk : ∀ k, dataformByKey k = .append → k = .absent ∨ k = .columns [] := by
+    intro k hk
+    cases k with
+    | absent => exact Or.inl rfl
+    | text s => simp [dataformByKey] at hk
+    | other w => simp [dataformByKey] at hk
+    | columns names =>
+      cases names with
+      | nil => exact Or.inr rfl
+      | cons a t =>
+        simp only [dataformByKey] at hk
+        split at hk
+        · split at hk <;> cases hk
+        · cases hk
+  cases strategy with
+  | none => exact ⟨hk key h, fun s hs => by cases hs⟩
+  | some s =>
+    simp only [dataformUpdate] at h
+    split at h
+    · rename_i hc
+      exact ⟨hk key h, fun s' hs' => by
+        cases hs'
+        simpa using hc⟩
+    · cases h
+
+/-- 題名: Dataform で、MERGE と未指定以外の戦略の名前は、似た方式に置き換えず、意味の無い更新方式として対応づけられる
+
+**Dataform の方式の名前が、キーの有無で決まる方式のどれでもなければ、更新は、その名前を
+理由として、意味を定めていないものになる。** キーが何であっても、近い方式に読み替えない。
+
+変数:
+* `name` — 成果物に書かれた方式の名前。例: `INSERT_OVERWRITE`
+* `key` — 成果物に書かれたキー。例: 一覧 `event_id` -/
+theorem dataformUpdate_unknown (name : String) (key : DeclaredKey) (h : name ∉ dataformKeyed) :
+    dataformUpdate (some name) key = .other name := by
+  simp only [dataformUpdate]
+  split
+  · rename_i hc
+    exact absurd (by simpa using hc) h
+  · rfl
+
+/-- 題名: dbt の宣言がキーによる更新と追加に対応づけられたなら、宣言されたキーは重複の無い単純な列名の空でない並びで、戦略は名前があれば merge である
+
+**dbt の宣言が「キーによる更新と追加」に対応づけられるのは、キーが、列名として読める識別子
+だけからなる、同じ名前の重複が無い空でない一覧として書かれており、方式が書かれていないか `merge` のときだけである。**
+そのときのキーの列名は、成果物に書かれた一覧そのものである。文字列で書かれたキーは、それが
+列名であっても対応づけられない。
+
+変数:
+* `strategy` — 成果物に書かれた方式の名前（`null` なら「なし」）。例: 「なし」
+* `key` — 成果物に書かれたキー。例: 一覧 `order_id`
+* `cols` — 対応づけの結果のキーの列名。例: `order_id` -/
+theorem dbtUpdate_merge (strategy : Option String) (key : DeclaredKey) (cols : List String)
+    (h : dbtUpdate strategy key = .mergeByKey cols) :
+    key = .columns cols ∧ cols ≠ [] ∧ (∀ c ∈ cols, plainColumn c = true) ∧ cols.Nodup ∧
+      ∀ s, strategy = some s → s = "merge" := by
+  cases strategy with
+  | none => exact ⟨(dbtByKey_merge key cols h).1, (dbtByKey_merge key cols h).2.1,
+      (dbtByKey_merge key cols h).2.2.1, (dbtByKey_merge key cols h).2.2.2,
+      fun s hs => by cases hs⟩
+  | some s =>
+    simp only [dbtUpdate] at h
+    split at h
+    · rename_i hk
+      have := dbtByKey_merge key cols h
+      exact ⟨this.1, this.2.1, this.2.2.1, this.2.2.2, fun s' hs' => by
+        cases hs'
+        exact hk⟩
+    · cases h
+
+/-- 題名: dbt の宣言が追加に対応づけられたなら、キーは無く、戦略は名前があれば merge である
+
+**dbt の宣言が「追加」に対応づけられるのは、キーの宣言が無く、方式が書かれていないか `merge`
+のときだけである。**
+
+変数:
+* `strategy` — 成果物に書かれた方式の名前（`null` なら「なし」）。例: 「なし」
+* `key` — 成果物に書かれたキー。例: 宣言なし -/
+theorem dbtUpdate_append (strategy : Option String) (key : DeclaredKey)
+    (h : dbtUpdate strategy key = .append) :
+    key = .absent ∧ ∀ s, strategy = some s → s = "merge" := by
+  have hk : ∀ k, dbtByKey k = .append → k = .absent := by
+    intro k hk
+    cases k with
+    | absent => rfl
+    | text s => simp [dbtByKey] at hk
+    | other w => simp [dbtByKey] at hk
+    | columns names =>
+      cases names with
+      | nil => simp [dbtByKey] at hk
+      | cons a t =>
+        simp only [dbtByKey] at hk
+        split at hk
+        · split at hk <;> cases hk
+        · cases hk
+  cases strategy with
+  | none => exact ⟨hk key h, fun s hs => by cases hs⟩
+  | some s =>
+    simp only [dbtUpdate] at h
+    split at h
+    · rename_i hc
+      exact ⟨hk key h, fun s' hs' => by
+        cases hs'
+        exact hc⟩
+    · cases h
+
+/-- 題名: dbt の merge 以外の戦略の名前は、似た方式に置き換えず、意味の無い更新方式として対応づけられる
+
+**dbt の方式の名前が `merge` でなければ、更新は、その名前を理由として、意味を定めていない
+ものになる。** `insert_overwrite`、`microbatch`、知らない名前のどれも、近い方式に読み替えない。
+
+変数:
+* `name` — 成果物に書かれた方式の名前。例: `insert_overwrite`
+* `key` — 成果物に書かれたキー。例: 宣言なし -/
+theorem dbtUpdate_unknown (name : String) (key : DeclaredKey) (h : name ≠ "merge") :
+    dbtUpdate (some name) key = .other name := by
+  simp [dbtUpdate, h]
+
+/-- 題名: dbt のキーが文字列 1 つで書かれていれば、正確に決められないので、意味の無い更新方式として対応づけられる
+
+**dbt で文字列として書かれたキーは、「追加」にも「キーによる更新と追加」にもならない。**
+
+変数:
+* `strategy` — 成果物に書かれた方式の名前（`null` なら「なし」）。例: 「なし」
+* `s` — 文字列として書かれたキー。例: `order_id` -/
+theorem dbtUpdate_text_key (strategy : Option String) (s : String) :
+    ∃ reason, dbtUpdate strategy (.text s) = .other reason := by
+  cases strategy with
+  | none => exact ⟨_, rfl⟩
+  | some n =>
+    simp only [dbtUpdate]
+    split
+    · exact ⟨_, rfl⟩
+    · exact ⟨_, rfl⟩
+
+end Flowtract.Adapter
