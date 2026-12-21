@@ -180,7 +180,7 @@ Files Flowtract reads have to be UTF-8. Windows PowerShell writes UTF-16 with `>
 and changes characters outside ASCII in a pipe; run such commands through cmd, for example
 
     cmd /c "dataform compile --json > compiled.json"
-    cmd /c "flowtract import-bq-schema inputs < metadata.json > new-inputs.lean"
+    cmd /c "flowtract import-bq-schema Pipeline.inputs < metadata.json > new-inputs.lean"
 
 CONFIDENTIAL CONTENT. What Flowtract writes contains your SQL, table and column names, schemas,
 requirement texts and, with a counterexample, its data: saved results (`--save-result`), reports
@@ -189,8 +189,13 @@ instruct`, the generated goals module (`Goals.lean`), and the catalog and its pa
 before you commit, share or publish them.
 
 The user guides (how to declare input schemas, write requirements and proofs, read the report)
-are docs/verify-guide.md and docs/translate-guide.md of the repository; they are written in
-Japanese only. The README of the repository is the English account.
+are not in this archive. They are in the repository, at the tag of this release, in Japanese only:
+
+    @GIT@/blob/@TAG@/docs/verify-guide.md
+    @GIT@/blob/@TAG@/docs/translate-guide.md
+
+The README of the repository (@GIT@/blob/@TAG@/README.md) is the English account.
+`flowtract describe` prints the commands, the exit codes, the supported SQL and the rules of the work.
 
 
 Unsigned executables
@@ -202,11 +207,11 @@ The executables are not code-signed, and on macOS they are not notarized.
     to start an unsigned program from it ("cannot be opened because the developer cannot be
     verified" or similar). A download with `curl` in a terminal does not get the mark:
 
-        curl -sSfLO @GIT@/releases/download/@TAG@/@TOP@.tar.gz
-        tar -xzf @TOP@.tar.gz
+        curl -sSfLO @GIT@/releases/download/@TAG@/flowtract-@VERSION@-macos-arm64.tar.gz
+        tar -xzf flowtract-@VERSION@-macos-arm64.tar.gz
 
     If you downloaded with a browser, you can take the mark off this one directory, after you
-    have compared the checksum:  xattr -dr com.apple.quarantine "@TOP@"
+    have compared the checksum:  xattr -dr com.apple.quarantine "flowtract-@VERSION@-macos-arm64"
     Do not switch Gatekeeper off for the whole system.
   * Windows: SmartScreen may warn about a program it does not know when a downloaded file is
     started from Explorer; programs started from a terminal are normally not stopped. A zip

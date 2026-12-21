@@ -13,11 +13,11 @@ This skill is a list of steps. The rules you must follow and the details of ever
 from the command line itself, not from this file:
 
 1. **Run `flowtract describe` first** (`--format json` for the machine-readable form). It lists
-   the operations, their options, the exit codes, the work tasks with their rules, the steps of
+   the operations, their options, the exit codes, the supported SQL, the work tasks with their rules, the steps of
    the work and what Flowtract does not judge. If this file and `describe` disagree, `describe`
    wins.
-2. For every task, run `flowtract instruct --task <task> … --out <directory>` and read
-   `FLOWTRACT-INSTRUCTIONS.md` there (the same content is in `flowtract-work-package.json`). Follow
+2. For every task, run `flowtract instruct --task <task> ... --out <directory>` and read
+   `FLOWTRACT-INSTRUCTIONS.md` there: its first part is what the task needs, the second is reference (the same content is in `flowtract-work-package.json`). Follow
    its rules. For `formalize`, `amend` and `repair` the directory lies outside the Lean project; for
    `prove` it is the source directory of the module `goals` of `flowtract.toml` (after
    `flowtract init --out flowtract --name Shop`: `flowtract/Shop`), because the proofs import the
@@ -38,8 +38,9 @@ in a pipe it replaces characters outside ASCII without an error.
   `lakefile.toml` and `lean-toolchain`.
 - **Declare the schemas of the external input tables**: get the table metadata with the user's
   permission (`bq show --format=json <table>`), convert it with
-  `flowtract import-bq-schema <Constant> < metadata.json`, put the output into a module of the
-  project, name the constant under `schemas` in `[catalog]`, delete the metadata file. Never
+  `flowtract import-bq-schema <Constant> < metadata.json` (the whole table resource, not the column
+  list of `bq show --schema`; with the constant `<Module>.inputs` the output can replace the
+  `Inputs.lean` of `flowtract init`), or put the output into another module of the project, name the constant under `schemas` in `[catalog]`, delete the metadata file. Never
   transcribe a schema by hand.
 - **Compile**: run `dataform compile --json` or `dbt compile` yourself. `dbt compile` connects to
   the warehouse with the user's credentials: ask the user before you run it. Find what can change the
@@ -51,19 +52,22 @@ in a pipe it replaces characters outside ASCII without an error.
   type, order). Decide them with the people who read the table; `flowtract translate` shows the
   columns of the present SQL for comparison.
 - **Write a new requirement system**: `flowtract instruct --task formalize --project <dir>
-  --target <full table name> --out <dir>`. `flowtract read … --target <name>` (the closure and the
-  external inputs) and `flowtract translate …` (the output columns of the present SQL, the declared
-  schemas it reads, or why it is not supported) give the facts of the present SQL. Ask the people
-  who own the table what they need; the present SQL shows what the table does, not what it must do. Write a usage scene for every
+  --target <full table name> --out <dir>`. `flowtract read ... --target <name>` (the closure and the
+  external inputs) and `flowtract translate ...` (the output columns of the present SQL, the declared
+  schemas it reads, or why it is not supported: exit code 4; then report it, and do not rewrite the SQL
+  only to get past it) give the facts of the present SQL. Ask the people
+  who own the table what they need; the present SQL shows what the table does, not what it must do. The usual case is NULL (a row the
+  `WHERE` drops because a column is NULL): ask what they want, and until then write it as a condition
+  without a proposition. Write a usage scene for every
   condition (ask; never invent one). Then `flowtract check --artifact requirement --project <dir>
-  --target <name>`, and `flowtract instruct --task repair --artifact requirement …` if it reports
+  --target <name>`, and `flowtract instruct --task repair --artifact requirement ...` if it reports
   problems.
 - **Change requirements**: `flowtract instruct --task amend --project <dir> --target <name>
   --out <dir>`, also to add, change or retire a requirement, a condition or an assumption. Keep
   unchanged requirements as they are. An assumption that several requirements or normal execution
   need goes into the common assumptions, any other to its proposition; a definition can be shared
   between final tables. Report every added assumption with why it is valid and how to confirm it
-  outside. For the review, show the difference: `flowtract docs … --baseline <a built copy of
+  outside. For the review, show the difference: `flowtract docs ... --baseline <a built copy of
   the Lean project as it was before the change>`. Then prove and verify again.
 - **Conditions that cannot be formalized yet**: write the condition in words without a proposition,
   with the reason (`notFormal`) and how it can be confirmed (`confirm`) in its description. It stays
@@ -80,7 +84,7 @@ in a pipe it replaces characters outside ASCII without an error.
   requirement looks wrong; they decide.
 - **Re-verify after a change of SQL**: compile again and run `flowtract verify`. Proofs that no
   longer fit are reported; fix the proofs, never the requirement, unless its owner changes it.
-- **Save and review**: `flowtract verify … --save-result <directory outside the project>`, then
+- **Save and review**: `flowtract verify ... --save-result <directory outside the project>`, then
   `lake build` in the Lean project, `flowtract docs --requirements <the Lean project> --results <dir
   of saved results> <the pipeline options of
   verify, without --project and --target> --out <catalogs>/<name>` (without the pipeline

@@ -58,8 +58,7 @@ archive in a clean directory and runs the sample below up to the established ver
 
 - **The archive of your system** from the release page:
   `flowtract-<version>-windows-x86_64.zip`, `flowtract-<version>-linux-x86_64.tar.gz` or
-  `flowtract-<version>-macos-arm64.tar.gz`. The release page states the sizes (the Windows
-  archive is about 116 MB, 412 MB unpacked).
+  `flowtract-<version>-macos-arm64.tar.gz`. The release page states the sizes.
 - **Git**.
 - **Lean**, through its toolchain manager [elan](https://github.com/leanprover/elan)
   (about 3 GB on disk). Flowtract uses the toolchain for checking proofs and takes its
@@ -204,7 +203,9 @@ Things to know:
   reads the project's own `.lake/build`, `verify` compiles the present sources in an area of its
   own. After a change that was verified and saved but not built with `lake build` (or whose build
   failed), the catalog shows the older requirements and still says that the saved result
-  corresponds. The verdict of `verify` is not affected.
+  corresponds. The verdict of `verify` is not affected. (Fixed after that build, see "Unreleased"
+  in [CHANGELOG.md](CHANGELOG.md): `docs` then checks whether what it reads is the compilation of
+  the present sources, says so when it is not, and does not call the result corresponding.)
 - **Windows: Git must be allowed long paths, or the sample must lie close to the root
   of a drive.** `lake update` makes Git clone this repository into
   `.lake\packages\flowtract-formal` of the Lean project, and Git checks out the default
@@ -254,8 +255,13 @@ which keeps the bytes:
 ```powershell
 cmd /c "dataform compile --json > compiled.json"
 cmd /c "bq show --format=json my-project:raw.orders > metadata.json"
-cmd /c "flowtract import-bq-schema inputs < metadata.json > new-inputs.lean"
+cmd /c "flowtract import-bq-schema Pipeline.inputs < metadata.json > new-inputs.lean"
 ```
+
+With `<Module>.inputs` as the constant (`Pipeline` unless you gave `--name`), the output can replace
+`<Module>/Inputs.lean` as it is. The metadata is the whole output of `bq show --format=json`; the
+column list of `bq show --schema` is refused, because it says neither which table it is nor of
+which kind.
 
 A compiled file in UTF-16 is refused (exit code 3), and the message says so.
 
@@ -291,7 +297,8 @@ the tag are provenance only; what a result is bound to is identified by content.
 The layout of such a project is under
 [Recommended layout of a user's repository](#recommended-layout-of-a-users-repository).
 
-The practical guides, `docs/verify-guide.md` and `docs/translate-guide.md`, are written
+The practical guides, [`docs/verify-guide.md`](docs/verify-guide.md) and
+[`docs/translate-guide.md`](docs/translate-guide.md) (in the repository, not in the archive), are written
 **in Japanese only** (a gap for readers of English); this file is the English account.
 
 ### Building from source

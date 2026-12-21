@@ -6,6 +6,43 @@ output formats and the way specifications are written without keeping the earlie
 to do about it is then stated here. That something is listed here says nothing about its
 correctness or about an approval.
 
+## Unreleased
+
+Changes made after `v0.1.0-dev.3`; no build has them yet. No format that users read or save got a new version and no
+exit code changed. The semantics digest differs (the texts of refusals belong to it), so a result
+saved by an earlier build is shown as made with another one.
+
+### Fixed
+
+- **`flowtract docs --results` could show a saved result as corresponding over an older
+  catalog.** `docs` reads the compiled modules in the project's `.lake/build`. When they were not the
+  compilation of the present sources (not built after a change, or the build failed), the catalog
+  showed the older requirements beside a saved result of the present ones. `docs` now asks `lake`
+  whether the modules are up to date (it builds and fetches nothing). If they are not, it warns,
+  writes `"compiledUpToDate": false` in its answer, and shows a saved result as one whose
+  correspondence cannot be confirmed. What to do: `lake build`, then `flowtract docs` again.
+- **The work package said "NOT COMPLETE" without a reason** when a statement used an instance
+  that Lean had proved with auxiliary theorems (an own `Decidable` instance, for example).
+
+### Changed
+
+- **`FLOWTRACT-INSTRUCTIONS.md` begins with what the task needs**, with a table of contents and line
+  numbers; definitions and lemmas follow as reference. For a pipeline of several tables it writes
+  out the queries and a skeleton for this shape. The formal package has lemmas for it
+  (`postGoal_tables`, `runGoal_tables`, `srcSem_mem`), for sums (`Expr.safe_add`,
+  `Expr.safe_add_cols`, `Expr.safe_abs`), and a worked example, `Flowtract/Examples/TwoTables.lean`.
+- **The report** says in its first line how many conditions are not formalized when a verification
+  is established, and gives the author's reason for each. When only the satisfiability theorem is
+  missing it says so, and what to do in each case. When a theorem does not fit its goal it names
+  a difference between `used` and the type of the theorem as a possible cause.
+- **`flowtract describe` lists the supported SQL.** A refusal (exit code 4) names the construct in the
+  words of SQL (JOIN, GROUP BY) beside the name of the analyzer, and says what to do next.
+- **`flowtract import-bq-schema`** says what it expects when it is given the column list of
+  `bq show --schema`.
+- The instructions and the files of `flowtract init` show how to write an assumption, the words
+  for the readings, and which values have to be written out as literals. The rules for an external AI name the
+  treatment of NULL as a question for the people who own the requirement.
+
 ## v0.1.0-dev.3
 
 Compared with `v0.1.0-dev.2` (the two earlier development builds, `v0.1.0-dev.1` and
