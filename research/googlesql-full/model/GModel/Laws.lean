@@ -344,4 +344,37 @@ theorem Rel.det_unique {w : World} {q : Rel} {db : Database} (h : q.det = true) 
   rw [Rel.run, Rel.det_den (ch' := c') q h _ [] _] at hs
   exact hs.symm.trans ht
 
+/-! ## A query inside a query -/
+
+/-- The choices seen from the place `p` of a plan. -/
+def Choice.at (ch : Choice) (p : List Nat) : Choice :=
+  ⟨fun q => ch.order (q ++ p), fun q => ch.perm (q ++ p), fun q => ch.fresh (q ++ p)⟩
+
+theorem Agg.den_at (w : World) (ch : Choice) (p q : List Nat) (out : Row) (g : List Row) (a : Agg) :
+    a.den w ch (q ++ p) out g = a.den w (ch.at p) q out g := by
+  cases a <;> rfl
+
+/-- **Compositionality**: inside a plan a query has a meaning it also has alone. What is
+proved about a query for every choice holds wherever it stands. -/
+theorem Rel.den_at (w : World) (ch : Choice) (db : Database) (p : List Nat) : ∀ (q : Rel) (r : List Nat) (out : Row),
+    q.den w ch db (r ++ p) out = q.den w (ch.at p) db r out
+  | .table _, _, _ => rfl
+  | .values _, _, _ => rfl
+  | .filter e q, r, out => by simp only [Rel.den, ← List.cons_append, den_at w ch db p q]
+  | .project es q, r, out => by simp only [Rel.den, ← List.cons_append, den_at w ch db p q]
+  | .unnest e o q, r, out => by simp only [Rel.den, ← List.cons_append, den_at w ch db p q]
+  | .distinct q, r, out => by simp only [Rel.den, ← List.cons_append, den_at w ch db p q]
+  | .join k wl wr on a b, r, out => by simp only [Rel.den, ← List.cons_append, den_at w ch db p a, den_at w ch db p b]
+  | .union a b, r, out => by simp only [Rel.den, ← List.cons_append, den_at w ch db p a, den_at w ch db p b]
+  | .agg keys aggs q, r, out => by
+    simp only [Rel.den, ← List.cons_append, den_at w ch db p q, Agg.den_at]
+  | .window part order f q, r, out => by
+    simp only [Rel.den, ← List.cons_append, den_at w ch db p q]; rfl
+  | .limit order n q, r, out => by
+    simp only [Rel.den, ← List.cons_append, den_at w ch db p q]; rfl
+  | .apply k sub q, r, out => by
+    simp only [Rel.den, ← List.cons_append, den_at w ch db p q, den_at w ch db p sub]
+  | .volatile q, r, out => by
+    simp only [Rel.den, ← List.cons_append, den_at w ch db p q]; rfl
+
 end GModel

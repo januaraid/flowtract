@@ -16,9 +16,10 @@ namespace Cases.Dedup
 
 open GModel
 
-def query : Rel :=
-  .filter (.call .eq [.col 3, .lit (.int 1)])
-    (.window [.col 0] [(.col 1, ⟨true⟩)] .rowNumber (.table "orders"))
+/-- `src`: the table read (`orders` in this case). -/
+def numbered (src : String) : Rel := .window [.col 0] [(.col 1, ⟨true⟩)] .rowNumber (.table src)
+
+def query (src : String) : Rel := .filter (.call .eq [.col 3, .lit (.int 1)]) (numbered src)
 
 def schema : List Ty := [.int64, .date, .string]
 
@@ -37,26 +38,30 @@ theorem Post.perm {orders s t : Table} (h : s.Perm t) : Post orders s → Post o
   obtain ⟨o, ho, hx⟩ := h2 r hr
   exact ⟨o, h.mem_iff.1 ho, hx⟩
 
-theorem verified (w : World) (db : Database) (orders : Table) (hdb : db "orders" = some orders)
-    (hs : ∀ r ∈ orders, Val.hasTypes r schema = true) : Verified w query db (Post orders) := by
+/-- Every numbered row — also one the filter drops — has the three columns and a number. -/
+theorem numbered_rows (w : World) (ch : Choice) {db : Database} {src : String} {orders : Table}
+    (hdb : db src = some orders) (hs : ∀ r ∈ orders, Val.hasTypes r schema = true) {p : List Nat} :
+    ∀ r ∈ ((numbered src).den w ch db p []).rows, ∃ a b c i, r = [a, b, c, .int i] ∧ [a, b, c] ∈ orders := by
+  intro r hr
+  simp only [numbered, Rel.den, hdb, Den.window, List.mem_map, List.mem_flatMap] at hr
+  obtain ⟨x, ⟨s, ⟨k, -, rfl⟩, ⟨r, i⟩, hy, rfl⟩, rfl⟩ := hr
+  have hm := (Den.mem_groupOf.1 ((Den.sorted_perm (ch.perm _) _).mem_iff.1 (List.fst_mem_of_mem_zipIdx hy))).1
+  obtain ⟨a, b, c, rfl⟩ := width (hs r hm)
+  exact ⟨a, b, c, _, rfl, hm⟩
+
+theorem verified (w : World) (db : Database) {src : String} (orders : Table) (hdb : db src = some orders)
+    (hs : ∀ r ∈ orders, Val.hasTypes r schema = true) : Verified w (query src) db (Post orders) := by
   refine Rel.verified (fun _ _ => Post.perm) fun ch => ?_
   let key : List RowFn := [fun r => (Expr.col 0).den w r]
   let ord : List RowFn := [fun r => (Expr.col 1).den w r]
   have hw : ∀ r ∈ orders, r.length = 3 := fun r hr => by obtain ⟨a, b, c, rfl⟩ := width (hs r hr); rfl
-  -- the window cannot fail, and its column holds a number
-  have hwin : ∀ r ∈ (Den.window key ord [⟨true⟩] [] (ch.order [1, 0]) (WinFn.den .rowNumber fun e r => e.den w r)
-      ⟨orders, true, [], orders⟩).rows, ∃ a b c i, r = [a, b, c, .int i] := by
-    intro r hr
-    simp only [Den.window, List.mem_map, List.mem_flatMap] at hr
-    obtain ⟨x, ⟨s, ⟨k, -, rfl⟩, ⟨r, i⟩, hy, rfl⟩, rfl⟩ := hr
-    have hm := List.fst_mem_of_mem_zipIdx hy
-    obtain ⟨a, b, c, rfl⟩ := width (hs r (Den.mem_groupOf.1 ((Den.sorted_perm (ch.perm _) _).mem_iff.1 hm)).1)
-    exact ⟨a, b, c, _, rfl⟩
+  have hwin := numbered_rows w ch hdb hs (p := [0])
+  simp only [numbered, Rel.den, hdb, List.nil_append] at hwin
   have hcond : ∀ a b c i, ((Expr.call .eq [.col 3, .lit (.int 1)]).den w [a, b, c, .int i]) =
       ⟨.bool (decide (i = 1)), true, []⟩ := fun a b c i => by
     simp [Expr.den, Expr.denList, EDen.call, EDen.ofRes, EDen.pure, Fn.app, cmp, strict2, eqV]
   constructor
-  · simp only [Rel.run, query, Rel.den, hdb, Den.filter, List.append_eq_nil_iff, List.nil_append]
+  · simp only [Rel.run, query, numbered, Rel.den, hdb, Den.filter, List.append_eq_nil_iff, List.nil_append]
     refine ⟨?_, List.flatMap_eq_nil_iff.2 fun r hr => ?_⟩
     · simp only [Den.window, List.append_eq_nil_iff, List.nil_append, errsOnAll_nil, List.flatMap_eq_nil_iff]
       refine ⟨fun f hf r hr => ?_, ?_⟩
@@ -67,15 +72,15 @@ theorem verified (w : World) (db : Database) (orders : Table) (hdb : db "orders"
         obtain ⟨s, -, hx⟩ := List.mem_flatMap.1 hx
         obtain ⟨y, -, rfl⟩ := List.mem_map.1 hx
         rfl
-    · obtain ⟨a, b, c, i, rfl⟩ := hwin r hr
+    · obtain ⟨a, b, c, i, rfl, -⟩ := hwin r hr
       simp only [hcond]; rfl
-  · have hrows : (query.run w ch db).rows = (Den.keysOf (valsOf key) orders).flatMap fun k =>
+  · have hrows : ((query src).run w ch db).rows = (Den.keysOf (valsOf key) orders).flatMap fun k =>
         (Den.sorted ord [⟨true⟩] (ch.order [1, 0]) (Den.groupOf (valsOf key) orders k)).head?.toList.map
           (· ++ [.int 1]) := by
       rw [← Den.first_rows (d := ⟨orders, true, [], orders⟩) (args := []) (ch.perm _) hw]
-      simp only [Rel.run, query, Rel.den, hdb, Den.filter, List.nil_append]
+      simp only [Rel.run, query, numbered, Rel.den, hdb, Den.filter, List.nil_append]
       refine List.filter_congr fun r hr => ?_
-      obtain ⟨a, b, c, i, rfl⟩ := hwin r hr
+      obtain ⟨a, b, c, i, rfl, -⟩ := hwin r hr
       simp [hcond, Val.isTrue]
     rw [hrows]
     -- the first row of a partition: it is in the group, and the latest of it
@@ -135,14 +140,14 @@ def tied : Table :=
   [[.int 1, .date 5, .str "new"], [.int 1, .date 5, .str "paid"], [.null, .date 1, .str "x"],
    [.null, .null, .str "y"], [.int 2, .null, .str "z"]]
 
-example : (query.run w0 .id (one [])).rows = [] := by decide
-example : (query.run w0 .id (one tied)).rows =
+example : ((query "orders").run w0 .id (one [])).rows = [] := by decide
+example : ((query "orders").run w0 .id (one tied)).rows =
     [[.int 1, .date 5, .str "new", .int 1], [.null, .date 1, .str "x", .int 1], [.int 2, .null, .str "z", .int 1]] := by
   decide
 
 /-- **The result is not determined by the input**: another choice keeps the other version. A
 requirement that names the status of the kept row is refuted by this input. -/
-theorem status_not_determined : ¬ Verified w0 query (one tied) fun out =>
+theorem status_not_determined : ¬ Verified w0 (query "orders") (one tied) fun out =>
     [Val.int 1, .date 5, .str "new", .int 1] ∈ out :=
   Rel.refuted .rev (by decide) (by decide)
 
