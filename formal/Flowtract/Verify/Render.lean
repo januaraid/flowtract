@@ -9,7 +9,7 @@ what the specification says and nothing is worded a second time elsewhere:
 
 * `headline` — the first line of every answer of `verify`. It says plainly ESTABLISHED or
   NOT ESTABLISHED, and that "proved" means under the listed assumptions.
-* `reportJson` — the verification report as the document `flowtract-verify-output/3`.
+* `reportJson` — the verification report as the document `flowtract-verify-output/4`.
 * `reportText` — the same report as text for people.
 * `goalsModule` — the Lean source of the generated module: the model of the run and one
   definition per goal. This is the body of the file: the program that writes it puts the
@@ -38,7 +38,7 @@ open Flowtract.Translate (renderJson strs nat queryLean commentSafe)
 open Flowtract.Schema (leanStr)
 
 /-- 意味: 検証の報告の文書の形式の名前。 -/
-def outputFormat : String := "flowtract-verify-output/3"
+def outputFormat : String := "flowtract-verify-output/4"
 
 /-- 意味: 作業パッケージの文書の形式の名前。 -/
 def packageFormat : String := "flowtract-work-package/3"
@@ -133,11 +133,6 @@ def closureName : ClosureStatus → String
   | .notLowerable => "notLowerable"
   | .illTyped => "illTyped"
   | .unsupportedUpdate => "unsupportedUpdate"
-
-def unusedName : UnusedReason → String
-  | .otherSemantics => "otherSemantics"
-  | .otherImplementation => "otherImplementation"
-  | .otherGoal => "otherGoal"
 
 def supportName : NodeSupport → String
   | .supported => "supported"
@@ -1165,8 +1160,9 @@ def unformalizedConditions (s : Spec.System) : List UnformalizedCondition :=
 /-! ### The items both reports print -/
 
 /-- 意味: 報告に並ぶ項目の種類。作成者の命題、正常実行、形式命題の無い条件、前提（外部で確認が要るもの、
-今回の証明で使われなかったもの、使用を判定できないもの）、依存閉包のノード、使わなかった証拠、どの命題にも
-当たらない証拠、外部で確認する前提。 -/
+今回の証明で使われなかったもの、使用を判定できないもの）、依存閉包のノード、どの命題にも当たらない証拠、
+外部で確認する前提。申告した証明目標が今回の目標と違う証拠の一覧（`Report.unused`）は、製品の実行では
+いつも空なので（`unused_nil`）、報告の項目にしない。 -/
 inductive ItemKind where
   | propositions
   | normalExecution
@@ -1175,7 +1171,6 @@ inductive ItemKind where
   | unusedAssumptions
   | undetermined
   | nodes
-  | unusedEvidence
   | unmatchedEvidence
   | outsidePremises
   deriving DecidableEq, Repr
@@ -1187,7 +1182,6 @@ inductive ReportItem where
   | unformalized (c : UnformalizedCondition)
   | assumption (a : AssumptionRow)
   | node (n : NodeRow)
-  | unused (u : UnusedEvidence)
   | unmatched (u : UnmatchedEvidence)
   | premise (p : PrintedPremise)
 
@@ -1203,7 +1197,6 @@ def reportItems (i : Input) (r : Report) : ItemKind → List ReportItem
   | .unusedAssumptions => ((rowsOnce r).filter (·.use == .unused)).map .assumption
   | .undetermined => ((rowsOnce r).filter (·.use == .undetermined)).map .assumption
   | .nodes => r.nodes.map .node
-  | .unusedEvidence => r.unused.map .unused
   | .unmatchedEvidence => r.unmatched.map .unmatched
   | .outsidePremises => (printedPremises i r).map .premise
 
@@ -1218,8 +1211,6 @@ def itemJson (i : Input) : ReportItem → Json
       ("support", .str (supportName n.support)),
       ("declaredUnsupported", .arr (n.declaredUnsupported.map fun d =>
         .obj [("feature", .str d.1), ("declared", .str d.2)]))]
-  | .unused u => .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
-      ("reason", .str (unusedName u.reason))]
   | .unmatched u => .obj [("proposition", .str u.key.1), ("kind", .str (kindName u.key.2)),
       ("reason", .str "the requirement system has no such proposition")]
   | .premise p => p.toJson
@@ -1257,7 +1248,7 @@ def outputColumnsJson (stated actual : Option (List OutputColumn)) : Json :=
 /-- **The members of the report that hold its results**: the output columns, the conditions of an established
 verification, the result of every proposition and of normal execution, the confirmed
 counterexamples, the conditions without a proposition, the assumptions by class, the
-closure, the evidence that was not used, the outside premises. The report
+closure, the evidence that matches no proposition, the outside premises. The report
 (`reportJson`) and the saved result (`Flowtract.Verify.Saved.document`) are written with the
 same members.
 
@@ -1282,7 +1273,6 @@ def resultMembers (i : Input) (r : Report) : List (String × Json) :=
             .obj [("name", .str a.toString), ("propositions", strs (statedBy i a.toString))])),
           ("text", .str statedKindsText)])]),
    ("closure", .obj [("status", .str (closureName r.closure)), ("nodes", itemsJson i r .nodes)]),
-   ("unusedEvidence", itemsJson i r .unusedEvidence),
    ("unmatchedEvidence", itemsJson i r .unmatchedEvidence),
    ("outsidePremises", itemsJson i r .outsidePremises)]
 
@@ -1297,14 +1287,14 @@ def basisMembers (i : Input) : List (String × Json) :=
    ("notAnalysed", .arr (i.translation.notAnalysed.map fun f =>
       .obj [("node", .str f.1), ("feature", .str f.2.1), ("declared", .str f.2.2)]))]
 
-/-- **The verification report as a document** (`flowtract-verify-output/3`). The first
+/-- **The verification report as a document** (`flowtract-verify-output/4`). The first
 member is the format, the second the first line (`headline`). A run without a report (a
 failure of the tool, unusable input) has the identification and the reason, and no result
 of any proposition.
 
-意味: 検証の報告の文書（`flowtract-verify-output/3`）。対象、仕様と実装の識別、命題ごとの結果と
+意味: 検証の報告の文書（`flowtract-verify-output/4`）。対象、仕様と実装の識別、命題ごとの結果と
 理由と証拠についての事実、形式化されていない条件、前提（外部で確認が要るもの、今回の証明で
-使われなかったもの、判定できないもの）、対応範囲外のノード、使わなかった証拠と理由、どの命題にも
+使われなかったもの、判定できないもの）、対応範囲外のノード、どの命題にも
 対応しない証拠、外部の前提（入力テーブルの具体的なスキーマを含む）、信頼境界、終了コードと機械可読の
 理由、来歴。報告を伴わない終わり方（ツールの処理の失敗、入力が使えない）では、識別と理由だけを持ち、
 命題の結果は 1 つも持たない。 -/
@@ -1617,7 +1607,6 @@ def itemLines (i : Input) : ReportItem → List String
       | _ => a.assumption.1)]
   | .node n => if n.support != .supported || !n.declaredUnsupported.isEmpty then
       ["  - " ++ (n.name ++ ": " ++ supportName n.support)] else []
-  | .unused u => ["  - " ++ (u.key.1 ++ " [" ++ kindName u.key.2 ++ "]: " ++ unusedName u.reason)]
   | .unmatched u => ["  - " ++ (u.key.1 ++ " [" ++ kindName u.key.2 ++
       "]: the requirement system has no such proposition")]
   | .premise p => ["  - " ++ p.text]
@@ -1672,7 +1661,7 @@ def textSections (i : Input) (r : Report) : List TextSection :=
    { head := ["Dependency closure: " ++ closureName r.closure], kinds := [.nodes] },
    { head := ["Nodes outside the dependency closure that were not analysed (information, not a rejection):"]
      other := i.translation.notAnalysed.map fun f => "  - " ++ (f.1 ++ ": " ++ f.2.1 ++ " " ++ f.2.2) },
-   { head := ["Evidence that was not used:"], kinds := [.unusedEvidence, .unmatchedEvidence] },
+   { head := ["Evidence that matches no proposition of the requirement system:"], kinds := [.unmatchedEvidence] },
    { head := ["Outside premises (not confirmed by Flowtract; no real environment was read):"]
      kinds := [.outsidePremises] }]
 

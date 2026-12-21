@@ -285,8 +285,8 @@ class Scenes:
         check(len(inputs) == 1 and inputs[0].get("table") == ORDERS and inputs[0].get("rows") == typed(rows) and inputs[0].get("columns") == ["order_id", "customer_id", "amount_cents", "is_cancelled"]
               and inputs[0].get("columnTypes") == ["INT64", "INT64", "INT64", "BOOL"],
               f"{what}: it carries the input rows of the candidate, every value with its type and INT64 values as decimal text, with the column names and types ({inputs!r})")
-        check(report.get("schema") == "flowtract-verify-output/3" and large_numbers(jout or json.dumps(report)) == [],
-              f"{what}: the report is the format flowtract-verify-output/3 and holds no JSON number at or beyond 2^53 ({large_numbers(jout or json.dumps(report))[:3]})")
+        check(report.get("schema") == "flowtract-verify-output/4" and large_numbers(jout or json.dumps(report)) == [],
+              f"{what}: the report is the format flowtract-verify-output/4 and holds no JSON number at or beyond 2^53 ({large_numbers(jout or json.dumps(report))[:3]})")
         for r in rows:
             for v in r:
                 if isinstance(v, int) and not isinstance(v, bool) and abs(v) >= 2 ** 53 - 1 and jout:
