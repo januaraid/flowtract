@@ -43,7 +43,8 @@
 
 1. **コンパイル成果物。** `flowtract read`・`translate` と同じもの（`docs/translate-guide.md` 1 章）。
 2. **Lean のプロジェクト**（Lake のプロジェクト）。`flowtract.toml` を置く。推奨の場所は、Dataform・dbt のリポジトリの中の `flowtract/` である。
-   Flowtract の形式パッケージ（`formal/`）に依存させる。配布物を使うときは、プロジェクトの `lakefile.toml` の `[[require]]` に `name = "flowtract-formal"`、`git = "https://github.com/januaraid/flowtract"`、`rev = "<リリースのタグ>"`、`subDir = "formal"` と書く（`flowtract --version` が、その実行ファイルのリリースの書き方を表示する）。`lake update` が書く `lake-manifest.json` が、コミットを固定する。タグは、使っている `flowtract` のリリースのものにする（違うと、意味論ダイジェストが一致せず、検証は成立しない）。タグを変えたあとの `lake update` は、7 章「`lake` を動かす前に」に従う。このリポジトリの中のフィクスチャは、`formal/` へのパスで指している。
+   新しいプロジェクトは `flowtract init --out <dir> [--name <モジュールの名前>]` が作る（既にあるファイルは置き換えず、1 つでもあれば何も書かずに 3 で終わる。ネットワークには接続しないので、そのあと `lake update` と `lake build` を実行する）。既存のプロジェクトを使っている `flowtract` のリリースに合わせるのは `flowtract upgrade --project <dir>` で、既定は変更の一覧と仕様の移行の手順の報告だけ、`--apply yes` を付けたときだけ、`lakefile.toml` の形式パッケージの `rev`・`subDir` の行と `lean-toolchain` を書き換える（ほかの依存と行は変えない）。
+   Flowtract の形式パッケージ（`formal/`）に依存させる。配布物を使うときは、プロジェクトの `lakefile.toml` の `[[require]]` に `name = "flowtract-formal"`、`git = "https://github.com/januaraid/flowtract"`、`rev = "lean-v<版>"` と書く（形式パッケージだけを持つタグ。`flowtract --version` が、その実行ファイルのリリースの書き方を表示する。このタグはまだ作られていない）。`lake update` が書く `lake-manifest.json` が、コミットを固定する。タグは、使っている `flowtract` のリリースのものにする（違うと、意味論ダイジェストが一致せず、検証は成立しない）。タグを変えたあとの `lake update` は、7 章「`lake` を動かす前に」に従う。このリポジトリの中のフィクスチャは、`formal/` へのパスで指している。
 3. **Lean のツールチェーン**（elan で入れる）。3 つのコマンドは、プロジェクトで `lake build` を実行する。見つからず、取得もできなければ終了コード 5。
    **プロジェクトのツールチェーンは、検証器がビルドされたものと同じでなければならない**（いまは Lean 4.36.0。7 章）。違えば終了コード 5。
    `flowtract` は、自分の Lean のプログラム（`flowtract-verify` など）を、このツールチェーンの共有ライブラリで動かす。場所は `flowtract` が自分で見つけるので、
@@ -175,6 +176,28 @@ def systems : List Flowtract.Spec.System :=
 **確かめる。** `flowtract check --artifact requirement --project <dir> [--target <名前>]`。構造の問題（識別子の重複、同じ対象の要件体系が 2 つ以上あること、対象と文の食い違い、
 存在しない定数、型の合わない定数など）を並べる。パイプラインは読まない。終了コード 0 は「問題が見つからなかった」で、**検証ではない**。
 命題が 1 つも無い下書きも、ほかに問題が無ければ通る。
+
+**要件を書く作業のパッケージ。** 外部の AI（または人）に要件を書かせるときは、作業パッケージを出す。どれもパイプラインを読まず、
+仕様のモジュールだけをビルドする（`check --artifact requirement` と同じ）。終了コード 0 は「作業パッケージを出した」で、**検証ではない**。
+
+```
+flowtract instruct --task formalize --project flowtract --target my-project.mart.valid_orders --out <プロジェクトの外のディレクトリ>
+flowtract instruct --task amend     --project flowtract --target my-project.mart.valid_orders --out <…>
+flowtract instruct --task repair --artifact requirement --project flowtract [--target <名前>] --out <…>
+```
+
+- `formalize`: 対象の要件体系がまだ無いときに使う。既にあれば 3 で終わり、`amend` を案内する。
+- `amend`: 対象の現行の要件体系（要件、条件、命題、利用シーンの有無）と、その文と前提の Lean の本文を載せる。対象の要件体系がちょうど 1 つでなければ 3。
+- `repair --artifact requirement`: `check --artifact requirement` が報告するのと同じ問題を、現行の要件体系と一緒に載せる。
+  `repair --artifact proof` は、この版では 4 で終わる（`check --artifact proof` と `instruct --task prove` を使う）。
+- `formalize`・`amend` に `--compiled` などのパイプラインのオプションを付けると 4（いまの SQL は要件ではない。SQL が何をするかは `flowtract translate` で見る）。
+- `--out` には、`flowtract-work-package.json`（形式 `flowtract-work-package/3`。`task` が `formalize`・`amend`・`repair`。
+  `currentSystem`、`otherTargets`、`unformalizedConditions`、`problems`、`checkCommand`、規則の文 `directiveTexts`、手順と Flowtract が判断しない事項の文 `workflowTexts`・`notJudgedTexts`（証明の作業パッケージにもある。`workflow`・`notJudged` はどちらでも名前の一覧）を持ち、形式モデルと証明目標は持たない）と
+  `FLOWTRACT-INSTRUCTIONS.md`（書き方、雛形、利用シーンの手順、宣言スキーマの作り方、規則、確かめ方、作者が使う形式パッケージの定義）の 2 つを書く。
+  生成物の印と上書きの規則は 4 章と同じ。
+
+**コマンド自身の説明。** `flowtract describe [--format human|json]` は、操作とオプション、終了コード、資源の上限の既定値、作業の種類ごとの規則の文、
+作業の手順、Flowtract が判断しないことを出す（形式 `flowtract-describe-output/1`）。何も読まず、書かず、検証しない。外部の AI は最初にこれを読む。
 
 ## 4. 証明目標と作業パッケージを作る（手順 5）
 
@@ -443,7 +466,9 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
   **INT64 の値は、JSON の数ではなく、10 進の数字の文字列である**（JSON の数を浮動小数点として読む実装が、2^53 を超える桁を失わないように）。
   テーブルごとに、列の名前（`columns`）と型（`columnTypes`）が並ぶので、NULL の型も分かる。作業パッケージと `translate` の答えの中のモデルの式でも、INT64 の定数の値は文字列である。
   この書き方は、形式の `/2` の版からである（`translate` は `flowtract-translate-output/2` のまま）。
-- **形式の版。** 今の形式は `flowtract-verify-output/3`・`flowtract-work-package/3`・`flowtract-check-output/3` である。`/2` との違いは、項目の形ではなく意味である:
+- **形式の版。** 今の形式は `flowtract-verify-output/4`・`flowtract-work-package/3`・`flowtract-check-output/3` である。
+  `flowtract-verify-output/4` は、`/3` から項目 `unusedEvidence`（申告した証明目標が今回の目標と違う証拠の一覧）を除いたものである。製品の証拠は証明目標を申告しないので、この一覧は、命題のキーに重複の無い仕様では、製品の実行でいつも空だった（定理 `Flowtract.Verify.unused_nil`）。キーに重複のある仕様は整っておらず、検証は成り立たない（多くは入力が使えないものとして、終了コード 3）。
+  `/3` と `/2` の違いは、項目の形ではなく意味である:
   REQUIRED の列に NULL が無いことが目標の前提に入ったので、「proved」が語る入力の範囲が変わった。`/2` の報告の「proved」は、REQUIRED の列に NULL を持つ入力についても述べていた。
   古い版の文書を、今の版として読んではならない。
   `instruct --out` の終わりの文書（`flowtract-instruct-output/1`）は、値を含まず、形は変わっていない。
@@ -498,7 +523,7 @@ flowtract verify \
 証拠 1 件ごとに、今回の目標を組み立て、定理がその目標の証明であるかをカーネルで確かめ（下の「モデルの証明書」）、定理とそれが依存するものをカーネルで検査し直し、
 公理を集める → 形式仕様の定義（`Verify.outcome`）で結果を決める → 記録したファイルのバイト列を、もう一度確かめる → 報告。
 
-**報告**（既定は人が読む文章。`--format json` は形式 `flowtract-verify-output/3`。`--out` があれば `flowtract-verify-report.txt` / `.json` にも書く。
+**報告**（既定は人が読む文章。`--format json` は形式 `flowtract-verify-output/4`。`--out` があれば `flowtract-verify-report.txt` / `.json` にも書く。
 成立しなかった報告も書く）。
 **`--format json` と `--out` を併せると、報告の全体はファイル（`flowtract-verify-report.json`）にだけ書かれ、標準出力は、終わりを述べる短い 1 つの JSON 文書になる**
 （`schema`、`message`、`established`、`target`、`exit`、`reason`、`detail`、書いたファイルの名前の `files`）。`--out` が無ければ、標準出力が報告の全体である。
@@ -528,7 +553,7 @@ flowtract verify \
   **コンパイル済みの SQL が BigQuery で有効であること（外部の前提）は、データに依る実行時エラーが無いことを含まない。** それは前提ではなく、
   正常実行の命題として証明する（報告の `sqlValidityScope`）。割り当て、資源の上限、権限、フレームワークやジョブの失敗は、形式意味論に無く、対象外である。
 - **信頼境界**: この検証が拠っていて、証明していないこと（解析器、形式意味論が BigQuery の意味であること、Lean のカーネルとツールチェーン、ほか）。
-- **使われなかった証拠**、読み取りの警告、解析しなかったノード。
+- **どの命題にも当たらない証拠**（あれば、検証は成立しない）、読み取りの警告、解析しなかったノード。
 
 ### 6.1 検証結果を保存して、あとでレビューに使う
 
@@ -538,7 +563,7 @@ flowtract verify \
 flowtract verify --project flowtract ... --save-result flowtract-results
 ```
 
-`<dir>` に、`<対象の完全な名前>.flowtract-result.json` を 1 つ書く（形式 `flowtract-saved-result/3`）。形式仕様や証明と一緒に Git で管理し、レビューで差分を読むための文書である。
+`<dir>` に、`<対象の完全な名前>.flowtract-result.json` を 1 つ書く（形式 `flowtract-saved-result/4`。`/3` から、整った仕様ではいつも空だった項目 `unusedEvidence` を除いた）。形式仕様や証明と一緒に Git で管理し、レビューで差分を読むための文書である。
 
 > **注意（機密情報）。** このファイルには、対象と依存閉包のコンパイル済みの SQL（リテラルを含む）、テーブルと列の名前、要件の文、解析しなかったノードの名前、反例があればその入力データが入る。
 > 機密でありうる。リポジトリに入れるか、共有するか、公開するかは、利用者が決める。`docs --results` で作ったカタログのデータ（`results.json`）と、それから `docs-site` で組み立てたページにも、同じ内容が入る（`docs` は、そのとき警告を出す）。ページを公開するかどうかも、利用者が決める。
@@ -609,7 +634,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 - **一致は、検証のやり直しではない。** 保存された結果は、だれでも書ける JSON である。一致は、結果が正しいことも、Flowtract が書いたことも示さない。確かめるには、`verify` をもう一度実行する。
 - **保存された結果は、`verify` の根拠にならない。** `verify` の入力には保存された結果の項目が無く、保存先はソースの外に限られ、毎回すべての命題を検査する（`verify` に保存結果を渡すオプションが無いことは定理 `no_input_of_verify` が述べるが、これはコマンドラインについての事実だけである。プロジェクトのコードが実行中にファイルを読むことは、従来どおり信頼境界である）。
 - **属する条件の変化**: 命題ごとに、記録した条件といまの条件を比べ、「別の条件に移った」「条件の位置が変わった」「条件の文が変わった」を示す。命題と証明は同じなので、それだけでは再検証を求めず、命題と条件の文が合っているかを人が見直すために示す。再検証を求めるのは、同じ条件に属する命題の組が変わったとき、命題のある条件や要件の順が変わったとき、命題が別の要件に移ったときである。
-- **前の版の形式のファイル**（`flowtract-saved-result/1`・`/2`）: そのファイルだけを「使えないファイル」として理由とともに示し、残りの結果は示す。命題が属する条件など、比べるための情報が足りず、推測で補わない。そのファイルだけが挙げる対象は、有効性を確認できないと示す。今の版の `verify --save-result` で書き直す。
+- **前の版の形式のファイル**（`flowtract-saved-result/1`〜`/3`）: そのファイルだけを「使えないファイル」として理由とともに示し、残りの結果は示す。ほかの版の形式を読み替えず、足りない情報（`/1`・`/2` には命題が属する条件が無い）を推測で補わない。そのファイルだけが挙げる対象は、有効性を確認できないと示す。今の版の `verify --save-result` で書き直す。
 - **読まないもの（3）**: 保存結果の形式でないもの、1 行目のハッシュ値が残りの内容と合わないもの（手で変えたもの）、項目が過不足のあるもの、
   **自分自身と矛盾するもの**（成立したか・終了コード・理由・最初の行が、条件と命題の結果から計算したものと違う。読み手への注意や信頼境界の文が、この版の決まった文と違う。「成立」なのに証明されていない命題や反例がある）、表示する SQL が記録された実装の識別と合わないもの、並べたファイルのうち Lean のソースでないものが、記録された識別と合わないもの、
   同じ対象の結果が 2 つあるもの。大きさの上限は無い（`flowtract` 自身は、ファイルの全体をメモリに読む。必要な量は、1 度の測定で、ファイルの合計の約 8 倍だった。`docs` の時間とメモリの上限は、`flowtract` が起動するプログラムに掛かり、`flowtract` 自身には掛からない）。1 つでもあれば、理由を出して 3 で終わり、カタログを書かない。
@@ -634,7 +659,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
   ツールチェーンのディレクトリ（`<lean toolchain>`）、依存パッケージのディレクトリ（`<package>`）、ホームディレクトリ（`<home>`）は、置き換える。
   置き換えは文字列の一致で行う。**これらの外の場所のパスや、別の綴り（8.3 形式の短い名前、シンボリックリンクを解決した形など）で出力されたパスは、
   そのまま残りうる。** 検証の報告、作業パッケージ、生成されるモジュールには、この機械のパスは入らない（コマンドラインに書かれた引数は、書かれたとおりに現れることがある）。
-- **`--format json` の終わり方。** 標準出力は、必ず 1 つの JSON 文書で、`schema`（`flowtract-verify-output/3`、`flowtract-check-output/3`、
+- **`--format json` の終わり方。** 標準出力は、必ず 1 つの JSON 文書で、`schema`（`flowtract-verify-output/4`、`flowtract-check-output/3`、
   `flowtract-instruct-output/1`）、`message`、`exit`（プロセスの終了コードと同じ）、`reason`（`code` と `text`）を持つ。`verify` では `established`、
   `check`・`instruct` では `verification: "none"` も持つ。報告に至らなかった終わりの文書は、これらと `target`、`detail` を持ち、
   モジュールの出どころの決まりやビルドで終わったときは、どの決まりで終わったかを表す語 `cause` も持つ（下の表。`reason.code` より細かい。終了コードには関わらない）。

@@ -154,7 +154,7 @@ INT64 の値は、報告が 10 進の文字列で書いたものを、数値に�
 
 ## 12. 保存された検証結果
 
-**［E5-C3（`465d780`）］** 次の段落は E5-C1 の時点の記録である。いまは、形式が `flowtract-saved-result/3` で、比べる識別から題名・目的・条件の文・説明を除き、画面の表示がある。正確な規則は `docs/verify-guide.md` 6.1 節、画面は `docs/viewer-spa-design.md` 5 章。
+**［E5-C3（`465d780`）］** 次の段落は E5-C1 の時点の記録である。いまは、形式が `flowtract-saved-result/4` で、比べる識別から題名・目的・条件の文・説明を除き、画面の表示がある。正確な規則は `docs/verify-guide.md` 6.1 節、画面は `docs/viewer-spa-design.md` 5 章。
 
 **［実装の状態。E5-C1、E45-11 の決定に基づく実装者の作業。未承認］** 保存と、カタログのデータへの取り込みは、製品にある（`flowtract verify --save-result`、`flowtract docs --results`。使い方は `docs/verify-guide.md` 6.1 節、定義と定理は `formal/Flowtract/Verify/Saved.lean`）。**画面の表示は無い**（E5-C2）。カタログのデータの `results.json` に、保存された結果ごとに、状態、比べた識別の一覧、結果の内容が入り、`catalog.json` の `savedResults` がそれを指す。下の提案との違い:
 

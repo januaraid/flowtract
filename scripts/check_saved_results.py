@@ -54,7 +54,7 @@ from check_verify import AXES, ORDERS, REPO, TEST, VALID_ORDERS, Made, Runner, c
 from check_translate import fixture_state, lean_environment  # noqa: E402
 
 NAME = VALID_ORDERS + ".flowtract-result.json"
-SCHEMA = "flowtract-saved-result/3"
+SCHEMA = "flowtract-saved-result/4"
 ALL = ["configuration", "otherFiles", "specification", "schemas", "implementation", "proofs", "projectSemantics", "toolSemantics", "analyzer"]
 
 
@@ -433,7 +433,7 @@ def check_refusals(x, project, data):
         code, said, _ = docs(r, project, out, ["--results", directory])
         check(code == 3 and word in text(said) and not (out / "catalog.json").exists(), f"{name}: docs ends with 3 and a reason and writes no catalog (exit {code}: {text(said)[:300]})")
     # a file of an earlier version of the format is one file that cannot be used
-    earlier = rehashed(swap(SCHEMA.encode(), b"flowtract-saved-result/2"))
+    earlier = rehashed(swap(SCHEMA.encode(), b"flowtract-saved-result/3"))
     for what, target, good in (("beside a good one", b"flowtract-fixture.mart.other", True), ("alone", VALID_ORDERS.encode(), False)):
         directory, out = x.fresh("earlier"), x.fresh("catalog")
         directory.mkdir()
@@ -442,7 +442,7 @@ def check_refusals(x, project, data):
             (directory / NAME).write_bytes(data)
         code, said, found = docs(r, project, out, ["--results", directory])
         status = json.loads((out / "catalog.json").read_text(encoding="utf-8"))["status"] if code == 0 else {}
-        check(code == 0 and len(found or []) == good and [u["file"] for u in status["unusable"]] == ["earlier.flowtract-result.json"] and "flowtract-saved-result/2" in status["unusable"][0]["text"],
+        check(code == 0 and len(found or []) == good and [u["file"] for u in status["unusable"]] == ["earlier.flowtract-result.json"] and "flowtract-saved-result/3" in status["unusable"][0]["text"],
               f"a file of the format before {what}: it is named with the reason, and the rest is shown (exit {code}: {text(said)[:300]})")
         of = [t for t in status.get("targets", []) if t["target"] == target.decode()]
         check(len(of) == 1 and of[0]["correspondence"] == "cannotBeConfirmed" and of[0]["requirements"] == [], f"a file of the format before {what}: its target is not confirmed and has no state ({of})")

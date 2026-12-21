@@ -642,10 +642,11 @@ inductive Directive where
   /-- What is written for people is written under its role (`Flowtract.Describe`), in the
   fields the project's types have: summary, scope, what is out of scope, what has to be
   confirmed outside (with an example of how, if one is known), limits, trust boundary.
-  Each condition is given a usage scene where one is known: who, in what situation,
-  wants to do what. Premises, conclusion, and the definitions and theorems involved are
-  not repeated in words: they are derived from the proposition. A scene is not invented:
-  without one the field stays empty. -/
+  Writing a usage scene for every condition is a required step of the work: who, in what
+  situation, wants to do what. Premises, conclusion, and the definitions and theorems
+  involved are not repeated in words: they are derived from the proposition. A scene is not
+  invented: where it is not known, the person is asked; until then the field stays empty and
+  is reported. A missing scene never prevents a verification. -/
   | describeByRole
   /-- A specification is finished only when a person who cannot read Lean can review it. With
   the requirement, its conditions, the formal propositions, the premises and the things to
@@ -678,25 +679,101 @@ inductive Directive where
   | checkBeforeReporting
   /-- Report what Flowtract does not judge, so that people can review it. -/
   | reportOpenItems
+  /-- A requirement, a condition, a statement or an assumption is never weakened, narrowed or
+  removed in order to make a proof pass; such a change is a change of the requirement, which
+  its owner decides. -/
+  | neverWeakenToProve
+  /-- That a proof could not be written is not reported as a violation of the requirement: only
+  a counterexample that `verify` confirmed shows a violation, and only in the formal model. -/
+  | unprovedIsNotViolation
+  /-- When the satisfiability goal cannot be proved, the assumptions are examined for a
+  contradiction and the proof method for what is missing. The report says which of the two it
+  is, and never presents a failed proof of satisfiability as a proved contradiction. -/
+  | investigateSatisfiability
+  /-- An assumption proposed so that a goal becomes provable comes with the reason it is
+  believed to hold and with how it can be confirmed outside (a test or an assertion of the
+  pipeline, for example); adding it is the owner's decision. -/
+  | justifyAddedPremise
+  /-- A change of the SQL (the implementation) and a change of the business requirement are
+  kept apart; which of the two is at fault is put to the people who own them. -/
+  | separateImplementationAndRequirement
+  /-- What the present SQL does is not taken as the business requirement: a requirement is
+  written from what the people who use the table need, not copied from the query. -/
+  | sqlIsNotTheRequirement
+  /-- A counterexample uses as few rows and as simple values as show the violation; no formal
+  minimality is asked for. -/
+  | smallCounterexamples
+  /-- Products contain no information specific to an environment (project or dataset ids,
+  accounts, paths, credentials) and no real data unless it is needed and permitted. -/
+  | noEnvironmentData
+  /-- Where compile variables, the date, environment variables or other conditions of the
+  compilation can change the SQL, the conditions that could matter are listed, so that people
+  decide which compiled artifacts to verify; only the artifacts given are verified. -/
+  | listCompileConditions
+  /-- Nothing outside the object of the verification — conditions without a formal
+  proposition, assumptions to be confirmed outside, trust boundaries, compile conditions that
+  were not verified — is described as verified. -/
+  | noClaimBeyondVerification
   deriving DecidableEq, Repr
+
+/-- **The text of a rule**, as `describe` and the instruction texts print it. Fixed English
+sentences; the rule decides nothing and no check reads it.
+
+意味: 作業の規則の文。`describe` と作業の説明の文章が、規則ごとに示す決まった英文。規則は検査ではなく、
+この文は判定に使われない。 -/
+def Directive.text : Directive → String
+  | .useListedDefinitions => "Use only the definitions, types and library modules the package lists (and the Lean standard library)."
+  | .stayWithinSupport => "What is outside the supported fragment is reported as unsupported; it is never worked around or approximated."
+  | .writeLean => "The requirement is written in Lean; purpose and background go into documentation comments. No natural-language requirement file is produced."
+  | .askWhenAmbiguous => "An ambiguity is put to the person who owns the requirement; it is not resolved by choosing a reading."
+  | .stateWhatMustHold => "The title of a requirement is a sentence that says what has to hold. Each condition says concretely what must be the case and names the statements that express it; a condition without a statement stays visibly without one."
+  | .connectToPurpose => "Where the project writes purposes, goals and means, a requirement is listed under the means it makes work, and its purpose text says why. Nothing is linked only to fill the tree."
+  | .explainAndCompare => "Definitions and variables carry, in documentation comments, the meaning and an example a reader needs. Before reporting, every text is read against its statement; a text that says more, less or something else is corrected or reported."
+  | .describeByRole => "What is written for people goes under its role (summary, scope, out of scope, what to confirm outside, limits, trust boundary). Writing a usage scene for every condition is a required step: who, in which situation, wants to do what. A scene is not invented: if it is not known, ask the person; until then leave the field empty and report it."
+  | .makeReviewable => "A specification is finished only when a person who cannot read Lean can review it: a human title for every formal proposition (`題名:`), words for the definitions it uses (`reading_noun`, `reading_phrase`), names for variables (`reading_names`), `reading_keep` with a reason. Run `flowtract docs` and work through the classes `missing` and `metadata` of `quality.json` for the target. The quality check is not a verification."
+  | .keepUnchangedRequirements => "Requirements that are not being changed keep their identifiers, statements and assumptions."
+  | .proveGivenGoal => "Prove the generated goal as given; do not restate it, and do not edit the generated module."
+  | .noProofShortcut => "No omitted proof, no additional axiom, no evaluation that bypasses the kernel: the proof must pass the kernel check and the axiom audit."
+  | .stopIfUnavailable => "Do not work from a package that lists unavailable content (`usable` is false); report what is missing."
+  | .writeToDestination => "Write only the products of the task, into their destination; never into the generated files or the build area."
+  | .checkBeforeReporting => "Run the check on the product and correct it from the reported problems before reporting."
+  | .reportOpenItems => "Report what Flowtract does not judge (listed under `notJudged`), so that people review it."
+  | .neverWeakenToProve => "Never weaken, narrow or remove a requirement, a condition, a statement or an assumption in order to make a proof pass. Such a change is a change of the requirement, which its owner decides."
+  | .unprovedIsNotViolation => "A proof that could not be written is not a violation of the requirement. Only a counterexample that `flowtract verify` confirmed shows a violation, and only in the formal model."
+  | .investigateSatisfiability => "If the satisfiability goal of a set of assumptions cannot be proved, examine whether the assumptions contradict each other and whether the proof method is missing something. Report a contradiction only when you proved it in Lean; otherwise report that satisfiability is unproved, with the cause you suspect and what you tried. A failed proof of satisfiability is never a proved contradiction."
+  | .justifyAddedPremise => "If an additional assumption would make a goal provable, propose it with the reason it is believed to hold and how it can be confirmed outside (a test or an assertion of the pipeline, for example). Adding it is the owner's decision."
+  | .separateImplementationAndRequirement => "Keep a change of the SQL (the implementation) apart from a change of the business requirement. When the two disagree, put the question which one is at fault to the people who own them."
+  | .sqlIsNotTheRequirement => "Do not take what the present SQL does as the business requirement: write the requirement from what the readers of the table need, not by copying the query."
+  | .smallCounterexamples => "A counterexample uses as few rows and as simple values as show the violation. No formal minimality is required."
+  | .noEnvironmentData => "Put no information specific to an environment (project or dataset ids, accounts, local paths, credentials) and no real data into the products unless it is needed and permitted."
+  | .listCompileConditions => "Where compile variables, the date, environment variables or other conditions can change the compiled SQL, list the conditions that could matter so that people decide which compiled artifacts to verify. Only the artifacts given are verified."
+  | .noClaimBeyondVerification => "Never describe as verified what lies outside the verification: conditions without a formal proposition, assumptions to be confirmed outside, trust boundaries, compile conditions and artifacts that were not verified."
 
 /-- The rules of every task. -/
 def commonDirectives : List Directive :=
-  [.stopIfUnavailable, .writeToDestination, .checkBeforeReporting, .reportOpenItems]
+  [.stopIfUnavailable, .writeToDestination, .checkBeforeReporting, .reportOpenItems,
+   .neverWeakenToProve, .noEnvironmentData, .noClaimBeyondVerification]
 
 def taskDirectives : Task → List Directive
   | .formalize =>
     [.useListedDefinitions, .stayWithinSupport, .writeLean, .askWhenAmbiguous,
      .stateWhatMustHold, .connectToPurpose, .explainAndCompare, .describeByRole,
-     .makeReviewable] ++ commonDirectives
+     .makeReviewable, .sqlIsNotTheRequirement, .separateImplementationAndRequirement,
+     .justifyAddedPremise, .listCompileConditions] ++ commonDirectives
   | .amend =>
     [.useListedDefinitions, .stayWithinSupport, .writeLean, .askWhenAmbiguous,
      .stateWhatMustHold, .connectToPurpose, .explainAndCompare, .describeByRole,
-     .makeReviewable, .keepUnchangedRequirements] ++ commonDirectives
-  | .prove =>
-    [.proveGivenGoal, .noProofShortcut, .useListedDefinitions, .stayWithinSupport] ++
+     .makeReviewable, .keepUnchangedRequirements, .sqlIsNotTheRequirement,
+     .separateImplementationAndRequirement, .justifyAddedPremise, .listCompileConditions] ++
       commonDirectives
-  | .repair => [.noProofShortcut, .askWhenAmbiguous] ++ commonDirectives
+  | .prove =>
+    [.proveGivenGoal, .noProofShortcut, .useListedDefinitions, .stayWithinSupport,
+     .unprovedIsNotViolation, .investigateSatisfiability, .justifyAddedPremise,
+     .smallCounterexamples, .separateImplementationAndRequirement, .listCompileConditions] ++ commonDirectives
+  | .repair =>
+    [.noProofShortcut, .askWhenAmbiguous, .stayWithinSupport, .keepUnchangedRequirements,
+     .unprovedIsNotViolation, .investigateSatisfiability, .justifyAddedPremise,
+     .smallCounterexamples, .separateImplementationAndRequirement, .sqlIsNotTheRequirement] ++ commonDirectives
 
 /-- 題名: どの作業の規則にも、全作業に共通の規則（利用できない内容があれば止める、出力先にだけ書く、報告前に検査する、判断しない事項を報告する）がすべて含まれる
 
@@ -756,6 +833,77 @@ def Step.operation : Step → Option Operation
   | .correct => some .instruct
   | .reportOpenItems => none
   | .generateCatalog => some .docs
+
+/-- The text of what Flowtract does not judge, as `describe` and the instruction texts print it. -/
+def NotJudged.text : NotJudged → String
+  | .fidelity => "Whether the statements say what was intended."
+  | .validity => "Whether the requirement is the right requirement."
+  | .completeness => "Whether a requirement is missing: only that every given formal proposition is verified is checked, not that the requirements are complete."
+  | .assumption => "Whether an assumption is acceptable and holds in the real environment."
+  | .wordingAndConnection => "Whether titles, purposes, conditions, usage scenes and explanations are apt and agree with the statements, and whether a requirement serves the means, goal and purpose it is listed under."
+  | .rulesFollowed => "Whether the rules of the task were followed: the products are checked instead."
+
+/-- The text of a step of the work. -/
+def Step.text : Step → String
+  | .getPackage => "Get the work package of the task (`flowtract instruct`)."
+  | .produce => "Write the product (a requirement draft or proofs) in the Lean project."
+  | .check => "Check the product (`flowtract check`); a passing check is not a verification."
+  | .correct => "Correct the product from the reported problems: for a requirement, `flowtract instruct --task repair --artifact requirement` gives them back with the package; for proofs, `flowtract check --artifact proof` lists them and `flowtract instruct --task prove` gives the goals again."
+  | .reportOpenItems => "Report to the people who own the requirement what Flowtract does not judge and what is still open."
+  | .generateCatalog => "Generate the catalog (`flowtract docs`) for people to review."
+
+/-- What `describe` tells about one task: the products, the rules with their texts, and the
+operation that checks the products.
+
+意味: `describe` が作業の種類 1 つについて示すもの。成果物の種類、規則（名前と文）、成果物を検査する
+操作。 -/
+structure TaskDoc where
+  task : Task
+  products : List ProductKind
+  directives : List (Directive × String)
+  check : Operation
+
+/-- The description of the work for external AI: every task with its products and rules, the
+steps of the work, and what Flowtract does not judge. It is computed from the same definitions
+the work packages use.
+
+意味: 外部の AI 向けの作業の説明。作業の種類ごとの成果物と規則、作業の手順、Flowtract が判断
+しない事項。作業パッケージが使うのと同じ定義から求める。 -/
+structure WorkDescription where
+  tasks : List TaskDoc
+  workflow : List (Step × Option Operation × String)
+  notJudged : List (NotJudged × String)
+
+def allTasks : List Task := [.formalize, .amend, .prove, .repair]
+
+def workDescription : WorkDescription :=
+  { tasks := allTasks.map fun t =>
+      ⟨t, taskProducts t, (taskDirectives t).map fun d => (d, d.text), .check⟩
+    workflow := workflow.map fun s => (s, s.operation, s.text)
+    notJudged := notJudged.map fun n => (n, n.text) }
+
+/-- 題名: 作業の説明は、どの作業の種類についても、作業パッケージが渡すのと同じ規則（文つき）と成果物の種類を、同じ順で示す
+
+**What `describe` tells an AI about a task is what the work package of that task carries**:
+for every task there is exactly one entry, and its rules, in order, are the rules of the work
+package of that task (`package_current`), each with its text, and its products are the kinds
+of product of the task.
+
+変数:
+* `t` — 作業の種類。例: 証明（`prove`） -/
+theorem workDescription_task (t : Task) :
+    ∃ d ∈ workDescription.tasks, d.task = t ∧ d.directives.map (·.1) = taskDirectives t ∧
+      (∀ x ∈ d.directives, x.2 = x.1.text) ∧ d.products = taskProducts t ∧
+      (workDescription.tasks.filter (·.task == t)).length = 1 := by
+  refine ⟨⟨t, taskProducts t, (taskDirectives t).map fun d => (d, d.text), .check⟩, ?_, rfl, ?_,
+    ?_, rfl, ?_⟩
+  · cases t <;> simp [workDescription, allTasks]
+  · simp [List.map_map, Function.comp_def]
+  · intro x hx
+    simp only [List.mem_map] at hx
+    obtain ⟨d, _, rfl⟩ := hx
+    rfl
+  · cases t <;> decide
 
 /-! ## The work package -/
 

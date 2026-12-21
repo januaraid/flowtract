@@ -19,6 +19,9 @@ What is in this directory
                            when `flowtract translate` runs); keep it beside bin/
   examples/shop/           a fictional sample: the Lean projects with the requirements and proofs of
                            one table, for Dataform and for dbt, and the compiled artifacts of both
+  skills/flowtract/        the Agent Skill: steps for an AI agent that works with Flowtract (copy the
+                           directory to where your agent reads skills; `flowtract describe` is the
+                           source of the rules, the skill only lists the steps)
   VERSION                  where this build comes from, and its identification
   LICENSE, NOTICE          the licence of Flowtract (Apache License 2.0) and its copyright notice
   THIRD-PARTY-NOTICES.md   the third-party software in the executables

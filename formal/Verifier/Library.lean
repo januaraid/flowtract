@@ -2,6 +2,7 @@ import Lean
 import Flowtract.Verify
 import Flowtract.GoogleSql.Lemmas
 import Flowtract.Verify.Counterexample
+import Flowtract.Spec
 import Verifier.Digest
 
 /-!
@@ -109,10 +110,17 @@ partial def reach (env : Environment) (own : Name → Bool) (work : List Name) (
       | none => reach env own rest (seen.insert n) acc
       | some ci => reach env own (refsOf ci ++ rest) (seen.insert n) (acc.push n)
 
+open Flowtract in
+/-- The roots of the definitions an author of a requirement system writes with: the
+requirement system, the statement of a requirement and of an assumption, the columns of the
+final table, the declared schema of an input table, and the evidence. -/
+def authorRoots : List Name :=
+  [``Spec.System, ``ReqDef, ``AssumptionDef, ``OutputColumn, ``Schema.Table, ``Spec.Evidence]
+
 open Lean Elab Term Meta in
-/-- The items (see the head of this file), read from the environment and the source files
-this file is compiled with. -/
-elab "library_items%" : term => do
+/-- The items reached from `roots` (and, with `withLemmas`, the lemmas; see the head of this
+file), read from the environment and the source files this file is compiled with. -/
+def collect (roots : List Name) (withLemmas : Bool) : TermElabM (List Item) := do
   let env ← getEnv
   let moduleIdx (n : Name) : Option Nat := (env.getModuleIdxFor? n).map (·.toNat)
   let moduleName (n : Name) : Option Name := (moduleIdx n).map fun i => env.header.moduleNames[i]!
@@ -135,15 +143,17 @@ elab "library_items%" : term => do
   let mut lemmas : Array (Name × Nat) := #[]
   for n in env.header.moduleData[lemmasIdx]!.constNames do
     if let some (_, a, _) ← written n then lemmas := lemmas.push (n, a)
-  let lemmaNames := (lemmas.qsort fun x y => x.2 < y.2).toList.map (·.1) ++ goalLemmas
+  let lemmaNames := if withLemmas then (lemmas.qsort fun x y => x.2 < y.2).toList.map (·.1) ++ goalLemmas else []
   for n in goalLemmas do
+    unless env.contains n do throwError "library: no declaration {n}"
+  for n in roots do
     unless env.contains n do throwError "library: no declaration {n}"
   -- the definitions: what the goals and the statements of the lemmas reach
   let lemmaRoots := lemmaNames.flatMap fun n =>
     match env.find? n with
     | some ci => if ci matches .thmInfo _ then ci.type.getUsedConstants.toList else [n]
     | none => []
-  let reached := reach env own (goalRoots ++ lemmaRoots) {} #[]
+  let reached := reach env own (roots ++ lemmaRoots) {} #[]
   let mut defs : Array (Name × Nat × Nat × Nat) := #[]
   for n in reached do
     if lemmaNames.contains n then continue
@@ -191,10 +201,21 @@ elab "library_items%" : term => do
     items := items.push
       { name := n.toString, kind := if isThm then "theorem" else "definition", group, digest := d.digest
         text }
-  return toExpr items.toList
+  return items.toList
+
+open Lean Elab Term Meta in
+elab "library_items%" : term => do return toExpr (← collect goalRoots true)
+
+open Lean Elab Term Meta in
+elab "author_items%" : term => do return toExpr (← collect authorRoots false)
 
 /-- **The declarations of the formal package a work package shows.** -/
 def items : List Item := library_items%
+
+/-- **The declarations of the formal package the work package of a requirement shows**
+(`instruct --task formalize` and `amend`): what the roots of an author reach (`authorRoots`),
+written as in the source; no lemma. -/
+def authorItems : List Item := author_items%
 
 /-- The names of the items, for the check that a declaration is shown. -/
 def shown : List String := items.map (·.name)

@@ -9,7 +9,7 @@ import Flowtract.Verify.SavedIdentity
 
 A user who wants to keep a result of `verify` beside the specification, the implementation
 and the proofs names a directory (`--save-result`); without it nothing is saved. What is
-written is one document, `flowtract-saved-result/3`, meant to be kept in a version control
+written is one document, `flowtract-saved-result/4`, meant to be kept in a version control
 system and to be read in a review. This module defines
 
 * the document (`document`, `fileText`): the results of the report with the same members
@@ -100,7 +100,7 @@ open Flowtract.Adapter (Json)
 open Flowtract.Translate (renderJson quote strs nat)
 
 /-- 意味: 保存する検証結果の文書の形式の名前と版。読めなくなる変更をするときは、版を上げる。 -/
-def format : String := "flowtract-saved-result/3"
+def format : String := "flowtract-saved-result/4"
 
 /-! ## The identifications that are compared -/
 
@@ -1006,7 +1006,7 @@ def members : List (String × Shape) :=
    ("sources", .list), ("outputColumns", .object),
    ("conditions", .list), ("propositions", .list), ("normalExecution", .objectOrNull),
    ("counterexamples", .list), ("unformalizedConditions", .list), ("assumptions", .object),
-   ("closure", .object), ("unusedEvidence", .list), ("unmatchedEvidence", .list),
+   ("closure", .object), ("unmatchedEvidence", .list),
    ("outsidePremises", .list), ("trustBoundary", .list), ("warnings", .list),
    ("notAnalysed", .list)]
 
@@ -1361,13 +1361,12 @@ in this order, and the first violation is the reason of the refusal:
 
 意味: 保存した検証結果の読み取り。文書は信頼しない入力として扱い、上の 6 つを順に確かめ、最初に
 満たさなかったものを理由として断る。受け付けた文書が本物であること（Flowtract が書いたこと）は、
-これでは分からない。前の版の形式（要件のどの条件に命題が属するかを記録していない）は、足りない情報を推測で
-補わずに、理由を付けて断る。 -/
+これでは分からない。ほかの版の形式は、読み替えも、足りない情報を推測で補うこともせず、理由を付けて断る。 -/
 def read (hash : ByteArray → String) (text : String) (j : Json) : Except String Document :=
   if j.getStr? "schema" ≠ some format then
     .error (match j.getStr? "schema" with
       | some s => "its format is " ++ quote s ++ ", which this version of Flowtract does not read (it reads " ++
-          format ++ "). Whether it is about the present object cannot be confirmed: an earlier format does not record everything that is compared (the condition each proposition belongs to, for one), and nothing is filled in by guessing. Write it again with `flowtract verify --save-result` of this version"
+          format ++ "). Whether it is about the present object cannot be confirmed from a format this version does not read, and nothing is filled in by guessing. Write it again with `flowtract verify --save-result` of this version"
       | none => "it is not a saved verification result: it names no format (expected " ++ format ++ ")")
   else if Effects.unchanged (fun s => hash s.toUTF8) (lineFeeds text) ≠ true then
     .error "it was changed after it was written: its first line does not carry the SHA-256 of the rest; write it again with `flowtract verify --save-result`"

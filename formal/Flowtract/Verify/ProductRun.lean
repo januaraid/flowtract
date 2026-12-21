@@ -422,6 +422,116 @@ theorem run_no_invalid (i : Input) (L : ReqLib) (p : PropSpec) :
   cases ha : e.artifact <;> simp only [ha, observeWith, Artifact.used] at h h2 <;>
     simp only [classify] at h <;> (repeat' split at h) <;> simp_all
 
+/-- 題名: 製品の実行では、命題の未証明の理由に「前提の矛盾」が挙がることは無い
+
+**A run never reports that the assumptions contradict each other.** When no proof is
+accepted together with a satisfiability witness, the reason printed is that no proof was
+accepted, never that the assumptions were shown to be contradictory: the product has no
+evidence that shows a contradiction, so failing to show that the assumptions can hold
+together is never worded as their contradiction.
+
+変数:
+* `i` — 検証の入力
+* `L` — ライブラリ
+* `p` — 仕様の命題 -/
+theorem run_reasons_no_contradiction (i : Input) (L : ReqLib) (p : PropSpec) :
+    NotProvedReason.invalidAssumptions ∉ rowReasons (checkers i L) (request i) p := by
+  have hn := run_no_invalid i L p
+  intro h
+  unfold rowReasons rowOutcome at h
+  cases hpre : propositionPrecheck (checkers i L) (request i) p with
+  | some x =>
+    simp only [hpre, List.mem_singleton] at h
+    subst h
+    simp only [propositionPrecheck] at hpre
+    repeat' split at hpre
+    all_goals simp_all
+  | none =>
+    simp only [hpre] at h
+    by_cases ha : HasAnomaly (checkers i L) (request i) p
+    · simp only [ha, ↓reduceIte, List.mem_singleton] at h
+      cases h
+    · simp only [ha, ↓reduceIte] at h
+      by_cases hp : HasVerdict (checkers i L) (request i) p .proved
+      · simp only [hp, ↓reduceIte] at h
+        by_cases hi : HasVerdict (checkers i L) (request i) p .invalidAssumptions
+        · exact hn hi
+        · simp only [hi, ↓reduceIte] at h
+          by_cases ho : outputColumnsOk (checkers i L) (request i) p = true
+          · simp [ho] at h
+          · simp [ho] at h
+      · simp only [hp, ↓reduceIte] at h
+        by_cases hr : HasVerdict (checkers i L) (request i) p .refuted
+        · simp [hr] at h
+        · simp only [hr, ↓reduceIte] at h
+          by_cases he : (attemptsOf (request i) p).isEmpty = true
+          · simp [he] at h
+          · simp only [he, Bool.false_eq_true, ↓reduceIte] at h
+            obtain ⟨e, he, hr⟩ := List.mem_filterMap.1 h
+            simp only [attemptsOf, List.mem_filter, beq_iff_eq] at he
+            apply hn
+            refine ⟨e, he.1, he.2, ?_⟩
+            cases hv : evidenceVerdict (checkers i L) (request i).spec (request i).impl.version p e <;>
+              simp_all [Verdict.reason]
+
+/-- 題名: 製品の実行では、前提の充足可能性についての食い違いは起こらない
+
+**No run has an anomaly about the satisfiability of assumptions**: the product accepts no
+proof that assumptions contradict each other, so there is nothing for a witness to
+contradict.
+
+変数:
+* `i` — 検証の入力
+* `L` — ライブラリ
+* `p` — 仕様の命題 -/
+theorem run_no_satConflict (i : Input) (L : ReqLib) (p : PropSpec) :
+    ¬ HasSatConflict (checkers i L) (request i) p := by
+  have hs : ∀ (q : PropSpec) (e : ProofEvidence),
+      statedSatOf (checkers i L) (request i).spec (request i).impl.version q e ≠ .contradictory ∧
+      usedSatOf (checkers i L) (request i).spec (request i).impl.version q e ≠ .contradictory := by
+    intro q e
+    have h1 := satResult_run i L ((request i).spec.statedFor q) e.statedSat
+    have h2 := satResult_run i L e.artifact.used e.usedSat
+    unfold statedSatOf usedSatOf observeWith
+    cases ha : e.artifact <;> simp only [ha, Artifact.used] at h2 <;>
+      simp only [Observation.statedSat, Observation.usedSat] <;> (repeat' split) <;> simp_all
+  have hc : ∀ q e S, ¬ CarriesSat (checkers i L) (request i) q e S .contradictory := by
+    rintro q e S (⟨_, h⟩ | ⟨_, h⟩)
+    · exact (hs q e).1 h
+    · exact (hs q e).2 h
+  rintro ⟨⟨e, _, _, S, _, (⟨_, q, _, ⟨e', _, _, C, _, _, hC⟩, _⟩ | ⟨hC, _⟩)⟩, _⟩
+  · exact hc _ _ _ hC
+  · exact hc _ _ _ hC
+
+/-- 題名: 製品の実行で、命題に技術的な異常があるのは、検査を通った証明と確認済みの反例の両方があるとき、かつそのときに限る
+
+**In a run the only anomaly is a checked proof next to a confirmed counterexample** of the
+same proposition. The other kind the definitions know, a witness of a set of assumptions next
+to a proof that a part of it is contradictory, cannot occur, because no such proof is
+accepted (`run_no_satConflict`).
+
+変数:
+* `i` — 検証の入力
+* `L` — ライブラリ
+* `p` — 仕様の命題 -/
+theorem run_anomaly_iff (i : Input) (L : ReqLib) (p : PropSpec) :
+    HasAnomaly (checkers i L) (request i) p ↔ HasConflict (checkers i L) (request i) p :=
+  ⟨fun h => h.resolve_right (run_no_satConflict i L p), Or.inl⟩
+
+/-- 題名: 製品の実行で、報告に至った要件検証の終了コードが 5 になるのは、ある命題に検査を通った証明と確認済みの反例の両方があるとき、かつそのときに限る
+
+**On the product path, exit code 5 of a verification that reached its report means exactly
+that some proposition has a checked proof and a confirmed counterexample.**
+
+変数:
+* `i` — 検証の入力
+* `L` — 証拠が名指す定理を引く先 -/
+theorem run_exit_five_iff (i : Input) (L : ReqLib) :
+    Cli.exitCode (Cli.verifyOutcome (checkers i L) (request i)) = 5 ↔
+      ∃ p ∈ (request i).spec.propositions, HasConflict (checkers i L) (request i) p := by
+  rw [Cli.exit_verify_five_iff]
+  simp only [run_anomaly_iff]
+
 /-- 題名: 証明と証拠についての事実を差し替えても、検証する仕様・実装・対象と、証明目標のモデルは変わらない
 
 **What has to be proved does not depend on the proofs given.** This holds by the form of the

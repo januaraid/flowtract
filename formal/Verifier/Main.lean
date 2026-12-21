@@ -3,6 +3,7 @@ import Flowtract.Verify.Render
 import Flowtract.Effects
 import Verifier.Facts
 import Verifier.Instructions
+import Verifier.Authoring
 import Verifier.SavedResults
 import Generator.Formal
 
@@ -142,7 +143,7 @@ judgement:
   `cause`. Some ends also have the member `path`: the path the end is about, as the caller
   would write it (`endDocument`);
 * `verify --save-result <dir>` writes, beside the report, the result as the document
-  `flowtract-saved-result/3` (`Flowtract.Verify.Saved`, `Verifier.SavedResults`), whenever
+  `flowtract-saved-result/4` (`Flowtract.Verify.Saved`, `Verifier.SavedResults`), whenever
   the run has a report — also when the verification is not established —, under a name of
   its own per target (`Saved.fileName`), with the list of source files the shell copied
   (`sources` of the project). A run without a report saves nothing and says so. Saving does
@@ -266,6 +267,10 @@ inductive Mode where
   | checkRequirement
   | checkProof
   | prove
+  /-- `instruct --task formalize` or `--task amend` for a project: no pipeline. -/
+  | author
+  /-- `instruct --task repair --artifact requirement` for a project: no pipeline. -/
+  | repairRequirement
   deriving DecidableEq, Repr
 
 /-- The end of a run, as the shell prints it. -/
@@ -382,7 +387,8 @@ structure Plan where
   translateOptions : List (String × String)
   limits : Cli.Limits
 
-def Plan.pipeline (p : Plan) : Bool := p.mode != .checkRequirement
+def Plan.pipeline (p : Plan) : Bool :=
+  p.mode != .checkRequirement && p.mode != .author && p.mode != .repairRequirement
 
 def Plan.proofs (p : Plan) : Bool := p.mode == .verify || p.mode == .checkProof
 
@@ -420,13 +426,26 @@ def plan (operation : String) (options : List (String × String)) : Except End P
     | .check =>
       if Cli.artifactOf inv.options == some .proof then pure Mode.checkProof else pure Mode.checkRequirement
     | _ =>
-      if Cli.taskOf inv.options != some .prove then
-        throw (unsupported sh "this version gives the work package of the task prove only")
-      else if (inv.get .project).isNone || (inv.get .compiled).isNone then
-        throw (unsupported sh "this version gives the work package of proving for a pipeline of a project only (--project, --compiled, --target and the three axes)")
-      else pure Mode.prove
+      match Cli.taskOf inv.options with
+      | some .prove =>
+        if (inv.get .project).isNone || (inv.get .compiled).isNone then
+          throw (unsupported sh "this version gives the work package of proving for a pipeline of a project only (--project, --compiled, --target and the three axes)")
+        else pure Mode.prove
+      | some .formalize | some .amend =>
+        if (inv.get .project).isNone then
+          throw (unsupported sh "this version gives the work package of a requirement for a Lean project only (--project and --target); a project is prepared with flowtract init")
+        else if (inv.get .compiled).isSome then
+          throw (unsupported sh "this version gives the work package of a requirement without a pipeline: leave out --compiled and the three axes (flowtract translate shows what the present SQL does; it is not the requirement)")
+        else pure Mode.author
+      | some .repair =>
+        if Cli.artifactOf inv.options == some .proof then
+          throw (unsupported sh "this version repairs a requirement only (--artifact requirement); for proofs, `flowtract check --artifact proof` lists the problems and `flowtract instruct --task prove` gives the goals again")
+        else if (inv.get .project).isNone then
+          throw (unsupported sh "this version repairs a requirement of a Lean project only (--project)")
+        else pure Mode.repairRequirement
+      | none => throw (unsupported sh "no task")
   let translateOptions := options.filter fun o => pipelineNames.contains o.1
-  if mode != .checkRequirement then
+  if mode != .checkRequirement && mode != .author && mode != .repairRequirement then
     match proceed? translateOptions with
     | .error o =>
       match o.outcome?, o.final? Reader.message with
@@ -785,6 +804,111 @@ proofs. -/
 def notOfSpecification (what : String) : String :=
   what ++ " is not defined in a module that is read as the specification (a module flowtract.toml names under [verify] specification, or a module of the project that one of them imports): it is defined in a module that is built with the proofs. The requirement systems, the statements and the assumptions are read only from modules that were built before the proofs and without them; nothing was verified"
 
+/-- The command line of the structural check of a requirement, as `instruct` was given it. -/
+def requirementCheckCommand (p : Plan) : String :=
+  let keep := ["project", "target"]
+  "flowtract check --artifact requirement" ++ String.join ((p.inv.options.filter fun o => keep.contains o.1.name).map fun o =>
+    " --" ++ o.1.name ++ " " ++ Instructions.quoteArg o.2)
+
+/-- **The work package of a requirement** (`instruct --task formalize`, `amend`, `repair
+--artifact requirement`): `Assist.package` with the context of the project, rendered by
+`Verify.requirementPackageJson` and `Authoring.text`. What it decides itself, as the
+implementer's judgement: `formalize` for a target that already has a requirement system ends as
+unusable input (3) and names `amend`; `amend` needs exactly one system for the target (3
+otherwise); `repair` takes the systems `check --artifact requirement` would check (the target's,
+or all without a target) and gives back what that check reports. -/
+def authorEnd (p : Plan) (cfg : ProjectIn) (l : Kernel.Loaded) (systemsConst : Name)
+    (systems : List Spec.System) (target : String) (ownConstant specConstant : Name → Bool)
+    (identified : IO (Except End Facts.Identity)) (toolVersions : List (String × String)) : IO End := do
+  let task := (Cli.taskOf p.inv.options).getD .formalize
+  let forTarget := systems.filter (·.target == target)
+  let current ← match task with
+    | .formalize =>
+      if forTarget.isEmpty then pure none
+      else return unusable p.shape ("the project already states a requirement system for the target " ++ target ++
+        "; a new one would be a second system for the same target. Use --task amend to change it") "systemExists"
+    | .amend =>
+      match Verify.systemFor target systems cfg.systems with
+      | .ok s => pure (some s)
+      | .error e => return unusable p.shape e
+    | _ =>
+      -- repair: with --target, the system of that target by the rule of `check` (unknown or
+      -- ambiguous: unusable input); without it, the one system of the project
+      if !target.isEmpty then
+        match Verify.systemFor target systems cfg.systems with
+        | .ok s => pure (some s)
+        | .error e => return unusable p.shape e
+      else match systems with
+        | [s] => pure (some s)
+        | [] => return unusable p.shape ("the project states no requirement system (" ++ cfg.systems ++
+            " is empty): there is nothing to repair; a new one is written with --task formalize") "noSystem"
+        | _ => return unusable p.shape ("the project states " ++ toString systems.length ++
+            " requirement systems; name the one to repair with --target (flowtract check --artifact requirement lists the problems of all of them)") "severalSystems"
+  -- the systems the structural check reads (repair): the one repaired
+  let checked := current.toList
+  let mut drafts : List (Spec.System × List Spec.ConstInfo × Digest) := []
+  for s in checked do
+    if let some c := (Facts.namedConstants s []).find? fun c => !ownConstant c then
+      return unusable p.shape (notOfThisRun ("the constant " ++ c.toString ++ ", which the requirement system names,")) "constantNotOfThisRun"
+    if let some c := (Facts.namedConstants s []).find? fun c => !specConstant c then
+      return unusable p.shape (notOfSpecification ("the constant " ++ c.toString ++ ", which the requirement system names,")) "constantNotOfSpecification"
+    let r ← Facts.read l systemsConst s []
+    drafts := drafts ++ [(s, r.consts, r.specDigest.getD "")]
+  if let .error e ← identified then return e
+  let target := if target.isEmpty then (current.map (·.target)).getD "" else target
+  let problems := if task == .repair then Verify.draftSetProblems (some target) drafts else []
+  -- the texts of the statements and assumptions of the current system, and what they reach
+  let (consts, specDigest, extraction) ← match current with
+    | some s => do
+      let r ← Facts.read l systemsConst s []
+      pure (r.consts, r.specDigest.getD "", some r.extraction)
+    | none => pure ([], "", none)
+  let texts ← match current, extraction with
+    | some s, some x => some <$> projectTexts l x cfg (Facts.namedConstants s []) "" ""
+    | _, _ => pure none
+  let libraryText (d : Digest) : Option String := (Library.authorItems.find? (·.digest == d)).map (·.text)
+  let ctx : Assist.Context :=
+    { toolVersions, semanticsDigest := Digest.toolSemantics, registry := GoogleSql.Registry.core
+      imports := ["Flowtract.Verify", "Flowtract.Spec"] ++ cfg.specification
+      library := Library.authorItems.map (·.digest)
+      text := fun d => (libraryText d).orElse fun _ => texts.bind (·.text d)
+      deps := fun d => if (libraryText d).isSome then some [] else texts.bind (·.deps d)
+      limit := 100000, lowered := fun _ => none, goalText := fun _ => none, messages := fun _ => [] }
+  let c := Verify.draftCheckers consts
+  let req : Option Assist.Requirement := current.map fun s => ⟨s.identity consts specDigest []⟩
+  let work : Assist.Work := match task, req with
+    | .amend, some d => .amend d
+    | .repair, some d => .repair (.draft target) (.requirement d)
+    | _, _ => .formalize target
+  let package := Assist.package c ctx work
+  let otherTargets := (systems.filter (·.target != target)).map (·.target)
+  -- the declarations outside the project that the package prints anyway (the library of authoring)
+  -- are not listed as not printed
+  let printed := Library.authorItems.map (·.name)
+  let outside := ((texts.map (·.outside)).getD []).filter fun o => !printed.contains o.name.toString
+  let checkCommand := requirementCheckCommand p
+  let packageText := Verify.renderDocument
+    (Verify.requirementPackageJson package current otherTargets outside problems checkCommand)
+  let instructions := Authoring.text package
+    { target, current, otherTargets, systemsConst := cfg.systems, specModules := cfg.specification
+      problems, checkCommand, notPrinted := outside.map (·.name.toString) }
+  let sha : String → String := fun s => Generator.Sha256.hex s.toUTF8
+  let message := firstLine ("WORK PACKAGE DELIVERED (" ++ Verify.tag task ++ ") for " ++ Authoring.targetWords target ++
+    "; NO VERIFICATION WAS PERFORMED OR ESTABLISHED." ++
+    (if package.usable then "" else " THE PACKAGE IS NOT COMPLETE: some content could not be given (see `unavailable`).")) ++ "\n"
+  if p.out then
+    return { exit := Cli.exitCode .delivered, stderr := message
+             files := [(packageFile, Translator.markedObject sha packageText),
+               (instructionsFile, Effects.generatedAs Effects.markdownMarking sha instructions)]
+             stdout := if p.format == .json then
+                 endDocument p.shape .delivered "the work package was written into the output directory"
+                   message.trimAsciiEnd.copy
+                   [("usable", .bool package.usable), ("files", strs [packageFile, instructionsFile])]
+               else "" }
+  else
+    return { exit := Cli.exitCode .delivered, stderr := message
+             stdout := if p.format == .json then packageText else instructions }
+
 /-- The run after the translation (if any): everything read from the project. -/
 def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translation)
     (reading : Option Adapter.ReadInput := none) : IO End := do
@@ -852,6 +976,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
     if let .error e ← identified then return e
     let o : Cli.Outcome := .checked problems.length
     return checkEnd p "requirement" target o problems []
+  | .author, _ | .repairRequirement, _ =>
+    authorEnd p cfg l systemsConst systems target ownConstant specConstant identified toolVersions
   | _, none => return failed p.shape "an operation about a pipeline was run without a translation"
   | mode, some t =>
     let s ← match Verify.systemFor target systems cfg.systems with

@@ -17,6 +17,34 @@ namespace Principles
 
 open Flowtract
 
+/-! ## A. Fitness for the purpose -/
+
+/-- 題名: 検証の判定が終了コード 0 なら、どの命題にも、明示された前提だけを使う今回の目標の証明としてカーネルが受理し、認められた公理だけに依存する定理を挙げた証拠と、明示された前提が同時に成り立ちうることを示す、受理された定理がある
+
+A proof an external AI or a person wrote counts for a verification only as checked: if the
+judgement `Verify.outcome` of the specification ends with exit code 0, every proposition has
+assumptions `used` among those stated for it, an item of evidence for the goal this run generated
+under `used` whose theorem the fact table records as accepted by the kernel and depending on
+allowed axioms only, and an accepted theorem showing that the stated assumptions can hold together.
+
+モデルの限界: 仕様の定義 `Verify.outcome` についての定理で、事実の表に書かれたことを前提にしている。証明についてだけ述べ、反例やこれから外部 AI に任せる成果物は扱わない。判定が決定論的であることも述べない。
+
+信頼境界: 事実の表の中身は Lean のカーネルの答えで、検証器のプログラムのコードを通って判定に届く。
+
+変数:
+* `i` — 検証の入力
+* `p` — 要件体系の命題（検証での識別）
+* `used` — 使う前提（証明が使う前提）
+* `en` — 証拠の組（証拠と、それについて分かった事実）
+* `d` — 充足可能性の定理の内容の識別値 -/
+theorem written_proof_counts_after_check (i : Verify.Input)
+    (h : Cli.exitCode (Verify.outcome i) = 0) :
+    ∀ p ∈ i.spec.propositions, ∃ used, (∀ a ∈ used, a ∈ i.spec.statedFor p) ∧
+      (∃ en ∈ Verify.entries i, en.goal = some (genGoal i.spec i.impl.version p used) ∧
+        en.proofAccepted = true ∧ en.proofClean = true) ∧
+      ∃ d, ∃ en ∈ Verify.entries i, en.witnesses (i.spec.statedFor p) d = true :=
+  Verify.established_accepted i _ h
+
 /-! ## B. Development driven by the formal specification -/
 
 /-- 題名: 要件が「証明済み」と示されるなら、形式命題の無い条件は 1 つも無い

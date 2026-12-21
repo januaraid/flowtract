@@ -130,6 +130,11 @@ and a Lean project to the printed report, delivers those decisions:
   area is made in it; a lakefile that names output directories of the package outside the build area
   (`irDir`, `nativeLibDir`, `binDir`, `leanLibDir`, and `buildDir` written with an escape in its key) is
   verified as without them, and nothing is written at the named places;
+* `init` and `upgrade` (section `usage`), which carry `Flowtract.Setup`: init writes a new project into an
+  empty place, and over an existing one ends with 3 and changes no byte; upgrade without `--apply yes` changes
+  no byte, with it changes only the lines `rev` and `subDir` of the formal package (keeping the line ends) and
+  `lean-toolchain`, and ends with 4 without a byte changed for a build that is no release or a project with a
+  `lakefile.lean` (what the files contain is a definition and is not asserted);
 * with `--format json` every end, also one before any report (wrong use, unusable input, outside the
   supported range, a failure, a resource limit), prints one JSON document on the standard output that has
   `schema`, `message`, `exit` (the exit code of the process) and `reason`, and never says established;
@@ -3470,12 +3475,82 @@ def check_usage(r, made):
         check(code == expected and not says_established(out, err), f"{operation} {' '.join(str(a) for a in args[-3:])}: ends with {expected} (it ended with {code}: {text(err)[:200]})")
         if "json" in [str(a) for a in args]:
             check_end_document(out, code, f"{operation} {' '.join(str(a) for a in args[-3:])}")
+    # the work packages of a requirement (E6): the shell carries them like those of prove — the
+    # exit code of the verifier, the two generated files written into the named directory and
+    # nowhere else; what they contain is a definition of the specification and is not asserted here
+    with tempfile.TemporaryDirectory() as tmp:
+        for task, extra, expected, files in (
+            ("formalize", ["--target", VALID_ORDERS], 3, []),
+            ("formalize", ["--target", "flowtract-fixture.mart.not_yet_written"], 0, ["flowtract-work-package.json", "FLOWTRACT-INSTRUCTIONS.md"]),
+            ("amend", ["--target", VALID_ORDERS], 0, ["flowtract-work-package.json", "FLOWTRACT-INSTRUCTIONS.md"]),
+            ("repair", ["--artifact", "requirement"], 0, ["flowtract-work-package.json", "FLOWTRACT-INSTRUCTIONS.md"]),
+            ("repair", ["--artifact", "requirement", "--target", "flowtract-fixture.mart.nope"], 3, []),
+        ):
+            out_dir = Path(tmp) / f"{task}-{expected}"
+            code, out, err = r.run("instruct", ["--task", task, "--project", project, *extra, "--out", out_dir])
+            written = sorted(os.listdir(out_dir)) if out_dir.is_dir() else []
+            check(code == expected and written == sorted(files) and not says_established(out, err),
+                  f"instruct --task {task} {' '.join(str(a) for a in extra)}: ends with {expected} and writes {files} (it ended with {code}, wrote {written}: {text(err)[:200]})")
+    check_setup(r)
     toml = project / "flowtract.toml"
     kept = toml.read_text(encoding="utf-8")
     toml.write_text(kept[:kept.index("[verify]")], encoding="utf-8", newline="\n")
     code, out, err = r.run("verify", r.pipeline("dataform", project))
     toml.write_text(kept, encoding="utf-8", newline="\n")
     check(code == 3 and not says_established(out, err), f"a project without a [verify] table ends with 3 (it ended with {code})")
+
+
+def check_setup(r):
+    """init and upgrade (E6): the shell carries `Flowtract.Setup`. What is checked here is what no proof
+    covers: that the shell looks at the real directory, writes the files of the answer there and nothing
+    else, and replaces nothing — not what the files contain."""
+    translator = str(r.verifier.with_name("flowtract-translate" + (".exe" if os.name == "nt" else "")))
+
+    def run(operation, *args):
+        p = subprocess.run([str(r.dev), operation, "--translator", translator, *[str(a) for a in args]],
+                           capture_output=True, stdin=subprocess.DEVNULL, timeout=600)
+        return p.returncode, p.stdout, p.stderr
+
+    def tree(d):
+        return {q.relative_to(d).as_posix(): q.read_bytes() for q in sorted(Path(d).rglob("*")) if q.is_file()}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "new"
+        code, _, err = run("init", "--out", out, "--name", "Shop")
+        first = tree(out)
+        check(code == 0 and "lakefile.toml" in first and "Shop/Requirements.lean" in first,
+              f"init writes a new project into an empty place (it ended with {code}, wrote {sorted(first)}: {text(err)[:200]})")
+        (out / "Shop" / "Requirements.lean").write_bytes(b"-- the user's own text\n")
+        before = tree(out)
+        code, _, err = run("init", "--out", out, "--name", "Shop")
+        check(code == 3 and tree(out) == before,
+              f"init over an existing project ends with 3 and changes nothing (it ended with {code}: {text(err)[:200]})")
+        code, _, _ = run("init", "--out", out, "--name", "lower")
+        check(code == 2 and tree(out) == before, f"init with a module name that is not one ends with 2 (it ended with {code})")
+        old = ('name = "A"\r\n\r\n[[require]]\r\nname = "mathlib"\r\nrev = "v4.36.0"\r\n\r\n[[require]]\r\n'
+               'name = "flowtract-formal"\r\ngit = "https://github.com/januaraid/flowtract"\r\nrev = "v0.1.0-dev.2"\r\nsubDir = "formal"\r\n')
+        proj = Path(tmp) / "old"
+        proj.mkdir()
+        (proj / "lakefile.toml").write_bytes(old.encode())
+        (proj / "lean-toolchain").write_bytes(b"leanprover/lean4:v4.35.0\n")
+        before = tree(proj)
+        code, _, err = run("upgrade", "--release-tag", "v0.1.0-dev.9", "--project", proj)
+        check(code == 0 and tree(proj) == before,
+              f"upgrade without --apply yes ends with 0 and changes nothing (it ended with {code}: {text(err)[:200]})")
+        code, _, err = run("upgrade", "--release-tag", "v0.1.0-dev.9", "--project", proj, "--apply", "yes")
+        after = tree(proj)
+        lines_before, lines_after = before["lakefile.toml"].split(b"\n"), after["lakefile.toml"].split(b"\n")
+        changed = [l for l in lines_before if l not in lines_after]
+        check(code == 0 and sorted(after) == sorted(before)
+              and changed == [b'rev = "v0.1.0-dev.2"\r', b'subDir = "formal"\r']
+              and b'rev = "lean-v0.1.0-dev.9"\r' in lines_after and after["lean-toolchain"] != before["lean-toolchain"],
+              f"upgrade --apply yes changes only the rev and subDir lines of the formal package and lean-toolchain, keeping the line ends (it ended with {code}, lines gone: {changed}: {text(err)[:200]})")
+        code, _, _ = run("upgrade", "--project", proj, "--apply", "yes")
+        check(code == 4 and tree(proj) == after, f"upgrade --apply yes by a build that is no release ends with 4 and changes nothing (it ended with {code})")
+        (proj / "lakefile.lean").write_bytes(b"-- a Lean configuration\n")
+        code, _, _ = run("upgrade", "--release-tag", "v0.1.0-dev.9", "--project", proj, "--apply", "yes")
+        check(code == 4 and tree(proj) == {**after, "lakefile.lean": b"-- a Lean configuration\n"},
+              f"upgrade of a project with a lakefile.lean ends with 4 and changes nothing (it ended with {code})")
 
 
 def check_no_local_path(r, places):
