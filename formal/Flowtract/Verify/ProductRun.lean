@@ -518,6 +518,20 @@ theorem run_anomaly_iff (i : Input) (L : ReqLib) (p : PropSpec) :
     HasAnomaly (checkers i L) (request i) p ↔ HasConflict (checkers i L) (request i) p :=
   ⟨fun h => h.resolve_right (run_no_satConflict i L p), Or.inl⟩
 
+/-- 題名: 製品の実行で、報告に至った要件検証の終了コードが 5 になるのは、ある命題に検査を通った証明と確認済みの反例の両方があるとき、かつそのときに限る
+
+**On the product path, exit code 5 of a verification that reached its report means exactly
+that some proposition has a checked proof and a confirmed counterexample.**
+
+変数:
+* `i` — 検証の入力
+* `L` — 証拠が名指す定理を引く先 -/
+theorem run_exit_five_iff (i : Input) (L : ReqLib) :
+    Cli.exitCode (Cli.verifyOutcome (checkers i L) (request i)) = 5 ↔
+      ∃ p ∈ (request i).spec.propositions, HasConflict (checkers i L) (request i) p := by
+  rw [Cli.exit_verify_five_iff]
+  simp only [run_anomaly_iff]
+
 /-- 題名: 証明と証拠についての事実を差し替えても、検証する仕様・実装・対象と、証明目標のモデルは変わらない
 
 **What has to be proved does not depend on the proofs given.** This holds by the form of the

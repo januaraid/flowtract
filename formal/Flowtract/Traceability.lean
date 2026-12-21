@@ -479,7 +479,8 @@ def requirements : List Entry := [
       summary := "Lean の仕様（命題・前提・定義とその依存）、目的のツリーから作る、カタログの表示モデルと、それに添える保存された検証結果。"
       scope := [.list [
         "カタログの表示モデル（何を、どの項目に載せるか）に限る。モデルから HTML への描画は、形式命題の対象でない。",
-        "要件の索引、抽出した宣言、比較対象、保存された検証結果は、与えられたものとして扱う。"]]
+        "要件の索引、抽出した宣言、比較対象、保存された検証結果は、与えられたものとして扱う。",
+        "Lean の文が書かれたとおりに表示され、表示する構造が宣言の型と本体をちょうど表すことは、REQ-45 の条件 2 が述べる（C3-5 で、この要件の同じ意味の条件をそこに統合した）。"]]
       outOfScope := [.list [
         "表示される要件が、業務上妥当であること、足りていること。",
         "作者が書いた題名・目的・条件の文・ドキュメントコメントが、Lean の命題と同じ意味であること。",
@@ -538,7 +539,7 @@ def requirements : List Entry := [
             situation := "SQL の意味の定義が変わった後に、以前の意味論を名指した証拠が残る場合を考えている"
             wants := "その証拠が、今の意味論についての証明として数えられない決まりになっていることを確かめる" }
           scope := "証拠の来歴に記録されたツールの版が今回と違えば、依頼の全体が成立しない（条件 4）。この条件が扱うのは、宣言された証明目標の意味論のダイジェストの違いである。"
-          technical := "報告を決める定義の中で、証明と反例については、そのような証拠の「使われなかった理由」は「別の意味論」であり（その一覧は、製品の実行ではいつも空なので、利用者向けの報告には載せない）、理由が「別の意味論」になるのは、ダイジェストが違うとき、ちょうどそのときである。実装の識別が、実行中のツールのものと違うダイジェストを持つ依頼では、検証は成立しない（REQ-31 の条件。終了の大分類は対応範囲外）。"
+          technical := "報告を決める定義の中で、証明と反例については、そのような証拠の「使われなかった理由」は「別の意味論」であり（その一覧は、命題のキーに重複の無い仕様の製品の実行では空なので、利用者向けの報告には載せない。重複のある仕様は整っておらず、入力が使えないものとして終わる）、理由が「別の意味論」になるのは、ダイジェストが違うとき、ちょうどそのときである。実装の識別が、実行中のツールのものと違うダイジェストを持つ依頼では、検証は成立しない（REQ-31 の条件。終了の大分類は対応範囲外）。"
           limits := "製品の証拠は、証明目標も、意味論の識別も宣言しない。そのため製品では、宣言の食い違いは起こらない。製品は、どの定理も今回の証明目標に照らして検査し（条件 4）、プロジェクトとツールの意味論のダイジェストが違えば、対応範囲外として終わる（REQ-31）。命題が述べるのは、目標を宣言する証拠についての判定である。"
           notes := "Flowtract 本体のバージョンは、ツールの版の一覧の 1 項目で、利用者向けの識別情報である。証拠の来歴と報告には入るが、証明目標には入らない。" },
         statements := [``Flowtract.other_semantics_not_proved, ``Flowtract.declaredGoalMismatch_otherSemantics_iff] },
@@ -1813,7 +1814,7 @@ def requirements : List Entry := [
             who := "SQL を直したデータ開発者"
             situation := "直す前の証明が残っていて、検証が成立しなかった"
             wants := "どの証明が、なぜ数えられなかったのかを知り、直すべき証明を見つける" }
-          technical := "事実が書かれることは、JSON の報告について述べる（row_evidence_printed）。どの命題にも当たらない証拠は、行ではなく、別の一覧に並ぶ。報告を決める定義には、証拠が宣言する証明目標を比べて理由を挙げる一覧もあり、どの証拠も、命題の行か、この 2 つの一覧のどれかに入る（evidence_accounted）。製品の証拠は証明目標を宣言しないので、命題の識別に重なりが無ければ、その一覧はいつも空である（unused_nil）。そのため、利用者向けの報告（文、JSON、保存する結果）には載せない。" },
+          technical := "事実が書かれることは、JSON の報告について述べる（row_evidence_printed）。どの命題にも当たらない証拠は、行ではなく、別の一覧に並ぶ。報告を決める定義には、証拠が宣言する証明目標を比べて理由を挙げる一覧もあり、どの証拠も、命題の行か、この 2 つの一覧のどれかに入る（evidence_accounted）。製品の証拠は証明目標を宣言しないので、命題のキーに重複が無ければ、その一覧はいつも空である（unused_nil）。そのため、利用者向けの報告（文、JSON、保存する結果）には載せない。キーに重複のある仕様は整っておらず、入力が使えないもの（終了コード 3）として、その理由とともに終わる。" },
         statements := [``Flowtract.evidence_accounted, ``Flowtract.Verify.evidence_printed, ``Flowtract.Verify.row_evidence_printed, ``Flowtract.Verify.unused_nil] }],
     theorems := [``Flowtract.unused_sound, ``Flowtract.unused_listed, ``Flowtract.mkReport_unused] },
   { id := "REQ-16",
@@ -2031,12 +2032,12 @@ def requirements : List Entry := [
             situation := "ほかの失敗と同じように、証明を書き足せば済むのかが分からない"
             wants := "証明の不足ではなく、検査の答えが両立していないのだと知り、ツールの側の問題として扱う" }
           technical := [.list [
-            "報告に至った検証の終了コードが 5 になるのは、ある命題に技術的な異常があるとき、かつそのときに限る（exit_verify_five_iff）。製品の実行で異常があるのは、同じ命題に、検査を通った証明と確認済みの反例の両方があるとき、かつそのときに限る（run_anomaly_iff）。",
+            "報告に至った検証の終了コードが 5 になるのは、ある命題に技術的な異常があるとき、かつそのときに限る（exit_verify_five_iff）。製品の実行で異常があるのは、同じ命題に、検査を通った証明と確認済みの反例の両方があるとき、かつそのときに限る（run_anomaly_iff）。製品の実行についての題名の主張そのものは run_exit_five_iff が述べる。",
             "検査を通った証明とは、宣言した証明目標が現在の仕様と実装から今回生成した証明目標と一致し、証明検査と監査を通り、明示された前提だけを使う証明である。充足可能性の証明が別にあるかどうかは、この異常の判定を変えない。通常の証明成立（判定「証明済み」）に要る充足可能性の検査は、変わらない（REQ-25）。",
             "同じ形式モデル、同じ命題、同じ明示された前提について、証明と反例の両方が検査を通ることは、検査器が健全なら起こらない。どちらの証拠も優先しない。ほかの条件が同時に成り立たなくても（来歴の照合に通らない証拠、どの命題にも当たらない証拠、未証明の命題がほかにあっても）、入力の不備（3）や命題の不成立（1）としては報告せず、5 で終わる。",
             "ここで言う証明と反例は、実装の版が検査済みで、依存閉包が対応範囲内にあり、命題の文が対象テーブルに合う命題についてのものである。それらが成り立たない命題では、どの証拠も有効と数えないので、異常にならない（対応範囲外の設定のもとでは、4 で終わる）。",
             "終了コード 5 で終わった報告は、全体として技術的な失敗の報告である: 異常があるとき検査器は健全でないので、その報告のどの行も、「証明済み」や「反例あり」と示された行を含めて、依拠してよい結果ではない。食い違った証拠と対象の命題は、報告に現れる（REQ-12、REQ-16）。"]] },
-        statements := [``Flowtract.Cli.exit_verify_five_iff, ``Flowtract.exit_failure_iff, ``Flowtract.checked_proof_counterexample_failure, ``Flowtract.checkedProof_iff, ``Flowtract.checkedProof_ignores_sat, ``Flowtract.hasConflict_of_proved, ``Flowtract.hasConflict_unsound, ``Flowtract.hasAnomaly_unsound, ``Flowtract.hasAnomaly_precheck, ``Flowtract.Verify.run_anomaly_iff] },
+        statements := [``Flowtract.Cli.exit_verify_five_iff, ``Flowtract.exit_failure_iff, ``Flowtract.checked_proof_counterexample_failure, ``Flowtract.checkedProof_iff, ``Flowtract.checkedProof_ignores_sat, ``Flowtract.hasConflict_of_proved, ``Flowtract.hasConflict_unsound, ``Flowtract.hasAnomaly_unsound, ``Flowtract.hasAnomaly_precheck, ``Flowtract.Verify.run_anomaly_iff, ``Flowtract.Verify.run_exit_five_iff] },
       { title := "前提を同時に満たす入力があることを証明できないだけの検証は、処理エラー（5）にも成立（0）にもならず、入力が使え、処理が対応範囲内なら、命題が未証明であること（1）として終わる",
         description := {
           summary := "前提が両立しないかもしれない、または充足可能性の証明が足りないときは、仕組みの異常ではなく、未証明（1）として扱う。"
@@ -2136,7 +2137,7 @@ def requirements : List Entry := [
           confirm := [
             { what := "同じ入力の文の報告と JSON の報告で、終了コード、命題ごとの結果、形式命題の無い条件、前提の一覧が同じであること"
               how := "scripts/check_verify.py の established の節が、テスト用プロジェクトの検証を両方の形式で出し、この 4 つを見比べる" }]
-          technical := "報告の項目（命題の結果、正常実行、形式命題の無い条件、前提、ノード、使わなかった証拠、外部で確認する前提）は 1 つの一覧（reportItems）で決まり、2 つの報告はどちらもそれを書く。"
+          technical := "報告の項目（命題の結果、正常実行、形式命題の無い条件、前提、ノード、どの命題にも当たらない証拠、外部で確認する前提）は 1 つの一覧（reportItems）で決まり、2 つの報告はどちらもそれを書く。"
           limits := "項目の 1 つ 1 つについて、文と JSON が同じことを述べることは、命題の識別子と結果についてだけ命題にしている。それ以外の項目は、JSON のほうが詳しいことがある（例: 文の報告は、対応範囲内のノードを書かない）。確認された反例は、文の報告ではその命題の行の中に、JSON の報告では独立した一覧にも書く。" },
         statements := [``Flowtract.Verify.reports_same_items, ``Flowtract.Verify.result_forms_agree] }],
     theorems := [``Flowtract.verify_iff, ``Flowtract.exitClass_single_split, ``Flowtract.inputConditions_iff, ``Flowtract.decided_consistent, ``Flowtract.unmatched_unusable, ``Flowtract.Obligations.exit_code_refines, ``Flowtract.Obligations.outcome_refines, ``Flowtract.Cli.exit_format_independent, ``Flowtract.Examples.verification_satisfiable, ``Flowtract.Examples.EndToEnd.verify_passes, ``Flowtract.assumption_scope_unusable, ``Flowtract.statedSatOf_checked, ``Flowtract.usedSatOf_checked, ``Flowtract.carriesSat_checked, ``Flowtract.hasSatConflict_intro, ``Flowtract.hasSatConflict_of_proved, ``Flowtract.sameAssumptions_iff, ``Flowtract.subAssumptions_iff, ``Flowtract.satDenote_congr, ``Flowtract.satDenote_mono, ``Flowtract.sat_answers_unsound, ``Flowtract.hasSubContradiction_iff, ``Flowtract.hasSuperWitness_iff, ``Flowtract.satClaim_candidate, ``Flowtract.assumptionConflictsOf_spec, ``Flowtract.attemptRow_carriesSat_iff, ``Flowtract.mem_satEvidence_iff, ``Flowtract.distinctAssumptionSets_covers, ``Flowtract.verify_sound, ``Flowtract.witness_contradiction_failure, ``Flowtract.satConflict_iff, ``Flowtract.satConflict_unsound, ``Flowtract.hasSatConflict_unsound, ``Flowtract.carriesSat_current_goal, ``Flowtract.assumption_contradiction_not_conflict, ``Flowtract.Verify.run_no_invalid] },
@@ -3060,16 +3061,15 @@ def requirements : List Entry := [
                                                                                                                                                                            situation := "テーブルの有無や、作り直しを許すかどうかによって、動く文が変わる"
                                                                                                                                                                            wants := "どの場合についても、形式モデルに足りない結果や余分な結果が無いことを確かめてから、製品に取り入れる" }, technical := "更新方式ごとの標準の文（作成、挿入、MERGE）を、ノードの定義から決め（Sql.Dml.nodeStmts）、そのどれかの文の意味が許す結果と、更新のモデルでのノードの意味が許す結果が同じであることを述べる。", trust := "枠組みが実際にこれらの文を生成することを示すものではなく、製品は、増分更新のノードをまだ変換しない。" },
         statements := [``Flowtract.Sql.Dml.nodeSem_iff_statements] },
-      { title := "増分クエリと全件更新のクエリの出力の列の名前が、期待する列の名前と、順序まで一致しなければ、対応範囲外とする",
+      { title := "増分クエリと全件更新のクエリの出力の列の名前と型が、期待する列の名前と型と、順序まで一致しなければ、対応範囲外とする",
         description := {
-          summary := "枠組みが生成する文は、列を名前で、既にあるテーブルの列に当てる。形式モデルは位置で当てる。名前の並びが違えば、両者は食い違うので、断る。"
+          summary := "枠組みが生成する文は、列を名前で、既にあるテーブルの列に当てる。形式モデルは位置で当てる。名前の並びが違えば、両者は食い違うので、断る。型が違えば、既にあるテーブルに書けないか、別の値として書かれるので、これも断る。"
           scene := some { who := "増分更新のテーブルを作る開発者", situation := "作成のクエリと増分クエリで、同じ型の 2 つの列の順序が入れ替わっている", wants := "形式モデルと実際の更新で、違う列に値が入ったまま検証が成立しないことを知る" }
           confirm := [
-            { what := "増分クエリの列の並びが、既にあるテーブルの列と、名前と順序まで同じであること"
+            { what := "増分クエリの列の並びが、既にあるテーブルの列と、名前・型・順序まで同じであること"
               how := "いまの製品は増分更新を検証しない。dbt や Dataform のテストで、増分実行のあとの列の値を確かめる" }]
           limits := "いまの製品は、増分更新のノードを含む閉包を、列を比べる前にすべて断る（step_no_incremental）ので、この食い違いが検証の成立につながることは無い。"
-          notFormal := [.paragraph "形式モデルのクエリは、出力の列の名前を持たない。",
-            .paragraph "正式リリースまでに必ず行う作業であり、増分更新の製品の経路を作るときに行う。いまは行っていない。要るもの: 増分更新のノードを変換する製品の経路（いまは step_no_incremental によって断る）と、変換の結果が、導出した出力の列の名前を持つこと。完了の条件: 増分クエリと全件更新のクエリの、導出した列の名前の並びが、期待する列の名前の並びと一致しなければ変換が断る、という定理を、製品の経路について証明し、この条件の命題として挙げること。"] },
+          notFormal := "形式モデルのクエリは、出力の列の名前を持たず、増分更新のノードには製品の経路が無い。全件で作るテーブルの最終出力の列の名前・型・順序は REQ-50 が証明している。正式リリースまでに必ず行う（計画: docs/completion-plan.md §5.3）。" },
         statements := [] },
       { title := "結果が 1 つに決まらない処理を、許される結果の関係として表す",
         description := {
@@ -3267,8 +3267,7 @@ def requirements : List Entry := [
             { what := "読み戻して元の項と一致しなかった式が、Lean の表記のまま示されること"
               how := "カタログを生成したときの記録で、照合の結果を見る。式と Lean の原文を、複雑な命題で見比べる" }]
           implementation := "生成のたびに行う実行時の照合であり（Generator/Math.lean）、定理ではない。"
-          notFormal := [.paragraph "照合は生成のたびに行うが、読み戻す処理は生成器のプログラムで、形式仕様の定義ではない。読み下しと同じように、照合を定義にして健全性を証明すれば、命題にできる。",
-            .paragraph "正式リリースまでに必ず行う作業である（正式リリースの前の、ビューワーの最終改善の工程）。いまは行っていない。要るもの: 数式の表示モデルと、それを項に読み戻す処理を、生成器のプログラムから形式仕様の定義に移し、製品の生成器がその定義を実行すること。完了の条件: 製品が実際に行う照合が成功したなら、示した式から読み戻した項が元の項と一致する、という健全性の定理を証明し、この条件の命題として挙げること。"] },
+          notFormal := "照合は生成のたびに行うが、読み戻す処理は生成器のプログラムで、形式仕様の定義ではない。読み下しと同じように、照合を定義にして健全性を証明すれば、命題にできる。正式リリースまでに必ず行う（計画: docs/completion-plan.md §5.3）。" },
         statements := [] },
       { title := "記号の説明は、変換の規則ごとに 1 つの、固定の項目である", description := { summary := "記号、読み方、意味は人が書いた固定の文である。同じ記号でも型が違えば別の規則であり、別の項目になる。式に添える説明は、その式が使う規則の項目だけで、項目の無い規則を使う式は示さない。", scene := some { who := "数学の記号に慣れていない要件のレビュー担当者", situation := "式の中の記号の意味が分からない", wants := "その記号が、この式の中で何を表すかを、その場で調べる" }, outOfScope := "説明の文が正しく、分かりやすいこと。人が判断する。" },
         statements := [``Flowtract.Notation.rules_unique, ``Flowtract.Notation.rules_told_apart, ``Flowtract.Notation.entries_sound] },
@@ -3625,8 +3624,7 @@ def requirements : List Entry := [
               how := "カタログを生成したときの、場所の照合の記録を見る。条件の多い命題のページを、ブラウザーで操作する" }]
           technical := "場所は、生成のたびに命題と照合する。これは生成器の動作で、定理ではない。"
           limits := "誤った場所を持たないことは、証明していない。"
-          notFormal := [.paragraph "場所を付けて照合するのは生成器のプログラムである。読み下しの文字列が命題と対応することは証明しているが、場所の対応は、その証明の対象に入っていない。",
-            .paragraph "正式リリースまでに必ず行う作業である（正式リリースの前の、ビューワーの最終改善の工程）。いまは行っていない。要るもの: 場所の印の付け方と照合を形式仕様の定義に移すこと、数式の読み戻しの健全性（REQ-45 の条件 7）。完了の条件: 製品が実際に行う照合が成功したなら、読み下し・表・数式・原文で同じ印を持つ部分が、元の命題の同じ部分項である、という定理を証明し、この条件の命題として挙げること。"] },
+          notFormal := "場所を付けて照合するのは生成器のプログラムである。読み下しの文字列が命題と対応することは証明しているが、場所の対応は、その証明の対象に入っていない。正式リリースまでに必ず行う（計画: docs/completion-plan.md §5.3）。" },
         statements := [] },
       { title := "品質検査は、題名の無い命題、言葉の無い名前が残った読み下し、示せなかった読み下しを、どれも場所とともに挙げる",
         description := {

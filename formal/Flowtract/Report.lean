@@ -39,8 +39,9 @@ What the report keeps apart:
   verification from being established when valid proofs for the current implementation
   exist (`unused_evidence_no_effect`). Every evidence item is in one of the three places
   (`evidence_accounted`). The evidence of the product declares no goal of its own, so this
-  list is empty in every run of the product (`Verify.unused_nil`), and the reports for
-  users do not print it.
+  list is empty in every run of the product whose specification repeats no proposition key
+  (`Verify.unused_nil`); a specification that repeats one is not well formed, and the run
+  ends as unusable input with that reason. The reports for users do not print the list.
 * **Conditions** — `conditions`: every condition of the verification with its value
   (`verify_eq_conditions`), in the fixed order that decides the exit class
   (`Report.exitClass`).
@@ -3258,7 +3259,8 @@ structure Report where
   意味: 依頼に添えられた証拠のうち、仕様の命題に対応するが、申告する証明目標が今回生成した証明
   目標と違うために使われなかったものの一覧（別の実装の版についての証拠など）。理由とともに並べる。
   現在の実装についての証明としても反例としても数えず、検証の成立も妨げない。製品の証拠は証明目標を
-  申告しないので、製品の実行ではいつも空であり（`Verify.unused_nil`）、利用者向けの報告には書かない。 -/
+  申告しないので、命題のキーに重複の無い仕様（整っている仕様）の製品の実行では空であり（`Verify.unused_nil`）、
+  利用者向けの報告には書かない。重複のある仕様は整っておらず、入力が使えないものとしてその理由とともに終わる。 -/
   unused : List UnusedEvidence
   /-- 意味: 形式モデル上の反例の一覧。証拠に矛盾のある命題（検査を通った証明もある命題）の
   反例は、ここには並ばず、矛盾の診断にだけ現れる。 -/
