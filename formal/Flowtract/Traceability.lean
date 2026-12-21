@@ -2376,7 +2376,7 @@ def requirements : List Entry := [
             situation := "プロジェクトには、Mathlib などのほかの依存や、手で書いた設定がある"
             wants := "まず変更の一覧を見てから、自分で同意したときだけ、名前の付いた行だけを変えさせる" }
           technical := "書く内容と判断は `Flowtract.Setup` の定義で、`flowtract-translate` の --init と --upgrade がそのまま実行する。書く前に既にあるかを調べ、書き換える前に読んだ内容と同じかを読み直すのは、シェルである（信頼境界）。"
-          limits := "init が書くのは新しいプロジェクトのひな形であり、その内容が利用者のパイプラインに合っていることは述べていない。upgrade は形式パッケージの取得もビルドもしない（lake update は利用者が行う）。" },
+          limits := "init が書くのは新しいプロジェクトのひな形であり、その内容が利用者のパイプラインに合っていることは述べていない。upgrade は形式パッケージの取得もビルドもしない（取得とビルドは利用者が行う）。" },
         statements := [``Flowtract.Setup.init_writes_nothing_over, ``Flowtract.Setup.init_all_or_nothing,
           ``Flowtract.Setup.upgrade_without_apply_writes_nothing, ``Flowtract.Setup.upgrade_files_named,
           ``Flowtract.Setup.upgrade_edits_named, ``Flowtract.Setup.upgrade_lakefile_keeps,

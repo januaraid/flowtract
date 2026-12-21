@@ -1,5 +1,6 @@
 import Flowtract.Effects
 import Flowtract.Translate.Model
+import Flowtract.Verify.Render
 
 /-!
 # Flowtract.Setup — `flowtract init` and `flowtract upgrade`
@@ -166,7 +167,7 @@ def upgradeFormat : String := "flowtract-upgrade-output/1"
 
 /-- What a user does after `init`. -/
 def initSteps (dir : String) : List String :=
-  ["cd " ++ dir ++ " and run `lake update` (it fetches the formal package of this release into .lake; Flowtract fetches nothing), then `lake build`.",
+  ["In " ++ dir ++ ": " ++ Verify.renewPackages ++ ". That fetches the formal package of this release; Flowtract fetches nothing.",
    "Declare the schemas of the external input tables: obtain the table metadata with the permission of the people who own the environment, `flowtract import-bq-schema <Constant> < metadata.json`, put the declaration into Inputs.lean, delete the metadata file.",
    "Compile the pipeline with Dataform (`dataform compile --json`) or dbt (`dbt compile`), as you run it.",
    "Write the requirements of a final table: `flowtract instruct --task formalize --project " ++ dir ++ " --target <the full table name> --out <a directory outside the project>`.",
@@ -420,7 +421,7 @@ def migrations : List Migration :=
       how := "For every requirement system, write one list `List OutputColumn` of the final table — the columns its readers rely on, not a copy of the SQL — and use it as `columns` in every statement of that target. `flowtract translate` shows the columns the present SQL gives, as a fact of the SQL; `flowtract check --artifact requirement` reports statements of one target whose columns differ, and `flowtract verify` compares them with the SQL." },
     { since := "every upgrade"
       what := "The formal package and the executable belong to one release: a project built against another version of the package is refused by `flowtract verify`."
-      how := "After the change, run `lake update " ++ packageName ++ "` and `lake build` in the project, then `flowtract check --artifact requirement --project <dir>` and `flowtract verify` for every target; correct what they report." } ]
+      how := "After the change: " ++ Verify.renewPackages ++ ". Then `flowtract check --artifact requirement --project <dir>` and `flowtract verify` for every target; correct what they report." } ]
 
 /-- Whether `lean-toolchain` differs from the toolchain of the release. -/
 def toolchainChanges (r : Release) (p : ProjectFiles) : Bool :=
@@ -454,7 +455,7 @@ def upgradeReport (r : Release) (inv : Cli.Invocation) (p : ProjectFiles) : Answ
       stdout := if json then renderJson (.obj [("schema", .str upgradeFormat), ("message", .str message),
         ("exit", nat code), ("reason", .str reason)]) ++ "\n" else "" }
   if p.lakefileLean then
-    stop 4 "lakefileNotToml" "not supported: the project has a lakefile.lean; Flowtract reads and changes only lakefile.toml. Convert it with `lake translate-config toml`, compare the two, delete lakefile.lean; nothing was changed"
+    stop 4 "lakefileNotToml" "not supported: the project has a lakefile.lean; Flowtract reads and changes only lakefile.toml. The command `lake translate-config toml` converts it; compare the two and delete lakefile.lean. Nothing was changed"
   else match p.lakefileToml with
   | none => stop 3 "noLakefile" "unusable input: the project has no lakefile.toml; nothing was changed (a new project is prepared with flowtract init)"
   | some text =>
@@ -480,8 +481,7 @@ def upgradeReport (r : Release) (inv : Cli.Invocation) (p : ProjectFiles) : Answ
          else if apply then "UPGRADED to " ++ tag ++ ": " ++ toString changes.length ++ " change(s) written; no other line and no other dependency was changed."
          else "upgrade to " ++ tag ++ ": " ++ toString changes.length ++ " change(s) to make; NOTHING WAS CHANGED (give --apply yes to write them).") ++
         (if noRev then " The requirement of the formal package names no rev: write rev = \"" ++ packageTag tag ++ "\" in it yourself." else "")
-      let steps := ["Run `lake update " ++ packageName ++ "` and `lake build` in the project (Flowtract fetches nothing)."] ++
-        migrations.map fun m => m.since ++ ": " ++ m.what ++ " " ++ m.how
+      let steps := migrations.map fun m => m.since ++ ": " ++ m.what ++ " " ++ m.how
       { exit := 0, files := [], stderr := message ++ "\n"
         stdout := if json then
             renderJson (.obj [("schema", .str upgradeFormat), ("message", .str message), ("exit", nat 0),
