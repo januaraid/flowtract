@@ -21,6 +21,7 @@ reading_phrase conditionDescription (c : Condition) : "{c}の説明" := c.descri
 
 /-! ## Variables -/
 
+reading_names written_proof_counts_after_check : "i" => "検証の入力", "p" => "対象の命題", "used" => "使う前提", "en" => "対象の証拠"
 reading_names open_conditions_say_how_to_check : "r" => "対象の原則", "c" => "対象の条件", "k" => "記載事項"
 reading_names product_open_conditions_give_reason : "r" => "対象の要件", "c" => "対象の条件"
 reading_names product_open_conditions_say_how_to_check : "r" => "対象の要件", "c" => "対象の条件", "k" => "記載事項"

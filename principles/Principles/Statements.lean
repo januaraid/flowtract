@@ -17,6 +17,30 @@ namespace Principles
 
 open Flowtract
 
+/-! ## A. Fitness for the purpose -/
+
+/-- 題名: 検証が終了コード 0 で終わるなら、どの命題にも、今回の目標の証明としてカーネルが受理し、認められた公理だけに依存する定理を挙げた証拠がある
+
+A proof an external AI or a person wrote counts for a verification only after the product
+checked it: exit code 0 gives, for every proposition, an item of evidence for the goal this run
+generated whose theorem the kernel accepted and which depends on allowed axioms only.
+
+モデルの限界: 証明についての保証である。反例や、これから外部 AI に任せる成果物のうち保証に使うものを、製品が検査するかどうかは述べない。
+
+変数:
+* `i` — 検証の入力
+* `p` — 要件体系の命題（検証での識別）
+* `used` — 証明が使う前提
+* `en` — 証拠と、それについて分かった事実の組 -/
+theorem written_proof_counts_after_check (i : Verify.Input)
+    (h : Cli.exitCode (Verify.outcome i) = 0) :
+    ∀ p ∈ i.spec.propositions, ∃ used, ∃ en ∈ Verify.entries i,
+      en.goal = some (genGoal i.spec i.impl.version p used) ∧
+        en.proofAccepted = true ∧ en.proofClean = true := by
+  intro p hp
+  obtain ⟨used, _, ⟨en, hen, hg, ha, hc⟩, _⟩ := Verify.established_accepted i _ h p hp
+  exact ⟨used, en, hen, hg, ha, hc⟩
+
 /-! ## B. Development driven by the formal specification -/
 
 /-- 題名: 要件が「証明済み」と示されるなら、形式命題の無い条件は 1 つも無い

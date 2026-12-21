@@ -23,9 +23,13 @@ def purposes : List Purpose := [
   { id := "A", kind := "goal", parent := "P", title := "製品の目的に役立つものだけを作り、残す" },
   { id := "A-m1", kind := "means", parent := "A", title := "作る前に、目的への寄与と、必要とする人を示す",
     requirements := [{ id := "A-1" }, { id := "A-2" }] },
+  { id := "A-m2", kind := "means", parent := "A", title := "製品は保証できる処理を担い、保証しなくてよい探索と解釈は外に委ねる",
+    requirements := [{ id := "A-3" }] },
+  { id := "A-m3", kind := "means", parent := "A", title := "管理の単位を、形の似かたではなく、意味・責任・変更の理由で決める",
+    requirements := [{ id := "A-4" }] },
   { id := "B", kind := "goal", parent := "P", title := "形式仕様が、人の求めた保証を過不足なく述べている" },
   { id := "B-m1", kind := "means", parent := "B", title := "実装からではなく、必要な保証から要件を書く",
-    requirements := [{ id := "B-1" }] },
+    requirements := [{ id := "B-1" }, { id := "B-4" }] },
   { id := "B-m2", kind := "means", parent := "B", title := "条件ごとに、形式化するかどうかと、命題が届く範囲を明らかにする",
     requirements := [{ id := "B-2" }, { id := "B-3" }] },
   { id := "C", kind := "goal", parent := "P", title := "確かでないことがあっても、危険に見合った判断で進める" },
@@ -48,7 +52,11 @@ def purposes : List Purpose := [
   { id := "G-m2", kind := "means", parent := "G", title := "長い検査や処理を、待ち続けず、残さずに動かす",
     requirements := [{ id := "G-2" }] },
   { id := "G-m3", kind := "means", parent := "G", title := "資源の不足や問題の影響を、早く見つけて小さく抑える",
-    requirements := [{ id := "G-3" }, { id := "G-4" }] }
+    requirements := [{ id := "G-3" }, { id := "G-4" }] },
+  { id := "G-m4", kind := "means", parent := "G", title := "必要と決まった作業を、行う工程と完了の条件とともに計画に残す",
+    requirements := [{ id := "G-5" }] },
+  { id := "G-m5", kind := "means", parent := "G", title := "オーナーの判断を、次から自分で決められる原則にする",
+    requirements := [{ id := "G-6" }] }
 ]
 
 end Principles
