@@ -200,6 +200,11 @@ flowtract translate --framework dataform --dialect googlesql --engine bigquery \
 
 Things to know:
 
+- **Known problem of `v0.1.0-dev.3`: run `lake build` before `flowtract docs --results`.** `docs`
+  reads the project's own `.lake/build`, `verify` compiles the present sources in an area of its
+  own. After a change that was verified and saved but not built with `lake build` (or whose build
+  failed), the catalog shows the older requirements and still says that the saved result
+  corresponds. The verdict of `verify` is not affected.
 - **Windows: Git must be allowed long paths, or the sample must lie close to the root
   of a drive.** `lake update` makes Git clone this repository into
   `.lake\packages\flowtract-formal` of the Lean project, and Git checks out the default
