@@ -14,6 +14,7 @@ import Flowtract.Words.Status
 import Flowtract.Words.Columns
 import Flowtract.Words.Quality
 import Flowtract.Words.Examples
+import Flowtract.Words.Setup
 import Flowtract.Describe
 import Flowtract.Describe.Ja
 import Flowtract.Describe.Doc

@@ -166,15 +166,17 @@ Git for Windows の既定(`core.longpaths` は無効。このマシンでも設�
 - 比べると、今のリポジトリ全体を取得する方式は 120 文字で失敗する(2 章)。
 - `flowtract verify` は、プロジェクトの中の `.flowtract` にビルド領域を作るので、そこでの長さの限界は別にあり得る。今回は 152 文字で問題が出なかったことだけを確かめた。
 
-### 7.4 採用する場合に変えるもの(未実施)
+### 7.4 採用に伴って変えたもの
 
-公開用のタグが承認されるまで、製品と配布物は変えない(変えると、存在しないタグを利用者に案内することになる)。承認後に変えるもの:
+第15指示で公開が承認されたので、製品と配布の道具を `lean-v<版>` の形に揃えた(E6。タグはまだ作っていない):
 
-1. `flowtract --version` が示す `[[require]]`(`crates/flowtract-cli/src/main.rs`。`subDir` をやめ、`rev = "lean-v<版>"` にする)。
-2. `scripts/release_package.py`(見本の `[[require]]`)、`scripts/release_check.py`、`distribution/README.txt`、README、`docs/verify-guide.md`、`docs/translate-guide.md`。
-3. `.github/workflows/release.yml`: 製品のタグの公開の前に、このスクリプトでパッケージのコミットを作り、`release_smoke.py` をそのパッケージで通し、`--check-remote` で既存のタグと矛盾しないことを確かめてから、2 つのタグを push する。
+1. `flowtract --version` が示す `[[require]]`(`crates/flowtract-cli/src/main.rs`)、`flowtract init` が書く要求、`flowtract upgrade` の書き換え(`Flowtract.Setup.packageTag`): `subDir` なし、`rev = "lean-v<版>"`。
+2. `scripts/release_package.py`(見本の `[[require]]`、`VERSION` の `lean-package` の行、`--version` がその形を示すことの確認)、`scripts/release_check.py`(見本と `VERSION` の検査、リリースのページの文)、`distribution/README.txt`、`docs/verify-guide.md`、`docs/translate-guide.md`。
+3. `.github/workflows/release.yml`: 製品のタグで始まった実行は、このスクリプトでパッケージのコミットを計算し直し、公開リポジトリの `lean-v<版>` がちょうどそのコミットを指していなければ止まる(ワークフローはタグを push しない)。公開の順序は、`lean_package_tag.py --create-tag` で作った `lean-v<版>` を先に push し、そのあと製品のタグ `v<版>` を push する。試しの実行では、ランナーの作業コピーの中だけでパッケージのコミットを作り、スモークテストはそのコミットを指す。
 4. 既存の `v0.1.0-dev.1` と `v0.1.0-dev.2` は変えない(`subDir` の形のまま使える)。
 
-### 7.5 所有者に確認したいこと
+Windows の長いパス: Lake は `git clone` のあとで `rev` に切り替えるので、クローンの時点で既定のブランチ(最長 142 文字)が一度展開される。パッケージのタグ自体の最長のパスは 42 文字(`Flowtract/Verify/UpdateCounterexample.lean`、2026-12-21 の試し)だが、`core.longpaths` の案内は残す。
 
-最初の公開用の `lean-v<版>` を作る時期。最初の新しい開発版の公開と同時に行うことを提案する。
+### 7.5 作る時期
+
+第15指示で、Lean パッケージの配布用タグと `v0.1.0-dev.3` の公開が承認された。`lean-v0.1.0-dev.3` は `v0.1.0-dev.3` と同時に、7.4 の順序で作る。

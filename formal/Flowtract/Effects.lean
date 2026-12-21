@@ -143,7 +143,12 @@ writing is not seen. Neither is the enforcement of the resource
 limits: there is no model of the operating system, of running time or of memory here, so
 that a run is in fact stopped when a limit is exceeded, that the stop is safe, and that a
 file being written at that moment is not left half-written, are obligations of the
-implementation and stay outside the proofs.
+implementation and stay outside the proofs. Two writes of `init` and `upgrade` are not effects
+of this model and stay with the shell: when `init` stops because a file appeared while it
+wrote, it removes the files it created in that run, and only those; and `upgrade` replaces a
+file by writing `<name>.flowtract-upgrade` beside it and renaming it over the file (removed after
+a failed write), and ends with 3 without writing anything when such a file is there already.
+Both concern only files the run created itself.
 
 **The build area (`verify`, `check`, `instruct`, `translate`).** These operations build
 the Lean project the invocation names with the Lean build tool (`Program.leanElaborator`:

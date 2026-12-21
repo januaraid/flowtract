@@ -17,7 +17,7 @@ For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <a
      of its own is one of the Wasmtime repository, and the licence file of `wasmtime` is there;
   4. VERSION says development build, names a tag of the form v*-dev.*, a full commit, and the SHA-256 it
      states for each executable is the one of the file; the analyzer module it names is the one of
-     analyzer/bundle.sha256 of this checkout;
+     analyzer/bundle.sha256 of this checkout; the Lean package it names is the tag lean-v<version>;
   5. no executable contains the compiler of the WebAssembly runtime (scripts/check_no_compiler.py), and no
      file contains a path of this machine (scripts/check_no_local_paths.py: the home directory, the
      Cargo home, the rustup home, the workspace directory) or the home directory of a GitHub-hosted runner.
@@ -26,7 +26,8 @@ For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <a
   6. no text file contains something that looks like a credential (a private key, a token of GitHub, of a
      cloud provider or of a chat service, a line that assigns a password or secret), and outside licenses/
      no text file contains an e-mail address (addresses in the domains reserved for examples are not counted);
-  7. the sample projects require the Flowtract Lean package by the tag of the release, from the public
+  7. the sample projects require the Flowtract Lean package by the tag lean-v<version> of the release (the tag
+     that holds the Lean package only, made by scripts/lean_package_tag.py; no subDir), from the public
      repository unless --allow-git names another address, and bring no lake-manifest.json and no build output.
 
 --write-sums <file>: after all archives passed, writes the list of their SHA-256 in the form of sha256sum.
@@ -259,6 +260,8 @@ def check(archive, allow_git, listing, facts):
                     committed[f.lstrip("*")] = d
             if stated.get("analyzer-module-sha256") != committed.get("flowtract_analyzer.wasm") or stated.get("analyzer-descriptor-sha256") != committed.get("flowtract_analyzer.desc"):
                 problems.append("the analyzer module VERSION names is not the one of analyzer/bundle.sha256 of this checkout")
+            if stated.get("lean-package") != f'name = "flowtract-formal", git = "https://github.com/januaraid/flowtract", rev = "lean-v{version}"':
+                problems.append(f"VERSION does not name the Lean package of this release as rev = \"lean-v{version}\"")
             if stated.get("lean-toolchain") != (ROOT / "formal" / "lean-toolchain").read_text(encoding="utf-8").strip():
                 problems.append("the Lean toolchain VERSION names is not the one of formal/lean-toolchain of this checkout")
         if "README.txt" in relative:
@@ -311,9 +314,11 @@ def check(archive, allow_git, listing, facts):
             lakefile = relative.get(base + "lakefile.toml")
             if lakefile:
                 text = lakefile.read_text(encoding="utf-8")
-                entry = f'[[require]]\nname = "flowtract-formal"\ngit = "{allow_git}"\nrev = "v{version}"\nsubDir = "formal"\n'
-                if not text.endswith(entry) or text.count("[[require]]") != 1 or "path =" in text:
-                    problems.append(f"{base}lakefile.toml does not require the Flowtract Lean package from {allow_git} at v{version}")
+                # the tag that holds the Lean package only (scripts/lean_package_tag.py), the form `flowtract --version`,
+                # `flowtract init` and `flowtract upgrade` write
+                entry = f'[[require]]\nname = "flowtract-formal"\ngit = "{allow_git}"\nrev = "lean-v{version}"\n'
+                if not text.endswith(entry) or text.count("[[require]]") != 1 or "path =" in text or "subDir" in text:
+                    problems.append(f"{base}lakefile.toml does not require the Flowtract Lean package from {allow_git} at lean-v{version}")
             for r in relative:
                 if r.startswith(base) and (r.endswith("lake-manifest.json") or "/.lake/" in r or "/.flowtract/" in r):
                     problems.append(f"{r}: a manifest or a build output in the sample")
@@ -349,14 +354,15 @@ the archive and the section "Installation and a first run" of the
 verification of the sample in `examples/shop`. Not needed: Rust, a C or C++ compiler, Bazel, a WebAssembly
 toolchain, Docker, WSL.
 
-A Lean project verified with this build requires the Flowtract Lean package of the same tag:
+A Lean project verified with this build requires the Flowtract Lean package of this release, the tag
+`lean-{tag}`, which holds the Lean package only (`flowtract init` writes this, `flowtract upgrade --apply yes`
+changes an existing project to it):
 
 ```toml
 [[require]]
 name = "flowtract-formal"
 git = "{repository}"
-rev = "{tag}"
-subDir = "formal"
+rev = "lean-{tag}"
 ```
 
 and selects the Lean toolchain `{toolchain}` in its `lean-toolchain` file.

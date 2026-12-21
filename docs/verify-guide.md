@@ -43,8 +43,8 @@
 
 1. **コンパイル成果物。** `flowtract read`・`translate` と同じもの（`docs/translate-guide.md` 1 章）。
 2. **Lean のプロジェクト**（Lake のプロジェクト）。`flowtract.toml` を置く。推奨の場所は、Dataform・dbt のリポジトリの中の `flowtract/` である。
-   新しいプロジェクトは `flowtract init --out <dir> [--name <モジュールの名前>]` が作る（既にあるファイルは置き換えず、1 つでもあれば何も書かずに 3 で終わる。ネットワークには接続しないので、そのあと `lake update` と `lake build` を実行する）。既存のプロジェクトを使っている `flowtract` のリリースに合わせるのは `flowtract upgrade --project <dir>` で、既定は変更の一覧と仕様の移行の手順の報告だけ、`--apply yes` を付けたときだけ、`lakefile.toml` の形式パッケージの `rev`・`subDir` の行と `lean-toolchain` を書き換える（ほかの依存と行は変えない）。
-   Flowtract の形式パッケージ（`formal/`）に依存させる。配布物を使うときは、プロジェクトの `lakefile.toml` の `[[require]]` に `name = "flowtract-formal"`、`git = "https://github.com/januaraid/flowtract"`、`rev = "lean-v<版>"` と書く（形式パッケージだけを持つタグ。`flowtract --version` が、その実行ファイルのリリースの書き方を表示する。このタグはまだ作られていない）。`lake update` が書く `lake-manifest.json` が、コミットを固定する。タグは、使っている `flowtract` のリリースのものにする（違うと、意味論ダイジェストが一致せず、検証は成立しない）。タグを変えたあとの `lake update` は、7 章「`lake` を動かす前に」に従う。このリポジトリの中のフィクスチャは、`formal/` へのパスで指している。
+   新しいプロジェクトは `flowtract init --out <dir> [--name <モジュールの名前>]` が作る（既にあるファイルは置き換えず、1 つでもあれば、また `lakefile.lean` か `lake-manifest.json` があれば、何も書かずに 3 で終わる。ネットワークには接続しないので、そのあと `lake update flowtract-formal` と `lake build` を実行する）。既存のプロジェクトを使っている `flowtract` のリリースに合わせるのは `flowtract upgrade --project <dir>` で、既定は変更の一覧と仕様の移行の手順の報告だけ、`--apply yes` を付けたときだけ、`lakefile.toml` の形式パッケージの `rev`・`subDir` の行と `lean-toolchain` を書き換える（ほかの依存と行は変えない。要求に `rev` の行が無ければ、その要求は変えずに報告する。ツールチェーンを変えるときは、ほかの依存の版が新しいツールチェーンに合うかを利用者が確かめる。一時ファイル `<名前>.flowtract-upgrade` が既にあれば、何も書かずに 3）。
+   Flowtract の形式パッケージ（`formal/`）に依存させる。配布物を使うときは、プロジェクトの `lakefile.toml` の `[[require]]` に `name = "flowtract-formal"`、`git = "https://github.com/januaraid/flowtract"`、`rev = "lean-v<版>"` と書く（形式パッケージだけを持つタグ。`flowtract --version` が、その実行ファイルのリリースの書き方を表示する。このタグはまだ作られていない）。`lake update` が書く `lake-manifest.json` が、コミットを固定する。タグは、使っている `flowtract` のリリースのものにする（違うと、意味論ダイジェストが一致せず、検証は成立しない）。タグを変えたあとは、`lake update flowtract-formal`（形式パッケージだけを動かし、ほかのパッケージはマニフェストが固定した版のまま）と `lake build` を、7 章「`lake` を動かす前に」に従って実行する。このリポジトリの中のフィクスチャは、`formal/` へのパスで指している。
 3. **Lean のツールチェーン**（elan で入れる）。3 つのコマンドは、プロジェクトで `lake build` を実行する。見つからず、取得もできなければ終了コード 5。
    **プロジェクトのツールチェーンは、検証器がビルドされたものと同じでなければならない**（いまは Lean 4.36.0。7 章）。違えば終了コード 5。
    `flowtract` は、自分の Lean のプログラム（`flowtract-verify` など）を、このツールチェーンの共有ライブラリで動かす。場所は `flowtract` が自分で見つけるので、
@@ -189,6 +189,7 @@ flowtract instruct --task repair --artifact requirement --project flowtract [--t
 - `formalize`: 対象の要件体系がまだ無いときに使う。既にあれば 3 で終わり、`amend` を案内する。
 - `amend`: 対象の現行の要件体系（要件、条件、命題、利用シーンの有無）と、その文と前提の Lean の本文を載せる。対象の要件体系がちょうど 1 つでなければ 3。
 - `repair --artifact requirement`: `check --artifact requirement` が報告するのと同じ問題を、現行の要件体系と一緒に載せる。
+  `--target` があれば `check` と同じ規則で要件体系を選び（無い・あいまいなら 3）、無ければプロジェクトの唯一の要件体系を使う（無い・複数なら 3）。
   `repair --artifact proof` は、この版では 4 で終わる（`check --artifact proof` と `instruct --task prove` を使う）。
 - `formalize`・`amend` に `--compiled` などのパイプラインのオプションを付けると 4（いまの SQL は要件ではない。SQL が何をするかは `flowtract translate` で見る）。
 - `--out` には、`flowtract-work-package.json`（形式 `flowtract-work-package/3`。`task` が `formalize`・`amend`・`repair`。
@@ -197,7 +198,7 @@ flowtract instruct --task repair --artifact requirement --project flowtract [--t
   生成物の印と上書きの規則は 4 章と同じ。
 
 **コマンド自身の説明。** `flowtract describe [--format human|json]` は、操作とオプション、終了コード、資源の上限の既定値、作業の種類ごとの規則の文、
-作業の手順、Flowtract が判断しないことを出す（形式 `flowtract-describe-output/1`）。何も読まず、書かず、検証しない。外部の AI は最初にこれを読む。
+作業の手順、Flowtract が判断しないこと、この版が実装しているオプションの組み合わせ（`builtForms`。それ以外の組み合わせは 4 か 2）を出す（形式 `flowtract-describe-output/1`）。何も読まず、書かず、検証しない。外部の AI は最初にこれを読む。
 
 ## 4. 証明目標と作業パッケージを作る（手順 5）
 

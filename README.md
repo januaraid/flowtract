@@ -261,9 +261,10 @@ flowtract translate --framework dataform --dialect googlesql --engine bigquery \
 Things to know:
 
 - **Windows: Git must be allowed long paths, or the sample must lie close to the root
-  of a drive.** `lake update` makes Git check out this whole repository into
-  `.lake\packages\flowtract-formal` of the Lean project, and the longest file path of
-  the repository has 142 characters. With the default setting of Git for Windows a
+  of a drive.** `lake update` makes Git clone this repository into
+  `.lake\packages\flowtract-formal` of the Lean project, and Git checks out the default
+  branch, whose longest file path has 142 characters, before it switches to the tag of
+  the package. With the default setting of Git for Windows a
   path of 260 characters or more fails with `Filename too long`, `lake update` ends
   with an error and `flowtract verify` then ends with exit code 3 because there is no
   `lake-manifest.json`. Remove `.lake\packages` before you try again. For the sample this happens as soon as the directory the
@@ -286,17 +287,23 @@ Things to know:
 
 ### A project of your own
 
-A Lean project that Flowtract verifies selects the Lean toolchain of the release in its
-`lean-toolchain` file (the line is in `VERSION` and in the sample) and requires the
-Flowtract Lean package of the release in its `lakefile.toml`:
+`flowtract init --out <dir> [--name <Module>]` writes a new one (it overwrites nothing,
+writes nothing if one of its files exists, and connects to nothing). A Lean project that
+Flowtract verifies selects the Lean toolchain of the release in its `lean-toolchain` file
+(the line is in `VERSION` and in the sample) and requires the Flowtract Lean package of
+the release in its `lakefile.toml`, from the tag that holds that package only:
 
 ```toml
 [[require]]
 name = "flowtract-formal"
 git = "https://github.com/januaraid/flowtract"
-rev = "v0.1.0-dev.N"
-subDir = "formal"
+rev = "lean-v0.1.0-dev.N"
 ```
+
+Development builds up to `v0.1.0-dev.2` used `rev = "v0.1.0-dev.N"` with
+`subDir = "formal"`. `flowtract upgrade --project <dir>` reports what to change for the
+release you run (and the changes of how specifications are written since), and changes
+those lines and `lean-toolchain` only with `--apply yes`.
 
 The revision must be the release your `flowtract` comes from: `verify` compares the
 semantics digest of the package the project is built against with its own, and a
@@ -639,9 +646,11 @@ command `flowtract-dev catalog`), the command that reads compiled artifacts
 (`flowtract read`, with the development forms `flowtract-dev read` and
 `flowtract-dev read-input`), and the command that converts compiled SQL into the formal
 model (`flowtract translate`, with the development forms `flowtract-dev translate` and
-`flowtract-dev translate-input`), and the verification commands (`flowtract instruct`,
+`flowtract-dev translate-input`), the verification commands (`flowtract instruct`,
 `flowtract check`, `flowtract verify`, with development forms of the same names in
-`flowtract-dev`).
+`flowtract-dev`), the description for external AI (`flowtract describe`), and the
+commands that write and update a user's Lean project (`flowtract init`,
+`flowtract upgrade`, with development forms of the same names).
 
 - `flowtract docs` and `flowtract-dev catalog` start the model generator
   (`flowtract-model`), which loads the compiled Lean modules of the project given and
@@ -1108,8 +1117,11 @@ Available now:
 
 Not implemented:
 
-- The work interface for external AI beyond the minimum (`describe`, the tasks of `instruct` other than `prove`; E6). A
-  search for counterexamples (not planned: candidates are written outside Flowtract).
+- Of the work interface for external AI (E6): `instruct --task formalize` and `amend` for a
+  pipeline (with `--compiled`: exit code 4; `read` and `translate` give the facts of the
+  present SQL), `instruct --task repair --artifact proof` (4), and `--requirements` in
+  `check`, `instruct` and `verify` (4). `flowtract describe` lists the forms that are built.
+  A search for counterexamples (not planned: candidates are written outside Flowtract).
 - Verification, and translation, of incremental tables and of SQL outside the small
   fragment.
 - Product output of the expected schema of existing tables and of the outside premises
@@ -1144,8 +1156,6 @@ Not implemented:
   real working environment (E7): its first step is a feasibility study of supporting
   GoogleSQL in full, after which the owner decides between full support and support in
   stages. That study has not been started. Materialized views stay for later.
-- The command `describe`, and the tasks of `instruct` other than `prove` (formalize,
-  amend, repair): specified in `formal/Flowtract/Cli.lean`, not built.
 - A memory limit on macOS, and any resource limit of `docs-site`: see
   [What the implemented commands do today](#what-the-implemented-commands-do-today).
 - The checks that need a real product (see `docs/requirements.md`, chapter 13).
@@ -1295,8 +1305,10 @@ later phases have not been started.
 
 | Command | What it is for | State |
 |---|---|---|
-| `describe` | Describes the command line itself (operations, options, exit codes, default limits). | specified |
-| `instruct` | Gives an external AI the work package of a task (formalize, amend, prove, repair). | implemented for the task `prove` only (the generated goals module, the work package, instructions, with the goal of normal execution and the form of a counterexample); the other tasks end with 4 |
+| `describe` | Describes the command line itself (operations, options, exit codes, default limits, the forms this build implements) and the work of an external AI (tasks, steps, what Flowtract does not judge). Reads nothing. | implemented |
+| `instruct` | Gives an external AI the work package of a task (formalize, amend, prove, repair). | implemented: `prove` (the generated goals module, the work package, instructions, with the goal of normal execution and the form of a counterexample); `formalize` and `amend` of a requirement system without a pipeline; `repair --artifact requirement`. With a pipeline `formalize` and `amend` end with 4, and so does `repair --artifact proof` |
+| `init` | Writes a new Lean project for a requirement system (`flowtract.toml`, `lakefile.toml` requiring the Lean package of the release, `lean-toolchain`, empty modules). Overwrites nothing; connects to nothing. | implemented |
+| `upgrade` | Reports what to change in an existing Lean project for the release in use, and the changes of how specifications are written since; with `--apply yes` changes the requirement of the Lean package and `lean-toolchain`, nothing else. Connects to nothing. | implemented |
 | `check` | Checks a requirement draft or proof evidence without deciding a verification. | implemented (`--artifact requirement`, `--artifact proof`); exit code 0 means no problem was found, never a verification; a confirmed counterexample is listed apart from defects of the evidence |
 | `verify` | Requirement verification of one final table. | implemented for the closures and the SQL fragment `translate` supports; proofs and counterexample candidates are checked by the Lean kernel; the present state was run on one Windows machine only (see [Current status](#current-status)) |
 | `read` | Reads the compiled artifacts of Dataform or dbt and reports what was read. Analyses no SQL and verifies nothing. | implemented (no memory limit on macOS) |

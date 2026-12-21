@@ -206,8 +206,8 @@ reading_noun vaSmallCounterexamples : "反例は、違反を示すのに要る�
 reading_noun vaNoEnvironmentData : "環境に固有の情報や実データを、要らないのに成果物に入れないという規則" := Directive.noEnvironmentData
 reading_noun vaListCompileConditions : "コンパイル済み SQL を変えうるコンパイルの条件の候補を整理するという規則" := Directive.listCompileConditions
 reading_noun vaNoClaimBeyondVerification : "検証の対象外のことを検証済みと説明しないという規則" := Directive.noClaimBeyondVerification
-reading_phrase vaDirectiveText (d : Directive) : "{d}の文" := d.text
-reading_phrase vaNotJudgedText (n : NotJudged) : "{n}の文" := n.text
+reading_phrase vaDirectiveText (d : Directive) : "{d}を説明する文" := d.text
+reading_phrase vaNotJudgedText (n : NotJudged) : "{n}が何かを述べる文" := n.text
 reading_phrase vaStepText (s : Step) : "作業の手順の段{s}の文" := s.text
 reading_noun vaTaskDoc : "作業の種類 1 つについての説明"
   note "作業の種類、成果物の種類、規則（名前と文）、成果物を検査する操作。" := TaskDoc
@@ -215,7 +215,7 @@ reading_noun vaWorkDescription : "外部の AI 向けの作業の説明"
   note "作業の種類ごとの成果物と規則、作業の手順、判断しない事項。作業パッケージと同じ定義から求める。" := workDescription
 reading_noun vaAllTasks : "作業の種類のすべて" := allTasks
 reading_phrase vaWorkDescriptionTasks (w : WorkDescription) : "{w}の作業の種類ごとの説明一覧" := w.tasks
-reading_phrase vaTaskDocTask (d : TaskDoc) : "{d}の作業の種類" := d.task
+reading_phrase vaTaskDocTask (d : TaskDoc) : "{d}が説明する作業の種類" := d.task
 reading_phrase vaTaskDocDirectives (d : TaskDoc) : "{d}の規則（名前と文）の一覧" := d.directives
 reading_phrase vaTaskDocProducts (d : TaskDoc) : "{d}の成果物の種類一覧" := d.products
 
@@ -296,7 +296,7 @@ reading_phrase vaProductSpecSchema (x : ProductSpec) : "{x}の従う構造の名
 reading_phrase vaWorkAmend (cur : Assist.Requirement) : "{cur}を改訂する作業" := Work.amend cur
 reading_phrase vaWorkProve (r : Flowtract.Request) : "{r}の命題を証明する作業" := Work.prove r
 reading_phrase vaWorkRepair (s : Subject) (p : Product) : "{s}に照らして検査した{p}を直す作業" := Work.repair s p
-reading_phrase vaWorkTask (w : Work) : "{w}の作業の種類" := w.task
+reading_phrase vaWorkTask (w : Work) : "{w}が属する作業の種類" := w.task
 reading_phrase vaBasePackage (ctx : Context) (t : Cli.Task) : "{ctx}から作る、{t}の作業パッケージの土台"
   note "作業の種類、ツールの版と意味論のダイジェスト、規則、ライブラリの定義（本体つき）、対応関数の表、成果物の出し方、検査の操作、判断しない事項、手順。対象、現行の要件、命題、証明目標、ノードはまだ入っていない。" := basePackage ctx t
 reading_phrase vaWithRequirement (ctx : Context) (d : Assist.Requirement) (p : Package) :

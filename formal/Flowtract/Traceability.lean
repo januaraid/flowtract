@@ -2297,19 +2297,19 @@ def requirements : List Entry := [
             wants := "read なら相手のファイルを増やしも変えもしないと知り、プロジェクトの中にビルド領域を作る check は、写しの上で動かす" }
           notes := "instruct は、出力先を指定されたときに、生成した Lean のモジュールと作業パッケージをその出力先に書く（出力先が無ければ何も書かない）。" },
         statements := [``Flowtract.Effects.answer_operations_write_nothing] },
-      { title := "init は既にあるファイルを置き換えず、書くファイルの一つでも既にあれば何も書かない。upgrade は --apply yes が無ければ何も書かず、付けたときも、lakefile.toml の形式パッケージの要求の rev と subDir の行と、lean-toolchain だけを変える",
+      { title := "init は既にあるファイルを置き換えず、書くファイルか lakefile.lean・lake-manifest.json の一つでも既にあれば何も書かない。upgrade は --apply yes が無ければ何も書かず、付けたときも、lakefile.toml の形式パッケージの要求の rev と subDir の行と、lean-toolchain だけを変え、変えない行はバイトのまま残す",
         description := {
           summary := "どちらも、利用者のプロジェクトのほかの依存やほかの行に手を触れない。"
           scene := some {
             who := "既存の Lean プロジェクトに Flowtract を入れる、または新しいリリースに上げるデータ開発者"
             situation := "プロジェクトには、Mathlib などのほかの依存や、手で書いた設定がある"
             wants := "まず変更の一覧を見てから、自分で同意したときだけ、名前の付いた行だけを変えさせる" }
-          technical := "書く内容と判断は `Flowtract.Setup` の定義で、`flowtract-translate` の --init と --upgrade がそのまま実行する。書く前に既にあるかを調べ、書き換える前に読んだ内容と同じかを読み直すのは、シェルである（信頼境界）。"
+          technical := "書く内容と判断は `Flowtract.Setup` の定義で、`flowtract-translate` の --init と --upgrade がそのまま実行する。書く前に既にあるかを調べ、書き換える前に読んだ内容と同じかを読み直すのは、シェルである（信頼境界）。init が止まったときに、その実行で作ったファイルを消すことと、upgrade が置き換えの途中に書く一時ファイル（`<名前>.flowtract-upgrade`。既にあれば何も書かずに 3）は、`Effects` の外の、シェルの書き込みである。"
           limits := "init が書くのは新しいプロジェクトのひな形であり、その内容が利用者のパイプラインに合っていることは述べていない。upgrade は形式パッケージの取得もビルドもしない（取得とビルドは利用者が行う）。" },
         statements := [``Flowtract.Setup.init_writes_nothing_over, ``Flowtract.Setup.init_all_or_nothing,
           ``Flowtract.Setup.upgrade_without_apply_writes_nothing, ``Flowtract.Setup.upgrade_files_named,
           ``Flowtract.Setup.upgrade_edits_named, ``Flowtract.Setup.upgrade_lakefile_keeps,
-          ``Flowtract.Effects.amend_only_upgrade_apply] },
+          ``Flowtract.Setup.textOf_linesOf, ``Flowtract.Effects.amend_only_upgrade_apply] },
       { title := "出力先や出力ファイルの場所が入力かどうかは、リンク、短い名前、大文字小文字の違いをたどった、実際の場所で見分ける",
         description := {
           summary := "別の書き方で指定しても、同じ場所なら同じ場所として扱う。"

@@ -3527,6 +3527,14 @@ def check_setup(r):
               f"init over an existing project ends with 3 and changes nothing (it ended with {code}: {text(err)[:200]})")
         code, _, _ = run("init", "--out", out, "--name", "lower")
         check(code == 2 and tree(out) == before, f"init with a module name that is not one ends with 2 (it ended with {code})")
+        code, _, _ = run("init", "--out", Path(tmp) / "dev", "--name", "Con")
+        check(code == 2 and not (Path(tmp) / "dev").exists(), f"init with a name Windows reserves for a device ends with 2 (it ended with {code})")
+        lake_project = Path(tmp) / "lake"
+        lake_project.mkdir()
+        (lake_project / "lake-manifest.json").write_bytes(b"{}\n")
+        code, _, _ = run("init", "--out", lake_project)
+        check(code == 3 and tree(lake_project) == {"lake-manifest.json": b"{}\n"},
+              f"init into a directory with a lake-manifest.json ends with 3 and writes nothing (it ended with {code})")
         old = ('name = "A"\r\n\r\n[[require]]\r\nname = "mathlib"\r\nrev = "v4.36.0"\r\n\r\n[[require]]\r\n'
                'name = "flowtract-formal"\r\ngit = "https://github.com/januaraid/flowtract"\r\nrev = "v0.1.0-dev.2"\r\nsubDir = "formal"\r\n')
         proj = Path(tmp) / "old"
@@ -3547,6 +3555,14 @@ def check_setup(r):
               f"upgrade --apply yes changes only the rev and subDir lines of the formal package and lean-toolchain, keeping the line ends (it ended with {code}, lines gone: {changed}: {text(err)[:200]})")
         code, _, _ = run("upgrade", "--project", proj, "--apply", "yes")
         check(code == 4 and tree(proj) == after, f"upgrade --apply yes by a build that is no release ends with 4 and changes nothing (it ended with {code})")
+        (proj / "lean-toolchain").write_bytes(b"leanprover/lean4:v4.35.0\n")
+        (proj / "lean-toolchain.flowtract-upgrade").write_bytes(b"not the run's own\n")
+        stale = tree(proj)
+        code, _, err = run("upgrade", "--release-tag", "v0.1.0-dev.9", "--project", proj, "--apply", "yes")
+        check(code == 3 and tree(proj) == stale and "lean-toolchain.flowtract-upgrade" in text(err),
+              f"upgrade --apply yes with its temporary file already there ends with 3, names it and changes nothing (it ended with {code}: {text(err)[:200]})")
+        (proj / "lean-toolchain.flowtract-upgrade").unlink()
+        (proj / "lean-toolchain").write_bytes(after["lean-toolchain"])
         (proj / "lakefile.lean").write_bytes(b"-- a Lean configuration\n")
         code, _, _ = run("upgrade", "--release-tag", "v0.1.0-dev.9", "--project", proj, "--apply", "yes")
         check(code == 4 and tree(proj) == {**after, "lakefile.lean": b"-- a Lean configuration\n"},

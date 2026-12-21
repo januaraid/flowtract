@@ -78,16 +78,20 @@ the Flowtract Lean package of this release in its lakefile.toml:
     [[require]]
     name = "flowtract-formal"
     git = "@GIT@"
-    rev = "@TAG@"
-    subDir = "formal"
+    rev = "@PACKAGE_TAG@"
+
+(@PACKAGE_TAG@ is the tag that holds the Lean package of the release @TAG@ only. `flowtract init`
+writes the same lines into a new project, and `flowtract upgrade` changes an existing project to
+them.)
 
 Copy examples/shop to a place of your own first if the unpacked directory should stay as it came.
 
 Windows only, and required unless the directory lies very close to the root of a drive: Git
-must be allowed long paths. `lake update` makes Git check out the whole Flowtract repository
-into .lake\packages\flowtract-formal of the Lean project; its longest file path has 142
-characters, and with the default setting of Git for Windows a path of 260 characters or more
-fails with "Filename too long". Either change the setting of Git for your account, once:
+must be allowed long paths. `lake update` makes Git clone the Flowtract repository into
+.lake\packages\flowtract-formal of the Lean project, and Git first checks out its default
+branch, whose longest file path has 142 characters, before it switches to @PACKAGE_TAG@; and
+with the default setting of Git for Windows a path of 260 characters or more fails with
+"Filename too long". Either change the setting of Git for your account, once:
 
     git config --global core.longpaths true
 
@@ -99,7 +103,7 @@ Windows (PowerShell):
 
     cd "<where you unpacked>\@TOP@\examples\shop"
     cd dataform\flowtract
-    lake update        # fetches the Flowtract Lean package at @TAG@, writes lake-manifest.json
+    lake update        # fetches the Flowtract Lean package at @PACKAGE_TAG@, writes lake-manifest.json
     lake build         # compiles what the sample uses of it (under a minute; elan may first
                        # download the Lean toolchain, which takes longer)
     cd ..\..
@@ -159,7 +163,10 @@ and the `[[require]]` entry shown above in its `lakefile.toml`. The revision it 
 the release this `flowtract` comes from (`flowtract --version` prints the entry): `flowtract
 verify` compares the semantics digest of the package the project is built against with its
 own, and a difference never establishes a verification (exit code 4). When you install another
-release of Flowtract, change `rev` to its tag and run `lake update`.
+release of Flowtract, `flowtract upgrade --project <dir>` says what to change (with
+`--apply yes` it changes `rev` and `lean-toolchain`); then run
+`lake update flowtract-formal`, which moves that package only, and `lake build`.
+`flowtract init --out <dir>` writes a new project with these files.
 
 The user guides (how to declare input schemas, write requirements and proofs, read the report)
 are docs/verify-guide.md and docs/translate-guide.md of the repository; they are written in
