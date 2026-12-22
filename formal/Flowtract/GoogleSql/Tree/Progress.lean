@@ -62,7 +62,7 @@ theorem conv_type {O : Outer} : ∀ {W : Withs} (s : Scan) {P : Plan}, s.conv D 
     · simp at h
   | _, .table hd n a is, _, h => by
     simp only [Scan.conv, bind_ok, bad_else] at h
-    obtain ⟨_, _, _, _, _, _, _, h⟩ := h; exact checked_type' h
+    obtain ⟨_, _, _, _, _, _, _, _, h⟩ := h; exact checked_type' h
   | _, .filter hd i p, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, _, _, _, _, h⟩ := h; exact checked_type' h
@@ -637,7 +637,7 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
     · simp at h
   | .table hd n a is, _, h => by
     simp only [Scan.conv, bind_ok, orRefuse_ok, bad_else] at h
-    obtain ⟨lay, h1, _, h2, h3, ps, h4, h⟩ := h
+    obtain ⟨lay, h1, _, h2, h3, _, ps, h4, h⟩ := h
     have hl : hd.cols.length = (hd.at is).length := by simpa using h2
     have hp := table_places (Nat.le_of_eq hl.symm) (mapM_ok h4)
     obtain ⟨res, h5, h6⟩ := hx.1 n lay h1

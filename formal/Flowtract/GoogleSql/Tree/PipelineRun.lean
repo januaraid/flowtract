@@ -118,9 +118,9 @@ theorem Stmt.run (hw : Regular D w) (hT : TablesRun D T) {s : Stmt} {cols : List
 /-! ## The nodes one after the other -/
 
 /-- What a statement reads later: a value at every place of a table that was written, or of a view. -/
-theorem tables_add {n : String} {ts : List SqlType} {T T' : Tables} (hT : TablesRun D T) (ho : ∀ m, m ≠ n → ∀ r, T m r → T' m r)
+theorem tables_add {n : String} {ns : List String} {ts : List SqlType} {T T' : Tables} (hT : TablesRun D T) (ho : ∀ m, m ≠ n → ∀ r, T m r → T' m r)
     (hn : ∃ res : Except Err (List (List Value)), T' n (res.map (·.map store)) ∧ ∀ t, res = .ok t → ∀ r ∈ t, r.length = ts.length) :
-    TablesRun (D.add n ts) T' := by
+    TablesRun (D.add n ns ts) T' := by
   intro m l hl
   simp only [Decls.add] at hl
   split at hl
