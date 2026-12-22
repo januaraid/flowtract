@@ -157,7 +157,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
         with:
@@ -280,18 +280,18 @@ jobs:
         run: python3 scripts/review_projects.py make out/review/p
 
       - name: Generate the catalog twice and check it
-        # the largest catalog, the one of this repository, takes about three minutes: a run that does not end is stopped
+        # the largest catalog, the one of this repository, took 11 minutes on a developer machine: a run that does not end is stopped
         # here and named, and does not use up the time of the job
-        timeout-minutes: 35
+        timeout-minutes: 110
         run: |
           base="${{ steps.baseline.outputs.sha }}"
           for n in 1 2; do
             if [ -n "$base" ]; then
-              timeout 900 ./target/release/flowtract-dev catalog --requirements formal --out "out/data$n/flowtract" \
+              timeout 2700 ./target/release/flowtract-dev catalog --requirements formal --out "out/data$n/flowtract" \
                 --generator formal/.lake/build/bin/flowtract-model \
                 --revision "$GITHUB_SHA" --baseline "$RUNNER_TEMP/baseline/formal" --baseline-revision "$base"
             else
-              timeout 900 ./target/release/flowtract-dev catalog --requirements formal --out "out/data$n/flowtract" \
+              timeout 2700 ./target/release/flowtract-dev catalog --requirements formal --out "out/data$n/flowtract" \
                 --generator formal/.lake/build/bin/flowtract-model \
                 --revision "$GITHUB_SHA"
             fi

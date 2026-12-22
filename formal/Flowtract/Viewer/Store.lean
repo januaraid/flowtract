@@ -162,15 +162,14 @@ def HELD : Nat := 64 * 1024 * 1024
 /-- Whether a part is one of the declarations: it is read again when another entry of it is needed. -/
 def ofDecls (id path : String) : Bool := ["full/", "decl/", "reading/"].any fun d => path.startsWith (base id ++ d)
 
-/-- What is kept when another page is opened: of the project of that page what was read, and its parts, but those of the
-declarations only while they are not more than `HELD`; nothing of the others but the list. What was taken out of a part
-stays known, and a part that was let go is asked for again when something else in it is needed. -/
+/-- What is kept when another page is opened: of the project of that page its catalog, its list of names and its parts, but
+those of the declarations only while they are not more than `HELD`; nothing of the others but the list. What a page took out
+of the parts is let go: it is read from them again, and a part that is not kept is asked for again. -/
 def leave (s : Store) (id : String) : Store :=
   let much := s.bytes.fold (fun n k b => if ofDecls id k then n + b.size else n) 0 > HELD
-  if !much && s.projects.fold (fun b k _ => b && k == id) true then s else
   let mine (path : String) : Bool := path.startsWith (base id) && !(much && ofDecls id path)
   { s with bytes := s.bytes.filter fun k _ => mine k, projects := s.projects.filter fun k _ => k == id
-           known := s.known.filter fun k _ => k == id
+           known := (match s.known[id]? with | some k => HashMap.insert ∅ id { names := k.names } | none => ∅)
            places := s.places.filter fun k _ => mine k }
 
 end Store

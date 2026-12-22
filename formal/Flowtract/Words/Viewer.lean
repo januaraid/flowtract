@@ -458,6 +458,7 @@ reading_phrase vwAnswerRest (r : Answer) (c : String) (w : Nat) (t : String) : "
 reading_noun vwHNot : "証明できていない条件があるという文" := Verify.Status.Headline.notProved
 reading_noun vwHCounter : "反例があるという文" := Verify.Status.Headline.counterexample
 reading_noun vwHNothing : "形式化された条件が一つも無いという文" := Verify.Status.Headline.nothingFormalized
+reading_noun vwIsHideF : "見えなくする属性かの判定" := Attr.isHide
 reading_noun vwClose : "用語の説明を閉じる操作" := Act.close
 reading_noun vwSpot : "概要の読み始め" := Spot
 reading_noun vwSilent : "読み上げの対象から外す属性" := Attr.silent
