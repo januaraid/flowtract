@@ -466,9 +466,10 @@ External obligations (not established by Lean):
   - the serialization of the display model and its reading by the page (`Viewer.Bytes`: a Lean
     definition, not proved against the grammar of JSON; what the page's program writes as an answer
     is proved to be JSON that reads back, `Viewer.EncodeSound`);
-  - that the page shows every part of the model: proved for the parts the conditions of REQ-51,
-    REQ-03, REQ-11 and REQ-53 about the screen name, compared with the data by `scripts/check_viewer.py`
-    for the rest, as finite runs. In sight means there: not inside a closed block and not marked hidden;
+  - that the page shows every part of the model. Proved is only what the statements listed under the
+    conditions of REQ-51, REQ-03, REQ-11 and REQ-53 about the screen say, which is less than the text of
+    these conditions (the limits of each say what is left); the rest is compared with the data by
+    `scripts/check_viewer.py`, as finite runs. In sight means there: not inside a closed block and not marked hidden;
     what style sheets do is not part of it;
   - what the browser and the short program beside the module do: applying a change to the page, moving
     to a place and giving it the focus, the window's title, keeping and returning what was open, and the

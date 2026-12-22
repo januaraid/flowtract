@@ -239,7 +239,6 @@ reading_phrase vwScreenOf (c : Ctx) (v : View) : "{c}と{v}から作った画面
 
 /-! ## States on the overview and in the tree -/
 
-reading_noun vwHeadlineT : "概要の最初の結論" := Verify.Status.Headline
 reading_phrase vwHeadlineName (h : Verify.Status.Headline) : "結論{h}をデータに書く名前" := h.name
 reading_phrase vwHeadSign (n : String) : "名前{n}の結論に付ける状況の印" := headSign n
 reading_phrase vwIcon (s : Sign) : "{s}を記号だけで示す部分" := icon s
@@ -260,14 +259,12 @@ reading_phrase vwCxView (c : Ctx) (k : String) (x r : Adapter.Json) (i : Nat) : 
 reading_phrase vwRowsTable (cs ts rs : List Adapter.Json) (m : Option String) : "行{rs}の表（カラム：{cs}、型：{ts}、印を付ける行：{m}）" := rowsTable cs ts rs m
 reading_phrase vwValText (v : Adapter.Json) : "値{v}を示す文字" := valText v
 reading_phrase vwRowKey (r : Adapter.Json) : "行{r}を引く名前" := rowKey r
-reading_noun vwUseT : "前提の使われ方" := Verify.Status.Use
 reading_phrase vwUseName (u : Verify.Status.Use) : "使われ方{u}をデータに書く名前" := u.name
 reading_phrase vwUseWord (n : String) : "名前{n}の使われ方を示す言葉" := useWord n
 reading_phrase vwPremisesOf (c : Ctx) (k : String) (q : PropOf) : "{c}で作った、{q}の前提の欄（名前：{k}）" := c.premisesOf k q
 reading_noun vwPremiseRowT : "前提の表の行" := PremiseRow
 reading_phrase vwPremisePlaces (r : PremiseRow) : "{r}の、テーブルとカラム" := r.places
 reading_phrase vwPremiseWhat (r : PremiseRow) : "{r}の、確認すること" := r.what
-reading_phrase vwPremiseOriginName (o : PremiseOrigin) : "出どころ{o}をデータに書く名前" := Verify.originName o
 reading_phrase vwOriginWord (n : String) : "名前{n}の出どころを示す言葉" := originWord n
 reading_phrase vwAuthored (x : Adapter.Json) : "前提{x}が、作成者の書いたものか、出どころの記録が無いものかの印" := authored x
 reading_phrase vwContractRow (c : Ctx) (r x : Adapter.Json) : "{c}で作った、検証結果{r}の契約{x}の行" := c.contractRow r x
@@ -344,7 +341,6 @@ reading_phrase vwAnswerEncode (a : App) (r : Answer) : "{a}での{r}を書いた
 reading_phrase vwIsString (w : List Char) (s : String) : "文字の並び{w}は、文字列{s}を表す JSON である" := Adapter.JsonText.IsString w s
 reading_phrase vwJsonText (j : Adapter.Json) (w : List Char) : "文字の並び{w}は、値{j}を表す JSON である" := Adapter.JsonText.Text j w
 reading_phrase vwWhole (j : Adapter.Json) : "{j}の中の数は、どれも整数である" := Adapter.JsonText.Whole j
-reading_phrase vwRender (j : Adapter.Json) : "{j}を JSON で書いた文字" := j.render
 reading_phrase vwQuote (s : String) : "文字列{s}を JSON で書いた文字" := Adapter.Json.quote s
 
 /-! ## Data and general operations -/
