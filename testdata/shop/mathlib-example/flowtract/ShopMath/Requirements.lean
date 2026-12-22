@@ -20,7 +20,7 @@ A row is the list of its values, in the order of the kept columns: `order_id`,
 
 namespace ShopMath
 
-open Flowtract Flowtract.GoogleSql
+open Flowtract Flowtract.GoogleSql.Core
 
 /-- The amount of a row of the final table, in cents: its third value if that is a number,
 and 0 otherwise (NULL, another type, no third value).

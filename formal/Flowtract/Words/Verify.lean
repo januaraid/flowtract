@@ -264,7 +264,7 @@ reading_phrase vvSavedDocumentTarget (d : Verify.Saved.Document) : "{d}が名指
 reading_phrase vvSavedDocumentSources (d : Verify.Saved.Document) : "{d}に記録されたファイルの一覧" := d.sources
 reading_phrase vvSavedDocumentIdentities (d : Verify.Saved.Document) : "{d}の記録された識別" := d.identities
 reading_phrase vvSavedDocumentImplementation (d : Verify.Saved.Document) : "{d}に記録された実装の記録" := d.implementation
-reading_noun vvSavedFormat : "保存結果の形式の名前と版" note "flowtract-saved-result/4。" := Verify.Saved.format
+reading_noun vvSavedFormat : "保存結果の形式の名前と版" note "flowtract-saved-result/5。" := Verify.Saved.format
 reading_phrase vvSavedRead (hash : ByteArray → String) (text : String) (j : Adapter.Json) :
     "{hash}を使い、ファイルの本文：{text}と JSON の値：{j}から保存結果を読み取った結果"
   note "形式名、最初の行のハッシュによる改変の検出、項目の形、実装とソースの識別、検証の 13 個の条件、自己矛盾の無さを順に確かめ、最初に満たさなかったものを理由として断る。ハッシュは本文について、ほかの検査は JSON の値について行い、この定義は両者の関係を確かめない（製品は同じ本文を読んだ JSON の値を渡す。それはこの定義の外のこと）。" := Verify.Saved.read hash text j
