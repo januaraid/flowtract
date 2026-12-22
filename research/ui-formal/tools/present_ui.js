@@ -48,4 +48,4 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright-core');
   for (const x of bad) console.log('PROBLEM ' + x);
   console.log(bad.length ? bad.length + ' problems' : 'no problem');
   process.exit(bad.length ? 1 : 0);
-})().catch(e => { console.log('PROBLEM ' + e.message.split('\n')[0]); process.exit(1); });
+})().catch(e => { console.log('NOT RUN ' + e.message.split('\n')[0]); process.exit(2); });

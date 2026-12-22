@@ -21,7 +21,10 @@ print(text.strip(), err)
 if rc:
     sys.exit(1)
 _, want, _ = run(native, "probe")
-_, got, err = run("node", "-e", "process.stdout.write(new Function(require('fs').readFileSync(process.argv[1], 'utf8') + 'return leanCode')().run('') + '\\n')", out)
+try:
+    _, got, err = run("node", "-e", "process.stdout.write(new Function(require('fs').readFileSync(process.argv[1], 'utf8') + 'return leanCode')().run('') + '\\n')", out)
+except subprocess.TimeoutExpired:
+    sys.exit("the generated program does not end: its lines differ")
 a, b = want.split("\n"), got.split("\n")
 diff = [i for i in range(max(len(a), len(b))) if a[i:i + 1] != b[i:i + 1]]
 print(f"{len(a) - 1} lines, {len(diff)} differ" + (f"; first: native {a[diff[0]:diff[0] + 1]}, js {b[diff[0]:diff[0] + 1]} {err[:200]}" if diff else ""))

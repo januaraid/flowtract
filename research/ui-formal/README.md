@@ -12,16 +12,16 @@
 | `lean/UiStudy/Html.lean` | 画面の型。要素、操作、操作が起こす変更。「画面がその操作を提供する」（`Offers`）の定義 |
 | `lean/UiStudy/Data.lean`、`App.lean` | 表示するデータ、画面の状態、変更（`update`）、画面（`view`） |
 | `lean/UiStudy/Props.lean` | 定理 |
-| `lean/UiStudy/Css.lean` | 様式をデータとして持つ。「隠す」宣言を書けない |
+| `lean/UiStudy/Css.lean` | 様式をデータとして持つ。型は「隠す」宣言を持たず、長さに上限を付ける。様式を書き出す関数には及ばない |
 | `lean/UiStudy/Wire.lean` | 画面を文字列で渡す形式と、その往復の定理。外から呼ぶ入口 |
-| `lean/UiStudy/Reqs.lean`、`claims.txt` | 要件の一覧と、その命題を印字した控え |
+| `lean/UiStudy/Reqs.lean`、`claims.txt` | 要件の一覧と、その命題、命題が使う定義を印字した控え。`view` などの実装は、変わるものなので控えに入れない |
 | `lean/UiStudy/Decl.lean` | 案 C（宣言の文書を JS が解釈する） |
 | `lean/UiStudy/Probe.lean` | 手書きの JS の関数を境界値で呼ぶ |
 | `js/` | 案 B。Lean の中間表現（IR）から JavaScript を作る `EmitJs.lean` と、手書きの土台 `prim.js` |
 | `wasm/` | 案 A。Lean の C をランタイムごと WebAssembly にする |
 | `shell/` | 描画とイベントの受け渡しだけをする JS。3 つの案で同じものを使う |
 | `inventory.txt` | 画面が提供する操作の控え |
-| `sample/` | 架空の店のデータ（`testdata/shop/review` から作ったカタログの変換結果）、操作の列、製品が計算した状態 |
+| `sample/` | 架空の店のデータ（`testdata/shop/review` から作ったカタログの変換結果）、操作の列 `shop-tree.events`、製品が計算した状態 |
 | `tools/` | 変換、組み立て、比較、ブラウザの検査、喪失の実験、測定 |
 
 ## 再現の手順
@@ -38,21 +38,26 @@ cd ..
 python tools/probe.py lean <ui-native> js/prim.js <out>/probe.js # 土台の関数の境界値
 python tools/compare.py <ui-native> <out>/gen.js - 300 5 sample/shop-tree.txt
 python tools/check_states.py <ui-native> sample/shop-tree.txt sample/shop-tree.json
-python tools/inventory.py <ui-native> sample/shop-tree.txt sample/shop-tree.trace   # inventory.txt と比べる
+python tools/inventory.py <ui-native> sample/shop-tree.txt sample/shop-tree.events  # inventory.txt と比べる
 <ui-native> css > <out>/ui.css
 cat <out>/gen.js shell/core_js.js > <out>/core.js
 python tools/make_page.py js <out>/core.js sample/shop-tree.txt <out>/ui.css <out>/page.html
 MODEL=<out>/core.js DATA=sample/shop-tree.txt node tools/browser_check.js <out>/page.html 100 21
 ```
 
+操作の列は `python tools/traces.py <ui-native> sample/shop-tree.txt sample/shop-tree.events 600 5`（操作の数、乱数の種）で作った。
+操作の控えは、この列が通った画面だけから集める。列を変えれば、控えの行が増減しうる。
+
 ほかのカタログのデータは `tools/convert.py <カタログのディレクトリ> <出力> <状態の出力>` で作る。
 
 喪失の実験（写しの上で変更し、製品にもこのディレクトリにも書かない）:
 
 ```
-python tools/loss_study.py <repo> sample/shop-tree.txt sample/shop-tree.trace sample/shop-tree.json <空の作業場所> [番号 ...]
+python tools/loss_study.py <repo> sample/shop-tree.txt sample/shop-tree.events sample/shop-tree.json <空の作業場所> [番号 ...]
 python tools/loss_present.py <repo> <現行のページ.html> <カタログのディレクトリ> <作業場所>
 ```
+
+どちらも、動かなかった段階を「実行できなかった」と印字し、1 で終わる。「通る」は、動いて何も見つけなかった段階だけに付く。
 
 `loss_present.py` のページは `flowtract docs-site` で作り、カタログに `shop-tree` を含める。
 
@@ -75,3 +80,14 @@ WebAssembly（案 A）: Emscripten 7.0.5（emsdk の公式リポジトリ、comm
 | ツリーの状態の比較が、要件のページから条件が消えたことに気付かなかった | `check_states.py` が、製品の側にあってページに無い条件も数えるようにした |
 
 検査を直した 3 件は、実験の途中で見つかったものである。直す前の検査では見逃していた。
+
+独立したレビュー（R79）が見つけ、その後に直したもの:
+
+| 起きたこと | 直し方 |
+|---|---|
+| 操作の列が `.gitignore` に当たり、コミットされていなかった。別の列では、控えの行が 1 つ増えた | 名前を変えてコミットし、作り方を書いた。控えも作り直した |
+| Node やブラウザが起動しなくても「通る」と印字した | 終了コードと、最後の行を確かめる。存在しないブラウザを指定して、「実行できなかった」になることを確かめた |
+| 画面の文が見えるかを、操作できる要素についてしか見ていなかった | すべての文について、大きさ、覆い、はみ出し、濃さ、対比、様式が足す文を見る |
+| その検査も、乱数の操作だけでは、文の出る画面を見ずに終わることがあった（直した後の最初の実行で見つけた） | 最初の画面のリンクを順にすべて開いて見る |
+| 控えが、命題の文だけを印字し、命題が使う定義を印字しなかった | 使う定義をたどって印字する（製品の定義はハッシュ） |
+| ツリーの定理が、画面ではなく部品について述べていた | 画面についての `tree_complete` に替えた。未形式化、反例、古い結果の定理も、画面について述べる形に直した |

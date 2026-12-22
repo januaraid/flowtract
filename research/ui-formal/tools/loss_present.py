@@ -68,6 +68,8 @@ CASES = [
     ("8", "ツリーの「条件まで」のボタンを消す", [("js", "['req', '要件まで'], ['cond', '条件まで'], ", "['req', '要件まで'], ")]),
 ]
 
+broken = []
+
 
 def run(cmd):
     p = subprocess.run([str(c) for c in cmd], capture_output=True, stdin=subprocess.DEVNULL, timeout=600)
@@ -104,4 +106,16 @@ for key, name, changes in CASES:
             g.write_text(js, encoding="utf-8")
             cmd = ["node", "--check", g]
         rc, line = run(cmd)
-        print(f"   {label}: {'通る' if rc == 0 else '検出 ' + line}", flush=True)
+        if rc == 0:
+            text = "通る"
+        elif label == "node --check" or line.startswith(("FAIL", "PROBLEM", "  - ", "- ")):
+            text = "検出 " + line
+        else:
+            text = "実行できなかった: " + line
+        if text != "通る" and (key == "base" or not text.startswith("検出")):
+            broken.append(f"{key} {label}")
+        print(f"   {label}: {text}", flush=True)
+
+for x in broken:
+    print("BROKEN " + x)
+sys.exit(1 if broken else 0)

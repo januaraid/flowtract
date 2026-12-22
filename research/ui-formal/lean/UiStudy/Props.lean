@@ -3,8 +3,10 @@ import UiStudy.App
 /-!
 # What is proved about the page
 
-Everything here is about `view`, `update` and `step`, the definitions that run in the browser. A statement about the page
-speaks of the view (what stands on the page) and of the places an event can come from, never only of a transition.
+Everything here is about the Lean definitions `view`, `update` and `step`. What runs in the browser is made from them by a
+compiler or by a generator; that it does the same is compared on finite runs and is not proved here. Most statements speak
+of the view. These speak of the state only, and say nothing about the page by themselves: `width_kept`, `width_restored`,
+`width_bounds`, `openTo_iff`, `toggle_other`, `toggle_self`, `data_kept`.
 -/
 
 namespace UiStudy
@@ -26,10 +28,10 @@ theorem grip_mem (a : App) (h : a.wide = true) :
       [.drag .resize, .key .left (.resize (a.width - 16)), .key .right (.resize (a.width + 16))]) ∈ (view a).controls := by
   simp [view, h, grip, box]
 
-/-- **On a wide page the user can give the side bar every width within its bounds**: whatever the page shows and
+/-- **On a wide page the user can give the side bar every width from 180 to 640 pixels**: whatever the page shows and
 whatever is open, the separator stands in the view; there is a place where dragging it to `w` gives a page whose side bar
 has the width `w`; and nothing else of the state differs. -/
-theorem resize_available (a : App) (hw : a.wide = true) (w : Nat) (h1 : minWidth ≤ w) (h2 : w ≤ maxWidth) :
+theorem resize_available (a : App) (hw : a.wide = true) (w : Nat) (h1 : 180 ≤ w) (h2 : w ≤ 640) :
     ∃ p, (∃ c on ks, (view a).at? p = some (.control c gripLabel on ks)) ∧
       step a p (.drag w) = { a with width := w } ∧
       ∃ q ks, (view (step a p (.drag w))).at? q = some (.box .side (some w) ks) := by
@@ -322,31 +324,6 @@ theorem shown_proved (a : App) (r i : Nat) (t : String) (rec : Option Mark)
           · rw [← hpv]; cases v <;> simp_all
     · cases hm
 
-/-- **A counterexample is shown**: a condition with a proposition that has a confirmed counterexample is marked so when
-the saved result is about the present object. -/
-theorem counterexample_shown (q : ReqData) (c : CondData) (vs : List Status.Verdict) (hc : q.corr = some .corresponds)
-    (hv : c.props.mapM PropData.verdict = some vs) (h : .counterexample ∈ vs) : condMark q.corr c = .counterexample := by
-  have hne : c.props ≠ [] := by
-    intro e
-    rw [e] at hv; simp at hv; subst hv; cases h
-  have hvs : vs ≠ [] := fun e => by rw [e] at h; cases h
-  simp [condMark, hne, hc, hv, conditionStatus, hvs, h, Mark.of]
-
-/-- **An unformalized condition is always marked as such**, whatever a saved result says. -/
-theorem unformalized_shown (q : ReqData) (c : CondData) (h : c.props = []) : condMark q.corr c = .unformalized := by
-  simp [condMark, h]
-
-/-- **A result about another object gives no state of proof**: only the record of it, and the page says that it is not
-about the present object. -/
-theorem old_result_never_present (q : ReqData) (c : CondData) (h : q.corr ≠ some .corresponds) :
-    condMark q.corr c = .unformalized ∨ condMark q.corr c = .formalized := by
-  unfold condMark
-  split
-  · exact .inl rfl
-  · split
-    · rename_i h1 _; exact absurd h1 h
-    · exact .inr rfl
-
 theorem stale_said (a : App) (r : Nat) (q : ReqData) (c : Saved.Correspondence) (hp : a.page = .req r)
     (hq : a.data.reqs[r]? = some q) (hc : q.corr = some c) (hne : c ≠ .corresponds) :
     Fact.stale r c ∈ (view a).facts := by
@@ -373,11 +350,110 @@ theorem every_condition_shown (a : App) (r : Nat) (q : ReqData) (hp : a.page = .
     simp only [condView, box, texts_box, textsL_cons, textsL_append, List.cons_append, List.mem_append]
     exact .inr (.inl (mem_textsL.2 ⟨_, List.mem_map.2 ⟨t, ht, rfl⟩, by simp⟩))
 
-/-- **An open requirement of the tree lists every one of its conditions**, the unformalized ones too. -/
-theorem tree_lists_every_condition (a : App) (g : String) (r : Nat) (q : ReqData) (ho : NodeKey.req g r ∈ a.opened)
-    (i : Nat) (c : CondData) (hc : q.conds[i]? = some c) : condFact r q i c ∈ (treeReq a g r q).facts := by
+/-- **An open condition states the result of every one of its propositions** and the chosen form of it. -/
+theorem every_proposition_shown (a : App) (r : Nat) (q : ReqData) (hp : a.page = .req r) (hq : a.data.reqs[r]? = some q)
+    (i : Nat) (c : CondData) (hc : q.conds[i]? = some c) (ho : NodeKey.cond r i ∈ a.opened)
+    (j : Nat) (p : PropData) (hj : c.props[j]? = some p) :
+    Fact.prop r i j p.title (propVerdict q.corr p) ∈ (view a).facts ∧
+      Fact.form r i j a.form (p.form a.form) ∈ (view a).facts := by
   obtain ⟨hi, hci⟩ := List.getElem?_eq_some_iff.1 hc
-  simp only [treeReq, box, ho, ↓reduceIte, facts_box, factsL_cons, factsL_nil, List.append_nil, List.mem_append]
+  obtain ⟨hj', hpj⟩ := List.getElem?_eq_some_iff.1 hj
+  have hk : condView a r q i c ∈ q.conds.mapIdx (condView a r q) := List.mem_mapIdx.2 ⟨i, hi, by rw [hci]⟩
+  have hb : propView a r i q j p ∈ c.props.mapIdx (propView a r i q) := List.mem_mapIdx.2 ⟨j, hj', by rw [hpj]⟩
+  have hsub : ∀ f ∈ (propView a r i q j p).facts, f ∈ (view a).facts := by
+    intro f hf
+    simp only [view, box, mainView, hp, hq, reqPage, facts_box, factsL_cons, factsL_append, factsL_nil, List.append_nil,
+      List.mem_append, List.cons_append]
+    refine .inr (.inr (.inr (.inr (mem_factsL.2 ⟨_, hk, ?_⟩))))
+    simp only [condView, box, ho, ↓reduceIte, facts_box, factsL_cons, factsL_append, List.cons_append, List.mem_append]
+    exact .inr (.inr (.inr (.inr (mem_factsL.2 ⟨_, hb, hf⟩))))
+  exact ⟨hsub _ (by simp [propView, box]), hsub _ (by simp [propView, box])⟩
+
+/-- **A counterexample is shown on the page of the requirement**: a condition with a proposition that has a confirmed
+counterexample is marked so when the saved result is about the present object and has a result for every proposition of the
+condition (`hv`; without one the condition is marked as formalized only). -/
+theorem counterexample_shown (a : App) (r : Nat) (q : ReqData) (hp : a.page = .req r) (hq : a.data.reqs[r]? = some q)
+    (i : Nat) (c : CondData) (hi : q.conds[i]? = some c) (vs : List Status.Verdict) (hc : q.corr = some .corresponds)
+    (hv : c.props.mapM PropData.verdict = some vs) (h : .counterexample ∈ vs) :
+    Fact.cond r i c.title .counterexample none ∈ (view a).facts := by
+  have hne : c.props ≠ [] := by
+    intro e
+    rw [e] at hv; simp at hv; subst hv; cases h
+  have hvs : vs ≠ [] := fun e => by rw [e] at h; cases h
+  have hf := (every_condition_shown a r q hp hq i c hi).1
+  simpa [condFact, condMark, condRecord, hne, hc, hv, conditionStatus, hvs, h, Mark.of] using hf
+
+/-- **An unformalized condition is marked as such on the page of the requirement**, whatever a saved result says. -/
+theorem unformalized_shown (a : App) (r : Nat) (q : ReqData) (hp : a.page = .req r) (hq : a.data.reqs[r]? = some q)
+    (i : Nat) (c : CondData) (hi : q.conds[i]? = some c) (h : c.props = []) :
+    Fact.cond r i c.title .unformalized none ∈ (view a).facts := by
+  simpa [condFact, condMark, condRecord, h] using (every_condition_shown a r q hp hq i c hi).1
+
+/-- **A result about another object gives no state of proof** anywhere on the page: only the record of it. -/
+theorem old_result_never_present (a : App) (r i : Nat) (t : String) (m : Mark) (rec : Option Mark)
+    (hf : Fact.cond r i t m rec ∈ (view a).facts) (q : ReqData) (hq : a.data.reqs[r]? = some q)
+    (h : q.corr ≠ some .corresponds) : m = .unformalized ∨ m = .formalized := by
+  obtain ⟨q', c, hq', _, _, hm, _⟩ := facts_ok a _ hf
+  obtain rfl : q = q' := by rw [hq] at hq'; exact Option.some.inj hq'
+  subst hm
+  unfold condMark
+  split
+  · exact .inl rfl
+  · split
+    · rename_i h1 _; exact absurd h1 h
+    · exact .inr rfl
+
+/-! ## What the tree shows -/
+
+/-- The goal stands in the tree, `n` levels below a root: it is a root, or its parent stands there and is open. -/
+inductive InTree (a : App) : Nat → Catalog.Purpose → Prop where
+  | root {g} (h : g ∈ a.data.goals) (hr : g.parent = "") : InTree a 0 g
+  | under {n p g} (hp : InTree a n p) (ho : NodeKey.goal p.id ∈ a.opened) (h : g ∈ a.data.goals) (hg : g.parent = p.id) :
+      InTree a (n + 1) g
+
+private theorem inTree_facts (a : App) {n : Nat} {g : Catalog.Purpose} (h : InTree a n g) (hn : n ≤ a.data.goals.length) :
+    ∀ f ∈ (treeGoal a (a.data.goals.length - n) g).facts, f ∈ (overview a).facts := by
+  induction h with
+  | root h hr =>
+    intro f hf
+    simp only [overview, box, facts_box, factsL_cons, factsL_nil, List.append_nil, List.mem_append]
+    exact .inr (.inr (mem_factsL.2 ⟨_, List.mem_map.2 ⟨_, List.mem_filter.2 ⟨h, by simpa using hr⟩, rfl⟩, hf⟩))
+  | @under n p g _ ho h hg ih =>
+    intro f hf
+    refine ih (by omega) f ?_
+    rw [show a.data.goals.length - n = (a.data.goals.length - (n + 1)) + 1 by omega]
+    simp only [treeGoal, box, ho, ↓reduceIte, facts_box, factsL_cons, factsL_nil, List.append_nil, factsL_append,
+      List.mem_append]
+    exact .inr (.inr (mem_factsL.2 ⟨_, List.mem_map.2 ⟨g, List.mem_filter.2 ⟨h, by simpa using hg⟩, rfl⟩, hf⟩))
+
+/-- **The tree on the page leaves nothing out**: a goal whose parents are open stands on the overview; when it is open too,
+so does every requirement it names; and when that is open, every condition of it, the unformalized ones with their mark.
+`hn` holds for every goal when the parents form no cycle. -/
+theorem tree_complete (a : App) (hp : a.page = .overview) {n : Nat} {g : Catalog.Purpose} (h : InTree a n g)
+    (hn : n < a.data.goals.length) :
+    goalFact a.data g ∈ (view a).facts ∧
+    (NodeKey.goal g.id ∈ a.opened → ∀ r q, a.data.reqs[r]? = some q → q.ref ∈ g.requirements →
+      reqFact r q ∈ (view a).facts ∧
+      (NodeKey.req g.id r ∈ a.opened → ∀ i c, q.conds[i]? = some c → condFact r q i c ∈ (view a).facts)) := by
+  have hv : ∀ f ∈ (overview a).facts, f ∈ (view a).facts := by
+    intro f hf
+    simp only [view, box, mainView, hp, facts_box, factsL_cons, factsL_append, factsL_nil, List.append_nil, List.mem_append]
+    exact .inr (.inr hf)
+  have ht := fun f hf => hv f (inTree_facts a h (Nat.le_of_lt hn) f hf)
+  rw [show a.data.goals.length - n = (a.data.goals.length - (n + 1)) + 1 by omega] at ht
+  refine ⟨ht _ (by simp [treeGoal, box]), fun ho r q hq hr => ?_⟩
+  obtain ⟨hlt, hrq⟩ := List.getElem?_eq_some_iff.1 hq
+  have hx : (r, q) ∈ reqsOf a.data g :=
+    List.mem_filter.2 ⟨List.mem_mapIdx.2 ⟨r, hlt, by rw [hrq]⟩, by simpa using hr⟩
+  have hreq : ∀ f ∈ (treeReq a g.id r q).facts, f ∈ (view a).facts := by
+    intro f hf
+    refine ht f ?_
+    simp only [treeGoal, box, ho, ↓reduceIte, facts_box, factsL_cons, factsL_nil, List.append_nil, factsL_append,
+      List.mem_append]
+    exact .inr (.inl (mem_factsL.2 ⟨_, List.mem_map.2 ⟨_, hx, rfl⟩, hf⟩))
+  refine ⟨hreq _ (by simp [treeReq, box, pageLink]), fun ho' i c hc => hreq _ ?_⟩
+  obtain ⟨hi, hci⟩ := List.getElem?_eq_some_iff.1 hc
+  simp only [treeReq, box, ho', ↓reduceIte, facts_box, factsL_cons, factsL_nil, List.append_nil, List.mem_append]
   refine .inr (mem_factsL.2 ⟨_, List.mem_mapIdx.2 ⟨i, hi, rfl⟩, ?_⟩)
   simp [pageLink, hci]
 

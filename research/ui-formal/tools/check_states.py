@@ -2,7 +2,8 @@
 
     python check_states.py <ui-native> <data> <expected .json>
 
-The tree is opened down to the conditions; the counts of the goals and the marks of the conditions are read from the view.
+The tree is opened down to the conditions; the counts of the goals and the marks of the conditions are read from the view,
+and every requirement a goal names has to stand below it with every one of its conditions.
 """
 import json
 import subprocess
@@ -39,11 +40,11 @@ with tempfile.TemporaryDirectory() as d:
         gid, title, _, kind = toks[i:i + 4]
         m = int(toks[i + 4])
         i += 5 + 2 * m
-        goals.append((gid, title, kind))
+        goals.append((gid, title, kind, [toks[i - 2 * m + 2 * k + 1] for k in range(m)]))
     bad = seen = 0
-    tree = facts(views(["e 1.2.1.3 0 0"])[-1])
+    tree = facts("B\x1fmain\x1f" + views(["e 1.2.1.3 0 0"])[-1].split("B\x1fmain\x1f")[1])
     words = {"purpose": "目的", "goal": "目標", "means": "手段"}
-    for gid, title, kind in goals:
+    for gid, title, kind, _ in goals:
         got = next((f for f in tree if f[0] == words.get(kind, "") and f[1] == title), None)
         if got is None:
             continue
@@ -53,6 +54,25 @@ with tempfile.TemporaryDirectory() as d:
         if counts != want:
             bad += 1
             print(f"goal {gid}: page {counts}, product {want}")
+    conds = {}
+    for k in exp["conditions"]:
+        conds.setdefault(k.split("|")[1], set()).add(k.split("|")[2])
+    below, goal, req = {}, None, None
+    for f in tree:
+        if f[0] in words.values():
+            goal = (f[0], f[1])
+        elif f[0].startswith("条件 "):
+            below[goal][req].add(f[0][3:])
+        else:
+            req = f[0]
+            below.setdefault(goal, {}).setdefault(req, set())
+    for gid, title, kind, named in goals:
+        for r in named:
+            if r in conds and (words.get(kind, ""), title) in {(f[0], f[1]) for f in tree if len(f) > 1}:
+                seen += 1
+                if below.get((words.get(kind, ""), title), {}).get(r) != conds[r]:
+                    bad += 1
+                    print(f"goal {gid}, requirement {r}: page {sorted(below.get((words.get(kind, ''), title), {}).get(r, []))}, product {sorted(conds[r])}")
     reqs = int(toks[i])
     pages = views([f"e 1.0.{r + 1} 0 0" for r in range(reqs)])[1:]
     for v in pages:
