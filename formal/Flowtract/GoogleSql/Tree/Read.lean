@@ -746,11 +746,22 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
       (fun (h, i, l, o) => .limit h i l o)
       (fun | .limit h i l o => some (h, i, l, o) | _ => none) (fun _ => rfl)]
 
-/-- 意味: 式と走査の規則。数は、入れ子の深さの残り。 -/
+/-- A rule that is built when it is first used. It is the rule itself (`delayed_eq`). -/
+def delayed {α β : Type} [Erase α] [Erase β] (r : Thunk (Rule α β)) : Rule α β where
+  parse a := r.get.parse a
+  write b := r.get.write b
+  sound := r.get.sound
+
+theorem delayed_eq {α β : Type} [Erase α] [Erase β] (r : Rule α β) : delayed (Thunk.mk fun _ => r) = r := rfl
+
+/-- 意味: 式と走査の規則。数は、入れ子の深さの残り。1 段ごとの規則は、文がその深さに達したときに初めて組み立てる
+（結果は変わらない。深さの上限のすべての段を文ごとに組み立てると、読む時間の大半になる）。 -/
 @[irreducible] def rules (env : Env) : Nat → Rule Msg Expr × Rule Msg Scan
   | 0 => (tooDeep, tooDeep)
   | n + 1 =>
-    let (e, s) := rules env n
+    let below : Thunk (Rule Msg Expr × Rule Msg Scan) := Thunk.mk fun _ => rules env n
+    let e := delayed (Thunk.mk fun _ => below.get.1)
+    let s := delayed (Thunk.mk fun _ => below.get.2)
     let inner := inside (reasonsOf env e s)
     (choice "AnyResolvedExprProto" (exprArms env e s) exprTag inner,
       choice "AnyResolvedScanProto" (scanArms env e s) scanTag inner)
