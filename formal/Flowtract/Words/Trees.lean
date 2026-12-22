@@ -2,6 +2,7 @@ import Flowtract.Words.Core
 import Flowtract.GoogleSql.Tree.Realized
 import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Support
+import Flowtract.GoogleSql.Core.Operands
 
 /-!
 # Flowtract.Words.Trees — words for the resolved trees and their meaning
@@ -141,5 +142,79 @@ reading_phrase treeScalarCallee (d : Tree.Decls) (f : Tree.Fn) : "{d}のもと�
 reading_phrase treeAggCall (d : Tree.Decls) (f : Tree.Fn) (b : Bool) (es : List Core.Expr) : "{d}のもとで、引数{es}に対する集約関数{f}（DISTINCT の指定：{b}）を変換した結果" := Tree.aggCall d f b es
 reading_phrase treeWinCall (d : Tree.Decls) (f : Tree.Fn) (b : Bool) (r : Option (String × Tree.Bound × Tree.Bound)) (es : List Core.Expr) :
     "{d}のもとで、引数{es}に対する窓関数{f}（範囲：{r}、DISTINCT の指定：{b}）を変換した結果" := Tree.winCall d f b r es
+
+/-! ## The parts of a call -/
+
+reading_phrase treeFnName (f : Tree.Fn) : "{f}の、解析器での名前" := f.name
+reading_phrase treeFnSafe (f : Tree.Fn) : "{f}への SAFE の指定の有無" := f.safe
+reading_noun treeSigWord : "解析器のシグネチャ" note "引数と結果の型、関数の登録の中での番号。解析器が選んだもの。" := Tree.Sig
+reading_phrase treeFnSig (f : Tree.Fn) : "{f}について解析器が選んだシグネチャ" := f.sig
+reading_phrase treeSigContext (s : Tree.Sig) : "{s}の登録番号" := s.context
+reading_phrase treeSigArgs (s : Tree.Sig) : "{s}にある引数の記録" := s.args
+reading_phrase treeSigRet (s : Tree.Sig) : "{s}にある結果の記録" := s.ret
+reading_phrase treeSigOptions (s : Tree.Sig) : "{s}に付いた制約の記録（付いていなければ値なし）" := s.options
+reading_noun treeSigArgWord : "シグネチャの引数の記録" := Tree.SigArg
+reading_phrase treeSigArgKind (a : Tree.SigArg) : "{a}にある種類" := a.kind
+reading_phrase treeSigArgType (a : Tree.SigArg) : "{a}にある型（書かれていなければ値なし）" := a.type
+reading_phrase treeSigArgCount (a : Tree.SigArg) : "{a}にある、実際に現れた個数" := a.count
+reading_phrase treeSigArgOptions (a : Tree.SigArg) : "{a}に付いた制約（付いていなければ値なし）" := a.options
+reading_phrase treeSigArgMk (k : String) (t : Option Tree.Ty) (n : Int) (o : Option Tree.Kept) : "種類：{k}、型：{t}、個数：{n}、制約：{o}からなる引数の記録" := Tree.SigArg.mk k t n o
+reading_phrase treeSigMk (as : List Tree.SigArg) (r : Tree.SigArg) (n : Int) (o : Option Tree.Kept) : "引数：{as}、結果：{r}、登録番号：{n}、制約：{o}からなる解析器のシグネチャ" := Tree.Sig.mk as r n o
+reading_phrase treeFnMk (n : String) (s : Tree.Sig) (b : Bool) : "名前：{n}、シグネチャ：{s}、SAFE の指定：{b}からなる解析器の関数" := Tree.Fn.mk n s b
+reading_noun treeExprWord : "解析木の式" := Tree.Expr
+reading_phrase treeExprCall (f : Tree.Fn) (t : Tree.Ty) (as : List Tree.Expr) : "引数{as}についての{f}の呼び出し（解析器の答えた型：{t}）" := Tree.Expr.call f t as
+reading_phrase treeExprLit (t : Tree.Ty) (l : Tree.Lit) (b : Bool) (n : Int) : "型{t}の定数{l}（型の明示：{b}、浮動小数点数の番号：{n}）" := Tree.Expr.lit t l b n
+reading_phrase treeExprSubquery (t : Tree.Ty) (k : String) (ps : List (Tree.Col × Bool)) (i : Option Tree.Expr) (q : Tree.Scan) :
+    "種別{k}の副問い合わせ{q}（型：{t}、外側から渡す列：{ps}、左辺：{i}）" := Tree.Expr.subquery t k ps i q
+reading_phrase treeLitBool (b : Bool) : "BOOL の定数{b}" := Tree.Lit.bool b
+reading_phrase treeLitInt (i : Int) : "整数の定数{i}" := Tree.Lit.int i
+reading_phrase treeLitEnum (n : Int) : "番号{n}の選択肢の定数" note "日付の部分（DAY、MONTH など）の指定に使われる。" := Tree.Lit.enum n
+reading_phrase treeExprEv (M : Tree.Meaning) (x : Tree.Ctx) (o r : Tree.Asn) (e : Tree.Expr) (v : Except Core.Err Value) :
+    "{M}と{x}のもとで、外側の行{o}と行{r}の上の解析木の式{e}の評価として、{v}が許される" := Tree.Expr.Ev M x o r e v
+reading_noun treeSlotsWord : "行の各位置の列" note "行の位置ごとの、解析器の列。どの列でもない位置は値なしになる。" := Tree.Slots
+reading_noun treeHoistWord : "式の外で先に行う計算" note "式の中の副問い合わせか外部の呼び出しを、式より下の演算にしたもの。" := Tree.Hoist
+reading_phrase treeExprConv (d : Tree.Decls) (w : Tree.Withs) (o : Tree.Outer) (c : Tree.Slots) (e : Tree.Expr) :
+    "{d}、{w}、{o}のもとで、行の位置{c}についての解析木の式{e}を変換した結果" := Tree.Expr.conv d w o c e
+reading_phrase treeExprsConv (d : Tree.Decls) (w : Tree.Withs) (o : Tree.Outer) (c : Tree.Slots) (es : List Tree.Expr) :
+    "{d}、{w}、{o}のもとで、行の位置{c}についての解析木の式の並び{es}を変換した結果" := Tree.Exprs.conv d w o c es
+
+/-! ## The types of aggregate and window functions -/
+
+reading_noun aggFnWord : "集計関数" := AggFn
+reading_noun winFnWord : "ウィンドウ関数" := WinFn
+reading_phrase aggFnType (d : Core.Decls) (f : AggFn) (ts : List SqlType) : "{d}のもとで、引数の型が{ts}であるときの集計関数{f}の結果の型（受け付けない組なら値なし）" := f.type? d ts
+reading_phrase winFnType (d : Core.Decls) (f : WinFn) (ts : List SqlType) : "{d}のもとで、引数の型が{ts}であるときのウィンドウ関数{f}の結果の型（受け付けない組なら値なし）" := f.type? d ts
+reading_phrase aggCountStar : "行数（COUNT(*)）" := AggFn.countStar
+reading_phrase aggCount : "NULL を除いた件数（COUNT）" := AggFn.count
+reading_phrase aggCountDistinct : "重複を除いた件数（COUNT DISTINCT）" := AggFn.countDistinct
+reading_phrase aggMin : "最小値（MIN）" := AggFn.min
+reading_phrase aggMax : "最大値（MAX）" := AggFn.max
+reading_phrase aggAnyValue : "どれか 1 つの値（ANY_VALUE）" := AggFn.anyValue
+reading_phrase aggArrayAgg : "値を集めた配列（ARRAY_AGG）" := AggFn.arrayAgg
+reading_phrase aggArrayAggBy (l : Option Nat) (ds : List Dir) : "向き{ds}で並べ、上限{l}まで集めた配列（ARRAY_AGG）" := AggFn.arrayAggBy l ds
+reading_phrase aggStringAgg (s : String) (l : Option Nat) (ds : List Dir) : "向き{ds}で並べ、上限{l}まで、区切り{s}でつないだ文字列（STRING_AGG）" := AggFn.stringAgg s l ds
+reading_phrase aggExt (f : Callee) (c : Row) : "定数{c}を渡す外部の集計{f}" := AggFn.ext f c
+reading_phrase winRowNumber : "行番号（ROW_NUMBER）" := WinFn.rowNumber
+reading_phrase winLag : "1 つ前の行の値（LAG）" := WinFn.lag
+reading_phrase winLead : "1 つ後の行の値（LEAD）" := WinFn.lead
+reading_phrase winSumRows : "先頭の行から現在の行までの合計（SUM）" := WinFn.sumRows
+reading_phrase winExt (f : Callee) (c : Row) : "定数{c}を渡す外部のウィンドウ関数{f}" := WinFn.ext f c
+reading_phrase typeGroupable (t : SqlType) : "{t}がまとめのキーにできる型かどうか" := t.groupable
+reading_phrase typeIsArray (t : SqlType) : "{t}が配列の型かどうか" := t.isArray
+reading_phrase declsContract (d : Core.Decls) (f : Callee) : "{d}での{f}の契約（登録がなければ値なし）" := d.contract? f
+
+/-! ## The failing call of a counterexample -/
+
+reading_phrase errManyRows : "値を 1 つ返す副問い合わせの行が複数あるというエラー" := Err.manyRows
+reading_phrase exprAt (e : Core.Expr) (is : List Nat) : "{e}の中の、位置{is}にある式（その位置が存在しなければ値なし）" := e.at is
+reading_phrase exprCalled (e : Core.Expr) : "{e}が呼び出す関数とオペランド（関数の呼び出しでなければ値なし）" := Core.Expr.called e
+reading_phrase exprReadsDays (es : List Core.Expr) : "{es}のどれかが実行日を読むかどうか" := Core.Expr.readsDayList es
+reading_phrase exprValuesOn (env : Core.Env) (o c : Cells) (es : List Core.Expr) : "{env}のもとで、外側の列：{o}と行の列：{c}の上での、オペランド{es}の値の並び（どれかの値が決まらなければ値なし）" := Core.Expr.valuesOn env o c es
+reading_phrase exprEvalList (env : Core.Env) (o c : Cells) (es : List Core.Expr) : "{env}のもとで、外側の列：{o}と行の列：{c}について式の並び{es}を順に評価した結果" := Core.Expr.evalList env o c es
+reading_phrase relSource (q : Rel) : "{q}の式を評価する行の元のテーブル（1 つのテーブルの行でなければ値なし）" := Rel.source q
+reading_phrase rowFull (r : Row) : "どの列も値が決まった行としての{r}" := Row.full r
+reading_phrase causeAtRow (c : Core.Cause) : "{c}を起こす行" := c.row
+reading_phrase causeAtSub (c : Core.Cause) : "{c}を起こす式の中の位置" := c.sub
+reading_phrase optionFilterWords {α : Type} (p : α → Bool) (o : Option α) : "{o}の値のうち、{p}の結果が真のもの（該当しなければ値なし）" := Option.filter p o
 
 end Flowtract.Words

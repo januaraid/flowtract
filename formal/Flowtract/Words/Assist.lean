@@ -272,6 +272,7 @@ reading_phrase vaPackageProduct (p : Package) : "{p}の直す成果物（無け�
 reading_phrase vaPackageDiagnostics (p : Package) : "{p}の、直す成果物の診断一覧" := p.diagnostics
 reading_phrase vaPackageMessages (p : Package) : "{p}の、直す成果物についてのツールのメッセージ" := p.messages
 reading_phrase vaPackageProducts (p : Package) : "{p}の成果物の出し方一覧" := p.products
+reading_phrase vaPackageFunctions (p : Package) : "{p}に載る、関数ごとの対応表" := p.functions
 reading_phrase vaPackageCheck (p : Package) : "{p}の成果物を検査する操作" := p.check
 reading_phrase vaPackageWorkflow (p : Package) : "{p}の作業手順" := p.workflow
 reading_phrase vaPackageUnavailable (p : Package) : "{p}が名前を挙げながら内容を渡せないものの一覧"

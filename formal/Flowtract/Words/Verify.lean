@@ -67,6 +67,18 @@ reading_noun vvCause : "失敗の原因" note "どのノードの、どの場所
 reading_phrase vvCauseNode (c : NodeCause) : "{c}のノードの名前" := c.node
 reading_phrase vvCauseAt (c : NodeCause) : "{c}の、ノードの中の箇所とエラー" := c.at_
 
+reading_phrase vvPlaceOf (ns : Closure) (c : NodeCause) : "{ns}の中で{c}の指す演算と式（式のエラーでなければ値なし）" := Closure.placeOf ns c
+reading_noun vvFailingCall : "失敗する呼び出し" note "関数、オペランドの式、その行での値。" := Verify.FailingCall
+reading_phrase vvFailingFn (k : Verify.FailingCall) : "{k}の関数" := k.fn
+reading_phrase vvFailingOperands (k : Verify.FailingCall) : "{k}のオペランドの式" := k.operands
+reading_phrase vvFailingValues (k : Verify.FailingCall) : "{k}のオペランドの値" := k.values
+reading_phrase vvFailingMk (f : Core.Fn) (es : List Core.Expr) (vs : List Value) : "関数：{f}、オペランド：{es}、値：{vs}からなる失敗する呼び出し" := Verify.FailingCall.mk f es vs
+reading_phrase vvCallOf (m : Verify.Model) (cx : Verify.Counterexample) (c : NodeCause) : "{m}での反例{cx}について{c}から計算した、失敗する呼び出し（示せなければ値なし）" := cx.callOf m c
+reading_phrase vvSourceOf (m : Verify.Model) (c : NodeCause) : "{m}で{c}の行を持つ入力テーブルの名前（入力テーブルの行でなければ値なし）" := Verify.sourceOf m c
+reading_phrase vvPlainWorld : "どのノードの実行日も 1970-01-01 で、どの外部の呼び出しも失敗する世界" := Verify.plainWorld
+reading_phrase vvErrorFree (m : Verify.Model) (E : RunWorld) (db : Database) : "世界{E}と入力{db}での{m}の実行には、起こりうるエラーが無い"
+  note "エンジンがどう選んでも、外部の処理の答えが同じノードの呼び出しの間で入れ替わっても、エラーが起こりえないこと。" := Verify.ErrorFree m E db
+
 /-! ## Trees (`Flowtract.Verify.Tree`) -/
 
 reading_noun vvTree : "検査用の木"
