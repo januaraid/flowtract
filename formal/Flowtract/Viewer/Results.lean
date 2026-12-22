@@ -192,6 +192,29 @@ theorem lookup_map (xs : List (String × Nat)) (f : Nat → Bool) (k : String) :
   | nil => rfl
   | cons x xs ih => obtain ⟨a, b⟩ := x; simp only [List.map_cons, List.lookup_cons, ih]; split <;> rfl
 
+/-- 題名: 目的ツリーの条件の行には、その条件自身の状況の印があり、形式命題が無い条件の行には「形式化されていない」の印がある
+
+変数:
+* `c` — ページを作る内容
+* `gid` — 要件を挙げている目的・目標・手段
+* `r` — 要件
+* `x` — 条件
+* `i` — 条件の位置 -/
+theorem tree_condition (c : Ctx) (gid : String) (r : Req) (x : Json) (i : Nat) :
+    (∀ s, formal? x = true → condStatus c.P r i = some s → Has (c.condRow gid r x i) (stIcon (signOf s) (ofCond r.item i))) ∧
+      (formal? x = false → Has (c.condRow gid r x i) (factMark false)) := by
+  constructor
+  · intro s hf hs
+    unfold Ctx.condRow; dsimp only; simp only [hf, hs, ite_true]
+    split
+    · exact has_el (.head _) (has_el (.tail _ (.tail _ (.head _))) (.here _ rfl))
+    · unfold row; exact block_head (.tail _ (.tail _ (.head _))) (.here _ rfl)
+  · intro hf
+    unfold Ctx.condRow; dsimp only; simp only [hf, Bool.false_eq_true, ite_false]
+    split
+    · exact has_el (.head _) (has_el (.tail _ (.tail _ (.head _))) (.here _ rfl))
+    · unfold row; exact block_head (.tail _ (.tail _ (.head _))) (.here _ rfl)
+
 /-- 題名: 段ごとに開くボタンは、選んだ段より上の行をすべて開き、ほかの行をすべて閉じる
 
 変数:
@@ -285,6 +308,29 @@ theorem rows_there (cols types rows : List Json) (m : Option String) (i : Nat) (
 * `u`・`v` — 前提の使われ方 -/
 theorem uses_differ (u v : Verify.Status.Use) (h : useWord u.name = useWord v.name) : u = v := by
   cases u <;> cases v <;> first | rfl | exact absurd h (by decide)
+
+/-- 題名: 命題が立てている前提には、検証結果がその前提について記録した使われ方の言葉が付く
+
+変数:
+* `c` — ページを作る内容
+* `k` — ページの中での、この命題の名前
+* `q` — 命題を示すための情報
+* `i` — 前提の位置
+* `name` — 前提の名前
+* `shared` — 全命題に共通の前提か
+* `u` — その前提の使われ方の記録 -/
+theorem use_said (c : Ctx) (k : String) (q : PropOf) (i : Nat) (name : String) (shared : Bool) (u : Json) (hq : q.prop.isSome = true)
+    (h : (q.common.map (·, true) ++ ((q.prop.map fun p => J.strs (J.get p "assumptions")).getD []).map (·, false))[i]? = some (name, shared))
+    (hu : ((q.state.map fun s => J.l s.1 "assumptions").getD [])[i]? = some u) (hn : J.s u "name" = name) (hw : J.has u "use" = true) :
+    ∃ n ∈ c.premisesOf k q, Says n ("　" ++ useWord (J.s u "use")) := by
+  have he : (q.common.map (·, true) ++ ((q.prop.map fun p => J.strs (J.get p "assumptions")).getD []).map (·, false)).isEmpty = false := by
+    rw [List.isEmpty_eq_false_iff]; intro h'; rw [h'] at h; simp at h
+  unfold Ctx.premisesOf; dsimp only
+  simp only [when, hq, he, Bool.not_false, Bool.and_self, ite_true]
+  refine ⟨_, .head _, has_el (.tail _ (.tail _ (.head _))) (has_el (List.mem_map.mpr ⟨((name, shared), i), List.mem_zipIdx_iff_getElem?.mpr h, rfl⟩)
+    (has_el (k := el .span [tn ("　" ++ useWord (J.s u "use"))] "meta") ?_ (has_el (.head _) (has_text _))))⟩
+  refine List.mem_append_left _ (List.mem_append_right _ ?_)
+  simp only [hu, hn, hw, beq_self_eq_true, Bool.and_self, ite_true]; exact .head _
 
 /-- 題名: 現在の対象についての結果が使われていないと記録した前提は、外部で確認する前提とは別の、使用されなかった前提の表にある
 
