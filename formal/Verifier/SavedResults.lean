@@ -162,6 +162,7 @@ def objectOf (l : Kernel.Loaded) (i : Verify.Input) (evidenceConst : Name)
     files := .ok src
     specification := .ok (i.consts, i.system)
     schemas := named "no identification of the declared schemas" i.translation.schemasSha256
+    contracts := .ok (Saved.contractsIdentity i.translation.constants.contractsSha256)
     implementation := .ok x
     proofs := named "no identification of the proofs" (proofsDigest l evidenceConst i.evidence)
     projectSemantics := named "no semantics digest of the project" i.projectSemantics
@@ -187,6 +188,8 @@ structure Doc where
   specification : List String
   proofs : List String
   schemas : Option String
+  /-- The constant of the contracts (`[catalog] contracts`), if the project names one. -/
+  contracts : Option String
   /-- The constant of the purposes and goals (`[catalog] goals`), if the project names one. -/
   goals : Option String
   /-- The root modules of the catalog (`[catalog] roots`): the modules the catalog draws the
@@ -234,9 +237,9 @@ def sourceTextsIn : Json → Except String (List (Saved.SourceFile × Option Str
 def docIn (j : Json) : Except String Doc := do
   Reader.onlyKeys "the document" ["schema", "options", "project", "files", "read"] j
   let schema ← Reader.strField j "schema"
-  if schema != "flowtract-saved-input/9" then throw ("input document: unknown schema " ++ schema)
+  if schema != "flowtract-saved-input/10" then throw ("input document: unknown schema " ++ schema)
   let p ← Reader.field j "project"
-  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "schemas", "goals", "roots", "sources", "compiled", "advice"] p
+  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "schemas", "contracts", "goals", "roots", "sources", "compiled", "advice"] p
   let strings (k : String) : Except String (List String) := do
     (← Reader.arrField p k).mapM fun
       | .str s => pure s
@@ -253,6 +256,10 @@ def docIn (j : Json) : Except String Doc := do
            | .null => pure none
            | .str s => pure (some s)
            | _ => throw "input document: key schemas is neither null nor a string"
+         contracts := ← match ← Reader.field p "contracts" with
+           | .null => pure none
+           | .str s => pure (some s)
+           | _ => throw "input document: key contracts is neither null nor a string"
          goals := ← match ← Reader.field p "goals" with
            | .null => pure none
            | .str s => pure (some s)
@@ -283,6 +290,7 @@ structure Present where
   systems : List Spec.System
   evidence : Except String (List Spec.Evidence)
   schemas : Except String String
+  contracts : Except String String
 
 def firstLine (e : IO.Error) : String := ((toString e).splitOn "\n").headD ""
 
@@ -308,7 +316,13 @@ def present (doc : Doc) (semanticsModules : List String) : IO (Except String Pre
     | none => Except.error "flowtract.toml names no constant with the declared schemas (the key schemas of [catalog])"
     | some c => (Generator.Schemas.read l.env c.toName).map fun ts =>
         sha ((Schema.toJson ts).render ++ "\n")
-  return .ok { loaded := l, systems, evidence, schemas }
+  let contracts ← match doc.contracts with
+    | none => pure (.ok (Saved.contractsIdentity none))
+    | some c => do
+      try pure ((← Generator.Contracts.read l.env l.own c.toName).map fun cs =>
+          Saved.contractsIdentity (some (sha ((Translate.contractsJson cs).render ++ "\n"))))
+      catch e => pure (.error (firstLine e))
+  return .ok { loaded := l, systems, evidence, schemas, contracts }
 
 /-- The present object for the target of a saved result, which recorded the files `was`. -/
 def current (doc : Doc) (x : Present) (proofs : Except String String) (target : String)
@@ -332,7 +346,7 @@ def current (doc : Doc) (x : Present) (proofs : Except String String) (target : 
                    options := options ++ [(Cli.Opt.target.name, target)] })
   let object : Saved.Object :=
     { configuration, files := doc.sources, specification := read.map fun r => (r.2.consts, r.1)
-      schemas := x.schemas, implementation, proofs, projectSemantics := semantics
+      schemas := x.schemas, contracts := x.contracts, implementation, proofs, projectSemantics := semantics
       toolSemantics := .ok Digest.toolSemantics, analyzer := .ok Saved.analyzerIdentity }
   return object.gate (Saved.compiledIsPresent was doc.sources doc.texts doc.compiled)
 
