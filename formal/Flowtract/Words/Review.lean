@@ -449,6 +449,14 @@ reading_phrase parseTaskWords (s : String) : "{s}を作業の種類の名前と�
 reading_phrase taskOfWords (opts : List (Cli.Opt × String)) : "{opts}が指定する作業の種類"
   note "--task の値から読む。--task が無いか、値が作業の名前でなければ「値なし」。" := Cli.taskOf opts
 reading_names Flowtract.Cli.taskOf : "opts" => "オプションの並び"
+reading_noun artifactKindWord : "作業の成果物の種類" note "要件（要件体系）か、証明（証拠）。" := Cli.ArtifactKind
+reading_noun artifactKindRequirement : "要件という成果物の種類" := Cli.ArtifactKind.requirement
+reading_noun artifactKindProof : "証明という成果物の種類" := Cli.ArtifactKind.proof
+reading_phrase parseArtifactWords (s : String) : "{s}を成果物の種類の名前として読んだ結果"
+  note "requirement、proof のどちらでもなければ「値なし」。" := Cli.parseArtifact s
+reading_phrase artifactOfWords (opts : List (Cli.Opt × String)) : "{opts}が指定する成果物の種類"
+  note "--artifact の値から読む。--artifact が無いか、値が成果物の種類の名前でなければ「値なし」。" := Cli.artifactOf opts
+reading_names Flowtract.Cli.artifactOf : "opts" => "オプションの並び"
 reading_noun operationDescribe : "操作 describe" note "コマンドライン自身を説明する。" := Cli.Operation.describe
 reading_noun operationInstruct : "操作 instruct" note "作業パッケージを渡す。" := Cli.Operation.instruct
 reading_noun operationDocs : "カタログを作る操作（docs）" := Cli.Operation.docs
@@ -463,6 +471,7 @@ reading_noun optCompiled : "コンパイル済み成果物のオプション" no
 reading_noun optCompiledIncremental : "増分実行のコンパイル結果のオプション" note "--compiled-incremental（dbt だけ）。" := Cli.Opt.compiledIncremental
 reading_noun optCompiledFullRefresh : "全件更新のコンパイル結果のオプション" note "--compiled-full-refresh（dbt だけ）。" := Cli.Opt.compiledFullRefresh
 reading_noun optTask : "作業の種類のオプション" note "--task。" := Cli.Opt.task
+reading_noun optArtifact : "成果物の種類のオプション" note "--artifact。" := Cli.Opt.artifact
 reading_noun optTarget : "対象のオプション" note "--target。" := Cli.Opt.target
 reading_noun optResults : "保存した検証結果のオプション" note "--results（docs だけ）。" := Cli.Opt.results
 reading_noun optOverwrite : "上書きのオプション" note "--overwrite。" := Cli.Opt.overwrite
