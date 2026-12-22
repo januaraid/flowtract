@@ -32,26 +32,54 @@ structure Layout where
   types : List SqlType
   pos : List (Option Nat)
 
-/-- 意味: 契約を宣言した外部呼び出し。解析器の答えの中での名前と、シグネチャの番号で見分ける。 -/
+/-- 意味: 契約のある外部呼び出しの、解析器への登録 1 つ。解析器の答えの中での名前と、シグネチャの番号と、モデルで見分ける。SQL での
+書き方が 2 通りある相手は、登録も 2 つある。 -/
 structure Extern where
   name : String
   context : Int
   contract : Contract
+  spelling : Spelling := ⟨contract.callee.fn, true⟩
 
 /-- 意味: 走査を変換した結果。実行計画と、その列。 -/
 structure Plan where
   rel : Rel
   cols : List Col
 
-/-- What the conversion knows about the project. -/
+/-- What the conversion knows about the project. `models`: the name and the number of a model in the answer, and
+the declared name of the model. -/
 structure Decls where
   tables : String → Option Layout
   externs : List Extern := []
+  contracts : List Contract := []
+  models : List (String × Int × String) := []
 
-def Decls.core (D : Decls) : Core.Decls := ⟨fun n => (D.tables n).map (·.types), D.externs.map (·.contract)⟩
+def Decls.core (D : Decls) : Core.Decls := ⟨fun n => (D.tables n).map (·.types), D.contracts⟩
 
-def Decls.extern? (D : Decls) (name : String) (context : Int) : Option Contract :=
-  (D.externs.find? fun e => decide (e.name = name ∧ e.context = context)).map (·.contract)
+/-- 意味: 答えの中の名前と番号が指すモデルの、宣言した名前。 -/
+def Decls.model? (D : Decls) (name : String) (id : Int) : Option String :=
+  (D.models.find? fun m => decide (m.1 = name ∧ m.2.1 = id)).map (·.2.2)
+
+def Decls.registered? (D : Decls) (name : String) (context : Int) (model : Option String) : Option Extern :=
+  D.externs.find? fun e => decide (e.name = name ∧ e.context = context ∧ e.contract.callee.model = model)
+
+def Decls.extern? (D : Decls) (name : String) (context : Int) (model : Option String := none) : Option Contract :=
+  (D.registered? name context model).map (·.contract)
+
+/-- The names of the columns a call hands over as its table, as the call names them. -/
+def relationNames (resolved : List Kept) : List (Option String) :=
+  (resolved.filterMap fun k => oneMsg k.msg "relation_argument").flatMap fun r => ((r.get? "column").getD []).map fun
+    | .msg c => match c.get? "name" with
+      | some [.str n] => some n.toLower
+      | _ => none
+    | _ => none
+
+/-- 意味: 表関数の呼び出しの、入力の列の名前と、定数の引数の型が、契約のとおりであること。関数は、列も STRUCT の項目も
+名前で見分ける。値と型だけを見ると、同じ型の 2 つの列を取り違えても分からない。 -/
+def Decls.callFits (D : Decls) (name : String) (context : Int) (model : Option String) (resolved : List Kept) (args : List TvfArg) : Bool :=
+  match D.registered? name context model with
+  | none => false
+  | some e => relationNames resolved = e.contract.inputs.map (fun n => some n.toLower) ∧
+      (args.filterMap fun | .scalar x => some x.type.sql? | _ => none) = e.contract.consts.map some
 
 /-- 意味: 外側の問い合わせから見える列と、その行での位置。`types` は、外側の行の列の型。 -/
 structure Outer where
@@ -415,9 +443,10 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
   | .singleRow h => if h.cols = [] then .ok ⟨.values [] [[]], []⟩ else bad "ResolvedSingleRowScan" "a column"
   | .table h n _ is => do
     let l ← orRefuse (.inconsistent "ResolvedTableScan" s!"table {n} is not declared") (D.tables n)
-    if h.cols.length ≠ is.length then bad "ResolvedTableScan" "column lists of different lengths"
+    if h.all.length ≠ is.length then bad "ResolvedTableScan" "column lists of different lengths"
+    if h.cols.length ≠ (h.at is).length then bad "ResolvedTableScan" "column lists of different lengths"
     if !distinctIds h.cols then bad "ResolvedTableScan" "an id occurs twice"
-    let ps ← (h.cols.zip is).mapM fun x => match l.pos[x.2]? with
+    let ps ← (h.cols.zip (h.at is)).mapM fun x => match l.pos[x.2]? with
       | some (some p) => .ok p
       | some none => refuse (.noValueRead n x.1.name x.1.type.show)
       | none => bad "ResolvedTableScan" s!"column {x.1.name} is not declared"
@@ -459,7 +488,10 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     checked D o (← pick cur h.cols r)
   | .setOp h kind is => do
     if !distinctIds h.cols then bad "ResolvedSetOperationScan" "an id occurs twice"
-    if is.any fun i => i.2.length ≠ h.cols.length then bad "ResolvedSetOperationScan" "an input with another number of columns"
+    if is.any fun i => i.2.map (·.type.sql?.isSome) ≠ h.all.map (·.type.sql?.isSome) then bad "ResolvedSetOperationScan" "an input with other types"
+    if kind ≠ "UNION_ALL" ∧ h.cols.length ≠ h.all.length then refuse (.value "ResolvedSetOperationScan" "op_type" kind
+      "UNION ALL, for columns of a type without value semantics")
+    if is.any fun i => (kept i.2).length ≠ h.cols.length then bad "ResolvedSetOperationScan" "an input with another number of columns"
     let q ← unionAll (← Inputs.conv D W o is)
     if kind = "UNION_ALL" then checked D o ⟨q, h.cols⟩
     else if kind = "UNION_DISTINCT" then checked D o ⟨.distinct q, h.cols⟩
@@ -483,13 +515,15 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     if !distinctIds h.cols then bad "ResolvedWithRefScan" "an id occurs twice"
     if h.cols.length ≠ p.cols.length then bad "ResolvedWithRefScan" "other columns than the query"
     checked D o ⟨p.rel, h.cols⟩
-  | .tvf h n _ _ out args is sig => do
-    let c ← orRefuse (.external "table function" n) (D.extern? n sig.context)
+  | .tvf h n _ rs out args is sig => do
     let (vs, m, input) ← TvfArgs.conv D W o args
+    let c ← orRefuse (.external "table function" (n ++ (m.map (" with the model " ++ ·)).getD "")) (D.extern? n sig.context m)
+    if !D.callFits n sig.context m rs args then refuse (.arguments c.callee.fn)
     let q ← orRefuse (.external "table function" n) input
+    if h.cols.length ≠ h.all.length then refuse (.value "ResolvedTVFScan" "column_list" "a column of a type without value semantics" "none")
     if !distinctIds h.cols then bad "ResolvedTVFScan" "an id occurs twice"
     if h.cols.length ≠ is.length then bad "ResolvedTVFScan" "column lists of different lengths"
-    if c.callee.model ≠ m then refuse (.external "table function" (n ++ " with the model " ++ m.getD "(none)"))
+    if c.callee.model ≠ m then bad "ResolvedTVFScan" "another model"
     let r ← orRefuse (.external "table function" n) (tvfRel c vs out.length q)
     checked D o ⟨if is = List.range out.length then r else .project (is.map .col) r, h.cols⟩
   | .orderBy h i is => do
@@ -544,7 +578,7 @@ def Inputs.conv (D : Decls) (W : Withs) (o : Outer) : List (Scan × List Col) �
   | [] => .ok []
   | (s, cs) :: is => do
     let (q, qs) ← both (s.conv D W o >>= fun q => do
-      let ps ← cs.mapM (place (slots q.cols))
+      let ps ← (kept cs).mapM (place (slots q.cols))
       pure (if ps = List.range q.cols.length then q.rel else Rel.project (ps.map .col) q.rel)) (Inputs.conv D W o is)
     .ok (q :: qs)
 
@@ -555,11 +589,13 @@ def TvfArgs.conv (D : Decls) (W : Withs) (o : Outer) : List TvfArg → V (Row ×
     let v ← orRefuse (.value "ResolvedTVFScan" "argument_list" "an argument that is not constant" "constants") (constOf e)
     let (vs, m, q) ← TvfArgs.conv D W o as
     .ok (v :: vs, m, q)
-  | .model n _ :: as => do
+  | .model n i :: as => do
     let (vs, m, q) ← TvfArgs.conv D W o as
     if m.isSome then refuse (.value "ResolvedTVFScan" "argument_list" "two models" "one model")
-    .ok (vs, some n, q)
+    let m ← orRefuse (.external "model" n) (D.model? n i)
+    .ok (vs, some m, q)
   | .relation s cs :: as => do
+    if (kept cs).length ≠ cs.length then refuse (.value "ResolvedTVFScan" "argument_list" "a column of a type without value semantics" "none")
     let p ← s.conv D W o
     let ps ← cs.mapM (place (slots p.cols))
     let (vs, m, q) ← TvfArgs.conv D W o as
@@ -572,7 +608,7 @@ end
 /-- 意味: 読み取りの段階で分かる、関数を断る理由。変換と同じ表を使う。日付の部分の組み合わせなど、引数を見ないと
 分からないものは、変換が断る。 -/
 def Decls.callReasons (D : Decls) (kind : CallKind) (name : String) (sig : Sig) : List ReadRefusal :=
-  if (D.extern? name sig.context).isSome then [] else
+  if D.externs.any fun e => decide (e.name = name ∧ e.context = sig.context) then [] else
   let named (l : List (String × Op)) := (l.lookup name).isSome
   let known := match kind with
     | .scalar => name ∈ lazyNames || named opOf.plain || named opOf.day || named opOf.month || named opOf.year
@@ -584,18 +620,18 @@ def Decls.callReasons (D : Decls) (kind : CallKind) (name : String) (sig : Sig) 
   else [.external (match kind with
     | .scalar => "function" | .aggregate => "aggregate function" | .window => "window function" | .table => "table function") name]
 
-def Decls.env (D : Decls) (foldedCasts : Bool) : Env where
+def Decls.env (D : Decls) : Env where
   call := D.callReasons
   type t := t.sql?.isSome || match t with
     | .enum _ _ => true  -- a part of a date; it is no value, and the conversion accepts it only as such
     | _ => false
-  foldedCasts := foldedCasts
+  spelling := ⟨fun n k => (D.externs.find? fun e => decide (e.name = n ∧ e.context = k)).map (·.spelling), D.model?⟩
 
 /-- 意味: 問い合わせ文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。 -/
 def Stmt.conv (D : Decls) (s : Stmt) : V (List (String × SqlType) × Rel) := do
   let q ← s.scan.conv D [] {}
-  let ps ← s.output.mapM fun c => place (slots q.cols) c.2
   let ts ← s.output.mapM fun c => sqlType c.2.type
+  let ps ← s.output.mapM fun c => place (slots q.cols) c.2
   let r := if ps = List.range q.cols.length then q.rel else Rel.project (ps.map .col) q.rel
   if r.type? D.core [] = some ts then .ok ((s.output.map (·.1)).zip ts, r) else bad "output" "types differ"
 

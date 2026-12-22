@@ -29,7 +29,7 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
     · simp at h
   | table hd n a is =>
     simp only [Scan.conv, bind_ok, bad_else] at h
-    obtain ⟨_, _, _, _, _, _, h⟩ := h; exact checked_cols h
+    obtain ⟨_, _, _, _, _, _, _, h⟩ := h; exact checked_cols h
   | filter hd i p =>
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
@@ -51,8 +51,8 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, _, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
   | setOp hd k is =>
-    simp only [Scan.conv, bind_ok, bad_else] at h
-    obtain ⟨_, _, _, _, _, _, h⟩ := h
+    simp only [Scan.conv, bind_ok, bad_else, refuse_else] at h
+    obtain ⟨_, _, _, _, _, _, _, _, h⟩ := h
     split at h
     · exact checked_cols h
     · split at h
@@ -75,7 +75,7 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
     obtain ⟨_, _, _, _, h⟩ := h; exact checked_cols h
   | tvf hd n a rs out args is sig =>
     simp only [Scan.conv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_cols h
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_cols h
   | orderBy hd i is =>
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
@@ -326,14 +326,14 @@ theorem TvfArgs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Oute
     obtain ⟨v, h1, ⟨vs, m, q⟩, h2, h⟩ := h
     cases h; exact tsim_scalar h1 (TvfArgs.sim hx as h2)
   | .model n k :: as, _, _, _, h => by
-    simp only [TvfArgs.conv, bind_ok, refuse_else] at h
-    obtain ⟨⟨vs, m, q⟩, h2, h3, h⟩ := h
+    simp only [TvfArgs.conv, bind_ok, refuse_else, orRefuse_ok] at h
+    obtain ⟨⟨vs, m, q⟩, h2, h3, m', h4, h⟩ := h
     cases h
     obtain rfl : m = none := by simpa using h3
-    exact tsim_model (TvfArgs.sim hx as h2)
+    exact tsim_model h4 (TvfArgs.sim hx as h2)
   | .relation s cs :: as, _, _, _, h => by
     simp only [TvfArgs.conv, bind_ok, refuse_else] at h
-    obtain ⟨p, h1, ps, h2, ⟨vs, m, q⟩, h3, h4, h⟩ := h
+    obtain ⟨_, p, h1, ps, h2, ⟨vs, m, q⟩, h3, h4, h⟩ := h
     cases h
     obtain rfl : q = none := by simpa using h4
     exact tsim_relation (Scan.sim hx s h1) h2 (TvfArgs.sim hx as h3)
@@ -352,9 +352,9 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     · simp at h
   | .table hd n a is, _, h => by
     simp only [Scan.conv, bind_ok, orRefuse_ok, bad_else] at h
-    obtain ⟨lay, h1, h2, h3, ps, h4, h⟩ := h
+    obtain ⟨lay, h1, _, h2, h3, ps, h4, h⟩ := h
     refine plain_node h fun _ hc hv => ?_
-    have hl : hd.cols.length = is.length := by simpa using h2
+    have hl : hd.cols.length = (hd.at is).length := by simpa using h2
     exact table_sim hx.1 h1 hl (by simpa using h3) (table_places (Nat.le_of_eq hl.symm) (mapM_ok h4)) rfl (by split at hc <;> first | exact hc | exact hc.1) hv
   | .filter hd i p, _, h => by
     simp only [Scan.conv, bind_ok] at h
@@ -390,9 +390,9 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     obtain ⟨q, h1, ⟨ass, hs⟩, h2, ⟨cur, r⟩, h3, P0, h4, h⟩ := h
     exact analytic_node (Scan.sim hx i h1) (fun hO => (Groups.sim hx hO gs h2).1) (fun hO => (Groups.sim hx hO gs h2).2) h3 h4 h
   | .setOp hd k is, _, h => by
-    simp only [Scan.conv, bind_ok, bad_else] at h
-    obtain ⟨h1, h2, qs, h3, q, h4, h⟩ := h
-    have hl : ∀ i ∈ is, i.2.length = hd.cols.length := fun i hi => by
+    simp only [Scan.conv, bind_ok, bad_else, refuse_else] at h
+    obtain ⟨h1, _, _, h2, qs, h3, q, h4, h⟩ := h
+    have hl : ∀ i ∈ is, (kept i.2).length = hd.cols.length := fun i hi => by
       have := h2; simp only [List.any_eq_true, not_exists, not_and] at this
       simpa using this i hi
     split at h
@@ -422,7 +422,7 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     exact with_node hx h1 (by simpa using h2) (by simpa using h3) h
   | .tvf hd n a rs out as is sig, _, h => by
     simp only [Scan.conv, bind_ok, orRefuse_ok, refuse_else, bad_else] at h
-    obtain ⟨c, h1, ⟨vs, m, q0⟩, h2, q, h3, h4, h5, h6, r, h7, h⟩ := h
+    obtain ⟨⟨vs, m, q0⟩, h2, c, h1, _, q, h3, _, h4, h5, h6, r, h7, h⟩ := h
     cases h3
     obtain rfl : c.callee.model = m := by simpa using h6
     exact tvf_node h1 (TvfArgs.sim hx as h2) (by simpa using h4) (by simpa using h5) h7 h

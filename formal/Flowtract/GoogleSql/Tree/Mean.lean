@@ -47,7 +47,7 @@ def meaning (D : Decls) (w : World) (node : String) : Meaning where
     ((∃ i < rows.length, ∃ e ∈ (fn.run w s sh rows i).errs, res = .error e) ∨
       ((∀ i < rows.length, (fn.run w s sh rows i).ok = true) ∧ res = .ok ((List.range rows.length).map fun i => (fn.run w s sh rows i).val)))
   tvf n context args res := ∃ (s : Site) (c : Contract) (consts : Core.Row) (rows : List (List Value)),
-    s.node = node ∧ D.extern? n context = some c ∧ Given args = some (consts, c.callee.model, some rows) ∧
+    s.node = node ∧ D.extern? n context c.callee.model = some c ∧ Given D args = some (consts, c.callee.model, some rows) ∧
     match c.form with
       | .table _ _ => res = (w.ext s c.callee ⟨consts, rows⟩).mapError fun _ => .external
       | .rowwise _ _ => ∃ out : List (Except Err Core.Table), Core.Each (fun r a => ∃ s' : Site, s'.node = node ∧ a = w.ext s' c.callee ⟨consts, [r]⟩) rows out ∧
@@ -56,10 +56,10 @@ def meaning (D : Decls) (w : World) (node : String) : Meaning where
       | _ => False
 where
   /-- The constants, the model and the table of a call. -/
-  Given : List ArgVal → Option (Core.Row × Option String × Option (List (List Value)))
+  Given (D : Decls) : List ArgVal → Option (Core.Row × Option String × Option (List (List Value)))
     | [] => some ([], none, none)
-    | .scalar v :: as => (Given as).map fun x => (v :: x.1, x.2)
-    | .model n :: as => (Given as).bind fun x => if x.2.1.isSome then none else some (x.1, some n, x.2.2)
-    | .relation rows :: as => (Given as).bind fun x => if x.2.2.isSome then none else some (x.1, x.2.1, some rows)
+    | .scalar v :: as => (Given D as).map fun x => (v :: x.1, x.2)
+    | .model n i :: as => (Given D as).bind fun x => if x.2.1.isSome then none else (D.model? n i).map fun m => (x.1, some m, x.2.2)
+    | .relation rows :: as => (Given D as).bind fun x => if x.2.2.isSome then none else some (x.1, x.2.1, some rows)
 
 end Flowtract.GoogleSql.Tree
