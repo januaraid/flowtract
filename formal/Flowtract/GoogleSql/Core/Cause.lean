@@ -11,9 +11,138 @@ and the kind of the error. The list is computed from the same definitions as the
 `causes_err`: every cause listed is an error of that run. Nothing says that a listed cause is the
 only one, and an error that no expression raises (a sum, a subquery with more than one row, an
 external call) is listed with its operator only.
+
+Inside an expression the place goes down to the call that raises the error: `Expr.raised` lists
+exactly the errors of the evaluation (`Expr.raised_errs`), each with the position of the call.
 -/
 
 namespace Flowtract.GoogleSql.Core
+
+/-- The operands of an expression, in the order `Cause.sub` counts them. -/
+def Expr.kids : Expr → List Expr
+  | .col _ | .outer _ | .lit .. => []
+  | .call _ as | .safe _ as | .conn _ as => as
+  | .ite c a b => [c, a, b]
+  | .ifNull a b => [a, b]
+
+/-- 意味: 式の中の、位置 `path` の部分式。空の並びは式の全体。 -/
+def Expr.at : Expr → List Nat → Option Expr
+  | e, [] => some e
+  | e, i :: path => match e.kids[i]? with
+    | some k => k.at path
+    | none => none
+
+/-- An error and the place of the subexpression that raises it. -/
+abbrev Raised := List Nat × Err
+
+/-- The place seen from the expression whose operand number `i` this is. -/
+def Raised.under (i : Nat) (x : Raised) : Raised := (i :: x.1, x.2)
+
+/-- The errors of a function itself, when its operands have values. -/
+def ownRaised (d : EDen) (as : List EDen) : List Raised :=
+  (d.errs.drop (as.flatMap (·.errs)).length).map (([], ·))
+
+mutual
+/-- **Which part of an expression raises an error.**
+
+意味: 行 `c` の上で式を評価するときに起こりうるエラーと、それを起こす部分式の位置。オペランドのエラーは、そのオペランドの中の
+位置で、関数自身のエラーは、その呼び出しの位置で挙げる。 -/
+def Expr.raised (env : Env) (out c : Cells) : Expr → List Raised
+  | .col i => (cellAt c i).errs.map (([], ·))
+  | .outer i => (cellAt out i).errs.map (([], ·))
+  | .lit _ _ => []
+  | .call f as => Expr.raisedList env out c 0 as ++ ownRaised (.call (f.app env) (Expr.evalList env out c as)) (Expr.evalList env out c as)
+  | .safe f as => Expr.raisedList env out c 0 as ++ ownRaised (.safeCall (f.app env) (Expr.evalList env out c as)) (Expr.evalList env out c as)
+  | .conn _ es => Expr.raisedConn env out c 0 es
+  | .ite q a b =>
+    let d := q.eval env out c
+    (q.raised env out c).map (Raised.under 0) ++
+      if !d.ok then [] else if !d.val.isBoolish then [([0], .typeMismatch)]
+      else if d.val.isTrue then (a.raised env out c).map (Raised.under 1) else (b.raised env out c).map (Raised.under 2)
+  | .ifNull a b =>
+    let d := a.eval env out c
+    (a.raised env out c).map (Raised.under 0) ++
+      if d.ok ∧ d.val = none then (b.raised env out c).map (Raised.under 1) else []
+def Expr.raisedList (env : Env) (out c : Cells) (i : Nat) : List Expr → List Raised
+  | [] => []
+  | e :: es => (e.raised env out c).map (Raised.under i) ++ Expr.raisedList env out c (i + 1) es
+/-- As `raisedList`; an operand of AND and OR that is no BOOL is an error at the operand. -/
+def Expr.raisedConn (env : Env) (out c : Cells) (i : Nat) : List Expr → List Raised
+  | [] => []
+  | e :: es => (e.raised env out c).map (Raised.under i) ++
+      (if (e.eval env out c).val.isBoolish then [] else [([i], .typeMismatch)]) ++ Expr.raisedConn env out c (i + 1) es
+end
+
+theorem EDen.call_errs_prefix (f : List Value → Except Err Value) (as : List EDen) :
+    ∃ l, (EDen.call f as).errs = as.flatMap (·.errs) ++ l := by
+  unfold EDen.call EDen.ofRes
+  split
+  · split
+    · exact ⟨[], by simp⟩
+    · exact ⟨_, rfl⟩
+  · exact ⟨[], by simp⟩
+
+theorem ownRaised_errs {d : EDen} {as : List EDen} (h : ∃ l, d.errs = as.flatMap (·.errs) ++ l) :
+    as.flatMap (·.errs) ++ (ownRaised d as).map (·.2) = d.errs := by
+  obtain ⟨l, h⟩ := h
+  simp [ownRaised, h, Function.comp_def]
+
+theorem raised_under {l : List Raised} {i : Nat} : (l.map (Raised.under i)).map (·.2) = l.map (·.2) := by
+  simp [Raised.under, Function.comp_def]
+
+theorem raised_snd {i : Nat} : (fun x : Raised => x.2) ∘ Raised.under i = fun x => x.2 := rfl
+
+mutual
+/-- 題名: 式の評価で起こりうるエラーは、どれも、それを起こす部分式の位置つきで、過不足なく挙がる
+
+**The errors listed with their places are exactly those of the evaluation**, in the same order. A
+stated call of a function is therefore the one that raises the error, and none is left out.
+
+変数:
+* `env` — 実行の環境（実行日）。例: 2026-01-01 の実行
+* `out` — 外側の行。例: サブクエリの外なので空
+* `c` — 式を評価する行。例: 金額が INT64 の最大値の行 -/
+theorem Expr.raised_errs (env : Env) (out c : Cells) : ∀ e : Expr, (e.raised env out c).map (·.2) = (e.eval env out c).errs
+  | .col i => by unfold Expr.raised Expr.eval; simp [Function.comp_def]
+  | .outer i => by unfold Expr.raised Expr.eval; simp [Function.comp_def]
+  | .lit _ _ => rfl
+  | .call f as => by
+    unfold Expr.raised Expr.eval
+    rw [List.map_append, Expr.raisedList_errs env out c 0 as, ownRaised_errs (EDen.call_errs_prefix _ _)]
+  | .safe f as => by
+    unfold Expr.raised Expr.eval
+    rw [List.map_append, Expr.raisedList_errs env out c 0 as, ownRaised_errs (d := .safeCall _ _) (EDen.call_errs_prefix _ _)]
+  | .conn abs es => by
+    unfold Expr.raised Expr.eval
+    rw [EDen.conn_errs, Expr.raisedConn_errs env out c 0 es]
+  | .ite q a b => by
+    rw [Expr.raised, Expr.eval]
+    simp only [List.map_append, raised_under, q.raised_errs env out c, EDen.ite]
+    have ha := a.raised_errs env out c
+    have hb := b.raised_errs env out c
+    generalize q.eval env out c = d at *
+    cases d.ok <;> cases d.val.isBoolish <;> cases d.val.isTrue <;> simp [raised_snd, ha, hb]
+  | .ifNull a b => by
+    rw [Expr.raised, Expr.eval]
+    simp only [List.map_append, raised_under, a.raised_errs env out c, EDen.ifNull]
+    have hb := b.raised_errs env out c
+    generalize a.eval env out c = d at *
+    cases h1 : d.ok <;> by_cases h : d.val = none <;> simp [h, raised_snd, hb]
+theorem Expr.raisedList_errs (env : Env) (out c : Cells) : ∀ (i : Nat) (es : List Expr),
+    (Expr.raisedList env out c i es).map (·.2) = (Expr.evalList env out c es).flatMap (·.errs)
+  | _, [] => rfl
+  | i, e :: es => by
+    unfold Expr.raisedList Expr.evalList
+    simp only [List.map_append, raised_under, e.raised_errs env out c, Expr.raisedList_errs env out c (i + 1) es, List.flatMap_cons]
+theorem Expr.raisedConn_errs (env : Env) (out c : Cells) : ∀ (i : Nat) (es : List Expr),
+    (Expr.raisedConn env out c i es).map (·.2) =
+      (Expr.evalList env out c es).flatMap fun d => d.errs ++ if d.val.isBoolish then [] else [.typeMismatch]
+  | _, [] => rfl
+  | i, e :: es => by
+    unfold Expr.raisedConn Expr.evalList
+    simp only [List.map_append, raised_under, e.raised_errs env out c, Expr.raisedConn_errs env out c (i + 1) es, List.flatMap_cons]
+    cases (e.eval env out c).val.isBoolish <;> simp
+end
 
 /-- **A place where an error is possible.**
 
@@ -21,6 +150,8 @@ namespace Flowtract.GoogleSql.Core
 * `path` — 実行計画の中の演算の位置。根から、何番目の入力に進むかの並び。
 * `expr` — エラーになる式の、その演算の式の中での番号（先頭が 0）。式ではなく演算そのもの（合計、行が 2 つ以上ある
   サブクエリ、外部の処理など）のエラーなら「なし」。
+* `sub` — その式の中で、エラーを起こす関数の呼び出しの位置。式の全体から、何番目のオペランドに進むかの並びで、空なら式の
+  全体。
 * `row` — その式を評価した行。演算そのもののエラーなら空。まだ計算されていない列は「なし」。
 * `err` — エラーの種類。
 
@@ -28,6 +159,7 @@ namespace Flowtract.GoogleSql.Core
 structure Cause where
   path : List Nat
   expr : Option Nat
+  sub : List Nat := []
   row : Cells := []
   err : Err
   deriving DecidableEq
@@ -61,11 +193,23 @@ def Rel.at : Rel → List Nat → Option Rel
 
 /-- The errors of the expressions of one operator, with their rows. -/
 def exprCauses (path : List Nat) (env : Env) (out : Cells) (es : List Expr) (cs : List Cells) : List Cause :=
-  cs.flatMap fun c => es.zipIdx.flatMap fun e => (e.1.eval env out c).errs.map fun x => ⟨path, some e.2, c, x⟩
+  cs.flatMap fun c => es.zipIdx.flatMap fun e => (e.1.raised env out c).map fun x => ⟨path, some e.2, x.1, c, x.2⟩
+
+/-- The first of every error. It gives the head of the list before it looks at the rest (`eraseDups` does not), so
+that a cause is found by computation where later errors depend on answers that are not listed. -/
+def firsts : List Err → List Err
+  | [] => []
+  | e :: es => e :: (firsts es).filter (· != e)
+
+theorem mem_firsts {x : Err} : ∀ {es : List Err}, x ∈ firsts es ↔ x ∈ es
+  | [] => Iff.rfl
+  | e :: es => by
+    simp only [firsts, List.mem_cons, List.mem_filter, mem_firsts (es := es), bne_iff_ne]
+    by_cases h : x = e <;> simp [h]
 
 /-- What the inputs do not explain: the errors of the operator itself. -/
 def ownCauses (path : List Nat) (errs : List Err) (known : List Cause) : List Cause :=
-  (errs.filter fun e => !(known.map (·.err)).contains e).eraseDups.map fun e => ⟨path, none, [], e⟩
+  (firsts (errs.filter fun e => !(known.map (·.err)).contains e)).map fun e => ⟨path, none, [], [], e⟩
 
 /-- The causes of an operator, from those of its inputs, its expressions with the rows they are
 evaluated on, and all its errors. -/
@@ -120,17 +264,17 @@ theorem allCauses_err {path : List Nat} {env : Env} {out : Cells} {below : List 
   · exact h1 c hc
   · simp only [exprCauses, List.mem_flatMap, List.mem_map] at hc
     obtain ⟨r, hr, e, he, x, hx, rfl⟩ := hc
-    refine h2 x ?_
+    refine h2 x.2 ?_
     simp only [errsOn, exprsOf, List.mem_flatMap, List.mem_map]
-    exact ⟨r, hr, _, ⟨e.1, List.fst_mem_of_mem_zipIdx he, rfl⟩, hx⟩
-  · simp only [ownCauses, List.mem_map, List.mem_eraseDups, List.mem_filter] at hc
+    exact ⟨r, hr, _, ⟨e.1, List.fst_mem_of_mem_zipIdx he, rfl⟩, e.1.raised_errs env out r ▸ List.mem_map_of_mem hx⟩
+  · simp only [ownCauses, List.mem_map, mem_firsts, List.mem_filter] at hc
     obtain ⟨e, ⟨he, -⟩, rfl⟩ := hc
     exact he
 
 theorem ownCauses_err {path : List Nat} {errs : List Err} {known : List Cause} :
     ∀ c ∈ ownCauses path errs known, c.err ∈ errs := by
   intro c hc
-  simp only [ownCauses, List.mem_map, List.mem_eraseDups, List.mem_filter] at hc
+  simp only [ownCauses, List.mem_map, mem_firsts, List.mem_filter] at hc
   obtain ⟨e, ⟨he, -⟩, rfl⟩ := hc
   exact he
 

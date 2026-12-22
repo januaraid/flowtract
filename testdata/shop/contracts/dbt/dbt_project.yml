@@ -1,0 +1,16 @@
+# Fictional online shop. No real project, data, model or credentials.
+name: shop_contracts
+version: "1.0.0"
+config-version: 2
+profile: shop
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  shop_contracts:
+    mart:
+      +schema: mart

@@ -27,6 +27,9 @@ structure St where
   problems : Array Problem := #[]
   /-- The axioms each constant depends on, as far as computed. -/
   axioms : Std.HashMap Name NameSet := {}
+  /-- Closed subterms already converted. Their `Tm` does not depend on where they stand; equality of
+  the key includes the names of binders. -/
+  closed : Std.HashMap ExprStructEq Tm := {}
 
 abbrev ConvM := StateRefT St MetaM
 
@@ -57,9 +60,21 @@ def bk : BinderInfo → BinderKind
 
 def mdataText (d : MData) : String := toString (format d)
 
+mutual
 /-- The `Tm` of an expression. Binders are entered, so that the type of a domain can be
 asked for; a bound variable is its distance to its binder. -/
 partial def conv (stack : Array (FVarId × String)) (e : Expr) : ConvM Tm := do
+  let compound := match e with
+    | .app .. | .lam .. | .forallE .. | .letE .. => true
+    | _ => false
+  if compound && !e.hasFVar && !e.hasLooseBVars then
+    if let some t := (← get).closed[ExprStructEq.mk e]? then return t
+    let t ← convStep stack e
+    modify fun s => { s with closed := s.closed.insert ⟨e⟩ t }
+    return t
+  convStep stack e
+
+partial def convStep (stack : Array (FVarId × String)) (e : Expr) : ConvM Tm := do
   match e with
   | .bvar i => pure (.other s!"loose bound variable {i}")
   | .fvar id =>
@@ -96,6 +111,7 @@ partial def conv (stack : Array (FVarId × String)) (e : Expr) : ConvM Tm := do
     let x ← nameStr n
     withLetDecl n ty v fun fv => do
       return .bind x ty' v' (← conv (stack.push (fv.fvarId!, x)) (b.instantiate1 fv)) nd
+end
 
 /-! ## Axioms
 

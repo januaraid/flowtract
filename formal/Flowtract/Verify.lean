@@ -1,6 +1,8 @@
+import Flowtract.Schema.Nested
 import Flowtract.Obligation
 import Flowtract.Translate.Delivered
 import Flowtract.GoogleSql.Core.Established
+import Flowtract.GoogleSql.Core.WrittenRun
 
 /-!
 # Flowtract.Verify — the proof goals of a run
@@ -62,26 +64,20 @@ def Model.Describes (m : Model) (all : List GoogleSql.Core.Contract) : Prop :=
 /-! ## The rows of an input table -/
 
 mutual
-/-- 意味: 値の中の、REQUIRED と宣言された STRUCT の欄に NULL が無いこと。値が STRUCT でなければ、何も求めない。 -/
-def honours : Schema.ColType → Datum → Bool
-  | .struct fs, .struct vs => fieldsHonour fs vs
-  | _, _ => true
-def fieldsHonour : List Schema.Field → List (Option Datum) → Bool
-  | .mk _ t m :: fs, v :: vs => modeHonoured m v && (match m, v with
-      | .repeated, some (.arr xs) => xs.all fun x => x.elim true (honours t)
-      | _, some d => honours t d
-      | _, none => true) && fieldsHonour fs vs
-  | _, _ => true
-/-- 意味: REQUIRED と宣言された場所の値が NULL でないこと。NULL の配列が無いことは、入力の行の定義（`Row.Stored`）が
-別に述べる。 -/
-def modeHonoured : Schema.Mode → Option Datum → Bool
-  | .required, v => v.isSome
-  | _, _ => true
+/-- 意味: 値の形（NULL、STRUCT、配列、それ以外）。モードの規則 `Schema.admits` が読むのは、形だけである。 -/
+def shapeOf : Datum → Schema.Shape
+  | .struct vs => .struct (shapesOf vs)
+  | .arr vs => .array (shapesOf vs)
+  | .bool _ | .int _ | .float _ | .str _ | .date _ | .timestamp _ | .json _ => .leaf
+def shapesOf : List (Option Datum) → List Schema.Shape
+  | [] => []
+  | none :: vs => .null :: shapesOf vs
+  | some d :: vs => shapeOf d :: shapesOf vs
 end
 
 /-- 意味: 入力の行の、1 つの列の値が、宣言されたモードに合うこと。STRUCT の中の欄のモードも含む。 -/
 def columnHonoured (c : Schema.Column) (v : Option Datum) : Bool :=
-  fieldsHonour [.mk c.name c.type c.mode] [v]
+  Schema.admits c.mode c.type (v.elim .null shapeOf)
 
 /-- **A row an input table can hold**, as the model shows it.
 
@@ -144,7 +140,7 @@ theorem InputRow.notNull {t : Schema.Table} {r : Row} (h : InputRow t r) {i : Na
     | required =>
       have := List.all_eq_true.1 h.modes ((c, ty), none)
         (List.mem_iff_getElem?.2 ⟨i, List.getElem?_zip_eq_some.2 ⟨hc, hn⟩⟩)
-      simp [columnHonoured, fieldsHonour, modeHonoured, hmode] at this
+      simp [columnHonoured, Schema.admits, hmode] at this
     | repeated =>
       have hty : ∃ e, ty = .array e := by
         obtain ⟨c', -, hc'⟩ := List.mem_filterMap.1 (List.mem_of_getElem? hc)
@@ -186,6 +182,9 @@ structure Runs (m : Model) (all : List GoogleSql.Core.Contract) (as : List Assum
 
 /-- 意味: モデルの 1 回の実行。結果の行、成功したかどうか、起こりうるエラー。 -/
 def Model.run (m : Model) (E : RunWorld) (db : Database) (st : Nat → Step) : GoogleSql.Core.Run := Closure.run E m.nodes m.target st db
+
+/-- 意味: モデルの 1 回の実行を、どの条件も問い合わせに書かれた位置で評価したもの。エンジンが条件を早く評価しない実行である。 -/
+def Model.written (m : Model) (E : RunWorld) (db : Database) (st : Nat → Step) : GoogleSql.Core.Run := Closure.written E m.nodes m.target st db
 
 /-- 意味: 事後条件の証明目標。対象になるどの実行についても、成功したなら、できあがった対象は要件の文の条件を満たす。 -/
 def postGoal (m : Model) (all : List GoogleSql.Core.Contract) (rd : ReqDef) (as : List AssumptionDef) : Prop :=

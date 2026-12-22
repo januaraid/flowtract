@@ -234,9 +234,12 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       match n.2 with
       | .view q _ => ((n.1, acc.1.plan q) :: acc.1, acc.2)
       | .table q _ => (acc.1, acc.2 ++ [(n.1, (acc.1.plan q).push [])])).2
-  -- `Closure.Goal.tables` applies: the target is a table and no table has an array column
-  let byTables := GoogleSql.Core.Closure.hasTable i.model.nodes i.model.target &&
-    i.model.nodes.all fun n => n.2.cols.all GoogleSql.Core.SqlType.storedAsIs
+  -- the target is a table: one step per table. `Closure.Goal.tables` if no table has an array column (the stored rows are
+  -- those of the query), else `Closure.Goal.storedTables`
+  let byTables := GoogleSql.Core.Closure.hasTable i.model.nodes i.model.target
+  let asIs := i.model.nodes.all fun n => n.2.cols.all GoogleSql.Core.SqlType.storedAsIs
+  let goalLemma := if asIs then "Closure.Goal.tables" else "Closure.Goal.storedTables"
+  let stepLemma := if asIs then "Closure.Steps.table" else "Closure.StoredSteps.table"
   let all := i.contractsTerm
   let asNames (as : List Lean.Name) : String := "[" ++ ", ".intercalate (as.map (·.toString)) ++ "]"
   -- the first proposition, for the names in the skeletons
@@ -265,9 +268,10 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
   let hints := section_ "One way to start (not a rule)"
     (["`goals_iff` says that normal execution and a postcondition under the same assumptions are one statement, `Closure.Goal`. " ++
         (if byTables then
-          "`Closure.Goal.tables` turns it into one step per table, in the order of the pipeline (`Closure.Steps.table`). At a table there are two things to show:"
+          "`" ++ goalLemma ++ "` turns it into one step per table, in the order of the pipeline (`" ++ stepLemma ++ "`). At a table there are two things to show" ++
+            (if asIs then ":" else ", and because a table has an ARRAY column a third: that every row can be stored (an array with a NULL element cannot; `Datum.write_array`). The table then holds `rows.filterMap (·.write cols)`, in which a NULL array has become an empty one:")
          else
-          "**The model of this run is not of the shape `Closure.Goal.tables` covers** (the target is a logical view, or a table has an ARRAY column): use `Closure.holds_view` or open `Closure.Holds`; the skeleton below only illustrates the lemmas."),
+          "**The model of this run is not of the shape `Closure.Goal.tables` covers** (the target is a logical view): use `Closure.holds_view` or open `Closure.Holds`; the skeleton below only illustrates the lemmas."),
       "",
       "1. **No error is possible**: the plan's `Rel.Risks`. It asks, operator by operator, that every expression is safe on every row the operator reads — also on the rows a condition drops. `exprsSafe_static (by decide)` settles expressions that cannot fail (columns, literals, comparisons, IS NULL, AND/OR/NOT). What is left is arithmetic from bounds, SUM (`SumFits`), scalar subqueries and external calls.",
       "2. **The rows**: `he` says that no error is possible, and then the rows of an operator are the documented ones: `Rel.project_rows he`, `Rel.filter_rows`, `Rel.scan_rows`, `Rel.join_rows`, `Rel.agg_rows`, `Rel.first_rows` (the first row per key by ROW_NUMBER), `Rel.call_rows`, `Rel.rowwise_rows`. State what you need of the rows of a table before you go on to the next one.",
@@ -293,7 +297,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "theorem both : Closure.Goal (" ++ ns ++ ".model.decls " ++ all ++ ") " ++ ns ++ ".model.required " ++ ns ++ ".model.nodes " ++ ns ++ ".model.target\n" ++
         "    (assumeOf " ++ ns ++ ".model " ++ asNames firstStated ++ ") (postOf " ++ firstStatement ++ ") := by\n" ++
         (if !byTables then "  sorry\n\n" else
-          "  refine Closure.Goal.tables fun E db hE _ _ ha => ?_\n" ++
+          "  refine " ++ goalLemma ++ " fun E db hE _ _ ha => ?_\n" ++
           "  -- the input tables exist, and their rows have the declared types\n" ++
           String.join (tables.map fun (t, k) =>
             "  obtain ⟨rows" ++ k ++ ", hdb" ++ k ++ ", hrows" ++ k ++ "⟩ := inputsConform_iff.1 ha.1 _ (List.getElem_mem (l := " ++ ns ++ ".model.inputs) (n := " ++ toString (k.toNat! - 1) ++ ") (by decide))\n" ++
@@ -302,8 +306,9 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
           String.join (plans.zipIdx.map fun (n, k) =>
             let k := toString (k + 1)
             "  -- " ++ inComment n.1 ++ "\n" ++
-            "  refine Closure.Steps.table plan" ++ k ++ " fun ch" ++ k ++ " => ⟨?_, fun he" ++ k ++ " t" ++ k ++ " h" ++ k ++ " => ?_⟩\n" ++
-            "  · -- no error is possible: `exprsSafe_static (by decide)` where nothing can fail\n    sorry\n") ++
+            "  refine " ++ stepLemma ++ " plan" ++ k ++ " fun ch" ++ k ++ " => ⟨?_, fun he" ++ k ++ " => " ++ (if asIs then "" else "⟨?_, ") ++ "fun t" ++ k ++ " h" ++ k ++ " => ?_" ++ (if asIs then "⟩" else "⟩⟩") ++ "\n" ++
+            "  · -- no error is possible: `exprsSafe_static (by decide)` where nothing can fail\n    sorry\n" ++
+            (if asIs then "" else "  · -- every row can be stored\n    sorry\n")) ++
           "  refine ⟨t" ++ toString plans.length ++ ", by simp [Database.set, " ++ ns ++ ".model], ?_⟩\n" ++
           "  -- the statement about the final table\n  sorry\n\n") ++
         "theorem myRun : runGoal " ++ ns ++ ".model " ++ all ++ " " ++ asNames firstStated ++ " := (goals_iff.2 both).1\n\n" ++
@@ -329,7 +334,8 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       i.translation.contracts.map (fun c => "* " ++ contractStatement all c) ++
       ["",
        "In a proof `hE : E.Conforms …` gives it: `hE <node> <contract> <it is in the list>` is `Contract.Holds`, whose `permits` speaks about one call. That a contract can be met at all (`Contract.Realizable`) is part of the satisfiability theorem.",
-       "**Do not change a contract in order to make a proof pass.** A contract that promises what the processing is not known to do makes the result worthless, and one that restates the requirement proves nothing. If a clause is missing, report which one, what it would say and how it could be confirmed; the owner decides."])
+       "For a processing that gives exactly one row per input row (`rowwise` with `card` one), `Rel.rowwise_once` and `Rel.rowwise_once_map` turn this into: every input row once, with values the contract permits added.",
+       "**Do not change a contract in order to make a proof pass**: the rule `contractSaysWhatIsKnown` below."])
   let rules := section_ "Rules"
     (["* The proof method is free. Only the final theorem is checked: by the Lean kernel, again, in a fresh environment.",
       "* Allowed axioms: " ++ ", ".intercalate (allowedAxioms.map fun a => "`" ++ a.toString ++ "`") ++ ". A theorem that depends on any other axiom is not accepted. An omitted proof (`sorry`) is such a dependence.",
@@ -374,7 +380,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "* `answers`: what the run gets from external processing, one item per call the run makes (node, place in its query, function, constant arguments, rows, and the result or `none` for a failure). Leave it out when the SQL calls nothing external. **Every answer is an assumption about the outside that the contract permits; the real function need not behave so**, and the report says it;",
       "* `days`: the day of the run per node (days since 1970-01-01), only for a query with CURRENT_DATE;",
       "* `shown`: what the run shows, `.success <rows of the target>` or `.failure <kind of error>` (`.overflow`, `.divByZero`, …);",
-      "* `cause` (optional, for a failure): `some ⟨\"<node>\", ⟨<path to the operator>, <expression>, <row>, <kind of error>⟩⟩`, the place of the error. It is then confirmed with the rest, as one cause and not as the only one. Data for a proposition of the kind `post` state none;",
+      "* `cause` (optional, for a failure): `some ⟨\"<node>\", ⟨<path to the operator>, <expression>, <place inside the expression>, <row>, <kind of error>⟩⟩`, the place of the error. The path goes from the root of the plan to the operator (which input, counted from 0); the expression is `some <number>`, or `none` when the operator itself fails (a SUM, an external call); the place inside the expression goes from the whole expression to the call that fails (which operand, counted from 0; `[]` is the whole expression). It is then confirmed with the rest, as one cause and not as the only one, and the report names the function. Data for a proposition of the kind `post` state none;",
       "* `note` (optional): what goes wrong, in your words; it is not checked.",
       "",
       "The theorem is",
@@ -388,7 +394,9 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      ["",
       "Values are written `Value.int 7`, `Value.int (-3)`, `Value.bool true`, `Value.str \"a\"`, `none` for NULL, and `some (.date 0)`, `some (.timestamp 0)`, `some (.float (.ofBits 0))`, `some (.arr [ … ])`, `some (.struct [ … ])`. The data are read as written: no computation and no reference to another constant (also no `{ x with … }`). Use few rows and simple values.",
       "",
-      "The run is a computation, so the theorem usually is one too: `postRefutes_of` and `runRefutes_of` take the world for what the data do not list (`plainWorld`), the choices of the engine (`fun _ => {}`: none), `rfl`, `by decide` for the well-formedness of the data, and `by same_run` for what the run shows. If `same_run` is refused, the run does not show what the data say: `#eval (" ++ ns ++ ".model.run (myCounterexample.world plainWorld) myCounterexample.db fun _ => {})` prints it (remove the `#eval` afterwards), and `askWorld` in the place of `plainWorld` prints the external calls that are not listed.",
+      "* `reference` (`.written` by default): which evaluation shows the violation. `.written` says that the run follows the SQL as it is written, every operator after the one it reads from and every branch only when it is taken. `.early` says that it needs the freedom the documentation leaves to the engine (an expression computed for a row a condition drops, an operand of AND computed although another one decides). Try `.written` first; the report tells the two apart, and `.early` is the weaker finding.",
+      "",
+      "The run is a computation, so the theorem usually is one too: `postRefutes_of` and `runRefutes_of` take the world for what the data do not list (`plainWorld`), the choices of the engine (`fun _ => {}`: none), `rfl`, `by decide` for the well-formedness of the data, and `by same_run` for what the run shows. If `same_run` is refused, the run does not show what the data say (or shows it only with `reference := .early`): `#eval (" ++ ns ++ ".model.run (myCounterexample.world plainWorld) myCounterexample.db fun _ => {})` prints it (remove the `#eval` afterwards), and `askWorld` in the place of `plainWorld` prints the external calls that are not listed.",
       "",
       "**An error on a row a condition drops.** " ++ droppedRowLimit ++ "",
       "",
@@ -425,7 +433,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
      ["",
       "What Flowtract confirms before it reports \"counterexample\": the theorem exists, the kernel accepts it as a proof of the refutation for the model of **this** run (a theorem about another model — the SQL before a change, for example — is not accepted), for the statement, for the assumptions the goal of the proposition is stated under (common and individual; for normal execution all stated assumptions) and for the data it read from your constant, a stated cause included; allowed axioms only. A candidate that is not confirmed is reported as not confirmed, never as a counterexample. `verify` then ends with exit code 1 and prints the input rows, the result, what is violated and, for a failure, the confirmed cause; in the JSON report every value carries its type, and an INT64 value is a text of decimal digits, never a JSON number.",
       "",
-      "A confirmed counterexample is a counterexample **in the formal model**. It is not a reproduction on BigQuery, and a reproduction is not a condition of the confirmation: the model permits every result the documented semantics does not exclude, so a run it permits need not occur on a real system. That a complete input database of the formal model exists for your input (all declared columns, also those left out of the value model) is a theorem of the specification (`Flowtract.Verify.counterexample_realizable`); whether such data can exist in the real environment is not confirmed. **A row of your input must not hold NULL in a column declared REQUIRED**: such an input cannot be the content of a table with the declared schema, and a candidate with one is never confirmed (the report names the columns). The proof goals speak about the same inputs: that such a column holds no NULL is a premise of every goal, so an input with NULL there neither has to be covered by a proof nor refutes one. Where your cause states a `call`, confirmed is that a call of that function inside the expression of the stated part gives the stated error on the stated argument values and that this error is a permitted result of the whole expression; not that it is the only one. Say so when you report it. Your `note` is printed as your explanation, marked as not checked."])
+      "A confirmed counterexample is a counterexample **in the formal model**. It is not a reproduction on BigQuery, and a reproduction is not a condition of the confirmation: the model permits every result the documented semantics does not exclude, so a run it permits need not occur on a real system. That a complete input database of the formal model exists for your input (all declared columns, also those left out of the value model) is a theorem of the specification (`Flowtract.Verify.counterexample_realizable`); whether such data can exist in the real environment is not confirmed. **A row of your input must not hold NULL in a column declared REQUIRED**: such an input cannot be the content of a table with the declared schema, and a candidate with one is never confirmed (the report names the columns). The proof goals speak about the same inputs: that such a column holds no NULL is a premise of every goal, so an input with NULL there neither has to be covered by a proof nor refutes one. Where you state a cause, confirmed is that this call can raise this error on this row in the shown run; not that it is the only cause. Say so when you report it. Your `note` is printed as your explanation, marked as not checked."])
   let check := section_ "How to check your work"
     (["Two commands of the product check your work. Both build the Lean project with `lake` into the build area of Flowtract inside the project (the directory `.flowtract`; your own build directory `.lake/build` is neither read nor changed) — first the modules of the specification named in `flowtract.toml`, then, separately, the modules of the proofs — and translate the compiled SQL again. Every run compiles the modules of the project again from their sources (the modules of the packages the project requires are not built again), and the kernel is asked about every theorem in every run. Their form, with the paths as placeholders:", ""] ++
      fenced "" (commandForm "check" [("artifact", "proof")] info ++ "\n" ++ commandForm "verify" [] info) ++

@@ -5,7 +5,8 @@ import Flowtract.GoogleSql.Core.Cases.ChurnScore
 # Flowtract.Examples.Counterexamples — representative counterexamples
 
 * `overflow_refutes` — an overflow in the select list, on a row the filter drops: the run fails in the
-  model, and the place of the error is confirmed with it.
+  model, and the place of the error is confirmed with it. The failure rests on an early evaluation
+  (`overflow_only_early`), and the data say so.
 * `null_score_refutes` — a prediction under a contract that permits a NULL score: the counterexample
   names the answer it assumes of the function.
 -/
@@ -26,10 +27,15 @@ def guarded : Model where
 def largest : Counterexample where
   inputs := [("raw.t", [[Value.int 9223372036854775807, Value.bool false]])]
   shown := .failure .overflow
-  cause := some ⟨"mart.t", ⟨[], some 0, [some (Value.int 9223372036854775807), some (Value.bool false)], .overflow⟩⟩
+  cause := some ⟨"mart.t", ⟨[], some 0, [], [some (Value.int 9223372036854775807), some (Value.bool false)], .overflow⟩⟩
+  reference := .early
 
 theorem overflow_refutes : runRefutes guarded [] [] largest :=
   runRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)
+
+/-- The claim that the evaluation in the written order fails too is refuted: that run succeeds, without a row. -/
+theorem overflow_only_early : (guarded.written plainWorld largest.db fun _ => {}).ok = true ∧
+    (guarded.written plainWorld largest.db fun _ => {}).rows = [] := by decide
 
 /-! ## An answer the contract permits -/
 

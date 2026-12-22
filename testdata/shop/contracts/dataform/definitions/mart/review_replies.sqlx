@@ -1,0 +1,13 @@
+config {
+  type: "table",
+  schema: "mart",
+  description: "A drafted reply for every review, written by a remote language model."
+}
+
+SELECT
+  review_id,
+  ml_generate_text_llm_result AS reply
+FROM ML.GENERATE_TEXT(
+  MODEL `flowtract-fixture.ml.writer`,
+  (SELECT review_id, CONCAT('Draft a short reply to this review: ', IFNULL(body, '')) AS prompt FROM ${ref("raw", "reviews")}),
+  STRUCT(TRUE AS flatten_json_output))

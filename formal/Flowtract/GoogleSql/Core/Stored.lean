@@ -106,6 +106,22 @@ theorem Datum.writeFields_asIs : ∀ (xs : List (Option Datum)) (ts : List SqlTy
     rw [Datum.write_asIs d t h.1, Datum.writeFields_asIs xs ts h.2]
 end
 
+/-- An array without a NULL element is stored as it is, if its elements are. -/
+theorem Datum.write_array {t : SqlType} (ht : t.storedAsIs = true) {xs : List (Option Datum)} (h : none ∉ xs) :
+    (Datum.arr xs).write (.array t) = some (.arr xs) := by
+  have : ∀ xs : List (Option Datum), none ∉ xs → Datum.writeElems xs t = some xs := by
+    intro xs
+    induction xs with
+    | nil => intro _; unfold Datum.writeElems; rfl
+    | cons x xs ih =>
+      intro h
+      simp only [List.mem_cons, not_or] at h
+      match x with
+      | none => exact absurd rfl h.1
+      | some d => unfold Datum.writeElems; rw [Datum.write_asIs d t ht, ih h.2]
+  unfold Datum.write
+  rw [this xs h]; rfl
+
 /-- Without an array in the types nothing changes and nothing fails. -/
 theorem Row.write_asIs {ts : List SqlType} (h : ts.all SqlType.storedAsIs = true) (r : Row) : r.write ts = some r :=
   Datum.writeFields_asIs r ts h

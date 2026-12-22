@@ -215,6 +215,16 @@ def cellText : Option Value → String
   | some v => valueText v
   | none => "(not computed yet)"
 
+/-- 意味: 原因の式と、その中でエラーを起こす部分式。式のエラーでなければ「なし」。 -/
+def causeExprs (q : Rel) (c : Cause) : Option (Expr × Expr) :=
+  c.expr.bind fun k => (q.exprs[k]?).bind fun e => (e.at c.sub).map (e, ·)
+
+/-- 意味: エラーを起こす関数の名前。関数の呼び出しでなければ「なし」。 -/
+def calledFn : Expr → Option String
+  | .call f _ => some (fnText f)
+  | .safe f _ => some ("SAFE " ++ fnText f)
+  | _ => none
+
 /-- 意味: 原因の場所を述べる言葉。演算、（あれば）式とその番号、（出力の列なら）列の名前。`columns` はノードの出力の列の名前。 -/
 def placeText (m : Model) (columns : List String) (c : NodeCause) : String :=
   match (runPlan m.nodes c.node).bind (·.at c.at_.path) with
@@ -225,7 +235,10 @@ def placeText (m : Model) (columns : List String) (c : NodeCause) : String :=
       (match q, c.at_.path, columns[k]? with
         | .project .., [], some n => ", the output column " ++ n
         | _, _, _ => "") ++
-      ((q.exprs[k]?.map fun e => ": " ++ exprText e).getD "")
+      ((q.exprs[k]?.map fun e => ": " ++ exprText e).getD "") ++
+      ((causeExprs q c.at_).map fun x => match calledFn x.2 with
+        | some f => ", the call of " ++ f ++ (if c.at_.sub = [] then "" else ": " ++ exprText x.2)
+        | none => "").getD ""
 
 /-- 意味: 原因の文書。場所は、実行計画の中の位置（根から何番目の入力に進むか）でも書く。 -/
 def causeMembers (m : Model) (columns : List String) (c : NodeCause) : List (String × Json) :=
@@ -234,6 +247,9 @@ def causeMembers (m : Model) (columns : List String) (c : NodeCause) : List (Str
    ("place", .obj [("path", .arr (c.at_.path.map nat)), ("operator", ((q.map fun q => .str (opName q).1).getD .null)),
       ("expression", (c.at_.expr.map nat).getD .null),
       ("expressionText", ((c.at_.expr.bind fun k => q.bind (·.exprs[k]?)).map (.str <| exprText ·)).getD .null),
+      ("subexpression", .arr (c.at_.sub.map nat)),
+      ("function", (((q.bind (causeExprs · c.at_)).bind (calledFn ·.2)).map .str).getD .null),
+      ("callText", (((q.bind (causeExprs · c.at_)).map (.str <| exprText ·.2))).getD .null),
       ("outputColumn", match q, c.at_.path, c.at_.expr with
         | some (.project ..), [], some k => (columns[k]?.map .str).getD .null
         | _, _, _ => .null),
