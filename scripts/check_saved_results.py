@@ -188,10 +188,28 @@ def check_contract_change(x):
     lake(r, project)
     s = x.shown("dataform", project, results, compiled, "contract unchanged")
     check(s["correspondence"] == "corresponds", f"with the contract as it was the result corresponds ({different(s)}, {missing(s)})")
+    states_current(x, project, results, compiled, "a result that rests on a contract")
     cv.change_contract(project)
     lake(r, project)
     s = x.shown("dataform", project, results, compiled, "contract changed")
     check(s["correspondence"] == "needsReverification" and "contracts" in different(s), f"a changed clause needs re-verification, for the contracts ({different(s)})")
+    project, args = cv.capacity_project(r, x.made, "saved-capacity")
+    results = x.fresh("results")
+    code, _, err = r.run("verify", [*args, "--save-result", results])
+    check(code == 0, f"the verification of the query with COUNT is established and saved (exit {code}: {text(err)[:300]})")
+    lake(r, project)
+    states_current(x, project, results, args[args.index("--compiled"):][:2], "a result that rests on a premise about the execution environment")
+
+
+def states_current(x, project, results, compiled, what):
+    """The catalog matches every proposition of the saved result with the present one: its states are the present states."""
+    out = x.fresh("catalog")
+    code, said, found = docs(x.r, project, out, ["--results", results, "--framework", "dataform", *AXES, *compiled])
+    targets = (json.loads((out / "catalog.json").read_text(encoding="utf-8")).get("status") or {}).get("targets") or [{}] if code == 0 else [{}]
+    states = [p["status"] for q in targets[0].get("requirements", []) for c in q["conditions"] for p in c["propositions"]]
+    saved = json.loads((results / NAME).read_text(encoding="utf-8"))
+    check(code == 0 and found[0]["correspondence"] == "corresponds" and len(states) == len(saved["propositions"]) + 1 and set(states) == {"proved"},
+          f"{what}: the catalog shows the states of its propositions and of normal execution as the present ones (exit {code}: {states}; {text(said)[:200]})")
 
 
 def check_directories(x):

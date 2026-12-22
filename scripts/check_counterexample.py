@@ -346,6 +346,9 @@ class Scenes:
         check(place.get("expressionText") == words and place.get("function") == words.split("(", 1)[0],
               f"{what}: the confirmed cause says which computation it is, and names the function that fails ({place!r})")
         check(c.get("row") == [{"value": v} for v in typed_orders([row])[0]], f"{what}: the confirmed cause carries the values of the row, with their types ({c.get('row')!r})")
+        columns = [("order_id", "INT64"), ("customer_id", "INT64"), ("amount_cents", "INT64"), ("is_cancelled", "BOOL"), ("ordered_at", "TIMESTAMP"), ("updated_at", "TIMESTAMP")]
+        check(c.get("sourceTable") == ORDERS and list(zip(c.get("rowColumns") or [], c.get("rowColumnTypes") or [])) == columns,
+              f"{what}: the confirmed cause names the table the row is from, and its columns with their types ({c.get('sourceTable')!r}, {c.get('rowColumns')!r}, {c.get('rowColumnTypes')!r})")
         check("ONE cause" in str(c.get("text")) and "not the only" in str(c.get("text")), f"{what}: it says that the cause is one cause, not the only one")
         check("cause CONFIRMED by the kernel" in out and words in out and "note of the author (an explanation, NOT checked by Flowtract)" in out,
               f"{what}: the text report keeps the confirmed cause and the note of the author apart")
@@ -745,7 +748,7 @@ theorem plusOne_safe {env : Env} {a b c : Value} {rest : Row} (hc : c.HasType .i
     (plusOne.eval env (Row.full []) (Row.full (a :: b :: c :: rest))).errs = [] := by
   rcases Value.int_cases hc with rfl | ⟨n, rfl, hn⟩
   · rfl
-  have hne : n ≠ 9223372036854775807 := fun h => hb (by rw [h])
+  have hne : n ≠ 9223372036854775807 := fun h => hb (by rw [h]; rfl)
   have hr : InInt64 (n + 1) := by simp only [InInt64, int64Min, int64Max] at hn ⊢; omega
   simp [Expr.eval, Expr.evalList, cellAt, Row.full, EDen.call, EDen.ofRes, EDen.pure, Fn.app, arith, strict2, int64?, Value.int, hr]
 
@@ -768,7 +771,7 @@ theorem both : Closure.Goal ((MODEL).decls []) (MODEL).required (MODEL).nodes (M
     obtain ⟨r, hr, rfl⟩ := Rel.scan_reach hdb (Rel.filter_reach hc)
     match r, (hrows r hr).stored.typed, hbound r hr with
     | _ :: _ :: c :: _, ht, hb =>
-      rw [plusOne_safe ((Datum.optHasType_iff ..).1 ht.2.2.1) fun h => hb (by rw [h]; rfl)]
+      rw [plusOne_safe ((Datum.optHasType_iff ..).1 ht.2.2.1) fun h => hb (by rw [h])]
       exact nofun
   · obtain ⟨he, h1⟩ := Rel.project_rows (o := []) he
     have hr := ht.mem_iff.2 hr

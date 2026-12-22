@@ -3510,20 +3510,26 @@ def change_contract(project):
     path.write_text(source.replace("  fails := Clause.never\n", "  fails := Clause.never\n  same := some { scope := .statement }\n", 1), encoding="utf-8", newline="\n")
 
 
+def capacity_project(r, made, name):
+    """The test system over a query with COUNT, with its goals and proofs: the project and the pipeline arguments."""
+    project = made.project("dataform", name)
+    compiled = altered_artifact(r, made.tmp / f"{name}.json", f"SELECT order_id, customer_id, COUNT(*) AS amount_cents FROM {ORDERS} GROUP BY order_id, customer_id")
+    args = r.pipeline("dataform", project, ["--compiled", compiled])
+    set_post(project, "fun _ _ => True")
+    code, _, err = r.run("instruct", ["--task", "prove", *args, "--out", project / "Shop" / "PipelineTest", "--overwrite", "yes"])
+    check(code == 0, f"instruct writes the goals of the query with COUNT (exit {code}: {text(err)[:300]})")
+    set_proofs(project, CAPACITY_PROOFS, ITEM % "", run=CAPACITY_RUN)
+    return project, args
+
+
 def check_capacity(r, made):
     """The premises Flowtract generates about the execution environment (COUNT within INT64) are shown where the operation
     is used, and only there. Which operations have one is a definition of the specification; checked is that the premise
     reaches the reports of the product."""
     print("generated premises about the capacity of the execution environment (Dataform artifact with replaced SQL, the test system)")
-    project = made.project("dataform", "capacity")
-    compiled = altered_artifact(r, made.tmp / "count.json", f"SELECT order_id, customer_id, COUNT(*) AS amount_cents FROM {ORDERS} GROUP BY order_id, customer_id")
-    args = r.pipeline("dataform", project, ["--compiled", compiled])
-    set_post(project, "fun _ _ => True")
-    code, _, err = r.run("instruct", ["--task", "prove", *args, "--out", project / "Shop" / "PipelineTest", "--overwrite", "yes"])
-    check(code == 0, f"instruct writes the goals of the query with COUNT (exit {code}: {text(err)[:300]})")
+    project, args = capacity_project(r, made, "capacity")
     package = report_of((project / "Shop" / "PipelineTest" / "flowtract-work-package.json").read_bytes())
     check(any(x.get("kind") == "executionEnvironment" for x in walk(package)), "the work package names the generated premise")
-    set_proofs(project, CAPACITY_PROOFS, ITEM % "", run=CAPACITY_RUN)
     code, out, err = r.run("verify", [*args, "--format", "json"])
     report = report_of(out)
     [size] = premises_of(report, "executionEnvironment") or [{}]
