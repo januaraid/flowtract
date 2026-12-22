@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Syntax
 import Flowtract.GoogleSql.Core.Expr
+import Flowtract.GoogleSql.Core.Sort
 
 /-!
 # Flowtract.GoogleSql.Tree.Sem — what a resolved query means, stated on the analyzer's tree
@@ -93,13 +94,13 @@ where
 /-! ## Order -/
 
 /-- 意味: 並べ替えの 1 項目の下で、`a` が `b` より必ず前に来るか。NULL の位置は、指定が無ければ、
-昇順で先頭、降順で末尾。 -/
+昇順で先頭、降順で末尾。値の順は並べ替えの順で、NaN はほかの数より前。 -/
 def OrderItem.before (i : OrderItem) (a b : Value) : Bool :=
   match a, b with
   | none, none => false
   | none, some _ => nullsFirst
   | some _, none => !nullsFirst
-  | some x, some y => (if i.descending then Core.ltD y x else Core.ltD x y) == some true
+  | some x, some y => if i.descending then !Core.Value.le (some x) (some y) else !Core.Value.le (some y) (some x)
 where
   nullsFirst : Bool :=
     if i.nulls = "NULLS_FIRST" then true
@@ -138,13 +139,13 @@ inductive ArgVal where
 * `cast` — 型変換。
 * `agg` — 集約関数。引数の値の並びを、行の並びとして受け取る。
 * `win` — 窓関数（番号付けや前後の行）。区画の行の引数の並びを受け取り、行ごとの値の並びを返す。
-* `tvf` — テーブル関数。 -/
+* `tvf` — テーブル関数。名前と、シグネチャの番号で決まる。 -/
 structure Meaning where
   scalar : Fn → List Int → Ty → List Value → Except Err Value → Prop
   cast : Ty → Ty → Bool → Value → Except Err Value → Prop
   agg : Fn → Ty → List (List Value) → Except Err Value → Prop
   win : Fn → Ty → List (List Value) → Except Err (List Value) → Prop
-  tvf : String → List ArgVal → Except Err (List (List Value)) → Prop
+  tvf : String → Int → List ArgVal → Except Err (List (List Value)) → Prop
 
 /-- 意味: 日付の部分などの列挙型の定数の番号。SQL の値ではない引数で、関数の働きを選ぶ。 -/
 def partOf : Expr → Option Int
@@ -183,6 +184,10 @@ where
     | ("OFFSET_PRECEDING", some k) => unit = "ROWS" ∧ (j : Int) ≤ i - k
     | ("OFFSET_FOLLOWING", some k) => unit = "ROWS" ∧ (j : Int) ≤ i + k
     | _ => False
+
+/-- 意味: 範囲が、どの行に対しても区画の全体であること。このとき、集約の値は区画に 1 つだけある（零の符号だけが違う値のように、
+MIN と MAX の答えが 1 つに決まらない場合も、行ごとに選び直すことはない）。 -/
+def WholeFrame (s e : String × Option Int) : Prop := s = ("UNBOUNDED_PRECEDING", none) ∧ e = ("UNBOUNDED_FOLLOWING", none)
 
 /-! ## Context -/
 
@@ -426,6 +431,7 @@ inductive Win.Ev : Ctx → Asn → List OrderItem → Win → List Asn → Excep
       Win.Ev x o is (.mk f t as false n none) part res
   | frame {x o is f t as d n u s e so eo part vs out} : ArgRows.Ev x o as part (.ok vs) →
       BoundNum s so → BoundNum e eo → out.length = part.length →
+      (WholeFrame so eo → ∀ v ∈ out, ∀ v' ∈ out, v = v') →
       (∀ i v, out[i]? = some v → ∃ (idx : List Nat) (used : List (List Value)), idx.Pairwise (· < ·) ∧
         (∀ j, j ∈ idx ↔ frameRows (Peers o is part) u so eo part.length i j) ∧
         ReadBy d n (idx.filterMap (vs[·]?)) used ∧ M.agg f t used (.ok v)) →
@@ -577,10 +583,10 @@ inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
   | withErr {x o h n s o' x' e} : x.withs.lookup n = some (s, o', x') → Scan.Ev x' o' s (.error e) →
       Scan.Ev x o (.withRef h n) (.error e)
   /-- `is`: which columns of the function's output the scan passes on. -/
-  | tvf {x o h n a rs out as is sig vs t rows l} : TvfArgs.Ev x o as (.ok vs) → M.tvf n vs (.ok t) →
+  | tvf {x o h n a rs out as is sig vs t rows l} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig.context vs (.ok t) →
       (∀ r ∈ t, r.length = out.length) → t.mapM (fun r => is.mapM (r[·]?)) = some rows →
       l.Perm (rows.map (Asn.of h.ids)) → Scan.Ev x o (.tvf h n a rs out as is sig) (.ok l)
-  | tvfErr {x o h n a rs out as is sig vs e} : TvfArgs.Ev x o as (.ok vs) → M.tvf n vs (.error e) →
+  | tvfErr {x o h n a rs out as is sig vs e} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig.context vs (.error e) →
       Scan.Ev x o (.tvf h n a rs out as is sig) (.error e)
   | tvfArgErr {x o h n a rs out as is sig e} : TvfArgs.Ev x o as (.error e) →
       Scan.Ev x o (.tvf h n a rs out as is sig) (.error e)

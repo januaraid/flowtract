@@ -162,8 +162,8 @@ def lazyExpr (name : String) (as : List Core.Expr) : Option Core.Expr :=
   else if name = "GoogleSQL:$case_no_value" then caseExpr id as
   else if name = "GoogleSQL:$case_with_value" then
     match as with
-    | x :: rest => caseExpr (fun w => .call .eq [x, w]) rest
-    | [] => none
+    | x :: w :: a :: rest => caseExpr (fun w => .call .eq [x, w]) (w :: a :: rest)
+    | _ => none
   else none
 
 def orRefuse {β : Type} (r : ReadRefusal) : Option β → V β
@@ -178,6 +178,14 @@ def scalarCallee (D : Decls) (f : Fn) : Option Callee := do
   if f.safe then none else match c.form with
     | .scalar .. => if c.consts = [] then some c.callee else none
     | _ => none
+
+/-- A column a projection passes on: one of the computed columns `cs` with the expressions `es`, or one of the input. -/
+def outExpr (cur : Slots) (cs : List Col) (es : List Core.Expr) (c : Col) : V Core.Expr :=
+  match cs.findIdx? (·.id = c.id) with
+  | some i => match es[i]? with
+    | some e => if cs[i]? = some c then .ok e else bad "column" s!"{c.name} (id {c.id}) is not described as where it was introduced"
+    | none => bad "ResolvedProjectScan" "computed columns"
+  | none => do .ok (.col (← place cur c))
 
 /-! ## Order, aggregates, windows -/
 
@@ -205,12 +213,18 @@ def aggCall (D : Decls) (f : Fn) (distinct : Bool) (as : List Core.Expr) : V Cor
     | some .count, true, [a] => .ok ⟨.countDistinct, [a]⟩
     | some .countIf, false, [a] => .ok ⟨.count, [.ite a (.lit .int64 (Value.int 1)) (.lit .int64 none)]⟩
     | some .sum, false, [a] => .ok ⟨.sum, [a]⟩
-    | some .min, _, [a] | some .all, _, [a] => .ok ⟨.min, [a]⟩
-    | some .max, _, [a] | some .any, _, [a] => .ok ⟨.max, [a]⟩
+    | some .min, false, [a] | some .all, false, [a] => .ok ⟨.min, [a]⟩
+    | some .max, false, [a] | some .any, false, [a] => .ok ⟨.max, [a]⟩
     | some .anyValue, false, [a] => .ok ⟨.anyValue, [a]⟩
     | some .arrayAgg, false, [a] => .ok ⟨.arrayAgg, [a]⟩
-    | _, true, _ => refuse (.value "ResolvedAggregateFunctionCall" "distinct" "true" "DISTINCT in COUNT, MIN and MAX")
+    | _, true, _ => refuse (.value "ResolvedAggregateFunctionCall" "distinct" "true" "DISTINCT in COUNT")
     | _, _, _ => refuse (bareFn f)
+
+/-- 意味: 区画の行の集まりで値が決まる集約関数。ANY_VALUE、ARRAY_AGG と外部の集約は、同じ区画でも、行ごとに違う値を
+返しうるので、区画全体にわたる窓関数としては扱わない。 -/
+def _root_.Flowtract.GoogleSql.Core.AggFn.fixedValue : Core.AggFn → Bool
+  | .countStar | .count | .countDistinct | .sum | .min | .max => true
+  | .anyValue | .arrayAgg | .ext _ _ => false
 
 /-- 意味: 窓関数。範囲は、区画の全体か、SUM の、先頭の行から現在の行まで（ROWS）だけ。 -/
 def winCall (D : Decls) (f : Fn) (distinct : Bool) (frame : Option (String × Bound × Bound)) (as : List Core.Expr) :
@@ -230,7 +244,8 @@ def winCall (D : Decls) (f : Fn) (distinct : Bool) (frame : Option (String × Bo
   | some (u, .mk s none, .mk e none) =>
     if s = "UNBOUNDED_PRECEDING" ∧ e = "UNBOUNDED_FOLLOWING" then do
       let a ← aggCall D f distinct as
-      .ok (.whole a.fn, a.args)
+      if a.fn.fixedValue then .ok (.whole a.fn, a.args)
+      else refuse (.value "ResolvedAnalyticFunctionCall" "function" f.name "COUNT, COUNTIF, SUM, MIN, MAX, LOGICAL_AND and LOGICAL_OR over a whole partition")
     else if u = "ROWS" ∧ s = "UNBOUNDED_PRECEDING" ∧ e = "CURRENT_ROW" ∧ aggOf f.name = some .sum ∧ !distinct ∧ !f.safe
         ∧ (D.extern? f.name f.sig.context).isNone then .ok (.sumRows, as)
     else refuse (.value "ResolvedWindowFrame" "frame" (u ++ " " ++ s ++ " .. " ++ e)
@@ -303,7 +318,7 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
     let (es, hs) ← Exprs.conv D W o cur as
     let s ← sqlType t
     if f.name ∈ lazyNames then
-      if f.safe then refuse (bareFn f)
+      if f.safe ∨ as.any (fun a => (partOf a).isSome) then refuse (bareFn f)
       let e ← orRefuse (bareFn f) (lazyExpr f.name es)
       .ok (e, hs)
     else match scalarCallee D f with
@@ -404,11 +419,9 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     let q ← i.conv D W o
     let (es, hs) ← Computed.conv D W o (slots q.cols) cs
     if !distinctIds h.cols then bad "ResolvedProjectScan" "an id occurs twice"
-    let out ← h.cols.mapM fun c => match (cs.map (·.1)).findIdx? (·.id = c.id) with
-      | some i => match es[i]? with
-        | some e => if (cs.map (·.1))[i]? = some c then .ok e else bad "column" s!"{c.name} (id {c.id}) is not described as where it was introduced"
-        | none => bad "ResolvedProjectScan" "computed columns"
-      | none => do .ok (.col (← place (slots q.cols) c))
+    if !distinctIds (cs.map (·.1)) then bad "ResolvedProjectScan" "an id is introduced twice"
+    if !(cs.map (·.1)).all (h.cols.contains ·) then refuse (.value "ResolvedProjectScan" "expr_list" "a computed column that is not passed on" "none")
+    let out ← h.cols.mapM (outExpr (slots q.cols) (cs.map (·.1)) es)
     checked D o ⟨.project out (hoist hs q.cols.length q.rel), h.cols⟩
   | .join h kind l r on _ => do
     let (p, q) ← both (l.conv D W o) (r.conv D W o)

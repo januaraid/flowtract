@@ -112,7 +112,7 @@ def Op.value (env : Core.Env) : Op → List Value → Except Err Value
   | .concat, v :: vs => vs.foldlM (fun a b => Core.Fn.app env .concat [a, b]) v
   | .dateSub, [d, n] => match d, n with
     | some (.date d), some (.int n) => Core.date? (d - n)
-    | none, some (.int _) | some (.date _), none | none, none => .ok none
+    | none, _ | _, none => .ok none
     | _, _ => .error .typeMismatch
   | _, _ => .error .typeMismatch
 
