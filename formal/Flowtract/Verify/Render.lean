@@ -823,7 +823,7 @@ def confirmedJson (i : Input) (row : ObligationRow) (en : Entry) : Json :=
       ("by", .str "the Lean kernel accepted the theorem as a proof of this proposition for the model of this run and the data printed here; allowed axioms only")]),
     ("scope", .str "formalModel"),
     ("scopeText", .str counterexampleScope),
-    ("executionContext", .obj [("confirmed", .null), ("text", .str executionContextText)]),
+    ("executionContext", .obj [("confirmed", .bool en.refutes), ("text", .str executionContextText)]),
     ("reproducedOnBigQuery", .bool false),
     ("realizability", .obj [("inFormalModel", .str "theorem"),
       ("inRealEnvironment", .str "notConfirmed"),
