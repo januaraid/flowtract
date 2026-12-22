@@ -176,6 +176,18 @@
    * the Lean name is shown beside it. Without a title the Lean name is the heading, marked as such. */
   function titleOf(d) { return d && typeof d.title === 'string' && d.title !== '' ? d.title : null; }
 
+  /* What a reader has to know of the source text of a declaration where it is shown: it is read from the file, everything
+   * else from the compiled modules, and the generator could not confirm for this module that the two belong together
+   * (diagnostics of the catalog, per module); or that there is no file. */
+  function sourceNote(P, name) {
+    var e = P.index.get(name), m = e && e[2] !== 2 ? P.cat.modules[e[1]] : null;
+    function told(what) { return !!m && P.cat.diagnostics.some(function (x) { return x.what === what && x.subject === m.name; }); }
+    return told('source-unconfirmed') ? h('p', { class: 'warn srcwarn' }, 'この原文は、命題・型・読み下しのもとになったものと違う可能性があります。原文がコンパイルされたものと同じかどうかを確認できませんでした（書き換えた後にコンパイルし直していない場合など）。命題・型・読み下しは、コンパイルされたものから作っています。')
+      : told('source-missing') ? h('p', { class: 'warn srcwarn' }, '原文のファイルが見つからないため、原文を示せません。') : null;
+  }
+  /* A list of references that is empty because it could not be read is not a list without references. */
+  function refsNote(d) { return d.dependenciesAvailable === false ? h('p', { class: 'warn' }, '参照している宣言を読み取れませんでした（参照が無いという意味ではありません）。') : null; }
+
   /* Problems of the author's description (catalog.json descriptionProblems): shown where the item
    * is shown. They concern the display only, never a proof. */
   function problemsOf(P, key, about) {
@@ -412,7 +424,9 @@
       if (v.table && !v.table.none) body.push(fold('表（すべての入力について評価した値）', function () { return tableDecl(P, d); }));
       if (v.fields) body.push(fold('データ構造', function () { return fieldsDecl(P, d); }));
       if (v.math && !v.math.none && !(r && r.lines)) body.push(fold(v.math.of === 'body' ? '定義の内容を数式で見る' : '数式で見る', function () { return formulaView(P, d); }));
-      if (d.source) body.push(fold('ファイルに書かれた原文', function () { return h('pre', { class: 'lean small' }, d.source); }));
+      if (d.source) body.push(fold('ファイルに書かれた原文', function () { return [sourceNote(P, name), h('pre', { class: 'lean small' }, d.source)]; }));
+      else body.push(sourceNote(P, name));
+      body.push(refsNote(d));
       var refs = (d.references || []).map(function (x) { return x[0]; }).filter(function (x) { return x !== name; });
       if (refs.length) body.push(h('h3', null, '参照している宣言'), h('ul', { class: 'refs' }, refs.map(function (x) { return h('li', null, termBtn(P, { k: 'decl', name: x }, x, 'code')); })));
       if (inPanel) body.push(h('p', { class: 'meta' }, link(declRoute(P, name), null, '宣言のページを開く（原文・完全な形・依存）')));
@@ -855,7 +869,7 @@
       add(foot, '入力 ' + t.inputs + ' 通りのすべてについて、Lean の定義を評価した値。入力に漏れが無いことと各行の値は、生成時に Lean のカーネルが検査した。');
       if (t.folded) {
         add(foot, full ? ' 全行を表示中。' : ' 結果が変わらない列を「どれでも」にまとめた ' + t.folded.length + ' 行（全行と同じ判定になることを検査済み）。');
-        var b = h('button', { class: 'pbtn', type: 'button' }, full ? 'まとめた表に戻す' : '全 ' + t.inputs + ' 行を表示');
+        var b = h('button', { class: 'pbtn allrows', type: 'button', 'aria-expanded': String(full) }, full ? 'まとめた表に戻す' : '全 ' + t.inputs + ' 行を表示');
         b.addEventListener('click', function () { full = !full; draw(); });
         add(foot, ' '); foot.appendChild(b);
       }
@@ -1126,13 +1140,13 @@
         var w = h('div');
         if (R && R.lean) w.appendChild(h('div', null, h('h5', null, 'Lean の標準の表記'), leanView(P, R)));
         else if (d.pp && d.pp.signature) w.appendChild(h('div', null, h('h5', null, 'Lean の標準の表記'), h('pre', { class: 'lean' }, leanSegs(P, d.pp.signature))));
-        if (d.source && !run) w.appendChild(h('div', null, h('h5', null, 'ファイルに書かれた原文'), h('pre', { class: 'lean src' }, d.source)));
+        if (!run) { add(w, d.source ? h('div', null, h('h5', null, 'ファイルに書かれた原文'), sourceNote(P, name), h('pre', { class: 'lean src' }, d.source)) : sourceNote(P, name)); }
         return w;
       }));
       if (run) out.push(fold('正常実行の定義（どのパイプラインにも共通）', function () {
         return [xs[1] && xs[1].lines ? readingView(P, xs[1], d, null) : null,
           d.views && d.views.math ? h('div', null, h('h5', null, '数式'), formulaView(P, d)) : null,
-          d.source ? h('div', null, h('h5', null, 'ファイルに書かれた原文'), h('pre', { class: 'lean src' }, d.source)) : null];
+          d.source ? h('div', null, h('h5', null, 'ファイルに書かれた原文'), sourceNote(P, name), h('pre', { class: 'lean src' }, d.source)) : sourceNote(P, name)];
       }));
       out.push(fold('関連する定義と技術的な詳細', function () { return techView(P, d, R, prop); }));
       slot.textContent = ''; slot.className = ''; add(slot, out);
@@ -1164,6 +1178,7 @@
   function techView(P, d, R, prop) {
     var w = h('div', { class: 'tech' });
     var refs = (d.references || []).map(function (x) { return x[0]; }).filter(function (x) { return x !== d.name; });
+    add(w, refsNote(d));
     if (refs.length) w.appendChild(h('div', null, h('h5', null, '直接参照している宣言'), h('ul', { class: 'refs' }, refs.map(function (x) { return h('li', null, termBtn(P, { k: 'decl', name: x }, x, 'code')); }))));
     var vars = d.about && d.about.vars || [];
     if (vars.length) w.appendChild(h('div', null, h('h5', null, '著者が書いた変数の説明'), h('div', { class: 'scroll' }, h('table', { class: 'dt small' },
@@ -1574,6 +1589,7 @@
     return declOf(P, name).then(function (n) {
       if ((tc && tc.title) || (kinds && kinds.indexOf('title') >= 0)) add(w, twoside('題名（著者）', o && o.title, titleOf(n)));
       var rows = P.diff.text[name];
+      if (n && !n.isMissing) add(w, sourceNote(P, name));
       if (rows && o && n && o.source != null && n.source != null) w.appendChild(diffTable(rows, o.source, n.source));
       else if (P.sameSource.has(name)) w.appendChild(h('p', { class: 'meta' }, '原文（書かれた文字列）は、比較対象と現在とで同じである。違うのは、その原文から Lean が組み立てた内容（型や本体）である。'));
       else if (o && o.source != null && n.isMissing) w.appendChild(h('pre', { class: 'lean src' }, o.source));
@@ -2231,8 +2247,10 @@
    * drawn page records them. A block is named by its place in the page, counted from the nearest element with an id: the
    * page is built in the same order every time. */
   var drawn = null, scrollTimer = null;
-  function blocksOfPage() { return Array.prototype.slice.call(main.querySelectorAll('details, .techb, .fd')); }
-  /* differs from the first display: a block that is open, a line of a reading whose inner lines are folded away */
+  function blocksOfPage() { return Array.prototype.slice.call(main.querySelectorAll('details, .techb, .fd, .allrows')); }
+  /* a block inside a closed one is not seen: it is not recorded, and would not be made again on the way back */
+  function isInside(e) { for (var p = e.parentElement; p && p !== main; p = p.parentElement) if (p.tagName === 'DETAILS' && !p.open) return true; return false; }
+  /* differs from the first display: a block that is open, a table with all its rows, a line of a reading whose inner lines are folded away */
   function isTurned(e) { return e.tagName === 'DETAILS' ? e.open : e.getAttribute('aria-expanded') === (e.classList.contains('fd') ? 'false' : 'true'); }
   function placeOf(e) {
     var k = '';
@@ -2241,17 +2259,23 @@
   }
   function recordPlace() {
     if (drawn !== location.hash) return;
-    try { history.replaceState({ y: window.scrollY, h: location.hash, o: blocksOfPage().filter(isTurned).map(placeOf) }, ''); } catch (e) { /* the position is not kept */ }
+    try { history.replaceState({ y: window.scrollY, h: location.hash, o: blocksOfPage().filter(function (e) { return isTurned(e) && !isInside(e); }).map(placeOf) }, ''); } catch (e) { /* the position is not kept */ }
   }
   function keepPlace() {
     if (scrollTimer) return;
     scrollTimer = setTimeout(function () { scrollTimer = null; recordPlace(); }, 150);
   }
-  /* Opens what was open and closes the rest, each block once, while the page fills; then the position is right. */
-  function returnTo(y, open, still, done) {
-    var seen = new Set(), rounds = 0, height = -1;
-    (function step() {
-      if (!still()) return;
+  /* Opens what was open and closes the rest, each block once, while the page fills; then the position is right. It ends
+   * at once when the reader scrolls, types or presses: the page is theirs. */
+  var HANDS = ['wheel', 'touchmove', 'keydown', 'mousedown'];
+  function returnTo(ready, y, open, still, done) {
+    var seen = new Set(), rounds = 0, height = -1, taken = false;
+    function take() { taken = true; }
+    function end(finished) { HANDS.forEach(function (t) { window.removeEventListener(t, take, true); }); if (finished) done(); }
+    HANDS.forEach(function (t) { window.addEventListener(t, take, { capture: true, passive: true }); });
+    function step() {
+      if (!still()) { end(false); return; }
+      if (taken) { end(true); return; }
       var left = new Set(open), waiting = !!main.querySelector('.loading');
       blocksOfPage().forEach(function (e) {
         var want = left.delete(placeOf(e));
@@ -2261,9 +2285,11 @@
       });
       var now = main.scrollHeight;
       window.scrollTo(0, y);
-      if (!waiting && !left.size && now === height || ++rounds > 100) { done(); return; }
+      if (!waiting && !left.size && now === height || ++rounds > 100) { end(true); return; }
       height = now; setTimeout(step, 30);
-    })();
+    }
+    // the reader may take the page while its readings are still being drawn
+    ready.then(step, step);
   }
   window.addEventListener('scroll', keepPlace);
   document.addEventListener('toggle', keepPlace, true);
@@ -2321,7 +2347,7 @@
         main.appendChild(pg || h('p', { class: 'warn' }, 'このアドレスに当たるページは無い。'));
         if (back != null) {
           // coming back to a page seen before: what was open on it and its reading position, after its readings are drawn
-          Promise.resolve(pg && pg.ready).then(function () { returnTo(back, kept || [], function () { return my === turn; }, function () { drawn = location.hash; }); });
+          returnTo(Promise.resolve(pg && pg.ready), back, kept || [], function () { return my === turn; }, function () { drawn = location.hash; recordPlace(); });
           main.focus({ preventScroll: true });
           return;
         }
@@ -2329,7 +2355,7 @@
         if (cond == null) {
           if (pg && pg.sfocus && document.getElementById(pg.sfocus)) document.getElementById(pg.sfocus).scrollIntoView();
           else if (pg && pg.tfocus) { var te = Array.prototype.filter.call(main.querySelectorAll('[data-t]'), function (e) { return e.getAttribute('data-t') === pg.tfocus; })[0]; if (te) te.scrollIntoView(); }
-          else if (pg && pg.gfocus) { var e = main.querySelector('[data-k="g:' + pg.gfocus + '"]'); if (e) e.scrollIntoView({ block: 'center' }); }
+          else if (pg && pg.gfocus) { var e = main.querySelector('[data-k="g:' + pg.gfocus + '"]'); if (e) (e.querySelector('summary') || e).scrollIntoView({ block: 'center' }); } // its row: an open branch can be taller than the window
           else window.scrollTo(0, y > 0 ? y : 0);
           if (y > 0) requestAnimationFrame(function () { window.scrollTo(0, y); });
           main.focus({ preventScroll: true });

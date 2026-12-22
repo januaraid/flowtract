@@ -36,18 +36,32 @@ checks what neither it nor a proof covers: the drawing by the page's own script 
    document has the whole width and the navigation opens as a drawer. A second opening of the page with the same browser
    profile, the only other sign that a real visit keeps the width, is not part of it.
 6. What the page has to show and to offer is compared with lists it had no part in (REQ-51). scripts/viewer_walk.js, put
-   into a copy of the page, walks it from outside with links, buttons and keys, in a wide and in a narrow window. From
+   into a copy of the page, walks it from outside with links, buttons and keys. In a wide window it does all that follows;
+   in a narrow one (at most 860 px) it opens every requirement page, the overview, the list, the difference and the pages
+   with a warning about a source, the drawer with the list and the explanations of terms: the purpose tree, the way back,
+   the stable addresses, the keyboard, linked marks and the two forms of a source difference are operated in the wide one
+   only. The width a window really has is printed. From
    the catalog data (`wanted`): every condition of every requirement, with or without a proposition, is seen on the page
    of its requirement and, where a purpose names the requirement, in the purpose tree, in its order, with its state; every
    count of the tree is the number of the conditions drawn below it. The word of the state (written, or the label of the
    sign) is compared with the data for every requirement in the list beside the page, every condition and every
    proposition; of an old result the page has to say what is wrong, and its states stand there only as a record. The titles and states of the conditions, their scenes
    and the reasons, confirmations and limits written for them, and every premise of their propositions, must be readable where they stand: drawn, of a size, not
-   transparent, moved or cut away, not in the colour of the background, not covered (at one point of every piece of text;
-   what a filter or a transformation does to the letters is not seen). From KEPT below, one entry per condition of
+   transparent, moved or cut away, not in the colour of the background, not covered, without a filter (at one point of
+   every piece of text; what a transformation does to the letters is not seen). From KEPT below, one entry per condition of
    REQ-51: the operations the condition names are offered and have their effect. A condition of REQ-51 without an entry, an entry
    without a condition, and an operation that was looked at nowhere fail. That something is no longer there is found by
    such a comparison only: a check, or a proof, about what is drawn says nothing about it.
+7. What the overview, the requirement pages and the difference have to say is one list of texts with their place, derived
+   from the data (scripts/viewer_facts.py) and compared with what is visible by one function (`facts`), in both windows:
+   first sentence, state of the target, conditions per state, what is not guaranteed, premises by class, declared schemas,
+   output columns, the record of the comparison; input, output or error and the confirmed violation or cause of every
+   counterexample; the rows, mark words and old and new sides of the difference. Pairs are compared as pairs: a title
+   with its state, a proposition with its title and its reading, an old text with the old side. A text that is lost,
+   exchanged between rows or moved to another section fails; a text that is there too much is found where the entries of
+   a place are counted. Not compared: general explanations, the folds of a counterexample that say more than its tables
+   (values and steps, ground of the check), and what no catalog of the two pages contains. The abnormal cases come from
+   the display samples, so both pages have to be checked.
 It is a finite check of the drawing in one browser engine; it does not judge whether a reading, a title or a state is right.
 Standard library only.
 """
@@ -61,6 +75,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from viewer_facts import WORDS, Facts  # noqa: E402
+
 FAILS = []
 
 # The kept list: for every condition of REQ-51 the checks that have to run and pass, "side:*" of the page's own check of
@@ -71,9 +88,9 @@ KEPT = {
     "変えた一覧の幅は、画面を移っても変わらず、選んでいる要件も失われない": ["side:wide"],
     "プロジェクトの中のどの画面からも、横の一覧で、ほかの主な画面とすべての要件へ直接移れる": ["side", "narrow"],
     "目的ツリーは、段ごとにも枝ごとにも開閉でき、要件のページから戻ったときに、開いた枝と位置が元のままである": ["tree", "levels", "branch"],
-    "要件のページは、結論になる文と状況を先に示し、構造・数式・Lean の原文・技術的な説明は、読む人が開いたときに示す": ["page", "seen", "disclosure"],
+    "要件のページは、結論になる文と状況を先に示し、構造・数式・Lean の原文・技術的な説明は、読む人が開いたときに示す": ["page", "seen", "disclosure", "pairs", "sources"],
     "畳んで示したものは、どれもその場で開いて、省かずに読める": ["folded"],
-    "ブラウザーの「戻る」で、前の画面が、読んでいた位置と、開いていた内容のままに戻る": ["back", "overview"],
+    "ブラウザーの「戻る」で、前の画面が、読んでいた位置と、開いていた内容のままに戻る": ["back", "overview", "takeover"],
     "要件と条件には、それぞれを指す安定したアドレスがあり、開くとその要件または条件が表示される": ["address"],
     "証明の状況の印はどの画面でも同じで、差分の印は記号か言葉で示し、どちらも、色が分からなくても区別できる": ["signs", "states", "list", "marks"],
     "狭い画面でも、横にはみ出さずに要件を読め、一覧は、呼び出したときだけ本文の上に開く": ["side:narrow", "narrow"],
@@ -84,8 +101,8 @@ KEPT = {
     "変更された命題と定義の Lean の原文を、比較対象と現在とで左右に並べて、または 1 列で、違う部分に印を付けて読める": ["source"],
     "複数のプロジェクトのカタログを 1 つのページにまとめて、プロジェクトの間を移れる": ["projects"],
 }
-WORDS = {"proved": "証明済み", "notProved": "未証明", "counterexample": "反例あり", "unformalized": "未形式化",
-         "provedWithUnformalized": "証明済み・未形式化あり"}
+# The texts of 7. belong to no single condition of REQ-51.
+ALWAYS = ["facts"]
 RAN = {}
 
 
@@ -171,7 +188,7 @@ def wanted(catalogs):
         old = {t["target"]: t["headlineJa"] for t in targets if t["correspondence"] != "corresponds"}
         record = {tuple(r["key"]): [WORDS[c["status"]] for c in r["conditions"]] for t in targets if t["target"] in old for r in (t["recorded"] or {}).get("requirements", [])}
         decls = [x for part in sorted((d / "decl").glob("*.json")) for x in data(part)]
-        titles = {x["name"]: x.get("title") or x["name"].split(".")[-1] for x in decls}
+        titles = {x["name"]: x.get("title") or x["name"].split(".")[-1] for x in (data(d / "external.json") or []) + decls}
         reqs, at = [], {}
         for n, r in enumerate(cat["requirements"]):
             it = r["item"]
@@ -197,10 +214,12 @@ def wanted(catalogs):
         kind = {g["id"]: g["kind"] for g in goals}
         diff, rd = data(d / "diff.json"), data(d / "readings.json")
         changed = [tuple(x["key"]) for x in diff["diff"]["review"]] + [tuple(x["item"][k] for k in ("group", "target", "id")) for x in diff["diff"]["added"]] if diff else []
+        readings = {}
         text = {n: rows for n, rows in (diff or {}).get("text", {}).items() if any(e[0] == n and e[2] != 2 for e in cat["index"])}
         twins, one = [], []
         for part in sorted((d / "reading").glob("*.json")) if (d / "reading").is_dir() else []:
             for name, R in sorted(data(part).items()):
+                readings.setdefault(name, R)
                 ids = {}
                 for ln in R.get("lines") or []:
                     for s in ln[1:]:
@@ -212,10 +231,20 @@ def wanted(catalogs):
                 elif ids:
                     one.append(name)
         tables = [[x["name"], x["views"]["table"]["inputs"]] for x in decls if ((x.get("views") or {}).get("table") or {}).get("folded")]
-        out.append({"id": d.name, "tables": tables[:2], "title": cat["project"]["title"] or d.name, "goals": goals, "reqs": reqs, "compared": diff is not None,
+        F = Facts(cat, data(d / cat["savedResults"]) if cat.get("savedResults") else [], diff, titles, readings, [x["name"] for x in decls if x.get("dependenciesAvailable") is False])
+        for q, r in zip(reqs, cat["requirements"]):
+            q["facts"], q["said"], q["unsure"] = F.requirement(r), F.propositions(r), F.unsure(r)
+        screens = [["", F.overview()]] + ([["/reqs", F.list()], ["/diff", F.difference()]] + [[f"/r/{k}/diff", F.changed(cat["requirements"][k])] for k in sorted({at[k] for k in changed if k in at})] if diff else [])
+        # of every source text that is compared: one line of the older and one of the present text that differ
+        before = {o["name"]: (o.get("source") or "").split("\n") for o in diff["diff"]["oldDecls"]} if diff else {}
+        after = {x["name"]: (x.get("source") or "").split("\n") for x in decls}
+        lines = {n: [next((before[n][x[1] - 1] for x in text[n] if x[0] in "~-" and before[n][x[1] - 1].strip()), None),
+                     next((after[n][x[2] - 1] for x in text[n] if x[0] in "~+" and after[n][x[2] - 1].strip()), None)] for n in sorted(text)[:3]}
+        marks = F.marks() if diff else {}
+        out.append({"id": d.name, "screens": screens, "sources": F.sources(), "sideMarks": [[at[k], w] for k, w in marks.items() if k in at and w != "表示の文だけ"], "tables": tables[:2], "title": cat["project"]["title"] or d.name, "goals": goals, "reqs": reqs, "compared": diff is not None,
                     "flat": any(g["reqs"] and g["kind"] != "means" or g["kind"] == "means" and kind.get(g["parent"]) != "goal" for g in goals),
                     "anyFormal": any(reqs[k]["conds"] and any(c["formal"] for c in reqs[k]["conds"]) for g in goals for k in g["reqs"]),
-                    "changed": sorted({at[k] for k in changed if k in at}), "changedText": sorted(text)[:3],
+                    "changed": sorted({at[k] for k in changed if k in at}), "changedText": sorted(text)[:3], "changedLines": lines,
                     "changedWords": [n for n, rows in text.items() if any(x[0] == "~" for x in rows)],
                     "twins": twins[:3], "anyReading": one[:1], "formal": [s["name"] for r in cat["requirements"] for s in r["statements"] if s["name"]][:1], "phrases": sorted({x[1] for x in rd["phrases"]}) if rd else [],
                     "symbols": sorted({x["sym"] for x in cat.get("symbols") or []}), "modules": [m["name"] for m in cat["modules"]]})
@@ -250,6 +279,8 @@ def kept(catalogs):
     parts = [c["title"] for r in json.loads(f.read_text(encoding="utf-8"))["requirements"] if r["item"]["id"] == "REQ-51" for c in r["item"]["parts"]]
     for t in sorted(set(parts) ^ set(KEPT)):
         check(False, ("a condition of REQ-51 has no entry in KEPT: " if t in parts else "an entry of KEPT is no condition of REQ-51: ") + t)
+    for n in ALWAYS:
+        check(RAN.get(n), f"nothing was looked at by the check {n}")
     for t, names in KEPT.items():
         for n in names:
             check(RAN.get(n), f"nothing was looked at by the check {n} ({t})")
