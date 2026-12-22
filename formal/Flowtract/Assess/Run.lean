@@ -47,22 +47,17 @@ def interruptedFinal (limits : Cli.Limits) (k : Cli.LimitKind) (seen : Cli.Limit
     Cli.limitText limits k seen ++
       "; no diagnosis was delivered. This is a technical interruption, not a result about the pipeline.\n", none⟩
 
-/-- 意味: 終わり方 1 つを、終了コードと出力の文字にする。 -/
-def stopFinal : Stop → Final
+/-- 意味: 終わり方 1 つを、終了コードと出力の文字にする。`readMessage` は、`read` の答えを述べる文
+（`read` と `translate` が使うもの）。 -/
+def stopFinal (readMessage : Adapter.Answer → String) (s : Stop) : Final :=
+  match s with
   | .need _ _ => ⟨5, "", "failure of the tool: a request without a session\n", none⟩
-  | s =>
-    match (s.output).final? fun a => match a.outcome with
-        | .input (.artifact d) => "unusable input: " ++ d
-        | .unsupported (.combination k) =>
-          "the combination " ++ k.framework ++ " / " ++ k.dialect ++ " / " ++ k.engine ++ " is not supported"
-        | _ => "the compiled artifacts cannot be used" with
-    | some f => f
-    | none => ⟨5, "", "failure of the tool: an end without an answer\n", none⟩
+  | s => (s.output.final? readMessage).getD ⟨5, "", "failure of the tool: an end without an answer\n", none⟩
 
 /-- 意味: コマンドラインだけの判定と、実行の上限。 -/
-def proceed? (options : List (String × String)) : Except Final Translate.Proceed :=
+def proceed? (readMessage : Adapter.Answer → String) (options : List (String × String)) : Except Final Translate.Proceed :=
   match invocation options with
-  | .error s => .error (stopFinal s)
+  | .error s => .error (stopFinal readMessage s)
   | .ok inv =>
     .ok ⟨inv.limits, interruptedFinal inv.limits .time, interruptedFinal inv.limits .memory,
       interruptedFinal inv.limits .memory .buildFailed⟩

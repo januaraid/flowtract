@@ -90,7 +90,7 @@
 
 use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -262,7 +262,45 @@ pub(crate) fn run_lean(cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>) ->
     Ok(ended)
 }
 
-fn run_started<E: From<std::io::Error>>(mut cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>, spawn: impl FnOnce(&mut Command) -> Result<Child, E>) -> Result<Ended, E> {
+fn run_started<E: From<std::io::Error>>(cmd: Command, input: Vec<u8>, bounds: Option<&Bounds>, spawn: impl FnOnce(&mut Command) -> Result<Child, E>) -> Result<Ended, E> {
+    // written and read on threads of their own, so that neither side waits for the other
+    let exchange = move |mut stdin: ChildStdin, mut stdout: ChildStdout| {
+        let writer = std::thread::spawn(move || stdin.write_all(&input).is_ok());
+        let mut all = Vec::new();
+        let _ = stdout.read_to_end(&mut all);
+        (all, writer.join().unwrap_or(false))
+    };
+    Ok(match watched(cmd, bounds, spawn, exchange)? {
+        Watched::Exited { status, said, stderr, over_memory } => {
+            let (stdout, took_input) = said.unwrap_or_default();
+            Ended::Exited { status, stdout, stderr, took_input, over_memory }
+        }
+        Watched::Stopped(by) => Ended::Stopped(by),
+    })
+}
+
+/// How a program ended with which this code had a conversation.
+pub(crate) enum Watched<T> {
+    /// On its own; `said` is what the conversation gave (`None`: its thread did not end normally).
+    Exited { status: ExitStatus, said: Option<T>, stderr: Vec<u8>, over_memory: bool },
+    /// Killed by this code because of a limit.
+    Stopped(Stopped),
+}
+
+/// Starts a Lean program of Flowtract and has the conversation `talk` with it, over its standard input and
+/// output, on a thread of its own with a large stack (the analyzer module is called there), under the same
+/// limits as `run_lean`. A run a limit stops does not wait for the end of the conversation.
+pub(crate) fn converse_lean<T: Send + 'static>(cmd: Command, bounds: Option<&Bounds>, talk: impl FnOnce(ChildStdin, ChildStdout) -> T + Send + 'static) -> Result<Watched<T>, NotStarted> {
+    let ended = watched(cmd, bounds, toolchain::spawn, talk)?;
+    if let Watched::Exited { status, stderr, .. } = &ended {
+        if let Some(not_loaded) = toolchain::not_loaded(status, stderr) {
+            return Err(not_loaded);
+        }
+    }
+    Ok(ended)
+}
+
+fn watched<T: Send + 'static, E: From<std::io::Error>>(mut cmd: Command, bounds: Option<&Bounds>, spawn: impl FnOnce(&mut Command) -> Result<Child, E>, talk: impl FnOnce(ChildStdin, ChildStdout) -> T + Send + 'static) -> Result<Watched<T>, E> {
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     group::before_start(&mut cmd);
     let mut child = match spawn(&mut cmd) {
@@ -277,18 +315,23 @@ fn run_started<E: From<std::io::Error>>(mut cmd: Command, input: Vec<u8>, bounds
         Some(b) => os::after_start(&child, b.memory),
         None => os::Guard::none(),
     };
-    // written and read on threads of their own, so that neither side waits for the other
-    let mut stdin = child.stdin.take().expect("standard input of the child is piped");
-    let writer = std::thread::spawn(move || stdin.write_all(&input).is_ok());
-    let reader = |mut pipe: Box<dyn Read + Send>| {
-        std::thread::spawn(move || {
-            let mut all = Vec::new();
-            let _ = pipe.read_to_end(&mut all);
-            all
-        })
+    let stdin = child.stdin.take().expect("standard input of the child is piped");
+    let stdout = child.stdout.take().expect("standard output of the child is piped");
+    let mut stderr = child.stderr.take().expect("standard error of the child is piped");
+    let talking = std::thread::Builder::new().stack_size(1 << 28).spawn(move || talk(stdin, stdout));
+    let talking = match talking {
+        Ok(t) => t,
+        Err(e) => {
+            started.kill();
+            let _ = (child.kill(), child.wait());
+            return Err(e.into());
+        }
     };
-    let out = reader(Box::new(child.stdout.take().expect("standard output of the child is piped")));
-    let err = reader(Box::new(child.stderr.take().expect("standard error of the child is piped")));
+    let err = std::thread::spawn(move || {
+        let mut all = Vec::new();
+        let _ = stderr.read_to_end(&mut all);
+        all
+    });
     let mut others = Instant::now();
     let stopped = loop {
         // Unix: if the program has ended, what it started and left behind is killed before the program is
@@ -297,13 +340,12 @@ fn run_started<E: From<std::io::Error>>(mut cmd: Command, input: Vec<u8>, bounds
             started.kill();
         }
         if let Some(status) = child.try_wait()? {
-            let took_input = writer.join().unwrap_or(false);
             let over_memory = bounds.is_some_and(|b| guard.peak().is_some_and(|peak| peak >= b.memory));
             // what the program started and left behind ends with it (Windows: the job object is closed below;
             // Unix: already done above, unless the end could not be seen without waiting)
             started.kill();
             drop(guard);
-            return Ok(Ended::Exited { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default(), took_input, over_memory });
+            return Ok(Watched::Exited { status, said: talking.join().ok(), stderr: err.join().unwrap_or_default(), over_memory });
         }
         if let Some(b) = bounds {
             if Instant::now() >= b.deadline {
@@ -326,9 +368,8 @@ fn run_started<E: From<std::io::Error>>(mut cmd: Command, input: Vec<u8>, bounds
     let _ = child.kill();
     let _ = child.wait();
     drop(guard);
-    // the pipes are closed now; the threads end
-    let _ = (writer.join(), out.join(), err.join());
-    Ok(Ended::Stopped(stopped))
+    // the pipes are closed now; the threads end by themselves (one that is calling the analyzer, after the call)
+    Ok(Watched::Stopped(stopped))
 }
 
 /// `exe` by itself, for a command built by the caller.
