@@ -531,7 +531,7 @@ def update (a : App) : Msg → App × Answer
     | some n, some (key, keep) =>
       if n.attrs.any (fun | .opened => true | _ => false) == o then a.answer .nothing else
       let (a, cmds) := a.act {} (if keep then .keep key o else .put [key] o)
-      a.answer .page (cmds ++ if keep then [] else a.rememberCmd)
+      a.answer .page cmds
     | _, _ => a.answer .nothing
   | .key p k plain => { a with aim := none }.press p k plain
   | .look p => a.lookTo (lookAt (hits a.base p))

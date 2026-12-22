@@ -345,10 +345,11 @@ def when (b : Bool) (ns : H) : H := if b then ns else []
 /-- The last part of a Lean name. -/
 def short (n : String) : String := (n.splitOn ".").getLastD n
 
-/-- A block that opens and closes: the content is there when it is open. -/
+/-- A block that opens and closes. Its content is made when it is open; with `always` it is in the page while it is closed
+too, so that a search of the browser finds it. -/
 def block (key : String) (isOpen keep : Bool) (summary : H) (content : Unit → H) (cls : String := "")
-    (as : List Attr := []) : Node :=
-  el .details (el .summary summary :: if isOpen then content () else []) cls (if isOpen then .opened :: as else as)
+    (as : List Attr := []) (always : Bool := false) : Node :=
+  el .details (el .summary summary :: if isOpen || always then content () else []) cls (if isOpen then .opened :: as else as)
     { block := some (key, keep) }
 
 /-- A block of a page under a name of its own; what the reader opened stays open on the way back. -/

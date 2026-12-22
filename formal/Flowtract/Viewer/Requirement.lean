@@ -178,8 +178,9 @@ def changedCondition (ts cs : Option Json) (x : Json) : H :=
     | none => []
   | _, _ => []
 
-/-- The propositions of a condition: one or two in place, more as a list whose entries open. -/
-def Ctx.propositions (c : Ctx) (r : Req) (i : Nat) (x : Json) (folded : Bool) (common : List String) (sr : Json) : H :=
+/-- The propositions of a condition: one or two in place, more as a list whose entries open; the first entry of an open
+condition is open. -/
+def Ctx.propositions (c : Ctx) (r : Req) (i : Nat) (x : Json) (folded opened : Bool) (common : List String) (sr : Json) : H :=
   let it := r.item
   let items := condStatements r x
   let many := items.length > 2
@@ -196,7 +197,7 @@ def Ctx.propositions (c : Ctx) (r : Req) (i : Nat) (x : Json) (folded : Bool) (c
         let q : PropOf := { prop := propOf x j, titled := many || folded, only := items.length == 1, result := sr, common := common
                             state := state.map fun s => (s, ofProp it i j), run := if isCommon it then some (J.s it "target") else none }
         if !many && !folded then c.propBlock (propKey i j) name q
-        else block (propKey i j) (c.isOpen (propKey i j) (j == 0)) false
+        else block (propKey i j) (c.isOpen (propKey i j) (opened && j == 0)) false
           ([el .span (wait do return [propTitle name (← c.decl name)]) "pt", " "] ++ match state with
             | some s => [stWord (signOf s) (ofProp it i j)] | none => [])
           (fun _ => [c.propBlock (propKey i j) name q]) "pw" [.id (propKey i j)]
@@ -222,18 +223,19 @@ def Ctx.condition (c : Ctx) (r : Req) (i : Nat) (x : Json) (folded : Bool) (chos
     :: commas ((J.strs (J.get x "missing")).map fun n => [code n]) ++ [tn "。名前を確かめてください。"])]
   let unproved : H := when (!formal) (when (J.has it "target") [el .p ["形式命題がないため、この条件は検証では保証されません。"]]
     ++ roles (· == "notFormal") ++ roles (· == "confirm"))
+  let opened := !folded || c.isOpen (condKey i) (chosen == some (i + 1))
   let rest := desc.filter fun s => !inplace.contains (role s) && role s != "scene" && !GIST.contains (role s)
-  let main (_ : Unit) : H := gist ++ roles (· == "scene") ++ unproved ++ c.propositions r i x folded common sr
-    ++ when (!rest.isEmpty) [c.fold s!"c{i + 1}/tech" ["技術的な説明"] fun _ => rest.map fun s => section' P s]
+  let main (_ : Unit) : H := gist ++ roles (· == "scene") ++ unproved ++ c.propositions r i x folded opened common sr
+  let tech : H := when (!rest.isEmpty) [c.fold s!"c{i + 1}/tech" ["技術的な説明"] fun _ => rest.map fun s => section' P s]
   let own := ((J.l x "propositions").flatMap fun q => J.strs (J.get q "assumptions")).eraseDups
   let narrow : H := when (folded && !own.isEmpty) [el .p ("前提: " :: commas (own.map fun n => [c.premiseTitle n])) "narrow own"]
   let bounds : H := (desc.filter fun s => inplace.contains (role s) && role s != "notFormal" && (formal || role s != "confirm")).map fun s =>
     if folded then c.boundPart s!"c{i + 1}" s else section' P s
   let as : List Attr := [.id s!"c{i + 1}", .tab false]
   if folded then
-    el .section (block (condKey i) (c.isOpen (condKey i) (chosen == some (i + 1))) false [head] main "cbody" [.id (condKey i)]
+    el .section (block (condKey i) opened false [head] (fun _ => main () ++ tech) "cbody" [.id (condKey i)] true
       :: notes ++ missing ++ narrow ++ bounds) "cond cl" as
-  else el .section (head :: notes ++ missing ++ main () ++ bounds) "cond" as
+  else el .section (head :: notes ++ missing ++ main () ++ bounds ++ tech) "cond" as
 
 /-- What a condition says of itself in the list of conditions: its state, or that it has no proposition. -/
 def condMark (P : Project) (r : Req) (i : Nat) (x : Json) : H :=
@@ -296,7 +298,7 @@ def Ctx.reqPage (c : Ctx) (r : Req) (chosen : Option Nat) : Node :=
           if !J.has x "available" || name = "" then warn ["表示できません: ", code (if name = "" then J.s x "digest" else name)] else
           let k := s!"s{j + 1}"
           block k (c.isOpen k) false [el .span (wait do return [propTitle name (← c.decl name)]) "pt"]
-            (fun _ => [c.propBlock k name { titled := true }]) "pw" [.id k])]) "fold sup"]
+            (fun _ => [c.propBlock k name { titled := true }]) "pw" [.id k])]) "fold sup" [] true]
     ++ when (!far.isEmpty) [c.fold "notes" ["要件全体の補足"] fun _ => far.map note]
     ++ when (!(J.l it "attributes").isEmpty && !isCommon it) [c.fold "attributes" ["作成者が付けた属性"] fun _ =>
         [el .ul ((J.l it "attributes").map fun a => el .li [code (short (J.ats a 0)), "：", code (short (J.ats a 1))])]]) "req"
