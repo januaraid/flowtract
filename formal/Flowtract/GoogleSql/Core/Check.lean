@@ -355,6 +355,23 @@ def SqlType.isArray : SqlType → Bool
   | .array _ => true
   | _ => false
 
+mutual
+/-- **Values that are written as they are.** A NULL array is stored as an empty array, and a
+result with a NULL element in an array is an error. `Closure.run` models neither: it stores the
+value of the query. So the conversion must refuse a node, and a target, with a column of a type
+that is not `storedAsIs`. Inside a statement arrays are unrestricted.
+
+意味: 書き込んでも値が変わらず、書き込みで失敗しない型。配列を含まない型である。配列は、書き込むと NULL が空の配列に
+変わり、NULL の要素があると結果がエラーになる。中核はどちらも表していない。 -/
+def SqlType.storedAsIs : SqlType → Bool
+  | .array _ => false
+  | .struct fs => SqlType.allStoredAsIs fs
+  | _ => true
+def SqlType.allStoredAsIs : List (String × SqlType) → Bool
+  | [] => true
+  | (_, t) :: fs => t.storedAsIs && SqlType.allStoredAsIs fs
+end
+
 /-- 意味: 集計関数の、引数の型に対する結果の型。 -/
 def AggFn.type? (D : Decls) (ts : List SqlType) : AggFn → Option SqlType
   | .countStar => if ts = [] then some .int64 else none
