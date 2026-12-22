@@ -113,6 +113,7 @@ def churn : Contract :=
   { callee := ⟨"ML.PREDICT", some "my-project.ml.churn"⟩
     form := .rowwise [.int64, .int64] [("predicted_churn", .float64)]
     inputs := ["customer_id", "amount_cents"]
+    placement := some .before
     rows := { min := 1, max := some 1 } }
 
 def score : Contract :=
@@ -130,7 +131,11 @@ contracts = "Shop.contracts"
 - 契約は 1 つずつ、名前の付いた定数にする。名前、型、行数などの、解析に使う部分は**リテラル**で書く。`allows` と `fails` は Lean の命題で、自由に書ける。
 - 相手は、関数の完全な名前（`ML.` と `AI.` の関数はその名前）と、モデルを取る関数ではモデルの完全な名前で決まる。SQL の書き方と文字まで同じでなければ、
   契約があるとはみなさない。`AI.IF` は宣言できない。
-- 引数の型と、入力の列の名前（`inputs`）は、呼び出しと一致しなければならない。省いた省略可能な引数は、NULL を渡したものとして契約に渡る。
+- 引数の型と、入力の列の名前（`inputs`）は、呼び出しと一致しなければならない。定数の引数を宣言した契約は、それを省いた呼び出しには使えない。
+- 行ごとの関数（`.rowwise`）の `inputs` に無い列も渡してよく、値を変えずに出力される。新しい列が入力の列の前に来るか後に来るかを、`placement`（`.before` か `.after`）で書く。
+  既定は無く、書いていない契約を使う呼び出しは断る（4）。1 つの関数の契約どうしで置き場所が違えば、それも断る。列の順序、入力の列がそのまま写ること、
+  入力の 1 行に対する結果の行数は、外部で確認する前提になる。順序によらない SQL にするには、`SELECT *` でなく列の名前を書く。
+- 1 つのモデルに、出力の違う契約を関数ごとに宣言してよい。1 つの文がその両方を呼ぶと断る（4）。
 - 契約の無い外部の呼び出しは、名前を挙げて断る（4）。使えない宣言（型が合わない、相手が重なる、組み込み関数と同じ名前など）は 3 で断る。
 - **契約が実際の処理に当てはまることは、Flowtract は確かめない。** 外部で確認する前提として、答えに挙がる。
 
@@ -235,7 +240,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - テーブルと論理ビュー（増分更新でないもの）からなる依存閉包。ビューの問い合わせは失敗しうるものでもよい。対象は、テーブルか、依存閉包がビューだけのビューである。
 - 値の型: BOOL、INT64、FLOAT64、STRING、DATE、TIMESTAMP（列の値として。リテラルと、TIMESTAMP の関数は対象外）、JSON（列の値として）、これらの ARRAY と STRUCT。
 - 問い合わせの構造: `SELECT`（同じ列を複数の名前で出力してよい）、`WHERE`、内部結合・外部結合（`LEFT`・`RIGHT`・`FULL`・`CROSS`、`ON`、`USING`）、`GROUP BY`、`HAVING`、
-  `DISTINCT`、`UNION ALL`・`UNION DISTINCT`、`WITH`（再帰でないもの）、`UNNEST`、`ORDER BY`、`LIMIT`、`QUALIFY`、値のサブクエリと `EXISTS`（相関のあるものを含む）、パイプ記法で同じ木になるもの。
+  `DISTINCT`、`UNION ALL`・`UNION DISTINCT`、`WITH`（再帰でないもの）、`UNNEST`、`ORDER BY`、`LIMIT`、`QUALIFY`、値のサブクエリ、`EXISTS`、`IN (SELECT …)`、並べ替えの無い `ARRAY(SELECT …)`（相関のあるものを含む）、パイプ記法で同じ木になるもの。
 - 演算と関数: 四則（`+`・`-`・`*`・`/`）、`DIV`、`MOD`、`ABS`、比較、`BETWEEN`、`IN`、`IS NULL`・`IS TRUE`・`IS FALSE`、`AND`・`OR`・`NOT`（項の数は問わない）、`CASE`、`IF`、`COALESCE`、`IFNULL`、`NULLIF`、
   `SAFE_ADD` などと `SAFE.` の形（定義のあるもの）、`CONCAT`、`LENGTH`、`CURRENT_DATE`、日を単位とする `DATE_ADD`・`DATE_SUB`・`DATE_DIFF`、月を単位とする `DATE_TRUNC`、DATE の年・月・日の `EXTRACT`、`ARRAY_LENGTH`、配列の `OFFSET`・`SAFE_OFFSET`。
 - 集約: `COUNT(*)`、`COUNT`（`DISTINCT` を含む）、`COUNTIF`、INT64 の `SUM`、`MIN`、`MAX`、`LOGICAL_OR`、`LOGICAL_AND`、`ANY_VALUE`、`ARRAY_AGG`。ウィンドウ: `ROW_NUMBER`、`LAG`、`LEAD`、先頭の行から現在の行までの `SUM`、区画全体の一部の集約。
@@ -248,7 +253,7 @@ dbt では、`--framework dbt` とし、`--compiled <初回作成の target>`、
 - 依存閉包に増分更新のテーブルか操作がある対象。マテリアライズドビュー。
 - **テーブルを上流に持つビューを対象とするもの**（理由の文: view over a table）。
 - 値を扱えない型の値を、式が読む文、または出力する文。読まない列は妨げにならないが、`UNION DISTINCT` と表関数の入力では、すべての列を読むものとして扱う。
-- 上に無い演算、関数、構文。例: `GROUPING SETS`、`AVG`、INT64 から FLOAT64 へのもの以外の列の `CAST`、値の並びでない `IN (SELECT …)`、`ARRAY(SELECT …)`、`TABLESAMPLE`、`PIVOT`、再帰の `WITH`、`EXCEPT`・`INTERSECT`、`FOR SYSTEM_TIME`、相関のある結合、`COUNT` 以外の `DISTINCT` つきの集約、`ORDER BY`・`LIMIT`・`IGNORE NULLS` を中に書いた集約、枠を書かない累計の `SUM(…) OVER (… ORDER BY …)`（`RANGE` の枠になる）、列の値から `STRUCT` を作る式。
+- 上に無い演算、関数、構文。例: `GROUPING SETS`、`AVG`、INT64 から FLOAT64 へのもの以外の列の `CAST`、`ORDER BY` つきの `ARRAY(SELECT …)`、`TABLESAMPLE`、`PIVOT`、再帰の `WITH`、`EXCEPT`・`INTERSECT`、`FOR SYSTEM_TIME`、相関のある結合、`COUNT` 以外の `DISTINCT` つきの集約、`ORDER BY`・`LIMIT`・`IGNORE NULLS` を中に書いた集約、枠を書かない累計の `SUM(…) OVER (… ORDER BY …)`（`RANGE` の枠になる）、列の値から `STRUCT` を作る式。
 - 上の形でない定数。例: 型の名前を逆引用符やエスケープで書いたキャスト、入れ子のキャスト、`TIMESTAMP` のリテラル、三重引用符の文字列、`ARRAY<型>[…]`、`DATE('2024-01-01')`。解析器が答えに値だけを残し、その値の作られ方を確かめられないからである。
 - 契約の無い外部の関数・モデル。解析器は、書き間違えた名前と宣言の無い関数を見分けないので、メッセージもそう述べる。
 - 名前の無い出力の列、大文字・小文字だけが違う出力の列の名前。
