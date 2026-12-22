@@ -192,7 +192,7 @@ theorem counterexample_run {T : Delivered} (h : step sha si = .done format toFil
     {F : FullTables U} (hF : F.Fits T.inputs) (hk : ∀ x ∈ T.inputs, F.kept x.table = cx.db x.table) :
     (cx.world base).Conforms ((modelOf T).contractsOf all) ∧ SqlRun sha si T (cx.world base) F (.ok t) := by
   obtain ⟨cs, hcs, -⟩ := step_contracts h
-  obtain ⟨st', hw⟩ := hp.written hr
+  obtain ⟨-, st', hw⟩ := hp.written hr
   have h1 := hw base
   rw [ht] at h1
   refine ⟨hp.runs.world, cs, hcs, ?_⟩

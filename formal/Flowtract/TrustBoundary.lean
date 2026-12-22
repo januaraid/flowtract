@@ -758,8 +758,9 @@ formal model. What it rests on and does not establish:
   (`Verify.counterexampleScope`). Every report lists the answers of external calls the run assumes and says that the
   real function need not give them. Proved (`Verify.confirmed_counterexample_realizable`): for the input of a confirmed
   counterexample there are complete input tables — every declared column — that conform to the declared schemas and whose view through
-  the value model is that input; the listed assumptions hold on it, and the **formal model** permits the presented run. Not proved:
-  that the resolved trees permit it (the model may permit more than they do).
+  the value model is that input; the listed assumptions hold on it, and the **formal model** permits the presented run. Where the data show a result of the
+  evaluation as written, the resolved trees permit it as well (`Verify.counterexample_run`). Not proved for a run-time error and for a
+  run of the kind `early`: the model may permit more than the trees do.
   This is a statement about the formal model and not about a real environment: the cells
   of the columns outside the value model are values of an abstract type (no value of a
   NUMERIC or GEOGRAPHY is constructed; for a REQUIRED column outside the value model nothing
@@ -782,7 +783,11 @@ formal model. What it rests on and does not establish:
   proposition the kernel confirmed (`Verify.Counterexample.CauseHolds`, `Verify.runRefutes_cause`): one place at which
   the presented run meets the error, never shown to be the only one. **A counterexample to normal execution may not reproduce on
   BigQuery**: the model permits an error of an expression also on a row a condition drops, so a WHERE guard does not discharge
-  normal execution; IF, CASE, the `SAFE.` form or a stated assumption on the input do. The report says so in place
+  normal execution; IF, CASE, the `SAFE.` form or a stated assumption on the input do. IF, CASE, COALESCE, AND and OR do not protect a
+  subquery or an external call inside them, nor the operand of `IN (SELECT …)`: the model computes these beside the row and permits
+  their failure. The documentation does not exclude it; on BigQuery, IN, EXISTS and ARRAY subqueries failed so in a finite number of
+  trials, while others (scalar subqueries) did not, which narrows nothing. A failure in a pipeline with such an expression is
+  therefore never reported as one of the evaluation as written (`Verify.Counterexample.MayClaimWritten`). The report says so in place
   (`Verify.droppedRowLimit`).
 * **The build of the user's Lean project (E3).** The requirement system, the statements,
   the assumptions, the evidence and the proofs are read from compiled modules, and

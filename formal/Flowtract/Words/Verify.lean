@@ -25,7 +25,7 @@ reading_phrase vvCxReference (cx : Verify.Counterexample) : "{cx}が述べる、
   note "書かれた位置で評価しても同じことが示される、という主張か、早い評価に頼るか。前者はカーネルが確かめる。" := cx.reference
 reading_noun vvReference : "条件の評価の位置" := Verify.Reference
 reading_noun vvReferenceWritten : "書かれた位置" note "どの条件も問い合わせに書かれた位置で評価しても、同じことが示される。" := Verify.Reference.written
-reading_noun vvReferenceEarly : "早い評価に頼る" note "エンジンが条件や式を早く評価してよいという、モデルの決まりに頼ることがある。書かれた位置での評価については主張しない。" := Verify.Reference.early
+reading_noun vvReferenceEarly : "早い評価に頼る" note "エンジンが条件や式を早く評価してよい、または、囲む IF などが必要としない副問い合わせも計算してよいという、モデルの決まりに頼ることがある。書かれた位置での評価については主張しない。" := Verify.Reference.early
 reading_phrase vvModelWritten (m : Verify.Model) (E : RunWorld) (db : Database) (st : Nat → Step) :
     "{m}を、世界{E}、入力{db}、選択{st}で、条件を書かれた位置のまま評価した実行" := m.written E db st
 reading_phrase vvShownOfWritten (o : Verify.Shown) (r : Run) : "条件を書かれた位置で評価した実行{r}は、{o}のとおりである"
@@ -33,7 +33,9 @@ reading_phrase vvShownOfWritten (o : Verify.Shown) (r : Run) : "条件を書か�
 reading_phrase vvCxWorld (cx : Verify.Counterexample) (base : RunWorld) : "{cx}が挙げる実行日と答えはそのとおりで、挙げていないことは{base}に従う世界" := cx.world base
 reading_phrase vvCxPresents (m : Verify.Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (cx : Verify.Counterexample) (base : RunWorld) (st : Nat → Step) :
     "{cx}は、{base}と選択{st}による{m}の実行として、契約{all}と前提{as}のもとで反例の候補が満たすべき条件をすべて満たす"
-  note "(1) 挙げるテーブルが宣言された外部入力テーブルで、同じ名前を 2 回挙げていない。(2) 入力が宣言と前提に合い、挙げた答えが契約に合い、行数などが INT64 に収まる。(3) その実行の結末が、示したものである。挙げていない答えや日をどう変えても、そうである。(4) 失敗の原因を述べていれば、それも成り立つ。(5) 書かれた位置での評価も同じことを示すと述べていれば、それも成り立つ。" := cx.Presents m all as base st
+  note "(1) 挙げるテーブルが宣言された外部入力テーブルで、同じ名前を 2 回挙げていない。(2) 入力が宣言と前提に合い、挙げた答えが契約に合い、行数などが INT64 に収まる。(3) その実行の結末が、示したものである。挙げていない答えや日をどう変えても、そうである。(4) 失敗の原因を述べていれば、それも成り立つ。(5) 書かれた位置での評価も同じことを示すと述べていれば、それも成り立ち、そう述べてよいモデルである。" := cx.Presents m all as base st
+reading_phrase vvCxMayClaimWritten (m : Verify.Model) (cx : Verify.Counterexample) : "{cx}は、{m}について、書かれた位置での評価で起こると述べてよい"
+  note "失敗を示すデータは、どの式の中にも副問い合わせや行ごとの外部の処理が無いときだけ、そう述べてよい。結果を示すデータは、いつもよい。" := cx.MayClaimWritten m
 reading_phrase vvCxCauseHolds (m : Verify.Model) (cx : Verify.Counterexample) (E : RunWorld) (st : Nat → Step) :
     "{cx}が述べる失敗の原因は、世界{E}と選択{st}による{m}の実行のエラーの 1 つである"
   note "原因を述べていないデータについては、何も求めない（そのとき常に成り立つ）。" := cx.CauseHolds m E st

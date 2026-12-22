@@ -176,69 +176,93 @@ theorem table_places {cs : List Col} {is ps : List Nat} {lay : Layout} {n : Stri
 mutual
 
 theorem Expr.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
-    ∀ (a : Expr) {e : Core.Expr} {hs : List Hoist}, a.conv D W O cur = .ok (e, hs) → ESim (meaning D w node) x o w db node ρo cur a e hs
+    ∀ (a : Expr) {e : Core.Expr} {hs : List Hoist}, a.conv D W O cur = .ok (e, hs) →
+      ESim (meaning D w node) x o w db node ρo cur a e hs ∧ Quiet (meaning D w node) x o w db node ρo cur a hs
   | .lit t l _ _, _, _, h => by
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨s, _, h⟩ := h
     split at h
     · split at h
-      · cases h; exact esim_lit (by assumption)
+      · cases h; exact ⟨esim_lit (by assumption), fun _ _ _ _ _ _ h => by cases h⟩
       · simp at h
     · simp at h
   | .col c k, _, _, h => by
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨_, h1, h⟩ := h
-    cases h; exact esim_colExpr hO h1
+    cases h; exact ⟨esim_colExpr hO h1, fun _ _ _ _ _ _ h => by cases h⟩
   | .call f t as, _, _, h => by
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨es, hs⟩, h1, s, h2, h⟩ := h
-    obtain ⟨L, _⟩ := Exprs.sim hx hO as h1
+    obtain ⟨L, _, Q⟩ := Exprs.sim hx hO as h1
     split at h
     · simp only [refuse_else, bind_ok, orRefuse_ok] at h
       obtain ⟨h3, e, h4, h⟩ := h
       cases h
-      rw [lazy_parts fun e => h3 (.inr e)] at L
-      exact esim_lazy (by assumption) h4 L
+      have hp := lazy_parts fun e => h3 (.inr e)
+      rw [hp] at L Q
+      have S := esim_lazy (t := t) (by assumption) h4 L hp Q
+      refine ⟨S, fun ρ hc r hr p e ha => ?_⟩
+      cases ha with
+      | extern h => exact absurd (by assumption) h.1
+      | call ha h => exact Q ρ hc r hr _ (hp ▸ ha) p e h
     · split at h
       · simp only [refuse_else] at h
         obtain ⟨_, h⟩ := h
-        cases h; exact esim_extern (by assumption) (by assumption) L
+        cases h
+        have S := esim_extern (t := t) (by assumption) (by assumption) L
+        refine ⟨S, fun ρ hc r hr p e hp => ?_⟩
+        cases hp with
+        | extern _ => exact S.column (by simp) hc hr
+        | call ha hp => exact Q ρ hc.left r hr _ ha p e hp
       · simp only [bind_ok, orRefuse_ok, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
         obtain ⟨e, ⟨op', h3, op, h4, h5⟩, h⟩ := h
         cases h
-        exact esim_call (by assumption) (by assumption) (by rw [h3]; exact h4) h5 L
+        have hn : f.name ∉ lazyNames := by assumption
+        have hs' : scalarCallee D f = none := by assumption
+        refine ⟨esim_call hn hs' (by rw [h3]; exact h4) h5 L, fun ρ hc r hr p e hp => ?_⟩
+        cases hp with
+        | extern h => have := h.2; rw [hs'] at this; cases this
+        | call ha hp => exact Q ρ hc r hr _ ha p e hp
   | .cast t a s, _, _, h => by
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h
-    have ih := Expr.sim hx hO a h1
+    obtain ⟨ih, Q⟩ := Expr.sim hx hO a h1
     split at h
-    · cases h; exact esim_cast_float (by assumption) ih
+    · cases h; exact ⟨esim_cast_float (by assumption) ih, fun ρ hc r hr p e hp => by cases hp with | cast hp => exact Q ρ hc r hr p e hp⟩
     · split at h
-      · cases h; exact esim_cast_same (by assumption) ih
+      · cases h; exact ⟨esim_cast_same (by assumption) ih, fun ρ hc r hr p e hp => by cases hp with | cast hp => exact Q ρ hc r hr p e hp⟩
       · simp at h
   | .makeStruct .., _, _, h => by simp [Expr.conv] at h
   | .getField t a i, _, _, h => by
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h
-    cases h; exact esim_field (Expr.sim hx hO a h1)
+    obtain ⟨ih, Q⟩ := Expr.sim hx hO a h1
+    cases h; exact ⟨esim_field ih, fun ρ hc r hr p e hp => by cases hp with | getField hp => exact Q ρ hc r hr p e hp⟩
   | .subquery t kind ps (some a) s, _, _, h => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
     obtain ⟨h1, ⟨e, hs⟩, h2, h3, cols, h4, types, _, ty, _, P, h5, h6, h⟩ := h
     cases h
     obtain rfl : hs = [] := by simpa using h3
-    exact esim_in (by simpa using h1) (Expr.sim hx hO a h2) (by simpa using h6) (conv_cols h5) (handed_ok h4) (Scan.sim hx s h5)
+    obtain ⟨ih, Q⟩ := Expr.sim hx hO a h2
+    have S := esim_in (t := t) (by simpa using h1) ih (by simpa using h6) (conv_cols h5) (handed_ok h4) (Scan.sim hx s h5)
+    refine ⟨S, fun ρ hc r hr p e hp => ?_⟩
+    cases hp with
+    | sub => exact S.column (by simp) hc hr
+    | operand hp => exact Q ρ trivial r hr p e hp
   | .subquery t kind ps none s, _, _, h => by
     rcases subquery_ok h with ⟨rfl, _, cols, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨k, hk, cols, h1, types, P, h2, h3, rfl, rfl⟩
-    · exact esim_array rfl h3 (conv_cols h2) (handed_ok h1) (Scan.sim hx s h2)
-    · refine esim_subquery ?_ (conv_cols h2) (handed_ok h1) (Scan.sim hx s h2)
+    · have S : ESim (meaning D w node) x o w db node ρo cur (.subquery t "ARRAY" ps none s) (.col cur.length) [.sub .scalar (arraySub ty P.rel)] := esim_array rfl h3 (conv_cols h2) (handed_ok h1) (Scan.sim hx s h2)
+      exact ⟨S, fun ρ hc r hr p e hp => by cases hp; exact S.column (by simp) hc hr⟩
+    · refine (fun S => ⟨S, fun ρ hc r hr p e hp => by cases hp; exact S.column (by simp) hc hr⟩) (esim_subquery ?_ (conv_cols h2) (handed_ok h1) (Scan.sim hx s h2))
       rcases hk with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
       · exact .inl ⟨rfl, rfl, by simpa using h3⟩
       · exact .inr ⟨rfl, rfl⟩
 
 theorem Exprs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (as : List Expr) {es : List Core.Expr} {hs : List Hoist}, Exprs.conv D W O cur as = .ok (es, hs) →
-      LSim (meaning D w node) x o w db node ρo cur (valueArgs as) es hs ∧ es.length = (valueArgs as).length
-  | [], _, _, h => by cases h; exact ⟨LSim.nil, rfl⟩
+      LSim (meaning D w node) x o w db node ρo cur (valueArgs as) es hs ∧ es.length = (valueArgs as).length ∧
+        LQuiet (meaning D w node) x o w db node ρo cur (valueArgs as) hs
+  | [], _, _, h => by cases h; exact ⟨LSim.nil, rfl, LQuiet.nil⟩
   | a :: as, _, _, h => by
     rw [valueArgs_cons]
     simp only [Exprs.conv] at h
@@ -248,8 +272,9 @@ theorem Exprs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer}
       simp only [bind_ok] at h
       obtain ⟨⟨e, hs⟩, h1, ⟨es, hs'⟩, h2, h⟩ := h
       cases h
-      obtain ⟨L, hl⟩ := Exprs.sim hx hO as h2
-      exact ⟨LSim.cons (Expr.sim hx hO a h1) L, congrArg (· + 1) hl⟩
+      obtain ⟨L, hl, Q⟩ := Exprs.sim hx hO as h2
+      obtain ⟨S, q⟩ := Expr.sim hx hO a h1
+      exact ⟨LSim.cons S L, congrArg (· + 1) hl, LQuiet.cons q Q⟩
 
 theorem Computed.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (cs : List (Col × Expr)) {es : List Core.Expr} {hs : List Hoist}, Computed.conv D W O cur cs = .ok (es, hs) →
@@ -260,7 +285,7 @@ theorem Computed.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Out
     obtain ⟨⟨e, hs⟩, h1, ⟨es, hs'⟩, h2, h⟩ := h
     cases h
     obtain ⟨L, hl⟩ := Computed.sim hx hO as h2
-    exact ⟨LSim.cons (Expr.sim hx hO a h1) L, congrArg (· + 1) hl⟩
+    exact ⟨LSim.cons (Expr.sim hx hO a h1).1 L, congrArg (· + 1) hl⟩
 
 theorem Aggs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (as : List (Col × Agg)) {gs : List Core.AggCall} {hs : List Hoist}, Aggs.conv D W O cur as = .ok (gs, hs) →
@@ -271,7 +296,7 @@ theorem Aggs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     simp only [Aggs.conv, bind_ok, refuse_else] at h
     obtain ⟨h1, h2, h3, ⟨es, hs⟩, h4, h5, g, h6, ⟨gs, hs'⟩, h7, h⟩ := h
     cases h
-    obtain ⟨L, hl⟩ := Exprs.sim hx hO as h4
+    obtain ⟨L, hl, _⟩ := Exprs.sim hx hO as h4
     rw [valueArgs_all (by simpa [hl] using h5)] at L
     obtain ⟨ys, rfl, h8, h9, L'⟩ := Aggs.sim hx hO rest h7
     refine ⟨(es, g) :: ys, rfl, ⟨⟨c, f, t, as, d, n, is, l, rfl, by simpa using h1, by simpa using h5, h6⟩, h8⟩, fun a ha => ?_, L.append L'⟩
@@ -287,7 +312,7 @@ theorem Wins.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     simp only [Wins.conv, bind_ok, refuse_else] at h
     obtain ⟨⟨es, hs⟩, h4, h5, ⟨ess, hs'⟩, h7, h⟩ := h
     cases h
-    obtain ⟨L, hl⟩ := Exprs.sim hx hO as h4
+    obtain ⟨L, hl, _⟩ := Exprs.sim hx hO as h4
     rw [valueArgs_all (by simpa [hl] using h5)] at L
     obtain ⟨L', hl'⟩ := Wins.sim hx hO rest h7
     exact ⟨L.append L', show es.length = as.length by simpa using h5, hl'⟩
@@ -313,7 +338,7 @@ theorem On.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o
     simp only [On.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, _, h2, h⟩ := h
     cases h; cases noHoist_ok h2
-    exact .inr ⟨p, rfl, Expr.sim hx hO p h1⟩
+    exact .inr ⟨p, rfl, (Expr.sim hx hO p h1).1⟩
 
 theorem Cond.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} {outer : Bool} :
     ∀ (on : Option Expr) {p : Option Core.Expr}, Cond.conv D W O cur outer on = .ok p → (on = none ∧ p = none) ∨
@@ -323,7 +348,7 @@ theorem Cond.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     simp only [Cond.conv, bind_ok, refuse_else] at h
     obtain ⟨h0, ⟨e, hs⟩, h1, _, h2, h⟩ := h
     cases h; cases noHoist_ok h2
-    exact .inr ⟨p, e, rfl, rfl, by simpa using h0, Expr.sim hx hO p h1⟩
+    exact .inr ⟨p, e, rfl, rfl, by simpa using h0, (Expr.sim hx hO p h1).1⟩
 
 theorem Input.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} :
     ∀ (i : Option Scan) {q : Plan}, Input.conv D W O i = .ok q → InputSim D x w db node O i q
@@ -388,7 +413,7 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
   | .filter hd i p, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨q, h1, ⟨e, hs⟩, h2, P0, h3, h⟩ := h
-    exact filter_node (Scan.sim hx i h1) (fun hO => Expr.sim hx hO p h2) h3 h
+    exact filter_node (Scan.sim hx i h1) (fun hO => (Expr.sim hx hO p h2).1) h3 h
   | .project hd [] i, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨q, h1, P0, h3, h⟩ := h
@@ -433,7 +458,7 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     simp only [Scan.conv, bind_ok, bad_else] at h
     obtain ⟨q, h1, ⟨e, hs⟩, h2, h3, p, h4, P0, h5, h⟩ := h
     simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at h3
-    exact array_node (Input.sim hx i h1) (fun hO => Expr.sim hx hO a h2) h3.1 h3.2 (fun hO => Cond.sim hx hO on h4) h5 h
+    exact array_node (Input.sim hx i h1) (fun hO => (Expr.sim hx hO a h2).1) h3.1 h3.2 (fun hO => Cond.sim hx hO on h4) h5 h
   | .array hd i [] _ off on out, _, h | .array hd i (_ :: _ :: _) _ off on out, _, h | .array hd i [_] [] off on out, _, h
   | .array hd i [_] (_ :: _ :: _) off on out, _, h => by simp [Scan.conv, bind_ok] at h
   | .withs hd es q, _, h => by

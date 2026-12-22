@@ -75,11 +75,14 @@ inductive Shown where
 
 /-- **How conditions have to be evaluated for the run to be possible.** `written`: the run is also one in which
 every condition is evaluated where the query has it. `early`: that is not claimed; the run may rest on the rule
-that an engine may evaluate a condition or an expression earlier (`Flowtract.GoogleSql.Core.Early`).
+that an engine may evaluate a condition or an expression earlier (`Flowtract.GoogleSql.Core.Early`), or compute a
+subquery or an external call although the IF, CASE or OR around it does not need it. A failing run is `early` as soon as
+an expression of the pipeline has a subquery or an external call (`Closure.apart`): the model does not tell which is the case.
 
 意味: 反例の実行が、条件をどこで評価することに頼るか。`written` は、どの条件も問い合わせに書かれた位置で評価しても、同じことが
 示される、という主張で、カーネルが確かめる。`early` は、そう主張しない。その実行は、エンジンが条件や式を早く評価してよい、という
-モデルの決まりに頼っていることがある。
+モデルの決まりに頼っていることがある。式の中に副問い合わせか外部の処理の呼び出しがあるパイプラインの、エラーを示す反例は、いつも `early` と書く。
+それらは、囲む IF や CASE が必要としない行でも計算されるので、書かれた順の評価でも起こるとは言えない。
 
 例: WHERE が除く行の上で割り算が失敗する実行は、割り算が WHERE より外側にあれば `early` である。 -/
 inductive Reference where
@@ -96,7 +99,8 @@ inductive Reference where
 * `shown` — この実行が示すもの。
 * `note` — 作成者の任意の覚え書き。説明のための文で、Flowtract はその内容を確かめない。
 * `cause` — エラーの起こる場所（任意）。書いた場合は、カーネルが確かめる。ほかの場所でエラーにならないことは述べない。
-* `reference` — 条件を書かれた位置で評価しても、同じことが示されるか。書かなければ、示されると主張したことになる。
+* `reference` — 条件を書かれた位置で評価しても、同じことが示されるか。書かなければ、示されると主張したことになる。エラーを示す反例で、
+  式の中に副問い合わせか外部の処理の呼び出しがあれば、`.early` と書く（そうでなければ確認されない）。
 
 例: `raw.orders` に行（`7`、`3`、`0`、FALSE）が 1 つ、結果は 1 行（`7`、`3`、`0`）のテーブル、
 覚え書き「金額が 0 の注文が出力される」。 -/
@@ -178,6 +182,18 @@ instance {m : Model} {cx : Counterexample} {E : RunWorld} {st : Nat → Step} : 
   | some c => decidable_of_iff (cx.shown = .failure c.at_.err ∧ c ∈ Closure.causes E m.nodes m.target st cx.db)
       ⟨fun hx c' hc => by rw [h] at hc; cases hc; exact hx, fun hx => hx c h⟩
 
+/-- 意味: データが、書かれた順の評価でも同じことが示される、と主張してよいこと。成功を示すなら、いつもよい。エラーを示すなら、どの
+問い合わせの式の中にも、式とは別に計算される部分（副問い合わせと、行ごとの外部の処理）が無いときだけよい。
+
+例: `IF(x = 0, FALSE, DIV(10, x) IN (SELECT y FROM u))` のエラーは、`x = 0` の行で起こりうるが、書かれた順の評価で起こるとは述べない。 -/
+def Counterexample.MayClaimWritten (m : Model) (cx : Counterexample) : Prop :=
+  match cx.shown with
+  | .success _ => True
+  | .failure _ => Closure.apart m.nodes = false
+
+instance {m : Model} {cx : Counterexample} : Decidable (cx.MayClaimWritten m) := by
+  unfold Counterexample.MayClaimWritten; split <;> infer_instance
+
 /-- **What is confirmed about every counterexample candidate.**
 
 意味: どの反例の候補についても確かめること。
@@ -186,7 +202,7 @@ instance {m : Model} {cx : Counterexample} {E : RunWorld} {st : Nat → Step} : 
   契約が許すものである。生成された前提も成り立つ。
 * `shows` — 書いていない呼び出しの答えや実行日が何であっても、実行が示すものはデータのとおりで、述べた場所はそのエラーが
   起こりうる場所である。つまり、データは、違反が外部の何に頼るかを、すべて書いている。
-* `written` — データがそう主張するなら、どの条件も書かれた位置で評価する実行も、同じことを示す。
+* `written` — データがそう主張するなら、そう主張してよいモデルであり、どの条件も書かれた位置で評価する実行も、同じことを示す。
 
 例: `raw.orders` に、4 つの値をその型で持つ行が 1 つあり、モデルがその行から、書かれたテーブルを作る。 -/
 structure Counterexample.Presents (m : Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef)
@@ -194,7 +210,7 @@ structure Counterexample.Presents (m : Model) (all : List GoogleSql.Core.Contrac
   wellFormed : cx.WellFormed m
   runs : Runs m all as (cx.world base) cx.db st
   shows : ∀ other, cx.shown.Of (m.run (cx.world other) cx.db st) ∧ cx.CauseHolds m (cx.world other) st
-  written : cx.reference = .written → ∃ st', ∀ other, cx.shown.OfWritten (m.written (cx.world other) cx.db st')
+  written : cx.reference = .written → cx.MayClaimWritten m ∧ ∃ st', ∀ other, cx.shown.OfWritten (m.written (cx.world other) cx.db st')
 
 /-- **A counterexample to a postcondition proposition.**
 
@@ -357,12 +373,12 @@ theorem postRefutes_written {m : Model} {all : List GoogleSql.Core.Contract} {rd
     {cx : Counterexample} (h : postRefutes m all rd as cx) (hr : cx.reference = .written) :
     ∃ E st, E.Conforms (m.contractsOf all) ∧ (m.written E cx.db st).ok = true ∧ ¬ rd.post cx.db (m.written E cx.db st).rows := by
   obtain ⟨⟨base, st, hp⟩, t, ht, hv⟩ := h
-  obtain ⟨st', hw⟩ := hp.written hr
+  obtain ⟨-, st', hw⟩ := hp.written hr
   have := hw base
   rw [ht] at this
   exact ⟨cx.world base, st', hp.runs.world, this.1, by rw [this.2]; exact hv⟩
 
-/-- 題名: 「書かれたとおりの評価で起こる」と述べた正常実行の反例には、契約に従う世界での、書かれたとおりの評価が結果を持たない実行がある
+/-- 題名: 「書かれたとおりの評価で起こる」と述べた正常実行の反例では、どの式の中にも副問い合わせや外部の処理が無く、契約に従う世界での、書かれたとおりの評価が結果を持たない実行がある
 
 **The evaluation as written fails** (`Reference.written`).
 
@@ -373,12 +389,12 @@ theorem postRefutes_written {m : Model} {all : List GoogleSql.Core.Contract} {rd
 * `cx` — 反例のデータ。例: 金額が INT64 の最大の値である注文 1 件 -/
 theorem runRefutes_written {m : Model} {all : List GoogleSql.Core.Contract} {as : List AssumptionDef}
     {cx : Counterexample} (h : runRefutes m all as cx) (hr : cx.reference = .written) :
-    ∃ E st, E.Conforms (m.contractsOf all) ∧ (m.written E cx.db st).ok = false := by
+    Closure.apart m.nodes = false ∧ ∃ E st, E.Conforms (m.contractsOf all) ∧ (m.written E cx.db st).ok = false := by
   obtain ⟨⟨base, st, hp⟩, e, he⟩ := h
-  obtain ⟨st', hw⟩ := hp.written hr
+  obtain ⟨hm, st', hw⟩ := hp.written hr
   have := hw base
   rw [he] at this
-  exact ⟨cx.world base, st', hp.runs.world, this.1⟩
+  exact ⟨by unfold Counterexample.MayClaimWritten at hm; rw [he] at hm; exact hm, cx.world base, st', hp.runs.world, this.1⟩
 
 /-- **A counterexample under more assumptions is a counterexample under fewer.**
 
@@ -465,7 +481,7 @@ instance {base : RunWorld} {st : Nat → Step} : Decidable (cx.Checks m base st)
 def Counterexample.showsB (m : Model) (cx : Counterexample) (st : Nat → Step) (E : RunWorld) : Bool :=
   decide (cx.shown.Of (m.run (cx.world E) cx.db st)) && decide (cx.CauseHolds m (cx.world E) st) &&
     match cx.reference with
-    | .written => decide (cx.shown.OfWritten (m.written (cx.world E) cx.db st))
+    | .written => decide (cx.MayClaimWritten m) && decide (cx.shown.OfWritten (m.written (cx.world E) cx.db st))
     | .early => true
 
 /-- 題名: 計算で確かめた内容が、どの選択でも同じ実行を示すなら、反例のデータは実行を正しく示している -/
@@ -474,7 +490,8 @@ theorem Counterexample.presents_of {base : RunWorld} {st : Nat → Step} (h : cx
     (hc : ∀ other, cx.showsB m st other = true) : cx.Presents m all as base st :=
   ⟨h.1, ⟨hw, ⟨inputsConform_iff.2 h.2.1, ha⟩, h.2.2⟩,
     fun o => by have := hc o; simp only [showsB, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.1,
-    fun hr => ⟨st, fun o => by have := hc o; simp only [showsB, hr, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.2⟩⟩
+    fun hr => ⟨by have := hc base; simp only [showsB, hr, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.2.1,
+      st, fun o => by have := hc o; simp only [showsB, hr, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.2.2⟩⟩
 
 open Lean Meta Elab Tactic in
 /-- **Two computations with the same result.** Closes `∀ …, a = b` where the kernel computes both sides

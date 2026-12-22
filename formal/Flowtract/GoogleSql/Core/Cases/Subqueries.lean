@@ -69,4 +69,59 @@ example : Err.divByZero ∈ errs (.filter (.conn false [.call .eq [.col 0, .col 
     .call .lt [.lit .int64 (i 0), .call .div [.lit .int64 (i 1), .col 1]]])
     (.join .inner 1 2 (.lit .bool (some (.bool true))) (.scan "t") (.scan "u"))) [[i 1]] [[i 0, i 0], [i 1, i 0]] := by decide
 
+/-! ## IF, CASE, COALESCE and OR do not protect a subquery
+
+A subquery, and the operand of `IN (SELECT …)`, is computed below the expression it belongs to, for every row. BigQuery was seen
+to fail for the forms here (finite observations, for `x = 0`). The condition protects where it stands inside the operand. -/
+
+/-- `DIV(10, x)`, for `t(x)`. -/
+def tenBy (x : Expr) : Expr := .call .div [.lit .int64 (i 10), x]
+def isZero : Expr := .call .eq [.col 0, .lit .int64 (i 0)]
+def no : Expr := .lit .bool (some (.bool false))
+/-- `a IN (SELECT y FROM u)` for `u(y)`, beside the row `(x, a)`. -/
+def member : Rel := .project [.ite (.col 0) (.lit .bool (some (.bool true))) (.ite (.col 1) (.lit .bool none) no)]
+  (.agg [] [⟨.max, [.call .eq [.outer 1, .col 0]]⟩, ⟨.max, [.call .isNull [.call .eq [.outer 1, .col 0]]]⟩] (.scan "u"))
+/-- The column 2 is `a IN (SELECT y FROM u)`. -/
+def within (a : Expr) : Rel := .apply .scalar 2 member (.project [.col 0, a] (.scan "t"))
+
+/-- With `x = 0`: `IF(x = 0, FALSE, DIV(10, x) IN (…))` (CASE is the same), `COALESCE(x = 0, …)`, `x = 0 OR …`, `NOT IN`. -/
+example : (∀ e ∈ [.ite isZero no (.col 2), .ifNull isZero (.col 2), .conn true [isZero, .col 2], .ite isZero no (.call .not [.col 2])],
+    Err.divByZero ∈ errs (.project [e] (within (tenBy (.col 0)))) [[i 0]] [[i 5]]) := by decide
+/-- With `x = 0`: `IF(x = 0, FALSE, EXISTS (SELECT 1 FROM u WHERE y = DIV(10, t.x)))` and `IF(x = 0, [0], ARRAY(SELECT DIV(y, t.x) FROM u))`. -/
+example : Err.divByZero ∈ errs (.project [.ite isZero no (.col 1)] (.apply .exists 1
+      (.filter (.call .eq [.col 0, tenBy (.outer 0)]) (.scan "u")) (.scan "t"))) [[i 0]] [[i 5]] ∧
+    Err.divByZero ∈ errs (.project [.ite isZero (.lit (.array .int64) (some (.arr [i 0]))) (.col 1)] (.apply .scalar 1
+      (.agg [] [⟨.arrayAgg, [.col 0]⟩] (.project [.call .div [.col 0, .outer 0]] (.scan "u"))) (.scan "t"))) [[i 0]] [[i 5]] := by decide
+
+/-- `SELECT IF(x = 0, NULL, DIV(10, x)) IN (SELECT y FROM u) FROM t`. -/
+abbrev conditionInside : Rel := .project [.col 2] (within (.ite isZero (.lit .int64 none) (tenBy (.col 0))))
+
+/-- 題名: 条件を IN の左の式の中に書けば、どの入力でも 0 による割り算は起こらない
+
+意味: `IF(x = 0, NULL, DIV(10, x)) IN (SELECT y FROM u)` を選ぶ問い合わせは、どの行を持つ `t` と `u` に対しても、エラー無しに実行できる。 -/
+theorem conditionInside_runs : Closure.Goal { tables := fun n => if n = "t" ∨ n = "u" then some [.int64] else none } (fun _ => [])
+    [("a", .table conditionInside [.bool])] "a" (fun _ _ => True) (fun _ _ _ => True) := by
+  refine Closure.Goal.single (ts := [.bool]) (plan := conditionInside) (by decide) rfl fun E db _ hf _ _ ch => ⟨?_, fun _ _ _ => trivial⟩
+  obtain ⟨t, ht, htt⟩ := hf.typed "t" _ rfl
+  have sub : ∀ ch s o, member.Risks { tables := fun n => if n = "t" ∨ n = "u" then some [.int64] else none } (E.at "a") db ch s o :=
+    fun ch s o => ⟨⟨trivial, exprsSafe_static (by decide), by simp [AggFn.Safe]⟩, exprsSafe_static (by decide)⟩
+  refine ⟨⟨⟨trivial, fun e he hs c hc => ?_⟩, sub _ _ _, nofun, fun i c hc => ⟨sub _ _ _, nofun⟩⟩, exprsSafe_static (by decide)⟩
+  obtain ⟨r, hr, rfl⟩ := Rel.scan_reach ht hc
+  match r, htt r hr with
+  | [a], h =>
+    simp only [Row.Typed, Datum.FieldsHaveType, Datum.optHasType_iff] at h
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl
+    · cases hs
+    · intro k hk
+      have fits (n : Int) : InInt64 (Int.tdiv 10 n) := by
+        have := Int.natAbs_tdiv_le_natAbs 10 n
+        unfold InInt64 int64Min int64Max; omega
+      rcases Value.int_cases h.1 with rfl | ⟨n, rfl, -⟩
+      · simp [Expr.eval, Expr.evalList, isZero, tenBy, i, cellAt, Row.full, EDen.call, EDen.ofRes, EDen.pure, Fn.app, cmp, strict2,
+          EDen.ite, Value.isTrue, Value.isBoolish, Value.int, intOp] at hk
+      · by_cases hn : n = 0 <;>
+          simp [Expr.eval, Expr.evalList, isZero, tenBy, i, cellAt, Row.full, EDen.call, EDen.ofRes, EDen.pure, Fn.app, cmp, strict2,
+            eqD, EDen.ite, Value.isTrue, Value.isBoolish, Value.int, int64?, intOp, hn, fits] at hk
+
 end Flowtract.GoogleSql.Core.Cases.Subqueries

@@ -15,6 +15,36 @@ variable {D : Decls} {w : World} {db : Source} {node : String} {ρo : Row} {M : 
 /-- The row has values in these columns only. -/
 def Asn.Within (cols : List Col) (r : Asn) : Prop := ∀ i, i ∉ cols.map (·.id) → r i = none
 
+/-- **What is computed apart does not fail where the plan is clean**, whether the expression around it needs it or not.
+
+意味: 下に置いた演算 `hs` のどれもエラーに出会わない行では、式 `a` の中の、別に計算される部分は、どれも失敗しない。IF や CASE が、その部分を
+必要としない行でも同じである。 -/
+def Quiet (M : Meaning) (x : Ctx) (o : Asn) (w : World) (db : Source) (node : String) (ρo : Row) (cur : Slots) (a : Expr) (hs : List Hoist) : Prop :=
+  ∀ ρ, HClean w db node ρo hs ρ → ∀ r, Reads cur r ρ → ∀ p e, Apart M a p → ¬ Expr.Ev M x o r p (.error e)
+def LQuiet (M : Meaning) (x : Ctx) (o : Asn) (w : World) (db : Source) (node : String) (ρo : Row) (cur : Slots) (as : List Expr) (hs : List Hoist) : Prop :=
+  ∀ ρ, HClean w db node ρo hs ρ → ∀ r, Reads cur r ρ → ∀ a ∈ as, ∀ p e, Apart M a p → ¬ Expr.Ev M x o r p (.error e)
+
+theorem LQuiet.nil : LQuiet M x o w db node ρo cur [] [] := fun _ _ _ _ _ h => by cases h
+theorem LQuiet.cons {a : Expr} {as : List Expr} {hs hs' : List Hoist} (h : Quiet M x o w db node ρo cur a hs)
+    (h' : LQuiet M x o w db node ρo (cur ++ hs.map fun _ => none) as hs') : LQuiet M x o w db node ρo cur (a :: as) (hs ++ hs') := by
+  intro ρ hc r hr b hb
+  rcases List.mem_cons.1 hb with rfl | hb
+  · exact h ρ hc.left r hr
+  · obtain ⟨ρ', h1⟩ := HClean.exists hc.left
+    obtain ⟨ext, rfl, hx⟩ := h1.ext
+    exact h' _ (hc.right h1) r (hr.nones hx) b hb
+
+/-- A part that is computed apart is a column of the plan, and a column does not fail. -/
+theorem ESim.column {a : Expr} {i : Nat} {hs : List Hoist} (h : ESim M x o w db node ρo cur a (.col i) hs) (hi : i < cur.length + hs.length)
+    {ρ : Row} (hc : HClean w db node ρo hs ρ) {r : Asn} (hr : Reads cur r ρ) {e : Err} : ¬ Expr.Ev M x o r a (.error e) := fun hv => by
+  obtain ⟨ρ', h1, h2⟩ := h ρ hc r _ hr hv
+  obtain ⟨ext, rfl, hx⟩ := h1.ext
+  have hl : i < (ρ ++ ext).length := by rw [List.length_append, hr.1, hx]; exact hi
+  have := h2 [] (by
+    rw [List.append_nil]; unfold Fine
+    simp only [Core.Expr.eval, Core.cellAt_full (List.getElem?_eq_getElem hl)]; rfl)
+  cases this
+
 /-- What a subquery, or any scan, has to satisfy: every outcome is a table of the plan.
 
 意味: 走査に許されるどの結果も成功で、計画の、書かれたとおりの評価が許すテーブルと、行ごとに一致すること（計画がエラーに出会わないとき）。 -/
@@ -145,6 +175,7 @@ theorem esim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
   | conn h => rcases h with ⟨h, _⟩ | ⟨h, _⟩ <;> exact lazy h (by simp [lazyNames])
   | ifTrue h | ifElse h | ifErr h | ifBad h | caseNo h | caseWith h | caseErr h => exact lazy h (by simp [lazyNames])
   | first h | connBad h => rcases h with h | h <;> exact lazy h (by simp [lazyNames])
+  | early h => exact absurd h hn
 
 theorem hoist_last {hs : List Hoist} {h : Hoist} {ρ ρ' : Row} {v : Value} (h1 : Hoists w db node ρo hs ρ ρ') (h2 : h.One w db node ρo ρ' v) :
     Hoists w db node ρo (hs ++ [h]) ρ (ρ' ++ [v]) := h1.append ⟨v, h2, rfl⟩
@@ -183,6 +214,7 @@ theorem esim_extern {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs
   | conn h => rcases h with ⟨h, _⟩ | ⟨h, _⟩ <;> exact lazy h (by simp [lazyNames])
   | ifTrue h | ifElse h | ifErr h | ifBad h | caseNo h | caseWith h | caseErr h => exact lazy h (by simp [lazyNames])
   | first h | connBad h => rcases h with h | h <;> exact lazy h (by simp [lazyNames])
+  | early h => exact absurd h hn
 
 /-! ## Forms that do not evaluate all operands -/
 
@@ -190,14 +222,6 @@ theorem esim_extern {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs
 def Decides (M : Meaning) (x : Ctx) (o r : Asn) (cur : Slots) (as : List Expr) (mk : List Core.Expr → Option Core.Expr) (res : Res) : Prop :=
   ∀ ρ, Reads cur r ρ → ∃ ps, Each (Picked M x o cur ρ) as ps ∧
     ∀ {w : World} {ρo ρ' : Row} {es e}, mk es = some e → Each (Got w ρo ρ') es ps → Has w ρo ρ' e res
-
-theorem LSim.decides {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {e : Core.Expr} {a : Expr}
-    {mk : List Core.Expr → Option Core.Expr} (he : mk es = some e) (L : LSim M x o w db node ρo cur as es hs)
-    (h : ∀ r res, Expr.Ev M x o r a res → Decides M x o r cur as mk res) : ESim M x o w db node ρo cur a e hs := by
-  intro ρ hcl r res hr hv
-  obtain ⟨ps, h1, h2⟩ := h r res hv ρ hr
-  obtain ⟨ρ', h3, h4⟩ := L ρ hcl hr.1 _ h1
-  exact ⟨ρ', h3, fun tail => h2 he (h4 tail)⟩
 
 theorem unpicked {ρ : Row} {a : Expr} : Picked M x o cur ρ a none := fun _ _ e => by cases e
 theorem unpicked_all {ρ : Row} (as : List Expr) : Each (Picked M x o cur ρ) as (as.map fun _ => none) := by
@@ -367,10 +391,15 @@ theorem decides_connBad {r : Asn} {as : List Expr} {rs : List Res} {abs : Bool} 
 
 /-- The forms whose operands are not all evaluated. -/
 theorem esim_lazy {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {e : Core.Expr}
-    (hn : f.name ∈ lazyNames) (he : lazyExpr f.name es = some e) (L : LSim M x o w db node ρo cur as es hs) :
-    ESim M x o w db node ρo cur (.call f t as) e hs := by
-  refine LSim.decides (mk := lazyExpr f.name) he L fun r res hv => ?_
+    (hn : f.name ∈ lazyNames) (he : lazyExpr f.name es = some e) (L : LSim M x o w db node ρo cur as es hs)
+    (ha : valueArgs as = as) (Q : LQuiet M x o w db node ρo cur as hs) : ESim M x o w db node ρo cur (.call f t as) e hs := by
+  intro ρ hcl r res hr hv
+  suffices D : Decides M x o r cur as (lazyExpr f.name) res by
+    obtain ⟨ps, h1, h2⟩ := D ρ hr
+    obtain ⟨ρ', h3, h4⟩ := L ρ hcl hr.1 _ h1
+    exact ⟨ρ', h3, fun tail => h2 he (h4 tail)⟩
   cases hv with
+  | early _ h1 h2 h3 => exact (Q ρ hcl r hr _ (ha ▸ h1) _ _ h2 h3).elim
   | call h | callErr h | callForm h => exact absurd hn h
   | conn h h1 h2 =>
     rcases h with ⟨h, rfl⟩ | ⟨h, rfl⟩ <;> (simp only [isAnd, isOr] at h; rw [h]; exact decides_conn h1 h2)

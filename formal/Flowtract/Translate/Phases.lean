@@ -240,11 +240,21 @@ def payloadText (b : ByteArray) : String :=
   | some s => s
   | none => "(a message that is not UTF-8)"
 
+/-- 意味: 解析器に渡した表関数の宣言が、入力の表の列の名前を断ったこと。名前の無い列、同じ名前の列、関数の新しい列と同じ名前の列は、
+Flowtract が対応していないのであり、SQL の誤りとは限らない。
+
+例: `Invalid table-valued function ML.PREDICT [at 1:16]; output of PREDICT: two columns named p1`。 -/
+def refusedColumns (text : String) : Bool :=
+  text.startsWith "Invalid table-valued function " &&
+    [": two columns named ", ": a column without a name"].any fun s => decide (1 < (text.splitOn s).length)
+
 /-- 意味: 解析器が文を拒否したことの見出し。関数かモデルが見つからないときは、契約が要るか、名前が知られていないと述べる。解析器の
 答えからは、そのどちらであるかは分からない。 -/
 def rejectedFeature (text : String) : String :=
   if ["Function not found: ", "Table-valued function not found: ", "Model not found: "].any (text.startsWith ·) then
     "a function or a model that is not known here (external processing needs a contract in the Lean project; otherwise the name is unknown to this analyzer)"
+  else if refusedColumns text then
+    "a table given to an external table function (a limit of Flowtract, not an error of the SQL: every column of that table needs a name, and none may have the name of another one or of an output column of the function, letter case ignored)"
   else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept)"
 
 /-- 意味: 要求への答えを、入口の答えの型のメッセージにする。まだ答えが無ければ「なし」。解析器が

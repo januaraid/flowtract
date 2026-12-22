@@ -124,7 +124,7 @@ theorem request_entry {ds : Descriptors} {tables : List Schema.Table} {cs : List
     exact ⟨rfl, rfl⟩
   · unfold stopAsk at h; dsimp only at h; split at h <;> cases h
 
-theorem stopReasons_ne {α : Type} {node : String} {r : GoogleSql.Tree.Refusals} {x : α} : stopReasons node r ≠ .ok x := by
+theorem stopReasons_ne {α : Type} {node : String} {r : GoogleSql.Tree.Refusals} {l : List String} {x : α} : stopReasons node r l ≠ .ok x := by
   unfold stopReasons; dsimp only; split <;> nofun
 
 theorem understood_ok {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.Msg} {s : GoogleSql.Tree.Stmt}

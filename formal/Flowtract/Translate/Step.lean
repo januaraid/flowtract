@@ -111,9 +111,9 @@ def moreText : String :=
   " There can be more: the first node that cannot be handled ends the run, the nodes after it are not looked at, and what surrounds these places is examined only in part."
 
 /-- 意味: 解析木の読み取りか変換が断った理由のすべてを、実行の終わりにする。対応範囲の外の理由が 1 つでもあれば終了コード 4、
-木の不整合だけなら道具の失敗（終了コード 5）。 -/
-def stopReasons {α : Type} (node : String) (r : Refusals) : M α :=
-  let texts := ((r.all.filter (·.kind = .unsupported)).map (·.describe)).eraseDups
+木の不整合だけなら道具の失敗（終了コード 5）。`more` は、木の外で分かった、対応範囲の外の理由。 -/
+def stopReasons {α : Type} (node : String) (r : Refusals) (more : List String := []) : M α :=
+  let texts := ((r.all.filter (·.kind = .unsupported)).map (·.describe) ++ more).eraseDups
   match texts with
   | [] => stopFailed ("node " ++ node ++ ": " ++ "; ".intercalate (r.all.map (·.describe)).eraseDups)
   | t :: ts =>
@@ -243,10 +243,10 @@ def request (ds : Descriptors) (tables : List Schema.Table) (cs : List ContractD
 /-- 意味: 答えを木として読み、変換できることを確かめる。結果は、木、出力の列、実行計画。 -/
 def understood (D : GoogleSql.Tree.Decls) (node sql : String) (m : Msg) : M (GoogleSql.Tree.Stmt × List (String × SqlType) × Rel) :=
   match GoogleSql.Tree.read D.env sql m with
-  | .error r => stopReasons node r
+  | .error r => let x := GoogleSql.Tree.unreadReasons D sql m r; stopReasons node x.1 (nameFault? x.2).toList
   | .ok s =>
     match s.conv D with
-    | .error r => stopReasons node (s.reasons D r)
+    | .error r => stopReasons node (s.reasons D r) (nameFault? (s.output.map (·.1))).toList
     | .ok (cols, q) =>
       match nameFault? (cols.map (·.1)) with
       | some f => stopUnsupported node "SQL" f
