@@ -766,6 +766,14 @@ structure Project where
 def loadingAdvice : String :=
   " (the cause was not identified; if the files are there, the system may have had too little free memory, also where physical memory is left: end other programs and run the command again)"
 
+/-- What Lean said when a module could not be loaded: the first line, with the directory of the Lean
+toolchain named as the shell names it, so that no place of the machine stands in a report. -/
+def loadingSaid (e : String) : IO String := do
+  let sysroot ← try pure (← findSysroot).toString catch _ => pure ""
+  let line := (e.splitOn "\n").headD ""
+  return if sysroot.isEmpty then line
+    else (line.replace sysroot "<lean toolchain>").replace (sysroot.replace "\\" "/") "<lean toolchain>"
+
 /-- **Loads the compiled project and applies the rules about where its modules come
 from** (the head of this file). `proofs`: whether the modules of the proofs are loaded too
 (the second phase of the build was run). `own`: whether the modules are loaded into memory
@@ -784,7 +792,7 @@ def loadProject (p : Plan) (cfg : ProjectIn) (proofs : Bool) (own : Bool) : IO (
     | .ok l => pure l
     | .error e =>
       return .error (failed p.shape ("the compiled modules of the project could not be loaded: " ++
-        ((e.splitOn "\n").headD "") ++ loadingAdvice))
+        (← loadingSaid e) ++ loadingAdvice))
   -- the Lean distribution the project selects must be the one this program was built with
   let dist ← try Kernel.distributionFault? l catch e => pure (some ("the compiled modules of the Lean distribution could not be read: " ++ ((toString e).splitOn "\n").headD ""))
   if let some fault := dist then
@@ -1123,7 +1131,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
       | .ok b => pure b
       | .error e =>
         return failed p.shape ("the modules of the Lean distribution could not be loaded for the re-check: " ++
-          ((e.splitOn "\n").headD "") ++ loadingAdvice)
+          (← loadingSaid e) ++ loadingAdvice)
     -- the certificates of the model term and of the reading, then the facts about the theorems
     let checked ← try
         pure (Except.ok (← Facts.facts l base r.extraction terms systemsConst systems s
