@@ -1,0 +1,16 @@
+{
+ "goals": {},
+ "conditions": {
+  "flowtract-fixture.mart.valid_orders|X-01|1": "counterexample",
+  "flowtract-fixture.mart.valid_orders|X-02|1": "notProved",
+  "flowtract-fixture.mart.valid_orders|flowtract:normal-execution|1": "notProved"
+ },
+ "propositions": {
+  "flowtract-fixture.mart.valid_orders|X-01|1|1": "counterexample",
+  "flowtract-fixture.mart.valid_orders|X-02|1|1": "notProved",
+  "flowtract-fixture.mart.valid_orders|flowtract:normal-execution|1|1": "notProved"
+ },
+ "correspondence": {
+  "flowtract-fixture.mart.valid_orders": "corresponds"
+ }
+}

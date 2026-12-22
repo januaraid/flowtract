@@ -1,0 +1,45 @@
+ショップの検証例：確認された反例03flowtract-fixture.mart.valid_ordersX-01最終テーブルの金額は、すべて 100 以上である（SQL はわざと満たさない）。corresponds1どの行も、金額が 100 以上の整数である。誰が: 少額の注文を除いた集計を作りたい担当者
+状況: 元データには 100 セント未満の注文もある
+したいこと: 少額の注文が表に入っていないことを前提に、平均の注文額を出す01X-01.at-least-100最終テーブルの金額は、どれも 100 以上の整数である（わざと満たされない文）次のすべてが成り立つ。
+・要件『金額は 100 以上』の対象テーブル名は"flowtract-fixture.mart.valid_orders"に等しい。
+・要件『金額は 100 以上』の列の一覧は有効な注文の表の列に等しい。
+・すべての入力データ、最終テーブル（テーブルの内容）について、
+　「要件『金額は 100 以上』の条件は、入力データと最終テーブルの組について成り立つ」とは、次をいう。
+　・最終テーブルに含まれるすべての行について、
+　　行の `amount_cents` 列の値は、NULL でない整数である。この値を「金額」とする。
+　　金額は100以上である。Flowtract.ReqDef/-- 題名: 最終テーブルの金額は、どれも 100 以上の整数である（わざと満たされない文）
+
+**Every amount in the final table is at least 100.** Not a requirement of the shop, and
+not satisfied by its SQL.
+
+意味: 最終テーブルのどの行も、`amount_cents` 列の値（金額）が 100 以上の数である。店の要件ではなく、フィクスチャの SQL は
+これを満たさない（反例の検査のために、わざと置いた文）。
+
+例: 行 `[1, 10, 500]` は満たす。`[7, 3, 1]` があれば満たさない。 -/
+def amountsAtLeastHundred : ReqDef :=
+  { target := "flowtract-fixture.mart.valid_orders"
+    columns := Shop.validOrdersColumns
+    post := fun _ output =>
+      ∀ row ∈ output, ∃ amount : Int, row[2]? = some (Value.int amount) ∧ 100 ≤ amount }counterexampleflowtract-fixture.mart.valid_ordersX-02金額が 0 の注文が無いとき、最終テーブルの金額はすべて正の数である。corresponds1どの行も、金額が NULL でない正の数である（金額が 0 の注文は無いという前提のもとで述べる）。誰が: 売上の集計を作る担当者
+状況: 注文の受付で、金額 0 の注文は登録できないと決まっている
+したいこと: その決まりを前提として明示した上で、有効な注文の表をそのまま合計する1前提: Shop.CounterexampleTest.noZeroAmountOrders1X-02.positive最終テーブルのどの行も、`amount_cents` 列の値（金額）が NULL でない正の数である次のすべてが成り立つ。
+・要件『金額は正』の対象テーブル名は"flowtract-fixture.mart.valid_orders"に等しい。
+・要件『金額は正』の列の一覧は有効な注文の表の列に等しい。
+・すべての入力データ、最終テーブル（テーブルの内容）について、
+　「要件『金額は正』の条件は、入力データと最終テーブルの組について成り立つ」とは、次をいう。
+　・最終テーブルに含まれるすべての行について、
+　　行の `amount_cents` 列の値は、NULL でない整数である。この値を「金額」とする。
+　　金額は0より大きい。Flowtract.ReqDef/-- 題名: 最終テーブルのどの行も、`amount_cents` 列の値（金額）が NULL でない正の数である
+
+**Every amount in the final table is a number greater than zero.**
+
+意味: 最終テーブルのどの行も、`amount_cents` 列の値（金額）が NULL でない正の数である。
+
+例: 行 `[1, 10, 500]` は満たす。`[1, 10, 0]` や `[1, 10, NULL]` があれば満たさない。 -/
+def amountsPositive : ReqDef :=
+  { target := "flowtract-fixture.mart.valid_orders"
+    columns := validOrdersColumns
+    post := fun _ output =>
+      ∀ row ∈ output, ∃ amount : Int, row[2]? = some (Value.int amount) ∧ 0 < amount }notProvedflowtract-fixture.mart.valid_ordersflowtract:normal-execution明示された前提を満たすすべての入力について、形式モデル上でパイプラインが正常に実行されるcorresponds1宣言されたスキーマと、この要件体系が明示したすべての前提を満たす入力なら、形式モデル上の実行は必ず成功する。実行時エラーで終わることも、結果が得られないことも無い。誰が: 最終テーブルを使う業務の担当者
+状況: 注文や売上の入力に、ふだんと違う値が含まれる日がある
+したいこと: そのような日も、計算のエラーで更新が止まらず、最終テーブルが作られる1前提: Shop.CounterexampleTest.noZeroAmountOrders1flowtract:normal-executionFlowtract.Verify.runGoal読み下しはありません。Flowtract.Verify.runGoalFlowtract.Verify.runGoalnotProved

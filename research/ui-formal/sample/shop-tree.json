@@ -1,0 +1,55 @@
+{
+ "goals": {
+  "P": {
+   "proved": 3,
+   "notProved": 0,
+   "counterexample": 0,
+   "unformalized": 1,
+   "formalized": 0
+  },
+  "G1": {
+   "proved": 2,
+   "notProved": 0,
+   "counterexample": 0,
+   "unformalized": 0,
+   "formalized": 0
+  },
+  "G1-1": {
+   "proved": 2,
+   "notProved": 0,
+   "counterexample": 0,
+   "unformalized": 0,
+   "formalized": 0
+  },
+  "G2": {
+   "proved": 2,
+   "notProved": 0,
+   "counterexample": 0,
+   "unformalized": 1,
+   "formalized": 0
+  },
+  "G2-1": {
+   "proved": 2,
+   "notProved": 0,
+   "counterexample": 0,
+   "unformalized": 1,
+   "formalized": 0
+  }
+ },
+ "conditions": {
+  "flowtract-fixture.mart.valid_orders|R-01|1": "proved",
+  "flowtract-fixture.mart.valid_orders|R-02|1": "proved",
+  "flowtract-fixture.mart.valid_orders|R-03|1": "proved",
+  "flowtract-fixture.mart.valid_orders|R-03|2": "unformalized",
+  "flowtract-fixture.mart.valid_orders|flowtract:normal-execution|1": "proved"
+ },
+ "propositions": {
+  "flowtract-fixture.mart.valid_orders|R-01|1|1": "proved",
+  "flowtract-fixture.mart.valid_orders|R-02|1|1": "proved",
+  "flowtract-fixture.mart.valid_orders|R-03|1|1": "proved",
+  "flowtract-fixture.mart.valid_orders|flowtract:normal-execution|1|1": "proved"
+ },
+ "correspondence": {
+  "flowtract-fixture.mart.valid_orders": "corresponds"
+ }
+}

@@ -1,0 +1,1092 @@
+SIDE-1 広い画面では、利用者は一覧の幅を、180〜640 px のどの幅にも、マウスでもキーでも変えられる
+  theorem UiStudy.resize_available : ∀ (a : UiStudy.App),
+  Eq a.wide Bool.true →
+    ∀ (w : Nat),
+      instLENat.le 180 w →
+        instLENat.le w 640 →
+          Exists fun p =>
+            And
+              (Exists fun c =>
+                Exists fun on =>
+                  Exists fun ks =>
+                    Eq (UiStudy.Html.at? (UiStudy.view a) p)
+                      (Option.some (UiStudy.Html.control c UiStudy.gripLabel on ks)))
+              (And
+                (Eq (UiStudy.step a p (UiStudy.Ev.drag w))
+                  { data := a.data, width := w, wide := a.wide, drawer := a.drawer, page := a.page,
+                    opened := a.opened, form := a.form })
+                (Exists fun q =>
+                  Exists fun ks =>
+                    Eq (UiStudy.Html.at? (UiStudy.view (UiStudy.step a p (UiStudy.Ev.drag w))) q)
+                      (Option.some (UiStudy.Html.box UiStudy.Box.side (Option.some w) ks))))
+  theorem UiStudy.resize_by_key : ∀ (a : UiStudy.App),
+  Eq a.wide Bool.true →
+    And
+      (Exists fun p =>
+        Eq (UiStudy.step a p (UiStudy.Ev.key UiStudy.Key.right))
+          { data := a.data, width := UiStudy.clamp (instHAdd.hAdd a.width 16), wide := a.wide,
+            drawer := a.drawer, page := a.page, opened := a.opened, form := a.form })
+      (Exists fun p =>
+        Eq (UiStudy.step a p (UiStudy.Ev.key UiStudy.Key.left))
+          { data := a.data, width := UiStudy.clamp (instHSub.hSub a.width 16), wide := a.wide,
+            drawer := a.drawer, page := a.page, opened := a.opened, form := a.form })
+SIDE-2 幅を変えても、表示している内容と選択は変わらない
+  theorem UiStudy.resize_keeps : ∀ (a : UiStudy.App) (x : Nat),
+  And (Eq (UiStudy.update a (UiStudy.Msg.resize x)).page a.page)
+    (And (Eq (UiStudy.update a (UiStudy.Msg.resize x)).opened a.opened)
+      (And (Eq (UiStudy.update a (UiStudy.Msg.resize x)).form a.form)
+        (Eq (UiStudy.mainView (UiStudy.update a (UiStudy.Msg.resize x))) (UiStudy.mainView a))))
+SIDE-3 変えた幅は、ページの移動・再表示の後も保たれ、範囲を外れない
+  theorem UiStudy.width_kept : ∀ (a : UiStudy.App) (m : UiStudy.Msg),
+  (∀ (x : Nat), Ne m (UiStudy.Msg.resize x)) → Eq (UiStudy.update a m).width a.width
+  theorem UiStudy.width_restored : ∀ (a : UiStudy.App),
+  And (instLENat.le UiStudy.minWidth a.width) (instLENat.le a.width UiStudy.maxWidth) →
+    ∀ (d : UiStudy.Data) (wide : Bool), Eq (UiStudy.start d a.width wide).width a.width
+  theorem UiStudy.width_bounds : ∀ (d : UiStudy.Data) (w : Nat) (wide : Bool) (ms : List UiStudy.Msg),
+  And (instLENat.le UiStudy.minWidth (List.foldl UiStudy.update (UiStudy.start d w wide) ms).width)
+    (instLENat.le (List.foldl UiStudy.update (UiStudy.start d w wide) ms).width UiStudy.maxWidth)
+SIDE-4 狭い画面では、一覧は一つの操作で開く
+  theorem UiStudy.drawer_available : ∀ (a : UiStudy.App),
+  Eq a.wide Bool.false →
+    Eq a.drawer Bool.false →
+      And (UiStudy.Html.Offers (UiStudy.view a) "一覧" UiStudy.Ev.click UiStudy.Msg.drawer)
+        (Exists fun ks =>
+          And (List.instMembership.mem ks (UiStudy.side a))
+            (Eq (UiStudy.Html.at? (UiStudy.view (UiStudy.update a UiStudy.Msg.drawer)) (List.cons 1 List.nil))
+              (Option.some (UiStudy.Html.box UiStudy.Box.body Option.none ks))))
+SIDE-5 広い画面では、どの要件のページへも一覧から一つの操作で移れる
+  theorem UiStudy.requirement_reachable : ∀ (a : UiStudy.App),
+  Eq a.wide Bool.true →
+    ∀ (r : Nat) (q : UiStudy.ReqData),
+      Eq (List.instGetElem?NatLtLength.getElem? a.data.reqs r) (Option.some q) →
+        UiStudy.Html.Offers (UiStudy.view a) "要件のページへ" UiStudy.Ev.click
+          (UiStudy.Msg.goto (UiStudy.Page.req r))
+TREE-1 ツリーを、選んだ段まで一つの操作で開ける
+  theorem UiStudy.level_available : ∀ (a : UiStudy.App),
+  Eq a.page UiStudy.Page.overview →
+    ∀ (l : UiStudy.Level),
+      UiStudy.Html.Offers (UiStudy.view a) l.label UiStudy.Ev.click (UiStudy.Msg.openTo l)
+  theorem UiStudy.openTo_iff : ∀ (a : UiStudy.App) (l : UiStudy.Level) (k : UiStudy.NodeKey),
+  Iff (List.instMembership.mem (UiStudy.update a (UiStudy.Msg.openTo l)).opened k)
+    (Exists fun n =>
+      And (List.instMembership.mem (UiStudy.treeKeys a.data) { fst := k, snd := n })
+        (instLTNat.lt n (ite (Eq l UiStudy.Level.reqs) 4 l.rank)))
+TREE-2 節を一つ開閉しても、ほかの節は変わらない
+  theorem UiStudy.toggle_other : ∀ (a : UiStudy.App) (k k' : UiStudy.NodeKey),
+  Ne k' k →
+    Iff (List.instMembership.mem (UiStudy.update a (UiStudy.Msg.toggle k)).opened k')
+      (List.instMembership.mem a.opened k')
+  theorem UiStudy.toggle_self : ∀ (a : UiStudy.App) (k : UiStudy.NodeKey),
+  Iff (List.instMembership.mem (UiStudy.update a (UiStudy.Msg.toggle k)).opened k)
+    (Not (List.instMembership.mem a.opened k))
+TREE-3 操作は、要件・条件・検証結果を変えない
+  theorem UiStudy.data_kept : ∀ (a : UiStudy.App) (m : UiStudy.Msg), Eq (UiStudy.update a m).data a.data
+TREE-4 開いた目標の下にはそれが挙げるすべての要件が、開いた要件の下には未形式化を含むすべての条件が並ぶ
+  theorem UiStudy.tree_complete : ∀ (a : UiStudy.App),
+  Eq a.page UiStudy.Page.overview →
+    ∀ {n : Nat} {g : Flowtract.Catalog.Purpose},
+      UiStudy.InTree a n g →
+        instLTNat.lt n a.data.goals.length →
+          And (List.instMembership.mem (UiStudy.Html.facts (UiStudy.view a)) (UiStudy.goalFact a.data g))
+            (List.instMembership.mem a.opened (UiStudy.NodeKey.goal g.id) →
+              ∀ (r : Nat) (q : UiStudy.ReqData),
+                Eq (List.instGetElem?NatLtLength.getElem? a.data.reqs r) (Option.some q) →
+                  List.instMembership.mem g.requirements q.ref →
+                    And (List.instMembership.mem (UiStudy.Html.facts (UiStudy.view a)) (UiStudy.reqFact r q))
+                      (List.instMembership.mem a.opened (UiStudy.NodeKey.req g.id r) →
+                        ∀ (i : Nat) (c : UiStudy.CondData),
+                          Eq (List.instGetElem?NatLtLength.getElem? q.conds i) (Option.some c) →
+                            List.instMembership.mem (UiStudy.Html.facts (UiStudy.view a))
+                              (UiStudy.condFact r q i c)))
+RES-1 画面の題名・状態・件数・命題の各形式は、名指しした対象のものである
+  theorem UiStudy.facts_ok : ∀ (a : UiStudy.App) (f : UiStudy.Fact),
+  List.instMembership.mem (UiStudy.Html.facts (UiStudy.view a)) f → UiStudy.FactOk a.data f
+RES-2 「証明済み」は、現在の対象と一致する結果で、すべての命題が証明済みの条件だけに出る
+  theorem UiStudy.shown_proved : ∀ (a : UiStudy.App) (r i : Nat) (t : String) (rec : Option Flowtract.Verify.Status.Mark),
+  List.instMembership.mem (UiStudy.Html.facts (UiStudy.view a))
+      (UiStudy.Fact.cond r i t Flowtract.Verify.Status.Mark.proved rec) →
+    Exists fun q =>
+      Exists fun c =>
+        And (Eq (List.instGetElem?NatLtLength.getElem? a.data.reqs r) (Option.some q))
+          (And (Eq (List.instGetElem?NatLtLength.getElem? q.conds i) (Option.some c))
+            (And (Eq c.title t)
+              (And (Ne c.props List.nil)
+                (And (Eq q.corr (Option.some Flowtract.Verify.Saved.Correspondence.corresponds))
+                  (∀ (p : UiStudy.PropData),
+                    List.instMembership.mem c.props p →
+                      Eq p.verdict (Option.some Flowtract.Verify.Status.Verdict.proved))))))
+RES-3 要件のページは、未形式化の条件を必ず未形式化と示す
+  theorem UiStudy.unformalized_shown : ∀ (a : UiStudy.App) (r : Nat) (q : UiStudy.ReqData),
+  Eq a.page (UiStudy.Page.req r) →
+    Eq (List.instGetElem?NatLtLength.getElem? a.data.reqs r) (Option.some q) →
+      ∀ (i : Nat) (c : UiStudy.CondData),
+        Eq (List.instGetElem?NatLtLength.getElem? q.conds i) (Option.some c) →
+          Eq c.props List.nil →
+            List.instMembership.mem (UiStudy.Html.facts (UiStudy.view a))
+              (UiStudy.Fact.cond r i c.title Flowtract.Verify.Status.Mark.unformalized Option.none)
+RES-4 要件のページは、確認された反例のある条件を反例と示す
+  theorem UiStudy.counterexample_shown : ∀ (a : UiStudy.App) (r : Nat) (q : UiStudy.ReqData),
+  Eq a.page (UiStudy.Page.req r) →
+    Eq (List.instGetElem?NatLtLength.getElem? a.data.reqs r) (Option.some q) →
+      ∀ (i : Nat) (c : UiStudy.CondData),
+        Eq (List.instGetElem?NatLtLength.getElem? q.conds i) (Option.some c) →
+          ∀ (vs : List Flowtract.Verify.Status.Verdict),
+            Eq q.corr (Option.some Flowtract.Verify.Saved.Correspondence.corresponds) →
+              Eq (List.mapM UiStudy.PropData.verdict c.props) (Option.some vs) →
+                List.instMembership.mem vs Flowtract.Verify.Status.Verdict.counterexample →
+                  List.instMembership.mem (UiStudy.Html.facts (UiStudy.view a))
+                    (UiStudy.Fact.cond r i c.title Flowtract.Verify.Status.Mark.counterexample Option.none)
+RES-5 現在の対象と一致しない結果は、現在の状態として出さず、一致しないことを示す
+  theorem UiStudy.old_result_never_present : ∀ (a : UiStudy.App) (r i : Nat) (t : String) (m : Flowtract.Verify.Status.Mark)
+  (rec : Option Flowtract.Verify.Status.Mark),
+  List.instMembership.mem (UiStudy.Html.facts (UiStudy.view a)) (UiStudy.Fact.cond r i t m rec) →
+    ∀ (q : UiStudy.ReqData),
+      Eq (List.instGetElem?NatLtLength.getElem? a.data.reqs r) (Option.some q) →
+        Ne q.corr (Option.some Flowtract.Verify.Saved.Correspondence.corresponds) →
+          Or (Eq m Flowtract.Verify.Status.Mark.unformalized) (Eq m Flowtract.Verify.Status.Mark.formalized)
+  theorem UiStudy.stale_said : ∀ (a : UiStudy.App) (r : Nat) (q : UiStudy.ReqData) (c : Flowtract.Verify.Saved.Correspondence),
+  Eq a.page (UiStudy.Page.req r) →
+    Eq (List.instGetElem?NatLtLength.getElem? a.data.reqs r) (Option.some q) →
+      Eq q.corr (Option.some c) →
+        Ne c Flowtract.Verify.Saved.Correspondence.corresponds →
+          List.instMembership.mem (UiStudy.Html.facts (UiStudy.view a)) (UiStudy.Fact.stale r c)
+RES-6 要件のページは、すべての条件とその状態・制限を、閉じていても示す
+  theorem UiStudy.every_condition_shown : ∀ (a : UiStudy.App) (r : Nat) (q : UiStudy.ReqData),
+  Eq a.page (UiStudy.Page.req r) →
+    Eq (List.instGetElem?NatLtLength.getElem? a.data.reqs r) (Option.some q) →
+      ∀ (i : Nat) (c : UiStudy.CondData),
+        Eq (List.instGetElem?NatLtLength.getElem? q.conds i) (Option.some c) →
+          And (List.instMembership.mem (UiStudy.Html.facts (UiStudy.view a)) (UiStudy.condFact r q i c))
+            (∀ (t : String),
+              List.instMembership.mem c.limits t →
+                List.instMembership.mem (UiStudy.Html.texts (UiStudy.view a)) t)
+RES-7 開いた条件は、すべての命題の結果と、選んだ形式の内容を示す
+  theorem UiStudy.every_proposition_shown : ∀ (a : UiStudy.App) (r : Nat) (q : UiStudy.ReqData),
+  Eq a.page (UiStudy.Page.req r) →
+    Eq (List.instGetElem?NatLtLength.getElem? a.data.reqs r) (Option.some q) →
+      ∀ (i : Nat) (c : UiStudy.CondData),
+        Eq (List.instGetElem?NatLtLength.getElem? q.conds i) (Option.some c) →
+          List.instMembership.mem a.opened (UiStudy.NodeKey.cond r i) →
+            ∀ (j : Nat) (p : UiStudy.PropData),
+              Eq (List.instGetElem?NatLtLength.getElem? c.props j) (Option.some p) →
+                And
+                  (List.instMembership.mem (UiStudy.Html.facts (UiStudy.view a))
+                    (UiStudy.Fact.prop r i j p.title (UiStudy.propVerdict q.corr p)))
+                  (List.instMembership.mem (UiStudy.Html.facts (UiStudy.view a))
+                    (UiStudy.Fact.form r i j a.form (p.form a.form)))
+RES-8 開いた条件の各命題には、記録された結果が、証明済み・未証明・反例ありの決まった言葉で出る
+  theorem UiStudy.Wire.result_said : ∀ (a : UiStudy.App) (r : Nat) (q : UiStudy.ReqData),
+  Eq a.page (UiStudy.Page.req r) →
+    Eq (List.instGetElem?NatLtLength.getElem? a.data.reqs r) (Option.some q) →
+      Eq q.corr (Option.some Flowtract.Verify.Saved.Correspondence.corresponds) →
+        ∀ (i : Nat) (c : UiStudy.CondData),
+          Eq (List.instGetElem?NatLtLength.getElem? q.conds i) (Option.some c) →
+            List.instMembership.mem a.opened (UiStudy.NodeKey.cond r i) →
+              ∀ (j : Nat) (p : UiStudy.PropData),
+                Eq (List.instGetElem?NatLtLength.getElem? c.props j) (Option.some p) →
+                  List.instMembership.mem (UiStudy.Wire.shown (UiStudy.view a)).groups
+                    (instHAppendOfAppend.hAppend
+                      (List.cons
+                        { fst := "kind",
+                          snd :=
+                            instHAppendOfAppend.hAppend (instToStringString.toString "命題 ")
+                              (instToStringNat.toString (instHAdd.hAdd j 1)) }
+                        (List.cons { fst := "", snd := p.title } List.nil))
+                      (UiStudy.Wire.result_said.match_1 (fun x => List (Prod String String)) p.verdict
+                        (fun _ => List.cons { fst := "good", snd := "✓ 証明済み" } List.nil)
+                        (fun _ => List.cons { fst := "bad", snd := "？ 未証明" } List.nil)
+                        (fun _ => List.cons { fst := "bad", snd := "✗ 反例あり" } List.nil) fun _ => List.nil))
+RES-9 条件の状態と件数は、それぞれの状態の言葉で出る。古い結果の状態は、保存時の記録と断って出る
+  theorem UiStudy.Wire.mark_said : ∀ (m : Flowtract.Verify.Status.Mark),
+  Eq (UiStudy.Wire.markWord m)
+    (UiStudy.Wire.mark_said.match_1 (fun m => Prod String String) m
+      (fun _ => { fst := "good", snd := "✓ 証明済み" }) (fun _ => { fst := "bad", snd := "？ 未証明" })
+      (fun _ => { fst := "bad", snd := "✗ 反例あり" }) (fun _ => { fst := "un", snd := "− 未形式化" }) fun _ =>
+      { fst := "un", snd := "● 形式化済み" })
+  theorem UiStudy.Wire.cond_said : ∀ (r i : Nat) (t : String) (m : Flowtract.Verify.Status.Mark) (rec : Option Flowtract.Verify.Status.Mark),
+  Eq (UiStudy.Wire.words (UiStudy.Fact.cond r i t m rec))
+    (instHAppendOfAppend.hAppend
+      (List.cons
+        { fst := "kind",
+          snd :=
+            instHAppendOfAppend.hAppend (instToStringString.toString "条件 ")
+              (instToStringNat.toString (instHAdd.hAdd i 1)) }
+        (List.cons { fst := "", snd := t } (List.cons (UiStudy.Wire.markWord m) List.nil)))
+      (Option.map
+          (fun x =>
+            { fst := "old", snd := instHAppendOfAppend.hAppend "保存時の記録: " (UiStudy.Wire.markWord x).snd })
+          rec).toList)
+  theorem UiStudy.Wire.counts_said : ∀ (b : Flowtract.Verify.Status.GoalBreakdown) (x : Prod String String),
+  Iff (List.instMembership.mem (UiStudy.Wire.countWords b) x)
+    (Exists fun m =>
+      And (Ne (UiStudy.Wire.countOf b m) 0)
+        (Eq x
+          { fst := (UiStudy.Wire.markWord m).fst,
+            snd :=
+              instHAppendOfAppend.hAppend (instHAppendOfAppend.hAppend (UiStudy.Wire.markWord m).snd " ")
+                (instToStringNat.toString (UiStudy.Wire.countOf b m)) }))
+  theorem UiStudy.Wire.counts_shown : ∀ (id k t : String) (r : Nat) (b : Flowtract.Verify.Status.GoalBreakdown),
+  And
+    (Eq (UiStudy.Wire.words (UiStudy.Fact.goal id k t b))
+      (instHAppendOfAppend.hAppend
+        (List.cons { fst := "kind", snd := UiStudy.Wire.kindWord k }
+          (List.cons { fst := "", snd := t } List.nil))
+        (UiStudy.Wire.countWords b)))
+    (Eq (UiStudy.Wire.words (UiStudy.Fact.req r id t b))
+      (instHAppendOfAppend.hAppend
+        (List.cons { fst := "kind", snd := id } (List.cons { fst := "", snd := t } List.nil))
+        (UiStudy.Wire.countWords b)))
+RES-10 現在の対象と一致しない結果と、一致を確認できない結果は、それぞれの文で断る
+  theorem UiStudy.Wire.old_result_said : ∀ (a : UiStudy.App) (r : Nat) (q : UiStudy.ReqData),
+  Eq a.page (UiStudy.Page.req r) →
+    Eq (List.instGetElem?NatLtLength.getElem? a.data.reqs r) (Option.some q) →
+      And
+        (Eq q.corr (Option.some Flowtract.Verify.Saved.Correspondence.needsReverification) →
+          List.instMembership.mem (UiStudy.Wire.shown (UiStudy.view a)).groups
+            (List.cons { fst := "warn", snd := "再検証が必要です。保存した検証結果は、現在の検証対象と一致しません。" } List.nil))
+        (Eq q.corr (Option.some Flowtract.Verify.Saved.Correspondence.cannotBeConfirmed) →
+          List.instMembership.mem (UiStudy.Wire.shown (UiStudy.view a)).groups
+            (List.cons { fst := "warn", snd := "検証結果の有効性を確認できません。比較に必要な情報が足りません。" } List.nil))
+RES-11 殻に渡す語の列には、画面の要素・操作・言葉が、落ちず、足されず、順のとおりに入る
+  theorem UiStudy.Wire.readOne_toks : ∀ (r : List String) (v : UiStudy.V) (d : Nat),
+  instLENat.le (UiStudy.Wire.depth v) d →
+    Eq (UiStudy.Wire.readOne d (instHAppendOfAppend.hAppend (UiStudy.Wire.toks v) r))
+      (Option.some { fst := UiStudy.Wire.shown v, snd := r })
+  theorem UiStudy.Wire.groups_shown : ∀ (v : UiStudy.V), Eq (UiStudy.Wire.shown v).groups (List.map UiStudy.Wire.words (UiStudy.Html.facts v))
+
+Definitions the statements refer to
+  inductive UiStudy.App : Type, constructors [UiStudy.App.mk]
+  inductive UiStudy.Box : Type, constructors [UiStudy.Box.app, UiStudy.Box.top, UiStudy.Box.body, UiStudy.Box.side, UiStudy.Box.main, UiStudy.Box.bar, UiStudy.Box.node, UiStudy.Box.row, UiStudy.Box.kids, UiStudy.Box.cond, UiStudy.Box.limit, UiStudy.Box.scene, UiStudy.Box.block, UiStudy.Box.title]
+  inductive UiStudy.CondData : Type, constructors [UiStudy.CondData.mk]
+  inductive UiStudy.Control : Type, constructors [UiStudy.Control.button, UiStudy.Control.link, UiStudy.Control.separator]
+  inductive UiStudy.Data : Type, constructors [UiStudy.Data.mk]
+  inductive UiStudy.Ev : Type, constructors [UiStudy.Ev.click, UiStudy.Ev.key, UiStudy.Ev.drag]
+  inductive UiStudy.Fact : Type, constructors [UiStudy.Fact.goal, UiStudy.Fact.req, UiStudy.Fact.cond, UiStudy.Fact.prop, UiStudy.Fact.form, UiStudy.Fact.stale]
+  def UiStudy.FactOk : UiStudy.Data → UiStudy.Fact → Prop :=
+    fun d x =>
+  UiStudy.FactOk.match_1 (fun x => Prop) x
+    (fun id kind title n =>
+      Exists fun g =>
+        And (List.instMembership.mem d.goals g)
+          (And (Eq g.id id) (And (Eq g.kind kind) (And (Eq g.title title) (Eq n (d.goalCount id))))))
+    (fun r id title n =>
+      Exists fun q =>
+        And (Eq (List.instGetElem?NatLtLength.getElem? d.reqs r) (Option.some q))
+          (And (Eq q.id id) (And (Eq q.title title) (Eq n (Flowtract.Verify.Status.countMarks q.marks)))))
+    (fun r i title m rec =>
+      Exists fun q =>
+        Exists fun c =>
+          And (Eq (List.instGetElem?NatLtLength.getElem? d.reqs r) (Option.some q))
+            (And (Eq (List.instGetElem?NatLtLength.getElem? q.conds i) (Option.some c))
+              (And (Eq c.title title)
+                (And (Eq m (UiStudy.condMark q.corr c)) (Eq rec (UiStudy.condRecord q.corr c))))))
+    (fun r i j title v =>
+      Exists fun q =>
+        Exists fun c =>
+          Exists fun p =>
+            And (Eq (List.instGetElem?NatLtLength.getElem? d.reqs r) (Option.some q))
+              (And (Eq (List.instGetElem?NatLtLength.getElem? q.conds i) (Option.some c))
+                (And (Eq (List.instGetElem?NatLtLength.getElem? c.props j) (Option.some p))
+                  (And (Eq p.title title) (Eq v (UiStudy.propVerdict q.corr p))))))
+    (fun r i j f txt =>
+      Exists fun q =>
+        Exists fun c =>
+          Exists fun p =>
+            And (Eq (List.instGetElem?NatLtLength.getElem? d.reqs r) (Option.some q))
+              (And (Eq (List.instGetElem?NatLtLength.getElem? q.conds i) (Option.some c))
+                (And (Eq (List.instGetElem?NatLtLength.getElem? c.props j) (Option.some p))
+                  (Eq txt (p.form f)))))
+    fun r c =>
+    Exists fun q =>
+      And (Eq (List.instGetElem?NatLtLength.getElem? d.reqs r) (Option.some q))
+        (And (Eq q.corr (Option.some c)) (Ne c Flowtract.Verify.Saved.Correspondence.corresponds))
+  inductive UiStudy.Form : Type, constructors [UiStudy.Form.reading, UiStudy.Form.formula, UiStudy.Form.source]
+  inductive UiStudy.Html : Type → Type → Type → Type, constructors [UiStudy.Html.text, UiStudy.Html.fact, UiStudy.Html.box, UiStudy.Html.control]
+  inductive UiStudy.InTree : UiStudy.App → Nat → Flowtract.Catalog.Purpose → Prop, constructors [UiStudy.InTree.root, UiStudy.InTree.under]
+  inductive UiStudy.Key : Type, constructors [UiStudy.Key.left, UiStudy.Key.right]
+  inductive UiStudy.Level : Type, constructors [UiStudy.Level.purposes, UiStudy.Level.goals, UiStudy.Level.means, UiStudy.Level.reqs]
+  inductive UiStudy.Msg : Type, constructors [UiStudy.Msg.resize, UiStudy.Msg.toggle, UiStudy.Msg.openTo, UiStudy.Msg.goto, UiStudy.Msg.form, UiStudy.Msg.drawer, UiStudy.Msg.viewport]
+  inductive UiStudy.NodeKey : Type, constructors [UiStudy.NodeKey.goal, UiStudy.NodeKey.req, UiStudy.NodeKey.cond]
+  inductive UiStudy.On : Type → Type, constructors [UiStudy.On.click, UiStudy.On.key, UiStudy.On.drag]
+  inductive UiStudy.Page : Type, constructors [UiStudy.Page.overview, UiStudy.Page.req]
+  inductive UiStudy.PropData : Type, constructors [UiStudy.PropData.mk]
+  inductive UiStudy.ReqData : Type, constructors [UiStudy.ReqData.mk]
+  def UiStudy.V : Type :=
+    UiStudy.Html UiStudy.Box UiStudy.Fact UiStudy.Msg
+  def UiStudy.clamp : Nat → Nat :=
+    fun x => Nat.instMax.max UiStudy.minWidth (instMinNat.min UiStudy.maxWidth x)
+  def UiStudy.condFact : Nat → UiStudy.ReqData → Nat → UiStudy.CondData → UiStudy.Fact :=
+    fun r q i c => UiStudy.Fact.cond r i c.title (UiStudy.condMark q.corr c) (UiStudy.condRecord q.corr c)
+  def UiStudy.condMark : Option Flowtract.Verify.Saved.Correspondence → UiStudy.CondData → Flowtract.Verify.Status.Mark :=
+    fun corr c =>
+  ite (Eq c.props List.nil) Flowtract.Verify.Status.Mark.unformalized
+    (UiStudy.condMark.match_1 (fun corr x => Flowtract.Verify.Status.Mark) corr
+      (List.mapM UiStudy.PropData.verdict c.props)
+      (fun vs => Flowtract.Verify.Status.Mark.of (Flowtract.Verify.Status.conditionStatus vs)) fun x x_1 =>
+      Flowtract.Verify.Status.Mark.formalized)
+  def UiStudy.condRecord : Option Flowtract.Verify.Saved.Correspondence → UiStudy.CondData → Option Flowtract.Verify.Status.Mark :=
+    fun corr c =>
+  ite (Eq c.props List.nil) Option.none
+    (UiStudy.condRecord.match_1 (fun corr => Option Flowtract.Verify.Status.Mark) corr (fun _ => Option.none)
+      (fun _ => Option.none) fun val =>
+      Option.map (fun vs => Flowtract.Verify.Status.Mark.of (Flowtract.Verify.Status.conditionStatus vs))
+        (List.mapM UiStudy.PropData.verdict c.props))
+  def UiStudy.goalFact : UiStudy.Data → Flowtract.Catalog.Purpose → UiStudy.Fact :=
+    fun d g => UiStudy.Fact.goal g.id g.kind g.title (d.goalCount g.id)
+  def UiStudy.goalRank : Flowtract.Catalog.Purpose → Nat :=
+    fun g => ite (Eq g.kind "means") 2 (ite (Eq g.kind "goal") 1 0)
+  def UiStudy.gripLabel : String :=
+    "一覧の幅を変える"
+  def UiStudy.instDecidableEqKey : DecidableEq UiStudy.Key :=
+    fun x y => if h : Eq x.ctorIdx y.ctorIdx then Decidable.isTrue ⋯ else Decidable.isFalse ⋯
+  def UiStudy.instDecidableEqLevel : DecidableEq UiStudy.Level :=
+    fun x y => if h : Eq x.ctorIdx y.ctorIdx then Decidable.isTrue ⋯ else Decidable.isFalse ⋯
+  def UiStudy.maxWidth : Nat :=
+    640
+  def UiStudy.minWidth : Nat :=
+    180
+  def UiStudy.pageLink : Nat → UiStudy.Fact → UiStudy.V :=
+    fun r f =>
+  UiStudy.Html.control UiStudy.Control.link "要件のページへ"
+    (List.cons (UiStudy.On.click (UiStudy.Msg.goto (UiStudy.Page.req r))) List.nil)
+    (List.cons (UiStudy.Html.fact f) List.nil)
+  def UiStudy.propVerdict : Option Flowtract.Verify.Saved.Correspondence → UiStudy.PropData → Option Flowtract.Verify.Status.Verdict :=
+    fun corr p =>
+  UiStudy.propVerdict.match_1 (fun corr => Option Flowtract.Verify.Status.Verdict) corr (fun _ => p.verdict)
+    fun x => Option.none
+  def UiStudy.reqFact : Nat → UiStudy.ReqData → UiStudy.Fact :=
+    fun r q => UiStudy.Fact.req r q.id q.title (Flowtract.Verify.Status.countMarks q.marks)
+  def UiStudy.respond : {μ : Type} → List (UiStudy.On μ) → UiStudy.Ev → Option μ :=
+    fun {μ} x x_1 => List.brecOn (motive := fun x => UiStudy.Ev → Option μ) x UiStudy.respond._f x_1
+  def UiStudy.side : UiStudy.App → UiStudy.V :=
+    fun a => UiStudy.Html.box UiStudy.Box.side (Option.some a.width) (UiStudy.sideLinks a)
+  def UiStudy.sideLinks : UiStudy.App → List UiStudy.V :=
+    fun a =>
+  List.cons
+    (UiStudy.Html.control UiStudy.Control.link "概要と目的ツリー"
+      (List.cons (UiStudy.On.click (UiStudy.Msg.goto UiStudy.Page.overview)) List.nil)
+      (List.cons (UiStudy.Html.text "概要と目的ツリー") List.nil))
+    (List.mapIdx (fun r q => UiStudy.pageLink r (UiStudy.reqFact r q)) a.data.reqs)
+  def UiStudy.treeKeys : UiStudy.Data → List (Prod UiStudy.NodeKey Nat) :=
+    fun d =>
+  List.flatMap
+    (fun g =>
+      List.cons { fst := UiStudy.NodeKey.goal g.id, snd := UiStudy.goalRank g }
+        (List.map (fun r => { fst := UiStudy.NodeKey.req g.id r, snd := 3 }) (List.range d.reqs.length)))
+    d.goals
+  hash Flowtract.Catalog.ItemRef 3931117990
+  hash Flowtract.Catalog.Purpose 3931117990
+  hash Flowtract.Catalog.instDecidableEqItemRef 14839617793422077110
+  hash Flowtract.Describe.Block 3931117990
+  hash Flowtract.Describe.OutlineText 3931117990
+  hash Flowtract.Describe.Text 13444010107262321827
+  hash Flowtract.Spec.normalExecutionId 16625238298303462381
+  def UiStudy.App.data : UiStudy.App → UiStudy.Data :=
+    fun self => self.1
+  def UiStudy.App.drawer : UiStudy.App → Bool :=
+    fun self => self.4
+  def UiStudy.App.form : UiStudy.App → UiStudy.Form :=
+    fun self => self.7
+  UiStudy.App.mk : UiStudy.Data → Nat → Bool → Bool → UiStudy.Page → List UiStudy.NodeKey → UiStudy.Form → UiStudy.App
+  def UiStudy.App.opened : UiStudy.App → List UiStudy.NodeKey :=
+    fun self => self.6
+  def UiStudy.App.page : UiStudy.App → UiStudy.Page :=
+    fun self => self.5
+  def UiStudy.App.wide : UiStudy.App → Bool :=
+    fun self => self.3
+  def UiStudy.App.width : UiStudy.App → Nat :=
+    fun self => self.2
+  UiStudy.Box.app : UiStudy.Box
+  UiStudy.Box.bar : UiStudy.Box
+  UiStudy.Box.block : UiStudy.Box
+  UiStudy.Box.body : UiStudy.Box
+  def UiStudy.Box.casesOn : {motive : UiStudy.Box → Sort u} →
+  (t : UiStudy.Box) →
+    motive UiStudy.Box.app →
+      motive UiStudy.Box.top →
+        motive UiStudy.Box.body →
+          motive UiStudy.Box.side →
+            motive UiStudy.Box.main →
+              motive UiStudy.Box.bar →
+                motive UiStudy.Box.node →
+                  motive UiStudy.Box.row →
+                    motive UiStudy.Box.kids →
+                      motive UiStudy.Box.cond →
+                        motive UiStudy.Box.limit →
+                          motive UiStudy.Box.scene →
+                            motive UiStudy.Box.block → motive UiStudy.Box.title → motive t :=
+    fun {motive} t app top body side main bar node row kids cond limit scene block title =>
+  UiStudy.Box.rec app top body side main bar node row kids cond limit scene block title t
+  UiStudy.Box.cond : UiStudy.Box
+  UiStudy.Box.kids : UiStudy.Box
+  UiStudy.Box.limit : UiStudy.Box
+  UiStudy.Box.main : UiStudy.Box
+  UiStudy.Box.node : UiStudy.Box
+  UiStudy.Box.rec : {motive : UiStudy.Box → Sort u} →
+  motive UiStudy.Box.app →
+    motive UiStudy.Box.top →
+      motive UiStudy.Box.body →
+        motive UiStudy.Box.side →
+          motive UiStudy.Box.main →
+            motive UiStudy.Box.bar →
+              motive UiStudy.Box.node →
+                motive UiStudy.Box.row →
+                  motive UiStudy.Box.kids →
+                    motive UiStudy.Box.cond →
+                      motive UiStudy.Box.limit →
+                        motive UiStudy.Box.scene →
+                          motive UiStudy.Box.block → motive UiStudy.Box.title → (t : UiStudy.Box) → motive t
+  UiStudy.Box.row : UiStudy.Box
+  UiStudy.Box.scene : UiStudy.Box
+  UiStudy.Box.side : UiStudy.Box
+  UiStudy.Box.title : UiStudy.Box
+  UiStudy.Box.top : UiStudy.Box
+  def UiStudy.CondData.limits : UiStudy.CondData → List String :=
+    fun self => self.3
+  UiStudy.CondData.mk : String → String → List String → List UiStudy.PropData → UiStudy.CondData
+  def UiStudy.CondData.props : UiStudy.CondData → List UiStudy.PropData :=
+    fun self => self.4
+  def UiStudy.CondData.title : UiStudy.CondData → String :=
+    fun self => self.1
+  UiStudy.Control.button : UiStudy.Control
+  def UiStudy.Control.casesOn : {motive : UiStudy.Control → Sort u} →
+  (t : UiStudy.Control) →
+    motive UiStudy.Control.button →
+      motive UiStudy.Control.link →
+        ((now min max : Nat) → motive (UiStudy.Control.separator now min max)) → motive t :=
+    fun {motive} t button link separator =>
+  UiStudy.Control.rec button link (fun now min max => separator now min max) t
+  UiStudy.Control.link : UiStudy.Control
+  UiStudy.Control.rec : {motive : UiStudy.Control → Sort u} →
+  motive UiStudy.Control.button →
+    motive UiStudy.Control.link →
+      ((now min max : Nat) → motive (UiStudy.Control.separator now min max)) →
+        (t : UiStudy.Control) → motive t
+  UiStudy.Control.separator : Nat → Nat → Nat → UiStudy.Control
+  def UiStudy.Css.boxName : UiStudy.Box → String :=
+    fun x =>
+  UiStudy.Css.boxName.match_1 (fun x => String) x (fun _ => "app") (fun _ => "top") (fun _ => "body")
+    (fun _ => "side") (fun _ => "main") (fun _ => "bar") (fun _ => "node") (fun _ => "row") (fun _ => "kids")
+    (fun _ => "cond") (fun _ => "limit") (fun _ => "scene") (fun _ => "block") fun _ => "title"
+  def UiStudy.Data.find : UiStudy.Data → Flowtract.Catalog.ItemRef → Option UiStudy.ReqData :=
+    fun d x => List.find? (fun x_1 => instBEqOfDecidableEq.beq x_1.ref x) d.reqs
+  def UiStudy.Data.goalCount : UiStudy.Data → String → Flowtract.Verify.Status.GoalBreakdown :=
+    fun d id =>
+  Flowtract.Verify.Status.goalBreakdown d.marksOf (Flowtract.Verify.Status.requirementsBelow d.goals id)
+  def UiStudy.Data.goals : UiStudy.Data → List Flowtract.Catalog.Purpose :=
+    fun self => self.2
+  def UiStudy.Data.marksOf : UiStudy.Data → Flowtract.Catalog.ItemRef → List Flowtract.Verify.Status.Mark :=
+    fun d x => (Option.map (fun x => x.marks) (d.find x)).getD List.nil
+  UiStudy.Data.mk : String → List Flowtract.Catalog.Purpose → List UiStudy.ReqData → UiStudy.Data
+  def UiStudy.Data.reqs : UiStudy.Data → List UiStudy.ReqData :=
+    fun self => self.3
+  def UiStudy.Ev.casesOn : {motive : UiStudy.Ev → Sort u} →
+  (t : UiStudy.Ev) →
+    motive UiStudy.Ev.click →
+      ((k : UiStudy.Key) → motive (UiStudy.Ev.key k)) → ((x : Nat) → motive (UiStudy.Ev.drag x)) → motive t :=
+    fun {motive} t click key drag => UiStudy.Ev.rec click (fun k => key k) (fun x => drag x) t
+  UiStudy.Ev.click : UiStudy.Ev
+  def UiStudy.Ev.ctorIdx : UiStudy.Ev → Nat :=
+    fun x => UiStudy.Ev.casesOn x 0 (fun k => 1) fun x => 2
+  UiStudy.Ev.drag : Nat → UiStudy.Ev
+  UiStudy.Ev.key : UiStudy.Key → UiStudy.Ev
+  UiStudy.Ev.rec : {motive : UiStudy.Ev → Sort u} →
+  motive UiStudy.Ev.click →
+    ((k : UiStudy.Key) → motive (UiStudy.Ev.key k)) →
+      ((x : Nat) → motive (UiStudy.Ev.drag x)) → (t : UiStudy.Ev) → motive t
+  def UiStudy.Fact.casesOn : {motive : UiStudy.Fact → Sort u} →
+  (t : UiStudy.Fact) →
+    ((id kind title : String) →
+        (count : Flowtract.Verify.Status.GoalBreakdown) → motive (UiStudy.Fact.goal id kind title count)) →
+      ((r : Nat) →
+          (id title : String) →
+            (marks : Flowtract.Verify.Status.GoalBreakdown) → motive (UiStudy.Fact.req r id title marks)) →
+        ((r i : Nat) →
+            (title : String) →
+              (mark : Flowtract.Verify.Status.Mark) →
+                (record : Option Flowtract.Verify.Status.Mark) →
+                  motive (UiStudy.Fact.cond r i title mark record)) →
+          ((r i j : Nat) →
+              (title : String) →
+                (result : Option Flowtract.Verify.Status.Verdict) →
+                  motive (UiStudy.Fact.prop r i j title result)) →
+            ((r i j : Nat) → (f : UiStudy.Form) → (text : String) → motive (UiStudy.Fact.form r i j f text)) →
+              ((r : Nat) → (c : Flowtract.Verify.Saved.Correspondence) → motive (UiStudy.Fact.stale r c)) →
+                motive t :=
+    fun {motive} t goal req cond prop form stale =>
+  UiStudy.Fact.rec (fun id kind title count => goal id kind title count)
+    (fun r id title marks => req r id title marks) (fun r i title mark record => cond r i title mark record)
+    (fun r i j title result => prop r i j title result) (fun r i j f text => form r i j f text)
+    (fun r c => stale r c) t
+  UiStudy.Fact.cond : Nat → Nat → String → Flowtract.Verify.Status.Mark → Option Flowtract.Verify.Status.Mark → UiStudy.Fact
+  UiStudy.Fact.form : Nat → Nat → Nat → UiStudy.Form → String → UiStudy.Fact
+  UiStudy.Fact.goal : String → String → String → Flowtract.Verify.Status.GoalBreakdown → UiStudy.Fact
+  UiStudy.Fact.prop : Nat → Nat → Nat → String → Option Flowtract.Verify.Status.Verdict → UiStudy.Fact
+  UiStudy.Fact.rec : {motive : UiStudy.Fact → Sort u} →
+  ((id kind title : String) →
+      (count : Flowtract.Verify.Status.GoalBreakdown) → motive (UiStudy.Fact.goal id kind title count)) →
+    ((r : Nat) →
+        (id title : String) →
+          (marks : Flowtract.Verify.Status.GoalBreakdown) → motive (UiStudy.Fact.req r id title marks)) →
+      ((r i : Nat) →
+          (title : String) →
+            (mark : Flowtract.Verify.Status.Mark) →
+              (record : Option Flowtract.Verify.Status.Mark) →
+                motive (UiStudy.Fact.cond r i title mark record)) →
+        ((r i j : Nat) →
+            (title : String) →
+              (result : Option Flowtract.Verify.Status.Verdict) →
+                motive (UiStudy.Fact.prop r i j title result)) →
+          ((r i j : Nat) → (f : UiStudy.Form) → (text : String) → motive (UiStudy.Fact.form r i j f text)) →
+            ((r : Nat) → (c : Flowtract.Verify.Saved.Correspondence) → motive (UiStudy.Fact.stale r c)) →
+              (t : UiStudy.Fact) → motive t
+  UiStudy.Fact.req : Nat → String → String → Flowtract.Verify.Status.GoalBreakdown → UiStudy.Fact
+  UiStudy.Fact.stale : Nat → Flowtract.Verify.Saved.Correspondence → UiStudy.Fact
+  hash UiStudy.FactOk.match_1 8240663016237231867
+  def UiStudy.Form.casesOn : {motive : UiStudy.Form → Sort u} →
+  (t : UiStudy.Form) →
+    motive UiStudy.Form.reading → motive UiStudy.Form.formula → motive UiStudy.Form.source → motive t :=
+    fun {motive} t reading formula source => UiStudy.Form.rec reading formula source t
+  UiStudy.Form.formula : UiStudy.Form
+  UiStudy.Form.reading : UiStudy.Form
+  UiStudy.Form.rec : {motive : UiStudy.Form → Sort u} →
+  motive UiStudy.Form.reading →
+    motive UiStudy.Form.formula → motive UiStudy.Form.source → (t : UiStudy.Form) → motive t
+  UiStudy.Form.source : UiStudy.Form
+  def UiStudy.Html.Offers : {β φ μ : Type} → UiStudy.Html β φ μ → String → UiStudy.Ev → μ → Prop :=
+    fun {β φ μ} h label e m =>
+  Exists fun p =>
+    Exists fun c =>
+      Exists fun on =>
+        Exists fun ks =>
+          And (Eq (h.at? p) (Option.some (UiStudy.Html.control c label on ks)))
+            (Eq (h.fire p e) (Option.some m))
+  def UiStudy.Html.at? : {β φ μ : Type} → UiStudy.Html β φ μ → List Nat → Option (UiStudy.Html β φ μ) :=
+    fun {β φ μ} h x =>
+  List.brecOn (motive := fun x => UiStudy.Html β φ μ → Option (UiStudy.Html β φ μ)) x UiStudy.Html.at?._f h
+  def UiStudy.Html.below : {β φ μ : Type} →
+  {motive_1 : UiStudy.Html β φ μ → Sort u} →
+    {motive_2 : List (UiStudy.Html β φ μ) → Sort u} → UiStudy.Html β φ μ → Sort (max 1 u) :=
+    fun {β φ μ} {motive_1} {motive_2} t =>
+  UiStudy.Html.rec (fun s => PUnit) (fun f => PUnit)
+    (fun b width kids kids_ih => PProd (motive_2 kids) kids_ih)
+    (fun c label on kids kids_ih => PProd (motive_2 kids) kids_ih) PUnit
+    (fun head tail head_ih tail_ih => PProd (PProd (motive_1 head) head_ih) (PProd (motive_2 tail) tail_ih)) t
+  def UiStudy.Html.below_1 : {β φ μ : Type} →
+  {motive_1 : UiStudy.Html β φ μ → Sort u} →
+    {motive_2 : List (UiStudy.Html β φ μ) → Sort u} → List (UiStudy.Html β φ μ) → Sort (max 1 u) :=
+    fun {β φ μ} {motive_1} {motive_2} t =>
+  UiStudy.Html.rec_1 (fun s => PUnit) (fun f => PUnit)
+    (fun b width kids kids_ih => PProd (motive_2 kids) kids_ih)
+    (fun c label on kids kids_ih => PProd (motive_2 kids) kids_ih) PUnit
+    (fun head tail head_ih tail_ih => PProd (PProd (motive_1 head) head_ih) (PProd (motive_2 tail) tail_ih)) t
+  UiStudy.Html.box : {β φ μ : Type} → β → Option Nat → List (UiStudy.Html β φ μ) → UiStudy.Html β φ μ
+  def UiStudy.Html.brecOn : {β φ μ : Type} →
+  {motive_1 : UiStudy.Html β φ μ → Sort u} →
+    {motive_2 : List (UiStudy.Html β φ μ) → Sort u} →
+      (t : UiStudy.Html β φ μ) →
+        ((t : UiStudy.Html β φ μ) → t.below → motive_1 t) →
+          ((t : List (UiStudy.Html β φ μ)) → UiStudy.Html.below_1 t → motive_2 t) → motive_1 t :=
+    fun {β φ μ} {motive_1} {motive_2} t F_1 F_2 => (UiStudy.Html.brecOn.go t F_1 F_2).1
+  def UiStudy.Html.casesOn : {β φ μ : Type} →
+  {motive_1 : UiStudy.Html β φ μ → Sort u} →
+    (t : UiStudy.Html β φ μ) →
+      ((s : String) → motive_1 (UiStudy.Html.text s)) →
+        ((f : φ) → motive_1 (UiStudy.Html.fact f)) →
+          ((b : β) →
+              (width : Option Nat) →
+                (kids : List (UiStudy.Html β φ μ)) → motive_1 (UiStudy.Html.box b width kids)) →
+            ((c : UiStudy.Control) →
+                (label : String) →
+                  (on : List (UiStudy.On μ)) →
+                    (kids : List (UiStudy.Html β φ μ)) → motive_1 (UiStudy.Html.control c label on kids)) →
+              motive_1 t :=
+    fun {β φ μ} {motive_1} t text fact box control =>
+  UiStudy.Html.rec (fun s => text s) (fun f => fact f) (fun b width kids kids_ih => box b width kids)
+    (fun c label on kids kids_ih => control c label on kids) PUnit.unit
+    (fun head tail head_ih tail_ih => PUnit.unit) t
+  UiStudy.Html.control : {β φ μ : Type} →
+  UiStudy.Control → String → List (UiStudy.On μ) → List (UiStudy.Html β φ μ) → UiStudy.Html β φ μ
+  def UiStudy.Html.ctorIdx : {β φ μ : Type} → UiStudy.Html β φ μ → Nat :=
+    fun {β φ μ} x => x.casesOn (fun s => 0) (fun f => 1) (fun b width kids => 2) fun c label on kids => 3
+  UiStudy.Html.fact : {β φ μ : Type} → φ → UiStudy.Html β φ μ
+  def UiStudy.Html.facts : {β φ μ : Type} → UiStudy.Html β φ μ → List φ :=
+    fun {β φ μ} x => x.brecOn UiStudy.Html.facts._f UiStudy.Html.factsL._f
+  def UiStudy.Html.fire : {β φ μ : Type} → UiStudy.Html β φ μ → List Nat → UiStudy.Ev → Option μ :=
+    fun {β φ μ} h p e =>
+  UiStudy.Html.fire.match_1 (fun x => Option μ) (h.at? p) (fun c label on kids => UiStudy.respond on e)
+    fun x => Option.none
+  def UiStudy.Html.kids : {β φ μ : Type} → UiStudy.Html β φ μ → List (UiStudy.Html β φ μ) :=
+    fun {β φ μ} x =>
+  UiStudy.Html.kids.match_1 (fun x => List (UiStudy.Html β φ μ)) x (fun b width ks => ks)
+    (fun c label on ks => ks) fun x => List.nil
+  UiStudy.Html.rec : {β φ μ : Type} →
+  {motive_1 : UiStudy.Html β φ μ → Sort u} →
+    {motive_2 : List (UiStudy.Html β φ μ) → Sort u} →
+      ((s : String) → motive_1 (UiStudy.Html.text s)) →
+        ((f : φ) → motive_1 (UiStudy.Html.fact f)) →
+          ((b : β) →
+              (width : Option Nat) →
+                (kids : List (UiStudy.Html β φ μ)) →
+                  motive_2 kids → motive_1 (UiStudy.Html.box b width kids)) →
+            ((c : UiStudy.Control) →
+                (label : String) →
+                  (on : List (UiStudy.On μ)) →
+                    (kids : List (UiStudy.Html β φ μ)) →
+                      motive_2 kids → motive_1 (UiStudy.Html.control c label on kids)) →
+              motive_2 List.nil →
+                ((head : UiStudy.Html β φ μ) →
+                    (tail : List (UiStudy.Html β φ μ)) →
+                      motive_1 head → motive_2 tail → motive_2 (List.cons head tail)) →
+                  (t : UiStudy.Html β φ μ) → motive_1 t
+  UiStudy.Html.rec_1 : {β φ μ : Type} →
+  {motive_1 : UiStudy.Html β φ μ → Sort u} →
+    {motive_2 : List (UiStudy.Html β φ μ) → Sort u} →
+      ((s : String) → motive_1 (UiStudy.Html.text s)) →
+        ((f : φ) → motive_1 (UiStudy.Html.fact f)) →
+          ((b : β) →
+              (width : Option Nat) →
+                (kids : List (UiStudy.Html β φ μ)) →
+                  motive_2 kids → motive_1 (UiStudy.Html.box b width kids)) →
+            ((c : UiStudy.Control) →
+                (label : String) →
+                  (on : List (UiStudy.On μ)) →
+                    (kids : List (UiStudy.Html β φ μ)) →
+                      motive_2 kids → motive_1 (UiStudy.Html.control c label on kids)) →
+              motive_2 List.nil →
+                ((head : UiStudy.Html β φ μ) →
+                    (tail : List (UiStudy.Html β φ μ)) →
+                      motive_1 head → motive_2 tail → motive_2 (List.cons head tail)) →
+                  (t : List (UiStudy.Html β φ μ)) → motive_2 t
+  UiStudy.Html.text : {β φ μ : Type} → String → UiStudy.Html β φ μ
+  def UiStudy.Html.texts : {β φ μ : Type} → UiStudy.Html β φ μ → List String :=
+    fun {β φ μ} x => x.brecOn UiStudy.Html.texts._f UiStudy.Html.textsL._f
+  UiStudy.InTree.root : ∀ {a : UiStudy.App} {g : Flowtract.Catalog.Purpose},
+  List.instMembership.mem a.data.goals g → Eq g.parent "" → UiStudy.InTree a 0 g
+  UiStudy.InTree.under : ∀ {a : UiStudy.App} {n : Nat} {p g : Flowtract.Catalog.Purpose},
+  UiStudy.InTree a n p →
+    List.instMembership.mem a.opened (UiStudy.NodeKey.goal p.id) →
+      List.instMembership.mem a.data.goals g → Eq g.parent p.id → UiStudy.InTree a (instHAdd.hAdd n 1) g
+  def UiStudy.Key.casesOn : {motive : UiStudy.Key → Sort u} →
+  (t : UiStudy.Key) → motive UiStudy.Key.left → motive UiStudy.Key.right → motive t :=
+    fun {motive} t left right => UiStudy.Key.rec left right t
+  def UiStudy.Key.ctorIdx : UiStudy.Key → Nat :=
+    fun x => UiStudy.Key.casesOn x 0 1
+  UiStudy.Key.left : UiStudy.Key
+  UiStudy.Key.rec : {motive : UiStudy.Key → Sort u} →
+  motive UiStudy.Key.left → motive UiStudy.Key.right → (t : UiStudy.Key) → motive t
+  UiStudy.Key.right : UiStudy.Key
+  def UiStudy.Level.casesOn : {motive : UiStudy.Level → Sort u} →
+  (t : UiStudy.Level) →
+    motive UiStudy.Level.purposes →
+      motive UiStudy.Level.goals → motive UiStudy.Level.means → motive UiStudy.Level.reqs → motive t :=
+    fun {motive} t purposes goals means reqs => UiStudy.Level.rec purposes goals means reqs t
+  def UiStudy.Level.ctorIdx : UiStudy.Level → Nat :=
+    fun x => UiStudy.Level.casesOn x 0 1 2 3
+  UiStudy.Level.goals : UiStudy.Level
+  def UiStudy.Level.label : UiStudy.Level → String :=
+    fun x =>
+  UiStudy.instReprLevel.repr.match_1 (fun x => String) x (fun _ => "すべて閉じる") (fun _ => "目標まで")
+    (fun _ => "手段まで") fun _ => "条件まで"
+  UiStudy.Level.means : UiStudy.Level
+  UiStudy.Level.purposes : UiStudy.Level
+  def UiStudy.Level.rank : UiStudy.Level → Nat :=
+    fun x => UiStudy.instReprLevel.repr.match_1 (fun x => Nat) x (fun _ => 0) (fun _ => 1) (fun _ => 2) fun _ => 3
+  UiStudy.Level.rec : {motive : UiStudy.Level → Sort u} →
+  motive UiStudy.Level.purposes →
+    motive UiStudy.Level.goals →
+      motive UiStudy.Level.means → motive UiStudy.Level.reqs → (t : UiStudy.Level) → motive t
+  UiStudy.Level.reqs : UiStudy.Level
+  UiStudy.Msg.drawer : UiStudy.Msg
+  UiStudy.Msg.form : UiStudy.Form → UiStudy.Msg
+  UiStudy.Msg.goto : UiStudy.Page → UiStudy.Msg
+  UiStudy.Msg.openTo : UiStudy.Level → UiStudy.Msg
+  UiStudy.Msg.resize : Nat → UiStudy.Msg
+  UiStudy.Msg.toggle : UiStudy.NodeKey → UiStudy.Msg
+  UiStudy.Msg.viewport : Bool → UiStudy.Msg
+  UiStudy.NodeKey.cond : Nat → Nat → UiStudy.NodeKey
+  UiStudy.NodeKey.goal : String → UiStudy.NodeKey
+  UiStudy.NodeKey.req : String → Nat → UiStudy.NodeKey
+  def UiStudy.On.casesOn : {μ : Type} →
+  {motive : UiStudy.On μ → Sort u} →
+    (t : UiStudy.On μ) →
+      ((m : μ) → motive (UiStudy.On.click m)) →
+        ((k : UiStudy.Key) → (m : μ) → motive (UiStudy.On.key k m)) →
+          ((f : Nat → μ) → motive (UiStudy.On.drag f)) → motive t :=
+    fun {μ} {motive} t click key drag =>
+  UiStudy.On.rec (fun m => click m) (fun k m => key k m) (fun f => drag f) t
+  UiStudy.On.click : {μ : Type} → μ → UiStudy.On μ
+  UiStudy.On.drag : {μ : Type} → (Nat → μ) → UiStudy.On μ
+  UiStudy.On.key : {μ : Type} → UiStudy.Key → μ → UiStudy.On μ
+  UiStudy.On.rec : {μ : Type} →
+  {motive : UiStudy.On μ → Sort u} →
+    ((m : μ) → motive (UiStudy.On.click m)) →
+      ((k : UiStudy.Key) → (m : μ) → motive (UiStudy.On.key k m)) →
+        ((f : Nat → μ) → motive (UiStudy.On.drag f)) → (t : UiStudy.On μ) → motive t
+  UiStudy.Page.overview : UiStudy.Page
+  UiStudy.Page.req : Nat → UiStudy.Page
+  def UiStudy.PropData.form : UiStudy.PropData → UiStudy.Form → String :=
+    fun p x =>
+  UiStudy.instReprForm.repr.match_1 (fun x => String) x (fun _ => p.reading) (fun _ => p.formula) fun _ =>
+    p.source
+  def UiStudy.PropData.formula : UiStudy.PropData → String :=
+    fun self => self.4
+  UiStudy.PropData.mk : String → String → String → String → String → Option Flowtract.Verify.Status.Verdict → UiStudy.PropData
+  def UiStudy.PropData.reading : UiStudy.PropData → String :=
+    fun self => self.3
+  def UiStudy.PropData.source : UiStudy.PropData → String :=
+    fun self => self.5
+  def UiStudy.PropData.title : UiStudy.PropData → String :=
+    fun self => self.2
+  def UiStudy.PropData.verdict : UiStudy.PropData → Option Flowtract.Verify.Status.Verdict :=
+    fun self => self.6
+  def UiStudy.ReqData.conds : UiStudy.ReqData → List UiStudy.CondData :=
+    fun self => self.4
+  def UiStudy.ReqData.corr : UiStudy.ReqData → Option Flowtract.Verify.Saved.Correspondence :=
+    fun self => self.5
+  def UiStudy.ReqData.id : UiStudy.ReqData → String :=
+    fun self => self.2
+  def UiStudy.ReqData.marks : UiStudy.ReqData → List Flowtract.Verify.Status.Mark :=
+    fun r => List.map (UiStudy.condMark r.corr) r.conds
+  UiStudy.ReqData.mk : String →
+  String → String → List UiStudy.CondData → Option Flowtract.Verify.Saved.Correspondence → UiStudy.ReqData
+  def UiStudy.ReqData.ref : UiStudy.ReqData → Flowtract.Catalog.ItemRef :=
+    fun r => { target := r.target, id := r.id }
+  def UiStudy.ReqData.target : UiStudy.ReqData → String :=
+    fun self => self.1
+  def UiStudy.ReqData.title : UiStudy.ReqData → String :=
+    fun self => self.3
+  inductive UiStudy.Wire.Shown : Type, constructors [UiStudy.Wire.Shown.text, UiStudy.Wire.Shown.words, UiStudy.Wire.Shown.box, UiStudy.Wire.Shown.control]
+  def UiStudy.Wire.controlWords : String → UiStudy.Control → List String :=
+    fun l x =>
+  UiStudy.Wire.controlWords.match_1 (fun x => List String) x
+    (fun _ => List.cons "C" (List.cons "button" (List.cons l List.nil)))
+    (fun _ => List.cons "C" (List.cons "link" (List.cons l List.nil))) fun now lo hi =>
+    List.cons "S"
+      (List.cons "separator"
+        (List.cons l
+          (List.cons (instToStringNat.toString now)
+            (List.cons (instToStringNat.toString lo) (List.cons (instToStringNat.toString hi) List.nil)))))
+  def UiStudy.Wire.countOf : Flowtract.Verify.Status.GoalBreakdown → Flowtract.Verify.Status.Mark → Nat :=
+    fun b x =>
+  UiStudy.Wire.mark_said.match_1 (fun x => Nat) x (fun _ => b.proved) (fun _ => b.notProved)
+    (fun _ => b.counterexample) (fun _ => b.unformalized) fun _ => b.formalized
+  def UiStudy.Wire.countWords : Flowtract.Verify.Status.GoalBreakdown → List (Prod String String) :=
+    fun b =>
+  List.map
+    (fun x =>
+      { fst := (UiStudy.Wire.markWord x.fst).fst,
+        snd :=
+          instHAppendOfAppend.hAppend (instHAppendOfAppend.hAppend (UiStudy.Wire.markWord x.fst).snd " ")
+            (instToStringNat.toString x.snd) })
+    (List.filter (fun x => instDecidableNot.decide (Ne x.snd 0))
+      (List.cons { fst := Flowtract.Verify.Status.Mark.proved, snd := b.proved }
+        (List.cons { fst := Flowtract.Verify.Status.Mark.notProved, snd := b.notProved }
+          (List.cons { fst := Flowtract.Verify.Status.Mark.counterexample, snd := b.counterexample }
+            (List.cons { fst := Flowtract.Verify.Status.Mark.unformalized, snd := b.unformalized }
+              (List.cons { fst := Flowtract.Verify.Status.Mark.formalized, snd := b.formalized }
+                List.nil))))))
+  def UiStudy.Wire.depth : UiStudy.V → Nat :=
+    fun x => UiStudy.Html.brecOn x UiStudy.Wire.depth._f UiStudy.Wire.depthL._f
+  def UiStudy.Wire.kindWord : String → String :=
+    fun k => ite (Eq k "purpose") "目的" (ite (Eq k "goal") "目標" (ite (Eq k "means") "手段" ""))
+  def UiStudy.Wire.markWord : Flowtract.Verify.Status.Mark → Prod String String :=
+    fun x =>
+  UiStudy.Wire.markWord.match_1 (fun x => Prod String String) x (fun _ => { fst := "good", snd := "✓ 証明済み" })
+    (fun _ => { fst := "bad", snd := "？ 未証明" }) (fun _ => { fst := "bad", snd := "✗ 反例あり" })
+    (fun _ => { fst := "un", snd := "− 未形式化" }) fun _ => { fst := "un", snd := "● 形式化済み" }
+  def UiStudy.Wire.onWord : {μ : Type} → UiStudy.On μ → String :=
+    fun {μ} x =>
+  UiStudy.Wire.onWord.match_1 (fun x => String) x (fun m => "click") (fun m => "ArrowLeft")
+    (fun m => "ArrowRight") fun f => "drag"
+  def UiStudy.Wire.pairs : Nat → List String → Option (Prod (List (Prod String String)) (List String)) :=
+    fun x x_1 =>
+  Nat.brecOn (motive := fun x => List String → Option (Prod (List (Prod String String)) (List String))) x
+    UiStudy.Wire.pairs._f x_1
+  def UiStudy.Wire.readOne : Nat → List String → Option (Prod UiStudy.Wire.Shown (List String)) :=
+    fun a a_1 => UiStudy.Wire.readOne._mutual (PSum.inl ⟨a, a_1⟩)
+  def UiStudy.Wire.shown : UiStudy.V → UiStudy.Wire.Shown :=
+    fun x => UiStudy.Html.brecOn x UiStudy.Wire.shown._f UiStudy.Wire.shownL._f
+  def UiStudy.Wire.toks : UiStudy.V → List String :=
+    fun x => UiStudy.Html.brecOn x UiStudy.Wire.toks._f UiStudy.Wire.toksL._f
+  def UiStudy.Wire.verdictMark : Flowtract.Verify.Status.Verdict → Flowtract.Verify.Status.Mark :=
+    fun x =>
+  UiStudy.Wire.verdictMark.match_1 (fun x => Flowtract.Verify.Status.Mark) x
+    (fun _ => Flowtract.Verify.Status.Mark.proved) (fun _ => Flowtract.Verify.Status.Mark.notProved) fun _ =>
+    Flowtract.Verify.Status.Mark.counterexample
+  def UiStudy.Wire.widthWord : Option Nat → String :=
+    fun x => UiStudy.Wire.widthWord.match_1 (fun x => String) x (fun n => instToStringNat.toString n) fun _ => ""
+  def UiStudy.Wire.words : UiStudy.Fact → List (Prod String String) :=
+    fun x =>
+  UiStudy.Wire.words.match_5 (fun x => List (Prod String String)) x
+    (fun id k t c =>
+      instHAppendOfAppend.hAppend
+        (List.cons { fst := "kind", snd := UiStudy.Wire.kindWord k }
+          (List.cons { fst := "", snd := t } List.nil))
+        (UiStudy.Wire.countWords c))
+    (fun r id t c =>
+      instHAppendOfAppend.hAppend
+        (List.cons { fst := "kind", snd := id } (List.cons { fst := "", snd := t } List.nil))
+        (UiStudy.Wire.countWords c))
+    (fun r i t m rec =>
+      instHAppendOfAppend.hAppend
+        (List.cons
+          { fst := "kind",
+            snd :=
+              instHAppendOfAppend.hAppend (instToStringString.toString "条件 ")
+                (instToStringNat.toString (instHAdd.hAdd i 1)) }
+          (List.cons { fst := "", snd := t } (List.cons (UiStudy.Wire.markWord m) List.nil)))
+        (UiStudy.Wire.words.match_1 (fun rec => List (Prod String String)) rec
+          (fun r =>
+            List.cons
+              { fst := "old", snd := instHAppendOfAppend.hAppend "保存時の記録: " (UiStudy.Wire.markWord r).snd }
+              List.nil)
+          fun _ => List.nil))
+    (fun r i j t v =>
+      instHAppendOfAppend.hAppend
+        (List.cons
+          { fst := "kind",
+            snd :=
+              instHAppendOfAppend.hAppend (instToStringString.toString "命題 ")
+                (instToStringNat.toString (instHAdd.hAdd j 1)) }
+          (List.cons { fst := "", snd := t } List.nil))
+        (UiStudy.Wire.words.match_3 (fun v => List (Prod String String)) v
+          (fun v => List.cons (UiStudy.Wire.markWord (UiStudy.Wire.verdictMark v)) List.nil) fun _ =>
+          List.nil))
+    (fun r i j f t => List.cons { fst := "form", snd := t } List.nil)
+    (fun r => List.cons { fst := "warn", snd := "再検証が必要です。保存した検証結果は、現在の検証対象と一致しません。" } List.nil) fun r c =>
+    List.cons { fst := "warn", snd := "検証結果の有効性を確認できません。比較に必要な情報が足りません。" } List.nil
+  hash UiStudy.condMark._sparseCasesOn_1 5523436881708479340
+  hash UiStudy.condMark._sparseCasesOn_2 14638920286533250776
+  hash UiStudy.condMark.match_1 9914761490481554433
+  hash UiStudy.condRecord.match_1 12432903606122658696
+  hash UiStudy.instDecidableEqKey._proof_1 1707660339
+  hash UiStudy.instDecidableEqKey._proof_2 3008614309
+  hash UiStudy.instDecidableEqLevel._proof_1 3654470273
+  hash UiStudy.instDecidableEqLevel._proof_2 1512179879
+  hash UiStudy.propVerdict.match_1 17135006152370605829
+  hash UiStudy.respond._f 16626628902060557374
+  hash UiStudy.respond._sparseCasesOn_1 1730584655964745301
+  hash UiStudy.respond._sparseCasesOn_2 116419299588610682
+  hash UiStudy.respond._sparseCasesOn_3 3849458071314222557
+  hash UiStudy.respond.match_1 11172395299702774670
+  hash Flowtract.Catalog.ItemRef.casesOn 6236150271323656495
+  hash Flowtract.Catalog.ItemRef.id 16227343509758539726
+  hash Flowtract.Catalog.ItemRef.mk 1529923429
+  hash Flowtract.Catalog.ItemRef.rec 4232570193
+  hash Flowtract.Catalog.Purpose.id 7200974377577901852
+  hash Flowtract.Catalog.Purpose.kind 1071804809238264277
+  hash Flowtract.Catalog.Purpose.mk 2481547287
+  hash Flowtract.Catalog.Purpose.parent 12496654913568044472
+  hash Flowtract.Catalog.Purpose.requirements 14302581247777391851
+  hash Flowtract.Catalog.Purpose.title 5880092312653754080
+  hash Flowtract.Catalog.instDecidableEqItemRef.decEq 7743493735935482109
+  hash Flowtract.Describe.Block.heading 3211221993
+  hash Flowtract.Describe.Block.list 4223786186
+  hash Flowtract.Describe.Block.paragraph 3211221993
+  hash Flowtract.Describe.OutlineText.mk 3200428091
+  hash Flowtract.Verify.Saved.Correspondence 3931117990
+  hash Flowtract.Verify.Status.GoalBreakdown 3931117990
+  hash Flowtract.Verify.Status.Mark 3931117990
+  hash Flowtract.Verify.Status.State 3931117990
+  hash Flowtract.Verify.Status.Verdict 3931117990
+  hash Flowtract.Verify.Status.conditionStatus 14143460377544813004
+  hash Flowtract.Verify.Status.countMarks 2948931471960045258
+  hash Flowtract.Verify.Status.goalBreakdown 12991828241894883195
+  hash Flowtract.Verify.Status.instDecidableEqVerdict 9055060417512199018
+  hash Flowtract.Verify.Status.requirementsBelow 8450230962706133772
+  hash Flowtract.Verify.Status.subtreeIds 2236257122092845836
+  hash UiStudy.Css.boxName.match_1 7112502715268675999
+  hash UiStudy.Html.at?._f 13862747375785890450
+  hash UiStudy.Html.at?.match_1 6114354178706655859
+  def UiStudy.Html.brecOn.go : {β φ μ : Type} →
+  {motive_1 : UiStudy.Html β φ μ → Sort u} →
+    {motive_2 : List (UiStudy.Html β φ μ) → Sort u} →
+      (t : UiStudy.Html β φ μ) →
+        ((t : UiStudy.Html β φ μ) → t.below → motive_1 t) →
+          ((t : List (UiStudy.Html β φ μ)) → UiStudy.Html.below_1 t → motive_2 t) → PProd (motive_1 t) t.below :=
+    fun {β φ μ} {motive_1} {motive_2} t F_1 F_2 =>
+  UiStudy.Html.rec (fun s => ⟨F_1 (UiStudy.Html.text s) PUnit.unit, PUnit.unit⟩)
+    (fun f => ⟨F_1 (UiStudy.Html.fact f) PUnit.unit, PUnit.unit⟩)
+    (fun b width kids kids_ih => ⟨F_1 (UiStudy.Html.box b width kids) kids_ih, kids_ih⟩)
+    (fun c label on kids kids_ih => ⟨F_1 (UiStudy.Html.control c label on kids) kids_ih, kids_ih⟩)
+    ⟨F_2 List.nil PUnit.unit, PUnit.unit⟩
+    (fun head tail head_ih tail_ih => ⟨F_2 (List.cons head tail) ⟨head_ih, tail_ih⟩, head_ih, tail_ih⟩) t
+  hash UiStudy.Html.controls.match_1 14708903158546337269
+  hash UiStudy.Html.controlsL.match_1 2633346242593597137
+  hash UiStudy.Html.facts._f 12780989189515591136
+  hash UiStudy.Html.factsL._f 10723291013660701068
+  hash UiStudy.Html.fire._sparseCasesOn_1 5523436881708479340
+  hash UiStudy.Html.fire._sparseCasesOn_2 12405108605971714700
+  hash UiStudy.Html.fire.match_1 2001553742191731566
+  hash UiStudy.Html.kids._sparseCasesOn_1 11274538866291627734
+  hash UiStudy.Html.kids.match_1 7644161661196544904
+  hash UiStudy.Html.texts._f 218985907000141489
+  hash UiStudy.Html.textsL._f 643928818290394391
+  def UiStudy.Wire.Shown.below : {motive_1 : UiStudy.Wire.Shown → Sort u} →
+  {motive_2 : List UiStudy.Wire.Shown → Sort u} → UiStudy.Wire.Shown → Sort (max 1 u) :=
+    fun {motive_1} {motive_2} t =>
+  UiStudy.Wire.Shown.rec (fun s => PUnit) (fun ws => PUnit)
+    (fun name width kids kids_ih => PProd (motive_2 kids) kids_ih)
+    (fun head on kids kids_ih => PProd (motive_2 kids) kids_ih) PUnit
+    (fun head tail head_ih tail_ih => PProd (PProd (motive_1 head) head_ih) (PProd (motive_2 tail) tail_ih)) t
+  def UiStudy.Wire.Shown.below_1 : {motive_1 : UiStudy.Wire.Shown → Sort u} →
+  {motive_2 : List UiStudy.Wire.Shown → Sort u} → List UiStudy.Wire.Shown → Sort (max 1 u) :=
+    fun {motive_1} {motive_2} t =>
+  UiStudy.Wire.Shown.rec_1 (fun s => PUnit) (fun ws => PUnit)
+    (fun name width kids kids_ih => PProd (motive_2 kids) kids_ih)
+    (fun head on kids kids_ih => PProd (motive_2 kids) kids_ih) PUnit
+    (fun head tail head_ih tail_ih => PProd (PProd (motive_1 head) head_ih) (PProd (motive_2 tail) tail_ih)) t
+  UiStudy.Wire.Shown.box : String → String → List UiStudy.Wire.Shown → UiStudy.Wire.Shown
+  def UiStudy.Wire.Shown.brecOn : {motive_1 : UiStudy.Wire.Shown → Sort u} →
+  {motive_2 : List UiStudy.Wire.Shown → Sort u} →
+    (t : UiStudy.Wire.Shown) →
+      ((t : UiStudy.Wire.Shown) → t.below → motive_1 t) →
+        ((t : List UiStudy.Wire.Shown) → UiStudy.Wire.Shown.below_1 t → motive_2 t) → motive_1 t :=
+    fun {motive_1} {motive_2} t F_1 F_2 => (UiStudy.Wire.Shown.brecOn.go t F_1 F_2).1
+  def UiStudy.Wire.Shown.casesOn : {motive_1 : UiStudy.Wire.Shown → Sort u} →
+  (t : UiStudy.Wire.Shown) →
+    ((s : String) → motive_1 (UiStudy.Wire.Shown.text s)) →
+      ((ws : List (Prod String String)) → motive_1 (UiStudy.Wire.Shown.words ws)) →
+        ((name width : String) →
+            (kids : List UiStudy.Wire.Shown) → motive_1 (UiStudy.Wire.Shown.box name width kids)) →
+          ((head : List String) →
+              (on : String) →
+                (kids : List UiStudy.Wire.Shown) → motive_1 (UiStudy.Wire.Shown.control head on kids)) →
+            motive_1 t :=
+    fun {motive_1} t text words box control =>
+  UiStudy.Wire.Shown.rec (fun s => text s) (fun ws => words ws)
+    (fun name width kids kids_ih => box name width kids) (fun head on kids kids_ih => control head on kids)
+    PUnit.unit (fun head tail head_ih tail_ih => PUnit.unit) t
+  UiStudy.Wire.Shown.control : List String → String → List UiStudy.Wire.Shown → UiStudy.Wire.Shown
+  def UiStudy.Wire.Shown.groups : UiStudy.Wire.Shown → List (List (Prod String String)) :=
+    fun x => x.brecOn UiStudy.Wire.Shown.groups._f UiStudy.Wire.Shown.groupsL._f
+  UiStudy.Wire.Shown.rec : {motive_1 : UiStudy.Wire.Shown → Sort u} →
+  {motive_2 : List UiStudy.Wire.Shown → Sort u} →
+    ((s : String) → motive_1 (UiStudy.Wire.Shown.text s)) →
+      ((ws : List (Prod String String)) → motive_1 (UiStudy.Wire.Shown.words ws)) →
+        ((name width : String) →
+            (kids : List UiStudy.Wire.Shown) →
+              motive_2 kids → motive_1 (UiStudy.Wire.Shown.box name width kids)) →
+          ((head : List String) →
+              (on : String) →
+                (kids : List UiStudy.Wire.Shown) →
+                  motive_2 kids → motive_1 (UiStudy.Wire.Shown.control head on kids)) →
+            motive_2 List.nil →
+              ((head : UiStudy.Wire.Shown) →
+                  (tail : List UiStudy.Wire.Shown) →
+                    motive_1 head → motive_2 tail → motive_2 (List.cons head tail)) →
+                (t : UiStudy.Wire.Shown) → motive_1 t
+  UiStudy.Wire.Shown.rec_1 : {motive_1 : UiStudy.Wire.Shown → Sort u} →
+  {motive_2 : List UiStudy.Wire.Shown → Sort u} →
+    ((s : String) → motive_1 (UiStudy.Wire.Shown.text s)) →
+      ((ws : List (Prod String String)) → motive_1 (UiStudy.Wire.Shown.words ws)) →
+        ((name width : String) →
+            (kids : List UiStudy.Wire.Shown) →
+              motive_2 kids → motive_1 (UiStudy.Wire.Shown.box name width kids)) →
+          ((head : List String) →
+              (on : String) →
+                (kids : List UiStudy.Wire.Shown) →
+                  motive_2 kids → motive_1 (UiStudy.Wire.Shown.control head on kids)) →
+            motive_2 List.nil →
+              ((head : UiStudy.Wire.Shown) →
+                  (tail : List UiStudy.Wire.Shown) →
+                    motive_1 head → motive_2 tail → motive_2 (List.cons head tail)) →
+                (t : List UiStudy.Wire.Shown) → motive_2 t
+  UiStudy.Wire.Shown.text : String → UiStudy.Wire.Shown
+  UiStudy.Wire.Shown.words : List (Prod String String) → UiStudy.Wire.Shown
+  hash UiStudy.Wire.controlWords.match_1 7259543307252825258
+  hash UiStudy.Wire.depth._f 1520022036934714921
+  hash UiStudy.Wire.depthL._f 17536504942287581432
+  hash UiStudy.Wire.markWord.match_1 8691386489684434286
+  hash UiStudy.Wire.mark_said.match_1 8691386489684434286
+  hash UiStudy.Wire.onWord.match_1 8661362080359274542
+  hash UiStudy.Wire.pairs._f 14914424728873495123
+  hash UiStudy.Wire.pairs._sparseCasesOn_1 16926720736584672822
+  hash UiStudy.Wire.pairs.match_1 2980202974055837150
+  hash UiStudy.Wire.readMany.match_1 17720078454798658272
+  hash UiStudy.Wire.readOne._mutual 9735717340719282880
+  hash UiStudy.Wire.readOne.match_1 4447385090685942139
+  hash UiStudy.Wire.result_said.match_1 10289146356400685751
+  hash UiStudy.Wire.shown._f 17199366561218709675
+  hash UiStudy.Wire.shownL._f 10022951254151480361
+  hash UiStudy.Wire.toks._f 14335425692756452226
+  hash UiStudy.Wire.toks.match_1 1107664234758446241
+  hash UiStudy.Wire.toksL._f 14105182103089877716
+  hash UiStudy.Wire.toksL.match_1 9775807506763824479
+  hash UiStudy.Wire.verdictMark.match_1 12419013372638610573
+  hash UiStudy.Wire.widthWord.match_1 4241432415214483146
+  hash UiStudy.Wire.words._sparseCasesOn_5 2499190391350772893
+  hash UiStudy.Wire.words.match_1 6090596721395747050
+  hash UiStudy.Wire.words.match_3 4889865596906567712
+  hash UiStudy.Wire.words.match_5 1741012963122453415
+  hash UiStudy.instReprForm.repr.match_1 6051065744282508581
+  hash UiStudy.instReprLevel.repr.match_1 13089980611998091262
+  hash Flowtract.Catalog.instDecidableEqItemRef.decEq._proof_1 1141671192
+  hash Flowtract.Catalog.instDecidableEqItemRef.decEq._proof_2 674349820
+  hash Flowtract.Catalog.instDecidableEqItemRef.decEq._proof_3 16688968
+  hash Flowtract.Catalog.instDecidableEqItemRef.decEq.match_1 18403503998739141522
+  hash Flowtract.Verify.Saved.Correspondence.cannotBeConfirmed 3798861842
+  hash Flowtract.Verify.Saved.Correspondence.casesOn 15535174492212208230
+  hash Flowtract.Verify.Saved.Correspondence.corresponds 3798861842
+  hash Flowtract.Verify.Saved.Correspondence.ctorIdx 1272344830442757068
+  hash Flowtract.Verify.Saved.Correspondence.needsReverification 3798861842
+  hash Flowtract.Verify.Saved.Correspondence.rec 1501194249
+  hash Flowtract.Verify.Status.GoalBreakdown.add 8550796383579658963
+  hash Flowtract.Verify.Status.GoalBreakdown.counterexample 14372861084147628734
+  hash Flowtract.Verify.Status.GoalBreakdown.formalized 4320756373460390506
+  hash Flowtract.Verify.Status.GoalBreakdown.mk 3360971017
+  hash Flowtract.Verify.Status.GoalBreakdown.notProved 9664326588860773061
+  hash Flowtract.Verify.Status.GoalBreakdown.proved 1330651128280056672
+  hash Flowtract.Verify.Status.GoalBreakdown.unformalized 2824663240325458617
+  hash Flowtract.Verify.Status.Mark.casesOn 7475063434872946885
+  hash Flowtract.Verify.Status.Mark.counterexample 3184692398
+  hash Flowtract.Verify.Status.Mark.formalized 3184692398
+  hash Flowtract.Verify.Status.Mark.notProved 3184692398
+  hash Flowtract.Verify.Status.Mark.of 6405920422879303565
+  hash Flowtract.Verify.Status.Mark.proved 3184692398
+  hash Flowtract.Verify.Status.Mark.rec 1070433796
+  hash Flowtract.Verify.Status.Mark.unformalized 3184692398
+  hash Flowtract.Verify.Status.State.casesOn 6607754278186652446
+  hash Flowtract.Verify.Status.State.counterexample 3100202698
+  hash Flowtract.Verify.Status.State.notProved 3100202698
+  hash Flowtract.Verify.Status.State.proved 3100202698
+  hash Flowtract.Verify.Status.State.provedWithUnformalized 3100202698
+  hash Flowtract.Verify.Status.State.rec 351305693
+  hash Flowtract.Verify.Status.State.unformalized 3100202698
+  hash Flowtract.Verify.Status.Verdict.casesOn 14601677793221669731
+  hash Flowtract.Verify.Status.Verdict.counterexample 4270372221
+  hash Flowtract.Verify.Status.Verdict.ctorIdx 355371959438281168
+  hash Flowtract.Verify.Status.Verdict.notProved 4270372221
+  hash Flowtract.Verify.Status.Verdict.proved 4270372221
+  hash Flowtract.Verify.Status.Verdict.rec 4162085453
+  hash Flowtract.Verify.Status.instDecidableEqVerdict._proof_1 573027791
+  hash Flowtract.Verify.Status.instDecidableEqVerdict._proof_2 3083137250
+  hash Flowtract.Verify.Status.subtreeIds.go 6745730053088670712
+  def UiStudy.Wire.Shown.brecOn.go : {motive_1 : UiStudy.Wire.Shown → Sort u} →
+  {motive_2 : List UiStudy.Wire.Shown → Sort u} →
+    (t : UiStudy.Wire.Shown) →
+      ((t : UiStudy.Wire.Shown) → t.below → motive_1 t) →
+        ((t : List UiStudy.Wire.Shown) → UiStudy.Wire.Shown.below_1 t → motive_2 t) →
+          PProd (motive_1 t) t.below :=
+    fun {motive_1} {motive_2} t F_1 F_2 =>
+  UiStudy.Wire.Shown.rec (fun s => ⟨F_1 (UiStudy.Wire.Shown.text s) PUnit.unit, PUnit.unit⟩)
+    (fun ws => ⟨F_1 (UiStudy.Wire.Shown.words ws) PUnit.unit, PUnit.unit⟩)
+    (fun name width kids kids_ih => ⟨F_1 (UiStudy.Wire.Shown.box name width kids) kids_ih, kids_ih⟩)
+    (fun head on kids kids_ih => ⟨F_1 (UiStudy.Wire.Shown.control head on kids) kids_ih, kids_ih⟩)
+    ⟨F_2 List.nil PUnit.unit, PUnit.unit⟩
+    (fun head tail head_ih tail_ih => ⟨F_2 (List.cons head tail) ⟨head_ih, tail_ih⟩, head_ih, tail_ih⟩) t
+  hash UiStudy.Wire.Shown.groups._f 17443079547022996721
+  hash UiStudy.Wire.Shown.groups.match_1 16962884520411189030
+  hash UiStudy.Wire.Shown.groupsL._f 324799213774321440
+  hash UiStudy.Wire.Shown.groupsL.match_1 15616426689346822441
+  hash UiStudy.Wire.readOne._mutual._proof_1 432286276
+  hash UiStudy.Wire.readOne._mutual._proof_2 3146294608
+  hash UiStudy.Wire.readOne._mutual._proof_3 409866041
+  hash UiStudy.Wire.readOne._mutual._proof_4 2458856824
+  hash UiStudy.Wire.readOne._mutual._proof_5 3467194949
+  hash UiStudy.Wire.readOne._mutual._proof_6 1868755065
+  hash Flowtract.Verify.Status.Mark.of.match_1 14286162006053657075
+  hash Flowtract.Verify.Status.instReprMark.repr.match_1 8691386489684434286
+  hash Flowtract.Verify.Status.subtreeIds.go._f 17153387434670690008
+  hash Flowtract.Verify.Status.subtreeIds.go.match_1 6112243213932779000
