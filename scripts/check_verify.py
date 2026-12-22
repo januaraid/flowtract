@@ -265,30 +265,32 @@ def set_proofs(project, theorems, evidence):
     namespace Shop.PipelineTest.Proofs) and the evidence list. The theorems of normal execution (RUN) are
     always there, so that a case fails for what it changes and not for a missing proof of normal execution."""
     proofs_file(project).write_text(
-        "import Shop.PipelineTest.Goals\n\nnamespace Shop.PipelineTest.Proofs\n\nopen Flowtract Flowtract.GoogleSql Flowtract.Verify\n\n"
+        "import Shop.PipelineTest.Goals\nimport Flowtract.GoogleSql.Core.Several\n\nnamespace Shop.PipelineTest.Proofs\n\nopen Flowtract Flowtract.GoogleSql.Core Flowtract.Verify\n\n"
         + theorems + "\n\n" + RUN + "\n\nend Shop.PipelineTest.Proofs\n\nnamespace Shop.PipelineTest\n\n"
         "def evidence : List Flowtract.Spec.Evidence :=\n  " + evidence + "\n\nend Shop.PipelineTest\n", encoding="utf-8", newline="\n")
 
 
-SAT = f"theorem sat : {GOAL}.sat := satGoal_nil _"
+SAT = f"theorem sat : {GOAL}.sat := satGoal_nil (by decide) nofun (by decide)"
 RUN_ITEM = '{ proposition := "flowtract:normal-execution", kind := .success, proof := ``Shop.PipelineTest.Proofs.normalExecution, witness := ``Shop.PipelineTest.Proofs.runSat }'
 ITEM = '[ { proposition := "T-01.from-orders", proof := ``Shop.PipelineTest.Proofs.rowsFromOrders, witness := ``Shop.PipelineTest.Proofs.sat%s },\n    ' + RUN_ITEM + " ]"
-# The proof of normal execution of the test system, as in the fixture (Shop/PipelineTest/Proofs.lean).
-RUN = """theorem runSat : Shop.PipelineTest.Goals.normalExecution.sat := satGoal_nil _
+# The proof of normal execution of the test system: the query of the fixture (Shop/PipelineTest/Proofs.lean), with a
+# statement that every table satisfies, so that it holds whatever a case makes of the statement of the system.
+RUN = """theorem runSat : Shop.PipelineTest.Goals.normalExecution.sat := satGoal_nil (by decide) nofun (by decide)
 
-theorem normalExecution : Shop.PipelineTest.Goals.normalExecution := by
-  refine (runGoal_single _ _ rfl _).2 ?_
-  intro ctx db hadm
-  obtain ⟨rows, hdb, hrows⟩ := (inputsConform_iff _ db).1 hadm.1 _ (List.mem_singleton.2 rfl)
-  refine srcSem_total ⟨rfl, rfl⟩ hdb fun r hr => ?_
-  have hs := (hrows r hr).typed
-  exact Query.row_total
-    (Expr.safe_and (Expr.safe_not (Expr.safe_col_of_schema hs rfl))
-      (Expr.safe_less_int (Expr.safe_lit (v := Value.int 0) (by decide))
-        (Expr.safe_col_of_schema hs rfl)))
-    (Expr.safeAll_cons (Expr.safe_col_of_schema hs (i := 0) rfl) <|
-      Expr.safeAll_cons (Expr.safe_col_of_schema hs (i := 1) rfl) <|
-      Expr.safeAll_cons (Expr.safe_col_of_schema hs (i := 2) rfl) <| Expr.safeAll_nil _ r)"""
+abbrev runPlan : Rel :=
+  .project [.col 0, .col 1, .col 2]
+    (.filter (.conn false [.call .not [.col 3], .call .lt [.lit .int64 (Value.int 0), .col 2]]) (.scan "flowtract-fixture.raw.orders"))
+
+def anyTable : Flowtract.ReqDef := { target := "flowtract-fixture.mart.valid_orders", columns := [], post := fun _ _ => True }
+
+theorem runs : Closure.Goal (Shop.PipelineTest.Goals.model.decls []) Shop.PipelineTest.Goals.model.required
+    Shop.PipelineTest.Goals.model.nodes Shop.PipelineTest.Goals.model.target
+    (assumeOf Shop.PipelineTest.Goals.model []) (postOf anyTable) := by
+  refine Closure.Goal.tables fun E db _ _ _ _ => Closure.Steps.table runPlan fun ch => ?_
+  exact ⟨⟨⟨trivial, exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩,
+    fun _ t _ => ⟨t, by simp [Database.set, Shop.PipelineTest.Goals.model], trivial⟩⟩
+
+theorem normalExecution : Shop.PipelineTest.Goals.normalExecution := (goals_iff.2 runs).1"""
 
 
 def no_normal_execution(project, made):
@@ -302,7 +304,7 @@ def no_proof(project, made):
 
 def wrong_proof(project, made):
     # a theorem the kernel accepts, of another proposition than the goal
-    set_proofs(project, SAT + f"\n\ntheorem rowsFromOrders : {GOAL}.sat := satGoal_nil _", ITEM % "")
+    set_proofs(project, SAT + f"\n\ntheorem rowsFromOrders : {GOAL}.sat := satGoal_nil (by decide) nofun (by decide)", ITEM % "")
 
 
 def omitted_proof(project, made):
@@ -317,7 +319,7 @@ def unstated_assumption(project, made):
     # an assumption the project defines and the requirement system does not state, and a theorem that
     # really is a proof of the goal under that assumption
     replace_in(proofs_file(project), "end Shop.PipelineTest.Proofs", 'def notStated : Flowtract.AssumptionDef :=\n  { tables := ["flowtract-fixture.raw.orders"], pred := fun _ => True }\n\n'
-               "theorem underNotStated : postGoal Shop.PipelineTest.Goals.model Shop.PipelineTest.rowsFromOrders [notStated] :=\n"
+               "theorem underNotStated : postGoal Shop.PipelineTest.Goals.model [] Shop.PipelineTest.rowsFromOrders [notStated] :=\n"
                "  postGoal_mono (by intro a h; cases h) rowsFromOrders\n\nend Shop.PipelineTest.Proofs")
     replace_in(proofs_file(project), "proof := ``Shop.PipelineTest.Proofs.rowsFromOrders", "proof := ``Shop.PipelineTest.Proofs.underNotStated\n      used := [``Shop.PipelineTest.Proofs.notStated]")
 
@@ -325,7 +327,7 @@ def unstated_assumption(project, made):
 def tampered_goals(project, made):
     # the generated module is edited: the goal becomes a proposition that is easy to prove
     goals = project / "Shop" / "PipelineTest" / "Goals.lean"
-    replace_in(goals, "Flowtract.Verify.postGoal model Shop.PipelineTest.rowsFromOrders []", "True")
+    replace_in(goals, "Flowtract.Verify.postGoal model [] Shop.PipelineTest.rowsFromOrders []", "True")
     set_proofs(project, SAT + f"\n\ntheorem rowsFromOrders : {GOAL} := True.intro", ITEM % "")
 
 
@@ -355,7 +357,7 @@ def statement_in_proofs_module(project, made):
     # statement, with a theorem that proves it
     replace_in(project / "Shop" / "PipelineTest" / "Requirements.lean", "statement := ``Shop.PipelineTest.rowsFromOrders", "statement := `Shop.PipelineTest.Proofs.late")
     set_proofs(project, 'def late : Flowtract.ReqDef :=\n  { target := "flowtract-fixture.mart.valid_orders"\n    columns := [⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩]\n    post := fun _ _ => True }\n\n' + SAT
-               + "\n\ntheorem rowsFromOrders : postGoal Shop.PipelineTest.Goals.model late [] := by\n  first\n    | exact fun _ _ _ _ _ => True.intro\n    | sorry", ITEM % "")
+               + "\n\ntheorem rowsFromOrders : postGoal Shop.PipelineTest.Goals.model [] late [] := by\n  first\n    | exact fun _ _ _ _ _ => True.intro\n    | sorry", ITEM % "")
 
 
 def specification_names_proofs(project, made):
@@ -391,8 +393,8 @@ CASES = [
     ("extra-axiom", extra_axiom, 1, [], "The proof uses an axiom the project declares."),
     ("sql-changed", sql(f"SELECT order_id, customer_id, amount_cents FROM {ORDERS}"), 1, [],
      "The compiled SQL lost its filter; the proof and the generated module of the earlier SQL are left in place."),
-    ("sql-unsupported", sql(f"SELECT order_id, customer_id, amount_cents FROM {ORDERS} ORDER BY order_id LIMIT 3"), 4, [],
-     "The compiled SQL has ORDER BY and LIMIT, outside the supported range; the proof is left in place."),
+    ("sql-unsupported", sql(f"SELECT order_id, customer_id, amount_cents FROM {ORDERS} FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()"), 4, [],
+     "The compiled SQL reads an earlier state of the table (FOR SYSTEM_TIME AS OF), outside the supported range; the proof is left in place."),
     ("no-proposition", no_proposition, 1, [], "The requirement system has no formal proposition and there is no evidence: nothing to verify is never established."),
     ("no-proposition-with-evidence", no_proposition_with_evidence, 3, [], "The requirement system has no formal proposition, and the evidence names one."),
     ("unstated-assumption", unstated_assumption, 1, [],
@@ -645,7 +647,7 @@ def helper_package(project):
     source = requirements.read_text(encoding="utf-8")
     start = source.index("    post := ") + len("    post := ")
     end = source.index(" }\n\n/-- ", start)
-    (package / "Helper" / "Post.lean").write_text("import Flowtract.Verify\n\nopen Flowtract Flowtract.GoogleSql\n\ndef Helper.post : Database → Table → Prop :=\n  " + source[start:end] + "\n", encoding="utf-8", newline="\n")
+    (package / "Helper" / "Post.lean").write_text("import Flowtract.Verify\n\nopen Flowtract Flowtract.GoogleSql.Core\n\ndef Helper.post : Database → Table → Prop :=\n  " + source[start:end] + "\n", encoding="utf-8", newline="\n")
     requirements.write_text(source[:start].replace("import Shop.Inputs\n", "import Shop.Inputs\nimport Helper.Post\n") + "Helper.post" + source[end:], encoding="utf-8", newline="\n")
     lakefile = (project / "lakefile.toml").read_text(encoding="utf-8")
     formal = lakefile[lakefile.index("[[require]]"):]
@@ -1806,7 +1808,7 @@ def nested_packages(project):
     (base / "Base" / "Flag.lean").write_text('def Base.flag : String := include_str "flag.txt"\n', encoding="utf-8", newline="\n")
     (base / "lakefile.toml").write_text('name = "base"\nversion = "0.1.0"\n\n[[lean_lib]]\nname = "Base"\n', encoding="utf-8", newline="\n")
     (helper / "Helper" / "Post.lean").write_text(
-        'import Flowtract.Verify\nimport Base.Flag\n\nopen Flowtract Flowtract.GoogleSql\n\ndef Helper.flag : String := include_str "flag.txt"\n\n'
+        'import Flowtract.Verify\nimport Base.Flag\n\nopen Flowtract Flowtract.GoogleSql.Core\n\ndef Helper.flag : String := include_str "flag.txt"\n\n'
         'def Helper.post : Database → Table → Prop :=\n  fun _ _ => Helper.flag = "yes" ∧ Base.flag = "yes"\n', encoding="utf-8", newline="\n")
     (helper / "lakefile.toml").write_text('name = "helper"\nversion = "0.1.0"\n\n[[lean_lib]]\nname = "Helper"\n\n' + formal + '\n[[require]]\nname = "base"\npath = "../base"\n', encoding="utf-8", newline="\n")
     for package in (helper, base):
@@ -1958,7 +1960,7 @@ def check_package_places(r, made):
         (directory / "Helper").mkdir(parents=True)
         lakefile = (project / "lakefile.toml").read_text(encoding="utf-8")
         (directory / "Helper" / "Post.lean").write_text(
-            'import Flowtract.Verify\n\nopen Flowtract Flowtract.GoogleSql\n\ndef Helper.flag : String := include_str "flag.txt"\n\n'
+            'import Flowtract.Verify\n\nopen Flowtract Flowtract.GoogleSql.Core\n\ndef Helper.flag : String := include_str "flag.txt"\n\n'
             'def Helper.post : Database → Table → Prop :=\n  fun _ _ => Helper.flag = "yes"\n', encoding="utf-8", newline="\n")
         (directory / "lakefile.toml").write_text('name = "helper"\nversion = "0.1.0"\n\n[[lean_lib]]\nname = "Helper"\n\n' + lakefile[lakefile.index("[[require]]"):], encoding="utf-8", newline="\n")
         shutil.copyfile(project / "lean-toolchain", directory / "lean-toolchain")
@@ -3158,18 +3160,19 @@ def check_display_texts(r, made):
     check(code == 0 and "not a text literal" in text(out), "the report shows a computed condition text as not read, and evaluates nothing")
 
 
-REQUIRED_PROOF = """theorem orders : postGoal MODEL Shop.PipelineTest.rowsFromOrders [] := by
-FIXTURE
-theorem customer : postGoal MODEL Shop.PipelineTest.everyOrderHasACustomer [] := by
-  intro ctx db t hadm hrun r hr
-  obtain ⟨rows, hdb, s, hs, a, b, c, h0, h1, h2, rfl⟩ := orders ctx db t hadm hrun r hr
-  obtain ⟨rows', hdb', hrows⟩ := (inputsConform_iff _ db).1 hadm.1 _ (List.mem_singleton.2 rfl)
-  rw [hdb] at hdb'
-  cases hdb'
-  obtain ⟨n, hn⟩ := (hrows s hs).int (p := 1) (by decide) (by decide)
-  rw [h1] at hn
-  cases hn
-  exact ⟨n, rfl⟩
+REQUIRED_PROOF = """FIXTURE
+theorem customer : postGoal MODEL [] Shop.PipelineTest.everyOrderHasACustomer [] := by
+  intro E db st hr hok r hrow
+  obtain ⟨rows, hdb, s, hs, a, b, c, h0, h1, h2, rfl⟩ := (goals_iff.2 both).2 E db st hr hok r hrow
+  obtain ⟨rows', hdb', hrows⟩ := inputsConform_iff.1 hr.input.1 _ (List.mem_singleton.2 rfl)
+  cases hdb.symm.trans hdb'
+  have present := (hrows s hs).notNull (i := 1) (by decide)
+  match s, (hrows s hs).stored.typed, h1, present with
+  | _ :: _ :: _, ht, h1, present =>
+    cases h1
+    rcases Value.int_cases ((Datum.optHasType_iff ..).1 ht.2.1) with rfl | ⟨n, rfl, -⟩
+    · exact absurd rfl present
+    · exact ⟨n, rfl⟩
 """
 
 
@@ -3187,8 +3190,8 @@ def check_required(r, made):
     """A proposition that holds only because an input column is declared REQUIRED."""
     print("the declared mode REQUIRED as a premise of the goals (Dataform artifact, the test system)")
     fixture = (r.shop / "dataform" / "flowtract" / "Shop" / "PipelineTest" / "Proofs.lean").read_text(encoding="utf-8")
-    start = fixture.index("theorem rowsFromOrders :")
-    tactics = fixture[fixture.index("\n", start) + 1:fixture.index("/-- All the stated assumptions", start)]
+    # the query of the model and the theorem `both`, stated for the model under proof
+    tactics = fixture[fixture.index("/-- The query of the model"):fixture.index("theorem rowsFromOrders :")].replace("Shop.PipelineTest.Goals.model", "MODEL")
 
     def system(name, required):
         project = made.project("dataform", name)
@@ -3248,7 +3251,7 @@ SHARED = """import Flowtract.Verify
 
 namespace Shop.PipelineTest
 
-open Flowtract Flowtract.GoogleSql
+open Flowtract Flowtract.GoogleSql.Core
 
 /-- Shared by two requirement systems: the first value of a row is the first value of an order. -/
 def fromAnOrder (db : Database) (row : Row) : Prop :=
@@ -3266,7 +3269,7 @@ import Shop.Inputs
 
 namespace Shop.PipelineTest
 
-open Flowtract Flowtract.GoogleSql
+open Flowtract Flowtract.GoogleSql.Core
 
 def ordersOf : ReqDef :=
   { target := "flowtract-fixture.mart.valid_orders", columns := [⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩]

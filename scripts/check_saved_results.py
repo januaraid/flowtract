@@ -404,7 +404,7 @@ def check_texts_read(x):
     r, project = x.r, x.made.project("dataform", "reads-text")
     note, toml = project / "Shop" / "PipelineTest" / "Note.lean", project / "flowtract.toml"
     note.write_text("-- 1\n", encoding="utf-8", newline="\n")
-    replace_in(project / "Shop" / "PipelineTest" / "Requirements.lean", "open Flowtract Flowtract.GoogleSql\n", 'open Flowtract Flowtract.GoogleSql\n\ndef note : String := include_str "Note.lean"\ndef settings : String := include_str "../../flowtract.toml"\n')
+    replace_in(project / "Shop" / "PipelineTest" / "Requirements.lean", "open Flowtract Flowtract.GoogleSql.Core\n", 'open Flowtract Flowtract.GoogleSql.Core\n\ndef note : String := include_str "Note.lean"\ndef settings : String := include_str "../../flowtract.toml"\n')
     results = x.fresh("results")
     code, _, err = r.run("verify", [*r.pipeline("dataform", project), "--save-result", results])
     lake(r, project)
@@ -613,7 +613,7 @@ def check_not_established(x, project):
     r = x.r
     for name, query, expected, saves in [
         ("the filter is gone", f"SELECT order_id, customer_id, amount_cents FROM {ORDERS}", 1, True),
-        ("unsupported SQL", f"SELECT order_id, customer_id, amount_cents FROM {ORDERS} ORDER BY order_id LIMIT 3", 4, False),
+        ("unsupported SQL", f"SELECT order_id, customer_id, amount_cents FROM {ORDERS} FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()", 4, False),
     ]:
         compiled = cv.sql(query)(project, x.made)
         compiled = compiled if isinstance(compiled, list) else ["--compiled", compiled]
@@ -770,7 +770,7 @@ def check_shared(x, results):
     shutil.copyfile(project / "lean-toolchain", common / "lean-toolchain")
     statement = """import Flowtract.Verify
 
-open Flowtract Flowtract.GoogleSql
+open Flowtract Flowtract.GoogleSql.Core
 
 /-- %sA statement shared by several projects. -/
 def Common.sharedStatement : ReqDef :=
