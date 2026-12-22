@@ -106,6 +106,97 @@ theorem Rel.window_rows {part : List Expr} {order : List (Expr × Dir)} {f : Win
   simp only [Den.settle_rows, hg.1.1, ↓reduceIte] at h ⊢
   exact ⟨h.1.1.1, List.flatMap_eq_nil_iff.1 h.1.2, rfl⟩
 
+theorem Den.rowOf_eq : ∀ {fs : List CellFn} {r r' : Row}, fullRow? (cellsOf fs r.full) = some r' → r' = rowOf fs r
+  | [], _, _, h => by cases h; rfl
+  | f :: fs, r, r', h => by
+    simp only [cellsOf, List.map_cons, EDen.cell] at h
+    split at h
+    · simp only [fullRow?, Option.map_eq_some_iff] at h
+      obtain ⟨r'', h, rfl⟩ := h
+      rw [Den.rowOf_eq (fs := fs) h]; rfl
+    · cases h
+
+/-- What is computed above a scan are the rows of the table. -/
+theorem Rel.scan_reach {n : String} {t : Table} (h : db n = some t) {out : Cells} {c : Cells}
+    (hc : c ∈ ((Rel.scan n).den w db ch s out).reach) : ∃ r ∈ t, c = r.full := by
+  obtain ⟨t', hp, he⟩ := Rel.scan_den (w := w) (ch := ch) (s := s) (out := out) h
+  rw [he] at hc
+  simp only [Den.reach, List.append_nil, List.mem_map] at hc
+  obtain ⟨r, hr, rfl⟩ := hc
+  exact ⟨r, hp.mem_iff.1 hr, rfl⟩
+
+/-- What is computed above a select list, for the result or early, are its expressions on what
+was computed below it. -/
+theorem Rel.project_reach {es : List Expr} {q : Rel} {out : Cells} {c : Cells}
+    (hc : c ∈ ((Rel.project es q).den w db ch s out).reach) :
+    ∃ c' ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach, c = cellsOf (exprsOf w.env out es) c' := by
+  simp only [Rel.den, Den.project] at hc
+  generalize q.den w db (ch.kid 0) (s.at 0) out = d at hc ⊢
+  generalize exprsOf w.env out es = fs at hc ⊢
+  rcases Den.mem_reach.1 hc with ⟨r, hr, rfl⟩ | h | h
+  · change r ∈ (d.settle (d.ready fs) (ch.here.part 1)).rows.map (rowOf fs) at hr
+    obtain ⟨r, hm, rfl⟩ := List.mem_map.1 hr
+    cases hb : d.ready fs
+    · rw [hb] at hm; cases hm
+    · rw [hb] at hm
+      have hok := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hb).2 r hm
+      refine ⟨r.full, Den.mem_reach.2 (.inl ⟨r, hm, rfl⟩), ?_⟩
+      exact (Den.cellsOf_full hok).symm
+  · change c ∈ (d.settle (d.ready fs) (ch.here.part 1)).late.map (cellsOf fs) at h
+    obtain ⟨c', hm, rfl⟩ := List.mem_map.1 h
+    exact ⟨c', Den.settle_late_mem hm, rfl⟩
+  · change c ∈ (d.settle (d.ready fs) (ch.here.part 1)).lone.map (cellsOf fs) at h
+    obtain ⟨c', hm, rfl⟩ := List.mem_map.1 h
+    exact ⟨c', Den.settle_reach_mem (Den.mem_reach.2 (.inr (.inr hm))), rfl⟩
+
+/-- The rows of an external scalar function: every input row with the value that the world gives
+for its arguments. -/
+theorem Rel.call_rows {f : Callee} {consts : Row} {args : List Expr} {q : Rel}
+    (h : ((Rel.call f consts args q).den w db ch s o.full).errs = []) :
+    (q.den w db (ch.kid 0) (s.at 0) o.full).errs = [] ∧ ∃ v : Nat → Value,
+      (∀ x ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows.zipIdx,
+        extRun w f consts s x.2 [rowOf (exprsOf w.env o.full args) x.1] = .ok [[v x.2]]) ∧
+      ((Rel.call f consts args q).den w db ch s o.full).rows =
+        (q.den w db (ch.kid 0) (s.at 0) o.full).rows.zipIdx.map fun x => x.1 ++ [v x.2] := by
+  have hg := (Rel.call f consts args q).den_good w db ch s o h
+  have hd : (Rel.call f consts args q).den w db ch s o.full =
+      let d := q.den w db (ch.kid 0) (s.at 0) o.full
+      let fs := exprsOf w.env o.full args
+      let a := Den.append (callAt w f consts fs s) (fun _ _ => []) ch.here.part ch.here.place d
+      { a with errs := a.errs ++ errsOn fs d.reach } := rfl
+  rw [hd] at h hg ⊢
+  clear hd
+  generalize q.den w db (ch.kid 0) (s.at 0) o.full = d at h hg ⊢
+  generalize exprsOf w.env o.full args = fs at h hg ⊢
+  simp only [Den.append] at h hg ⊢
+  have hq : d.errs = [] := by
+    simp only [Den.settle_errs, List.append_eq_nil_iff] at h; exact h.1.1.1
+  simp only [Den.settle_ok, Bool.and_eq_true, List.all_eq_true] at hg
+  have hb : (d.ok && d.rows.zipIdx.all fun x => (callAt w f consts fs s x.2 x.1.full).ok) = true := by
+    simp only [Bool.and_eq_true, List.all_eq_true]; exact hg.1
+  have hv : ∀ x ∈ d.rows.zipIdx, callAt w f consts fs s x.2 x.1.full = oneValue (extRun w f consts s x.2 [rowOf fs x.1]) ∧
+      ∃ v, extRun w f consts s x.2 [rowOf fs x.1] = .ok [[v]] := by
+    intro x hx
+    have hok := hg.1.2 x hx
+    unfold callAt at hok ⊢
+    cases hr : fullRow? (cellsOf fs x.1.full) with
+    | none => rw [hr] at hok; cases hok
+    | some r =>
+      obtain rfl := Den.rowOf_eq hr
+      rw [hr] at hok
+      refine ⟨rfl, ?_⟩
+      match he : extRun w f consts s x.2 [rowOf fs x.1] with
+      | .ok [[v]] => exact ⟨v, rfl⟩
+      | .error _ | .ok [] | .ok ([] :: _) | .ok (_ :: _ :: _) | .ok [_ :: _ :: _] => simp [he, oneValue] at hok
+  simp only [hb, Den.settle_true]
+  refine ⟨hq, fun i => (oneValue (extRun w f consts s i [rowOf fs (d.rows.getD i [])])).val, fun x hx => ?_,
+    List.map_congr_left fun x hx => ?_⟩
+  all_goals
+    obtain ⟨h1, v, h2⟩ := hv x hx
+    have h3 : d.rows.getD x.2 [] = x.1 := by
+      rw [List.getD_eq_getElem?_getD, List.mk_mem_zipIdx_iff_getElem?.1 hx]; rfl
+    simp only [h1, h3, h2, oneValue, EDen.pure]
+
 /-- The rows of a row-wise table function: for every input row the world gives a result, whose
 rows are appended to it. -/
 theorem Rel.rowwise_rows {f : Callee} {consts : Row} {n : Nat} {q : Rel}
