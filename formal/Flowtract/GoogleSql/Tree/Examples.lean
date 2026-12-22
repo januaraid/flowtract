@@ -85,4 +85,16 @@ theorem group_by_of_nothing :
   .aggregate (kv := []) (ks := []) (g := []) (.table (t := []) (rows := []) ⟨_, rfl, rfl⟩ rfl (.refl _)) .nil
     ⟨.nil, by simp⟩ .nil (List.Perm.refl _)
 
+/-- 題名: IF は、選ばれない側にある副問い合わせの失敗を防がない
+
+`SELECT IF(TRUE, 0, (SELECT c FROM a))` for a row, where `a` has two rows: the branch with the subquery is not chosen, and its failure
+"more than one row" is permitted all the same. On BigQuery both a success and this failure were observed, depending on the tables.
+
+**IF は、選ばれない側にある副問い合わせの失敗を防がない。** -/
+theorem if_does_not_protect_subquery (r : Asn) :
+    Expr.Ev M (.mk tables []) .empty r (.call ⟨"GoogleSQL:if", ⟨[], ⟨"", none, 0, none⟩, 0, none⟩, false⟩ (.simple "INT64")
+      [.lit (.simple "BOOL") (.bool true) false 0, .lit (.simple "INT64") (.int 0) false 0, .subquery (.simple "INT64") "SCALAR" [] none a]) (.error .manyRows) :=
+  .early (a := .subquery (.simple "INT64") "SCALAR" [] none a) (by simp [lazyNames]) (by simp [valueArgs, partOf]) .sub
+    (.scalarMany (p := .empty) ⟨[], rfl, rfl⟩ (ev_a M))
+
 end Flowtract.GoogleSql.Tree.Examples

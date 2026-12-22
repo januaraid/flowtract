@@ -101,7 +101,9 @@ import Flowtract.Schema.Nested
 import Flowtract.GoogleSql.Analyzer.Pinned
 import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.GoogleSql.Tree.Examples
+import Flowtract.GoogleSql.Core.Operands
 import Flowtract.GoogleSql.Tree.Table
+import Flowtract.GoogleSql.Tree.Support
 import Flowtract.GoogleSql.Tree.Convert
 import Flowtract.GoogleSql.Tree.Clean
 import Flowtract.GoogleSql.Tree.Vary
@@ -131,7 +133,16 @@ import Flowtract.GoogleSql.Tree.RealJoin
 import Flowtract.GoogleSql.Tree.RealAgg
 import Flowtract.GoogleSql.Tree.RealWin
 import Flowtract.GoogleSql.Tree.RealTree
+import Flowtract.GoogleSql.Tree.Near
 import Flowtract.GoogleSql.Tree.Realized
+import Flowtract.GoogleSql.Tree.Fails
+import Flowtract.GoogleSql.Tree.FailExpr
+import Flowtract.GoogleSql.Tree.FailScan
+import Flowtract.GoogleSql.Tree.FailJoin
+import Flowtract.GoogleSql.Tree.FailAgg
+import Flowtract.GoogleSql.Tree.FailWin
+import Flowtract.GoogleSql.Tree.FailTree
+import Flowtract.GoogleSql.Tree.Failed
 import Flowtract.GoogleSql.Tree.View
 import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Rule
@@ -166,6 +177,7 @@ import Flowtract.Verify.Counterexample
 import Flowtract.Verify.Run
 import Flowtract.Verify.Origin
 import Flowtract.Verify.Shown
+import Flowtract.Verify.CauseFacts
 import Flowtract.Verify.Render
 import Flowtract.Verify.InputPremises
 import Flowtract.Verify.ReportJa

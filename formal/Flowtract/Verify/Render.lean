@@ -276,7 +276,7 @@ normal execution and in the trust statements.
 意味: 形式モデルが、WHERE などの条件が落とす行の上でも式の失敗を許すこと、したがって、そのような行での失敗が反例として確認されうる
 こと、そのような反例は実際の BigQuery では再現しないかもしれないことを述べた文。正常実行への反例の報告と、信頼境界の文に書く。 -/
 def droppedRowLimit : String :=
-  "The formal model permits the error of an expression also on a row that a condition such as WHERE drops (Flowtract.GoogleSql.Core.Rel.Fault: no order is assumed between a condition and the expressions computed from the same rows). So a WHERE guard does not exclude a run-time error in the model, and an error on such a row is a confirmable counterexample to normal execution although an evaluation that applies the condition first succeeds; it need not reproduce on BigQuery. Ways out: IF or CASE around the expression, the SAFE. form of the function, or a stated assumption on the input."
+  "The formal model permits the error of an expression also on a row that a condition such as WHERE drops (Flowtract.GoogleSql.Core.Rel.Fault: no order is assumed between a condition and the expressions computed from the same rows). So a WHERE guard does not exclude a run-time error in the model, and an error on such a row is a confirmable counterexample to normal execution although an evaluation that applies the condition first succeeds; it need not reproduce on BigQuery. Ways out: IF or CASE around the expression, the SAFE. form of the function, or a stated assumption on the input. IF, CASE, COALESCE, AND and OR do not protect a subquery or a call of an external function inside them: the formal model permits that these are computed, with the operand of IN (SELECT …), although the value is not needed (the documentation does not exclude it, and BigQuery was observed to fail so with IN, EXISTS and ARRAY subqueries). There the condition belongs inside the operand, as in IF(x = 0, NULL, DIV(10, x)) IN (SELECT …), or around the expression that can fail inside the subquery."
 
 /-- 意味: 反例が確認された報告の、最初の行に書く理由。 -/
 def counterexampleHeadline (s : Summary) : String :=
@@ -291,7 +291,7 @@ def runScope : String :=
 
 /-- What stays to be done when normal execution is not proved. -/
 def runUnprovedText : String :=
-  "normal execution is not proved: nothing shows that the pipeline runs without a run-time error under the stated assumptions. Until that is proved, a proved proposition about the output speaks only of runs that succeed in the formal model, and nothing about the output is guaranteed for the SQL itself. If a run-time error is possible, handle it in the SQL, prove from the upstream SQL that it cannot occur, or state the property of the input that excludes it as an assumption in Lean, no stronger than needed. A failure that the contract of external processing permits has to be excluded by the contract, and only if the real processing is known not to fail. A condition such as WHERE does not discharge an error of an expression: the formal model also permits it on a row the condition drops; use IF or CASE around the expression, the `SAFE.` form of the function, or a stated assumption that bounds the input"
+  "normal execution is not proved: nothing shows that the pipeline runs without a run-time error under the stated assumptions. Until that is proved, a proved proposition about the output speaks only of runs that succeed in the formal model, and nothing about the output is guaranteed for the SQL itself. If a run-time error is possible, handle it in the SQL, prove from the upstream SQL that it cannot occur, or state the property of the input that excludes it as an assumption in Lean, no stronger than needed. A failure that the contract of external processing permits has to be excluded by the contract, and only if the real processing is known not to fail. A condition such as WHERE does not discharge an error of an expression: the formal model also permits it on a row the condition drops; use IF or CASE around the expression, the `SAFE.` form of the function, or a stated assumption that bounds the input. IF and CASE do not protect a subquery or a call of an external function inside them: write the condition inside its operand or inside the subquery"
 
 /-- What it means that an item of evidence names no satisfiability theorem, and what is to be done.
 That none was given shows nothing about the assumptions.
@@ -394,6 +394,18 @@ def headline (target : String) (o : Cli.Outcome) : String :=
   | .usage _ => "VERIFICATION NOT ESTABLISHED: the invocation is wrong; nothing was run."
   | .checked _ | .delivered => "VERIFICATION NOT ESTABLISHED: no verification was requested."
 
+/-! What is proved about the resolved statements for a confirmed counterexample, per case: said with the counterexample
+(`Counterexample.inSqlText`) and in the trust boundary. -/
+
+/-- A result of the evaluation as written (`counterexample_run`). -/
+def inSqlSuccess : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit the result shown, on such complete tables, not only the formal model made from them."
+
+/-- A run-time error of the evaluation as written (`counterexample_run_failed`). -/
+def inSqlFailure : String := "Proved for this run (the same theorem): the resolved statements of the SQL permit a run-time error on such complete tables, not only the formal model made from them. That it is of the kind and at the place shown is confirmed for the formal model only: the errors the model notes for a run in the written order include those of an evaluation on rows a condition drops, which the statements read in that order do not permit."
+
+/-- A run that may rest on an earlier evaluation. -/
+def inSqlEarly : String := "The run is one of the formal model. That the resolved statements of the SQL permit it is proved only for a run in the written order, not for one that may rest on an earlier evaluation: the formal model drops no run that they permit, and may permit more."
+
 /-- **What a verification rests on and cannot establish**; stated in every report, after
 the statements of the translation (`Translate.trustStatements`).
 
@@ -407,12 +419,12 @@ def trustStatements : List String :=
     "Trusted in addition: the build tool lake and the Lean compiler, that is, that the compiled files of the first phase are the compilation of source files, and of the source files the reader takes for the sources of the project; for the compiled modules of a package at a fixed revision, which is used as found, also that lake builds a module again when its source or what it imports has changed (lake does not see a file that a source of such a package reads while it is compiled). Trusted as program code that is proved nowhere: the copying of the sources and the comparison that shows the copy to be the content of one moment (not seen: a file that is changed and changed back between the two readings through a memory mapping, or by a program that also sets the times of the file back; a link on the way to a named path that is pointed elsewhere and pointed back in quick succession between the two times the way is looked at (on Windows the change time of a junction follows such a change with a lag); a directory on the way to a named path that is no link and is exchanged by renames for another one and exchanged back between the two times the way is looked at; a change on a file system that does not keep which file a file is and when it was changed, or whose clock differs from the clock of this machine), the manifest written for the copy, and the lock. Which files lake compiles is what the lakefile of the project, and of a package it requires, says; in the lakefile.toml of the copy of the project and of a copied package Flowtract takes out the keys of the output directories (buildDir, leanLibDir, nativeLibDir, binDir, irDir) and sets, for the project, the directory of the fetched packages, and changes nothing else. Not covered by the copy: a file outside the project directory and outside the directories of the copied packages that a lakefile names as a source or that a source reads while it is compiled by an absolute path or by a path that leaves its package; such a file is read where it is, at the moment the build reads it. A package named by a local path that is configured by a lakefile written in Lean, or for which the manifest names another configuration file than lakefile.toml, is outside the supported range: the run ends before anything is built.",
     "The compiled modules of the packages that are used as found — the packages the manifest of the project names at a fixed revision of a repository, Mathlib for example, and the formal package of Flowtract, which is part of the tool and which a project names by a local path — are the files lake resolves for the project: before lake is started, Flowtract reads from the files of the repository of a package at a fixed revision that it is a repository of its own at the revision the manifest names, and asks git, where git can be started, whether the repository it works on there is that one and none above it (local changes in a checkout are not looked for), lake is told where they are and fetches and checks out none (nor does it download the compiled release of a package whose own lakefile asks for one), lake builds their modules in their own directories when it finds them out of date, the run does not build them from nothing, and the bytes of the modules of a package at a fixed revision are compared with nothing. Of the formal package, when the project names it by a local path, every compiled module the project loads must have the size and the 64-bit hash (the hash function of the Lean runtime, which is not a cryptographic hash) of the compiled module this tool was built with, and a module the tool does not have is refused: the name of the package identifies nothing, and a formal package that was changed and compiled again is not used. That comparison is program code of the verifier; it reads the file again after the module was loaded, it does not withstand a file constructed to have the same size and hash, and it is not made for a formal package that a project obtains as a package at a fixed revision. How a package was fetched and built is outside Flowtract. Checked of them: the declarations that the semantics digest covers are compared with the ones of this tool; every declaration a theorem or a goal refers to is checked again by the kernel (which shows that it is well typed, not that it is the compilation of its source), and every axiom a theorem reaches, in whatever package, is collected, so that a proof resting on an axiom other than the permitted three is not accepted; and those of their declarations that the specification and the proof goals refer to are part of the identification described above and of the identification of the requirement system, so that a change of a definition the specification depends on changes them, and a change during the run, after the first phase, ends the run. Not detected: a compiled module of a package at a fixed revision that was altered before the run, unless its declarations covered by these identifications differ. Such a module can change what the source files of the project mean when they are compiled — an added macro, notation, elaborator, instance or coercion can make the compiled requirement another one than its source text says — and it can give a declaration that the identifications do not cover another content than its source.",
     "The Lean distribution is the one the toolchain selection of the project names; the version and the source revision written in its compiled files must be those of the Lean this tool was built with, and its content is not compared with anything.",
-    "What a proved goal says about the SQL of this run is a theorem (Flowtract.Verify.verified_run; Flowtract.Verify.verified_core states the same of the formal model alone): for every day of the run and every external processing that satisfies the contracts, and on all input tables that have the declared columns, conform to the declared schemas and satisfy all the stated assumptions, provided that the measured sizes fit INT64 where that is a listed premise, the formal model has a run that succeeds and none that can fail; every run that the resolved statements read from the analyzer's answers permit succeeds; and what it leaves in the target satisfies the statement of every postcondition proposition. Not proved: that the resolved statements permit a run at all (the formal model does). The only premise about the translation is that the translation step delivered it; what the translation itself rests on is stated above. Normal execution is a statement about the formal SQL semantics: failures that semantics does not have (quotas, resource limits, permissions, failures of the framework or of the job) are not excluded by it.",
+    "What a proved goal says about the SQL of this run is a theorem (Flowtract.Verify.verified_run; Flowtract.Verify.verified_core states the same of the formal model alone): for every day of the run and every external processing that satisfies the contracts, and on all input tables that have the declared columns, conform to the declared schemas and satisfy all the stated assumptions, provided that the measured sizes fit INT64 where that is a listed premise, the formal model has a run that succeeds and none that can fail; every run that the resolved statements read from the analyzer's answers permit succeeds; and what it leaves in the target satisfies the statement of every postcondition proposition. That the resolved statements permit such a run at all is a theorem, too (Flowtract.Verify.verified_run_exists). The only premise about the translation is that the translation step delivered it; what the translation itself rests on is stated above. Normal execution is a statement about the formal SQL semantics: failures that semantics does not have (quotas, resource limits, permissions, failures of the framework or of the job) are not excluded by it.",
     "A contract of external processing is a declaration of the project, never a fact Flowtract looked at. A result that rests on a contract holds for every behaviour the contract permits, and for the real processing only if that satisfies the contract. What a contract does not say is assumed nowhere: not that the same input gives the same answer, not the absence of NULL, not a number of rows, not the absence of failure. That one external processing can satisfy the contracts, together with all other premises, is part of the satisfiability theorem of the evidence; that the real one does is confirmed outside Flowtract.",
     "The premises of a proof have four origins, and the report names the one of each: the author of the requirements, the declared schema of an input table, the capacity of the execution environment, and a contract. Those of the execution environment are generated by Flowtract, only where the SQL measures the size in question, and from a closed list: a number of rows, a row number or a length is within INT64 (Flowtract.GoogleSql.Core.SizeKind). Flowtract never generates that a division by zero, an overflow of a sum or another error does not occur.",
     "A dependency on a Dataform assertion decides the order of the run only. That an assertion holds is no premise and no conclusion of a proof. When an assertion fails, Dataform does not run the nodes that depend on it, and their tables stay as they were; normal execution does not say that this does not happen.",
     "What the satisfiability theorem shows about the rows of the input tables is reported per proposition as far as the theorem states it (Flowtract.Verify.satShown). It decides nothing: assumptions that only empty tables satisfy are accepted, and a proof under them says nothing about tables with rows.",
-    "A proposition is reported as counterexample only when the Lean kernel accepted a theorem of the project as a proof that the data of a constant of the project are a counterexample for the model of this run (Flowtract.Verify.postRefutes, runRefutes): the data name declared input tables only; the input is one the declared tables can hold (Flowtract.Verify.InputRow, the same schema premise as that of the proof goals) and satisfies the stated assumptions the goal of the proposition is stated under (the common assumptions and the individual assumptions of the proposition; for normal execution all stated assumptions); the contracts permit the answers of external processing that the data assume; the formal model permits a run on them that shows what the data say, whatever the answers and days are that the data do not list; and that run violates the statement or can meet the stated error; allowed axioms only. The question is put over the tree of the model of this run and over the tree of the data the verifier read from the constant, which the kernel must find equal to the tree of the constant itself (Flowtract.Verify.certPostRefutes and certRunRefutes, equivalent to the refutation by certPostRefutes_iff and certRunRefutes_iff), so the data printed in a report are the data the theorem is about. A candidate for which any of this is not confirmed is reported as not confirmed and is not a counterexample. A counterexample is one in the formal model: nothing was run on BigQuery, the model permits every behaviour the documented semantics and the contracts do not exclude, and a run it permits need not occur on a real system; the choices of the engine in the presented run (the order in which rows are seen, the rows computed early) are part of the proof and are not reported. Where the data of a failing run state a cause (the node, the place in its query, the row, the kind of the error), that cause is part of the proposition the kernel confirmed (Flowtract.Verify.Counterexample.CauseHolds) and is reported as confirmed: it is one cause that exists in the formal model, never shown to be the only one. Where the data state no cause, the kind of the error is confirmed and no place is. That complete input tables of the formal model exist for the input of a confirmed counterexample — every declared table with every declared column — is a theorem of the specification (Flowtract.Verify.confirmed_counterexample_realizable); the violating run is one of the formal model, and it is not proved that the resolved statements permit it (the formal model drops no run that they permit, and may permit more). It says nothing about a real environment, and the contents of the columns outside the value model are abstract in the model. Proofs and counterexamples speak about the same contents of the declared input tables (Flowtract.Verify.admissible_data). In machine-readable documents every INT64 value is a text of decimal digits with its type beside it, never a JSON number. " ++ droppedRowLimit ++ " Trusted as for a proof: the kernel, the loading of the compiled modules, and the code of the verifier that reads the data, writes their tree as a literal, puts the question and records the answer.",
+    "A proposition is reported as counterexample only when the Lean kernel accepted a theorem of the project as a proof that the data of a constant of the project are a counterexample for the model of this run (Flowtract.Verify.postRefutes, runRefutes): the data name declared input tables only; the input is one the declared tables can hold (Flowtract.Verify.InputRow, the same schema premise as that of the proof goals) and satisfies the stated assumptions the goal of the proposition is stated under (the common assumptions and the individual assumptions of the proposition; for normal execution all stated assumptions); the contracts permit the answers of external processing that the data assume; the formal model permits a run on them that shows what the data say, whatever the answers and days are that the data do not list; and that run violates the statement or can meet the stated error; allowed axioms only. The question is put over the tree of the model of this run and over the tree of the data the verifier read from the constant, which the kernel must find equal to the tree of the constant itself (Flowtract.Verify.certPostRefutes and certRunRefutes, equivalent to the refutation by certPostRefutes_iff and certRunRefutes_iff), so the data printed in a report are the data the theorem is about. A candidate for which any of this is not confirmed is reported as not confirmed and is not a counterexample. A counterexample is one in the formal model: nothing was run on BigQuery, the model permits every behaviour the documented semantics and the contracts do not exclude, and a run it permits need not occur on a real system; the choices of the engine in the presented run (the order in which rows are seen, the rows computed early) are part of the proof and are not reported. Where the data of a failing run state a cause (the node, the place in its query, the row, the kind of the error), that cause is part of the proposition the kernel confirmed (Flowtract.Verify.Counterexample.CauseHolds) and is reported as confirmed: it is one cause that exists in the formal model, never shown to be the only one. Where the data state no cause, the kind of the error is confirmed and no place is. That complete input tables of the formal model exist for the input of a confirmed counterexample — every declared table with every declared column — is a theorem of the specification (Flowtract.Verify.confirmed_counterexample_realizable). What is known of the resolved statements depends on the run. A result, conditions evaluated where the query has them: " ++ inSqlSuccess ++ " A run-time error, conditions evaluated where the query has them: " ++ inSqlFailure ++ " Any other run: " ++ inSqlEarly ++ " The theorem says nothing about a real environment, and the contents of the columns outside the value model are abstract in the model. Proofs and counterexamples speak about the same contents of the declared input tables (Flowtract.Verify.admissible_data). In machine-readable documents every INT64 value is a text of decimal digits with its type beside it, never a JSON number. " ++ droppedRowLimit ++ " Trusted as for a proof: the kernel, the loading of the compiled modules, and the code of the verifier that reads the data, writes their tree as a literal, puts the question and records the answer.",
     "Whether a requirement is the right requirement, and whether its Lean statement says what was intended, is not established by any proof. People judge it.",
     "The stated assumptions and the declared schemas of the external input tables are premises of the proofs. Of a declared schema the premises are: the columns of the value model with their types; that a column with the mode REQUIRED holds no NULL, and neither does a REQUIRED field of a STRUCT that is there; and that there is no NULL array and no array with a NULL element, which no BigQuery table can hold. Flowtract generates them from the declaration, and the author states nothing twice. For a REQUIRED column outside the value model (a type without value semantics, a collation) no such premise is stated, and none is needed, because no converted statement reads it. A constraint that BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY) is never a premise unless it is stated as an assumption. The columns of intermediate tables and of the target are never taken as REQUIRED. That they hold in a real environment is confirmed outside Flowtract (they are listed in the report as outside premises and as assumptions needing outside confirmation). An assumption is listed there because it is among the hypotheses of an accepted proof, not because the proof could not do without it.",
     "The verified object is the formal model of the given compiled artifacts. That these artifacts are what production runs, that the compile conditions are exhaustive, that the compiled SQL is valid in the real BigQuery environment, and that nothing outside the dependency closure writes the tables is not established.",
@@ -593,7 +605,7 @@ def targetTypes (i : Input) : List String :=
 述べ、カーネルが受理した定理がモデルについて示した内容の一部である。それは、形式モデルの上に在る原因の
 1 つであり、唯一の原因ではない。 -/
 def causeScope : String :=
-  "This cause is part of what the Lean kernel confirmed: the data of the counterexample state it, and the accepted theorem proves for the model of this run that the stated error is possible at the stated place on the stated row (Flowtract.Verify.Counterexample.CauseHolds, part of Flowtract.Verify.runRefutes). It is ONE cause that exists in the formal model, not the only one: other rows, other places and other nodes may make the run fail as well, and nothing is said about them."
+  "This cause is part of what the Lean kernel confirmed: the data of the counterexample state it, and the accepted theorem proves for the model of this run that the stated error is possible at the stated place on the stated row (Flowtract.Verify.Counterexample.CauseHolds, part of Flowtract.Verify.runRefutes). The values of the operands of the failing call and the table the row is from, where they are shown, follow from this (Flowtract.Verify.callOf_fact, Flowtract.Verify.sourceOf_fact). It is ONE cause that exists in the formal model, not the only one: other rows, other places and other nodes may make the run fail as well, and nothing is said about them."
 
 /-- What is said when the data of a failing run state no cause. -/
 def noCauseText : String :=
@@ -603,10 +615,20 @@ def noCauseText : String :=
 counterexample.
 
 意味: 反例の入力が、宣言されたすべての列を持つテーブルのモデルの上で実現できること（定理
-`confirmed_counterexample_realizable`）と、違反する実行については形式モデルの実行であることまでしか証明していないこと、
+`confirmed_counterexample_realizable`）と、
 実際の環境については何も述べないことを述べた文。確認された反例に必ず添える。 -/
 def realizabilityText : String :=
-  "Realizable in the formal model (a theorem of the specification, Flowtract.Verify.confirmed_counterexample_realizable, not a check of this run): for the input printed here complete input tables of the formal model exist — every declared input table with every declared column, also the columns the value model leaves out — that conform to the declared schemas, whose view through the value model is exactly this input, and that satisfy the stated assumptions. The run is one of the formal model; that the resolved statements of this run permit it is not proved. This is a statement about the formal model only. Whether such data exist or can exist in a real environment is NOT confirmed: the cells of the columns outside the value model are abstract in the model (no value of their types is constructed), and every constraint of the real tables other than the declared columns, types and modes is a premise only where it is stated as an assumption in Lean."
+  "Realizable in the formal model (a theorem of the specification, Flowtract.Verify.confirmed_counterexample_realizable, not a check of this run): for the input printed here complete input tables of the formal model exist — every declared input table with every declared column, also the columns the value model leaves out — that conform to the declared schemas, whose view through the value model is exactly this input, and that satisfy the stated assumptions. This is a statement about the formal model only. Whether such data exist or can exist in a real environment is NOT confirmed: the cells of the columns outside the value model are abstract in the model (no value of their types is constructed), and every constraint of the real tables other than the declared columns, types and modes is a premise only where it is stated as an assumption in Lean."
+
+/-- 意味: 確認された反例の実行を、変換の前の SQL の解析木の意味も許すことが、定理から言えるか。書かれた順で起こると述べた反例では言える
+（`counterexample_run`、`counterexample_run_failed`）。 -/
+def Counterexample.inSql (cx : Counterexample) : Bool := cx.reference == .written
+
+/-- 意味: 解析木の意味について述べる文。成功した結果、エラー、早い評価に依るものを分ける。 -/
+def Counterexample.inSqlText (cx : Counterexample) : String := match cx.reference, cx.shown with
+  | .written, .success _ => inSqlSuccess
+  | .written, .failure _ => inSqlFailure
+  | .early, _ => inSqlEarly
 
 /-- **What a confirmed counterexample says about the execution context.** The data state the day of the run where
 it matters, and every answer of external processing the run uses; what they do not state was shown not to matter
@@ -649,32 +671,18 @@ def tableColumnsOf (i : Input) (table : String) : List String × List String :=
     | some n => (n.columns.map (·.1), n.columns.map (·.2.text))
     | none => ([], [])
 
-/-- The table whose rows the operator of a plan reads as they are: directly, or after conditions only.
-
-意味: 演算が読む行が、そのままあるテーブルの行であるときの、そのテーブルの名前。間に行の条件だけがある場合を含む。結合や集計などを経た行に
-ついては「なし」。 -/
-def readTable : GoogleSql.Core.Rel → Option String
-  | .scan n => some n
-  | .filter _ q => readTable q
-  | _ => none
-
-/-- 意味: 原因の場所の演算が、あるテーブルの行をそのまま読むときの、そのテーブルの名前。 -/
-def causeSource (i : Input) (c : GoogleSql.Core.NodeCause) : Option String :=
-  match (runPlan i.model.nodes c.node).bind (·.at c.at_.path) with
-  | some (.project _ q) => readTable q
-  | some (.filter _ q) => readTable q
-  | _ => none
-
 /-- **The stated cause of a failing run as a document.** `confirmed` says whether the
 candidate was confirmed: only then is the cause a confirmed fact.
 
 意味: 失敗する実行について述べられた原因の文書。`confirmed` は、候補が確認されたかどうか。確認された
 ときに限り、原因は確認された事実である。 -/
-def causeJson (i : Input) (confirmed : Bool) (c : GoogleSql.Core.NodeCause) : Json :=
-  .obj ([("confirmedByKernel", .bool confirmed)] ++ causeMembers i.model (nodeColumns i c.node) c ++
-    (let t := ((causeSource i c).map (tableColumnsOf i)).getD ([], [])
-    -- the table the row is a row of, and its columns, where that is known; computed for the report
-    [("sourceTable", optStr (causeSource i c)), ("rowColumns", strs t.1), ("rowColumnTypes", strs t.2)]) ++
+def causeJson (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleSql.Core.NodeCause) : Json :=
+  let source := sourceOf i.model c
+  let t := (source.map (tableColumnsOf i)).getD ([], [])
+  .obj ([("confirmedByKernel", .bool confirmed)] ++
+    causeMembers i.model (fun n => (tableColumnsOf i n).1) (nodeColumns i c.node) cx c ++
+    -- the table the row is a row of (`sourceOf_fact`), and its columns
+    [("sourceTable", optStr source), ("rowColumns", strs t.1), ("rowColumnTypes", strs t.2)] ++
     [("text", .str (if confirmed then causeScope
       else "Stated by the author of the candidate. The candidate was NOT confirmed, so this cause is not a confirmed fact."))])
 
@@ -691,7 +699,7 @@ def answerJson (x : ExternalAnswer) : Json :=
 意味: 反例の実行が、条件を早く評価することに頼るかどうかを述べた文。頼る場合は、実際の BigQuery で起こるとは限らない理由になる。 -/
 def referenceText : Reference → String
   | .written => "The same is shown by the run that evaluates every condition where the query has it; it does not rest on an earlier evaluation."
-  | .early => "The run may rest on the rule of the formal model that BigQuery may evaluate a condition or an expression earlier than the query has it, for example an expression on a row that a condition drops. The data do not claim that the evaluation in the written order shows the same. The documentation of BigQuery does not exclude such an evaluation; whether it happens for this SQL is not known."
+  | .early => "The run may rest on the rule of the formal model that BigQuery may evaluate a condition or an expression earlier than the query has it, for example an expression on a row that a condition drops, or a subquery or an external call inside an IF, CASE, AND or OR that does not need it. The data do not claim that the evaluation in the written order shows the same; for a run-time error such a claim is not accepted where an expression of the pipeline contains a subquery or an external call. The documentation of BigQuery does not exclude such an evaluation; whether it happens for this SQL is not known."
 
 /-- 意味: 条件の評価の位置についての主張の、機械可読の名前。 -/
 def referenceCode : Reference → String
@@ -723,7 +731,7 @@ def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) 
           ("text", .str "a run-time error of the formal SQL semantics is possible: such a run fails and writes no result"),
           ("error", .obj [("code", .str (errorCode e)), ("text", .str (errorText e))]),
           ("cause", match cx.cause with
-            | some c => causeJson i confirmed c
+            | some c => causeJson i confirmed cx c
             | none => .null),
           ("causeText", match cx.cause with
             | some _ => .null
@@ -862,6 +870,8 @@ def confirmedJson (i : Input) (row : ObligationRow) (en : Entry) : Json :=
     ("realizability", .obj [("inFormalModel", .str "theorem"),
       ("inRealEnvironment", .str "notConfirmed"),
       ("text", .str realizabilityText),
+      ("runOfTheSql", .obj ((en.fact.bind (·.counterexample)).map (fun cx =>
+        [("proved", .bool cx.inSql), ("text", .str (cx.inSqlText))]) |>.getD [])),
       ("unfitColumns", .arr (((en.fact.bind (·.counterexample)).map fun cx =>
         (unfitColumns i.model cx).map fun x =>
           .obj [("table", .str x.1), ("column", .str x.2)]).getD [])),
@@ -1500,7 +1510,7 @@ def goalOwner (i : Input) (g : GoalTerm) : String :=
   if owners.isEmpty then "" else " (the goal of " ++ ", ".intercalate (owners.map (·.id)) ++ ")"
 
 /-- 意味: 前提の並びだけが違う目標に添える文。どの役割の定理にも当てはまる。 -/
-def sameAssumptions : String := ". The list of assumptions has to be exactly the one of the goal, in that order"
+def sameAssumptions : String := ". The list of assumptions has to be exactly the one of the goal, in that order: a proof that uses assumptions names them in the field `used` of its evidence item (`used := [``<assumption>, …]`; without the field: none)"
 
 /-- Why a theorem the kernel accepted is not a proof of its goal, as far as the type of the
 theorem was read (`Aids.states`).
@@ -1573,10 +1583,10 @@ def factProblems (i : Input) (role : String) (f : TheoremFact) : List String :=
         ", ".intercalate ((f.axioms.filter fun a => !allowedAxioms.contains a).map (·.toString))])
 
 /-- The lines of a stated cause in the text report. -/
-def causeLines (i : Input) (confirmed : Bool) (c : GoogleSql.Core.NodeCause) : List String :=
+def causeLines (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleSql.Core.NodeCause) : List String :=
   [(if confirmed then "          cause CONFIRMED by the kernel (one cause, not the only possible one): "
      else "          cause stated by the author (NOT confirmed): ") ++
-      "node " ++ c.node ++ "; " ++ placeText i.model (nodeColumns i c.node) c ++
+      "node " ++ c.node ++ "; " ++ placeText i.model (fun n => (tableColumnsOf i n).1) (nodeColumns i c.node) cx c ++
       (if c.at_.row.isEmpty then "" else "; row (" ++ ", ".intercalate (c.at_.row.map cellText) ++ ")") ++
       "; error: " ++ errorText c.at_.err] ++
   (if confirmed then ["          " ++ causeScope] else [])
@@ -1609,7 +1619,7 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
     | .failure e =>
       ["        result of the run in the formal model: FAILURE is possible, by " ++ errorText e ++ " (a failing run writes no result)"] ++
         (match cx.cause with
-          | some c => causeLines i confirmed c
+          | some c => causeLines i confirmed cx c
           | none => ["          " ++ noCauseText])) ++
   [(if confirmed then "        evaluation (CONFIRMED): " else "        evaluation (stated by the author, NOT confirmed): ") ++ referenceText cx.reference] ++
   (if cx.note.isEmpty then [] else
@@ -1655,8 +1665,9 @@ def candidateLines (i : Input) (en : Entry) : List String :=
         dataLines i true cx
       | none => []) ++
     ["        " ++ counterexampleScope,
-     "        " ++ realizabilityText,
-     "        " ++ executionContextText]
+     "        " ++ realizabilityText] ++
+    ((en.fact.bind (·.counterexample)).map fun cx => "        " ++ cx.inSqlText).toList ++
+    ["        " ++ executionContextText]
   else
     ["      counterexample candidate NOT CONFIRMED (it is not a counterexample; nothing follows from it about the requirement or the SQL): data `" ++
         data ++ "`, theorem `" ++ en.evidence.proof.toString ++ "`"] ++
@@ -2186,6 +2197,7 @@ def requirementPackageJson (p : Assist.Package) (current : Option Spec.System)
     ("otherTargets", strs otherTargets),
     ("unformalizedConditions", strs ((current.map (·.unformalized)).getD [])),
     ("problems", strs problems),
+    ("functions", Translate.functionsJson p.functions),
     ("definitions", .arr (p.definitions.map materialJson)),
     ("statements", .arr (p.statements.map materialJson)),
     ("undeterminedDependencies", strs p.undetermined),
@@ -2231,6 +2243,7 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
       "a decision by compiled code instead of the kernel", "a definition that bypasses the kernel",
       "changing the generated module", "changing a statement or an assumption in order to make a proof pass",
       "code in a proof file that, while the file is built, writes or replaces files, starts programs or changes anything outside the proof"]),
+    ("functions", Translate.functionsJson p.functions),
     ("definitions", .arr (p.definitions.map materialJson)),
     ("statements", .arr (p.statements.map materialJson)),
     ("undeterminedDependencies", strs p.undetermined),

@@ -40,7 +40,8 @@ def contractPremise (all : List GoogleSql.Core.Contract) (c : ContractDecl) : Pr
 measured size fits into INT64; as a premise on world and input it says that there is such a run.
 
 意味: 実行環境の容量についての前提。閉包の問い合わせが測る大きさ（行数、行番号、長さ）が、どれも INT64 に収まる実行があること。
-証明の対象になるのは、そのような実行である。桁あふれや 0 除算が起こらないことは、ここに含まれない。 -/
+証明の対象になるのは、そのような実行である。エンジンの選び方によらずどの実行についても言えるには、
+どの実行でも収まることが要り（`Closure.established` と `verified_run` の仮定）、外部で確かめるのはそのことである。桁あふれや 0 除算が起こらないことは、ここに含まれない。 -/
 def Model.environmentPremise (m : Model) : Premise where
   origin := .environment
   tables := m.inputs.map (·.table)

@@ -207,7 +207,7 @@ def states_current(x, project, results, compiled, what):
     code, said, found = docs(x.r, project, out, ["--results", results, "--framework", "dataform", *AXES, *compiled])
     targets = (json.loads((out / "catalog.json").read_text(encoding="utf-8")).get("status") or {}).get("targets") or [{}] if code == 0 else [{}]
     states = [p["status"] for q in targets[0].get("requirements", []) for c in q["conditions"] for p in c["propositions"]]
-    saved = json.loads((results / NAME).read_text(encoding="utf-8"))
+    saved = json.loads(next(Path(results).glob("*.flowtract-result.json")).read_text(encoding="utf-8"))
     check(code == 0 and found[0]["correspondence"] == "corresponds" and len(states) == len(saved["propositions"]) + 1 and set(states) == {"proved"},
           f"{what}: the catalog shows the states of its propositions and of normal execution as the present ones (exit {code}: {states}; {text(said)[:200]})")
 

@@ -25,7 +25,7 @@ reading_phrase vvCxReference (cx : Verify.Counterexample) : "{cx}が述べる、
   note "書かれた位置で評価しても同じことが示される、という主張か、早い評価に頼るか。前者はカーネルが確かめる。" := cx.reference
 reading_noun vvReference : "条件の評価の位置" := Verify.Reference
 reading_noun vvReferenceWritten : "書かれた位置" note "どの条件も問い合わせに書かれた位置で評価しても、同じことが示される。" := Verify.Reference.written
-reading_noun vvReferenceEarly : "早い評価に頼る" note "エンジンが条件や式を早く評価してよいという、モデルの決まりに頼ることがある。書かれた位置での評価については主張しない。" := Verify.Reference.early
+reading_noun vvReferenceEarly : "早い評価に頼る" note "エンジンが条件や式を早く評価してよい、または、囲む IF などが必要としない副問い合わせも計算してよいという、モデルの決まりに頼ることがある。書かれた位置での評価については主張しない。" := Verify.Reference.early
 reading_phrase vvModelWritten (m : Verify.Model) (E : RunWorld) (db : Database) (st : Nat → Step) :
     "{m}を、世界{E}、入力{db}、選択{st}で、条件を書かれた位置のまま評価した実行" := m.written E db st
 reading_phrase vvShownOfWritten (o : Verify.Shown) (r : Run) : "条件を書かれた位置で評価した実行{r}は、{o}のとおりである"
@@ -33,7 +33,9 @@ reading_phrase vvShownOfWritten (o : Verify.Shown) (r : Run) : "条件を書か�
 reading_phrase vvCxWorld (cx : Verify.Counterexample) (base : RunWorld) : "{cx}が挙げる実行日と答えはそのとおりで、挙げていないことは{base}に従う世界" := cx.world base
 reading_phrase vvCxPresents (m : Verify.Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (cx : Verify.Counterexample) (base : RunWorld) (st : Nat → Step) :
     "{cx}は、{base}と選択{st}による{m}の実行として、契約{all}と前提{as}のもとで反例の候補が満たすべき条件をすべて満たす"
-  note "(1) 挙げるテーブルが宣言された外部入力テーブルで、同じ名前を 2 回挙げていない。(2) 入力が宣言と前提に合い、挙げた答えが契約に合い、行数などが INT64 に収まる。(3) その実行の結末が、示したものである。挙げていない答えや日をどう変えても、そうである。(4) 失敗の原因を述べていれば、それも成り立つ。(5) 書かれた位置での評価も同じことを示すと述べていれば、それも成り立つ。" := cx.Presents m all as base st
+  note "(1) 挙げるテーブルが宣言された外部入力テーブルで、同じ名前を 2 回挙げていない。(2) 入力が宣言と前提に合い、挙げた答えが契約に合い、行数などが INT64 に収まる。(3) その実行の結末が、示したものである。挙げていない答えや日をどう変えても、そうである。(4) 失敗の原因を述べていれば、それも成り立つ。(5) 書かれた位置での評価も同じことを示すと述べていれば、それも成り立ち、そう述べてよいモデルである。" := cx.Presents m all as base st
+reading_phrase vvCxMayClaimWritten (m : Verify.Model) (cx : Verify.Counterexample) : "{cx}は、{m}について、書かれた位置での評価で起こると述べてよい"
+  note "失敗を示すデータは、どの式の中にも副問い合わせや行ごとの外部の処理が無いときだけ、そう述べてよい。結果を示すデータは、いつもよい。" := cx.MayClaimWritten m
 reading_phrase vvCxCauseHolds (m : Verify.Model) (cx : Verify.Counterexample) (E : RunWorld) (st : Nat → Step) :
     "{cx}が述べる失敗の原因は、世界{E}と選択{st}による{m}の実行のエラーの 1 つである"
   note "原因を述べていないデータについては、何も求めない（そのとき常に成り立つ）。" := cx.CauseHolds m E st
@@ -64,6 +66,18 @@ reading_phrase vvShownFailure (e : Err) : "{e}が起こりうるという結末"
 reading_noun vvCause : "失敗の原因" note "どのノードの、どの場所の、どの計算が、どの値で、どの種類のエラーになるか。ほかの箇所が失敗しないことは述べない。" := NodeCause
 reading_phrase vvCauseNode (c : NodeCause) : "{c}のノードの名前" := c.node
 reading_phrase vvCauseAt (c : NodeCause) : "{c}の、ノードの中の箇所とエラー" := c.at_
+
+reading_phrase vvPlaceOf (ns : Closure) (c : NodeCause) : "{ns}の中で{c}の指す演算と式（式のエラーでなければ値なし）" := Closure.placeOf ns c
+reading_noun vvFailingCall : "失敗する呼び出し" note "関数、オペランドの式、その行での値。" := Verify.FailingCall
+reading_phrase vvFailingFn (k : Verify.FailingCall) : "{k}で失敗する関数" := k.fn
+reading_phrase vvFailingOperands (k : Verify.FailingCall) : "{k}のオペランドの式" := k.operands
+reading_phrase vvFailingValues (k : Verify.FailingCall) : "{k}のオペランドの値" := k.values
+reading_phrase vvFailingMk (f : Core.Fn) (es : List Core.Expr) (vs : List Value) : "関数：{f}、オペランド：{es}、値：{vs}からなる失敗する呼び出し" := Verify.FailingCall.mk f es vs
+reading_phrase vvCallOf (m : Verify.Model) (cx : Verify.Counterexample) (c : NodeCause) : "{m}での反例{cx}について{c}から計算した、失敗する呼び出し（示せなければ値なし）" := cx.callOf m c
+reading_phrase vvSourceOf (m : Verify.Model) (c : NodeCause) : "{m}で{c}の行を持つ入力テーブルの名前（入力テーブルの行でなければ値なし）" := Verify.sourceOf m c
+reading_phrase vvPlainWorld : "どのノードの実行日も 1970-01-01 で、どの外部の呼び出しも失敗する世界" := Verify.plainWorld
+reading_phrase vvErrorFree (m : Verify.Model) (E : RunWorld) (db : Database) : "世界{E}と入力{db}での{m}の実行には、起こりうるエラーが無い"
+  note "エンジンがどう選んでも、外部の処理の答えが同じノードの呼び出しの間で入れ替わっても、エラーが起こりえないこと。" := Verify.ErrorFree m E db
 
 /-! ## Trees (`Flowtract.Verify.Tree`) -/
 

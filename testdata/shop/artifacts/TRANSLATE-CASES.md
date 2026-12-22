@@ -168,6 +168,9 @@ As above; the project also declares contracts of external processing (`contracts
 | `combined/contract-unknown-options/` | The call has an option the contract does not state. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `combined/contracts-sharing-a-model/` | Two functions have contracts for one model with different output columns; the statement calls one of them. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `combined/contracts-sharing-a-model-in-one-statement/` | The same contracts; the statement calls both functions. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `combined/contracts-with-one-last-name/` | ML.PREDICT and AI.PREDICT have contracts for one model with different output columns; the statement calls the first. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `combined/contract-column-named-like-an-output/` | The call hands over one column more, with the name of an output column of the contract. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `combined/contract-placement-of-a-table-function/` | The contract states a place of the new columns although its form is not row by row, so that the statement has no effect. | `flowtract-fixture.mart.valid_orders` | unusable input (3) |
 
 ## Other analyzer bundles
 

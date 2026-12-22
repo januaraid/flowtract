@@ -36,7 +36,13 @@ def ownReasons {α : Type} : V α → List ReadRefusal
   | .ok _ => []
   | .error r => r.all.filter (·.kind = .unsupported)
 
-def exprReasons (D : Decls) (e : Expr) : List ReadRefusal := ownReasons (e.conv D [] {} [])
+/-- 意味: 部分の式を NULL で置き換えた式 1 つを断る理由。変換できても、値の型に意味が無ければ、それも理由である。 -/
+def exprReasons (D : Decls) (e : Expr) : List ReadRefusal :=
+  match e.conv D [] {} [] with
+  | .ok (x, []) => match x.type? [] [] with
+    | none => ((exprFault [] [] x).map ReadRefusal.types).toList
+    | some _ => []
+  | r => ownReasons r
 
 /-- One scan whose inputs are stubs. -/
 def scanReasons (D : Decls) (inputs : List Scan) (s : Scan) : List ReadRefusal :=
@@ -121,5 +127,22 @@ end
 /-- 意味: 文の変換が断った理由に、残りの部分だけを見て断る理由を加えたもの。同じ理由は 1 回だけ挙げる。 -/
 def Stmt.reasons (D : Decls) (s : Stmt) (r : Refusals) : Refusals :=
   ⟨r.first, ((r.more ++ s.scan.obstacles D).filter (· ≠ r.first)).eraseDups⟩
+
+/-- The function a reason is about. -/
+def ReadRefusal.about? : ReadRefusal → Option String
+  | .function n _ | .call n _ | .external _ n => some n
+  | _ => none
+
+/-- 意味: 答えの読み取りが断った文の、理由のすべてと、出力の列の名前。呼び出す関数を問わなければ木が読めるときは、その木の、変換が断る部分も
+加える。読み取りが断った関数については、2 度は述べない。木が読めなければ、読み取りの理由だけで、名前は無い。
+
+例: `WHERE UPPER(s) = 'A' AND x = ANY (SELECT …)` では、`UPPER` と `= ANY` の両方を挙げる。 -/
+def unreadReasons (D : Decls) (sql : String) (m : Proto.Msg) (r : Refusals) : Refusals × List String :=
+  match read { D.env with call := fun _ _ _ => [] } sql m with
+  | .error _ => (r, [])
+  | .ok s =>
+    let known := r.all.filterMap (·.about?)
+    let more := (s.scan.obstacles D).filter fun x => !(x.about?.map (known.contains ·)).getD false
+    (⟨r.first, ((r.more ++ more).filter (· ≠ r.first)).eraseDups⟩, s.output.map (·.1))
 
 end Flowtract.GoogleSql.Tree

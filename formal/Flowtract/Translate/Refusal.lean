@@ -392,7 +392,7 @@ theorem refuses_unsupported {α : Type} (n f d : String) : Refuses (stopUnsuppor
   fun _ _ h => by cases h; show 2 ≤ 4; decide
 theorem refuses_failed {α : Type} (d : String) : Refuses (stopFailed d : M α) :=
   fun _ _ h => by cases h; show 2 ≤ 5; decide
-theorem refuses_reasons {α : Type} (n : String) (r : GoogleSql.Tree.Refusals) : Refuses (stopReasons n r : M α) := by
+theorem refuses_reasons {α : Type} (n : String) (r : GoogleSql.Tree.Refusals) (l : List String) : Refuses (stopReasons n r l : M α) := by
   unfold stopReasons; dsimp only
   split
   · exact refuses_failed _
@@ -423,7 +423,7 @@ macro "refuses" : tactic => `(tactic|
   repeat first
     | exact refuses_ok _ | exact refuses_need _ _ | exact refuses_refused _
     | exact refuses_input _ | exact refuses_unsupported _ _ _ | exact refuses_failed _
-    | exact refuses_reasons _ _ | assumption | split)
+    | exact refuses_reasons _ _ _ | assumption | split)
 
 theorem refuses_encode (ds : Descriptors) (id : String) (e : GoogleSql.Analyzer.Entry) (m : Proto.Msg) :
     Refuses (encodeRequest ds id e m) := by unfold encodeRequest; refuses

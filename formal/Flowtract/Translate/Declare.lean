@@ -99,6 +99,7 @@ def names (fn : String) : Option (List Place) :=
 * `letterCase` — 2 つの契約が、同じ関数かモデルを、大文字と小文字だけが違う名前で書いている。
 * `mixed` — 1 つの関数の契約どうしで、形か、モデルの有無が違う。
 * `placements` — 1 つの関数の契約どうしで、新しい列の置き場所が違う。
+* `placementOfOther` — 行ごとの表関数でないのに、新しい列の置き場所を述べている。効果が無いので、書いた人の思い違いである。
 * `sharedModel` — 1 つの文が、1 つのモデルについての、出力の列が違う 2 つの契約の関数を使っている。 -/
 inductive DeclareRefusal where
   | name (fn : String)
@@ -113,6 +114,7 @@ inductive DeclareRefusal where
   | letterCase (a b : String)
   | mixed (fn : String)
   | placements (fn : String)
+  | placementOfOther (fn : String)
   | sharedModel (model fn fn' : String)
   deriving DecidableEq, Repr
 
@@ -129,6 +131,7 @@ def DeclareRefusal.describe : DeclareRefusal → String
   | .letterCase a b => "the contracts write " ++ a ++ " and " ++ b ++ ", which differ in letter case only and are one name for the analyzer: write one of them everywhere"
   | .mixed f => "the contracts of " ++ f ++ " differ in their form (rowwise, table, scalar, aggregate or window), or only some of them name a model"
   | .placements f => "the contracts of " ++ f ++ " state different places of the new columns (placement); one function has one order"
+  | .placementOfOther f => "the contract of " ++ f ++ ": only a table function that works row by row (rowwise) keeps the columns of its input, so that it has a place of the new ones (placement); in any other form the statement has no effect"
   | .sharedModel m f f' => "the statement names the functions " ++ f ++ " and " ++ f' ++ ", whose contracts give the model " ++ m ++
       " different output columns; the analyzer can be told only one list of output columns for a model in one statement"
 
@@ -173,6 +176,7 @@ def refusal (c : ContractDecl) : List DeclareRefusal :=
   let f := c.callee.fn
   (if (names f).isNone then [.name f] else if f ∈ taken then [.builtin f] else []) ++
   (if (c.form.input ++ c.form.output ++ c.consts).all declarable then [] else [.type f]) ++
+  (if c.placement.isSome ∧ kindOf c.form ≠ .rowwise then [.placementOfOther f] else []) ++
   if (kindOf c.form).isTable then
     (match c.callee.model with
       | some m => if (routinePlaces m).isNone then [.model f m] else []
@@ -441,10 +445,20 @@ def Registration.entry? (r : Registration) : Option Entry := do
     | .rowwise .. | .table .. => ("custom_tvf", tableFunctionMsg r c)
   some ⟨r.place.path, field, r.place.name, msg⟩
 
-/-- 意味: 文に、契約の関数の名前（最後の部分）が、大文字と小文字を区別せずに現れること。コメントの中でもよい。現れなければ、その文は
-その関数を呼べない。名前を特別な書き方（エスケープ）で書いた呼び出しは見落とすが、そのときはモデルが宣言されず、解析器が文を断る。 -/
-def mentions (sql : String) (c : ContractDecl) : Bool :=
-  1 < ((fold sql).splitOn (fold ((c.callee.fn.splitOn ".").getLast?.getD c.callee.fn))).length
+/-- 意味: 文の中の語の並び。語は、英数字と `_` の続く部分で、大文字と小文字を区別しない。
+
+例: ``ML.`Generate_Text`(MODEL m`` の語は、`ml`、`generate_text`、`model`、`m`。 -/
+def words (s : String) : List (List Char) :=
+  ((fold s).toList.splitOnP fun c => !(c.isAlphanum || c = '_')).filter (· ≠ [])
+
+/-- 意味: 文に、契約の関数の名前の全体が、語の並びとして現れること。コメントの中でもよい。`AI.GENERATE_TEXT` だけを書いた文は、
+`ML.GENERATE_TEXT` を挙げていない。名前を特別な書き方（エスケープや、名前の途中のコメント）で書いた呼び出しは見落とすが、そのときは
+モデルが宣言されず、解析器が文を断る。 -/
+def mentions (sql : String) (c : ContractDecl) : Bool := within (words c.callee.fn) (words sql)
+where
+  within (n : List (List Char)) : List (List Char) → Bool
+    | [] => false
+    | w :: ws => n.isPrefixOf (w :: ws) || within n ws
 
 /-- 意味: `cs` のうち、同じモデルに違う出力の列を与える組。 -/
 def modelClash : List ContractDecl → List DeclareRefusal

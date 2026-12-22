@@ -217,6 +217,7 @@ reading_names Flowtract.Translate.step_reads_declared : "sha" => "SHA-256の計�
 reading_names Flowtract.Translate.step_closure_exact : "refs" => "参照の一覧", "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "dg" => "ノードの識別値の計算"
 reading_names Flowtract.Translate.step_preserved : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧", "all" => "契約の定数", "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "post" => "要件の条件", "E'" => "もう一つの実行の世界", "res" => "実行の結果", "t" => "結果のテーブル"
 reading_names Flowtract.Translate.step_realized : "sha" => "ハッシュ関数", "format" => "指定形式", "toFile" => "ファイル出力指定", "cs" => "契約一覧", "all" => "契約定数", "U" => "対象外型", "F" => "全列入力", "st" => "エンジン選択", "db" => "モデル入力"
+reading_names Flowtract.Translate.step_failed : "sha" => "ハッシュ関数", "format" => "指定形式", "toFile" => "ファイル出力指定", "cs" => "契約一覧", "all" => "契約定数", "U" => "対象外型", "F" => "全列入力", "st" => "エンジン選択", "db" => "モデル入力", "E'" => "もう一つの実行の世界"
 reading_names Flowtract.Translate.step_run : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧", "all" => "契約の定数", "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "E'" => "もう一つの実行の世界", "c" => "使う契約", "res" => "実行の結果"
 reading_names Flowtract.Translate.FullTables.ok : "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "ts" => "入力テーブルの宣言一覧", "cs" => "契約の一覧"
 

@@ -221,7 +221,7 @@ theorem esim_in {t : Ty} {kind : String} (hk : kind = "IN") {ps : List (Col × B
     rw [h14] at h15
     have hh : Hoists w db node ρo [.value e] ρ (ρ ++ [valOf w.env ρo ρ e]) := ⟨_, rfl, rfl⟩
     exact ⟨_, ⟨_, rfl, _, ⟨_, h15, rfl⟩, rfl⟩, fun tail => has_val fun _ => val_last (hs := [Hoist.value e]) hr.1 hh _ tail⟩
-  | inErr h4 =>
+  | inErr h4 | inNone h4 =>
     obtain ⟨_, rfl, h7⟩ := ha ρ trivial r _ hr h4
     cases h7 [] (by simpa using hf)
   | subErr hp h5 =>
@@ -251,6 +251,18 @@ theorem esim_array {t : Ty} {kind : String} (hk : kind = "ARRAY") {ty : Core.Sql
       cases vs <;> exact h15
     exact ⟨_, ⟨_, ⟨_, h16, rfl⟩, rfl⟩, fun tail => has_val fun _ =>
       val_last (hs := []) (cur := cur) (db := db) (node := node) hr.1 rfl (some (.arr vs)) tail⟩
+  | arrayMany hp h5 h6 =>
+    obtain ⟨l', t', e1, h9, h10, -⟩ := h _ _ _ (params_sees hr hc hp) h2 h5
+    cases e1
+    obtain ⟨-, h11, -⟩ := h3 _ h9
+    have h12 := Core.AggFn.run_good w ⟨node, []⟩ ⟨id, fun _ => .refl _⟩ _ _ (h11 _ (.head _) ⟨node, []⟩ ⟨id, fun _ => .refl _⟩ rfl)
+    have h13 : ¬ Core.InInt64 (Core.firstCol (argRows w ρ ⟨.arrayAgg, [.col 0]⟩ t')).length := by
+      simpa [Core.firstCol, argRows, ← Each.length h10] using h6
+    simp only [Core.AggFn.run, id, h13, ↓reduceIte] at h12
+    split at h12
+    · rename_i h14
+      exact absurd (by rw [List.isEmpty_iff.1 h14]; decide) h13
+    · cases h12
   | subErr hp h5 =>
     obtain ⟨l, t', h6, _⟩ := h _ _ _ (params_sees hr hc hp) h2 h5
     cases h6

@@ -283,8 +283,19 @@ open Flowtract.GoogleSql.Core in
 def otherOutput : Contract :=
   { callee := ⟨"ML.GENERATE_EMBEDDING", some "flowtract-fixture.ml.a"⟩, form := .rowwise [.int64] [("other", .float64)]
     inputs := ["customer_id"], placement := some .before }
+
+open Flowtract.GoogleSql.Core in
+def sameLastName : Contract :=
+  { callee := ⟨"AI.PREDICT", some "flowtract-fixture.ml.a"⟩, form := .rowwise [.int64] [("other", .float64)]
+    inputs := ["customer_id"], placement := some .before }
+
+open Flowtract.GoogleSql.Core in
+def predictTable : Contract :=
+  { callee := ⟨"ML.PREDICT", some "flowtract-fixture.ml.a"⟩, form := .table [.int64, .int64] [("low", .float64), ("high", .float64)]
+    inputs := ["customer_id", "amount_cents"], placement := some .before }
 """
-CONTRACT_LISTS = {"onePredict": "predict", "withoutPlace": "predictWithoutPlace", "twoFunctions": "predict, otherOutput"}
+CONTRACT_LISTS = {"onePredict": "predict", "withoutPlace": "predictWithoutPlace", "twoFunctions": "predict, otherOutput",
+                  "sameLastNames": "predict, sameLastName", "placedTable": "predictTable"}
 MODEL = "MODEL `flowtract-fixture.ml.a`"
 CONTRACT_CASES = [
     ("contract-columns-passed-through", "onePredict",
@@ -307,6 +318,13 @@ CONTRACT_CASES = [
      f"SELECT a.low FROM ML.PREDICT({MODEL}, (SELECT customer_id, amount_cents FROM {ORDERS})) AS a "
      f"JOIN ML.GENERATE_EMBEDDING({MODEL}, (SELECT customer_id FROM {ORDERS})) AS b ON a.customer_id = b.customer_id",
      "The same contracts; the statement calls both functions.", UNSUPPORTED),
+    ("contracts-with-one-last-name", "sameLastNames", f"SELECT low FROM ML.PREDICT({MODEL}, (SELECT customer_id, amount_cents FROM {ORDERS}))",
+     "ML.PREDICT and AI.PREDICT have contracts for one model with different output columns; the statement calls the first.", DELIVERED),
+    ("contract-column-named-like-an-output", "onePredict",
+     f"SELECT low FROM ML.PREDICT({MODEL}, (SELECT customer_id, amount_cents, order_id AS high FROM {ORDERS}))",
+     "The call hands over one column more, with the name of an output column of the contract.", UNSUPPORTED),
+    ("contract-placement-of-a-table-function", "placedTable", f"SELECT low FROM ML.PREDICT({MODEL}, (SELECT customer_id, amount_cents FROM {ORDERS}))",
+     "The contract states a place of the new columns although its form is not row by row, so that the statement has no effect.", INPUT),
 ]
 
 # Bundle cases: (directory name, what, outcome). Real Dataform artifact, target mart.valid_orders.

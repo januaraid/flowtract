@@ -345,6 +345,9 @@ class Scenes:
               f"{what}: the JSON report carries the stated cause as confirmed by the kernel: node, output column and kind of error ({c!r})")
         check(place.get("expressionText") == words and place.get("function") == words.split("(", 1)[0],
               f"{what}: the confirmed cause says which computation it is, and names the function that fails ({place!r})")
+        amount = {"type": "INT64", "value": str(row[2])}
+        operands = [{"text": "amount_cents", "value": amount}] + ([{"text": "1", "value": {"type": "INT64", "value": "1"}}] if words.startswith("+") else [])
+        check(c.get("operands") == operands, f"{what}: the confirmed cause carries the operands of the failing call with their values ({c.get('operands')!r})")
         check(c.get("row") == [{"value": v} for v in typed_orders([row])[0]], f"{what}: the confirmed cause carries the values of the row, with their types ({c.get('row')!r})")
         columns = [("order_id", "INT64"), ("customer_id", "INT64"), ("amount_cents", "INT64"), ("is_cancelled", "BOOL"), ("ordered_at", "TIMESTAMP"), ("updated_at", "TIMESTAMP")]
         check(c.get("sourceTable") == ORDERS and list(zip(c.get("rowColumns") or [], c.get("rowColumnTypes") or [])) == columns,
@@ -448,7 +451,7 @@ class Scenes:
             project = self.project("dataform", f"scene3-{name}", "Shop")
             self.instruct(f"scene 3 ({name})", project, "Shop", compiled)
             row = [i(1), i(10), i(amount), F]
-            words = "+(column 2, 1)" if name == "plus-one" else "ABS(column 2)"
+            words = "+(amount_cents, 1)" if name == "plus-one" else "ABS(amount_cents)"
             stated = cause(2, row)
             # the same data with another cause (a column reference, which cannot fail), given with the theorem of the first
             other = cause(0, row)
@@ -583,7 +586,7 @@ class Scenes:
             check((content.get("evaluation") or {}).get("reference") == "earlyEvaluation", f"{what}: the report says that the run may rest on an evaluation before the filter ({content.get('evaluation')!r})")
             outcome = content.get("outcome", {})
             if stated:
-                self.expect_cause(what, out, report, 2, "amount_cents", "+(column 2, 1)", [1, 10, top, False])
+                self.expect_cause(what, out, report, 2, "amount_cents", "+(amount_cents, 1)", [1, 10, top, False])
             else:
                 check(outcome.get("cause") is None and "NOT part of what the kernel confirmed" in str(outcome.get("causeText")) and "cause CONFIRMED" not in out,
                       f"{what}: without a stated cause the report says that no cause was confirmed ({outcome.get('causeText')!r})")

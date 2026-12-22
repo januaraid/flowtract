@@ -1,4 +1,5 @@
 import Flowtract.Verify.Run
+import Flowtract.Verify.CauseFacts
 import Flowtract.Translate.Render
 
 /-!
@@ -134,20 +135,62 @@ def fnText : Fn → String
   | .dateAdd => "DATE_ADD" | .dateDiff => "DATE_DIFF" | .dateTruncMonth => "DATE_TRUNC MONTH" | .currentDate => "CURRENT_DATE"
   | .toFloat => "CAST AS FLOAT64" | .arrayLength => "ARRAY_LENGTH" | .offset => "OFFSET"
 
+/-- 意味: 列の出どころ。テーブルの名前と、その列の名前。 -/
+abbrev Label := String × String
+
+/-- **Where the columns of a row come from**, as far as a column is passed on unchanged. `cols` are the names of the columns of
+a table in the value model.
+
+意味: 問い合わせの結果の行の、それぞれの列が、どのテーブルのどの列をそのまま渡したものか。計算した列は「なし」。行の後ろに付け加わる列
+（集計の値、ウィンドウ関数の値、サブクエリの値、外部の処理の答えなど）は、並びに含めない。 -/
+def rowLabels (cols : String → List String) : Rel → List (Option Label)
+  | .scan n => (cols n).map fun c => some (n, c)
+  | .filter _ q | .limit _ _ q | .distinct q | .window _ _ _ _ q | .unnest _ _ q | .apply _ _ _ q | .call _ _ _ q
+  | .rowwise _ _ _ _ q => rowLabels cols q
+  | .project es q => passed (rowLabels cols q) es
+  | .agg keys _ q => passed (rowLabels cols q) keys
+  | .join _ wl _ _ l r => let ls := rowLabels cols l
+    ls.take wl ++ List.replicate (wl - ls.length) none ++ rowLabels cols r
+  | .union l r => let ls := rowLabels cols l
+    if ls = rowLabels cols r then ls else []
+  | .values .. | .table .. => []
+where
+  passed (ls : List (Option Label)) (es : List Expr) : List (Option Label) := es.map fun e => match e with
+    | .col i => (ls[i]?).join
+    | _ => none
+
+/-- 意味: 演算の式が読む行の、列の出どころ。 -/
+def inputLabels (cols : String → List String) (q : Rel) : List (Option Label) :=
+  match q, q.kids with
+  | .join .., _ => rowLabels cols q
+  | _, k :: _ => rowLabels cols k
+  | _, [] => []
+
+/-- 意味: 行の `i` 番目の列を指す言葉。列の名前。同じ名前の列がほかにもあればテーブルの名前を、それでも分かれなければ位置を添える。名前が
+分からなければ位置（先頭が 0）。 -/
+def rowColumnText (ls : List (Option Label)) (i : Nat) : String :=
+  let here := "column " ++ toString i
+  match (ls[i]?).join with
+  | none => here
+  | some l =>
+    if (ls.filter fun x => x.any (·.2 = l.2)).length ≤ 1 then l.2
+    else if (ls.filter fun x => x = some l).length ≤ 1 then l.1 ++ "." ++ l.2
+    else l.1 ++ "." ++ l.2 ++ " (" ++ here ++ ")"
+
 mutual
-/-- 意味: 実行計画の式を、読める文字にしたもの。列は、その演算が読む行での位置（先頭が 0）で書く。 -/
-def exprText : Expr → String
-  | .col i => "column " ++ toString i
+/-- 意味: 実行計画の式を、読める文字にしたもの。`ls` は、式が読む行の列の出どころ。 -/
+def exprText (ls : List (Option Label)) : Expr → String
+  | .col i => rowColumnText ls i
   | .outer i => "outer column " ++ toString i
   | .lit _ v => valueText v
-  | .call f as => fnText f ++ "(" ++ ", ".intercalate (exprTexts as) ++ ")"
-  | .safe f as => "SAFE " ++ fnText f ++ "(" ++ ", ".intercalate (exprTexts as) ++ ")"
-  | .conn b es => (if b then "OR(" else "AND(") ++ ", ".intercalate (exprTexts es) ++ ")"
-  | .ite c a b => "IF(" ++ exprText c ++ ", " ++ exprText a ++ ", " ++ exprText b ++ ")"
-  | .ifNull a b => "IFNULL(" ++ exprText a ++ ", " ++ exprText b ++ ")"
-def exprTexts : List Expr → List String
+  | .call f as => fnText f ++ "(" ++ ", ".intercalate (exprTexts ls as) ++ ")"
+  | .safe f as => "SAFE " ++ fnText f ++ "(" ++ ", ".intercalate (exprTexts ls as) ++ ")"
+  | .conn b es => (if b then "OR(" else "AND(") ++ ", ".intercalate (exprTexts ls es) ++ ")"
+  | .ite c a b => "IF(" ++ exprText ls c ++ ", " ++ exprText ls a ++ ", " ++ exprText ls b ++ ")"
+  | .ifNull a b => "IFNULL(" ++ exprText ls a ++ ", " ++ exprText ls b ++ ")"
+def exprTexts (ls : List (Option Label)) : List Expr → List String
   | [] => []
-  | e :: es => exprText e :: exprTexts es
+  | e :: es => exprText ls e :: exprTexts ls es
 end
 
 /-- 意味: 実行計画の演算を、機械可読の名前と、言葉で書いたもの。 -/
@@ -167,19 +210,6 @@ def opName : Rel → String × String
   | .call f .. => ("externalCall", "the external call of " ++ calleeName f)
   | .rowwise f .. => ("externalCall", "the external call of " ++ calleeName f)
   | .table f .. => ("externalCall", "the external call of " ++ calleeName f)
-
-/-- **The plan a node is run with**: the views it reads are part of it, and conditions are moved to where they are
-evaluated. The places of a cause (`Cause.path`) are places of this plan.
-
-意味: 閉包のノードが実際に評価する実行計画。読むビューの問い合わせを含み、条件は評価される場所に移してある。原因の場所は、この計画の
-中の位置である。 -/
-def runPlan (nodes : Closure) (node : String) : Option Rel :=
-  go [] nodes
-where
-  go : Views → Closure → Option Rel
-    | _, [] => none
-    | vs, (n, .view q _) :: rest => if n = node then some ((vs.plan q).push []) else go ((n, vs.plan q) :: vs) rest
-    | vs, (n, .table q _) :: rest => if n = node then some ((vs.plan q).push []) else go vs rest
 
 /-! ## Errors and their places -/
 
@@ -225,35 +255,47 @@ def calledFn : Expr → Option String
   | .safe f _ => some ("SAFE " ++ fnText f)
   | _ => none
 
-/-- 意味: 原因の場所を述べる言葉。演算、（あれば）式とその番号、（出力の列なら）列の名前。`columns` はノードの出力の列の名前。 -/
-def placeText (m : Model) (columns : List String) (c : NodeCause) : String :=
-  match (runPlan m.nodes c.node).bind (·.at c.at_.path) with
+/-- 意味: 失敗する呼び出しの、オペランドの式と値の組。 -/
+def FailingCall.pairs (k : FailingCall) : List (Expr × Value) := k.operands.zip k.values
+
+/-- 意味: 原因の場所を述べる言葉。演算、（あれば）式とその番号、（出力の列なら）列の名前、失敗する呼び出しとオペランドの値。`columns` は
+ノードの出力の列の名前、`cols` はテーブルの列の名前。 -/
+def placeText (m : Model) (cols : String → List String) (columns : List String) (cx : Counterexample) (c : NodeCause) : String :=
+  match (Closure.plan m.nodes c.node).bind (·.at c.at_.path) with
   | none => "an unknown place of the query"
-  | some q => (opName q).2 ++ match c.at_.expr with
+  | some q =>
+    let ls := inputLabels cols q
+    (opName q).2 ++ match c.at_.expr with
     | none => ""
     | some k => ", expression " ++ toString k ++ " (counted from 0)" ++
       (match q, c.at_.path, columns[k]? with
         | .project .., [], some n => ", the output column " ++ n
         | _, _, _ => "") ++
-      ((q.exprs[k]?.map fun e => ": " ++ exprText e).getD "") ++
+      ((q.exprs[k]?.map fun e => ": " ++ exprText ls e).getD "") ++
       ((causeExprs q c.at_).map fun x => match calledFn x.2 with
-        | some f => ", the call of " ++ f ++ (if c.at_.sub = [] then "" else ": " ++ exprText x.2)
-        | none => "").getD ""
+        | some f => ", the call of " ++ f ++ (if c.at_.sub = [] then "" else ": " ++ exprText ls x.2)
+        | none => "").getD "" ++
+      ((cx.callOf m c).map fun k => " with the values " ++ ", ".intercalate (k.values.map valueText) ++ " of its operands").getD ""
 
-/-- 意味: 原因の文書。場所は、実行計画の中の位置（根から何番目の入力に進むか）でも書く。 -/
-def causeMembers (m : Model) (columns : List String) (c : NodeCause) : List (String × Json) :=
-  let q := (runPlan m.nodes c.node).bind (·.at c.at_.path)
+/-- 意味: 原因の文書。場所は、実行計画の中の位置（根から何番目の入力に進むか）でも書く。`operands` は、失敗する呼び出しのオペランドの式と値で、
+反例が確認されているなら、確認された事実である（`callOf_fact`）。決まらないときは `null`。 -/
+def causeMembers (m : Model) (cols : String → List String) (columns : List String) (cx : Counterexample) (c : NodeCause) :
+    List (String × Json) :=
+  let q := (Closure.plan m.nodes c.node).bind (·.at c.at_.path)
+  let ls := (q.map (inputLabels cols)).getD []
   [("node", .str c.node),
    ("place", .obj [("path", .arr (c.at_.path.map nat)), ("operator", ((q.map fun q => .str (opName q).1).getD .null)),
       ("expression", (c.at_.expr.map nat).getD .null),
-      ("expressionText", ((c.at_.expr.bind fun k => q.bind (·.exprs[k]?)).map (.str <| exprText ·)).getD .null),
+      ("expressionText", ((c.at_.expr.bind fun k => q.bind (·.exprs[k]?)).map (.str <| exprText ls ·)).getD .null),
       ("subexpression", .arr (c.at_.sub.map nat)),
       ("function", (((q.bind (causeExprs · c.at_)).bind (calledFn ·.2)).map .str).getD .null),
-      ("callText", (((q.bind (causeExprs · c.at_)).map (.str <| exprText ·.2))).getD .null),
+      ("callText", (((q.bind (causeExprs · c.at_)).map (.str <| exprText ls ·.2))).getD .null),
       ("outputColumn", match q, c.at_.path, c.at_.expr with
         | some (.project ..), [], some k => (columns[k]?.map .str).getD .null
         | _, _, _ => .null),
-      ("text", .str (placeText m columns c))]),
+      ("text", .str (placeText m cols columns cx c))]),
+   ("operands", ((cx.callOf m c).map fun k => .arr (k.pairs.map fun x =>
+      .obj [("text", .str (exprText ls x.1)), ("value", valueJson x.2)])).getD .null),
    ("row", .arr (c.at_.row.map fun v => match v with
       | some v => .obj [("value", valueJson v)]
       | none => .str "notComputed")),

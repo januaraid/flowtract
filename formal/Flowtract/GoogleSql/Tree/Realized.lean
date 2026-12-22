@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.RealTree
+import Flowtract.GoogleSql.Tree.Near
 import Flowtract.GoogleSql.Tree.PipelineRun
 import Flowtract.GoogleSql.Core.Written
 
@@ -10,14 +11,14 @@ goes back, for the run in which every condition stays where the query has it (`C
 its success are rows a run of the trees gives, in the same world. So a counterexample confirmed on such a run is
 one of the SQL as its trees say it, not an artefact of the conversion.
 
-Not stated here: that a failure of that run is a failure the trees permit.
+That a failure of that run is a failure the trees permit, too, is `Tree.Failed`.
 -/
 
 namespace Flowtract.GoogleSql.Tree
 
-open Core (World RunWorld Site Row Source Database Err Value Table Each Rel Views Closure SqlType Choice Step)
+open Core (World RunWorld Site Callee Args Row Source Database Err Value Table Each Rel Views Closure SqlType Choice Step Near)
 
-variable {D D0 : Decls} {w : World} {node : String} {T : Tables}
+variable {D D0 : Decls} {w : World} {node : String} {T : Tables} {x' : Site → Callee → Args → Except Err Table}
 
 /-! ## One statement -/
 
@@ -55,17 +56,18 @@ theorem delivers {d : Core.Den} {cols : List SqlType} (h : (d.deliver cols).ok =
     simp only [hk, Bool.true_and, Bool.not_eq_true', List.any_eq_false, Option.isNone_iff_eq_none] at h
     exact ⟨rfl, h, rfl⟩
 
-/-- **What a query delivers as written is what its statement delivers**, in any order of the rows. -/
-theorem written_real {C : Core.Decls} {db : Database} {vs : Views} (hk : D.Known) (hc : C.width = D.core.width) (hT : TablesReal D T (C.runsOver w node vs db))
-    (hw : w.Conforms C.contracts) (hf : C.Fits db) {s : Stmt} {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r))
+/-- **What a query delivers as written is what its statement delivers**, in any order of the rows. The answers to ill-typed calls do not matter. -/
+theorem written_real_near {C : Core.Decls} {db : Database} {vs : Views} (hk : D.Known) (hc : C.width = D.core.width)
+    (hT : TablesReal D T (C.runsOver ⟨w.env, x'⟩ node vs db)) (hw : w.Conforms C.contracts) (hx : Near C w x') (hf : C.Fits db) {s : Stmt}
+    {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r))
     (ht : (vs.plan r).type? C [] = some (cols.map (·.2))) {ch : Choice} (hok : ((vs.plan r).writtenAnswer (cols.map (·.2)) w db ch node).ok = true)
     {rows : Table} (hp : rows.Perm ((vs.plan r).writtenAnswer (cols.map (·.2)) w db ch node).rows) :
-    (∃ t, Stmt.Ev (meaning D w node) T s (.ok t) ∧ s.written t = .ok rows) ∧ ∀ r ∈ rows, r.Stored (cols.map (·.2)) := by
+    (∃ t, Stmt.Ev (meaning D ⟨w.env, x'⟩ node) T s (.ok t) ∧ s.written t = .ok rows) ∧ ∀ r ∈ rows, r.Stored (cols.map (·.2)) := by
   obtain ⟨h1, h2, h3⟩ := delivers hok
   have ho : Row.Typed [] [] := by simp [Core.Row.Typed, Core.Datum.FieldsHaveType]
-  have h4 := (Core.Rel.runs_inline r _ _).1 (Core.Rel.den_runs hw hf (vs.plan r) (s := ⟨node, []⟩) ht ho rfl h1)
+  have h4 := (Core.Rel.runs_inline r _ _).1 (Core.Rel.den_runs_near hw hx hf (vs.plan r) (s := ⟨node, []⟩) ht ho rfl h1)
   have h5 := (Core.Rel.den_typed hw hf _ ht ch ⟨node, []⟩ (Core.cellsTyped_full.2 ho)).rows
-  change r.Runs w _ node [] ((vs.plan r).den w db ch ⟨node, []⟩ []).rows at h4
+  change r.Runs _ _ node [] ((vs.plan r).den w db ch ⟨node, []⟩ []).rows at h4
   change ∀ ρ ∈ ((vs.plan r).den w db ch ⟨node, []⟩ []).rows, _ at h5
   rw [show (vs.plan r).writtenAnswer (cols.map (·.2)) w db ch node = ((vs.plan r).den w db ch ⟨node, []⟩ []).deliver (cols.map (·.2)) from rfl, h3] at hp
   generalize ((vs.plan r).den w db ch ⟨node, []⟩ []).rows = t at h2 h4 h5 hp
@@ -74,6 +76,13 @@ theorem written_real {C : Core.Decls} {db : Database} {vs : Views} (hk : D.Known
   · simp only [Stmt.written, Stmt.conv_types h, mapM_some.2 h7]
   · obtain ⟨r0, h8, h9⟩ := List.mem_filterMap.1 (hp.mem_iff.1 hr)
     exact .of_write (h5 r0 h8) h9
+
+theorem written_real {C : Core.Decls} {db : Database} {vs : Views} (hk : D.Known) (hc : C.width = D.core.width) (hT : TablesReal D T (C.runsOver w node vs db))
+    (hw : w.Conforms C.contracts) (hf : C.Fits db) {s : Stmt} {cols : List (String × SqlType)} {r : Rel} (h : s.conv D = .ok (cols, r))
+    (ht : (vs.plan r).type? C [] = some (cols.map (·.2))) {ch : Choice} (hok : ((vs.plan r).writtenAnswer (cols.map (·.2)) w db ch node).ok = true)
+    {rows : Table} (hp : rows.Perm ((vs.plan r).writtenAnswer (cols.map (·.2)) w db ch node).rows) :
+    (∃ t, Stmt.Ev (meaning D w node) T s (.ok t) ∧ s.written t = .ok rows) ∧ ∀ r ∈ rows, r.Stored (cols.map (·.2)) :=
+  written_real_near (x' := w.ext) hk hc hT hw (fun _ _ _ _ _ => rfl) hf h ht hok hp
 
 /-! ## The names so far -/
 
