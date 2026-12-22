@@ -291,7 +291,7 @@ def runScope : String :=
 
 /-- What stays to be done when normal execution is not proved. -/
 def runUnprovedText : String :=
-  "normal execution is not proved: nothing shows that the pipeline runs without a run-time error under the stated assumptions. If a run-time error is possible, handle it in the SQL, prove from the upstream SQL that it cannot occur, or state the property of the input that excludes it as an assumption in Lean, no stronger than needed. A failure that the contract of external processing permits has to be excluded by the contract, and only if the real processing is known not to fail. A condition such as WHERE does not discharge an error of an expression: the formal model also permits it on a row the condition drops; use IF or CASE around the expression, the `SAFE.` form of the function, or a stated assumption that bounds the input"
+  "normal execution is not proved: nothing shows that the pipeline runs without a run-time error under the stated assumptions. Until that is proved, a proved proposition about the output speaks only of runs that succeed in the formal model, and nothing about the output is guaranteed for the SQL itself. If a run-time error is possible, handle it in the SQL, prove from the upstream SQL that it cannot occur, or state the property of the input that excludes it as an assumption in Lean, no stronger than needed. A failure that the contract of external processing permits has to be excluded by the contract, and only if the real processing is known not to fail. A condition such as WHERE does not discharge an error of an expression: the formal model also permits it on a row the condition drops; use IF or CASE around the expression, the `SAFE.` form of the function, or a stated assumption that bounds the input"
 
 /-- What it means that an item of evidence names no satisfiability theorem, and what is to be done.
 That none was given shows nothing about the assumptions.
@@ -1658,10 +1658,10 @@ def entryProblems (i : Input) (en : Entry) : List String :=
         | some w => factProblems i "the satisfiability theorem of the used assumptions" w
         | none => [])
 
-/-- 意味: 証明は、この実行の目標の証明として受理され、足りないのが充足可能性の定理だけである証拠か。 -/
+/-- 意味: 証明は、この実行の目標の証明として受理され、足りないのが充足可能性の定理だけである証拠か。定理が挙がっていないときも、挙げた定理が受理されないときも含む。 -/
 def onlyWitnessMissing (i : Input) (en : Entry) : Bool :=
   en.evidence.counterexample.isNone && (match en.fact with
-    | some f => f.witness.name == .anonymous && (factProblems i "" f.proof).isEmpty
+    | some f => (factProblems i "" f.proof).isEmpty && !(factProblems i "" f.witness).isEmpty
     | none => false)
 
 /-- The lines of one item of evidence in the text report: the theorems it names and what
