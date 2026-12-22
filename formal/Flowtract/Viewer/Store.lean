@@ -46,9 +46,10 @@ def part (s : Store) (path : String) : Asked ByteArray :=
     | some why => .broken why
     | none => if s.has.contains path then .load [path] else .broken (noPart path)
 
-/-- The catalog of a project without its list of names, which is read apart. -/
+/-- The catalog of a project up to its list of names, which is read apart. The command line writes that list, and the list
+of parts, which the page does not use, as the last members (`scripts/check_catalog.py` checks it). -/
 def catalog (b : ByteArray) : Json :=
-  .obj ((Bytes.members b 0).filterMap fun (k, i) => if k == "index" then none else some (k, Bytes.value b i))
+  .obj ((Bytes.membersTo "index" b 0).map fun (k, i) => (k, Bytes.value b i))
 
 /-- A project, once its catalog, its vocabulary, its saved results and its difference are read. -/
 def project (s : Store) (id : String) : Asked Project :=
@@ -59,7 +60,14 @@ def project (s : Store) (id : String) : Asked Project :=
     let words? := s.has.contains words
     match s.part (catalogOf id) with
     | .broken why => .broken why
-    | .load ps => .load (ps ++ if words? && !s.bytes.contains words then [words] else [])
+    | asked =>
+    -- all at once, before anything is read: a catalog is large, and it is read one time
+    let first := (catalogOf id :: [words, base id ++ "results.json", base id ++ "diff.json"]).filter fun p =>
+      s.has.contains p && !s.bytes.contains p && !s.failed.contains p
+    if !first.isEmpty then .load first else
+    match asked with
+    | .broken why => .broken why
+    | .load ps => .load ps
     | .is b =>
       let cat := catalog b
       let results := J.s cat "savedResults"

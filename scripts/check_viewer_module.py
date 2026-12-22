@@ -37,6 +37,7 @@ import check_viewer as V  # noqa: E402
 
 MODULE = REPO / "crates" / "flowtract-core" / "assets" / "viewer.wasm"
 PIN = REPO / "viewer" / "module.sha256"
+NOTICES = REPO / "viewer" / "NOTICES.txt"  # the licences of what is linked; no input
 SEEN = {}
 MARKUP = ' <img src=x onerror="window.HARM=1"><script>window.HARM=1</script> " onclick="window.HARM=1" x="'
 
@@ -53,7 +54,7 @@ def inputs():
         text = f.read_bytes().replace(b"\r\n", b"\n")
         seen[m] = f
         todo += re.findall(r"^(?:public )?(?:meta )?import (?:all )?(Flowtract[\w.]*)", text.decode("utf-8"), re.M)
-    files = sorted(seen.values()) + [lean / "lean-toolchain"] + sorted(p for p in (REPO / "viewer").rglob("*") if p.is_file() and p != PIN and "__pycache__" not in p.parts)
+    files = sorted(seen.values()) + [lean / "lean-toolchain"] + sorted(p for p in (REPO / "viewer").rglob("*") if p.is_file() and p not in (PIN, NOTICES) and "__pycache__" not in p.parts)
     h = hashlib.sha256()
     for f in files:
         h.update(f.relative_to(REPO).as_posix().encode() + b"\0" + hashlib.sha256(f.read_bytes().replace(b"\r\n", b"\n")).digest())

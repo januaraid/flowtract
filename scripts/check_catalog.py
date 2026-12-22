@@ -47,6 +47,8 @@ def main():
         get = lambda rel: read(os.path.join(base, *rel.split("/")))
         cat = json.loads(get("catalog.json"))
         data["projects/%s/catalog.json" % pid] = cat
+        if list(cat)[-2:] != ["index", "parts"]:
+            bad.append("%s: the page reads the catalog up to the list of names, and something it needs may follow it: %s" % (pid, list(cat)[-3:]))
         for path, digest, size in cat["parts"]:
             try:
                 b = get(path)
@@ -131,6 +133,11 @@ def main():
     rest = re.sub(mod, "", rest)
     if len(module) != 1 or gzip.decompress(base64.b64decode(module[0])) != read(os.path.join(ASSETS, "viewer.wasm")):
         bad.append("page: the module embedded is not the one of this repository")
+    notices = open(os.path.join(ASSETS, "..", "..", "..", "viewer", "NOTICES.txt"), encoding="utf-8").read()
+    told = '<script type="text/plain" id="notices">\n' + notices + "</script>\n"
+    if rest.count(told) != 1 or "</" in notices:
+        bad.append("page: the notices of the third-party software in the module are not there")
+    rest = rest.replace(told, "")
     if rest.count("<script") != 1 or "<script>" + js + "</script>" not in rest or "<style>" + css + "</style>" not in rest:
         bad.append("page: unexpected script or style (or not the application of this repository)")
     if re.search(r'\s(src|href|action|srcdoc)\s*=', rest.replace(js, "").replace(css, "")):

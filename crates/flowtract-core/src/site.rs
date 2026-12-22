@@ -16,6 +16,8 @@ pub const SHELL_JS: &str = include_str!("../assets/shell.js");
 /// The application: the Lean definitions of `formal/Flowtract/Viewer`, compiled by `viewer/build.py`.
 /// `scripts/check_viewer_module.py` compares it with `viewer/module.sha256` and, where the tools are there, with a build.
 pub const VIEWER_WASM: &[u8] = include_bytes!("../assets/viewer.wasm");
+/// The notices of the third-party software linked into that module. The page is a copy of it, so it carries them.
+pub const NOTICES: &str = include_str!("../../../viewer/NOTICES.txt");
 pub const STYLE_CSS: &str = include_str!("../assets/style.css");
 
 pub struct Project {
@@ -141,6 +143,8 @@ pub fn assemble(projects: &[Project]) -> Res<Site> {
     }
     single.push_str("<script type=\"application/gzip\" id=\"viewer\">");
     single.push_str(&base64(&gzip(VIEWER_WASM)));
+    single.push_str("</script>\n<script type=\"text/plain\" id=\"notices\">\n");
+    single.push_str(&NOTICES.replace('\r', ""));
     single.push_str("</script>\n<script>");
     single.push_str(SHELL_JS);
     single.push_str("</script>\n</body>\n</html>\n");

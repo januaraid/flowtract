@@ -10,8 +10,9 @@
 
   /* ----- the parts of the page ----- */
   async function expand(e) {
-    var s = atob(e.textContent), n = s.length, b = new Uint8Array(n);
-    for (var i = 0; i < n; i++) b[i] = s.charCodeAt(i);
+    var b;
+    if (Uint8Array.fromBase64) b = Uint8Array.fromBase64(e.textContent);
+    else { var s = atob(e.textContent), n = s.length; b = new Uint8Array(n); for (var i = 0; i < n; i++) b[i] = s.charCodeAt(i); }
     return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   }
   function load(path) {

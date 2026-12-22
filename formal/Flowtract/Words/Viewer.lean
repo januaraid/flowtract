@@ -73,7 +73,7 @@ reading_noun vwShut : "狭い画面で一覧を閉じる操作" := Act.shut
 reading_phrase vwSides (b : Bool) : "原文の並べ方を選ぶ操作（左右に並べるか：{b}）" := Act.sides b
 reading_phrase vwChange (k : String) (n : Nat) (b : Bool) : "{n}か所の違いを持つ表{k}で隣の違いへ移る操作（次へか：{b}）" := Act.change k n b
 reading_noun vwLevel : "目的ツリーの段" := Level
-reading_noun vwTermT : "説明を開ける語句" := Viewer.Term
+reading_noun vwTermT : "説明つき語句" := Viewer.Term
 reading_noun vwHelp : "画面の見方" note "「このページについて」で開く説明。" := Viewer.Term.help
 reading_noun vwRoute : "ページのアドレス" := Route
 reading_noun vwHome : "プロジェクトの一覧のアドレス" := Route.home
@@ -92,7 +92,7 @@ reading_phrase vwNamedPage (n : String) (c : Option Nat) : "識別子{n}の要�
 
 reading_noun vwView : "表示するもの" note "アドレスが指すページ、プロジェクトの一覧、読み込み中、読めない理由のどれか。" := View
 reading_phrase vwViewPage (p : Viewer.Page) : "{p}の表示" := View.page p
-reading_noun vwCtx : "ページを作る内容" note "読む人の設定、プロジェクトの一覧、開いているプロジェクト、読み込んだ定義。" := Ctx
+reading_noun vwCtx : "ページの素材" note "読む人の設定、プロジェクトの一覧、開いているプロジェクト、読み込んだ定義。" := Ctx
 reading_phrase vwCtxP (c : Ctx) : "{c}のプロジェクト" := c.P
 reading_phrase vwHas (n x : Node) : "{n}の中に{x}がある" note "その部分そのものであることも含む。" := Has n x
 reading_phrase vwOffers (n : Node) (x : Act) : "{n}に、{x}を選べる要素がある" := Offers n x
@@ -137,6 +137,7 @@ reading_phrase vwReqItem (r : Req) : "{r}のデータ" := r.item
 reading_phrase vwParts (r : Req) : "{r}の条件の並び" := parts r
 reading_noun vwMany : "条件を畳んで並べ始める数" note "条件がこの数より多い要件では、条件を閉じて並べる。3。" := MANY
 reading_phrase vwCondKey (n : Nat) : "位置{n}の条件の塊の名前" := condKey n
+reading_noun vwCondKeyF : "条件の塊の名前の付け方" := condKey
 reading_phrase vwFormal (x : Adapter.Json) : "条件{x}に命題があるかの印" := formal? x
 reading_phrase vwCondStatus (P : Project) (r : Req) (i : Nat) (b : Bool) : "{P}の{r}の、位置{i}の条件の状況（記録だけのものを見るか：{b}）" := condStatus P r i b
 reading_phrase vwStWord (s : Sign) (o : String) (b : Bool) : "{s}を、対象{o}のものとして示す部分（記録か：{b}）" := stWord s o b
@@ -164,7 +165,7 @@ reading_noun vwSign : "証明の状況の印" := Sign
 reading_phrase vwSignNamed (s : String) : "名前{s}の状況の印" := Sign.of s
 reading_phrase vwSignState (s : Verify.Status.State) : "{s}の印" := Sign.state s
 reading_phrase vwSignWord (s : Sign) : "{s}の言葉" := s.word
-reading_phrase vwSignGlyph (s : Sign) : "{s}の記号" := s.glyph
+reading_phrase vwSignGlyph (s : Sign) : "{s}として描く文字" := s.glyph
 reading_phrase vwIsPresent (x : Option Adapter.Json) : "結果のまとめ{x}を、現在の状況として扱うかの印" := isPresent x
 
 /-! ## A proposition in its displays -/
@@ -183,7 +184,7 @@ reading_phrase vwTermOf (P : Project) (o : Of) (n : Nat) : "{P}の{o}の、番�
 reading_noun vwDisp : "命題の表示の種類" note "読み下し、構造の表、数式、Lean の表記のどれか。" := Disp
 reading_noun vwDispReading : "読み下しの表示" := Disp.reading
 reading_noun vwDispTable : "構造の表の表示" := Disp.table
-reading_noun vwSpotted : "場所を持つ部分" := Spotted
+reading_noun vwSpotted : "場所つき部分" := Spotted
 reading_phrase vwSpottedDisp (s : Spotted) : "{s}を載せている表示の種類" := s.disp
 reading_phrase vwSpottedPlace (s : Spotted) : "{s}の、命題の中での位置" note "命題の中の位置を表す文字。「=」で始まるものは、行の上の、式に無い部分を指す。" := s.place
 reading_phrase vwSpottedWithin (s : Spotted) : "{s}を囲む別名の場所" := s.within
@@ -202,6 +203,7 @@ reading_noun vwH : "ページの部分の並び" := H
 reading_phrase vwArrayT (α : Type) : "{α}の配列" := Array α
 reading_phrase vwArraySize {α : Type} (xs : Array α) : "{xs}の長さ" := xs.size
 reading_phrase vwArrayList {α : Type} (xs : Array α) : "{xs}に並ぶもの" := xs.toList
+reading_phrase vwTextText (s : String) : "文字{s}のまま" := toString s
 reading_phrase vwNatText (n : Nat) : "数{n}を書いた文字" := toString n
 reading_phrase vwJoin (l : List String) : "文字の並び{l}をつないだもの" := String.join l
 reading_phrase vwStartsWith (s t : String) : "{s}が{t}で始まるかの印" := s.startsWith t
@@ -212,14 +214,14 @@ reading_phrase vwJGet (j : Adapter.Json) (k : String) : "{j}の項目{k}" note "
 reading_phrase vwJText (j : Adapter.Json) : "{j}が文字ならその文字、違えば空の文字" := J.text j
 reading_phrase vwJS (j : Adapter.Json) (k : String) : "{j}の項目{k}の文字" := J.s j k
 reading_phrase vwJList (j : Adapter.Json) : "{j}が配列ならその要素、違えば空の並び" := J.list j
-reading_phrase vwJL (j : Adapter.Json) (k : String) : "{j}の項目{k}に並ぶもの" := J.l j k
+reading_phrase vwJL (j : Adapter.Json) (k : String) : "{j}の、項目{k}の要素の並び" := J.l j k
 reading_phrase vwJSome (j : Adapter.Json) : "{j}に中身があるかの印" note "null、false、空の文字などは、中身が無いとする。" := J.some? j
-reading_phrase vwJHas (j : Adapter.Json) (k : String) : "{j}の項目{k}に中身があるかの印" := J.has j k
+reading_phrase vwJHas (j : Adapter.Json) (k : String) : "{j}の、項目{k}の中身の有無の印" := J.has j k
 reading_noun vwSignFormalized : "形式化済みの印" note "検証結果が無いときに、命題のある条件に付く。" := Sign.formalized
 reading_phrase vwSignOther (s : String) : "この画面の知らない状況{s}の印" := Sign.other s
-reading_phrase vwStateName (s : Verify.Status.State) : "{s}のデータでの名前" := s.name
-reading_phrase vwRunKindName (k : Verify.Status.RunKind) : "{k}のデータでの名前" := k.name
-reading_phrase vwCorrName (c : Verify.Saved.Correspondence) : "{c}のデータでの名前" := c.name
+reading_phrase vwStateName (s : Verify.Status.State) : "証明の状況{s}をデータに書く名前" := s.name
+reading_phrase vwRunKindName (k : Verify.Status.RunKind) : "実行の終わり方{k}をデータに書く名前" := k.name
+reading_phrase vwCorrName (c : Verify.Saved.Correspondence) : "照合{c}をデータに書く名前" := c.name
 reading_noun vwRunUnsupported : "対応範囲の外による終わり方" note "終了コード 4。" := Verify.Status.RunKind.unsupported
 reading_noun vwRunUsage : "使い方の誤りによる終わり方" note "終了コード 2。" := Verify.Status.RunKind.usage
 reading_noun vwRunUnknown : "知らない終了コードによる終わり方" := Verify.Status.RunKind.unknownExit
@@ -290,7 +292,7 @@ reading_names Flowtract.Viewer.address_leads : hash => "アドレスの文字", 
 reading_names Flowtract.Viewer.reading_characters : ln => "読み下しの行"
 reading_names Flowtract.Viewer.variable_marked : disp => "表示の種類", picked => "選んだ変数", mark => "語句の見た目の指定", cls => "見た目", more => "残りの属性"
 reading_names Flowtract.Viewer.term_there : disp => "表示の種類", picked => "選んだ変数", mark => "語句の見た目の指定"
-reading_names Flowtract.Viewer.same_place_marked : xs => "命題の部分の並び"
+reading_names Flowtract.Viewer.same_place_marked : xs => "表示中の部分一覧"
 reading_names Flowtract.Viewer.keys_step : stops => "止まれる部分の並び", byLine => "行単位の移動の指定"
 reading_names Flowtract.Viewer.keys_inside : stops => "止まれる部分の並び", byLine => "行単位の移動の指定"
 reading_names Flowtract.Viewer.escape_ends : plain => "単独のキーの指定"

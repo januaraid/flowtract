@@ -124,8 +124,8 @@ def skipFrom : Nat → ByteArray → Nat → Nat → Nat
 
 def skip (b : ByteArray) (i : Nat) : Nat := skipFrom (b.size + 1) b i 0
 
-/-- The members of the object at `i`: for each its name and the place of its value. -/
-def members (b : ByteArray) (i : Nat) : List (String × Nat) :=
+/-- The members of the object at `i` before the one named `last`: for each its name and the place of its value. -/
+def membersTo (last : String) (b : ByteArray) (i : Nat) : List (String × Nat) :=
   let i := ws b i
   if at' b i != 123 then [] else go (b.size + 1) (i + 1) #[]
 where
@@ -135,10 +135,14 @@ where
       let i := ws b i
       if at' b i != 34 then acc.toList else
       let (k, j) := str b (i + 1)
+      if k == last then acc.toList else
       let j := ws b j + 1
       let e := ws b (skip b j)
       let acc := acc.push (k, j)
       if at' b e == 44 then go n (e + 1) acc else acc.toList
+
+/-- All members of the object at `i`; no member of a part has an empty name. -/
+def members (b : ByteArray) (i : Nat) : List (String × Nat) := membersTo "" b i
 
 /-- The place of the value of the member `k` of the object at `i`; what follows it is not looked at. -/
 def member (b : ByteArray) (i : Nat) (k : String) : Option Nat :=
