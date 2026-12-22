@@ -129,7 +129,7 @@ theorem stopReasons_ne {α : Type} {node : String} {r : GoogleSql.Tree.Refusals}
 
 theorem understood_ok {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.Msg} {s : GoogleSql.Tree.Stmt}
     {cols : List (String × GoogleSql.Core.SqlType)} {q : GoogleSql.Core.Rel} (h : understood D node sql m = .ok (s, cols, q)) :
-    GoogleSql.Tree.read D.env sql m = .ok s ∧ s.conv D = .ok (cols, q) := by
+    GoogleSql.Tree.read D.env sql m = .ok s ∧ s.conv D = .ok (cols, q) ∧ nameFault? (cols.map (·.1)) = none := by
   unfold understood at h
   split at h
   · exact absurd h stopReasons_ne
@@ -139,8 +139,32 @@ theorem understood_ok {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.
     · rename_i cols' q' h2
       split at h
       · cases h
-      · split at h <;> cases h
-        exact ⟨h1, h2⟩
+      · rename_i h3
+        split at h <;> cases h
+        exact ⟨h1, h2, h3⟩
+
+/-- What a list of names without a fault is. -/
+theorem nameFault_none : ∀ {l : List String}, nameFault? l = none → (∀ n ∈ l, n ≠ "" ∧ isIdent n = true) ∧ (l.map fold).Nodup
+  | [], _ => ⟨nofun, List.nodup_nil⟩
+  | n :: ns, h => by
+    unfold nameFault? at h
+    split at h; · cases h
+    rename_i h1
+    split at h; · cases h
+    rename_i h2
+    split at h; · cases h
+    split at h; · cases h
+    rename_i h4
+    obtain ⟨i1, i2⟩ := nameFault_none h
+    refine ⟨?_, ?_⟩
+    · intro m hm
+      rcases List.mem_cons.1 hm with rfl | hm
+      · exact ⟨fun e => h1 (.inl e), by simpa using h2⟩
+      · exact i1 m hm
+    · rw [List.map_cons, List.nodup_cons]
+      refine ⟨fun hm => h4 ?_, i2⟩
+      obtain ⟨m, hm, e⟩ := List.mem_map.1 hm
+      exact List.any_eq_true.2 ⟨m, hm, by simpa using e⟩
 
 /-- 意味: 読み終えたノード `d` と、そのもとになった、SQL の挙げるテーブル名つきの閉包のノード `x` の関係。 -/
 structure NodeFacts (ds : Descriptors) (rs : List Response) (f : Fixed) (env : GoogleSql.Tree.Env) (g : Graph) (x : Mentioned) (d : Done) : Prop where
@@ -151,6 +175,7 @@ structure NodeFacts (ds : Descriptors) (rs : List Response) (f : Fixed) (env : G
   reads : ∀ t ∈ d.reads, t ∈ x.names.filterMap g.resolve
   called : ∀ n ∈ x.node.declaredDeps, n ∈ f.external → ∃ c ∈ d.calls, c.fn = n ∨ c.model = some n
   columns : d.columns = d.stmt.output.map (·.1)
+  usable : nameFault? d.columns = none
 
 /-- The names and types of the converted columns are those of the output of the tree. -/
 theorem conv_columns {s : GoogleSql.Tree.Stmt} {D : GoogleSql.Tree.Decls} {cols r} (h : s.conv D = .ok (cols, r)) :
@@ -208,7 +233,7 @@ theorem nodeStep_facts {ds : Descriptors} {rs : List Response} {f : Fixed} {g : 
         split at h
         · cases h
         · rename_i s cols q hu
-          obtain ⟨h1, h2⟩ := understood_ok hu
+          obtain ⟨h1, h2, h3⟩ := understood_ok hu
           split at h
           · cases h
           · rename_i hreads
@@ -216,7 +241,7 @@ theorem nodeStep_facts {ds : Descriptors} {rs : List Response} {f : Fixed} {g : 
             · cases h
             · rename_i hcalled
               cases h
-              refine ⟨env_add _ _ _, .inr ⟨_, rfl, rfl, rfl, ?_, ?_, ?_, ?_, (conv_columns h2).1⟩⟩
+              refine ⟨env_add _ _ _, .inr ⟨_, rfl, rfl, rfl, ?_, ?_, ?_, ?_, (conv_columns h2).1, h3⟩⟩
               · simp only [Bool.not_eq_true, Bool.not_eq_false', List.all_eq_true] at hdeps
                 exact found_tables _ hdeps
               · obtain ⟨-, he⟩ := request_entry hr
@@ -592,6 +617,24 @@ theorem step_columns : ∀ n ∈ d.nodes, n.columns.map (·.1) = n.stmt.output.m
   by_cases hj : j < n.columns.length
   · rw [e7 j hj, hN.columns, ← e4, List.getElem?_eq_getElem (by simpa [← hl] using hj)]; rfl
   · rw [List.getElem?_eq_none (by simpa using hj), List.getElem?_eq_none (by simpa [← hl] using hj)]
+
+/-- 題名: 渡された変換のどのノードの出力の列にも、英字か _ で始まる普通の名前があり、大文字と小文字を区別しない重複は無い
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `n` — ノード
+* `c` — ノードの出力の列の、名前と型 -/
+theorem step_names : ∀ n ∈ d.nodes, (∀ c ∈ n.columns, c.1 ≠ "" ∧ isIdent c.1 = true) ∧ (n.columns.map (fold ·.1)).Nodup := by
+  obtain ⟨f, ds, me, -, -, -, -, -, -, -, -, -, hn⟩ := run_facts (step_done h)
+  intro n hn'
+  obtain ⟨x, -, e, hN, -, -, -, e4, -⟩ := hn n hn'
+  have hc : n.columns.map (·.1) = e.columns := by rw [(step_columns h n hn').1, hN.columns, e4]
+  obtain ⟨h1, h2⟩ := nameFault_none hN.usable
+  rw [← hc] at h1 h2
+  exact ⟨fun c hc => h1 _ (List.mem_map_of_mem hc), by simpa [List.map_map, Function.comp_def] using h2⟩
 
 /-- What is known of the node of the artifact a delivered node comes from. -/
 theorem node_facts : ∃ rep ds cs, i.reading.outcome = .delivered ∧ i.reading.report = some rep ∧
