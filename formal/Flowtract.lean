@@ -93,6 +93,12 @@ import Flowtract.GoogleSql.Tree.Doc
 import Flowtract.GoogleSql.Tree.CleanRows
 import Flowtract.GoogleSql.Tree.Realize
 import Flowtract.GoogleSql.Tree.DocClean
+import Flowtract.GoogleSql.Tree.Value
+import Flowtract.GoogleSql.Tree.Mean
+import Flowtract.GoogleSql.Tree.Sim
+import Flowtract.GoogleSql.Tree.SimExpr
+import Flowtract.GoogleSql.Tree.SimRows
+import Flowtract.GoogleSql.Tree.SimScan
 import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Tree.Sem
