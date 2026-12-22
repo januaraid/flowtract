@@ -19,7 +19,8 @@ checks what no proof covers:
   declarations of a project give the same diagnosis;
 * that texts planted in the SQL (names, a literal, a comment, functions of the user) arrive in the full
   diagnosis and not in either summary, through the executables as they are;
-* that two or more independent obstacles of one statement are all listed;
+* that two or more independent obstacles of one statement are all listed, also around a function the analyzer
+  does not know (the provisional declaration, through the real analyzer);
 * the exit codes of wrong use and of unusable input, that no output holds a path of this machine, that two
   runs give the same bytes and that nothing is written beside the artifacts;
 * that the programs of the run have no network connection while it runs (looked at a finite number of times,
@@ -184,6 +185,15 @@ def main(argv):
         file.write_text(json.dumps(compiled), encoding="utf-8")
         node = next(n for n in json.loads(delivered(["--framework", "dataform", *AXES, "--compiled", file, "--metadata", metadata, "--target", "flowtract-fixture.mart.valid_orders", "--format", "json"], "three operands"))["nodes"] if n["name"].endswith(".valid_orders"))
         check({"construct aggregate_scan", "operator count_star", "operator and"} <= {x["feature"] for x in node["obstacles"]}, f"three operands: {[x['feature'] for x in node['obstacles']]}")
+        # functions the analyzer does not know: declared provisionally, the second one fits only as a STRING
+        target["query"] = f"SELECT canaryfn(order_id) AS a, LOWER(`flowtract-fixture.raw.canarymodel`(order_id)) AS b, COUNT(*) AS n FROM {source} GROUP BY 1, 2"
+        file.write_text(json.dumps(compiled), encoding="utf-8")
+        node = next(n for n in json.loads(delivered(["--framework", "dataform", *AXES, "--compiled", file, "--metadata", metadata, "--target", "flowtract-fixture.mart.valid_orders", "--format", "json"], "unknown functions"))["nodes"] if n["name"].endswith(".valid_orders"))
+        seen = {(x["feature"], x["basis"]) for x in node["obstacles"]}
+        check(("construct aggregate_scan", "provisional") in seen, f"unknown functions: {sorted(seen)}")
+        check(sum("not known to the analyzer" in x["detail"] for x in node["obstacles"]) == 2, "unknown functions: not both are named")
+        check(not any("flowtract_provisional" in x["detail"] for x in node["obstacles"]), "unknown functions: the provisional declaration is shown as an obstacle")
+        check(not node.get("columns") and RANGE not in node["classes"], f"unknown functions: {node.get('columns')}, {node['classes']}")
         for what, sql in statements.items():
             target["query"] = sql
             file.write_text(json.dumps(compiled), encoding="utf-8")

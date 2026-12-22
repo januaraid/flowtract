@@ -39,6 +39,8 @@ What stands in the way (feature — class — nodes, final tables):
       in flowtract-fixture.mart.events_insert_overwrite, flowtract-fixture.mart.events_microbatch, flowtract-fixture.mart.orders_expression_key, flowtract-fixture.mart.orders_merge_columns, flowtract-fixture.mart.orders_string_key
   construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature — 12, 11
       in flowtract-fixture.mart.events_since_cutoff, flowtract-fixture.mart.orders_current, flowtract-fixture.staging.order_events_log, flowtract-fixture.mart.events_protected, flowtract-fixture.mart.events_protected_flag_branch, …
+  construct cast (CAST or an implicit conversion of a type) — unsupported feature — 3, 2
+      in model.shop.eph_recent_orders, flowtract-fixture.mart.events_since_cutoff, flowtract-fixture.mart.orders_via_ephemeral
   construct join_scan (JOIN, or several tables in FROM) — unsupported feature — 1, 1
       in flowtract-fixture.mart.customer_revenue
   construct subquery_expr (a subquery in an expression (IN, EXISTS, a scalar subquery)) — unsupported feature — 10, 9
@@ -159,6 +161,7 @@ Nodes:
       kind of node without a formal meaning — unsupported feature [artifact]: node kind: model/ephemeral/sql
       type TIMESTAMP — unsupported feature [analysis]: an expression of type TIMESTAMP, which has no value semantics
       operator greater_or_equal (>=) — unsupported feature [analysis]: function GoogleSQL:$greater_or_equal (in SQL: >=) (signature number 108) with signature (with types without a rule) has no entry in the function registry
+      construct cast (CAST or an implicit conversion of a type) — unsupported feature [analysis]: the analyzer's answer has has_explicit_type = true in ResolvedLiteralProto; only false has a rule
   flowtract-fixture.mart.orders_flag_table (table) — unsupported feature
       depends on flowtract-fixture.raw.orders
       another setting — unsupported feature [artifact]: compiled code under the full-refresh flag: differs from the compiled code without the flag: the SQL of a table or view depends on the flag of a run
@@ -186,6 +189,7 @@ Nodes:
       type STRING — unsupported feature [analysis, incremental query]: the statement outputs a column of this type, which has no value semantics
       type TIMESTAMP — unsupported feature [analysis, fullRefresh query]: an expression of type TIMESTAMP, which has no value semantics
       operator greater_or_equal (>=) — unsupported feature [analysis, fullRefresh query]: function GoogleSQL:$greater_or_equal (in SQL: >=) (signature number 108) with signature (with types without a rule) has no entry in the function registry
+      construct cast (CAST or an implicit conversion of a type) — unsupported feature [analysis, fullRefresh query]: the analyzer's answer has has_explicit_type = true in ResolvedLiteralProto; only false has a rule
       type STRING — unsupported feature [analysis, fullRefresh query]: the statement outputs a column of this type, which has no value semantics
   flowtract-fixture.mart.orders_current (incremental table) — unsupported feature
       depends on flowtract-fixture.raw.orders
@@ -304,6 +308,7 @@ Nodes:
       construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [analysis]: the analyzer's answer has a node of kind resolved_aggregate_scan_base_node (in SQL: GROUP BY, DISTINCT or an aggregate function), in googlesql.AnyResolvedScanProto, for which no rule exists
       construct with_ref_scan (a reference to a WITH table) — unsupported feature [analysis]: the analyzer's answer has a node of kind resolved_with_ref_scan_node (in SQL: a reference to a WITH table), in googlesql.AnyResolvedScanProto, for which no rule exists
       function SUM — unsupported feature [analysis]: function GoogleSQL:sum (signature number 1410) with signature (INT64) -> INT64 has no entry in the function registry
+      construct cast (CAST or an implicit conversion of a type) — unsupported feature [analysis]: the analyzer's answer has has_explicit_type = true in ResolvedLiteralProto; only false has a rule
   test.shop.unique_orders_merge_columns_order_id.2155999efe (test or assertion) — not analysed: a test creates no table
   test.shop.not_null_orders_merge_columns_order_id.649fc20f3e (test or assertion) — not analysed: a test creates no table
   unit_test.shop.order_events_log.order_events_log_incremental_branch (test or assertion) — not analysed: a test creates no table
@@ -351,7 +356,8 @@ Warnings of the reading (to be confirmed outside Flowtract):
 How to read this:
   * The classes: within the technical range — the conversion delivers; additional definition needed — a function whose meaning has to be stated from outside (an external contract); unsupported feature — a feature the present version gives no meaning to; cannot be determined — information is missing or the statement could not be analysed. Several can hold for one table; every obstacle found is listed.
   * Where a statement was analysed, every construct and function of it without a rule is listed. Where it was not (basis syntaxOnly), from the words of the SQL text only: the statement was not analysed, types and implicit conversions are not known, and what was not found is not excluded.
-  * A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Further obstacles of such a statement cannot be seen.
+  * Basis provisional: from an analysis in which a function the analyzer does not know was declared provisionally, with any arguments and an assumed result type: what depends on that type, the output columns among it, is not known, and what was not found is not excluded. It is done for the diagnosis only, to see what stands around the call, and never puts a table within the range. For a table function this is not possible: beyond the words of the SQL nothing of that statement is known.
+  * A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Obstacles of such a statement can be missing from the list.
   * Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.
   * Tests and assertions create no table; their SQL is not analysed. The code of a Python model is no SQL and is not looked at.
   * The final tables are the tables and views no other table or view of the project declares as a dependency; whether they are the ones that matter is for the people who own the pipeline.

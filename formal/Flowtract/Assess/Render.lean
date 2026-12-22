@@ -30,7 +30,9 @@ def notes : List String :=
       " — information is missing or the statement could not be analysed. Several can hold for one table; every obstacle found is listed.",
     "Where a statement was analysed, every construct and function of it without a rule is listed. Where it was not (basis syntaxOnly), " ++
       Basis.text .syntaxOnly ++ ".",
-    "A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Further obstacles of such a statement cannot be seen.",
+    "Basis provisional: " ++
+      Basis.text .provisional ++ ". It is done for the diagnosis only, to see what stands around the call, and never puts a table within the range. For a table function this is not possible: beyond the words of the SQL nothing of that statement is known.",
+    "A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Obstacles of such a statement can be missing from the list.",
     "Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.",
     "Tests and assertions create no table; their SQL is not analysed. The code of a Python model is no SQL and is not looked at.",
     "The final tables are the tables and views no other table or view of the project declares as a dependency; whether they are the ones that matter is for the people who own the pipeline." ]

@@ -809,7 +809,7 @@ theorem read_written {env : Env} {m : Msg} {s : Stmt} (h : read env m = .ok s) :
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
-* `m`, `m'` — 解析器の答え
+* `m`、`m'` — 解析器の答え
 * `s` — 読んだ木 -/
 theorem read_determines {env : Env} {m m' : Msg} {s : Stmt}
     (h : read env m = .ok s) (h' : read env m' = .ok s) : eraseMsg m = eraseMsg m' :=

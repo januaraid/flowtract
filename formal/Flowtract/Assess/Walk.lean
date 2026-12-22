@@ -1,5 +1,6 @@
 import Flowtract.Assess.Tokens
 import Flowtract.Translate
+import Flowtract.GoogleSql.Tree.Read
 
 /-!
 # Flowtract.Assess.Walk — what the analyzer's answer about one statement shows
@@ -13,12 +14,15 @@ supported range:
   from the same definitions `flowtract translate` runs;
 * **its output columns** (`outputColumns?`), so that the nodes that read it can be analysed.
 
-**The refusals may be incomplete.** The rules stop at the first obstacle of the part they
-read. They are therefore applied to the whole statement and again to every scan inside it, and
-every function, the kind and the type of every expression and the type of every output column is looked up on
-its own; an obstacle in an expression above another obstacle of
-the same scan can still be missing. This loses no verdict: "within the range" comes from the
-conversion, never from an empty list of refusals (`Flowtract.Assess.Sound`).
+**Two readers, until the product has one.** The conversion of the product today reads with
+`GoogleSql.Resolved`, which stops at its first obstacle and knows fewer kinds of nodes than the
+reader `GoogleSql.Tree`, which reports every reason. The conversion decides the range, so an
+obstacle for it has to be listed even where the newer reader has a rule already. Therefore
+`refusals` applies the rules of the product again to every scan and expression, and `treeReasons`
+adds what the newer reader finds. When the product reads with `GoogleSql.Tree`, `refusals` goes.
+
+The list may still be incomplete: the content of a field without a rule is not read. This loses no
+verdict: "within the range" comes from the conversion, never from an empty list.
 -/
 
 namespace Flowtract.Assess
@@ -196,52 +200,49 @@ def simpleTypes : List (String × Schema.ColType) :=
     ("TYPE_TIMESTAMP", .timestamp), ("TYPE_INTERVAL", .interval), ("TYPE_JSON", .json),
     ("TYPE_GEOGRAPHY", .geography)]
 
-/-- 意味: 解析器の型を、テーブルの宣言の型にする。配列は、要素の型と「繰り返し」になる。知らない型は
-「なし」。`fuel` は入れ子の深さの残り。 -/
-def colType? : (fuel : Nat) → Msg → Option (Schema.ColType × Schema.Mode)
+/-- 意味: 解析器の型（読み取った木の型）を、テーブルの宣言の型にする。配列は、要素の型と「繰り返し」に
+なる。知らない型は「なし」。`fuel` は入れ子の深さの残り。 -/
+def colType? : (fuel : Nat) → GoogleSql.Tree.Ty → Option (Schema.ColType × Schema.Mode)
   | 0, _ => none
-  | fuel + 1, m =>
-    match enumOf m "type_kind" with
-    | none => none
-    | some "TYPE_ARRAY" =>
-      match (msgOf m "array_type").bind (msgOf · "element_type") with
-      | some e =>
-        match colType? fuel e with
-        | some (t, .nullable) => some (t, .repeated)
-        | _ => none
-      | none => none
-    | some "TYPE_RANGE" =>
-      match (msgOf m "range_type").bind (msgOf · "element_type") with
-      | some e => (colType? fuel e).map fun x => (.range x.1, .nullable)
-      | none => none
-    | some "TYPE_STRUCT" =>
-      match msgOf m "struct_type" with
-      | none => none
-      | some s =>
-        let fields := ((s.get? "field").getD []).mapM fun v =>
-          match v with
-          | .msg f =>
-            match (msgOf f "field_type").bind (colType? fuel) with
-            | some (t, mode) => some (Schema.Field.mk ((strOf f "field_name").getD "") t mode)
-            | none => none
-          | _ => none
-        fields.map fun fs => (.struct fs, .nullable)
-    | some k => (simpleTypes.lookup k).map fun t => (t, .nullable)
+  | fuel + 1, t =>
+    match t with
+    | .simple k => (simpleTypes.lookup ("TYPE_" ++ k)).map fun t => (t, .nullable)
+    | .array e =>
+      match colType? fuel e with
+      | some (t, .nullable) => some (t, .repeated)
+      | _ => none
+    | .struct fs =>
+      (fs.mapM fun (f : String × GoogleSql.Tree.Ty) =>
+        (colType? fuel f.2).map fun x => Schema.Field.mk f.1 x.1 x.2).map fun fs => (.struct fs, .nullable)
+    | .enum .. => none
 
 /-- 意味: 解析器の答えが述べる、文の出力の列（名前と型、書かれた順）。読み取りの規則が断る文に
-ついても求める。求められない型の列が 1 つでもあれば「なし」。 -/
+ついても求める（`GoogleSql.Tree.outputColumns?`）。求められない型の列が 1 つでもあれば「なし」。 -/
 def outputColumns? (m : Msg) : Option (List Schema.Column) := do
-  let any ← msgOf m "resolved_statement"
-  let stmt ← msgOf any "resolved_query_stmt_node"
-  ((stmt.get? "output_column_list").getD []).mapM fun v =>
-    match v with
-    | .msg o => do
-      let name ← strOf o "name"
-      let col ← msgOf o "column"
-      let ty ← msgOf col "type"
-      let (t, mode) ← colType? Schema.maxDepth ty
-      pure { name := name, type := t, mode := mode }
-    | _ => none
+  (← GoogleSql.Tree.outputColumns? m).mapM fun c => do
+    let (t, mode) ← colType? Schema.maxDepth c.2
+    pure { name := c.1, type := t, mode := mode }
+
+/-! ## The reader that reports every obstacle -/
+
+/-- What the reader of `Flowtract.GoogleSql.Tree` is told about functions and types: those the
+conversion of the product has a meaning for today.
+
+意味: 理由をすべて挙げる読み取り（`GoogleSql.Tree.read`）に渡す、関数と型の情報。いまの製品の変換が
+意味を与えているものだけを使えるとする。 -/
+def treeEnv : GoogleSql.Tree.Env where
+  call kind name sig :=
+    if kind = .scalar ∧ (GoogleSql.Resolved.builtin? name sig.context).isSome then []
+    else [.function name sig.context]
+  type t := t = .simple "BOOL" ∨ t = .simple "INT64"
+  foldedCasts := false
+
+/-- 意味: 理由をすべて挙げる読み取りが、文を断る理由。表の走査が並べる列の型は、式が読むとは限らない
+ので除く（読まれた列は、式の型として挙がる）。 -/
+def treeReasons (m : Msg) : List GoogleSql.Tree.ReadRefusal :=
+  ((GoogleSql.Tree.read treeEnv m).reasons.filter fun
+    | .noValueRead .. => false
+    | _ => true).eraseDups
 
 end Walk
 

@@ -1115,7 +1115,9 @@ formal model. What it rests on and does not establish:
   `flowtract-translate --assess` unchanged. Not proved: that the walk over a refused statement
   finds every further obstacle (it finds the one the conversion states,
   `Assess.refusals_first`), and what the words of a statement the analyzer rejects mean (the
-  basis `syntaxOnly`). Neither can put a target within the range.
+  basis `syntaxOnly`), and that the obstacles seen after a provisional declaration of an unknown
+  function (basis `provisional`) are those of the statement with the real function. None of
+  these can put a target within the range.
 * **The Lean rendering.** That the Lean source of `Translation.render` elaborates to the
   model it was rendered from is checked by building the rendering of the fixture, not
   proved.

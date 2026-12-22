@@ -26,6 +26,10 @@ features:
       inSql: GROUP BY, DISTINCT or an aggregate function
       class: unsupported feature
       blocking: true
+  - construct cast
+      inSql: CAST or an implicit conversion of a type
+      class: unsupported feature
+      blocking: true
   - construct join_scan
       inSql: JOIN, or several tables in FROM
       class: unsupported feature

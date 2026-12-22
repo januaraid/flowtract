@@ -1,5 +1,6 @@
 import Flowtract.Assess.Attempt
 import Flowtract.Assess.Walk
+import Flowtract.Assess.Provisional
 import Flowtract.Assess.Metadata
 
 /-!
@@ -87,6 +88,7 @@ inductive Basis where
   | artifact
   | analysis
   | syntaxOnly
+  | provisional
   | conversion
   deriving DecidableEq, Repr
 
@@ -94,6 +96,7 @@ def Basis.word : Basis → String
   | .artifact => "artifact"
   | .analysis => "analysis"
   | .syntaxOnly => "syntaxOnly"
+  | .provisional => "provisional"
   | .conversion => "conversion"
 
 /-- What a basis establishes, and what it does not. -/
@@ -102,6 +105,8 @@ def Basis.text : Basis → String
   | .analysis => "from the analysis of the statement"
   | .syntaxOnly =>
     "from the words of the SQL text only: the statement was not analysed, types and implicit conversions are not known, and what was not found is not excluded"
+  | .provisional =>
+    "from an analysis in which a function the analyzer does not know was declared provisionally, with any arguments and an assumed result type: what depends on that type, the output columns among it, is not known, and what was not found is not excluded"
   | .conversion => "from the conversion into the formal model"
 
 /-- 意味: ノードのどのクエリか。作成のクエリ、増分クエリ、全件更新のクエリ。 -/
@@ -171,15 +176,41 @@ theorem classesOf_ne_nil (converted : Bool) (os : List Obstacle) : classesOf con
 /-- 意味: 値の意味論が扱わない型の種類の名前（`TYPE_STRING` など）から。 -/
 def ofKind (k : String) : Feature := Feature.ofType ((Feature.after? "TYPE_" k).getD k)
 
+/-- 意味: 規則の無いフィールド（メッセージ `m` の `f`）が、何についてのものか。値（`ValueProto`）の
+フィールドは、その型についてのものである。 -/
+def ofField (m f : String) : Feature :=
+  if f = "has_explicit_type" then Feature.ofArm "cast"
+  else match m == "ValueProto", f.splitOn "_value" with
+    | true, [kind, ""] => Feature.ofType (Feature.upper kind)
+    | _, _ => Feature.ofArm f
+
 /-- 意味: 読み取りの拒否が、何についてのものか。 -/
 def ofReadRefusal : GoogleSql.Resolved.ReadRefusal → Feature
-  | .field _ f => if f = "has_explicit_type" then Feature.ofArm "cast" else Feature.ofArm f
+  | .field m f => ofField m f
   | .value _ f _ _ => if f = "has_explicit_type" then Feature.ofArm "cast" else Feature.ofArm f
   | .node _ arm => Feature.ofArm arm
   | .exprType k => ofKind k
   | .noValueRead _ _ k => ofKind k
   | .function n _ _ => Feature.ofAnalyzerFunction n
   | .inconsistent _ _ => .matter .toolFailure
+
+/-- 意味: 理由をすべて挙げる読み取りの拒否が、何についてのものか。 -/
+def ofTreeRefusal : GoogleSql.Tree.ReadRefusal → Feature
+  | .field m f => ofField m f
+  | .value _ f _ _ => if f = "has_explicit_type" then Feature.ofArm "cast" else Feature.ofArm f
+  | .node _ arm => Feature.ofArm arm
+  | .exprType k | .noValueRead _ _ k => ofKind (String.ofList (k.toList.takeWhile fun c => c != '<' && c != ' '))
+  | .function n _ => Feature.ofAnalyzerFunction n
+  | .external _ n => Feature.ofSqlFunction (Feature.upper n)
+  | .inconsistent _ _ => .matter .toolFailure
+
+/-- 意味: `found` に、理由をすべて挙げる読み取りが見つけた妨げを加える。同じものについての妨げは
+1 つでよい。名前の付かない構文は、説明が違えば別の妨げである。 -/
+def withTree (part : Part) (basis : Basis) (m : Proto.Msg) (found : List Obstacle) : List Obstacle :=
+  (Walk.treeReasons m).foldl (fun acc e =>
+    let o : Obstacle := ⟨ofTreeRefusal e, some part, basis, e.describe⟩
+    if acc.any fun x => x.feature == o.feature && (o.feature != .otherConstruct || x.detail == o.detail) then acc
+    else acc ++ [o]) found
 
 /-- 意味: 変換の拒否が、何についてのものか。 -/
 def ofRefusal (r : GoogleSql.Resolved.Refusal) : Feature :=
@@ -322,7 +353,14 @@ def notFound? (message : String) : Option String :=
       match Feature.after? "unction not found: " (String.ofList (c :: cs)) with
       | some rest => some (rest.toList.takeWhile fun x => x != ' ' && x != ';')
       | none => go cs
-  (go message.toList).map fun name => String.ofList (name.filter (· != '`'))
+  (go message.toList).map String.ofList
+
+/-- 意味: 解析器が知らない関数による妨げ。`path` は名前の部分の並び。 -/
+def ofUnknown (part : Part) (path : List String) : Obstacle :=
+  let name := ".".intercalate path
+  ⟨Feature.ofSqlFunction (Feature.upper name), some part, .analysis,
+    "the function " ++ name ++
+      " is not known to the analyzer: a function defined outside, or a built-in function this version does not support"⟩
 
 /-- 意味: 解析器の拒否・失敗による妨げ。拒否は「解析器が文を拒否した」とし、対応していない機能だとは
 決めつけない（SQL の誤り、宣言した列の誤り、この解析器が知らない機能のどれかである）。解析器が、関数が
@@ -332,9 +370,7 @@ def ofAnswerStop (part : Part) : Stop → List Obstacle
   | .stopped (.unsupported _) m =>
     ⟨.matter .rejected, some part, .analysis, m⟩ ::
       match notFound? m with
-      | some name => [⟨Feature.ofSqlFunction (Feature.upper name), some part, .analysis,
-          "the function " ++ name ++
-            " is not known to the analyzer: a function defined outside, or a built-in function this version does not support"⟩]
+      | some name => [ofUnknown part (Provisional.pathOf name)]
       | none => []
   | s => [ofStop (some part) s]
 
@@ -360,8 +396,34 @@ def analysed (part : Part) (node : String) (tables : List Schema.Table) (reads :
         | .ok _ => [ofStop (some part) stop]
       | [], .error e => [⟨ofReadRefusal e, some part, .analysis, e.describe⟩]
       | es, _ => es.map fun e => ⟨ofReadRefusal e, some part, .analysis, e.describe⟩
+    let found := withTree part .analysis m found
     let obstacles := found ++ output.filter fun o => !found.any (·.feature == o.feature)
     { part, used, basis := .analysis, reads, obstacles, converted := false, columns := raw }
+
+/-- 意味: 解析器が、行ごとの関数を知らないと述べて文を断ったときの、その関数の名前の部分の並び。
+テーブル関数では「なし」（列が分からないので、仮に宣言しても解析できない）。 -/
+def unknownScalar? : Stop → Option (List String)
+  | .stopped (.unsupported _) m =>
+    if (m.splitOn "able-valued function not found: ").length > 1 then none
+    else (notFound? m).map Provisional.pathOf
+  | _ => none
+
+/-- 意味: 知らない関数を仮に宣言して解析できた文の診断。断られたことと知らない関数は、妨げのまま残る。
+仮定した型についての妨げは挙げない。変換できたとは決して言わず、出力の列も下流に渡さない。 -/
+def lookedBehind (part : Part) (reads : List String) (why : List Obstacle) (ds : List Provisional.Declared)
+    (m : Proto.Msg) : PartReport :=
+  let unknown := (ds.map (ofUnknown part ·.path)).filter fun o => !why.any (·.detail == o.detail)
+  let assumed := ds.map fun d => Feature.ofType d.result
+  let ours (o : Obstacle) : Bool := assumed.contains o.feature ||
+    (o.detail.splitOn (Provisional.group ++ ":")).length > 1
+  let present := (Walk.refusals m).map fun e =>
+    (⟨ofReadRefusal e, some part, .provisional, e.describe⟩ : Obstacle)
+  let seen := (withTree part .provisional m present).filter fun o => !ours o
+  let start := why ++ unknown
+  { part, basis := .provisional, reads, converted := false, columns := none
+    used := ((Walk.features m).filter (fun f => f != .userFunction && !assumed.contains f) ++
+      ds.map fun d => Feature.ofSqlFunction (Feature.upper (".".intercalate d.path))).eraseDups
+    obstacles := start ++ seen.filter fun o => !start.any (·.feature == o.feature) }
 
 /-- What is known about a table a query reads. -/
 inductive Known where
@@ -393,6 +455,29 @@ def known (p : Project) (done : Std.HashMap String NodeReport) (part : Part) (na
 inductive Progress (α : Type) where
   | need (requests : List Translate.Request)
   | done (a : α)
+
+/-- 意味: 解析器が知らない行ごとの関数があるとき、それを仮に宣言してもう一度解析を求め、文のほかの所に
+ある妨げを調べる（`Provisional`）。`id` は元の要求の識別名、`why` は元の拒否。解析できなければ、字面から
+分かることだけを答える。 -/
+def lookBehind (p : Project) (pool : Pool) (node : String) (tables : List Schema.Table) (part : Part)
+    (sql : String) (reads : List String) (id : String) (why : List Obstacle) :
+    (fuel : Nat) → List Provisional.Declared → Option (List Provisional.Declared) → Progress PartReport
+  | fuel + 1, _, some ds =>
+    let id' := id ++ "/provisional/" ++ toString fuel
+    let giveUp := unanalysed part sql reads
+      (why ++ (ds.map (ofUnknown part ·.path)).filter fun o => !why.any (·.detail == o.detail))
+    match answer p pool node id' .analyze with
+    | .ok (some (m, _)) => .done (lookedBehind part reads why ds m)
+    | .error s => lookBehind p pool node tables part sql reads id why fuel ds (Provisional.next ds (unknownScalar? s))
+    | .ok none =>
+      match Provisional.request tables sql ds with
+      | .error _ => .done giveUp
+      | .ok m =>
+        match Translate.encodeRequest p.descriptors id' .analyze m with
+        | .ok r => .need [r]
+        | .error _ => .done giveUp
+  | _, tried, _ => .done (unanalysed part sql reads
+      (why ++ (tried.map (ofUnknown part ·.path)).filter fun o => !why.any (·.detail == o.detail)))
 
 /-- **The diagnosis of one query.** The tables handed to the analyzer are, for a creation
 query whose dependencies are all known, those of `Translate.nodeTables`: the declared
@@ -432,7 +517,12 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
       else
         let id := requestId Translate.analyzeId part n.name
         match answer p pool n.name id .analyze with
-        | .error s => .done (unanalysed part sql reads (ofAnswerStop part s))
+        | .error s =>
+          let why := ofAnswerStop part s
+          match unknownScalar? s with
+          | none => .done (unanalysed part sql reads why)
+          | some path => lookBehind p pool n.name tables part sql reads id why Provisional.attempts []
+              (Provisional.next [] (some path))
         | .ok (some (m, _)) => .done (analysed part n.name tables reads m)
         | .ok none =>
           match Translate.analyzeRequestOf p.descriptors tables n.name sql with
@@ -539,7 +629,7 @@ A round loses no node: every node is finished or still waiting.
 * `p`、`pool` — 診断の対象と、これまでの答え
 * `l` — まだ見ていないノード
 * `s`、`rs` — それまでの状態と要求
-* `n` — ノード -/
+* `x` — ノードの名前 -/
 theorem advance_keeps (p : Project) (pool : Pool) (l : List RawNode) (s : State)
     (rs : List Translate.Request) (x : String)
     (h : x ∈ l.map (·.name) ∨ x ∈ s.waiting.map (·.name) ∨ x ∈ s.finished.map (·.name)) :
