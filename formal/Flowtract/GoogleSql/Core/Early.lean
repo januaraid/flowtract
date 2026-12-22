@@ -113,7 +113,7 @@ inductive Rel.Early : Rel → Choice → Site → Cells → List Cells → Prop
       Early (.rowwise f consts m q) ch s out
         (t.zipIdx.flatMap fun x => Den.rowwiseCells (fun i r => extRun w f consts s i [r]) (n x.2) x.1)
   | table {f consts q ch s out t rows} (n : Nat) : Early q (ch.kid 0) (s.at 0) out t → fullRows? t = some rows →
-      rows ≠ [] → 1 ≤ n → Early (.table f consts q) ch s out ((Den.outRows (extRun w f consts s n rows)).map Row.full)
+      rows ≠ [] → 1 ≤ n → Early (.table f consts q) ch s out ((Den.outRows (tableRun w f consts ch s n rows)).map Row.full)
 
 /-- **Rows an expression above the query may be evaluated on.**
 
@@ -256,9 +256,9 @@ inductive Rel.Fault : Rel → Choice → Site → Cells → Prop
       (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ i →
       Den.extErrs (extRun w f consts s i [r]) ≠ [] → Fault (.rowwise f consts m q) ch s out
   | table {f consts q ch s out} : (q.den w db (ch.kid 0) (s.at 0) out).ok = true →
-      Den.extErrs (extRun w f consts s 0 (q.kept w db (ch.kid 0) (s.at 0) out)) ≠ [] → Fault (.table f consts q) ch s out
+      Den.extErrs (tableRun w f consts ch s 0 (q.kept w db (ch.kid 0) (s.at 0) out)) ≠ [] → Fault (.table f consts q) ch s out
   | tableEarly {f consts q ch s out t rows n} : q.Early w db (ch.kid 0) (s.at 0) out t → fullRows? t = some rows →
-      rows ≠ [] → 1 ≤ n → Den.extErrs (extRun w f consts s n rows) ≠ [] → Fault (.table f consts q) ch s out
+      rows ≠ [] → 1 ≤ n → Den.extErrs (tableRun w f consts ch s n rows) ≠ [] → Fault (.table f consts q) ch s out
   /-- Something below. -/
   | input {q q' i s' ch s out} : (q', i, s') ∈ q.inputs s → Fault q' (ch.kid i) s' out → Fault q ch s out
 end Reference
@@ -330,6 +330,9 @@ theorem aggSpec_same {aggs : List AggCall} {ch ch' : Choice} (h : ch.Same ch') (
 theorem winRun_same {f : WinFn} {ch ch' : Choice} (h : ch.Same ch') (s : Site) :
     winRun w f ch s = winRun w f ch' s := by unfold winRun; rw [h.here]
 
+theorem tableRun_same {f : Callee} {consts : Row} {ch ch' : Choice} (h : ch.Same ch') (s : Site) :
+    tableRun w f consts ch s = tableRun w f consts ch' s := by unfold tableRun; rw [h.here]
+
 theorem subVal_core {k : SubKind} {d d' : Den} (h : d.core = d'.core) :
     (Den.subVal k d).val = (Den.subVal k d').val ∧ (Den.subVal k d).ok = (Den.subVal k d').ok := by
   simp only [Den.core, Prod.mk.injEq] at h
@@ -357,7 +360,7 @@ theorem append_core {one one' : Nat → Cells → EDen} {more more' : Nat → Ce
 **早く行う計算は、結果の行にも、成功するかどうかにも影響しない。** -/
 theorem Rel.den_core : ∀ (q : Rel) {ch ch' : Choice}, ch.Same ch' → ∀ (s : Site) (out : Cells),
     (q.den w db ch s out).core = (q.den w db ch' s out).core
-  | .scan _, _, _, _, _, _ => rfl
+  | .scan _, _, _, h, _, _ => by unfold Rel.den; rw [h.here]
   | .values _ _, _, _, _, _, _ => rfl
   | .filter p q, ch, ch', h, s, out => by
     have ih := q.den_core (h.kid 0) s out
@@ -424,7 +427,7 @@ theorem Rel.den_core : ∀ (q : Rel) {ch ch' : Choice}, ch.Same ch' → ∀ (s :
   | .table f consts q, ch, ch', h, s, out => by
     have ih := q.den_core (h.kid 0) (s.at 0) out
     simp only [Den.core, Prod.mk.injEq] at ih
-    simp only [Den.core, Rel.den, Den.table, ih.1, ih.2]
+    simp only [Den.core, Rel.den, Den.table, tableRun_same h, ih.1, ih.2]
 
 theorem Rel.kept_same (q : Rel) {ch ch' : Choice} (h : ch.Same ch') (s : Site) (out : Cells) :
     q.kept w db ch' s out = q.kept w db ch s out := (Prod.mk.inj (q.den_core h s out)).1.symm
@@ -716,7 +719,10 @@ theorem Rel.early_late {q : Rel} {ch : Choice} {s : Site} {out : Cells} {t : Lis
   | @table f consts q ch s out t rows n _ hr hne hn ih =>
     obtain ⟨c, h, hl⟩ := ih
     refine ⟨ch.early (fun _ => .pick t) (fun _ => n - 1) default (ch.setKid 0 c), Choice.early_same (Choice.setKid_same h), ?_⟩
-    simp only [Rel.den, Den.table, Choice.early, Choice.kid, Choice.here, Choice.setKid_self, hl, hr]
+    have ha : tableRun w f consts (ch.early (fun _ => .pick t) (fun _ => n - 1) default (ch.setKid 0 c)) s =
+      tableRun w f consts ch s := rfl
+    simp only [Rel.den, Den.table, ha]
+    simp only [Choice.early, Choice.kid, Choice.here, Choice.setKid_self, hl, hr]
     cases rows with
     | nil => exact absurd rfl hne
     | cons r rs => simp only [Nat.add_sub_cancel' hn]
@@ -1211,7 +1217,9 @@ theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h 
     obtain ⟨c, h, hl⟩ := Rel.early_late ht
     refine ⟨ch.early (fun _ => .pick t) (fun _ => n - 1) default (ch.setKid 0 c), Choice.early_same (Choice.setKid_same h),
       fun h0 => he ?_⟩
-    simp only [Rel.den, Den.table, List.append_eq_nil_iff] at h0
+    have ha : tableRun w f consts (ch.early (fun _ => .pick t) (fun _ => n - 1) default (ch.setKid 0 c)) s =
+      tableRun w f consts ch s := rfl
+    simp only [Rel.den, Den.table, ha, List.append_eq_nil_iff] at h0
     have h0 := h0.2
     simp only [Choice.early, Choice.kid, Choice.here, Choice.setKid_self, hl, hr] at h0
     cases rows with
