@@ -164,30 +164,33 @@ def Ctx.hiddenLines (c : Ctx) (k : String) (R : Reading) : List Nat :=
   (if c.isOpen (techKey k) then [] else R.technical)
     ++ (R.folds.filter fun f => !c.isOpen (lineKey k f.1) true).flatMap (·.2)
 
+/-- One line of a reading: the button that folds what is below it, its head, its segments. -/
+def Ctx.readingLine (c : Ctx) (k : String) (o : Of) (i : Nat) (ln : String × List (String × Nat)) (fold : Option (Nat × List Nat))
+    (hidden : Bool) : Node :=
+  el .div ((match fold with
+      | some (l, ls) =>
+        let o' := c.isOpen (lineKey k l) true
+        [.el .button [.cls "fd" false false, .button, .expanded o', .tab false,
+            .label s!"この行の下の入れ子（{ls.length} 行）を畳む・開く", .title ((if o' then "畳む" else "開く") ++ s!"（下の {ls.length} 行）")]
+          { click := [.put [lineKey k l] (!o')], stop := true, span := l :: ls } []]
+      | none => [])
+      ++ [headEl ln.1, el .span (ln.2.map fun s => segEl c.P o s (some k) (c.ui.picks.lookup k) true) "rb"]) "rl"
+    (.mark .line (toString i) :: (if hidden then [.hide] else [])
+      ++ match fold with | some (l, _) => if c.isOpen (lineKey k l) true then [] else [.mark .folded ""] | none => [])
+
 /-- A reading: one element per line, one per segment. `k` names it on its page. -/
 def Ctx.readingView (c : Ctx) (k : String) (o : Of) : Node :=
   let R := o.R
   let fs := R.folds
   let tech := R.technical
   let hidden := c.hiddenLines k R
-  let picked := c.ui.picks.lookup k
   let techOpen := c.isOpen (techKey k)
   let target := J.get R.raw "target"
   let techEl : H := [el .div ([button [.put [techKey k] (!techOpen)] [techLabel R] "techb" [.expanded techOpen]]
     ++ when (J.has target "columns") [columnsTable ((cols (J.get target "columns")).map fun x => (x.1, x.2.1, "")) (J.s target "table") (!techOpen)])
     "tech"]
   let rows := R.lines.toList.zipIdx.flatMap fun (ln, i) =>
-    let f := fs.find? (·.1 == i)
-    let row := el .div ((match f with
-        | some (l, ls) =>
-          let o' := c.isOpen (lineKey k l) true
-          [.el .button [.cls "fd" false false, .button, .expanded o', .tab false,
-              .label s!"この行の下の入れ子（{ls.length} 行）を畳む・開く", .title ((if o' then "畳む" else "開く") ++ s!"（下の {ls.length} 行）")]
-            { click := [.put [lineKey k l] (!o')], stop := true, span := l :: ls } []]
-        | none => [])
-        ++ [headEl ln.1, el .span (ln.2.map fun s => segEl c.P o s (some k) picked true) "rb"]) "rl"
-      (.mark .line (toString i) :: (if hidden.contains i then [.hide] else [])
-        ++ match f with | some (l, _) => if c.isOpen (lineKey k l) true then [] else [.mark .folded ""] | none => [])
+    let row := c.readingLine k o i ln (fs.find? (·.1 == i)) (hidden.contains i)
     if tech.head? == some i then techEl ++ [row] else [row]
   .el .div [.cls "rd" false false, .disp .reading, .role "group", .label "読み下し（矢印キーで部分を移る。Enter で用語の説明）"]
     { walk := some (k, true) } ((if J.has target "why" then [meta' [J.s target "why"]] else []) ++ rows)

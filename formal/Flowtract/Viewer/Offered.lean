@@ -376,11 +376,27 @@ end
 
 /-! ## What is on the screen in every running state -/
 
-/-- The screen of a state is made of a context and of what the address shows. -/
+theorem on_dress (u : Ui) {n x : Node} (l : Lamp) (k : Nat) (h : Has n x) : ∃ y, Has (dress u l k n).1 y ∧ y.on = x.on := by
+  rcases has_dress u h l k with h' | ⟨l', k', h'⟩
+  · exact ⟨x, h', rfl⟩
+  refine ⟨_, h', ?_⟩
+  cases x with
+  | el t as on ks => obtain ⟨_, _, h, _⟩ := dress_el u l' k' t as on ks; rw [h]; rfl
+  | _ => simp [dress, Node.on]
+
+theorem on_fill (b : List (Need × String)) (x : Node) : (x.fill b).on = x.on := by
+  cases x with
+  | wait ns => simp only [Node.fill]; cases ns.findSome? (b.lookup ·) <;> rfl
+  | _ => simp only [Node.fill, Node.on]
+
+/-- 意味: 状態の画面に、内容と表示先から作った画面のすべてが載っていること。内容は、その状態の設定（開いた塊、一覧の幅など）から作った
+もので、表示先がページなら、そのアドレスを開いている。操作、リンク、文字、利用者の操作に応える部品のどれも、画面から落ちていない。
+
+The screen of a state is made of a context and of what the address shows. -/
 def App.Screen (a : App) (c : Ctx) (v : View) : Prop :=
   c.ui.still = a.ui.still ∧ (∀ pg, v = .page pg → ∃ id, a.ui.route = .project id pg) ∧
   (∀ x, Offers (c.screen v) x → Offers a.shown x) ∧ (∀ r, Links (c.screen v) r → Links a.shown r) ∧
-  ∀ s, Says (c.screen v) s → Says a.shown s
+  (∀ s, Says (c.screen v) s → Says a.shown s) ∧ ∀ x, Has (c.screen v) x → ∃ y, Has a.shown y ∧ y.on = x.on
 
 theorem running_drawn (a : App) (h : Running a) : a.Drawn := by
   induction h with
@@ -391,7 +407,7 @@ theorem running_screen (a : App) (h : Running a) : ∃ c v, a.Screen c v := by
   obtain ⟨b, br, hu, hb⟩ := running_made a h
   have hd := running_drawn a h
   have hp : b.page = b.view.2.1.screen b.view.1 := by unfold App.page; rfl
-  refine ⟨b.view.2.1, b.view.1, by rw [view_ui]; exact hu, ?_, ?_, ?_, ?_⟩
+  refine ⟨b.view.2.1, b.view.1, by rw [view_ui]; exact hu, ?_, ?_, ?_, ?_, ?_⟩
   · intro pg hv
     obtain ⟨id, hr, _⟩ := view_page b pg hv
     exact ⟨id, by rw [← hr]; exact (congrArg Ui.route hu).symm⟩
@@ -399,5 +415,7 @@ theorem running_screen (a : App) (h : Running a) : ∃ c v, a.Screen c v := by
   · exact offers_dress _ _ _ (offers_fill br hx)
   · exact links_dress _ _ _ (links_fill br hx)
   · exact says_dress _ _ _ (says_fill br hx)
+  · obtain ⟨y, hy, he⟩ := on_dress a.ui {} 0 (has_fill br hx)
+    exact ⟨y, hy, he.trans (on_fill br x)⟩
 
 end Flowtract.Viewer
