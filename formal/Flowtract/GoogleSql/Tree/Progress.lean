@@ -314,6 +314,28 @@ theorem tvf_run {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat} {q
     · cases hr
   · cases hr
 
+/-- The columns handed to a subquery exist. -/
+theorem handed_run {cur : Slots} {ps : List (Col × Bool)} {cols : List (Col × Nat)} {types : List Core.SqlType} {r o : Asn} (hr : Filled cur r)
+    (hc : Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place cur p.1 = .ok q.2) ps cols) :
+    ∃ p, Params o r ps p ∧ FilledOuter ⟨cols, types⟩ p := by
+  obtain ⟨ρ, hρ⟩ := hr.reads
+  obtain ⟨vs, h6, _⟩ := mapM_total (f := fun c : Col × Bool => if c.2 then o c.1.id else r c.1.id) (l := ps) fun p hp => by
+    obtain ⟨j, hj⟩ := List.getElem?_of_mem hp
+    obtain ⟨q, _, h6, _, h7⟩ := Each.get hc hj
+    simp only [h6]; exact hr.place h7
+  exact ⟨_, ⟨vs, h6, rfl⟩, ρ, params_sees hρ hc ⟨vs, h6, rfl⟩⟩
+
+theorem ones_run {cs : List Col} (hl : cs.length = 1) : ∀ {l : List Asn}, (∀ r ∈ l, Filled (slots cs) r) →
+    ∃ vs : List Value, l.mapM (Asn.vals · (cs.map (·.id))) = some (vs.map fun v => [v])
+  | [], _ => ⟨[], rfl⟩
+  | a :: l, h => by
+    obtain ⟨vs, h1⟩ := ones_run hl fun r hr => h r (.tail _ hr)
+    obtain ⟨v, h2, h3⟩ := filled_vals (h a (.head _))
+    match v, h3 with
+    | [v], _ => exact ⟨v :: vs, by simp [List.mapM_cons, h1, h2]⟩
+    | [], h3 => simp [hl] at h3
+    | _ :: _ :: _, h3 => simp [hl] at h3
+
 mutual
 
 theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
@@ -382,39 +404,44 @@ theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
         obtain ⟨xs, rfl, h3⟩ := h3
         obtain ⟨v, h3⟩ := Option.ne_none_iff_exists'.1 h3
         exact ⟨_, .getField h2 h3⟩
-  | .subquery t kind ps input s, _, _, h => fun r hr => by
+  | .subquery t kind ps (some a) s, _, _, h => fun r hr => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨h1, k, h2, cols, h3, types, _, P, h4, h5, h⟩ := h
-    obtain rfl : input = none := by simpa using h1
-    have hc : Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place cur p.1 = .ok q.2) ps cols :=
-      Each.mono (fun p q h => by
-        simp only [bind_ok, refuse_else] at h
-        obtain ⟨h6, i, h7, h⟩ := h
-        cases h; exact ⟨by simpa using h6, rfl, h7⟩) (mapM_ok h3)
-    obtain ⟨ρ, hρ⟩ := hr.reads
-    have hp : ∃ p, Params o r ps p := by
-      obtain ⟨vs, h6, _⟩ := mapM_total (f := fun c : Col × Bool => if c.2 then o c.1.id else r c.1.id) (l := ps) fun p hp => by
-        obtain ⟨j, hj⟩ := List.getElem?_of_mem hp
-        obtain ⟨q, _, h6, _, h7⟩ := Each.get hc hj
-        simp only [h6]; exact hr.place h7
-      exact ⟨_, vs, h6, rfl⟩
-    obtain ⟨p, hp⟩ := hp
-    obtain ⟨res, h6, h7⟩ := Scan.run hw hx (o := p) ⟨ρ, params_sees (types := types) hρ hc hp⟩ s h4
-    cases res with
-    | error e => exact ⟨_, .subErr hp h6⟩
-    | ok l =>
-      rcases subKind_ok h2 with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · match l, h6, h7 with
-        | [], h6, _ => exact ⟨_, .scalarNone hp h6⟩
-        | [a], h6, h7 =>
-          obtain ⟨vs, h8, h9⟩ := filled_vals (h7 _ rfl a (.head _))
-          have hl : s.head.cols.length = 1 := by rw [← conv_cols h4]; simpa using h5
-          match vs, h9 with
-          | [v], _ => exact ⟨_, .scalarOne hp h6 h8⟩
-          | [], h9 => simp [hl] at h9
-          | _ :: _ :: _, h9 => simp [hl] at h9
-        | a :: b :: l, h6, _ => exact ⟨_, .scalarMany hp h6⟩
-      · exact ⟨_, .exists hp h6⟩
+    obtain ⟨h1, ⟨e, hs⟩, h2, h3, cols, h4, types, _, ty, _, P, h5, h6, h⟩ := h
+    obtain rfl : kind = "IN" := by simpa using h1
+    obtain ⟨p, hp, ho⟩ := handed_run (o := o) (types := types ++ [ty]) (hr.nones (hs := [()])) (handed_ok h4)
+    obtain ⟨res, h7, h8⟩ := Scan.run hw hx ho s h5
+    match res, h7, h8, Expr.run hw hx hO a h2 r hr with
+    | .error e, h7, _, _ => exact ⟨_, .subErr hp h7⟩
+    | .ok l, h7, _, ⟨.error e, h9⟩ => exact ⟨_, .inErr h9⟩
+    | .ok l, h7, h8, ⟨.ok v, h9⟩ =>
+      obtain ⟨vs, h10⟩ := ones_run (by rw [← conv_cols h5]; simpa using h6) (h8 _ rfl)
+      exact ⟨_, .in h9 hp h7 h10⟩
+  | .subquery t kind ps none s, _, _, h => fun r hr => by
+    rcases subquery_ok h with ⟨rfl, -, cols, h1, types, ty, P, h4, h5, -⟩ | ⟨k, hk, cols, h1, types, P, h4, h5, -⟩
+    · obtain ⟨p, hp, ho⟩ := handed_run (o := o) (types := types) hr (handed_ok h1)
+      obtain ⟨res, h6, h7⟩ := Scan.run hw hx ho s h4
+      cases res with
+      | error e => exact ⟨_, .subErr hp h6⟩
+      | ok l =>
+        obtain ⟨vs, h10⟩ := ones_run (by rw [← conv_cols h4]; exact h5) (h7 _ rfl)
+        exact ⟨_, .array hp h6 h10⟩
+    · obtain ⟨p, hp, ho⟩ := handed_run (o := o) (types := types) hr (handed_ok h1)
+      obtain ⟨res, h6, h7⟩ := Scan.run hw hx ho s h4
+      cases res with
+      | error e => exact ⟨_, .subErr hp h6⟩
+      | ok l =>
+        rcases hk with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · match l, h6, h7 with
+          | [], h6, _ => exact ⟨_, .scalarNone hp h6⟩
+          | [a], h6, h7 =>
+            obtain ⟨vs, h8, h9⟩ := filled_vals (h7 _ rfl a (.head _))
+            have hl : s.head.cols.length = 1 := by rw [← conv_cols h4]; simpa using h5
+            match vs, h9 with
+            | [v], _ => exact ⟨_, .scalarOne hp h6 h8⟩
+            | [], h9 => simp [hl] at h9
+            | _ :: _ :: _, h9 => simp [hl] at h9
+          | a :: b :: l, h6, _ => exact ⟨_, .scalarMany hp h6⟩
+        · exact ⟨_, .exists hp h6⟩
 
 theorem Exprs.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
     ∀ (as : List Expr) {es : List Core.Expr} {hs : List Hoist}, Exprs.conv D W O cur as = .ok (es, hs) →

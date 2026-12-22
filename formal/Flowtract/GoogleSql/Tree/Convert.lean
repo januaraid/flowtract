@@ -110,6 +110,23 @@ def hoist : List Hoist → Nat → Rel → Rel
   | [], _, q => q
   | h :: hs, n, q => hoist hs (n + 1) (h.over n q)
 
+/-- 意味: `q` の行の全体の集約と、その値の上の式。列が 1 つの、1 行だけの表になる。 -/
+def over (e : Core.Expr) (aggs : List Core.AggCall) (q : Rel) : Rel := .project [e] (.agg [] aggs q)
+
+/-- The comparison of the outer value at `n` with the value of a subquery. -/
+def inEq (n : Nat) : Core.Expr := .call .eq [.outer n, .col 0]
+/-- 意味: `x IN (SELECT …)` の値を、比較の結果の最大値と、比較が NULL かどうかの最大値から決める。 -/
+def inPick : Core.Expr :=
+  .ite (.col 0) (.lit .bool (some (.bool true))) (.ite (.col 1) (.lit .bool none) (.lit .bool (some (.bool false))))
+/-- 意味: `x IN (SELECT …)` の値。`x` は、外側の行の `n` 番目の値。等しい行があれば TRUE、無くて、比べると NULL になる行があれば
+NULL、そのほかは FALSE。 -/
+def inSub (n : Nat) : Rel → Rel :=
+  over inPick [⟨.max, [inEq n]⟩, ⟨.max, [.call .isNull [inEq n]]⟩]
+
+/-- 意味: `ARRAY(SELECT …)` の値。行が無ければ、空の配列。 -/
+def arraySub (t : SqlType) : Rel → Rel :=
+  over (.ifNull (.col 0) (.lit t (some (.arr [])))) [⟨.arrayAgg, [.col 0]⟩]
+
 /-! ## Columns -/
 
 def bad {β : Type} (what detail : String) : V β := refuse (.inconsistent what detail)
@@ -350,7 +367,19 @@ def joinOf (kind : String) (p q : Plan) : V (Core.JoinKind × Plan × Plan) :=
 
 def subKind (kind : String) : V Core.SubKind :=
   if kind = "SCALAR" then .ok .scalar else if kind = "EXISTS" then .ok .exists
-  else refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR and EXISTS")
+  else refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY and IN")
+
+/-- The columns handed to a subquery, with their positions in the row around it. -/
+def handed (cur : Slots) (ps : List (Col × Bool)) : V (List (Col × Nat)) :=
+  ps.mapM fun p => do
+    if p.2 then refuse (.value "ResolvedSubqueryExpr" "parameter_list" "a column of a query two levels out" "columns of the query around it")
+    .ok (p.1, ← place cur p.1)
+
+/-- The types of a row in which a subquery is evaluated. -/
+def rowTypes (cur : Slots) : V (List SqlType) :=
+  cur.mapM fun c => match c with
+    | some c => sqlType c.type
+    | none => refuse (.value "ResolvedSubqueryExpr" "subquery" "beside another subquery or call" "one at a time")
 
 mutual
 
@@ -386,15 +415,28 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
   | .getField _ a i => do
     let (e, hs) ← a.conv D W o cur
     .ok (.call (.field i) [e], hs)
-  | .subquery _ kind ps input s => do
-    if input.isSome then refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR and EXISTS")
+  | .subquery _ kind ps (some a) s => do
+    if kind ≠ "IN" then refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR, EXISTS, ARRAY and IN")
+    let (e, hs) ← a.conv D W o cur
+    if !hs.isEmpty then refuse (.value "ResolvedSubqueryExpr" "in_expr" "a subquery or an external call" "an expression without one")
+    let cols ← handed (cur ++ [none]) ps
+    let types ← rowTypes cur
+    let t ← sqlType a.type
+    let q ← s.conv D W ⟨cols, types ++ [t]⟩
+    if q.cols.length ≠ 1 then bad "ResolvedSubqueryExpr" "a subquery of IN with several columns"
+    .ok (.col (cur.length + 1), [.value e, .sub .scalar (inSub cur.length q.rel)])
+  | .subquery t "ARRAY" ps none s => do
+    if s.head.ordered then refuse (.value "ResolvedSubqueryExpr" "subquery_type" "ARRAY over an ordered query" "ARRAY over a query without ORDER BY")
+    let cols ← handed cur ps
+    let types ← rowTypes cur
+    let t ← sqlType t
+    let q ← s.conv D W ⟨cols, types⟩
+    if q.cols.length ≠ 1 then bad "ResolvedSubqueryExpr" "a subquery of ARRAY with several columns"
+    .ok (.col cur.length, [.sub .scalar (arraySub t q.rel)])
+  | .subquery _ kind ps none s => do
     let k ← subKind kind
-    let cols ← ps.mapM fun p => do
-      if p.2 then refuse (.value "ResolvedSubqueryExpr" "parameter_list" "a column of a query two levels out" "columns of the query around it")
-      .ok (p.1, ← place cur p.1)
-    let types ← cur.mapM fun c => match c with
-      | some c => sqlType c.type
-      | none => refuse (.value "ResolvedSubqueryExpr" "subquery" "beside another subquery or call" "one at a time")
+    let cols ← handed cur ps
+    let types ← rowTypes cur
     let q ← s.conv D W ⟨cols, types⟩
     if k = .scalar ∧ q.cols.length ≠ 1 then bad "ResolvedSubqueryExpr" "a scalar subquery with several columns"
     .ok (.col cur.length, [.sub k q.rel])
