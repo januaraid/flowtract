@@ -771,7 +771,7 @@ theorem both : Closure.Goal ((MODEL).decls []) (MODEL).required (MODEL).nodes (M
     obtain ⟨r, hr, rfl⟩ := Rel.scan_reach hdb (Rel.filter_reach hc)
     match r, (hrows r hr).stored.typed, hbound r hr with
     | _ :: _ :: c :: _, ht, hb =>
-      rw [plusOne_safe ((Datum.optHasType_iff ..).1 ht.2.2.1) fun h => hb (by rw [h])]
+      rw [plusOne_safe ((Datum.optHasType_iff ..).1 ht.2.2.1) fun h => hb (by rw [h]; rfl)]
       exact nofun
   · obtain ⟨he, h1⟩ := Rel.project_rows (o := []) he
     have hr := ht.mem_iff.2 hr
