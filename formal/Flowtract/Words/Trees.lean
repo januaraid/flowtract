@@ -126,13 +126,15 @@ reading_phrase signatureArgs (s : Tree.Signature) : "{s}の引数の型の並び
 reading_phrase signatureResult (s : Tree.Signature) : "{s}の結果の型" := s.result
 reading_phrase signatureConverted (s : Tree.Signature) : "{s}を、変換が受け付ける"
   note "このシグネチャの呼び出しを、中核の式か、集約・窓の計算に書くことができ、その型が結果の型になること。" := s.Converted
+reading_phrase signatureInSql (s : Tree.Signature) : "{s}での呼び出しを、GoogleSQL の文に書けるかどうか"
+  note "項の無い AND、引数が 3 つの IFNULL のように、変換は意味を与えるが、解析器が答えない呼び方では偽。" := s.inSql
 reading_phrase useRow (ps : List Int) (b : Bool) : "行ごと（日付の部分の番号：{ps}、SAFE の指定：{b}）" := Tree.Use.row ps b
 reading_phrase useAggregate (d : Bool) : "集約（DISTINCT の指定：{d}）" := Tree.Use.aggregate d
 reading_phrase useWindow (f : Tree.Frame) (d : Bool) : "窓（範囲：{f}、DISTINCT の指定：{d}）" := Tree.Use.window f d
 reading_noun frameWord : "窓の範囲の書き方" note "変換が受け付ける 3 つ: 範囲なし、区画の全体、先頭の行から現在の行まで。" := Tree.Frame
 reading_phrase frameOf (b : Option (String × Tree.Bound × Tree.Bound)) : "解析器の範囲の書き方{b}に当たる、窓の範囲の書き方（受け付けなければ値なし）" := Tree.Frame.of? b
 reading_noun boundWord : "解析器での窓の範囲の端" := Tree.Bound
-reading_noun supportedFunctionWord : "対応表の行" note "関数 1 つと、変換が受け付けるシグネチャの一覧。" := Tree.SupportedFunction
+reading_noun supportedFunctionWord : "対応表の行" note "関数 1 つと、変換が受け付け、SQL に書けるシグネチャの一覧。" := Tree.SupportedFunction
 reading_phrase supportedSignatures (f : Tree.SupportedFunction) : "{f}に載るシグネチャの一覧" := f.signatures
 reading_phrase supportTableWord (u : Unit) : "{u}を渡して変換から計算した、関数ごとの対応表" := Tree.supportTable u
 reading_phrase shownTypesWord (n : Nat) : "引数が{n}個のシグネチャについて、対応表が調べる型の一覧" := Tree.shownTypes n

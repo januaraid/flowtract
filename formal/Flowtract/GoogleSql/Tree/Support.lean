@@ -394,6 +394,10 @@ theorem window_converted_iff {D : Decls} {f : Fn} {d : Bool} {fr : Option (Strin
 /-- The types without parts whose values have a meaning. -/
 def plainTypes : List SqlType := [.bool, .int64, .float64, .string, .date, .timestamp, .json]
 
+/-- Every other type is an array or a struct: the list is complete. -/
+theorem plainTypes_complete (t : SqlType) : t ∈ plainTypes ∨ (∃ u, t = .array u) ∨ ∃ us, t = .struct us := by
+  cases t <;> simp [plainTypes]
+
 /-- The argument types the table goes through for a call with `n` arguments: with arrays up to two arguments, up to four
 without. -/
 def shownTypes (n : Nat) : List SqlType :=
@@ -418,9 +422,25 @@ def usesOf (name : String) : List Use :=
     [.aggregate false, .aggregate true, .window .whole false, .window .whole true, .window .running false, .window .running true] else []) ++
   (if (winOf name).isSome then [.window .without false] else [])
 
+/-- 意味: このシグネチャの呼び出しを、GoogleSQL の文に書けること。変換は、解析器が決して答えない呼び出し（項の無い `AND`、引数が 3 つの
+`IFNULL` など）にも意味を与えるので、それを表から除く。除くのは、数の合わない `AND`・`OR`・`IFNULL`・`CASE`、BOOL でない値の
+`LOGICAL_AND`・`LOGICAL_OR`、STRING でない引数 1 つの `CONCAT`、`SAFE.` を付けた演算子である。この条件は表の行を減らすだけで、増やすことは無い。
+解析器の動きとの一致は、有限個の文で確かめたもので、証明ではない。
+
+例: `IFNULL` を引数 2 つで使うシグネチャは書けるが、3 つでは書けない。 -/
+def Signature.inSql (s : Signature) : Bool :=
+  (if s.name = "GoogleSQL:$and" ∨ s.name = "GoogleSQL:$or" ∨ s.name = "GoogleSQL:$case_no_value" then 2 ≤ s.args.length
+   else if s.name = "GoogleSQL:ifnull" then s.args.length = 2
+   else if s.name = "GoogleSQL:logical_and" ∨ s.name = "GoogleSQL:logical_or" then s.args.all (· == .bool)
+   else if s.name = "GoogleSQL:concat" then s.args.length ≠ 1 ∨ s.args = [.string]
+   else true) &&
+  match s.use with
+  | .row _ true => !"GoogleSQL:$".toList.isPrefixOf s.name.toList
+  | _ => true
+
 /-- 意味: 1 つの関数について、変換が受け付けるシグネチャのうち、引数が 4 つまで（配列を含むものは 2 つまで）で、引数と結果の
 型が、部分を持たない型かその配列であるもの。型の並びのそれぞれについて、変換を実行して決める。 -/
-def signaturesOf (name : String) : List Signature :=
+def convertedOf (name : String) : List Signature :=
   (usesOf name).flatMap fun use => (List.range 5).flatMap fun n => (shownTypes 0).flatMap fun r =>
     match typing name use n r with
     | none => []
@@ -479,13 +499,13 @@ theorem use_mem {s : Signature} (h : s.Converted) : s.use ∈ usesOf s.name := b
         | some _ => rfl
       cases d <;> simp [usesOf, this]
 
-/-- **The table of a function has exactly the signatures that are converted**, within the arguments it goes through. -/
-theorem mem_signaturesOf (s : Signature) (name : String) :
-    s ∈ signaturesOf name ↔ s.name = name ∧ s.Converted ∧
+/-- **All signatures of a function that are converted**, within the arguments the table goes through. -/
+theorem mem_convertedOf (s : Signature) (name : String) :
+    s ∈ convertedOf name ↔ s.name = name ∧ s.Converted ∧
       s.args.length ≤ 4 ∧ (∀ t ∈ s.args, t ∈ shownTypes s.args.length) ∧ s.result ∈ shownTypes 0 := by
   constructor
   · intro h
-    simp only [signaturesOf, List.mem_flatMap, List.mem_range] at h
+    simp only [convertedOf, List.mem_flatMap, List.mem_range] at h
     obtain ⟨use, -, n, hn, r, hr, h⟩ := h
     split at h
     · cases h
@@ -497,21 +517,35 @@ theorem mem_signaturesOf (s : Signature) (name : String) :
     have hu := use_mem hc
     simp only [Signature.Converted, Option.bind_eq_some_iff] at hc
     obtain ⟨rule, hrule, hrun⟩ := hc
-    simp only [signaturesOf, List.mem_flatMap, List.mem_range]
+    simp only [convertedOf, List.mem_flatMap, List.mem_range]
     refine ⟨s.use, hu, s.args.length, by omega, s.result, hr, ?_⟩
     simp only [hrule, List.mem_map, List.mem_filter, mem_typeLists, decide_eq_true_eq]
     exact ⟨s.args, ⟨⟨rfl, hts⟩, hrun⟩, rfl⟩
 
+/-- 意味: 1 つの関数について表に載せるシグネチャ。変換が受け付けるもののうち、GoogleSQL の文に書けるもの。 -/
+def signaturesOf (name : String) : List Signature := (convertedOf name).filter (·.inSql)
+
 /-- 意味: 1 つの関数の、SQL での書き方と、変換が受け付けるシグネチャ。 -/
 structure SupportedFunction where
   name : String
-  /-- The name as SQL writes it. -/
+  /-- The name as SQL writes it; for CASE the form, which says what each argument is. -/
   word : String
   signatures : List Signature
 
+/-- 意味: 表での関数の書き方。`CASE` には 2 つの形があるので、形と、引数の並ぶ順を書く。ほかは `functionWord` のとおり。 -/
+def formWord (name : String) : String :=
+  if name = "GoogleSQL:$case_no_value" then
+    "CASE WHEN condition THEN result [WHEN condition THEN result] … ELSE result END (the arguments are in this order; without ELSE the last one is NULL)"
+  else if name = "GoogleSQL:$case_with_value" then
+    "CASE value WHEN value THEN result [WHEN value THEN result] … ELSE result END (the arguments are in this order; without ELSE the last one is NULL)"
+  else functionWord name
+
+-- No two entries of the table look alike.
+#guard ((lazyNames ++ tableNames).map formWord).eraseDups.length = (lazyNames ++ tableNames).length
+
 /-- 意味: 対応している関数とシグネチャの表。変換が意味を引く表の名前のそれぞれについて、変換を実行して作る。 -/
 def supportTable (_ : Unit) : List SupportedFunction :=
-  (lazyNames ++ tableNames).map fun n => ⟨n, functionWord n, signaturesOf n⟩
+  (lazyNames ++ tableNames).map fun n => ⟨n, formWord n, signaturesOf n⟩
 
 def partWord (p : Int) : String :=
   if p = dayPart then "DAY" else if p = monthPart then "MONTH" else if p = yearPart then "YEAR" else toString p
@@ -529,7 +563,7 @@ def Signature.text (s : Signature) : String :=
 
 /-- The bounds of the table, said with it. -/
 def supportTableText : String :=
-  "The signatures the conversion accepts without a contract, per function: the types of the arguments and of the result. Listed are calls with up to four arguments of the types BOOL, INT64, FLOAT64, STRING, DATE, TIMESTAMP and JSON, and with up to two where arrays of these occur; AND, OR, COALESCE, CASE, IN and CONCAT take more in the same pattern. That a signature is listed says that the conversion gives it a meaning, not that GoogleSQL has it: the analyzer decides first what is valid SQL."
+  "The signatures the conversion accepts without a contract and SQL can write, per function: the types of the arguments and of the result. The types are those after the implicit conversions of GoogleSQL, which the analyzer has made before: an INT64 beside a FLOAT64 counts as FLOAT64, so i / f and i = f are accepted where only (FLOAT64, FLOAT64) is listed. Listed are calls with up to four arguments of the types " ++ ", ".intercalate (plainTypes.map SqlType.text) ++ ", and with up to two where arrays of these occur; AND, OR, COALESCE, CASE, IN and CONCAT take more in the same pattern. STRUCT and longer calls are not listed and may be accepted all the same: flowtract translate decides."
 
 /-- A use of a function belongs to a name of the tables. -/
 theorem usesOf_name {name : String} {u : Use} (h : u ∈ usesOf name) : name ∈ lazyNames ++ tableNames := by
@@ -567,20 +601,23 @@ theorem usesOf_name {name : String} {u : Use} (h : u ∈ usesOf name) : name ∈
     · exact .inr (.inr (look _ ‹_›))
     · cases h
 
-/-- 題名: 対応表に載るシグネチャは、変換が受け付けるシグネチャと、過不足なく同じである（引数は 4 つまで、型は部分を持たない型とその配列）
+/-- 題名: 対応表に載るシグネチャは、変換が受け付け、SQL に書けるシグネチャと、過不足なく同じである（引数は 4 つまで、型は部分を持たない型とその配列）
 
-**The table shown has exactly the signatures that are converted**, within the arguments it goes through.
+**The table shown has exactly the signatures that are converted and can be written**, within the arguments it goes through.
 
 変数:
 * `s` — 関数の使い方と、引数と結果の型。例: `ABS` を INT64 の引数 1 つで使い、INT64 を得る -/
 theorem supportTable_iff (s : Signature) :
     (∃ f ∈ supportTable (), s ∈ f.signatures) ↔
-      s.Converted ∧ s.args.length ≤ 4 ∧ (∀ t ∈ s.args, t ∈ shownTypes s.args.length) ∧ s.result ∈ shownTypes 0 := by
+      s.Converted ∧ s.inSql = true ∧ s.args.length ≤ 4 ∧ (∀ t ∈ s.args, t ∈ shownTypes s.args.length) ∧
+        s.result ∈ shownTypes 0 := by
   simp only [supportTable, List.mem_map]
   constructor
   · rintro ⟨_, ⟨n, -, rfl⟩, h⟩
-    exact ((mem_signaturesOf s n).1 h).2
-  · intro h
-    exact ⟨_, ⟨s.name, usesOf_name (use_mem h.1), rfl⟩, (mem_signaturesOf s s.name).2 ⟨rfl, h⟩⟩
+    obtain ⟨h, hw⟩ := List.mem_filter.1 h
+    obtain ⟨-, hc, h⟩ := (mem_convertedOf s n).1 h
+    exact ⟨hc, hw, h⟩
+  · rintro ⟨hc, hw, h⟩
+    exact ⟨_, ⟨s.name, usesOf_name (use_mem hc), rfl⟩, List.mem_filter.2 ⟨(mem_convertedOf s s.name).2 ⟨rfl, hc, h⟩, hw⟩⟩
 
 end Flowtract.GoogleSql.Tree
