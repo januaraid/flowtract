@@ -1,8 +1,8 @@
 # A candidate base model for a wider range of GoogleSQL
 
 Research prototype. It is neither product code nor part of the formal specification; nothing in
-`formal/` or the product depends on it. Written by the implementing AI, not approved. This is the state after two
-independent reviews (R76, R80); the answers to the second have not been reviewed.
+`formal/` or the product depends on it. Written by the implementing AI, not approved. This is the state after the
+independent reviews R76 and R80; the last corrections (`GModel/Moments.lean`) have not been reviewed.
 
 **Known holes.** `Verified` holds for some queries that the conservative reading lets fail: aggregates
 and windows over rows a join condition drops, and an expression outside a subquery that meets a row the
@@ -14,7 +14,7 @@ Findings and recommendation (Japanese): `docs/googlesql-model-study.md`.
 
 | Path | What it is |
 |---|---|
-| `GModel/` | values, functions, expressions, relational operators, general laws, static check, nodes; `Early` proves that the permitted errors cover the early evaluation of expressions on rows; `Widest` states the widest reading for every operator |
+| `GModel/` | values, functions, expressions, relational operators, general laws, static check, nodes; `Early` proves that the permitted errors cover the early evaluation of expressions on rows; `Moments` states, for every operator, what may be computed before a condition is applied |
 | `Cases/` | nine business cases (P1 to P9), the shop sample redone, boundary cases; `ValidSales`: a WHERE below a GROUP BY; `Holes`: known holes |
 | `Bridge/` | `Present`: the present model of `formal/` inside this one, established verifications agree. `Nary`: a rule for AND and OR with many operands in the present model. `Leaf`: what the present meaning of a query loses as a leaf under new operators |
 | `Candidates/` | alternatives that were compared: typed rows, relation and list for nondeterminism, strings in the kernel |
@@ -62,7 +62,8 @@ example that expects a STRING column to be left out (the patch puts `sorry` ther
 ## What failed or is missing
 
 * The two holes above. `GModel/Early.lean` proves the permitted errors wide enough for expressions on
-  rows only; `GModel/Widest.lean` states one reference for every operator, which the model does not meet.
+  rows only; `GModel/Moments.lean` states one reference for every operator, which the model does not meet. That
+  it contains every failure of the model is not proved.
 * `omega` alone did not prove the calendar facts; a finite check over 400 years and monotonicity did.
 * The kernel does not evaluate `String.toUpper`; `UPPER` is defined on lists of characters, ASCII only.
 * Not modelled: a NULL element in an array of the result (17), RANGE frames (38), OFFSET, collation,

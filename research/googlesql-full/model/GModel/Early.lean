@@ -29,7 +29,7 @@ is a trust boundary. One thing beyond it: an engine that derives `DIV(1, b.k) > 
   permit its error**;
 * subqueries evaluated for a row that a condition drops: the model permits their errors.
 
-`GModel.Widest` states one reference for all of these; `Cases/Holes.lean` has the two holes.
+`GModel.Moments` states one reference for all of these; `Cases/Holes.lean` has the two holes.
 -/
 
 namespace GModel

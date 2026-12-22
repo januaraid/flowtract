@@ -68,6 +68,10 @@ run_cmd do
 #print axioms Cases.Holes.sub_fault
 #print axioms Cases.Holes.lookup_fault
 #print axioms Cases.Holes.mixed_fault
+#print axioms Cases.Holes.lookup_verified
+#print axioms Cases.Holes.dimension_verified
+#print axioms Cases.Holes.dimension_fault
+#print axioms Cases.Holes.zero_alone
 #print axioms Cases.GuardedDivision.guarded_runs
 #print axioms Cases.Baskets.verified
 #print axioms Cases.IncrementalMerge.always_unique

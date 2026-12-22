@@ -1,20 +1,19 @@
 import GModel.Early
 
 /-!
-# The widest reading: a condition may be applied at any later moment
+# Conditions applied at a later moment, for every operator
 
 `GModel.Early` speaks about expressions on rows. This file states, for **every** operator, what
 a plan may compute early, in one form: at any moment an operator may be computed on any table
-its input can be at some moment (`Rel.Moment.op`), and a filter, a join condition, a LIMIT and
-the reduction of a subquery to one value may still be missing at that moment. A row that is
-met before its join, or before its aggregate or window, has NULL in the columns that do not
-exist yet (an expression that reads them may give an error that cannot occur).
+its input can be at some moment (`Rel.Moment.op`). At that moment a filter, a join condition or
+a LIMIT may have dropped all, some or none of the rows it drops in the end (`Part`), and the
+reduction of a subquery to one value may still be missing. A row that is met before its join, or
+before its aggregate or window, has NULL in the columns that do not exist yet (an expression
+that reads them may give an error that cannot occur).
 
-It covers aggregates, windows and subqueries computed before a condition or a join. **It is a
-reference only: the model does not permit all of its failures.** `Cases/Holes.lean` has the
-two known holes as checked examples; closing them is an open obligation. It is also not a
-claim about BigQuery: `Moment` contains tables no plan that gives the documented result would
-need, and with them failures of queries that every reader takes for safe (same file).
+It is a reference only: `Cases/Holes.lean` has failures of it that the model does not permit.
+**Not proved: that it contains every failure the model permits, or those of `GModel.Early`.** So
+it is not called the widest reading. It is no claim about BigQuery either.
 -/
 
 namespace GModel
@@ -35,21 +34,37 @@ def Rel.on (t : Nat → List Row) : Rel → Rel
   | .apply k need sub _ => .apply k need sub (.values (t 0))
   | .volatile _ => .volatile (.values (t 0))
 
+/-- The rows there may be while a condition is being applied: any part of the rows it drops, with
+all the rows it keeps or, computed apart, without them. -/
+inductive Part (kept dropped : List Row) : List Row → Prop
+  | mixed {s} : s.Sublist dropped → Part kept dropped (kept ++ s)
+  | apart {s} : s.Sublist dropped → Part kept dropped s
+
 /-- `q` can be the table `t` at some moment. -/
 inductive Rel.Moment (w : World) (ch : Choice) (db : Database) : Rel → List Nat → Row → List Row → Prop
   /-- Every operator is computed on what its inputs are at some moment. -/
   | op {q p out} (t : Nat → List Row) : (∀ q' i, (q', i) ∈ q.inputs → Moment w ch db q' (i :: p) out (t i)) →
       Moment w ch db q p out ((q.on t).den w ch db p out).rows
-  /-- Not filtered yet. -/
-  | filter {e q p out t} : Moment w ch db q (0 :: p) out t → Moment w ch db (.filter e q) p out t
-  | limit {order n q p out t} : Moment w ch db q (0 :: p) out t → Moment w ch db (.limit order n q) p out t
-  /-- Before the condition of the join, and before the join on one side. -/
-  | pairs {k wl wr on l r p out a b} : Moment w ch db l (0 :: p) out a → Moment w ch db r (1 :: p) out b →
-      Moment w ch db (.join k wl wr on l r) p out (Den.pairs a b)
-  | left {k wl wr on l r p out a} : Moment w ch db l (0 :: p) out a →
-      Moment w ch db (.join k wl wr on l r) p out (a.map (· ++ Den.nulls wr))
-  | right {k wl wr on l r p out b} : Moment w ch db r (1 :: p) out b →
-      Moment w ch db (.join k wl wr on l r) p out (b.map (Den.nulls wl ++ ·))
+  | filter {e q p out t s} : Moment w ch db q (0 :: p) out t →
+      Part (t.filter fun r => (e.den w (out ++ r)).val.isTrue) (t.filter fun r => !(e.den w (out ++ r)).val.isTrue) s →
+      Moment w ch db (.filter e q) p out s
+  | limit {order n q p out t d s} : Moment w ch db q (0 :: p) out t →
+      t.Perm (((Rel.limit order n (.values t)).den w ch db p out).rows ++ d) →
+      Part ((Rel.limit order n (.values t)).den w ch db p out).rows d s → Moment w ch db (.limit order n q) p out s
+  /-- While the condition of the join is being applied to the pairs. -/
+  | pairs {k wl wr on l r p out a b s} : Moment w ch db l (0 :: p) out a → Moment w ch db r (1 :: p) out b →
+      Part ((Rel.join k wl wr on (.values a) (.values b)).den w ch db p out).rows
+        ((Den.pairs a b).filter fun x => !(on.den w (out ++ x)).val.isTrue) s →
+      Moment w ch db (.join k wl wr on l r) p out s
+  /-- Before the join, on one side: any part of the rows without a partner. -/
+  | left {k wl wr on l r p out a b s} : Moment w ch db l (0 :: p) out a → Moment w ch db r (1 :: p) out b →
+      Part (a.filter fun x => b.any fun y => (on.den w (out ++ (x ++ y))).val.isTrue)
+        (a.filter fun x => !b.any fun y => (on.den w (out ++ (x ++ y))).val.isTrue) s →
+      Moment w ch db (.join k wl wr on l r) p out (s.map (· ++ Den.nulls wr))
+  | right {k wl wr on l r p out a b s} : Moment w ch db l (0 :: p) out a → Moment w ch db r (1 :: p) out b →
+      Part (b.filter fun y => a.any fun x => (on.den w (out ++ (x ++ y))).val.isTrue)
+        (b.filter fun y => !a.any fun x => (on.den w (out ++ (x ++ y))).val.isTrue) s →
+      Moment w ch db (.join k wl wr on l r) p out (s.map (Den.nulls wl ++ ·))
   /-- Before the aggregates, the window function, the array and the subquery. -/
   | keys {keys aggs q p out t} : Moment w ch db q (0 :: p) out t → Moment w ch db (.agg keys aggs q) p out
       (t.map fun r => (keys.map fun e => (e.den w (out ++ r)).val) ++ Den.nulls aggs.length)
