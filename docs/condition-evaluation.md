@@ -43,14 +43,15 @@
 | REQ-03 の 13 | 現在の対象と一致しない保存結果も、記録された要件ごとに、過去の記録として示し、ほかの要件の変更によって失われない | 無し | ― | 新しい条件。14 回目の指示の決定を形式化した | 証明済み | 通常に終わらなかった実行の結果からは作らない。 | ＋`Verify.Status.recordedRequirement_own`、＋`Verify.Status.recordedRequirement_records` |
 | REQ-03 の 14 | 要件と条件の証明状況は、記録された命題の結果から決まった規則で集約し、命題の無い条件がある要件を「証明済み」とは示さない | 14 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | `Verify.Status.requirementStatus_proved_iff`、`Verify.Status.requirementStatus_provedWithUnformalized_iff`、`Verify.Status.requirementStatus_notProved_iff`、`Verify.Status.requirementStatus_counterexample_iff`、`Verify.Status.requirementStatus_unformalized_iff`、`Verify.Status.breakdown_total`、`Verify.Status.statesOf_incomplete`、`Verify.Status.verdictFor_matches`、`Verify.Status.statesOf_recorded`、`Verify.Status.requirementState_conditions`、＋`Verify.Status.PresentProp.of_withoutDisplay`、`Verify.Status.premisesUse_recorded` |
 | REQ-03 の 15 | 目的・目標・手段には状況を持たせず、下にある条件を状況ごとに 1 度ずつ数えるだけである | 15 | 不足（小） | 条件の文を直した。定理を加えた | 証明済み |  | `Verify.Status.goalBreakdown_total`、`Verify.Status.goalBreakdown_dup`、＋`Verify.Status.goalBreakdown_unknown`、`Verify.Status.presentKnown_corresponds`、`Verify.Status.stateOf_present` |
-| REQ-03 の 16 | 概要で「形式化されたすべての条件を証明済み」と示すのは、現在の対象についての成立した検証結果で、すべての命題が証明済みのときだけである | 無し | ― | 新しい条件。14 回目の指示の決定を形式化した | 証明済み | 形式化していない条件が残っていても、この文は示される。 | ＋`Verify.Status.headline_allProved` |
+| REQ-03 の 16 | 概要で「形式化されたすべての条件を証明済み」と示すのは、現在の対象についての成立した検証結果で、すべての命題が証明済みのときだけである | 無し | ― | 新しい条件。14 回目の指示の決定を形式化した | 証明済み | 形式化していない条件が残っていても、この文は示される。 | ＋`Verify.Status.headline_allProved`、＋`Viewer.headline_sign`、＋`Viewer.headline_there` |
 | REQ-03 の 17 | 実行環境について確認することは、報告が挙げる前提のどれも漏らさず、同じことは 1 つにまとめて示される | 無し | ― | 新しい条件。同じ事実を 1 つにまとめても、どの前提も落ちないことを証明した | 証明済み | 項目の短い説明が、もとの文と同じことを言うことは、証明していない（人向けの文として、レビューの対象である）。 | ＋`Verify.ModelConditions.itemsOf_covers`、＋`Verify.ModelConditions.reading_known` |
-| REQ-03 の 18 | 通常に終わらなかった保存済みの実行からは証明状況を示さず、終わり方の種類として示す | 16 | 覆っている | 利用シーンを書いた | 証明済み | 保存した結果が現在の対象についてのものかどうか（来歴）を、証明状況とは別の軸に、何を比べたかとともに示すことは、画面の側で行う。 | `Verify.Status.statesOf_anomaly`、`Verify.Status.runKind_normal_iff`、`Verify.Status.runKind_five` |
-| REQ-03 の 19 | 保存された検証結果として読むのは、知っている形式と版の、矛盾の無い文書だけである | 17 | 不足（小） | 説明を直した | 証明済み |  | `Verify.Saved.read_accepted`、`Verify.Saved.consistent_expected`、`Verify.Saved.verifyConditions_order` |
-| REQ-03 の 20 | `verify` には、保存された検証結果を読む場所を指すオプションが無い | 18 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み | 命題が述べるのは、コマンドラインについての事実だけである。 | `Verify.Saved.no_input_of_verify` |
-| REQ-03 の 21 | 比較は、比較対象が与えられたときだけ、与えられた 2 つの集合について行う | 19 | 不足（小） | 定理を加えた。条件を直接述べない定理を外した。説明を直した | 証明済み |  | ＋`Catalog.display_comparison` |
-| REQ-03 の 22 | 検証が成立したとき、カタログに表示される命題は、表示される前提のもとで証明された命題である | 20 | 不足（大） | 終了コード 0 と表示される命題を結ぶ定理を加え、述べる範囲を書いた | 一部を証明済み |  | ＋`Verify.shown_is_proved` |
-| REQ-03 の 23 | カタログは、AI・サーバー・証明を使わずに、同じ入力から同じ内容の、1 つの自己完結した HTML として生成される | 21 | 未形式化。実装の検査 | 説明を直した。確かめ方を書いた | 実装に依存（機械の検査） | ファイルを作って画面に描く、生成器とブラウザーの動作についての条件である。 | 無し |
+| REQ-03 の 18 | 前提が証明に使われたかどうかは、命題ごとにも概要でも示し、使われていない前提を、外部で確認する前提に混ぜない | 無し | ― | 画面について、使われ方の表示と、使われていない前提を別の表に置くことを、Lean の定義と定理にした | 一部を証明済み | 使われていないことは、その前提が不要であることも、成り立つことも意味しない。 | ＋`Viewer.use_said`、＋`Viewer.uses_differ`、＋`Viewer.unused_apart` |
+| REQ-03 の 19 | 通常に終わらなかった保存済みの実行からは証明状況を示さず、終わり方の種類として示す | 16 | 覆っている | 利用シーンを書いた | 証明済み | 保存した結果が現在の対象についてのものかどうか（来歴）を、証明状況とは別の軸に、何を比べたかとともに示すことは、画面の側で行う。 | `Verify.Status.statesOf_anomaly`、`Verify.Status.runKind_normal_iff`、`Verify.Status.runKind_five` |
+| REQ-03 の 20 | 保存された検証結果として読むのは、知っている形式と版の、矛盾の無い文書だけである | 17 | 不足（小） | 説明を直した | 証明済み |  | `Verify.Saved.read_accepted`、`Verify.Saved.consistent_expected`、`Verify.Saved.verifyConditions_order` |
+| REQ-03 の 21 | `verify` には、保存された検証結果を読む場所を指すオプションが無い | 18 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み | 命題が述べるのは、コマンドラインについての事実だけである。 | `Verify.Saved.no_input_of_verify` |
+| REQ-03 の 22 | 比較は、比較対象が与えられたときだけ、与えられた 2 つの集合について行う | 19 | 不足（小） | 定理を加えた。条件を直接述べない定理を外した。説明を直した | 証明済み |  | ＋`Catalog.display_comparison` |
+| REQ-03 の 23 | 検証が成立したとき、カタログに表示される命題は、表示される前提のもとで証明された命題である | 20 | 不足（大） | 終了コード 0 と表示される命題を結ぶ定理を加え、述べる範囲を書いた | 一部を証明済み |  | ＋`Verify.shown_is_proved` |
+| REQ-03 の 24 | カタログは、AI・サーバー・証明を使わずに、同じ入力から同じ内容の、1 つの自己完結した HTML として生成される | 21 | 未形式化。実装の検査 | 説明を直した。確かめ方を書いた | 実装に依存（機械の検査） | ファイルを作って画面に描く、生成器とブラウザーの動作についての条件である。 | 無し |
 
 ### REQ-04
 
@@ -84,8 +85,8 @@
 | REQ-06 の 1 | 抽出した内容は、整合しているときだけ受け付け、補修しない | 1 | 覆っている | 利用シーンを書いた | 証明済み |  | `Adapter.normalize_ok_iff` |
 | REQ-06 の 2 | テーブル・ビュー・増分更新のノードでコンパイル済み SQL の無いものと、行き先の無い依存は拒否する | 2 | 覆っている | 利用シーンを書いた | 証明済み |  | `Adapter.missing_sql_rejected`、`Adapter.dangling_dependency_rejected` |
 | REQ-06 の 3 | 依存閉包の検査に通ったなら、閉包は最終テーブルから到達できる上流とちょうど一致し（不足も余分も無い）、循環・曖昧さが無い | 3 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | `Dependency.checkClosure_closed`、`Dependency.checkClosure_reachable`、`Dependency.checkClosure_acyclic`、`Dependency.checkClosure_refs`、`Dependency.checkClosure_unique_names`、＋`Dependency.checkClosure_disjoint` |
-| REQ-06 の 4 | 検証は、成果物の読み取りが答えを届け、その依存閉包が成果物の依存グラフの上で検査に通った変換の上でだけ行われ、成立した結果は、実装の識別に結びついている | 5 | 不足（大） | 文を、命題が述べる範囲に合わせた | 証明済み | 書き込みが不可分であることは、成果物に書かれておらず、読み取らない。 | ＋`Translate.step_reading_delivered`、＋`Translate.step_closure_exact`、`verify_version_sound` |
-| REQ-06 の 5 | 検証が成立したなら、閉包のどのノードの解決済みのクエリも、依存グラフでそのノードの依存先として宣言されたテーブルを読む。増分更新のノードの増分クエリだけは、自分のテーブルの更新前の状態も読める | 6 | 不足（大） | 読むテーブルと、宣言された依存とが、両方向で一致することを証明した | 証明済み |  | ＋`Translate.step_reads_declared`、`verify_reads_declared` |
+| REQ-06 の 4 | 検証は、成果物の読み取りが答えを届け、その依存閉包が成果物の依存グラフの上で検査に通った変換の上でだけ行われ、成立した結果は、実装の識別に結びついている | 5 | 不足（大） | 文を、命題が述べる範囲に合わせた | 証明済み | 書き込みが不可分であることは、成果物に書かれておらず、読み取らない。 | ＋`Translate.step_closure`、＋`Translate.step_closure_exact`、`verify_version_sound` |
+| REQ-06 の 5 | 検証が成立したなら、閉包のどのノードの解決済みのクエリも、依存グラフでそのノードの依存先として宣言されたテーブルを読む。増分更新のノードの増分クエリだけは、自分のテーブルの更新前の状態も読める | 6 | 不足（大） | 読むテーブルと、宣言された依存とが、両方向で一致することを証明した | 証明済み |  | ＋`Translate.step_reads_declared`、＋`Translate.step_dependencies_refused`、`verify_reads_declared` |
 | REQ-06 の 6 | グラフを読めない成果物、閉包の識別子が合わない依頼、欠落または拒否された成果物では、検証が成立しない | 7 | 不足（大） | 定理を加えた。説明を直した | 証明済み |  | ＋`Translate.refused_reading_never_translated`、`missing_graph_rejected`、`closure_mismatch_rejected`、`Adapter.rejected_artifact_blocks_verification` |
 | REQ-06 の 7 | 正規化は、読み取ったノードの種別・依存先・意味を定めていない宣言された機能を、落とさず書き換えず、SQL の中の参照は SQL の解析がそのノードのコンパイル済み SQL から見つけたものとし、ノードの識別値を、種別・作成の SQL・増分更新の宣言・意味を定めていない宣言された機能を合わせた定義から計算する | 8 | 覆っている | 利用シーンを書いた | 証明済み |  | `Adapter.normalize_nodes` |
 | REQ-06 の 8 | 増分更新のノードは、増分更新の宣言がコンパイル済みの増分クエリとともにそろっているときだけ受け付け、欠けているものを補わない | 9 | 覆っている | 利用シーンを書いた | 証明済み |  | `Adapter.incrementalProblem_none_iff`、`Adapter.incomplete_incremental_rejected`、`Adapter.normalize_incremental_delivered` |
@@ -106,29 +107,30 @@
 
 | 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
 |---|---|---|---|---|---|---|---|
-| REQ-07 の 1 | 対応範囲の判定に使う内部の表現への変換は、意味を保存する | 1 | 不足（小） | 条件の文を直した | 証明済み |  | `GoogleSql.lowerQ_sound`、`Pipeline.dagLowering_sound` |
-| REQ-07 の 2 | 対応していない呼び出しは変換されない | 2 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | ＋`Translate.step_calls_defined`、＋`GoogleSql.lowerQ_isSome_iff`、`GoogleSql.lowerE_supported` |
-| REQ-07 の 3 | 型検査は健全で、変換は型を保つ | 3 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | `GoogleSql.Expr.type_sound`、`GoogleSql.lowerE_typeOf`、＋`Translate.srcSem_success_typed`、＋`GoogleSql.core_consistent` |
-| REQ-07 の 4 | 検証が扱う意味論は、変換された依存閉包の意味論である | 4 | 不足（小） | 定理を加えた。説明を直した | 証明済み | verify_semantics_lowered は、検証のモデルの証明目標について述べたもので、論理ビューも、結果を保持するテーブルとして扱う。 | `verify_semantics_lowered`、＋`Verify.step_statements_faithful` |
-| REQ-07 の 5 | 解析器が解決した問い合わせ文を形式モデルのクエリに変換しても、宣言に合うどの入力に対しても、許される実行結果は変わらない | 5 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み | NULL、3 値論理、関数のエラー、行の重複度（多重集合）の扱いは、両側の意味が同じ定義（関数の登録簿、行ごとの評価、GoogleSql.srcCore）を共有しているので、作りによって同じであり、この定理は、それらの扱いが正しいことを独立に確かめたものではない。 | `GoogleSql.Resolved.convert_preserves` |
-| REQ-07 の 6 | 値の意味論が扱わない型の列（TIMESTAMP、STRING など）の中身は、変換が受け付けた文の結果に影響しない | 6 | 覆っている | 変更なし | 証明済み |  | `GoogleSql.Resolved.unread_irrelevant` |
-| REQ-07 の 7 | 変換したノードの出力の列の型と名前は、解析器の木から導出し、型は変換後のクエリの型付けが与える出力の列の型と一致する | 7 | 文の問題 | 定理を加えた。説明を直した | 証明済み |  | `GoogleSql.Resolved.derived_types_eq`、`GoogleSql.Resolved.derived_names_eq`、`Translate.step_translated`、＋`Translate.step_request_of_compiled_sql` |
-| REQ-07 の 8 | 値の意味論が扱わない型の列を式が読む文、そのような列を出力する文、名前の無い出力の列を持つ文、宣言と食い違う木は、変換しない | 8 | 未形式化。いま証明できる | 定理を加えた。説明を直した | 証明済み |  | ＋`GoogleSql.Resolved.convert_values`、＋`GoogleSql.Resolved.derived_names_ordinary` |
-| REQ-07 の 9 | 解析器の答えのバイト列は、復号した内容の符号化であり、同じ内容に復号される 2 つのバイト列は同じ内容を運ぶ | 9 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Proto.decode_faithful` |
-| REQ-07 の 10 | 解析器の答えは、書き戻せる規則で読み、受け付けた答えは、読み取った内容を規則が書き戻したものにちょうど一致する。規則の無い種類・項目・値を持つ答えは断り、同じ文として読まれる 2 つの答えは、決まった一覧の無視してよい情報でしか違わない | 10 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `GoogleSql.Resolved.read_written`、`GoogleSql.Resolved.read_refuses_unwritten`、`GoogleSql.Resolved.read_determines` |
-| REQ-07 の 11 | 変換の 1 段（Translate.step）が変換の結果を出したなら、宣言された入力のスキーマに合うどのデータベースに対しても、解決済みの文を依存の順に実行して対象を見た結果は、出した形式モデルの意味と同じである。テーブルと論理ビューは区別する | 11 | 不足（小） | 文を、命題が述べる範囲に合わせた | 証明済み |  | `Translate.step_sound`、`Translate.step_translated`、＋`Translate.step_closure_exact`、＋`Translate.step_request_of_compiled_sql` |
-| REQ-07 の 12 | 変換の結果を出さずに終わった実行は、出力ファイルを書かない | 12 | ― | 分けてできた条件 | 証明済み |  | ＋`Translate.final_file_only_on_success` |
-| REQ-07 の 13 | 資源の上限に達した変換の実行は、終了コード 5 で終わり、標準出力にもファイルにも何も出さない | 12 | ― | 分けてできた条件 | 証明済み |  | ＋`Translate.interruptedFinal_exit` |
-| REQ-07 の 14 | 変換の結果を出すのは、成果物の読み取り（read）が対象を受け付け、閉包のどのノードの SQL が読むテーブルも宣言された依存と合うときだけである | 12 | ― | 分けてできた条件 | 証明済み |  | ＋`Translate.step_reading_delivered`、＋`Translate.step_reads_declared`、＋`Translate.step_closure_exact` |
-| REQ-07 の 15 | 変換の結果を出すのは、全体が型付けでき、対象が対応している形で、各ノードの文が解析器の答えをそのまま読んだものであるときだけである | 12 | ― | 分けてできた条件 | 証明済み |  | `Translate.step_translated` |
-| REQ-07 の 16 | 解析器の答えを使う前の判定と、解析器への最初の依頼は、渡された答えによって変わらない | 12 | ― | 分けてできた条件 | 証明済み | 2 回目以降の依頼が段のあいだで変わらないこと、段の数の上限が毎回小さくなることは、定理ではない。 | ＋`Translate.static_responses` |
-| REQ-07 の 17 | コマンドラインの誤りと、読み取り（read）が断る成果物は、変換も同じ結果で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_command_line_first`、＋`Translate.step_reading_refused` |
-| REQ-07 の 18 | 解析器、ランタイム、型の表のどれかが、固定したものと違えば、変換は終了コード 5 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_analyzer_refused` |
-| REQ-07 の 19 | 依存閉包が読む外部テーブルのスキーマの宣言が 1 つでも欠けていれば、変換は終了コード 3 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_schema_missing_refused` |
-| REQ-07 の 20 | 依存閉包に増分更新のノードがあれば、変換は終了コード 4 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_incremental_refused` |
-| REQ-07 の 21 | SQL が読むテーブルが、宣言された依存と合わなければ、変換は終了コード 3 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_dependencies_refused` |
-| REQ-07 の 22 | 解析器が拒否した文があれば、変換は終了コード 4 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_rejection_refused` |
-| REQ-07 の 23 | 変換が断って終わるときの終了コードは 2 以上であり、成功（0）とも、検証の不成立（1）とも取り違えられない | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み | 理由の文の内容は、命題で述べない。 | ＋`Translate.step_stopped_exit`、＋`Translate.reading_refused_exit` |
+| REQ-07 の 1 | 渡された形式モデルについて証明したことは、この実行の SQL の解析木が表すパイプラインの、許されるどの実行でも成り立つ | 要記入 | 要記入 | 要記入 | 要記入 | エラーの無い実行があることは、この条件は述べない。 | ＋`Translate.step_preserved`、＋`Translate.step_run`、＋`Translate.step_converts` |
+| REQ-07 の 2 | 形式モデルを書かれたとおりに実行して得られる結果は、SQL の解析木の意味でも許される結果である | 要記入 | 要記入 | 要記入 | 要記入 | 実行がエラーになる場合については述べない。 | ＋`Translate.step_realized` |
+| REQ-07 の 3 | SQL の途中の計算が失敗しうるとき、形式モデルも失敗を許す | 要記入 | 要記入 | 要記入 | 要記入 |  | ＋`GoogleSql.Core.Rel.fault_permitted` |
+| REQ-07 の 4 | 意味も契約も無い関数の呼び出しは、変換されない | 2 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | ＋`Translate.step_checked`、＋`Translate.step_contracts` |
+| REQ-07 の 5 | 宣言した外部の処理の契約は、その関数の呼び出しにだけ使われ、GoogleSQL の関数や、別の宣言と取り違えられない | 要記入 | 要記入 | 要記入 | 要記入 |  | ＋`Translate.extern_registered`、＋`Translate.context_unique`、＋`Translate.externs_not_builtin`、＋`GoogleSql.Tree.read_names` |
+| REQ-07 の 6 | Flowtract が加える前提は、証明の対象に入るものと過不足なく同じで、どれも、もとになったノードとともに示される | 要記入 | 要記入 | 要記入 | 要記入 |  | ＋`Translate.Delivered.premises_kinds`、＋`Translate.Delivered.premises_origin` |
+| REQ-07 の 7 | 型検査は健全で、変換した形式モデルのどの問い合わせにも、示した列の型が付く | 要記入 | 要記入 | 要記入 | 要記入 |  | ＋`GoogleSql.Core.Expr.eval_typed`、＋`GoogleSql.Core.Rel.answer_typed`、＋`Translate.step_checked`、＋`Translate.Delivered.Checked.wellTyped` |
+| REQ-07 の 8 | 値の意味論が扱わない型の列（NUMERIC、BYTES など）の中身は、変換が受け付けた文の結果に影響しない | 6 | 覆っている | 変更なし | 証明済み |  | ＋`Translate.step_preserved`、＋`Translate.FullTables.ok`、＋`Translate.step_run` |
+| REQ-07 の 9 | 変換したノードの列の名前・型・順序は、解析木の出力の列のものであり、どの列にも普通の名前があって重複は無い | 要記入 | 要記入 | 要記入 | 要記入 |  | ＋`Translate.step_columns`、＋`Translate.step_names` |
+| REQ-07 の 10 | 解析器の答えのバイト列は、復号した内容の符号化であり、同じ内容に復号される 2 つのバイト列は同じ内容を運ぶ | 9 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Proto.decode_faithful` |
+| REQ-07 の 11 | 解析器の答えは、書き戻せる規則で読む。受け付けた答えにあったことは、文の中での場所と、既定値の項目を除いて、すべて読み取った木にある | 要記入 | 要記入 | 要記入 | 要記入 |  | ＋`GoogleSql.Tree.read_written`、＋`GoogleSql.Tree.read_determines` |
+| REQ-07 の 12 | 受け付けた文の中の定数は、どれも、値の読み違えが起こらないと分かっている書き方をしている | 要記入 | 要記入 | 要記入 | 要記入 | 正しい SQL でも、一覧に無い書き方（たとえば三重引用符の文字列）は断る。 | ＋`GoogleSql.Tree.read_constants` |
+| REQ-07 の 13 | 変換の結果を出さずに終わった実行は、出力ファイルを書かない | 12 | ― | 分けてできた条件 | 証明済み |  | ＋`Translate.final_file_only_on_success` |
+| REQ-07 の 14 | 資源の上限に達した変換の実行は、終了コード 5 で終わり、標準出力にもファイルにも何も出さない | 12 | ― | 分けてできた条件 | 証明済み |  | ＋`Translate.interruptedFinal_exit` |
+| REQ-07 の 15 | 変換の結果を出すのは、成果物の読み取り（read）が対象を受け付け、閉包のどのノードの SQL が読むテーブルも宣言された依存と合うときだけである | 12 | ― | 分けてできた条件 | 証明済み |  | ＋`Translate.step_closure`、＋`Translate.refused_reading_never_translated`、＋`Translate.step_reads_declared`、＋`Translate.step_closure_exact` |
+| REQ-07 の 16 | 変換の結果を出すのは、全体が型付けでき、対象が閉包にあって対応している形で、各ノードの文が解析器の答えをそのまま読んだものであるときだけである | 12 | ― | 分けてできた条件 | 証明済み |  | ＋`Translate.step_checked`、＋`Translate.step_origin` |
+| REQ-07 の 17 | 解析器の答えを使う前の判定と、解析器への最初の依頼は、渡された答えによって変わらない | 12 | ― | 分けてできた条件 | 証明済み | 2 回目以降の依頼が段のあいだで変わらないこと、段の数の上限が毎回小さくなることは、定理ではない。 | ＋`Translate.fixed_responses` |
+| REQ-07 の 18 | コマンドラインの誤りと、読み取り（read）が断る成果物は、変換も同じ結果で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_command_line_first`、＋`Translate.step_reading_refused` |
+| REQ-07 の 19 | 解析器、ランタイム、型の表のどれかが、固定したものと違えば、変換は終了コード 5 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_analyzer_refused` |
+| REQ-07 の 20 | 依存閉包が読む外部テーブルのスキーマの宣言が 1 つでも欠けていれば、変換は終了コード 3 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_schema_missing_refused` |
+| REQ-07 の 21 | 依存閉包に増分更新のノードがあれば、変換は終了コード 4 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_incremental_refused` |
+| REQ-07 の 22 | SQL が読むテーブルが、宣言された依存と合わなければ、変換は終了コード 3 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_dependencies_refused` |
+| REQ-07 の 23 | 解析器が拒否した文があれば、変換は終了コード 4 で断る | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み |  | ＋`Translate.step_rejection_refused` |
+| REQ-07 の 24 | 変換が断って終わるときの終了コードは 2 以上であり、成功（0）とも、検証の不成立（1）とも取り違えられない | 12 | ― | 1 つだった「断る理由」の条件を、理由ごとに分けて証明した | 証明済み | 理由の文の内容は、命題で述べない。 | ＋`Translate.step_stopped_exit`、＋`Translate.reading_refused_exit` |
 
 ### REQ-08
 
@@ -138,14 +140,14 @@
 | REQ-08 の 2 | 証明する目標は生成されたものであり、証明する側は選べない | 2 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | `proved_goal_generated`、`substitution_error`、＋`Verify.unaccepted_not_established` |
 | REQ-08 の 3 | ある命題について、生成された目標の証明が 1 つも受け付けられなければ、検証は成立しない | 3 | 不足（小） | 文を、命題が述べる範囲に合わせた | 証明済み |  | ＋`Verify.unaccepted_not_established`、`substitution_rejected` |
 | REQ-08 の 4 | 仕様が明示していない前提を使った証明は、証明済みと判定しない | 4 | 覆っている | 変更なし | 証明済み |  | `unstated_assumption_not_proved`、`classify_proved_iff` |
-| REQ-08 の 5 | 検証が成立した（終了コード 0）なら、前提を満たすどの入力についても、変換した SQL の解決済みの文を依存の順に実行して成功したとき、対象は仕様のどの命題の文も満たす | 5 | 文の問題 | 文を、命題が述べる範囲に合わせた | 証明済み | ビューを含む閉包について、抽象的な証明目標の意味（Goal.denote）との橋渡しの定理は無い（Goal.denote はノードをテーブルとして読む）。 | `Verify.verified_run`、`Verify.established_goals`、`Verify.postGoal_run`、`Verify.successGoal_run`、`Verify.established_accepted`、`Verify.Model.toTree_injective`、`Verify.certPost_iff`、`Verify.certSuccess_iff`、`Verify.certRun_iff`、`Verify.certSat_iff` |
-| REQ-08 の 6 | 外部の入力テーブルで REQUIRED と宣言した列が NULL でないことは、どの証明目標でも前提になり、Flowtract が加える | 6 | 不足（小） | 4 種の証明目標のどれにも REQUIRED の前提が入ることを証明した | 証明済み |  | `Verify.inputsConform_iff`、`Schema.Table.mem_modelRequired`、`Verify.inputsConform_erase`、＋`Verify.goals_input_premise` |
-| REQ-08 の 7 | STRUCT の中の REQUIRED の項目は、存在する親の STRUCT についてだけ NULL を許さず、親が NULL であることとは区別する | 7 | 不足（小） | 説明を直した | 定義について証明済み（製品の経路は無い） | BigQuery の公式の文書から読み取った規則であり、実際の BigQuery との比較は、STRUCT に対応するときに行う。 | `Schema.parent_null_admitted`、`Schema.required_field_null_not_admitted`、`Schema.required_not_null`、`Schema.nullCause_requiredField_not_admitted`、`Schema.nullCause_parent` |
-| REQ-08 の 8 | 検証が成立した（終了コード 0）なら、その実行で変換した SQL の解決済みの文の実行は、前提を満たすどの入力についても正常に終わり、成功した実行の対象は、事後条件のどの命題の文も満たす | 8 | 覆っている | 説明を直した | 証明済み |  | `Verify.verified_normal_run`、`Verify.successGoal_iff_runGoal`、`Spec.System.mem_runAssumptions`、`Spec.System.allPropositions_nil` |
+| REQ-08 の 5 | 検証が成立した（終了コード 0）なら、前提を満たすどの入力についても、変換した SQL の解決済みの文を依存の順に実行して成功したとき、対象は仕様のどの命題の文も満たす | 5 | 文の問題 | 文を、命題が述べる範囲に合わせた | 証明済み | 結論は、件数や合計が INT64 に収まることなど、Flowtract が加えた実行環境の前提のもとでのものである（Setting の sizes。 | `Verify.verified_run`、＋`Verify.verified_core`、`Verify.established_goals`、＋`Verify.goals_run`、`Verify.established_accepted`、`Verify.Model.toTree_injective`、`Verify.certPost_iff`、`Verify.certSuccess_iff`、`Verify.certRun_iff`、`Verify.certSat_iff` |
+| REQ-08 の 6 | 外部の入力テーブルで REQUIRED と宣言した列が NULL でないことは、どの証明目標でも前提になり、Flowtract が加える | 6 | 不足（小） | 4 種の証明目標のどれにも REQUIRED の前提が入ることを証明した | 証明済み |  | `Verify.inputsConform_iff`、＋`Verify.InputRow.notNull`、＋`Translate.mem_requiredNames`、＋`Verify.input_realizable`、＋`Verify.goals_input_premise` |
+| REQ-08 の 7 | STRUCT の中の REQUIRED の項目は、存在する親の STRUCT についてだけ NULL を許さず、親が NULL であることとは区別する | 7 | 不足（小） | 説明を直した | 定義について証明済み（製品の経路は無い） | BigQuery の公式の文書から読み取った規則である。 | `Schema.parent_null_admitted`、`Schema.required_field_null_not_admitted`、`Schema.required_not_null`、`Schema.nullCause_requiredField_not_admitted`、`Schema.nullCause_parent` |
+| REQ-08 の 8 | 検証が成立した（終了コード 0）なら、その実行で変換した SQL の解決済みの文の実行は、前提を満たすどの入力についても正常に終わり、成功した実行の対象は、事後条件のどの命題の文も満たす | 8 | 覆っている | 説明を直した | 証明済み |  | `Verify.verified_run`、＋`Verify.verified_run_exists`、`Verify.successGoal_iff_runGoal`、`Spec.System.mem_runAssumptions`、`Spec.System.allPropositions_nil` |
 | REQ-08 の 9 | 正常実行は、Flowtract がどの要件体系にも自分で加える要件であり、作成者は外すことも置き換えることもできず、それだけでは検証は成立しない | 無し | ― | 新しい条件。正常実行を共通の要件にした | 証明済み |  | ＋`Spec.System.commonRequirement_added`、＋`Spec.System.allPropositions_requirements`、＋`Verify.no_proposition_not_established`、＋`Verify.reserved_identifier_not_established`、＋`Describe.Check.systemItems_common`、＋`Verify.Status.requirementsBelow_common` |
 | REQ-08 の 10 | 検証が成立したなら、モデルの項、要件体系の読み取り、証拠の読み取りは、どれも Lean のカーネルが確かめたものである | 9 | 不足（小） | カーネルが確かめなかったときに 5 で終わり、報告が無いことを証明した | 証明済み |  | `Verify.established_certified`、`Spec.systemsTree_injective`、`Spec.evidenceTree_injective`、＋`Verify.uncertified_exit` |
 | REQ-08 の 11 | 証明を提出しても、何を証明するか（仕様・実装・対象）は変わらない | 10 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | `Assist.proof_keeps_requirement`、＋`Verify.evidence_keeps_question` |
-| REQ-08 の 12 | 前提は、自身が宣言したテーブルだけについて述べる | 11 | 覆っている | 利用シーンを書いた | 証明済み |  | `AssumptionDef.holds_congr`、`asDenote_congr` |
+| REQ-08 の 12 | 前提は、自身が宣言したテーブルだけについて述べる | 11 | 覆っている | 利用シーンを書いた | 証明済み |  | ＋`Premise.holds_congr`、`asDenote_congr` |
 | REQ-08 の 13 | 検証が成立したなら、明示された前提はどれも定義されていて、検証対象の正当な入力だけを宣言している | 12 | 覆っている | 利用シーンを書いた | 証明済み |  | `verify_assumptions_scoped`、`verify_assumptions_inputs_only` |
 | REQ-08 の 14 | 正当な入力でないテーブルを宣言した前提を持つ仕様の検証は成立せず、ほかに先に終わる事情が無ければ、入力が使えない（終了コード 3）として終わる | 13 | 覆っている（限界あり） | 文を、命題が述べる範囲に合わせた | 証明済み | どの前提のどのテーブルかを挙げる診断の一覧（assumptionScopeViolations）は定義にあるだけで、その内容を述べる命題は挙げていない。 | `assumption_outside_inputs_rejected`、`assumption_scope_unusable` |
 
@@ -161,13 +163,16 @@
 | REQ-11 の 6 | 確認済みの反例がある命題を含む検証は、成立せず、終了コード 0 で終わらない | 9 | 覆っている | 定理を加えた。C3-5 で、同じ意味の旧条件 6 を統合した | 証明済み |  | ＋`Verify.confirmed_not_established`、`Verify.counterexample_not_established`、`conflicting_evidence_rejected` |
 | REQ-11 の 7 | 反例は、前提を満たす具体的な入力と、形式モデルがその入力に許す実行であり、それがあれば命題の証明目標は成り立たない | 7 | 覆っている | 利用シーンを書いた | 証明済み |  | `Verify.postRefutes_not_goal`、`Verify.runRefutes_not_goal`、`Verify.runRefutes_not_success` |
 | REQ-11 の 8 | 反例と判定するのは、今回の実行のモデル・命題の文・その命題に明示された前提のすべて・読み取ったデータについての反例の定理を、カーネルが受理したときだけである | 8 | 覆っている | 利用シーンを書いた | 証明済み |  | `Verify.counterexample_accepted`、`Verify.unconfirmed_not_counterexample`、`Verify.confirmed_counterexample`、`Verify.certPostRefutes_iff`、`Verify.certRunRefutes_iff`、`Verify.Counterexample.toTree_injective` |
-| REQ-11 の 9 | 形式モデルでの反例の実行は、今回の実行の解決済みの文の実行でもある | 10 | 覆っている | 利用シーンを書いた | 証明済み |  | `Verify.counterexample_run` |
-| REQ-11 の 10 | 確認された反例の入力には、宣言されたすべてのテーブルとすべての列を持つ完全な入力データベースが、形式モデルの上に存在する | 11 | 覆っている | 利用シーンを書いた | 証明済み |  | `Verify.counterexample_realizable`、`Verify.confirmed_counterexample_realizable` |
-| REQ-11 の 11 | 増分更新のノードの反例は、証明目標と同じ入力（更新前の対象テーブルの状態を含む）を示せ、更新前の状態、今回の入力、実行の経路、更新後の状態、違反した箇所を分けて持つ | 12 | 不足（小） | 違反の行が更新後の状態の行であることを、確認の条件に加えた | 定義について証明済み（製品の経路は無い） | 増分更新の証明目標はまだ無いので、命題は前提を引数として置いて述べる。 | `Verify.Update.domain_eq`、`Verify.Update.nodeSem_iff_path`、`Verify.Update.violates_refutes`、＋`Verify.Update.admissible_violation_refutes` |
-| REQ-11 の 12 | 証明目標が対象にする入力の、宣言された入力テーブルの内容は、どれも反例のデータとして書ける | 13 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Verify.admissible_data` |
-| REQ-11 の 13 | 実行時エラーの反例が原因を述べるとき、確認される内容は、その原因（ノード、クエリの箇所、行、エラーの種類、述べていれば関数の呼び出しと引数の値）を含む | 14 | 覆っている | 利用シーンを書いた | 証明済み |  | `Verify.runRefutes_cause`、`Verify.Counterexample.caused_fails`、`Verify.Counterexample.caused_call`、`GoogleSql.Expr.sem_error_of_callErr`、`GoogleSql.Registry.core_propagates`、`Verify.postRefutes_no_cause`、`GoogleSql.Query.rowErr_of_partErr`、`Verify.Counterexample.causeChecks_sound`、`Verify.Counterexample.fails_sound`、`Verify.runRefutes_of_cause`、`Verify.Counterexample.toTree_injective`、`Verify.Example.guarded_refutes_cause` |
-| REQ-11 の 14 | 具体的な行の上で計算した実行結果は、形式モデルが許す結果である | 15 | 覆っている | 利用シーンを書いた | 証明済み |  | `GoogleSql.Expr.run_sound`、`GoogleSql.srcSem_of_output`、`GoogleSql.srcSem_of_failsOn`、`Verify.Model.run_sound`、`Verify.postRefutes_of_runs`、`Verify.runRefutes_of_runs`、`Verify.Counterexample.runs_of_parts`、`Verify.runRefutes_of_select_error`、`Verify.Example.guarded_run`、`Verify.Example.guarded_refutes` |
-| REQ-11 の 15 | 検査に通った反例は、仮想の入力テーブル・出力テーブル（または実行時エラー）・成り立たなかった条件として示す | 16 | 不足（小） | 表示を述べていなかった命題を外し、確かめ方を書いた | 実装に依存（機械の検査） | 報告と画面の表し方についての条件である。 | 無し |
+| REQ-11 の 9 | 書かれた順の評価で起こると確認された、事後条件への反例の結果は、変換の前の、解析器の答えから読んだ SQL の意味でも許される | 10 | 覆っている | 利用シーンを書いた | 証明済み |  | `Verify.counterexample_run` |
+| REQ-11 の 10 | 書かれた順の評価で起こると確認された、エラーを示す反例は、変換の前の、解析器の答えから読んだ SQL の意味でも許されるエラーを示す | 要記入 | 要記入 | 要記入 | 要記入 | いまは保証していない。 | 無し |
+| REQ-11 の 11 | 反例は、SQL を書かれた順に評価して起こるのか、早い評価が許されることに依るのかを、分けて述べる。書かれた順で起こると述べるのは、それを確認したときだけである | 要記入 | 要記入 | 要記入 | 要記入 | 失敗の反例で確認するのは、書かれた順の評価が失敗することと、述べた種類のエラーがその実行で起こりうることである。 | ＋`Verify.postRefutes_written`、＋`Verify.runRefutes_written` |
+| REQ-11 の 12 | 確認された反例の入力には、宣言されたすべてのテーブルとすべての列を持つ完全な入力データベースが、形式モデルの上に存在する | 11 | 覆っている | 利用シーンを書いた | 証明済み |  | ＋`Verify.input_realizable`、`Verify.confirmed_counterexample_realizable` |
+| REQ-11 の 13 | 増分更新のノードの反例は、証明目標と同じ入力（更新前の対象テーブルの状態を含む）を示せ、更新前の状態、今回の入力、実行の経路、更新後の状態、違反した箇所を分けて持つ | 12 | 不足（小） | 違反の行が更新後の状態の行であることを、確認の条件に加えた | 定義について証明済み（製品の経路は無い） | 増分更新の証明目標はまだ無いので、命題は前提を引数として置いて述べる。 | `Verify.Update.domain_eq`、`Verify.Update.nodeSem_iff_path`、`Verify.Update.violates_refutes`、＋`Verify.Update.admissible_violation_refutes` |
+| REQ-11 の 14 | 証明目標が対象にする入力の、宣言された入力テーブルの内容は、どれも反例のデータとして書ける | 13 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Verify.admissible_data` |
+| REQ-11 の 15 | 実行時エラーの反例が原因を述べるとき、確認される内容は、その原因（ノード、クエリの箇所、行、エラーの種類）を含む | 14 | 覆っている | 利用シーンを書いた | 証明済み | 場所は、ノード、実行計画の中の位置、式の番号、式の中でエラーを起こす呼び出しの位置、行で表す。 | `Verify.runRefutes_cause`、＋`GoogleSql.Core.Closure.causes_err`、`Verify.postRefutes_no_cause`、`Verify.Counterexample.toTree_injective` |
+| REQ-11 の 16 | 反例の実行が使う外部の処理の答えと実行日は、すべて反例のデータに書かれていて、答えは宣言された契約が許すものである | 要記入 | 要記入 | 要記入 | 要記入 |  | ＋`Verify.Counterexample.Presents.answers` |
+| REQ-11 の 17 | 具体的な行の上で計算した実行結果は、形式モデルが許す結果である | 15 | 覆っている | 利用シーンを書いた | 証明済み |  | ＋`Verify.Counterexample.presents_of`、＋`Verify.postRefutes_of`、＋`Verify.runRefutes_of`、＋`Verify.Counterexample.world_conforms` |
+| REQ-11 の 18 | 検査に通った反例は、仮想の入力テーブル・出力テーブル（または実行時エラー）・成り立たなかった条件として示す | 16 | 不足（小） | 表示を述べていなかった命題を外し、確かめ方を書いた | 実装に依存（機械の検査） | 命題が述べるのは、カタログの画面に、検証結果の挙げる反例と、その入力のすべての行と値があることである。 | ＋`Viewer.counterexample_there`、＋`Viewer.counterexample_input`、＋`Viewer.rows_there`、＋`Viewer.assumed_said` |
 
 ### REQ-12
 
@@ -209,15 +214,15 @@
 | REQ-16 の 4 | 「証明済み」の行は証明であり、その行に並ぶ前提が、その命題が依る前提である | 4 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `mkReport_proved_sound` |
 | REQ-16 の 5 | 「反例あり」の行と、報告の反例は、形式モデルの上のものである | 5 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `mkReport_refuted_sound`、`mkReport_counterexamples` |
 | REQ-16 の 6 | 仕様が明示した前提は、すべて、宣言したテーブルと今回の検証での使用の区分とともに報告に挙がる | 6 | 不足（小） | 定理を加えた。説明を直した | 証明済み |  | `mkReport_assumptions`、`mkReport_assumptionRows`、＋`Verify.rowsOnce_same` |
-| REQ-16 の 7 | 報告は、外部の入力テーブルのどの列が REQUIRED であることに証明目標が依っているかを、外部で確かめる前提として挙げる | 7 | 未形式化。いま証明できる | REQUIRED の列と入力スキーマが報告に載ることを証明した | 証明済み |  | ＋`Schema.Table.mem_requiredNames`、＋`Verify.inputSchema_listed` |
+| REQ-16 の 7 | 報告は、外部の入力テーブルのどの列が REQUIRED であることに証明目標が依っているかを、外部で確かめる前提として挙げる | 7 | 未形式化。いま証明できる | REQUIRED の列と入力スキーマが報告に載ることを証明した | 証明済み |  | ＋`Translate.mem_requiredNames`、＋`Verify.inputSchema_listed` |
 | REQ-16 の 8 | 検証の条件は、整合性・来歴・証明の 3 つの観点に分けて読める | 9 | 不足（小） | 説明を直した | 証明済み | 製品の報告は、条件を 1 つの一覧で示し、観点は表示しない。 | `mkReport_aspects`、`mkReport_established_aspects` |
 | REQ-16 の 9 | 技術的な異常は、対象の命題と食い違った証拠とともに報告に現れ、異常が無ければ現れない | 10 | 不足（小） | 条件の文を直した。定理を加えた | 証明済み |  | `conflict_reported`、`conflicts_nil_iff`、`decided_consistent`、＋`Verify.run_anomaly_iff` |
 | REQ-16 の 10 | 明示された前提を、今回受理された証明が使ったもの（外部確認が必要）と、今回の証明では未使用のものに分けて示し、使用状況が確定できないときは、そう示す | 11 | 覆っている | 変更なし | 証明済み |  | `assumptionUse_iff`、`mem_assumptionsWith_iff`、`unused_sound_usage` |
 | REQ-16 の 11 | 検証が成立したとき、明示された前提はどれも、「外部確認が必要」と「今回の証明では未使用」のちょうど一方に並ぶ | 12 | 覆っている | 利用シーンを書いた | 証明済み |  | `established_assumptions_partition` |
 | REQ-16 の 12 | 「使われた」と報告される前提は、受理された証明が証明した証明目標の仮定である | 13 | 覆っている | 利用シーンを書いた | 証明済み |  | `mem_rowUsed_iff`、`rowUsed_checked_goal`、`rowUsed_sub_stated`、`row_used_iff` |
 | REQ-16 の 13 | 証明済みの命題は、受理された証明が使う前提だけのもとで成り立ち、上流のテーブルについての定理を使った証明でも同じである | 14 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `rowUsed_sufficient`、`established_holds_under_confirmed`、`proved_goal_generated` |
-| REQ-16 の 14 | 命題の行は、受理された証明が使う前提のそれぞれが、対象テーブルの初期状態、更新前の状態、ほかの入力のどれについてのものかを示す | 15 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `row_used_iff`、`AssumptionDef.about_iff`、`row_covers_every_prestate`、`row_initial_state_only` |
-| REQ-16 の 15 | 対象テーブルが増分更新のノードであるとき、命題の行は、受理された証明が、テーブルがまだ無い状態からの実行と、テーブルが既にある実行のそれぞれについて、どこまでに及ぶかを示し、示す範囲は、証明が確立していることを超えない | 16 | 不足（小） | 初期状態と維持の報告が、どの更新前の状態も覆うことを証明した | 証明済み |  | `coverageOf_spec`、`coverage_only_proved`、`coverage_every_prestate`、`coverage_update_nothing`、`AssumptionDef.preState_scope_undetermined`、＋`coverage_success_every_prestate` |
+| REQ-16 の 14 | 命題の行は、受理された証明が使う前提のそれぞれが、対象テーブルの初期状態、更新前の状態、ほかの入力のどれについてのものかを示す | 15 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `row_used_iff`、＋`Premise.about_iff`、`row_covers_every_prestate`、`row_initial_state_only` |
+| REQ-16 の 15 | 対象テーブルが増分更新のノードであるとき、命題の行は、受理された証明が、テーブルがまだ無い状態からの実行と、テーブルが既にある実行のそれぞれについて、どこまでに及ぶかを示し、示す範囲は、証明が確立していることを超えない | 16 | 不足（小） | 初期状態と維持の報告が、どの更新前の状態も覆うことを証明した | 証明済み |  | `coverageOf_spec`、`coverage_only_proved`、`coverage_every_prestate`、`coverage_update_nothing`、＋`Premise.preState_scope_undetermined`、＋`coverage_success_every_prestate` |
 | REQ-16 の 16 | 対象テーブルが増分更新のノードであるとき、報告は、同じ文と種類を持つ命題の行を、初期状態について確立しているものと、テーブルが既にある実行について確立しているものに分けて、それぞれが依る前提とともに並べる | 17 | 覆っている（限界あり） | 利用シーンを書いた | 定義について証明済み（製品の経路は無い） | これは報告の定義の性質である。 | `statementCoverage_reported`、`mem_coveringRows_iff` |
 
 ### REQ-17
@@ -355,15 +360,15 @@
 
 | 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
 |---|---|---|---|---|---|---|---|
-| REQ-31 の 1 | クエリを変換できるのは、順序に依存する句が無く、すべての関数呼び出しに使用可能な定義がある場合、ちょうどその場合である | 1 | 覆っている | 利用シーンを書いた | 証明済み |  | `GoogleSql.lowerQ_isSome_iff` |
-| REQ-31 の 2 | 依存閉包が対応範囲に無い依頼は、どんな証拠があっても、検証が成立しない | 2 | 不足（小） | 対応範囲の判定を、依存閉包の全体について証明した | 証明済み |  | ＋`Translate.step_closure_supported`、＋`Translate.step_calls_defined`、`unsupported_closure_rejected`、`order_dependent_rejected`、`unsupported_call_rejected` |
-| REQ-31 の 3 | 更新方式に意味が定められていない増分更新のノードが依存閉包に 1 つでもあれば、どんな証拠があっても、検証は成立しない | 3 | 覆っている（限界あり） | 定理を加えた。説明を直した | 証明済み |  | ＋`Translate.step_no_incremental`、`unsupported_update_rejected`、`closureStatus_unsupportedUpdate`、`Adapter.mapped_other_rejected` |
+| REQ-31 の 1 | SQL が変換されるのは、どの句・関数・引数の型にも、定めた意味か、宣言された契約があるときだけである | 要記入 | 要記入 | 要記入 | 要記入 |  | ＋`Translate.step_run`、＋`Translate.step_checked`、＋`Translate.step_contracts` |
+| REQ-31 の 2 | 依存閉包が対応範囲に無い依頼は、どんな証拠があっても、検証が成立しない | 2 | 不足（小） | 対応範囲の判定を、依存閉包の全体について証明した | 証明済み |  | ＋`Translate.step_closure`、＋`Translate.step_checked`、＋`Translate.step_contracts`、`unsupported_closure_rejected` |
+| REQ-31 の 3 | 更新方式に意味が定められていない増分更新のノードが依存閉包に 1 つでもあれば、どんな証拠があっても、検証は成立しない | 3 | 覆っている（限界あり） | 定理を加えた。説明を直した | 証明済み |  | ＋`Translate.step_closure`、`unsupported_update_rejected`、`closureStatus_unsupportedUpdate`、`Adapter.mapped_other_rejected` |
 | REQ-31 の 4 | 実行設定または依存閉包が対応範囲に無いとき、証拠への判定は「対応範囲外」である | 4 | 覆っている | 利用シーンを書いた | 証明済み |  | `requirementVerdict_unsupported` |
-| REQ-31 の 5 | ノードを対応済みと報告するのは、その定義を解決でき、更新方式に意味が定められており、どのクエリも変換できる場合、ちょうどその場合である。対応範囲に無い閉包では、原因のノードが理由つきで報告される | 5 | 不足（大） | 範囲外の理由が、漏れなく挙がることを証明した | 証明済み | SQL の原因で変換が断るとき、挙げるのは最初に断ったノードだけである。 | ＋`Adapter.closureUnsupported_complete`、`nodeSupport_supported_iff`、`closure_supported_nodes`、`closure_unsupported_located`、`mem_unsupportedCalls`、`nodeSupport_unsupportedUpdate_iff` |
+| REQ-31 の 5 | ノードを対応済みと報告するのは、その定義を解決でき、更新方式に意味が定められている場合、ちょうどその場合である。対応範囲に無い閉包では、原因のノードが理由つきで報告される | 5 | 不足（大） | 範囲外の理由が、漏れなく挙がることを証明した | 証明済み | SQL の原因で変換が断るとき、挙げるのは最初に断ったノードだけである。 | ＋`Adapter.closureUnsupported_complete`、`nodeSupport_supported_iff`、`closure_supported_nodes`、`closure_unsupported_located`、`nodeSupport_unsupportedUpdate_iff` |
 | REQ-31 の 6 | 要件が宣言する列の数と型が、対象テーブルのスキーマと違えば、検証は成立しない | 6 | 覆っている | 利用シーンを書いた | 証明済み |  | `column_type_mismatch_rejected`、`verify_columns_typed` |
 | REQ-31 の 7 | 依存閉包に、table・view・incremental 以外の種類のノードが 1 つでもあれば、検証は成立しない | 7 | 不足（小） | 表・ビュー・増分更新のどれでもない種類と、グラフに無い名前のすべてに広げた | 証明済み |  | `unsupported_kind_rejected`、`other_kind_unsupported` |
 | REQ-31 の 8 | 書き込みが不可分でない設定、または、実行中のツールのものと違う意味論のダイジェストを持つ実装の識別では、検証は成立しない | 8 | 不足（小） | 説明を直した | 証明済み | 書き込みが不可分であるかどうかは、成果物に書かれておらず、Flowtract は確かめない。 | `unsupported_config_rejected` |
-| REQ-31 の 9 | 成果物が、依存閉包のノードについて、形式的な意味を定めていない機能を宣言していれば、検証は成立せず、そのノードと機能が報告される | 9 | 不足（大） | 対応範囲の判定を、依存閉包の全体について証明した | 証明済み |  | ＋`Translate.step_closure_supported`、＋`Adapter.closureUnsupported_complete`、`declared_unsupported_kind`、`Adapter.declared_unsupported_rejected`、`declared_unsupported_located` |
+| REQ-31 の 9 | 成果物が、依存閉包のノードについて、形式的な意味を定めていない機能を宣言していれば、検証は成立せず、そのノードと機能が報告される | 9 | 不足（大） | 対応範囲の判定を、依存閉包の全体について証明した | 証明済み |  | ＋`Translate.step_closure`、＋`Adapter.closureUnsupported_complete`、`declared_unsupported_kind`、`Adapter.declared_unsupported_rejected`、`declared_unsupported_located` |
 | REQ-31 の 10 | 読み取りの規則は、対応している種別のノードと、その中の、規則が読むオブジェクトのすべてのキーを分類し、知らないキーと、使われている「意味を定めていない機能」のキーを、読み飛ばさずに、そのノードが対応範囲の外にある理由として挙げる | 10 | 不足（小） | 入れ子の設定の、知らないキーと使われている機能のすべてに広げた | 証明済み |  | `Adapter.classify_unknown`、`Adapter.classify_feature`、`Adapter.classify_nil`、`Adapter.classifyAt_unknown`、`Adapter.Dataform.table_unknown_or_feature_unsupported`、`Adapter.Dataform.table_nested_unsupported`、`Adapter.Dbt.model_unknown_or_feature_unsupported`、`Adapter.Dbt.model_nested_unsupported`、`Adapter.supportedKind_iff_unsupported_nil`、`Adapter.unsupported_node_rejected`、＋`Adapter.Dataform.table_nested_key_unsupported`、＋`Adapter.Dbt.model_nested_key_unsupported` |
 | REQ-31 の 11 | 組み込み以外のパッケージのマクロがあることだけを理由に、dbt の成果物を拒否しない | 11 | 不足（小） | 条件の文を直した。定理を加えた。条件を直接述べない定理を外した | 証明済み | 宣言された方式やマテリアライゼーションが対応していないときの拒否は、ほかの条件が扱う。 | ＋`Adapter.Dbt.added_macro_only_warns`、＋`Adapter.Dbt.added_macro_same_judgement` |
 | REQ-31 の 12 | 組み込みのマクロに取って代わりうる名前のマクロは、警告として必ず挙げる | 11 | 不足（小） | 条件の文を直した。確かめ方を書いた | 証明済み | マクロの本文は読まない。 | `Adapter.Dbt.macro_replacement_warned` |
@@ -375,42 +380,43 @@
 
 | 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
 |---|---|---|---|---|---|---|---|
-| REQ-32 の 1 | 結果が厳密に決まる範囲のパイプラインは、適合する入力に対して必ず正常終了し、行の順序を除いて結果が 1 つに決まる | 1 | 不足（小） | テーブルとビューが混ざった閉包で、結果が 1 つに決まることを証明した | 証明済み | exactDag_run と exactDag_det は、ビューも、結果を保持するテーブルとして扱う形のモデルについてのものである。 | `Pipeline.exactDag_run`、`Pipeline.exactDag_det`、`GoogleSql.exact_deterministic`、`GoogleSql.FnSem.deterministic_unique`、＋`Pipeline.exactClosure_run_det` |
-| REQ-32 の 2 | AND・OR の片方の項が失敗するとき、もう片方の値によって起こりうる結果のすべてを、許される結果とする | 2 | 未形式化。分けて一部を証明できる | AND と OR の条件に絞り、一般の文を条件 20 に分けた | 証明済み |  | ＋`GoogleSql.Examples.conn_absorbs_error`、＋`GoogleSql.Examples.conn_null_error`、＋`GoogleSql.Examples.conn_nondeciding_error` |
-| REQ-32 の 3 | 増分更新のノードの意味は、コードが許す実行のすべてである: 初回の作成は作成のクエリの結果、増分実行は増分クエリの結果を宣言された更新方式で更新前の状態に適用したもの、全件更新が許されていれば全件更新のクエリ（別に持たなければ作成のクエリ）の結果でもよく、ある実行が全件更新かどうかは入力に含めない | 3 | 覆っている（限界あり） | 説明を直した | 定義について証明済み（製品の経路は無い） | 製品は、いまは増分更新のノードを含む依存閉包を扱わない。 | `Pipeline.nodeSem_creation`、`Pipeline.nodeSem_existing`、`Pipeline.nodeSem_incremental`、`Pipeline.nodeSem_allowed_iff`、`Pipeline.fullRefresh_is_creation`、`Pipeline.runDag_frame`、`Pipeline.runDag_node_prestate`、`Pipeline.dagSem_target_prestate`、`verify_target_prestate`、`Pipeline.nodeSem_absent` |
-| REQ-32 の 4 | 更新方式「追加」の適用は、増分クエリが成功したなら必ず成功し、最終状態は、更新前の行と増分クエリの結果の行を合わせたものである | 4 | 覆っている | 利用シーンを書いた | 証明済み |  | `Pipeline.updated_append_iff`、`Pipeline.append_keeps_prestate_rows` |
-| REQ-32 の 5 | 更新方式「キーによる更新と追加」は、既にある 1 行に増分クエリの結果の 2 行以上が一致すれば失敗し、そうでなければ成功して、一致した行を結果の行で置き換え、一致しない結果の行を追加し、一致しない既にある行を残す | 5 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Pipeline.updated_merge_conflict`、`Pipeline.updated_merge_ok`、`Pipeline.matchesKey_null`、`Pipeline.merge_inserts_unmatched`、`Pipeline.merge_keeps_unmatched`、`Pipeline.merge_replaces_matched`、`Pipeline.merge_row_count`、`Pipeline.merge_removes_replaced`、`Pipeline.merge_preserves_key_uniqueness` |
-| REQ-32 の 6 | 増分クエリが自分のテーブルを読むことは、更新前の状態への参照であって依存ではなく、増分更新のノードの増分クエリの中だけで認める | 6 | 覆っている | 利用シーンを書いた。C3-5 で、同じ意味の REQ-06 の旧条件 4 を統合した | 証明済み |  | `Dependency.self_reference_only_incremental`、`Dependency.self_reference_nonincremental_rejected`、`Dependency.creation_self_reference_rejected`、`Dependency.dependency_cycle_rejected`、＋`Dependency.checkClosure_incremental_declared` |
-| REQ-32 の 7 | 成果物が宣言する更新（方式の名前とキー）から形式モデルの更新への対応づけは、形式仕様の定義であり、知らない方式や正確に決められないキーを、近い方式に読み替えない | 7 | 不足（小） | 定理を加えた。説明を直した | 証明済み | 対応づけた更新のキーは、書かれたままの列名（大文字・小文字も書かれたまま）であり、形式モデルのキー（列の位置）との対応（DeclaredUpdate.Agrees）と、書かれた名前の列への解決は、列の並びが決まってから確かめるもので、まだ行っていない（製品は、増分更新のノードを変換しない。 | `Adapter.dataformUpdate_merge`、`Adapter.dataformUpdate_append`、`Adapter.dataformUpdate_unknown`、`Adapter.dbtUpdate_merge`、`Adapter.dbtUpdate_append`、`Adapter.dbtUpdate_unknown`、`Adapter.dbtUpdate_text_key`、`Adapter.mapped_other_rejected`、＋`Translate.step_no_incremental` |
-| REQ-32 の 8 | 生成される証明目標が入力に課す条件は、明示された前提だけであり、更新前の状態についても同じである | 8 | 不足（小） | 定理を加えた。説明を直した | 証明済み | 製品は増分更新のノードを含む閉包を断るので、製品の証明目標に、更新前の状態についてのものは無い。 | `goal_covers_every_prestate`、`success_goal_covers_every_prestate`、＋`Verify.goal_post_iff`、＋`Verify.goal_success_iff` |
-| REQ-32 の 9 | 実行のたびに成り立つ性質は、初期状態についての証明と、保存についての証明の両方があって初めて言える | 9 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Pipeline.invariant_after_runs`、`goals_invariant_after_runs`、`Pipeline.preservation_alone_insufficient`、`Pipeline.initial_alone_insufficient` |
-| REQ-32 の 10 | 全件更新のクエリの意味が作成のクエリの意味と同じなら、そのノードの意味は、全件更新のクエリを別に持たないノードの意味と同じであり、全件更新のための証明を別に書く必要が無い | 10 | 覆っている（限界あり） | 利用シーンを書いた | 定義について証明済み（製品の経路は無い） | 形式モデルの上の性質である。 | `Pipeline.nodeSem_refresh_same` |
-| REQ-32 の 11 | 増分更新のノードの既にあるテーブルに期待するスキーマは、作成のクエリの出力から導出し、利用者に別に宣言させない。実際のテーブルがそれに合うことは外部で確認する事項として、どのテーブルがどのスキーマを持つべきかを報告に示し、導出できないときは「提供できない」とする | 11 | 不足（小） | 定理を加えた。説明を直した | 証明済み | 証明目標に形の仮定を入れるかどうかは、決まっていない。 | `Pipeline.expectedTables_derived`、`Pipeline.expectedTables_available_iff`、＋`Pipeline.expectedTables_complete` |
-| REQ-32 の 12 | 既にあるテーブルについてのスキーマの前提は、テーブルの形だけを述べ、証明すべき出力の性質を持ち込まない | 12 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Pipeline.preConforms_shape_only` |
-| REQ-32 の 13 | 正確に扱える範囲のクエリからなる、型の付いた 1 つのノードの 1 回の実行では、その実行の入力がカタログに適合し、既にあるテーブルが期待するスキーマに合っていれば、その実行（初回の作成、全件更新、増分実行のどれでも）の後のテーブルも、同じスキーマに合っている | 13 | 覆っている（限界あり） | 利用シーンを書いた | 定義について証明済み（製品の経路は無い） | 期待するテーブルの一覧（expectedTables_derived）とこの命題をつなぐ命題も無い。 | `Pipeline.exactNode_keeps_schema` |
-| REQ-32 の 14 | 増分クエリと全件更新のクエリの出力の列の型が、期待する列の型と、数と順序まで一致しなければ、対応範囲外とする | 14 | 未形式化。モデルの拡張が要る | 型と順序の条件にし、列の名前を条件 19 に分けた | 定義について証明済み（製品の経路は無い） | 製品は、増分更新のノードを含む閉包を、列を比べる前に断る（step_no_incremental）。 | ＋`Pipeline.typeNode_same_columns` |
-| REQ-32 の 15 | CREATE OR REPLACE TABLE … AS SELECT の文の意味は、全件置換のノードの意味と同じである。増分更新のノードでは、テーブルがまだ無く、全件更新のクエリを別に持たないとき、作成のクエリによる文の意味は、ノードの意味と同じである。全件更新が許されていて、全件更新のクエリの意味が自分のテーブルに依らないとき、全件更新のクエリによる文が許す結果は、ノードの意味が許す結果である | 15 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み | ビューも、モデルでは、この文で置き換えられるテーブルとして扱う（CREATE OR REPLACE VIEW の意味は定義していない）。 | `GoogleSql.Dml.createOrReplace_iff_table`、`GoogleSql.Dml.createOrReplace_iff_creation`、`GoogleSql.Dml.createOrReplace_refresh_permitted` |
-| REQ-32 の 16 | 列を並べた INSERT … SELECT の文と、挿入だけの MERGE の文の意味は、更新方式「追加」の増分実行の意味と同じである | 16 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `GoogleSql.Dml.insertColumns_iff_append`、`GoogleSql.Dml.insertOnlyMerge_iff_append` |
-| REQ-32 の 17 | キーの列の等しさを条件とし、一致した行のすべての列を更新して一致しない行を挿入する MERGE の文の意味は、更新方式「キーによる更新と追加」の増分実行の意味と同じである | 17 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `GoogleSql.Dml.keyMerge_iff_mergeByKey` |
-| REQ-32 の 18 | 対応している更新方式のノードについて、作成と全件更新のクエリの意味が自分のテーブルに依らず、既存のテーブルの行と増分クエリの結果の行が同じ列数を持つとき、ノードの意味が許す結果は、テーブルの有無と全件更新の宣言から決まる標準の文のどれかの意味が許す結果と一致する | 18 | 覆っている | 利用シーンを書いた | 証明済み |  | `GoogleSql.Dml.nodeSem_iff_statements` |
-| REQ-32 の 19 | 増分クエリと全件更新のクエリの出力の列の名前と型が、期待する列の名前と型と、順序まで一致しなければ、対応範囲外とする | 14 | ― | 分けてできた条件。C3-6 で、正式リリースまでに必ず行う作業として、工程、要るもの、完了の条件を書いた | モデルの拡張で証明できる | 形式モデルのクエリは、出力の列の名前を持たず、増分更新のノードには製品の経路が無い。 | 無し |
-| REQ-32 の 20 | 結果が 1 つに決まらない処理を、許される結果の関係として表す | 2 | ― | 分けてできた条件 | 型の形で決まる | 定義の形で成り立つことであり、別に証明する命題が無い。 | 無し |
+| REQ-32 の 1 | 結果が 1 つに決まらない SQL では、許される結果のどれか 1 つでも要件に反すれば、証明目標は成り立たない | 要記入 | 要記入 | 要記入 | 要記入 | ある SQL の結果が、行の順序を除いて 1 つに決まることを示す一般の定理は、いまは無い。 | ＋`Verify.goals_iff`、＋`GoogleSql.Core.Cases.Dedup.status_not_determined`、＋`GoogleSql.Core.Cases.Dedup.one_latest` |
+| REQ-32 の 2 | WHERE や結合の条件が落とす行の上の計算も、先に行われて失敗しうるものとして扱う | 要記入 | 要記入 | 要記入 | 要記入 | 実際の BigQuery が、許される失敗のすべてを起こすわけではない。 | ＋`GoogleSql.Core.Cases.EarlyFailures.shares_refuted`、＋`GoogleSql.Core.Cases.EarlyFailures.running_refuted`、＋`GoogleSql.Core.Cases.EarlyFailures.positive_refuted`、＋`GoogleSql.Core.Cases.EarlyFailures.outside_refuted` |
+| REQ-32 の 3 | AND・OR の片方の項が失敗するとき、もう片方の値にかかわらず、失敗を許される結果とする | 2 | 未形式化。分けて一部を証明できる | AND と OR の条件に絞り、一般の文を条件 20 に分けた | 証明済み |  | ＋`GoogleSql.Core.EDen.conn_errs_nil` |
+| REQ-32 の 4 | 増分更新のノードの意味は、コードが許す実行のすべてである: 初回の作成は作成のクエリの結果、増分実行は増分クエリの結果を宣言された更新方式で更新前の状態に適用したもの、全件更新が許されていれば全件更新のクエリ（別に持たなければ作成のクエリ）の結果でもよく、ある実行が全件更新かどうかは入力に含めない | 3 | 覆っている（限界あり） | 説明を直した | 定義について証明済み（製品の経路は無い） | 製品は、いまは増分更新のノードを含む依存閉包を扱わない。 | `Pipeline.nodeSem_creation`、`Pipeline.nodeSem_existing`、`Pipeline.nodeSem_incremental`、`Pipeline.nodeSem_allowed_iff`、`Pipeline.fullRefresh_is_creation`、`Pipeline.runDag_frame`、`Pipeline.runDag_node_prestate`、`Pipeline.dagSem_target_prestate`、`verify_target_prestate`、`Pipeline.nodeSem_absent` |
+| REQ-32 の 5 | 更新方式「追加」の適用は、増分クエリが成功したなら必ず成功し、最終状態は、更新前の行と増分クエリの結果の行を合わせたものである | 4 | 覆っている | 利用シーンを書いた | 証明済み |  | `Pipeline.updated_append_iff`、`Pipeline.append_keeps_prestate_rows` |
+| REQ-32 の 6 | 更新方式「キーによる更新と追加」は、既にある 1 行に増分クエリの結果の 2 行以上が一致すれば失敗し、そうでなければ成功して、一致した行を結果の行で置き換え、一致しない結果の行を追加し、一致しない既にある行を残す | 5 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Pipeline.updated_merge_conflict`、`Pipeline.updated_merge_ok`、`Pipeline.matchesKey_null`、`Pipeline.merge_inserts_unmatched`、`Pipeline.merge_keeps_unmatched`、`Pipeline.merge_replaces_matched`、`Pipeline.merge_row_count`、`Pipeline.merge_removes_replaced`、`Pipeline.merge_preserves_key_uniqueness` |
+| REQ-32 の 7 | 増分クエリが自分のテーブルを読むことは、更新前の状態への参照であって依存ではなく、増分更新のノードの増分クエリの中だけで認める | 6 | 覆っている | 利用シーンを書いた。C3-5 で、同じ意味の REQ-06 の旧条件 4 を統合した | 証明済み |  | `Dependency.self_reference_only_incremental`、`Dependency.self_reference_nonincremental_rejected`、`Dependency.creation_self_reference_rejected`、`Dependency.dependency_cycle_rejected`、＋`Dependency.checkClosure_incremental_declared` |
+| REQ-32 の 8 | 成果物が宣言する更新（方式の名前とキー）から形式モデルの更新への対応づけは、形式仕様の定義であり、知らない方式や正確に決められないキーを、近い方式に読み替えない | 7 | 不足（小） | 定理を加えた。説明を直した | 証明済み | 対応づけた更新のキーは、書かれたままの列名（大文字・小文字も書かれたまま）であり、形式モデルのキー（列の位置）との対応（DeclaredUpdate.Agrees）と、書かれた名前の列への解決は、列の並びが決まってから確かめるもので、まだ行っていない（製品は、増分更新のノードを変換しない。 | `Adapter.dataformUpdate_merge`、`Adapter.dataformUpdate_append`、`Adapter.dataformUpdate_unknown`、`Adapter.dbtUpdate_merge`、`Adapter.dbtUpdate_append`、`Adapter.dbtUpdate_unknown`、`Adapter.dbtUpdate_text_key`、`Adapter.mapped_other_rejected`、＋`Translate.step_closure` |
+| REQ-32 の 9 | 生成される証明目標が入力に課す条件は、明示された前提だけであり、更新前の状態についても同じである | 8 | 不足（小） | 定理を加えた。説明を直した | 証明済み | 製品は増分更新のノードを含む閉包を断るので、製品の証明目標に、更新前の状態についてのものは無い。 | `goal_covers_every_prestate`、`success_goal_covers_every_prestate`、＋`Verify.goal_post_iff`、＋`Verify.goal_success_iff` |
+| REQ-32 の 10 | 実行のたびに成り立つ性質は、初期状態についての証明と、保存についての証明の両方があって初めて言える | 9 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Pipeline.invariant_after_runs`、`goals_invariant_after_runs`、`Pipeline.preservation_alone_insufficient`、`Pipeline.initial_alone_insufficient` |
+| REQ-32 の 11 | 全件更新のクエリの意味が作成のクエリの意味と同じなら、そのノードの意味は、全件更新のクエリを別に持たないノードの意味と同じであり、全件更新のための証明を別に書く必要が無い | 10 | 覆っている（限界あり） | 利用シーンを書いた | 定義について証明済み（製品の経路は無い） | 形式モデルの上の性質である。 | `Pipeline.nodeSem_refresh_same` |
+| REQ-32 の 12 | 増分更新のノードの既にあるテーブルに期待するスキーマは、作成のクエリの出力から導出し、利用者に別に宣言させない。実際のテーブルがそれに合うことは外部で確認する事項として、どのテーブルがどのスキーマを持つべきかを報告に示し、導出できないときは「提供できない」とする | 11 | 不足（小） | 定理を加えた。説明を直した | 証明済み | 証明目標に形の仮定を入れるかどうかは、決まっていない。 | `Pipeline.expectedTables_derived`、`Pipeline.expectedTables_available_iff`、＋`Pipeline.expectedTables_complete` |
+| REQ-32 の 13 | 既にあるテーブルについてのスキーマの前提は、テーブルの形だけを述べ、証明すべき出力の性質を持ち込まない | 12 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `Pipeline.preConforms_shape_only` |
+| REQ-32 の 14 | 型の付いた 1 つのノードの 1 回の実行では、その実行の入力が宣言された列の型に合い、既にあるテーブルが期待するスキーマに合っていれば、その実行（初回の作成、全件更新、増分実行のどれでも）の後のテーブルも、同じスキーマに合っている | 13 | 覆っている（限界あり） | 利用シーンを書いた | 定義について証明済み（製品の経路は無い） | 期待するテーブルの一覧（expectedTables_derived）とこの命題をつなぐ命題も無い。 | ＋`Verify.typedNode_keeps_schema` |
+| REQ-32 の 15 | 増分クエリと全件更新のクエリの出力の列の型が、期待する列の型と、数と順序まで一致しなければ、対応範囲外とする | 14 | 未形式化。モデルの拡張が要る | 型と順序の条件にし、列の名前を条件 19 に分けた | 定義について証明済み（製品の経路は無い） | 製品は、増分更新のノードを含む閉包を、列を比べる前に断る（step_closure）。 | ＋`Pipeline.typeNode_same_columns` |
+| REQ-32 の 16 | CREATE OR REPLACE TABLE … AS SELECT の文の意味は、全件置換のノードの意味と同じである。増分更新のノードでは、テーブルがまだ無く、全件更新のクエリを別に持たないとき、作成のクエリによる文の意味は、ノードの意味と同じである。全件更新が許されていて、全件更新のクエリの意味が自分のテーブルに依らないとき、全件更新のクエリによる文が許す結果は、ノードの意味が許す結果である | 15 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み | ビューも、モデルでは、この文で置き換えられるテーブルとして扱う（CREATE OR REPLACE VIEW の意味は定義していない）。 | `GoogleSql.Dml.createOrReplace_iff_table`、`GoogleSql.Dml.createOrReplace_iff_creation`、`GoogleSql.Dml.createOrReplace_refresh_permitted` |
+| REQ-32 の 17 | 列を並べた INSERT … SELECT の文と、挿入だけの MERGE の文の意味は、更新方式「追加」の増分実行の意味と同じである | 16 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `GoogleSql.Dml.insertColumns_iff_append`、`GoogleSql.Dml.insertOnlyMerge_iff_append` |
+| REQ-32 の 18 | キーの列の等しさを条件とし、一致した行のすべての列を更新して一致しない行を挿入する MERGE の文の意味は、更新方式「キーによる更新と追加」の増分実行の意味と同じである | 17 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み |  | `GoogleSql.Dml.keyMerge_iff_mergeByKey` |
+| REQ-32 の 19 | 対応している更新方式のノードについて、作成と全件更新のクエリの意味が自分のテーブルに依らず、既存のテーブルの行と増分クエリの結果の行が同じ列数を持つとき、ノードの意味が許す結果は、テーブルの有無と全件更新の宣言から決まる標準の文のどれかの意味が許す結果と一致する | 18 | 覆っている | 利用シーンを書いた | 証明済み |  | `GoogleSql.Dml.nodeSem_iff_statements` |
+| REQ-32 の 20 | 増分クエリと全件更新のクエリの出力の列の名前と型が、期待する列の名前と型と、順序まで一致しなければ、対応範囲外とする | 14 | ― | 分けてできた条件。C3-6 で、正式リリースまでに必ず行う作業として、工程、要るもの、完了の条件を書いた | モデルの拡張で証明できる | 形式モデルのクエリは、出力の列の名前を持たず、増分更新のノードには製品の経路が無い。 | 無し |
+| REQ-32 の 21 | 結果が 1 つに決まらない処理を、許される結果の関係として表す | 2 | ― | 分けてできた条件 | 型の形で決まる | 定義の形で成り立つことであり、別に証明する命題が無い。 | 無し |
 
 ### REQ-33
 
 | 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
 |---|---|---|---|---|---|---|---|
-| REQ-33 の 1 | 対応表は、登録されたすべての関数の、すべてのシグネチャの項目を載せる | 1 | 覆っている | 利用シーンを書いた | 証明済み |  | `GoogleSql.Registry.supportTable_complete` |
-| REQ-33 の 2 | 対応表は、形式仕様の関数レジストリに置いてカタログで示し、検証報告ごとには載せない。対象が対応範囲外のときは、表の代わりに、断ったときに箇所と理由を示す（REQ-31） | 2 | 不足（大） | C3-2 で、対応表を報告ごとに載せる条件から、表を仕様とカタログに置き、範囲外は断ったときに箇所と理由を示す条件に書き直した。mkReport_support は関連する定理にした | 実装に依存（機械の検査） | この条件が加えるのは、表をどこに置くかの決まりである。 | 無し |
-| REQ-33 の 3 | 関数を完全対応と表示するのは、シグネチャの一覧が完全であると宣言され、その宣言がレビューされ、すべてのシグネチャに完全な意味論がある場合、ちょうどその場合である | 3 | 覆っている | 利用シーンを書いた | 証明済み |  | `GoogleSql.FnSpec.level_full_iff`、`GoogleSql.FnSpec.completeness_reviewed_iff` |
-| REQ-33 の 4 | 実装が形式的に証明されていないものは、製品が対応済みとは表示しない | 4 | 覆っている（限界あり） | 利用シーンを書いた | 証明済み | 命題が述べるのは、記録と表についての判定の定義の性質である。 | `GoogleSql.SupportRecord.not_shown_without_proof`、`GoogleSql.Registry.supportTable_not_implemented` |
+| REQ-33 の 1 | 一覧に載る関数は、変換が意味を引く表にある関数と、過不足なく同じである | 要記入 | 要記入 | 要記入 | 要記入 | 一覧にある関数の呼び出しでも、引数の型や書き方によっては、変換が理由を挙げて断る。 | ＋`SelfDescription.meantName_iff` |
+| REQ-33 の 2 | 対応している関数の一覧は、形式仕様に置いてカタログで示し、検証報告ごとには載せない。対象が対応範囲外のときは、一覧の代わりに、断ったときに箇所と理由を示す（REQ-31） | 2 | 不足（大） | C3-2 で、対応表を報告ごとに載せる条件から、表を仕様とカタログに置き、範囲外は断ったときに箇所と理由を示す条件に書き直した。mkReport_support は関連する定理にした | 実装に依存（機械の検査） | この条件が加えるのは、一覧をどこに置くかの決まりである。 | 無し |
+| REQ-33 の 3 | 関数が一覧にあることを、その関数のすべての引数の型や使い方への対応とは示さない | 要記入 | 要記入 | 要記入 | 要記入 | 表示の文言についての決まりであり、命題では述べない。 | 無し |
+| REQ-33 の 4 | 一覧にある関数の呼び出しを変換が受け付けたなら、その意味を保って形式モデルに移すことは、証明されている | 要記入 | 要記入 | 要記入 | 要記入 |  | ＋`Translate.step_preserved` |
 
 ### REQ-43
 
 | 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
 |---|---|---|---|---|---|---|---|
 | REQ-43 の 1 | どちらの集合の要件も、両方に同じ内容であるか、追加・削除・変更のいずれかに挙がる | 1 | 不足（大） | 追加・削除・変更の一覧に、漏れも余分も無いことを証明した | 証明済み |  | ＋`Catalog.requirementDelta_covers`、＋`Catalog.requirementDelta_sound` |
-| REQ-43 の 2 | 最終テーブルの要件がまるごと無くなっても、その要件は、すべて削除として挙がる | 2 | 不足（大） | 追加・削除・変更の一覧に、漏れも余分も無いことを証明した | 証明済み |  | ＋`Catalog.requirementDelta_target` |
+| REQ-43 の 2 | 最終テーブルの要件がまるごと無くなっても、その要件は、すべて削除として挙がる | 2 | 不足（大） | 追加・削除・変更の一覧に、漏れも余分も無いことを証明した | 証明済み |  | ＋`Catalog.requirementDelta_target`、＋`Viewer.removed_there` |
 | REQ-43 の 3 | 両方の集合にある要件は、題名など、ほかに何が変わっていても、文・前提・それらの依存先の違いが漏れなく示される | 3 | 不足（大） | 両方にあるどの要件についても、ほかに何が変わっていても違いが示されることを証明した | 証明済み | 違うのが要件自身の文か前提と、Lean の配布物の宣言だけである要件は、変更としてだけ挙げる。 | ＋`Catalog.common_compared`、＋`Catalog.unread_named`、＋`Describe.Check.systemItems_premises` |
 | REQ-43 の 4 | 宣言した入力スキーマの違いは、テーブルごとに漏れなく 1 度だけ示し、前の宣言が変わっていれば前提の変更として知らせる | 無し | ― | 新しい条件。スキーマの変更を前提の変更として示す | 証明済み | どの最終テーブルが、どの入力テーブルを読むかは、カタログでは分からない。 | ＋`Schema.compare_tables`、＋`Schema.deltaBy_iff`、＋`Schema.premiseChanged_iff`、＋`Schema.compare_unread` |
 | REQ-43 の 5 | 命題の置く前提が変われば、その命題と、加わった前提・外れた前提が、前提の変更として名指される | 無し | ― | 新しい条件。命題ごとの前提の増減を名指す | 証明済み | 命題は、識別子と種類で対応づける。 | ＋`Catalog.premise_change_named` |
@@ -506,22 +512,36 @@
 |---|---|---|---|---|---|---|---|
 | REQ-51 の 1 | 横の一覧の幅を、ポインターでもキーボードでも変えられる | 無し | ― | 失われていた機能を直し、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 幅には下限と上限がある。 | ＋`Viewer.edge_there`、＋`Viewer.edge_drag`、＋`Viewer.edge_key`、＋`Viewer.side_limits` |
 | REQ-51 の 2 | 変えた一覧の幅は、画面を移っても変わらず、選んでいる要件も失われない | 無し | ― | 失われていた機能を直し、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | ブラウザーが保存を許さないときは、ページを閉じるまでの間だけ保たれる。 | ＋`Viewer.moving_keeps` |
-| REQ-51 の 3 | プロジェクトの中のどの画面からも、横の一覧で、ほかの主な画面とすべての要件へ直接移れる | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | プロジェクトを選ぶ画面には、要件は並ばない。 | ＋`Viewer.navigation_there` |
-| REQ-51 の 4 | 目的ツリーは、段ごとにも枝ごとにも開閉でき、要件のページから戻ったときに、開いた枝と位置が元のままである | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 開いた枝は、同じタブを使っている間だけ保たれる。 | ＋`Viewer.levels_there`、＋`Viewer.heading_turns`、＋`Viewer.moving_keeps` |
-| REQ-51 の 5 | 要件のページは、結論になる文と状況を先に示し、構造・数式・Lean の原文・技術的な説明は、読む人が開いたときに示す | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | ページの中の順序と、閉じた塊が閉じて見えることは、命題に無く、ブラウザーで確かめる。 | ＋`Viewer.conditions_there`、＋`Viewer.reasons_there`、＋`Viewer.unformalized_there` |
+| REQ-51 の 3 | プロジェクトの中のどの画面からも、横の一覧で、ほかの主な画面とすべての要件へ直接移れる | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | プロジェクトを選ぶ画面には、要件は並ばない。 | ＋`Viewer.navigation_there`、＋`Viewer.requirements_numbered` |
+| REQ-51 の 4 | 目的ツリーは、段ごとにも枝ごとにも開閉でき、要件のページから戻ったときに、開いた枝と位置が元のままである | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 開いた枝は、同じタブを使っている間だけ保たれ、ページを読み込み直しても残る。 | ＋`Viewer.levels_there`、＋`Viewer.level_opens`、＋`Viewer.heading_turns`、＋`Viewer.tree_children`、＋`Viewer.goal_counts`、＋`Viewer.requirement_counts`、＋`Viewer.tree_condition`、＋`Viewer.moving_keeps`、＋`Viewer.reload_keeps` |
+| REQ-51 の 5 | 要件のページは、結論になる文と状況を先に示し、構造・数式・Lean の原文・技術的な説明は、読む人が開いたときに示す | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | ページの中の順序と、閉じた塊が閉じて見えることは、命題に無く、ブラウザーで確かめる。 | ＋`Viewer.own_title`、＋`Viewer.conditions_there`、＋`Viewer.reasons_there`、＋`Viewer.unformalized_there`、＋`Viewer.proposition_there` |
 | REQ-51 の 6 | 畳んで示したものは、どれもその場で開いて、省かずに読める | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 開いた塊に何が入っているかは、命題に無く、ブラウザーで確かめる。 | ＋`Viewer.heading_turns`、＋`Viewer.blocks_turn`、＋`Viewer.all_open` |
 | REQ-51 の 7 | ブラウザーの「戻る」で、前の画面が、読んでいた位置と、開いていた内容のままに戻る | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 開いていた用語の説明、選んでいた変数の印、表を横に動かした位置は戻らない。 | ＋`Viewer.back_restores`、＋`Viewer.rest_remembers` |
-| REQ-51 の 8 | 要件と条件には、それぞれを指す安定したアドレスがあり、開くとその要件または条件が表示される | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 画面の中のリンクは、この形を使わない。 | ＋`Viewer.address_leads` |
-| REQ-51 の 9 | 証明の状況の印はどの画面でも同じで、差分の印は記号か言葉で示し、どちらも、色が分からなくても区別できる | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 差分の記号と言葉の対応は、横の一覧には書かれていない。 | ＋`Viewer.sign_named`、＋`Viewer.signs_differ`、＋`Viewer.shown_as_present` |
+| REQ-51 の 8 | 要件と条件には、それぞれを指す安定したアドレスがあり、開くとその要件または条件が表示される | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 画面の中のリンクは、この形を使わない。 | ＋`Viewer.address_leads`、＋`Viewer.address_shows`、＋`Viewer.condition_named`、＋`Viewer.aim_reached` |
+| REQ-51 の 9 | 証明の状況の印はどの画面でも同じで、差分の印は記号か言葉で示し、どちらも、色が分からなくても区別できる | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 差分の記号と言葉の対応は、横の一覧には書かれていない。 | ＋`Viewer.sign_named`、＋`Viewer.signs_differ`、＋`Viewer.shown_as_present`、＋`Viewer.states_present`、＋`Viewer.states_own`、＋`Viewer.requirement_state`、＋`Viewer.proposition_state` |
 | REQ-51 の 10 | 狭い画面でも、横にはみ出さずに要件を読め、一覧は、呼び出したときだけ本文の上に開く | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 差分やデータの幅の広い表は、その表の中だけで横に動かして読む。 | ＋`Viewer.frame_there`、＋`Viewer.drawer_turns` |
-| REQ-51 の 11 | 変数を選ぶと、同じ変数の出現だけに印が付き、別の束縛による同じ名前の変数には付かない | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 命題は読み下しと構造の表の部分についてである。 | ＋`Viewer.variable_marked` |
-| REQ-51 の 12 | 命題の一部分を選ぶと、開いているほかの表示（読み下し、構造の表、数式、Lean の標準の表記）でも、対応する部分に同時に印が付く | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 同じ部分がほかの表示に無いときは、それを含む最も小さい部分に印が付き、それも無い表示（行の上の部分を載せない構造の表など）には付かない。 | ＋`Viewer.same_place_marked` |
-| REQ-51 の 13 | 用語と記号と定義の一覧があり、読んでいる文の中の語句からも、その一覧の画面からも、意味を調べられる | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 説明が載る位置と、リファレンスの一覧の中身は、命題に無く、ブラウザーで確かめる。 | ＋`Viewer.term_there`、＋`Viewer.term_stays`、＋`Viewer.term_returns`、＋`Viewer.frame_there` |
-| REQ-51 の 14 | 読み下しは、キーボードだけでも、部分から部分へ移り、語句の説明を開いて、元の語へ戻れる | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | キーボードの選択が実際にその部分へ移り、閉じたあとに元の語へ戻ることは、ブラウザーが行う。 | ＋`Viewer.keys_step`、＋`Viewer.keys_inside`、＋`Viewer.escape_ends` |
-| REQ-51 の 15 | 変更された命題と定義の Lean の原文を、比較対象と現在とで左右に並べて、または 1 列で、違う部分に印を付けて読める | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 変わっていない行は畳まない。 | ＋`Viewer.forms_there` |
+| REQ-51 の 11 | 変数を選ぶと、同じ変数の出現だけに印が付き、別の束縛による同じ名前の変数には付かない | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 命題は読み下しと構造の表の部分についてである。 | ＋`Viewer.variable_there`、＋`Viewer.pick_turns`、＋`Viewer.variable_marked` |
+| REQ-51 の 12 | 命題の一部分を選ぶと、開いているほかの表示（読み下し、構造の表、数式、Lean の標準の表記）でも、対応する部分に同時に印が付く | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 同じ部分がほかの表示に無いときは、それを含む最も小さい部分に印が付き、それも無い表示（行の上の部分を載せない構造の表など）には付かない。 | ＋`Viewer.stick_turns`、＋`Viewer.same_place_marked` |
+| REQ-51 の 13 | 用語と記号と定義の一覧があり、読んでいる文の中の語句からも、その一覧の画面からも、意味を調べられる | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 説明が載る位置と、リファレンスの一覧の中身は、命題に無く、ブラウザーで確かめる。 | ＋`Viewer.term_there`、＋`Viewer.term_stays`、＋`Viewer.panel_there`、＋`Viewer.term_returns`、＋`Viewer.frame_there` |
+| REQ-51 の 14 | 読み下しは、キーボードだけでも、部分から部分へ移り、語句の説明を開いて、元の語へ戻れる | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | キーボードの選択が実際にその部分へ移り、閉じたあとに元の語へ戻ることは、ブラウザーが行う。 | ＋`Viewer.keys_lead`、＋`Viewer.keys_step`、＋`Viewer.keys_inside`、＋`Viewer.escape_ends` |
+| REQ-51 の 15 | 変更された命題と定義の Lean の原文を、比較対象と現在とで左右に並べて、または 1 列で、違う部分に印を付けて読める | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 違いを求めるのは Rust のプログラムで、文字列として比べる。 | ＋`Viewer.forms_there`、＋`Viewer.rows_whole`、＋`Viewer.changes_marked` |
 | REQ-51 の 16 | 複数のプロジェクトのカタログを 1 つのページにまとめて、プロジェクトの間を移れる | 無し | ― | 前からある画面の機能を、要件にした。画面を Lean の定義に移し、定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | カタログの内容がまとめても変わらないことは、scripts/check_catalog.py が確かめる。 | ＋`Viewer.projects_there`、＋`Viewer.frame_there` |
-| REQ-51 の 17 | 原文の違いが 2 か所以上あるとき、次の違いと前の違いへ、順に移れる | 無し | ― | 書き換えで失われていた機能を戻し、要件にした。定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 違いが 1 か所のときは、操作を示さない。 | ＋`Viewer.changes_there`、＋`Viewer.changes_cycle` |
-| REQ-51 の 18 | 画面に出ているものは、いつも、その時点の状態から形式仕様の定義が作ったページで、出ている操作はどれも選べる | 無し | ― | 画面の内容と操作を Lean の定義に移し、要件にした。画面が状態に従うことと、出ている操作がどれも選べることを証明した | 一部を証明済み | 差し替えの指示を、ブラウザーの画面に正しく当てることは、短いプログラムの動作であり、命題に無い。 | ＋`Viewer.screen_follows`、＋`Viewer.screen_whole`、＋`Viewer.operation_runs` |
+| REQ-51 の 17 | 原文の違いが 2 か所以上あるとき、次の違いと前の違いへ、順に移れる | 無し | ― | 書き換えで失われていた機能を戻し、要件にした。定理の列の命題が述べる範囲を証明した（操作の提供と効果の全部ではない） | 一部を証明済み | 違いが 1 か所のときは、操作を示さない。 | ＋`Viewer.changes_there`、＋`Viewer.changes_cycle`、＋`Viewer.change_reached` |
+| REQ-51 の 18 | 画面に出ているものは、いつも、その時点の状態から形式仕様の定義が作ったページで、出ている操作はどれも選べる | 無し | ― | 画面の内容と操作を Lean の定義に移し、要件にした。画面が状態に従うことと、出ている操作がどれも選べることを証明した | 一部を証明済み | 差し替えの指示を、ブラウザーの画面に正しく当てることは、短いプログラムの動作であり、命題に無い。 | ＋`Viewer.screen_follows`、＋`Viewer.screen_whole`、＋`Viewer.operation_runs`、＋`Viewer.waiting_ends`、＋`Viewer.parts_taken`、＋`Viewer.reason_said`、＋`Viewer.window_title` |
+| REQ-51 の 19 | 画面のプログラムが途中で止まったときは、古い内容を残さず、表示を終えたことだけを示す | 無し | ― | 計算か画面の差し替えが失敗したら、ページ全体を短い文に置き換えるようにし、失敗を起こす検査（scripts/viewer_broken.js）を加えた | 実装に依存（機械の検査） | 計算が途中で止まることは、形式仕様の定義の外で起きる。 | 無し |
+
+### REQ-53
+
+| 番号 | 条件 | 開始時 | 開始時の評価 | 行ったこと | いまの分類 | 残ること・命題が無い理由 | 定理 |
+|---|---|---|---|---|---|---|---|
+| REQ-53 の 1 | 証明目標は、契約に従う外部の処理のどの振る舞いについても述べる。契約が許す振る舞いのうち、都合のよいものだけを選ぶことはできない | 要記入 | 要記入 | 要記入 | 要記入 |  | ＋`Verify.goals_iff`、＋`GoogleSql.Core.World.Conforms.answer` |
+| REQ-53 の 2 | 契約が失敗を許す呼び出しを、結果が必要とするか、先に行われうるなら、正常実行は証明できない | 要記入 | 要記入 | 要記入 | 要記入 | 失敗を行ごとの状態の列で返す関数は、その列を持つ結果として契約に書ける。 | ＋`GoogleSql.Core.permitted_failure`、＋`GoogleSql.Core.permitted_failure_early` |
+| REQ-53 の 3 | 契約に書いていない性質は使えない。例えば、同じ引数に同じ結果が返ることは、書いたときにだけ使える | 要記入 | 要記入 | 要記入 | 要記入 |  | ＋`GoogleSql.Core.Cases.Undeclared.agree_refuted`、＋`GoogleSql.Core.Cases.Undeclared.agree` |
+| REQ-53 の 4 | 許される結果の無い契約や、同じ処理についての 2 つの契約から、検証が成立することは無い | 要記入 | 要記入 | 要記入 | 要記入 |  | ＋`Verify.established_satisfiable`、＋`GoogleSql.Core.Cases.Premises.impossible_not_established`、＋`GoogleSql.Core.Cases.Premises.two_not_established` |
+| REQ-53 の 5 | 検証の報告は、宣言されたどの契約も、Flowtract が加えたどの前提も、出どころとともに、外部で確認する前提として挙げる | 要記入 | 要記入 | 要記入 | 要記入 | 証明が契約を論理的に必要とするかどうかは判定しない。 | ＋`Verify.declared_listed` |
+| REQ-53 の 6 | 画面は、契約に頼る「証明済み」に契約の名前を添え、外部で確認する前提を出どころとともに並べる | 無し | ― | 契約の名前を添える文、契約の一覧、前提の出どころを、画面の Lean の定義と定理にした | 一部を証明済み | 目的ツリーと条件ごとの印そのものは、契約に頼るかどうかで変わらない。 | ＋`Viewer.never_unconditional`、＋`Viewer.contracts_said`、＋`Viewer.premise_there`、＋`Viewer.origins_differ` |
+| REQ-53 の 7 | 契約が変われば、保存した検証結果は、現在の対象と一致するとは示されない | 要記入 | 要記入 | 要記入 | 要記入 |  | ＋`Verify.Saved.corresponds_iff` |
+| REQ-53 の 8 | Flowtract が自分から加える前提は、使っている操作の、実行環境の容量についてのものだけである | 要記入 | 要記入 | 要記入 | 要記入 |  | ＋`GoogleSql.Core.Closure.sizes_enough`、＋`GoogleSql.Core.Closure.sizeFits_of_not_mem` |
 
 ## 除いた条件
 
