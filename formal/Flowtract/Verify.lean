@@ -207,6 +207,39 @@ def runGoal (m : Model) (all : List GoogleSql.Core.Contract) (as : List Assumpti
 生成された前提のすべてを、1 つの実行が満たす。 -/
 def satGoal (m : Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) : Prop := ∃ E db st, Runs m all as E db st
 
+/-- 意味: 宣言されたどの入力テーブルにも、行が無い。 -/
+def NoRows (m : Model) (db : Database) : Prop := ∀ t ∈ m.inputs, db t.table = some []
+
+/-- 意味: 宣言されたどの入力テーブルも、空ではない。 -/
+def AllFilled (m : Model) (db : Database) : Prop := ∀ t ∈ m.inputs, db t.table ≠ some []
+
+instance {m : Model} {db : Database} : Decidable (NoRows m db) := inferInstanceAs (Decidable (∀ t ∈ m.inputs, _))
+instance {m : Model} {db : Database} : Decidable (AllFilled m db) := inferInstanceAs (Decidable (∀ t ∈ m.inputs, _))
+
+/-- 意味: 前提が両立することの証明が、入力テーブルの行について述べていること。
+* `unstated` — 何も述べていない。
+* `empty` — すべての入力テーブルが空のときに両立する。空でないときのことは述べていない。
+* `onlyEmpty` — すべての入力テーブルが空のときにしか両立しない。
+* `filled` — すべての入力テーブルに行があるときに両立する。 -/
+inductive WitnessRows where
+  | unstated
+  | empty
+  | onlyEmpty
+  | filled
+  deriving DecidableEq, Repr
+
+/-- **What a satisfiability theorem may say beyond `satGoal`**: whether the input tables of its run have rows.
+A verification needs `satGoal` only. A theorem of one of the other forms is accepted for it
+(`satGoal_of_shown`), and the report then says what it shows, and nothing more.
+
+意味: 前提の両立について、入力テーブルの行の有無まで述べる命題。検証の成立に要るのは `satGoal` だけで、この命題のどれも、それを
+含む。報告は、証明がこのどれを示したかだけを述べる。 -/
+def satShown (m : Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) : WitnessRows → Prop
+  | .unstated => satGoal m all as
+  | .empty => ∃ E db st, Runs m all as E db st ∧ NoRows m db
+  | .onlyEmpty => satGoal m all as ∧ ∀ E db st, Runs m all as E db st → NoRows m db
+  | .filled => ∃ E db st, Runs m all as E db st ∧ AllFilled m db
+
 section
 variable {m : Model} {all : List GoogleSql.Core.Contract} {rd : ReqDef} {as bs : List AssumptionDef} {E : RunWorld} {db : Database} {st : Nat → Step}
 
@@ -224,6 +257,20 @@ theorem runGoal_mono (h : ∀ a ∈ as, a ∈ bs) (hg : runGoal m all as) : runG
 theorem satGoal_mono (h : ∀ a ∈ as, a ∈ bs) (hg : satGoal m all bs) : satGoal m all as :=
   let ⟨E, db, st, hr⟩ := hg
   ⟨E, db, st, hr.mono h⟩
+
+/-- 題名: 入力テーブルの行の有無まで述べる両立の証明は、どれも、充足可能性の証明でもある -/
+theorem satGoal_of_shown : ∀ {k : WitnessRows}, satShown m all as k → satGoal m all as
+  | .unstated, h => h
+  | .empty, ⟨E, db, st, h, _⟩ | .filled, ⟨E, db, st, h, _⟩ => ⟨E, db, st, h⟩
+  | .onlyEmpty, h => h.1
+
+/-- 題名: 宣言された入力テーブルがあるなら、空のテーブルでしか両立しないことと、行のあるテーブルで両立することは、同時には示せない
+
+**The two strongest forms exclude each other**, so a report never has to choose between them. -/
+theorem onlyEmpty_not_filled (hm : m.inputs ≠ []) (h : satShown m all as .onlyEmpty) : ¬ satShown m all as .filled := by
+  rintro ⟨E, db, st, hr, hf⟩
+  obtain ⟨t, ht⟩ := List.exists_mem_of_ne_nil _ hm
+  exact hf t ht (h.2 E db st hr t ht)
 
 theorem runGoal.ok (hg : runGoal m all as) (hr : Runs m all as E db st) : (m.run E db st).ok = true :=
   Closure.run_good st (hg E db st hr)
@@ -277,18 +324,31 @@ theorem established (ht : Closure.WellTyped (m.decls all) m.nodes) (hd : ((m.con
 
 /-- 題名: 作成者の前提が無く、契約が満たせるなら、すべての前提は、空の入力テーブルで同時に成り立つ
 
-**Without assumptions of the author empty tables are the witness.** `calm` is computed: it fails
+**Without assumptions of the author empty tables are a witness.** `calm` is computed: it fails
 only for a query that measures the size of something that is there without any input. -/
-theorem satGoal_nil (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
-    (h : m.nodes.calm (fun n => ((m.decls all).tables n).isSome) m.target = true) : satGoal m all [] := by
+theorem satShown_nil (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
+    (h : m.nodes.calm (fun n => ((m.decls all).tables n).isSome) m.target = true) : satShown m all [] .empty := by
   obtain ⟨E, -, hE, -, -, hs⟩ := Closure.premises_together (D := m.decls all) ⟨0, by decide⟩ hd hc h
-  refine ⟨E, Closure.emptyInputs (m.decls all), fun _ => {}, hE, ⟨inputsConform_iff.2 fun t ht => ⟨[], ?_, nofun⟩, nofun⟩, hs _⟩
-  have : ((m.inputs.find? (·.table = t.table))).isSome := List.find?_isSome.2 ⟨t, ht, by simp⟩
-  simp [Closure.emptyInputs, Model.decls, this]
+  have he : NoRows m (Closure.emptyInputs (m.decls all)) := by
+    intro t ht
+    have : ((m.inputs.find? (·.table = t.table))).isSome := List.find?_isSome.2 ⟨t, ht, by simp⟩
+    simp [Closure.emptyInputs, Model.decls, this]
+  refine ⟨E, Closure.emptyInputs (m.decls all), fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t ht => ⟨[], he t ht, nofun⟩, nofun⟩, hs _⟩, he⟩
+
+theorem satGoal_nil (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
+    (h : m.nodes.calm (fun n => ((m.decls all).tables n).isSome) m.target = true) : satGoal m all [] :=
+  satGoal_of_shown (satShown_nil hd hc h)
 
 /-- **A witness from one input database**, where the queries measure no size.
 
-**入力のデータベースを 1 つ示せば、充足可能性の証明になる。** 外部の処理の答えは、契約が満たせることから決まる。 -/
+**入力のデータベースを 1 つ示せば、充足可能性の証明になる。** 外部の処理の答えは、契約が満たせることから決まる。どの入力テーブルにも
+行があるデータベースなら、前提が、行のあるテーブルでも両立することの証明になる。 -/
+theorem satShown_of_input (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
+    (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : Admissible m as db) (hf : AllFilled m db) :
+    satShown m all as .filled :=
+  let ⟨E, _, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨hd, hc⟩ fun _ => ⟨0, by decide⟩
+  ⟨E, db, fun _ => {}, ⟨hE, ha, by simp [hs]⟩, hf⟩
+
 theorem satGoal_of_input (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
     (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : Admissible m as db) : satGoal m all as :=
   let ⟨E, _, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨hd, hc⟩ fun _ => ⟨0, by decide⟩

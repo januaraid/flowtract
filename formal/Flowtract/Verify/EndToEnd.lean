@@ -6,15 +6,15 @@ import Flowtract.Translate.Faithful
 
 The theorems of this file compose what is proved about the path the product runs. Their only
 hypothesis about the translation is that **the conversion step delivered it**
-(`Translate.OnCore.step sha si = .done format toFile T` for the hand-over `si` of the run).
+(`Translate.step sha si = .done format toFile T` for the hand-over `si` of the run).
 
 ## The chain
 
 1. **Answers to trees.** Every tree of a delivered translation is what `GoogleSql.Tree.read` reads of the
-   answer this call was handed for the compiled SQL of the node (`OnCore.step_origin`,
-   `Proto.decode_faithful`). The output columns are those of the tree (`OnCore.step_columns`).
+   answer this call was handed for the compiled SQL of the node (`step_origin`,
+   `Proto.decode_faithful`). The output columns are those of the tree (`step_columns`).
 2. **Trees to the model.** What holds of every run of the delivered closure holds of every run the trees
-   permit (`OnCore.step_preserved`).
+   permit (`step_preserved`).
 3. **Verification to goals.** Exit code 0 means that every goal holds, if the facts the kernel established
    are true (`FactsHold`, `established_goals`). `verified_core`: for every postcondition proposition this is all that the
    core demands of an established verification (`Core.Closure.Established`).
@@ -46,7 +46,7 @@ answers of external processing.
 使わない。入力テーブルは、値の意味を持たない型の列も含めて、宣言された列をすべて持つ。 -/
 def SqlRun (sha : ByteArray → String) (si : StepInput) (T : Delivered) (E : RunWorld) (F : FullTables U)
     (res : Except Err Table) : Prop :=
-  ∃ cs, OnCore.contractsOf sha si = .ok cs ∧
+  ∃ cs, contractsOf sha si = .ok cs ∧
     GoogleSql.Tree.Pipeline.Ev F.stored (fun n => GoogleSql.Tree.meaning (T.treeDecls cs) (E.at n) n) T.trees T.target res
 
 /-- **The surroundings of a run that every goal supposes**, whatever the author assumes.
@@ -78,13 +78,13 @@ under, `bs` those of normal execution.
 * `E` — 実行日と、外部の処理の答え
 * `F` — 宣言されたすべての列を持つ入力テーブル
 * `res` — 許される結果 -/
-theorem goals_run {T : Delivered} (h : OnCore.step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
+theorem goals_run {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
     (hc : T.ContractsOk all) {rd : ReqDef} {as bs : List AssumptionDef} (hr : runGoal (modelOf T) all bs)
     (hp : postGoal (modelOf T) all rd as) {E : RunWorld} {F : FullTables U} (hs : Setting T all E F)
     (ha : ∀ a ∈ as, a.holds F.kept) (hb : ∀ b ∈ bs, b.holds F.kept) {res : Except Err Table} (hv : SqlRun sha si T E F res) :
     ∃ t, res = .ok t ∧ rd.post F.kept t := by
   obtain ⟨cs, hcs, hv⟩ := hv
-  refine OnCore.step_preserved h hcs hc hs.world hs.rows hs.input.fits (fun E' hE' => ?_) hv
+  refine step_preserved h hcs hc hs.world hs.rows hs.input.fits (fun E' hE' => ?_) hv
   refine Closure.holds_iff.2 fun st => ?_
   have hR : ∀ xs : List AssumptionDef, (∀ a ∈ xs, a.holds F.kept) → Runs (modelOf T) all xs E' F.kept st := fun xs hx =>
     ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, hx⟩, hs.sizes E' hE' st⟩
@@ -142,7 +142,7 @@ The cells of the columns outside the value model all hold `u`.
 * `T` — 渡された変換。例: `mart.valid_orders` の変換
 * `db` — モデルの入力。例: `raw.orders` に行が 1 つ
 * `u` — 値の意味を持たない列に入れる中身。例: TIMESTAMP の値を表すもの -/
-theorem input_realizable {T : Delivered} (h : OnCore.step sha si = .done format toFile T) {db : Database}
+theorem input_realizable {T : Delivered} (h : step sha si = .done format toFile T) {db : Database}
     (hc : inputsConform (modelOf T) db) (u : U) :
     ∃ F : FullTables U, F.Fits T.inputs ∧ inputsConform (modelOf T) F.kept ∧ ∀ t ∈ T.inputs, F.kept t.table = db t.table := by
   let F : FullTables U := fun n => match T.inputs.find? (·.table = n) with
@@ -153,7 +153,7 @@ theorem input_realizable {T : Delivered} (h : OnCore.step sha si = .done format 
     cases hf : T.inputs.find? (·.table = t.table) with
     | none => exact absurd (List.find?_eq_none.1 hf t ht) (by simp)
     | some t' =>
-      obtain rfl := same_table (OnCore.step_inputs h) (List.mem_of_find?_eq_some hf) ht (by simpa using List.find?_some hf)
+      obtain rfl := same_table (step_inputs h) (List.mem_of_find?_eq_some hf) ht (by simpa using List.find?_some hf)
       simp only [F, hf]
   have hk : ∀ t ∈ T.inputs, F.kept t.table = db t.table := by
     intro t ht
@@ -173,14 +173,14 @@ theorem input_realizable {T : Delivered} (h : OnCore.step sha si = .done format 
 `input_realizable`. The run that violates the requirement is one the **formal model** of the SQL permits.
 
 述べていないこと: 解析木の意味がその実行を許すこと。形式モデルは、解析木の意味で許されるどの実行も落とさないように作ってあり
-（`OnCore.step_preserved`）、それより多くの実行を許すことがある。BigQuery で再現すること。
+（`step_preserved`）、それより多くの実行を許すことがある。BigQuery で再現すること。
 
 変数:
 * `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
 * `i`、`L`、`en` — `confirmed_counterexample` と同じ
 * `u` — 値の意味を持たない列に入れる中身 -/
 theorem confirmed_counterexample_realizable (i : Input) (L : Project)
-    (hstep : OnCore.step sha si = .done format toFile i.translation)
+    (hstep : step sha si = .done format toFile i.translation)
     (en : Entry) (hen : en ∈ entries i) (hr : en.refutes = true) (hh : en.RefutationHolds i L) (u : U) :
     ∃ (sp : Spec.Proposition) (cx : Counterexample) (ds : List AssumptionDef),
       propositionOf i.system en.evidence = some sp ∧
@@ -213,7 +213,7 @@ theorem confirmed_counterexample_realizable (i : Input) (L : Project)
 * `T` — 渡された変換。例: `mart.valid_orders` の変換
 * `node` — ノードの名前。例: `mart.valid_orders`
 * `cs` — 読み取った出力の列。例: `order_id`、`customer_id`、`amount_cents`（どれも INT64） -/
-theorem outputColumns_of_run {T : Delivered} (h : OnCore.step sha si = .done format toFile T)
+theorem outputColumns_of_run {T : Delivered} (h : step sha si = .done format toFile T)
     (node : String) (cs : List OutputColumn) (hcs : outputColumnsOf T node = some cs) :
     ∃ n ∈ T.nodes, n.name = node ∧ n.stmt.output.map (·.1) = cs.map (·.name) ∧
       n.stmt.output.mapM (fun c => GoogleSql.Tree.sqlType c.2.type) = .ok (cs.map (·.type)) := by
@@ -223,7 +223,7 @@ theorem outputColumns_of_run {T : Delivered} (h : OnCore.step sha si = .done for
   | some n =>
     simp only [hf, Option.map_some, Option.some.injEq] at hcs
     have hn : n ∈ T.nodes := List.mem_of_find?_eq_some hf
-    obtain ⟨h1, h2⟩ := OnCore.step_columns h n hn
+    obtain ⟨h1, h2⟩ := step_columns h n hn
     subst hcs
     exact ⟨n, hn, by simpa using List.find?_some hf, by simpa [Function.comp_def] using h1.symm, by simpa [Function.comp_def] using h2⟩
 
@@ -244,7 +244,7 @@ fact of the kernel is used.
 * `L` — プロジェクトの実際の定義
 * `p` — 検証の対象の命題。例: `R-01.positive` -/
 theorem verified_output_columns (i : Input) (L : Project)
-    (hstep : OnCore.step sha si = .done format toFile i.translation)
+    (hstep : step sha si = .done format toFile i.translation)
     (hshape : L.toReqLib.shape = (libOf i.consts).toReqLib.shape) (h : Cli.exitCode (outcome i) = 0) :
     ∀ p ∈ i.spec.propositions, ∃ rd, L.req p.statement = some rd ∧
       ∃ n ∈ i.translation.nodes, n.name = i.translation.target ∧ n.stmt.output.map (·.1) = rd.columns.map (·.name) ∧
@@ -305,6 +305,15 @@ def Entry.WitnessHolds (i : Input) (L : Project) (en : Entry) : Prop :=
       x.witness.Certified i.consts L i.model.toTree) ∧
     (∀ w t, f.usedWitness = some w → x.usedWitness = some t → w.accepted t = true →
       w.clean = true → t.Certified i.consts L i.model.toTree)
+
+/-- **What the report says about the rows of the witness is true**, if the kernel's answer is right: the accepted
+satisfiability theorem of the stated assumptions proves the form the fact table names (`satShown`).
+
+意味: 前提の両立の定理について、報告が述べる「入力テーブルの行の有無」が正しいこと。受理された定理は、事実の表が挙げる形の命題
+（`certShown`）を、今回の実行のモデルの木について証明している。 -/
+def Entry.WitnessShows (i : Input) (L : Project) (en : Entry) : Prop :=
+  ∀ f x as, en.fact = some f → en.expected = some x → f.witness.accepted x.witness = true → x.witness = .sat as →
+    ∃ ds, (as.map (Spec.refOf i.consts)).map L.assume = ds.map (some ·.toPremise) ∧ certShown L.contracts i.model.toTree ds f.witnessRows
 
 /-- 題名: 終了コード 0 のとき、どの命題でも、明示された前提と、実行が自分で置く前提の、すべてを同時に満たす実行がある（受理された事実が正しいという仮定のもとで）
 
@@ -369,6 +378,7 @@ theorem established_satisfiable (i : Input) (L : Project)
 structure FactsHold (i : Input) (L : Project) : Prop where
   proofs : ∀ en ∈ entries i, en.proofAccepted = true → en.proofClean = true → en.ProofHolds i L
   witnesses : ∀ en ∈ entries i, en.WitnessHolds i L
+  shown : ∀ en ∈ entries i, en.WitnessShows i L
   declared : i.certificates.declared = .yes → certDeclared L.contracts i.model.toTree
 
 theorem FactsHold.model {i : Input} {L : Project} (hf : FactsHold i L) (h : Cli.exitCode (outcomeWith i L) = 0) : Declared i.model L.contracts :=
@@ -482,7 +492,7 @@ run states itself hold (`Setting`) and on whose input **every assumption the req
 * `res` — この実行の SQL に許される結果。例: 2 行
 * `p`、`rd` — 事後条件の命題（検証での識別）と、その文の定義。例: `R-01.positive`、「金額はすべて正」 -/
 theorem verified_run (i : Input) (L : Project)
-    (hstep : OnCore.step sha si = .done format toFile i.translation)
+    (hstep : step sha si = .done format toFile i.translation)
     (hshape : L.toReqLib.shape = (libOf i.consts).toReqLib.shape) (hf : FactsHold i L) (h : Cli.exitCode (outcome i) = 0)
     (E : RunWorld) (F : FullTables U) (hs : Setting i.translation L.contracts E F)
     (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → d.holds F.kept) :

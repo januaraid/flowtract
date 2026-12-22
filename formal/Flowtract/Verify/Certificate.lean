@@ -645,6 +645,10 @@ def certRun (T : Tree) (as : List AssumptionDef) : Prop :=
 def certSat (T : Tree) (as : List AssumptionDef) : Prop :=
   ∀ m : Model, m.toTree = T → satGoal m all as
 
+/-- 意味: 木 `T` で述べた、入力テーブルの行の有無まで述べる両立の命題（`satShown`）。報告にだけ使う。 -/
+def certShown (T : Tree) (as : List AssumptionDef) (k : WitnessRows) : Prop :=
+  ∀ m : Model, m.toTree = T → satShown m all as k
+
 theorem certDeclared_intro (M : Model) (T : Tree) (h : M.toTree = T) (hp : declaredB M all = true) : certDeclared all T := by
   intro m hm
   rw [Model.toTree_injective (hm.trans h.symm)]
@@ -690,6 +694,17 @@ theorem certSat_intro (M : Model) (T : Tree) (as : List AssumptionDef)
   intro m hm
   rw [Model.toTree_injective (hm.trans h.symm)]
   exact hp
+
+theorem certShown_intro (M : Model) (T : Tree) (as : List AssumptionDef) (k : WitnessRows)
+    (h : M.toTree = T) (hp : satShown M all as k) : certShown all T as k := by
+  intro m hm
+  rw [Model.toTree_injective (hm.trans h.symm)]
+  exact hp
+
+/-- 題名: モデルの木で述べた、入力テーブルの行の有無まで述べる両立の命題は、そのモデルの命題と同値である -/
+theorem certShown_iff (m : Model) (as : List AssumptionDef) (k : WitnessRows) :
+    certShown all m.toTree as k ↔ satShown m all as k :=
+  ⟨fun h => h m rfl, certShown_intro all m _ as k rfl⟩
 
 theorem certDeclared_iff (m : Model) : certDeclared all m.toTree ↔ Declared m all :=
   ⟨fun h => h m rfl, fun h => certDeclared_intro all m _ rfl ((declaredB_iff m all).2 h)⟩
