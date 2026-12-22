@@ -62,6 +62,7 @@ from release_package import LEAN_RUNTIME_LICENCES, stated_licences  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 EXECUTABLES = ["flowtract", "flowtract-model", "flowtract-read", "flowtract-translate", "flowtract-verify"]
 TOP_FILES = {"CHANGELOG.md", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md", "VERSION", "README.txt"}
+GUIDES = {"docs/verify-guide.md", "docs/translate-guide.md"}
 TOP_DIRECTORIES = {"bin", "lib", "licenses", "examples"}
 LEAN_LICENCES = {"LICENSE", "LICENSES"} | set(LEAN_RUNTIME_LICENCES)
 # home directories of GitHub-hosted runners: looked for wherever this check runs
@@ -184,7 +185,7 @@ def check(archive, allow_git, listing, facts):
         for framework in ("dataform", "dbt"):
             required |= {f"examples/shop/{framework}/flowtract/{f}" for f in ("lakefile.toml", "lean-toolchain", "flowtract.toml", "Shop.lean")}
         required |= {"examples/shop/artifacts/dataform/compile.json", "examples/shop/artifacts/dbt/creation/manifest.json"}
-        required |= {"skills/flowtract/SKILL.md"}
+        required |= {"skills/flowtract/SKILL.md"} | GUIDES
         for r in sorted(required - set(relative)):
             problems.append(f"{r} is missing")
         for r in relative:
@@ -197,6 +198,7 @@ def check(archive, allow_git, listing, facts):
                 or (parts[:2] == ["examples", "shop"] and len(parts) > 3 and parts[2] in ("dataform", "dbt", "artifacts"))
                 or (parts[:3] == ["examples", "shop", "artifacts"] and len(parts) == 4)
                 or r == "skills/flowtract/SKILL.md"
+                or r in GUIDES
             )
             if not known:
                 problems.append(f"{r}: a file this check does not expect in a release")
