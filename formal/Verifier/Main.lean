@@ -527,6 +527,8 @@ structure StepDoc where
   it could not be computed then). -/
   specificationIdentity : Option String
   translate : Option Json
+  /-- The build of the proofs failed: the step is `goalsStep`, and nothing is judged. -/
+  proofsDoNotBuild : Bool := false
 
 def strList (j : Json) (k : String) : Except String (List String) := do
   (← Reader.arrField j k).mapM fun
@@ -534,7 +536,7 @@ def strList (j : Json) (k : String) : Except String (List String) := do
     | _ => throw ("input document: key " ++ k ++ " is not an array of strings")
 
 def stepDoc (j : Json) : Except String StepDoc := do
-  Reader.onlyKeys "the document" ["schema", "operation", "options", "tool", "project", "specificationFiles", "specificationIdentity", "translate"] j
+  Reader.onlyKeys "the document" ["schema", "operation", "options", "tool", "project", "specificationFiles", "specificationIdentity", "translate", "proofsDoNotBuild"] j
   let schema ← Reader.strField j "schema"
   if schema != "flowtract-verify-input/1" then throw ("input document: unknown schema " ++ schema)
   let t ← Reader.field j "tool"
@@ -562,7 +564,8 @@ def stepDoc (j : Json) : Except String StepDoc := do
          specificationIdentity := ← match (j.getObjVal? "specificationIdentity").toOption with
            | none => pure none
            | some _ => do pure (some (← Reader.strField j "specificationIdentity"))
-         translate := (j.getObjVal? "translate").toOption }
+         translate := (j.getObjVal? "translate").toOption
+         proofsDoNotBuild := (j.getObjVal? "proofsDoNotBuild").toOption == some (.bool true) }
 
 /-! ## The run -/
 
@@ -689,31 +692,35 @@ def unavailableLines (texts : Option Texts) (p : Assist.Package) : List String :
     | .dependencies d => "what " ++ name d ++ " depends on could not be determined." ++ gapText ++
         " Write the definition with fewer generated parts (a function to Bool instead of a predicate with an instance of your own, for example) or report it; missing dependency information is never \"no dependencies\""
 
-/-- The answer of `check`: the first line, then the problems. In the text form every
+/-- The answer of `check`: the first line, what is said once about all problems (`notes`), then the problems. In the text form every
 problem and every confirmed counterexample is one physical line (`firstLine`): they name
 identifiers of propositions, which authors wrote. -/
 def checkEnd (p : Plan) (artifact target : String) (o : Cli.Outcome) (problems : List String)
-    (evidence : List Adapter.Json) (confirmed : List String := []) : End :=
+    (evidence : List Adapter.Json) (confirmed : List String := []) (notes : List String := [])
+    (more : List (String × Adapter.Json) := []) : End :=
   let message :=
     match o with
     | .checked 0 =>
       "CHECKED (" ++ artifact ++ "): no problem found. NO VERIFICATION WAS PERFORMED OR ESTABLISHED BY THIS CHECK; `flowtract verify` decides."
     | .checked n =>
-      "CHECKED (" ++ artifact ++ "): " ++ toString n ++ " problem(s)" ++
+      "CHECKED (" ++ artifact ++ "): " ++
+        -- as many as are listed (a proposition whose columns differ too has one line)
+        toString (if problems.isEmpty && confirmed.isEmpty then n else problems.length + confirmed.length) ++ " problem(s)" ++
         (if confirmed.isEmpty then "" else ", of which " ++ toString confirmed.length ++
           " confirmed counterexample(s): that evidence is in order and shows that a goal does not hold") ++
         ". NO VERIFICATION WAS PERFORMED OR ESTABLISHED."
     | _ => Verify.headline target o
   let doc : Adapter.Json :=
-    .obj [("schema", .str checkFormat), ("message", .str message), ("verification", .str "none"),
+    .obj ([("schema", .str checkFormat), ("message", .str message), ("verification", .str "none"),
       ("artifact", .str artifact), ("target", .str target), ("exit", nat (Cli.exitCode o)),
       ("reason", Verify.reasonJson o), ("problems", strs problems),
-      ("confirmedCounterexamples", strs confirmed), ("evidence", .arr evidence)]
+      ("confirmedCounterexamples", strs confirmed), ("evidence", .arr evidence), ("notes", strs notes)] ++ more)
   match p.format with
   | .json => { exit := Cli.exitCode o, stdout := Verify.renderDocument doc, stderr := firstLine message ++ "\n" }
   | _ =>
     { exit := Cli.exitCode o
-      stdout := Verify.lines ([firstLine message, ""] ++ (if problems.isEmpty then [] else
+      stdout := Verify.lines ([firstLine message, ""] ++
+        (if notes.isEmpty then [] else notes.map firstLine ++ [""]) ++ (if problems.isEmpty then [] else
         ["Problems:"] ++ problems.map (fun d => firstLine ("  - " ++ d)) ++ [""]) ++
         (if confirmed.isEmpty then [] else
           ["Confirmed counterexamples (not a defect of the evidence: a finding about the SQL or the requirement, in the formal model; `flowtract verify` prints the data):"] ++
@@ -938,6 +945,43 @@ def authorEnd (p : Plan) (cfg : ProjectIn) (l : Kernel.Loaded) (systemsConst : N
     return { exit := Cli.exitCode .delivered, stderr := message
              stdout := if p.format == .json then packageText else instructions }
 
+/-- The goals module of a run as `instruct` writes it. The marker line carries the hash of the
+module text (`Effects.generated`). -/
+def goalsSource (cfg : ProjectIn) (i : Verify.Input) : String :=
+  Effects.generated (fun s => Generator.Sha256.hex s.toUTF8)
+    (Verify.goalsModule i cfg.goals.toName (cfg.specification.map String.toName))
+
+/-- The goals module among the sources of the run, compared with the one of the run (line ends
+apart). The marker line is left out: it carries the hash of the rest. `none`: no such file. -/
+def goalsOnDisk (cfg : ProjectIn) (i : Verify.Input) : IO (Option Verify.GoalsOnDisk) := do
+  let source ← try
+      pure (some (← IO.FS.readFile (modToFilePath cfg.src cfg.goals.toName "lean")))
+    catch _ => pure none
+  let some source := source | return none
+  let here := (source.replace "\r\n" "\n").splitOn "\n"
+  let run := (goalsSource cfg i).splitOn "\n"
+  let first := run.head?.getD ""
+  let isMarker := ((here.head?.getD "").take 24) == first.take 24
+  return some { module := cfg.goals
+                difference := if isMarker then Verify.firstDifference 2 here.tail run.tail
+                  else Verify.firstDifference 1 here run.tail }
+
+/-- **The step after a build of the proofs that failed** (member `proofsDoNotBuild` of the
+document): only whether the goals module of the project is the one of this run, as a sentence.
+It judges nothing; where it cannot be told, the text is empty. -/
+def goalsStep (p : Plan) (doc : StepDoc) (t : Translation) : IO Json := do
+  let cfg := doc.project
+  let answer (s : String) : Json :=
+    Json.mkObj [("schema", .str stepSchema), ("kind", "goals"), ("text", .str s)]
+  let .ok project ← loadProject p cfg false true | return answer ""
+  let .ok systems := Project.readSystems project.loaded.env cfg.systems.toName | return answer ""
+  let .ok s := Verify.systemFor p.target systems cfg.systems | return answer ""
+  let i : Verify.Input :=
+    { translation := t, dialect := "", engine := "", system := s, evidence := [], consts := []
+      specDigest := "", facts := [], certificates := ⟨.no, .no, .no⟩
+      projectSemantics := "", toolSemantics := "", toolVersions := [] }
+  return answer (firstLine (Verify.goalsModuleText (← goalsOnDisk cfg i)))
+
 /-- The run after the translation (if any): everything read from the project. -/
 def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translation)
     (reading : Option Adapter.ReadInput := none) : IO End := do
@@ -1067,6 +1111,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
         projectSemantics := r.projectSemantics.getD "unavailable"
         toolSemantics := Digest.toolSemantics
         toolVersions }
+    let i := { i with aids := { goals := ← goalsOnDisk cfg i, states := if p.proofs then Facts.states l evidence else [] } }
     match mode with
     | .verify =>
       let o := Verify.outcome i
@@ -1119,20 +1164,27 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
             match d with
             | .notProved _ _ _ .refuted => none
             | .notProved _ _ _ verdict =>
-              some ("proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++
-                "): the evidence does not establish the goal of this run: " ++
+              some ("proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++ "): " ++
                 match ((Verify.entries i).filter fun en =>
                     en.evidence.proposition == ev.key.1 && en.evidence.kind == ev.key.2).flatMap (Verify.entryProblems i) with
-                | [] => "no proof was accepted together with a satisfiability theorem (" ++ reprStr verdict ++ ")"
+                | [] =>
+                  if Verify.columnsUnusable i then "not judged: the output columns of the SQL are others than the ones its statement is about" else
+                  "no proof was accepted together with a satisfiability theorem (" ++ reprStr verdict ++ ")"
                 | ps => "; ".intercalate ps.eraseDups)
-            | .otherColumns ds =>
-              some ("proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++ "): " ++ Verify.columnsHeadline ds ++
-                (if faulty.contains ev.key then "; correct the SQL, or the stated columns if they are wrong"
-                  else "; this is no defect of the proof: correct the SQL, or the stated columns if they are wrong"))
+            | .otherColumns _ =>
+              -- where the proof is not accepted either, the note on the columns says it once
+              if faulty.contains ev.key then none else
+                some ("proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++
+                  "): its proof was accepted; only the output columns of the SQL differ")
             | .noSuchProposition k => some ("evidence names the proposition " ++ k.1 ++ " (" ++
                 Verify.kindName k.2 ++ "), which the requirement system does not have")
             | .foreignProvenance => some ("evidence for " ++ ev.key.1 ++ " does not belong to this run")
             | other => some (reprStr other))
+      let differences := (found.filterMap fun (_, d) => match d with
+        | .otherColumns ds => some ds
+        | _ => none).head?
+      let notes := Verify.goalsNotes i ++ (differences.map fun ds =>
+        Verify.columnsHeadline ds ++ ". This difference is no defect of a proof: correct the SQL, or the stated columns if they are wrong").toList
       let problems := match o with
         | .checked _ => problems
         | .failed d => [d]
@@ -1142,6 +1194,9 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
         | .checked _ => confirmed
         | _ => []
       return checkEnd p "proof" target o problems ((Verify.entries i).map (Verify.entryJson i)) confirmed
+        (match o with
+          | .checked _ => notes
+          | _ => []) [("goalsModule", Verify.goalsModuleJson i)]
     | _ =>
       if let some o := Verify.fault i then
         return endOf p.shape o (match o with
@@ -1155,10 +1210,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
       let goalsFile := match ns with
         | .str _ last => last ++ ".lean"
         | _ => "Goals.lean"
-      let imports := cfg.specification.map String.toName
-      -- the marker line carries the hash of the module text (`Effects.generated`)
       let sha : String → String := fun s => Generator.Sha256.hex s.toUTF8
-      let moduleSource := Effects.generated sha (Verify.goalsModule i ns imports)
+      let moduleSource := goalsSource cfg i
       let schemasText := "-- A RENDERING, written by Flowtract, of the declared schemas of the external input tables this run\n-- read. `declaredInputs` is not a constant of the project: the source is the constant that `schemas`\n-- in flowtract.toml names.\n" ++ Schema.render "declaredInputs" t.sources
       let texts ← projectTexts l r.extraction cfg (Facts.namedConstants s []) t.schemasSha256 schemasText
       let libraryText (d : Digest) : Option String :=
@@ -1218,7 +1271,9 @@ def runStep (j : Json) : IO (Except String Json) := do
   let out := step Generator.Sha256.hex i
   match out with
   | .need requests roundsLeft => return .ok (needJ requests roundsLeft)
-  | .done _ _ t => return .ok (finalJ (← afterTranslation p doc (some t) (some i.read)))
+  | .done _ _ t =>
+    if doc.proofsDoNotBuild then return .ok (← goalsStep p doc t)
+    return .ok (finalJ (← afterTranslation p doc (some t) (some i.read)))
   | _ =>
     match out.outcome?, out.final? Reader.message with
     | some o, some f => return .ok (finalJ (endOf p.shape o f.stderr.trimAsciiEnd.copy))

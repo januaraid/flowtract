@@ -411,7 +411,6 @@ fn not_in_sources(dir: &Path, sources: &Path, what: &str, project: &Path) -> Res
 
 fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run: &Run, plan: &Plan, gate: &Gate) -> Result<Outcome, Outcome> {
     const NOTHING: &str = "nothing was verified";
-    const HINT: &str = " If the generated goals module is older than the requirements or the compiled artifacts, write it again with flowtract instruct.";
     let Some(typed) = values(options, "project").first().map(PathBuf::from) else {
         return Err(protocol("the command line was accepted without --project"));
     };
@@ -480,7 +479,7 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
     // --- the first phase: the specification, without the proofs
     let mut first: Vec<&String> = config.specification.iter().collect();
     first.extend(&plan.semantics_modules);
-    workspace.build(&first, "the first phase, the modules of the specification", HINT, run).map_err(refused)?;
+    workspace.build(&first, "the first phase, the modules of the specification", run).map_err(refused)?;
     // the compiled modules this run has built after the first phase, before any module of the proofs is
     // built: in the build directory of the copy of the project and of every copied package
     let mut after_first: Vec<(PathBuf, String)> = Vec::new();
@@ -599,7 +598,30 @@ fn inner(operation: &str, options: &[(String, String)], tools: &VerifyTools, run
     // --- the second phase: the proofs (with the generated goals module they import)
     if plan.proofs {
         let second: Vec<&String> = config.proofs.iter().collect();
-        workspace.build(&second, "the second phase, the modules of the proofs", HINT, run).map_err(refused)?;
+        if let Err(mut refusal) = workspace.build(&second, "the second phase, the modules of the proofs", run) {
+            // the refusal stands; what is added is whether the goals module the proofs import is the one of
+            // this run, where that can be told
+            if let (Refusal::Input("projectDoesNotBuild", told), Some((head, bundle))) = (&mut refusal, &pipeline) {
+                let ask_again = || -> Result<String, Outcome> {
+                    let mut answers = Answers::default();
+                    loop {
+                        let document = format!("{},\"proofsDoNotBuild\":true,\"translate\":{},\"responses\":[{}]}}}}", prefix, head, answers.responses.join(","));
+                        let step = step_of(&ask(tools, &[], environment, document, Some(run))?)?;
+                        match text(&step, "kind")? {
+                            "need" => answers.answer(VERIFIER, &step, bundle, run)?,
+                            "goals" => return Ok(text(&step, "text")?.to_string()),
+                            _ => return Ok(String::new()),
+                        }
+                    }
+                };
+                if let Ok(goals) = ask_again() {
+                    if !goals.is_empty() {
+                        told.message = told.message.replacen(workspace::BUILD_SAID, &format!(" {}.{}", said(goals).trim_end_matches('.'), workspace::BUILD_SAID), 1);
+                    }
+                }
+            }
+            return Err(refused(refusal));
+        }
     }
     unchanged("looked at after the build of the proofs, before the verifier was started")?;
 

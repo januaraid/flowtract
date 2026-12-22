@@ -563,12 +563,12 @@ theorem result_forms_agree (i : Input) (row : ObligationRow) (item : ReportItem)
   · refine ⟨rfl, rfl, rfl, ?_⟩
     cases h : row.result <;> simp only [itemLines, obligationLines, h, resultWord, List.cons_append]
     · exact ⟨" (under the assumptions listed for it)", _, key _ _ _ _ _ (by decide)⟩
-    · exact ⟨"", _, key _ _ _ _ _ (by decide)⟩
+    · exact ⟨onlyColumnsNote row, _, key _ _ _ _ _ rfl⟩
     · exact ⟨" (in the formal model: the requirement is violated; see the confirmed counterexample below)", _, key _ _ _ _ _ (by decide)⟩
   · refine ⟨rfl, rfl, rfl, ?_⟩
     cases h : row.result <;> simp only [itemLines, runLines, h, resultWord, List.cons_append]
     · exact ⟨" (under the assumptions listed for it)", _, key _ _ _ _ _ (by decide)⟩
-    · exact ⟨"", _, key _ _ _ _ _ (by decide)⟩
+    · exact ⟨onlyColumnsNote row, _, key _ _ _ _ _ rfl⟩
     · exact ⟨" (in the formal model: a run that is not a success is permitted; see the confirmed counterexample below)", _, key _ _ _ _ _ (by decide)⟩
 
 /-! ## What every end names -/

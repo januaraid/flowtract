@@ -954,8 +954,19 @@ def rowReasonName (i : Input) (row : ObligationRow) (x : NotProvedReason) : Stri
   | .error => if onlyCandidates i row.key then "counterexampleNotConfirmed" else reasonName x
   | _ => reasonName x
 
+/-- 意味: 仕様が述べる出力の列と SQL の出力の列が、数か型で違うかどうか。違えば、仕様の文は対象の列について述べて
+いないので、どの命題も判定されない。証明の不都合とは別のことである。 -/
+def columnsUnusable (i : Input) : Bool :=
+  match i.system.outputColumns i.consts, outputColumnsOf i.translation i.translation.target with
+  | some s, some a => typesDiffer (columnDifferences s a)
+  | _, _ => false
+
 def rowReasonText (i : Input) (row : ObligationRow) (x : NotProvedReason) : String :=
   match x with
+  | .unusableInput =>
+    if columnsUnusable i then
+      "the SQL gives other output columns than the ones this statement is about (their number or their types: see the output columns), so the proposition is not judged; this says nothing about its proof"
+    else reasonText x
   | .error =>
     if onlyCandidates i row.key then
       "the only evidence given for this proposition are counterexample candidates, and none was confirmed: such a candidate is not a counterexample, nothing follows from it about the requirement or the SQL, and no proof was given (see what is wrong with each candidate below)"
@@ -1328,6 +1339,16 @@ def basisMembers (i : Input) : List (String × Json) :=
    ("notAnalysed", .arr (i.translation.notAnalysed.map fun f =>
       .obj [("node", .str f.1), ("feature", .str f.2.1), ("declared", .str f.2.2)]))]
 
+/-- 意味: プロジェクトに在る証明目標のモジュールと今回の実行のものとの比較を、文書の値にしたもの。比べて
+いなければ `null`。判定には使わない。 -/
+def goalsModuleJson (i : Input) : Json :=
+  match i.aids.goals with
+  | none => .null
+  | some g => .obj ([("module", .str g.module), ("isTheOneOfThisRun", .bool g.difference.isNone)] ++
+      match g.difference with
+      | none => []
+      | some (n, a, b) => [("firstDifference", .obj [("line", nat n), ("project", .str a), ("thisRun", .str b)])])
+
 /-- **The verification report as a document** (`flowtract-verify-output/4`). The first
 member is the format, the second the first line (`headline`). A run without a report (a
 failure of the tool, unusable input) has the identification and the reason, and no result
@@ -1355,7 +1376,7 @@ def reportJson (i : Input) (g : Origin) (o : Cli.Outcome) : Json :=
     | .verified r =>
       resultMembers i r
     | _ => []
-  .obj (head ++ body ++ basisMembers i)
+  .obj (head ++ body ++ basisMembers i ++ [("goalsModule", goalsModuleJson i)])
 
 /-! ## The report as text for people -/
 
@@ -1443,12 +1464,110 @@ def checkWord : Check → String
   | .no => "no"
   | .failed d => "no answer (" ++ d ++ ")"
 
+/-! ### Why a theorem is not a proof of its goal -/
+
+/-- 意味: 2 つの行の並びを先頭から比べて、最初に違う行（番号、1 つ目の行、2 つ目の行）。同じなら「なし」。
+`n` は先頭の行の番号。 -/
+def firstDifference : Nat → List String → List String → Option (Nat × String × String)
+  | _, [], [] => none
+  | n, a :: as, b :: bs => if a = b then firstDifference (n + 1) as bs else some (n, a, b)
+  | n, a :: _, [] => some (n, a, "")
+  | n, [], b :: _ => some (n, "", b)
+
+/-- 題名: 最初に違う行が見つからないのは、2 つの行の並びが同じときに限る
+
+変数:
+* `n` — 先頭の行の番号
+* `as` — 1 つ目の行の並び
+* `bs` — 2 つ目の行の並び -/
+theorem firstDifference_none (n : Nat) (as bs : List String) :
+    firstDifference n as bs = none ↔ as = bs := by
+  induction as generalizing n bs with
+  | nil => cases bs <;> simp [firstDifference]
+  | cons a as ih =>
+    cases bs with
+    | nil => simp [firstDifference]
+    | cons b bs =>
+      by_cases h : a = b
+      · simp [firstDifference, h, ih]
+      · simp [firstDifference, h]
+
+/-- 意味: 違う 2 行を、違いの始まる少し前から、長すぎないように切り出して並べた文。 -/
+def differenceShown (a b : String) : String :=
+  let same := ((a.toList.zip b.toList).takeWhile fun x => x.1 == x.2).length
+  let start := same - 40
+  let cut (s : String) : String :=
+    let rest := s.toList.drop start
+    (if start = 0 then "" else "…") ++ String.ofList (rest.take 160) ++ (if rest.length ≤ 160 then "" else "…")
+  "`" ++ cut a ++ "`; this run: `" ++ cut b ++ "`"
+
+/-- 意味: プロジェクトに在る証明目標のモジュールが、今回の実行のものかどうかを述べる文。違えば、最初の
+違いと、することを書く。 -/
+def goalsModuleText : Option GoalsOnDisk → String
+  | none => "The goals module that flowtract.toml names is not among the sources of the project."
+  | some ⟨m, none⟩ => "The goals module `" ++ m ++ "` of the project is the one this run generates."
+  | some ⟨m, some (n, a, b)⟩ =>
+    "STALE GOALS: the goals module `" ++ m ++ "` of the project is not the one this run generates. First difference, line " ++
+      toString n ++ ": in the project " ++ differenceShown a b ++
+      ". The compiled SQL, the requirement system, the declared schemas or the version of Flowtract changed since it was generated, or it was edited. Run `flowtract instruct --task prove` with the pipeline options of this run and `--out <the directory of that module>`, then adapt the proofs to the new goals"
+
+/-- 意味: 比べた結果、プロジェクトの証明目標のモジュールが今回のものと違うか。 -/
+def staleGoals (i : Input) : Bool := (i.aids.goals.bind (·.difference)).isSome
+
+/-- 意味: 目標が述べる要件の文を持つ命題の名前（「R-01.positive の目標」と補うため）。無ければ空。 -/
+def goalOwner (i : Input) (g : GoalTerm) : String :=
+  let owner : Option Spec.Proposition := match g with
+    | .post s _ | .success s _ => i.system.propositions.find? (·.statement == s)
+    | .run _ => i.system.runProposition
+    | _ => none
+  (owner.map fun p => " (the goal of " ++ p.id ++ ")").getD ""
+
+/-- Why a theorem the kernel accepted is not a proof of its goal, as far as the type of the
+theorem was read (`Aids.states`).
+
+意味: カーネルが受理した定理が、求める目標の証明でない理由。定理の型が述べる目標を読めたときは、それが
+同じ目標を別のモデルについて述べたものか、別の目標かを分けて述べる。 -/
+def mismatchText (i : Input) (f : TheoremFact) : String :=
+  match i.aids.states.lookup f.name with
+  | some g =>
+    if g = f.goal then
+      "it states this goal for another model than the one of this run (" ++
+        (if staleGoals i then "the goals module is stale" else "the model its type names is not the one this run generates") ++ ")"
+    else "it states " ++ GoalTerm.lean g ++ goalOwner i g ++ "; the goal is " ++ GoalTerm.lean f.goal ++
+      (match g, f.goal with
+        | .post s _, .post s' _ | .success s _, .success s' _ =>
+          if s == s' then ". The assumptions have to be the ones `used` of the evidence names, in that order" else ""
+        | .run _, .run _ => ". The assumptions have to be the ones `used` of the evidence names, in that order"
+        | .sat _, .sat _ => ". `witness` is about all assumptions stated for the proposition: the common ones, then its own, in the order of the requirement system"
+        | _, _ => "")
+  | none => "its type was not recognised as a goal (Flowtract.Verify.postGoal, successGoal, runGoal, satGoal); the goal is " ++
+      GoalTerm.lean f.goal
+
+/-- 意味: カーネルが受理したが、求める目標の証明ではなかった定理か。 -/
+def TheoremFact.otherGoal (f : TheoremFact) : Bool := f.replayed == .yes && f.typeMatches == .no
+
+/-- 意味: 証拠の中に、求める目標の証明ではない定理があるか。 -/
+def anyOtherGoal (i : Input) : Bool :=
+  (entries i).any fun en => match en.fact with
+    | some f => (if en.evidence.counterexample.isSome then [f.proof]
+        else f.proof :: f.witness :: f.usedWitness.toList).any (·.otherGoal)
+    | none => false
+
+/-- What is said once about the theorems that do not prove their goals; empty when there is none.
+
+意味: 目標の証明でない定理があるときに、1 度だけ述べる文。無ければ空。 -/
+def goalsNotes (i : Input) : List String :=
+  if anyOtherGoal i then
+    [goalsModuleText i.aids.goals,
+     "If a goal of this run does not hold, write a counterexample instead of a proof."]
+  else []
+
 /-- What the fact table says is wrong with one named theorem, in words; empty when the
 theorem is accepted for its goal and depends on allowed axioms only.
 
 意味: 名前で挙げた定理 1 つについて、事実の表が述べている不都合を言葉にしたもの（`role` は、その定理の
 役割の呼び名）。目標の定理として受理され、認められた公理だけに依存していれば空。 -/
-def factProblems (role : String) (f : TheoremFact) : List String :=
+def factProblems (i : Input) (role : String) (f : TheoremFact) : List String :=
   let name := "`" ++ f.name.toString ++ "`"
   if f.name == .anonymous then [noWitnessText] else
   if !f.present then [role ++ " " ++ name ++ " is not in the compiled project"] else
@@ -1457,7 +1576,11 @@ def factProblems (role : String) (f : TheoremFact) : List String :=
       | .no => [role ++ " " ++ name ++ " was not accepted by the Lean kernel in the second check"]
       | .failed d => [role ++ " " ++ name ++ ": the check gave no answer (" ++ d ++ ")"]) ++
     (match f.replayed, f.typeMatches with
-      | .yes, .no => [role ++ " " ++ name ++ " is a theorem of another proposition than the goal generated in this run (the kernel did not accept it as a proof of that goal), which is " ++ GoalTerm.lean f.goal ++ ". Compare the type of the theorem with it: the statement, and the list of assumptions — the goal of a proof is stated under exactly the ones listed in `used` of its evidence, in that order, so a theorem stated under other assumptions than `used` names does not fit. If the theorem was written against the generated goals module, the model of this run may differ from the module on disk (the compiled SQL, the requirement system or the declared schemas changed since it was generated): run `flowtract instruct` again and compare; if a goal is now false, write a counterexample instead of a proof"]
+      | .yes, .no =>
+        -- the right goal for another model, while the SQL gives other columns: the columns are the cause, said
+        -- once elsewhere; every other fault of the theorem is named
+        if columnsUnusable i && i.aids.states.lookup f.name = some f.goal then [] else
+        [role ++ " " ++ name ++ " does not prove the goal of this run: " ++ mismatchText i f]
       | .yes, .failed d => [role ++ " " ++ name ++ ": the comparison of its type with the goal gave no answer (" ++ d ++ ")"]
       | _, _ => []) ++
     (if f.clean then [] else
@@ -1573,15 +1696,15 @@ def entryProblems (i : Input) (en : Entry) : List String :=
   match en.fact with
   | none => []
   | some f =>
-    factProblems "the proof" f.proof ++ factProblems "the satisfiability theorem" f.witness ++
+    factProblems i "the proof" f.proof ++ factProblems i "the satisfiability theorem" f.witness ++
       (match f.usedWitness with
-        | some w => factProblems "the satisfiability theorem of the used assumptions" w
+        | some w => factProblems i "the satisfiability theorem of the used assumptions" w
         | none => [])
 
 /-- 意味: 証明は、この実行の目標の証明として受理され、足りないのが充足可能性の定理だけである証拠か。 -/
-def onlyWitnessMissing (en : Entry) : Bool :=
+def onlyWitnessMissing (i : Input) (en : Entry) : Bool :=
   en.evidence.counterexample.isNone && (match en.fact with
-    | some f => f.witness.name == .anonymous && (factProblems "" f.proof).isEmpty
+    | some f => f.witness.name == .anonymous && (factProblems i "" f.proof).isEmpty
     | none => false)
 
 /-- The lines of one item of evidence in the text report: the theorems it names and what
@@ -1609,13 +1732,17 @@ def entryLines (i : Input) (en : Entry) : List String :=
 def namesText (ns : List Lean.Name) : String :=
   if ns.isEmpty then "(none)" else ", ".intercalate (ns.map (·.toString))
 
+/-- 意味: 命題の行の「証明されていない」に添える文。証明は受理され、出力の列だけが違うときに、そのことを述べる。 -/
+def onlyColumnsNote (row : ObligationRow) : String :=
+  if row.reasons = [.outputColumns] then " (its proof was accepted; only the output columns of the SQL differ)" else ""
+
 def obligationLines (i : Input) (row : ObligationRow) : List String :=
   let t := findText i.system row.key
   let own := (entries i).filter fun en => (en.evidence.proposition, en.evidence.kind) == row.key
   ["  " ++ row.key.1 ++ " [" ++ kindName row.key.2 ++ "]: " ++
       (match row.result with
         | .proved => "PROVED (under the assumptions listed for it)"
-        | .notProved => "NOT PROVED"
+        | .notProved => "NOT PROVED" ++ onlyColumnsNote row
         | .refuted => "COUNTEREXAMPLE (in the formal model: the requirement is violated; see the confirmed counterexample below)"),
    "      condition " ++ ((t.map (·.label)).getD "") ++ ": " ++ ((t.map (·.condition)).getD "(not found in the requirement system)"),
    "      statement: " ++ ((t.map (·.proposition.statement.toString)).getD row.statement),
@@ -1639,7 +1766,7 @@ def runLines (i : Input) (row : ObligationRow) : List String :=
   ["  " ++ row.key.1 ++ " [" ++ kindName row.key.2 ++ "]: " ++
       (match row.result with
         | .proved => "PROVED (under the assumptions listed for it)"
-        | .notProved => "NOT PROVED"
+        | .notProved => "NOT PROVED" ++ onlyColumnsNote row
         | .refuted => "COUNTEREXAMPLE (in the formal model: a run that is not a success is permitted; see the confirmed counterexample below)"),
    "      what it says: " ++ runScope,
    "      goal: " ++ GoalTerm.lean (.run (runStated i.system)),
@@ -1650,7 +1777,7 @@ def runLines (i : Input) (row : ObligationRow) : List String :=
     | .proved => []
     | .refuted => []
     -- with an accepted proof and other output columns there is nothing to do about normal execution
-    | .notProved => if row.reasons = [.outputColumns] then [] else ["      to do: " ++ (if own.any onlyWitnessMissing then noWitnessTodo else runUnprovedText) ++ "."]) ++
+    | .notProved => if row.reasons = [.outputColumns] then [] else ["      to do: " ++ (if own.any (onlyWitnessMissing i) then noWitnessTodo else runUnprovedText) ++ "."]) ++
   row.reasons.map (fun x => "      reason: " ++ rowReasonText i row x) ++
   own.flatMap (entryLines i) ++
   (if row.used.isEmpty then [] else
@@ -1738,9 +1865,18 @@ def columnLines (stated actual : Option (List OutputColumn)) : List String :=
     | some s => s.zipIdx.map fun (c, k) => "  " ++ toString (k + 1) ++ ". " ++ columnText (some c)
     | none => [])
 
+/-- 意味: 出力の列が食い違うときに、受理された証明の数を述べる行。食い違わなければ無い。 -/
+def acceptedDespiteColumns (r : Report) : List String :=
+  match r.statedColumns, r.sqlColumns with
+  | some s, some a =>
+    if columnDifferences s a = [] || !r.obligations.any (fun row => row.reasons = [.outputColumns]) then [] else
+    ["  The proofs of " ++ toString (r.obligations.filter fun row => row.reasons = [.outputColumns]).length ++ " of " ++
+      toString r.obligations.length ++ " propositions (normal execution among them) were accepted; for these the difference of the columns is all that is wrong."]
+  | _, _ => []
+
 /-- The sections of the text report that hold its results. -/
 def textSections (i : Input) (r : Report) : List TextSection :=
-  [{ head := ["Output columns of the final table, as the specification states them:"], other := columnLines r.statedColumns r.sqlColumns },
+  [{ head := ["Output columns of the final table, as the specification states them:"], other := columnLines r.statedColumns r.sqlColumns ++ acceptedDespiteColumns r },
    { head := ["Propositions:"], kinds := [.propositions]
      empty := if r.obligations.isEmpty then ["  (none: there is nothing to verify)"] else [] },
    { head := ["Normal execution (the requirement " ++ Spec.normalExecutionId ++ ", which Flowtract adds to every requirement system; its author did not write it):"]
@@ -1788,7 +1924,10 @@ def reportLines (i : Input) (g : Origin) (o : Cli.Outcome) : List String :=
      "Declared schemas: " ++ t.schemasSha256,
      "Analyzer module: " ++ t.bundle.moduleSha256 ++ " (descriptor set " ++ t.bundle.descriptorSha256 ++ ")",
      "Semantics digest: project " ++ i.projectSemantics ++ ", tool " ++ i.toolSemantics,
-     "Tools: " ++ ", ".intercalate (i.toolVersions.map fun v => v.1 ++ " " ++ v.2), ""]
+     "Tools: " ++ ", ".intercalate (i.toolVersions.map fun v => v.1 ++ " " ++ v.2), ""] ++
+    (match o, goalsNotes i with
+      | .verified _, x :: xs => "Theorems that do not prove the goals of this run:" :: bullet (x :: xs) ++ [""]
+      | _, _ => [])
   let body :=
     match o with
     | .verified r => (textSections i r).flatMap (·.lines i r)

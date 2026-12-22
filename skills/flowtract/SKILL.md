@@ -60,7 +60,7 @@ in a pipe it replaces characters outside ASCII without an error.
   who own the table what they need; the present SQL shows what the table does, not what it must do. The usual case is NULL (a row the
   `WHERE` drops because a column is NULL): ask what they want, and until then write it as a condition
   without a proposition. Write a usage scene for every
-  condition (ask; never invent one). Then `flowtract check --artifact requirement --project <dir>
+  condition (ask; never invent one; with nobody to ask, leave it empty and tell the user). Then `flowtract check --artifact requirement --project <dir>
   --target <name>`, and `flowtract instruct --task repair --artifact requirement ...` if it reports
   problems.
 - **Change requirements**: `flowtract instruct --task amend --project <dir> --target <name>
@@ -68,8 +68,8 @@ in a pipe it replaces characters outside ASCII without an error.
   unchanged requirements as they are. An assumption that several requirements or normal execution
   need goes into the common assumptions, any other to its proposition; a definition can be shared
   between final tables. For every premise you introduce, here or
-  while proving, report what the rule `justifyAddedPremise` asks for (`describe` prints it). For the review, show the difference: `flowtract docs ... --baseline <a built copy of
-  the Lean project as it was before the change>`. Then prove and verify again.
+  while proving, report what the rule `justifyAddedPremise` asks for (`describe` prints it). For the review, show the difference: `flowtract docs ... --baseline <the built copy of
+  the Lean project you kept before the first change>`. Then prove and verify again.
 - **Conditions that cannot be formalized yet**: write the condition in words without a proposition,
   with the reason (`notFormal`) and how it can be confirmed (`confirm`) in its description. It stays
   visible as not formalized in the report and the catalog; never call it verified.
@@ -91,7 +91,8 @@ in a pipe it replaces characters outside ASCII without an error.
   verify, without --project and --target> --out <catalogs>/<name>` (without the pipeline
   options the agreement with the present SQL cannot be confirmed) and `flowtract docs-site --catalogs <catalogs> --out
   <site>`; people open `<site>/flowtract-catalog.html`, a single file. The catalog says whether a
-  saved result agrees with the present specification and SQL or asks for a new verification. Saved
+  saved result agrees with the present specification and SQL or asks for a new verification. A run that ends
+  without a report (exit code 2 to 5) saves nothing, and an older file stays where it is. Saved
   results, the page, the work package and `Goals.lean` hold SQL, schemas, requirement texts and the
   data of counterexamples, which may be confidential: say so before the user commits or shares them.
 - **Readability of the specification**: `flowtract docs` writes `quality.json`; fix the rows of

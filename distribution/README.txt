@@ -22,6 +22,7 @@ What is in this directory
   skills/flowtract/        the Agent Skill: steps for an AI agent that works with Flowtract (copy the
                            directory to where your agent reads skills; `flowtract describe` is the
                            source of the rules, the skill only lists the steps)
+  docs/                    the user guides, in Japanese (see "A project of your own")
   CHANGELOG.md             what changed since the earlier builds, and how to migrate a project
   VERSION                  where this build comes from, and its identification
   LICENSE, NOTICE          the licence of Flowtract (Apache License 2.0) and its copyright notice
@@ -93,13 +94,13 @@ must be allowed long paths. `lake update` makes Git clone the Flowtract reposito
 .lake\packages\flowtract-formal of the Lean project, and Git first checks out its default
 branch, whose longest file path has 142 characters, before it switches to @PACKAGE_TAG@; and
 with the default setting of Git for Windows a path of 260 characters or more fails with
-"Filename too long". Either change the setting of Git for your account, once:
-
-    git config --global core.longpaths true
-
-or set it for the current PowerShell session only:
+"Filename too long". Allow them for the current PowerShell session:
 
     $env:GIT_CONFIG_COUNT = "1"; $env:GIT_CONFIG_KEY_0 = "core.longpaths"; $env:GIT_CONFIG_VALUE_0 = "true"
+
+or, once and for your account:
+
+    git config --global core.longpaths true
 
 Windows (PowerShell):
 
@@ -188,11 +189,10 @@ and translations written with `--out`, the work package and the instructions of 
 instruct`, the generated goals module (`Goals.lean`), and the catalog and its page. Check them
 before you commit, share or publish them.
 
-The user guides (how to declare input schemas, write requirements and proofs, read the report)
-are not in this archive. They are in the repository, at the tag of this release, in Japanese only:
-
-    @GIT@/blob/@TAG@/docs/verify-guide.md
-    @GIT@/blob/@TAG@/docs/translate-guide.md
+The user guides are in docs/, in Japanese only: verify-guide.md (how to write requirements and
+proofs, verify, read the report, save results) and translate-guide.md (the compiled artifacts, the
+declared schemas, the supported SQL). Other files they name are in the repository, at the tag of
+this release (@GIT@/tree/@TAG@).
 
 The README of the repository (@GIT@/blob/@TAG@/README.md) is the English account.
 `flowtract describe` prints the commands, the exit codes, the supported SQL and the rules of the work.

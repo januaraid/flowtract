@@ -198,7 +198,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
     (Library.items.filter (·.group == group)).flatMap fun it =>
       ["### `" ++ it.name ++ "` (" ++ it.kind ++ ")", ""] ++ fenced "lean" it.text ++ [""]
   let library := section_ "Definitions of the formal package"
-    (["The generated module imports `Flowtract.Verify` and `Flowtract.GoogleSql.Lemmas`; a proof that imports the generated module has everything below.",
+    (["The generated module imports `Flowtract.Verify` and `Flowtract.GoogleSql.Lemmas`; a proof that imports the generated module has everything below, except `inputRowB_sound`, which is in `Flowtract.Verify.Counterexample`: import that module too.",
       "",
       "Printed here: every declaration of the formal package that the goal definitions `Flowtract.Verify.postGoal`, `successGoal`, `runGoal` and `satGoal`, or the statement of a lemma of \"Lemmas that usually help\", use — directly or through the type or the body of another printed definition — in the order of the source (" ++
         toString (Library.items.filter (·.group == "definition")).length ++ " declarations). A name of the formal package that occurs in a printed definition is therefore itself printed; a name that is not printed here and not in your project belongs to the Lean distribution (`List`, `Option`, `Except`, `Int`, `List.Perm`, …). Constructors, projections and instances of `deriving` clauses are part of the text of their type. Definitions are printed as written, with their documentation comments (the Japanese part of a comment says the same as the English part or explains the meaning; it is not needed for the task).",
@@ -240,7 +240,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       | .bool => "Value.bool false" | .int64 => "Value.int 0") ++ "]"
   let satText (name goal : String) (as : List Lean.Name) : String :=
     if as.isEmpty then "theorem " ++ name ++ " : " ++ goal ++ " := satGoal_nil _   -- no assumption is stated\n\n" else
-      "-- " ++ goal ++ ": the assumptions can hold together. Give one input for which they do; an example\n" ++
+      "-- " ++ goal ++ ": the assumptions can hold together. Give one input for which they do, with rows; an example\n" ++
       "-- worked out is `satisfiable` in the file named below.\n" ++
       "theorem " ++ name ++ " : satGoal " ++ ns ++ ".model " ++ asNames as ++ " := by\n" ++
       "  refine ⟨fun n =>" ++ String.join (i.model.inputs.map fun t => "\n    if n = \"" ++ t.table ++ "\" then some [" ++ zeroRow t ++ "] else") ++ " none, ?_, ?_⟩\n" ++
@@ -267,12 +267,14 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
        "",
        "**A worked example of exactly this shape** (two tables, an assumption, a sum, all theorems) is in the formal package your project has fetched: `.lake/packages/flowtract-formal/Flowtract/Examples/TwoTables.lean`. Read it before you start.",
        ""]) ++
+     ["**Sums and counts, also per key.** From the `List.Perm` between the final table and what the SQL makes of the input: `List.Perm.filter` (the rows of one key), `List.Perm.map` (one column), then `List.Perm.length_eq` or `List.Perm.countP_eq` for a count, and `h.foldr_eq' (fun _ _ _ _ _ => by omega) 0 : l.sum = l'.sum` for `h : l.Perm l'` on lists of `Int`. `List.filter_map` and `List.map_map` bring the two sides into the same form.",
+      ""] ++
      ["Where things go: the skeleton puts your theorems into the namespace `" ++ proofsNs ++ "` (any namespace of your own will do; the evidence names them by their full names). The evidence constant must have exactly the name `" ++ info.evidenceConst ++ "`" ++
         (if evidenceNs.isAnonymous then ": define it outside every `namespace`."
          else ": define it as `def evidence` inside `namespace " ++ evidenceNs.toString ++ "`, or as `def " ++ info.evidenceConst ++ "` outside every `namespace` — not inside the namespace of your theorems, where its name would become `" ++ proofsNs ++ "." ++ info.evidenceConst ++ "`."),
       ""] ++
      fenced "lean"
-       ("import " ++ ns ++ "\n\n" ++
+       ("import " ++ ns ++ "\nimport Flowtract.Verify.Counterexample   -- for inputRowB_sound, and to write a counterexample\n\n" ++
         "namespace " ++ proofsNs ++ "\n\n" ++
         "open Flowtract Flowtract.GoogleSql Flowtract.Verify\n\n" ++
         (match singleQuery with

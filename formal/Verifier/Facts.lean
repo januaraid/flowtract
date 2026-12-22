@@ -124,6 +124,40 @@ def uncovered (l : Kernel.Loaded) (i : Identity) (model tree : Expr) : Option Na
       ``Verify.Counterexample.toTree]).find? fun n =>
       l.own n && !i.covered.contains n.toString
 
+/-! ## What a theorem states, for the words of a diagnosis only (`Verify.Aids`) -/
+
+/-- The goal a type states: definitions of the project are unfolded until a goal of the formal
+package appears (`postGoal`, `successGoal`, `runGoal`, `satGoal`); the model is not looked at.
+`none`: the type is written in another way. Nothing is decided with the answer. -/
+partial def statedGoal (l : Kernel.Loaded) (e : Expr) (fuel : Nat := 16) : Option Verify.GoalTerm :=
+  let e := e.consumeMData
+  let args := e.getAppArgs
+  let name (x : Expr) : Option Name := x.consumeMData.constName?
+  let rec names (x : Expr) (fuel : Nat) : Option (List Name) :=
+    let x := x.consumeMData
+    match x.getAppFn.constName?, x.getAppArgs with
+    | some ``List.nil, _ => some []
+    | some ``List.cons, #[_, a, rest] => do pure ((← name a) :: (← names rest fuel))
+    | some c, #[] => match fuel, l.env.find? c with
+      | fuel + 1, some (.defnInfo v) => names v.value fuel
+      | _, _ => none
+    | _, _ => none
+  match e.getAppFn.constName?, args with
+  | some ``Verify.postGoal, #[_, s, as] => do pure (.post (← name s) (← names as 8))
+  | some ``Verify.successGoal, #[_, s, as] => do pure (.success (← name s) (← names as 8))
+  | some ``Verify.runGoal, #[_, as] => do pure (.run (← names as 8))
+  | some ``Verify.satGoal, #[_, as] => do pure (.sat (← names as 8))
+  | some c, _ => match fuel, l.env.find? c with
+    | fuel + 1, some (.defnInfo v) => if l.own c then statedGoal l (v.value.beta args) fuel else none
+    | _, _ => none
+  | none, _ => none
+
+/-- What the theorems the evidence names state, where it was recognised. -/
+def states (l : Kernel.Loaded) (es : List Spec.Evidence) : List (Name × Verify.GoalTerm) :=
+  (theoremNames es).filterMap fun n => do
+    let c ← l.env.find? n
+    pure (n, ← statedGoal l c.type)
+
 /-- The state of the re-check: the environment re-checked so far. -/
 structure Checked where
   env : Environment

@@ -668,7 +668,7 @@ fn translate_inner(options: &[(String, String)], tools: &Tools, run: &Run, gate:
     inputs.read.extend(project_places(&looked.dir, &workspace.settings));
     inputs.add_packages(&looked.dir, &workspace.sources);
     let roots = schema_modules(&workspace.settings);
-    workspace.build(&roots.iter().collect::<Vec<_>>(), "the modules that declare the schemas", "", run).map_err(refused)?;
+    workspace.build(&roots.iter().collect::<Vec<_>>(), "the modules that declare the schemas", run).map_err(refused)?;
     let head_text = pipeline_head(options, tools, run, &bundle, read, &workspace, &roots)?;
 
     // --- the loop
