@@ -444,9 +444,9 @@ def save(out, dev, model, verify, bundle):
     tidy(d / "Shop")
     top = 9223372036854775807
     row = [cx.i(1), cx.i(10), cx.i(top), cx.F]
-    stated = cx.cause(".select 2", row, ("$add", [cx.i(top), cx.i(1)]))
+    stated = cx.cause(2, row)
     body = (cx.data("boundAmount", [row], None, "The computed amount is outside INT64 for this order.", stated)
-            + "\ntheorem boundAmount_refutes : runRefutes Shop.Goals.model [] boundAmount :=\n  runRefutes_of_runs (by decide) (by simp) rfl\n")
+            + "\ntheorem boundAmount_refutes : runRefutes Shop.Goals.model [] [] boundAmount :=\n  " + cx.RUN_COMPUTED + "\n")
     text = cx.proofs_module("Shop", body, [cx.item("Shop", cx.RUN_ID, "boundAmount", kind=cx.RUN_KIND)])
     for f in ("Shop/Goals.lean", "Shop/Proofs.lean"):
         if f.endswith("Proofs.lean"):

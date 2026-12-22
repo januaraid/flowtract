@@ -28,9 +28,9 @@ compiled artifacts and a Lean project to the printed report, delivers those deci
   the completeness requirement;
 * scene 3 — an input value causes a run-time error (`amount_cents + 1`, `ABS(amount_cents)` at the bounds of
   INT64): a confirmed counterexample of normal execution; the data state the cause (node, select column, row,
-  kind of error, the function call with its argument values), and the report carries it as confirmed by the
-  kernel, apart from the auxiliary output of the evaluator; the same data with another cause, given with the
-  theorem of the first, are not confirmed (the cause is part of what the kernel is asked about);
+  kind of error), and the report carries it as confirmed by the kernel, with the text of the failing expression
+  and the values of the row; the same data with another cause, given with the theorem of the first, are not
+  confirmed (the cause is part of what the kernel is asked about);
 * transport of INT64 values: in every JSON report a value is an object with its type, an INT64 value is a
   text of decimal digits and never a JSON number — checked with the smallest and the largest INT64 value
   (scene 3) and with values around 2^53 (scene 1), digit by digit, and no report holds a JSON number at or
@@ -45,11 +45,9 @@ compiled artifacts and a Lean project to the printed report, delivers those deci
   generated module left as it was), and next to the valid proofs of the test system the stale candidate
   does not prevent an established verification (exit code 0) and is reported as not confirmed;
 * scene 6 — a limit of the model (review R7, M-1): `amount_cents + 1` overflows on a row that the filter
-  `amount_cents < 100` drops; the refutation of normal execution, proved by hand with
-  `runRefutes_of_select_error`, is confirmed, and the report says that the evaluator computed no failure and
-  that such a counterexample most likely does not reproduce on BigQuery; without a stated cause the report
-  says that no cause was confirmed; with the cause stated and the theorem by `runRefutes_of_cause`, the cause
-  is confirmed;
+  `amount_cents < 100` drops; the refutation of normal execution is confirmed, and the report says that a filter
+  does not exclude such an error in the model, that the run may rest on an earlier evaluation and that it need not reproduce on BigQuery; without
+  a stated cause the report says that no cause was confirmed; with the cause stated, the cause is confirmed;
 * scene 7 — a project that declares the constant the verifier reserves for the certificate of the model ends
   with 5; a requirement system whose author uses the identifier of normal execution ends with 3; proofs
   under a stated assumption that cannot hold, given without a satisfiability theorem, are not counted (1);
@@ -110,20 +108,32 @@ SQL = {
 }
 
 
-def data(name, rows, outcome, note, cause=None):
-    """The Lean text of the data of a counterexample: one input table of orders, the presented outcome and,
-    for a failing run, optionally the stated cause (the Lean text of a `Cause`)."""
-    def row(r):
-        return "[" + ", ".join(r) + "]"
-    out = ".failure" if outcome is None else ".success [" + ", ".join(row(r) for r in outcome) + "]"
-    return (f"def {name} : Counterexample :=\n  {{ inputs := [(\"{ORDERS}\", [" + ", ".join(row(r) for r in rows) + f"])]\n"
-            f"    outcome := {out}\n    note := \"{note}\"" + (f"\n    cause := some {cause}" if cause else "") + " }\n")
+COLUMNS = ["order_id", "customer_id", "amount_cents", "is_cancelled", "ordered_at", "updated_at"]
+TYPES = ["INT64", "INT64", "INT64", "BOOL", "TIMESTAMP", "TIMESTAMP"]
+# The two times of every order of the scenes, which no statement here speaks about: microseconds since 1970-01-01 (UTC).
+TIME = 1700000000000000
+EPOCH = {"type": "TIMESTAMP", "value": "1970-01-01 00:00:00.000000 UTC", "microseconds": "0"}  # of the committed counterexample
+TIME_VALUE = {"type": "TIMESTAMP", "value": "2023-11-14 22:13:20.000000 UTC", "microseconds": str(TIME)}
 
 
-def cause(part, row, call=None, error=".overflow"):
-    """The Lean text of a stated cause at the node of the final table."""
-    return (f'{{ node := "{cv.VALID_ORDERS}", part := {part}, row := [' + ", ".join(row) + f"], error := {error}"
-            + (f', call := some (⟨"{call[0]}", false⟩, [' + ", ".join(call[1]) + "])" if call else "") + " }")
+def order(r):
+    """The Lean text of a row of the table of orders: the four values a scene gives, and the two times."""
+    return "[" + ", ".join([*r, *[f"some (.timestamp {TIME})"] * 2]) + "]"
+
+
+def data(name, rows, outcome, note, cause=None, early=False):
+    """The Lean text of the data of a counterexample: one input table of orders, what the run shows and,
+    for a failing run, optionally the stated cause (the Lean text of a `NodeCause`)."""
+    out = ".failure .overflow" if outcome is None else ".success [" + ", ".join("[" + ", ".join(r) + "]" for r in outcome) + "]"
+    return (f"def {name} : Counterexample :=\n  {{ inputs := [(\"{ORDERS}\", [" + ", ".join(order(r) for r in rows) + f"])]\n"
+            f"    shown := {out}\n    note := \"{note}\"" + (f"\n    cause := some {cause}" if cause else "")
+            + ("\n    reference := .early" if early else "") + " }\n")
+
+
+def cause(expression, row, error=".overflow"):
+    """The Lean text of a stated cause: the whole expression of a column of the select list of the final table, on a row of the orders."""
+    cells = ", ".join(f"some ({v})" for v in [*row, *[f"some (.timestamp {TIME})"] * 2])
+    return f'⟨"{cv.VALID_ORDERS}", ⟨[], some {expression}, [], [{cells}], {error}⟩⟩'
 
 
 def tv(v):
@@ -138,6 +148,10 @@ def tv(v):
 
 def typed(rows):
     return [[tv(v) for v in r] for r in rows]
+
+
+def typed_orders(rows, time=None):
+    return [[tv(v) for v in r] + [time or TIME_VALUE] * 2 for r in rows]
 
 
 def large_numbers(document):
@@ -173,9 +187,9 @@ AMOUNT_VIOLATED = """(by
     omega)"""
 
 
-def count_violated(name, rows, witness, lookup="by decide"):
+def count_violated(name, rows, witness):
     """The proof that a statement about counts of rows (`onlyQualifyingOrders`, `allQualifyingOrders`) fails."""
-    return (f"(by\n    rintro ⟨orders, hdb, h⟩\n    have hd : {name}.db Shop.ordersTable = some [" + ", ".join("[" + ", ".join(r) + "]" for r in rows) + f"] := {lookup}\n"
+    return (f"(by\n    rintro ⟨orders, hdb, h⟩\n    have hd : {name}.db Shop.ordersTable = some [" + ", ".join(order(r) for r in rows) + "] := by decide\n"
             f"    rw [hd] at hdb\n    cases hdb\n    exact absurd (h [{', '.join(witness)}]) (by decide))")
 
 
@@ -183,14 +197,19 @@ ZERO = [[i(7), i(3), i(0), F]]
 ZERO_ORDER = data("zeroOrder", ZERO, [[i(7), i(3), i(0)]], "An order with the amount 0 is put into the output.")
 
 
-def zero_theorem(model, assumptions="[]", name="zeroOrder"):
-    return f"theorem {name}_refutes : postRefutes {model} Shop.amountsPositive {assumptions} {name} :=\n  postRefutes_of_runs (by decide) (by simp) rfl {AMOUNT_VIOLATED}\n"
+# The computed forms the instructions name: everything but the assumptions and the violation is computed.
+POST_COMPUTED = "postRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)"
+RUN_COMPUTED = "runRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)"
+
+
+def zero_theorem(model, name="zeroOrder"):
+    return f"theorem {name}_refutes : postRefutes {model} [] Shop.amountsPositive [] {name} :=\n  {POST_COMPUTED} {AMOUNT_VIOLATED}\n"
 
 
 def proofs_module(ns, body, items, extra_imports=(), goals=None):
     """A module of proofs: the theorems in the namespace `<ns>.Cx`, the evidence as `<ns>.evidence`."""
     return ("".join(f"import {m}\n" for m in (goals or f"{ns}.Goals", "Flowtract.Verify.Counterexample", *extra_imports))
-            + f"\nnamespace {ns}.Cx\n\nopen Flowtract Flowtract.GoogleSql Flowtract.Verify\n\n{body}\nend {ns}.Cx\n\nnamespace {ns}\n\n"
+            + f"\nnamespace {ns}.Cx\n\nopen Flowtract Flowtract.GoogleSql.Core Flowtract.Verify\n\n{body}\nend {ns}.Cx\n\nnamespace {ns}\n\n"
             "def evidence : List Flowtract.Spec.Evidence :=\n  [ " + ",\n    ".join(items) + f" ]\n\nend {ns}\n")
 
 
@@ -256,7 +275,7 @@ class Scenes:
             return report.get("normalExecution") or {}
         return next((p for p in report.get("propositions", []) if p.get("id") == proposition), {})
 
-    def expect_confirmed(self, what, code, out, report, proposition, violates, rows, outcome, sample=None, jout=b"", differ=False):
+    def expect_confirmed(self, what, code, out, report, proposition, violates, rows, outcome, sample=None, jout=b"", differ=False, time=None):
         """The run reports exactly one confirmed counterexample, for `proposition`, with the data given
         (`rows`: the rows of the orders; `outcome`: the rows of the target, or None for a failing run).
         `differ`: the SQL also gives other output columns than stated, which is the first reason of the report;
@@ -282,8 +301,8 @@ class Scenes:
         inputs = content.get("inputs", [])
         check(c.get("violates") == violates and c.get("target") == cv.VALID_ORDERS and (c.get("upstream") or {}).get("inputTables") == [ORDERS],
               f"{what}: it says what is violated ({c.get('violates')}), the final table and the input tables")
-        check(len(inputs) == 1 and inputs[0].get("table") == ORDERS and inputs[0].get("rows") == typed(rows) and inputs[0].get("columns") == ["order_id", "customer_id", "amount_cents", "is_cancelled"]
-              and inputs[0].get("columnTypes") == ["INT64", "INT64", "INT64", "BOOL"],
+        check(len(inputs) == 1 and inputs[0].get("table") == ORDERS and inputs[0].get("rows") == typed_orders(rows, time) and inputs[0].get("columns") == COLUMNS
+              and inputs[0].get("columnTypes") == TYPES,
               f"{what}: it carries the input rows of the candidate, every value with its type and INT64 values as decimal text, with the column names and types ({inputs!r})")
         check(report.get("schema") == "flowtract-verify-output/5" and large_numbers(jout or json.dumps(report)) == [],
               f"{what}: the report is the format flowtract-verify-output/5 and holds no JSON number at or beyond 2^53 ({large_numbers(jout or json.dumps(report))[:3]})")
@@ -298,7 +317,7 @@ class Scenes:
               f"{what}: it keeps apart that the input is realizable in the formal model (a theorem) and that nothing is confirmed about a real environment ({real!r})")
         result = content.get("outcome") or {}
         if outcome is None:
-            check(result.get("kind") == "failure", f"{what}: the presented result is a run-time error ({result!r})")
+            check(result.get("kind") == "failure" and (result.get("error") or {}).get("code") == "overflow", f"{what}: the presented result is a run-time error, with its kind ({result!r})")
         else:
             check(result.get("kind") == "success" and result.get("rows") == typed(outcome) and result.get("columnTypes") == ["INT64", "INT64", "INT64"],
                   f"{what}: the presented result is the output table of the candidate, with typed values ({result!r})")
@@ -315,26 +334,24 @@ class Scenes:
             (self.samples / f"{sample}.txt").write_text(out, encoding="utf-8", newline="\n")
             (self.samples / f"{sample}.json").write_bytes(jout)
 
-    def expect_cause(self, what, out, report, part, row, call):
-        """The confirmed counterexample of a failing run carries the stated cause as confirmed by the kernel,
-        apart from the auxiliary output of the evaluator."""
+    def expect_cause(self, what, out, report, expression, column, words, row):
+        """The confirmed counterexample of a failing run carries the stated cause as confirmed by the kernel: `expression`
+        of the select list, which gives the output column `column` and whose text is `words`, on the row of the orders."""
         outcome = ((report.get("counterexamples") or [{}])[0].get("content") or {}).get("outcome", {})
-        c, aux = outcome.get("cause") or {}, outcome.get("auxiliary") or {}
-        check(c.get("confirmedByKernel") is True and c.get("node") == cv.VALID_ORDERS and c.get("sourceTable") == ORDERS and c.get("part") == part
-              and c.get("row") == [tv(v) for v in row] and (c.get("error") or {}).get("code") == "overflow",
-              f"{what}: the JSON report carries the stated cause as confirmed by the kernel: node, part, row and kind of error ({c!r})")
-        stated = c.get("call") or {}
-        check({k: stated.get(k) for k in ("function", "safe", "arguments")} == {"function": call[0], "safe": False, "arguments": [tv(v) for v in call[1]]},
-              f"{what}: the confirmed cause names the function call and its argument values ({stated!r})")
-        # the types beside the values, so that a NULL among them has a type (a compatible addition)
-        check(stated.get("argumentTypes") == ["INT64"] * len(call[1]) and c.get("rowColumnTypes") == ["INT64", "INT64", "INT64", "BOOL"]
-              and c.get("rowColumns") == ["order_id", "customer_id", "amount_cents", "is_cancelled"]
-              and all(d.get("rowColumnTypes") == ["INT64", "INT64", "INT64", "BOOL"] for d in aux.get("computedDetail") or []),
-              f"{what}: the row of the cause, the arguments of the call and the rows of the auxiliary output carry their column and argument types ({stated.get('argumentTypes')!r}, {c.get('rowColumnTypes')!r})")
+        c = outcome.get("cause") or {}
+        place = c.get("place") or {}
+        check(c.get("confirmedByKernel") is True and c.get("node") == cv.VALID_ORDERS and place.get("path") == [] and place.get("operator") == "project"
+              and place.get("expression") == expression and place.get("outputColumn") == column and (c.get("error") or {}).get("code") == "overflow",
+              f"{what}: the JSON report carries the stated cause as confirmed by the kernel: node, output column and kind of error ({c!r})")
+        check(place.get("expressionText") == words and place.get("function") == words.split("(", 1)[0],
+              f"{what}: the confirmed cause says which computation it is, and names the function that fails ({place!r})")
+        check(c.get("row") == [{"value": v} for v in typed_orders([row])[0]], f"{what}: the confirmed cause carries the values of the row, with their types ({c.get('row')!r})")
+        columns = [("order_id", "INT64"), ("customer_id", "INT64"), ("amount_cents", "INT64"), ("is_cancelled", "BOOL"), ("ordered_at", "TIMESTAMP"), ("updated_at", "TIMESTAMP")]
+        check(c.get("sourceTable") == ORDERS and list(zip(c.get("rowColumns") or [], c.get("rowColumnTypes") or [])) == columns,
+              f"{what}: the confirmed cause names the table the row is from, and its columns with their types ({c.get('sourceTable')!r}, {c.get('rowColumns')!r}, {c.get('rowColumnTypes')!r})")
         check("ONE cause" in str(c.get("text")) and "not the only" in str(c.get("text")), f"{what}: it says that the cause is one cause, not the only one")
-        check(aux.get("confirmedByKernel") is False and isinstance(aux.get("computedDetail"), list) and isinstance(aux.get("computedNote"), str) and "computedDetail" not in outcome,
-              f"{what}: what the evaluator computed is apart, marked as not confirmed by the kernel ({aux!r})")
-        check("cause CONFIRMED by the kernel" in out and "auxiliary (computed for the reader, NOT confirmed by the kernel)" in out, f"{what}: the text report keeps the confirmed cause and the auxiliary output apart")
+        check("cause CONFIRMED by the kernel" in out and words in out and "note of the author (an explanation, NOT checked by Flowtract)" in out,
+              f"{what}: the text report keeps the confirmed cause and the note of the author apart")
 
     def expect_none(self, what, code, out, report, expected, proposition, candidates):
         """The run confirms no counterexample; the `candidates` given for `proposition` are reported as not confirmed."""
@@ -371,7 +388,7 @@ class Scenes:
                 check("Flowtract.Verify.Counterexample" in words and "postRefutes" in words and "runRefutes" in words, f"{fw}: the instructions say how a counterexample is written")
                 self.r.outputs.append(([str(a) for a in package_args], module.read_bytes() + instructions.read_bytes() + (out_dir / "flowtract-work-package.json").read_bytes()))
             code, out, report, jout = self.verify(f"{fw} committed", project, None, fw)
-            self.expect_confirmed(f"{fw} committed", code, out, report, "X-01.at-least-100", "businessRequirement", [[7, 3, 1, False]], [[7, 3, 1]], jout=jout)
+            self.expect_confirmed(f"{fw} committed", code, out, report, "X-01.at-least-100", "businessRequirement", [[7, 3, 1, False]], [[7, 3, 1]], jout=jout, time=EPOCH)
             contents.append(report.get("counterexamples"))
             again = self.r.run("verify", [*self.r.pipeline(fw, project), "--format", "json"])
             check(again[1] == jout, f"{fw} committed: two runs give the same bytes")
@@ -386,7 +403,7 @@ class Scenes:
             contents_of = [(e.get("counterexample") or {}).get("content") for e in answer.get("evidence", []) if e.get("counterexample")]
             check(cj == c and answer.get("schema") == "flowtract-check-output/3" and large_numbers(text(oj)) == [],
                   f"{fw} committed: the JSON answer of check --artifact proof is the format flowtract-check-output/3 and holds no JSON number at or beyond 2^53 (exit {cj}, schema {answer.get('schema')!r})")
-            check(len(contents_of) > 0 and all(x and x["inputs"][0].get("rows") == typed([[7, 3, 1, False]]) and x["inputs"][0].get("columnTypes") == ["INT64", "INT64", "INT64", "BOOL"] for x in contents_of),
+            check(len(contents_of) > 0 and all(x and x["inputs"][0].get("rows") == typed_orders([[7, 3, 1, False]], EPOCH) and x["inputs"][0].get("columnTypes") == TYPES for x in contents_of),
                   f"{fw} committed: the JSON answer of check --artifact proof writes the values of the candidate with their types ({len(contents_of)} candidates)")
             print(f"  {fw}: exit {code}; check --artifact proof: exit {c}")
         check(contents[0] == contents[1], "the confirmed counterexample is the same from the Dataform artifact and from the dbt compile results")
@@ -401,8 +418,8 @@ class Scenes:
         cancelled = [[i(above), i(below), i(at), T]]
         body = (ZERO_ORDER + "\n" + zero_theorem("Shop.Goals.model") + "\n"
                 + data("cancelledOrder", cancelled, [[i(above), i(below), i(at)]], "A cancelled order is put into the output.")
-                + "\ntheorem cancelledOrder_refutes : postRefutes Shop.Goals.model Shop.onlyQualifyingOrders [] cancelledOrder :=\n"
-                  "  postRefutes_of_runs (by decide) (by simp) rfl " + count_violated("cancelledOrder", cancelled, [i(above), i(below), i(at)]) + "\n")
+                + "\ntheorem cancelledOrder_refutes : postRefutes Shop.Goals.model [] Shop.onlyQualifyingOrders [] cancelledOrder :=\n"
+                  f"  {POST_COMPUTED} " + count_violated("cancelledOrder", cancelled, [i(above), i(below), i(at)]) + "\n")
         write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", "R-01.amounts-positive", "zeroOrder")]))
         code, out, report, jout = self.verify("scene 1 (amount 0)", project, compiled)
         self.expect_confirmed("scene 1 (amount 0)", code, out, report, "R-01.amounts-positive", "businessRequirement", [[7, 3, 0, False]], [[7, 3, 0]], "scene1-filter-removed", jout)
@@ -418,10 +435,8 @@ class Scenes:
         self.instruct("scene 2", project, "Shop", compiled)
         small = [[i(1), i(10), i(50), F]]
         body = (data("smallOrder", small, [], "A valid order of 50 cents is missing from the output.")
-                + "\ntheorem smallOrder_refutes : postRefutes Shop.Goals.model Shop.allQualifyingOrders [] smallOrder :=\n"
-                  # the forms the instructions name: the computed check in its four parts, the lookup lemma of the input database
-                  "  postRefutes_of_runs (Counterexample.runs_of_parts (by decide) (by decide) (by decide) (by decide)) (by simp) rfl "
-                  + count_violated("smallOrder", small, [i(1), i(10), i(50)], "Counterexample.db_eq_of_mem (by decide) (by decide)") + "\n")
+                + "\ntheorem smallOrder_refutes : postRefutes Shop.Goals.model [] Shop.allQualifyingOrders [] smallOrder :=\n"
+                  f"  {POST_COMPUTED} " + count_violated("smallOrder", small, [i(1), i(10), i(50)]) + "\n")
         write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", "R-03.all-qualifying", "smallOrder")]))
         code, out, report, jout = self.verify("scene 2", project, compiled)
         self.expect_confirmed("scene 2", code, out, report, "R-03.all-qualifying", "businessRequirement", [[1, 10, 50, False]], [])
@@ -433,24 +448,24 @@ class Scenes:
             project = self.project("dataform", f"scene3-{name}", "Shop")
             self.instruct(f"scene 3 ({name})", project, "Shop", compiled)
             row = [i(1), i(10), i(amount), F]
-            call = ("$add", [amount, 1]) if name == "plus-one" else ("ABS", [amount])
-            stated = cause(".select 2", row, (call[0], [i(v) for v in call[1]]))
+            words = "+(column 2, 1)" if name == "plus-one" else "ABS(column 2)"
+            stated = cause(2, row)
             # the same data with another cause (a column reference, which cannot fail), given with the theorem of the first
-            other = cause(".select 0", row)
+            other = cause(0, row)
             body = (data("boundAmount", [row], None, "The computed amount is outside INT64 for this order." + (FORGED_NOTE if name == "abs" else ""), stated)
-                    + "\ntheorem boundAmount_refutes : runRefutes Shop.Goals.model [] boundAmount :=\n  runRefutes_of_runs (by decide) (by simp) rfl\n\n"
+                    + "\ntheorem boundAmount_refutes : runRefutes Shop.Goals.model [] [] boundAmount :=\n  " + RUN_COMPUTED + "\n\n"
                     + data("otherCause", [row], None, "The same input with another cause.", other))
             write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", RUN_ID, "otherCause", "boundAmount_refutes", kind=RUN_KIND), item("Shop", RUN_ID, "boundAmount", kind=RUN_KIND)]))
             code, out, report, jout = self.verify(f"scene 3 ({name})", project, compiled)
             self.expect_confirmed(f"scene 3 ({name})", code, out, report, RUN_ID, "normalExecution", [[1, 10, amount, False]], None, sample, jout)
-            self.expect_cause(f"scene 3 ({name})", out, report, {"kind": "select", "column": 2, "columnName": "amount_cents"}, [1, 10, amount, False], call)
+            self.expect_cause(f"scene 3 ({name})", out, report, 2, "amount_cents", words, [1, 10, amount, False])
+            evaluation = ((report.get("counterexamples") or [{}])[0].get("content") or {}).get("evaluation") or {}
+            check(evaluation.get("reference") == "asWritten", f"scene 3 ({name}): the report says that the run does not rest on an earlier evaluation ({evaluation!r})")
             entries = [e.get("counterexample") or {} for e in self.rows(report, RUN_ID).get("evidence", [])]
             check([e.get("confirmed") for e in entries] == [False, True], f"scene 3 ({name}): the same data with another cause, given with the theorem of the first, are not confirmed ({[e.get('confirmed') for e in entries]})")
             unconfirmed = (((entries[0].get("content") or {}).get("outcome") or {}).get("cause") or {}) if entries else {}
             check(unconfirmed.get("confirmedByKernel") is False, f"scene 3 ({name}): the cause of the candidate that is not confirmed is not shown as confirmed ({unconfirmed.get('confirmedByKernel')!r})")
             self.refused += 1
-            detail = (((report.get("counterexamples") or [{}])[0].get("content") or {}).get("outcome", {}).get("auxiliary") or {}).get("computedDetail")
-            check(isinstance(detail, list) and len(detail) == 1 and detail[0].get("node") == cv.VALID_ORDERS, f"scene 3 ({name}): the auxiliary output of the evaluator says where the run fails ({detail!r})")
             if name == "abs":
                 # a text of the author cannot begin a line of the text report (review R7, m-1)
                 note = (((report.get("counterexamples") or [{}])[0].get("content") or {}).get("authorNote") or {}).get("text", "")
@@ -466,13 +481,13 @@ class Scenes:
         self.instruct("scene 4a", project, "Shop", compiled)
         body = (ZERO_ORDER + "\n" + zero_theorem("Shop.Goals.model") + "\n"
                 + data("wrongType", [[i(7), i(3), T, F]], [[i(7), i(3), T]], "A BOOL in the INT64 column amount_cents.")
-                + "\ntheorem wrongType_refutes : postRefutes Shop.Goals.model Shop.amountsPositive [] wrongType := by\n  sorry\n\n"
+                + "\ntheorem wrongType_refutes : postRefutes Shop.Goals.model [] Shop.amountsPositive [] wrongType := by\n  sorry\n\n"
                 + "def notWrittenOut : Counterexample := { zeroOrder with note := \"the data of zeroOrder, not written out\" }\n\n"
                 + zero_theorem("Shop.Goals.model", name="notWrittenOut")
                 # data whose source text reads as the amount 0 and whose value is -5: a local instance gives the
                 # numeral another meaning (review R7, m-3). The theorem is a true refutation for the value.
                 + "\nsection\nlocal instance disguisedZero : OfNat Int 0 := ⟨-5⟩\n" + data("disguised", ZERO, [[i(7), i(3), i(0)]], "Reads as the amount 0.") + "end\n\n"
-                + "theorem disguised_refutes : postRefutes Shop.Goals.model Shop.amountsPositive [] disguised :=\n  postRefutes_of_runs (by decide) (by simp) rfl (by\n"
+                + f"theorem disguised_refutes : postRefutes Shop.Goals.model [] Shop.amountsPositive [] disguised :=\n  {POST_COMPUTED} (by\n"
                   "    intro h\n    obtain ⟨amount, ha, hlt⟩ := h _ (List.mem_singleton.2 rfl)\n    cases ha\n    exact absurd hlt (by decide))\n")
         write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [
             item("Shop", "R-01.amounts-positive", "wrongType", "zeroOrder_refutes"),
@@ -490,11 +505,11 @@ class Scenes:
         negative = [[i(2), i(10), i(-5), F]]
         body = (ZERO_ORDER + "\n" + zero_theorem(model) + "\n"
                 + data("negativeOrder", negative, [[i(2), i(10), i(-5)]], "An order with a negative amount is put into the output.")
-                + f"\ntheorem negativeOrder_refutes : postRefutes {model} Shop.amountsPositive {assumed} negativeOrder :=\n"
-                  "  postRefutes_of_runs (by decide)\n    (by\n      intro a ha\n      cases List.mem_singleton.1 ha\n"
+                + f"\ntheorem negativeOrder_refutes : postRefutes {model} [] Shop.amountsPositive {assumed} negativeOrder :=\n"
+                  "  postRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl)\n    (by\n      intro a ha\n      cases List.mem_singleton.1 ha\n"
                   f"      refine ⟨by simp [{CXT}.noZeroAmountOrders], ?_⟩\n"
-                  "      refine ⟨[" + "[" + ", ".join(negative[0]) + "]" + "], by decide, ?_⟩\n      intro order ho\n      cases List.mem_singleton.1 ho\n      decide)\n"
-                  f"    rfl {AMOUNT_VIOLATED}\n")
+                  "      refine ⟨[" + order(negative[0]) + "], by decide, ?_⟩\n      intro order ho\n      cases List.mem_singleton.1 ho\n      decide)\n"
+                  f"    (by same_run) {AMOUNT_VIOLATED}\n")
         write(module_path(project, CXT + ".Proofs"), proofs_module(CXT, body, [item(CXT, "X-02.positive", "zeroOrder")]))
         code, out, report, _ = self.verify("scene 4b (assumption violated)", project, compiled)
         self.expect_none("scene 4b (assumption violated)", code, out, report, 1, "X-02.positive", 1)
@@ -515,10 +530,10 @@ class Scenes:
         swapped = [[i(1), i(2), i(3), F]]
         def body(model):
             return (data("swapped", swapped, [[i(2), i(1), i(3)]], "The first two columns are exchanged.")
-                    + f"\ntheorem swapped_refutes : postRefutes {model} Shop.PipelineTest.rowsFromOrders [] swapped :=\n"
-                      "  postRefutes_of_runs (by decide) (by simp) rfl (by\n    intro h\n"
+                    + f"\ntheorem swapped_refutes : postRefutes {model} [] Shop.PipelineTest.rowsFromOrders [] swapped :=\n"
+                      f"  {POST_COMPUTED} (by\n    intro h\n"
                       "    obtain ⟨rows, hdb, s, hs, a, b, c, h0, h1, h2, hr⟩ := h _ (List.mem_singleton.2 rfl)\n"
-                      f"    have hd : swapped.db \"{ORDERS}\" = some [[" + ", ".join(swapped[0]) + "]] := by decide\n"
+                      f"    have hd : swapped.db \"{ORDERS}\" = some [" + order(swapped[0]) + "] := by decide\n"
                       "    rw [hd] at hdb\n    cases hdb\n    cases List.mem_singleton.1 hs\n    simp at h0 h1 h2\n    subst h0 h1 h2\n    exact absurd hr (by decide))\n")
         stale = proofs_module(TEST, body(f"{TEST}.Goals.model"), [item(TEST, "T-01.from-orders", "swapped")])
         original = module_path(project, TEST + ".Proofs").read_text(encoding="utf-8")
@@ -533,7 +548,7 @@ class Scenes:
         project = self.project("dataform", "scene5-proved", TEST)
         write(module_path(project, TEST + ".OldGoals"), old)
         write(module_path(project, TEST + ".Stale"),
-              f"import {TEST}.Proofs\nimport {TEST}.OldGoals\nimport Flowtract.Verify.Counterexample\n\nnamespace {TEST}.Cx\n\nopen Flowtract Flowtract.GoogleSql Flowtract.Verify\n\n"
+              f"import {TEST}.Proofs\nimport {TEST}.OldGoals\nimport Flowtract.Verify.Counterexample\n\nnamespace {TEST}.Cx\n\nopen Flowtract Flowtract.GoogleSql.Core Flowtract.Verify\n\n"
               + body(f"{TEST}.OldGoals.model") + f"\nend {TEST}.Cx\n\nnamespace {TEST}\n\ndef staleEvidence : List Flowtract.Spec.Evidence :=\n  [ "
               + ",\n    ".join(['{ proposition := "T-01.from-orders", proof := ``Shop.PipelineTest.Proofs.rowsFromOrders, witness := ``Shop.PipelineTest.Proofs.sat }', cv.RUN_ITEM,
                                item(TEST, "T-01.from-orders", "swapped")]) + f" ]\n\nend {TEST}\n")
@@ -548,40 +563,30 @@ class Scenes:
 
     def scene6(self):
         print("scene 6: a failure of the select list on a row the filter drops (a limit of the model)")
-        # `amount_cents + 1` overflows on the row, and the filter `amount_cents < 100` drops the row. The evaluator
-        # computes a success; the model permits the failure too (Flowtract.GoogleSql.Query.RowErr), so the refutation of
-        # normal execution is provable by hand and is confirmed. The report has to say that the evaluator computed
-        # no failure and that such a counterexample most likely does not reproduce on BigQuery (review R7, M-1).
+        # `amount_cents + 1` overflows on the row, and the filter `amount_cents < 100` drops the row. An evaluation that
+        # applies the filter first succeeds; the model permits the failure too (Flowtract.GoogleSql.Core.Rel.Fault), so the
+        # refutation of normal execution is confirmed. The report has to say that a condition does not exclude the error in
+        # the model and that such a counterexample need not reproduce on BigQuery (review R7, M-1).
         compiled = self.artifact("guarded")
         project = self.project("dataform", "scene6", "Shop")
         self.instruct("scene 6", project, "Shop", compiled)
         top = 9223372036854775807
-        row = "[" + ", ".join([i(1), i(10), i(top), F]) + "]"
-        body = (data("droppedRow", [[i(1), i(10), i(top), F]], None, "The filter drops this order; the model permits the overflow of its amount + 1 all the same.")
-                + "\ntheorem droppedRow_refutes : runRefutes Shop.Goals.model [] droppedRow :=\n"
-                  f"  runRefutes_of_select_error (r := {row}) (rs := [.ok ({i(1)}), .ok ({i(10)}), .error .overflow]) (e := .overflow)\n"
-                  "    (by decide) (by decide) (by decide) (by simp) rfl ⟨rfl, rfl⟩ (by decide) (List.mem_singleton.2 rfl) rfl (by simp) rfl\n\n"
-                  "theorem droppedRow_computed : Shop.Goals.model.run cxCtx droppedRow.db = some (.success []) := by decide\n")
-        write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", RUN_ID, "droppedRow", kind=RUN_KIND)]))
-        code, out, report, jout = self.verify("scene 6", project, compiled)
-        self.expect_confirmed("scene 6", code, out, report, RUN_ID, "normalExecution", [[1, 10, top, False]], None, "scene6-row-the-filter-drops", jout)
-        outcome = ((report.get("counterexamples") or [{}])[0].get("content") or {}).get("outcome", {})
-        aux = outcome.get("auxiliary") or {}
-        check(aux.get("computedDetail") == [] and "NO failure" in str(aux.get("computedNote")) and "BigQuery" in str(aux.get("computedNote")),
-              f"scene 6: the JSON report says that the evaluator computed no failure and names the limit of the model ({outcome!r})")
-        check("computes NO failure" in out and "WHERE filter drops" in out, "scene 6: the text report says the same")
-        check(outcome.get("cause") is None and "NOT part of what the kernel confirmed" in str(outcome.get("causeText")) and "cause CONFIRMED" not in out,
-              f"scene 6: without a stated cause the report says that no cause was confirmed ({outcome.get('causeText')!r})")
-        # the same run with its cause stated: the check `Counterexample.fails` needs no agreement with the evaluator
-        stated = cause(".select 2", [i(1), i(10), i(top), F], ("$add", [i(top), i(1)]))
-        body = (data("droppedRow", [[i(1), i(10), i(top), F]], None, "The filter drops this order; the model permits the overflow of its amount + 1 all the same.", stated)
-                + "\ntheorem droppedRow_refutes : runRefutes Shop.Goals.model [] droppedRow :=\n  runRefutes_of_cause (by decide) (by simp)\n")
-        write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", RUN_ID, "droppedRow", kind=RUN_KIND)]))
-        code, out, report, jout = self.verify("scene 6 (cause stated)", project, compiled)
-        self.expect_confirmed("scene 6 (cause stated)", code, out, report, RUN_ID, "normalExecution", [[1, 10, top, False]], None, "scene6-cause-stated", jout)
-        self.expect_cause("scene 6 (cause stated)", out, report, {"kind": "select", "column": 2, "columnName": "amount_cents"}, [1, 10, top, False], ("$add", [top, 1]))
-        aux = (((report.get("counterexamples") or [{}])[0].get("content") or {}).get("outcome", {}).get("auxiliary") or {})
-        check(aux.get("computedDetail") == [] and "NO failure" in str(aux.get("computedNote")), "scene 6 (cause stated): the auxiliary output still says that the evaluator computed no failure")
+        row, note = [i(1), i(10), i(top), F], "The filter drops this order; the model permits the overflow of its amount + 1 all the same."
+        for what, sample, stated in (("scene 6", "scene6-row-the-filter-drops", None), ("scene 6 (cause stated)", "scene6-cause-stated", cause(2, row))):
+            body = data("droppedRow", [row], None, note, stated, early=True) + f"\ntheorem droppedRow_refutes : runRefutes Shop.Goals.model [] [] droppedRow :=\n  {RUN_COMPUTED}\n"
+            write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", RUN_ID, "droppedRow", kind=RUN_KIND)]))
+            code, out, report, jout = self.verify(what, project, compiled)
+            self.expect_confirmed(what, code, out, report, RUN_ID, "normalExecution", [[1, 10, top, False]], None, sample, jout)
+            check("WHERE guard does not exclude" in out and "need not reproduce on BigQuery" in out and "need not reproduce on BigQuery" in text(jout),
+                  f"{what}: both reports say that the filter does not exclude the error in the model and that the counterexample need not reproduce")
+            content = (report.get("counterexamples") or [{}])[0].get("content") or {}
+            check((content.get("evaluation") or {}).get("reference") == "earlyEvaluation", f"{what}: the report says that the run may rest on an evaluation before the filter ({content.get('evaluation')!r})")
+            outcome = content.get("outcome", {})
+            if stated:
+                self.expect_cause(what, out, report, 2, "amount_cents", "+(column 2, 1)", [1, 10, top, False])
+            else:
+                check(outcome.get("cause") is None and "NOT part of what the kernel confirmed" in str(outcome.get("causeText")) and "cause CONFIRMED" not in out,
+                      f"{what}: without a stated cause the report says that no cause was confirmed ({outcome.get('causeText')!r})")
 
     def scene7(self):
         print("scene 7: names and identifiers Flowtract reserves, and a vacuous proof of normal execution")
@@ -616,11 +621,11 @@ class Scenes:
         replace_in(requirements, "/-- 意味: 製品の経路の検査に使う、小さな要件体系。", 'def impossible : AssumptionDef :=\n  { tables := ["' + ORDERS + '"]\n    pred := fun _ => False }\n\n/-- 意味: 製品の経路の検査に使う、小さな要件体系。')
         replace_in(requirements, "[ { id := \"T-01.from-orders\", statement := ``Shop.PipelineTest.rowsFromOrders } ]",
                    "[ { id := \"T-01.from-orders\", statement := ``Shop.PipelineTest.rowsFromOrders },\n                      { id := \"T-02.vacuous\", statement := ``Shop.PipelineTest.rowsFromOrders, assumptions := [``Shop.PipelineTest.impossible] } ]")
-        impossible = "(hadm.2 _ (List.mem_singleton.2 rfl)).2.elim"
+        impossible = "(hr.input.2 _ (List.mem_singleton.2 rfl)).2.elim"
         write(module_path(project, TEST + ".Vacuous"),
-              f"import {TEST}.Proofs\n\nnamespace {TEST}.Proofs\n\nopen Flowtract Flowtract.GoogleSql Flowtract.Verify\n\n"
-              f"theorem vacuousPost : postGoal {TEST}.Goals.model {TEST}.rowsFromOrders [{TEST}.impossible] :=\n  fun _ _ _ hadm _ => {impossible}\n\n"
-              f"theorem vacuousRun : runGoal {TEST}.Goals.model [{TEST}.impossible] :=\n  fun _ _ hadm => {impossible}\n\nend {TEST}.Proofs\n\nnamespace {TEST}\n\n"
+              f"import {TEST}.Proofs\n\nnamespace {TEST}.Proofs\n\nopen Flowtract Flowtract.GoogleSql.Core Flowtract.Verify\n\n"
+              f"theorem vacuousPost : postGoal {TEST}.Goals.model [] {TEST}.rowsFromOrders [{TEST}.impossible] :=\n  fun _ _ _ hr _ => {impossible}\n\n"
+              f"theorem vacuousRun : runGoal {TEST}.Goals.model [] [{TEST}.impossible] :=\n  fun _ _ _ hr => {impossible}\n\nend {TEST}.Proofs\n\nnamespace {TEST}\n\n"
               "def vacuousEvidence : List Flowtract.Spec.Evidence :=\n  [ { proposition := \"T-01.from-orders\", proof := ``Shop.PipelineTest.Proofs.rowsFromOrders, witness := ``Shop.PipelineTest.Proofs.sat },\n"
               f"    {{ proposition := \"T-02.vacuous\", proof := ``{TEST}.Proofs.vacuousPost, used := [``{TEST}.impossible] }},\n"
               f"    {{ proposition := \"{RUN_ID}\", kind := .success, proof := ``{TEST}.Proofs.vacuousRun, used := [``{TEST}.impossible] }} ]\n\nend {TEST}\n")
@@ -687,8 +692,8 @@ class Scenes:
         model = f"{TEST}.Goals.model"
         row = [i(1), i(10), i(top), F]
         body = SCENE9_PROOFS.replace("MODEL", model).replace("ASSUMED", name).replace("STATEMENT", f"{TEST}.threeValues").replace("ORDERS", ORDERS) + "\n" + (
-            data("largest", [row], None, "The largest amount overflows; this input violates the stated assumption.", cause(".select 2", row, ("$add", [i(top), i(1)])))
-            + f"\ntheorem largest_refutes : runRefutes {model} [] largest :=\n  runRefutes_of_cause (by decide) (by simp)\n")
+            data("largest", [row], None, "The largest amount overflows; this input violates the stated assumption.", cause(2, row))
+            + f"\ntheorem largest_refutes : runRefutes {model} [] [] largest :=\n  {RUN_COMPUTED}\n")
         items = [f'{{ proposition := "T-01.from-orders", proof := ``{TEST}.Cx.threeValues_post, used := [``{name}], witness := ``{TEST}.Cx.sat }}',
                  f'{{ proposition := "{RUN_ID}", kind := .success, proof := ``{TEST}.Cx.run, used := [``{name}], witness := ``{TEST}.Cx.sat }}',
                  item(TEST, RUN_ID, "largest", kind=RUN_KIND)]
@@ -705,7 +710,7 @@ class Scenes:
             else:
                 replace_in(requirements, proposition, f'{{ id := "T-01.from-orders", statement := ``{TEST}.threeValues, assumptions := [``{name}] }}')
             self.instruct(f"scene 9 ({kind})", project, TEST, compiled)
-            write(module_path(project, TEST + ".Proofs"), proofs_module(TEST, body, items))
+            write(module_path(project, TEST + ".Proofs"), proofs_module(TEST, body, items, extra_imports=("Flowtract.GoogleSql.Core.Several",)))
             what = f"scene 9 ({kind})"
             code, out, report, _ = self.verify(what, project, compiled)
             # established although a failing run exists without the assumption: its candidate is not confirmed
@@ -724,93 +729,59 @@ class Scenes:
             print(f"  {kind}: exit {code}")
 
 
-SCENE9_PROOFS = """theorem sat : satGoal MODEL [ASSUMED] := by
-  refine ⟨fun n => if n = "ORDERS" then some [] else none, ?_, ?_⟩
-  · refine (inputsConform_iff _ _).2 fun t ht => ?_
-    cases List.mem_singleton.1 ht
+SCENE9_PROOFS = """theorem sat : satGoal MODEL [] [ASSUMED] := by
+  refine satGoal_of_input (by decide) nofun (by decide) (fun n => if n = "ORDERS" then some [] else none)
+    ⟨inputsConform_iff.2 fun t ht => ?_, fun a ha => ?_⟩
+  · cases List.mem_singleton.1 ht
     exact ⟨[], by simp, by simp⟩
-  · intro a ha
-    cases List.mem_singleton.1 ha
-    refine ⟨by simp [ASSUMED], [], by simp [restrictTo, ASSUMED], by simp⟩
+  · cases List.mem_singleton.1 ha
+    exact ⟨by simp [ASSUMED], [], by simp [restrictTo, ASSUMED], by simp⟩
 
-theorem threeValues_post : postGoal MODEL STATEMENT [ASSUMED] := by
-  refine (postGoal_single _ _ rfl _ _).2 ?_
-  intro ctx db t _ hsem
-  unfold srcSem at hsem
-  simp only [Query.OrderFree, and_self, ite_true] at hsem
-  rcases hsem with ⟨rows, xs, t', hdb, hpw, ht, hperm⟩ | ⟨h, _⟩
-  · cases ht
-    intro r hr
-    have hmem : some r ∈ xs := by
-      have := (hperm.mem_iff).2 hr
-      simpa using this
-    obtain ⟨s, hs, v, _, hrow⟩ := hpw.right _ hmem
-    rcases hrow with ⟨_, out, hall, hout⟩ | ⟨_, _, _, hnone⟩
-    · cases hout
-      simp only [Expr.semAll_cons, Expr.semAll_nil] at hall
-      obtain ⟨x0, rest0, _, ⟨x1, rest1, _, ⟨x2, rest2, _, h3, e2⟩, e1⟩, e0⟩ := hall
-      subst h3 e2 e1
-      have := congrArg List.length e0
-      simpa [okAll] using this
-    · cases hnone
-  · cases h
+abbrev plusOne : Expr := .call .add [.col 2, .lit .int64 (Value.int 1)]
 
-/-- Normal execution under the assumption: `amount_cents + 1` cannot overflow on a row whose amount is not
-the largest INT64 value. -/
-theorem run : runGoal MODEL [ASSUMED] := by
-  refine (runGoal_single _ _ rfl _).2 ?_
-  intro ctx db hadm
-  obtain ⟨rows, hdb, hrows⟩ := (inputsConform_iff _ db).1 hadm.1 _ (List.mem_singleton.2 rfl)
-  obtain ⟨_, orders, hdb', hbound⟩ := hadm.2 _ (List.mem_singleton.2 rfl)
-  have hsame : orders = rows := by
-    have h1 : db "ORDERS" = some rows := hdb
-    simp only [restrictTo, ASSUMED] at hdb'
-    simp at hdb'
-    rw [h1] at hdb'
-    exact (Option.some.inj hdb').symm
-  subst hsame
-  refine srcSem_total ⟨rfl, rfl⟩ hdb fun r hr => ?_
-  have hs := (hrows r hr).typed
-  have hb := hbound r hr
-  have hadd : (Expr.call ⟨"$add", false⟩ ⟨[.int64, .int64], .int64⟩
-      [.col 2, .lit .int64 (Value.int 1)]).Safe (coreEnv ctx) r .int64 := by
-    obtain ⟨v, hv, hvt⟩ := hs 2 .int64 rfl
-    have hval : ∃ w : Value, strict2 addD [v, Value.int 1] = .ok w ∧ w.HasType .int64 := by
-      rcases Value.int64_cases hvt with rfl | ⟨a, rfl⟩
-      · exact ⟨none, rfl, Value.null_hasType _⟩
-      · have ha : InInt64 a := hvt _ rfl
-        have hne : a ≠ 9223372036854775807 := fun h => hb (by rw [hv, h])
-        have hin : InInt64 (a + 1) := by
-          unfold InInt64 int64Min int64Max at *
-          omega
-        refine ⟨Value.int (a + 1), ?_, ?_⟩
-        · simp [strict2_some, Value.int, addD_int, hin]
-        · intro d hd
-          cases hd
-          exact hin
-    obtain ⟨w, hw, hwt⟩ := hval
-    constructor
-    · exact ⟨w, (Expr.sem_call2 _ r _ _ _ _ _).2 ⟨.ok v, .ok (Value.int 1),
-        (Expr.sem_col _ r 2 _).2 (colResult_of_get hv).symm, (Expr.sem_lit _ r _ _ _).2 rfl,
-        (core_add ctx _ _ _).2 (Or.inl ⟨v, _, rfl, rfl, hw.symm⟩)⟩⟩
-    · intro res hres
-      obtain ⟨ra, rb, hra, hrb, hap⟩ := (Expr.sem_call2 _ r _ _ _ _ res).1 hres
-      have hra' : ra = .ok v := by
-        have := (Expr.sem_col _ r 2 ra).1 hra
-        rw [this]; exact colResult_of_get hv
-      have hrb' : rb = .ok (Value.int 1) := (Expr.sem_lit _ r _ _ rb).1 hrb
-      subst hra' hrb'
-      rcases (core_add ctx _ _ _).1 hap with ⟨x, y, hx, hy, rfl⟩ | ⟨e, he | he, _⟩
-      · cases hx; cases hy; exact ⟨w, hw, hwt⟩
-      · cases he
-      · cases he
-  exact Query.row_total
-    (Expr.safe_and (Expr.safe_not (Expr.safe_col_of_schema hs rfl))
-      (Expr.safe_less_int (Expr.safe_lit (v := Value.int 0) (by decide))
-        (Expr.safe_col_of_schema hs rfl)))
-    (Expr.safeAll_cons (Expr.safe_col_of_schema hs (i := 0) rfl) <|
-      Expr.safeAll_cons (Expr.safe_col_of_schema hs (i := 1) rfl) <|
-      Expr.safeAll_cons hadd <| Expr.safeAll_nil _ r)
+abbrev plan : Rel :=
+  .project [.col 0, .col 1, plusOne]
+    (.filter (.conn false [.call .not [.col 3], .call .lt [.lit .int64 (Value.int 0), .col 2]]) (.scan "ORDERS"))
+
+/-- `amount_cents + 1` cannot overflow on a row whose amount is not the largest INT64 value. -/
+theorem plusOne_safe {env : Env} {a b c : Value} {rest : Row} (hc : c.HasType .int64) (hb : c ≠ Value.int 9223372036854775807) :
+    (plusOne.eval env (Row.full []) (Row.full (a :: b :: c :: rest))).errs = [] := by
+  rcases Value.int_cases hc with rfl | ⟨n, rfl, hn⟩
+  · rfl
+  have hne : n ≠ 9223372036854775807 := fun h => hb (by rw [h]; rfl)
+  have hr : InInt64 (n + 1) := by simp only [InInt64, int64Min, int64Max] at hn ⊢; omega
+  simp [Expr.eval, Expr.evalList, cellAt, Row.full, EDen.call, EDen.ofRes, EDen.pure, Fn.app, arith, strict2, int64?, Value.int, hr]
+
+/-- Normal execution and the statement under the assumption, as one proposition. -/
+theorem both : Closure.Goal ((MODEL).decls []) (MODEL).required (MODEL).nodes (MODEL).target (assumeOf MODEL [ASSUMED]) (postOf STATEMENT) := by
+  refine Closure.Goal.tables fun E db _ _ _ ha => ?_
+  obtain ⟨rows, hdb, hrows⟩ := inputsConform_iff.1 ha.1 _ (List.mem_singleton.2 rfl)
+  replace hdb : db "ORDERS" = some rows := hdb
+  obtain ⟨_, orders, ho, hbound⟩ := ha.2 _ (List.mem_singleton.2 rfl)
+  obtain rfl : rows = orders := by simpa [restrictTo, ASSUMED, hdb] using ho
+  refine Closure.Steps.table plan fun ch => ?_
+  refine ⟨⟨⟨trivial, exprsSafe_static (by decide)⟩, ?_⟩, fun he t ht => ⟨t, by simp [Database.set, MODEL], fun r hr => ?_⟩⟩
+  · intro e hem hst c hc
+    obtain rfl : e = plusOne := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hem
+      rcases hem with rfl | rfl | rfl
+      · exact absurd hst (by decide)
+      · exact absurd hst (by decide)
+      · rfl
+    obtain ⟨r, hr, rfl⟩ := Rel.scan_reach hdb (Rel.filter_reach hc)
+    match r, (hrows r hr).stored.typed, hbound r hr with
+    | _ :: _ :: c :: _, ht, hb =>
+      rw [plusOne_safe ((Datum.optHasType_iff ..).1 ht.2.2.1) fun h => hb (by rw [h])]
+      exact nofun
+  · obtain ⟨he, h1⟩ := Rel.project_rows (o := []) he
+    have hr := ht.mem_iff.2 hr
+    rw [h1] at hr
+    obtain ⟨_, _, rfl⟩ := List.mem_map.1 hr
+    rfl
+
+theorem threeValues_post : postGoal MODEL [] STATEMENT [ASSUMED] := (goals_iff.2 both).2
+
+theorem run : runGoal MODEL [] [ASSUMED] := (goals_iff.2 both).1
 """
 
 
@@ -824,8 +795,8 @@ def scene10(self):
     print("scene 10: an input with NULL in a column declared REQUIRED is never confirmed")
     compiled = self.artifact("no-filter")
     null_data = data("requiredNull", [[i(7), i(3), "none", F]], [[i(7), i(3), "none"]], "An order whose amount is NULL is put into the output.")
-    computed = ("theorem requiredNull_refutes : postRefutes Shop.Goals.model Shop.amountsPositive [] requiredNull :=\n"
-                f"  postRefutes_of_runs (by decide) (by simp) rfl {NULL_VIOLATED}\n")
+    computed = ("theorem requiredNull_refutes : postRefutes Shop.Goals.model [] Shop.amountsPositive [] requiredNull :=\n"
+                f"  {POST_COMPUTED} {NULL_VIOLATED}\n")
     # the control: while the column is NULLABLE (the fixture as it is) the candidate is a confirmed counterexample
     project = self.project("dataform", "scene10-nullable", "Shop")
     self.instruct("scene 10 (NULLABLE)", project, "Shop", compiled)
@@ -844,7 +815,7 @@ def scene10(self):
     # (a) with a theorem about other data and with a theorem by `sorry`: not confirmed, the column is named;
     #     the computed check of data without NULL still goes through (zeroOrder)
     body = (ZERO_ORDER + "\n" + zero_theorem("Shop.Goals.model") + "\n" + null_data
-            + "\ntheorem requiredNull_refutes : postRefutes Shop.Goals.model Shop.amountsPositive [] requiredNull := by\n  sorry\n")
+            + "\ntheorem requiredNull_refutes : postRefutes Shop.Goals.model [] Shop.amountsPositive [] requiredNull := by\n  sorry\n")
     write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [
         item("Shop", "R-01.amounts-positive", "requiredNull", "zeroOrder_refutes"),
         item("Shop", "R-01.amounts-positive", "requiredNull")]))
