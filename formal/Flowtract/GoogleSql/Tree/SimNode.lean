@@ -433,7 +433,7 @@ theorem with_node {W : Withs} {h : Head} {n : String} {p P : Plan} (hx : CtxOk D
 /-- The arguments of a table function: constants, a model, and at most one table. -/
 def TSim (D : Decls) (x : Ctx) (w : World) (db : Source) (node : String) (O : Outer) (as : List TvfArg) (vs : Row) (m : Option String) (q : Option Rel) : Prop :=
   ∀ {o ρo res}, Sees O o ρo → (∀ r, q = some r → r.DocClean w db node ρo) → TvfArgs.Ev (meaning D w node) x o as res →
-    ∃ ags u, res = .ok ags ∧ meaning.Given ags = some (vs, m, u) ∧ (q = none → u = none) ∧ ∀ r, q = some r → ∃ t, u = some t ∧ r.Doc w db node ρo t
+    ∃ ags u, res = .ok ags ∧ meaning.Given D ags = some (vs, m, u) ∧ (q = none → u = none) ∧ ∀ r, q = some r → ∃ t, u = some t ∧ r.Doc w db node ρo t
 
 theorem tsim_nil : TSim D x w db node O [] [] none none := fun _ _ hv => by
   cases hv with
@@ -455,12 +455,12 @@ theorem tsim_scalar {e : Expr} {v : Value} {as : List TvfArg} {vs : Row} {m : Op
   | relationErr hm h1 =>
     cases hm with | tail _ hm => obtain ⟨_, _, e, _⟩ := h hO hc (.relationErr hm h1); cases e
 
-theorem tsim_model {n : String} {k : Int} {as : List TvfArg} {vs : Row} {q : Option Rel}
-    (h : TSim D x w db node O as vs none q) : TSim D x w db node O (.model n k :: as) vs (some n) q := fun hO hc hr => by
+theorem tsim_model {n m : String} {k : Int} (hm' : D.model? n k = some m) {as : List TvfArg} {vs : Row} {q : Option Rel}
+    (h : TSim D x w db node O as vs none q) : TSim D x w db node O (.model n k :: as) vs (some m) q := fun hO hc hr => by
   cases hr with
   | model h2 =>
     obtain ⟨ags, u, e, h3, h4⟩ := h hO hc h2
-    cases e; exact ⟨_, u, rfl, by simp [meaning.Given, h3], h4⟩
+    cases e; exact ⟨_, u, rfl, by simp [meaning.Given, h3, hm'], h4⟩
   | scalarErr hm h1 =>
     cases hm with | tail _ hm => obtain ⟨_, _, e, _⟩ := h hO hc (.scalarErr hm h1); cases e
   | relationErr hm h1 =>

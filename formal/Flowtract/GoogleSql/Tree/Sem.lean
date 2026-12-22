@@ -113,7 +113,7 @@ def Delivered (h : Head) (l l' : List Asn) : Prop :=
 inductive ArgVal where
   | scalar (v : Value)
   | relation (rows : List (List Value))
-  | model (name : String)
+  | model (name : String) (id : Int)
 
 /-- 意味: 関数の意味。どれも「この引数に対して、この結果が許される」という関係。
 
@@ -504,7 +504,7 @@ inductive TvfArgs.Ev : Ctx → Asn → List TvfArg → Except Err (List ArgVal) 
   | relation {x o s cs as l rows vs} : Scan.Ev x o s (.ok l) →
       l.mapM (Asn.vals · (cs.map (·.id))) = some rows → TvfArgs.Ev x o as (.ok vs) →
       TvfArgs.Ev x o (.relation s cs :: as) (.ok (.relation rows :: vs))
-  | model {x o n i as vs} : TvfArgs.Ev x o as (.ok vs) → TvfArgs.Ev x o (.model n i :: as) (.ok (.model n :: vs))
+  | model {x o n i as vs} : TvfArgs.Ev x o as (.ok vs) → TvfArgs.Ev x o (.model n i :: as) (.ok (.model n i :: vs))
   | scalarErr {x o as e err} : .scalar e ∈ as → Expr.Ev x o .empty e (.error err) →
       TvfArgs.Ev x o as (.error err)
   | relationErr {x o as s cs err} : .relation s cs ∈ as → Scan.Ev x o s (.error err) →

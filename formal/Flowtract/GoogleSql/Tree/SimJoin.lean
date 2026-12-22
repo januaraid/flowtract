@@ -163,7 +163,7 @@ theorem select_vals {t rows : Table} {is : List Nat} (h : t.mapM (fun r => is.ma
 /-- A call of a table function with a contract: what the function answers in the tree is what the plan reads. -/
 theorem tvf_sim {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat} {q r : Rel} {ags : List ArgVal} {t0 : Table} {res : Except Err Table}
     (he : D.extern? n k c.callee.model = some c) (hr : tvfRel c vs nout q = some r) (hq : q.Doc w db node ρo t0) (hc : r.DocClean w db node ρo)
-    (ha : meaning.Given ags = some (vs, c.callee.model, some t0)) (hv : (meaning D w node).tvf n k ags res) :
+    (ha : meaning.Given D ags = some (vs, c.callee.model, some t0)) (hv : (meaning D w node).tvf n k ags res) :
     ∃ t, res = .ok t ∧ r.Doc w db node ρo t := by
   obtain ⟨s, c', consts, rows, hs, h1, h2, h3⟩ := hv
   have h2' := h2

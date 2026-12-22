@@ -24,6 +24,11 @@ structure Spelling where
   cased : Bool
   deriving DecidableEq, Repr
 
+/-- 意味: 答えの中の名前と番号から、宣言した名前を得る対応。関数についてと、モデルについて。 -/
+structure Spellings where
+  fn : String → Int → Option Spelling := fun _ _ => none
+  model : String → Int → Option String := fun _ _ => none
+
 mutual
 /-- 意味: 答えの中の、どの深さにあるものも含めた、すべての関数と表関数の呼び出し。 -/
 def callsOf : Msg → List Msg
@@ -44,11 +49,11 @@ def calledName (c : Msg) : Option (String × Int) := do
   | some [.str n], some [.int k] => some (n, k)
   | _, _ => none
 
-/-- 意味: 呼び出しの引数の中のモデルの名前。 -/
-def modelsOf (c : Msg) : List String := ((c.get? "argument_list").getD []).filterMap fun
-  | .msg a => match ((oneMsg a "model").bind (oneMsg · "model")).bind (·.get? "name") with
-    | some [.str n] => some n
-    | _ => none
+/-- 意味: 呼び出しの引数の中のモデルの、宣言した名前。宣言に無いモデルは、空の名前になり、どの書き方とも合わない。 -/
+def modelsOf (spelling : Spellings) (c : Msg) : List String := ((c.get? "argument_list").getD []).filterMap fun
+  | .msg a => (oneMsg a "model").map fun x => ((oneMsg x "model").bind fun m => match m.get? "name", m.get? "serialization_id" with
+    | some [.str n], some [.int i] => spelling.model n i
+    | _, _ => none).getD ""
   | _ => none
 
 /-- Without quotes and white space. -/
@@ -67,19 +72,19 @@ def writtenAs (s : Spelling) (models : List String) (t : String) : Bool :=
   | _ => false
 
 /-- 意味: 1 つの呼び出しの名前の書き方が、宣言した名前と合っていること。宣言した関数でなければ、確かめることは無い。 -/
-def Named (spelling : String → Int → Option Spelling) (sql : String) (c : Msg) : Prop :=
-  ∀ n k s, calledName c = some (n, k) → spelling n k = some s →
-    ∃ p t, placeOf c = some p ∧ textAt sql p = some t ∧ writtenAs s (modelsOf c) t = true
+def Named (spelling : Spellings) (sql : String) (c : Msg) : Prop :=
+  ∀ n k s, calledName c = some (n, k) → spelling.fn n k = some s →
+    ∃ p t, placeOf c = some p ∧ textAt sql p = some t ∧ writtenAs s (modelsOf spelling c) t = true
 
 /-- 意味: 1 つの呼び出しを、名前の書き方のために断る理由。 -/
-def nameReason (spelling : String → Int → Option Spelling) (sql : String) (c : Msg) : List ReadRefusal :=
-  match (calledName c).bind fun x => spelling x.1 x.2 with
+def nameReason (spelling : Spellings) (sql : String) (c : Msg) : List ReadRefusal :=
+  match (calledName c).bind fun x => spelling.fn x.1 x.2 with
   | none => []
   | some s => match (placeOf c).bind (textAt sql) with
-    | some t => if writtenAs s (modelsOf c) t then [] else [.spelled s.name (modelsOf c)]
-    | none => [.spelled s.name (modelsOf c)]
+    | some t => if writtenAs s (modelsOf spelling c) t then [] else [.spelled s.name (modelsOf spelling c)]
+    | none => [.spelled s.name (modelsOf spelling c)]
 
-def nameReasons (spelling : String → Int → Option Spelling) (sql : String) (m : Msg) : List ReadRefusal :=
+def nameReasons (spelling : Spellings) (sql : String) (m : Msg) : List ReadRefusal :=
   (callsOf m).flatMap (nameReason spelling sql)
 
 /-- 題名: 断る理由が無ければ、宣言した関数のどの呼び出しも、宣言したとおりの名前で書かれている
@@ -89,7 +94,7 @@ def nameReasons (spelling : String → Int → Option Spelling) (sql : String) (
 * `sql` — 解析した文
 * `m` — 解析器の答え
 * `c` — その中の、どの深さかにある呼び出し -/
-theorem names_ok {spelling : String → Int → Option Spelling} {sql : String} {m : Msg} (h : nameReasons spelling sql m = []) :
+theorem names_ok {spelling : Spellings} {sql : String} {m : Msg} (h : nameReasons spelling sql m = []) :
     ∀ c ∈ callsOf m, Named spelling sql c := by
   intro c hc n k s h1 h2
   have h := List.flatMap_eq_nil_iff.1 h c hc

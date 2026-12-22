@@ -463,10 +463,17 @@ theorem constants_ok {sql : String} {m : Msg} (h : constantReasons sql m = []) :
 
 /-! ## The places are for the constants only -/
 
+mutual
 /-- A parent node that says nothing but where it is. -/
-def onlyPlace (f : String) : List Val → Bool
-  | [.msg (.mk "googlesql.ResolvedNodeProto" fs)] => f = "parent" && fs.all (·.1 = "parse_location_range")
+def placeOnly : Msg → Bool
+  | .mk t fs => (t = "googlesql.ResolvedNodeProto" || t = "googlesql.ResolvedArgumentProto") && placeOnlyF fs
+def placeOnlyF : List (String × List Val) → Bool
+  | [] => true
+  | (f, vs) :: rest => (f = "parse_location_range" || (f = "parent" && placeOnlyV vs)) && placeOnlyF rest
+def placeOnlyV : List Val → Bool
+  | [.msg m] => placeOnly m
   | _ => false
+end
 
 mutual
 /-- 意味: 答えから、文の中での場所を除いたもの。場所だけを持っていた親のメッセージも除く。場所は問い合わせの意味に関わらず、
@@ -475,7 +482,7 @@ def unplaced : Msg → Msg
   | .mk t fs => .mk t (unplacedF fs)
 def unplacedF : List (String × List Val) → List (String × List Val)
   | [] => []
-  | (f, vs) :: rest => if f = "parse_location_range" || onlyPlace f vs then unplacedF rest else (f, unplacedV vs) :: unplacedF rest
+  | (f, vs) :: rest => if f = "parse_location_range" || (f = "parent" && placeOnlyV vs) then unplacedF rest else (f, unplacedV vs) :: unplacedF rest
 def unplacedV : List Val → List Val
   | [] => []
   | .msg m :: vs => .msg (unplaced m) :: unplacedV vs

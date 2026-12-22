@@ -87,13 +87,13 @@ structure ContractDecl where
 
 /-- 意味: 契約 `c` のデータの部分が、読み取ったとおりであること。 -/
 def ContractDecl.Describes (d : ContractDecl) (c : Core.Contract) : Prop :=
-  c.callee = d.callee ∧ c.form = d.form ∧ c.consts = d.consts ∧ c.rows = d.rows ∧ c.same = d.same
+  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.consts = d.consts ∧ c.rows = d.rows ∧ c.same = d.same
 
 instance {d : ContractDecl} {c : Core.Contract} : Decidable (d.Describes c) := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- The contract with the same data and nothing promised. It has the same place in the typing of a plan. -/
 def ContractDecl.contract (d : ContractDecl) : Core.Contract :=
-  { callee := d.callee, form := d.form, consts := d.consts, rows := d.rows, same := d.same }
+  { callee := d.callee, form := d.form, inputs := d.inputs, consts := d.consts, rows := d.rows, same := d.same }
 
 /-! ### The types of a plan depend on the data of the contracts only -/
 
@@ -261,7 +261,7 @@ private theorem describes : ∀ {l : List ContractDecl}, (∀ c ∈ l, ∃ x, al
       ((l.map (·.contract)).find? fun c => c.callee = f).map fun c => (c.form, c.consts)
   | [], _ => ⟨rfl, fun _ => rfl⟩
   | c :: l, hl => by
-    obtain ⟨x, h1, h2, h3, h4, -⟩ := hl c List.mem_cons_self
+    obtain ⟨x, h1, h2, h3, -, h4, -⟩ := hl c List.mem_cons_self
     obtain ⟨i1, i2⟩ := describes (l := l) fun c hc => hl c (List.mem_cons_of_mem _ hc)
     refine ⟨by simp [h1, h2, i1], fun f => ?_⟩
     simp only [List.filterMap_cons, h1, List.map_cons, List.find?_cons, ContractDecl.contract, h2]

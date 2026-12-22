@@ -45,13 +45,19 @@ structure Plan where
   rel : Rel
   cols : List Col
 
-/-- What the conversion knows about the project. -/
+/-- What the conversion knows about the project. `models`: the name and the number of a model in the answer, and
+the declared name of the model. -/
 structure Decls where
   tables : String → Option Layout
   externs : List Extern := []
   contracts : List Contract := []
+  models : List (String × Int × String) := []
 
 def Decls.core (D : Decls) : Core.Decls := ⟨fun n => (D.tables n).map (·.types), D.contracts⟩
+
+/-- 意味: 答えの中の名前と番号が指すモデルの、宣言した名前。 -/
+def Decls.model? (D : Decls) (name : String) (id : Int) : Option String :=
+  (D.models.find? fun m => decide (m.1 = name ∧ m.2.1 = id)).map (·.2.2)
 
 def Decls.registered? (D : Decls) (name : String) (context : Int) (model : Option String) : Option Extern :=
   D.externs.find? fun e => decide (e.name = name ∧ e.context = context ∧ e.contract.callee.model = model)
@@ -583,10 +589,11 @@ def TvfArgs.conv (D : Decls) (W : Withs) (o : Outer) : List TvfArg → V (Row ×
     let v ← orRefuse (.value "ResolvedTVFScan" "argument_list" "an argument that is not constant" "constants") (constOf e)
     let (vs, m, q) ← TvfArgs.conv D W o as
     .ok (v :: vs, m, q)
-  | .model n _ :: as => do
+  | .model n i :: as => do
     let (vs, m, q) ← TvfArgs.conv D W o as
     if m.isSome then refuse (.value "ResolvedTVFScan" "argument_list" "two models" "one model")
-    .ok (vs, some n, q)
+    let m ← orRefuse (.external "model" n) (D.model? n i)
+    .ok (vs, some m, q)
   | .relation s cs :: as => do
     if (kept cs).length ≠ cs.length then refuse (.value "ResolvedTVFScan" "argument_list" "a column of a type without value semantics" "none")
     let p ← s.conv D W o
@@ -618,7 +625,7 @@ def Decls.env (D : Decls) : Env where
   type t := t.sql?.isSome || match t with
     | .enum _ _ => true  -- a part of a date; it is no value, and the conversion accepts it only as such
     | _ => false
-  spelling n k := (D.externs.find? fun e => decide (e.name = n ∧ e.context = k)).map (·.spelling)
+  spelling := ⟨fun n k => (D.externs.find? fun e => decide (e.name = n ∧ e.context = k)).map (·.spelling), D.model?⟩
 
 /-- 意味: 問い合わせ文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。 -/
 def Stmt.conv (D : Decls) (s : Stmt) : V (List (String × SqlType) × Rel) := do

@@ -220,6 +220,28 @@ def Registration.answered (r : Registration) : String :=
 def externs (cs : List ContractDecl) : List Tree.Extern :=
   (registrations cs).flatMap fun r => r.decls.map fun c => ⟨r.answered, r.context, c.contract, ⟨r.fn, r.place.path.head?.all (· ∉ namespaces)⟩⟩
 
+/-- 意味: モデルの登録。モデルの名前、場所、出力の列、番号。解析器の答えは、モデルを、場所での名前と番号で述べる。 -/
+def models (cs : List ContractDecl) : List (String × Place × List (String × SqlType) × Int) :=
+  (((cs.filterMap fun c => c.callee.model.map (·, outOf c.form)).eraseDups).flatMap fun m =>
+    ((routinePlaces m.1).getD []).map fun p => (m.1, p, m.2)).zipIdx.map fun ((m, p, out), i) => (m, p, out, Int.ofNat i + 1)
+
+/-! ### What the conversion knows -/
+
+/-- The places of the columns with value semantics among themselves, from `n` on. -/
+def placesFrom : Nat → List Schema.Column → List (Option Nat)
+  | _, [] => []
+  | n, c :: cs => if (columnType? c).isSome then some n :: placesFrom (n + 1) cs else none :: placesFrom n cs
+
+/-- 意味: 宣言された表を、変換が使う形にしたもの。値の意味を持つ列だけに、行での位置がある。 -/
+def layout (t : Schema.Table) : Tree.Layout := ⟨(modelColumns t).map (·.2), placesFrom 0 t.columns⟩
+
+/-- 意味: 変換が使う宣言。文が参照しうる表と、契約。 -/
+def treeDecls (tables : List Schema.Table) (cs : List ContractDecl) : Tree.Decls where
+  tables n := (tables.find? (·.table = n)).map layout
+  externs := externs cs
+  contracts := cs.map (·.contract)
+  models := (models cs).map fun (m, p, _, i) => (p.name, i, m)
+
 /-! ### A declaration is not taken for anything else -/
 
 /-- 題名: 登録の番号は、すべて異なる
@@ -398,13 +420,10 @@ def Registration.entry? (r : Registration) : Option Entry := do
     | .rowwise .. | .table .. => ("custom_tvf", tableFunctionMsg r c)
   some ⟨r.place.path, field, r.place.name, msg⟩
 
-/-- The models the contracts are about. -/
-def modelEntries (cs : List ContractDecl) : List Entry :=
-  let ms := (cs.filterMap fun c => c.callee.model.map (·, outOf c.form)).eraseDups
-  (ms.flatMap fun m => ((routinePlaces m.1).getD []).map fun p => (p, m.2)).zipIdx.map fun ((p, out), i) =>
-    ⟨p.path, "model", p.name, .mk "googlesql.SimpleModelProto"
-      ([("id", [.int (Int.ofNat i + 1)]), ("name", [.str p.name])] ++
-        if out.isEmpty then [] else [("output", columnMsgs "googlesql.SimpleColumnProto" out)])⟩
+def modelEntries (cs : List ContractDecl) : List Entry := (models cs).map fun (_, p, out, i) =>
+  ⟨p.path, "model", p.name, .mk "googlesql.SimpleModelProto"
+    ([("id", [.int i]), ("name", [.str p.name])] ++
+      if out.isEmpty then [] else [("output", columnMsgs "googlesql.SimpleColumnProto" out)])⟩
 
 /-- 意味: 契約から作る、カタログに載せるもののすべて。 -/
 def contractEntries (cs : List ContractDecl) : List Entry := (registrations cs).filterMap (·.entry?) ++ modelEntries cs

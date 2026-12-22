@@ -37,11 +37,11 @@ inductive CallKind where
 
 * `call` — この呼ばれ方の、この名前とシグネチャの関数に、意味か契約があるか。
 * `type` — この型の値を扱えるか。
-* `spelling` — この名前と番号の、宣言した外部の関数の、文での名前。 -/
+* `spelling` — この名前と番号の、宣言した外部の関数とモデルの、文での名前。 -/
 structure Env where
   call : CallKind → String → Sig → List ReadRefusal
   type : Ty → Bool
-  spelling : String → Int → Option Spelling := fun _ _ => none
+  spelling : Spellings := {}
 
 /-! ## Small parts -/
 

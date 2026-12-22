@@ -326,11 +326,11 @@ theorem TvfArgs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Oute
     obtain ⟨v, h1, ⟨vs, m, q⟩, h2, h⟩ := h
     cases h; exact tsim_scalar h1 (TvfArgs.sim hx as h2)
   | .model n k :: as, _, _, _, h => by
-    simp only [TvfArgs.conv, bind_ok, refuse_else] at h
-    obtain ⟨⟨vs, m, q⟩, h2, h3, h⟩ := h
+    simp only [TvfArgs.conv, bind_ok, refuse_else, orRefuse_ok] at h
+    obtain ⟨⟨vs, m, q⟩, h2, h3, m', h4, h⟩ := h
     cases h
     obtain rfl : m = none := by simpa using h3
-    exact tsim_model (TvfArgs.sim hx as h2)
+    exact tsim_model h4 (TvfArgs.sim hx as h2)
   | .relation s cs :: as, _, _, _, h => by
     simp only [TvfArgs.conv, bind_ok, refuse_else] at h
     obtain ⟨_, p, h1, ps, h2, ⟨vs, m, q⟩, h3, h4, h⟩ := h
