@@ -273,7 +273,7 @@ def nodeStep (sha : ByteArray → String) (ds : Descriptors) (responses : List R
             | some d => stopInput ("node " ++ x.node.name ++ " declares the dependency " ++ d ++ ", which its SQL does not call")
             | none => .ok
               { p with
-                decls := p.decls.add x.node.name (cols.map (·.2))
+                decls := p.decls.add x.node.name (cols.map (·.1)) (cols.map (·.2))
                 tables := p.tables ++ [outputTable x.node.name cols]
                 done := p.done ++ [⟨x.node, x.sql, tables, s, cols.map (·.1), q.callees.eraseDups, q.tables.eraseDups⟩]
                 exchanges := p.exchanges ++

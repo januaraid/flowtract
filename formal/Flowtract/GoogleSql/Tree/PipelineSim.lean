@@ -162,7 +162,7 @@ theorem content_table {T : Tables} {M : Meaning} {n : String} {r} {rows} : ∀ {
       exact content_table hl h
 
 /-- 意味: 列の型が `ts` で、どの列も読める表。 -/
-def whole (ts : List SqlType) : Layout := ⟨ts, (List.range ts.length).map some⟩
+def whole (ns : List String) (ts : List SqlType) : Layout := ⟨ns, ts, (List.range ts.length).map some⟩
 
 /-- **What holds between the nodes**: the trees and the core see the same tables under the names so far.
 
@@ -174,7 +174,7 @@ structure Agree (D0 D : Decls) (C : Core.Decls) (T : Tables) (its : List (String
   known : ∀ n, (C.tables n).isSome → (D.tables n).isSome
   views : ∀ n p, vs.lookup n = some p → (D.tables n).isSome ∧ ∀ m ∈ p.tables, (C.tables m).isSome
   old : ∀ n, its.lookup n = none → D.tables n = D0.tables n ∧ vs.lookup n = none ∧ db n = db0 n
-  new : ∀ n, its.lookup n ≠ none → ∃ ts, D.tables n = some (whole ts) ∧ ∀ (w : World) (node : String) (ρo : Row),
+  new : ∀ n, its.lookup n ≠ none → ∃ ns ts, D.tables n = some (whole ns ts) ∧ ∀ (w : World) (node : String) (ρo : Row),
     (Source.over w node vs db).clean n ρo → ∀ r, Raw T (meaning D0 w node) its n r →
       ∃ t, r = .ok t ∧ (Source.over w node vs db).gives n ρo t ∧ ∀ ρ ∈ t, ρ.length = ts.length
   tables : ∀ n rows, its.lookup n = some (.table rows) → db n = some rows
@@ -205,7 +205,7 @@ theorem Agree.tables_ok (h : Agree D0 D C T its vs db0 db) (hT : TablesOk D0 T d
     exact ⟨t, u, h4, ⟨u, h3.trans h5, .refl _⟩, h6⟩
   | some i =>
     have hi : its.lookup n ≠ none := by simp [hi]
-    obtain ⟨ts, h1, h2⟩ := h.new n hi
+    obtain ⟨ns, ts, h1, h2⟩ := h.new n hi
     obtain ⟨r', h3, rfl⟩ := seen_some hi hr
     obtain ⟨t, rfl, h4, h5⟩ := h2 w node ρo hc r' h3
     cases h1.symm.trans hl
@@ -222,7 +222,7 @@ theorem Agree.tables_ok (h : Agree D0 D C T its vs db0 db) (hT : TablesOk D0 T d
 theorem Agree.fresh (h : Agree D0 D C T its vs db0 db) {n : String} (hn : D.tables n = none) :
     its.lookup n = none ∧ vs.lookup n = none ∧ C.tables n = none := by
   refine ⟨Classical.byContradiction fun hi => ?_, ?_, ?_⟩
-  · obtain ⟨ts, h1, _⟩ := h.new n hi; simp [hn] at h1
+  · obtain ⟨_, _, h1, _⟩ := h.new n hi; simp [hn] at h1
   · cases hv : vs.lookup n with
     | none => rfl
     | some p => have := (h.views n p hv).1; simp [hn] at this
@@ -233,7 +233,7 @@ theorem Agree.fresh (h : Agree D0 D C T its vs db0 db) {n : String} (hn : D.tabl
 /-- A view more. -/
 theorem Agree.view (h : Agree D0 D C T its vs db0 db) (hT : TablesOk D0 T db0) {n : String} {s : Stmt} {cols : List (String × SqlType)}
     {r : Rel} (hs : s.conv D = .ok (cols, r)) (hn : D.tables n = none) (hp : ∀ m ∈ (vs.plan r).tables, (C.tables m).isSome) :
-    Agree D0 (D.add n (cols.map (·.2))) C T ((n, .view s) :: its) ((n, vs.plan r) :: vs) db0 db where
+    Agree D0 (D.add n (cols.map (·.1)) (cols.map (·.2))) C T ((n, .view s) :: its) ((n, vs.plan r) :: vs) db0 db where
   externs := h.externs
   contracts := h.contracts
   fits := h.fits
@@ -257,7 +257,7 @@ theorem Agree.view (h : Agree D0 D C T its vs db0 db) (hT : TablesOk D0 T db0) {
   new m hm := by
     by_cases e : m = n
     · subst e
-      refine ⟨cols.map (·.2), by simp [Decls.add, whole], fun w node ρo hc r' hr => ?_⟩
+      refine ⟨cols.map (·.1), cols.map (·.2), by simp [Decls.add, whole], fun w node ρo hc r' hr => ?_⟩
       simp only [Source.over, List.lookup_cons, beq_self_eq_true, Option.getD_some, Raw, ↓reduceIte] at hc hr ⊢
       rw [← meaning_externs h.externs] at hr
       have hd := Core.Rel.doc_inline (w := w) (node := node) (vs := vs) (db := db) r
@@ -275,9 +275,9 @@ theorem Agree.view (h : Agree D0 D C T its vs db0 db) (hT : TablesOk D0 T db0) {
       exact h.tables m rows hm
 
 /-- A table more: the names so far keep their content. -/
-theorem Agree.table (h : Agree D0 D C T its vs db0 db) {n : String} {ts : List SqlType} {rows : Table}
+theorem Agree.table (h : Agree D0 D C T its vs db0 db) {n : String} {ns : List String} {ts : List SqlType} {rows : Table}
     (hn : D.tables n = none) (hr : ∀ r ∈ rows, r.Stored ts) :
-    Agree D0 (D.add n ts) (addTable C n ts) T ((n, .table rows) :: its) vs db0 (db.set n rows) := by
+    Agree D0 (D.add n ns ts) (addTable C n ts) T ((n, .table rows) :: its) vs db0 (db.set n rows) := by
   obtain ⟨f1, f2, f3⟩ := h.fresh hn
   have same : ∀ (w : World) (node m : String), m ≠ n → (Source.over w node vs db).SameAt (.over w node vs (db.set n rows)) m := by
     intro w node m e
@@ -311,14 +311,14 @@ theorem Agree.table (h : Agree D0 D C T its vs db0 db) {n : String} {ts : List S
       simp only [Decls.add, Database.set, e, ↓reduceIte]; exact h.old m hm
   · by_cases e : m = n
     · subst e
-      refine ⟨ts, by simp [Decls.add, whole], fun w node ρo hc r' hr' => ?_⟩
+      refine ⟨ns, ts, by simp [Decls.add, whole], fun w node ρo hc r' hr' => ?_⟩
       simp only [Raw, ↓reduceIte] at hr'
       refine ⟨rows, hr', ?_, fun ρ hρ => by simpa [Core.Row.full] using (Core.cellsTyped_full.2 (hr ρ hρ).typed).length⟩
       simp only [Source.over, f2, Option.getD_none, Core.Rel.Doc]
       exact ⟨rows, by simp [Database.set], .refl _⟩
     · simp only [List.lookup_cons, beq_eq_false_iff_ne.2 e] at hm
-      obtain ⟨us, h1, h2⟩ := h.new m hm
-      refine ⟨us, by simpa only [Decls.add, e, ↓reduceIte] using h1, fun w node ρo hc r' hr' => ?_⟩
+      obtain ⟨ms, us, h1, h2⟩ := h.new m hm
+      refine ⟨ms, us, by simpa only [Decls.add, e, ↓reduceIte] using h1, fun w node ρo hc r' hr' => ?_⟩
       simp only [Raw, e, ↓reduceIte] at hr'
       obtain ⟨t, h3, h4, h5⟩ := h2 w node ρo (((same w node m e).2 ρo).2 hc) r' hr'
       exact ⟨t, h3, ((same w node m e).1 ρo t).1 h4, h5⟩
@@ -382,9 +382,9 @@ theorem answered {q : Rel} {ts : List SqlType} (hw : w.Conforms C.contracts) (hf
 theorem nodesConv_cons {x : Node} {rest : List Node} {cl : Closure} : nodesConv D C vs (x :: rest) = .ok cl →
     D.tables x.name = none ∧ ∃ cols r cl', x.stmt.conv D = .ok (cols, r) ∧ (vs.plan r).type? C [] = some (cols.map (·.2)) ∧
       (∀ m ∈ (vs.plan r).tables, (C.tables m).isSome) ∧
-      ((x.isView = true ∧ nodesConv (D.add x.name (cols.map (·.2))) C ((x.name, vs.plan r) :: vs) rest = .ok cl' ∧
+      ((x.isView = true ∧ nodesConv (D.add x.name (cols.map (·.1)) (cols.map (·.2))) C ((x.name, vs.plan r) :: vs) rest = .ok cl' ∧
           cl = (x.name, .view r (cols.map (·.2))) :: cl') ∨
-        (x.isView = false ∧ nodesConv (D.add x.name (cols.map (·.2))) (addTable C x.name (cols.map (·.2))) vs rest = .ok cl' ∧
+        (x.isView = false ∧ nodesConv (D.add x.name (cols.map (·.1)) (cols.map (·.2))) (addTable C x.name (cols.map (·.2))) vs rest = .ok cl' ∧
           cl = (x.name, .table r (cols.map (·.2))) :: cl')) := by
   intro h
   simp only [nodesConv, bind_ok, bad_else] at h
@@ -396,7 +396,7 @@ theorem nodesConv_cons {x : Node} {rest : List Node} {cl : Closure} : nodesConv 
   · exact ⟨cl', h2, by simpa using h3, h4, .inr ⟨rfl, h5, rfl⟩⟩
   · exact ⟨cl', h2, by simpa using h3, h4, .inl ⟨rfl, h5, rfl⟩⟩
 
-theorem add_none {n m : String} {ts} (h : (D.add n ts).tables m = none) : m ≠ n ∧ D.tables m = none := by
+theorem add_none {n m : String} {ns ts} (h : (D.add n ns ts).tables m = none) : m ≠ n ∧ D.tables m = none := by
   simp only [Decls.add] at h
   split at h
   · simp at h
@@ -626,7 +626,7 @@ theorem Pipeline.preserved {D : Decls} {nodes : List Node} {target : String} {cl
           obtain ⟨hv1, hv2⟩ := varies_of hw
           have := (H' _ hv1 ch).1
           rwa [hv2] at this
-        obtain ⟨ts, -, h5⟩ := a.new x.name (by simp [hi])
+        obtain ⟨_, ts, -, h5⟩ := a.new x.name (by simp [hi])
         obtain ⟨t, rfl, h6, -⟩ := h5 (E.at x.name) x.name [] (by simpa only [Source.over, h1, Option.getD_some] using key.1) _ h4
         obtain ⟨t', h7, -, w', ch, h8, h9⟩ := key.2 t (by simpa only [Source.over, h1, Option.getD_some] using h6) x.stmt rfl
         obtain ⟨hv1, hv2⟩ := varies_of h8

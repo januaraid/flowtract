@@ -241,7 +241,7 @@ def placesFrom : Nat → List Schema.Column → List (Option Nat)
   | n, c :: cs => if (columnType? c).isSome then some n :: placesFrom (n + 1) cs else none :: placesFrom n cs
 
 /-- 意味: 宣言された表を、変換が使う形にしたもの。値の意味を持つ列だけに、行での位置がある。 -/
-def layout (t : Schema.Table) : Tree.Layout := ⟨(modelColumns t).map (·.2), placesFrom 0 t.columns⟩
+def layout (t : Schema.Table) : Tree.Layout := ⟨t.columns.map (·.name), (modelColumns t).map (·.2), placesFrom 0 t.columns⟩
 
 /-- 意味: 変換が使う宣言。文が参照しうる表と、契約。 -/
 def treeDecls (tables : List Schema.Table) (cs : List ContractDecl) : Tree.Decls where

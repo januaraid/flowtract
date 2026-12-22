@@ -29,7 +29,7 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
     · simp at h
   | table hd n a is =>
     simp only [Scan.conv, bind_ok, bad_else] at h
-    obtain ⟨_, _, _, _, _, _, _, h⟩ := h; exact checked_cols h
+    obtain ⟨_, _, _, _, _, _, _, _, h⟩ := h; exact checked_cols h
   | filter hd i p =>
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
@@ -352,7 +352,7 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     · simp at h
   | .table hd n a is, _, h => by
     simp only [Scan.conv, bind_ok, orRefuse_ok, bad_else] at h
-    obtain ⟨lay, h1, _, h2, h3, ps, h4, h⟩ := h
+    obtain ⟨lay, h1, _, h2, h3, _, ps, h4, h⟩ := h
     refine plain_node h fun _ hc hv => ?_
     have hl : hd.cols.length = (hd.at is).length := by simpa using h2
     exact table_sim hx.1 h1 hl (by simpa using h3) (table_places (Nat.le_of_eq hl.symm) (mapM_ok h4)) rfl (by split at hc <;> first | exact hc | exact hc.1) hv
