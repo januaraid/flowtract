@@ -4,6 +4,7 @@ import Flowtract.Verify.Status
 import Generator.Read
 import Verifier.Facts
 import Generator.Schemas
+import Generator.Contracts
 
 /-!
 # Verifier.SavedResults — the identifications of a saved result, computed twice
@@ -161,7 +162,7 @@ def objectOf (l : Kernel.Loaded) (i : Verify.Input) (evidenceConst : Name)
   { configuration := .ok (Saved.configurationIdentity i.translation.framework i.dialect i.engine)
     files := .ok src
     specification := .ok (i.consts, i.system)
-    schemas := named "no identification of the declared schemas" i.translation.schemasSha256
+    schemas := named "no identification of the declared schemas" i.translation.constants.schemasSha256
     contracts := .ok (Saved.contractsIdentity i.translation.constants.contractsSha256)
     implementation := .ok x
     proofs := named "no identification of the proofs" (proofsDigest l evidenceConst i.evidence)

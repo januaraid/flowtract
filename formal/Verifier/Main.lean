@@ -7,6 +7,7 @@ import Flowtract.SelfDescription
 import Verifier.Authoring
 import Verifier.SavedResults
 import Generator.Formal
+import Generator.Contracts
 
 /-!
 # flowtract-verify — the verification of the specification, run as it is
@@ -1242,8 +1243,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
         | _ => "Goals.lean"
       let sha : String → String := fun s => Generator.Sha256.hex s.toUTF8
       let moduleSource := goalsSource cfg i
-      let schemasText := "-- A RENDERING, written by Flowtract, of the declared schemas of the external input tables this run\n-- read. `declaredInputs` is not a constant of the project: the source is the constant that `schemas`\n-- in flowtract.toml names.\n" ++ Schema.render "declaredInputs" t.sources
-      let texts ← projectTexts l r.extraction cfg (Facts.namedConstants s []) t.schemasSha256 schemasText
+      let schemasText := "-- A RENDERING, written by Flowtract, of the declared schemas of the external input tables this run\n-- read. `declaredInputs` is not a constant of the project: the source is the constant that `schemas`\n-- in flowtract.toml names.\n" ++ Schema.render "declaredInputs" t.inputs
+      let texts ← projectTexts l r.extraction cfg (Facts.namedConstants s []) t.constants.schemasSha256 schemasText
       let libraryText (d : Digest) : Option String :=
         (Library.items.find? (·.digest == d)).map (·.text)
       let ctx := Verify.contextOf i ("Flowtract.Verify" :: cfg.specification)
