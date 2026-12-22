@@ -63,7 +63,11 @@ checks what neither it nor a proof covers: the drawing by the page in a browser.
    a place are counted. Not compared: general explanations, the folds of a counterexample that say more than its tables
    (values and steps, ground of the check), and what no catalog of the two pages contains. The abnormal cases come from
    the display samples, so both pages have to be checked.
-8. With --native (`lake build flowtract-viewer` in formal/): scripts/check_viewer_module.py replay, the comparison of the
+8. scripts/viewer_broken.js, put before the page's own script into copies of the page, makes something fail: a step of the
+   module, the change of the page in the middle, the start, a part of the data, the function that expands it. After an
+   error nothing of the former page may be left, at no later address; a part that cannot be read says so where it stands.
+   It counts calls into the module from inside a turn, and loads the page again to see the purpose tree as it was.
+9. With --native (`lake build flowtract-viewer` in formal/): scripts/check_viewer_module.py replay, the comparison of the
    module, the shell and the page in the browser with the Lean definitions. Without it the conditions of REQ-51 that rest
    on it fail as not looked at.
 It is a finite check of the drawing in one browser engine; it does not judge whether a reading, a title or a state is right.
@@ -91,7 +95,7 @@ KEPT = {
     "横の一覧の幅を、ポインターでもキーボードでも変えられる": ["side:wide"],
     "変えた一覧の幅は、画面を移っても変わらず、選んでいる要件も失われない": ["side:wide"],
     "プロジェクトの中のどの画面からも、横の一覧で、ほかの主な画面とすべての要件へ直接移れる": ["side", "narrow"],
-    "目的ツリーは、段ごとにも枝ごとにも開閉でき、要件のページから戻ったときに、開いた枝と位置が元のままである": ["tree", "levels", "branch"],
+    "目的ツリーは、段ごとにも枝ごとにも開閉でき、要件のページから戻ったときに、開いた枝と位置が元のままである": ["tree", "levels", "branch", "reload"],
     "要件のページは、結論になる文と状況を先に示し、構造・数式・Lean の原文・技術的な説明は、読む人が開いたときに示す": ["page", "seen", "disclosure", "pairs", "sources"],
     "畳んで示したものは、どれもその場で開いて、省かずに読める": ["folded"],
     "ブラウザーの「戻る」で、前の画面が、読んでいた位置と、開いていた内容のままに戻る": ["back", "overview", "takeover"],
@@ -102,10 +106,11 @@ KEPT = {
     "命題の一部分を選ぶと、開いているほかの表示（読み下し、構造の表、数式、Lean の標準の表記）でも、対応する部分に同時に印が付く": ["linked"],
     "用語と記号と定義の一覧があり、読んでいる文の中の語句からも、その一覧の画面からも、意味を調べられる": ["terms", "reference", "help"],
     "読み下しは、キーボードだけでも、部分から部分へ移り、語句の説明を開いて、元の語へ戻れる": ["keyboard", "further"],
-    "変更された命題と定義の Lean の原文を、比較対象と現在とで左右に並べて、または 1 列で、違う部分に印を付けて読める": ["source"],
+    "変更された命題と定義の Lean の原文を、比較対象と現在とで左右に並べて、または 1 列で、違う部分に印を付けて読める": ["source", "unchanged"],
     "複数のプロジェクトのカタログを 1 つのページにまとめて、プロジェクトの間を移れる": ["projects"],
     "原文の違いが 2 か所以上あるとき、次の違いと前の違いへ、順に移れる": ["changes"],
-    "画面に出ているものは、いつも、その時点の状態から形式仕様の定義が作ったページで、出ている操作はどれも選べる": ["replayed", "pages", "wired"],
+    "画面に出ているものは、いつも、その時点の状態から形式仕様の定義が作ったページで、出ている操作はどれも選べる": ["replayed", "pages", "wired", "parts", "nested", "title"],
+    "画面のプログラムが途中で止まったときは、古い内容を残さず、表示を終えたことだけを示す": ["broken"],
 }
 # The texts of 7. belong to no single condition of REQ-51; "inert" belongs to the condition of REQ-30 about foreign texts.
 ALWAYS = ["facts", "inert"]
@@ -168,12 +173,40 @@ def selfcheck(page, exe, route, *options, found="selftest"):
     return res
 
 
-def added(html, code):
-    """The page with a script in it: the content policy names the added script, nothing else is changed."""
+def added(html, code, first=False):
+    """The page with a script in it, after its own or before it: the content policy names the added script, nothing else is changed."""
     digest = base64.b64encode(hashlib.sha256(code.encode("utf-8")).digest()).decode()
     if not check(html.count("script-src ") == 1 and html.count("</body>") == 1, "the policy and the end of the page are found once"):
         return None
-    return html.replace("script-src ", f"script-src 'sha256-{digest}' ").replace("</body>", "<script>" + code + "</script></body>")
+    html = html.replace("script-src ", f"script-src 'sha256-{digest}' ")
+    if first:
+        return html.replace("<body>", "<body><script>" + code + "</script>", 1) if check(html.count("<body>") == 1, "the beginning of the page is found once") else None
+    return html.replace("</body>", "<script>" + code + "</script></body>")
+
+
+def broken(html, catalogs, exe):
+    """The page when something fails, and when it is loaded again (scripts/viewer_broken.js)."""
+    all_ = [p for p in wanted(catalogs) if len(p["reqs"]) > 2]
+    name = {"step": "broken", "patch": "broken", "start": "broken", "bare": "broken", "part": "parts", "nested": "nested", "reload": "reload"}
+    fits = {"part": lambda p: p["formal"], "nested": lambda p: p["anyReading"], "reload": lambda p: len(p["goals"]) > 2}
+    for mode in name:
+        P = next(filter(fits.get(mode, lambda p: True), all_), None)
+        if P is None:
+            print(f"when something fails, {mode}: no project of this page fits")
+            continue
+        small = {k: P[k] for k in ("id", "formal", "anyReading")} | {"reqs": [{"n": r["n"], "title": r["title"]} for r in P["reqs"][:3]]}
+        code = f"var MODE = {json.dumps(mode)}, P = " + json.dumps(small, ensure_ascii=False).replace("<", "\\u003c") + ";\n"
+        page = added(html, code + (Path(__file__).resolve().parent / "viewer_broken.js").read_text(encoding="utf-8"), first=True)
+        if not page:
+            return
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "broken.html"
+            copy.write_text(page, encoding="utf-8", newline="")
+            res = selfcheck(copy, exe, "#/", "--window-size=1280,900", found="broken")
+        if res:
+            RAN[name[mode]] = RAN.get(name[mode], 0) + res["seen"]
+            check(not res["mismatches"], f"when something fails, {mode}: " + "; ".join(res["mismatches"][:5]))
+            print(f"when something fails, {mode}: {res['seen']} checks, {len(res['mismatches'])} failed")
 
 
 def visited(html, exe, mode, *options, only=None):
@@ -196,6 +229,15 @@ def navigation(html, exe):
             RAN["side:narrow" if narrow else "side:wide"] = res["checks"]
             check(not res["mismatches"], f"navigation, window {res['width']}: " + "; ".join(res["mismatches"][:5]))
             print(f"navigation: window {res['width']} px, {res['checks']} checks, {len(res['mismatches'])} failed")
+
+
+def longest(rows):
+    """The longest run of rows both texts have."""
+    best = run = 0
+    for x in rows:
+        run = run + 1 if x[0] == "=" else 0
+        best = max(best, run)
+    return best
 
 
 def wanted(catalogs):
@@ -272,7 +314,7 @@ def wanted(catalogs):
         out.append({"id": d.name, "screens": screens, "sources": F.sources(), "sideMarks": [[at[k], w] for k, w in marks.items() if k in at and w != "表示の文だけ"], "tables": tables[:2], "title": cat["project"]["title"] or d.name, "goals": goals, "reqs": reqs, "compared": diff is not None,
                     "flat": any(g["reqs"] and g["kind"] != "means" or g["kind"] == "means" and kind.get(g["parent"]) != "goal" for g in goals),
                     "anyFormal": any(reqs[k]["conds"] and any(c["formal"] for c in reqs[k]["conds"]) for g in goals for k in g["reqs"]),
-                    "changed": sorted({at[k] for k in changed if k in at}), "changedText": texts, "changedLines": lines, "changedRuns": runs,
+                    "changed": sorted({at[k] for k in changed if k in at}), "changedText": texts, "changedLines": lines, "changedRuns": runs, "unchanged": {n: [sum(x[0] == "=" for x in text[n]), longest(text[n])] for n in texts},
                     "changedWords": [n for n, rows in text.items() if any(x[0] == "~" for x in rows)],
                     "twins": twins[:3], "anyReading": one[:1], "formal": [s["name"] for r in cat["requirements"] for s in r["statements"] if s["name"]][:1], "phrases": sorted({x[1] for x in rd["phrases"]}) if rd else [],
                     "symbols": sorted({x["sym"] for x in cat.get("symbols") or []}), "modules": [m["name"] for m in cat["modules"]]})
@@ -333,6 +375,7 @@ def main(argv):
     if exe:
         navigation(html, exe)
         walk(html, catalogs, exe)
+        broken(html, catalogs, exe)
         if "--native" in argv:
             import check_viewer_module as module
             module.replay([page, argv[argv.index("--native") + 1], "--browser", exe])

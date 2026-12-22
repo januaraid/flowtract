@@ -6,7 +6,7 @@
 
 identity: the module in the repository (crates/flowtract-core/assets/viewer.wasm) has the SHA-256 that viewer/module.sha256
    pins, and so has the module just built from this source, if one is given. viewer/module.sha256 also pins the inputs of the
-   build (formal/Flowtract, the build files, the toolchain): a change of one without a new module fails here, on every
+   build (formal/Flowtract, the build files, the toolchain) and the notices of what is linked into it: a change of one without a new module fails here, on every
    system and without a WebAssembly toolchain. `identity --write` writes the pins after a build.
 inputs: prints the identity of those inputs, the key of the cache in the workflow.
 replay: what no proof covers between the definitions and the screen, in one run of a browser:
@@ -37,7 +37,6 @@ import check_viewer as V  # noqa: E402
 
 MODULE = REPO / "crates" / "flowtract-core" / "assets" / "viewer.wasm"
 PIN = REPO / "viewer" / "module.sha256"
-NOTICES = REPO / "viewer" / "NOTICES.txt"  # the licences of what is linked; no input
 SEEN = {}
 MARKUP = ' <img src=x onerror="window.HARM=1"><script>window.HARM=1</script> " onclick="window.HARM=1" x="'
 
@@ -54,7 +53,7 @@ def inputs():
         text = f.read_bytes().replace(b"\r\n", b"\n")
         seen[m] = f
         todo += re.findall(r"^(?:public )?(?:meta )?import (?:all )?(Flowtract[\w.]*)", text.decode("utf-8"), re.M)
-    files = sorted(seen.values()) + [lean / "lean-toolchain"] + sorted(p for p in (REPO / "viewer").rglob("*") if p.is_file() and p not in (PIN, NOTICES) and "__pycache__" not in p.parts)
+    files = sorted(seen.values()) + [lean / "lean-toolchain"] + sorted(p for p in (REPO / "viewer").rglob("*") if p.is_file() and p != PIN and "__pycache__" not in p.parts)
     h = hashlib.sha256()
     for f in files:
         h.update(f.relative_to(REPO).as_posix().encode() + b"\0" + hashlib.sha256(f.read_bytes().replace(b"\r\n", b"\n")).digest())

@@ -56,7 +56,11 @@
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   async function until(f, what) { for (var i = 0; i < 400; i++) { var v = f(); if (v) return v; await wait(25); } throw new Error(at + 'waited in vain for ' + what); }
   function settled() { return $('#main') && $('#main').children.length && !$('#main .wait') && !$('#main .loading') && !$$('#main .pt').some(function (e) { return e.textContent === '…'; }); }
-  async function go(hash) { if (location.hash !== hash) location.hash = hash; await wait(30); await until(settled, 'the page ' + hash); await wait(60); }
+  async function go(hash) {
+    if (location.hash !== hash) location.hash = hash; await wait(30); await until(settled, 'the page ' + hash); await wait(60);
+    var P = WANT.filter(function (P) { return hash === home(P) || hash.indexOf(home(P) + '/') === 0; })[0], t = document.title;
+    ok('title', P ? t.indexOf(P.title) === 0 && /Flowtract/.test(t) : /Flowtract/.test(t), 'the title of the window at ' + hash + ' is ' + t);
+  }
   function button(text, r) { return $$('button', r).filter(function (b) { return norm(b.textContent) === norm(text) && shown(b); })[0]; }
   function link(href, r) { return $$('a', r).filter(function (a) { return a.getAttribute('href') === href && shown(a); })[0]; }
   function home(P) { return '#/p/' + P.id; }
@@ -312,6 +316,9 @@
     await go(home(P) + '/reqs'); await go(home(P) + '/req/' + encodeURIComponent(r.id) + '/' + k); await until(function () { return has($('#main h1'), r.title); }, 'the address of ' + r.id); await wait(200);
     ok('address', $('#c' + k) && has($('#c' + k + ' h2'), r.conds[k - 1].title) && body() && body().open, 'the address of condition ' + k + ' of ' + r.id + ' does not open it');
     var box = $('#c' + k).getBoundingClientRect(); ok('address', box.top < window.innerHeight && box.bottom > 0, 'the condition of the address is not in the window');
+    // the address leads to the condition itself: its top is at the top of the window, as far as the page is long enough, and the keyboard is there
+    ok('address', document.activeElement === $('#c' + k), 'the keyboard is not at condition ' + k + ' of ' + r.id + ' but at ' + document.activeElement.tagName);
+    ok('address', box.top >= -2 && box.top < window.innerHeight / 3 || window.scrollY >= document.documentElement.scrollHeight - window.innerHeight - 2, 'condition ' + k + ' of ' + r.id + ' is at ' + box.top);
     var pr = await until(function () { return $('#c' + k + ' .prop'); }, 'a proposition'); await until(settled, 'its reading');
     ok('disclosure', shown($('.rd', pr)) || shown($('.warn', pr)), 'no reading and no reason');
     for (var name of ['構造の表', '数式', 'Lean の原文', '関連する定義と技術的な詳細']) {
@@ -376,6 +383,10 @@
       var stops = $$('[tabindex="0"]', rd); ok('keyboard', stops.length === 1, name + ': ' + stops.length + ' stops for the tab key'); if (!stops.length) continue;
       stops[0].focus(); var a = document.activeElement; press('ArrowRight'); var b = document.activeElement; ok('keyboard', b !== a && rd.contains(b), name + ': the arrow to the right does not move on'); press('ArrowLeft'); ok('keyboard', document.activeElement === a, name + ': the arrow to the left does not move back');
       press('End'); ok('keyboard', document.activeElement !== a && rd.contains(document.activeElement), name + ': the end key'); press('Home');
+      // down to the first part of the next line that has one, and up again
+      var line = function () { return document.activeElement.closest('[data-l]'); }, from = line(), later = $$('[data-l]', rd).filter(function (l) { return !l.hidden && $('[tabindex]', l); }), next = later[later.indexOf(from) + 1];
+      if (from && next) { press('ArrowDown'); ok('keyboard', line() === next && $('[tabindex]', next) === document.activeElement, name + ': the arrow down does not lead to the next line');
+        press('ArrowUp'); ok('keyboard', line() === from && $('[tabindex]', from) === document.activeElement, name + ': the arrow up does not lead back'); press('Home'); }
       for (var i = 0; i < 60 && !document.activeElement.matches('.t'); i++) press('ArrowRight');
       var term = document.activeElement; press('Enter'); await wait(200); var p = $('#panel'); if (!ok('keyboard', shown(p), name + ': Enter on a term opens nothing')) continue;
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(40); ok('keyboard', !shown(p) && document.activeElement === term, name + ': Escape does not return to the term');
@@ -455,10 +466,23 @@
     }
   }
 
+  /* The rows both texts have: every one is in the table or counted by a row that opens them, and opened they are all there. */
+  async function unchanged(P, name) {
+    var want = P.unchanged[name], all = await until(function () { return $('#main .dfile table'); }, 'the difference of ' + name).catch(function () { return null; }); if (!ok('unchanged', all, name + ': no difference')) return;
+    function same() { return $$('#main .dfile tr').filter(function (r) { return shown(r) && r.cells.length > 2 && !r.matches('.r, .a') && !$('td.r, td.a', r); }).length; }
+    function folds() { return $$('#main .dfile button').filter(function (b) { return /^変更のない \d+ 行を表示$/.test(b.textContent) && shown(b); }); }
+    function count(b) { return Number(b.textContent.match(/\d+/)[0]); }
+    var n = same(), f = folds();
+    ok('unchanged', n + f.reduce(function (s, b) { return s + count(b); }, 0) === want[0], name + ': ' + n + ' unchanged rows and ' + f.map(count).join('+') + ' folded, the data has ' + want[0]);
+    ok('unchanged', want[1] <= 20 || f.length > 0, name + ': ' + want[1] + ' unchanged rows in a run, and none is folded');
+    if (f.length) { var k = count(f[0]); f[0].click(); await wait(80); ok('unchanged', same() === n + k && folds().length === f.length - 1, name + ': opening ' + k + ' rows shows ' + (same() - n)); }
+  }
+
   async function difference(P) {
     if (!P.changedText.length) return;
     for (var name of P.changedText) {
       await go(home(P) + '/d/' + encodeURIComponent(name)); var ways = [];
+      await unchanged(P, name);
       for (var mode of ['左右に並べる', '1 列にまとめる']) {
         var b = await until(function () { return button(mode, $('#main')) || !$('#main .dbar') && null; }, 'the button ' + mode + ' at ' + name).catch(function () { return null; });
         if (!ok('source', b, name + ': no button ' + mode)) continue;

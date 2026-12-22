@@ -81,6 +81,7 @@ on:
       - "scripts/check_no_network.py"
       - "scripts/check_viewer.py"
       - "scripts/check_viewer_module.py"
+      - "scripts/viewer_broken.js"
       - "scripts/viewer_drawn.js"
       - "scripts/viewer_facts.py"
       - "scripts/viewer_replay.js"
