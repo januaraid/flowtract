@@ -168,7 +168,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
   let files := section_ "Files"
     ["* `" ++ info.goalsFile ++ "` — the generated Lean module (namespace `" ++ ns ++ "`): the formal model of the pipeline (`" ++ ns ++ ".model`) and one definition per goal. It must be in the source directory of the Lean project so that it is the module `" ++ ns ++ "`. **Do not edit it.** It is a convenience: the checker builds the goals again from the compiled SQL at every run and compares the type of your theorem with them, so an edited or outdated copy only makes your proof not accepted.",
      "* The statements and assumptions are defined in the project module(s) " ++
-       ", ".intercalate (info.specModules.map fun m => "`" ++ m ++ "`") ++ " (constant of the requirement systems: `" ++ info.systemsConst ++ "`). **Do not change them**: changing a statement or an assumption in order to make a proof pass is a change of the requirement, which only its owner decides.",
+       ", ".intercalate (info.specModules.map fun m => "`" ++ m ++ "`") ++ " (constant of the requirement systems: `" ++ info.systemsConst ++ "`). **Do not change them**: changing a statement or an assumption in order to make a proof pass is a change of the requirement, which only its owner decides. (To try a premise you want to propose, change a separate copy of the project: the rule `justifyAddedPremise`.)",
      "* Write your proofs in the module `" ++ firstProofModule ++ "` (modules of proofs of this project: " ++
        ", ".intercalate (info.proofModules.map fun m => "`" ++ m ++ "`") ++ "). Import `" ++ ns ++ "`.",
      "* List your theorems in the constant `" ++ info.evidenceConst ++ "` (see \"The evidence list\")."]
@@ -198,7 +198,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
     (Library.items.filter (·.group == group)).flatMap fun it =>
       ["### `" ++ it.name ++ "` (" ++ it.kind ++ ")", ""] ++ fenced "lean" it.text ++ [""]
   let library := section_ "Definitions of the formal package"
-    (["The generated module imports `Flowtract.Verify` and `Flowtract.GoogleSql.Lemmas`; a proof that imports the generated module has everything below.",
+    (["The generated module imports `Flowtract.Verify` and `Flowtract.GoogleSql.Lemmas`; a proof that imports the generated module has everything below, except `inputRowB_sound`, which is in `Flowtract.Verify.Counterexample`: import that module too.",
       "",
       "Printed here: every declaration of the formal package that the goal definitions `Flowtract.Verify.postGoal`, `successGoal`, `runGoal` and `satGoal`, or the statement of a lemma of \"Lemmas that usually help\", use — directly or through the type or the body of another printed definition — in the order of the source (" ++
         toString (Library.items.filter (·.group == "definition")).length ++ " declarations). A name of the formal package that occurs in a printed definition is therefore itself printed; a name that is not printed here and not in your project belongs to the Lean distribution (`List`, `Option`, `Except`, `Int`, `List.Perm`, …). Constructors, projections and instances of `deriving` clauses are part of the text of their type. Definitions are printed as written, with their documentation comments (the Japanese part of a comment says the same as the English part or explains the meaning; it is not needed for the task).",
@@ -240,7 +240,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       | .bool => "Value.bool false" | .int64 => "Value.int 0") ++ "]"
   let satText (name goal : String) (as : List Lean.Name) : String :=
     if as.isEmpty then "theorem " ++ name ++ " : " ++ goal ++ " := satGoal_nil _   -- no assumption is stated\n\n" else
-      "-- " ++ goal ++ ": the assumptions can hold together. Give one input for which they do; an example\n" ++
+      "-- " ++ goal ++ ": the assumptions can hold together. Give one input for which they do, with rows; an example\n" ++
       "-- worked out is `satisfiable` in the file named below.\n" ++
       "theorem " ++ name ++ " : satGoal " ++ ns ++ ".model " ++ asNames as ++ " := by\n" ++
       "  refine ⟨fun n =>" ++ String.join (i.model.inputs.map fun t => "\n    if n = \"" ++ t.table ++ "\" then some [" ++ zeroRow t ++ "] else") ++ " none, ?_, ?_⟩\n" ++
@@ -267,12 +267,14 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
        "",
        "**A worked example of exactly this shape** (two tables, an assumption, a sum, all theorems) is in the formal package your project has fetched: `.lake/packages/flowtract-formal/Flowtract/Examples/TwoTables.lean`. Read it before you start.",
        ""]) ++
+     ["**Sums and counts, also per key.** From the `List.Perm` between the final table and what the SQL makes of the input: `List.Perm.filter` (the rows of one key), `List.Perm.map` (one column), then `List.Perm.length_eq` or `List.Perm.countP_eq` for a count, and `h.foldr_eq' (fun _ _ _ _ _ => by omega) 0 : l.sum = l'.sum` for `h : l.Perm l'` on lists of `Int`. `List.filter_map` and `List.map_map` bring the two sides into the same form.",
+      ""] ++
      ["Where things go: the skeleton puts your theorems into the namespace `" ++ proofsNs ++ "` (any namespace of your own will do; the evidence names them by their full names). The evidence constant must have exactly the name `" ++ info.evidenceConst ++ "`" ++
         (if evidenceNs.isAnonymous then ": define it outside every `namespace`."
          else ": define it as `def evidence` inside `namespace " ++ evidenceNs.toString ++ "`, or as `def " ++ info.evidenceConst ++ "` outside every `namespace` — not inside the namespace of your theorems, where its name would become `" ++ proofsNs ++ "." ++ info.evidenceConst ++ "`."),
       ""] ++
      fenced "lean"
-       ("import " ++ ns ++ "\n\n" ++
+       ("import " ++ ns ++ "\nimport Flowtract.Verify.Counterexample   -- for inputRowB_sound, and to write a counterexample\n\n" ++
         "namespace " ++ proofsNs ++ "\n\n" ++
         "open Flowtract Flowtract.GoogleSql Flowtract.Verify\n\n" ++
         (match singleQuery with
@@ -375,10 +377,10 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
   let rules := section_ "Rules"
     (["* The proof method is free. Only the final theorem is checked: by the Lean kernel, again, in a fresh environment.",
       "* Allowed axioms: " ++ ", ".intercalate (allowedAxioms.map fun a => "`" ++ a.toString ++ "`") ++ ". A theorem that depends on any other axiom is not accepted. An omitted proof (`sorry`) is such a dependence.",
-      "* Not allowed: a new `axiom`; a decision by compiled code instead of the kernel (`native_decide`, `Lean.ofReduceBool`); `unsafe` code, `implemented_by`, `extern` or anything else that bypasses the kernel; editing the generated module; changing a statement, an assumption, the declared schemas or the requirement systems; code that acts while your file is built (`#eval`, `run_cmd`, `initialize`, a macro or an elaborator that performs input or output) and writes or replaces files, starts programs or changes anything outside the proof. A run in which a compiled file of the specification changed while the proofs were built is not judged (exit code 3).",
+      "* Not allowed: a new `axiom`; a decision by compiled code instead of the kernel (`native_decide`, `Lean.ofReduceBool`); `unsafe` code, `implemented_by`, `extern` or anything else that bypasses the kernel; editing the generated module; changing a statement, an assumption, the declared schemas or the requirement systems of this project (a separate copy, made to try a premise you propose, is not this project); code that acts while your file is built (`#eval`, `run_cmd`, `initialize`, a macro or an elaborator that performs input or output) and writes or replaces files, starts programs or changes anything outside the proof. A run in which a compiled file of the specification changed while the proofs were built is not judged (exit code 3).",
       "* A proof may use fewer assumptions than are stated for its proposition; the evidence then lists the ones it uses, and the theorem's type is the goal for exactly those. Never use an assumption the requirement system does not state.",
       "* If a goal is false (the SQL does not satisfy the statement), do not force a proof. Write a counterexample instead (see \"If a goal is false: a counterexample\"): a concrete input and a run of the model that violates the statement, which Flowtract checks and reports to the people who own the requirement and the SQL.",
-      "* If a goal cannot be proved because an assumption about the input data is missing, say which one. Adding an assumption is a change of the requirement system and its owner's decision."] ++
+      "* If a goal cannot be proved because an assumption about the input data is missing, say which one: the rule `justifyAddedPremise` below says what to report about it. Adding an assumption is a change of the requirement system and its owner's decision."] ++
      (if p.directives.isEmpty then [] else
        ["", "The rules of the work package (`directives` and `directiveTexts` in the package):"] ++
          p.directives.map fun d => "* " ++ d.text ++ " (`" ++ tag d ++ "`)"))

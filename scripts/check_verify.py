@@ -3433,15 +3433,19 @@ def check_output_columns(r, made):
                         assert changed != proofs
                         proofs_file(project).write_text(changed, encoding="utf-8", newline="\n")
                     code, out, err = r.run("check", ["--artifact", "proof", *r.pipeline(fw, project), "--format", "json"])
-                    problems = [p for p in json.loads(out)["problems"] if "T-01" in p]
-                    missing = [p for p in problems if "does not establish the goal" in p]
-                    check(code == 1 and len(missing) == (1 if change else 0) and any("customer_id" in p for p in problems)
-                          and any("no defect of the proof" in p for p in problems) == (not change), f"{fw}, {name}, {what}: the check of proofs names the columns, and a proof only where it is at fault (exit {code}: {problems})")
+                    answer = json.loads(out)
+                    problems = [p for p in answer["problems"] if "T-01" in p]
+                    # the columns are named once, in the notes; the line of the proposition says accepted, or names the theorem at fault
+                    check(code == 1 and len(problems) == 1 and len([n for n in answer["notes"] if "customer_id" in n]) == 1
+                          and ("its proof was accepted" in problems[0]) == (not change)
+                          and (not change or change in problems[0]), f"{fw}, {name}, {what}: the check of proofs names the columns, and a proof only where it is at fault (exit {code}: {problems})")
             if name == "exchanged":
                 # the proofs are accepted: nothing tells the reader to write or repair one
                 code, out, err = r.run("check", ["--artifact", "proof", *r.pipeline(fw, project), "--format", "json"])
-                problems = json.loads(out)["problems"]
-                check(code == 1 and problems and all("customer_id" in p and "does not establish the goal" not in p for p in problems), f"{fw}, {name}: the check of proofs names the columns and no missing proof (exit {code}: {problems})")
+                answer = json.loads(out)
+                problems = answer["problems"]
+                check(code == 1 and problems and all("its proof was accepted" in p for p in problems)
+                      and len([n for n in answer["notes"] if "customer_id" in n]) == 1, f"{fw}, {name}: the check of proofs names the columns and no missing proof (exit {code}: {problems})")
                 code, out, err = r.run("verify", r.pipeline(fw, project))
                 check(code == 1 and "      to do: " not in text(out), f"{fw}, {name}: the text report asks for no proof (exit {code})")
                 out_dir = made.tmp / f"columns-package-{fw}"
@@ -3457,6 +3461,38 @@ def check_output_columns(r, made):
     doc = json.loads(out)
     check(code == 1 and doc["reason"]["code"] == "outputColumns" and differences(doc) == [(p, b, a) for p, a, b in exchanged], f"exchanged aliases in the SQL: not established, for the columns (exit {code}: {doc['reason']})")
 
+    # the goals module of the project is an older one: said once, also with a second fault, which is named as well
+    other_filter = f"SELECT order_id, customer_id, amount_cents FROM {ORDERS} WHERE 0 < amount_cents AND NOT is_cancelled"
+    no_amount = f"SELECT order_id, customer_id FROM {ORDERS} WHERE NOT is_cancelled AND 0 < amount_cents"
+    wrong = ("proof := ``Shop.PipelineTest.Proofs.rowsFromOrders", "proof := ``Shop.PipelineTest.Proofs.normalExecution")
+    for name, query, edit, operation, expected in (
+            ("stale goals", other_filter, None, "check", 1),
+            ("stale goals, no evidence", other_filter, "none", "check", 0),
+            ("stale goals, proofs that do not build", other_filter, ("def evidence", "theorem broken : 1 = 2 := rfl\n\ndef evidence"), "verify", 3),
+            ("a column dropped, the theorem of another proposition", no_amount, wrong, "check", 1)):
+        project = made.project("dataform", "columns-dataform")
+        compiled = sql(query)(project, made)
+        if edit == "none":
+            set_proofs(project, "", "[]")
+        elif edit:
+            replace_in(proofs_file(project), *edit)
+        code, out, err = r.run(operation, [*(["--artifact", "proof"] if operation == "check" else []), *r.pipeline("dataform", project, ["--compiled", compiled]), "--format", "json"])
+        check(code == expected and not says_established(out, err), f"{name}: ends with {expected} (exit {code}: {text(err)[:400]})")
+        if operation == "verify":
+            said = json.loads(out)["reason"]["text"]
+            check(said.count("STALE GOALS") == 1, f"{name}: the reason names the stale module once ({said[:600]})")
+            continue
+        answer = json.loads(out)
+        stale = [n for n in answer["notes"] if "STALE GOALS" in n]
+        check(len(stale) == 1 and answer["goalsModule"]["isTheOneOfThisRun"] is False and ("First correct the output columns" in stale[0]) == (query == no_amount), f"{name}: the stale module is named once, and what to do first ({answer['notes']})")
+        check(answer["reason"].get("problems") == len(answer["problems"]), f"{name}: the reason counts the problems that are listed ({answer['reason']}, {len(answer['problems'])})")
+        first = [p for p in answer["problems"] if "T-01" in p]
+        if edit is None:
+            check(len(first) == 1 and "for another model" in first[0], f"{name}: the theorem is told to be about another model ({first})")
+        elif edit is wrong:
+            rest = [p for p in answer["problems"] if "T-01" not in p]
+            check(len(first) == 1 and "Proofs.normalExecution" in first[0] and rest and all("not judged" in p for p in rest), f"{name}: the wrong theorem is named, and only it ({answer['problems']})")
+
 
 def check_usage(r, made):
     print("command line")
@@ -3465,13 +3501,14 @@ def check_usage(r, made):
         ("verify", [*r.pipeline("dataform", project)[:-2], "--format", "json"], 2),
         ("verify", ["--format", "json", *r.pipeline("dataform", project), "stray"], 2),
         ("check", ["--artifact", "requirement", "--project", project.parent / "nothing", "--format", "json"], 3),
-        ("instruct", ["--task", "formalize", *r.pipeline("dataform", project), "--format", "json"], 4),
+        ("instruct", ["--task", "formalize", *r.pipeline("dataform", project), "--format", "json"], 2),
         ("verify", r.pipeline("dataform", project)[:-2], 2),
         ("verify", [*r.pipeline("dataform", project), "--format", "lean"], 2),
         ("check", r.pipeline("dataform", project), 2),
         ("instruct", r.pipeline("dataform", project), 2),
         ("check", ["--artifact", "requirement", "--project", project, "--out", project / "x"], 2),
-        ("instruct", ["--task", "formalize", *r.pipeline("dataform", project)], 4),
+        ("instruct", ["--task", "amend", *r.pipeline("dataform", project)], 2),
+        ("instruct", ["--task", "repair", "--artifact", "requirement", *r.pipeline("dataform", project), "--out", project.parent / "repair"], 2),
         ("verify", r.pipeline("dataform", project.parent / "nothing"), 3),
     ):
         code, out, err = r.run(operation, args)

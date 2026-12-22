@@ -622,7 +622,8 @@ inductive Directive where
   /-- The requirement is written in Lean; purpose and background go into documentation
   comments. No natural-language requirement file is produced. -/
   | writeLean
-  /-- An ambiguity is put to the person; it is not resolved by choosing a reading. -/
+  /-- An ambiguity is put to the person; it is not resolved by choosing a reading. Documents
+  that contradict each other are such an ambiguity. -/
   | askWhenAmbiguous
   /-- The title of a requirement is a sentence that says what has to hold; it is not a
   noun or the name of a function. The requirement is told apart from its conditions:
@@ -662,7 +663,8 @@ inductive Directive where
   readings (docs/lean-spec-conventions.md §14). -/
   | makeReviewable
   /-- Requirements that are not being changed keep their keys, statements and
-  assumptions. -/
+  assumptions; a retired key names nothing else later; the project as it was is kept, built,
+  for the difference the reviewers see. -/
   | keepUnchangedRequirements
   /-- Prove the generated goal as given; do not restate it. -/
   | proveGivenGoal
@@ -690,15 +692,18 @@ inductive Directive where
   contradiction and the proof method for what is missing. The report says which of the two it
   is, and never presents a failed proof of satisfiability as a proved contradiction. -/
   | investigateSatisfiability
-  /-- An assumption proposed so that a goal becomes provable comes with the reason it is
-  believed to hold and with how it can be confirmed outside (a test or an assertion of the
-  pipeline, for example); adding it is the owner's decision. -/
+  /-- What is reported about a premise the AI introduces, and who decides about it.
+  `Directive.text` is the only place this rule is written out: the instructions, the work
+  package and `describe` print it, the skill points to it. -/
   | justifyAddedPremise
   /-- A change of the SQL (the implementation) and a change of the business requirement are
   kept apart; which of the two is at fault is put to the people who own them. -/
   | separateImplementationAndRequirement
   /-- What the present SQL does is not taken as the business requirement: a requirement is
-  written from what the people who use the table need, not copied from the query. -/
+  written from what the people who use the table need, not copied from the query. Examining the
+  source and the compiled artifacts of an existing pipeline is allowed and is the AI's own work:
+  Flowtract hands them over in no task about a requirement
+  (`Cli.authoring_takes_no_pipeline`). -/
   | sqlIsNotTheRequirement
   /-- A counterexample uses as few rows and as simple values as show the violation; no formal
   minimality is asked for. -/
@@ -723,15 +728,15 @@ sentences; the rule decides nothing and no check reads it.
 この文は判定に使われない。 -/
 def Directive.text : Directive → String
   | .useListedDefinitions => "Use only the definitions, types and library modules the package lists (and the Lean standard library)."
-  | .stayWithinSupport => "What is outside the supported fragment is reported as unsupported; it is never worked around or approximated."
+  | .stayWithinSupport => "What is outside the supported fragment is reported as unsupported; it is never worked around or approximated. " ++ Cli.assertionDependency ++ "."
   | .writeLean => "The requirement is written in Lean; purpose and background go into documentation comments. No natural-language requirement file is produced."
-  | .askWhenAmbiguous => "An ambiguity is put to the person who owns the requirement; it is not resolved by choosing a reading."
+  | .askWhenAmbiguous => "An ambiguity is put to the person who owns the requirement; it is not resolved by choosing a reading. The same holds when documents contradict each other: formalize what they agree on, write the disputed point as a condition without a proposition with the question as the reason, and report the question with both places. Never write a requirement or an assumption that takes both to be true."
   | .stateWhatMustHold => "The title of a requirement is a sentence that says what has to hold. Each condition says concretely what must be the case and names the statements that express it; a condition without a statement stays visibly without one."
   | .connectToPurpose => "Where the project writes purposes, goals and means, a requirement is listed under the means it makes work, and its purpose text says why. Nothing is linked only to fill the tree."
   | .explainAndCompare => "Definitions and variables carry, in documentation comments, the meaning and an example a reader needs. Before reporting, every text is read against its statement; a text that says more, less or something else is corrected or reported."
-  | .describeByRole => "What is written for people goes under its role (summary, scope, out of scope, what to confirm outside, limits, trust boundary). Writing a usage scene for every condition is a required step: who, in which situation, wants to do what. A scene is not invented: if it is not known, ask the person; until then leave the field empty and report it."
-  | .makeReviewable => "A specification is finished only when a person who cannot read Lean can review it: a human title for every formal proposition (`題名:`), words for the definitions it uses (`reading_noun`, `reading_phrase`), names for variables (`reading_names`), `reading_keep` with a reason; their forms are in the instructions of the work package. Run `flowtract docs` and work through the classes `missing` and `metadata` of `quality.json` for the target. The quality check is not a verification."
-  | .keepUnchangedRequirements => "Requirements that are not being changed keep their identifiers, statements and assumptions."
+  | .describeByRole => "What is written for people goes under its role (summary, scope, out of scope, what to confirm outside, limits, trust boundary). Writing a usage scene for every condition is a required step: who, in which situation, wants to do what. A scene is not invented: if it is not known, ask the person. If nobody can be asked, leave the field empty and tell the user which conditions have none; the step is then done."
+  | .makeReviewable => "A specification is finished only when a person who cannot read Lean can review it: a human title for every formal proposition (`題名:`), words for the definitions it uses (`reading_noun`, `reading_phrase`), names for variables (`reading_names`), `reading_keep` with a reason; their forms are in the instructions of the work package. Run `flowtract docs` and work through the classes `missing` and `metadata` of `quality.json` for the target; what the class `confirm` lists stays as it is when it is right. The quality check is not a verification."
+  | .keepUnchangedRequirements => "Requirements that are not being changed keep their identifiers, statements and assumptions, and the identifier of a retired requirement or proposition is not given to another one. Before the first change, keep a copy of the built Lean project (with its `.lake`): `flowtract docs … --baseline <that copy>` shows the people who review what changed."
   | .proveGivenGoal => "Prove the generated goal as given; do not restate it, and do not edit the generated module."
   | .noProofShortcut => "No omitted proof, no additional axiom, no evaluation that bypasses the kernel: the proof must pass the kernel check and the axiom audit."
   | .stopIfUnavailable => "Do not work from a package that lists unavailable content (`usable` is false); report what is missing."
@@ -739,11 +744,11 @@ def Directive.text : Directive → String
   | .checkBeforeReporting => "Run the check on the product and correct it from the reported problems before reporting."
   | .reportOpenItems => "Report what Flowtract does not judge (listed under `notJudged`), so that people review it."
   | .neverWeakenToProve => "Never weaken, narrow or remove a requirement, a condition, a statement or an assumption in order to make a proof pass. Such a change is a change of the requirement, which its owner decides."
-  | .unprovedIsNotViolation => "A proof that could not be written is not a violation of the requirement. Only a counterexample that `flowtract verify` confirmed shows a violation, and only in the formal model."
-  | .investigateSatisfiability => "If the satisfiability goal of a set of assumptions cannot be proved, examine whether the assumptions contradict each other and whether the proof method is missing something. Report a contradiction only when you proved it in Lean; otherwise report that satisfiability is unproved, with the cause you suspect and what you tried. A failed proof of satisfiability is never a proved contradiction."
-  | .justifyAddedPremise => "If an additional assumption would make a goal provable, propose it with the reason it is believed to hold and how it can be confirmed outside (a test or an assertion of the pipeline, for example). Adding it is the owner's decision."
+  | .unprovedIsNotViolation => "A proof that could not be written is not a violation of the requirement. Only a counterexample that `flowtract verify` confirmed shows a violation, and only in the formal model. After a change of the SQL every proposition can be reported as not proved, for a right change and a wrong one alike. To judge several proposals for the SQL, verify each in a copy of its own (pipeline, compiled artifacts, Lean project) and give for each a proof or a confirmed counterexample; without either, say that it is undecided."
+  | .investigateSatisfiability => "If the satisfiability goal of a set of assumptions cannot be proved, examine whether the assumptions contradict each other and whether the proof method is missing something. Report a contradiction only when you proved it in Lean; otherwise report that satisfiability is unproved, with the cause you suspect and what you tried. A failed proof of satisfiability is never a proved contradiction. Write the witness with at least one row in every table the assumptions speak about: empty tables satisfy most assumptions, and Flowtract accepts such a witness although it does not show that the assumptions can hold on data. If you find a witness with empty tables only, tell the user."
+  | .justifyAddedPremise => "If a goal needs a premise the specification does not state, you may propose it and write a proof under it in a working copy; adding it to the specification is the owner's decision. For every premise you introduce, report (a) why the proof needs it; (b) the ground for believing it; (c) which inputs the guarantee no longer covers because of it: a premise can narrow what is guaranteed; (d) how it can be confirmed on the real data (a test or an assertion of the pipeline, for example; do not name a Dataform assertion in the `dependencies` of a table under verification, which puts the table outside the supported range: let it stand beside the table, and tell the user that their procedure has to stop the use of the table when it fails); (e) of which kind it is, naming every kind that applies: already guaranteed by the business; guaranteed by a schema or an external system; newly proposed by you for the proof; to be confirmed on real data or by an outside test; needing a judgement of the business, validity not confirmed. The first two kinds need a source you can name. That a proof succeeds under a premise confirms neither the premise nor that it is right for the business: leave that judgement to the people who own the requirement. Never add or change a premise silently, or only to keep an existing proof passing."
   | .separateImplementationAndRequirement => "Keep a change of the SQL (the implementation) apart from a change of the business requirement. When the two disagree, put the question which one is at fault to the people who own them."
-  | .sqlIsNotTheRequirement => "Do not take what the present SQL does as the business requirement: write the requirement from what the readers of the table need, not by copying the query. The usual case is NULL: that the query drops or keeps a row because a column is NULL (`WHERE NOT x` drops it when x is NULL), or gives NULL, is a fact of the SQL and not a decision of anyone. Ask what the readers want for NULL; until it is answered, write it as a condition without a proposition, with the open question as the reason, and not into the statement or its wording as if it were decided."
+  | .sqlIsNotTheRequirement => "To learn what an existing pipeline does, read its source code and compiled artifacts yourself. Do not take what the present SQL does as the business requirement: write the requirement from what the readers of the table need, not by copying the query. The usual case is NULL: that the query drops or keeps a row because a column is NULL (`WHERE NOT x` drops it when x is NULL), or gives NULL, is a fact of the SQL and not a decision of anyone. Ask what the readers want for NULL; until it is answered, write it as a condition without a proposition, with the open question as the reason, and not into the statement or its wording as if it were decided."
   | .smallCounterexamples => "A counterexample uses as few rows and as simple values as show the violation. No formal minimality is required."
   | .noEnvironmentData => "Put no information specific to an environment (project or dataset ids, accounts, local paths, credentials) and no real data into the products unless it is needed and permitted."
   | .listCompileConditions => "Where compile variables, the date, environment variables or other conditions can change the compiled SQL, list the conditions that could matter so that people decide which compiled artifacts to verify. Only the artifacts given are verified."
@@ -849,7 +854,7 @@ def NotJudged.text : NotJudged → String
 
 /-- The text of a step of the work. -/
 def Step.text : Step → String
-  | .compile => "Compile the pipeline with Dataform or dbt, outside Flowtract, and again after every change of its code or of what the compiled SQL depends on (writing or changing a requirement needs no compiled artifact; proving and verifying do)."
+  | .compile => "Compile the pipeline with Dataform or dbt, outside Flowtract, and again after every change of its code or of what the compiled SQL depends on (writing or changing a requirement needs no compiled artifact; proving and verifying do). For dbt use `dbt compile` without `--no-introspect`, `--empty` or a selection: such results are refused."
   | .getPackage => "Get the work package of the task (`flowtract instruct`)."
   | .produce => "Write the product (a requirement draft or proofs) in the Lean project."
   | .check => "Check the product (`flowtract check`); a passing check is not a verification."

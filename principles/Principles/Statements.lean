@@ -45,6 +45,27 @@ theorem written_proof_counts_after_check (i : Verify.Input)
       ∃ d, ∃ en ∈ Verify.entries i, en.witnesses (i.spec.statedFor p) d = true :=
   Verify.established_accepted i _ h
 
+/-- 題名: 外部 AI の作業について、コマンドの説明と作業パッケージは、同じ規則を同じ順で挙げ、説明の側の文は、規則ごとに 1 つ定めた文である
+
+What `describe` says about a task lists the rules the work package of that task lists, in the same
+order, each with the one text the specification gives the rule.
+
+モデルの限界: コマンドの説明と作業パッケージを作る定義についての保証。作業パッケージが持つのは規則の一覧で、その文を書き出すのは、この命題の外の定義である。README や Skill のような文書に書かれた文が、この規則と一致することは述べない。
+
+変数:
+* `c` — 成果物を検査するための検査器
+* `ctx` — 作業パッケージの材料になる、ツールとプロジェクトの情報
+* `w` — 外部 AI に渡す作業。例: 対象 `sales_daily` の要件を新しく書く作業
+* `d` — コマンドの説明の、その作業についての部分 -/
+theorem task_rules_have_one_source (c : Checkers) (ctx : Assist.Context) (w : Assist.Work) :
+    ∃ d ∈ Assist.workDescription.tasks, d.task = w.task ∧
+      d.directives = (Assist.package c ctx w).directives.map fun r => (r, r.text) := by
+  obtain ⟨d, hd, ht, hr, htext, _⟩ := Assist.workDescription_task w.task
+  refine ⟨d, hd, ht, ?_⟩
+  rw [(Assist.package_current c ctx w).2.2.2.2.2.2.1, ← hr, List.map_map]
+  refine (List.map_id _).symm.trans (List.map_congr_left fun x hx => ?_)
+  exact Prod.ext rfl (htext x hx)
+
 /-! ## B. Development driven by the formal specification -/
 
 /-- 題名: 要件が「証明済み」と示されるなら、形式命題の無い条件は 1 つも無い

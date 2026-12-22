@@ -95,8 +95,6 @@ def formGap (inv : Cli.Invocation) : Option String :=
     | some .formalize | some .amend =>
       if (inv.get .project).isNone then
         some "this version gives the work package of a requirement for a Lean project only (--project and --target); a project is prepared with flowtract init"
-      else if (inv.get .compiled).isSome then
-        some "this version gives the work package of a requirement without a pipeline: leave out --compiled and the three axes (flowtract translate shows what the present SQL does; it is not the requirement)"
       else none
     | some .repair =>
       if Cli.artifactOf inv.options == some .proof then
@@ -112,7 +110,7 @@ one form takes: the other combinations end with 4 (not supported in this version
 (wrong use). -/
 def builtForms : List String :=
   ["instruct --task prove: with a pipeline (--project, --compiled [--compiled-incremental, --compiled-full-refresh], --target, --framework, --dialect, --engine).",
-   "instruct --task formalize | amend: with --project and --target, without a pipeline (with --compiled: 4; flowtract read and flowtract translate show what the present SQL does, as facts, not as the requirement).",
+   "instruct --task formalize | amend: with --project and --target, without a pipeline (--compiled and the three axes are wrong use there: 2; to learn what an existing pipeline does, read its source and compiled artifacts yourself, or use flowtract read and flowtract translate: these are facts about the SQL, not the requirement).",
    "instruct --task repair --artifact requirement: with --project [--target]; --artifact proof: 4 (flowtract check --artifact proof lists the problems, flowtract instruct --task prove gives the goals again).",
    "check --artifact requirement: --project [--target]; check --artifact proof and verify: with a pipeline, as instruct --task prove.",
    "--requirements (a specification outside the project): 4 in check, instruct and verify.",
@@ -133,7 +131,7 @@ def supportedSql : List String :=
   ["One SELECT list over one table (or view of the project), with an optional WHERE; the pipe form FROM t |> WHERE c |> SELECT cols of the same query too. Each table of the dependency closure is such a query; several of them may stand one after the other.",
    "Values of type BOOL and INT64, NULL included, and literals of these types. A table may have columns of other types as long as the query does not read them.",
    "Functions and operators: " ++ ", ".intercalate supportedFunctions ++ "; AND and OR with exactly two operands (a AND b AND c is refused, (a AND b) AND c is read); the form SAFE.<function> only where it is registered. Every other function is refused, also one that could be written with these (> is refused, 0 < x is read).",
-   "Among what is refused (exit code 4): JOIN, GROUP BY and aggregate functions, DISTINCT, window functions, UNION, WITH, subqueries, UNNEST, ORDER BY, LIMIT, CASE, IF, COALESCE, CAST; incremental tables; materialized views; a view over a table as the target; a view whose query can fail.",
+   "Among what is refused (exit code 4): JOIN, GROUP BY and aggregate functions, DISTINCT, window functions, UNION, WITH, subqueries, UNNEST, ORDER BY, LIMIT, CASE, IF, COALESCE, CAST; incremental tables; materialized views; a table that depends on an assertion or an operation; a view over a table as the target; a view whose query can fail.",
    "To find out for a pipeline: flowtract translate (it converts, and proves nothing), before a requirement is proved. What it refuses is reported to the people who own the pipeline; the SQL is not rewritten only to get past it."]
 
 -- Every function the reader accepts has a word.
@@ -145,11 +143,17 @@ def built (op : String) (opts : List (String × String)) : Bool :=
   | .ok inv => (formGap inv).isNone
   | .error _ => false
 
-/-- Whether a command line is wrong use or not built. -/
+/-- Whether a command line is accepted and not built; false for a command line that is wrong use. -/
 def notBuilt (op : String) (opts : List (String × String)) : Bool :=
   match Cli.parse ⟨op, opts⟩ with
   | .ok inv => (formGap inv).isSome
   | .error _ => false
+
+/-- Whether a command line is wrong use. -/
+def refused (op : String) (opts : List (String × String)) : Bool :=
+  match Cli.parse ⟨op, opts⟩ with
+  | .ok _ => false
+  | .error _ => true
 
 -- One invocation per line of `builtForms`, judged by `formGap` (run when this module is built).
 private def pipe : List (String × String) :=
@@ -157,7 +161,8 @@ private def pipe : List (String × String) :=
 #guard built "instruct" ([("task", "prove")] ++ pipe)
 #guard built "instruct" [("task", "formalize"), ("project", "p"), ("target", "a.b.c")]
 #guard built "instruct" [("task", "amend"), ("project", "p"), ("target", "a.b.c")]
-#guard notBuilt "instruct" ([("task", "formalize")] ++ pipe)
+#guard refused "instruct" ([("task", "formalize")] ++ pipe)
+#guard refused "instruct" ([("task", "amend")] ++ pipe)
 #guard built "instruct" [("task", "repair"), ("artifact", "requirement"), ("project", "p")]
 #guard built "instruct" [("task", "repair"), ("artifact", "requirement"), ("project", "p"), ("target", "a.b.c")]
 #guard notBuilt "instruct" ([("task", "repair"), ("artifact", "proof")] ++ pipe)

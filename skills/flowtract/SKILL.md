@@ -55,20 +55,21 @@ in a pipe it replaces characters outside ASCII without an error.
   --target <full table name> --out <dir>`. `flowtract read ... --target <name>` (the closure and the
   external inputs) and `flowtract translate ...` (the output columns of the present SQL, the declared
   schemas it reads, or why it is not supported: exit code 4; then report it, and do not rewrite the SQL
-  only to get past it) give the facts of the present SQL. Ask the people
+  only to get past it) give the facts of the present SQL; read the source and the compiled artifacts
+  yourself where you need more (`instruct` takes none for this task). Ask the people
   who own the table what they need; the present SQL shows what the table does, not what it must do. The usual case is NULL (a row the
   `WHERE` drops because a column is NULL): ask what they want, and until then write it as a condition
-  without a proposition. Write a usage scene for every
-  condition (ask; never invent one). Then `flowtract check --artifact requirement --project <dir>
+  without a proposition. Every condition gets a
+  usage scene (rule `describeByRole`). Then `flowtract check --artifact requirement --project <dir>
   --target <name>`, and `flowtract instruct --task repair --artifact requirement ...` if it reports
   problems.
 - **Change requirements**: `flowtract instruct --task amend --project <dir> --target <name>
   --out <dir>`, also to add, change or retire a requirement, a condition or an assumption. Keep
   unchanged requirements as they are. An assumption that several requirements or normal execution
   need goes into the common assumptions, any other to its proposition; a definition can be shared
-  between final tables. Report every added assumption with why it is valid and how to confirm it
-  outside. For the review, show the difference: `flowtract docs ... --baseline <a built copy of
-  the Lean project as it was before the change>`. Then prove and verify again.
+  between final tables. For every premise you introduce, here or
+  while proving, report what the rule `justifyAddedPremise` asks for (`describe` prints it). For the review, show the difference: `flowtract docs ... --baseline <copy>`
+  (the copy the rule `keepUnchangedRequirements` asks for). Then prove and verify again.
 - **Conditions that cannot be formalized yet**: write the condition in words without a proposition,
   with the reason (`notFormal`) and how it can be confirmed (`confirm`) in its description. It stays
   visible as not formalized in the report and the catalog; never call it verified.
@@ -78,7 +79,8 @@ in a pipe it replaces characters outside ASCII without an error.
   `flowtract verify`. If satisfiability of the assumptions cannot be proved, look for a
   contradiction or a missing piece; report a contradiction only when you proved it in Lean,
   otherwise say that satisfiability is unproved, what you suspect and what you tried. A proof you
-  could not find is not a contradiction and not a violation.
+  could not find is not a contradiction and not a violation. If a proof needs a premise the
+  specification does not state, follow the rule `justifyAddedPremise`.
 - **A goal is false**: write a counterexample with as little and as simple data as shows the
   violation; `check --artifact proof` and `verify` check it. Tell the user whether the SQL or the
   requirement looks wrong; they decide.
@@ -90,7 +92,8 @@ in a pipe it replaces characters outside ASCII without an error.
   verify, without --project and --target> --out <catalogs>/<name>` (without the pipeline
   options the agreement with the present SQL cannot be confirmed) and `flowtract docs-site --catalogs <catalogs> --out
   <site>`; people open `<site>/flowtract-catalog.html`, a single file. The catalog says whether a
-  saved result agrees with the present specification and SQL or asks for a new verification. Saved
+  saved result agrees with the present specification and SQL or asks for a new verification. A run that ends
+  without a report saves nothing, and an older file stays where it is. Saved
   results, the page, the work package and `Goals.lean` hold SQL, schemas, requirement texts and the
   data of counterexamples, which may be confidential: say so before the user commits or shares them.
 - **Readability of the specification**: `flowtract docs` writes `quality.json`; fix the rows of
@@ -100,5 +103,6 @@ in a pipe it replaces characters outside ASCII without an error.
 
 Always say: what was verified (exit code 0 of `verify` only), what is assumed and must be
 confirmed outside, which conditions have no formal proposition, which compile conditions were
-not verified, and what you could not do. Never call anything verified that `verify` did not
+not verified, every premise you introduced (as the rule `justifyAddedPremise` asks), and what you
+could not do. Never call anything verified that `verify` did not
 establish.

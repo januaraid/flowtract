@@ -28,12 +28,16 @@ change without changing the contract.
   artifacts, named with the options of `translate` (`compiled`, and for dbt
   `compiled-incremental` and `compiled-full-refresh`), and the current Lean specification
   in the Lean project `project` (`verify_names_artifacts`). `check` and `instruct` take
-  the same options when they are about a pipeline. Flowtract fetches no sources, chooses
+  the same options when they are about a pipeline (checking, proving, repairing a proof).
+  Flowtract fetches no sources, chooses
   no commit and runs no compiler.
 * The Lean specification may lie in the project itself or in another directory
   (`Invocation.requirementsRoot`); nothing requires either to be a Git repository.
 * A requirement is **authored** without a pipeline: `instruct` for a new requirement
-  takes the target, for an amendment also the directory of the specification (`taskOk`);
+  takes the target, for an amendment also the directory of the specification (`taskOk`), for a
+  repair the kind of product;
+  naming a pipeline there is wrong use (`authoring_takes_no_pipeline`): what an existing
+  pipeline does is examined by the external AI and people themselves, and is not the requirement.
   `check` without a pipeline checks a requirement draft structurally. The option
   `artifact` names the kind of product (`requirement` or `proof`); a proof is checked
   only with a pipeline (`selectionOk`). Flowtract takes no
@@ -503,7 +507,7 @@ inductive UsageError where
   | missingOption (opt : Opt)
   | invalidValue (opt : Opt) (value : String)
   /-- `instruct` and `check` name one pipeline completely or none; and `instruct` is given
-  what its task needs. -/
+  what its task needs, and no pipeline where its task takes none. -/
   | incompleteSelection
   deriving DecidableEq, Repr
 
@@ -667,12 +671,14 @@ def selectionOf (gs : List Opt) : Option Selection :=
 /-- What a task needs to be told. A **new** requirement is written for a target: no
 pipeline, no verification request. **Amending** needs, in addition, where the current
 specification is: the directory that holds it, or the Lean project whose requirement systems it
-is. Proving is about one pipeline. Repairing is about one product; a proof is repaired against
+is. Neither takes a pipeline, and neither does repairing a requirement (`selectionOk`, `authoring_takes_no_pipeline`): an external AI that wants to know
+what a pipeline does now reads its source and its compiled artifacts itself. Proving is about one pipeline. Repairing is about one product; a proof is repaired against
 the goals of one pipeline, as it is checked (`selectionOk`). -/
 def taskOk (t : Task) (gs : List Opt) (sel : Selection) : Bool :=
   match t with
-  | .formalize => gs.contains .target
-  | .amend => gs.contains .target && (gs.contains .requirements || gs.contains .project)
+  | .formalize => gs.contains .target && sel == .none
+  | .amend =>
+    gs.contains .target && (gs.contains .requirements || gs.contains .project) && sel == .none
   | .prove => sel != .none
   | .repair => gs.contains .artifact
 
@@ -710,7 +716,7 @@ def selectionOk (op : Operation) (opts : List (Opt × String)) : Bool :=
     | none => false
     | some sel =>
       match taskOf opts with
-      | some t => taskOk t gs sel && (t != .repair || artifactOf opts != some .proof || sel == .pipeline)
+      | some t => taskOk t gs sel && (t != .repair || (artifactOf opts).all fun k => (k == .proof) == (sel == .pipeline))
       | none => true
   | .check =>
     match selectionOf gs with
@@ -1260,6 +1266,47 @@ theorem verify_names_artifacts (raw : Raw) (inv : Invocation) (h : parse raw = .
   obtain ⟨_, _, hw⟩ := (parse_ok_iff raw inv).1 h
   exact ⟨lookup_of_mem (hw.complete .compiled (by rw [hop]; decide)),
     lookup_of_mem (hw.complete .target (by rw [hop]; decide))⟩
+
+/-- 題名: 要件を書く作業（新規作成、変更、下書きの修正）の呼び出しは、パイプラインを指すオプションが 1 つでもあれば受け付けられない
+
+**An accepted request for writing, changing or repairing a requirement names no pipeline**: neither an axis
+nor a compiled artifact. What the present SQL does is therefore never handed over by this
+operation as if it were material of the requirement.
+
+変数:
+* `raw` — コマンドラインに打たれたままの入力。例: 操作の語 `instruct` と `(task, formalize)` などの組の並び
+* `inv` — その入力から得られるコマンドの呼び出し
+* `o` — パイプラインを指すオプション。例: `--compiled` -/
+theorem authoring_takes_no_pipeline (raw : Raw) (inv : Invocation) (h : parse raw = .ok inv)
+    (hop : inv.operation = .instruct)
+    (ht : taskOf inv.options = some .formalize ∨ taskOf inv.options = some .amend ∨
+      taskOf inv.options = some .repair ∧ artifactOf inv.options = some .requirement) :
+    ∀ o ∈ [Opt.framework, .dialect, .engine, .compiled, .compiledIncremental, .compiledFullRefresh],
+      inv.get o = none := by
+  obtain ⟨_, _, hw⟩ := (parse_ok_iff raw inv).1 h
+  have hs := hw.selection
+  have key : selectionOf (inv.options.map (·.1)) = some .none := by
+    rw [hop] at hs
+    simp only [selectionOk] at hs
+    cases hsel : selectionOf (inv.options.map (·.1)) with
+    | none => simp [hsel] at hs
+    | some sel =>
+      cases sel with
+      | none => rfl
+      | pipeline => rcases ht with ht | ht | ⟨ht, ha⟩ <;> simp_all [taskOk]
+  have hall : ∀ o ∈ axisOpts ++ [Opt.compiled, .compiledIncremental, .compiledFullRefresh],
+      o ∉ inv.options.map (·.1) := by
+    unfold selectionOf at key
+    split at key
+    · rename_i hc
+      intro o ho
+      simpa using List.all_eq_true.1 hc o ho
+    · split at key <;> simp at key
+  intro o ho
+  have hn := hall o (by simpa [axisOpts] using ho)
+  cases hg : inv.get o with
+  | none => rfl
+  | some v => exact absurd (List.mem_map_of_mem (f := (·.1)) (lookup_mem hg)) hn
 
 /-! ## Outcomes and exit codes -/
 
@@ -1845,6 +1892,14 @@ structure OperationDoc where
 def exitClasses : List ExitClass :=
   [.success, .notEstablished, .usage, .unusableInput, .unsupported, .failure]
 
+/-- What to say of an assertion that a table names among its dependencies: the refusal of `read` and the
+rule for external AI (`Assist.Directive.stayWithinSupport`) use this one text.
+
+意味: 依存先に挙げられたアサーションについての文。対象にするにはその依存を外すことになるが、外すと何が失われ、
+誰が決めるかを述べる。 -/
+def assertionDependency : String :=
+  "A table that depends on an assertion is outside the supported range; an assertion that no table names in its dependencies does not stand in the way. But a dependency on it is a protection: without it, a failing assertion no longer stops the tables after it. Whether to remove it is decided by the people who own the pipeline; never remove it only to get a verification"
+
 /-- The notes of the self-description: what a user of the command line has to know that
 the tables do not say. Fixed sentences.
 
@@ -1852,7 +1907,8 @@ the tables do not say. Fixed sentences.
 おくべきことを、決まった文で述べる。信頼境界（Flowtract 自身が行うことと、利用者が与えた Lean の
 コードが行うことの違い）と、資源の上限の既定値が暫定であることを含む。 -/
 def usageNotes : List String :=
-  ["Flowtract itself does not modify its input files, writes outside its build area `.flowtract` only into the output directory that is named (and, for `upgrade --apply yes` only, `lakefile.toml` and `lean-toolchain` of the named project), replaces an existing file there only with the explicit option or by generating again a generated file nobody changed (`init` never replaces one), communicates with nothing outside, and neither connects to a database nor runs SQL.",
+  ["--out names a directory, not a file (in `translate` too), and so does --save-result of `verify`.",
+   "Flowtract itself does not modify its input files, writes outside its build area `.flowtract` only into the output directory that is named (and, for `upgrade --apply yes` only, `lakefile.toml` and `lean-toolchain` of the named project), replaces an existing file there only with the explicit option or by generating again a generated file nobody changed (`init` never replaces one), communicates with nothing outside, and neither connects to a database nor runs SQL.",
    "The operations check and verify let Lean elaborate and check the Lean code of the specification and of the proofs; docs runs the model generator, which loads the compiled Lean modules of the project. Flowtract does not restrict the side effects of that code and requires no isolation mechanism. Run these operations only on code you trust, or inside an isolated environment that you or your organization prepare.",
    "Isolation of the environment and logical soundness of proofs are different matters: the kernel check and the audit of axioms are applied in every environment.",
    "The default resource limits are provisional. Exceeding a limit or an interruption ends the run with exit code 5; it is neither a failed requirement nor a counterexample."]

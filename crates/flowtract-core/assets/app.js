@@ -1673,6 +1673,46 @@
 
   /* ---------- the frame ---------- */
   var side, drawerBtn, projBox;
+  /* The width of the navigation: the reader drags its edge or moves it with the arrow keys. It holds for every screen,
+   * because the frame is drawn once, and for the next visit where the browser keeps it. The style limits it to a part of
+   * the window; on a narrow screen the navigation is a drawer and has no edge to move. */
+  var grip = null, SIDE = { key: 'flowtract.side.width', least: 200, most: 640, usual: 280, step: 16 };
+  function sideMost() { return Math.max(SIDE.least, Math.min(SIDE.most, Math.floor(window.innerWidth * (panel.isOpen() && window.innerWidth >= 1180 ? 0.3 : 0.4)))); }
+  function setSide(w, keep) {
+    w = Math.round(Math.max(SIDE.least, Math.min(sideMost(), w)));
+    document.documentElement.style.setProperty('--side', w + 'px');
+    sayWidth();
+    if (keep) try { window.localStorage.setItem(SIDE.key, String(w)); } catch (e) { /* the width lasts for this visit only */ }
+  }
+  function sayWidth() { grip.setAttribute('aria-valuemax', sideMost()); grip.setAttribute('aria-valuenow', Math.round(side.getBoundingClientRect().width) || SIDE.usual); }
+  function restoreSide() {
+    var s = null;
+    try { s = window.localStorage.getItem(SIDE.key); } catch (e) { s = null; }
+    var w = /^[0-9]{3}$/.test(s || '') ? Number(s) : SIDE.usual;
+    // not limited to this window: a width chosen in a wide window is there again when the window is wide again
+    document.documentElement.style.setProperty('--side', Math.max(SIDE.least, Math.min(SIDE.most, w)) + 'px');
+    sayWidth();
+  }
+  function gripEl() {
+    var g = h('div', { id: 'grip', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-controls': 'side', 'aria-label': '横の一覧の幅', 'aria-valuemin': SIDE.least, title: 'ドラッグか、左右の矢印キーで、一覧の幅を変える' });
+    var from = null;
+    g.addEventListener('pointerdown', function (ev) {
+      if (ev.button !== 0) return;
+      ev.preventDefault(); g.focus({ preventScroll: true });
+      from = { x: ev.clientX, w: side.getBoundingClientRect().width, moved: false }; g.classList.add('on');
+      try { g.setPointerCapture(ev.pointerId); } catch (e) { /* the edge follows while the pointer is on it */ }
+    });
+    g.addEventListener('pointermove', function (ev) { if (from && (from.moved || ev.clientX !== from.x)) { from.moved = true; setSide(from.w + ev.clientX - from.x, false); } });
+    // an edge that was only pressed keeps the chosen width, which a small window may show narrower than it is
+    function end() { if (!from) return; var moved = from.moved; from = null; g.classList.remove('on'); if (moved) setSide(side.getBoundingClientRect().width, true); }
+    g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end); g.addEventListener('lostpointercapture', end);
+    g.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight' || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      ev.preventDefault(); setSide(side.getBoundingClientRect().width + (ev.key === 'ArrowLeft' ? -SIDE.step : SIDE.step), true);
+    });
+    window.addEventListener('resize', sayWidth); g.addEventListener('focus', sayWidth);
+    return g;
+  }
   function frame() {
     var app = document.getElementById('app'); app.textContent = '';
     drawerBtn = h('button', { type: 'button', class: 'menu', 'aria-expanded': 'false', 'aria-controls': 'side' }, '☰ 一覧');
@@ -1684,7 +1724,9 @@
     side = h('nav', { id: 'side', 'aria-label': 'ナビゲーション' });
     main = h('main', { id: 'main', tabindex: '-1' });
     panel = new Panel();
-    app.appendChild(h('div', { class: 'body' }, side, main, panel.el));
+    grip = gripEl();
+    app.appendChild(h('div', { class: 'body' }, side, grip, main, panel.el));
+    restoreSide();
     side.addEventListener('click', function (ev) { if (ev.target.closest && ev.target.closest('a')) { document.body.classList.remove('drawer'); drawerBtn.setAttribute('aria-expanded', 'false'); } });
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape') {
@@ -2184,20 +2226,49 @@
 
   /* ---------- routing ---------- */
   var turn = 0, lastRoute = null;
-  /* The reading position of every page is kept in its own history entry, so that Back returns to it (also on a page
-   * reached by an address with a condition, whose anchor would otherwise win). Only a drawn page records its position. */
+  /* The reading position of every page, and what the reader opened on it, are kept in its own history entry, so that Back
+   * returns to them (also on a page reached by an address with a condition, whose anchor would otherwise win). Only a
+   * drawn page records them. A block is named by its place in the page, counted from the nearest element with an id: the
+   * page is built in the same order every time. */
   var drawn = null, scrollTimer = null;
+  function blocksOfPage() { return Array.prototype.slice.call(main.querySelectorAll('details, .techb, .fd')); }
+  /* differs from the first display: a block that is open, a line of a reading whose inner lines are folded away */
+  function isTurned(e) { return e.tagName === 'DETAILS' ? e.open : e.getAttribute('aria-expanded') === (e.classList.contains('fd') ? 'false' : 'true'); }
+  function placeOf(e) {
+    var k = '';
+    for (; e !== main && !e.id; e = e.parentNode) k = '/' + Array.prototype.indexOf.call(e.parentNode.children, e) + k;
+    return (e === main ? '' : e.id) + k;
+  }
+  function recordPlace() {
+    if (drawn !== location.hash) return;
+    try { history.replaceState({ y: window.scrollY, h: location.hash, o: blocksOfPage().filter(isTurned).map(placeOf) }, ''); } catch (e) { /* the position is not kept */ }
+  }
   function keepPlace() {
     if (scrollTimer) return;
-    scrollTimer = setTimeout(function () {
-      scrollTimer = null;
-      if (drawn !== location.hash) return;
-      var open = Array.prototype.filter.call(main.querySelectorAll('.cond details[id]'), function (d) { return d.open; }).map(function (d) { return d.id; });
-      try { history.replaceState({ y: window.scrollY, h: location.hash, o: open }, ''); } catch (e) { /* the position is not kept */ }
-    }, 150);
+    scrollTimer = setTimeout(function () { scrollTimer = null; recordPlace(); }, 150);
+  }
+  /* Opens what was open and closes the rest, each block once, while the page fills; then the position is right. */
+  function returnTo(y, open, still, done) {
+    var seen = new Set(), rounds = 0, height = -1;
+    (function step() {
+      if (!still()) return;
+      var left = new Set(open), waiting = !!main.querySelector('.loading');
+      blocksOfPage().forEach(function (e) {
+        var want = left.delete(placeOf(e));
+        if (!seen.has(e) && isTurned(e) !== want) { if (e.tagName === 'DETAILS') e.open = want; else e.click(); }
+        seen.add(e);
+        if (want && e.tagName === 'DETAILS' && e.children.length < 2) waiting = true;
+      });
+      var now = main.scrollHeight;
+      window.scrollTo(0, y);
+      if (!waiting && !left.size && now === height || ++rounds > 100) { done(); return; }
+      height = now; setTimeout(step, 30);
+    })();
   }
   window.addEventListener('scroll', keepPlace);
   document.addEventListener('toggle', keepPlace, true);
+  // before a link leads away, whatever was opened last
+  document.addEventListener('click', function (ev) { if (ev.target.closest && ev.target.closest('a')) recordPlace(); }, true);
   function show() {
     drawn = null;
     var leftY = window.scrollY;
@@ -2209,7 +2280,7 @@
     // leaving the overview keeps its scroll position for the way back
     if (lastRoute && lastRoute.home && projects[lastRoute.home]) projects[lastRoute.home].then(function (P) { stateOf(P).y = leftY; saveState(P); });
     lastRoute = null;
-    if (parts[0] === 'selftest') { selftest(); return; }
+    if (parts[0] === 'selftest') { if (parts[1] === 'side') sideTest(); else selftest(); return; }
     if (parts[0] !== 'p' || !parts[1] || !/^[a-z0-9-]+$/.test(parts[1])) {
       sideFor(null); main.textContent = ''; main.appendChild(parts.length ? h('p', { class: 'warn' }, 'このアドレスに当たるページは無い。') : homePage()); window.scrollTo(0, 0); return;
     }
@@ -2248,9 +2319,9 @@
         if (my !== turn) return;
         main.textContent = '';
         main.appendChild(pg || h('p', { class: 'warn' }, 'このアドレスに当たるページは無い。'));
-        if (back != null && here !== 'home') {
-          // coming back to a page seen before: its reading position, after its readings are drawn
-          Promise.resolve(pg && pg.ready).then(function () { if (my === turn) { window.scrollTo(0, back); drawn = location.hash; } });
+        if (back != null) {
+          // coming back to a page seen before: what was open on it and its reading position, after its readings are drawn
+          Promise.resolve(pg && pg.ready).then(function () { returnTo(back, kept || [], function () { return my === turn; }, function () { drawn = location.hash; }); });
           main.focus({ preventScroll: true });
           return;
         }
@@ -2539,6 +2610,73 @@
     });
     chain.then(function () { stage.textContent = ''; out.textContent = JSON.stringify(result); document.title = 'selftest done'; },
       function (e) { result.error = String(e && e.stack || e); out.textContent = JSON.stringify(result); document.title = 'selftest done'; });
+  }
+
+  /* The self-check of the navigation, in a wide and in a narrow window (scripts/check_viewer.py): the edge is operated by
+   * events as a reader would, and what is compared is what is laid out, not the value that was set. */
+  function sideTest() {
+    var out = h('pre', { id: 'selftest' }, 'running'), result = { width: window.innerWidth, narrow: window.innerWidth <= 860, checks: 0, mismatches: [] };
+    document.body.appendChild(out);
+    var P = LIST.projects[0];
+    function ok(c, what) { result.checks++; if (!c) result.mismatches.push(what + ' (navigation ' + wide() + ' px of ' + window.innerWidth + ')'); }
+    function wide() { return Math.round(side.getBoundingClientRect().width); }
+    function near(a, b) { return Math.abs(a - b) <= 1; }
+    function stored() { return window.localStorage.getItem(SIDE.key); }
+    function go(hash) {
+      location.hash = hash;
+      return new Promise(function (done, no) {
+        var n = 0; (function look() { if (drawn === '#' + hash.replace(/^#/, '') && !main.querySelector('.wait')) done(); else if (++n > 600) no(new Error('the page ' + hash + ' was not drawn')); else setTimeout(look, 50); })();
+      });
+    }
+    function pull(to) {
+      var b = grip.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + 100;
+      function ev(t, cx) { grip.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 1, button: 0, buttons: t === 'pointerup' ? 0 : 1, clientX: cx, clientY: y })); }
+      ev('pointerdown', x); ev('pointermove', (x + to) / 2); ev('pointermove', to); ev('pointerup', to);
+    }
+    function key(k) { grip.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); }
+    function fits(what) {
+      ok(document.documentElement.scrollWidth <= window.innerWidth, what + ': the page is wider than the window');
+      if (!result.narrow) {
+        var g = grip.getBoundingClientRect(), s = side.getBoundingClientRect();
+        ok(near(g.left + g.width / 2, s.right), what + ': the edge to pull is not at the side of the navigation');
+        ok(near(main.getBoundingClientRect().left, s.right), what + ': the document does not begin beside the navigation');
+        ok(document.elementFromPoint(g.left + g.width / 2, g.top + 100) === grip, what + ': the edge to pull is covered');
+      }
+    }
+    var wideRun = function () {
+      ok(getComputedStyle(grip).display !== 'none' && grip.tabIndex === 0 && grip.getAttribute('role') === 'separator', 'the edge to pull is shown and can be reached with the keyboard');
+      ok(wide() === SIDE.usual, 'the usual width at the first visit'); fits('first');
+      pull(SIDE.usual + 60); ok(near(wide(), SIDE.usual + 60), 'pulled to the right by 60'); fits('pulled');
+      ok(stored() === String(wide()), 'the width is kept');
+      var w = wide(); key('ArrowLeft'); ok(near(wide(), w - SIDE.step), 'one key press to the left'); key('ArrowRight'); ok(near(wide(), w), 'one key press back');
+      ok(Number(grip.getAttribute('aria-valuenow')) === wide(), 'the width said to assistive technology');
+      pull(window.innerWidth - 5); ok(wide() <= SIDE.most && wide() <= window.innerWidth * 0.4 + 1 && wide() > w, 'pulled as far as it goes'); fits('widest');
+      pull(2); ok(wide() === SIDE.least, 'pushed together as far as it goes'); fits('least');
+      pull(320); ok(near(wide(), 320), 'pulled to 320');
+      var kept = stored();
+      return go(route('p', P.id, 'reqs')).then(function () { ok(near(wide(), 320), 'another screen: the width stays'); fits('list'); return go(route('p', P.id, 'r', '0')); }).then(function () {
+        var c = side.querySelector('a.cur');
+        ok(near(wide(), 320) && c && c.getAttribute('href') === route('p', P.id, 'r', '0'), 'a requirement: the width and the selected requirement');
+        pull(340); ok(near(wide(), 340) && location.hash === route('p', P.id, 'r', '0') && side.querySelector('a.cur') === c && c.isConnected, 'a change of the width leaves the screen and the selection');
+        document.documentElement.style.removeProperty('--side'); restoreSide(); ok(near(wide(), 340) && stored() !== kept, 'the kept width at the next visit');
+        window.localStorage.setItem(SIDE.key, '640'); restoreSide(); var b = grip.getBoundingClientRect();
+        ['pointerdown', 'pointerup'].forEach(function (t) { grip.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: 1, button: 0, clientX: b.left + 4, clientY: b.top + 100 })); });
+        ok(stored() === '640', 'pressing the edge without moving it leaves the kept width');
+        window.localStorage.setItem(SIDE.key, '9x'); restoreSide(); ok(wide() === SIDE.usual, 'a kept value that is no width is not used');
+      });
+    };
+    var narrowRun = function () {
+      window.localStorage.setItem(SIDE.key, '600'); restoreSide();
+      ok(getComputedStyle(grip).display === 'none' && getComputedStyle(side).display === 'none', 'a narrow window shows neither the navigation nor its edge');
+      ok(near(main.getBoundingClientRect().width, document.documentElement.clientWidth), 'the document has the whole width'); fits('narrow');
+      drawerBtn.click(); ok(wide() > 0 && wide() <= window.innerWidth * 0.88 + 1 && drawerBtn.getAttribute('aria-expanded') === 'true', 'the drawer opens inside the window'); fits('drawer');
+      var a = side.querySelector('ul.rq a'); ok(!!a, 'the drawer lists the requirements'); if (a) a.click();
+      ok(getComputedStyle(side).display === 'none', 'choosing a requirement closes the drawer');
+    };
+    go(route('p', P.id)).then(function () { return result.narrow ? narrowRun() : wideRun(); }).then(null, function (e) { result.error = String(e && e.stack || e); }).then(function () {
+      try { window.localStorage.removeItem(SIDE.key); } catch (e) { /* nothing was kept */ }
+      out.textContent = JSON.stringify(result); document.title = 'selftest done';
+    });
   }
 
   /* ---------- start ---------- */

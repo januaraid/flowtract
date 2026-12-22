@@ -191,7 +191,7 @@ flowtract instruct --task repair --artifact requirement --project flowtract [--t
 - `repair --artifact requirement`: `check --artifact requirement` が報告するのと同じ問題を、現行の要件体系と一緒に載せる。
   `--target` があれば `check` と同じ規則で要件体系を選び（無い・あいまいなら 3）、無ければプロジェクトの唯一の要件体系を使う（無い・複数なら 3）。
   `repair --artifact proof` は、この版では 4 で終わる（`check --artifact proof` と `instruct --task prove` を使う）。
-- `formalize`・`amend` に `--compiled` などのパイプラインのオプションを付けると 4（いまの SQL は要件ではない。SQL が何をするかは `flowtract translate` で見る）。
+- `formalize`・`amend`・`repair --artifact requirement` は、`--compiled` などのパイプラインのオプションを受け取らない（付けると、呼び出し方の誤り 2）。いまのパイプラインが何をするかは、外部の AI や人が、ソースコードとコンパイル成果物を自分で読むか、`flowtract read`・`flowtract translate` で調べる。調べて分かったことは実装の事実で、正しい業務要件とは限らない。
 - `--out` には、`flowtract-work-package.json`（形式 `flowtract-work-package/3`。`task` が `formalize`・`amend`・`repair`。
   `currentSystem`、`otherTargets`、`unformalizedConditions`、`problems`、`checkCommand`、規則の文 `directiveTexts`、手順と Flowtract が判断しない事項の文 `workflowTexts`・`notJudgedTexts`（証明の作業パッケージにもある。`workflow`・`notJudged` はどちらでも名前の一覧）を持ち、形式モデルと証明目標は持たない）と
   `FLOWTRACT-INSTRUCTIONS.md`（最初に、行番号の付いた目次。第 1 部が作業に要るもので、書き方、雛形、利用シーンの手順、宣言スキーマの作り方、規則、確かめ方、作者が使う形式パッケージの定義）の 2 つを書く。
@@ -255,7 +255,7 @@ flowtract instruct --task prove \
 - **生成されたモジュール（`Goals.lean`）を Git で管理してよい。** それは、レビューと参照のための資料である。検証のときには、目標は、必ず今回の入力から
   作り直され、定理の型と比べられる。
 - 終了コード 0 は「作業パッケージを出した」で、検証ではない。出力の最初に、そう書いてある。
-- `prove` のほかに、`formalize`・`amend`・`repair --artifact requirement` がある（上の「要件を書く作業のパッケージ」）。それらに成果物（`--compiled`）を付けたものと、`repair --artifact proof` は、対応範囲外（4）である。
+- `prove` のほかに、`formalize`・`amend`・`repair --artifact requirement` がある（上の「要件を書く作業のパッケージ」）。これらに成果物（`--compiled`）を付けると呼び出し方の誤り（2）、`repair --artifact proof` は対応範囲外（4）である。
 - 作業パッケージは、依存の情報が得られないものを「無い」とは扱わない。得られないものがあれば、`usable` が偽になり、何が得られなかったかが並ぶ。
 
 **生成されたモジュールは、検証の入力ではない。** `verify` は、目標をコンパイル成果物から作り直し、定理の型がその目標であるかを Lean のカーネルで比べる。
@@ -500,8 +500,10 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
 証拠が 1 件も無い場合も「問題なし」になる。成立したかどうかを決めるのは `verify` だけである。
 **確認された反例は、証拠の欠陥ではない。** `check` は、それを問題の数に数える（終了コードは 0 にならない）が、別の節（文章では「Confirmed counterexamples」、JSON では
 `confirmedCounterexamples`）に「形式モデルの上で確認された反例。今回の目標は成り立たない」と書き、直すべき証拠の問題とは分けて示す。
-証明として出した定理の型が今回の目標でないときは、メッセージが、モデルが生成されたモジュールのものと違っているかもしれないこと（`flowtract instruct` をやり直す）と、
-目標が偽なら反例を書くことを、案内する。
+**生成されたモジュールが今回のものと違うときは、最初に 1 度、`STALE GOALS` と、最初に違う行、`flowtract instruct` のやり直しを示す**（証拠が無いときも。`verify` の報告にも、証明がビルドできずに 3 で終わるときのメッセージにも出る）。
+出力の列も違うときは、先に列を直し、その後で `flowtract instruct` をやり直す。
+命題ごとの行は、証明として出した定理が今回の目標でないとき、別のモデルについて述べているのか、別の命題の目標を述べているのか（その命題の識別子）を示す。出力の列の名前だけが違うときは、証明が受け入れられたことを示す。
+JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` の報告の `goalsModule`（モジュールの名前、`isTheOneOfThisRun`、最初に違う行 `firstDifference`）である。どれも診断で、判定と終了コードには関わらない。
 
 ## 6. 検証する（手順 7・8）と、報告の読み方
 
@@ -690,6 +692,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
   「この実行がコンパイルしていないモジュール」が 3 であることに合わせた）は、実装者の判断である。
 - SQL を変えたあとは、生成されたモジュールが古くなる。古いモジュールに対する証明が、そのままビルドできれば 1、できなければ 3 になる。
   ただし、SQL の変更が今回の目標を変えないとき（たとえば、注釈や空白だけを変えたとき）は、古いままでも成立する。出力の列の名前だけを変えたときは、目標は変わらないが、仕様の述べる列と違うので成立しない。
+  列の数・型・並びが変わったときは、仕様の文が対象のテーブルの列に合わないので、`verify` は 3（`types`）で終わる。
   `instruct` で作り直す。
 
 **資源の上限。** `--time-limit`（秒。実行の全体。既定 3,600）と `--memory-limit`（MB。起動したプログラム 1 つごと。既定 8,192）。
@@ -939,7 +942,7 @@ macOS で動かした結果は、`docs/completion-plan.md` に書く。動かし
 証明が保証するのは、「形式仕様が定めた形式モデルについて、Lean の文が成り立つ」ことである。次は、どれも保証されない。
 
 - **要件が正しい要件であること、Lean の文が言葉の条件のとおりであること。** 人が判断する。独立した AI のレビューは助けになるが、忠実さの数学的な保証ではない。
-- **前提と宣言スキーマが、実際の環境で成り立つこと。** Flowtract の外（dbt・Dataform のテストなど）で確かめる。
+- **前提と宣言スキーマが、実際の環境で成り立つこと。** Flowtract の外（dbt・Dataform のテストなど）で確かめる。Dataform のアサーションは、検証するテーブルの `dependencies` に入れない（入れると、そのテーブルは対応範囲外になり、4 で終わる）。テーブルと並べて置き、失敗したときにテーブルの利用を止めるのは、利用者の手順である。
 - **形式意味論が、BigQuery の実際の動作であること。** 解析器（公式の GoogleSQL のソースを、Flowtract が WebAssembly にビルドしたもの。Google の保証は無い）が
   BigQuery と同じように SQL を解決すること、フレームワークが標準の文を送ること。
 - **検証した成果物が、本番で動くものであること。** コンパイルの条件が網羅されていること。閉包の外から書き込まれないこと。

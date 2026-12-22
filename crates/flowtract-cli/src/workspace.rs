@@ -62,6 +62,9 @@ use crate::packages::{self, Lake};
 use crate::translate::{failed, located, Run};
 use crate::{as_typed, shown, Outcome};
 
+/// What stands between the words of a refused build and what the build printed.
+pub(crate) const BUILD_SAID: &str = " What the build printed:\n";
+
 /// An end of the run this code decides.
 pub(crate) enum Refusal {
     /// Unusable input (3), with the word for the rule (empty: none).
@@ -669,7 +672,7 @@ impl Workspace {
     }
 
     /// Step 3: one build of modules of the copy. `phase`: what is built, for the messages.
-    pub(crate) fn build(&self, modules: &[&String], phase: &str, hint: &str, run: &Run) -> Result<(), Refusal> {
+    pub(crate) fn build(&self, modules: &[&String], phase: &str, run: &Run) -> Result<(), Refusal> {
         let mut build = vec!["build".to_string()];
         build.extend(modules.iter().map(|m| format!("+{}", m)));
         let (ended, stdout, stderr, over_memory) = lake(&self.sources.project, &build, run, &self.cache, self.sources.packages_dir.as_deref())?;
@@ -686,15 +689,15 @@ impl Workspace {
         // lake ended by itself with a status that says that the build failed, or it did not (killed, crashed)
         Err(if matches!(status, Some(1..=255)) {
             Refusal::Input("projectDoesNotBuild", format!(
-                    "the Lean project {} does not build ({}: {}; exit {}): {}.{}{}{} What the build printed:\n{}",
+                    "the Lean project {} does not build ({}: {}; exit {}): {}.{}{}{}{}",
                     shown(&self.typed),
                     phase,
                     command,
                     status.map(|c| c.to_string()).unwrap_or_else(|| "none".into()),
                     self.nothing,
                     if speaks_of_memory(&said) { MEMORY_GUESS } else { "" },
-                    hint,
                     packages::before_lake_is_followed(&self.dir, &said),
+                    BUILD_SAID,
                     said
                 ).into())
         } else {

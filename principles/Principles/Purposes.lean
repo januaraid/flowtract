@@ -27,6 +27,8 @@ def purposes : List Purpose := [
     requirements := [{ id := "A-3" }] },
   { id := "A-m3", kind := "means", parent := "A", title := "管理の単位を、形の似かたではなく、意味・責任・変更の理由で決める",
     requirements := [{ id := "A-4" }] },
+  { id := "A-m4", kind := "means", parent := "A", title := "同じ意味の情報は 1 か所で管理し、ほかはそこから導く",
+    requirements := [{ id := "A-5" }] },
   { id := "B", kind := "goal", parent := "P", title := "形式仕様が、人の求めた保証を過不足なく述べている" },
   { id := "B-m1", kind := "means", parent := "B", title := "実装からではなく、必要な保証から要件を書く",
     requirements := [{ id := "B-1" }, { id := "B-4" }] },
@@ -56,7 +58,12 @@ def purposes : List Purpose := [
   { id := "G-m4", kind := "means", parent := "G", title := "必要と決まった作業を、行う工程と完了の条件とともに計画に残す",
     requirements := [{ id := "G-5" }] },
   { id := "G-m5", kind := "means", parent := "G", title := "オーナーの判断を、次から自分で決められる原則にする",
-    requirements := [{ id := "G-6" }] }
+    requirements := [{ id := "G-6" }] },
+  { id := "H", kind := "goal", parent := "P", title := "利用者に提供したものが、知らないうちに変わったり失われたりしない" },
+  { id := "H-m1", kind := "means", parent := "H", title := "公開した版を動かさず、直すときは新しい版を出す",
+    requirements := [{ id := "H-1" }] },
+  { id := "H-m2", kind := "means", parent := "H", title := "利用者向けの機能を要件に書き、変える前に要件への影響を確かめる",
+    requirements := [{ id := "H-2" }] }
 ]
 
 end Principles

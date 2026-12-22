@@ -243,7 +243,29 @@ structure Certificates where
   evidence : Check
   deriving DecidableEq, Repr
 
-/-- **Everything a verification is decided from.**
+/-- 意味: プロジェクトに在る、生成された証明目標のモジュールを、今回の実行が生成するものと比べた結果。
+`difference` は、最初に違う行（行の番号、プロジェクトの行、今回の行）。同じなら「なし」。 -/
+structure GoalsOnDisk where
+  module : String
+  difference : Option (Nat × String × String)
+  deriving DecidableEq, Repr
+
+/-- **What helps to explain why a proof was not accepted, and decides nothing**
+(`outcome_aids_irrelevant`, `proofOutcome_aids_irrelevant`): how the goals module of the
+project compares with the one this run generates (`none`: the project has no such file), and,
+for theorems the evidence names, which goal their type states (a theorem that is not here: its
+type was not recognised as a goal). Read by program code from the project, never checked by the
+kernel.
+
+意味: 証明が受理されなかった理由を説明するための情報。判定には使わない。プロジェクトに在る証明目標の
+モジュールと今回の実行が生成するものとの比較（ファイルが無ければ「なし」）と、証拠が挙げた定理の型が
+述べている目標。 -/
+structure Aids where
+  goals : Option GoalsOnDisk := none
+  states : List (Lean.Name × GoalTerm) := []
+  deriving DecidableEq, Repr
+
+/-- **Everything a verification is decided from**, and `aids`, from which nothing is decided.
 
 意味: 1 回の検証を判定するための入力のすべて。今回の変換の結果、呼び出しが指定した方言とエンジン、
 プロジェクトから読んだ要件体系と証拠、名前で挙げられた定数の識別値と形、要件体系の識別値、証拠と
@@ -265,6 +287,7 @@ structure Input where
   toolSemantics : Digest
   toolVersions : List (String × String)
   revision : Digest := ""
+  aids : Aids := {}
 
 /-- **The model of a translation**: the target, the declared input tables, and the closure
 the translation delivers (`Translation.model`): every node as a table (replaced by the
@@ -648,6 +671,13 @@ def outcomeWith (i : Input) (L : ReqLib) : Cli.Outcome :=
 def outcome (i : Input) : Cli.Outcome := outcomeWith i (libOf i.consts)
 
 /-! ## Display data are not used -/
+
+/-- 題名: 診断のための情報（プロジェクトの証明目標のモジュールとの比較、定理が述べる目標）は、検証の終わり方を変えない
+
+変数:
+* `i` — 検証の入力
+* `a` — 診断のための情報 -/
+theorem outcome_aids_irrelevant (i : Input) (a : Aids) : outcome { i with aids := a } = outcome i := rfl
 
 /-- 題名: 要件体系から表示用の情報（題名、目的、条件の文、説明）を除いても、検証の終わり方（判定、報告の内容、終了コード）は変わらない
 
@@ -1709,5 +1739,13 @@ def proofOutcome (i : Input) : Cli.Outcome :=
     .checked ((Spec.evidenceProblems i.consts i.system i.evidence).length +
       ((request i).evidence.flatMap
         (Assist.proofProblems (checkers i (libOf i.consts)) (request i))).length)
+
+/-- 題名: 診断のための情報は、証拠の検査の終わり方を変えない
+
+変数:
+* `i` — 検証の入力
+* `a` — 診断のための情報 -/
+theorem proofOutcome_aids_irrelevant (i : Input) (a : Aids) :
+    proofOutcome { i with aids := a } = proofOutcome i := rfl
 
 end Flowtract.Verify

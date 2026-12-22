@@ -53,8 +53,11 @@ def conditions(text):
     return out
 
 
-def remains(body):
-    """The first sentence of what the author wrote about what is not covered"""
+def remains(body, text):
+    """The first sentence of what the author wrote about what is not covered (in place, or as a named text of the file)"""
+    named = re.search(r"\bnotFormal := (\w+)", body)
+    if named:
+        return re.search(r"\bdef " + named.group(1) + r" : String :=\s*" + STRING, text).group(1).split("。")[0] + "。"
     for field in ("notFormal", "state", "limits"):
         found = re.search(r"\b" + field + " := " + STRING, body)
         if found:
@@ -120,7 +123,8 @@ def main(check):
     head, _, rest = old.partition("\n## 条件ごとの記録\n")
     _, _, tail = rest.partition("\n## ")
     rows = [split_row(l) for l in rest.partition("\n## ")[0].split("\n") if l.startswith("| REQ-")]
-    now = conditions((ROOT / LEAN).read_text(encoding="utf-8"))
+    source = (ROOT / LEAN).read_text(encoding="utf-8")
+    now = conditions(source)
     show = subprocess.run(["git", "-C", str(ROOT), "show", START + ":" + LEAN], capture_output=True)
     before = {}
     for c in conditions(show.stdout.decode("utf-8")) if show.returncode == 0 else []:
@@ -136,7 +140,7 @@ def main(check):
         was = set(re.findall(r"＋`([^`]+)`", found[i][7])) if i in found else set()
         mark = lambda t: "＋" if (t not in before.get(requirement, ()) if before else short(t) in was) else ""
         lines.append("| " + " | ".join(
-            [f"{requirement} の {number}", cell(title), *kept, cell(remains(body)),
+            [f"{requirement} の {number}", cell(title), *kept, cell(remains(body, source)),
              "、".join(mark(t) + f"`{short(t)}`" for t in theorems) or "無し"]) + " |")
     new = head + "\n## 条件ごとの記録\n" + "\n".join(lines) + "\n\n## " + tail
     names = {t for c in now for t in c[4]}

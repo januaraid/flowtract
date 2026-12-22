@@ -150,7 +150,8 @@ and one for dbt, and the compiled artifacts of both.
 Windows (PowerShell):
 
 ```powershell
-git config --global core.longpaths true   # Windows only, once; see "Things to know" for why and for a way without it
+# Windows only, for this session: lets Git use long paths; see "Things to know" for why
+$env:GIT_CONFIG_COUNT = "1"; $env:GIT_CONFIG_KEY_0 = "core.longpaths"; $env:GIT_CONFIG_VALUE_0 = "true"
 cd "$name\examples\shop\dataform\flowtract"
 lake update      # fetches the Flowtract Lean package of the release; writes lake-manifest.json
 lake build       # compiles what the sample uses of it
@@ -215,10 +216,9 @@ Things to know:
   with an error and `flowtract verify` then ends with exit code 3 because there is no
   `lake-manifest.json`. Remove `.lake\packages` before you try again. For the sample this happens as soon as the directory the
   archive was unpacked in has a path of more than about 15 characters, so in practice
-  almost always. `git config --global core.longpaths true` changes the setting of Git
-  for your account; to change nothing permanently, set it for the current PowerShell
-  session instead: `$env:GIT_CONFIG_COUNT = "1"; $env:GIT_CONFIG_KEY_0 =
-  "core.longpaths"; $env:GIT_CONFIG_VALUE_0 = "true"`.
+  almost always. The line with `$env:GIT_CONFIG_COUNT` above allows long paths for the
+  current PowerShell session and changes nothing permanently; `git config --global
+  core.longpaths true` changes the setting of Git for your account instead.
 - `read` connects to nothing and fetches nothing: without the Lean toolchain it ends with
   exit code 5 and prints the one command that installs it.
 - `verify` builds the Lean project into a directory `.flowtract` inside it (keep it out
@@ -298,7 +298,7 @@ The layout of such a project is under
 [Recommended layout of a user's repository](#recommended-layout-of-a-users-repository).
 
 The practical guides, [`docs/verify-guide.md`](docs/verify-guide.md) and
-[`docs/translate-guide.md`](docs/translate-guide.md) (in the repository, not in the archive), are written
+[`docs/translate-guide.md`](docs/translate-guide.md) (in the repository and in the archive), are written
 **in Japanese only** (a gap for readers of English); this file is the English account.
 
 ### Building from source

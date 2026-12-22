@@ -7,6 +7,8 @@
   --sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans JP", system-ui, sans-serif;
   --mono: "SFMono-Regular", "Cascadia Mono", Consolas, "BIZ UDGothic", "Noto Sans Mono CJK JP", monospace;
   --top: 48px; --side: 280px; --panel: 420px;
+  /* the width the reader chose for the navigation (--side), as far as the window leaves room for the document */
+  --sidew: min(var(--side), 40vw);
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -39,9 +41,13 @@ code, .code { font-family: var(--mono); font-size: .9em; }
 .top button { font: inherit; font-size: .86rem; background: none; border: 1px solid var(--rule); border-radius: 3px; padding: .2em .7em; color: var(--ink); cursor: pointer; }
 .top button:hover { border-color: var(--soft); }
 .menu { display: none; }
-.body { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); align-items: start; }
+.body { display: grid; grid-template-columns: var(--sidew) minmax(0, 1fr); align-items: start; }
 #side { position: sticky; top: var(--top); height: calc(100vh - var(--top)); overflow: auto; padding: .8rem .8rem 3rem;
   border-right: 1px solid var(--rule); font-size: .88rem; background: var(--faint); }
+/* the edge of the navigation: dragged, or moved with the arrow keys, to change its width */
+#grip { position: fixed; z-index: 20; top: var(--top); bottom: 0; left: calc(var(--sidew) - 4px); width: 8px; cursor: col-resize; touch-action: none; }
+#grip:hover, #grip:focus-visible, #grip.on { background: linear-gradient(var(--brand), var(--brand)) center / 2px 100% no-repeat; outline: none; }
+@media (forced-colors: active) { #grip:hover, #grip:focus-visible, #grip.on { background: Highlight; forced-color-adjust: none; } }
 #side .sn { display: flex; flex-direction: column; padding-bottom: .6rem; margin-bottom: .4rem; border-bottom: 1px solid var(--rule); }
 #side .sn a { padding: .3rem .4rem; color: var(--ink); border-radius: 2px; }
 #side .sn a.on { box-shadow: inset 3px 0 0 var(--brand); font-weight: 700; background: var(--paper); }
@@ -321,7 +327,8 @@ ul.projects li { padding: .8rem 0; border-top: 1px solid var(--rule); }
 ul.projects li > a { font-size: 1.1rem; font-weight: 700; }
 
 @media (min-width: 1180px) {
-  body.with-panel .body { grid-template-columns: var(--side) minmax(0, 1fr) var(--panel); }
+  body.with-panel { --sidew: min(var(--side), 30vw); }
+  body.with-panel .body { grid-template-columns: var(--sidew) minmax(0, 1fr) var(--panel); }
   #panel { position: sticky; top: var(--top); height: calc(100vh - var(--top)); overflow: auto; border-left: 1px solid var(--rule); }
 }
 @media (max-width: 1179.98px) {
@@ -332,7 +339,7 @@ ul.projects li > a { font-size: 1.1rem; font-weight: 700; }
 @media (max-width: 860px) {
   .menu { display: inline-block; }
   .body { grid-template-columns: minmax(0, 1fr); }
-  #side { display: none; }
+  #side, #grip { display: none; }
   body.drawer #side { display: block; position: fixed; z-index: 35; left: 0; top: var(--top); width: min(88vw, 340px); box-shadow: 6px 0 24px rgba(0, 0, 0, .15); }
   main { padding: 1.1rem 1rem 5rem; }
   .top { gap: .6rem; padding: 0 .6rem; }
