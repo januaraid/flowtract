@@ -37,8 +37,15 @@ theorem exprsSafe_static {env : Env} {out : Cells} {es : List Expr} {cs : List C
 
 /-! ## The rows of an operator, when no error is possible -/
 
+/-- A scan gives the rows of the table in some order. -/
 theorem Rel.scan_den {n : String} {t : Table} (h : db n = some t) {out : Cells} :
-    (Rel.scan n).den w db ch s out = ⟨t, true, [], [], []⟩ := by unfold Rel.den; rw [h]
+    ∃ t' : Table, t'.Perm t ∧ (Rel.scan n).den w db ch s out = ⟨t', true, [], [], []⟩ :=
+  ⟨_, (ch.here.order 0).perm t, by unfold Rel.den; rw [h]⟩
+
+theorem Rel.scan_rows {n : String} {t : Table} (h : db n = some t) {out : Cells} :
+    ((Rel.scan n).den w db ch s out).rows.Perm t := by
+  obtain ⟨t', ht, he⟩ := Rel.scan_den (w := w) (ch := ch) (s := s) (out := out) h
+  rw [he]; exact ht
 
 theorem Rel.filter_rows {p : Expr} {q : Rel} (h : ((Rel.filter p q).den w db ch s o.full).errs = []) :
     (q.den w db (ch.kid 0) s o.full).errs = [] ∧ ((Rel.filter p q).den w db ch s o.full).rows =
@@ -166,7 +173,8 @@ section
 variable {w : World} {db : Database} {ch : Choice} {s : Site} {out : Cells} {t : Table}
 
 theorem Rel.scan_from {n : String} (h : db n = some t) : ((Rel.scan n).den w db ch s out).From t := by
-  rw [Rel.scan_den h]; unfold Den.From; simp only [List.append_nil]; exact .refl _
+  obtain ⟨t', ht, he⟩ := Rel.scan_den (w := w) (ch := ch) (s := s) (out := out) h
+  rw [he]; unfold Den.From; simp only [List.append_nil]; exact .of_perm (ht.map _)
 
 theorem Rel.filter_from {p : Expr} {q : Rel} (h : (q.den w db (ch.kid 0) s out).From t) :
     ((Rel.filter p q).den w db ch s out).From t := by

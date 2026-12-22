@@ -66,8 +66,8 @@ theorem rows : Closure.Goal decls (fun _ => []) nodes "valid_orders" (fun _ _ =>
   obtain ⟨orders, ho, ht⟩ := hf "orders" _ rfl
   refine ⟨⟨⟨trivial, exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩, fun he t hp => ⟨orders, ho, ?_⟩⟩
   obtain ⟨he, h1⟩ := Rel.project_rows he
-  rw [h1, (Rel.filter_rows he).2, Rel.scan_den ho] at hp
-  refine hp.symm.trans (.of_eq ?_)
+  rw [h1, (Rel.filter_rows he).2] at hp
+  refine hp.symm.trans ((((Rel.scan_rows ho).filter _).map _).trans (.of_eq ?_))
   rw [expected, List.filter_congr fun r hr => condition (ht r hr)]
   refine List.map_congr_left fun r hr => ?_
   match r, ht r (List.mem_filter.1 hr).1 with

@@ -825,9 +825,10 @@ theorem Rel.push_placed {D : Decls} (hw : w.Conforms D.contracts) (hdb : D.Fits 
     simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
     unfold Rel.push
     refine Placed.where (Placed.unary (F := .table f consts) (q.push_placed hw hdb _ ‹_› _ ho) (by simp [Rel.inputs]) ?_) cs
-    intro ch ch' _ ih
+    intro ch ch' e ih
     simp only [Den.core, Prod.mk.injEq] at ih
-    simp only [Den.core, Rel.den, Den.table, ih.1, ih.2]
+    have ha : tableRun w f consts ch' s = tableRun w f consts ch s := by unfold tableRun; rw [e]
+    simp only [Den.core, Rel.den, Den.table, ha, ih.1, ih.2]
 
 /-- **An established verification speaks about the query as written**: with every condition
 where the author wrote it, and whatever order the engine takes the rows in, the query
