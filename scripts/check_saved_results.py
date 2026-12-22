@@ -16,7 +16,7 @@ runs and contain no path of the machine and no time; that the identifications co
 (from the build area) and by `docs` (from the build of the user and the files as they are) are equal when
 nothing was changed, and when only titles, purposes, condition texts, descriptions, comments or conditions without
 a proposition were; that a changed
-artifact, proof, statement, assumption or place of a proposition arrives as a difference of the identification it
+artifact, proof, statement, assumption, contract or place of a proposition arrives as a difference of the identification it
 belongs to; that a source edited without a new build of the user is never shown as corresponding (what `lake` says
 reaches the judgement), nor one of a project in which a module can read a Lean source or flowtract.toml as text, also
 when it was built again, nor a file that a module reads while it is compiled; that `docs --results` fetches no toolchain;
@@ -56,7 +56,7 @@ from check_translate import fixture_state, lean_environment  # noqa: E402
 
 NAME = VALID_ORDERS + ".flowtract-result.json"
 SCHEMA = "flowtract-saved-result/5"
-ALL = ["configuration", "otherFiles", "specification", "schemas", "implementation", "proofs", "projectSemantics", "toolSemantics", "analyzer"]
+ALL = ["configuration", "otherFiles", "specification", "schemas", "contracts", "implementation", "proofs", "projectSemantics", "toolSemantics", "analyzer"]
 
 
 def docs(r, project, out, args=(), env=None):
@@ -174,7 +174,42 @@ def check_changes(x, project, results):
     check_no_fetch(x, project, results)
 
 
-COMPILED = ["specification", "schemas", "proofs", "projectSemantics"]
+COMPILED = ["specification", "schemas", "contracts", "proofs", "projectSemantics"]
+
+
+def check_contract_change(x):
+    """A result that rests on a contract is not shown for another contract."""
+    print("a contract of external processing changed after the result was saved")
+    r = x.r
+    project, results = cv.contract_project(r, x.made, "saved-contract"), x.fresh("results")
+    code, _, err = r.run("verify", [*cv.contract_args(r, project), "--save-result", results])
+    check(code == 0, f"the verification under the contract is established and saved (exit {code}: {text(err)[:300]})")
+    compiled = ["--compiled", r.real / "contracts" / "dataform" / "compile.json"]
+    lake(r, project)
+    s = x.shown("dataform", project, results, compiled, "contract unchanged")
+    check(s["correspondence"] == "corresponds", f"with the contract as it was the result corresponds ({different(s)}, {missing(s)})")
+    states_current(x, project, results, compiled, "a result that rests on a contract")
+    cv.change_contract(project)
+    lake(r, project)
+    s = x.shown("dataform", project, results, compiled, "contract changed")
+    check(s["correspondence"] == "needsReverification" and "contracts" in different(s), f"a changed clause needs re-verification, for the contracts ({different(s)})")
+    project, args = cv.capacity_project(r, x.made, "saved-capacity")
+    results = x.fresh("results")
+    code, _, err = r.run("verify", [*args, "--save-result", results])
+    check(code == 0, f"the verification of the query with COUNT is established and saved (exit {code}: {text(err)[:300]})")
+    lake(r, project)
+    states_current(x, project, results, args[args.index("--compiled"):][:2], "a result that rests on a premise about the execution environment")
+
+
+def states_current(x, project, results, compiled, what):
+    """The catalog matches every proposition of the saved result with the present one: its states are the present states."""
+    out = x.fresh("catalog")
+    code, said, found = docs(x.r, project, out, ["--results", results, "--framework", "dataform", *AXES, *compiled])
+    targets = (json.loads((out / "catalog.json").read_text(encoding="utf-8")).get("status") or {}).get("targets") or [{}] if code == 0 else [{}]
+    states = [p["status"] for q in targets[0].get("requirements", []) for c in q["conditions"] for p in c["propositions"]]
+    saved = json.loads((results / NAME).read_text(encoding="utf-8"))
+    check(code == 0 and found[0]["correspondence"] == "corresponds" and len(states) == len(saved["propositions"]) + 1 and set(states) == {"proved"},
+          f"{what}: the catalog shows the states of its propositions and of normal execution as the present ones (exit {code}: {states}; {text(said)[:200]})")
 
 
 def check_directories(x):
@@ -404,7 +439,7 @@ def check_texts_read(x):
     r, project = x.r, x.made.project("dataform", "reads-text")
     note, toml = project / "Shop" / "PipelineTest" / "Note.lean", project / "flowtract.toml"
     note.write_text("-- 1\n", encoding="utf-8", newline="\n")
-    replace_in(project / "Shop" / "PipelineTest" / "Requirements.lean", "open Flowtract Flowtract.GoogleSql\n", 'open Flowtract Flowtract.GoogleSql\n\ndef note : String := include_str "Note.lean"\ndef settings : String := include_str "../../flowtract.toml"\n')
+    replace_in(project / "Shop" / "PipelineTest" / "Requirements.lean", "open Flowtract Flowtract.GoogleSql.Core\n", 'open Flowtract Flowtract.GoogleSql.Core\n\ndef note : String := include_str "Note.lean"\ndef settings : String := include_str "../../flowtract.toml"\n')
     results = x.fresh("results")
     code, _, err = r.run("verify", [*r.pipeline("dataform", project), "--save-result", results])
     lake(r, project)
@@ -613,7 +648,7 @@ def check_not_established(x, project):
     r = x.r
     for name, query, expected, saves in [
         ("the filter is gone", f"SELECT order_id, customer_id, amount_cents FROM {ORDERS}", 1, True),
-        ("unsupported SQL", f"SELECT order_id, customer_id, amount_cents FROM {ORDERS} ORDER BY order_id LIMIT 3", 4, False),
+        ("unsupported SQL", f"SELECT order_id, customer_id, amount_cents FROM {ORDERS} FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()", 4, False),
     ]:
         compiled = cv.sql(query)(project, x.made)
         compiled = compiled if isinstance(compiled, list) else ["--compiled", compiled]
@@ -770,7 +805,7 @@ def check_shared(x, results):
     shutil.copyfile(project / "lean-toolchain", common / "lean-toolchain")
     statement = """import Flowtract.Verify
 
-open Flowtract Flowtract.GoogleSql
+open Flowtract Flowtract.GoogleSql.Core
 
 /-- %sA statement shared by several projects. -/
 def Common.sharedStatement : ReqDef :=
@@ -1058,6 +1093,7 @@ def main():
             check_writing(x, project)
             check_not_established(x, project)
             check_changes(x, project, results)
+        check_contract_change(x)
         check_directories(x)
         check_texts_read(x)
         check_records(x)

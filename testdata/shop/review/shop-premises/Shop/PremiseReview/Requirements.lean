@@ -12,7 +12,7 @@ the assumption as unused in the proofs of this run (which never means that it ho
 
 namespace Shop.PremiseReview
 
-open Flowtract Flowtract.GoogleSql
+open Flowtract Flowtract.GoogleSql.Core
 
 /-- 題名: 金額が 0 の注文は無い（入力についての前提）
 

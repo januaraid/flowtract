@@ -9,50 +9,47 @@ R-01 also under `noZeroAmountOrders`, and the goal of normal execution under bot
 of R-01 is a proof of the goal under `noZeroAmountOrders` (the evidence says so with `used`),
 made from the fixture's proof without it (`postGoal_mono`): the report lists that assumption
 as used by a proof of this run, although the proof does not need it. No proof uses the common
-assumption. The satisfiability witnesses: the database whose table of orders is empty
-conforms to the declarations and satisfies both assumptions.
+assumption. The satisfiability witnesses: the database whose table of orders holds one
+order with the amount 500 conforms to the declarations and satisfies both assumptions.
 -/
 
 namespace Shop.CommonReview
 
-open Flowtract Flowtract.GoogleSql Flowtract.Verify
+open Flowtract Flowtract.GoogleSql.Core Flowtract.Verify
 
-theorem amountsPositive_post : postGoal Shop.CommonReview.Goals.model Shop.amountsPositive [noZeroAmountOrders] :=
+theorem amountsPositive_post : postGoal Shop.CommonReview.Goals.model [] Shop.amountsPositive [noZeroAmountOrders] :=
   postGoal_mono (by simp) Shop.amountsPositive_post
 
-theorem onlyQualifying_post : postGoal Shop.CommonReview.Goals.model Shop.onlyQualifyingOrders [] :=
+theorem onlyQualifying_post : postGoal Shop.CommonReview.Goals.model [] Shop.onlyQualifyingOrders [] :=
   Shop.onlyQualifying_post
 
-theorem allQualifying_post : postGoal Shop.CommonReview.Goals.model Shop.allQualifyingOrders [] :=
+theorem allQualifying_post : postGoal Shop.CommonReview.Goals.model [] Shop.allQualifyingOrders [] :=
   Shop.allQualifying_post
 
-theorem normalExecution_run : runGoal Shop.CommonReview.Goals.model [] :=
+theorem normalExecution_run : runGoal Shop.CommonReview.Goals.model [] [] :=
   Shop.normalExecution_run
 
-/-- 意味: 注文のテーブルが空のデータベースは、宣言に合い、与えた前提をすべて満たす（前提が同時に成り立ちうる）。 -/
-theorem empty_sat (as : List AssumptionDef) (has : ∀ a ∈ as, a = ordersPresent ∨ a = noZeroAmountOrders) :
-    satGoal Shop.CommonReview.Goals.model as := by
-  obtain ⟨db, hc, -⟩ := satGoal_nil Shop.CommonReview.Goals.model
-  refine ⟨fun n => if n = Shop.ordersTable then some [] else db n, ?_, ?_⟩
-  · refine (inputsConform_iff _ _).2 fun t ht => ?_
-    obtain ⟨rows, hrows, hall⟩ := (inputsConform_iff _ _).1 hc t ht
-    by_cases h : t.table = Shop.ordersTable
-    · exact ⟨[], by simp [h], by simp⟩
-    · exact ⟨rows, by simp [h, hrows], hall⟩
-  · intro a ha
-    rcases has a ha with rfl | rfl
-    · exact ⟨by simp [ordersPresent], [], by simp [restrictTo, ordersPresent, Shop.ordersTable]⟩
-    · refine ⟨by simp [noZeroAmountOrders], [], ?_, by simp⟩
-      simp [restrictTo, noZeroAmountOrders, Shop.ordersTable]
+/-- 意味: 注文が 1 件（金額 500）のデータベースは、宣言に合い、与えた前提をすべて満たす（前提が同時に成り立ちうる）。 -/
+theorem order_sat (as : List AssumptionDef) (has : ∀ a ∈ as, a = ordersPresent ∨ a = noZeroAmountOrders) :
+    satShown Shop.CommonReview.Goals.model [] as .filled := by
+  refine satShown_of_input (by decide) nofun (by decide)
+    (fun n => if n = "flowtract-fixture.raw.orders" then
+      some [[Value.int 1, Value.int 10, Value.int 500, Value.bool false, some (.timestamp 0), some (.timestamp 0)]] else none)
+    ⟨inputsConform_iff.2 fun t ht => ?_, fun a ha => ?_⟩ (by unfold AllFilled Shop.CommonReview.Goals.model; decide)
+  · obtain rfl := List.mem_singleton.1 ht
+    exact ⟨_, rfl, by decide⟩
+  · rcases has a ha with rfl | rfl
+    · exact ⟨by simp [ordersPresent], _, rfl⟩
+    · exact ⟨by simp [noZeroAmountOrders], _, rfl, by decide⟩
 
-theorem common_sat : satGoal Shop.CommonReview.Goals.model [ordersPresent] :=
-  empty_sat _ (by simp)
+theorem common_sat : satShown Shop.CommonReview.Goals.model [] [ordersPresent] .filled :=
+  order_sat _ (by simp)
 
-theorem noZero_sat : satGoal Shop.CommonReview.Goals.model [noZeroAmountOrders] :=
-  empty_sat _ (by simp)
+theorem noZero_sat : satShown Shop.CommonReview.Goals.model [] [noZeroAmountOrders] .filled :=
+  order_sat _ (by simp)
 
-theorem both_sat : satGoal Shop.CommonReview.Goals.model [ordersPresent, noZeroAmountOrders] :=
-  empty_sat _ (by simp)
+theorem both_sat : satShown Shop.CommonReview.Goals.model [] [ordersPresent, noZeroAmountOrders] .filled :=
+  order_sat _ (by simp)
 
 /-- 意味: この写しの証拠。R-01 の証明は個別の前提を使う（`used`）。共通の前提を使う証明は無い。 -/
 def evidence : List Flowtract.Spec.Evidence :=
