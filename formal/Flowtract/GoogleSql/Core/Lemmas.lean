@@ -31,6 +31,13 @@ theorem Rel.run_errs {D : Decls} (hw : w.Conforms D.contracts) (hdb : D.Fits db)
     (hn : NoSize (q.run w db ch node).errs) : (q.run w db ch node).errs = [] :=
   (q.push []).no_errors hw hdb (q.push_type hq nofun) ch _ (o := []) trivial hr hn
 
+/-- The same for a subquery that measures no size, for an outer row. -/
+theorem Rel.sub_errs {D : Decls} (hw : w.Conforms D.contracts) (hdb : D.Fits db) {q : Rel} {os ts : List SqlType}
+    (hq : q.type? D os = some ts) (hs : q.sizes = []) (ho : o.Typed os) (hr : q.Risks D w db ch s o.full) :
+    (q.den w db ch s o.full).errs = [] :=
+  q.no_errors hw hdb hq ch s (cellsTyped_full.2 ho) hr fun k hk => by
+    have := q.size_errs w db ch s o.full k hk; rw [hs] at this; cases this
+
 /-- Expressions that cannot fail have nothing to show. -/
 theorem exprsSafe_static {env : Env} {out : Cells} {es : List Expr} {cs : List Cells} (h : es.all (·.static) = true) :
     ExprsSafe env out es cs := fun e he hs => absurd (List.all_eq_true.1 h e he) (by simp [hs])
@@ -196,6 +203,27 @@ theorem Rel.call_rows {f : Callee} {consts : Row} {args : List Expr} {q : Rel}
     have h3 : d.rows.getD x.2 [] = x.1 := by
       rw [List.getD_eq_getElem?_getD, List.mk_mem_zipIdx_iff_getElem?.1 hx]; rfl
     simp only [h1, h3, h2, oneValue, EDen.pure]
+
+/-- The rows of a subquery in an expression: every outer row with the value of the subquery that is
+evaluated for it, in which no error is possible. -/
+theorem Rel.apply_rows {k : SubKind} {n : Nat} {sub q : Rel}
+    (h : ((Rel.apply k n sub q).den w db ch s o.full).errs = []) :
+    let one := fun (x : Row × Nat) => sub.den w db (ch.kid (x.2 + 1 + 1)) ((s.at 1).at (x.2 + 1)) x.1.full
+    (q.den w db (ch.kid 0) (s.at 0) o.full).errs = [] ∧
+      (∀ x ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows.zipIdx, (Den.subVal k (one x)).errs = []) ∧
+      ((Rel.apply k n sub q).den w db ch s o.full).rows =
+        (q.den w db (ch.kid 0) (s.at 0) o.full).rows.zipIdx.map fun x => x.1 ++ [(Den.subVal k (one x)).val] := by
+  intro one
+  have hg := (Rel.apply k n sub q).den_good w db ch s o h
+  simp only [Rel.den, Den.apply, Den.append] at h hg ⊢
+  generalize q.den w db (ch.kid 0) (s.at 0) o.full = d at h hg ⊢
+  simp only [Den.settle_errs, List.append_eq_nil_iff] at h
+  simp only [Den.settle_ok, Bool.and_eq_true, List.all_eq_true] at hg
+  have hb : (d.ok && d.rows.zipIdx.all fun x => (Den.subVal k (one x)).ok) = true := by
+    simp only [Bool.and_eq_true, List.all_eq_true]; exact hg.1
+  refine ⟨h.1.1.1, List.flatMap_eq_nil_iff.1 h.1.1.2, ?_⟩
+  simp only [one] at hb ⊢
+  simp only [hb, Den.settle_true]
 
 /-- The rows of a row-wise table function: for every input row the world gives a result, whose
 rows are appended to it. -/

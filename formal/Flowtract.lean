@@ -54,6 +54,7 @@ import Flowtract.GoogleSql.Core.Cases.Dedup
 import Flowtract.GoogleSql.Core.Cases.SalesByRegion
 import Flowtract.GoogleSql.Core.Cases.ChurnScore
 import Flowtract.GoogleSql.Core.Cases.Undeclared
+import Flowtract.GoogleSql.Core.Cases.EarlyFailures
 import Flowtract.GoogleSql.Core.Permitted
 import Flowtract.Obligation
 import Flowtract.Columns
