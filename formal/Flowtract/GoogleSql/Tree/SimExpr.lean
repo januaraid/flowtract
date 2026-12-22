@@ -81,7 +81,7 @@ theorem got_all {ρ : Row} {r : Asn} : ∀ {es : List Core.Expr} {rs : List Res}
 
 /-- Where the expression meets no error, what the function permits beside its value is this value. -/
 theorem Op.early_fine {t : Core.SqlType} {ρ : Row} {op : Op} {es : List Core.Expr} {e : Core.Expr} {res : Res} (he : op.expr t es = some e)
-    (hf : Fine w.env ρo ρ e) (h : op.Early (es.map fun e => .ok (valOf w.env ρo ρ e)) res) : res = .ok (valOf w.env ρo ρ e) := by
+    (hf : Fine w.env ρo ρ e) (h : op.Early w.env (es.map fun e => .ok (valOf w.env ρo ρ e)) res) : res = .ok (valOf w.env ρo ρ e) := by
   have two : ∀ {g : Core.Fn} {f a b c}, g.app w.env = Core.cmp f → Fine w.env ρo ρ (.call g [a, b]) →
       Compared f (.ok (valOf w.env ρo ρ a)) (.ok (valOf w.env ρo ρ b)) c → c = .ok (valOf w.env ρo ρ (.call g [a, b])) := by
     rintro g f a b c hg hf (⟨_, h, _⟩ | ⟨_, h, _⟩ | ⟨_, _, h1, h2, rfl⟩)
@@ -109,14 +109,10 @@ theorem Op.early_fine {t : Core.SqlType} {ρ : Row} {op : Op} {es : List Core.Ex
     rw [List.map_map]
     rwa [Each.eq_map (f := fun b => .ok (valOf w.env ρo ρ (.call .eq [x, b])))
       (Each.mono_mem (fun b hb c h => (two rfl (hc _ (List.mem_map_of_mem hb)) h).symm) (Each.map_left.2 h1))] at h2
-  | .dateSub, [d, n], he, h =>
+  | .dateSub, [d, n], he, ⟨e, h, _⟩ =>
     cases he
-    simp only [List.map_cons, List.map_nil] at h
     have h1 := (fine_call ((fine_call hf).1 _ (.tail _ (.head _)))).2
-    simp only [List.map_cons, List.map_nil, Core.Fn.app] at h1
-    generalize valOf w.env ρo ρ n = v at h h1
-    match v, h with
-    | some (.int k), h => simp [Core.strict1, Core.int64?, h.1] at h1
+    exact absurd (h.symm.trans h1) (by simp)
 
 theorem esim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {op : Op} {s : Core.SqlType} {e : Core.Expr}
     (hn : f.name ∉ lazyNames) (hc : scalarCallee D f = none)

@@ -33,10 +33,10 @@ def Compared (f : Core.Datum → Core.Datum → Option Bool) (r s c : Res) : Pro
   エラーになりうる。
 
 例: `10 BETWEEN 1 / 0 AND 5` に許される結果は、エラーと FALSE。 -/
-def Op.Early : Op → List Res → Res → Prop
+def Op.Early (env : Core.Env) : Op → List Res → Res → Prop
   | .between, [x, a, b], res => ∃ c d, Compared Core.leD a x c ∧ Compared Core.leD x b d ∧ Core.OutN false [c, d] res
   | .inList, x :: rs, res => ∃ cs, Core.Each (fun r c => Compared Core.eqD x r c) rs cs ∧ Core.OutN true cs res
-  | .dateSub, [_, .ok (some (.int k))], res => ¬ Core.InInt64 (-k) ∧ res = .error .overflow
+  | .dateSub, [_, .ok n], res => ∃ e, Core.Fn.neg.app env [n] = .error e ∧ res = .error e
   | _, _, _ => False
 
 /-- 意味: 集約関数の値。COUNTIF は TRUE の行の数。LOGICAL_OR と LOGICAL_AND は、FALSE < TRUE の順での最大値と
@@ -56,7 +56,7 @@ def meaning (D : Decls) (w : World) (node : String) : Meaning where
   scalar f parts _ vs res := match scalarCallee D f with
     | some c => ∃ s : Site, s.node = node ∧ res = oneRes (w.ext s c ⟨[], [vs]⟩)
     | none => ∃ op, ((opOf f.name parts).bind (·.withSafe f.safe)) = some op ∧ res = op.value w.env vs
-  form f parts rs res := scalarCallee D f = none ∧ ∃ op, ((opOf f.name parts).bind (·.withSafe f.safe)) = some op ∧ op.Early rs res
+  form f parts rs res := scalarCallee D f = none ∧ ∃ op, ((opOf f.name parts).bind (·.withSafe f.safe)) = some op ∧ op.Early w.env rs res
   cast a t _ v res := if a = .simple "INT64" ∧ t = .simple "DOUBLE" then res = Core.Fn.toFloat.app w.env [v] else a = t ∧ res = .ok v
   agg f _ rows res := ∃ (s : Site) (sh : Core.Shuffle Core.Row), s.node = node ∧ match D.extern? f.name f.sig.context with
     | some c => (AggFn.run w s sh rows (.ext c.callee [])).Out res
