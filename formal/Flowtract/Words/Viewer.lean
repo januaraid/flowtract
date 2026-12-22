@@ -275,6 +275,11 @@ reading_phrase vwAuthored (x : Adapter.Json) : "前提{x}が、作成者の書�
 reading_phrase vwContractRow (c : Ctx) (r x : Adapter.Json) : "{c}で作った、検証結果{r}の契約{x}の行" := c.contractRow r x
 reading_phrase vwSchemaRow (c : Ctx) (r x : Adapter.Json) : "{c}で作った、検証結果{r}のスキーマの宣言{x}の行" := c.schemaRow r x
 reading_phrase vwCapacityRow (r x : Adapter.Json) : "検証結果{r}の、実行環境の容量についての前提{x}の行" := capacityRow r x
+reading_phrase vwRefPage (c : Ctx) (p : Page) : "{c}で作った、{p}の内容" := c.refPage p
+reading_noun vwFunctionsKey : "対応する関数の一覧の塊の名前" := functionsKey
+reading_phrase vwStrong (t : String) : "文{t}の、強調を含む表示" := strong t
+reading_phrase vwSignatureText (s : Adapter.Json) : "型の組{s}を示す文字" := signatureText s
+reading_phrase vwFunctionRow (f : Adapter.Json) : "関数と使い方の組{f}の行" := functionRow f
 reading_phrase vwNormalOf (P : Project) (t : String) : "{P}の、検証対象{t}の正常実行の要件" := normalOf P t
 reading_phrase vwJaInline (r : Adapter.Json) (t : String) : "検証結果{r}の文{t}を示す部分" := jaInline r t
 reading_phrase vwCode (t c : String) : "文字{t}を識別子の書体で示す部分（見た目の名前：{c}）" := code t c

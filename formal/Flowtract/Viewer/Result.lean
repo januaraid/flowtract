@@ -227,13 +227,14 @@ def Ctx.cxView (c : Ctx) (k : String) (x sr : Json) (i : Nat) : Node :=
         when has [dl ([("ノード", ([code (J.s cause "node")] : H)), ("処理", stepText cause),
             ("式", [if J.has place "expressionText" then code (J.s place "expressionText") else "—"]), ("行", [causeRowTable cause])]
           ++ (if J.some? error then [("エラー", [jaInline sr (J.s error "text"), " ", code (J.s error "code")])] else []))]
+        ++ when (J.has cause "namesText") (jaText sr (J.s cause "namesText"))
         ++ when (has && !known) [el .p ["この原因は作成者が述べたもので、確認されていません。"]]
         ++ (detailTexts.take 4).flatMap (jaText sr)
         ++ when (J.has (J.get ct "authorNote") "text") [el .p [el .span ["反例の作成者の覚え書き: "] "meta", J.s (J.get ct "authorNote") "text"]]) "sm",
       c.fold (k ++ "/ground") ["確認の根拠"] (fun _ =>
         when (J.some? confirmed) [dl [("確認した定理", [code (J.s confirmed "theorem")]), ("示したこと", [code (J.s confirmed "proves")]),
           ("確認", [jaInline sr (J.s confirmed "by")])]]
-        ++ groundTexts.flatMap (jaText sr) ++ c.originals (k ++ "/ground") sr (detailTexts ++ groundTexts)) "sm"]) "cxb"
+        ++ groundTexts.flatMap (jaText sr) ++ c.originals (k ++ "/ground") sr (detailTexts ++ J.s cause "namesText" :: groundTexts)) "sm"]) "cxb"
 
 /-- The counterexamples of a saved result that satisfy a test, each with its place in the result. -/
 def counterexamples (sr : Json) (f : Json → Bool) : List (Json × Nat) := (J.l (resOf sr) "counterexamples").zipIdx.filter fun x => f x.1

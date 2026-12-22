@@ -319,7 +319,7 @@ def wanted(catalogs):
                     "changed": sorted({at[k] for k in changed if k in at}), "changedText": texts, "changedLines": lines, "changedRuns": runs, "unchanged": {n: [sum(x[0] == "=" for x in text[n]), longest(text[n])] for n in texts},
                     "changedWords": [n for n, rows in text.items() if any(x[0] == "~" for x in rows)],
                     "twins": twins[:3], "anyReading": one[:1], "formal": [s["name"] for r in cat["requirements"] for s in r["statements"] if s["name"]][:1], "phrases": sorted({x[1] for x in rd["phrases"]}) if rd else [],
-                    "symbols": sorted({x["sym"] for x in cat.get("symbols") or []}), "modules": [m["name"] for m in cat["modules"]]})
+                    "symbols": sorted({x["sym"] for x in cat.get("symbols") or []}), "modules": [m["name"] for m in cat["modules"]], "functions": F.functions()})
     return out
 
 

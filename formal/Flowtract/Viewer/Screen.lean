@@ -595,6 +595,36 @@ theorem same_place_marked (xs : List Spotted) (s : Spotted) (h : s ∈ xs) (ha :
 theorem term_there (P : Project) (o : Of) (s : String × Nat) (disp : String) (picked : Option Nat) (mark : Bool) (t : Term)
     (h : termOf P o s.2 = some t) : Offers (segEl P o s (some disp) picked mark) (.term t) := segment_term P o s disp picked mark t h
 
+/-- 題名: 対応する関数の一覧を開くと、カタログのデータにあるどの関数のどの型の組も並び、載らないものがあることの注意が、その上にある
+
+意味: 一覧は閉じて示し、見出しはいつもある。注意は一覧と一緒に見える。
+
+変数:
+* `c` — ページを作る内容
+* `f` — 関数と使い方の組
+* `s` — 引数と結果の型の組 -/
+theorem functions_there (c : Ctx) (h : J.l (J.get c.P.cat "supportedFunctions") "table" ≠ []) (ho : c.isOpen functionsKey = true) :
+    Has (c.refPage .words) (el .p (strong (J.s (J.get c.P.cat "supportedFunctions") "note"))) ∧
+      ∀ f ∈ J.l (J.get c.P.cat "supportedFunctions") "table", Has (c.refPage .words) (functionRow f) ∧ Says (functionRow f) (J.s f "name") ∧
+        Says (functionRow f) (J.s f "useJa") ∧ ∀ s ∈ J.l f "signatures", Says (functionRow f) (signatureText s) := by
+  have hv : ∀ x, (∃ n ∈ c.functionsView, Has n x) → Has (c.refPage .words) x := by
+    rintro x ⟨n, hn, hx⟩
+    unfold Ctx.refPage; dsimp only
+    refine has_el (List.mem_append_right _ ?_) hx
+    split
+    · exact absurd ‹_› (by simp)
+    · exact absurd ‹_› (by simp)
+    · exact List.mem_append_left _ hn
+    · exact List.mem_append_left _ hn
+  have he : (J.l (J.get c.P.cat "supportedFunctions") "table").isEmpty = false := by simpa using h
+  unfold Ctx.functionsView Ctx.fold at hv; simp only [he, when, Bool.not_false, ite_true] at hv
+  refine ⟨hv _ ⟨_, .head _, block_body ho (.head _) (.here _ rfl)⟩, fun f hf => ⟨hv _ ⟨_, .head _, block_body ho (.tail _ (.head _)) ?_⟩, ?_, ?_, fun s hs => ?_⟩⟩
+  · unfold table'
+    exact has_el (.head _) (has_el (.tail _ (List.mem_map_of_mem hf)) (.here _ rfl))
+  · exact has_el (.head _) (has_el (.head _) (has_el (.head _) (has_text _)))
+  · exact has_el (.tail _ (.head _)) (has_el (.head _) (has_text _))
+  · exact has_el (.tail _ (.tail _ (.head _))) (has_el (List.mem_map_of_mem hs) (has_el (.head _) (has_text _)))
+
 /-- 題名: 本文の語句の説明を開いても、アドレス、開いた枝、本文の塊の開閉は変わらない
 
 変数:

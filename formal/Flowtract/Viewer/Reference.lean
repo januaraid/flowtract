@@ -93,6 +93,25 @@ def Ctx.modulesPage (c : Ctx) : H :=
         el .li ([el .span [tn (kindWord (J.s d "kind") ++ " ")] "meta", link (.project c.P.id (.decl name)) [if t = "" then name else t]]
           ++ when (t != "") [code (" " ++ short name) "ln"] ++ when (J.has (J.get d "about") "mean") [el .div [J.s (J.get d "about") "mean"] "meta"])) "mods"]) "sm"
 
+/-- A text whose words between `**` stand out. -/
+def strong (t : String) : H := (t.splitOn "**").zipIdx.flatMap fun (s, i) => if i % 2 == 1 then [el .b (tx s)] else tx s
+
+/-- The types of the arguments and of the result of a call. -/
+def signatureText (s : Json) : String := "（" ++ "、".intercalate (J.strs (J.get s "arguments")) ++ "）→ " ++ J.s s "result"
+
+/-- A function in one use, with every signature the catalog lists. -/
+def functionRow (f : Json) : Node :=
+  el .tr [el .td [code (J.s f "name")], el .td [J.s f "useJa"], el .td ((J.l f "signatures").map fun s => el .div [signatureText s])]
+
+def functionsKey : String := "functions"
+
+/-- The functions SQL may use without a contract, as the conversion itself answers; what the table leaves out is said above it. -/
+def Ctx.functionsView (c : Ctx) : H :=
+  let x := J.get c.P.cat "supportedFunctions"
+  let fs := J.l x "table"
+  when (!fs.isEmpty) [c.fold functionsKey [tn s!"契約を書かずに使える SQL の関数（{(fs.map (J.s · "name")).eraseDups.length}）"] fun _ =>
+    [el .p (strong (J.s x "note")), table' "st fns" ["関数", "使い方", "引数と結果の型"] (fs.map functionRow)]]
+
 /-- The reference: the vocabulary with every place it is defined, the signs, the modules. -/
 def Ctx.refPage (c : Ctx) (pg : Page) : Node :=
   let P := c.P
@@ -103,7 +122,7 @@ def Ctx.refPage (c : Ctx) (pg : Page) : Node :=
     ++ match pg, P.vocabulary with
       | .symbols, _ => symbolsPage P
       | .modules, _ => c.modulesPage
-      | _, some V => c.wordsPage V
-      | _, none => [el .p [none' "このカタログには読み下しの言葉が無い"]])
+      | _, some V => c.functionsView ++ c.wordsPage V
+      | _, none => c.functionsView ++ [el .p [none' "このカタログには読み下しの言葉が無い"]])
 
 end Flowtract.Viewer

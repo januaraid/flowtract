@@ -296,6 +296,8 @@ class Facts:
                    fact(at + ["確認された違反"], [["この入力に対して", "条件を満たしません" if end["kind"] == "success" else "実行が失敗し得ます"]], "p", count=True))
         if cause:
             out.append(fact(at + ["確認された原因", "@table.cx|0"], [["1"] + cells], "tr:has(td)", count=True, eq=True))
+            if cause.get("namesText"):
+                out.append(fact(at + ["値と処理の詳細"], [[ja.get(cause["namesText"], cause["namesText"])]]))
         held = [x if isinstance(x, str) else x["name"] for x in (c.get("premisesThatHold") or {}).get("statedAssumptions") or []]
         out.append(fact(at + ["この入力が許される理由（スキーマと前提）"], [["入力は、このスキーマに合うことを確認済みです"]] + ([[self.title(x)] for x in held] or [["この条件に明示された前提はありません。"]])))
         return out
@@ -401,6 +403,12 @@ class Facts:
         return out
 
     # ---------- what stands beside a source text ----------
+    def functions(self):
+        """The functions SQL may use without a contract, a row each, and the note about what the table leaves out."""
+        x = self.cat.get("supportedFunctions") or {"note": "", "table": []}
+        return {"note": x["note"].replace("**", "").replace("`", ""), "rows": [[f["name"], f["useJa"]] + [
+            "（" + "、".join(g["arguments"]) + "）→ " + g["result"] for g in f["signatures"]] for f in x["table"]]}
+
     def sources(self):
         """Declarations whose page has to say something about its source text, with that sentence, and one that has not."""
         told = {x["subject"]: SOURCE[x["what"]] for x in self.cat["diagnostics"] if x.get("what") in SOURCE}

@@ -444,6 +444,14 @@
       a.click(); await wait(60); await until(settled, 'a list'); var text = norm($('#main').textContent), lost = x[1].filter(function (n) { return text.indexOf(norm(n)) < 0; });
       ok('reference', x[1].length && !lost.length, lost.length + ' of ' + x[1].length + ' entries are not in the list ' + x[0] + ': ' + lost.slice(0, 3).join(', '));
     }
+    await go(home(P) + '/ref'); var ofFunctions = function () { return $$('#main details').filter(function (d) { return norm(d.firstElementChild.textContent).indexOf(norm('使える SQL の関数')) >= 0; })[0]; }, fd = ofFunctions();
+    if (ok('reference', !!fd === !!P.functions.rows.length, 'the table of the functions is ' + (fd ? 'there without data' : 'not there')) && fd) {
+      ok('reference', !fd.open, 'the table of the functions is open at first');
+      fd.firstElementChild.click(); await wait(150); fd = ofFunctions();
+      var drawn = $$('table.fns tr', fd).slice(1).map(function (r) { return [r.cells[0].textContent, r.cells[1].textContent].concat([].map.call(r.cells[2].children, function (c) { return c.textContent; })); });
+      ok('reference', shown($('table.fns', fd)) && JSON.stringify(drawn) === JSON.stringify(P.functions.rows), 'the table of the functions differs from the data');
+      ok('reference', shown($('p', fd)) && $('p', fd).textContent === P.functions.note, 'the note about what the table leaves out differs from the data');
+    }
     await go(home(P) + '/ref'); var tb = $$('#main table.voc button').filter(shown)[0]; if (tb) { tb.click(); await wait(150); ok('reference', shown($('#panel')) && norm($('#panel .pbody').textContent).length > 1, 'a word of the list opens nothing'); }
   }
 
