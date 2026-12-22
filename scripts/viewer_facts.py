@@ -292,7 +292,7 @@ class Facts:
             out += [fact(at + ["出力データ"], [[end["table"]]], "div.meta > code"), *table("出力データ", 0, end["columns"], end["rows"]), {"at": at + ["実行時エラー"], "none": True}]
         else:
             out.append(fact(at + ["実行時エラー"], [[ja.get(cause["error"]["text"], cause["error"]["text"]) if cause and cause.get("error") else ""]], "p", count=True))
-        out.append(fact(at + ["確認された原因"], [[("印（◀）の行から" if source in [x["table"] for x in ct["inputs"]] else "処理の途中の次の行から")] + ([cause["place"]["callText"]] if cause["place"].get("callText") else [])], "p") if cause else
+        out.append(fact(at + ["確認された原因"], [[("印（◀）の行から" if source in [x["table"] for x in ct["inputs"]] else "処理の途中の次の行から")] + ([cause["place"]["callText"]] + [o["text"] + " = " + value(o["value"]) for o in cause.get("operands") or [] if value(o["value"]) != o["text"]] if cause["place"].get("callText") else [])], "p") if cause else
                    fact(at + ["確認された違反"], [["この入力に対して", "条件を満たしません" if end["kind"] == "success" else "実行が失敗し得ます"]], "p", count=True))
         if cause:
             out.append(fact(at + ["確認された原因", "@table.cx|0"], [["1"] + cells], "tr:has(td)", count=True, eq=True))

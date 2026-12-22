@@ -454,6 +454,37 @@ theorem contracts_carried (target : String) (n : Option Verify.Status.Verdict) (
   obtain ⟨⟨⟨p, v⟩, j⟩, _, rfl⟩ := List.mem_map.1 (show p ∈ List.map _ _ from hp)
   exact hs _ rfl
 
+/-- 題名: 確認された原因の計算には、失敗した呼び出しのオペランドの値が添えてある
+
+意味: 書かれた式がその値そのもの（`1` など）のオペランドは、値を繰り返さない。
+
+変数:
+* `c` — ページを作る内容
+* `k` — ページの中での、この反例の名前
+* `x` — 反例
+* `sr` — 検証結果
+* `i` — 検証結果の中での、反例の位置
+* `a` — 反例の記録の中の、原因
+* `o` — 失敗した呼び出しのオペランドの記録 -/
+theorem operand_said (c : Ctx) (k : String) (x sr : Json) (i : Nat) (a o : Json)
+    (ha : a = J.get (J.get (J.get x "content") "outcome") "cause") (hk : J.has a "confirmedByKernel" = true)
+    (ht : J.has (J.get a "place") "callText" = true) (ho : o ∈ J.l a "operands") (hv : valText (J.get o "value") ≠ J.s o "text") :
+    Says (c.cxView k x sr i) (valText (J.get o "value")) := by
+  subst ha
+  have hf : o ∈ (J.l (J.get (J.get (J.get x "content") "outcome") "cause") "operands").filter
+      fun o => valText (J.get o "value") != J.s o "text" := List.mem_filter.mpr ⟨ho, by simpa using hv⟩
+  have hm : code (valText (J.get o "value")) ∈ operandsText (J.get (J.get (J.get x "content") "outcome") "cause") := by
+    unfold operandsText; dsimp only
+    rw [ite_eq_right (by simpa using List.ne_nil_of_mem hf)]
+    exact .tail _ (List.mem_append_left _ (in_commas (List.mem_map_of_mem hf) (.tail _ (.tail _ (.head _))) _))
+  have hp : ∀ (h : H) (A B D n : Node), Says (el .div ([el .p (h ++ (A :: B :: operandsText (J.get (J.get (J.get x "content") "outcome") "cause") ++ [D]))] ++ [n]))
+      (valText (J.get o "value")) := fun h A B D n =>
+    has_el (.head _) (has_el (List.mem_append_right _ (List.mem_append_left _ (.tail _ (.tail _ hm)))) (has_el (.head _) (has_text _)))
+  unfold Ctx.cxView; dsimp only
+  simp only [hk, ht, ite_true]
+  exact has_el (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_right _ (.tail _ (.head _)))))) (hp (_ :: _) _ _ _ _)
+
 /-- 題名: 契約に頼る「証明済み」の印は、語も記号も、無条件の「証明済み」とは違い、語は外部契約が前提であることを述べる
 
 意味: 要件、条件、命題の印は、横の一覧、目的ツリー、要件一覧、要件のページのどこでも、状況の記録からこの 1 つの規則で決まる。

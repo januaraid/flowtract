@@ -127,6 +127,11 @@ def causeRowTable (cause : Json) : Node :=
   rowsTable ((J.l cause "row").zipIdx.map fun (_, i) => .str (match names[i]? with | some n => s!"{n}（column {i}）" | none => s!"column {i}"))
     (J.l cause "rowColumnTypes") [causeRow cause] none
 
+/-- The values the operands of the failing call had, except of an operand written as its value. -/
+def operandsText (cause : Json) : H :=
+  let xs := (J.l cause "operands").filter fun o => valText (J.get o "value") != J.s o "text"
+  if xs.isEmpty then [] else .text "（値: " :: commas (xs.map fun o => [code (J.s o "text"), " = ", code (valText (J.get o "value"))]) ++ [.text "）"]
+
 /-- The external processing something is about: its function and the model it is given. -/
 def calleeText (f : Json) : String := J.s f "function" ++ if J.has f "model" then "（モデル " ++ J.s f "model" ++ "）" else ""
 
@@ -202,7 +207,7 @@ def Ctx.cxView (c : Ctx) (k : String) (x sr : Json) (i : Nat) : Node :=
     ++ [h5 (if known then "確認された原因" else "確認された違反"),
       if known then el .div ([el .p (Node.text (if source != "" && (J.l ct "inputs").any (J.s · "table" == source) then "印（◀）の行から " else "処理の途中の次の行から ")
             :: stepText cause ++ (if J.has place "callText" then
-          [" を計算するとき、", code (J.s place "callText") "cxval", " がこのエラーになります。"] else [" を計算するときに、このエラーになります。"] : H))]
+          .text " を計算するとき、" :: code (J.s place "callText") "cxval" :: operandsText cause ++ [.text " がこのエラーになります。"] else [" を計算するときに、このエラーになります。"] : H))]
         ++ [causeRowTable cause])
       else if kind == "success" then el .p ["この入力に対して、上の出力は許される結果で、条件を満たしません。どの行が違反したか、SQL のどの処理が原因かは、この検証では特定できません。"]
       else el .p ["この入力に対して、実行が失敗し得ます。失敗する箇所は特定していません。"]]
