@@ -15,7 +15,7 @@ reading_noun vaSystem : "要件体系"
 reading_phrase vaAllPropositions (s : System) : "{s}の検証の対象になる命題のすべて"
   note "作成者の命題（要件の順、条件の順、命題の順）に、Flowtract が加える正常実行の命題を続けたもの。作成者の命題が 1 つも無ければ、正常実行の命題も加わらない。" := s.allPropositions
 reading_phrase vaCommonAssumptions (s : System) : "{s}の共通の前提の名前一覧" := s.commonAssumptions
-reading_noun vaProposition : "要件体系に書いた形式命題"
+reading_noun vaProposition : "要件体系の形式命題"
   note "条件 1 つに付ける形式命題 1 つ。識別子、種類（事後条件か成功の保証か）、要件の文の定数の名前、この命題のために明示する前提の定数の名前からなる。" := Proposition
 reading_phrase vaPropositions (s : System) : "{s}の作成者の命題一覧"
   note "要件の順、条件の順、命題の順に並べたもの。Flowtract が加える正常実行の命題は含まない。" := s.propositions
@@ -209,7 +209,7 @@ reading_noun vaNoClaimBeyondVerification : "検証の対象外のことを検証
 reading_phrase vaDirectiveText (d : Directive) : "{d}を説明する文" := d.text
 reading_phrase vaNotJudgedText (n : NotJudged) : "{n}が何かを述べる文" := n.text
 reading_phrase vaStepText (s : Step) : "作業の手順の段{s}の文" := s.text
-reading_noun vaTaskDoc : "作業の種類 1 つについての説明"
+reading_noun vaTaskDoc : "外部AIへの作業説明"
   note "作業の種類、成果物の種類、規則（名前と文）、成果物を検査する操作。" := TaskDoc
 reading_noun vaWorkDescription : "外部の AI 向けの作業の説明"
   note "作業の種類ごとの成果物と規則、作業の手順、判断しない事項。作業パッケージと同じ定義から求める。" := workDescription

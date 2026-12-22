@@ -47,7 +47,7 @@ reading_phrase contractPermits (c : Core.Contract) (a : Core.Args) (o : Except C
 reading_phrase contractShape (c : Core.Contract) (a : Core.Args) (t : Table) : "引数{a}への結果{t}は、{c}の型と行数に合う" := c.Shape a t
 reading_phrase contractRealizable (c : Core.Contract) : "{c}は、型の合うどの引数にも答えを 1 つは許す" note "同じ引数には同じ結果を返すと約束しているなら、同じとみなす引数のすべてに共通する答えがあること。" := c.Realizable
 reading_phrase contractAlike (c : Core.Contract) (k : Core.Same) (a b : Core.Args) : "{c}の約束{k}では、引数{a}と引数{b}を同じとみなす" := c.Alike k a b
-reading_noun sameWord : "同じ引数に同じ結果を返す約束" note "約束の及ぶ範囲（1 つの文の中か、実行の全体か）と、同じかどうかを決める引数の列。" := Core.Same
+reading_noun sameWord : "結果同一の約束" note "約束の及ぶ範囲（1 つの文の中か、実行の全体か）と、同じかどうかを決める引数の列。" := Core.Same
 reading_phrase sameScope (k : Core.Same) : "{k}の及ぶ範囲" := k.scope
 reading_phrase sameColumns (k : Core.Same) : "{k}の判定の列の位置" := k.columns
 reading_phrase sameMk (s : Scope) (c : Option (List Nat)) : "範囲：{s}、引数の列：{c}についての約束" := Same.mk s c
@@ -71,11 +71,11 @@ reading_phrase runWorldConforms (w : RunWorld) (cs : List Core.Contract) :
     "{w}での外部の処理の答えは、どのノードでも契約{cs}が許すものである" := w.Conforms cs
 reading_noun coreClosureWord : "形式モデルの閉包"
   note "ノードを依存の順に並べたもの。各ノードは、名前と、テーブルかビューとしての実行計画と、出力の列の型を持つ。" := Core.Closure
-reading_noun sizeKindWord : "実行環境の容量の種類"
+reading_noun sizeKindWord : "容量種類"
   note "件数（COUNT）、行番号（ROW_NUMBER など）、長さのどれか。INT64 に収まることが前提になる。" := SizeKind
-reading_phrase closureSizes (c : Core.Closure) (t : String) : "{c}の対象{t}の計算に要る、実行環境の容量の種類の一覧" := c.sizes t
+reading_phrase closureSizes (c : Core.Closure) (t : String) : "{c}の対象{t}の計算に要る、容量の前提の種類の一覧" := c.sizes t
 reading_phrase sizeFitsWords (E : RunWorld) (c : Core.Closure) (t : String) (db : Database) (st : Nat → Step) (k : SizeKind) :
-    "{E}と選択{st}のもとで入力{db}に対して{c}の対象{t}を計算するとき、{k}はどれも INT64 に収まる" := Core.Closure.SizeFits E c t db st k
+    "閉包{c}の対象{t}を、世界{E}と選択{st}のもとで入力{db}に対して計算するときの大きさ（種類{k}）は、どれも INT64 に収まる" := Core.Closure.SizeFits E c t db st k
 
 /-! ## The model of a run (`Flowtract.Verify`) -/
 

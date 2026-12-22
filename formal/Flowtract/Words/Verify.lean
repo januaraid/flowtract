@@ -51,7 +51,7 @@ reading_phrase vvCertPostRefutes (all : List GoogleSql.Core.Contract) (T : Verif
 reading_phrase vvCertRunRefutes (all : List GoogleSql.Core.Contract) (T : Verify.Tree) (as : List AssumptionDef) (C : Verify.Tree) :
     "木が{T}に等しいどのモデルと木が{C}に等しいどの反例のデータについても、そのデータは契約{all}と前提{as}のもとでの正常実行への反例である"
   note "検査のプログラムがカーネルに問う形の命題。木が同じモデルもデータも高々 1 つなので、モデルとデータの木について述べれば、正常実行への反例の命題そのものである。" := Verify.certRunRefutes all T as C
-reading_noun vvExternalAnswer : "外部の処理の、仮定した答え"
+reading_noun vvExternalAnswer : "外部の処理の仮定した答え"
   note "ノード、その中の場所、呼び出しの相手、定数の引数、入力の行、答え（結果の行、または失敗）。" := Verify.ExternalAnswer
 reading_phrase vvAnswerKey (x : Verify.ExternalAnswer) : "{x}の、場所と呼び出しの相手と引数" := x.key
 reading_phrase vvAnswerResult (x : Verify.ExternalAnswer) : "{x}が述べる答え（結果の行か、失敗）" := x.result
@@ -136,7 +136,7 @@ reading_phrase vvFactsHold (i : Verify.Input) (L : Verify.Project) : "{i}につ�
   note "受理した証明と充足可能性の定理が、問うた目標を証明していることと、契約と型付けの確認の答えが正しいこと。証明の検査に置く信頼の全部である。" := Verify.FactsHold i L
 reading_noun vvProject : "プロジェクトの定義の全体" note "要件の文と前提の定義集に、契約の定数を加えたもの。" := Verify.Project
 reading_phrase vvProjectContracts (L : Verify.Project) : "{L}の契約の定数" := L.contracts
-reading_phrase vvProjectLib (L : Verify.Project) : "{L}の要件の文と前提の定義集" := L.toReqLib
+reading_phrase vvProjectLib (L : Verify.Project) : "{L}から作る、要件の文と前提の定義集" := L.toReqLib
 
 /-! ## The runs of the SQL (`Flowtract.Verify.EndToEnd`) -/
 
@@ -255,7 +255,7 @@ reading_phrase vvSavedSourcesIn (j : Adapter.Json) : "{j}が挙げるソース�
 reading_phrase vvSavedSourceIn (j : Adapter.Json) : "{j}から読んだソースファイルの記録 1 つ（読めなければ値なし）"
   note "ちょうど place、path、sha256 の 3 項目を持つオブジェクトだけを読む。" := Verify.Saved.sourceIn j
 
-reading_noun vvSavedImplementation : "保存結果に書く実装の記録"
+reading_noun vvSavedImplementation : "保存した実装の記録"
   note "対象の名前、依存の順に並べた依存閉包のノード（名前、種別、依存先、コンパイル済みの SQL、定義の識別）、閉包が読む外部入力テーブル。" := Verify.Saved.Implementation
 reading_phrase vvSavedImplementationTarget (x : Verify.Saved.Implementation) : "{x}に書かれた対象の名前" := x.target
 reading_phrase vvSavedImplementationToJson (x : Verify.Saved.Implementation) : "実装の記録{x}を書いた JSON の文書" := x.toJson

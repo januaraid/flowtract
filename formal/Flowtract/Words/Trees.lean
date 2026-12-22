@@ -14,14 +14,13 @@ namespace Flowtract.Words
 open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core
 
 reading_phrase eachWords {α β : Type} (R : α → β → Prop) (a : List α) (b : List β) : "{a}と{b}は同じ長さで、同じ位置の要素の組はどれも、関係{R}を満たす" := Each R a b
-reading_phrase sourceMk (g : String → Row → Table → Prop) (c : String → Row → Prop) (h : ∀ {n : String} {o : Row}, c n o → ∃ t, g n o t) :
-    "許される内容：{g}、エラーが無いこと：{c}、証拠：{h}からなるテーブルの読み方" := Source.mk g c h
+reading_phrase sourceOfDatabase (db : Database) : "保存された{db}からの読み方" note "どのテーブルも、内容は 1 つに決まっている。" := (↑db : Source)
 
 /-! ## Columns, types, functions -/
 
 reading_noun treeColId : "解析器の列番号" note "1 つの文の中で、列を名前ではなくこの番号で指す。" := Tree.ColId
 reading_phrase treeColIdOf (c : Tree.Col) : "{c}の列番号" := c.id
-reading_phrase treeColName (c : Tree.Col) : "{c}の列名" := c.name
+reading_phrase treeColName (c : Tree.Col) : "{c}に付いた列名" := c.name
 reading_phrase treeColTable (c : Tree.Col) : "{c}の属するテーブル名" := c.table
 reading_phrase treeColMk (i : Tree.ColId) (t n : String) (ty : Tree.Ty) : "番号{i}、テーブル名{t}、列名{n}、型{ty}の列" := Tree.Col.mk i t n ty
 reading_noun treeTy : "解析器の型" note "SQL の型を、解析器の答えのまま持つもの。値の意味を定めていない型も含む。" := Tree.Ty
@@ -63,7 +62,7 @@ reading_noun treeStored : "保存された行" note "宣言での列の位置か
 reading_phrase treeTablesStored (f : String → Option (List Tree.Stored)) : "保存されたテーブル{f}だけを読むときの、解析木が読むテーブルの内容" := Tree.Tables.stored f
 reading_phrase treeSlots (cs : List Tree.Col) : "どれも番号のある列{cs}の並び" := Tree.slots cs
 reading_phrase treeFilled (cs : Tree.Slots) (r : Tree.Asn) : "{r}には、{cs}のどの列の値もある" := Tree.Filled cs r
-reading_phrase treeFilledOuter (o : Tree.Outer) (r : Tree.Asn) : "{r}には、{o}のどの列の値もある" := Tree.FilledOuter o r
+reading_phrase treeFilledOuter (o : Tree.Outer) (r : Tree.Asn) : "{r}には、外側から見える{o}のどの列の値もある" := Tree.FilledOuter o r
 reading_noun treeOuter : "外側から見える列" note "外側の問い合わせの列と、その行での位置と、外側の行の列の型。" := Tree.Outer
 reading_phrase treeSees (o : Tree.Outer) (r : Tree.Asn) (p : Row) : "{o}のどの列も、解析木の側の行{r}と実行計画の側の行{p}で同じ値を持つ" := Tree.Sees o r p
 
@@ -103,13 +102,15 @@ reading_phrase treeDeclsTables (d : Tree.Decls) (n : String) : "{d}でのテー�
 reading_phrase treeDeclsContracts (d : Tree.Decls) : "{d}に登録された契約の一覧" := d.contracts
 reading_phrase treeDeclsCore (d : Tree.Decls) : "{d}から決まる、形式モデルの宣言" := d.core
 reading_noun treePlan : "変換した実行計画" note "形式モデルの問い合わせと、その列。" := Tree.Plan
-reading_phrase treePlanCols (p : Tree.Plan) : "{p}の列" := p.cols
-reading_noun treeWiths : "WITH の変換結果" note "WITH で名付けた問い合わせの、名前と実行計画の組の一覧。" := Tree.Withs
+reading_phrase treePlanCols (p : Tree.Plan) : "{p}が返す列の並び" := p.cols
+reading_noun treeWiths : "WITHの変換結果" note "WITH で名付けた問い合わせの、名前と実行計画の組の一覧。" := Tree.Withs
 reading_phrase treeScanConv (d : Tree.Decls) (ws : Tree.Withs) (o : Tree.Outer) (s : Tree.Scan) : "{d}、{ws}、{o}のもとで{s}を変換した結果" := s.conv d ws o
 reading_phrase treeRegular (d : Tree.Decls) (w : World) : "{d}の登録と契約は食い違わず、{w}での外部の表関数の答えの行は、どれも契約の列の数を持つ" := Tree.Regular d w
 reading_phrase treeTablesRun (d : Tree.Decls) (T : Tree.Tables) : "{d}のどのテーブルも、{T}で読めば結果があり、その行は値の意味を持つ列の値をすべて持つ" := Tree.TablesRun d T
 reading_phrase treeCtxRun (d : Tree.Decls) (w : World) (n : String) (ws : Tree.Withs) (x : Tree.Ctx) :
     "{d}、{w}、ノード{n}について、{x}で読めるどのテーブルにも結果があり、WITH の問い合わせは{ws}と順に対応する" := Tree.CtxRun d w n ws x
 reading_phrase treeFitted (w : World) (cs : List Core.Contract) : "契約{cs}と列の数の違う答えを、外部の処理の失敗に置き換えた{w}" := Tree.fitted w cs
+
+reading_phrase outputTypes (cs : List (String × Tree.Col)) : "解析器の列{cs}の、値のモデルでの型の並び（どれかの型が値のモデルに無ければ断る理由）" := cs.mapM (fun c => Tree.sqlType c.2.type)
 
 end Flowtract.Words

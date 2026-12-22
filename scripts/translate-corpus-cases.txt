@@ -26,6 +26,7 @@ corpus 011 0   # 011_alias_expression: aliases with and without AS
 corpus 017 0   # amount_cents IS NULL / IS NOT NULL as output columns
 corpus 019 0   # 019_null_three_valued_logic: Kleene AND/OR/NOT with typed NULL
 corpus 020 0   # 020_null_in_list: IN / NOT IN with NULL in the list
+corpus 021 0   # 021_null_not_in_subquery: NOT IN (SELECT ...) over a column that can be NULL
 corpus 022 0   # 022_null_coalesce_ifnull_nullif: COALESCE / IFNULL / NULLIF; type of an all-NULL COALESCE
 corpus 023 0   # 023_null_coalesce_supertype: COALESCE over INT64 and FLOAT64 literal
 corpus 024 0   # 024_null_bare: type of a bare NULL column
@@ -49,6 +50,7 @@ corpus 082 0   # 082_cte_chained: a CTE that reads an earlier CTE
 corpus 083 0   # 083_cte_shadows_table_name: a CTE named like a table: the unqualified name is the CTE
 corpus 084 0   # 084_cte_inner_shadows_outer: an inner WITH shadows an outer CTE of the same name
 corpus 088 0   # 088_subquery_scalar: scalar subquery
+corpus 089 0   # 089_subquery_in: IN (SELECT ...)
 corpus 090 0   # 090_subquery_exists_correlated: correlated EXISTS
 corpus 091 0   # 091_subquery_correlated_scalar: correlated scalar subquery
 corpus 093 0   # 093_subquery_derived_table: subquery in FROM
@@ -72,6 +74,7 @@ corpus 211 0   # 211_fx_dataform_events_protected_create: compiled SQL of the Da
 corpus 212 0   # 212_fx_dataform_events_protected_incremental: compiled SQL of the Dataform fixture: mart.events_protected (incremental, incrementalQuery)
 corpus 213 0   # SELECT customer_id FROM staging.stg_customers (declared as a table in this inspection)
 corpus 214 0   # SELECT order_id FROM staging.stg_orders (declared as a table in this inspection)
+corpus 215 0   # 215_fx_dataform_order_ids_seen_incremental: NOT IN (SELECT ...) over its own table (an input table in this inspection; the product refuses incremental nodes)
 corpus 216 0   # 216_fx_dataform_orders_current_create: compiled SQL of the Dataform fixture: mart.orders_current (incremental, query)
 corpus 217 0   # 217_fx_dataform_orders_current_incremental: compiled SQL of the Dataform fixture: mart.orders_current (incremental, incrementalQuery)
 corpus 219 0   # 219_fx_dataform_shipped_events_create: compiled SQL of the Dataform fixture: mart.shipped_events (incremental, query)

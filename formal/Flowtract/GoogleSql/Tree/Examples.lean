@@ -13,22 +13,22 @@ open Core (Value)
 
 variable (M : Meaning)
 
-private def c (i : Nat) (t : String) : Col := ⟨i, "t", "c", .simple t⟩
-private def hd (cs : List Col) : Head := ⟨cs, false, false⟩
+def c (i : Nat) (t : String) : Col := ⟨i, "t", "c", .simple t⟩
+def hd (cs : List Col) : Head := ⟨cs, false, false⟩
 
 /-- A stored row of columns that all have values. -/
-private def st (vs : List Value) : Stored := (vs[·]?)
+def st (vs : List Value) : Stored := (vs[·]?)
 
 /-- Two tables with one column: `a` = (10), (20); `b` = (FALSE), (NULL). -/
-private def tables : Tables := .stored fun
+def tables : Tables := .stored fun
   | "a" => some [st [Value.int 10], st [Value.int 20]]
   | "b" => some [st [Value.bool false], st [none]]
   | "e" => some []
   | _ => none
 
-private def a := Scan.table (hd [c 1 "INT64"]) "a" "" [0]
-private def b := Scan.table (hd [c 2 "BOOL"]) "b" "" [0]
-private def e := Scan.table (hd [c 3 "INT64"]) "e" "" [0]
+def a := Scan.table (hd [c 1 "INT64"]) "a" "" [0]
+def b := Scan.table (hd [c 2 "BOOL"]) "b" "" [0]
+def e := Scan.table (hd [c 3 "INT64"]) "e" "" [0]
 
 private theorem ev_a : Scan.Ev M (.mk tables []) .empty a
     (.ok [Asn.of [1] [Value.int 10], Asn.of [1] [Value.int 20]]) :=

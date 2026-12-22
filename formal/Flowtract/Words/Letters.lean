@@ -84,7 +84,7 @@ reading_names Flowtract.empty_rejected : "g" => "検証の判定", "r" => "検�
 reading_names Flowtract.established_assumptions_partition : "a" => "明示された前提"
 reading_names Flowtract.exchanged_columns_differ : "x" => "一方の列", "y" => "もう一方の列"
 reading_names Flowtract.genGoal_inj : "s" => "一つ目の仕様", "s'" => "二つ目の仕様", "v" => "一つ目の版", "v'" => "二つ目の版", "p" => "一つ目の命題", "p'" => "二つ目の命題", "u" => "一つ目の使う前提", "u'" => "二つ目の使う前提"
-reading_names Flowtract.mem_assumptionsWith_iff : "a" => "前提"
+reading_names Flowtract.mem_assumptionsWith_iff : "a" => "調べる前提"
 reading_names Flowtract.mem_columnDifferences : "s" => "仕様の出力の列", "a" => "SQLの出力の列"
 reading_names Flowtract.missing_graph_rejected : "g" => "検証の判定", "r" => "検証の依頼"
 reading_names Flowtract.nodeSupport_supported_iff : "P" => "ノードの定義"

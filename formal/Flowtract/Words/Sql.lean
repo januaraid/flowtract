@@ -16,7 +16,7 @@ open Flowtract Flowtract.GoogleSql.Core Flowtract.Pipeline
 
 /-! ## SQL values, rows, tables -/
 
-reading_noun datum : "NULL でないSQLの値" note "真偽値、整数、浮動小数点数、文字列、日付、時刻、JSON、配列、STRUCT のどれか。" := Datum
+reading_noun datum : "SQLの非NULL値" note "真偽値、整数、浮動小数点数、文字列、日付、時刻、JSON、配列、STRUCT のどれか。" := Datum
 reading_noun table : "テーブルの内容" note "行のリストとして表す。同じ行が何回現れるかは区別し、行の並び順には意味を持たせない。" := GoogleSql.Core.Table
 reading_noun row : "行" note "列の値を、列の順に並べたもの。" := Row
 reading_noun value : "SQLの値" note "NULL、または NULL でない値。" := Value
@@ -127,7 +127,7 @@ reading_phrase reqSchema (d : ReqDef) : "{d}の列の型" := d.schema
 reading_phrase reqCondition (d : ReqDef) : "{d}の条件" := d.post
 reading_phrase reqPost (d : ReqDef) (db : Database) (t : Table) : "{d}の条件は、{db}と{t}の組について成り立つ" := d.post db t
 reading_noun assumptionSet : "前提の参照一覧" note "前提を、名前と識別値の組で指したもののリスト。" := AssumptionSet
-reading_noun premise : "証明の対象に入る前提" note "作成者の前提、入力のスキーマ、実行環境の容量、外部の処理の契約の、どれかから来る。" := Premise
+reading_noun premise : "証明対象の前提" note "作成者の前提、入力のスキーマ、実行環境の容量、外部の処理の契約の、どれかから来る。" := Premise
 reading_phrase premiseHolds (d : Premise) (w : RunWorld) (db : Database) : "{d}が、{w}と{db}で成り立つ" := d.holds w db
 reading_noun assumptionDef : "前提の定義" := AssumptionDef
 reading_phrase assumptionTables (d : AssumptionDef) : "{d}の対象テーブル名一覧" := d.tables
