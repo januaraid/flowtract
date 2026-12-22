@@ -16,7 +16,7 @@ runs and contain no path of the machine and no time; that the identifications co
 (from the build area) and by `docs` (from the build of the user and the files as they are) are equal when
 nothing was changed, and when only titles, purposes, condition texts, descriptions, comments or conditions without
 a proposition were; that a changed
-artifact, proof, statement, assumption or place of a proposition arrives as a difference of the identification it
+artifact, proof, statement, assumption, contract or place of a proposition arrives as a difference of the identification it
 belongs to; that a source edited without a new build of the user is never shown as corresponding (what `lake` says
 reaches the judgement), nor one of a project in which a module can read a Lean source or flowtract.toml as text, also
 when it was built again, nor a file that a module reads while it is compiled; that `docs --results` fetches no toolchain;
@@ -56,7 +56,7 @@ from check_translate import fixture_state, lean_environment  # noqa: E402
 
 NAME = VALID_ORDERS + ".flowtract-result.json"
 SCHEMA = "flowtract-saved-result/5"
-ALL = ["configuration", "otherFiles", "specification", "schemas", "implementation", "proofs", "projectSemantics", "toolSemantics", "analyzer"]
+ALL = ["configuration", "otherFiles", "specification", "schemas", "contracts", "implementation", "proofs", "projectSemantics", "toolSemantics", "analyzer"]
 
 
 def docs(r, project, out, args=(), env=None):
@@ -174,7 +174,26 @@ def check_changes(x, project, results):
     check_no_fetch(x, project, results)
 
 
-COMPILED = ["specification", "schemas", "proofs", "projectSemantics"]
+COMPILED = ["specification", "schemas", "contracts", "proofs", "projectSemantics"]
+
+
+def check_contract_change(x):
+    """A result that rests on a contract is not shown for another contract."""
+    print("a contract of external processing changed after the result was saved")
+    r = x.r
+    compiled = cv.predicting_artifact(r, x.made)
+    project, results = cv.contract_project(r, x.made, "saved-contract"), x.fresh("results")
+    cv.contract_goals(r, "saved-contract", project, compiled)
+    code, _, err = r.run("verify", [*r.pipeline("dataform", project, ["--compiled", compiled]), "--save-result", results])
+    check(code == 0, f"the verification under the contract is established and saved (exit {code}: {text(err)[:300]})")
+    lake(r, project)
+    s = x.shown("dataform", project, results, ["--compiled", compiled], "contract unchanged")
+    check(s["correspondence"] == "corresponds", f"with the contract as it was the result corresponds ({different(s)}, {missing(s)})")
+    replace_in(project / "Shop" / "ContractTest" / "Requirements.lean", "  fails := Clause.never\n", "  fails := Clause.never\n  same := some { scope := .statement }\n")
+    cv.contract_goals(r, "saved-contract", project, compiled)
+    lake(r, project)
+    s = x.shown("dataform", project, results, ["--compiled", compiled], "contract changed")
+    check(s["correspondence"] == "needsReverification" and "contracts" in different(s), f"a changed clause needs re-verification, for the contracts ({different(s)})")
 
 
 def check_directories(x):
@@ -1058,6 +1077,7 @@ def main():
             check_writing(x, project)
             check_not_established(x, project)
             check_changes(x, project, results)
+        check_contract_change(x)
         check_directories(x)
         check_texts_read(x)
         check_records(x)
