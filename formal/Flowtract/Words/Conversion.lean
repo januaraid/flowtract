@@ -68,6 +68,7 @@ reading_phrase relFault (w : World) (db : Database) (q : Rel) (ch : Choice) (s :
 reading_phrase worldConforms (w : World) (cs : List Core.Contract) : "{w}での外部の処理の答えは、どれも契約{cs}が許すものである" := w.Conforms cs
 reading_phrase runWorldAt (w : RunWorld) (n : String) : "{w}のうち、ノード{n}の実行についての部分" := w.at n
 reading_phrase runWorldDay (w : RunWorld) : "{w}でのノードごとの実行日" := w.day
+reading_phrase runWorldDayAt (w : RunWorld) (n : String) : "{w}での、ノード{n}の実行日" := w.day n
 reading_phrase runWorldExt (w : RunWorld) (s : Site) (f : Callee) (a : Core.Args) :
     "{w}で、{s}からの{f}の{a}についての呼び出しへの答え" := w.ext s f a
 reading_phrase runWorldVaries (w w' : RunWorld) : "{w'}は、{w}の外部の処理の答えを、同じノードの中の呼び出しの間で入れ替えたものである"

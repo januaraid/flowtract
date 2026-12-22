@@ -139,6 +139,7 @@ reading_phrase supportedSignatures (f : Tree.SupportedFunction) : "{f}に載る�
 reading_phrase supportTableWord (u : Unit) : "{u}を渡して変換から計算した、関数ごとの対応表" := Tree.supportTable u
 reading_phrase shownTypesWord (n : Nat) : "引数が{n}個のシグネチャについて、対応表が調べる型の一覧" := Tree.shownTypes n
 reading_phrase exprTypes (os ts : List SqlType) (es : List Core.Expr) : "外側の列の型{os}と行の列の型{ts}のもとでの、式{es}の型の並び（どれかに型が付かなければ値なし）" := Core.Expr.types? os ts es
+reading_phrase treePartOfFn : "引数が表す日付の部分の番号（日付の部分でなければ値なし）を求める関数" := Tree.partOf
 reading_phrase treePartOf (e : Tree.Expr) : "引数{e}が表す日付の部分の番号（日付の部分でなければ値なし）" := Tree.partOf e
 reading_phrase treeScalarCallee (d : Tree.Decls) (f : Tree.Fn) : "{d}のもとで、行ごとの関数{f}を外部の処理として呼ぶときの呼び出し先（当たる契約が無ければ値なし）" := Tree.scalarCallee d f
 reading_phrase treeAggCall (d : Tree.Decls) (f : Tree.Fn) (b : Bool) (es : List Core.Expr) : "{d}のもとで、引数{es}に対する集約関数{f}（DISTINCT の指定：{b}）を変換した結果" := Tree.aggCall d f b es
