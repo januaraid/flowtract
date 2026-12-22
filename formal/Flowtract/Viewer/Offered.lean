@@ -1,0 +1,403 @@
+import Flowtract.Viewer.UpdateSound
+
+/-!
+# Flowtract.Viewer.Offered — what every page offers, and what the operations do
+
+`Has`: an element is part of a page. The theorems say for the pages the viewer really shows (`Reachable`) which operations,
+addresses and texts are on them in every state, and what choosing one does to the state.
+-/
+
+namespace Flowtract.Viewer
+
+open Flowtract.Adapter (Json)
+
+/-- An element or a text is part of a page. -/
+inductive Has : Node → Node → Prop
+  | here (n : Node) : Has n n
+  | kid {t : Tag} {as : List Attr} {on : On} {ks : List Node} {k x : Node} : k ∈ ks → Has k x → Has (.el t as on ks) x
+
+/-- The page offers an operation: an element of it carries the operation. -/
+def Offers (n : Node) (x : Act) : Prop := ∃ e, Has n e ∧ x ∈ e.on.click
+/-- The page has a link to an address. -/
+def Links (n : Node) (r : Route) : Prop := ∃ e, Has n e ∧ .href r ∈ e.attrs
+/-- The page has a piece of text. -/
+def Says (n : Node) (s : String) : Prop := Has n (.text s)
+
+theorem has_el {t : Tag} {kids : H} {cls : String} {as : List Attr} {on : On} {k x : Node} (h : k ∈ kids) (hx : Has k x) :
+    Has (el t kids cls as on) x := .kid h hx
+
+theorem Has.trans {a b c : Node} (h : Has a b) (h' : Has b c) : Has a c := by
+  induction h with
+  | here => exact h'
+  | kid hk _ ih => exact .kid hk (ih h')
+
+theorem Offers.of {a b : Node} {x : Act} (h : Has a b) : Offers b x → Offers a x := fun ⟨e, he, hx⟩ => ⟨e, h.trans he, hx⟩
+theorem Links.of {a b : Node} {r : Route} (h : Has a b) : Links b r → Links a r := fun ⟨e, he, hx⟩ => ⟨e, h.trans he, hx⟩
+
+/-! ## Places that cannot be read take nothing else from a page -/
+
+theorem fills_mem (b : List (Need × String)) : ∀ (ks : List Node) (k : Node), k ∈ ks → k.fill b ∈ Node.fills b ks
+  | _ :: _, _, .head _ => by simp [Node.fills]
+  | _ :: ks, k, .tail _ h => by simp [Node.fills, fills_mem b ks k h]
+
+theorem has_fill (b : List (Need × String)) {n x : Node} (h : Has n x) : Has (n.fill b) (x.fill b) := by
+  induction h with
+  | here => exact .here _
+  | @kid t as on ks k x hk _ ih =>
+    have e : (Node.el t as on ks).fill b = .el t as on (Node.fills b ks) := by simp [Node.fill]
+    rw [e]; exact .kid (fills_mem b _ _ hk) ih
+
+theorem offers_fill (b : List (Need × String)) {n : Node} {x : Act} : Offers n x → Offers (n.fill b) x := fun ⟨e, he, hx⟩ =>
+  ⟨e.fill b, has_fill b he, by cases e <;> simp_all [Node.fill, Node.on]⟩
+
+theorem links_fill (b : List (Need × String)) {n : Node} {r : Route} : Links n r → Links (n.fill b) r := fun ⟨e, he, hx⟩ =>
+  ⟨e.fill b, has_fill b he, by cases e <;> simp_all [Node.fill, Node.attrs]⟩
+
+theorem says_fill (b : List (Need × String)) {n : Node} {s : String} (h : Says n s) : Says (n.fill b) s := by
+  have := has_fill b h; simp only [Node.fill] at this; exact this
+
+/-! ## An element of a page can be chosen, and choosing it runs what it carries -/
+
+theorem has_at {n x : Node} (h : Has n x) : ∃ p, n.at' p = some x := by
+  induction h with
+  | here n => exact ⟨[], rfl⟩
+  | @kid t as on ks k x hk _ ih =>
+    obtain ⟨p, hp⟩ := ih
+    obtain ⟨i, hi, he⟩ := List.getElem_of_mem hk
+    exact ⟨i :: p, by simp [Node.at', Node.kids, List.getElem?_eq_getElem hi, he, hp]⟩
+
+theorem hits_head : ∀ (p : Path) (n x : Node) (at' : Path) (acc : List Hit), n.at' p = some x →
+    ∃ q rest, hits.go n p at' acc = ⟨x, q⟩ :: rest
+  | [], n, x, at', acc, h => by simp [Node.at'] at h; exact ⟨_, _, by rw [hits.go, h]⟩
+  | i :: p, n, x, at', acc, h => by
+    simp only [Node.at', Option.bind_eq_some_iff] at h
+    obtain ⟨k, hk, h⟩ := h
+    unfold hits.go; simp only [hk]; exact hits_head p k x _ _ h
+
+theorem choice_mono (x : Act) : ∀ (hs : List Hit) (ctl : Bool) (c : Choice), x ∈ c.acts → x ∈ (choice.go ctl hs c).1.acts
+  | [], _, _, h => by simpa [choice.go] using h
+  | e :: rest, ctl, c, h => by
+    unfold choice.go; dsimp only
+    split <;> split <;> first
+      | (simp [h]; done)
+      | exact choice_mono x rest _ _ (by simp [h])
+
+theorem choice_first (x : Act) (e : Hit) (rest : List Hit) (h : x ∈ e.node.on.click) : x ∈ (choice (e :: rest)).acts := by
+  have hg : x ∈ (choice.go false (e :: rest) {}).1.acts := by
+    unfold choice.go; dsimp only
+    split <;> split <;> first
+      | (simp [h]; done)
+      | exact choice_mono x rest _ _ (by simp [h])
+  unfold choice; dsimp only; split
+  · exact List.mem_append_left _ hg
+  · exact hg
+
+/-- Whatever a page offers can be chosen: there is a place on it whose click runs the operation. -/
+theorem offered_runs (n : Node) (x : Act) (h : Offers n x) : ∃ p, x ∈ (choice (hits n p)).acts := by
+  obtain ⟨e, he, hx⟩ := h
+  obtain ⟨p, hp⟩ := has_at he
+  obtain ⟨q, rest, hh⟩ := hits_head p n e [] [] hp
+  exact ⟨p, by unfold hits; rw [hh]; exact choice_first x ⟨e, q⟩ rest hx⟩
+
+/-! ## The page shown is made from the state -/
+
+/-- The parts of the state of the screen that a mark or the place of the keyboard changes. -/
+def Ui.still (u : Ui) : Ui := { u with look := none, walks := [] }
+
+/-- The page is that of the state, with the reasons in the places that cannot be read. -/
+def App.Made (a : App) : Prop := ∃ (b : App) (br : List (Need × String)), b.ui.still = a.ui.still ∧ a.base = b.page.fill br
+
+mutual
+theorem fill_nil : ∀ n : Node, n.fill [] = n
+  | .text _ => by simp [Node.fill]
+  | .wait ns => by
+    have : ns.findSome? (fun _ => (none : Option String)) = none := by simp [List.findSome?_eq_none_iff]
+    simp only [Node.fill, List.lookup_nil, this]
+  | .el _ _ _ ks => by simp [Node.fill, fills_nil ks]
+theorem fills_nil : ∀ ks : List Node, Node.fills [] ks = ks
+  | [] => by simp [Node.fills]
+  | k :: ks => by simp [Node.fills, fill_nil k, fills_nil ks]
+end
+
+attribute [local irreducible] App.page App.seek App.settleProject
+
+theorem settle_made : ∀ (n : Nat) (a : App), (App.settle n a).1.Made
+  | 0, a => ⟨a, [], rfl, by simp [App.settle, fill_nil]⟩
+  | n + 1, a => by
+    unfold App.settle; simp only
+    split
+    · exact settle_made n _
+    · refine ⟨a.settleProject, a.settleProject.seek.broken, rfl, ?_⟩
+      dsimp only; split
+      · rename_i h; rw [List.isEmpty_iff.mp h, fill_nil]
+      · rfl
+
+theorem refresh_made (a : App) : a.refresh.1.Made := by
+  obtain ⟨b, br, hu, hb⟩ := settle_made 64 a
+  exact ⟨b, br, hu, hb⟩
+
+theorem answer_made (a : App) (st : Stir) (cmds : List Cmd) (pr : Bool) (h : Option Path) (hs : st ≠ .page → a.Made) :
+    (a.answer st cmds pr h).1.Made := by
+  cases st with
+  | page => obtain ⟨b, br, hu, hb⟩ := refresh_made a; exact ⟨b, br, hu, hb⟩
+  | nothing => obtain ⟨b, br, hu, hb⟩ := hs (by simp); exact ⟨b, br, hu, hb⟩
+  | marks => obtain ⟨b, br, hu, hb⟩ := hs (by simp); exact ⟨b, br, hu, hb⟩
+
+theorem made_of {a b : App} (h : a.Made) (hu : a.ui.still = b.ui.still) (hb : b.base = a.base) : b.Made := by
+  obtain ⟨c, br, h1, h2⟩ := h; exact ⟨c, br, h1.trans hu, hb.trans h2⟩
+
+attribute [local irreducible] App.answer App.refresh dress diff
+
+theorem choose_made (a : App) (h : a.Made) (p : Path) (pr : Bool) : (a.choose p pr).1.Made := by
+  unfold App.choose; dsimp only; split
+  · exact answer_made _ _ _ _ _ fun _ => h
+  · exact answer_made _ _ _ _ _ (by simp)
+
+theorem press_made (a : App) (h : a.Made) (p : Path) (k : String) (pl : Bool) : (a.press p k pl).1.Made := by
+  unfold App.press; dsimp only
+  repeat' split
+  all_goals first
+    | (refine answer_made _ .nothing _ _ _ fun _ => ?_; exact h)
+    | exact answer_made _ .page _ _ _ (by simp)
+    | (refine answer_made _ .marks _ _ _ fun _ => ?_; exact made_of h rfl rfl)
+    | exact choose_made a h _ _
+
+/-- Once the page has been made, every message leaves the page of the state on the screen. -/
+theorem update_made (a : App) (m : Msg) (h : a.Made) : (update a m).1.Made := by
+  cases m with
+  | click p => exact choose_made a h p false
+  | key p k pl => exact press_made { a with aim := none } (made_of h rfl rfl) p k pl
+  | _ =>
+    simp only [update, App.lookTo]
+    repeat' split
+    all_goals first
+      | (refine answer_made _ .nothing _ _ _ fun _ => ?_; first | exact h | exact made_of h rfl rfl)
+      | exact answer_made _ .page _ _ _ (by simp)
+      | (refine answer_made _ .marks _ _ _ fun _ => ?_; exact made_of h rfl rfl)
+
+/-- The states of the page from its first message on. -/
+inductive Running : App → Prop
+  | start (a : App) (parts : List String) (hash : String) (state : Json) (window : Nat) (kept : List (String × String)) :
+      Running (update a (.start parts hash state window kept)).1
+  | step (a : App) (m : Msg) : Running a → Running (update a m).1
+
+theorem running_made (a : App) (h : Running a) : a.Made := by
+  induction h with
+  | start => exact answer_made _ .page _ _ _ (by simp)
+  | step a m _ ih => exact update_made a m ih
+
+/-! ## Which page it is -/
+
+/-- What a page is made from is the state: its route, its project, everything the reader turned. -/
+theorem view_ui (a : App) : a.view.2.1.ui = a.ui := by
+  unfold App.view; dsimp only; repeat' split
+  all_goals rfl
+
+theorem view_page (a : App) (pg : Page) (h : a.view.1 = .page pg) :
+    ∃ id, a.ui.route = .project id pg ∧ a.store.project id = .is a.view.2.1.P := by
+  unfold App.view at h ⊢; dsimp only at h ⊢; repeat' split at h
+  all_goals simp_all
+
+/-! ## The frame: on every screen -/
+
+section
+variable (c : Ctx) (v : View)
+
+theorem screen_around : ∃ i t m, c.screen v = c.around i t m := by cases v <;> exact ⟨_, _, _, rfl⟩
+
+theorem screen_drawer : Offers (c.screen v) .drawer := by
+  obtain ⟨i, t, m, h⟩ := screen_around c v; rw [h]
+  exact ⟨_, has_el (.head _) (has_el (.head _) (.here _)), by simp [button, el, Node.on]⟩
+
+theorem screen_help : Offers (c.screen v) (.term .help) := by
+  obtain ⟨i, t, m, h⟩ := screen_around c v; rw [h]
+  exact ⟨_, has_el (.head _) (has_el (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))) (.here _)), by simp [button, el, Node.on]⟩
+
+theorem screen_home : Links (c.screen v) .home := by
+  obtain ⟨i, t, m, h⟩ := screen_around c v; rw [h]
+  exact ⟨_, has_el (.head _) (has_el (.tail _ (.head _)) (.here _)), by simp [link, el, Node.attrs]⟩
+
+theorem screen_edge : Has (c.screen v) (edge c.ui) := by
+  obtain ⟨i, t, m, h⟩ := screen_around c v; rw [h]
+  exact has_el (.tail _ (.head _)) (has_el (.tail _ (.head _)) (.here _))
+
+theorem screen_panel : Has (c.screen v) c.panel := by
+  obtain ⟨i, t, m, h⟩ := screen_around c v; rw [h]
+  exact has_el (.tail _ (.head _)) (has_el (.tail _ (.tail _ (.tail _ (.head _)))) (.here _))
+
+/-- An explanation can be closed, and led back, from the explanation itself. -/
+theorem panel_close : Offers c.panel .close ∧ Offers c.panel .back := by
+  unfold Ctx.panel
+  exact ⟨⟨_, has_el (.head _) (has_el (.tail _ (.tail _ (.head _))) (.here _)), by simp [button, el, Node.on]⟩,
+    ⟨_, has_el (.head _) (has_el (.head _) (.here _)), by simp [button, el, Node.on]⟩⟩
+
+variable (pg : Page)
+
+theorem screen_side {x : Node} (h : x ∈ sideOf c.P (c.content pg).1) : Has (c.screen (.page pg)) x := by
+  exact has_el (.tail _ (.head _)) (has_el (.head _) (has_el (kids := sideOf c.P (c.content pg).1) h (.here _)))
+
+theorem screen_main : Has (c.screen (.page pg)) (c.content pg).2 := by
+  exact has_el (.tail _ (.head _)) (has_el (.tail _ (.tail _ (.head _))) (has_el (.head _) (.here _)))
+end
+
+/-- On the page of any address of a project, the navigation leads to the main pages and to every requirement. -/
+theorem navigation (c : Ctx) (pg : Page) :
+    (∀ p ∈ [Page.overview .top, .reqs, .words], Links (c.screen (.page pg)) (.project c.P.id p)) ∧
+    (c.P.delta.isSome → Links (c.screen (.page pg)) (.project c.P.id .diff)) ∧
+    ∀ r ∈ c.P.reqs.toList, Links (c.screen (.page pg)) (.project c.P.id (.req r.n none)) := by
+  have hn (r : Route) (ks : H) (cls : String) : Links (navLink r ks cls) r :=
+    ⟨_, .here _, by unfold navLink; split <;> simp [Node.attrs]⟩
+  refine ⟨?_, ?_, ?_⟩
+  · intro p hp
+    refine .of (screen_side c pg (.head _)) ?_
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl | rfl
+    · exact .of (has_el (.head _) (.here _)) (hn _ _ _)
+    · exact .of (has_el (.tail _ (.head _)) (.here _)) (hn _ _ _)
+    · exact .of (has_el (List.mem_append_right _ (.head _)) (.here _)) (hn _ _ _)
+  · intro hd
+    refine .of (screen_side c pg (.head _)) ?_
+    exact .of (has_el (List.mem_append_left _ (List.mem_append_right _ (by simp [when, hd]; rfl))) (.here _)) (hn _ _ _)
+  · intro r hr
+    have hs : Links (sideReq c.P (c.content pg).1 r) (.project c.P.id (.req r.n none)) := .of (has_el (.head _) (.here _)) (hn _ _ _)
+    refine .of (screen_side c pg (x := el .ul ((c.P.reqs.toList.filter fun q => J.s q.item "target" == J.s r.item "target").map
+      (sideReq c.P (c.content pg).1)) "rq") ?_) (.of (has_el (List.mem_map_of_mem (by simp [hr])) (.here _)) hs)
+    unfold sideOf
+    refine List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨J.s r.item "target", ?_, by simp⟩))
+    simp only [List.mem_eraseDups, List.mem_map]; exact ⟨r, hr, rfl⟩
+
+/-! ## Marks take nothing from a page -/
+
+section
+variable (u : Ui)
+
+theorem dresses_mem : ∀ (ks : List Node) (l : Lamp) (n : Nat) (k : Node), k ∈ ks → ∃ n', (dress u l n' k).1 ∈ (dresses u l n ks).1
+  | _ :: _, l, n, _, .head _ => ⟨n, by simp [dresses]⟩
+  | _ :: ks, l, n, k, .tail _ h => by
+    obtain ⟨n', h'⟩ := dresses_mem ks l (dress u l n _).2 k h
+    exact ⟨n', by simp only [dresses]; exact .tail _ h'⟩
+
+theorem dresses_mem' (ks : List Node) (l : Lamp) (n : Nat) (k : Node) (h : k ∈ ks) :
+    ∃ l' n', (dress u l' n' k).1 ∈ (dresses u l n ks).1 := let ⟨n', h⟩ := dresses_mem u ks l n k h; ⟨l, n', h⟩
+
+theorem mem_light {x : Attr} (hx : ∀ s a b, x ≠ .cls s a b) : ∀ as : List Attr, x ∈ as → x ∈ light as
+  | .cls s a b :: as, h => by
+    rcases List.mem_cons.mp h with h | h
+    · exact absurd h (hx _ _ _)
+    · simp [light, h]
+  | a :: as, h => by
+    rcases List.mem_cons.mp h with h | h
+    · subst h; cases x <;> simp_all [light]
+    · have := mem_light hx as h; cases a <;> simp_all [light]
+
+theorem mem_spanned (b : Bool) {x : Attr} (hx : ∀ s a b, x ≠ .cls s a b) : ∀ as : List Attr, x ∈ as → x ∈ spanned b as
+  | .cls s a c :: as, h => by
+    rcases List.mem_cons.mp h with h | h
+    · exact absurd h (hx _ _ _)
+    · simp [spanned, h]
+  | a :: as, h => by
+    rcases List.mem_cons.mp h with h | h
+    · subst h; cases x <;> simp_all [spanned]
+    · have := mem_spanned b hx as h; cases a <;> simp_all [spanned]
+
+theorem lamp_href (l : Lamp) (st : Bool) (r : Route) (as : List Attr) (h : .href r ∈ as) : .href r ∈ l.attrs st as := by
+  have h1 : .href r ∈ (if l.lights as then light as else as) := by
+    split
+    · exact mem_light (by simp) _ h
+    · exact h
+  unfold Lamp.attrs; dsimp only
+  generalize (if l.lights as then light as else as) = bs at h1
+  have h2 : .href r ∈ (match l.lines, bs.findSome? Attr.line? with
+      | h :: ls, some i => if i = h then spanned true bs else if ls.contains i then spanned false bs else bs
+      | _, _ => bs) := by
+    repeat' split
+    all_goals first | exact h1 | exact mem_spanned _ (by simp) _ h1
+  split
+  · exact List.mem_map.mpr ⟨_, h2, rfl⟩
+  · exact h2
+
+theorem dress_eq (l : Lamp) (n : Nat) (t : Tag) (as : List Attr) (on : On) (ks : List Node) :
+    ∃ (l1 : Lamp) (b : Bool) (ks' : List Node), (dress u l n (.el t as on ks)).1 = .el t (l1.attrs b as) on ks' ∧
+      (ks' = ks ∨ ∃ l2 m, ks' = (dresses u l2 m ks).1) := by
+  unfold dress; dsimp only
+  split
+  · exact ⟨_, _, _, rfl, .inr ⟨_, _, rfl⟩⟩
+  · split
+    · exact ⟨_, _, _, rfl, .inl rfl⟩
+    · exact ⟨_, _, _, rfl, .inr ⟨_, _, rfl⟩⟩
+
+/-- An element with its marks is the same element: its kind, what it answers, its address; and what is in it stays in it. -/
+theorem dress_el (l : Lamp) (n : Nat) (t : Tag) (as : List Attr) (on : On) (ks : List Node) :
+    ∃ as' ks', (dress u l n (.el t as on ks)).1 = .el t as' on ks' ∧ (∀ r, .href r ∈ as → .href r ∈ as') ∧
+      ∀ k ∈ ks, k ∈ ks' ∨ ∃ l' n', (dress u l' n' k).1 ∈ ks' := by
+  obtain ⟨l1, b, ks', he, hk⟩ := dress_eq u l n t as on ks
+  refine ⟨_, _, he, fun r h => lamp_href l1 b r as h, fun k h => ?_⟩
+  rcases hk with rfl | ⟨l2, m, rfl⟩
+  · exact .inl h
+  · exact .inr (dresses_mem' u ks l2 m k h)
+
+theorem has_dress {n x : Node} (h : Has n x) : ∀ (l : Lamp) (k : Nat),
+    Has (dress u l k n).1 x ∨ ∃ l' k', Has (dress u l k n).1 (dress u l' k' x).1 := by
+  induction h with
+  | here => exact fun l k => .inr ⟨l, k, .here _⟩
+  | @kid t as on ks k x hk hx ih =>
+    intro l n
+    obtain ⟨as', ks', he, _, hks⟩ := dress_el u l n t as on ks
+    rw [he]
+    rcases hks k hk with h1 | ⟨l1, n1, h1⟩
+    · exact .inl (.kid h1 hx)
+    · rcases ih l1 n1 with h2 | ⟨l2, n2, h2⟩
+      · exact .inl (.kid h1 h2)
+      · exact .inr ⟨l2, n2, .kid h1 h2⟩
+
+theorem offers_dress {n : Node} {x : Act} (l : Lamp) (k : Nat) (h : Offers n x) : Offers (dress u l k n).1 x := by
+  obtain ⟨e, he, hx⟩ := h
+  rcases has_dress u he l k with h' | ⟨l', k', h'⟩
+  · exact ⟨e, h', hx⟩
+  refine ⟨_, h', ?_⟩
+  cases e with
+  | el t as on ks => obtain ⟨_, _, h, _⟩ := dress_el u l' k' t as on ks; rw [h]; exact hx
+  | _ => simp [Node.on] at hx
+
+theorem links_dress {n : Node} {r : Route} (l : Lamp) (k : Nat) (h : Links n r) : Links (dress u l k n).1 r := by
+  obtain ⟨e, he, hx⟩ := h
+  rcases has_dress u he l k with h' | ⟨l', k', h'⟩
+  · exact ⟨e, h', hx⟩
+  refine ⟨_, h', ?_⟩
+  cases e with
+  | el t as on ks => obtain ⟨_, _, h, hr, _⟩ := dress_el u l' k' t as on ks; rw [h]; exact hr r hx
+  | _ => simp [Node.attrs] at hx
+
+theorem says_dress {n : Node} {s : String} (l : Lamp) (k : Nat) (h : Says n s) : Says (dress u l k n).1 s := by
+  rcases has_dress u h l k with h' | ⟨l', k', h'⟩
+  · exact h'
+  simp only [dress] at h'; exact h'
+end
+
+/-! ## What is on the screen in every running state -/
+
+/-- The screen of a state is made of a context and of what the address shows. -/
+def App.Screen (a : App) (c : Ctx) (v : View) : Prop :=
+  c.ui.still = a.ui.still ∧ (∀ pg, v = .page pg → ∃ id, a.ui.route = .project id pg) ∧
+  (∀ x, Offers (c.screen v) x → Offers a.shown x) ∧ (∀ r, Links (c.screen v) r → Links a.shown r) ∧
+  ∀ s, Says (c.screen v) s → Says a.shown s
+
+theorem running_drawn (a : App) (h : Running a) : a.Drawn := by
+  induction h with
+  | start a => exact page_drawn _ _ _ _
+  | step a m _ ih => exact (update_sound a m).2 ih
+
+theorem running_screen (a : App) (h : Running a) : ∃ c v, a.Screen c v := by
+  obtain ⟨b, br, hu, hb⟩ := running_made a h
+  have hd := running_drawn a h
+  have hp : b.page = b.view.2.1.screen b.view.1 := by unfold App.page; rfl
+  refine ⟨b.view.2.1, b.view.1, by rw [view_ui]; exact hu, ?_, ?_, ?_, ?_⟩
+  · intro pg hv
+    obtain ⟨id, hr, _⟩ := view_page b pg hv
+    exact ⟨id, by rw [← hr]; exact (congrArg Ui.route hu).symm⟩
+  all_goals intro x hx; rw [hd, hb, hp]
+  · exact offers_dress _ _ _ (offers_fill br hx)
+  · exact links_dress _ _ _ (links_fill br hx)
+  · exact says_dress _ _ _ (says_fill br hx)
+
+end Flowtract.Viewer

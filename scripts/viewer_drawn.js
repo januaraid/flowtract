@@ -10,7 +10,11 @@
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function settled() { return $('#main') && $('#main').children.length && !$('#main .wait') && !$$('#main .pt').some(function (e) { return e.textContent === '…'; }); }
   async function until(f, what) { for (var i = 0; i < 1200; i++) { var v = f(); if (v) return v; await wait(10); } throw new Error('waited in vain for ' + what); }
-  async function go(hash) { if (location.hash !== hash) location.hash = hash; await wait(15); await until(settled, 'the page ' + hash); await wait(25); await until(settled, 'the page ' + hash); }
+  // a browser that is sent to many addresses in a short time takes no more for a while: then it is asked again
+  async function go(hash) {
+    for (var i = 0; location.hash !== hash; i++) { location.hash = hash; if (location.hash !== hash) { if (i > 60) throw new Error('the browser does not go to ' + hash); await wait(500); } }
+    await wait(15); await until(settled, 'the page ' + hash); await wait(25); await until(settled, 'the page ' + hash);
+  }
   async function openAll(root) { for (var i = 0; i < 6; i++) { var ds = $$('details', root).filter(function (d) { return !d.open; }); if (!ds.length) return; ds.forEach(function (d) { d.open = true; }); await wait(15); await until(settled, 'the opened blocks'); } }
   window.requestAnimationFrame = function (f) { return setTimeout(f, 16); };
   var out = document.createElement('pre'); out.id = 'selftest'; out.textContent = 'running'; out.style.display = 'none'; document.body.appendChild(out);

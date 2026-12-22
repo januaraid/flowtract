@@ -219,30 +219,41 @@ def App.settleProject (a : App) : App :=
     | _ => a
   | _ => a
 
+/-- What was found of the data a page asks for. -/
+structure Found where
+  store : Store
+  /-- Something was read: the page has to be made again. -/
+  more : Bool := false
+  /-- The parts to load. -/
+  load : List String := []
+  /-- The list of names has to be made first. -/
+  names : Bool := false
+  broken : List (Need × String) := []
+
+/-- Looks for one piece of data in the parts that are there; `now`: the list of names may be made. -/
+def Found.add (now : Bool) (f : Found) (need : Need) : Found :=
+  match need, now with
+  | .names _, false => { f with names := true }
+  | _, _ => match f.store.resolve need with
+    | (s, .known) => { f with store := s, more := true }
+    | (s, .load ps) => { f with store := s, load := f.load ++ ps }
+    | (s, .names) => match need with
+      | .decl id _ | .reading id _ | .forms id _ =>
+        if now then { f with store := (s.resolve (.names id)).1, more := true } else { f with store := s, names := true }
+      | _ => { f with store := s }
+    | (s, .broken why) => { f with store := s, broken := (need, why) :: f.broken }
+
+def App.seek (a : App) : Found := (a.page.needs ∅).fold (Found.add a.names) { store := a.store, load := a.view.2.2 }
+
 /-- Takes what the page asks for out of the parts that are there, until it asks for nothing or only for parts to come. The
 result: the page, the parts to load, and whether the list of names has to be made first. -/
 def App.settle : Nat → App → App × List String × Bool
-  | 0, a => (a, [], false)
+  | 0, a => ({ a with base := a.page }, [], false)
   | n + 1, a =>
     let a := a.settleProject
-    let (v, c, parts) := a.view
-    let base := c.screen v
-    let step := (base.needs ∅).fold (init := (a.store, false, parts, false, ([] : List (Need × String))))
-      fun (s, more, load, names, broken) need =>
-        match need, a.names with
-        | .names _, false => (s, more, load, true, broken)
-        | _, _ => match s.resolve need with
-          | (s, .known) => (s, true, load, names, broken)
-          | (s, .load ps) => (s, more, load ++ ps, names, broken)
-          | (s, .names) => match need with
-            | .decl id _ | .reading id _ | .forms id _ =>
-              if a.names then ((s.resolve (.names id)).1, true, load, names, broken) else (s, more, load, true, broken)
-            | _ => (s, more, load, names, broken)
-          | (s, .broken why) => (s, more, load, names, (need, why) :: broken)
-    let (s, more, load, names, broken) := step
-    let a := { a with store := s }
-    if more then App.settle n a else
-      ({ a with base := if broken.isEmpty then base else base.fill broken }, load.eraseDups, names)
+    let f := a.seek
+    if f.more then App.settle n { a with store := f.store } else
+      ({ a with store := f.store, base := if f.broken.isEmpty then a.page else a.page.fill f.broken }, f.load.eraseDups, f.names)
 
 /-! ## What is due when the page is there -/
 
@@ -520,7 +531,7 @@ def keptTrees (xs : List (String × String)) : List (String × List (String × B
 def update (a : App) : Msg → App × Answer
   | .start parts hash state window kept =>
     let trees := keptTrees kept
-    let a : App := { store.has := parts.foldl (fun m p => m.insert p ()) ∅, ys := trees.map fun t => (t.1, t.2.2)
+    let a : App := { shown := a.shown, store.has := parts.foldl (fun m p => m.insert p ()) ∅, ys := trees.map fun t => (t.1, t.2.2)
                      ui := { window, side := keptWidth ((kept.lookup "flowtract.side.width").getD ""), keeps := trees.map fun t => (t.1, t.2.1) } }
     (a.go hash state).answer .page
   | .part path bytes =>

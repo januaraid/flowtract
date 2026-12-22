@@ -101,39 +101,50 @@ structure Lamp where
 
 def stopHere : List Attr → List Attr := List.map fun | .tab _ => .tab true | a => a
 
+/-- The lamp inside an element: a proposition and a display have marks of their own. -/
+def Lamp.into (l : Lamp) (u : Ui) (as : List Attr) (on : On) (ks : List Node) : Lamp :=
+  let l := match on.group with
+    | none => l
+    | some g =>
+      let look := match u.look with
+        | some (.place g' p al) => if g' = g then some (p, al) else none
+        | _ => none
+      { on := (look.or (u.sticks.lookup g)).map fun (p, al) => marked (spotteds none ks []) p al }
+  { l with disp := (as.findSome? Attr.disp?).or l.disp }
+
+/-- Whether the place an element shows is marked. -/
+def Lamp.lights (l : Lamp) (as : List Attr) : Bool :=
+  match l.on, l.disp, as.findSome? Attr.place? with
+  | some f, some d, some p => f d p (as.findSome? Attr.alias?)
+  | _, _, _ => false
+
+/-- The attributes of an element with its marks; `stop`: it is the stop of its display. -/
+def Lamp.attrs (l : Lamp) (stop : Bool) (as : List Attr) : List Attr :=
+  let as := if l.lights as then light as else as
+  let as := match l.lines, as.findSome? Attr.line? with
+    | h :: ls, some i => if i = h then spanned true as else if ls.contains i then spanned false as else as
+    | _, _ => as
+  if stop then stopHere as else as
+
 mutual
 /-- A page with its marks. The number counts the stops passed inside the display around it. -/
 def dress (u : Ui) (l : Lamp) (n : Nat) : Node → Node × Nat
   | .text s => (.text s, n)
   | .wait x => (.wait x, n)
   | .el t as on ks =>
-    let l := match on.group with
-      | none => l
-      | some g =>
-        let look := match u.look with
-          | some (.place g' p al) => if g' = g then some (p, al) else none
-          | _ => none
-        { on := (look.or (u.sticks.lookup g)).map fun (p, al) => marked (spotteds none ks []) p al }
-    let l := { l with disp := (as.findSome? Attr.disp?).or l.disp }
-    let as := match l.on, l.disp, as.findSome? Attr.place? with
-      | some f, some d, some p => if f d p (as.findSome? Attr.alias?) then light as else as
-      | _, _, _ => as
-    let as := match l.lines, as.findSome? Attr.line? with
-      | h :: ls, some i => if i = h then spanned true as else if ls.contains i then spanned false as else as
-      | _, _ => as
+    let l := l.into u as on ks
     match on.walk with
     | some (k, _) =>
       let lines := match u.look with
         | some (.lines k' ls) => if k' = k then ls else []
         | _ => []
       let (ks, _) := dresses u { l with lines, stop := some ((u.walks.lookup k).getD 0) } 0 ks
-      (.el t as on ks, n)
+      (.el t (l.attrs false as) on ks, n)
     | none =>
-      if as.any Attr.isHide then (.el t as on ks, n) else
+      if as.any Attr.isHide then (.el t (l.attrs false as) on ks, n) else
       let mine := l.stop.isSome && as.any Attr.isTab
-      let as := if mine && l.stop == some n then stopHere as else as
-      let (ks, n) := dresses u l (if mine then n + 1 else n) ks
-      (.el t as on ks, n)
+      let (ks, m) := dresses u l (if mine then n + 1 else n) ks
+      (.el t (l.attrs (mine && l.stop == some n) as) on ks, m)
 def dresses (u : Ui) (l : Lamp) (n : Nat) : List Node → List Node × Nat
   | [] => ([], n)
   | k :: ks =>

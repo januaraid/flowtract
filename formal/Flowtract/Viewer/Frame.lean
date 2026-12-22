@@ -136,19 +136,20 @@ inductive View where
 
 def projectName (P : Project) : String := let t := J.s (J.get P.cat "project") "title"; if t = "" then P.id else t
 
-def Ctx.screen (c : Ctx) (v : View) : Node :=
-  let (tab, main) : Tab × Node := match v with
-    | .list => (.none, homePage c.list)
-    | .nowhere => (.none, Viewer.nowhere)
-    | .coming => (.none, el .p ["読み込み中…"] "meta wait")
-    | .broken why => (.none, warn [.text why])
-    | .page p => c.content p
-  let inside := match v with | .page _ => true | _ => false
+/-- The head, the navigation with its edge, a page and the explanation of a term. `inside`: a page of a project. -/
+def Ctx.around (c : Ctx) (inside : Bool) (tab : Tab) (main : Node) : Node :=
   el .div [el .header [button [.drawer] ["☰ 一覧"] "menu" [.expanded c.ui.drawer, .controls "side"],
       link .home ["Flowtract"] "brand",
       el .span (when inside (el .b [tn (projectName c.P)] :: when (c.list.length > 1) [link .home ["プロジェクト一覧"] "other"])) "proj",
       el .span [] "sp", button [.term .help] ["このページについて"] "help"] "top",
     el .div [el .nav (if inside then sideOf c.P tab else [projectLinks c.list]) "" [.id "side", .label "ナビゲーション"],
       edge c.ui, el .main [main] "" [.id "main", .tab false], c.panel] "body"] "" [.id "app"]
+
+def Ctx.screen (c : Ctx) : View → Node
+  | .list => c.around false .none (homePage c.list)
+  | .nowhere => c.around false .none Viewer.nowhere
+  | .coming => c.around false .none (el .p ["読み込み中…"] "meta wait")
+  | .broken why => c.around false .none (warn [.text why])
+  | .page p => let (tab, main) := c.content p; c.around true tab main
 
 end Flowtract.Viewer
