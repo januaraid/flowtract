@@ -34,6 +34,8 @@ def purposes : List Purpose := [
     requirements := [{ id := "B-1" }, { id := "B-4" }] },
   { id := "B-m2", kind := "means", parent := "B", title := "条件ごとに、形式化するかどうかと、命題が届く範囲を明らかにする",
     requirements := [{ id := "B-2" }, { id := "B-3" }] },
+  { id := "B-m3", kind := "means", parent := "B", title := "保証が当てはまる範囲を、前提で必要以上に狭めない",
+    requirements := [{ id := "B-5" }] },
   { id := "C", kind := "goal", parent := "P", title := "確かでないことがあっても、危険に見合った判断で進める" },
   { id := "C-m1", kind := "means", parent := "C", title := "危険の大きさと費用を比べて、進めるか止めるかを決める",
     requirements := [{ id := "C-1" }] },
