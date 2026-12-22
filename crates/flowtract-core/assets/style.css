@@ -47,6 +47,7 @@ code, .code { font-family: var(--mono); font-size: .9em; }
 /* the edge of the navigation: dragged, or moved with the arrow keys, to change its width */
 #grip { position: fixed; z-index: 20; top: var(--top); bottom: 0; left: calc(var(--sidew) - 4px); width: 8px; cursor: col-resize; touch-action: none; }
 #grip:hover, #grip:focus-visible, #grip.on { background: linear-gradient(var(--brand), var(--brand)) center / 2px 100% no-repeat; outline: none; }
+@media (forced-colors: active) { #grip:hover, #grip:focus-visible, #grip.on { background: Highlight; forced-color-adjust: none; } }
 #side .sn { display: flex; flex-direction: column; padding-bottom: .6rem; margin-bottom: .4rem; border-bottom: 1px solid var(--rule); }
 #side .sn a { padding: .3rem .4rem; color: var(--ink); border-radius: 2px; }
 #side .sn a.on { box-shadow: inset 3px 0 0 var(--brand); font-weight: 700; background: var(--paper); }

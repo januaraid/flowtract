@@ -13,6 +13,9 @@ correctness or about an approval.
 - **The width of the side list of the catalog can be changed again**, by dragging its edge or with
   the arrow keys on it. The function was lost when the screens were rewritten for `v0.1.0-dev.3`.
   The width stays from screen to screen and, where the browser keeps it, for the next visit.
+- **Going back in the catalog returns to what was open.** Formulas, sources and tables opened inside
+  a condition, folded lines of a reading and the opened lists of definitions were closed again, so
+  that the page came back at another place.
 
 ### Changed
 

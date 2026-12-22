@@ -92,6 +92,10 @@ SAMPLES = {
                        "実際の検証結果ではない。本物のカタログの終わり方の項目を、処理の失敗（終了コード 5）に手で書き換えた、画面の確認のための人工のデータ。架空のショップで、実在のデータや業務は無い。"),
     "sample-conflict": ("conflictingEvidence", "【表示確認用の人工データ】食い違う証拠",
                         "実際の検証結果ではない。本物のカタログの終わり方の項目を、証拠の食い違い（終了コード 5）に手で書き換えた、画面の確認のための人工のデータ。架空のショップで、実在のデータや業務は無い。"),
+    # one condition with propositions in different states, which none of the real results has: the word beside each
+    # proposition is compared with its state (scripts/check_viewer.py)
+    "sample-states": ("states", "【表示確認用の人工データ】1 つの条件の中で状況の違う命題",
+                      "実際の検証結果ではない。本物のカタログの命題の並びと証明の状況を、証明済み・未証明・反例ありが混ざるように手で書き換えた、画面の確認のための人工のデータ。架空のショップで、実在のデータや業務は無い。"),
 }
 ARTIFICIAL = "【表示確認用の人工データ。実際の実行の結果ではない】"
 # which project's result each saved result is made from
@@ -186,6 +190,36 @@ def docs(out, catalogs, dev, model, verify, revision):
         print(name, json.loads((target / "results.json").read_text(encoding="utf-8"))[0]["correspondence"])
 
 
+def mixed(cat):
+    """The states of the sample `sample-states`: R-01 has one condition with a proved, a not proved and a refuted
+    proposition, R-02 one with a proved and a not proved one, R-03 stays as it is; the numbers follow from that."""
+    reqs = {r["item"]["id"]: r for r in cat["requirements"]}
+    target = cat["status"]["targets"][0]
+    rows = {r["key"][1]: r for r in target["requirements"]}
+    own = {k: (reqs[k]["statements"][0], reqs[k]["item"]["parts"][0]["propositions"][0], rows[k]["conditions"][0]["propositions"][0])
+           for k in ("R-01", "R-02", "R-03")}
+    none = {"proved": 0, "notProved": 0, "counterexample": 0, "unformalized": 0}
+    for k, words, whole in (("R-01", ("proved", "notProved", "counterexample"), "counterexample"), ("R-02", ("notProved", "proved"), "notProved")):
+        given = [own[x] for x in [k] + [x for x in own if x != k]][:len(words)]
+        part, row = reqs[k]["item"]["parts"][0], rows[k]
+        reqs[k]["statements"] = [s for s, _, _ in given]
+        part["statements"], part["propositions"] = [s["digest"] for s, _, _ in given], [p for _, p, _ in given]
+        row["conditions"][0].update({"status": whole, "propositions": [dict(q, position=i + 1, status=w) for i, ((_, _, q), w) in enumerate(zip(given, words))]})
+        row.update({"status": whole, "breakdown": dict(none, **{whole: 1})})
+    total = lambda ks: {w: sum(rows[k]["breakdown"][w] for k in ks) for w in none}
+    target.update({"headline": "counterexample", "headlineJa": ARTIFICIAL + "条件に反する反例があります", "breakdown": dict(total(own), formalized=0)})
+    below = {g: {k[2] for k in ks} for g, ks in cat["goalItems"]}
+    parent = {g["id"]: g["parent"] for g in cat["goals"]}
+    for g in cat["status"]["goals"]:
+        found = set()
+        for h, ks in below.items():
+            up = h
+            while up and up != g["id"]:
+                up = parent[up]
+            found |= ks if up else set()
+        g["breakdown"] = dict(total(found), formalized=0)
+
+
 def samples(catalogs, out):
     """The display samples: copies of the real catalog of the review project shop-tree in <catalogs> (made by `docs`), each
     with its `status` changed to an abnormal end of the run, written into <out> (a catalogs directory of their own)."""
@@ -199,6 +233,11 @@ def samples(catalogs, out):
         cat["project"]["id"], cat["project"]["title"], cat["project"]["about"] = name, title, about
         # the list of projects of the page carries this marker, and the page says on its first screen that it is artificial
         cat["project"]["displaySample"] = True
+        if run == "states":
+            mixed(cat)
+            (target / "catalog.json").write_text(json.dumps(cat, ensure_ascii=False), encoding="utf-8", newline="\n")
+            print(name, run)
+            continue
         for t in cat["status"]["targets"]:
             # as Lean gives a run that did not end normally: no states of proof, the kind of end and its text
             t.update({"headline": "abnormal", "headlineJa": ARTIFICIAL + ("証拠が互いに矛盾しています" if run == "conflictingEvidence" else "検証は処理の失敗で終わりました"), "breakdown": None, "changes": [],

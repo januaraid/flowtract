@@ -35,9 +35,24 @@ checks what neither it nor a proof covers: the drawing by the page's own script 
    kept; the edge is not covered and nothing is wider than the window; in the narrow window there is no edge, the
    document has the whole width and the navigation opens as a drawer. A second opening of the page with the same browser
    profile, the only other sign that a real visit keeps the width, is not part of it.
+6. What the page has to show and to offer is compared with lists it had no part in (REQ-51). scripts/viewer_walk.js, put
+   into a copy of the page, walks it from outside with links, buttons and keys, in a wide and in a narrow window. From
+   the catalog data (`wanted`): every condition of every requirement, with or without a proposition, is seen on the page
+   of its requirement and, where a purpose names the requirement, in the purpose tree, in its order, with its state; every
+   count of the tree is the number of the conditions drawn below it. The word of the state (written, or the label of the
+   sign) is compared with the data for every requirement in the list beside the page, every condition and every
+   proposition; of an old result the page has to say what is wrong, and its states stand there only as a record. The titles and states of the conditions, their scenes
+   and the reasons, confirmations and limits written for them must be readable where they stand: drawn, of a size, not
+   transparent, moved or cut away, not in the colour of the background, not covered (at one point of every piece of text;
+   what a filter or a transformation does to the letters is not seen). From KEPT below, one entry per condition of
+   REQ-51: the operations the condition names are offered and have their effect. A condition of REQ-51 without an entry, an entry
+   without a condition, and an operation that was looked at nowhere fail. That something is no longer there is found by
+   such a comparison only: a check, or a proof, about what is drawn says nothing about it.
 It is a finite check of the drawing in one browser engine; it does not judge whether a reading, a title or a state is right.
 Standard library only.
 """
+import base64
+import hashlib
 import json
 import re
 import shutil
@@ -47,6 +62,31 @@ import tempfile
 from pathlib import Path
 
 FAILS = []
+
+# The kept list: for every condition of REQ-51 the checks that have to run and pass, "side:*" of the page's own check of
+# the navigation (5.) and the others of viewer_walk.js. The words are those of the specification; a condition that is
+# reworded, added or removed there has to be looked at here.
+KEPT = {
+    "横の一覧の幅を、ポインターでもキーボードでも変えられる": ["side:wide"],
+    "変えた一覧の幅は、画面を移っても変わらず、選んでいる要件も失われない": ["side:wide"],
+    "プロジェクトの中のどの画面からも、横の一覧で、ほかの主な画面とすべての要件へ直接移れる": ["side", "narrow"],
+    "目的ツリーは、段ごとにも枝ごとにも開閉でき、要件のページから戻ったときに、開いた枝と位置が元のままである": ["tree", "levels", "branch"],
+    "要件のページは、結論になる文と状況を先に示し、構造・数式・Lean の原文・技術的な説明は、読む人が開いたときに示す": ["page", "seen", "disclosure"],
+    "畳んで示したものは、どれもその場で開いて、省かずに読める": ["folded"],
+    "ブラウザーの「戻る」で、前の画面が、読んでいた位置と、開いていた内容のままに戻る": ["back", "overview"],
+    "要件と条件には、それぞれを指す安定したアドレスがあり、開くとその要件または条件が表示される": ["address"],
+    "証明の状況の印はどの画面でも同じで、差分の印は記号か言葉で示し、どちらも、色が分からなくても区別できる": ["signs", "states", "list", "marks"],
+    "狭い画面でも、横にはみ出さずに要件を読め、一覧は、呼び出したときだけ本文の上に開く": ["side:narrow", "narrow"],
+    "変数を選ぶと、同じ変数の出現だけに印が付き、別の束縛による同じ名前の変数には付かない": ["variables"],
+    "命題の一部分を選ぶと、開いているほかの表示（読み下し、構造の表、数式、Lean の標準の表記）でも、対応する部分に同時に印が付く": ["linked"],
+    "用語と記号と定義の一覧があり、読んでいる文の中の語句からも、その一覧の画面からも、意味を調べられる": ["terms", "reference", "help"],
+    "読み下しは、キーボードだけでも、部分から部分へ移り、語句の説明を開いて、元の語へ戻れる": ["keyboard"],
+    "変更された命題と定義の Lean の原文を、比較対象と現在とで左右に並べて、または 1 列で、違う部分に印を付けて読める": ["source"],
+    "複数のプロジェクトのカタログを 1 つのページにまとめて、プロジェクトの間を移れる": ["projects"],
+}
+WORDS = {"proved": "証明済み", "notProved": "未証明", "counterexample": "反例あり", "unformalized": "未形式化",
+         "provedWithUnformalized": "証明済み・未形式化あり"}
+RAN = {}
 
 
 def check(cond, what):
@@ -87,13 +127,13 @@ def static(html, catalogs):
     check(not found, "no name of a requirement or of a stated proposition in the script or the style: " + ", ".join(found[:5]))
 
 
-def selfcheck(page, exe, route, *options):
+def selfcheck(page, exe, route, *options, found="selftest"):
     with tempfile.TemporaryDirectory() as tmp:
         url = Path(page).resolve().as_uri() + route
         cmd = [exe, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", f"--user-data-dir={tmp}", *options,
                "--virtual-time-budget=1800000", "--run-all-compositor-stages-before-draw", "--dump-dom", url]
         out = subprocess.run(cmd, capture_output=True, timeout=3600).stdout.decode("utf-8", "replace")
-    m = re.search(r'<pre id="selftest">(.*?)</pre>', out, re.S)
+    m = re.search(rf'<pre id="{found}"[^>]*>(.*?)</pre>', out, re.S)
     if not check(m is not None, f"the self-check of the page ran ({route})"):
         return None
     text = m.group(1).replace("&quot;", '"').replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
@@ -110,8 +150,106 @@ def navigation(page, exe):
         res = selfcheck(page, exe, "#/selftest/side", f"--window-size={size},900")
         if res:
             check(res["narrow"] == narrow, f"the window of {size} is {'narrow' if narrow else 'wide'} (it was {res['width']})")
+            RAN["side:narrow" if narrow else "side:wide"] = res["checks"]
             check(not res["mismatches"], f"navigation, window {res['width']}: " + "; ".join(res["mismatches"][:5]))
             print(f"navigation: window {res['width']} px, {res['checks']} checks, {len(res['mismatches'])} failed")
+
+
+def wanted(catalogs):
+    """What a reader has to find, from the catalog data alone."""
+    def data(p):
+        return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
+
+    out = []
+    for d in sorted(Path(catalogs).iterdir()):
+        cat = data(d / "catalog.json")
+        if not cat:
+            continue
+        targets = (cat.get("status") or {}).get("targets", [])
+        now = {tuple(r["key"]): r for t in targets if t["correspondence"] == "corresponds" for r in t["requirements"]}
+        states = {k: {c["index"]: c["status"] for c in r["conditions"]} for k, r in now.items()}
+        old = {t["target"]: t["headlineJa"] for t in targets if t["correspondence"] != "corresponds"}
+        record = {tuple(r["key"]): [WORDS[c["status"]] for c in r["conditions"]] for t in targets if t["target"] in old for r in (t["recorded"] or {}).get("requirements", [])}
+        reqs, at = [], {}
+        for n, r in enumerate(cat["requirements"]):
+            it = r["item"]
+            at[(it["group"], it["target"], it["id"])] = n
+            conds = []
+            for i, c in enumerate(it["parts"], 1):
+                formal = len(c["statements"])
+                state = WORDS[states[(it["target"], it["id"])][i]] if (it["target"], it["id"]) in states else None if formal else WORDS["unformalized"]
+                texts = [t for s in c.get("description") or [] for t in
+                         ([s["who"], s["situation"], s["wants"]] if s["role"] == "scene" else
+                          [x["what"] for x in s["checks"]] if s["role"] == "confirm" and not formal else
+                          [t for b in s["blocks"] for t in (b[1] if b[0] == "ul" else [b[1]])] if s["role"] in ("notFormal", "limits") else [])]
+                props = [WORDS[p["status"]] for x in now[(it["target"], it["id"])]["conditions"] if x["index"] == i
+                         for p in sorted(x["propositions"], key=lambda p: p["position"])] if (it["target"], it["id"]) in now else None
+                conds.append({"title": c["title"], "formal": formal, "state": state, "props": props, "mark": state or "形式化済み", "texts": texts})
+            reqs.append({"n": n, "id": "" if any(a[0] == "addedBy" for a in it.get("attributes") or []) else it["id"], "title": it["title"], "conds": conds,
+                         "state": WORDS[now[(it["target"], it["id"])]["status"]] if (it["target"], it["id"]) in now else None,
+                         "old": old.get(it["target"]), "record": record.get((it["target"], it["id"]), [])})
+        items = {g: [at[tuple(k)] for k in ks] for g, ks in cat["goalItems"]}
+        goals = [{"id": g["id"], "parent": g["parent"], "kind": g["kind"], "title": g["title"], "reqs": items.get(g["id"], [])} for g in cat["goals"]]
+        kind = {g["id"]: g["kind"] for g in goals}
+        diff, rd = data(d / "diff.json"), data(d / "readings.json")
+        changed = [tuple(x["key"]) for x in diff["diff"]["review"]] + [tuple(x["item"][k] for k in ("group", "target", "id")) for x in diff["diff"]["added"]] if diff else []
+        text = {n: rows for n, rows in (diff or {}).get("text", {}).items() if any(e[0] == n and e[2] != 2 for e in cat["index"])}
+        twins, one = [], []
+        for part in sorted((d / "reading").glob("*.json")) if (d / "reading").is_dir() else []:
+            for name, R in sorted(data(part).items()):
+                ids = {}
+                for ln in R.get("lines") or []:
+                    for s in ln[1:]:
+                        nd = R["nodes"][s[1]] if s[1] is not None and 0 <= s[1] < len(R["nodes"]) else None
+                        if nd and nd[1] in ("var", "name") and len(nd) > 3:
+                            ids.setdefault(s[0], set()).add(nd[3])
+                if any(len(v) > 1 for v in ids.values()):
+                    twins.append(name)
+                elif ids:
+                    one.append(name)
+        tables = [[x["name"], x["views"]["table"]["inputs"]] for part in sorted((d / "decl").glob("*.json")) for x in data(part)
+                  if ((x.get("views") or {}).get("table") or {}).get("folded")]
+        out.append({"id": d.name, "tables": tables[:2], "title": cat["project"]["title"] or d.name, "goals": goals, "reqs": reqs, "compared": diff is not None,
+                    "flat": any(g["reqs"] and g["kind"] != "means" or g["kind"] == "means" and kind.get(g["parent"]) != "goal" for g in goals),
+                    "anyFormal": any(reqs[k]["conds"] and any(c["formal"] for c in reqs[k]["conds"]) for g in goals for k in g["reqs"]),
+                    "changed": sorted({at[k] for k in changed if k in at}), "changedText": sorted(text)[:3],
+                    "changedWords": [n for n, rows in text.items() if any(x[0] == "~" for x in rows)],
+                    "twins": twins[:3], "anyReading": one[:1], "formal": [s["name"] for r in cat["requirements"] for s in r["statements"] if s["name"]][:1], "phrases": sorted({x[1] for x in rd["phrases"]}) if rd else [],
+                    "symbols": sorted({x["sym"] for x in cat.get("symbols") or []}), "modules": [m["name"] for m in cat["modules"]]})
+    return out
+
+
+def walk(html, catalogs, exe):
+    """The page with viewer_walk.js in it: the content policy names the added script, nothing else is changed."""
+    want = json.dumps(wanted(catalogs), ensure_ascii=False).replace("<", "\\u003c")
+    code = "var WANT = " + want + ";\n" + (Path(__file__).resolve().parent / "viewer_walk.js").read_text(encoding="utf-8")
+    digest = base64.b64encode(hashlib.sha256(code.encode("utf-8")).digest()).decode()
+    if not check(html.count("script-src ") == 1 and html.count("</body>") == 1, "the policy and the end of the page are found once"):
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "walk.html"
+        copy.write_text(html.replace("script-src ", f"script-src 'sha256-{digest}' ").replace("</body>", "<script>" + code + "</script></body>"), encoding="utf-8", newline="")
+        for size in (1280, 600):
+            res = selfcheck(copy, exe, "#/", f"--window-size={size},900", found="walk")
+            if not res:
+                continue
+            for k, n in res["seen"].items():
+                RAN[k] = RAN.get(k, 0) + n
+            check(not res["mismatches"], f"walk, window {res['width']}: {len(res['mismatches'])} failed: " + "; ".join(res["mismatches"][:5]))
+            print(f"walk: window {res['width']} px, " + ", ".join(f"{k} {n}" for k, n in res["seen"].items()) + f"; {len(res['mismatches'])} failed")
+
+
+def kept(catalogs):
+    """REQ-51 and KEPT name the same conditions, and every check of KEPT looked at something."""
+    f = Path(catalogs) / "flowtract" / "catalog.json"
+    if not f.is_file():
+        return
+    parts = [c["title"] for r in json.loads(f.read_text(encoding="utf-8"))["requirements"] if r["item"]["id"] == "REQ-51" for c in r["item"]["parts"]]
+    for t in sorted(set(parts) ^ set(KEPT)):
+        check(False, ("a condition of REQ-51 has no entry in KEPT: " if t in parts else "an entry of KEPT is no condition of REQ-51: ") + t)
+    for t, names in KEPT.items():
+        for n in names:
+            check(RAN.get(n), f"nothing was looked at by the check {n} ({t})")
 
 
 def drawn(page, exe):
@@ -133,6 +271,8 @@ def main(argv):
     static(html, catalogs)
     if exe:
         navigation(page, exe)
+        walk(html, catalogs, exe)
+        kept(catalogs)
         res = drawn(page, exe)
         if res:
             print(f"drawn: {res['readings']} readings ({res['none']} not shown, {res['part']} partly in Lean), {res['lines']} lines, "
@@ -149,4 +289,5 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main(sys.argv[1:]))

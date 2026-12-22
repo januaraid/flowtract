@@ -74,6 +74,7 @@ on:
       - "scripts/check_no_compiler.py"
       - "scripts/check_no_network.py"
       - "scripts/check_viewer.py"
+      - "scripts/viewer_walk.js"
       - "scripts/review_projects.py"
       - "testdata/shop/**"
       - "prototype/viewer-e5/**"

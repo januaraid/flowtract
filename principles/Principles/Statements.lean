@@ -45,12 +45,12 @@ theorem written_proof_counts_after_check (i : Verify.Input)
       ∃ d, ∃ en ∈ Verify.entries i, en.witnesses (i.spec.statedFor p) d = true :=
   Verify.established_accepted i _ h
 
-/-- 題名: 外部 AI の作業の規則は、コマンドの説明でも、その作業の作業パッケージでも、同じ規則が同じ順で、規則ごとに定めた文とともに示される
+/-- 題名: 外部 AI の作業について、コマンドの説明と作業パッケージは、同じ規則を同じ順で挙げ、説明の側の文は、規則ごとに 1 つ定めた文である
 
-What `describe` prints about a task and what the work package of that task carries are the same
-rules, each printed with the one text the specification gives it.
+What `describe` says about a task lists the rules the work package of that task lists, in the same
+order, each with the one text the specification gives the rule.
 
-モデルの限界: コマンドの説明と作業パッケージを作る定義についての保証。README や Skill のような文書に書かれた文が、この規則と一致することは述べない。
+モデルの限界: コマンドの説明と作業パッケージを作る定義についての保証。作業パッケージが持つのは規則の一覧で、その文を書き出すのは、この命題の外の定義である。README や Skill のような文書に書かれた文が、この規則と一致することは述べない。
 
 変数:
 * `c` — 成果物を検査するための検査器
@@ -222,25 +222,5 @@ theorem same_reading_same_proposition {G : Reading.Grammar} {ix : Reading.Index 
   obtain rfl : l = l' := Option.some.inj (readA.symm.trans readB)
   exact Reading.corresponds_determined (Reading.check_sound O ans [] a (meaning l) checkA answersA)
     (Reading.check_sound O ans' [] b (meaning l) checkB answersB) whole
-
-/-! ## H. Keeping what was given to users -/
-
-/-- 題名: 前の版にあった要件は、今の版に同じ内容で残っているか、要件の差分に、無くなった要件か変わった要件として必ず挙がる
-
-A requirement of the earlier version that is not in the present one as it was is listed by the
-requirement difference, as removed or as changed.
-
-モデルの限界: 要件どうしの比較についての保証。機能が製品から消えたのに、その要件が残っていることは、この比較には表れない。
-
-変数:
-* `old` — 前の版の要件の一覧
-* `new` — 今の版の要件の一覧
-* `o` — 前の版の要件。例: 今の版では削られた要件 `R-07`
-* `n` — 今の版で、同じ対象の同じ番号の要件 -/
-theorem dropped_requirement_is_listed (old new : List Catalog.GeneralItem) :
-    ∀ o ∈ old, o ∈ new ∨ o ∈ (Catalog.requirementDelta old new).removed ∨
-      ∃ n ∈ new, o.key = n.key ∧
-        (o, n, Catalog.itemChanges o n) ∈ (Catalog.requirementDelta old new).changed :=
-  (Catalog.requirementDelta_covers old new).2
 
 end Principles

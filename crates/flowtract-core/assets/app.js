@@ -1699,11 +1699,12 @@
     g.addEventListener('pointerdown', function (ev) {
       if (ev.button !== 0) return;
       ev.preventDefault(); g.focus({ preventScroll: true });
-      from = { x: ev.clientX, w: side.getBoundingClientRect().width }; g.classList.add('on');
+      from = { x: ev.clientX, w: side.getBoundingClientRect().width, moved: false }; g.classList.add('on');
       try { g.setPointerCapture(ev.pointerId); } catch (e) { /* the edge follows while the pointer is on it */ }
     });
-    g.addEventListener('pointermove', function (ev) { if (from) setSide(from.w + ev.clientX - from.x, false); });
-    function end(ev) { if (!from) return; from = null; g.classList.remove('on'); setSide(side.getBoundingClientRect().width, true); }
+    g.addEventListener('pointermove', function (ev) { if (from && (from.moved || ev.clientX !== from.x)) { from.moved = true; setSide(from.w + ev.clientX - from.x, false); } });
+    // an edge that was only pressed keeps the chosen width, which a small window may show narrower than it is
+    function end() { if (!from) return; var moved = from.moved; from = null; g.classList.remove('on'); if (moved) setSide(side.getBoundingClientRect().width, true); }
     g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end); g.addEventListener('lostpointercapture', end);
     g.addEventListener('keydown', function (ev) {
       if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight' || ev.altKey || ev.ctrlKey || ev.metaKey) return;
@@ -2225,20 +2226,49 @@
 
   /* ---------- routing ---------- */
   var turn = 0, lastRoute = null;
-  /* The reading position of every page is kept in its own history entry, so that Back returns to it (also on a page
-   * reached by an address with a condition, whose anchor would otherwise win). Only a drawn page records its position. */
+  /* The reading position of every page, and what the reader opened on it, are kept in its own history entry, so that Back
+   * returns to them (also on a page reached by an address with a condition, whose anchor would otherwise win). Only a
+   * drawn page records them. A block is named by its place in the page, counted from the nearest element with an id: the
+   * page is built in the same order every time. */
   var drawn = null, scrollTimer = null;
+  function blocksOfPage() { return Array.prototype.slice.call(main.querySelectorAll('details, .techb, .fd')); }
+  /* differs from the first display: a block that is open, a line of a reading whose inner lines are folded away */
+  function isTurned(e) { return e.tagName === 'DETAILS' ? e.open : e.getAttribute('aria-expanded') === (e.classList.contains('fd') ? 'false' : 'true'); }
+  function placeOf(e) {
+    var k = '';
+    for (; e !== main && !e.id; e = e.parentNode) k = '/' + Array.prototype.indexOf.call(e.parentNode.children, e) + k;
+    return (e === main ? '' : e.id) + k;
+  }
+  function recordPlace() {
+    if (drawn !== location.hash) return;
+    try { history.replaceState({ y: window.scrollY, h: location.hash, o: blocksOfPage().filter(isTurned).map(placeOf) }, ''); } catch (e) { /* the position is not kept */ }
+  }
   function keepPlace() {
     if (scrollTimer) return;
-    scrollTimer = setTimeout(function () {
-      scrollTimer = null;
-      if (drawn !== location.hash) return;
-      var open = Array.prototype.filter.call(main.querySelectorAll('.cond details[id]'), function (d) { return d.open; }).map(function (d) { return d.id; });
-      try { history.replaceState({ y: window.scrollY, h: location.hash, o: open }, ''); } catch (e) { /* the position is not kept */ }
-    }, 150);
+    scrollTimer = setTimeout(function () { scrollTimer = null; recordPlace(); }, 150);
+  }
+  /* Opens what was open and closes the rest, each block once, while the page fills; then the position is right. */
+  function returnTo(y, open, still, done) {
+    var seen = new Set(), rounds = 0, height = -1;
+    (function step() {
+      if (!still()) return;
+      var left = new Set(open), waiting = !!main.querySelector('.loading');
+      blocksOfPage().forEach(function (e) {
+        var want = left.delete(placeOf(e));
+        if (!seen.has(e) && isTurned(e) !== want) { if (e.tagName === 'DETAILS') e.open = want; else e.click(); }
+        seen.add(e);
+        if (want && e.tagName === 'DETAILS' && e.children.length < 2) waiting = true;
+      });
+      var now = main.scrollHeight;
+      window.scrollTo(0, y);
+      if (!waiting && !left.size && now === height || ++rounds > 100) { done(); return; }
+      height = now; setTimeout(step, 30);
+    })();
   }
   window.addEventListener('scroll', keepPlace);
   document.addEventListener('toggle', keepPlace, true);
+  // before a link leads away, whatever was opened last
+  document.addEventListener('click', function (ev) { if (ev.target.closest && ev.target.closest('a')) recordPlace(); }, true);
   function show() {
     drawn = null;
     var leftY = window.scrollY;
@@ -2289,9 +2319,9 @@
         if (my !== turn) return;
         main.textContent = '';
         main.appendChild(pg || h('p', { class: 'warn' }, 'このアドレスに当たるページは無い。'));
-        if (back != null && here !== 'home') {
-          // coming back to a page seen before: its reading position, after its readings are drawn
-          Promise.resolve(pg && pg.ready).then(function () { if (my === turn) { window.scrollTo(0, back); drawn = location.hash; } });
+        if (back != null) {
+          // coming back to a page seen before: what was open on it and its reading position, after its readings are drawn
+          Promise.resolve(pg && pg.ready).then(function () { returnTo(back, kept || [], function () { return my === turn; }, function () { drawn = location.hash; }); });
           main.focus({ preventScroll: true });
           return;
         }
@@ -2629,6 +2659,9 @@
         ok(near(wide(), 320) && c && c.getAttribute('href') === route('p', P.id, 'r', '0'), 'a requirement: the width and the selected requirement');
         pull(340); ok(near(wide(), 340) && location.hash === route('p', P.id, 'r', '0') && side.querySelector('a.cur') === c && c.isConnected, 'a change of the width leaves the screen and the selection');
         document.documentElement.style.removeProperty('--side'); restoreSide(); ok(near(wide(), 340) && stored() !== kept, 'the kept width at the next visit');
+        window.localStorage.setItem(SIDE.key, '640'); restoreSide(); var b = grip.getBoundingClientRect();
+        ['pointerdown', 'pointerup'].forEach(function (t) { grip.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: 1, button: 0, clientX: b.left + 4, clientY: b.top + 100 })); });
+        ok(stored() === '640', 'pressing the edge without moving it leaves the kept width');
         window.localStorage.setItem(SIDE.key, '9x'); restoreSide(); ok(wide() === SIDE.usual, 'a kept value that is no width is not used');
       });
     };
