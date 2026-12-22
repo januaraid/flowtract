@@ -10,7 +10,8 @@
   function $$(s) { return Array.prototype.slice.call(document.querySelectorAll(s)); }
   function ok(c, what) { res.seen++; if (!c) res.mismatches.push(MODE + ': ' + what); return c; }
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  async function until(f, what) { for (var i = 0; i < 400; i++) { var v = f(); if (v) return v; await wait(25); } throw new Error('waited in vain for ' + what); }
+  // the browser's clock is a virtual one that runs ahead of its own threads (expanding the data, compiling the module): many short waits
+  async function until(f, what) { for (var i = 0; i < 12000; i++) { var v = f(); if (v) return v; await wait(25); } throw new Error('waited in vain for ' + what); }
   async function go(hash) { location.hash = hash; await wait(300); }
   function home() { return '#/p/' + P.id; }
   function page(i) { return home() + '/r/' + P.reqs[i].n; }
@@ -59,7 +60,7 @@
       await go(page(1)); Element.prototype.replaceWith = f; Node.prototype.appendChild = a; gone('an error in the middle of a change');
       await go(page(2)); gone('another address after it');
     },
-    start: async function () { await until(function () { return $('#app p'); }, 'a message'); gone('an error at the start'); },
+    start: async function () { await until(function () { return $('#app [role=alert]'); }, 'a message'); gone('an error at the start'); },
     /* A part of the data that cannot be read: its place says so, and does not wait for ever. */
     part: async function () {
       await go(home() + '/d/' + encodeURIComponent(P.formal[0]));

@@ -26,7 +26,8 @@
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function miss(what) { if (res.mismatches.length < 40) res.mismatches.push(what); }
   function root() { return document.getElementById('app'); }
-  function quote(s) { return '"' + s.replace(/["\\\u0000-\u001f]/g, function (c) { return c === '"' || c === '\\' ? '\\' + c : '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'); }) + '"'; }
+  var SHORT = { '\n': '\\n', '\r': '\\r', '\t': '\\t' }; // as Adapter.Json.quoteChar writes them
+  function quote(s) { return '"' + s.replace(/["\\\u0000-\u001f]/g, function (c) { return c === '"' || c === '\\' ? '\\' + c : SHORT[c] || '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'); }) + '"'; }
   /* The page as the browser holds it, written as `canon` of formal/ViewerMain.lean writes it. */
   function canon(n) {
     if (n.nodeType === 3) return quote(n.data);
