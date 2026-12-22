@@ -30,9 +30,10 @@ the function whose registration the answer names (`extern_registered`).
   with exactly the declared ones, field names included, and with the declared input columns (`Tree.Decls.callFits`): the
   analyzer would convert one STRUCT to another by position. So a call that leaves out an argument the contract
   states is refused; nothing is filled in for it.
-* The output of a `rowwise` function is the columns of the table, then the columns of the contract.
-  In which order the real function gives them, and that it copies the columns of the table, is part
-  of what the contract states and has to be confirmed outside.
+* The output of a `rowwise` function is all columns of the table and the columns of the contract, in the order the
+  contract states (`placement`). The table may have columns the contract does not name; they are copied. The
+  documentation of BigQuery states no order, so there is no default: without `placement` the conversion refuses
+  the call. The order, and that the columns of the table are copied, have to be confirmed outside.
 * The columns a function with a model adds are declared as the output of the model. A request declares the models of
   the functions its statement names (`mentions`). So two functions that give different columns for one model can
   have contracts in one project, but one statement cannot use both (`modelClash`).
@@ -408,8 +409,9 @@ def tableFunctionMsg (r : Registration) (c : ContractDecl) : Msg :=
   let relation := argMsg "ARG_KIND_RELATION" "REQUIRED" none [("extra_relation_input_columns_allowed", [.bool true])]
   let args := (if model then [argMsg "ARG_KIND_MODEL" "REQUIRED" none []] else []) ++ [relation] ++
     List.replicate ((r.decls.map (·.consts.length)).max?.getD 0) (argMsg "ARG_KIND_EXPR_ARBITRARY" "OPTIONAL" none [])
-  let cols := (if kindOf c.form = .rowwise then [copied (if model then 1 else 0)] else []) ++
-    if model then [copied 0] else columnMsgs "googlesql.TVFRelationColumnProto" (outOf c.form)
+  let table := if kindOf c.form = .rowwise then [copied (if model then 1 else 0)] else []
+  let new := if model then [copied 0] else columnMsgs "googlesql.TVFRelationColumnProto" (outOf c.form)
+  let cols := if c.placement = some .before then new ++ table else table ++ new
   .mk "googlesql.TableValuedFunctionProto"
     [("name_path", [.str r.place.name]), ("type", [.enum "BASIS_TVF"]),
      ("signature", [.msg (signatureMsg args (.mk "googlesql.FunctionArgumentTypeProto"

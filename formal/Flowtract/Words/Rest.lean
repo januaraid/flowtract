@@ -97,12 +97,13 @@ reading_phrase fullRowKept {U : Type} (r : Translate.FullRow U) : "{r}から、�
 reading_phrase contractDeclIndex (c : Translate.ContractDecl) : "{c}の契約の定数の中の位置" := c.index
 reading_phrase contractDeclForm (c : Translate.ContractDecl) : "{c}の宣言上の呼び出しの形" := c.form
 reading_phrase contractDeclInputs (c : Translate.ContractDecl) : "{c}の宣言上の入力の列名" := c.inputs
+reading_phrase contractDeclPlacement (c : Translate.ContractDecl) : "{c}の宣言上の新しい列の置き場所" := c.placement
 reading_phrase contractDeclConsts (c : Translate.ContractDecl) : "{c}の宣言上の定数の引数の型" := c.consts
 reading_phrase contractDeclRows (c : Translate.ContractDecl) : "{c}の宣言上の結果の行数の範囲" := c.rows
 reading_phrase contractDeclSame (c : Translate.ContractDecl) : "{c}の宣言上の同じ引数の約束" := c.same
 reading_phrase contractDeclDigest (c : Translate.ContractDecl) : "{c}の契約の全体の識別値" := c.digest
-reading_phrase contractDeclMk (i : Nat) (g : Callee) (f : Form) (ns : List String) (ks : List SqlType) (r : RowCount) (s : Option Same) (d : String) :
-    "位置：{i}、相手：{g}、形：{f}、入力の列名：{ns}、定数の引数の型：{ks}、行数：{r}、同じ引数についての約束：{s}、識別値：{d}からなる契約の宣言" := Translate.ContractDecl.mk i g f ns ks r s d
+reading_phrase contractDeclMk (i : Nat) (g : Callee) (f : Form) (ns : List String) (p : Option Core.Placement) (ks : List SqlType) (r : RowCount) (s : Option Same) (d : String) :
+    "位置：{i}、相手：{g}、形：{f}、入力の列名：{ns}、新しい列の置き場所：{p}、定数の引数の型：{ks}、行数：{r}、同じ引数についての約束：{s}、識別値：{d}からなる契約の宣言" := Translate.ContractDecl.mk i g f ns p ks r s d
 reading_phrase contractDeclToJson (c : Translate.ContractDecl) : "{c}を書いた JSON" := c.toJson
 reading_phrase contractDeclOfJson (i : Nat) (j : Adapter.Json) : "{j}を{i}番目の契約として読んだ結果" := Translate.ContractDecl.ofJson i j
 reading_phrase contractStatementWords (h : String) (c : Translate.ContractDecl) : "{c}について外部で確認する前提の文（{h}）" := Translate.contractStatement h c

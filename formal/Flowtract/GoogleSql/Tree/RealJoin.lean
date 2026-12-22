@@ -351,25 +351,25 @@ theorem with_real {W : Withs} {h : Head} {n : String} {p P : Plan} (hx : CtxReal
 
 /-! ## Table functions -/
 
-def TReal (D : Decls) (x : Ctx) (w : World) (G : Core.Reading) (node : String) (O : Outer) (as : List TvfArg) (vs : Row) (m : Option String) (q : Option Rel) : Prop :=
-  ∀ {o ρo} (u : Option Table), Sees O o ρo → (q = none → u = none) → (∀ r, q = some r → ∃ t, u = some t ∧ r.Runs w G node ρo t) →
+def TReal (D : Decls) (x : Ctx) (w : World) (G : Core.Reading) (node : String) (O : Outer) (as : List TvfArg) (vs : Row) (m : Option String) (q : Option (Rel × Nat)) : Prop :=
+  ∀ {o ρo} (u : Option Table), Sees O o ρo → (q = none → u = none) → (∀ r, q = some r → ∃ t, u = some t ∧ r.1.Runs w G node ρo t) →
     ∃ ags, TvfArgs.Ev (meaning D w node) x o as (.ok ags) ∧ meaning.Given D ags = some (vs, m, u)
 
 theorem treal_nil : TReal D x w G node O [] [] none none := fun u _ h _ => ⟨[], .nil, by rw [h rfl]; rfl⟩
 
-theorem treal_scalar {e : Expr} {v : Value} {as : List TvfArg} {vs : Row} {m : Option String} {q : Option Rel} (hv : constOf e = some v)
+theorem treal_scalar {e : Expr} {v : Value} {as : List TvfArg} {vs : Row} {m : Option String} {q : Option (Rel × Nat)} (hv : constOf e = some v)
     (h : TReal D x w G node O as vs m q) : TReal D x w G node O (.scalar e :: as) (v :: vs) m q := fun u hO h1 h2 => by
   obtain ⟨ags, h3, h4⟩ := h u hO h1 h2
   exact ⟨_, .scalar (const_run hv _) h3, by simp [meaning.Given, h4]⟩
 
-theorem treal_model {n m : String} {k : Int} (hm' : D.model? n k = some m) {as : List TvfArg} {vs : Row} {q : Option Rel}
+theorem treal_model {n m : String} {k : Int} (hm' : D.model? n k = some m) {as : List TvfArg} {vs : Row} {q : Option (Rel × Nat)}
     (h : TReal D x w G node O as vs none q) : TReal D x w G node O (.model n k :: as) vs (some m) q := fun u hO h1 h2 => by
   obtain ⟨ags, h3, h4⟩ := h u hO h1 h2
   exact ⟨_, .model h3, by simp [meaning.Given, h4, hm']⟩
 
 theorem treal_relation {s : Scan} {cs : List Col} {p : Plan} {ps : List Nat} {as : List TvfArg} {vs : Row} {m : Option String}
     (hp : RSSim (meaning D w node) x w G node O s p) (hc' : cs.mapM (place (slots p.cols)) = .ok ps) (h : TReal D x w G node O as vs m none) :
-    TReal D x w G node O (.relation s cs :: as) vs m (some (if ps = List.range p.cols.length then p.rel else .project (ps.map .col) p.rel)) := fun {o ρo} u hO _ h2 => by
+    TReal D x w G node O (.relation s cs :: as) vs m (some (if ps = List.range p.cols.length then p.rel else .project (ps.map .col) p.rel, ps.length)) := fun {o ρo} u hO _ h2 => by
   obtain ⟨t, rfl, hr⟩ := h2 _ rfl
   obtain ⟨u, h3, h4⟩ := select_runs rfl hr
   obtain ⟨l, t', h5, h6, h7, -⟩ := hp o ρo u hO h3
@@ -378,21 +378,22 @@ theorem treal_relation {s : Scan} {cs : List Col} {p : Plan} {ps : List Nat} {as
   refine ⟨_, .relation h6 (vals_real h7 hc') (((h5.map _).trans (h4 fun ρ hρ => ?_)).symm) h8, by simp [meaning.Given, h9]⟩
   simpa [slots] using Rows.length_mem h7 ρ (h5.mem_iff.2 hρ)
 
-theorem tvf_answers {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat} {q r : Rel} {t : Table} (hG : G.width c.callee = c.form.output.length)
-    (hq : ∀ {u}, q.Runs w G node ρo u → ∀ ρ ∈ u, ∀ ti to, c.form = .rowwise ti to → ρ.length = ti.length)
-    (he : D.extern? n k c.callee.model = some c) (hr : tvfRel c vs nout q = some r) (h : r.Runs w G node ρo t) :
-    ∃ u t', t'.Perm t ∧ q.Runs w G node ρo u ∧ (∀ ags, meaning.Given D ags = some (vs, c.callee.model, some u) → (meaning D w node).tvf n k ags (.ok t')) ∧
+theorem tvf_answers {n : String} {k : Int} {c : Contract} {vs : Row} {rs : List Kept} {nout m : Nat} {q r : Rel} {t : Table} (hG : G.width c.callee = c.form.output.length)
+    (hq : ∀ {u}, q.Runs w G node ρo u → ∀ ρ ∈ u, ρ.length = m)
+    (he : D.extern? n k c.callee.model = some c) (hr : tvfRel c vs rs nout q m = some r) (h : r.Runs w G node ρo t) :
+    ∃ u t', t'.Perm t ∧ q.Runs w G node ρo u ∧ (∀ ags, meaning.Given D ags = some (vs, c.callee.model, some u) → (meaning D w node).tvf n k rs ags (.ok t')) ∧
       ∀ v ∈ t', v.length = nout := by
   unfold tvfRel at hr
   split at hr
   · rename_i ti to hform
     split at hr
-    · rename_i hn
-      cases hr
-      obtain ⟨u, h1, out, h2, h3⟩ := h
-      have : ∃ ts : List Table, Each (fun r a => ∃ s' : Site, s'.node = node ∧ a = w.ext s' c.callee ⟨vs, [r]⟩) u (ts.map .ok) ∧
+    · rename_i p is hp his
+      simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hr
+      obtain ⟨hn, hr⟩ := hr
+      obtain ⟨t0, ⟨u, h1, out, h2, h3⟩, h0⟩ := select_runs hr.symm h
+      have : ∃ ts : List Table, Each (fun r a => ∃ s' : Site, s'.node = node ∧ a = w.ext s' c.callee ⟨vs, [Core.Den.argRow is r]⟩) u (ts.map .ok) ∧
           out = List.zipWith (fun r t => t.map (r ++ ·)) u ts ∧ ∀ v ∈ out.flatten, ∃ ρ ∈ u, v.length = ρ.length + to.length := by
-        clear h1 h3 hq
+        clear h0 h1 h3 hq
         induction u generalizing out with
         | nil => cases out with | nil => exact ⟨[], trivial, rfl, nofun⟩ | cons => exact h2.elim
         | cons ρ u ih =>
@@ -407,9 +408,12 @@ theorem tvf_answers {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat
               exact ⟨ρ, .head _, by rw [List.length_append, h8 v' hv', hG, hform]; simp [Core.Form.output]⟩
             · obtain ⟨ρ', h9, h10⟩ := h5 v hv; exact ⟨ρ', .tail _ h9, h10⟩
       obtain ⟨ts, h4, rfl, h5⟩ := this
-      refine ⟨u, _, h3, h1, fun ags hg => ⟨⟨node, []⟩, c, vs, u, rfl, he, hg, by simp only [hform]; exact ⟨_, h4, .inr ⟨ts, rfl, rfl⟩⟩⟩, fun v hv => ?_⟩
-      obtain ⟨ρ, h6, h7⟩ := h5 v hv
-      rw [h7, hq h1 ρ h6 _ _ hform, hn]
+      have h5 : ∀ v ∈ (List.zipWith (fun r t => t.map (r ++ ·)) u ts).flatten, v.length = m + to.length := fun v hv => by
+        obtain ⟨ρ, h6, h7⟩ := h5 v hv; rw [h7, hq h1 ρ h6]
+      have e := rows_placing (w := w) (ρo := ρo) (p := p) (hq h1) h5
+      refine ⟨u, _, ?_, h1, fun ags hg => ⟨⟨node, []⟩, c, vs, u, rfl, he, hg, by simp only [hform]; exact ⟨p, is, hp, his, _, h4, .inr ⟨ts, rfl, rfl⟩⟩⟩, fun v hv => ?_⟩
+      · rw [e]; exact (h3.map _).trans (h0 fun ρ hρ => h5 ρ (h3.mem_iff.2 hρ))
+      · rw [e] at hv; obtain ⟨_, _, rfl⟩ := List.mem_map.1 hv; rw [at_length, placing_length, hn]
     · cases hr
   · rename_i ti to hform
     split at hr
@@ -422,10 +426,10 @@ theorem tvf_answers {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat
   · cases hr
 
 theorem tvf_real {h : Head} {n a : String} {rs : List Kept} {out : List (String × Ty)} {as : List TvfArg} {is : List Nat} {sig : Sig} {c : Contract} {vs : Row}
-    {q r : Rel} {P : Plan} (hG : G.width c.callee = c.form.output.length)
-    (hq : ∀ {o ρo u}, Sees O o ρo → q.Runs w G node ρo u → ∀ ρ ∈ u, ∀ ti to, c.form = .rowwise ti to → ρ.length = ti.length)
-    (hc' : D.extern? n sig.context c.callee.model = some c) (ha : TReal D x w G node O as vs c.callee.model (some q)) (hd : distinctIds h.cols = true)
-    (hl : h.cols.length = is.length) (hi : ∀ i ∈ is, i < out.length) (hr : tvfRel c vs out.length q = some r)
+    {q r : Rel} {m : Nat} {P : Plan} (hG : G.width c.callee = c.form.output.length)
+    (hq : ∀ {o ρo u}, Sees O o ρo → q.Runs w G node ρo u → ∀ ρ ∈ u, ρ.length = m)
+    (hc' : D.extern? n sig.context c.callee.model = some c) (ha : TReal D x w G node O as vs c.callee.model (some (q, m))) (hd : distinctIds h.cols = true)
+    (hl : h.cols.length = is.length) (hi : ∀ i ∈ is, i < out.length) (hr : tvfRel c vs rs out.length q m = some r)
     (h2 : checked D O ⟨if is = List.range out.length then r else .project (is.map .col) r, h.cols⟩ = .ok P) :
     RSSim (meaning D w node) x w G node O (.tvf h n a rs out as is sig) P :=
   plain_real h2 hd fun {o ρo t} hO hv => by

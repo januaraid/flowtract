@@ -74,13 +74,33 @@ def relationNames (resolved : List Kept) : List (Option String) :=
       | _ => none
     | _ => none
 
+/-- 意味: 渡された列 `names` の中での、契約の列の位置。大文字と小文字は区別しない。無い列や、2 つある列があれば「なし」。 -/
+def positions (names : List (Option String)) : List String → Option (List Nat)
+  | [] => some []
+  | c :: cs => match (List.range names.length).filter fun i => names[i]? = some (some c.toLower) with
+    | [i] => (positions names cs).map (i :: ·)
+    | _ => none
+
+/-- 意味: 行ごとの表関数の結果の行。入力の行 `r` の全体と、関数が返した列 `v` を、契約が述べる順に並べる。 -/
+def placed : Core.Placement → Row → Row → Row
+  | .before, r, v => v ++ r
+  | .after, r, v => r ++ v
+
+/-- The same as positions in the row `r ++ v`, for `m` columns of the input and `k` new ones. -/
+def placing : Core.Placement → Nat → Nat → List Nat
+  | .before, m, k => (List.range k).map (m + ·) ++ List.range m
+  | .after, m, k => List.range (m + k)
+
 /-- 意味: 表関数の呼び出しの、入力の列の名前と、定数の引数の型が、契約のとおりであること。関数は、列も STRUCT の項目も
-名前で見分ける。値と型だけを見ると、同じ型の 2 つの列を取り違えても分からない。 -/
+名前で見分ける。値と型だけを見ると、同じ型の 2 つの列を取り違えても分からない。行ごとの関数には、契約に無い列も渡してよく、それは結果に
+写るだけである。そのかわり契約は、新しい列が入力の列の前に来るか後に来るかを述べていなければならない。 -/
 def Decls.callFits (D : Decls) (name : String) (context : Int) (model : Option String) (resolved : List Kept) (args : List TvfArg) : Bool :=
   match D.registered? name context model with
   | none => false
-  | some e => relationNames resolved = e.contract.inputs.map (fun n => some n.toLower) ∧
-      (args.filterMap fun | .scalar x => some x.type.sql? | _ => none) = e.contract.consts.map some
+  | some e => (match e.contract.form with
+      | .rowwise .. => e.contract.placement.isSome && (positions (relationNames resolved) e.contract.inputs).isSome
+      | _ => decide (relationNames resolved = e.contract.inputs.map fun n => some n.toLower)) &&
+      decide ((args.filterMap fun | .scalar x => some x.type.sql? | _ => none) = e.contract.consts.map some)
 
 /-- A list of names or types in a message. -/
 def listed (l : List String) : String := if l = [] then "none" else ", ".intercalate l
@@ -93,8 +113,11 @@ def Decls.difference (D : Decls) (name : String) (context : Int) (model : Option
     let cols := (relationNames resolved).map (·.getD "(without a name)")
     let want := e.contract.inputs.map (·.toLower)
     let consts := args.filterMap fun | .scalar x => some x.type.show | _ => none
+    let byRow : Bool := match e.contract.form with | .rowwise .. => true | _ => false
+    let fits : Bool := if byRow then (positions (relationNames resolved) e.contract.inputs).isSome else cols = want
     "; ".intercalate
-      ((if cols = want then [] else ["the columns it hands over are " ++ listed cols ++ ", the contract names " ++ listed want]) ++
+      ((if byRow ∧ e.contract.placement.isNone then ["the contract does not state whether the new columns come before or after the input columns (placement)"] else []) ++
+       (if fits then [] else ["the columns it hands over are " ++ listed cols ++ ", the contract names " ++ listed want]) ++
        (if (args.filterMap fun | .scalar x => some x.type.sql? | _ => none) = e.contract.consts.map some then []
         else ["its constant arguments have the types " ++ listed consts ++ ", the contract states " ++ listed (e.contract.consts.map (·.text))]))
 
@@ -373,10 +396,14 @@ def unionAll : List Rel → V Rel
   | [q] => .ok q
   | q :: qs => do .ok (.union q (← unionAll qs))
 
-/-- A call of a table function with a contract, if its output has `n` columns. -/
-def tvfRel (c : Contract) (consts : Row) (n : Nat) (q : Rel) : Option Rel :=
+/-- A call of a table function with a contract, if its output has `n` columns. The table `q` has `m` columns, described by `resolved`. -/
+def tvfRel (c : Contract) (consts : Row) (resolved : List Kept) (n : Nat) (q : Rel) (m : Nat) : Option Rel :=
   match c.form with
-  | .rowwise ti to => if n = ti.length + to.length then some (.rowwise c.callee consts to.length q) else none
+  | .rowwise _ to => match c.placement, positions (relationNames resolved) c.inputs with
+    | some p, some is =>
+      let r := .rowwise c.callee consts is to.length q
+      if n = m + to.length then some (if placing p m to.length = List.range (m + to.length) then r else .project ((placing p m to.length).map .col) r) else none
+    | _, _ => none
   | .table _ to => if n = to.length then some (.table c.callee consts q) else none
   | _ => none
 
@@ -594,12 +621,12 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     let (vs, m, input) ← TvfArgs.conv D W o args
     let c ← orRefuse (.external "table function" (n ++ (m.map (" with the model " ++ ·)).getD "")) (D.extern? n sig.context m)
     if !D.callFits n sig.context m rs args then refuse (.arguments c.callee.fn (D.difference n sig.context m rs args))
-    let q ← orRefuse (.external "table function" n) input
+    let (q, width) ← orRefuse (.external "table function" n) input
     if h.cols.length ≠ h.all.length then refuse (.value "ResolvedTVFScan" "column_list" "a column of a type without value semantics" "none")
     if !distinctIds h.cols then bad "ResolvedTVFScan" "an id occurs twice"
     if h.cols.length ≠ is.length then bad "ResolvedTVFScan" "column lists of different lengths"
     if c.callee.model ≠ m then bad "ResolvedTVFScan" "another model"
-    let r ← orRefuse (.external "table function" n) (tvfRel c vs out.length q)
+    let r ← orRefuse (.external "table function" n) (tvfRel c vs rs out.length q width)
     checked D o ⟨if is = List.range out.length then r else .project (is.map .col) r, h.cols⟩
   | .orderBy h i is => do
     let q ← i.conv D W o
@@ -658,7 +685,7 @@ def Inputs.conv (D : Decls) (W : Withs) (o : Outer) : List (Scan × List Col) �
     .ok (q :: qs)
 
 /-- The constants, the model and the one relation of a table function. -/
-def TvfArgs.conv (D : Decls) (W : Withs) (o : Outer) : List TvfArg → V (Row × Option String × Option Rel)
+def TvfArgs.conv (D : Decls) (W : Withs) (o : Outer) : List TvfArg → V (Row × Option String × Option (Rel × Nat))
   | [] => .ok ([], none, none)
   | .scalar e :: as => do
     let v ← orRefuse (.value "ResolvedTVFScan" "argument_list" "an argument that is not constant" "constants") (constOf e)
@@ -675,7 +702,7 @@ def TvfArgs.conv (D : Decls) (W : Withs) (o : Outer) : List TvfArg → V (Row ×
     let ps ← cs.mapM (place (slots p.cols))
     let (vs, m, q) ← TvfArgs.conv D W o as
     if q.isSome then refuse (.value "ResolvedTVFScan" "argument_list" "two tables" "one table")
-    .ok (vs, m, some (if ps = List.range p.cols.length then p.rel else .project (ps.map .col) p.rel))
+    .ok (vs, m, some (if ps = List.range p.cols.length then p.rel else .project (ps.map .col) p.rel, ps.length))
 end
 
 /-! ## What the reader accepts -/

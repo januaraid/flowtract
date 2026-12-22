@@ -430,9 +430,9 @@ theorem with_node {W : Withs} {h : Head} {n : String} {p P : Plan} (hx : CtxOk D
 /-! ## Table functions -/
 
 /-- The arguments of a table function: constants, a model, and at most one table. -/
-def TSim (D : Decls) (x : Ctx) (w : World) (db : Source) (node : String) (O : Outer) (as : List TvfArg) (vs : Row) (m : Option String) (q : Option Rel) : Prop :=
-  ∀ {o ρo res}, Sees O o ρo → (∀ r, q = some r → r.DocClean w db node ρo) → TvfArgs.Ev (meaning D w node) x o as res →
-    ∃ ags u, res = .ok ags ∧ meaning.Given D ags = some (vs, m, u) ∧ (q = none → u = none) ∧ ∀ r, q = some r → ∃ t, u = some t ∧ r.Doc w db node ρo t
+def TSim (D : Decls) (x : Ctx) (w : World) (db : Source) (node : String) (O : Outer) (as : List TvfArg) (vs : Row) (m : Option String) (q : Option (Rel × Nat)) : Prop :=
+  ∀ {o ρo res}, Sees O o ρo → (∀ r, q = some r → r.1.DocClean w db node ρo) → TvfArgs.Ev (meaning D w node) x o as res →
+    ∃ ags u, res = .ok ags ∧ meaning.Given D ags = some (vs, m, u) ∧ (q = none → u = none) ∧ ∀ r, q = some r → ∃ t, u = some t ∧ r.1.Doc w db node ρo t ∧ ∀ ρ ∈ t, ρ.length = r.2
 
 theorem tsim_nil : TSim D x w db node O [] [] none none := fun _ _ hv => by
   cases hv with
@@ -440,7 +440,7 @@ theorem tsim_nil : TSim D x w db node O [] [] none none := fun _ _ hv => by
   | scalarErr hm => cases hm
   | relationErr hm => cases hm
 
-theorem tsim_scalar {e : Expr} {v : Value} {as : List TvfArg} {vs : Row} {m : Option String} {q : Option Rel} (hv : constOf e = some v)
+theorem tsim_scalar {e : Expr} {v : Value} {as : List TvfArg} {vs : Row} {m : Option String} {q : Option (Rel × Nat)} (hv : constOf e = some v)
     (h : TSim D x w db node O as vs m q) : TSim D x w db node O (.scalar e :: as) (v :: vs) m q := fun hO hc hr => by
   cases hr with
   | scalar h1 h2 =>
@@ -454,7 +454,7 @@ theorem tsim_scalar {e : Expr} {v : Value} {as : List TvfArg} {vs : Row} {m : Op
   | relationErr hm h1 =>
     cases hm with | tail _ hm => obtain ⟨_, _, e, _⟩ := h hO hc (.relationErr hm h1); cases e
 
-theorem tsim_model {n m : String} {k : Int} (hm' : D.model? n k = some m) {as : List TvfArg} {vs : Row} {q : Option Rel}
+theorem tsim_model {n m : String} {k : Int} (hm' : D.model? n k = some m) {as : List TvfArg} {vs : Row} {q : Option (Rel × Nat)}
     (h : TSim D x w db node O as vs none q) : TSim D x w db node O (.model n k :: as) vs (some m) q := fun hO hc hr => by
   cases hr with
   | model h2 =>
@@ -467,7 +467,7 @@ theorem tsim_model {n m : String} {k : Int} (hm' : D.model? n k = some m) {as : 
 
 theorem tsim_relation {s : Scan} {cs : List Col} {p : Plan} {ps : List Nat} {as : List TvfArg} {vs : Row} {m : Option String}
     (hp : SSim (meaning D w node) x w db node O s p) (hc' : cs.mapM (place (slots p.cols)) = .ok ps) (h : TSim D x w db node O as vs m none) :
-    TSim D x w db node O (.relation s cs :: as) vs m (some (if ps = List.range p.cols.length then p.rel else .project (ps.map .col) p.rel)) := fun {o ρo res} hO hc hr => by
+    TSim D x w db node O (.relation s cs :: as) vs m (some (if ps = List.range p.cols.length then p.rel else .project (ps.map .col) p.rel, ps.length)) := fun {o ρo res} hO hc hr => by
   have hs := select_doc (w := w) (db := db) (node := node) (ρo := ρo) (q := p.rel) (is := ps) (n := p.cols.length) rfl
   cases hr with
   | relation h1 h2 hpr h3 =>
@@ -481,7 +481,8 @@ theorem tsim_relation {s : Scan} {cs : List Col} {p : Plan} {ps : List Nat} {as 
     subst e
     refine ⟨_, some rs, rfl, by simp [meaning.Given, h6], nofun, fun r hr => ?_⟩
     cases hr
-    exact ⟨_, rfl, (hs.2 h4 fun ρ hρ => by simpa [slots] using Rows.length_mem h5 ρ hρ).perm _ _ _ hpr.symm⟩
+    exact ⟨_, rfl, (hs.2 h4 fun ρ hρ => by simpa [slots] using Rows.length_mem h5 ρ hρ).perm _ _ _ hpr.symm, fun ρ hρ => by
+      obtain ⟨_, _, rfl⟩ := List.mem_map.1 (hpr.mem_iff.1 hρ); exact at_length⟩
   | scalarErr hm h1 =>
     cases hm with | tail _ hm => obtain ⟨_, _, e, _⟩ := h hO nofun (.scalarErr hm h1); cases e
   | relationErr hm h1 =>
@@ -489,11 +490,12 @@ theorem tsim_relation {s : Scan} {cs : List Col} {p : Plan} {ps : List Nat} {as 
     | head => exact not_ok (hp.ok hO (hs.1 (hc _ rfl)) h1)
     | tail _ hm => obtain ⟨_, _, e, _⟩ := h hO nofun (.relationErr hm h1); cases e
 
-theorem tvfRel_clean {c : Contract} {vs : Row} {n : Nat} {q r : Rel} {ρo : Row} (h : tvfRel c vs n q = some r) (hc : r.DocClean w db node ρo) : q.DocClean w db node ρo := by
+theorem tvfRel_clean {c : Contract} {vs : Row} {rs : List Kept} {n m : Nat} {q r : Rel} {ρo : Row} (h : tvfRel c vs rs n q m = some r) (hc : r.DocClean w db node ρo) : q.DocClean w db node ρo := by
   unfold tvfRel at h
   split at h
   · split at h
-    · cases h; exact hc.1
+    · simp only [Option.ite_none_right_eq_some, Option.some.injEq] at h
+      exact ((select_doc h.2.symm).1 hc).1
     · cases h
   · split at h
     · cases h; exact hc.1
@@ -501,8 +503,8 @@ theorem tvfRel_clean {c : Contract} {vs : Row} {n : Nat} {q r : Rel} {ρo : Row}
   · cases h
 
 theorem tvf_node {h : Head} {n a : String} {rs : List Kept} {out : List (String × Ty)} {as : List TvfArg} {is : List Nat} {sig : Sig} {c : Contract} {vs : Row}
-    {q r : Rel} {P : Plan} (hc' : D.extern? n sig.context c.callee.model = some c) (ha : TSim D x w db node O as vs c.callee.model (some q)) (hd : distinctIds h.cols = true)
-    (hl : h.cols.length = is.length) (hr : tvfRel c vs out.length q = some r)
+    {q r : Rel} {m : Nat} {P : Plan} (hc' : D.extern? n sig.context c.callee.model = some c) (ha : TSim D x w db node O as vs c.callee.model (some (q, m))) (hd : distinctIds h.cols = true)
+    (hl : h.cols.length = is.length) (hr : tvfRel c vs rs out.length q m = some r)
     (h2 : checked D O ⟨if is = List.range out.length then r else .project (is.map .col) r, h.cols⟩ = .ok P) :
     SSim (meaning D w node) x w db node O (.tvf h n a rs out as is sig) P :=
   plain_node h2 fun {o ρo res} hO hc hv => by
@@ -513,16 +515,16 @@ theorem tvf_node {h : Head} {n a : String} {rs : List Kept} {out : List (String 
     | tvf h3 h4 h5 h6 h7 =>
       obtain ⟨ags, u, e, h8, _, h9⟩ := key h3
       cases e
-      obtain ⟨t0, rfl, h10⟩ := h9 _ rfl
-      obtain ⟨t, e, h11⟩ := tvf_sim hc' hr h10 hcr h8 h4
+      obtain ⟨t0, rfl, h10, h12⟩ := h9 _ rfl
+      obtain ⟨t, e, h11⟩ := tvf_sim hc' hr h10 h12 hcr h8 h4
       cases e
       cases select_vals (w := w) (ρo := ρo) h6
-      exact ⟨_, rfl, meets_of hd (hs.2 h11 h5) (fun v hv => by obtain ⟨ρ, _, rfl⟩ := List.mem_map.1 hv; rw [at_length, hl]) h7⟩
+      exact ⟨_, rfl, meets_of hd (hs.2 (h11 h5) h5) (fun v hv => by obtain ⟨ρ, _, rfl⟩ := List.mem_map.1 hv; rw [at_length, hl]) h7⟩
     | tvfErr h3 h4 =>
       obtain ⟨ags, u, e, h8, _, h9⟩ := key h3
       cases e
-      obtain ⟨t0, rfl, h10⟩ := h9 _ rfl
-      obtain ⟨t, e, _⟩ := tvf_sim hc' hr h10 hcr h8 h4
+      obtain ⟨t0, rfl, h10, h12⟩ := h9 _ rfl
+      obtain ⟨t, e, _⟩ := tvf_sim hc' hr h10 h12 hcr h8 h4
       cases e
     | tvfArgErr h3 => obtain ⟨_, _, e, _⟩ := key h3; cases e
     | input hm => cases hm

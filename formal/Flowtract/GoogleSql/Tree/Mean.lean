@@ -67,13 +67,14 @@ def meaning (D : Decls) (w : World) (node : String) : Meaning where
       | none => ∃ op, winOf f.name = some op ∧ fn = match op with | .rowNumber => .rowNumber | .lag => .lag | .lead => .lead) ∧
     ((∃ i < rows.length, ∃ e ∈ (fn.run w s sh rows i).errs, res = .error e) ∨
       ((∀ i < rows.length, (fn.run w s sh rows i).ok = true) ∧ res = .ok ((List.range rows.length).map fun i => (fn.run w s sh rows i).val)))
-  tvf n context args res := ∃ (s : Site) (c : Contract) (consts : Core.Row) (rows : List (List Value)),
+  tvf n context resolved args res := ∃ (s : Site) (c : Contract) (consts : Core.Row) (rows : List (List Value)),
     s.node = node ∧ D.extern? n context c.callee.model = some c ∧ Given D args = some (consts, c.callee.model, some rows) ∧
     match c.form with
       | .table _ _ => res = (w.ext s c.callee ⟨consts, rows⟩).mapError fun _ => .external
-      | .rowwise _ _ => ∃ out : List (Except Err Core.Table), Core.Each (fun r a => ∃ s' : Site, s'.node = node ∧ a = w.ext s' c.callee ⟨consts, [r]⟩) rows out ∧
+      | .rowwise _ _ => ∃ p is, c.placement = some p ∧ positions (relationNames resolved) c.inputs = some is ∧
+          ∃ out : List (Except Err Core.Table), Core.Each (fun r a => ∃ s' : Site, s'.node = node ∧ a = w.ext s' c.callee ⟨consts, [Core.Den.argRow is r]⟩) rows out ∧
           ((∃ e, Except.error e ∈ out ∧ res = .error .external) ∨
-            ∃ ts : List Core.Table, out = ts.map .ok ∧ res = .ok (List.zipWith (fun r t => t.map (r ++ ·)) rows ts).flatten)
+            ∃ ts : List Core.Table, out = ts.map .ok ∧ res = .ok (List.zipWith (fun r t => t.map (placed p r)) rows ts).flatten)
       | _ => False
 where
   /-- The constants, the model and the table of a call. -/

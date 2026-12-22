@@ -53,8 +53,8 @@ def _root_.Flowtract.GoogleSql.Core.Rel.Clean (w : World) (db : Database) : Rel 
       (∀ r ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows, ∀ e ∈ args, (e.eval w.env o.full r.full).errs = []) ∧
       ∀ x ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows.zipIdx,
         (oneValue (extRun w f consts s x.2 [rowOf (exprsOf w.env o.full args) x.1])).errs = []
-  | .rowwise f consts _ q, ch, s, o => q.Clean w db (ch.kid 0) (s.at 0) o ∧
-      ∀ x ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows.zipIdx, ∃ t, extRun w f consts s x.2 [x.1] = .ok t
+  | .rowwise f consts is _ q, ch, s, o => q.Clean w db (ch.kid 0) (s.at 0) o ∧
+      ∀ x ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows.zipIdx, ∃ t, extRun w f consts s x.2 [Den.argRow is x.1] = .ok t
   | .table f consts q, ch, s, o => q.Clean w db (ch.kid 0) (s.at 0) o ∧
       ∃ t, tableRun w f consts ch s 0 (q.den w db (ch.kid 0) (s.at 0) o.full).rows = .ok t
 
@@ -285,11 +285,11 @@ theorem _root_.Flowtract.GoogleSql.Core.Rel.clean {D : Decls} (hw : w.Conforms D
     simp only [Rel.den, Den.call, Den.append, Den.settle_errs, List.append_eq_nil_iff] at this
     have := List.flatMap_eq_nil_iff.1 this.1.1.2 x hx
     simpa only [fullRow_cellsOf ha] using this
-  | .rowwise f consts n q, cs, os, ts, h, s, o, ho, he, ch => by
+  | .rowwise f consts is n q, cs, os, ts, h, s, o, ho, he, ch => by
     simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
     unfold Rel.push at he
     have he := where_errs he
-    have hin : (q.push [], 0, s.at 0) ∈ (Rel.rowwise f consts n (q.push [])).inputs s := by simp [Rel.inputs]
+    have hin : (q.push [], 0, s.at 0) ∈ (Rel.rowwise f consts is n (q.push [])).inputs s := by simp [Rel.inputs]
     have hp := q.push_placed hw hdb [] ‹_› (s.at 0) ho
     refine ⟨q.clean hw hdb _ ‹_› _ ho (input_errs hin he) _, ?_⟩
     obtain ⟨c, e, _⟩ := placed_rows hin he hp ch

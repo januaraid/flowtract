@@ -189,7 +189,7 @@ def relSyn : Rel → Syn
       ("query", .line (relSyn sub)), ("input", .line (relSyn q))]
   | .call f consts args q => .node "call" [("callee", calleeSyn f), ("constants", rowSyn consts), ("arguments", .list (exprSyns args)),
       ("input", .line (relSyn q))]
-  | .rowwise f consts n q => .node "rowwise" [("callee", calleeSyn f), ("constants", rowSyn consts), ("newColumns", .nat n), ("input", .line (relSyn q))]
+  | .rowwise f consts is n q => .node "rowwise" [("callee", calleeSyn f), ("constants", rowSyn consts), ("columns", .list (is.map .nat)), ("newColumns", .nat n), ("input", .line (relSyn q))]
   | .table f consts q => .node "table" [("callee", calleeSyn f), ("constants", rowSyn consts), ("input", .line (relSyn q))]
 
 /-! ## Statements about the premises -/
@@ -205,10 +205,17 @@ def sizeStatement : SizeKind → String
   | .rowNumber => "Every number that ROW_NUMBER gives in this run is within INT64."
   | .length => "Every length of a string or an array that this run measures or builds is within INT64."
 
+/-- 意味: 行ごとの表関数の契約について、外部で確認することを述べる文。結果の列の順序、入力の列の写し、1 行あたりの行数。 -/
+def rowwiseStatement (p : GoogleSql.Core.Placement) : String :=
+  " It is called for every row of the table on its own. Every row of its result is that row, with all its columns unchanged, and the new columns of the contract, which come " ++
+    (match p with | .before => "before" | .after => "after") ++
+    " the columns of the table. It gives as many rows for one row of the table as the contract states. Confirm these three things too: the documentation of BigQuery states no order of the columns, and one result row per input row for ML.PREDICT only. The clauses of the contract speak only about the columns it names."
+
 /-- 意味: 契約 1 つについての、外部で確認する前提の文。 -/
 def contractStatement (constant : String) (c : ContractDecl) : String :=
   "The external processing " ++ c.callee.fn ++ (match c.callee.model with | some m => " with the model " ++ m | none => "") ++
-    " behaves as its contract says (entry " ++ toString c.index ++ " of " ++ constant ++ ", counted from 0), at every call of a run: its results have the declared types and number of rows and satisfy the clauses of the contract, and it fails only where the contract says that it may. The contract is a declaration of the project. Nothing about the real processing was looked at, and nothing the contract does not say is assumed. An argument the SQL leaves out reaches the contract as NULL."
+    " behaves as its contract says (entry " ++ toString c.index ++ " of " ++ constant ++ ", counted from 0), at every call of a run: its results have the declared types and number of rows and satisfy the clauses of the contract, and it fails only where the contract says that it may. The contract is a declaration of the project. Nothing about the real processing was looked at, and nothing the contract does not say is assumed." ++
+    (match c.form, c.placement with | .rowwise .., some p => rowwiseStatement p | _, _ => "")
 
 /-! ## JSON -/
 

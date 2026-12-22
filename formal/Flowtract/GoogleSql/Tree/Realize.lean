@@ -125,7 +125,7 @@ theorem clean_local {db : Database} : ∀ (q : Rel) {w w' : World} (ch : Choice)
       sub.den_agree db _ ((h.at 1).at _), clean_local sub _ ((h.at 1).at _)]
   | .call f consts args q, _, _, ch, _, h, o => by
     simp only [Rel.Clean, h.1, extRun_agree h, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
-  | .rowwise f consts n q, _, _, ch, _, h, o => by
+  | .rowwise f consts is n q, _, _, ch, _, h, o => by
     simp only [Rel.Clean, extRun_agree h, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
   | .table f consts q, _, _, ch, _, h, o => by
     simp only [Rel.Clean, tableRun, extRun_agree h, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
@@ -402,11 +402,11 @@ theorem doc_run : ∀ (q : Rel) {s : Site} {o : Row} {t : Table}, s.node = node 
     obtain ⟨h3, e⟩ := hσ i r r' hi hi'
     simp only [Nat.zero_add, extRun, glue_ext, Nat.one_ne_zero, ↓reduceIte, World.move_ext (h3.trans hs.symm : (σ i).node = (s.at 1).node)]
     exact e.symm
-  | .rowwise f consts n q, s, o, t, hs, H, ⟨u, hu, out, ho, hp⟩ => by
+  | .rowwise f consts is n q, s, o, t, hs, H, ⟨u, hu, out, ho, hp⟩ => by
     obtain ⟨w1, c, hv, hr⟩ := doc_run q (s := s.at 0) hs (fun w' hv ch => (H w' hv (.node {} fun _ => ch)).1) hu
     obtain ⟨out', h1, h2⟩ := Each.perm hr.symm ho
     obtain ⟨σ, hσ⟩ := each_choose (γ := Site) (P := fun _ r r' σ => σ.node = node ∧
-        r' = (Den.outRows (w.ext σ f ⟨consts, [r]⟩)).map (r ++ ·)) h2 (by
+        r' = (Den.outRows (w.ext σ f ⟨consts, [Core.Den.argRow is r]⟩)).map (r ++ ·)) h2 (by
       rintro i r r' _ ⟨v, ⟨s', h3, h4⟩, rfl⟩
       exact ⟨s', h3, by rw [h4]; rfl⟩)
     have hf : ∀ j, w.Varies (if j = 0 then w1 else w.move (s.at 1) σ) := fun j => by

@@ -71,8 +71,8 @@ def Rel.Runs : Rel → Row → Table → Prop
   | .call f consts args q, o, t => ∃ u, q.Runs o u ∧ OkOn w o args u ∧ ∃ out : List Row,
       Each (fun r r' => ∃ v, w.Answers node f consts [rowOf (exprsOf w.env o.full args) r] (.ok [[v]]) ∧
         r' = r ++ [v]) u out ∧ out.Perm t
-  | .rowwise f consts _ q, o, t => ∃ u, q.Runs o u ∧ ∃ out : List (List Row),
-      Each (fun r rs => ∃ a, w.Answers node f consts [r] (.ok a) ∧ (∀ v ∈ a, v.length = G.width f) ∧ rs = a.map (r ++ ·)) u out ∧ out.flatten.Perm t
+  | .rowwise f consts is _ q, o, t => ∃ u, q.Runs o u ∧ ∃ out : List (List Row),
+      Each (fun r rs => ∃ a, w.Answers node f consts [Den.argRow is r] (.ok a) ∧ (∀ v ∈ a, v.length = G.width f) ∧ rs = a.map (r ++ ·)) u out ∧ out.flatten.Perm t
   | .table f consts q, o, t => ∃ u, q.Runs o u ∧ ∃ a, w.Answers node f consts u (.ok a) ∧ (∀ v ∈ a, v.length = G.width f) ∧ a.Perm t
 
 /-- The order of the rows says nothing. -/
@@ -285,7 +285,7 @@ theorem Rel.den_runs {D : Decls} {db : Database} (hw : w.Conforms D.contracts) (
     · have h1 := h.1.2 x hx
       simp only [Flowtract.GoogleSql.Tree.fullRow_cellsOf (ha x hx)] at h1 ⊢
       exact ⟨_, ⟨(s.at 1).at x.2, hs, oneValue_runs h1⟩, rfl⟩
-  | .rowwise f consts n q, _, _, ch, s, o, ht, ho, hs, h => by
+  | .rowwise f consts is n q, _, _, ch, s, o, ht, ho, hs, h => by
     simp only [Rel.type?] at ht; split at ht; rotate_left; · cases ht
     rename_i hq hc
     split at ht; rotate_left; · cases ht
@@ -296,7 +296,7 @@ theorem Rel.den_runs {D : Decls} {db : Database} (hw : w.Conforms D.contracts) (
     rw [List.flatMap_def]
     refine ⟨_, q.den_runs hw hdb (s := s.at 0) hq ho hs h.1, _, Each.of_zipIdx 0 fun x hx => ⟨_, ⟨(s.at 1).at x.2, hs, extErrs_ok (h.2 x hx)⟩, fun v hv => ?_, rfl⟩, .refl _⟩
     have ha : x.1.Typed _ := (q.den_typed hw hdb hq _ _ (cellsTyped_full.2 ho)).rows _ (List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.1 hx))
-    have := outRows_typed hw hc s x.2 (consts := consts) (rows := [x.1]) ⟨hk, by rw [hform]; simpa [Form.input, hn.1] using ha, fun _ => rfl⟩ v hv
+    have := outRows_typed hw hc s x.2 (consts := consts) (rows := [Den.argRow is x.1]) ⟨hk, by rw [hform]; simpa [Form.input] using Den.argRow_typed ha hn.1, fun _ => rfl⟩ v hv
     simpa [Decls.reading, Decls.width, hc] using this.length
   | .table f consts q, _, _, ch, s, o, ht, ho, hs, h => by
     simp only [Rel.type?] at ht; split at ht; rotate_left; · cases ht

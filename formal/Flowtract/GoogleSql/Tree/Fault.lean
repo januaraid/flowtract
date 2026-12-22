@@ -86,6 +86,6 @@ def relFault (D : Core.Decls) (os : List SqlType) : Rel → Option String
     (keyFault "ORDER BY" SqlType.comparable (Core.Expr.types? os ts (order.map (·.1))))
   | .apply _ _ s q => (relFault D os q).or <| (q.type? D os).bind fun ts => relFault D ts s
   | .call _ _ as q => (relFault D os q).or <| (q.type? D os).bind fun ts => exprsFault os ts as
-  | .rowwise _ _ _ q | .table _ _ q => relFault D os q
+  | .rowwise _ _ _ _ q | .table _ _ q => relFault D os q
 
 end Flowtract.GoogleSql.Tree
