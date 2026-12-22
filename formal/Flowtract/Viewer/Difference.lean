@@ -46,36 +46,61 @@ def unchangedFrom : List Json → Nat → Nat → List (Nat × Nat)
 def unchanged (rows : List Json) : List (Nat × Nat) := unchangedFrom rows 0 0
 def sameKey (k : String) (i : Nat) : String := s!"{k}/same{i}"
 
-/-- The rows of the comparison of two texts, long runs of unchanged rows as one row that opens them; side by side or in one column, and the way from change to change. -/
+/-- A line of one of the two texts, by the number the row has for it. -/
+def lineAt (xs : Array String) (r : Json) (i : Nat) : String := (xs[J.nat (J.at' r i) - 1]?).getD ""
+/-- A changed line in pieces, those that differ marked. -/
+def pieces (x : Json) (t : Tag) : H := (J.list x).map fun p => if J.some? (J.at' p 0) then el t [J.ats p 1] else .text (J.ats p 1)
+/-- What a changed row takes away, and what it brings. -/
+def oldSide (a : Array String) (r : Json) : H := if J.ats r 0 == "~" then pieces (J.at' r 3) .del else [lineAt a r 1]
+def newSide (b : Array String) (r : Json) : H := if J.ats r 0 == "~" then pieces (J.at' r 4) .ins else [lineAt b r 2]
+def lineNo (n : String) : Node := el .td [n] "ln"
+
+/-- A row both texts have. -/
+def sameRow (split : Bool) (a b : Array String) (r : Json) : Node :=
+  if split then el .tr [lineNo (J.ats r 1), el .td [lineAt a r 1], lineNo (J.ats r 2), el .td [lineAt b r 2]]
+  else el .tr [lineNo (J.ats r 1), lineNo (J.ats r 2), el .td [""] "sg", el .td [lineAt b r 2]]
+
+/-- A changed row: what was removed on the left or after −, what was added on the right or after ＋, each in its colour. `as`: the
+place of a change, on its first row. -/
+def changedRow (split : Bool) (a b : Array String) (r : Json) (as : List Attr) : H :=
+  let was := oldSide a r
+  let is := newSide b r
+  let o := lineNo (J.ats r 1)
+  let n := lineNo (J.ats r 2)
+  let kind := J.ats r 0
+  if split then
+    [if kind == "-" then el .tr [o, el .td was "r", lineNo "", el .td [""] "e"] "" as
+      else if kind == "+" then el .tr [lineNo "", el .td [""] "e", n, el .td is "a"] "" as
+      else el .tr [o, el .td was "r", n, el .td is "a"] "" as]
+  else
+    when (kind != "+") [el .tr [o, lineNo "", el .td ["−"] "sg", el .td was] "r" as]
+      ++ when (kind != "-") [el .tr [lineNo "", n, el .td ["＋"] "sg", el .td is] "a" (if kind == "+" then as else [])]
+
+/-- The row that stands for a run of unchanged rows and opens it. -/
+def foldRow (k : String) (s n : Nat) : Node :=
+  el .tr [el .td [button [.put [sameKey k s] true] [s!"変更のない {n} 行を表示"]] "" [.colspan 4]] "fold"
+
+/-- What stands in the table for the row at a place. -/
+def diffRow (split : Bool) (k : String) (a b : Array String) (starts : List Nat) (shut : List (Nat × Nat)) (r : Json) (i : Nat) : H :=
+  match shut.find? (·.1 == i) with
+  | some (s, n) => [foldRow k s n]
+  | none =>
+    if shut.any fun x => x.1 ≤ i && i < x.1 + x.2 then [] else
+    if J.ats r 0 == "=" then [sameRow split a b r] else
+    changedRow split a b r (match starts.idxOf? i with | some n => [.id (changeId k n)] | none => [])
+
+/-- The runs of unchanged rows the reader has not opened. -/
+def Ctx.shutRuns (c : Ctx) (k : String) (rows : List Json) : List (Nat × Nat) := (unchanged rows).filter fun x => !c.isOpen (sameKey k x.1)
+
+/-- The rows of the comparison of two texts, long runs of unchanged rows as one row that opens them; side by side or in one
+column, and the way from change to change. -/
 def Ctx.diffTable (c : Ctx) (k : String) (rows : List Json) (old new : String) : Node :=
   let a := (old.splitOn "\n").toArray
   let b := (new.splitOn "\n").toArray
-  let ln (n : String) : Node := el .td [n] "ln"
-  let at' (xs : Array String) (r : Json) (i : Nat) : String := (xs[J.nat (J.at' r i) - 1]?).getD ""
-  let pieces (x : Json) (t : Tag) : H := (J.list x).map fun p => if J.some? (J.at' p 0) then el t [J.ats p 1] else .text (J.ats p 1)
   let starts := changeStarts rows
   let split := c.ui.split
-  let shut := (unchanged rows).filter fun x => !c.isOpen (sameKey k x.1)
-  let body := rows.zipIdx.flatMap fun (r, i) =>
-    match shut.find? fun x => x.1 ≤ i && i < x.1 + x.2 with
-    | some (s, n) => when (i == s) [el .tr [el .td [button [.put [sameKey k s] true] [s!"変更のない {n} 行を表示"]] "" [.colspan 4]] "fold"]
-    | none =>
-    let as : List Attr := match starts.idxOf? i with | some n => [.id (changeId k n)] | none => []
-    let o := J.ats r 1
-    let n := J.ats r 2
-    match J.ats r 0 with
-    | "=" => [if split then el .tr [ln o, el .td [at' a r 1], ln n, el .td [at' b r 2]]
-        else el .tr [ln o, ln n, el .td [""] "sg", el .td [at' b r 2]]]
-    | kind =>
-      let was : H := if kind == "~" then pieces (J.at' r 3) .del else [at' a r 1]
-      let is : H := if kind == "~" then pieces (J.at' r 4) .ins else [at' b r 2]
-      if split then
-        [if kind == "-" then el .tr [ln o, el .td was "r", ln "", el .td [""] "e"] "" as
-          else if kind == "+" then el .tr [ln "", el .td [""] "e", ln n, el .td is "a"] "" as
-          else el .tr [ln o, el .td was "r", ln n, el .td is "a"] "" as]
-      else
-        when (kind != "+") [el .tr [ln o, ln "", el .td ["−"] "sg", el .td was] "r" as]
-          ++ when (kind != "-") [el .tr [ln "", ln n, el .td ["＋"] "sg", el .td is] "a" (if kind == "+" then as else [])]
+  let shut := c.shutRuns k rows
+  let body := rows.zipIdx.flatMap fun (r, i) => diffRow split k a b starts shut r i
   let count := starts.length
   let mode (s : Bool) (w : String) : Node := button [.sides s] [w] (if split == s then "on" else "")
   el .div [el .div ([mode true "左右に並べる", mode false "1 列にまとめる"]

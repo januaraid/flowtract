@@ -143,18 +143,18 @@ theorem nextChange_cycle (n i : Nat) (h : i < n) :
 theorem diff_offers (c : Ctx) (k : String) (rows : List Json) (old new : String) (h : (changeStarts rows).length > 1) (fwd : Bool) :
     Offers (c.diffTable k rows old new) (.change k (changeStarts rows).length fwd) := by
   unfold Ctx.diffTable; dsimp only
-  refine .of (has_el (.head _) (.here _)) ?_
+  refine .of (has_el (.head _) has_self) ?_
   cases fwd
-  · exact ⟨_, has_el (List.mem_append_right _ (by simp only [when, h, decide_true, ite_true]; exact .head _)) (.here _), by simp [button, el, Node.on]⟩
-  · exact ⟨_, has_el (List.mem_append_right _ (by simp only [when, h, decide_true, ite_true]; exact .tail _ (.head _))) (.here _), by simp [button, el, Node.on]⟩
+  · exact ⟨_, has_el (List.mem_append_right _ (by simp only [when, h, decide_true, ite_true]; exact .head _)) has_self, by simp [el, Node.on]⟩
+  · exact ⟨_, has_el (List.mem_append_right _ (by simp only [when, h, decide_true, ite_true]; exact .tail _ (.head _))) has_self, by simp [el, Node.on]⟩
 
 theorem diff_forms (c : Ctx) (k : String) (rows : List Json) (old new : String) (s : Bool) :
     Offers (c.diffTable k rows old new) (.sides s) := by
   unfold Ctx.diffTable; dsimp only
-  refine .of (has_el (.head _) (.here _)) ?_
+  refine .of (has_el (.head _) has_self) ?_
   cases s
-  · exact ⟨_, has_el (List.mem_append_left _ (.tail _ (.head _))) (.here _), by simp [button, el, Node.on]⟩
-  · exact ⟨_, has_el (List.mem_append_left _ (.head _)) (.here _), by simp [button, el, Node.on]⟩
+  · exact ⟨_, has_el (List.mem_append_left _ (.tail _ (.head _))) has_self, by simp [el, Node.on]⟩
+  · exact ⟨_, has_el (List.mem_append_left _ (.head _)) has_self, by simp [el, Node.on]⟩
 
 /-! ## Explanations -/
 
@@ -224,36 +224,45 @@ theorem condition_shown (c : Ctx) (r : Req) (i : Nat) (x : Json) (folded : Bool)
         if formal? x then (match condStatus c.P r i with | some s => [stWord (signOf s) (ofCond r.item i)] | none => []) else [factMark true]) "cn"
           :: tx (J.s x "title"))) y := fun pre => by
       rcases hy with hy | hy
-      · exact has_el (.tail _ hy) (.here _)
-      · exact has_el (.head _) (has_el (List.mem_append_right _ hy) (.here _))
+      · exact has_el (.tail _ hy) (tx_seen _ y hy)
+      · refine has_el (.head _) (has_el (List.mem_append_right _ hy) ?_)
+        split at hy
+        · split at hy <;> simp at hy
+          subst hy; exact has_self
+        · simp at hy; subst hy; exact has_self
     cases folded
     · exact has_el (.head _) (hh _)
-    · exact has_el (.head _) (by unfold block; exact has_el (.head _) (has_el (.head _) (hh _)))
+    · exact has_el (.head _) (block_head (.head _) (hh _))
   refine ⟨fun y hy => key y (.inl hy), fun hf => key _ (.inr (by simp [hf])), fun s hf hs => key _ (.inr (by simp [hf, hs]))⟩
 
-/-- Why a condition has no proposition is on the page, also while the condition is closed. -/
+/-- Why a condition has no proposition is on the page, once the condition is open. -/
 theorem reason_shown (c : Ctx) (r : Req) (i : Nat) (x : Json) (folded : Bool) (chosen : Option Nat) (common : List String)
-    (sr : Json) (ts : Option Json) (hf : formal? x = false) (s : Json) (hs : s ∈ J.l x "description") (hr : J.s s "role" = "notFormal") :
+    (sr : Json) (ts : Option Json) (hf : formal? x = false) (s : Json) (hs : s ∈ J.l x "description") (hr : J.s s "role" = "notFormal")
+    (ho : folded = false ∨ c.isOpen (condKey i) (chosen == some (i + 1)) = true) :
     Has (c.condition r i x folded chosen common sr ts) (section' c.P s) := by
   unfold Ctx.condition; dsimp only
   have hm : section' c.P s ∈ ((J.l x "description").filter fun s => J.s s "role" == "notFormal").map (section' c.P ·) :=
     List.mem_map_of_mem (List.mem_filter.mpr ⟨hs, by simp [hr]⟩)
   cases folded
   · refine has_el (.tail _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
-      (List.mem_append_left _ (List.mem_append_right _ ?_)))))) (.here _)
+      (List.mem_append_left _ (List.mem_append_right _ ?_)))))) has_self
     simp only [when, hf, Bool.not_false, ite_true]; exact List.mem_append_left _ (List.mem_append_right _ hm)
-  · refine has_el (.head _) (by
-      unfold block; simp only [Bool.or_true, ite_true]
-      refine has_el (.tail _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))) (.here _)
-      simp only [when, hf, Bool.not_false, ite_true]; exact List.mem_append_left _ (List.mem_append_right _ hm))
+  · refine has_el (.head _) (block_body (by simpa using ho) (k := section' c.P s) ?_ has_self)
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))
+    simp only [when, hf, Bool.not_false, ite_true]; exact List.mem_append_left _ (List.mem_append_right _ hm)
+
+theorem condition_seen (c : Ctx) (r : Req) (i : Nat) (x : Json) (folded : Bool) (chosen : Option Nat) (common : List String)
+    (sr : Json) (ts : Option Json) :
+    Has (c.condition r i x folded chosen common sr ts) (c.condition r i x folded chosen common sr ts) := by
+  unfold Ctx.condition; dsimp only; cases folded <;> exact has_self
 
 /-- The page of a requirement has every condition of it. -/
 theorem requirement_conditions (c : Ctx) (r : Req) (chosen : Option Nat) (i : Nat) (x : Json) (h : (parts r)[i]? = some x) :
-    ∃ folded common sr ts, Has (c.reqPage r chosen) (c.condition r i x folded chosen common sr ts) := by
-  refine ⟨decide ((parts r).length > MANY), commonOf r.item, resultFor c.P (J.s r.item "target"),
+    ∃ common sr ts, Has (c.reqPage r chosen) (c.condition r i x (decide ((parts r).length > MANY)) chosen common sr ts) := by
+  refine ⟨commonOf r.item, resultFor c.P (J.s r.item "target"),
     if J.s r.item "target" = "" then none else c.P.targetStatus[J.s r.item "target"]?, ?_⟩
   unfold Ctx.reqPage; dsimp only
-  refine has_el ?_ (.here _)
+  refine has_el ?_ (condition_seen c r i x _ chosen _ _ _)
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map.mpr ⟨(x, i), ?_, rfl⟩))))
   exact List.mem_zipIdx_iff_getElem?.mpr h
 
@@ -264,8 +273,8 @@ theorem requirement_open_all (c : Ctx) (r : Req) (chosen : Option Nat) (h : (par
   have hd : Offers (el .div [meta' [s!"条件（{(parts r).length} 件）"],
       button [.put ((List.range (parts r).length).map condKey) true] ["すべて開く"] "pbtn"] "clhead")
       (.put ((List.range (parts r).length).map condKey) true) :=
-    ⟨_, has_el (.tail _ (.head _)) (.here _), by simp [button, el, Node.on]⟩
-  refine .of (has_el ?_ (.here _)) hd
+    ⟨_, has_el (.tail _ (.head _)) has_self, by simp [el, Node.on]⟩
+  refine .of (has_el ?_ has_self) hd
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))))
   simp only [h, ite_true]; exact List.mem_append_right _ (.head _)
 
@@ -276,12 +285,15 @@ theorem tree_levels (c : Ctx) (l : Level) : ∃ n ∈ c.treeView, Offers n (.lev
   refine ⟨_, .head _, ?_⟩
   have : ∃ w, (l, w) ∈ LEVELS := by cases l <;> simp [LEVELS]
   obtain ⟨w, hw⟩ := this
-  exact ⟨_, has_el (.tail _ (List.mem_map_of_mem (f := fun (x : Level × String) => button [.level x.1] [tn x.2] "pbtn") hw)) (.here _), by simp [button, el, Node.on]⟩
+  exact ⟨_, has_el (.tail _ (List.mem_map_of_mem (f := fun (x : Level × String) => button [.level x.1] [tn x.2] "pbtn") hw)) has_self, by simp [el, Node.on]⟩
 
 theorem overview_tree (c : Ctx) (h : J.l c.P.cat "goals" ≠ []) : ∀ n ∈ c.treeView, Has c.projectPage n := by
   intro n hn
+  have hs : Has n n := by
+    unfold Ctx.treeView at hn; simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
+    rcases hn with rfl | rfl <;> exact has_self
   unfold Ctx.projectPage; dsimp only
-  refine has_el ?_ (.here _)
+  refine has_el ?_ hs
   refine List.mem_append_left _ (List.mem_append_right _ ?_)
   have e : (!(J.l c.P.cat "goals").isEmpty) = true := by simp [h]
   rw [when, e]; exact List.mem_append_right _ hn
@@ -294,22 +306,25 @@ theorem overview_unformalized (c : Ctx) (h : unformalized c.P ≠ []) :
   unfold Ctx.projectPage; dsimp only
   have e : (!(unformalized c.P).isEmpty) = true := by simp [h]
   simp only [when, e, ite_true]
-  exact ⟨has_el (List.mem_append_right _ (.tail _ (.head _))) (.here _), has_el (List.mem_append_right _ (.head _)) (has_el (.head _) (.here _))⟩
+  refine ⟨has_el (List.mem_append_right _ (.tail _ (.head _))) ?_, has_el (List.mem_append_right _ (.head _)) (has_el (.head _) (has_text _))⟩
+  unfold Ctx.unformalizedView; dsimp only; split
+  · exact block_seen
+  · exact has_self
 
 theorem overview_premises (c : Ctx) (h : c.premiseRows.1 ≠ []) : Has c.projectPage (premiseTable c.premiseRows.1) := by
   unfold Ctx.projectPage; dsimp only
-  refine has_el ?_ (.here _)
+  refine has_el (k := premiseTable c.premiseRows.1) ?_ (.here _ rfl)
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))
   simp [when, h]
 
 /-- The list has every requirement, with a way to its page. -/
 theorem list_requirements (P : Project) (r : Req) (h : r ∈ P.reqs.toList) : Links (reqsPage P) (.project P.id (.req r.n none)) := by
   unfold reqsPage; dsimp only
-  refine .of (has_el (k := table' _ _ _) (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_right _ (.head _)))) (.here _)) ?_
+  refine .of (has_el (k := table' _ _ _) (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_right _ (.head _)))) (.here _ rfl)) ?_
   unfold table'
   refine ⟨link (.project P.id (.req r.n none)) (if J.has r.item "title" then tx (J.s r.item "title") else ["（題名なし）"]), ?_, by simp [link, el, Node.attrs]⟩
   refine has_el (.head _) (has_el (.tail _ (List.mem_flatMap.mpr ⟨r, h, List.mem_append_right _ (.head _)⟩)) ?_)
-  exact has_el (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (.tail _ (.head _))))) (has_el (.head _) (.here _))
+  exact has_el (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (.tail _ (.head _))))) (has_el (.head _) has_self)
 
 /-! ## Variables -/
 
@@ -324,10 +339,23 @@ theorem segment_binder (P : Project) (o : Of) (s : String × Nat) (disp : Option
   refine ⟨_, _, rfl, fun i x h => ?_⟩
   simp [h]
 
+theorem segment_seen (P : Project) (o : Of) (s : String × Nat) (disp : Option String) (picked : Option Nat) (mark : Bool) :
+    Has (segEl P o s disp picked mark) (segEl P o s disp picked mark) := by
+  refine .here _ ?_
+  unfold segEl; dsimp only [Node.hides]
+  simp only [List.any_append, List.any_cons, List.any_nil, Attr.isHide, Bool.or_false, Bool.false_or, Bool.or_eq_false_iff]
+  refine ⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩ <;> (repeat' split) <;> rfl
+
+theorem line_seen (c : Ctx) (k : String) (o : Of) (i : Nat) (ln : String × List (String × Nat)) (fold : Option (Nat × List Nat)) (hidden : Bool)
+    (h : hidden = false) : (c.readingLine k o i ln fold hidden).hides = false := by
+  subst h; unfold Ctx.readingLine; dsimp only [el, Node.hides]; cases fold with
+  | none => rfl
+  | some f => dsimp only; cases c.isOpen (lineKey k f.1) true <;> rfl
+
 /-- A part that stands for a term explains it when it is chosen. -/
 theorem segment_term (P : Project) (o : Of) (s : String × Nat) (disp : String) (picked : Option Nat) (mark : Bool) (t : Term)
     (h : termOf P o s.2 = some t) : Offers (segEl P o s (some disp) picked mark) (.term t) :=
-  ⟨_, .here _, by unfold segEl; simp [Node.on, h]⟩
+  ⟨_, segment_seen P o s (some disp) picked mark, by unfold segEl; simp [Node.on, h]⟩
 
 /-! ## The same place in every display -/
 
@@ -398,8 +426,8 @@ theorem condition_page (c : Ctx) (name : String) (cond : Option Nat) (r : Req) (
 /-- The list of projects has every project, with a way to it. -/
 theorem home_projects (list : List Json) (p : Json) (h : p ∈ list) : Links (homePage list) (.project (J.s p "id") (.overview .top)) := by
   unfold homePage; dsimp only
-  refine .of (has_el (List.mem_append_right _ (.tail _ (.tail _ (.head _)))) (.here _)) ?_
-  exact ⟨_, has_el (List.mem_map_of_mem h) (has_el (.head _) (.here _)), by simp [link, el, Node.attrs]⟩
+  refine .of (has_el (List.mem_append_right _ (.tail _ (.tail _ (.head _)))) has_self) ?_
+  exact ⟨_, has_el (List.mem_map_of_mem h) (has_el (.head _) has_self), by simp [el, Node.attrs]⟩
 
 /-! ## Nothing of a catalog becomes markup, code or an address outside the page -/
 
@@ -419,22 +447,5 @@ theorem attr_safe (a : Attr) : a.pair.1 ∈ ATTRIBUTES ∧ (a.pair.1 = "href" �
   | mark m v => cases m <;> simp [Attr.pair, Mark.name, ATTRIBUTES]
   | href r => exact ⟨by simp [Attr.pair, ATTRIBUTES], fun _ => ⟨r.rest, rfl⟩⟩
   | _ => simp [Attr.pair, ATTRIBUTES]
-
-/-! ## Every running page -/
-
-/-- In every state the page can be in, the operations and links its screen is made with are on it: the list, the help, the way
-home; on a page of a project the main pages and every requirement; and choosing one runs it. -/
-theorem running_navigation (a : App) (h : Running a) :
-    ∃ c v, a.Screen c v ∧ Offers a.shown .drawer ∧ Offers a.shown (.term .help) ∧ Offers a.shown .close ∧ Links a.shown .home ∧
-      ∀ pg, v = .page pg →
-        (∀ p ∈ [Page.overview .top, .reqs, .words], Links a.shown (.project c.P.id p)) ∧
-        (c.P.delta.isSome → Links a.shown (.project c.P.id .diff)) ∧
-        ∀ r ∈ c.P.reqs.toList, Links a.shown (.project c.P.id (.req r.n none)) := by
-  obtain ⟨c, v, hs⟩ := running_screen a h
-  refine ⟨c, v, hs, hs.2.2.1 _ (screen_drawer c v), hs.2.2.1 _ (screen_help c v),
-    hs.2.2.1 _ (.of (screen_panel c v) (panel_close c).1), hs.2.2.2.1 _ (screen_home c v), fun pg hv => ?_⟩
-  subst hv
-  obtain ⟨h1, h2, h3⟩ := navigation c pg
-  exact ⟨fun p hp => hs.2.2.2.1 _ (h1 p hp), fun hd => hs.2.2.2.1 _ (h2 hd), fun r hr => hs.2.2.2.1 _ (h3 r hr)⟩
 
 end Flowtract.Viewer

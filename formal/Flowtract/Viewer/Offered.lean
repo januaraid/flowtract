@@ -56,6 +56,48 @@ theorem has_self {t : Tag} {kids : H} {cls : String} {as : List Attr} {on : On} 
 
 theorem has_text (s : String) : Has (.text s) (.text s) := .here _ rfl
 
+/-- The heading of a block is in sight whether the block is open or closed. -/
+theorem block_head {key : String} {o keep always : Bool} {sum : H} {f : Unit → H} {cls : String} {as : List Attr} {k x : Node}
+    (h : k ∈ sum) (hx : Has k x) (ha : as.any Attr.isHide = false := by rfl) : Has (block key o keep sum f cls as always) x := by
+  have hs : Has (el .summary sum) x := has_el h hx
+  have hh : (if o then Attr.opened :: as else as).any Attr.isHide = false := by cases o <;> simpa [Attr.isHide] using ha
+  unfold block el
+  refine .kid (k := el .summary sum) ?_ hs
+  unfold seen
+  rw [any_cls _ (fun _ _ _ => rfl), any_cls _ (fun _ _ _ => rfl), hh]
+  have hb : ∀ (b : Bool) (m : Node) (ms : List Node), m ∈ if b then (m :: ms).take 1 else m :: ms := by intro b m ms; cases b <;> simp
+  exact hb _ _ _
+
+/-- The content of an open block is in sight. -/
+theorem block_body {key : String} {o keep always : Bool} {sum : H} {f : Unit → H} {cls : String} {as : List Attr} {k x : Node}
+    (ho : o = true) (h : k ∈ f ()) (hx : Has k x) (ha : as.any Attr.isHide = false := by rfl) : Has (block key o keep sum f cls as always) x := by
+  subst ho; unfold block
+  exact has_el (List.mem_cons_of_mem _ (by simpa using h)) hx (by simp only [shut, ite_true, List.any_cons, ha]; rfl)
+
+/-- A block is in sight, open or closed. -/
+theorem block_seen {key : String} {o keep always : Bool} {sum : H} {f : Unit → H} {cls : String} {as : List Attr}
+    (ha : as.any Attr.isHide = false := by rfl) : Has (block key o keep sum f cls as always) (block key o keep sum f cls as always) :=
+  has_self (by cases o <;> simpa [Attr.isHide] using ha)
+
+/-- The parts of a text of the author are in sight. -/
+theorem tx_seen (s : String) (y : Node) (h : y ∈ tx s) : Has y y := by
+  have hg : ∀ (xs : List String) (y : Node), y ∈ tx.go xs → y.hides = false := by
+    intro xs
+    induction xs using tx.go.induct with
+    | case1 a b r rs ih =>
+      intro y hy
+      simp only [tx.go, List.mem_cons] at hy
+      rcases hy with rfl | rfl | hy
+      · rfl
+      · split <;> rfl
+      · exact ih y hy
+    | _ => intro y hy; simp only [tx.go] at hy; revert hy; repeat' split
+           all_goals simp; try (rintro rfl; rfl)
+  refine .here _ ?_
+  unfold tx at h; split at h
+  · split at h <;> simp at h; subst h; rfl
+  · exact hg _ _ h
+
 theorem Has.trans {a b c : Node} (h : Has a b) (h' : Has b c) : Has a c := by
   induction h with
   | here => exact h'
@@ -157,8 +199,9 @@ theorem offered_runs (n : Node) (x : Act) (h : Offers n x) : ∃ p, x ∈ (choic
 /-- The parts of the state of the screen that a mark or the place of the keyboard changes. -/
 def Ui.still (u : Ui) : Ui := { u with look := none, walks := [] }
 
-/-- The page is that of the state, with the reasons in the places that cannot be read. -/
-def App.Made (a : App) : Prop := ∃ (b : App) (br : List (Need × String)), b.ui.still = a.ui.still ∧ a.base = b.page.fill br
+/-- The page is that of the state — of its data and of what the reader turned —, with the reasons in the places that cannot be
+read. -/
+def App.Made (a : App) : Prop := ∃ b : App, b.ui.still = a.ui.still ∧ b.store = a.store ∧ b.names = a.names ∧ a.base = b.page.fill b.seek.broken
 
 mutual
 theorem fill_nil : ∀ n : Node, n.fill [] = n
@@ -175,7 +218,7 @@ end
 attribute [local irreducible] App.page App.seek App.settleProject
 
 theorem make_made (a : App) : (a.make a.seek.broken).Made := by
-  refine ⟨a, a.seek.broken, rfl, ?_⟩
+  refine ⟨a, rfl, rfl, rfl, ?_⟩
   unfold App.make; dsimp only; split
   · rename_i h; rw [List.isEmpty_iff.mp h, fill_nil]
   · rfl
@@ -188,19 +231,18 @@ theorem settle_made : ∀ (n : Nat) (a : App), (App.settle n a).1.Made
     · exact settle_made n _
     · exact make_made _
 
-theorem refresh_made (a : App) : a.refresh.1.Made := by
-  obtain ⟨b, br, hu, hb⟩ := settle_made 64 a
-  exact ⟨b, br, hu, hb⟩
+theorem refresh_made (a : App) : a.refresh.1.Made := settle_made 64 a
 
 theorem answer_made (a : App) (st : Stir) (cmds : List Cmd) (pr : Bool) (h : Option Path) (hs : st ≠ .page → a.Made) :
     (a.answer st cmds pr h).1.Made := by
   cases st with
-  | page => obtain ⟨b, br, hu, hb⟩ := refresh_made a; exact ⟨b, br, hu, hb⟩
-  | nothing => obtain ⟨b, br, hu, hb⟩ := hs (by simp); exact ⟨b, br, hu, hb⟩
-  | marks => obtain ⟨b, br, hu, hb⟩ := hs (by simp); exact ⟨b, br, hu, hb⟩
+  | page => exact refresh_made a
+  | nothing => exact hs (by simp)
+  | marks => exact hs (by simp)
 
-theorem made_of {a b : App} (h : a.Made) (hu : a.ui.still = b.ui.still) (hb : b.base = a.base) : b.Made := by
-  obtain ⟨c, br, h1, h2⟩ := h; exact ⟨c, br, h1.trans hu, hb.trans h2⟩
+theorem made_of {a b : App} (h : a.Made) (hu : a.ui.still = b.ui.still) (hs : b.store = a.store) (hn : b.names = a.names)
+    (hb : b.base = a.base) : b.Made := by
+  obtain ⟨c, h1, h2, h3, h4⟩ := h; exact ⟨c, h1.trans hu, h2.trans hs.symm, h3.trans hn.symm, hb.trans h4⟩
 
 attribute [local irreducible] App.answer App.refresh dress diff
 
@@ -215,21 +257,21 @@ theorem press_made (a : App) (h : a.Made) (p : Path) (k : String) (pl : Bool) : 
   all_goals first
     | (refine answer_made _ .nothing _ _ _ fun _ => ?_; exact h)
     | exact answer_made _ .page _ _ _ (by simp)
-    | (refine answer_made _ .marks _ _ _ fun _ => ?_; exact made_of h rfl rfl)
+    | (refine answer_made _ .marks _ _ _ fun _ => ?_; exact made_of h rfl rfl rfl rfl)
     | exact choose_made a h _ _
 
 /-- Once the page has been made, every message leaves the page of the state on the screen. -/
 theorem update_made (a : App) (m : Msg) (h : a.Made) : (update a m).1.Made := by
   cases m with
   | click p => exact choose_made a h p false
-  | key p k pl => exact press_made { a with aim := none } (made_of h rfl rfl) p k pl
+  | key p k pl => exact press_made { a with aim := none } (made_of h rfl rfl rfl rfl) p k pl
   | _ =>
     simp only [update, App.lookTo]
     repeat' split
     all_goals first
-      | (refine answer_made _ .nothing _ _ _ fun _ => ?_; first | exact h | exact made_of h rfl rfl)
+      | (refine answer_made _ .nothing _ _ _ fun _ => ?_; first | exact h | exact made_of h rfl rfl rfl rfl)
       | exact answer_made _ .page _ _ _ (by simp)
-      | (refine answer_made _ .marks _ _ _ fun _ => ?_; exact made_of h rfl rfl)
+      | (refine answer_made _ .marks _ _ _ fun _ => ?_; exact made_of h rfl rfl rfl rfl)
 
 /-- The states of the page from its first message on. -/
 inductive Running : App → Prop
@@ -375,20 +417,27 @@ theorem mem_spanned (b : Bool) {x : Attr} (hx : ∀ s a b, x ≠ .cls s a b) : �
     · subst h; cases x <;> simp_all [spanned]
     · have := mem_spanned b hx as h; cases a <;> simp_all [spanned]
 
-theorem lamp_href (l : Lamp) (st : Bool) (r : Route) (as : List Attr) (h : .href r ∈ as) : .href r ∈ l.attrs st as := by
-  have h1 : .href r ∈ (if l.lights as then light as else as) := by
+/-- An attribute the marks never touch: any but the look of an element and its place in the order of the keyboard. -/
+def Attr.kept : Attr → Bool
+  | .cls .. | .tab _ => false
+  | _ => true
+
+theorem lamp_mem (l : Lamp) (st : Bool) (x : Attr) (hx : x.kept = true) (as : List Attr) (h : x ∈ as) : x ∈ l.attrs st as := by
+  have hc : ∀ s a b, x ≠ .cls s a b := by rintro s a b rfl; simp [Attr.kept] at hx
+  have h1 : x ∈ (if l.lights as then light as else as) := by
     split
-    · exact mem_light (by simp) _ h
+    · exact mem_light hc _ h
     · exact h
   unfold Lamp.attrs; dsimp only
   generalize (if l.lights as then light as else as) = bs at h1
-  have h2 : .href r ∈ (match l.lines, bs.findSome? Attr.line? with
+  have h2 : x ∈ (match l.lines, bs.findSome? Attr.line? with
       | h :: ls, some i => if i = h then spanned true bs else if ls.contains i then spanned false bs else bs
       | _, _ => bs) := by
     repeat' split
-    all_goals first | exact h1 | exact mem_spanned _ (by simp) _ h1
+    all_goals first | exact h1 | exact mem_spanned _ hc _ h1
   split
-  · exact List.mem_map.mpr ⟨_, h2, rfl⟩
+  · refine List.mem_map.mpr ⟨_, h2, ?_⟩
+    cases x <;> first | rfl | simp [Attr.kept] at hx
   · exact h2
 
 theorem lamp_any (l : Lamp) (st : Bool) (as : List Attr) (f : Attr → Bool) (hc : ∀ s a b, f (.cls s a b) = false)
@@ -437,11 +486,11 @@ theorem dress_eq (l : Lamp) (n : Nat) (t : Tag) (as : List Attr) (on : On) (ks :
 
 /-- An element with its marks is the same element: its kind, what it answers, its address; and what is in it stays in it. -/
 theorem dress_el (l : Lamp) (n : Nat) (t : Tag) (as : List Attr) (on : On) (ks : List Node) :
-    ∃ as' ks', (dress u l n (.el t as on ks)).1 = .el t as' on ks' ∧ (∀ r, .href r ∈ as → .href r ∈ as') ∧
+    ∃ as' ks', (dress u l n (.el t as on ks)).1 = .el t as' on ks' ∧ (∀ x ∈ as, x.kept = true → x ∈ as') ∧
       as'.any Attr.isHide = as.any Attr.isHide ∧
       ∀ k ∈ seen t as ks, k ∈ seen t as' ks' ∨ ∃ l' n', (dress u l' n' k).1 ∈ seen t as' ks' := by
   obtain ⟨l1, b, ks', he, hk⟩ := dress_eq u l n t as on ks
-  refine ⟨_, _, he, fun r h => lamp_href l1 b r as h, lamp_any l1 b as _ (fun _ _ _ => rfl) (fun _ _ => rfl), fun k h => ?_⟩
+  refine ⟨_, _, he, fun x h hx => lamp_mem l1 b x hx as h, lamp_any l1 b as _ (fun _ _ _ => rfl) (fun _ _ => rfl), fun k h => ?_⟩
   rw [lamp_shut]
   rcases hk with rfl | ⟨l2, m, rfl⟩
   · exact .inl h
@@ -465,24 +514,6 @@ theorem has_dress {n x : Node} (h : Has n x) : ∀ (l : Lamp) (k : Nat),
       · exact .inl (.kid h1 h2)
       · exact .inr ⟨l2, n2, .kid h1 h2⟩
 
-theorem offers_dress {n : Node} {x : Act} (l : Lamp) (k : Nat) (h : Offers n x) : Offers (dress u l k n).1 x := by
-  obtain ⟨e, he, hx⟩ := h
-  rcases has_dress u he l k with h' | ⟨l', k', h'⟩
-  · exact ⟨e, h', hx⟩
-  refine ⟨_, h', ?_⟩
-  cases e with
-  | el t as on ks => obtain ⟨_, _, h, _⟩ := dress_el u l' k' t as on ks; rw [h]; exact hx
-  | _ => simp [Node.on] at hx
-
-theorem links_dress {n : Node} {r : Route} (l : Lamp) (k : Nat) (h : Links n r) : Links (dress u l k n).1 r := by
-  obtain ⟨e, he, hx⟩ := h
-  rcases has_dress u he l k with h' | ⟨l', k', h'⟩
-  · exact ⟨e, h', hx⟩
-  refine ⟨_, h', ?_⟩
-  cases e with
-  | el t as on ks => obtain ⟨_, _, h, hr, _⟩ := dress_el u l' k' t as on ks; rw [h]; exact hr r hx
-  | _ => simp [Node.attrs] at hx
-
 theorem says_dress {n : Node} {s : String} (l : Lamp) (k : Nat) (h : Says n s) : Says (dress u l k n).1 s := by
   rcases has_dress u h l k with h' | ⟨l', k', h'⟩
   · exact h'
@@ -491,50 +522,83 @@ end
 
 /-! ## What is on the screen in every running state -/
 
-theorem on_dress (u : Ui) {n x : Node} (l : Lamp) (k : Nat) (h : Has n x) : ∃ y, Has (dress u l k n).1 y ∧ y.on = x.on := by
+/-- An element drawn with its marks, or with a reason in its place, answers the same and has the same attributes, its look apart. -/
+theorem on_dress (u : Ui) {n x : Node} (l : Lamp) (k : Nat) (h : Has n x) :
+    ∃ y, Has (dress u l k n).1 y ∧ y.on = x.on ∧ ∀ z ∈ x.attrs, z.kept = true → z ∈ y.attrs := by
   rcases has_dress u h l k with h' | ⟨l', k', h'⟩
-  · exact ⟨x, h', rfl⟩
+  · exact ⟨x, h', rfl, fun _ hz _ => hz⟩
   refine ⟨_, h', ?_⟩
   cases x with
-  | el t as on ks => obtain ⟨_, _, h, _⟩ := dress_el u l' k' t as on ks; rw [h]; rfl
-  | _ => simp [dress, Node.on]
+  | el t as on ks => obtain ⟨_, _, h, ha, _⟩ := dress_el u l' k' t as on ks; rw [h]; exact ⟨rfl, ha⟩
+  | _ => simp [dress, Node.on, Node.attrs]
 
-theorem on_fill (b : List (Need × String)) (x : Node) : (x.fill b).on = x.on := by
+theorem on_fill (b : List (Need × String)) (x : Node) : (x.fill b).on = x.on ∧ ∀ z ∈ x.attrs, z ∈ (x.fill b).attrs := by
   cases x with
-  | wait ns => simp only [Node.fill]; cases ns.findSome? (b.lookup ·) <;> rfl
-  | _ => simp only [Node.fill, Node.on]
+  | wait ns => simp only [Node.fill]; cases ns.findSome? (b.lookup ·) <;> exact ⟨rfl, by simp [Node.attrs]⟩
+  | _ => simp [Node.fill, Node.on, Node.attrs]
 
-/-- 意味: 状態の画面に、内容と表示先から作った画面のすべてが載っていること。内容は、その状態の設定（開いた塊、一覧の幅など）から作った
-もので、表示先がページなら、そのアドレスを開いている。操作、リンク、文字、利用者の操作に応える部品のどれも、画面から落ちていない。
+/-- 意味: 状態の画面に、その状態の内容と表示先から作った画面のすべてが載っていること。表示先と内容は、その状態の、いま読み終わっているデータと、
+いまのアドレスと、利用者が変えた設定（開いた塊、一覧の幅など）から決まるものである。要素は、行う操作、リンク先、何についての印かの
+どれも変わらずに載っており、文字も落ちていない。
 
-The screen of a state is made of a context and of what the address shows. -/
-def App.Screen (a : App) (c : Ctx) (v : View) : Prop :=
-  c.ui.still = a.ui.still ∧ (∀ pg, v = .page pg → ∃ id, a.ui.route = .project id pg) ∧
-  (∀ x, Offers (c.screen v) x → Offers a.shown x) ∧ (∀ r, Links (c.screen v) r → Links a.shown r) ∧
-  (∀ s, Says (c.screen v) s → Says a.shown s) ∧ ∀ x, Has (c.screen v) x → ∃ y, Has a.shown y ∧ y.on = x.on
+The screen of a state is made of the present data, the present address and what the reader turned. -/
+structure App.Screen (a : App) (c : Ctx) (v : View) : Prop where
+  /-- What is shown is what the address and the data of the state say. -/
+  shows : v = a.view.1
+  data : { c with ui := a.ui } = a.view.2.1
+  turned : c.ui.still = a.ui.still
+  /-- Every element made is on the screen: what it does, where it leads and what it is marked with. -/
+  parts : ∀ x, Has (c.screen v) x → ∃ y, Has a.shown y ∧ y.on = x.on ∧ ∀ z ∈ x.attrs, z.kept = true → z ∈ y.attrs
+  says : ∀ s, Says (c.screen v) s → Says a.shown s
+
+section
+variable {a : App} {c : Ctx} {v : View} (h : a.Screen c v)
+include h
+
+theorem App.Screen.offers (x : Act) (hx : Offers (c.screen v) x) : Offers a.shown x := by
+  obtain ⟨e, he, hx⟩ := hx; obtain ⟨y, hy, ho, _⟩ := h.parts e he; exact ⟨y, hy, by rw [ho]; exact hx⟩
+
+theorem App.Screen.links (r : Route) (hx : Links (c.screen v) r) : Links a.shown r := by
+  obtain ⟨e, he, hx⟩ := hx; obtain ⟨y, hy, _, ha⟩ := h.parts e he; exact ⟨y, hy, ha _ hx rfl⟩
+
+theorem App.Screen.project : c.P = a.view.2.1.P := by
+  have := congrArg Ctx.P h.data; exact this
+
+theorem App.Screen.panel : c.ui.panel = a.ui.panel := by
+  have := congrArg Ui.panel h.turned; exact this
+
+/-- A page of a project is that of the address, made from the project of the address. -/
+theorem App.Screen.page (pg : Page) (hv : v = .page pg) : ∃ id, a.ui.route = .project id pg ∧ a.store.project id = .is c.P := by
+  rw [h.project]; exact view_page a pg (h.shows.symm.trans hv)
+end
+
+/-- What is shown depends on the address, the data and what the reader turned only. -/
+theorem view_of (a b : App) (hu : b.ui.still = a.ui.still) (hs : b.store = a.store) :
+    b.view.1 = a.view.1 ∧ { b.view.2.1 with ui := a.ui } = a.view.2.1 := by
+  have hr : b.ui.route = a.ui.route := by have := congrArg Ui.route hu; exact this
+  unfold App.view; dsimp only; rw [hr, hs]
+  repeat' split
+  all_goals exact ⟨rfl, rfl⟩
 
 theorem running_drawn (a : App) (h : Running a) : a.Drawn := by
   induction h with
   | start a => exact page_drawn _ _ _ _
   | step a m _ ih => exact (update_sound a m).2 ih
 
-/-- 題名: ページを開いてからのどの状態でも、画面には、ある内容とページから作った画面のすべてがある
+/-- 題名: ページを開いてからのどの状態でも、画面には、その状態の内容と表示先から作った画面のすべてがある
 
 変数:
 * `a` — ページの状態。開いてから、どんな出来事の並びのあとでもよい -/
-theorem running_screen (a : App) (h : Running a) : ∃ c v, a.Screen c v := by
-  obtain ⟨b, br, hu, hb⟩ := running_made a h
+theorem running_screen (a : App) (h : Running a) : ∃ c, a.Screen c a.view.1 := by
+  obtain ⟨b, hu, hs, _, hb⟩ := running_made a h
   have hd := running_drawn a h
-  have hp : b.page = b.view.2.1.screen b.view.1 := by unfold App.page; rfl
-  refine ⟨b.view.2.1, b.view.1, by rw [view_ui]; exact hu, ?_, ?_, ?_, ?_, ?_⟩
-  · intro pg hv
-    obtain ⟨id, hr, _⟩ := view_page b pg hv
-    exact ⟨id, by rw [← hr]; exact (congrArg Ui.route hu).symm⟩
+  obtain ⟨hv, hc⟩ := view_of a b hu hs
+  have hp : b.page = b.view.2.1.screen a.view.1 := by rw [← hv]; unfold App.page; rfl
+  refine ⟨b.view.2.1, rfl, hc, by rw [view_ui]; exact hu, ?_, ?_⟩
   all_goals intro x hx; rw [hd, hb, hp]
-  · exact offers_dress _ _ _ (offers_fill br hx)
-  · exact links_dress _ _ _ (links_fill br hx)
-  · exact says_dress _ _ _ (says_fill br hx)
-  · obtain ⟨y, hy, he⟩ := on_dress a.ui {} 0 (has_fill br hx)
-    exact ⟨y, hy, he.trans (on_fill br x)⟩
+  · obtain ⟨y, hy, ho, ha⟩ := on_dress a.ui {} 0 (has_fill b.seek.broken hx)
+    obtain ⟨fo, fa⟩ := on_fill b.seek.broken x
+    exact ⟨y, hy, ho.trans fo, fun z hz hk => ha z (fa z hz) hk⟩
+  · exact says_dress _ _ _ (says_fill _ hx)
 
 end Flowtract.Viewer

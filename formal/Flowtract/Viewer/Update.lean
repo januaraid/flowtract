@@ -483,6 +483,9 @@ def keyOf? : String → Option Key
   | "ArrowRight" => some .right | "ArrowLeft" => some .left | "ArrowUp" => some .up | "ArrowDown" => some .down
   | "Home" => some .home | "End" => some .last | _ => none
 
+/-- Where a key of the keyboard leads from a stop. -/
+def walkBy (stops : Array Stop) (byLine : Bool) (i : Nat) (k : String) : Option Nat := (keyOf? k).bind (walkTo stops byLine i)
+
 /-- A key on an element: `plain` without Alt, Ctrl and Meta. -/
 def App.press (a : App) (p : Path) (k : String) (plain : Bool) : App × Answer :=
   let hs := hits a.base p
@@ -505,7 +508,7 @@ def App.press (a : App) (p : Path) (k : String) (plain : Bool) : App × Answer :
         if k = "Enter" || k = " " then a.choose item.path true else
         let stops := (stopsOf [] 0 none box.node.kids).toArray
         match keyOf? k, stops.findIdx? fun s => box.path ++ s.path == item.path with
-        | some k, some i => match walkTo stops byLine i k with
+        | some _, some i => match walkBy stops byLine i k with
           | some j => { a with ui.walks := (key, j) :: a.ui.walks.filter (·.1 != key) } |>.answer .marks [.focus (box.path ++ (stops[j]!).path)] true
           | none => a.answer .nothing [] true
         | _, _ => a.answer .nothing

@@ -48,13 +48,15 @@ theorem answer_ui (a : App) (st : Stir) (cmds : List Cmd) (pr : Bool) (h : Optio
 theorem screen_follows (a : App) (m : Msg) :
     (update a m).2.patch.apply a.shown.shown = (update a m).1.shown.shown := (update_sound a m).1
 
-/-- 題名: ページを開いてからのどの状態でも、画面には、その状態から作った操作・リンク・文字のすべてがある
+/-- 題名: ページを開いてからのどの状態でも、画面には、いまのアドレスといまのデータから作った操作・リンク・印・文字のすべてがある
 
-意味: 画面に載るはずのものが、差し替えや印付けや、読めないデータの置き換えで落ちることはない。
+意味: データの部品が届いたあとや、別のアドレスへ移ったあとに、画面が前のままになることはない。画面に載るはずのものが、差し替えや印付けや、
+読めないデータの置き換えで落ちることもない。
 
 変数:
-* `a` — ページの状態。開いてから、どんな出来事の並びのあとでもよい -/
-theorem screen_whole (a : App) (h : Running a) : ∃ c v, a.Screen c v := running_screen a h
+* `a` — ページの状態。開いてから、どんな出来事の並びのあとでもよい
+* `c` — その状態の内容 -/
+theorem screen_whole (a : App) (h : Running a) : ∃ c, a.Screen c a.view.1 := running_screen a h
 
 /-- 題名: 画面に出ている操作は、どれも選ぶことができ、選ぶとその操作が行われる
 
@@ -87,8 +89,8 @@ theorem links_inside (a : Attr) : a.pair.1 ∈ ATTRIBUTES ∧ (a.pair.1 = "href"
 * `a` — ページの状態
 * `e` — 境目の要素 -/
 theorem edge_there (a : App) (h : Running a) : ∃ e, Has a.shown e ∧ e.on.edge = true := by
-  obtain ⟨c, v, hs⟩ := running_screen a h
-  obtain ⟨y, hy, he⟩ := hs.2.2.2.2.2 _ (screen_edge c v)
+  obtain ⟨c, hs⟩ := running_screen a h
+  obtain ⟨y, hy, he, _⟩ := hs.parts _ (screen_edge c _)
   exact ⟨y, hy, by rw [he]; simp [edge, Node.on]⟩
 
 /-- 題名: 境目で左右の矢印キーを押すと、一覧の幅が 1 段ずつ、限度の中で変わる
@@ -175,15 +177,15 @@ theorem navigation_there (a : App) (c : Ctx) (pg : Page) (h : a.Screen c (.page 
     (c.P.delta.isSome → Links a.shown (.project c.P.id .diff)) ∧
     ∀ r ∈ c.P.reqs.toList, Links a.shown (.project c.P.id (.req r.n none)) := by
   obtain ⟨h1, h2, h3⟩ := navigation c pg
-  exact ⟨fun p hp => h.2.2.2.1 _ (h1 p hp), fun hd => h.2.2.2.1 _ (h2 hd), fun r hr => h.2.2.2.1 _ (h3 r hr)⟩
+  exact ⟨fun p hp => h.links _ (h1 p hp), fun hd => h.links _ (h2 hd), fun r hr => h.links _ (h3 r hr)⟩
 
 /-- 題名: どの画面にも、一覧を開くボタン、画面の説明を開くボタン、プロジェクトの一覧へ戻るリンクがある
 
 変数:
 * `a` — ページの状態 -/
 theorem frame_there (a : App) (h : Running a) : Offers a.shown .drawer ∧ Offers a.shown (.term .help) ∧ Links a.shown .home := by
-  obtain ⟨c, v, hs⟩ := running_screen a h
-  exact ⟨hs.2.2.1 _ (screen_drawer c v), hs.2.2.1 _ (screen_help c v), hs.2.2.2.1 _ (screen_home c v)⟩
+  obtain ⟨c, hs⟩ := running_screen a h
+  exact ⟨hs.offers _ (screen_drawer c _), hs.offers _ (screen_help c _), hs.links _ (screen_home c _)⟩
 
 /-- 題名: 一覧を開くボタンは、狭い画面の一覧の開閉を切り替え、一覧のリンクを選ぶと一覧が閉じる
 
@@ -293,10 +295,12 @@ theorem list_whole (P : Project) (r : Req) (h : r ∈ P.reqs.toList) : Links (re
 theorem conditions_there (c : Ctx) (r : Req) (chosen : Option Nat) (i : Nat) (x : Json) (h : (parts r)[i]? = some x) :
     ∃ n, Has (c.reqPage r chosen) n ∧ (∀ y ∈ tx (J.s x "title"), Has n y) ∧ (formal? x = false → Has n (factMark true)) ∧
       ∀ s, formal? x = true → condStatus c.P r i = some s → Has n (stWord (signOf s) (ofCond r.item i)) := by
-  obtain ⟨folded, common, sr, ts, hp⟩ := requirement_conditions c r chosen i x h
-  exact ⟨_, hp, condition_shown c r i x folded chosen common sr ts⟩
+  obtain ⟨common, sr, ts, hp⟩ := requirement_conditions c r chosen i x h
+  exact ⟨_, hp, condition_shown c r i x _ chosen common sr ts⟩
 
-/-- 題名: 命題の無い条件について、その理由が書かれていれば、要件のページに理由がある
+/-- 題名: 命題の無い条件について、その理由が書かれていれば、要件のページの、開いているその条件の中に理由がある
+
+意味: 条件の少ない要件では、条件はいつも開いている。条件の多い要件では、条件を開くと理由が見える。
 
 変数:
 * `c` — ページを作る内容
@@ -306,10 +310,11 @@ theorem conditions_there (c : Ctx) (r : Req) (chosen : Option Nat) (i : Nat) (x 
 * `x` — 条件
 * `s` — 条件の説明のうち、形式化しない理由 -/
 theorem reasons_there (c : Ctx) (r : Req) (chosen : Option Nat) (i : Nat) (x : Json) (h : (parts r)[i]? = some x)
-    (hf : formal? x = false) (s : Json) (hs : s ∈ J.l x "description") (hr : J.s s "role" = "notFormal") :
+    (hf : formal? x = false) (s : Json) (hs : s ∈ J.l x "description") (hr : J.s s "role" = "notFormal")
+    (ho : (parts r).length ≤ MANY ∨ c.isOpen (condKey i) (chosen == some (i + 1)) = true) :
     Has (c.reqPage r chosen) (section' c.P s) := by
-  obtain ⟨folded, common, sr, ts, hp⟩ := requirement_conditions c r chosen i x h
-  exact hp.trans (reason_shown c r i x folded chosen common sr ts hf s hs hr)
+  obtain ⟨common, sr, ts, hp⟩ := requirement_conditions c r chosen i x h
+  exact hp.trans (reason_shown c r i x _ chosen common sr ts hf s hs hr (ho.imp (by simp) id))
 
 /-! ## Addresses -/
 
@@ -404,7 +409,7 @@ theorem segs_chars (P : Project) (o : Of) (d : Option String) (picked : Option N
     simp only [List.map_cons, Node.charss, ih, String.join_cons]; congr 1
     simp [segEl, Node.chars, Node.charss]
 
-/-- 題名: 読み下しの表示には、渡されたどの行にも 1 つの要素があり、その文字は、行の頭と断片をつないだものと 1 文字も違わない
+/-- 題名: 読み下しの表示には、渡されたどの行にも 1 つの要素があり、その文字は、行の頭と断片をつないだものと 1 文字も違わず、隠した行のほかは見えている
 
 変数:
 * `c` — ページを作る内容
@@ -414,17 +419,43 @@ theorem segs_chars (P : Project) (o : Of) (d : Option String) (picked : Option N
 * `ln` — 行。頭（字下げと「・」）と、断片の並び
 * `e` — その行の要素 -/
 theorem reading_characters (c : Ctx) (k : String) (o : Of) (i : Nat) (ln : String × List (String × Nat)) (h : o.R.lines[i]? = some ln) :
-    ∃ e, Has (c.readingView k o) e ∧ .mark .line (toString i) ∈ e.attrs ∧ e.chars = ln.1 ++ String.join (ln.2.map (·.1)) := by
+    ∃ e ∈ (c.readingView k o).kids, .mark .line (toString i) ∈ e.attrs ∧ e.chars = ln.1 ++ String.join (ln.2.map (·.1)) ∧
+      ((c.hiddenLines k o.R).contains i = false → Has (c.readingView k o) e) := by
   have hm : (ln, i) ∈ o.R.lines.toList.zipIdx := List.mem_zipIdx_iff_getElem?.mpr (by simpa using h)
-  refine ⟨c.readingLine k o i ln (o.R.folds.find? (·.1 == i)) ((c.hiddenLines k o.R).contains i), ?_, ?_, ?_⟩
-  · unfold Ctx.readingView; dsimp only
-    refine .kid (List.mem_append_right _ (List.mem_flatMap.mpr ⟨(ln, i), hm, ?_⟩)) (.here _)
+  have hk : c.readingLine k o i ln (o.R.folds.find? (·.1 == i)) ((c.hiddenLines k o.R).contains i) ∈ (c.readingView k o).kids := by
+    unfold Ctx.readingView; dsimp only [Node.kids]
+    refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨(ln, i), hm, ?_⟩)
     dsimp only; split
     · exact List.mem_append_right _ (.head _)
     · exact .head _
+  refine ⟨_, hk, ?_, ?_, fun hh => ?_⟩
   · simp [Ctx.readingLine, el, Node.attrs]
   · simp only [Ctx.readingLine, el, Node.chars, charss_append, Node.charss, headEl_chars, segs_chars, String.append_empty]
     split <;> simp [Node.charss, Node.chars]
+  · exact .kid (t := .div) hk (.here _ (line_seen c k o i ln _ _ hh))
+
+/-- 題名: 読み下しの隠れている行は、初めから畳んでいるテーブルの識別の行か、利用者が畳んだ行の下の行だけである
+
+変数:
+* `c` — ページを作る内容
+* `k` — ページの中での、この読み下しの名前
+* `R` — 読み下し
+* `i` — 行の位置
+* `f` — 畳める行と、その下の行 -/
+theorem hidden_lines (c : Ctx) (k : String) (R : Reading) (i : Nat) (h : i ∈ c.hiddenLines k R) :
+    (i ∈ R.technical ∧ c.isOpen (techKey k) = false) ∨ ∃ f ∈ R.folds, i ∈ f.2 ∧ c.ui.opens.lookup (lineKey k f.1) = some false := by
+  unfold Ctx.hiddenLines at h
+  rcases List.mem_append.mp h with h | h
+  · split at h
+    · simp at h
+    · rename_i ho; exact .inl ⟨h, by simpa using ho⟩
+  · obtain ⟨f, hf, hi⟩ := List.mem_flatMap.mp h
+    obtain ⟨hf, ho⟩ := List.mem_filter.mp hf
+    refine .inr ⟨f, hf, hi, ?_⟩
+    unfold Ctx.isOpen at ho
+    cases hl : c.ui.opens.lookup (lineKey k f.1) with
+    | none => simp [hl] at ho
+    | some b => cases b <;> simp_all
 
 /-- 題名: 読み下しの中で変数を表す部分は、その変数を束縛する所の番号を持ち、選んだ変数の印は、番号が同じ部分にだけ付く
 
