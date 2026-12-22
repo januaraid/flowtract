@@ -23,7 +23,8 @@ open Lean
 
 namespace Generator.Contracts
 
-open Flowtract.GoogleSql.Core Generator.Schemas
+open Flowtract.GoogleSql.Core (Callee SqlType Form Scope Same RowCount Contract)
+open Generator.Schemas
 
 /-- The types whose shape the reading relies on. -/
 def shapeTypes : List Name := [``Callee, ``SqlType, ``Form, ``Scope, ``Same, ``RowCount, ``Contract]
