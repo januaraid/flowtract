@@ -181,18 +181,16 @@ def check_contract_change(x):
     """A result that rests on a contract is not shown for another contract."""
     print("a contract of external processing changed after the result was saved")
     r = x.r
-    compiled = cv.predicting_artifact(r, x.made)
     project, results = cv.contract_project(r, x.made, "saved-contract"), x.fresh("results")
-    cv.contract_goals(r, "saved-contract", project, compiled)
-    code, _, err = r.run("verify", [*r.pipeline("dataform", project, ["--compiled", compiled]), "--save-result", results])
+    code, _, err = r.run("verify", [*cv.contract_args(r, project), "--save-result", results])
     check(code == 0, f"the verification under the contract is established and saved (exit {code}: {text(err)[:300]})")
+    compiled = ["--compiled", r.real / "contracts" / "dataform" / "compile.json"]
     lake(r, project)
-    s = x.shown("dataform", project, results, ["--compiled", compiled], "contract unchanged")
+    s = x.shown("dataform", project, results, compiled, "contract unchanged")
     check(s["correspondence"] == "corresponds", f"with the contract as it was the result corresponds ({different(s)}, {missing(s)})")
-    replace_in(project / "Shop" / "ContractTest" / "Requirements.lean", "  fails := Clause.never\n", "  fails := Clause.never\n  same := some { scope := .statement }\n")
-    cv.contract_goals(r, "saved-contract", project, compiled)
+    cv.change_contract(project)
     lake(r, project)
-    s = x.shown("dataform", project, results, ["--compiled", compiled], "contract changed")
+    s = x.shown("dataform", project, results, compiled, "contract changed")
     check(s["correspondence"] == "needsReverification" and "contracts" in different(s), f"a changed clause needs re-verification, for the contracts ({different(s)})")
 
 
