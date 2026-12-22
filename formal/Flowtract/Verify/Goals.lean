@@ -1,3 +1,4 @@
+import Flowtract.OnCore.Obligation
 import Flowtract.Translate.Delivered
 import Flowtract.GoogleSql.Core.Established
 
@@ -28,54 +29,6 @@ fewer assumptions than normal execution needs; it is then about every run that s
 What a statement cannot say: `ReqDef.post` sees the input tables and the final table, not the day
 of the run. A requirement about CURRENT_DATE cannot be stated yet.
 -/
-
-namespace Flowtract.OnCore
-
-open Flowtract.GoogleSql.Core
-
-/-- 意味: 最終テーブルの列 1 つ。列の名前と型。列の位置は、一覧の中の順序で決まる。 -/
-structure OutputColumn where
-  name : String
-  type : SqlType
-  deriving DecidableEq
-
-/-- 意味: 要件の文 1 つの定義。対象のテーブル、その列の名前と型、対象が満たすべき条件。条件は、入力のデータベースと、
-できあがった対象の内容について述べる。 -/
-structure ReqDef where
-  target : String
-  columns : List OutputColumn
-  post : Database → Table → Prop
-
-/-- 意味: 名前の一覧にあるテーブルだけを残した見え方。一覧に無い名前は「テーブルが無い」になる。 -/
-def restrictTo (db : Database) (ts : List String) : Database := fun n => if n ∈ ts then db n else none
-
-/-- 意味: 作成者が明示した前提 1 つの定義。対象にするテーブルの宣言と、そのテーブルについての条件。条件に見えるのは、
-宣言したテーブルだけである（`AssumptionDef.holds`）。 -/
-structure AssumptionDef where
-  tables : List String
-  absent : List String := []
-  pred : Database → Prop
-
-def AssumptionDef.declared (d : AssumptionDef) : List String := d.tables ++ d.absent
-
-/-- 意味: 前提が、入力のデータベースで成り立つこと。 -/
-def AssumptionDef.holds (d : AssumptionDef) (db : Database) : Prop :=
-  (∀ n ∈ d.absent, db n = none) ∧ d.pred (restrictTo db d.tables)
-
-/-- **前提の成否は、その前提が宣言したテーブルの内容だけで決まる。** -/
-theorem AssumptionDef.holds_congr (d : AssumptionDef) (db db' : Database) (h : ∀ n ∈ d.declared, db n = db' n) :
-    d.holds db ↔ d.holds db' := by
-  have ht : restrictTo db d.tables = restrictTo db' d.tables := by
-    funext n
-    by_cases hn : n ∈ d.tables
-    · simp [restrictTo, hn, h n (List.mem_append_left _ hn)]
-    · simp [restrictTo, hn]
-  have ha : (∀ n ∈ d.absent, db n = none) ↔ ∀ n ∈ d.absent, db' n = none :=
-    forall_congr' fun n => forall_congr' fun hn => by rw [h n (List.mem_append_right _ hn)]
-  unfold AssumptionDef.holds
-  rw [ht, ha]
-
-end Flowtract.OnCore
 
 namespace Flowtract.OnCore.Verify
 
