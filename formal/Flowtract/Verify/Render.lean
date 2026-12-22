@@ -429,7 +429,7 @@ kind `post` that is reported as proved.
 `Closure.Sem`）。明示した前提のもとでどの実行も成功することは、Flowtract が生成する正常実行の命題が述べ、
 報告では別に示す。検証が成立するのは、その命題も証明されたときだけである。 -/
 def postScope : String :=
-  "This is a statement about the runs that succeed in the formal model: whenever such a run succeeds on admissible inputs, the resulting table satisfies the statement. By itself it does not say that a run succeeds. Nor does it say, where a run-time error is possible, what the SQL gives when it does not fail: beside a possible error the resolved statements may permit a result that the model does not list. Both follow together with normal execution, the proposition that no run meets an error under the stated assumptions, which Flowtract generates and reports apart; a verification is established only when that proposition is proved too."
+  "This is a statement about the runs that succeed in the formal model: whenever such a run succeeds on admissible inputs, the resulting table satisfies the statement. By itself it does not say that a run succeeds. Nor does it say, where a run-time error is possible, what the SQL gives when it does not fail (the real engine may succeed where the model has only the failing run, for example when nothing reads the failing column): beside a possible error the resolved statements may permit a result that the model does not list. Both follow together with normal execution, the proposition that no run meets an error under the stated assumptions, which Flowtract generates and reports apart; a verification is established only when that proposition is proved too."
 
 /-- What a verification of a target that is a logical view does not say; written in every
 report whose target is a view (`viewTarget`).
