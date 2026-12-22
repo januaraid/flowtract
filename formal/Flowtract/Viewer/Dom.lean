@@ -173,7 +173,7 @@ inductive Need where
   | reading (project name : String)
   | forms (project name : String)
   | names (project : String)
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Repr, Hashable
 
 /-- What an element answers. -/
 structure On where

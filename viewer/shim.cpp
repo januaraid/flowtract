@@ -67,32 +67,34 @@ extern "C" LEAN_EXPORT lean_obj_res lean_io_get_random_bytes(size_t n) {
 extern "C" LEAN_EXPORT lean_obj_res lean_get_stderr() { __builtin_trap(); }
 }
 
-#ifdef BENCH
 extern "C" lean_object* ROOT_INITIALIZE(uint8_t builtin);
-extern "C" lean_object* bench_start(lean_object*);
-extern "C" lean_object* bench_call(lean_object*, lean_object*, lean_object*, lean_object*);
-static lean_object *st, *shown, *in;
+extern "C" lean_object* flowtract_viewer_start(lean_object*);
+extern "C" lean_object* flowtract_viewer_step(lean_object*, lean_object*, lean_object*);
+// The state, the last answer, the message and the part the shell writes.
+static lean_object *state, *answer, *in[2];
 
-// A buffer of n bytes the shell fills before the next call takes it.
-EXPORT(buffer) uint8_t* buffer(size_t n) { if (in) lean_dec(in); in = lean_alloc_sarray(1, n, n); return lean_sarray_cptr(in); }
 EXPORT(start) int start() {
     lean_object* r = ROOT_INITIALIZE(1);
     if (!lean_io_result_is_ok(r)) return 1;
     lean_dec_ref(r);
-    st = bench_start(lean_box(0));
+    state = flowtract_viewer_start(lean_box(0));
     return 0;
 }
-static lean_object *op, *arg;
-EXPORT(strings) void strings(const char* p, size_t n) { op = lean_mk_string(p); arg = lean_mk_string(p + n); }
-EXPORT(call) const char* call() {
-    if (!in) buffer(0);
-    lean_object* b = in; in = nullptr;
-    if (shown) { lean_dec(shown); shown = nullptr; }
-    lean_object* r = bench_call(st, op, arg, b);
-    st = lean_ctor_get(r, 0); lean_inc(st);
-    shown = lean_ctor_get(r, 1); lean_inc(shown);
-    lean_dec(r);
-    return lean_string_cstr(shown);
+// A buffer of n bytes for the next call: 0 the message, 1 the bytes of a part.
+EXPORT(buffer) uint8_t* buffer(int which, size_t n) {
+    if (in[which]) lean_dec(in[which]);
+    in[which] = lean_alloc_sarray(1, n, n);
+    return lean_sarray_cptr(in[which]);
 }
-EXPORT(length) size_t length() { return lean_string_size(shown) - 1; }
-#endif
+EXPORT(step) const char* step() {
+    if (answer) { lean_dec(answer); answer = nullptr; }
+    for (int i = 0; i < 2; i++) if (!in[i]) buffer(i, 0);
+    lean_object *s = state, *m = in[0], *b = in[1];
+    state = in[0] = in[1] = nullptr;
+    lean_object* r = flowtract_viewer_step(s, m, b);
+    state = lean_ctor_get(r, 0); lean_inc(state);
+    answer = lean_ctor_get(r, 1); lean_inc(answer);
+    lean_dec(r);
+    return lean_string_cstr(answer);
+}
+EXPORT(length) size_t length() { return lean_string_size(answer) - 1; }

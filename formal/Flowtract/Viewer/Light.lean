@@ -1,0 +1,186 @@
+import Flowtract.Viewer.Frame
+
+/-!
+# Flowtract.Viewer.Light — what is marked and where the keyboard stands, drawn over a finished page
+
+The reading, the table, the formula and the printed Lean of one proposition show the same places. The place looked at is
+marked in all of them, by the places the generator recorded and never by the text. Each display has one stop for the keyboard.
+-/
+
+namespace Flowtract.Viewer
+
+/-! ## Attributes of an element -/
+
+def Attr.place? : Attr → Option String | .place p => some p | _ => none
+def Attr.alias? : Attr → Option String | .alias p => some p | _ => none
+def Attr.aliasName? : Attr → Option Nat | .aliasName n => some n | _ => none
+def Attr.disp? : Attr → Option Disp | .disp d => some d | _ => none
+def Attr.line? : Attr → Option Nat | .mark .line v => v.toNat? | _ => none
+def Attr.isTab : Attr → Bool | .tab _ => true | _ => false
+def Attr.isHide : Attr → Bool | .hide => true | _ => false
+
+/-! ## Places -/
+
+/-- A part of a display that carries a place. -/
+structure Spotted where
+  disp : Disp
+  place : String
+  /-- The place an alias around it stands for. -/
+  within : Option String
+  /-- The alias it names. -/
+  names : Option Nat
+
+mutual
+/-- The parts with a place in the displays of one proposition; those of a proposition inside it are its own. -/
+def spotted (d : Option Disp) : Node → List Spotted → List Spotted
+  | .el _ as _ ks, acc =>
+    let d := (as.findSome? Attr.disp?).or d
+    let acc := match d, as.findSome? Attr.place? with
+      | some d, some p => { disp := d, place := p, within := as.findSome? Attr.alias?, names := as.findSome? Attr.aliasName? } :: acc
+      | _, _ => acc
+    spotteds d ks acc
+  | _, acc => acc
+def spotteds (d : Option Disp) : List Node → List Spotted → List Spotted
+  | [], acc => acc
+  | k :: ks, acc =>
+    let acc := match k with
+      | .el _ _ on _ => if on.group.isSome then acc else spotted d k acc
+      | _ => acc
+    spotteds d ks acc
+end
+
+/-- The place that is marked in one display for a place looked at: the place itself if the display has parts inside it,
+otherwise the smallest place around it that the display shows. `exact`: only that place, not what is inside it. -/
+structure Lit where
+  place : String
+  exact : Bool
+
+/-- A part inside an alias shows the content of the alias: it belongs to a place only from the alias on. -/
+def Spotted.counts (s : Spotted) (p : String) : Bool := match s.within with | some a => p.startsWith a | none => true
+
+def litIn (xs : List Spotted) (d : Disp) (p : String) : Option Lit :=
+  if p.startsWith "=" && (d == .formula || d == .lean) then none else
+  let mine := xs.filter fun s => s.disp == d && s.counts p
+  if mine.any (·.place.startsWith p) then some ⟨p, false⟩ else
+  let around := (mine.filter fun s => s.place != "" && p.startsWith s.place).map (·.place)
+  (around.foldl (fun best q => match best with | some b => if q.length > b.length then some q else some b | none => some q) none).map (⟨·, true⟩)
+
+/-- The places looked at: one, or every place an alias names in the reading. -/
+def targets (xs : List Spotted) (p : String) : Option Nat → List String
+  | none => [p]
+  | some n => ((xs.filter fun s => s.disp == .reading && s.names == some n).map (·.place)).eraseDups
+
+/-- For a display and a part of it, whether it is marked. -/
+def marked (xs : List Spotted) (p : String) (al : Option Nat) : Disp → String → Option String → Bool :=
+  let ps := targets xs p al
+  let lits := [Disp.reading, .table, .formula, .lean].map fun d => (d, ps.filterMap fun p => (litIn xs d p).map (p, ·))
+  fun d q a => ((lits.lookup d).getD []).any fun (p, l) =>
+    (match a with | some a => p.startsWith a | none => true) && if l.exact then q == l.place else q.startsWith l.place
+
+/-! ## Drawing the marks -/
+
+def light : List Attr → List Attr
+  | [] => [.cls "" true false]
+  | .cls s _ sel :: as => .cls s true sel :: as
+  | a :: as => a :: light as
+
+def spanned (head : Bool) : List Attr → List Attr
+  | [] => []
+  | .cls s l sel :: as => .cls (s ++ " span" ++ if head then " spanhead" else "") l sel :: as
+  | a :: as => a :: spanned head as
+
+/-- What is drawn inside the element being walked through. -/
+structure Lamp where
+  /-- Which parts of the displays of this proposition are marked. -/
+  on : Option (Disp → String → Option String → Bool) := none
+  disp : Option Disp := none
+  /-- The lines of this reading that a button spans, its own first. -/
+  lines : List Nat := []
+  /-- Inside a display that is walked with the keys: where its stop is. -/
+  stop : Option Nat := none
+
+def stopHere : List Attr → List Attr := List.map fun | .tab _ => .tab true | a => a
+
+mutual
+/-- A page with its marks. The number counts the stops passed inside the display around it. -/
+def dress (u : Ui) (l : Lamp) (n : Nat) : Node → Node × Nat
+  | .text s => (.text s, n)
+  | .wait x => (.wait x, n)
+  | .el t as on ks =>
+    let l := match on.group with
+      | none => l
+      | some g =>
+        let look := match u.look with
+          | some (.place g' p al) => if g' = g then some (p, al) else none
+          | _ => none
+        { on := (look.or (u.sticks.lookup g)).map fun (p, al) => marked (spotteds none ks []) p al }
+    let l := { l with disp := (as.findSome? Attr.disp?).or l.disp }
+    let as := match l.on, l.disp, as.findSome? Attr.place? with
+      | some f, some d, some p => if f d p (as.findSome? Attr.alias?) then light as else as
+      | _, _, _ => as
+    let as := match l.lines, as.findSome? Attr.line? with
+      | h :: ls, some i => if i = h then spanned true as else if ls.contains i then spanned false as else as
+      | _, _ => as
+    match on.walk with
+    | some (k, _) =>
+      let lines := match u.look with
+        | some (.lines k' ls) => if k' = k then ls else []
+        | _ => []
+      let (ks, _) := dresses u { l with lines, stop := some ((u.walks.lookup k).getD 0) } 0 ks
+      (.el t as on ks, n)
+    | none =>
+      if as.any Attr.isHide then (.el t as on ks, n) else
+      let mine := l.stop.isSome && as.any Attr.isTab
+      let as := if mine && l.stop == some n then stopHere as else as
+      let (ks, n) := dresses u l (if mine then n + 1 else n) ks
+      (.el t as on ks, n)
+def dresses (u : Ui) (l : Lamp) (n : Nat) : List Node → List Node × Nat
+  | [] => ([], n)
+  | k :: ks =>
+    let (k, n) := dress u l n k
+    let (ks, n) := dresses u l n ks
+    (k :: ks, n)
+end
+
+/-! ## Walking a display with the keys -/
+
+/-- A stop of a display: the way to it, and the line it stands in. -/
+structure Stop where
+  path : List Nat
+  line : Option Nat
+  deriving Inhabited
+
+mutual
+def stopsIn (at' : List Nat) (line : Option Nat) : Node → List Stop
+  | .el _ as _ ks =>
+    if as.any Attr.isHide then [] else
+    let line := (as.findSome? Attr.line?).or line
+    (if as.any Attr.isTab then [⟨at'.reverse, line⟩] else []) ++ stopsOf at' 0 line ks
+  | _ => []
+def stopsOf (at' : List Nat) (i : Nat) (line : Option Nat) : List Node → List Stop
+  | [] => []
+  | k :: ks => stopsIn (i :: at') line k ++ stopsOf at' (i + 1) line ks
+end
+
+/-- The keys that walk. -/
+inductive Key where
+  | left | right | up | down | home | last
+  deriving DecidableEq, Repr
+
+/-- Where a key leads from stop `i`: along the stops, or, up and down in a reading, to the first stop of the next line. -/
+def walkTo (stops : Array Stop) (byLine : Bool) (i : Nat) (k : Key) : Option Nat :=
+  let n := stops.size
+  let line (j : Nat) : Option Nat := (stops[j]?).bind (·.line)
+  let j : Option Nat := match k with
+    | .right => some (i + 1)
+    | .left => if i = 0 then none else some (i - 1)
+    | .home => some 0
+    | .last => some (n - 1)
+    | .down => if !byLine then some (i + 1) else (List.range n).find? fun j => j > i && line j != line i
+    | .up => if !byLine then (if i = 0 then none else some (i - 1)) else
+      match (List.range i).reverse.find? fun j => line j != line i with
+      | none => none
+      | some e => (List.range (e + 1)).find? fun j => line j == line e
+  j.filter (· < n)
+
+end Flowtract.Viewer
