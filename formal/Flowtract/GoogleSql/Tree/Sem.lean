@@ -125,14 +125,14 @@ inductive ArgVal where
 * `cast` — 型変換。
 * `agg` — 集約関数。引数の値の並びを、行の並びとして受け取る。
 * `win` — 窓関数（番号付けや前後の行）。区画の行の引数の並びを受け取り、行ごとの値の並びを返す。
-* `tvf` — テーブル関数。名前と、シグネチャの番号で決まる。 -/
+* `tvf` — テーブル関数。名前と、シグネチャの番号で決まる。3 つ目は、解析器が引数を述べたもので、渡された表の列の名前を持つ。 -/
 structure Meaning where
   scalar : Fn → List Int → Ty → List Value → Except Err Value → Prop
   form : Fn → List Int → List (Except Err Value) → Except Err Value → Prop
   cast : Ty → Ty → Bool → Value → Except Err Value → Prop
   agg : Fn → Ty → List (List Value) → Except Err Value → Prop
   win : Fn → Ty → List (List Value) → Except Err (List Value) → Prop
-  tvf : String → Int → List ArgVal → Except Err (List (List Value)) → Prop
+  tvf : String → Int → List Kept → List ArgVal → Except Err (List (List Value)) → Prop
 
 /-- 意味: 日付の部分などの列挙型の定数の番号。SQL の値ではない引数で、関数の働きを選ぶ。 -/
 def partOf : Expr → Option Int
@@ -597,10 +597,10 @@ inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
   | withErr {x o h n s o' x' e} : x.withs.lookup n = some (s, o', x') → Scan.Ev x' o' s (.error e) →
       Scan.Ev x o (.withRef h n) (.error e)
   /-- `is`: which columns of the function's output the scan passes on. -/
-  | tvf {x o h n a rs out as is sig vs t rows l} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig.context vs (.ok t) →
+  | tvf {x o h n a rs out as is sig vs t rows l} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig.context rs vs (.ok t) →
       (∀ r ∈ t, r.length = out.length) → t.mapM (fun r => is.mapM (r[·]?)) = some rows →
       l.Perm (rows.map (Asn.of h.ids)) → Scan.Ev x o (.tvf h n a rs out as is sig) (.ok l)
-  | tvfErr {x o h n a rs out as is sig vs e} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig.context vs (.error e) →
+  | tvfErr {x o h n a rs out as is sig vs e} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig.context rs vs (.error e) →
       Scan.Ev x o (.tvf h n a rs out as is sig) (.error e)
   | tvfArgErr {x o h n a rs out as is sig e} : TvfArgs.Ev x o as (.error e) →
       Scan.Ev x o (.tvf h n a rs out as is sig) (.error e)

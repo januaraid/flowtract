@@ -62,11 +62,16 @@ theorem perm_of_order {α : Type} {l l' : List α} {b : Bool} (h : if b then l'.
   · exact h
   · exact h ▸ .refl _
 
+theorem RSSim.length {i : Scan} {q : Plan} {u : Table} (hi : RSSim M x w G node O i q) (hO : Sees O o ρo) (hr : q.rel.Runs w G node ρo u) :
+    ∀ ρ ∈ u, ρ.length = q.cols.length := fun ρ hρ => by
+  obtain ⟨l, t', h, -, h6, -⟩ := hi o ρo u hO hr
+  simpa [slots] using Rows.length_mem h6 ρ ((perm_of_order h).mem_iff.2 hρ)
+
 /-- The rows of the input, each beside its row with the values of the hoisted operators. -/
-theorem RSSim.input {i : Scan} {q : Plan} {hs : List Hoist} {n : Nat} {u : Table} (hi : RSSim M x w G node O i q) (hO : Sees O o ρo)
-    (hr : (hoist hs n q.rel).Runs w G node ρo u) :
+theorem RSSim.input {i : Scan} {q : Plan} {hs : List Hoist} {u : Table} (hi : RSSim M x w G node O i q) (hO : Sees O o ρo)
+    (hr : (hoist hs q.cols.length q.rel).Runs w G node ρo u) :
     ∃ l, Scan.Ev M x o i (.ok l) ∧ ∃ v, v.Perm u ∧ Each (fun r ρ => Beside w G node ρo (slots q.cols) hs r ρ ∧ Reads (slots q.cols ++ hs.map fun _ => none) r ρ) l v := by
-  obtain ⟨u0, v, h1, h2, h3⟩ := hoist_runs hs n _ hr
+  obtain ⟨u0, v, h1, h2, h3⟩ := hoist_runs hs _ _ (fun u hu ρ hρ => hi.length hO hu ρ hρ) hr
   obtain ⟨l, t', h4, h5, h6, -⟩ := hi o ρo u0 hO h1
   obtain ⟨v', h7, h8⟩ := Each.perm (perm_of_order h4).symm h2
   refine ⟨l, h5, v', h7.symm.trans h3, Each.trans_split (fun r ρ ρ' h9 h10 => ?_) h6 h8⟩

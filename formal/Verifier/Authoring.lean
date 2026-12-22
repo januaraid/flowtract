@@ -83,7 +83,8 @@ def contractTemplate : String :=
   "def predictChurn : Contract where\n" ++
   "  callee := { fn := \"ML.PREDICT\", model := some \"my-project.ml.churn\" }\n" ++
   "  form := .rowwise [.int64] [(\"score\", .float64)]   -- called once per row: the types of the input, the columns it adds\n" ++
-  "  inputs := [\"customer_id\"]\n" ++
+  "  inputs := [\"customer_id\"]          -- the columns the contract speaks about; the table may have more\n" ++
+  "  placement := some .before          -- where the new columns stand among those of the table (.before or .after)\n" ++
   "  rows := { min := 1, max := some 1 }\n" ++
   "  -- no `allows`: nothing is known of the score, it may be NULL. No `fails`: every call may fail.\n\n" ++
   "/-- The constant that `contracts` in the section `[catalog]` of `flowtract.toml` names. -/\n" ++
@@ -93,6 +94,8 @@ def contractTemplate : String :=
 def contractRules : List String :=
   ["The rule `contractSaysWhatIsKnown` (under \"Rules\") says when a contract is written, how weak it is and what to report. About the form:",
    "* What is left out is not assumed: without `same`, equal inputs may give different results; without a clause on NULL, a value may be NULL; without `fails`, a call may fail.",
+   "* `placement` has no default: the reference documentation of such functions does not state the order of the output columns, and without it the call is outside the supported range. Let the SQL read the result by column names and not with `SELECT *`, so that a wrong order cannot change the result.",
+   "* To be confirmed outside for a function called once per row, and reported by you: the order of the output columns; that the columns of the input are copied unchanged; the number of rows returned for one input row. The documentation of ML.PREDICT promises one row per input row; for ML.GENERATE_TEXT and ML.GENERATE_EMBEDDING `rows` is a claim of the author of the contract (a multimodal embedding can give several).",
    "* Every contract is a constant of its own, with a title that says what it promises, in a module of the specification. Changing it changes what every result that rests on it says.",
    "* If the final table stores an array the processing returns, a NULL element makes the statement fail: normal execution then needs a clause that excludes it (`Clause.noNullElement`), if the documentation gives a ground for one, or an SQL that removes such elements."]
 

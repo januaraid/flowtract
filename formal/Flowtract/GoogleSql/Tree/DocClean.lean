@@ -41,8 +41,8 @@ def Rel.DocClean : Rel → Row → Prop
   | .call f consts args q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u,
       (∀ e ∈ args, (e.eval w.env o.full r.full).errs = []) ∧ ∀ s : Site, s.node = node →
         (oneValue (w.ext s f ⟨consts, [rowOf (exprsOf w.env o.full args) r]⟩)).errs = []
-  | .rowwise f consts _ q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u,
-      ∀ s : Site, s.node = node → ∃ t, w.ext s f ⟨consts, [r]⟩ = .ok t
+  | .rowwise f consts is _ q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u,
+      ∀ s : Site, s.node = node → ∃ t, w.ext s f ⟨consts, [Den.argRow is r]⟩ = .ok t
   | .table f consts q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u →
       ∀ s : Site, s.node = node → ∃ t, w.ext s f ⟨consts, u⟩ = .ok t
 
@@ -238,7 +238,7 @@ theorem docClean_of_always : ∀ (q : Rel) {s : Site} {o : Row}, s.node = node �
       have := h.2.2 (r, i) (List.mem_zipIdx_iff_getElem?.2 hi)
       unfold extRun at this
       rwa [hx 0 i, hv.env] at this
-  | .rowwise f consts n q, s, o, hs, H => by
+  | .rowwise f consts is n q, s, o, hs, H => by
     have Hq : Always w db q (s.at 0) o := always_kid H fun _ _ h => h.1
     refine ⟨docClean_of_always q (s := s.at 0) hs Hq, fun u hu r hr s' hs' => ?_⟩
     obtain ⟨w1, ch, hv, -, hp, hx, h⟩ := run_with hs Hq hu (fun _ => ⟨id, fun _ => .refl _⟩) s' hs' H
@@ -317,9 +317,9 @@ theorem doc_exists {db : Source} : ∀ (q : Rel) {o : Row}, q.DocClean w db node
         r' = r ++ [v]) fun r hr =>
       let ⟨v, hv⟩ := oneValue_ok ((h.2 u hu r hr).2 ⟨node, []⟩ rfl); ⟨_, v, ⟨_, rfl, hv⟩, rfl⟩
     exact ⟨_, u, hu, out, ho, .refl _⟩
-  | .rowwise f consts _ q, o, h => by
+  | .rowwise f consts is _ q, o, h => by
     obtain ⟨u, hu⟩ := doc_exists q h.1
-    obtain ⟨out, ho⟩ := Each.exists (l := u) (R := fun r rs => ∃ a, w.Answers node f consts [r] (.ok a) ∧ rs = a.map (r ++ ·)) fun r hr =>
+    obtain ⟨out, ho⟩ := Each.exists (l := u) (R := fun r rs => ∃ a, w.Answers node f consts [Core.Den.argRow is r] (.ok a) ∧ rs = a.map (r ++ ·)) fun r hr =>
       let ⟨a, ha⟩ := h.2 u hu r hr ⟨node, []⟩ rfl; ⟨_, a, ⟨_, rfl, ha⟩, rfl⟩
     exact ⟨_, u, hu, out, ho, .refl _⟩
   | .table f consts q, _, h =>

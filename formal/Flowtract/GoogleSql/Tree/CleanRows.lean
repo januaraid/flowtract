@@ -99,7 +99,7 @@ theorem _root_.Flowtract.GoogleSql.Core.Rel.clean_ok : ∀ (q : Rel) {ch : Choic
       exact e.eval_good w.env _ x.1 (h.2.1 _ (List.fst_mem_of_mem_zipIdx hx) e hm)
     simp only [fullRow_cellsOf ha]
     exact oneValue_good _ (h.2.2 x hx)
-  | .rowwise f consts n q, _, _, _, h => by
+  | .rowwise f consts is n q, _, _, _, h => by
     simp only [Rel.den, Den.rowwise, q.clean_ok h.1, Bool.true_and, List.all_eq_true]
     intro x hx
     obtain ⟨t, ht⟩ := h.2 x hx
@@ -180,9 +180,9 @@ theorem clean_call {f : Callee} {consts : Row} {args : List Expr} (h : (Rel.call
     exact e.eval_good w.env _ x.1 (h.2.1 _ (List.fst_mem_of_mem_zipIdx hx) e hm)
   simp only [fullRow_cellsOf ha]
 
-theorem clean_rowwise {f : Callee} {consts : Row} {n : Nat} :
-    ((Rel.rowwise f consts n q).den w db ch s o.full).rows = (q.den w db (ch.kid 0) (s.at 0) o.full).rows.zipIdx.flatMap
-      fun x => (Den.outRows (extRun w f consts s x.2 [x.1])).map (x.1 ++ ·) := rfl
+theorem clean_rowwise {f : Callee} {consts : Row} {is : List Nat} {n : Nat} :
+    ((Rel.rowwise f consts is n q).den w db ch s o.full).rows = (q.den w db (ch.kid 0) (s.at 0) o.full).rows.zipIdx.flatMap
+      fun x => (Den.outRows (extRun w f consts s x.2 [Den.argRow is x.1])).map (x.1 ++ ·) := rfl
 
 theorem clean_table {f : Callee} {consts : Row} (h : (Rel.table f consts q).Clean w db ch s o) :
     ((Rel.table f consts q).den w db ch s o.full).rows =

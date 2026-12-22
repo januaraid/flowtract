@@ -386,6 +386,7 @@ def Hoist.Ran (h : Hoist) (ρ : Row) (v : Value) : Prop :=
   match h with
   | .sub k q => ∃ t, q.Runs w G node ρ t ∧ (Core.Den.subVal k ⟨t, true, [], [], []⟩).ok = true ∧ v = (Core.Den.subVal k ⟨t, true, [], [], []⟩).val
   | .call f as => Core.OkOn w ρo as [ρ] ∧ w.Answers node f [] [Core.rowOf (Core.exprsOf w.env ρo.full as) ρ] (.ok [[v]])
+  | .value e => Core.OkOn w ρo [e] [ρ] ∧ v = valOf w.env ρo ρ e
 
 def HRuns : List Hoist → Row → Row → Prop
   | [], ρ, ρ' => ρ' = ρ
@@ -414,19 +415,26 @@ theorem Each.trans_split {α β γ : Type} {R : α → β → Prop} {S : β → 
   | _ :: _, _ :: _, _ :: _, h1, h2 => ⟨h _ _ _ h1.1 h2.1, Each.trans_split h h1.2 h2.2⟩
 
 /-- The input of the hoisted operators, row by row. -/
-theorem hoist_runs : ∀ (hs : List Hoist) (n : Nat) (q : Core.Rel) {u' : Table}, (hoist hs n q).Runs w G node ρo u' →
+theorem hoist_runs : ∀ (hs : List Hoist) (n : Nat) (q : Core.Rel) {u' : Table}, (∀ u, q.Runs w G node ρo u → ∀ ρ ∈ u, ρ.length = n) → (hoist hs n q).Runs w G node ρo u' →
     ∃ u v, q.Runs w G node ρo u ∧ Each (HRuns w G node ρo hs) u v ∧ v.Perm u'
-  | [], _, _, u', h => ⟨u', u', h, by
+  | [], _, _, u', _, h => ⟨u', u', h, by
       have := Each.of_map (R := HRuns w G node ρo []) id id (l := u') fun _ _ => rfl
       simpa using this, .refl _⟩
-  | h :: hs, n, q, u', hr => by
-    obtain ⟨m, v, h1, h2, h3⟩ := hoist_runs hs (n + 1) (h.over n q) hr
-    have : ∃ u out, q.Runs w G node ρo u ∧ Each (fun ρ ρ' => ∃ v, h.Ran w G node ρo ρ v ∧ ρ' = ρ ++ [v]) u out ∧ out.Perm m := by
+  | h :: hs, n, q, u', hn, hr => by
+    have back : ∀ m, (h.over n q).Runs w G node ρo m → ∃ u out, q.Runs w G node ρo u ∧ Each (fun ρ ρ' => ∃ v, h.Ran w G node ρo ρ v ∧ ρ' = ρ ++ [v]) u out ∧ out.Perm m := by
+      intro m h1
       match h, h1 with
       | .sub k s, ⟨u, h4, out, h5, h6⟩ => exact ⟨u, out, h4, Each.mono (fun a b ⟨t, h7, h8, h9⟩ => ⟨_, ⟨t, h7, h8, rfl⟩, h9⟩) h5, h6⟩
       | .call f as, ⟨u, h4, h0, out, h5, h6⟩ =>
         exact ⟨u, out, h4, Each.mono_mem (fun a ha b ⟨v, h7, h8⟩ => ⟨v, ⟨fun r hr => by cases List.mem_singleton.1 hr; exact h0 a ha, h7⟩, h8⟩) h5, h6⟩
-    obtain ⟨u, out, h4, h5, h6⟩ := this
+      | .value e, ⟨u, h4, h0, h6⟩ =>
+        refine ⟨u, _, h4, Each.map_right.1 (Each.same fun ρ hρ => ⟨_, ⟨fun r hr e' he => ?_, rfl⟩, row_value e (hn u h4 ρ hρ)⟩), h6⟩
+        rw [List.mem_singleton.1 hr, List.mem_singleton.1 he]; exact h0 ρ hρ e (by simp)
+    obtain ⟨m, v, h1, h2, h3⟩ := hoist_runs hs (n + 1) (h.over n q) (fun m hm ρ hρ => by
+      obtain ⟨u, out, h4, h5, h6⟩ := back m hm
+      obtain ⟨a, ha, _, _, e⟩ := Each.of_mem h5 _ (h6.mem_iff.2 hρ)
+      simp [e, hn u h4 a ha]) hr
+    obtain ⟨u, out, h4, h5, h6⟩ := back m h1
     obtain ⟨u1, h7, h8⟩ := Each.perm h6 (Each.flip h5)
     exact ⟨u1, v, h4.perm _ _ _ h7, Each.trans_split (fun a b c ⟨v, h9, h10⟩ h11 => ⟨v, h9, h10 ▸ h11⟩) (Each.flip h8) h2, h3⟩
 

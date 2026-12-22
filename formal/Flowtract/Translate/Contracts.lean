@@ -10,7 +10,7 @@ the constant (`flowtract-model`) and the one that converts:
 
     {"schema":"flowtract-contracts/1",
      "contracts":[{"fn":"ML.PREDICT","model":"p.d.m","form":"rowwise",
-                   "input":[<type>],"inputNames":["id"],"output":[{"name":"y","type":<type>}],
+                   "input":[<type>],"inputNames":["id"],"placement":"after","output":[{"name":"y","type":<type>}],
                    "consts":[<type>],"rows":{"min":1,"max":null},
                    "same":{"scope":"statement","columns":null},"digest":"<sha-256>"}]}
 
@@ -19,7 +19,7 @@ the constant (`flowtract-model`) and the one that converts:
 
 The position in the array is the position in the constant. `digest` identifies the whole contract,
 its propositions and what they refer to included. `inputNames` is empty where the contract
-names no input column, and the name of the output of a form that is no table function is the empty text.
+names no input column, `placement` is null where the contract does not state it, and the name of the output of a form that is no table function is the empty text.
 The members of an object are found by name; their order says nothing.
 
 **The document is checked against the constant.** That the data are those of the constant is a
@@ -63,6 +63,7 @@ def optNat : Option Nat → Json
 def ContractDecl.toJson (c : ContractDecl) : Json :=
   .obj [("fn", .str c.callee.fn), ("model", (c.callee.model.map .str).getD .null), ("form", .str (formName c.form)),
     ("input", .arr (c.form.input.map typeJson)), ("inputNames", .arr (c.inputs.map .str)),
+    ("placement", match c.placement with | none => .null | some .before => .str "before" | some .after => .str "after"),
     ("output", namedJson (match c.form with | .rowwise _ o | .table _ o => o | f => f.output.map ("", ·))),
     ("consts", .arr (c.consts.map typeJson)),
     ("rows", .obj [("min", .num (toString c.rows.min)), ("max", optNat c.rows.max)]),
@@ -130,7 +131,7 @@ def formOf (kind : String) (input : List SqlType) (output : List (String × SqlT
 /-- 意味: 受け渡しの形式の JSON の値から、`i` 番目の契約のデータの部分を読む。 -/
 def ContractDecl.ofJson (i : Nat) (j : Json) : Except String ContractDecl := do
   let what := "contract " ++ toString i
-  let fs ← membersOf what ["fn", "model", "form", "input", "inputNames", "output", "consts", "rows", "same", "digest"] j
+  let fs ← membersOf what ["fn", "model", "form", "input", "inputNames", "placement", "output", "consts", "rows", "same", "digest"] j
   let types (k : String) : Except String (List SqlType) := do (← arrOf what k fs).mapM (typeOfJson Schema.maxDepth)
   let model ← match fs.lookup "model" with
     | some .null => pure none
@@ -143,6 +144,11 @@ def ContractDecl.ofJson (i : Nat) (j : Json) : Except String ContractDecl := do
   let inputs ← (← arrOf what "inputNames" fs).mapM fun
     | .str s => pure s
     | _ => .error (what ++ ": an input name is not a text")
+  let placement ← match fs.lookup "placement" with
+    | some .null => pure none
+    | some (.str "before") => pure (some GoogleSql.Core.Placement.before)
+    | some (.str "after") => pure (some GoogleSql.Core.Placement.after)
+    | _ => .error (what ++ ": member placement is neither null nor before nor after")
   let r ← membersOf (what ++ ".rows") ["min", "max"] (← memberOf what "rows" fs)
   let rows : RowCount := ⟨← natOf (← memberOf what "min" r), ← optNatOf (← memberOf what "max" r)⟩
   let same ← match ← memberOf what "same" fs with
@@ -156,7 +162,7 @@ def ContractDecl.ofJson (i : Nat) (j : Json) : Except String ContractDecl := do
         | .arr l => some <$> l.mapM natOf
         | _ => .error (what ++ ": columns")
       pure (some (⟨scope, columns⟩ : Same))
-  pure { index := i, callee := ⟨← strOf what "fn" fs, model⟩, form, inputs, consts := ← types "consts", rows, same, digest := ← strOf what "digest" fs }
+  pure { index := i, callee := ⟨← strOf what "fn" fs, model⟩, form, inputs, placement, consts := ← types "consts", rows, same, digest := ← strOf what "digest" fs }
 
 /-- 意味: 受け渡しの文書から、契約の並びを読む。形の違う文書は断る。 -/
 def contractsOfJson (j : Json) : Except String (List ContractDecl) := do
@@ -169,7 +175,7 @@ def contractsOfJson (j : Json) : Except String (List ContractDecl) := do
 /-- 例に使う契約。 -/
 def exampleContracts : List ContractDecl :=
   [{ index := 0, callee := ⟨"ML.PREDICT", some "p.d.m"⟩, form := .rowwise [.int64, .struct [("a", .array .string)]] [("y", .float64)],
-     inputs := ["id", "s"], consts := [.struct [("threshold", .float64)]], rows := ⟨1, some 1⟩, same := some ⟨.statement, some [0]⟩, digest := "d" },
+     inputs := ["id", "s"], placement := some .before, consts := [.struct [("threshold", .float64)]], rows := ⟨1, some 1⟩, same := some ⟨.statement, some [0]⟩, digest := "d" },
    { index := 1, callee := ⟨"AI.GENERATE", none⟩, form := .scalar [.string] (.struct [("result", .string)]), consts := [], rows := {},
      same := some ⟨.run, none⟩, digest := "e" }]
 

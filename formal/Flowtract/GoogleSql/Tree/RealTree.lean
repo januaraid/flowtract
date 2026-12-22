@@ -1,5 +1,7 @@
 import Flowtract.GoogleSql.Tree.RealWin
 import Flowtract.GoogleSql.Tree.Progress
+import Flowtract.GoogleSql.Tree.RealOver
+import Flowtract.GoogleSql.Tree.Preserve
 
 /-!
 # Flowtract.GoogleSql.Tree.RealTree — every success of the plan is a result the tree permits
@@ -16,15 +18,17 @@ theorem RSim.plain {M : Meaning} {x : Ctx} {o : Asn} {ρo : Row} {cur : Slots} {
     ValsAt M x o w ρo (Reads cur) [a] [e] := fun _ ρ hr => h.one.vals ⟨ρ, ρ, [], by simp, rfl, hr⟩
 
 /-- The types of a call of a table function: the contract the call was matched with is the one it is typed by. -/
-theorem tvf_type {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat} {q r : Rel} {os us : List Core.SqlType}
-    (hk : D.Known) (he : D.extern? n k c.callee.model = some c) (hr : tvfRel c vs nout q = some r) (ht : r.type? D.core os = some us) :
-    D.core.contract? c.callee = some c ∧ us.length = nout ∧ ∃ ts, q.type? D.core os = some ts ∧ ∀ ti to, c.form = .rowwise ti to → ts.length = ti.length := by
+theorem tvf_type {n : String} {k : Int} {c : Contract} {vs : Row} {rs : List Kept} {nout m : Nat} {q r : Rel} {os us : List Core.SqlType}
+    (hk : D.Known) (he : D.extern? n k c.callee.model = some c) (hr : tvfRel c vs rs nout q m = some r) (ht : r.type? D.core os = some us)
+    (hm : ∀ ts, q.type? D.core os = some ts → ts.length = m) :
+    D.core.contract? c.callee = some c ∧ us.length = nout := by
   unfold tvfRel at hr
   split at hr
   · rename_i ti to hform
     split at hr
-    · rename_i hn
-      cases hr
+    · simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hr
+      obtain ⟨hn, hr⟩ := hr
+      obtain ⟨tr, ht, hu⟩ := select_type (hr ▸ ht)
       simp only [Rel.type?] at ht
       split at ht; rotate_left; · cases ht
       rename_i hq hc
@@ -32,8 +36,7 @@ theorem tvf_type {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat} {
       split at ht; rotate_left; · cases ht
       simp only [hform] at ht
       split at ht <;> cases ht
-      rename_i h
-      exact ⟨hc, by simp [hn, h.1], _, hq, fun _ _ e => by cases hform.symm.trans e; rw [h.1]⟩
+      exact ⟨hc, by rw [(hu (by simp [hm _ hq])).2, placing_length, hn]⟩
     · cases hr
   · rename_i ti to hform
     split at hr
@@ -46,7 +49,7 @@ theorem tvf_type {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat} {
       split at ht; rotate_left; · cases ht
       simp only [hform] at ht
       split at ht <;> cases ht
-      exact ⟨hc, by simp [hn], _, hq, fun _ _ e => by cases hform.symm.trans e⟩
+      exact ⟨hc, by simp [hn]⟩
     · cases hr
   · cases hr
 
@@ -99,18 +102,20 @@ theorem Expr.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h
     cases h; exact rsim_field (Expr.real hk hG hx hO a h1)
-  | .subquery t kind ps input s, _, _, h => by
+  | .subquery t kind ps (some a) s, _, _, h => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨h1, k, h2, cols, h3, types, _, P, h4, h5, h⟩ := h
+    obtain ⟨h1, ⟨e, hs⟩, h2, h3, cols, h4, types, _, ty, _, P, h5, h6, h⟩ := h
     cases h
-    obtain rfl : input = none := by simpa using h1
-    refine rsim_subquery ?_ (conv_cols h4) (Each.mono (fun p q h => ?_) (mapM_ok h3)) (Scan.real hk hG hx s h4)
-    · rcases subKind_ok h2 with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · exact .inl ⟨rfl, rfl, by simpa using h5⟩
+    obtain rfl : hs = [] := by simpa using h3
+    obtain rfl : kind = "IN" := by simpa using h1
+    exact rsim_in (Expr.real hk hG hx hO a h2) (by simpa using h6) (conv_cols h5) (handed_ok h4) (Scan.real hk hG hx s h5)
+  | .subquery t kind ps none s, _, _, h => by
+    rcases subquery_ok h with ⟨rfl, ho, cols, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨k, hk', cols, h1, types, P, h2, h3, rfl, rfl⟩
+    · exact rsim_array ho h3 (conv_cols h2) (handed_ok h1) (Scan.real hk hG hx s h2)
+    · refine rsim_subquery ?_ (conv_cols h2) (handed_ok h1) (Scan.real hk hG hx s h2)
+      rcases hk' with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact .inl ⟨rfl, rfl, by simpa using h3⟩
       · exact .inr ⟨rfl, rfl⟩
-    · simp only [bind_ok, refuse_else] at h
-      obtain ⟨h6, i, h7, h⟩ := h
-      cases h; exact ⟨by simpa using h6, rfl, h7⟩
 
 theorem Exprs.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} {o : Asn} {ρo : Row}
     (hO : Sees O o ρo) {cur : Slots} :
@@ -234,8 +239,8 @@ theorem Inputs.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.
 
 /-- The second part: the rows handed over have a value for every column. -/
 theorem TvfArgs.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.width) (hx : CtxReal D w G node W x) {O : Outer} :
-    ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : Option Rel}, TvfArgs.conv D W O as = .ok (vs, m, q) → TReal D x w G node O as vs m q ∧
-      ∀ q', q = some q' → ∀ {o ρo u}, Sees O o ρo → q'.Runs w G node ρo u → ∀ ts, q'.type? D.core O.types = some ts → ∀ ρ ∈ u, ρ.length = ts.length
+    ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : Option (Rel × Nat)}, TvfArgs.conv D W O as = .ok (vs, m, q) → TReal D x w G node O as vs m q ∧
+      ∀ q', q = some q' → ∀ {o ρo u}, Sees O o ρo → q'.1.Runs w G node ρo u → ∀ ρ ∈ u, ρ.length = q'.2
   | [], _, _, _, h => by cases h; exact ⟨treal_nil, nofun⟩
   | .scalar e :: as, _, _, _, h => by
     simp only [TvfArgs.conv, bind_ok, orRefuse_ok] at h
@@ -257,16 +262,13 @@ theorem TvfArgs.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core
     obtain rfl : q = none := by simpa using h4
     have hp := Scan.real hk hG hx s h1
     refine ⟨treal_relation hp h2 (TvfArgs.real hk hG hx as h3).1, ?_⟩
-    rintro _ ⟨⟩ o ρo t hO hr ts ht ρ hρ
+    rintro _ ⟨⟩ o ρo t hO hr ρ hρ
     obtain ⟨u, h5, h6⟩ := select_runs rfl hr
     obtain ⟨l, t', h7, -, h8, -⟩ := hp o ρo u hO h5
     have h7 := perm_of_order h7
     have h6 := h6 fun ρ hρ => by simpa [slots] using Rows.length_mem h8 ρ (h7.mem_iff.2 hρ)
-    obtain ⟨tp, h9, h10⟩ := conv_type s h1
-    obtain ⟨tp', h11, h12⟩ := select_type ht
-    rw [h9] at h11; cases h11
     obtain ⟨_, _, rfl⟩ := List.mem_map.1 (h6.mem_iff.2 hρ)
-    rw [at_length, (h12 h10).2]
+    exact at_length
 
 /-- **Every table of a success of the plan is a result the tree permits.**
 
@@ -361,14 +363,14 @@ theorem Scan.real {W : Withs} {x : Ctx} (hk : D.Known) (hG : G.width = D.core.wi
     exact with_real hx h1 (by simpa using h2) (by simpa using h3) h
   | .tvf hd n a rs out as is sig, _, h => by
     simp only [Scan.conv, bind_ok, orRefuse_ok, refuse_else, bad_else] at h
-    obtain ⟨⟨vs, m, q0⟩, h2, c, h1, _, q, h3, _, h4, h5, h6, r, h7, h⟩ := h
+    obtain ⟨⟨vs, m, q0⟩, h2, c, h1, _, ⟨q, wd⟩, h3, _, h4, h5, h6, r, h7, h⟩ := h
     cases h3
     obtain rfl : c.callee.model = m := by simpa using h6
     obtain ⟨us, h8, _⟩ := checked_type h
     obtain ⟨tr, h9, h10⟩ := select_type h8
-    obtain ⟨h11, h12, tq, h13, h14⟩ := tvf_type hk h1 h7 h9
+    obtain ⟨h11, h12⟩ := tvf_type hk h1 h7 h9 (TvfArgs.types as h2 _ _ rfl)
     obtain ⟨h15, h16⟩ := TvfArgs.real hk hG hx as h2
-    exact tvf_real (by rw [hG]; simp [Core.Decls.width, h11]) (fun hO hr ρ hρ ti to e => (h16 q rfl hO hr tq h13 ρ hρ).trans (h14 ti to e))
+    exact tvf_real (by rw [hG]; simp [Core.Decls.width, h11]) (fun hO hr => h16 _ rfl hO hr)
       h1 h15 (by simpa using h4) (by simpa using h5) (h10 h12).1 h7 h
   | .orderBy hd i is, _, h => by
     simp only [Scan.conv, bind_ok] at h
