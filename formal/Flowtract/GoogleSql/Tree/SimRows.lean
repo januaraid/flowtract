@@ -116,15 +116,6 @@ theorem reads_only {cols : List Col} {r : Asn} {ρ : Row} (hr : Reads (slots col
 
 theorem within_only {cols : List Col} {r : Asn} : (Asn.only (cols.map (·.id)) r).Within cols := fun _ h => ite_eq_right h
 
-theorem Each.map_left {α β γ : Type} {R : γ → β → Prop} {f : α → γ} : ∀ {l : List α} {l' : List β}, Each (fun a b => R (f a) b) l l' ↔ Each R (l.map f) l'
-  | [], [] | [], _ :: _ | _ :: _, [] => .rfl
-  | _ :: _, _ :: _ => and_congr .rfl Each.map_left
-theorem Each.map_right {α β γ : Type} {R : α → γ → Prop} {f : β → γ} : ∀ {l : List α} {l' : List β}, Each (fun a b => R a (f b)) l l' ↔ Each R l (l'.map f)
-  | [], [] | [], _ :: _ | _ :: _, [] => .rfl
-  | _ :: _, _ :: _ => and_congr .rfl Each.map_right
-theorem Each.flip {α β : Type} {R : α → β → Prop} : ∀ {l : List α} {l' : List β}, Each R l l' → Each (fun b a => R a b) l' l
-  | [], [], _ => trivial
-  | _ :: _, _ :: _, h => ⟨h.1, Each.flip h.2⟩
 
 /-- 意味: 走査の成功した結果 `l` に対応する、計画の書かれたとおりの評価のテーブルがあること。 -/
 def Meets (w : World) (db : Source) (node : String) (ρo : Row) (cols : List Col) (q : Rel) (l : List Asn) : Prop :=
@@ -311,9 +302,6 @@ theorem computed_trace {cs : List (Col × Expr)} : ∀ {l k : List Asn}, Compute
     · have := Each.length (permitted_ok (cur := []) h [] ⟨rfl, fun i c h => by simp at h⟩)
       simpa using this.symm
 
-theorem Each.with_mem {α β : Type} {R : α → β → Prop} : ∀ {l : List α} {l' : List β}, Each R l l' → Each (fun a b => R a b ∧ b ∈ l') l l'
-  | [], [], _ => trivial
-  | _ :: _, _ :: _, h => ⟨⟨h.1, .head _⟩, Each.mono (fun _ _ h => ⟨h.1, .tail _ h.2⟩) (Each.with_mem h.2)⟩
 
 theorem outExpr_ok {cs : List Col} {es : List Core.Expr} {c : Col} {e : Core.Expr} (h : outExpr cur cs es c = .ok e) :
     (∃ i : Nat, cs.findIdx? (·.id = c.id) = some i ∧ es[i]? = some e) ∨

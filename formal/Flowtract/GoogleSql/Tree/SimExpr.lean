@@ -66,6 +66,58 @@ theorem esim_colExpr {O : Outer} {c : Col} {k : Bool} {e : Core.Expr} (hO : Sees
 
 /-! ## Calls -/
 
+theorem picked {ρ : Row} {r : Asn} {a : Expr} {res : Res} (hr : Reads cur r ρ) (h : Expr.Ev M x o r a res) :
+    Picked M x o cur ρ a (some (r, res)) := fun _ _ e => by cases e; exact ⟨hr, h⟩
+theorem operands_picks {ρ : Row} {r : Asn} (hr : Reads cur r ρ) : ∀ {as : List Expr} {rs : List Res}, Operands.Ev M x o r as rs →
+    Each (Picked M x o cur ρ) as (rs.map fun v => some (r, v))
+  | _, _, .nil => trivial
+  | _, _, .cons h h' => ⟨picked hr h, operands_picks hr h'⟩
+
+theorem got_all {ρ : Row} {r : Asn} : ∀ {es : List Core.Expr} {rs : List Res}, Each (Got w ρo ρ) es (rs.map fun v => some (r, v)) →
+    (∀ e ∈ es, Fine w.env ρo ρ e) → rs = es.map fun e => .ok (valOf w.env ρo ρ e)
+  | [], [], _, _ => rfl
+  | e :: es, v :: vs, h, hf => by
+    rw [List.map_cons, ← got_all h.2 fun e he => hf e (.tail _ he), ← h.1 r _ rfl (hf e (.head _))]
+
+/-- Where the expression meets no error, what the function permits beside its value is this value. -/
+theorem Op.early_fine {t : Core.SqlType} {ρ : Row} {op : Op} {es : List Core.Expr} {e : Core.Expr} {res : Res} (he : op.expr t es = some e)
+    (hf : Fine w.env ρo ρ e) (h : op.Early (es.map fun e => .ok (valOf w.env ρo ρ e)) res) : res = .ok (valOf w.env ρo ρ e) := by
+  have two : ∀ {g : Core.Fn} {f a b c}, g.app w.env = Core.cmp f → Fine w.env ρo ρ (.call g [a, b]) →
+      Compared f (.ok (valOf w.env ρo ρ a)) (.ok (valOf w.env ρo ρ b)) c → c = .ok (valOf w.env ρo ρ (.call g [a, b])) := by
+    rintro g f a b c hg hf (⟨_, h, _⟩ | ⟨_, h, _⟩ | ⟨_, _, h1, h2, rfl⟩)
+    · cases h
+    · cases h
+    · cases h1; cases h2; rw [← (fine_call hf).2, hg]; rfl
+  have conn : ∀ {abs : Bool} {ds : List Core.Expr}, Fine w.env ρo ρ (.conn abs ds) → Core.OutN abs (ds.map fun d => .ok (valOf w.env ρo ρ d)) res →
+      res = .ok (valOf w.env ρo ρ (.conn abs ds)) := by
+    intro abs ds hf h
+    unfold Fine valOf at *
+    simp only [Core.Expr.eval, Core.Expr.evalList_eq] at hf ⊢
+    refine (Core.EDen.conn_outN (ds := ds.map (·.eval w.env ρo.full ρ.full)) ?_ hf res).1 ?_
+    · intro d hd; obtain ⟨e, _, rfl⟩ := List.mem_map.1 hd; exact e.eval_good _ _ _
+    · rw [List.map_map]; exact h
+  match op, es, he, h with
+  | .between, [x, a, b], he, ⟨c, d, h1, h2, h3⟩ =>
+    cases he
+    have hc := (fine_conn hf).1
+    cases two rfl (hc _ (.head _)) h1; cases two rfl (hc _ (.tail _ (.head _))) h2
+    exact conn hf h3
+  | .inList, x :: a :: as, he, ⟨cs, h1, h2⟩ =>
+    cases he
+    have hc := (fine_conn hf).1
+    refine conn hf ?_
+    rw [List.map_map]
+    rwa [Each.eq_map (f := fun b => .ok (valOf w.env ρo ρ (.call .eq [x, b])))
+      (Each.mono_mem (fun b hb c h => (two rfl (hc _ (List.mem_map_of_mem hb)) h).symm) (Each.map_left.2 h1))] at h2
+  | .dateSub, [d, n], he, h =>
+    cases he
+    simp only [List.map_cons, List.map_nil] at h
+    have h1 := (fine_call ((fine_call hf).1 _ (.tail _ (.head _)))).2
+    simp only [List.map_cons, List.map_nil, Core.Fn.app] at h1
+    generalize valOf w.env ρo ρ n = v at h h1
+    match v, h with
+    | some (.int k), h => simp [Core.strict1, Core.int64?, h.1] at h1
+
 theorem esim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {op : Op} {s : Core.SqlType} {e : Core.Expr}
     (hn : f.name ∉ lazyNames) (hc : scalarCallee D f = none)
     (ho : (opOf f.name (as.filterMap partOf)).bind (·.withSafe f.safe) = some op) (he : op.expr s es = some e)
@@ -87,8 +139,15 @@ theorem esim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
     obtain ⟨ps, h3, h4⟩ := picks_one hr hm hv
     obtain ⟨ρ', h1, h2⟩ := L ρ hcl hr.1 _ h3
     exact ⟨ρ', h1, fun tail hf => (got_error (h2 tail) h4 (Op.expr_value he hf).1).elim⟩
+  | callForm _ ha hm =>
+    obtain ⟨-, op', h5, hE⟩ := hm
+    rw [ho] at h5; cases h5
+    obtain ⟨ρ', h1, h2⟩ := L ρ hcl hr.1 _ (operands_picks hr ha)
+    refine ⟨ρ', h1, fun tail hf => ?_⟩
+    rw [got_all (h2 tail) (Op.expr_value he hf).1] at hE
+    exact Op.early_fine he hf hE
   | conn h => rcases h with ⟨h, _⟩ | ⟨h, _⟩ <;> exact lazy h (by simp [lazyNames])
-  | ifTrue h | ifElse h | ifErr h | caseNo h | caseWith h | caseErr h => exact lazy h (by simp [lazyNames])
+  | ifTrue h | ifElse h | ifErr h | ifBad h | caseNo h | caseWith h | caseErr h => exact lazy h (by simp [lazyNames])
   | first h | connBad h => rcases h with h | h <;> exact lazy h (by simp [lazyNames])
 
 theorem hoist_last {hs : List Hoist} {h : Hoist} {ρ ρ' : Row} {v : Value} (h1 : Hoists w db node ρo hs ρ ρ') (h2 : h.One w db node ρo ρ' v) :
@@ -124,8 +183,9 @@ theorem esim_extern {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs
     obtain ⟨ps, h3, h4⟩ := picks_one hr hm hv
     obtain ⟨ρ', h1, h2⟩ := L ρ hcl.left hr.1 _ h3
     exact (got_error (by simpa using h2 []) h4 (hcl.right h1).1.1).elim
+  | callForm _ _ hm => exact absurd (hc.symm.trans hm.1) (by simp)
   | conn h => rcases h with ⟨h, _⟩ | ⟨h, _⟩ <;> exact lazy h (by simp [lazyNames])
-  | ifTrue h | ifElse h | ifErr h | caseNo h | caseWith h | caseErr h => exact lazy h (by simp [lazyNames])
+  | ifTrue h | ifElse h | ifErr h | ifBad h | caseNo h | caseWith h | caseErr h => exact lazy h (by simp [lazyNames])
   | first h | connBad h => rcases h with h | h <;> exact lazy h (by simp [lazyNames])
 
 /-! ## Forms that do not evaluate all operands -/
@@ -143,8 +203,6 @@ theorem LSim.decides {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {e
   obtain ⟨ρ', h3, h4⟩ := L ρ hcl hr.1 _ h1
   exact ⟨ρ', h3, fun tail => h2 he (h4 tail)⟩
 
-theorem picked {ρ : Row} {r : Asn} {a : Expr} {res : Res} (hr : Reads cur r ρ) (h : Expr.Ev M x o r a res) :
-    Picked M x o cur ρ a (some (r, res)) := fun _ _ e => by cases e; exact ⟨hr, h⟩
 theorem unpicked {ρ : Row} {a : Expr} : Picked M x o cur ρ a none := fun _ _ e => by cases e
 theorem unpicked_all {ρ : Row} (as : List Expr) : Each (Picked M x o cur ρ) as (as.map fun _ => none) := by
   have := Each.of_map (R := Picked M x o cur ρ) id (fun _ => none) (l := as) fun _ _ => unpicked
@@ -204,7 +262,8 @@ theorem fine_boolish {ρ : Row} {c a b : Core.Expr} (h : Fine w.env ρo ρ (.ite
 
 /-- The condition of a WHEN: true where the tree sees a match. -/
 def Tests (w : World) (ρo ρ : Row) (v : Value) (test : Core.Expr → Core.Expr) : Prop :=
-  ∀ e, Fine w.env ρo ρ (test e) → (valOf w.env ρo ρ (test e)).isBoolish = true → Fine w.env ρo ρ e ∧ (valOf w.env ρo ρ (test e)).isTrue = sameValue v (valOf w.env ρo ρ e)
+  ∀ e, Fine w.env ρo ρ (test e) → (valOf w.env ρo ρ (test e)).isBoolish = true → Fine w.env ρo ρ e ∧ (valOf w.env ρo ρ (test e)).isTrue = sameValue v (valOf w.env ρo ρ e) ∧
+    ∃ z, Core.cmp Core.eqD [v, valOf w.env ρo ρ e] = .ok z
 
 theorem case_sim {r : Asn} {v : Value} : ∀ {as : List Expr} {res : Res}, Case.Ev M x o r v as res → ∀ ρ, Reads cur r ρ →
     ∃ ps, Each (Picked M x o cur ρ) as ps ∧ ∀ {w : World} {ρo ρ' : Row} {test : Core.Expr → Core.Expr} {es e}, Tests w ρo ρ' v test →
@@ -222,8 +281,8 @@ theorem case_sim {r : Asn} {v : Value} : ∀ {as : List Expr} {res : Res}, Case.
         have h1 := ht e1 this.1 (fine_boolish hf)
         have h2 : valOf w.env ρo ρ' e1 = _ := (Except.ok.inj (hg.1 _ _ rfl h1.1)).symm
         rw [h2, hs] at h1
-        rw [this.2.2, ite_eq_left h1.2]
-        exact hg.2.1 _ _ rfl (by have := this.2.1; rwa [ite_eq_left h1.2] at this)⟩
+        rw [this.2.2, ite_eq_left h1.2.1]
+        exact hg.2.1 _ _ rfl (by have := this.2.1; rwa [ite_eq_left h1.2.1] at this)⟩
   | _ :: _ :: rest, _, .miss h hs h', ρ, hr => by
     obtain ⟨ps, h1, h2⟩ := case_sim h' ρ hr
     refine ⟨_ :: none :: ps, ⟨picked hr h, unpicked, h1⟩, fun {w ρo ρ' test es e} ht he hg => ?_⟩
@@ -236,7 +295,7 @@ theorem case_sim {r : Asn} {v : Value} : ∀ {as : List Expr} {res : Res}, Case.
       have h1 := ht e1 this.1 (fine_boolish hf)
       have h3 : valOf w.env ρo ρ' e1 = _ := (Except.ok.inj (hg.1 _ _ rfl h1.1)).symm
       rw [h3, hs] at h1
-      have hn : ¬ (valOf w.env ρo ρ' (test e1)).isTrue = true := by rw [h1.2]; simp
+      have hn : ¬ (valOf w.env ρo ρ' (test e1)).isTrue = true := by rw [h1.2.1]; simp
       rw [this.2.2, ite_eq_right hn]
       exact h2 ht he3 hg.2.2 (by have := this.2.1; rwa [ite_eq_right hn] at this)
   | _ :: _ :: rest, _, .err h, ρ, hr => ⟨_ :: none :: _, ⟨picked hr h, unpicked, unpicked_all rest⟩,
@@ -247,11 +306,20 @@ theorem case_sim {r : Asn} {v : Value} : ∀ {as : List Expr} {res : Res}, Case.
         obtain ⟨e3, _, rfl⟩ := he
         intro hf
         cases hg.1 _ _ rfl (ht e1 (fine_ite hf).1 (fine_boolish hf)).1⟩
+  | _ :: _ :: rest, _, .bad h hb, ρ, hr => ⟨_ :: none :: _, ⟨picked hr h, unpicked, unpicked_all rest⟩,
+    fun {w ρo ρ' test es e} ht he hg => by
+      match es, hg with
+      | e1 :: e2 :: es, hg =>
+        simp only [caseExpr, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at he
+        obtain ⟨e3, _, rfl⟩ := he
+        intro hf
+        obtain ⟨h1, -, z, h2⟩ := ht e1 (fine_ite hf).1 (fine_boolish hf)
+        rw [← Except.ok.inj (hg.1 _ _ rfl h1), hb] at h2; cases h2⟩
 
 theorem tests_eq {ρ : Row} {e : Core.Expr} : Tests w ρo ρ (valOf w.env ρo ρ e) fun a => .call .eq [e, a] := by
   intro a hf _
   obtain ⟨h1, h2⟩ := fine_call hf
-  refine ⟨h1 a (by simp), ?_⟩
+  refine ⟨h1 a (by simp), ?_, _, h2⟩
   simp only [List.map_cons, List.map_nil, Core.Fn.app, Core.cmp] at h2
   unfold sameValue
   generalize valOf w.env ρo ρ e = v at *
@@ -273,17 +341,6 @@ theorem lazy_parts {as : List Expr} (h : ¬ as.any (fun a => (partOf a).isSome) 
   cases hp : partOf a with
   | none => rfl
   | some _ => exact absurd (List.any_eq_true.2 ⟨a, ha, by rw [hp]; rfl⟩) h
-
-theorem operands_picks {ρ : Row} {r : Asn} (hr : Reads cur r ρ) : ∀ {as : List Expr} {rs : List Res}, Operands.Ev M x o r as rs →
-    Each (Picked M x o cur ρ) as (rs.map fun v => some (r, v))
-  | _, _, .nil => trivial
-  | _, _, .cons h h' => ⟨picked hr h, operands_picks hr h'⟩
-
-theorem got_all {ρ : Row} {r : Asn} : ∀ {es : List Core.Expr} {rs : List Res}, Each (Got w ρo ρ) es (rs.map fun v => some (r, v)) →
-    (∀ e ∈ es, Fine w.env ρo ρ e) → rs = es.map fun e => .ok (valOf w.env ρo ρ e)
-  | [], [], _, _ => rfl
-  | e :: es, v :: vs, h, hf => by
-    rw [List.map_cons, ← got_all h.2 fun e he => hf e (.tail _ he), ← h.1 r _ rfl (hf e (.head _))]
 
 theorem decides_conn {r : Asn} {as : List Expr} {rs : List Res} {abs : Bool} {res : Res} (h : Operands.Ev M x o r as rs)
     (h' : Core.OutN abs rs res) : Decides M x o r cur as (fun es => some (.conn abs es)) res := fun ρ hr => by
@@ -318,7 +375,7 @@ theorem esim_lazy {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
     ESim M x o w db node ρo cur (.call f t as) e hs := by
   refine LSim.decides (mk := lazyExpr f.name) he L fun r res hv => ?_
   cases hv with
-  | call h | callErr h => exact absurd hn h
+  | call h | callErr h | callForm h => exact absurd hn h
   | conn h h1 h2 =>
     rcases h with ⟨h, rfl⟩ | ⟨h, rfl⟩ <;> (simp only [isAnd, isOr] at h; rw [h]; exact decides_conn h1 h2)
   | connBad h h1 h2 h3 =>
@@ -357,6 +414,15 @@ theorem esim_lazy {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
       have ht : ¬ (valOf w.env ρo ρ' e1).isTrue = true := by rw [h3]; exact fun h => hv (Core.Value.isTrue_iff.1 h)
       rw [this.2.2, ite_eq_right ht]
       exact hg.2.2.1 _ _ rfl (by have := this.2.1; rwa [ite_eq_right ht] at this)
+  | ifBad h h1 hv =>
+    intro ρ hr
+    refine ⟨[_, none, none], ⟨picked hr h1, unpicked, unpicked, trivial⟩, fun {w ρo ρ' es e} he hg => ?_⟩
+    match es, hg with
+    | [e1, e2, e3], hg =>
+      rw [h] at he; simp [lazyExpr] at he; subst he
+      intro hf
+      have h3 := Except.ok.inj (hg.1 _ _ rfl (fine_ite hf).1)
+      rw [h3, fine_boolish hf] at hv; cases hv
   | ifErr h h1 =>
     intro ρ hr
     refine ⟨[_, none, none], ⟨picked hr h1, unpicked, unpicked, trivial⟩, fun {w ρo ρ' es e} he hg => ?_⟩
@@ -371,9 +437,9 @@ theorem esim_lazy {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
     refine ⟨ps, h2, fun {w ρo ρ' es e} he hg => ?_⟩
     rw [h] at he; simp [lazyExpr] at he
     intro hf
-    refine h3 (test := id) (fun e hf hb => ⟨hf, ?_⟩) he hg hf
-    simp only [id] at hb ⊢
-    rcases Core.boolish_cases hb true with h | h | h <;> rw [h] <;> rfl
+    refine h3 (test := id) (fun e hf hb => ⟨hf, ?_, ?_⟩) he hg hf <;>
+    simp only [id] at hb ⊢ <;> rcases Core.boolish_cases hb true with h | h | h <;> simp only [h] <;>
+      first | rfl | exact ⟨_, rfl⟩
   | caseWith h h1 h2 =>
     intro ρ hr
     obtain ⟨ps, h3, h4⟩ := case_sim h2 ρ hr

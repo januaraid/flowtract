@@ -19,6 +19,26 @@ def oneRes : Except Err Core.Table → Res
   | .ok _ => .error .typeMismatch
   | .error _ => .error .external
 
+/-- 意味: 2 つの引数の結果を比べた結果。どちらかがエラーなら、そのエラー。 -/
+def Compared (f : Core.Datum → Core.Datum → Option Bool) (r s c : Res) : Prop :=
+  (∃ e, r = .error e ∧ c = .error e) ∨ (∃ e, s = .error e ∧ c = .error e) ∨ ∃ v u, r = .ok v ∧ s = .ok u ∧ c = Core.cmp f [v, u]
+
+/-- **What a function defined by others permits**, beside its value on the values of all arguments.
+
+意味: ほかの関数で定義されている関数に、引数の結果の並びに対して許される結果。
+
+* `x BETWEEN a AND b` は `a <= x AND x <= b` と、`x IN (a, b)` は `x = a OR x = b` と定義されている。だから、AND と OR の
+  規則が当てはまり、引数の 1 つがエラーでも、残りだけで結果が決まることがある。`x` は 1 度だけ評価する。
+* `DATE_SUB(d, INTERVAL n DAY)` を、`-n` 日を足すこととして計算すると、`-n` が INT64 に収まらないとき、`d` が NULL でも
+  エラーになりうる。
+
+例: `10 BETWEEN 1 / 0 AND 5` に許される結果は、エラーと FALSE。 -/
+def Op.Early : Op → List Res → Res → Prop
+  | .between, [x, a, b], res => ∃ c d, Compared Core.leD a x c ∧ Compared Core.leD x b d ∧ Core.OutN false [c, d] res
+  | .inList, x :: rs, res => ∃ cs, Core.Each (fun r c => Compared Core.eqD x r c) rs cs ∧ Core.OutN true cs res
+  | .dateSub, [_, .ok (some (.int k))], res => ¬ Core.InInt64 (-k) ∧ res = .error .overflow
+  | _, _, _ => False
+
 /-- 意味: 集約関数の値。COUNTIF は TRUE の行の数。LOGICAL_OR と LOGICAL_AND は、FALSE < TRUE の順での最大値と
 最小値。ほかは、中核の集約関数。 -/
 def AggOp.den (w : World) (s : Site) (sh : Core.Shuffle Core.Row) (rows : List (List Value)) : AggOp → EDen
@@ -36,6 +56,7 @@ def meaning (D : Decls) (w : World) (node : String) : Meaning where
   scalar f parts _ vs res := match scalarCallee D f with
     | some c => ∃ s : Site, s.node = node ∧ res = oneRes (w.ext s c ⟨[], [vs]⟩)
     | none => ∃ op, ((opOf f.name parts).bind (·.withSafe f.safe)) = some op ∧ res = op.value w.env vs
+  form f parts rs res := scalarCallee D f = none ∧ ∃ op, ((opOf f.name parts).bind (·.withSafe f.safe)) = some op ∧ op.Early rs res
   cast a t _ v res := if a = .simple "INT64" ∧ t = .simple "DOUBLE" then res = Core.Fn.toFloat.app w.env [v] else a = t ∧ res = .ok v
   agg f _ rows res := ∃ (s : Site) (sh : Core.Shuffle Core.Row), s.node = node ∧ match D.extern? f.name f.sig.context with
     | some c => (AggFn.run w s sh rows (.ext c.callee [])).Out res

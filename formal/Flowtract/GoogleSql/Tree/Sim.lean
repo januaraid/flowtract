@@ -180,6 +180,26 @@ theorem Each.of_mem {α β : Type} {R : α → β → Prop} : ∀ {l : List α} 
   | a :: _, b :: _, h, _, .head _ => ⟨a, .head _, h.1⟩
   | _ :: _, _ :: _, h, x, .tail _ hx => let ⟨a, ha, hr⟩ := Each.of_mem h.2 x hx; ⟨a, .tail _ ha, hr⟩
 
+theorem Each.map_left {α β γ : Type} {R : γ → β → Prop} {f : α → γ} : ∀ {l : List α} {l' : List β}, Each (fun a b => R (f a) b) l l' ↔ Each R (l.map f) l'
+  | [], [] | [], _ :: _ | _ :: _, [] => .rfl
+  | _ :: _, _ :: _ => and_congr .rfl Each.map_left
+theorem Each.map_right {α β γ : Type} {R : α → γ → Prop} {f : β → γ} : ∀ {l : List α} {l' : List β}, Each (fun a b => R a (f b)) l l' ↔ Each R l (l'.map f)
+  | [], [] | [], _ :: _ | _ :: _, [] => .rfl
+  | _ :: _, _ :: _ => and_congr .rfl Each.map_right
+theorem Each.flip {α β : Type} {R : α → β → Prop} : ∀ {l : List α} {l' : List β}, Each R l l' → Each (fun b a => R a b) l' l
+  | [], [], _ => trivial
+  | _ :: _, _ :: _, h => ⟨h.1, Each.flip h.2⟩
+theorem Each.with_mem {α β : Type} {R : α → β → Prop} : ∀ {l : List α} {l' : List β}, Each R l l' → Each (fun a b => R a b ∧ b ∈ l') l l'
+  | [], [], _ => trivial
+  | _ :: _, _ :: _, h => ⟨⟨h.1, .head _⟩, Each.mono (fun _ _ h => ⟨h.1, .tail _ h.2⟩) (Each.with_mem h.2)⟩
+theorem Each.with_mem_left {α β : Type} {R : α → β → Prop} {l : List α} {l' : List β} (h : Each R l l') : Each (fun a b => R a b ∧ a ∈ l) l l' :=
+  Each.flip (Each.with_mem (Each.flip h))
+theorem Each.eq_map {α β : Type} {f : α → β} : ∀ {l : List α} {m : List β}, Each (fun a b => f a = b) l m → m = l.map f
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, h => by rw [List.map_cons, h.1, ← Each.eq_map h.2]
+theorem Each.mono_mem {α β : Type} {R S : α → β → Prop} {l : List α} {l' : List β} (h : ∀ a ∈ l, ∀ b, R a b → S a b) (e : Each R l l') : Each S l l' :=
+  Each.mono (fun a b h' => h a h'.2 b h'.1) (Each.with_mem_left e)
+
 theorem hoist_clean : ∀ (hs : List Hoist) (n : Nat) (q : Core.Rel), (hoist hs n q).DocClean w db node ρo →
     q.DocClean w db node ρo ∧ ∀ u, q.Doc w db node ρo u → ∀ ρ ∈ u, HClean w db node ρo hs ρ
   | [], _, _, h => ⟨h, fun _ _ _ _ => trivial⟩

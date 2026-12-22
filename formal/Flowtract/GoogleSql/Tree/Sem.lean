@@ -120,12 +120,15 @@ inductive ArgVal where
 
 * `scalar` — 行ごとの関数。`SAFE.` の付いた呼び出しは `fn.safe` で分かる。2 つ目は、日付の部分（YEAR など）のように、
   値ではなく関数の働きを選ぶ引数の番号。
+* `form` — 行ごとの関数のうち、引数のどれかがエラーでも、ほかの引数だけで結果が決まりうるもの。引数の値ではなく、引数の
+  結果（値かエラー）の並びを受け取る。`scalar` の結果に加えて許される結果を述べる。
 * `cast` — 型変換。
 * `agg` — 集約関数。引数の値の並びを、行の並びとして受け取る。
 * `win` — 窓関数（番号付けや前後の行）。区画の行の引数の並びを受け取り、行ごとの値の並びを返す。
 * `tvf` — テーブル関数。名前と、シグネチャの番号で決まる。 -/
 structure Meaning where
   scalar : Fn → List Int → Ty → List Value → Except Err Value → Prop
+  form : Fn → List Int → List (Except Err Value) → Except Err Value → Prop
   cast : Ty → Ty → Bool → Value → Except Err Value → Prop
   agg : Fn → Ty → List (List Value) → Except Err Value → Prop
   win : Fn → Ty → List (List Value) → Except Err (List Value) → Prop
@@ -281,6 +284,9 @@ inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
       Expr.Ev x o r (.call f t as) res
   | callErr {x o r f t as e} : f.name ∉ lazyNames → Exprs.Ev x o r (valueArgs as) (.error e) →
       Expr.Ev x o r (.call f t as) (.error e)
+  /-- A function defined by others, on the outcomes of all arguments. -/
+  | callForm {x o r f t as rs res} : f.name ∉ lazyNames → Operands.Ev x o r (valueArgs as) rs →
+      M.form f (as.filterMap partOf) rs res → Expr.Ev x o r (.call f t as) res
   /-- AND and OR on the outcomes of all operands. -/
   | conn {x o r f t as rs res abs} : (isAnd f ∧ abs = false) ∨ (isOr f ∧ abs = true) →
       Operands.Ev x o r as rs → Core.OutN abs rs res → Expr.Ev x o r (.call f t as) res
@@ -293,6 +299,9 @@ inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
       v ≠ some (.bool true) → Expr.Ev x o r b res → Expr.Ev x o r (.call f t [c, a, b]) res
   | ifErr {x o r f t c a b e} : f.name = "GoogleSQL:if" → Expr.Ev x o r c (.error e) →
       Expr.Ev x o r (.call f t [c, a, b]) (.error e)
+  /-- A condition that is no BOOL: as for `connBad`. -/
+  | ifBad {x o r f t c a b v} : f.name = "GoogleSQL:if" → Expr.Ev x o r c (.ok v) → v.isBoolish = false →
+      Expr.Ev x o r (.call f t [c, a, b]) (.error .typeMismatch)
   /-- COALESCE and IFNULL: the first operand that is not NULL; the later ones are not evaluated. -/
   | first {x o r f t as res} : f.name = "GoogleSQL:coalesce" ∨ f.name = "GoogleSQL:ifnull" →
       FirstNonNull.Ev x o r as res → Expr.Ev x o r (.call f t as) res
@@ -365,6 +374,9 @@ inductive Case.Ev : Ctx → Asn → Asn → Value → List Expr → Except Err V
   | miss {x o r v w a rest u res} : Expr.Ev x o r w (.ok u) → sameValue v u = false → Case.Ev x o r v rest res →
       Case.Ev x o r v (w :: a :: rest) res
   | err {x o r v w a rest e} : Expr.Ev x o r w (.error e) → Case.Ev x o r v (w :: a :: rest) (.error e)
+  /-- Two values that cannot be compared: as for `connBad`. -/
+  | bad {x o r v w a rest u e} : Expr.Ev x o r w (.ok u) → Core.cmp Core.eqD [v, u] = .error e →
+      Case.Ev x o r v (w :: a :: rest) (.error e)
 
 /-- 意味: 行ごとに計算した列を足す。 -/
 inductive Computed.Ev : Ctx → Asn → List (Col × Expr) → List Asn → Except Err (List Asn) → Prop

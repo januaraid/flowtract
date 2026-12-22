@@ -15,8 +15,6 @@ variable {D : Decls} {w : World} {db : Source} {node : String} {ρo : Row} {M : 
 /-- A row of a scan with the columns `cols`. -/
 abbrev RowIs (cols : List Col) (r : Asn) (ρ : Row) : Prop := Reads (slots cols) r ρ ∧ r.Within cols
 
-theorem Each.with_mem_left {α β : Type} {R : α → β → Prop} {l : List α} {l' : List β} (h : Each R l l') : Each (fun a b => R a b ∧ a ∈ l) l l' :=
-  Each.flip (Each.with_mem (Each.flip h))
 
 theorem Meets.rows {cols : List Col} {q : Rel} {l : List Asn} (h : Meets w db node ρo cols q l) : ∃ t, q.Doc w db node ρo t ∧ Each (RowIs cols) l t := by
   obtain ⟨t, h1, h2, h3⟩ := h

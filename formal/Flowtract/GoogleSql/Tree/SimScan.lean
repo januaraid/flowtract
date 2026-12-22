@@ -96,9 +96,6 @@ theorem Each.join {α β γ : Type} {R : α → β → Prop} {S : α → γ → 
   | [], [], [], _, _, _ => trivial
   | _ :: _, _ :: _, _ :: _, h, h', H => ⟨H _ _ _ h.1 h'.1, Each.join h.2 h'.2 H⟩
 
-theorem Each.eq_map {α β : Type} {f : α → β} : ∀ {l : List α} {m : List β}, Each (fun a b => f a = b) l m → m = l.map f
-  | [], [], _ => rfl
-  | _ :: _, _ :: _, h => by rw [List.map_cons, h.1, ← Each.eq_map h.2]
 
 /-! ## Tables -/
 
