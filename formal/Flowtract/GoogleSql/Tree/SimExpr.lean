@@ -8,9 +8,9 @@ For every form the conversion accepts: if its parts have the values the tree per
 
 namespace Flowtract.GoogleSql.Tree
 
-open Core (World Site Callee Row Database Err Res Value Table Each)
+open Core (World Site Callee Row Source Err Res Value Table Each)
 
-variable {D : Decls} {w : World} {db : Database} {node : String} {ρo : Row} {M : Meaning} {x : Ctx} {o : Asn} {cur : Slots}
+variable {D : Decls} {w : World} {db : Source} {node : String} {ρo : Row} {M : Meaning} {x : Ctx} {o : Asn} {cur : Slots}
 
 /-- The row has values in these columns only. -/
 def Asn.Within (cols : List Col) (r : Asn) : Prop := ∀ i, i ∉ cols.map (·.id) → r i = none
@@ -18,7 +18,7 @@ def Asn.Within (cols : List Col) (r : Asn) : Prop := ∀ i, i ∉ cols.map (·.i
 /-- What a subquery, or any scan, has to satisfy: every outcome is a table of the plan.
 
 意味: 走査に許されるどの結果も成功で、計画の、書かれたとおりの評価が許すテーブルと、行ごとに一致すること（計画がエラーに出会わないとき）。 -/
-def SSim (M : Meaning) (x : Ctx) (w : World) (db : Database) (node : String) (O : Outer) (s : Scan) (P : Plan) : Prop :=
+def SSim (M : Meaning) (x : Ctx) (w : World) (db : Source) (node : String) (O : Outer) (s : Scan) (P : Plan) : Prop :=
   ∀ o ρo res, Sees O o ρo → P.rel.DocClean w db node ρo → Scan.Ev M x o s res →
     ∃ l t, res = .ok l ∧ P.rel.Doc w db node ρo t ∧ Each (Reads (slots P.cols)) l t ∧ ∀ r ∈ l, r.Within P.cols
 

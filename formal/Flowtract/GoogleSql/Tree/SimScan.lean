@@ -6,9 +6,9 @@ import Flowtract.GoogleSql.Tree.SimRows
 
 namespace Flowtract.GoogleSql.Tree
 
-open Core (World Site Callee Row Database Err Res Value Table Each Rel)
+open Core (World Site Callee Row Source Err Res Value Table Each Rel)
 
-variable {w : World} {db : Database} {node : String} {ρo : Row} {M : Meaning} {x : Ctx} {o : Asn} {cur : Slots}
+variable {w : World} {db : Source} {node : String} {ρo : Row} {M : Meaning} {x : Ctx} {o : Asn} {cur : Slots}
 
 /-! ## Columns by position -/
 
@@ -103,19 +103,20 @@ theorem Each.eq_map {α β : Type} {f : α → β} : ∀ {l : List α} {m : List
 /-! ## Tables -/
 
 /-- 意味: 解析器の木の側の表の内容 `T` と、中核の側の内容 `db` が、同じ表であること。値の意味を持たない型の列は、中核の側には無い。 -/
-def TablesOk (D : Decls) (T : String → Option (List Stored)) (db : Database) : Prop := ∀ n l, D.tables n = some l →
-  ∃ t u, T n = some t ∧ db n = some u ∧ Each (fun (r : Stored) (ρ : Row) => ρ.length = l.types.length ∧
+def TablesOk (D : Decls) (T : Tables) (db : Source) : Prop := ∀ n l, D.tables n = some l → ∀ ρo, db.clean n ρo → ∀ res, T n res →
+  ∃ t u, res = .ok t ∧ db.gives n ρo u ∧ Each (fun (r : Stored) (ρ : Row) => ρ.length = l.types.length ∧
     ∀ i p, l.pos[i]? = some (some p) → ∃ v, r i = some v ∧ ρ[p]? = some v) t u
 
 theorem table_sim {D : Decls} {h : Head} {n a : String} {is ps : List Nat} {lay : Layout} {res : Except Err (List Asn)} {q : Rel}
     (hT : TablesOk D x.tables db) (hl : D.tables n = some lay) (hlen : h.cols.length = is.length) (hn : distinctIds h.cols = true)
     (hp : Each (fun i p => lay.pos[i]? = some (some p)) is ps)
     (hq : q = if ps = List.range lay.types.length then .scan n else .project (ps.map .col) (.scan n))
-    (hv : Scan.Ev M x o (.table h n a is) res) : ∃ l, res = .ok l ∧ Meets w db node ρo h.cols q l := by
+    (hc : db.clean n ρo) (hv : Scan.Ev M x o (.table h n a is) res) : ∃ l, res = .ok l ∧ Meets w db node ρo h.cols q l := by
   cases hv with
+  | tableErr h1 => obtain ⟨_, _, h4, _⟩ := hT n lay hl ρo hc _ h1; cases h4
   | table h1 h2 h3 =>
-    obtain ⟨t, u, h4, h5, h6⟩ := hT n lay hl
-    rw [h4] at h1; cases h1
+    obtain ⟨t, u, h4, h5, h6⟩ := hT n lay hl ρo hc _ h1
+    cases h4
     refine ⟨_, rfl, ?_⟩
     have hu : ∀ ρ ∈ u, ρ.length = lay.types.length := fun ρ hρ => by
       obtain ⟨_, _, h⟩ := Each.of_mem h6 ρ hρ; exact h.1
@@ -128,7 +129,7 @@ theorem table_sim {D : Decls} {h : Head} {n a : String} {is ps : List Nat} {lay 
   | input hi => simp [Scan.inputs] at hi
 
 /-- An outcome of a scan: a success, met by the plan. -/
-def Ok (w : World) (db : Database) (node : String) (ρo : Row) (cols : List Col) (q : Rel) (res : Except Err (List Asn)) : Prop :=
+def Ok (w : World) (db : Source) (node : String) (ρo : Row) (cols : List Col) (q : Rel) (res : Except Err (List Asn)) : Prop :=
   ∃ l, res = .ok l ∧ Meets w db node ρo cols q l
 
 theorem not_ok {cols : List Col} {q : Rel} {e : Err} {P : Prop} (h : Ok w db node ρo cols q (.error e)) : P := by
@@ -477,7 +478,7 @@ theorem Reads.with_right {a b : Asn} {ρa ρb : Row} {more : Slots} (ha : Reads 
   · simp only [Asn.with, hd c (List.mem_of_getElem? hc), Option.none_or]; exact ha.2 i c hc
 
 /-- The condition of a join in the tree and in the plan. -/
-def OnSim (M : Meaning) (x : Ctx) (o : Asn) (w : World) (db : Database) (node : String) (ρo : Row) (cur : Slots) (on : Option Expr) (e : Core.Expr) : Prop :=
+def OnSim (M : Meaning) (x : Ctx) (o : Asn) (w : World) (db : Source) (node : String) (ρo : Row) (cur : Slots) (on : Option Expr) (e : Core.Expr) : Prop :=
   (on = none ∧ e = .lit .bool (Value.bool true)) ∨ ∃ p, on = some p ∧ ESim M x o w db node ρo cur p e []
 
 section

@@ -195,12 +195,19 @@ def WholeFrame (s e : String × Option Int) : Prop := s = ("UNBOUNDED_PRECEDING"
 問い合わせには結果が無く、変換が断る。 -/
 abbrev Stored := Nat → Option Value
 
+/-- 意味: 名前を読んだときに許される結果。保存された表なら、その内容。ビューなら、その問い合わせに許される結果のどれか。
+読むたびに別の評価である。 -/
+abbrev Tables := String → Except Err (List Stored) → Prop
+
+/-- 意味: 保存された表だけを読めるとき。 -/
+def Tables.stored (db : String → Option (List Stored)) : Tables := fun n r => ∃ t, db n = some t ∧ r = .ok t
+
 /-- 意味: 問い合わせを評価する場所。表の内容、WITH で名付けた問い合わせ（それが置かれた場所の外側の行と、
 そこから見える WITH とともに）。 -/
 inductive Ctx where
-  | mk (tables : String → Option (List Stored)) (withs : List (String × Scan × Asn × Ctx))
+  | mk (tables : Tables) (withs : List (String × Scan × Asn × Ctx))
 
-def Ctx.tables : Ctx → String → Option (List Stored)
+def Ctx.tables : Ctx → Tables
   | .mk t _ => t
 def Ctx.withs : Ctx → List (String × Scan × Asn × Ctx)
   | .mk _ w => w
@@ -524,8 +531,9 @@ inductive TvfArgs.Ev : Ctx → Asn → List TvfArg → Except Err (List ArgVal) 
 inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
   | singleRow {x o h} : Scan.Ev x o (.singleRow h) (.ok [.empty])
   /-- The columns of the scan are the declared columns at `is`. -/
-  | table {x o h n a is t l rows} : x.tables n = some t → t.mapM (fun r => is.mapM r) = some rows →
+  | table {x o h n a is t l rows} : x.tables n (.ok t) → t.mapM (fun r => is.mapM r) = some rows →
       l.Perm (rows.map (Asn.of h.ids)) → Scan.Ev x o (.table h n a is) (.ok l)
+  | tableErr {x o h n a is e} : x.tables n (.error e) → Scan.Ev x o (.table h n a is) (.error e)
   | filter {x o h i p l k l'} : Scan.Ev x o i (.ok l) → Keep.Ev x o (some p) l (.ok k) → Delivered h k l' →
       Scan.Ev x o (.filter h i p) (.ok l')
   | filterErr {x o h i p l e} : Scan.Ev x o i (.ok l) → Keep.Ev x o (some p) l (.error e) →
@@ -607,7 +615,7 @@ inductive InputOf.Ev : Ctx → Asn → Option Scan → Except Err (List Asn) →
 end
 
 /-- 意味: 問い合わせ文に許される結果。出力の列の順に値を並べた行の集まり（順序は観測しない）か、エラー。 -/
-inductive Stmt.Ev (tables : String → Option (List Stored)) (s : Stmt) :
+inductive Stmt.Ev (tables : Tables) (s : Stmt) :
     Except Err (List (List Value)) → Prop
   | rows {l vs t} : Scan.Ev M (.mk tables []) .empty s.scan (.ok l) →
       l.mapM (Asn.vals · (s.output.map (·.2.id))) = some vs → t.Perm vs → Stmt.Ev tables s (.ok t)

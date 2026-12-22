@@ -224,7 +224,7 @@ def aggCall (D : Decls) (f : Fn) (distinct : Bool) (as : List Core.Expr) : V Cor
 返しうるので、区画全体にわたる窓関数としては扱わない。 -/
 def _root_.Flowtract.GoogleSql.Core.AggFn.fixedValue : Core.AggFn → Bool
   | .countStar | .count | .countDistinct | .sum | .min | .max => true
-  | .anyValue | .arrayAgg | .ext _ _ => false
+  | .anyValue | .arrayAgg | .arrayAggBy _ _ | .stringAgg _ _ _ | .ext _ _ => false
 
 /-- 意味: 窓関数。範囲は、区画の全体か、SUM の、先頭の行から現在の行まで（ROWS）だけ。 -/
 def winCall (D : Decls) (f : Fn) (distinct : Bool) (frame : Option (String × Bound × Bound)) (as : List Core.Expr) :

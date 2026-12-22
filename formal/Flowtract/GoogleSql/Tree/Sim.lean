@@ -11,7 +11,7 @@ tree permits, whatever the tree has chosen, wherever the expression meets no err
 
 namespace Flowtract.GoogleSql.Tree
 
-open Core (World Site Callee Row Database Err Res Value Table Each Shuffle)
+open Core (World Site Callee Row Source Err Res Value Table Each Shuffle)
 
 /-! ## Successful conversions -/
 
@@ -90,7 +90,7 @@ theorem Reads.place {cur : Slots} {r : Asn} {ρ : Row} {c : Col} {i : Nat} (h : 
 /-! ## Hoisted operators -/
 
 section
-variable (w : World) (db : Database) (node : String) (ρo : Row)
+variable (w : World) (db : Source) (node : String) (ρo : Row)
 
 /-- The value one hoisted operator may append to the row `ρ`. -/
 def Hoist.One (h : Hoist) (ρ : Row) (v : Value) : Prop :=
@@ -114,7 +114,7 @@ def HClean : List Hoist → Row → Prop
   | h :: hs, ρ => h.Clean w db node ρo ρ ∧ ∀ v, h.One w db node ρo ρ v → HClean hs (ρ ++ [v])
 end
 
-variable {w : World} {db : Database} {node : String} {ρo : Row}
+variable {w : World} {db : Source} {node : String} {ρo : Row}
 
 theorem Hoists.ext : ∀ {hs : List Hoist} {ρ ρ' : Row}, Hoists w db node ρo hs ρ ρ' → ∃ e, ρ' = ρ ++ e ∧ e.length = hs.length
   | [], _, _, h => ⟨[], by simpa [Hoists] using h, rfl⟩
@@ -217,7 +217,7 @@ variable (M : Meaning) (x : Ctx) (o : Asn)
 
 /-- 意味: 列の並び `cur` の行で、木の式 `a` に許されるどの結果も、変換した式 `e` の値である。下に置いた演算 `hs` の答えは、
 その結果に合わせて選べる。 -/
-def ESim (w : World) (db : Database) (node : String) (ρo : Row) (cur : Slots) (a : Expr) (e : Core.Expr) (hs : List Hoist) : Prop :=
+def ESim (w : World) (db : Source) (node : String) (ρo : Row) (cur : Slots) (a : Expr) (e : Core.Expr) (hs : List Hoist) : Prop :=
   ∀ ρ, HClean w db node ρo hs ρ → ∀ r res, Reads cur r ρ → Expr.Ev M x o r a res →
     ∃ ρ', Hoists w db node ρo hs ρ ρ' ∧ ∀ tail, Has w ρo (ρ' ++ tail) e res
 
@@ -227,7 +227,7 @@ def Picked (cur : Slots) (ρ : Row) (a : Expr) (p : Pick) : Prop := ∀ r res, p
 def Got (w : World) (ρo ρ : Row) (e : Core.Expr) (p : Pick) : Prop := ∀ r res, p = some (r, res) → Has w ρo ρ e res
 
 /-- The same for a list of expressions, of which the tree may have evaluated only some. -/
-def LSim (w : World) (db : Database) (node : String) (ρo : Row) (cur : Slots) (as : List Expr) (es : List Core.Expr) (hs : List Hoist) : Prop :=
+def LSim (w : World) (db : Source) (node : String) (ρo : Row) (cur : Slots) (as : List Expr) (es : List Core.Expr) (hs : List Hoist) : Prop :=
   ∀ ρ, HClean w db node ρo hs ρ → ρ.length = cur.length → ∀ ps, Each (Picked M x o cur ρ) as ps →
     ∃ ρ', Hoists w db node ρo hs ρ ρ' ∧ ∀ tail, Each (Got w ρo (ρ' ++ tail)) es ps
 end

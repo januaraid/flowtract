@@ -10,9 +10,9 @@ Then the scans that compute row by row: filter, project, unnest, join.
 
 namespace Flowtract.GoogleSql.Tree
 
-open Core (World Site Callee Row Database Err Res Value Table Each Rel)
+open Core (World Site Callee Row Source Err Res Value Table Each Rel)
 
-variable {w : World} {db : Database} {node : String} {ρo : Row} {M : Meaning} {x : Ctx} {o : Asn} {cur : Slots}
+variable {w : World} {db : Source} {node : String} {ρo : Row} {M : Meaning} {x : Ctx} {o : Asn} {cur : Slots}
 
 /-- 意味: 変換した走査 `P` の結果 `l` に対して、計画の表 `t` が行ごとに一致すること。 -/
 abbrev Rows (cur : Slots) (l : List Asn) (t : Table) : Prop := Each (Reads cur) l t
@@ -127,7 +127,7 @@ theorem Each.flip {α β : Type} {R : α → β → Prop} : ∀ {l : List α} {l
   | _ :: _, _ :: _, h => ⟨h.1, Each.flip h.2⟩
 
 /-- 意味: 走査の成功した結果 `l` に対応する、計画の書かれたとおりの評価のテーブルがあること。 -/
-def Meets (w : World) (db : Database) (node : String) (ρo : Row) (cols : List Col) (q : Rel) (l : List Asn) : Prop :=
+def Meets (w : World) (db : Source) (node : String) (ρo : Row) (cols : List Col) (q : Rel) (l : List Asn) : Prop :=
   ∃ t, q.Doc w db node ρo t ∧ Rows (slots cols) l t ∧ ∀ r ∈ l, r.Within cols
 
 /-- The rows of a scan as it delivers them. -/

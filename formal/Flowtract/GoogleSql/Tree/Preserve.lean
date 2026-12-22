@@ -6,9 +6,9 @@ import Flowtract.GoogleSql.Tree.SimNode
 
 namespace Flowtract.GoogleSql.Tree
 
-open Core (World Site Callee Row Database Err Res Value Table Each Rel Contract)
+open Core (World Site Callee Row Source Err Res Value Table Each Rel Contract)
 
-variable {D : Decls} {w : World} {db : Database} {node : String}
+variable {D : Decls} {w : World} {db : Source} {node : String}
 
 theorem pick_cols {cur : Slots} {cols : List Col} {q : Rel} {P : Plan} (h : pick cur cols q = .ok P) : P.cols = cols := (pick_ok h).1
 
@@ -353,9 +353,9 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
   | .table hd n a is, _, h => by
     simp only [Scan.conv, bind_ok, orRefuse_ok, bad_else] at h
     obtain ⟨lay, h1, h2, h3, ps, h4, h⟩ := h
-    refine plain_node h fun _ _ hv => ?_
+    refine plain_node h fun _ hc hv => ?_
     have hl : hd.cols.length = is.length := by simpa using h2
-    exact table_sim hx.1 h1 hl (by simpa using h3) (table_places (Nat.le_of_eq hl.symm) (mapM_ok h4)) rfl hv
+    exact table_sim hx.1 h1 hl (by simpa using h3) (table_places (Nat.le_of_eq hl.symm) (mapM_ok h4)) rfl (by split at hc <;> first | exact hc | exact hc.1) hv
   | .filter hd i p, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨q, h1, ⟨e, hs⟩, h2, P0, h3, h⟩ := h

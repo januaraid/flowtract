@@ -9,11 +9,11 @@ same of every documented evaluation (`Rel.Doc`), without them. The conversion is
 
 namespace Flowtract.GoogleSql.Core
 
-variable (w : World) (db : Database) (node : String)
+variable (w : World) (db : Source) (node : String)
 
 /-- 意味: 外側の行 `o` の下で、書かれたとおりのどの評価も、エラーに出会わないこと。 -/
 def Rel.DocClean : Rel → Row → Prop
-  | .scan n, _ => ∃ t, db n = some t
+  | .scan n, o => db.clean n o
   | .values _ _, _ => True
   | .filter p q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u, (p.eval w.env o.full r.full).errs = []
   | .project es q, o => q.DocClean o ∧
@@ -92,7 +92,7 @@ theorem AggFn.run_fixed {w : World} {s : Site} {rows rows' : List Row} (h : rows
   case count => exact congrArg _ ((firstCol_perm h).filter _).length_eq.symm
   case countDistinct => exact congrArg _ (eraseDups_perm_length ((firstCol_perm h).filter _)).symm
   case sum => exact (sumDen_perm (firstCol_perm h)).symm
-  case arrayAgg => rw [h.isEmpty_eq]
+  case arrayAgg | arrayAggBy => rw [h.isEmpty_eq]
 
 theorem subVal_errs_bag {k : SubKind} {d d' : Den} (hk : d.ok = true) (hk' : d'.ok = true) (h : d.rows.Perm d'.rows)
     (he : (Den.subVal k { d with errs := [] }).errs = []) (hd : d'.errs = []) : (Den.subVal k d').errs = [] := by
@@ -220,7 +220,7 @@ theorem docClean_of_always : ∀ (q : Rel) {s : Site} {o : Row}, s.node = node �
         rw [glue_den hf q 0]; exact List.mem_zipIdx_iff_getElem?.2 hi)
       have a1 : w2.Agree ((s.at 1).at (i + 1)) (w.glue s fun j => if j = 0 then w1 else w2) :=
         (World.glue_agree (w := w) (s := s) (f := fun j => if j = 0 then w1 else w2) 1 hv2.env).at _
-      have e := sub.den_local db c2 a1 r.full
+      have e := sub.den_agree db c2 a1 r.full
       refine ⟨(clean_local sub c2 a1 r).1 this.1, ?_⟩
       rw [← e]; exact this.2
     have Hs : Always w db sub ((s.at 1).at (i + 1)) r := fun w2 hv2 c2 => (key w2 hv2 c2).1
@@ -271,8 +271,8 @@ theorem oneValue_ok {r : Except Err Table} (h : (oneValue r).errs = []) : ∃ v,
   · simp at h
 
 /-- **A plan that meets no error has a documented table**: the evaluation is not stuck. -/
-theorem doc_exists : ∀ (q : Rel) {o : Row}, q.DocClean w db node o → ∃ t, q.Doc w db node o t
-  | .scan _, _, ⟨t, ht⟩ => ⟨t, t, ht, .refl _⟩
+theorem doc_exists {db : Source} : ∀ (q : Rel) {o : Row}, q.DocClean w db node o → ∃ t, q.Doc w db node o t
+  | .scan _, _, h => (db.total h).imp fun t ht => ⟨t, ht, .refl _⟩
   | .values _ rows, _, _ => ⟨rows, .refl _⟩
   | .filter _ q, _, h | .project _ q, _, h | .unnest _ _ q, _, h =>
     let ⟨u, hu⟩ := doc_exists q h.1; ⟨_, u, hu, .refl _⟩

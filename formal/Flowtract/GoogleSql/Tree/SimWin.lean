@@ -10,9 +10,9 @@ collects what a derivation has evaluated, row by row, and `wins_sim` follows it 
 
 namespace Flowtract.GoogleSql.Tree
 
-open Core (World Site Callee Row Database Err Res Value Table Each Rel AggFn AggCall WinFn EDen Shuffle)
+open Core (World Site Callee Row Source Err Res Value Table Each Rel AggFn AggCall WinFn EDen Shuffle)
 
-variable {D : Decls} {w : World} {db : Database} {node : String} {ρo : Row} {M : Meaning} {x : Ctx} {o : Asn} {cur : Slots}
+variable {D : Decls} {w : World} {db : Source} {node : String} {ρo : Row} {M : Meaning} {x : Ctx} {o : Asn} {cur : Slots}
 
 /-- A test that refuses, in front of the rest. -/
 @[simp] theorem refuse_else {c : Prop} [Decidable c] {r : ReadRefusal} {β γ : Type} {f : γ → V β} {y : V β} {b : β} :

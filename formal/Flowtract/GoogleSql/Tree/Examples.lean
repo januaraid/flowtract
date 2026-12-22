@@ -20,7 +20,7 @@ private def hd (cs : List Col) : Head := ⟨cs, false, false⟩
 private def st (vs : List Value) : Stored := (vs[·]?)
 
 /-- Two tables with one column: `a` = (10), (20); `b` = (FALSE), (NULL). -/
-private def tables : String → Option (List Stored)
+private def tables : Tables := .stored fun
   | "a" => some [st [Value.int 10], st [Value.int 20]]
   | "b" => some [st [Value.bool false], st [none]]
   | "e" => some []
@@ -32,11 +32,11 @@ private def e := Scan.table (hd [c 3 "INT64"]) "e" "" [0]
 
 private theorem ev_a : Scan.Ev M (.mk tables []) .empty a
     (.ok [Asn.of [1] [Value.int 10], Asn.of [1] [Value.int 20]]) :=
-  .table (t := [st [Value.int 10], st [Value.int 20]]) (rows := [[Value.int 10], [Value.int 20]]) rfl rfl (.refl _)
+  .table (t := [st [Value.int 10], st [Value.int 20]]) (rows := [[Value.int 10], [Value.int 20]]) ⟨_, rfl, rfl⟩ rfl (.refl _)
 
 private theorem ev_b : Scan.Ev M (.mk tables []) .empty b
     (.ok [Asn.of [2] [Value.bool false], Asn.of [2] [none]]) :=
-  .table (t := [st [Value.bool false], st [none]]) (rows := [[Value.bool false], [none]]) rfl rfl (.refl _)
+  .table (t := [st [Value.bool false], st [none]]) (rows := [[Value.bool false], [none]]) ⟨_, rfl, rfl⟩ rfl (.refl _)
 
 /-- `SELECT … FROM b WHERE c`: a row on which the condition is FALSE or NULL is dropped.
 
@@ -66,7 +66,7 @@ theorem aggregate_of_nothing (f : Fn) (t : Ty) (v : Value) (h : M.agg f t [] (.o
     ∃ l, Scan.Ev M (.mk tables []) .empty
         (.aggregate (hd [c 4 "INT64"]) e [] [(c 4 "INT64", .mk f t [] false "" [] none)]) (.ok l) ∧
       l.mapM (Asn.vals · [4]) = some [[v]] :=
-  ⟨_, .aggregate (kv := []) (ks := [[]]) (.table (t := []) (rows := []) rfl rfl (.refl _)) .nil rfl
+  ⟨_, .aggregate (kv := []) (ks := [[]]) (.table (t := []) (rows := []) ⟨_, rfl, rfl⟩ rfl (.refl _)) .nil rfl
     (.cons (.cons (.mk (rows' := []) (vs := []) (used := []) ⟨.refl _, .nil⟩ .nil ⟨[], rfl, rfl⟩ h) .nil) .nil)
     (List.Perm.refl _), rfl⟩
 
@@ -74,7 +74,7 @@ theorem aggregate_of_nothing (f : Fn) (t : Ty) (v : Value) (h : M.agg f t [] (.o
 theorem group_by_of_nothing :
     Scan.Ev M (.mk tables []) .empty
       (.aggregate (hd [c 4 "INT64"]) e [(c 4 "INT64", .col (c 3 "INT64") false)] []) (.ok []) :=
-  .aggregate (kv := []) (ks := []) (g := []) (.table (t := []) (rows := []) rfl rfl (.refl _)) .nil
+  .aggregate (kv := []) (ks := []) (g := []) (.table (t := []) (rows := []) ⟨_, rfl, rfl⟩ rfl (.refl _)) .nil
     ⟨.nil, by simp⟩ .nil (List.Perm.refl _)
 
 end Flowtract.GoogleSql.Tree.Examples

@@ -10,9 +10,9 @@ order of its own. `merge` puts what was chosen group by group back to the rows o
 
 namespace Flowtract.GoogleSql.Tree
 
-open Core (World Site Callee Row Database Err Res Value Table Each Rel AggFn AggCall EDen Shuffle)
+open Core (World Site Callee Row Source Err Res Value Table Each Rel AggFn AggCall EDen Shuffle)
 
-variable {D : Decls} {w : World} {db : Database} {node : String} {ρo : Row} {M : Meaning} {x : Ctx} {o : Asn} {cur : Slots}
+variable {D : Decls} {w : World} {db : Source} {node : String} {ρo : Row} {M : Meaning} {x : Ctx} {o : Asn} {cur : Slots}
 
 /-! ## Lists of expressions -/
 

@@ -9,9 +9,9 @@ For every kind of scan: if its inputs and expressions correspond to their plans,
 
 namespace Flowtract.GoogleSql.Tree
 
-open Core (World Site Callee Row Database Err Res Value Table Each Rel Contract)
+open Core (World Site Callee Row Source Err Res Value Table Each Rel Contract)
 
-variable {D : Decls} {w : World} {db : Database} {node : String} {x : Ctx} {O : Outer}
+variable {D : Decls} {w : World} {db : Source} {node : String} {x : Ctx} {O : Outer}
 
 /-! ## Beginning and end -/
 
@@ -297,7 +297,7 @@ end
 /-! ## Unions -/
 
 /-- The inputs of a union and their plans. -/
-def ISim (D : Decls) (x : Ctx) (w : World) (db : Database) (node : String) (O : Outer) (is : List (Scan × List Col)) (qs : List Rel) : Prop :=
+def ISim (D : Decls) (x : Ctx) (w : World) (db : Source) (node : String) (O : Outer) (is : List (Scan × List Col)) (qs : List Rel) : Prop :=
   ∀ {o ρo res}, Sees O o ρo → (∀ q ∈ qs, q.DocClean w db node ρo) → Inputs.Ev (meaning D w node) x o is res →
     ∃ ts : List Table, res = .ok ts.flatten ∧ Each (fun (q : Rel) t => q.Doc w db node ρo t) qs ts ∧ ∀ v ∈ ts.flatten, ∃ i ∈ is, v.length = i.2.length
 
@@ -353,7 +353,7 @@ theorem union_node {h : Head} {kind : String} {is : List (Scan × List Col)} {qs
 /-! ## UNNEST -/
 
 /-- The input of UNNEST, or one row without columns. -/
-def InputSim (D : Decls) (x : Ctx) (w : World) (db : Database) (node : String) (O : Outer) : Option Scan → Plan → Prop
+def InputSim (D : Decls) (x : Ctx) (w : World) (db : Source) (node : String) (O : Outer) : Option Scan → Plan → Prop
   | none, q => q = ⟨.values [] [[]], []⟩
   | some i, q => SSim (meaning D w node) x w db node O i q
 
@@ -396,7 +396,7 @@ theorem array_node {h : Head} {i : Option Scan} {a : Expr} {c : Col} {off : Opti
 /-! ## WITH -/
 
 /-- 意味: 表の内容と、WITH で名付けた問い合わせが、変換に渡したものと対応すること。 -/
-def CtxOk (D : Decls) (w : World) (db : Database) (node : String) (W : Withs) (x : Ctx) : Prop :=
+def CtxOk (D : Decls) (w : World) (db : Source) (node : String) (W : Withs) (x : Ctx) : Prop :=
   TablesOk D x.tables db ∧
     Each (fun (e : String × Plan) (c : String × Scan × Asn × Ctx) => e.1 = c.1 ∧ e.2.cols = c.2.1.head.cols ∧ SSim (meaning D w node) c.2.2.2 w db node {} c.2.1 e.2) W x.withs
 
@@ -431,7 +431,7 @@ theorem with_node {W : Withs} {h : Head} {n : String} {p P : Plan} (hx : CtxOk D
 /-! ## Table functions -/
 
 /-- The arguments of a table function: constants, a model, and at most one table. -/
-def TSim (D : Decls) (x : Ctx) (w : World) (db : Database) (node : String) (O : Outer) (as : List TvfArg) (vs : Row) (m : Option String) (q : Option Rel) : Prop :=
+def TSim (D : Decls) (x : Ctx) (w : World) (db : Source) (node : String) (O : Outer) (as : List TvfArg) (vs : Row) (m : Option String) (q : Option Rel) : Prop :=
   ∀ {o ρo res}, Sees O o ρo → (∀ r, q = some r → r.DocClean w db node ρo) → TvfArgs.Ev (meaning D w node) x o as res →
     ∃ ags u, res = .ok ags ∧ meaning.Given ags = some (vs, m, u) ∧ (q = none → u = none) ∧ ∀ r, q = some r → ∃ t, u = some t ∧ r.Doc w db node ρo t
 
