@@ -30,7 +30,9 @@ compiled artifacts and a Lean project to the printed report, delivers those deci
   INT64): a confirmed counterexample of normal execution; the data state the cause (node, select column, row,
   kind of error), and the report carries it as confirmed by the kernel, with the text of the failing expression
   and the values of the row; the same data with another cause, given with the theorem of the first, are not
-  confirmed (the cause is part of what the kernel is asked about);
+  confirmed (the cause is part of what the kernel is asked about); where a subquery in FROM gives two columns each
+  other's name, the cause names them with their table, never by a bare name that is another column in the SQL
+  (how a column is named is display, which no theorem covers);
 * transport of INT64 values: in every JSON report a value is an object with its type, an INT64 value is a
   text of decimal digits and never a JSON number — checked with the smallest and the largest INT64 value
   (scene 3) and with values around 2^53 (scene 1), digit by digit, and no report holds a JSON number at or
@@ -102,6 +104,7 @@ SQL = {
     "no-filter": f"SELECT order_id, customer_id, amount_cents {FROM}",
     "stricter-filter": f"SELECT order_id, customer_id, amount_cents {FROM} WHERE NOT is_cancelled AND 100 < amount_cents",
     "plus-one": f"SELECT order_id, customer_id, amount_cents + 1 AS amount_cents {FROM} WHERE NOT is_cancelled AND 0 < amount_cents",
+    "renamed": f"SELECT order_id, customer_id, DIV(order_id, amount_cents) AS amount_cents FROM (SELECT customer_id AS order_id, order_id AS customer_id, amount_cents {FROM})",
     "abs": f"SELECT order_id, customer_id, ABS(amount_cents) AS amount_cents {FROM} WHERE NOT is_cancelled",
     "guarded": f"SELECT order_id, customer_id, amount_cents + 1 AS amount_cents {FROM} WHERE amount_cents < 100",
     "swapped-columns": f"SELECT customer_id, order_id, amount_cents {FROM} WHERE NOT is_cancelled AND 0 < amount_cents",
@@ -121,10 +124,10 @@ def order(r):
     return "[" + ", ".join([*r, *[f"some (.timestamp {TIME})"] * 2]) + "]"
 
 
-def data(name, rows, outcome, note, cause=None, early=False):
+def data(name, rows, outcome, note, cause=None, early=False, error=".overflow"):
     """The Lean text of the data of a counterexample: one input table of orders, what the run shows and,
     for a failing run, optionally the stated cause (the Lean text of a `NodeCause`)."""
-    out = ".failure .overflow" if outcome is None else ".success [" + ", ".join("[" + ", ".join(r) + "]" for r in outcome) + "]"
+    out = f".failure {error}" if outcome is None else ".success [" + ", ".join("[" + ", ".join(r) + "]" for r in outcome) + "]"
     return (f"def {name} : Counterexample :=\n  {{ inputs := [(\"{ORDERS}\", [" + ", ".join(order(r) for r in rows) + f"])]\n"
             f"    shown := {out}\n    note := \"{note}\"" + (f"\n    cause := some {cause}" if cause else "")
             + ("\n    reference := .early" if early else "") + " }\n")
@@ -475,6 +478,21 @@ class Scenes:
                 check("\n" + FORGED_LINE in note, f"scene 3 ({name}): the JSON report carries the note of the author as written, line break included")
                 check(not any(line.strip().startswith(FORGED_LINE) for line in out.splitlines()) and "\\n" + FORGED_LINE in out,
                       f"scene 3 ({name}): in the text report a line break of the author's note is written as \\n and begins no line")
+
+        project, compiled = self.project("dataform", "scene3-renamed", "Shop"), self.artifact("renamed")
+        self.instruct("scene 3 (renamed)", project, "Shop", compiled)
+        row = [i(1), i(2), i(0), F]
+        # the row below the division has the three columns the subquery selects
+        stated = f'⟨"{cv.VALID_ORDERS}", ⟨[], some 2, [], [some ({i(2)}), some ({i(1)}), some ({i(0)})], .divByZero⟩⟩'
+        body = (data("zeroAmount", [row], None, "The amount is 0.", stated, error=".divByZero")
+                + "\ntheorem zeroAmount_refutes : runRefutes Shop.Goals.model [] [] zeroAmount :=\n  " + RUN_COMPUTED + "\n")
+        write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", RUN_ID, "zeroAmount", kind=RUN_KIND)]))
+        code, out, report, jout = self.verify("scene 3 (renamed)", project, compiled)
+        c = (((report.get("counterexamples") or [{}])[0].get("content") or {}).get("outcome") or {}).get("cause") or {}
+        words = [f"{ORDERS}.customer_id", f"{ORDERS}.amount_cents"]
+        check(code == 1 and c.get("confirmedByKernel") is True and [o.get("text") for o in c.get("operands") or []] == words
+              and (c.get("place") or {}).get("callText") == f"DIV({', '.join(words)})",
+              f"scene 3 (renamed): a column the SQL calls otherwise is named with its table (exit {code}, {c!r})")
 
     def scene4(self):
         print("scene 4: candidates whose input does not satisfy the declared premises are refused")

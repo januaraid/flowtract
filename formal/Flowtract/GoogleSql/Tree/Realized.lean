@@ -2,6 +2,7 @@ import Flowtract.GoogleSql.Tree.RealTree
 import Flowtract.GoogleSql.Tree.Near
 import Flowtract.GoogleSql.Tree.PipelineRun
 import Flowtract.GoogleSql.Core.Written
+import Flowtract.GoogleSql.Core.Cause
 
 /-!
 # Flowtract.GoogleSql.Tree.Realized — a success of the pipeline as written is one the trees permit
@@ -380,5 +381,36 @@ theorem Pipeline.realized {nodes : List Node} {target : String} {cl : Closure} (
       rw [show (Except.ok t' >>= x.stmt.written) = .ok (t'.filterMap (Core.Row.write · x.stmt.types)) by
         simp only [Bind.bind, Except.bind, Stmt.written, hw]] at h11
       exact .content h4 (content_perm ((h9.filterMap _).trans hp.symm) hi h11)
+
+/-- **The target of a converted pipeline has a run**: it is a table of the closure, or a view of a closure of views. -/
+theorem Pipeline.conv_target {nodes : List Node} {target : String} {cl : Closure} (h : Pipeline.conv D nodes target = .ok cl) :
+    cl.HasTarget target := by
+  unfold Pipeline.conv at h
+  split at h
+  · rw [bind_ok] at h; obtain ⟨_, h, -⟩ := h; simp at h
+  · rename_i x hx'
+    simp only [refuse_else] at h
+    obtain ⟨hv, h⟩ := h
+    have hmem := List.mem_of_find?_eq_some hx'
+    obtain rfl : x.name = target := by simpa using List.find?_some hx'
+    obtain ⟨n1, -, -⟩ := nodesConv_names _ h
+    unfold Closure.HasTarget
+    cases hb : x.isView with
+    | false =>
+      have hm : (x.name, false) ∈ cl.map fun x => (x.1, x.2.isView) := by rw [n1, ← hb]; exact List.mem_map_of_mem hmem
+      obtain ⟨y, hy, e⟩ := List.mem_map.1 hm
+      obtain ⟨e1, e2⟩ := Prod.mk.inj e
+      have g1 : cl.all (·.2.isView) = false := List.all_eq_false.2 ⟨y, hy, by simp [e2]⟩
+      simp only [g1, Bool.false_eq_true, ↓reduceIte]
+      exact List.any_eq_true.2 ⟨y, hy, by simp [e1, e2]⟩
+    | true =>
+      have hall : ∀ y ∈ nodes, y.isView = true := by simpa [hb] using hv
+      have g1 : cl.all (·.2.isView) = true := by
+        refine List.all_eq_true.2 fun y hy => ?_
+        have : (y.1, y.2.isView) ∈ nodes.map fun x => (x.name, x.isView) := n1 ▸ List.mem_map_of_mem hy
+        obtain ⟨z, hz, e⟩ := List.mem_map.1 this
+        rw [← (Prod.mk.inj e).2]; exact hall z hz
+      obtain ⟨plan, h1, -⟩ := (nodesConv_view nodes h hall).2 x hmem
+      simp only [g1, ↓reduceIte, h1, Option.isSome_some]
 
 end Flowtract.GoogleSql.Tree

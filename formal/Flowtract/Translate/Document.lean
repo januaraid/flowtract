@@ -175,6 +175,16 @@ def functionsJson (fs : List GoogleSql.Tree.SupportedFunction) : Json :=
   .obj [("note", .str GoogleSql.Tree.supportTableText),
     ("table", .arr (fs.map fun f => .obj [("function", .str f.word), ("signatures", strs (f.signatures.map (·.text)))]))]
 
+/-- **The table for the reference of the catalog**: the same signatures as `functionsJson`, grouped by function and use.
+
+意味: カタログの用語集に載せる、対応している関数の表。`functionsJson` と同じシグネチャを、関数と使い方ごとにまとめる。 -/
+def supportedFunctionsJson (fs : List GoogleSql.Tree.SupportedFunction) : Json :=
+  .obj [("note", .str GoogleSql.Tree.supportTableTextJa),
+    ("table", .arr (fs.flatMap fun f => (f.signatures.map (·.use)).eraseDups.map fun u => .obj [("name", .str f.word),
+      ("use", .str u.text), ("useJa", .str u.words),
+      ("signatures", .arr ((f.signatures.filter (·.use = u)).map fun s =>
+        .obj [("arguments", strs (s.args.map (·.text))), ("result", .str s.result.text)]))]))]
+
 def runtimeJson (r : GoogleSql.Analyzer.Runtime) : Json :=
   .obj [("name", .str r.name), ("version", .str r.version), ("maxWasmStack", nat r.maxWasmStack),
     ("memoryLimit", nat r.memoryLimit), ("fuel", nat r.fuel),

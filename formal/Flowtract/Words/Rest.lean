@@ -140,7 +140,7 @@ reading_phrase contractRefWords (c : Translate.ContractDecl) : "{c}の前提を�
 reading_phrase originNameWords (o : PremiseOrigin) : "{o}の機械可読の名前" := Verify.originName o
 reading_phrase runErrorsWords : "SQL の有効性の前提に含まれないことを述べる文" := Verify.runErrorsStatement
 reading_phrase checksWords (m : Verify.Model) (c : Verify.Counterexample) (b : RunWorld) (st : Nat → Step) : "{b}と選択{st}のもとで、{c}について計算で確かめることが{m}で成り立つ" := c.Checks m b st
-reading_phrase counterexampleWellFormed (m : Verify.Model) (c : Verify.Counterexample) : "{c}のデータの形は、{m}に合い整っている" note "同じテーブル、同じノードの実行日、同じ呼び出しを 2 回書いていない。" := c.WellFormed m
+reading_phrase counterexampleWellFormed (m : Verify.Model) (c : Verify.Counterexample) : "{c}のデータの形は、{m}に合い整っている" note "同じテーブル、同じノードの実行日、同じ呼び出しを 2 回書いていない。示すエラーは、実行計画の不備を表す種類ではない。" := c.WellFormed m
 reading_phrase showsBWords (m : Verify.Model) (c : Verify.Counterexample) (st : Nat → Step) (w : RunWorld) : "{w}と選択{st}での{m}の実行が{c}のとおりかどうか" := c.showsB m st w
 reading_phrase answerNode (a : Verify.ExternalAnswer) : "{a}の呼び出し元のノード名" := a.node
 reading_phrase answerPlace (a : Verify.ExternalAnswer) : "{a}の呼び出しの計画の中の位置" := a.place
@@ -200,6 +200,9 @@ reading_names Flowtract.GoogleSql.Core.Closure.Goal.tables : "nodes" => "ノー�
 reading_names Flowtract.Verify.satGoal_nil : "all" => "契約の一覧"
 reading_names Flowtract.Verify.postRefutes_written : "all" => "契約の一覧", "as" => "前提の定義一覧", "st" => "各ノードの選択"
 reading_names Flowtract.Verify.runRefutes_written : "all" => "契約の一覧", "as" => "前提の定義一覧", "st" => "各ノードの選択"
+reading_names Flowtract.Verify.runRefutes_placed : "all" => "契約の一覧", "as" => "前提の定義一覧", "st" => "各ノードの選択", "base" => "元の世界"
+reading_names Flowtract.GoogleSql.Core.Closure.causes_all : "target" => "対象テーブル名", "st" => "各ノードの選択"
+reading_names Flowtract.GoogleSql.Core.EDen.safeCall_spec : "f" => "関数", "as" => "引数の評価結果"
 reading_names Flowtract.GoogleSql.Core.Closure.causes_err : "target" => "対象テーブル名", "st" => "各ノードの選択"
 reading_names Flowtract.Verify.Counterexample.Presents.answers : "all" => "契約の一覧", "as" => "前提の定義一覧", "base" => "元の世界", "st" => "各ノードの選択", "other" => "別の選択"
 reading_names Flowtract.Verify.Counterexample.presents_of : "all" => "契約の一覧", "as" => "前提の定義一覧", "base" => "元の世界", "st" => "各ノードの選択", "other" => "別の選択"
@@ -292,6 +295,7 @@ reading_phrase savedImplementationIn (j : Adapter.Json) : "{j}に書かれた実
 reading_phrase quoteWords (s : String) : "{s}を JSON の文字列の書き方で書いたもの" := Translate.quote s
 
 reading_names Flowtract.Verify.counterexample_run : "U" => "対象外型", "sha" => "ハッシュ関数", "toFile" => "ファイル出力指定", "all" => "契約定数", "as" => "前提一覧", "st" => "エンジン選択", "F" => "全列入力"
+reading_names Flowtract.Verify.counterexample_error_placed : "sha" => "ハッシュ関数", "toFile" => "ファイル出力指定", "all" => "契約定数", "as" => "前提一覧", "st" => "エンジン選択", "base" => "元の世界"
 reading_names Flowtract.Verify.counterexample_run_failed : "U" => "対象外型", "sha" => "ハッシュ関数", "toFile" => "ファイル出力指定", "all" => "契約定数", "as" => "前提一覧", "st" => "エンジン選択", "F" => "全列入力", "base" => "元の世界"
 reading_names Flowtract.Verify.callOf_fact : "all" => "契約定数", "as" => "前提一覧", "base" => "元の世界", "st" => "エンジン選択", "other" => "別の世界"
 reading_names Flowtract.Verify.sourceOf_fact : "all" => "契約定数", "as" => "前提一覧", "base" => "元の世界", "st" => "エンジン選択"

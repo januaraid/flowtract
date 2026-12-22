@@ -799,8 +799,8 @@ formal model. What it rests on and does not establish:
   normal execution; IF, CASE, the `SAFE.` form or a stated assumption on the input do. IF, CASE, COALESCE, AND and OR do not protect a
   subquery or an external call inside them, nor the operand of `IN (SELECT …)`: the model computes these beside the row and permits
   their failure. The documentation does not exclude it; on BigQuery, IN, EXISTS and ARRAY subqueries failed so in a finite number of
-  trials, while others (scalar subqueries) did not, which narrows nothing. A failure in a pipeline with such an expression is
-  therefore never reported as one of the evaluation as written (`Verify.Counterexample.MayClaimWritten`). The report says so in place
+  trials, while others (scalar subqueries) did not, which narrows nothing. A run in which such a subquery, call or operand fails
+  is therefore never reported as one of the evaluation as written (`Verify.Counterexample.WrittenShows`). The report says so in place
   (`Verify.droppedRowLimit`).
 * **The build of the user's Lean project (E3).** The requirement system, the statements,
   the assumptions, the evidence and the proofs are read from compiled modules, and

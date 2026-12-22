@@ -671,6 +671,12 @@ def tableColumnsOf (i : Input) (table : String) : List String × List String :=
     | some n => (n.columns.map (·.1), n.columns.map (·.2.text))
     | none => ([], [])
 
+/-- 意味: ノードの文が、読む列をどれもテーブルでの名前で呼ぶこと（`ownNames`）。 -/
+def ownNamesOf (i : Input) (node : String) : Bool :=
+  match i.translation.nodes.find? (·.name == node) with
+  | some n => ownNames ((i.translation.nodes.filter (·.view)).map (·.name)) false n.stmt.scan
+  | none => false
+
 /-- **The stated cause of a failing run as a document.** `confirmed` says whether the
 candidate was confirmed: only then is the cause a confirmed fact.
 
@@ -680,11 +686,11 @@ def causeJson (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleSq
   let source := sourceOf i.model c
   let t := (source.map (tableColumnsOf i)).getD ([], [])
   .obj ([("confirmedByKernel", .bool confirmed)] ++
-    causeMembers i.model (fun n => (tableColumnsOf i n).1) (nodeColumns i c.node) cx c ++
+    causeMembers i.model (ownNamesOf i c.node) (fun n => (tableColumnsOf i n).1) (nodeColumns i c.node) cx c ++
     -- the table the row is a row of (`sourceOf_fact`), and its columns
     [("sourceTable", optStr source), ("rowColumns", strs t.1), ("rowColumnTypes", strs t.2)] ++
     [("text", .str (if confirmed then causeScope
-      else "Stated by the author of the candidate. The candidate was NOT confirmed, so this cause is not a confirmed fact."))])
+      else "Stated by the author of the candidate. The candidate was NOT confirmed, so this cause is not a confirmed fact.")), ("namesText", .str namesScope)])
 
 /-- 意味: 反例が仮定した、外部の処理の答え 1 つの文書。答えが失敗なら `failure`。 -/
 def answerJson (x : ExternalAnswer) : Json :=
@@ -699,7 +705,7 @@ def answerJson (x : ExternalAnswer) : Json :=
 意味: 反例の実行が、条件を早く評価することに頼るかどうかを述べた文。頼る場合は、実際の BigQuery で起こるとは限らない理由になる。 -/
 def referenceText : Reference → String
   | .written => "The same is shown by the run that evaluates every condition where the query has it; it does not rest on an earlier evaluation."
-  | .early => "The run may rest on the rule of the formal model that BigQuery may evaluate a condition or an expression earlier than the query has it, for example an expression on a row that a condition drops, or a subquery or an external call inside an IF, CASE, AND or OR that does not need it. The data do not claim that the evaluation in the written order shows the same; for a run-time error such a claim is not accepted where an expression of the pipeline contains a subquery or an external call. The documentation of BigQuery does not exclude such an evaluation; whether it happens for this SQL is not known."
+  | .early => "The run may rest on the rule of the formal model that BigQuery may evaluate a condition or an expression earlier than the query has it, for example an expression on a row that a condition drops, or a subquery or an external call inside an IF, CASE, AND or OR that does not need it. The data do not claim that the evaluation in the written order shows the same; where a subquery or an external call inside an expression fails in the run, such a claim is not accepted. The documentation of BigQuery does not exclude such an evaluation; whether it happens for this SQL is not known."
 
 /-- 意味: 条件の評価の位置についての主張の、機械可読の名前。 -/
 def referenceCode : Reference → String
@@ -1586,10 +1592,10 @@ def factProblems (i : Input) (role : String) (f : TheoremFact) : List String :=
 def causeLines (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleSql.Core.NodeCause) : List String :=
   [(if confirmed then "          cause CONFIRMED by the kernel (one cause, not the only possible one): "
      else "          cause stated by the author (NOT confirmed): ") ++
-      "node " ++ c.node ++ "; " ++ placeText i.model (fun n => (tableColumnsOf i n).1) (nodeColumns i c.node) cx c ++
+      "node " ++ c.node ++ "; " ++ placeText i.model (ownNamesOf i c.node) (fun n => (tableColumnsOf i n).1) (nodeColumns i c.node) cx c ++
       (if c.at_.row.isEmpty then "" else "; row (" ++ ", ".intercalate (c.at_.row.map cellText) ++ ")") ++
       "; error: " ++ errorText c.at_.err] ++
-  (if confirmed then ["          " ++ causeScope] else [])
+  (if confirmed then ["          " ++ causeScope] else []) ++ ["          " ++ namesScope]
 
 def tableLines (indent : String) (columns : List String) (t : Table) : List String :=
   [indent ++ "columns: " ++ (if columns.isEmpty then "(by position)" else ", ".intercalate columns)] ++

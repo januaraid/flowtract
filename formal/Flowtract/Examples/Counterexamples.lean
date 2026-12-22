@@ -1,5 +1,6 @@
 import Flowtract.Verify.Counterexample
 import Flowtract.GoogleSql.Core.Cases.ChurnScore
+import Flowtract.GoogleSql.Tree.Convert
 
 /-!
 # Flowtract.Examples.Counterexamples — representative counterexamples
@@ -7,6 +8,8 @@ import Flowtract.GoogleSql.Core.Cases.ChurnScore
 * `overflow_refutes` — an overflow in the select list, on a row the filter drops: the run fails in the
   model, and the place of the error is confirmed with it. The failure rests on an early evaluation
   (`overflow_only_early`), and the data say so.
+* `beside_refutes`, `guarded_in_not_written` — a pipeline with a subquery inside an expression: a division that fails in
+  the evaluation as written is confirmed so, one that only the operand of a guarded `IN` meets is not.
 * `null_score_refutes` — a prediction under a contract that permits a NULL score: the counterexample
   names the answer it assumes of the function.
 -/
@@ -36,6 +39,39 @@ theorem overflow_refutes : runRefutes guarded [] [] largest :=
 /-- The claim that the evaluation in the written order fails too is refuted: that run succeeds, without a row. -/
 theorem overflow_only_early : (guarded.written plainWorld largest.db fun _ => {}).ok = true ∧
     (guarded.written plainWorld largest.db fun _ => {}).rows = [] := by decide
+
+/-! ## A failure beside a subquery, and one inside -/
+
+def ten : Expr := .lit .int64 (Value.int 10)
+
+/-- 意味: `raw.t` の列 `x` を読んで `mart.t` を作る、1 つのノードのモデル。 -/
+def readsX (q : Rel) (t : SqlType) : Model where
+  target := "mart.t"
+  inputs := [⟨"raw.t", [⟨"x", .int64, .required, [], none⟩]⟩]
+  nodes := [("mart.t", .table q [t])]
+
+/-- `SELECT DIV(10, x) FROM raw.t WHERE x IN (SELECT x FROM raw.t)` -/
+def beside : Model := readsX (.project [.call .div [ten, .col 0]] (.filter (.col 2) (.apply .scalar 2
+  (GoogleSql.Tree.inSub 1 (.scan "raw.t")) (.project [.col 0, .col 0] (.scan "raw.t"))))) .int64
+
+/-- `SELECT IF(x = 0, FALSE, DIV(10, x) IN (SELECT x FROM raw.t)) FROM raw.t` -/
+def guardedIn : Model := readsX (.project [.ite (.call .eq [.col 0, .lit .int64 (Value.int 0)]) (.lit .bool (Value.bool false)) (.col 2)]
+  (.apply .scalar 2 (GoogleSql.Tree.inSub 1 (.scan "raw.t")) (.project [.col 0, .call .div [ten, .col 0]] (.scan "raw.t")))) .bool
+
+/-- 意味: `x` が 0 の行 1 つで、0 による除算が起こる、というデータ。 -/
+def zero (r : Reference) : Counterexample where
+  inputs := [("raw.t", [[Value.int 0]])]
+  shown := .failure .divByZero
+  reference := r
+
+theorem beside_refutes : runRefutes beside [] [] (zero .written) :=
+  runRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)
+
+theorem guarded_in_refutes : runRefutes guardedIn [] [] (zero .early) :=
+  runRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)
+
+/-- The division that `IF` guards fails beside the row, so the data cannot say that the evaluation as written fails. -/
+theorem guarded_in_not_written : ¬ (zero .written).WrittenShows guardedIn plainWorld fun _ => {} := by decide
 
 /-! ## An answer the contract permits -/
 
