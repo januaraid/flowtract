@@ -92,7 +92,7 @@ reading_noun runWorld : "実行の世界"
 /-! ## Results of a run -/
 
 reading_noun tableOutcome : "実行結果"
-  note "パイプラインを 1 回実行したときの結果。成功（結果のテーブルつき）、実行時エラーによる失敗、停止しない実行（失敗とは別の、結果の得られない実行）、のどれか。" := Outcome Flowtract.GoogleSql.Core.Table
+  note "パイプラインを 1 回実行したときの結果。成功（結果のテーブルつき）、実行時エラーによる失敗、停止しない実行（失敗とは別の、結果の得られない実行）、のどれか。" := Outcome GoogleSql.Core.Table
 reading_phrase succeeded {S : Type} (s : S) : "{s}を出力する成功" := Flowtract.Outcome.success s
 reading_phrase failed {S : Type} : "失敗（実行時エラー）" := @Flowtract.Outcome.failure S
 reading_phrase diverged {S : Type} : "停止しない（失敗とは別に、結果が得られない）こと" := @Flowtract.Outcome.divergence S
