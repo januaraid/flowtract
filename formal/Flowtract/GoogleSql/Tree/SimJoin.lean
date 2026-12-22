@@ -22,29 +22,35 @@ theorem Meets.rows {cols : List Col} {q : Rel} {l : List Asn} (h : Meets w db no
   obtain ⟨t, h1, h2, h3⟩ := h
   exact ⟨t, h1, Each.mono (fun a b h => ⟨h.1, h3 a h.2⟩) (Each.with_mem_left h2)⟩
 
-theorem null_row {h : Head} (hn : (h.cols.map (·.id)).Nodup) : RowIs h.cols (nullRow h) (Core.nulls h.cols.length) := by
-  refine ⟨?_, within_of⟩
-  have : (h.ids.map fun _ => none) = Core.nulls h.cols.length := by simp [Head.ids, Core.nulls, Function.comp_def, List.map_const']
-  unfold nullRow; rw [this]
-  exact reads_of hn (by simp [Core.nulls])
+theorem of_nulls {c : ColId} : ∀ {ids : List ColId}, c ∈ ids → Asn.of ids (ids.map fun _ => none) c = some none
+  | i :: ids, h => by
+    simp only [List.map_cons, Asn.of]
+    split
+    · rfl
+    · rename_i e; exact of_nulls ((List.mem_cons.1 h).resolve_left e)
 
-theorem apart {p q : List Col} (h : ((p ++ q).map (·.id)).Nodup) {r : Asn} (hr : r.Within q) : ∀ c, some c ∈ slots p → r c.id = none := fun c hc => by
+theorem null_row {h : Head} : RowIs h.cols (nullRow h) (Core.nulls h.cols.length) := by
+  refine ⟨⟨by simp [slots, Core.nulls], fun i c hc => ?_⟩, within_of⟩
+  have hc := slots_get.1 hc
+  have hi := (List.getElem?_eq_some_iff.1 hc).1
+  unfold nullRow
+  rw [of_nulls (show c.id ∈ h.ids from List.mem_map.2 ⟨c, List.mem_of_getElem? hc, rfl⟩)]
+  simp [Core.nulls, hi]
+
+theorem apart {p q : List Col} (h : ∀ a ∈ p.map (·.id), a ∉ q.map (·.id)) {r : Asn} (hr : r.Within q) : ∀ c, some c ∈ slots p → r c.id = none := fun c hc => by
   refine hr _ fun hq => ?_
-  rw [List.map_append] at h
   obtain ⟨c', h1, h2⟩ := List.mem_map.1 hc
   cases h2
-  exact (List.nodup_append.1 h).2.2 _ (List.mem_map.2 ⟨_, h1, rfl⟩) _ hq rfl
+  exact h _ (List.mem_map.2 ⟨_, h1, rfl⟩) hq
 
-theorem reads_both {p q : List Col} (h : ((p ++ q).map (·.id)).Nodup) {a b : Asn} {ρa ρb : Row} (ha : RowIs p a ρa) (hb : RowIs q b ρb) :
+theorem reads_both {p q : List Col} (h : ∀ a ∈ p.map (·.id), a ∉ q.map (·.id)) {a b : Asn} {ρa ρb : Row} (ha : RowIs p a ρa) (hb : RowIs q b ρb) :
     Reads (slots (p ++ q)) (a.with b) (ρa ++ ρb) := by
   have := ha.1.with hb.1 (apart h hb.2)
   simpa [slots] using this
 
-theorem reads_swapped {p q : List Col} (h : ((q ++ p).map (·.id)).Nodup) {a b : Asn} {ρa ρb : Row} (ha : RowIs p a ρa) (hb : RowIs q b ρb) :
+theorem reads_swapped {p q : List Col} (h : ∀ a ∈ q.map (·.id), a ∉ p.map (·.id)) {a b : Asn} {ρa ρb : Row} (ha : RowIs p a ρa) (hb : RowIs q b ρb) :
     Reads (slots (q ++ p)) (a.with b) (ρb ++ ρa) := by
-  have hd : ((p ++ q).map (·.id)).Nodup := by
-    rw [List.map_append] at h ⊢; exact (List.perm_append_comm.nodup_iff).1 h
-  have := Reads.with_right ha.1 hb.1 (apart hd hb.2)
+  have := Reads.with_right ha.1 hb.1 (apart (fun a h1 h2 => h a h2 h1) hb.2)
   simpa [slots] using this
 
 theorem all_hits {f : Row → Row → Bool} {ta tb : List Row} {i : Nat} {b : Row} (h : tb[i]? = some b) :
@@ -57,7 +63,7 @@ theorem all_hits {f : Row → Row → Bool} {ta tb : List Row} {i : Nat} {b : Ro
 /-- INNER, LEFT and FULL JOIN. -/
 theorem join_sim {k : String} {jk : Core.JoinKind} {hl hr : Head} {on : Option Expr} {e : Core.Expr} {p q : Rel} {ls rs : List Asn}
     (hk : (k = "INNER" ∧ jk = .inner) ∨ (k = "LEFT" ∧ jk = .left) ∨ (k = "FULL" ∧ jk = .full))
-    (hn : ((hl.cols ++ hr.cols).map (·.id)).Nodup) (hon : OnSim M x o w db node ρo (slots (hl.cols ++ hr.cols)) on e)
+    (hn : ∀ a ∈ hl.cols.map (·.id), a ∉ hr.cols.map (·.id)) (hon : OnSim M x o w db node ρo (slots (hl.cols ++ hr.cols)) on e)
     (hc : (Rel.join jk hl.cols.length hr.cols.length e p q).DocClean w db node ρo)
     (h1 : Meets w db node ρo hl.cols p ls) (h2 : Meets w db node ρo hr.cols q rs) {res}
     (h : Pairs.Ev M x o on (k = "LEFT" ∨ k = "FULL") (nullRow hr) ls rs res) :
@@ -66,11 +72,8 @@ theorem join_sim {k : String} {jk : Core.JoinKind} {hl hr : Head} {on : Option E
         (rs.zipIdx.filter fun b => hits.all fun bs => bs[b.2]? != some true).map fun b => (nullRow hl).with b.1 else []) t := by
   obtain ⟨ta, h3, h4⟩ := h1.rows
   obtain ⟨tb, h5, h6⟩ := h2.rows
-  have hn' := hn
-  rw [List.map_append] at hn'
-  obtain ⟨hnl, hnr, _⟩ := List.nodup_append.1 hn'
   obtain ⟨l, rfl, h7⟩ := pairs_sim (A := RowIs hl.cols) (B := RowIs hr.cols) hon (J := (· ++ ·)) (fun _ _ _ _ ha hb => reads_both hn ha hb)
-    (N := (· ++ Core.nulls hr.cols.length)) (fun _ _ ha => reads_both hn ha (null_row hnr)) h6 h4 (fun a ha b hb => hc.2.2 ta tb h3 h5 a ha b hb) h
+    (N := (· ++ Core.nulls hr.cols.length)) (fun _ _ ha => reads_both hn ha null_row) h6 h4 (fun a ha b hb => hc.2.2 ta tb h3 h5 a ha b hb) h
   refine ⟨_, _, rfl, _, ⟨ta, tb, h3, h5, .refl _⟩, ?_⟩
   unfold Core.joinRows
   have hw : jk.outerLeft = decide (k = "LEFT" ∨ k = "FULL") ∧ (jk.outerRight = true ↔ k = "RIGHT" ∨ k = "FULL") := by
@@ -80,7 +83,7 @@ theorem join_sim {k : String} {jk : Core.JoinKind} {hl hr : Head} {on : Option E
   · simp only [hw.2]
     split
     · refine unmatched_sim (B := RowIs hr.cols) (F := fun b => (nullRow hl).with b) (G := (Core.nulls hl.cols.length ++ ·))
-        (fun _ _ hb => reads_both hn (null_row hnl) hb) 0 h6 (g := fun i => (ta.map fun ρa => tb.map fun ρb => (valOf w.env ρo (ρa ++ ρb) e).isTrue).all fun bs => bs[i]? != some true) ?_
+        (fun _ _ hb => reads_both hn null_row hb) 0 h6 (g := fun i => (ta.map fun ρa => tb.map fun ρb => (valOf w.env ρo (ρa ++ ρb) e).isTrue).all fun bs => bs[i]? != some true) ?_
       intro i ρ hi
       rw [Nat.zero_add]
       exact all_hits (f := fun ρa ρb => (valOf w.env ρo (ρa ++ ρb) e).isTrue) hi
@@ -88,7 +91,7 @@ theorem join_sim {k : String} {jk : Core.JoinKind} {hl hr : Head} {on : Option E
 
 /-- RIGHT JOIN, written as LEFT JOIN of the other side. -/
 theorem join_right_sim {hl hr : Head} {on : Option Expr} {e : Core.Expr} {p q : Rel} {ls rs : List Asn}
-    (hn : ((hr.cols ++ hl.cols).map (·.id)).Nodup) (hon : OnSim M x o w db node ρo (slots (hr.cols ++ hl.cols)) on e)
+    (hn : ∀ a ∈ hr.cols.map (·.id), a ∉ hl.cols.map (·.id)) (hon : OnSim M x o w db node ρo (slots (hr.cols ++ hl.cols)) on e)
     (hc : (Rel.join .left hr.cols.length hl.cols.length e q p).DocClean w db node ρo)
     (h1 : Meets w db node ρo hl.cols p ls) (h2 : Meets w db node ρo hr.cols q rs) {res} {n : Asn}
     (h : Pairs.Ev M x o on false n ls rs res) :
@@ -96,9 +99,6 @@ theorem join_right_sim {hl hr : Head} {on : Option Expr} {e : Core.Expr} {p q : 
       Rows (slots (hr.cols ++ hl.cols)) (ps ++ (rs.zipIdx.filter fun b => hits.all fun bs => bs[b.2]? != some true).map fun b => (nullRow hl).with b.1) t := by
   obtain ⟨ta, h3, h4⟩ := h1.rows
   obtain ⟨tb, h5, h6⟩ := h2.rows
-  have hn' := hn
-  rw [List.map_append] at hn'
-  obtain ⟨_, hnl, _⟩ := List.nodup_append.1 hn'
   -- without partners nothing is added to a row of the left side, so any row does for `n`
   have hnone : Pairs.Ev M x o on false (nullRow hr) ls rs res := by
     clear hc h1 h2 h3 h4 h5 h6 hon
@@ -112,11 +112,11 @@ theorem join_right_sim {hl hr : Head} {on : Option Expr} {e : Core.Expr} {p q : 
       | cons h h' => subst hk; exact .cons h (ih h')
       | err hm h => exact .err hm h
   obtain ⟨l, rfl, h7⟩ := pairs_sim (A := RowIs hl.cols) (B := RowIs hr.cols) hon (J := fun a b => b ++ a) (fun _ _ _ _ ha hb => reads_swapped hn ha hb)
-    (N := fun a => Core.nulls hr.cols.length ++ a) (fun _ _ ha => reads_swapped hn ha (null_row (List.nodup_append.1 hn').1)) h6 h4
+    (N := fun a => Core.nulls hr.cols.length ++ a) (fun _ _ ha => reads_swapped hn ha null_row) h6 h4
     (fun a ha b hb => hc.2.2 tb ta h5 h3 b hb a ha) hnone
   have h8 := Each.append h7 (unmatched_sim (B := RowIs hr.cols) (F := fun b => (nullRow hl).with b) (G := (· ++ Core.nulls hl.cols.length))
     (h := fun ρb => ta.all fun ρa => !(valOf w.env ρo (ρb ++ ρa) e).isTrue)
-    (fun _ _ hb => reads_swapped hn (null_row hnl) hb) 0 h6 (g := fun i => (ta.map fun ρa => tb.map fun ρb => (valOf w.env ρo (ρb ++ ρa) e).isTrue).all fun bs => bs[i]? != some true) (by
+    (fun _ _ hb => reads_swapped hn null_row hb) 0 h6 (g := fun i => (ta.map fun ρa => tb.map fun ρb => (valOf w.env ρo (ρb ++ ρa) e).isTrue).all fun bs => bs[i]? != some true) (by
       intro i ρ hi
       rw [Nat.zero_add]
       exact all_hits (f := fun ρa ρb => (valOf w.env ρo (ρb ++ ρa) e).isTrue) hi))

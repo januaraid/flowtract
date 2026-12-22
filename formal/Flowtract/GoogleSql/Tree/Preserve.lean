@@ -40,7 +40,7 @@ theorem conv_cols {W : Withs} {O : Outer} {s : Scan} {P : Plan} (h : s.conv D W 
       obtain ⟨_, _, _, h1, h⟩ := h; exact checked_pick h1 h
     | cons c cs =>
       simp only [Scan.conv, bind_ok, refuse_else, bad_else] at h
-      obtain ⟨_, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_cols h
+      obtain ⟨_, _, _, _, _, _, _, _, h⟩ := h; exact checked_cols h
   | join hd k l r on u =>
     simp only [Scan.conv, bind_ok, bad_else] at h
     obtain ⟨_, _, _, _, _, _, _, _, h1, h⟩ := h; exact checked_pick h1 h
@@ -366,7 +366,7 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     exact same_node (Scan.sim hx i h1) h3 h
   | .project hd (c :: cs) i, _, h => by
     simp only [Scan.conv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨q, h1, ⟨es, hs⟩, h2, h3, h4, h5, out, h6, h⟩ := h
+    obtain ⟨q, h1, ⟨es, hs⟩, h2, h4, h5, out, h6, h⟩ := h
     have h5 : ((c :: cs).map (·.1)).all (hd.cols.contains ·) = true := by revert h5; cases ((c :: cs).map (·.1)).all (hd.cols.contains ·) <;> simp
     exact project_node (Scan.sim hx i h1) (fun hO => (Computed.sim hx hO (c :: cs) h2).1) (by simpa using h4)
       (fun c hc => by simpa using List.all_eq_true.1 h5 c hc) h6 h
@@ -403,7 +403,8 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
   | .array hd i [a] [c] off on out, _, h => by
     simp only [Scan.conv, bind_ok, bad_else] at h
     obtain ⟨q, h1, ⟨e, hs⟩, h2, h3, p, h4, P0, h5, h⟩ := h
-    exact array_node (Input.sim hx i h1) (fun hO => Expr.sim hx hO a h2) (by simpa using h3) (fun hO => Cond.sim hx hO on h4) h5 h
+    simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at h3
+    exact array_node (Input.sim hx i h1) (fun hO => Expr.sim hx hO a h2) h3.1 h3.2 (fun hO => Cond.sim hx hO on h4) h5 h
   | .array hd i [] _ off on out, _, h | .array hd i (_ :: _ :: _) _ off on out, _, h | .array hd i [_] [] off on out, _, h
   | .array hd i [_] (_ :: _ :: _) off on out, _, h => by simp [Scan.conv, bind_ok] at h
   | .withs hd es q, _, h => by

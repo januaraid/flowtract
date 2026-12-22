@@ -166,11 +166,9 @@ theorem range_col {ρ : Row} : Core.rowOf (Core.exprsOf w.env ρo.full ((List.ra
 theorem pick_ok {cols : List Col} {q : Rel} {P : Plan} (h : pick cur cols q = .ok P) : P.cols = cols ∧
     ∃ is, Each (fun c i => place cur c = .ok i) cols is ∧ P.rel = if is = List.range cur.length then q else .project (is.map .col) q := by
   unfold pick at h
-  split at h
-  · simp [bind_ok] at h
-  · simp only [bind_ok, Except.ok.injEq] at h
-    obtain ⟨is, h1, rfl⟩ := h
-    exact ⟨rfl, is, mapM_ok h1, rfl⟩
+  simp only [bind_ok, Except.ok.injEq] at h
+  obtain ⟨is, h1, rfl⟩ := h
+  exact ⟨rfl, is, mapM_ok h1, rfl⟩
 
 /-- `Reorder cur q cols q'`: `q'` passes on the columns `cols` of `q`, which has the columns `cur`. -/
 theorem reorder {cols : List Col} {q q' : Rel} {is : List Nat} (hp : Each (fun c i => place cur c = .ok i) cols is)
@@ -278,6 +276,8 @@ theorem findIdx_self {c : Col} : ∀ {cs : List Col} {i : Nat}, (cs.map (·.id))
     have h' : cs[i]? = some c := by simpa using h
     have : a.id ≠ c.id := fun e => hn.1 (List.mem_map.2 ⟨c, List.mem_of_getElem? h', e.symm⟩)
     rw [List.findIdx?_cons, findIdx_self hn.2 h']; simp [this]
+
+theorem separate_ids {p q : List Col} : separateIds p q = true ↔ ∀ a ∈ p.map (·.id), a ∉ q.map (·.id) := by simp only [separateIds, decide_eq_true_eq]
 
 theorem distinct_nodup {cs : List Col} : distinctIds cs = true ↔ (cs.map (·.id)).Nodup := by simp [distinctIds]
 

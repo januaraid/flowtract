@@ -292,18 +292,18 @@ def check_valid_orders_of(r, tmp, answers, fw):
     literals = []
     def walk(x):
         if isinstance(x, dict):
-            if x.get("kind") == "literal":
-                literals.append(x)
+            if x.get("kind") == "lit" and x.get("type") == {"kind": "int64"}:
+                literals.append(x.get("value"))
             for v in x.values():
                 walk(v)
         elif isinstance(x, list):
             for v in x:
                 walk(v)
     walk(doc.get("nodes"))
-    int64 = [x for x in literals if x.get("type") == "INT64" and x.get("value") is not None]
-    check(doc.get("schema") == "flowtract-translate-output/2" and len(int64) > 0
+    int64 = [x for x in literals if x is not None]
+    check(doc.get("schema") == "flowtract-translate-output/3" and len(int64) > 0
           and all(isinstance(x["value"], str) and x["value"].lstrip("-").isdigit() for x in int64),
-          f"{fw}: the answer is the format flowtract-translate-output/2, and every INT64 constant of a query is a text of decimal digits ({[x.get('value') for x in int64][:3]!r})")
+          f"{fw}: the answer is the format flowtract-translate-output/3, and every INT64 constant of a query is a text of decimal digits ({[x.get('value') for x in int64][:3]!r})")
     first = str(doc.get("message", "")).split(".")[0].upper()
     check("NO VERIFICATION" in first, f"{fw}: the message begins with the statement that nothing was verified")
     check(doc.get("target") == VALID_ORDERS and isinstance(doc.get("outsidePremises"), list) and len(doc["outsidePremises"]) > 0
