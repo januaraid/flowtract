@@ -1486,7 +1486,7 @@ def goalOwner (i : Input) (g : GoalTerm) : String :=
   if owners.isEmpty then "" else " (the goal of " ++ ", ".intercalate (owners.map (·.id)) ++ ")"
 
 /-- 意味: 前提の並びだけが違う目標に添える文。どの役割の定理にも当てはまる。 -/
-def sameAssumptions : String := ". The list of assumptions has to be exactly the one of the goal, in that order"
+def sameAssumptions : String := ". The list of assumptions has to be exactly the one of the goal, in that order: a proof that uses assumptions names them in the field `used` of its evidence item (`used := [``<assumption>, …]`; without the field: none)"
 
 /-- Why a theorem the kernel accepted is not a proof of its goal, as far as the type of the
 theorem was read (`Aids.states`).
@@ -2172,6 +2172,7 @@ def requirementPackageJson (p : Assist.Package) (current : Option Spec.System)
     ("otherTargets", strs otherTargets),
     ("unformalizedConditions", strs ((current.map (·.unformalized)).getD [])),
     ("problems", strs problems),
+    ("functions", Translate.functionsJson p.functions),
     ("definitions", .arr (p.definitions.map materialJson)),
     ("statements", .arr (p.statements.map materialJson)),
     ("undeterminedDependencies", strs p.undetermined),
@@ -2217,6 +2218,7 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
       "a decision by compiled code instead of the kernel", "a definition that bypasses the kernel",
       "changing the generated module", "changing a statement or an assumption in order to make a proof pass",
       "code in a proof file that, while the file is built, writes or replaces files, starts programs or changes anything outside the proof"]),
+    ("functions", Translate.functionsJson p.functions),
     ("definitions", .arr (p.definitions.map materialJson)),
     ("statements", .arr (p.statements.map materialJson)),
     ("undeterminedDependencies", strs p.undetermined),

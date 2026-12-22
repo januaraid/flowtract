@@ -2939,7 +2939,7 @@ def requirements : List Entry := [
             who := "検証できる形に SQL を書こうとしているデータ開発者"
             situation := "並べ替えや集約のほかに、珍しい関数も使っている"
             wants := "変換が通ったなら、どの部分も意味が分かったうえで検証されると知る" }
-          outOfScope := "対応している書き方のすべてを、1 つの条件として述べること。どの構文を読むかは読み取りの規則の表が決める（対応している関数は REQ-33）。"
+          outOfScope := "対応している書き方のすべてを、1 つの条件として述べること。どの構文を読むかは読み取りの規則の表が決める。意味を持つ SQL でも、副問い合わせの置き場所などによっては変換が断るので、「ちょうどそのとき」とは述べない。関数の呼び出しについては、受け付ける型の組を過不足なく述べる（REQ-33）。"
           technical := "許される実行があることは step_run、全体に型が付くことは step_checked、外部の処理のどの呼び出しにも契約があることは step_contracts が述べる。" },
         statements := [``Flowtract.Translate.step_run, ``Flowtract.Translate.step_checked, ``Flowtract.Translate.step_contracts] },
       { title := "依存閉包が対応範囲に無い依頼は、どんな証拠があっても、検証が成立しない", description := { summary := "閉包のどこかのノードに、意味を定めていない更新方式や、型の付かないクエリがある場合を含む。",
@@ -3080,8 +3080,8 @@ def requirements : List Entry := [
           limits := "実際の BigQuery が、許される失敗のすべてを起こすわけではない。"
           trust := "ここで許すもののほかに、BigQuery が早く計算して失敗することは無いこと。" },
         statements := [``Flowtract.GoogleSql.Core.Cases.EarlyFailures.shares_refuted, ``Flowtract.GoogleSql.Core.Cases.EarlyFailures.running_refuted, ``Flowtract.GoogleSql.Core.Cases.EarlyFailures.positive_refuted, ``Flowtract.GoogleSql.Core.Cases.EarlyFailures.outside_refuted] },
-      { title := "AND・OR の片方の項が失敗するとき、もう片方の値にかかわらず、失敗を許される結果とする", description := { scene := some { who := "データパイプラインの開発者", situation := "WHERE に、失敗しうる式と、それを避けるための条件を AND で並べた", wants := "条件が先に評価されるとは限らないことを前提に、要件が成り立つかを知る" }, summary := "AND と OR は、項を書いた順に評価するとは限らない。ある項が失敗しうるなら、ほかの項が結果を決める値（AND の FALSE、OR の TRUE）でも、全体の失敗を許す。全体が失敗しないのは、どの項も失敗せず、BOOL か NULL になるとき、ちょうどそのときである。", technical := "失敗のほかに、値になる結果も許す: 結果を決める値の項があればその値、無くて NULL の項があれば NULL である。", notes := "NULL と失敗の組で NULL も許すのは、実際の BigQuery で観測した挙動に合わせたものである。有限回の観測であり、証明ではない。", trust := "BigQuery が、ここで許した結果以外の結果を返さないこと。" },
-        statements := [``Flowtract.GoogleSql.Core.EDen.conn_errs_nil] },
+      { title := "AND・OR の片方の項が失敗するとき、もう片方の値にかかわらず失敗を許し、もう片方が結果を決める値か NULL なら、その値も許される結果とする", description := { scene := some { who := "データパイプラインの開発者", situation := "WHERE に、失敗しうる式と、それを避けるための条件を AND で並べた", wants := "条件が先に評価されるとは限らないことを前提に、要件が成り立つかを知る" }, summary := "AND と OR は、項を書いた順に評価するとは限らない。ある項が失敗しうるなら、ほかの項が結果を決める値（AND の FALSE、OR の TRUE）でも、全体の失敗を許す。同時に、結果を決める値の項があればその値を、無くて NULL の項があれば NULL を、許される結果とする。どちらの項も無ければ、許される結果は失敗だけである。全体が失敗しないのは、どの項も失敗せず、BOOL か NULL になるとき、ちょうどそのときである。", notes := "NULL と失敗の組で NULL も許すのは、実際の BigQuery で観測した挙動に合わせたものである。有限回の観測であり、証明ではない。", trust := "BigQuery が、ここで許した結果以外の結果を返さないこと。" },
+        statements := [``Flowtract.GoogleSql.Core.EDen.conn_errs_nil, ``Flowtract.GoogleSql.Core.EDen.conn_decided, ``Flowtract.GoogleSql.Core.EDen.conn_null, ``Flowtract.GoogleSql.Core.EDen.conn_fails] },
       { title := "増分更新のノードの意味は、コードが許す実行のすべてである: 初回の作成は作成のクエリの結果、増分実行は増分クエリの結果を宣言された更新方式で更新前の状態に適用したもの、全件更新が許されていれば全件更新のクエリ（別に持たなければ作成のクエリ）の結果でもよく、ある実行が全件更新かどうかは入力に含めない", description := { scene := some { who := "増分更新のテーブルを、いずれ検証したい開発者", situation := "普段は増分で更新し、ときどき全件更新でテーブルを作り直す", wants := "対応したときには、増分実行でも全件更新でも要件が成り立つことを、どちらも示す必要があると知る" }, summary := [.paragraph "検証するのは特定の実行時点の処理ではなく、パイプラインとして定義されたコード全体の振る舞いであり、実行時の全件更新の指定によって検証の範囲を狭めない。更新前の状態は入力のデータベースの一部で、通常の入力テーブルとも、実行後の状態とも別のものである。「テーブルがまだ無い」と「テーブルがあって 0 行」は別の状態として区別する。", .paragraph "テーブルが既にあるとき、許される結果は、増分実行の結果と、全件更新が許されていれば全件更新のクエリの結果の両方であり、それだけである。テーブルがまだ無いとき、許される結果は、作成のクエリの結果と、全件更新が許されていて全件更新のクエリを別に持てばその結果である（全件更新の指定を付けた実行は、テーブルが無くても全件更新のクエリを評価する）。全件更新のクエリを別に持たなければ、作成のクエリの結果だけである。したがって、増分更新のテーブルについての命題は、ノードが持つすべてのクエリについて成り立たなければ証明できず、一部のクエリだけでは成立しない。全件更新を許すかどうかは、実行の設定ではなく、プロジェクトのコードの宣言である: 全件更新を行わないと宣言されたノード（Dataform の protected、dbt の full_refresh: false に当たる）では、既にあるテーブルへの実行は増分実行だけであり、宣言が無ければ全件更新は許される。上流の増分更新のノードにも同じ意味を使う。", .paragraph "増分クエリは、更新前の状態を含む入力で評価される。", .paragraph "専用の検証方式は無く、要件は、ほかのノードと同じく、入力（更新前の状態を含む）と結果（実行後の最終状態）についての命題として書き、同じ証明目標と同じ検査で確かめる。全件更新をいつ行うかは Flowtract が決めることではなく、入力にも含まれない。"], technical := [.paragraph "増分更新のノードは、全件更新のクエリを、作成のクエリとは別の構成要素として持てる（Incremental.refresh。dbt は全件更新の指定のもとでモデルをもう一度展開するため。Dataform は持たず、作成のクエリで作り直す）。", .paragraph "作成のクエリと全件更新のクエリは、自分のテーブルを存在しないものとした入力で評価し、その結果は自分のテーブルの更新前の状態に依らない（上流の増分更新のノードのテーブルの状態には依りうる）。", .paragraph "パイプライン全体の実行でも、ノードの名前が重複しなければ、対象のノードが見る自分のテーブルは、入力のデータベースのもの（更新前の状態）のままであり、パイプラインの結果である対象テーブルは、そのノードの実行の結果である。検証が成立したときは、ノードの名前は重複せず、対象テーブルのノードが閉包にあるので、要件の文が入力のデータベースの対象テーブルとして述べる更新前の状態は、対象のノードの意味が使う更新前の状態と同じものである。"], limits := "製品は、いまは増分更新のノードを含む依存閉包を扱わない。translate、instruct、check（証明の検査）、verify は、対応範囲外（終了コード 4）として断る。ここで述べるのは、形式モデルでの意味である。全件更新では既にあるテーブルの内容が捨てられること、既にあるテーブルの列や設定が違う場合の実際の挙動の違いは、形式モデルは表さない。" },
         statements := [``Flowtract.Pipeline.nodeSem_creation, ``Flowtract.Pipeline.nodeSem_existing, ``Flowtract.Pipeline.nodeSem_incremental, ``Flowtract.Pipeline.nodeSem_allowed_iff, ``Flowtract.Pipeline.fullRefresh_is_creation, ``Flowtract.Pipeline.runDag_frame, ``Flowtract.Pipeline.runDag_node_prestate, ``Flowtract.Pipeline.dagSem_target_prestate, ``Flowtract.verify_target_prestate, ``Flowtract.Pipeline.nodeSem_absent] },
       { title := "更新方式「追加」の適用は、増分クエリが成功したなら必ず成功し、最終状態は、更新前の行と増分クエリの結果の行を合わせたものである", description := { summary := "ここで言う成功は、増分クエリの結果を更新前の状態に適用する段階のものである。増分クエリそのものが失敗すれば、ノードの実行は失敗する（ノードの実行が必ず成功するとは述べない）。多重集合としての和であり（順序を除く）、重複は調べない。更新前の行はすべて最終状態に残る。",
@@ -3202,12 +3202,12 @@ def requirements : List Entry := [
     shape := .several,
     purpose := "ある関数が対応済みと表示されていても、それが変換の実際の動きと違えば、利用者は、検証できないものを検証できると思い込んで SQL や要件を書き始める。関数の一部の引数の型だけに対応している場合に、関数全体が対応済みと読まれるときも同じである。そこで、対応している関数の一覧は、変換が使う表そのものから作り、一覧にあることが何を意味するかを、根拠のある範囲だけで示す。",
     description := {
-      summary := "Flowtract が意味を定めている関数の一覧。一覧は形式仕様に置き、カタログと操作 describe の答えで読む。検証報告ごとには載せない。"
-      scope := [.list ["解析器が答える関数の名前についての一覧に限る。1 つのプロジェクトのどこが対応範囲に無いかは、変換が断るときの理由（REQ-31）が示す。"]]
+      summary := "Flowtract が意味を定めている関数の一覧と、関数ごとに受け付ける引数と結果の型の表。形式仕様に置き、カタログ、操作 describe の答え、外部 AI への作業パッケージで読む。検証報告ごとには載せない。"
+      scope := [.list ["解析器が答える関数の名前と、その呼び出しの型についての一覧に限る。1 つのプロジェクトのどこが対応範囲に無いかは、変換が断るときの理由（REQ-31）が示す。"]]
       outOfScope := [.list ["関数の意味の定義が、GoogleSQL の実際の仕様を正しく記述していること。", "一覧に無い関数が、製品全体の対象外であること。意味を定めていないだけで、外部の処理としての契約を宣言して扱える場合もある（REQ-53）。"]]
       trust := [.list ["解析器が、関数を公式の名前で答えること。"]]
       limits := [.list [
-        "一覧が載せるのは関数の名前である。どの引数の型を受け付けるかと、構文、ノードの種類、実行設定の対応状況は、一覧になっていない。"]] },
+        "一覧と表が載せるのは、関数の名前と、引数と結果の型である。CAST、構文、ノードの種類、実行設定の対応状況は、表になっていない。"]] },
     guarantees := [
       { title := "一覧に載る関数は、変換が意味を引く表にある関数と、過不足なく同じである",
         description := {
@@ -3216,7 +3216,7 @@ def requirements : List Entry := [
             who := "SQL を対応範囲に収めたいデータ開発者"
             situation := "使いたい関数が対応しているかを、書き始める前に調べている"
             wants := "一覧に無ければ、意味が定まっていないと判断する" }
-          limits := "一覧にある関数の呼び出しでも、引数の型や書き方によっては、変換が理由を挙げて断る。" },
+          limits := "一覧にある関数の呼び出しでも、引数の型や書き方によっては、変換が理由を挙げて断る。受け付ける型は、表が示す。" },
         statements := [``Flowtract.SelfDescription.meantName_iff] },
       { title := "対応している関数の一覧は、形式仕様に置いてカタログで示し、検証報告ごとには載せない。対象が対応範囲外のときは、一覧の代わりに、断ったときに箇所と理由を示す（REQ-31）",
         description := {
@@ -3251,8 +3251,19 @@ def requirements : List Entry := [
             situation := "ある関数は、いくつかの例で BigQuery と結果が合っている"
             wants := "例で試しただけでなく、変換の正しさが証明されているかを知る" }
           trust := "関数の意味の定義が、BigQuery の実際の動きと一致すること。有限回の比較で確かめているだけで、証明ではない。" },
-        statements := [``Flowtract.Translate.step_preserved] }],
-    theorems := [``Flowtract.Examples.ReportExample.established_support] },
+        statements := [``Flowtract.Translate.step_preserved] },
+      { title := "関数ごとの表には、変換が受け付ける引数と結果の型の組が、過不足なく載る",
+        description := {
+          summary := "表は、変換そのものを、引数の型の組のそれぞれについて実行して作る。別の表を人が管理することは無い。表にある型の組の呼び出しは変換が受け付け、変換が受け付ける呼び出しの型の組は表にある。"
+          scene := some {
+            who := "証明や SQL を書く外部 AI と、その結果を確かめるデータ開発者"
+            situation := "ABS を INT64 と FLOAT64 に、MAX を日付に使いたいが、どの型まで扱えるかが分からない"
+            wants := "試さずに、受け付ける型の組を表で知る" }
+          limits := "表が調べるのは、引数が 4 つまでで、型が BOOL、INT64、FLOAT64、STRING、DATE、TIMESTAMP、JSON のものと、引数が 2 つまでで、これらの配列を含むものである。それを超えるもの（項の多い AND、OR、CASE、IN など）と STRUCT は載らないが、変換が受け付けるかどうかと型の組との対応は、そこでも同じ命題が述べる。"
+          technical := "対応の 3 つの命題は、契約を宣言していない関数の、行ごと・集約・窓の呼び出しのそれぞれについて、変換の結果に型が付くことと、型の組が受け付けられることを、同値として述べる。"
+          outOfScope := "表にある型の組の呼び出しが、GoogleSQL で正しい SQL であること。それは解析器が先に判定する。" },
+        statements := [``Flowtract.GoogleSql.Tree.supportTable_iff, ``Flowtract.GoogleSql.Tree.call_converted_iff, ``Flowtract.GoogleSql.Tree.aggregate_converted_iff, ``Flowtract.GoogleSql.Tree.window_converted_iff] }],
+    theorems := [``Flowtract.Examples.ReportExample.established_support, ``Flowtract.Assist.package_current] },
   { id := "REQ-43",
     title := "利用者が指定した 2 つの要件の集合を比べ、追加・変更・削除された要件・条件・命題を漏れなく示す",
     category := "要件の記述と閲覧",

@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.Support
 import Flowtract.Adapter.Read
 import Flowtract.GoogleSql.Analyzer.Request
 
@@ -168,6 +169,11 @@ def renderFast (j : Json) : String := renderTo "" j
 def strs (xs : List String) : Json := .arr (xs.map Json.str)
 
 def nat (n : Nat) : Json := .num (toString n)
+
+/-- The table of the supported functions with their signatures, as a document member. -/
+def functionsJson (fs : List GoogleSql.Tree.SupportedFunction) : Json :=
+  .obj [("note", .str GoogleSql.Tree.supportTableText),
+    ("table", .arr (fs.map fun f => .obj [("function", .str f.word), ("signatures", strs (f.signatures.map (·.text)))]))]
 
 def runtimeJson (r : GoogleSql.Analyzer.Runtime) : Json :=
   .obj [("name", .str r.name), ("version", .str r.version), ("maxWasmStack", nat r.maxWasmStack),
