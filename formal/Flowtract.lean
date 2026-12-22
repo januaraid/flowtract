@@ -125,6 +125,9 @@ import Flowtract.GoogleSql.Tree.SimNode
 import Flowtract.GoogleSql.Tree.Pipeline
 import Flowtract.GoogleSql.Tree.Preserve
 import Flowtract.GoogleSql.Tree.PipelineSim
+import Flowtract.GoogleSql.Tree.ProgressParts
+import Flowtract.GoogleSql.Tree.Progress
+import Flowtract.GoogleSql.Tree.PipelineRun
 import Flowtract.GoogleSql.Tree.View
 import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Rule

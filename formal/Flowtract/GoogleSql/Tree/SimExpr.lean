@@ -89,7 +89,7 @@ theorem esim_call {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
     exact ⟨ρ', h1, fun tail hf => (got_error (h2 tail) h4 (Op.expr_value he hf).1).elim⟩
   | conn h => rcases h with ⟨h, _⟩ | ⟨h, _⟩ <;> exact lazy h (by simp [lazyNames])
   | ifTrue h | ifElse h | ifErr h | caseNo h | caseWith h | caseErr h => exact lazy h (by simp [lazyNames])
-  | first h => rcases h with h | h <;> exact lazy h (by simp [lazyNames])
+  | first h | connBad h => rcases h with h | h <;> exact lazy h (by simp [lazyNames])
 
 theorem hoist_last {hs : List Hoist} {h : Hoist} {ρ ρ' : Row} {v : Value} (h1 : Hoists w db node ρo hs ρ ρ') (h2 : h.One w db node ρo ρ' v) :
     Hoists w db node ρo (hs ++ [h]) ρ (ρ' ++ [v]) := h1.append ⟨v, h2, rfl⟩
@@ -126,7 +126,7 @@ theorem esim_extern {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs
     exact (got_error (by simpa using h2 []) h4 (hcl.right h1).1.1).elim
   | conn h => rcases h with ⟨h, _⟩ | ⟨h, _⟩ <;> exact lazy h (by simp [lazyNames])
   | ifTrue h | ifElse h | ifErr h | caseNo h | caseWith h | caseErr h => exact lazy h (by simp [lazyNames])
-  | first h => rcases h with h | h <;> exact lazy h (by simp [lazyNames])
+  | first h | connBad h => rcases h with h | h <;> exact lazy h (by simp [lazyNames])
 
 /-! ## Forms that do not evaluate all operands -/
 
@@ -298,6 +298,20 @@ theorem decides_conn {r : Asn} {as : List Expr} {rs : List Res} {abs : Bool} {re
   · intro d hd; obtain ⟨e, _, rfl⟩ := List.mem_map.1 hd; exact e.eval_good _ _ _
   · rw [List.map_map]; exact h'
 
+theorem decides_connBad {r : Asn} {as : List Expr} {rs : List Res} {abs : Bool} {v : Value} (h : Operands.Ev M x o r as rs)
+    (hm : .ok v ∈ rs) (hv : v.isBoolish = false) : Decides M x o r cur as (fun es => some (.conn abs es)) (.error .typeMismatch) := fun ρ hr => by
+  refine ⟨_, operands_picks hr h, fun {w ρo ρ' es e} he hg => ?_⟩
+  cases he
+  intro hf
+  rw [got_all hg (fine_conn hf).1] at hm
+  obtain ⟨e, he, h1⟩ := List.mem_map.1 hm
+  unfold Fine at hf
+  simp only [Core.Expr.eval, Core.Expr.evalList_eq] at hf
+  have := (Core.EDen.conn_errs_nil.1 hf _ (List.mem_map.2 ⟨e, he, rfl⟩)).2
+  cases h1
+  simp only [valOf] at hv
+  rw [hv] at this; cases this
+
 /-- The forms whose operands are not all evaluated. -/
 theorem esim_lazy {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs : List Hoist} {e : Core.Expr}
     (hn : f.name ∈ lazyNames) (he : lazyExpr f.name es = some e) (L : LSim M x o w db node ρo cur as es hs) :
@@ -307,6 +321,8 @@ theorem esim_lazy {f : Fn} {t : Ty} {as : List Expr} {es : List Core.Expr} {hs :
   | call h | callErr h => exact absurd hn h
   | conn h h1 h2 =>
     rcases h with ⟨h, rfl⟩ | ⟨h, rfl⟩ <;> (simp only [isAnd, isOr] at h; rw [h]; exact decides_conn h1 h2)
+  | connBad h h1 h2 h3 =>
+    rcases h with h | h <;> (simp only [isAnd, isOr] at h; rw [h]; exact decides_connBad h1 h2 h3)
   | first h h1 =>
     have hm : lazyExpr f.name = firstExpr := by
       rcases h with h | h <;> (rw [h]; funext es; simp [lazyExpr])
@@ -426,6 +442,16 @@ theorem esim_field {t : Ty} {a : Expr} {i : Nat} {e : Core.Expr} {hs : List Hois
     have := fine_call hf
     have h4 := (Except.ok.inj (h3 tail (this.1 e (.head _)))).symm
     rw [← this.2]; simp only [List.map_cons, List.map_nil, h4, Core.Fn.app, Core.strict1]
+  | getBad ha hx =>
+    obtain ⟨ρ', h2, h3⟩ := h ρ hcl r _ hr ha
+    refine ⟨ρ', h2, fun tail hf => ?_⟩
+    have := fine_call hf
+    have h4 := (Except.ok.inj (h3 tail (this.1 e (.head _)))).symm
+    have h5 := this.2
+    simp only [List.map_cons, List.map_nil, h4, Core.Fn.app, Core.strict1] at h5
+    split at h5
+    · rename_i xs; simp [hx xs rfl] at h5
+    · cases h5
   | getErr ha =>
     obtain ⟨ρ', h2, h3⟩ := h ρ hcl r _ hr ha
     exact ⟨ρ', h2, fun tail hf => by cases h3 tail ((fine_call hf).1 e (.head _))⟩
