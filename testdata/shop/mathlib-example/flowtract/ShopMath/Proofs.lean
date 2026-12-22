@@ -75,7 +75,7 @@ theorem keeps_eq (env : Env) (a b c d : Value) (rest : Row) (hc : c.HasType .int
     first
     | rfl
     | (by_cases hn : 0 < n <;>
-        simp [Expr.eval, Expr.evalList, cellAt, Row.full, EDen.call, EDen.ofRes, EDen.pure, Fn.app, strict1, strict2, cmp, ltD,
+        simp [Expr.eval, Expr.evalList, cellAt, Row.full, EDen.call, EDen.ofRes, EDen.pure, Fn.app, strict1, strict2, Flowtract.GoogleSql.Core.cmp, ltD,
           EDen.conn, EDen.is, Value.isBoolish, Value.isTrue, Value.int, qualifies, hn])
 
 /-- **What the query makes of rows of the declared types**: the expected rows. -/
