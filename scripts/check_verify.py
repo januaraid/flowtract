@@ -157,8 +157,9 @@ and a Lean project to the printed report, delivers those decisions:
 * external processing with contracts (testdata/shop/contracts: `ML.PREDICT`, `ML.GENERATE_EMBEDDING`,
   `ML.GENERATE_TEXT`, from both frameworks): what follows from the contract is proved, what does not is refuted by a
   permitted answer; every established result names the contract as an outside premise and never as unconditional; a project that names no
-  contract ends with 4; a changed contract has another identification; proofs that are about an earlier contract, and
-  goals proved from a contract nothing satisfies, establish nothing (1); two contracts for one callee end with 3;
+  contract ends with 4; after a change of the contract the earlier goals and proofs establish nothing (1), and with the goals
+  generated again the contract has another identification; goals proved from a contract nothing satisfies establish nothing
+  without a witness (1); two contracts for one callee end with 3;
 * the premises Flowtract generates about the capacity of the execution environment (COUNT within INT64) are in the
   work package and in both reports, with the node, where the SQL uses the operation, and are absent where it does not;
 * a dependency on an assertion of Dataform changes neither the proofs nor the premises; the report lists it and says
@@ -3420,6 +3421,10 @@ def check_contracts(r, made):
 
     inputs_of = lambda project: project / "Contracts" / "Inputs.lean"  # noqa: E731
     proofs_of = lambda project: project / "Contracts" / "ChurnScores" / "Proofs.lean"  # noqa: E731
+    def regenerate(project):
+        code, _, err = r.run("instruct", ["--task", "prove", *contract_args(r, project), "--out", project / "Contracts" / "ChurnScores", "--overwrite", "yes"])
+        check(code == 0, f"instruct writes the goals of the changed project (exit {code}: {text(err)[:300]})")
+
     results = lambda report: [p.get("result") for p in report.get("propositions", [])] + [(report.get("normalExecution") or {}).get("result")]  # noqa: E731
     declared = "def contracts : List Contract := [churnPrediction, textEmbedding, replyWriter]"
 
@@ -3457,39 +3462,41 @@ def check_contracts(r, made):
     check(code == 4 and not says_established(out, err) and "ML.PREDICT" in text(out) + text(err), f"without a contract the call is outside the supported range, and the reason names the function (exit {code}: {text(err)[:400]})")
     print(f"  no contract: exit {code}")
 
-    # changed: the same proofs hold under a contract that says more; the identification is another one
+    # changed: the goals module and the proofs are about the contract before the change; then the goals are generated again
     project = contract_project(r, made, "contract-changed")
     change_contract(project)
+    code, report, out, err = verify(project)
+    check(code == 1 and not says_established(out, err) and results(report) == ["notProved", "notProved"], f"proofs about the contract before the change establish nothing (exit {code}: {results(report)}; {text(err)[:600]})")
+    check((report.get("goalsModule") or {}).get("isTheOneOfThisRun") is False, f"the report says that the goals module is not the one of this run ({report.get('goalsModule')!r})")
+    print(f"  proofs about the contract before a change: exit {code}; {results(report)}")
+    regenerate(project)
     code, report, _, err = verify(project)
     now = (premises_of(report, "contract") or [{}])[0].get("digest")
-    check(code == 0 and now and now != first, f"a changed contract has another identification (exit {code}: {text(err)[:600]})")
-    print(f"  a changed contract: exit {code}")
+    check(code == 0 and now and now != first, f"with the goals of the changed contract the same proofs hold, and the contract has another identification (exit {code}: {text(err)[:600]})")
+    print(f"  the changed contract, goals generated again: exit {code}")
 
-    # stale: the project now declares a contract that permits a failure; goals module and proofs are about the earlier one
-    project = contract_project(r, made, "contract-stale")
-    replace_in(inputs_of(project), declared,
-               declared.replace("contracts", "earlier") + "\n\n/-- The same call; nothing is said about its failures. -/\n"
-               "def mayFail : Contract := { churnPrediction with fails := fun _ => True }\n\n" + declared.replace("churnPrediction", "mayFail"))
-    for name in ("Goals", "Proofs"):
-        path = project / "Contracts" / "ChurnScores" / f"{name}.lean"
-        path.write_text(re.sub(r"(?<![\w.`])(Contracts\.)?contracts\b(?! :=)", f"{CONTRACT}.earlier", path.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
-    code, report, out, err = verify(project)
-    check(code == 1 and not says_established(out, err) and results(report) == ["notProved", "notProved"], f"proofs about another contract establish nothing (exit {code}: {results(report)}; {text(err)[:600]})")
-    print(f"  proofs about an earlier contract: exit {code}; {results(report)}")
-
-    # contradictory: a contract nothing satisfies makes the goals provable; it has no witness
+    # contradictory: a contract nothing satisfies makes the goals provable; only the witness is missing
     project = contract_project(r, made, "contract-contradictory")
     source = inputs_of(project).read_text(encoding="utf-8")
-    inputs_of(project).write_text(source.replace("  fails := Clause.never\n", "  fails := Clause.never\n  allows := fun _ _ => False\n", 1), encoding="utf-8", newline="\n")
-    replace_in(proofs_of(project), "fun _ _ => trivial\n", "fun _ _ => sorry\n")
+    inputs_of(project).write_text(source.replace("  fails := Clause.never\n", "  allows := fun _ _ => False\n  fails := Clause.never\n", 1), encoding="utf-8", newline="\n")
+    regenerate(project)
+    proofs = proofs_of(project).read_text(encoding="utf-8")
+    start, end = proofs.index("/-- The premises can hold together"), proofs.index("end Contracts.ChurnScores.Proofs")
+    proofs_of(project).write_text((proofs[:start] + proofs[end:]).replace("Proofs.premises_sat", "Proofs.statement_post"), encoding="utf-8", newline="\n")
     code, report, out, err = verify(project)
     check(code == 1 and not says_established(out, err) and results(report) == ["notProved", "notProved"],
-          f"a contract nothing satisfies: goals proved without a sound witness establish nothing (exit {code}: {results(report)}; {text(err)[:600]})")
+          f"a contract nothing satisfies: goals proved without a witness establish nothing (exit {code}: {results(report)}; {text(err)[:600]})")
+    facts = (((report.get("propositions") or [{}])[0].get("evidence") or [{}])[0]).get("facts") or {}
+    check((facts.get("proof") or {}).get("typeIsGoalOfThisRun") == "yes" and (facts.get("proof") or {}).get("kernelAccepted") == "yes" and (facts.get("witness") or {}).get("typeIsGoalOfThisRun") == "no",
+          f"a contract nothing satisfies: the proof is one of the goal of this run, and it is the witness that is refused ({facts!r})")
     print(f"  a contract nothing satisfies: exit {code}; {results(report)}")
 
     # two contracts for one callee
     project = contract_project(r, made, "contract-twice")
-    replace_in(inputs_of(project), declared, "/-- A second contract for the same callee. -/\ndef again : Contract := { churnPrediction with rows := { min := 0, max := some 0 } }\n\n" + declared.replace("replyWriter]", "replyWriter, again]"))
+    replace_in(inputs_of(project), declared, declared.replace("replyWriter]", "replyWriter, again]"))
+    source = inputs_of(project).read_text(encoding="utf-8")
+    start, end = source.index("def churnPrediction"), source.index("/-- 題名: 埋め込み")
+    inputs_of(project).write_text(source[:end] + source[start:end].replace("churnPrediction", "again").replace("min := 1", "min := 0") + source[end:], encoding="utf-8", newline="\n")
     code, _, out, err = verify(project)
     check(code == 3 and not says_established(out, err) and "ML.PREDICT" in text(out) + text(err), f"two contracts for one callee are refused (exit {code}: {text(err)[:400]})")
     print(f"  two contracts for one callee: exit {code}")
