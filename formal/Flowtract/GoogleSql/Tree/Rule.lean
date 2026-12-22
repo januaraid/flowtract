@@ -40,6 +40,8 @@ inductive ReadRefusal where
   /-- A call that is declared to the analyzer and for which the specification states no
   usable contract. `form` says which kind of call it is. -/
   | external (form name : String)
+  /-- A constant that is not written in one of the accepted forms (`Tree.Constant`). -/
+  | constant (text : String)
   /-- The tree contradicts itself or the descriptors. -/
   | inconsistent (message detail : String)
   deriving DecidableEq, Repr
@@ -72,6 +74,9 @@ def ReadRefusal.describe : ReadRefusal → String
     "function " ++ n ++ inSql n ++ " (signature number " ++ toString id ++
       ") has no entry in the function registry"
   | .external form n => "the " ++ form ++ " " ++ n ++ " has no usable contract in the specification"
+  | .constant t => (if t = "" then "a constant whose place in the statement is not known" else "the constant " ++ t) ++
+      " is not written in an accepted form: a plain number, string, TRUE, FALSE or NULL; DATE 'YYYY-MM-DD'; one CAST or SAFE_CAST of" ++
+      " a plain constant to BOOL, INT64, FLOAT64, STRING or DATE; an array of these; or STRUCT(…) of these"
   | .inconsistent m d => "the analyzer's answer is inconsistent: " ++ m ++ ": " ++ d
 
 /-- 意味: 断る理由の、空でない並び（木の順）。「理由なしに断る」ことは型の上であり得ない。 -/

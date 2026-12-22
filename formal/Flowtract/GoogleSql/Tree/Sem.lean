@@ -57,23 +57,6 @@ def Head.ids (h : Head) : List ColId := h.cols.map (·.id)
 
 /-! ## Types and constants -/
 
-/-- 意味: 型に対応する、値の意味を定めた型。無ければ「なし」。 -/
-def Ty.sql? : Ty → Option SqlType
-  | .simple "BOOL" => some .bool
-  | .simple "INT64" => some .int64
-  | .simple "DOUBLE" => some .float64
-  | .simple "STRING" => some .string
-  | .simple "DATE" => some .date
-  | .simple "TIMESTAMP" => some .timestamp
-  | .simple "JSON" => some .json
-  | .simple _ | .enum _ _ => none
-  | .array t => t.sql?.map .array
-  | .struct fs => (fields fs).map .struct
-where
-  fields : List (String × Ty) → Option (List (String × SqlType))
-    | [] => some []
-    | (n, t) :: rest => do some ((n, ← t.sql?) :: (← fields rest))
-
 /-- 意味: 定数の値。列挙型の値は SQL の値ではないので「なし」。 -/
 def Lit.value? : Lit → Option Value
   | .null => some none
@@ -509,7 +492,7 @@ inductive OnEach.Ev : Ctx → Asn → Option Expr → Asn → List Asn → Excep
 /-- 意味: 集合演算の入力。それぞれの行の、並べて渡す列の値の並びを、全部つなげたもの。 -/
 inductive Inputs.Ev : Ctx → Asn → List (Scan × List Col) → Except Err (List (List Value)) → Prop
   | nil {x o} : Inputs.Ev x o [] (.ok [])
-  | cons {x o s cs rest l vs l'} : Scan.Ev x o s (.ok l) → l.mapM (Asn.vals · (cs.map (·.id))) = some vs →
+  | cons {x o s cs rest l vs l'} : Scan.Ev x o s (.ok l) → l.mapM (Asn.vals · ((kept cs).map (·.id))) = some vs →
       Inputs.Ev x o rest (.ok l') → Inputs.Ev x o ((s, cs) :: rest) (.ok (vs ++ l'))
   | err {x o is s cs e} : (s, cs) ∈ is → Scan.Ev x o s (.error e) → Inputs.Ev x o is (.error e)
 
@@ -531,7 +514,7 @@ inductive TvfArgs.Ev : Ctx → Asn → List TvfArg → Except Err (List ArgVal) 
 inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
   | singleRow {x o h} : Scan.Ev x o (.singleRow h) (.ok [.empty])
   /-- The columns of the scan are the declared columns at `is`. -/
-  | table {x o h n a is t l rows} : x.tables n (.ok t) → t.mapM (fun r => is.mapM r) = some rows →
+  | table {x o h n a is t l rows} : x.tables n (.ok t) → t.mapM (fun r => (h.at is).mapM r) = some rows →
       l.Perm (rows.map (Asn.of h.ids)) → Scan.Ev x o (.table h n a is) (.ok l)
   | tableErr {x o h n a is e} : x.tables n (.error e) → Scan.Ev x o (.table h n a is) (.error e)
   | filter {x o h i p l k l'} : Scan.Ev x o i (.ok l) → Keep.Ev x o (some p) l (.ok k) → Delivered h k l' →

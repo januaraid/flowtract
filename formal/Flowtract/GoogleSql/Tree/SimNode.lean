@@ -299,7 +299,7 @@ end
 /-- The inputs of a union and their plans. -/
 def ISim (D : Decls) (x : Ctx) (w : World) (db : Source) (node : String) (O : Outer) (is : List (Scan × List Col)) (qs : List Rel) : Prop :=
   ∀ {o ρo res}, Sees O o ρo → (∀ q ∈ qs, q.DocClean w db node ρo) → Inputs.Ev (meaning D w node) x o is res →
-    ∃ ts : List Table, res = .ok ts.flatten ∧ Each (fun (q : Rel) t => q.Doc w db node ρo t) qs ts ∧ ∀ v ∈ ts.flatten, ∃ i ∈ is, v.length = i.2.length
+    ∃ ts : List Table, res = .ok ts.flatten ∧ Each (fun (q : Rel) t => q.Doc w db node ρo t) qs ts ∧ ∀ v ∈ ts.flatten, ∃ i ∈ is, v.length = (kept i.2).length
 
 theorem isim_nil : ISim D x w db node O [] [] := fun _ _ hv => by
   cases hv with
@@ -307,7 +307,7 @@ theorem isim_nil : ISim D x w db node O [] [] := fun _ _ hv => by
   | err hm => cases hm
 
 theorem isim_cons {s : Scan} {cs : List Col} {is : List (Scan × List Col)} {q : Plan} {qs : List Rel} {ps : List Nat} (hq : SSim (meaning D w node) x w db node O s q)
-    (hp : cs.mapM (place (slots q.cols)) = .ok ps) (h : ISim D x w db node O is qs) :
+    (hp : (kept cs).mapM (place (slots q.cols)) = .ok ps) (h : ISim D x w db node O is qs) :
     ISim D x w db node O ((s, cs) :: is) ((if ps = List.range q.cols.length then q.rel else Rel.project (ps.map .col) q.rel) :: qs) := fun {o ρo res} hO hc hv => by
   have hs := select_doc (w := w) (db := db) (node := node) (ρo := ρo) (q := q.rel) (is := ps) (n := q.cols.length) rfl
   cases hv with
@@ -331,7 +331,7 @@ theorem isim_cons {s : Scan} {cs : List Col} {is : List (Scan × List Col)} {q :
 
 theorem union_node {h : Head} {kind : String} {is : List (Scan × List Col)} {qs : List Rel} {q r : Rel} {P : Plan} (hi : ISim D x w db node O is qs)
     (hq : unionAll qs = .ok q) (hk : (kind = "UNION_ALL" ∧ r = q) ∨ (kind = "UNION_DISTINCT" ∧ r = .distinct q)) (hd : distinctIds h.cols = true)
-    (hl : ∀ i ∈ is, i.2.length = h.cols.length) (h2 : checked D O ⟨r, h.cols⟩ = .ok P) : SSim (meaning D w node) x w db node O (.setOp h kind is) P :=
+    (hl : ∀ i ∈ is, (kept i.2).length = h.cols.length) (h2 : checked D O ⟨r, h.cols⟩ = .ok P) : SSim (meaning D w node) x w db node O (.setOp h kind is) P :=
   plain_node h2 fun {o ρo res} hO hc hv => by
     have hu := unionAll_doc (w := w) (db := db) (node := node) (ρo := ρo) hq
     have hcq : q.DocClean w db node ρo := by rcases hk with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> exact hc
@@ -501,7 +501,7 @@ theorem tvfRel_clean {c : Contract} {vs : Row} {n : Nat} {q r : Rel} {ρo : Row}
   · cases h
 
 theorem tvf_node {h : Head} {n a : String} {rs : List Kept} {out : List (String × Ty)} {as : List TvfArg} {is : List Nat} {sig : Sig} {c : Contract} {vs : Row}
-    {q r : Rel} {P : Plan} (hc' : D.extern? n sig.context = some c) (ha : TSim D x w db node O as vs c.callee.model (some q)) (hd : distinctIds h.cols = true)
+    {q r : Rel} {P : Plan} (hc' : D.extern? n sig.context c.callee.model = some c) (ha : TSim D x w db node O as vs c.callee.model (some q)) (hd : distinctIds h.cols = true)
     (hl : h.cols.length = is.length) (hr : tvfRel c vs out.length q = some r)
     (h2 : checked D O ⟨if is = List.range out.length then r else .project (is.map .col) r, h.cols⟩ = .ok P) :
     SSim (meaning D w node) x w db node O (.tvf h n a rs out as is sig) P :=

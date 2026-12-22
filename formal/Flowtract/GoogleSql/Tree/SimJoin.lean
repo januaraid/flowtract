@@ -162,12 +162,15 @@ theorem select_vals {t rows : Table} {is : List Nat} (h : t.mapM (fun r => is.ma
 
 /-- A call of a table function with a contract: what the function answers in the tree is what the plan reads. -/
 theorem tvf_sim {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat} {q r : Rel} {ags : List ArgVal} {t0 : Table} {res : Except Err Table}
-    (he : D.extern? n k = some c) (hr : tvfRel c vs nout q = some r) (hq : q.Doc w db node ρo t0) (hc : r.DocClean w db node ρo)
+    (he : D.extern? n k c.callee.model = some c) (hr : tvfRel c vs nout q = some r) (hq : q.Doc w db node ρo t0) (hc : r.DocClean w db node ρo)
     (ha : meaning.Given ags = some (vs, c.callee.model, some t0)) (hv : (meaning D w node).tvf n k ags res) :
     ∃ t, res = .ok t ∧ r.Doc w db node ρo t := by
   obtain ⟨s, c', consts, rows, hs, h1, h2, h3⟩ := hv
-  rw [he] at h1; cases h1
-  rw [ha] at h2; cases h2
+  have h2' := h2
+  rw [ha, Option.some.injEq, Prod.mk.injEq, Prod.mk.injEq] at h2'
+  obtain ⟨rfl, hm, e⟩ := h2'
+  cases e
+  rw [← hm, he] at h1; cases h1
   unfold tvfRel at hr
   split at hr
   · rename_i ti to hform
@@ -192,7 +195,7 @@ theorem tvf_sim {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat} {q
       · obtain rfl : ts = ts' := (List.map_inj_right fun _ _ h => Except.ok.inj h).1 h5
         refine ⟨_, rfl, t0, hq, _, ?_, .refl _⟩
         replace h4 := Each.map_right.2 h4
-        clear h5 hq ha hc
+        clear h5 hq ha hc h2
         induction t0 generalizing ts with
         | nil => cases ts with | nil => exact trivial | cons => exact h4.elim
         | cons ρ t0 ih =>

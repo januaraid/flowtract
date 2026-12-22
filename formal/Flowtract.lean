@@ -130,6 +130,7 @@ import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Tree.Sem
 import Flowtract.GoogleSql.Tree.Syntax
+import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.Translate.Model
 import Flowtract.Translate
 import Flowtract.Translate.Sound

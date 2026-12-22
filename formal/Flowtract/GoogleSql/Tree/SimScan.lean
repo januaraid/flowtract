@@ -107,9 +107,36 @@ def TablesOk (D : Decls) (T : Tables) (db : Source) : Prop := ∀ n l, D.tables 
   ∃ t u, res = .ok t ∧ db.gives n ρo u ∧ Each (fun (r : Stored) (ρ : Row) => ρ.length = l.types.length ∧
     ∀ i p, l.pos[i]? = some (some p) → ∃ v, r i = some v ∧ ρ[p]? = some v) t u
 
+/-- **Columns without value semantics do not matter**: a table that differs from another one only in such
+columns is, for the statements the conversion accepts, the same table. What they hold is not in the
+core at all, so nothing an accepted statement gives depends on it.
+
+意味: 値の意味を持たない型の列の中身が何であっても、変換された問い合わせの結果に許される範囲は変わらない。 -/
+theorem unread_irrelevant {D : Decls} {T T' : Tables} (h : TablesOk D T db)
+    (hd : ∀ n l, D.tables n = some l → ∀ res', T' n res' → ∃ res, T n res ∧ match res, res' with
+      | .ok t, .ok t' => Each (fun (r r' : Stored) => ∀ i p, l.pos[i]? = some (some p) → r i = r' i) t t'
+      | .error e, .error e' => e = e'
+      | _, _ => False) : TablesOk D T' db := fun n l hl ρo hc res' hr' => by
+  obtain ⟨res, hr, hs⟩ := hd n l hl res' hr'
+  obtain ⟨t, u, rfl, h1, h2⟩ := h n l hl ρo hc res hr
+  cases res' with
+  | error e => exact hs.elim
+  | ok t' =>
+    refine ⟨t', u, rfl, h1, ?_⟩
+    clear hr hr' h1
+    induction t generalizing t' u with
+    | nil => cases t' with
+      | nil => exact h2
+      | cons => exact hs.elim
+    | cons r t ih => cases t' with
+      | nil => exact hs.elim
+      | cons r' t' => cases u with
+        | nil => exact h2.elim
+        | cons ρ u => exact ⟨⟨h2.1.1, fun i p hp => by rw [← hs.1 i p hp]; exact h2.1.2 i p hp⟩, ih u h2.2 t' hs.2⟩
+
 theorem table_sim {D : Decls} {h : Head} {n a : String} {is ps : List Nat} {lay : Layout} {res : Except Err (List Asn)} {q : Rel}
-    (hT : TablesOk D x.tables db) (hl : D.tables n = some lay) (hlen : h.cols.length = is.length) (hn : distinctIds h.cols = true)
-    (hp : Each (fun i p => lay.pos[i]? = some (some p)) is ps)
+    (hT : TablesOk D x.tables db) (hl : D.tables n = some lay) (hlen : h.cols.length = (h.at is).length) (hn : distinctIds h.cols = true)
+    (hp : Each (fun i p => lay.pos[i]? = some (some p)) (h.at is) ps)
     (hq : q = if ps = List.range lay.types.length then .scan n else .project (ps.map .col) (.scan n))
     (hc : db.clean n ρo) (hv : Scan.Ev M x o (.table h n a is) res) : ∃ l, res = .ok l ∧ Meets w db node ρo h.cols q l := by
   cases hv with
