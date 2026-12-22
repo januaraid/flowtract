@@ -38,6 +38,7 @@ structure Extern where
   name : String
   context : Int
   contract : Contract
+  spelling : Spelling := ⟨contract.callee.fn, true⟩
 
 /-- 意味: 走査を変換した結果。実行計画と、その列。 -/
 structure Plan where
@@ -52,8 +53,27 @@ structure Decls where
 
 def Decls.core (D : Decls) : Core.Decls := ⟨fun n => (D.tables n).map (·.types), D.contracts⟩
 
+def Decls.registered? (D : Decls) (name : String) (context : Int) (model : Option String) : Option Extern :=
+  D.externs.find? fun e => decide (e.name = name ∧ e.context = context ∧ e.contract.callee.model = model)
+
 def Decls.extern? (D : Decls) (name : String) (context : Int) (model : Option String := none) : Option Contract :=
-  (D.externs.find? fun e => decide (e.name = name ∧ e.context = context ∧ e.contract.callee.model = model)).map (·.contract)
+  (D.registered? name context model).map (·.contract)
+
+/-- The names of the columns a call hands over as its table, as the call names them. -/
+def relationNames (resolved : List Kept) : List (Option String) :=
+  (resolved.filterMap fun k => oneMsg k.msg "relation_argument").flatMap fun r => ((r.get? "column").getD []).map fun
+    | .msg c => match c.get? "name" with
+      | some [.str n] => some n.toLower
+      | _ => none
+    | _ => none
+
+/-- 意味: 表関数の呼び出しの、入力の列の名前と、定数の引数の型が、契約のとおりであること。関数は、列も STRUCT の項目も
+名前で見分ける。値と型だけを見ると、同じ型の 2 つの列を取り違えても分からない。 -/
+def Decls.callFits (D : Decls) (name : String) (context : Int) (model : Option String) (resolved : List Kept) (args : List TvfArg) : Bool :=
+  match D.registered? name context model with
+  | none => false
+  | some e => relationNames resolved = e.contract.inputs.map (fun n => some n.toLower) ∧
+      (args.filterMap fun | .scalar x => some x.type.sql? | _ => none) = e.contract.consts.map some
 
 /-- 意味: 外側の問い合わせから見える列と、その行での位置。`types` は、外側の行の列の型。 -/
 structure Outer where
@@ -489,9 +509,10 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     if !distinctIds h.cols then bad "ResolvedWithRefScan" "an id occurs twice"
     if h.cols.length ≠ p.cols.length then bad "ResolvedWithRefScan" "other columns than the query"
     checked D o ⟨p.rel, h.cols⟩
-  | .tvf h n _ _ out args is sig => do
+  | .tvf h n _ rs out args is sig => do
     let (vs, m, input) ← TvfArgs.conv D W o args
     let c ← orRefuse (.external "table function" (n ++ (m.map (" with the model " ++ ·)).getD "")) (D.extern? n sig.context m)
+    if !D.callFits n sig.context m rs args then refuse (.arguments c.callee.fn)
     let q ← orRefuse (.external "table function" n) input
     if h.cols.length ≠ h.all.length then refuse (.value "ResolvedTVFScan" "column_list" "a column of a type without value semantics" "none")
     if !distinctIds h.cols then bad "ResolvedTVFScan" "an id occurs twice"
@@ -597,6 +618,7 @@ def Decls.env (D : Decls) : Env where
   type t := t.sql?.isSome || match t with
     | .enum _ _ => true  -- a part of a date; it is no value, and the conversion accepts it only as such
     | _ => false
+  spelling n k := (D.externs.find? fun e => decide (e.name = n ∧ e.context = k)).map (·.spelling)
 
 /-- 意味: 問い合わせ文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。 -/
 def Stmt.conv (D : Decls) (s : Stmt) : V (List (String × SqlType) × Rel) := do

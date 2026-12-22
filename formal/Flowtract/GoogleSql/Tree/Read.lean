@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Syntax
 import Flowtract.GoogleSql.Tree.Constant
+import Flowtract.GoogleSql.Tree.Named
 
 /-!
 # Flowtract.GoogleSql.Tree.Read — from the analyzer's answer to the tree
@@ -10,6 +11,7 @@ What a name or a type needs in order to be usable is asked of `env` (`Env`), so 
 knows neither the function registry nor the contracts of a project.
 
 * `read_constants`: every constant of an accepted answer is written in one of the forms of `Tree.Constant`.
+* `read_names`: every call of a declared function writes the declared name (`Tree.Named`).
 * `read_written`: an accepted answer is what `answerRule.write` writes from the tree, up to fields
   that hold their default (`defaults`).
 * `read_determines`: two answers that are read as the same tree differ in such fields only.
@@ -34,10 +36,12 @@ inductive CallKind where
 /-- 意味: 読み取りが木の外に尋ねること。どの答えも、断る理由の並び（使えるなら空）。
 
 * `call` — この呼ばれ方の、この名前とシグネチャの関数に、意味か契約があるか。
-* `type` — この型の値を扱えるか。 -/
+* `type` — この型の値を扱えるか。
+* `spelling` — この名前と番号の、宣言した外部の関数の、文での名前。 -/
 structure Env where
   call : CallKind → String → Sig → List ReadRefusal
   type : Ty → Bool
+  spelling : String → Int → Option Spelling := fun _ _ => none
 
 /-! ## Small parts -/
 
@@ -749,7 +753,7 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
 
 /-- 意味: 解析器の答えを読む。読めなければ、断る理由のすべて。 -/
 def read (env : Env) (sql : String) (m : Msg) : V Stmt :=
-  withReasons (constantReasons sql m) ((answerRule env).parse (unplaced m))
+  withReasons (constantReasons sql m ++ nameReasons env.spelling sql m) ((answerRule env).parse (unplaced m))
 
 /-! ## What a statement delivers, also when it cannot be read -/
 
@@ -782,7 +786,17 @@ variable {env : Env} {sql sql' : String} {m m' : Msg} {s : Stmt}
 * `m` — 解析器の答え
 * `s` — 読んだ木 -/
 theorem read_constants (h : read env sql m = .ok s) : ∀ l ∈ literals m, PermittedConstant sql l :=
-  constants_ok (withReasons_ok.1 h).1
+  constants_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1
+
+/-- 題名: 読めた答えの中の、宣言した外部の関数の呼び出しは、どれも宣言したとおりの名前で書かれている
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `sql` — 解析した文
+* `m` — 解析器の答え
+* `s` — 読んだ木 -/
+theorem read_names (h : read env sql m = .ok s) : ∀ c ∈ callsOf m, Named env.spelling sql c :=
+  names_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).2
 
 /-- 題名: 読めた答えは、文の中での場所と既定値の項目を除けば、読んだ木から書き戻したものと一致する
 
@@ -801,8 +815,8 @@ theorem read_written (h : read env sql m = .ok s) : eraseMsg (unplaced m) = (ans
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
-* `sql`, `sql'` — 解析した文
-* `m`, `m'` — 解析器の答え
+* `sql`、`sql'` — 解析した文
+* `m`、`m'` — 解析器の答え
 * `s` — 読んだ木 -/
 theorem read_determines (h : read env sql m = .ok s) (h' : read env sql' m' = .ok s) :
     eraseMsg (unplaced m) = eraseMsg (unplaced m') :=

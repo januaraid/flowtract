@@ -42,6 +42,10 @@ inductive ReadRefusal where
   | external (form name : String)
   /-- A constant that is not written in one of the accepted forms (`Tree.Constant`). -/
   | constant (text : String)
+  /-- A call whose name, or whose model, is not written as declared (`Tree.Named`). -/
+  | spelled (name : String) (models : List String)
+  /-- A call of a table function with other input columns or constant arguments than its contract. -/
+  | arguments (name : String)
   /-- The tree contradicts itself or the descriptors. -/
   | inconsistent (message detail : String)
   deriving DecidableEq, Repr
@@ -77,6 +81,10 @@ def ReadRefusal.describe : ReadRefusal → String
   | .constant t => (if t = "" then "a constant whose place in the statement is not known" else "the constant " ++ t) ++
       " is not written in an accepted form: a plain number, string, TRUE, FALSE or NULL; DATE 'YYYY-MM-DD'; one CAST or SAFE_CAST of" ++
       " a plain constant to BOOL, INT64, FLOAT64, STRING or DATE; an array of these; or STRUCT(…) of these"
+  | .spelled n ms => "a call of " ++ n ++ (if ms = [] then "" else " with the model " ++ ", ".intercalate ms) ++
+      " does not write exactly this name (BigQuery tells capital and small letters apart; a comment inside the name is not accepted)"
+  | .arguments n => "the call of " ++ n ++ " differs from its contract in the names of the input columns, in their order," ++
+      " or in the number and types of the constant arguments (the names of the fields of a STRUCT included)"
   | .inconsistent m d => "the analyzer's answer is inconsistent: " ++ m ++ ": " ++ d
 
 /-- 意味: 断る理由の、空でない並び（木の順）。「理由なしに断る」ことは型の上であり得ない。 -/

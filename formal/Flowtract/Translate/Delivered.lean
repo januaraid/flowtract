@@ -72,11 +72,13 @@ def requiredColumns (t : Schema.Table) : List Nat :=
 
 意味: 契約のうち、値として読み取れる部分。
 * `index` — プロジェクトが名前を挙げた定数（`List Core.Contract`）の中での位置（先頭が 0）。
+* `inputs` — 表関数の入力の列の名前。型の並びと同じ順。
 * `digest` — 契約の全体（条項の命題と、それが参照する定義を含む）の識別値。 -/
 structure ContractDecl where
   index : Nat
   callee : Callee
   form : Form
+  inputs : List String := []
   consts : List SqlType
   rows : RowCount
   same : Option Same
