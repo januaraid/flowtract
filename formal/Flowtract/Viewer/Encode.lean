@@ -101,6 +101,7 @@ def Msg.read (j : Json) (bytes : ByteArray) : Option Msg :=
   | "fail" => some (.fail (J.s j "path") (J.s j "why"))
   | "again" => some .again
   | "click" => some (.click (J.path j "at"))
+  | "toggle" => some (.toggle (J.path j "at") (J.has j "open"))
   | "key" => some (.key (J.path j "at") (J.s j "key") (J.has j "plain"))
   | "look" => some (.look (J.path j "at"))
   | "away" => some .away

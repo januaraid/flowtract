@@ -11,7 +11,11 @@ use crate::gzip::{base64, gzip};
 use crate::sha256::{csp_hash, sha256};
 use crate::value::{self, Res, Value};
 
-pub const APP_JS: &str = include_str!("../assets/app.js");
+/// The part of the application the browser runs as a script: it carries events to the module and changes to the page.
+pub const SHELL_JS: &str = include_str!("../assets/shell.js");
+/// The application: the Lean definitions of `formal/Flowtract/Viewer`, compiled by `viewer/build.py`.
+/// `scripts/check_viewer_module.py` compares it with `viewer/module.sha256` and, where the tools are there, with a build.
+pub const VIEWER_WASM: &[u8] = include_bytes!("../assets/viewer.wasm");
 pub const STYLE_CSS: &str = include_str!("../assets/style.css");
 
 pub struct Project {
@@ -116,12 +120,12 @@ pub fn assemble(projects: &[Project]) -> Res<Site> {
     parts.insert(0, ("projects.json".into(), list));
 
     // the script and the style must not be able to end their own elements
-    if APP_JS.contains("</script") || STYLE_CSS.contains("</style") {
+    if SHELL_JS.contains("</script") || STYLE_CSS.contains("</style") {
         return Err("the application cannot be embedded".into());
     }
     let mut single = format!(
-        "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src {}; style-src {}; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Flowtract</title>\n<style>{}</style>\n</head>\n<body>\n{}\n",
-        csp_hash(APP_JS),
+        "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src {} 'wasm-unsafe-eval'; style-src {}; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Flowtract</title>\n<style>{}</style>\n</head>\n<body>\n{}\n",
+        csp_hash(SHELL_JS),
         csp_hash(STYLE_CSS),
         STYLE_CSS,
         SHELL
@@ -135,8 +139,10 @@ pub fn assemble(projects: &[Project]) -> Res<Site> {
         single.push_str(&base64(&gzip(text.as_bytes())));
         single.push_str("</script>\n");
     }
-    single.push_str("<script>");
-    single.push_str(APP_JS);
+    single.push_str("<script type=\"application/gzip\" id=\"viewer\">");
+    single.push_str(&base64(&gzip(VIEWER_WASM)));
+    single.push_str("</script>\n<script>");
+    single.push_str(SHELL_JS);
     single.push_str("</script>\n</body>\n</html>\n");
     Ok(Site { single, projects: ids.len(), parts: parts.len(), plain })
 }

@@ -54,6 +54,8 @@ inductive Msg where
   | fail (path why : String)
   | again
   | click (p : Path)
+  /-- The browser itself opened or closed a block (a search in the page does). -/
+  | toggle (p : Path) (o : Bool)
   | key (p : Path) (k : String) (plain : Bool)
   | look (p : Path)
   | away
@@ -525,10 +527,17 @@ def update (a : App) : Msg → App × Answer
   | .fail path why => { a with store.failed := a.store.failed.insert path why, store.asked := a.store.asked.erase path } |>.answer .page
   | .again => { a with names := true } |>.answer .page
   | .click p => a.choose p
-  | .key p k plain => a.press p k plain
+  | .toggle p o => match a.base.at' p, (a.base.at' p).bind (·.on.block) with
+    | some n, some (key, keep) =>
+      if n.attrs.any (fun | .opened => true | _ => false) == o then a.answer .nothing else
+      let (a, cmds) := a.act {} (if keep then .keep key o else .put [key] o)
+      a.answer .page (cmds ++ if keep then [] else a.rememberCmd)
+    | _, _ => a.answer .nothing
+  | .key p k plain => { a with aim := none }.press p k plain
   | .look p => a.lookTo (lookAt (hits a.base p))
   | .away => a.lookTo none
   | .press p x =>
+    let a := { a with aim := none }
     if (hits a.base p).any (·.node.on.edge) then { a with ui.drag := some (x, a.ui.width, false) } |>.answer .page [.capture, .focus p] true
     else a.answer .nothing
   | .move x => match a.ui.drag with
@@ -542,7 +551,7 @@ def update (a : App) : Msg → App × Answer
     | none => a.answer .nothing
   | .resize window => { a with ui.window := window } |>.answer .page
   | .scrolled => a.answer .nothing a.rememberCmd
-  | .hand => if a.aim.isSome then { a with aim := none } |>.answer .nothing else a.answer .nothing
+  | .hand => { a with aim := none } |>.answer .nothing
   | .address hash state y =>
     let id := a.projectId
     match a.ui.route, a.drawn with
