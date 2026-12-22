@@ -34,7 +34,7 @@ end
 /-- 意味: 集計関数が測る大きさ。COUNT は行数、ARRAY_AGG は配列の長さ。 -/
 def AggFn.sizes : AggFn → List SizeKind
   | .countStar | .count | .countDistinct => [.count]
-  | .arrayAgg => [.length]
+  | .arrayAgg | .arrayAggBy .. => [.length]
   | _ => []
 
 def WinFn.sizes : WinFn → List SizeKind
@@ -201,8 +201,8 @@ theorem AggFn.size_errs (w : World) (s : Site) (ord : Shuffle Row) (rows : List 
   cases a <;> simp only [AggFn.run, AggFn.sizes]
   case countStar | count | countDistinct => exact sizeDen_sized _ _
   case sum => exact sumDen_sized _
-  case min | max | anyValue => exact .nil
-  case arrayAgg =>
+  case min | max | anyValue | stringAgg => exact .nil
+  case arrayAgg | arrayAggBy =>
     split
     · exact .nil
     · split

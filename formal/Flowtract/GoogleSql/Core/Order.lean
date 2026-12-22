@@ -259,7 +259,7 @@ theorem AggFn.run_bag (h : rows.Perm rows') (a : AggFn) (ord : Shuffle Row) :
   case count => exact congrArg _ ((firstCol_perm h).filter _).length_eq.symm
   case countDistinct => exact congrArg _ (eraseDups_perm_length ((firstCol_perm h).filter _)).symm
   case sum => exact (sumDen_perm (firstCol_perm h)).symm
-  case arrayAgg => rw [h.isEmpty_eq]
+  case arrayAgg | arrayAggBy => rw [h.isEmpty_eq]
 
 /-- **A table function sees its input in any order.**
 

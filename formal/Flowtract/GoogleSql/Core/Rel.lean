@@ -103,9 +103,16 @@ def JoinKind.outerRight : JoinKind → Bool
   | _ => false
 
 /-- Aggregate functions; the argument is the first column of the argument rows. NULL is
-ignored, except by `countStar` and `arrayAgg`.
+ignored, except by `countStar`, `arrayAgg` and `arrayAggBy`.
 
-意味: 集計関数。`anyValue` は、グループのどれかの行の、NULL でない値。`ext` は、契約を宣言した外部の集計関数。 -/
+An ORDER BY inside the call is part of the function: the argument columns after the first are
+its keys. Rows with equal keys come in any order.
+
+意味: 集計関数。`anyValue` は、グループのどれかの行の、NULL でない値。`arrayAggBy` と `stringAgg` は、2 列目以降の
+引数を並べ替えのキーとして読む。`ext` は、契約を宣言した外部の集計関数。
+
+例: `ARRAY_AGG(status ORDER BY updated_on DESC LIMIT 1)` は、引数が `status` と `updated_on` の
+`arrayAggBy (some 1) [降順]`。 -/
 inductive AggFn where
   | countStar
   | count
@@ -116,6 +123,10 @@ inductive AggFn where
   | max
   | anyValue
   | arrayAgg
+  /-- ARRAY_AGG(x ORDER BY k… LIMIT n). -/
+  | arrayAggBy (limit : Option Nat) (dirs : List Dir)
+  /-- STRING_AGG(x, sep ORDER BY k… LIMIT n) of STRING. -/
+  | stringAgg (sep : String) (limit : Option Nat) (dirs : List Dir)
   | ext (f : Callee) (consts : Row)
   deriving DecidableEq
 
@@ -430,6 +441,21 @@ def oneValue : Except Err Table → EDen
   | .ok _ => ⟨none, false, [.typeMismatch]⟩
   | .error _ => ⟨none, false, [.external]⟩
 
+/-- The values of the first column in the order of the other columns, at most `limit`. -/
+def orderedCol (dirs : List Dir) (limit : Option Nat) (rows : List Row) : List Value :=
+  let vs := firstCol (sortBy (fun a b => keysLe dirs a.tail b.tail) rows)
+  match limit with
+  | some n => vs.take n
+  | none => vs
+
+/-- The texts with the separator between them; NULL if there is none. -/
+def joinText (sep : String) (vs : List Value) : Value :=
+  match vs.filterMap fun v => match v with
+    | some (.str t) => some t
+    | _ => none with
+  | [] => none
+  | t :: ts => some (.str (ts.foldl (fun a b => a ++ sep ++ b) t))
+
 /-- 意味: 集計関数の値。引数の行の集まりに対して 1 つの値を返す。行の順序で値が変わりうる関数は、エンジンの選ぶ
 順序 `ord` で行を見る。 -/
 def AggFn.run (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) : AggFn → EDen
@@ -443,6 +469,12 @@ def AggFn.run (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) : Agg
   | .arrayAgg => if rows.isEmpty then .pure none
       else if InInt64 (firstCol (ord.run rows)).length then .pure (some (.arr (firstCol (ord.run rows))))
       else ⟨none, false, [.size .length]⟩
+  | .arrayAggBy limit dirs => if rows.isEmpty then .pure none
+      else if InInt64 (orderedCol dirs limit (ord.run rows)).length then
+        .pure (some (.arr (orderedCol dirs limit (ord.run rows))))
+      else ⟨none, false, [.size .length]⟩
+  | .stringAgg sep limit dirs => .pure (joinText sep (orderedCol dirs limit
+      ((ord.run rows).filter fun r => (r.headD none).isSome)))
   | .ext f consts => oneValue (w.ext s f ⟨consts, ord.run rows⟩)
 
 /-- 意味: ウィンドウ関数の値。順に並べた区画の引数の行と、その中の位置に対して 1 つの値を返す。 -/

@@ -374,6 +374,13 @@ def AggFn.type? (D : Decls) (ts : List SqlType) : AggFn → Option SqlType
   | .arrayAgg => match ts with
     | [t] => if t.isArray then none else some (.array t)
     | _ => none
+  | .arrayAggBy limit dirs => match ts with
+    | t :: ks => if t.isArray = false ∧ ks.length = dirs.length ∧ ks.all SqlType.comparable ∧ limit ≠ some 0 then
+        some (.array t) else none
+    | _ => none
+  | .stringAgg _ limit dirs => match ts with
+    | .string :: ks => if ks.length = dirs.length ∧ ks.all SqlType.comparable ∧ limit ≠ some 0 then some .string else none
+    | _ => none
   | .ext f consts => match D.contract? f with
     | some c => if consts.Typed c.consts then
         match c.form with
@@ -945,6 +952,22 @@ theorem allHaveType_iff {vs : List Value} {t : SqlType} : Datum.AllHaveType vs t
 
 variable {D : Decls} {w : World} {db : Database}
 
+theorem orderedCol_mem {dirs : List Dir} {limit : Option Nat} {rows : List Row} {v : Value}
+    (h : v ∈ orderedCol dirs limit rows) : v ∈ firstCol rows := by
+  have : v ∈ firstCol (sortBy (fun a b => keysLe dirs a.tail b.tail) rows) := by
+    unfold orderedCol at h; simp only at h; split at h
+    · exact List.mem_of_mem_take h
+    · exact h
+  obtain ⟨r, hr, rfl⟩ := List.mem_map.1 this
+  exact List.mem_map_of_mem ((sortBy_perm _ _).mem_iff.1 hr)
+
+theorem firstCol_head {rows : List Row} {t : SqlType} {ts : List SqlType} (h : ∀ r ∈ rows, r.Typed (t :: ts)) :
+    ∀ v ∈ firstCol rows, v.HasType t := by
+  intro v hv
+  obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hv
+  match r, h r hr with
+  | _ :: _, h => exact Datum.optHasType_iff.1 h.1
+
 theorem AggFn.run_typed (hw : w.Conforms D.contracts) {a : AggFn} {ts : List SqlType} {t : SqlType} (ha : a.type? D ts = some t)
     (s : Site) (ord : Shuffle Row) {rows : List Row} (h : ∀ r ∈ rows, r.Typed ts) : (a.run w s ord rows).Typed t := by
   have ho : ∀ r ∈ ord.run rows, r.Typed ts := fun r hr => h r ((ord.perm rows).mem_iff.1 hr)
@@ -976,6 +999,22 @@ theorem AggFn.run_typed (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sql
   case anyValue =>
     split at ha <;> cases ha
     exact pure (headD_typed fun v hv => firstCol_typed ho v (List.mem_filter.1 hv).1)
+  case arrayAggBy limit dirs =>
+    split at ha <;> (try split at ha) <;> cases ha
+    simp only [AggFn.run]
+    split
+    · exact pure (Value.null_hasType _)
+    · split
+      · refine pure (hasType_some.2 ⟨‹_›, allHaveType_iff.2 fun v hv => ?_⟩)
+        exact firstCol_head ho v (orderedCol_mem hv)
+      · exact .none
+  case stringAgg sep limit dirs =>
+    split at ha <;> (try split at ha) <;> cases ha
+    refine pure ?_
+    unfold joinText
+    split
+    · exact Value.null_hasType _
+    · exact hasType_some.2 trivial
   case arrayAgg =>
     split at ha <;> (try split at ha) <;> cases ha
     simp only [AggFn.run]
@@ -1414,7 +1453,7 @@ theorem AggFn.Safe.errs (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sql
     split
     · exact .nil
     · simp only [show InInt64 _ ∧ InInt64 _ from hs, and_self, ↓reduceIte]; exact .nil
-  case arrayAgg =>
+  case arrayAgg | arrayAggBy =>
     simp only [AggFn.run]
     split
     · exact .nil

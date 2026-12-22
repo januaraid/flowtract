@@ -112,8 +112,8 @@ theorem AggFn.size_none (w : World) (s : Site) (ord : Shuffle Row) (a : AggFn) :
   cases a <;> simp only [AggFn.run, Shuffle.run_nil]
   case countStar | count | countDistinct => exact .nil
   case sum => exact sumDen_sized _
-  case min | max | anyValue => exact .nil
-  case arrayAgg => exact .nil
+  case min | max | anyValue | stringAgg => exact .nil
+  case arrayAgg | arrayAggBy => exact .nil
   case ext => exact oneValue_sized _
 
 /-- **On empty tables no size is exceeded**, whatever the engine chooses and external calls answer. -/
