@@ -306,6 +306,15 @@ def Entry.WitnessHolds (i : Input) (L : Project) (en : Entry) : Prop :=
     (∀ w t, f.usedWitness = some w → x.usedWitness = some t → w.accepted t = true →
       w.clean = true → t.Certified i.consts L i.model.toTree)
 
+/-- **What the report says about the rows of the witness is true**, if the kernel's answer is right: the accepted
+satisfiability theorem of the stated assumptions proves the form the fact table names (`satShown`).
+
+意味: 前提の両立の定理について、報告が述べる「入力テーブルの行の有無」が正しいこと。受理された定理は、事実の表が挙げる形の命題
+（`certShown`）を、今回の実行のモデルの木について証明している。 -/
+def Entry.WitnessShows (i : Input) (L : Project) (en : Entry) : Prop :=
+  ∀ f x as, en.fact = some f → en.expected = some x → f.witness.accepted x.witness = true → x.witness = .sat as →
+    ∃ ds, (as.map (Spec.refOf i.consts)).map L.assume = ds.map (some ·.toPremise) ∧ certShown L.contracts i.model.toTree ds f.witnessRows
+
 /-- 題名: 終了コード 0 のとき、どの命題でも、明示された前提と、実行が自分で置く前提の、すべてを同時に満たす実行がある（受理された事実が正しいという仮定のもとで）
 
 **An established verification is not vacuous**: for every proposition, the one of normal
@@ -369,6 +378,7 @@ theorem established_satisfiable (i : Input) (L : Project)
 structure FactsHold (i : Input) (L : Project) : Prop where
   proofs : ∀ en ∈ entries i, en.proofAccepted = true → en.proofClean = true → en.ProofHolds i L
   witnesses : ∀ en ∈ entries i, en.WitnessHolds i L
+  shown : ∀ en ∈ entries i, en.WitnessShows i L
   declared : i.certificates.declared = .yes → certDeclared L.contracts i.model.toTree
 
 theorem FactsHold.model {i : Input} {L : Project} (hf : FactsHold i L) (h : Cli.exitCode (outcomeWith i L) = 0) : Declared i.model L.contracts :=

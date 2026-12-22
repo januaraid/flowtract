@@ -5,7 +5,7 @@ import Flowtract.Verify.Render
 
 The report of a verification names, for every declared external input table, the schema to
 confirm in the real environment; the columns whose mode REQUIRED the proof goals rely on are
-`Schema.Table.requiredNames` (`Translate.requiredStatement` is written from that list).
+`Translate.requiredNames`.
 -/
 
 namespace Flowtract.Verify

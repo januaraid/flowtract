@@ -8,7 +8,8 @@ The catalog and the verification read the same requirement systems. `system_show
 (`Flowtract.Describe.Check`) says what the page of a requirement holds of its propositions;
 `established_goals_named` says what an established verification proved. Here the two are
 put together: every proposition on a page is proved, and the proof rests only on assumptions
-that are on the page. That a saved result and a catalog are about the same requirement system
+that are on the page, beside the premises the run takes from the model itself (schemas, contracts,
+capacity of the execution environment), which the report lists. That a saved result and a catalog are about the same requirement system
 is decided by comparing identifications (`Flowtract.Verify.Saved`), not here.
 -/
 
@@ -25,12 +26,13 @@ theorem exists_preimage {α β : Type} (f : α → β) (l : List α) : ∀ u : L
     obtain ⟨v, hv, rfl⟩ := exists_preimage f l u fun a ha => h a (List.mem_cons_of_mem _ ha)
     exact ⟨m :: v, by simpa using ⟨hm, hv⟩, rfl⟩
 
-/-- 題名: 検証が成立したとき、要件のページに載る命題はどれも、ページに載る前提だけのもとで証明されている
+/-- 題名: 検証が成立したとき、要件のページに載る命題はどれも、作成者の前提としてはページに載るものだけを使って証明されている
 
 **表示される命題は、証明された命題である。** 検証の終了コードが 0 なら、同じ要件体系から作ったカタログの
 要件のページに載る命題のどれについても、その文が、この実行のモデルについて、証明の使った前提のもとで
 成り立つ。証明の使った前提は、どれも、その命題だけに置かれた前提か、要件体系の共通の前提としてページに
-載っている。
+載っている。このほかに証明が置くのは、実行がモデルから決める前提（入力テーブルのスキーマ、外部の処理の契約、実行環境の容量）で、
+検証の報告がそのどれも挙げる。
 
 変数:
 * `i` — 検証の入力。例: `mart.valid_orders` の要件体系と、今回の実装のモデルと、証拠の事実の表
@@ -49,7 +51,7 @@ theorem exists_preimage {α β : Type} (f : α → β) (l : List α) : ∀ u : L
 * `a` — その 1 つ。例: `Shop.ordersUnique`
 * `rd` — 文の定義。例: 「どの行の金額も正である」
 * `as` — 使った前提の定義。例: 「注文番号は重ならない」 -/
-theorem shown_is_proved (i : Input) (L : ReqLib)
+theorem shown_is_proved (i : Input) (L : Project)
     (hproof : ∀ en ∈ entries i, en.proofAccepted = true → en.proofClean = true →
       en.ProofHolds i L)
     (h : Cli.exitCode (outcomeWith i L) = 0)
@@ -64,9 +66,9 @@ theorem shown_is_proved (i : Input) (L : ReqLib)
           (∀ a ∈ used, a.toString ∈ q.assumptions ∨
             a.toString ∈ shownCommonAssumptions g.item) ∧
           L.req (Spec.refOf i.consts n).2 = some rd ∧
-          (used.map (Spec.refOf i.consts)).map L.assume = as.map some ∧
-          ((q.kind = kindWord .post ∧ postGoal i.model rd as) ∨
-            (q.kind = kindWord .success ∧ successGoal i.model rd as)) := by
+          (used.map (Spec.refOf i.consts)).map L.assume = as.map (some ·.toPremise) ∧
+          ((q.kind = kindWord .post ∧ postGoal i.model L.contracts rd as) ∨
+            (q.kind = kindWord .success ∧ successGoal i.model L.contracts rd as)) := by
   obtain ⟨g, hg, ht, hid, -, hparts, hcommon⟩ := system_shown limit x b group i.system hs
     false r (List.mem_append_left _ (List.mem_map.2 ⟨r, hr, rfl⟩))
   refine ⟨g, hg, ht, hid, fun q hq => ?_⟩
