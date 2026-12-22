@@ -472,7 +472,7 @@ External obligations (not established by Lean):
   - the Rust code that assembles the file (`crates/flowtract-core/src/site.rs`): the catalog data —
     untrusted — is embedded as gzip-compressed, Base64 encoded text in script elements of a type the
     browser does not execute; the policy allows the one script and the one style the page carries, by
-    their hashes, the compilation of WebAssembly (`wasm-unsafe-eval`, which allows no evaluation of
+    their hashes, the compilation of WebAssembly (the source expression made for it, which allows no evaluation of
     text as script), and no other source.
   The checks of `scripts/check_catalog.py` and `scripts/check_viewer.py` are finite: the first reads
   the file (policy, hashes, elements, embedded data, words such as `innerHTML`, `eval`, network
