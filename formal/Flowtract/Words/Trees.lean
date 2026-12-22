@@ -171,6 +171,7 @@ reading_phrase treeExprSubquery (t : Tree.Ty) (k : String) (ps : List (Tree.Col 
 reading_phrase treeLitBool (b : Bool) : "BOOL の定数{b}" := Tree.Lit.bool b
 reading_phrase treeLitInt (i : Int) : "整数の定数{i}" := Tree.Lit.int i
 reading_phrase treeLitEnum (n : Int) : "番号{n}の選択肢の定数" note "日付の部分（DAY、MONTH など）の指定に使われる。" := Tree.Lit.enum n
+reading_phrase treePartOfFn : "日付の部分などを選ぶ定数から番号を取り出す関数" := Tree.partOf
 reading_phrase treeExprEv (M : Tree.Meaning) (x : Tree.Ctx) (o r : Tree.Asn) (e : Tree.Expr) (v : Except Core.Err Value) :
     "{M}と{x}のもとで、外側の行{o}と行{r}の上の解析木の式{e}の評価として、{v}が許される" := Tree.Expr.Ev M x o r e v
 reading_noun treeSlotsWord : "行の各位置の列" note "行の位置ごとの、解析器の列。どの列でもない位置は値なしになる。" := Tree.Slots

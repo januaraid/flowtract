@@ -67,6 +67,7 @@ reading_phrase relFault (w : World) (db : Database) (q : Rel) (ch : Choice) (s :
   note "条件で落とす行の上の式や、結合・集計・副問い合わせの中の式を、条件より先に計算したときに起こるエラーを含む。" := q.Fault w db ch s out
 reading_phrase worldConforms (w : World) (cs : List Core.Contract) : "{w}での外部の処理の答えは、どれも契約{cs}が許すものである" := w.Conforms cs
 reading_phrase runWorldAt (w : RunWorld) (n : String) : "{w}のうち、ノード{n}の実行についての部分" := w.at n
+reading_phrase runWorldDayAt (w : RunWorld) (n : String) : "{w}での、ノード{n}の実行日" := w.day n
 reading_phrase runWorldDay (w : RunWorld) : "{w}でのノードごとの実行日" := w.day
 reading_phrase runWorldExt (w : RunWorld) (s : Site) (f : Callee) (a : Core.Args) :
     "{w}で、{s}からの{f}の{a}についての呼び出しへの答え" := w.ext s f a

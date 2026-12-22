@@ -187,7 +187,7 @@ reading_names Flowtract.Assess.attempt_eq : "sha" => "SHA-256の計算", "i" => 
 reading_names Flowtract.Assess.inRange_iff : "converted" => "変換の成否", "os" => "妨げの一覧"
 reading_names Flowtract.Assess.obstacle_class_listed : "converted" => "変換の成否", "os" => "妨げの一覧", "o" => "妨げ"
 reading_names Flowtract.Assess.classesOf_ne_nil : "converted" => "変換の成否", "os" => "妨げの一覧"
-reading_names Flowtract.Assess.below_listed : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "reports" => "各ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "x" => "閉包のノードの名前", "r" => "そのノードの診断", "o" => "妨げ"
+reading_names Flowtract.Assess.below_listed : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "reports" => "各ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "x" => "依存先の名前", "r" => "そのノードの診断", "o" => "妨げ"
 reading_names Flowtract.Assess.all_nodes_reported : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "到達した組", "r" => "診断の結果", "n" => "ノード"
 reading_names Flowtract.Assess.closure_checked : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "reports" => "各ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "o" => "妨げ"
 reading_names Flowtract.Assess.split_complete : "e" => "成果物の内容", "n" => "ノード"
@@ -205,12 +205,26 @@ reading_names Flowtract.Assess.reachableNodes : "fuel" => "たどる段数の上
 reading_names Flowtract.Assess.answersFor : "pool" => "解析器の答え", "id" => "要求の識別名", "reply" => "答え"
 reading_phrase asAnalysed (D : GoogleSql.Tree.Decls) (p : Part) (n s : String) (ex rs : List String) (m : Proto.Msg) :
   "解析の答え{m}から作る、{n}の{p}の診断（SQL は{s}、宣言は{D}、契約が名前を挙げる依存先は{ex}、読むテーブルは{rs}）" := analysed D p n s ex rs m
-reading_phrase asPartObstacles (q : PartReport) : "{q}の妨げの一覧" := q.obstacles
+reading_phrase asPartObstacles (q : PartReport) : "{q}が挙げる妨げの並び" := q.obstacles
 reading_phrase asObstacleDetail (o : Obstacle) : "{o}の説明の文" := o.detail
 reading_phrase asUnexamined (D : GoogleSql.Tree.Decls) (s : String) (m : Proto.Msg) :
   "解析の答え{m}に、全体としては調べられなかった部分があるかどうか（SQL は{s}、宣言は{D}）" := Walk.unexamined D s m
 reading_phrase asUndetermined : "判定できない" := Class.undetermined
 reading_names Flowtract.Assess.analysed_reasons : "D" => "変換の宣言", "part" => "どのクエリか", "node" => "ノードの名前", "sql" => "SQLの文", "external" => "契約のある依存先", "reads" => "読むテーブル", "m" => "解析器の答えの木", "l" => "断る理由の一覧", "msg" => "断る文", "x" => "理由", "o" => "妨げ"
 reading_names Flowtract.Assess.unexamined_undetermined : "D" => "変換の宣言", "part" => "どのクエリか", "node" => "ノードの名前", "sql" => "SQLの文", "external" => "契約のある依存先", "reads" => "読むテーブル", "m" => "解析器の答えの木", "stop" => "終わりの理由"
+reading_phrase asUnderstood (D : GoogleSql.Tree.Decls) (n s : String) (m : Proto.Msg) :
+  "解析の答え{m}を木として読んで変換した結果（ノードは{n}、SQL は{s}、宣言は{D}）" := Translate.understood D n s m
+reading_noun asStop : "変換が渡されない終わり方"
+  note "解析器への要求が残っている、成果物の読み取りの規則が断った、結果の無い終了、のどれか。" := Translate.Stop
+reading_phrase asStopped (o : Cli.Outcome) (t : String) : "{o}を結果とする終了（述べる文は{t}）" := Translate.Stop.stopped o t
+reading_phrase asUnsupportedArtifact (l : List (String × String × String)) : "成果物にある、対応範囲外のもの{l}" := Cli.UnsupportedError.artifact l
+reading_phrase asExchanges (d : Translate.Delivered) : "{d}が記録した、解析器とのやりとりの識別の一覧" := d.exchanges
+reading_noun asRefusal : "解析の答えを読めない理由" := GoogleSql.Tree.ReadRefusal
+reading_phrase asDescribe (r : GoogleSql.Tree.ReadRefusal) : "{r}を述べた文" := r.describe
+reading_phrase asWalkReasons (D : GoogleSql.Tree.Decls) (s : String) (m : Proto.Msg) :
+  "解析の答え{m}について、読み取りと変換が断る理由の一覧（SQL は{s}、宣言は{D}）" := Walk.reasons D s m
+reading_phrase asOutputFaults (D : GoogleSql.Tree.Decls) (s : String) (m : Proto.Msg) :
+  "解析の答え{m}について、出力の列の名前と型を断る文の一覧（SQL は{s}、宣言は{D}）" := Walk.outputFaults D s m
+reading_names Flowtract.Assess.Walk.understood_listed : "D" => "変換の宣言", "node" => "ノードの名前", "sql" => "SQLの文", "m" => "解析器の答えの木", "l" => "断る理由の一覧", "msg" => "断る文", "x" => "理由"
 
 end Flowtract.Words
