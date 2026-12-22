@@ -5,11 +5,14 @@ repository, not a product function).
     python scripts/review_projects.py make <out dir>
     python scripts/review_projects.py docs <out dir> <catalogs dir> <flowtract-dev> <flowtract-model> <flowtract-verify> [--revision <label>]
     python scripts/review_projects.py save <out dir> <flowtract-dev> <flowtract-model> <flowtract-verify> <analyzer bundle dir>
-    python scripts/review_projects.py samples <catalogs dir> <samples catalogs dir>
+    python scripts/review_projects.py samples <catalogs dir> <samples catalogs dir> <out dir> <flowtract-dev> <flowtract-model>
+
+`samples` writes the artificial catalogs of the display samples (SAMPLES: end and states of a result changed by hand;
+COMPARED: a real comparison with a baseline changed by hand), for a page of their own; each says that it is artificial.
 
 The published page shows, beside Flowtract's own specification, what a user sees for a data pipeline: requirements
 that are proved, a confirmed counterexample, a counterexample to normal execution, saved results that correspond to
-the present object, that do not, and whose correspondence cannot be confirmed. Every one of them is a real output of
+the present object, that do not, and whose correspondence cannot be confirmed. Every one of these is a real output of
 the product: `verify --save-result` wrote the results (`save`, run by a developer; the files are committed in
 testdata/shop/review/results, as a user would keep them in Git), and `docs --results` compares them with the present
 object when the catalog is generated (`docs`, run by the catalog workflow). Nothing here writes a result by hand, and
@@ -37,6 +40,7 @@ Cases (project identifier: what it shows):
 The title and the description each project gets (in Japanese, the language of the page) say which situation it shows.
 Standard library only.
 """
+import hashlib
 import json
 import shutil
 import subprocess
@@ -95,7 +99,25 @@ SAMPLES = {
     # one condition with propositions in different states, which none of the real results has: the word beside each
     # proposition is compared with its state (scripts/check_viewer.py)
     "sample-states": ("states", "【表示確認用の人工データ】1 つの条件の中で状況の違う命題",
-                      "実際の検証結果ではない。本物のカタログの命題の並びと証明の状況を、証明済み・未証明・反例ありが混ざるように手で書き換えた、画面の確認のための人工のデータ。架空のショップで、実在のデータや業務は無い。"),
+                      "実際の検証結果ではない。本物のカタログの命題の並びと証明の状況を、証明済み・未証明・反例ありが混ざり、正常実行が未証明になるように手で書き換えた、画面の確認のための人工のデータ。架空のショップで、実在のデータや業務は無い。"),
+    # columns of the SQL that are not the stated ones, and source texts the generator could not confirm or not find: none
+    # of the other catalogs has them
+    "sample-columns": ("columns", "【表示確認用の人工データ】SQL の出力の列が仕様と違い、Lean の原文を確認できない",
+                       "実際の検証結果ではない。本物の保存結果の出力の列を仕様と違う名前に、原文を確認できた印を確認できない印に、手で書き換えた、画面の確認のための人工のデータ。架空のショップで、実在のデータや業務は無い。"),
+}
+# A difference with changed premises, output columns and input schemas, which the other comparisons do not have. The data is
+# what the generator gives for two fictional projects: shop-common, and a copy of it in which these texts are the older ones.
+COMPARED = ("sample-difference", "【表示確認用の人工データ】前提と列が変わった差分",
+            "画面の確認のために、架空の仕様と、その前提・出力の列・スキーマ・条件を手で書き換えた写しとを比べた差分。検証結果は無い。架空のショップで、実在のデータや業務は無い。")
+OLDER = {
+    "Shop/CommonReview/Requirements.lean": [
+        ("commonAssumptions := [``Shop.CommonReview.ordersPresent]", "commonAssumptions := []"),
+        ("some orders ∧\n      ∀ order ∈ orders, order[2]? ≠ some (Value.int 0) }", "some orders }"),
+        ("売上の集計が、取消された注文や金額の無い注文を含まず", "売上の集計が、取消された注文を含まず"),
+        ("purpose := \"有効な注文が欠けると、売上が過小になる。\"", "purpose := \"有効な注文が欠けると困る。\""),
+        ("              [ { text := \"どの行も、取消でなく", "              [ { text := \"取消の理由は、集計に使わない。\", propositions := [] },\n                { text := \"どの行も、取消でなく")],
+    "Shop/Requirements.lean": [("\"customer_id\"", "\"client_id\"")],
+    "Shop/Inputs.lean": [("name := \"country\"", "name := \"region\"")],
 }
 ARTIFICIAL = "【表示確認用の人工データ。実際の実行の結果ではない】"
 # which project's result each saved result is made from
@@ -192,7 +214,8 @@ def docs(out, catalogs, dev, model, verify, revision):
 
 def mixed(cat):
     """The states of the sample `sample-states`: R-01 has one condition with a proved, a not proved and a refuted
-    proposition, R-02 one with a proved and a not proved one, R-03 stays as it is; the numbers follow from that."""
+    proposition, R-02 one with a proved and a not proved one, R-03 stays as it is, and normal
+    execution is not proved; the numbers follow from that."""
     reqs = {r["item"]["id"]: r for r in cat["requirements"]}
     target = cat["status"]["targets"][0]
     rows = {r["key"][1]: r for r in target["requirements"]}
@@ -208,6 +231,14 @@ def mixed(cat):
         row.update({"status": whole, "breakdown": dict(none, **{whole: 1})})
     total = lambda ks: {w: sum(rows[k]["breakdown"][w] for k in ks) for w in none}
     target.update({"headline": "counterexample", "headlineJa": ARTIFICIAL + "条件に反する反例があります", "breakdown": dict(total(own), formalized=0)})
+    # the note a proved condition needs then: it speaks of runs that succeed
+    normal = rows[target["normalExecutionOf"]]
+    normal.update({"status": "notProved", "breakdown": dict(none, notProved=1)})
+    for c in normal["conditions"]:
+        c.update({"status": "notProved", "propositions": [dict(q, status="notProved") for q in c["propositions"]]})
+    target["normalExecution"] = "notProved"
+    for r in rows.values():
+        r["normalExecution"] = "notProved"
     below = {g: {k[2] for k in ks} for g, ks in cat["goalItems"]}
     parent = {g["id"]: g["parent"] for g in cat["goals"]}
     for g in cat["status"]["goals"]:
@@ -218,6 +249,69 @@ def mixed(cat):
                 up = parent[up]
             found |= ks if up else set()
         g["breakdown"] = dict(total(found), formalized=0)
+
+
+def compared(out, projects, dev, model):
+    """The catalog of COMPARED: `catalog` run on a copy of shop-common and on its older form."""
+    name, title, about = COMPARED
+    now, old = Path(projects) / name, Path(projects) / (name + "-baseline")
+    for d in (now, old):
+        if d.exists():
+            shutil.rmtree(d)
+        shutil.copytree(Path(projects) / "shop-common", d)
+    toml = now / "flowtract.toml"
+    lines = [f'title = "{title}"' if x.startswith("title = ") else f'about = "{about}"' if x.startswith("about = ") else f'id = "{name}"' if x.startswith("id = ") else x
+             for x in toml.read_text(encoding="utf-8").split("\n")]
+    toml.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    for file, texts in OLDER.items():
+        text = (old / file).read_text(encoding="utf-8")
+        for new, older in texts:
+            if text.count(new) != 1:
+                sys.exit(f"review_projects.py: {file} has {text.count(new)} places with: {new}")
+            text = text.replace(new, older)
+        (old / file).write_text(text, encoding="utf-8", newline="\n")
+    # only what states the requirements: the proofs of the copy speak about the newer form. The root module names them, so
+    # the older copy gets one without them
+    (old / "Shop.lean").write_text("import Shop.Inputs\nimport Shop.CommonReview.Requirements\nimport Shop.Words\n", encoding="utf-8", newline="\n")
+    for d in (now, old):
+        subprocess.run(["lake", "build", "Shop", "Shop.CommonReview.Requirements"], cwd=d, check=True, stdout=subprocess.DEVNULL)
+    target = Path(out) / name
+    if target.exists():
+        shutil.rmtree(target)
+    p = subprocess.run([dev, "catalog", "--generator", model, "--requirements", str(now), "--baseline", str(old), "--baseline-revision", "older", "--out", str(target)],
+                       capture_output=True)
+    if p.returncode != 0:
+        sys.exit(f"the catalog of {name} ended with {p.returncode}: {p.stdout.decode('utf-8', 'replace')[-600:]}")
+    cat = json.loads((target / "catalog.json").read_text(encoding="utf-8"))
+    cat["project"]["displaySample"] = True
+    (target / "catalog.json").write_text(as_data(cat), encoding="utf-8", newline="\n")
+    print(name, "compared")
+
+
+def unsure(cat, target):
+    """One module whose source text is not confirmed, one without a file, and there a declaration whose references were not read."""
+    cat["diagnostics"] += [{"kind": "reported", "what": w, "subject": m, "detail": ARTIFICIAL} for w, m in (("source-unconfirmed", "Shop.Requirements"), ("source-missing", "Shop.Tree"))]
+    name = f"decl/{next(i for i, m in enumerate(cat['modules']) if m['name'] == 'Shop.Tree')}.json"
+    decls = json.loads((target / name).read_text(encoding="utf-8"))
+    for d in decls:
+        d["source"] = None
+    decls[0].update({"dependenciesAvailable": False, "references": []})
+    rewrite(cat, target, name, decls)
+
+
+def as_data(value):
+    """JSON as the generator writes it: no character that could end an element of the page (scripts/check_catalog.py)."""
+    text = json.dumps(value, ensure_ascii=False)
+    for c in "<>&\u2028\u2029":
+        text = text.replace(c, f"\\u{ord(c):04x}")
+    return text
+
+
+def rewrite(cat, target, name, value):
+    """A part of a catalog with other content: its digest and size in the catalog follow."""
+    text = as_data(value)
+    (target / name).write_text(text, encoding="utf-8", newline="\n")
+    cat["parts"] = [[name, hashlib.sha256(text.encode("utf-8")).hexdigest(), len(text.encode("utf-8"))] if q[0] == name else q for q in cat["parts"]]
 
 
 def samples(catalogs, out):
@@ -235,18 +329,26 @@ def samples(catalogs, out):
         cat["project"]["displaySample"] = True
         if run == "states":
             mixed(cat)
-            (target / "catalog.json").write_text(json.dumps(cat, ensure_ascii=False), encoding="utf-8", newline="\n")
+            (target / "catalog.json").write_text(as_data(cat), encoding="utf-8", newline="\n")
             print(name, run)
             continue
-        for t in cat["status"]["targets"]:
+        if run == "columns":
+            cat["status"]["targets"][0].update({"headline": "columnsDiffer", "headlineJa": ARTIFICIAL + "SQL の出力の列が、仕様の述べる出力の列と一致しません"})
+            unsure(cat, target)
+        for t in [] if run == "columns" else cat["status"]["targets"]:
             # as Lean gives a run that did not end normally: no states of proof, the kind of end and its text
             t.update({"headline": "abnormal", "headlineJa": ARTIFICIAL + ("証拠が互いに矛盾しています" if run == "conflictingEvidence" else "検証は処理の失敗で終わりました"), "breakdown": None, "changes": [],
                       "run": run, "runText": ARTIFICIAL, "runTextJa": ARTIFICIAL + "終わり方の種類だけを、画面の確認のために書き換えた。",
                       "normalExecution": None, "requirements": [], "recorded": None, "incomplete": None})
         # the saved result as the page shows it: the same change of the end (the part's digest and size are written again)
-        import hashlib
         res = json.loads((target / "results.json").read_text(encoding="utf-8"))
         for r in res:
+            if run == "columns":
+                cols = r["result"]["outputColumns"]
+                cols["sql"][1]["name"] = "client_id"
+                cols.update({"agree": False, "differences": [{"position": 1, "stated": cols["stated"][1], "sql": cols["sql"][1]}]})
+                r["result"].update({"established": False, "exit": 1, "reason": {"code": "artificialSample"}, "message": ARTIFICIAL + r["result"].get("message", "")})
+                continue
             r["result"].update({"established": False, "exit": 5, "reason": {"code": "evidenceConsistent" if run == "conflictingEvidence" else "artificialSample"},
                                 "message": ARTIFICIAL + r["result"].get("message", "")})
             if run == "conflictingEvidence":
@@ -257,14 +359,11 @@ def samples(catalogs, out):
                 q["evidence"] = q["evidence"][:1] + [{"proposition": q["id"], "kind": q["kind"], "proof": ARTIFICIAL + "Shop.Artificial.counterexample_refutes",
                                                      "role": "counterexampleCandidate", "accepted": None,
                                                      "counterexample": {"data": ARTIFICIAL + "Shop.Artificial.counterexample", "confirmed": True}}]
-        text = json.dumps(res, ensure_ascii=False)
-        (target / "results.json").write_text(text, encoding="utf-8", newline="\n")
-        cat["parts"] = [[q[0], hashlib.sha256(text.encode("utf-8")).hexdigest(), len(text.encode("utf-8"))] if q[0] == "results.json" else q
-                        for q in cat["parts"]]
-        for g in cat["status"]["goals"]:
+        rewrite(cat, target, "results.json", res)
+        for g in [] if run == "columns" else cat["status"]["goals"]:
             # without a state a condition is counted only as formalized or not (Status.goalBreakdown)
             g["breakdown"] = dict(next(b for i, b in cat["conditionCounts"]["goals"] if i == g["id"]))
-        (target / "catalog.json").write_text(json.dumps(cat, ensure_ascii=False), encoding="utf-8", newline="\n")
+        (target / "catalog.json").write_text(as_data(cat), encoding="utf-8", newline="\n")
         print(name, run)
 
 
@@ -326,8 +425,9 @@ def main(argv):
         make(argv[1])
     elif argv[0] == "docs" and len(argv) in (6, 8):
         docs(argv[1], argv[2], argv[3], argv[4], argv[5], argv[7] if len(argv) == 8 else None)
-    elif argv[0] == "samples" and len(argv) == 3:
+    elif argv[0] == "samples" and len(argv) == 6:
         samples(argv[1], argv[2])
+        compared(*argv[2:])
     elif argv[0] == "save" and len(argv) == 6:
         save(*argv[1:])
     else:

@@ -257,10 +257,11 @@ jobs:
           mkdir site
           cp out/page1/flowtract-catalog.html site/index.html
           # Display samples (scripts/review_projects.py samples): artificial catalog data for looking at a failure of
-          # processing and at conflicting evidence, made from the real catalog of a review project by changing how its
-          # saved run ended. Never a result of the product: each says so in its title and text, and the page is apart
+          # processing, conflicting evidence, other output columns and a source that is not confirmed, made from the real
+          # catalog of a review project by changing it, and a comparison with changed premises, columns and schemas,
+          # made by the generator from a project and an older form of it that is written here. Never a result of the product: each says so in its title and text, and the page is apart
           # from the catalog above, under a path of its own.
-          python3 scripts/review_projects.py samples out/data1 out/samples
+          python3 scripts/review_projects.py samples out/data1 out/samples out/review/p ./target/release/flowtract-dev formal/.lake/build/bin/flowtract-model
           ./target/release/flowtract docs-site --catalogs out/samples --out out/samples-page
           python3 scripts/check_viewer.py out/samples-page/flowtract-catalog.html out/samples
           mkdir -p site/display-samples
