@@ -5,8 +5,9 @@ scripts/viewer_walk.js, function `facts`).
 A fact is {"at": [step, ...], "of": selector, "rows": [[text, ...], ...]}: below the headings named by the steps (a step
 is the beginning of a heading, or "@selector|n" for the n-th such element) every row is found in an element of its own, visible, with its
 texts in this order. "count" also asks that there is no further element of that kind there, "eq" that an element says
-nothing but its row, "none" that no heading of that name is there. So what is lost, exchanged between two rows or moved
-to another section fails. White space and the signs before the words are not compared.
+nothing but its row, "signs" which sign stands in the element of each row, "none" that no heading of that name is there. So what is lost, exchanged between two rows or moved
+to another section fails. White space is not compared, and the sign before a word only
+where "signs" asks for it (elsewhere the walk compares the sign of a state with its word).
 
 The words of the page that are not in the data (how it names a class of premises, a mark, a kind of change) are repeated
 here on purpose: a list the page has a part in would change with it. Nothing here decides a state, a class or a
@@ -14,6 +15,11 @@ difference: these are read from the data. How the page sorts and shortens is not
 """
 WORDS = {"proved": "証明済み", "notProved": "未証明", "counterexample": "反例あり", "unformalized": "未形式化",
          "provedWithUnformalized": "証明済み・未形式化あり"}
+SIGN = {"proved": "✓", "notProved": "？", "counterexample": "✗", "unformalized": "−"}
+HEADLINE = {"allProved": "✓", "notProved": "？", "counterexample": "✗", "nothingFormalized": "−"}
+NULLS = {"NULLABLE": "あり得る", "REQUIRED": "なし", "REPEATED": "配列"}
+RUNS = "証明済みの条件は、実行が成功したときの出力についての保証です。"
+PAST = "保存した時点の検証対象についての記録です。現在の証明状況ではありません。"
 USE = {"needingOutsideConfirmation": "外部で確認する前提", "unusedInThisRun": "この検証の証明では使われていない", "undetermined": "証明に使われたかどうかを確定できない"}
 SAME = {"equal": "一致する", "different": "一致しない", "missing": "比べられない"}
 MARK = {"added": "追加", "removed": "削除", "changed": "変更"}
@@ -40,7 +46,7 @@ def value(v):
 
 
 def columns(cs):
-    return [[str(i + 1), c[0], c[1]] for i, c in enumerate(cs)]
+    return [[str(i + 1), c[0], c[1]] + ([NULLS[c[2]]] if len(c) > 2 and c[2] else []) for i, c in enumerate(cs)]
 
 
 def role(c, name):
@@ -126,7 +132,7 @@ class Facts:
     def target(self, sr, confirm, unused):
         cat, res, t = self.cat, sr["result"], self.targets[sr["target"]]
         at = ["@[data-t]|" + str([x["target"] for x in self.results if x["target"] in self.targets].index(sr["target"]))]
-        out = [fact(at, [[t["headlineJa"]]], "p.hline", count=True, eq=True), fact(at, [[t["target"]]], "h2", count=True)]
+        out = [fact(at, [[t["headlineJa"]]], "p.hline", count=True, eq=True, signs=[HEADLINE.get(t["headline"], "⚠")]), fact(at, [[t["target"]]], "h2", count=True)]
         differ = (res.get("outputColumns") or {}).get("differences") or []
         if differ and t["correspondence"] == "corresponds":
             out.append(fact(at + ['@[data-disp="output-columns"]|0'], [["仕様", "SQL"]] + [[str(d["position"] + 1)] + [x for s in ("stated", "sql") for x in ([d[s]["name"], d[s]["type"]] if d[s] else ["なし"])]
@@ -144,15 +150,19 @@ class Facts:
                 by.setdefault(s, []).append(f"{r['item']['id']} 条件 {i}")
         good = ([f"証明済みの条件 {b['proved']} 件"] if b["proved"] else []) + (["正常実行"] if ne == "proved" else []) + (["出力の列の名前・型・順序"] if (res.get("outputColumns") or {}).get("agree") else [])
         out.append(fact(at + ["保証されていること"], [["と、".join(good) if b["proved"] or ne == "proved" else "なし"]], "dd", count=True, eq=True))
-        bad = ([["反例あり: " + "、".join(by["counterexample"])]] if b["counterexample"] else []) + ([["正常実行: " + WORDS.get(ne, "結果なし") + "。"]] if ne != "proved" else [])
+        # a proved condition says less where normal execution is not proved
+        bad = ([["反例あり: " + "、".join(by["counterexample"])]] if b["counterexample"] else []) + ([["正常実行: " + WORDS.get(ne, "結果なし") + "。" + (RUNS if b["proved"] else "")]] if ne != "proved" else [])
         bad += ([["未証明: " + "、".join(by["notProved"])]] if b["notProved"] else []) + ([[f"形式化していない条件 {b['unformalized']} 件"]] if b["unformalized"] else [])
-        out.append(fact(at + ["保証されていないこと"], bad, "li", count=True) if bad else {"at": at + ["保証されていないこと"], "none": True})
+        signs = [SIGN[s] for s, there in (("counterexample", b["counterexample"]), (ne, ne != "proved"), ("notProved", b["notProved"]), ("unformalized", b["unformalized"])) if there]
+        out.append(fact(at + ["保証されていないこと"], bad, "li", count=True, signs=signs) if bad else {"at": at + ["保証されていないこと"], "none": True})
         # what follows the names of the conditions would be a condition too many
-        out += [fact(at + ["保証されていないこと"], [x], "li", eq=True) for x in bad if not x[0].startswith("正常実行")]
+        out += [fact(at + ["保証されていないこと"], [x], "li", eq=True) for x in bad]
+        if ne != "proved" and cat["goals"]:
+            out.append(fact(["目的ツリー"], [["正常実行", WORDS[ne], "実行が成功したときの出力についての保証"]], "p.warn"))
         asm, mine, schemas = res.get("assumptions") or {}, 0, [q for q in res.get("outsidePremises") or [] if q["kind"] == "inputSchema"]
         for q in schemas:
             more = [] if not q["columns"] else [fact(["外部で確認する前提", "@tr|" + str(len([1 for r, _ in confirm]) + 1), f"期待するカラム（{len(q['columns'])}）"],
-                                                     [["順"]] + columns([[c["name"], c["type"]["kind"] if isinstance(c["type"], dict) and "kind" in c["type"] else str(c["type"])] for c in q["columns"]]), "tr", count=True)]
+                                                     [["順", "カラム", "型", "NULL"]] + columns([[c["name"], c["type"]["kind"] if isinstance(c["type"], dict) and "kind" in c["type"] else str(c["type"]), c["mode"]] for c in q["columns"]]), "tr", count=True)]
             confirm.append(([q["table"], "テーブル全体", "宣言したスキーマと一致する"], [dict(f, target=sr["target"]) for f in more] or [dict(fact(["外部で確認する前提"], []), target=sr["target"])]))
             mine += 1
         for kind, rows in (("needingOutsideConfirmation", confirm), ("undetermined", confirm), ("unusedInThisRun", unused)):
@@ -182,7 +192,10 @@ class Facts:
         states = {c["index"]: c for c in row["conditions"]} if row else {}
         word = [WORDS["unformalized"] if not c["statements"] else WORDS[states[i]["status"]] if i in states else "" for i, c in enumerate(it["parts"], 1)]
         if 1 < len(it["parts"]) <= 3:
-            out.append(fact(["@.cindex|0"], [[c["title"] + w] for c, w in zip(it["parts"], word)], "li", count=True, eq=True))
+            out.append(fact(["@.cindex|0"], [[c["title"] + w] for c, w in zip(it["parts"], word)], "li", count=True, eq=True,
+                            signs=[SIGN["unformalized"] if not c["statements"] else SIGN[states[i]["status"]] if i in states else None for i, c in enumerate(it["parts"], 1)]))
+        if t and not p and any(tuple(x["key"]) == (it["target"], it["id"]) for x in (t["recorded"] or {}).get("requirements", [])):
+            out.append(fact(["過去の検証結果の記録"], [[PAST]], "p", eq=True))
         if p and p["normalExecution"] != "proved" and it["id"] != p["normalExecutionOf"] and row and row["breakdown"]["proved"]:
             out.append(fact(["@article|0"], [["正常実行", "は", WORDS[p["normalExecution"]], "実行が成功したときの出力についての保証"]], "p.warn"))
         for i, c in enumerate(it["parts"], 1):
@@ -208,12 +221,14 @@ class Facts:
         k = int(c["conditionLabel"].split("#")[-1])
         out = [fact(at, [["反例", "形式モデル上の反例で、本番のデータではありません。"]], "p.cxh", count=True), fact(at + ["違反した条件"], [[it["parts"][k - 1]["title"]]], "p", count=True, eq=True)]
 
-        def table(place, n, cols, rows):
-            body = [[str(i + 1)] + [value(v) for v in r] for i, r in enumerate(rows)] or [["行なし"]]
-            return fact(at + [place, f"@table.cx|{n}"], [["行番号"] + cols] + body, "tr", count=True)
-        out += [fact(at + ["入力データ"], [[x["table"]] for x in ct["inputs"]], "div.meta > code")] + [table("入力データ", n, x["columns"], x["rows"]) for n, x in enumerate(ct["inputs"])]
+        def table(place, n, cols, rows, marked=None):
+            """The heading, and every row as a whole: the row the confirmed cause starts from has the mark, no other has it."""
+            body = [[str(i + 1) + ("◀" if marked == [value(v) for v in r] else "")] + [value(v) for v in r] for i, r in enumerate(rows)] or [["行なし（空のテーブル）"]]
+            return [fact(at + [place, f"@table.cx|{n}"], [["行番号"] + cols], "tr"), fact(at + [place, f"@table.cx|{n}"], body, "tr:has(td)", count=True, eq=True)]
+        start = [value(v) for v in cause["row"]] if cause else None
+        out += [fact(at + ["入力データ"], [[x["table"]] for x in ct["inputs"]], "div.meta > code")] + [f for n, x in enumerate(ct["inputs"]) for f in table("入力データ", n, x["columns"], x["rows"], start if cause and cause["sourceTable"] == x["table"] else None)]
         if end["kind"] == "success":
-            out += [fact(at + ["出力データ"], [[end["table"]]], "div.meta > code"), table("出力データ", 0, end["columns"], end["rows"]), {"at": at + ["実行時エラー"], "none": True}]
+            out += [fact(at + ["出力データ"], [[end["table"]]], "div.meta > code"), *table("出力データ", 0, end["columns"], end["rows"]), {"at": at + ["実行時エラー"], "none": True}]
         else:
             out.append(fact(at + ["実行時エラー"], [[ja.get(cause["error"]["text"], cause["error"]["text"]) if cause and cause.get("error") else ""]], "p", count=True))
         out.append(fact(at + ["確認された原因"], [["印（◀）の行から"] + [value(v) for v in (cause.get("call") or {}).get("arguments") or []]], "p", count=True) if cause else
@@ -266,7 +281,7 @@ class Facts:
             out.append(fact(["出力の列の違い"], [row for t in d["outputColumns"] for row in [["比較対象", "現在"]] + self.moved(t["differences"])], "tr", count=True))
         tables = (d["schemas"] or {}).get("tables") or []
         if tables:
-            out.append(fact(["入力テーブルのスキーマの違い", "@ul|0"], [[MARK[t["change"]], t["table"]] + [x for c in t["columns"] for x in [MARK[c["change"]], c["name"]] + [y["type"] for y in c["old"] + c["new"]]] for t in tables], "li", count=True))
+            out.append(fact(["入力テーブルのスキーマの違い", "@ul|0"], [[MARK[t["change"]], t["table"]] + [x for c in t["columns"] for x in [MARK[c["change"]], c["name"]] + [y["type"] + ("" if y["mode"] == "NULLABLE" else " " + y["mode"]) for y in c["old"] + c["new"]]] for t in tables], "li", count=True))
         g = d["goals"]
         name = lambda x: x["id"] + " " + x["title"]
         rows = [[MARK["added"], name(x)] for x in g["added"]] + [[MARK["removed"], name(x)] for x in g["removed"]] + [[MARK["changed"], name(x["new"])] for x in g["changed"] if not x["text"]]
@@ -314,6 +329,9 @@ class Facts:
                               [("", x["old"]["about"], x["new"]["about"]) for x in c["changed"] if "about" in x["kinds"]])
         if "outputColumns" in sub:
             out.append(fact(['@[data-disp="output-columns"]|0'], [["比較対象", "現在"]] + [row for t in d["outputColumns"] if t["target"] == r["item"]["target"] for row in self.moved(t["differences"])], "tr", count=True))
+        causes = next((x["causes"] for x in d["impacts"] if tuple(x["key"]) == key), [])
+        if causes:
+            out.append(fact([f"参照している宣言の違い（{len(causes)} 件）"], [[MARK[x["change"]] + x["name"]] + (["参照の経路: " + " → ".join(x["path"])] if len(x["path"]) > 1 else []) for x in causes], "li", count=True))
         if sub:
             tgt = [s for s in sub if s in ("outputColumns", "outputColumnsUnread", "inputSchemas", "inputSchemasUnread")]
             out.append(fact(["保証に関わる変更"], [[SUBSTANCE[s]] for s in tgt], "li[data-sub]"))
