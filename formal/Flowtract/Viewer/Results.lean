@@ -306,4 +306,43 @@ theorem unused_apart (c : Ctx) (sr p : Json) (h : sr ∈ c.P.results) (hp : isPr
   have : c.premiseRows.2.isEmpty = false := by simp [List.ne_nil_of_mem hr]
   simp [when, this]
 
+/-! ## Requirements that were removed -/
+
+theorem listed (c : Ctx) (title mark : String) (xs : List Listed) (x : Listed) (h : x ∈ xs) :
+    ∃ n ∈ reqList c title mark xs, Has n (reqLine c mark x) := by
+  have hn : xs.isEmpty = false := by simp [List.ne_nil_of_mem h]
+  refine ⟨el .ul ((xs.filter fun y => J.s y.item "target" == J.s x.item "target").map (reqLine c mark)) "dl", ?_,
+    has_el (List.mem_map_of_mem (List.mem_filter.mpr ⟨h, beq_self_eq_true (J.s x.item "target")⟩)) (.here _ rfl)⟩
+  unfold reqList; dsimp only
+  simp only [when, hn, Bool.not_false, ite_true]
+  refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨J.s x.item "target", List.mem_eraseDups.mpr (List.mem_map_of_mem (f := fun x : Listed => J.s x.item "target") h), ?_⟩)
+  exact List.mem_append_right _ (.head _)
+
+/-- 題名: 比較対象にあって現在は無い要件は、どれも、差分のページの「削除された要件」に、識別子とともに並んでいる
+
+変数:
+* `c` — ページを作る内容
+* `D` — 比較対象との差分
+* `x` — 削除された要件の記録 -/
+theorem removed_there (c : Ctx) (D : Delta) (x : Json) (h : x ∈ J.l D.df "removed") :
+    Has (diffPage c D) (reqLine c "removed" { item := J.get x "item" }) ∧
+      Says (diffPage c D) (if isCommon (J.get x "item") then "共通" else J.s (J.get x "item") "id") := by
+  have hs : Says (reqLine c "removed" { item := J.get x "item" }) (if isCommon (J.get x "item") then "共通" else J.s (J.get x "item") "id") :=
+    has_el (List.mem_append_left _ (List.mem_append_left _ (.head _))) (has_el (.head _) (by dsimp only; split <;> exact has_text _))
+  suffices h : Has (diffPage c D) (reqLine c "removed" { item := J.get x "item" }) from ⟨h, h.trans hs⟩
+  obtain ⟨n, hn, he⟩ := listed c "削除された要件" "removed" ((J.l D.df "removed").map fun x => { item := J.get x "item" })
+    { item := J.get x "item" } (List.mem_map_of_mem (f := fun x => ({ item := J.get x "item" } : Listed)) h)
+  unfold diffPage; dsimp only
+  refine has_el (k := n) ?_ he
+  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))
+  split
+  · iterate 5 refine List.mem_append_left _ ?_
+    exact hn
+  · rename_i hne
+    refine absurd ?_ hne
+    simp only [Bool.not_eq_true', List.isEmpty_eq_false_iff]
+    refine List.ne_nil_of_mem (a := n) ?_
+    iterate 5 refine List.mem_append_left _ ?_
+    exact hn
+
 end Flowtract.Viewer

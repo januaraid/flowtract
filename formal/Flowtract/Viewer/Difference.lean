@@ -405,6 +405,15 @@ structure Listed where
   item : Json
   below : H := []
 
+/-- The line of a requirement: its identifier, its title as a way to it, and what is said below it. -/
+def reqLine (mark : String) (x : Listed) : Node :=
+  let it := x.item
+  let name : H := match c.P.byKey[keyOf it]? with
+    | some n => if mark == "removed" then [.text (J.s it "title")] else
+        [link (.project c.P.id (if mark == "added" then .req n none else .change n)) (if J.has it "title" then tx (J.s it "title") else ["（題名なし）"])]
+    | none => [.text (J.s it "title")]
+  el .li ([el .span [if isCommon it then "共通" else J.s it "id"] "rid", " "] ++ name ++ x.below) "" [.mark .listed (mark ++ "|" ++ keyOf it)]
+
 /-- A requirement is named by its verification target and its identifier: lists are grouped by target, and every line names it. -/
 def reqList (title mark : String) (xs : List Listed) : H :=
   let targets := (xs.map fun x => J.s x.item "target").eraseDups
@@ -412,15 +421,7 @@ def reqList (title mark : String) (xs : List Listed) : H :=
     let title := J.s (targetOf c.P t) "title"; if title = "" then t else title ++ "（" ++ t ++ "）"
   when (!xs.isEmpty) (when (title != "") [el .h2 [tn s!"{title} {xs.length} 件"]] ++ targets.flatMap fun t =>
     when (targets.length > 1 || t != "") [el .h4 [tn ("検証対象: " ++ say t)] "dtg"]
-    ++ [el .ul ((xs.filter fun x => J.s x.item "target" == t).map fun x =>
-      let it := x.item
-      let name : H := match c.P.byKey[keyOf it]? with
-        | some n => if mark == "removed" then tx' it else
-            [link (.project c.P.id (if mark == "added" then .req n none else .change n)) (if J.has it "title" then tx (J.s it "title") else ["（題名なし）"])]
-        | none => tx' it
-      el .li ([el .span [if isCommon it then "共通" else J.s it "id"] "rid", " "] ++ name ++ x.below) "" [.mark .listed (mark ++ "|" ++ keyOf it)]) "dl"])
-where
-  tx' (it : Json) : H := [.text (J.s it "title")]
+    ++ [el .ul ((xs.filter fun x => J.s x.item "target" == t).map (reqLine c mark)) "dl"])
 
 /-- The requirements of one group of the difference, in the order of the catalog, those that lost a proposition first. -/
 def groupOf (g : String) : List (Json × String × List String) :=
