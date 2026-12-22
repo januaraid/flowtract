@@ -1,6 +1,4 @@
-import Lean
-import Generator.Read
-import Flowtract.SemanticsDigest
+import Verifier.Closure
 import Verifier.Kernel
 
 /-!
@@ -8,7 +6,7 @@ import Verifier.Kernel
 
 `Flowtract.SemanticsDigest` defines what is hashed: the closure of a list of root
 declarations in an extracted environment (`closure`), serialized (`Closure.serialize`).
-This file reads the environment into the extraction and applies those definitions as they
+`Verifier.Closure` reads the environment into the extraction and applies those definitions as they
 are, with SHA-256 as the hash. Reading the environment and SHA-256 are program code and a
 trust boundary.
 
@@ -36,46 +34,6 @@ open Lean Meta
 open Flowtract Flowtract.Catalog
 
 namespace Verifier.Digest
-
-/-- The bound of the traversals (`Reach.reach`); far above the number of declarations. -/
-def limit : Nat := 10000000
-
-/-- SHA-256 of the serialized closure. -/
-def hash (c : SemanticsDigest.Closure) : Digest :=
-  "sha256:" ++ Generator.Sha256.hex c.serialize
-
-/-- The declarations the roots reach, each read once. A root or a referred name that is
-not in the environment is left out (the closure then has no digest). -/
-partial def gather (t : Generator.Target) (own : Name → Bool) (work : List Name)
-    (seen : NameSet) (acc : Array Decl) : Generator.ConvM (Array Decl) := do
-  match work with
-  | [] => return acc
-  | n :: rest =>
-    if seen.contains n then gather t own rest seen acc
-    else
-      let seen := seen.insert n
-      let some ci := t.env.find? n | gather t own rest seen acc
-      let external := !own n
-      let some d ← Generator.readDecl t ci external | gather t own rest seen acc
-      if external then gather t own rest seen (acc.push d)
-      else
-        let names := (← get).names
-        let next := d.entry.refs.filterMap fun r => names[r]?
-        gather t own (next ++ rest) seen (acc.push d)
-
-/-- The partial extraction for the roots. -/
-def extraction (env : Environment) (own : Name → Bool) (source : Generator.Source)
-    (roots : List Name) : IO Extraction := do
-  let t : Generator.Target :=
-    { env, modules := {}, source, origin := s!"Lean {Lean.versionString}" }
-  let act : MetaM (Array Decl) := (gather t own roots {} #[]).run' {}
-  let (decls, _) ← act.run'.toIO
-    { fileName := "<verify>", fileMap := default, maxHeartbeats := 0 } { env }
-  return { modules := [], decls := decls.toList, index := [], problems := [] }
-
-/-- The digest of the closure of the named declarations. -/
-def closureDigest (x : Extraction) (names : List Name) : Option Digest :=
-  SemanticsDigest.closureDigest hash limit x (names.map (·.toString))
 
 open Lean Elab Term in
 /-- The semantics digest of the environment this file is compiled in, as a literal. -/

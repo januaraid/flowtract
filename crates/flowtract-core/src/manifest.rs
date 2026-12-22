@@ -54,6 +54,9 @@ pub struct Manifest {
     /// A Lean constant whose value declares the schemas of the external input tables, if the project has
     /// one (`flowtract translate` needs it; the catalog does not use it).
     pub schemas: Option<String>,
+    /// A Lean constant whose value lists the contracts of the external processing the SQL calls, if the
+    /// project declares any.
+    pub contracts: Option<String>,
     /// The identifier of the project in a site of several projects (`[a-z0-9-]+`); the
     /// first root module in lower case if absent.
     pub id: Option<String>,
@@ -129,7 +132,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
     }
     let mut section = Section::None;
     let (mut roots, mut lib, mut src) = (None, None, None);
-    let (mut title, mut about, mut targets, mut goals, mut id, mut schemas, mut project) = (None, None, None, None, None, None, None);
+    let (mut title, mut about, mut targets, mut goals, mut id, mut schemas, mut contracts, mut project) = (None, None, None, None, None, None, None, None);
     let mut indexes: Vec<(Option<String>, Option<String>, Option<String>)> = Vec::new();
     let mut has_verify = false;
     let (mut v_systems, mut v_evidence, mut v_goals) = (None, None, None);
@@ -208,6 +211,11 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
                 }
                 (Section::Catalog, "schemas", Value::Str(s)) => {
                     if schemas.replace(s).is_some() {
+                        return dup(line);
+                    }
+                }
+                (Section::Catalog, "contracts", Value::Str(s)) => {
+                    if contracts.replace(s).is_some() {
                         return dup(line);
                     }
                 }
@@ -303,6 +311,7 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
         goals,
         project,
         schemas,
+        contracts,
         id,
         verify,
     })
@@ -321,6 +330,10 @@ mod tests {
         let m = parse("[catalog]\nroots = [\"A\"]\nlib = \"l\"\nsrc = \".\"\nschemas = \"A.schemas\"\n").unwrap();
         assert_eq!(m.schemas.as_deref(), Some("A.schemas"));
         assert!(parse("[catalog]\nroots = [\"A\"]\nlib = \"l\"\nsrc = \".\"\nschemas = \"A.s\"\nschemas = \"A.t\"\n").is_err());
+        assert_eq!(m.contracts, None);
+        let m = parse("[catalog]\nroots = [\"A\"]\nlib = \"l\"\nsrc = \".\"\ncontracts = \"A.contracts\"\n").unwrap();
+        assert_eq!(m.contracts.as_deref(), Some("A.contracts"));
+        assert!(parse("[catalog]\nroots = [\"A\"]\nlib = \"l\"\nsrc = \".\"\ncontracts = \"A.s\"\ncontracts = \"A.t\"\n").is_err());
         assert!(parse("[catalog]\nroots = [\"A\"]\nlib = \"l\"\nsrc = \".\"\nextra = \"x\"\n").is_err());
         assert!(parse("[catalog]\nlib = \"l\"\nsrc = \".\"\n").is_err());
         assert_eq!(m.verify, None);

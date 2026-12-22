@@ -26,7 +26,8 @@
 //!    schemas were read from the build directory of the user, which could be older than the sources. Then
 //!    starts the model generator `flowtract-model` on the modules compiled in this run, asking for the
 //!    declared schemas of the external input tables (the Lean constant `[catalog] schemas` of
-//!    `flowtract.toml`), and takes what it prints. **A project that cannot be used ends the run here,
+//!    `flowtract.toml`) and for the contracts of external processing if the project names a constant for
+//!    them (`[catalog] contracts`), and takes what it prints. **A project that cannot be used ends the run here,
 //!    decided by this code** (see below) — before the translator has judged the reading of the artifacts,
 //!    because the protocol has no step without schemas;
 //! 5. asks the analyzer module for its identity;
@@ -130,7 +131,7 @@ use crate::workspace::{self, Refusal, Workspace};
 use crate::{shown, toolchain, Outcome};
 
 /// What `translate` does and what it does not restrict, as stated in the usage text.
-pub const TRANSLATE_BOUNDARY: &str = "translate: builds the Lean modules that declare the schemas as verify builds a specification (in the build area .flowtract of the project, under its lock, for which a run waits while another run of the project is going on: a copy of the sources of the project and of the packages named by a local path, taken then, without following links — a link there that leads to a file or a directory ends the run with 3 —, and compiled by lake from scratch; the compiled artifacts named are read as read does, under the same lock and in the same two readings as the sources, so that both are those of one moment (every file is read twice and must be the same file with the same bytes, size and times at both readings; not seen: a write through a memory mapping that is undone between the readings, times that are set back; links at or above the paths the caller names (--project, every --compiled option) and above the directory of a package named by a local path are followed: all these paths are resolved in one step after the run has the lock, the entries on the way to each (of a link: which entry it is, its times and its target; of any other entry: which entry it is) are taken then and again after everything was read twice and must be the same, and a project path that leads to another directory than when the run began ends the run with 3; a path whose way through a link this program cannot take itself ends the run with 3; not seen: a link on the way that is pointed elsewhere and pointed back in quick succession between the two looks (on Windows the change time of a junction follows such a change with a lag), and a directory on the way that is no link and is exchanged by renames and exchanged back in between; what is looked at before the lock is taken only ends a run early and is looked at again in the copy); nothing an earlier run compiled of the project or of those packages is used again; packages pinned to a git revision and the formal package of Flowtract are used as lake finds them — the modules of [verify] specification of flowtract.toml if it has a [verify] table, else of [catalog] roots; the build directory .lake/build of the project is neither read nor changed; the project needs a lakefile.toml and a lake-manifest.json, a lakefile.lean ends with 4, and so does a package named by a local path that has a lakefile.lean or for which the manifest names another configuration file than lakefile.toml; sources or artifacts that keep changing while they are read end with 3; building runs code of the project with the rights of the caller, and elan may fetch a toolchain the project names; no package is fetched or checked out, and no compiled release of one is downloaded: one at a fixed revision must be there, as a repository of its own at the revision lake-manifest.json names, otherwise the run ends with 3), asks the model generator flowtract-model for the schemas the project declares (it loads the modules compiled in this run as data), runs the analyzer module built into this program (a WebAssembly module without imports, compiled to machine code when this program was built: it reaches no file, clock or network, and no compiled code of it is read from a file) on the requests the translator flowtract-translate states, and prints what the translator decides; both executables are expected beside this one. It connects to nothing itself, sends no SQL anywhere and writes, outside the build area, only one file into the directory --out names (an existing file only with --overwrite yes or if it is the file as Flowtract wrote it; never a source of the project, unless it is a generated file nobody changed; never into the project directory itself or a place the invocation reads). The Lean programs run with the shared libraries of the Lean toolchain, which this program finds itself; if that toolchain is not installed, elan is started to fetch it, within the limits of the run. The resource limits are enforced as stated for every operation; the analyzer module has its own fixed limits, which the options do not change, and a memory limit below the fixed memory of the analyzer is refused. Exit code 0 of translate means that the translation was delivered; it is never a verification result.";
+pub const TRANSLATE_BOUNDARY: &str = "translate: builds the Lean modules that declare the schemas as verify builds a specification (in the build area .flowtract of the project, under its lock, for which a run waits while another run of the project is going on: a copy of the sources of the project and of the packages named by a local path, taken then, without following links — a link there that leads to a file or a directory ends the run with 3 —, and compiled by lake from scratch; the compiled artifacts named are read as read does, under the same lock and in the same two readings as the sources, so that both are those of one moment (every file is read twice and must be the same file with the same bytes, size and times at both readings; not seen: a write through a memory mapping that is undone between the readings, times that are set back; links at or above the paths the caller names (--project, every --compiled option) and above the directory of a package named by a local path are followed: all these paths are resolved in one step after the run has the lock, the entries on the way to each (of a link: which entry it is, its times and its target; of any other entry: which entry it is) are taken then and again after everything was read twice and must be the same, and a project path that leads to another directory than when the run began ends the run with 3; a path whose way through a link this program cannot take itself ends the run with 3; not seen: a link on the way that is pointed elsewhere and pointed back in quick succession between the two looks (on Windows the change time of a junction follows such a change with a lag), and a directory on the way that is no link and is exchanged by renames and exchanged back in between; what is looked at before the lock is taken only ends a run early and is looked at again in the copy); nothing an earlier run compiled of the project or of those packages is used again; packages pinned to a git revision and the formal package of Flowtract are used as lake finds them — the modules of [verify] specification of flowtract.toml if it has a [verify] table, else of [catalog] roots; the build directory .lake/build of the project is neither read nor changed; the project needs a lakefile.toml and a lake-manifest.json, a lakefile.lean ends with 4, and so does a package named by a local path that has a lakefile.lean or for which the manifest names another configuration file than lakefile.toml; sources or artifacts that keep changing while they are read end with 3; building runs code of the project with the rights of the caller, and elan may fetch a toolchain the project names; no package is fetched or checked out, and no compiled release of one is downloaded: one at a fixed revision must be there, as a repository of its own at the revision lake-manifest.json names, otherwise the run ends with 3), asks the model generator flowtract-model for the schemas and the contracts of external processing the project declares (it loads the modules compiled in this run as data), runs the analyzer module built into this program (a WebAssembly module without imports, compiled to machine code when this program was built: it reaches no file, clock or network, and no compiled code of it is read from a file) on the requests the translator flowtract-translate states, and prints what the translator decides; both executables are expected beside this one. It connects to nothing itself, sends no SQL anywhere and writes, outside the build area, only one file into the directory --out names (an existing file only with --overwrite yes or if it is the file as Flowtract wrote it; never a source of the project, unless it is a generated file nobody changed; never into the project directory itself or a place the invocation reads). The Lean programs run with the shared libraries of the Lean toolchain, which this program finds itself; if that toolchain is not installed, elan is started to fetch it, within the limits of the run. The resource limits are enforced as stated for every operation; the analyzer module has its own fixed limits, which the options do not change, and a memory limit below the fixed memory of the analyzer is refused. Exit code 0 of translate means that the translation was delivered; it is never a verification result.";
 
 /// The limits applied to every call of the analyzer module. They are reported to the translator, which
 /// compares them with the pinned ones; changing them here without the Lean side ends every run with 5.
@@ -140,7 +141,7 @@ pub const TRANSLATE_BOUNDARY: &str = "translate: builds the Lean modules that de
 /// 22.8 G for a statement of 10,000 columns).
 pub const ENGINE: Limits = Limits { max_wasm_stack: 8 << 20, memory_limit: 1 << 30, fuel: 100_000_000_000 };
 
-const INPUT_SCHEMA: &str = "flowtract-translate-input/1";
+const INPUT_SCHEMA: &str = "flowtract-translate-input/2";
 const STEP_SCHEMA: &str = "flowtract-translate-step/1";
 const TRANSLATOR: &str = "translator flowtract-translate";
 
@@ -434,13 +435,14 @@ pub(crate) fn bundle(tools: &Tools) -> Result<Bundle, Outcome> {
     Ok(built_in)
 }
 
-/// What the generator prints for the schema constant of the project (the exact bytes).
+/// What the generator prints for the schema constant of the project (the exact bytes) and, where the project
+/// names a constant of contracts (`[catalog] contracts`), for that one: the second line of its output.
 ///
 /// The generator is started in the copy of the project this run built (`workspace`) and loads the modules
 /// `roots` from the library directory of that copy, with the environment `lake env` gave there: the
 /// declared schemas are read from the compilation of the sources as they were when the copy was taken,
 /// never from a build the user made.
-pub(crate) fn schemas(workspace: &Workspace, generator: &Path, run: &Run, roots: &[String]) -> Result<Vec<u8>, Outcome> {
+pub(crate) fn schemas(workspace: &Workspace, generator: &Path, run: &Run, roots: &[String]) -> Result<(Vec<u8>, Option<Vec<u8>>), Outcome> {
     let typed = &workspace.typed;
     let Some(constant) = &workspace.settings.schemas else {
         return Err(Outcome::Input(format!(
@@ -466,7 +468,11 @@ pub(crate) fn schemas(workspace: &Workspace, generator: &Path, run: &Run, roots:
     for found in &workspace.sources.as_found {
         cmd.arg("--as-found").arg(shown(&found.dir));
     }
-    cmd.arg("--lib").arg(&workspace.own_lib).arg("--schemas").arg(constant);
+    cmd.arg("--lib").arg(&workspace.own_lib);
+    if let Some(contracts) = &workspace.settings.contracts {
+        cmd.arg("--contracts").arg(contracts);
+    }
+    cmd.arg("--schemas").arg(constant);
     let ended = bounded::run_lean(cmd, Vec::new(), Some(&run.bounds)).map_err(|e| failed(format!("the model generator flowtract-model {}", e)))?;
     let (status, stdout, stderr) = match ended {
         Ended::Exited { status, stdout, stderr, .. } => (status, stdout, stderr),
@@ -475,7 +481,11 @@ pub(crate) fn schemas(workspace: &Workspace, generator: &Path, run: &Run, roots:
     // The generator is given places of the copy. In what it says, the project is named as the caller wrote it.
     let stderr = workspace.typed_places(String::from_utf8_lossy(&stderr).trim());
     match status.code() {
-        Some(0) => Ok(stdout),
+        Some(0) if workspace.settings.contracts.is_none() => Ok((stdout, None)),
+        Some(0) => match stdout.iter().position(|b| *b == b'\n') {
+            Some(end) if end + 1 < stdout.len() => Ok((stdout[..=end].to_vec(), Some(stdout[end + 1..].to_vec()))),
+            _ => Err(failed("the model generator flowtract-model printed no contracts".to_string())),
+        },
         // the exit codes of the generator, as `docs` reads them: 2 and 3, it could not use the project
         Some(c @ (2 | 3)) => Err(Outcome::Input(format!("model generator refused the project (exit {}): {}", c, stderr))),
         Some(5) => Err(failed(format!("model generator failed (exit 5): {}", stderr))),
@@ -526,15 +536,27 @@ fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str, Outcome> {
     v.get(key).and_then(Value::str).ok_or_else(|| protocol(format!("no text {}", key)))
 }
 
-/// The part of the hand-over document `flowtract-translate-input/1` that is the same in every round (without
+/// The part of the hand-over document `flowtract-translate-input/2` that is the same in every round (without
 /// its closing brace and without `responses`). `options` are the options of the pipeline as typed; `read`:
 /// the description of the compiled artifacts (`read::stable_input_document`); `roots` as for `schemas`.
 pub(crate) fn pipeline_head(options: &[(String, String)], tools: &Tools, run: &Run, bundle: &Bundle, read: Value, workspace: &Workspace, roots: &[String]) -> Result<String, Outcome> {
-    let schema_bytes = schemas(workspace, &tools.generator, run, roots)?;
-    let schema_doc = std::str::from_utf8(&schema_bytes)
-        .map_err(|_| "not UTF-8".to_string())
-        .and_then(value::parse)
-        .map_err(|e| failed(format!("the model generator flowtract-model printed schemas that cannot be used: {}", e)))?;
+    let (schema_bytes, contract_bytes) = schemas(workspace, &tools.generator, run, roots)?;
+    let read_as = |what: &str, bytes: &[u8]| {
+        std::str::from_utf8(bytes)
+            .map_err(|_| "not UTF-8".to_string())
+            .and_then(value::parse)
+            .map_err(|e| failed(format!("the model generator flowtract-model printed {} that cannot be used: {}", what, e)))
+    };
+    let schema_doc = read_as("schemas", &schema_bytes)?;
+    let named = |n: &Option<String>| Value::s(n.as_deref().unwrap_or_default());
+    let contracts = match &contract_bytes {
+        None => Value::Null,
+        Some(bytes) => obj(vec![
+            ("constant", named(&workspace.settings.contracts)),
+            ("document", read_as("contracts", bytes)?),
+            ("sha256", Value::s(&sha256_hex(bytes))),
+        ]),
+    };
     let identity = bundle.identity(&ENGINE).map_err(|e| failed(e.to_string()))?;
     // read from the record of the compiler in the embedded machine code, not from a constant of this program
     let compiled_as = bundle.compiled_as().map_err(|e| failed(e.to_string()))?;
@@ -549,6 +571,8 @@ pub(crate) fn pipeline_head(options: &[(String, String)], tools: &Tools, run: &R
         ("read".into(), read),
         ("schemas".into(), schema_doc),
         ("schemasSha256".into(), Value::s(&sha256_hex(&schema_bytes))),
+        ("schemasConstant".into(), named(&workspace.settings.schemas)),
+        ("contracts".into(), contracts),
         (
             "bundle".into(),
             obj(vec![

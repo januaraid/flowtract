@@ -2,6 +2,7 @@ import Generator.Read
 import Generator.Pretty
 import Generator.Views
 import Generator.Schemas
+import Generator.Contracts
 import Generator.Formal
 import Generator.Structured
 import Generator.Reading.Json
@@ -52,7 +53,10 @@ standard output:
 
     flowtract-model --root <Module> [--root ...] --lib <dir of .olean> [--path <dir> ...]
                     [--formal <dir> ...] [--run <dir> [--as-found <dir> ...]]
-                    --schemas <Constant>
+                    --schemas <Constant> [--contracts <Constant>]
+
+With `--contracts`, a second line follows: the contracts of external processing that the constant lists
+(`flowtract-contracts/1`, `Flowtract.Translate.contractsJson`, read by `Generator.Contracts`).
 
 The constant is read as a literal, without evaluating any code of the project
 (`Generator.Schemas`). The modules of the project import the formal package
@@ -767,6 +771,8 @@ structure Args where
   baselineSrc : Option String := none
   limit : Nat := 1000000
   schemas : Option Name := none
+  /-- The constant that lists the contracts of external processing (`--contracts`), read in the mode `--schemas`. -/
+  contracts : Option Name := none
   /-- The same constant, for the catalog: a premise of the requirements of every final table
   (`--input-schemas`). -/
   inputSchemas : Option Name := none
@@ -802,6 +808,7 @@ def parseArgs : List String → Args → Except String Args
   | "--input-schemas" :: v :: r, a => parseArgs r { a with inputSchemas := some v.toName }
   | "--baseline-input-schemas" :: v :: r, a => parseArgs r { a with baselineInputSchemas := some v.toName }
   | "--schemas" :: v :: r, a => parseArgs r { a with schemas := some v.toName }
+  | "--contracts" :: v :: r, a => parseArgs r { a with contracts := some v.toName }
   | "--path" :: v :: r, a => parseArgs r { a with paths := a.paths ++ [v] }
   | "--baseline-path" :: v :: r, a => parseArgs r { a with baselinePaths := a.baselinePaths ++ [v] }
   | "--formal" :: v :: r, a => parseArgs r { a with formal := a.formal ++ [v] }
@@ -919,6 +926,14 @@ def runSchemas (a : Args) (constant : Name) : IO UInt32 := do
     let out ← IO.getStdout
     out.putStr (Flowtract.Schema.toJson ts).render
     out.putStr "\n"
+    if let some constant := a.contracts then
+      let dist ← Verifier.Kernel.distRootsOf env (← getLibDir sysroot)
+      let own : Name → Bool := fun n => (Verifier.Kernel.moduleOf env n).all fun m => !dist.contains m.getRoot
+      match ← Contracts.read env own constant with
+      | .error e => IO.eprintln s!"contracts: {e}"; return 3
+      | .ok cs =>
+        out.putStr (Flowtract.Translate.contractsJson cs).render
+        out.putStr "\n"
     out.flush
     return 0
 

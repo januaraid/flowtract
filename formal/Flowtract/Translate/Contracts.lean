@@ -10,7 +10,7 @@ the constant (`flowtract-model`) and the one that converts:
 
     {"schema":"flowtract-contracts/1",
      "contracts":[{"fn":"ML.PREDICT","model":"p.d.m","form":"rowwise",
-                   "input":[{"name":"id","type":<type>}],"output":[{"name":"y","type":<type>}],
+                   "input":[<type>],"inputNames":["id"],"output":[{"name":"y","type":<type>}],
                    "consts":[<type>],"rows":{"min":1,"max":null},
                    "same":{"scope":"statement","columns":null},"digest":"<sha-256>"}]}
 
@@ -18,8 +18,9 @@ the constant (`flowtract-model`) and the one that converts:
            | {"kind":"STRUCT","fields":[{"name":"f","type":<type>}]}
 
 The position in the array is the position in the constant. `digest` identifies the whole contract,
-its propositions and what they refer to included. The names of an input that has none in the contract
-(every form that is no table function) and of its output are empty.
+its propositions and what they refer to included. `inputNames` is empty where the contract
+names no input column, and the name of the output of a form that is no table function is the empty text.
+The members of an object are found by name; their order says nothing.
 
 **The document is checked against the constant.** That the data are those of the constant is a
 statement the kernel checks with the goals (`Delivered.ContractsOk`): a mistake of the reading or
@@ -82,14 +83,21 @@ def simpleTypes : List SqlType := [.bool, .int64, .float64, .string, .date, .tim
 /-- 意味: 受け渡しの形式の JSON の値から、値の型を読む。`fuel` は入れ子の深さの残り。 -/
 def typeOfJson : (fuel : Nat) → Json → Except String SqlType
   | 0, _ => .error Schema.nestedTooDeeply
-  | fuel + 1, j => match j with
-    | .obj [("kind", .str "ARRAY"), ("element", e)] => (typeOfJson fuel e).map .array
-    | .obj [("kind", .str "STRUCT"), ("fields", .arr fs)] => do
-      let fs ← fs.mapM fun
-        | .obj [("name", .str n), ("type", t)] => do .ok (n, ← typeOfJson fuel t)
-        | _ => .error "a field of a STRUCT has another shape"
+  | fuel + 1, j => match (match j with | .obj fs => fs.lookup "kind" | _ => none) with
+    | some (.str "ARRAY") => do
+      match (← membersOf "type" ["kind", "element"] j).lookup "element" with
+      | some e => (typeOfJson fuel e).map .array
+      | none => .error "type: another shape"
+    | some (.str "STRUCT") => do
+      let fs ← (← arrOf "type" "fields" (← membersOf "type" ["kind", "fields"] j)).mapM fun f => do
+        let g ← membersOf "a field of a STRUCT" ["name", "type"] f
+        match g.lookup "type" with
+        | some t => .ok (← strOf "a field of a STRUCT" "name" g, ← typeOfJson fuel t)
+        | none => .error "a field of a STRUCT has another shape"
       .ok (.struct fs)
-    | .obj [("kind", .str k)] => match simpleTypes.find? (·.text = k) with
+    | some (.str k) => do
+      let _ ← membersOf "type" ["kind"] j
+      match simpleTypes.find? (·.text = k) with
       | some t => .ok t
       | none => .error ("type: unknown kind " ++ k)
     | _ => .error "type: another shape"
@@ -103,6 +111,12 @@ def natOf : Json → Except String Nat
 def optNatOf : Json → Except String (Option Nat)
   | .null => .ok none
   | j => (natOf j).map some
+
+/-- The member `k`. -/
+def memberOf (what k : String) (fs : List (String × Json)) : Except String Json :=
+  match fs.lookup k with
+  | some j => .ok j
+  | none => .error (what ++ ": member " ++ k ++ " is missing")
 
 def formOf (kind : String) (input : List SqlType) (output : List (String × SqlType)) : Except String Form :=
   match kind, output with
@@ -129,19 +143,19 @@ def ContractDecl.ofJson (i : Nat) (j : Json) : Except String ContractDecl := do
   let inputs ← (← arrOf what "inputNames" fs).mapM fun
     | .str s => pure s
     | _ => .error (what ++ ": an input name is not a text")
-  let rows ← match fs.lookup "rows" with
-    | some (.obj [("min", a), ("max", b)]) => do pure (⟨← natOf a, ← optNatOf b⟩ : RowCount)
-    | _ => .error (what ++ ": member rows has another shape")
-  let same ← match fs.lookup "same" with
-    | some .null => pure none
-    | some (.obj [("scope", .str s), ("columns", cs)]) => do
+  let r ← membersOf (what ++ ".rows") ["min", "max"] (← memberOf what "rows" fs)
+  let rows : RowCount := ⟨← natOf (← memberOf what "min" r), ← optNatOf (← memberOf what "max" r)⟩
+  let same ← match ← memberOf what "same" fs with
+    | .null => pure none
+    | j => do
+      let g ← membersOf (what ++ ".same") ["scope", "columns"] j
+      let s ← strOf what "scope" g
       let scope ← if s = "statement" then pure Scope.statement else if s = "run" then pure Scope.run else .error (what ++ ": unknown scope " ++ s)
-      let columns ← match cs with
+      let columns ← match ← memberOf what "columns" g with
         | .null => pure none
         | .arr l => some <$> l.mapM natOf
         | _ => .error (what ++ ": columns")
       pure (some (⟨scope, columns⟩ : Same))
-    | _ => .error (what ++ ": member same has another shape")
   pure { index := i, callee := ⟨← strOf what "fn" fs, model⟩, form, inputs, consts := ← types "consts", rows, same, digest := ← strOf what "digest" fs }
 
 /-- 意味: 受け渡しの文書から、契約の並びを読む。形の違う文書は断る。 -/

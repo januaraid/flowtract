@@ -2,6 +2,7 @@ import Lean
 import Lean.Replay
 import Flowtract.Verify.Run
 import Verifier.Quote
+import Verifier.Closure
 
 /-!
 # Verifier.Kernel — the questions asked of the Lean kernel
@@ -74,10 +75,6 @@ namespace Verifier.Kernel
 
 open Flowtract
 
-/-- The module a constant comes from. -/
-def moduleOf (env : Environment) (n : Name) : Option Name :=
-  (env.getModuleIdxFor? n).map fun i => env.header.moduleNames[i.toNat]!
-
 /-- The project environment and what is known about where its modules come from. -/
 structure Loaded where
   env : Environment
@@ -97,18 +94,6 @@ def Loaded.own (l : Loaded) (n : Name) : Bool :=
   match moduleOf l.env n with
   | some m => !l.distModule m
   | none => true
-
-/-- The roots of the module names of `env` that the current search path finds in the
-library directory `libDir` of the toolchain. -/
-def distRootsOf (env : Environment) (libDir : System.FilePath) : IO (List Name) := do
-  let sp ← searchPathRef.get
-  let lib ← IO.FS.realPath libDir
-  let roots := (env.header.moduleNames.map (·.getRoot)).toList.eraseDups
-  let mut dist := []
-  for r in roots do
-    if let some d ← sp.findRootWithExt "olean" r then
-      if (← IO.FS.realPath d) == lib then dist := r :: dist
-  return dist
 
 /-- Loads the modules named, with the search path of the caller (`LEAN_PATH`, which the
 shell takes from the build tool of the project) followed by the library directory of the

@@ -67,7 +67,14 @@ def plainWords : List (String × String) :=
     ("GoogleSQL:$is_distinct_from", "IS DISTINCT FROM"),
     ("GoogleSQL:$is_not_distinct_from", "IS NOT DISTINCT FROM"),
     ("GoogleSQL:$extract", "EXTRACT"),
-    ("GoogleSQL:$count_star", "COUNT(*)") ]
+    ("GoogleSQL:$count_star", "COUNT(*)"),
+    ("GoogleSQL:$array_at_offset", "[OFFSET(…)]"),
+    ("GoogleSQL:$safe_array_at_offset", "[SAFE_OFFSET(…)]") ]
+
+/-- 意味: 関数の、SQL での書き方。表に言葉があればそれ、無ければ、接頭辞の無い名前を大文字にしたもの（`GoogleSQL:safe_divide` は
+`SAFE_DIVIDE`）。 -/
+def functionWord (name : String) : String :=
+  (plainWords.lookup name).getD (String.ofList ((if "GoogleSQL:".toList.isPrefixOf name.toList then name.toList.drop 10 else name.toList).map Char.toUpper))
 
 /-- 意味: 内部の名前の後に付ける言葉（括弧つき）。表に無い名前には何も付けない。 -/
 def inSql (name : String) : String :=

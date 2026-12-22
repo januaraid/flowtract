@@ -1,5 +1,5 @@
 import Flowtract.Effects
-import Flowtract.Translate.Model
+import Flowtract.Translate.Document
 import Flowtract.Verify.Render
 
 /-!

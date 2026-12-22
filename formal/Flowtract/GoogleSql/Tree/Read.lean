@@ -16,6 +16,10 @@ knows neither the function registry nor the contracts of a project.
   that hold their default (`defaults`).
 * `read_determines`: two answers that are read as the same tree differ in such fields only.
 
+A refusal gives every reason that was found. A field without a rule is named, and the expressions and
+scans inside it are read on their own (`completed`), so that one obstacle hides no other. What is not
+looked into: the parts of a field without a rule that are neither an expression nor a scan.
+
 The reader checks what the answer says about itself inside one node (the type of a reference is the
 type of its column, the types of a signature are those of the arguments). That every occurrence of a
 column agrees with its definition is checked by the conversion, which knows the scopes.
@@ -526,9 +530,22 @@ def arm {β γ : Type} [Erase β] [Plain β] [Erase γ] [Plain γ] (name : Strin
         rw [Plain.eq (mk c), h c, ← Plain.eq c]
         exact r.sound m c hc }
 
-/-- The reasons of a reading of the expressions and scans inside a message. -/
-def reasonsOf (e : Rule Msg Expr) (s : Rule Msg Scan) (m : Msg) : Option (List ReadRefusal) :=
-  if m.type = "googlesql.AnyResolvedExprProto" then some (e.parse m).reasons
+/-- 意味: 集約関数か窓関数の呼び出しなら、その種類の名前。呼び出しは 3 重に包まれている。 -/
+def nonScalarArm? (m : Msg) : Option String := do
+  let a ← oneMsg m "resolved_function_call_base_node"
+  let b ← oneMsg a "resolved_non_scalar_function_call_base_node"
+  match b.fields with
+  | [(name, _)] => some name
+  | _ => none
+
+/-- 意味: メッセージが式か走査なら、その規則で読んで、断る理由。集約関数と窓関数の呼び出しは、それぞれの規則で読む。ほかの
+メッセージなら「なし」。 -/
+def reasonsOf (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) (m : Msg) : Option (List ReadRefusal) :=
+  if m.type = "googlesql.AnyResolvedExprProto" then
+    match nonScalarArm? m with
+    | some "resolved_aggregate_function_call_node" => some ((aggRule env e).parse m).reasons
+    | some "resolved_analytic_function_call_node" => some ((winRule env e).parse m).reasons
+    | _ => some (e.parse m).reasons
   else if m.type = "googlesql.AnyResolvedScanProto" then some (s.parse m).reasons
   else none
 
@@ -731,7 +748,7 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
   | 0 => (tooDeep, tooDeep)
   | n + 1 =>
     let (e, s) := rules env n
-    let inner := inside (reasonsOf e s)
+    let inner := inside (reasonsOf env e s)
     (choice "AnyResolvedExprProto" (exprArms env e s) exprTag inner,
       choice "AnyResolvedScanProto" (scanArms env e s) scanTag inner)
 
@@ -749,11 +766,37 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
             fOnly _ "is_value_table" (.bool false) ** fMsg _ "query" s)).comp
           (Rule.iso (fun (o, _, q) => (⟨o, q⟩ : Stmt)) (fun t => (t.output, (), t.scan))
             fun _ => rfl)⟩]
-      (fun _ => "resolved_query_stmt_node") (inside (reasonsOf e s))))
+      (fun _ => "resolved_query_stmt_node") (inside (reasonsOf env e s))))
+
+mutual
+/-- 意味: メッセージの中の、どの深さのメッセージについても、`r` の挙げる理由を集める。 -/
+def everywhere (r : Msg → Option (List ReadRefusal)) : Msg → List ReadRefusal
+  | .mk t fs => (r (.mk t fs)).getD [] ++ everywhereFields r fs
+def everywhereFields (r : Msg → Option (List ReadRefusal)) : List (String × List Val) → List ReadRefusal
+  | [] => []
+  | (_, vs) :: rest => everywhereVals r vs ++ everywhereFields r rest
+def everywhereVals (r : Msg → Option (List ReadRefusal)) : List Val → List ReadRefusal
+  | [] => []
+  | .msg m :: vs => everywhere r m ++ everywhereVals r vs
+  | _ :: vs => everywhereVals r vs
+end
+
+/-- 意味: 断られた答えの理由に、規則が中を読まなかった所（規則の無い項目の値、先に不整合が見つかった部品の残り）にある式と走査の
+理由を加える。どの式と走査も、それだけを取り出して読み直し、同じ理由は 1 度だけ挙げる。読めた答えは変わらない。
+
+例: `TABLESAMPLE` の付いた表を渡す `ML.PREDICT` の呼び出しでは、`TABLESAMPLE` と、契約の無い `ML.PREDICT` の両方を挙げる。 -/
+def completed (env : Env) (m : Msg) : V Stmt → V Stmt
+  | .ok s => .ok s
+  | .error r =>
+    let (e, s) := rules env Proto.maxDepth
+    .error ⟨r.first, ((r.more ++ everywhere (reasonsOf env e s) m).eraseDups).filter (· ≠ r.first)⟩
+
+theorem completed_ok {env : Env} {m : Msg} {x : V Stmt} {s : Stmt} : completed env m x = .ok s ↔ x = .ok s := by
+  cases x <;> simp [completed]
 
 /-- 意味: 解析器の答えを読む。読めなければ、断る理由のすべて。 -/
 def read (env : Env) (sql : String) (m : Msg) : V Stmt :=
-  withReasons (constantReasons sql m ++ nameReasons env.spelling sql m) ((answerRule env).parse (unplaced m))
+  withReasons (constantReasons sql m ++ nameReasons env.spelling sql m) (completed env (unplaced m) ((answerRule env).parse (unplaced m)))
 
 /-! ## What a statement delivers, also when it cannot be read -/
 
@@ -808,7 +851,7 @@ theorem read_names (h : read env sql m = .ok s) : ∀ c ∈ callsOf m, Named env
 * `m` — 解析器の答え
 * `s` — 読んだ木 -/
 theorem read_written (h : read env sql m = .ok s) : eraseMsg (unplaced m) = (answerRule env).write s := by
-  have := (answerRule env).sound _ s (withReasons_ok.1 h).2
+  have := (answerRule env).sound _ s (completed_ok.1 (withReasons_ok.1 h).2)
   rwa [Plain.eq s] at this
 
 /-- 題名: 同じ木に読める 2 つの答えの違いは、文の中での場所と、既定値の項目が書かれているかどうかだけである

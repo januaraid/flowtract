@@ -121,19 +121,27 @@ inductive AggOp where
   | countStar | count | countIf | sum | min | max | any | all | anyValue | arrayAgg
   deriving DecidableEq, Repr
 
-def aggOf (name : String) : Option AggOp :=
-  List.lookup name
+def aggNames : List (String × AggOp) :=
     [("GoogleSQL:$count_star", .countStar), ("GoogleSQL:count", .count), ("GoogleSQL:countif", .countIf),
      ("GoogleSQL:sum", .sum), ("GoogleSQL:min", .min), ("GoogleSQL:max", .max),
      ("GoogleSQL:logical_or", .any), ("GoogleSQL:logical_and", .all),
      ("GoogleSQL:any_value", .anyValue), ("GoogleSQL:array_agg", .arrayAgg)]
+
+def aggOf (name : String) : Option AggOp := aggNames.lookup name
 
 /-- 意味: 番号付けや前後の行の窓関数。 -/
 inductive WinOp where
   | rowNumber | lag | lead
   deriving DecidableEq, Repr
 
-def winOf (name : String) : Option WinOp :=
-  List.lookup name [("GoogleSQL:row_number", .rowNumber), ("GoogleSQL:lag", .lag), ("GoogleSQL:lead", .lead)]
+def winNames : List (String × WinOp) :=
+  [("GoogleSQL:row_number", .rowNumber), ("GoogleSQL:lag", .lag), ("GoogleSQL:lead", .lead)]
+
+def winOf (name : String) : Option WinOp := winNames.lookup name
+
+/-- 意味: 意味を持つ関数の、解析器での名前のすべて。行ごと（日付の部分を取るものを含む）、集約、窓の順。引数をすべては評価しない
+関数（`lazyNames`）は含まない。 -/
+def tableNames : List String :=
+  ((opOf.plain ++ opOf.day ++ opOf.month ++ opOf.year).map (·.1) ++ aggNames.map (·.1) ++ winNames.map (·.1)).eraseDups
 
 end Flowtract.GoogleSql.Tree

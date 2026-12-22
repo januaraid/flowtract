@@ -248,7 +248,7 @@ def rejectedFeature (text : String) : String :=
   else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept)"
 
 /-- 意味: 要求への答えを、入口の答えの型のメッセージにする。まだ答えが無ければ「なし」。解析器が
-文を拒否したら対応範囲外（解析器の文をそのまま添える）、インターフェースの外の要求・モジュールの
+文を拒否したら対応範囲外（解析器の文をそのまま添える）、解析器がもともと知っている関数を契約が宣言していれば入力の不備、インターフェースの外の要求・モジュールの
 失敗・トラップ・読めない答えは道具の失敗。 -/
 def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r : Request) :
     M (Option (Msg × ByteArray)) :=
@@ -266,7 +266,9 @@ def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r :
           " / ".intercalate e.path ++ "): " ++ e.detail)
     | .answer 1 payload => stopUnsupported node (rejectedFeature (payloadText payload)) (payloadText payload)
     | .answer 2 payload =>
-      stopFailed ("request " ++ r.id ++ ": the analyzer module does not serve this request: " ++
+      if (payloadText payload).endsWith " exists already" then
+        stopInput ("a contract declares a function that the analyzer knows itself, so that the declaration can never be used: " ++ payloadText payload)
+      else stopFailed ("request " ++ r.id ++ ": the analyzer module does not serve this request: " ++
         payloadText payload)
     | .answer 3 payload =>
       stopFailed ("request " ++ r.id ++ ": the analyzer module failed: " ++ payloadText payload)
@@ -529,7 +531,7 @@ theorem answerOf_some {ds : Descriptors} {responses : List Response} {node : Str
         exact ⟨resp, hf, hr, hd⟩
       · cases h
     · cases h
-    · cases h
+    · split at h <;> cases h
     · cases h
     · cases h
 

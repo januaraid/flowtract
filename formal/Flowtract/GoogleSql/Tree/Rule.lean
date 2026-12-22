@@ -150,7 +150,7 @@ def showVal : Val → String
   | .bytes _ => "(bytes)"
   | .float _ => "(float)"
   | .double _ => "(double)"
-  | .msg m => "(" ++ m.type ++ ")"
+  | .msg m => if m.fields.isEmpty then "nothing" else "(a specification that is given)"
 
 /-! ## What is taken as absent -/
 
