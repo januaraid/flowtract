@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Verification of the current formal specification (the only one; earlier versions are in Git).
 #   bash formal/scripts/verify.sh commit   build, forbidden tokens, audit (axioms, required
-#                                           theorems, counts per requirement), check of the audit itself
+#                                           theorems, counts per requirement), check of the audit itself,
+#                                           the module of the page is the one of these definitions
 #   bash formal/scripts/verify.sh phase    commit + independent kernel replays (leanchecker
 #                                           --fresh, nanoda) of the whole specification
 # During development use `lake build` (incremental) and `lake env lean <file>`.
@@ -61,6 +62,12 @@ s_audit_selftest() {
   done
   echo "rejected with all four violations reported (expected)"
 }
+s_page_module() {
+  # The WebAssembly module in the repository is made from these definitions: SHA-256 of the module and of its
+  # inputs against viewer/module.sha256. Needs Python only; a stale module fails here before it is committed.
+  local py; for py in python3 python; do "$py" -c "" >/dev/null 2>&1 && break; done
+  "$py" ../scripts/check_viewer_module.py identity
+}
 s_leanchecker() { lake env leanchecker --fresh Flowtract && echo "leanchecker --fresh Flowtract: exit 0"; }
 s_nanoda() {
   lake env leanexport Flowtract > "$OUT/flowtract.export" || return 1
@@ -78,6 +85,7 @@ stage forbidden-tokens s_tokens
 stage audit s_audit
 stage audit-selftest s_audit_selftest
 stage dialect-boundary s_dialect_boundary
+stage page-module s_page_module
 if [ "$MODE" = phase ]; then
   stage leanchecker s_leanchecker
   stage nanoda s_nanoda
