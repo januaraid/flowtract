@@ -124,8 +124,10 @@ inductive Matter where
   | artifact
   /-- A type the analyzer cannot be given in a catalog. -/
   | unknownType
-  /-- The conversion refuses the target for a reason of its own. -/
+  /-- The conversion refuses the statement or the target for a reason of its own. -/
   | conversion
+  /-- The conversion finds the input of the target unusable. -/
+  | unusableInput
   /-- Flowtract itself could not do its work on this part. -/
   | toolFailure
   deriving DecidableEq, Repr
@@ -134,7 +136,7 @@ namespace Matter
 
 def all : List Matter :=
   [.missingSchema, .unknownTable, .upstreamColumns, .missingCompileResult, .missingSql, .rejected,
-    .dependencies, .nodeKind, .incrementalUpdate, .updateMethod, .artifact, .unknownType, .conversion,
+    .dependencies, .nodeKind, .incrementalUpdate, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
     .toolFailure]
 
 def name : Matter → String
@@ -151,6 +153,7 @@ def name : Matter → String
   | .artifact => "setting of the whole project"
   | .unknownType => "column type unknown to the analyzer"
   | .conversion => "refused by the conversion as a whole"
+  | .unusableInput => "input found unusable by the conversion"
   | .toolFailure => "failure of the tool"
 
 theorem mem_all (m : Matter) : m ∈ all := by cases m <;> decide

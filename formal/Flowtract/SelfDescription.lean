@@ -114,6 +114,7 @@ def builtForms : List String :=
    "instruct --task repair --artifact requirement: with --project [--target]; --artifact proof: 4 (flowtract check --artifact proof lists the problems, flowtract instruct --task prove gives the goals again).",
    "check --artifact requirement: --project [--target]; check --artifact proof and verify: with a pipeline, as instruct --task prove.",
    "--requirements (a specification outside the project): 4 in check, instruct and verify.",
+   "assess: --compiled and the three axes; [--target] for one table with its dependency closure, the whole project otherwise; [--metadata <file>] and [--project] for the schemas of the external input tables; [--summary counts|presence]. Needs no requirement and no proof.",
    "init: --out [--name]; upgrade: --project [--apply yes]."]
 
 /-- The functions and operators the reader accepts, in the words of SQL: one per row of the table of
@@ -132,7 +133,7 @@ def supportedSql : List String :=
    "Values of type BOOL and INT64, NULL included, and literals of these types. A table may have columns of other types as long as the query does not read them.",
    "Functions and operators: " ++ ", ".intercalate supportedFunctions ++ "; AND and OR with exactly two operands (a AND b AND c is refused, (a AND b) AND c is read); the form SAFE.<function> only where it is registered. Every other function is refused, also one that could be written with these (> is refused, 0 < x is read).",
    "Among what is refused (exit code 4): JOIN, GROUP BY and aggregate functions, DISTINCT, window functions, UNION, WITH, subqueries, UNNEST, ORDER BY, LIMIT, CASE, IF, COALESCE, CAST; incremental tables; materialized views; a table that depends on an assertion or an operation; a view over a table as the target; a view whose query can fail.",
-   "To find out for a pipeline: flowtract translate (it converts, and proves nothing), before a requirement is proved. What it refuses is reported to the people who own the pipeline; the SQL is not rewritten only to get past it."]
+   "To find out for a project or a target before anything is formalized: flowtract assess (it lists what is used, every obstacle it can find and the information that is missing). For one target: flowtract translate (it converts, and proves nothing), before a requirement is proved. What it refuses is reported to the people who own the pipeline; the SQL is not rewritten only to get past it."]
 
 -- Every function the reader accepts has a word.
 #guard GoogleSql.Resolved.builtins.all fun b => (GoogleSql.plainWords.lookup b.name).isSome

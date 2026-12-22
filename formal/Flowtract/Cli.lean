@@ -156,7 +156,7 @@ inductive Task where
 
 /-- 意味: コマンドラインで選べる操作（サブコマンド）の種類。説明、作業指示、検査、要件検証、
 コンパイル済み成果物の読み取り、コンパイル済み SQL の形式モデルへの変換、カタログ生成、カタログの
-組み立ての八つ。
+組み立て、適用可能性の診断など。
 
 例: `flowtract verify ...` と打ったときの操作は「要件検証」。 -/
 inductive Operation where
@@ -193,6 +193,16 @@ inductive Operation where
   解析器の答えから形式モデルの問い合わせへの変換を行う。証明目標の生成も検証もしない。その答えは
   検証結果ではない。 -/
   | translate
+  /-- Assess how far a project, or one target with its dependency closure, lies within the
+  supported range (`Flowtract.Assess`), before any requirement or proof exists: what the
+  nodes use, every obstacle that can be found independently, what information is missing. The
+  verdict "within the range" is the conversion of `translate`. It verifies nothing.
+
+  意味: プロジェクトの全体、または対象 1 つとその依存閉包が、どこまで対応範囲にあるかを診断する操作
+  （適用可能性診断）。要件も証明も要らない。ノードが使っている機能、独立に見つけられる妨げのすべて、
+  不足している情報を答える。「範囲内」という判定は、`translate` の変換そのものの結果である。検証は
+  しない。 -/
+  | assess
   /-- Generate the catalog data of the requirements of one project (`Flowtract.Catalog`).
   Needs no proof and no AI. -/
   | docs
@@ -220,7 +230,7 @@ inductive Operation where
   deriving DecidableEq, Repr
 
 def Operation.all : List Operation :=
-  [.describe, .instruct, .check, .verify, .read, .translate, .docs, .docsSite, .init, .upgrade]
+  [.describe, .instruct, .check, .verify, .read, .translate, .assess, .docs, .docsSite, .init, .upgrade]
 
 theorem Operation.mem_all (o : Operation) : o ∈ Operation.all := by
   cases o <;> simp [Operation.all]
@@ -235,6 +245,7 @@ def Operation.name : Operation → String
   | .verify => "verify"
   | .read => "read"
   | .translate => "translate"
+  | .assess => "assess"
   | .docs => "docs"
   | .docsSite => "docs-site"
   | .init => "init"
@@ -381,6 +392,20 @@ inductive Opt where
 
   意味: `upgrade` にプロジェクトの変更を許すオプション。値は `yes` だけ。 -/
   | apply
+  /-- A file with metadata of tables, obtained from BigQuery before (`assess` only): table
+  resources, or rows of `INFORMATION_SCHEMA.COLUMNS`, as JSON (`Flowtract.Assess.Metadata`).
+
+  意味: 前もって BigQuery から取り出しておいた、テーブルのメタデータの JSON ファイルを指定する
+  オプション（`assess` だけ）。診断は、ここに書かれた列を、Lean の宣言が無い入力テーブルの列として
+  使う。例: `--metadata columns.json`。 -/
+  | metadata
+  /-- Print the summary of an assessment instead of the assessment (`assess` only): `counts`
+  or `presence`. The summary is built from a closed vocabulary only
+  (`Flowtract.Assess.Summary`).
+
+  意味: 診断の代わりに、その集計を出すオプション（`assess` だけ）。`counts` は件数つき、`presence` は
+  機能の有無だけ。集計は、決まった語彙だけから作る。例: `--summary presence`。 -/
+  | summary
   deriving DecidableEq, Repr
 
 def Opt.all : List Opt :=
@@ -388,7 +413,7 @@ def Opt.all : List Opt :=
    .compiledFullRefresh, .requirements,
    .target, .task,
    .artifact, .format, .baseline, .results, .catalogs, .out, .saveResult, .overwrite,
-   .timeLimit, .memoryLimit, .moduleName, .apply]
+   .timeLimit, .memoryLimit, .moduleName, .apply, .metadata, .summary]
 
 theorem Opt.mem_all (o : Opt) : o ∈ Opt.all := by
   cases o <;> simp [Opt.all]
@@ -419,6 +444,8 @@ def Opt.name : Opt → String
   | .memoryLimit => "memory-limit"
   | .moduleName => "name"
   | .apply => "apply"
+  | .metadata => "metadata"
+  | .summary => "summary"
 
 theorem Operation.name_inj (a b : Operation) (h : a.name = b.name) : a = b := by
   cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
@@ -448,6 +475,7 @@ def Operation.required : Operation → List Opt
   | .verify => pipelineOpts
   | .read => axisOpts ++ [.compiled]
   | .translate => axisOpts ++ [.project, .compiled, .target]
+  | .assess => axisOpts ++ [.compiled]
   | .docs => [.requirements, .out]
   | .docsSite => [.catalogs, .out]
   | .init => [.out]
@@ -468,6 +496,9 @@ def Operation.optional : Operation → List Opt
   | .read => [.compiledIncremental, .compiledFullRefresh, .target, .format] ++ limitOpts
   | .translate =>
     [.compiledIncremental, .compiledFullRefresh, .format, .out, .overwrite] ++ limitOpts
+  | .assess =>
+    [.compiledIncremental, .compiledFullRefresh, .target, .project, .metadata, .summary, .format] ++
+      limitOpts
   | .docs =>
     [.project, .framework, .baseline, .results, .dialect, .engine, .compiled,
       .compiledIncremental, .compiledFullRefresh, .overwrite] ++ limitOpts
@@ -591,6 +622,17 @@ def parseTask (v : String) : Option Task :=
   else if v = "repair" then some .repair
   else none
 
+/-- The two forms of the summary of an assessment.
+
+意味: 診断の集計の 2 つの形。件数つき（`counts`）と、機能の有無だけ（`presence`）。 -/
+inductive SummaryForm where
+  | counts
+  | presence
+  deriving DecidableEq, Repr
+
+def parseSummary (v : String) : Option SummaryForm :=
+  if v = "counts" then some .counts else if v = "presence" then some .presence else none
+
 /-- A decimal number, digit by digit; anything that is not a digit gives no number.
 
 意味: 文字列を十進の自然数として読む。数字でない文字が一つでもあれば、読めない（結果なし）。
@@ -636,6 +678,7 @@ def valueOk (o : Opt) (v : String) : Bool :=
     | .format => (parseFormat v).isSome
     | .task => (parseTask v).isSome
     | .artifact => (parseArtifact v).isSome
+    | .summary => (parseSummary v).isSome
     | .overwrite | .apply => v == "yes"
     | .moduleName => moduleNameOk v
     | .timeLimit | .memoryLimit => (parseLimit v).isSome

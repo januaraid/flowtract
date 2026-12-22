@@ -13,6 +13,7 @@ The permission (`allowed`) is stated **per operation**:
 | `check` | Lean project, specification, compiled artifacts | nothing but the build area | model generator, translator, analyzer, Lean build, proof checker, the question to `git` |
 | `verify` | Lean project, specification, compiled artifacts | the report, if an output directory is named; the saved result, if a directory for it is named; the build area | model generator, translator, analyzer, Lean build, proof checker, the question to `git` |
 | `translate` | Lean project, compiled artifacts | the translation, if an output directory is named; the build area | model generator, translator, analyzer, Lean build, the question to `git` |
+| `assess` | compiled artifacts, metadata files, the Lean project if one is named | nothing; the build area of a named project | translator, analyzer; with a named project also model generator, Lean build, the question to `git` |
 | `docs` | project, specification, baseline, given saved results and, to compare them, compiled artifacts and the packages the project requires | the catalog; if saved results are given, a temporary file for the question to the build tool | model generator (reads the compiled modules of the project) and, if saved results are given, the proof checker's program, which reads them and is asked about no proof, and the questions to `git` and to the Lean build tool |
 | `docs-site` | generated catalog data | the assembled catalog | nothing |
 | `init` | nothing but whether its files are already in the output directory | the files of a new project, each only where no file is (`Flowtract.Setup.init_writes_nothing_over`) | nothing |
@@ -549,6 +550,7 @@ def reads : Operation → List Opt
   | .verify => [.project, .requirements, .compiled, .compiledIncremental, .compiledFullRefresh]
   | .read => [.compiled, .compiledIncremental, .compiledFullRefresh]
   | .translate => [.project, .compiled, .compiledIncremental, .compiledFullRefresh]
+  | .assess => [.project, .metadata, .compiled, .compiledIncremental, .compiledFullRefresh]
   | .docs =>
     [.project, .requirements, .baseline, .results, .compiled, .compiledIncremental,
       .compiledFullRefresh]
@@ -560,7 +562,7 @@ def reads : Operation → List Opt
 output directory: what it may change is the effect of its own `Effect.amendProject`. -/
 def writes : Operation → Bool
   | .verify | .instruct | .translate | .docs | .docsSite | .init => true
-  | .describe | .check | .read | .upgrade => false
+  | .describe | .check | .read | .assess | .upgrade => false
 
 /-- The operations that write files Flowtract generates anew at every run (the Lean
 module with the model and the goals, the work package, the instruction text, the report, the
@@ -596,7 +598,7 @@ def programs : Operation → List Program
     [.modelGenerator, .translator, .analyzer, .leanElaborator, .proofChecker, .repositoryQuery]
   | .docs => [.modelGenerator, .proofChecker, .repositoryQuery, .buildStateQuery]
   | .read => [.artifactReader]
-  | .translate => [.modelGenerator, .translator, .analyzer, .leanElaborator, .repositoryQuery]
+  | .translate | .assess => [.modelGenerator, .translator, .analyzer, .leanElaborator, .repositoryQuery]
   | .describe | .docsSite | .init | .upgrade => []
 
 /-- The operations that build the Lean project of the user, and therefore use the build
@@ -1061,15 +1063,15 @@ theorem area_confined (g : Grant) (e : Effect) (he : e.cls = .buildArea)
   | replaceGenerated _ _ | network _ | spawn _ | lookAtPackages _ _ | handOver _
   | amendProject _ _ => cases he
 
-/-- 題名: ビルド領域への働きかけが許されるのは、verify・check・instruct・translate だけである
+/-- 題名: ビルド領域への働きかけが許されるのは、verify・check・instruct・translate・assess だけである
 
-**Only the operations that build use a build area**: `verify`, `check`, `instruct`
-and `translate` (which builds the modules that declare the schemas, so that it reads them
-from a compilation of the present sources, as the other three do). Reading the artifacts
+**Only the operations that build use a build area**: `verify`, `check`, `instruct`, and
+`translate` and `assess` (which build the modules that declare the schemas, so that they read
+them from a compilation of the present sources, as the other three do). Reading the artifacts
 and the catalog operations are permitted no effect on it.
 
-**ビルド領域を使うのは、プロジェクトをビルドする操作（`verify`、`check`、`instruct`、`translate`）だけ
-である。** `translate` は、スキーマを宣言するモジュールをビルドする（ほかの三つと同じく、今のソースを
+**ビルド領域を使うのは、プロジェクトをビルドする操作（`verify`、`check`、`instruct`、`translate`、
+`assess`）だけである。** `translate` と `assess` は、スキーマを宣言するモジュールをビルドする（ほかの三つと同じく、今のソースを
 コンパイルした結果からスキーマを読むため）。成果物の読み取りとカタログの操作には、ビルド領域への
 働きかけは一つも許されない。
 
@@ -1079,7 +1081,8 @@ and the catalog operations are permitted no effect on it.
 theorem area_only_when_building (g : Grant) (e : Effect) (he : e.cls = .buildArea)
     (h : allowed g e = true) :
     g.invocation.operation = .verify ∨ g.invocation.operation = .check ∨
-      g.invocation.operation = .instruct ∨ g.invocation.operation = .translate := by
+      g.invocation.operation = .instruct ∨ g.invocation.operation = .translate ∨
+      g.invocation.operation = .assess := by
   have hb := (area_confined g e he h).1
   cases ho : g.invocation.operation <;> simp [builds, programs, ho] at hb ⊢
 
