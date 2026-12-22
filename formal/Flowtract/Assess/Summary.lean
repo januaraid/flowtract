@@ -22,7 +22,7 @@ open Flowtract.Adapter (Json)
 /-! ## What is counted -/
 
 /-- 意味: 1 つの機能についての件数。使っているノード、そのうち字面だけから分かったもの、妨げになって
-いるノード、その妨げを依存閉包に含む最終テーブル。ノードの件数に、テストとアサーションは入れない。ただし、成果物の
+いるノード、その妨げを依存閉包に含む最終テーブル、使っているノードのうち、外部契約が意味を与えているもの。ノードの件数に、テストとアサーションは入れない。ただし、成果物の
 欠陥については入れる。 -/
 structure FeatureCount where
   feature : Feature
@@ -30,6 +30,8 @@ structure FeatureCount where
   syntaxOnly : Nat
   blocked : Nat
   finals : Nat
+  /-- Of the nodes that use it: those in which an external contract gives it its meaning. -/
+  underContract : Nat
 
 /-- The summary. No field can hold a text.
 
@@ -47,6 +49,10 @@ structure Summary where
   externalInputsWithoutSchema : Nat
   targets : List (List Class × Nat)
   finals : List (List Class × Nat)
+  /-- What the final tables within the range rest on, with the number of tables. -/
+  marks : List (Mark × Nat)
+  /-- The final tables within the range that rest on external contracts, by the number of external functions and models they call. -/
+  byContracts : List (Nat × Nat)
   features : List FeatureCount
   /-- The sets of features that stand in the way of a final table, with the number of tables. -/
   blockingSets : List (List Feature × Nat)
@@ -100,6 +106,8 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
   let sets := finals.map fun t => (t.obstacles.map (·.feature)).eraseDups
   let blockedFinals := tally sets.flatten
   let inputs := externalInputs b
+  let contracted := tally (nodes.flatMap (·.underContract))
+  let calls := (finals.filterMap fun t => t.rests.map (·.contracts.length)).filter (0 < ·)
   { framework := b.reading.extraction.framework
     oneTarget := b.target.isSome
     nodes := NodeSort.all.filterMap fun s =>
@@ -112,8 +120,13 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
     externalInputsWithoutSchema := (withoutSchema b r).length
     targets := classCounts r.targets
     finals := classCounts finals
+    marks := Mark.all.filterMap fun m =>
+      match (finals.filter (·.marks.contains m)).length with
+      | 0 => none
+      | n => some (m, n)
+    byContracts := (calls.eraseDups.mergeSort (· ≤ ·)).map fun n => (n, calls.count n)
     features := Feature.all.filterMap fun f =>
-      let c : FeatureCount := ⟨f, used.getD f 0, syn.getD f 0, blocked.getD f 0, blockedFinals.getD f 0⟩
+      let c : FeatureCount := ⟨f, used.getD f 0, syn.getD f 0, blocked.getD f 0, blockedFinals.getD f 0, contracted.getD f 0⟩
       if c.using_ + c.blocked + c.finals = 0 then none else some c
     blockingSets :=
       let ordered := (sets.filter (!·.isEmpty)).map fun s => Feature.all.filter s.contains
@@ -130,6 +143,7 @@ inductive Label where
   | tables | finalTables | classes
   | features | feature | inSql | class_ | nodesUsing | nodesUsingSyntaxOnly | nodesBlocked | finalTablesBlocked
   | blockingSets | present | blocking
+  | restsOn | premise | contracts | contractCounts | usesContract | nodesUsingUnderContract | explanation
   | counted | countedText | defectiveNodes | defects | defectsText
   deriving DecidableEq
 
@@ -138,6 +152,7 @@ def Label.all : List Label :=
     .framework, .dataform, .dbt, .scope, .wholeProject, .oneTarget, .nodes, .kind, .count, .externalInputs,
     .total, .withoutSchema, .tables, .finalTables, .classes, .features, .feature, .inSql, .class_,
     .nodesUsing, .nodesUsingSyntaxOnly, .nodesBlocked, .finalTablesBlocked, .blockingSets, .present, .blocking,
+    .restsOn, .premise, .contracts, .contractCounts, .usesContract, .nodesUsingUnderContract, .explanation,
     .counted, .countedText, .defectiveNodes, .defects, .defectsText]
 
 theorem Label.mem_all (l : Label) : l ∈ Label.all := by cases l <;> decide
@@ -179,9 +194,16 @@ def Label.text : Label → String
   | .blockingSets => "blockingSets"
   | .present => "present"
   | .blocking => "blocking"
+  | .restsOn => "finalTablesRestOn"
+  | .premise => "restsOn"
+  | .contracts => "externalContracts"
+  | .contractCounts => "finalTablesByNumberOfContracts"
+  | .usesContract => "underExternalContract"
+  | .nodesUsingUnderContract => "nodesUsingUnderExternalContract"
+  | .explanation => "meaning"
   | .counted => "counted"
   | .countedText =>
-    "nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. A name that is given to several nodes counts once there. tables: every table and view. finalTables: the tables and views no other table or view reads, or the one target. externalInputs, withoutSchema: declared inputs, and those a query reads and no schema is known of."
+    "nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. A name that is given to several nodes counts once there. tables: every table and view. finalTables: the tables and views no other table or view reads, or the one target. externalInputs, withoutSchema: declared inputs, and those a query reads and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts, by the number of different functions and models called in the closure."
   | .defectiveNodes => "defectiveNodes"
   | .defects => "defects"
   | .defectsText =>
@@ -197,6 +219,8 @@ inductive Atom where
   | inSql (f : Feature)
   | sort (s : NodeSort)
   | cls (c : Class)
+  | mark (m : Mark)
+  | markText (m : Mark)
 
 def Atom.text : Atom → String
   | .label l => l.text
@@ -204,6 +228,8 @@ def Atom.text : Atom → String
   | .inSql f => f.words.getD ""
   | .sort s => s.name
   | .cls c => c.name
+  | .mark m => m.name
+  | .markText m => m.text
 
 /-- The whole output of a summary, before it is written as JSON or as text.
 
@@ -223,6 +249,9 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
   -- the class is that of an obstacle: a feature that stands in no way has none
   let cls (c : FeatureCount) : List (Label × Doc) :=
     if 0 < c.blocked + c.finals then [(.class_, .text (.cls c.feature.cls))] else []
+  -- a feature an external contract gives the meaning of is told apart from a built-in one
+  let contracted (c : FeatureCount) : List (Label × Doc) := if 0 < c.underContract then [(.usesContract, .flag true)] else []
+  let mark (m : Mark) : List (Label × Doc) := [(.premise, .text (.mark m)), (.explanation, .text (.markText m))]
   let head : List (Label × Doc) :=
     [(.schema, l .schemaValue), (.message, l .messageText), (.decision, l .decisionText),
       (.verification, l .none_),
@@ -231,7 +260,8 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
   match form with
   | .presence =>
     .obj (head ++ [(.features, .arr (s.features.map fun c =>
-      .obj (feature c.feature ++ cls c ++ [(.blocking, .flag (0 < c.blocked + c.finals))])))])
+      .obj (feature c.feature ++ cls c ++ contracted c ++ [(.blocking, .flag (0 < c.blocked + c.finals))]))),
+      (.restsOn, .arr (s.marks.map fun x => .obj (mark x.1)))])
   | .counts =>
     let classes (xs : List (List Class × Nat)) : Doc := .arr (xs.map fun x =>
       .obj [(.classes, .arr (x.1.map fun c => .text (.cls c))), (.count, .count x.2)])
@@ -242,9 +272,11 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
         (.defectiveNodes, .count s.defective),
         (.externalInputs, .obj [(.total, .count s.externalInputs), (.withoutSchema, .count s.externalInputsWithoutSchema)]),
         (.tables, classes s.targets), (.finalTables, classes s.finals),
+        (.restsOn, .arr (s.marks.map fun x => .obj (mark x.1 ++ [(.finalTables, .count x.2)]))),
+        (.contractCounts, .arr (s.byContracts.map fun x => .obj [(.contracts, .count x.1), (.finalTables, .count x.2)])),
         (.features, .arr (s.features.map fun c => .obj (feature c.feature ++ cls c ++
           [(.nodesUsing, .count c.using_), (.nodesUsingSyntaxOnly, .count c.syntaxOnly),
-            (.nodesBlocked, .count c.blocked), (.finalTablesBlocked, .count c.finals)]))),
+            (.nodesUsingUnderContract, .count c.underContract), (.nodesBlocked, .count c.blocked), (.finalTablesBlocked, .count c.finals)]))),
         (.blockingSets, .arr (s.blockingSets.map fun x =>
           .obj [(.features, .arr (x.1.map fun f => .text (.feature f))), (.finalTables, .count x.2)]))])
 
@@ -304,7 +336,8 @@ end
 /-- 意味: 集計に現れうる文字の全体。パイプラインに依らない、決まった一覧。 -/
 def fixedTexts : List String :=
   Label.all.map Label.text ++ Feature.all.map Feature.name ++
-    Feature.all.map (fun f => f.words.getD "") ++ NodeSort.all.map NodeSort.name ++ Class.all.map Class.name
+    Feature.all.map (fun f => f.words.getD "") ++ NodeSort.all.map NodeSort.name ++ Class.all.map Class.name ++
+    Mark.all.map Mark.name ++ Mark.all.map Mark.text
 
 /-- Every text of a JSON value — keys and strings — is one of the fixed texts, and every number
 is a natural number.
@@ -319,29 +352,20 @@ inductive FixedJson : Json → Prop where
       (h : ∀ f ∈ fs, FixedJson f.2) : FixedJson (.obj fs)
 
 theorem Label.text_fixed (l : Label) : l.text ∈ fixedTexts := by
-  unfold fixedTexts
-  simp only [List.mem_append, List.mem_map]
-  exact Or.inl (Or.inl (Or.inl (Or.inl ⟨l, l.mem_all, rfl⟩)))
+  simp only [fixedTexts, List.mem_append]
+  simp [List.mem_map_of_mem l.mem_all]
 
 theorem Atom.text_fixed (a : Atom) : a.text ∈ fixedTexts := by
   cases a with
   | label l => exact l.text_fixed
-  | feature f =>
-    unfold fixedTexts
-    simp only [List.mem_append, List.mem_map]
-    exact Or.inl (Or.inl (Or.inl (Or.inr ⟨f, f.mem_all, rfl⟩)))
+  | feature f => simp only [fixedTexts, List.mem_append]; simp [Atom.text, List.mem_map_of_mem (f := Feature.name) f.mem_all]
   | inSql f =>
-    unfold fixedTexts
-    simp only [List.mem_append, List.mem_map]
-    exact Or.inl (Or.inl (Or.inr ⟨f, f.mem_all, rfl⟩))
-  | sort s =>
-    unfold fixedTexts
-    simp only [List.mem_append, List.mem_map]
-    exact Or.inl (Or.inr ⟨s, s.mem_all, rfl⟩)
-  | cls c =>
-    unfold fixedTexts
-    simp only [List.mem_append, List.mem_map]
-    exact Or.inr ⟨c, c.mem_all, rfl⟩
+    have h : f.words.getD "" ∈ Feature.all.map fun f => f.words.getD "" := List.mem_map_of_mem (f := fun f : Feature => f.words.getD "") f.mem_all
+    simp only [fixedTexts, List.mem_append, Atom.text]; simp only [h, or_true, true_or]
+  | sort s => simp only [fixedTexts, List.mem_append]; simp [Atom.text, List.mem_map_of_mem (f := NodeSort.name) s.mem_all]
+  | cls c => simp only [fixedTexts, List.mem_append]; simp [Atom.text, List.mem_map_of_mem (f := Class.name) c.mem_all]
+  | mark m => simp only [fixedTexts, List.mem_append]; simp [Atom.text, List.mem_map_of_mem (f := Mark.name) m.mem_all]
+  | markText m => simp only [fixedTexts, List.mem_append]; simp [Atom.text, List.mem_map_of_mem (f := Mark.text) m.mem_all]
 
 theorem keys_fixed : ∀ (fs : List (Label × Doc)), ∀ f ∈ Doc.fieldsJson fs, f.1 ∈ fixedTexts
   | [], _, h => by cases h
@@ -534,21 +558,46 @@ end
 変数:
 * `s` — 集計 -/
 theorem presence_countFree (s : Summary) : (s.doc .presence).countFree = true := by
-  have h : ∀ cs : List FeatureCount, Doc.listFree (cs.map fun c =>
-      .obj ([(Label.feature, Doc.text (.feature c.feature))] ++
-        (if c.feature.words.isSome then [(Label.inSql, Doc.text (.inSql c.feature))] else []) ++
-        (if 0 < c.blocked + c.finals then [(Label.class_, Doc.text (.cls c.feature.cls))] else []) ++ [(Label.blocking, .flag (0 < c.blocked + c.finals))])) = true := by
-    intro cs
-    induction cs with
+  have free : ∀ {α : Type} (g : α → Doc), (∀ x, (g x).countFree = true) → ∀ xs : List α, Doc.listFree (xs.map g) = true := by
+    intro α g hg xs
+    induction xs with
     | nil => rfl
-    | cons c cs ih =>
-      rw [List.map_cons, Doc.listFree, ih, Bool.and_true]
-      cases hw : c.feature.words <;> by_cases hb : 0 < c.blocked + c.finals <;> simp [hb] <;> rfl
+    | cons x xs ih => rw [List.map_cons, Doc.listFree, ih, hg, Bool.and_true]
   unfold Summary.doc
+  simp only [List.append_assoc]
   cases hd : s.sound <;>
     simp only [↓reduceIte, Bool.false_eq_true, List.cons_append, List.nil_append, Doc.countFree, Doc.fieldsFree, Bool.true_and,
-      Bool.and_true] <;>
-    exact h s.features
+      Bool.and_true, Bool.and_eq_true] <;>
+    refine ⟨free _ (fun c => ?_) _, free _ (fun x => rfl) _⟩ <;>
+    cases hw : c.feature.words <;> by_cases hb : 0 < c.blocked + c.finals <;> by_cases hc : 0 < c.underContract <;> simp [hb, hc] <;> rfl
+
+/-- 題名: どれか 1 つの最終テーブルが外部契約などに頼っていれば、集計のどの形にも、そのことが必ず書かれる
+
+**The summary never hides what a table rests on.**
+
+変数:
+* `b`、`r` — 診断の始まりで決まったものと、結果
+* `form` — 集計の形
+* `t` — 集計する対象の 1 つ
+* `m` — それに付いた印。例: 外部契約に頼る -/
+theorem marks_summarised {sha : ByteArray → String} (b : Base sha) (r : Result) (form : Cli.SummaryForm) (t : TargetReport)
+    (ht : t ∈ summarised b r) (m : Mark) (hm : m ∈ t.marks) :
+    ∃ fields entries entry, (summarise b r).doc form = .obj fields ∧ (.restsOn, .arr entries) ∈ fields ∧ .obj entry ∈ entries ∧
+      (.premise, .text (.mark m)) ∈ entry := by
+  have hx : ∃ n, (m, n) ∈ (summarise b r).marks := by
+    have hp : 0 < ((summarised b r).filter (·.marks.contains m)).length :=
+      List.length_pos_of_mem (List.mem_filter.2 ⟨ht, List.contains_iff_mem.2 hm⟩)
+    refine ⟨((summarised b r).filter (·.marks.contains m)).length, List.mem_filterMap.2 ⟨m, m.mem_all, ?_⟩⟩
+    split
+    · rename_i h; rw [h] at hp; cases hp
+    · rfl
+  obtain ⟨n, hn⟩ := hx
+  unfold Summary.doc
+  cases form
+  · exact ⟨_, (summarise b r).marks.map fun x => .obj [(Label.premise, .text (.mark x.1)), (.explanation, .text (.markText x.1)), (.finalTables, .count x.2)], _, rfl,
+      List.mem_append_right _ (by simp [List.mem_cons]), List.mem_map_of_mem (f := fun x : Mark × Nat => Doc.obj [(Label.premise, .text (.mark x.1)), (.explanation, .text (.markText x.1)), (.finalTables, .count x.2)]) hn, List.mem_cons_self⟩
+  · exact ⟨_, (summarise b r).marks.map fun x => .obj [(Label.premise, .text (.mark x.1)), (.explanation, .text (.markText x.1))], _, rfl,
+      List.mem_append_right _ (by simp [List.mem_cons]), List.mem_map_of_mem (f := fun x : Mark × Nat => Doc.obj [(Label.premise, .text (.mark x.1)), (.explanation, .text (.markText x.1))]) hn, List.mem_cons_self⟩
 
 /-- 題名: 成果物のどこかに欠陥があれば、どの集計にも、成果物の全体が断られることが必ず書かれる
 

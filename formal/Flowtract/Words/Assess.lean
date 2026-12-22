@@ -36,8 +36,11 @@ reading_phrase asSharedNodes (s : Shared) : "{s}の、名前からノードを�
 reading_phrase asSharedBuild (sha : ByteArray → String) (i : Translate.StepInput) (r : Except String Adapter.Reading) :
   "引き渡し{i}と読み取り{r}から、対象によらない部分を 1 回だけ計算したもの（識別値の計算は{sha}）" := Shared.build sha i r
 reading_phrase asSharedOrder (s : Shared) : "{s}の、依存の順" := s.order
-reading_phrase asAttempt (sha : ByteArray → String) (s : Shared) (a b : Bool) (j : Translate.StepInput) :
-  "{s}を使って、引き渡し{j}の変換を行った結果（識別値の計算は{sha}、増分更新の結果が与えられたかは{a}、完全再作成の結果が与えられたかは{b}）" := attempt sha s a b j
+reading_noun asConverted (s : Shared) : "文ごとに 1 回だけ行った変換（対象によらない部分は{s}）"
+  note "プロジェクトのノードの文を 1 回ずつ読んで変換した結果。どの対象の変換にも使い回す。" := Converted s
+reading_phrase asBaseOnce {sha : ByteArray → String} (b : Base sha) (pool : Pool) : "{b}のノードの文を、答え{pool}を使って 1 回ずつ変換したもの" := b.once pool
+reading_phrase asAttempt (sha : ByteArray → String) (s : Shared) (c : Option (Converted s)) (a b : Bool) (j : Translate.StepInput) :
+  "{s}と{c}を使って、引き渡し{j}の変換を行った結果（識別値の計算は{sha}、増分更新の結果が与えられたかは{a}、完全再作成の結果が与えられたかは{b}）" := attempt sha s c a b j
 reading_phrase asSameProject (i j : Translate.StepInput) : "{i}と{j}は、対象のほかは同じ引き渡しである"
   note "成果物、スキーマ、契約、解析器、記述子集合が同じであること。対象と、答えの一覧は違ってよい。" := SameProject i j
 reading_noun asProject : "プロジェクトの内容" := Project
@@ -79,8 +82,27 @@ reading_noun asTargetReport : "対象の診断" := TargetReport
 reading_phrase asTargetName (t : TargetReport) : "{t}の対象の名前" := t.name
 reading_phrase asTargetBelow (t : TargetReport) : "{t}の、閉包のノードごとの妨げの一覧" := t.below
 reading_phrase asTargetClasses (t : TargetReport) : "{t}の区分の一覧" := t.classes
-reading_phrase asJudgeOne {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool) (n : Adapter.RawNode) :
-  "{n}を対象とする診断（始まりは{b}、送った要求は{asked}、答えは{pool}、ノードの診断は{reports}、最終のテーブルかは{final}）" := judgeOne b asked pool reports final n
+reading_phrase asLabelRestsOn : "最終テーブルが何に頼るかを集計する項目の名前" := Label.restsOn
+reading_phrase asLabelPremise : "頼るものの名前を書く項目の名前" := Label.premise
+reading_phrase asDocArr (xs : List Doc) : "{xs}の並び" := Doc.arr xs
+reading_noun asMark : "何に頼るかの印"
+  note "外部契約、Flowtract が生成する前提の種類、条件に守られない式、のどれか。" := Mark
+reading_phrase asMarkContract : "外部契約に頼ることを示す印" := Mark.contract
+reading_phrase asMarkSize (k : GoogleSql.Core.SizeKind) : "{k}についての前提に頼ることを示す印" := Mark.size k
+reading_phrase asMarkName (m : Mark) : "{m}を述べる決まった文" := m.name
+reading_phrase asAtomMark (m : Mark) : "{m}の決まった文を表す文字列" := Atom.mark m
+reading_phrase asMarkNameFn : "印ごとの決まった文を引く関数" := Mark.name
+reading_noun asRests : "証明が頼ることになるもの"
+  note "変換された対象について、呼び出す契約の相手、生成する前提、条件に守られない式を持つノード。" := Rests
+reading_phrase asRestsOf (cs : List Translate.ContractDecl) (T : Translate.Delivered) : "変換{T}が頼るもの（プロジェクトの契約は{cs}）" := Rests.of cs T
+reading_phrase asRestsContracts (r : Rests) : "{r}の契約の相手の一覧" := r.contracts
+reading_phrase asTargetRests (t : TargetReport) : "{t}の、証明が頼ることになるもの" := t.rests
+reading_phrase asTargetMarks (t : TargetReport) : "{t}に付いた印の一覧" := t.marks
+reading_phrase asTargetJson (t : TargetReport) : "対象ごとの診断{t}を書いた JSON" := targetJson t
+reading_phrase asRestsText (t : TargetReport) : "文字の出力で、{t}の行に続けて書く行の一覧" := restsText t
+reading_phrase asSummarised {sha : ByteArray → String} (b : Base sha) (r : Assess.Result) : "{r}のうち、集計する対象の一覧（始まりは{b}）" := summarised b r
+reading_phrase asJudgeOne {sha : ByteArray → String} (b : Base sha) (once : Option (Converted b.shared)) (asked : Std.HashMap String String) (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool) (n : Adapter.RawNode) :
+  "{n}を対象とする診断（始まりは{b}、1 回だけ行った変換は{once}、送った要求は{asked}、答えは{pool}、ノードの診断は{reports}、最終のテーブルかは{final}）" := judgeOne b once asked pool reports final n
 reading_phrase asTargetInput {sha : ByteArray → String} (b : Base sha) (pool : Pool) (t : String) (C : List String) :
   "対象{t}についての translate への引き渡し（始まりは{b}、答えは{pool}のうち{C}のノードのもの）" := targetInput b pool t C
 reading_noun asResult : "診断の結果" := Assess.Result
@@ -183,7 +205,10 @@ reading_noun asReply : "解析器の 1 回の呼び出しの結果"
 reading_phrase asNamesId (n : String) : "{n}の SQL が挙げるテーブルを聞く要求の識別名" := Translate.namesId n
 reading_names Flowtract.Assess.result_inRange_translates : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "s" => "途中の状態", "t" => "対象の診断", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果", "cs" => "契約の一覧"
 reading_names Flowtract.Assess.inRange_translates : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "reports" => "各ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "C" => "依存閉包", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果", "cs" => "契約の一覧"
-reading_names Flowtract.Assess.attempt_eq : "sha" => "SHA-256の計算", "i" => "共通の引き渡し", "j" => "各対象の引き渡し", "wantInc" => "増分更新の結果の有無", "wantFr" => "完全再作成の結果の有無"
+reading_names Flowtract.Assess.attempt_eq : "sha" => "SHA-256の計算", "i" => "共通の引き渡し", "j" => "各対象の引き渡し", "wantInc" => "増分更新の結果の有無", "wantFr" => "完全再作成の結果の有無", "c" => "使い回す変換"
+reading_names Flowtract.Assess.contract_marked : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "s" => "途中の状態", "t" => "対象の診断", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果", "n" => "変換済みのノード", "f" => "呼び出し先", "r" => "頼るもの", "p" => "生成した前提"
+reading_names Flowtract.Assess.marks_shown : "t" => "対象の診断", "m" => "印", "fields" => "項目の一覧", "rests" => "頼るものの項目の一覧", "line" => "出力の行", "more" => "行の残り"
+reading_names Flowtract.Assess.marks_summarised : "sha" => "SHA-256の計算", "b" => "診断の始まり", "r" => "診断の結果", "form" => "集計の形", "t" => "対象の診断", "m" => "印", "fields" => "項目の一覧", "entries" => "印の内容の一覧", "entry" => "印の項目の一覧"
 reading_names Flowtract.Assess.inRange_iff : "converted" => "変換の成否", "os" => "妨げの一覧"
 reading_names Flowtract.Assess.obstacle_class_listed : "converted" => "変換の成否", "os" => "妨げの一覧", "o" => "妨げ"
 reading_names Flowtract.Assess.classesOf_ne_nil : "converted" => "変換の成否", "os" => "妨げの一覧"

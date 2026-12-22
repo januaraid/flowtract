@@ -1,4 +1,5 @@
 import Flowtract.Assess.Defects
+import Flowtract.Assess.Rests
 import Std.Data.HashSet
 
 /-!
@@ -313,7 +314,7 @@ def asAsked (asked : Std.HashMap String String) (xs : List Translate.Exchange) :
   xs.all fun x => asked[x.id]? == some x.requestSha256
 
 /-- 意味: 対象 1 つの診断。名前、種類、ほかのノードに読まれない最終のテーブルか、依存閉包、閉包が読む
-外部入力、対象そのものについての妨げ、閉包のノードの妨げ、変換が渡されたか。 -/
+外部入力、対象そのものについての妨げ、閉包のノードの妨げ、変換が渡されたときは、その対象についての証明が何に頼ることになるか。 -/
 structure TargetReport where
   name : String
   sort : NodeSort
@@ -323,7 +324,13 @@ structure TargetReport where
   own : List Obstacle
   /-- The obstacles of the nodes of the closure, with the node. -/
   below : List (String × Obstacle)
-  converted : Bool
+  /-- Given if and only if the conversion delivered. -/
+  rests : Option Rests
+
+def TargetReport.converted (r : TargetReport) : Bool := r.rests.isSome
+
+/-- 意味: 対象に付ける印。変換されなかった対象には無い。 -/
+def TargetReport.marks (r : TargetReport) : List Mark := (r.rests.map (·.marks)).getD []
 
 def TargetReport.obstacles (r : TargetReport) : List Obstacle := r.own ++ r.below.map (·.2)
 
@@ -366,11 +373,38 @@ def closureRawNodes {sha : ByteArray → String} (b : Base sha) (x : String) : L
   | some C => C.filterMap b.shared.nodes.look
   | none => (reachableNodes b.given b.content x).filterMap b.given.look
 
+/-- 意味: 対象 `t` についての変換を試みる。`blocked`（すでに妨げがある）なら試みない。渡されれば、何に頼るか。断られれば、その理由。 -/
+def tryTarget {sha : ByteArray → String} (b : Base sha) (once : Option (Converted b.shared)) (asked : Std.HashMap String String) (pool : Pool)
+    (t : String) (C : List String) (blocked : Bool) : Option Rests × List Obstacle :=
+  if blocked then (none, [])
+  else match attempt sha b.shared once b.wantInc b.wantFr (targetInput b pool t C) with
+    | .ok (_, _, T) =>
+      if asAsked asked T.exchanges then (some (Rests.of b.project.contracts T), [])
+      else (none, [⟨.matter .toolFailure, none, .conversion,
+        "the conversion of this target asks the analyzer something else than the diagnosis asked"⟩])
+    | .error s => (none, [ofStop none s])
+
+theorem tryTarget_some {sha : ByteArray → String} {b : Base sha} {once : Option (Converted b.shared)} {asked : Std.HashMap String String}
+    {pool : Pool} {t : String} {C : List String} {blocked : Bool} {r : Rests} (h : (tryTarget b once asked pool t C blocked).1 = some r) :
+    ∃ f tf T, attempt sha b.shared once b.wantInc b.wantFr (targetInput b pool t C) = .ok (f, tf, T) ∧ asAsked asked T.exchanges = true ∧
+      r = Rests.of b.project.contracts T := by
+  unfold tryTarget at h
+  split at h
+  · cases h
+  · split at h
+    · rename_i f tf T hT
+      split at h
+      · rename_i hs
+        cases h
+        exact ⟨f, tf, T, hT, hs, rfl⟩
+      · cases h
+    · cases h
+
 /-- **The diagnosis of a target.** The conversion is tried when nothing stands in its way.
 
 意味: 対象 1 つの診断。妨げが一つも無いときに、`translate` の変換（`attempt`）をこの対象について行い、渡されるときだけ
-「変換できた」とする。断られれば、その理由を挙げる。 -/
-def judgeOne {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool)
+「変換できた」とし、何に頼るかを変換の結果から取り出す。断られれば、その理由を挙げる。`once` は、文ごとに 1 回だけ行った変換。 -/
+def judgeOne {sha : ByteArray → String} (b : Base sha) (once : Option (Converted b.shared)) (asked : Std.HashMap String String) (pool : Pool)
     (reports : Std.HashMap String NodeReport) (final : Bool)
     (n : RawNode) : TargetReport :=
   let artifact := b.reading.unsupported.map fun u =>
@@ -384,22 +418,13 @@ def judgeOne {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap St
     { name := n.name, sort := NodeSort.of n.kind, final, closure := C
       sources := (C.flatMap fun x => (((b.given.look x).map (·.declaredDeps)).getD []).filter b.given.external).eraseDups
       own := artifact ++ kinds, below := closureBelow reports C
-      converted := false }
+      rests := none }
   | some C =>
     let own := artifact ++ kinds
     let below := closureBelow reports C
-    let (converted, refused) : Bool × List Obstacle :=
-      if !own.isEmpty || !below.isEmpty then (false, [])
-      else
-        let input := targetInput b pool n.name C
-        match attempt sha b.shared b.wantInc b.wantFr input with
-        | .ok (_, _, T) =>
-          if asAsked asked T.exchanges then (true, [])
-          else (false, [⟨.matter .toolFailure, none, .conversion,
-            "the conversion of this target asks the analyzer something else than the diagnosis asked"⟩])
-        | .error s => (false, [ofStop none s])
+    let tried := tryTarget b once asked pool n.name C (!own.isEmpty || !below.isEmpty)
     { name := n.name, sort := NodeSort.of n.kind, final, closure := C
-      sources := closureSources b.shared.nodes C, own := own ++ refused, below, converted }
+      sources := closureSources b.shared.nodes C, own := own ++ tried.2, below, rests := tried.1 }
 
 /-- 題名: 対象が「範囲内」と診断されたなら、`translate` はその対象の変換を渡す
 
@@ -414,69 +439,66 @@ Nothing is said about any requirement: whether one can be proved is a different 
 
 変数:
 * `b` — 診断の始まりで決まったもの
+* `once` — 文ごとに 1 回だけ行った変換
 * `asked`、`pool` — 解析器への要求の識別値と、その答え
 * `reports` — ノードの診断
 * `final` — 最終のテーブルか
 * `n` — 対象のノード。例: `mart.valid_orders` -/
-theorem inRange_translates {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String)
+theorem inRange_translates {sha : ByteArray → String} (b : Base sha) (once : Option (Converted b.shared)) (asked : Std.HashMap String String)
     (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool) (n : RawNode)
-    (h : .inRange ∈ (judgeOne b asked pool reports final n).classes) :
+    (h : .inRange ∈ (judgeOne b once asked pool reports final n).classes) :
     ∃ C format toFile T,
       targetClosure b.shared.nodes b.shared.order n.name = some C ∧
-      attempt sha b.shared b.wantInc b.wantFr (targetInput b pool n.name C) = .ok (format, toFile, T) ∧
+      attempt sha b.shared once b.wantInc b.wantFr (targetInput b pool n.name C) = .ok (format, toFile, T) ∧
       asAsked asked T.exchanges = true ∧
+      (judgeOne b once asked pool reports final n).rests = some (Rests.of b.project.contracts T) ∧
       (b.sound = true → Translate.step sha (targetInput b pool n.name C) = .done format toFile T ∧
         ∀ cs, Translate.contractsOf sha (targetInput b pool n.name C) = .ok cs →
           GoogleSql.Tree.Pipeline.conv (T.treeDecls cs) T.trees T.target = .ok T.closure) := by
   have hc := ((inRange_iff _ _).1 h).1
   have key : ∃ C f tf T, targetClosure b.shared.nodes b.shared.order n.name = some C ∧
-      attempt sha b.shared b.wantInc b.wantFr (targetInput b pool n.name C) = .ok (f, tf, T) ∧
-      asAsked asked T.exchanges = true := by
-    unfold judgeOne at hc
-    dsimp only at hc
-    split at hc
-    · cases hc
+      attempt sha b.shared once b.wantInc b.wantFr (targetInput b pool n.name C) = .ok (f, tf, T) ∧
+      asAsked asked T.exchanges = true ∧
+      (judgeOne b once asked pool reports final n).rests = some (Rests.of b.project.contracts T) := by
+    obtain ⟨r, hr⟩ := Option.isSome_iff_exists.1 hc
+    rw [hr]
+    unfold judgeOne at hr
+    dsimp only at hr
+    split at hr
+    · cases hr
     · rename_i C hC
-      dsimp only at hc
-      split at hc
-      · cases hc
-      · split at hc
-        · rename_i f tf T hT
-          split at hc
-          · rename_i hs
-            exact ⟨C, f, tf, T, hC, hT, hs⟩
-          · cases hc
-        · cases hc
-  obtain ⟨C, f, tf, T, hC, hT, hs⟩ := key
-  refine ⟨C, f, tf, T, hC, hT, hs, fun hsound => ?_⟩
+      obtain ⟨f, tf, T, hT, hs, rfl⟩ := tryTarget_some hr
+      exact ⟨C, f, tf, T, hC, hT, hs, rfl⟩
+  obtain ⟨C, f, tf, T, hC, hT, hs, hr⟩ := key
+  refine ⟨C, f, tf, T, hC, hT, hs, hr, fun hsound => ?_⟩
   have hw : b.shared = Shared.of sha b.template b.wantInc b.wantFr := by
     unfold Shared.of
     rw [b.shared_eq, b.healthy_eq, b.recognised]
     unfold withoutDefects
     have : (split b.reading.extraction.content).defective.isEmpty = true := hsound
     rw [ite_eq_left this]
-  rw [hw, attempt_eq sha b.template (targetInput b pool n.name C) _ _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩] at hT
+  rw [attempt_of (j := targetInput b pool n.name C) hw once ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩] at hT
   have hstep : Translate.step sha (targetInput b pool n.name C) = .done f tf T := by
     unfold Translate.step; rw [hT]
   exact ⟨hstep, fun _ hc => Translate.step_converts hstep hc⟩
 
-theorem judgeOne_below {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String)
+theorem judgeOne_below {sha : ByteArray → String} (b : Base sha) (once : Option (Converted b.shared)) (asked : Std.HashMap String String)
     (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool)
     (n : RawNode) :
-    (judgeOne b asked pool reports final n).below =
-      closureBelow reports (judgeOne b asked pool reports final n).closure := by
+    (judgeOne b once asked pool reports final n).below =
+      closureBelow reports (judgeOne b once asked pool reports final n).closure := by
   unfold judgeOne
   dsimp only
   split <;> rfl
 
 /-- 題名: 閉包のノードの妨げは、どれも対象の妨げであり、その区分は対象の区分に現れる -/
-theorem below_listed {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String)
+theorem below_listed {sha : ByteArray → String} (b : Base sha) (once : Option (Converted b.shared)) (asked : Std.HashMap String String)
     (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool)
-    (n : RawNode) (x : String) (hx : x ∈ (judgeOne b asked pool reports final n).closure)
+    (n : RawNode) (x : String) (hx : x ∈ (judgeOne b once asked pool reports final n).closure)
     (r : NodeReport) (hr : reports[x]? = some r) (ht : r.sort ≠ .test) (o : Obstacle) (ho : o ∈ r.obstacles) :
-    (x, o) ∈ (judgeOne b asked pool reports final n).below ∧
-      o.cls ∈ (judgeOne b asked pool reports final n).classes := by
-  have hm : (x, o) ∈ (judgeOne b asked pool reports final n).below := by
+    (x, o) ∈ (judgeOne b once asked pool reports final n).below ∧
+      o.cls ∈ (judgeOne b once asked pool reports final n).classes := by
+  have hm : (x, o) ∈ (judgeOne b once asked pool reports final n).below := by
     rw [judgeOne_below]
     refine List.mem_flatMap.2 ⟨x, hx, ?_⟩
     rw [hr]
@@ -490,14 +512,14 @@ theorem below_listed {sha : ByteArray → String} (b : Base sha) (asked : Std.Ha
 logical view over a table — is listed for the target, whatever else stands in its way.
 
 変数:
-* `b`、`asked`、`pool`、`reports`、`final` — 診断の途中で決まったもの
+* `b`、`once`、`asked`、`pool`、`reports`、`final` — 診断の途中で決まったもの
 * `n` — 対象のノード
 * `o` — その確認による妨げ -/
-theorem closure_checked {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String)
+theorem closure_checked {sha : ByteArray → String} (b : Base sha) (once : Option (Converted b.shared)) (asked : Std.HashMap String String)
     (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool)
     (n : RawNode) (o : Obstacle)
     (ho : o ∈ closureObstacles n.name (closureRawNodes b n.name)) :
-    o ∈ (judgeOne b asked pool reports final n).obstacles := by
+    o ∈ (judgeOne b once asked pool reports final n).obstacles := by
   unfold judgeOne
   dsimp only
   split
@@ -531,12 +553,17 @@ def targetsOf {sha : ByteArray → String} (b : Base sha) : List RawNode :=
   | none => (b.nodes ++ b.defective.filterMap fun r => b.given.look r.name).filter fun n =>
       (NodeSort.of n.kind).buildsRelation
 
+/-- 意味: 診断したノードの、作成のクエリを 1 回ずつ変換したもの。どの対象の変換にも使う。 -/
+def Base.once {sha : ByteArray → String} (b : Base sha) (pool : Pool) : Option (Converted b.shared) :=
+  Converted.of b.shared (b.project.schemas.toList.map (·.2)) (fun n => pool[Translate.analyzeId n]?) b.nodes
+
 /-- 意味: ノードの診断がそろったあとの、結果。 -/
 def result {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool)
     (s : State) : Result :=
   let final := isFinal s.done b.content.nodes
+  let once := b.once pool
   { nodes := s.finished.reverse
-    targets := (targetsOf b).map fun n => judgeOne b asked pool s.done (final n.name) n }
+    targets := (targetsOf b).map fun n => judgeOne b once asked pool s.done (final n.name) n }
 
 /-- 題名: 結果の中で「範囲内」とされた対象は、どれも、この実行のスキーマと解析器の答えのもとで変換が渡される。成果物に欠陥のあるノードが無ければ、その変換は `translate` のものである
 
@@ -553,21 +580,45 @@ theorem result_inRange_translates {sha : ByteArray → String} (b : Base sha)
     (asked : Std.HashMap String String) (pool : Pool) (s : State) (t : TargetReport)
     (ht : t ∈ (result b asked pool s).targets) (h : .inRange ∈ t.classes) :
     ∃ format toFile T,
-      attempt sha b.shared b.wantInc b.wantFr (targetInput b pool t.name t.closure) = .ok (format, toFile, T) ∧
-      asAsked asked T.exchanges = true ∧
+      attempt sha b.shared (b.once pool) b.wantInc b.wantFr (targetInput b pool t.name t.closure) = .ok (format, toFile, T) ∧
+      asAsked asked T.exchanges = true ∧ t.rests = some (Rests.of b.project.contracts T) ∧
       (b.sound = true → Translate.step sha (targetInput b pool t.name t.closure) = .done format toFile T ∧
         ∀ cs, Translate.contractsOf sha (targetInput b pool t.name t.closure) = .ok cs →
           GoogleSql.Tree.Pipeline.conv (T.treeDecls cs) T.trees T.target = .ok T.closure) := by
   obtain ⟨n, _, rfl⟩ := List.mem_map.1 ht
-  obtain ⟨C, f, tf, T, hC, hT, hs, he⟩ := inRange_translates b asked pool s.done _ n h
-  have hname : ∀ f, (judgeOne b asked pool s.done f n).name = n.name ∧
-      (judgeOne b asked pool s.done f n).closure = C := by
+  obtain ⟨C, f, tf, T, hC, hT, hs, hr, he⟩ := inRange_translates b (b.once pool) asked pool s.done _ n h
+  have hname : ∀ f, (judgeOne b (b.once pool) asked pool s.done f n).name = n.name ∧
+      (judgeOne b (b.once pool) asked pool s.done f n).closure = C := by
     intro f
     unfold judgeOne
     rw [hC]
     exact ⟨rfl, rfl⟩
   rw [(hname _).1, (hname _).2]
-  exact ⟨f, tf, T, hT, hs, he⟩
+  exact ⟨f, tf, T, hT, hs, hr, he⟩
+
+/-- 題名: 「範囲内」の対象の依存閉包のどこかで、契約のある外部の処理が呼ばれるなら、その対象には必ず「外部契約に頼る」という印が付く
+
+**A target that rests on an external contract is never shown without the mark**, also when only a table upstream makes the
+call. The same holds for every kind of premise Flowtract generates for the target. The marks are what the JSON form, the text form
+and the summary show.
+
+変数:
+* `b` — 診断の始まりで決まったもの
+* `asked`、`pool` — 解析器への要求の識別値と、その答え
+* `s` — ノードの診断がそろった状態
+* `t` — 結果の中の対象 -/
+theorem contract_marked {sha : ByteArray → String} (b : Base sha)
+    (asked : Std.HashMap String String) (pool : Pool) (s : State) (t : TargetReport)
+    (ht : t ∈ (result b asked pool s).targets) (h : .inRange ∈ t.classes) :
+    ∃ format toFile T,
+      attempt sha b.shared (b.once pool) b.wantInc b.wantFr (targetInput b pool t.name t.closure) = .ok (format, toFile, T) ∧
+      (∀ n ∈ T.nodes, ∀ f ∈ n.calls, .contract ∈ t.marks ∧ ∃ r, t.rests = some r ∧ f ∈ r.contracts) ∧
+      ∀ p ∈ T.premises, .size p.1 ∈ t.marks := by
+  obtain ⟨f, tf, T, hT, _, hr, _⟩ := result_inRange_translates b asked pool s t ht h
+  refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_⟩
+  · have hm := Rests.mem_contracts (cs := b.project.contracts).2 ⟨n, hn, hg⟩
+    exact ⟨by rw [TargetReport.marks, hr]; exact Rests.contract_marked hm, _, hr, hm⟩
+  · rw [TargetReport.marks, hr]; exact Rests.size_marked hp
 
 /-! ## The session -/
 

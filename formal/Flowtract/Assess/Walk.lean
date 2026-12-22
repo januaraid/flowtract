@@ -18,8 +18,8 @@ The conversion of the product looks at the parts of a statement it cannot read a
 For the diagnosis, such a statement is examined further (`partReasons`): the parts that cannot be read are
 replaced by stubs, and what remains is examined like any other tree; and every expression and scan inside
 the parts that were taken out is converted on its own. So an obstacle beside, above or below a part without a
-rule is seen too. An obstacle that only shows when two parts are put together can still be missing. This loses
-no verdict: "within the range" comes from the conversion, never from an empty list.
+rule is seen too. Where a part cannot be examined even so, the statement is marked (`unexamined`). An obstacle
+that only shows when two parts are put together can still be missing. This loses no verdict: "within the range" comes from the conversion, never from an empty list.
 -/
 
 namespace Flowtract.Assess
@@ -121,6 +121,23 @@ end
 def features (D : Decls) (m : Msg) : List Feature :=
   foldMsg (fun acc x => addNew acc (featuresOf D x)) (withoutColumnLists m) []
 
+/-- 意味: 文の呼び出しのうち、契約が宣言した相手のもの。 -/
+def underContract (D : Decls) (m : Msg) : List Feature :=
+  foldMsg (fun acc x =>
+    if x.type = "googlesql.FunctionRefProto" ∨ x.type = "googlesql.TableValuedFunctionRefProto" then
+      match (strOf x "name").bind fun n => D.externs.find? (·.name = n) with
+      | some e => addNew acc [Feature.ofSqlFunction (Feature.upper e.contract.callee.fn)]
+      | none => acc
+    else acc) m []
+
+/-- 意味: 文の呼び出しのうち、シグネチャの中のメッセージ `t` が項目 `f` を持つ関数。 -/
+def calledWith (D : Decls) (m : Msg) (t f : String) : List Feature :=
+  let has (x : Msg) : Bool := foldMsg (fun b y => b || ((y.type = t || y.type = "googlesql." ++ t) && !((y.get? f).getD []).isEmpty)) x false
+  foldMsg (fun acc x =>
+    match (msgOf x "function").bind (strOf · "name"), msgOf x "signature" with
+    | some n, some s => if has s then addNew acc [ofCalled D n] else acc
+    | _, _ => acc) m []
+
 /-! ## The output columns -/
 
 /-- The declared types without parts, by the name the analyzer gives their kind. -/
@@ -175,20 +192,6 @@ private def anyExpr : String := "googlesql.AnyResolvedExprProto"
 private def anyScan : String := "googlesql.AnyResolvedScanProto"
 
 private def nothing : GoogleSql.Tree.Scan := .singleRow ⟨[], false, false⟩
-
-/-- 意味: 式か走査のメッセージを、それだけで読めるなら、それだけで変換して、断る理由。読めなければ「なし」。集約関数と窓関数の
-呼び出しは、1 行を渡すだけの走査の上で変換する。 -/
-def partObstacles (D : Decls) (P : Parts) (m : Msg) : Option (List ReadRefusal) :=
-  let one (t : GoogleSql.Tree.Ty) : GoogleSql.Tree.Col := ⟨0, "", "", t⟩
-  if m.type = anyExpr then
-    match GoogleSql.Tree.nonScalarArm? m with
-    | some "resolved_aggregate_function_call_node" =>
-      (P.agg.parse m).toOption.map fun a => GoogleSql.Tree.Aggs.obstacles D nothing.head nothing [(one a.type, a)]
-    | some "resolved_analytic_function_call_node" =>
-      (P.win.parse m).toOption.map fun w => GoogleSql.Tree.Wins.obstacles D nothing.head nothing none none [(one w.type, w)]
-    | _ => (P.expr.parse m).toOption.map fun x => if (GoogleSql.Tree.partOf x).isSome then [] else x.obstacles D
-  else if m.type = anyScan then (P.scan.parse m).toOption.map (·.obstacles D)
-  else none
 
 /-! ### A statement with the unreadable parts taken out -/
 
@@ -263,17 +266,86 @@ end
 def rest? (P : Parts) (m : Msg) : Option GoogleSql.Tree.Stmt :=
   (cleaned P.answer (pruned P (GoogleSql.Tree.unplaced m))).bind (P.answer.parse · |>.toOption)
 
-/-- 意味: 読めない文について、変換が断る理由。読めない部分を仮の部品に置き換えた文の、変換が断る部分のすべてと、読めない部分の
-中にある式と走査の、変換が断る理由。名前の挙がった関数 `known` については、2 度は述べない。 -/
-def partReasons (D : Decls) (known : List String) (m : Msg) : List ReadRefusal :=
-  let P := Parts.of D
-  let whole := ((rest? P m).map (·.scan.obstacles D)).getD []
-  (whole ++ GoogleSql.Tree.inside (partObstacles D P) (GoogleSql.Tree.unplaced m)).filter fun r =>
-    r.kind == .unsupported && !(r.about?.map (known.contains ·)).getD false
+/-- 意味: 式か走査のメッセージを、それだけで調べられる形にしたもの。中の読めない部分は仮の部品に置き換え、規則の無い項目は除く。読めるものは、
+そのまま。それでも読めなければ「なし」。 -/
+def examinable (P : Parts) : Msg → Option Msg
+  | .mk t fs =>
+    let m : Msg := .mk t (prunedF P fs)
+    if t = anyExpr then
+      match GoogleSql.Tree.nonScalarArm? m with
+      | some "resolved_aggregate_function_call_node" => cleaned P.agg m
+      | some "resolved_analytic_function_call_node" => cleaned P.win m
+      | _ => cleaned P.expr m
+    else if t = anyScan then cleaned P.scan m
+    else none
 
-/-- 意味: 文の全体を調べられなかったこと。読めない部分を置き換えても、文の全体が読めないとき。 -/
+/-- 意味: 式か走査のメッセージを、それだけで変換して、断る理由。読めなければ、理由は無い（読めないことは `partFindings` が述べる）。
+集約関数と窓関数の呼び出しは、1 行を渡すだけの走査の上で変換する。 -/
+def partObstacles (D : Decls) (P : Parts) (m : Msg) : List ReadRefusal :=
+  let one (t : GoogleSql.Tree.Ty) : GoogleSql.Tree.Col := ⟨0, "", "", t⟩
+  if m.type = anyExpr then
+    match GoogleSql.Tree.nonScalarArm? m with
+    | some "resolved_aggregate_function_call_node" =>
+      ((P.agg.parse m).toOption.map fun a => GoogleSql.Tree.Aggs.obstacles D nothing.head nothing [(one a.type, a)]).getD []
+    | some "resolved_analytic_function_call_node" =>
+      ((P.win.parse m).toOption.map fun w => GoogleSql.Tree.Wins.obstacles D nothing.head nothing none none [(one w.type, w)]).getD []
+    | _ => ((P.expr.parse m).toOption.map fun x => if (GoogleSql.Tree.partOf x).isSome then [] else x.obstacles D).getD []
+  else ((P.scan.parse m).toOption.map (·.obstacles D)).getD []
+
+/-- 意味: 式か走査の種類の名前。種類は何重にも包まれていることがある。 -/
+def kindsOf : (fuel : Nat) → Msg → List String
+  | 0, _ => []
+  | n + 1, m => match m.fields with
+    | [(name, [.msg x])] => name :: kindsOf n x
+    | l => l.map (·.1)
+
+/-- 意味: 式か走査の種類そのものに、規則が無いか。読み取りが、その種類の名前を挙げて断る。 -/
+def kindWithoutRule (P : Parts) (m : Msg) : Bool :=
+  let found := if m.type = anyExpr then (P.expr.parse m).reasons else (P.scan.parse m).reasons
+  let kinds := kindsOf 4 m
+  found.any fun | .node _ arm => kinds.contains arm | _ => false
+
+/-- What the parts of a statement show: the reasons, and whether some part was not examined. -/
+structure Findings where
+  reasons : List ReadRefusal := []
+  missed : Bool := false
+
+def Findings.and (a b : Findings) : Findings := ⟨a.reasons ++ b.reasons, a.missed || b.missed⟩
+
+mutual
+/-- 意味: メッセージの中の式と走査を、外側から順に調べる。読めるものは、その全体を変換する。読めないものは、中の読めない部分を仮の部品に
+置き換えて変換し、その中もさらに調べる。種類そのものに規則が無いもの（それは読み取りが述べる）を除き、置き換えても読めないものがあれば、
+`missed` とする。 -/
+def partFindings (D : Decls) (P : Parts) : Msg → Findings
+  | .mk t fs =>
+    let m : Msg := .mk t fs
+    if t = anyExpr || t = anyScan then
+      match examinable P m with
+      | some x => if x == m then ⟨partObstacles D P m, false⟩ else (⟨partObstacles D P x, false⟩ : Findings).and (fieldsFindings D P fs)
+      | none => (⟨[], !kindWithoutRule P m⟩ : Findings).and (fieldsFindings D P fs)
+    else fieldsFindings D P fs
+def fieldsFindings (D : Decls) (P : Parts) : List (String × List Val) → Findings
+  | [] => {}
+  | (_, vs) :: rest => (valsFindings D P vs).and (fieldsFindings D P rest)
+def valsFindings (D : Decls) (P : Parts) : List Val → Findings
+  | [] => {}
+  | .msg m :: vs => (partFindings D P m).and (valsFindings D P vs)
+  | _ :: vs => valsFindings D P vs
+end
+
+/-- 意味: 読めない文について、変換が断る理由と、調べられなかった部分があるか。読めない部分を仮の部品に置き換えた文の、変換が断る部分の
+すべてと、文の中の式と走査を 1 つずつ調べた結果。名前の挙がった関数 `known` については、2 度は述べない。 -/
+def partReasons (D : Decls) (known : List String) (m : Msg) : Findings :=
+  let P := Parts.of D
+  let parts := partFindings D P (GoogleSql.Tree.unplaced m)
+  let rest := rest? P m
+  { reasons := (((rest.map (·.scan.obstacles D)).getD []) ++ parts.reasons).filter fun r =>
+      r.kind == .unsupported && !(r.about?.map (known.contains ·)).getD false
+    missed := rest.isNone || parts.missed }
+
+/-- 意味: 文に、調べられなかった部分があること。読めない部分を置き換えても、文の全体か、その中の式か走査が読めないとき。 -/
 def unexamined (D : Decls) (sql : String) (m : Msg) : Bool :=
-  (GoogleSql.Tree.read D.env sql m).toOption.isNone && (rest? (Parts.of D) m).isNone
+  (GoogleSql.Tree.read D.env sql m).toOption.isNone && (partReasons D [] m).missed
 
 /-- 意味: 出力の列のうち、値の意味を定めていない型のものを断る理由。 -/
 def outputReasons (m : Msg) : List ReadRefusal :=
@@ -283,7 +355,7 @@ def outputReasons (m : Msg) : List ReadRefusal :=
 周りでは、見かけの不整合が生じる）。 -/
 def reasons (D : Decls) (sql : String) (m : Msg) : List ReadRefusal :=
   let all : List ReadRefusal := match GoogleSql.Tree.read D.env sql m with
-    | .error r => (GoogleSql.Tree.unreadReasons D sql m r).1.all ++ partReasons D (r.all.filterMap (·.about?)) m ++ outputReasons m
+    | .error r => (GoogleSql.Tree.unreadReasons D sql m r).1.all ++ (partReasons D (r.all.filterMap (·.about?)) m).reasons ++ outputReasons m
     | .ok s => match s.conv D with
       | .error r => (s.reasons D r).all ++ outputReasons m
       | .ok _ => []

@@ -160,6 +160,8 @@ inductive Matter where
   | typeOperation
   /-- A name or type of an output column that cannot be stored. -/
   | outputColumn
+  /-- A statement nested deeper than the reader follows. -/
+  | nesting
   /-- A part of an analysed statement whose inside was not examined for every obstacle. -/
   | notExamined
   /-- Flowtract itself could not do its work on this part. -/
@@ -173,7 +175,7 @@ def all : List Matter :=
     .duplicateNode, .undeclaredDependency, .nodeAndSource, .updateDeclaration, .dependencyCycle, .defectiveDependency,
     .dependencies, .orderOnlyDependency, .nodeKind, .incrementalUpdate, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
     .viewOverTable, .missingContract, .contractMismatch, .declaration, .externalTableColumns, .spelling, .constantForm,
-    .typeOperation, .outputColumn, .notExamined, .toolFailure]
+    .typeOperation, .outputColumn, .nesting, .notExamined, .toolFailure]
 
 def name : Matter → String
   | .missingSchema => "schema of an external input table not given"
@@ -206,6 +208,7 @@ def name : Matter → String
   | .constantForm => "constant in a form that is not accepted"
   | .typeOperation => "operation on types without a defined meaning"
   | .outputColumn => "output column that cannot be stored under its name or type"
+  | .nesting => "statement nested deeper than the reader follows"
   | .notExamined => "part of a statement that was not examined in full"
   | .toolFailure => "failure of the tool"
 

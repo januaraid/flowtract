@@ -100,3 +100,4 @@ features:
   - setting incrementalPostOps
       class: unsupported feature
       blocking: true
+finalTablesRestOn: 

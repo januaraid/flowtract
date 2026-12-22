@@ -29,6 +29,7 @@ def notes : List String :=
       " — a feature the present version gives no meaning to, or not in this form: the text of the obstacle says which forms have a rule; " ++ Class.defectiveInput.name ++
       " — a node of the compiled artifact has a defect, or depends on one that has: repair the project and compile again; " ++ Class.undetermined.name ++
       " — information is missing or the statement could not be analysed. Several can hold for one table; every obstacle found is listed.",
+    "\"" ++ Class.inRange.name ++ "\" is not \"unconditional\": what a proof for the table will rest on is listed with the table (restsOn): the external contracts called anywhere in its closure, the premises on the capacity of the execution environment that Flowtract adds, and the nodes in which a condition does not protect a subquery or an external call. " ++ Mark.text .unprotected,
     "The list of obstacles is not claimed to be complete: removing the listed ones can bring up others. Where an analysed statement could not be examined as a whole, that is an obstacle of its own (" ++
       Matter.name .notExamined ++ ") and the table counts as " ++ Class.undetermined.name ++ " too. Where a statement was not analysed (basis syntaxOnly), " ++
       Basis.text .syntaxOnly ++ ".",
@@ -65,15 +66,25 @@ def nodeJson (r : NodeReport) : Json :=
     ("dependencies", strs r.deps), ("classes", classesJson r.countedClasses),
     ("queries", .arr (r.parts.map fun p =>
       .obj [("query", .str p.part.word), ("basis", .str p.basis.word), ("reads", strs p.reads),
-        ("uses", strs (p.used.map Feature.name)), ("converted", .bool p.converted)])),
+        ("uses", strs (p.used.map Feature.name)), ("usesUnderContract", strs (p.underContract.map Feature.name)), ("converted", .bool p.converted)])),
     ("columns", match r.table with
       | some t => .arr (t.columns.map columnJson)
       | none => .null),
     ("obstacles", .arr (r.obstacles.map obstacleJson))]
 
+/-- 意味: 契約の相手の書き方。例: `ML.PREDICT with the model shop.churn`。 -/
+def calleeText (c : GoogleSql.Core.Callee) : String := c.fn ++ (match c.model with | some m => " with the model " ++ m | none => "")
+
+/-- 意味: 変換された対象についての証明が、何に頼ることになるか。 -/
+def restsFields (marks : List Mark) (r : Rests) : List (String × Json) :=
+  [("statements", strs (marks.map Mark.name)), ("externalContracts", strs (r.contracts.map calleeText)),
+    ("generatedPremises", .arr (r.premises.map fun p =>
+      .obj [("kind", .str (Translate.sizeName p.1)), ("nodes", strs p.2)])),
+    ("notProtectedByCondition", strs r.unprotected)]
+
 def targetJson (t : TargetReport) : Json :=
   .obj [("name", .str t.name), ("kind", .str t.sort.name), ("final", .bool t.final),
-    ("classes", classesJson t.classes), ("closure", strs t.closure), ("externalInputs", strs t.sources),
+    ("classes", classesJson t.classes), ("restsOn", (t.rests.map (.obj <| restsFields t.marks ·)).getD .null), ("closure", strs t.closure), ("externalInputs", strs t.sources),
     ("obstacles", .arr (t.own.map obstacleJson)),
     ("obstaclesOfNodes", .arr (((t.below.map (·.1)).eraseDups).map fun n =>
       .obj [("node", .str n), ("features", strs
@@ -119,6 +130,37 @@ def oneLine (s : String) : String := (s.replace "\r" "").replace "\n" "\\n"
 def featureText (f : Feature) : String :=
   f.name ++ (match f.words with | some w => " (" ++ w ++ ")" | none => "")
 
+/-- 意味: 「範囲内」の対象の行に続けて書くこと。頼るものが無ければ空。どの印も、その名前で現れる。 -/
+def restsText (t : TargetReport) : List String :=
+  t.marks.map fun m => "      " ++ m.name ++ (match t.rests, m with
+    | some r, .contract => " (" ++ toString r.contracts.length ++ "): " ++ oneLine (", ".intercalate (r.contracts.map calleeText))
+    | some r, .size k => ": " ++ oneLine (", ".intercalate ((r.premises.filter (·.1 == k)).flatMap (·.2)))
+    | some r, .unprotected => ": " ++ oneLine (", ".intercalate r.unprotected)
+    | none, _ => "")
+
+/-- 意味: 対象の行に書く区分。何かに頼る「範囲内」は、無条件ではないと、同じ行で述べる。 -/
+def headline (t : TargetReport) : String :=
+  classesText t.classes ++ (if t.marks.isEmpty then "" else ", not unconditional: see below")
+
+/-- 題名: 対象に付いた印は、JSON の出力にも、文字の出力でその対象に続く行にも、必ず現れる
+
+**No output form hides a mark.**
+
+変数:
+* `t` — 対象の診断
+* `m` — 付いた印。例: 外部契約に頼る -/
+theorem marks_shown (t : TargetReport) (m : Mark) (h : m ∈ t.marks) :
+    (∃ fields rests, targetJson t = .obj fields ∧ ("restsOn", .obj rests) ∈ fields ∧
+      ("statements", strs (t.marks.map Mark.name)) ∈ rests) ∧
+    ∃ line ∈ restsText t, ∃ more, line = "      " ++ m.name ++ more := by
+  refine ⟨?_, _, List.mem_map_of_mem h, _, rfl⟩
+  cases hr : t.rests with
+  | none => simp [TargetReport.marks, hr] at h
+  | some r =>
+    refine ⟨_, restsFields t.marks r, rfl, ?_, List.mem_cons_self⟩
+    rw [hr]
+    simp only [List.mem_cons, Option.map_some, Option.getD_some, true_or, or_true]
+
 def countText (n : Nat) (what : String) : String := toString n ++ " " ++ what
 
 def text {sha : ByteArray → String} (b : Base sha) (r : Result) : String :=
@@ -141,10 +183,12 @@ def text {sha : ByteArray → String} (b : Base sha) (r : Result) : String :=
     (defectsNote b).map ("Note: " ++ ·) ++
     ["",
       (if b.target.isSome then "The target:" else "Final tables (" ++ toString finals.length ++ " of " ++ toString r.targets.length ++ " tables and views):")] ++
-    finals.map (fun t => "  " ++ oneLine t.name ++ " — " ++ classesText t.classes ++
+    finals.flatMap (fun t => ("  " ++ oneLine t.name ++ " — " ++ headline t ++
       (if t.classes.contains .inRange then "" else
-        " [" ++ countText ((t.below.map (·.1)).eraseDups.length) "node(s) with obstacles, of " ++ toString t.closure.length ++ " in its closure]")) ++
+        " [" ++ countText ((t.below.map (·.1)).eraseDups.length) "node(s) with obstacles, of " ++ toString t.closure.length ++ " in its closure]")) :: restsText t) ++
     (finals.flatMap fun t => t.own.map fun o => "    " ++ oneLine t.name ++ ": " ++ o.feature.name ++ ": " ++ oneLine o.detail) ++
+    (if s.marks.isEmpty then [] else
+      ["", "What these final tables rest on:"] ++ s.marks.map fun x => "  " ++ x.1.name ++ " — " ++ countText x.2 "final table(s). " ++ x.1.text) ++
     (if missing.isEmpty then [] else
       ["", "External input tables without a schema (give --metadata, or declare them in the Lean project):"] ++
         missing.map fun x => "  " ++ oneLine x) ++
@@ -159,7 +203,8 @@ def text {sha : ByteArray → String} (b : Base sha) (r : Result) : String :=
               ["      in " ++ oneLine (", ".intercalate (ns.take 5)) ++ (if 5 < ns.length then ", …" else "")])) ++
     ["", "Used by the queries (feature — nodes):"] ++
     used.map (fun c => "  " ++ featureText c.feature ++ " — " ++ toString c.using_ ++
-      (if c.syntaxOnly = 0 then "" else " (" ++ toString c.syntaxOnly ++ " from the words of the SQL only)")) ++
+      (if c.syntaxOnly = 0 then "" else " (" ++ toString c.syntaxOnly ++ " from the words of the SQL only)") ++
+      (if c.underContract = 0 then "" else " (" ++ toString c.underContract ++ " under an external contract)")) ++
     ["", "Nodes:"] ++
     r.nodes.flatMap (fun n =>
       ["  " ++ oneLine n.name ++ " (" ++ n.sort.name ++ ") — " ++

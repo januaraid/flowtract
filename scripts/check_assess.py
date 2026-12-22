@@ -235,11 +235,37 @@ def main(argv):
             check(len(classes) == 3 and all((c == [RANGE]) == stated for c in classes.values()), f"{what}: {classes}")
             if not stated:
                 named = {x["feature"] for n in document["nodes"] for x in n["obstacles"]}
+                check(all(t["restsOn"] is None for t in document["tables"]), f"{what}: a target that is not converted says what it rests on")
                 check({"function ML.PREDICT", "function ML.GENERATE_EMBEDDING", "function ML.GENERATE_TEXT"} <= named and all("additionalDefinition" in c for c in classes.values()), f"{what}: {named} {classes}")
             if not skip:
                 for name in classes:
                     code, _, _ = product.run("translate", [*options, "--project", project, "--target", name])
                     check((code == 0) == stated, f"{what}: {name}: assess says {classes[name]}, translate ends with {code}")
+
+        # a target that rests on a contract only through an upstream table carries the mark too (R96)
+        settings.write_text(text, encoding="utf-8")
+        chained = json.loads(compiled.read_text(encoding="utf-8"))
+        upstream = next(t for t in chained["tables"] if t["target"]["name"] == "churn_scores")
+        above = {**upstream["target"], "name": "above"}
+        chained["tables"].append({**upstream, "target": above, "canonicalTarget": above, "dependencyTargets": [upstream["target"]],
+                                  "query": "SELECT COUNT(*) AS n FROM `flowtract-fixture.mart.churn_scores`".replace("flowtract-fixture.mart", f"{above['database']}.{above['schema']}")})
+        chained["targets"].append(above)
+        file = Path(tmp) / "chained.json"
+        file.write_text(json.dumps(chained), encoding="utf-8")
+        o = ["--framework", "dataform", *AXES, "--compiled", file, "--project", project]
+        tables = {t["name"].split(".")[-1]: t for t in json.loads(delivered([*o, "--format", "json"], "contract upstream"))["tables"]}
+        contract, counted = "rests on an external contract", "premise added by Flowtract"
+        print(f"  contract upstream: {tables['above']['classes']} {tables['above']['restsOn']}")
+        check(all(t["classes"] == [RANGE] and contract in t["restsOn"]["statements"] and len(t["restsOn"]["externalContracts"]) == 1 for t in tables.values()), "contract upstream: a target without the mark")
+        check(any(x.startswith(counted) for x in tables["above"]["restsOn"]["statements"]) and len(tables["above"]["restsOn"]["generatedPremises"]) == 1, "COUNT: the premise added by Flowtract is not named")
+        finals = sum(t["final"] for t in tables.values())
+        words = delivered(o, "contract upstream, text")
+        check(words.count("not unconditional: see below") == finals == 3, "contract upstream: the text does not say it beside every final table")
+        summary = json.loads(delivered([*o, "--summary", "counts", "--format", "json"], "contract upstream, summary"))
+        check({"restsOn": contract, "finalTables": finals}.items() <= next(x for x in summary["finalTablesRestOn"] if x["restsOn"] == contract).items(), f"contract upstream: the summary: {summary['finalTablesRestOn']}")
+        check(summary["finalTablesByNumberOfContracts"] == [{"externalContracts": 1, "finalTables": finals}], f"contract upstream: {summary['finalTablesByNumberOfContracts']}")
+        check(any(f["feature"] == "function ML.PREDICT" and f["nodesUsingUnderExternalContract"] == 1 for f in summary["features"]), "contract upstream: ML.PREDICT is not told apart from a built-in function")
+        check("churn" not in json.dumps(summary), "contract upstream: the name of a model in the summary")
 
     print("== planted texts, several obstacles")
     compiled = json.loads((real / "dataform" / "compile.json").read_text(encoding="utf-8"))
@@ -288,6 +314,11 @@ def main(argv):
             ("window frame", f"SELECT SUM(id) OVER (PARTITION BY LOWER(s) ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS w FROM {wide}", {"construct window_frame", "function LOWER"}),
             ("casts", f"SELECT CAST(s AS INT64) AS a, price FROM {wide}", {"construct cast", "type NUMERIC"}),
             ("two output columns of one name", f"SELECT id AS a, LOWER(s) AS a FROM {wide}", {"function LOWER", "output column that cannot be stored under its name or type"}),
+            # an obstacle behind a part the reader refuses, under a construct without a rule (independent review R96)
+            ("cast behind PIVOT", f"SELECT * FROM (SELECT id, CAST(JSON_VALUE(s, '$.a') AS INT64) AS v, MOD(id, 2) AS k FROM {wide}) PIVOT(SUM(v) FOR k IN (0 AS a, 1 AS b))", {"construct pivot_scan", "construct cast", "function JSON_VALUE"}),
+            ("cast behind UNPIVOT", f"SELECT * FROM (SELECT id AS a, CAST(JSON_VALUE(s, '$.a') AS INT64) AS b FROM {wide}) UNPIVOT(v FOR k IN (a, b))", {"construct unpivot_scan", "construct cast", "function JSON_VALUE"}),
+            ("cast behind WITH RECURSIVE", f"WITH RECURSIVE r AS (SELECT CAST(JSON_VALUE(s, '$.a') AS INT64) AS n FROM {wide} UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT n FROM r", {"construct recursive_scan", "construct cast", "function JSON_VALUE"}),
+            ("a long sum", f"SELECT {' + '.join(['id'] * 150)} AS a FROM {wide}", {"statement nested deeper than the reader follows"}),
             ("not readable as a whole", f"SELECT AS STRUCT id, LOWER(s) AS l FROM {wide}", {"construct make_struct", "construct is_value_table", "function LOWER", "part of a statement that was not examined in full"}),
         ):
             target["query"] = sql

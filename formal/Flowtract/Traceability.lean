@@ -4179,9 +4179,19 @@ def requirements : List Entry := [
             wants := "直すべきことと、調べるべきことの両方を、1 回の診断で知る" } },
         statements := [``Flowtract.Assess.inRange_iff, ``Flowtract.Assess.obstacle_class_listed, ``Flowtract.Assess.below_listed,
           ``Flowtract.Assess.closure_checked] },
-      { title := "変換が断る理由は、診断が挙げる妨げの中に必ずあり、解析できた文では、独立に見つけられるほかの妨げも挙げる",
+      { title := "「範囲内」の対象が外部契約か、Flowtract の生成する前提に頼るときは、上流だけが頼る場合も含めて、そのことが対象ごとの診断にも集計にも必ず示される",
         description := {
-          summary := "診断は、断る理由の一覧を自分では持たない。変換が述べる理由を、そのままの文で挙げる。さらに、読めない部分を取り除いた文と、部分ごとの式や副問い合わせにも同じ規則を当てて、ほかの理由も集める。文の全体を調べられなかったときは、そのことを「判定できない」の 1 つの項目として挙げる。"
+          summary := "「範囲内」は、無条件に証明できるという意味ではない。依存閉包のどこかで契約のある外部の処理を呼んでいれば「外部契約に頼る」、件数や長さが INT64 に収まることを仮定することになるなら、その前提の種類を、対象に印として付ける。`IF` などの条件が副問い合わせや外部の呼び出しを守らない式があるときも、印を付ける。"
+          scene := some {
+            who := "形式検証の導入の範囲を決める人"
+            situation := "「範囲内」と出た最終テーブルの上流に、機械学習の予測を呼び出すテーブルがある"
+            wants := "そのテーブルの検証が、予測の契約が守られることを外で確かめて初めて使えると、要件を書き始める前に知る" }
+          technical := "印は、その対象についての translate の変換の結果から取り出す。診断が別に判断することは無い。契約の名前と、もとになったノードは、対象ごとの診断にだけ現れ、集計には、印と件数だけが載る。"
+          limits := "条件に守られない式の印は、失敗が実際に起きることを意味しない。モデルがその失敗を許すので、正常実行の証明で除く必要が生じうることを知らせる。" },
+        statements := [``Flowtract.Assess.contract_marked, ``Flowtract.Assess.marks_shown, ``Flowtract.Assess.marks_summarised] },
+      { title := "変換が解析済みの文を断る理由は、その文の診断が挙げる妨げの中に必ずあり、全体を調べられなかった文は、そうと示される",
+        description := {
+          summary := "診断は、断る理由の一覧を自分では持たない。変換が述べる理由を、そのままの文で挙げる。さらに、読めない部分を仮の部品に置き換えた文と、部分ごとの式や副問い合わせにも同じ規則を当てて、独立に見つけられるほかの理由も集める。調べられない部分が残ったときは、そのことを「判定できない」の 1 つの項目として挙げる。"
           scene := some {
             who := "GoogleSQL への対応の優先順位を決める人"
             situation := "ある問い合わせは、結合と集約と文字列の関数を同時に使っている"
@@ -4189,7 +4199,7 @@ def requirements : List Entry := [
           confirm := [
             { what := "1 つの文に 2 つ以上の未対応の機能があるとき、それぞれが挙がること"
               how := "scripts/check_assess.py が、testdata/shop の成果物で確かめる（有限回の確認である）" }]
-          limits := "命題が述べるのは、変換が述べる理由がすべて入ることと、文の全体を調べられなかったときに、それが示されることである。ほかの妨げを漏れなく挙げることは、証明していない。漏れても、対象が「範囲内」になることは無い。" },
+          limits := "命題が述べるのは、解析された 1 つの文の診断についてである。変換が述べる理由がすべて入ることと、文の全体を調べられなかったときに、それが示されることをいう。解析器が断った文については述べない。文の妨げが対象の診断にも現れることは、前の条件が述べる。ほかの妨げを漏れなく挙げることは、証明していない。漏れても、対象が「範囲内」になることは無い。" },
         statements := [``Flowtract.Assess.analysed_reasons, ``Flowtract.Assess.unexamined_undetermined] },
       { title := "渡された診断には、診断の対象にしたノードがすべて現れる",
         description := {
@@ -4249,7 +4259,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Assess.split_blame, ``Flowtract.Assess.split_complete, ``Flowtract.Assess.defective_not_inRange,
           ``Flowtract.Assess.defects_announced] }],
     theorems := [``Flowtract.Assess.inRange_translates, ``Flowtract.Assess.classesOf_ne_nil, ``Flowtract.Assess.Walk.understood_listed,
-      ``Flowtract.Assess.split_clean, ``Flowtract.Assess.all_nodes_reported] },
+      ``Flowtract.Assess.split_clean, ``Flowtract.Assess.all_nodes_reported, ``Flowtract.GoogleSql.Tree.Expr.hoists_conv] },
   { id := "REQ-53",
     title := "意味の決まっていない外部の処理は、作成者が宣言した契約の範囲だけを仮定して検証し、契約に頼る結果を無条件の保証として示さない",
     category := "入力と対応範囲",

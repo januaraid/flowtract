@@ -1,5 +1,6 @@
 import Flowtract.Translate
 import Flowtract.Assess.Lookup
+import Flowtract.Assess.Once
 
 /-!
 # Flowtract.Assess.Attempt — the conversion of `translate`, for many targets of one project
@@ -9,7 +10,8 @@ import Flowtract.Assess.Lookup
 `flowtract verify` — delivers for it. A project has many targets, and `run` starts every time
 by recognising the whole artifact, ordering the whole project and reading the schemas again.
 
-`attempt` is `run` with these parts computed once (`Shared`). It decides nothing by itself:
+`attempt` is `run` with these parts computed once (`Shared`), and with every statement read and
+converted once (`Flowtract.Assess.Once`). It decides nothing by itself:
 **`attempt_eq` states that it is `Translate.run`**, for every input.
 -/
 
@@ -301,32 +303,58 @@ def prepared (digests : List String) (ds : Proto.Descriptors) (responses : List 
     Translate.stopInput (Translate.closureDiagnosis g f.static.tr.closure)
   pure (mentioned, g)
 
+/-- Every statement of the project, converted once in this run.
+
+意味: プロジェクトの文を 1 回ずつ変換した結果。どの記述子集合と契約についてのものかの証明を伴う。 -/
+structure Converted (s : Shared) where
+  ds : Proto.Descriptors
+  cs : List ContractDecl
+  descriptors : s.descriptors = .ok ds
+  contracts : s.contracts = .ok cs
+  once : Std.HashMap String (Once ds cs)
+
+/-- 意味: `nodes`（依存の順）の文を 1 回ずつ変換する。`tables` は入力テーブル、`replies` は、ノードの名前から解析器の答えを引くもの。 -/
+def Converted.of (s : Shared) (tables : List Schema.Table) (replies : String → Option Translate.Reply) (nodes : List RawNode) : Option (Converted s) :=
+  match hd : s.descriptors, hc : s.contracts with
+  | .ok ds, .ok cs => some ⟨ds, cs, hd, hc,
+      convertedOnce ds cs (tables.foldl (fun h t => h.insertIfNew t.table (Translate.layout t)) ∅) replies nodes⟩
+  | _, _ => none
+
 /-- **The conversion of `translate` for one target of the project.** With the shared parts where
 they were computed for the same choice of compile results, and `Translate.run` itself
 otherwise.
 
-意味: プロジェクトの対象 1 つについての、`translate` の変換。共通の部分を使い回すほかは、
+意味: プロジェクトの対象 1 つについての、`translate` の変換。共通の部分と、1 回だけ行った変換 `c` を使い回すほかは、
 `Translate.run` と同じ（`attempt_eq`）。 -/
-def attempt (sha : ByteArray → String) (s : Shared) (wantInc wantFr : Bool) (i : StepInput) :
+def attempt (sha : ByteArray → String) (s : Shared) (c : Option (Converted s)) (wantInc wantFr : Bool) (i : StepInput) :
     M (Cli.Format × Bool × Translate.Delivered) :=
-  if sameWants (readInputOf i) wantInc wantFr then
-    match fixed s i with
-    | .error e => .error e
-    | .ok f =>
-      match s.descriptors with
-      | .error e => Translate.stopFailed ("the descriptor set cannot be read: " ++ e)
-      | .ok ds =>
-        match prepared s.digests ds i.responses f with
+  match c with
+  | none => Translate.run sha i
+  | some c =>
+    if sameWants (readInputOf i) wantInc wantFr then
+      match fixed s i with
+      | .error e => .error e
+      | .ok f =>
+        match prepared s.digests c.ds i.responses f with
         | .error e => .error e
         | .ok mg =>
-          match mg.1.foldlM (Translate.nodeStep sha ds i.responses f mg.2)
-              ⟨Translate.treeDecls f.static.sources f.contracts, f.static.sources, [], [], []⟩ with
+          match mg.1.foldlM (nodeStep sha (c.once[·]?) i.responses f mg.2)
+              (⟨(Translate.treeDecls f.static.sources c.cs).tables, f.static.sources, [], [], []⟩ : Partial c.ds c.cs) with
           | .error e => .error e
           | .ok p =>
-            match Translate.finished sha i f p with
+            match finished sha i f p with
             | .error e => .error e
             | .ok d => .ok (f.static.inv.format, (f.static.inv.get .out).isSome, d)
-  else Translate.run sha i
+    else Translate.run sha i
+
+theorem fixed_contracts {s : Shared} {i : StepInput} {f : Fixed} {cs : List ContractDecl} (hc : s.contracts = .ok cs) (h : fixed s i = .ok f) :
+    f.contracts = cs := by
+  unfold fixed at h
+  simp only [bind, Except.bind, hc] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; rfl)
 
 /-! ## It is the conversion of `translate` -/
 
@@ -435,13 +463,18 @@ shared parts were computed from, whatever its target and command line.
 * `sha` — バイト列の SHA-256 を求める関数
 * `i` — 共通の部分を計算した引き渡し。例: プロジェクト全体の診断の入力
 * `j` — 対象 1 つについての引き渡し。例: `mart.valid_orders` を対象とするもの
+* `c` — 1 回だけ行った変換（あれば）。例: 同じプロジェクトのほかの対象のためにも使うもの
 * `wantInc`、`wantFr` — 増分・全件更新のコンパイル結果が指定されたか -/
 theorem attempt_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantFr : Bool)
-    (same : SameProject i j) :
-    attempt sha (Shared.of sha i wantInc wantFr) wantInc wantFr j = Translate.run sha j := by
+    (c : Option (Converted (Shared.of sha i wantInc wantFr))) (same : SameProject i j) :
+    attempt sha (Shared.of sha i wantInc wantFr) c wantInc wantFr j = Translate.run sha j := by
   unfold attempt
   split
+  · rfl
+  rename_i c
+  split
   · rename_i hw
+    have hcs := @fixed_contracts (Shared.of sha i wantInc wantFr) j
     rw [fixed_eq sha i j wantInc wantFr same hw]
     unfold Translate.run
     cases hst : Translate.fixed sha j with
@@ -481,21 +514,40 @@ theorem attempt_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantF
         rw [reading_content (sha := sha) (rep := f.static.report) (by rw [hread]; exact hrep)]
         rw [List.map_map]
         rfl
-      simp only [hd]
-      cases Proto.Descriptors.ofFileDescriptorSet j.descriptor with
+      have hj : Proto.Descriptors.ofFileDescriptorSet j.descriptor = .ok c.ds := hd.symm.trans c.descriptors
+      have hp : prepared (Shared.of sha i wantInc wantFr).digests c.ds j.responses f =
+          Translate.prepared sha c.ds j.responses f := by
+        have hq : ∀ m, graphOf (Shared.of sha i wantInc wantFr).digests
+            { f.static.content with nodes := f.static.content.nodes.map (Translate.tablesOnly f.external) } m =
+            Translate.graphOf sha
+              { f.static.content with nodes := f.static.content.nodes.map (Translate.tablesOnly f.external) } m :=
+          fun m => by rw [hg]; exact graphOf_eq sha _ m
+        unfold prepared Translate.prepared
+        simp only [hq]
+      have hf : f.contracts = c.cs := hcs c.contracts ((fixed_eq sha i j wantInc wantFr same hw).trans hst)
+      rw [hj]; dsimp only
+      rw [hp]
+      cases Translate.prepared sha c.ds j.responses f with
       | error e => rfl
-      | ok ds =>
-        have hp : prepared (Shared.of sha i wantInc wantFr).digests ds j.responses f =
-            Translate.prepared sha ds j.responses f := by
-          have hq : ∀ m, graphOf (Shared.of sha i wantInc wantFr).digests
-              { f.static.content with nodes := f.static.content.nodes.map (Translate.tablesOnly f.external) } m =
-              Translate.graphOf sha
-                { f.static.content with nodes := f.static.content.nodes.map (Translate.tablesOnly f.external) } m :=
-            fun m => by rw [hg]; exact graphOf_eq sha _ m
-          unfold prepared Translate.prepared
-          simp only [hq]
-        simp only [hp]
-        rfl
+      | ok mg =>
+        dsimp only
+        have hs := steps_eq sha (c.once[·]?) j.responses f hf mg.2 mg.1
+          ⟨(Translate.treeDecls f.static.sources c.cs).tables, f.static.sources, [], [], []⟩
+        have h0 : (⟨(Translate.treeDecls f.static.sources c.cs).tables, f.static.sources, [], [], []⟩ : Partial c.ds c.cs).plain =
+            ⟨Translate.treeDecls f.static.sources f.contracts, f.static.sources, [], [], []⟩ := by
+          rw [hf, ← declared_all]; rfl
+        rw [h0] at hs
+        rw [← hs]
+        generalize mg.1.foldlM (nodeStep sha (c.once[·]?) j.responses f mg.2) _ = y
+        cases y with
+        | error e => rfl
+        | ok p =>
+          show (match finished sha j f p with | .error e => _ | .ok d => _) = (match Translate.finished sha j f p.plain with | .error e => _ | .ok d => _)
+          rw [finished_eq sha j f hf p]
   · rfl
+
+theorem attempt_of {sha : ByteArray → String} {i j : StepInput} {wantInc wantFr : Bool} {s : Shared} (hs : s = Shared.of sha i wantInc wantFr)
+    (c : Option (Converted s)) (same : SameProject i j) : attempt sha s c wantInc wantFr j = Translate.run sha j := by
+  subst hs; exact attempt_eq sha i j wantInc wantFr c same
 
 end Flowtract.Assess
