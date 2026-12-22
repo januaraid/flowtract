@@ -4,6 +4,7 @@ import Flowtract.Traceability
 
 namespace Flowtract.Words
 open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
+open Flowtract.GoogleSql.Core (RunWorld Database Table Row SqlType)
 
 /-! ## Identities, requirement libraries, assumptions (`Flowtract.Identity`, `Flowtract.Obligation`) -/
 
@@ -32,19 +33,19 @@ reading_phrase vdVersionSemantics (v : VersionIdentity) : "{v}に記録された
 reading_phrase vdLibAssume (l : ReqLib) : "{l}の前提の定義を引く表"
   note "前提（名前と識別値の組）から、その定義を引く。定義の無い前提には値が無い。" := l.assume
 reading_phrase vdLibAssumeAt (l : ReqLib) (a : String × Digest) : "{l}で引いた前提{a}の定義（無ければ値なし）" := l.assume a
-reading_phrase vdLibAssumeIs (l : ReqLib) (a : String × Digest) (d : AssumptionDef) :
+reading_phrase vdLibAssumeIs (l : ReqLib) (a : String × Digest) (d : Premise) :
     "{l}には前提{a}の定義があり、それは{d}である" := l.assume a = some d
 reading_phrase vdLibReq (l : ReqLib) : "{l}の要件の文の定義を引く表"
   note "要件の文の識別値から、その定義（対象テーブル名、列の型、条件）を引く。定義の無い識別値には値が無い。" := l.req
 reading_phrase vdLibReqAt (l : ReqLib) (d : Digest) : "{l}で引いた識別値{d}の要件の文（無ければ値なし）" := l.req d
 
-reading_phrase vdAsDenote (E : Elab) (as : AssumptionSet) (db : Database) : "{db}は、{E}のもとで前提{as}をすべて満たす"
-  note "どの前提にも要件ライブラリの定義があり、その定義が入力で成り立つこと。前提の条件は、その前提が宣言したテーブルだけを見る。" := asDenote E as db
+reading_phrase vdAsDenote (E : Elab) (as : AssumptionSet) (w : RunWorld) (db : Database) : "世界{w}と入力{db}は、{E}のもとで前提{as}をすべて満たす"
+  note "どの前提にも要件ライブラリの定義があり、その定義が入力で成り立つこと。前提の条件は、その前提が宣言したテーブルだけを見る。" := asDenote E as w db
 reading_phrase vdSatDenote (E : Elab) (as : AssumptionSet) : "{E}のもとで、前提{as}をすべて同時に満たす入力データがある"
   note "前提の集合が充足可能であること。矛盾した前提からの中身の無い証明を退けるために使う。" := satDenote E as
-reading_phrase vdVersionSem (E : Elab) (v : VersionIdentity) (t : String) :
-    "{E}のもとでの、{v}が対象テーブル{t}について表す実行の意味（解決できなければ値なし）"
-  note "依存閉包の全ノードの定義を解決し、ノードごとの意味を依存の順に合成したもの。増分更新のノードでは、コードが許すどの実行の結果も許される。" := versionSem E v t
+reading_phrase vdVersionSem (E : Elab) (w : RunWorld) (v : VersionIdentity) (t : String) :
+    "{E}のもとで、世界{w}において{v}が対象テーブル{t}について表す実行の意味（解決できなければ値なし）"
+  note "依存閉包の全ノードの定義を解決し、ノードごとの意味を依存の順に合成したもの。増分更新のノードでは、コードが許すどの実行の結果も許される。" := E.sem w v t
 
 /-! ## Contracts (`Flowtract.Core.Outcome`) -/
 
@@ -171,13 +172,13 @@ reading_phrase vdSupportedKind (g : Dependency.Graph) (n : String) :
   note "対応する種類は table、view、incremental。グラフに無いノードは偽。" := supportedKind g n = true
 reading_phrase vdSupportedKindValue (g : Dependency.Graph) (n : String) : "{n}が{g}にある対応する種類のノードかの判定値" := supportedKind g n
 reading_phrase vdSupportedKindFor (g : Dependency.Graph) : "{g}について、対応する種類のノードかをノードごとに決める判定" := supportedKind g
-reading_phrase vdReadsDeclared (g : Dependency.Graph) (res : Digest → Option (NodeProgram Query)) (n : String) :
+reading_phrase vdReadsDeclared (g : Dependency.Graph) (res : Digest → Option (NodeProgram Statement)) (n : String) :
     "{g}のノード{n}について、{res}で解決した定義は依存グラフと合っていると判定される"
   note "作成のクエリと、別に持つ全件更新のクエリが読むのは宣言された依存先。増分の宣言があるのは種別が incremental のとき、かつそのときに限る。増分クエリが読むのは依存先か、グラフが参照を記録している自分自身。キーによる更新にはキーがある。グラフに無いノードは偽、定義を解決できないノードは真。" :=
   readsDeclared g res n = true
-reading_phrase vdReadsDeclaredValue (g : Dependency.Graph) (res : Digest → Option (NodeProgram Query)) (n : String) :
+reading_phrase vdReadsDeclaredValue (g : Dependency.Graph) (res : Digest → Option (NodeProgram Statement)) (n : String) :
     "{g}のノード{n}の、{res}で解決した定義が依存グラフと合っているかの判定値" := readsDeclared g res n
-reading_phrase vdReadsDeclaredFor (g : Dependency.Graph) (res : Digest → Option (NodeProgram Query)) :
+reading_phrase vdReadsDeclaredFor (g : Dependency.Graph) (res : Digest → Option (NodeProgram Statement)) :
     "{g}と{res}について、解決した定義が依存グラフと合っているかをノードごとに決める判定" := readsDeclared g res
 
 reading_phrase vdVersionOk (c : Checkers) (t : String) (v : VersionIdentity) (o : List String) :
@@ -436,8 +437,6 @@ reading_phrase vdReportUnused (x : Report) : "{x}の使われなかった証拠�
 reading_phrase vdReportRefutations (x : Report) : "{x}の形式モデル上の反例の一覧" := x.refutations
 reading_phrase vdReportClosure (x : Report) : "{x}の依存閉包の対応状況" := x.closure
 reading_phrase vdReportNodes (x : Report) : "{x}のノードごとの行の一覧" := x.nodes
-reading_phrase vdReportFunctions (x : Report) : "{x}の関数ごとの対応表" := x.functions
-reading_phrase vdReportSignatures (x : Report) : "{x}の引数と結果の型の組み合わせごとの対応表" := x.signatures
 reading_phrase vdReportAssumptions (x : Report) : "{x}が挙げる明示された前提の全体" := x.assumptions
 reading_phrase vdReportAssumptionRows (x : Report) : "{x}の前提ごとの行の一覧"
   note "前提、宣言したテーブル、何についての前提か、今回の検証での使用の区分を持つ。" := x.assumptionRows

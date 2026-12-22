@@ -238,7 +238,6 @@ reading_noun vaWorkflow : "作業の手順"
 reading_phrase vaContextText (c : Context) (d : Digest) : "{c}が持つ、識別値{d}の Lean の文（無ければ値なし）" := c.text d
 reading_phrase vaContextToolVersions (c : Context) : "{c}のツールの名前と版の一覧" := c.toolVersions
 reading_phrase vaContextSemanticsDigest (c : Context) : "{c}の意味論のダイジェスト" := c.semanticsDigest
-reading_phrase vaContextRegistry (c : Context) : "{c}の関数登録簿" := c.registry
 reading_phrase vaContextImports (c : Context) : "{c}で取り込んでよいライブラリのモジュール一覧" := c.imports
 reading_phrase vaContextDeps (c : Context) : "{c}が持つ、定義どうしの直接の依存の情報"
   note "識別値ごとに、その文が直接に依存する定義の一覧。手に入らなければ値なし（「依存なし」とは区別する）。" := c.deps
@@ -267,8 +266,6 @@ reading_phrase vaPackageTask (p : Package) : "{p}が扱う作業の種類" := p.
 reading_phrase vaPackageToolVersions (p : Package) : "{p}を作ったツールの名前と版の一覧" := p.toolVersions
 reading_phrase vaPackageSemanticsDigest (p : Package) : "{p}を作ったツールの意味論のダイジェスト"
   note "証明目標は、この意味論のもとで述べられる。" := p.semanticsDigest
-reading_phrase vaPackageFunctions (p : Package) : "{p}の対応している関数の表" := p.functions
-reading_phrase vaPackageSignatures (p : Package) : "{p}の対応しているシグネチャの表" := p.signatures
 reading_phrase vaPackageImports (p : Package) : "{p}が許す、取り込んでよいモジュール一覧" := p.imports
 reading_phrase vaPackageDirectives (p : Package) : "{p}が課す規則一覧" := p.directives
 reading_phrase vaPackageNotJudged (p : Package) : "{p}が挙げる、Flowtract が判断しない事項" := p.notJudged
