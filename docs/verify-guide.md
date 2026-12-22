@@ -296,8 +296,8 @@ import Shop.Goals
 
 theorem amountsPositive_proof : Shop.Goals.«R-01.amounts-positive».post := by
   ...
-theorem amountsPositive_sat : Shop.Goals.«R-01.amounts-positive».post.sat :=
-  Flowtract.Verify.satGoal_nil _          -- 前提が無いとき
+theorem amountsPositive_sat : Flowtract.Verify.satShown Shop.Goals.model [] [] .filled := by
+  ...                                     -- 行のある入力テーブルでの証人
 
 def Shop.evidence : List Flowtract.Spec.Evidence :=
   [ { proposition := "R-01.amounts-positive"
@@ -313,36 +313,31 @@ def Shop.evidence : List Flowtract.Spec.Evidence :=
 ```lean
 theorem run_proof : Shop.Goals.normalExecution := by
   ...
-theorem run_sat : Shop.Goals.normalExecution.sat := Flowtract.Verify.satGoal_nil _   -- 前提が無いとき
-
 -- 証拠の一覧に、次の項目を加える（識別子と種類は、いつもこのとおり）
     { proposition := "flowtract:normal-execution", kind := .success
-      proof := `run_proof, witness := `run_sat }
+      proof := `run_proof, witness := `amountsPositive_sat }
 ```
 
-目標は `Flowtract.Verify.runGoal model [前提…]` で、生成されるモジュールの `normalExecution`（充足可能性は `normalExecution.sat`）である。
-ノードが 1 つのクエリなら `runGoal_single` でクエリについての命題になり、`srcSem_total` と `Query.row_total`、式の形に沿った補題
-（`Expr.safe_col_of_schema`、`safe_lit`、`safe_and`、`safe_or`、`safe_not`、`safe_equal_int`、`safe_less_int`、`safe_is_null`、`Expr.safeAll_cons`、`Expr.safeAll_nil`）で示せる。
-入力の行が宣言スキーマの型を持つことは、前提 `inputsConform` を `inputsConform_iff` で開いて取り出す（入力テーブルが複数なら、テーブルごとに
-`(inputsConform_iff _ db).1 hadm.1 t ht` を使う）。得られるのは、行ごとの `InputRow t r` で、3 つのことを述べる:
-`.typed`（型。`HasSchema r t.modelSchema`）、`.width`（行の値の数は、値のモデルの列の数にちょうど等しい）、`.required`（REQUIRED の列は NULL でない）。
-REQUIRED の INT64 の列が整数そのものであることは `InputRow.int`、BOOL の列については `InputRow.bool` で取り出す（`p` は、値のモデルでの列の位置）:
+目標は `Flowtract.Verify.runGoal model <契約の一覧> [前提…]` で、生成されるモジュールの `normalExecution` である。
 
-```lean
-obtain ⟨n, hn⟩ := (hrows r hr).int (p := 1) (by decide) (by decide)   -- hn : r[1]? = some (Value.int n)
-```
+**書き方の 1 つ。** `goals_iff` は、正常実行と事後条件を 1 つの命題 `Closure.Goal` にまとめる。`Closure.Goal.tables`（配列の列があれば `Closure.Goal.storedTables`）が、それを
+テーブルごとの段に分ける。1 つの段で示すことは 2 つである: エラーが起こりえないこと（`Rel.Risks`。式が列の参照や比較だけなら `exprsSafe_static (by decide)`）と、テーブルの行（`Rel.project_rows` などの補題）。
+実行計画を書き出した骨組みは、`instruct` が作る説明の文章にある。証明の例は `testdata/shop/dataform/flowtract/Shop/Proofs.lean` と、形式パッケージの `Flowtract/Examples/TwoTables.lean` である。
 
-以前の版の証明で `hrows r hr` を `HasSchema` として使っている所は、`(hrows r hr).typed` に直す。SELECT が列の参照だけなら、`Expr.safeAll_cols` で、列ごとに書かずに済む。
-作業パッケージの説明の文章は、正常実行の節に、入力テーブルごとの値のモデルの行（残る列の位置と型）を並べる。
-**`+` と `ABS` には、前提なしの補題は無い**（桁あふれで失敗しうる）。実行時エラーがありうるなら、SQL の側で処理するか、起こらないことを上流の SQL から証明するか、
+- 入力の行が宣言スキーマに合うことは、前提 `inputsConform` を `inputsConform_iff` で開いて取り出す。得られるのは、行ごとの `InputRow` で、列の型と、REQUIRED の列が NULL でないこと（`InputRow.notNull`）を述べる。
+- **充足可能性の証人**には、`satShown … .filled`（行のある入力テーブルで示した、の意）を勧める。空のテーブルだけの証人（`satShown_nil`）も受け入れられるが、
+  報告は、行のある入力で両立することは示されていないと補足する。契約があれば、守れることも示す（`Contract.realizable_of_row` など）。
+
+**`+` や合計は、桁あふれで失敗しうる。** 実行時エラーがありうるなら、SQL の側で処理するか、起こらないことを上流の SQL から証明するか、
 それを除く入力の性質を、前提として Lean に明示する（前提は、外部で確かめるものとして報告される）。偽の目標を、こじつけて証明しない。
+COUNT の結果が INT64 に収まることのように、実行環境の容量から来る前提だけは、Flowtract が必要なときに加え、目標と報告に示す。
 
-**WHERE の条件は、SELECT の式の実行時エラーを、モデルの上では除かない（モデルの限界。独立したレビュー R7 の指摘 M-1）。** 形式意味論は、条件と SELECT の式の
-評価の順序を仮定せず、**WHERE が落とす行の上でも、SELECT の式の失敗を許す**（`Flowtract.GoogleSql.Query.RowErr`）。たとえば `SELECT x + 1 FROM t WHERE x < 100` は、
-`x` が INT64 の最大値の行を条件が落とすのに、モデルの上では桁あふれで失敗しうる。したがって、SELECT に `+` や `ABS` がある SQL の正常実行は、WHERE でその行を除いていても、
-そのままでは証明できない。方法は 2 つ: 入力についての前提（すべての行について値の範囲を限るもの）を Lean に明示するか、関数の `SAFE.` の形を使う。
-この場合に確認されうる反例（5.1 節）は、実際の BigQuery ではおそらく再現しない。意味論をこの点で狭めるかどうかは、決まっていない（オーナーの判断を待つ事項）。
-形式仕様の例: `Flowtract.Verify.Example.guarded_run`（評価器は成功を計算する）と `guarded_refutes`（モデルは失敗も許す）。
+**WHERE の条件は、SELECT の式の実行時エラーを、モデルの上では除かない（モデルの限界）。** 形式意味論は、条件と SELECT の式の
+評価の順序を仮定せず、**WHERE が落とす行の上でも、SELECT の式の失敗を許す**。たとえば `SELECT x + 1 FROM t WHERE x < 100` は、
+`x` が INT64 の最大値の行を条件が落とすのに、モデルの上では桁あふれで失敗しうる。そのままでは正常実行を証明できない。
+方法は 3 つ: 入力についての前提（すべての行について値の範囲を限るもの）を Lean に明示するか、IF や CASE で計算そのものを避けるか、関数の `SAFE.` の形を使う。
+この種の反例（5.1 節の `.early`）は、実際の BigQuery で起こるとは限らない。
+形式仕様の例: `Flowtract/Examples/Counterexamples.lean` の `overflow_refutes` と `overflow_only_early`。
 
 **正常実行の命題は、明示された前提のすべてを合わせたもののもとで述べる（対応範囲を狭めた点。R7 の指摘 m-2）。** その証明には、それらの前提が同時に成り立ちうることの
 定理（`normalExecution.sat`）が要る。したがって、**互いに両立しない前提を、別々の命題に付けた要件体系は、検証が成立しない**（正常実行が証明済みにならない。1）。

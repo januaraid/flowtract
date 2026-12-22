@@ -195,9 +195,21 @@ def Rel.at : Rel → List Nat → Option Rel
 def exprCauses (path : List Nat) (env : Env) (out : Cells) (es : List Expr) (cs : List Cells) : List Cause :=
   cs.flatMap fun c => es.zipIdx.flatMap fun e => (e.1.raised env out c).map fun x => ⟨path, some e.2, x.1, c, x.2⟩
 
+/-- The first of every error. It gives the head of the list before it looks at the rest (`eraseDups` does not), so
+that a cause is found by computation where later errors depend on answers that are not listed. -/
+def firsts : List Err → List Err
+  | [] => []
+  | e :: es => e :: (firsts es).filter (· != e)
+
+theorem mem_firsts {x : Err} : ∀ {es : List Err}, x ∈ firsts es ↔ x ∈ es
+  | [] => Iff.rfl
+  | e :: es => by
+    simp only [firsts, List.mem_cons, List.mem_filter, mem_firsts (es := es), bne_iff_ne]
+    by_cases h : x = e <;> simp [h]
+
 /-- What the inputs do not explain: the errors of the operator itself. -/
 def ownCauses (path : List Nat) (errs : List Err) (known : List Cause) : List Cause :=
-  (errs.filter fun e => !(known.map (·.err)).contains e).eraseDups.map fun e => ⟨path, none, [], [], e⟩
+  (firsts (errs.filter fun e => !(known.map (·.err)).contains e)).map fun e => ⟨path, none, [], [], e⟩
 
 /-- The causes of an operator, from those of its inputs, its expressions with the rows they are
 evaluated on, and all its errors. -/
@@ -255,14 +267,14 @@ theorem allCauses_err {path : List Nat} {env : Env} {out : Cells} {below : List 
     refine h2 x.2 ?_
     simp only [errsOn, exprsOf, List.mem_flatMap, List.mem_map]
     exact ⟨r, hr, _, ⟨e.1, List.fst_mem_of_mem_zipIdx he, rfl⟩, e.1.raised_errs env out r ▸ List.mem_map_of_mem hx⟩
-  · simp only [ownCauses, List.mem_map, List.mem_eraseDups, List.mem_filter] at hc
+  · simp only [ownCauses, List.mem_map, mem_firsts, List.mem_filter] at hc
     obtain ⟨e, ⟨he, -⟩, rfl⟩ := hc
     exact he
 
 theorem ownCauses_err {path : List Nat} {errs : List Err} {known : List Cause} :
     ∀ c ∈ ownCauses path errs known, c.err ∈ errs := by
   intro c hc
-  simp only [ownCauses, List.mem_map, List.mem_eraseDups, List.mem_filter] at hc
+  simp only [ownCauses, List.mem_map, mem_firsts, List.mem_filter] at hc
   obtain ⟨e, ⟨he, -⟩, rfl⟩ := hc
   exact he
 

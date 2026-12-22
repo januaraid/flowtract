@@ -343,6 +343,43 @@ theorem Counterexample.Presents.mono (hsub : ∀ a ∈ as, a ∈ bs) {base : Run
     (h : cx.Presents m all bs base st) : cx.Presents m all as base st :=
   ⟨h.wellFormed, h.runs.mono hsub, h.shows, h.written⟩
 
+/-- 題名: 「書かれたとおりの評価で起こる」と述べた事後条件の反例には、契約に従う世界での、書かれたとおりの評価が成功し、その結果が文を満たさない実行がある
+
+**The evaluation as written shows the violation** (`Reference.written`).
+
+変数:
+* `m` — 今回のモデル。例: 有効な注文を選ぶ 1 つのテーブルのモデル
+* `all` — 宣言されたすべての契約。例: 解約予測の契約 1 つ
+* `rd` — 反する要件の文。例: 金額はすべて正
+* `as` — 前提の並び。例: 前提なし
+* `cx` — 反例のデータ。例: 金額 0 の注文 1 件 -/
+theorem postRefutes_written {m : Model} {all : List GoogleSql.Core.Contract} {rd : ReqDef} {as : List AssumptionDef}
+    {cx : Counterexample} (h : postRefutes m all rd as cx) (hr : cx.reference = .written) :
+    ∃ E st, E.Conforms (m.contractsOf all) ∧ (m.written E cx.db st).ok = true ∧ ¬ rd.post cx.db (m.written E cx.db st).rows := by
+  obtain ⟨⟨base, st, hp⟩, t, ht, hv⟩ := h
+  obtain ⟨st', hw⟩ := hp.written hr
+  have := hw base
+  rw [ht] at this
+  exact ⟨cx.world base, st', hp.runs.world, this.1, by rw [this.2]; exact hv⟩
+
+/-- 題名: 「書かれたとおりの評価で起こる」と述べた正常実行の反例には、契約に従う世界での、書かれたとおりの評価が結果を持たない実行がある
+
+**The evaluation as written fails** (`Reference.written`).
+
+変数:
+* `m` — 今回のモデル。例: 金額に 1 を足す 1 つのテーブルのモデル
+* `all` — 宣言されたすべての契約。例: 解約予測の契約 1 つ
+* `as` — 前提の並び。例: 前提なし
+* `cx` — 反例のデータ。例: 金額が INT64 の最大の値である注文 1 件 -/
+theorem runRefutes_written {m : Model} {all : List GoogleSql.Core.Contract} {as : List AssumptionDef}
+    {cx : Counterexample} (h : runRefutes m all as cx) (hr : cx.reference = .written) :
+    ∃ E st, E.Conforms (m.contractsOf all) ∧ (m.written E cx.db st).ok = false := by
+  obtain ⟨⟨base, st, hp⟩, e, he⟩ := h
+  obtain ⟨st', hw⟩ := hp.written hr
+  have := hw base
+  rw [he] at this
+  exact ⟨cx.world base, st', hp.runs.world, this.1⟩
+
 /-- **A counterexample under more assumptions is a counterexample under fewer.**
 
 **多い前提のもとでの反例は、その一部の前提のもとでも反例である。** -/
