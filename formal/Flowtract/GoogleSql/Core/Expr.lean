@@ -177,6 +177,25 @@ theorem EDen.call_errs {f : List Value → Except Err Value} {as : List EDen} (h
     · exact h
   exact List.flatMap_eq_nil_iff.1 this
 
+/-- 題名: `SAFE.` を付けた関数は、関数自身のエラーを NULL に変えるが、引数の計算で起こるエラーは消さない
+
+述べていないこと: 結果が INT64 に収まらない大きさ（`Err.size`）は、`SAFE.` でも NULL にならない。その場合は、前半の仮定に含めていない。
+
+変数:
+* `f` — 引数の値に対する関数。例: DIV
+* `as` — 引数の評価結果の並び。例: 値 10 と値 0 -/
+theorem EDen.safeCall_spec (f : List Value → Except Err Value) (as : List EDen) :
+    ((∀ a ∈ as, a.ok = true) → (∀ k, f (as.map (·.val)) ≠ .error (.size k)) →
+      EDen.safeCall f as = ⟨(f (as.map (·.val))).toOption.getD none, true, as.flatMap (·.errs)⟩) ∧
+    ((∃ a ∈ as, a.ok = false) → (EDen.safeCall f as).ok = false ∧ (EDen.safeCall f as).errs = as.flatMap (·.errs)) := by
+  constructor
+  · intro h hk
+    have : as.all (·.ok) = true := List.all_eq_true.2 h
+    simp only [EDen.safeCall, EDen.call, EDen.ofRes, this, ↓reduceIte]
+  · intro h
+    have : as.all (·.ok) = false := List.all_eq_false.2 (h.imp fun a h => ⟨h.1, by simp [h.2]⟩)
+    simp [EDen.safeCall, EDen.call, EDen.ofRes, this]
+
 theorem EDen.conn_errs {abs : Bool} {ds : List EDen} : (EDen.conn abs ds).errs =
     ds.flatMap fun d => d.errs ++ if d.val.isBoolish then [] else [.typeMismatch] := by
   unfold EDen.conn; simp only; repeat' split

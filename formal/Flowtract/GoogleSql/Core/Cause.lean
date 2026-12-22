@@ -407,8 +407,82 @@ theorem Closure.causes_err (E : RunWorld) (nodes : Closure) (target : String) (s
       simp only [h1, h2, Bool.false_eq_true, ↓reduceIte]
       split
       · exact this
-      · exact List.mem_cons_of_mem _ this
+      · exact subset_noTable _ this
     · cases hc
+
+/-! ## No error without a place -/
+
+theorem own_or_known {path : List Nat} {errs : List Err} {known : List Cause} {e : Err} (he : e ∈ errs) :
+    ∃ c ∈ known ++ ownCauses path errs known, c.err = e := by
+  by_cases h : e ∈ known.map (·.err)
+  · obtain ⟨c, hc, rfl⟩ := List.mem_map.1 h
+    exact ⟨c, List.mem_append_left _ hc, rfl⟩
+  · refine ⟨⟨path, none, [], [], e⟩, List.mem_append_right _ ?_, rfl⟩
+    simp only [ownCauses, List.mem_map, mem_firsts, List.mem_filter]
+    exact ⟨e, ⟨he, by simpa using h⟩, rfl⟩
+
+theorem Rel.answerCauses_all {cols : List SqlType} {ch : Choice} {node : String} {q : Rel} {e : Err}
+    (he : e ∈ (q.answer cols w db ch node).errs) : ∃ c ∈ q.answerCauses cols w db ch node, c.at_.err = e :=
+  let ⟨c, hc, h⟩ := own_or_known he
+  ⟨⟨node, c⟩, List.mem_map_of_mem hc, h⟩
+
+theorem Closure.nodeCauses_all {E : RunWorld} {e : Err} : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database),
+    e ∈ (runNodes E vs nodes st db).errs → ∃ c ∈ nodeCauses E vs nodes st db, c.at_.err = e
+  | [], _, _, _, he => nomatch he
+  | (_, .view ..) :: rest, _, _, _, he => nodeCauses_all rest _ _ _ he
+  | (n, .table q cols) :: rest, vs, st, db, he => by
+    unfold nodeCauses
+    unfold runNodes at he
+    simp only at he ⊢
+    split at he
+    · rename_i h
+      simp only [h, ↓reduceIte]
+      rcases List.mem_append.1 he with he | he
+      · obtain ⟨c, hc, h⟩ := Rel.answerCauses_all he
+        exact ⟨c, List.mem_append_left _ hc, h⟩
+      · obtain ⟨c, hc, h⟩ := nodeCauses_all rest _ _ _ he
+        exact ⟨c, List.mem_append_right _ hc, h⟩
+    · obtain ⟨c, hc, h⟩ := Rel.answerCauses_all he
+      exact ⟨c, List.mem_append_left _ hc, h⟩
+
+/-- 意味: 名前が、閉包のテーブルのノードか、（閉包がビューだけのとき）ビューのノードであること。 -/
+def Closure.HasTarget (nodes : Closure) (target : String) : Prop :=
+  if nodes.all (·.2.isView) then ((views [] nodes).lookup target).isSome = true else hasTable nodes target = true
+
+/-- 題名: 実行で起こりうるとしたどのエラーにも、それを起こす場所が、実行の中にある
+
+**No error of a run is one of the bookkeeping only**: for every error of a run there is a place, listed by `causes`,
+that raises it. With `causes_err`, the kinds of the errors of a run are exactly those of its places.
+
+変数:
+* `E` — 実行の世界。例: 外部の処理を呼ばないパイプラインの、任意の世界
+* `nodes` — 依存の順に並べた閉包。例: `mart.valid_orders` だけの閉包
+* `target` — 対象の名前。例: `mart.valid_orders`
+* `st` — エンジンの選択。例: 並べ替えをしない選択
+* `db` — 入力のデータベース。例: `raw.orders` に、金額が 0 の行が 1 つ
+* `e` — 起こりうるとしたエラー。例: 0 による除算 -/
+theorem Closure.causes_all (E : RunWorld) {nodes : Closure} {target : String} (ht : HasTarget nodes target) (st : Nat → Step)
+    (db : Database) {e : Err} (he : e ∈ (run E nodes target st db).errs) :
+    ∃ c ∈ causes E nodes target st db, c.at_.err = e := by
+  unfold HasTarget at ht
+  unfold causes
+  unfold run at he
+  split at ht
+  · rename_i h1
+    obtain ⟨q, hq⟩ := Option.isSome_iff_exists.1 ht
+    simp only [h1, ↓reduceIte, hq] at he ⊢
+    exact Rel.answerCauses_all he
+  · rename_i h1
+    simp only [h1, ht, Bool.false_eq_true, ↓reduceIte] at he ⊢
+    refine nodeCauses_all nodes [] st db ?_
+    split at he
+    · exact he
+    · rename_i hn
+      unfold noTable at he
+      split at he
+      · rename_i h2
+        exact absurd hn (runNodes_target nodes [] st db (runNodes_good _ _ _ _ (List.isEmpty_iff.1 h2)) (.inl ht))
+      · exact he
 
 end
 

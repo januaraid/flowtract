@@ -7,6 +7,7 @@ import Generator.Formal
 import Generator.Structured
 import Generator.Reading.Json
 import Flowtract.Verify.Status
+import Flowtract.Translate.Document
 
 /-!
 # flowtract-model — the display model of the requirement catalog, as JSON
@@ -1054,7 +1055,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
       displayJ h x d cmp printedOf readingOf viewsOf [("readings", vocabulary), ("premises", rd.premises), ("schemas", rd.schemas), ("runs", rd.runs),
         ("quality", Flowtract.Reading.Quality.json quality), ("qualityText", q (Flowtract.Reading.Quality.text quality)), ("lean", q Lean.versionString), ("roots", strs (a.roots.map (·.toString))),
         ("limit", toString a.limit), ("compared", bool baseline.isSome),
-        ("symbols", Math.rulesJ)]
+        ("symbols", Math.rulesJ), ("supportedFunctions", Flowtract.Translate.renderJson (Flowtract.Translate.supportedFunctionsJson (Flowtract.GoogleSql.Tree.supportTable ())))]
   catch e => IO.eprintln s!"output {out}: {e}"; return 5
   let t5 ← IO.monoMsNow
   IO.eprintln s!"declarations {n}, requirements {d.catalog.general.length}, diagnostics {d.diagnostics.length}"

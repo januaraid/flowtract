@@ -244,10 +244,7 @@ theorem run_calm {W : RunWorld} {E : String → Bool} {nodes : Closure} {target 
     · simp only
       split
       · exact runNodes_calm nodes E [] st db hdb h
-      · intro k hk
-        rcases List.mem_cons.1 hk with hk | hk
-        · cases hk
-        · exact runNodes_calm nodes E [] st db hdb h k hk
+      · exact Sized.noTable (runNodes_calm nodes E [] st db hdb h)
     · exact .single nofun
 
 /-- The input tables of a declaration, all empty. -/

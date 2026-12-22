@@ -135,7 +135,7 @@ theorem written_of_clean {nodes : Closure} (hw : WellTyped D nodes) (hE : E.Conf
         have := he st
         split at this
         · exact this
-        · cases this
+        · exact absurd this (noTable_ne _)
       obtain ⟨st', h1, h2⟩ := writtenNodes_clean nodes hE hf hw.types he' st
       refine ⟨st', ?_⟩
       simp only [h2, h1]

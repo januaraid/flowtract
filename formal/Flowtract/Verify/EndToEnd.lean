@@ -228,8 +228,8 @@ theorem counterexample_run {T : Delivered} (h : step sha si = .done format toFil
     {F : FullTables U} (hF : F.Fits T.inputs) (hk : ∀ x ∈ T.inputs, F.kept x.table = cx.db x.table) :
     (cx.world base).Conforms ((modelOf T).contractsOf all) ∧ SqlRun sha si T (cx.world base) F (.ok t) := by
   obtain ⟨cs, hcs, -⟩ := step_contracts h
-  obtain ⟨-, st', hw⟩ := hp.written hr
-  have h1 := hw base
+  obtain ⟨st', hw⟩ := hp.written hr
+  have h1 := (hw base).1
   rw [ht] at h1
   refine ⟨hp.runs.world, cs, hcs, ?_⟩
   have := step_realized h hcs hc hp.runs.world hF hk hp.runs.input.1.fits st' h1.1
@@ -260,11 +260,32 @@ theorem counterexample_run_failed {T : Delivered} (h : step sha si = .done forma
       (∀ c ∈ (modelOf T).contractsOf all, ∀ s a, c.TypedArgs a → E.ext s c.callee a = (cx.world base).ext s c.callee a) ∧
       ∃ e', SqlRun sha si T E F (.error e') := by
   obtain ⟨cs, hcs, -⟩ := step_contracts h
-  obtain ⟨-, st', hw⟩ := hp.written hr
-  have h1 := hw base
+  obtain ⟨st', hw⟩ := hp.written hr
+  have h1 := (hw base).1
   rw [he] at h1
   obtain ⟨E, h2, h3, h4, e', h5⟩ := step_failed h hcs hc hp.runs.world hF hk hp.runs.input.1.fits st' h1.1
   exact ⟨E, h2, h3, h4, e', cs, hcs, h5⟩
+
+/-- 題名: 今回の変換のモデルについて確認された、エラーを示す反例の、示すエラーは、その実行の中のある場所が起こすもので、SQL の処理が起こす種類である
+
+**The kind of error a confirmed counterexample of this run shows is raised at a place of the query**: a node, an operator
+of its plan and, where it is an expression, the call and the row. It is never an entry that only says that a run
+failed, and never a fault of the plan; so an error shown as a division by zero is one, also where the data state no cause.
+
+述べていないこと: その場所がただ 1 つであること。データが原因を述べていない反例の、場所がどこか。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換。例: `DIV(10, 金額)` を出力するテーブルの変換
+* `all` — プロジェクトの契約の定数。例: 契約が無ければ空の一覧
+* `as` — 前提の並び。例: 前提なし
+* `cx` — 反例のデータ。例: 金額が 0 の注文 1 件と、0 による除算 -/
+theorem counterexample_error_placed {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
+    {as : List AssumptionDef} {cx : Counterexample} (hr : runRefutes (modelOf T) all as cx) :
+    ∃ e, cx.shown = .failure e ∧ e.ofPlan = false ∧ ∃ base st, Runs (modelOf T) all as (cx.world base) cx.db st ∧
+      ∃ c ∈ Closure.causes (cx.world base) (modelOf T).nodes (modelOf T).target st cx.db, c.at_.err = e :=
+  have ⟨_, hcs, _⟩ := step_contracts h
+  runRefutes_placed (GoogleSql.Tree.Pipeline.conv_target (step_converts h hcs)) hr
 
 /-- 題名: （カーネルの答えが正しいという仮定のもとで）確認された反例は、完全な入力テーブルを持つ入力で、要件に反する実行を示す
 

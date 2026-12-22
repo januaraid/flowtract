@@ -195,7 +195,7 @@ theorem run_congr {nodes : Closure} {S : String → Prop} {st : Nat → Step} {d
       have hs : (runNodes E [] nodes st db).errs = [] := by
         split at he
         · exact he
-        · cases he
+        · exact absurd he (noTable_ne _)
       have hm : S target ∨ ∃ x ∈ nodes, x.1 = target ∧ x.2.isView = false := by
         obtain ⟨x, hx, hn⟩ := List.any_eq_true.1 ht
         simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at hn
@@ -226,12 +226,12 @@ theorem sizeFits_congr {nodes : Closure} {S : String → Prop} {st : Nat → Ste
       have h' : Err.size k ∉ (runNodes E [] nodes st db').errs := by
         split at h
         · exact h
-        · exact fun hk => h (List.mem_cons_of_mem _ hk)
+        · exact fun hk => h (size_mem_noTable.2 hk)
       rw [← h2] at h'
       dsimp only
       split
       · exact h'
-      · simpa using h'
+      · exact fun hk => h' (size_mem_noTable.1 hk)
     · simp [noRun]
 
 end Closure

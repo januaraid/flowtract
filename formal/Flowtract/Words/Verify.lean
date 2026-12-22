@@ -33,9 +33,12 @@ reading_phrase vvShownOfWritten (o : Verify.Shown) (r : Run) : "条件を書か�
 reading_phrase vvCxWorld (cx : Verify.Counterexample) (base : RunWorld) : "{cx}が挙げる実行日と答えはそのとおりで、挙げていないことは{base}に従う世界" := cx.world base
 reading_phrase vvCxPresents (m : Verify.Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (cx : Verify.Counterexample) (base : RunWorld) (st : Nat → Step) :
     "{cx}は、{base}と選択{st}による{m}の実行として、契約{all}と前提{as}のもとで反例の候補が満たすべき条件をすべて満たす"
-  note "(1) 挙げるテーブルが宣言された外部入力テーブルで、同じ名前を 2 回挙げていない。(2) 入力が宣言と前提に合い、挙げた答えが契約に合い、行数などが INT64 に収まる。(3) その実行の結末が、示したものである。挙げていない答えや日をどう変えても、そうである。(4) 失敗の原因を述べていれば、それも成り立つ。(5) 書かれた位置での評価も同じことを示すと述べていれば、それも成り立ち、そう述べてよいモデルである。" := cx.Presents m all as base st
-reading_phrase vvCxMayClaimWritten (m : Verify.Model) (cx : Verify.Counterexample) : "{cx}は、{m}について、書かれた位置での評価で起こると述べてよい"
-  note "失敗を示すデータは、どの式の中にも副問い合わせや行ごとの外部の処理が無いときだけ、そう述べてよい。結果を示すデータは、いつもよい。" := cx.MayClaimWritten m
+  note "(1) 挙げるテーブルが宣言された外部入力テーブルで、同じ名前を 2 回挙げていない。(2) 入力が宣言と前提に合い、挙げた答えが契約に合い、行数などが INT64 に収まる。(3) その実行の結末が、示したものである。挙げていない答えや日をどう変えても、そうである。(4) 失敗の原因を述べていれば、それも成り立つ。(5) 書かれた位置での評価も同じことを示すと述べていれば、それも成り立つ。" := cx.Presents m all as base st
+reading_phrase vvCxWrittenShows (m : Verify.Model) (cx : Verify.Counterexample) (E : RunWorld) (st : Nat → Step) :
+    "世界{E}と選択{st}で条件を書かれた位置のまま評価した{m}の実行も、{cx}の示すことを示す"
+  note "失敗を示すデータでは、それに加えて、式の中の副問い合わせや行ごとの外部の処理（IN の左の式も）が、どれも失敗しないこと。それらは、囲む IF などが必要としない行でも計算するためである。" := cx.WrittenShows m E st
+reading_phrase vvShownFails (o : Verify.Shown) : "{o}が失敗かどうか" := o.fails
+reading_phrase vvShownOfSql (o : Verify.Shown) : "{o}が、実行計画の不備を表す種類のエラーでないかどうか" := o.ofSql
 reading_phrase vvCxCauseHolds (m : Verify.Model) (cx : Verify.Counterexample) (E : RunWorld) (st : Nat → Step) :
     "{cx}が述べる失敗の原因は、世界{E}と選択{st}による{m}の実行のエラーの 1 つである"
   note "原因を述べていないデータについては、何も求めない（そのとき常に成り立つ）。" := cx.CauseHolds m E st

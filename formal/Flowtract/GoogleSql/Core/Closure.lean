@@ -192,6 +192,21 @@ def hasTable (nodes : Closure) (target : String) : Bool := nodes.any fun x => de
 /-- A target without a meaning: it never succeeds. -/
 def noRun : Run := ⟨[], false, [.unknownTable]⟩
 
+/-- The errors of a run that left no table for the target: those it met. The table is called unknown only where it met
+none, which happens for no target of the pipeline (`runNodes_target`).
+
+意味: 対象のテーブルができなかった実行の、起こりうるエラー。実行の中で起こりえたエラーがあれば、それだけである。 -/
+def noTable (errs : List Err) : List Err := if errs.isEmpty then [.unknownTable] else errs
+
+theorem subset_noTable (errs : List Err) : errs ⊆ noTable errs := by
+  cases errs <;> simp [noTable]
+
+theorem noTable_ne (errs : List Err) : noTable errs ≠ [] := by
+  cases errs <;> simp [noTable]
+
+theorem size_mem_noTable {errs : List Err} {k : SizeKind} : Err.size k ∈ noTable errs ↔ Err.size k ∈ errs := by
+  cases errs <;> simp [noTable]
+
 /-- **A run of the pipeline, seen at the target.**
 
 意味: パイプラインの 1 回の実行での、対象のテーブルの行と、起こりうるエラー。対象がビューなら（閉包がビューだけの
@@ -207,7 +222,7 @@ def run (E : RunWorld) (nodes : Closure) (target : String) (st : Nat → Step) (
     let s := runNodes E [] nodes st db
     match s.db target with
     | some t => ⟨t, s.ok, s.errs⟩
-    | none => ⟨[], false, .unknownTable :: s.errs⟩
+    | none => ⟨[], false, noTable s.errs⟩
   else noRun
 
 /-- **What the core knows about the outcomes of a run**: the results it computes, and whether a
@@ -251,6 +266,27 @@ theorem runNodes_good : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (
     · rename_i hok
       exact absurd (Rel.answer_good h) hok
 
+/-- A run that succeeds leaves a table for every table node (and for every table there was). -/
+theorem runNodes_target : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database),
+    (runNodes E vs nodes st db).ok = true → hasTable nodes target = true ∨ db target ≠ none →
+      (runNodes E vs nodes st db).db target ≠ none
+  | [], _, _, _, _, h => by simpa [hasTable, runNodes] using h
+  | (_, .view ..) :: rest, _, _, _, hk, h => runNodes_target rest _ _ _ hk (by simpa [hasTable, Node.isView] using h)
+  | (n, .table q cols) :: rest, vs, st, db, hk, h => by
+    unfold runNodes at hk ⊢
+    simp only at hk ⊢
+    split at hk
+    · rename_i hok
+      rw [ite_eq_left hok]
+      refine runNodes_target rest _ _ _ hk ?_
+      by_cases e : target = n
+      · exact .inr (by simp [Database.set, e])
+      · rcases h with h | h
+        · refine .inl ?_
+          simpa [hasTable, Node.isView, Ne.symm e] using h
+        · exact .inr (by simpa [Database.set, e] using h)
+    · cases hk
+
 theorem run_good (st : Nat → Step) (h : (run E nodes target st db).errs = []) : (run E nodes target st db).ok = true := by
   unfold run at h ⊢
   split
@@ -271,7 +307,7 @@ theorem run_good (st : Nat → Step) (h : (run E nodes target st db).errs = []) 
       · rename_i t ht
         simp only [ht] at h
         exact runNodes_good _ _ _ _ h
-      · rename_i ht; simp [ht] at h
+      · rename_i ht; simp only [ht] at h; exact absurd h (noTable_ne _)
     · rename_i h2; simp [h2, noRun] at h
 
 /-- **How a requirement is proved, without a loss**: for all choices of the engine no error is
@@ -367,7 +403,7 @@ theorem holds_table (hv : nodes.all (·.2.isView) = false) (ht : hasTable nodes 
   unfold run
   simp only [hv, Bool.false_eq_true, ↓reduceIte, ht]
   cases (runNodes E [] nodes st db).db target with
-  | none => simp
+  | none => simp [noTable_ne]
   | some t => simp
 
 /-- The target is a view over views. -/
@@ -437,6 +473,12 @@ theorem runNodes_sized : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) 
     · exact h1.append ((runNodes_sized rest _ _ _).mono fun k hk => List.mem_append_right _ hk)
     · exact h1
 
+theorem Sized.noTable {S : List SizeKind} {errs : List Err} (h : Sized S errs) : Sized S (Closure.noTable errs) := by
+  unfold Closure.noTable
+  split
+  · exact .single nofun
+  · exact h
+
 theorem run_sized (st : Nat → Step) : Sized (sizes nodes target) (run E nodes target st db).errs := by
   unfold run sizes
   split
@@ -448,10 +490,7 @@ theorem run_sized (st : Nat → Step) : Sized (sizes nodes target) (run E nodes 
     · simp only
       split
       · exact (runNodes_sized nodes [] st db).mono fun k hk => by simpa using hk
-      · intro k hk
-        rcases List.mem_cons.1 hk with hk | hk
-        · cases hk
-        · simpa using runNodes_sized nodes [] st db k hk
+      · exact Sized.noTable (((runNodes_sized nodes [] st db)).mono fun k hk => by simpa using hk)
     · exact .single nofun
 
 /-- 題名: 生成した前提は、大きさのエラーがまったく起こらないことと同じである

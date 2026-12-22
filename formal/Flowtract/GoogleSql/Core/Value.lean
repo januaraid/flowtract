@@ -308,6 +308,14 @@ inductive Err where
   | typeMismatch
   deriving DecidableEq, Repr
 
+/-- **Is this no error of the SQL, but a fault of the plan?** A converted plan has none; an error of such a kind is
+never confirmed by a counterexample (`Verify.Counterexample.WellFormed`).
+
+意味: 実行計画の不備を表す種類（知らない列、知らないテーブル、型の不一致）であること。SQL の処理が起こすエラーではない。 -/
+def Err.ofPlan : Err → Bool
+  | .unknownColumn | .unknownTable | .typeMismatch => true
+  | _ => false
+
 def Value.isTrue : Value → Bool
   | some (.bool true) => true
   | _ => false
