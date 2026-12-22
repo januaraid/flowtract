@@ -124,7 +124,6 @@ import Flowtract.GoogleSql.Tree.SimWin
 import Flowtract.GoogleSql.Tree.SimJoin
 import Flowtract.GoogleSql.Tree.SimNode
 import Flowtract.GoogleSql.Tree.Pipeline
-import Flowtract.GoogleSql.Tree.PipelineSim
 import Flowtract.GoogleSql.Tree.Preserve
 import Flowtract.GoogleSql.Tree.View
 import Flowtract.GoogleSql.Tree.Read
@@ -135,6 +134,7 @@ import Flowtract.Translate.Model
 import Flowtract.Translate
 import Flowtract.Translate.Sound
 import Flowtract.Translate.Artifact
+import Flowtract.Translate.Delivered
 import Flowtract.Translate.Refusal
 import Flowtract.Reach
 import Flowtract.Assist

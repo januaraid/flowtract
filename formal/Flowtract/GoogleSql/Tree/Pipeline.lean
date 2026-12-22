@@ -33,6 +33,16 @@ inductive Item where
   | table (rows : List (List Value))
   | view (s : Stmt)
 
+/-- 意味: 文の出力の列の型。 -/
+def Stmt.types (s : Stmt) : List SqlType := s.output.filterMap (·.2.type.sql?)
+
+/-- 意味: 文の結果を、保存するか返すとき。NULL の配列は空の配列になり、NULL の要素を持つ配列があればエラーになる
+（`Core.Row.write`）。 -/
+def Stmt.written (s : Stmt) (rows : List (List Value)) : Except Err (List (List Value)) :=
+  match rows.mapM (Core.Row.write · s.types) with
+  | some rows => .ok rows
+  | none => .error .nullElement
+
 /-- 意味: 関数の意味 `M` を持つ文が名前を読んだときに許される結果。`T` は外部の入力テーブル。ビューの問い合わせは、それより前の
 ものだけを読む。 -/
 def seen (T : Tables) (M : Meaning) : List (String × Item) → Tables
@@ -43,22 +53,26 @@ def seen (T : Tables) (M : Meaning) : List (String × Item) → Tables
       | .view s => ∃ res, Stmt.Ev M (seen T M its) s res ∧ r = res.map (·.map store)
     else seen T M its n r
 
+/-- 意味: 文を実行して、結果を書き込む。 -/
+def Written (T : Tables) (M : Meaning) (its : List (String × Item)) (s : Stmt) (r : Except Err (List (List Value))) : Prop :=
+  ∃ res, Stmt.Ev M (seen T M its) s res ∧ r = res >>= s.written
+
 /-- 意味: 名前 `n` の内容として許される行の集まり。ビューなら、いま評価した結果。 -/
 def Content (T : Tables) (M : Meaning) : List (String × Item) → String → Except Err (List (List Value)) → Prop
   | [], _, _ => False
   | (m, i) :: its, n, r => if n = m then
       match i with
       | .table rows => r = .ok rows
-      | .view s => Stmt.Ev M (seen T M its) s r
+      | .view s => Written T M its s r
     else Content T M its n r
 
 /-- 意味: ノードを順に実行する。テーブルのノードが失敗したら、そこで終わる。`M n` は、ノード `n` の文が使う関数の意味。 -/
 inductive Nodes.Ev (T : Tables) (M : String → Meaning) : List (String × Item) → List Node → Except Err (List (String × Item)) → Prop
   | nil {its} : Nodes.Ev T M its [] (.ok its)
   | view {its n s rest res} : Nodes.Ev T M ((n, .view s) :: its) rest res → Nodes.Ev T M its (⟨n, true, s⟩ :: rest) res
-  | table {its n s rest rows res} : Stmt.Ev (M n) (seen T (M n) its) s (.ok rows) → Nodes.Ev T M ((n, .table rows) :: its) rest res →
+  | table {its n s rest rows res} : Written T (M n) its s (.ok rows) → Nodes.Ev T M ((n, .table rows) :: its) rest res →
       Nodes.Ev T M its (⟨n, false, s⟩ :: rest) res
-  | fail {its n s rest e} : Stmt.Ev (M n) (seen T (M n) its) s (.error e) → Nodes.Ev T M its (⟨n, false, s⟩ :: rest) (.error e)
+  | fail {its n s rest e} : Written T (M n) its s (.error e) → Nodes.Ev T M its (⟨n, false, s⟩ :: rest) (.error e)
 
 /-- **What may be in the target after a run**, on the trees of the statements.
 
@@ -78,7 +92,7 @@ def addTable (C : Core.Decls) (n : String) (ts : List SqlType) : Core.Decls :=
   { C with tables := fun m => if m = n then some ts else C.tables m }
 
 /-- 意味: ノードを順に変換する。`D` は文から見える名前、`C` は保存された表、`vs` はそれまでのビュー。同じ名前の 2 つのノード、
-宣言された入力テーブルと同じ名前のノード、配列の列を持つ表を断る。 -/
+宣言された入力テーブルと同じ名前のノードを断る。 -/
 def nodesConv (D : Decls) (C : Core.Decls) (vs : Views) : List Node → V Closure
   | [] => .ok []
   | x :: rest => do
@@ -89,10 +103,9 @@ def nodesConv (D : Decls) (C : Core.Decls) (vs : Views) : List Node → V Closur
     if plan.type? C [] ≠ some ts then bad "pipeline" s!"the types of {x.name} differ with the views in place"
     if !plan.tables.all fun n => (C.tables n).isSome then bad "pipeline" s!"{x.name} reads a table that is not there"
     if x.isView then do
-      .ok ((x.name, .view r) :: (← nodesConv (D.add x.name ts) C ((x.name, plan) :: vs) rest))
+      .ok ((x.name, .view r ts) :: (← nodesConv (D.add x.name ts) C ((x.name, plan) :: vs) rest))
     else do
-      if !ts.all (·.storedAsIs) then refuse (.value "table" x.name "a column with an array" "columns without an array")
-      .ok ((x.name, .table r) :: (← nodesConv (D.add x.name ts) (addTable C x.name ts) vs rest))
+      .ok ((x.name, .table r ts) :: (← nodesConv (D.add x.name ts) (addTable C x.name ts) vs rest))
 
 /-- 意味: パイプラインの変換。対象は、閉包のノードの 1 つであること。ビューを対象にできるのは、ノードがすべてビューのときだけ。 -/
 def Pipeline.conv (D : Decls) (nodes : List Node) (target : String) : V Closure := do
