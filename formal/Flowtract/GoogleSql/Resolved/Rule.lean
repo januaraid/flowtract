@@ -56,6 +56,14 @@ def ReadRefusal.kind : ReadRefusal → RefusalKind
   | .inconsistent _ _ => .toolFailure
   | _ => .unsupported
 
+/-- What to say beside a refused AND or OR: the reader has them with two operands.
+
+意味: 断った関数が AND か OR のときに添える、2 つずつ書けば読めるという案内。ほかの関数では空。 -/
+def twoOperands (name : String) : String :=
+  if name == "GoogleSQL:$and" || name == "GoogleSQL:$or" then
+    "; AND and OR are read with exactly two operands, so with parentheses, (a AND b) AND c, it is read"
+  else ""
+
 /-- 意味: 読めない理由を述べた文。メッセージの型と項目の名前を含む。 -/
 def ReadRefusal.describe : ReadRefusal → String
   | .field m f =>
@@ -71,7 +79,7 @@ def ReadRefusal.describe : ReadRefusal → String
       ", which has no value semantics, and the statement reads it"
   | .function n id sig =>
     "function " ++ n ++ inSql n ++ " (signature number " ++ toString id ++ ") with signature " ++ sig ++
-      " has no entry in the function registry"
+      " has no entry in the function registry" ++ twoOperands n
   | .inconsistent m d => "the analyzer's answer is inconsistent: " ++ m ++ ": " ++ d
 
 abbrev R := Except ReadRefusal

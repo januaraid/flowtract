@@ -885,7 +885,8 @@ def argProblems (label : String) (rr : Json) : List String :=
     | some v =>
       if kv.2.any v.same then none
       else some (label ++ ": compiled with " ++ kv.1 ++ " = " ++ v.render ++
-        ": the compiled SQL may not be the SQL that a run of the whole project executes")
+        ": the compiled SQL may not be the SQL that a run of the whole project executes; compile again with dbt compile without the option or setting that caused it" ++
+        (if kv.1 == "introspect" then " (--no-introspect)" else ""))
 
 /-- The checks of `run_results.json` against its manifest: the same invocation, the
 command `compile`, no `--empty`, the full-refresh flag as the role of the compile result

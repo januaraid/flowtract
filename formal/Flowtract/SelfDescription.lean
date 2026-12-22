@@ -131,7 +131,7 @@ def supportedSql : List String :=
   ["One SELECT list over one table (or view of the project), with an optional WHERE; the pipe form FROM t |> WHERE c |> SELECT cols of the same query too. Each table of the dependency closure is such a query; several of them may stand one after the other.",
    "Values of type BOOL and INT64, NULL included, and literals of these types. A table may have columns of other types as long as the query does not read them.",
    "Functions and operators: " ++ ", ".intercalate supportedFunctions ++ "; AND and OR with exactly two operands (a AND b AND c is refused, (a AND b) AND c is read); the form SAFE.<function> only where it is registered. Every other function is refused, also one that could be written with these (> is refused, 0 < x is read).",
-   "Among what is refused (exit code 4): JOIN, GROUP BY and aggregate functions, DISTINCT, window functions, UNION, WITH, subqueries, UNNEST, ORDER BY, LIMIT, CASE, IF, COALESCE, CAST; incremental tables; materialized views; a view over a table as the target; a view whose query can fail.",
+   "Among what is refused (exit code 4): JOIN, GROUP BY and aggregate functions, DISTINCT, window functions, UNION, WITH, subqueries, UNNEST, ORDER BY, LIMIT, CASE, IF, COALESCE, CAST; incremental tables; materialized views; a table that depends on an assertion or an operation; a view over a table as the target; a view whose query can fail.",
    "To find out for a pipeline: flowtract translate (it converts, and proves nothing), before a requirement is proved. What it refuses is reported to the people who own the pipeline; the SQL is not rewritten only to get past it."]
 
 -- Every function the reader accepts has a word.

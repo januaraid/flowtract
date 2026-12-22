@@ -318,7 +318,10 @@ def message (a : Answer) : String :=
   | .unsupported (.artifact items) =>
     "outside the supported range: " ++ toString items.length ++ " declared item(s) without formal meaning; first: " ++
       (match items with
-        | (n, f, d) :: _ => (if n == "" then "" else n ++ ": ") ++ f ++ " = " ++ d
+        | (n, f, d) :: _ => (if n == "" then "" else n ++ ": ") ++ f ++ " = " ++ d ++
+          (if f == "node kind" && d == "assertion" then
+            ". The target or a table before it depends on this assertion; an assertion that no table names in its dependencies does not stand in the way"
+          else "")
         | [] => "")
   | _ => "unexpected outcome"
 
