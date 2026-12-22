@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.SimNode
+import Flowtract.GoogleSql.Tree.Over
 
 /-!
 # Flowtract.GoogleSql.Tree.Preserve — the conversion preserves the meaning of the tree
@@ -112,6 +113,33 @@ theorem subKind_ok {kind : String} {k : Core.SubKind} (h : subKind kind = .ok k)
     · cases h; exact .inr ⟨by assumption, rfl⟩
     · simp at h
 
+theorem handed_ok {cur : Slots} {ps : List (Col × Bool)} {cols : List (Col × Nat)} (h : handed cur ps = .ok cols) :
+    Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place cur p.1 = .ok q.2) ps cols :=
+  Each.mono (fun p q h => by
+    simp only [bind_ok, refuse_else] at h
+    obtain ⟨h6, i, h7, h⟩ := h
+    cases h; exact ⟨by simpa using h6, rfl, h7⟩) (mapM_ok h)
+
+/-- What the conversion of a subquery without an operand is. -/
+theorem subquery_ok {W : Withs} {O : Outer} {cur : Slots} {t : Ty} {kind : String} {ps : List (Col × Bool)} {s : Scan} {e : Core.Expr} {hs : List Hoist}
+    (h : (Expr.subquery t kind ps none s).conv D W O cur = .ok (e, hs)) :
+    (kind = "ARRAY" ∧ s.head.ordered = false ∧ ∃ cols, handed cur ps = .ok cols ∧ ∃ types ty P, s.conv D W ⟨cols, types⟩ = .ok P ∧ P.cols.length = 1 ∧
+      e = .col cur.length ∧ hs = [.sub .scalar (arraySub ty P.rel)]) ∨
+    ∃ k, ((kind = "SCALAR" ∧ k = .scalar) ∨ (kind = "EXISTS" ∧ k = .exists)) ∧ ∃ cols, handed cur ps = .ok cols ∧ ∃ types P, s.conv D W ⟨cols, types⟩ = .ok P ∧
+      ¬(k = .scalar ∧ P.cols.length ≠ 1) ∧ e = .col cur.length ∧ hs = [.sub k P.rel] := by
+  by_cases hk : kind = "ARRAY"
+  · subst hk
+    simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
+    obtain ⟨h1, cols, h2, types, _, ty, _, P, h3, h4, h⟩ := h
+    cases h
+    exact .inl ⟨rfl, by simpa using h1, cols, h2, types, ty, P, h3, by simpa using h4, rfl, rfl⟩
+  · rw [Expr.conv] at h
+    · simp only [bind_ok, bad_else] at h
+      obtain ⟨k, h1, cols, h2, types, _, P, h3, h4, h⟩ := h
+      cases h
+      exact .inr ⟨k, subKind_ok h1, cols, h2, types, P, h3, h4, rfl, rfl⟩
+    · exact hk
+
 theorem joinOf_ok {kind : String} {p q : Plan} {j : Core.JoinKind × Plan × Plan} (h : joinOf kind p q = .ok j) :
     (∃ k, j = (k, p, q) ∧ ((kind = "INNER" ∧ k = .inner) ∨ (kind = "LEFT" ∧ k = .left) ∨ (kind = "FULL" ∧ k = .full))) ∨
       (kind = "RIGHT" ∧ j = (.left, q, p)) := by
@@ -193,18 +221,19 @@ theorem Expr.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     simp only [Expr.conv, bind_ok] at h
     obtain ⟨⟨e, hs⟩, h1, h⟩ := h
     cases h; exact esim_field (Expr.sim hx hO a h1)
-  | .subquery t kind ps input s, _, _, h => by
+  | .subquery t kind ps (some a) s, _, _, h => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨h1, k, h2, cols, h3, types, _, P, h4, h5, h⟩ := h
+    obtain ⟨h1, ⟨e, hs⟩, h2, h3, cols, h4, types, _, ty, _, P, h5, h6, h⟩ := h
     cases h
-    obtain rfl : input = none := by simpa using h1
-    refine esim_subquery ?_ (conv_cols h4) (Each.mono (fun p q h => ?_) (mapM_ok h3)) (Scan.sim hx s h4)
-    · rcases subKind_ok h2 with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · exact .inl ⟨rfl, rfl, by simpa using h5⟩
+    obtain rfl : hs = [] := by simpa using h3
+    exact esim_in (by simpa using h1) (Expr.sim hx hO a h2) (by simpa using h6) (conv_cols h5) (handed_ok h4) (Scan.sim hx s h5)
+  | .subquery t kind ps none s, _, _, h => by
+    rcases subquery_ok h with ⟨rfl, _, cols, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨k, hk, cols, h1, types, P, h2, h3, rfl, rfl⟩
+    · exact esim_array rfl h3 (conv_cols h2) (handed_ok h1) (Scan.sim hx s h2)
+    · refine esim_subquery ?_ (conv_cols h2) (handed_ok h1) (Scan.sim hx s h2)
+      rcases hk with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact .inl ⟨rfl, rfl, by simpa using h3⟩
       · exact .inr ⟨rfl, rfl⟩
-    · simp only [bind_ok, refuse_else] at h
-      obtain ⟨h6, i, h7, h⟩ := h
-      cases h; exact ⟨by simpa using h6, rfl, h7⟩
 
 theorem Exprs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} {o : Asn} {ρo : Row} (hO : Sees O o ρo) {cur : Slots} :
     ∀ (as : List Expr) {es : List Core.Expr} {hs : List Hoist}, Exprs.conv D W O cur as = .ok (es, hs) →
@@ -319,7 +348,7 @@ theorem Inputs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer
     exact isim_cons (Scan.sim hx s h1) h2 (Inputs.sim hx is h4)
 
 theorem TvfArgs.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} :
-    ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : Option Rel}, TvfArgs.conv D W O as = .ok (vs, m, q) → TSim D x w db node O as vs m q
+    ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : Option (Rel × Nat)}, TvfArgs.conv D W O as = .ok (vs, m, q) → TSim D x w db node O as vs m q
   | [], _, _, _, h => by cases h; exact tsim_nil
   | .scalar e :: as, _, _, _, h => by
     simp only [TvfArgs.conv, bind_ok, orRefuse_ok] at h
@@ -429,7 +458,7 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     exact with_node hx h1 (by simpa using h2) (by simpa using h3) h
   | .tvf hd n a rs out as is sig, _, h => by
     simp only [Scan.conv, bind_ok, orRefuse_ok, refuse_else, bad_else] at h
-    obtain ⟨⟨vs, m, q0⟩, h2, c, h1, _, q, h3, _, h4, h5, h6, r, h7, h⟩ := h
+    obtain ⟨⟨vs, m, q0⟩, h2, c, h1, _, ⟨q, wd⟩, h3, _, h4, h5, h6, r, h7, h⟩ := h
     cases h3
     obtain rfl : c.callee.model = m := by simpa using h6
     exact tvf_node h1 (TvfArgs.sim hx as h2) (by simpa using h4) (by simpa using h5) h7 h

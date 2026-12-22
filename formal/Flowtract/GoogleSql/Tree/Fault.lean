@@ -1,0 +1,91 @@
+import Flowtract.GoogleSql.Core.Check
+import Flowtract.GoogleSql.PlainWords
+
+/-!
+# Flowtract.GoogleSql.Tree.Fault — the words for a plan whose types have no meaning
+
+`Rel.type?` says that a plan has no type, not where. `Rel.fault` names the innermost operation that has none,
+with the types it is applied to. The text is shown in a refusal; nothing is decided with it.
+-/
+
+namespace Flowtract.GoogleSql.Tree
+
+open Core (SqlType Rel)
+
+def typeList (ts : List SqlType) : String := if ts = [] then "no value" else ", ".intercalate (ts.map (·.text))
+
+/-- 意味: 中核の関数の、SQL での書き方。 -/
+def fnText : Core.Fn → String
+  | .add => "+" | .sub => "-" | .mul => "*" | .div => "DIV" | .mod => "MOD" | .fdiv => "/" | .neg => "- (sign)" | .abs => "ABS"
+  | .eq => "= (a comparison for equality)" | .lt => "< or >" | .le => "<= or >="
+  | .not => "NOT" | .isNull => "IS NULL" | .is true => "IS TRUE" | .is false => "IS FALSE"
+  | .concat => "CONCAT" | .length => "LENGTH" | .dateAdd => "DATE_ADD or DATE_SUB" | .dateDiff => "DATE_DIFF"
+  | .dateTruncMonth => "DATE_TRUNC" | .extract _ => "EXTRACT" | .currentDate => "CURRENT_DATE"
+  | .toFloat => "a cast to FLOAT64" | .field _ => "a field of a STRUCT" | .arrayLength => "ARRAY_LENGTH" | .offset => "an element of an array"
+
+def aggText : Core.AggFn → String
+  | .countStar | .count => "COUNT" | .countDistinct => "COUNT(DISTINCT …)" | .sum => "SUM" | .min => "MIN or LOGICAL_AND"
+  | .max => "MAX or LOGICAL_OR" | .anyValue => "ANY_VALUE" | .arrayAgg | .arrayAggBy _ _ => "ARRAY_AGG" | .stringAgg _ _ _ => "STRING_AGG"
+  | .ext f _ => f.fn
+
+def winText : Core.WinFn → String
+  | .rowNumber => "ROW_NUMBER" | .lag => "LAG" | .lead => "LEAD" | .sumRows => "SUM over ROWS" | .whole a => aggText a ++ " over a partition"
+  | .ext f _ => f.fn
+
+mutual
+/-- The innermost operation of an expression without a type. -/
+def exprFault (os ts : List SqlType) : Core.Expr → Option String
+  | .col _ | .outer _ | .lit _ _ => none
+  | .call f as | .safe f as => (exprsFault os ts as).or <| match Core.Expr.types? os ts as with
+    | some us => if (f.sig us).isNone then some (fnText f ++ " on " ++ typeList us) else none
+    | none => none
+  | .conn a es => (exprsFault os ts es).or <| match Core.Expr.types? os ts es with
+    | some us => if us.all (· = .bool) then none else some ((if a then "OR on " else "AND on ") ++ typeList us)
+    | none => none
+  | .ite c a b => (exprFault os ts c).or <| (exprFault os ts a).or <| (exprFault os ts b).or <|
+    match c.type? os ts, a.type? os ts, b.type? os ts with
+    | some c, some t, some u => if c = .bool ∧ t = u then none else some ("a choice (IF, CASE, NULLIF) between " ++ typeList [t, u] ++ " by " ++ c.text)
+    | _, _, _ => none
+  | .ifNull a b => (exprFault os ts a).or <| (exprFault os ts b).or <| match a.type? os ts, b.type? os ts with
+    | some t, some u => if t = u then none else some ("COALESCE or IFNULL of " ++ typeList [t, u])
+    | _, _ => none
+def exprsFault (os ts : List SqlType) : List Core.Expr → Option String
+  | [] => none
+  | e :: es => (exprFault os ts e).or (exprsFault os ts es)
+end
+
+/-- Values that cannot be used where values are grouped or ordered. -/
+def keyFault (what : String) (ok : SqlType → Bool) : Option (List SqlType) → Option String
+  | some ts => (ts.find? (!ok ·)).map fun t => what ++ " a value of type " ++ t.text
+  | none => none
+
+/-- 意味: 型の付かない実行計画の、いちばん内側の、意味の定まっていない演算。型の並びと合わせて述べる。 -/
+def relFault (D : Core.Decls) (os : List SqlType) : Rel → Option String
+  | .scan _ | .values _ _ => none
+  | .filter p q => (relFault D os q).or <| (q.type? D os).bind fun ts => exprFault os ts p
+  | .project es q => (relFault D os q).or <| (q.type? D os).bind fun ts => exprsFault os ts es
+  | .join _ _ _ on l r => (relFault D os l).or <| (relFault D os r).or <| match l.type? D os, r.type? D os with
+    | some ts, some us => exprFault os (ts ++ us) on
+    | _, _ => none
+  | .agg keys aggs q => (relFault D os q).or <| (q.type? D os).bind fun ts => (exprsFault os ts keys).or <|
+    (keyFault "GROUP BY" SqlType.groupable (Core.Expr.types? os ts keys)).or <| aggs.findSome? fun a => (exprsFault os ts a.args).or <|
+      match Core.Expr.types? os ts a.args with
+      | some us => if (a.fn.type? D us).isNone then some (aggText a.fn ++ " on " ++ typeList us) else none
+      | none => none
+  | .window part order f args q => (relFault D os q).or <| (q.type? D os).bind fun ts =>
+    (exprsFault os ts (part ++ order.map (·.1) ++ args)).or <| (keyFault "PARTITION BY" SqlType.groupable (Core.Expr.types? os ts part)).or <|
+      (keyFault "ORDER BY" SqlType.comparable (Core.Expr.types? os ts (order.map (·.1)))).or <| match Core.Expr.types? os ts args with
+      | some us => if (f.type? D us).isNone then some (winText f ++ " on " ++ typeList us) else none
+      | none => none
+  | .unnest e _ q => (relFault D os q).or <| (q.type? D os).bind fun ts => exprFault os ts e
+  | .union l r => (relFault D os l).or <| (relFault D os r).or <| match l.type? D os, r.type? D os with
+    | some ts, some us => if ts = us then none else some ("a union of the columns " ++ typeList ts ++ " and " ++ typeList us)
+    | _, _ => none
+  | .distinct q => (relFault D os q).or (keyFault "DISTINCT over" SqlType.groupable (q.type? D os))
+  | .limit order _ q => (relFault D os q).or <| (q.type? D os).bind fun ts => (exprsFault os ts (order.map (·.1))).or
+    (keyFault "ORDER BY" SqlType.comparable (Core.Expr.types? os ts (order.map (·.1))))
+  | .apply _ _ s q => (relFault D os q).or <| (q.type? D os).bind fun ts => relFault D ts s
+  | .call _ _ as q => (relFault D os q).or <| (q.type? D os).bind fun ts => exprsFault os ts as
+  | .rowwise _ _ _ _ q | .table _ _ q => relFault D os q
+
+end Flowtract.GoogleSql.Tree

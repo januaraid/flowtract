@@ -70,10 +70,6 @@ theorem plan_docs {C : Core.Decls} {q : Rel} {ts : List SqlType} (hw : w.Conform
   have := (Prod.mk.inj m.core).1
   exact ⟨w', ch', hv, by rw [this] at hp; exact hp⟩
 
-theorem Each.same {α : Type} {R : α → α → Prop} : ∀ {l : List α}, (∀ x ∈ l, R x x) → Each R l l
-  | [], _ => trivial
-  | x :: _, h => ⟨h x (.head _), Each.same fun y hy => h y (.tail _ hy)⟩
-
 /-! ## Worlds with the same answers -/
 
 /-- 意味: どのノードでも、`E` のそのノードの中のどこかと同じ答えをする世界。日付は同じ。 -/

@@ -29,6 +29,59 @@ theorem at_eq {is : List Nat} {ρ vs : Row} (h : Each (fun i v => ρ[i]? = some 
       simp only [at_, Core.rowOf, Core.exprsOf, List.map_cons, List.map_map] at h2 ⊢
       rw [h2, this]
 
+theorem at_getD {is : List Nat} {ρ : Row} (h : ∀ i ∈ is, i < ρ.length) : at_ w ρo is ρ = is.map (ρ.getD · none) := by
+  refine at_eq ?_
+  induction is with
+  | nil => exact trivial
+  | cons i is ih =>
+    have := h i (.head _)
+    exact ⟨by simp [List.getD_eq_getElem?_getD, this], ih fun j hj => h j (.tail _ hj)⟩
+
+/-- The columns of a row-by-row function, in the order its contract states. -/
+theorem at_placing {p : Core.Placement} {ρ v : Row} {m k : Nat} (hm : ρ.length = m) (h : (ρ ++ v).length = m + k) :
+    at_ w ρo (placing p m k) (ρ ++ v) = placed p ρ v := by
+  have hk : v.length = k := by rw [List.length_append, hm] at h; exact Nat.add_left_cancel h
+  subst hm hk
+  cases p with
+  | after => simpa [placing, placed, at_] using range_col (w := w) (ρo := ρo) (ρ := ρ ++ v)
+  | before =>
+    rw [at_getD fun i hi => by simp only [placing, List.mem_append, List.mem_map, List.mem_range] at hi; rw [List.length_append]; omega]
+    simp only [placing, placed, List.map_append, List.map_map]
+    congr 1
+    · refine List.ext_getElem (by simp) fun i h1 h2 => ?_
+      simp [List.getD_eq_getElem?_getD, h2]
+    · refine List.ext_getElem (by simp) fun i h1 h2 => ?_
+      simp [List.getD_eq_getElem?_getD, List.getElem?_append_left, h2]
+
+/-- All rows of a row-by-row function: in the order of the contract, and as the core gives them. -/
+theorem rows_placing {p : Core.Placement} {m k : Nat} : ∀ {u : Core.Table} {ts : List Core.Table}, (∀ ρ ∈ u, ρ.length = m) →
+    (∀ v ∈ (List.zipWith (fun r t => t.map (r ++ ·)) u ts).flatten, v.length = m + k) →
+    (List.zipWith (fun r t => t.map (placed p r)) u ts).flatten = (List.zipWith (fun r t => t.map (r ++ ·)) u ts).flatten.map (at_ w ρo (placing p m k))
+  | [], _, _, _ => by simp
+  | _ :: _, [], _, _ => by simp
+  | ρ :: u, t :: ts, hu, hv => by
+    simp only [List.zipWith_cons_cons, List.flatten_cons, List.mem_append, List.map_append] at hv ⊢
+    rw [rows_placing (fun r h => hu r (.tail _ h)) fun v h => hv v (.inr h), List.map_map]
+    congr 1
+    refine List.map_congr_left fun v h => ?_
+    exact (at_placing (hu ρ (.head _)) (hv _ (.inl (List.mem_map.2 ⟨v, h, rfl⟩)))).symm
+
+theorem rows_placed_length {p : Core.Placement} {n : Nat} : ∀ {u : Core.Table} {ts : List Core.Table},
+    (∀ v ∈ (List.zipWith (fun r t => t.map (placed p r)) u ts).flatten, v.length = n) →
+    ∀ v ∈ (List.zipWith (fun r t => t.map (r ++ ·)) u ts).flatten, v.length = n
+  | [], _, _ => by simp
+  | _ :: _, [], _ => by simp
+  | ρ :: u, t :: ts, hv => by
+    simp only [List.zipWith_cons_cons, List.flatten_cons, List.mem_append] at hv ⊢
+    rintro v (h | h)
+    · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 h
+      rw [← hv _ (.inl (List.mem_map.2 ⟨b, hb, rfl⟩))]
+      cases p <;> simp [placed, Nat.add_comm]
+    · exact rows_placed_length (fun v h => hv v (.inr h)) v h
+
+theorem placing_length {p : Core.Placement} {m k : Nat} : (placing p m k).length = m + k := by
+  cases p <;> simp [placing, Nat.add_comm]
+
 /-- The plan that passes on the columns at `is` of `n`. -/
 theorem select_doc {q q' : Rel} {is : List Nat} {n : Nat} (he : q' = if is = List.range n then q else .project (is.map .col) q) :
     (q'.DocClean w db node ρo → q.DocClean w db node ρo) ∧
@@ -412,7 +465,7 @@ def rowOut (w : World) (ρo : Row) (e : Core.Expr) (outer : Bool) (p : Option Co
   | none => Core.Den.unnestRow (e.eval w.env ρo.full) outer ρ
   | some p => (Core.Den.unnestRow (e.eval w.env ρo.full) outer ρ).filter fun ρ => (valOf w.env ρo ρ p).isTrue
 
-theorem array_sim {a : Expr} {e : Core.Expr} {hs : List Hoist} {q : Rel} {n : Nat} {l : List Asn} {t : Table} {res : Except Err (List Asn)}
+theorem array_sim {a : Expr} {e : Core.Expr} {hs : List Hoist} {q : Rel} {n : Nat} (hcn : n = cur.length) {l : List Asn} {t : Table} {res : Except Err (List Asn)}
     {c : Col} {off : Option Col} {on : Option Expr} {p : Option Core.Expr} {outer : Bool}
     (L : LSim M x o w db node ρo cur [a] [e] hs)
     (hd : ∀ d, some d ∈ cur → d.id ∉ c.id :: (off.map (·.id)).toList) (hn : ∀ d, off = some d → d.id ≠ c.id)
@@ -466,11 +519,11 @@ theorem array_sim {a : Expr} {e : Core.Expr} {hs : List Hoist} {q : Rel} {n : Na
     cases hk with
     | err hm h =>
       obtain ⟨zs, h1, h2, z, hz, h3⟩ := trace_error (cur := cur) hm (ev_one h)
-      obtain ⟨t', h4, h5⟩ := steps L n hq hc1.1 h2 (h1 ▸ hr)
+      obtain ⟨t', h4, h5⟩ := steps L hcn hq hc1.1 h2 (h1 ▸ hr)
       exact (trace_absurd h5 ⟨z, hz, h3⟩ fun ρ h e' he => by rw [List.mem_singleton.1 he]; exact fine h4 ρ h).elim
     | onErr hm h hk =>
       obtain ⟨zs, h1, h2, h3⟩ := trace_at (as := [a]) (ps := [some (_, .ok _)]) hm fun cur ρ hr => ⟨picked hr h, trivial⟩
-      obtain ⟨t', h4, h5⟩ := steps L n hq hc1.1 (fun z hz => h2 z hz cur) (h1 ▸ hr)
+      obtain ⟨t', h4, h5⟩ := steps L hcn hq hc1.1 (fun z hz => h2 z hz cur) (h1 ▸ hr)
       obtain ⟨i, hi⟩ := List.getElem?_of_mem h3
       obtain ⟨ρ, h6, h7, h8⟩ := Each.get h5 hi
       have hρ := List.mem_of_getElem? h6
@@ -478,7 +531,7 @@ theorem array_sim {a : Expr} {e : Core.Expr} {hs : List Hoist} {q : Rel} {n : Na
       cases h9
   | ok k =>
     obtain ⟨zs, parts, h1, h2, h3, rfl⟩ := unnest_trace hk
-    obtain ⟨t', h4, h5⟩ := steps L n hq hc1.1 (fun z hz => h2 z hz cur) (h1 ▸ hr)
+    obtain ⟨t', h4, h5⟩ := steps L hcn hq hc1.1 (fun z hz => h2 z hz cur) (h1 ▸ hr)
     have h6 := Each.comp (Each.flip h3) (Each.with_mem h5)
     refine ⟨_, t'.flatMap (rowOut w ρo e outer p), rfl, ?_, ?_⟩
     · cases p with

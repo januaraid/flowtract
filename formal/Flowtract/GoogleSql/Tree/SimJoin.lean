@@ -159,23 +159,28 @@ theorem select_vals {t rows : Table} {is : List Nat} (h : t.mapM (fun r => is.ma
   Each.eq_map (Each.mono (fun _ _ h => at_eq (mapM_some.1 h)) (mapM_some.1 h))
 
 /-- A call of a table function with a contract: what the function answers in the tree is what the plan reads. -/
-theorem tvf_sim {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat} {q r : Rel} {ags : List ArgVal} {t0 : Table} {res : Except Err Table}
-    (he : D.extern? n k c.callee.model = some c) (hr : tvfRel c vs nout q = some r) (hq : q.Doc w db node ρo t0) (hc : r.DocClean w db node ρo)
-    (ha : meaning.Given D ags = some (vs, c.callee.model, some t0)) (hv : (meaning D w node).tvf n k ags res) :
-    ∃ t, res = .ok t ∧ r.Doc w db node ρo t := by
+theorem tvf_sim {n : String} {k : Int} {c : Contract} {vs : Row} {rs : List Kept} {nout m : Nat} {q r : Rel} {ags : List ArgVal} {t0 : Table} {res : Except Err Table}
+    (he : D.extern? n k c.callee.model = some c) (hr : tvfRel c vs rs nout q m = some r) (hq : q.Doc w db node ρo t0) (hm : ∀ ρ ∈ t0, ρ.length = m) (hc : r.DocClean w db node ρo)
+    (ha : meaning.Given D ags = some (vs, c.callee.model, some t0)) (hv : (meaning D w node).tvf n k rs ags res) :
+    ∃ t, res = .ok t ∧ ((∀ v ∈ t, v.length = nout) → r.Doc w db node ρo t) := by
   obtain ⟨s, c', consts, rows, hs, h1, h2, h3⟩ := hv
   have h2' := h2
   rw [ha, Option.some.injEq, Prod.mk.injEq, Prod.mk.injEq] at h2'
-  obtain ⟨rfl, hm, e⟩ := h2'
+  obtain ⟨rfl, hmo, e⟩ := h2'
   cases e
-  rw [← hm, he] at h1; cases h1
+  rw [← hmo, he] at h1; cases h1
   unfold tvfRel at hr
   split at hr
   · rename_i ti to hform
     split at hr
-    · cases hr
+    · rename_i p is hp his
+      simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hr
+      obtain ⟨rfl, hr⟩ := hr
+      have hs := select_doc (w := w) (db := db) (node := node) (ρo := ρo) hr.symm
+      have hc := hs.1 hc
       simp only [hform] at h3
-      obtain ⟨out, h4, h5⟩ := h3
+      obtain ⟨p', is', e1, e2, out, h4, h5⟩ := h3
+      cases hp.symm.trans e1; cases his.symm.trans e2
       have h6 : ∃ ts : List Table, out = ts.map .ok := by
         have : ∀ a ∈ out, ∃ t, a = Except.ok t := fun a ha => by
           obtain ⟨ρ, h, s', h7, rfl⟩ := Each.of_mem h4 a ha
@@ -191,9 +196,12 @@ theorem tvf_sim {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat} {q
       rcases h5 with ⟨e, h5, _⟩ | ⟨ts', h5, rfl⟩
       · obtain ⟨_, _, h⟩ := List.mem_map.1 h5; cases h
       · obtain rfl : ts = ts' := (List.map_inj_right fun _ _ h => Except.ok.inj h).1 h5
-        refine ⟨_, rfl, t0, hq, _, ?_, .refl _⟩
+        refine ⟨_, rfl, fun hl => ?_⟩
+        have hl' := rows_placed_length hl
+        rw [rows_placing (w := w) (ρo := ρo) hm hl']
+        refine hs.2 ⟨t0, hq, _, ?_, .refl _⟩ hl'
         replace h4 := Each.map_right.2 h4
-        clear h5 hq ha hc h2
+        clear h5 hq ha hc h2 hs hm hl hl' hr
         induction t0 generalizing ts with
         | nil => cases ts with | nil => exact trivial | cons => exact h4.elim
         | cons ρ t0 ih =>
@@ -208,7 +216,7 @@ theorem tvf_sim {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat} {q
       simp only [hform] at h3
       obtain ⟨t, ht⟩ := hc.2 t0 hq s hs
       rw [ht] at h3
-      exact ⟨t, h3, t0, hq, t, ⟨s, hs, ht⟩, .refl _⟩
+      exact ⟨t, h3, fun _ => ⟨t0, hq, t, ⟨s, hs, ht⟩, .refl _⟩⟩
     · simp at hr
   · simp at hr
 
@@ -269,7 +277,7 @@ theorem winsConv_fresh {O : Outer} : ∀ {ws : List WinSpec} {ass : List (List C
   | _ :: _, [], _, _, _, _, h, _, _, _, _ => by simp [winsConv, bad] at h
 
 /-- The window functions of a scan. -/
-theorem analytic_sim {O : Outer} (hO : Sees O o ρo) {ws : List WinSpec} {ass : List (List Core.Expr)} {hs : List Hoist} {cur' : Slots} {q q' : Rel} {n : Nat}
+theorem analytic_sim {O : Outer} (hO : Sees O o ρo) {ws : List WinSpec} {ass : List (List Core.Expr)} {hs : List Hoist} {cur' : Slots} {q q' : Rel} {n : Nat} (hcn : n = cur.length)
     {l : List Asn} {t : Table} {res : Except Err (List Asn)}
     (L : LSim (meaning D w node) x o w db node ρo cur (ws.flatMap WinSpec.args) ass.flatten hs)
     (hl : Each (fun (f : WinSpec) es => es.length = f.args.length) ws ass)
@@ -277,7 +285,7 @@ theorem analytic_sim {O : Outer} (hO : Sees O o ρo) {ws : List WinSpec} {ass : 
     (hc : q'.DocClean w db node ρo) (hq : q.Doc w db node ρo t) (hr : Rows cur l t) (hk : Wins.Ev (meaning D w node) x o ws l res) :
     ∃ k t', res = .ok k ∧ q'.Doc w db node ρo t' ∧ Rows cur' k t' := by
   obtain ⟨zs, rfl, h1, h2⟩ := wins_trace (cur := cur) hk fun f hf c' h => winsConv_fresh hw f hf c' (List.mem_append.2 (.inl h))
-  obtain ⟨t', h3, h4⟩ := steps_tail L n hq (winsConv_clean hw hc) h1 hr
+  obtain ⟨t', h3, h4⟩ := steps_tail L hcn hq (winsConv_clean hw hc) h1 hr
   rcases h2 with ⟨r, e, z, hz, h2⟩ | h2
   · obtain ⟨ρ, hρ, _, h5⟩ := Each.of_mem (Each.flip h4) z hz
     obtain ⟨a, ha, h6⟩ := Each.of_mem (Each.all h5) _ h2

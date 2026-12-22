@@ -9,7 +9,7 @@ import Flowtract.Translate.Contracts
 The contracts of a project are one constant of type `List Flowtract.GoogleSql.Core.Contract`: a list of
 **names of constants**, each a contract of its own, so that every contract has a name a person can look
 up and an identification of its own. Of each, the part that is data is read as it is written — callee,
-form, types of the constant arguments, names of the input columns, number of rows, clause `same` —, by
+form, types of the constant arguments, names of the input columns, place of the new columns, number of rows, clause `same` —, by
 the rules of `Generator.Schemas`: constructors and literals, no evaluation, and the shape of the types is
 compared with what this program was compiled with before anything is read. The two propositions of a
 contract (`allows`, `fails`) are not looked at here. They are part of its identification: the digest of
@@ -24,12 +24,12 @@ open Lean
 
 namespace Generator.Contracts
 
-open Flowtract.GoogleSql.Core (Callee SqlType Form Scope Same RowCount Contract)
+open Flowtract.GoogleSql.Core (Placement Callee SqlType Form Scope Same RowCount Contract)
 open Generator.Schemas
 open Generator.Types (type named)
 
 /-- The types whose shape the reading relies on. -/
-def shapeTypes : List Name := [``Callee, ``SqlType, ``Form, ``Scope, ``Same, ``RowCount, ``Contract]
+def shapeTypes : List Name := [``Callee, ``SqlType, ``Form, ``Scope, ``Same, ``RowCount, ``Placement, ``Contract]
 
 open Lean Elab Term in
 /-- The shape of the types in the environment this program is compiled in, as a literal. -/
@@ -65,6 +65,12 @@ def callee (what : String) (e : Expr) : Except String Callee :=
   | some (``Callee.mk, #[f, m]) => do return ⟨← text what f, ← option (what ++ ": a model") (text what) m⟩
   | _ => notLiteral (what ++ ": a callee") e
 
+def placement (what : String) (e : Expr) : Except String Placement :=
+  match ctorApp e with
+  | some (``Placement.before, #[]) => .ok .before
+  | some (``Placement.after, #[]) => .ok .after
+  | _ => notLiteral (what ++ ": a placement") e
+
 def rowCount (what : String) (e : Expr) : Except String RowCount :=
   match ctorApp e with
   | some (``RowCount.mk, #[a, b]) => do return ⟨← number what a, ← option (what ++ ": a largest number") (number what) b⟩
@@ -90,9 +96,10 @@ def contract (env : Environment) (constant : String) (index : Nat) (e : Expr) (d
   let some value := ci.value? | throw s!"{name}: the constant has no value"
   let what := name.toString
   match ctorApp value with
-  | some (``Contract.mk, #[c, f, cs, is, r, s, _, _]) =>
+  | some (``Contract.mk, #[c, f, cs, is, p, r, s, _, _]) =>
     return { index, callee := ← callee (what ++ ".callee") c, form := ← form (what ++ ".form") f
              consts := ← types (what ++ ".consts") cs, inputs := ← (← list (what ++ ".inputs") is).mapM (text (what ++ ".inputs"))
+             placement := ← option (what ++ ".placement") (placement (what ++ ".placement")) p
              rows := ← rowCount (what ++ ".rows") r, same := ← option (what ++ ".same") (same (what ++ ".same")) s
              digest := ← digest name }
   | _ => notLiteral (what ++ ": a contract") value
