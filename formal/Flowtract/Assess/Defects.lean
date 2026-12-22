@@ -50,7 +50,7 @@ def ofProblem (p : AdapterError) : Option (String × Defect) :=
 /-- 意味: SQL が空か空白だけのノードの欠陥。`read` は、そのようなノードが 1 つでもあれば成果物の全体を断る。 -/
 def emptySql (e : Content) : List (String × Defect) :=
   e.nodes.filterMap fun n =>
-    if (NodeSort.of n.kind).buildsRelation && (partsOf n).any (Adapter.blank ·.2) then
+    if Adapter.supportedNodeKind n.kind && (partsOf n).any (Adapter.blank ·.2) then
       some (n.name, .missingSql, "node " ++ n.name ++ " has an empty query")
     else none
 
