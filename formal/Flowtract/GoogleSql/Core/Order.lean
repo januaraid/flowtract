@@ -261,6 +261,27 @@ theorem AggFn.run_bag (h : rows.Perm rows') (a : AggFn) (ord : Shuffle Row) :
   case sum => exact (sumDen_perm (firstCol_perm h)).symm
   case arrayAgg | arrayAggBy => rw [h.isEmpty_eq]
 
+/-- **An ORDER BY inside an aggregate fixes the result** as far as its keys do: if no two rows
+of the group are equal in the keys, the array or the text is the same for every order in which
+the engine reads the rows. With equal keys nothing fixes it, as for a window.
+
+**集計の中の ORDER BY は、キーが同じ行が無ければ、結果を 1 つに決める。** キーが同じ行があるときは、その行どうしの
+順序は決まらない。 -/
+theorem orderedCol_fixed {dirs : List Dir} {limit : Option Nat} (h : rows.Perm rows')
+    (hl : ∀ r ∈ rows, r.tail.length = dirs.length)
+    (hk : ∀ a ∈ rows, ∀ b ∈ rows, keysLe dirs a.tail b.tail = true → keysLe dirs b.tail a.tail = true → a = b) :
+    orderedCol dirs limit rows = orderedCol dirs limit rows' := by
+  have sorted : ∀ {l : List Row}, (∀ r ∈ l, r.tail.length = dirs.length) →
+      (sortBy (fun a b => keysLe dirs a.tail b.tail) l).Pairwise fun a b => keysLe dirs a.tail b.tail = true := fun hl =>
+    sortBy_sorted (le := fun a b : Row => keysLe dirs a.tail b.tail) (fun r => r.tail.length = dirs.length)
+      (fun _ _ => keysLe_total dirs _ _) (fun _ _ _ ha hb hc => keysLe_trans ha hb hc) hl
+  have : sortBy (fun a b : Row => keysLe dirs a.tail b.tail) rows = sortBy (fun a b => keysLe dirs a.tail b.tail) rows' :=
+    List.Perm.eq_of_pairwise (le := fun a b : Row => keysLe dirs a.tail b.tail = true)
+      (fun a b ha hb => hk a ((sortBy_perm _ _).mem_iff.1 ha) b (h.mem_iff.2 ((sortBy_perm _ _).mem_iff.1 hb)))
+      (sorted hl) (sorted fun r hr => hl r (h.mem_iff.2 hr))
+      ((sortBy_perm _ _).trans (h.trans (sortBy_perm _ _).symm))
+  simp only [orderedCol, this]
+
 /-- **A table function sees its input in any order.**
 
 **入力全体を読む外部の表関数に許される結果は、入力の行の並べ方によらない。** -/
