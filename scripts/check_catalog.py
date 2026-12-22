@@ -16,8 +16,11 @@ Checks of the data and the page, without a browser:
 * in the projects `flowtract` and `principles` the catalog could read every text written for people (a
   text it cannot read is shown as a problem in its place, instead of the text);
 * the page loads nothing from elsewhere: one script and one style, which are the
-  application of this repository, with the hashes the content-security policy names;
-* the application never assigns markup (innerHTML, document.write, eval, ...) and
+  shell of the application and the style of this repository, with the hashes the content-security
+  policy names; the policy allows besides them only the compilation of WebAssembly, and the one module
+  embedded is that of this repository (that it is the one built from the Lean definitions:
+  scripts/check_viewer_module.py);
+* the shell never assigns markup (innerHTML, document.write, eval, ...) and
   names no address.
 With a second page: both runs gave the same bytes.
 Exit code 0: all checks passed; 1: a check failed.
@@ -100,7 +103,7 @@ def main():
             bad.append("%s: %d texts for people could not be read, the first: %s" % (pid, len(cat["descriptionProblems"]),
                 json.dumps(cat["descriptionProblems"][0], ensure_ascii=False)[:400]))
         stats.append("%s: requirements %d, statements %d, declarations %d, references %d" % (pid, len(keys), nstat, len(names), refs))
-    js = read(os.path.join(ASSETS, "app.js")).decode("utf-8")
+    js = read(os.path.join(ASSETS, "shell.js")).decode("utf-8")
     css = read(os.path.join(ASSETS, "style.css")).decode("utf-8")
     # the namespace name of MathML is an identifier for createElementNS, not an address that is loaded
     MATHML_NS = "http://www.w3.org/1998/Math/MathML"
@@ -117,12 +120,17 @@ def main():
     single = raw.decode("utf-8")
     h = lambda t: "'sha256-%s'" % base64.b64encode(hashlib.sha256(t.encode("utf-8")).digest()).decode()
     m = re.search(r'<meta http-equiv="Content-Security-Policy" content="([^"]*)">', single)
-    want = "default-src 'none'; script-src %s; style-src %s; base-uri 'none'; form-action 'none'" % (h(js), h(css))
+    want = "default-src 'none'; script-src %s 'wasm-unsafe-eval'; style-src %s; base-uri 'none'; form-action 'none'" % (h(js), h(css))
     if not m or m.group(1) != want:
         bad.append("page: the policy is not the expected one")
     pat = r'<script type="application/gzip" data-part="([^"]*)">([A-Za-z0-9+/=]*)</script>\n'
     parts = re.findall(pat, single)
     rest = re.sub(pat, "", single)
+    mod = r'<script type="application/gzip" id="viewer">([A-Za-z0-9+/=]*)</script>\n'
+    module = re.findall(mod, rest)
+    rest = re.sub(mod, "", rest)
+    if len(module) != 1 or gzip.decompress(base64.b64decode(module[0])) != read(os.path.join(ASSETS, "viewer.wasm")):
+        bad.append("page: the module embedded is not the one of this repository")
     if rest.count("<script") != 1 or "<script>" + js + "</script>" not in rest or "<style>" + css + "</style>" not in rest:
         bad.append("page: unexpected script or style (or not the application of this repository)")
     if re.search(r'\s(src|href|action|srcdoc)\s*=', rest.replace(js, "").replace(css, "")):

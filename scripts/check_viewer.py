@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks the drawing of the catalog page in a real browser engine (a check of this repository, not a product function).
 
-    python scripts/check_viewer.py <flowtract-catalog.html> <catalogs dir> [--browser <chrome, chromium or edge executable>]
+    python scripts/check_viewer.py <flowtract-catalog.html> <catalogs dir> --native <flowtract-viewer executable> [--browser <chrome, chromium or edge executable>]
 
 `scripts/check_catalog.py` checks the assembly of the page (policy, parts, digests, no markup from strings). This script
 checks what neither it nor a proof covers: the drawing by the page in a browser.
@@ -63,6 +63,9 @@ checks what neither it nor a proof covers: the drawing by the page in a browser.
    a place are counted. Not compared: general explanations, the folds of a counterexample that say more than its tables
    (values and steps, ground of the check), and what no catalog of the two pages contains. The abnormal cases come from
    the display samples, so both pages have to be checked.
+8. With --native (`lake build flowtract-viewer` in formal/): scripts/check_viewer_module.py replay, the comparison of the
+   module, the shell and the page in the browser with the Lean definitions. Without it the conditions of REQ-51 that rest
+   on it fail as not looked at.
 It is a finite check of the drawing in one browser engine; it does not judge whether a reading, a title or a state is right.
 Standard library only.
 """
@@ -101,6 +104,9 @@ KEPT = {
     "読み下しは、キーボードだけでも、部分から部分へ移り、語句の説明を開いて、元の語へ戻れる": ["keyboard", "further"],
     "変更された命題と定義の Lean の原文を、比較対象と現在とで左右に並べて、または 1 列で、違う部分に印を付けて読める": ["source"],
     "複数のプロジェクトのカタログを 1 つのページにまとめて、プロジェクトの間を移れる": ["projects"],
+    "原文の違いが 2 か所以上あるとき、次の違いと前の違いへ、順に移れる": ["changes"],
+    "画面に出ているものは、いつも、その時点の状態から形式仕様の定義が作ったページで、出ている操作はどれも選べる": ["replayed", "pages", "wired"],
+    "カタログのデータに何が書かれていても、画面で実行されるもの、外から読み込むもの、ページの外へ移るリンクにはならない": ["inert"],
 }
 # The texts of 7. belong to no single condition of REQ-51.
 ALWAYS = ["facts"]
@@ -259,13 +265,15 @@ def wanted(catalogs):
         # of every source text that is compared: one line of the older and one of the present text that differ
         before = {o["name"]: (o.get("source") or "").split("\n") for o in diff["diff"]["oldDecls"]} if diff else {}
         after = {x["name"]: (x.get("source") or "").split("\n") for x in decls}
+        runs = {n: sum(x[0] != "=" and (i == 0 or text[n][i - 1][0] == "=") for i, x in enumerate(text[n])) for n in text}
+        texts = sorted(text)[:3] + [n for n in sorted(text)[3:] if runs[n] > 1][:2]
         lines = {n: [next((before[n][x[1] - 1] for x in text[n] if x[0] in "~-" and before[n][x[1] - 1].strip()), None),
-                     next((after[n][x[2] - 1] for x in text[n] if x[0] in "~+" and after[n][x[2] - 1].strip()), None)] for n in sorted(text)[:3]}
+                     next((after[n][x[2] - 1] for x in text[n] if x[0] in "~+" and after[n][x[2] - 1].strip()), None)] for n in texts}
         marks = F.marks() if diff else {}
         out.append({"id": d.name, "screens": screens, "sources": F.sources(), "sideMarks": [[at[k], w] for k, w in marks.items() if k in at and w != "表示の文だけ"], "tables": tables[:2], "title": cat["project"]["title"] or d.name, "goals": goals, "reqs": reqs, "compared": diff is not None,
                     "flat": any(g["reqs"] and g["kind"] != "means" or g["kind"] == "means" and kind.get(g["parent"]) != "goal" for g in goals),
                     "anyFormal": any(reqs[k]["conds"] and any(c["formal"] for c in reqs[k]["conds"]) for g in goals for k in g["reqs"]),
-                    "changed": sorted({at[k] for k in changed if k in at}), "changedText": sorted(text)[:3], "changedLines": lines,
+                    "changed": sorted({at[k] for k in changed if k in at}), "changedText": texts, "changedLines": lines, "changedRuns": runs,
                     "changedWords": [n for n, rows in text.items() if any(x[0] == "~" for x in rows)],
                     "twins": twins[:3], "anyReading": one[:1], "formal": [s["name"] for r in cat["requirements"] for s in r["statements"] if s["name"]][:1], "phrases": sorted({x[1] for x in rd["phrases"]}) if rd else [],
                     "symbols": sorted({x["sym"] for x in cat.get("symbols") or []}), "modules": [m["name"] for m in cat["modules"]]})
@@ -326,6 +334,11 @@ def main(argv):
     if exe:
         navigation(html, exe)
         walk(html, catalogs, exe)
+        if "--native" in argv:
+            import check_viewer_module as module
+            module.replay([page, argv[argv.index("--native") + 1], "--browser", exe])
+            FAILS.extend(module.V.FAILS)
+            RAN.update(module.SEEN)
         kept(catalogs)
         res = drawn(html, exe)
         if res:

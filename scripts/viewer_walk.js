@@ -472,6 +472,27 @@
         });
         if (P.changedWords.indexOf(name) >= 0) ok('source', $$('del, ins', t).some(shown), name + ': no part of a line is marked, ' + mode);
       }
+      // from change to change: every one in turn, round to the first again, and back; which rows begin a change is read off the rows
+      for (mode of P.changedRuns[name] > 1 ? ['左右に並べる', '1 列にまとめる'] : []) {
+        button(mode, $('#main')).click(); await wait(80);
+        var differs = function (r) { return !!r && r.matches('tr') && (r.matches('.r, .a') || !!$('td.r, td.a', r)); };
+        var runs = $$('#main .dfile table tr').filter(function (r) { return differs(r) && !differs(r.previousElementSibling); }), n = P.changedRuns[name];
+        if (!ok('changes', runs.length === n, name + ': ' + runs.length + ' runs of changed rows are drawn, the data has ' + n + ', ' + mode)) continue;
+        var inView = function (r) { var x = r.getBoundingClientRect(), far = Math.abs((x.top + x.bottom) / 2 - window.innerHeight / 2), max = document.documentElement.scrollHeight - window.innerHeight;
+          return far <= 60 || (window.scrollY <= 1 || window.scrollY >= max - 1) && x.top >= 0 && x.bottom <= window.innerHeight; };
+        var step = async function (word, want) {
+          var b = button(word, $('#main')); if (!ok('changes', b, name + ': no button ' + word + ', ' + mode)) return;
+          b.click(); await wait(60);
+          ok('changes', inView(runs[want]), name + ': ' + word + ' does not lead to change ' + (want + 1) + ' of ' + n + ', ' + mode);
+        };
+        // the page remembers the change last gone to, also in the other form
+        var at0 = P.at1 && P.at1[name] || 0, m = Math.min(n, 12);
+        if (!P.at1) P.at1 = {};
+        for (var j = 0; j < m; j++) await step('次の変更', (at0 + j) % n);
+        for (j = m - 2; j >= 0; j--) await step('前の変更', (at0 + j) % n);
+        P.at1[name] = (at0 + 1) % n;
+        if (n <= 12) { for (j = 1; j < n; j++) await step('次の変更', (at0 + j) % n); await step('次の変更', at0); P.at1[name] = (at0 + 1) % n; }
+      }
       if (P.changedWords.indexOf(name) >= 0) ok('source', ways[0] < ways[1], name + ': a changed line does not stand beside its old form: ' + ways.join(' and ') + ' rows');
     }
     // every requirement that differs carries a mark with words in the list
