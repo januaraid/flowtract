@@ -191,9 +191,10 @@ def Model.run (m : Model) (E : RunWorld) (db : Database) (st : Nat → Step) : G
 def postGoal (m : Model) (all : List GoogleSql.Core.Contract) (rd : ReqDef) (as : List AssumptionDef) : Prop :=
   ∀ E db st, Runs m all as E db st → (m.run E db st).ok = true → rd.post db (m.run E db st).rows
 
-/-- 意味: 成功の保証の証明目標。対象になるどの実行にも起こりうるエラーが無く、できあがった対象は要件の文の条件を満たす。 -/
-def successGoal (m : Model) (all : List GoogleSql.Core.Contract) (rd : ReqDef) (as : List AssumptionDef) : Prop :=
-  ∀ E db st, Runs m all as E db st → (m.run E db st).errs = [] ∧ rd.post db (m.run E db st).rows
+/-- 意味: 成功の保証の命題の証明目標。対象になるどの実行にも、起こりうるエラーが無い。要件の文の条件については何も述べない。それは
+事後条件の命題が述べる。 -/
+def successGoal (m : Model) (all : List GoogleSql.Core.Contract) (_rd : ReqDef) (as : List AssumptionDef) : Prop :=
+  ∀ E db st, Runs m all as E db st → (m.run E db st).errs = []
 
 /-- 題名: 対象になるどの実行でも、エラーは起こりえず、実行は成功する
 
@@ -245,10 +246,8 @@ theorem goals_iff : runGoal m all as ∧ postGoal m all rd as ↔
     exact ⟨fun E db st hr => (h E db hr.world hr.input.1.fits hr.input.1.required hr.input st hr.sizes).1,
       fun E db st hr _ => (h E db hr.world hr.input.1.fits hr.input.1.required hr.input st hr.sizes).2⟩
 
-/-- 題名: 成功の保証は、同じ前提のもとでの正常実行と事後条件がともに成り立つことである -/
-theorem successGoal_iff : successGoal m all rd as ↔ runGoal m all as ∧ postGoal m all rd as :=
-  ⟨fun h => ⟨fun E db st hr => (h E db st hr).1, fun E db st hr _ => (h E db st hr).2⟩,
-   fun ⟨h1, h2⟩ E db st hr => ⟨h1 E db st hr, h2 E db st hr (h1.ok hr)⟩⟩
+/-- 題名: 成功の保証の証明目標は、文が何であっても、同じ前提のもとでの正常実行の証明目標と同じである -/
+theorem successGoal_iff_runGoal : successGoal m all rd as ↔ runGoal m all as := Iff.rfl
 
 theorem satGoal_iff : satGoal m all as ↔ Closure.Witness (m.decls all) m.required m.nodes m.target (assumeOf m as) :=
   ⟨fun ⟨E, db, st, h⟩ => ⟨E, db, st, h.world, h.input.1.fits, h.input.1.required, h.input, h.sizes⟩,
