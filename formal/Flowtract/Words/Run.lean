@@ -147,8 +147,6 @@ reading_phrase vrTargetRead (i : Translate.StepInput) (rep : Adapter.ReadReport)
     "{i}のコマンドラインが受け付けられ、成果物の読み取りが報告{rep}を届け、その対象の報告が{tr}である" := Translate.TargetRead i rep tr
 reading_phrase vrAnalyzerPinned (sha : ByteArray → String) (i : Translate.StepInput) :
     "{i}が伝える解析器・ランタイム・型の表は、固定したものと同じである（SHA-256 は{sha}で求める）" := Translate.AnalyzerPinned sha i
-reading_phrase vrSchemasRead (sha : ByteArray → String) (i : Translate.StepInput) (rep : Adapter.ReadReport) (tr : Adapter.TargetReport) (d : List Schema.Table) :
-    "{i}の変換は、読み取り（報告{rep}、対象{tr}）と解析器の照合を通り、スキーマの宣言を{d}と読んだ（SHA-256 は{sha}で求める）" := Translate.SchemasRead sha i rep tr d
 reading_phrase vrDependenciesReached (sha : ByteArray → String) (i : Translate.StepInput) (g : Dependency.Graph) (t : String) (c : List String) :
     "{i}の変換は、それより前の判定を通り、対象{t}の依存閉包{c}を依存グラフ{g}に照らす判定に至った（SHA-256 は{sha}で求める）"
   note "SQL が読むテーブルの名前についての、解析器の答えがそろっている。" := Translate.DependenciesReached sha i g t c

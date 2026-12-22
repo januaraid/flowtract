@@ -156,10 +156,6 @@ reading_phrase isExternalOf (cs : List Translate.ContractDecl) (n : String) : "{
 
 /-! ## The result of the translation -/
 
-reading_noun stepInputWord : "変換の入力"
-  note "コマンドラインの指定、成果物、宣言されたスキーマと契約、解析器の識別、これまでの解析器の答え。" := Translate.StepInput
-reading_noun deliveredWord : "変換の結果"
-  note "依存の順に並んだノードの形式モデル、入力テーブルの宣言、使う契約、順序だけの依存、来歴。" := Translate.Delivered
 reading_noun coreNodeWord : "変換済みのノード"
   note "名前、テーブルかビューかの別、実行計画、出力の列の名前と型、読むテーブル、呼ぶ外部の処理、もとの解析木。" := Translate.CoreNode
 reading_phrase coreNodeName (n : Translate.CoreNode) : "{n}のもとの名前" := n.name
@@ -168,9 +164,7 @@ reading_phrase coreNodeColumns (n : Translate.CoreNode) : "{n}の出力の列（
 reading_phrase coreNodeReads (n : Translate.CoreNode) : "{n}が読むテーブルの名前の一覧" := n.reads
 reading_phrase coreNodeCalls (n : Translate.CoreNode) : "{n}が呼ぶ外部の処理の一覧" := n.calls
 reading_phrase coreNodeStmt (n : Translate.CoreNode) : "{n}のもとの解析木" := n.stmt
-reading_phrase deliveredTarget (d : Translate.Delivered) : "{d}の対象テーブルの名前" := d.target
 reading_phrase deliveredNodes (d : Translate.Delivered) : "{d}のノードの並び" := d.nodes
-reading_phrase deliveredInputs (d : Translate.Delivered) : "{d}が読む外部の入力テーブルの宣言" := d.inputs
 reading_phrase deliveredContracts (d : Translate.Delivered) : "{d}で使う契約の一覧" := d.contracts
 reading_phrase deliveredUnused (d : Translate.Delivered) : "{d}で使わない契約の一覧"
   note "プロジェクトにはあるが、閉包のどのノードも相手を呼んでいない契約。" := d.unusedContracts
@@ -188,11 +182,8 @@ reading_phrase deliveredTreeDecls (d : Translate.Delivered) (cs : List Translate
 reading_phrase deliveredTrees (d : Translate.Delivered) : "{d}の各ノードの解析木の並び" := d.trees
 reading_phrase treeDeclsOf (ts : List Schema.Table) (cs : List Translate.ContractDecl) :
     "入力テーブル：{ts}と契約：{cs}から決まる、解析木の宣言" := Translate.treeDecls ts cs
-reading_phrase stepDone (f : Cli.Format) (toFile : Bool) (d : Translate.Delivered) :
+reading_phrase stepDoneAnswer (f : Cli.Format) (toFile : Bool) (d : Translate.Delivered) :
     "{d}を渡して終わる答え（出力の形式は{f}、ファイルへ書くかどうかは{toFile}）" := Translate.StepOutput.done f toFile d
-reading_phrase stepStopped (c : Cli.Outcome) (t : String) : "結果{c}と説明{t}だけを示して終わる答え" := Translate.StepOutput.stopped c t
-reading_phrase stepRefused (a : Adapter.Answer) : "成果物の読み取りの答え{a}を示して終わる答え" := Translate.StepOutput.refused a
-reading_phrase stepEndsWith (o : Translate.StepOutput) (n : Nat) : "{o}は、変換を渡さず、理由を示して終了コード{n}で終わる" := o.EndsWith n
 reading_phrase stepFixed (sha : ByteArray → String) (i : Translate.StepInput) :
     "{i}のうち、解析器の答えを見る前に決まる部分（SHA-256 は{sha}で求める）" := Translate.fixed sha i
 reading_phrase answersOf (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (env : Tree.Env)
@@ -200,37 +191,15 @@ reading_phrase answersOf (ds : Proto.Descriptors) (rs : List Translate.Response)
     "{s}は、ノード{node}の SQL：{sql}をテーブル：{tables}と契約：{cs}のもとで解析する要求への、{rs}にある答えを、{ds}と{env}で読んだものである"
   := Translate.Answers ds rs cs env tables node sql s
 
-/-! ## Input tables with every declared column -/
-
-reading_phrase fullTablesWord (U : Type) : "すべての列を持つ入力テーブル（値の意味を持たない列の中身の型は{U}）" := Translate.FullTables U
-reading_phrase fullKept {U : Type} (F : Translate.FullTables U) : "{F}から、値の意味を持つ列だけを残した入力データ" := F.kept
-reading_phrase fullStored {U : Type} (F : Translate.FullTables U) : "{F}を、解析木の側から見た内容" := F.stored
-reading_phrase fullFits {U : Type} (F : Translate.FullTables U) (ts : List Schema.Table) :
-    "{F}の行は、入力テーブル：{ts}に宣言された列のとおりに並んでいる" := F.Fits ts
 
 /-! ## Names of columns, and the points of the judgement -/
 
 reading_phrase isIdentOf (s : String) : "{s}が、英字か _ で始まり英数字と _ だけの名前かどうか" := Translate.isIdent s
 reading_phrase foldOf (s : String) : "{s}の大文字を小文字にそろえたもの" := Translate.fold s
-reading_phrase invocationFaultOf (o : List (String × String)) : "コマンドラインの指定{o}が誤っているときに終わる答え（誤りが無ければ値なし）" := Translate.invocationFault? o
-reading_phrase commandAccepted (i : Translate.StepInput) : "{i}のコマンドラインの指定は正しく、渡された項目と食い違わない" := Translate.CommandAccepted i
-reading_phrase targetRead (i : Translate.StepInput) (r : Adapter.ReadReport) (t : Adapter.TargetReport) :
-    "{i}の成果物の読み取りは、報告{r}と、その対象の報告{t}を届けている" := Translate.TargetRead i r t
-reading_phrase analyzerPinned (sha : ByteArray → String) (i : Translate.StepInput) :
-    "{i}の解析器、そのランタイム、型の表の識別は、固定したものと同じである（SHA-256 は{sha}で求める）" := Translate.AnalyzerPinned sha i
-reading_phrase schemasRead (sha : ByteArray → String) (i : Translate.StepInput) (r : Adapter.ReadReport) (t : Adapter.TargetReport)
+reading_phrase conversionSchemasRead (sha : ByteArray → String) (i : Translate.StepInput) (r : Adapter.ReadReport) (t : Adapter.TargetReport)
     (declared : List Schema.Table) (cs : List Translate.ContractDecl) :
     "{i}について、報告{r}と対象の報告{t}が届き、解析器の照合を通り、スキーマの宣言が{declared}、契約が{cs}と読めている（SHA-256 は{sha}で求める）"
   := Translate.SchemasRead sha i r t declared cs
-reading_phrase dependenciesReached (sha : ByteArray → String) (i : Translate.StepInput) (g : Dependency.Graph) (t : String) (c : List String) :
-    "{i}についての判定は、対象{t}の依存閉包{c}と依存グラフ{g}の照合まで進んでいる（SHA-256 は{sha}で求める）"
-  := Translate.DependenciesReached sha i g t c
-reading_phrase namesReached (sha : ByteArray → String) (i : Translate.StepInput) (n : String) (r : Translate.Request) :
-    "{i}についての判定は、ノード{n}が読むテーブルの名前を尋ねた要求{r}への答えを見るところまで進んでいる（SHA-256 は{sha}で求める）"
-  := Translate.NamesReached sha i n r
-reading_phrase analysisReached (sha : ByteArray → String) (i : Translate.StepInput) (n : String) (r : Translate.Request) :
-    "{i}についての判定は、ノード{n}の SQL の解析を求めた要求{r}への答えを見るところまで進んでいる（SHA-256 は{sha}で求める）"
-  := Translate.AnalysisReached sha i n r
 
 /-! ## Names of variables -/
 
@@ -240,7 +209,6 @@ reading_names Flowtract.GoogleSql.Core.Rel.answer_typed : "D" => "型の宣言",
 reading_names Flowtract.Translate.Delivered.Checked.wellTyped : "all" => "契約の定数"
 reading_names Flowtract.GoogleSql.Tree.read_constants : "sql" => "解析したSQL", "m" => "解析器の答え", "l" => "定数"
 reading_names Flowtract.GoogleSql.Tree.read_written : "sql" => "解析したSQL", "m" => "解析器の答え"
-reading_names Flowtract.GoogleSql.Tree.read_determines : "sql" => "一方のSQL", "sql'" => "もう一方のSQL", "m" => "一方の答え", "m'" => "もう一方の答え"
 reading_names Flowtract.GoogleSql.Tree.read_names : "sql" => "解析したSQL", "m" => "解析器の答え", "c" => "呼び出し"
 reading_names Flowtract.Translate.externs_not_builtin : "cs" => "契約の一覧", "s" => "組み込み関数の名前"
 reading_names Flowtract.Translate.context_unique : "cs" => "契約の一覧"
@@ -259,13 +227,5 @@ reading_names Flowtract.Translate.step_closure_exact : "sha" => "SHA-256の計�
 reading_names Flowtract.Translate.step_preserved : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧", "all" => "契約の定数", "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "post" => "要件の条件", "E'" => "もう一つの実行の世界", "res" => "実行の結果", "t" => "結果のテーブル"
 reading_names Flowtract.Translate.step_run : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧", "all" => "契約の定数", "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "E'" => "もう一つの実行の世界", "c" => "使う契約", "res" => "実行の結果"
 reading_names Flowtract.Translate.FullTables.ok : "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "ts" => "入力テーブルの宣言一覧", "cs" => "契約の一覧"
-reading_names Flowtract.Translate.step_stopped_exit : "sha" => "SHA-256の計算", "c" => "終わり方", "t" => "説明の文"
-reading_names Flowtract.Translate.step_dependencies_refused : "sha" => "SHA-256の計算", "g" => "依存グラフ", "target" => "対象の名前", "closure" => "依存の順"
-reading_names Flowtract.Translate.step_schema_missing_refused : "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "読めた宣言", "cs" => "契約の一覧", "s" => "外部の入力の名前", "t" => "宣言されたテーブル"
-reading_names Flowtract.Translate.step_analyzer_refused : "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告"
-reading_names Flowtract.Translate.step_rejection_refused : "sha" => "SHA-256の計算", "node" => "ノードの名前", "a" => "要求への答え", "payload" => "答えの内容"
-reading_names Flowtract.Translate.step_incremental_refused : "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "読めた宣言", "cs" => "契約の一覧", "s" => "外部の入力の名前", "t" => "宣言されたテーブル", "m" => "閉包のノードの名前", "raw" => "成果物のノード", "n" => "増分更新のノード"
-reading_names Flowtract.Translate.step_command_line_first : "sha" => "SHA-256の計算"
-reading_names Flowtract.Translate.step_reading_refused : "sha" => "SHA-256の計算"
 
 end Flowtract.Words
