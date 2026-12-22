@@ -27,8 +27,8 @@ reading_phrase vrRangeSupported (c : Checkers) (r : Request) : "{r}の処理が{
 
 /-! ## Results from another origin -/
 
-reading_phrase vrSameContent (t t' : Translate.Translation) : "変換の結果{t}と{t'}の内容（対象、ノード、入力テーブルのスキーマ）が同じである" := Verify.SameContent t t'
-reading_phrase vrInputFrom (i : Verify.Input) (t : Translate.Translation) (rv : Digest) : "{i}の変換の結果を{t}に、ソースの版を{rv}に置き換えた入力" := i.from t rv
+reading_phrase vrSameContent (t t' : Translate.Delivered) : "変換の結果{t}と{t'}の内容（対象、ノード、入力テーブルのスキーマ、契約）が同じである" := Verify.SameContent t t'
+reading_phrase vrInputFrom (i : Verify.Input) (t : Translate.Delivered) (rv : Digest) : "{i}の変換の結果を{t}に、ソースの版を{rv}に置き換えた入力" := i.from t rv
 reading_phrase vrDbtWithVersion (c : Adapter.Dbt.Compiled) (v : String) : "dbt のコンパイル結果{c}の、マニフェストの dbt の版の値だけを{v}に置き換えたもの" := c.withVersion v
 reading_noun vrRenderJson : "JSON の文字への書き出し（定義どおりのもの）" := @Translate.renderJson
 reading_noun vrRenderFast : "JSON の文字への書き出し（実行される高速なもの）" := @Translate.renderFast
@@ -59,7 +59,7 @@ reading_phrase vrCheckFailure (i : Verify.Input) : "{i}の検査で、検査そ�
   note "失敗が無ければ値なし。" := Verify.checkFailure i
 reading_phrase vrExpected (s : Spec.System) (e : Spec.Evidence) : "{s}について、証拠{e}の定理に求める形"
   note "証明の定理、充足可能性の定理に求める型の組。証拠が指す命題が無ければ値なし。" := Verify.expected s e
-reading_phrase vrWitnessHolds (i : Verify.Input) (L : ReqLib) (en : Verify.Entry) :
+reading_phrase vrWitnessHolds (i : Verify.Input) (L : Verify.Project) (en : Verify.Entry) :
     "{i}の{en}の充足可能性の定理について、{L}のもとで、カーネルの答えは正しい"
   note "受理された定理について、問うた充足可能性の目標が成り立つこと。" := en.WitnessHolds i L
 reading_phrase vrEntryGoal (e : Verify.Entry) : "{e}に割り当てた証明目標"
@@ -172,10 +172,6 @@ reading_names Flowtract.Verify.result_forms_agree : "row" => "命題の行", "it
 reading_names Flowtract.Verify.draftSetProblems_nil_iff : "target" => "指定した対象", "ds" => "下書きの一覧", "d" => "下書き", "x" => "一覧の要件体系"
 
 /-! ## Violations of an incremental update -/
-
-reading_phrase vrViolatesSuccess {α : Type} (sem : α → Semantics Database Table) (n : String) (P : NodeProgram α) (inc : Incremental α) (c : Verify.Update.UpdateCounterexample) :
-    "{c}は、ノード{n}（定義{P}、増分の宣言{inc}、クエリの意味{sem}）の正常実行に違反する"
-  note "その経路が許され、更新後の状態が成功ではないこと。" := Verify.Update.ViolatesSuccess sem n P inc c
 
 /-! ## The requirements themselves (`Flowtract.Traceability`) -/
 

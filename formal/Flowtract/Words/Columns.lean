@@ -35,7 +35,7 @@ reading_phrase ocReportDifferences (r : Report) : "{r}に載る、出力の列�
 reading_phrase ocReason : "出力の列の不一致という理由"
   note "SQL の出力の列が、仕様の述べる列と違う。証明が無いことではない。" := NotProvedReason.outputColumns
 reading_noun ocCondition : "SQL の出力の列が仕様の述べる列と一致することの条件" := VerifyCondition.outputColumns
-reading_phrase ocOfTranslation (t : Translate.Translation) (n : String) : "{t}から読む、{n}の出力の列の一覧" := outputColumnsOf t n
+reading_phrase ocOfTranslation (t : Translate.Delivered) (n : String) : "{t}から読む、{n}の出力の列の一覧" := outputColumnsOf t n
 
 reading_phrase ocStatedColumns (cs : List Spec.ConstInfo) (n : Lean.Name) : "{cs}にある要件の文{n}が述べる出力の列の一覧" := Spec.statedColumns cs n
 reading_phrase ocSystemColumns (cs : List Spec.ConstInfo) (s : Spec.System) : "{s}が述べる、定数の一覧{cs}から読む出力の列の一覧" := s.outputColumns cs
