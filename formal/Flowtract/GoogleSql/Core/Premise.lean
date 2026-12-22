@@ -34,7 +34,7 @@ end
 /-- 意味: 集計関数が測る大きさ。COUNT は行数、ARRAY_AGG は配列の長さ。 -/
 def AggFn.sizes : AggFn → List SizeKind
   | .countStar | .count | .countDistinct => [.count]
-  | .arrayAgg => [.length]
+  | .arrayAgg | .arrayAggBy .. => [.length]
   | _ => []
 
 def WinFn.sizes : WinFn → List SizeKind
@@ -201,8 +201,8 @@ theorem AggFn.size_errs (w : World) (s : Site) (ord : Shuffle Row) (rows : List 
   cases a <;> simp only [AggFn.run, AggFn.sizes]
   case countStar | count | countDistinct => exact sizeDen_sized _ _
   case sum => exact sumDen_sized _
-  case min | max | anyValue => exact .nil
-  case arrayAgg =>
+  case min | max | anyValue | stringAgg => exact .nil
+  case arrayAgg | arrayAggBy =>
     split
     · exact .nil
     · split
@@ -246,114 +246,147 @@ theorem append_sized {S : List SizeKind} {one : Nat → Cells → EDen} {more : 
   simp only [Den.append, Den.settle_errs]
   exact (hd.append (.flatMap fun _ _ => ho _ _)).append (.flatMap fun _ _ => ho _ _)
 
+/-- The sizes an operator measures itself, without those of its inputs. -/
+def Rel.ownSizes : Rel → List SizeKind
+  | .filter p _ => p.sizes
+  | .project es _ => Expr.sizesAll es
+  | .join _ _ _ on _ _ => on.sizes
+  | .agg keys aggs _ => Expr.sizesAll keys ++ aggs.flatMap fun a => a.fn.sizes ++ Expr.sizesAll a.args
+  | .window part order f args _ => Expr.sizesAll (part ++ order.map (·.1) ++ args) ++ f.sizes
+  | .unnest e _ _ => e.sizes
+  | .limit order _ _ => Expr.sizesAll (order.map (·.1))
+  | .call _ _ args _ => Expr.sizesAll args
+  | _ => []
+
+theorem Expr.sizesAll_append (es fs : List Expr) : Expr.sizesAll (es ++ fs) = Expr.sizesAll es ++ Expr.sizesAll fs := by
+  induction es with
+  | nil => rfl
+  | cons e es ih => simp only [List.cons_append, Expr.sizesAll, ih, List.append_assoc]
+
+/-- **One operator**: it adds errors of the sizes it measures itself, and no others. -/
+theorem Rel.size_step {w : World} {db : Database} {S : List SizeKind} : ∀ (q : Rel) {ch : Choice} {s : Site} {out : Cells},
+    (∀ x ∈ q.inputs s, Sized S (x.1.den w db (ch.kid x.2.1) x.2.2 out).errs) →
+    (∀ k m sub q', q = .apply k m sub q' → ∀ ch s out, Sized S (sub.den w db ch s out).errs) →
+    (∀ k ∈ q.ownSizes, k ∈ S) → Sized S (q.den w db ch s out).errs
+  | .scan n, _, _, _, _, _, _ => by unfold Rel.den; split <;> first | exact .nil | exact .single nofun
+  | .values _ _, _, _, _, _, _, _ => .nil
+  | .filter p q, ch, s, out, hi, _, ho => by
+    simp only [Rel.den, Den.filter, Den.settle_errs]
+    exact (hi _ List.mem_cons_self).append (errsOne_sized.mono ho)
+  | .project es q, ch, s, out, hi, _, ho => by
+    simp only [Rel.den, Den.project, Den.settle_errs]
+    exact (hi _ List.mem_cons_self).append (errsOn_sized.mono ho)
+  | .join k wl wr on l r, ch, s, out, hi, _, ho => by
+    simp only [Rel.den, Den.join]
+    exact ((hi _ List.mem_cons_self).append (hi _ (List.mem_cons_of_mem _ List.mem_cons_self))).append (errsOne_sized.mono ho)
+  | .agg keys aggs q, ch, s, out, hi, _, ho => by
+    have hrun : ∀ a ∈ aggSpec w aggs ch s out, ∀ i rows, Sized S (a.2 i rows).errs := by
+      intro a ha i rows
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.1 ha
+      exact (AggFn.size_errs _ _ _ _ _).mono fun k hk => ho k (List.mem_append_right _
+        (List.mem_flatMap.2 ⟨x.1, List.fst_mem_of_mem_zipIdx hx, List.mem_append_left _ hk⟩))
+    have hargs : ∀ cs, Sized S (errsOn (exprsOf w.env out keys ++ (aggSpec w aggs ch s out).args) cs) := by
+      intro cs
+      refine .flatMap fun c hc => .flatMap fun f hf => ?_
+      rcases List.mem_append.1 hf with hf | hf
+      · obtain ⟨e, he, rfl⟩ := List.mem_map.1 hf
+        exact (e.size_errs w.env out c).mono fun k hk => ho k (List.mem_append_left _ (sizesAll_mem he k hk))
+      · obtain ⟨a, ha, hf⟩ := List.mem_flatMap.1 hf
+        obtain ⟨x, hx, rfl⟩ := List.mem_map.1 ha
+        obtain ⟨e, he, rfl⟩ := List.mem_map.1 hf
+        exact (e.size_errs w.env out c).mono fun k hk => ho k (List.mem_append_right _
+          (List.mem_flatMap.2 ⟨x.1, List.fst_mem_of_mem_zipIdx hx, List.mem_append_right _ (sizesAll_mem he k hk)⟩))
+    simp only [Rel.den, Den.agg, Den.settle_errs, List.append_assoc]
+    refine (hi _ List.mem_cons_self).append ((hargs _).append (.append (.flatMap fun x hx => .flatMap fun d hd => ?_)
+      (.flatMap fun x hx => .flatMap fun d hd => ?_)))
+    · obtain ⟨y, -, rfl⟩ := List.mem_map.1 hx
+      obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hd
+      exact hrun a ha _ _
+    · obtain ⟨y, -, rfl⟩ := List.mem_map.1 hx
+      obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hd
+      exact onCellRows_sized fun rows => hrun a ha _ _
+  | .window part order f args q, ch, s, out, hi, _, ho => by
+    have hw : ∀ {α β : Type} [DecidableEq β] (p : α → β) (ord : α → Row) (dirs : List Dir) (sh : Nat → Shuffle α)
+        (g : Nat → List α → Nat → EDen) (n : Nat → Nat) (rows : List α), (∀ j l i, Sized f.sizes (g j l i).errs) →
+        Sized S ((Den.windowOf p ord dirs sh g n rows).flatMap (·.2.errs)) := by
+      intro α β _ p ord dirs sh g n rows hg
+      refine .flatMap fun x hx => ?_
+      obtain ⟨y, -, hx⟩ := List.mem_flatMap.1 hx
+      obtain ⟨z, -, rfl⟩ := List.mem_map.1 hx
+      exact (hg _ _ _).mono fun k hk => ho k (List.mem_append_right _ hk)
+    have happ : exprsOf w.env out part ++ exprsOf w.env out (order.map (·.1)) ++ exprsOf w.env out args =
+        exprsOf w.env out (part ++ order.map (·.1) ++ args) := by simp only [exprsOf, List.map_append]
+    simp only [Rel.den, Den.window, Den.settle_errs, happ]
+    exact .append (.append (.append (hi _ List.mem_cons_self) (errsOn_sized.mono fun k hk => ho k (List.mem_append_left _ hk)))
+      (hw _ _ _ _ _ _ _ fun j l i => WinFn.size_errs _ _ _ _ _ _))
+      (hw _ _ _ _ _ _ _ fun j l i => onCellRows_sized fun rows => WinFn.size_errs _ _ _ _ _ _)
+  | .unnest e _ q, ch, s, out, hi, _, ho => by
+    simp only [Rel.den, Den.unnest, Den.settle_errs]
+    exact (hi _ List.mem_cons_self).append (errsOne_sized.mono ho)
+  | .union l r, ch, s, out, hi, _, _ => by
+    simp only [Rel.den, Den.union]
+    exact (hi _ List.mem_cons_self).append (hi _ (List.mem_cons_of_mem _ List.mem_cons_self))
+  | .distinct q, ch, s, out, hi, _, _ => hi _ List.mem_cons_self
+  | .limit order n q, ch, s, out, hi, _, ho => by
+    simp only [Rel.den, Den.limit, Den.settle_errs]
+    exact (hi _ List.mem_cons_self).append (errsOn_sized.mono ho)
+  | .apply k n sub q, ch, s, out, hi, hs, _ => by
+    simp only [Rel.den, Den.apply]
+    exact (append_sized (hi _ List.mem_cons_self) fun i c => subVal_sized (hs _ _ _ _ rfl _ _ _)).append (hs _ _ _ _ rfl _ _ _)
+  | .call f consts args q, ch, s, out, hi, _, ho => by
+    simp only [Rel.den, Den.call]
+    refine (append_sized (hi _ List.mem_cons_self) fun i c => ?_).append (errsOn_sized.mono ho)
+    split
+    · exact oneValue_sized _
+    · exact .nil
+  | .rowwise f consts n q, ch, s, out, hi, _, _ => by
+    simp only [Rel.den, Den.rowwise]
+    refine ((hi _ List.mem_cons_self).append (.flatMap fun x _ => extErrs_sized _)).append (.flatMap fun x _ => ?_)
+    unfold Den.rowwiseErrs; split
+    · exact extErrs_sized _
+    · exact .nil
+  | .table f consts q, ch, s, out, hi, _, _ => by
+    simp only [Rel.den, Den.table]
+    exact ((hi _ List.mem_cons_self).append (extErrs_sized _)).append (extErrs_sized _)
+
+theorem Rel.ownSizes_sub (q : Rel) : ∀ k ∈ q.ownSizes, k ∈ q.sizes := by
+  intro k hk
+  cases q
+  case window =>
+    simp only [Rel.ownSizes, Rel.sizes, Expr.sizesAll_append, List.mem_append] at hk ⊢
+    rcases hk with ((h | h) | h) | h <;> simp [h]
+  case agg =>
+    simp only [Rel.ownSizes, Rel.sizes, List.mem_append] at hk ⊢
+    rcases hk with h | h <;> simp only [h, or_true, true_or]
+  all_goals first
+    | cases hk
+    | exact List.mem_append_right _ hk
+
 /-- **Only the listed sizes can be exceeded.** If the plan has no operation that measures the
 kind `k`, no run has an error of the kind `k`. No condition on the tables or on the world.
 
 **大きさのエラーは、`Rel.sizes` に挙がった種類のものしか起こらない。** 挙がっていない種類について、前提は要らない。 -/
 theorem Rel.size_errs (w : World) (db : Database) : ∀ (q : Rel) (ch : Choice) (s : Site) (out : Cells),
-    Sized q.sizes (q.den w db ch s out).errs
-  | .scan n, _, _, _ => by unfold Rel.den; split <;> first | exact .nil | exact .single nofun
-  | .values _ _, _, _, _ => .nil
-  | .filter p q, ch, s, out => by
-    simp only [Rel.den, Den.filter, Den.settle_errs, Rel.sizes]
-    exact ((q.size_errs w db _ _ _).mono fun _ => List.mem_append_left _).append
-      (errsOne_sized.mono fun _ => List.mem_append_right _)
-  | .project es q, ch, s, out => by
-    simp only [Rel.den, Den.project, Den.settle_errs, Rel.sizes]
-    exact ((q.size_errs w db _ _ _).mono fun _ => List.mem_append_left _).append
-      (errsOn_sized.mono fun _ => List.mem_append_right _)
-  | .join k wl wr on l r, ch, s, out => by
-    simp only [Rel.den, Den.join, Rel.sizes]
-    exact (((l.size_errs w db _ _ _).mono fun k hk => List.mem_append_left _ (List.mem_append_left _ hk)).append
-      ((r.size_errs w db _ _ _).mono fun k hk => List.mem_append_left _ (List.mem_append_right _ hk))).append
-      (errsOne_sized.mono fun _ => List.mem_append_right _)
-  | .agg keys aggs q, ch, s, out => by
-    have hrun : ∀ a ∈ aggSpec w aggs ch s out, ∀ i rows,
-        Sized (aggs.flatMap fun a => a.fn.sizes ++ Expr.sizesAll a.args) (a.2 i rows).errs := by
-      intro a ha i rows
-      obtain ⟨x, hx, rfl⟩ := List.mem_map.1 ha
-      exact (AggFn.size_errs _ _ _ _ _).mono fun k hk =>
-        List.mem_flatMap.2 ⟨x.1, List.fst_mem_of_mem_zipIdx hx, List.mem_append_left _ hk⟩
-    have hargs : ∀ cs, Sized (Expr.sizesAll keys ++ aggs.flatMap fun a => a.fn.sizes ++ Expr.sizesAll a.args)
-        (errsOn (exprsOf w.env out keys ++ (aggSpec w aggs ch s out).args) cs) := by
-      intro cs
-      refine .flatMap fun c hc => .flatMap fun f hf => ?_
-      rcases List.mem_append.1 hf with hf | hf
-      · obtain ⟨e, he, rfl⟩ := List.mem_map.1 hf
-        exact (e.size_errs w.env out c).mono fun k hk => List.mem_append_left _ (sizesAll_mem he k hk)
-      · obtain ⟨a, ha, hf⟩ := List.mem_flatMap.1 hf
-        obtain ⟨x, hx, rfl⟩ := List.mem_map.1 ha
-        obtain ⟨e, he, rfl⟩ := List.mem_map.1 hf
-        exact (e.size_errs w.env out c).mono fun k hk => List.mem_append_right _
-          (List.mem_flatMap.2 ⟨x.1, List.fst_mem_of_mem_zipIdx hx, List.mem_append_right _ (sizesAll_mem he k hk)⟩)
-    simp only [Rel.den, Den.agg, Den.settle_errs, Rel.sizes, List.append_assoc]
-    refine ((q.size_errs w db _ _ _).mono fun _ => List.mem_append_left _).append
-      (((hargs _).mono fun _ => List.mem_append_right _).append (.append (.flatMap fun x hx => .flatMap fun d hd => ?_)
-        (.flatMap fun x hx => .flatMap fun d hd => ?_)))
-    · obtain ⟨y, -, rfl⟩ := List.mem_map.1 hx
-      obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hd
-      exact (hrun a ha _ _).mono fun k hk => List.mem_append_right _ (List.mem_append_right _ hk)
-    · obtain ⟨y, -, rfl⟩ := List.mem_map.1 hx
-      obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hd
-      exact onCellRows_sized fun rows => (hrun a ha _ _).mono fun k hk => List.mem_append_right _ (List.mem_append_right _ hk)
-  | .window part order f args q, ch, s, out => by
-    have hw : ∀ {α β : Type} [DecidableEq β] (p : α → β) (ord : α → Row) (dirs : List Dir) (sh : Nat → Shuffle α)
-        (g : Nat → List α → Nat → EDen) (n : Nat → Nat) (rows : List α), (∀ j l i, Sized f.sizes (g j l i).errs) →
-        Sized f.sizes ((Den.windowOf p ord dirs sh g n rows).flatMap (·.2.errs)) := by
-      intro α β _ p ord dirs sh g n rows hg
-      refine .flatMap fun x hx => ?_
-      obtain ⟨y, -, hx⟩ := List.mem_flatMap.1 hx
-      obtain ⟨z, -, rfl⟩ := List.mem_map.1 hx
-      exact hg _ _ _
-    have happ : exprsOf w.env out part ++ exprsOf w.env out (order.map (·.1)) ++ exprsOf w.env out args =
-        exprsOf w.env out (part ++ order.map (·.1) ++ args) := by simp only [exprsOf, List.map_append]
-    have hall : ∀ es fs : List Expr, Expr.sizesAll (es ++ fs) = Expr.sizesAll es ++ Expr.sizesAll fs := by
-      intro es fs
-      induction es with
-      | nil => rfl
-      | cons e es ih => simp only [List.cons_append, Expr.sizesAll, ih, List.append_assoc]
-    simp only [Rel.den, Den.window, Den.settle_errs, happ, Rel.sizes]
-    refine .append (.append (.append ?_ ?_) ?_) ?_
-    · exact (q.size_errs w db _ _ _).mono fun k hk => by simp [hk]
-    · refine (errsOn_sized (es := part ++ order.map (·.1) ++ args)).mono fun k hk => ?_
-      simp only [hall, List.mem_append] at hk ⊢
-      rcases hk with (hk | hk) | hk <;> simp [hk]
-    · exact (hw _ _ _ _ _ _ _ fun j l i => WinFn.size_errs _ _ _ _ _ _).mono fun k hk => List.mem_append_right _ hk
-    · exact (hw _ _ _ _ _ _ _ fun j l i => onCellRows_sized fun rows => WinFn.size_errs _ _ _ _ _ _).mono fun k hk =>
-        List.mem_append_right _ hk
-  | .unnest e _ q, ch, s, out => by
-    simp only [Rel.den, Den.unnest, Den.settle_errs, Rel.sizes]
-    exact ((q.size_errs w db _ _ _).mono fun _ => List.mem_append_left _).append
-      (errsOne_sized.mono fun _ => List.mem_append_right _)
-  | .union l r, ch, s, out => by
-    simp only [Rel.den, Den.union, Rel.sizes]
-    exact ((l.size_errs w db _ _ _).mono fun _ => List.mem_append_left _).append
-      ((r.size_errs w db _ _ _).mono fun _ => List.mem_append_right _)
-  | .distinct q, ch, s, out => q.size_errs w db _ _ _
-  | .limit order n q, ch, s, out => by
-    simp only [Rel.den, Den.limit, Den.settle_errs, Rel.sizes]
-    exact ((q.size_errs w db _ _ _).mono fun _ => List.mem_append_left _).append
-      (errsOn_sized.mono fun _ => List.mem_append_right _)
-  | .apply k n sub q, ch, s, out => by
-    simp only [Rel.den, Den.apply, Rel.sizes]
-    exact (append_sized ((q.size_errs w db _ _ _).mono fun _ => List.mem_append_left _) fun i c =>
-      subVal_sized ((sub.size_errs w db _ _ _).mono fun _ => List.mem_append_right _)).append
-      ((sub.size_errs w db _ _ _).mono fun _ => List.mem_append_right _)
-  | .call f consts args q, ch, s, out => by
-    simp only [Rel.den, Den.call, Rel.sizes]
-    refine (append_sized ((q.size_errs w db _ _ _).mono fun _ => List.mem_append_left _) fun i c => ?_).append
-      (errsOn_sized.mono fun _ => List.mem_append_right _)
-    split
-    · exact oneValue_sized _
-    · exact .nil
-  | .rowwise f consts n q, ch, s, out => by
-    simp only [Rel.den, Den.rowwise, Rel.sizes]
-    refine ((q.size_errs w db _ _ _).append (.flatMap fun x _ => extErrs_sized _)).append (.flatMap fun x _ => ?_)
-    unfold Den.rowwiseErrs; split
-    · exact extErrs_sized _
-    · exact .nil
-  | .table f consts q, ch, s, out => by
-    simp only [Rel.den, Den.table, Rel.sizes]
-    exact ((q.size_errs w db _ _ _).append (extErrs_sized _)).append (extErrs_sized _)
+    Sized q.sizes (q.den w db ch s out).errs := by
+  intro q
+  induction q with
+  | scan | values => intro ch s out; exact Rel.size_step _ nofun nofun (Rel.ownSizes_sub _)
+  | join k wl wr on l r hl hr | union l r hl hr =>
+    intro ch s out
+    refine Rel.size_step _ (fun x hx => ?_) nofun (Rel.ownSizes_sub _)
+    simp only [Rel.inputs, List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl
+    · exact (hl _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
+    · exact (hr _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
+  | apply k n sub q hs hq =>
+    intro ch s out
+    refine Rel.size_step _ (fun x hx => ?_) (fun _ _ _ _ e _ _ _ => ?_) (Rel.ownSizes_sub _)
+    · cases List.mem_singleton.1 hx; exact (hq _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
+    · cases e; exact (hs _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
+  | _ =>
+    rename_i hq
+    intro ch s out
+    refine Rel.size_step _ (fun x hx => ?_) nofun (Rel.ownSizes_sub _)
+    cases List.mem_singleton.1 hx; exact (hq _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
 
 end Flowtract.GoogleSql.Core
