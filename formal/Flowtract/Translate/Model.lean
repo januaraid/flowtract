@@ -201,16 +201,8 @@ def droppedReason (c : Schema.Column) : String :=
 
 /-! ## JSON -/
 
-/-- 意味: 文字列を、JSON の文字列として書いたもの。引用符、逆斜線、制御文字（U+0000〜U+001F）を
-すべてエスケープする。 -/
-def quote (s : String) : String :=
-  let hex (n : Nat) : Char := if n < 10 then Char.ofNat (48 + n) else Char.ofNat (87 + n)
-  "\"" ++ String.join (s.toList.map fun c =>
-    if c = '"' then "\\\"" else if c = '\\' then "\\\\" else if c = '\n' then "\\n"
-    else if c = '\r' then "\\r" else if c = '\t' then "\\t"
-    else if c.toNat < 32 then
-      "\\u00" ++ String.singleton (hex (c.toNat / 16)) ++ String.singleton (hex (c.toNat % 16))
-    else String.singleton c) ++ "\""
+/-- 意味: 文字列を、JSON の文字列として書いたもの（`Json.quote`）。 -/
+def quote (s : String) : String := Json.quote s
 
 mutual
 /-- 意味: JSON の値を、1 行の文字として書いたもの。オブジェクトの項目は与えられた順。 -/

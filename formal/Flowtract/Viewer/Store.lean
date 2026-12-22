@@ -16,7 +16,6 @@ structure Store where
   /-- The parts the page carries, by path. -/
   has : HashMap String Unit := ∅
   bytes : HashMap String ByteArray := ∅
-  asked : HashMap String Unit := ∅
   /-- Parts that could not be read, with the reason. -/
   failed : HashMap String String := ∅
   list : List Json := []
@@ -30,6 +29,7 @@ namespace Store
 def base (id : String) : String := "projects/" ++ id ++ "/"
 def catalogOf (id : String) : String := base id ++ "catalog.json"
 
+def unread (path : String) : String := "データの部品を展開できません（壊れている可能性があります）: " ++ path
 def noPart (path : String) : String := "このページに無い部品: " ++ path
 
 /-- What is asked of the parts: the value is there, it needs parts that are not read yet, or it cannot be had. -/
@@ -51,6 +51,11 @@ of parts, which the page does not use, as the last members (`scripts/check_catal
 def catalog (b : ByteArray) : Json :=
   .obj ((Bytes.membersTo "index" b 0).map fun (k, i) => (k, Bytes.value b i))
 
+/-- Whether a catalog has what every catalog has, in the form it has there. -/
+def shaped (cat : Json) : Bool :=
+  let list (k : String) : Bool := match J.get cat k with | .arr _ => true | _ => false
+  (J.get cat "project").isObj && (J.get cat "conditionCounts").isObj && ["requirements", "goals", "goalItems"].all list
+
 /-- A project, once its catalog, its vocabulary, its saved results and its difference are read. -/
 def project (s : Store) (id : String) : Asked Project :=
   match s.projects[id]? with
@@ -70,6 +75,7 @@ def project (s : Store) (id : String) : Asked Project :=
     | .load ps => .load ps
     | .is b =>
       let cat := catalog b
+      if !shaped cat then .broken (unread (catalogOf id)) else
       let results := J.s cat "savedResults"
       let paths := (if words? then [words] else []) ++ (if results != "" then [base id ++ results] else [])
         ++ (if J.has (J.get cat "project") "compared" then [base id ++ "diff.json"] else [])

@@ -16,7 +16,7 @@ theorem settleProject_shown (a : App) : a.settleProject.shown = a.shown := by
   all_goals first | rfl | (cases a.reveal <;> rfl) | (dsimp only; split <;> rfl)
 
 theorem settle_shown : ∀ (n : Nat) (a : App), (App.settle n a).1.shown = a.shown
-  | 0, _ => rfl
+  | 0, a => settleProject_shown a
   | n + 1, a => by
     unfold App.settle
     simp only

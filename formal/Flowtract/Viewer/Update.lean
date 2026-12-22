@@ -53,7 +53,8 @@ inductive Aim where
 inductive Msg where
   | start (parts : List String) (hash : String) (state : Json) (window : Nat) (kept : List (String × String))
   | part (path : String) (bytes : ByteArray)
-  | fail (path why : String)
+  /-- A part cannot be expanded, or it is not a JSON text. -/
+  | fail (path : String)
   | again
   | click (p : Path)
   /-- The browser itself opened or closed a block (a search in the page does). -/
@@ -77,6 +78,8 @@ structure App where
   ui : Ui := {}
   hash : String := ""
   store : Store := {}
+  /-- The parts asked for that are not there yet. -/
+  asked : Std.HashMap String Unit := ∅
   /-- The page without its marks, and what the browser holds. -/
   base : Node := .el .div [.id "app"] {} []
   shown : Node := .el .div [.id "app"] {} []
@@ -177,6 +180,31 @@ def Node.fills (broken : List (Need × String)) : List Node → List Node
   | k :: ks => k.fill broken :: Node.fills broken ks
 end
 
+mutual
+def Node.fillRun (broken : List (Need × String)) : Node → Node
+  | .el t as on ks => .el t as on (Node.fillsRun broken ks [])
+  | .wait ns => match ns.findSome? (broken.lookup ·) with
+    | some why => Viewer.el .span [tn why] "warn"
+    | none => .wait ns
+  | .text s => .text s
+def Node.fillsRun (broken : List (Need × String)) : List Node → List Node → List Node
+  | [], acc => acc.reverse
+  | k :: ks, acc => Node.fillsRun broken ks (k.fillRun broken :: acc)
+end
+
+mutual
+theorem fillRun_eq (b : List (Need × String)) : ∀ k : Node, k.fillRun b = k.fill b
+  | .text _ => by simp only [Node.fillRun, Node.fill]
+  | .wait _ => by simp only [Node.fillRun, Node.fill]
+  | .el _ _ _ ks => by simp [Node.fillRun, Node.fill, fillsRun_eq b ks]
+theorem fillsRun_eq (b : List (Need × String)) : ∀ ks acc : List Node, Node.fillsRun b ks acc = acc.reverse ++ Node.fills b ks
+  | [], _ => by simp [Node.fillsRun, Node.fills]
+  | k :: ks, _ => by simp [Node.fillsRun, Node.fills, fillRun_eq b k, fillsRun_eq b ks]
+end
+
+/-- As it runs: no step of the stack per element beside another. -/
+@[csimp] theorem fill_run : @Node.fill = @Node.fillRun := by funext b k; exact (fillRun_eq b k).symm
+
 /-! ## The page of the state -/
 
 def noProject : Project := Project.of "" .null none none none
@@ -245,15 +273,18 @@ def Found.add (now : Bool) (f : Found) (need : Need) : Found :=
 
 def App.seek (a : App) : Found := (a.page.needs ∅).fold (Found.add a.names) { store := a.store, load := a.view.2.2 }
 
+/-- The page of the state; a place whose data cannot be had says why. -/
+def App.make (a : App) (br : List (Need × String)) : App := { a with base := if br.isEmpty then a.page else a.page.fill br }
+
 /-- Takes what the page asks for out of the parts that are there, until it asks for nothing or only for parts to come. The
 result: the page, the parts to load, and whether the list of names has to be made first. -/
 def App.settle : Nat → App → App × List String × Bool
-  | 0, a => ({ a with base := a.page }, [], false)
+  -- there may be more to take out: the rest after the browser has drawn
+  | 0, a => (let a := a.settleProject; a.make a.seek.broken, [], true)
   | n + 1, a =>
     let a := a.settleProject
     let f := a.seek
-    if f.more then App.settle n { a with store := f.store } else
-      ({ a with store := f.store, base := if f.broken.isEmpty then a.page else a.page.fill f.broken }, f.load.eraseDups, f.names)
+    if f.more then App.settle n { a with store := f.store } else (a.make f.broken, f.load.eraseDups, f.names)
 
 /-! ## What is due when the page is there -/
 
@@ -289,8 +320,8 @@ def App.rememberCmd (a : App) : List Cmd := if a.drawn then [.remember a.hash a.
 /-- The page after a change of the state: everything that is there is read, the rest asked for, the position found. -/
 def App.refresh (a : App) : App × List Cmd :=
   let (a, load, names) := App.settle 64 a
-  let ask := load.filter fun p => !a.store.asked.contains p
-  let a := { a with store.asked := ask.foldl (fun m p => m.insert p ()) a.store.asked }
+  let ask := load.filter fun p => !a.asked.contains p
+  let a := { a with asked := ask.foldl (fun m p => m.insert p ()) a.asked }
   let there := match a.view.1 with | .coming => false | _ => true
   let whole := there && load.isEmpty && !names
   let first := a.fresh && there
@@ -537,8 +568,8 @@ def update (a : App) : Msg → App × Answer
   | .part path bytes =>
     let s := a.store
     let s := if path = "projects.json" then { s with list := J.l (Bytes.value bytes 0) "projects" } else s
-    { a with store := { s with bytes := s.bytes.insert path bytes, asked := s.asked.erase path } } |>.answer .page
-  | .fail path why => { a with store.failed := a.store.failed.insert path why, store.asked := a.store.asked.erase path } |>.answer .page
+    { a with store := { s with bytes := s.bytes.insert path bytes }, asked := a.asked.erase path } |>.answer .page
+  | .fail path => { a with store.failed := a.store.failed.insert path (Store.unread path), asked := a.asked.erase path } |>.answer .page
   | .again => { a with names := true } |>.answer .page
   | .click p => a.choose p
   | .toggle p o => match a.base.at' p, (a.base.at' p).bind (·.on.block) with

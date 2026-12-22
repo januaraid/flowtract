@@ -11,10 +11,21 @@ namespace Flowtract.Viewer
 
 open Flowtract.Adapter (Json)
 
-/-- An element or a text is part of a page. -/
+/-- Whether an element itself is out of sight. -/
+def Node.hides : Node → Bool
+  | .el _ as _ _ => as.any Attr.isHide
+  | _ => false
+
+/-- The children a reader sees: none of an element out of sight, the heading alone of a closed block. -/
+def seen (t : Tag) (as : List Attr) (ks : List Node) : List Node :=
+  if as.any Attr.isHide then [] else if t == .details && !as.any Attr.isOpened then ks.take 1 else ks
+
+/-- 意味: 部分がページの中にあり、隠れていないこと。隠された要素の中のものと、閉じた塊の見出しのほかのものは、含まない。
+
+An element or a text is on a page, in sight: neither hidden nor inside a closed block. -/
 inductive Has : Node → Node → Prop
-  | here (n : Node) : Has n n
-  | kid {t : Tag} {as : List Attr} {on : On} {ks : List Node} {k x : Node} : k ∈ ks → Has k x → Has (.el t as on ks) x
+  | here (n : Node) (h : n.hides = false) : Has n n
+  | kid {t : Tag} {as : List Attr} {on : On} {ks : List Node} {k x : Node} : k ∈ seen t as ks → Has k x → Has (.el t as on ks) x
 
 /-- The page offers an operation: an element of it carries the operation. -/
 def Offers (n : Node) (x : Act) : Prop := ∃ e, Has n e ∧ x ∈ e.on.click
@@ -23,8 +34,27 @@ def Links (n : Node) (r : Route) : Prop := ∃ e, Has n e ∧ .href r ∈ e.attr
 /-- The page has a piece of text. -/
 def Says (n : Node) (s : String) : Prop := Has n (.text s)
 
-theorem has_el {t : Tag} {kids : H} {cls : String} {as : List Attr} {on : On} {k x : Node} (h : k ∈ kids) (hx : Has k x) :
-    Has (el t kids cls as on) x := .kid h hx
+/-- An element whose children are out of sight. -/
+def shut (t : Tag) (as : List Attr) : Bool := as.any Attr.isHide || (t == .details && !as.any Attr.isOpened)
+
+theorem seen_open {t : Tag} {as : List Attr} (ks : List Node) (h : shut t as = false) : seen t as ks = ks := by
+  simp only [shut, Bool.or_eq_false_iff] at h; simp [seen, h.1, h.2]
+
+theorem any_cls (f : Attr → Bool) (hf : ∀ s a b, f (.cls s a b) = false) (cls : String) (as : List Attr) :
+    (if cls = "" then as else .cls cls false false :: as).any f = as.any f := by split <;> simp [hf]
+
+theorem has_kid {t : Tag} {kids : H} {as : List Attr} {on : On} {k x : Node} (h : k ∈ kids) (hx : Has k x) (hs : shut t as = false := by rfl) :
+    Has (.el t as on kids) x := .kid (by rw [seen_open kids hs]; exact h) hx
+
+theorem has_el {t : Tag} {kids : H} {cls : String} {as : List Attr} {on : On} {k x : Node} (h : k ∈ kids) (hx : Has k x)
+    (hs : shut t as = false := by rfl) : Has (el t kids cls as on) x :=
+  has_kid h hx (by unfold shut at hs ⊢; rw [any_cls _ (fun _ _ _ => rfl), any_cls _ (fun _ _ _ => rfl)]; exact hs)
+
+/-- An element made without the attribute that hides it is in sight. -/
+theorem has_self {t : Tag} {kids : H} {cls : String} {as : List Attr} {on : On} (hs : as.any Attr.isHide = false := by rfl) :
+    Has (el t kids cls as on) (el t kids cls as on) := .here _ (by simp only [el, Node.hides]; rw [any_cls _ (fun _ _ _ => rfl)]; exact hs)
+
+theorem has_text (s : String) : Has (.text s) (.text s) := .here _ rfl
 
 theorem Has.trans {a b c : Node} (h : Has a b) (h' : Has b c) : Has a c := by
   induction h with
@@ -40,12 +70,28 @@ theorem fills_mem (b : List (Need × String)) : ∀ (ks : List Node) (k : Node),
   | _ :: _, _, .head _ => by simp [Node.fills]
   | _ :: ks, k, .tail _ h => by simp [Node.fills, fills_mem b ks k h]
 
+theorem fills_seen (b : List (Need × String)) (t : Tag) (as : List Attr) (ks : List Node) (k : Node) (h : k ∈ seen t as ks) :
+    k.fill b ∈ seen t as (Node.fills b ks) := by
+  unfold seen at h ⊢; split
+  · rename_i h1; simp [h1] at h
+  · rename_i h1; simp only [h1, Bool.false_eq_true, ite_false] at h; split
+    · rename_i h2; simp only [h2, ite_true] at h
+      cases ks with
+      | nil => simp at h
+      | cons x xs => simp at h; subst h; simp [Node.fills]
+    · rename_i h2; simp only [h2, Bool.false_eq_true, ite_false] at h; exact fills_mem b ks k h
+
+theorem hides_fill (b : List (Need × String)) (n : Node) : (n.fill b).hides = n.hides := by
+  cases n with
+  | wait ns => simp only [Node.fill]; split <;> simp [el, Node.hides, Attr.isHide]
+  | _ => simp [Node.fill, Node.hides]
+
 theorem has_fill (b : List (Need × String)) {n x : Node} (h : Has n x) : Has (n.fill b) (x.fill b) := by
   induction h with
-  | here => exact .here _
+  | here n h => exact .here _ (by rw [hides_fill]; exact h)
   | @kid t as on ks k x hk _ ih =>
     have e : (Node.el t as on ks).fill b = .el t as on (Node.fills b ks) := by simp [Node.fill]
-    rw [e]; exact .kid (fills_mem b _ _ hk) ih
+    rw [e]; exact .kid (fills_seen b t as ks k hk) ih
 
 theorem offers_fill (b : List (Need × String)) {n : Node} {x : Act} : Offers n x → Offers (n.fill b) x := fun ⟨e, he, hx⟩ =>
   ⟨e.fill b, has_fill b he, by cases e <;> simp_all [Node.fill, Node.on]⟩
@@ -58,12 +104,19 @@ theorem says_fill (b : List (Need × String)) {n : Node} {s : String} (h : Says 
 
 /-! ## An element of a page can be chosen, and choosing it runs what it carries -/
 
+theorem seen_sub {t : Tag} {as : List Attr} {ks : List Node} {k : Node} (h : k ∈ seen t as ks) : k ∈ ks := by
+  unfold seen at h; split at h
+  · simp at h
+  · split at h
+    · exact List.mem_of_mem_take h
+    · exact h
+
 theorem has_at {n x : Node} (h : Has n x) : ∃ p, n.at' p = some x := by
   induction h with
   | here n => exact ⟨[], rfl⟩
   | @kid t as on ks k x hk _ ih =>
     obtain ⟨p, hp⟩ := ih
-    obtain ⟨i, hi, he⟩ := List.getElem_of_mem hk
+    obtain ⟨i, hi, he⟩ := List.getElem_of_mem (seen_sub hk)
     exact ⟨i :: p, by simp [Node.at', Node.kids, List.getElem?_eq_getElem hi, he, hp]⟩
 
 theorem hits_head : ∀ (p : Path) (n x : Node) (at' : Path) (acc : List Hit), n.at' p = some x →
@@ -121,16 +174,19 @@ end
 
 attribute [local irreducible] App.page App.seek App.settleProject
 
+theorem make_made (a : App) : (a.make a.seek.broken).Made := by
+  refine ⟨a, a.seek.broken, rfl, ?_⟩
+  unfold App.make; dsimp only; split
+  · rename_i h; rw [List.isEmpty_iff.mp h, fill_nil]
+  · rfl
+
 theorem settle_made : ∀ (n : Nat) (a : App), (App.settle n a).1.Made
-  | 0, a => ⟨a, [], rfl, by simp [App.settle, fill_nil]⟩
+  | 0, a => make_made _
   | n + 1, a => by
     unfold App.settle; simp only
     split
     · exact settle_made n _
-    · refine ⟨a.settleProject, a.settleProject.seek.broken, rfl, ?_⟩
-      dsimp only; split
-      · rename_i h; rw [List.isEmpty_iff.mp h, fill_nil]
-      · rfl
+    · exact make_made _
 
 theorem refresh_made (a : App) : a.refresh.1.Made := by
   obtain ⟨b, br, hu, hb⟩ := settle_made 64 a
@@ -207,37 +263,54 @@ theorem screen_around : ∃ i t m, c.screen v = c.around i t m := by cases v <;>
 
 theorem screen_drawer : Offers (c.screen v) .drawer := by
   obtain ⟨i, t, m, h⟩ := screen_around c v; rw [h]
-  exact ⟨_, has_el (.head _) (has_el (.head _) (.here _)), by simp [button, el, Node.on]⟩
+  exact ⟨_, has_el (.head _) (has_el (.head _) has_self), by simp [el, Node.on]⟩
 
 theorem screen_help : Offers (c.screen v) (.term .help) := by
   obtain ⟨i, t, m, h⟩ := screen_around c v; rw [h]
-  exact ⟨_, has_el (.head _) (has_el (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))) (.here _)), by simp [button, el, Node.on]⟩
+  exact ⟨_, has_el (.head _) (has_el (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))) has_self), by simp [el, Node.on]⟩
 
 theorem screen_home : Links (c.screen v) .home := by
   obtain ⟨i, t, m, h⟩ := screen_around c v; rw [h]
-  exact ⟨_, has_el (.head _) (has_el (.tail _ (.head _)) (.here _)), by simp [link, el, Node.attrs]⟩
+  exact ⟨_, has_el (.head _) (has_el (.tail _ (.head _)) has_self), by simp [el, Node.attrs]⟩
+
+theorem edge_seen (u : Ui) : (edge u).hides = false := by unfold edge; cases u.drag <;> rfl
 
 theorem screen_edge : Has (c.screen v) (edge c.ui) := by
   obtain ⟨i, t, m, h⟩ := screen_around c v; rw [h]
-  exact has_el (.tail _ (.head _)) (has_el (.tail _ (.head _)) (.here _))
+  exact has_el (.tail _ (.head _)) (has_el (.tail _ (.head _)) (.here _ (edge_seen _)))
 
-theorem screen_panel : Has (c.screen v) c.panel := by
+/-- What an open explanation is made of is on the screen. -/
+theorem screen_panel (hp : c.ui.panel ≠ []) : Has (c.screen v) c.panel := by
   obtain ⟨i, t, m, h⟩ := screen_around c v; rw [h]
-  exact has_el (.tail _ (.head _)) (has_el (.tail _ (.tail _ (.tail _ (.head _)))) (.here _))
+  refine has_el (.tail _ (.head _)) (has_el (.tail _ (.tail _ (.tail _ (.head _)))) (.here _ ?_))
+  unfold Ctx.panel; simp [hp, el, Node.hides, Attr.isHide]
 
-/-- An explanation can be closed, and led back, from the explanation itself. -/
-theorem panel_close : Offers c.panel .close ∧ Offers c.panel .back := by
+theorem panel_open (hp : c.ui.panel ≠ []) : shut .aside (.id "panel" :: (if c.ui.panel.isEmpty then [.hide] else []) ++ [.label "用語の説明"]) = false := by
+  simp [hp]; rfl
+
+/-- An explanation can be closed from the explanation itself; and led back, where it was chosen in another. -/
+theorem panel_close (hp : c.ui.panel ≠ []) : Offers c.panel .close ∧ (c.ui.panel.length ≥ 2 → Offers c.panel .back) := by
   unfold Ctx.panel
-  exact ⟨⟨_, has_el (.head _) (has_el (.tail _ (.tail _ (.head _))) (.here _)), by simp [button, el, Node.on]⟩,
-    ⟨_, has_el (.head _) (has_el (.head _) (.here _)), by simp [button, el, Node.on]⟩⟩
+  refine ⟨⟨_, has_el (.head _) (has_el (.tail _ (.tail _ (.head _))) has_self) (panel_open c hp), by simp [el, Node.on]⟩, fun h2 => ?_⟩
+  have : ¬ c.ui.panel.length < 2 := by omega
+  exact ⟨_, has_el (.head _) (has_el (.head _) (has_self (by simp [this, Attr.isHide]))) (panel_open c hp), by simp [el, Node.on]⟩
+
+/-- The explanation that is open is that of the term chosen last. -/
+theorem panel_term (p : String) (t : Term) (rest : List (String × Term)) (hp : c.ui.panel = (p, t) :: rest) (h b : H)
+    (ht : c.termView "t" t = .ok (h, b)) (x : Node) (hx : x ∈ h ∨ x ∈ b) (hs : x.hides = false) : Has c.panel x := by
+  have ho := panel_open c (by simp [hp])
+  unfold Ctx.panel; simp only [hp] at ho ⊢; simp only [ht]
+  rcases hx with hx | hx
+  · exact has_el (.head _) (has_el (.tail _ (.head _)) (has_el hx (.here _ hs))) ho
+  · exact has_el (.tail _ (.head _)) (has_kid hx (.here _ hs)) ho
 
 variable (pg : Page)
 
-theorem screen_side {x : Node} (h : x ∈ sideOf c.P (c.content pg).1) : Has (c.screen (.page pg)) x := by
-  exact has_el (.tail _ (.head _)) (has_el (.head _) (has_el (kids := sideOf c.P (c.content pg).1) h (.here _)))
+theorem screen_side {x : Node} (h : x ∈ sideOf c.P (c.content pg).1) (hs : x.hides = false) : Has (c.screen (.page pg)) x :=
+  has_el (.tail _ (.head _)) (has_el (.head _) (has_el (kids := sideOf c.P (c.content pg).1) h (.here _ hs)))
 
-theorem screen_main : Has (c.screen (.page pg)) (c.content pg).2 := by
-  exact has_el (.tail _ (.head _)) (has_el (.tail _ (.tail _ (.head _))) (has_el (.head _) (.here _)))
+theorem screen_main {x : Node} (h : Has (c.content pg).2 x) : Has (c.screen (.page pg)) x :=
+  has_el (.tail _ (.head _)) (has_el (.tail _ (.tail _ (.head _))) (has_el (.head _) h))
 end
 
 /-- On the page of any address of a project, the navigation leads to the main pages and to every requirement. -/
@@ -246,22 +319,24 @@ theorem navigation (c : Ctx) (pg : Page) :
     (c.P.delta.isSome → Links (c.screen (.page pg)) (.project c.P.id .diff)) ∧
     ∀ r ∈ c.P.reqs.toList, Links (c.screen (.page pg)) (.project c.P.id (.req r.n none)) := by
   have hn (r : Route) (ks : H) (cls : String) : Links (navLink r ks cls) r :=
-    ⟨_, .here _, by unfold navLink; split <;> simp [Node.attrs]⟩
+    ⟨_, .here _ (by unfold navLink; simp only [Node.hides]; split <;> rfl), by unfold navLink; split <;> simp [Node.attrs]⟩
+  have hl {t : Tag} {kids : H} {cls : String} {as : List Attr} {on : On} {k : Node} {r : Route} (h : k ∈ kids) (hk : Links k r)
+      (hs : shut t as = false := by rfl) : Links (el t kids cls as on) r := let ⟨e, he, hx⟩ := hk; ⟨e, has_el h he hs, hx⟩
   refine ⟨?_, ?_, ?_⟩
   · intro p hp
-    refine .of (screen_side c pg (.head _)) ?_
+    refine .of (screen_side c pg (.head _) rfl) ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl | rfl
-    · exact .of (has_el (.head _) (.here _)) (hn _ _ _)
-    · exact .of (has_el (.tail _ (.head _)) (.here _)) (hn _ _ _)
-    · exact .of (has_el (List.mem_append_right _ (.head _)) (.here _)) (hn _ _ _)
+    · exact hl (.head _) (hn _ _ _)
+    · exact hl (.tail _ (.head _)) (hn _ _ _)
+    · exact hl (List.mem_append_right _ (.head _)) (hn _ _ _)
   · intro hd
-    refine .of (screen_side c pg (.head _)) ?_
-    exact .of (has_el (List.mem_append_left _ (List.mem_append_right _ (by simp [when, hd]; rfl))) (.here _)) (hn _ _ _)
+    refine .of (screen_side c pg (.head _) rfl) ?_
+    exact hl (List.mem_append_left _ (List.mem_append_right _ (by simp [when, hd]; rfl))) (hn _ _ _)
   · intro r hr
-    have hs : Links (sideReq c.P (c.content pg).1 r) (.project c.P.id (.req r.n none)) := .of (has_el (.head _) (.here _)) (hn _ _ _)
+    have hs : Links (sideReq c.P (c.content pg).1 r) (.project c.P.id (.req r.n none)) := hl (.head _) (hn _ _ _)
     refine .of (screen_side c pg (x := el .ul ((c.P.reqs.toList.filter fun q => J.s q.item "target" == J.s r.item "target").map
-      (sideReq c.P (c.content pg).1)) "rq") ?_) (.of (has_el (List.mem_map_of_mem (by simp [hr])) (.here _)) hs)
+      (sideReq c.P (c.content pg).1)) "rq") ?_ rfl) (hl (List.mem_map_of_mem (by simp [hr])) hs)
     unfold sideOf
     refine List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨J.s r.item "target", ?_, by simp⟩))
     simp only [List.mem_eraseDups, List.mem_map]; exact ⟨r, hr, rfl⟩
@@ -316,6 +391,40 @@ theorem lamp_href (l : Lamp) (st : Bool) (r : Route) (as : List Attr) (h : .href
   · exact List.mem_map.mpr ⟨_, h2, rfl⟩
   · exact h2
 
+theorem lamp_any (l : Lamp) (st : Bool) (as : List Attr) (f : Attr → Bool) (hc : ∀ s a b, f (.cls s a b) = false)
+    (ht : ∀ a b, f (.tab a) = f (.tab b)) : (l.attrs st as).any f = as.any f := by
+  have h1 : ∀ as : List Attr, (light as).any f = as.any f := by
+    intro as; induction as with
+    | nil => simp only [light, List.any_cons, hc, List.any_nil, Bool.or_false]
+    | cons a as ih => cases a <;> simp only [light, List.any_cons, hc, ih]
+  have h2 : ∀ (b : Bool) (as : List Attr), (spanned b as).any f = as.any f := by
+    intro b as; induction as with
+    | nil => rfl
+    | cons a as ih => cases a <;> simp only [spanned, List.any_cons, hc, ih]
+  have h3 : ∀ as : List Attr, (stopHere as).any f = as.any f := by
+    intro as; induction as with
+    | nil => rfl
+    | cons a as ih =>
+      have e : stopHere (a :: as) = (match a with | .tab _ => .tab true | a => a) :: stopHere as := rfl
+      rw [e, List.any_cons, List.any_cons, ih]; cases a <;> first | rfl | (dsimp only; rw [ht true])
+  unfold Lamp.attrs; dsimp only
+  repeat' split
+  all_goals simp only [h1, h2, h3]
+
+theorem lamp_shut (l : Lamp) (st : Bool) (t : Tag) (as : List Attr) (ks : List Node) : seen t (l.attrs st as) ks = seen t as ks := by
+  unfold seen; rw [lamp_any l st as _ (fun _ _ _ => rfl) (fun _ _ => rfl), lamp_any l st as _ (fun _ _ _ => rfl) (fun _ _ => rfl)]
+
+theorem dresses_seen (t : Tag) (as : List Attr) (ks : List Node) (l : Lamp) (n : Nat) (k : Node) (h : k ∈ seen t as ks) :
+    ∃ l' n', (dress u l' n' k).1 ∈ seen t as (dresses u l n ks).1 := by
+  unfold seen at h ⊢; split at h
+  · simp at h
+  · rename_i h1; simp only [h1, Bool.false_eq_true, ite_false]; split at h
+    · rename_i h2; simp only [h2, ite_true]
+      cases ks with
+      | nil => simp at h
+      | cons x xs => simp at h; subst h; exact ⟨l, n, by simp [dresses]⟩
+    · rename_i h2; simp only [h2, Bool.false_eq_true, ite_false]; exact dresses_mem' u ks l n k h
+
 theorem dress_eq (l : Lamp) (n : Nat) (t : Tag) (as : List Attr) (on : On) (ks : List Node) :
     ∃ (l1 : Lamp) (b : Bool) (ks' : List Node), (dress u l n (.el t as on ks)).1 = .el t (l1.attrs b as) on ks' ∧
       (ks' = ks ∨ ∃ l2 m, ks' = (dresses u l2 m ks).1) := by
@@ -329,20 +438,26 @@ theorem dress_eq (l : Lamp) (n : Nat) (t : Tag) (as : List Attr) (on : On) (ks :
 /-- An element with its marks is the same element: its kind, what it answers, its address; and what is in it stays in it. -/
 theorem dress_el (l : Lamp) (n : Nat) (t : Tag) (as : List Attr) (on : On) (ks : List Node) :
     ∃ as' ks', (dress u l n (.el t as on ks)).1 = .el t as' on ks' ∧ (∀ r, .href r ∈ as → .href r ∈ as') ∧
-      ∀ k ∈ ks, k ∈ ks' ∨ ∃ l' n', (dress u l' n' k).1 ∈ ks' := by
+      as'.any Attr.isHide = as.any Attr.isHide ∧
+      ∀ k ∈ seen t as ks, k ∈ seen t as' ks' ∨ ∃ l' n', (dress u l' n' k).1 ∈ seen t as' ks' := by
   obtain ⟨l1, b, ks', he, hk⟩ := dress_eq u l n t as on ks
-  refine ⟨_, _, he, fun r h => lamp_href l1 b r as h, fun k h => ?_⟩
+  refine ⟨_, _, he, fun r h => lamp_href l1 b r as h, lamp_any l1 b as _ (fun _ _ _ => rfl) (fun _ _ => rfl), fun k h => ?_⟩
+  rw [lamp_shut]
   rcases hk with rfl | ⟨l2, m, rfl⟩
   · exact .inl h
-  · exact .inr (dresses_mem' u ks l2 m k h)
+  · exact .inr (dresses_seen u t as ks l2 m k h)
 
 theorem has_dress {n x : Node} (h : Has n x) : ∀ (l : Lamp) (k : Nat),
     Has (dress u l k n).1 x ∨ ∃ l' k', Has (dress u l k n).1 (dress u l' k' x).1 := by
   induction h with
-  | here => exact fun l k => .inr ⟨l, k, .here _⟩
+  | here n hn =>
+    intro l k; refine .inr ⟨l, k, .here _ ?_⟩
+    cases n with
+    | el t as on ks => obtain ⟨as', ks', he, _, hh, _⟩ := dress_el u l k t as on ks; rw [he]; exact hh.trans hn
+    | _ => simp [dress, Node.hides]
   | @kid t as on ks k x hk hx ih =>
     intro l n
-    obtain ⟨as', ks', he, _, hks⟩ := dress_el u l n t as on ks
+    obtain ⟨as', ks', he, _, _, hks⟩ := dress_el u l n t as on ks
     rw [he]
     rcases hks k hk with h1 | ⟨l1, n1, h1⟩
     · exact .inl (.kid h1 hx)

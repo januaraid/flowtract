@@ -361,13 +361,15 @@ theorem walk_along (stops : Array Stop) (byLine : Bool) (i : Nat) (h : i + 1 < s
   have h' : i < stops.size := by omega
   simp [walkTo, h, h']
 
+theorem settleProject_panel (a : App) : a.settleProject.ui.panel = a.ui.panel := by
+  unfold App.settleProject; dsimp only
+  repeat' split
+  all_goals first | rfl | (cases a.reveal <;> rfl)
+
 theorem settle_panel : ∀ (n : Nat) (a : App), (App.settle n a).1.ui.panel = a.ui.panel
-  | 0, _ => rfl
+  | 0, a => settleProject_panel a
   | n + 1, a => by
-    have h : a.settleProject.ui.panel = a.ui.panel := by
-      unfold App.settleProject; dsimp only
-      repeat' split
-      all_goals first | rfl | (cases a.reveal <;> rfl)
+    have h := settleProject_panel a
     unfold App.settle; simp only; split
     · rw [settle_panel n]; exact h
     · exact h

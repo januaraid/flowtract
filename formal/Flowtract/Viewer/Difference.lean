@@ -32,7 +32,21 @@ def changeStarts (rows : List Json) : List Nat :=
 /-- The place of a change on its page. -/
 def changeId (k : String) (i : Nat) : String := s!"{k}/change{i}"
 
-/-- The rows of the comparison of two texts, side by side or in one column, and the way from change to change. -/
+/-- How many unchanged rows stay in view beside a change. -/
+def NEAR : Nat := 3
+
+/-- The long runs of unchanged rows without the rows beside a change: where each begins, and how many rows it has. `at'`: the
+place of the first row; `run`: how many unchanged rows end before it, from the first row on or from a change on. -/
+def unchangedFrom : List Json → Nat → Nat → List (Nat × Nat)
+  | [], at', run => let head := if run = at' then 0 else NEAR; if run > head + 2 then [(at' - run + head, run - head)] else []
+  | r :: rs, at', run =>
+    if J.ats r 0 == "=" then unchangedFrom rs (at' + 1) (run + 1) else
+    let head := if run = at' then 0 else NEAR
+    (if run > head + NEAR + 2 then [(at' - run + head, run - head - NEAR)] else []) ++ unchangedFrom rs (at' + 1) 0
+def unchanged (rows : List Json) : List (Nat × Nat) := unchangedFrom rows 0 0
+def sameKey (k : String) (i : Nat) : String := s!"{k}/same{i}"
+
+/-- The rows of the comparison of two texts, long runs of unchanged rows as one row that opens them; side by side or in one column, and the way from change to change. -/
 def Ctx.diffTable (c : Ctx) (k : String) (rows : List Json) (old new : String) : Node :=
   let a := (old.splitOn "\n").toArray
   let b := (new.splitOn "\n").toArray
@@ -41,7 +55,11 @@ def Ctx.diffTable (c : Ctx) (k : String) (rows : List Json) (old new : String) :
   let pieces (x : Json) (t : Tag) : H := (J.list x).map fun p => if J.some? (J.at' p 0) then el t [J.ats p 1] else .text (J.ats p 1)
   let starts := changeStarts rows
   let split := c.ui.split
+  let shut := (unchanged rows).filter fun x => !c.isOpen (sameKey k x.1)
   let body := rows.zipIdx.flatMap fun (r, i) =>
+    match shut.find? fun x => x.1 ≤ i && i < x.1 + x.2 with
+    | some (s, n) => when (i == s) [el .tr [el .td [button [.put [sameKey k s] true] [s!"変更のない {n} 行を表示"]] "" [.colspan 4]] "fold"]
+    | none =>
     let as : List Attr := match starts.idxOf? i with | some n => [.id (changeId k n)] | none => []
     let o := J.ats r 1
     let n := J.ats r 2

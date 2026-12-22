@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   var MATH = 'http://www.w3.org/1998/Math/MathML', enc = new TextEncoder(), dec = new TextDecoder();
-  var root = document.getElementById('app'), parts = new Map(), X, held = null, pointer = null, timer = 0;
+  var root = document.getElementById('app'), parts = new Map(), X, held = null, pointer = null, timer = 0, busy = false, due = [];
   document.querySelectorAll('script[data-part]').forEach(function (e) { parts.set(e.getAttribute('data-part'), e); });
 
   /* ----- the parts of the page ----- */
@@ -15,8 +15,10 @@
     else { var s = atob(e.textContent), n = s.length; b = new Uint8Array(n); for (var i = 0; i < n; i++) b[i] = s.charCodeAt(i); }
     return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   }
+  /* A part is a whole JSON text in UTF-8, or it is not read at all. */
+  async function whole(e) { var b = await expand(e); JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(b)); return b; }
   function load(path) {
-    expand(parts.get(path)).then(function (b) { send({ e: 'part', path: path }, b); }, function (e) { send({ e: 'fail', path: path, why: String(e && e.message || e) }); });
+    whole(parts.get(path)).then(function (b) { send({ e: 'part', path: path }, b); }, function () { send({ e: 'fail', path: path }); });
   }
 
   /* ----- the page ----- */
@@ -79,9 +81,19 @@
     capture: function () { if (pointer) try { pointer.target.setPointerCapture(pointer.pointerId); } catch (e) { /* no such pointer any more */ } }
   };
 
+  /* An error in the module, or while its answer is put into the page: what is on the screen may be wrong, and the state of the
+   * module is lost. Nothing of the page stays, and the module is not used again. */
+  function stop(e) {
+    X = null; due = []; held = null; clearTimeout(timer);
+    document.body.className = ''; document.title = 'Flowtract';
+    var p = document.createElement('p');
+    p.className = 'warn'; p.setAttribute('role', 'alert');
+    p.textContent = 'エラーのため、このページの表示を終了した。ページを読み込み直すと、もう一度表示できる。（' + String(e && e.message || e) + '）';
+    root.replaceChildren(p);
+  }
   /* One message to the module, and its answer. */
   function put(which, b) { var at = X.buffer(which, b.length); new Uint8Array(X.memory.buffer, at, b.length).set(b); }
-  function send(m, bytes, event) {
+  function turn(m, bytes, event) {
     put(0, enc.encode(JSON.stringify(m))); if (bytes) put(1, bytes);
     var at = X.step(), r = JSON.parse(dec.decode(new Uint8Array(X.memory.buffer, at, X.length()))), q = r.q, y = null;
     if (q.d && event) event.preventDefault();
@@ -93,37 +105,48 @@
     if (document.title !== q.t) document.title = q.t;
     if (y !== null && held.isConnected) {
       var b = held.getBoundingClientRect(), s = document.getElementById('panel');
-      send({ e: 'held', before: Math.round(y), top: Math.round(b.top), bottom: Math.round(b.bottom), sheet: getComputedStyle(s).position === 'fixed' ? Math.round(s.getBoundingClientRect().top) : null });
+      turn({ e: 'held', before: Math.round(y), top: Math.round(b.top), bottom: Math.round(b.bottom), sheet: getComputedStyle(s).position === 'fixed' ? Math.round(s.getBoundingClientRect().top) : null });
     }
     q.c.forEach(function (c) { DO[c[0]].apply(null, c.slice(1)); });
+  }
+  /* An event during a turn (the browser reports the loss of the keyboard while an element is removed) waits for its end; the way
+   * to its element is looked up when its turn comes. */
+  function send(m, bytes, event) {
+    if (!X) return;
+    due.push([m, bytes, event]);
+    if (busy) return;
+    busy = true;
+    try { while (due.length) { var n = due.shift(); if (n[0].on) { n[0].at = way(n[0].on); delete n[0].on; } turn(n[0], n[1], n[2]); } } catch (e) { stop(e); }
+    busy = false;
   }
 
   /* ----- the events ----- */
   function listen() {
-    function on(what, name, f, where) { (where || document).addEventListener(name, f, { capture: true, passive: what === 'passive' }); }
-    on('', 'click', function (ev) { send({ e: 'click', at: way(ev.target) }, null, ev); });
-    on('', 'toggle', function (ev) { send({ e: 'toggle', at: way(ev.target), open: ev.target.open }); });
-    on('', 'keydown', function (ev) { send({ e: 'key', at: way(ev.target), key: ev.key, plain: !ev.altKey && !ev.ctrlKey && !ev.metaKey }, null, ev); });
-    on('passive', 'mouseover', function (ev) { send({ e: 'look', at: way(ev.target) }); });
-    on('passive', 'mouseout', function (ev) { if (!ev.relatedTarget) send({ e: 'away' }); });
-    on('passive', 'focusin', function (ev) { send({ e: 'look', at: way(ev.target) }); });
-    on('passive', 'focusout', function (ev) { if (!ev.relatedTarget) send({ e: 'away' }); });
-    on('', 'pointerdown', function (ev) { pointer = ev; send({ e: 'press', at: way(ev.target), x: Math.round(ev.clientX) }, null, ev); });
-    on('passive', 'pointermove', function (ev) { if (ev.buttons) send({ e: 'move', x: Math.round(ev.clientX) }); });
-    ['pointerup', 'pointercancel'].forEach(function (n) { on('passive', n, function () { send({ e: 'release' }); }); });
-    ['wheel', 'touchmove'].forEach(function (n) { on('passive', n, function () { send({ e: 'hand' }); }, window); });
-    on('passive', 'scroll', later, window);
-    on('passive', 'resize', function () { send({ e: 'resize', window: window.innerWidth }); }, window);
-    on('passive', 'hashchange', function () { clearTimeout(timer); timer = 0; send({ e: 'address', hash: location.hash, state: history.state, y: Math.round(window.scrollY) }); }, window);
+    function hear(what, name, f, where) { (where || document).addEventListener(name, f, { capture: true, passive: what === 'passive' }); }
+    hear('', 'click', function (ev) { send({ e: 'click', on: ev.target }, null, ev); });
+    hear('', 'toggle', function (ev) { send({ e: 'toggle', on: ev.target, open: ev.target.open }); });
+    hear('', 'keydown', function (ev) { send({ e: 'key', on: ev.target, key: ev.key, plain: !ev.altKey && !ev.ctrlKey && !ev.metaKey }, null, ev); });
+    hear('passive', 'mouseover', function (ev) { send({ e: 'look', on: ev.target }); });
+    hear('passive', 'mouseout', function (ev) { if (!ev.relatedTarget) send({ e: 'away' }); });
+    hear('passive', 'focusin', function (ev) { send({ e: 'look', on: ev.target }); });
+    hear('passive', 'focusout', function (ev) { if (!ev.relatedTarget) send({ e: 'away' }); });
+    hear('', 'pointerdown', function (ev) { pointer = ev; send({ e: 'press', on: ev.target, x: Math.round(ev.clientX) }, null, ev); });
+    hear('passive', 'pointermove', function (ev) { if (ev.buttons) send({ e: 'move', x: Math.round(ev.clientX) }); });
+    ['pointerup', 'pointercancel'].forEach(function (n) { hear('passive', n, function () { send({ e: 'release' }); }); });
+    ['wheel', 'touchmove'].forEach(function (n) { hear('passive', n, function () { send({ e: 'hand' }); }, window); });
+    hear('passive', 'scroll', later, window);
+    hear('passive', 'resize', function () { send({ e: 'resize', window: window.innerWidth }); }, window);
+    hear('passive', 'hashchange', function () { clearTimeout(timer); timer = 0; send({ e: 'address', hash: location.hash, state: history.state, y: Math.round(window.scrollY) }); }, window);
   }
 
   (async function () {
     history.scrollRestoration = 'manual';
+    if (typeof DecompressionStream !== 'function') { root.textContent = 'このブラウザには、圧縮されたデータを展開する機能（DecompressionStream）がありません。新しい版のブラウザで開いてください。'; return; }
     X = (await WebAssembly.instantiate(await expand(document.getElementById('viewer')), {})).instance.exports;
     X._initialize();
     if (X.start()) throw new Error('the module does not start');
     root.textContent = '';
     send({ e: 'start', parts: Array.from(parts.keys()), hash: location.hash, state: history.state, window: window.innerWidth, kept: kept() });
     listen();
-  })().catch(function (e) { root.textContent = 'このページを表示できない: ' + String(e && e.message || e); });
+  })().catch(stop);
 })();

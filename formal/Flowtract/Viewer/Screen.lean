@@ -14,14 +14,15 @@ open Flowtract.Adapter (Json)
 /-! ## The state after an event -/
 
 /-- Making the page of a state changes nothing the reader chose, but the branches that open for an address. -/
+theorem settleProject_ui (a : App) : ∃ ks, a.settleProject.ui = { a.ui with keeps := ks } := by
+  unfold App.settleProject; dsimp only
+  repeat' split
+  all_goals first | exact ⟨_, rfl⟩ | (cases a.reveal <;> exact ⟨_, rfl⟩)
+
 theorem settle_ui : ∀ (n : Nat) (a : App), ∃ ks, (App.settle n a).1.ui = { a.ui with keeps := ks }
-  | 0, a => ⟨a.ui.keeps, rfl⟩
+  | 0, a => settleProject_ui a
   | n + 1, a => by
-    have h : ∃ ks, a.settleProject.ui = { a.ui with keeps := ks } := by
-      unfold App.settleProject; dsimp only
-      repeat' split
-      all_goals first | exact ⟨_, rfl⟩ | (cases a.reveal <;> exact ⟨_, rfl⟩)
-    obtain ⟨ks, h⟩ := h
+    obtain ⟨ks, h⟩ := settleProject_ui a
     unfold App.settle; simp only; split
     · obtain ⟨ks', h'⟩ := settle_ui n { a.settleProject with store := a.settleProject.seek.store }
       exact ⟨ks', by rw [h']; simp only [h]⟩

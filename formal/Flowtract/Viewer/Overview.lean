@@ -75,8 +75,10 @@ def Ctx.reqRow (c : Ctx) (gid : String) (r : Req) : Node :=
       :: counts (reqCounts P r) s!"q|{r.n}" ++ staleMark P it ++ (match P.mark? it with | some m => [markSpan m] | none => []))
     fun _ => (parts r).zipIdx.map fun (x, i) => c.condRow gid r x i
 
+/-- The row of a purpose, goal or means with everything below it. The number bounds the depth: no way down is longer than the list
+of them, unless an identifier stands in it twice. -/
 def Ctx.goalRow (c : Ctx) : Nat → Json → Node
-  | 0, _ => ""
+  | 0, _ => warn ["同じ識別子の項目が重なっているため、この先を示せません。"]
   | n + 1, g =>
     let P := c.P
     let id := J.s g "id"
@@ -96,7 +98,7 @@ def Ctx.goalRow (c : Ctx) : Nat → Json → Node
 
 def Ctx.treeView (c : Ctx) : H :=
   [el .div (el .span ["段ごとに開く: "] "meta" :: LEVELS.map fun (l, w) => button [.level l] [w] "pbtn") "tbar",
-    el .div (((J.l c.P.cat "goals").filter fun g => J.s g "parent" == "").map (c.goalRow 50)) "gt" [.role "tree"]]
+    el .div (((J.l c.P.cat "goals").filter fun g => J.s g "parent" == "").map (c.goalRow (J.l c.P.cat "goals").length)) "gt" [.role "tree"]]
 
 /-! ## A verification target: what is guaranteed, what is not, what is to be confirmed -/
 

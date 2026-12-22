@@ -180,7 +180,7 @@ def word (P : Project) (id : String) (first : String := id) : String := (P.words
 def label (P : Project) (id first : String) : String := ((P.vocabulary.bind fun v => v.labels[id]?).map J.text).getD first
 
 /-- The purposes, goals and means above one, from the root. -/
-def goalPath (P : Project) (id : String) : List Json := go 50 id []
+def goalPath (P : Project) (id : String) : List Json := go P.goals.size id []
 where
   go : Nat → String → List Json → List Json
     | 0, _, acc => acc

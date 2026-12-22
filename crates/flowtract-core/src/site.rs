@@ -71,7 +71,7 @@ fn checked(p: &Project) -> Res<(String, Value, Vec<(String, String)>)> {
         }
         out.push((path.to_string(), value::parse(text)?.text()));
     }
-    out.push(("catalog.json".to_string(), cat.text()));
+    out.push(("catalog.json".to_string(), names_last(&cat).text()));
     let count = |k: &str| Value::n(cat.get(k).map(Value::arr).unwrap_or(&[]).len());
     let mut fields = vec![
         ("id".into(), Value::Str(id.clone())),
@@ -91,6 +91,14 @@ fn checked(p: &Project) -> Res<(String, Value, Vec<(String, String)>)> {
     }
     let entry = Value::Obj(fields);
     Ok((id, entry, out))
+}
+
+/// The page reads the members up to the long list of names and looks a name up in that list: the list is written last.
+fn names_last(cat: &Value) -> Value {
+    let Value::Obj(members) = cat else { return cat.clone() };
+    let (last, mut first): (Vec<_>, Vec<_>) = members.iter().cloned().partition(|(k, _)| k == "index" || k == "parts");
+    first.extend(last);
+    Value::Obj(first)
 }
 
 const SHELL: &str = "<div id=\"app\"><p>このページの表示には JavaScript が必要です。</p></div>";
@@ -154,6 +162,12 @@ pub fn assemble(projects: &[Project]) -> Res<Site> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_member_follows_the_names() {
+        let cat = value::parse("{\"index\":[1],\"status\":2,\"parts\":[],\"goals\":3}").unwrap();
+        assert_eq!(names_last(&cat).text(), "{\"status\":2,\"goals\":3,\"index\":[1],\"parts\":[]}");
+    }
 
     #[test]
     fn names_that_could_leave_the_site_are_refused() {

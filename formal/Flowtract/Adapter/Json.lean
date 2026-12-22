@@ -111,11 +111,18 @@ def without (drop : List String) : Json → Json
   | .obj fs => .obj (fs.filter fun kv => !drop.contains kv.1)
   | j => j
 
-/-- 意味: 文字列を、JSON の文字列として書いたもの（引用符と、エスケープが要る文字の置き換え）。 -/
-def quote (s : String) : String :=
-  "\"" ++ String.join (s.toList.map fun c =>
-    if c = '"' then "\\\"" else if c = '\\' then "\\\\" else if c = '\n' then "\\n"
-    else if c = '\r' then "\\r" else if c = '\t' then "\\t" else String.singleton c) ++ "\""
+/-- 意味: 0 から 15 までの数を表す、16 進数の 1 文字。 -/
+def hexDigit (n : Nat) : Char := if n < 10 then Char.ofNat (48 + n) else Char.ofNat (87 + n)
+
+/-- 意味: JSON の文字列の中での、1 文字の書き方。引用符、逆斜線、制御文字（U+0000〜U+001F）は、エスケープして書く。 -/
+def quoteChar (c : Char) : List Char :=
+  if c = '"' then ['\\', '"'] else if c = '\\' then ['\\', '\\'] else if c = '\n' then ['\\', 'n']
+  else if c = '\r' then ['\\', 'r'] else if c = '\t' then ['\\', 't']
+  else if c.toNat < 32 then ['\\', 'u', '0', '0', hexDigit (c.toNat / 16), hexDigit (c.toNat % 16)]
+  else [c]
+
+/-- 意味: 文字列を、JSON の文字列として書いたもの。Flowtract が JSON を書く所は、すべてこの書き方による。 -/
+def quote (s : String) : String := "\"" ++ String.ofList (s.toList.flatMap quoteChar) ++ "\""
 
 mutual
 /-- 意味: 値を 1 行の JSON の文字として書いたもの。宣言された内容を「書かれたまま」報告するのに

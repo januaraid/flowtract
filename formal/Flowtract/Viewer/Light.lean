@@ -154,6 +154,46 @@ def dresses (u : Ui) (l : Lamp) (n : Nat) : List Node → List Node × Nat
     (k :: ks, n)
 end
 
+/-! As they run: no step of the stack per element beside another. -/
+
+mutual
+def dressRun (u : Ui) (l : Lamp) (n : Nat) : Node → Node × Nat
+  | .text s => (.text s, n)
+  | .wait x => (.wait x, n)
+  | .el t as on ks =>
+    let l := l.into u as on ks
+    match on.walk with
+    | some (k, _) =>
+      let lines := match u.look with
+        | some (.lines k' ls) => if k' = k then ls else []
+        | _ => []
+      let (ks, _) := dressesRun u { l with lines, stop := some ((u.walks.lookup k).getD 0) } 0 ks []
+      (.el t (l.attrs false as) on ks, n)
+    | none =>
+      if as.any Attr.isHide then (.el t (l.attrs false as) on ks, n) else
+      let mine := l.stop.isSome && as.any Attr.isTab
+      let (ks, m) := dressesRun u l (if mine then n + 1 else n) ks []
+      (.el t (l.attrs (mine && l.stop == some n) as) on ks, m)
+def dressesRun (u : Ui) (l : Lamp) (n : Nat) : List Node → List Node → List Node × Nat
+  | [], acc => (acc.reverse, n)
+  | k :: ks, acc =>
+    let (k, n) := dressRun u l n k
+    dressesRun u l n ks (k :: acc)
+end
+
+mutual
+theorem dressRun_eq (u : Ui) : ∀ (k : Node) (l : Lamp) (n : Nat), dressRun u l n k = dress u l n k
+  | .text _, _, _ => by simp only [dressRun, dress]
+  | .wait _, _, _ => by simp only [dressRun, dress]
+  | .el _ _ _ ks, _, _ => by simp only [dressRun, dress, dressesRun_eq u ks, List.reverse_nil, List.nil_append]
+theorem dressesRun_eq (u : Ui) : ∀ (ks : List Node) (l : Lamp) (n : Nat) (acc : List Node),
+    dressesRun u l n ks acc = (acc.reverse ++ (dresses u l n ks).1, (dresses u l n ks).2)
+  | [], _, _, _ => by simp [dressesRun, dresses]
+  | k :: ks, _, _, _ => by simp [dressesRun, dresses, dressRun_eq u k, dressesRun_eq u ks]
+end
+
+@[csimp] theorem dress_run : @dress = @dressRun := by funext u l n k; exact (dressRun_eq u k l n).symm
+
 /-! ## Walking a display with the keys -/
 
 /-- A stop of a display: the way to it, and the line it stands in. -/
@@ -173,6 +213,35 @@ def stopsOf (at' : List Nat) (i : Nat) (line : Option Nat) : List Node → List 
   | [] => []
   | k :: ks => stopsIn (i :: at') line k ++ stopsOf at' (i + 1) line ks
 end
+
+mutual
+def stopsInRun (at' : List Nat) (line : Option Nat) : Node → List Stop → List Stop
+  | .el _ as _ ks, acc =>
+    if as.any Attr.isHide then acc else
+    let line := (as.findSome? Attr.line?).or line
+    stopsOfRun at' 0 line ks (if as.any Attr.isTab then ⟨at'.reverse, line⟩ :: acc else acc)
+  | _, acc => acc
+def stopsOfRun (at' : List Nat) (i : Nat) (line : Option Nat) : List Node → List Stop → List Stop
+  | [], acc => acc
+  | k :: ks, acc => stopsOfRun at' (i + 1) line ks (stopsInRun (i :: at') line k acc)
+end
+
+mutual
+theorem stopsInRun_eq : ∀ (k : Node) (p : List Nat) (l : Option Nat) (acc : List Stop), stopsInRun p l k acc = (stopsIn p l k).reverse ++ acc
+  | .text _, _, _, _ => by simp [stopsInRun, stopsIn]
+  | .wait _, _, _, _ => by simp [stopsInRun, stopsIn]
+  | .el _ as _ ks, _, _, _ => by
+    simp only [stopsInRun, stopsIn]; split
+    · simp
+    · rw [stopsOfRun_eq ks]; split <;> simp
+theorem stopsOfRun_eq : ∀ (ks : List Node) (p : List Nat) (i : Nat) (l : Option Nat) (acc : List Stop),
+    stopsOfRun p i l ks acc = (stopsOf p i l ks).reverse ++ acc
+  | [], _, _, _, _ => by simp [stopsOfRun, stopsOf]
+  | k :: ks, _, _, _, _ => by simp [stopsOfRun, stopsOf, stopsInRun_eq k, stopsOfRun_eq ks]
+end
+
+def stopsRun (at' : List Nat) (i : Nat) (line : Option Nat) (ks : List Node) : List Stop := (stopsOfRun at' i line ks []).reverse
+@[csimp] theorem stops_run : @stopsOf = @stopsRun := by funext p i l ks; simp [stopsRun, stopsOfRun_eq]
 
 /-- The keys that walk. -/
 inductive Key where

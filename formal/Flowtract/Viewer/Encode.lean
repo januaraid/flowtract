@@ -12,18 +12,9 @@ namespace Flowtract.Viewer
 
 open Flowtract.Adapter (Json)
 
-/-- The character `n` (0–15) as a digit of base 16. -/
-def hexDigit (n : Nat) : Char := if n < 10 then Char.ofNat (48 + n) else Char.ofNat (87 + n)
-
-def quoteChar (acc : String) (c : Char) : String :=
-  if c = '"' then acc ++ "\\\"" else if c = '\\' then acc ++ "\\\\"
-  else if c.toNat < 32 then ((acc ++ "\\u00").push (hexDigit (c.toNat / 16))).push (hexDigit (c.toNat % 16))
-  else acc.push c
-
-/-- A text as a JSON string, appended. -/
+/-- A text as a JSON string (`Json.quote`), appended. -/
 def quoteTo (acc s : String) : String :=
-  if s.any fun c => c = '"' || c = '\\' || c.toNat < 32 then (s.foldl quoteChar (acc.push '"')).push '"'
-  else ((acc.push '"') ++ s).push '"'
+  if s.any fun c => c = '"' || c = '\\' || c.toNat < 32 then acc ++ Json.quote s else ((acc.push '"') ++ s).push '"'
 
 def attrsTo : String → List Attr → String
   | acc, [] => acc
@@ -37,7 +28,7 @@ mutual
 def Node.encode : String → Node → String
   | acc, .text s => quoteTo acc s
   | acc, .wait _ => acc.push '0'
-  | acc, .el t as _ ks => (Node.encodes ((attrsTo ((acc ++ "[\"" ++ t.name) ++ "\",[") as) ++ "],[") ks) ++ "]]"
+  | acc, .el t as _ ks => (Node.encodes ((attrsTo ((quoteTo (acc.push '[') t.name) ++ ",[") as) ++ "],[") ks) ++ "]]"
 def Node.encodes : String → List Node → String
   | acc, [] => acc
   | acc, k :: ks => match ks with
@@ -81,12 +72,15 @@ def Cmd.json : Cmd → Json
   | .store tab k v => .arr [.str "store", .bool tab, .str k, .str v]
   | .capture => .arr [.str "capture"]
 
+/-- What an answer says beside the change of the page. -/
+def Answer.rest (r : Answer) (cls : String) (side : Nat) (title : String) : Json :=
+  .obj [("c", .arr (r.cmds.map Cmd.json)), ("d", .bool r.prevent), ("h", (r.hold.map pathJson).getD .null), ("m", .bool r.measure),
+    ("b", .str cls), ("w", num side), ("t", .str title)]
+
 /-- The answer to one message: the change, the commands, and what the browser shows beside the page. -/
 def Answer.encode (a : App) (r : Answer) : String :=
   let (cls, side, title) := a.frame
-  let rest := Json.obj [("c", .arr (r.cmds.map Cmd.json)), ("d", .bool r.prevent), ("h", (r.hold.map pathJson).getD .null), ("m", .bool r.measure),
-    ("b", .str cls), ("w", num side), ("t", .str title)]
-  (((r.patch.encode "{\"p\":") ++ ",\"q\":") ++ rest.render).push '}'
+  (((r.patch.encode "{\"p\":") ++ ",\"q\":") ++ (r.rest cls side title).render).push '}'
 
 /-! ## Messages -/
 
@@ -99,7 +93,7 @@ def Msg.read (j : Json) (bytes : ByteArray) : Option Msg :=
   | "start" => some (.start (J.strs (J.get j "parts")) (J.s j "hash") (J.get j "state") (J.n j "window")
       ((J.l j "kept").map fun x => (J.ats x 0, J.ats x 1)))
   | "part" => some (.part (J.s j "path") bytes)
-  | "fail" => some (.fail (J.s j "path") (J.s j "why"))
+  | "fail" => some (.fail (J.s j "path"))
   | "again" => some .again
   | "click" => some (.click (J.path j "at"))
   | "toggle" => some (.toggle (J.path j "at") (J.has j "open"))

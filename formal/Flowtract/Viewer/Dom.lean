@@ -235,6 +235,40 @@ def diffs : List Node → List Node → List Patch
   | _, _ => []
 end
 
+/-! As it runs: one step of the stack per level of the page, none per element beside another; a page can have tens of thousands
+of these. -/
+
+mutual
+def diffRun : Node → Node → Patch
+  | .text a, .text b => if a = b then .keep else .text b
+  | .el t as _ ks, .el u bs on ls =>
+    if t = u then
+      let ps := diffsRun ks ls []
+      let same := decide (as = bs)
+      if same && ps.all Patch.isKeep && ks.length == ls.length then .keep
+      else .el (if same then none else some bs) ps (min ks.length ls.length) (ls.drop ks.length)
+    else .replace (.el u bs on ls)
+  | .wait _, .wait _ => .keep
+  | _, b => .replace b
+def diffsRun : List Node → List Node → List Patch → List Patch
+  | a :: as, b :: bs, acc => diffsRun as bs (diffRun a b :: acc)
+  | _, _, acc => acc.reverse
+end
+
+mutual
+theorem diffRun_eq : ∀ a b : Node, diffRun a b = diff a b
+  | .text _, .text _ => by simp only [diffRun, diff]
+  | .el .., .el _ _ _ ls => by simp only [diffRun, diff, diffsRun_eq _ ls [], List.reverse_nil, List.nil_append]
+  | .wait _, .wait _ => by simp only [diffRun, diff]
+  | .text _, .el .. | .text _, .wait _ | .el .., .text _ | .el .., .wait _ | .wait _, .text _ | .wait _, .el .. => by simp only [diffRun, diff]
+theorem diffsRun_eq : ∀ (as bs : List Node) (acc : List Patch), diffsRun as bs acc = acc.reverse ++ diffs as bs
+  | [], bs, acc => by simp [diffsRun, diffs]
+  | _ :: _, [], acc => by simp [diffsRun, diffs]
+  | a :: as, b :: bs, acc => by simp [diffsRun, diffs, diffRun_eq a b, diffsRun_eq as bs]
+end
+
+@[csimp] theorem diff_run : @diff = @diffRun := by funext a b; exact (diffRun_eq a b).symm
+
 /-- What the browser holds of a page: elements with their attributes, and texts. -/
 inductive Shown where
   | text (s : String)

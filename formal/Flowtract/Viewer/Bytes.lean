@@ -43,10 +43,11 @@ def unescape (b : ByteArray) (i e : Nat) (acc : ByteArray) : ByteArray :=
     let d := at' b (i + 1)
     if d == 117 then
       let u := hex4 b (i + 2)
-      if 0xD800 ≤ u && u < 0xDC00 then
-        let l := hex4 b (i + 8)
+      let l := if at' b (i + 6) == 92 && at' b (i + 7) == 117 then hex4 b (i + 8) else 0
+      if 0xD800 ≤ u && u < 0xDC00 && 0xDC00 ≤ l && l < 0xE000 then
         unescape b (i + 12) e (acc ++ (String.singleton (Char.ofNat (0x10000 + (u - 0xD800) * 1024 + (l - 0xDC00)))).toUTF8)
-      else unescape b (i + 6) e (acc ++ (String.singleton (Char.ofNat u)).toUTF8)
+      -- half of a pair is no character: the replacement character, as a browser shows it
+      else unescape b (i + 6) e (acc ++ (String.singleton (Char.ofNat (if 0xD800 ≤ u && u < 0xE000 then 0xFFFD else u))).toUTF8)
     else
       let r : UInt8 := if d == 110 then 10 else if d == 116 then 9 else if d == 114 then 13 else if d == 98 then 8
         else if d == 102 then 12 else d
