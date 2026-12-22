@@ -1081,39 +1081,24 @@ analyzer module, of the declared schemas, of every request to the analyzer and i
 answer). It begins with "TRANSLATION SUCCEEDED; NO VERIFICATION WAS PERFORMED OR
 ESTABLISHED" and carries `verification: "none"`.
 
-What is inside the supported fragment today: a statement that selects columns and
-expressions from one table with an optional `WHERE`; columns and expressions of type
-BOOL and INT64; `+`, `=`, `<`, `IS NULL`, `NOT`, `AND` and `OR` with two operands,
-`ABS`, and the `SAFE.` form where the specification defines one. A table may have
-columns of other types (TIMESTAMP, STRING, JSON, …) as long as the statement neither
+The supported range is listed in chapter 5 of `docs/translate-guide.md`; the table in
+[Current status](#current-status) gives the outline. Everything else is refused with a
+reason, never approximated. What is judged is the tree the analyzer answers, not the
+keyword: pipe syntax (`|>`) is converted where the analyzer resolves it to the same
+kinds of nodes as the standard notation. A table may have columns of types without a
+meaning in the formal model (NUMERIC, GEOGRAPHY, …) as long as the statement neither
 reads nor outputs them; the answer lists them as left out, and that their content cannot
-change the result is a theorem of the specification. Everything else is refused with a
-reason, never approximated: joins, `GROUP BY` and aggregates, `DISTINCT`, `ORDER BY` /
-`LIMIT`, subqueries, `SELECT *` over a table with such a column, three-way `AND`, `-`,
-`>`, a cast that remains in the analyzer's answer, unnamed or duplicate output
-columns, and any target whose closure contains an incremental table. Tables and logical
-views are different things in the formal model: a table keeps the result of its query
-from the moment its node ran, a view keeps only the query, which is evaluated when
-something reads the view. A target is a table, or a view whose whole closure consists of
-views; a view over a table as the target is refused, and so is every view whose query
-can fail at run time (one that computes with `+` or `ABS`, for example) — real BigQuery
-was observed to let a reader of such a view succeed although the view's own query
-fails, so no meaning is claimed for it. This is narrower than the first version of
-`translate`, which converted such views. A query that reads a view may fail where one
-of its own expressions fails on a row the view's filter drops: the engine may evaluate
-the expressions of the combined statement in any order, and the model permits that
-failure (it did not at first; an independent review found it). Materialized views are refused by the reading
-of the artifacts; support is planned for later. What is judged is
-the tree the analyzer answers, not the keyword: a cast the analyzer removes leaves
-nothing to refuse, and `SELECT * REPLACE` is accepted or refused by the general rules
-applied to its expanded form. For the same reason two shapes of GoogleSQL **pipe
-syntax** are inside the fragment without any rule of their own: for
-`FROM t |> WHERE c |> SELECT cols` and `FROM t |> SELECT cols` the analyzer's answer
-was byte-identical to that of the standard notation, so the model is the same and the
-proofs of the fixture verify unchanged. Every other pipe shape tried (two `WHERE`,
-`SELECT` before `WHERE`, `EXTEND`, `AGGREGATE`, `LIMIT`, …) is refused with 4: of 59
-pipe forms tried, 13 were delivered and 46 refused. Widening this belongs to phase
-E6.5. Not checked: the behaviour of pipe syntax on real BigQuery, the dbt path, views.
+change the result is a theorem of the specification. A call of a model or of an external
+function needs a contract declared in the Lean project (`contracts` in `[catalog]`);
+that the real processing satisfies the contract is a premise to confirm outside.
+
+A table keeps the result of its query from the moment its node ran; a view keeps only
+the query, which is evaluated when something reads the view, so a failure of the view's
+query is a failure of its reader. A target is a table, or a view whose whole closure
+consists of views; a view over a table as the target is refused, and so are incremental
+tables and materialized views. An expression may fail on a row a filter drops: the
+engine may evaluate the expressions of a statement in another order, and the model
+permits that failure.
 
 Exit codes of `translate`: 0 the conversion was delivered (never a verification
 result); 2 wrong use; 3 unusable input (whatever `read` refuses as such; an input table
@@ -1137,15 +1122,11 @@ the BigQuery environment it is meant for is a premise to confirm outside Flowtra
 Trust boundary of the conversion. The judgement is a definition of the formal
 specification (`formal/Flowtract/Translate.lean`) run as it is; the Rust command line
 transports bytes and runs the analyzer module. Proved in the specification (theorems
-about its definitions; written by AI, not approved; an independent AI review read the
-newer ones, which is not a mathematical guarantee): the
-conversion of one resolved statement keeps its meaning; the left-out columns cannot
-influence the result; under stated premises a whole closure of tables and logical views
-means the same as the pipeline model of the converted queries; a translation that the
-judgement itself delivers satisfies those premises (at the end of E2 no theorem said
-so); two answers of the analyzer that decode to the same message are equivalent as
-wire data, and two answers that are read as the same statement differ only in eight
-listed kinds of information. Not proved, and stated in every answer:
+about its definitions; written by AI, not approved): what holds of every run of the
+delivered model holds of every run the resolved trees of this SQL permit, failures
+included; the trees have a permitted run, so that this is not empty; the left-out
+columns cannot influence the result; an accepted answer of the analyzer is read without
+losing a field that does not hold its default. Not proved, and stated in every answer:
 
 - that the analyzer resolves SQL as BigQuery does. It is Flowtract's own WebAssembly
   build of the official GoogleSQL source, compared with a native build and with real
@@ -1162,9 +1143,7 @@ listed kinds of information. Not proved, and stated in every answer:
   between the Rust command line and the Lean executables;
 - that the real input tables have the declared schemas, that the framework creates each
   table by replacing it with the result of its query and each view without evaluating
-  anything, that a created table has exactly the derived columns, and that BigQuery
-  evaluates a query over a view whose query cannot fail like the reading query applied
-  to the result of the view's query.
+  anything, and that a created table has exactly the derived columns.
 
 ## Verifying a final table
 
