@@ -9,7 +9,7 @@ What an assessment finds in a pipeline is named by a value of `Feature`. The typ
 **closed**: its values are positions in the fixed lists of `Flowtract.Assess.Vocabulary`,
 the keys of the reading rules of Dataform and dbt (`Flowtract.Adapter`), and a few
 enumerations. No constructor carries a text. A name that is found in a pipeline and is in no
-list becomes "another function", "another setting" and so on, and the name is gone. A summary
+list becomes "function defined by a user", "another setting" and so on, and the name is gone. A summary
 that is built from features therefore cannot contain a name, a literal, a comment or a path
 of the user, whatever the SQL contains (`Flowtract.Assess.Summary`).
 -/
@@ -112,8 +112,22 @@ inductive Matter where
   | missingSql
   /-- The analyzer rejects the statement. -/
   | rejected
-  /-- The declared dependencies and the tables the SQL reads disagree. -/
+  /-- The name of the node is used by more than one node. -/
+  | duplicateNode
+  /-- The node declares a dependency that is neither a node nor a declared source. -/
+  | undeclaredDependency
+  /-- The name of the node is also the name of a declared source. -/
+  | nodeAndSource
+  /-- The declaration of an incremental update is incomplete, or on a node of another kind. -/
+  | updateDeclaration
+  /-- The node depends on itself, directly or through other nodes. -/
+  | dependencyCycle
+  /-- The node depends on a node with a defect in the artifact. -/
+  | defectiveDependency
+  /-- The SQL reads a table that is not among the declared dependencies, or its own table. -/
   | dependencies
+  /-- A declared dependency that the SQL does not read: it orders the execution only. -/
+  | orderOnlyDependency
   /-- The kind of the node has no meaning in the model. -/
   | nodeKind
   /-- An incremental update has no product path. -/
@@ -128,6 +142,12 @@ inductive Matter where
   | conversion
   /-- The conversion finds the input of the target unusable. -/
   | unusableInput
+  /-- The target is a logical view and its closure contains a table. -/
+  | viewOverTable
+  /-- A logical view whose query can fail on some input. -/
+  | viewMayFail
+  /-- Whether the query of a view can fail was not checked. -/
+  | viewNotChecked
   /-- A part of an analysed statement whose inside was not examined for every obstacle. -/
   | notExamined
   /-- Flowtract itself could not do its work on this part. -/
@@ -138,8 +158,9 @@ namespace Matter
 
 def all : List Matter :=
   [.missingSchema, .unknownTable, .upstreamColumns, .missingCompileResult, .missingSql, .rejected,
-    .dependencies, .nodeKind, .incrementalUpdate, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
-    .notExamined, .toolFailure]
+    .duplicateNode, .undeclaredDependency, .nodeAndSource, .updateDeclaration, .dependencyCycle, .defectiveDependency,
+    .dependencies, .orderOnlyDependency, .nodeKind, .incrementalUpdate, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
+    .viewOverTable, .viewMayFail, .viewNotChecked, .notExamined, .toolFailure]
 
 def name : Matter → String
   | .missingSchema => "schema of an external input table not given"
@@ -148,7 +169,14 @@ def name : Matter → String
   | .missingCompileResult => "compile result not given"
   | .missingSql => "no compiled SQL"
   | .rejected => "statement rejected by the analyzer"
-  | .dependencies => "declared dependencies and SQL disagree"
+  | .duplicateNode => "name used by more than one node"
+  | .undeclaredDependency => "dependency on something that is neither a node nor a declared source"
+  | .nodeAndSource => "name of both a node and a declared source"
+  | .updateDeclaration => "incomplete declaration of an incremental update"
+  | .dependencyCycle => "dependency cycle"
+  | .defectiveDependency => "dependency on a node with a defect"
+  | .dependencies => "table read without a declared dependency"
+  | .orderOnlyDependency => "dependency that only orders the execution"
   | .nodeKind => "kind of node without a formal meaning"
   | .incrementalUpdate => "incremental update"
   | .updateMethod => "update method without a formal meaning"
@@ -156,6 +184,9 @@ def name : Matter → String
   | .unknownType => "column type unknown to the analyzer"
   | .conversion => "refused by the conversion as a whole"
   | .unusableInput => "input found unusable by the conversion"
+  | .viewOverTable => "logical view over a table"
+  | .viewMayFail => "logical view whose query may fail"
+  | .viewNotChecked => "logical view not checked for failures of its query"
   | .notExamined => "part of a statement that was not examined in full"
   | .toolFailure => "failure of the tool"
 
@@ -198,10 +229,16 @@ inductive Feature where
   | operator (w : Word operatorNames)
   | type (w : Word typeNames)
   | setting (w : Word settingNames)
+  /-- An option of the signature of a called function that the conversion has no rule for. -/
+  | signatureOption (w : Word signatureOptionNames)
   /-- A function that is named by a path which is not one of the public names: a function
   the user or somebody else defined. -/
   | userFunction
+  /-- A function named by one word that neither the analyzer nor the public names know: defined
+  by the user (`CREATE TEMP FUNCTION`), or newer than the lists. -/
+  | unknownFunction
   | otherConstruct
+  /-- A function the analyzer knows and the list of names does not. -/
   | otherFunction
   | otherType
   | otherSetting
@@ -212,7 +249,8 @@ namespace Feature
 def all : List Feature :=
   Matter.all.map .matter ++ (Word.all _).map .construct ++ (Word.all _).map .function ++
     (Word.all _).map .operator ++ (Word.all _).map .type ++ (Word.all _).map .setting ++
-    [.userFunction, .otherConstruct, .otherFunction, .otherType, .otherSetting]
+    (Word.all _).map .signatureOption ++
+    [.userFunction, .unknownFunction, .otherConstruct, .otherFunction, .otherType, .otherSetting]
 
 /-- 意味: 名前（種類と語）。決まった文字だけからなる。 -/
 def name : Feature → String
@@ -222,9 +260,11 @@ def name : Feature → String
   | .operator w => "operator " ++ w.text
   | .type w => "type " ++ w.text
   | .setting w => "setting " ++ w.text
+  | .signatureOption w => "signature option " ++ w.text
   | .userFunction => "function defined by a user"
+  | .unknownFunction => "function neither the analyzer nor the public names know"
   | .otherConstruct => "another construct"
-  | .otherFunction => "another function"
+  | .otherFunction => "function known to the analyzer, without a name in this list"
   | .otherType => "another type"
   | .otherSetting => "another setting"
 
@@ -232,6 +272,8 @@ def name : Feature → String
 def words : Feature → Option String
   | .construct w => GoogleSql.plainWords.lookup ("resolved_" ++ w.text ++ "_node")
   | .operator w => GoogleSql.plainWords.lookup ("GoogleSQL:$" ++ w.text)
+  | .type w => if w.text = "ENUM" then some "a keyword as an argument, such as the date part DAY" else none
+  | .signatureOption _ => some "a property of the signature of a function the query calls"
   | _ => none
 
 /-- 題名: 診断が名指しできるものは、決まった有限の一覧で尽くされる -/
@@ -273,13 +315,17 @@ def ofType (kind : String) : Feature :=
   | some w => .type w
   | none => .otherType
 
-/-- 意味: SQL に書かれた関数の名前（大文字にしたもの）から。公開の名前に無く、`.` を含む名前は、
-利用者が定義した関数とみなす。`SAFE.` を付けた呼び出しは、付けない名前で引く。 -/
+/-- 意味: 関数の名前（大文字にしたもの）を、`SAFE.` を除いて一覧で引く。 -/
+def function? (name : String) : Option Feature :=
+  (Word.find? functionNames ((after? "SAFE." name).getD name)).map .function
+
+/-- 意味: SQL に書かれた関数の名前（大文字にしたもの）から。一覧は、解析器が知る関数の名前をすべて
+含む。一覧に無く、`.` を含む名前は、利用者が定義した関数とみなす。`.` を含まない名前は、利用者が定義した
+関数か、一覧より新しい関数であり、どちらかは分からない。 -/
 def ofSqlFunction (name : String) : Feature :=
-  let bare := (after? "SAFE." name).getD name
-  match Word.find? functionNames bare with
-  | some w => .function w
-  | none => if bare.toList.contains '.' then .userFunction else .otherFunction
+  match function? name with
+  | some f => f
+  | none => if ((after? "SAFE." name).getD name).toList.contains '.' then .userFunction else .unknownFunction
 
 /-- 意味: 解析器の答えの関数の名前（`GoogleSQL:` で始まる組み込みの関数、`$` で始まる演算子）から。
 組み込みの関数でなければ、利用者が定義した関数とする。 -/
@@ -289,8 +335,14 @@ def ofAnalyzerFunction (name : String) : Feature :=
     match Word.find? operatorNames op with
     | some w => .operator w
     | none => .otherFunction
-  | none, some fn => ofSqlFunction (upper fn)
+  | none, some fn => (function? (upper fn)).getD .otherFunction
   | none, none => .userFunction
+
+/-- 意味: シグネチャの選択肢の名前から。 -/
+def ofSignatureOption (name : String) : Feature :=
+  match Word.find? signatureOptionNames name with
+  | some w => .signatureOption w
+  | none => .otherConstruct
 
 /-- 意味: 成果物の読み取りが挙げた理由の名前から。 -/
 def ofSetting (name : String) : Feature :=

@@ -33,7 +33,7 @@ Proved about the permission:
   Operations that only answer create and replace no file at all
   (`answer_operations_write_nothing`: `describe`, `check` and `read`).
   These statements are about the files of the user. The one place inside the project that
-  `verify`, `check`, `instruct` and `translate` write without an output directory is the
+  `verify`, `check`, `instruct`, `translate` and `assess` write without an output directory is the
   build area of Flowtract (see "The build area" below), which has effects of its own.
 * **The build area.** The operations that build the Lean project write the file of
   Flowtract's own in the build area of the project the invocation names
@@ -151,7 +151,7 @@ file by writing `<name>.flowtract-upgrade` beside it and renaming it over the fi
 a failed write), and ends with 3 without writing anything when such a file is there already.
 Both concern only files the run created itself.
 
-**The build area (`verify`, `check`, `instruct`, `translate`).** These operations build
+**The build area (`verify`, `check`, `instruct`, `translate`, and `assess` with a project).** These operations build
 the Lean project the invocation names with the Lean build tool (`Program.leanElaborator`:
 `lake build`) — `translate` the modules that declare the schemas, the others the
 specification and, where proofs are checked, the proofs. They do not build into the build
@@ -616,13 +616,15 @@ def Program.isQuestion : Program → Bool
   | _ => false
 
 /-- Whether an invocation may start a program: one of its operation; for `docs` the two
-questions only when saved results are given, with which the project is compared.
+questions only when saved results are given, with which the project is compared; for `assess`
+without a Lean project only the translator and the analyzer.
 
 意味: 呼び出し `inv` で、プログラム `p` を起動してよいか。その操作のプログラムであること。`docs` では、二つの問いは、
-保存された検証結果が指定されたときだけ。 -/
+保存された検証結果が指定されたときだけ。`assess` では、Lean のプロジェクトが指定されなければ、変換のプログラムと解析器だけ。 -/
 def mayStart (inv : Invocation) (p : Program) : Bool :=
   (programs inv.operation).contains p &&
-    (inv.operation != .docs || !p.isQuestion || (inv.get .results).isSome)
+    (inv.operation != .docs || !p.isQuestion || (inv.get .results).isSome) &&
+    (inv.operation != .assess || p == .translator || p == .analyzer || (inv.get .project).isSome)
 
 /-- Whether an invocation looks at the packages of the project: where it may ask `git` about
 them.
@@ -900,11 +902,11 @@ theorem answer_operations_write_nothing (g : Grant)
     have := ((writable_iff g dir name).1 hw).1
     rcases hop with ho | ho | ho <;> simp [writes, ho] at this
 
-/-- 題名: プログラムの起動が許されるのは、そのプログラムがその操作の使う一覧にあり、docs の二つの問いについては保存された検証結果も指定されているとき、かつそのときに限る
+/-- 題名: プログラムの起動が許されるのは、そのプログラムがその操作の使う一覧にあり、docs の二つの問いについては保存された検証結果も指定され、assess の変換と解析器のほかのプログラムについては Lean のプロジェクトも指定されているとき、かつそのときに限る
 
 **起動できるプログラムは、その操作が使うものだけである。** 起動できるプログラムは決まった
 一覧（成果物の読み取り、SQL の変換、解析器、モデルの生成、Lean のビルド、証明の検査の各プログラムと、`git`・ビルドツールへの問い。`programs`）に限られ、そのうち、その操作が使うものだけが
-許される。`docs` の二つの問い（`git` とビルドツール）は、保存された検証結果が指定されたときだけである。任意のコマンドを起動する許可は無い。
+許される。`docs` の二つの問い（`git` とビルドツール）は、保存された検証結果が指定されたときだけ、`assess` で変換と解析器のほかのプログラムは、Lean のプロジェクトが指定されたときだけである。任意のコマンドを起動する許可は無い。
 
 変数:
 * `g` — 許可の根拠。例: `check` の呼び出しから作った許可の根拠
@@ -912,11 +914,16 @@ theorem answer_operations_write_nothing (g : Grant)
 theorem spawn_bound (g : Grant) (p : Program) :
     allowed g (.spawn p) = true ↔ p ∈ programs g.invocation.operation ∧
       (g.invocation.operation = .docs → p.isQuestion = true →
-        (g.invocation.get .results).isSome = true) := by
+        (g.invocation.get .results).isSome = true) ∧
+      (g.invocation.operation = .assess → p ≠ .translator → p ≠ .analyzer →
+        (g.invocation.get .project).isSome = true) := by
   simp only [allowed, mayStart, Bool.and_eq_true, List.contains_iff_mem, Bool.or_eq_true,
-    bne_iff_ne, ne_eq, Bool.not_eq_true', and_congr_right_iff]
+    bne_iff_ne, beq_iff_eq, ne_eq, Bool.not_eq_true', and_assoc, and_congr_right_iff]
   intro _
-  cases p.isQuestion <;> cases (g.invocation.get .results).isSome <;> simp
+  refine and_congr ?_ ?_
+  · cases p.isQuestion <;> cases (g.invocation.get .results).isSome <;> simp
+  · by_cases ho : g.invocation.operation = .assess <;> by_cases h1 : p = .translator <;>
+      by_cases h2 : p = .analyzer <;> simp [ho, h1, h2]
 
 /-- 題名: 一時ファイルでの受け渡しが許されるのは、保存された検証結果を指定した docs が、ビルドツールに問うときだけである
 
@@ -934,7 +941,7 @@ theorem hand_over_confined (g : Grant) (p : Program) (h : allowed g (.handOver p
   have hs := (spawn_bound g .buildStateQuery).1 h
   have ho : g.invocation.operation = .docs := by
     cases ho : g.invocation.operation <;> simp [programs, ho] at hs ⊢
-  exact ⟨rfl, ho, hs.2 ho rfl⟩
+  exact ⟨rfl, ho, hs.2.1 ho rfl⟩
 
 /-- 題名: ファイルの読み取りが許されるなら、そのディレクトリは、その操作が読むものとして呼び出しが指定したディレクトリである
 

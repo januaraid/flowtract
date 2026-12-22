@@ -1,5 +1,5 @@
 import Flowtract.Translate
-import Std.Data.HashMap.Lemmas
+import Flowtract.Assess.Lookup
 
 /-!
 # Flowtract.Assess.Attempt — the conversion of `translate`, for many targets of one project
@@ -18,79 +18,90 @@ namespace Flowtract.Assess
 open Flowtract.Adapter (Content RawNode Reading ReadInput AdapterError TargetReport)
 open Flowtract.Translate (M StepInput Static Progress Mentioned)
 
-/-! ## Finding a node by its name -/
+/-! ## The nodes of a project, by tables -/
 
-/-- 意味: ノードを名前で引く表。同じ名前が複数あれば、並びで最初のもの。 -/
-def nodeMap (nodes : List RawNode) : Std.HashMap String RawNode :=
-  nodes.foldr (fun n m => m.insert n.name n) ∅
+/-- What the searches in the content of a project need.
 
-/-- 題名: 名前で引く表の結果は、ノードの並びを先頭から探した結果と同じである -/
-theorem nodeMap_get (nodes : List RawNode) (x : String) :
-    (nodeMap nodes)[x]? = nodes.find? (·.name == x) := by
-  induction nodes with
-  | nil => simp [nodeMap]
-  | cons n rest ih =>
-    have h : nodeMap (n :: rest) = (nodeMap rest).insert n.name n := rfl
-    rw [h, Std.HashMap.getElem?_insert, List.find?_cons, ih]
-    cases h' : n.name == x <;> simp
+意味: プロジェクトの中を調べるための表。名前でノードを引く、ノードの名前か、外から与えられる入力の名前か、
+読み取りの時点で対応範囲の外にある理由を持つノード（成果物の順）。 -/
+structure Nodes where
+  look : String → Option RawNode
+  isNode : String → Bool
+  external : String → Bool
+  unsupported : List RawNode
+
+/-- 意味: 読み取った内容の表。 -/
+def Nodes.of (e : Content) : Nodes :=
+  let map := Lookup.byName (·.name) e.nodes
+  let names := Lookup.setOf e.names
+  let sources := Lookup.setOf e.sources
+  { look := fun x => map[x]?
+    isNode := names.contains
+    external := fun x => sources.contains x && !names.contains x
+    unsupported := e.nodes.filter fun n => !n.unsupported.isEmpty }
+
+theorem Nodes.of_look (e : Content) : (Nodes.of e).look = fun x => e.nodes.find? (·.name == x) :=
+  funext fun x => Lookup.byName_get (fun n : RawNode => n.name) e.nodes x
+
+theorem Nodes.of_isNode (e : Content) : (Nodes.of e).isNode = e.names.contains :=
+  funext fun x => Lookup.setOf_contains e.names x
+
+theorem Nodes.of_external (e : Content) : (Nodes.of e).external = e.external :=
+  funext fun x => by
+    show ((Lookup.setOf e.sources).contains x && !(Lookup.setOf e.names).contains x) = _
+    rw [Lookup.setOf_contains, Lookup.setOf_contains]; rfl
 
 /-! ## The judgement of the reading, with its parts given -/
 
 section Judge
-variable (look : String → Option RawNode) (order : Option (List String)) (probs : List AdapterError)
+variable (t : Nodes) (order : Option (List String)) (probs : List AdapterError)
 
-def depsOf (name : String) : List String := ((look name).map (·.declaredDeps)).getD []
+def depsOf (name : String) : List String := ((t.look name).map (·.declaredDeps)).getD []
 
-def closureOk (e : Content) (target : String) (C : List String) : Bool :=
-  decide C.Nodup && C.contains target &&
-    C.all (fun n => e.names.contains n && (depsOf look n).all fun d =>
-      (C.contains d && decide (C.idxOf d < C.idxOf n)) || e.external d) &&
-    C.all (fun n => n == target || C.any fun m => (depsOf look m).contains n)
-
-def closureCandidate (target : String) (S : List String) : List String :=
-  let needed := S.reverse.foldl (fun acc n =>
-    if n == target || acc.any (fun m => (depsOf look m).contains n) then acc ++ [n] else acc) []
-  S.filter needed.contains
-
-def targetClosure (e : Content) (target : String) : Option (List String) :=
+/-- 意味: 対象の依存閉包（依存の順）。`Adapter.targetClosure` と同じもの（`targetClosure_eq`）。 -/
+def targetClosure (target : String) : Option (List String) :=
   order.bind fun S =>
-    if closureOk look e target (closureCandidate look target S) then some (closureCandidate look target S)
-    else none
+    let C := Lookup.closure (depsOf t) target S
+    if Lookup.closureOk (depsOf t) t.isNode t.external target C then some C else none
 
-def closureSources (e : Content) (C : List String) : List String :=
-  ((C.flatMap (depsOf look)).filter e.external).eraseDups
+def closureSources (C : List String) : List String :=
+  ((C.flatMap (depsOf t)).filter t.external).eraseDups
 
 def closureUnsupported (C : List String) : List (String × String × String) :=
   C.flatMap fun name =>
-    match look name with
+    match t.look name with
     | some n => n.unsupported.map fun f => (name, f.1, f.2)
     | none => []
 
 def closureMissing (C : List String) : List (String × String) :=
   C.flatMap fun name =>
-    match look name with
+    match t.look name with
     | some n => if Adapter.missingResultKind n.kind then [(name, Adapter.kindName n.kind)] else []
     | none => []
 
-def judgeTarget (e : Content) (same : List String) (t : String) : Cli.Outcome × Option TargetReport :=
-  match Adapter.resolveTarget e t with
+def outsideUnanalysed (C : List String) : List (String × String × String) :=
+  let inside := Lookup.setOf C
+  (t.unsupported.filter fun n => !inside.contains n.name).flatMap fun n =>
+    n.unsupported.map fun f => (n.name, f.1, f.2)
+
+def judgeTarget (e : Content) (same : List String) (target : String) : Cli.Outcome × Option TargetReport :=
+  match Adapter.resolveTarget e target with
   | .error err => (.input (.target err), none)
   | .ok x =>
-    match targetClosure look order e x with
+    match targetClosure t order x with
     | none =>
       (.input (.artifact ("target " ++ x ++ " is a declared source, not a node of the pipeline")), none)
     | some C =>
-      match closureMissing look C with
+      match closureMissing t C with
       | m :: _ => (.input (.artifact (Adapter.missingResultMessage x m)), none)
       | [] =>
-        match closureUnsupported look C with
+        match closureUnsupported t C with
         | [] =>
           (.delivered,
-            some ⟨x, C, closureSources look e C, [], Adapter.outsideUnanalysed e C, C.filter same.contains⟩)
+            some ⟨x, C, closureSources t C, [], outsideUnanalysed t C, C.filter same.contains⟩)
         | u :: us =>
           (.unsupported (.artifact (u :: us)),
-            some ⟨x, C, closureSources look e C, u :: us, Adapter.outsideUnanalysed e C,
-              C.filter same.contains⟩)
+            some ⟨x, C, closureSources t C, u :: us, outsideUnanalysed t C, C.filter same.contains⟩)
 
 def judge (inv : Cli.Invocation) (r : Reading) : Cli.Outcome × Option TargetReport :=
   match r.malformed with
@@ -107,24 +118,69 @@ def judge (inv : Cli.Invocation) (r : Reading) : Cli.Outcome × Option TargetRep
         | [] =>
           match inv.get .target with
           | none => (.delivered, none)
-          | some t => judgeTarget look order r.extraction.content r.sameBranches t
+          | some x => judgeTarget t order r.extraction.content r.sameBranches x
 
 end Judge
 
+theorem depsOf_eq (e : Content) : depsOf (Nodes.of e) = e.depsOf := by
+  funext x
+  unfold depsOf Content.depsOf
+  rw [Nodes.of_look]
+
+/-- 題名: 表で求めた依存閉包は、`read` の依存閉包と同じである -/
+theorem targetClosure_eq (e : Content) (x : String) :
+    targetClosure (Nodes.of e) (Adapter.dependencyOrder e) x = Adapter.targetClosure e x := by
+  unfold targetClosure Adapter.targetClosure
+  congr 1
+  funext S
+  have h : Lookup.closure (depsOf (Nodes.of e)) x S = Adapter.closureCandidate e x S := by
+    rw [Lookup.closure_eq, depsOf_eq]; rfl
+  dsimp only
+  rw [h, Lookup.closureOk_eq, depsOf_eq, Nodes.of_isNode, Nodes.of_external]
+  rfl
+
+theorem closureSources_eq (e : Content) (C : List String) :
+    closureSources (Nodes.of e) C = Adapter.closureSources e C := by
+  unfold closureSources
+  rw [depsOf_eq, Nodes.of_external]
+  rfl
+
+theorem outsideUnanalysed_eq (e : Content) (C : List String) :
+    outsideUnanalysed (Nodes.of e) C = Adapter.outsideUnanalysed e C := by
+  unfold outsideUnanalysed Adapter.outsideUnanalysed
+  show ((e.nodes.filter fun n => !n.unsupported.isEmpty).filter _).flatMap _ = _
+  generalize e.nodes = l
+  induction l with
+  | nil => rfl
+  | cons n rest ih =>
+    simp only [List.filter_cons, Lookup.setOf_contains] at ih ⊢
+    cases hu : n.unsupported with
+    | nil => by_cases hc : C.contains n.name <;> simp_all
+    | cons u us => by_cases hc : C.contains n.name <;> simp_all
+
 theorem judge_eq (inv : Cli.Invocation) (r : Reading) :
-    judge (fun x => r.extraction.content.nodes.find? (·.name == x))
+    judge (Nodes.of r.extraction.content)
       (Adapter.dependencyOrder r.extraction.content) (Adapter.problems r.extraction.content) inv r =
-      Adapter.judge inv r := rfl
+      Adapter.judge inv r := by
+  have ht : ∀ x, judgeTarget (Nodes.of r.extraction.content) (Adapter.dependencyOrder r.extraction.content)
+      r.extraction.content r.sameBranches x = Adapter.judgeTarget r.extraction.content r.sameBranches x := by
+    intro x
+    unfold judgeTarget Adapter.judgeTarget closureMissing closureUnsupported
+    simp only [targetClosure_eq, closureSources_eq, outsideUnanalysed_eq, Nodes.of_look]
+    rfl
+  unfold judge Adapter.judge
+  simp only [ht]
+  rfl
 
 /-! ## What is computed once -/
 
 /-- What the attempts for all targets of a project have in common.
 
-意味: プロジェクトのどの対象についても同じになる部分。成果物の読み取り、名前で引く表、依存の順、
+意味: プロジェクトのどの対象についても同じになる部分。成果物の読み取り、ノードを調べる表、依存の順、
 読み取った内容の欠陥、ノードの定義の識別値、解析器の束の検査の結果、スキーマの宣言、記述子集合。 -/
 structure Shared where
   reading : Except String Reading
-  look : String → Option RawNode
+  nodes : Nodes
   order : Option (List String)
   problems : List AdapterError
   digests : List String
@@ -141,9 +197,8 @@ def contentOf (r : Except String Reading) : Content :=
 /-- 意味: 共通の部分を、成果物の読み取り `reading` から計算する。 -/
 def Shared.build (sha : ByteArray → String) (i : StepInput) (reading : Except String Reading) : Shared :=
   let e := contentOf reading
-  let map := nodeMap e.nodes
   { reading
-    look := fun x => map[x]?
+    nodes := Nodes.of e
     order := Adapter.dependencyOrder e
     problems := Adapter.problems e
     digests := e.nodes.map fun n => sha n.definition.canonical.toUTF8
@@ -174,7 +229,7 @@ def readAnswer (s : Shared) (i : ReadInput) : Adapter.Answer :=
           match s.reading with
           | .error msg => ⟨.input (.artifact msg), none⟩
           | .ok r =>
-            let j := judge s.look s.order s.problems inv r
+            let j := judge s.nodes s.order s.problems inv r
             ⟨j.1, some ⟨r, s.order, s.problems, (inv.get .target).isSome, j.2⟩⟩
 
 /-- 意味: `read` への呼び出しが、増分・全件更新のコンパイル結果を、共通の部分を計算したときと同じ
@@ -190,6 +245,19 @@ def readInputOf (i : StepInput) : ReadInput :=
   { operation := Cli.Operation.read.name, options := Translate.readOptions i.read.options
     artifacts := i.read.artifacts }
 
+/-- `Translate.closureNodes` by the table of the nodes. -/
+def closureNodes (t : Nodes) (closure : List String) : M (List RawNode) :=
+  closure.mapM fun n =>
+    match t.look n with
+    | some node => .ok node
+    | none => Translate.stopFailed ("node " ++ n ++ " of the closure is not in the reading")
+
+theorem closureNodes_eq (e : Content) (C : List String) :
+    closureNodes (Nodes.of e) C = Translate.closureNodes e C := by
+  unfold closureNodes Translate.closureNodes
+  rw [Nodes.of_look]
+  rfl
+
 /-- `Translate.static` with the shared parts. -/
 def static (s : Shared) (i : StepInput) : M Static := do
   let inv ← Translate.invocation i.read.options
@@ -201,11 +269,10 @@ def static (s : Shared) (i : StepInput) : M Static := do
       | some tr => .ok (rep, tr)
       | none => Translate.stopFailed "the reading delivered no target"
     | _, _ => .error (.refused a) : M (Adapter.ReadReport × TargetReport))
-  let content := report.reading.extraction.content
   s.bundle
   let (declared, schemasDigest) ← s.schemas
   let sources ← Translate.sourcesOf declared tr.sources
-  let nodes ← Translate.closureNodes content tr.closure
+  let nodes ← closureNodes s.nodes tr.closure
   Translate.checkKinds tr.name nodes
   let sqls ← Translate.nodeSqls nodes
   pure ⟨inv, report, tr, schemasDigest, sources, sqls⟩
@@ -281,11 +348,9 @@ theorem readAnswer_eq (sha : ByteArray → String) (i : StepInput) (wantInc want
       have hc : contentOf (Adapter.recognise i.read wantInc wantFr) = r.extraction.content := by
         have : Adapter.recognise i.read wantInc wantFr = .ok r := hr
         rw [this]; rfl
-      have hl : (Shared.of sha i wantInc wantFr).look =
-          fun x => r.extraction.content.nodes.find? (·.name == x) := by
-        funext x
-        show (nodeMap (contentOf _).nodes)[x]? = _
-        rw [hc, nodeMap_get]
+      have hl : (Shared.of sha i wantInc wantFr).nodes = Nodes.of r.extraction.content := by
+        show Nodes.of (contentOf _) = _
+        rw [hc]
       have ho : (Shared.of sha i wantInc wantFr).order = Adapter.dependencyOrder r.extraction.content := by
         show Adapter.dependencyOrder (contentOf _) = _
         rw [hc]
@@ -333,8 +398,10 @@ theorem static_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantFr
     show Translate.declaredSchemas sha i _ = _
     unfold Translate.declaredSchemas
     rw [same.schemas, same.schemasSha256]
+  have hn : (Shared.of sha i wantInc wantFr).nodes =
+      Nodes.of (contentOf (Adapter.recognise i.read wantInc wantFr)) := rfl
   unfold static Translate.static Translate.targetReading
-  simp only [hread, hb, hs]
+  simp only [hread, hb, hs, hn, closureNodes_eq]
   cases ho : j.reading.outcome <;> cases hr : j.reading.report <;> try rfl
   rename_i rep
   rw [hcontent rep hr]

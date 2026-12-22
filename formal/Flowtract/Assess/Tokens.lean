@@ -9,11 +9,11 @@ comments, string literals and quoted names, and recognises functions by the pare
 behind their name and constructs by their keywords.
 
 **This is weaker than an analysis, and every use says so** (`Basis.text` of
-`Flowtract.Assess.Report`). It knows no types and no implicit conversions; a join written with
+`Flowtract.Assess.Diagnosis`). It knows no types and no implicit conversions; a join written with
 a comma, the operators `+`, `=`, `<` and the like, and the kind of a subquery are not
 reported; a name that happens to be written like a function call can be taken for one. That
 nothing was found in a text never means that the statement is supported, and no verdict
-"within the range" rests on it (`Flowtract.Assess.Sound`).
+"within the range" rests on it (`Flowtract.Assess.inRange_iff`).
 -/
 
 namespace Flowtract.Assess

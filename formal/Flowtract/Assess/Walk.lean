@@ -90,8 +90,24 @@ def featuresOf (m : Msg) : List Feature :=
 private def addNew {α : Type} [BEq α] (acc : List α) (xs : List α) : List α :=
   xs.foldl (fun a x => if a.contains x then a else a ++ [x]) acc
 
-/-- 意味: 文が使っている構文・関数・型。重複は除く。対応しているかどうかは述べない。 -/
-def features (m : Msg) : List Feature := foldMsg (fun acc x => addNew acc (featuresOf x)) m []
+mutual
+/-- 意味: メッセージから、走査が並べる列（`column_list`）を除く。そこには、表の列のうち文が読まない
+ものも並ぶ。読まれた列は、式と出力の列に現れる。 -/
+def withoutColumnLists : Msg → Msg
+  | .mk t fs => .mk t (fieldsWithout fs)
+def fieldsWithout : List (String × List Val) → List (String × List Val)
+  | [] => []
+  | (k, vs) :: rest => if k = "column_list" then fieldsWithout rest else (k, valsWithout vs) :: fieldsWithout rest
+def valsWithout : List Val → List Val
+  | [] => []
+  | .msg m :: rest => .msg (withoutColumnLists m) :: valsWithout rest
+  | v :: rest => v :: valsWithout rest
+end
+
+/-- 意味: 文が使っている構文・関数・型。重複は除く。対応しているかどうかは述べない。文が読まない列の
+型は含めない。 -/
+def features (m : Msg) : List Feature :=
+  foldMsg (fun acc x => addNew acc (featuresOf x)) (withoutColumnLists m) []
 
 /-- 意味: 呼び出し 1 つの引数の型と結果の型。変換が使う規則で読めるときだけ。 -/
 def signature? (call : Msg) : Option GoogleSql.Signature := do
@@ -102,7 +118,8 @@ def signature? (call : Msg) : Option GoogleSql.Signature := do
   some ⟨read.1.flatMap GoogleSql.Resolved.RawArg.types, t⟩
 
 /-- 意味: 呼び出し 1 つの関数が、意味を定めている組み込み関数の表（`builtin?`）に無いか、その引数の
-型での意味をレジストリが与えていなければ、そのこと。 -/
+型での意味をレジストリが与えていなければ、そのこと。引数か結果の型に規則が無い呼び出しも、その型での
+意味は無いので挙げる（型そのものは、式の型の拒否として別に挙がる）。 -/
 def callRefusal? (m : Msg) : Option ReadRefusal := do
   let f ← msgOf m "function"
   let name ← if f.type = GoogleSql.Resolved.functionRefT then strOf f "name" else none
@@ -110,10 +127,12 @@ def callRefusal? (m : Msg) : Option ReadRefusal := do
     | some [.int i] => i
     | _ => 0
   match GoogleSql.Resolved.builtin? name id with
-  | some fn => do
-    let s ← signature? m
-    if (GoogleSql.Registry.core.entry ⟨fn, false⟩ s).isSome then none
-    else some (.function name id (GoogleSql.Resolved.showSignature s))
+  | some fn =>
+    match signature? m with
+    | some s =>
+      if (GoogleSql.Registry.core.entry ⟨fn, false⟩ s).isSome then none
+      else some (.function name id (GoogleSql.Resolved.showSignature s))
+    | none => some (.function name id "(with types without a rule)")
   | none => some (.function name id (((signature? m).map GoogleSql.Resolved.showSignature).getD
       "(with types without a rule)"))
 

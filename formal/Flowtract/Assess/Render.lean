@@ -26,7 +26,8 @@ def deliveredMessage : String :=
 def notes : List String :=
   [ "The classes: " ++ Class.inRange.name ++ " — the conversion delivers; " ++ Class.additionalDefinition.name ++
       " — a function whose meaning has to be stated from outside (an external contract); " ++ Class.unsupported.name ++
-      " — a feature the present version gives no meaning to; " ++ Class.undetermined.name ++
+      " — a feature the present version gives no meaning to; " ++ Class.defectiveInput.name ++
+      " — a node of the compiled artifact has a defect, or depends on one that has: repair the project and compile again; " ++ Class.undetermined.name ++
       " — information is missing or the statement could not be analysed. Several can hold for one table; every obstacle found is listed.",
     "The list of obstacles is not claimed to be complete: removing the listed ones can bring up others. Where the inside of a part of an analysed statement was not examined in full, that is an obstacle of its own (" ++
       Matter.name .notExamined ++ ") and the table counts as " ++ Class.undetermined.name ++ " too. Where a statement was not analysed (basis syntaxOnly), " ++
@@ -35,8 +36,8 @@ def notes : List String :=
       Basis.text .provisional ++ ". It is done for the diagnosis only, to see what stands around the call, and never puts a table within the range. For a table function this is not possible: beyond the words of the SQL nothing of that statement is known.",
     "A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Obstacles of such a statement can be missing from the list.",
     "Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.",
-    "Tests and assertions create no table; their SQL is not analysed. The code of a Python model is no SQL and is not looked at.",
-    "The final tables are the tables and views no other table or view of the project declares as a dependency; whether they are the ones that matter is for the people who own the pipeline." ]
+    "Tests and assertions create no table; their SQL is not analysed, and they count neither as final tables nor among the nodes of a feature. A dependency on one only orders the execution. The code of a Python model is no SQL and is not looked at.",
+    "The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read); whether they are the ones that matter is for the people who own the pipeline." ]
 
 def frameworkName : Cli.Framework → String
   | .dataform => "dataform"
@@ -84,16 +85,21 @@ def schemaState {sha : ByteArray → String} (b : Base sha) (s : String) : Strin
   else if b.schemaUse.metadata.contains s then "metadata"
   else "missing"
 
+/-- 意味: 欠陥のあるノードがある成果物についての注意。無ければ空。 -/
+def defectsNote {sha : ByteArray → String} (b : Base sha) : List String :=
+  if b.sound then [] else [Label.text .defectsText]
+
 /-- The document `flowtract-assess-output/1`. -/
 def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
   let x := b.reading
+  let read := readTables r
   .obj [("schema", .str format), ("message", .str deliveredMessage), ("verification", .str Adapter.verificationState),
     ("framework", .str (frameworkName x.extraction.framework)),
     ("producer", .obj [("name", .str x.extraction.producer.1), ("version", .str x.extraction.producer.2),
       ("confirmed", .bool x.versionConfirmed)]),
     ("target", match b.target with | some t => .str t | none => .null),
     ("externalInputs", .arr ((externalInputs b).map fun s =>
-      .obj [("table", .str s), ("schemaFrom", .str (schemaState b s))])),
+      .obj [("table", .str s), ("schemaFrom", .str (schemaState b s)), ("read", .bool (read.contains s))])),
     ("metadataNotUsed", .obj [("unrelatedTables", nat b.schemaUse.unrelated),
       ("refused", .arr (b.schemaUse.refused.map fun p => .obj [("table", .str p.1), ("reason", .str p.2)]))]),
     ("tables", .arr (r.targets.map targetJson)),
@@ -101,7 +107,7 @@ def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
     ("warnings", .arr (x.warnings.map fun w =>
       .obj [("code", .str w.code), ("subject", .str w.subject), ("confirm", .str w.confirm)])),
     ("outsidePremises", strs (Adapter.outsidePremises x)),
-    ("notes", strs notes)]
+    ("notes", strs (defectsNote b ++ notes))]
 
 /-! ## The text for people -/
 
@@ -119,7 +125,7 @@ def text {sha : ByteArray → String} (b : Base sha) (r : Result) : String :=
   let s := summarise b r
   let finals := summarised b r
   let inputs := externalInputs b
-  let missing := inputs.filter fun x => schemaState b x = "missing"
+  let missing := withoutSchema b r
   let blocking := s.features.filter fun c => 0 < c.blocked + c.finals
   let used := s.features.filter fun c => 0 < c.using_
   let nodesWith (f : Feature) : List String :=
@@ -128,8 +134,9 @@ def text {sha : ByteArray → String} (b : Base sha) (r : Result) : String :=
     [deliveredMessage, "",
       "Read: " ++ frameworkName b.reading.extraction.framework ++ " " ++ oneLine b.reading.extraction.producer.2 ++ ", " ++
         ", ".intercalate (s.nodes.map fun p => countText p.2 p.1.name) ++ "; " ++
-        countText inputs.length "external input table(s)" ++ ", " ++ countText missing.length "without a schema",
-      "",
+        countText inputs.length "external input table(s)" ++ ", " ++ countText missing.length "read without a schema"] ++
+    (defectsNote b).map ("Note: " ++ ·) ++
+    ["",
       (if b.target.isSome then "The target:" else "Final tables (" ++ toString finals.length ++ " of " ++ toString r.targets.length ++ " tables and views):")] ++
     finals.map (fun t => "  " ++ oneLine t.name ++ " — " ++ classesText t.classes ++
       (if t.classes.contains .inRange then "" else

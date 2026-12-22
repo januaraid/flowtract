@@ -6,7 +6,7 @@ import Flowtract.Assess.Run
 The summary of a diagnosis exists so that people can say which features stand in the way
 without showing their pipeline. It is **built from a closed type, not cleaned afterwards**:
 `Summary` has no field that can hold a text, `Doc` — what is printed — has no constructor
-that can, and the texts come from fixed lists (`toJson_fixed`). SQL, names of projects,
+that can, and the texts come from fixed lists (`toJson_fixed` for JSON, `lines_fixed` for text). SQL, names of projects,
 datasets, tables, columns, functions and models, literals, comments, paths and messages of
 the analyzer have no way in.
 
@@ -22,7 +22,7 @@ open Flowtract.Adapter (Json)
 /-! ## What is counted -/
 
 /-- 意味: 1 つの機能についての件数。使っているノード、そのうち字面だけから分かったもの、妨げになって
-いるノード、その妨げを依存閉包に含む最終テーブル。 -/
+いるノード、その妨げを依存閉包に含む最終テーブル。ノードの件数に、テストとアサーションは入れない。 -/
 structure FeatureCount where
   feature : Feature
   using_ : Nat
@@ -38,6 +38,8 @@ structure Summary where
   /-- Whether one target was named, or the whole project was diagnosed. -/
   oneTarget : Bool
   nodes : List (NodeSort × Nat)
+  /-- Nodes with a defect in the artifact, and nodes that depend on one. -/
+  defective : Nat
   externalInputs : Nat
   externalInputsWithoutSchema : Nat
   targets : List (List Class × Nat)
@@ -66,11 +68,22 @@ def classCounts (ts : List TargetReport) : List (List Class × Nat) :=
 def summarised {sha : ByteArray → String} (b : Base sha) (r : Result) : List TargetReport :=
   if b.target.isSome then r.targets else r.targets.filter (·.final)
 
-/-- 意味: 診断の対象が読む外部の入力テーブル。 -/
+/-- 意味: 診断の対象の、外部の入力テーブル。全体の診断では、宣言されたソースのすべて。対象が指定されて
+いれば、対象とその依存先が依存するもの。 -/
 def externalInputs {sha : ByteArray → String} (b : Base sha) : List String :=
   if b.target.isSome then
-    ((b.nodes.flatMap (·.declaredDeps)).filter b.project.content.external).eraseDups
-  else b.project.content.sources
+    ((b.nodes.flatMap (·.declaredDeps) ++ b.defective.flatMap (·.deps)).filter b.given.external).eraseDups
+  else b.content.sources.filter b.given.external
+
+/-- 意味: クエリが読む（か、読まないとは分からない）テーブルの集まり。スキーマが要るのは、外部の入力の
+うち、ここにあるものだけである。 -/
+def readTables (r : Result) : Std.HashSet String :=
+  Lookup.setOf ((r.nodes.filter (·.sort != .test)).flatMap (·.reads))
+
+/-- 意味: スキーマが要るのに、宣言にもメタデータにも無い外部の入力テーブル。 -/
+def withoutSchema {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  let read := readTables r
+  (externalInputs b).filter fun s => read.contains s && !b.project.schemas.contains s
 
 /-- 意味: 診断の結果を集計する。テストは、テーブルを作らないので、妨げの件数に入れない。 -/
 def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary :=
@@ -89,8 +102,9 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
       match (r.nodes.filter (·.sort == s)).length with
       | 0 => none
       | n => some (s, n)
+    defective := b.defective.length
     externalInputs := inputs.length
-    externalInputsWithoutSchema := (inputs.filter fun s => (b.project.schemas[s]?).isNone).length
+    externalInputsWithoutSchema := (withoutSchema b r).length
     targets := classCounts r.targets
     finals := classCounts finals
     features := Feature.all.filterMap fun f =>
@@ -111,13 +125,15 @@ inductive Label where
   | tables | finalTables | classes
   | features | feature | inSql | class_ | nodesUsing | nodesUsingSyntaxOnly | nodesBlocked | finalTablesBlocked
   | blockingSets | present | blocking
+  | counted | countedText | defectiveNodes | defects | defectsText
   deriving DecidableEq
 
 def Label.all : List Label :=
   [.schema, .schemaValue, .message, .messageText, .decision, .decisionText, .verification, .none_,
     .framework, .dataform, .dbt, .scope, .wholeProject, .oneTarget, .nodes, .kind, .count, .externalInputs,
     .total, .withoutSchema, .tables, .finalTables, .classes, .features, .feature, .inSql, .class_,
-    .nodesUsing, .nodesUsingSyntaxOnly, .nodesBlocked, .finalTablesBlocked, .blockingSets, .present, .blocking]
+    .nodesUsing, .nodesUsingSyntaxOnly, .nodesBlocked, .finalTablesBlocked, .blockingSets, .present, .blocking,
+    .counted, .countedText, .defectiveNodes, .defects, .defectsText]
 
 theorem Label.mem_all (l : Label) : l ∈ Label.all := by cases l <;> decide
 
@@ -158,6 +174,13 @@ def Label.text : Label → String
   | .blockingSets => "blockingSets"
   | .present => "present"
   | .blocking => "blocking"
+  | .counted => "counted"
+  | .countedText =>
+    "nodes: every node, tests and assertions among them. features: nodes without tests and assertions, whose SQL is not analysed. tables: every table and view. finalTables: the tables and views no other table or view reads, or the one target. externalInputs, withoutSchema: declared inputs, and those a query reads and no schema is known of."
+  | .defectiveNodes => "defectiveNodes"
+  | .defects => "defects"
+  | .defectsText =>
+    "The compiled artifact has nodes with a defect. Until they are repaired, flowtract read, translate and verify refuse the whole artifact; what is said of the other tables holds for the artifact without those nodes."
 
 /-- One text of the output. Closed: no constructor carries a text.
 
@@ -198,7 +221,8 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
   let head : List (Label × Doc) :=
     [(.schema, l .schemaValue), (.message, l .messageText), (.decision, l .decisionText),
       (.verification, l .none_),
-      (.framework, l (match s.framework with | .dataform => .dataform | .dbt => .dbt))]
+      (.framework, l (match s.framework with | .dataform => .dataform | .dbt => .dbt))] ++
+      (if 0 < s.defective then [(.defects, l .defectsText)] else [])
   match form with
   | .presence =>
     .obj (head ++ [(.features, .arr (s.features.map fun c =>
@@ -208,7 +232,9 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
       .obj [(.classes, .arr (x.1.map fun c => .text (.cls c))), (.count, .count x.2)])
     .obj (head ++
       [(.scope, l (if s.oneTarget then .oneTarget else .wholeProject)),
+        (.counted, l .countedText),
         (.nodes, .arr (s.nodes.map fun x => .obj [(.kind, .text (.sort x.1)), (.count, .count x.2)])),
+        (.defectiveNodes, .count s.defective),
         (.externalInputs, .obj [(.total, .count s.externalInputs), (.withoutSchema, .count s.externalInputsWithoutSchema)]),
         (.tables, classes s.targets), (.finalTables, classes s.finals),
         (.features, .arr (s.features.map fun c => .obj (feature c.feature ++ cls c ++
@@ -350,6 +376,139 @@ theorem fieldsJson_fixed : ∀ (fs : List (Label × Doc)), ∀ f ∈ Doc.fieldsJ
     · exact fieldsJson_fixed rest f h
 end
 
+/-! ### The text form -/
+
+/-- 意味: 文字の形の出力で、項目と値のあいだに置かれる決まった文字。 -/
+def layoutTexts : List String := ["", "  ", "    ", "- ", ":", ": ", " + "]
+
+/-- A line of the text form is made of the fixed texts, counts, truth values and the fixed
+layout, and of nothing else.
+
+意味: 1 行の文字が、決まった一覧の文字、件数、真偽、決まった区切りだけをつないだものであること。 -/
+inductive FixedText : String → Prop where
+  | layout {s : String} (h : s ∈ layoutTexts) : FixedText s
+  | text {s : String} (h : s ∈ fixedTexts) : FixedText s
+  | num (n : Nat) : FixedText (toString n)
+  | bool (b : Bool) : FixedText (toString b)
+  | append {a b : String} (ha : FixedText a) (hb : FixedText b) : FixedText (a ++ b)
+
+theorem intercalate_fixed (sep : String) (hs : FixedText sep) :
+    ∀ ws : List String, (∀ w ∈ ws, FixedText w) → FixedText (sep.intercalate ws)
+  | [], _ => by rw [String.intercalate_nil]; exact .layout (by decide)
+  | [w], h => by rw [String.intercalate_singleton]; exact h w List.mem_cons_self
+  | w :: x :: ws, h => by
+    rw [String.intercalate_cons_cons]
+    exact .append (.append (h w List.mem_cons_self) hs)
+      (intercalate_fixed sep hs (x :: ws) fun y hy => h y (List.mem_cons_of_mem _ hy))
+
+theorem words_fixed : ∀ (xs : List Doc) (ws : List String), Doc.words? xs = some ws → ∀ w ∈ ws, FixedText w
+  | [], ws, h, w, hw => by cases h; cases hw
+  | .text a :: xs, ws, h, w, hw => by
+    unfold Doc.words? at h
+    cases hr : Doc.words? xs with
+    | none => rw [hr] at h; cases h
+    | some rest =>
+      rw [hr] at h
+      cases h
+      rcases List.mem_cons.1 hw with rfl | hw
+      · exact .text a.text_fixed
+      · exact words_fixed xs rest hr w hw
+  | .count _ :: _, _, h, _, _ | .flag _ :: _, _, h, _, _ | .arr _ :: _, _, h, _, _ | .obj _ :: _, _, h, _, _ => by
+    cases h
+
+mutual
+/-- 題名: 集計を文字で出した形にも、パイプラインから来た文字は無い
+
+**The text form of the summary contains nothing of the user's either.** Every line is made of the
+fixed texts, of counts and of a fixed layout.
+
+変数:
+* `d` — 出力。例: あるプロジェクトの診断の集計
+* `indent` — 行の先頭の字下げ
+* `line` — 出力の行の一つ -/
+theorem lines_fixed : ∀ (d : Doc) (indent : String), FixedText indent → ∀ line ∈ d.lines indent, FixedText line
+  | .text a, i, hi, l, h => by
+    rw [Doc.lines, List.mem_singleton] at h
+    exact h ▸ .append hi (.text a.text_fixed)
+  | .count n, i, hi, l, h => by
+    rw [Doc.lines, List.mem_singleton] at h
+    exact h ▸ .append hi (.num n)
+  | .flag b, i, hi, l, h => by
+    rw [Doc.lines, List.mem_singleton] at h
+    exact h ▸ .append hi (.bool b)
+  | .arr xs, i, hi, l, h => by
+    rw [Doc.lines] at h
+    split at h
+    · rename_i ws hw
+      rw [List.mem_singleton] at h
+      exact h ▸ .append hi (intercalate_fixed _ (.layout (by decide)) ws (words_fixed xs ws hw))
+    · exact itemLines_fixed xs i hi l h
+  | .obj fs, i, hi, l, h => by
+    rw [Doc.lines] at h
+    exact fieldLines_fixed fs i hi l h
+theorem itemLines_fixed : ∀ (xs : List Doc) (indent : String), FixedText indent →
+    ∀ line ∈ Doc.itemLines indent xs, FixedText line
+  | [], _, _, _, h => by cases h
+  | .obj ((k, d) :: rest) :: xs, i, hi, l, h => by
+    rw [Doc.itemLines, List.mem_append, List.mem_append] at h
+    rcases h with (h | h) | h
+    · exact lines_fixed d _ (.append hi (.layout (by decide))) l h
+    · exact fieldLines_fixed rest _ (.append hi (.layout (by decide))) l h
+    · exact itemLines_fixed xs i hi l h
+  | .obj [] :: xs, i, hi, l, h => by
+    simp only [Doc.itemLines, List.mem_append] at h
+    rcases h with h | h
+    · simp [Doc.lines, Doc.fieldLines] at h
+    · exact itemLines_fixed xs i hi l h
+  | .text a :: xs, i, hi, l, h => by
+    simp only [Doc.itemLines, List.mem_append] at h
+    rcases h with h | h
+    · exact lines_fixed (.text a) _ (.append hi (.layout (by decide))) l h
+    · exact itemLines_fixed xs i hi l h
+  | .count n :: xs, i, hi, l, h => by
+    simp only [Doc.itemLines, List.mem_append] at h
+    rcases h with h | h
+    · exact lines_fixed (.count n) _ (.append hi (.layout (by decide))) l h
+    · exact itemLines_fixed xs i hi l h
+  | .flag b :: xs, i, hi, l, h => by
+    simp only [Doc.itemLines, List.mem_append] at h
+    rcases h with h | h
+    · exact lines_fixed (.flag b) _ (.append hi (.layout (by decide))) l h
+    · exact itemLines_fixed xs i hi l h
+  | .arr ys :: xs, i, hi, l, h => by
+    simp only [Doc.itemLines, List.mem_append] at h
+    rcases h with h | h
+    · exact lines_fixed (.arr ys) _ (.append hi (.layout (by decide))) l h
+    · exact itemLines_fixed xs i hi l h
+theorem fieldLines_fixed : ∀ (fs : List (Label × Doc)) (indent : String), FixedText indent →
+    ∀ line ∈ Doc.fieldLines indent fs, FixedText line
+  | [], _, _, _, h => by cases h
+  | (k, d) :: rest, i, hi, l, h => by
+    have head : FixedText (i ++ k.text) := .append hi (.text k.text_fixed)
+    have colon : FixedText (i ++ k.text ++ ": ") := .append head (.layout (by decide))
+    rw [Doc.fieldLines.eq_def] at h
+    replace h := List.mem_append.1 h
+    rcases h with h | h
+    · match d, h with
+      | .text a, h => rw [List.mem_singleton] at h; exact h ▸ .append colon (.text a.text_fixed)
+      | .count n, h => rw [List.mem_singleton] at h; exact h ▸ .append colon (.num n)
+      | .flag b, h => rw [List.mem_singleton] at h; exact h ▸ .append colon (.bool b)
+      | .arr xs, h =>
+        dsimp only at h
+        split at h
+        · rename_i ws hw
+          rw [List.mem_singleton] at h
+          exact h ▸ .append colon (intercalate_fixed _ (.layout (by decide)) ws (words_fixed xs ws hw))
+        · rcases List.mem_cons.1 h with h | h
+          · exact h ▸ .append head (.layout (by decide))
+          · exact itemLines_fixed xs _ (.append hi (.layout (by decide))) l h
+      | .obj fs, h =>
+        rcases List.mem_cons.1 h with h | h
+        · exact h ▸ .append head (.layout (by decide))
+        · exact fieldLines_fixed fs _ (.append hi (.layout (by decide))) l h
+    · exact fieldLines_fixed rest i hi l h
+end
+
 mutual
 /-- 意味: 出力に件数が一つも無いこと。 -/
 def Doc.countFree : Doc → Bool
@@ -381,7 +540,9 @@ theorem presence_countFree (s : Summary) : (s.doc .presence).countFree = true :=
       rw [List.map_cons, Doc.listFree, ih, Bool.and_true]
       cases hw : c.feature.words <;> by_cases hb : 0 < c.blocked + c.finals <;> simp [hb] <;> rfl
   unfold Summary.doc
-  simp only [List.cons_append, List.nil_append, Doc.countFree, Doc.fieldsFree, Bool.true_and, Bool.and_true]
-  exact h s.features
+  by_cases hd : 0 < s.defective <;>
+    simp only [hd, ↓reduceIte, List.cons_append, List.nil_append, Doc.countFree, Doc.fieldsFree, Bool.true_and,
+      Bool.and_true] <;>
+    exact h s.features
 
 end Flowtract.Assess

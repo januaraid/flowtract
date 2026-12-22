@@ -153,10 +153,23 @@ def groupRows : List Row → List (String × List Row) → List (String × List 
     if groups.any (·.1 == r.table) then groupRows rows (addRow groups r)
     else groupRows rows ((r.table, [r]) :: groups)
 
+/-- 意味: 1 つのテーブルの行を、位置の順の列にする。位置は 1 から切れ目なく並んでいなければならない。
+欠けた位置や 2 度現れる位置があれば、列の一覧の一部しか無いか、別のものが混ざっているので使わない。 -/
 def ofGroup (g : String × List Row) : Except String Table :=
-  match (g.2.foldl (fun acc r => insertRow r acc) []).mapM (·.column) with
-  | .ok cs => .ok ⟨g.1, cs⟩
-  | .error e => .error e
+  let rows := g.2.foldl (fun acc r => insertRow r acc) []
+  match (rows.map (·.position)).zip (List.range' 1 rows.length) |>.find? fun x => x.1 != x.2 with
+  | some (found, expected) =>
+    .error ("the rows of the table are not one per column: ordinal_position " ++ toString expected ++
+      " is expected and " ++ toString found ++ " is found (a row is missing or given twice)")
+  | none =>
+    match rows.mapM (·.column) with
+    | .ok cs => .ok ⟨g.1, cs⟩
+    | .error e => .error e
+
+/-- 意味: `INFORMATION_SCHEMA.COLUMNS` の行のうち、位置を持たないもの（`_PARTITIONTIME` のような
+疑似列）。表の列ではないので使わない。 -/
+def pseudoColumn (j : Json) : Bool :=
+  (j.getStr? "column_name").isSome && (match j.get? "ordinal_position" with | some .null => true | _ => false)
 
 /-- 意味: 1 つのファイルの値を読む。`INFORMATION_SCHEMA.COLUMNS` の行の一覧か、テーブルの資源 1 つか、
 その一覧。 -/
@@ -165,7 +178,7 @@ def ofJson (j : Json) : Read :=
     | .arr xs => xs
     | x => [x]
   let rows := items.filterMap row?
-  let others := items.filter fun x => (row? x).isNone
+  let others := items.filter fun x => (row? x).isNone && !pseudoColumn x
   let one (r : Read) (x : Except String Table) (name : String) : Read :=
     match x with
     | .ok t => { r with tables := r.tables ++ [t] }

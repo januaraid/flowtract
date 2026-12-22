@@ -1,4 +1,4 @@
-import Flowtract.Assess.Attempt
+import Flowtract.Assess.Certificate
 import Flowtract.Assess.Walk
 import Flowtract.Assess.Provisional
 import Flowtract.Assess.Metadata
@@ -25,23 +25,26 @@ open Flowtract.Translate (M Stop StepInput)
 /-! ## Classes -/
 
 /-- 意味: 診断の区分。`inRange` は「現在の技術的な対応範囲内」、`additionalDefinition` は「外部契約などの
-追加の定義が要る」、`unsupported` は「対応していない機能がある」、`undetermined` は「情報の不足や解析
-できないことにより判定できない」。`inRange` 以外は同時に成り立ちうる。 -/
+追加の定義が要る」、`unsupported` は「対応していない機能がある」、`defectiveInput` は「コンパイル結果の
+その部分に欠陥がある」（直すのは入力であって、対応範囲の問題ではない）、`undetermined` は「情報の不足や
+解析できないことにより判定できない」。`inRange` 以外は同時に成り立ちうる。 -/
 inductive Class where
   | inRange
   | additionalDefinition
   | unsupported
+  | defectiveInput
   | undetermined
   deriving DecidableEq, Repr
 
 namespace Class
 
-def all : List Class := [.inRange, .additionalDefinition, .unsupported, .undetermined]
+def all : List Class := [.inRange, .additionalDefinition, .unsupported, .defectiveInput, .undetermined]
 
 def name : Class → String
   | .inRange => "within the technical range"
   | .additionalDefinition => "additional definition needed"
   | .unsupported => "unsupported feature"
+  | .defectiveInput => "defective input"
   | .undetermined => "cannot be determined"
 
 /-- The word of the machine-readable output. -/
@@ -49,6 +52,7 @@ def word : Class → String
   | .inRange => "inRange"
   | .additionalDefinition => "additionalDefinition"
   | .unsupported => "unsupported"
+  | .defectiveInput => "defectiveInput"
   | .undetermined => "undetermined"
 
 theorem mem_all (c : Class) : c ∈ all := by cases c <;> decide
@@ -64,10 +68,13 @@ end Class
 def Feature.cls : Feature → Class
   | .matter m =>
     match m with
-    | .nodeKind | .incrementalUpdate | .updateMethod | .artifact | .unknownType | .conversion => .unsupported
-    | .missingSchema | .unknownTable | .upstreamColumns | .missingCompileResult | .missingSql | .rejected
-    | .dependencies | .unusableInput | .notExamined | .toolFailure => .undetermined
-  | .userFunction => .additionalDefinition
+    | .nodeKind | .incrementalUpdate | .updateMethod | .artifact | .unknownType | .conversion
+    | .orderOnlyDependency | .viewOverTable | .viewMayFail => .unsupported
+    | .missingSql | .duplicateNode | .undeclaredDependency | .nodeAndSource | .updateDeclaration
+    | .dependencyCycle | .defectiveDependency => .defectiveInput
+    | .missingSchema | .unknownTable | .upstreamColumns | .missingCompileResult | .rejected
+    | .dependencies | .unusableInput | .viewNotChecked | .notExamined | .toolFailure => .undetermined
+  | .userFunction | .unknownFunction => .additionalDefinition
   | .function w =>
     if (Feature.after? "ML." w.text).isSome || (Feature.after? "AI." w.text).isSome || w.text == "EXTERNAL_QUERY"
     then .additionalDefinition else .unsupported
@@ -77,6 +84,7 @@ theorem Feature.cls_ne_inRange (f : Feature) : f.cls ≠ .inRange := by
   unfold Feature.cls
   split
   · split <;> decide
+  · decide
   · decide
   · split <;> decide
   · decide
@@ -177,9 +185,12 @@ theorem classesOf_ne_nil (converted : Bool) (os : List Obstacle) : classesOf con
 def ofKind (k : String) : Feature := Feature.ofType ((Feature.after? "TYPE_" k).getD k)
 
 /-- 意味: 規則の無いフィールド（メッセージ `m` の `f`）が、何についてのものか。値（`ValueProto`）の
-フィールドは、その型についてのものである。 -/
+フィールドは、その型についてのもの、シグネチャの選択肢は、その選択肢についてのものである。 -/
 def ofField (m f : String) : Feature :=
+  let m := (Feature.after? "googlesql." m).getD m
   if f = "has_explicit_type" then Feature.ofArm "cast"
+  else if m = "FunctionArgumentTypeOptionsProto" ∨ m = "FunctionSignatureOptionsProto" then
+    Feature.ofSignatureOption f
   else match m == "ValueProto", f.splitOn "_value" with
     | true, [kind, ""] => Feature.ofType (Feature.upper kind)
     | _, _ => Feature.ofArm f
@@ -301,11 +312,18 @@ def NodeReport.converted (r : NodeReport) : Bool := !r.parts.isEmpty && r.parts.
 
 def NodeReport.classes (r : NodeReport) : List Class := classesOf r.converted r.obstacles
 
+/-- 意味: ノードのクエリが読むテーブルがすべて分かっているか。解析器がテーブルの名前を挙げられなかった
+クエリがあれば偽。 -/
+def listed (parts : List PartReport) : Bool :=
+  !parts.isEmpty && parts.all fun q => !(q.basis == .syntaxOnly && q.reads.isEmpty)
+
+/-- 意味: ノードが読むテーブル。クエリから分からなければ、宣言された依存先のすべて。 -/
+def NodeReport.reads (r : NodeReport) : List String :=
+  if listed r.parts then r.parts.flatMap (·.reads) else r.deps
+
 def NodeReport.used (r : NodeReport) : List Feature := (r.parts.flatMap (·.used)).eraseDups
 
 /-! ## One query -/
-
-abbrev Pool := Std.HashMap String Translate.Reply
 
 /-- 意味: 要求への答えを、`translate` と同じ規則（`Translate.answerOf`）で読む。 -/
 def answer (p : Project) (pool : Pool) (node id : String) (entry : GoogleSql.Analyzer.Entry) :
@@ -331,7 +349,7 @@ def withoutRule (f : Feature) : Bool :=
         GoogleSql.Resolved.anyScanT &&
       refuses (fun m => match (GoogleSql.Resolved.exprRule [] 1).parse m with | .error (.node _ _) => true | _ => false)
         GoogleSql.Resolved.anyExprT
-  | .function _ | .operator _ | .otherFunction =>
+  | .function _ | .operator _ | .otherFunction | .unknownFunction =>
     !GoogleSql.Resolved.builtins.any fun b => Feature.ofAnalyzerFunction b.name == f
   | _ => false
 
@@ -380,15 +398,29 @@ def ofAnswerStop (part : Part) : Stop → List Obstacle
       | none => []
   | s => [ofStop (some part) s]
 
+/-- Whether the query of a logical view can fail on some input, by the check the conversion makes
+of every view of a closure (`Pipeline.exactOut`). The tables are those the statement was analysed
+against; a view among them counts as a table with its columns, so that each view answers for its
+own query.
+
+意味: 論理ビューのクエリが失敗しうる（失敗しない範囲に無い）ときの妨げ。検査は、変換が閉包のビューに
+ついて行うもの（`Pipeline.exactOut`）である。 -/
+def viewMayFail (part : Part) (tables : List Schema.Table) (q : GoogleSql.Query) : List Obstacle :=
+  if (Pipeline.exactOut GoogleSql.Registry.core (Translate.catalogOf tables) [] q).isSome then []
+  else [⟨.matter .viewMayFail, some part, .conversion,
+    "the query of this logical view can fail on some input; no meaning is given to a reader of such a view, so the view and every table that depends on it are refused"⟩]
+
 /-- 意味: 解析された文 1 つの診断。変換は `translate` の `translateNode` そのものである。妨げは、読み取りの
-規則の拒否（`Walk.refusals`）か、変換の拒否。 -/
-def analysed (part : Part) (node : String) (tables : List Schema.Table) (reads : List String)
+規則の拒否（`Walk.refusals`）か、変換の拒否。論理ビュー（`view`）では、変換できたクエリについて、失敗
+しうるかも調べる。 -/
+def analysed (view : Bool) (part : Part) (node : String) (tables : List Schema.Table) (reads : List String)
     (m : Proto.Msg) : PartReport :=
   let used := Walk.features m
   let raw := (Walk.outputColumns? m).map (Schema.Table.mk node)
   match Translate.translateNode tables node reads m with
-  | .ok (_, _, cols, _) =>
-    { part, used, basis := .analysis, reads, obstacles := [], converted := true
+  | .ok (_, q, cols, _) =>
+    { part, used, basis := .analysis, reads, converted := true
+      obstacles := if view then viewMayFail part tables q else []
       columns := some (Translate.internalTable node cols) }
   | .error stop =>
     let output := (Walk.outputRefusals m).map fun e =>
@@ -412,13 +444,14 @@ def analysed (part : Part) (node : String) (tables : List Schema.Table) (reads :
 A part that was not examined is never silent: the class "cannot be determined" is shown.
 
 変数:
+* `view` — ノードが論理ビューか
 * `part`、`node`、`tables`、`reads` — 診断するクエリと、それが読むテーブル
 * `m` — 解析器の答えの木
 * `stop` — 変換が渡されない理由 -/
-theorem unexamined_undetermined (part : Part) (node : String) (tables : List Schema.Table)
+theorem unexamined_undetermined (view : Bool) (part : Part) (node : String) (tables : List Schema.Table)
     (reads : List String) (m : Proto.Msg) (stop : Stop)
     (h : Translate.translateNode tables node reads m = .error stop) (hu : Walk.unexamined m ≠ []) :
-    .undetermined ∈ classesOf false (analysed part node tables reads m).obstacles := by
+    .undetermined ∈ classesOf false (analysed view part node tables reads m).obstacles := by
   obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ hu
   have hm : ∃ o ∈ notExamined part .analysis m, o.cls = .undetermined :=
     ⟨_, List.mem_map_of_mem hx, rfl⟩
@@ -553,7 +586,7 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
           | none => .done (unanalysed part sql reads why)
           | some path => lookBehind p pool n.name tables part sql reads id why Provisional.attempts []
               (Provisional.next [] (some path))
-        | .ok (some (m, _)) => .done (analysed part n.name tables reads m)
+        | .ok (some (m, _)) => .done (analysed (n.kind == .view) part n.name tables reads m)
         | .ok none =>
           match Translate.analyzeRequestOf p.descriptors tables n.name sql with
           | .ok r => .need [{ r with id := id }]
@@ -576,28 +609,72 @@ def artifactObstacles (n : RawNode) : List Obstacle :=
   (if n.compiledSql.isNone && Adapter.supportedNodeKind n.kind then
     [⟨.matter .missingSql, none, .artifact, "the artifact has no compiled SQL for this node"⟩] else [])
 
-/-- 意味: 宣言された依存と、SQL が読むテーブルとの食い違い。判定は、変換が使う検査
-（`Dependency.nodeOk`）そのもの。 -/
+/-- 意味: 宣言された依存先のうち、SQL が読まないもの。実行の順だけを決める依存（Dataform のアサーションへの
+依存など）である。SQL が読むテーブルが分からないときは、テストとアサーションだけを挙げる。 -/
+def orderOnly (p : Project) (n : RawNode) (parts : List PartReport) : List String :=
+  let reads := parts.flatMap (·.reads)
+  if listed parts then n.declaredDeps.eraseDups.filter fun d => d != n.name && !reads.contains d
+  else n.declaredDeps.eraseDups.filter fun d => (p.look d).any fun x => NodeSort.of x.kind == .test
+
+/-- 意味: 宣言された依存と、SQL が読むテーブルとの食い違い。SQL が読まない依存先は、「実行の順だけを決める
+依存」として挙げる。そのほかの食い違いの判定は、変換が使う検査（`Dependency.nodeOk`）そのもの。 -/
 def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : List Obstacle :=
-  let readsOf (q : Part) : List String := ((parts.find? (·.part == q)).map (·.reads)).getD []
-  let node := { Adapter.RawNode.toNode (fun _ => []) (fun _ => "") n with
-    sqlRefs := readsOf .create ++ readsOf .fullRefresh
-    incrementalRefs := (n.incremental.bind (·.query)).map fun _ => readsOf .incremental }
-  let g := { p.graph with nodes := p.graph.nodes.map fun x => if x.name == n.name then node else x }
-  if Dependency.nodeOk g p.order n.name then []
-  else [⟨.matter .dependencies, none, .analysis, Translate.closureDiagnosis g [n.name]⟩]
+  let unread := orderOnly p n parts
+  let order := unread.map fun d =>
+    let what := if (p.look d).any fun x => NodeSort.of x.kind == .test then ", a test or assertion" else ""
+    (⟨.matter .orderOnlyDependency, none, .analysis,
+      "the dependency on " ++ d ++ what ++
+        " orders the execution only: the SQL is not known to read it. This version of the conversion does not accept such a dependency. Nothing has to be supplied for it"⟩ :
+      Obstacle)
+  if !listed parts then order
+  else
+    let readsOf (q : Part) : List String := ((parts.find? (·.part == q)).map (·.reads)).getD []
+    let node := { Adapter.RawNode.toNode (fun _ => []) (fun _ => "") n with
+      declaredDeps := n.declaredDeps.filter fun d => !unread.contains d
+      sqlRefs := readsOf .create ++ readsOf .fullRefresh
+      incrementalRefs := (n.incremental.bind (·.query)).map fun _ => readsOf .incremental }
+    let g := { p.graph with nodes := p.graph.nodes.map fun x => if x.name == n.name then node else x }
+    if Dependency.nodeOk g p.order n.name then order
+    else order ++ [⟨.matter .dependencies, none, .analysis, Translate.closureDiagnosis g [n.name]⟩]
+
+/-- Whether a view of the closure can fail is a check of the closure. It needs the converted query; where
+there is none, that the check was not made is an item of its own.
+
+意味: 「論理ビューが失敗しうるかを確かめていない」という項目。 -/
+def viewNotChecked : Obstacle :=
+  ⟨.matter .viewNotChecked, none, .conversion,
+    "whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it"⟩
+
+/-- 意味: 論理ビューの作成のクエリが変換できなかったなら、`viewNotChecked`。 -/
+def viewUnchecked (n : RawNode) (parts : List PartReport) : List Obstacle :=
+  if n.kind == .view && !parts.any fun q => q.part == .create && q.converted then [viewNotChecked] else []
 
 /-- 意味: 診断したクエリから、ノードの診断を組み立てる。 -/
 def assemble (p : Project) (n : RawNode) (parts : List PartReport) : NodeReport :=
   let sort := NodeSort.of n.kind
-  -- the tables a query reads are not known when the analyzer could not list them
-  let listed := !parts.isEmpty && parts.all fun q => !(q.basis == .syntaxOnly && q.reads.isEmpty)
-  let own := artifactObstacles n ++ (if listed then dependencyObstacles p n parts else [])
+  let own := artifactObstacles n ++ dependencyObstacles p n parts ++ viewUnchecked n parts
   let derived := (parts.find? (·.part == .create)).bind (·.columns)
   { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, parts, own
     table := match derived.filter fun t => Schema.wellFormed [t] with
       | some t => some t
       | none => p.nodeMetadata[n.name]? }
+
+/-- 題名: 変換できなかった論理ビューには、「失敗しうるかを確かめていない」という項目が必ず付く
+
+変数:
+* `p`、`n`、`parts` — 診断の対象、ノード、そのクエリの診断 -/
+theorem view_checked_or_said (p : Project) (n : RawNode) (parts : List PartReport) (hv : n.kind = .view)
+    (h : ∀ q ∈ parts, q.part = .create → q.converted = false) :
+    viewNotChecked ∈ (assemble p n parts).obstacles := by
+  have hu : (parts.any fun q => q.part == .create && q.converted) = false := by
+    rw [List.any_eq_false]
+    intro q hq hc
+    rw [Bool.and_eq_true, beq_iff_eq] at hc
+    rw [h q hq hc.1] at hc
+    cases hc.2
+  refine List.mem_append_left _ (List.mem_append_right _ ?_)
+  unfold viewUnchecked
+  simp [hv, hu]
 
 /-- 意味: ノード 1 つの診断。作成のクエリを先に診断し、増分クエリには、その出力の列を持つ、更新前の
 テーブルを渡す。 -/
@@ -624,17 +701,17 @@ structure State where
 
 /-- 意味: まだのノードを依存の順にたどり、依存先の診断が済んでいて答えのそろったものを診断する。足りない
 要求を集める。`blocked` は、まだ済んでいないノードの名前。 -/
-def advance (p : Project) (pool : Pool) : List RawNode → State → List Translate.Request →
-    State × List Translate.Request
+def advance (p : Project) (pool : Pool) (blocked : Std.HashSet String) : List RawNode → State →
+    List Translate.Request → State × List Translate.Request
   | [], s, rs => ({ s with waiting := s.waiting.reverse }, rs)
   | n :: rest, s, rs =>
-    if s.waiting.any fun w => n.declaredDeps.contains w.name then
-      advance p pool rest { s with waiting := n :: s.waiting } rs
+    if n.declaredDeps.any blocked.contains then
+      advance p pool (blocked.insert n.name) rest { s with waiting := n :: s.waiting } rs
     else
       match diagnoseNode p pool s.done n with
-      | .need more => advance p pool rest { s with waiting := n :: s.waiting } (rs ++ more)
+      | .need more => advance p pool (blocked.insert n.name) rest { s with waiting := n :: s.waiting } (rs ++ more)
       | .done r =>
-        advance p pool rest { s with finished := r :: s.finished, done := s.done.insert n.name r } rs
+        advance p pool blocked rest { s with finished := r :: s.finished, done := s.done.insert n.name r } rs
 
 /-- 意味: 最初にまとめて求める要求: どのクエリについても、読むテーブルの名前。 -/
 def firstRequests (p : Project) (nodes : List RawNode) : List Translate.Request :=
@@ -649,7 +726,7 @@ def firstRequests (p : Project) (nodes : List RawNode) : List Translate.Request 
 意味: 診断の 1 段。答え `pool` のもとで進められるだけ進める。足りない要求があればそれを、無ければ全ノードの
 診断を返す。 -/
 def round (p : Project) (pool : Pool) (s : State) : State × List Translate.Request :=
-  advance p pool s.waiting { s with waiting := [] } []
+  advance p pool ∅ s.waiting { s with waiting := [] } []
 
 /-- 題名: 診断の 1 段で、ノードが失われることは無い
 
@@ -657,15 +734,16 @@ A round loses no node: every node is finished or still waiting.
 
 変数:
 * `p`、`pool` — 診断の対象と、これまでの答え
+* `blocked` — まだ済んでいないノードの名前
 * `l` — まだ見ていないノード
 * `s`、`rs` — それまでの状態と要求
 * `x` — ノードの名前 -/
-theorem advance_keeps (p : Project) (pool : Pool) (l : List RawNode) (s : State)
+theorem advance_keeps (p : Project) (pool : Pool) (blocked : Std.HashSet String) (l : List RawNode) (s : State)
     (rs : List Translate.Request) (x : String)
     (h : x ∈ l.map (·.name) ∨ x ∈ s.waiting.map (·.name) ∨ x ∈ s.finished.map (·.name)) :
-    x ∈ (advance p pool l s rs).1.waiting.map (·.name) ∨
-      x ∈ (advance p pool l s rs).1.finished.map (·.name) := by
-  induction l generalizing s rs with
+    x ∈ (advance p pool blocked l s rs).1.waiting.map (·.name) ∨
+      x ∈ (advance p pool blocked l s rs).1.finished.map (·.name) := by
+  induction l generalizing s rs blocked with
   | nil =>
     simp only [advance, List.map_reverse, List.mem_reverse]
     rcases h with h | h | h
