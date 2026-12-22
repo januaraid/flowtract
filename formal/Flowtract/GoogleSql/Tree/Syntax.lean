@@ -121,10 +121,12 @@ structure Fn where
   safe : Bool
   deriving DecidableEq
 
-/-- 意味: 走査が上に渡す列の並びと、行の順序に意味があると解析器が述べているか。 -/
+/-- 意味: 走査が上に渡す列の並びと、行の順序に意味があると解析器が述べているか。`tableClause` は、
+テーブル関数の引数に `TABLE t` と書かれた走査か（`(SELECT * FROM t)` と同じ行を渡す。意味は変わらない）。 -/
 structure Head where
   cols : List Col
   ordered : Bool
+  tableClause : Bool := false
   deriving DecidableEq
 
 /-- 意味: 並べ替えの 1 項目。列、外側の問い合わせの列か、降順か、NULL の位置の指定。 -/
@@ -133,13 +135,6 @@ structure OrderItem where
   correlated : Bool
   descending : Bool
   nulls : String
-  deriving DecidableEq
-
-/-- 意味: テーブル関数の出力の列 1 つ。`through` は、渡した表の列がそのまま出てくる列か。 -/
-structure OutCol where
-  name : String
-  type : Ty
-  through : Bool
   deriving DecidableEq
 
 mutual
@@ -198,14 +193,14 @@ inductive Scan where
   | withRef (head : Head) (name : String)
   /-- A call of a table function. `output`: its columns; `indexes`: which of them `head` shows;
   `resolved`: the types of the arguments once more, as the analyzer saw them. -/
-  | tvf (head : Head) (name alias : String) (resolved : List Kept) (output : List OutCol)
+  | tvf (head : Head) (name alias : String) (resolved : List Kept) (output : List (String × Ty))
       (args : List TvfArg) (indexes : List Nat) (sig : Sig)
   | orderBy (head : Head) (input : Scan) (items : List OrderItem)
   | limit (head : Head) (input : Scan) (count : Option Expr) (offset : Option Expr)
 end
 
 instance : Inhabited Expr := ⟨.lit default .null false 0⟩
-instance : Inhabited Scan := ⟨.singleRow ⟨[], false⟩⟩
+instance : Inhabited Scan := ⟨.singleRow ⟨[], false, false⟩⟩
 
 /-- 意味: 解析を終えた問い合わせ文 1 つ。出力する列（名前と、走査の列）と走査の木。 -/
 structure Stmt where

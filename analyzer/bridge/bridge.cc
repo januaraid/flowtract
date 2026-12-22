@@ -279,8 +279,8 @@ absl::StatusOr<std::shared_ptr<googlesql::TVFSignature>> ComputeOutput(
       }
       for (const googlesql::TVFSchemaColumn& column : argument.relation().columns()) {
         if (column.is_pseudo_column) continue;
-        columns.emplace_back(column.name, column.annotated_type(), /*is_pseudo_column=*/false,
-                             /*is_passthrough_column=*/true);
+        // Not marked as passed through: the resolver leaves such a column out of the names of the call
+        columns.emplace_back(column.name, column.annotated_type());
       }
     } else {
       return absl::InvalidArgumentError(
@@ -290,7 +290,7 @@ absl::StatusOr<std::shared_ptr<googlesql::TVFSignature>> ComputeOutput(
   // Which of two columns of one name is meant, or how a nameless one is called, no declaration says
   absl::flat_hash_set<std::string> seen;
   for (const googlesql::TVFSchemaColumn& column : columns) {
-    if (column.name.empty()) {
+    if (column.name.empty() || column.name.front() == '$') {  // $: a name the analyzer made up
       return absl::InvalidArgumentError(absl::StrCat("output of ", name, ": a column without a name"));
     }
     if (!seen.insert(absl::AsciiStrToLower(column.name)).second) {

@@ -257,6 +257,30 @@ The values are compiled in from `MODULE.bazel` and from the sources (`BUILD.baze
 is typed twice. The identity says what the build was told it is; the binding to the bytes is the SHA-256 of the
 module file, which the consumer computes itself.
 
+
+### Declared table functions
+
+The catalog of a request can declare functions, models and table functions, and the official deserializer
+builds them. It cannot build a table function whose output columns depend on its arguments unless the relation
+is the first argument; `ML.PREDICT(MODEL m, (SELECT ...), ...)` has its model there. For this the bridge has
+an addition of its own (`bridge/bridge.cc`; the official source is not patched for it):
+
+* A `custom_tvf` of type `BASIS_TVF` is built by the bridge. It has exactly one `signature`. Its output columns
+  are the entries of `signature.return_type.options.relation_input_schema`, in this order: an entry with
+  `is_passthrough_column = true`, no type and the number of an argument (from 0) as its name stands for all
+  columns of that argument (the outputs of a model, the columns of a relation); every other entry is one
+  column with name and type.
+* In the answer the copied columns are ordinary output columns. **That they hold the values of the input is
+  not said anywhere in the answer**: it is part of what a contract states.
+* A call whose output would have two columns of one name (letter case ignored) or a column without a name is
+  rejected (status 1), because no declaration says what they are called.
+* A sub-catalog of the root that holds nothing but functions and table functions is a namespace. Its functions
+  are added to a builtin namespace of that name if there is one (`AI`). A function that exists is never replaced:
+  the request is refused (status 2).
+
+A request that declares nothing of this kind is answered as before: the 63 requests of the self-test give the
+same bytes with the module before and after the addition (Node, one machine).
+
 ## Descriptor set
 
 `flowtract_analyzer.desc` is a serialized `google.protobuf.FileDescriptorSet` with `local_service.proto` and

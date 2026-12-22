@@ -14,7 +14,7 @@ open Core (Value)
 variable (M : Meaning)
 
 private def c (i : Nat) (t : String) : Col := ⟨i, "t", "c", .simple t⟩
-private def hd (cs : List Col) : Head := ⟨cs, false⟩
+private def hd (cs : List Col) : Head := ⟨cs, false, false⟩
 
 /-- Two tables with one column: `a` = (10), (20); `b` = (FALSE), (NULL). -/
 private def tables : String → Option (List (List Value))

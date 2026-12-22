@@ -439,8 +439,21 @@ def groupRule (env : Env) (e : Rule Msg Expr) : Rule Msg WinGroup :=
 /-- 意味: 走査に共通の部分（`ResolvedScanProto`）の規則。 -/
 def headRule : Rule Msg Head :=
   (message "ResolvedScanProto"
-    (fMsgs _ "column_list" colRule ** fBool _ "is_ordered" ** fOnly _ "node_source" (.str ""))).comp
-    (Rule.iso (fun (c, o, _) => (⟨c, o⟩ : Head)) (fun h => (h.cols, h.ordered, ())) fun _ => rfl)
+    (fMsgs _ "column_list" colRule ** fBool _ "is_ordered" ** fText _ "node_source")).comp
+    (Rule.build
+      (fun (c, o, s) =>
+        if s = "" then .ok (⟨c, o, false⟩ : Head)
+        else if s = "table_clause" then .ok ⟨c, o, true⟩
+        else refuse (.value "ResolvedScanProto" "node_source" s "\"\" and \"table_clause\""))
+      (fun h => (h.cols, h.ordered, if h.tableClause then "table_clause" else ""))
+      (by
+        intro ⟨c, o, s⟩ h hp
+        dsimp only at hp
+        split at hp
+        · rename_i hs; cases hp; simp [hs]
+        · split at hp
+          · rename_i hs; cases hp; simp [hs]
+          · cases hp))
 
 /-- A reference to a table or model by a name that is written twice, with a number. -/
 def refRule (t : String) (nd : defaultOf ("googlesql." ++ t) "name" = none := by decide)
@@ -457,13 +470,13 @@ def refRule (t : String) (nd : defaultOf ("googlesql." ++ t) "name" = none := by
         · rename_i hc; cases h; rw [hc]
         · cases h))
 
-/-- An output column of a table function. -/
-def outCol : Rule Msg OutCol :=
+/-- An output column of a table function. A column marked as passed through (the analyzer would leave
+it out of the names of the call) has no rule. -/
+def outCol : Rule Msg (String × Ty) :=
   (message "TVFRelationColumnProto"
     (fStr _ "name" ** fMsg _ "type" ty ** fOnly _ "is_pseudo_column" (.bool false) **
-      fBool _ "is_passthrough_column")).comp
-    (Rule.iso (fun (n, t, _, p) => (⟨n, t, p⟩ : OutCol)) (fun c => (c.name, c.type, (), c.through))
-      fun _ => rfl)
+      fOnly _ "is_passthrough_column" (.bool false))).comp
+    (Rule.iso (fun (n, t, _, _) => (n, t)) (fun c => (c.1, c.2, (), ())) fun _ => rfl)
 
 /-- The parts of an argument of a table function. -/
 abbrev TvfArgData := Option Expr × Option Scan × Option (String × Int) × List Col × Unit
