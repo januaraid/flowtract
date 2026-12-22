@@ -3,12 +3,11 @@
 # This list is not a definition of the supported range: it records which outcomes a reviewer looked at and
 # found to be what the formal model is meant to cover. The review was made by the implementing AI when the
 # script was written; a second, independent AI review later read the ten corpus statements and the listed
-# mutants. Neither is a review by the owner.
+# mutants. The cases added with the wider range were read by the implementing AI only. None is a review by the owner.
 #
 # corpus <id> <exit>    a case of research/googlesql-analyzer/corpus whose translation may end with that
-#                       exit code: 0 (delivered; the statement is one SELECT over one table with columns of
-#                       types that have value semantics, and uses only operations the registry of the formal
-#                       model has), or 5 (a listed resource case). Every case not listed must be refused
+#                       exit code: 0 (delivered; the statement uses only constructs, functions and types the
+#                       rules of Flowtract.GoogleSql.Tree have), or 5 (a listed resource case). Every case not listed must be refused
 #                       with 3 or 4.
 # mutation <kind>:<answer>:<place>
 #                       a changed answer of the analyzer (see the script) that is delivered with another
@@ -17,15 +16,69 @@
 #                       time of writing; with another bundle the places are reviewed again.
 
 corpus 001 0   # SELECT order_id, amount_cents FROM raw.orders
+corpus 002 0   # 002_select_star: SELECT * expansion in table column order
+corpus 004 0   # 004_select_distinct: SELECT DISTINCT
 corpus 005 0   # the same with a trailing comma in the select list
+corpus 006 0   # 006_select_double_quoted_string: double quotes delimit a STRING literal, not an identifier
 corpus 007 0   # SELECT order_id ... WHERE NOT is_cancelled AND 0 < amount_cents
+corpus 010 0   # 010_where_ne_operators: both != and <> are accepted
+corpus 011 0   # 011_alias_expression: aliases with and without AS
 corpus 017 0   # amount_cents IS NULL / IS NOT NULL as output columns
+corpus 019 0   # 019_null_three_valued_logic: Kleene AND/OR/NOT with typed NULL
+corpus 020 0   # 020_null_in_list: IN / NOT IN with NULL in the list
+corpus 022 0   # 022_null_coalesce_ifnull_nullif: COALESCE / IFNULL / NULLIF; type of an all-NULL COALESCE
+corpus 023 0   # 023_null_coalesce_supertype: COALESCE over INT64 and FLOAT64 literal
+corpus 024 0   # 024_null_bare: type of a bare NULL column
+corpus 037 0   # 037_coerce_string_literal_to_date: a STRING literal is coerced to DATE in a comparison
+corpus 048 0   # 048_coerce_int64_overflow: INT64 overflow of constants
 corpus 049 0   # amount_cents + 9223372036854775807: INT64 addition; the overflow is a run-time error of the model
+corpus 053 0   # 053_case_searched: searched CASE without ELSE (NULL)
+corpus 054 0   # 054_case_simple_null: simple CASE: WHEN NULL never matches
+corpus 056 0   # 056_join_inner_on: INNER JOIN ... ON
+corpus 057 0   # 057_join_left: LEFT JOIN
+corpus 058 0   # 058_join_full_using: FULL JOIN ... USING; the USING column is the coalesced one
+corpus 059 0   # 059_join_cross: CROSS JOIN
+corpus 060 0   # 060_join_comma: comma join
+corpus 061 0   # 061_join_using_select_star: SELECT * over USING: the key column appears once, first
+corpus 067 0   # 067_group_count_sum: GROUP BY with COUNT(*) and SUM
+corpus 068 0   # 068_group_count_distinct: COUNT(DISTINCT ...)
+corpus 069 0   # 069_group_having: HAVING
+corpus 072 0   # 072_group_by_all: GROUP BY ALL
+corpus 081 0   # 081_cte_simple: WITH
+corpus 082 0   # 082_cte_chained: a CTE that reads an earlier CTE
+corpus 083 0   # 083_cte_shadows_table_name: a CTE named like a table: the unqualified name is the CTE
+corpus 084 0   # 084_cte_inner_shadows_outer: an inner WITH shadows an outer CTE of the same name
+corpus 088 0   # 088_subquery_scalar: scalar subquery
+corpus 090 0   # 090_subquery_exists_correlated: correlated EXISTS
+corpus 091 0   # 091_subquery_correlated_scalar: correlated scalar subquery
+corpus 093 0   # 093_subquery_derived_table: subquery in FROM
+corpus 096 0   # 096_subquery_correlated_inner_shadows: an inner column hides the outer one of the same name
+corpus 097 0   # 097_window_row_number: ROW_NUMBER
+corpus 098 0   # 098_window_sum_frame: SUM OVER with a frame; LAG
+corpus 100 0   # 100_window_qualify: QUALIFY
 corpus 125 0   # SELECT order_id FROM flowtract-fixture.raw.orders (table name without back quotes)
+corpus 126 0   # 126_bq_unnest_struct_field: UNNEST with correlated comma join, WITH OFFSET, STRUCT field access
+corpus 129 0   # 129_bq_select_star_except_replace: SELECT * EXCEPT (...) REPLACE (...)
+corpus 134 0   # 134_bq_pipe_syntax: pipe syntax
+corpus 178 0   # 178_syntax_hash_comment_ok: control case: # line comment is valid GoogleSQL and must be accepted
+corpus 200 0   # 200_fx_dataform_customer_revenue_create: compiled SQL of the Dataform fixture: mart.customer_revenue (table, query)
+corpus 201 0   # 201_fx_dataform_daily_revenue_create: compiled SQL of the Dataform fixture: mart.daily_revenue (table, query)
 corpus 203 0   # SELECT order_id FROM raw.orders
+corpus 204 0   # 204_fx_dataform_event_type_counts_create: compiled SQL of the Dataform fixture: mart.event_type_counts (table, query)
+corpus 206 0   # 206_fx_dataform_events_insert_overwrite_create: compiled SQL of the Dataform fixture: mart.events_insert_overwrite (incremental, query)
+corpus 208 0   # 208_fx_dataform_events_merge_predicates_create: compiled SQL of the Dataform fixture: mart.events_merge_predicates (incremental, query)
+corpus 209 0   # 209_fx_dataform_events_partitioned_create: compiled SQL of the Dataform fixture: mart.events_partitioned (incremental, query)
+corpus 211 0   # 211_fx_dataform_events_protected_create: compiled SQL of the Dataform fixture: mart.events_protected (incremental, query)
+corpus 212 0   # 212_fx_dataform_events_protected_incremental: compiled SQL of the Dataform fixture: mart.events_protected (incremental, incrementalQuery)
 corpus 213 0   # SELECT customer_id FROM staging.stg_customers (declared as a table in this inspection)
 corpus 214 0   # SELECT order_id FROM staging.stg_orders (declared as a table in this inspection)
+corpus 216 0   # 216_fx_dataform_orders_current_create: compiled SQL of the Dataform fixture: mart.orders_current (incremental, query)
+corpus 217 0   # 217_fx_dataform_orders_current_incremental: compiled SQL of the Dataform fixture: mart.orders_current (incremental, incrementalQuery)
+corpus 219 0   # 219_fx_dataform_shipped_events_create: compiled SQL of the Dataform fixture: mart.shipped_events (incremental, query)
 corpus 221 0   # the SQL of mart.valid_orders
+corpus 222 0   # 222_fx_dataform_order_events_log_create: compiled SQL of the Dataform fixture: staging.order_events_log (incremental, query)
+corpus 223 0   # 223_fx_dataform_order_events_log_incremental: compiled SQL of the Dataform fixture: staging.order_events_log (incremental, incrementalQuery)
+corpus 224 0   # 224_fx_dataform_stg_customers_create: compiled SQL of the Dataform fixture: staging.stg_customers (view, query)
 
 # The name of an output column is changed: the answer for the same SELECT with another alias.
 mutation bytes-first-bit:1:1@0.38@0.2@0.2@0
