@@ -567,7 +567,9 @@ confirmed. Only a corresponding result gives present states; any other is shown 
 record of the object it was made for, never as the present state. The comparison is not
 a new verification. Without saved results the page is the plain requirement catalog.
 What is shown, how states are aggregated and how a difference is judged are decided in
-Lean; the browser only draws. The design and the screens: `docs/viewer-spa-design.md`.
+Lean; the page itself runs Lean definitions compiled to WebAssembly, and a short script
+only passes events and changes between them and the browser. The design and the screens:
+`docs/viewer-spa-design.md`, `docs/ui-design.md`.
 
 **A saved verification result, and a catalog page generated from it, contain the
 compiled SQL of the dependency closure, the declared schemas, the premises and any
@@ -1680,6 +1682,7 @@ dataform-project/
 | `formal/Verifier` | The verifier `flowtract-verify`: runs the judgement of `verify`, `check` and `instruct` of the specification, loads the compiled modules of the user's Lean project, asks the Lean kernel about every theorem and every counterexample candidate, over a certificate of the model, computes the semantics digest, and writes the work package. Program code, not part of the proved specification. |
 | `analyzer/` | Build recipe of the GoogleSQL analyzer module: Flowtract's own WebAssembly build of the official GoogleSQL source, with pins, patches, embedded time zone data, self-test and expected hashes. The binaries are not committed. |
 | `crates/` | Rust: command line, I/O, catalog data, page assembly, viewer assets; `crates/flowtract-analyzer` runs the analyzer module in an embedded WebAssembly runtime. |
+| `viewer/` | Build recipe of the program of the catalog page (WebAssembly, from `formal/Flowtract/Viewer`), its pins and the notices of what is linked. |
 | `research/` | Investigations and their evidence (statements sent to BigQuery, GoogleSQL analyzers, comparison with BigQuery). Not product code. |
 | `samples/sales` | A fictional sample project for the viewer. No real data. |
 | `testdata/shop` | Fictional Dataform and dbt projects for the verification engine, with the artifacts the official command lines wrote, a list of altered artifacts, and in each project a Lean project with the requirement system, the generated goals and the proofs of `mart.valid_orders` and small test systems for the checks (one with a committed counterexample); `mathlib-example` is a Lean project that uses Mathlib. No real data. |
