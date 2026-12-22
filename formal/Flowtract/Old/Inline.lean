@@ -1,8 +1,8 @@
-import Flowtract.Pipeline
+import Flowtract.Old.Pipeline
 import Flowtract.GoogleSql.CoreSem
 
 /-!
-# Flowtract.Pipeline.Inline — a reader of a view against the inlined statement
+# Flowtract.Old.Pipeline.Inline — a reader of a view against the inlined statement
 
 The engine does not evaluate a logical view first and its reader afterwards: it puts the
 query of the view into the reader and runs **one** statement, whose expressions it may
@@ -25,7 +25,7 @@ BigQuery treats a reader of a view as this statement, evaluated in some order, i
 boundary (`Flowtract.TrustBoundary`).
 -/
 
-namespace Flowtract.Pipeline
+namespace Flowtract.Old.Pipeline
 
 open Flowtract Flowtract.GoogleSql
 
@@ -486,4 +486,4 @@ theorem reader_fails_on_dropped_row (ctx : Ctx) :
 
 end Example
 
-end Flowtract.Pipeline
+end Flowtract.Old.Pipeline

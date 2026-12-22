@@ -2,7 +2,7 @@ import Flowtract.Adapter.Read
 import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.GoogleSql.Resolved.Convert
 import Flowtract.Schema.Import
-import Flowtract.Pipeline
+import Flowtract.Old.Pipeline
 
 /-!
 # Flowtract.Translate.Model — the result of a translation and how it is written
@@ -62,7 +62,7 @@ structure NodeOut where
   definitionDigest : String
   kind : String
   /-- Whether the node is a logical view: it holds its query and is evaluated when it is
-  read (`Pipeline.ClosureNode.view`). Otherwise the node is a table. -/
+  read (`Old.Pipeline.ClosureNode.view`). Otherwise the node is a table. -/
   view : Bool
   query : Query
   columns : List GoogleSql.Resolved.DerivedColumn
@@ -120,13 +120,13 @@ structure Translation where
 
 /-- **The formal model a translation delivers**: the nodes of the closure in dependency
 order, each a table (created by replacement with the result of its query) or a logical
-view (its query, evaluated when it is read) — the argument of `Pipeline.closureSem`.
+view (its query, evaluated when it is read) — the argument of `Old.Pipeline.closureSem`.
 
 意味: 変換が渡す形式モデル。依存の順に並べた閉包のノードで、それぞれ、テーブル（クエリの結果による
 全件置換）か、論理ビュー（クエリの定義。参照されたときに評価される）である。 -/
-def Translation.model (t : Translation) : List (String × Pipeline.ClosureNode Query) :=
+def Translation.model (t : Translation) : List (String × Old.Pipeline.ClosureNode Query) :=
   t.nodes.map fun n =>
-    (n.name, if n.view then .view n.query else .table (Pipeline.NodeProgram.table n.query))
+    (n.name, if n.view then .view n.query else .table (Old.Pipeline.NodeProgram.table n.query))
 
 /-! ## Fixed texts -/
 
@@ -154,7 +154,7 @@ def trustStatements : List String :=
     "The answer of the analyzer is decoded with the descriptor set of that build (Flowtract.Proto.decode) and read by rules that can be written back (Flowtract.GoogleSql.Resolved.read). Proved: the bytes are an encoding of the decoded message, and two inputs decoded to the same message carry the same content (Flowtract.Proto.decode_faithful); an accepted answer is exactly what the rules write back from what they read, an answer with any other field or value is refused, and two answers read as the same statement differ only in a fixed list of ignorable information (Flowtract.GoogleSql.Resolved.read_written, read_refuses_unwritten, read_determines). Trusted: that the specification of the encoding these theorems use is the protocol-buffer encoding, that the descriptor set describes the messages of the module, and the reason given for each kind of ignorable information (the list is in Flowtract.GoogleSql.Resolved.Read).",
     "The conversion of the resolved statement into the query of the formal model keeps the meaning (theorem Flowtract.GoogleSql.Resolved.convert_preserves) with respect to the meaning the specification gives to the resolved statement (Flowtract.GoogleSql.Resolved.sem). That this meaning is the meaning of GoogleSQL and of BigQuery is assumed, not proved; the pair of function name and signature number of the analyzer is read as the registered function of that name and signature (one entry per pair, proved: Flowtract.GoogleSql.Resolved.Examples.builtins_injective, Flowtract.GoogleSql.Resolved.builtinName_of_builtin), and that this is the function BigQuery runs is part of the same assumption.",
     "Only the query of each node was translated. That the framework creates the table of a node by replacing it with the result of that query, and a logical view with the query of its node, is the premise of the standard update statements (outsidePremises); the statements the framework sends are in no compiled artifact.",
-    "Tables and logical views are different in the model (Flowtract.Pipeline.closureSem): a table holds the result of its query from the moment its node is run; a logical view holds its query, nothing is evaluated when its node is run, and a node that reads the view evaluates the query of the view at that moment. A view target is translated only when every node of its closure is a view; what is said of it is said of its evaluation on the inputs of any moment of reference. Only a view whose query cannot fail (the exact fragment, Flowtract.Pipeline.exactOut) is translated. Assumed, not proved, about how BigQuery evaluates a reader of such a view: it runs one statement with the query of the view in the place of the view; a successful run returns the rows of the query of the view followed by the reader (observed in a finite number of cases); and the run may fail when an expression of the reader fails on a row of the view with no filter of a view applied, also on a row the filter of the view drops, because the expressions of the one statement may be evaluated in any order (the model permits that failure: Flowtract.Pipeline.withViews, Flowtract.Pipeline.inlined_permitted), and in no other case. The resolved-statement side of Flowtract.Translate.step_sound treats views by the same definition, so that theorem does not check this assumption. A view whose query may fail, a view target whose closure contains a table, and a materialized view are refused.",
+    "Tables and logical views are different in the model (Flowtract.Old.Pipeline.closureSem): a table holds the result of its query from the moment its node is run; a logical view holds its query, nothing is evaluated when its node is run, and a node that reads the view evaluates the query of the view at that moment. A view target is translated only when every node of its closure is a view; what is said of it is said of its evaluation on the inputs of any moment of reference. Only a view whose query cannot fail (the exact fragment, Flowtract.Old.Pipeline.exactOut) is translated. Assumed, not proved, about how BigQuery evaluates a reader of such a view: it runs one statement with the query of the view in the place of the view; a successful run returns the rows of the query of the view followed by the reader (observed in a finite number of cases); and the run may fail when an expression of the reader fails on a row of the view with no filter of a view applied, also on a row the filter of the view drops, because the expressions of the one statement may be evaluated in any order (the model permits that failure: Flowtract.Old.Pipeline.withViews, Flowtract.Old.Pipeline.inlined_permitted), and in no other case. The resolved-statement side of Flowtract.Translate.step_sound treats views by the same definition, so that theorem does not check this assumption. A view whose query may fail, a view target whose closure contains a table, and a materialized view are refused.",
     "The schema of the table of a node of the closure is not declared: it is derived from the node's own translation (the names and types of its output columns, in output order, every column NULLABLE) and given to the analyzer for the statements of the later nodes. That the framework and BigQuery create the table with exactly these columns in this order is assumed, not proved.",
     "The composition over several nodes is proved for what this command delivers: every delivered translation satisfies the premises of the closure theorem, and each of its statements is the reading of the decoded answer this call was handed for the node (Flowtract.Translate.step_translated); so, on every database that conforms to the declared schemas, running the resolved statements in dependency order (a statement that creates a view evaluates nothing; a reader evaluates the view) permits exactly the outcomes of the delivered model (Flowtract.Translate.step_sound). These are statements about one call of the translation step; that the shell hands the same answers to every call of one run is trusted. That the framework and BigQuery run the statements of a closure in this way is assumed, not proved.",
     "The analyzer module is not compiled when this program starts. Its machine code was compiled from the module when the executable of Flowtract was built, by the compiler of the WebAssembly runtime, for the base instruction set of the architecture of the executable without any optional CPU feature, and is embedded in the executable (identity.analyzer.runtime.machineCode); the program loads only that embedded code, keeps no cache of compiled code and takes compiled code from no file, option, environment variable or network. The product is built without a WebAssembly compiler; that is a property of the build, looked at by a search of the executables for the names of the compiler, not proved and not checked at run time. Trusted, not proved and not checked at run time: that the embedded machine code is the correct compilation of the module (the compiler ran at build time, and its output is native code the program trusts as it trusts its own); that the SHA-256 reported for the module (identity.analyzer.moduleSha256) is the one of the bytes that were compiled (the build computes it from the bytes it compiles; the module itself is not in the executable and is not hashed at run time); that what the compiler recorded in the code about its own settings is true of the instructions; and the build that produced the executable. Checked by the runtime when the code is loaded: that the code records the same major version of the runtime (the runtime compares the major version only: that the compiler and the runtime that loads the code are the same exact release rests on the exact version requirements, the lock file and the build script of the build, not on a check at run time), the architecture and operating system of this program, and the fuel accounting, the WebAssembly features and the memory layout of the engine that runs it; and that the code is recorded as using no optional CPU feature the runtime asks the processor about (the runtime would accept the AArch64 settings sign_return_address, sign_return_address_all, sign_return_address_with_bkey and use_bti without asking). Checked by the program itself before it hands the code to the runtime, and by the build, from the record the compiler wrote into the code: that NaN canonicalization is recorded as on (the runtime does not compare that setting) and that every setting of the architecture, the four named ones included, is recorded as off; what the program reports about NaN canonicalization and CPU features to this translation step is read from that record, not from a constant. Code that fails one of these checks is not run. Not checked at run time: the bytes of the machine code themselves. Their SHA-256 is in no answer of this command, because it differs by target; the operation build-record of the executable prints it, computed from the bytes in the executable, and no expected value per target is pinned. That the answers of the analyzer do not depend on the architecture, on the operating system or on the settings of the compiler is not proved.",
@@ -451,11 +451,11 @@ def commentSafe (s : String) : String :=
 名前、変換に関わったものの識別（定義 `identity`）を、名前空間 `Translated` の定義として書く。冒頭の
 注記は、検証を行っていないことと、変換が拠って立つ信頼境界（`trustStatements`）を述べる。 -/
 def Translation.render (t : Translation) : String :=
-  "import Flowtract.Pipeline\nimport Flowtract.Schema\n\n" ++
+  "import Flowtract.Old.Pipeline\nimport Flowtract.Schema\n\n" ++
   "/-!\nWritten by `flowtract translate`. NO VERIFICATION WAS PERFORMED OR ESTABLISHED.\n\n" ++
   "The formal model of the compiled SQL of the target below and of its dependency closure:\n" ++
   "one query (`Flowtract.GoogleSql.Query`) per node, in dependency order, each node a table or a\n" ++
-  "logical view (`Flowtract.Pipeline.ClosureNode`), and the declared schemas of the external\n" ++
+  "logical view (`Flowtract.Old.Pipeline.ClosureNode`), and the declared schemas of the external\n" ++
   "input tables. A column of a query is a position in the model table of its\n" ++
   "source (`Flowtract.Schema.Table.modelSchema`). This file states no requirement and proves\n" ++
   "nothing. What took part in the translation is identified by the definitions at the end\n" ++
@@ -472,12 +472,12 @@ def Translation.render (t : Translation) : String :=
   " ]\n\n" ++
   "/-- The nodes of the closure in dependency order, each with its query: a table (replaced\n" ++
   "by the result of the query when the node is run) or a logical view (the query, evaluated\n" ++
-  "when the view is read). The argument of `Pipeline.closureSem`. -/\n" ++
-  "def nodes : List (String × Pipeline.ClosureNode Query) := [" ++
+  "when the view is read). The argument of `Old.Pipeline.closureSem`. -/\n" ++
+  "def nodes : List (String × Old.Pipeline.ClosureNode Query) := [" ++
   (if t.nodes.isEmpty then "" else "\n" ++ ",\n".intercalate (t.nodes.map fun n =>
     "  (" ++ leanStr n.name ++ ",\n    " ++
-      (if n.view then "Pipeline.ClosureNode.view"
-        else "Pipeline.ClosureNode.table <| Pipeline.NodeProgram.table") ++
+      (if n.view then "Old.Pipeline.ClosureNode.view"
+        else "Old.Pipeline.ClosureNode.table <| Old.Pipeline.NodeProgram.table") ++
       "\n      " ++ queryLean n.query ++ ")")) ++
   " ]\n\n" ++
   "/-- The output column names of every node, in output order. -/\n" ++

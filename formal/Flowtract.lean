@@ -43,7 +43,7 @@ import Flowtract.Identity
 import Flowtract.Verification
 import Flowtract.TrustBoundary
 import Flowtract.Pipeline
-import Flowtract.Pipeline.Inline
+import Flowtract.Old.Inline
 import Flowtract.GoogleSql.Dml
 import Flowtract.GoogleSql.DmlEquiv
 import Flowtract.GoogleSql.Core.Closure
@@ -67,10 +67,6 @@ import Flowtract.GoogleSql.Core.Cases.Together
 import Flowtract.GoogleSql.Core.Cases.Functions
 import Flowtract.GoogleSql.Core.Cases.Subqueries
 import Flowtract.GoogleSql.Core.Cases.Premises
-import Flowtract.CoreBridge
-import Flowtract.CoreBridge.Product
-import Flowtract.CoreBridge.Goals
-import Flowtract.CoreBridge.Established
 import Flowtract.Obligation
 import Flowtract.Columns
 import Flowtract.Obligations
@@ -150,9 +146,6 @@ import Flowtract.Extract
 import Flowtract.SemanticsDigest
 import Flowtract.Spec
 import Flowtract.Verify
-import Flowtract.Verify.Goals
-import Flowtract.OnCore.Verification
-import Flowtract.Verify.Bridge
 import Flowtract.Verify.LibShape
 import Flowtract.Verify.Certificate
 import Flowtract.Verify.Counterexample

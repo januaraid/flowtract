@@ -66,7 +66,7 @@ described here and not proved.
 5. **The kinds of the nodes**: a closure with an incremental node is outside the supported
    range (4): the conversion of incremental updates is not established. A target that is
    a logical view whose closure contains a table is outside the supported range (4): what
-   such a view shows depends on two input states (`Pipeline.closureSem`), and no meaning
+   such a view shows depends on two input states (`Old.Pipeline.closureSem`), and no meaning
    is given to it.
 6. **Round A, the tables each query mentions**: for every node of the closure the analyzer
    lists the table names of its SQL (`ft_extract_table_names`). With these — looked up by
@@ -88,14 +88,14 @@ described here and not proved.
    their kind. The table the converted query reads must be the tables of round A
    (otherwise the two entry points of the analyzer disagree: 5).
 9. **The model** (`deliver`): every node is a table or a logical view
-   (`Pipeline.ClosureNode`, from the kind of the node in the reading). The names of the
+   (`Old.Pipeline.ClosureNode`, from the kind of the node in the reading). The names of the
    inputs and of the nodes must be pairwise different, and the nodes with their queries
-   are typed as a whole (`Pipeline.typeClosure`, which is the existing `Pipeline.typeDag`)
+   are typed as a whole (`Old.Pipeline.typeClosure`, which is the existing `Old.Pipeline.typeDag`)
    under the model schemas of the inputs. A failure is a failure of the tool (5), and so
    is a node whose typed output schema is not the list of its derived column types: these
    are internal inconsistencies (see the judgements below). A logical view whose query —
    read through the views before it — is not in the fragment that cannot fail
-   (`Pipeline.inexactView?`, `GoogleSql.Query.ExactIn`: for example a view with `+` or `ABS`) is
+   (`Old.Pipeline.inexactView?`, `GoogleSql.Query.ExactIn`: for example a view with `+` or `ABS`) is
    outside the supported range (4): BigQuery was observed to run readers of such a view
    successfully without evaluating the failing expression, and the model gives no meaning
    to that.
@@ -186,7 +186,7 @@ For a closure of tables and logical views the composition is a theorem
 (`translate_closure_sound`, `Flowtract.Translate.Sound`): a run of the resolved statements
 in dependency order — a statement that creates a view evaluates nothing, a reader
 evaluates the view — means the same as the pipeline model of the converted queries
-(`Pipeline.closureSem`). **That a translation `step` delivers satisfies the premises of
+(`Old.Pipeline.closureSem`). **That a translation `step` delivers satisfies the premises of
 that theorem is a theorem as well** (`step_translated`), about `step` itself, which is
 written as a composition of named phases for that purpose (`static`, `prepare`,
 `roundBStep`, `finish`, `deliver`); `step_sound` composes the two. They are statements
@@ -209,7 +209,7 @@ run); "trusted" means neither.
 | message → statement | `GoogleSql.Resolved.read_written`, `GoogleSql.Resolved.read_refuses_unwritten`, `GoogleSql.Resolved.read_determines`, `GoogleSql.Resolved.message_fields_allowed` | — | the reasons of the ignorable information (`GoogleSql.Resolved.Ignorable`); the table of defaults |
 | function name and signature number → registered function | one registry function per pair and one pair per function: `GoogleSql.Resolved.builtins_registered`, `GoogleSql.Resolved.Examples.builtins_injective`; the name read back from an accepted call is the name of the table: `GoogleSql.Resolved.builtinName_of_builtin` | argument and result types of the call agree with the registry entry | that the number means that function in the pinned build |
 | statement → query | `GoogleSql.Resolved.convert_preserves`, `GoogleSql.Resolved.unread_irrelevant` | — | that `GoogleSql.Resolved.sem` is the meaning of GoogleSQL and BigQuery |
-| closure | `step_translated`, `step_sound` (tables and logical views: `Pipeline.closureSem`; the statement side treats views by the same definition as the model, so the treatment of a reader of a view is not checked by them) | — | that the framework and BigQuery run the statements this way; how BigQuery evaluates a reader of a view (`Flowtract.TrustBoundary`) |
+| closure | `step_translated`, `step_sound` (tables and logical views: `Old.Pipeline.closureSem`; the statement side treats views by the same definition as the model, so the treatment of a reader of a view is not checked by them) | — | that the framework and BigQuery run the statements this way; how BigQuery evaluates a reader of a view (`Flowtract.TrustBoundary`) |
 | translation ↔ artifact (`Flowtract.Translate.Artifact`) | the reading was delivered and target and closure are its own: `step_reading_delivered`; the nodes are the closure in order, exactly what the declared dependencies reach: `step_closure_exact`; a node reads exactly its declared dependencies: `step_reads_declared`; its statement answers the request built from its compiled SQL: `step_request_of_compiled_sql`; nothing outside the supported range, no incremental node: `step_closure_supported`, `step_no_incremental` | — | that the artifact describes the project that is run |
 | module, runtime, limits | — | SHA-256 of module and descriptor set, runtime name, version and limits as the shell reports them equal the pinned ones | that the shell reports what it applied; the runtime; the operating system |
 | hand-over of the shell (documents, bytes of requests and answers, the output file) | `final_file_only_on_success`, `interruptedFinal_exit` | digest of the declared schemas recomputed; the artifacts read as `read` reads them | the transport code (Rust and the executable): checked by scripts/check_translate.py, not proved |
@@ -975,9 +975,9 @@ def Translation.stmts (t : Translation) : List (String × Stmt) := closureStmts 
 
 /-- **Step 9: what is checked of a translation before it is delivered.** The names of the
 sources and of the nodes are pairwise different; the target has a meaning in the model
-(`Pipeline.targetSupported`); the model is well typed as a whole (`Pipeline.typeClosure`)
+(`Old.Pipeline.targetSupported`); the model is well typed as a whole (`Old.Pipeline.typeClosure`)
 with the derived column types; the query of every logical view is in the fragment that
-cannot fail (`Pipeline.inexactView?`; otherwise outside the supported range).
+cannot fail (`Old.Pipeline.inexactView?`; otherwise outside the supported range).
 
 意味: 変換を渡す前に確かめること。入力のテーブルとノードの名前がどれも互いに異なる。対象について
 モデルの意味が定まっている。モデルの全体が型付けでき、導出した列の型と一致する。論理ビューの
@@ -985,10 +985,10 @@ cannot fail (`Pipeline.inexactView?`; otherwise outside the supported range).
 def deliver (format : Cli.Format) (toFile : Bool) (t : Translation) :
     M (Cli.Format × Bool × Translation) :=
   if (t.sources.map (·.table) ++ t.nodes.map (·.name)).Nodup then
-    if Pipeline.targetSupported t.model t.target then
-      match Pipeline.typeClosure Registry.core (catalogOf t.sources) t.model with
+    if Old.Pipeline.targetSupported t.model t.target then
+      match Old.Pipeline.typeClosure Registry.core (catalogOf t.sources) t.model with
       | none =>
-        match Pipeline.typeCulprit Registry.core (catalogOf t.sources)
+        match Old.Pipeline.typeCulprit Registry.core (catalogOf t.sources)
             (t.model.map fun x => (x.1, x.2.program)) with
         | some (n, _) =>
           stopFailed ("node " ++ n ++ ": the translated query is not well typed in the formal model (an inconsistency between the reading of the analyzer's answer, the conversion and the typing)")
@@ -998,7 +998,7 @@ def deliver (format : Cli.Format) (toFile : Bool) (t : Translation) :
         | some n =>
           stopFailed ("node " ++ n.name ++ ": the output column types derived from the analyzer's answer are not the ones the typing of the converted query gives")
         | none =>
-          match Pipeline.inexactView? Registry.core typed (catalogOf t.sources) [] t.model with
+          match Old.Pipeline.inexactView? Registry.core typed (catalogOf t.sources) [] t.model with
           | some n =>
             stopUnsupported n "logical view whose query may fail"
               "the query of this view (or of a view it reads) contains an expression that can fail on some input, or is not in the fragment with exactly one result; BigQuery may run a reader of such a view successfully without evaluating the failing expression, and no meaning is given to that here"
@@ -1276,11 +1276,11 @@ structure Established (i : StepInput) (T : Translation) : Prop where
   nodup : (T.sources.map (·.table) ++ T.items.map (·.name)).Nodup
   translated : Translated T.sources T.items
   scanned : ∀ it ∈ T.items, ∀ t ∈ it.tables, t.table ∈ scanTables it.stmt.scan
-  typed : (Pipeline.typeClosure Registry.core (catalogOf T.sources) (closureModel T.items)).isSome
+  typed : (Old.Pipeline.typeClosure Registry.core (catalogOf T.sources) (closureModel T.items)).isSome
   model : closureModel T.items = T.model
-  supported : Pipeline.targetSupported T.model T.target = true
-  exact : ∃ typed, Pipeline.typeClosure Registry.core (catalogOf T.sources) T.model = some typed ∧
-    Pipeline.inexactView? Registry.core typed (catalogOf T.sources) [] T.model = none
+  supported : Old.Pipeline.targetSupported T.model T.target = true
+  exact : ∃ typed, Old.Pipeline.typeClosure Registry.core (catalogOf T.sources) T.model = some typed ∧
+    Old.Pipeline.inexactView? Registry.core typed (catalogOf T.sources) [] T.model = none
   analysed : ∃ ds, Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧
     ∀ n ∈ T.nodes, Analysed ds i.responses n
 
@@ -1291,9 +1291,9 @@ theorem closureModel_items (T : Translation) : closureModel T.items = T.model :=
 theorem deliver_ok {format format' : Cli.Format} {toFile toFile' : Bool} {t T : Translation}
     (h : deliver format toFile t = .ok (format', toFile', T)) :
     T = t ∧ (t.sources.map (·.table) ++ t.nodes.map (·.name)).Nodup ∧
-      Pipeline.targetSupported t.model t.target = true ∧
-      ∃ typed, Pipeline.typeClosure Registry.core (catalogOf t.sources) t.model = some typed ∧
-        Pipeline.inexactView? Registry.core typed (catalogOf t.sources) [] t.model = none := by
+      Old.Pipeline.targetSupported t.model t.target = true ∧
+      ∃ typed, Old.Pipeline.typeClosure Registry.core (catalogOf t.sources) t.model = some typed ∧
+        Old.Pipeline.inexactView? Registry.core typed (catalogOf t.sources) [] t.model = none := by
   unfold deliver at h
   split at h
   · rename_i hnd
@@ -1383,13 +1383,13 @@ theorem step_translated (sha : ByteArray → String) (i : StepInput) (format : C
 **`step` が渡した変換について、解決済みの文を依存の順に実行することと、渡した形式モデルは、
 対象について同じ結果を許す。** 入力のデータベースが、宣言された入力テーブルのスキーマに合っている
 とき、渡された答えを復号して読んだ文（テーブルを作る文と、論理ビューを作る文）を実行して対象に
-ついて許される結果は、渡したモデル（`Translation.model`）が `Pipeline.closureSem` のもとで、値の
+ついて許される結果は、渡したモデル（`Translation.model`）が `Old.Pipeline.closureSem` のもとで、値の
 モデルのデータベースについて許す結果と、ちょうど同じである。`step_translated` と
 `translate_closure_sound` を合わせたもので、前提は `step` が変換を渡したことと、データベースが宣言に
 合っていることだけである。
 
 述べていないこと: 文の実行の定義（`closureStmtsSem`）が、枠組みと BigQuery の実際の実行であること。
-とくに、文の側でのビューの扱い（`stmtWithViews`）は、モデルの側（`Pipeline.withViews`）と同じ定義を
+とくに、文の側でのビューの扱い（`stmtWithViews`）は、モデルの側（`Old.Pipeline.withViews`）と同じ定義を
 解決済みの文の上に書き直したものなので、この定理は、ビューを読む文の扱い（ビューを先に評価してから
 読む。加えて、ビューの絞り込みを外した行の上で読む側が失敗するなら、失敗を許す）を独立には確かめて
 いない（信頼境界）。
@@ -1406,8 +1406,8 @@ theorem step_sound {U : Type} (sha : ByteArray → String) (i : StepInput) (form
     (db : GoogleSql.Resolved.FullDb U) (hdb : GoogleSql.Resolved.FullConforms T.sources db) (o : Outcome GoogleSql.Table) :
     closureStmtsSem ⟨Registry.core, ctx⟩ (GoogleSql.Resolved.layoutOf (schemasAfter T.sources T.items))
         T.stmts T.target db o ↔
-      Pipeline.closureSem (GoogleSql.srcSem ⟨Registry.core, ctx⟩) Pipeline.queryReads
-        Pipeline.queryUnfiltered T.model T.target
+      Old.Pipeline.closureSem (GoogleSql.srcSem ⟨Registry.core, ctx⟩) Old.Pipeline.queryReads
+        Old.Pipeline.queryUnfiltered T.model T.target
         (GoogleSql.Resolved.erase (GoogleSql.Resolved.layoutOf (schemasAfter T.sources T.items)) db) o := by
   have e := step_translated sha i format toFile T h
   rw [← e.model]

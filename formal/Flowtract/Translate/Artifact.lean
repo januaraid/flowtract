@@ -765,13 +765,13 @@ theorem isSome_of_ite {α : Type} {c : Prop} [Decidable c] {x : Option α}
   · rw [ite_eq_right hc] at h
     cases h
 
-theorem typeDag_typed (g : Registry) : ∀ (nodes : List (String × Pipeline.NodeProgram Query))
-    (cat : Pipeline.Catalog), (Pipeline.typeDag g cat nodes).isSome = true →
-      ∀ x ∈ nodes, ∃ cat', (Pipeline.typeQ g cat' x.2.create).isSome = true
+theorem typeDag_typed (g : Registry) : ∀ (nodes : List (String × Old.Pipeline.NodeProgram Query))
+    (cat : Old.Pipeline.Catalog), (Old.Pipeline.typeDag g cat nodes).isSome = true →
+      ∀ x ∈ nodes, ∃ cat', (Old.Pipeline.typeQ g cat' x.2.create).isSome = true
   | [], _, _, _, hx => nomatch hx
   | (n, P) :: rest, cat, h, x, hx => by
-    simp only [Pipeline.typeDag] at h
-    cases hq : Pipeline.typeQ g cat P.create with
+    simp only [Old.Pipeline.typeDag] at h
+    cases hq : Old.Pipeline.typeQ g cat P.create with
     | none => simp [hq] at h
     | some os =>
       simp only [hq] at h
@@ -814,9 +814,9 @@ theorem step_calls_defined (sha : ByteArray → String) (i : StepInput) (format 
   obtain ⟨cat, hq⟩ := typeDag_typed Registry.core _ _ ht (n.name, .table n.query) (by
     simp only [Translation.model, List.map_map, List.mem_map]
     refine ⟨n, hn, ?_⟩
-    cases hv : n.view <;> simp [hv, Pipeline.ClosureNode.program])
+    cases hv : n.view <;> simp [hv, Old.Pipeline.ClosureNode.program])
   obtain ⟨os, hq⟩ := Option.isSome_iff_exists.1 hq
-  simp only [Pipeline.typeQ] at hq
+  simp only [Old.Pipeline.typeQ] at hq
   split at hq
   · split at hq
     · rename_i s _ hf

@@ -356,7 +356,7 @@ written by hand, not produced by an analyzer run. -/
 theorem chain_premises :
     (inputs.map (·.table) ++ [stgItem, martItem].map (·.name)).Nodup ∧
       Translate.Translated inputs [stgItem, martItem] ∧
-      (Pipeline.typeDag Registry.core (Translate.catalogOf inputs)
+      (Old.Pipeline.typeDag Registry.core (Translate.catalogOf inputs)
         (Translate.model [stgItem, martItem])).isSome = true := by
   refine ⟨by decide, ⟨by decide, by decide, by decide, by decide, by decide, by decide, trivial⟩,
     by decide⟩
@@ -370,7 +370,7 @@ theorem chain_sound (env : Env) (hreg : env.reg = Registry.core) (stamp : String
     Translate.stmtsSem env (layoutOf (Translate.schemasAfter inputs [stgItem, martItem]))
         (Translate.stmts [stgItem, martItem]) "flowtract-fixture.mart.open_orders"
         (ordersDb stamp) o ↔
-      Pipeline.dagSem (Translate.nodeMeaning env) (Translate.model [stgItem, martItem])
+      Old.Pipeline.dagSem (Translate.nodeMeaning env) (Translate.model [stgItem, martItem])
         "flowtract-fixture.mart.open_orders"
         (erase (layoutOf (Translate.schemasAfter inputs [stgItem, martItem])) (ordersDb stamp)) o :=
   Translate.translate_dag_sound (hreg ▸ core_consistent) inputs [stgItem, martItem] _
@@ -397,18 +397,18 @@ theorem viewChain_sound (env : Env) (hreg : env.reg = Registry.core) (stamp : St
     Translate.closureStmtsSem env (layoutOf (Translate.schemasAfter inputs [stgView, martItem]))
         (Translate.closureStmts [stgView, martItem]) "flowtract-fixture.mart.open_orders"
         (ordersDb stamp) o ↔
-      Pipeline.closureSem (GoogleSql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered
+      Old.Pipeline.closureSem (GoogleSql.srcSem env) Old.Pipeline.queryReads Old.Pipeline.queryUnfiltered
         (Translate.closureModel [stgView, martItem]) "flowtract-fixture.mart.open_orders"
         (erase (layoutOf (Translate.schemasAfter inputs [stgView, martItem])) (ordersDb stamp)) o :=
   Translate.translate_closure_sound (hreg ▸ core_consistent) inputs [stgView, martItem] _
     (by decide) ⟨by decide, by decide, by decide, by decide, by decide, by decide, trivial⟩
     (by decide) (hreg ▸ (by decide)) (ordersDb stamp) (ordersDb_conforms stamp) o
 
-/-- The view of the chain is in the fragment that cannot fail (`Pipeline.exactOut`,
-`Pipeline.inexactView?`). -/
+/-- The view of the chain is in the fragment that cannot fail (`Old.Pipeline.exactOut`,
+`Old.Pipeline.inexactView?`). -/
 example :
-    (Pipeline.exactOut Registry.core (Translate.catalogOf inputs) [] stgView.query).isSome = true ∧
-      Pipeline.inexactView? Registry.core (fun _ => none) (Translate.catalogOf inputs) []
+    (Old.Pipeline.exactOut Registry.core (Translate.catalogOf inputs) [] stgView.query).isSome = true ∧
+      Old.Pipeline.inexactView? Registry.core (fun _ => none) (Translate.catalogOf inputs) []
         (Translate.closureModel [stgView]) = none := by decide
 
 end Flowtract.GoogleSql.Resolved.Examples
