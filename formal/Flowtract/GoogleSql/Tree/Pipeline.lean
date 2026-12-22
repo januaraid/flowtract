@@ -84,8 +84,8 @@ inductive Pipeline.Ev (T : Tables) (M : String → Meaning) (nodes : List Node) 
 /-! ## The conversion -/
 
 /-- 意味: ノードの出力を、後のノードが読む表として加える。どの列も読める。 -/
-def Decls.add (D : Decls) (n : String) (ts : List SqlType) : Decls :=
-  { D with tables := fun m => if m = n then some ⟨ts, (List.range ts.length).map some⟩ else D.tables m }
+def Decls.add (D : Decls) (n : String) (ns : List String) (ts : List SqlType) : Decls :=
+  { D with tables := fun m => if m = n then some ⟨ns, ts, (List.range ts.length).map some⟩ else D.tables m }
 
 /-- The same for the tables the core reads. -/
 def addTable (C : Core.Decls) (n : String) (ts : List SqlType) : Core.Decls :=
@@ -103,9 +103,9 @@ def nodesConv (D : Decls) (C : Core.Decls) (vs : Views) : List Node → V Closur
     if plan.type? C [] ≠ some ts then bad "pipeline" s!"the types of {x.name} differ with the views in place"
     if !plan.tables.all fun n => (C.tables n).isSome then bad "pipeline" s!"{x.name} reads a table that is not there"
     if x.isView then do
-      .ok ((x.name, .view r ts) :: (← nodesConv (D.add x.name ts) C ((x.name, plan) :: vs) rest))
+      .ok ((x.name, .view r ts) :: (← nodesConv (D.add x.name (cols.map (·.1)) ts) C ((x.name, plan) :: vs) rest))
     else do
-      .ok ((x.name, .table r ts) :: (← nodesConv (D.add x.name ts) (addTable C x.name ts) vs rest))
+      .ok ((x.name, .table r ts) :: (← nodesConv (D.add x.name (cols.map (·.1)) ts) (addTable C x.name ts) vs rest))
 
 /-- 意味: パイプラインの変換。対象は、閉包のノードの 1 つであること。ビューを対象にできるのは、ノードがすべてビューのときだけ。 -/
 def Pipeline.conv (D : Decls) (nodes : List Node) (target : String) : V Closure := do

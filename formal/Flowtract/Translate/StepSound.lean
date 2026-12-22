@@ -203,7 +203,7 @@ theorem nodesConv_columns : ∀ {nodes : List GoogleSql.Tree.Node} {D : GoogleSq
     | succ k =>
       rcases h with ⟨-, h2, rfl⟩ | ⟨-, h2, rfl⟩ <;> exact nodesConv_columns h2 k y hk
 
-theorem env_add (D : GoogleSql.Tree.Decls) (n : String) (ts : List GoogleSql.Core.SqlType) : (D.add n ts).env = D.env := rfl
+theorem env_add (D : GoogleSql.Tree.Decls) (n : String) (ns : List String) (ts : List GoogleSql.Core.SqlType) : (D.add n ns ts).env = D.env := rfl
 
 theorem found_tables {ts : List Schema.Table} : ∀ (l : List String), (∀ d ∈ l, (ts.any (·.table = d)) = true) →
     (l.filterMap fun d => ts.find? (·.table = d)).map (·.table) = l
@@ -241,7 +241,7 @@ theorem nodeStep_facts {ds : Descriptors} {rs : List Response} {f : Fixed} {g : 
             · cases h
             · rename_i hcalled
               cases h
-              refine ⟨env_add _ _ _, .inr ⟨_, rfl, rfl, rfl, ?_, ?_, ?_, ?_, (conv_columns h2).1, h3⟩⟩
+              refine ⟨env_add _ _ _ _, .inr ⟨_, rfl, rfl, rfl, ?_, ?_, ?_, ?_, (conv_columns h2).1, h3⟩⟩
               · simp only [Bool.not_eq_true, Bool.not_eq_false', List.all_eq_true] at hdeps
                 exact found_tables _ hdeps
               · obtain ⟨-, he⟩ := request_entry hr

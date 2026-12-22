@@ -1355,7 +1355,7 @@
   function normalOf(P, target) { var ts = P.targetStatus.get(target); return P.cat.requirements.filter(function (q) { return !!ts && q.item.target === target && q.item.id === ts.normalExecutionOf; })[0]; }
   function normalNote(P, target) {
     var ts = P.targetStatus.get(target), q = normalOf(P, target); if (!ts || !ts.normalExecution || !q) return null;
-    return h('p', { class: 'warn' }, link(reqRoute(P, q), null, '正常実行'), ' は ', stWord(ts.normalExecution, ofReq(q.item)), ' です。「証明済み」の条件は、実行が成功したときの出力についての保証です。');
+    return h('p', { class: 'warn' }, link(reqRoute(P, q), null, '正常実行'), ' は ', stWord(ts.normalExecution, ofReq(q.item)), ' です。「証明済み」の条件は、形式モデルで成功する実行の出力についての保証です。');
   }
   /* The propositions a saved report gives the reason of conflicting evidence, with the evidence it lists for them. */
   var ROLE = { proof: '証明', counterexampleCandidate: '反例の候補' };
@@ -1929,7 +1929,7 @@
       };
       var not = [], ms = ts.modelConditions || [], mid = 'mc' + P.results.indexOf(sr), mine = prem.confirm.filter(function (q) { return q[2] === name; }).length;
       if (b.counterexample) not.push(h('li', null, icon('counterexample'), ' 反例あり: ', say('counterexample')));
-      if (ne !== 'proved') not.push(h('li', null, icon(ne), ' ', nl, ': ' + (WORD[ne] || '結果なし') + '。' + (b.proved ? '証明済みの条件は、実行が成功したときの出力についての保証です。' : '')));
+      if (ne !== 'proved') not.push(h('li', null, icon(ne), ' ', nl, ': ' + (WORD[ne] || '結果なし') + '。' + (b.proved ? '証明済みの条件は、形式モデルで成功する実行の出力についての保証です。' : '')));
       if (b.notProved) not.push(h('li', null, icon('notProved'), ' 未証明: ', say('notProved')));
       if (b.unformalized) not.push(h('li', null, icon('unformalized'), ' ', link('#unf', 'here', '形式化していない条件 ' + b.unformalized + ' 件')));
       var mf = ms.length ? kfold(P, 'model|' + name, '実行環境について確認すること（' + ms.length + ' 件）: ' + ms.map(function (m) { return m.name; }).join('、'), function () { return modelView(P, ts, sr); }) : null; if (mf) mf.id = mid;

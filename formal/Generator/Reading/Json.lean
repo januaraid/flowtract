@@ -478,8 +478,8 @@ to all assumptions the system states, common and individual, as `Verify.runState
 `Flowtract.Verify.pipelineModel` for the model of its pipeline and to `Flowtract.Verify.pipelineContracts`
 for the contracts its project declares. -/
 def runStatement? (env : Environment) (assumptions : List Name) : Option Expr := do
-  let model := `Flowtract.Verify.pipelineModel
-  let contracts := `Flowtract.Verify.pipelineContracts
+  let model := ``Flowtract.Verify.pipelineModel
+  let contracts := ``Flowtract.Verify.pipelineContracts
   let goal := Flowtract.Spec.normalExecutionGoal
   if !env.contains goal || !env.contains model || !env.contains contracts || !assumptions.all env.contains then none
   let type : Expr := .const ``Flowtract.AssumptionDef []

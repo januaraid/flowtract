@@ -425,10 +425,11 @@ kind `post` that is reported as proved.
 
 意味: 証明済みの事後条件が述べていないこと。種類が `post` の命題を「証明済み」と報告するところに、
 必ず添える文。事後条件は「成功した実行の結果は文を満たす」であり、それだけでは「実行が成功する」とは
-述べない。明示した前提のもとでどの実行も成功することは、Flowtract が生成する正常実行の命題が述べ、
+述べない。実行時エラーが起こりうるあいだは、エラーにならなかった SQL の結果についても述べない（モデルが挙げない結果がありうる。
+`Closure.Sem`）。明示した前提のもとでどの実行も成功することは、Flowtract が生成する正常実行の命題が述べ、
 報告では別に示す。検証が成立するのは、その命題も証明されたときだけである。 -/
 def postScope : String :=
-  "This is a statement about the runs that succeed: whenever the pipeline succeeds on admissible inputs, the resulting table satisfies the statement. By itself it does not say that a run succeeds. That every run succeeds under the stated assumptions is the proposition of normal execution, which Flowtract generates and reports apart; a verification is established only when that proposition is proved too."
+  "This is a statement about the runs that succeed in the formal model: whenever such a run succeeds on admissible inputs, the resulting table satisfies the statement. By itself it does not say that a run succeeds. Nor does it say, where a run-time error is possible, what the SQL gives when it does not fail: beside a possible error the resolved statements may permit a result that the model does not list. Both follow together with normal execution, the proposition that no run meets an error under the stated assumptions, which Flowtract generates and reports apart; a verification is established only when that proposition is proved too."
 
 /-- What a verification of a target that is a logical view does not say; written in every
 report whose target is a view (`viewTarget`).
@@ -666,6 +667,18 @@ def answerJson (x : ExternalAnswer) : Json :=
       | some t => .obj [("kind", .str "rows"), ("rows", rowsJson t)]
       | none => .obj [("kind", .str "failure")])]
 
+/-- What the data say about the place where conditions are evaluated, in words.
+
+意味: 反例の実行が、条件を早く評価することに頼るかどうかを述べた文。頼る場合は、実際の BigQuery で起こるとは限らない理由になる。 -/
+def referenceText : Reference → String
+  | .written => "The same is shown by the run that evaluates every condition where the query has it; it does not rest on an earlier evaluation."
+  | .early => "The run may rest on the rule of the formal model that BigQuery may evaluate a condition or an expression earlier than the query has it, for example an expression on a row that a condition drops. The data do not claim that the evaluation in the written order shows the same. The documentation of BigQuery does not exclude such an evaluation; whether it happens for this SQL is not known."
+
+/-- 意味: 条件の評価の位置についての主張の、機械可読の名前。 -/
+def referenceCode : Reference → String
+  | .written => "asWritten"
+  | .early => "earlyEvaluation"
+
 /-- **The data of a counterexample as a document**: per declared input table the names of
 the columns of the value model and the rows; the days of the run and the answers of external processing it assumes;
 the presented outcome (the output table with the column names of the target, or the error with its place, if stated);
@@ -696,6 +709,8 @@ def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) 
           ("causeText", match cx.cause with
             | some _ => .null
             | none => .str noCauseText)]),
+    ("evaluation", .obj [("reference", .str (referenceCode cx.reference)), ("confirmedByKernel", .bool confirmed),
+      ("text", .str (referenceText cx.reference))]),
     ("authorNote", .obj [("text", .str cx.note),
       ("checkedByFlowtract", .bool false)])]
 
@@ -1577,6 +1592,7 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
         (match cx.cause with
           | some c => causeLines i confirmed c
           | none => ["          " ++ noCauseText])) ++
+  [(if confirmed then "        evaluation (CONFIRMED): " else "        evaluation (stated by the author, NOT confirmed): ") ++ referenceText cx.reference] ++
   (if cx.note.isEmpty then [] else
     ["        note of the author (an explanation, NOT checked by Flowtract): " ++ cx.note])
 

@@ -410,6 +410,10 @@ def floatBetween (i : Nat) (lo hi : Float.Model) (r : Row) : Prop :=
 def intBetween (i : Nat) (lo hi : Int) (r : Row) : Prop :=
   ∀ d, r[i]? = some (some d) → ∃ x, d = .int x ∧ lo ≤ x ∧ x ≤ hi
 
+/-- The value at position `i`, if it is an array, has no NULL among its elements. A statement that stores or returns an
+array with a NULL element fails. -/
+def noNullElement (i : Nat) (r : Row) : Prop := ∀ xs, r[i]? = some (some (.arr xs)) → none ∉ xs
+
 /-- The call never fails. -/
 def never : Args → Prop := fun _ => False
 
