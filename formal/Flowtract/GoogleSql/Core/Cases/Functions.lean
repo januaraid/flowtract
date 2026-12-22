@@ -43,6 +43,14 @@ example : app .neg [i 5] = .pure (i (-5)) ∧ app .neg [i int64Min] = err .overf
 example : app .fdiv [fl (.ofInt 6), fl (.ofInt 2)] = .pure (fl (.ofInt 3)) ∧
     app .fdiv [fl (.ofInt 1), fl (.ofInt 0)] = err .divByZero ∧ app .toFloat [i 3] = .pure (fl (.ofInt 3)) := by decide
 
+/-! ## Which rows an input table can hold -/
+
+/-- No NULL array and no NULL element, at any depth; a NULL of another type stays possible. -/
+example : Row.Stored [arr [i 1, i 2], nul] [.array .int64, .int64] ∧ Row.Stored [arr []] [.array .int64] ∧
+    ¬ Row.Stored [nul] [.array .int64] ∧ ¬ Row.Stored [arr [i 1, nul]] [.array .int64] ∧
+    ¬ Row.Stored [some (.struct [nul])] [.struct [("xs", .array .int64)]] ∧
+    Row.Stored [nul] [.struct [("xs", .array .int64)]] := by decide
+
 /-! ## Comparison and logic -/
 
 example : app .lt [i 1, i 2] = .pure (b true) ∧ app .lt [i 2, i 1] = .pure (b false) ∧ app .lt [i 1, i 1] = .pure (b false) ∧

@@ -50,8 +50,8 @@ theorem on_iff {env : Env} {a b c d : Value} (ha : a.HasType .int64) (hc : c.Has
 
 theorem totals_add_up : Closure.Goal decls (fun _ => []) nodes "sales" Premises TotalsAddUp := by
   refine Closure.Goal.single (ts := [.string, .int64]) (plan := plan) (by decide) rfl fun E db _ hf _ hp ch => ?_
-  obtain ⟨orders, ho, hto⟩ := hf "orders" _ rfl
-  obtain ⟨customers, hc, htc⟩ := hf "customers" _ rfl
+  obtain ⟨orders, ho, hto⟩ := hf.typed "orders" _ rfl
+  obtain ⟨customers, hc, htc⟩ := hf.typed "customers" _ rfl
   obtain ⟨hu, hall, hfit⟩ := hp orders customers ho hc
   let l := (Rel.scan "orders").den (E.at "sales") db ((ch.kid 0).kid 0) ((Site.at ⟨"sales", []⟩ 0).at 0) (Row.full [])
   let r := (Rel.scan "customers").den (E.at "sales") db ((ch.kid 0).kid 1) ((Site.at ⟨"sales", []⟩ 0).at 1) (Row.full [])

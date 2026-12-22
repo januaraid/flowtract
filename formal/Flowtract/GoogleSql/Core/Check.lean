@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Core.Early
 import Flowtract.GoogleSql.Core.Groups
+import Flowtract.GoogleSql.Core.Stored
 
 /-!
 # Flowtract.GoogleSql.Core.Check — types of plans, and which errors a type check excludes
@@ -480,9 +481,21 @@ def Rel.type? (D : Decls) (os : List SqlType) : Rel → Option (List SqlType)
       else none
     | _, _ => none
 
-/-- 意味: データベースのどのテーブルも、宣言された型の行だけを持って存在すること。 -/
+/-- **The input tables are as declared**: each exists, and each of its rows is one a table with
+these column types can hold (`Row.Stored`).
+
+意味: 宣言されたどのテーブルも存在し、どの行も、宣言された型のテーブルに入っていることのできる行であること。宣言された型の
+値を持ち、NULL の配列も、NULL の要素を持つ配列も無い。後の 2 つは BigQuery のテーブルの性質で、スキーマの宣言から決まる。
+作成者が前提として書く必要は無い。 -/
 def Decls.Fits (D : Decls) (db : Database) : Prop :=
-  ∀ n ts, D.tables n = some ts → ∃ t, db n = some t ∧ ∀ r ∈ t, r.Typed ts
+  ∀ n ts, D.tables n = some ts → ∃ t, db n = some t ∧ ∀ r ∈ t, r.Stored ts
+
+/-- An input table and the types of its rows: what a proof reads that has no array to think about.
+For an array column use the row of `Decls.Fits` itself, with `Row.Stored.array`. -/
+theorem Decls.Fits.typed {D : Decls} {db : Database} (h : D.Fits db) (n : String) (ts : List SqlType)
+    (hn : D.tables n = some ts) : ∃ t, db n = some t ∧ ∀ r ∈ t, r.Typed ts :=
+  let ⟨t, h1, h2⟩ := h n ts hn
+  ⟨t, h1, fun r hr => (h2 r hr).typed⟩
 
 /-- Every row there is, kept or early, has the types. -/
 def Den.Typed (d : Den) (ts : List SqlType) : Prop := ∀ c ∈ d.reach, CellsTyped c ts
@@ -1146,7 +1159,7 @@ theorem Rel.den_typed (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q :
   | .scan n, os, ts, h, ch, s, o, ho => by
     obtain ⟨t, ht, hr⟩ := hdb n ts h
     unfold Rel.den; rw [ht]
-    exact Den.typed_iff.2 ⟨fun r hm => hr r (((ch.here.order 0).perm t).mem_iff.1 hm), nofun, nofun⟩
+    exact Den.typed_iff.2 ⟨fun r hm => (hr r (((ch.here.order 0).perm t).mem_iff.1 hm)).typed, nofun, nofun⟩
   | .values us rows, os, ts, h, ch, s, o, ho => by
     simp only [Rel.type?] at h
     split at h <;> cases h

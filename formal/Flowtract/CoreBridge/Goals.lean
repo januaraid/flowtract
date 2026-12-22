@@ -249,6 +249,10 @@ theorem toRow_null {r : Row} {i : Nat} : (toRow r)[i]? = some none ↔ r[i]? = s
     | some d => cases d <;> cases h2
   · exact fun h => ⟨none, h, rfl⟩
 
+theorem toType_asIs (s : Schema) : (s.map toType).all Core.SqlType.storedAsIs = true := by
+  simp only [List.all_map, List.all_eq_true]
+  intro t _; cases t <;> rfl
+
 /-- **The premises about the inputs are the same**, and an input of the core that satisfies
 them is, on the declared tables, an input of the one-table model. -/
 theorem inputs_iff {m : Model} (hn : (m.inputs.map (·.table)).Nodup) (db : Core.Database) :
@@ -269,11 +273,11 @@ theorem inputs_iff {m : Model} (hn : (m.inputs.map (·.table)).Nodup) (db : Core
       have hu : u = toTable (u.map (List.map ofValue)) := by
         simp only [toTable, List.map_map]
         refine (List.map_id u).symm.trans (List.map_congr_left fun r hr => ?_)
-        obtain ⟨r₀, rfl, -⟩ := row_typed.1 (h2 r hr)
+        obtain ⟨r₀, rfl, -⟩ := row_typed.1 (h2 r hr).typed
         simp [toRow, List.map_map, Function.comp_def]
       refine ⟨_, hu ▸ h1, fun r hr => ?_⟩
       have hr' : toRow r ∈ u := by rw [hu]; exact List.mem_map_of_mem hr
-      obtain ⟨r₀, he, h3, h4⟩ := row_typed.1 (h2 _ hr')
+      obtain ⟨r₀, he, h3, h4⟩ := row_typed.1 (h2 _ hr').typed
       obtain rfl := toRow_inj he
       refine ⟨h3, h4, fun p hp hnull => hq t.table u h1 p ?_ _ hr' (toRow_null.2 hnull)⟩
       simp only [requiredOf, find_input hn ht]; exact hp
@@ -297,7 +301,7 @@ theorem inputs_iff {m : Model} (hn : (m.inputs.map (·.table)).Nodup) (db : Core
       obtain ⟨rows, h1, h2⟩ := key t ht
       refine ⟨_, h1, fun r hr => ?_⟩
       obtain ⟨r, hm, rfl⟩ := List.mem_map.1 hr
-      exact row_typed.2 ⟨r, rfl, (h2 r hm).typed, (h2 r hm).width⟩
+      exact (Core.Row.stored_asIs (toType_asIs _)).2 (row_typed.2 ⟨r, rfl, (h2 r hm).typed, (h2 r hm).width⟩)
     · intro n u hu i hi r hr
       unfold requiredOf at hi
       cases hf : m.inputs.find? (·.table == n) with

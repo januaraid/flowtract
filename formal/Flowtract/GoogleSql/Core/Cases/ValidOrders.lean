@@ -63,7 +63,7 @@ theorem condition {env : Env} {r : Row} (h : r.Typed [.int64, .int64, .int64, .b
 theorem rows : Closure.Goal decls (fun _ => []) nodes "valid_orders" (fun _ _ => True)
     fun _ db out => ∃ orders, db "orders" = some orders ∧ out.Perm (expected orders) := by
   refine Closure.Goal.single (ts := [.int64, .int64, .int64]) (plan := plan) (by decide) rfl fun E db _ hf _ _ ch => ?_
-  obtain ⟨orders, ho, ht⟩ := hf "orders" _ rfl
+  obtain ⟨orders, ho, ht⟩ := hf.typed "orders" _ rfl
   refine ⟨⟨⟨trivial, exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩, fun he t hp => ⟨orders, ho, ?_⟩⟩
   obtain ⟨he, h1⟩ := Rel.project_rows he
   rw [h1, (Rel.filter_rows he).2] at hp

@@ -205,4 +205,82 @@ end
 theorem Row.write_typed {r r' : Row} {ts : List SqlType} (ht : r.Typed ts) (h : r.write ts = some r') : r'.Typed ts :=
   Datum.writeFields_typed r r' ts ht h
 
+/-- **A row a table can hold.** BigQuery stores no NULL array and no array with a NULL element,
+at any depth: such a row is one that writing (`Row.write`) leaves as it is.
+
+意味: 列の型が `ts` のテーブルに入っていることのできる行。どの値も列の型を持ち、NULL の配列も、NULL の要素を持つ配列も、
+どの深さにも無い（書き込んでも変わらない行である）。 -/
+structure Row.Stored (r : Row) (ts : List SqlType) : Prop where
+  typed : r.Typed ts
+  asIs : r.write ts = some r
+
+instance {r : Row} {ts : List SqlType} : Decidable (r.Stored ts) :=
+  decidable_of_iff (r.Typed ts ∧ r.write ts = some r) ⟨fun h => ⟨h.1, h.2⟩, fun h => ⟨h.1, h.2⟩⟩
+
+/-- Without an array in the types, the types are all there is to say. -/
+theorem Row.stored_asIs {ts : List SqlType} (h : ts.all SqlType.storedAsIs = true) {r : Row} : r.Stored ts ↔ r.Typed ts :=
+  ⟨(·.typed), fun ht => ⟨ht, r.write_asIs h⟩⟩
+
+/-- 題名: テーブルに書き込まれた行は、テーブルに入っていることのできる行である -/
+theorem Row.Stored.of_write {r r' : Row} {ts : List SqlType} (ht : r.Typed ts) (h : r.write ts = some r') : r'.Stored ts :=
+  ⟨r.write_typed ht h, r.write_again h⟩
+
+theorem Datum.writeElems_some : ∀ {xs ys : List (Option Datum)} {t : SqlType}, Datum.writeElems xs t = some ys → none ∉ xs
+  | [], _, _, _ => nofun
+  | none :: _, _, _, h => by unfold Datum.writeElems at h; cases h
+  | some d :: xs, ys, t, h => by
+    unfold Datum.writeElems at h
+    split at h
+    · rename_i h2
+      simpa using Datum.writeElems_some h2
+    · cases h
+
+theorem Datum.writeFields_at : ∀ {xs ys : List (Option Datum)} {ts : List SqlType} {i : Nat} {t : SqlType} {v : Value},
+    Datum.writeFields xs ts = some ys → ts[i]? = some t → xs[i]? = some v →
+    ys[i]? = some (match v with | none => t.writtenNull | some d => d.write t) ∧ ∀ d, v = some d → d.write t ≠ none
+  | [], _, _, _, _, _, _, _, hv => by simp at hv
+  | _ :: _, _, [], _, _, _, _, ht, _ => by simp at ht
+  | none :: xs, ys, u :: ts, i, t, v, h, ht, hv => by
+    unfold Datum.writeFields at h
+    obtain ⟨zs, hz, rfl⟩ := Option.map_eq_some_iff.1 h
+    cases i with
+    | zero => simp only [List.getElem?_cons_zero, Option.some.injEq] at ht hv ⊢; subst ht hv; exact ⟨rfl, nofun⟩
+    | succ i => exact Datum.writeFields_at (i := i) hz (by simpa using ht) (by simpa using hv)
+  | some d :: xs, ys, u :: ts, i, t, v, h, ht, hv => by
+    unfold Datum.writeFields at h
+    split at h
+    · rename_i d' xs' h1 h2
+      cases h
+      cases i with
+      | zero =>
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at ht hv ⊢; subst ht hv
+        exact ⟨h1.symm, fun e he => by cases he; simp [h1]⟩
+      | succ i => exact Datum.writeFields_at (i := i) h2 (by simpa using ht) (by simpa using hv)
+    · cases h
+
+/-- 題名: 入力テーブルの配列の列には、NULL でなく、NULL の要素も無い配列がある
+
+**An array column of a row of a table is an array, and has no NULL element.** For proofs that
+read a repeated column of an input table.
+
+変数: `i` — 列の位置。 `t` — 要素の型。 `xs` — その行の配列の要素 -/
+theorem Row.Stored.array {r : Row} {ts : List SqlType} (h : r.Stored ts) {i : Nat} {t : SqlType}
+    (ht : ts[i]? = some (.array t)) : ∃ xs, r[i]? = some (some (.arr xs)) ∧ none ∉ xs := by
+  obtain ⟨v, hv, hty⟩ := h.typed.get ht
+  obtain ⟨h1, h2⟩ := Datum.writeFields_at h.asIs ht hv
+  rw [hv] at h1 ⊢
+  cases v with
+  | none => simp [SqlType.writtenNull] at h1
+  | some d =>
+    have hd := hty d rfl
+    cases d with
+    | arr xs =>
+      refine ⟨xs, rfl, ?_⟩
+      have := h2 _ rfl
+      unfold Datum.write at this
+      cases hw : Datum.writeElems xs t with
+      | none => simp [hw] at this
+      | some ys => exact Datum.writeElems_some hw
+    | _ => exact hd.elim
+
 end Flowtract.GoogleSql.Core

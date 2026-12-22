@@ -80,7 +80,7 @@ instance {D : Decls} {nodes : Closure} : Decidable (WellTyped D nodes) := inferI
 section
 variable {E : RunWorld} {D : Decls} {n target : String} {db : Database} {vs : Views} {q : Rel} {cols : List SqlType}
 
-theorem fits_set {t : Table} (h : D.Fits db) (ht : ∀ r ∈ t, r.Typed cols) : (D.set n cols).Fits (db.set n t) := by
+theorem fits_set {t : Table} (h : D.Fits db) (ht : ∀ r ∈ t, r.Stored cols) : (D.set n cols).Fits (db.set n t) := by
   intro m ts hm
   by_cases he : m = n
   · simp only [Decls.set, he, ↓reduceIte, Option.some.injEq] at hm

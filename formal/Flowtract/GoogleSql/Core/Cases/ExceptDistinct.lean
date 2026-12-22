@@ -56,8 +56,8 @@ def OpenOrders (_ : RunWorld) (db : Database) (out : Table) : Prop :=
 
 theorem open_orders : Closure.Goal decls (fun _ => []) nodes "open_orders" (fun _ _ => True) OpenOrders := by
   refine Closure.Goal.single (ts := [.int64]) (plan := query) (by decide) rfl fun E db hE hf _ _ ch => ?_
-  obtain ⟨orders, ho, -⟩ := hf "orders" _ rfl
-  obtain ⟨cancelled, hc, -⟩ := hf "cancelled" _ rfl
+  obtain ⟨orders, ho, -⟩ := hf.typed "orders" _ rfl
+  obtain ⟨cancelled, hc, -⟩ := hf.typed "cancelled" _ rfl
   constructor
   · -- the function never fails
     refine ⟨⟨⟨trivial, exprsSafe_static (by decide)⟩, ⟨trivial, exprsSafe_static (by decide)⟩⟩, fun c hcon => ?_⟩
