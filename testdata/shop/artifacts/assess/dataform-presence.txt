@@ -24,12 +24,10 @@ features:
       blocking: false
   - construct aggregate_scan
       inSql: GROUP BY, DISTINCT or an aggregate function
-      class: unsupported feature
-      blocking: true
+      blocking: false
   - construct join_scan
       inSql: JOIN, or several tables in FROM
-      class: unsupported feature
-      blocking: true
+      blocking: false
   - construct subquery_expr
       inSql: a subquery in an expression (IN, EXISTS, a scalar subquery)
       class: unsupported feature
@@ -41,57 +39,46 @@ features:
       class: unsupported feature
       blocking: true
   - function MAX
-      class: unsupported feature
-      blocking: true
+      blocking: false
   - function SUM
-      class: unsupported feature
-      blocking: true
+      blocking: false
   - function TIMESTAMP_SUB
       class: unsupported feature
       blocking: true
   - operator and
       inSql: AND
-      class: unsupported feature
-      blocking: true
+      blocking: false
   - operator not
       inSql: NOT
       blocking: false
   - operator equal
       inSql: =
-      class: unsupported feature
-      blocking: true
+      blocking: false
   - operator less
       inSql: <
       blocking: false
   - operator greater
       inSql: >
-      class: unsupported feature
-      blocking: true
+      blocking: false
   - operator greater_or_equal
       inSql: >=
-      class: unsupported feature
-      blocking: true
+      blocking: false
   - operator count_star
       inSql: COUNT(*)
-      class: unsupported feature
-      blocking: true
+      blocking: false
   - type BOOL
       blocking: false
   - type INT64
       blocking: false
   - type STRING
-      class: unsupported feature
-      blocking: true
+      blocking: false
   - type DATE
-      class: unsupported feature
-      blocking: true
+      blocking: false
   - type TIMESTAMP
-      class: unsupported feature
-      blocking: true
+      blocking: false
   - type ENUM
       inSql: a keyword as an argument, such as the date part DAY
-      class: unsupported feature
-      blocking: true
+      blocking: false
   - setting disabled
       class: unsupported feature
       blocking: true

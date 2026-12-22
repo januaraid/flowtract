@@ -57,17 +57,17 @@ script takes the packages from another `.lake/packages` directory that already h
   of the integers): a change of such a definition changes the identification.
 - How the package was fetched and built is outside Flowtract (a trust boundary; `docs/verify-guide.md` chapter 8).
 
-## Measured (one Windows x86_64 development machine, one run each; not a guarantee)
+## Measured (one Windows x86_64 development machine, one run each, other work running beside it; not a guarantee)
 
 | | |
 |---|---|
-| `verify`, first run of the measurement (the compiled files of Mathlib not yet read by the system) | about 56 s |
-| `verify` again, nothing changed | about 24 s |
-| `verify` after a change of the proof file | about 24 s |
+| `verify`, first run of the measurement (no build area yet) | about 36 s |
+| `verify` again, nothing changed | about 35 s |
+| `verify` after a change of the proof file | about 35 s |
 | peak memory of the verifier (`flowtract-verify`; an earlier measurement, not repeated) | about 4.1 GiB working set, about 5.5 GiB committed |
-| build area (`.flowtract`) | about 2.4 MiB |
+| build area (`.flowtract`) | about 5.0 MiB |
 | `.lake/packages` with Mathlib and its compiled files | about 6.8 GiB |
-| the fixture of the shop with Mathlib required and nothing of it imported | about 16 s, the statements identified as without Mathlib |
+| the fixture of the shop with Mathlib required and nothing of it imported | about 24 s, the statements identified as without Mathlib |
 
 Every run compiles the modules of the project itself again from their sources (nothing an earlier run compiled of them is
 used); the compiled modules of Mathlib are not compiled again. So a run with nothing changed takes as long as a run after a

@@ -16,7 +16,7 @@ proof: the proof here is the fixture's proof without the assumption, weakened.
 
 namespace Shop.CommonReview
 
-open Flowtract Flowtract.GoogleSql
+open Flowtract Flowtract.GoogleSql.Core
 
 /-- 題名: 注文のテーブルが在る（入力についての共通の前提）
 

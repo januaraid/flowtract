@@ -4,7 +4,7 @@ import Flowtract.Verify.Run
 # Flowtract.Verify.Origin — the outcome does not depend on where the translation came from
 
 The translation of a run carries the name of the framework and the list of the artifact files
-(`Translation.framework`, `Translation.artifacts`). They are provenance: they identify the
+(`Delivered.framework`, `Delivered.artifacts`). They are provenance: they identify the
 version under verification, so they are part of every goal identity (`Goal.impl`) and of the
 report. The theorems here are about the definition the product runs (`Verify.outcome`): two runs
 whose inputs differ in these two fields, and in the identification of the source revision and
@@ -185,30 +185,39 @@ end Alike
 
 /-! ## Two runs on translations with the same content -/
 
-private theorem columns_read (j : Input) (L : ReqLib) (n : String) :
+private theorem columns_read (j : Input) (L : Project) (n : String) :
     (checkers j L).outputColumns (request j).impl.version.compiledArtifact n =
       outputColumnsOf j.translation n := by
   simp only [checkers]
   exact ite_eq_left rfl
 
-/-- **The two translations say the same**: the same target, the same nodes (name, kind, query,
-definition) in the same order, the same declared input tables. Nothing is said about the rest:
-the framework, the artifact files, the warnings.
+/-- **The two translations say the same**: the same target, the same nodes in the same order, the same
+declared input tables and contracts. Nothing is said about the rest: the framework, the artifact files,
+the warnings.
 
 意味: 2 つの変換の結果の内容が同じであること。対象、ノード（名前、種別、クエリ、定義の識別値）とその
-順、宣言された外部入力テーブルのスキーマが同じ。どのフレームワークの、どの成果物ファイルから来たかは問わない。 -/
-structure SameContent (t t' : Translation) : Prop where
+順、宣言された外部入力テーブルのスキーマ、閉包が呼ぶ相手の契約が同じ。どのフレームワークの、どの成果物ファイルから
+来たかは問わない。 -/
+structure SameContent (t t' : Delivered) : Prop where
   target : t'.target = t.target
   nodes : t'.nodes = t.nodes
-  sources : t'.sources = t.sources
-  schemas : t'.schemasSha256 = t.schemasSha256
+  inputs : t'.inputs = t.inputs
+  contracts : t'.contracts = t.contracts
+  schemas : t'.constants.schemasSha256 = t.constants.schemasSha256
+
+/-- 題名: 内容が同じ変換の結果からは、同じ形式モデルができる -/
+theorem SameContent.model {t t' : Delivered} (h : SameContent t t') : modelOf t' = modelOf t := by
+  simp only [modelOf, Delivered.closure, h.target, h.nodes, h.inputs, h.contracts]
+
+private theorem SameContent.checked {t t' : Delivered} (h : SameContent t t') : t'.Checked ↔ t.Checked := by
+  simp only [Delivered.checked_iff, Delivered.data, Delivered.decls, Delivered.contractsOf, Delivered.closure, h.target, h.nodes, h.inputs, h.contracts]
 
 /-- The input of the same verification with another translation, of sources with another
 revision identifier.
 
 意味: 検証の入力の、変換の結果とソースの版の識別子だけを入れ替えたもの。要件体系、証拠、証拠について
 カーネルが答えた事実は、そのまま。 -/
-def Input.from (i : Input) (t : Translation) (revision : Digest) : Input :=
+def Input.from (i : Input) (t : Delivered) (revision : Digest) : Input :=
   { i with translation := t, revision := revision }
 
 private def moved (v : VersionIdentity) (g : Goal) : Goal := { g with impl := v }
@@ -219,11 +228,11 @@ private def movedEntry (v : VersionIdentity) (en : Entry) : Entry :=
 private def movedEvidence (v : VersionIdentity) (e : ProofEvidence) : ProofEvidence :=
   { e with goal := moved v e.goal }
 
-private theorem entries_from (i : Input) (t : Translation) (rv : Digest)
+private theorem entries_from (i : Input) (t : Delivered) (rv : Digest)
     (h : SameContent i.translation t) :
     entries (i.from t rv) = (entries i).map (movedEntry (i.from t rv).impl.version) := by
   have hm : (i.from t rv).premises = i.premises := by
-    simp only [Input.premises, Input.model, Input.ref, Input.from, modelOf, h.sources, h.schemas]
+    simp only [Input.premises, Input.model, Input.ref, Input.from, h.model, h.schemas]
   have hs : (i.from t rv).spec = i.spec := by unfold Input.spec; rw [hm]; rfl
   simp only [entries, List.map_map]
   refine List.map_congr_left fun x _ => ?_
@@ -263,23 +272,23 @@ private theorem any_congr {α : Type} {l : List α} {p q : α → Bool} (h : ∀
   | cons a l ih =>
     simp only [List.any_cons, h a List.mem_cons_self, ih fun b hb => h b (List.mem_cons_of_mem _ hb)]
 
-private theorem graph_read (j : Input) (L : ReqLib) :
+private theorem graph_read (j : Input) (L : Project) :
     (checkers j L).graph (request j).impl.version.compiledArtifact = some (graphOf j.translation) := by
   simp only [checkers]; exact ite_eq_left rfl
 
-private theorem config_read (j : Input) (L : ReqLib) :
+private theorem config_read (j : Input) (L : Project) :
     (checkers j L).config (request j).impl.version.configuration =
       some ⟨true, j.dialect, j.engine⟩ := by
   simp only [checkers]; exact ite_eq_left rfl
 
 /-- The checkers and the request of the two runs answer alike. -/
-private theorem alike_from (i : Input) (L : ReqLib) (t : Translation) (rv : Digest)
+private theorem alike_from (i : Input) (L : Project) (t : Delivered) (rv : Digest)
     (h : SameContent i.translation t) :
     Alike (checkers i L) (checkers (i.from t rv) L) (request i) (request (i.from t rv))
       (movedEvidence (i.from t rv).impl.version) := by
   have hen := entries_from i t rv h
   have hmo : (i.from t rv).model = i.model := by
-    simp only [Input.model, Input.from, modelOf, h.target, h.sources, Translation.model, h.nodes]
+    simp only [Input.model, Input.from, h.model]
   have hre : (i.from t rv).ref = i.ref := by
     simp only [Input.ref, Input.from, h.schemas]
   have hpr : (i.from t rv).premises = i.premises := by simp only [Input.premises, hmo, hre]
@@ -287,7 +296,7 @@ private theorem alike_from (i : Input) (L : ReqLib) (t : Translation) (rv : Dige
   have hcl : (i.from t rv).closure = i.closure := by
     simp only [Input.closure, Input.from, h.nodes]
   have hgr : graphOf t = graphOf i.translation := by
-    simp only [graphOf, h.nodes, h.sources]
+    simp only [graphOf, h.nodes, h.inputs]
   have hcc : (request (i.from t rv)).impl.version.closure = (request i).impl.version.closure := hcl
   have hlib : (checkers (i.from t rv) L).lib = (checkers i L).lib := by
     simp only [checkers, hmo, hre]
@@ -295,7 +304,11 @@ private theorem alike_from (i : Input) (L : ReqLib) (t : Translation) (rv : Dige
     simp only [checkers, hmo, hcl]
   have hcat : (checkers (i.from t rv) L).catalog (request (i.from t rv)).impl.version.compiledArtifact =
       (checkers i L).catalog (request i).impl.version.compiledArtifact := by
-    simp only [checkers, hmo]
+    simp only [checkers, Input.from, Delivered.data, Delivered.decls, h.inputs]
+  have hct : (checkers (i.from t rv) L).contracts = (checkers i L).contracts := by
+    simp only [checkers, Input.from, Delivered.data, h.contracts]
+  have hty' : (checkers (i.from t rv) L).typeOf = (checkers i L).typeOf := by
+    unfold Checkers.typeOf; rw [hct]
   have hg : (checkers (i.from t rv) L).graph (request (i.from t rv)).impl.version.compiledArtifact =
       (checkers i L).graph (request i).impl.version.compiledArtifact := by
     rw [graph_read, graph_read]; exact congrArg some hgr
@@ -309,7 +322,7 @@ private theorem alike_from (i : Input) (L : ReqLib) (t : Translation) (rv : Dige
       reqTypeOk (checkers i L) (request i) p := by
     intro p
     unfold reqTypeOk targetSchema
-    rw [hlib, hres, hcat, hcc, hst]; rfl
+    rw [hlib, hres, hcat, hcc, hst, hty']
   have hcol : ∀ p, outputColumnsOk (checkers (i.from t rv) L) (request (i.from t rv)) p =
       outputColumnsOk (checkers i L) (request i) p := by
     intro p
@@ -385,7 +398,7 @@ private theorem alike_from (i : Input) (L : ReqLib) (t : Translation) (rv : Dige
   · unfold environmentOk
     rw [hg, hcf, hor]; rfl
   · unfold closureStatus
-    rw [hres, hcc, hcat]; rfl
+    rw [hres, hcc, hcat, hty']
   · unfold typesOk assumptionsScopedOk
     rw [hst, hg, hor, hlib, show reqTypeOk (checkers (i.from t rv) L) (request (i.from t rv)) =
       reqTypeOk (checkers i L) (request i) from funext hty]
@@ -425,38 +438,21 @@ requirement, the one for normal execution and the one for a set of assumptions a
 変数:
 * `t` — 一方の変換の結果。例: Dataform の成果物から作ったもの
 * `t'` — もう一方の、内容が同じ変換の結果。例: dbt の成果物から作ったもの
+* `all` — プロジェクトの契約の定数
 * `rd` — 要件の文
 * `as` — 前提の並び -/
-theorem goals_same_content (t t' : Translation) (h : SameContent t t') (rd : ReqDef)
+theorem goals_same_content (t t' : Delivered) (h : SameContent t t') (all : List GoogleSql.Core.Contract) (rd : ReqDef)
     (as : List AssumptionDef) :
-    (postGoal (modelOf t') rd as ↔ postGoal (modelOf t) rd as) ∧
-      (runGoal (modelOf t') as ↔ runGoal (modelOf t) as) ∧
-      (satGoal (modelOf t') as ↔ satGoal (modelOf t) as) := by
-  have : modelOf t' = modelOf t := by
-    simp only [modelOf, Translation.model, h.target, h.nodes, h.sources]
-  rw [this]
+    (postGoal (modelOf t') all rd as ↔ postGoal (modelOf t) all rd as) ∧
+      (runGoal (modelOf t') all as ↔ runGoal (modelOf t) all as) ∧
+      (satGoal (modelOf t') all as ↔ satGoal (modelOf t) all as) := by
+  rw [h.model]
   exact ⟨Iff.rfl, Iff.rfl, Iff.rfl⟩
 
-private theorem deliver_from (t t' : Translation) (h : SameContent t t') :
-    (deliver .json false t').isOk = (deliver .json false t).isOk := by
-  obtain ⟨f, ta, o, n, so, b, se, sc, ar, ex, w, rp, na⟩ := t
-  obtain ⟨f', ta', o', n', so', b', se', sc', ar', ex', w', rp', na'⟩ := t'
-  obtain ⟨h1, h2, h3, h4⟩ := h
-  simp only at h1 h2 h3 h4
-  subst h1; subst h2; subst h3; subst h4
-  unfold deliver Translation.model
-  simp only
-  repeat' split
-  all_goals rfl
-
-private theorem fault_from (i : Input) (t : Translation) (rv : Digest)
+private theorem fault_from (i : Input) (t : Delivered) (rv : Digest)
     (h : SameContent i.translation t) : fault (i.from t rv) = fault i := by
-  have hd : deliverable (i.from t rv) = deliverable i := by
-    have e : ∀ j : Input, deliverable j = (deliver .json false j.translation).isOk := by
-      intro j; unfold deliverable; split <;> rename_i h <;> rw [h] <;> rfl
-    rw [e, e]; exact deliver_from _ _ h
-  have hmo : (i.from t rv).model = i.model := by
-    simp only [Input.model, Input.from, modelOf, h.target, h.sources, Translation.model, h.nodes]
+  have hd : deliverable (i.from t rv) = deliverable i := decide_eq_decide.2 h.checked
+  have hmo : (i.from t rv).model = i.model := by simp only [Input.model, Input.from, h.model]
   have hpr : (i.from t rv).premises = i.premises := by
     have hre : (i.from t rv).ref = i.ref := by simp only [Input.ref, Input.from, h.schemas]
     simp only [Input.premises, hmo, hre]
@@ -483,7 +479,7 @@ propositions it is asked about are the same (`goals_same_content`).
 * `t` — もう一方の変換の結果。例: 同じ SQL を持つ dbt の成果物から作ったもの
 * `rv` — もう一方のソースの版の識別子
 * `p` — 命題 -/
-theorem outcome_same_content (i : Input) (L : ReqLib) (t : Translation) (rv : Digest)
+theorem outcome_same_content (i : Input) (L : Project) (t : Delivered) (rv : Digest)
     (h : SameContent i.translation t) :
     Cli.exitCode (outcomeWith (i.from t rv) L) = Cli.exitCode (outcomeWith i L) ∧
       verifyConditions (checkers (i.from t rv) L) (request (i.from t rv)) =

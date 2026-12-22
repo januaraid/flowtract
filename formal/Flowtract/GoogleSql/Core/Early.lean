@@ -19,11 +19,12 @@ with its conditions in place (`Rel.push`):
   is `none`;
 * `Rel.Fault` — **something the engine computes meets an error**: an expression on a row it
   meets, an aggregate, window function or external call on kept rows or on an early table, more
-  than one row of a scalar subquery, or anything of this inside a subquery, evaluated for any
-  row it meets, or without an outer row.
+  than one row of a scalar subquery, or anything of this inside a subquery; the subquery is
+  evaluated for any row it meets, and once without an outer row (`manyRowsAlone`, `subAlone`).
 
 **The theorem** (`Rel.fault_permitted`): for every such fault, the core permits a failure.
-`Holds.no_fault`: so an established verification excludes them all.
+`Holds.no_fault`: so where a statement is proved of a query there is none; `Closure.Holds.no_fault`:
+nor at any node of a pipeline.
 
 **What remains a trust statement**: that BigQuery computes nothing beyond the reference that
 can fail. Known to lie outside it, on purpose:
@@ -31,9 +32,18 @@ can fail. Known to lie outside it, on purpose:
 * an aggregation over pairs of rows of a join, where a condition above drops the pairs (an
   early aggregate sees rows of one side, each once);
 * an aggregation of early rows together with kept rows, or over a part of the kept rows;
-* a condition the engine derives itself, such as `DIV(1, b.k) > 0` from `a.k = b.k AND
-  DIV(1, a.k) > 0`;
-* an expression over no row at all, such as `DIV(1, 0)` in a query over an empty table.
+* an expression the engine derives itself from an equality: with `a.k = b.k` it might compute
+  `DIV(1, b.k)` for `DIV(1, a.k)`, in a condition or in the SELECT list, on rows of `b` without
+  a partner. In nine shapes of query, with small and larger tables on either side, no such
+  failure was seen (a finite observation; that it cannot happen is not shown), while the
+  condition as written is evaluated before the join;
+* an expression over no row at all, such as `DIV(1, 0)` in a query over an empty table. No
+  failure was seen in three shapes (finite as well);
+* more than one row of a scalar subquery over an outer table without any row, if the subquery
+  uses the outer row only in its SELECT list (`(SELECT a.x + b.y FROM b) FROM a`). A subquery
+  with a condition on the outer row was seen not to fail there;
+* two rows of a scalar subquery with an equal key that no outer row asks for, while the outer
+  table has rows. No failure was seen, on small tables and with 200,000 rows (finite as well).
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -108,10 +118,10 @@ inductive Rel.Early : Rel → Choice → Site → Cells → List Cells → Prop
       (∀ j, (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ n j) →
       Early (.call f consts args q) ch s out
         (t.zipIdx.map fun x => x.1 ++ [(callAt w f consts (exprsOf w.env out args) s (n x.2) x.1).cell])
-  | rowwise {f consts m q ch s out t} (n : Nat → Nat) : Early q (ch.kid 0) (s.at 0) out t →
+  | rowwise {f consts is m q ch s out t} (n : Nat → Nat) : Early q (ch.kid 0) (s.at 0) out t →
       (∀ j, (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ n j) →
-      Early (.rowwise f consts m q) ch s out
-        (t.zipIdx.flatMap fun x => Den.rowwiseCells (fun i r => extRun w f consts s i [r]) (n x.2) x.1)
+      Early (.rowwise f consts is m q) ch s out
+        (t.zipIdx.flatMap fun x => Den.rowwiseCells is (fun i r => extRun w f consts s i [r]) (n x.2) x.1)
   | table {f consts q ch s out t rows} (n : Nat) : Early q (ch.kid 0) (s.at 0) out t → fullRows? t = some rows →
       rows ≠ [] → 1 ≤ n → Early (.table f consts q) ch s out ((Den.outRows (tableRun w f consts ch s n rows)).map Row.full)
 
@@ -146,8 +156,8 @@ inductive Rel.Meets : Rel → Choice → Site → Cells → Cells → Prop
   | before {k m sub q ch s out c} : Meets q (ch.kid 0) (s.at 0) out c → Meets (.apply k m sub q) ch s out (c ++ absent 1)
   | beforeCall {f consts args q ch s out c} : Meets q (ch.kid 0) (s.at 0) out c →
       Meets (.call f consts args q) ch s out (c ++ absent 1)
-  | beforeTable {f consts m q ch s out c} : Meets q (ch.kid 0) (s.at 0) out c →
-      Meets (.rowwise f consts m q) ch s out (c ++ absent m)
+  | beforeTable {f consts is m q ch s out c} : Meets q (ch.kid 0) (s.at 0) out c →
+      Meets (.rowwise f consts is m q) ch s out (c ++ absent m)
   /-- With the value computed early, for a row that need not be kept. -/
   | value {k m sub q ch s out c i} : Meets q (ch.kid 0) (s.at 0) out c →
       (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ i →
@@ -155,9 +165,9 @@ inductive Rel.Meets : Rel → Choice → Site → Cells → Cells → Prop
   | called {f consts args q ch s out c i} : Meets q (ch.kid 0) (s.at 0) out c →
       (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ i →
       Meets (.call f consts args q) ch s out (c ++ [(callAt w f consts (exprsOf w.env out args) s i c).cell])
-  | rowwise {f consts m q ch s out c i x} : Meets q (ch.kid 0) (s.at 0) out c →
+  | rowwise {f consts is m q ch s out c i x} : Meets q (ch.kid 0) (s.at 0) out c →
       (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ i →
-      x ∈ Den.rowwiseCells (fun i r => extRun w f consts s i [r]) i c → Meets (.rowwise f consts m q) ch s out x
+      x ∈ Den.rowwiseCells is (fun i r => extRun w f consts s i [r]) i c → Meets (.rowwise f consts is m q) ch s out x
   /-- A row the scalar subquery has not dropped yet, beside its outer row, or beside none. -/
   | element {m sub q ch s out c i x} : Meets q (ch.kid 0) (s.at 0) out c →
       (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ i →
@@ -187,7 +197,7 @@ def Rel.inputs (s : Site) : Rel → List (Rel × Nat × Site)
   | .scan _ | .values .. => []
   | .filter _ q => [(q, 0, s)]
   | .project _ q | .agg _ _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q | .apply _ _ _ q
-  | .call _ _ _ q | .rowwise _ _ _ q | .table _ _ q => [(q, 0, s.at 0)]
+  | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q => [(q, 0, s.at 0)]
   | .join _ _ _ _ l r | .union l r => [(l, 0, s.at 0), (r, 1, s.at 1)]
 
 /-- **Something the engine computes, for the result or early, meets an error.**
@@ -235,6 +245,10 @@ inductive Rel.Fault : Rel → Choice → Site → Cells → Prop
       (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ i →
       (sub.den w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c).ok = true →
       2 ≤ (sub.kept w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c).length → Fault (.apply .scalar m sub q) ch s out
+  /-- A subquery whose rows can be computed without an outer row, evaluated once by itself: also
+  if no outer row exists, or nothing reads the value. -/
+  | manyRowsAlone {m sub q ch s out} : (sub.den w db (ch.kid (0 + 1)) ((s.at 1).at 0) (absent m)).ok = true →
+      2 ≤ (sub.kept w db (ch.kid (0 + 1)) ((s.at 1).at 0) (absent m)).length → Fault (.apply .scalar m sub q) ch s out
   /-- Anything inside a subquery, evaluated for a row of the result … -/
   | sub {k m sub q ch s out x} : x ∈ (q.kept w db (ch.kid 0) (s.at 0) out).zipIdx →
       Fault sub (ch.kid (x.2 + 1 + 1)) ((s.at 1).at (x.2 + 1)) x.1.full → Fault (.apply k m sub q) ch s out
@@ -250,11 +264,11 @@ inductive Rel.Fault : Rel → Choice → Site → Cells → Prop
   | callEarly {f consts args q ch s out c i} : q.Meets w db (ch.kid 0) (s.at 0) out c →
       (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ i →
       (callAt w f consts (exprsOf w.env out args) s i c).errs ≠ [] → Fault (.call f consts args q) ch s out
-  | rowwise {f consts m q ch s out x} : x ∈ (q.kept w db (ch.kid 0) (s.at 0) out).zipIdx →
-      Den.extErrs (extRun w f consts s x.2 [x.1]) ≠ [] → Fault (.rowwise f consts m q) ch s out
-  | rowwiseEarly {f consts m q ch s out r i} : q.Meets w db (ch.kid 0) (s.at 0) out (Row.full r) →
+  | rowwise {f consts is m q ch s out x} : x ∈ (q.kept w db (ch.kid 0) (s.at 0) out).zipIdx →
+      Den.extErrs (extRun w f consts s x.2 [Den.argRow is x.1]) ≠ [] → Fault (.rowwise f consts is m q) ch s out
+  | rowwiseEarly {f consts is m q ch s out c r i} : q.Meets w db (ch.kid 0) (s.at 0) out c → Den.argRow? is c = some r →
       (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ i →
-      Den.extErrs (extRun w f consts s i [r]) ≠ [] → Fault (.rowwise f consts m q) ch s out
+      Den.extErrs (extRun w f consts s i [r]) ≠ [] → Fault (.rowwise f consts is m q) ch s out
   | table {f consts q ch s out} : (q.den w db (ch.kid 0) (s.at 0) out).ok = true →
       Den.extErrs (tableRun w f consts ch s 0 (q.kept w db (ch.kid 0) (s.at 0) out)) ≠ [] → Fault (.table f consts q) ch s out
   | tableEarly {f consts q ch s out t rows n} : q.Early w db (ch.kid 0) (s.at 0) out t → fullRows? t = some rows →
@@ -420,7 +434,7 @@ theorem Rel.den_core : ∀ (q : Rel) {ch ch' : Choice}, ch.Same ch' → ∀ (s :
       (part := ch.here.part) (part' := ch'.here.part) (place := id) (place' := id)
       (q.den_core (h.kid 0) (s.at 0) out) fun _ _ => ⟨rfl, rfl⟩
     exact e
-  | .rowwise f consts n q, ch, ch', h, s, out => by
+  | .rowwise f consts is n q, ch, ch', h, s, out => by
     have ih := q.den_core (h.kid 0) (s.at 0) out
     simp only [Den.core, Prod.mk.injEq] at ih
     simp only [Den.core, Rel.den, Den.rowwise, ih.1, ih.2]
@@ -521,7 +535,7 @@ theorem Rel.late_none : ∀ (q : Rel) (ch : Choice) (s : Site) (out : Cells),
     obtain ⟨c, h, hl⟩ := ih (ch.kid 0) (s.at 0) out
     exact ⟨_, pick1 ch c h, by
       simp only [Rel.den, Den.call, Den.append, Choice.early, Choice.kid, Choice.here, Choice.setKid_self, settled _ hl]; rfl⟩
-  | rowwise f consts n q ih =>
+  | rowwise f consts is n q ih =>
     intro ch s out
     obtain ⟨c, h, hl⟩ := ih (ch.kid 0) (s.at 0) out
     exact ⟨_, pick1 ch c h, by
@@ -706,7 +720,7 @@ theorem Rel.early_late {q : Rel} {ch : Choice} {s : Site} {out : Cells} {t : Lis
     rw [← q.kept_same h] at hn
     obtain ⟨place, hp⟩ := Den.append_late hl hn (callAt w f consts (exprsOf w.env out args) s) (fun _ _ => [])
     exact ⟨ch.early (fun _ => .pick t) place default (ch.setKid 0 c), Choice.early_same (Choice.setKid_same h), hp⟩
-  | @rowwise f consts m q ch s out t n _ hn ih =>
+  | @rowwise f consts is m q ch s out t n _ hn ih =>
     obtain ⟨c, h, hl⟩ := ih
     rw [← q.kept_same h] at hn
     let m := (q.kept w db c (s.at 0) out).length
@@ -916,7 +930,7 @@ theorem Rel.meets_reach {q : Rel} {ch : Choice} {s : Site} {out c : Cells} (h : 
     exact ⟨ch.early ch.here.part (fun _ => i - (q.kept w db c (s.at 0) out).length) ch.here.early (ch.setKid 0 c),
       Choice.early_same (Choice.setKid_same h), Den.append_lone (one := callAt w f consts (exprsOf w.env out args) s)
         (more := fun _ _ => []) hl hi List.mem_cons_self⟩
-  | @rowwise f consts m q ch s out y i x _ hi hx ih =>
+  | @rowwise f consts is m q ch s out y i x _ hi hx ih =>
     obtain ⟨c, h, hl⟩ := ih
     rw [← q.kept_same h] at hi
     refine ⟨ch.early ch.here.part (fun _ => i - (q.kept w db c (s.at 0) out).length) ch.here.early (ch.setKid 0 c),
@@ -1061,7 +1075,9 @@ theorem Choice.two_same {ch c c' : Choice} {i j : Nat} (h : (ch.kid i).Same c) (
     · rename_i e; subst e; exact h'
     · exact .refl _
 
-/-- **The core permits every fault of the reference**: if anything the engine computes, for the
+/-- 題名: エンジンが計算しうるどの式や呼び出しのエラーに対しても、形式モデルは実行の失敗を許す
+
+**The core permits every fault of the reference**: if anything the engine computes, for the
 result or early, meets an error, then a failure is permitted — for some choices of the engine
 that give the same result.
 
@@ -1163,6 +1179,10 @@ theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h 
     rw [← q.kept_same h] at hi
     exact ⟨ch.early ch.here.part (fun _ => i - (q.kept w db c (s.at 0) out).length) ch.here.early (ch.setKid 0 c),
       Choice.early_same (Choice.setKid_same h), Den.apply_errs (Den.append_errs hl hi (Den.manyRows_errs ho h2))⟩
+  | manyRowsAlone ho h2 =>
+    refine ⟨_, .refl _, fun hn => Den.manyRows_errs ho h2 ?_⟩
+    simp only [Rel.den, Den.apply, List.append_eq_nil_iff] at hn
+    exact hn.2
   | @sub k m sub q ch s out x hx _ ih =>
     obtain ⟨c, h, he⟩ := ih
     refine ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid (x.2 + 1 + 1) c),
@@ -1182,7 +1202,7 @@ theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h 
     refine ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid 1 c),
       Choice.early_same (Choice.setKid_same h), fun hn => he ?_⟩
     simp only [Rel.den, Den.apply, List.append_eq_nil_iff] at hn
-    exact hn.2
+    exact Classical.byContradiction fun h => Den.subVal_errs h hn.2
   | @call f consts args q ch s out x hx he =>
     refine ⟨ch, .refl _, fun hn => ?_⟩
     simp only [Rel.den, Den.call, List.append_eq_nil_iff] at hn
@@ -1198,7 +1218,7 @@ theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h 
     refine ⟨_, .refl _, fun hn => he ?_⟩
     simp only [Rel.den, Den.rowwise, List.append_eq_nil_iff] at hn
     exact List.flatMap_eq_nil_iff.1 hn.1.2 _ hx
-  | @rowwiseEarly f consts m q ch s out r i hm hi he =>
+  | @rowwiseEarly f consts is m q ch s out x r i hm hr hi he =>
     obtain ⟨c, h, hl⟩ := Rel.meets_reach hm
     rw [← q.kept_same h] at hi
     refine ⟨ch.early ch.here.part (fun _ => i - (q.kept w db c (s.at 0) out).length) ch.here.early (ch.setKid 0 c),
@@ -1208,7 +1228,7 @@ theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h 
     simp only [Choice.early, Choice.kid, Choice.here, Choice.setKid_self] at hn
     obtain ⟨j, hj, hc⟩ := List.mem_iff_getElem.1 hl
     have := List.flatMap_eq_nil_iff.1 hn _ (List.mk_mem_zipIdx_iff_getElem?.2 ((List.getElem?_eq_getElem hj).trans (congrArg some hc)))
-    simpa only [Den.rowwiseErrs, Den.fullRow_full, Nat.add_sub_cancel' hi] using this
+    simpa only [Den.rowwiseErrs, hr, Nat.add_sub_cancel' hi] using this
   | table ho he =>
     refine ⟨_, .refl _, fun hn => he ?_⟩
     simp only [Rel.den, Den.table, ho, ↓reduceIte, List.append_eq_nil_iff] at hn

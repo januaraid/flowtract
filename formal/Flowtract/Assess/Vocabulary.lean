@@ -234,7 +234,8 @@ def typeNames : List String :=
 スクリプト、`pseudo_column` は `_PARTITIONTIME` のような、宣言に現れない列。 -/
 def extraConstructNames : List String :=
   ["for_system_time_expr", "hint_list", "collation_name", "script", "create_function", "pipe_syntax", "qualify",
-    "having", "pseudo_column"]
+    "having", "pseudo_column", "having_modifier", "null_handling_modifier", "recursive", "lambda", "format",
+    "is_value_table"]
 
 /-- 意味: 解析器の答えの中の、関数のシグネチャとその引数の「選択肢」の名前（メッセージ
 `FunctionArgumentTypeOptionsProto` と `FunctionSignatureOptionsProto` のフィールド）。変換は、規則の無い

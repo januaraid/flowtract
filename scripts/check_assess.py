@@ -214,6 +214,33 @@ def main(argv):
         one = json.loads(delivered([*with_metadata, "--target", some, "--format", "json"], "one target"))
         check([t["name"] for t in one["tables"]] == [some] and {n["name"] for n in one["nodes"]} == set(one["tables"][0]["closure"]), f"{name}: --target {some}: not the target with its closure")
 
+    print("== external processing, with and without contracts of the project")
+    compiled = real / "contracts" / "dataform" / "compile.json"
+    options = ["--framework", "dataform", *AXES, "--compiled", compiled, "--format", "json"]
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp) / "flowtract"
+        shutil.copytree(shop / "contracts" / "flowtract", project, ignore=shutil.ignore_patterns(".lake", ".flowtract"))
+        for file in ("lakefile.toml", "lake-manifest.json"):
+            text = (project / file).read_text(encoding="utf-8")
+            check('"../../../../formal"' in text, f"{file} of the contracts project: the place of the formal package")
+            (project / file).write_text(text.replace('"../../../../formal"', json.dumps((shop.resolve().parent.parent / "formal").as_posix())), encoding="utf-8")
+        settings = project / "flowtract.toml"
+        text = settings.read_text(encoding="utf-8")
+        for stated in (True, False):
+            what = "with contracts" if stated else "without contracts"
+            settings.write_text(text if stated else re.sub(r"(?m)^contracts = .*\n", "", text), encoding="utf-8")
+            document = json.loads(delivered([*options, "--project", project], what))
+            classes = {t["name"]: t["classes"] for t in document["tables"]}
+            print(f"  {what}: {classes}")
+            check(len(classes) == 3 and all((c == [RANGE]) == stated for c in classes.values()), f"{what}: {classes}")
+            if not stated:
+                named = {x["feature"] for n in document["nodes"] for x in n["obstacles"]}
+                check({"function ML.PREDICT", "function ML.GENERATE_EMBEDDING", "function ML.GENERATE_TEXT"} <= named and all("additionalDefinition" in c for c in classes.values()), f"{what}: {named} {classes}")
+            if not skip:
+                for name in classes:
+                    code, _, _ = product.run("translate", [*options, "--project", project, "--target", name])
+                    check((code == 0) == stated, f"{what}: {name}: assess says {classes[name]}, translate ends with {code}")
+
     print("== planted texts, several obstacles")
     compiled = json.loads((real / "dataform" / "compile.json").read_text(encoding="utf-8"))
     target = next(t for t in compiled["tables"] if t["target"]["name"] == "valid_orders")
@@ -225,22 +252,22 @@ def main(argv):
     }
     with tempfile.TemporaryDirectory() as tmp:
         file = Path(tmp) / "compile.json"
-        # three operands of AND behind another obstacle: only the registry knows that this signature has no meaning
-        target["query"] = f"SELECT COUNT(*) AS n FROM {source} WHERE NOT is_cancelled AND order_id = 1 AND 0 < amount_cents"
+        # a function without a meaning below a construct without a rule: both are named
+        target["query"] = f"SELECT order_id FROM {source} TABLESAMPLE SYSTEM (10 PERCENT) WHERE LOWER('A') = 'a' ORDER BY UPPER('b')"
         file.write_text(json.dumps(compiled), encoding="utf-8")
-        node = next(n for n in json.loads(delivered(["--framework", "dataform", *AXES, "--compiled", file, "--metadata", metadata, "--target", "flowtract-fixture.mart.valid_orders", "--format", "json"], "three operands"))["nodes"] if n["name"].endswith(".valid_orders"))
-        check({"construct aggregate_scan", "operator count_star", "operator and"} <= {x["feature"] for x in node["obstacles"]}, f"three operands: {[x['feature'] for x in node['obstacles']]}")
+        node = next(n for n in json.loads(delivered(["--framework", "dataform", *AXES, "--compiled", file, "--metadata", metadata, "--target", "flowtract-fixture.mart.valid_orders", "--format", "json"], "below a construct"))["nodes"] if n["name"].endswith(".valid_orders"))
+        check({"construct sample_scan", "function LOWER", "function UPPER"} <= {x["feature"] for x in node["obstacles"]}, f"below a construct without a rule: {[x['feature'] for x in node['obstacles']]}")
         # functions the analyzer does not know: declared provisionally, the second one fits only as a STRING
         target["query"] = f"SELECT canaryfn(order_id) AS a, LOWER(`flowtract-fixture.raw.canarymodel`(order_id)) AS b, COUNT(*) AS n FROM {source} GROUP BY 1, 2"
         file.write_text(json.dumps(compiled), encoding="utf-8")
         node = next(n for n in json.loads(delivered(["--framework", "dataform", *AXES, "--compiled", file, "--metadata", metadata, "--target", "flowtract-fixture.mart.valid_orders", "--format", "json"], "unknown functions"))["nodes"] if n["name"].endswith(".valid_orders"))
         seen = {(x["feature"], x["basis"]) for x in node["obstacles"]}
-        check(("construct aggregate_scan", "provisional") in seen, f"unknown functions: {sorted(seen)}")
+        check(("function LOWER", "provisional") in seen, f"unknown functions: {sorted(seen)}")
         check(sum("not known to the analyzer" in x["detail"] for x in node["obstacles"]) == 2, "unknown functions: not both are named")
         check(not any("flowtract_provisional" in x["detail"] for x in node["obstacles"]), "unknown functions: the provisional declaration is shown as an obstacle")
         check(not node.get("columns") and RANGE not in node["classes"], f"unknown functions: {node.get('columns')}, {node['classes']}")
         # places inside which a reader can lose an obstacle (independent review R85): the obstacle inside is listed,
-        # or the diagnosis says that the place was not examined; in each case the table is undetermined
+        # or the diagnosis says that the statement was not examined as a whole
         wide = "`flowtract-fixture.raw.wide`"
         widened = json.loads(metadata.read_text(encoding="utf-8"))
         widened += [{"table_catalog": "flowtract-fixture", "table_schema": "raw", "table_name": "wide", "column_name": c, "ordinal_position": str(i + 1), "is_nullable": "YES", "data_type": t}
@@ -251,23 +278,30 @@ def main(argv):
         dependencies = target.get("dependencyTargets", [])
         target["dependencyTargets"] = [{"database": "flowtract-fixture", "schema": "raw", "name": "wide"}]
         for what, sql, want in (
-            ("argument of a table function", f"SELECT * FROM ML.PREDICT(MODEL `flowtract-fixture.raw.m`, (SELECT id FROM {wide} TABLESAMPLE SYSTEM (10 PERCENT)))", {"function ML.PREDICT"}),
-            ("HAVING MAX", f"SELECT ANY_VALUE(id HAVING MAX EXT.f(s)) AS x FROM {wide}", {"function defined by a user", "part of a statement that was not examined in full"}),
+            ("argument of a table function", f"SELECT * FROM ML.PREDICT(MODEL `flowtract-fixture.raw.m`, (SELECT id FROM {wide} TABLESAMPLE SYSTEM (10 PERCENT)))", {"function ML.PREDICT", "construct sample_scan"}),
+            ("HAVING MAX", f"SELECT ANY_VALUE(id HAVING MAX EXT.f(s)) AS x FROM {wide}", {"function defined by a user", "construct having_modifier"}),
+            ("HAVING MAX, known function", f"SELECT ANY_VALUE(id HAVING MAX LOWER(s)) AS x FROM {wide}", {"function LOWER", "construct having_modifier"}),
             ("WHERE in an aggregate", f"SELECT SUM(id WHERE EXT.f(s) = 'a') AS x FROM {wide}", {"function defined by a user"}),
             ("lambda", f"SELECT ARRAY_TRANSFORM([1, 2], e -> EXT.f(CAST(e AS STRING))) AS x FROM {wide}", {"function defined by a user"}),
-            ("FOR SYSTEM_TIME", f"SELECT id FROM {wide} FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR)", {"part of a statement that was not examined in full"}),
+            ("FOR SYSTEM_TIME", f"SELECT id FROM {wide} FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR)", {"construct for_system_time_expr", "function TIMESTAMP_SUB", "function CURRENT_TIMESTAMP"}),
+            ("WITH RECURSIVE", f"WITH RECURSIVE r AS (SELECT id AS n FROM {wide} UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT LOWER('a') AS l FROM r", {"construct recursive_scan", "function LOWER"}),
+            ("window frame", f"SELECT SUM(id) OVER (PARTITION BY LOWER(s) ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS w FROM {wide}", {"construct window_frame", "function LOWER"}),
+            ("casts", f"SELECT CAST(s AS INT64) AS a, price FROM {wide}", {"construct cast", "type NUMERIC"}),
+            ("two output columns of one name", f"SELECT id AS a, LOWER(s) AS a FROM {wide}", {"function LOWER", "output column that cannot be stored under its name or type"}),
+            ("not readable as a whole", f"SELECT AS STRUCT id, LOWER(s) AS l FROM {wide}", {"construct make_struct", "construct is_value_table", "function LOWER", "part of a statement that was not examined in full"}),
         ):
             target["query"] = sql
             file.write_text(json.dumps(compiled), encoding="utf-8")
             o = ["--framework", "dataform", *AXES, "--compiled", file, "--metadata", wider, "--target", "flowtract-fixture.mart.valid_orders", "--format", "json"]
             node = next(n for n in json.loads(delivered(o, what))["nodes"] if n["name"].endswith(".valid_orders"))
             print(f"  {what}: {[(x['feature'], x['basis']) for x in node['obstacles']]}")
-            check(want <= {x["feature"] for x in node["obstacles"]} and "undetermined" in node["classes"], f"{what}: {node['classes']} {[(x['feature'], x['detail']) for x in node['obstacles']]}")
+            whole = "part of a statement that was not examined in full" not in want
+            check(want <= {x["feature"] for x in node["obstacles"]} and RANGE not in node["classes"] and (whole or "undetermined" in node["classes"]), f"{what}: {node['classes']} {[(x['feature'], x['detail']) for x in node['obstacles']]}")
         target["query"] = f"SELECT id FROM {wide}"
         file.write_text(json.dumps(compiled), encoding="utf-8")
         node = next(n for n in json.loads(delivered(o, "an unread NUMERIC column"))["nodes"] if n["name"].endswith(".valid_orders"))
         check(node["classes"] == [RANGE] and not node["obstacles"], f"an unread NUMERIC column: {node['classes']} {node['obstacles']}")
-        target["query"] = f"SELECT id FROM {wide} ORDER BY id LIMIT 1"
+        target["query"] = f"SELECT id FROM {wide} TABLESAMPLE SYSTEM (10 PERCENT)"
         file.write_text(json.dumps(compiled), encoding="utf-8")
         node = next(n for n in json.loads(delivered(o, "an unread NUMERIC column behind an obstacle"))["nodes"] if n["name"].endswith(".valid_orders"))
         check(node["obstacles"] and not any("NUMERIC" in x["feature"] + x["detail"] for x in node["obstacles"]), f"an unread NUMERIC column behind an obstacle: {node['obstacles']}")
@@ -303,14 +337,15 @@ def main(argv):
         view = next(t for t in compiled["tables"] if t["target"]["name"] == "valid_orders")
         view.update({"type": "view", "enumType": "VIEW"})
         options, project = ["--framework", "dataform", *AXES, "--compiled", file, "--target", "flowtract-fixture.mart.valid_orders", "--format", "json"], projects["dataform"][1]
-        for sql, fails in ((f"SELECT order_id FROM {source}", False), (f"SELECT order_id + 1 AS n FROM {source}", True)):
+        # a view whose query can fail is inside the range since the semantics of views has failures
+        for sql in (f"SELECT order_id FROM {source}", f"SELECT order_id + 1 AS n FROM {source}"):
             view["query"] = sql
             file.write_text(json.dumps(compiled), encoding="utf-8")
             table = json.loads(delivered([*options, "--metadata", metadata], "a view"))["tables"][0]
-            check((table["classes"] == [RANGE]) != fails, f"{sql} as a view: {table['classes']}")
+            check(table["classes"] == [RANGE], f"{sql} as a view: {table['classes']}")
             if not skip:
                 code, _, _ = product.run("translate", [*options, "--project", project])
-                check(code == (4 if fails else 0), f"{sql} as a view: translate ends with {code}")
+                check(code == 0, f"{sql} as a view: translate ends with {code}")
 
         print("== a defect outside the closure of the target, in an assertion")
         compiled = json.loads((real / "dataform" / "compile.json").read_text(encoding="utf-8"))

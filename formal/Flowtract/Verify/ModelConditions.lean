@@ -32,6 +32,8 @@ inductive Topic where
   | compileState
   | refreshFlag
   | version
+  | contracts
+  | capacity
   | other (text : String)
   deriving DecidableEq, Repr
 
@@ -44,6 +46,8 @@ def Topic.nameJa : Topic → String
   | .compileState => "コンパイル時の状態"
   | .refreshFlag => "フルリフレッシュの指定"
   | .version => "ツールのバージョン"
+  | .contracts => "外部の処理の契約"
+  | .capacity => "実行環境の容量"
   | .other _ => "その他"
 
 /-- 意味: 確認する内容を述べる文（日本語）。知らない文は、書かれていたまま。 -/
@@ -55,6 +59,8 @@ def Topic.textJa : Topic → String
   | .compileState => "渡したコンパイル結果がそれぞれ申告どおりの状態でコンパイルされたもので、SQL が実行時の変数や環境によって変わらないこと。"
   | .refreshFlag => "テーブルとビュー、再作成しないモデルの SQL が、フルリフレッシュの指定によって変わらないこと。"
   | .version => "使用したバージョンの成果物の形式と実行される文が、動作を確認したバージョンと同じであること。"
+  | .contracts => "外部の関数やモデルの実際の結果が、プロジェクトの宣言した契約を満たすこと。"
+  | .capacity => "行や要素を数える処理の対象の数が、INT64 に収まること。"
   | .other t => t
 
 /-- 意味: 報告の外部の前提 1 件。種類の語、文、関わるテーブル。 -/
@@ -80,6 +86,8 @@ def topicOf (e : Entry) : Topic :=
   if e.kind = "noInterference" then .interference
   else if e.kind = "standardUpdate" then .update
   else if e.kind = "sqlValidity" ∨ e.kind = "sqlValidityScope" then .validity
+  else if e.kind = "contract" then .contracts
+  else if e.kind = "executionEnvironment" then .capacity
   else match readingTopics.find? (·.1 == e.text) with
     | some x => x.2
     | none => .other e.text

@@ -288,6 +288,8 @@ about a proof.
 現在の対象についての検証結果が無い）のどれか。形式化済みは、証明については何も述べない。 -/
 inductive Mark where
   | proved | notProved | counterexample | unformalized | formalized
+  /-- 意味: 証明済み。ただし、証明は外部の処理の契約を前提とする。 -/
+  | provedUnderContracts
   deriving DecidableEq, Repr
 
 /-- 意味: 条件の証明状況に対応する印。 -/
@@ -298,6 +300,11 @@ def Mark.of : State → Mark
   | .unformalized => .unformalized
   -- no condition has this state (`conditionStatus_ne`)
   | .provedWithUnformalized => .formalized
+
+/-- 意味: 契約を前提とする要件の条件の印。証明済みは「契約を前提とする証明済み」になり、ほかの印は変わらない。 -/
+def Mark.under : Mark → Mark
+  | .proved => .provedUnderContracts
+  | m => m
 
 /-- 意味: 検証結果が無いときの条件の印。形式命題があるかどうかだけで決まる。 -/
 def Mark.ofFormal (formal : Bool) : Mark := if formal then .formalized else .unformalized
@@ -312,6 +319,8 @@ structure GoalBreakdown where
   counterexample : Nat := 0
   unformalized : Nat := 0
   formalized : Nat := 0
+  /-- 意味: 証明済みの条件のうち、証明が外部の処理の契約を前提とするものの数。 -/
+  underContracts : Nat := 0
   deriving DecidableEq, Repr
 
 def GoalBreakdown.add (b : GoalBreakdown) : Mark → GoalBreakdown
@@ -320,6 +329,7 @@ def GoalBreakdown.add (b : GoalBreakdown) : Mark → GoalBreakdown
   | .counterexample => { b with counterexample := b.counterexample + 1 }
   | .unformalized => { b with unformalized := b.unformalized + 1 }
   | .formalized => { b with formalized := b.formalized + 1 }
+  | .provedUnderContracts => { b with proved := b.proved + 1, underContracts := b.underContracts + 1 }
 
 def GoalBreakdown.total (b : GoalBreakdown) : Nat :=
   b.proved + b.notProved + b.counterexample + b.unformalized + b.formalized
@@ -595,19 +605,49 @@ theorem PresentProp.of_withoutDisplay (ref : Lean.Name → String × String) (s 
     PresentProp.of ref s.withoutDisplay r.withoutDisplay c.withoutDisplay p =
       PresentProp.of ref s r c p := rfl
 
-/-- 意味: 実行がすべての命題に置くスキーマの前提（名前が `schema:` で始まる。`Verify.schemaRef`）か。 -/
-def schemaPremise (a : String × String) : Bool := a.1.startsWith "schema:"
+/-- 意味: 作成者が書いたのではなく、実行がすべての命題に置く前提（`Verify.Model.premiseRefs`）か。スキーマ、外部の処理の契約、実行環境の容量で、
+名前は `schema:`、`contract:`、`environment:` で始まる。 -/
+def runPremise (a : String × String) : Bool := ["schema:", "contract:", "environment:"].any fun s => a.1.startsWith s
 
 /-- **Whether the assumptions a saved result records are the present ones**: the recorded
-list is some schema premises followed by exactly the present assumptions (names and digests,
+list is some premises of the run itself followed by exactly the present assumptions (names and digests,
 in order), and every present digest could be computed.
 
-意味: 記録された前提が、現在の前提と同じか。記録された並びが、スキーマの前提に続いて、現在の前提
+意味: 記録された前提が、現在の前提と同じか。記録された並びが、実行そのものの前提（`runPremise`）に続いて、現在の前提
 （名前と識別値、順序どおり）とちょうど同じで、現在の識別値がすべて求められていること。 -/
 def assumptionsMatch (stated present : List (String × String)) : Bool :=
   let k := stated.length - present.length
   decide (present.length ≤ stated.length) && stated.drop k == present &&
-    (stated.take k).all schemaPremise && present.all (·.2 != "")
+    (stated.take k).all runPremise && present.all (·.2 != "")
+
+private theorem premises_run (i : Verify.Input) : ∀ a ∈ i.premises, runPremise a = true := by
+  have pre : ∀ (p t : String), p ∈ ["schema:", "contract:", "environment:"] → ∀ d, runPremise (p ++ t, d) = true := by
+    intro p t hp d
+    exact List.any_eq_true.2 ⟨p, hp, by simp [String.startsWith_string_iff]⟩
+  intro a ha
+  unfold Verify.Input.premises Verify.Model.premiseRefs at ha
+  rcases List.mem_append.1 ha with ha | ha
+  · rcases List.mem_append.1 ha with ha | ha
+    · obtain ⟨t, _, rfl⟩ := List.mem_map.1 ha; exact pre _ _ (by decide) _
+    · obtain ⟨c, _, rfl⟩ := List.mem_map.1 ha; exact pre _ _ (by decide) _
+  · split at ha
+    · cases ha
+    · rw [List.mem_singleton] at ha; subst ha; exact pre "environment:" "INT64" (by decide) _
+
+/-- 題名: 実行が自分で置く前提（スキーマ、契約、容量）が記録に加わっていても、作成者の前提が同じなら、前提は一致と判定される
+
+**The premises the run states itself never make a record miss the present proposition**: whatever they are — schemas,
+contracts, the capacity of the execution environment —, a record that lists them before the assumptions of the author agrees with these.
+
+変数:
+* `i` — 検証の入力
+* `own` — その実行が自分で置く前提
+* `present` — 現在の命題の、作成者の前提。例: 前提の無い命題では空 -/
+theorem assumptionsMatch_run (i : Verify.Input) (own present : List (String × String)) (ho : own = i.premises)
+    (h : ∀ a ∈ present, a.2 ≠ "") : assumptionsMatch (own ++ present) present = true := by
+  subst ho
+  simp only [assumptionsMatch, List.length_append, Nat.add_sub_cancel, List.drop_left, List.take_left, BEq.rfl, Bool.and_true, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true]
+  exact ⟨⟨by omega, premises_run i⟩, fun a ha => by simpa using h a ha⟩
 
 /-- **Whether the statement recorded is the present one**: the same name and the same digest, which
 could be computed; or on neither side a statement of the author (normal execution).
@@ -695,6 +735,8 @@ structure RecordedSystem where
   readable : Bool := true
   /-- 意味: 報告が前提を分けた 3 つの分類（前提の名前と識別値ごと）。 -/
   uses : List ((String × String) × Use) := []
+  /-- 意味: 結果が頼る、外部の処理の契約の名前（報告の `contracts.used`）。どの証明目標も、このすべてを前提とする。 -/
+  contracts : List String := []
   deriving Repr
 
 /-- **Whether the arrangement of a requirement is the recorded one**: its propositions in order, each
@@ -839,6 +881,8 @@ structure RequirementState where
   state : State
   breakdown : Breakdown
   conditions : List ConditionState
+  /-- 意味: この状況が前提とする、外部の処理の契約の名前。 -/
+  contracts : List String := []
   deriving Repr
 
 /-- The results of the propositions of one requirement, per condition; `none` when one of them
@@ -860,8 +904,25 @@ def requirementState (rec : RecordedSystem) (ref : Lean.Name → String × Strin
       { id := r.id, state := requirementStatus vs, breakdown := breakdown vs
         conditions := cs.zipIdx.map fun (c, k) =>
           { label := Spec.conditionLabel r.id k, state := conditionStatus (c.map (·.2)),
-            propositions := c } }
+            propositions := c }
+        contracts := rec.contracts }
   else none
+
+/-- 題名: 要件の状況は、保存した結果が頼る外部の処理の契約を、すべて前提として持つ
+
+変数:
+* `rec` — 保存した結果の記録
+* `ref` — 名前から識別を求める対応
+* `s` — 現在の要件体系
+* `r` — 要件
+* `x` — 求めた状況 -/
+theorem requirementState_contracts (rec : RecordedSystem) (ref : Lean.Name → String × String)
+    (s : Spec.System) (r : Spec.Requirement) (x : RequirementState)
+    (h : requirementState rec ref s r = some x) : x.contracts = rec.contracts := by
+  unfold requirementState at h
+  split at h
+  · obtain ⟨cs, _, rfl⟩ := Option.map_eq_some_iff.1 h; rfl
+  · cases h
 
 /-- **The state of a requirement is the rule applied to the recorded results of its own
 propositions.**
@@ -1179,7 +1240,8 @@ def recordedIn (content : Json) : RecordedSystem :=
     unformalized := us.filterMap id
     readable := ps.all (·.isSome) && us.all (·.isSome)
     uses := [Use.used, .unused, .undetermined].flatMap fun u =>
-      ((((content.get? "assumptions").bind (·.get? u.name)).bind refsIn).getD []).map (·, u) }
+      ((((content.get? "assumptions").bind (·.get? u.name)).bind refsIn).getD []).map (·, u)
+    contracts := (Saved.contractsIn content).getD [] }
 
 /-! ## The record of one requirement, from the saved result alone -/
 
@@ -1346,6 +1408,7 @@ def kindShort : Saved.Kind → String
   | .otherFiles => "the files of the Lean project that are not Lean sources"
   | .specification => "the requirements (the specification)"
   | .schemas => "the declared schemas of the input tables"
+  | .contracts => "the declared contracts of external processing"
   | .implementation => "the implementation (the compiled SQL of the target and its dependencies)"
   | .proofs => "the proofs"
   | .projectSemantics => "the Flowtract semantics the project is built against"
@@ -1387,6 +1450,7 @@ def kindShortJa : Saved.Kind → String
   | .otherFiles => "Lean のプロジェクトの、Lean のソースでないファイル"
   | .specification => "要件（仕様）"
   | .schemas => "入力テーブルの宣言されたスキーマ"
+  | .contracts => "外部の処理の、宣言された契約"
   | .implementation => "実装（対象と依存のコンパイル済みの SQL）"
   | .proofs => "証明"
   | .projectSemantics => "プロジェクトがビルドされた Flowtract の意味論"
@@ -1499,12 +1563,12 @@ theorem stateOf_present (ts : List TargetStates) (r : Catalog.ItemRef) (st : Req
 
 /-- **The marks of the conditions of a requirement**: from its present state if it has one,
 otherwise only whether each condition has a proposition (`formal`, in the order of the
-conditions).
+conditions). A proved condition whose proof rests on contracts of external processing has a mark of its own.
 
 意味: 要件の条件ごとの印。現在の対象についての状況があればそれから、無ければ、形式命題があるかどうか
-だけから決める。 -/
+だけから決める。外部の処理の契約を前提とする証明済みの条件には、別の印を付ける。 -/
 def marksOf (formal : List Bool) : Option RequirementState → List Mark
-  | some x => x.conditions.map (.of ·.state)
+  | some x => x.conditions.map fun c => if x.contracts = [] then .of c.state else (Mark.of c.state).under
   | none => formal.map .ofFormal
 
 private theorem foldl_formal (ms : List Mark) (b : GoalBreakdown)
@@ -1544,14 +1608,51 @@ theorem goalBreakdown_unknown (known : List (String × RequirementState))
   obtain ⟨f, _, rfl⟩ := List.mem_map.1 hm
   cases f <;> simp [Mark.ofFormal]
 
-def breakdownJson (b : Breakdown) : Json :=
+private theorem foldl_under (ms : List Mark) (b : GoalBreakdown) (h : .proved ∉ ms) :
+    (ms.foldl .add b).proved - (ms.foldl .add b).underContracts = b.proved - b.underContracts := by
+  induction ms generalizing b with
+  | nil => rfl
+  | cons m ms ih =>
+    simp only [List.mem_cons, not_or] at h
+    rw [List.foldl_cons, ih _ h.2]
+    cases m <;> simp_all [GoalBreakdown.add] <;> omega
+
+/-- 題名: 下の要件の状況がどれも外部の処理の契約を前提とするなら、証明済みと数える条件は、すべて「契約を前提とする」とも数えられる
+
+**No proved condition that rests on a contract is counted as one that does not.**
+
+変数:
+* `known` — 状況の分かった要件
+* `formal` — 要件ごとの、条件に形式命題があるかどうかの並び
+* `refs` — 目的の下にある要件の参照 -/
+theorem goalBreakdown_contracts (known : List (String × RequirementState))
+    (formal : Catalog.ItemRef → List Bool) (refs : List Catalog.ItemRef)
+    (h : ∀ r ∈ refs, ∀ x, stateOf known r = some x → x.contracts ≠ []) :
+    let b := goalBreakdown (fun r => marksOf (formal r) (stateOf known r)) refs
+    b.proved - b.underContracts = 0 := by
+  dsimp only; unfold goalBreakdown countMarks
+  refine (foldl_under _ {} fun hm => ?_).trans rfl
+  obtain ⟨r, hr, hm⟩ := List.mem_flatMap.1 hm
+  cases hs : stateOf known r with
+  | none =>
+    rw [hs] at hm
+    obtain ⟨f, _, hf⟩ := List.mem_map.1 hm
+    cases f <;> simp [Mark.ofFormal] at hf
+  | some x =>
+    rw [hs] at hm
+    obtain ⟨c, _, hc⟩ := List.mem_map.1 hm
+    simp only [h r (List.mem_eraseDups.1 hr) x hs, ite_false] at hc
+    cases hk : c.state <;> simp [hk, Mark.of, Mark.under] at hc
+
+def breakdownJson (b : Breakdown) (contracts : List String) : Json :=
   .obj [("proved", nat b.proved), ("notProved", nat b.notProved),
-    ("counterexample", nat b.counterexample), ("unformalized", nat b.unformalized)]
+    ("counterexample", nat b.counterexample), ("unformalized", nat b.unformalized),
+    ("underContracts", nat (if contracts = [] then 0 else b.proved))]
 
 def goalBreakdownJson (b : GoalBreakdown) : Json :=
   .obj [("proved", nat b.proved), ("notProved", nat b.notProved),
     ("counterexample", nat b.counterexample), ("unformalized", nat b.unformalized),
-    ("formalized", nat b.formalized)]
+    ("formalized", nat b.formalized), ("underContracts", nat b.underContracts)]
 
 def verdictJson : Option Verdict → Json
   | some v => .str v.name
@@ -1561,34 +1662,34 @@ def verdictJson : Option Verdict → Json
 ときについての主張なので、正常実行が証明されていないことを、要件の状況の隣に示せるように）。条件には、
 要件の中の位置（1 から数える。`index`）を、命題には、条件の中の位置（`position`）を添える。カタログは
 条件と命題を同じ順に並べる（`requirementState_conditions`）ので、表示はこの位置で状況を引き、名前で照合
-しない。 -/
+しない。状況を持つどの記録にも、その状況が前提とする外部の処理の契約の名前（`contracts`）を添える。 -/
 def requirementJson (target : String) (normal : Option Verdict) (uses : Spec.Proposition → Json)
     (r : RequirementState) : Json :=
   .obj [("key", strs [target, r.id]), ("status", .str r.state.name),
     ("addedByFlowtract", .bool (r.id == Spec.normalExecutionId)),
     ("normalExecution", verdictJson normal),
-    ("breakdown", breakdownJson r.breakdown),
+    ("breakdown", breakdownJson r.breakdown r.contracts), ("contracts", strs r.contracts),
     ("conditions", .arr (r.conditions.zipIdx.map fun (c, k) =>
-      .obj [("condition", .str c.label), ("index", nat (k + 1)), ("status", .str c.state.name),
+      .obj [("condition", .str c.label), ("index", nat (k + 1)), ("status", .str c.state.name), ("contracts", strs r.contracts),
         ("propositions", .arr (c.propositions.zipIdx.map fun ((p, v), j) =>
           .obj [("id", .str p.id), ("position", nat (j + 1)), ("kind", .str (Verify.kindName p.kind)),
             ("statement", if r.id == Spec.normalExecutionId then .null else .str p.statement.toString),
-            ("status", .str v.name),
+            ("status", .str v.name), ("contracts", strs r.contracts),
             ("assumptions", uses p)]))]))]
 
 /-- 意味: 要件 1 つの過去の記録のデータ。形は現在の状況（`requirementJson`）と同じで、条件に、記録された文
 （`text`。Flowtract が加えた正常実行の条件には、保存した報告の英語の文ではなく、同じ条件の日本語の文）が付く。
 前提の分類は付けない。 -/
-def recordedJson (target : String) (r : RecordedRequirement) : Json :=
+def recordedJson (target : String) (contracts : List String) (r : RecordedRequirement) : Json :=
   .obj [("key", strs [target, r.id]), ("status", .str r.state.name),
     ("addedByFlowtract", .bool (r.id == Spec.normalExecutionId)),
-    ("breakdown", breakdownJson r.breakdown),
+    ("breakdown", breakdownJson r.breakdown contracts), ("contracts", strs contracts),
     ("conditions", .arr (r.conditions.zipIdx.map fun (c, k) =>
       .obj [("condition", .str c.label), ("text", .str (if r.id == Spec.normalExecutionId then Spec.commonConditionText else c.words)), ("index", nat (k + 1)),
-        ("status", .str c.state.name),
+        ("status", .str c.state.name), ("contracts", strs contracts),
         ("propositions", .arr (c.propositions.zipIdx.map fun (p, j) =>
           .obj [("id", .str p.id), ("position", nat (j + 1)), ("kind", .str p.kind),
-            ("status", .str p.result.name)]))]))]
+            ("status", .str p.result.name), ("contracts", strs contracts)]))]))]
 
 /-- 意味: 命題の前提ごとの分類のデータ（`premisesUse`。前提の名前と、分類の名前、分類が無ければ null）。 -/
 def premisesUseJson (rec : RecordedSystem) (ref : Lean.Name → String × String) (s : Spec.System)
@@ -1740,6 +1841,16 @@ def Headline.textJa : Headline → String
   | .needsReverification => "再検証が必要です。保存された検証結果は、現在の検証対象と一致しません。"
   | .cannotBeConfirmed => "検証結果の有効性を確認できません。現在の検証対象との照合に必要な情報が不足しています。"
 
+/-- **The headline with the contracts the saved results rest on.** "All proved" is never said without them.
+
+意味: 最初に示す結論の文に、結果が頼る外部の処理の契約を添えたもの。すべて証明済みという結論を、契約に頼るときに無条件の
+ものとしては言わない。ほかの結論は変わらない。 -/
+def Headline.textWith (contracts : List String) : Headline → String
+  | .allProved =>
+    if contracts = [] then Headline.allProved.textJa
+    else "形式化されたすべての条件を、外部の処理の契約のもとで証明済み（契約: " ++ "、".intercalate contracts ++ "）"
+  | h => h.textJa
+
 /-- 意味: 保存した文書が記録する、検証が成立したかどうか（項目が無ければ、成立していない）。 -/
 def establishedIn (content : Json) : Bool :=
   match content.get? "established" with
@@ -1792,9 +1903,12 @@ def targetJson (file : String) (t : TargetStates) (saved current : Saved.Identit
     | _ => .normal
   let (rs, n) := statesJson t.target uses t.states
   let present := t.correspondence = .corresponds
+  let contracts := (Saved.contractsIn content).getD []
   let first := headline t.correspondence (establishedIn content) (columnsIn content) t.states
   .obj [("target", .str t.target), ("file", .str file),
-    ("headline", .str first.name), ("headlineJa", .str first.textJa),
+    ("headline", .str first.name), ("headlineJa", .str (first.textWith contracts)),
+    -- the contracts of external processing the saved results rest on
+    ("contracts", strs contracts),
     -- the conditions of the author's requirements by mark; null without present states
     ("breakdown", if present then
         match t.states with
@@ -1824,7 +1938,7 @@ def targetJson (file : String) (t : TargetStates) (saved current : Saved.Identit
     ("recorded", if present then .null else
       match recordedRequirements (runKindIn content) (recordedIn content) with
       | [] => .null
-      | xs => .obj [("requirements", .arr (xs.map (recordedJson t.target)))])]
+      | xs => .obj [("requirements", .arr (xs.map (recordedJson t.target contracts)))])]
 
 /-- **A file that names an earlier or later version of the format**: it is one file that cannot be
 used. Nothing is read from it but the target it names; it is listed with the reason, the target is

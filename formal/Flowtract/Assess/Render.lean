@@ -25,11 +25,11 @@ def deliveredMessage : String :=
 /-- 意味: 診断の限界と読み方。どの答えにも付ける、決まった文。 -/
 def notes : List String :=
   [ "The classes: " ++ Class.inRange.name ++ " — the conversion delivers; " ++ Class.additionalDefinition.name ++
-      " — a function whose meaning has to be stated from outside (an external contract); " ++ Class.unsupported.name ++
-      " — a feature the present version gives no meaning to; " ++ Class.defectiveInput.name ++
+      " — a function or a model whose meaning has to be stated from outside (an external contract in the Lean project), or a call that differs from its contract; " ++ Class.unsupported.name ++
+      " — a feature the present version gives no meaning to, or not in this form: the text of the obstacle says which forms have a rule; " ++ Class.defectiveInput.name ++
       " — a node of the compiled artifact has a defect, or depends on one that has: repair the project and compile again; " ++ Class.undetermined.name ++
       " — information is missing or the statement could not be analysed. Several can hold for one table; every obstacle found is listed.",
-    "The list of obstacles is not claimed to be complete: removing the listed ones can bring up others. Where the inside of a part of an analysed statement was not examined in full, that is an obstacle of its own (" ++
+    "The list of obstacles is not claimed to be complete: removing the listed ones can bring up others. Where an analysed statement could not be examined as a whole, that is an obstacle of its own (" ++
       Matter.name .notExamined ++ ") and the table counts as " ++ Class.undetermined.name ++ " too. Where a statement was not analysed (basis syntaxOnly), " ++
       Basis.text .syntaxOnly ++ ".",
     "Basis provisional: " ++
@@ -37,7 +37,6 @@ def notes : List String :=
     "A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Obstacles of such a statement can be missing from the list.",
     "Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.",
     "Tests and assertions create no table; their SQL is not analysed, and they count neither as final tables nor among the nodes of a feature, except for a defect of the artifact, which is named for them too. A dependency on one only orders the execution. The code of a Python model is no SQL and is not looked at.",
-    "What stands behind \"besides\" (remarks) is no obstacle of its own and decides no class: it can become one when the listed obstacles are gone.",
     "The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read); whether they are the ones that matter is for the people who own the pipeline." ]
 
 def frameworkName : Cli.Framework → String
@@ -70,7 +69,7 @@ def nodeJson (r : NodeReport) : Json :=
     ("columns", match r.table with
       | some t => .arr (t.columns.map columnJson)
       | none => .null),
-    ("obstacles", .arr (r.obstacles.map obstacleJson)), ("remarks", .arr (r.remarks.map obstacleJson))]
+    ("obstacles", .arr (r.obstacles.map obstacleJson))]
 
 def targetJson (t : TargetReport) : Json :=
   .obj [("name", .str t.name), ("kind", .str t.sort.name), ("final", .bool t.final),
@@ -167,8 +166,7 @@ def text {sha : ByteArray → String} (b : Base sha) (r : Result) : String :=
         (if n.counted.isEmpty && n.sort = .test then "not analysed: a test creates no table" else classesText n.countedClasses)] ++
       (if n.deps.isEmpty || n.sort = .test && n.counted.isEmpty then [] else
         ["      depends on " ++ oneLine (", ".intercalate n.deps)]) ++
-      (n.counted.map fun o => "      " ++ line o) ++
-      n.remarks.map fun o => "      besides: " ++ oneLine o.detail) ++
+      n.counted.map fun o => "      " ++ line o) ++
     (if b.reading.warnings.isEmpty then [] else
       ["", "Warnings of the reading (to be confirmed outside Flowtract):"] ++
         b.reading.warnings.map fun w => "  " ++ oneLine (w.code ++ ": " ++ w.subject ++ ": " ++ w.confirm)) ++

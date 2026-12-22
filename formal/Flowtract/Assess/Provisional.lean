@@ -12,7 +12,7 @@ What this is and is not:
 
 * It is never a ground for "within the range". The diagnosis of such a query is never that of a
   converted one, the requests have identifiers of their own, and the verdict of a target is the
-  conversion of `translate`, whose requests declare nothing (`result_inRange_translates`).
+  conversion of `translate`, whose requests declare only what the project declares (`result_inRange_translates`).
 * What the analysis then shows — constructs, functions, types — is what stands around the call.
   What depends on the type of its result is not known, and the output columns are not passed on.
 * A table-valued function is not declared: its columns, which the query names, are not known.
@@ -81,9 +81,9 @@ def insert (result : String) : List String → Msg → Msg
       | _ => s)
 
 /-- 意味: `translate` と同じ解析の要求に、仮の宣言だけを加えたもの。 -/
-def request (tables : List Schema.Table) (sql : String) (ds : List Declared) :
-    Except GoogleSql.Analyzer.RequestRefusal Msg := do
-  let m ← GoogleSql.Analyzer.analyzeRequest GoogleSql.Analyzer.settings tables sql
+def request (tables : List Schema.Table) (cs : List Translate.ContractDecl) (sql : String) (ds : List Declared) :
+    Except (List Translate.AskRefusal) Msg := do
+  let m ← Translate.ask GoogleSql.Analyzer.settings tables cs sql
   match m.get? "simple_catalog" with
   | some [.msg cat] => pure (set m "simple_catalog" [.msg (ds.foldl (fun c d => insert d.result d.path c) cat)])
   | _ => pure m

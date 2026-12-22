@@ -50,7 +50,16 @@ theorem Each.perm {α β : Type} {R : α → β → Prop} {l m : List α} (h : l
     obtain ⟨n', h3, h4⟩ := ih' h2
     exact ⟨n', h1.trans h3, h4⟩
 
-variable (w : World) (db : Database) (node : String)
+/-- 意味: 名前から読む表。`gives n o t` は、外側の行 `o` の下で名前 `n` を読むと `t` が返りうること、`clean n o` は、読んでも
+エラーに出会わないこと。保存された表は 1 つの内容を持つ。ビューは、読むたびに問い合わせとして評価される。 -/
+structure Source where
+  gives : String → Row → Table → Prop
+  clean : String → Row → Prop
+  total : ∀ {n o}, clean n o → ∃ t, gives n o t
+
+instance : Coe Database Source := ⟨fun db => ⟨fun n _ t => db n = some t, fun n _ => ∃ t, db n = some t, id⟩⟩
+
+variable (w : World) (db : Source) (node : String)
 
 /-- 意味: このノードの中のどこかの呼び出しが、この引数に対してする答え。 -/
 def World.Answers (f : Callee) (consts : Row) (rows : List Row) (r : Except Err Table) : Prop :=
@@ -75,7 +84,7 @@ says nothing.
 意味: 書かれたとおりの実行計画が返しうるテーブル。外部呼び出しは、同じノードのどこかの呼び出しと同じ答えをする。行の順序は
 意味を持たない。 -/
 def Rel.Doc : Rel → Row → Table → Prop
-  | .scan n, _, t => ∃ u, db n = some u ∧ u.Perm t
+  | .scan n, o, t => ∃ u, db.gives n o u ∧ u.Perm t
   | .values _ rows, _, t => rows.Perm t
   | .filter p q, o, t => ∃ u, q.Doc o u ∧ (u.filter fun r => (p.eval w.env o.full r.full).val.isTrue).Perm t
   | .project es q, o, t => ∃ u, q.Doc o u ∧ (u.map (rowOf (exprsOf w.env o.full es))).Perm t
@@ -101,8 +110,8 @@ def Rel.Doc : Rel → Row → Table → Prop
   | .call f consts args q, o, t => ∃ u, q.Doc o u ∧ ∃ out : List Row,
       Each (fun r r' => ∃ v, w.Answers node f consts [rowOf (exprsOf w.env o.full args) r] (.ok [[v]]) ∧
         r' = r ++ [v]) u out ∧ out.Perm t
-  | .rowwise f consts _ q, o, t => ∃ u, q.Doc o u ∧ ∃ out : List (List Row),
-      Each (fun r rs => ∃ a, w.Answers node f consts [r] (.ok a) ∧ rs = a.map (r ++ ·)) u out ∧ out.flatten.Perm t
+  | .rowwise f consts is _ q, o, t => ∃ u, q.Doc o u ∧ ∃ out : List (List Row),
+      Each (fun r rs => ∃ a, w.Answers node f consts [Den.argRow is r] (.ok a) ∧ rs = a.map (r ++ ·)) u out ∧ out.flatten.Perm t
   | .table f consts q, o, t => ∃ u, q.Doc o u ∧ ∃ a, w.Answers node f consts u (.ok a) ∧ a.Perm t
 
 /-- The order of the rows says nothing. -/

@@ -185,7 +185,7 @@ inductive Operation where
   /-- Translate the compiled SQL of one target and of its dependency closure into the
   formal model (`Flowtract.Translate`): the reading of `read`, the declared schemas of the
   external input tables from the Lean project, the analysis of every query by the pinned
-  analyzer, and the conversion of the analyzer's answer into `Flowtract.GoogleSql.Query`. It
+  analyzer, and the conversion of the analyzer's answer into `Flowtract.GoogleSql.Core.Closure`. It
   generates no proof goal and verifies nothing; its answer is never a verification result.
 
   意味: 対象とその依存閉包のコンパイル済み SQL を、形式モデルに変換する操作。`read` と同じ読み取り、

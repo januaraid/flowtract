@@ -39,10 +39,13 @@ def ReqDef.shape (rd : ReqDef) : ReqDef := { rd with post := fun _ _ => True }
 もの。 -/
 def AssumptionDef.shape (d : AssumptionDef) : AssumptionDef := { d with pred := fun _ => True }
 
+/-- 意味: 前提の、命題としての中身を `True` に置き換えたもの。由来とテーブルは変わらない。 -/
+def Premise.shape (d : Premise) : Premise := { d with pred := fun _ _ => True }
+
 /-- 意味: 要件ライブラリの、どの定義も「形」に置き換えたもの。どの識別子に定義があるかは変わらない。 -/
 def ReqLib.shape (L : ReqLib) : ReqLib :=
   { req := fun d => (L.req d).map ReqDef.shape
-    assume := fun a => (L.assume a).map AssumptionDef.shape }
+    assume := fun a => (L.assume a).map Premise.shape }
 
 /-- 意味: 検査器の一式の、要件ライブラリだけを `L` に取り替えたもの。 -/
 def Checkers.withLib (c : Checkers) (L : ReqLib) : Checkers := { c with lib := L }
@@ -55,7 +58,8 @@ def Checkers.withLib (c : Checkers) (L : ReqLib) : Checkers := { c with lib := L
 @[simp] theorem Checkers.withLib_satWitness (c : Checkers) (L : ReqLib) : (c.withLib L).satWitness = c.satWitness := rfl
 @[simp] theorem Checkers.withLib_satRefutation (c : Checkers) (L : ReqLib) : (c.withLib L).satRefutation = c.satRefutation := rfl
 @[simp] theorem Checkers.withLib_resolve (c : Checkers) (L : ReqLib) : (c.withLib L).resolve = c.resolve := rfl
-@[simp] theorem Checkers.withLib_registry (c : Checkers) (L : ReqLib) : (c.withLib L).registry = c.registry := rfl
+@[simp] theorem Checkers.withLib_contracts (c : Checkers) (L : ReqLib) : (c.withLib L).contracts = c.contracts := rfl
+@[simp] theorem Checkers.withLib_typeOf (c : Checkers) (L : ReqLib) : (c.withLib L).typeOf = c.typeOf := rfl
 @[simp] theorem Checkers.withLib_catalog (c : Checkers) (L : ReqLib) : (c.withLib L).catalog = c.catalog := rfl
 @[simp] theorem Checkers.withLib_graph (c : Checkers) (L : ReqLib) : (c.withLib L).graph = c.graph := rfl
 @[simp] theorem Checkers.withLib_outputColumns (c : Checkers) (L : ReqLib) : (c.withLib L).outputColumns = c.outputColumns := rfl
@@ -65,15 +69,15 @@ def Checkers.withLib (c : Checkers) (L : ReqLib) : Checkers := { c with lib := L
 @[simp] theorem Checkers.withLib_lib (c : Checkers) (L : ReqLib) : (c.withLib L).lib = L := rfl
 @[simp] theorem ReqLib.shape_req (L : ReqLib) (d : Digest) : L.shape.req d = (L.req d).map ReqDef.shape := rfl
 @[simp] theorem ReqLib.shape_assume (L : ReqLib) (a : String × Digest) :
-    L.shape.assume a = (L.assume a).map AssumptionDef.shape := rfl
+    L.shape.assume a = (L.assume a).map Premise.shape := rfl
 @[simp] theorem ReqDef.shape_target (rd : ReqDef) : rd.shape.target = rd.target := rfl
 @[simp] theorem ReqDef.shape_columns (rd : ReqDef) : rd.shape.columns = rd.columns := rfl
 @[simp] theorem ReqDef.shape_schema (rd : ReqDef) : rd.shape.schema = rd.schema := rfl
-@[simp] theorem AssumptionDef.shape_tables (d : AssumptionDef) : d.shape.tables = d.tables := rfl
-@[simp] theorem AssumptionDef.shape_absent (d : AssumptionDef) : d.shape.absent = d.absent := rfl
-
-@[simp] theorem AssumptionDef.shape_declared (d : AssumptionDef) : d.shape.declared = d.declared := rfl
-@[simp] theorem AssumptionDef.shape_about (d : AssumptionDef) (t : String) : d.shape.about t = d.about t := rfl
+@[simp] theorem Premise.shape_tables (d : Premise) : d.shape.tables = d.tables := rfl
+@[simp] theorem Premise.shape_absent (d : Premise) : d.shape.absent = d.absent := rfl
+@[simp] theorem Premise.shape_origin (d : Premise) : d.shape.origin = d.origin := rfl
+@[simp] theorem Premise.shape_declared (d : Premise) : d.shape.declared = d.declared := rfl
+@[simp] theorem Premise.shape_about (d : Premise) (t : String) : d.shape.about t = d.about t := rfl
 
 @[simp] theorem satResult_libShape (c : Checkers) :
     satResult (c.withLib c.lib.shape) = satResult c := by
@@ -273,6 +277,11 @@ library.**
     aboutOf (c.withLib c.lib.shape) = aboutOf c := by
   funext x1 x2; unfold aboutOf; simp
   cases c.lib.assume x2 <;> simp
+
+@[simp] theorem originOf_libShape (c : Checkers) :
+    originOf (c.withLib c.lib.shape) = originOf c := by
+  funext x1; unfold originOf; simp
+  cases c.lib.assume x1 <;> simp
 
 @[simp] theorem targetIncremental_libShape (c : Checkers) :
     targetIncremental (c.withLib c.lib.shape) = targetIncremental c := by

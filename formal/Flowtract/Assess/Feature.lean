@@ -126,7 +126,7 @@ inductive Matter where
   | defectiveDependency
   /-- The SQL reads a table that is not among the declared dependencies, or its own table. -/
   | dependencies
-  /-- A declared dependency that the SQL does not read: it orders the execution only. -/
+  /-- A declared dependency that the SQL does not read: it orders the execution, or is a model or a routine. -/
   | orderOnlyDependency
   /-- The kind of the node has no meaning in the model. -/
   | nodeKind
@@ -144,10 +144,22 @@ inductive Matter where
   | unusableInput
   /-- The target is a logical view and its closure contains a table. -/
   | viewOverTable
-  /-- A logical view whose query can fail on some input. -/
-  | viewMayFail
-  /-- Whether the query of a view can fail was not checked. -/
-  | viewNotChecked
+  /-- A model that no external contract of the project names. -/
+  | missingContract
+  /-- A call that differs from the external contract of its function. -/
+  | contractMismatch
+  /-- A declaration (of a contract) that the analyzer cannot be given. -/
+  | declaration
+  /-- The table given to an external table function has columns the declaration cannot take. -/
+  | externalTableColumns
+  /-- The name of an external function or model is not written as the contract writes it. -/
+  | spelling
+  /-- A constant that is not written in an accepted form. -/
+  | constantForm
+  /-- An operation on types for which no meaning is defined. -/
+  | typeOperation
+  /-- A name or type of an output column that cannot be stored. -/
+  | outputColumn
   /-- A part of an analysed statement whose inside was not examined for every obstacle. -/
   | notExamined
   /-- Flowtract itself could not do its work on this part. -/
@@ -160,7 +172,8 @@ def all : List Matter :=
   [.missingSchema, .unknownTable, .upstreamColumns, .missingCompileResult, .missingSql, .rejected,
     .duplicateNode, .undeclaredDependency, .nodeAndSource, .updateDeclaration, .dependencyCycle, .defectiveDependency,
     .dependencies, .orderOnlyDependency, .nodeKind, .incrementalUpdate, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
-    .viewOverTable, .viewMayFail, .viewNotChecked, .notExamined, .toolFailure]
+    .viewOverTable, .missingContract, .contractMismatch, .declaration, .externalTableColumns, .spelling, .constantForm,
+    .typeOperation, .outputColumn, .notExamined, .toolFailure]
 
 def name : Matter → String
   | .missingSchema => "schema of an external input table not given"
@@ -176,7 +189,7 @@ def name : Matter → String
   | .dependencyCycle => "dependency cycle"
   | .defectiveDependency => "dependency on a node with a defect"
   | .dependencies => "table read without a declared dependency"
-  | .orderOnlyDependency => "dependency that only orders the execution"
+  | .orderOnlyDependency => "declared dependency the SQL does not read"
   | .nodeKind => "kind of node without a formal meaning"
   | .incrementalUpdate => "incremental update"
   | .updateMethod => "update method without a formal meaning"
@@ -185,8 +198,14 @@ def name : Matter → String
   | .conversion => "refused by the conversion as a whole"
   | .unusableInput => "input found unusable by the conversion"
   | .viewOverTable => "logical view over a table"
-  | .viewMayFail => "logical view whose query may fail"
-  | .viewNotChecked => "logical view not checked for failures of its query"
+  | .missingContract => "model without an external contract"
+  | .contractMismatch => "call that differs from its external contract"
+  | .declaration => "declaration the analyzer cannot be given"
+  | .externalTableColumns => "columns of a table given to an external table function"
+  | .spelling => "name of an external function or model not written as declared"
+  | .constantForm => "constant in a form that is not accepted"
+  | .typeOperation => "operation on types without a defined meaning"
+  | .outputColumn => "output column that cannot be stored under its name or type"
   | .notExamined => "part of a statement that was not examined in full"
   | .toolFailure => "failure of the tool"
 
@@ -271,8 +290,15 @@ def name : Feature → String
 /-- 意味: SQL を書く人が使う言葉（決まった対応表 `plainWords` にあれば）。 -/
 def words : Feature → Option String
   | .construct w =>
-    if w.text = "pseudo_column" then some "_PARTITIONTIME, _PARTITIONDATE, _TABLE_SUFFIX or _FILE_NAME"
-    else GoogleSql.plainWords.lookup ("resolved_" ++ w.text ++ "_node")
+    match w.text with
+    | "pseudo_column" => some "_PARTITIONTIME, _PARTITIONDATE, _TABLE_SUFFIX or _FILE_NAME"
+    | "having_modifier" => some "HAVING MAX or HAVING MIN in an aggregate"
+    | "null_handling_modifier" => some "IGNORE NULLS or RESPECT NULLS"
+    | "recursive" => some "WITH RECURSIVE"
+    | "lambda" => some "a function written as an argument, e -> ..."
+    | "format" => some "CAST with FORMAT"
+    | "is_value_table" => some "SELECT AS STRUCT or SELECT AS VALUE"
+    | _ => GoogleSql.plainWords.lookup ("resolved_" ++ w.text ++ "_node")
   | .operator w => GoogleSql.plainWords.lookup ("GoogleSQL:$" ++ w.text)
   | .type w => if w.text = "ENUM" then some "a keyword as an argument, such as the date part DAY" else none
   | .signatureOption _ => some "a property of the signature of a function the query calls"
@@ -310,6 +336,18 @@ def ofArm (arm : String) : Feature :=
   match (Word.find? allConstructNames plain).or (Word.find? allConstructNames core) with
   | some w => .construct w
   | none => .otherConstruct
+
+/-- The name of a message in the form the kinds have: `ResolvedWindowFrame` is `window_frame`. -/
+def snake : Bool → List Char → List Char
+  | _, [] => []
+  | low, c :: cs => (if low && c.isUpper then ['_'] else []) ++ c.toLower :: snake c.isLower cs
+
+/-- 意味: 解析器の答えのメッセージの名前（`ResolvedWindowFrame` など）から。 -/
+def ofMessage (m : String) : Feature :=
+  let m := (after? "googlesql." m).getD m
+  let m := (after? "Resolved" m).getD m
+  let m := ((after? "otorP" (String.ofList m.toList.reverse)).map fun r => String.ofList r.toList.reverse).getD m
+  ofArm (String.ofList (snake false m.toList))
 
 /-- 意味: 型の名前から。解析器の `DOUBLE` は `FLOAT64`。 -/
 def ofType (kind : String) : Feature :=

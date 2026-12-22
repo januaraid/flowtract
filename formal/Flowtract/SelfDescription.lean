@@ -1,6 +1,8 @@
 import Flowtract.Assist
-import Flowtract.Translate.Model
-import Flowtract.GoogleSql.Resolved.Builtins
+import Flowtract.Translate.Document
+import Flowtract.GoogleSql.Tree.Sem
+import Flowtract.GoogleSql.Tree.Table
+import Flowtract.GoogleSql.Tree.Support
 import Flowtract.GoogleSql.PlainWords
 
 /-!
@@ -117,26 +119,76 @@ def builtForms : List String :=
    "assess: --compiled and the three axes; [--target] for one table with its dependency closure, the whole project otherwise; [--metadata <file>] and [--project] for the schemas of the external input tables; [--summary counts|presence]. Needs no requirement and no proof.",
    "init: --out [--name]; upgrade: --project [--apply yes]."]
 
-/-- The functions and operators the reader accepts, in the words of SQL: one per row of the table of
-built-in functions it reads with (`GoogleSql.Resolved.builtins`); a row without a word shows the
-name of the analyzer.
+/-- The functions and operators the reader accepts, in the words of SQL: the names of the
+tables the conversion uses (`GoogleSql.Tree.lazyNames`, `GoogleSql.Tree.tableNames`).
 
 意味: 対応している関数と演算子。解析器の答えを読むのに使う表そのものから作る。 -/
 def supportedFunctions : List String :=
-  GoogleSql.Resolved.builtins.map fun b => (GoogleSql.plainWords.lookup b.name).getD b.name
+  ((GoogleSql.Tree.lazyNames ++ GoogleSql.Tree.tableNames).map GoogleSql.functionWord).eraseDups
+
+/-- 意味: 解析器が答える名前 `name` の関数に、変換が使う意味があること。引数をすべては評価しない関数の規則、行ごとの関数の表
+（日付の部分ごと）、集約関数の表、窓関数の表のどれかで引けること。 -/
+def HasMeaning (name : String) : Prop :=
+  name ∈ GoogleSql.Tree.lazyNames ∨ (∃ parts, (GoogleSql.Tree.opOf name parts).isSome) ∨
+    (GoogleSql.Tree.aggOf name).isSome ∨ (GoogleSql.Tree.winOf name).isSome
+
+/-- 題名: 対応している関数の一覧のもとになる名前は、変換が意味を引ける名前と、過不足なく同じである
+
+**The list of functions is the tables of the conversion**: `supportedFunctions` writes these names in the words of SQL.
+
+変数:
+* `name` — 解析器が答える関数の名前。例: `GoogleSQL:safe_divide` -/
+theorem meantName_iff (name : String) :
+    name ∈ GoogleSql.Tree.lazyNames ++ GoogleSql.Tree.tableNames ↔ HasMeaning name := by
+  have look : ∀ {β : Type} (l : List (String × β)), (l.lookup name).isSome = true ↔ name ∈ l.map (·.1) := by
+    intro β l
+    induction l with
+    | nil => simp
+    | cons x l ih =>
+      rw [List.lookup_cons]
+      by_cases h : name = x.1
+      · simp [h]
+      · rw [beq_eq_false_iff_ne.2 h]
+        simpa only [List.map_cons, List.mem_cons, h, false_or] using ih
+  have hop : (∃ parts, (GoogleSql.Tree.opOf name parts).isSome = true) ↔
+      name ∈ (GoogleSql.Tree.opOf.plain ++ GoogleSql.Tree.opOf.day ++ GoogleSql.Tree.opOf.month ++
+        GoogleSql.Tree.opOf.year).map (·.1) := by
+    simp only [List.map_append, List.mem_append, ← look]
+    constructor
+    · rintro ⟨parts, h⟩
+      unfold GoogleSql.Tree.opOf at h
+      split at h
+      · exact .inl (.inl (.inl h))
+      · split at h
+        · exact .inl (.inl (.inr h))
+        · split at h
+          · exact .inl (.inr h)
+          · split at h
+            · exact .inr h
+            · cases h
+    · rintro (((h | h) | h) | h)
+      · exact ⟨[], h⟩
+      · exact ⟨[GoogleSql.Tree.dayPart], h⟩
+      · exact ⟨[GoogleSql.Tree.monthPart], h⟩
+      · exact ⟨[GoogleSql.Tree.yearPart], h⟩
+  unfold HasMeaning GoogleSql.Tree.tableNames
+  rw [hop, List.mem_append, List.mem_eraseDups, List.mem_append, List.mem_append,
+    GoogleSql.Tree.aggOf, GoogleSql.Tree.winOf, look, look, or_assoc]
 
 /-- What SQL this version can translate and verify, for a reader who has not run it yet. The list
-of functions is computed from the table the reader uses; the shape of a statement and the types
-are said in words, and the refusal of `flowtract translate` is what decides. -/
+of functions is computed from the table the reader uses; the types of the arguments are in
+the table of the signatures (`GoogleSql.Tree.supportTable`, member `functions` of the document); the shape of a statement
+is said in words, and the refusal of `flowtract translate` is what decides. -/
 def supportedSql : List String :=
-  ["One SELECT list over one table (or view of the project), with an optional WHERE; the pipe form FROM t |> WHERE c |> SELECT cols of the same query too. Each table of the dependency closure is such a query; several of them may stand one after the other.",
-   "Values of type BOOL and INT64, NULL included, and literals of these types. A table may have columns of other types as long as the query does not read them.",
-   "Functions and operators: " ++ ", ".intercalate supportedFunctions ++ "; AND and OR with exactly two operands (a AND b AND c is refused, (a AND b) AND c is read); the form SAFE.<function> only where it is registered. Every other function is refused, also one that could be written with these (> is refused, 0 < x is read).",
-   "Among what is refused (exit code 4): JOIN, GROUP BY and aggregate functions, DISTINCT, window functions, UNION, WITH, subqueries, UNNEST, ORDER BY, LIMIT, CASE, IF, COALESCE, CAST; incremental tables; materialized views; a table that depends on an assertion or an operation; a view over a table as the target; a view whose query can fail.",
+  ["Queries built from: SELECT with WHERE, GROUP BY, HAVING and QUALIFY; INNER, LEFT, RIGHT, FULL and CROSS JOIN; UNION ALL and UNION DISTINCT; WITH (not recursive); UNNEST of one array; scalar subqueries and EXISTS, also with columns of the query around them; SELECT DISTINCT; ORDER BY … LIMIT n; the pipe form of these. Several tables and views of the project may stand one after the other; the query of a view may be one that can fail.",
+   "Values of type BOOL, INT64, FLOAT64, STRING, DATE, and ARRAY and STRUCT of these, NULL included; TIMESTAMP and JSON as columns that are passed on. A table may have columns of other types as long as the query does not read them.",
+   "Functions and operators: " ++ ", ".intercalate supportedFunctions ++ ". Window functions with these: ROW_NUMBER, LAG and LEAD, COUNT, COUNTIF, SUM, MIN, MAX, LOGICAL_AND and LOGICAL_OR over a whole partition, and SUM over ROWS from the first to the current row. DISTINCT inside an aggregate: in COUNT. The form SAFE.<function> where its only errors are those of the function itself.",
+   "Any other function, a machine learning or AI function (ML.PREDICT, ML.GENERATE_EMBEDDING, ML.GENERATE_TEXT, …) and a function of the user can be used after the project declares a contract for it in Lean ([catalog] contracts in flowtract.toml): its types and what may be relied on. Nothing that the contract does not say is available to a proof, and that the real function keeps the contract has to be confirmed outside Flowtract.",
+   "Among what is refused (exit code 4): IN with a subquery, ARRAY(subquery), EXCEPT and INTERSECT, GROUPING SETS, ROLLUP and CUBE, other window frames, ORDER BY or LIMIT inside an aggregate, PIVOT, UNPIVOT, TABLESAMPLE, OFFSET, CAST of a value that is not a constant (except INT64 to FLOAT64), NUMERIC values, constants of a TIMESTAMP; incremental tables; materialized views; a view over a table as the target.",
    "To find out for a project or a target before anything is formalized: flowtract assess (it lists what is used, every obstacle it can find and the information that is missing). For one target: flowtract translate (it converts, and proves nothing), before a requirement is proved. What it refuses is reported to the people who own the pipeline; the SQL is not rewritten only to get past it."]
 
--- Every function the reader accepts has a word.
-#guard GoogleSql.Resolved.builtins.all fun b => (GoogleSql.plainWords.lookup b.name).isSome
+-- No function is described by an internal name.
+#guard supportedFunctions.all fun w => !w.contains '$' && !w.contains ':'
 
 /-- Whether a command line is built (`formGap` gives none); false for a command line that is wrong use. -/
 def built (op : String) (opts : List (String × String)) : Bool :=
@@ -181,6 +233,8 @@ private def pipe : List (String × String) :=
 def message : String :=
   "DESCRIPTION OF THE COMMAND LINE AND OF THE WORK; NOTHING WAS READ, VERIFIED OR CHECKED."
 
+-- The table is computed when the document is made, not when a program starts.
+set_option compiler.extract_closed false in
 /-- The document `flowtract-describe-output/1`. -/
 def json (d : Cli.Description) (w : WorkDescription) : Json :=
   .obj [("schema", .str format),
@@ -194,6 +248,7 @@ def json (d : Cli.Description) (w : WorkDescription) : Json :=
     ("notes", strs d.notes),
     ("builtForms", strs builtForms),
     ("supportedSql", strs supportedSql),
+    ("functions", functionsJson (GoogleSql.Tree.supportTable ())),
     ("aids", .arr (aids.map fun (c, x) => .obj [("command", .str c), ("text", .str x)])),
     ("tasks", .arr (w.tasks.map fun t =>
       .obj [("task", .str (taskWord t.task)),

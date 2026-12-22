@@ -55,10 +55,9 @@ What the report keeps apart:
   counterexamples of the report, and the exit class is `failure` whatever else the
   report says (`conflict_reported`, `exit_failure_iff`).
 * **Support** — `closure`, `nodes`: whether the pipeline is inside the formalized
-  fragment, and for each node why not (unresolved, order dependent, the calls without a
-  usable entry, by resolved signature); `functions`, `signatures`: the support table of
-  the registry per function and per signature, in which the maturity of the formal
-  specification and of the product implementation are separate fields.
+  fragment, and for each node why not (unresolved, an update method without a meaning, a
+  statement without a type). What the product supports in general is not repeated in a report;
+  it is in the specification and in the catalog.
 * **Aspects** — the conditions grouped by what they are about (`Aspect`): consistency of
   specification and implementation, provenance of the evidence, formal proof. Each is
   read on its own (`Report.aspect`); the verification is established exactly when all
@@ -189,7 +188,7 @@ Explanations by a person or an AI are not part of the report either.
 
 namespace Flowtract
 
-open Flowtract.GoogleSql Flowtract.Pipeline
+open Flowtract.GoogleSql.Core Flowtract.Pipeline
 
 /-! ## Exit classes
 
@@ -936,14 +935,15 @@ theorem rowResult_refuted_sound (E : Elab) (c : Checkers) (hc : CheckersSound E 
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `p` — 結果が「反例あり」と報告された、要件の命題。例: 要件の事後条件「売上金額は負にならない」
 * `rd` — 命題の文の定義（対象テーブル、列、満たすべき条件）。例: sales_daily の「売上金額は負にならない」の定義
-* `sem` — 実装の版の、対象テーブルについての意味論。例: 依存閉包の SQL が定める入力と結果の関係 -/
+* `w` — 要件が成り立たない実行の世界。例: ある日付と、契約に従う外部の処理の答え
+* `sem` — その世界での、実装の版の、対象テーブルについての意味論。例: 依存閉包の SQL が定める入力と結果の関係 -/
 theorem rowResult_refuted_real (E : Elab) (c : Checkers) (hc : CheckersSound E c)
     (r : Request) (p : PropSpec) (h : rowResult c r p = .refuted) :
-    ∃ rd sem, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧
-      versionSem E r.impl.version r.spec.target = some sem ∧
+    ∃ rd w sem, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧
+      versionSem E w r.impl.version r.spec.target = some sem ∧
       match p.kind with
-      | .post => ¬ PartialCorrect sem ⟨asDenote E (r.spec.statedFor p), rd.post, false⟩
-      | .success => ¬ TotalSuccess sem ⟨asDenote E (r.spec.statedFor p), rd.post, true⟩ := by
+      | .post => ¬ PartialCorrect sem ⟨asDenote E (r.spec.statedFor p) w, rd.post, false⟩
+      | .success => ¬ TotalSuccess sem ⟨asDenote E (r.spec.statedFor p) w, rd.post, true⟩ := by
   obtain ⟨hpre, ⟨e, _, _, hv⟩, _⟩ := (rowResult_refuted_precheck c r p).1 h
   exact refuted_semantics E c hc hpre hv
 
@@ -1354,6 +1354,11 @@ theorem assumptionUse_iff (c : Checkers) (r : Request) (a : String × Digest) :
 def aboutOf (c : Checkers) (r : Request) (a : String × Digest) : Option AssumptionAbout :=
   (c.lib.assume a).map (·.about r.spec.target)
 
+/-- 意味: 明示された前提 `a` の出どころ。定義が無ければ「なし」。
+
+例: `ML.PREDICT` の契約を指す前提なら「外部の処理の契約」。 -/
+def originOf (c : Checkers) (a : String × Digest) : Option PremiseOrigin := (c.lib.assume a).map (·.origin)
+
 /-- 意味: 命題の行に載る、受理された証明が使う前提一件。前提と、それが対象テーブルに対して何に
 ついての前提かの区分を持つ。
 
@@ -1364,6 +1369,8 @@ structure UsedAssumption where
   assumption : String × Digest
   /-- 意味: その前提が対象テーブルに対して何についての前提か。定義が無ければ「なし」。 -/
   about : Option AssumptionAbout
+  /-- 意味: その前提の出どころ（作成者、入力のスキーマ、実行環境、外部の処理の契約）。定義が無ければ「なし」。 -/
+  origin : Option PremiseOrigin := none
   deriving DecidableEq, Repr
 
 /-! ### An incremental target: which runs a row speaks about
@@ -1564,12 +1571,12 @@ structure ObligationRow where
 def obligationRow (c : Checkers) (r : Request) (p : PropSpec) : ObligationRow :=
   ⟨p.key, p.statement, r.spec.statedFor p, rowResult c r p, rowReasons c r p,
     (attemptsOf r p).map (attemptRow c r p),
-    (rowUsed c r p).map (fun a => ⟨a, aboutOf c r a⟩), rowCoverage c r p⟩
+    (rowUsed c r p).map (fun a => ⟨a, aboutOf c r a, originOf c a⟩), rowCoverage c r p⟩
 
-/-- 題名: 命題の行の「使う前提」は、受理された証明が使う前提それぞれに、宣言から決まる区分を添えたものである
+/-- 題名: 命題の行の「使う前提」は、受理された証明が使う前提それぞれに、宣言から決まる区分と、出どころを添えたものである
 
 **命題の行の「受理された証明が使う前提」は、受理された証明が使う前提それぞれに、その前提の
-宣言から決まる区分を添えたものである。**
+宣言から決まる区分と、その前提の出どころを添えたものである。**
 
 変数:
 * `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
@@ -1578,12 +1585,12 @@ def obligationRow (c : Checkers) (r : Request) (p : PropSpec) : ObligationRow :=
 * `u` — 行に載る前提一件。例: 前提 A1（ほかの入力について） -/
 theorem row_used_iff (c : Checkers) (r : Request) (p : PropSpec) (u : UsedAssumption) :
     u ∈ (obligationRow c r p).used ↔
-      u.assumption ∈ rowUsed c r p ∧ u.about = aboutOf c r u.assumption := by
+      u.assumption ∈ rowUsed c r p ∧ u.about = aboutOf c r u.assumption ∧ u.origin = originOf c u.assumption := by
   simp only [obligationRow, List.mem_map]
   constructor
   · rintro ⟨a, ha, rfl⟩
-    exact ⟨ha, rfl⟩
-  · rintro ⟨ha, hab⟩
+    exact ⟨ha, rfl, rfl⟩
+  · rintro ⟨ha, hab, ho⟩
     exact ⟨u.assumption, ha, by cases u; simp_all⟩
 
 /-- 題名: （検査器が健全なら）使う前提がどれも「ほかの入力」についてなら、その前提が満たされるかは、対象テーブルの更新前の状態を差し替えても変わらない
@@ -1600,15 +1607,16 @@ theorem row_used_iff (c : Checkers) (r : Request) (p : PropSpec) (u : UsedAssump
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `p` — 仕様の命題。例: 要件 REQ-SALES-01 の事後条件
 * `u` — 行に載る前提一件。例: 前提 A1（ほかの入力について）
+* `w` — 実行の世界。例: ある日付と、外部の処理の答え
 * `db` — 入力データベース。例: `raw.orders` に 3 行、`sales_daily` に 2 行
 * `pre` — 差し替える更新前の状態。例: テーブルが無い -/
 theorem row_covers_every_prestate (E : Elab) (c : Checkers) (hc : CheckersSound E c)
     (r : Request) (p : PropSpec)
     (h : ∀ u ∈ (obligationRow c r p).used, u.about = some .otherInputs)
-    (db : Database) (pre : PreState) :
-    asDenote E (rowUsed c r p) (withPre db r.spec.target pre) ↔ asDenote E (rowUsed c r p) db := by
-  refine asDenote_any_prestate E _ _ (fun a ha d hd => ?_) db pre
-  have := h ⟨a, aboutOf c r a⟩ ((row_used_iff c r p _).2 ⟨ha, rfl⟩)
+    (w : RunWorld) (db : Database) (pre : PreState) :
+    asDenote E (rowUsed c r p) w (withPre db r.spec.target pre) ↔ asDenote E (rowUsed c r p) w db := by
+  refine asDenote_any_prestate E _ _ (fun a ha d hd => ?_) w db pre
+  have := h ⟨a, aboutOf c r a, originOf c a⟩ ((row_used_iff c r p _).2 ⟨ha, rfl, rfl⟩)
   simp only [aboutOf, hc.lib, hd, Option.map_some, Option.some.injEq] at this
   exact this
 
@@ -1625,18 +1633,19 @@ theorem row_covers_every_prestate (E : Elab) (c : Checkers) (hc : CheckersSound 
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `p` — 仕様の命題。例: 要件 REQ-SALES-01 の事後条件
 * `u` — 行に載る「初期状態」の前提。例: `sales_daily` を存在しないと宣言した前提
+* `w` — 実行の世界。例: ある日付と、外部の処理の答え
 * `db` — 受理された証明が使う前提を満たす入力データベース。例: `sales_daily` が無い入力 -/
 theorem row_initial_state_only (E : Elab) (c : Checkers) (hc : CheckersSound E c)
     (r : Request) (p : PropSpec) (u : UsedAssumption) (hu : u ∈ (obligationRow c r p).used)
-    (hi : u.about = some .initialState) (db : Database) (h : asDenote E (rowUsed c r p) db) :
+    (hi : u.about = some .initialState) (w : RunWorld) (db : Database) (h : asDenote E (rowUsed c r p) w db) :
     db r.spec.target = none := by
-  obtain ⟨hm, hab⟩ := (row_used_iff c r p u).1 hu
+  obtain ⟨hm, hab, -⟩ := (row_used_iff c r p u).1 hu
   rw [hi] at hab
   cases hd : c.lib.assume u.assumption with
   | none => simp [aboutOf, hd] at hab
   | some d =>
     simp only [aboutOf, hd, Option.map_some, Option.some.injEq] at hab
-    exact asDenote_initialState E _ _ u.assumption hm d (hc.lib ▸ hd) hab.symm db h
+    exact asDenote_initialState E _ _ u.assumption hm d (hc.lib ▸ hd) hab.symm w db h
 
 /-- 題名: 行の範囲がどちらかの種類の実行について「何も確立していない」以外なら、その命題は「証明済み」である
 
@@ -1679,16 +1688,17 @@ theorem coverage_only_proved (c : Checkers) (r : Request) (p : PropSpec) (cv : P
 * `p` — 仕様の命題（事後条件）。例: 要件 REQ-SALES-01 の事後条件
 * `cv` — その命題の行に載る範囲。例: どちらの種類の実行についても「すべて」
 * `rd` — 命題の文の定義。例: `sales_daily` の「金額は負にならない」の定義
-* `sem` — 実装の版の、対象テーブルについての意味。例: 依存閉包の定義が定める入力と結果の関係
+* `w` — 任意の実行の世界。例: ある日付と、外部の処理の答え
+* `sem` — その世界での、実装の版の、対象テーブルについての意味。例: 依存閉包の定義が定める入力と結果の関係
 * `db` — 受理された証明が使う前提を満たす入力データベース。例: `raw.orders` に 3 行ある入力
 * `pre` — 差し替える、対象テーブルの更新前の状態。例: テーブルが無い、または 2 行ある
 * `t` — 成功した実行の結果のテーブル。例: 3 行 -/
 theorem coverage_every_prestate (E : Elab) (c : Checkers) (hc : CheckersSound E c)
     (r : Request) (p : PropSpec) (hk : p.kind = .post) (cv : PreStateCoverage)
     (h : rowCoverage c r p = some cv) (hu : cv.update = .every) :
-    ∃ rd sem, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧
-      versionSem E r.impl.version r.spec.target = some sem ∧
-      ∀ (db : Database) (pre : PreState) (t : Table), asDenote E (rowUsed c r p) db →
+    ∃ rd, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧ ∀ w, ∃ sem,
+      versionSem E w r.impl.version r.spec.target = some sem ∧
+      ∀ (db : Database) (pre : PreState) (t : Table), asDenote E (rowUsed c r p) w db →
         sem (withPre db r.spec.target pre) (.success t) →
         rd.post (withPre db r.spec.target pre) t := by
   have hpr := coverage_only_proved c r p cv h (Or.inr (by rw [hu]; decide))
@@ -1698,10 +1708,12 @@ theorem coverage_every_prestate (E : Elab) (c : Checkers) (hc : CheckersSound E 
     have hall := ((coverageOf_spec _ _).2.1.1 hu).2
     have hg := rowUsed_sufficient E c hc r p hpr
     simp only [Goal.denote, genGoal, hk] at hg
-    obtain ⟨rd, sem, h1, h2, h3, hpc⟩ := hg
-    refine ⟨rd, sem, h1, h2, h3, fun db pre t ha hr => hpc _ _ ?_ hr⟩
-    refine (row_covers_every_prestate E c hc r p (fun u hu' => ?_) db pre).2 ha
-    obtain ⟨hm, hab⟩ := (row_used_iff c r p u).1 hu'
+    obtain ⟨rd, h1, h2, hg⟩ := hg
+    refine ⟨rd, h1, h2, fun w => ?_⟩
+    obtain ⟨sem, h3, hpc⟩ := hg w
+    refine ⟨sem, h3, fun db pre t ha hr => hpc _ _ ?_ hr⟩
+    refine (row_covers_every_prestate E c hc r p (fun u hu' => ?_) w db pre).2 ha
+    obtain ⟨hm, hab, -⟩ := (row_used_iff c r p u).1 hu'
     rw [hab]
     exact hall _ (List.mem_map.2 ⟨_, hm, rfl⟩)
   · cases h
@@ -1719,17 +1731,18 @@ theorem coverage_every_prestate (E : Elab) (c : Checkers) (hc : CheckersSound E 
 * `r` — 検証の依頼。例: 増分更新の対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `p` — 結果が「証明済み」の命題。例: 要件 REQ-SALES-01 の事後条件
 * `cv` — その命題の行に載る範囲。例: 初期状態について「すべて」、既にある実行について「何も確立していない」
+* `w` — 実行の世界。例: ある日付と、外部の処理の答え
 * `db` — 受理された証明が使う前提を満たす入力データベース。例: `sales_daily` が無い入力 -/
 theorem coverage_update_nothing (E : Elab) (c : Checkers) (hc : CheckersSound E c)
     (r : Request) (p : PropSpec) (hpr : rowResult c r p = .proved) (cv : PreStateCoverage)
     (h : rowCoverage c r p = some cv) (hu : cv.update = .nothing)
-    (db : Database) (ha : asDenote E (rowUsed c r p) db) : db r.spec.target = none := by
+    (w : RunWorld) (db : Database) (ha : asDenote E (rowUsed c r p) w db) : db r.spec.target = none := by
   unfold rowCoverage at h
   split at h
   · cases h
     obtain ⟨a, hm, hab⟩ := List.mem_map.1 (((coverageOf_spec _ _).2.2.2.2 hpr).1 hu).2
-    exact row_initial_state_only E c hc r p ⟨a, aboutOf c r a⟩
-      ((row_used_iff c r p _).2 ⟨hm, rfl⟩) hab db ha
+    exact row_initial_state_only E c hc r p ⟨a, aboutOf c r a, originOf c a⟩
+      ((row_used_iff c r p _).2 ⟨hm, rfl, rfl⟩) hab w db ha
   · cases h
 
 /-! ### An incremental target: the rows of one statement together
@@ -2603,25 +2616,13 @@ theorem unused_listed (r : Request) (p : PropSpec) (hp : p ∈ r.spec.propositio
 /-! ## Support: the nodes of the closure -/
 
 inductive NodeSupport where
-  /-- 意味: このノードの定義は形式化の範囲内にある（解決でき、更新方式に意味が定められており、
-  どのクエリも順序に依存せず、呼び出す関数はすべて登録簿に使える項目がある）。 -/
+  /-- 意味: このノードの定義は形式化の範囲内にある（解決でき、更新方式に意味が定められている）。文に型が付くかどうかは、
+  前のノードにもよるので、ここでは述べない（`NodeRow.typeFault`）。 -/
   | supported
   /-- The compiled definition of the node does not resolve.
 
   意味: このノードのコンパイル済みの定義を解決できない（構文や参照を解釈できない）ため、範囲外。 -/
   | unresolved
-  /-- ORDER BY or LIMIT: no formal semantics.
-
-  意味: このノードのクエリ（作成のクエリまたは増分クエリ）が ORDER BY や LIMIT のように行の
-  順序に依存し、形式的な意味を与えられないため、範囲外。 -/
-  | orderDependent
-  /-- The calls — function, `SAFE.` flag and resolved signature — without a usable
-  registry entry.
-
-  意味: このノードのクエリが、関数の登録簿に使える項目のない関数呼び出しを含むため、範囲外。
-  該当する呼び出し（関数と、解決された引数・戻り値の型）の一覧 `calls` を持つ。
-  例: 登録簿に項目のない `REGEXP_EXTRACT(STRING, STRING)` の呼び出し。 -/
-  | unsupportedCalls (calls : List (FnRef × Signature))
   /-- The update method of the incremental node has no formal meaning; `method` is the
   name the artifact gives it.
 
@@ -2633,131 +2634,33 @@ inductive NodeSupport where
 
 /-- 意味: パイプラインのノード一つ（コンパイル済みの定義）が形式化の範囲内かどうか、範囲外なら
 その理由を決める関数。定義を解決できなければ「未解決」、更新方式に意味が定められていなければ
-その方式の名前、どれかのクエリが行の順序に依存すれば「順序依存」、登録簿に使える項目のない
-関数呼び出しがあればその一覧、どれでもなければ「対応」。
+その方式の名前、どちらでもなければ「対応」。
 
-例: `SELECT ... ORDER BY amount LIMIT 10` を含むノードは「順序依存」。更新方式が
-`insert_overwrite` の増分更新のノードは「更新方式が対応範囲外（insert_overwrite）」。 -/
+例: 更新方式が `insert_overwrite` の増分更新のノードは「更新方式が対応範囲外（insert_overwrite）」。 -/
 def nodeSupport (c : Checkers) (sql : Digest) : NodeSupport :=
   match c.resolve sql with
   | none => .unresolved
   | some P =>
     match P.unsupportedMethod with
     | some name => .unsupportedUpdate name
-    | none =>
-      if ∀ q ∈ P.queries, q.OrderFree then
-        match (P.queries.flatMap (·.calls)).filter fun x => (c.registry.entry x.1 x.2).isNone with
-        | [] => .supported
-        | x :: xs => .unsupportedCalls (x :: xs)
-      else .orderDependent
+    | none => .supported
 
-/-- A node definition lowers exactly if every one of its queries does. -/
-theorem lowerP_isSome_iff (g : Registry) (P : NodeProgram Query) :
-    (lowerP g P).isSome = true ↔ ∀ q ∈ P.queries, (lowerQ g q).isSome = true := by
-  constructor
-  · intro h q hq
-    obtain ⟨P', hP'⟩ := Option.isSome_iff_exists.1 h
-    obtain ⟨p, hp⟩ := NodeProgram.mapM_queries hP' q hq
-    simp [hp]
-  · intro h
-    cases hl : lowerP g P with
-    | some _ => rfl
-    | none =>
-      obtain ⟨q, hq, hn⟩ := NodeProgram.mapM_none hl
-      have := h q hq
-      rw [hn] at this
-      cases this
+/-- 題名: ノードが対応済みと報告されるのは、その定義を解決でき、更新方式に意味があるとき、かつそのときに限る
 
-/-- 題名: ノードが対応済みと報告されるのは、その定義を解決でき、更新方式に意味があり、そのクエリをすべて変換できるとき、かつそのときに限る
-
-**The classification is total and exact**: a node is reported as supported exactly
-when its definition resolves, its update method has a formal meaning, and every one of
-its queries lowers.
+**The classification is total and exact.**
 
 変数:
-* `c` — 信頼する検査器一式（SQL の解決と関数の登録簿を含む）。例: 製品に組み込まれた検査器
+* `c` — 信頼する検査器一式（SQL の解決と外部の処理の契約を含む）。例: 製品に組み込まれた検査器
 * `sql` — ノードのコンパイル済みの定義を指す識別子（ダイジェスト）。例: ノード stg_orders の定義のダイジェスト
-* `P` — その定義を解決して得られたノードの定義。例: `SELECT order_id, amount FROM raw_orders` を解釈したクエリだけを持つ定義
+* `P` — その定義を解決して得られたノードの定義。例: `SELECT order_id, amount FROM raw_orders` を解釈した文だけを持つ定義
 -/
 theorem nodeSupport_supported_iff (c : Checkers) (sql : Digest) :
-    nodeSupport c sql = .supported ↔
-      ∃ P, c.resolve sql = some P ∧ P.methodSupported = true ∧
-        (lowerP c.registry P).isSome = true := by
+    nodeSupport c sql = .supported ↔ ∃ P, c.resolve sql = some P ∧ P.methodSupported = true := by
   unfold nodeSupport
-  cases hq : c.resolve sql with
+  cases c.resolve sql with
   | none => simp
-  | some P =>
-    simp only [Option.some.injEq, exists_eq_left', lowerP_isSome_iff, lowerQ_isSome_iff,
-      NodeProgram.methodSupported]
-    cases hm : P.unsupportedMethod with
-    | some name => simp
-    | none =>
-      simp only [Option.isNone_none, true_and]
-      by_cases hof : ∀ q ∈ P.queries, q.OrderFree
-      · rw [ite_eq_left hof]
-        cases hf : (P.queries.flatMap (·.calls)).filter
-            fun x => (c.registry.entry x.1 x.2).isNone with
-        | nil =>
-          simp only [true_iff]
-          intro q hq'
-          refine ⟨hof q hq', fun x hx => ?_⟩
-          have hx' := List.filter_eq_nil_iff.1 hf x (List.mem_flatMap.2 ⟨q, hq', hx⟩)
-          cases he : c.registry.entry x.1 x.2 with
-          | none => simp [he] at hx'
-          | some _ => rfl
-        | cons y ys =>
-          simp only [reduceCtorEq, false_iff]
-          intro hall
-          have hy : y ∈ (P.queries.flatMap (·.calls)).filter
-              fun x => (c.registry.entry x.1 x.2).isNone := by
-            rw [hf]; exact List.mem_cons_self
-          obtain ⟨hy1, hy2⟩ := List.mem_filter.1 hy
-          obtain ⟨q, hq', hyq⟩ := List.mem_flatMap.1 hy1
-          rw [Option.isNone_iff_eq_none] at hy2
-          have := (hall q hq').2 y hyq
-          rw [hy2] at this
-          cases this
-      · rw [ite_eq_right hof]
-        simp only [reduceCtorEq, false_iff]
-        exact fun hall => hof fun q hq' => (hall q hq').1
+  | some P => cases hm : P.unsupportedMethod <;> simp [NodeProgram.methodSupported, hm]
 
-/-- 題名: ノードの報告が「定義の無い関数呼び出し」なら、挙げられた呼び出しは、そのノードのクエリにあって登録簿に定義の無い呼び出しのちょうど全体である
-
-The calls reported for a node are exactly the calls of its queries without a usable
-entry.
-
-変数:
-* `c` — 信頼する検査器一式（SQL の解決と関数の登録簿を含む）。例: 製品に組み込まれた検査器
-* `sql` — ノードのコンパイル済みの定義を指す識別子（ダイジェスト）。例: ノード stg_orders の定義のダイジェスト
-* `calls` — そのノードについて「対応していない呼び出し」として報告された一覧。例: `REGEXP_EXTRACT(STRING, STRING)` の呼び出し一件
-* `P` — その定義を解決して得られたノードの定義。例: `SELECT REGEXP_EXTRACT(code, '[0-9]+') FROM raw_orders` を解釈したクエリを持つ定義
-* `q` — そのノードの定義に含まれるクエリ（作成のクエリまたは増分クエリ）。例: その作成のクエリ
-* `x` — 任意の関数呼び出し（関数と、解決された引数・戻り値の型の組）。例: `REGEXP_EXTRACT(STRING, STRING)`
--/
-theorem mem_unsupportedCalls (c : Checkers) (sql : Digest) (calls : List (FnRef × Signature))
-    (h : nodeSupport c sql = .unsupportedCalls calls) :
-    ∃ P, c.resolve sql = some P ∧ P.methodSupported = true ∧ (∀ q ∈ P.queries, q.OrderFree) ∧
-      ∀ x, x ∈ calls ↔ (∃ q ∈ P.queries, x ∈ q.calls) ∧ c.registry.entry x.1 x.2 = none := by
-  unfold nodeSupport at h
-  cases hq : c.resolve sql with
-  | none => simp [hq] at h
-  | some P =>
-    simp only [hq] at h
-    cases hm : P.unsupportedMethod with
-    | some name => simp [hm] at h
-    | none =>
-      simp only [hm] at h
-      by_cases hof : ∀ q ∈ P.queries, q.OrderFree
-      · rw [ite_eq_left hof] at h
-        cases hf : (P.queries.flatMap (·.calls)).filter
-            fun x => (c.registry.entry x.1 x.2).isNone with
-        | nil => simp [hf] at h
-        | cons y ys =>
-          simp only [hf, NodeSupport.unsupportedCalls.injEq] at h
-          refine ⟨P, rfl, by simp [NodeProgram.methodSupported, hm], hof, fun x => ?_⟩
-          rw [← h, ← hf, List.mem_filter, Option.isNone_iff_eq_none, List.mem_flatMap]
-      · rw [ite_eq_right hof] at h
-        cases h
 /-- 題名: ノードが「解決できない」と報告されるのは、その SQL の定義を解決できないとき、かつそのときに限る -/
 
 theorem nodeSupport_unresolved_iff (c : Checkers) (sql : Digest) :
@@ -2765,13 +2668,7 @@ theorem nodeSupport_unresolved_iff (c : Checkers) (sql : Digest) :
   unfold nodeSupport
   cases c.resolve sql with
   | none => simp
-  | some P =>
-    simp only [reduceCtorEq, iff_false]
-    split
-    · simp
-    · split
-      · split <;> simp
-      · simp
+  | some P => cases hm : P.unsupportedMethod <;> simp [hm]
 
 /-- 題名: ノードが「対応していない更新方式」と報告されるのは、その定義を解決でき、意味の定められていない更新方式を宣言しているとき、かつそのときに限る
 
@@ -2780,7 +2677,7 @@ resolves and its update method has no formal meaning; the name is the one the ar
 gives.
 
 変数:
-* `c` — 信頼する検査器一式（SQL の解決と関数の登録簿を含む）。例: 製品に組み込まれた検査器
+* `c` — 信頼する検査器一式（SQL の解決と外部の処理の契約を含む）。例: 製品に組み込まれた検査器
 * `sql` — ノードのコンパイル済みの定義を指す識別子（ダイジェスト）。例: ノード sales_daily の定義のダイジェスト
 * `name` — 成果物に書かれている更新方式の名前。例: "insert_overwrite"
 * `P` — その定義を解決して得られたノードの定義。例: 更新方式が `insert_overwrite` の増分更新のノードの定義 -/
@@ -2790,25 +2687,17 @@ theorem nodeSupport_unsupportedUpdate_iff (c : Checkers) (sql : Digest) (name : 
   unfold nodeSupport
   cases c.resolve sql with
   | none => simp
-  | some P =>
-    simp only [Option.some.injEq, exists_eq_left']
-    cases hm : P.unsupportedMethod with
-    | some name' => simp
-    | none =>
-      simp only [reduceCtorEq, iff_false]
-      split
-      · split <;> simp
-      · simp
+  | some P => cases hm : P.unsupportedMethod <;> simp [hm]
 
 /-- 意味: 検証報告書の中で、パイプラインのノード一つを表す行。ノードの名前、コンパイル済みの
 定義の識別子、形式化の範囲内かどうか（範囲外ならその理由）を持つ。
 
-例: ノード `stg_orders` が ORDER BY を含むため「順序依存」と報告される行。 -/
+例: ノード `stg_orders` が「対応」で、契約の無い関数を呼ぶために型が付かないと報告される行。 -/
 structure NodeRow where
   name : String
   sql : Digest
-  /-- 意味: このノードが形式化の範囲内かどうか。範囲外なら、未解決・順序依存・対応していない
-  関数呼び出し・意味の定められていない更新方式のどれが理由か。 -/
+  /-- 意味: このノードが形式化の範囲内かどうか。範囲外なら、未解決・意味の定められていない
+  更新方式のどちらが理由か。 -/
   support : NodeSupport
   /-- The reason why the typing of the closure fails at this node, if the closure is ill
   typed and this is the first node, in dependency order, at which typing fails.
@@ -2833,7 +2722,7 @@ structure NodeRow where
 def closureTypeCulprit (c : Checkers) (v : VersionIdentity) : Option (String × TypeFault) :=
   if closureStatus c v = .illTyped then
     (pipelineNodes c.resolve v.closure).bind fun ns =>
-      typeCulprit c.registry (c.catalog v.compiledArtifact) ns
+      typeCulprit c.typeOf (c.catalog v.compiledArtifact) ns
   else none
 
 /-- 意味: 依存閉包の項目一つ（ノード名と定義の識別子）から、報告のノードの行を作る。
@@ -2912,78 +2801,50 @@ theorem pipelineNodes_some {α : Type} (resolve : Digest → Option α) :
           · obtain ⟨x, hx, hx1, hx2⟩ := h2 nq hnq
             exact ⟨x, List.mem_cons_of_mem _ hx, hx1, hx2⟩
 
-theorem lowerDag_none (g : Registry) :
-    ∀ ns : List (String × NodeProgram Query), lowerDag g ns = none →
-      ∃ np ∈ ns, lowerP g np.2 = none
-  | [], h => by simp [lowerDag] at h
-  | (n, q) :: rest, h => by
-    cases hq : lowerP g q with
-    | none => exact ⟨(n, q), List.mem_cons_self, hq⟩
-    | some p =>
-      cases hr : lowerDag g rest with
-      | none =>
-        obtain ⟨x, hx, hxn⟩ := lowerDag_none g rest hr
-        exact ⟨x, List.mem_cons_of_mem _ hx, hxn⟩
-      | some ps => simp [lowerDag, hq, hr] at h
-
 /-- 題名: 依存閉包が対応範囲内なら、報告のノードの行はどれも対応済みである
 
 A supported closure has no node reported as unsupported.
 
 変数:
-* `c` — 信頼する検査器一式（SQL の解決と関数の登録簿を含む）。例: 製品に組み込まれた検査器
+* `c` — 信頼する検査器一式（SQL の解決と外部の処理の契約を含む）。例: 製品に組み込まれた検査器
 * `v` — 実装の版（コンパイル済み成果物と、最終テーブルが依存する全ノードの定義を特定するもの）。例: sales_daily の実装の版 v12
 * `row` — その版について報告されるノードの行の任意の一つ。例: ノード stg_orders の行
 -/
 theorem closure_supported_nodes (c : Checkers) (v : VersionIdentity)
     (h : closureStatus c v = .supported) : ∀ row ∈ nodeRows c v, row.support = .supported := by
-  obtain ⟨ns, plans, _, hns, hlow, _, hms⟩ := (closureStatus_supported_iff c v).1 h
+  obtain ⟨ns, _, hns, _, hms⟩ := (closureStatus_supported_iff c v).1 h
   intro row hrow
   obtain ⟨nd, hnd, rfl⟩ := List.mem_map.1 hrow
   obtain ⟨P, hq, hm⟩ := (pipelineNodes_some c.resolve v.closure ns hns).1 nd hnd
-  refine (nodeSupport_supported_iff c nd.2).2 ⟨P, hq, hms _ hm, ?_⟩
-  refine (lowerP_isSome_iff _ _).2 fun q hq' => ?_
-  obtain ⟨p, hp⟩ := lowerDag_mem hlow (nd.1, P) hm q hq'
-  simp [hp]
+  exact (nodeSupport_supported_iff c nd.2).2 ⟨P, hq, hms _ hm⟩
 
-/-- 題名: 依存閉包が解決できない、変換できない、更新方式に意味が無いという状態なら、それぞれ、その原因の種類を持つノードの行が報告にある
+/-- 題名: 依存閉包が解決できない、更新方式に意味が無いという状態なら、それぞれ、その原因の種類を持つノードの行が報告にある
 
 **An unsupported closure is located**: if the closure does not resolve, a node is
-reported as unresolved; if it does not lower, a node is reported as order dependent or
-with the calls that have no usable entry; if an update method has no formal meaning, a
-node is reported with the name of that method.
+reported as unresolved; if an update method has no formal meaning, a node is reported with
+the name of that method. A statement without a type is located by `closure_illTyped_located`.
 
 変数:
-* `c` — 信頼する検査器一式（SQL の解決と関数の登録簿を含む）。例: 製品に組み込まれた検査器
+* `c` — 信頼する検査器一式（SQL の解決と外部の処理の契約を含む）。例: 製品に組み込まれた検査器
 * `v` — 実装の版（コンパイル済み成果物と、最終テーブルが依存する全ノードの定義を特定するもの）。例: sales_daily の実装の版 v12
 * `row` — 「未解決」と報告されるノードの行。例: SQL を解釈できなかったノード stg_orders の行
-* `row#2` — 「順序依存」または「対応していない呼び出しあり」と報告されるノードの行。例: ORDER BY を含むノード top_customers の行
-* `calls` — そのノードについて報告される、対応していない関数呼び出しの一覧。例: `REGEXP_EXTRACT(STRING, STRING)` の呼び出し一件
-* `row#3` — 「更新方式が対応範囲外」と報告されるノードの行。例: 更新方式が `insert_overwrite` の増分更新のノード sales_daily の行
+* `row#2` — 「更新方式が対応範囲外」と報告されるノードの行。例: 更新方式が `insert_overwrite` の増分更新のノード sales_daily の行
 * `name` — そのノードについて報告される、成果物に書かれた更新方式の名前。例: "insert_overwrite"
 -/
 theorem closure_unsupported_located (c : Checkers) (v : VersionIdentity) :
     (closureStatus c v = .unresolved → ∃ row ∈ nodeRows c v, row.support = .unresolved) ∧
-    (closureStatus c v = .notLowerable →
-      ∃ row ∈ nodeRows c v, row.support = .orderDependent ∨
-        ∃ calls, row.support = .unsupportedCalls calls) ∧
     (closureStatus c v = .unsupportedUpdate →
       ∃ row ∈ nodeRows c v, ∃ name, row.support = .unsupportedUpdate name) := by
   unfold closureStatus
   cases hns : pipelineNodes c.resolve v.closure with
   | none =>
-    refine ⟨fun _ => ?_, fun h => (by cases h), fun h => (by cases h)⟩
+    refine ⟨fun _ => ?_, fun h => (by cases h)⟩
     obtain ⟨nd, hnd, hq⟩ := pipelineNodes_none c.resolve v.closure hns
-    exact ⟨nodeRow c v nd, List.mem_map.2 ⟨nd, hnd, rfl⟩,
-      by simp [nodeRow, nodeSupport, hq]⟩
+    exact ⟨nodeRow c v nd, List.mem_map.2 ⟨nd, hnd, rfl⟩, by simp [nodeRow, nodeSupport, hq]⟩
   | some ns =>
     by_cases hm : ns.all (fun np => np.2.methodSupported) = false
-    · refine ⟨fun h => (by simp [hm] at h), fun h => (by simp [hm] at h), fun _ => ?_⟩
-      have hex : ∃ np ∈ ns, np.2.methodSupported = false := by
-        have := List.all_eq_false.1 hm
-        obtain ⟨np, hnp, hf⟩ := this
-        exact ⟨np, hnp, by simpa using hf⟩
-      obtain ⟨np, hnp, hf⟩ := hex
+    · refine ⟨fun h => (by simp [hm] at h), fun _ => ?_⟩
+      obtain ⟨np, hnp, hf⟩ := List.all_eq_false.1 hm
       obtain ⟨nd, hnd, _, hq⟩ := (pipelineNodes_some c.resolve v.closure ns hns).2 np hnp
       cases hu : np.2.unsupportedMethod with
       | none => simp [NodeProgram.methodSupported, hu] at hf
@@ -2991,41 +2852,13 @@ theorem closure_unsupported_located (c : Checkers) (v : VersionIdentity) :
         exact ⟨nodeRow c v nd, List.mem_map.2 ⟨nd, hnd, rfl⟩, name,
           (nodeSupport_unsupportedUpdate_iff c nd.2 name).2 ⟨np.2, hq, hu⟩⟩
     · have hm' : ns.all (fun np => np.2.methodSupported) = true := by simpa using hm
-      have hall : ∀ np ∈ ns, np.2.methodSupported = true := List.all_eq_true.1 hm'
-      cases hl : lowerDag c.registry ns with
-      | some plans =>
-        cases ht : typeDag c.registry (c.catalog v.compiledArtifact) ns <;> simp [hm', hl, ht]
-      | none =>
-        refine ⟨fun h => (by simp [hm', hl] at h), fun _ => ?_, fun h => (by simp [hm', hl] at h)⟩
-        obtain ⟨np, hnp, hlq⟩ := lowerDag_none c.registry ns hl
-        obtain ⟨nd, hnd, _, hq⟩ := (pipelineNodes_some c.resolve v.closure ns hns).2 np hnp
-        refine ⟨nodeRow c v nd, List.mem_map.2 ⟨nd, hnd, rfl⟩, ?_⟩
-        have hnot : nodeSupport c nd.2 ≠ .supported := by
-          intro hsup
-          obtain ⟨P, hq', _, hsome⟩ := (nodeSupport_supported_iff c nd.2).1 hsup
-          rw [hq] at hq'
-          cases hq'
-          rw [hlq] at hsome
-          cases hsome
-        cases hsup : nodeSupport c nd.2 with
-        | supported => exact absurd hsup hnot
-        | unresolved =>
-          rw [(nodeSupport_unresolved_iff c nd.2).1 hsup] at hq
-          cases hq
-        | orderDependent => exact Or.inl hsup
-        | unsupportedCalls calls => exact Or.inr ⟨calls, hsup⟩
-        | unsupportedUpdate name =>
-          obtain ⟨P, hq', hu⟩ := (nodeSupport_unsupportedUpdate_iff c nd.2 name).1 hsup
-          rw [hq] at hq'
-          cases hq'
-          have := hall np hnp
-          simp [NodeProgram.methodSupported, hu] at this
+      cases ht : typeDag c.typeOf (c.catalog v.compiledArtifact) ns <;> simp [hm', ht]
 
 /-- The closure is "ill typed" exactly when it resolves and its typing fails. -/
 theorem closureStatus_illTyped (c : Checkers) (v : VersionIdentity)
     (h : closureStatus c v = .illTyped) :
     ∃ ns, pipelineNodes c.resolve v.closure = some ns ∧
-      typeDag c.registry (c.catalog v.compiledArtifact) ns = none := by
+      typeDag c.typeOf (c.catalog v.compiledArtifact) ns = none := by
   unfold closureStatus at h
   cases hns : pipelineNodes c.resolve v.closure with
   | none => simp [hns] at h
@@ -3034,11 +2867,9 @@ theorem closureStatus_illTyped (c : Checkers) (v : VersionIdentity)
     split at h
     · cases h
     · split at h
+      · rename_i ht
+        exact ⟨ns, rfl, by simpa using ht⟩
       · cases h
-      · split at h
-        · rename_i ht
-          exact ⟨ns, rfl, by simpa using ht⟩
-        · cases h
 
 /-- 題名: 依存閉包の型が合わないのは原因のノードがあるとき、かつそのときに限り、原因のノードとその型の誤りは、報告のノードの行のうち型の誤りを持つただ 1 つの行に示される
 
@@ -3060,7 +2891,7 @@ nodes before it.
 のいずれかである。原因のノードより後のノードについては何も述べない（型付けを行っていない）。
 
 変数:
-* `c` — 信頼する検査器一式（SQL の解決、関数の登録簿、カタログの読取りを含む）。例: 製品に組み込まれた検査器
+* `c` — 信頼する検査器一式（SQL の解決、外部の処理の契約、カタログの読取りを含む）。例: 製品に組み込まれた検査器
 * `v` — 実装の版。例: sales_daily の実装の版 v12
 * `x` — 原因のノードの名前と理由の組。例: （`mart.sales`、「増分クエリ」）
 * `n` — 原因のノードの名前。例: `mart.sales`
@@ -3079,11 +2910,11 @@ theorem closure_illTyped_located (c : Checkers) (v : VersionIdentity) :
         row.name = n ∧ row.typeFault = some f) ∧
       ∃ ns pre P post cat', pipelineNodes c.resolve v.closure = some ns ∧
         ns = pre ++ (n, P) :: post ∧
-        typeDag c.registry (c.catalog v.compiledArtifact) pre = some cat' ∧
-        typeNode c.registry cat' n P = .error f := by
+        typeDag c.typeOf (c.catalog v.compiledArtifact) pre = some cat' ∧
+        typeNode c.typeOf cat' n P = .error f := by
   refine ⟨⟨fun h => ?_, fun ⟨x, hx⟩ => ?_⟩, fun n f hc => ?_⟩
   · obtain ⟨ns, hns, ht⟩ := closureStatus_illTyped c v h
-    obtain ⟨x, hx⟩ := (typeDag_none_iff_culprit c.registry ns _).1 ht
+    obtain ⟨x, hx⟩ := (typeDag_none_iff_culprit c.typeOf ns _).1 ht
     exact ⟨x, by simp [closureTypeCulprit, h, hns, hx]⟩
   · unfold closureTypeCulprit at hx
     by_cases hs : closureStatus c v = .illTyped
@@ -3094,10 +2925,10 @@ theorem closure_illTyped_located (c : Checkers) (v : VersionIdentity) :
       · exact hs
       · simp [closureTypeCulprit, hs] at hc
     obtain ⟨ns, hns, _⟩ := closureStatus_illTyped c v hs
-    have hcul : typeCulprit c.registry (c.catalog v.compiledArtifact) ns = some (n, f) := by
+    have hcul : typeCulprit c.typeOf (c.catalog v.compiledArtifact) ns = some (n, f) := by
       simpa [closureTypeCulprit, hs, hns] using hc
     obtain ⟨pre, P, post, cat', hsplit, hpre, hfail⟩ :=
-      typeCulprit_spec c.registry ns _ n f hcul
+      typeCulprit_spec c.typeOf ns _ n f hcul
     have hmem : (n, P) ∈ ns := by rw [hsplit]; simp
     obtain ⟨nd, hnd, hname, _⟩ := (pipelineNodes_some c.resolve v.closure ns hns).2 (n, P) hmem
     refine ⟨⟨nodeRow c v nd, List.mem_map.2 ⟨nd, hnd, rfl⟩, hname, ?_⟩, fun row hrow hsome => ?_,
@@ -3151,6 +2982,8 @@ structure AssumptionRow where
   /-- 意味: その前提が対象テーブルに対して何についての前提か（初期状態、更新前の状態、ほかの
   入力）。定義が無ければ「なし」。 -/
   about : Option AssumptionAbout
+  /-- 意味: その前提の出どころ（作成者、入力のスキーマ、実行環境、外部の処理の契約）。定義が無ければ「なし」。 -/
+  origin : Option PremiseOrigin := none
   /-- 意味: 今回の検証での使用の区分（外部確認が必要、今回の証明では未使用、使用状況が確定して
   いない）。 -/
   use : AssumptionUse
@@ -3160,7 +2993,7 @@ structure AssumptionRow where
 
 例: 前提 A1 について、宣言したテーブル `raw.orders`、区分「ほかの入力」「外部確認が必要」の行。 -/
 def assumptionRow (c : Checkers) (r : Request) (a : String × Digest) : AssumptionRow :=
-  ⟨a, ((c.lib.assume a).map (·.declared)).getD [], aboutOf c r a, assumptionUse c r a⟩
+  ⟨a, ((c.lib.assume a).map (·.declared)).getD [], aboutOf c r a, originOf c a, assumptionUse c r a⟩
 
 /-- Something the report names as to be confirmed outside: about the world outside the
 verified closure or about the fidelity of the model. Flowtract cannot establish it. It is
@@ -3202,7 +3035,7 @@ if the closure cannot be resolved or is not well typed. Column names are not pro
 与えるまで「提供されていない」とする（作らない）。 -/
 def closureExpectedTables (c : Checkers) (v : VersionIdentity) : Option (List ExpectedTable) :=
   match pipelineNodes c.resolve v.closure with
-  | some ns => expectedTables c.registry (fun _ => none) (c.catalog v.compiledArtifact) ns
+  | some ns => expectedTables c.typeOf (fun _ => none) (c.catalog v.compiledArtifact) ns
   | none => none
 
 /-- The nodes of the graph outside the closure that are not supported nodes, each with its
@@ -3266,14 +3099,10 @@ structure Report where
   反例は、ここには並ばず、矛盾の診断にだけ現れる。 -/
   refutations : List Review.Refutation
   /-- 意味: 検証した実装の版のパイプライン全体（依存閉包）が形式化の範囲内かどうか。範囲外なら
-  未解決・変換不可・型が合わないのどれか。 -/
+  未解決・更新方式に意味が無い・型が合わないのどれか。 -/
   closure : ClosureStatus
   /-- 意味: 依存閉包のノードそれぞれの行（形式化の範囲内か、範囲外ならその理由）。 -/
   nodes : List NodeRow
-  /-- 意味: 関数の登録簿の対応表（関数ごと）。どの SQL 関数がどこまで形式化されているか。 -/
-  functions : List FnSupport
-  /-- 意味: 関数の登録簿の対応表（引数・戻り値の型の組み合わせごと）。 -/
-  signatures : List SupportRecord
   /-- Every assumption the specification states. Which of them the accepted proofs use —
   those are to be confirmed outside — is in `assumptionRows`.
 
@@ -3351,8 +3180,6 @@ def mkReport (c : Checkers) (r : Request) : Report :=
     refutations := Review.refutations c r
     closure := closureStatus c r.impl.version
     nodes := nodeRows c r.impl.version
-    functions := c.registry.functionTable
-    signatures := c.registry.supportTable
     assumptions := r.spec.allAssumptions
     assumptionRows := r.spec.allAssumptions.map (assumptionRow c r)
     unformalized := r.spec.unformalized
@@ -4009,7 +3836,7 @@ theorem report_ignores_unformalized (c : Checkers) (r : Request) (u : List Strin
   have hrow : assumptionRow { c with spec := read }
       { r with spec := { r.spec with unformalized := u } } = assumptionRow c r := by
     funext a
-    show (⟨a, ((c.lib.assume a).map (·.declared)).getD [], aboutOf c r a,
+    show (⟨a, ((c.lib.assume a).map (·.declared)).getD [], aboutOf c r a, originOf c a,
       if r.spec.propositions.any (fun p => (rowUsed c r p).contains a) then .needsConfirmation
       else if verify { c with spec := read } { r with spec := { r.spec with unformalized := u } }
         then .unused
@@ -4024,32 +3851,6 @@ theorem report_ignores_unformalized (c : Checkers) (r : Request) (u : List Strin
     unformalized := u } : Report) = _
   rw [hc, hrow]
   rfl
-
-/-- 題名: 検証報告の対応表は登録簿の対応表そのもので、どの行も製品の実装済み・対応済みと示さず、関数を完全対応と示すのはレビューの記録があるときだけである
-
-The support tables of the report are the tables of the registry. No entry is shown as
-implemented or as shown-supported by the product, and a function is shown as fully
-formalized only with a record of the review of its completeness.
-
-変数:
-* `c` — 信頼する検査器一式（証明の再検査、SQL の解決などを行う部品）。例: 製品に組み込まれた検査器
-* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
-* `x` — 対応表の項目の任意の一つ。例: 関数 ABS の、整数を受け取る型の組み合わせの項目
-* `rec` — 完全な形式化を確認した記録。例: 公式仕様と照らして確認した記録 -/
-theorem mkReport_support (c : Checkers) (r : Request) :
-    (mkReport c r).signatures = c.registry.supportTable ∧
-    (mkReport c r).functions = c.registry.functionTable ∧
-    (∀ x ∈ (mkReport c r).signatures,
-      x.implemented = false ∧ x.shownSupported = false) ∧
-    ∀ x ∈ (mkReport c r).functions,
-      x.implemented = false ∧ x.implProved = false ∧
-      (x.level = .full → ∃ rec, x.completeness = .reviewed rec) :=
-  ⟨rfl, rfl, fun x hx =>
-    ⟨(c.registry.supportTable_not_implemented x hx).1,
-      (c.registry.supportTable_not_implemented x hx).2.2⟩,
-    fun x hx => ⟨(c.registry.functionTable_not_implemented x hx).1,
-      (c.registry.functionTable_not_implemented x hx).2,
-      fun hl => (c.registry.functionTable_full x hx hl).1⟩⟩
 
 /-! ### The exit class of a report -/
 

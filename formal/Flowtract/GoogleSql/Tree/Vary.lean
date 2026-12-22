@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Core.Rel
+import Flowtract.GoogleSql.Core.Permitted
 
 /-!
 # Flowtract.GoogleSql.Tree.Vary — worlds in which a call answers like another call
@@ -8,7 +8,7 @@ core numbers the calls by their place in the plan. To find a run of the core for
 the tree, the answers have to be handed to the places. This file shows that this is possible
 without leaving the declared contracts (`World.Varies.conforms`), and that worlds chosen for the
 parts of a plan can be put together (`World.glue`), because a plan asks the world only at places
-below its own (`Rel.den_local`).
+below its own (`Rel.den_agree`).
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -90,7 +90,7 @@ theorem World.move_ext {w : World} {s : Site} {σ : Nat → Site} {i : Nat} (h :
 theorem AggFn.run_agree {w w' : World} {s : Site} (h : w.Agree s w') (ord : Shuffle Row) (rows : List Row) :
     ∀ f : AggFn, f.run w' s ord rows = f.run w s ord rows
   | .ext f consts => by simp only [AggFn.run, h.here]
-  | .countStar | .count | .countDistinct | .sum | .min | .max | .anyValue | .arrayAgg => rfl
+  | .countStar | .count | .countDistinct | .sum | .min | .max | .anyValue | .arrayAgg | .arrayAggBy _ _ | .stringAgg _ _ _ => rfl
 
 theorem WinFn.run_agree {w w' : World} {s : Site} (h : w.Agree s w') (ord : Shuffle Row) (rows : List Row) (i : Nat) :
     ∀ f : WinFn, f.run w' s ord rows i = f.run w s ord rows i
@@ -99,44 +99,8 @@ theorem WinFn.run_agree {w w' : World} {s : Site} (h : w.Agree s w') (ord : Shuf
   | .rowNumber | .lag | .lead | .sumRows => rfl
 
 /-- **A plan asks the world only at and below its own place.** -/
-theorem Rel.den_local (db : Database) : ∀ (q : Rel) {w w' : World} (ch : Choice) {s : Site} (_ : w.Agree s w') (out : Cells),
-    q.den w' db ch s out = q.den w db ch s out
-  | .scan _, _, _, _, _, _, _ | .values _ _, _, _, _, _, _, _ => by unfold Rel.den; rfl
-  | .filter p q, _, _, ch, _, h, out => by simp only [Rel.den, h.1, q.den_local db (ch.kid 0) h]
-  | .project es q, _, _, ch, _, h, out => by simp only [Rel.den, h.1, q.den_local db (ch.kid 0) (h.at 0)]
-  | .join k wl wr on l r, _, _, ch, _, h, out => by
-    simp only [Rel.den, h.1, l.den_local db (ch.kid 0) (h.at 0), r.den_local db (ch.kid 1) (h.at 1)]
-  | .agg keys aggs q, w, w', ch, s, h, out => by
-    have : aggSpec w' aggs ch s out = aggSpec w aggs ch s out := by
-      unfold aggSpec
-      simp only [h.1]
-      refine List.map_congr_left fun a _ => ?_
-      simp only [Prod.mk.injEq, true_and]
-      funext i rows
-      exact AggFn.run_agree ((h.at _).at _) _ _ _
-    simp only [Rel.den, h.1, this, q.den_local db (ch.kid 0) (h.at 0)]
-  | .window part order f args q, w, w', ch, s, h, out => by
-    have : winRun w' f ch s = winRun w f ch s := by
-      funext j rows i; exact WinFn.run_agree ((h.at _).at _) _ _ _ _
-    simp only [Rel.den, h.1, this, q.den_local db (ch.kid 0) (h.at 0)]
-  | .unnest e outer q, _, _, ch, _, h, out => by simp only [Rel.den, h.1, q.den_local db (ch.kid 0) (h.at 0)]
-  | .union l r, _, _, ch, _, h, out => by
-    simp only [Rel.den, l.den_local db (ch.kid 0) (h.at 0), r.den_local db (ch.kid 1) (h.at 1)]
-  | .distinct q, _, _, ch, _, h, out => by simp only [Rel.den, q.den_local db (ch.kid 0) (h.at 0)]
-  | .limit order n q, _, _, ch, _, h, out => by simp only [Rel.den, h.1, q.den_local db (ch.kid 0) (h.at 0)]
-  | .apply k n sub q, _, _, ch, _, h, out => by
-    simp only [Rel.den, q.den_local db (ch.kid 0) (h.at 0), sub.den_local db _ ((h.at 1).at _)]
-  | .call f consts args q, w, w', ch, s, h, out => by
-    have : ∀ i rows, extRun w' f consts s i rows = extRun w f consts s i rows := fun i rows => by
-      unfold extRun; rw [((h.at 1).at i).here]
-    simp only [Rel.den, h.1, this, q.den_local db (ch.kid 0) (h.at 0)]
-  | .rowwise f consts n q, w, w', ch, s, h, out => by
-    have : ∀ i rows, extRun w' f consts s i rows = extRun w f consts s i rows := fun i rows => by
-      unfold extRun; rw [((h.at 1).at i).here]
-    simp only [Rel.den, this, q.den_local db (ch.kid 0) (h.at 0)]
-  | .table f consts q, w, w', ch, s, h, out => by
-    have : tableRun w' f consts ch s = tableRun w f consts ch s := by
-      funext i rows; unfold tableRun extRun; rw [((h.at 1).at i).here]
-    simp only [Rel.den, this, q.den_local db (ch.kid 0) (h.at 0)]
+theorem Rel.den_agree (db : Database) (q : Rel) {w w' : World} (ch : Choice) {s : Site} (h : w.Agree s w') (out : Cells) :
+    q.den w' db ch s out = q.den w db ch s out :=
+  Rel.den_local h.1 db q ch s out fun t ⟨hn, l, e⟩ => h.2 t ⟨hn, l, e.symm⟩
 
 end Flowtract.GoogleSql.Core

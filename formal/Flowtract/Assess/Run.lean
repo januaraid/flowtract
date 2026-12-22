@@ -67,13 +67,14 @@ def proceed? (readMessage : Adapter.Answer → String) (options : List (String �
 
 /-- What the shell hands over.
 
-意味: シェルが渡すもの。打たれたままのオプション、成果物の内容、プロジェクトが宣言したスキーマの文書と
-その識別値（`--project` があるとき）、メタデータの値（`--metadata` があるとき。JSON として読めなければ、
+意味: シェルが渡すもの。打たれたままのオプション、成果物の内容、プロジェクトが宣言したスキーマの、定数の名前と
+文書とその識別値（`--project` があるとき）、外部の処理の契約の、定数の名前と文書とその識別値（あるとき）、メタデータの値（`--metadata` があるとき。JSON として読めなければ、
 その理由）、解析器の束と記述子集合。 -/
 structure Input where
   options : List (String × String)
   read : ReadInput
-  declared : Option (Json × String)
+  declared : Option (String × Json × String)
+  contracts : Option (String × Json × String) := none
   metadata : Option (Except String Json)
   bundle : Translate.Bundle
   descriptor : ByteArray
@@ -199,8 +200,8 @@ theorem order_covers {sha : ByteArray → String} {t : StepInput} {h : Adapter.R
   | some m =>
     exact List.mem_map.2 ⟨m, List.mem_filterMap.2 ⟨n.name, hl hS, hlook.trans hf⟩, by simpa using List.find?_some hf⟩
 
-theorem named (metadata : Std.HashMap String Schema.Table) {l : List (RawNode × Defect × List Defect)} {x : String}
-    (h : x ∈ l.map (·.1.name)) : x ∈ (l.map (defectiveReport metadata)).map (·.name) := by
+theorem named (contracts : List Translate.ContractDecl) (metadata : Std.HashMap String Schema.Table) {l : List (RawNode × Defect × List Defect)} {x : String}
+    (h : x ∈ l.map (·.1.name)) : x ∈ (l.map (defectiveReport contracts metadata)).map (·.name) := by
   rw [List.map_map]
   exact h
 
@@ -220,7 +221,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
       { framework := (inv.get .framework).getD "", dialect := (inv.get .dialect).getD ""
         engine := (inv.get .engine).getD "", target := "", format := "json", read
         schemas := .null, schemasSha256 := "", bundle := i.bundle, descriptor := i.descriptor
-        responses := [] }
+        responses := [], schemasConstant := (i.declared.map (·.1)).getD "", contracts := i.contracts }
     let recognised := Adapter.recognise read wantInc wantFr
     -- the nodes with a defect are set apart; what is left is judged by the rules of `read`
     let recognised' := recognised.map (withoutDefects read)
@@ -242,11 +243,11 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
         let declared : M (List Schema.Table) :=
           match i.declared with
           | none => .ok []
-          | some (doc, digest) =>
+          | some (_, doc, digest) =>
             (Translate.declaredSchemas sha { bare with schemas := doc, schemasSha256 := digest } content).map (·.1)
-        match declared with
-        | .error e => .error e
-        | .ok declared =>
+        match declared, Translate.contractsOf sha bare with
+        | .error e, _ | _, .error e => .error e
+        | .ok declared, .ok contracts =>
           let metadata : M Metadata.Read :=
             match i.metadata with
             | none => .ok {}
@@ -269,6 +270,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                 let project : Project :=
                   { content, look := shared.nodes.look, order, descriptors
                     schemas := tables.foldl (fun h t => h.insert t.table t) ∅
+                    contracts
                     nodeMetadata
                     graph := { nodes := content.nodes.map (Adapter.RawNode.toNode (fun _ => []) fun _ => "")
                                sources := content.sources } }
@@ -276,13 +278,13 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                     (target : Option String)
                     (covers : ∀ n ∈ all.nodes, (∀ t, target = some t → n.name ∈ reachableNodes given all t) →
                       n.name ∈ (names.filterMap shared.nodes.look).map (·.name) ∨
-                        n.name ∈ (defective.map (defectiveReport nodeMetadata)).map (·.name)) : M (Base sha) :=
+                        n.name ∈ (defective.map (defectiveReport contracts nodeMetadata)).map (·.name)) : M (Base sha) :=
                   .ok { inv, template, wantInc, wantFr, reading, recognised := hr, healthy, healthy_eq := rfl, shared, shared_eq := rfl, project
                         descriptors_eq := hd, nodes := names.filterMap shared.nodes.look
-                        defective := defective.map (defectiveReport nodeMetadata), given, target, schemaUse, covers }
+                        defective := defective.map (defectiveReport contracts nodeMetadata), given, target, schemaUse, covers }
                 match inv.get .target with
                 | none => done order parts.defective none fun n hn _ =>
-                    (healthy_covers read reading n hn).imp (fun h => order_covers ho order id h) (named nodeMetadata)
+                    (healthy_covers read reading n hn).imp (fun h => order_covers ho order id h) (named contracts nodeMetadata)
                 | some t =>
                   match (all.candidates t).eraseDups with
                   | [] =>
@@ -296,74 +298,19 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                             (Lookup.setOf_contains _ _).trans (List.contains_iff_mem.2 (hr x rfl))
                           (healthy_covers read reading n hn).imp
                             (fun h => order_covers ho _ (fun hS => List.mem_filter.2 ⟨hS, hin⟩) h)
-                            fun h => named nodeMetadata (let ⟨d, hd, he⟩ := List.mem_map.1 h
+                            fun h => named contracts nodeMetadata (let ⟨d, hd, he⟩ := List.mem_map.1 h
                               List.mem_map.2 ⟨d, List.mem_filter.2 ⟨hd, by rw [he]; exact hin⟩, he⟩)
                     else Translate.stopInput ("target " ++ x ++ " is a declared source, not a node of the pipeline")
                   | cs => Translate.stopInput ("target " ++ t ++ " is ambiguous: " ++ ", ".intercalate cs)
               | none, _ => Translate.stopFailed "the nodes could not be ordered by their dependencies"
               | _, .error e => Translate.stopFailed ("the descriptor set cannot be read: " ++ e)
 
-/-! ## The nodes, converted once -/
+/-! ## The diagnosis of a target -/
 
 /-- 意味: 変換が使った要求が、診断のあいだに実際に解析器へ送った要求と、バイト列として同じか（SHA-256 で
 比べる）。違えば、答えは別の要求への答えであり、その変換は使わない。 -/
 def asAsked (asked : Std.HashMap String String) (xs : List Translate.Exchange) : Bool :=
   xs.all fun x => asked[x.id]? == some x.requestSha256
-
-/-- The nodes of the project that convert, each converted once, with what is known of them.
-
-意味: 1 回だけ変換したノードの表。どの項目も、いまある答えでそのノードを変換したものであり、その要求は
-診断のあいだに実際に送ったものである。 -/
-structure Memo {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool) where
-  kept : Std.HashMap String Kept
-  faithful : Faithful sha b.project.descriptors pool (contentOf (.ok (b.healthy))) kept
-  same : ∀ (x : String) (k : Kept), kept[x]? = some k → asAsked asked k.exchanges = true
-
-/-- 意味: ノード 1 つを変換して、表に加える。変換できなければ、表は変わらない。 -/
-def Memo.add {sha : ByteArray → String} {b : Base sha} {asked : Std.HashMap String String} {pool : Pool}
-    (m : Memo b asked pool) (x : String) : Memo b asked pool :=
-  match hn : b.shared.nodes.look x with
-  | none => m
-  | some n =>
-    match tablesOf (b.project.schemas[·]?) m.kept n.declaredDeps with
-    | none => m
-    | some tables =>
-      match hk : keep sha b.project.descriptors pool (contentOf (.ok (b.healthy))) n tables with
-      | none => m
-      | some k =>
-        if hs : asAsked asked k.exchanges = true then
-          { kept := m.kept.insert x k
-            faithful := by
-              intro y k' h
-              rw [Std.HashMap.getElem?_insert] at h
-              split at h
-              · rename_i he
-                cases h
-                have he : x = y := by simpa using he
-                subst he
-                obtain ⟨_, h1, h2⟩ := keep_facts hk
-                rw [b.shared_eq] at hn
-                have hn' : (contentOf (.ok (b.healthy))).nodes.find? (·.name == x) = some n := by
-                  rw [← hn]; exact (congrFun (Nodes.of_look _) x).symm
-                rw [h1, h2]
-                exact ⟨by simpa using List.find?_some hn', hn', hk⟩
-              · exact m.faithful y k' h
-            same := by
-              intro y k' h
-              rw [Std.HashMap.getElem?_insert] at h
-              split at h
-              · cases h; exact hs
-              · exact m.same y k' h }
-        else m
-
-/-- 意味: 妨げの無いノードを、依存の順に変換した表。 -/
-def Memo.of {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool)
-    (reports : Std.HashMap String NodeReport) : Memo b asked pool :=
-  b.nodes.foldl (fun m n =>
-      if (reports[n.name]?).any fun r => r.converted && r.obstacles.isEmpty then m.add n.name else m)
-    ⟨∅, fun x k h => by simp at h, fun x k h => by simp at h⟩
-
-/-! ## The diagnosis of a target -/
 
 /-- 意味: 対象 1 つの診断。名前、種類、ほかのノードに読まれない最終のテーブルか、依存閉包、閉包が読む
 外部入力、対象そのものについての妨げ、閉包のノードの妨げ、変換が渡されたか。 -/
@@ -421,12 +368,10 @@ def closureRawNodes {sha : ByteArray → String} (b : Base sha) (x : String) : L
 
 /-- **The diagnosis of a target.** The conversion is tried when nothing stands in its way.
 
-意味: 対象 1 つの診断。妨げが一つも無いときに、`translate` の変換が渡されるかを確かめ、渡されるときだけ
-「変換できた」とする。確かめ方は 2 つある: ノードごとに 1 回だけ行った変換が、この対象の閉包で組み合わさる
-こと（`certified`。渡されることは `certified_attempt` が保証する）。それで確かめられなければ、変換そのものを
-行い、断られた理由を挙げる。 -/
+意味: 対象 1 つの診断。妨げが一つも無いときに、`translate` の変換（`attempt`）をこの対象について行い、渡されるときだけ
+「変換できた」とする。断られれば、その理由を挙げる。 -/
 def judgeOne {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool)
-    (memo : Memo b asked pool) (apart : Bool) (reports : Std.HashMap String NodeReport) (final : Bool)
+    (reports : Std.HashMap String NodeReport) (final : Bool)
     (n : RawNode) : TargetReport :=
   let artifact := b.reading.unsupported.map fun u =>
     (⟨if u.2.1 = "node kind" then .matter .nodeKind else Feature.ofSetting u.2.1, none, .artifact,
@@ -447,45 +392,42 @@ def judgeOne {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap St
       if !own.isEmpty || !below.isEmpty then (false, [])
       else
         let input := targetInput b pool n.name C
-        if certified b.shared memo.kept apart b.wantInc b.wantFr input C then (true, [])
-        else
-          match attempt sha b.shared b.wantInc b.wantFr input with
-          | .ok (_, _, T) =>
-            if asAsked asked T.exchanges then (true, [])
-            else (false, [⟨.matter .toolFailure, none, .conversion,
-              "the conversion of this target asks the analyzer something else than the diagnosis asked"⟩])
-          | .error s => (false, [ofStop none s])
+        match attempt sha b.shared b.wantInc b.wantFr input with
+        | .ok (_, _, T) =>
+          if asAsked asked T.exchanges then (true, [])
+          else (false, [⟨.matter .toolFailure, none, .conversion,
+            "the conversion of this target asks the analyzer something else than the diagnosis asked"⟩])
+        | .error s => (false, [ofStop none s])
     { name := n.name, sort := NodeSort.of n.kind, final, closure := C
       sources := closureSources b.shared.nodes C, own := own ++ refused, below, converted }
 
-/-- 題名: 対象が「範囲内」と診断されたなら、`translate` はその対象の変換を渡す。その変換は、意味保存の定理の前提を満たす
+/-- 題名: 対象が「範囲内」と診断されたなら、`translate` はその対象の変換を渡す
 
 **"Within the technical range" is the conversion of the product.** If the diagnosis of a target
 says so, the conversion delivers for the hand-over of this target with the answers of this run,
 and it asked the analyzer exactly what the diagnosis asked. Where no node of the artifact has a
 defect, that conversion is `Translate.step` — the function behind `flowtract translate`, and the
-one the goals of `flowtract verify` are built from —, and its translation satisfies the premises
-of the preservation theorem. Where a node has a defect, `translate` refuses every target of the
+one the goals of `flowtract verify` are built from —, and what it hands over is the conversion of the trees of
+the whole closure (`Translate.step_converts`), with which the preservation theorems speak about it. Where a node has a defect, `translate` refuses every target of the
 artifact; the conversion is then that of the artifact without the nodes that were set apart.
 Nothing is said about any requirement: whether one can be proved is a different question.
 
 変数:
 * `b` — 診断の始まりで決まったもの
 * `asked`、`pool` — 解析器への要求の識別値と、その答え
-* `memo` — 1 回だけ変換したノードの表
 * `reports` — ノードの診断
 * `final` — 最終のテーブルか
 * `n` — 対象のノード。例: `mart.valid_orders` -/
 theorem inRange_translates {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String)
-    (pool : Pool) (memo : Memo b asked pool) (reports : Std.HashMap String NodeReport) (final : Bool) (n : RawNode)
-    (h : .inRange ∈ (judgeOne b asked pool memo (namesApart (contentOf (.ok (b.healthy)))) reports
-      final n).classes) :
+    (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool) (n : RawNode)
+    (h : .inRange ∈ (judgeOne b asked pool reports final n).classes) :
     ∃ C format toFile T,
       targetClosure b.shared.nodes b.shared.order n.name = some C ∧
       attempt sha b.shared b.wantInc b.wantFr (targetInput b pool n.name C) = .ok (format, toFile, T) ∧
       asAsked asked T.exchanges = true ∧
       (b.sound = true → Translate.step sha (targetInput b pool n.name C) = .done format toFile T ∧
-        Translate.Established (targetInput b pool n.name C) T) := by
+        ∀ cs, Translate.contractsOf sha (targetInput b pool n.name C) = .ok cs →
+          GoogleSql.Tree.Pipeline.conv (T.treeDecls cs) T.trees T.target = .ok T.closure) := by
   have hc := ((inRange_iff _ _).1 h).1
   have key : ∃ C f tf T, targetClosure b.shared.nodes b.shared.order n.name = some C ∧
       attempt sha b.shared b.wantInc b.wantFr (targetInput b pool n.name C) = .ok (f, tf, T) ∧
@@ -499,23 +441,12 @@ theorem inRange_translates {sha : ByteArray → String} (b : Base sha) (asked : 
       split at hc
       · cases hc
       · split at hc
-        · rename_i hcert
-          have hd := b.descriptors_eq
-          rw [b.shared_eq] at hcert hd
-          obtain ⟨⟨f, tf, T⟩, ha, hx⟩ := certified_attempt hd memo.faithful rfl hcert
-          refine ⟨C, f, tf, T, hC, by rw [b.shared_eq]; exact ha, ?_⟩
-          unfold asAsked
-          rw [List.all_eq_true]
-          intro x hxm
-          obtain ⟨m, k, hk, hxk⟩ := hx x hxm
-          exact List.all_eq_true.1 (memo.same m k hk) x hxk
-        · split at hc
-          · rename_i f tf T hT
-            split at hc
-            · rename_i hs
-              exact ⟨C, f, tf, T, hC, hT, hs⟩
-            · cases hc
+        · rename_i f tf T hT
+          split at hc
+          · rename_i hs
+            exact ⟨C, f, tf, T, hC, hT, hs⟩
           · cases hc
+        · cases hc
   obtain ⟨C, f, tf, T, hC, hT, hs⟩ := key
   refine ⟨C, f, tf, T, hC, hT, hs, fun hsound => ?_⟩
   have hw : b.shared = Shared.of sha b.template b.wantInc b.wantFr := by
@@ -524,28 +455,28 @@ theorem inRange_translates {sha : ByteArray → String} (b : Base sha) (asked : 
     unfold withoutDefects
     have : (split b.reading.extraction.content).defective.isEmpty = true := hsound
     rw [ite_eq_left this]
-  rw [hw, attempt_eq sha b.template (targetInput b pool n.name C) _ _ ⟨rfl, rfl, rfl, rfl, rfl⟩] at hT
+  rw [hw, attempt_eq sha b.template (targetInput b pool n.name C) _ _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩] at hT
   have hstep : Translate.step sha (targetInput b pool n.name C) = .done f tf T := by
     unfold Translate.step; rw [hT]
-  exact ⟨hstep, Translate.step_translated _ _ _ _ _ hstep⟩
+  exact ⟨hstep, fun _ hc => Translate.step_converts hstep hc⟩
 
 theorem judgeOne_below {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String)
-    (pool : Pool) (memo : Memo b asked pool) (apart : Bool) (reports : Std.HashMap String NodeReport) (final : Bool)
+    (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool)
     (n : RawNode) :
-    (judgeOne b asked pool memo apart reports final n).below =
-      closureBelow reports (judgeOne b asked pool memo apart reports final n).closure := by
+    (judgeOne b asked pool reports final n).below =
+      closureBelow reports (judgeOne b asked pool reports final n).closure := by
   unfold judgeOne
   dsimp only
   split <;> rfl
 
 /-- 題名: 閉包のノードの妨げは、どれも対象の妨げであり、その区分は対象の区分に現れる -/
 theorem below_listed {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String)
-    (pool : Pool) (memo : Memo b asked pool) (apart : Bool) (reports : Std.HashMap String NodeReport) (final : Bool)
-    (n : RawNode) (x : String) (hx : x ∈ (judgeOne b asked pool memo apart reports final n).closure)
+    (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool)
+    (n : RawNode) (x : String) (hx : x ∈ (judgeOne b asked pool reports final n).closure)
     (r : NodeReport) (hr : reports[x]? = some r) (ht : r.sort ≠ .test) (o : Obstacle) (ho : o ∈ r.obstacles) :
-    (x, o) ∈ (judgeOne b asked pool memo apart reports final n).below ∧
-      o.cls ∈ (judgeOne b asked pool memo apart reports final n).classes := by
-  have hm : (x, o) ∈ (judgeOne b asked pool memo apart reports final n).below := by
+    (x, o) ∈ (judgeOne b asked pool reports final n).below ∧
+      o.cls ∈ (judgeOne b asked pool reports final n).classes := by
+  have hm : (x, o) ∈ (judgeOne b asked pool reports final n).below := by
     rw [judgeOne_below]
     refine List.mem_flatMap.2 ⟨x, hx, ?_⟩
     rw [hr]
@@ -559,14 +490,14 @@ theorem below_listed {sha : ByteArray → String} (b : Base sha) (asked : Std.Ha
 logical view over a table — is listed for the target, whatever else stands in its way.
 
 変数:
-* `b`、`asked`、`pool`、`memo`、`apart`、`reports`、`final` — 診断の途中で決まったもの
+* `b`、`asked`、`pool`、`reports`、`final` — 診断の途中で決まったもの
 * `n` — 対象のノード
 * `o` — その確認による妨げ -/
 theorem closure_checked {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String)
-    (pool : Pool) (memo : Memo b asked pool) (apart : Bool) (reports : Std.HashMap String NodeReport) (final : Bool)
+    (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool)
     (n : RawNode) (o : Obstacle)
     (ho : o ∈ closureObstacles n.name (closureRawNodes b n.name)) :
-    o ∈ (judgeOne b asked pool memo apart reports final n).obstacles := by
+    o ∈ (judgeOne b asked pool reports final n).obstacles := by
   unfold judgeOne
   dsimp only
   split
@@ -604,10 +535,8 @@ def targetsOf {sha : ByteArray → String} (b : Base sha) : List RawNode :=
 def result {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool)
     (s : State) : Result :=
   let final := isFinal s.done b.content.nodes
-  let memo := Memo.of b asked pool s.done
-  let apart := namesApart (contentOf (.ok (b.healthy)))
   { nodes := s.finished.reverse
-    targets := (targetsOf b).map fun n => judgeOne b asked pool memo apart s.done (final n.name) n }
+    targets := (targetsOf b).map fun n => judgeOne b asked pool s.done (final n.name) n }
 
 /-- 題名: 結果の中で「範囲内」とされた対象は、どれも、この実行のスキーマと解析器の答えのもとで変換が渡される。成果物に欠陥のあるノードが無ければ、その変換は `translate` のものである
 
@@ -627,16 +556,17 @@ theorem result_inRange_translates {sha : ByteArray → String} (b : Base sha)
       attempt sha b.shared b.wantInc b.wantFr (targetInput b pool t.name t.closure) = .ok (format, toFile, T) ∧
       asAsked asked T.exchanges = true ∧
       (b.sound = true → Translate.step sha (targetInput b pool t.name t.closure) = .done format toFile T ∧
-        Translate.Established (targetInput b pool t.name t.closure) T) := by
+        ∀ cs, Translate.contractsOf sha (targetInput b pool t.name t.closure) = .ok cs →
+          GoogleSql.Tree.Pipeline.conv (T.treeDecls cs) T.trees T.target = .ok T.closure) := by
   obtain ⟨n, _, rfl⟩ := List.mem_map.1 ht
-  obtain ⟨C, f, tf, T, hC, hT, hs, he⟩ := inRange_translates b asked pool _ s.done _ n h
-  have hname : ∀ m a f, (judgeOne b asked pool m a s.done f n).name = n.name ∧
-      (judgeOne b asked pool m a s.done f n).closure = C := by
-    intro m a f
+  obtain ⟨C, f, tf, T, hC, hT, hs, he⟩ := inRange_translates b asked pool s.done _ n h
+  have hname : ∀ f, (judgeOne b asked pool s.done f n).name = n.name ∧
+      (judgeOne b asked pool s.done f n).closure = C := by
+    intro f
     unfold judgeOne
     rw [hC]
     exact ⟨rfl, rfl⟩
-  rw [(hname _ _ _).1, (hname _ _ _).2]
+  rw [(hname _).1, (hname _).2]
   exact ⟨f, tf, T, hT, hs, he⟩
 
 /-! ## The session -/

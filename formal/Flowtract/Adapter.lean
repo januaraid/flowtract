@@ -219,7 +219,14 @@ structure RawNode where
   キーが当たる。一つでもあれば、そのノードは「対応範囲外」になる。
   例: （`on_schema_change`、`"append_new_columns"`）。 -/
   declaredUnsupported : List (String × String) := []
+  /-- 意味: 宣言された依存のうち、実行の順序だけを決めるもの（Dataform のアサーション）。このノードの SQL は、その結果を
+  読まない。依存閉包には入らず、前提にも結論にも使わない。例: `p.checks.orders_unique`。 -/
+  ordering : List String := []
   deriving DecidableEq, Repr
+
+/-- 意味: 依存のうち `names` にあるものを、順序だけの依存に移す。 -/
+def RawNode.orderedBy (names : List String) (n : RawNode) : RawNode :=
+  { n with declaredDeps := n.declaredDeps.filter (¬ names.contains ·), ordering := n.declaredDeps.filter names.contains }
 
 /-- 意味: 読み取ったノードの、コンパイル済みの定義（識別値を計算する対象）。 -/
 def RawNode.definition (n : RawNode) : Definition :=
@@ -257,6 +264,9 @@ meaning.
 def RawNode.unsupported (n : RawNode) : List (String × String) :=
   (if supportedNodeKind n.kind then [] else [("node kind", kindName n.kind)]) ++
     n.declaredUnsupported ++ n.updateUnsupported
+
+/-- 意味: 順序だけの依存を分けても、対応範囲の外にある理由は変わらない。 -/
+theorem RawNode.orderedBy_unsupported (names : List String) (n : RawNode) : (n.orderedBy names).unsupported = n.unsupported := rfl
 
 /-- The content of an extraction: what the verification is about.
 

@@ -422,21 +422,20 @@ theorem split_blame (e : Content) (x : String) (h : x ∈ (split e).defective.ma
 /-! ## The report of a node with a defect -/
 
 /-- 意味: 欠陥のあるノードの診断。クエリは解析器に渡さず、字面から分かることと、成果物の記載から分かる
-妨げだけを挙げる。 -/
-def defectiveReport (metadata : Std.HashMap String Schema.Table) (x : RawNode × Defect × List Defect) : NodeReport :=
+妨げだけを挙げる。`contracts` は、プロジェクトの契約。 -/
+def defectiveReport (contracts : List Translate.ContractDecl) (metadata : Std.HashMap String Schema.Table) (x : RawNode × Defect × List Defect) : NodeReport :=
   let n := x.1
   let own := (x.2.1 :: x.2.2).map fun d =>
     (⟨.matter d.1, none, .artifact, d.2 ++ "; the queries of this node were not analysed"⟩ : Obstacle)
-  let parts := (partsOf n).map fun q => unanalysed q.1 q.2 [] []
+  let parts := (partsOf n).map fun q => unanalysed contracts q.1 q.2 [] []
   { name := n.name, sort := NodeSort.of n.kind, kind := Adapter.kindName n.kind, deps := n.declaredDeps, parts
     own := own ++ (artifactObstacles n).filter fun o => !own.any (·.feature == o.feature)
-    remarks := viewUnchecked n parts
     table := metadata[n.name]? }
 
 /-- 題名: 欠陥のあるノードは、必ず妨げを持ち、「範囲内」とは区分されない -/
-theorem defective_not_inRange (metadata : Std.HashMap String Schema.Table) (x : RawNode × Defect × List Defect) :
-    (defectiveReport metadata x).obstacles ≠ [] ∧ .inRange ∉ (defectiveReport metadata x).classes := by
-  have h : (defectiveReport metadata x).obstacles ≠ [] := by
+theorem defective_not_inRange (contracts : List Translate.ContractDecl) (metadata : Std.HashMap String Schema.Table) (x : RawNode × Defect × List Defect) :
+    (defectiveReport contracts metadata x).obstacles ≠ [] ∧ .inRange ∉ (defectiveReport contracts metadata x).classes := by
+  have h : (defectiveReport contracts metadata x).obstacles ≠ [] := by
     unfold defectiveReport NodeReport.obstacles
     simp
   exact ⟨h, fun hi => h ((inRange_iff _ _).1 hi).2⟩

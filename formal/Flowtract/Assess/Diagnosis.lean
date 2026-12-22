@@ -1,4 +1,4 @@
-import Flowtract.Assess.Certificate
+import Flowtract.Assess.Attempt
 import Flowtract.Assess.Walk
 import Flowtract.Assess.Provisional
 import Flowtract.Assess.Metadata
@@ -12,7 +12,7 @@ established. The three other classes can hold at once, and each comes from obsta
 listed; none hides another (`classesOf`).
 
 **Node and target.** A node is in range if its own statement converts
-(`Translate.translateNode`) and nothing else about it stands in the way. A target is in range
+(`Translate.understood`) and nothing else about it stands in the way. A target is in range
 if no node of its dependency closure has an obstacle and `Translate.run` — run for this very
 target — delivers its translation.
 -/
@@ -20,7 +20,14 @@ target — delivers its translation.
 namespace Flowtract.Assess
 
 open Flowtract.Adapter (Content RawNode)
-open Flowtract.Translate (M Stop StepInput)
+open Flowtract.Translate (M Stop StepInput Reply Response ContractDecl)
+
+/-- 意味: 解析器の答え。要求の識別名で引く。 -/
+abbrev Pool := Std.HashMap String Reply
+
+/-- 意味: 閉包 `C` のノードについての要求への答えを、`pool` から集めたもの。 -/
+def answersFor (pool : Pool) (C : List String) : List Response :=
+  C.flatMap fun n => [Translate.namesId n, Translate.analyzeId n].filterMap fun id => (pool[id]?).map fun reply => ⟨id, reply⟩
 
 /-! ## Classes -/
 
@@ -63,17 +70,19 @@ end Class
 
 意味: 妨げが、どの区分に当たるか。情報の不足、入力の食い違い、解析できないこと、道具の失敗は「判定
 できない」。利用者や第三者が定義した関数と、モデルを呼び出す関数（`ML.`・`AI.` で始まるもの、
-`EXTERNAL_QUERY`）は、その意味を外から与える必要があるので「追加の定義が要る」。それ以外は「対応して
-いない機能」。 -/
+`EXTERNAL_QUERY`）、契約の無いモデル、契約と違う呼び出しは、その意味を外部契約で与える必要があるので「追加の
+定義が要る」。それ以外は「対応していない機能」。 -/
 def Feature.cls : Feature → Class
   | .matter m =>
     match m with
     | .nodeKind | .incrementalUpdate | .updateMethod | .artifact | .unknownType | .conversion
-    | .orderOnlyDependency | .viewOverTable | .viewMayFail => .unsupported
+    | .orderOnlyDependency | .viewOverTable | .declaration | .externalTableColumns | .spelling | .constantForm
+    | .typeOperation | .outputColumn => .unsupported
+    | .missingContract | .contractMismatch => .additionalDefinition
     | .missingSql | .duplicateNode | .undeclaredDependency | .nodeAndSource | .updateDeclaration
     | .dependencyCycle | .defectiveDependency => .defectiveInput
     | .missingSchema | .unknownTable | .upstreamColumns | .missingCompileResult | .rejected
-    | .dependencies | .unusableInput | .viewNotChecked | .notExamined | .toolFailure => .undetermined
+    | .dependencies | .unusableInput | .notExamined | .toolFailure => .undetermined
   | .userFunction | .unknownFunction => .additionalDefinition
   | .function w =>
     if (Feature.after? "ML." w.text).isSome || (Feature.after? "AI." w.text).isSome || w.text == "EXTERNAL_QUERY"
@@ -193,50 +202,39 @@ def ofField (m f : String) : Feature :=
     Feature.ofSignatureOption f
   else match m == "ValueProto", f.splitOn "_value" with
     | true, [kind, ""] => Feature.ofType (Feature.upper kind)
-    | _, _ => Feature.ofArm f
+    | _, _ =>
+      -- a field without a name of its own in the vocabulary is named by the construct it belongs to
+      match Feature.ofArm f with
+      | .otherConstruct => Feature.ofMessage m
+      | x => x
 
-/-- 意味: 読み取りの拒否が、何についてのものか。 -/
-def ofReadRefusal : GoogleSql.Resolved.ReadRefusal → Feature
+/-- The word a described type begins with. -/
+private def kindWord (k : String) : String := String.ofList (k.toList.takeWhile fun c => c != '<' && c != ' ')
+
+/-- 意味: 読み取りか変換が断った理由が、何についてのものか。 -/
+def ofReason (D : GoogleSql.Tree.Decls) : GoogleSql.Tree.ReadRefusal → Feature
   | .field m f => ofField m f
-  | .value _ f _ _ => if f = "has_explicit_type" then Feature.ofArm "cast" else Feature.ofArm f
-  | .node _ arm => Feature.ofArm arm
-  | .exprType k => ofKind k
-  | .noValueRead _ _ k => ofKind k
-  | .function n _ _ => Feature.ofAnalyzerFunction n
-  | .inconsistent _ _ => .matter .toolFailure
+  | .value m f _ _ => ofField m f
+  | .node _ arm =>
+    match Feature.ofArm arm with
+    | .otherConstruct => Feature.ofMessage arm
+    | x => x
+  | .exprType k | .noValueRead _ _ k => ofKind (kindWord k)
+  | .function n _ | .call n _ => Walk.ofCalled D n
+  | .external form n => if form = "model" then .matter .missingContract else Walk.ofCalled D n
+  | .constant _ => .matter .constantForm
+  | .spelled .. => .matter .spelling
+  | .types _ => .matter .typeOperation
+  | .arguments .. => .matter .contractMismatch
+  | .inconsistent .. => .matter .toolFailure
 
-/-- 意味: 理由をすべて挙げる読み取りの拒否が、何についてのものか。 -/
-def ofTreeRefusal : GoogleSql.Tree.ReadRefusal → Feature
-  | .field m f => ofField m f
-  | .value _ f _ _ => if f = "has_explicit_type" then Feature.ofArm "cast" else Feature.ofArm f
-  | .node _ arm => Feature.ofArm arm
-  | .exprType k | .noValueRead _ _ k => ofKind (String.ofList (k.toList.takeWhile fun c => c != '<' && c != ' '))
-  | .function n _ => Feature.ofAnalyzerFunction n
-  | .external _ n => Feature.ofSqlFunction (Feature.upper n)
-  | .inconsistent _ _ => .matter .toolFailure
-
-/-- 意味: `found` に、理由をすべて挙げる読み取りが見つけた妨げを加える。同じものについての妨げは
-1 つでよい。名前の付かない構文は、説明が違えば別の妨げである。 -/
-def withTree (part : Part) (basis : Basis) (m : Proto.Msg) (found : List Obstacle) : List Obstacle :=
-  (Walk.treeReasons m).foldl (fun acc e =>
-    let o : Obstacle := ⟨ofTreeRefusal e, some part, basis, e.describe⟩
-    if acc.any fun x => x.feature == o.feature && (o.feature != .otherConstruct || x.detail == o.detail) then acc
-    else acc ++ [o]) found
-
-/-- 意味: 答えの中の、妨げをすべて調べたとは言えない場所。「判定できない」の妨げとして挙げる。 -/
-def notExamined (part : Part) (basis : Basis) (m : Proto.Msg) : List Obstacle :=
-  (Walk.unexamined m).map fun x => ⟨.matter .notExamined, some part, basis,
-    "the inside of the field " ++ x.2 ++ " of " ++ x.1 ++
-      " was looked at for functions, kinds of expressions and their types only; other obstacles in it are not known"⟩
-
-/-- 意味: 変換の拒否が、何についてのものか。 -/
-def ofRefusal (r : GoogleSql.Resolved.Refusal) : Feature :=
-  match r with
-  | .noValueRead _ _ k => ofKind k
-  | .noValueOutput _ _ k => ofKind k
-  | r => match r.kind with
-    | .unsupported => .matter .conversion
-    | .toolFailure => .matter .toolFailure
+/-- 意味: 解析器への要求を作れない理由による妨げ。利用者の宣言の誤りは「使えない入力」、解析器に渡せない宣言は「対応していない」。 -/
+def ofAskRefusal (part : Part) (x : Translate.AskRefusal) : Obstacle :=
+  let feature : Matter := match x with
+    | .table (.unknownType ..) => .unknownType
+    | .contract (.builtin _) | .contract (.sharedModel ..) => .declaration
+    | _ => .unusableInput
+  ⟨.matter feature, some part, .conversion, x.describe⟩
 
 /-- 意味: 変換が変換を渡さずに終わったときの、妨げ。 -/
 def ofStop (part : Option Part) : Stop → Obstacle
@@ -256,16 +254,22 @@ def ofStop (part : Option Part) : Stop → Obstacle
 /-- What is fixed during a diagnosis.
 
 意味: 診断のあいだ変わらないもの。読み取った内容、名前で引く表、依存の順、記述子集合、入力テーブルの
-列（宣言とメタデータ）、ノードのテーブルについてのメタデータ（上流の列が SQL から分からないときに
-使う）、参照を解決するための依存グラフ。 -/
+列（宣言とメタデータ）、外部の処理の契約、ノードのテーブルについてのメタデータ（上流の列が SQL から
+分からないときに使う）、参照を解決するための依存グラフ。 -/
 structure Project where
   content : Content
   look : String → Option RawNode
   order : List String
   descriptors : Proto.Descriptors
   schemas : Std.HashMap String Schema.Table
+  contracts : List ContractDecl
   nodeMetadata : Std.HashMap String Schema.Table
   graph : Dependency.Graph
+
+/-- 意味: 宣言された依存先のうち、表ではなく、契約が名前を挙げるモデルかルーチンであるもの（`Translate.Fixed.external` と
+同じ決め方）。 -/
+def Project.externalsOf (p : Project) (n : RawNode) : List String :=
+  n.declaredDeps.eraseDups.filter fun d => Translate.isExternal p.contracts d && (p.look d).isNone && (p.schemas[d]?).isNone
 
 /-- 意味: ノードのクエリ（どのクエリかと SQL）。テストのクエリは、テーブルを作らないので含めない。
 Python のモデルのコードは、SQL ではないので含めない。全件
@@ -302,8 +306,6 @@ structure NodeReport where
   parts : List PartReport
   /-- Obstacles that belong to no single query. -/
   own : List Obstacle
-  /-- What is said besides: it is no obstacle and decides no class. -/
-  remarks : List Obstacle := []
   /-- The table its readers are analysed against. -/
   table : Option Schema.Table
 
@@ -345,31 +347,36 @@ def answer (p : Project) (pool : Pool) (node id : String) (entry : GoogleSql.Ana
 
 /-- Whether the product has no rule for a feature that was found in the words of a query. The
 answer comes from the rules themselves: a scan and an expression of that kind are given to
-`scanRule` and `exprRule`, a function is looked up in the table of built-in functions.
+the rules of the reader, a function is looked up in the tables of the functions with a meaning.
 
 意味: 字面から見つけたものに、変換の規則が無いか。構文は、その種類の走査と式を読み取りの規則に当てて
-確かめ、関数と演算子は、意味を定めている組み込み関数の表を引く。型の変換（`cast`）は、解析器が取り除く
-ことがあるので、無いとは言わない。型と、解析器の木に現れない書き方についても言わない。疑似列は、宣言に書く
-場所が無いので、必ず断られる。 -/
+確かめ、関数と演算子は、意味を定めている関数の表を引く（`EXTRACT` のように、解析器が演算子として述べるものも
+ある）。型の変換（`cast`）は、解析器が取り除くことがあるので、無いとは言わない。型と、解析器の木に現れない
+書き方についても言わない。疑似列は、宣言に書く場所が無いので、必ず断られる。 -/
 def withoutRule (f : Feature) : Bool :=
+  let names := GoogleSql.Tree.lazyNames ++ GoogleSql.Tree.tableNames
   match f with
   | .construct w =>
-    let refuses (rule : Proto.Msg → Bool) (type : String) : Bool :=
-      ["_node", "_base_node"].all fun e => rule (.mk type [("resolved_" ++ w.text ++ e, [.msg (.mk "" [])])])
+    let (e, s) := GoogleSql.Tree.rules (GoogleSql.Tree.Decls.env (Translate.treeDecls [] [])) 1
+    let unruled (r : GoogleSql.Tree.V Unit) (arm : String) : Bool :=
+      r.reasons.any fun | .node _ a => a == arm | _ => false
+    let refused (arm : String) : Bool :=
+      let m (type : String) : Proto.Msg := .mk type [(arm, [.msg (.mk "" [])])]
+      unruled ((s.parse (m "googlesql.AnyResolvedScanProto")).map fun _ => ()) arm &&
+        unruled ((e.parse (m "googlesql.AnyResolvedExprProto")).map fun _ => ()) arm
     w.text == "pseudo_column" || w.text != "cast" && constructNames.contains w.text &&
-      refuses (fun m => match (GoogleSql.Resolved.scanRule 1).parse m with | .error (.node _ _) => true | _ => false)
-        GoogleSql.Resolved.anyScanT &&
-      refuses (fun m => match (GoogleSql.Resolved.exprRule [] 1).parse m with | .error (.node _ _) => true | _ => false)
-        GoogleSql.Resolved.anyExprT
-  | .function _ | .operator _ | .otherFunction | .unknownFunction =>
-    !GoogleSql.Resolved.builtins.any fun b => Feature.ofAnalyzerFunction b.name == f
+      ["_node", "_base_node"].all fun x => refused ("resolved_" ++ w.text ++ x)
+  | .function w => !names.any fun n => Feature.ofAnalyzerFunction n == f || n == "GoogleSQL:$" ++ w.text.toLower
+  | .operator _ | .otherFunction | .unknownFunction => !names.any fun n => Feature.ofAnalyzerFunction n == f
   | _ => false
 
 /-- 意味: 解析できなかったクエリの診断。字面から分かることと、解析できない理由 `why`。字面に、意味を
-外から与える必要のある関数か、変換の規則の無い構文・関数があれば、それも妨げとして挙げる。 -/
-def unanalysed (part : Part) (sql : String) (reads : List String) (why : List Obstacle) : PartReport :=
+外から与える必要のある関数か、変換の規則の無い構文・関数があれば、それも妨げとして挙げる。契約 `cs` のある関数は
+挙げない。 -/
+def unanalysed (cs : List ContractDecl) (part : Part) (sql : String) (reads : List String) (why : List Obstacle) : PartReport :=
   let used := Tokens.features sql
-  let seen := (used.filter fun f => !why.any (·.feature == f)).filterMap fun f =>
+  let declared := cs.map fun c => Feature.ofSqlFunction (Feature.upper c.callee.fn)
+  let seen := (used.filter fun f => !why.any (·.feature == f) && !declared.contains f).filterMap fun f =>
     let found (detail : String) : Option Obstacle := some ⟨f, some part, .syntaxOnly, detail⟩
     if f.cls == .additionalDefinition then
       found "a function whose meaning has to be given from outside, by an external contract"
@@ -406,80 +413,110 @@ def ofUnknown (part : Part) (path : List String) : Obstacle :=
       " is not known to the analyzer: a function defined outside, or a built-in function this version does not support"⟩
 
 /-- 意味: 解析器の拒否・失敗による妨げ。拒否は「解析器が文を拒否した」とし、対応していない機能だとは
-決めつけない（SQL の誤り、宣言した列の誤り、この解析器が知らない機能のどれかである）。解析器が、関数が
-見つからないと言っているときは、その関数も妨げとして挙げる（外で定義された関数か、対応していない
-組み込みの関数かは、名前から分かる範囲で分ける）。 -/
+決めつけない（SQL の誤り、宣言した列の誤り、この解析器が知らない機能のどれかである）。解析器が、関数かモデルが
+見つからないと言っているときは、それも妨げとして挙げる（外で定義された関数か、対応していない
+組み込みの関数かは、名前から分かる範囲で分ける）。外部の表関数に渡す表の列の名前が断られたとき（`Translate.refusedColumns`）は、
+対応の限界であって、SQL の誤りではない。 -/
 def ofAnswerStop (part : Part) : Stop → List Obstacle
-  | .stopped (.unsupported _) m =>
-    ⟨.matter .rejected, some part, .analysis, m⟩ ::
-      match notFound? m with
-      | some name => [ofUnknown part (Provisional.pathOf name)]
-      | none => []
+  | .stopped (.unsupported (.artifact l)) m =>
+    if l.any fun x => Translate.refusedColumns x.2.2 then [⟨.matter .externalTableColumns, some part, .analysis, m⟩]
+    else ⟨.matter .rejected, some part, .analysis, m⟩ ::
+      ((match notFound? m with
+        | some name => [ofUnknown part (Provisional.pathOf name)]
+        | none => []) ++
+      if l.any fun x => (Feature.after? "Model not found: " x.2.2).isSome then
+        [⟨.matter .missingContract, some part, .analysis,
+          "the model is not known: a call that uses a model needs an external contract of the function with this model"⟩]
+      else [])
   | s => [ofStop (some part) s]
 
-/-- Whether the query of a logical view can fail on some input, by the check the conversion makes
-of every view of a closure (`Pipeline.exactOut`). The tables are those the statement was analysed
-against; a view among them counts as a table with its columns, so that each view answers for its
-own query.
+/-- 意味: 解析された文の、読み取りか変換が断る理由による妨げ。理由は `Walk.reasons` と `Walk.outputFaults` のすべてで、ここで加える
+判断は無い。文の全体を調べられなかったときは、それも妨げとする。 -/
+def refused (D : GoogleSql.Tree.Decls) (part : Part) (basis : Basis) (sql : String) (m : Proto.Msg) : List Obstacle :=
+  (Walk.reasons D sql m).map (fun e => ⟨ofReason D e, some part, basis, e.describe⟩) ++
+    (Walk.outputFaults D sql m).map (fun t => ⟨.matter .outputColumn, some part, basis, t⟩) ++
+    if Walk.unexamined D sql m then [⟨.matter .notExamined, some part, basis,
+      "the statement could not be examined as a whole, only every expression and every subquery in it on its own; other obstacles in it are not known"⟩]
+    else []
 
-意味: 論理ビューのクエリが失敗しうる（失敗しない範囲に無い）ときの妨げ。検査は、変換が閉包のビューに
-ついて行うもの（`Pipeline.exactOut`）である。 -/
-def viewMayFail (part : Part) (tables : List Schema.Table) (q : GoogleSql.Query) : List Obstacle :=
-  if (Pipeline.exactOut GoogleSql.Registry.core (Translate.catalogOf tables) [] q).isSome then []
-  else [⟨.matter .viewMayFail, some part, .conversion,
-    "the query of this logical view can fail on some input; no meaning is given to a reader of such a view, so the view and every table that depends on it are refused"⟩]
-
-/-- 意味: 解析された文 1 つの診断。変換は `translate` の `translateNode` そのものである。妨げは、読み取りの
-規則の拒否（`Walk.refusals`）か、変換の拒否。論理ビュー（`view`）では、変換できたクエリについて、失敗
-しうるかも調べる。 -/
-def analysed (view : Bool) (part : Part) (node : String) (tables : List Schema.Table) (reads : List String)
+/-- 意味: 解析された文 1 つの診断。読み取りと変換は `translate` のもの（`Translate.understood`）そのものである。`external` は、宣言された
+依存先のうち、契約が名前を挙げるもの。作成のクエリがそれを呼ばなければ、変換は断る。 -/
+def analysed (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (external reads : List String)
     (m : Proto.Msg) : PartReport :=
-  let used := Walk.features m
-  let raw := (Walk.outputColumns? m).map (Schema.Table.mk node)
-  match Translate.translateNode tables node reads m with
-  | .ok (_, q, cols, _) =>
+  let used := Walk.features D m
+  match Translate.understood D node sql m with
+  | .ok (_, cols, q) =>
+    let uncalled := if part = .create then external.filter fun d => !q.callees.any fun c => c.fn = d || c.model = some d else []
     { part, used, basis := .analysis, reads, converted := true
-      obstacles := if view then viewMayFail part tables q else []
-      columns := some (Translate.internalTable node cols) }
+      obstacles := uncalled.map (fun d => ⟨.matter .orderOnlyDependency, some part, .conversion,
+          "the declared dependency on " ++ d ++ ", which an external contract names, is not called by the SQL"⟩) ++
+        if q.tables.all reads.contains then [] else [⟨.matter .toolFailure, some part, .conversion,
+          "the converted query reads a table the analyzer did not list for the statement"⟩]
+      columns := some (Translate.outputTable node cols) }
   | .error stop =>
-    let output := (Walk.outputRefusals m).map fun e =>
-      (⟨ofReadRefusal e, some part, .analysis, "the statement outputs a column of this type, which has no value semantics"⟩ :
-        Obstacle)
-    let found :=
-      match Walk.refusals m, GoogleSql.Resolved.read m with
-      | [], .ok r =>
-        match GoogleSql.Resolved.convert tables r with
-        | .error e => [⟨ofRefusal e, some part, .conversion, Translate.refusalText e⟩]
-        | .ok _ => [ofStop (some part) stop]
-      | [], .error e => [⟨ofReadRefusal e, some part, .analysis, e.describe⟩]
-      | es, _ => es.map fun e => ⟨ofReadRefusal e, some part, .analysis, e.describe⟩
-    let found := withTree part .analysis m found
-    let obstacles := found ++ (output.filter fun o => !found.any (·.feature == o.feature)) ++
-      notExamined part .analysis m
-    { part, used, basis := .analysis, reads, obstacles, converted := false, columns := raw }
+    let found := refused D part .analysis sql m
+    { part, used, basis := .analysis, reads, converted := false
+      obstacles := if found.isEmpty then [ofStop (some part) stop] else found
+      columns := (Walk.outputColumns? m).map (Schema.Table.mk node) }
 
-/-- 題名: 調べきれない場所がある文は、変換できなければ「判定できない」にも区分される
+/-- 題名: 変換が文を断る理由は、どれも、診断の妨げの説明として現れる
 
-A part that was not examined is never silent: the class "cannot be determined" is shown.
+**No reason of the conversion is hidden.** What `flowtract translate` states for this answer of the analyzer
+stands, word for word, among the obstacles.
 
 変数:
-* `view` — ノードが論理ビューか
-* `part`、`node`、`tables`、`reads` — 診断するクエリと、それが読むテーブル
+* `D` — 文から見えるテーブルと契約
+* `part`、`node`、`sql`、`external`、`reads` — 診断するクエリと、宣言された依存先のうち表でないもの、読むテーブル
+* `m` — 解析器の答えの木
+* `l` — 変換が断るときに述べる理由（ノード、見出し、理由の文）
+* `msg` — そのときの文 -/
+theorem analysed_reasons {D : GoogleSql.Tree.Decls} {part : Part} {node sql : String} {external reads : List String}
+    {m : Proto.Msg} {l : List (String × String × String)} {msg : String}
+    (h : Translate.understood D node sql m = .error (.stopped (.unsupported (.artifact l)) msg)) :
+    ∀ x ∈ l, ∃ o ∈ (analysed D part node sql external reads m).obstacles, o.detail = x.2.2 := by
+  intro x hx
+  have hr : ∃ o ∈ refused D part .analysis sql m, o.detail = x.2.2 := by
+    rcases List.mem_append.1 (Walk.understood_listed h x hx) with h1 | h1
+    · obtain ⟨e, he, hd⟩ := List.mem_map.1 h1
+      exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_map_of_mem he)), hd⟩
+    · exact ⟨_, List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem h1)), rfl⟩
+  obtain ⟨o, ho, hd⟩ := hr
+  refine ⟨o, ?_, hd⟩
+  unfold analysed
+  rw [h]
+  have hne : (refused D part .analysis sql m).isEmpty = false := by
+    rw [List.isEmpty_eq_false_iff_exists_mem]
+    exact ⟨o, ho⟩
+  simp only [hne]
+  exact ho
+
+/-- 題名: 全体を調べられなかった文は、「判定できない」にも区分される
+
+A statement that was not examined as a whole is never silent: the class "cannot be determined" is shown.
+
+変数:
+* `D` — 文から見えるテーブルと契約
+* `part`、`node`、`sql`、`external`、`reads` — 診断するクエリと、宣言された依存先のうち表でないもの、読むテーブル
 * `m` — 解析器の答えの木
 * `stop` — 変換が渡されない理由 -/
-theorem unexamined_undetermined (view : Bool) (part : Part) (node : String) (tables : List Schema.Table)
-    (reads : List String) (m : Proto.Msg) (stop : Stop)
-    (h : Translate.translateNode tables node reads m = .error stop) (hu : Walk.unexamined m ≠ []) :
-    .undetermined ∈ classesOf false (analysed view part node tables reads m).obstacles := by
-  obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ hu
-  have hm : ∃ o ∈ notExamined part .analysis m, o.cls = .undetermined :=
-    ⟨_, List.mem_map_of_mem hx, rfl⟩
+theorem unexamined_undetermined (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (external reads : List String)
+    (m : Proto.Msg) (stop : Stop)
+    (h : Translate.understood D node sql m = .error stop) (hu : Walk.unexamined D sql m = true) :
+    .undetermined ∈ classesOf false (analysed D part node sql external reads m).obstacles := by
+  have hm : ∃ o ∈ refused D part .analysis sql m, o.cls = .undetermined := by
+    unfold refused
+    rw [hu]
+    exact ⟨_, List.mem_append_right _ (List.mem_singleton.2 rfl), rfl⟩
   obtain ⟨o, ho, hc⟩ := hm
   rw [← hc]
   refine obstacle_class_listed _ _ o ?_
   unfold analysed
   rw [h]
-  exact List.mem_append_right _ ho
+  have hne : (refused D part .analysis sql m).isEmpty = false := by
+    rw [List.isEmpty_eq_false_iff_exists_mem]
+    exact ⟨o, ho⟩
+  simp only [hne]
+  exact ho
 
 /-- 意味: 解析器が、行ごとの関数を知らないと述べて文を断ったときの、その関数の名前の部分の並び。
 テーブル関数では「なし」（列が分からないので、仮に宣言しても解析できない）。 -/
@@ -491,21 +528,17 @@ def unknownScalar? : Stop → Option (List String)
 
 /-- 意味: 知らない関数を仮に宣言して解析できた文の診断。断られたことと知らない関数は、妨げのまま残る。
 仮定した型についての妨げは挙げない。変換できたとは決して言わず、出力の列も下流に渡さない。 -/
-def lookedBehind (part : Part) (reads : List String) (why : List Obstacle) (ds : List Provisional.Declared)
-    (m : Proto.Msg) : PartReport :=
+def lookedBehind (D : GoogleSql.Tree.Decls) (part : Part) (sql : String) (reads : List String) (why : List Obstacle)
+    (ds : List Provisional.Declared) (m : Proto.Msg) : PartReport :=
   let unknown := (ds.map (ofUnknown part ·.path)).filter fun o => !why.any (·.detail == o.detail)
   let assumed := ds.map fun d => Feature.ofType d.result
   let ours (o : Obstacle) : Bool := assumed.contains o.feature ||
     (o.detail.splitOn (Provisional.group ++ ":")).length > 1
-  let present := (Walk.refusals m).map fun e =>
-    (⟨ofReadRefusal e, some part, .provisional, e.describe⟩ : Obstacle)
-  let seen := (withTree part .provisional m present).filter fun o => !ours o
   let start := why ++ unknown
   { part, basis := .provisional, reads, converted := false, columns := none
-    used := ((Walk.features m).filter (fun f => f != .userFunction && !assumed.contains f) ++
+    used := ((Walk.features D m).filter (fun f => f != .userFunction && f != .unknownFunction && !assumed.contains f) ++
       ds.map fun d => Feature.ofSqlFunction (Feature.upper (".".intercalate d.path))).eraseDups
-    obstacles := start ++ (seen.filter fun o => !start.any (·.feature == o.feature)) ++
-      notExamined part .provisional m }
+    obstacles := start ++ (refused D part .provisional sql m).filter fun o => !ours o && o.feature != .matter .toolFailure }
 
 /-- What is known about a table a query reads. -/
 inductive Known where
@@ -546,19 +579,19 @@ def lookBehind (p : Project) (pool : Pool) (node : String) (tables : List Schema
     (fuel : Nat) → List Provisional.Declared → Option (List Provisional.Declared) → Progress PartReport
   | fuel + 1, _, some ds =>
     let id' := id ++ "/provisional/" ++ toString fuel
-    let giveUp := unanalysed part sql reads
+    let giveUp := unanalysed p.contracts part sql reads
       (why ++ (ds.map (ofUnknown part ·.path)).filter fun o => !why.any (·.detail == o.detail))
     match answer p pool node id' .analyze with
-    | .ok (some (m, _)) => .done (lookedBehind part reads why ds m)
+    | .ok (some (m, _)) => .done (lookedBehind (Translate.treeDecls tables p.contracts) part sql reads why ds m)
     | .error s => lookBehind p pool node tables part sql reads id why fuel ds (Provisional.next ds (unknownScalar? s))
     | .ok none =>
-      match Provisional.request tables sql ds with
+      match Provisional.request tables p.contracts sql ds with
       | .error _ => .done giveUp
       | .ok m =>
         match Translate.encodeRequest p.descriptors id' .analyze m with
         | .ok r => .need [r]
         | .error _ => .done giveUp
-  | _, tried, _ => .done (unanalysed part sql reads
+  | _, tried, _ => .done (unanalysed p.contracts part sql reads
       (why ++ (tried.map (ofUnknown part ·.path)).filter fun o => !why.any (·.detail == o.detail)))
 
 /-- **The diagnosis of one query.** The tables handed to the analyzer are, for a creation
@@ -571,18 +604,19 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
     (self : Option Schema.Table) (part : Part) (sql : String) : Progress PartReport :=
   let namesId := requestId Translate.namesId part n.name
   match answer p pool n.name namesId .extractTableNames with
-  | .error s => .done (unanalysed part sql [] (ofAnswerStop part s))
+  | .error s => .done (unanalysed p.contracts part sql [] (ofAnswerStop part s))
   | .ok none =>
     match Translate.encodeRequest p.descriptors namesId .extractTableNames
         (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings sql) with
     | .ok r => .need [r]
-    | .error s => .done (unanalysed part sql [] [ofStop (some part) s])
+    | .error s => .done (unanalysed p.contracts part sql [] [ofStop (some part) s])
   | .ok (some (m, _)) =>
     match GoogleSql.Analyzer.tableNames? m with
-    | none => .done (unanalysed part sql []
+    | none => .done (unanalysed p.contracts part sql []
         [⟨.matter .toolFailure, some part, .analysis, "the answer of the analyzer is not a list of table names"⟩])
     | some names =>
       let reads := (names.map fun r => (p.graph.resolve r).getD r).eraseDups
+      let external := p.externalsOf n
       let ordered := n.declaredDeps.eraseDups.filter reads.contains ++
         reads.filter (!n.declaredDeps.contains ·)
       let found := ordered.map fun t =>
@@ -595,23 +629,24 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
         else known p done part t
       let missing := found.filterMap fun | .missing o => some o | _ => none
       let tables := found.filterMap fun | .table t => some t | _ => none
-      if !missing.isEmpty then .done (unanalysed part sql reads missing)
+      if !missing.isEmpty then .done (unanalysed p.contracts part sql reads missing)
       else
         let id := requestId Translate.analyzeId part n.name
         match answer p pool n.name id .analyze with
         | .error s =>
           let why := ofAnswerStop part s
           match unknownScalar? s with
-          | none => .done (unanalysed part sql reads why)
+          | none => .done (unanalysed p.contracts part sql reads why)
           | some path => lookBehind p pool n.name tables part sql reads id why Provisional.attempts []
               (Provisional.next [] (some path))
-        | .ok (some (m, _)) => .done (analysed (n.kind == .view) part n.name tables reads m)
+        | .ok (some (m, _)) => .done (analysed (Translate.treeDecls tables p.contracts) part n.name sql external reads m)
         | .ok none =>
-          match Translate.analyzeRequestOf p.descriptors tables n.name sql with
-          | .ok r => .need [{ r with id := id }]
-          | .error (.stopped (.unsupported _) m) =>
-            .done (unanalysed part sql reads [⟨.matter .unknownType, some part, .conversion, m⟩])
-          | .error s => .done (unanalysed part sql reads [ofStop (some part) s])
+          match Translate.ask GoogleSql.Analyzer.settings tables p.contracts sql with
+          | .error l => .done (unanalysed p.contracts part sql reads (l.map (ofAskRefusal part)))
+          | .ok q =>
+            match Translate.encodeRequest p.descriptors id .analyze q with
+            | .ok r => .need [r]
+            | .error s => .done (unanalysed p.contracts part sql reads [ofStop (some part) s])
 
 /-! ## One node -/
 
@@ -628,14 +663,16 @@ def artifactObstacles (n : RawNode) : List Obstacle :=
   (if n.compiledSql.isNone && Adapter.supportedNodeKind n.kind then
     [⟨.matter .missingSql, none, .artifact, "the artifact has no compiled SQL for this node"⟩] else [])
 
-/-- 意味: 宣言された依存先のうち、SQL が読まないもの。実行の順だけを決める依存（Dataform のアサーションへの
-依存など）である。SQL が読むテーブルが分からないときは、テストとアサーションだけを挙げる。 -/
+/-- 意味: 宣言された依存先のうち、SQL が読まないもの。契約が名前を挙げるモデルとルーチンは含めない。SQL が読むテーブルが
+分からないときは、テストとアサーションだけを挙げる。Dataform のアサーションへの依存は、読み取りが別に分けており、妨げではない
+（`RawNode.ordering`）。 -/
 def orderOnly (p : Project) (n : RawNode) (parts : List PartReport) : List String :=
   let reads := parts.flatMap (·.reads)
-  if listed parts then n.declaredDeps.eraseDups.filter fun d => d != n.name && !reads.contains d
+  let external := p.externalsOf n
+  if listed parts then n.declaredDeps.eraseDups.filter fun d => d != n.name && !reads.contains d && !external.contains d
   else n.declaredDeps.eraseDups.filter fun d => (p.look d).any fun x => NodeSort.of x.kind == .test
 
-/-- 意味: 宣言された依存と、SQL が読むテーブルとの食い違い。SQL が読まない依存先は、「実行の順だけを決める
+/-- 意味: 宣言された依存と、SQL が読むテーブルとの食い違い。SQL が読まない依存先は、「SQL が読まない
 依存」として挙げる。そのほかの食い違いの判定は、変換が使う検査（`Dependency.nodeOk`）そのもの。 -/
 def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : List Obstacle :=
   let unread := orderOnly p n parts
@@ -643,75 +680,29 @@ def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : 
     let what := if (p.look d).any fun x => NodeSort.of x.kind == .test then ", a test or assertion," else ""
     (⟨.matter .orderOnlyDependency, none, .analysis,
       "the dependency on " ++ d ++ what ++
-        " orders the execution only: the SQL is not known to read it. This version of the conversion does not accept such a dependency. Nothing has to be supplied for it"⟩ :
+        " is declared and the SQL does not read it as a table. The conversion does not accept such a dependency. If it only orders the execution, nothing can be supplied for it in this version; if it is a model or a routine, an external contract has to name it"⟩ :
       Obstacle)
   if !listed parts then order
   else
     let readsOf (q : Part) : List String := ((parts.find? (·.part == q)).map (·.reads)).getD []
     let node := { Adapter.RawNode.toNode (fun _ => []) (fun _ => "") n with
-      declaredDeps := n.declaredDeps.filter fun d => !unread.contains d
+      declaredDeps := n.declaredDeps.filter fun d => !unread.contains d && !(p.externalsOf n).contains d
       sqlRefs := readsOf .create ++ readsOf .fullRefresh
       incrementalRefs := (n.incremental.bind (·.query)).map fun _ => readsOf .incremental }
     let g := { p.graph with nodes := p.graph.nodes.map fun x => if x.name == n.name then node else x }
     if Dependency.nodeOk g p.order n.name then order
     else order ++ [⟨.matter .dependencies, none, .analysis, Translate.closureDiagnosis g [n.name]⟩]
 
-/-- Whether a view of the closure can fail is a check of the closure. It needs the converted query; where
-there is none, that the check was not made is an item of its own.
-
-意味: 「論理ビューが失敗しうるかを確かめていない」という項目。 -/
-def viewNotChecked : Obstacle :=
-  ⟨.matter .viewNotChecked, none, .conversion,
-    "whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it"⟩
-
-/-- 意味: 論理ビューの作成のクエリが変換できなかったなら、`viewNotChecked`。そのビューに別の妨げ `found` があれば、
-断られる理由はそれで足りており、これは妨げではなく補足として示す。 -/
-def viewUnchecked (n : RawNode) (parts : List PartReport) : List Obstacle :=
-  if n.kind == .view && !parts.any fun q => q.part == .create && q.converted then [viewNotChecked] else []
-
 /-- 意味: 診断したクエリから、ノードの診断を組み立てる。 -/
 def assemble (p : Project) (n : RawNode) (parts : List PartReport) : NodeReport :=
   let sort := NodeSort.of n.kind
   let found := artifactObstacles n ++ dependencyObstacles p n parts
-  let unchecked := viewUnchecked n parts
-  let alone := (found ++ parts.flatMap (·.obstacles)).isEmpty
   let derived := (parts.find? (·.part == .create)).bind (·.columns)
   { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, parts
-    own := if alone then found ++ unchecked else found
-    remarks := if alone then [] else unchecked
+    own := found
     table := match derived.filter fun t => Schema.wellFormed [t] with
       | some t => some t
       | none => p.nodeMetadata[n.name]? }
-
-/-- 題名: 変換できなかった論理ビューには、「失敗しうるかを確かめていない」ことが必ず示される。補足として示すのは、別の妨げがあるときだけである
-
-変数:
-* `n` — 論理ビューのノード
-* `parts` — そのクエリの診断。作成のクエリは変換できていない -/
-theorem view_checked_or_said (p : Project) (n : RawNode) (parts : List PartReport) (hv : n.kind = .view)
-    (h : ∀ q ∈ parts, q.part = .create → q.converted = false) :
-    viewNotChecked ∈ (assemble p n parts).obstacles ∨
-      viewNotChecked ∈ (assemble p n parts).remarks ∧ (assemble p n parts).obstacles ≠ [] := by
-  have hu : (parts.any fun q => q.part == .create && q.converted) = false := by
-    rw [List.any_eq_false]
-    intro q hq hc
-    rw [Bool.and_eq_true, beq_iff_eq] at hc
-    rw [h q hq hc.1] at hc
-    cases hc.2
-  have hw : viewUnchecked n parts = [viewNotChecked] := by simp [viewUnchecked, hv, hu]
-  unfold assemble NodeReport.obstacles
-  dsimp only
-  rw [hw]
-  by_cases ha : (artifactObstacles n ++ dependencyObstacles p n parts ++ parts.flatMap (·.obstacles)).isEmpty = true
-  · left
-    rw [ha]
-    simp
-  · right
-    rw [Bool.not_eq_true] at ha
-    rw [ha]
-    refine ⟨by simp, fun he => ?_⟩
-    rw [show (artifactObstacles n ++ dependencyObstacles p n parts ++ parts.flatMap (·.obstacles)) = [] by simpa using he] at ha
-    cases ha
 
 /-- 意味: ノード 1 つの診断。作成のクエリを先に診断し、増分クエリには、その出力の列を持つ、更新前の
 テーブルを渡す。 -/

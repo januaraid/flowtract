@@ -38,8 +38,8 @@ The premises are explicit hypotheses of the theorems and are **not** established
 * **no reading of the node's own table by the creation and the full-refresh query** — the
   model evaluates these queries on the database without the node's table
   (`Pipeline.dropTable`), the statement evaluates its query on the database as it is. The
-  two agree when the meaning of the query does not depend on that table
-  (`srcSem_dropTable`: a query that reads another table).
+  two agree when the meaning of the query does not depend on that table, as for a query
+  that reads other tables only.
 * **the target exists** for `INSERT` and `MERGE`. On a missing target these statements fail
   (`Dml.insertSelect_absent`, `Dml.merge_absent`); the model never applies an update method
   to a missing table — it runs the creation query (`Pipeline.nodeSem_absent`).
@@ -57,7 +57,8 @@ statement is given (`incrementalStmts` is empty): no verification can rest on it
 
 namespace Flowtract.GoogleSql.Dml
 
-open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
+open Flowtract Flowtract.Pipeline
+open Flowtract.GoogleSql.Core (Database Table Row Value eqD)
 
 /-! ## From the outcome of a node to the outcome of a statement -/
 
@@ -79,23 +80,18 @@ theorem writeTable_eq_setTable : writeTable = setTable := rfl
 
 /-! ## The key condition -/
 
-/-- `matchesKey` holds exactly when both rows have the same non-NULL value in every key
-column. -/
+/-- `matchesKey` holds exactly when both rows have a non-NULL value in every key column and SQL
+finds the two values equal. -/
 theorem matchesKey_true_iff (keys : List Nat) (t s : Row) :
     matchesKey keys t s = true ↔
-      ∀ k ∈ keys, ∃ d, t[k]? = some (some d) ∧ s[k]? = some (some d) := by
+      ∀ k ∈ keys, ∃ a b, t[k]? = some (some a) ∧ s[k]? = some (some b) ∧ eqD a b = some true := by
   simp only [matchesKey, List.all_eq_true]
-  constructor
-  · intro h k hk
-    have hc := h k hk
-    split at hc
-    · rename_i a b ha hb
-      have hab : a = b := by simpa using hc
-      exact ⟨a, ha, hab ▸ hb⟩
-    · cases hc
-  · intro h k hk
-    obtain ⟨d, ht, hs⟩ := h k hk
-    simp [ht, hs]
+  refine forall₂_congr fun k _ => ?_
+  split
+  · rename_i a b ha hb
+    simp [ha, hb]
+  · rename_i h
+    refine ⟨fun h => (by cases h), fun ⟨a, b, ha, hb, _⟩ => absurd hb (h a b ha)⟩
 
 /-- **SQL の結合の条件 `T.k₁ = S.k₁ AND …` による一致は、更新モデルのキーの一致と同じである。**
 MERGE 文の ON 句（三値論理の等値と AND。TRUE のときだけ一致）で 2 つの行が一致することと、
@@ -421,14 +417,6 @@ theorem createOrReplace_refresh_permitted {α : Type} (sem : α → Semantics Da
   cases db n with
   | none => exact Or.inr ⟨ha, ho⟩
   | some pre => exact Or.inl ⟨ha, ho⟩
-
-/-- A query of the current fragment that reads another table than `n` means the same
-whether or not the table `n` exists. -/
-theorem srcSem_dropTable (env : Env) (q : Query) (n : String) (hne : q.source ≠ n)
-    (db : Database) : srcSem env q db = srcSem env q (dropTable db n) := by
-  have hs : dropTable db n q.source = db q.source := by simp [dropTable, withPre, hne]
-  funext o
-  simp only [srcSem, srcCore, Query.Fails, hs]
 
 /-- 題名: 既存のテーブルがあり、列の並べ替えが増分クエリの結果の行を変えなければ、INSERT … SELECT の文の意味は、更新方式「追加」の意味と同じである
 

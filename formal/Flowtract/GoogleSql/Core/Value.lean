@@ -1,9 +1,7 @@
 /-!
 # Flowtract.GoogleSql.Core.Value — types, values, rows, tables and errors of the core
 
-The core (`Flowtract.GoogleSql.Core`) is the relational model of GoogleSQL that is to replace
-the one-table model (`GoogleSql.Query`, `Source`, `IR`, `Lowering`). While both exist, its
-names live in a namespace of their own.
+The core (`Flowtract.GoogleSql.Core`) is the relational model of GoogleSQL.
 
 * `SqlType` — BOOL, INT64, FLOAT64, STRING, DATE, TIMESTAMP, JSON, ARRAY, STRUCT. TIMESTAMP
   and JSON are values only: no function of `Core.Fn` reads them. That a type is here does not
@@ -298,6 +296,8 @@ inductive Err where
   | outOfRange
   /-- A scalar subquery with more than one row. -/
   | manyRows
+  /-- The result of a statement has an array with a NULL element (`Row.write`). -/
+  | nullElement
   /-- An external call has failed. -/
   | external
   /-- A size that does not fit INT64. -/

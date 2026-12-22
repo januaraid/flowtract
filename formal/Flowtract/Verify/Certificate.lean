@@ -22,10 +22,10 @@ trivial to write down as a term, and proves that the second form determines the 
   value**: two values with the same tree are equal; `Spec.systemsTree_injective` — the
   same up to the display data: titles, purposes, words of conditions, descriptions
   (`System.withoutDisplay`).
-* `certPost T rd as`, `certSuccess T rd as`, `certRun T as`, `certSat T as` — the
-  **certified goals**: the goal for every model whose tree is `T`. By injectivity there is
-  at most one such model, so `certPost m.toTree rd as` says exactly `postGoal m rd as`
-  (`certPost_iff`, and likewise for the other three).
+* `certPost all T rd as`, `certSuccess all T rd as`, `certRun all T as`, `certSat all T as`, `certDeclared all T` — the
+  **certified goals** (`all`: the project's constant of contracts): the goal for every model whose tree is `T`. By injectivity there is
+  at most one such model, so `certPost all m.toTree rd as` says exactly `postGoal m all rd as`
+  (`certPost_iff`, and likewise for the others).
 
 How the verifier uses this (program code, `Verifier.Certificate`): it writes the tree `T`
 of the model of the run as a literal (numbers, texts, list constructors and the three
@@ -49,7 +49,8 @@ The certified goals are roots of the semantics digest (`Flowtract.SemanticsDiges
 
 namespace Flowtract.Verify
 
-open Flowtract.GoogleSql Flowtract.Pipeline
+open Flowtract.GoogleSql.Core
+open Flowtract.Translate (ContractDecl)
 
 /-- A value written with numbers, texts and lists only.
 
@@ -109,46 +110,163 @@ theorem str_inj {a b : String} : Tree.str a = Tree.str b ↔ a = b := by simp
 
 end Tree
 
-/-! ## The values of the SQL model -/
+/-! ## The values and the queries of the core -/
 
-/-- 意味: 値の型の木。BOOL は 0、INT64 は 1。 -/
+/-- 意味: 列 1 つの木を作る関数の、組の木。 -/
+def pairTree {α β : Type} (f : α → Tree) (g : β → Tree) (x : α × β) : Tree := .node [f x.1, g x.2]
+
+theorem pairTree_inj {α β : Type} {f : α → Tree} {g : β → Tree} (hf : ∀ a b, f a = f b ↔ a = b)
+    (hg : ∀ a b, g a = g b ↔ a = b) (x y : α × β) : pairTree f g x = pairTree f g y ↔ x = y := by
+  cases x; cases y; simp [pairTree, hf, hg]
+
+mutual
+/-- 意味: 値の型の木。構成子ごとに番号を持ち、配列は要素の型、STRUCT は欄の並びを続ける。 -/
 def sqlTypeTree : SqlType → Tree
-  | .bool => .nat 0
-  | .int64 => .nat 1
+  | .bool => .node [.nat 0]
+  | .int64 => .node [.nat 1]
+  | .float64 => .node [.nat 2]
+  | .string => .node [.nat 3]
+  | .date => .node [.nat 4]
+  | .timestamp => .node [.nat 5]
+  | .json => .node [.nat 6]
+  | .array e => .node [.nat 7, sqlTypeTree e]
+  | .struct fs => .node [.nat 8, .node (sqlFieldsTree fs)]
+/-- 意味: STRUCT の欄の並びの、木の並び。欄は、名前と型。 -/
+def sqlFieldsTree : List (String × SqlType) → List Tree
+  | [] => []
+  | (n, t) :: rest => .node [.str n, sqlTypeTree t] :: sqlFieldsTree rest
+end
 
-theorem sqlTypeTree_inj (a b : SqlType) : sqlTypeTree a = sqlTypeTree b ↔ a = b := by
-  cases a <;> cases b <;> simp [sqlTypeTree]
+mutual
+theorem sqlTypeTree_inj : ∀ a b : SqlType, sqlTypeTree a = sqlTypeTree b ↔ a = b
+  | .bool, b => by cases b <;> simp [sqlTypeTree]
+  | .int64, b => by cases b <;> simp [sqlTypeTree]
+  | .float64, b => by cases b <;> simp [sqlTypeTree]
+  | .string, b => by cases b <;> simp [sqlTypeTree]
+  | .date, b => by cases b <;> simp [sqlTypeTree]
+  | .timestamp, b => by cases b <;> simp [sqlTypeTree]
+  | .json, b => by cases b <;> simp [sqlTypeTree]
+  | .array a, b => by
+    cases b with
+    | array b => simp [sqlTypeTree, sqlTypeTree_inj a b]
+    | _ => simp [sqlTypeTree]
+  | .struct fs, b => by
+    cases b with
+    | struct gs => simp [sqlTypeTree, sqlFieldsTree_inj fs gs]
+    | _ => simp [sqlTypeTree]
+theorem sqlFieldsTree_inj : ∀ fs gs : List (String × SqlType), sqlFieldsTree fs = sqlFieldsTree gs ↔ fs = gs
+  | [], gs => by cases gs with
+    | nil => simp [sqlFieldsTree]
+    | cons g gs => cases g; simp [sqlFieldsTree]
+  | (n, t) :: fs, gs => by
+    cases gs with
+    | nil => simp [sqlFieldsTree]
+    | cons g gs =>
+      cases g with
+      | mk n' t' => simp [sqlFieldsTree, sqlTypeTree_inj t t', sqlFieldsTree_inj fs gs]
+end
 
-/-- 意味: NULL でない値の木。真偽値は `[0, 値]`、整数は `[1, 値]`。 -/
+mutual
+/-- 意味: NULL でない値の木。FLOAT64 は、そのビットの並びを数として書く。 -/
 def datumTree : Datum → Tree
   | .bool b => .node [.nat 0, Tree.ofBool b]
   | .int i => .node [.nat 1, Tree.ofInt i]
+  | .float x => .node [.nat 2, .nat x.toBits.toNat]
+  | .str s => .node [.nat 3, .str s]
+  | .date d => .node [.nat 4, Tree.ofInt d]
+  | .timestamp u => .node [.nat 5, Tree.ofInt u]
+  | .json t => .node [.nat 6, .str t]
+  | .arr xs => .node [.nat 7, .node (valuesTree xs)]
+  | .struct xs => .node [.nat 8, .node (valuesTree xs)]
+/-- 意味: 値の並びの、木の並び。NULL は空の並び、NULL でない値は、その木 1 つの並び。 -/
+def valuesTree : List (Option Datum) → List Tree
+  | [] => []
+  | none :: rest => .node [] :: valuesTree rest
+  | some d :: rest => .node [datumTree d] :: valuesTree rest
+end
 
-theorem datumTree_inj (a b : Datum) : datumTree a = datumTree b ↔ a = b := by
-  cases a <;> cases b <;> simp [datumTree, Tree.ofBool_inj, Tree.ofInt_inj]
-
-/-- 意味: シグネチャの木。引数の型の並びと、戻り値の型。 -/
-def signatureTree (s : Signature) : Tree :=
-  .node [Tree.ofList sqlTypeTree s.params, sqlTypeTree s.ret]
-
-theorem signatureTree_inj (a b : Signature) : signatureTree a = signatureTree b ↔ a = b := by
-  cases a; cases b
-  simp [signatureTree, Tree.ofList_inj sqlTypeTree_inj, sqlTypeTree_inj]
-
-/-- 意味: 関数の参照の木。関数の名前と、`SAFE.` つきかどうか。 -/
-def fnRefTree (f : FnRef) : Tree := .node [.str f.id, Tree.ofBool f.safe]
-
-theorem fnRefTree_inj (a b : FnRef) : fnRefTree a = fnRefTree b ↔ a = b := by
-  cases a; cases b
-  simp [fnRefTree, Tree.ofBool_inj]
+theorem floatBits_inj (a b : Float.Model) : a.toBits.toNat = b.toBits.toNat ↔ a = b :=
+  ⟨fun h => by cases a; cases b; simpa [UInt64.toNat_inj] using h, fun h => h ▸ rfl⟩
 
 mutual
-/-- 意味: 式の木。列の参照は `[0, 位置]`、定数は `[1, 型, 値]`、関数の呼び出しは
-`[2, 関数, シグネチャ, 引数の並び]`。 -/
+theorem datumTree_inj : ∀ a b : Datum, datumTree a = datumTree b ↔ a = b
+  | .bool _, b => by cases b <;> simp [datumTree, Tree.ofBool_inj]
+  | .int _, b => by cases b <;> simp [datumTree, Tree.ofInt_inj]
+  | .float _, b => by cases b <;> simp [datumTree, floatBits_inj]
+  | .str _, b => by cases b <;> simp [datumTree]
+  | .date _, b => by cases b <;> simp [datumTree, Tree.ofInt_inj]
+  | .timestamp _, b => by cases b <;> simp [datumTree, Tree.ofInt_inj]
+  | .json _, b => by cases b <;> simp [datumTree]
+  | .arr xs, b => by
+    cases b with
+    | arr ys => simp [datumTree, valuesTree_inj xs ys]
+    | _ => simp [datumTree]
+  | .struct xs, b => by
+    cases b with
+    | struct ys => simp [datumTree, valuesTree_inj xs ys]
+    | _ => simp [datumTree]
+theorem valuesTree_inj : ∀ xs ys : List (Option Datum), valuesTree xs = valuesTree ys ↔ xs = ys
+  | [], ys => by rcases ys with _ | ⟨_ | _, _⟩ <;> simp [valuesTree]
+  | none :: xs, ys => by
+    rcases ys with _ | ⟨_ | _, ys⟩
+    · simp [valuesTree]
+    · simp [valuesTree, valuesTree_inj xs ys]
+    · simp [valuesTree]
+  | some d :: xs, ys => by
+    rcases ys with _ | ⟨_ | e, ys⟩
+    · simp [valuesTree]
+    · simp [valuesTree]
+    · simp [valuesTree, datumTree_inj d e, valuesTree_inj xs ys]
+end
+
+/-- 意味: 値 1 つの木。 -/
+def valueTree : Value → Tree := Tree.ofOption datumTree
+
+theorem valueTree_inj (a b : Value) : valueTree a = valueTree b ↔ a = b := Tree.ofOption_inj datumTree_inj
+
+/-- 意味: 行の木。値の木の並び。 -/
+def rowTree : Row → Tree := Tree.ofList valueTree
+
+theorem rowTree_inj (a b : Row) : rowTree a = rowTree b ↔ a = b := Tree.ofList_inj valueTree_inj
+
+/-- 意味: 関数の番号。引数を持つ関数は、その引数も並べる。 -/
+def fnTree : Fn → Tree
+  | .add => .node [.nat 0] | .sub => .node [.nat 1] | .mul => .node [.nat 2] | .div => .node [.nat 3]
+  | .mod => .node [.nat 4] | .fdiv => .node [.nat 5] | .neg => .node [.nat 6] | .abs => .node [.nat 7]
+  | .eq => .node [.nat 8] | .lt => .node [.nat 9] | .le => .node [.nat 10]
+  | .not => .node [.nat 11] | .isNull => .node [.nat 12]
+  | .is b => .node [.nat 13, Tree.ofBool b]
+  | .concat => .node [.nat 14] | .length => .node [.nat 15]
+  | .dateAdd => .node [.nat 16] | .dateDiff => .node [.nat 17] | .dateTruncMonth => .node [.nat 18]
+  | .extract .year => .node [.nat 19, .nat 0]
+  | .extract .month => .node [.nat 19, .nat 1]
+  | .extract .day => .node [.nat 19, .nat 2]
+  | .currentDate => .node [.nat 20] | .toFloat => .node [.nat 21]
+  | .field i => .node [.nat 22, .nat i]
+  | .arrayLength => .node [.nat 23] | .offset => .node [.nat 24]
+
+/-- 意味: 関数の番号だけを取り出したもの。 -/
+theorem fnTree_inj (a b : Fn) : fnTree a = fnTree b ↔ a = b := by
+  constructor
+  · intro h
+    cases a <;> cases b <;> first | rfl | (simp [fnTree, Tree.ofBool_inj] at h; done) | skip
+    all_goals first
+      | (rename_i x y; cases x <;> cases y <;> first | rfl | (simp [fnTree, Tree.ofBool] at h; done))
+      | (rename_i x y; simp [fnTree] at h; rw [h])
+      | (rename_i x; cases x <;> simp [fnTree] at h)
+  · rintro rfl; rfl
+
+mutual
+/-- 意味: 式の木。構成子ごとの番号に、中身を続ける。 -/
 def exprTree : Expr → Tree
   | .col i => .node [.nat 0, .nat i]
-  | .lit t v => .node [.nat 1, sqlTypeTree t, Tree.ofOption datumTree v]
-  | .call f sig args => .node [.nat 2, fnRefTree f, signatureTree sig, .node (exprsTree args)]
+  | .outer i => .node [.nat 1, .nat i]
+  | .lit t v => .node [.nat 2, sqlTypeTree t, valueTree v]
+  | .call f args => .node [.nat 3, fnTree f, .node (exprsTree args)]
+  | .safe f args => .node [.nat 4, fnTree f, .node (exprsTree args)]
+  | .conn b es => .node [.nat 5, Tree.ofBool b, .node (exprsTree es)]
+  | .ite c a b => .node [.nat 6, exprTree c, exprTree a, exprTree b]
+  | .ifNull a b => .node [.nat 7, exprTree a, exprTree b]
 /-- 意味: 式の並びの、木の並び。 -/
 def exprsTree : List Expr → List Tree
   | [] => []
@@ -157,13 +275,28 @@ end
 
 mutual
 theorem exprTree_inj : ∀ a b : Expr, exprTree a = exprTree b ↔ a = b
-  | .col i, b => by cases b <;> simp [exprTree]
-  | .lit t v, b => by
-    cases b <;> simp [exprTree, sqlTypeTree_inj, Tree.ofOption_inj datumTree_inj]
-  | .call f sig as, b => by
+  | .col _, b => by cases b <;> simp [exprTree]
+  | .outer _, b => by cases b <;> simp [exprTree]
+  | .lit _ _, b => by cases b <;> simp [exprTree, sqlTypeTree_inj, valueTree_inj]
+  | .call _ as, b => by
     cases b with
-    | call g sig' bs =>
-      simp [exprTree, fnRefTree_inj, signatureTree_inj, exprsTree_inj as bs]
+    | call _ bs => simp [exprTree, fnTree_inj, exprsTree_inj as bs]
+    | _ => simp [exprTree]
+  | .safe _ as, b => by
+    cases b with
+    | safe _ bs => simp [exprTree, fnTree_inj, exprsTree_inj as bs]
+    | _ => simp [exprTree]
+  | .conn _ as, b => by
+    cases b with
+    | conn _ bs => simp [exprTree, Tree.ofBool_inj, exprsTree_inj as bs]
+    | _ => simp [exprTree]
+  | .ite c x y, b => by
+    cases b with
+    | ite c' x' y' => simp [exprTree, exprTree_inj c c', exprTree_inj x x', exprTree_inj y y']
+    | _ => simp [exprTree]
+  | .ifNull x y, b => by
+    cases b with
+    | ifNull x' y' => simp [exprTree, exprTree_inj x x', exprTree_inj y y']
     | _ => simp [exprTree]
 theorem exprsTree_inj : ∀ as bs : List Expr, exprsTree as = exprsTree bs ↔ as = bs
   | [], bs => by cases bs <;> simp [exprsTree]
@@ -173,73 +306,169 @@ theorem exprsTree_inj : ∀ as bs : List Expr, exprsTree as = exprsTree bs ↔ a
     | cons b bs => simp [exprsTree, exprTree_inj a b, exprsTree_inj as bs]
 end
 
-/-- 意味: クエリの木。参照元のテーブル、SELECT の式、WHERE の条件、ORDER BY の式、LIMIT。 -/
-def queryTree (q : Query) : Tree :=
-  .node [.str q.source, .node (exprsTree q.select), exprTree q.filter, .node (exprsTree q.orderBy),
-    Tree.ofOption Tree.nat q.limit]
+/-- 意味: 外部の処理の呼び出しの相手の木。関数の名前と、モデルの名前（あれば）。 -/
+def calleeTree (c : Callee) : Tree := .node [.str c.fn, Tree.ofOption Tree.str c.model]
 
-theorem queryTree_inj (a b : Query) : queryTree a = queryTree b ↔ a = b := by
-  cases a; cases b
-  simp [queryTree, exprsTree_inj, exprTree_inj, Tree.ofOption_inj (f := Tree.nat) (by simp)]
+theorem calleeTree_inj (a b : Callee) : calleeTree a = calleeTree b ↔ a = b := by
+  cases a; cases b; simp [calleeTree, Tree.ofOption_inj (f := Tree.str) (by simp)]
+
+/-- 意味: 並べ替えの向きの木。降順かどうか。 -/
+def dirTree (d : Dir) : Tree := Tree.ofBool d.desc
+
+theorem dirTree_inj (a b : Dir) : dirTree a = dirTree b ↔ a = b := by
+  cases a; cases b; simp [dirTree, Tree.ofBool_inj]
+
+/-- 意味: 上限の行数の木。 -/
+def limitTree : Option Nat → Tree := Tree.ofOption Tree.nat
+
+theorem limitTree_inj (a b : Option Nat) : limitTree a = limitTree b ↔ a = b := Tree.ofOption_inj (by simp)
+
+theorem dirsTree_inj (a b : List Dir) : Tree.ofList dirTree a = Tree.ofList dirTree b ↔ a = b := Tree.ofList_inj dirTree_inj
+
+/-- 意味: 集計関数の木。 -/
+def aggFnTree : AggFn → Tree
+  | .countStar => .node [.nat 0]
+  | .count => .node [.nat 1]
+  | .countDistinct => .node [.nat 2]
+  | .sum => .node [.nat 3]
+  | .min => .node [.nat 4]
+  | .max => .node [.nat 5]
+  | .anyValue => .node [.nat 6]
+  | .arrayAgg => .node [.nat 7]
+  | .arrayAggBy l ds => .node [.nat 8, limitTree l, Tree.ofList dirTree ds]
+  | .stringAgg s l ds => .node [.nat 9, .str s, limitTree l, Tree.ofList dirTree ds]
+  | .ext f consts => .node [.nat 10, calleeTree f, rowTree consts]
+
+theorem aggFnTree_inj (a b : AggFn) : aggFnTree a = aggFnTree b ↔ a = b := by
+  cases a <;> cases b <;> simp [aggFnTree, limitTree_inj, dirsTree_inj, calleeTree_inj, rowTree_inj]
+
+/-- 意味: ウィンドウ関数の木。 -/
+def winFnTree : WinFn → Tree
+  | .rowNumber => .node [.nat 0]
+  | .lag => .node [.nat 1]
+  | .lead => .node [.nat 2]
+  | .sumRows => .node [.nat 3]
+  | .whole a => .node [.nat 4, aggFnTree a]
+  | .ext f consts => .node [.nat 5, calleeTree f, rowTree consts]
+
+theorem winFnTree_inj (a b : WinFn) : winFnTree a = winFnTree b ↔ a = b := by
+  cases a <;> cases b <;> simp [winFnTree, aggFnTree_inj, calleeTree_inj, rowTree_inj]
+
+/-- 意味: 集計の呼び出しの木。関数と、引数の式の並び。 -/
+def aggCallTree (a : AggCall) : Tree := .node [aggFnTree a.fn, .node (exprsTree a.args)]
+
+theorem aggCallTree_inj (a b : AggCall) : aggCallTree a = aggCallTree b ↔ a = b := by
+  cases a; cases b; simp [aggCallTree, aggFnTree_inj, exprsTree_inj]
+
+/-- 意味: 結合の種類の木。 -/
+def joinKindTree : JoinKind → Tree
+  | .inner => .nat 0
+  | .left => .nat 1
+  | .full => .nat 2
+
+theorem joinKindTree_inj (a b : JoinKind) : joinKindTree a = joinKindTree b ↔ a = b := by
+  cases a <;> cases b <;> simp [joinKindTree]
+
+/-- 意味: サブクエリの種類の木。 -/
+def subKindTree : SubKind → Tree
+  | .exists => .nat 0
+  | .scalar => .nat 1
+
+theorem subKindTree_inj (a b : SubKind) : subKindTree a = subKindTree b ↔ a = b := by
+  cases a <;> cases b <;> simp [subKindTree]
+
+/-- 意味: 並べ替えのキーの並びの木。 -/
+def orderTree : List (Expr × Dir) → Tree := Tree.ofList (pairTree exprTree dirTree)
+
+theorem orderTree_inj (a b : List (Expr × Dir)) : orderTree a = orderTree b ↔ a = b :=
+  Tree.ofList_inj (pairTree_inj exprTree_inj dirTree_inj)
+
+/-- 意味: 問い合わせ（実行計画）の木。演算ごとの番号に、式と入力を続ける。 -/
+def relTree : Rel → Tree
+  | .scan n => .node [.nat 0, .str n]
+  | .values ts rows => .node [.nat 1, Tree.ofList sqlTypeTree ts, Tree.ofList rowTree rows]
+  | .filter p q => .node [.nat 2, exprTree p, relTree q]
+  | .project es q => .node [.nat 3, .node (exprsTree es), relTree q]
+  | .join k wl wr on l r => .node [.nat 4, joinKindTree k, .nat wl, .nat wr, exprTree on, relTree l, relTree r]
+  | .agg keys aggs q => .node [.nat 5, .node (exprsTree keys), Tree.ofList aggCallTree aggs, relTree q]
+  | .window part order f args q =>
+    .node [.nat 6, .node (exprsTree part), orderTree order, winFnTree f, .node (exprsTree args), relTree q]
+  | .unnest e o q => .node [.nat 7, exprTree e, Tree.ofBool o, relTree q]
+  | .union l r => .node [.nat 8, relTree l, relTree r]
+  | .distinct q => .node [.nat 9, relTree q]
+  | .limit order n q => .node [.nat 10, orderTree order, .nat n, relTree q]
+  | .apply k n sub q => .node [.nat 11, subKindTree k, .nat n, relTree sub, relTree q]
+  | .call f consts args q => .node [.nat 12, calleeTree f, rowTree consts, .node (exprsTree args), relTree q]
+  | .rowwise f consts is n q => .node [.nat 13, calleeTree f, rowTree consts, Tree.ofList Tree.nat is, .nat n, relTree q]
+  | .table f consts q => .node [.nat 14, calleeTree f, rowTree consts, relTree q]
+
+theorem relTree_inj (a : Rel) : ∀ b : Rel, relTree a = relTree b ↔ a = b := by
+  induction a <;> intro b <;> cases b <;>
+    simp_all [relTree, rowTree_inj, exprTree_inj, exprsTree_inj, joinKindTree_inj,
+      orderTree_inj, winFnTree_inj, Tree.ofBool_inj, subKindTree_inj, calleeTree_inj, Tree.ofList_inj sqlTypeTree_inj,
+      Tree.ofList_inj rowTree_inj, Tree.ofList_inj aggCallTree_inj, Tree.ofList_inj (f := Tree.nat) (by simp)]
 
 /-! ## The nodes of a closure -/
 
-/-- 意味: 更新方式の木。追加は `[0]`、キーによる更新と追加は `[1, キーの位置の並び]`、それ以外は
-`[2, 名前]`。 -/
-def updateMethodTree : UpdateMethod → Tree
-  | .append => .node [.nat 0]
-  | .mergeByKey keys => .node [.nat 1, Tree.ofList Tree.nat keys]
-  | .other name => .node [.nat 2, .str name]
+/-- 意味: 閉包のノードの木。テーブルは 0、論理ビューは 1 に、問い合わせと列の型を続ける。 -/
+def nodeTree : Node → Tree
+  | .table q cols => .node [.nat 0, relTree q, Tree.ofList sqlTypeTree cols]
+  | .view q cols => .node [.nat 1, relTree q, Tree.ofList sqlTypeTree cols]
 
-theorem updateMethodTree_inj (a b : UpdateMethod) :
-    updateMethodTree a = updateMethodTree b ↔ a = b := by
-  cases a <;> cases b <;> simp [updateMethodTree, Tree.ofList_inj (f := Tree.nat) (by simp)]
-
-/-- 意味: 全件更新を許すかどうかの宣言の木。許されるは 0、作り直さないは 1。 -/
-def fullRefreshTree : FullRefresh → Tree
-  | .allowed => .nat 0
-  | .never => .nat 1
-
-theorem fullRefreshTree_inj (a b : FullRefresh) :
-    fullRefreshTree a = fullRefreshTree b ↔ a = b := by
-  cases a <;> cases b <;> simp [fullRefreshTree]
-
-/-- 意味: 増分実行の宣言の木。増分クエリ、更新方式、全件更新の宣言、全件更新のクエリ（あれば）。 -/
-def incrementalTree (x : Incremental Query) : Tree :=
-  .node [queryTree x.query, updateMethodTree x.method, fullRefreshTree x.fullRefresh,
-    Tree.ofOption queryTree x.refresh]
-
-theorem incrementalTree_inj (a b : Incremental Query) :
-    incrementalTree a = incrementalTree b ↔ a = b := by
-  cases a; cases b
-  simp [incrementalTree, queryTree_inj, updateMethodTree_inj, fullRefreshTree_inj,
-    Tree.ofOption_inj queryTree_inj]
-
-/-- 意味: ノードの定義の木。作成のクエリと、増分実行の宣言（あれば）。 -/
-def programTree (P : NodeProgram Query) : Tree :=
-  .node [queryTree P.create, Tree.ofOption incrementalTree P.incremental]
-
-theorem programTree_inj (a b : NodeProgram Query) : programTree a = programTree b ↔ a = b := by
-  cases a; cases b
-  simp [programTree, queryTree_inj, Tree.ofOption_inj incrementalTree_inj]
-
-/-- 意味: 閉包のノードの木。テーブルは `[0, 定義]`、論理ビューは `[1, クエリ]`。 -/
-def closureNodeTree : ClosureNode Query → Tree
-  | .table P => .node [.nat 0, programTree P]
-  | .view q => .node [.nat 1, queryTree q]
-
-theorem closureNodeTree_inj (a b : ClosureNode Query) :
-    closureNodeTree a = closureNodeTree b ↔ a = b := by
-  cases a <;> cases b <;> simp [closureNodeTree, programTree_inj, queryTree_inj]
+theorem nodeTree_inj (a b : Node) : nodeTree a = nodeTree b ↔ a = b := by
+  cases a <;> cases b <;> simp [nodeTree, relTree_inj, Tree.ofList_inj sqlTypeTree_inj]
 
 /-- 意味: 名前つきのノードの木。名前と、ノード。 -/
-def namedNodeTree (x : String × ClosureNode Query) : Tree :=
-  .node [.str x.1, closureNodeTree x.2]
+def namedNodeTree : String × Node → Tree := pairTree Tree.str nodeTree
 
-theorem namedNodeTree_inj (a b : String × ClosureNode Query) :
-    namedNodeTree a = namedNodeTree b ↔ a = b := by
-  cases a; cases b
-  simp [namedNodeTree, closureNodeTree_inj]
+theorem namedNodeTree_inj (a b : String × Node) : namedNodeTree a = namedNodeTree b ↔ a = b :=
+  pairTree_inj (by simp) nodeTree_inj a b
+
+/-! ## The data of the contracts -/
+
+/-- 意味: 列の名前と型の並びの木。 -/
+def columnsTree : List (String × SqlType) → Tree := Tree.ofList (pairTree Tree.str sqlTypeTree)
+
+theorem columnsTree_inj (a b : List (String × SqlType)) : columnsTree a = columnsTree b ↔ a = b :=
+  Tree.ofList_inj (pairTree_inj (by simp) sqlTypeTree_inj)
+
+/-- 意味: 契約の形と型の木。 -/
+def formTree : Form → Tree
+  | .scalar ps t => .node [.nat 0, Tree.ofList sqlTypeTree ps, sqlTypeTree t]
+  | .aggregate ps t => .node [.nat 1, Tree.ofList sqlTypeTree ps, sqlTypeTree t]
+  | .window ps t => .node [.nat 2, Tree.ofList sqlTypeTree ps, sqlTypeTree t]
+  | .rowwise i o => .node [.nat 3, Tree.ofList sqlTypeTree i, columnsTree o]
+  | .table i o => .node [.nat 4, Tree.ofList sqlTypeTree i, columnsTree o]
+
+theorem formTree_inj (a b : Form) : formTree a = formTree b ↔ a = b := by
+  cases a <;> cases b <;> simp [formTree, Tree.ofList_inj sqlTypeTree_inj, sqlTypeTree_inj, columnsTree_inj]
+
+/-- 意味: 「同じ引数なら同じ結果」の条項の木。範囲と、見る列（あれば）。 -/
+def sameTree (s : Same) : Tree :=
+  .node [match s.scope with | .statement => .nat 0 | .run => .nat 1, Tree.ofOption (Tree.ofList Tree.nat) s.columns]
+
+theorem sameTree_inj (a b : Same) : sameTree a = sameTree b ↔ a = b := by
+  obtain ⟨x, _⟩ := a; obtain ⟨y, _⟩ := b
+  cases x <;> cases y <;> simp [sameTree, Tree.ofOption_inj (f := Tree.ofList Tree.nat) fun a b => Tree.ofList_inj (f := Tree.nat) (by simp)]
+
+/-- 意味: 新しい列の置き場所の木。前は 0、後は 1。 -/
+def placementTree : Placement → Tree
+  | .before => .nat 0
+  | .after => .nat 1
+
+theorem placementTree_inj (a b : Placement) : placementTree a = placementTree b ↔ a = b := by
+  cases a <;> cases b <;> simp [placementTree]
+
+/-- 意味: 契約のうち値として読み取れる部分の木。契約の全体の識別値も入る。 -/
+def contractTree (c : ContractDecl) : Tree :=
+  .node [.nat c.index, calleeTree c.callee, formTree c.form, Tree.ofList Tree.str c.inputs, Tree.ofOption placementTree c.placement,
+    Tree.ofList sqlTypeTree c.consts,
+    .nat c.rows.min, limitTree c.rows.max, Tree.ofOption sameTree c.same, .str c.digest]
+
+theorem contractTree_inj (a b : ContractDecl) : contractTree a = contractTree b ↔ a = b := by
+  obtain ⟨_, _, _, _, _, _, ⟨_, _⟩, _, _⟩ := a; obtain ⟨_, _, _, _, _, _, ⟨_, _⟩, _, _⟩ := b
+  simp [contractTree, calleeTree_inj, formTree_inj, Tree.ofList_inj (f := Tree.str) (by simp), Tree.ofList_inj sqlTypeTree_inj,
+    limitTree_inj, Tree.ofOption_inj sameTree_inj, Tree.ofOption_inj placementTree_inj, and_assoc]
 
 /-! ## The declared schemas -/
 
@@ -337,17 +566,18 @@ theorem tableTree_inj (a b : Schema.Table) : tableTree a = tableTree b ↔ a = b
 
 /-! ## The model -/
 
-/-- **The tree of a model**: the target, the declared input tables with every column, and
-the nodes of the closure with every query, written with numbers, texts and lists. Every
+/-- **The tree of a model**: the target, the declared input tables with every column, the
+data of the contracts it calls, and the nodes of the closure with every query, written with numbers, texts and lists. Every
 field of everything a model contains is in the tree.
 
-意味: モデルの木。対象の名前、宣言された外部入力テーブル（すべての列を含む）、依存閉包のノード
+意味: モデルの木。対象の名前、宣言された外部入力テーブル（すべての列を含む）、閉包が呼ぶ契約の
+データ、依存閉包のノード
 （すべてのクエリを含む）を、数・文字列・並びだけで書いたもの。モデルが持つどの項目も、木に入る。
 
 例: 対象 `mart.valid_orders`、入力 `raw.orders`、ノード 1 つのモデルなら、
-`node [str "mart.valid_orders", node [‹raw.orders の木›], node [‹ノードの木›]]`。 -/
+`node [str "mart.valid_orders", node [‹raw.orders の木›], node [], node [‹ノードの木›]]`。 -/
 def Model.toTree (m : Model) : Tree :=
-  .node [.str m.target, Tree.ofList tableTree m.inputs, Tree.ofList namedNodeTree m.nodes]
+  .node [.str m.target, Tree.ofList tableTree m.inputs, Tree.ofList contractTree m.contracts, Tree.ofList namedNodeTree m.nodes]
 
 /-- 題名: 検査で使う木が同じ 2 つの形式モデルは、同じモデルである
 
@@ -360,9 +590,41 @@ def Model.toTree (m : Model) : Tree :=
 * `m₂` — 木が同じ、もう 1 つの形式モデル。例: 検査のプログラムが項として組み立てたモデル -/
 theorem Model.toTree_injective {m₁ m₂ : Model} (h : m₁.toTree = m₂.toTree) : m₁ = m₂ := by
   cases m₁; cases m₂
-  simpa [Model.toTree, Tree.ofList_inj tableTree_inj, Tree.ofList_inj namedNodeTree_inj] using h
+  simpa [Model.toTree, Tree.ofList_inj tableTree_inj, Tree.ofList_inj contractTree_inj, Tree.ofList_inj namedNodeTree_inj] using h
 
-/-! ## The certified goals -/
+/-! ## The certified goals
+
+`all` is the project's constant of contracts; it is a term of the project like a statement or an
+assumption, not data of the run. -/
+
+/-- 意味: 契約の宣言が、木 `T` のモデルに合うこと。モデルが読み取った契約は、プロジェクトの定数 `all` にある契約と同じで
+（`Model.Describes`）、相手は互いに異なり、どのノードの問い合わせにも、書かれたとおりの型が付く。
+
+例: 契約を使わないパイプラインでは、型が付くことだけを言う。 -/
+structure Declared (m : Model) (all : List GoogleSql.Core.Contract) : Prop where
+  describes : m.Describes all
+  distinct : ((m.contractsOf all).map (·.callee)).Nodup
+  typed : Closure.WellTyped (m.decls all) m.nodes
+
+/-- 意味: `Declared` の判定。検査のプログラムは、この計算の結果が true であることを、カーネルに確かめさせる。 -/
+def declaredB (m : Model) (all : List GoogleSql.Core.Contract) : Bool :=
+  (m.contracts.all fun c => match all[c.index]? with | some x => decide (c.Describes x) | none => false) &&
+    decide ((m.contractsOf all).map (·.callee)).Nodup && decide (Closure.WellTyped (m.decls all) m.nodes)
+
+theorem declaredB_iff (m : Model) (all : List GoogleSql.Core.Contract) : declaredB m all = true ↔ Declared m all := by
+  have h : (m.contracts.all fun c => match all[c.index]? with | some x => decide (c.Describes x) | none => false) = true ↔
+      m.Describes all := by
+    simp only [List.all_eq_true, Model.Describes]
+    refine forall_congr' fun c => forall_congr' fun _ => ?_
+    cases all[c.index]? <;> simp
+  simp only [declaredB, Bool.and_eq_true, h, decide_eq_true_eq]
+  exact ⟨fun h => ⟨h.1.1, h.1.2, h.2⟩, fun h => ⟨⟨h.1, h.2⟩, h.3⟩⟩
+
+section
+variable (all : List GoogleSql.Core.Contract)
+
+/-- 意味: 木 `T` で述べた、契約の宣言がモデルに合うこと。 -/
+def certDeclared (T : Tree) : Prop := ∀ m : Model, m.toTree = T → Declared m all
 
 /-- **The certified postcondition goal**: the postcondition goal of every model whose tree
 is `T`. For the tree of a model it is the postcondition goal of that model
@@ -372,25 +634,34 @@ is `T`. For the tree of a model it is the postcondition goal of that model
 （`postGoal`）が成り立つこと。木が `T` のモデルは高々 1 つなので、モデル `m` の木について述べれば、
 `m` の事後条件の証明目標そのものである。検査のプログラムがカーネルに問うのは、この形の命題である。
 
-例: `certPost ‹mart.valid_orders のモデルの木› Shop.amountsPositive []`。 -/
+例: `certPost [] ‹mart.valid_orders のモデルの木› Shop.amountsPositive []`。 -/
 def certPost (T : Tree) (rd : ReqDef) (as : List AssumptionDef) : Prop :=
-  ∀ m : Model, m.toTree = T → postGoal m rd as
+  ∀ m : Model, m.toTree = T → postGoal m all rd as
 
 /-- 意味: 木 `T` で述べた成功の保証の証明目標。木が `T` であるどのモデルについても、成功の保証の
 証明目標（`successGoal`）が成り立つこと。 -/
 def certSuccess (T : Tree) (rd : ReqDef) (as : List AssumptionDef) : Prop :=
-  ∀ m : Model, m.toTree = T → successGoal m rd as
+  ∀ m : Model, m.toTree = T → successGoal m all rd as
 
 /-- 意味: 木 `T` で述べた正常実行の証明目標。木が `T` であるどのモデルについても、正常実行の証明目標
 （`runGoal`）が成り立つこと。 -/
 def certRun (T : Tree) (as : List AssumptionDef) : Prop :=
-  ∀ m : Model, m.toTree = T → runGoal m as
+  ∀ m : Model, m.toTree = T → runGoal m all as
 
 /-- 意味: 木 `T` で述べた充足可能性の証明目標。木が `T` であるどのモデルについても、充足可能性の
 証明目標（`satGoal`）が成り立つこと。木が `T` のモデルが無ければ中身なく成り立つが、検査の
 プログラムは、木が `T` であるモデルの項をカーネルが受理したときにだけ、この命題を問う。 -/
 def certSat (T : Tree) (as : List AssumptionDef) : Prop :=
-  ∀ m : Model, m.toTree = T → satGoal m as
+  ∀ m : Model, m.toTree = T → satGoal m all as
+
+/-- 意味: 木 `T` で述べた、入力テーブルの行の有無まで述べる両立の命題（`satShown`）。報告にだけ使う。 -/
+def certShown (T : Tree) (as : List AssumptionDef) (k : WitnessRows) : Prop :=
+  ∀ m : Model, m.toTree = T → satShown m all as k
+
+theorem certDeclared_intro (M : Model) (T : Tree) (h : M.toTree = T) (hp : declaredB M all = true) : certDeclared all T := by
+  intro m hm
+  rw [Model.toTree_injective (hm.trans h.symm)]
+  exact (declaredB_iff M all).1 hp
 
 /-- **A proof of the goal of a model whose tree is `T` is a proof of the certified goal for
 `T`.** The verifier applies this theorem to the model term it built (`M`), the tree
@@ -402,6 +673,7 @@ evidence names.
 証拠が挙げた定理に適用した項を、カーネルに検査させる。
 
 変数:
+* `all` — プロジェクトの契約の定数。例: 契約なし
 * `M` — 形式モデル。例: 検査のプログラムが項として組み立てたモデル
 * `T` — その木。例: 今回の実行のモデルの木のリテラル
 * `rd` — 要件の文。例: 「金額はすべて正」
@@ -409,28 +681,42 @@ evidence names.
 * `h` — `M` の木が `T` であること。例: カーネルが受理した定理
 * `hp` — `M` についての証明目標の証明。例: 証拠が挙げた定理 -/
 theorem certPost_intro (M : Model) (T : Tree) (rd : ReqDef) (as : List AssumptionDef)
-    (h : M.toTree = T) (hp : postGoal M rd as) : certPost T rd as := by
+    (h : M.toTree = T) (hp : postGoal M all rd as) : certPost all T rd as := by
   intro m hm
   rw [Model.toTree_injective (hm.trans h.symm)]
   exact hp
 
 theorem certSuccess_intro (M : Model) (T : Tree) (rd : ReqDef) (as : List AssumptionDef)
-    (h : M.toTree = T) (hp : successGoal M rd as) : certSuccess T rd as := by
+    (h : M.toTree = T) (hp : successGoal M all rd as) : certSuccess all T rd as := by
   intro m hm
   rw [Model.toTree_injective (hm.trans h.symm)]
   exact hp
 
 theorem certRun_intro (M : Model) (T : Tree) (as : List AssumptionDef)
-    (h : M.toTree = T) (hp : runGoal M as) : certRun T as := by
+    (h : M.toTree = T) (hp : runGoal M all as) : certRun all T as := by
   intro m hm
   rw [Model.toTree_injective (hm.trans h.symm)]
   exact hp
 
 theorem certSat_intro (M : Model) (T : Tree) (as : List AssumptionDef)
-    (h : M.toTree = T) (hp : satGoal M as) : certSat T as := by
+    (h : M.toTree = T) (hp : satGoal M all as) : certSat all T as := by
   intro m hm
   rw [Model.toTree_injective (hm.trans h.symm)]
   exact hp
+
+theorem certShown_intro (M : Model) (T : Tree) (as : List AssumptionDef) (k : WitnessRows)
+    (h : M.toTree = T) (hp : satShown M all as k) : certShown all T as k := by
+  intro m hm
+  rw [Model.toTree_injective (hm.trans h.symm)]
+  exact hp
+
+/-- 題名: モデルの木で述べた、入力テーブルの行の有無まで述べる両立の命題は、そのモデルの命題と同値である -/
+theorem certShown_iff (m : Model) (as : List AssumptionDef) (k : WitnessRows) :
+    certShown all m.toTree as k ↔ satShown m all as k :=
+  ⟨fun h => h m rfl, certShown_intro all m _ as k rfl⟩
+
+theorem certDeclared_iff (m : Model) : certDeclared all m.toTree ↔ Declared m all :=
+  ⟨fun h => h m rfl, fun h => certDeclared_intro all m _ rfl ((declaredB_iff m all).2 h)⟩
 
 /-- 題名: モデルの木で述べた事後条件の目標は、そのモデルの事後条件の目標と同値である
 
@@ -439,27 +725,30 @@ theorem certSat_intro (M : Model) (T : Tree) (as : List AssumptionDef)
 **モデルの木で述べた事後条件の目標は、そのモデルの事後条件の目標と同じである。**
 
 変数:
+* `all` — プロジェクトの契約の定数。例: 契約なし
 * `m` — 形式モデル。例: 今回の実行のモデル
 * `rd` — 要件の文。例: 「金額はすべて正」
 * `as` — 前提の並び。例: 前提なし -/
 theorem certPost_iff (m : Model) (rd : ReqDef) (as : List AssumptionDef) :
-    certPost m.toTree rd as ↔ postGoal m rd as :=
-  ⟨fun h => h m rfl, certPost_intro m _ rd as rfl⟩
+    certPost all m.toTree rd as ↔ postGoal m all rd as :=
+  ⟨fun h => h m rfl, certPost_intro all m _ rd as rfl⟩
 
 /-- 題名: モデルの木で述べた成功の保証の目標は、そのモデルの成功の保証の目標と同値である -/
 theorem certSuccess_iff (m : Model) (rd : ReqDef) (as : List AssumptionDef) :
-    certSuccess m.toTree rd as ↔ successGoal m rd as :=
-  ⟨fun h => h m rfl, certSuccess_intro m _ rd as rfl⟩
+    certSuccess all m.toTree rd as ↔ successGoal m all rd as :=
+  ⟨fun h => h m rfl, certSuccess_intro all m _ rd as rfl⟩
 
 /-- 題名: モデルの木で述べた正常実行の目標は、そのモデルの正常実行の目標と同値である -/
 theorem certRun_iff (m : Model) (as : List AssumptionDef) :
-    certRun m.toTree as ↔ runGoal m as :=
-  ⟨fun h => h m rfl, certRun_intro m _ as rfl⟩
+    certRun all m.toTree as ↔ runGoal m all as :=
+  ⟨fun h => h m rfl, certRun_intro all m _ as rfl⟩
 
 /-- 題名: モデルの木で述べた前提の充足可能性の目標は、そのモデルの充足可能性の目標と同値である -/
 theorem certSat_iff (m : Model) (as : List AssumptionDef) :
-    certSat m.toTree as ↔ satGoal m as :=
-  ⟨fun h => h m rfl, certSat_intro m _ as rfl⟩
+    certSat all m.toTree as ↔ satGoal m all as :=
+  ⟨fun h => h m rfl, certSat_intro all m _ as rfl⟩
+
+end
 
 end Flowtract.Verify
 

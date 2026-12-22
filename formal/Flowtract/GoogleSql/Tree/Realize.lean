@@ -103,39 +103,39 @@ theorem extRun_agree {w w' : World} {s : Site} (h : w.Agree s w') (f : Callee) (
 theorem clean_local {db : Database} : ∀ (q : Rel) {w w' : World} (ch : Choice) {s : Site} (_ : w.Agree s w') (o : Row),
     q.Clean w' db ch s o ↔ q.Clean w db ch s o
   | .scan _, _, _, _, _, _, _ | .values _ _, _, _, _, _, _, _ => .rfl
-  | .filter p q, _, _, ch, _, h, o => by simp only [Rel.Clean, h.1, q.den_local db (ch.kid 0) h, clean_local q (ch.kid 0) h]
+  | .filter p q, _, _, ch, _, h, o => by simp only [Rel.Clean, h.1, q.den_agree db (ch.kid 0) h, clean_local q (ch.kid 0) h]
   | .project es q, _, _, ch, _, h, o => by
-    simp only [Rel.Clean, h.1, q.den_local db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
+    simp only [Rel.Clean, h.1, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
   | .join k wl wr on l r, _, _, ch, _, h, o => by
-    simp only [Rel.Clean, h.1, l.den_local db (ch.kid 0) (h.at 0), r.den_local db (ch.kid 1) (h.at 1),
+    simp only [Rel.Clean, h.1, l.den_agree db (ch.kid 0) (h.at 0), r.den_agree db (ch.kid 1) (h.at 1),
       clean_local l (ch.kid 0) (h.at 0), clean_local r (ch.kid 1) (h.at 1)]
   | .agg keys aggs q, _, _, ch, _, h, o => by
-    simp only [Rel.Clean, h.1, aggSpec_agree h, q.den_local db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
+    simp only [Rel.Clean, h.1, aggSpec_agree h, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
   | .window part order f args q, _, _, ch, _, h, o => by
-    simp only [Rel.Clean, h.1, winRun_agree h, q.den_local db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
+    simp only [Rel.Clean, h.1, winRun_agree h, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
   | .unnest e outer q, _, _, ch, _, h, o => by
-    simp only [Rel.Clean, h.1, q.den_local db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
+    simp only [Rel.Clean, h.1, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
   | .union l r, _, _, ch, _, h, o => by
     simp only [Rel.Clean, clean_local l (ch.kid 0) (h.at 0), clean_local r (ch.kid 1) (h.at 1)]
   | .distinct q, _, _, ch, _, h, o => by simp only [Rel.Clean, clean_local q (ch.kid 0) (h.at 0)]
   | .limit order n q, _, _, ch, _, h, o => by
-    simp only [Rel.Clean, h.1, q.den_local db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
+    simp only [Rel.Clean, h.1, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
   | .apply k n sub q, _, _, ch, _, h, o => by
-    simp only [Rel.Clean, q.den_local db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0),
-      sub.den_local db _ ((h.at 1).at _), clean_local sub _ ((h.at 1).at _)]
+    simp only [Rel.Clean, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0),
+      sub.den_agree db _ ((h.at 1).at _), clean_local sub _ ((h.at 1).at _)]
   | .call f consts args q, _, _, ch, _, h, o => by
-    simp only [Rel.Clean, h.1, extRun_agree h, q.den_local db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
-  | .rowwise f consts n q, _, _, ch, _, h, o => by
-    simp only [Rel.Clean, extRun_agree h, q.den_local db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
+    simp only [Rel.Clean, h.1, extRun_agree h, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
+  | .rowwise f consts is n q, _, _, ch, _, h, o => by
+    simp only [Rel.Clean, extRun_agree h, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
   | .table f consts q, _, _, ch, _, h, o => by
-    simp only [Rel.Clean, tableRun, extRun_agree h, q.den_local db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
+    simp only [Rel.Clean, tableRun, extRun_agree h, q.den_agree db (ch.kid 0) (h.at 0), clean_local q (ch.kid 0) (h.at 0)]
 
 /-! ## The run -/
 
 /-- The world `f i` for the parts below `s.at i`. -/
 theorem glue_den {w : World} {db : Database} {s : Site} {f : Nat → World} (hf : ∀ i, w.Varies (f i)) (q : Rel) (i : Nat)
     (ch : Choice) (o : Cells) : q.den (w.glue s f) db ch (s.at i) o = q.den (f i) db ch (s.at i) o :=
-  q.den_local db ch (World.glue_agree i (hf i).env) o
+  q.den_agree db ch (World.glue_agree i (hf i).env) o
 
 theorem glue_ext {w : World} {s : Site} {f : Nat → World} (i j : Nat) :
     (w.glue s f).ext ((s.at i).at j) = (f i).ext ((s.at i).at j) := by
@@ -177,7 +177,7 @@ theorem each_choose {α β γ : Type} [Nonempty γ] {R : α → β → Prop} {P 
 theorem AggFn.run_ext {w w' : World} {s s' : Site} (h : w'.ext s' = w.ext s) (ord : Shuffle Row) (rows : List Row) :
     ∀ f : AggFn, f.run w' s' ord rows = f.run w s ord rows
   | .ext f consts => by simp only [AggFn.run, h]
-  | .countStar | .count | .countDistinct | .sum | .min | .max | .anyValue | .arrayAgg => rfl
+  | .countStar | .count | .countDistinct | .sum | .min | .max | .anyValue | .arrayAgg | .arrayAggBy _ _ | .stringAgg _ _ _ => rfl
 
 theorem WinFn.run_ext {w w' : World} {s s' : Site} (h : w'.ext s' = w.ext s) (ord : Shuffle Row) (rows : List Row) (i : Nat) :
     ∀ f : WinFn, f.run w' s' ord rows i = f.run w s ord rows i
@@ -379,8 +379,8 @@ theorem doc_run : ∀ (q : Rel) {s : Site} {o : Row} {t : Table}, s.node = node 
       intro c'
       have a1 := (World.glue_agree (w := w) (s := s) (f := fun j => if j = 0 then w1 else w.glue (s.at 1) fun j => W (j - 1)) 1 rfl).at (i + 1)
       have a2 := World.glue_agree (w := w) (s := s.at 1) (f := fun j => W (j - 1)) (i + 1) (hW _).env
-      rw [sub.den_local db c' a1]
-      refine (sub.den_local db c' a2 _).trans ?_
+      rw [sub.den_agree db c' a1]
+      refine (sub.den_agree db c' a2 _).trans ?_
       show sub.den (if w.Varies (g i).1 then (g i).1 else w) db c' _ _ = _
       rw [ite_eq_left hv3]
     simp only [Nat.zero_add, e1]
@@ -402,11 +402,11 @@ theorem doc_run : ∀ (q : Rel) {s : Site} {o : Row} {t : Table}, s.node = node 
     obtain ⟨h3, e⟩ := hσ i r r' hi hi'
     simp only [Nat.zero_add, extRun, glue_ext, Nat.one_ne_zero, ↓reduceIte, World.move_ext (h3.trans hs.symm : (σ i).node = (s.at 1).node)]
     exact e.symm
-  | .rowwise f consts n q, s, o, t, hs, H, ⟨u, hu, out, ho, hp⟩ => by
+  | .rowwise f consts is n q, s, o, t, hs, H, ⟨u, hu, out, ho, hp⟩ => by
     obtain ⟨w1, c, hv, hr⟩ := doc_run q (s := s.at 0) hs (fun w' hv ch => (H w' hv (.node {} fun _ => ch)).1) hu
     obtain ⟨out', h1, h2⟩ := Each.perm hr.symm ho
     obtain ⟨σ, hσ⟩ := each_choose (γ := Site) (P := fun _ r r' σ => σ.node = node ∧
-        r' = (Den.outRows (w.ext σ f ⟨consts, [r]⟩)).map (r ++ ·)) h2 (by
+        r' = (Den.outRows (w.ext σ f ⟨consts, [Core.Den.argRow is r]⟩)).map (r ++ ·)) h2 (by
       rintro i r r' _ ⟨v, ⟨s', h3, h4⟩, rfl⟩
       exact ⟨s', h3, by rw [h4]; rfl⟩)
     have hf : ∀ j, w.Varies (if j = 0 then w1 else w.move (s.at 1) σ) := fun j => by

@@ -16,7 +16,7 @@ by recognising the whole artifact, ordering the whole project and reading the sc
 namespace Flowtract.Assess
 
 open Flowtract.Adapter (Content RawNode Reading ReadInput AdapterError TargetReport)
-open Flowtract.Translate (M StepInput Static Progress Mentioned)
+open Flowtract.Translate (M StepInput Fixed Mentioned ContractDecl)
 
 /-! ## The nodes of a project, by tables -/
 
@@ -177,7 +177,7 @@ theorem judge_eq (inv : Cli.Invocation) (r : Reading) :
 /-- What the attempts for all targets of a project have in common.
 
 意味: プロジェクトのどの対象についても同じになる部分。成果物の読み取り、ノードを調べる表、依存の順、
-読み取った内容の欠陥、ノードの定義の識別値、解析器の束の検査の結果、スキーマの宣言、記述子集合。 -/
+読み取った内容の欠陥、ノードの定義の識別値、解析器の束の検査の結果、スキーマの宣言、契約、記述子集合。 -/
 structure Shared where
   reading : Except String Reading
   nodes : Nodes
@@ -186,6 +186,7 @@ structure Shared where
   digests : List String
   bundle : M Unit
   schemas : M (List Schema.Table × String)
+  contracts : M (List ContractDecl)
   descriptors : Except String Proto.Descriptors
 
 /-- 意味: 読み取った内容。読み取れなかったときは空。 -/
@@ -204,6 +205,7 @@ def Shared.build (sha : ByteArray → String) (i : StepInput) (reading : Except 
     digests := e.nodes.map fun n => sha n.definition.canonical.toUTF8
     bundle := Translate.checkBundle sha i
     schemas := Translate.declaredSchemas sha i e
+    contracts := Translate.contractsOf sha i
     descriptors := Proto.Descriptors.ofFileDescriptorSet i.descriptor }
 
 /-- 意味: 共通の部分を計算する。`wantInc`・`wantFr` は、増分・全件更新のコンパイル結果が指定されたか。 -/
@@ -258,8 +260,8 @@ theorem closureNodes_eq (e : Content) (C : List String) :
   rw [Nodes.of_look]
   rfl
 
-/-- `Translate.static` with the shared parts. -/
-def static (s : Shared) (i : StepInput) : M Static := do
+/-- `Translate.fixed` with the shared parts. -/
+def fixed (s : Shared) (i : StepInput) : M Fixed := do
   let inv ← Translate.invocation i.read.options
   Translate.checkHandOver i inv
   let a := readAnswer s (readInputOf i)
@@ -271,11 +273,13 @@ def static (s : Shared) (i : StepInput) : M Static := do
     | _, _ => .error (.refused a) : M (Adapter.ReadReport × TargetReport))
   s.bundle
   let (declared, schemasDigest) ← s.schemas
-  let sources ← Translate.sourcesOf declared tr.sources
+  let cs ← s.contracts
+  let external := tr.sources.filter fun n => Translate.isExternal cs n && !declared.any (·.table = n)
+  let sources ← Translate.sourcesOf declared (tr.sources.filter (¬ external.contains ·))
   let nodes ← closureNodes s.nodes tr.closure
   Translate.checkKinds tr.name nodes
   let sqls ← Translate.nodeSqls nodes
-  pure ⟨inv, report, tr, schemasDigest, sources, sqls⟩
+  pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external⟩
 
 /-- `Translate.graphOf` with the digests of the definitions given. -/
 def graphOf (digests : List String) (content : Content) (mentioned : List Mentioned) : Dependency.Graph :=
@@ -285,15 +289,16 @@ def graphOf (digests : List String) (content : Content) (mentioned : List Mentio
       content.nodes digests
     sources := content.sources }
 
-/-- `Translate.prepare` with the digests of the definitions given. -/
-def prepare (digests : List String) (ds : Proto.Descriptors) (responses : List Translate.Response)
-    (st : Static) : M (List Mentioned × Dependency.Graph) := do
-  Translate.checkResponses (st.sqls.map (·.1)) responses
-  let asked ← Translate.namesRequests ds st.sqls
-  let mentioned ← Translate.roundA ds responses st.sqls asked
-  let g := graphOf digests st.content mentioned
-  if !Dependency.checkClosure g st.tr.name st.tr.closure then
-    Translate.stopInput (Translate.closureDiagnosis g st.tr.closure)
+/-- `Translate.prepared` with the digests of the definitions given. -/
+def prepared (digests : List String) (ds : Proto.Descriptors) (responses : List Translate.Response)
+    (f : Fixed) : M (List Mentioned × Dependency.Graph) := do
+  Translate.checkResponses (f.static.sqls.map (·.1)) responses
+  let asked ← Translate.namesRequests ds f.static.sqls
+  let mentioned ← Translate.roundA ds responses f.static.sqls asked
+  let content := { f.static.content with nodes := f.static.content.nodes.map (Translate.tablesOnly f.external) }
+  let g := graphOf digests content mentioned
+  if !Dependency.checkClosure g f.static.tr.name f.static.tr.closure then
+    Translate.stopInput (Translate.closureDiagnosis g f.static.tr.closure)
   pure (mentioned, g)
 
 /-- **The conversion of `translate` for one target of the project.** With the shared parts where
@@ -303,21 +308,24 @@ otherwise.
 意味: プロジェクトの対象 1 つについての、`translate` の変換。共通の部分を使い回すほかは、
 `Translate.run` と同じ（`attempt_eq`）。 -/
 def attempt (sha : ByteArray → String) (s : Shared) (wantInc wantFr : Bool) (i : StepInput) :
-    M (Cli.Format × Bool × Translate.Translation) :=
+    M (Cli.Format × Bool × Translate.Delivered) :=
   if sameWants (readInputOf i) wantInc wantFr then
-    match static s i with
+    match fixed s i with
     | .error e => .error e
-    | .ok st =>
+    | .ok f =>
       match s.descriptors with
       | .error e => Translate.stopFailed ("the descriptor set cannot be read: " ++ e)
       | .ok ds =>
-        match prepare s.digests ds i.responses st with
+        match prepared s.digests ds i.responses f with
         | .error e => .error e
         | .ok mg =>
-          match mg.1.foldlM (Translate.roundBStep sha ds i.responses st.content.names st.sources mg.2)
-              (⟨[], [], []⟩ : Progress) with
+          match mg.1.foldlM (Translate.nodeStep sha ds i.responses f mg.2)
+              ⟨Translate.treeDecls f.static.sources f.contracts, f.static.sources, [], [], []⟩ with
           | .error e => .error e
-          | .ok progress => Translate.finish i st progress
+          | .ok p =>
+            match Translate.finished sha i f p with
+            | .error e => .error e
+            | .ok d => .ok (f.static.inv.format, (f.static.inv.get .out).isSome, d)
   else Translate.run sha i
 
 /-! ## It is the conversion of `translate` -/
@@ -361,12 +369,13 @@ theorem readAnswer_eq (sha : ByteArray → String) (i : StepInput) (wantInc want
 
 /-- The parts of a hand-over that `Shared.of` reads are the same.
 
-意味: 2 つの引き渡しで、成果物、スキーマの宣言、解析器の束、記述子集合が同じであること。対象、出力の
+意味: 2 つの引き渡しで、成果物、スキーマの宣言、契約、解析器の束、記述子集合が同じであること。対象、出力の
 形式、コマンドライン、解析器の答えは違ってよい。 -/
 structure SameProject (i j : StepInput) : Prop where
   artifacts : j.read.artifacts = i.read.artifacts
   schemas : j.schemas = i.schemas
   schemasSha256 : j.schemasSha256 = i.schemasSha256
+  contracts : j.contracts = i.contracts
   bundle : j.bundle = i.bundle
   descriptor : j.descriptor = i.descriptor
 
@@ -382,9 +391,9 @@ theorem reading_content {sha : ByteArray → String} {i : StepInput} {wantInc wa
        have : Adapter.recognise i.read wantInc wantFr = .ok r := hr
        rw [this]; rfl)
 
-theorem static_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantFr : Bool)
+theorem fixed_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantFr : Bool)
     (same : SameProject i j) (hw : sameWants (readInputOf j) wantInc wantFr = true) :
-    static (Shared.of sha i wantInc wantFr) j = Translate.static sha j := by
+    fixed (Shared.of sha i wantInc wantFr) j = Translate.fixed sha j := by
   have hread : readAnswer (Shared.of sha i wantInc wantFr) (readInputOf j) = j.reading :=
     readAnswer_eq sha i wantInc wantFr (readInputOf j) same.artifacts hw
   have hcontent := fun rep => @reading_content sha i wantInc wantFr (readInputOf j) rep
@@ -400,8 +409,12 @@ theorem static_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantFr
     rw [same.schemas, same.schemasSha256]
   have hn : (Shared.of sha i wantInc wantFr).nodes =
       Nodes.of (contentOf (Adapter.recognise i.read wantInc wantFr)) := rfl
-  unfold static Translate.static Translate.targetReading
-  simp only [hread, hb, hs, hn, closureNodes_eq]
+  have hc : (Shared.of sha i wantInc wantFr).contracts = Translate.contractsOf sha j := by
+    show Translate.contractsOf sha i = _
+    unfold Translate.contractsOf
+    rw [same.contracts]
+  unfold fixed Translate.fixed Translate.targetReading
+  simp only [hread, hb, hs, hc, hn, closureNodes_eq]
   cases ho : j.reading.outcome <;> cases hr : j.reading.report <;> try rfl
   rename_i rep
   rw [hcontent rep hr]
@@ -429,23 +442,23 @@ theorem attempt_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantF
   unfold attempt
   split
   · rename_i hw
-    rw [static_eq sha i j wantInc wantFr same hw]
+    rw [fixed_eq sha i j wantInc wantFr same hw]
     unfold Translate.run
-    cases hst : Translate.static sha j with
+    cases hst : Translate.fixed sha j with
     | error e => rfl
-    | ok st =>
+    | ok f =>
       have hd : (Shared.of sha i wantInc wantFr).descriptors =
           Proto.Descriptors.ofFileDescriptorSet j.descriptor := by
         show Proto.Descriptors.ofFileDescriptorSet i.descriptor = _
         rw [same.descriptor]
       have hg : (Shared.of sha i wantInc wantFr).digests =
-          st.content.nodes.map fun n => sha n.definition.canonical.toUTF8 := by
+          (f.static.content.nodes.map (Translate.tablesOnly f.external)).map fun n => sha n.definition.canonical.toUTF8 := by
         show (contentOf (Adapter.recognise i.read wantInc wantFr)).nodes.map _ = _
         have hread : readAnswer (Shared.of sha i wantInc wantFr) (readInputOf j) = j.reading :=
           readAnswer_eq sha i wantInc wantFr (readInputOf j) same.artifacts hw
-        have hrep : j.reading.report = some st.report := by
+        have hrep : j.reading.report = some f.static.report := by
           have h := hst
-          unfold Translate.static at h
+          unfold Translate.fixed at h
           simp only [bind, Except.bind] at h
           split at h
           · cases h
@@ -465,16 +478,22 @@ theorem attempt_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantF
                 | (cases h; exact hrep)
             · cases hx
           · cases hx
-        rw [reading_content (sha := sha) (rep := st.report) (by rw [hread]; exact hrep)]
+        rw [reading_content (sha := sha) (rep := f.static.report) (by rw [hread]; exact hrep)]
+        rw [List.map_map]
         rfl
       simp only [hd]
       cases Proto.Descriptors.ofFileDescriptorSet j.descriptor with
       | error e => rfl
       | ok ds =>
-        have hp : prepare (Shared.of sha i wantInc wantFr).digests ds j.responses st =
-            Translate.prepare sha ds j.responses st := by
-          unfold prepare Translate.prepare
-          simp only [hg, graphOf_eq]
+        have hp : prepared (Shared.of sha i wantInc wantFr).digests ds j.responses f =
+            Translate.prepared sha ds j.responses f := by
+          have hq : ∀ m, graphOf (Shared.of sha i wantInc wantFr).digests
+              { f.static.content with nodes := f.static.content.nodes.map (Translate.tablesOnly f.external) } m =
+              Translate.graphOf sha
+                { f.static.content with nodes := f.static.content.nodes.map (Translate.tablesOnly f.external) } m :=
+            fun m => by rw [hg]; exact graphOf_eq sha _ m
+          unfold prepared Translate.prepared
+          simp only [hq]
         simp only [hp]
         rfl
   · rfl

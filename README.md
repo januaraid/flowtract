@@ -567,7 +567,9 @@ confirmed. Only a corresponding result gives present states; any other is shown 
 record of the object it was made for, never as the present state. The comparison is not
 a new verification. Without saved results the page is the plain requirement catalog.
 What is shown, how states are aggregated and how a difference is judged are decided in
-Lean; the browser only draws. The design and the screens: `docs/viewer-spa-design.md`.
+Lean; the page itself runs Lean definitions compiled to WebAssembly, and a short script
+only passes events and changes between them and the browser. The design and the screens:
+`docs/viewer-spa-design.md`, `docs/ui-design.md`.
 
 **A saved verification result, and a catalog page generated from it, contain the
 compiled SQL of the dependency closure, the declared schemas, the premises and any
@@ -792,7 +794,7 @@ commands that write and update a user's Lean project (`flowtract init`,
 | | State |
 |---|---|
 | Verification (`verify`, `check`, `instruct`) | Proofs and counterexamples in Lean are checked by the Lean kernel against goals generated from the compiled SQL. An established verification includes that no run of the formal model fails (normal execution) and that the output columns are the stated ones. |
-| SQL | Per table or logical view one `SELECT` over one table with an optional `WHERE`; values of type BOOL and INT64; `+`, `AND`, `OR`, `NOT`, `=`, `<`, `IS NULL`, `ABS` and the `SAFE` forms that are registered. Refused with exit code 4: joins, aggregation, window functions, subqueries, every other type that is read or output, incremental tables, materialized views, a view over a table as the target, a view whose query can fail. |
+| SQL | Tables and logical views built from joins, `GROUP BY` and `HAVING`, `DISTINCT`, `UNION`, `WITH`, `UNNEST`, subqueries, `QUALIFY` with some window functions, `ORDER BY` and `LIMIT`; values of type BOOL, INT64, FLOAT64, STRING, DATE, their ARRAYs and STRUCTs, and TIMESTAMP and JSON as column values; a listed set of functions; calls of models and external functions for which a contract is declared. Refused with exit code 4: everything else, among it incremental tables, materialized views and a view over a table as the target. The list is in docs/translate-guide.md. |
 | Artifacts | `dataform compile --json` and the `target` directories of `dbt compile`. Confirmed with real artifacts: Dataform 3.2.1, dbt-core 1.12.8 with dbt-bigquery 1.12.5; other versions are read with a warning when their structure is the known one. Managed Dataform and dbt Cloud were not checked. |
 | For external AI and first use | `describe`, `init`, `upgrade`, the work packages of `instruct`, the Agent Skill. |
 | Catalog (`docs`, `docs-site`) | One self-contained page: purposes, requirements, conditions, propositions with a reading in Japanese, saved results, counterexamples, difference. |
@@ -841,7 +843,7 @@ built, what it does not guarantee, and what was run on which system, is
 | `verify` | Requirement verification of one final table. | implemented for the closures and the SQL fragment `translate` supports; proofs and counterexample candidates are checked by the Lean kernel |
 | `read` | Reads the compiled artifacts of Dataform or dbt and reports what was read. Analyses no SQL and verifies nothing. | implemented (no memory limit on macOS) |
 | `assess` | Diagnoses how far a compiled project, or one target with its dependency closure, lies within the supported range, before any requirement or proof exists: nodes, features used, every obstacle found, missing information. Verifies nothing. | implemented (no memory limit on macOS) |
-| `translate` | Converts the compiled SQL of one target and of its dependency closure into the formal model, using the schemas declared in the Lean project. Generates no proof goal and verifies nothing. | implemented for closures of tables and logical views (views restricted, see below) and a small fragment of GoogleSQL (no memory limit on macOS) |
+| `translate` | Converts the compiled SQL of one target and of its dependency closure into the formal model, using the schemas declared in the Lean project. Generates no proof goal and verifies nothing. | implemented for closures of tables and logical views (views restricted, see below) and the range of GoogleSQL listed in docs/translate-guide.md (no memory limit on macOS) |
 | `docs` | Catalog data of one project. Starts the model generator, which loads the project's compiled Lean modules (see [Trust boundary](#trust-boundary-of-running-flowtract)). | implemented without `--project` and `--target`; `--framework`, `--dialect`, `--engine` and `--compiled…` are taken together with `--results` (no memory limit on macOS) |
 | `docs-site` | Assembles catalog data into one self-contained page. Runs no Lean code. | implemented |
 
@@ -1062,8 +1064,9 @@ flowtract assess --framework dataform --dialect googlesql --engine bigquery \
 ```
 
 It lists the final tables, the nodes with the features they use, and everything it found that
-stands in the way, in four classes: within the technical range, additional definition needed
-(a function whose meaning has to be stated from outside), unsupported feature, cannot be
+stands in the way, in five classes: within the technical range, additional definition needed
+(a function or a model whose meaning has to be stated from outside, by an external contract in
+the Lean project), unsupported feature, defective input (of the compiled artifact), cannot be
 determined. All but the first can hold together. "Within the technical range" is not a
 judgement of its own: it is the conversion of `translate`, carried out. It does **not** say that
 a requirement can be proved. Exit code 0 means that a diagnosis was delivered.
@@ -1100,7 +1103,7 @@ table. A declaration can be generated from the output of `bq show --format=json`
 connects to nothing; you or your AI run `bq`; in PowerShell run it through `cmd`, see
 [A project of your own](#a-project-of-your-own)). With dbt the three compile results are
 given as for `read`. `--format` is `json` (default; format name
-`flowtract-translate-output/2`) or `lean` (the model as the source of a Lean module);
+`flowtract-translate-output/3`) or `lean` (the model as the source of a Lean module);
 `--out <dir>` writes the answer as one file instead of printing it.
 
 What the answer contains: the dependency closure in order; per table the query of the
@@ -1113,39 +1116,24 @@ analyzer module, of the declared schemas, of every request to the analyzer and i
 answer). It begins with "TRANSLATION SUCCEEDED; NO VERIFICATION WAS PERFORMED OR
 ESTABLISHED" and carries `verification: "none"`.
 
-What is inside the supported fragment today: a statement that selects columns and
-expressions from one table with an optional `WHERE`; columns and expressions of type
-BOOL and INT64; `+`, `=`, `<`, `IS NULL`, `NOT`, `AND` and `OR` with two operands,
-`ABS`, and the `SAFE.` form where the specification defines one. A table may have
-columns of other types (TIMESTAMP, STRING, JSON, …) as long as the statement neither
+The supported range is listed in chapter 5 of `docs/translate-guide.md`; the table in
+[Current status](#current-status) gives the outline. Everything else is refused with a
+reason, never approximated. What is judged is the tree the analyzer answers, not the
+keyword: pipe syntax (`|>`) is converted where the analyzer resolves it to the same
+kinds of nodes as the standard notation. A table may have columns of types without a
+meaning in the formal model (NUMERIC, GEOGRAPHY, …) as long as the statement neither
 reads nor outputs them; the answer lists them as left out, and that their content cannot
-change the result is a theorem of the specification. Everything else is refused with a
-reason, never approximated: joins, `GROUP BY` and aggregates, `DISTINCT`, `ORDER BY` /
-`LIMIT`, subqueries, `SELECT *` over a table with such a column, three-way `AND`, `-`,
-`>`, a cast that remains in the analyzer's answer, unnamed or duplicate output
-columns, and any target whose closure contains an incremental table. Tables and logical
-views are different things in the formal model: a table keeps the result of its query
-from the moment its node ran, a view keeps only the query, which is evaluated when
-something reads the view. A target is a table, or a view whose whole closure consists of
-views; a view over a table as the target is refused, and so is every view whose query
-can fail at run time (one that computes with `+` or `ABS`, for example) — real BigQuery
-was observed to let a reader of such a view succeed although the view's own query
-fails, so no meaning is claimed for it. This is narrower than the first version of
-`translate`, which converted such views. A query that reads a view may fail where one
-of its own expressions fails on a row the view's filter drops: the engine may evaluate
-the expressions of the combined statement in any order, and the model permits that
-failure (it did not at first; an independent review found it). Materialized views are refused by the reading
-of the artifacts; support is planned for later. What is judged is
-the tree the analyzer answers, not the keyword: a cast the analyzer removes leaves
-nothing to refuse, and `SELECT * REPLACE` is accepted or refused by the general rules
-applied to its expanded form. For the same reason two shapes of GoogleSQL **pipe
-syntax** are inside the fragment without any rule of their own: for
-`FROM t |> WHERE c |> SELECT cols` and `FROM t |> SELECT cols` the analyzer's answer
-was byte-identical to that of the standard notation, so the model is the same and the
-proofs of the fixture verify unchanged. Every other pipe shape tried (two `WHERE`,
-`SELECT` before `WHERE`, `EXTEND`, `AGGREGATE`, `LIMIT`, …) is refused with 4: of 59
-pipe forms tried, 13 were delivered and 46 refused. Widening this belongs to phase
-E6.5. Not checked: the behaviour of pipe syntax on real BigQuery, the dbt path, views.
+change the result is a theorem of the specification. A call of a model or of an external
+function needs a contract declared in the Lean project (`contracts` in `[catalog]`);
+that the real processing satisfies the contract is a premise to confirm outside.
+
+A table keeps the result of its query from the moment its node ran; a view keeps only
+the query, which is evaluated when something reads the view, so a failure of the view's
+query is a failure of its reader. A target is a table, or a view whose whole closure
+consists of views; a view over a table as the target is refused, and so are incremental
+tables and materialized views. An expression may fail on a row a filter drops: the
+engine may evaluate the expressions of a statement in another order, and the model
+permits that failure.
 
 Exit codes of `translate`: 0 the conversion was delivered (never a verification
 result); 2 wrong use; 3 unusable input (whatever `read` refuses as such; an input table
@@ -1169,15 +1157,11 @@ the BigQuery environment it is meant for is a premise to confirm outside Flowtra
 Trust boundary of the conversion. The judgement is a definition of the formal
 specification (`formal/Flowtract/Translate.lean`) run as it is; the Rust command line
 transports bytes and runs the analyzer module. Proved in the specification (theorems
-about its definitions; written by AI, not approved; an independent AI review read the
-newer ones, which is not a mathematical guarantee): the
-conversion of one resolved statement keeps its meaning; the left-out columns cannot
-influence the result; under stated premises a whole closure of tables and logical views
-means the same as the pipeline model of the converted queries; a translation that the
-judgement itself delivers satisfies those premises (at the end of E2 no theorem said
-so); two answers of the analyzer that decode to the same message are equivalent as
-wire data, and two answers that are read as the same statement differ only in eight
-listed kinds of information. Not proved, and stated in every answer:
+about its definitions; written by AI, not approved): what holds of every run of the
+delivered model holds of every run the resolved trees of this SQL permit, failures
+included; the trees have a permitted run, so that this is not empty; the left-out
+columns cannot influence the result; an accepted answer of the analyzer is read without
+losing a field that does not hold its default. Not proved, and stated in every answer:
 
 - that the analyzer resolves SQL as BigQuery does. It is Flowtract's own WebAssembly
   build of the official GoogleSQL source, compared with a native build and with real
@@ -1194,9 +1178,7 @@ listed kinds of information. Not proved, and stated in every answer:
   between the Rust command line and the Lean executables;
 - that the real input tables have the declared schemas, that the framework creates each
   table by replacing it with the result of its query and each view without evaluating
-  anything, that a created table has exactly the derived columns, and that BigQuery
-  evaluates a query over a view whose query cannot fail like the reading query applied
-  to the result of the view's query.
+  anything, and that a created table has exactly the derived columns.
 
 ## Verifying a final table
 
@@ -1251,10 +1233,10 @@ review. Nothing is carried over from an earlier run.
 that the value model keeps, holds no NULL in every input a goal speaks about: Flowtract
 adds this premise to every goal, and the data of a counterexample must satisfy it too.
 That the real table has that mode is listed in the report as a premise to confirm
-outside. (Since phase E5-C1; the work package and `check` are `/3`. The report of `verify` is `flowtract-verify-output/4` since E5-C3, which dropped a list that was always empty.)
+outside. (The report of `verify` is `flowtract-verify-output/5`, the work package `flowtract-work-package/4`, the answer of `check` `flowtract-check-output/3`.)
 
 **Saving the result.** With `--save-result <dir>`, `verify` also writes a deterministic
-document of the result (`flowtract-saved-result/4`) for review in Git, outside the Lean
+document of the result (`flowtract-saved-result/5`) for review in Git, outside the Lean
 project and outside its local-path packages — for example in a directory
 `flowtract-results/` beside `flowtract/` (see
 [Recommended layout](#recommended-layout-of-a-users-repository)); `flowtract docs
@@ -1717,6 +1699,7 @@ dataform-project/
 | `formal/Verifier` | The verifier `flowtract-verify`: runs the judgement of `verify`, `check` and `instruct` of the specification, loads the compiled modules of the user's Lean project, asks the Lean kernel about every theorem and every counterexample candidate, over a certificate of the model, computes the semantics digest, and writes the work package. Program code, not part of the proved specification. |
 | `analyzer/` | Build recipe of the GoogleSQL analyzer module: Flowtract's own WebAssembly build of the official GoogleSQL source, with pins, patches, embedded time zone data, self-test and expected hashes. The binaries are not committed. |
 | `crates/` | Rust: command line, I/O, catalog data, page assembly, viewer assets; `crates/flowtract-analyzer` runs the analyzer module in an embedded WebAssembly runtime. |
+| `viewer/` | Build recipe of the program of the catalog page (WebAssembly, from `formal/Flowtract/Viewer`), its pins and the notices of what is linked. |
 | `research/` | Investigations and their evidence (statements sent to BigQuery, GoogleSQL analyzers, comparison with BigQuery). Not product code. |
 | `samples/sales` | A fictional sample project for the viewer. No real data. |
 | `testdata/shop` | Fictional Dataform and dbt projects for the verification engine, with the artifacts the official command lines wrote, a list of altered artifacts, and in each project a Lean project with the requirement system, the generated goals and the proofs of `mart.valid_orders` and small test systems for the checks (one with a committed counterexample); `mathlib-example` is a Lean project that uses Mathlib. No real data. |

@@ -18,7 +18,7 @@ the proof.
 
 namespace Flowtract.Reading
 
-open Flowtract Flowtract.Verify Flowtract.GoogleSql
+open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core
 
 /-- 意味: 読み下しの項目の役割。 -/
 inductive PartKind where
@@ -78,14 +78,15 @@ and the columns are compared with the implementation by the verification itself.
 
 変数:
 * `m` — 形式モデル。例: `mart.valid_orders` を作るモデル
+* `all` — プロジェクトの契約の定数。例: 契約が無ければ空の一覧
 * `rd` — 要件の文。例: 「金額は正」
 * `as` — 前提の一覧
 * `t` — 別の対象テーブル名
 * `cs` — 別の列の一覧 -/
-theorem goal_without_identification (m : Model) (rd : ReqDef) (as : List AssumptionDef) (t : String)
+theorem goal_without_identification (m : Model) (all : List GoogleSql.Core.Contract) (rd : ReqDef) (as : List AssumptionDef) (t : String)
     (cs : List OutputColumn) :
-    postGoal m { rd with target := t, columns := cs } as = postGoal m rd as ∧
-      successGoal m { rd with target := t, columns := cs } as = successGoal m rd as := ⟨rfl, rfl⟩
+    postGoal m all { rd with target := t, columns := cs } as = postGoal m all rd as ∧
+      successGoal m all { rd with target := t, columns := cs } as = successGoal m all rd as := ⟨rfl, rfl⟩
 
 /-! ## The entries of an assumption that stand behind the names of its tables -/
 

@@ -99,7 +99,7 @@ pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)]
     let advice = packages::advice(&p.dir, Lake::Modules);
     let list = |xs: &[String]| Value::Arr(xs.iter().map(|x| Value::s(x)).collect());
     let document = obj(vec![
-        ("schema", Value::s("flowtract-saved-input/9")),
+        ("schema", Value::s("flowtract-saved-input/10")),
         ("options", Value::Arr(options.iter().map(|(k, v)| Value::Arr(vec![Value::s(k), Value::s(v)])).collect())),
         (
             "project",
@@ -109,6 +109,7 @@ pub(crate) fn results(p: &Project, places: &Places, options: &[(String, String)]
                 ("specification", list(&v.specification)),
                 ("proofs", list(&v.proofs)),
                 ("schemas", p.manifest.schemas.as_deref().map(Value::s).unwrap_or(Value::Null)),
+                ("contracts", p.manifest.contracts.as_deref().map(Value::s).unwrap_or(Value::Null)),
                 // the purposes and goals, over which the states of proof are counted (`Flowtract.Verify.Status`)
                 ("goals", p.manifest.goals.as_deref().map(Value::s).unwrap_or(Value::Null)),
                 // the root modules of the catalog, from which the goals are read when the specification and

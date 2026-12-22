@@ -1,6 +1,7 @@
 import Lean
 import Flowtract.Verify
-import Flowtract.GoogleSql.Lemmas
+import Flowtract.GoogleSql.Core.Several
+import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.Verify.Counterexample
 import Flowtract.Spec
 import Verifier.Digest
@@ -14,7 +15,7 @@ when this file is compiled, from the environment and the source files it is comp
 with, and are part of the executable:
 
 * **Definitions** (`group = "definition"`): every declaration of the formal package that
-  the goal definitions (`Flowtract.Verify.postGoal`, `successGoal`, `runGoal`, `satGoal`), the
+  the goal definitions (`Flowtract.Verify.postGoal`, `successGoal`, `runGoal`, `satGoal`, `satShown`), the
   propositions of a counterexample (`Flowtract.Verify.postRefutes`, `runRefutes`) and
   the statements of the listed lemmas reach — through types, through the bodies of
   definitions, through the constructors of inductive types — down to the declarations of
@@ -26,10 +27,10 @@ with, and are part of the executable:
   it refers to is followed. The order is the order of the source: modules in import order,
   declarations by line. A theorem is never followed into its proof.
 * **Lemmas** (`group = "lemma"`): every theorem and definition of the module
-  `Flowtract.GoogleSql.Lemmas` (supporting lemmas about the evaluation of SQL, written for
+  `Flowtract.GoogleSql.Core.Lemmas` (supporting lemmas about the evaluation of SQL, written for
   authors of proofs), then the fixed list `goalLemmas`. A theorem is shown by its
   documentation comment and its statement as Lean prints it from the checked type (with
-  the namespaces `Flowtract`, `Flowtract.GoogleSql` and `Flowtract.Verify` open) — not as
+  the namespaces `Flowtract`, `Flowtract.Verify` and `Flowtract.GoogleSql.Core` open) — not as
   written, and never with a part of its proof.
 
 The selection is for the reader; it is not a definition of what a proof may use (a proof
@@ -65,26 +66,30 @@ instance : ToExpr Item where
   toExpr x := mkApp5 (.const ``Item.mk []) (toExpr x.name) (toExpr x.kind) (toExpr x.group)
     (toExpr x.digest) (toExpr x.text)
 
-open Flowtract Flowtract.GoogleSql Flowtract.Verify in
+open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The roots of the definitions: the goals. -/
 def goalRoots : List Name :=
-  [``postGoal, ``successGoal, ``runGoal, ``satGoal, ``postRefutes, ``runRefutes]
+  [``postGoal, ``successGoal, ``runGoal, ``satGoal, ``satShown, ``postRefutes, ``runRefutes]
 
-open Flowtract Flowtract.GoogleSql Flowtract.Verify in
-/-- The lemmas shown besides those of `Flowtract.GoogleSql.Lemmas`, in the order they are shown. -/
+open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
+/-- The lemmas shown besides those of `Flowtract.GoogleSql.Core.Lemmas`, in the order they are shown. -/
 def goalLemmas : List Name :=
-  [ ``postGoal_single, ``postGoal_tables, ``modelSem_single, ``satGoal_nil, ``inputsConform_iff, ``inputRowB_sound, ``InputRow.int, ``InputRow.bool,
-    ``Schema.Table.mem_modelRequired, ``Admissible.mono,
-    ``postGoal_mono, ``successGoal_mono,
-    ``runGoal_single, ``runGoal_tables, ``runGoal_mono, ``successGoal_iff_runGoal,
-    ``Registry.apply_fn, ``Registry.apply_eager, ``Registry.apply_form, ``eagerLift_okAll,
-    ``postRefutes_of_runs, ``runRefutes_of_runs, ``Counterexample.runs_of_parts, ``runRefutes_of_select_error,
-    ``runRefutes_of_cause, ``runRefutes_cause, ``Counterexample.fails_sound, ``Counterexample.caused_fails,
-    ``Counterexample.db_single, ``Counterexample.db_eq_of_mem, ``Model.run_sound,
-    ``srcSem_of_output, ``srcSem_of_failsOn, ``postRefutes_not_goal, ``runRefutes_not_goal ]
+  [ -- the goals of a run
+    ``goals_iff, ``Closure.Goal.tables, ``Closure.Steps.table, ``Closure.Goal.storedTables, ``Closure.StoredSteps.table, ``Datum.write_array,
+    ``Closure.holds_view, ``successGoal_iff_runGoal, ``runGoal.ok,
+    ``inputsConform_iff, ``InputRow.notNull, ``Value.int_cases, ``Value.bool_cases,
+    ``Runs.mono, ``postGoal_mono, ``runGoal_mono, ``satGoal_mono,
+    -- the premises can hold together
+    ``satShown_of_input, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
+    -- contracts
+    ``GoogleSql.Core.Contract.realizable_of_fails, ``GoogleSql.Core.Contract.realizable_of_row, ``GoogleSql.Core.Contract.realizable_of_output,
+    ``Rel.rowwise_once, ``Rel.rowwise_once_map,
+    -- counterexamples
+    ``postRefutes_of, ``runRefutes_of, ``conforms_nil, ``Counterexample.world_conforms, ``plainWorld, ``askWorld,
+    ``runRefutes_cause, ``postRefutes_not_goal, ``runRefutes_not_goal ]
 
 /-- The module of the supporting lemmas. -/
-def lemmasModule : Name := `Flowtract.GoogleSql.Lemmas
+def lemmasModule : Name := `Flowtract.GoogleSql.Core.Lemmas
 
 /-- What a declaration refers to, for the selection: its type; for a definition also its
 body; for an inductive type its constructors and the types defined with it. A theorem is
@@ -113,9 +118,12 @@ partial def reach (env : Environment) (own : Name → Bool) (work : List Name) (
 open Flowtract in
 /-- The roots of the definitions an author of a requirement system writes with: the
 requirement system, the statement of a requirement and of an assumption, the columns of the
-final table, the declared schema of an input table, and the evidence. -/
+final table, the declared schema of an input table, the evidence, and a contract with the usual clauses. -/
 def authorRoots : List Name :=
-  [``Spec.System, ``ReqDef, ``AssumptionDef, ``OutputColumn, ``Schema.Table, ``Spec.Evidence]
+  [``Spec.System, ``ReqDef, ``AssumptionDef, ``OutputColumn, ``Schema.Table, ``Spec.Evidence, ``GoogleSql.Core.Contract,
+    ``GoogleSql.Core.Clause.eachRow, ``GoogleSql.Core.Clause.notNull, ``GoogleSql.Core.Clause.floatBetween,
+    ``GoogleSql.Core.Clause.intBetween, ``GoogleSql.Core.Clause.never, ``GoogleSql.Core.Clause.anyNull,
+    ``GoogleSql.Core.Clause.noNullElement]
 
 open Lean Elab Term Meta in
 /-- The items reached from `roots` (and, with `withLemmas`, the lemmas; see the head of this
@@ -182,9 +190,9 @@ def collect (roots : List Name) (withLemmas : Bool) : TermElabM (List Item) := d
         let doc := match ← findDocString? env n with
           | some s => "/-- " ++ s.trimAscii.copy ++ " -/\n"
           | none => ""
-        -- printed as under `open Flowtract Flowtract.GoogleSql Flowtract.Verify`
+        -- printed as under `open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core`
         let sig ← withTheReader Core.Context (fun c => { c with
-            openDecls := [.simple `Flowtract [], .simple `Flowtract.GoogleSql [], .simple `Flowtract.Verify []] })
+            openDecls := [.simple `Flowtract [], .simple `Flowtract.Verify [], .simple `Flowtract.GoogleSql.Core []] })
           (PrettyPrinter.ppSignature n)
         pure (doc ++ "theorem " ++ (sig.fmt.pretty 100))
       else do

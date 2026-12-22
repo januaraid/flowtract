@@ -42,6 +42,12 @@ in a pipe it replaces characters outside ASCII without an error.
   list of `bq show --schema`; with the constant `<Module>.inputs` the output can replace the
   `Inputs.lean` of `flowtract init`), or put the output into another module of the project, name the constant under `schemas` in `[catalog]`, delete the metadata file. Never
   transcribe a schema by hand.
+- **Declare contracts of external functions and models** (`ML.PREDICT`, `ML.GENERATE_TEXT`, a user-defined
+  function, …): only when the SQL calls processing that Flowtract gives no meaning. Write what its
+  documentation says, by the rule `contractSaysWhatIsKnown` (`describe` prints it), and name the list under
+  `contracts` in `[catalog]`. A contract is a premise about processing outside the SQL: never write a
+  requirement, or the property a proof is missing, as a contract. Tell the user every contract and how to
+  confirm it.
 - **Compile**: run `dataform compile --json` or `dbt compile` yourself. `dbt compile` connects to
   the warehouse with the user's credentials: ask the user before you run it. Find what can change the
   compiled SQL (vars, environment variables, targets, dates, Jinja or JavaScript branches,
@@ -82,7 +88,8 @@ in a pipe it replaces characters outside ASCII without an error.
   could not find is not a contradiction and not a violation. If a proof needs a premise the
   specification does not state, follow the rule `justifyAddedPremise`.
 - **A goal is false**: write a counterexample with as little and as simple data as shows the
-  violation; `check --artifact proof` and `verify` check it. Tell the user whether the SQL or the
+  violation; `check --artifact proof` and `verify` check it. Say in `reference` whether it needs an early
+  evaluation. Tell the user whether the SQL or the
   requirement looks wrong; they decide.
 - **Re-verify after a change of SQL**: compile again and run `flowtract verify`. Proofs that no
   longer fit are reported; fix the proofs, never the requirement, unless its owner changes it.
@@ -102,7 +109,7 @@ in a pipe it replaces characters outside ASCII without an error.
 ## Report to the user
 
 Always say: what was verified (exit code 0 of `verify` only), what is assumed and must be
-confirmed outside, which conditions have no formal proposition, which compile conditions were
+confirmed outside (contracts of external processing included), which conditions have no formal proposition, which compile conditions were
 not verified, every premise you introduced (as the rule `justifyAddedPremise` asks), and what you
 could not do. Never call anything verified that `verify` did not
 establish.

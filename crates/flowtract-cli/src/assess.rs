@@ -4,7 +4,7 @@
 //! 1. takes the options as typed and asks `flowtract-translate --check-options assess` for the judgement of
 //!    the command line and the limits of the run (`Flowtract.Assess.proceed?`);
 //! 2. **only if `--project` is given**: copies and builds the modules of that project that declare the schemas,
-//!    and reads the declared schemas, exactly as `translate` does (`translate::schemas`, `workspace`). Without
+//!    and reads the declared schemas and contracts, exactly as `translate` does (`translate::schemas`, `workspace`). Without
 //!    it nothing is built and nothing is written anywhere;
 //! 3. reads the compiled artifacts as `read` does, and the file `--metadata` names as text (UTF-8, or UTF-16
 //!    with a byte order mark: Windows PowerShell writes that with `>`);
@@ -27,12 +27,11 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use flowtract_analyzer::Bundle;
-use flowtract_core::read::sha256_hex;
 use flowtract_core::value::{self, Value};
 
 use crate::bounded::{self, Stopped, Watched};
 use crate::read::{options_of, stable_input_document};
-use crate::translate::{bundle, bundle_document, command_line, failed, final_step, hex, obj, protocol_of, refused, schema_modules, schemas, values, Answers, Run, Tools};
+use crate::translate::{bundle, bundle_document, command_line, constant_document, failed, final_step, hex, obj, protocol_of, refused, schema_modules, schemas, values, Answers, Run, Tools};
 use crate::workspace::{self, Workspace};
 use crate::{shown, toolchain, Outcome};
 
@@ -80,8 +79,8 @@ fn text_of(bytes: Vec<u8>) -> Option<String> {
 
 fn inner(options: &[(String, String)], tools: &Tools, run: Run) -> Result<Outcome, Outcome> {
     let bundle = bundle(tools)?;
-    let (read, declared) = match values(options, "project").first().map(PathBuf::from) {
-        None => (stable_input_document(options).map_err(Outcome::Input)?, Value::Null),
+    let (read, declared, contracts) = match values(options, "project").first().map(PathBuf::from) {
+        None => (stable_input_document(options).map_err(Outcome::Input)?, Value::Null, Value::Null),
         Some(project) => {
             let looked = workspace::look(&project).map_err(refused)?;
             let mut workspace = Workspace::open(&looked, &run, "nothing was diagnosed", Some(options)).map_err(refused)?;
@@ -90,12 +89,13 @@ fn inner(options: &[(String, String)], tools: &Tools, run: Run) -> Result<Outcom
             };
             let roots = schema_modules(&workspace.settings);
             workspace.build(&roots.iter().collect::<Vec<_>>(), "the modules that declare the schemas", &run).map_err(refused)?;
-            let bytes = schemas(&workspace, &tools.generator, &run, &roots)?;
-            let document = std::str::from_utf8(&bytes)
-                .map_err(|_| "not UTF-8".to_string())
-                .and_then(value::parse)
-                .map_err(|e| failed(format!("the model generator flowtract-model printed schemas that cannot be used: {}", e)))?;
-            (read, obj(vec![("schemas", document), ("sha256", Value::s(&sha256_hex(&bytes)))]))
+            let (bytes, contract_bytes) = schemas(&workspace, &tools.generator, &run, &roots)?;
+            let settings = &workspace.settings;
+            let contracts = match &contract_bytes {
+                None => Value::Null,
+                Some(bytes) => constant_document("contracts", &settings.contracts, bytes)?,
+            };
+            (read, constant_document("schemas", &settings.schemas, &bytes)?, contracts)
         }
     };
     let metadata = match values(options, "metadata").first().map(PathBuf::from) {
@@ -107,9 +107,10 @@ fn inner(options: &[(String, String)], tools: &Tools, run: Run) -> Result<Outcom
         }
     };
     let document = obj(vec![
-        ("schema", Value::s("flowtract-assess-input/1")),
+        ("schema", Value::s("flowtract-assess-input/2")),
         ("read", read),
-        ("declared", declared),
+        ("schemas", declared),
+        ("contracts", contracts),
         ("metadata", metadata),
         ("bundle", bundle_document(&bundle)?),
         ("descriptor", Value::s(&hex(bundle.descriptor()))),

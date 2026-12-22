@@ -124,10 +124,8 @@ reading_phrase declViewBody (v : Catalog.DeclView) : "{v}に示す宣言の本�
 
 /-! ## The display model -/
 
-reading_noun displayModel : "表示モデル" note "閲覧画面に渡すもの全体。カタログ、モジュールごとの宣言、表示できなかったものの診断、比較の結果など。" := Catalog.Display
 reading_phrase displayWords (n : Nat) (x : Catalog.Extraction) (b : Option Catalog.Extraction) : "{x}から作る表示モデル（比較の基準は{b}、依存は{n}歩まで）" := display n x b
 reading_phrase displayCatalog (d : Catalog.Display) : "{d}の要件カタログ" := d.catalog
-reading_noun requirementCatalog : "要件カタログ" note "索引に挙がった要件ごとのページと、比較の結果（比較の相手が指定されたときだけ）。" := Catalog.Catalog
 reading_phrase catalogGeneral (c : Catalog.Catalog) : "{c}の、索引に挙がった要件ごとのページ一覧" := c.general
 reading_phrase catalogDiff (c : Catalog.Catalog) : "{c}の比較の結果" := c.diff
 reading_noun generalPage : "要件のページ" note "索引に挙がった要件 1 つ（最終テーブルに属するものも属さないものも）と、その文の表示の一覧。" := Catalog.GeneralPage
@@ -187,7 +185,6 @@ reading_noun reviewGroupGuarantee : "保証に関わる変更" := Catalog.Review
 reading_phrase itemChangesWords (o n : Catalog.GeneralItem) : "要件{o}（古い方）から{n}（新しい方）への違いの種類" := itemChanges o n
 reading_noun purposeChangeWord : "目的のツリーの項目の変化の分類" := Catalog.PurposeChange
 reading_phrase purposeChangesWords (o n : Catalog.Purpose) : "項目{o}（古い方）から{n}（新しい方）への違いの種類" := purposeChanges o n
-reading_noun purposeDelta : "目的のツリーの違い" := Catalog.PurposeDelta
 reading_phrase purposeDeltaAdded (d : Catalog.PurposeDelta) : "{d}で、新しい方にだけある項目" := d.added
 reading_phrase purposeDeltaRemoved (d : Catalog.PurposeDelta) : "{d}で、古い方にだけある項目" := d.removed
 reading_phrase purposeDeltaChanged (d : Catalog.PurposeDelta) : "{d}で、識別子で組にした、違いのある項目" := d.changed
@@ -308,12 +305,11 @@ reading_phrase conditionSections (t : Describe.ConditionText) : "{t}を役割つ
 
 reading_phrase exOrder (i a : Int) : "例の注文の行（注文 ID {i}、金額 {a}）" := Examples.Incremental.order i a
 reading_phrase exOrderDml (i a : Int) : "DML の例の注文の行（注文 ID {i}、金額 {a}）" := Examples.Dml.order i a
-reading_phrase exFixed (t : GoogleSql.Table) : "どの入力でも{t}を返して成功する例のクエリの意味" := Examples.Incremental.fixed t
 reading_phrase exSalesAppend (fr : Pipeline.FullRefresh) : "例の、追加で更新する増分更新のノード（全件更新の宣言は{fr}）"
   note "作成のクエリの結果は注文 1・2、増分クエリの結果は注文 3。" := Examples.Incremental.salesAppend fr
 reading_noun exDbAbsent : "mart.sales がまだ無い例の入力" := Examples.Incremental.dbAbsent
-reading_phrase exDbWith (rows : GoogleSql.Table) : "mart.sales があって行が{rows}である例の入力" := Examples.Incremental.dbWith rows
-reading_phrase exWorld (res : Digest → Option (Pipeline.NodeProgram GoogleSql.Query)) (g : Dependency.Graph) (sp : SpecIdentity) :
+reading_phrase exDbWith (rows : GoogleSql.Core.Table) : "mart.sales があって行が{rows}である例の入力" := Examples.Incremental.dbWith rows
+reading_phrase exWorld (res : Digest → Option (Pipeline.NodeProgram Statement)) (g : Dependency.Graph) (sp : SpecIdentity) :
     "例の検査器の一式（解決表：{res}、依存グラフ：{g}、仕様：{sp}）" := Examples.Incremental.world res g sp
 reading_phrase exResInc (m : Pipeline.UpdateMethod) : "更新方式が{m}の、例の増分更新の解決表" := Examples.Incremental.resInc m
 reading_noun exGOk : "増分クエリの自己参照を記録した例の依存グラフ" := Examples.Incremental.gOk
@@ -416,11 +412,8 @@ reading_phrase itemDeltaRemoved (d : Catalog.ItemDelta) : "{d}の削除された
 
 /-! ### What a requirement page shows of a specification (`Flowtract.Review`) -/
 
-reading_noun refutationScopeWord : "反例の及ぶ範囲" := Review.RefutationScope
 reading_noun refutationScopeModel : "形式モデルの上での反例という範囲"
   note "モデルが許す結果のどれかが文に反するということで、実際の実行環境で起こるとは限らない。" := Review.RefutationScope.formalModel
-reading_noun refutationScopeReal : "実環境で起こる反例という範囲"
-  note "仕様にはモデルの反例を実際の実行に移す定理が無く、この範囲で示されるものは無い。" := Review.RefutationScope.realizable
 reading_noun refutationWord : "反例の表示"
   note "どの命題のどの文への反例か、満たす前提、保存された反例の識別値、及ぶ範囲、対象テーブル、通過する依存閉包。どのノードが原因かは示さない。" := Review.Refutation
 reading_phrase refutationKey (x : Review.Refutation) : "{x}の反する命題の識別" := x.key
@@ -449,7 +442,6 @@ reading_phrase parseTaskWords (s : String) : "{s}を作業の種類の名前と�
 reading_phrase taskOfWords (opts : List (Cli.Opt × String)) : "{opts}が指定する作業の種類"
   note "--task の値から読む。--task が無いか、値が作業の名前でなければ「値なし」。" := Cli.taskOf opts
 reading_names Flowtract.Cli.taskOf : "opts" => "オプションの並び"
-reading_noun artifactKindWord : "作業の成果物の種類" note "要件（要件体系）か、証明（証拠）。" := Cli.ArtifactKind
 reading_noun artifactKindRequirement : "要件という成果物の種類" := Cli.ArtifactKind.requirement
 reading_noun artifactKindProof : "証明という成果物の種類" := Cli.ArtifactKind.proof
 reading_phrase parseArtifactWords (s : String) : "{s}を成果物の種類の名前として読んだ結果"
@@ -623,7 +615,6 @@ reading_phrase invocationFormat (v : Cli.Invocation) : "{v}の出力の形式"
 reading_phrase invocationRequirementsRoot (v : Cli.Invocation) : "{v}で仕様を読むディレクトリ（無ければ値なし）"
   note "指定されたディレクトリ、または プロジェクトそのもの。" := v.requirementsRoot
 reading_noun formatJson : "機械可読の形式（JSON）" := Cli.Format.json
-reading_noun outputWord : "操作の出力" note "出力の形式と、操作の結果の組。" := Cli.Output
 reading_phrase outputFormat (x : Cli.Output) : "{x}の形式" := x.format
 reading_phrase outputOutcome (x : Cli.Output) : "{x}の出力する結果" := x.outcome
 reading_phrase outputMk (f : Cli.Format) (o : Cli.Outcome) : "形式{f}で書いた結果{o}" := Cli.Output.mk f o
@@ -640,7 +631,6 @@ reading_noun exitCodeFn : "操作の結果から終了コードを求める関�
 reading_phrase readRootsWords (v : Cli.Invocation) : "{v}が読んでよい場所（ディレクトリかファイル）の一覧" := Effects.readRoots v
 reading_phrase outRootsWords (v : Cli.Invocation) : "{v}が書き込み先として指定したディレクトリの一覧"
   note "出力ディレクトリと、検証結果の保存先。" := Effects.outRoots v
-reading_phrase regeneratesWords (o : Cli.Operation) : "{o}は実行のたびに生成し直すファイルを書く" := Effects.regenerates o = true
 reading_phrase writesWords (o : Cli.Operation) : "{o}は出力先にファイルを書くことのある操作である" := Effects.writes o = true
 
 /-! ### Round 2: the extractor's diagnostics and comparisons of declarations -/
@@ -763,12 +753,12 @@ reading_noun itemChangeStatements : "挙げている命題の違い" := Catalog.
 /-! ## The names of columns, the parts of a reading -/
 
 reading_phrase modelNamesWords (t : Schema.Table) : "{t}の値を扱う列の名前の一覧"
-  note "値の意味を扱う列（いまは INT64 と BOOL）だけを、行の値の順に並べたもの。" := Reading.modelNames t
+  note "値の意味を扱う列だけを、行の値の順に並べたもの。" := Reading.modelNames t
 reading_phrase posOfIs (ns : List String) (n : String) (i : Nat) : "{ns}で、{n}は位置{i}だけを表す" := Reading.posOf? ns n = some i
 reading_phrase nameAtIs (ns : List String) (i : Nat) (n : String) : "{ns}で、位置{i}は{n}という名前で示される" := Reading.nameAt? ns i = some n
 reading_phrase columnsForIs (ds : List Schema.Table) (t : String) (ns : List String) : "{ds}から、{t}の表の列名は{ns}と 1 つに決まる" := Reading.columnsFor? ds t = some ns
 reading_phrase partKindTechnical (f : String) : "{f}は、技術的な定義として扱われる項目である" := (Reading.partKind f).technical = true
-reading_phrase restrictToWords (db : GoogleSql.Database) (ts : List String) : "{db}のうち、{ts}にあるテーブルだけを残した見え方" := restrictTo db ts
+reading_phrase restrictToWords (db : GoogleSql.Core.Database) (ts : List String) : "{db}のうち、{ts}にあるテーブルだけを残した見え方" := restrictTo db ts
 reading_phrase rowKindFolded (f : String) (ns : Option (List String)) : "{f}は、値から読み取れたテーブル名の一覧が{ns}のとき、たたんで示す項目である" := (Reading.rowKind f ns).folded = true
 
 end Flowtract.Words

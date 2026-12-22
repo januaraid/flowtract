@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Core.Early
 import Flowtract.GoogleSql.Core.Groups
+import Flowtract.GoogleSql.Core.Stored
 
 /-!
 # Flowtract.GoogleSql.Core.Check — types of plans, and which errors a type check excludes
@@ -124,7 +125,9 @@ theorem EDen.conn_typed (abs : Bool) (ds : List EDen) : (EDen.conn abs ds).Typed
     | exact ⟨Value.null_hasType _, fun h => nomatch h⟩
 
 mutual
-/-- **An expression has its type** on every typed row, complete or not.
+/-- 題名: 型の合う行の上で、式の値は式の型を持つ
+
+**An expression has its type** on every typed row, complete or not.
 
 **型の合う行の上で、式の値は式の型を持つ。** -/
 theorem Expr.eval_typed (env : Env) {os ts : List SqlType} {o c : Cells} (ho : CellsTyped o os) (hc : CellsTyped c ts) :
@@ -374,6 +377,13 @@ def AggFn.type? (D : Decls) (ts : List SqlType) : AggFn → Option SqlType
   | .arrayAgg => match ts with
     | [t] => if t.isArray then none else some (.array t)
     | _ => none
+  | .arrayAggBy limit dirs => match ts with
+    | t :: ks => if t.isArray = false ∧ ks.length = dirs.length ∧ ks.all SqlType.comparable ∧ limit ≠ some 0 then
+        some (.array t) else none
+    | _ => none
+  | .stringAgg _ limit dirs => match ts with
+    | .string :: ks => if ks.length = dirs.length ∧ ks.all SqlType.comparable ∧ limit ≠ some 0 then some .string else none
+    | _ => none
   | .ext f consts => match D.contract? f with
     | some c => if consts.Typed c.consts then
         match c.form with
@@ -458,10 +468,10 @@ def Rel.type? (D : Decls) (os : List SqlType) : Rel → Option (List SqlType)
         | _ => none
       else none
     | _, _ => none
-  | .rowwise f consts n q => match q.type? D os, D.contract? f with
+  | .rowwise f consts is n q => match q.type? D os, D.contract? f with
     | some ts, some c => if consts.Typed c.consts then
         match c.form with
-        | .rowwise i o => if i = ts ∧ n = o.length then some (ts ++ o.map (·.2)) else none
+        | .rowwise i o => if is.map (ts[·]?) = i.map some ∧ n = o.length then some (ts ++ o.map (·.2)) else none
         | _ => none
       else none
     | _, _ => none
@@ -473,9 +483,21 @@ def Rel.type? (D : Decls) (os : List SqlType) : Rel → Option (List SqlType)
       else none
     | _, _ => none
 
-/-- 意味: データベースのどのテーブルも、宣言された型の行だけを持って存在すること。 -/
+/-- **The input tables are as declared**: each exists, and each of its rows is one a table with
+these column types can hold (`Row.Stored`).
+
+意味: 宣言されたどのテーブルも存在し、どの行も、宣言された型のテーブルに入っていることのできる行であること。宣言された型の
+値を持ち、NULL の配列も、NULL の要素を持つ配列も無い。後の 2 つは BigQuery のテーブルの性質で、スキーマの宣言から決まる。
+作成者が前提として書く必要は無い。 -/
 def Decls.Fits (D : Decls) (db : Database) : Prop :=
-  ∀ n ts, D.tables n = some ts → ∃ t, db n = some t ∧ ∀ r ∈ t, r.Typed ts
+  ∀ n ts, D.tables n = some ts → ∃ t, db n = some t ∧ ∀ r ∈ t, r.Stored ts
+
+/-- An input table and the types of its rows: what a proof reads that has no array to think about.
+For an array column use the row of `Decls.Fits` itself, with `Row.Stored.array`. -/
+theorem Decls.Fits.typed {D : Decls} {db : Database} (h : D.Fits db) (n : String) (ts : List SqlType)
+    (hn : D.tables n = some ts) : ∃ t, db n = some t ∧ ∀ r ∈ t, r.Typed ts :=
+  let ⟨t, h1, h2⟩ := h n ts hn
+  ⟨t, h1, fun r hr => (h2 r hr).typed⟩
 
 /-- Every row there is, kept or early, has the types. -/
 def Den.Typed (d : Den) (ts : List SqlType) : Prop := ∀ c ∈ d.reach, CellsTyped c ts
@@ -841,22 +863,40 @@ theorem Typed.window {d : Den} {ts : List SqlType} {t : SqlType} (h : d.Typed ts
     · exact he c hc
     · exact hs.apart [t] c hc
 
-theorem Typed.rowwise {d : Den} {ts us : List SqlType} (h : d.Typed ts) {ext : Nat → Row → Except Err Table}
-    (he : ∀ i r, r.Typed ts → ∀ x ∈ outRows (ext i r), x.Typed us) (place : Nat → Nat) :
-    (rowwise us.length ext place d).Typed (ts ++ us) := by
-  have hc : ∀ i c, CellsTyped c ts → ∀ x ∈ rowwiseCells ext i c, CellsTyped x (ts ++ us) := by
+/-- The columns a function reads have the types of the contract. -/
+theorem argCells_typed {c : Cells} {ts : List SqlType} (h : CellsTyped c ts) : ∀ {is : List Nat} {js : List SqlType},
+    is.map (ts[·]?) = js.map some → CellsTyped (is.map (c.getD · (some none))) js
+  | [], [], _ => trivial
+  | [], _ :: _, e | _ :: _, [], e => by cases e
+  | i :: is, j :: js, e => by
+    simp only [List.map_cons, List.cons.injEq] at e
+    refine ⟨?_, argCells_typed h e.2⟩
+    obtain ⟨x, hx, ht⟩ := h.get e.1
+    simpa [List.getD_eq_getElem?_getD, hx] using ht
+
+theorem argRow?_typed {c : Cells} {ts js : List SqlType} {is : List Nat} {r : Row} (h : CellsTyped c ts)
+    (e : is.map (ts[·]?) = js.map some) (hr : argRow? is c = some r) : r.Typed js := fullRow_typed (argCells_typed h e) hr
+
+theorem argRow_typed {r : Row} {ts js : List SqlType} {is : List Nat} (h : r.Typed ts)
+    (e : is.map (ts[·]?) = js.map some) : (argRow is r).Typed js := argRow?_typed (cellsTyped_full.2 h) e (argRow_full is r)
+
+theorem Typed.rowwise {d : Den} {ts us js : List SqlType} (h : d.Typed ts) {is : List Nat} (e : is.map (ts[·]?) = js.map some)
+    {ext : Nat → Row → Except Err Table}
+    (he : ∀ i r, r.Typed js → ∀ x ∈ outRows (ext i r), x.Typed us) (place : Nat → Nat) :
+    (rowwise is us.length ext place d).Typed (ts ++ us) := by
+  have hc : ∀ i c, CellsTyped c ts → ∀ x ∈ rowwiseCells is ext i c, CellsTyped x (ts ++ us) := by
     intro i c hc x hx
     unfold rowwiseCells at hx
     split at hx
     · rename_i r hr
       obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
-      exact hc.append (cellsTyped_full.2 (he _ _ (fullRow_typed hc hr) y hy))
+      exact hc.append (cellsTyped_full.2 (he _ _ (argRow?_typed hc e hr) y hy))
     · cases hx
   refine typed_iff.2 ⟨fun r hr => ?_, fun c hm => ?_, fun c hm => ?_⟩
   · obtain ⟨x, hx, hr⟩ := List.mem_flatMap.1 hr
     obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hr
     have hx := h.rows _ (List.fst_mem_of_mem_zipIdx hx)
-    exact hx.append (he _ _ hx y hy)
+    exact hx.append (he _ _ (argRow_typed hx e) y hy)
   · obtain ⟨x, hx, hm⟩ := List.mem_flatMap.1 hm
     exact hc _ _ (h.late _ (List.fst_mem_of_mem_zipIdx hx)) c hm
   · rcases List.mem_append.1 hm with hm | hm
@@ -945,6 +985,22 @@ theorem allHaveType_iff {vs : List Value} {t : SqlType} : Datum.AllHaveType vs t
 
 variable {D : Decls} {w : World} {db : Database}
 
+theorem orderedCol_mem {dirs : List Dir} {limit : Option Nat} {rows : List Row} {v : Value}
+    (h : v ∈ orderedCol dirs limit rows) : v ∈ firstCol rows := by
+  have : v ∈ firstCol (sortBy (fun a b => keysLe dirs a.tail b.tail) rows) := by
+    unfold orderedCol at h; simp only at h; split at h
+    · exact List.mem_of_mem_take h
+    · exact h
+  obtain ⟨r, hr, rfl⟩ := List.mem_map.1 this
+  exact List.mem_map_of_mem ((sortBy_perm _ _).mem_iff.1 hr)
+
+theorem firstCol_head {rows : List Row} {t : SqlType} {ts : List SqlType} (h : ∀ r ∈ rows, r.Typed (t :: ts)) :
+    ∀ v ∈ firstCol rows, v.HasType t := by
+  intro v hv
+  obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hv
+  match r, h r hr with
+  | _ :: _, h => exact Datum.optHasType_iff.1 h.1
+
 theorem AggFn.run_typed (hw : w.Conforms D.contracts) {a : AggFn} {ts : List SqlType} {t : SqlType} (ha : a.type? D ts = some t)
     (s : Site) (ord : Shuffle Row) {rows : List Row} (h : ∀ r ∈ rows, r.Typed ts) : (a.run w s ord rows).Typed t := by
   have ho : ∀ r ∈ ord.run rows, r.Typed ts := fun r hr => h r ((ord.perm rows).mem_iff.1 hr)
@@ -976,6 +1032,22 @@ theorem AggFn.run_typed (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sql
   case anyValue =>
     split at ha <;> cases ha
     exact pure (headD_typed fun v hv => firstCol_typed ho v (List.mem_filter.1 hv).1)
+  case arrayAggBy limit dirs =>
+    split at ha <;> (try split at ha) <;> cases ha
+    simp only [AggFn.run]
+    split
+    · exact pure (Value.null_hasType _)
+    · split
+      · refine pure (hasType_some.2 ⟨‹_›, allHaveType_iff.2 fun v hv => ?_⟩)
+        exact firstCol_head ho v (orderedCol_mem hv)
+      · exact .none
+  case stringAgg sep limit dirs =>
+    split at ha <;> (try split at ha) <;> cases ha
+    refine pure ?_
+    unfold joinText
+    split
+    · exact Value.null_hasType _
+    · exact hasType_some.2 trivial
   case arrayAgg =>
     split at ha <;> (try split at ha) <;> cases ha
     simp only [AggFn.run]
@@ -1096,7 +1168,9 @@ theorem aggTypes?_length {os ts : List SqlType} : ∀ {aggs : List AggCall} {us 
     · rename_i hr; cases h; simp [aggTypes?_length hr]
     · cases h
 
-/-- **Types are preserved by every plan.** In a world that conforms to the declared contracts
+/-- 題名: 型の付いた問い合わせの結果の行は、早く計算された行も含めて、その型を持つ
+
+**Types are preserved by every plan.** In a world that conforms to the declared contracts
 and for tables of the declared types, every row there is — kept or early — has the types of the
 plan.
 
@@ -1107,7 +1181,7 @@ theorem Rel.den_typed (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q :
   | .scan n, os, ts, h, ch, s, o, ho => by
     obtain ⟨t, ht, hr⟩ := hdb n ts h
     unfold Rel.den; rw [ht]
-    exact Den.typed_iff.2 ⟨fun r hm => hr r (((ch.here.order 0).perm t).mem_iff.1 hm), nofun, nofun⟩
+    exact Den.typed_iff.2 ⟨fun r hm => (hr r (((ch.here.order 0).perm t).mem_iff.1 hm)).typed, nofun, nofun⟩
   | .values us rows, os, ts, h, ch, s, o, ho => by
     simp only [Rel.type?] at h
     split at h <;> cases h
@@ -1237,7 +1311,7 @@ theorem Rel.den_typed (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q :
         · cases h
       · cases h
     · cases h
-  | .rowwise f consts n q, os, ts, h, ch, s, o, ho => by
+  | .rowwise f consts is n q, os, ts, h, ch, s, o, ho => by
     simp only [Rel.type?] at h
     split at h
     · rename_i hq hc
@@ -1245,8 +1319,8 @@ theorem Rel.den_typed (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q :
       · split at h
         · split at h <;> cases h
           rename_i hform ha
-          obtain ⟨rfl, rfl⟩ := ha
-          have := (q.den_typed hw hdb hq (ch.kid 0) (s.at 0) ho).rowwise (us := (‹List (String × SqlType)›).map (·.2))
+          obtain ⟨ha, rfl⟩ := ha
+          have := (q.den_typed hw hdb hq (ch.kid 0) (s.at 0) ho).rowwise ha (us := (‹List (String × SqlType)›).map (·.2))
             (ext := fun i r => extRun w f consts s i [r])
             (fun i r hr => ?_) ch.here.place
           · rw [List.length_map] at this; exact this
@@ -1308,6 +1382,43 @@ def Rel.single : Rel → Bool
   | .values _ rows => decide (rows.length ≤ 1)
   | _ => false
 
+mutual
+/-- The expression has no value without the outer row.
+
+意味: 外側の行が無ければ、式の値が得られないことが、形だけから分かること。 -/
+def Expr.stuck : Expr → Bool
+  | .outer _ => true
+  | .call _ as | .safe _ as => Expr.anyStuck as
+  | .ite c _ _ => c.stuck
+  | .ifNull a _ => a.stuck
+  | .col _ | .lit _ _ | .conn _ _ => false
+def Expr.anyStuck : List Expr → Bool
+  | [] => false
+  | e :: es => e.stuck || Expr.anyStuck es
+end
+
+mutual
+/-- The condition is TRUE on no row while the outer row is missing. -/
+def Expr.waits : Expr → Bool
+  | .conn false es => Expr.anyWaits es
+  | e => e.stuck
+def Expr.anyWaits : List Expr → Bool
+  | [] => false
+  | e :: es => e.waits || Expr.anyWaits es
+end
+
+/-- Without its outer row the subquery keeps no row, whatever the tables contain: a condition
+on the outer row, such as `u.k = t.k`, stands on the way of every row.
+
+意味: 外側の行を使う条件があるため、外側の行が無ければサブクエリの行が 1 つも残らないことが、形だけから分かること。
+このようなサブクエリは、単独で評価されても「2 行以上」のエラーにならない。 -/
+def Rel.waits : Rel → Bool
+  | .filter p q => p.waits || q.waits
+  | .project _ q | .window _ _ _ _ q | .distinct q | .limit _ _ q | .apply _ _ _ q | .call _ _ _ q => q.waits
+  | .agg keys _ q => !keys.isEmpty && q.waits
+  | .join .inner _ _ on l r => on.waits || l.waits || r.waits
+  | _ => false
+
 /-- **What is left to prove for normal execution**, by the operators of a plan.
 
 意味: 型の付いた実行計画が正常に実行されるために、残る証明の対象。比較、結合、絞り込み、列の選択には何も無い。
@@ -1347,6 +1458,8 @@ def Rel.Risks (D : Decls) (w : World) (db : Database) : Rel → Choice → Site 
   | .apply k n sub q, ch, s, out =>
     q.Risks D w db (ch.kid 0) (s.at 0) out ∧
       sub.Risks D w db (ch.kid 1) ((s.at 1).at 0) (absent n) ∧
+      (k = .scalar → sub.single = false → sub.waits = false → (sub.den w db (ch.kid 1) ((s.at 1).at 0) (absent n)).ok = true →
+        (sub.den w db (ch.kid 1) ((s.at 1).at 0) (absent n)).rows.length ≤ 1) ∧
       ∀ i, ∀ c ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach,
         sub.Risks D w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c ∧
         (k = .scalar → sub.single = false → (sub.den w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c).ok = true →
@@ -1356,9 +1469,10 @@ def Rel.Risks (D : Decls) (w : World) (db : Database) : Rel → Choice → Site 
     q.Risks D w db (ch.kid 0) (s.at 0) out ∧ ExprsSafe w.env out args d.reach ∧
       ∀ c, D.contract? f = some c → ∀ x ∈ d.reach, ∀ r, fullRow? (cellsOf (exprsOf w.env out args) x) = some r →
         ¬ c.fails ⟨consts, [r]⟩
-  | .rowwise f consts _ q, ch, s, out =>
+  | .rowwise f consts is _ q, ch, s, out =>
     q.Risks D w db (ch.kid 0) (s.at 0) out ∧
-      ∀ c, D.contract? f = some c → ∀ r : Row, r.full ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach → ¬ c.fails ⟨consts, [r]⟩
+      ∀ c, D.contract? f = some c → ∀ x ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach, ∀ r, Den.argRow? is x = some r →
+        ¬ c.fails ⟨consts, [r]⟩
   | .table f consts q, ch, s, out =>
     let d := q.den w db (ch.kid 0) (s.at 0) out
     q.Risks D w db (ch.kid 0) (s.at 0) out ∧
@@ -1414,7 +1528,7 @@ theorem AggFn.Safe.errs (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sql
     split
     · exact .nil
     · simp only [show InInt64 _ ∧ InInt64 _ from hs, and_self, ↓reduceIte]; exact .nil
-  case arrayAgg =>
+  case arrayAgg | arrayAggBy =>
     simp only [AggFn.run]
     split
     · exact .nil
@@ -1573,6 +1687,111 @@ theorem Rel.single_rows : ∀ {q : Rel} {ch : Choice} {s : Site} {out : Cells}, 
   | .scan _, _, _, _, h | .join .., _, _, _, h | .unnest .., _, _, _, h | .union .., _, _, _, h | .rowwise .., _, _, _, h
   | .table .., _, _, _, h => by cases h
 
+mutual
+theorem Expr.stuck_ok {env : Env} {n : Nat} {c : Cells} : ∀ {e : Expr}, e.stuck = true → (e.eval env (absent n) c).ok = false
+  | .outer i, _ => by
+    simp only [Expr.eval, cellAt, absent, List.getElem?_replicate]
+    split
+    · rename_i h; split at h <;> cases h
+    · rfl
+    · rfl
+  | .call f as, h => by
+    simp only [Expr.eval, EDen.call, EDen.ofRes, Expr.anyStuck_ok (as := as) h, Bool.false_eq_true, ↓reduceIte]
+  | .safe f as, h => by
+    simp only [Expr.eval, EDen.safeCall, EDen.call, EDen.ofRes, Expr.anyStuck_ok (as := as) h, Bool.false_eq_true, ↓reduceIte]
+  | .ite q a b, h => by simp [Expr.eval, EDen.ite, q.stuck_ok (env := env) (n := n) (c := c) h]
+  | .ifNull a b, h => by simp [Expr.eval, EDen.ifNull, a.stuck_ok (env := env) (n := n) (c := c) h]
+  | .col _, h | .lit _ _, h | .conn _ _, h => by cases h
+theorem Expr.anyStuck_ok {env : Env} {n : Nat} {c : Cells} : ∀ {as : List Expr}, Expr.anyStuck as = true →
+    (Expr.evalList env (absent n) c as).all (·.ok) = false
+  | [], h => by cases h
+  | e :: es, h => by
+    simp only [Expr.anyStuck, Bool.or_eq_true] at h
+    simp only [Expr.evalList, List.all_cons, Bool.and_eq_false_iff]
+    exact h.imp (fun h => e.stuck_ok h) fun h => Expr.anyStuck_ok h
+end
+
+mutual
+theorem Expr.waits_val {env : Env} {n : Nat} {c : Cells} : ∀ {e : Expr}, e.waits = true →
+    (e.eval env (absent n) c).ok = true → (e.eval env (absent n) c).val.isTrue = false
+  | .conn false es, h, _ => by
+    obtain ⟨d, hd, hv⟩ := Expr.anyWaits_val (env := env) (n := n) (c := c) (es := es) h
+    simp only [Expr.eval, EDen.conn]
+    split
+    · rfl
+    · split
+      · rfl
+      · split
+        · rfl
+        · split
+          · rename_i hall
+            have := List.all_eq_true.1 hall d hd
+            simp only [EDen.is, Bool.and_eq_true, decide_eq_true_eq] at this
+            have hv := hv this.1
+            rw [this.2] at hv
+            cases hv
+          · rfl
+  | .conn true _, h, _ => by cases h
+  | .outer i, h, ho | .call f as, h, ho | .safe f as, h, ho | .ite q a b, h, ho | .ifNull a b, h, ho
+  | .col _, h, ho | .lit _ _, h, ho => by rw [Expr.stuck_ok h] at ho; cases ho
+theorem Expr.anyWaits_val {env : Env} {n : Nat} {c : Cells} : ∀ {es : List Expr}, Expr.anyWaits es = true →
+    ∃ d ∈ Expr.evalList env (absent n) c es, d.ok = true → d.val.isTrue = false
+  | [], h => by cases h
+  | e :: es, h => by
+    simp only [Expr.anyWaits, Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact ⟨_, List.mem_cons_self, e.waits_val h⟩
+    · obtain ⟨d, hd, hv⟩ := Expr.anyWaits_val (env := env) (n := n) (c := c) h
+      exact ⟨d, List.mem_cons_of_mem _ hd, hv⟩
+end
+
+/-- **A subquery that waits for its outer row keeps no row without it.**
+
+**外側の行を待つサブクエリは、外側の行が無ければ 1 行も残さない。** -/
+theorem Rel.waits_rows {n : Nat} : ∀ {q : Rel} {ch : Choice} {s : Site}, q.waits = true →
+    (q.den w db ch s (absent n)).rows = []
+  | .filter p q, ch, s, h => by
+    simp only [Rel.den, Den.filter, Den.settle_rows]
+    simp only [Rel.waits, Bool.or_eq_true] at h
+    rcases h with h | h
+    · split
+      · rename_i hr
+        simp only [Den.ready, rowOk, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, List.all_eq_true] at hr
+        exact List.filter_eq_nil_iff.2 fun r hm => by simp [Expr.waits_val h (hr.2 r hm)]
+      · rfl
+    · simp [q.waits_rows h]
+  | .project es q, ch, s, h => by simp [Rel.den, Den.project, Den.settle_rows, q.waits_rows h]
+  | .window part order f args q, ch, s, h => by
+    simp [Rel.den, Den.window, Den.windowOf, Den.groups, Den.keysOf, Den.settle_rows, q.waits_rows h]
+  | .distinct q, ch, s, h => by simp [Rel.den, Den.distinct, q.waits_rows h]
+  | .limit order k q, ch, s, h => by
+    have e : ∀ l : List Row, l = [] → l.take k = [] := by simp
+    simp only [Rel.den, Den.limit]
+    exact e _ (List.length_eq_zero_iff.1 (by rw [(Den.sorted_perm _ _ _ _).length_eq, Den.settle_rows, q.waits_rows h]; simp))
+  | .apply k m sub q, ch, s, h => by simp [Rel.den, Den.apply, Den.append, Den.settle_rows, q.waits_rows h]
+  | .call f consts args q, ch, s, h => by simp [Rel.den, Den.call, Den.append, Den.settle_rows, q.waits_rows h]
+  | .agg keys aggs q, ch, s, h => by
+    simp only [Rel.waits, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at h
+    simp [Rel.den, Den.agg, Den.keptGroups, Den.groups, Den.keysOf, Den.settle_rows, q.waits_rows h.2, exprsOf, h.1]
+  | .join .inner wl wr on l r, ch, s, h => by
+    simp only [Rel.waits, Bool.or_eq_true] at h
+    simp only [Rel.den, Den.join, Den.settle_rows, JoinKind.outerRight, JoinKind.outerLeft, Den.leftRows, Bool.and_false,
+      Bool.false_eq_true, ↓reduceIte, List.append_nil]
+    refine List.flatMap_eq_nil_iff.2 fun a ha => List.map_eq_nil_iff.2 (List.filter_eq_nil_iff.2 fun b hb => ?_)
+    split at ha
+    · rename_i hr
+      rw [ite_eq_left hr] at hb
+      rcases h with (h | h) | h
+      · simp only [Bool.and_eq_true, List.all_eq_true] at hr
+        rw [Expr.waits_val h (hr.2 _ (List.mem_flatMap.2 ⟨a, ha, List.mem_map.2 ⟨b, hb, rfl⟩⟩))]
+        exact Bool.false_ne_true
+      · rw [l.waits_rows h] at ha; cases ha
+      · rw [r.waits_rows h] at hb; cases hb
+    · cases ha
+  | .join .left .., _, _, h | .join .full .., _, _, h
+  | .scan _, _, _, h | .values .., _, _, h | .unnest .., _, _, h | .union .., _, _, h | .rowwise .., _, _, h
+  | .table .., _, _, h => by cases h
+
 /-- No error of a size among the errors. -/
 def NoSize (errs : List Err) : Prop := ∀ k, Err.size k ∉ errs
 
@@ -1666,7 +1885,9 @@ theorem Den.subVal_nil {k : SubKind} {d : Den} (h : d.errs = []) (h1 : k = .scal
         | [], _ => exact absurd hr h2
         | [r], _ => exact absurd hr (h3 r)
 
-/-- **Only the risks are left to prove.** In a world that conforms to the contracts and for
+/-- 題名: 型の付いた問い合わせでは、挙げた危険が無ければ、大きさの超過のほかにエラーは起こりえない
+
+**Only the risks are left to prove.** In a world that conforms to the contracts and for
 tables of the declared types, a typed plan whose risks are excluded has no possible error —
 unless a size exceeds INT64, which is a premise about the environment.
 
@@ -1855,9 +2076,17 @@ theorem Rel.no_errors (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q :
           have := hn.left
           simp only [Den.append, Den.settle_errs] at this
           exact this.left.left
-        rw [sub.no_errors hw hdb hs _ _ (cellsTyped_absent us) hr.2.1 hn.right, List.append_nil]
+        have alone : (Den.subVal k (sub.den w db (ch.kid (0 + 1)) ((s.at 1).at 0) (absent us.length))).errs = [] := by
+          have he := sub.no_errors hw hdb hs _ _ (cellsTyped_absent us) hr.2.1 fun k hk => hn.right k (Den.errs_subVal _ hk)
+          refine Den.subVal_nil he fun hk hok => ?_
+          cases hsg : sub.single
+          · cases hw' : sub.waits
+            · exact hr.2.2.1 hk hsg hw' hok
+            · simp [Rel.waits_rows hw']
+          · exact Rel.single_rows hsg
+        rw [alone, List.append_nil]
         refine Den.append_errs_nil hq0 (fun i c hc hni => ?_) hn.left
-        obtain ⟨h1, h2⟩ := hr.2.2 i c hc
+        obtain ⟨h1, h2⟩ := hr.2.2.2 i c hc
         have he := sub.no_errors hw hdb hs _ _ (ht c hc) h1 fun k hk => hni k (Den.errs_subVal _ hk)
         refine Den.subVal_nil he fun hk hok => ?_
         cases hsg : sub.single
@@ -1902,7 +2131,7 @@ theorem Rel.no_errors (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q :
         · cases h
       · cases h
     · cases h
-  | .rowwise f consts n q, os, ts, h, ch, s, o, ho, hr, hn => by
+  | .rowwise f consts is n q, os, ts, h, ch, s, o, ho, hr, hn => by
     simp only [Rel.type?] at h
     split at h
     · rename_i hq hc
@@ -1910,26 +2139,24 @@ theorem Rel.no_errors (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q :
       · split at h
         · split at h <;> cases h
           rename_i hform ha
-          obtain ⟨rfl, rfl⟩ := ha
+          obtain ⟨ha, rfl⟩ := ha
           have ht := q.den_typed hw hdb hq (ch.kid 0) (s.at 0) ho
-          have key : ∀ i (r : Row), r.full ∈ (q.den w db (ch.kid 0) (s.at 0) o).reach →
+          have key : ∀ i (r : Row), ∀ x ∈ (q.den w db (ch.kid 0) (s.at 0) o).reach, Den.argRow? is x = some r →
               Den.extErrs (extRun w f consts s i [r]) = [] := by
-            intro i r hm
+            intro i r x hm hx
             have := D.answer hw hc ((s.at 1).at i) ⟨consts, [r]⟩ ⟨‹consts.Typed _›,
-              by rw [hform]; simpa [Form.input] using cellsTyped_full.1 (ht _ hm), fun _ => rfl⟩
+              by rw [hform]; simpa [Form.input] using Den.argRow?_typed (ht _ hm) ha hx, fun _ => rfl⟩
             unfold extRun
             cases hu : w.ext ((s.at 1).at i) f ⟨consts, [r]⟩ with
-            | error e => rw [hu] at this; exact absurd this.2 (hr.2 _ hc r hm)
+            | error e => rw [hu] at this; exact absurd this.2 (hr.2 _ hc x hm r hx)
             | ok u => rfl
           simp only [Rel.den, Den.rowwise, List.append_eq_nil_iff] at hn ⊢
           refine ⟨⟨q.no_errors hw hdb hq _ _ ho hr.1 hn.left.left, List.flatMap_eq_nil_iff.2 fun x hx =>
-            key _ _ (Den.rows_reach (List.fst_mem_of_mem_zipIdx hx))⟩, List.flatMap_eq_nil_iff.2 fun x hx => ?_⟩
+            key _ _ _ (Den.rows_reach (List.fst_mem_of_mem_zipIdx hx)) (Den.argRow_full _ _)⟩, List.flatMap_eq_nil_iff.2 fun x hx => ?_⟩
           unfold Den.rowwiseErrs
           split
           · rename_i r hrow
-            have hx := List.fst_mem_of_mem_zipIdx hx
-            rw [← fullRow_eq hrow] at hx
-            exact key _ _ hx
+            exact key _ _ _ (List.fst_mem_of_mem_zipIdx hx) hrow
           · rfl
         · cases h
       · cases h

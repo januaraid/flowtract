@@ -8,6 +8,7 @@ words say "例の" so that a reader never takes it for a definition of the produ
 
 namespace Flowtract.Words
 open Flowtract Flowtract.GoogleSql
+open Flowtract.GoogleSql.Core (RunWorld Database Table Row SqlType)
 
 /-! ## The end-to-end example (`Flowtract.Examples.EndToEnd`) -/
 
@@ -15,21 +16,20 @@ reading_noun exEStmt : "例の要件の文の識別値（mart.sales の注文の
 reading_noun exEANN : "例の前提（raw.orders の amount は NULL でない）の参照" := Examples.EndToEnd.aNN
 reading_noun exENodes : "例のノードの並び（stg.orders、mart.sales）" := Examples.EndToEnd.nodes
 reading_noun exECat : "例のスキーマ（raw.orders は INT64 の列 1 つ）" := Examples.EndToEnd.cat
-reading_phrase exEPost (db : Database) (t : Table) : "{db}に raw.orders があり、{t}はその各行の先頭の列だけの行を並べ替えたものである"
+reading_phrase exEPost (db : Database) (t : Table) : "{db}に raw.orders があり、{t}はその行を並べ替えたものである"
   note "例の要件 ORDERS-PRESERVED。行の並びは問わない。" := Examples.EndToEnd.post db t
-reading_phrase exENN (db : Database) : "{db}に raw.orders があり、どの行の先頭の列も NULL でない"
+reading_phrase exENN (db : Database) : "{db}に raw.orders があり、どの行も INT64 の値 1 つで、NULL でない"
   note "例の明示された前提。" := Examples.EndToEnd.nn db
-reading_noun exEEnv : "例の評価環境（中核の関数登録簿、時刻 0、UTC）" := Examples.EndToEnd.env₁
+reading_noun exEWorld : "例の世界（外部の処理を呼ばない）" := Examples.EndToEnd.world
 reading_noun exEPE : "例の検証対象の命題 ORDERS-PRESERVED（事後条件、個別の前提なし）" := Examples.EndToEnd.pE
-reading_noun exEE : "例の SQL の解釈環境" note "例の評価環境、stg.orders と mart.sales の定義の解決表、例の要件ライブラリ。" := Examples.EndToEnd.E
+reading_noun exEE : "例の SQL の解釈環境" note "例の 2 つのノードの意味と、その定義の解決表、例の要件ライブラリ。" := Examples.EndToEnd.E
 reading_noun exEC : "例の検査器の一式"
   note "決まった 1 つの証明だけを、決まった 1 つの証明目標の証明として受理する。監査はいつも通り、反例は受理しない。" := Examples.EndToEnd.c
 reading_noun exEReq : "例の検証の依頼（mart.sales、証拠 1 件）" := Examples.EndToEnd.req
 
 /-! ## Fixtures shared by the examples (`Flowtract.Examples`) -/
 
-reading_noun exEnv0 : "例の評価環境（共通の例）" := Examples.env₀
-reading_noun exQStg0 : "例のクエリ（raw.orders の各行の 0 番目の列だけを取り出す）" := Examples.qStg₀
+reading_noun exQStg0 : "例の文（raw.orders の全行を返す、INT64 の列 1 つの文）" := Examples.qStg₀
 reading_noun exRes0 : "例の定義の解決表（h0 と h1）" := Examples.res₀
 reading_noun exG0 : "例の依存グラフ（共通の例）" := Examples.g₀
 
@@ -58,6 +58,6 @@ reading_phrase exRawIncremental (k : Dependency.NodeKind) (q : Option String) : 
 reading_phrase exReadInput (f : String) (x : List (String × Adapter.Json)) : "枠組み：{f}、追加の項目：{x}の、例の read への引き渡し" := Examples.Interface.readInput f x
 
 reading_noun exEPostFn : "例の要件 ORDERS-PRESERVED の条件" := Examples.EndToEnd.post
-reading_noun exENNFn : "例の前提の条件（raw.orders があり、どの行の先頭の列も NULL でない）" := Examples.EndToEnd.nn
+reading_noun exENNFn : "例の前提の条件（raw.orders があり、どの行も INT64 の値 1 つで、NULL でない）" := Examples.EndToEnd.nn
 
 end Flowtract.Words

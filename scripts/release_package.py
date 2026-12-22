@@ -450,6 +450,7 @@ def main():
     copy(ROOT / "CHANGELOG.md", stage / "CHANGELOG.md")
     copy(ROOT / "distribution" / "THIRD-PARTY-NOTICES.md", stage / "THIRD-PARTY-NOTICES.md")
     analyzer_licences(stage)
+    copy(ROOT / "viewer" / "NOTICES.txt", stage / "licenses" / "viewer-module" / "NOTICES.txt")
     lean_licences(stage, prefix)
     packages, without = rust_licences(stage, triple)
 

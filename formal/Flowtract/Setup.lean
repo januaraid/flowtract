@@ -1,5 +1,5 @@
 import Flowtract.Effects
-import Flowtract.Translate.Model
+import Flowtract.Translate.Document
 import Flowtract.Verify.Render
 
 /-!
@@ -473,7 +473,7 @@ def migrations : List Migration :=
       how := "Let `flowtract upgrade --project <dir> --apply yes` write the changes above. " ++ Verify.updatePackage ++ ". The project need not compile before the steps below are done; do not build it yet." },
     { since := "projects written for v0.1.0-dev.2 or earlier"
       what := "The semantics of GoogleSQL has a namespace of its own: `Flowtract.Sql` is `Flowtract.GoogleSql`, `Flowtract.Resolved` is `Flowtract.GoogleSql.Resolved`, `Flowtract.Analyzer` is `Flowtract.GoogleSql.Analyzer`. `Flowtract.Schema` is unchanged. A file with the old names does not compile."
-      how := "In the files you wrote, replace the names in `import`, `open` and qualified names, also where `open Flowtract` shortened them (`Sql.Row` is `GoogleSql.Row`). Do not edit the generated goals module." },
+      how := "In the files you wrote, replace the names in `import`, `open` and qualified names, also where `open Flowtract` shortened them (`Sql.Row` is `GoogleSql.Core.Row` in this release). Do not edit the generated goals module." },
     { since := "projects written for v0.1.0-dev.2 or earlier"
       what := "Every statement (`Flowtract.ReqDef`) states the output columns of its final table: `columns : List Flowtract.OutputColumn`, the names (letter case counts), the types and the order (REQ-50). The earlier field `columns : Schema` (types without names) is gone, and a statement written that way does not compile."
       how := "For every requirement system, write one list `List OutputColumn` of the final table — the columns its readers rely on, not a copy of the SQL — and use it as `columns` in every statement of that target. Then `flowtract check --artifact requirement --project <dir>`; `flowtract translate` shows the columns the present SQL gives, as a fact of the SQL." },
@@ -482,7 +482,10 @@ def migrations : List Migration :=
       how := "Run `flowtract instruct --task prove` for every target, with the options and the `--out` you used before. It writes three files; if somebody edited one of them, it writes none and ends with 3: delete the edited file if the edits are not needed, and run it again." },
     { since := "projects written for v0.1.0-dev.2 or earlier"
       what := "A column of a declared input table with the mode REQUIRED holds no NULL: this is a premise of every goal now, and the premise about the rows of an input table is `Flowtract.Verify.InputRow` (before: the types of the row only)."
-      how := "In a proof that used the types of an input row, take them from the field `typed` of the new premise: `(h r hr).typed` where it was `h r hr`." },
+      how := "In a proof that used the types of an input row, take them from the new premise: `(h r hr).stored.typed` where it was `h r hr`." },
+    { since := "projects written for v0.1.0-dev.4 or earlier"
+      what := "The formal semantics of SQL is a new one, `Flowtract.GoogleSql.Core`: tables, rows and values have its types (`Core.Value.int 7`, `Core.Row`, `Core.Database`), the goals have another form, and proofs and counterexamples of an earlier release do not fit."
+      how := "In statements, assumptions and proofs write `open Flowtract.GoogleSql.Core` where it was `open Flowtract.GoogleSql`. Make the goals again and write the proofs from the new instruction text (`flowtract instruct --task prove`), which shows the lemmas and the form of a counterexample. Requirements, conditions and their identifiers stay as they are." },
     { since := "every upgrade"
       what := "Proofs are checked against the goals of this release."
       how := "Run `flowtract check --artifact proof` and correct the proofs it reports; then `flowtract verify` for every target." },

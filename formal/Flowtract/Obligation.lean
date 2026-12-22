@@ -1,36 +1,30 @@
 import Flowtract.Pipeline
+import Flowtract.GoogleSql.Core.Closure
 
 /-!
-# Flowtract.Obligation — shared data model and the meaning of generated goals
+# Flowtract.Obligation — requirement statements, premises, and what a generated goal means
 
-## Shared data model and interface
-Stated requirement Lean and the Lean obtained from SQL speak about the **same**
-mathematical objects:
-* input: `GoogleSql.Database` — named bags of rows of nullable values (`GoogleSql.Value`): the
-  ordinary input tables and, under the name of a pipeline node, the state of that node's
-  table before the run (absent, or present with its rows; `Pipeline.PreState`);
-* output: `GoogleSql.Table` — the bag of rows of the target table after the run (its final
-  state);
-* requirement library `ReqLib` (the elaborated, stated Lean files; external obligation:
-  digest ↔ elaborated definition):
-  - `req st`: target table, its columns with their names and types, postcondition `Database → Table → Prop`;
-  - `assume a`: the tables the assumption declares and its predicate, which is given the
-    input database restricted to the declared tables (`AssumptionDef.holds`).
-* pipeline side: `versionSem` = composed semantics (`Pipeline.dagSem`) of the closure of
-  a `VersionIdentity`, resolved by the trusted resolver, each node with its declared
-  update (`Pipeline.nodeSem`).
+A requirement statement and the pipeline speak about the same objects: `Database` (the input
+tables and, under the name of a node, the state of its table before the run) and `Table` (the
+target after the run), over the values of the relational core.
 
-## Denotation of a generated goal
-`Goal.denote` is a **fixed template** indexed only by the goal's fields:
-* `post`        → `PartialCorrect (versionSem impl target) ⟨⋀ assumptions, req.post⟩`;
-* `success`     → `TotalSuccess (versionSem impl target) ⟨⋀ assumptions, _⟩`.
-There are no free `post` / `requireSuccess` parameters: both come from the stated
-statement and the obligation kind.
+* `ReqDef`, `AssumptionDef` — what an author writes.
+* `Premise` — every premise of a goal in one form, whatever its origin.
+* `Elab` — what the identifications of the verification model mean; the meaning of an
+  implementation is given in every world of a run.
+* `Goal.denote` — a fixed template: partial correctness (`post`) or total success (`success`) in
+  every world, for every input that meets the premises. The statement and the kind decide it;
+  there is no free parameter.
 -/
 
 namespace Flowtract
 
-open Flowtract.GoogleSql Flowtract.Pipeline
+open Flowtract.GoogleSql.Core Flowtract.Pipeline
+
+/-- 意味: SQL の文 1 つ。問い合わせの実行計画と、結果の列の型。 -/
+structure Statement where
+  query : Rel
+  cols : List SqlType
 
 /-- A column of the final table as the specification states it. The column names of the final
 table are its interface to the people and systems that read it, so a statement says them.
@@ -65,7 +59,7 @@ structure ReqDef where
   post : Database → Table → Prop
 
 /-- 意味: 要件の文が述べる列の型だけの、順序どおりの並び。 -/
-def ReqDef.schema (rd : ReqDef) : Schema := rd.columns.map (·.type)
+def ReqDef.schema (rd : ReqDef) : Pipeline.Schema := rd.columns.map (·.type)
 
 /-- 意味: 入力データベース `db` のうち、名前の一覧 `ts` にあるテーブルだけを残した見え方。一覧にある名前のテーブルは `db` のまま（テーブルが無いことと、あって 0 行であることの区別も残る）で、一覧に無い名前はどれも「テーブルが無い」になる。前提の条件には、この見え方だけが渡される。
 
@@ -99,17 +93,63 @@ def AssumptionDef.declared (d : AssumptionDef) : List String := d.tables ++ d.ab
 def AssumptionDef.holds (d : AssumptionDef) (db : Database) : Prop :=
   (∀ n ∈ d.absent, db n = none) ∧ d.pred (restrictTo db d.tables)
 
+/-! ## Every premise of a goal in one form
+
+A goal has premises of four origins: the author's assumptions, the declared schemas of the input
+tables, the contracts of external calls, and what Flowtract generates about the execution
+environment. The first two speak about the input tables, the last two about the world of a run
+(`GoogleSql.Core.RunWorld`: the day of every node and the answers of external calls). `Premise` is the
+common form; only `AssumptionDef` is written by an author. -/
+
+/-- 意味: 前提の出どころ。
+* `author` — 要件の作成者が Lean で述べた前提。
+* `inputSchema` — 外部入力テーブルの、宣言されたスキーマ。
+* `environment` — 実行環境の容量から Flowtract が生成する前提（行数が INT64 に収まることなど）。
+* `contract` — 外部の処理の契約。
+
+例: 「`orders` の `order_id` は重複しない」は `author`、`ML.PREDICT` の契約は `contract`。 -/
+inductive PremiseOrigin where
+  | author
+  | inputSchema
+  | environment
+  | contract
+  deriving DecidableEq, Repr
+
+/-- 意味: 証明の対象に入る前提 1 つの、共通の形。出どころと、対象とするテーブルの宣言と、実行の世界（外部の処理の答えを含む）と、
+宣言したテーブルだけを残した入力についての条件。作成者の前提は、世界について何も述べない（`AssumptionDef.toPremise`）。
+
+例: 作成者の前提「`orders` の `order_id` は重複しない」、「外部の処理は契約に従う」という前提。 -/
+structure Premise where
+  origin : PremiseOrigin
+  tables : List String
+  absent : List String := []
+  pred : RunWorld → Database → Prop
+
+/-- 意味: 作成者の前提を、共通の形で書いたもの。条件は同じである。 -/
+def AssumptionDef.toPremise (d : AssumptionDef) : Premise := ⟨.author, d.tables, d.absent, fun _ => d.pred⟩
+
+/-- 意味: 前提が対象として宣言しているテーブルの全部。 -/
+def Premise.declared (d : Premise) : List String := d.tables ++ d.absent
+
+/-- 意味: 前提が、実行の世界 `w` と入力のデータベース `db` で成り立つこと。 -/
+def Premise.holds (d : Premise) (w : RunWorld) (db : Database) : Prop :=
+  (∀ n ∈ d.absent, db n = none) ∧ d.pred w (restrictTo db d.tables)
+
+theorem AssumptionDef.toPremise_holds (d : AssumptionDef) (w : RunWorld) (db : Database) :
+    d.toPremise.holds w db ↔ d.holds db := Iff.rfl
+
 /-- 題名: 前提が宣言したテーブルの状態が同じ二つの入力では、前提は一方で成り立つとき、かつそのときに限り他方でも成り立つ
 
 **前提の成否は、その前提が宣言したテーブルの内容だけで決まる。** 二つの入力データベースで、前提が宣言したテーブル（内容を読むテーブルと、存在しないと述べるテーブル）の状態がどれも同じなら、ほかのテーブルの内容がどう違っていても、前提は一方で成り立つとき、かつそのときに限り、他方でも成り立つ。モデルで定義できるどの前提についても成り立ち、前提を書く人の宣言や確認には依らない: 条件に渡されるのが、宣言したテーブルだけを残した見え方だからである。
 
 変数:
 * `d` — 前提の定義。例: 対象が `orders` の「`customer_id` は NULL でない」
+* `w` — 実行の世界。例: 外部の処理を呼ばないパイプラインの、任意の世界
 * `db` — 一方の入力データベース。例: `orders` に 3 行、`customers` に 2 行
 * `db'` — もう一方の入力データベース。例: `orders` は同じ 3 行、`customers` は 0 行
 * `n` — 前提が宣言したテーブルの名前。例: `orders` -/
-theorem AssumptionDef.holds_congr (d : AssumptionDef) (db db' : Database)
-    (h : ∀ n ∈ d.declared, db n = db' n) : d.holds db ↔ d.holds db' := by
+theorem Premise.holds_congr (d : Premise) (w : RunWorld) (db db' : Database)
+    (h : ∀ n ∈ d.declared, db n = db' n) : d.holds w db ↔ d.holds w db' := by
   have ht : restrictTo db d.tables = restrictTo db' d.tables := by
     funext n
     by_cases hn : n ∈ d.tables
@@ -123,7 +163,7 @@ theorem AssumptionDef.holds_congr (d : AssumptionDef) (db db' : Database)
     · intro hx n hn
       rw [h n (List.mem_append_right _ hn)]
       exact hx n hn
-  unfold AssumptionDef.holds
+  unfold Premise.holds
   rw [ht, ha]
 
 /-! ## What a stated assumption is about, relative to the target table
@@ -159,7 +199,7 @@ inductive AssumptionAbout where
 述べる前提は、「初期状態」ではなく「更新前の状態」に区分される。
 
 例: `absent` に `sales_daily` を持つ前提は、対象 `sales_daily` に対して「初期状態」。 -/
-def AssumptionDef.about (d : AssumptionDef) (target : String) : AssumptionAbout :=
+def Premise.about (d : Premise) (target : String) : AssumptionAbout :=
   if target ∈ d.absent then .initialState
   else if target ∈ d.tables then .preState
   else .otherInputs
@@ -173,11 +213,11 @@ def AssumptionDef.about (d : AssumptionDef) (target : String) : AssumptionAbout 
 変数:
 * `d` — 前提の定義。例: `sales_daily` を内容を読むテーブルに宣言した前提
 * `target` — 対象テーブルの名前。例: `sales_daily` -/
-theorem AssumptionDef.about_iff (d : AssumptionDef) (target : String) :
+theorem Premise.about_iff (d : Premise) (target : String) :
     (d.about target = .initialState ↔ target ∈ d.absent) ∧
     (d.about target = .preState ↔ target ∈ d.tables ∧ target ∉ d.absent) ∧
     (d.about target = .otherInputs ↔ target ∉ d.declared) := by
-  unfold AssumptionDef.about AssumptionDef.declared
+  unfold Premise.about Premise.declared
   by_cases ha : target ∈ d.absent <;> by_cases ht : target ∈ d.tables <;> simp [ha, ht]
 
 /-- 題名: 「初期状態」の前提が成り立つ入力では、対象テーブルは存在しない
@@ -190,8 +230,8 @@ theorem AssumptionDef.about_iff (d : AssumptionDef) (target : String) :
 * `d` — 前提の定義。例: `sales_daily` を存在しないと宣言した前提
 * `target` — 対象テーブルの名前。例: `sales_daily`
 * `db` — その前提が成り立つ入力データベース。例: `sales_daily` が無い入力 -/
-theorem AssumptionDef.initialState_absent (d : AssumptionDef) (target : String) (db : Database)
-    (h : d.about target = .initialState) (hh : d.holds db) : db target = none :=
+theorem Premise.initialState_absent (d : Premise) (target : String) (w : RunWorld) (db : Database)
+    (h : d.about target = .initialState) (hh : d.holds w db) : db target = none :=
   hh.1 target ((d.about_iff target).1.1 h)
 
 /-- 題名: 「ほかの入力」の前提の成否は、対象テーブルの更新前の状態をどう差し替えても変わらない
@@ -205,11 +245,11 @@ theorem AssumptionDef.initialState_absent (d : AssumptionDef) (target : String) 
 * `target` — 対象テーブルの名前。例: `sales_daily`
 * `db` — 入力データベース。例: `orders` に 3 行、`sales_daily` に 2 行
 * `pre` — 差し替える更新前の状態。例: テーブルが無い -/
-theorem AssumptionDef.otherInputs_any_prestate (d : AssumptionDef) (target : String)
-    (h : d.about target = .otherInputs) (db : Database) (pre : PreState) :
-    d.holds (withPre db target pre) ↔ d.holds db := by
+theorem Premise.otherInputs_any_prestate (d : Premise) (target : String)
+    (h : d.about target = .otherInputs) (w : RunWorld) (db : Database) (pre : PreState) :
+    d.holds w (withPre db target pre) ↔ d.holds w db := by
   have hn := (d.about_iff target).2.2.1 h
-  refine d.holds_congr _ _ fun n hd => ?_
+  refine d.holds_congr w _ _ fun n hd => ?_
   have : n ≠ target := fun he => hn (he ▸ hd)
   simp [withPre, this]
 
@@ -227,16 +267,16 @@ theorem AssumptionDef.otherInputs_any_prestate (d : AssumptionDef) (target : Str
 * `d₁` — 対象テーブルが無い入力でだけ成り立つ「更新前の状態」の前提。例: 条件が「`sales_daily` は存在しない」
 * `d₂` — 対象テーブルがある入力でだけ成り立つ「更新前の状態」の前提。例: 条件が「`sales_daily` は存在する」
 * `db` — 入力データベース。例: `sales_daily` に 2 行ある入力 -/
-theorem AssumptionDef.preState_scope_undetermined (target : String) :
-    ∃ d₁ d₂ : AssumptionDef, d₁.about target = .preState ∧ d₂.about target = .preState ∧
+theorem Premise.preState_scope_undetermined (target : String) :
+    ∃ d₁ d₂ : Premise, d₁.about target = .preState ∧ d₂.about target = .preState ∧
       d₁.tables = d₂.tables ∧ d₁.absent = d₂.absent ∧
-      (∀ db, d₁.holds db ↔ db target = none) ∧ (∀ db, d₂.holds db ↔ db target ≠ none) := by
-  refine ⟨⟨[target], [], fun db => db target = none⟩, ⟨[target], [], fun db => db target ≠ none⟩,
-    ?_, ?_, rfl, rfl, fun db => ?_, fun db => ?_⟩
-  · simp [AssumptionDef.about]
-  · simp [AssumptionDef.about]
-  · simp [AssumptionDef.holds, restrictTo]
-  · simp [AssumptionDef.holds, restrictTo]
+      (∀ w db, d₁.holds w db ↔ db target = none) ∧ (∀ w db, d₂.holds w db ↔ db target ≠ none) := by
+  refine ⟨⟨.author, [target], [], fun _ db => db target = none⟩, ⟨.author, [target], [], fun _ db => db target ≠ none⟩,
+    ?_, ?_, rfl, rfl, fun w db => ?_, fun w db => ?_⟩
+  · simp [Premise.about]
+  · simp [Premise.about]
+  · simp [Premise.holds, restrictTo]
+  · simp [Premise.holds, restrictTo]
 
 /-- 意味: 明示された要件ライブラリ。要件の文と前提の定義を、識別子から引く表の組。
 
@@ -245,49 +285,58 @@ structure ReqLib where
   /-- 意味: 要件の文の識別子から、その定義（対象テーブル、列、条件）を引く表。定義されていない識別子には結果が無い。 -/
   req : Digest → Option ReqDef
   /-- 意味: 前提（名前と識別子）から、その定義を引く表。 -/
-  assume : (String × Digest) → Option AssumptionDef
+  assume : (String × Digest) → Option Premise
 
-/-- Trusted elaboration: SQL resolution, the function registry with the execution context
-(the meaning of every function call), and the stated library. The registry comes with a
-proof of its consistency: an elaboration cannot be built on an inconsistent registry. -/
+/-- Trusted elaboration: what the identifications of the verification model mean. The meaning of an
+implementation is given in every world of a run.
+
+意味: 識別値が何を意味するかを定める、信頼される翻訳。実装の版の意味は、実行の世界（ノードごとの日付と、外部の処理の
+答え）ごとに与える。 -/
 structure Elab where
-  /-- 意味: SQL の意味を決める環境。関数の登録簿と実行文脈を持ち、関数呼出しの意味を定める。 -/
-  env : Env
-  consistent : env.reg.Consistent
-  /-- 意味: ノードのコンパイル済みの定義の識別子から、その定義（作成のクエリと、増分更新のノードなら増分クエリ・更新方式・全件更新を許すかどうかの宣言）への、信頼される対応。解決できない識別子には結果が無い。 -/
-  resolve : Digest → Option (NodeProgram Query)
+  /-- 意味: 実装の版が対象テーブルについて表す意味。実行の世界ごとの、入力のデータベースと許される結果の関係。解決できない
+  版には無い。 -/
+  sem : RunWorld → VersionIdentity → String → Option (Semantics Database Table)
+  /-- 意味: ノードのコンパイル済みの定義の識別子から、その定義への対応。型付けと依存の検査に使う。 -/
+  resolve : Digest → Option (NodeProgram Statement)
   /-- 意味: 明示された要件ライブラリ。要件の文と前提の定義を識別子から引く。 -/
   lib : ReqLib
 
-/-- 意味: 入力データベース db が前提の集合 as をすべて満たす、という条件。どの前提もライブラリに定義があり、その前提が db で成り立つこと（`AssumptionDef.holds`: 前提の条件は、その前提が宣言したテーブルだけを見る）。入力データベースは、通常の入力テーブルと、ノードのテーブルの更新前の状態を含むので、更新前の状態についての前提（例: 「更新前の `sales_daily` の注文IDは重複しない」）も、ほかの前提と同じ明示された前提である。
+/-- 意味: 前提の集合 `as` のどれもがライブラリに定義を持ち、世界 `w` と入力 `db` で成り立つこと。
 
-例: 前提が「注文IDは重複しない」だけなら、注文IDに重複の無いデータベースがこの条件を満たす。 -/
-def asDenote (E : Elab) (as : AssumptionSet) (db : Database) : Prop :=
-  ∀ a ∈ as, ∃ d, E.lib.assume a = some d ∧ d.holds db
+例: 前提が「注文 ID は重複しない」だけなら、注文 ID に重複の無い入力と、任意の世界。 -/
+def asDenote (E : Elab) (as : AssumptionSet) (w : RunWorld) (db : Database) : Prop :=
+  ∀ a ∈ as, ∃ d, E.lib.assume a = some d ∧ d.holds w db
 
-/-- 意味: 前提の集合 as が充足可能である、という条件。すべての前提を同時に満たす入力データベースが少なくとも 1 つ在ること。矛盾した前提による中身の無い証明を退けるために使う。
+/-- 意味: 前提の集合が充足可能であること。すべての前提を同時に満たす世界と入力が、少なくとも 1 組在る。矛盾した前提による
+中身の無い証明を退けるために使う。 -/
+def satDenote (E : Elab) (as : AssumptionSet) : Prop := ∃ w db, asDenote E as w db
 
-例: 「金額はすべて正」と「金額はすべて負」を、空でないテーブルについて同時に前提にすると成り立たない。 -/
-def satDenote (E : Elab) (as : AssumptionSet) : Prop := ∃ db, asDenote E as db
+/-- 意味: 実装の版 `v` が対象 `target` について、世界 `w` で表す意味。 -/
+def versionSem (E : Elab) (w : RunWorld) (v : VersionIdentity) (target : String) : Option (Semantics Database Table) :=
+  E.sem w v target
 
-/-- 意味: 実装の版 v が対象テーブル target について表す意味（入力データベースと、対象テーブルについての実行結果の関係）。依存閉包の全ノードの定義を解決し、ノードごとの意味（全件置換、または増分更新のノードについてコードが許す実行のすべて: 初回の作成、増分実行、許されていれば全件更新）を合成して得る。上流の増分更新のノードについても同じである。入力データベースは更新前の状態を含み、結果は対象テーブルの更新後の最終状態である。ある実行が全件更新かどうかは入力に無い。解決できなければ結果は無い。
+/-- **The meaning of a closure of tables, node by node**: every node by its declared update
+(`Pipeline.nodeSem`), in dependency order. `s w n` is the meaning of a query at the node `n` in the
+world `w`. The product gives a closure of tables and views its meaning by
+`GoogleSql.Core.Closure.run`; this is the form in which the theorems about an existing table are stated.
 
-例: 閉包が `stg_orders` と `sales_daily` の 2 ノードなら、2 つのノードを依存の順に実行したときの `sales_daily` の結果。 -/
-def versionSem (E : Elab) (v : VersionIdentity) (target : String) :
-    Option (Semantics Database Table) :=
-  (pipelineNodes E.resolve v.closure).map fun ns => dagSem (nodeSem (srcSem E.env)) ns target
+意味: 実装の版の意味が、閉包のノードの定義をその更新のとおりに、依存の順に実行したものであること。`s` は、世界とノードごとの、
+クエリの意味。 -/
+def Elab.NodeByNode (E : Elab) (s : RunWorld → String → Statement → Semantics Database Table) : Prop :=
+  ∀ w v target, E.sem w v target =
+    (pipelineNodes E.resolve v.closure).map fun ns => dagSem (fun n => nodeSem (s w n) n) ns target
 
-/-- 意味: 生成された証明目標 g が何を主張するかを、目標の項目だけから決める固定の雛形。種類が事後条件なら「前提を満たす入力（更新前の状態を含む）に対して実装が成功したとき、その結果（更新後の最終状態）は要件の条件を満たす」。成功の保証なら「前提を満たす入力に対して、実装は必ず成功する」。どの場合も、文の定義がライブラリに在り、対象テーブルが一致し、版の意味が得られることを含む。
+/-- 意味: 生成された証明目標 `g` が何を主張するかを、目標の項目だけから決める固定の雛形。文の定義がライブラリに在り、対象が
+一致し、どの世界でも版の意味が得られることを含む。種類が事後条件なら「どの世界でも、前提を満たす入力に対して実装が成功した
+とき、その結果は要件の条件を満たす」。成功の保証なら「どの世界でも、前提を満たす入力に対して、実装は必ず成功する」。
 
-例: 実装の版 v12、対象 `sales_daily`、文「売上金額は負にならない」、種類が事後条件の目標は、「前提を満たすどの入力でも、v12 が作る `sales_daily` に負の売上金額は無い」を主張する。 -/
+例: 対象 `sales_daily`、文「売上金額は負にならない」、種類が事後条件の目標は、「前提を満たすどの実行でも、できあがった
+`sales_daily` に負の売上金額は無い」を主張する。 -/
 def Goal.denote (E : Elab) (g : Goal) : Prop :=
-  match g.kind with
-  | .post => ∃ rd sem, E.lib.req g.statement = some rd ∧ rd.target = g.target ∧
-      versionSem E g.impl g.target = some sem ∧
-      PartialCorrect sem ⟨asDenote E g.assumptions, rd.post, false⟩
-  | .success => ∃ rd sem, E.lib.req g.statement = some rd ∧ rd.target = g.target ∧
-      versionSem E g.impl g.target = some sem ∧
-      TotalSuccess sem ⟨asDenote E g.assumptions, rd.post, true⟩
+  ∃ rd, E.lib.req g.statement = some rd ∧ rd.target = g.target ∧ ∀ w, ∃ sem, versionSem E w g.impl g.target = some sem ∧
+    match g.kind with
+    | .post => PartialCorrect sem ⟨asDenote E g.assumptions w, rd.post, false⟩
+    | .success => TotalSuccess sem ⟨asDenote E g.assumptions w, rd.post, true⟩
 
 /-- 題名: 各前提が宣言したテーブルの状態が同じ二つの入力では、前提の集合は一方で満たされるとき、かつそのときに限り他方でも満たされる
 
@@ -301,16 +350,16 @@ def Goal.denote (E : Elab) (g : Goal) : Prop :=
 * `a` — 集合の中の前提。例: A1
 * `d` — その前提の定義。例: 対象が `orders` の定義
 * `n` — その前提が宣言したテーブルの名前。例: `orders` -/
-theorem asDenote_congr (E : Elab) (as : AssumptionSet) (db db' : Database)
+theorem asDenote_congr (E : Elab) (as : AssumptionSet) (w : RunWorld) (db db' : Database)
     (h : ∀ a ∈ as, ∀ d, E.lib.assume a = some d → ∀ n ∈ d.declared, db n = db' n) :
-    asDenote E as db ↔ asDenote E as db' := by
+    asDenote E as w db ↔ asDenote E as w db' := by
   constructor
   · intro hd a ha
     obtain ⟨d, hdef, hh⟩ := hd a ha
-    exact ⟨d, hdef, (d.holds_congr db db' (h a ha d hdef)).1 hh⟩
+    exact ⟨d, hdef, (d.holds_congr w db db' (h a ha d hdef)).1 hh⟩
   · intro hd a ha
     obtain ⟨d, hdef, hh⟩ := hd a ha
-    exact ⟨d, hdef, (d.holds_congr db db' (h a ha d hdef)).2 hh⟩
+    exact ⟨d, hdef, (d.holds_congr w db db' (h a ha d hdef)).2 hh⟩
 
 /-- 題名: 「初期状態」の前提を含む前提の集合が満たされる入力では、対象テーブルは存在しない
 
@@ -325,13 +374,13 @@ theorem asDenote_congr (E : Elab) (as : AssumptionSet) (db db' : Database)
 * `d` — その前提の定義。例: `sales_daily` を存在しないと宣言した定義
 * `db` — 前提の集合を満たす入力データベース。例: `sales_daily` が無い入力 -/
 theorem asDenote_initialState (E : Elab) (as : AssumptionSet) (target : String)
-    (a : String × Digest) (ha : a ∈ as) (d : AssumptionDef) (hd : E.lib.assume a = some d)
-    (habout : d.about target = .initialState) (db : Database) (h : asDenote E as db) :
+    (a : String × Digest) (ha : a ∈ as) (d : Premise) (hd : E.lib.assume a = some d)
+    (habout : d.about target = .initialState) (w : RunWorld) (db : Database) (h : asDenote E as w db) :
     db target = none := by
   obtain ⟨d', hd', hh⟩ := h a ha
   rw [hd] at hd'
   cases hd'
-  exact d.initialState_absent target db habout hh
+  exact d.initialState_absent target w db habout hh
 
 /-- 題名: どの前提も「ほかの入力」についてなら、前提の集合が満たされるかは、対象テーブルの更新前の状態を差し替えても変わらない
 
@@ -351,31 +400,28 @@ theorem asDenote_initialState (E : Elab) (as : AssumptionSet) (target : String)
 * `pre` — 差し替える更新前の状態。例: テーブルが無い -/
 theorem asDenote_any_prestate (E : Elab) (as : AssumptionSet) (target : String)
     (h : ∀ a ∈ as, ∀ d, E.lib.assume a = some d → d.about target = .otherInputs)
-    (db : Database) (pre : PreState) :
-    asDenote E as (withPre db target pre) ↔ asDenote E as db := by
-  refine asDenote_congr E as _ _ fun a ha d hd n hn => ?_
+    (w : RunWorld) (db : Database) (pre : PreState) :
+    asDenote E as w (withPre db target pre) ↔ asDenote E as w db := by
+  refine asDenote_congr E as w _ _ fun a ha d hd n hn => ?_
   have hnot := (d.about_iff target).2.2.1 (h a ha d hd)
   have : n ≠ target := fun he => hnot (he ▸ hn)
   simp [withPre, this]
 
-theorem asDenote_mono {E : Elab} {a b : AssumptionSet} (h : ∀ x ∈ a, x ∈ b) {db : Database}
-    (hb : asDenote E b db) : asDenote E a db := fun x hx => hb x (h x hx)
+theorem asDenote_mono {E : Elab} {a b : AssumptionSet} (h : ∀ x ∈ a, x ∈ b) {w : RunWorld} {db : Database}
+    (hb : asDenote E b w db) : asDenote E a w db := fun x hx => hb x (h x hx)
 
 /-- 題名: 成り立つ証明目標の前提を、それを含む前提の集合に広げても、目標は成り立つ
 
 More assumptions keep a goal true (the template is antitone in admissibility). -/
 theorem denote_weaken (E : Elab) (g : Goal) (b : AssumptionSet) (h : ∀ x ∈ g.assumptions, x ∈ b)
-    (hg : g.denote E) : ({ g with assumptions := b } : Goal).denote E := by
-  unfold Goal.denote at hg ⊢
+    (hg : Goal.denote E g) : Goal.denote E { g with assumptions := b } := by
+  obtain ⟨rd, h1, h2, h3⟩ := hg
+  refine ⟨rd, h1, h2, fun w => ?_⟩
+  obtain ⟨sem, h4, h5⟩ := h3 w
+  refine ⟨sem, h4, ?_⟩
   cases hk : g.kind with
-  | post =>
-    rw [hk] at hg
-    obtain ⟨rd, sem, h1, h2, h3, hpc⟩ := hg
-    exact ⟨rd, sem, h1, h2, h3, fun i s ha hr => hpc i s (asDenote_mono h ha) hr⟩
-  | success =>
-    rw [hk] at hg
-    obtain ⟨rd, sem, h1, h2, h3, hts⟩ := hg
-    exact ⟨rd, sem, h1, h2, h3, fun i ha => hts i (asDenote_mono h ha)⟩
+  | post => rw [hk] at h5; exact fun i s ha hr => h5 i s (asDenote_mono h ha) hr
+  | success => rw [hk] at h5; exact fun i ha => h5 i (asDenote_mono h ha)
 
 /-! ## Repeated runs: an initial-state goal and a preservation goal together
 
@@ -410,9 +456,9 @@ never says that a property holds after every run. -/
 * (`hpostI`、`hpostP`) `gI` と `gP` の要件の条件は、それぞれの前提を満たす入力のもとで、結果の
   テーブルが `Q` を満たすことを含む。
 
-このとき、実装の版の意味が得られ、テーブルが無い状態から始まり、各回の更新前の状態が直前の
-実行の結果で、各回の入力が `others` を満たす、成功した実行の列（`Pipeline.Runs`）の後にテーブルが
-あれば、それは `Q` を満たす。各回の実行は、コードが許す実行のどれでもよい（初回の作成、増分
+このとき、テーブルが無い状態から始まり、各回の更新前の状態が直前の実行の結果で、各回の世界と入力が `others` を
+満たす、成功した実行の列（`Pipeline.Runs`）の後にテーブルがあれば、それは `Q` を満たす。実行の世界（日付と外部の処理の
+答え）は、回ごとに違ってよい。各回の実行は、コードが許す実行のどれでもよい（初回の作成、増分
 実行、許されていれば全件更新）: 証明目標がそのすべてについて述べているからである。対象テーブル
 以外の入力（ソースのテーブル、上流のノードのテーブルの更新前の状態）は、回ごとに違ってよい。
 
@@ -433,36 +479,35 @@ never says that a property holds after every run. -/
 * `pre` — 対象テーブルの更新前の内容。例: 注文 2 行
 * `rd` — 証明目標の文の定義。例: `sales_daily` の「注文 ID は重複しない」の定義
 * `t` — 実行後の対象テーブルの内容。例: 注文 3 行
-* `sem` — 実装の版の、対象テーブルについての意味。例: 依存閉包の定義が定める入力と結果の関係
+* `w` — ある回の実行の世界。例: 2 日目の日付
+* `sem` — その世界での、実装の版の意味。例: 依存閉包の定義が定める入力と結果の関係
 * `dbs` — 各回の実行の入力の列。例: 1 日目と 2 日目の入力
 * `s'` — 最後の実行の後の状態。例: 2 日目の実行の後の `sales_daily`
 * `t#2` — 最後の実行の後のテーブルの内容。例: 注文 5 行 -/
 theorem goals_invariant_after_runs (E : Elab) (gI gP : Goal) (others : AssumptionSet)
     (Q : Table → Prop) (hkI : gI.kind = .post) (hkP : gP.kind = .post)
     (htarget : gP.target = gI.target) (himpl : gP.impl = gI.impl)
-    (hI : gI.denote E) (hP : gP.denote E)
-    (hinitial : ∀ db, db gI.target = none → asDenote E others db →
-      asDenote E gI.assumptions db)
-    (hpreserve : ∀ db pre, db gI.target = some pre → Q pre → asDenote E others db →
-      asDenote E gP.assumptions db)
+    (hI : Goal.denote E gI) (hP : Goal.denote E gP)
+    (hinitial : ∀ w db, db gI.target = none → asDenote E others w db → asDenote E gI.assumptions w db)
+    (hpreserve : ∀ w db pre, db gI.target = some pre → Q pre → asDenote E others w db → asDenote E gP.assumptions w db)
     (hpostI : ∀ rd, E.lib.req gI.statement = some rd →
-      ∀ db t, asDenote E gI.assumptions db → rd.post db t → Q t)
+      ∀ w db t, asDenote E gI.assumptions w db → rd.post db t → Q t)
     (hpostP : ∀ rd, E.lib.req gP.statement = some rd →
-      ∀ db t, asDenote E gP.assumptions db → rd.post db t → Q t) :
-    ∃ sem, versionSem E gI.impl gI.target = some sem ∧
-      ∀ dbs s', Runs sem gI.target (asDenote E others) none dbs s' → ∀ t, s' = some t → Q t := by
-  unfold Goal.denote at hI hP
-  rw [hkI] at hI
-  rw [hkP, htarget, himpl] at hP
-  obtain ⟨rdI, sem, hrI, _, hsem, hpcI⟩ := hI
-  obtain ⟨rdP, sem', hrP, _, hsem', hpcP⟩ := hP
-  rw [hsem] at hsem'
-  cases hsem'
-  refine ⟨sem, hsem, invariant_after_runs sem gI.target (asDenote E others) Q ?_ ?_⟩
-  · rintro db t ⟨ha, hn⟩ hrun
-    exact hpostI rdI hrI db t (hinitial db hn ha) (hpcI db t (hinitial db hn ha) hrun)
-  · rintro db t ⟨ha, pre, hn, hq⟩ hrun
-    exact hpostP rdP hrP db t (hpreserve db pre hn hq ha)
-      (hpcP db t (hpreserve db pre hn hq ha) hrun)
+      ∀ w db t, asDenote E gP.assumptions w db → rd.post db t → Q t) :
+    ∀ dbs s', Runs (fun db o => ∃ w sem, asDenote E others w db ∧ versionSem E w gI.impl gI.target = some sem ∧ sem db o)
+      gI.target (fun _ => True) none dbs s' → ∀ t, s' = some t → Q t := by
+  obtain ⟨rdI, hrI, -, hpcI⟩ := hI
+  obtain ⟨rdP, hrP, -, hpcP⟩ := hP
+  simp only [hkI] at hpcI
+  simp only [hkP, htarget, himpl] at hpcP
+  refine invariant_after_runs _ gI.target (fun _ => True) Q ?_ ?_
+  · rintro db t ⟨-, hn⟩ ⟨w, sem, ha, hs, hrun⟩
+    obtain ⟨sem', hs', h⟩ := hpcI w
+    rw [hs] at hs'; cases hs'
+    exact hpostI rdI hrI w db t (hinitial w db hn ha) (h db t (hinitial w db hn ha) hrun)
+  · rintro db t ⟨-, pre, hn, hq⟩ ⟨w, sem, ha, hs, hrun⟩
+    obtain ⟨sem', hs', h⟩ := hpcP w
+    rw [hs] at hs'; cases hs'
+    exact hpostP rdP hrP w db t (hpreserve w db pre hn hq ha) (h db t (hpreserve w db pre hn hq ha) hrun)
 
 end Flowtract

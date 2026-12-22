@@ -1,16 +1,24 @@
 import Flowtract.GoogleSql.Tree.Syntax
+import Flowtract.GoogleSql.Tree.Constant
+import Flowtract.GoogleSql.Tree.Named
 
 /-!
 # Flowtract.GoogleSql.Tree.Read — from the analyzer's answer to the tree
 
-`read env m` reads the decoded answer of the analyzer into a `Stmt`, or gives **every** reason
-why it cannot. The rules below are the whole table of what is accepted: node kinds, fields, values.
+`read env sql m` reads the decoded answer of the analyzer to the statement `sql` into a `Stmt`, or
+gives the reasons why it cannot. The rules below are the whole table of what is accepted: node kinds, fields, values.
 What a name or a type needs in order to be usable is asked of `env` (`Env`), so that the table itself
 knows neither the function registry nor the contracts of a project.
 
+* `read_constants`: every constant of an accepted answer is written in one of the forms of `Tree.Constant`.
+* `read_names`: every call of a declared function writes the declared name (`Tree.Named`).
 * `read_written`: an accepted answer is what `answerRule.write` writes from the tree, up to fields
   that hold their default (`defaults`).
 * `read_determines`: two answers that are read as the same tree differ in such fields only.
+
+A refusal gives every reason that was found. A field without a rule is named, and the expressions and
+scans inside it are read on their own (`completed`), so that one obstacle hides no other. What is not
+looked into: the parts of a field without a rule that are neither an expression nor a scan.
 
 The reader checks what the answer says about itself inside one node (the type of a reference is the
 type of its column, the types of a signature are those of the arguments). That every occurrence of a
@@ -33,11 +41,11 @@ inductive CallKind where
 
 * `call` — この呼ばれ方の、この名前とシグネチャの関数に、意味か契約があるか。
 * `type` — この型の値を扱えるか。
-* `foldedCasts` — 型が明示された定数を受け入れてよいか（`literalRule` を参照）。 -/
+* `spelling` — この名前と番号の、宣言した外部の関数とモデルの、文での名前。 -/
 structure Env where
   call : CallKind → String → Sig → List ReadRefusal
   type : Ty → Bool
-  foldedCasts : Bool
+  spelling : Spellings := {}
 
 /-! ## Small parts -/
 
@@ -173,6 +181,12 @@ def litBack : Lit → LitData
   | .struct a => (none, none, none, none, none, none, none, some a, none)
   | .json j => (none, none, none, none, none, none, none, none, some j)
 
+/-- A theorem of its own, not a proof inside `litRule`: what a recursive definition contains is read
+for the semantics digest, and this case split alone has more than a million nodes. -/
+theorem litOf_back (d : LitData) (l : Lit) (h : litOf d = .ok l) : litBack l = d := by
+  unfold litOf at h
+  split at h <;> cases h <;> rfl
+
 /-- 意味: 値（`ValueProto`）の規則。TIMESTAMP の値には規則が無い: 時刻に依存する定数は、タイムゾーンの
 データの違いが解消するまで対応範囲に入れない。 -/
 def litRule : Nat → Rule Msg Lit
@@ -188,10 +202,7 @@ def litRule : Nat → Rule Msg Lit
         fMsg? _ "array_value" (message "ValueProto.Array" (fMsgs _ "element" (litRule n))) **
         fMsg? _ "struct_value" (message "ValueProto.Struct" (fMsgs _ "field" (litRule n))) **
         (fOpt _ "json_value").andThen (Rule.opt (vStr "ValueProto" "json_value")))).comp
-      (Rule.build litOf litBack (by
-        intro d l h
-        unfold litOf at h
-        split at h <;> cases h <;> rfl))
+      (Rule.build litOf litBack litOf_back)
 
 mutual
 /-- 意味: 定数の値が、述べられた型の値か。 -/
@@ -218,20 +229,15 @@ end
 
 /-- 意味: 定数（`ResolvedLiteralProto`）の規則。
 
-解析器は、定数に対する明示的なキャストを畳み込み、`has_explicit_type = true` の定数にする。その中に
-は、タイムゾーンの名前を読めなかった `SAFE_CAST` が診断なしに NULL になったものが含まれ得る。そのため、
-型が明示された定数は、環境が許すとき（`Env.foldedCasts`: 文の中に TIMESTAMP という語が無く、時刻を経た
-畳み込みがあり得ないとき）だけ受け入れる。畳み込まれた定数が必ず `true` を持つことは、解析器の性質として
-信頼している。 -/
+解析器は、定数のキャストを計算し、結果を 1 つの定数にする。どの計算を経たかは答えから分からないので、受け入れてよい定数かどうかは、
+その書かれ方で決める（`constantReasons`）。`has_explicit_type` は木に残すだけで、判断には使わない。 -/
 def literalRule (env : Env) : Rule Msg (Ty × Lit × Bool × Int) :=
   (message "ResolvedLiteralProto"
     (fMsg _ "parent" (valueBase env) **
       fMsg _ "value" (message "ValueWithTypeProto"
         (fMsg _ "type" ty ** fOnly _ "annotation_map" (emptyMsg "AnnotationMapProto") **
           fMsg _ "value" (litRule Proto.maxDepth))) **
-      (fBool _ "has_explicit_type").andThen (Rule.check fun b =>
-        if b && !env.foldedCasts then
-          [.value "ResolvedLiteralProto" "has_explicit_type" "true" "false"] else []) **
+      fBool _ "has_explicit_type" **
       fNum _ "float_literal_id" ** fOnly _ "preserve_in_literal_remover" (.bool false))).comp
     (Rule.build
       (fun (t, (t', _, l), e, f, _) =>
@@ -249,10 +255,14 @@ def literalRule (env : Env) : Rule Msg (Ty × Lit × Bool × Int) :=
 
 /-! ## Columns of an expression, signatures -/
 
-/-- 意味: 列の参照（`ResolvedColumnRefProto`）の規則。式の型は列の型。 -/
+/-- A column whose type has no value semantics cannot be read. -/
+def noValue (c : Col) : List ReadRefusal :=
+  if c.type.sql?.isSome then [] else [.noValueRead c.table c.name c.type.show]
+
+/-- 意味: 列の参照（`ResolvedColumnRefProto`）の規則。式の型は列の型。値の意味が無い型の列は、読めば断る。 -/
 def columnRef : Rule Msg (Col × Bool) :=
   (message "ResolvedColumnRefProto"
-    (fMsg _ "parent" exprBase ** fMsg _ "column" colRule ** fBool _ "is_correlated")).comp
+    (fMsg _ "parent" exprBase ** (fMsg _ "column" colRule).andThen (Rule.check noValue) ** fBool _ "is_correlated")).comp
     (Rule.build
       (fun (t, c, b) =>
         if t = c.type then .ok (c, b)
@@ -445,7 +455,7 @@ def headRule : Rule Msg Head :=
         if s = "" then .ok (⟨c, o, false⟩ : Head)
         else if s = "table_clause" then .ok ⟨c, o, true⟩
         else refuse (.value "ResolvedScanProto" "node_source" s "\"\" and \"table_clause\""))
-      (fun h => (h.cols, h.ordered, if h.tableClause then "table_clause" else ""))
+      (fun h => (h.all, h.ordered, if h.tableClause then "table_clause" else ""))
       (by
         intro ⟨c, o, s⟩ h hp
         dsimp only at hp
@@ -523,9 +533,22 @@ def arm {β γ : Type} [Erase β] [Plain β] [Erase γ] [Plain γ] (name : Strin
         rw [Plain.eq (mk c), h c, ← Plain.eq c]
         exact r.sound m c hc }
 
-/-- The reasons of a reading of the expressions and scans inside a message. -/
-def reasonsOf (e : Rule Msg Expr) (s : Rule Msg Scan) (m : Msg) : Option (List ReadRefusal) :=
-  if m.type = "googlesql.AnyResolvedExprProto" then some (e.parse m).reasons
+/-- 意味: 集約関数か窓関数の呼び出しなら、その種類の名前。呼び出しは 3 重に包まれている。 -/
+def nonScalarArm? (m : Msg) : Option String := do
+  let a ← oneMsg m "resolved_function_call_base_node"
+  let b ← oneMsg a "resolved_non_scalar_function_call_base_node"
+  match b.fields with
+  | [(name, _)] => some name
+  | _ => none
+
+/-- 意味: メッセージが式か走査なら、その規則で読んで、断る理由。集約関数と窓関数の呼び出しは、それぞれの規則で読む。ほかの
+メッセージなら「なし」。 -/
+def reasonsOf (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) (m : Msg) : Option (List ReadRefusal) :=
+  if m.type = "googlesql.AnyResolvedExprProto" then
+    match nonScalarArm? m with
+    | some "resolved_aggregate_function_call_node" => some ((aggRule env e).parse m).reasons
+    | some "resolved_analytic_function_call_node" => some ((winRule env e).parse m).reasons
+    | _ => some (e.parse m).reasons
   else if m.type = "googlesql.AnyResolvedScanProto" then some (s.parse m).reasons
   else none
 
@@ -612,10 +635,6 @@ def scanTag : Scan → String
   | .orderBy .. => "resolved_order_by_scan_node"
   | .limit .. => "resolved_limit_offset_scan_node"
 
-/-- The columns of a table scan whose type has no value semantics. -/
-def unreadable (env : Env) (h : Head) : List ReadRefusal :=
-  (h.cols.filter fun c => !env.type c.type).map fun c => .noValueRead c.table c.name c.type.show
-
 /-- 意味: 走査の種類の表。 -/
 def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Scan) :=
   [arm "resolved_single_row_scan_node"
@@ -623,7 +642,7 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
       (fun h => .singleRow h) (fun | .singleRow h => some h | _ => none) (fun _ => rfl),
     arm "resolved_table_scan_node"
       (message "ResolvedTableScanProto"
-        (fMsg _ "parent" (headRule.comp (Rule.check (unreadable env))) **
+        (fMsg _ "parent" headRule **
           fMsg _ "table" ((refRule "TableRefProto" (id := fNum _ "serialization_id")).comp
             (Rule.build (fun (n, i) => if i = 0 then .ok n else
                 refuse (.value "TableRefProto" "serialization_id" (toString i) "0"))
@@ -732,7 +751,7 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
   | 0 => (tooDeep, tooDeep)
   | n + 1 =>
     let (e, s) := rules env n
-    let inner := inside (reasonsOf e s)
+    let inner := inside (reasonsOf env e s)
     (choice "AnyResolvedExprProto" (exprArms env e s) exprTag inner,
       choice "AnyResolvedScanProto" (scanArms env e s) scanTag inner)
 
@@ -750,10 +769,37 @@ def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Sca
             fOnly _ "is_value_table" (.bool false) ** fMsg _ "query" s)).comp
           (Rule.iso (fun (o, _, q) => (⟨o, q⟩ : Stmt)) (fun t => (t.output, (), t.scan))
             fun _ => rfl)⟩]
-      (fun _ => "resolved_query_stmt_node") (inside (reasonsOf e s))))
+      (fun _ => "resolved_query_stmt_node") (inside (reasonsOf env e s))))
+
+mutual
+/-- 意味: メッセージの中の、どの深さのメッセージについても、`r` の挙げる理由を集める。 -/
+def everywhere (r : Msg → Option (List ReadRefusal)) : Msg → List ReadRefusal
+  | .mk t fs => (r (.mk t fs)).getD [] ++ everywhereFields r fs
+def everywhereFields (r : Msg → Option (List ReadRefusal)) : List (String × List Val) → List ReadRefusal
+  | [] => []
+  | (_, vs) :: rest => everywhereVals r vs ++ everywhereFields r rest
+def everywhereVals (r : Msg → Option (List ReadRefusal)) : List Val → List ReadRefusal
+  | [] => []
+  | .msg m :: vs => everywhere r m ++ everywhereVals r vs
+  | _ :: vs => everywhereVals r vs
+end
+
+/-- 意味: 断られた答えの理由に、規則が中を読まなかった所（規則の無い項目の値、先に不整合が見つかった部品の残り）にある式と走査の
+理由を加える。どの式と走査も、それだけを取り出して読み直し、同じ理由は 1 度だけ挙げる。読めた答えは変わらない。
+
+例: `TABLESAMPLE` の付いた表を渡す `ML.PREDICT` の呼び出しでは、`TABLESAMPLE` と、契約の無い `ML.PREDICT` の両方を挙げる。 -/
+def completed (env : Env) (m : Msg) : V Stmt → V Stmt
+  | .ok s => .ok s
+  | .error r =>
+    let (e, s) := rules env Proto.maxDepth
+    .error ⟨r.first, ((r.more ++ everywhere (reasonsOf env e s) m).eraseDups).filter (· ≠ r.first)⟩
+
+theorem completed_ok {env : Env} {m : Msg} {x : V Stmt} {s : Stmt} : completed env m x = .ok s ↔ x = .ok s := by
+  cases x <;> simp [completed]
 
 /-- 意味: 解析器の答えを読む。読めなければ、断る理由のすべて。 -/
-def read (env : Env) (m : Msg) : V Stmt := (answerRule env).parse m
+def read (env : Env) (sql : String) (m : Msg) : V Stmt :=
+  withReasons (constantReasons sql m ++ nameReasons env.spelling sql m) (completed env (unplaced m) ((answerRule env).parse (unplaced m)))
 
 /-! ## What a statement delivers, also when it cannot be read -/
 
@@ -765,7 +811,7 @@ def msgsOf (f : String) (m : Msg) : List Msg :=
 出力の列が読めれば答える。下流の文の解析に使う表の形を、対応範囲とは独立に得るため。値の並びの表
 （列名の無い表）と、読めない型の列を持つ文では「なし」。 -/
 def outputColumns? (m : Msg) : Option (List (String × Ty)) := do
-  let [any] := msgsOf "resolved_statement" m | none
+  let [any] := msgsOf "resolved_statement" (unplaced m) | none
   let [q] := msgsOf "resolved_query_stmt_node" any | none
   guard (q.get? "is_value_table" != some [.bool true])
   (msgsOf "output_column_list" q).mapM fun c => do
@@ -773,46 +819,55 @@ def outputColumns? (m : Msg) : Option (List (String × Ty)) := do
       (fStr _ "name" ** fMsg _ "column" colRule)).parse c).toOption
     some (x.1, x.2.type)
 
-/-! ## Constants whose type is written -/
-
-/-- 意味: 文の中に、語 `TIMESTAMP`（大文字と小文字は区別しない）が、より長い名前の一部としてではなく
-現れるか。文字列の定数やコメントの中も数える。時刻を経た定数の畳み込みは、どの書き方でもこの語を
-必要とするので、現れない文の定数は、タイムゾーンの扱いに依存しない。
-
-例: `CAST(x AS timestamp)` では真。`updated_timestamp` や `CURRENT_TIMESTAMP()` では偽。 -/
-def mentionsTimestamp (sql : String) : Bool :=
-  go sql.toList []
-where
-  /-- `w` is the word read so far, reversed. -/
-  go : List Char → List Char → Bool
-    | [], w => isWord w
-    | c :: cs, w =>
-      if c.isAlphanum || c == '_' then go cs (c.toUpper :: w) else isWord w || go cs []
-  isWord (w : List Char) : Bool := w == "PMATSEMIT".toList
-
 /-! ## Nothing is lost -/
 
-/-- 題名: 読めた答えは、既定値の項目を除けば、読んだ木から書き戻したものと一致する
+section
+variable {env : Env} {sql sql' : String} {m m' : Msg} {s : Stmt}
 
-**解析器の答えを木に読めたなら、答えにあったことは、既定値の項目を除いてすべて木にある。**
+/-- 題名: 読めた答えの中の定数は、どれも、受け入れる書き方をしている
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
+* `sql` — 解析した文
 * `m` — 解析器の答え
 * `s` — 読んだ木 -/
-theorem read_written {env : Env} {m : Msg} {s : Stmt} (h : read env m = .ok s) :
-    eraseMsg m = (answerRule env).write s := by
-  have := (answerRule env).sound m s h
-  rwa [Plain.eq s] at this
+theorem read_constants (h : read env sql m = .ok s) : ∀ l ∈ literals m, PermittedConstant sql l :=
+  constants_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1
 
-/-- 題名: 同じ木に読める 2 つの答えの違いは、既定値の項目が書かれているかどうかだけである
+/-- 題名: 読めた答えの中の、宣言した外部の関数の呼び出しは、どれも宣言したとおりの名前で書かれている
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
+* `sql` — 解析した文
+* `m` — 解析器の答え
+* `s` — 読んだ木 -/
+theorem read_names (h : read env sql m = .ok s) : ∀ c ∈ callsOf m, Named env.spelling sql c :=
+  names_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).2
+
+/-- 題名: 読めた答えは、文の中での場所と既定値の項目を除けば、読んだ木から書き戻したものと一致する
+
+**解析器の答えを木に読めたなら、答えにあったことは、場所と既定値の項目を除いてすべて木にある。**
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `sql` — 解析した文
+* `m` — 解析器の答え
+* `s` — 読んだ木 -/
+theorem read_written (h : read env sql m = .ok s) : eraseMsg (unplaced m) = (answerRule env).write s := by
+  have := (answerRule env).sound _ s (completed_ok.1 (withReasons_ok.1 h).2)
+  rwa [Plain.eq s] at this
+
+/-- 題名: 同じ木に読める 2 つの答えの違いは、文の中での場所と、既定値の項目が書かれているかどうかだけである
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `sql`、`sql'` — 解析した文
 * `m`、`m'` — 解析器の答え
 * `s` — 読んだ木 -/
-theorem read_determines {env : Env} {m m' : Msg} {s : Stmt}
-    (h : read env m = .ok s) (h' : read env m' = .ok s) : eraseMsg m = eraseMsg m' :=
+theorem read_determines (h : read env sql m = .ok s) (h' : read env sql' m' = .ok s) :
+    eraseMsg (unplaced m) = eraseMsg (unplaced m') :=
   (read_written h).trans (read_written h').symm
+
+end
 
 end Flowtract.GoogleSql.Tree

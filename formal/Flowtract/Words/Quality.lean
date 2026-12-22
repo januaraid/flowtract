@@ -15,7 +15,6 @@ reading_noun vqPlace : "レビューの場所" note "要件と、その条件の
 reading_phrase vqPlaceDecl (p : Reading.Quality.Place) : "{p}にある宣言名" := p.declaration
 reading_noun vqDecl : "検査から見た宣言" note "名前、種類、題名、読み下しの事実。" := Reading.Quality.Decl
 reading_phrase vqDeclName (d : Reading.Quality.Decl) : "{d}が持つ宣言名" := d.name
-reading_phrase vqDeclKind (d : Reading.Quality.Decl) : "{d}が持つ種類" := d.kind
 reading_phrase vqDeclTitle (d : Reading.Quality.Decl) : "{d}が持つ題名" note "無ければ値なし。" := d.title
 reading_phrase vqDeclReading (d : Reading.Quality.Decl) : "{d}の読み下しについて分かった事実" note "読み下しを作らない宣言では値なし。" := d.reading
 reading_noun vqFacts : "読み下しの事実" note "1 つの宣言の読み下しについて、生成器が見つけたこと。" := ReadingFacts

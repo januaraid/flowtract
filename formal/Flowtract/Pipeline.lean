@@ -1,45 +1,23 @@
-import Flowtract.GoogleSql.Lowering
-import Flowtract.GoogleSql.Exact
+import Flowtract.GoogleSql.Core.Equal
+import Flowtract.Core.Outcome
 import Flowtract.Identity
 
 /-!
-# Flowtract.Pipeline — pipeline semantics of a dependency closure
+# Flowtract.Pipeline — tables that are replaced or updated, node by node
 
-* `nodeSem`: the table of one node after the run. A full-refresh node (`table`, `view`)
-  is replaced by the result of its query. An incremental node is created from its creation
-  query when its table does not exist yet. When the table exists, the permitted outcomes
-  are those of **every run the project's code allows**: the incremental run (the declared
-  update method — `UpdateMethod`: append, merge by key — applied to the state before the
-  run and the result of the incremental query, which may read that state) and, unless the
-  project declares that the table is never rebuilt (`FullRefresh.never`), the full refresh
-  (the creation query again). Whether a particular run is a full refresh is not an input:
-  a proposition proved for the node holds whichever of the permitted runs happens. The
-  state before the run is part of the input database.
-* `RunDag`: composed semantics of a checked closure in topological order. Each node
-  reads the current database and replaces the table under its own name by its state after
-  the run. A failing or diverging node aborts the run; no partial write is observable
-  (atomic writes are required by the execution configuration).
-* `pipelineNodes`: closure (node name, digest of the compiled definition) mapped to
-  resolved node definitions by a trusted resolver (GoogleSQL resolution of compiled SQL;
-  external obligation).
-* `Runs`, `invariant_after_runs`: what a property "after every run" needs: the initial
-  case and the preservation step, both, each for every run the code allows.
-* `runDag_lower` / `dagLowering_sound`: per-node lowering preserves the composed semantics.
-* `runDag_mono` / `dagSem_mono`: node-level conformance lifts to the pipeline.
+The part of the pipeline model that does not depend on what a query means: the state of a
+table before a run, the update methods, the runs the code of a project allows, a closure run in
+dependency order, what holds after every run, the typing of a closure and the schema an existing
+table is expected to have. A query is a parameter (`α`) with its meaning (`sem`) and its typing
+(`ty`).
 
-## DAG exactness
-The exact fragment contains full-refresh nodes only (`tables nodes`); nothing is stated
-here about the determinism of an incremental update.
-`exactDag g cat nodes` checks that every node is in the exact fragment with respect to
-the schemas available at that point (`cat`: schemas of the input tables from the catalog,
-extended by each node's output schema). For databases conforming to `cat`:
-* the run is total (`exactDag_run`) and its result is unique **up to row order of every
-  table** (`exactDag_det`, using permutation invariance `stepExact_perm`).
+The pipelines the product verifies have tables that are replaced, and logical views; their
+meaning is `GoogleSql.Core.Closure.run`. **An incremental update has no product path**: `translate`
+and `verify` refuse it. What is proved here about it is the specification of that later work.
 -/
-
 namespace Flowtract.Pipeline
 
-open Flowtract Flowtract.GoogleSql
+open Flowtract Flowtract.GoogleSql.Core
 
 def setTable (db : Database) (n : String) (t : Table) : Database :=
   fun x => if x = n then some t else db x
@@ -269,7 +247,7 @@ def NodeProgram.methodSupported {α : Type} (P : NodeProgram α) : Bool :=
 def matchesKey (keys : List Nat) (t s : Row) : Bool :=
   keys.all fun k =>
     match t[k]?, s[k]? with
-    | some (some a), some (some b) => a == b
+    | some (some a), some (some b) => eqD a b == some true
     | _, _ => false
 
 /-- 意味: キーによる更新と追加が実行時エラーになる場合かどうか。既にある行のどれか 1 つに、
@@ -795,7 +773,7 @@ theorem matchesKey_symm (keys : List Nat) (a b : Row) (h : matchesKey keys a b =
   · rename_i x y hx hy
     simp only [hx, hy]
     simp only [beq_iff_eq] at this ⊢
-    exact this.symm
+    exact eqD_symm this
   · cases this
 
 /-- Matching on the key columns is transitive. -/
@@ -813,7 +791,7 @@ theorem matchesKey_trans (keys : List Nat) (a b c : Row) (h₁ : matchesKey keys
       cases hy'
       simp only [hx, hz]
       simp only [beq_iff_eq] at e₁ e₂ ⊢
-      exact e₁.trans e₂
+      exact eqD_trans e₁ e₂
     · cases e₂
   · cases e₁
 
@@ -1187,83 +1165,6 @@ theorem nodeSem_mapM {α β : Type} {s₁ : α → Semantics Database Table}
         simp only [NodeProgram.refreshQuery, hr, Option.getD_some]
         exact or_congr (and_congr_right fun _ => hf _ _ hr' _ o) (hupd pre)
 
-/-- 意味: ノードの定義を、SQL のクエリから検証用の中間表現（実行計画）へ変換する。作成の
-クエリと増分クエリのどちらかが変換できなければ「なし」。 -/
-def lowerP (g : Registry) (P : NodeProgram Query) : Option (NodeProgram IR.Plan) :=
-  P.mapM (lowerQ g)
-
-/-- 意味: パイプラインの全ノードを、SQL のクエリから検証用の中間表現（実行計画）へ変換する。
-一つでも変換できないクエリがあれば、全体として「なし」になる。更新方式は変えない。
-
-例: `stg.orders` と `mart.sales` のクエリがどれも変換できれば、同じ名前と順序の実行計画の
-並びが得られる。 -/
-def lowerDag (g : Registry) :
-    List (String × NodeProgram Query) → Option (List (String × NodeProgram IR.Plan))
-  | [] => some []
-  | (n, P) :: rest =>
-    match lowerP g P, lowerDag g rest with
-    | some p, some ps => some ((n, p) :: ps)
-    | _, _ => none
-
-theorem runDag_lower (env : Env) (g : Registry) :
-    ∀ (nodes : List (String × NodeProgram Query)) (plans : List (String × NodeProgram IR.Plan)),
-      lowerDag g nodes = some plans →
-      ∀ db o, RunDag (nodeSem (srcSem env)) nodes db o ↔ RunDag (nodeSem (IR.irSem env)) plans db o
-  | [], plans, h, db, o => by
-    simp only [lowerDag, Option.some.injEq] at h
-    subst h
-    constructor <;> intro hr <;> cases hr <;> exact .nil _
-  | (n, q) :: rest, plans, h, db, o => by
-    cases hq : lowerP g q with
-    | none => simp [lowerDag, hq] at h
-    | some p =>
-      cases hr : lowerDag g rest with
-      | none => simp [lowerDag, hq, hr] at h
-      | some ps =>
-        simp only [lowerDag, hq, hr, Option.some.injEq] at h
-        subst h
-        have hs := nodeSem_mapM (s₁ := srcSem env) (s₂ := IR.irSem env)
-          (fun a b hab => lowerQ_sound env g a b hab) n hq
-        have ih := runDag_lower env g rest ps hr
-        constructor
-        · intro hrun
-          cases hrun with
-          | step hsem hrest => exact .step ((hs _ _).1 hsem) ((ih _ _).1 hrest)
-          | fail hsem => exact .fail ((hs _ _).1 hsem)
-          | diverge hsem => exact .diverge ((hs _ _).1 hsem)
-        · intro hrun
-          cases hrun with
-          | step hsem hrest => exact .step ((hs _ _).2 hsem) ((ih _ _).2 hrest)
-          | fail hsem => exact .fail ((hs _ _).2 hsem)
-          | diverge hsem => exact .diverge ((hs _ _).2 hsem)
-
-/-- 題名: パイプライン全体の実行計画への変換に成功したとき、対象テーブルの許される結果は変換の前後で同じ
-
-**パイプライン全体（DAG）の変換も、意味を保存する。** すべてのノードのすべてのクエリ
-（作成のクエリと増分クエリ）の変換に成功したとき、対象のテーブルについて、変換前の DAG と
-変換後の DAG は、どの入力（更新前の状態を含む）に対しても許される結果が同じである。更新方式の
-適用は変換の前後で同じである。
-
-変数:
-* `env` — SQL の意味を定める環境（関数や演算子の登録簿を含む）。例: BigQuery の標準の関数と演算子を登録した環境
-* `g` — 変換に使う、関数や演算子の登録簿。例: BigQuery の標準の関数と演算子の登録簿
-* `nodes` — 変換前のパイプライン（ノード名とノードの定義の組を実行順に並べたもの）。例: `stg.orders`、`mart.sales` とそれぞれのクエリ
-* `plans` — 変換後のパイプライン（ノード名と、実行計画からなるノードの定義の組の並び）。例: `stg.orders`、`mart.sales` とそれぞれの実行計画
-* `target` — 結果を見る対象のテーブルの名前。例: `mart.sales`
-* `db` — 任意の入力のデータベース。例: `raw.orders` に注文 3 行が入ったデータベース
-* `o` — 対象のテーブルについての任意の結果（成功した出力テーブル、失敗、終わらない）。例: 日別の売上合計 2 行のテーブルでの成功 -/
-theorem dagLowering_sound (env : Env) (g : Registry) (nodes : List (String × NodeProgram Query))
-    (plans : List (String × NodeProgram IR.Plan)) (h : lowerDag g nodes = some plans)
-    (target : String) :
-    ∀ db o, dagSem (nodeSem (srcSem env)) nodes target db o ↔
-      dagSem (nodeSem (IR.irSem env)) plans target db o := by
-  intro db o
-  constructor
-  · rintro ⟨o', hr, ho⟩
-    exact ⟨o', (runDag_lower env g nodes plans h db o').1 hr, ho⟩
-  · rintro ⟨o', hr, ho⟩
-    exact ⟨o', (runDag_lower env g nodes plans h db o').2 hr, ho⟩
-
 theorem runDag_mono {α : Type} {s₁ s₂ : String → α → Semantics Database Table}
     (h : ∀ n a db o, s₁ n a db o → s₂ n a db o) :
     ∀ {nodes : List (String × α)} {db : Database} {o : Outcome Database},
@@ -1282,22 +1183,6 @@ theorem dagSem_mono {α : Type} {s₁ s₂ : String → α → Semantics Databas
   exact ⟨o', runDag_mono h hr, ho⟩
 
 /-! ## From a closure to nodes -/
-
-/-- A closure that lowers has no query that does not lower. -/
-theorem lowerDag_mem {g : Registry} : ∀ {nodes : List (String × NodeProgram Query)}
-    {plans : List (String × NodeProgram IR.Plan)}, lowerDag g nodes = some plans →
-    ∀ np ∈ nodes, ∀ q ∈ np.2.queries, ∃ p, lowerQ g q = some p
-  | [], _, _, _, h => absurd h List.not_mem_nil
-  | (n, P) :: rest, plans, h, np, hm => by
-    cases hq : lowerP g P with
-    | none => simp [lowerDag, hq] at h
-    | some p =>
-      cases hr : lowerDag g rest with
-      | none => simp [lowerDag, hq, hr] at h
-      | some ps =>
-        rcases List.mem_cons.1 hm with rfl | hm
-        · exact NodeProgram.mapM_queries hq
-        · exact lowerDag_mem hr np hm
 
 /-- Closure entries resolved to node definitions by a trusted resolver.
 
@@ -1471,6 +1356,9 @@ theorem initial_alone_insufficient :
 
 /-! ## DAG exactness -/
 
+/-- The column types of a table. -/
+abbrev Schema := List SqlType
+
 /-- Schema of each available table. -/
 abbrev Catalog := String → Option Schema
 
@@ -1479,7 +1367,7 @@ def Catalog.set (cat : Catalog) (n : String) (s : Schema) : Catalog :=
 
 /-- The database has every table of the catalog, and every row has the declared schema. -/
 def Conforms (cat : Catalog) (db : Database) : Prop :=
-  ∀ t s, cat t = some s → ∃ rows, db t = some rows ∧ ∀ r ∈ rows, Row.HasSchema r s
+  ∀ t s, cat t = some s → ∃ rows, db t = some rows ∧ ∀ r ∈ rows, r.Typed s
 
 /-- Equality of databases up to row order of every table. -/
 def DbEq (db db' : Database) : Prop :=
@@ -1510,7 +1398,7 @@ theorem dbEq_set {db db' : Database} {t t' : Table} (n : String) (he : DbEq db d
   · simpa [setTable, hx] using he x
 
 theorem conforms_set {cat : Catalog} {db : Database} {t : Table} {k : Schema} (n : String)
-    (hc : Conforms cat db) (hl : ∀ r ∈ t, Row.HasSchema r k) :
+    (hc : Conforms cat db) (hl : ∀ r ∈ t, r.Typed k) :
     Conforms (cat.set n k) (setTable db n t) := by
   intro x k' hk
   by_cases hx : x = n
@@ -1520,154 +1408,10 @@ theorem conforms_set {cat : Catalog} {db : Database} {t : Table} {k : Schema} (n
   · simp only [Catalog.set, hx, ↓reduceIte] at hk
     simpa [setTable, hx] using hc x k' hk
 
-/-- Every node is in the exact fragment with respect to the schemas available at that
-point: the catalog, extended by the output schema of each node. -/
-def exactDag (g : Registry) (cat : Catalog) : List (String × Query) → Bool
-  | [] => true
-  | (n, q) :: rest =>
-    match cat q.source with
-    | some s =>
-      match q.outSchema g s with
-      | some os => q.exactB g s && exactDag g (cat.set n os) rest
-      | none => false
-    | none => false
-
-/-- Canonical result of one exact node. -/
-def stepExact (g : Registry) (q : Query) (db : Database) : Table :=
-  match db q.source with
-  | some rows => rows.filterMap (rowResult g q)
-  | none => []
-
-def runExact (g : Registry) : List (String × Query) → Database → Database
-  | [], db => db
-  | (n, q) :: rest, db => runExact g rest (setTable db n (stepExact g q db))
-
-section
-variable (env : Env) (hg : env.reg.Consistent)
-include hg
-
-theorem node_char (q : Query) (k : Schema) (hq : q.ExactIn env.reg k) (cat : Catalog)
-    (hk : cat q.source = some k) (db : Database) (hc : Conforms cat db) :
-    ∀ o, srcSem env q db o ↔ ∃ t, o = .success t ∧ List.Perm (stepExact env.reg q db) t := by
-  obtain ⟨rows, hr, hl⟩ := hc _ _ hk
-  have := exact_sem env hg q k hq db rows hr hl
-  simpa [stepExact, hr] using this
-
-omit hg in
-theorem stepExact_perm (q : Query) (k : Schema) (cat : Catalog) (hk : cat q.source = some k)
-    (db db' : Database) (hc : Conforms cat db) (he : DbEq db db') :
-    List.Perm (stepExact env.reg q db) (stepExact env.reg q db') := by
-  obtain ⟨rows, hr, _⟩ := hc _ _ hk
-  rcases he q.source with ⟨h1, _⟩ | ⟨a, b, ha, hb, hp⟩
-  · rw [hr] at h1
-    cases h1
-  · simp only [stepExact, ha, hb]
-    exact hp.filterMap _
-
-/-- 題名: 登録簿が整合しているとき、入力がカタログに適合するなら、失敗し得ないクエリのノードが出すどの行も、そのノードの出力の列の型に合う
-
-With a consistent registry and an input that conforms to the catalogue, the result of an
-exact node has the node's output schema. -/
-theorem stepExact_schema (q : Query) (k os : Schema) (hq : q.ExactIn env.reg k) (cat : Catalog)
-    (hk : cat q.source = some k) (hos : q.outSchema env.reg k = some os) (db : Database)
-    (hc : Conforms cat db) : ∀ r ∈ stepExact env.reg q db, Row.HasSchema r os := by
-  intro r hr
-  obtain ⟨rows, hrows, hl⟩ := hc _ _ hk
-  simp only [stepExact, hrows] at hr
-  obtain ⟨a, ha, har⟩ := List.mem_filterMap.1 hr
-  exact (exact_row hg hq (hl a ha)).2.2 r os har hos
-
-omit hg in
-theorem exactDag_cons {cat : Catalog} {n : String} {q : Query} {rest : List (String × Query)}
-    (h : exactDag env.reg cat ((n, q) :: rest) = true) :
-    ∃ k os, cat q.source = some k ∧ q.ExactIn env.reg k ∧ q.outSchema env.reg k = some os ∧
-      exactDag env.reg (cat.set n os) rest = true := by
-  simp only [exactDag] at h
-  cases hk : cat q.source with
-  | none => rw [hk] at h; cases h
-  | some k =>
-    cases hos : q.outSchema env.reg k with
-    | none => simp [hk, hos] at h
-    | some os =>
-      simp only [hk, hos, Bool.and_eq_true] at h
-      exact ⟨k, os, rfl, (Query.exactB_iff env.reg q k).1 h.1, hos, h.2⟩
-
-/-- 題名: 登録簿が整合しているとき、結果が厳密に決まる範囲の全件置換のノードの並びは、カタログに適合するどの入力でも、成功して実行できる
-
-With a consistent registry, an exact DAG succeeds on every input that conforms to the
-catalogue (liveness of the model). The nodes are full-refresh nodes. -/
-theorem exactDag_run :
-    ∀ (nodes : List (String × Query)) (cat : Catalog), exactDag env.reg cat nodes = true →
-      ∀ db, Conforms cat db →
-        RunDag (nodeSem (srcSem env)) (tables nodes) db (.success (runExact env.reg nodes db))
-  | [], _, _, db, _ => .nil db
-  | (n, q) :: rest, cat, h, db, hc => by
-    obtain ⟨k, os, hk, hq, hos, hrest⟩ := exactDag_cons env h
-    rw [tables_cons]
-    refine .step (a := NodeProgram.table q) ((node_char env hg q k hq cat hk db hc _).2 ⟨_, rfl, List.Perm.refl _⟩)
-      (exactDag_run rest _ hrest _
-        (conforms_set n hc (stepExact_schema env hg q k os hq cat hk hos db hc)))
-
-/-- 題名: 登録簿が整合しているとき、結果が厳密に決まる範囲のノードの並びでは、カタログに適合する入力と、それと同じとみなせる入力に対する実行は、どちらも成功し、同じとみなせる結果になる
-
-With a consistent registry, every run of an exact DAG from an input that conforms to the
-catalogue, and from an input row-order-equal to it, succeeds with row-order-equal
-results. -/
-theorem exactDag_det :
-    ∀ (nodes : List (String × Query)) (cat : Catalog), exactDag env.reg cat nodes = true →
-      ∀ db db', Conforms cat db → DbEq db db' → ∀ o o',
-        RunDag (nodeSem (srcSem env)) (tables nodes) db o →
-        RunDag (nodeSem (srcSem env)) (tables nodes) db' o' →
-        ∃ d d', o = .success d ∧ o' = .success d' ∧ DbEq d d'
-  | [], _, _, db, db', _, he, o, o', h1, h2 => by
-    cases h1
-    cases h2
-    exact ⟨_, _, rfl, rfl, he⟩
-  | (n, q) :: rest, cat, h, db, db', hc, he, o, o', h1, h2 => by
-    obtain ⟨k, os, hk, hq, hos, hrest⟩ := exactDag_cons env h
-    have hc' := conforms_of_dbEq hc he
-    have ch := node_char env hg q k hq cat hk db hc
-    have ch' := node_char env hg q k hq cat hk db' hc'
-    have hp := stepExact_perm env q k cat hk db db' hc he
-    rw [tables_cons] at h1 h2
-    cases h1 with
-    | step hs1 hr1 =>
-      cases h2 with
-      | step hs2 hr2 =>
-        obtain ⟨t, ht, hpt⟩ := (ch _).1 hs1
-        cases ht
-        obtain ⟨t', ht', hpt'⟩ := (ch' _).1 hs2
-        cases ht'
-        exact exactDag_det rest _ hrest _ _
-          (conforms_set n hc fun r hr =>
-            stepExact_schema env hg q k os hq cat hk hos db hc r (hpt.mem_iff.2 hr))
-          (dbEq_set n he (hpt.symm.trans (hp.trans hpt'))) _ _ hr1 hr2
-      | fail hf =>
-        obtain ⟨_, hfe, _⟩ := (ch' _).1 hf
-        cases hfe
-      | diverge hf =>
-        obtain ⟨_, hfe, _⟩ := (ch' _).1 hf
-        cases hfe
-    | fail hf =>
-      obtain ⟨_, hfe, _⟩ := (ch _).1 hf
-      cases hfe
-    | diverge hf =>
-      obtain ⟨_, hfe, _⟩ := (ch _).1 hf
-      cases hfe
-
-end
-
 /-! ## Typing of a whole closure -/
 
-/-- 意味: クエリ 1 つを、その時点で使えるテーブルのスキーマ（カタログ）に照らして型付けし、
-出力の列の型の並びを返す。読むテーブルがカタログに無い、WHERE の条件の型が BOOL でない、
-SELECT の式に型が付かない、のいずれかなら「なし」。
-
-例: `SELECT amount FROM stg.orders` は、`stg.orders` が INT64 の 1 列なら、INT64 の 1 列。 -/
-def typeQ (g : Registry) (cat : Catalog) (q : Query) : Option Schema :=
-  match cat q.source with
-  | some s => if q.filter.typeOf g s = some .bool then q.outSchema g s else none
-  | none => none
+section
+variable {α : Type}
 
 /-- 意味: 増分実行のための宣言が、作成のクエリの出力の列 `os` に合っているかどうか。増分クエリを、
 自分のテーブル `n` に列 `os` を与えたカタログで型付けした出力の列が `os` と同じであり、方式が
@@ -1676,9 +1420,9 @@ def typeQ (g : Registry) (cat : Catalog) (q : Query) : Option Schema :=
 扱わない。
 
 例: 作成のクエリが 2 列、増分クエリが 3 列を出すなら false。キーが列 5 で列が 2 つなら false。 -/
-def incrementalTyped (g : Registry) (cat : Catalog) (n : String) (os : Schema)
-    (inc : Incremental Query) : Bool :=
-  typeQ g (cat.set n os) inc.query == some os &&
+def incrementalTyped (ty : Catalog → α → Option Schema) (cat : Catalog) (n : String) (os : Schema)
+    (inc : Incremental α) : Bool :=
+  ty (cat.set n os) inc.query == some os &&
     match inc.method with
     | .mergeByKey keys => keys.all fun k => decide (k < os.length)
     | _ => true
@@ -1688,10 +1432,10 @@ def incrementalTyped (g : Registry) (cat : Catalog) (n : String) (os : Schema)
 含まない）で型付けした出力の列が `os` と同じであること。全件更新のクエリを別に持たなければ true。
 
 例: 作成のクエリが 2 列、全件更新のクエリが 3 列を出すなら false。 -/
-def refreshTyped (g : Registry) (cat : Catalog) (os : Schema) (inc : Incremental Query) : Bool :=
+def refreshTyped (ty : Catalog → α → Option Schema) (cat : Catalog) (os : Schema) (inc : Incremental α) : Bool :=
   match inc.refresh with
   | none => true
-  | some r => typeQ g cat r == some os
+  | some r => ty cat r == some os
 
 /-- Every node is well typed with respect to the schemas available at that point (the
 catalog, extended by the output schema of each node): the filter has type BOOL and the
@@ -1699,15 +1443,15 @@ SELECT list is well typed; an incremental query is typed with the node's own tab
 the output schema of the creation query, and gives the same schema; a full-refresh query
 of its own is typed like the creation query and gives the same schema. The result is the
 catalog after the run. -/
-def typeDag (g : Registry) (cat : Catalog) : List (String × NodeProgram Query) → Option Catalog
+def typeDag (ty : Catalog → α → Option Schema) (cat : Catalog) : List (String × NodeProgram α) → Option Catalog
   | [] => some cat
   | (n, P) :: rest =>
-    match typeQ g cat P.create with
+    match ty cat P.create with
     | some os =>
       if (match P.incremental with
           | none => true
-          | some inc => incrementalTyped g cat n os inc && refreshTyped g cat os inc) then
-        typeDag g (cat.set n os) rest
+          | some inc => incrementalTyped ty cat n os inc && refreshTyped ty cat os inc) then
+        typeDag ty (cat.set n os) rest
       else none
     | none => none
 
@@ -1746,9 +1490,9 @@ inductive TypeFault where
 
 例: 増分クエリの出力の列が違えば「増分クエリ」。列は合っていて、キーが列 0 と列 5、列が 2 つなら
 「キー 5 が列でない」。 -/
-def incrementalFault (g : Registry) (cat : Catalog) (n : String) (os : Schema)
-    (inc : Incremental Query) : Option TypeFault :=
-  if typeQ g (cat.set n os) inc.query ≠ some os then some .incrementalQuery
+def incrementalFault (ty : Catalog → α → Option Schema) (cat : Catalog) (n : String) (os : Schema)
+    (inc : Incremental α) : Option TypeFault :=
+  if ty (cat.set n os) inc.query ≠ some os then some .incrementalQuery
   else
     match inc.method with
     | .mergeByKey keys => (keys.find? fun k => !decide (k < os.length)).map .keyOutOfRange
@@ -1759,16 +1503,16 @@ def incrementalFault (g : Registry) (cat : Catalog) (n : String) (os : Schema)
 理由つきで返す（`typeNode_ok_iff`）。
 
 例: 作成のクエリが読むテーブルがカタログに無ければ、理由「作成のクエリ」。 -/
-def typeNode (g : Registry) (cat : Catalog) (n : String) (P : NodeProgram Query) :
+def typeNode (ty : Catalog → α → Option Schema) (cat : Catalog) (n : String) (P : NodeProgram α) :
     Except TypeFault Schema :=
-  match typeQ g cat P.create with
+  match ty cat P.create with
   | none => .error .createQuery
   | some os =>
     match P.incremental with
     | none => .ok os
     | some inc =>
-      match incrementalFault g cat n os inc with
-      | none => if refreshTyped g cat os inc then .ok os else .error .refreshQuery
+      match incrementalFault ty cat n os inc with
+      | none => if refreshTyped ty cat os inc then .ok os else .error .refreshQuery
       | some f => .error f
 
 /-- 意味: 依存の順に並んだノードの一覧を、`typeDag` と同じ順・同じカタログの更新でたどり、型付けに
@@ -1776,12 +1520,12 @@ def typeNode (g : Registry) (cat : Catalog) (n : String) (P : NodeProgram Query)
 
 例: `stg.orders` は型が付き、次の `mart.sales` の増分クエリの列が合わなければ、
 （`mart.sales`、「増分クエリ」）。 -/
-def typeCulprit (g : Registry) (cat : Catalog) :
-    List (String × NodeProgram Query) → Option (String × TypeFault)
+def typeCulprit (ty : Catalog → α → Option Schema) (cat : Catalog) :
+    List (String × NodeProgram α) → Option (String × TypeFault)
   | [] => none
   | (n, P) :: rest =>
-    match typeNode g cat n P with
-    | .ok os => typeCulprit g (cat.set n os) rest
+    match typeNode ty cat n P with
+    | .ok os => typeCulprit ty (cat.set n os) rest
     | .error f => some (n, f)
 
 /-- 題名: 増分更新の型の誤りが無いのは型が合うとき、かつそのときに限り、誤りが「増分クエリ」になるのは増分クエリの出力の型が合わないとき、かつそのときに限り、「キーの範囲外」ならそのキーは列の数以上である
@@ -1792,23 +1536,23 @@ def typeCulprit (g : Registry) (cat : Catalog) :
 更新と追加」で、k がそのキーの一つであり列の位置でないとき。
 
 変数:
-* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `ty` — クエリの型付け。その時点の列の型の表から、出力の列の型を与える。例: 実行計画の型付け
 * `cat` — その時点で使えるテーブルの列の型の表。例: 入力テーブルと前のノードの出力の列
 * `n` — ノードの名前。例: `mart.sales`
 * `os` — 作成のクエリの出力の列の型の並び。例: INT64 の 2 列
 * `inc` — 増分実行のための宣言。例: 増分クエリと方式「キーによる更新と追加」（キーは列 0）
 * `k` — 列の位置でないと報告されたキー。例: 5
 * `keys` — 宣言されたキーの一覧。例: 列 0 と列 5 -/
-theorem incrementalFault_spec (g : Registry) (cat : Catalog) (n : String) (os : Schema)
-    (inc : Incremental Query) :
-    (incrementalFault g cat n os inc = none ↔ incrementalTyped g cat n os inc = true) ∧
-    (incrementalFault g cat n os inc = some .incrementalQuery ↔
-      typeQ g (cat.set n os) inc.query ≠ some os) ∧
-    (∀ k, incrementalFault g cat n os inc = some (.keyOutOfRange k) →
-      typeQ g (cat.set n os) inc.query = some os ∧
+theorem incrementalFault_spec (ty : Catalog → α → Option Schema) (cat : Catalog) (n : String) (os : Schema)
+    (inc : Incremental α) :
+    (incrementalFault ty cat n os inc = none ↔ incrementalTyped ty cat n os inc = true) ∧
+    (incrementalFault ty cat n os inc = some .incrementalQuery ↔
+      ty (cat.set n os) inc.query ≠ some os) ∧
+    (∀ k, incrementalFault ty cat n os inc = some (.keyOutOfRange k) →
+      ty (cat.set n os) inc.query = some os ∧
         ∃ keys, inc.method = .mergeByKey keys ∧ k ∈ keys ∧ ¬ k < os.length) := by
   unfold incrementalFault incrementalTyped
-  by_cases hq : typeQ g (cat.set n os) inc.query = some os
+  by_cases hq : ty (cat.set n os) inc.query = some os
   · cases hm : inc.method with
     | append => simp [hq]
     | other name => simp [hq]
@@ -1831,29 +1575,29 @@ theorem incrementalFault_spec (g : Registry) (cat : Catalog) (n : String) (os : 
 クエリの出力の列に合っている（`refreshTyped`）とき。
 
 変数:
-* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `ty` — クエリの型付け。その時点の列の型の表から、出力の列の型を与える。例: 実行計画の型付け
 * `cat` — その時点で使えるテーブルの列の型の表。例: 入力テーブルと前のノードの出力の列
 * `n` — ノードの名前。例: `mart.sales`
 * `P` — ノードの定義。例: 作成のクエリと増分の宣言
 * `os` — 出力の列の型の並び。例: INT64 の 2 列
 * `inc` — 増分実行のための宣言（あれば）。例: 増分クエリと方式「追加」 -/
-theorem typeNode_ok_iff (g : Registry) (cat : Catalog) (n : String) (P : NodeProgram Query)
+theorem typeNode_ok_iff (ty : Catalog → α → Option Schema) (cat : Catalog) (n : String) (P : NodeProgram α)
     (os : Schema) :
-    typeNode g cat n P = .ok os ↔
-      typeQ g cat P.create = some os ∧
+    typeNode ty cat n P = .ok os ↔
+      ty cat P.create = some os ∧
         ∀ inc, P.incremental = some inc →
-          incrementalTyped g cat n os inc = true ∧ refreshTyped g cat os inc = true := by
+          incrementalTyped ty cat n os inc = true ∧ refreshTyped ty cat os inc = true := by
   unfold typeNode
-  cases hc : typeQ g cat P.create with
+  cases hc : ty cat P.create with
   | none => simp
   | some os' =>
     cases hi : P.incremental with
     | none => simp
     | some inc =>
-      cases hf : incrementalFault g cat n os' inc with
+      cases hf : incrementalFault ty cat n os' inc with
       | none =>
-        have hty := (incrementalFault_spec g cat n os' inc).1.1 hf
-        cases hr : refreshTyped g cat os' inc with
+        have hty := (incrementalFault_spec ty cat n os' inc).1.1 hf
+        cases hr : refreshTyped ty cat os' inc with
         | true =>
           simp only [hf, hr, ↓reduceIte, Except.ok.injEq]
           constructor
@@ -1880,7 +1624,7 @@ theorem typeNode_ok_iff (g : Registry) (cat : Catalog) (n : String) (P : NodePro
           simp at h
         · rintro ⟨hos, hall⟩
           cases hos
-          rw [(incrementalFault_spec g cat n _ inc).1.2 (hall inc rfl).1] at hf
+          rw [(incrementalFault_spec ty cat n _ inc).1.2 (hall inc rfl).1] at hf
           cases hf
 
 /-- 題名: 型の合わない最初のノードとして挙がるノードは、それより前のノードには型が付き、そのノード自身で型の誤りが起きるノードである
@@ -1892,7 +1636,7 @@ theorem typeNode_ok_iff (g : Registry) (cat : Catalog) (n : String) (P : NodePro
 ノード `n` の型付けは `cat'` のもとで理由 `f` で失敗する。
 
 変数:
-* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `ty` — クエリの型付け。その時点の列の型の表から、出力の列の型を与える。例: 実行計画の型付け
 * `cat` — 入力テーブルの列の型の表。例: コンパイル成果物のカタログ
 * `ns` — 依存の順に並んだノードの一覧。例: `stg.orders`、`mart.sales`
 * `n` — 型付けに最初に失敗するノードの名前。例: `mart.sales`
@@ -1901,23 +1645,23 @@ theorem typeNode_ok_iff (g : Registry) (cat : Catalog) (n : String) (P : NodePro
 * `P` — そのノードの定義。例: 作成のクエリと増分の宣言
 * `post` — そのノードより後のノードの並び。例: 空
 * `cat'` — 前のノードの出力の列を加えたカタログ。例: `stg.orders` の列を加えたカタログ -/
-theorem typeCulprit_spec (g : Registry) :
-    ∀ (ns : List (String × NodeProgram Query)) (cat : Catalog) (n : String) (f : TypeFault),
-      typeCulprit g cat ns = some (n, f) →
-      ∃ pre P post cat', ns = pre ++ (n, P) :: post ∧ typeDag g cat pre = some cat' ∧
-        typeNode g cat' n P = .error f
+theorem typeCulprit_spec (ty : Catalog → α → Option Schema) :
+    ∀ (ns : List (String × NodeProgram α)) (cat : Catalog) (n : String) (f : TypeFault),
+      typeCulprit ty cat ns = some (n, f) →
+      ∃ pre P post cat', ns = pre ++ (n, P) :: post ∧ typeDag ty cat pre = some cat' ∧
+        typeNode ty cat' n P = .error f
   | [], cat, n, f, h => by simp [typeCulprit] at h
   | (m, Q) :: rest, cat, n, f, h => by
     unfold typeCulprit at h
-    cases ht : typeNode g cat m Q with
+    cases ht : typeNode ty cat m Q with
     | error f' =>
       simp only [ht, Option.some.injEq, Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
       exact ⟨[], Q, rest, cat, rfl, rfl, ht⟩
     | ok os =>
       simp only [ht] at h
-      obtain ⟨pre, P, post, cat', hsplit, hpre, hfail⟩ := typeCulprit_spec g rest _ n f h
-      obtain ⟨hq, hinc⟩ := (typeNode_ok_iff g cat m Q os).1 ht
+      obtain ⟨pre, P, post, cat', hsplit, hpre, hfail⟩ := typeCulprit_spec ty rest _ n f h
+      obtain ⟨hq, hinc⟩ := (typeNode_ok_iff ty cat m Q os).1 ht
       refine ⟨(m, Q) :: pre, P, post, cat', by rw [hsplit]; rfl, ?_, hfail⟩
       unfold typeDag
       cases hi : Q.incremental with
@@ -1932,32 +1676,32 @@ theorem typeCulprit_spec (g : Registry) :
 である。
 
 変数:
-* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `ty` — クエリの型付け。その時点の列の型の表から、出力の列の型を与える。例: 実行計画の型付け
 * `ns` — 依存の順に並んだノードの一覧。例: `stg.orders`、`mart.sales`
 * `cat` — 入力テーブルの列の型の表。例: コンパイル成果物のカタログ
 * `x` — 型付けに最初に失敗するノードの名前と理由。例: （`mart.sales`、「増分クエリ」） -/
-theorem typeDag_none_iff_culprit (g : Registry) :
-    ∀ (ns : List (String × NodeProgram Query)) (cat : Catalog),
-      typeDag g cat ns = none ↔ ∃ x, typeCulprit g cat ns = some x
+theorem typeDag_none_iff_culprit (ty : Catalog → α → Option Schema) :
+    ∀ (ns : List (String × NodeProgram α)) (cat : Catalog),
+      typeDag ty cat ns = none ↔ ∃ x, typeCulprit ty cat ns = some x
   | [], cat => by simp [typeDag, typeCulprit]
   | (m, Q) :: rest, cat => by
     unfold typeDag typeCulprit
-    cases ht : typeNode g cat m Q with
+    cases ht : typeNode ty cat m Q with
     | error f =>
-      have hno : ∀ os, ¬ (typeQ g cat Q.create = some os ∧
+      have hno : ∀ os, ¬ (ty cat Q.create = some os ∧
           ∀ inc, Q.incremental = some inc →
-            incrementalTyped g cat m os inc = true ∧ refreshTyped g cat os inc = true) := by
+            incrementalTyped ty cat m os inc = true ∧ refreshTyped ty cat os inc = true) := by
         intro os hok
-        rw [(typeNode_ok_iff g cat m Q os).2 hok] at ht
+        rw [(typeNode_ok_iff ty cat m Q os).2 hok] at ht
         cases ht
-      cases hq : typeQ g cat Q.create with
+      cases hq : ty cat Q.create with
       | none => simp
       | some os =>
         cases hi : Q.incremental with
         | none => exact absurd ⟨hq, by simp [hi]⟩ (hno os)
         | some inc =>
-          have : (incrementalTyped g cat m os inc && refreshTyped g cat os inc) = false := by
-            cases hb : (incrementalTyped g cat m os inc && refreshTyped g cat os inc) with
+          have : (incrementalTyped ty cat m os inc && refreshTyped ty cat os inc) = false := by
+            cases hb : (incrementalTyped ty cat m os inc && refreshTyped ty cat os inc) with
             | false => rfl
             | true =>
               exact absurd ⟨hq, fun inc' hinc' => by
@@ -1966,8 +1710,8 @@ theorem typeDag_none_iff_culprit (g : Registry) :
                 simpa using hb⟩ (hno os)
           simp [this]
     | ok os =>
-      obtain ⟨hq, hinc⟩ := (typeNode_ok_iff g cat m Q os).1 ht
-      have ih := typeDag_none_iff_culprit g rest (cat.set m os)
+      obtain ⟨hq, hinc⟩ := (typeNode_ok_iff ty cat m Q os).1 ht
+      have ih := typeDag_none_iff_culprit ty rest (cat.set m os)
       cases hi : Q.incremental with
       | none => simpa [hq, hi] using ih
       | some inc => simpa [hq, hi, hinc inc hi] using ih
@@ -2008,16 +1752,7 @@ schema** (`expectedTables`).
   (`preConforms_shape_only`, a supporting theorem that follows almost directly from the
   definition). A property of the rows of the state before the run is a stated assumption
   of the specification, as before.
-* **Kept by one run, within the exact fragment.** For one node whose queries are in the
-  exact fragment and well typed, and one run: if the input of that run has the schemas of
-  the catalogue (a hypothesis) and the existing table has the expected schema, the table
-  after the run — first creation, incremental run or full refresh — has it again
-  (`exactNode_keeps_schema`). That this lifts to repeated runs and to the whole closure
-  (the outputs of upstream nodes conforming to the catalogue) is not proved; and no
-  theorem connects `expectedTables_derived` with it (it needs that the catalogue does not
-  contain the node's own table, which `expectedTables_derived` does not give). Outside
-  the exact fragment nothing of the kind is proved (a query whose ORDER BY/LIMIT
-  the model leaves open has every outcome in the model).
+* **Not proved:** that the existing table has the expected schema again after a run.
 * **Not available is said, not shown as empty.** If the closure is not well typed, no
   expected table is computed: `expectedTables` answers "not available", never a partial
   list (`expectedTables_available_iff`).
@@ -2124,13 +1859,13 @@ available": no partial list is given.
 
 例: `stg.orders`（ビュー）、`mart.orders_current`（増分更新）の閉包なら、`mart.orders_current` の
 1 件。`mart.orders_current` の増分クエリの列が合わなければ「提供できない」。 -/
-def expectedTables (g : Registry) (names : String → Option (List String)) (cat : Catalog) :
-    List (String × NodeProgram Query) → Option (List ExpectedTable)
+def expectedTables (ty : Catalog → α → Option Schema) (names : String → Option (List String)) (cat : Catalog) :
+    List (String × NodeProgram α) → Option (List ExpectedTable)
   | [] => some []
   | (n, P) :: rest =>
-    match typeNode g cat n P with
+    match typeNode ty cat n P with
     | .ok os =>
-      (expectedTables g names (cat.set n os) rest).map fun es =>
+      (expectedTables ty names (cat.set n os) rest).map fun es =>
         (if P.incremental.isSome then [expectedTable n (names n) os] else []) ++ es
     | .error _ => none
 
@@ -2140,16 +1875,16 @@ def expectedTables (g : Registry) (names : String → Option (List String)) (cat
 カタログで残りのノードを調べた結果と同じである。
 
 変数:
-* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `ty` — クエリの型付け。その時点の列の型の表から、出力の列の型を与える。例: 実行計画の型付け
 * `cat` — その時点のカタログ。例: 入力テーブルの列の型の表
 * `n` — ノードの名前。例: `stg.orders`
 * `P` — ノードの定義。例: 作成のクエリだけを持つ定義
 * `rest` — 後のノードの並び。例: `mart.orders_current`
 * `os` — そのノードの出力の列の型の並び。例: INT64 の 2 列 -/
-theorem typeDag_cons_ok (g : Registry) (cat : Catalog) (n : String) (P : NodeProgram Query)
-    (rest : List (String × NodeProgram Query)) (os : Schema) (h : typeNode g cat n P = .ok os) :
-    typeDag g cat ((n, P) :: rest) = typeDag g (cat.set n os) rest := by
-  obtain ⟨hq, hinc⟩ := (typeNode_ok_iff g cat n P os).1 h
+theorem typeDag_cons_ok (ty : Catalog → α → Option Schema) (cat : Catalog) (n : String) (P : NodeProgram α)
+    (rest : List (String × NodeProgram α)) (os : Schema) (h : typeNode ty cat n P = .ok os) :
+    typeDag ty cat ((n, P) :: rest) = typeDag ty (cat.set n os) rest := by
+  obtain ⟨hq, hinc⟩ := (typeNode_ok_iff ty cat n P os).1 h
   conv => lhs; unfold typeDag
   cases hi : P.incremental with
   | none => simp [hq]
@@ -2161,34 +1896,34 @@ theorem typeDag_cons_ok (g : Registry) (cat : Catalog) (n : String) (P : NodePro
 ある。** 型の合わない閉包について、途中までの一覧が返ることは無い。
 
 変数:
-* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `ty` — クエリの型付け。その時点の列の型の表から、出力の列の型を与える。例: 実行計画の型付け
 * `names` — ノードの名前から、作成のクエリの出力の列の名前を与える対応。例: SQL の解析の結果
 * `nodes` — 依存の順に並んだノードの一覧。例: `stg.orders`、`mart.orders_current`
 * `cat` — 入力テーブルの列の型の表。例: コンパイル成果物のカタログ -/
-theorem expectedTables_available_iff (g : Registry) (names : String → Option (List String)) :
-    ∀ (nodes : List (String × NodeProgram Query)) (cat : Catalog),
-      (expectedTables g names cat nodes).isSome = (typeDag g cat nodes).isSome
+theorem expectedTables_available_iff (ty : Catalog → α → Option Schema) (names : String → Option (List String)) :
+    ∀ (nodes : List (String × NodeProgram α)) (cat : Catalog),
+      (expectedTables ty names cat nodes).isSome = (typeDag ty cat nodes).isSome
   | [], cat => by simp [expectedTables, typeDag]
   | (n, P) :: rest, cat => by
     unfold expectedTables
-    cases ht : typeNode g cat n P with
+    cases ht : typeNode ty cat n P with
     | ok os =>
-      rw [typeDag_cons_ok g cat n P rest os ht]
-      simpa using expectedTables_available_iff g names rest (cat.set n os)
+      rw [typeDag_cons_ok ty cat n P rest os ht]
+      simpa using expectedTables_available_iff ty names rest (cat.set n os)
     | error f =>
-      have hne : ∀ os, typeNode g cat n P ≠ .ok os := by simp [ht]
-      cases hd : typeDag g cat ((n, P) :: rest) with
+      have hne : ∀ os, typeNode ty cat n P ≠ .ok os := by simp [ht]
+      cases hd : typeDag ty cat ((n, P) :: rest) with
       | none => rfl
       | some c =>
         exfalso
         unfold typeDag at hd
-        cases hq : typeQ g cat P.create with
+        cases hq : ty cat P.create with
         | none => simp [hq] at hd
         | some os =>
-          refine hne os ((typeNode_ok_iff g cat n P os).2 ⟨hq, ?_⟩)
+          refine hne os ((typeNode_ok_iff ty cat n P os).2 ⟨hq, ?_⟩)
           intro inc hi
           simp only [hq, hi] at hd
-          by_cases hc : incrementalTyped g cat n os inc && refreshTyped g cat os inc
+          by_cases hc : incrementalTyped ty cat n os inc && refreshTyped ty cat os inc
           · simpa using hc
           · simp [hc] at hd
 
@@ -2198,14 +1933,14 @@ theorem expectedTables_available_iff (g : Registry) (names : String → Option (
 同じである。** 挙がらない増分更新のノードは無い。
 
 変数:
-* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `ty` — クエリの型付け。その時点の列の型の表から、出力の列の型を与える。例: 実行計画の型付け
 * `names` — ノードの名前から、作成のクエリの出力の列の名前を与える対応。例: SQL の解析の結果
 * `nodes` — 依存の順に並んだノードの一覧。例: `stg.orders`、`mart.orders_current`
 * `cat` — 入力テーブルの列の型の表。例: コンパイル成果物のカタログ
 * `es` — 提供された一覧。例: `mart.orders_current` の 1 件 -/
-theorem expectedTables_complete (g : Registry) (names : String → Option (List String)) :
-    ∀ (nodes : List (String × NodeProgram Query)) (cat : Catalog) (es : List ExpectedTable),
-      expectedTables g names cat nodes = some es →
+theorem expectedTables_complete (ty : Catalog → α → Option Schema) (names : String → Option (List String)) :
+    ∀ (nodes : List (String × NodeProgram α)) (cat : Catalog) (es : List ExpectedTable),
+      expectedTables ty names cat nodes = some es →
       es.map (·.table) = (nodes.filter fun x => x.2.incremental.isSome).map (·.1)
   | [], cat, es, h => by
     simp only [expectedTables, Option.some.injEq] at h
@@ -2215,12 +1950,12 @@ theorem expectedTables_complete (g : Registry) (names : String → Option (List 
     unfold expectedTables at h
     split at h
     · rename_i os _
-      cases hr : expectedTables g names (cat.set n os) rest with
+      cases hr : expectedTables ty names (cat.set n os) rest with
       | none => simp [hr] at h
       | some es' =>
         simp only [hr, Option.map_some, Option.some.injEq] at h
         subst h
-        have ih := expectedTables_complete g names rest _ es' hr
+        have ih := expectedTables_complete ty names rest _ es' hr
         by_cases hi : P.incremental.isSome <;> simp [hi, ih, expectedTable]
     · cases h
 
@@ -2233,19 +1968,19 @@ theorem expectedTables_complete (g : Registry) (names : String → Option (List 
 述べていないこと: 列の名前。形式モデルのクエリは、出力の列の名前を持たない。
 
 変数:
-* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `ty` — クエリの型付け。その時点の列の型の表から、出力の列の型を与える。例: 実行計画の型付け
 * `cat` — その時点で使えるテーブルの列の型の表。例: 入力テーブルと前のノードの出力の列
 * `n` — ノードの名前。例: `mart.orders_current`
 * `P` — ノードの定義。例: 作成のクエリと増分の宣言
 * `os` — 作成のクエリの出力の列の型の並び。例: INT64 の 2 列
 * `inc` — 増分実行のための宣言。例: 増分クエリと方式「追加」
 * `r` — 別に持つ全件更新のクエリ。例: 全件更新の指定つきで描画した SELECT -/
-theorem typeNode_same_columns (g : Registry) (cat : Catalog) (n : String)
-    (P : NodeProgram Query) (os : Schema) (h : typeNode g cat n P = .ok os)
-    (inc : Incremental Query) (hi : P.incremental = some inc) :
-    typeQ g cat P.create = some os ∧ typeQ g (cat.set n os) inc.query = some os ∧
-      ∀ r, inc.refresh = some r → typeQ g cat r = some os := by
-  obtain ⟨hc, hinc⟩ := (typeNode_ok_iff g cat n P os).1 h
+theorem typeNode_same_columns (ty : Catalog → α → Option Schema) (cat : Catalog) (n : String)
+    (P : NodeProgram α) (os : Schema) (h : typeNode ty cat n P = .ok os)
+    (inc : Incremental α) (hi : P.incremental = some inc) :
+    ty cat P.create = some os ∧ ty (cat.set n os) inc.query = some os ∧
+      ∀ r, inc.refresh = some r → ty cat r = some os := by
+  obtain ⟨hc, hinc⟩ := (typeNode_ok_iff ty cat n P os).1 h
   obtain ⟨h1, h2⟩ := hinc inc hi
   simp only [incrementalTyped, Bool.and_eq_true, beq_iff_eq] at h1
   refine ⟨hc, h1.1, fun r hr => ?_⟩
@@ -2259,7 +1994,7 @@ theorem typeNode_same_columns (g : Registry) (cat : Catalog) (n : String)
 取った値は入らない。
 
 変数:
-* `g` — 関数の登録簿。例: 製品の関数レジストリ
+* `ty` — クエリの型付け。その時点の列の型の表から、出力の列の型を与える。例: 実行計画の型付け
 * `names` — ノードの名前から、作成のクエリの出力の列の名前を与える対応。例: SQL の解析の結果
 * `nodes` — 依存の順に並んだノードの一覧。例: `stg.orders`、`mart.orders_current`
 * `cat` — 入力テーブルの列の型の表。例: コンパイル成果物のカタログ
@@ -2269,19 +2004,19 @@ theorem typeNode_same_columns (g : Registry) (cat : Catalog) (n : String)
 * `P` — そのノードの定義。例: 作成のクエリと増分の宣言
 * `post` — そのノードより後のノードの並び。例: 空
 * `cat'` — 前のノードの出力の列を加えたカタログ。例: `stg.orders` の列を加えたカタログ -/
-theorem expectedTables_derived (g : Registry) (names : String → Option (List String)) :
-    ∀ (nodes : List (String × NodeProgram Query)) (cat : Catalog) (es : List ExpectedTable)
-      (e : ExpectedTable), expectedTables g names cat nodes = some es → e ∈ es →
+theorem expectedTables_derived (ty : Catalog → α → Option Schema) (names : String → Option (List String)) :
+    ∀ (nodes : List (String × NodeProgram α)) (cat : Catalog) (es : List ExpectedTable)
+      (e : ExpectedTable), expectedTables ty names cat nodes = some es → e ∈ es →
       ∃ pre P post cat', nodes = pre ++ (e.table, P) :: post ∧ P.incremental.isSome = true ∧
-        e.kind = .table ∧ typeDag g cat pre = some cat' ∧
-        typeNode g cat' e.table P = .ok e.schema ∧ typeQ g cat' P.create = some e.schema
+        e.kind = .table ∧ typeDag ty cat pre = some cat' ∧
+        typeNode ty cat' e.table P = .ok e.schema ∧ ty cat' P.create = some e.schema
   | [], cat, es, e, hes, h => by
     simp only [expectedTables, Option.some.injEq] at hes
     subst hes
     cases h
   | (n, P) :: rest, cat, es, e, hes, h => by
     unfold expectedTables at hes
-    cases ht : typeNode g cat n P with
+    cases ht : typeNode ty cat n P with
     | error f => simp [ht] at hes
     | ok os =>
       simp only [ht, Option.map_eq_some_iff] at hes
@@ -2294,12 +2029,12 @@ theorem expectedTables_derived (g : Registry) (names : String → Option (List S
           · rw [expectedTable_schema]
             exact ht
           · rw [expectedTable_schema]
-            exact ((typeNode_ok_iff g cat n P os).1 ht).1
+            exact ((typeNode_ok_iff ty cat n P os).1 ht).1
         · simp [hinc] at hl
       · obtain ⟨pre, P', post, cat', hsplit, hinc', hkind, hpre, hnode, hq'⟩ :=
-          expectedTables_derived g names rest _ es' e hes' hr
+          expectedTables_derived ty names rest _ es' e hes' hr
         refine ⟨(n, P) :: pre, P', post, cat', by rw [hsplit]; rfl, hinc', hkind, ?_, hnode, hq'⟩
-        rw [typeDag_cons_ok g cat n P pre os ht]
+        rw [typeDag_cons_ok ty cat n P pre os ht]
         exact hpre
 
 /-- The premise about the tables that already exist: where an expected table exists in the
@@ -2314,7 +2049,7 @@ satisfies it.
 例: `mart.orders_current` に 2 行あり、どちらも（INT64、INT64）の行なら成り立つ。0 行でも、
 テーブルが無くても成り立つ。 -/
 def PreConforms (E : List ExpectedTable) (db : Database) : Prop :=
-  ∀ e ∈ E, ∀ pre, db e.table = some pre → ∀ r ∈ pre, Row.HasSchema r e.schema
+  ∀ e ∈ E, ∀ pre, db e.table = some pre → ∀ r ∈ pre, r.Typed e.schema
 
 /-- 題名: 既存のテーブルについてのスキーマの前提から言える性質は、同じテーブルに別の形の期待が並んでいなければ、期待するスキーマの形を持つどの表にも成り立つ（形以外のことは持ち込まない）
 
@@ -2342,7 +2077,7 @@ theorem preConforms_shape_only (E : List ExpectedTable) (db : Database) (h : Pre
     (e : ExpectedTable) (hE : ∀ e' ∈ E, e'.table = e.table → e'.schema = e.schema)
     (Q : Table → Prop)
     (hQ : ∀ db', PreConforms E db' → ∀ t, db' e.table = some t → Q t)
-    (t : Table) (ht : ∀ r ∈ t, Row.HasSchema r e.schema) : Q t := by
+    (t : Table) (ht : ∀ r ∈ t, r.Typed e.schema) : Q t := by
   refine hQ (withPre db e.table (some t)) ?_ t (by simp [withPre])
   intro e' he' pre hpre r hr
   by_cases hx : e'.table = e.table
@@ -2368,8 +2103,8 @@ theorem preConforms_shape_only (E : List ExpectedTable) (db : Database) (h : Pre
 * `name` — 意味を定めていない方式の名前（`m` はそうした方式ではない）。例: `insert_overwrite` -/
 theorem updated_keeps_schema (m : UpdateMethod) (s : Schema) (pre q t : Table)
     (hm : ∀ name, m ≠ .other name)
-    (hpre : ∀ r ∈ pre, Row.HasSchema r s) (hq : ∀ r ∈ q, Row.HasSchema r s)
-    (h : Updated m pre q (.success t)) : ∀ r ∈ t, Row.HasSchema r s := by
+    (hpre : ∀ r ∈ pre, r.Typed s) (hq : ∀ r ∈ q, r.Typed s)
+    (h : Updated m pre q (.success t)) : ∀ r ∈ t, r.Typed s := by
   intro r hr
   cases m with
   | append =>
@@ -2401,8 +2136,7 @@ theorem updated_keeps_schema (m : UpdateMethod) (s : Schema) (pre q t : Table)
 クエリと全件更新のクエリは、自分のテーブルを見せない入力で。増分クエリは、入力そのもので）の
 結果の行がスキーマ `s` に合い、更新方式に意味が定められていて、更新前の状態（テーブルがあれば）の
 行が `s` に合っていれば、成功した実行の後のテーブルの行は、どれも `s` に合う。クエリについての
-仮定は、この入力についてだけ置く（どの入力についても、ではない）。これを満たすことを、型付けと
-入力の適合から導くのが `exactNode_keeps_schema` である。
+仮定は、この入力についてだけ置く（どの入力についても、ではない）。
 
 変数:
 * `sem` — クエリの意味。例: GoogleSQL のクエリの意味
@@ -2416,14 +2150,14 @@ theorem updated_keeps_schema (m : UpdateMethod) (s : Schema) (pre q t : Table)
 theorem nodeSem_keeps_schema {α : Type} (sem : α → Semantics Database Table) (n : String)
     (P : NodeProgram α) (s : Schema) (db : Database)
     (hcreate : ∀ t, sem P.create (if P.incremental.isSome then dropTable db n else db) (.success t) →
-      ∀ r ∈ t, Row.HasSchema r s)
+      ∀ r ∈ t, r.Typed s)
     (hrefresh : ∀ inc, P.incremental = some inc → ∀ t,
-      sem (P.refreshQuery inc) (dropTable db n) (.success t) → ∀ r ∈ t, Row.HasSchema r s)
+      sem (P.refreshQuery inc) (dropTable db n) (.success t) → ∀ r ∈ t, r.Typed s)
     (hinc : ∀ inc pre, P.incremental = some inc → db n = some pre → ∀ t,
-      sem inc.query db (.success t) → ∀ r ∈ t, Row.HasSchema r s)
+      sem inc.query db (.success t) → ∀ r ∈ t, r.Typed s)
     (hm : P.methodSupported = true)
-    (hpre : ∀ pre, db n = some pre → ∀ r ∈ pre, Row.HasSchema r s)
-    (t : Table) (h : nodeSem sem n P db (.success t)) : ∀ r ∈ t, Row.HasSchema r s := by
+    (hpre : ∀ pre, db n = some pre → ∀ r ∈ pre, r.Typed s)
+    (t : Table) (h : nodeSem sem n P db (.success t)) : ∀ r ∈ t, r.Typed s := by
   unfold nodeSem at h
   cases hi : P.incremental with
   | none =>
@@ -2449,971 +2183,6 @@ theorem nodeSem_keeps_schema {α : Type} (sem : α → Semantics Database Table)
           intro name hname
           simp [NodeProgram.methodSupported, NodeProgram.unsupportedMethod, hi, hname] at hm
 
-section
-variable (env : Env) (hg : env.reg.Consistent)
-include hg
-
-/-- 題名: 登録簿が整合しているとき、入力がカタログに適合するなら、型の付いた、正確に扱える範囲のクエリの成功した結果の行は、型付けで求めた出力の型に合う
-
-補助定理: 関数の登録簿が整合しているとき、型の付いた、正確に扱える範囲のクエリを、カタログに適合する入力で評価して成功した
-結果の行は、型付けが与える出力の列の型の並びに合う。
-
-変数:
-* `q` — クエリ。例: `stg.orders` から 2 列を取り出すクエリ
-* `cat` — テーブルの列の型の表。例: `stg.orders` が INT64 の 2 列
-* `os` — 型付けが与える出力の列の型の並び。例: INT64 の 2 列
-* `k` — クエリが読むテーブルの列の型の並び。例: INT64 の 2 列
-* `db` — カタログに適合する入力。例: `stg.orders` に 2 行ある入力
-* `t` — クエリの結果。例: 2 行 -/
-theorem typedExact_schema (q : Query) (cat : Catalog) (os : Schema)
-    (ht : typeQ env.reg cat q = some os)
-    (hx : ∀ k, cat q.source = some k → q.ExactIn env.reg k)
-    (db : Database) (hc : Conforms cat db) (t : Table) (h : srcSem env q db (.success t)) :
-    ∀ r ∈ t, Row.HasSchema r os := by
-  unfold typeQ at ht
-  cases hk : cat q.source with
-  | none => simp [hk] at ht
-  | some k =>
-    simp only [hk] at ht
-    have hos : q.outSchema env.reg k = some os := by
-      by_cases hf : q.filter.typeOf env.reg k = some .bool
-      · simpa [hf] using ht
-      · simp [hf] at ht
-    obtain ⟨t', ht', hp⟩ := (node_char env hg q k (hx k hk) cat hk db hc _).1 h
-    cases ht'
-    intro r hr
-    exact stepExact_schema env hg q k os (hx k hk) cat hk hos db hc r (hp.mem_iff.2 hr)
-
-/-- 題名: 登録簿が整合しているとき、正確に扱える範囲の、型の付いた、更新方式に意味が定められているノードの 1 回の実行では、カタログにノード自身のテーブルが無く、入力がカタログに適合し既存のテーブルが期待する形なら、結果も期待する形である
-
-**One run of one node keeps the expected schema**: if the registry is consistent, the
-catalogue does not contain the node's own table, the input of the run has the schemas of
-the catalogue and the existing table has the expected schema, the table after the run —
-whichever run the code permits — has the expected schema again; for a well-typed node
-whose queries are in the exact fragment and whose update method has a meaning
-(`methodSupported`).
-
-**1 つのノードの 1 回の実行について: 関数の登録簿が整合していて、入力のテーブルがカタログの列の型に合い、既にあるテーブルが
-期待するスキーマに合っていれば、その実行（許されるどの実行でも）の後のテーブルも、同じスキーマに
-合っている。** 対象は、型付けに成功し
-（`typeNode`。出力の列は `os`）、どのクエリも正確に扱える範囲にあり、更新方式に意味が定められて
-いるノードである。成功した実行（初回の作成、全件更新、増分実行のどれでも）の後のテーブルの行は、
-どれも `os` に合う。クエリの結果がスキーマに合うことは、仮定ではなく、型付けの健全性
-（`stepExact_schema`）から導いている。したがって、実際のテーブルが期待するスキーマに合うことの
-外部での確認が要るのは、その実行の前の状態についてである。正確に扱える範囲の外のクエリ（並び順や
-件数の制限をモデルが定めないもの）については、この性質は証明していない。
-
-この定理が述べるのは、1 つのノードの 1 回の実行である。その実行の入力がカタログに適合すること
-（`Conforms cat db`）と、カタログがこのノード自身のテーブルを含まないこと（`cat n = none`）は
-仮定であり、この定理からは出ない。実行を繰り返したとき、または依存の順に並んだ閉包の全体で
-成り立つことを述べる定理（上流のノードの出力がカタログに適合することを含む持ち上げ）は、まだ
-無い: 繰り返しについては、各回の入力が適合することを別に示したうえで、この定理を回ごとに使う
-ことになる。また、`expectedTables_derived` が与えるのは型付けの事実であって `cat n = none` では
-ないので、期待するテーブルの一覧とこの定理をつなぐ定理も、まだ無い。
-
-変数:
-* `n` — ノードの名前。例: `mart.orders_current`
-* `P` — ノードの解決済みの定義。例: 作成のクエリと増分クエリを持つ定義
-* `cat` — その時点のカタログ（入力テーブルと、前のノードの出力の列。自分のテーブルは含まない）。
-  例: `stg.orders` が INT64 の 2 列
-* `os` — 期待する列の型の並び（作成のクエリの出力の列）。例: INT64 の 2 列
-* `q` — ノードのクエリの一つ（作成のクエリか全件更新のクエリ）。例: 作成のクエリ
-* `inc` — 増分実行のための宣言（あれば）。例: 増分クエリと方式「追加」
-* `k` — クエリが読むテーブルの列の型の並び。例: INT64 の 2 列
-* `db` — 入力のデータベース（更新前の状態を含む）。例: `mart.orders_current` に 2 行ある入力
-* `pre` — このノードのテーブルの更新前の内容（あれば）。例: その 2 行
-* `t` — 実行後のこのノードのテーブル。例: 3 行 -/
-theorem exactNode_keeps_schema (n : String) (P : NodeProgram Query) (cat : Catalog) (os : Schema)
-    (ht : typeNode env.reg cat n P = .ok os) (hn : cat n = none)
-    (hx : ∀ q, (q = P.create ∨ ∃ inc, P.incremental = some inc ∧ q = P.refreshQuery inc) →
-      ∀ k, cat q.source = some k → q.ExactIn env.reg k)
-    (hxi : ∀ inc, P.incremental = some inc →
-      ∀ k, (cat.set n os) inc.query.source = some k → inc.query.ExactIn env.reg k)
-    (hm : P.methodSupported = true)
-    (db : Database) (hc : Conforms cat db)
-    (hpre : ∀ pre, db n = some pre → ∀ r ∈ pre, Row.HasSchema r os)
-    (t : Table) (h : nodeSem (srcSem env) n P db (.success t)) : ∀ r ∈ t, Row.HasSchema r os := by
-  obtain ⟨hq, hinc⟩ := (typeNode_ok_iff env.reg cat n P os).1 ht
-  have hdrop : Conforms cat (dropTable db n) := by
-    intro x k hk
-    have hx' : x ≠ n := fun e => by rw [e, hn] at hk; cases hk
-    simpa [dropTable, withPre, hx'] using hc x k hk
-  refine nodeSem_keeps_schema (srcSem env) n P os db ?_ ?_ ?_ hm hpre t h
-  · intro t' h'
-    by_cases hi : P.incremental.isSome = true
-    · simp only [hi, ↓reduceIte] at h'
-      exact typedExact_schema env hg P.create cat os hq (hx _ (Or.inl rfl)) _ hdrop t' h'
-    · simp only [hi] at h'
-      exact typedExact_schema env hg P.create cat os hq (hx _ (Or.inl rfl)) _ hc t' h'
-  · intro inc hi t' h'
-    have hr : typeQ env.reg cat (P.refreshQuery inc) = some os := by
-      have := (hinc inc hi).2
-      unfold refreshTyped at this
-      unfold NodeProgram.refreshQuery
-      cases hrf : inc.refresh with
-      | none => simpa [hrf] using hq
-      | some r => simpa [hrf] using this
-    exact typedExact_schema env hg _ cat os hr (hx _ (Or.inr ⟨inc, hi, rfl⟩)) _ hdrop t' h'
-  · intro inc pre hi hdb t' h'
-    have hti : typeQ env.reg (cat.set n os) inc.query = some os := by
-      have := (hinc inc hi).1
-      simp only [incrementalTyped, Bool.and_eq_true, beq_iff_eq] at this
-      exact this.1
-    have hci : Conforms (cat.set n os) db := by
-      intro x k hk
-      by_cases hx' : x = n
-      · simp only [Catalog.set, hx', ↓reduceIte, Option.some.injEq] at hk
-        subst hk
-        exact ⟨pre, by rw [hx']; exact hdb, hpre pre hdb⟩
-      · simp only [Catalog.set, hx', ↓reduceIte] at hk
-        exact hc x k hk
-    exact typedExact_schema env hg inc.query _ os hti (hxi inc hi) db hci t' h'
-
 end
-
-/-! ## Tables and logical views in a closure
-
-A **table** holds the result of the evaluation of its query made when its node was run,
-and keeps it until it is rewritten. A **logical view** holds its query: running the node
-of a view evaluates nothing, and a node that reads the view evaluates the query of the
-view at that moment, on the database of that moment. So a view whose query would fail
-does not make the run fail by itself; the failure is a failure of the node that reads
-the view. A view may read views defined before it.
-
-* `ClosureNode` — a node of a closure: a table (`NodeProgram`) or a view (a query).
-* `readViews`, `withViews` — the meaning of a query read in the presence of view
-  definitions: the views first and then the query (`readViews`), and in addition the
-  failures of the query on the rows the views have without their filters.
-* `RunClosure`, `closureSem` — the run of a closure and its meaning for a target.
-* `closureSem_asTables` — for a closure without views this is exactly
-  `dagSem (nodeSem sem)`: every theorem about closures of tables stays usable.
-
-## The meaning of a closure for a target
-
-* **The target is a table**: its stored content after the run of the closure (views
-  upstream are evaluated when the tables that read them are run).
-* **The target is a view and every node of the closure is a view**: the evaluation of the
-  view on the input database. Nothing is stored, so the result is a function of one
-  database: the inputs at the time of the reference. A proposition that quantifies over
-  every input database that satisfies its premises therefore says "at every time of
-  reference at which the premises hold".
-* **The target is a view and the closure contains a table**: `closureSem` permits every
-  outcome (nothing can be concluded from it; such a target is refused by the product).
-  The meaning would need **two** input states: the inputs at the time the tables of the
-  closure were run (which fix the stored tables) and the inputs at the time of the
-  reference (on which the views are evaluated, together with the stored tables). A
-  definition over one database would silently assume that the inputs did not change
-  between the run and the reference; it is therefore not given.
-
-## What `withViews` does and does not say
-
-The engine runs a reader of a view as **one statement** with the query of the view in
-the place of the view, and may evaluate the expressions of that statement in any order.
-`withViews` says of it: the successful results are those of "the view first, then the
-reader"; the reader fails when the view fails, and may also fail when one of its own
-expressions fails on a row the view has **without its filter** (and without the filters
-of the views below it) — a row the filter drops is still a row on which the engine may
-evaluate the reader's expressions. This is the freedom the model of one statement gives
-to one statement (`Query.RowErr`, `Conn.Out`); `Pipeline.inlined_permitted`
-(`Flowtract.Pipeline.Inline`) proves, for one reader over one view of the exact fragment,
-that every outcome of the inlined statement is permitted. Not covered by a theorem: a
-chain of views (the definition removes every filter of the chain), and a view whose own
-filter can fail on a row a view below it drops when it is read without filters (such a
-view is outside the exact fragment and is refused).
-
-Every direct reference of a query to a view is one evaluation of the view, and a view
-that reads another view evaluates it on its own: two readers of one view do not share an
-evaluation. A query that names the same view several times (a self-join, which the
-supported fragment does not have: a query reads one table) would here get one evaluation
-for all its references to that view; that case is outside what the definition is used
-for. Views are listed latest first, and a view sees only the views defined before it. -/
-
-/-- A node of a closure: a table, or a logical view.
-
-意味: 閉包のノード 1 つ。テーブル（`table`。定義は `NodeProgram`。実行したときの評価結果を保持し、
-次に書き換えるまで保つ）か、論理ビュー（`view`。クエリの定義だけを保持し、参照されたときに、その
-時点のデータベースで評価される）。
-
-例: `ClosureNode.view (SELECT … FROM raw.orders)`。 -/
-inductive ClosureNode (α : Type) where
-  | table (P : NodeProgram α)
-  | view (q : α)
-  deriving DecidableEq
-
-/-- 意味: ノードが論理ビューかどうか。 -/
-def ClosureNode.isView {α : Type} : ClosureNode α → Bool
-  | .view _ => true
-  | .table _ => false
-
-/-- 意味: 型付けのために、ノードをテーブルの定義として見たもの。論理ビューは、そのクエリによる
-全件置換の定義として見る（出力の列は同じである）。意味論には使わない。 -/
-def ClosureNode.program {α : Type} : ClosureNode α → NodeProgram α
-  | .table P => P
-  | .view q => .table q
-
-/-- 意味: クエリが読むテーブル・ビューの名前。対応範囲のクエリは、1 つのテーブルを読む。
-
-例: `SELECT … FROM stg.orders` は `stg.orders`。 -/
-def queryReads (q : Query) : List String := [q.source]
-
-/-- 意味: クエリから WHERE の条件を外したもの（条件を、常に TRUE のリテラルに置き換える）。ビューの
-クエリについて、「ビューの絞り込みで落ちる行も含めた、ビューの行」を表すのに使う（`withViews`）。
-
-例: `SELECT order_id FROM raw.orders WHERE NOT is_cancelled` は `SELECT order_id FROM raw.orders`
-（条件は TRUE）になる。 -/
-def queryUnfiltered (q : Query) : Query := { q with filter := .lit .bool (Value.bool true) }
-
-/-- **A query evaluated after the views it reads, each view evaluated as written.**
-`views` lists the view definitions that exist at that moment, latest first. A view the
-query reads is evaluated first (with the views defined before it), on the database of
-that moment; its result stands under the name of the view while the query is evaluated.
-If the evaluation of the view fails or does not end, so does the query. A view the query
-does not read is not evaluated. This is one part of the meaning of a reader of views
-(`withViews`), not the whole of it: it never evaluates an expression of the reader on a
-row that the filter of a view dropped.
-
-意味: ビューの定義を、書かれたとおりに先に評価してから、クエリを評価したときの結果。`views` は、
-その時点で定義されているビュー（名前とクエリ）を、新しいものから順に並べたもの。クエリが読むビューは、
-その時点のデータベースで、先に評価する（そのビューより前に定義されたビューを使ってよい）。評価の
-結果を、ビューの名前のテーブルとして置いた上で、クエリを評価する。ビューの評価が失敗すれば、クエリも
-失敗する。クエリが読まないビューは評価しない。これは、ビューを読むクエリの意味（`withViews`）の
-一部であって、全部ではない: この評価では、ビューの絞り込みで落ちた行の上で、読む側の式が評価される
-ことがない。
-
-例: ビュー `stg.open`（`SELECT … FROM raw.orders WHERE …`）があるとき、
-`SELECT … FROM stg.open` は、その時点の `raw.orders` から `stg.open` の結果を求め、それを読む。 -/
-def readViews {α : Type} (sem : α → Semantics Database Table) (reads : α → List String) :
-    List (String × α) → α → Semantics Database Table
-  | [], a => sem a
-  | (v, av) :: earlier, a => fun db o =>
-    if v ∈ reads a then
-      ∃ ov, readViews sem reads earlier av db ov ∧
-        match ov with
-        | .success t => readViews sem reads earlier a (setTable db v t) o
-        | .failure => o = .failure
-        | .divergence => o = .divergence
-    else readViews sem reads earlier a db o
-
-/-- 意味: ビューの定義の一覧の、どのビューのクエリからも絞り込みを外したもの（`unf` が、クエリから
-絞り込みを外す操作。SQL のクエリでは `queryUnfiltered`）。
-
-例: `stg.open`（`… WHERE NOT is_cancelled`）の一覧は、`stg.open`（条件なし）の一覧になる。 -/
-def unfilteredViews {α : Type} (unf : α → α) (views : List (String × α)) : List (String × α) :=
-  views.map fun x => (x.1, unf x.2)
-
-/-- **The meaning of a query read in the presence of views.** `views` lists the view
-definitions that exist at that moment, latest first; `unf` removes the filter of a query
-(`queryUnfiltered`). For a query that reads the latest view, the permitted outcomes are
-
-* (A) the view is evaluated first (itself read through the views before it, with this
-  same meaning), on the database of that moment, and the query is evaluated with the
-  result under the name of the view; a failure of the view is a failure of the query;
-* (B) in addition **failure**, whenever the query fails on the rows the view has when
-  **no filter is applied** — the view's query without its filter, read through the views
-  before it without their filters (`readViews` on `unfilteredViews`).
-
-(B) is there because the engine does not evaluate a view first: it inlines the query of
-the view into its reader and may evaluate the expressions of the one statement in any
-order, so an expression of the reader may be evaluated, and fail, on a row that the
-filter of the view drops. The model of one statement says the same of one statement
-(`Query.RowErr`: an error of the select list on a row the filter drops; `Conn.Out`:
-`FALSE AND <error>` may be the error). (B) adds failures only: the successful results are
-those of (A). For one reader over one view of the exact fragment every outcome of the
-inlined statement is permitted (`inlined_permitted`). A view the query does not read is
-not evaluated.
-
-意味: ビューの定義があるときの、クエリの意味。`views` は、その時点で定義されているビュー（名前と
-クエリ）を、新しいものから順に並べたもの。`unf` は、クエリから絞り込みを外す操作
-（`queryUnfiltered`）。クエリがいちばん新しいビューを読むとき、許される結果は次の 2 つである。
-(A) そのビューを、その時点のデータベースで先に評価し（ビュー自身も、それより前のビューを、この同じ
-意味で読む）、結果をビューの名前のテーブルとして置いた上で、クエリを評価した結果。ビューの評価が
-失敗すれば、クエリも失敗する。(B) それに加えて、**絞り込みを適用しないときにビューが持つ行**（ビューの
-クエリから絞り込みを外し、それより前のビューも絞り込みを外して読んだ結果）の上でクエリが失敗するなら、
-**失敗**。(B) があるのは、実行エンジンがビューを先に評価するのではなく、ビューのクエリを読む側に
-展開して 1 つの文として実行し、その文の式をどの順で評価してもよいからである: 読む側の式が、ビューの
-絞り込みで落ちる行の上で評価されて失敗することがありうる（1 つの文のモデルも、1 つの文について同じ
-ことを言う）。(B) が加えるのは失敗だけで、成功した結果は (A) のものだけである。クエリが読まない
-ビューは評価しない。
-
-例: ビュー `stg.open`（`SELECT amount FROM raw.orders WHERE keep`）があるとき、
-`SELECT ABS(amount) FROM stg.open` は、`keep` が FALSE の行の `amount` で `ABS` があふれるなら、
-失敗してよい（その行は結果には現れないが、式が評価されうる）。 -/
-def withViews {α : Type} (sem : α → Semantics Database Table) (reads : α → List String)
-    (unf : α → α) : List (String × α) → α → Semantics Database Table
-  | [], a => sem a
-  | (v, av) :: earlier, a => fun db o =>
-    if v ∈ reads a then
-      (∃ ov, withViews sem reads unf earlier av db ov ∧
-        match ov with
-        | .success t => withViews sem reads unf earlier a (setTable db v t) o
-        | .failure => o = .failure
-        | .divergence => o = .divergence) ∨
-      (o = .failure ∧ ∃ tu,
-        readViews sem reads (unfilteredViews unf earlier) (unf av) db (.success tu) ∧
-          withViews sem reads unf earlier a (setTable db v tu) .failure)
-    else withViews sem reads unf earlier a db o
-
-/-- **The run of a closure of tables and views.** The nodes are run in the given order.
-A table node evaluates its definition on the database of that moment — reading the views
-defined so far through `withViews` — and replaces the table under its name. A view node
-evaluates nothing: its query joins the view definitions (`views`, latest first).
-
-意味: テーブルと論理ビューからなる閉包の実行。ノードを並び順に実行する。テーブルのノードは、
-その時点のデータベースで自分の定義を評価し（それまでに定義されたビューは `withViews` で読む）、
-自分の名前のテーブルを置き換える。失敗すれば全体が失敗する。ビューのノードは何も評価せず、その
-クエリがビューの定義の一覧に加わるだけである（クエリが失敗するビューがあっても、それだけでは
-実行は失敗しない）。
-
-例: ビュー `stg.open`、テーブル `mart.sales` の順の閉包。`stg.open` のノードでは何も評価されず、
-`mart.sales` のノードが `stg.open` を読むときに、その時点の入力で `stg.open` のクエリが評価される。 -/
-inductive RunClosure {α : Type} (sem : α → Semantics Database Table) (reads : α → List String)
-    (unf : α → α) :
-    List (String × α) → List (String × ClosureNode α) → Database → Outcome Database → Prop
-  | nil (views : List (String × α)) (db : Database) : RunClosure sem reads unf views [] db (.success db)
-  | table {views : List (String × α)} {n : String} {P : NodeProgram α}
-      {rest : List (String × ClosureNode α)} {db : Database} {t : Table} {o : Outcome Database} :
-      nodeSem (withViews sem reads unf views) n P db (.success t) →
-      RunClosure sem reads unf views rest (setTable db n t) o →
-      RunClosure sem reads unf views ((n, .table P) :: rest) db o
-  | tableFail {views : List (String × α)} {n : String} {P : NodeProgram α}
-      {rest : List (String × ClosureNode α)} {db : Database} :
-      nodeSem (withViews sem reads unf views) n P db .failure →
-      RunClosure sem reads unf views ((n, .table P) :: rest) db .failure
-  | tableDiverge {views : List (String × α)} {n : String} {P : NodeProgram α}
-      {rest : List (String × ClosureNode α)} {db : Database} :
-      nodeSem (withViews sem reads unf views) n P db .divergence →
-      RunClosure sem reads unf views ((n, .table P) :: rest) db .divergence
-  | view {views : List (String × α)} {n : String} {q : α}
-      {rest : List (String × ClosureNode α)} {db : Database} {o : Outcome Database} :
-      RunClosure sem reads unf ((n, q) :: views) rest db o →
-      RunClosure sem reads unf views ((n, .view q) :: rest) db o
-
-/-- 意味: 対象 `target` が閉包の中の論理ビューであるとき、そのクエリと、それより前に定義された
-ビューの一覧（新しいものから順）。対象がテーブルであるか、閉包に無ければ「なし」。`views` は、
-ここまでに見たビュー。
-
-例: ビュー `stg.open`、ビュー `mart.open_ids` の順の閉包で、対象 `mart.open_ids` なら、
-（`stg.open` の定義、`mart.open_ids` のクエリ）。 -/
-def viewTarget? {α : Type} : List (String × α) → List (String × ClosureNode α) → String →
-    Option (List (String × α) × α)
-  | _, [], _ => none
-  | views, (n, .table _) :: rest, target =>
-    if n = target then none else viewTarget? views rest target
-  | views, (n, .view q) :: rest, target =>
-    if n = target then some (views, q) else viewTarget? ((n, q) :: views) rest target
-
-/-- 意味: 対象についての閉包の意味（`closureSem`）が定義されている形かどうか。対象がテーブルで
-あるか（閉包に無い名前を含む）、対象が論理ビューで、閉包のノードがすべて論理ビューであること。
-対象が論理ビューで、閉包にテーブルがある形は、入力の状態が 2 つ要るので、対応範囲の外である。
-
-例: ビュー `stg.open` とテーブル `mart.sales` の閉包で、対象 `mart.sales` は true、対象 `stg.open`
-は false。 -/
-def targetSupported {α : Type} (nodes : List (String × ClosureNode α)) (target : String) : Bool :=
-  (viewTarget? ([] : List (String × α)) nodes target).isNone || nodes.all (·.2.isView)
-
-/-- **The meaning of a closure of tables and views for a target.**
-
-* The target is a table (or no node of the closure): the nodes are run in order
-  (`RunClosure`) and the table of the target is taken from the database after the run.
-* The target is a view and every node is a view: the evaluation of the view on the input
-  database, with the views defined before it (`withViews`). Nothing is stored.
-* The target is a view and the closure contains a table: every outcome is permitted, so
-  that nothing can be concluded (`targetSupported` is false; see the section text for the
-  two input states its meaning would need).
-
-意味: テーブルと論理ビューからなる閉包の、対象についての意味。対象がテーブルなら、ノードを並び順に
-実行した後の、対象のテーブルの内容（実行の途中で読まれるビューは、その時点で評価される）。対象が
-論理ビューで、閉包がビューだけなら、入力のデータベースでそのビューを評価した結果（何も保持されない
-ので、参照する時点の入力だけで決まる）。対象が論理ビューで、閉包にテーブルがあるときは、意味を
-定めない（どの結果も許す。何も結論できない）。その意味には、テーブルを実行した時点の入力と、ビューを
-参照する時点の入力の、2 つの状態が要る。
-
-例: ビュー `stg.open`、テーブル `mart.sales` の順の閉包で、対象 `mart.sales` について、入力
-`raw.orders` から得られる `mart.sales` の内容。 -/
-def closureSem {α : Type} (sem : α → Semantics Database Table) (reads : α → List String)
-    (unf : α → α) (nodes : List (String × ClosureNode α)) (target : String) : Semantics Database Table :=
-  match viewTarget? [] nodes target with
-  | none => fun db o => ∃ o', RunClosure sem reads unf [] nodes db o' ∧ output target o' = o
-  | some (views, q) =>
-    if nodes.all (·.2.isView) then withViews sem reads unf views q else fun _ _ => True
-
-/-- 意味: テーブルの定義だけの並びを、テーブルと論理ビューの閉包として見たもの（ビューは無い）。 -/
-def asTables {α : Type} (nodes : List (String × NodeProgram α)) : List (String × ClosureNode α) :=
-  nodes.map fun x => (x.1, .table x.2)
-
-theorem readViews_cons {α : Type} (sem : α → Semantics Database Table) (reads : α → List String)
-    (v : String) (av : α) (earlier : List (String × α)) (a : α) (db : Database)
-    (o : Outcome Table) :
-    readViews sem reads ((v, av) :: earlier) a db o ↔
-      if v ∈ reads a then
-        ∃ ov, readViews sem reads earlier av db ov ∧
-          match ov with
-          | .success t => readViews sem reads earlier a (setTable db v t) o
-          | .failure => o = .failure
-          | .divergence => o = .divergence
-      else readViews sem reads earlier a db o := Iff.rfl
-
-theorem withViews_nil {α : Type} (sem : α → Semantics Database Table) (reads : α → List String) (unf : α → α) :
-    withViews sem reads unf [] = sem := by
-  funext a
-  rfl
-
-theorem withViews_cons {α : Type} (sem : α → Semantics Database Table) (reads : α → List String)
-    (unf : α → α)
-    (v : String) (av : α) (earlier : List (String × α)) (a : α) (db : Database)
-    (o : Outcome Table) :
-    withViews sem reads unf ((v, av) :: earlier) a db o ↔
-      if v ∈ reads a then
-        (∃ ov, withViews sem reads unf earlier av db ov ∧
-          match ov with
-          | .success t => withViews sem reads unf earlier a (setTable db v t) o
-          | .failure => o = .failure
-          | .divergence => o = .divergence) ∨
-        (o = .failure ∧ ∃ tu,
-          readViews sem reads (unfilteredViews unf earlier) (unf av) db (.success tu) ∧
-            withViews sem reads unf earlier a (setTable db v tu) .failure)
-      else withViews sem reads unf earlier a db o := Iff.rfl
-
-theorem runClosure_table_iff {α : Type} (sem : α → Semantics Database Table)
-    (reads : α → List String) (unf : α → α) (views : List (String × α)) (n : String) (P : NodeProgram α)
-    (rest : List (String × ClosureNode α)) (db : Database) (o : Outcome Database) :
-    RunClosure sem reads unf views ((n, .table P) :: rest) db o ↔
-      (∃ t, nodeSem (withViews sem reads unf views) n P db (.success t) ∧
-        RunClosure sem reads unf views rest (setTable db n t) o) ∨
-      (o = .failure ∧ nodeSem (withViews sem reads unf views) n P db .failure) ∨
-      (o = .divergence ∧ nodeSem (withViews sem reads unf views) n P db .divergence) := by
-  constructor
-  · intro h
-    cases h with
-    | table hs hr => exact Or.inl ⟨_, hs, hr⟩
-    | tableFail hf => exact Or.inr (Or.inl ⟨rfl, hf⟩)
-    | tableDiverge hd => exact Or.inr (Or.inr ⟨rfl, hd⟩)
-  · rintro (⟨t, hs, hr⟩ | ⟨rfl, hf⟩ | ⟨rfl, hd⟩)
-    · exact .table hs hr
-    · exact .tableFail hf
-    · exact .tableDiverge hd
-
-theorem runClosure_view_iff {α : Type} (sem : α → Semantics Database Table)
-    (reads : α → List String) (unf : α → α) (views : List (String × α)) (n : String) (q : α)
-    (rest : List (String × ClosureNode α)) (db : Database) (o : Outcome Database) :
-    RunClosure sem reads unf views ((n, .view q) :: rest) db o ↔
-      RunClosure sem reads unf ((n, q) :: views) rest db o := by
-  constructor
-  · intro h
-    cases h with
-    | view hr => exact hr
-  · exact fun h => .view h
-
-theorem runClosure_asTables {α : Type} (sem : α → Semantics Database Table)
-    (reads : α → List String) (unf : α → α) : ∀ (nodes : List (String × NodeProgram α)) (db : Database)
-    (o : Outcome Database),
-    RunClosure sem reads unf [] (asTables nodes) db o ↔ RunDag (fun n P => nodeSem sem n P) nodes db o
-  | [], db, o => by
-    constructor
-    · intro h
-      cases h
-      exact .nil db
-    · intro h
-      cases h
-      exact .nil [] db
-  | (n, P) :: rest, db, o => by
-    have ih := fun db' => runClosure_asTables sem reads unf rest db' o
-    have hcons : asTables ((n, P) :: rest) = (n, .table P) :: asTables rest := rfl
-    rw [hcons, runClosure_table_iff, withViews_nil]
-    constructor
-    · rintro (⟨t, hs, hr⟩ | ⟨rfl, hf⟩ | ⟨rfl, hd⟩)
-      · exact .step hs ((ih _).1 hr)
-      · exact .fail hf
-      · exact .diverge hd
-    · intro h
-      cases h with
-      | step hs hr => exact Or.inl ⟨_, hs, (ih _).2 hr⟩
-      | fail hf => exact Or.inr (Or.inl ⟨rfl, hf⟩)
-      | diverge hd => exact Or.inr (Or.inr ⟨rfl, hd⟩)
-
-theorem viewTarget?_asTables {α : Type} (views : List (String × α)) (target : String) :
-    ∀ nodes : List (String × NodeProgram α), viewTarget? views (asTables nodes) target = none
-  | [] => rfl
-  | (n, P) :: rest => by
-    have hcons : asTables ((n, P) :: rest) = (n, .table P) :: asTables rest := rfl
-    rw [hcons]
-    simp only [viewTarget?]
-    split
-    · rfl
-    · exact viewTarget?_asTables views target rest
-
-/-- 題名: 論理ビューの無い閉包の意味は、テーブルだけのパイプラインの意味と同じ
-
-**論理ビューの無い閉包では、テーブルと論理ビューを区別した意味は、これまでのパイプラインの
-意味（`dagSem` と `nodeSem`）とまったく同じである。** したがって、テーブルだけの閉包についての
-定理と証明は、そのまま使える。
-
-変数:
-* `sem` — クエリの意味。例: `GoogleSql.srcSem env`
-* `reads` — クエリが読むテーブルの名前。例: `queryReads`
-* `nodes` — テーブルの定義の並び（依存の順）。例: `stg.orders` と `mart.sales`
-* `target` — 対象のテーブルの名前。例: `mart.sales` -/
-theorem closureSem_asTables {α : Type} (sem : α → Semantics Database Table)
-    (reads : α → List String) (unf : α → α) (nodes : List (String × NodeProgram α)) (target : String) :
-    closureSem sem reads unf (asTables nodes) target = dagSem (fun n P => nodeSem sem n P) nodes target := by
-  funext db o
-  simp only [closureSem, viewTarget?_asTables, dagSem]
-  apply propext
-  constructor
-  · rintro ⟨o', h, ho⟩
-    exact ⟨o', (runClosure_asTables sem reads unf nodes db o').1 h, ho⟩
-  · rintro ⟨o', h, ho⟩
-    exact ⟨o', (runClosure_asTables sem reads unf nodes db o').2 h, ho⟩
-
-/-- 題名: クエリが読まない最も新しいビューは、そのクエリの意味を変えない
-
-**クエリが読まないビューは、評価されない（その定義は、クエリの結果に関わらない）。** いちばん
-新しいビューをクエリが読まなければ、そのビューの定義があっても無くても、クエリの意味は同じである。
-とくに、クエリが失敗するビューがあっても、それを読まないクエリは、そのために失敗しない。
-
-変数:
-* `sem` — クエリの意味。例: `GoogleSql.srcSem env`
-* `reads` — クエリが読むテーブルの名前。例: `queryReads`
-* `v`、`av` — いちばん新しいビューの名前とクエリ。例: `stg.broken` と、必ず失敗するクエリ
-* `earlier` — それより前に定義されたビュー。例: `stg.open`
-* `a` — 評価するクエリ。例: `SELECT … FROM stg.open` -/
-theorem withViews_unread {α : Type} (sem : α → Semantics Database Table)
-    (reads : α → List String) (unf : α → α) (v : String) (av : α) (earlier : List (String × α)) (a : α)
-    (h : v ∉ reads a) :
-    withViews sem reads unf ((v, av) :: earlier) a = withViews sem reads unf earlier a := by
-  funext db o
-  simp only [withViews, h, ite_false]
-
-/-- 題名: 最も新しいビューを読むクエリは、そのビューの評価が失敗し得るなら失敗し得る
-
-**ビューを読むクエリは、ビューのクエリが失敗するなら、失敗しうる。** クエリがいちばん新しい
-ビューを読み、そのビューの評価（その時点のデータベースで、それより前のビューを使う）が失敗を
-許すなら、クエリの失敗も許される。ビューの失敗は、ビューのノードの実行ではなく、それを読む側の
-失敗である。
-
-変数:
-* `v`、`av` — ビューの名前とクエリ。例: `stg.open` と、ある行で失敗しうるクエリ
-* `earlier` — それより前に定義されたビュー
-* `a` — ビューを読むクエリ。例: `SELECT … FROM stg.open`
-* `db` — その時点のデータベース -/
-theorem withViews_view_failure {α : Type} (sem : α → Semantics Database Table)
-    (reads : α → List String) (unf : α → α) (v : String) (av : α) (earlier : List (String × α)) (a : α)
-    (db : Database) (h : v ∈ reads a) (hf : withViews sem reads unf earlier av db .failure) :
-    withViews sem reads unf ((v, av) :: earlier) a db .failure := by
-  simp only [withViews, h, ite_true]
-  exact Or.inl ⟨.failure, hf, trivial⟩
-
-/-- 意味: テーブルと論理ビューからなる閉包の全体を型付けする。論理ビューも、そのクエリを、その
-時点のカタログ（入力テーブルと、前のノードの出力の列）のもとで型付けし、出力の列をカタログに
-加える（`typeDag` に、ビューを全件置換の定義として渡す）。
-
-例: ビュー `stg.open`（INT64 の 1 列）の後のノードは、`stg.open` を INT64 の 1 列として読む。 -/
-def typeClosure (g : Registry) (cat : Catalog) (nodes : List (String × ClosureNode Query)) :
-    Option Catalog :=
-  typeDag g cat (nodes.map fun x => (x.1, x.2.program))
-
-/-! ### Views whose query cannot fail
-
-`withViews` evaluates the query of a view first and its reader on the result, and makes a
-failure of the view's query a failure of the reader. For a view whose query **can fail**
-that is too narrow: real BigQuery was observed (a finite number of cases) to run a reader
-successfully although an expression of the view's select list fails on some row — when
-the reader does not select that column, or its WHERE drops that row (the view is inlined
-and pruned). A model that forbids a run the engine can make would let statements about
-successful runs hold vacuously. Therefore:
-
-* **No meaning is claimed for a view whose query may fail.** The product refuses a
-  closure that contains such a view (`inexactView?`; outside the supported range).
-* A view is supported when its query, read through the views before it, is in the
-  **exact fragment** (`GoogleSql.Query.ExactIn`: well typed, every call an entry of the registry
-  that never fails) — `exactOut`. On a database that has the tables of the catalog with
-  their schemas, such a view has exactly one outcome up to row order, a success
-  (`exactView_read`), so "the view at the moment it is read" is well defined.
-
-**Trust boundary.** That a successful run of a reader of a view whose query cannot fail
-returns the rows of the view's query followed by the reader is assumed; it was observed
-in a finite number of cases and is not proved. That the reader may fail exactly when the
-view's query fails or one of the reader's expressions fails on a row of the view without
-the filters of the views (`withViews`) is assumed as well: the first half is the freedom
-of evaluation order of one statement, the second half ("in no other case") was neither
-proved nor observed. A reader of a view of the exact fragment can still fail when a
-table the view reads is absent; the model then fails too. A reader that is itself in
-the exact fragment cannot fail on typed rows, with or without the filters
-(`exactView_read`). -/
-
-/-- 意味: クエリ `a` を、ビューの定義 `views`（新しいものから順）のもとで読むときに、`a` と、`a` が
-（直接・間接に）読むビューのクエリがすべて、失敗しない範囲（`GoogleSql.Query.ExactIn`）にあれば、`a` の
-出力の列の型。そうでなければ「なし」。`cat` は、その時点でデータを持つテーブルの列の型。評価の順は
-`withViews` と同じである。
-
-例: ビュー `stg.open`（`SELECT order_id FROM raw.orders WHERE NOT is_cancelled`）は失敗しない範囲に
-ある。`SELECT amount + 1 …` を含むビューは、`+` があふれて失敗しうるので「なし」。 -/
-def exactOut (g : Registry) : Catalog → List (String × Query) → Query → Option Schema
-  | cat, [], a =>
-    match cat a.source with
-    | some s => if a.exactB g s then a.outSchema g s else none
-    | none => none
-  | cat, (v, qv) :: earlier, a =>
-    if v ∈ queryReads a then
-      match exactOut g cat earlier qv with
-      | some os => exactOut g (cat.set v os) earlier a
-      | none => none
-    else exactOut g cat earlier a
-
-theorem queryUnfiltered_exactIn {g : Registry} {q : Query} {k : Schema} (hq : q.ExactIn g k) :
-    (queryUnfiltered q).ExactIn g k := by
-  have ht : Value.HasType (Value.bool true) .bool := Value.ofBool_hasType (some true)
-  exact ⟨hq.1, by simp [queryUnfiltered, Expr.typeOf, ht], rfl, hq.2.2.2.1, hq.2.2.2.2⟩
-
-/-- Removing the filters keeps a query and the views it reads in the exact fragment, with
-the same output columns. -/
-theorem exactOut_unfiltered (g : Registry) :
-    ∀ (views : List (String × Query)) (a : Query) (cat : Catalog) (os : Schema),
-    exactOut g cat views a = some os →
-      exactOut g cat (unfilteredViews queryUnfiltered views) a = some os ∧
-      exactOut g cat (unfilteredViews queryUnfiltered views) (queryUnfiltered a) = some os
-  | [], a, cat, os, h => by
-    refine ⟨h, ?_⟩
-    simp only [exactOut] at h
-    simp only [unfilteredViews, List.map_nil, exactOut]
-    have hsrc : (queryUnfiltered a).source = a.source := rfl
-    rw [hsrc]
-    cases hk : cat a.source with
-    | none => simp [hk] at h
-    | some k =>
-      simp only [hk] at h ⊢
-      by_cases hx : a.exactB g k = true
-      · simp only [hx, ↓reduceIte] at h
-        have hu := (Query.exactB_iff _ _ _).2 (queryUnfiltered_exactIn ((Query.exactB_iff _ _ _).1 hx))
-        simp only [hu, ↓reduceIte]
-        exact h
-      · simp [hx] at h
-  | (v, qv) :: earlier, a, cat, os, h => by
-    simp only [exactOut] at h
-    have hcons : unfilteredViews queryUnfiltered ((v, qv) :: earlier) =
-        (v, queryUnfiltered qv) :: unfilteredViews queryUnfiltered earlier := rfl
-    have hreads : queryReads (queryUnfiltered a) = queryReads a := rfl
-    rw [hcons]
-    simp only [exactOut, hreads]
-    by_cases hread : v ∈ queryReads a
-    · simp only [hread, ↓reduceIte] at h ⊢
-      cases hv : exactOut g cat earlier qv with
-      | none => simp [hv] at h
-      | some osv =>
-        simp only [hv] at h
-        rw [(exactOut_unfiltered g earlier qv cat osv hv).2]
-        exact exactOut_unfiltered g earlier a (cat.set v osv) os h
-    · simp only [hread, ↓reduceIte] at h ⊢
-      exact exactOut_unfiltered g earlier a cat os h
-
-/-- A query of the exact fragment evaluated after the views it reads (`readViews`): every
-outcome is a success with rows of the output columns. -/
-theorem exactRead_success (env : Env) (hg : env.reg.Consistent) :
-    ∀ (views : List (String × Query)) (a : Query) (cat : Catalog) (os : Schema),
-    exactOut env.reg cat views a = some os → ∀ db, Conforms cat db →
-    ∀ o, readViews (srcSem env) queryReads views a db o →
-      ∃ t, o = .success t ∧ ∀ r ∈ t, Row.HasSchema r os
-  | [], a, cat, os, h, db, hc => by
-    simp only [exactOut] at h
-    cases hk : cat a.source with
-    | none => simp [hk] at h
-    | some k =>
-      simp only [hk] at h
-      by_cases hx : a.exactB env.reg k = true
-      · simp only [hx, ↓reduceIte] at h
-        have hq := (Query.exactB_iff _ _ _).1 hx
-        have hch := node_char env hg a k hq cat hk
-        intro o ho
-        obtain ⟨t, rfl, hp⟩ := (hch db hc o).1 ho
-        exact ⟨t, rfl, fun r hr =>
-          stepExact_schema env hg a k os hq cat hk h db hc r (hp.mem_iff.2 hr)⟩
-      · simp [hx] at h
-  | (v, qv) :: earlier, a, cat, os, h, db, hc => by
-    simp only [exactOut] at h
-    by_cases hread : v ∈ queryReads a
-    · simp only [hread, ↓reduceIte] at h
-      cases hv : exactOut env.reg cat earlier qv with
-      | none => simp [hv] at h
-      | some osv =>
-        simp only [hv] at h
-        intro o ho
-        rw [readViews_cons] at ho
-        simp only [hread, ↓reduceIte] at ho
-        obtain ⟨ov, h1, h2⟩ := ho
-        obtain ⟨t1, rfl, hsch⟩ := exactRead_success env hg earlier qv cat osv hv db hc ov h1
-        exact exactRead_success env hg earlier a (cat.set v osv) os h (setTable db v t1)
-          (conforms_set v hc hsch) o h2
-    · simp only [hread, ↓reduceIte] at h
-      intro o ho
-      rw [readViews_cons] at ho
-      simp only [hread, ↓reduceIte] at ho
-      exact exactRead_success env hg earlier a cat os h db hc o ho
-
-/-- 題名: 登録簿が整合しているとき、読むビューも含めて失敗し得ないクエリは、カタログに適合するどの入力でも、読まれる時点で行の順を除きただ1つの成功の結果を持つ
-
-**関数の登録簿が整合しているとき、失敗しない範囲のビューは、読まれる時点で、行の並び順を除いてただ 1 つの結果（成功）を持つ。**
-クエリ `a` と、`a` が読むビューのクエリがすべて失敗しない範囲にあり（`exactOut`）、データベースが
-カタログのテーブルをその列の型で持つとき: `a` をビューを通して評価すると、成功する結果があり、
-許される結果はどれも成功で、その行は出力の列の型を持ち、行の並び順だけが違う 2 つのデータベースで
-成功した 2 つの結果は、行の並び順だけが違う。したがって「読まれる時点のビューの内容」が定まる。
-
-変数:
-* `env` — 実行環境（関数レジストリは整合している）。例: 中核の関数のレジストリ
-* `views` — それまでに定義されたビュー（新しいものから順）。例: `stg.open`
-* `a` — 読むクエリ（ビューのクエリ）。例: `SELECT order_id FROM stg.open`
-* `cat` — その時点でデータを持つテーブルの列の型。例: `raw.orders` の 4 列
-* `os` — `a` の出力の列の型。例: （INT64）
-* `db`、`db'` — その時点のデータベースと、行の並び順だけが違うデータベース -/
-theorem exactView_read (env : Env) (hg : env.reg.Consistent) :
-    ∀ (views : List (String × Query)) (a : Query) (cat : Catalog) (os : Schema),
-    exactOut env.reg cat views a = some os → ∀ db, Conforms cat db →
-    (∃ t, withViews (srcSem env) queryReads queryUnfiltered views a db (.success t)) ∧
-    (∀ o, withViews (srcSem env) queryReads queryUnfiltered views a db o →
-      ∃ t, o = .success t ∧ ∀ r ∈ t, Row.HasSchema r os) ∧
-    (∀ db' t t', DbEq db db' → withViews (srcSem env) queryReads queryUnfiltered views a db (.success t) →
-      withViews (srcSem env) queryReads queryUnfiltered views a db' (.success t') → List.Perm t t')
-  | [], a, cat, os, h, db, hc => by
-    simp only [exactOut] at h
-    cases hk : cat a.source with
-    | none => simp [hk] at h
-    | some k =>
-      simp only [hk] at h
-      by_cases hx : a.exactB env.reg k = true
-      · simp only [hx, ↓reduceIte] at h
-        have hq := (Query.exactB_iff _ _ _).1 hx
-        have hch := node_char env hg a k hq cat hk
-        refine ⟨⟨_, (hch db hc _).2 ⟨_, rfl, List.Perm.refl _⟩⟩, ?_, ?_⟩
-        · intro o ho
-          obtain ⟨t, rfl, hp⟩ := (hch db hc o).1 ho
-          exact ⟨t, rfl, fun r hr =>
-            stepExact_schema env hg a k os hq cat hk h db hc r (hp.mem_iff.2 hr)⟩
-        · intro db' t t' he h1 h2
-          obtain ⟨_, h1e, hp1⟩ := (hch db hc _).1 h1
-          obtain ⟨_, h2e, hp2⟩ := (hch db' (conforms_of_dbEq hc he) _).1 h2
-          cases h1e
-          cases h2e
-          exact hp1.symm.trans ((stepExact_perm env a k cat hk db db' hc he).trans hp2)
-      · simp [hx] at h
-  | (v, qv) :: earlier, a, cat, os, h, db, hc => by
-    simp only [exactOut] at h
-    by_cases hread : v ∈ queryReads a
-    · simp only [hread, ↓reduceIte] at h
-      cases hv : exactOut env.reg cat earlier qv with
-      | none => simp [hv] at h
-      | some osv =>
-        simp only [hv] at h
-        obtain ⟨⟨tv, htv⟩, hvall, hvperm⟩ := exactView_read env hg earlier qv cat osv hv db hc
-        have iha := fun (d : Database) (t : Table) (hd : Conforms cat d)
-            (ht : ∀ r ∈ t, Row.HasSchema r osv) =>
-          exactView_read env hg earlier a (cat.set v osv) os h (setTable d v t)
-            (conforms_set v hd ht)
-        have hunf : ∀ (d : Database), Conforms cat d → ∀ tu,
-            readViews (srcSem env) queryReads (unfilteredViews queryUnfiltered earlier)
-              (queryUnfiltered qv) d (.success tu) →
-            ¬ withViews (srcSem env) queryReads queryUnfiltered earlier a (setTable d v tu)
-              .failure := by
-          intro d hd tu htu hfail
-          obtain ⟨_, hteq, htsch⟩ := exactRead_success env hg _ _ cat osv
-            (exactOut_unfiltered env.reg earlier qv cat osv hv).2 d hd _ htu
-          cases hteq
-          obtain ⟨_, hne, -⟩ := (iha d tu hd htsch).2.1 _ hfail
-          cases hne
-        refine ⟨?_, ?_, ?_⟩
-        · obtain ⟨_, hteq, htsch⟩ := hvall _ htv
-          cases hteq
-          obtain ⟨⟨t, ht⟩, -, -⟩ := iha db tv hc htsch
-          refine ⟨t, (withViews_cons _ _ _ _ _ _ _ _ _).2 ?_⟩
-          simp only [hread, ↓reduceIte]
-          exact Or.inl ⟨.success tv, htv, ht⟩
-        · intro o ho
-          rw [withViews_cons] at ho
-          simp only [hread, ↓reduceIte] at ho
-          rcases ho with ⟨ov, h1, h2⟩ | ⟨-, tu, htu, hfail⟩
-          · obtain ⟨t1, rfl, hsch⟩ := hvall ov h1
-            exact (iha db t1 hc hsch).2.1 o h2
-          · exact absurd hfail (hunf db hc tu htu)
-        · intro db' t t' he h1 h2
-          rw [withViews_cons] at h1 h2
-          simp only [hread, ↓reduceIte] at h1 h2
-          rcases h1 with ⟨ov, a1, b1⟩ | ⟨hne, -⟩
-          rotate_left
-          · cases hne
-          rcases h2 with ⟨ov', a2, b2⟩ | ⟨hne, -⟩
-          rotate_left
-          · cases hne
-          have hc' := conforms_of_dbEq hc he
-          obtain ⟨-, hvall', -⟩ := exactView_read env hg earlier qv cat osv hv db' hc'
-          obtain ⟨t1, rfl, hs1⟩ := hvall ov a1
-          obtain ⟨t2, rfl, -⟩ := hvall' ov' a2
-          have hp := hvperm db' t1 t2 he a1 a2
-          exact (iha db t1 hc hs1).2.2 (setTable db' v t2) t t' (dbEq_set v he hp) b1 b2
-    · simp only [hread, ↓reduceIte] at h
-      rw [withViews_unread _ _ _ v qv earlier a hread]
-      exact exactView_read env hg earlier a cat os h db hc
-
-/-- 意味: テーブルと論理ビューの閉包の全体が、失敗しない範囲にあること。テーブルのノードは全件置換で、
-その作成のクエリを、それまでに定義されたビューを通して読んだものが失敗しない範囲（`exactOut`）にある。
-ビューのクエリも、それより前のビューを通して読んだものがその範囲にある。`cat` は、その時点でデータを
-持つテーブルの列の型、`views` は、それまでに定義されたビュー。
-
-例: ビュー `stg.open`（絞り込みだけ）と、それを読むテーブル `mart.sales`（列の選択だけ）の閉包。 -/
-def exactClosure (g : Registry) :
-    Catalog → List (String × Query) → List (String × ClosureNode Query) → Bool
-  | _, _, [] => true
-  | cat, views, (n, .table P) :: rest =>
-    P.incremental.isNone &&
-      match exactOut g cat views P.create with
-      | some os => exactClosure g (cat.set n os) views rest
-      | none => false
-  | cat, views, (n, .view q) :: rest =>
-    (exactOut g cat views q).isSome && exactClosure g cat ((n, q) :: views) rest
-
-/-- 題名: 登録簿が整合しているとき、失敗し得ないクエリだけからなるテーブルと論理ビューの閉包は、カタログに適合するどの入力でも必ず成功し、結果は行の順を除いて 1 つに決まる
-
-**関数の登録簿が整合していて、閉包の全体が失敗しない範囲にある（`exactClosure`）とき、カタログに
-適合するどの入力でも、閉包の実行には成功する結果がある。その入力と、行の並び順だけが違う入力に対する
-どの 2 つの実行も、ともに成功し、実行の後のデータベースは行の並び順だけが違う。** テーブルと論理
-ビューを区別した閉包の意味（`RunClosure`）についての定理であり、テーブルがビューを読む閉包も含む。
-
-変数:
-* `env` — 実行環境（関数レジストリは整合している）。例: 中核の関数のレジストリ
-* `nodes` — 依存の順に並んだ閉包のノード。例: ビュー `stg.open`、テーブル `mart.sales`
-* `cat` — その時点でデータを持つテーブルの列の型。例: `raw.orders` の 4 列
-* `views` — それまでに定義されたビュー。例: 無し
-* `db`、`db'` — 入力のデータベースと、行の並び順だけが違うデータベース
-* `o`、`o'` — それぞれの実行の結果。例: 成功 -/
-theorem exactClosure_run_det (env : Env) (hg : env.reg.Consistent) :
-    ∀ (nodes : List (String × ClosureNode Query)) (cat : Catalog) (views : List (String × Query)),
-    exactClosure env.reg cat views nodes = true → ∀ db, Conforms cat db →
-    (∃ d, RunClosure (srcSem env) queryReads queryUnfiltered views nodes db (.success d)) ∧
-    ∀ db' o o', DbEq db db' →
-      RunClosure (srcSem env) queryReads queryUnfiltered views nodes db o →
-      RunClosure (srcSem env) queryReads queryUnfiltered views nodes db' o' →
-      ∃ d d', o = .success d ∧ o' = .success d' ∧ DbEq d d'
-  | [], cat, views, _, db, _ => by
-    refine ⟨⟨db, .nil views db⟩, fun db' o o' he h1 h2 => ?_⟩
-    cases h1
-    cases h2
-    exact ⟨_, _, rfl, rfl, he⟩
-  | (n, .view q) :: rest, cat, views, h, db, hc => by
-    simp only [exactClosure, Bool.and_eq_true] at h
-    obtain ⟨⟨d, hd⟩, hdet⟩ := exactClosure_run_det env hg rest cat _ h.2 db hc
-    refine ⟨⟨d, .view hd⟩, fun db' o o' he h1 h2 => ?_⟩
-    cases h1 with
-    | view h1 =>
-      cases h2 with
-      | view h2 => exact hdet db' o o' he h1 h2
-  | (n, .table P) :: rest, cat, views, h, db, hc => by
-    simp only [exactClosure, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
-    obtain ⟨hinc, h⟩ := h
-    cases ho : exactOut env.reg cat views P.create with
-    | none => simp [ho] at h
-    | some os =>
-      simp only [ho] at h
-      obtain ⟨⟨t, ht⟩, hall, hperm⟩ := exactView_read env hg views P.create cat os ho db hc
-      have hnode : ∀ d o, nodeSem (withViews (srcSem env) queryReads queryUnfiltered views) n P d o ↔
-          withViews (srcSem env) queryReads queryUnfiltered views P.create d o := by
-        intro d o
-        simp [nodeSem, hinc]
-      obtain ⟨_, he0, hs⟩ := hall _ ht
-      cases he0
-      have key := fun (u : Table) (hu : ∀ r ∈ u, Row.HasSchema r os) =>
-        exactClosure_run_det env hg rest (cat.set n os) views h (setTable db n u)
-          (conforms_set n hc hu)
-      obtain ⟨d, hd⟩ := (key t hs).1
-      refine ⟨⟨d, .table ((hnode _ _).2 ht) hd⟩, fun db' o o' he h1 h2 => ?_⟩
-      have hall' := (exactView_read env hg views P.create cat os ho db'
-        (conforms_of_dbEq hc he)).2.1
-      cases h1 with
-      | table hs1 hr1 =>
-        obtain ⟨_, e1, hs1'⟩ := hall _ ((hnode _ _).1 hs1)
-        cases e1
-        cases h2 with
-        | table hs2 hr2 =>
-          have hp := hperm db' _ _ he ((hnode _ _).1 hs1) ((hnode _ _).1 hs2)
-          exact (key _ hs1').2 _ o o' (dbEq_set n he hp) hr1 hr2
-        | tableFail hf => obtain ⟨_, e, _⟩ := hall' _ ((hnode _ _).1 hf); cases e
-        | tableDiverge hf => obtain ⟨_, e, _⟩ := hall' _ ((hnode _ _).1 hf); cases e
-      | tableFail hf => obtain ⟨_, e, _⟩ := hall _ ((hnode _ _).1 hf); cases e
-      | tableDiverge hf => obtain ⟨_, e, _⟩ := hall _ ((hnode _ _).1 hf); cases e
-
-/-- 意味: 閉包の中で、クエリが失敗しうる（失敗しない範囲 `exactOut` に無い）最初の論理ビューの
-名前。無ければ「なし」。`typed` は閉包の全体を型付けした後のカタログ（テーブルのノードの出力の列の
-型を得るために使う）、`cat` はその時点でデータを持つテーブルの列の型、`views` はそれまでに定義された
-ビュー。出力の列の型が分からないテーブルのノードがあれば、その名前を返す。
-
-例: `SELECT amount + 1 AS a FROM raw.orders` を定義とするビュー `stg.plus` があれば `stg.plus`。 -/
-def inexactView? (g : Registry) (typed : Catalog) :
-    Catalog → List (String × Query) → List (String × ClosureNode Query) → Option String
-  | _, _, [] => none
-  | cat, views, (n, .table _) :: rest =>
-    match typed n with
-    | some os => inexactView? g typed (cat.set n os) views rest
-    | none => some n
-  | cat, views, (n, .view q) :: rest =>
-    if (exactOut g cat views q).isSome then inexactView? g typed cat ((n, q) :: views) rest
-    else some n
-
-theorem exactOut_of_viewTarget (g : Registry) (typed : Catalog) (target : String)
-    (vs : List (String × Query)) (q : Query) :
-    ∀ (nodes : List (String × ClosureNode Query)) (cat : Catalog) (views : List (String × Query)),
-    inexactView? g typed cat views nodes = none → nodes.all (·.2.isView) = true →
-    viewTarget? views nodes target = some (vs, q) → (exactOut g cat vs q).isSome = true
-  | [], _, _, _, _, h => by cases h
-  | (n, .table P) :: rest, _, _, _, hall, _ => by
-    simp [ClosureNode.isView] at hall
-  | (n, .view q') :: rest, cat, views, hx, hall, h => by
-    simp only [inexactView?] at hx
-    simp only [List.all_cons, Bool.and_eq_true] at hall
-    simp only [viewTarget?] at h
-    by_cases he : (exactOut g cat views q').isSome = true
-    · simp only [he, ↓reduceIte] at hx
-      split at h
-      · simp only [Option.some.injEq, Prod.mk.injEq] at h
-        obtain ⟨rfl, rfl⟩ := h
-        exact he
-      · exact exactOut_of_viewTarget g typed target vs q rest cat _ hx hall.2 h
-    · simp [he] at hx
-
-/-- 題名: 登録簿が整合しているとき、論理ビューだけの閉包でどのビューも失敗し得ず対象がビューなら、カタログに適合するどの入力でも、対象のビューは行の順を除きただ1つの成功の結果を持つ
-
-**関数の登録簿が整合していて、論理ビューだけの閉包で、どのビューのクエリも失敗しない範囲にあり、対象がビューであるとき、対象のビューの意味は、
-行の並び順を除いてただ 1 つの結果（成功）である。** 入力のデータベースがカタログのテーブルをその列の
-型で持つなら、対象のビューを評価した結果が存在し、許される結果はどれも成功で、成功した 2 つの結果は
-行の並び順だけが違う。参照する時点の入力ごとに、ビューの内容が定まる。
-
-変数:
-* `env` — 実行環境（関数レジストリは整合している）
-* `typed` — 閉包の全体を型付けした後のカタログ（ビューだけの閉包では使われない）
-* `cat` — 入力テーブルの列の型。例: `raw.orders` の 4 列
-* `nodes` — 論理ビューだけの閉包（依存の順）。例: `stg.open` と `mart.open_ids`
-* `target` — 対象のビューの名前。例: `mart.open_ids`
-* `db` — 参照する時点の入力のデータベース -/
-theorem closureSem_views_exact (env : Env) (hg : env.reg.Consistent) (typed cat : Catalog)
-    (nodes : List (String × ClosureNode Query)) (target : String)
-    (hx : inexactView? env.reg typed cat [] nodes = none)
-    (hall : nodes.all (·.2.isView) = true)
-    (hv : (viewTarget? ([] : List (String × Query)) nodes target).isSome = true)
-    (db : Database) (hc : Conforms cat db) :
-    (∃ t, closureSem (srcSem env) queryReads queryUnfiltered nodes target db (.success t)) ∧
-    (∀ o, closureSem (srcSem env) queryReads queryUnfiltered nodes target db o → ∃ t, o = .success t) ∧
-    (∀ t t', closureSem (srcSem env) queryReads queryUnfiltered nodes target db (.success t) →
-      closureSem (srcSem env) queryReads queryUnfiltered nodes target db (.success t') → List.Perm t t') := by
-  obtain ⟨p, hp⟩ := Option.isSome_iff_exists.1 hv
-  obtain ⟨vs, q⟩ := p
-  obtain ⟨os, hos⟩ := Option.isSome_iff_exists.1
-    (exactOut_of_viewTarget env.reg typed target vs q nodes cat [] hx hall hp)
-  obtain ⟨h1, h2, h3⟩ := exactView_read env hg vs q cat os hos db hc
-  have hsem : closureSem (srcSem env) queryReads queryUnfiltered nodes target =
-      withViews (srcSem env) queryReads queryUnfiltered vs q := by
-    simp only [closureSem, hp, hall, ↓reduceIte]
-  rw [hsem]
-  exact ⟨h1, fun o ho => (h2 o ho).imp fun _ h => h.1, fun t t' => h3 db t t' (DbEq.refl db)⟩
-
-/-- 意味: 元のテーブル `src` の 0 番目の列だけを、すべての行について取り出すクエリ。例に使う。
-
-例: `keepAll "raw.orders"` は、`raw.orders` の各行の 0 番目の列からなるテーブルを作る。 -/
-def keepAll (src : String) : Query :=
-  { source := src, select := [.col 0], filter := .lit .bool (Value.bool true) }
 
 end Flowtract.Pipeline

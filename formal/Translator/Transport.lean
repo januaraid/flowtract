@@ -6,7 +6,7 @@ import Flowtract.Effects
 /-!
 # Translator.Transport — the transport code of the translation step
 
-The conversion of the document `flowtract-translate-input/1` into the values of the
+The conversion of the document `flowtract-translate-input/2` into the values of the
 specification and of a step into the document `flowtract-translate-step/1`, used by
 `flowtract-translate` (`Translator.Main`, which describes the protocol) and by
 `flowtract-verify`, which runs the same step on the same document.
@@ -153,18 +153,27 @@ def responseIn (j : Lean.Json) : Except String Response := do
     pure ⟨id, .answer (← Reader.natField j "status")
       (← unhex "a payload" (← Reader.strField j "payload"))⟩
 
+/-- A constant of the project that was read as data: its name, its document, the digest stated for it. -/
+def constantIn (key : String) : Lean.Json → Except String (Option (String × Flowtract.Adapter.Json × String))
+  | .null => pure none
+  | c => do
+    Reader.onlyKeys key ["constant", "document", "sha256"] c
+    pure (some (← Reader.strField c "constant", plain (← Reader.field c "document"), ← Reader.strField c "sha256"))
+
 /-- The input document as the value the specification reads (`StepInput`). -/
 def stepInput (j : Lean.Json) : Except String StepInput := do
   Reader.onlyKeys "the document" ["schema", "framework", "dialect", "engine", "target", "format",
-    "read", "schemas", "schemasSha256", "bundle", "descriptor", "responses"] j
+    "read", "schemas", "schemasSha256", "schemasConstant", "contracts", "bundle", "descriptor", "responses"] j
   let schema ← Reader.strField j "schema"
-  if schema != "flowtract-translate-input/1" then throw ("input document: unknown schema " ++ schema)
+  let contracts ← constantIn "contracts" (← Reader.field j "contracts")
+  if schema != "flowtract-translate-input/2" then throw ("input document: unknown schema " ++ schema)
   pure { framework := ← Reader.strField j "framework", dialect := ← Reader.strField j "dialect"
          engine := ← Reader.strField j "engine", target := ← Reader.strField j "target"
          format := ← Reader.strField j "format"
          read := ← Reader.readInput (← Reader.field j "read")
          schemas := plain (← Reader.field j "schemas")
          schemasSha256 := ← Reader.strField j "schemasSha256"
+         schemasConstant := ← Reader.strField j "schemasConstant", contracts
          bundle := ← bundleIn (← Reader.field j "bundle")
          descriptor := ← unhex "the descriptor set" (← Reader.strField j "descriptor")
          responses := ← (← Reader.arrField j "responses").mapM responseIn }

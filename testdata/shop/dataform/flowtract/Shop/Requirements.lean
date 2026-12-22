@@ -13,13 +13,12 @@ a proof. Everything is fictional; there is no real data or business behind it.
 
 The statements speak about the tables of the formal model: a row is the list of its
 values, in the order of the kept columns of the declared schema (`Shop.inputs`). For
-`raw.orders` these are `order_id`, `customer_id`, `amount_cents`, `is_cancelled` (the
-TIMESTAMP columns have no value in the model). A value is `none` for NULL.
+`raw.orders` these are `order_id`, `customer_id`, `amount_cents`, `is_cancelled`, `ordered_at`, `updated_at`. A value is `none` for NULL.
 -/
 
 namespace Shop
 
-open Flowtract Flowtract.GoogleSql
+open Flowtract Flowtract.GoogleSql.Core
 
 /-- The name of the external input table of orders.
 
@@ -32,7 +31,7 @@ NULL) and its amount is a number greater than zero (not NULL).
 意味: 注文の行が「有効」かどうか。取消でなく（`is_cancelled` が FALSE。NULL は有効としない）、
 金額（`amount_cents`）が NULL でない正の数である。
 
-例: `[1, 10, 500, FALSE]` は有効。`[2, 10, 500, TRUE]`、`[3, 10, 0, FALSE]`、
+例（日時の 2 列は書かない）: `[1, 10, 500, FALSE]` は有効。`[2, 10, 500, TRUE]`、`[3, 10, 0, FALSE]`、
 `[4, 10, NULL, FALSE]`、`[5, 10, 500, NULL]` は有効でない。 -/
 def qualifies (order : Row) : Bool :=
   match order[2]?, order[3]? with

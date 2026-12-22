@@ -39,9 +39,9 @@ names as written (`ft_extract_table_names`) with the names of the nodes and inpu
 
 ## Column types: three classes
 
-* Types the value semantics covers (`Schema.Column.sem?`).
-* Types the analyzer knows and the value semantics does not (TIMESTAMP, STRING, STRUCT,
-  REPEATED, …): they are put into the catalog, so that the analyzer sees the whole
+* Types the value semantics covers (`Translate.valueType?`).
+* Types the analyzer knows and the value semantics does not (NUMERIC, BYTES,
+  GEOGRAPHY, …): they are put into the catalog, so that the analyzer sees the whole
   table; reading such a column is refused later, by the conversion.
 * Types that cannot be put into the catalog built here — **unknown to the analyzer**:
   `ColType.other` (a type name the declaration could not classify), a RANGE of an element
@@ -55,9 +55,8 @@ names as written (`ft_extract_table_names`) with the names of the nodes and inpu
 that reads its table.** The owner's rule (eighth directive §4) is that the mere presence
 of a column whose values have no formal semantics does not refuse a target. That holds
 for the second class — a statement that selects an INT64 column under a BOOL condition
-is translated although its table also has TIMESTAMP, JSON, GEOGRAPHY, NUMERIC, STRING or
-DATE columns (`Flowtract.GoogleSql.Resolved.Examples.owner_example_request`,
-`owner_example_convert`) — and it does **not** hold for the third class. The reason:
+is translated although its table also has TIMESTAMP, JSON or GEOGRAPHY columns
+(`Flowtract.GoogleSql.Tree.unread_irrelevant`) — and it does **not** hold for the third class. The reason:
 the only way to analyse without such a column is to leave it out of the catalog, and
 that is not safe as long as the use of the column cannot be seen. A reference to the
 column by name would be rejected by the analyzer (safe); but `SELECT *`, `SELECT * EXCEPT`

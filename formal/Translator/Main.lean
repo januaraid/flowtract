@@ -6,9 +6,10 @@ import Flowtract.Setup
 /-!
 # flowtract-translate — the translation step of the specification, run as it is
 
-The shell (`flowtract translate`) writes one JSON document (`flowtract-translate-input/1`)
+The shell (`flowtract translate`) writes one JSON document (`flowtract-translate-input/2`)
 to the standard input of this program in every round: the document of `read`, the declared
-schemas, what it observed of the analyzer bundle, the descriptor set and the answers of
+schemas with the name of the constant that declares them, the contracts of external processing (or null
+where the project names none), what it observed of the analyzer bundle, the descriptor set and the answers of
 the analyzer so far. This program converts the document into the values of the
 specification, applies `Flowtract.Translate.step` — the definition of the formal
 specification itself — and writes one step document (`flowtract-translate-step/1`) to the
@@ -234,5 +235,5 @@ def main (args : List String) : IO UInt32 := do
         out.flush
         pure 0
   | _ =>
-    err.putStrLn "usage: flowtract-translate (one flowtract-translate-input/1 document on the standard input) | flowtract-translate --import-bq-schema <Constant> (table metadata JSON on the standard input)"
+    err.putStrLn "usage: flowtract-translate (one flowtract-translate-input/2 document on the standard input) | flowtract-translate --import-bq-schema <Constant> (table metadata JSON on the standard input)"
     pure 2

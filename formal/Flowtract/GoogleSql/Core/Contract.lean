@@ -23,9 +23,12 @@ a table:
 * table function computed row by row: one input row, the new columns of its output rows;
 * table function in general: the input table, the output table.
 
-**A contract that nothing can satisfy** would make every goal true. `Contract.Realizable` is
-the condition against it, to be proved for every declared contract; `World.exists_conforming`
-proves once that realizable contracts have a conforming world.
+**A contract that nothing can satisfy, or two contracts for one callee that contradict each
+other,** make every goal true, and nothing in a goal shows it. So a proof of the goal is not an
+established verification: `Closure.Established` also requires that every contract is
+`Contract.Realizable` and that the callees are distinct (`Decls.Sound`), and one world and input
+that meet all premises together. `World.exists_conforming` proves that contracts declared so have
+a conforming world.
 
 Flowtract adds no contract by itself. That a contract is true of the real function is never
 proved here: it has to be confirmed outside.
@@ -128,11 +131,25 @@ structure RowCount where
 
 def RowCount.has (n : RowCount) (k : Nat) : Prop := n.min ≤ k ∧ ∀ m, n.max = some m → k ≤ m
 
+/-- Where a row-by-row table function puts its new columns.
+
+意味: 行ごとの表関数の結果で、新しい列が入力の表の列の前に来るか、後に来るか。 -/
+inductive Placement where
+  | before
+  | after
+  deriving DecidableEq, Repr
+
 /-- **A contract**: what a project declares about an external call. Only the types are
 required. Every other clause has a default that says nothing.
 
 意味: 外部呼び出しについて、プロジェクトが宣言する契約。型のほかは、書かなければ何も約束しない。
 
+* `inputs` — 入力の表の列の名前。`form` の入力の型と同じ順に並べる。表を受け取る関数は列を名前で読むので、変換は、呼び出しに渡す表の
+  列の名前と順序がこれと一致することを確かめる。同じ型の 2 つの列が入れ替わったまま、契約が別の列について読まれることを防ぐ。中核の
+  意味には影響しない。行ごとの表関数（`rowwise`）では、契約が述べる列だけを並べる。呼び出しに渡す表がほかの列を持っていてもよく、
+  それらの列は、そのまま結果に写る。
+* `placement` — 行ごとの表関数の結果で、新しい列が入力の表の列の前に来るか、後に来るか。参照文書が順序を定めていないので、既定の順序は
+  無い。書かなければ、変換はその関数の呼び出しを断る。中核の意味には影響せず、変換が列を並べるときに使う。
 * `rows` — 表関数の、1 回の呼び出しが返す行数の範囲。
 * `same` — 引数が同じなら結果も同じこと。書かなければ、同じ引数でも結果は変わりうる。
 * `allows` — 引数に対して返りうる結果。書かなければ、型の合うどんな値も（NULL も）返りうる。
@@ -141,6 +158,8 @@ structure Contract where
   callee : Callee
   form : Form
   consts : List SqlType := []
+  inputs : List String := []
+  placement : Option Placement := none
   rows : RowCount := {}
   same : Option Same := none
   allows : Args → Table → Prop := fun _ _ => True
@@ -235,7 +254,9 @@ def World.Conforms (w : World) (cs : List Contract) : Prop := ∀ c ∈ cs, c.Ho
 
 /-! ## What the declarations guarantee, and what they do not -/
 
-/-- **Realizable contracts have a conforming world**: a goal about all conforming worlds is
+/-- 題名: 相手ごとに 1 つの、満たせる契約だけなら、すべてに従う世界がどの実行環境にもある
+
+**Realizable contracts have a conforming world**: a goal about all conforming worlds is
 never true for want of one.
 
 **満たせる契約だけを、呼び出しの相手ごとに 1 つ宣言したなら、どの環境にも、すべての契約に従う世界がある。** -/
@@ -299,7 +320,9 @@ theorem World.exists_conforming (env : Env) {cs : List Contract} (hn : (cs.map (
 def World.answer (w : World) (s : Site) (g : Callee) (a : Args) (o : Except Err Table) : World :=
   { w with ext := fun s' g' a' => if s' = s ∧ g' = g ∧ a' = a then o else w.ext s' g' a' }
 
-/-- **Every permitted behaviour is covered.** Without a clause about equal arguments, any
+/-- 題名: 同じ引数についての約束が無い契約では、許されるどの答えも、ある 1 回の呼び出しの答えになりうる
+
+**Every permitted behaviour is covered.** Without a clause about equal arguments, any
 outcome the contract permits for a call occurs in a conforming world in which every other call
 is as before — also when a call with the same arguments elsewhere gives something else.
 
@@ -340,13 +363,55 @@ theorem World.Conforms.weaken {w : World} {cs cs' : List Contract} (h : w.Confor
       (by simpa only [Contract.Alike, hform] using hab) ht hu
     simpa only [Contract.SameResult, hform] using this
 
-/-- A contract without clauses is realizable: the declared types alone never make a goal
+/-- 題名: どの引数でも失敗を許す契約は、満たすことができる
+
+A contract without clauses is realizable: the declared types alone never make a goal
 vacuous. (A minimum number of rows is a clause.) -/
 theorem Contract.realizable_of_fails {c : Contract} (h : ∀ a, c.TypedArgs a → c.fails a) : c.Realizable := by
   unfold Contract.Realizable
   cases c.same with
   | none => exact fun a ha => ⟨.error .external, rfl, h a ha⟩
   | some k => exact fun a _ => ⟨.error .external, fun b hb _ => ⟨rfl, h b hb⟩⟩
+
+/-- 題名: どの引数にも許される結果を 1 つずつ示せる契約は、満たすことができる
+
+**One result for every argument.** `f a` is a permitted result of `a`, and the same for arguments
+that count as equal.
+
+**どの引数にも許される結果を 1 つ示せば、契約は満たせる。** -/
+theorem Contract.realizable_of_output {c : Contract} (f : Args → Table)
+    (h : ∀ a, c.TypedArgs a → c.Shape a (f a) ∧ c.allows a (f a))
+    (hs : ∀ k, c.same = some k → ∀ a b, c.TypedArgs a → c.TypedArgs b → c.Alike k a b → f a = f b) : c.Realizable := by
+  unfold Contract.Realizable
+  cases hk : c.same with
+  | none => exact fun a ha => ⟨.ok (f a), h a ha⟩
+  | some k => exact fun a ha => ⟨.ok (f a), fun b hb hab => hs k hk a b ha hb hab ▸ h b hb⟩
+
+/-- 題名: 結果の行ごとの約束だけの契約は、許される行を 1 つ示せれば、満たすことができる
+
+**One result row is enough** where the clause `allows` asks something of every result row by
+itself (`Clause.eachRow`), or nothing: the row is repeated as often as the form of the call needs.
+`ht` and `hn` are closed by `by decide` and `by simp`.
+
+**結果の行ごとの約束だけの契約なら、許される行を 1 つ示せばよい。**
+
+変数:
+* `c` — 契約。例: スコアは 0 以上 1 以下、行ごとに 1 行を返す
+* `r` — 許される結果の行。例: スコアが 0 の行 -/
+theorem Contract.realizable_of_row {c : Contract} (r : Row) (ht : r.Typed c.form.output)
+    (hn : ∀ m, c.rows.max = some m → c.rows.min ≤ m) (ha : ∀ a n, c.allows a (List.replicate n r)) : c.Realizable := by
+  refine c.realizable_of_output (fun a => List.replicate (match c.form with
+    | .scalar .. | .aggregate .. => 1
+    | .window .. => a.rows.length
+    | .rowwise .. | .table .. => c.rows.min) r) (fun a _ => ⟨⟨fun x hx => ?_, ?_⟩, ha _ _⟩) fun k hk a b _ _ hab => ?_
+  · rw [(List.mem_replicate.1 hx).2]; exact ht
+  · cases hf : c.form <;> simp [RowCount.has] <;> exact hn
+  · have : a.rows.length = b.rows.length := by
+      have h := hab.2
+      split at h
+      · simpa using congrArg List.length h
+      · simpa using h.length_eq
+    simp only [this]
 
 /-! ## Common clauses -/
 
@@ -366,6 +431,10 @@ def floatBetween (i : Nat) (lo hi : Float.Model) (r : Row) : Prop :=
 
 def intBetween (i : Nat) (lo hi : Int) (r : Row) : Prop :=
   ∀ d, r[i]? = some (some d) → ∃ x, d = .int x ∧ lo ≤ x ∧ x ≤ hi
+
+/-- The value at position `i`, if it is an array, has no NULL among its elements. A statement that stores or returns an
+array with a NULL element fails. -/
+def noNullElement (i : Nat) (r : Row) : Prop := ∀ xs, r[i]? = some (some (.arr xs)) → none ∉ xs
 
 /-- The call never fails. -/
 def never : Args → Prop := fun _ => False

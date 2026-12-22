@@ -27,8 +27,8 @@ reading_phrase vrRangeSupported (c : Checkers) (r : Request) : "{r}の処理が{
 
 /-! ## Results from another origin -/
 
-reading_phrase vrSameContent (t t' : Translate.Translation) : "変換の結果{t}と{t'}の内容（対象、ノード、入力テーブルのスキーマ）が同じである" := Verify.SameContent t t'
-reading_phrase vrInputFrom (i : Verify.Input) (t : Translate.Translation) (rv : Digest) : "{i}の変換の結果を{t}に、ソースの版を{rv}に置き換えた入力" := i.from t rv
+reading_phrase vrSameContent (t t' : Translate.Delivered) : "変換の結果{t}と{t'}の内容（対象、ノード、入力テーブルのスキーマ、契約）が同じである" := Verify.SameContent t t'
+reading_phrase vrInputFrom (i : Verify.Input) (t : Translate.Delivered) (rv : Digest) : "{i}の変換の結果を{t}に、ソースの版を{rv}に置き換えた入力" := i.from t rv
 reading_phrase vrDbtWithVersion (c : Adapter.Dbt.Compiled) (v : String) : "dbt のコンパイル結果{c}の、マニフェストの dbt の版の値だけを{v}に置き換えたもの" := c.withVersion v
 reading_noun vrRenderJson : "JSON の文字への書き出し（定義どおりのもの）" := @Translate.renderJson
 reading_noun vrRenderFast : "JSON の文字への書き出し（実行される高速なもの）" := @Translate.renderFast
@@ -47,7 +47,7 @@ reading_phrase vrTheoremFactJson (f : Verify.TheoremFact) : "JSON の報告に�
 reading_phrase vrInputConsts (i : Verify.Input) : "{i}で読み取った定数の一覧" := i.consts
 reading_phrase vrInputEvidence (i : Verify.Input) : "{i}の証拠の一覧" := i.evidence
 reading_phrase vrInputFacts (i : Verify.Input) : "{i}の確認事実の一覧" := i.facts
-reading_phrase vrInputPremises (i : Verify.Input) : "{i}の実行が加える、入力テーブルのスキーマの前提" := i.premises
+reading_phrase vrInputPremises (i : Verify.Input) : "{i}の実行が自分で置く前提の一覧" := i.premises
 reading_phrase vrInputTranslation (i : Verify.Input) : "{i}の、SQL の変換の結果" := i.translation
 reading_phrase vrInputAdd (i : Verify.Input) (e : Spec.Evidence) (f : Option Verify.EvidenceFact) :
     "{i}に証拠{e}（確かめた事実は{f}）を足した入力" := i.add e f
@@ -59,7 +59,7 @@ reading_phrase vrCheckFailure (i : Verify.Input) : "{i}の検査で、検査そ�
   note "失敗が無ければ値なし。" := Verify.checkFailure i
 reading_phrase vrExpected (s : Spec.System) (e : Spec.Evidence) : "{s}について、証拠{e}の定理に求める形"
   note "証明の定理、充足可能性の定理に求める型の組。証拠が指す命題が無ければ値なし。" := Verify.expected s e
-reading_phrase vrWitnessHolds (i : Verify.Input) (L : ReqLib) (en : Verify.Entry) :
+reading_phrase vrWitnessHolds (i : Verify.Input) (L : Verify.Project) (en : Verify.Entry) :
     "{i}の{en}の充足可能性の定理について、{L}のもとで、カーネルの答えは正しい"
   note "受理された定理について、問うた充足可能性の目標が成り立つこと。" := en.WitnessHolds i L
 reading_phrase vrEntryGoal (e : Verify.Entry) : "{e}に割り当てた証明目標"
@@ -147,8 +147,6 @@ reading_phrase vrTargetRead (i : Translate.StepInput) (rep : Adapter.ReadReport)
     "{i}のコマンドラインが受け付けられ、成果物の読み取りが報告{rep}を届け、その対象の報告が{tr}である" := Translate.TargetRead i rep tr
 reading_phrase vrAnalyzerPinned (sha : ByteArray → String) (i : Translate.StepInput) :
     "{i}が伝える解析器・ランタイム・型の表は、固定したものと同じである（SHA-256 は{sha}で求める）" := Translate.AnalyzerPinned sha i
-reading_phrase vrSchemasRead (sha : ByteArray → String) (i : Translate.StepInput) (rep : Adapter.ReadReport) (tr : Adapter.TargetReport) (d : List Schema.Table) :
-    "{i}の変換は、読み取り（報告{rep}、対象{tr}）と解析器の照合を通り、スキーマの宣言を{d}と読んだ（SHA-256 は{sha}で求める）" := Translate.SchemasRead sha i rep tr d
 reading_phrase vrDependenciesReached (sha : ByteArray → String) (i : Translate.StepInput) (g : Dependency.Graph) (t : String) (c : List String) :
     "{i}の変換は、それより前の判定を通り、対象{t}の依存閉包{c}を依存グラフ{g}に照らす判定に至った（SHA-256 は{sha}で求める）"
   note "SQL が読むテーブルの名前についての、解析器の答えがそろっている。" := Translate.DependenciesReached sha i g t c
@@ -162,8 +160,8 @@ reading_phrase vrAnalysisReached (sha : ByteArray → String) (i : Translate.Ste
 reading_names Flowtract.Translate.step_command_line_first : "sha" => "SHA-256の計算", "o" => "実行の終わり"
 reading_names Flowtract.Translate.step_reading_refused : "sha" => "SHA-256の計算"
 reading_names Flowtract.Translate.step_analyzer_refused : "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告"
-reading_names Flowtract.Translate.step_schema_missing_refused : "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言"
-reading_names Flowtract.Translate.step_incremental_refused : "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言", "m" => "閉包のノード名", "raw" => "成果物のノード", "n" => "増分更新のノード"
+reading_names Flowtract.Translate.step_schema_missing_refused : "cs" => "契約の一覧", "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言"
+reading_names Flowtract.Translate.step_incremental_refused : "cs" => "契約の一覧", "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言", "m" => "閉包のノード名", "raw" => "成果物のノード", "n" => "増分更新のノード"
 reading_names Flowtract.Translate.step_dependencies_refused : "sha" => "SHA-256の計算", "target" => "対象名", "closure" => "依存閉包"
 reading_names Flowtract.Translate.step_rejection_refused : "sha" => "SHA-256の計算", "node" => "ノード名", "r" => "要求", "a" => "答え", "payload" => "答えの内容", "x" => "前の段の答え"
 reading_names Flowtract.Translate.step_stopped_exit : "sha" => "SHA-256の計算", "c" => "断りの結果", "t" => "理由の文"
@@ -172,10 +170,6 @@ reading_names Flowtract.Verify.result_forms_agree : "row" => "命題の行", "it
 reading_names Flowtract.Verify.draftSetProblems_nil_iff : "target" => "指定した対象", "ds" => "下書きの一覧", "d" => "下書き", "x" => "一覧の要件体系"
 
 /-! ## Violations of an incremental update -/
-
-reading_phrase vrViolatesSuccess {α : Type} (sem : α → Semantics Database Table) (n : String) (P : NodeProgram α) (inc : Incremental α) (c : Verify.Update.UpdateCounterexample) :
-    "{c}は、ノード{n}（定義{P}、増分の宣言{inc}、クエリの意味{sem}）の正常実行に違反する"
-  note "その経路が許され、更新後の状態が成功ではないこと。" := Verify.Update.ViolatesSuccess sem n P inc c
 
 /-! ## The requirements themselves (`Flowtract.Traceability`) -/
 
@@ -192,7 +186,6 @@ reading_phrase vrConfirmWhat (k : Describe.Confirm) : "{k}の、確かめるこ�
 reading_phrase vrConfirmHow (k : Describe.Confirm) : "{k}の確かめ方" := k.how
 
 reading_phrase vrOptionList {α : Type} (o : Option α) : "{o}の値だけを並べた一覧" := o.toList
-reading_phrase vrSum (xs : List Nat) : "{xs}の合計" := xs.sum
 
 /-! ## Variables -/
 
@@ -200,7 +193,7 @@ reading_names Flowtract.Verify.draftProblems_nil_iff : "consts" => "定数の一
 reading_names Flowtract.Verify.draft_words_only_ok : "consts" => "定数の一覧"
 reading_names Flowtract.Verify.draftOutcome_zero : "consts" => "定数の一覧", "t" => "指定した対象"
 reading_names Flowtract.Verify.established_satisfiable : "as" => "前提の定義一覧", "user" => "名指しした前提の一覧"
-reading_names Flowtract.Verify.goals_input_premise : "as" => "前提の一覧", "db" => "入力データ"
+reading_names Flowtract.Verify.goals_input_premise : "all" => "契約の一覧", "st" => "各ノードの選択", "as" => "前提の一覧", "db" => "入力データ"
 reading_names Flowtract.Verify.evidence_keeps_question : "es" => "別の証拠の一覧", "fs" => "別の事実の一覧"
 reading_names Flowtract.Verify.extra_proof_no_harm : "p" => "対象の命題", "e" => "足す証拠", "f" => "追加分の事実", "en" => "既存の証拠", "g" => "追加された事実", "x" => "受け取った事実"
 reading_names Flowtract.Verify.established_every_proposition : "p" => "対象の命題", "q" => "判定する命題"

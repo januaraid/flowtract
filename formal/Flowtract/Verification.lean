@@ -1,5 +1,6 @@
 import Flowtract.Columns
 import Flowtract.Obligation
+import Flowtract.GoogleSql.Core.Tables
 import Flowtract.Dependency
 
 /-!
@@ -13,7 +14,7 @@ import Flowtract.Dependency
   given as input).
 * `CheckersSound E c` — the external trust obligations: kernel/audit soundness w.r.t.
   `Goal.denote`, counterexample and satisfiability checkers, reader equality with the
-  elaboration (`resolve`, `lib`, `registry`).
+  elaboration (`resolve`, `lib`).
 
 ## Requirement verification (`VerifyValid`)
 The propositions verified are exactly the propositions of the current specification
@@ -28,7 +29,7 @@ incremental node may instead read the node's own table: its state before the run
 a supported execution configuration (the semantics digest of the running tool, atomic
 writes, SQL dialect, execution engine, node kinds without declared features that have no
 formal meaning); the whole closure resolves, has update methods with a
-formal meaning, lowers and is well typed; every proposition's library definition has the specification's target
+formal meaning and is well typed; every proposition's library definition has the specification's target
 and the target's columns with their types, every stated assumption is defined and declares
 only legitimate inputs of the closure (declared sources the closure reads, the state before
 the run of its incremental nodes; `AssumptionsScoped`); every
@@ -47,7 +48,7 @@ assumptions to be confirmed outside.
 
 namespace Flowtract
 
-open Flowtract.GoogleSql Flowtract.Pipeline
+open Flowtract.GoogleSql.Core Flowtract.Pipeline
 
 /-- Execution configuration read from `VersionIdentity.configuration`.
 
@@ -77,7 +78,7 @@ def supportedEngine : String := "bigquery"
 
 /-! ## Checkers -/
 
-/-- 意味: 提出された成果物に対して実行し直す、信頼された検査プログラムと読取り器の一式。証明・反例・前提の充足可能性の検査器と、SQL の解決、要件ライブラリ、関数の登録簿、カタログ、依存グラフ、実行設定の読取り、入力として与えられた仕様の読取りからなる。実データには接続しない。
+/-- 意味: 提出された成果物に対して実行し直す、信頼された検査プログラムと読取り器の一式。証明・反例・前提の充足可能性の検査器と、SQL の解決、要件ライブラリ、外部の処理の契約、カタログ、依存グラフ、実行設定の読取り、入力として与えられた仕様の読取りからなる。実データには接続しない。
 
 例: Lean カーネルによる証明検査、Dataform のコンパイル済み成果物から依存グラフを読む読取り器、実行設定を読む読取り器などの組。 -/
 structure Checkers where
@@ -92,13 +93,11 @@ structure Checkers where
   /-- 意味: 前提が矛盾していることの検査器。前提の集まりと矛盾の証明の識別子を受け取り、矛盾が確かめられれば true。 -/
   satRefutation : AssumptionSet → Digest → Bool
   /-- 意味: ノードのコンパイル済みの定義の識別子から、解決済みのノードの定義（作成のクエリと、増分更新のノードなら増分クエリ・更新方式・全件更新を許すかどうかの宣言）を得る読取り器。解決できなければ結果は無い。 -/
-  resolve : Digest → Option (NodeProgram Query)
+  resolve : Digest → Option (NodeProgram Statement)
   /-- 意味: 検査に使う要件ライブラリ。要件の文と前提の定義を識別子から引く。 -/
   lib : ReqLib
-  /-- The function registry the checks are made against.
-
-  意味: 関数の登録簿。SQL の関数呼出しを変換・型付けできるかの検査に使う。 -/
-  registry : Registry
+  /-- 意味: プロジェクトが宣言した、外部の処理の契約。問い合わせの型付けに使う。契約の無い外部の呼び出しには、型が付かない。 -/
+  contracts : List GoogleSql.Core.Contract
   /-- 意味: コンパイル済み成果物の識別子から、入力テーブルの列の型の表（カタログ）を読む読取り器。 -/
   catalog : Digest → Catalog
   /-- 意味: コンパイル済み成果物の識別子から、ノードの依存グラフを読む読取り器。読めなければ結果は無い。 -/
@@ -131,13 +130,21 @@ structure Checkers where
 
 例: カーネルの検査と監査の両方を通った証明があれば、その証明目標は本当に成り立つ。 -/
 structure CheckersSound (E : Elab) (c : Checkers) : Prop where
-  kernel : ∀ g prf, c.kernel g prf = true → c.audit prf = true → g.denote E
-  counterexample : ∀ g w, c.counterexample g w = true → ¬ g.denote E
+  kernel : ∀ g prf, c.kernel g prf = true → c.audit prf = true → Goal.denote E g
+  counterexample : ∀ g w, c.counterexample g w = true → ¬ Goal.denote E g
   satWitness : ∀ as d, c.satWitness as d = true → satDenote E as
   satRefutation : ∀ as d, c.satRefutation as d = true → ¬ satDenote E as
   resolve : c.resolve = E.resolve
   lib : c.lib = E.lib
-  registry : c.registry = E.env.reg
+  /-- An implementation whose closure resolves has a meaning, in every world. -/
+  meaning : ∀ w v target ns, pipelineNodes c.resolve v.closure = some ns → ∃ sem, E.sem w v target = some sem
+
+/-- The type of a statement: the declared one of its columns, if the query has it.
+
+意味: 文の型付け。読むテーブルの列の型と、外部の処理の契約から決まる問い合わせの型が、文に書かれた列の型と同じなら、その型。
+型の付かない問い合わせ（型の合わない演算、契約の無い外部の呼び出し）には無い。 -/
+def Checkers.typeOf (c : Checkers) (cat : Catalog) (s : Statement) : Option Pipeline.Schema :=
+  if s.query.type? ⟨cat, c.contracts⟩ [] = some s.cols then some s.cols else none
 
 def satResult (c : Checkers) (as : AssumptionSet) : SatArtifact → SatResult
   | .witness d => if c.satWitness as d then .witnessed else .unchecked
@@ -236,7 +243,7 @@ denotes a true statement, and those assumptions are satisfiable.
 theorem proved_semantics (E : Elab) (c : Checkers) (hc : CheckersSound E c)
     {s : SpecIdentity} {v : VersionIdentity} {p : PropSpec} {e : ProofEvidence}
     (h : evidenceVerdict c s v p e = .proved) :
-    (genGoal s v p (s.statedFor p)).denote E ∧ satDenote E (s.statedFor p) := by
+    Goal.denote E (genGoal s v p (s.statedFor p)) ∧ satDenote E (s.statedFor p) := by
   obtain ⟨prf, used, _, _, hk, hau, hw, d, _, hsat⟩ := observeWith_proved h
   exact ⟨denote_weaken E _ _ (withinStated_sub hw) (hc.kernel _ _ hk hau),
     hc.satWitness _ _ hsat⟩
@@ -489,6 +496,9 @@ theorem other_kind_unsupported (g : Dependency.Graph) (n : String)
     simp [a, b, c]
   · rfl
 
+/-- 意味: 文が読むテーブルの名前。結合の両側と、サブクエリの中も含む。 -/
+def Statement.reads (s : Statement) : List String := s.query.tables
+
 /-- The resolved definition of a node agrees with the dependency graph. The semantics of
 a node is given by its resolved definition alone (`versionSem`), the dependency closure by
 the graph alone; this check ties the two together. The query that creates the table reads
@@ -499,26 +509,26 @@ incremental query; a merge has at least one key; a full-refresh query of its own
 declared dependency, like the creation query. A node whose compiled definition does
 not resolve passes here and is reported by `closureStatus`.
 
-意味: 依存グラフ g のノード n について、解決して得たノードの定義が依存グラフと合っているかを計算する。作成のクエリが読むテーブルが宣言された依存先の一つであること。増分実行のための宣言があるのは種別が incremental のときで、かつそのときに限ること。増分クエリが読むテーブルは、宣言された依存先の一つか、自分自身（更新前の状態）であり、自分自身を読むのは、依存グラフが増分クエリの中の自分自身への参照を記録しているときに限ること。方式が「キーによる更新と追加」ならキーが 1 つ以上あること。全件更新のクエリを別に持つなら、それが読むテーブルも、作成のクエリと同じく、宣言された依存先の一つであること（自分自身は読めない）。グラフに無いノードは false。定義が解決できないノードはここでは true とし、解決できないことは `closureStatus` が扱う。
+意味: 依存グラフ g のノード n について、解決して得たノードの定義が依存グラフと合っているかを計算する。作成のクエリが読むどのテーブルも、宣言された依存先の一つであること。増分実行のための宣言があるのは種別が incremental のときで、かつそのときに限ること。増分クエリが読むどのテーブルも、宣言された依存先の一つか、自分自身（更新前の状態）であり、自分自身を読むのは、依存グラフが増分クエリの中の自分自身への参照を記録しているときに限ること。方式が「キーによる更新と追加」ならキーが 1 つ以上あること。全件更新のクエリを別に持つなら、それが読むテーブルも、作成のクエリと同じく、宣言された依存先の一つであること（自分自身は読めない）。グラフに無いノードは false。定義が解決できないノードはここでは true とし、解決できないことは `closureStatus` が扱う。
 
 例: `mart.sales` の依存先が `stg.orders` だけなのに、解決したクエリが `hidden.t` を読むなら false。種別が table なのに増分クエリがあれば false。キーの無い「キーによる更新と追加」は false。 -/
-def readsDeclared (g : Dependency.Graph) (resolve : Digest → Option (NodeProgram Query))
+def readsDeclared (g : Dependency.Graph) (resolve : Digest → Option (NodeProgram Statement))
     (n : String) : Bool :=
   match g.find? n with
   | some nd =>
     match resolve nd.sqlDigest with
     | some P =>
-      nd.declaredDeps.contains P.create.source &&
+      (P.create.reads.all nd.declaredDeps.contains) &&
       match P.incremental with
       | none => nd.kind != .incremental
       | some inc =>
         nd.kind == .incremental && inc.method != .mergeByKey [] &&
-        (if inc.query.source = n then
+        (inc.query.reads.all fun t => if t = n then
           (nd.incrementalRefs.getD []).any fun r => g.resolve r == some n
-        else nd.declaredDeps.contains inc.query.source) &&
+        else nd.declaredDeps.contains t) &&
         match inc.refresh with
         | none => true
-        | some r => nd.declaredDeps.contains r.source
+        | some r => r.reads.all nd.declaredDeps.contains
     | none => true
   | none => false
 
@@ -629,9 +639,9 @@ closure does not resolve, is not well typed, or does not produce the target.
 意味: 実装の版 v の依存閉包全体を型付けして得られる、対象テーブルの列の型の並び。閉包が解決できない、型が合わない、対象テーブルを作らない、のいずれかなら結果は無い。
 
 例: `sales_daily` について、列 2 つ分の型の並び。 -/
-def targetSchema (c : Checkers) (v : VersionIdentity) (target : String) : Option Schema :=
+def targetSchema (c : Checkers) (v : VersionIdentity) (target : String) : Option Pipeline.Schema :=
   (pipelineNodes c.resolve v.closure).bind fun ns =>
-    (typeDag c.registry (c.catalog v.compiledArtifact) ns).bind fun cat => cat target
+    (typeDag c.typeOf (c.catalog v.compiledArtifact) ns).bind fun cat => cat target
 
 /-- The requirement is about the target, and the columns it declares — number **and
 types**, in order — are the schema of the target. -/
@@ -682,8 +692,8 @@ theorem outputColumnsOk_iff (c : Checkers) (r : Request) (p : PropSpec) :
 
 /-! ### The tables a stated assumption is about
 
-An assumption declares the tables it is about (`AssumptionDef.declared`), and its truth
-depends on those tables only (`AssumptionDef.holds_congr`). The verification checks that
+An assumption declares the tables it is about (`Premise.declared`), and its truth
+depends on those tables only (`Premise.holds_congr`). The verification checks that
 every declared table is a **legitimate input** of the dependency closure of the target: an
 ordinary input table that the closure reads, or the state before the run of an incremental
 node of the closure. A table that the pipeline computes (the result of an upstream node)
@@ -834,25 +844,20 @@ theorem columnsOk_iff (c : Checkers) (r : Request) :
 
 /-! ### Whole-closure support
 
-For constructs without formal semantics the source semantics is a deliberate
-over-approximation (every outcome is permitted). A weak statement can be provable about
-such a semantics, so a kernel-checked proof alone must never establish a verification:
-the whole dependency closure of the verified version must resolve, have update methods
-with a formal meaning, lower and be well typed. "Cannot be translated" (`ClosureStatus`, verdict UNSUPPORTED) is thereby kept
+A plan has the meaning of the SQL only if it has a type (grouping FLOAT64, for example, is
+refused by type and would be computed wrongly), and an external call only if a contract declares
+it. So a kernel-checked proof alone must never establish a verification: the whole dependency
+closure of the verified version must resolve, have update methods with a formal meaning and be
+well typed. "Cannot be translated" (`ClosureStatus`, verdict UNSUPPORTED) is thereby kept
 apart from "cannot be proved" (verdict UNKNOWN). -/
 
 inductive ClosureStatus where
-  /-- 意味: 依存閉包の全ノードが解決でき、更新方式に意味が定められており、変換でき、型が合っている状態。 -/
+  /-- 意味: 依存閉包の全ノードが解決でき、更新方式に意味が定められており、型が合っている状態。 -/
   | supported
   /-- Some node's compiled SQL does not resolve.
 
   意味: 依存閉包のどれかのノードのコンパイル済み SQL が解決できない状態。 -/
   | unresolved
-  /-- Some node does not lower: an order-dependent query or a call without a usable
-  registry entry for its resolved signature.
-
-  意味: どれかのノードが変換できない状態。順序に依存するクエリ、または解決されたシグネチャに使える登録簿の項目が無い関数呼出しがある。 -/
-  | notLowerable
   /-- Some node is not well typed with respect to the catalog; for an incremental node
   also: the incremental query does not give the columns of the creation query, or a merge
   key is not a column. -/
@@ -864,24 +869,22 @@ inductive ClosureStatus where
   | unsupportedUpdate
   deriving DecidableEq, Repr
 
-/-- 意味: 実装の版 v の依存閉包が翻訳できるかどうかの状態を求める。定義が解決できなければ unresolved、意味の定められていない更新方式のノードがあれば unsupportedUpdate、変換できなければ notLowerable、カタログに対して型が合わなければ illTyped、どれでもなければ supported。
+/-- 意味: 実装の版 v の依存閉包が翻訳できるかどうかの状態を求める。定義が解決できなければ unresolved、意味の定められていない更新方式のノードがあれば unsupportedUpdate、カタログと契約に対して型が合わなければ illTyped、どれでもなければ supported。
 
-例: 閉包のどこかに ORDER BY や LIMIT に依存するクエリがあれば notLowerable。更新方式が `insert_overwrite` の増分更新のノードがあれば unsupportedUpdate。 -/
+例: 閉包のどこかに、契約の無い外部の関数の呼び出しがあれば illTyped。更新方式が `insert_overwrite` の増分更新のノードがあれば unsupportedUpdate。 -/
 def closureStatus (c : Checkers) (v : VersionIdentity) : ClosureStatus :=
   match pipelineNodes c.resolve v.closure with
   | none => .unresolved
   | some ns =>
     if ns.all (fun np => np.2.methodSupported) = false then .unsupportedUpdate
-    else if (lowerDag c.registry ns).isNone then .notLowerable
-    else if (typeDag c.registry (c.catalog v.compiledArtifact) ns).isNone then .illTyped
+    else if (typeDag c.typeOf (c.catalog v.compiledArtifact) ns).isNone then .illTyped
     else .supported
-/-- 題名: 依存閉包が対応範囲内の状態であるのは、全ノードの定義を解決でき、変換でき、型が付き、どの更新方式にも意味があるとき、かつそのときに限る -/
+/-- 題名: 依存閉包が対応範囲内の状態であるのは、全ノードの定義を解決でき、型が付き、どの更新方式にも意味があるとき、かつそのときに限る -/
 
 theorem closureStatus_supported_iff (c : Checkers) (v : VersionIdentity) :
     closureStatus c v = .supported ↔
-      ∃ ns plans cat, pipelineNodes c.resolve v.closure = some ns ∧
-        lowerDag c.registry ns = some plans ∧
-        typeDag c.registry (c.catalog v.compiledArtifact) ns = some cat ∧
+      ∃ ns cat, pipelineNodes c.resolve v.closure = some ns ∧
+        typeDag c.typeOf (c.catalog v.compiledArtifact) ns = some cat ∧
         ∀ np ∈ ns, np.2.methodSupported = true := by
   unfold closureStatus
   cases hns : pipelineNodes c.resolve v.closure with
@@ -889,20 +892,16 @@ theorem closureStatus_supported_iff (c : Checkers) (v : VersionIdentity) :
   | some ns =>
     by_cases hm : ns.all (fun np => np.2.methodSupported) = false
     · simp only [hm, ↓reduceIte, reduceCtorEq, false_iff]
-      rintro ⟨ns', _, _, hns', _, _, hall⟩
+      rintro ⟨ns', _, hns', _, hall⟩
       cases hns'
       rw [List.all_eq_true.2 hall] at hm
       cases hm
     · have hm' : ns.all (fun np => np.2.methodSupported) = true := by simpa using hm
       have hall : ∀ np ∈ ns, np.2.methodSupported = true := List.all_eq_true.1 hm'
-      cases hl : lowerDag c.registry ns with
-      | none => simp [hm', hl]
-      | some plans =>
-        cases ht : typeDag c.registry (c.catalog v.compiledArtifact) ns with
-        | none => simp [hm', hl, ht]
-        | some cat =>
-          refine ⟨fun _ => ⟨ns, plans, cat, rfl, by first | exact hl | rfl,
-            by first | exact ht | rfl, hall⟩, fun _ => by simp [hm', hl, ht]⟩
+      cases ht : typeDag c.typeOf (c.catalog v.compiledArtifact) ns with
+      | none => simp [hm', ht]
+      | some cat =>
+        exact ⟨fun _ => ⟨ns, cat, rfl, by first | exact ht | rfl, hall⟩, fun _ => by simp [hm', ht]⟩
 
 /-- 題名: 依存閉包のノードの 1 つでも更新方式に意味が定められていなければ、閉包の状態は「対応していない更新方式」である
 
@@ -915,8 +914,8 @@ An update method without a formal meaning anywhere in the closure gives the stat
 * `ns` — その版の依存閉包を解決して得たノードの一覧（ノード名とノードの定義の組）。例: stg_orders と sales_daily の 2 ノードとそれぞれの定義
 * `np` — その一覧の中のノード 1 つ。例: 更新方式が `insert_overwrite` の増分更新のノード sales_daily -/
 theorem closureStatus_unsupportedUpdate (c : Checkers) (v : VersionIdentity)
-    (ns : List (String × NodeProgram Query)) (hns : pipelineNodes c.resolve v.closure = some ns)
-    (np : String × NodeProgram Query) (hm : np ∈ ns) (hu : np.2.methodSupported = false) :
+    (ns : List (String × NodeProgram Statement)) (hns : pipelineNodes c.resolve v.closure = some ns)
+    (np : String × NodeProgram Statement) (hm : np ∈ ns) (hu : np.2.methodSupported = false) :
     closureStatus c v = .unsupportedUpdate := by
   unfold closureStatus
   have : ns.all (fun np => np.2.methodSupported) = false := by
@@ -1060,35 +1059,32 @@ guarantee — does not hold of that semantics under the stated assumptions.
 * `p` — 要件の命題 1 つ。例: 「売上金額は負にならない」という命題
 * `e` — その命題についての証拠 1 件。例: 確認済みの反例を添えた証拠
 * `rd` — 命題の文の定義（対象テーブル、列、満たすべき条件）。例: sales_daily の「売上金額は負にならない」の定義
-* `sem` — 実装の版の、対象テーブルについての意味論。例: 依存閉包の SQL が定める入力と結果の関係 -/
+* `w` — 要件が成り立たない実行の世界。例: ある日付と、契約に従う外部の処理の答え
+* `sem` — その世界での、実装の版の意味論。例: 依存閉包の SQL が定める入力と結果の関係 -/
 theorem refuted_semantics (E : Elab) (c : Checkers) (hc : CheckersSound E c) {r : Request}
     {p : PropSpec} {e : ProofEvidence} (hpre : propositionPrecheck c r p = none)
     (h : evidenceVerdict c r.spec r.impl.version p e = .refuted) :
-    ∃ rd sem, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧
-      versionSem E r.impl.version r.spec.target = some sem ∧
+    ∃ rd w sem, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧
+      versionSem E w r.impl.version r.spec.target = some sem ∧
       match p.kind with
-      | .post => ¬ PartialCorrect sem ⟨asDenote E (r.spec.statedFor p), rd.post, false⟩
-      | .success => ¬ TotalSuccess sem ⟨asDenote E (r.spec.statedFor p), rd.post, true⟩ := by
+      | .post => ¬ PartialCorrect sem ⟨asDenote E (r.spec.statedFor p) w, rd.post, false⟩
+      | .success => ¬ TotalSuccess sem ⟨asDenote E (r.spec.statedFor p) w, rd.post, true⟩ := by
   obtain ⟨_, hsup, rd, hrd, htg, _⟩ := (propositionPrecheck_none_iff c r p).1 hpre
-  obtain ⟨ns, _, _, hns, _, _, _⟩ := (closureStatus_supported_iff c r.impl.version).1 hsup
-  obtain ⟨w, _, hw⟩ := observeWith_refuted h
+  obtain ⟨ns, _, hns, _, _⟩ := (closureStatus_supported_iff c r.impl.version).1 hsup
+  obtain ⟨d, _, hw⟩ := observeWith_refuted h
   have hnd := hc.counterexample _ _ hw
   rw [hc.lib] at hrd
-  rw [hc.resolve] at hns
-  have hsem : versionSem E r.impl.version r.spec.target =
-      some (dagSem (nodeSem (srcSem E.env)) ns r.spec.target) := by simp [versionSem, hns]
-  refine ⟨rd, _, hrd, htg, hsem, ?_⟩
+  refine Classical.byContradiction fun hno => hnd ⟨rd, hrd, htg, fun w => ?_⟩
+  obtain ⟨sem, hsem⟩ := hc.meaning w r.impl.version r.spec.target ns hns
+  refine ⟨sem, hsem, ?_⟩
+  simp only [genGoal]
   cases hk : p.kind with
   | post =>
-    intro hpc
-    refine hnd ?_
-    simp only [Goal.denote, genGoal, hk]
-    exact ⟨rd, _, hrd, htg, hsem, hpc⟩
+    refine Classical.byContradiction fun hn => hno ⟨rd, w, sem, hrd, htg, hsem, ?_⟩
+    simp only [hk]; exact hn
   | success =>
-    intro hts
-    refine hnd ?_
-    simp only [Goal.denote, genGoal, hk]
-    exact ⟨rd, _, hrd, htg, hsem, hts⟩
+    refine Classical.byContradiction fun hn => hno ⟨rd, w, sem, hrd, htg, hsem, ?_⟩
+    simp only [hk]; exact hn
 
 /-! ### Evidence of one proposition: the verdicts present, and conflicts -/
 
@@ -1212,7 +1208,7 @@ theorem checkedProof_verdicts (c : Checkers) {s : SpecIdentity} {v : VersionIden
 theorem checkedProof_semantics (E : Elab) (c : Checkers) (hc : CheckersSound E c)
     {s : SpecIdentity} {v : VersionIdentity} {p : PropSpec} {e : ProofEvidence}
     (h : checkedProof c s v p e = true) :
-    (genGoal s v p (s.statedFor p)).denote E := by
+    Goal.denote E (genGoal s v p (s.statedFor p)) := by
   obtain ⟨prf, used, _, _, hk, hau, hw⟩ := (checkedProof_iff c s v p e).1 h
   exact denote_weaken E _ _ (withinStated_sub hw) (hc.kernel _ _ hk hau)
 
@@ -1385,7 +1381,7 @@ def statedSatOf (c : Checkers) (s : SpecIdentity) (v : VersionIdentity) (p : Pro
   (observeWith c (s.statedFor p) (genGoal s v p) e.goal e.artifact e.statedSat
     e.usedSat).statedSat
 
-/-- 意味: 証拠 `e` に添えられた、その証明が使った前提の集合（`e.artifact.used`）の充足可能性の
+/-- 意味: 証拠 `e` に添えられた、その証明が使った前提の集合（`(Artifact.used e.artifact)`）の充足可能性の
 検査結果。証拠が、今回生成した証明目標について証明検査と監査を通り、明示された前提だけを使う証明で
 あるときだけ読む（`Observation.usedSat`）。したがって、読まれるのは、明示された前提の範囲内の集合に
 ついての結果だけである。仕様に無い前提を使う証明に添えられたものは読まない（結果は「未検査」）。
@@ -1450,9 +1446,9 @@ theorem statedSatOf_checked (c : Checkers) (s : SpecIdentity) (v : VersionIdenti
 theorem usedSatOf_checked (c : Checkers) (s : SpecIdentity) (v : VersionIdentity)
     (p : PropSpec) (e : ProofEvidence) :
     (usedSatOf c s v p e = .witnessed →
-      ∃ d, e.usedSat = .witness d ∧ c.satWitness e.artifact.used d = true) ∧
+      ∃ d, e.usedSat = .witness d ∧ c.satWitness (Artifact.used e.artifact) d = true) ∧
     (usedSatOf c s v p e = .contradictory →
-      ∃ d, e.usedSat = .contradiction d ∧ c.satRefutation e.artifact.used d = true) := by
+      ∃ d, e.usedSat = .contradiction d ∧ c.satRefutation (Artifact.used e.artifact) d = true) := by
   unfold usedSatOf
   cases ha : e.artifact with
   | proof prf used =>
@@ -1523,14 +1519,14 @@ def CarriesSat (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence)
     (S : AssumptionSet) (x : SatResult) : Prop :=
   (sameAssumptions (r.spec.statedFor p) S = true ∧
       statedSatOf c r.spec r.impl.version p e = x) ∨
-    (sameAssumptions e.artifact.used S = true ∧ usedSatOf c r.spec r.impl.version p e = x)
+    (sameAssumptions (Artifact.used e.artifact) S = true ∧ usedSatOf c r.spec r.impl.version p e = x)
 
 instance (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence) (S : AssumptionSet)
     (x : SatResult) : Decidable (CarriesSat c r p e S x) :=
   inferInstanceAs (Decidable
     ((sameAssumptions (r.spec.statedFor p) S = true ∧
         statedSatOf c r.spec r.impl.version p e = x) ∨
-      (sameAssumptions e.artifact.used S = true ∧ usedSatOf c r.spec r.impl.version p e = x)))
+      (sameAssumptions (Artifact.used e.artifact) S = true ∧ usedSatOf c r.spec r.impl.version p e = x)))
 
 /-- 変数:
 * `c` — 検査器の一式。例: 製品に組み込まれた検査器
@@ -1555,8 +1551,8 @@ theorem CarriesSat.congr {c : Checkers} {r : Request} {p : PropSpec} {e : ProofE
 theorem satDenote_congr (E : Elab) {S T : AssumptionSet} (h : sameAssumptions S T = true) :
     satDenote E S ↔ satDenote E T := by
   have hm := (sameAssumptions_iff S T).1 h
-  exact ⟨fun ⟨db, hdb⟩ => ⟨db, fun a ha => hdb a ((hm a).2 ha)⟩,
-    fun ⟨db, hdb⟩ => ⟨db, fun a ha => hdb a ((hm a).1 ha)⟩⟩
+  exact ⟨fun ⟨w, db, hdb⟩ => ⟨w, db, fun a ha => hdb a ((hm a).2 ha)⟩,
+    fun ⟨w, db, hdb⟩ => ⟨w, db, fun a ha => hdb a ((hm a).1 ha)⟩⟩
 
 /-- 題名: 前提の集合が同時に成り立ちうるなら、その部分集合も同時に成り立ちうる
 
@@ -1571,7 +1567,7 @@ theorem satDenote_congr (E : Elab) {S T : AssumptionSet} (h : sameAssumptions S 
 * `W` — `C` を含む前提の集合。例: A1・A2 -/
 theorem satDenote_mono (E : Elab) {C W : AssumptionSet} (h : subAssumptions C W = true) :
     satDenote E W → satDenote E C :=
-  fun ⟨db, hdb⟩ => ⟨db, asDenote_mono ((subAssumptions_iff C W).1 h) hdb⟩
+  fun ⟨w, db, hdb⟩ => ⟨w, db, asDenote_mono ((subAssumptions_iff C W).1 h) hdb⟩
 
 /-- 題名: 証拠が前提の集合について証人（または矛盾の証明）を持つなら、検査器は集合として同じ前提の並びについてそれを有効と判定している
 
@@ -1633,7 +1629,7 @@ theorem carriesSat_within (c : Checkers) (r : Request) (p : PropSpec) (e : Proof
   refine ⟨hcp, fun a haS => ?_⟩
   rcases h with ⟨hs, _⟩ | ⟨hs, _⟩
   · exact ((sameAssumptions_iff _ _).1 hs a).2 haS
-  · have hmem : a ∈ e.artifact.used := ((sameAssumptions_iff _ _).1 hs a).2 haS
+  · have hmem : a ∈ (Artifact.used e.artifact) := ((sameAssumptions_iff _ _).1 hs a).2 haS
     rw [ha] at hmem
     exact withinStated_sub hw a hmem
 
@@ -1684,7 +1680,7 @@ theorem carriesSat_current_goal (c : Checkers) (r : Request) (p : PropSpec) (e :
 * `x` — 充足可能性の検査結果（「確認済み」か「矛盾」）。例: 「矛盾」 -/
 theorem unstated_carries_nothing (c : Checkers) (r : Request) (p : PropSpec) (e : ProofEvidence)
     (S : AssumptionSet) (x : SatResult) (hx : x ≠ .unchecked)
-    (hu : withinStated (r.spec.statedFor p) e.artifact.used = false) :
+    (hu : withinStated (r.spec.statedFor p) (Artifact.used e.artifact) = false) :
     ¬ CarriesSat c r p e S x := by
   intro h
   obtain ⟨hcp, _⟩ := carriesSat_within c r p e S x hx h
@@ -1771,14 +1767,14 @@ for an assumption set contained in `W` (`subAssumptions`; `W` itself included).
 されていれば成り立つ。 -/
 def HasSubContradiction (c : Checkers) (r : Request) (W : AssumptionSet) : Prop :=
   ∃ q ∈ r.spec.propositions, (∃ e ∈ r.evidence, e.key = q.key ∧
-    ∃ C ∈ [r.spec.statedFor q, e.artifact.used],
+    ∃ C ∈ [r.spec.statedFor q, (Artifact.used e.artifact)],
       subAssumptions C W = true ∧ CarriesSat c r q e C .contradictory) ∧
     propositionPrecheck c r q = none
 
 instance (c : Checkers) (r : Request) (W : AssumptionSet) :
     Decidable (HasSubContradiction c r W) :=
   inferInstanceAs (Decidable (∃ q ∈ r.spec.propositions, (∃ e ∈ r.evidence, e.key = q.key ∧
-    ∃ C ∈ [r.spec.statedFor q, e.artifact.used],
+    ∃ C ∈ [r.spec.statedFor q, (Artifact.used e.artifact)],
       subAssumptions C W = true ∧ CarriesSat c r q e C .contradictory) ∧
     propositionPrecheck c r q = none))
 
@@ -1795,14 +1791,14 @@ for an assumption set that contains `C` (`subAssumptions`; `C` itself included).
 有効と判定されていれば成り立つ。 -/
 def HasSuperWitness (c : Checkers) (r : Request) (C : AssumptionSet) : Prop :=
   ∃ q ∈ r.spec.propositions, (∃ e ∈ r.evidence, e.key = q.key ∧
-    ∃ W ∈ [r.spec.statedFor q, e.artifact.used],
+    ∃ W ∈ [r.spec.statedFor q, (Artifact.used e.artifact)],
       subAssumptions C W = true ∧ CarriesSat c r q e W .witnessed) ∧
     propositionPrecheck c r q = none
 
 instance (c : Checkers) (r : Request) (C : AssumptionSet) :
     Decidable (HasSuperWitness c r C) :=
   inferInstanceAs (Decidable (∃ q ∈ r.spec.propositions, (∃ e ∈ r.evidence, e.key = q.key ∧
-    ∃ W ∈ [r.spec.statedFor q, e.artifact.used],
+    ∃ W ∈ [r.spec.statedFor q, (Artifact.used e.artifact)],
       subAssumptions C W = true ∧ CarriesSat c r q e W .witnessed) ∧
     propositionPrecheck c r q = none))
 
@@ -1815,7 +1811,7 @@ instance (c : Checkers) (r : Request) (C : AssumptionSet) :
 * `x` — 充足可能性の検査結果（「確認済み」か「矛盾」）。例: 「確認済み」 -/
 theorem carriesSat_own_set {c : Checkers} {r : Request} {p : PropSpec} {e : ProofEvidence}
     {S : AssumptionSet} {x : SatResult} (h : CarriesSat c r p e S x) :
-    ∃ T ∈ [r.spec.statedFor p, e.artifact.used], sameAssumptions T S = true ∧
+    ∃ T ∈ [r.spec.statedFor p, (Artifact.used e.artifact)], sameAssumptions T S = true ∧
       CarriesSat c r p e T x := by
   rcases h with ⟨hs, hx⟩ | ⟨hs, hx⟩
   · exact ⟨_, by simp, hs, Or.inl ⟨sameAssumptions_refl _, hx⟩⟩
@@ -1980,14 +1976,14 @@ on either answer; the run still ends as a processing failure (`satConflict_iff`)
 満たす実例が、P2 の証明に A1 の矛盾の証明が添えられ、どちらも有効と判定された。P1 にも P2 にも
 成り立つ。 -/
 def HasSatConflict (c : Checkers) (r : Request) (p : PropSpec) : Prop :=
-  (∃ e ∈ r.evidence, e.key = p.key ∧ ∃ S ∈ [r.spec.statedFor p, e.artifact.used],
+  (∃ e ∈ r.evidence, e.key = p.key ∧ ∃ S ∈ [r.spec.statedFor p, (Artifact.used e.artifact)],
     (CarriesSat c r p e S .witnessed ∧ HasSubContradiction c r S) ∨
       (CarriesSat c r p e S .contradictory ∧ HasSuperWitness c r S)) ∧
     propositionPrecheck c r p = none
 
 instance (c : Checkers) (r : Request) (p : PropSpec) : Decidable (HasSatConflict c r p) :=
   inferInstanceAs (Decidable
-    ((∃ e ∈ r.evidence, e.key = p.key ∧ ∃ S ∈ [r.spec.statedFor p, e.artifact.used],
+    ((∃ e ∈ r.evidence, e.key = p.key ∧ ∃ S ∈ [r.spec.statedFor p, (Artifact.used e.artifact)],
       (CarriesSat c r p e S .witnessed ∧ HasSubContradiction c r S) ∨
         (CarriesSat c r p e S .contradictory ∧ HasSuperWitness c r S)) ∧
       propositionPrecheck c r p = none))
@@ -2177,7 +2173,7 @@ structure VerifyValid (c : Checkers) (r : Request) : Prop where
   matched : EvidenceMatched r
   /-- 意味: 実装の版が検査済みで、実行設定が対応範囲内である。 -/
   version : VersionValid c r.spec.target r.impl.version r.closureOrder
-  /-- The whole closure resolves, has update methods with a formal meaning, lowers and is
+  /-- The whole closure resolves, has update methods with a formal meaning and is
   well typed.
 
   意味: 依存閉包の全ノードが解決でき、更新方式に意味が定められており、変換でき、型が合っている。 -/
@@ -2276,73 +2272,6 @@ theorem unsupported_closure_rejected (c : Checkers) (g : Request → Bool) (hg :
     (r : Request) (h : closureStatus c r.impl.version ≠ .supported) : g r ≠ true :=
   fun hp => h (hg r hp).support
 
-/-- 題名: （検証の判定が健全なら）依存閉包のノードのクエリが 1 つでも変換できなければ、検証は成立しない
-
-A closure with **any** query — creation query or incremental query of any node — that
-does not lower is rejected. -/
-theorem unlowerable_node_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
-    (r : Request) (ns : List (String × NodeProgram Query))
-    (hns : pipelineNodes c.resolve r.impl.closure = some ns) (np : String × NodeProgram Query)
-    (hm : np ∈ ns) (q : Query) (hq : q ∈ np.2.queries) (hl : lowerQ c.registry q = none) :
-    g r ≠ true := by
-  intro hp
-  obtain ⟨ns', plans, _, hns', hlow, _⟩ :=
-    (closureStatus_supported_iff c r.impl.version).1 (hg r hp).support
-  rw [show r.impl.version.closure = r.impl.closure from rfl, hns] at hns'
-  cases hns'
-  obtain ⟨p, hp'⟩ := lowerDag_mem hlow np hm q hq
-  rw [hl] at hp'
-  cases hp'
-
-/-- 題名: （検証の判定が健全なら）依存閉包のノードのクエリに順序に依存する句が 1 つでもあれば、検証は成立しない
-
-An order-dependent query (ORDER BY / LIMIT) anywhere in the closure: rejected.
-
-変数:
-* `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
-* `g` — 任意の検証の判定（検証の依頼を受け入れるかどうかを決める関数）。例: 製品が実装する要件検証 `verify c`
-* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
-* `ns` — 現在の版の依存閉包を解決して得たノードの一覧（ノード名とノードの定義の組）。例: stg_orders と sales_daily の 2 ノードとそれぞれの定義
-* `np` — その一覧の中のノード 1 つ（ノード名とノードの定義の組）。例: ノード stg_orders とその定義
-* `q` — そのノードの定義に含まれるクエリ（作成のクエリまたは増分クエリ）。例: stg_orders の作成のクエリ -/
-theorem order_dependent_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
-    (r : Request) (ns : List (String × NodeProgram Query))
-    (hns : pipelineNodes c.resolve r.impl.closure = some ns) (np : String × NodeProgram Query)
-    (hm : np ∈ ns) (q : Query) (hq : q ∈ np.2.queries) (ho : ¬ q.OrderFree) : g r ≠ true :=
-  unlowerable_node_rejected c g hg r ns hns np hm q hq (by simp [lowerQ, ho])
-
-/-- 題名: （検証の判定が健全なら）依存閉包のノードのクエリの条件か選択の式に、登録簿の定義が無い関数呼び出しがあれば、検証は成立しない
-
-A call without a usable registry entry (unknown function, signature not covered,
-semantics not full, aggregate in a scalar position, `SAFE.` without a `SAFE.` variant)
-anywhere in the filter or the SELECT list of any query of any node: rejected.
-
-変数:
-* `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
-* `g` — 任意の検証の判定（検証の依頼を受け入れるかどうかを決める関数）。例: 製品が実装する要件検証 `verify c`
-* `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
-* `ns` — 現在の版の依存閉包を解決して得たノードの一覧（ノード名とノードの定義の組）。例: stg_orders と sales_daily の 2 ノードとそれぞれの定義
-* `np` — その一覧の中のノード 1 つ（ノード名とノードの定義の組）。例: ノード stg_orders とその定義
-* `q` — そのノードの定義に含まれるクエリ（作成のクエリまたは増分クエリ）。例: stg_orders の作成のクエリ -/
-theorem unsupported_call_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
-    (r : Request) (ns : List (String × NodeProgram Query))
-    (hns : pipelineNodes c.resolve r.impl.closure = some ns) (np : String × NodeProgram Query)
-    (hm : np ∈ ns) (q : Query) (hq : q ∈ np.2.queries)
-    (hu : q.filter.supported c.registry = false ∨
-      Expr.supportedList c.registry q.select = false) : g r ≠ true := by
-  refine unlowerable_node_rejected c g hg r ns hns np hm q hq ?_
-  cases hl : lowerQ c.registry q with
-  | none => rfl
-  | some p =>
-    have hof := lowerQ_orderFree hl
-    simp only [lowerQ, hof, ↓reduceIte] at hl
-    obtain ⟨pred, es, hf, hs, -⟩ := lowerCore_some hl
-    rcases hu with hu | hu
-    · rw [lowerE_supported _ _ hf] at hu
-      cases hu
-    · rw [lowerL_supported _ _ hs] at hu
-      cases hu
-
 /-- 題名: （検証の判定が健全なら）依存閉包に、意味の定められていない更新方式を宣言した増分更新のノードがあれば、検証は成立しない
 
 **意味の定められていない更新方式の増分更新のノードが依存閉包に一つでもあれば、検証は
@@ -2359,66 +2288,47 @@ theorem unsupported_call_rejected (c : Checkers) (g : Request → Bool) (hg : Ve
 * `inc` — そのノードの増分実行のための宣言。例: 更新方式が `insert_overwrite` の宣言
 * `name` — 成果物に書かれている更新方式の名前。例: "insert_overwrite" -/
 theorem unsupported_update_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
-    (r : Request) (ns : List (String × NodeProgram Query))
-    (hns : pipelineNodes c.resolve r.impl.closure = some ns) (np : String × NodeProgram Query)
-    (hm : np ∈ ns) (inc : Incremental Query) (hi : np.2.incremental = some inc) (name : String)
+    (r : Request) (ns : List (String × NodeProgram Statement))
+    (hns : pipelineNodes c.resolve r.impl.closure = some ns) (np : String × NodeProgram Statement)
+    (hm : np ∈ ns) (inc : Incremental Statement) (hi : np.2.incremental = some inc) (name : String)
     (hmeth : inc.method = .other name) : g r ≠ true := by
   refine unsupported_closure_rejected c g hg r ?_
   rw [closureStatus_unsupportedUpdate c r.impl.version ns hns np hm
     (by simp [NodeProgram.methodSupported, NodeProgram.unsupportedMethod, hi, hmeth])]
   exact fun h => by cases h
 
-/-- 題名: （検証の判定が健全なら）検証が成立したとき、依存閉包の全ノードは解決・変換・型付けができ、更新方式に意味があり、どのクエリも順序に依存せず、定義の無い関数呼び出しを含まない
+/-- 題名: （検証の判定が健全なら）依存閉包のどこかに、型の付かない文があれば、検証は成立しない
 
-What an established verification says about the closure: it resolves, lowers and is well
-typed; every update method has a formal meaning; every query of every node is order free
-and all its calls have usable entries. -/
-theorem verify_closure_supported (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
-    (r : Request) (h : g r = true) :
-    ∃ ns plans cat, pipelineNodes c.resolve r.impl.closure = some ns ∧
-      lowerDag c.registry ns = some plans ∧
-      typeDag c.registry (c.catalog r.impl.compiledArtifact) ns = some cat ∧
-      ∀ np ∈ ns, np.2.methodSupported = true ∧
-        ∀ q ∈ np.2.queries, q.OrderFree ∧ q.filter.supported c.registry = true ∧
-          Expr.supportedList c.registry q.select = true := by
-  obtain ⟨ns, plans, cat, hns, hlow, hty, hms⟩ :=
-    (closureStatus_supported_iff c r.impl.version).1 (hg r h).support
-  refine ⟨ns, plans, cat, hns, hlow, hty, fun np hm => ⟨hms np hm, fun q hq => ?_⟩⟩
-  obtain ⟨p, hp⟩ := lowerDag_mem hlow np hm q hq
-  have hof := lowerQ_orderFree hp
-  simp only [lowerQ, hof, ↓reduceIte] at hp
-  obtain ⟨pred, es, hf, hs, -⟩ := lowerCore_some hp
-  exact ⟨hof, lowerE_supported _ _ hf, lowerL_supported _ _ hs⟩
-
-/-- 題名: 検査器が健全で、健全な判定で検証が成立したなら、証明目標の意味論は依存閉包の SQL の意味論で、閉包は変換でき、変換の前後で意味論が一致する
-
-**検証が扱う意味論は、変換された依存閉包の意味論である。** 検査器が健全で、依頼が
-検証が成立したとき: 証明目標が対象とする実装の意味論は、依存閉包の SQL の意味論（各ノードは
-全件置換、または更新前の状態への宣言された更新方式の適用）であり、その閉包は変換でき、変換の
-前後で意味論は一致する。未対応の構文や更新方式を近似で置き換えたものではない。
+**A statement without a type rejects the closure**, whatever evidence there is: an operation on
+types it is not defined for, a table that is not there, an external call no contract declares.
+`cat'` is what typing the nodes before has given.
 
 変数:
-* `E` — 信頼される翻訳（コンパイル済み SQL と要件ライブラリが表す意味）。例: 要件の文の識別子を「売上金額は負にならない」という条件に対応づける翻訳
-* `c` — 検査器の一式（成果物を検査し直す信頼されたプログラムと読取り器）。例: Lean カーネルによる証明検査、コンパイル済み成果物の依存グラフの読取り、実行設定の読取りをまとめたもの
-* `g` — 任意の検証の判定（検証の依頼を受け入れるかどうかを決める関数）。例: 製品が実装する要件検証 `verify c`
+* `c` — 検査器の一式。例: Lean カーネルによる証明検査と、コンパイル済み成果物の読取り
+* `g` — 任意の検証の判定。例: 製品が実装する要件検証 `verify c`
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
-* `ns` — 現在の版の依存閉包を解決して得たノードの一覧（ノード名とノードの定義の組）。例: stg_orders と sales_daily の 2 ノードとそれぞれの定義
-* `plans` — それらのノードを変換して得た内部表現の一覧。例: 2 ノードそれぞれの変換結果
-* `db` — 入力データベース（更新前の状態を含む）。例: ソーステーブル raw.orders に 3 行が入ったデータベース
-* `o` — 対象テーブルについての実行結果（成功して得たテーブル、または失敗）。例: 2 行からなる sales_daily が得られたという結果 -/
-theorem verify_semantics_lowered (E : Elab) (c : Checkers) (hc : CheckersSound E c)
-    (g : Request → Bool) (hg : VerifySound c g) (r : Request) (h : g r = true) :
-    ∃ ns plans, versionSem E r.impl.version r.spec.target =
-        some (dagSem (nodeSem (srcSem E.env)) ns r.spec.target) ∧
-      lowerDag E.env.reg ns = some plans ∧
-      (∀ np ∈ ns, np.2.methodSupported = true) ∧
-      ∀ db o, dagSem (nodeSem (srcSem E.env)) ns r.spec.target db o ↔
-        dagSem (nodeSem (IR.irSem E.env)) plans r.spec.target db o := by
-  obtain ⟨ns, plans, _, hns, hlow, -, hq⟩ := verify_closure_supported c g hg r h
-  rw [hc.resolve] at hns
-  rw [hc.registry] at hlow
-  exact ⟨ns, plans, by simp [versionSem, ImplIdentity.version, hns], hlow,
-    fun np hm => (hq np hm).1, dagLowering_sound E.env E.env.reg ns plans hlow r.spec.target⟩
+* `ns` — 依存閉包を解決して得たノードの一覧。例: stg_orders と sales_daily の 2 ノード -/
+theorem untyped_closure_rejected (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
+    (r : Request) (ns : List (String × NodeProgram Statement))
+    (hns : pipelineNodes c.resolve r.impl.closure = some ns)
+    (ht : typeDag c.typeOf (c.catalog r.impl.compiledArtifact) ns = none) : g r ≠ true := by
+  intro hp
+  obtain ⟨ns', cat, h1, h2, _⟩ := (closureStatus_supported_iff c r.impl.version).1 (hg r hp).support
+  rw [show r.impl.version.closure = r.impl.closure from rfl, hns] at h1
+  cases h1
+  rw [show r.impl.version.compiledArtifact = r.impl.compiledArtifact from rfl, ht] at h2
+  cases h2
+
+/-- 題名: （検証の判定が健全なら）検証が成立したとき、依存閉包の全ノードは解決と型付けができ、更新方式に意味がある
+
+What an established verification says about the closure: it resolves, every statement has its
+declared type, and every update method has a formal meaning. -/
+theorem verify_closure_supported (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
+    (r : Request) (h : g r = true) :
+    ∃ ns cat, pipelineNodes c.resolve r.impl.closure = some ns ∧
+      typeDag c.typeOf (c.catalog r.impl.compiledArtifact) ns = some cat ∧
+      ∀ np ∈ ns, np.2.methodSupported = true :=
+  (closureStatus_supported_iff c r.impl.version).1 (hg r h).support
 
 /-! ### Semantic consequences -/
 
@@ -2438,7 +2348,7 @@ theorem verify_semantics_lowered (E : Elab) (c : Checkers) (hc : CheckersSound E
 theorem verify_semantic_sound (E : Elab) (c : Checkers) (hc : CheckersSound E c)
     (g : Request → Bool) (hg : VerifySound c g) (r : Request) (h : g r = true) :
     ∀ p ∈ r.spec.propositions,
-      (genGoal r.spec r.impl.version p (r.spec.statedFor p)).denote E ∧
+      Goal.denote E (genGoal r.spec r.impl.version p (r.spec.statedFor p)) ∧
       satDenote E (r.spec.statedFor p) := by
   intro p hp
   obtain ⟨⟨e, _, _, hpr⟩, _⟩ := (hg r h).obligations p hp
@@ -2524,32 +2434,30 @@ theorem mapM_some_mem {α β : Type} (f : α → Option β) :
 * `node` — 依存グラフの中でその名前を持つノード。例: 依存先が stg_orders であるノード sales_daily
 * `inc` — そのノードの増分実行のための宣言（あるとき）。例: 増分クエリが stg_orders と自分自身を読む、方式「追加」の宣言
 * `x` — 増分クエリの中の参照で、そのノード自身を指すもの。例: sales_daily
+* `t` — クエリが読むテーブルの 1 つ。例: stg_orders
 * `q` — そのノードが別に持つ全件更新のクエリ（あるとき）。例: stg_orders を読むクエリ -/
 theorem verify_reads_declared (c : Checkers) (g : Request → Bool) (hg : VerifySound c g)
     (r : Request) (h : g r = true) :
     ∃ gr ns, c.graph r.impl.compiledArtifact = some gr ∧
       pipelineNodes c.resolve r.impl.closure = some ns ∧
       ∀ np ∈ ns, ∃ node, gr.find? np.1 = some node ∧
-        (np.2.create.source ∈ node.declaredDeps ∧ np.2.create.source ≠ np.1 ∧
-          (np.2.create.source ∈ gr.sources ∨
-            (np.2.create.source ∈ r.closureOrder ∧
-              r.closureOrder.idxOf np.2.create.source < r.closureOrder.idxOf np.1))) ∧
+        (∀ t ∈ np.2.create.reads, t ∈ node.declaredDeps ∧ t ≠ np.1 ∧
+          (t ∈ gr.sources ∨
+            (t ∈ r.closureOrder ∧ r.closureOrder.idxOf t < r.closureOrder.idxOf np.1))) ∧
         (np.2.incremental = none → node.kind ≠ .incremental) ∧
         ∀ inc, np.2.incremental = some inc →
           node.kind = .incremental ∧ inc.method ≠ .mergeByKey [] ∧
-          ((inc.query.source = np.1 ∧
+          (∀ t ∈ inc.query.reads, (t = np.1 ∧
               ∃ x ∈ node.incrementalRefs.getD [], gr.resolve x = some np.1) ∨
-            (inc.query.source ∈ node.declaredDeps ∧
-              (inc.query.source ∈ gr.sources ∨
-                (inc.query.source ∈ r.closureOrder ∧
-                  r.closureOrder.idxOf inc.query.source < r.closureOrder.idxOf np.1)))) ∧
-          ∀ q, inc.refresh = some q →
-            q.source ∈ node.declaredDeps ∧ q.source ≠ np.1 ∧
-              (q.source ∈ gr.sources ∨
-                (q.source ∈ r.closureOrder ∧
-                  r.closureOrder.idxOf q.source < r.closureOrder.idxOf np.1)) := by
+            (t ∈ node.declaredDeps ∧
+              (t ∈ gr.sources ∨
+                (t ∈ r.closureOrder ∧ r.closureOrder.idxOf t < r.closureOrder.idxOf np.1)))) ∧
+          ∀ q, inc.refresh = some q → ∀ t ∈ q.reads,
+            t ∈ node.declaredDeps ∧ t ≠ np.1 ∧
+              (t ∈ gr.sources ∨
+                (t ∈ r.closureOrder ∧ r.closureOrder.idxOf t < r.closureOrder.idxOf np.1)) := by
   obtain ⟨gr, _, hgr, _, hck, hid, _, _, _, _, _, hreads⟩ := (hg r h).version
-  obtain ⟨ns, _, _, hns, _, _, _⟩ :=
+  obtain ⟨ns, _, hns, _, _⟩ :=
     (closureStatus_supported_iff c r.impl.version).1 (hg r h).support
   refine ⟨gr, ns, hgr, hns, fun np hnp => ?_⟩
   obtain ⟨nd, hnd, hres⟩ := mapM_some_mem _ _ _ hns np hnp
@@ -2564,33 +2472,31 @@ theorem verify_reads_declared (c : Checkers) (g : Request → Bool) (hg : Verify
     simp only [hq, Option.map_some, Option.some.injEq] at hres
     subst hres
     have hr := hreads n hn
-    simp only [readsDeclared, hf, hq, Bool.and_eq_true, List.contains_iff_mem] at hr
+    simp only [readsDeclared, hf, hq, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem] at hr
     obtain ⟨hcreate, hinc⟩ := hr
     obtain ⟨node', hf', hself, _⟩ := Dependency.checkClosure_refs gr _ _ hck n hn
     rw [hf] at hf'
     cases hf'
-    refine ⟨node, hf, ⟨hcreate, fun he => hself ?_, (hdeps _ hcreate).1⟩, fun hnone => ?_,
+    have hne : ∀ t ∈ node.declaredDeps, t ≠ n := fun t ht he => hself (he ▸ ht)
+    refine ⟨node, hf, fun t ht => ⟨hcreate t ht, hne t (hcreate t ht), (hdeps _ (hcreate t ht)).1⟩, fun hnone => ?_,
       fun inc hsome => ?_⟩
-    · have he' : P.create.source = n := he
-      exact he' ▸ hcreate
     · have hnone' : P.incremental = none := hnone
       rw [hnone'] at hinc
       simpa using hinc
     · have hsome' : P.incremental = some inc := hsome
       rw [hsome'] at hinc
-      simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at hinc
+      simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, List.all_eq_true] at hinc
       obtain ⟨⟨⟨hk, hmeth⟩, hsrc⟩, hrefresh⟩ := hinc
-      refine ⟨hk, hmeth, ?_, fun q hq => ?_⟩
-      · by_cases hs : inc.query.source = n
+      refine ⟨hk, hmeth, fun t ht => ?_, fun q hq t ht => ?_⟩
+      · have hsrc := hsrc t ht
+        by_cases hs : t = n
         · simp only [hs, ↓reduceIte, List.any_eq_true, beq_iff_eq] at hsrc
           exact Or.inl ⟨hs, hsrc⟩
         · simp only [hs, ↓reduceIte, List.contains_iff_mem] at hsrc
           exact Or.inr ⟨hsrc, (hdeps _ hsrc).1⟩
       · have hq' : inc.refresh = some q := hq
-        simp only [hq', List.contains_iff_mem] at hrefresh
-        refine ⟨hrefresh, fun he => hself ?_, (hdeps _ hrefresh).1⟩
-        have he' : q.source = n := he
-        exact he' ▸ hrefresh
+        simp only [hq', List.all_eq_true, List.contains_iff_mem] at hrefresh
+        exact ⟨hrefresh t ht, hne t (hrefresh t ht), (hdeps _ (hrefresh t ht)).1⟩
 
 /-- 題名: 事後条件の証明目標が主張するのは、要件の文が定義されて対象テーブルが合い、その版の意味論があり、対象テーブルの更新前のどの状態についても、明示された前提が成り立てば、成功した実行の結果が要件の文の条件を満たすことである
 
@@ -2607,24 +2513,29 @@ theorem verify_reads_declared (c : Checkers) (g : Request → Bool) (hg : Verify
 * `v` — 検証する実装の版。例: 実装の版 v12
 * `p` — 仕様の命題（事後条件）。例: 「注文 ID は重複しない」
 * `rd` — 命題の文の定義。例: `sales_daily` の「注文 ID は重複しない」の定義
-* `sem` — 実装の版の、対象テーブルについての意味。例: 依存閉包の定義が定める入力と結果の関係
+* `w` — 任意の実行の世界。例: ある日付と、外部の処理の答え
+* `sem` — その世界での、実装の版の意味。例: 依存閉包の定義が定める入力と結果の関係
 * `db` — 任意の入力のデータベース。例: `raw.orders` に 3 行が入ったデータベース
 * `pre` — 対象テーブルの任意の更新前の状態。例: テーブルが無い、または 2 行ある
 * `t` — 実行が成功して得た対象テーブルの内容（更新後の最終状態）。例: 3 行 -/
 theorem goal_covers_every_prestate (E : Elab) (s : SpecIdentity) (v : VersionIdentity)
     (p : PropSpec) (hk : p.kind = .post) :
-    (genGoal s v p (s.statedFor p)).denote E ↔
-      ∃ rd sem, E.lib.req p.statement = some rd ∧ rd.target = s.target ∧
-        versionSem E v s.target = some sem ∧
+    Goal.denote E (genGoal s v p (s.statedFor p)) ↔
+      ∃ rd, E.lib.req p.statement = some rd ∧ rd.target = s.target ∧ ∀ w, ∃ sem,
+        versionSem E w v s.target = some sem ∧
         ∀ (db : Database) (pre : PreState) (t : Table),
-          asDenote E (s.statedFor p) (withPre db s.target pre) →
+          asDenote E (s.statedFor p) w (withPre db s.target pre) →
           sem (withPre db s.target pre) (.success t) → rd.post (withPre db s.target pre) t := by
   simp only [Goal.denote, genGoal, hk]
   constructor
-  · rintro ⟨rd, sem, h1, h2, h3, hpc⟩
-    exact ⟨rd, sem, h1, h2, h3, fun db pre t ha hr => hpc _ _ ha hr⟩
-  · rintro ⟨rd, sem, h1, h2, h3, hall⟩
-    refine ⟨rd, sem, h1, h2, h3, fun db t ha hr => ?_⟩
+  · rintro ⟨rd, h1, h2, h3⟩
+    refine ⟨rd, h1, h2, fun w => ?_⟩
+    obtain ⟨sem, h3, hpc⟩ := h3 w
+    exact ⟨sem, h3, fun db pre t ha hr => hpc _ _ ha hr⟩
+  · rintro ⟨rd, h1, h2, h3⟩
+    refine ⟨rd, h1, h2, fun w => ?_⟩
+    obtain ⟨sem, h3, hall⟩ := h3 w
+    refine ⟨sem, h3, fun db t ha hr => ?_⟩
     have := hall db (db s.target) t
     rw [withPre_self] at this
     exact this ha hr
@@ -2675,11 +2586,11 @@ theorem verify_target_prestate (c : Checkers) (g : Request → Bool) (hg : Verif
     (r : Request) (h : g r = true) :
     ∃ ns P, pipelineNodes c.resolve r.impl.closure = some ns ∧
       ns.map (·.1) = r.closureOrder ∧ r.closureOrder.Nodup ∧ (r.spec.target, P) ∈ ns ∧
-      ∀ (sem : String → NodeProgram Query → Semantics Database Table) (db : Database) (t : Table),
+      ∀ (sem : String → NodeProgram Statement → Semantics Database Table) (db : Database) (t : Table),
         dagSem sem ns r.spec.target db (.success t) →
         ∃ db₁, db₁ r.spec.target = db r.spec.target ∧ sem r.spec.target P db₁ (.success t) := by
   obtain ⟨gr, _, hgr, _, hck, hid, _⟩ := (hg r h).version
-  obtain ⟨ns, _, _, hns, _, _, _⟩ :=
+  obtain ⟨ns, _, hns, _, _⟩ :=
     (closureStatus_supported_iff c r.impl.version).1 (hg r h).support
   have F := Dependency.checkClosure_facts gr _ _ hck
   have h1 : ns.map (·.1) = r.impl.closure.map (·.1) :=
@@ -2713,26 +2624,31 @@ theorem verify_target_prestate (c : Checkers) (g : Request → Bool) (hg : Verif
 * `v` — 検証する実装の版。例: 実装の版 v12
 * `p` — 仕様の命題（正常終了）。例: 「`sales_daily` の更新は必ず成功する」
 * `rd` — 命題の文の定義。例: `sales_daily` についての定義
-* `sem` — 実装の版の、対象テーブルについての意味。例: 依存閉包の定義が定める入力と結果の関係
+* `w` — 任意の実行の世界。例: ある日付と、外部の処理の答え
+* `sem` — その世界での、実装の版の意味。例: 依存閉包の定義が定める入力と結果の関係
 * `db` — 任意の入力のデータベース。例: `raw.orders` に 3 行が入ったデータベース
 * `pre` — 対象テーブルの任意の更新前の状態。例: テーブルが無い、または 2 行ある
 * `t` — 成功した実行の結果のテーブル。例: 3 行
 * `o` — 許される任意の結果。例: 3 行のテーブルでの成功 -/
 theorem success_goal_covers_every_prestate (E : Elab) (s : SpecIdentity) (v : VersionIdentity)
     (p : PropSpec) (hk : p.kind = .success) :
-    (genGoal s v p (s.statedFor p)).denote E ↔
-      ∃ rd sem, E.lib.req p.statement = some rd ∧ rd.target = s.target ∧
-        versionSem E v s.target = some sem ∧
+    Goal.denote E (genGoal s v p (s.statedFor p)) ↔
+      ∃ rd, E.lib.req p.statement = some rd ∧ rd.target = s.target ∧ ∀ w, ∃ sem,
+        versionSem E w v s.target = some sem ∧
         ∀ (db : Database) (pre : PreState),
-          asDenote E (s.statedFor p) (withPre db s.target pre) →
+          asDenote E (s.statedFor p) w (withPre db s.target pre) →
           (∃ t, sem (withPre db s.target pre) (.success t)) ∧
             ∀ o, sem (withPre db s.target pre) o → ∃ t, o = .success t := by
   simp only [Goal.denote, genGoal, hk]
   constructor
-  · rintro ⟨rd, sem, h1, h2, h3, hts⟩
-    exact ⟨rd, sem, h1, h2, h3, fun db pre ha => hts _ ha⟩
-  · rintro ⟨rd, sem, h1, h2, h3, hall⟩
-    refine ⟨rd, sem, h1, h2, h3, fun db ha => ?_⟩
+  · rintro ⟨rd, h1, h2, h3⟩
+    refine ⟨rd, h1, h2, fun w => ?_⟩
+    obtain ⟨sem, h3, hts⟩ := h3 w
+    exact ⟨sem, h3, fun db pre ha => hts _ ha⟩
+  · rintro ⟨rd, h1, h2, h3⟩
+    refine ⟨rd, h1, h2, fun w => ?_⟩
+    obtain ⟨sem, h3, hall⟩ := h3 w
+    refine ⟨sem, h3, fun db ha => ?_⟩
     have := hall db (db s.target)
     rw [withPre_self] at this
     exact this ha
@@ -2815,7 +2731,7 @@ theorem verify_assumptions_scoped (c : Checkers) (g : Request → Bool) (hg : Ve
 theorem assumption_outside_inputs_rejected (c : Checkers) (g : Request → Bool)
     (hg : VerifySound c g) (r : Request) (gr : Dependency.Graph)
     (hgr : c.graph r.impl.compiledArtifact = some gr) (a : String × Digest)
-    (ha : a ∈ r.spec.allAssumptions) (d : AssumptionDef) (hd : c.lib.assume a = some d)
+    (ha : a ∈ r.spec.allAssumptions) (d : Premise) (hd : c.lib.assume a = some d)
     (t : String) (ht : t ∈ d.declared) (hbad : ¬ LegitimateInput gr r.closureOrder t) :
     g r ≠ true := by
   intro hp
@@ -2843,18 +2759,19 @@ theorem assumption_outside_inputs_rejected (c : Checkers) (g : Request → Bool)
 * `r` — 検証の依頼。例: 対象テーブル sales_daily について、現在の仕様と実装の版 v12 を指定した依頼
 * `gr` — 実装の版のコンパイル済み成果物から読んだ依存グラフ。例: stg_orders、sales_daily とその依存関係
 * `p` — 仕様の命題。例: 要件 REQ-SALES-01 の事後条件
+* `w` — 実行の世界。例: ある日付と、外部の処理の答え
 * `db` — 一方の入力データベース。例: `raw.orders` に 3 行、`raw.customers` に 2 行
 * `db'` — もう一方の入力データベース。例: `raw.orders` は同じ 3 行、`raw.customers` は 0 行
 * `t` — 正当な入力であるテーブルの名前。例: `raw.orders` -/
 theorem verify_assumptions_inputs_only (E : Elab) (c : Checkers) (hc : CheckersSound E c)
     (g : Request → Bool) (hg : VerifySound c g) (r : Request) (h : g r = true) :
     ∃ gr, c.graph r.impl.compiledArtifact = some gr ∧
-      ∀ p ∈ r.spec.propositions, ∀ db db' : Database,
+      ∀ p ∈ r.spec.propositions, ∀ (w : RunWorld) (db db' : Database),
         (∀ t, LegitimateInput gr r.closureOrder t → db t = db' t) →
-        (asDenote E (r.spec.statedFor p) db ↔ asDenote E (r.spec.statedFor p) db') := by
+        (asDenote E (r.spec.statedFor p) w db ↔ asDenote E (r.spec.statedFor p) w db') := by
   obtain ⟨gr, hgr, hsc⟩ := (hg r h).types.2.2
-  refine ⟨gr, hgr, fun p hp db db' hagree => ?_⟩
-  refine asDenote_congr E _ db db' fun a ha d hd t ht => ?_
+  refine ⟨gr, hgr, fun p hp w db db' hagree => ?_⟩
+  refine asDenote_congr E _ w db db' fun a ha d hd t ht => ?_
   obtain ⟨d', hd', hall⟩ := hsc a (statedFor_sub_all r.spec p hp a ha)
   rw [hc.lib, hd] at hd'
   cases hd'

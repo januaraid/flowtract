@@ -9,11 +9,11 @@ same of every documented evaluation (`Rel.Doc`), without them. The conversion is
 
 namespace Flowtract.GoogleSql.Core
 
-variable (w : World) (db : Database) (node : String)
+variable (w : World) (db : Source) (node : String)
 
 /-- 意味: 外側の行 `o` の下で、書かれたとおりのどの評価も、エラーに出会わないこと。 -/
 def Rel.DocClean : Rel → Row → Prop
-  | .scan n, _ => ∃ t, db n = some t
+  | .scan n, o => db.clean n o
   | .values _ _, _ => True
   | .filter p q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u, (p.eval w.env o.full r.full).errs = []
   | .project es q, o => q.DocClean o ∧
@@ -41,8 +41,8 @@ def Rel.DocClean : Rel → Row → Prop
   | .call f consts args q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u,
       (∀ e ∈ args, (e.eval w.env o.full r.full).errs = []) ∧ ∀ s : Site, s.node = node →
         (oneValue (w.ext s f ⟨consts, [rowOf (exprsOf w.env o.full args) r]⟩)).errs = []
-  | .rowwise f consts _ q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u,
-      ∀ s : Site, s.node = node → ∃ t, w.ext s f ⟨consts, [r]⟩ = .ok t
+  | .rowwise f consts is _ q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u → ∀ r ∈ u,
+      ∀ s : Site, s.node = node → ∃ t, w.ext s f ⟨consts, [Den.argRow is r]⟩ = .ok t
   | .table f consts q, o => q.DocClean o ∧ ∀ u, q.Doc w db node o u →
       ∀ s : Site, s.node = node → ∃ t, w.ext s f ⟨consts, u⟩ = .ok t
 
@@ -92,7 +92,7 @@ theorem AggFn.run_fixed {w : World} {s : Site} {rows rows' : List Row} (h : rows
   case count => exact congrArg _ ((firstCol_perm h).filter _).length_eq.symm
   case countDistinct => exact congrArg _ (eraseDups_perm_length ((firstCol_perm h).filter _)).symm
   case sum => exact (sumDen_perm (firstCol_perm h)).symm
-  case arrayAgg => rw [h.isEmpty_eq]
+  case arrayAgg | arrayAggBy => rw [h.isEmpty_eq]
 
 theorem subVal_errs_bag {k : SubKind} {d d' : Den} (hk : d.ok = true) (hk' : d'.ok = true) (h : d.rows.Perm d'.rows)
     (he : (Den.subVal k { d with errs := [] }).errs = []) (hd : d'.errs = []) : (Den.subVal k d').errs = [] := by
@@ -220,7 +220,7 @@ theorem docClean_of_always : ∀ (q : Rel) {s : Site} {o : Row}, s.node = node �
         rw [glue_den hf q 0]; exact List.mem_zipIdx_iff_getElem?.2 hi)
       have a1 : w2.Agree ((s.at 1).at (i + 1)) (w.glue s fun j => if j = 0 then w1 else w2) :=
         (World.glue_agree (w := w) (s := s) (f := fun j => if j = 0 then w1 else w2) 1 hv2.env).at _
-      have e := sub.den_local db c2 a1 r.full
+      have e := sub.den_agree db c2 a1 r.full
       refine ⟨(clean_local sub c2 a1 r).1 this.1, ?_⟩
       rw [← e]; exact this.2
     have Hs : Always w db sub ((s.at 1).at (i + 1)) r := fun w2 hv2 c2 => (key w2 hv2 c2).1
@@ -238,7 +238,7 @@ theorem docClean_of_always : ∀ (q : Rel) {s : Site} {o : Row}, s.node = node �
       have := h.2.2 (r, i) (List.mem_zipIdx_iff_getElem?.2 hi)
       unfold extRun at this
       rwa [hx 0 i, hv.env] at this
-  | .rowwise f consts n q, s, o, hs, H => by
+  | .rowwise f consts is n q, s, o, hs, H => by
     have Hq : Always w db q (s.at 0) o := always_kid H fun _ _ h => h.1
     refine ⟨docClean_of_always q (s := s.at 0) hs Hq, fun u hu r hr s' hs' => ?_⟩
     obtain ⟨w1, ch, hv, -, hp, hx, h⟩ := run_with hs Hq hu (fun _ => ⟨id, fun _ => .refl _⟩) s' hs' H
@@ -271,8 +271,8 @@ theorem oneValue_ok {r : Except Err Table} (h : (oneValue r).errs = []) : ∃ v,
   · simp at h
 
 /-- **A plan that meets no error has a documented table**: the evaluation is not stuck. -/
-theorem doc_exists : ∀ (q : Rel) {o : Row}, q.DocClean w db node o → ∃ t, q.Doc w db node o t
-  | .scan _, _, ⟨t, ht⟩ => ⟨t, t, ht, .refl _⟩
+theorem doc_exists {db : Source} : ∀ (q : Rel) {o : Row}, q.DocClean w db node o → ∃ t, q.Doc w db node o t
+  | .scan _, _, h => (db.total h).imp fun t ht => ⟨t, ht, .refl _⟩
   | .values _ rows, _, _ => ⟨rows, .refl _⟩
   | .filter _ q, _, h | .project _ q, _, h | .unnest _ _ q, _, h =>
     let ⟨u, hu⟩ := doc_exists q h.1; ⟨_, u, hu, .refl _⟩
@@ -317,9 +317,9 @@ theorem doc_exists : ∀ (q : Rel) {o : Row}, q.DocClean w db node o → ∃ t, 
         r' = r ++ [v]) fun r hr =>
       let ⟨v, hv⟩ := oneValue_ok ((h.2 u hu r hr).2 ⟨node, []⟩ rfl); ⟨_, v, ⟨_, rfl, hv⟩, rfl⟩
     exact ⟨_, u, hu, out, ho, .refl _⟩
-  | .rowwise f consts _ q, o, h => by
+  | .rowwise f consts is _ q, o, h => by
     obtain ⟨u, hu⟩ := doc_exists q h.1
-    obtain ⟨out, ho⟩ := Each.exists (l := u) (R := fun r rs => ∃ a, w.Answers node f consts [r] (.ok a) ∧ rs = a.map (r ++ ·)) fun r hr =>
+    obtain ⟨out, ho⟩ := Each.exists (l := u) (R := fun r rs => ∃ a, w.Answers node f consts [Core.Den.argRow is r] (.ok a) ∧ rs = a.map (r ++ ·)) fun r hr =>
       let ⟨a, ha⟩ := h.2 u hu r hr ⟨node, []⟩ rfl; ⟨_, a, ⟨_, rfl, ha⟩, rfl⟩
     exact ⟨_, u, hu, out, ho, .refl _⟩
   | .table f consts q, _, h =>

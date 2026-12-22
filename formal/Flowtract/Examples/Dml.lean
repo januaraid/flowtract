@@ -22,15 +22,16 @@ comparison with the engine.
 
 namespace Flowtract.Examples.Dml
 
-open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Dml Flowtract.Pipeline
+open Flowtract Flowtract.GoogleSql.Dml Flowtract.Pipeline
+open Flowtract.GoogleSql.Core (Database Table Row Value)
 
 /-- 意味: 例のための注文の行。列 0 が注文 ID、列 1 が金額。
 
 例: `order 2 200` は、注文 2、金額 200 の行。 -/
-def order (id amount : Int) : Row := [Value.int id, Value.int amount]
+def order (id amount : Int) : Row := [some (.int id), some (.int amount)]
 
 /-- 意味: 例のための、注文 ID が NULL の行。 -/
-def orderNull (amount : Int) : Row := [none, Value.int amount]
+def orderNull (amount : Int) : Row := [none, some (.int amount)]
 
 /-- 意味: 例のための MERGE の句。Dataform と dbt が送る形で、キーは列 0、列は 2 つ。 -/
 def byId : MergeClauses := keyMerge [0] 2
@@ -241,8 +242,8 @@ premise that the rows have exactly the columns of the statement. (The real state
 behave like the statement here: with the default handling of schema changes a new column
 of the query is silently not written.) -/
 theorem width_premise_needed :
-    byId.rows [order 2 200] [[Value.int 2, Value.int 250, Value.int 7]] = [order 2 250] ∧
-    mergeRows [0] [order 2 200] [[Value.int 2, Value.int 250, Value.int 7]] =
-      [[Value.int 2, Value.int 250, Value.int 7]] := by decide
+    byId.rows [order 2 200] [[some (.int 2), some (.int 250), some (.int 7)]] = [order 2 250] ∧
+    mergeRows [0] [order 2 200] [[some (.int 2), some (.int 250), some (.int 7)]] =
+      [[some (.int 2), some (.int 250), some (.int 7)]] := by decide
 
 end Flowtract.Examples.Dml

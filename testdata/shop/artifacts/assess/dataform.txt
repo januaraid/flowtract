@@ -12,14 +12,14 @@ Final tables (17 of 21 tables and views):
   flowtract-fixture.mart.events_partitioned — unsupported feature [1 node(s) with obstacles, of 1 in its closure]
   flowtract-fixture.mart.events_protected — unsupported feature [1 node(s) with obstacles, of 1 in its closure]
   flowtract-fixture.mart.jit_event_summary — unsupported feature [2 node(s) with obstacles, of 2 in its closure]
-  flowtract-fixture.mart.js_defined_table — unsupported feature [1 node(s) with obstacles, of 2 in its closure]
+  flowtract-fixture.mart.js_defined_table — within the technical range
   flowtract-fixture.mart.orders_with_ops — unsupported feature + cannot be determined [1 node(s) with obstacles, of 1 in its closure]
   flowtract-fixture.mart.order_ids_seen — unsupported feature [2 node(s) with obstacles, of 2 in its closure]
   flowtract-fixture.mart.shipped_events — unsupported feature [1 node(s) with obstacles, of 2 in its closure]
   flowtract-fixture.mart.daily_revenue_ambiguous — unsupported feature + cannot be determined [2 node(s) with obstacles, of 3 in its closure]
-  flowtract-fixture.mart.customer_revenue — unsupported feature [2 node(s) with obstacles, of 3 in its closure]
-  flowtract-fixture.mart.daily_revenue — unsupported feature [2 node(s) with obstacles, of 2 in its closure]
-  flowtract-fixture.mart.event_type_counts — unsupported feature [2 node(s) with obstacles, of 2 in its closure]
+  flowtract-fixture.mart.customer_revenue — within the technical range
+  flowtract-fixture.mart.daily_revenue — unsupported feature [1 node(s) with obstacles, of 2 in its closure]
+  flowtract-fixture.mart.event_type_counts — unsupported feature [1 node(s) with obstacles, of 2 in its closure]
     flowtract-fixture.mart.daily_revenue_ambiguous: logical view over a table: outside the supported range: flowtract-fixture.mart.daily_revenue_ambiguous: view over a table: the target is a logical view and its closure contains the table flowtract-fixture.mart.valid_orders: what such a view shows depends on the inputs at the time the table was last run and on the inputs at the time the view is read; this meaning over two input states is not supported
 
 What stands in the way (feature — class — nodes, final tables):
@@ -32,39 +32,13 @@ What stands in the way (feature — class — nodes, final tables):
   update method without a formal meaning — unsupported feature — 1, 1
       in flowtract-fixture.mart.events_insert_overwrite
   logical view over a table — unsupported feature — 0, 1
-  construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature — 9, 9
-      in flowtract-fixture.mart.orders_current, flowtract-fixture.staging.order_events_log, flowtract-fixture.mart.daily_revenue_mv, flowtract-fixture.mart.events_protected, flowtract-fixture.mart.daily_revenue_ambiguous, …
-  construct join_scan (JOIN, or several tables in FROM) — unsupported feature — 3, 3
-      in flowtract-fixture.mart.daily_revenue_mv, flowtract-fixture.mart.daily_revenue_ambiguous, flowtract-fixture.mart.customer_revenue
-  construct subquery_expr (a subquery in an expression (IN, EXISTS, a scalar subquery)) — unsupported feature — 5, 6
-      in flowtract-fixture.mart.orders_current, flowtract-fixture.staging.order_events_log, flowtract-fixture.mart.events_protected, flowtract-fixture.mart.order_ids_seen, flowtract-fixture.mart.shipped_events
+  construct subquery_expr (a subquery in an expression (IN, EXISTS, a scalar subquery)) — unsupported feature — 1, 1
+      in flowtract-fixture.mart.shipped_events
   function CURRENT_TIMESTAMP — unsupported feature — 2, 2
       in flowtract-fixture.mart.events_insert_overwrite, flowtract-fixture.mart.events_partitioned
   function DATE — unsupported feature — 1, 4
       in flowtract-fixture.staging.stg_orders
-  function MAX — unsupported feature — 4, 5
-      in flowtract-fixture.mart.orders_current, flowtract-fixture.staging.order_events_log, flowtract-fixture.mart.events_protected, flowtract-fixture.mart.shipped_events
-  function SUM — unsupported feature — 4, 4
-      in flowtract-fixture.mart.daily_revenue_mv, flowtract-fixture.mart.daily_revenue_ambiguous, flowtract-fixture.mart.customer_revenue, flowtract-fixture.mart.daily_revenue
   function TIMESTAMP_SUB — unsupported feature — 2, 2
-      in flowtract-fixture.mart.events_insert_overwrite, flowtract-fixture.mart.events_partitioned
-  operator and (AND) — unsupported feature — 1, 1
-      in flowtract-fixture.mart.shipped_events
-  operator equal (=) — unsupported feature — 1, 1
-      in flowtract-fixture.mart.shipped_events
-  operator greater (>) — unsupported feature — 4, 5
-      in flowtract-fixture.mart.orders_current, flowtract-fixture.staging.order_events_log, flowtract-fixture.mart.events_protected, flowtract-fixture.mart.shipped_events
-  operator greater_or_equal (>=) — unsupported feature — 2, 2
-      in flowtract-fixture.mart.events_insert_overwrite, flowtract-fixture.mart.events_partitioned
-  operator count_star (COUNT(*)) — unsupported feature — 2, 2
-      in flowtract-fixture.mart.daily_revenue, flowtract-fixture.mart.event_type_counts
-  type STRING — unsupported feature — 6, 6
-      in flowtract-fixture.staging.stg_customers, flowtract-fixture.staging.order_events_log, flowtract-fixture.mart.events_partitioned, flowtract-fixture.mart.customer_revenue, flowtract-fixture.mart.shipped_events, …
-  type DATE — unsupported feature — 3, 4
-      in flowtract-fixture.staging.stg_orders, flowtract-fixture.mart.daily_revenue_mv, flowtract-fixture.mart.daily_revenue
-  type TIMESTAMP — unsupported feature — 8, 12
-      in flowtract-fixture.staging.stg_orders, flowtract-fixture.mart.orders_current, flowtract-fixture.staging.order_events_log, flowtract-fixture.mart.events_insert_overwrite, flowtract-fixture.mart.events_merge_predicates, …
-  type ENUM (a keyword as an argument, such as the date part DAY) — unsupported feature — 2, 2
       in flowtract-fixture.mart.events_insert_overwrite, flowtract-fixture.mart.events_partitioned
   setting disabled — unsupported feature — 1, 1
       in flowtract-fixture.mart.disabled_table
@@ -108,16 +82,11 @@ Used by the queries (feature — nodes):
 Nodes:
   flowtract-fixture.mart.valid_orders (table) — within the technical range
       depends on flowtract-fixture.raw.orders
-  flowtract-fixture.staging.stg_customers (view) — unsupported feature
+  flowtract-fixture.staging.stg_customers (view) — within the technical range
       depends on flowtract-fixture.raw.customers
-      type STRING — unsupported feature [conversion]: column country of table flowtract-fixture.raw.customers has type STRING, which has no value semantics, and the statement outputs it
-      besides: whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it
   flowtract-fixture.staging.stg_orders (view) — unsupported feature
       depends on flowtract-fixture.raw.orders
-      type DATE — unsupported feature [analysis]: an expression of type DATE, which has no value semantics
-      function DATE — unsupported feature [analysis]: function GoogleSQL:date (signature number 1271) with signature (with types without a rule) has no entry in the function registry
-      type TIMESTAMP — unsupported feature [analysis]: an expression of type TIMESTAMP, which has no value semantics
-      besides: whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it
+      function DATE — unsupported feature [analysis]: function GoogleSQL:date (signature number 1271) has no entry in the function registry
   flowtract-fixture.mart.disabled_table (table) — unsupported feature
       depends on flowtract-fixture.raw.orders
       setting disabled — unsupported feature [artifact]: disabled: true
@@ -134,30 +103,12 @@ Nodes:
   flowtract-fixture.mart.orders_current (incremental table) — unsupported feature
       depends on flowtract-fixture.raw.orders
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.mart.orders_current: incremental update: conversion of incremental updates not established
-      type TIMESTAMP — unsupported feature [conversion]: column updated_at of table flowtract-fixture.raw.orders has type TIMESTAMP, which has no value semantics, and the statement outputs it
-      type TIMESTAMP — unsupported feature [analysis, incremental query]: an expression of type TIMESTAMP, which has no value semantics
-      operator greater (>) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater (in SQL: >) (signature number 107) with signature (with types without a rule) has no entry in the function registry
-      construct subquery_expr (a subquery in an expression (IN, EXISTS, a scalar subquery)) — unsupported feature [analysis, incremental query]: the analyzer's answer has a node of kind resolved_subquery_expr_node (in SQL: a subquery in an expression (IN, EXISTS, a scalar subquery)), in googlesql.AnyResolvedExprProto, for which no rule exists
-      construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [analysis, incremental query]: the analyzer's answer has a node of kind resolved_aggregate_scan_base_node (in SQL: GROUP BY, DISTINCT or an aggregate function), in googlesql.AnyResolvedScanProto, for which no rule exists
-      function MAX — unsupported feature [analysis, incremental query]: function GoogleSQL:max (signature number 1406) with signature (with types without a rule) has no entry in the function registry
   flowtract-fixture.staging.order_events_log (incremental table) — unsupported feature
       depends on flowtract-fixture.raw.order_events
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.staging.order_events_log: incremental update: conversion of incremental updates not established
-      type STRING — unsupported feature [conversion]: column event_type of table flowtract-fixture.raw.order_events has type STRING, which has no value semantics, and the statement outputs it
-      type TIMESTAMP — unsupported feature [analysis]: the statement outputs a column of this type, which has no value semantics
-      type TIMESTAMP — unsupported feature [analysis, incremental query]: an expression of type TIMESTAMP, which has no value semantics
-      operator greater (>) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater (in SQL: >) (signature number 107) with signature (with types without a rule) has no entry in the function registry
-      construct subquery_expr (a subquery in an expression (IN, EXISTS, a scalar subquery)) — unsupported feature [analysis, incremental query]: the analyzer's answer has a node of kind resolved_subquery_expr_node (in SQL: a subquery in an expression (IN, EXISTS, a scalar subquery)), in googlesql.AnyResolvedExprProto, for which no rule exists
-      construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [analysis, incremental query]: the analyzer's answer has a node of kind resolved_aggregate_scan_base_node (in SQL: GROUP BY, DISTINCT or an aggregate function), in googlesql.AnyResolvedScanProto, for which no rule exists
-      function MAX — unsupported feature [analysis, incremental query]: function GoogleSQL:max (signature number 1406) with signature (with types without a rule) has no entry in the function registry
-      type STRING — unsupported feature [analysis, incremental query]: the statement outputs a column of this type, which has no value semantics
   flowtract-fixture.mart.daily_revenue_mv (materialized view) — unsupported feature
       depends on flowtract-fixture.mart.valid_orders, flowtract-fixture.staging.stg_orders
       kind of node without a formal meaning — unsupported feature [artifact]: node kind: materialized view
-      construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [analysis]: the analyzer's answer has a node of kind resolved_aggregate_scan_base_node (in SQL: GROUP BY, DISTINCT or an aggregate function), in googlesql.AnyResolvedScanProto, for which no rule exists
-      construct join_scan (JOIN, or several tables in FROM) — unsupported feature [analysis]: the analyzer's answer has a node of kind resolved_join_scan_node (in SQL: JOIN, or several tables in FROM), in googlesql.AnyResolvedScanProto, for which no rule exists
-      type DATE — unsupported feature [analysis]: an expression of type DATE, which has no value semantics
-      function SUM — unsupported feature [analysis]: function GoogleSQL:sum (signature number 1410) with signature (INT64) -> INT64 has no entry in the function registry
   flowtract-fixture.mart.events_incremental_ops (incremental table) — unsupported feature + cannot be determined
       depends on flowtract-fixture.raw.order_events
       setting preOps — unsupported feature [artifact]: preOps: ["\n  DECLARE watermark TIMESTAMP DEFAULT (\n    SELECT TIMESTAMP '1970-01-01 00:00:00+00'\n  );\n"]
@@ -172,40 +123,22 @@ Nodes:
       setting bigquery — unsupported feature [artifact]: bigquery: {"partitionBy":"DATE(occurred_at)"}
       update method without a formal meaning — unsupported feature [artifact]: update method: INSERT_OVERWRITE
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.mart.events_insert_overwrite: incremental update: conversion of incremental updates not established
-      type TIMESTAMP — unsupported feature [conversion]: column occurred_at of table flowtract-fixture.raw.order_events has type TIMESTAMP, which has no value semantics, and the statement outputs it
-      type TIMESTAMP — unsupported feature [analysis, incremental query]: an expression of type TIMESTAMP, which has no value semantics
-      operator greater_or_equal (>=) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater_or_equal (in SQL: >=) (signature number 108) with signature (with types without a rule) has no entry in the function registry
-      function TIMESTAMP_SUB — unsupported feature [analysis, incremental query]: function GoogleSQL:timestamp_sub (signature number 1263) with signature (with types without a rule) has no entry in the function registry
-      function CURRENT_TIMESTAMP — unsupported feature [analysis, incremental query]: function GoogleSQL:current_timestamp (signature number 1260) with signature (with types without a rule) has no entry in the function registry
-      type ENUM (a keyword as an argument, such as the date part DAY) — unsupported feature [analysis, incremental query]: an expression of type ENUM, which has no value semantics
+      function TIMESTAMP_SUB — unsupported feature [analysis, incremental query]: function GoogleSQL:timestamp_sub (signature number 1263) has no entry in the function registry
+      function CURRENT_TIMESTAMP — unsupported feature [analysis, incremental query]: function GoogleSQL:current_timestamp (signature number 1260) has no entry in the function registry
   flowtract-fixture.mart.events_merge_predicates (incremental table) — unsupported feature
       depends on flowtract-fixture.raw.order_events
       setting bigquery — unsupported feature [artifact]: bigquery: {"incrementalPredicates":["DATAFORM_DEST.occurred_at >= TIMESTAMP '2020-01-01 00:00:00+00'"]}
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.mart.events_merge_predicates: incremental update: conversion of incremental updates not established
-      type TIMESTAMP — unsupported feature [conversion]: column occurred_at of table flowtract-fixture.raw.order_events has type TIMESTAMP, which has no value semantics, and the statement outputs it
-      type TIMESTAMP — unsupported feature [conversion, incremental query]: column occurred_at of table flowtract-fixture.raw.order_events has type TIMESTAMP, which has no value semantics, and the statement outputs it
   flowtract-fixture.mart.events_partitioned (incremental table) — unsupported feature
       depends on flowtract-fixture.raw.order_events
       setting bigquery — unsupported feature [artifact]: bigquery: {"partitionBy":"DATE(occurred_at)","clusterBy":["order_id"],"updatePartitionFilter":"occurred_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)","requirePartitionFilter":true}
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.mart.events_partitioned: incremental update: conversion of incremental updates not established
-      type STRING — unsupported feature [conversion]: column event_type of table flowtract-fixture.raw.order_events has type STRING, which has no value semantics, and the statement outputs it
-      type TIMESTAMP — unsupported feature [analysis]: the statement outputs a column of this type, which has no value semantics
-      type TIMESTAMP — unsupported feature [analysis, incremental query]: an expression of type TIMESTAMP, which has no value semantics
-      operator greater_or_equal (>=) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater_or_equal (in SQL: >=) (signature number 108) with signature (with types without a rule) has no entry in the function registry
-      function TIMESTAMP_SUB — unsupported feature [analysis, incremental query]: function GoogleSQL:timestamp_sub (signature number 1263) with signature (with types without a rule) has no entry in the function registry
-      function CURRENT_TIMESTAMP — unsupported feature [analysis, incremental query]: function GoogleSQL:current_timestamp (signature number 1260) with signature (with types without a rule) has no entry in the function registry
-      type ENUM (a keyword as an argument, such as the date part DAY) — unsupported feature [analysis, incremental query]: an expression of type ENUM, which has no value semantics
-      type STRING — unsupported feature [analysis, incremental query]: the statement outputs a column of this type, which has no value semantics
+      function TIMESTAMP_SUB — unsupported feature [analysis, incremental query]: function GoogleSQL:timestamp_sub (signature number 1263) has no entry in the function registry
+      function CURRENT_TIMESTAMP — unsupported feature [analysis, incremental query]: function GoogleSQL:current_timestamp (signature number 1260) has no entry in the function registry
   flowtract-fixture.mart.events_protected (incremental table) — unsupported feature
       depends on flowtract-fixture.raw.order_events
       setting onSchemaChange — unsupported feature [artifact]: onSchemaChange: "EXTEND"
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.mart.events_protected: incremental update: conversion of incremental updates not established
-      type TIMESTAMP — unsupported feature [conversion]: column occurred_at of table flowtract-fixture.raw.order_events has type TIMESTAMP, which has no value semantics, and the statement outputs it
-      type TIMESTAMP — unsupported feature [analysis, incremental query]: an expression of type TIMESTAMP, which has no value semantics
-      operator greater (>) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater (in SQL: >) (signature number 107) with signature (with types without a rule) has no entry in the function registry
-      construct subquery_expr (a subquery in an expression (IN, EXISTS, a scalar subquery)) — unsupported feature [analysis, incremental query]: the analyzer's answer has a node of kind resolved_subquery_expr_node (in SQL: a subquery in an expression (IN, EXISTS, a scalar subquery)), in googlesql.AnyResolvedExprProto, for which no rule exists
-      construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [analysis, incremental query]: the analyzer's answer has a node of kind resolved_aggregate_scan_base_node (in SQL: GROUP BY, DISTINCT or an aggregate function), in googlesql.AnyResolvedScanProto, for which no rule exists
-      function MAX — unsupported feature [analysis, incremental query]: function GoogleSQL:max (signature number 1406) with signature (with types without a rule) has no entry in the function registry
   flowtract-fixture.mart.jit_event_summary (table compiled at run time) — unsupported feature
       depends on flowtract-fixture.staging.order_events_log
       kind of node without a formal meaning — unsupported feature [artifact]: node kind: table compiled at run time (JiT): the compile result has no SQL for it
@@ -214,57 +147,30 @@ Nodes:
   flowtract-fixture.staging.op_purge_old_events (operation) — unsupported feature
       depends on flowtract-fixture.staging.order_events_log
       kind of node without a formal meaning — unsupported feature [artifact]: node kind: operation
-  flowtract-fixture.mart.daily_revenue_ambiguous (view) — unsupported feature + cannot be determined
+  flowtract-fixture.mart.daily_revenue_ambiguous (view) — cannot be determined
       depends on flowtract-fixture.mart.valid_orders, flowtract-fixture.staging.stg_orders
       statement rejected by the analyzer — cannot be determined [analysis]: outside the supported range: flowtract-fixture.mart.daily_revenue_ambiguous: statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept): Column name amount_cents is ambiguous [at 5:7]
-      function SUM — unsupported feature [syntaxOnly]: in the words of the SQL; no rule exists for it
-      construct join_scan (JOIN, or several tables in FROM) — unsupported feature [syntaxOnly]: in the words of the SQL; no rule exists for it
-      construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [syntaxOnly]: in the words of the SQL; no rule exists for it
-      besides: whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it
-  flowtract-fixture.mart.customer_revenue (table) — unsupported feature
+  flowtract-fixture.mart.customer_revenue (table) — within the technical range
       depends on flowtract-fixture.staging.stg_customers, flowtract-fixture.mart.valid_orders
-      construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [analysis]: the analyzer's answer has a node of kind resolved_aggregate_scan_base_node (in SQL: GROUP BY, DISTINCT or an aggregate function), in googlesql.AnyResolvedScanProto, for which no rule exists
-      construct join_scan (JOIN, or several tables in FROM) — unsupported feature [analysis]: the analyzer's answer has a node of kind resolved_join_scan_node (in SQL: JOIN, or several tables in FROM), in googlesql.AnyResolvedScanProto, for which no rule exists
-      type STRING — unsupported feature [analysis]: an expression of type STRING, which has no value semantics
-      function SUM — unsupported feature [analysis]: function GoogleSQL:sum (signature number 1410) with signature (INT64) -> INT64 has no entry in the function registry
-  flowtract-fixture.mart.daily_revenue (table) — unsupported feature
+  flowtract-fixture.mart.daily_revenue (table) — within the technical range
       depends on flowtract-fixture.staging.stg_orders
-      construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [analysis]: the analyzer's answer has a node of kind resolved_aggregate_scan_base_node (in SQL: GROUP BY, DISTINCT or an aggregate function), in googlesql.AnyResolvedScanProto, for which no rule exists
-      type DATE — unsupported feature [analysis]: an expression of type DATE, which has no value semantics
-      function SUM — unsupported feature [analysis]: function GoogleSQL:sum (signature number 1410) with signature (INT64) -> INT64 has no entry in the function registry
-      operator count_star (COUNT(*)) — unsupported feature [analysis]: function GoogleSQL:$count_star (in SQL: COUNT(*)) (signature number 57) with signature () -> INT64 has no entry in the function registry
   flowtract-fixture.assertions.assert_revenue_not_negative (test or assertion) — not analysed: a test creates no table
   flowtract-fixture.mart.order_ids_seen (incremental table) — unsupported feature
       depends on flowtract-fixture.raw.order_events, flowtract-fixture.staging.stg_orders
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.mart.order_ids_seen: incremental update: conversion of incremental updates not established
-      construct subquery_expr (a subquery in an expression (IN, EXISTS, a scalar subquery)) — unsupported feature [analysis, incremental query]: the analyzer's answer has a node of kind resolved_subquery_expr_node (in SQL: a subquery in an expression (IN, EXISTS, a scalar subquery)), in googlesql.AnyResolvedExprProto, for which no rule exists
   flowtract-fixture.mart.shipped_events (incremental table) — unsupported feature
       depends on flowtract-fixture.raw.order_events, flowtract-fixture.mart.valid_orders
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.mart.shipped_events: incremental update: conversion of incremental updates not established
-      type STRING — unsupported feature [analysis]: an expression of type STRING, which has no value semantics
-      operator equal (=) — unsupported feature [analysis]: function GoogleSQL:$equal (in SQL: =) (signature number 42) with signature (with types without a rule) has no entry in the function registry
-      type TIMESTAMP — unsupported feature [analysis]: the statement outputs a column of this type, which has no value semantics
-      type STRING — unsupported feature [analysis, incremental query]: an expression of type STRING, which has no value semantics
-      operator and (AND) — unsupported feature [analysis, incremental query]: function GoogleSQL:$and (in SQL: AND) (signature number 5) with signature (BOOL, BOOL, BOOL) -> BOOL has no entry in the function registry; AND and OR are read with exactly two operands, so (a AND b) AND c and (a OR b) OR c are read. Whether to add the parentheses is decided by the people who own the pipeline; compile again afterwards
-      operator equal (=) — unsupported feature [analysis, incremental query]: function GoogleSQL:$equal (in SQL: =) (signature number 42) with signature (with types without a rule) has no entry in the function registry
-      construct subquery_expr (a subquery in an expression (IN, EXISTS, a scalar subquery)) — unsupported feature [analysis, incremental query]: the analyzer's answer has a node of kind resolved_subquery_expr_node (in SQL: a subquery in an expression (IN, EXISTS, a scalar subquery)), in googlesql.AnyResolvedExprProto, for which no rule exists
-      type TIMESTAMP — unsupported feature [analysis, incremental query]: an expression of type TIMESTAMP, which has no value semantics
-      operator greater (>) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater (in SQL: >) (signature number 107) with signature (with types without a rule) has no entry in the function registry
-      construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [analysis, incremental query]: the analyzer's answer has a node of kind resolved_aggregate_scan_base_node (in SQL: GROUP BY, DISTINCT or an aggregate function), in googlesql.AnyResolvedScanProto, for which no rule exists
-      function MAX — unsupported feature [analysis, incremental query]: function GoogleSQL:max (signature number 1406) with signature (with types without a rule) has no entry in the function registry
-  flowtract-fixture.mart.event_type_counts (table) — unsupported feature
+      construct subquery_expr (a subquery in an expression (IN, EXISTS, a scalar subquery)) — unsupported feature [analysis, incremental query]: the analyzer's answer has subquery = beside another subquery or call in ResolvedSubqueryExpr; only one at a time has a rule
+  flowtract-fixture.mart.event_type_counts (table) — within the technical range
       depends on flowtract-fixture.staging.order_events_log
-      construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [analysis]: the analyzer's answer has a node of kind resolved_aggregate_scan_base_node (in SQL: GROUP BY, DISTINCT or an aggregate function), in googlesql.AnyResolvedScanProto, for which no rule exists
-      type STRING — unsupported feature [analysis]: an expression of type STRING, which has no value semantics
-      operator count_star (COUNT(*)) — unsupported feature [analysis]: function GoogleSQL:$count_star (in SQL: COUNT(*)) (signature number 57) with signature () -> INT64 has no entry in the function registry
 
 How to read this:
-  * The classes: within the technical range — the conversion delivers; additional definition needed — a function whose meaning has to be stated from outside (an external contract); unsupported feature — a feature the present version gives no meaning to; defective input — a node of the compiled artifact has a defect, or depends on one that has: repair the project and compile again; cannot be determined — information is missing or the statement could not be analysed. Several can hold for one table; every obstacle found is listed.
-  * The list of obstacles is not claimed to be complete: removing the listed ones can bring up others. Where the inside of a part of an analysed statement was not examined in full, that is an obstacle of its own (part of a statement that was not examined in full) and the table counts as cannot be determined too. Where a statement was not analysed (basis syntaxOnly), from the words of the SQL text only: the statement was not analysed, types and implicit conversions are not known, and what was not found is not excluded.
+  * The classes: within the technical range — the conversion delivers; additional definition needed — a function or a model whose meaning has to be stated from outside (an external contract in the Lean project), or a call that differs from its contract; unsupported feature — a feature the present version gives no meaning to, or not in this form: the text of the obstacle says which forms have a rule; defective input — a node of the compiled artifact has a defect, or depends on one that has: repair the project and compile again; cannot be determined — information is missing or the statement could not be analysed. Several can hold for one table; every obstacle found is listed.
+  * The list of obstacles is not claimed to be complete: removing the listed ones can bring up others. Where an analysed statement could not be examined as a whole, that is an obstacle of its own (part of a statement that was not examined in full) and the table counts as cannot be determined too. Where a statement was not analysed (basis syntaxOnly), from the words of the SQL text only: the statement was not analysed, types and implicit conversions are not known, and what was not found is not excluded.
   * Basis provisional: from an analysis in which a function the analyzer does not know was declared provisionally, with any arguments and an assumed result type: what depends on that type, the output columns among it, is not known, and what was not found is not excluded. It is done for the diagnosis only, to see what stands around the call, and never puts a table within the range. For a table function this is not possible: beyond the words of the SQL nothing of that statement is known.
   * A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Obstacles of such a statement can be missing from the list.
   * Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.
   * Tests and assertions create no table; their SQL is not analysed, and they count neither as final tables nor among the nodes of a feature, except for a defect of the artifact, which is named for them too. A dependency on one only orders the execution. The code of a Python model is no SQL and is not looked at.
-  * What stands behind "besides" (remarks) is no obstacle of its own and decides no class: it can become one when the listed obstacles are gone.
   * The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read); whether they are the ones that matter is for the people who own the pipeline.
   * The JSON form (--format json) has the used features, columns and closures per node and table. For a summary without names: --summary counts or --summary presence.

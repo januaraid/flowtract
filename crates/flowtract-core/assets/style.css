@@ -299,6 +299,9 @@ table.d td.sg { width: 1.4em; text-align: center; }
 table.d tr.a td, table.d td.a { background: var(--add-bg); }
 table.d tr.r td, table.d td.r { background: var(--del-bg); }
 table.d td.e { background: var(--faint); }
+table.d tr.fold td { background: var(--faint); padding: 0; }
+table.d tr.fold button { width: 100%; border: 0; background: none; padding: .2rem .8rem; font: .82rem/1.6 var(--sans); color: var(--soft); text-align: left; cursor: pointer; }
+table.d tr.fold button:hover { color: var(--ink); }
 table.d ins { background: var(--add-hi); text-decoration: none; font-weight: 600; }
 table.d del { background: var(--del-hi); }
 .twoside { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: .3rem 0 .8rem; }

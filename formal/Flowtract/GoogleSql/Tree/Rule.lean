@@ -12,9 +12,8 @@ value, for which this is done; there is no other place where something of the an
 
 A rule does not stop at the first obstacle. `V` carries every reason of a refusal, in the
 order of the tree (`Refusals`, never empty): the parts of a message that do not depend on
-each other are all read (`FRule.and`, `Rule.list`). So one definition serves the
-translation, which reports the first reason, and the assessment, which reports all of them:
-the two cannot disagree on what is in range.
+each other are all read (`FRule.and`, `Rule.list`). So one definition serves
+every command that reports what is out of range; they cannot disagree.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -40,6 +39,16 @@ inductive ReadRefusal where
   /-- A call that is declared to the analyzer and for which the specification states no
   usable contract. `form` says which kind of call it is. -/
   | external (form name : String)
+  /-- A constant that is not written in one of the accepted forms (`Tree.Constant`). -/
+  | constant (text : String)
+  /-- A call whose name, or whose model, is not written as declared (`Tree.Named`). -/
+  | spelled (name : String) (models : List String)
+  /-- A call of a function that has a meaning, in a form that has none. -/
+  | call (name form : String)
+  /-- An operation on types for which no meaning is defined. -/
+  | types (operation : String)
+  /-- A call of a table function with other input columns or constant arguments than its contract. -/
+  | arguments (name difference : String)
   /-- The tree contradicts itself or the descriptors. -/
   | inconsistent (message detail : String)
   deriving DecidableEq, Repr
@@ -72,6 +81,14 @@ def ReadRefusal.describe : ReadRefusal → String
     "function " ++ n ++ inSql n ++ " (signature number " ++ toString id ++
       ") has no entry in the function registry"
   | .external form n => "the " ++ form ++ " " ++ n ++ " has no usable contract in the specification"
+  | .constant t => (if t = "" then "a constant whose place in the statement is not known" else "the constant " ++ t) ++
+      " is not written in an accepted form: a plain number, string, TRUE, FALSE or NULL; DATE 'YYYY-MM-DD'; one CAST or SAFE_CAST of" ++
+      " a plain constant to BOOL, INT64, FLOAT64, STRING or DATE; an array of these; or STRUCT(…) of these"
+  | .spelled n ms => "a call of " ++ n ++ (if ms = [] then "" else " with the model " ++ ", ".intercalate ms) ++
+      " does not write exactly this name (BigQuery tells capital and small letters apart; a comment inside the name is not accepted)"
+  | .call n form => "the function " ++ functionWord n ++ " (" ++ n ++ ") " ++ form
+  | .types op => "no meaning is defined for " ++ op
+  | .arguments n d => "the call of " ++ n ++ " differs from its contract: " ++ d
   | .inconsistent m d => "the analyzer's answer is inconsistent: " ++ m ++ ": " ++ d
 
 /-- 意味: 断る理由の、空でない並び（木の順）。「理由なしに断る」ことは型の上であり得ない。 -/
@@ -137,7 +154,7 @@ def showVal : Val → String
   | .bytes _ => "(bytes)"
   | .float _ => "(float)"
   | .double _ => "(double)"
-  | .msg m => "(" ++ m.type ++ ")"
+  | .msg m => if m.fields.isEmpty then "nothing" else "(a specification that is given)"
 
 /-! ## What is taken as absent -/
 

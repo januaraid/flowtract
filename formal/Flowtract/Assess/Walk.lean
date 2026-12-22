@@ -1,6 +1,5 @@
 import Flowtract.Assess.Tokens
 import Flowtract.Translate
-import Flowtract.GoogleSql.Tree.Read
 
 /-!
 # Flowtract.Assess.Walk — what the analyzer's answer about one statement shows
@@ -9,26 +8,25 @@ Three things are read from an answer of the analyzer, also when the statement is
 supported range:
 
 * **what it uses** (`features`): every node kind, function and type that occurs in the tree;
-* **what stands in the way** (`refusals`): the refusals of the reading rules of the product
-  (`GoogleSql.Resolved.read`, `scanRule`, `builtin?`). No rule is stated here: a refusal comes
-  from the same definitions `flowtract translate` runs;
+* **what stands in the way** (`reasons`): the reasons for which the reader and the conversion of the
+  product refuse (`GoogleSql.Tree.read`, `Stmt.conv`, `Translate.understood`). No rule is stated here:
+  every reason comes from the definitions `flowtract translate` runs. `understood_listed` states that
+  no reason the conversion gives is missing;
 * **its output columns** (`outputColumns?`), so that the nodes that read it can be analysed.
 
-**Two readers, until the product has one.** The conversion of the product today reads with
-`GoogleSql.Resolved`, which stops at its first obstacle and knows fewer kinds of nodes than the
-reader `GoogleSql.Tree`, which reports every reason. The conversion decides the range, so an
-obstacle for it has to be listed even where the newer reader has a rule already. Therefore
-`refusals` applies the rules of the product again to every scan and expression, and `treeReasons`
-adds what the newer reader finds. When the product reads with `GoogleSql.Tree`, `refusals` goes.
-
-The list may still be incomplete: the content of a field without a rule is not read. This loses no
-verdict: "within the range" comes from the conversion, never from an empty list.
+The conversion of the product looks at the parts of a statement it cannot read as far as its reader goes.
+For the diagnosis, such a statement is examined further (`partReasons`): the parts that cannot be read are
+replaced by stubs, and what remains is examined like any other tree; and every expression and scan inside
+the parts that were taken out is converted on its own. So an obstacle beside, above or below a part without a
+rule is seen too. An obstacle that only shows when two parts are put together can still be missing. This loses
+no verdict: "within the range" comes from the conversion, never from an empty list.
 -/
 
 namespace Flowtract.Assess
 
 open Flowtract.Proto (Msg Val)
-open Flowtract.GoogleSql.Resolved (ReadRefusal)
+open Flowtract.GoogleSql.Tree (ReadRefusal Refusals Decls)
+open Flowtract.GoogleSql.Core (SqlType)
 
 namespace Walk
 
@@ -70,19 +68,33 @@ private def msgOf (m : Msg) (field : String) : Option Msg :=
   | some [.msg x] => some x
   | _ => none
 
+/-- 意味: 解析器の答えの関数の名前から。契約が宣言した関数は、契約の相手の名前で引く。
+
+例: 契約のある `ML.PREDICT` を、答えは登録した名前で述べる。診断は `ML.PREDICT` と述べる。 -/
+def ofCalled (D : Decls) (name : String) : Feature :=
+  -- a reason can add words behind the name
+  let name := String.ofList (name.toList.takeWhile (· != ' '))
+  match D.externs.find? (·.name = name) with
+  | some e => Feature.ofSqlFunction (Feature.upper e.contract.callee.fn)
+  | none =>
+    if (Feature.after? "GoogleSQL:" name).isSome then Feature.ofAnalyzerFunction name
+    else Feature.ofSqlFunction (Feature.upper name)
+
 /-- 意味: 1 つのメッセージが述べる、使われているもの。ノードの種類、関数、型。 -/
-def featuresOf (m : Msg) : List Feature :=
+def featuresOf (D : Decls) (m : Msg) : List Feature :=
   let arms := m.fields.filterMap fun f =>
     let core := Feature.armCore f.1
     if core == f.1 || plumbing.contains core || f.2.isEmpty then none else some (Feature.ofArm f.1)
   let extra := m.fields.filterMap fun f =>
-    if f.2.isEmpty then none else (Word.find? extraConstructNames f.1).map fun _ => Feature.ofArm f.1
+    -- these three stand in every message of their kind, whether the statement uses them or not
+    if f.2.isEmpty || ["recursive", "is_value_table", "null_handling_modifier"].contains f.1 then none
+    else (Word.find? extraConstructNames f.1).map fun _ => Feature.ofArm f.1
   let function :=
-    if m.type = GoogleSql.Resolved.functionRefT ∨ m.type = "googlesql.TableValuedFunctionRefProto" then
-      ((strOf m "name").map Feature.ofAnalyzerFunction).toList
+    if m.type = "googlesql.FunctionRefProto" ∨ m.type = "googlesql.TableValuedFunctionRefProto" then
+      ((strOf m "name").map (ofCalled D)).toList
     else []
   let type :=
-    if m.type = GoogleSql.Resolved.typeT then
+    if m.type = "googlesql.TypeProto" then
       (((enumOf m "type_kind").bind (Feature.after? "TYPE_")).map Feature.ofType).toList
     else []
   arms ++ extra ++ function ++ type
@@ -106,108 +118,8 @@ end
 
 /-- 意味: 文が使っている構文・関数・型。重複は除く。対応しているかどうかは述べない。文が読まない列の
 型は含めない。 -/
-def features (m : Msg) : List Feature :=
-  foldMsg (fun acc x => addNew acc (featuresOf x)) (withoutColumnLists m) []
-
-/-- 意味: 呼び出し 1 つの引数の型と結果の型。変換が使う規則で読めるときだけ。 -/
-def signature? (call : Msg) : Option GoogleSql.Signature := do
-  let s ← msgOf call "signature"
-  let result ← (msgOf s "return_type").bind (msgOf · "type")
-  let t ← (GoogleSql.Resolved.sqlTyRule.parse result).toOption
-  let read ← ((GoogleSql.Resolved.signatureRule t).parse s).toOption
-  some ⟨read.1.flatMap GoogleSql.Resolved.RawArg.types, t⟩
-
-/-- 意味: 呼び出し 1 つの関数が、意味を定めている組み込み関数の表（`builtin?`）に無いか、その引数の
-型での意味をレジストリが与えていなければ、そのこと。引数か結果の型に規則が無い呼び出しも、その型での
-意味は無いので挙げる（型そのものは、式の型の拒否として別に挙がる）。 -/
-def callRefusal? (m : Msg) : Option ReadRefusal := do
-  let f ← msgOf m "function"
-  let name ← if f.type = GoogleSql.Resolved.functionRefT then strOf f "name" else none
-  let id := match (msgOf m "signature").bind (·.get? "context_id") with
-    | some [.int i] => i
-    | _ => 0
-  match GoogleSql.Resolved.builtin? name id with
-  | some fn =>
-    match signature? m with
-    | some s =>
-      if (GoogleSql.Registry.core.entry ⟨fn, false⟩ s).isSome then none
-      else some (.function name id (GoogleSql.Resolved.showSignature s))
-    | none => some (.function name id "(with types without a rule)")
-  | none => some (.function name id (((signature? m).map GoogleSql.Resolved.showSignature).getD
-      "(with types without a rule)"))
-
-/-- 意味: メッセージ `m` の項目 `field` にある型が、変換が使う型の規則で断られるなら、その拒否。 -/
-def typeRefusal? (m : Msg) (field : String) : Option ReadRefusal := do
-  let t ← msgOf m field
-  match GoogleSql.Resolved.sqlTyRule.parse t with
-  | .ok _ => none
-  | .error e => some e
-
-/-- 意味: 式のメッセージに、変換が使う式の規則を、その式 1 段だけに当てた拒否。式の種類に規則が無い
-こと、型の変換が書かれた定数などが分かる。読める列を渡さずに当てるので、木の不整合という拒否は、
-この当て方が作るもので、除く。 -/
-def exprRefusal? (m : Msg) : Option ReadRefusal :=
-  match (GoogleSql.Resolved.exprRule [] 1).parse m with
-  | .ok _ | .error (.inconsistent _ _) => none
-  -- the common base of aggregate and analytic calls: the scan around it and the function say more
-  | .error (.node _ "resolved_non_scalar_function_call_base_node") => none
-  | .error e => some e
-
-/-- 意味: メッセージ 1 つから分かる妨げ。走査なら、変換が使う読み取りの規則を当てた結果の拒否。式なら、
-その種類に規則が無いことと、その型が値の意味論を持たないこと。関数の呼び出しなら、組み込み関数の表に無いこと。 -/
-def refusalsOf (m : Msg) : List ReadRefusal :=
-  (if m.type = GoogleSql.Resolved.anyScanT then
-    match (GoogleSql.Resolved.scanRule Proto.maxDepth).parse m with
-    | .error e => [e]
-    | .ok _ => []
-  else []) ++
-    (if m.type = GoogleSql.Resolved.anyExprT then (exprRefusal? m).toList else []) ++
-    (if m.type = GoogleSql.Resolved.exprBaseT then (typeRefusal? m "type").toList else []) ++
-    (callRefusal? m).toList
-
-/-- 意味: 同じことを述べる拒否か。関数の拒否は、名前と番号が同じなら同じとみなす。 -/
-def sameRefusal : ReadRefusal → ReadRefusal → Bool
-  | .function a i _, .function b j _ => a == b && i == j
-  | a, b => a == b
-
-/-- 意味: 答えから分かる妨げ。先頭は、変換（`translate`）が述べる拒否そのもの。文が読めるなら空。 -/
-def refusals (m : Msg) : List ReadRefusal :=
-  match GoogleSql.Resolved.read m with
-  | .ok _ => []
-  | .error e =>
-    (foldMsg (fun acc x => acc ++ refusalsOf x) m []).foldl
-      (fun acc r => if acc.any (sameRefusal r) then acc else acc ++ [r]) [e]
-
-/-- 意味: 文の出力の列のうち、値の意味論が扱わない型のもの（型の規則の拒否）。変換は、そのような列を
-出力する文を断る。 -/
-def outputRefusals (m : Msg) : List ReadRefusal :=
-  (foldMsg (fun acc x =>
-    if x.type = GoogleSql.Resolved.outputColumnT then
-      acc ++ ((msgOf x "column").bind (typeRefusal? · "type")).toList
-    else acc) m []).eraseDups
-
-/-- 題名: 読み取りの規則が文を断ったなら、その拒否は、診断が集める拒否の一覧に入っている
-
-変数:
-* `m` — 解析器が返した木
-* `e` — 変換がその木を断る理由 -/
-theorem refusals_first (m : Msg) (e : ReadRefusal) (h : GoogleSql.Resolved.read m = .error e) :
-    e ∈ refusals m := by
-  unfold refusals
-  rw [h]
-  have key : ∀ (l : List ReadRefusal) (acc : List ReadRefusal), e ∈ acc →
-      e ∈ l.foldl (fun acc r => if acc.any (sameRefusal r) then acc else acc ++ [r]) acc := by
-    intro l
-    induction l with
-    | nil => intro acc h; exact h
-    | cons r rest ih =>
-      intro acc h
-      refine ih _ ?_
-      dsimp only
-      split
-      · exact h
-      · exact List.mem_append_left _ h
-  exact key _ _ (List.mem_singleton.2 rfl)
+def features (D : Decls) (m : Msg) : List Feature :=
+  foldMsg (fun acc x => addNew acc (featuresOf D x)) (withoutColumnLists m) []
 
 /-! ## The output columns -/
 
@@ -242,44 +154,249 @@ def outputColumns? (m : Msg) : Option (List Schema.Column) := do
     let (t, mode) ← colType? Schema.maxDepth c.2
     pure { name := c.1, type := t, mode := mode }
 
-/-! ## The reader that reports every obstacle -/
+/-! ## What stands in the way -/
 
-/-- What the reader of `Flowtract.GoogleSql.Tree` is told about functions and types: those the
-conversion of the product has a meaning for today.
+/-- The rules that read a part of an answer, whatever function it calls. -/
+structure Parts where
+  expr : GoogleSql.Tree.Rule Msg GoogleSql.Tree.Expr
+  scan : GoogleSql.Tree.Rule Msg GoogleSql.Tree.Scan
+  agg : GoogleSql.Tree.Rule Msg GoogleSql.Tree.Agg
+  win : GoogleSql.Tree.Rule Msg GoogleSql.Tree.Win
+  group : GoogleSql.Tree.Rule Msg GoogleSql.Tree.WinGroup
+  answer : GoogleSql.Tree.Rule Msg GoogleSql.Tree.Stmt
 
-意味: 理由をすべて挙げる読み取り（`GoogleSql.Tree.read`）に渡す、関数と型の情報。いまの製品の変換が
-意味を与えているものだけを使えるとする。 -/
-def treeEnv : GoogleSql.Tree.Env where
-  call kind name sig :=
-    if kind = .scalar ∧ (GoogleSql.Resolved.builtin? name sig.context).isSome then []
-    else [.function name sig.context]
-  type t := t = .simple "BOOL" ∨ t = .simple "INT64"
-  foldedCasts := false
+/-- 意味: 呼び出す関数を問わない読み取りの規則。知らない関数は、読み取りが既に挙げている。 -/
+def Parts.of (D : Decls) : Parts :=
+  let env := { D.env with call := fun _ _ _ => [] }
+  let (e, s) := GoogleSql.Tree.rules env Proto.maxDepth
+  ⟨e, s, GoogleSql.Tree.aggRule env e, GoogleSql.Tree.winRule env e, GoogleSql.Tree.groupRule env e, GoogleSql.Tree.answerRule env⟩
 
-/-- 意味: 理由をすべて挙げる読み取りが、文を断る理由。表の走査が並べる列の型は、式が読むとは限らない
-ので除く（読まれた列は、式の型として挙がる）。 -/
-def treeReasons (m : Msg) : List GoogleSql.Tree.ReadRefusal :=
-  ((GoogleSql.Tree.read treeEnv m).reasons.filter fun
-    | .noValueRead .. => false
-    | _ => true).eraseDups
+private def anyExpr : String := "googlesql.AnyResolvedExprProto"
+private def anyScan : String := "googlesql.AnyResolvedScanProto"
 
-/-- 意味: 答えの中の、妨げをすべて調べたとは言えない場所。理由をすべて挙げる読み取りが、規則の無い
-フィールドとして断ったもののうち、中にほかのメッセージを持つもの（メッセージの種類とフィールドの名前）。
-読み取りはその中へ入らない。中の関数、式の種類、式の型は `refusals` が見るが、ほかの妨げは残りうる。
-定数の値（`ValueProto`）は、式も走査も持たないので除く。
+private def nothing : GoogleSql.Tree.Scan := .singleRow ⟨[], false, false⟩
 
-例: `ANY_VALUE(id HAVING MAX f(s))` の `HAVING MAX` の中。 -/
-def unexamined (m : Msg) : List (String × String) :=
-  let refused := (GoogleSql.Tree.read treeEnv m).reasons.filterMap fun
-    | .field t f => some (t, f)
+/-- 意味: 式か走査のメッセージを、それだけで読めるなら、それだけで変換して、断る理由。読めなければ「なし」。集約関数と窓関数の
+呼び出しは、1 行を渡すだけの走査の上で変換する。 -/
+def partObstacles (D : Decls) (P : Parts) (m : Msg) : Option (List ReadRefusal) :=
+  let one (t : GoogleSql.Tree.Ty) : GoogleSql.Tree.Col := ⟨0, "", "", t⟩
+  if m.type = anyExpr then
+    match GoogleSql.Tree.nonScalarArm? m with
+    | some "resolved_aggregate_function_call_node" =>
+      (P.agg.parse m).toOption.map fun a => GoogleSql.Tree.Aggs.obstacles D nothing.head nothing [(one a.type, a)]
+    | some "resolved_analytic_function_call_node" =>
+      (P.win.parse m).toOption.map fun w => GoogleSql.Tree.Wins.obstacles D nothing.head nothing none none [(one w.type, w)]
+    | _ => (P.expr.parse m).toOption.map fun x => if (GoogleSql.Tree.partOf x).isSome then [] else x.obstacles D
+  else if m.type = anyScan then (P.scan.parse m).toOption.map (·.obstacles D)
+  else none
+
+/-! ### A statement with the unreadable parts taken out -/
+
+mutual
+/-- 意味: メッセージの中のどこからも、`bad` に挙げた項目（メッセージの型と項目の名前）を除く。 -/
+def without (bad : List (String × String)) : Msg → Msg
+  | .mk t fs => .mk t (withoutF bad t fs)
+def withoutF (bad : List (String × String)) (t : String) : List (String × List Val) → List (String × List Val)
+  | [] => []
+  | (f, vs) :: rest =>
+    if bad.any fun b => b.2 = f && ("googlesql." ++ b.1 = t || b.1 = t) then withoutF bad t rest
+    else (f, withoutV bad vs) :: withoutF bad t rest
+def withoutV (bad : List (String × String)) : List Val → List Val
+  | [] => []
+  | .msg m :: vs => .msg (without bad m) :: withoutV bad vs
+  | v :: vs => v :: withoutV bad vs
+end
+
+/-- 意味: メッセージを規則で読む。規則の無い項目のために読めないなら、その項目を除いたものを返す。それでも読めなければ「なし」。 -/
+def cleaned {β : Type} [GoogleSql.Tree.Erase β] (r : GoogleSql.Tree.Rule Msg β) (m : Msg) : Option Msg :=
+  match r.parse m with
+  | .ok _ => some m
+  | .error e =>
+    let m' := without (e.all.filterMap fun | .field t f => some (t, f) | _ => none) m
+    if (r.parse m').toOption.isSome then some m' else none
+
+/-- The first message of the type `t` inside. -/
+def firstOf (t : String) (m : Msg) : Option Msg :=
+  foldMsg (fun acc x => acc.or (if x.type = t then some x else none)) m none
+
+/-- 意味: 読めない式を同じ型の NULL に、読めない走査を同じ列を持つ問い合わせに置き換える（変換を部分ごとに調べるときと同じ、仮の
+部品）。型か列が読めなければ、そのまま。 -/
+def replaced (P : Parts) (m : Msg) : Msg :=
+  if m.type = anyExpr then
+    if (GoogleSql.Tree.nonScalarArm? m).isSome then m
+    else (cleaned P.expr m).getD <| (((firstOf "googlesql.ResolvedExprProto" m).bind (oneMsg · "type")).bind
+      (GoogleSql.Tree.ty.parse · |>.toOption)).elim m fun t => P.expr.write (.lit t .null false 0)
+  else if m.type = anyScan then
+    (cleaned P.scan m).getD <| ((firstOf "googlesql.ResolvedScanProto" m).bind (GoogleSql.Tree.headRule.parse · |>.toOption)).elim m
+      fun h => P.scan.write (.withRef h GoogleSql.Tree.stubName)
+  else m
+where
+  oneMsg (m : Msg) (f : String) : Option Msg := match m.get? f with
+    | some [.msg x] => some x
     | _ => none
-  (foldMsg (fun acc x =>
-    acc ++ (x.fields.filter fun f => f.2.any fun
-        | .msg y => !y.fields.isEmpty
-        | _ => false).filterMap fun f =>
-      let place := ((Feature.after? "googlesql." x.type).getD x.type, f.1)
-      if place.1 != "ValueProto" && (refused.contains place || refused.contains (x.type, f.1)) then some place
-      else none) m []).eraseDups
+
+/-- 意味: 集約関数・窓関数・窓の組の並びのうち、読める要素。読めない要素の中は、別に調べる（`partReasons`）。 -/
+def readable (P : Parts) (f : String) (vs : List Val) : List Val :=
+  let keep {β : Type} [GoogleSql.Tree.Erase β] (r : GoogleSql.Tree.Rule Msg β) : List Val :=
+    vs.filterMap fun | .msg m => (cleaned r m).map .msg | v => some v
+  if f = "aggregate_list" then keep (GoogleSql.Tree.computedCall GoogleSql.Tree.Agg.type P.agg)
+  else if f = "analytic_function_list" then keep (GoogleSql.Tree.computedCall GoogleSql.Tree.Win.type P.win)
+  else if f = "function_group_list" then keep P.group
+  else vs
+
+mutual
+/-- 意味: 答えの、読めない部分だけを仮の部品に置き換えたもの。読める式と走査は、そのまま残す。 -/
+def pruned (P : Parts) : Msg → Msg
+  | .mk t fs =>
+    if (t = anyExpr && (P.expr.parse (.mk t fs)).toOption.isSome) || (t = anyScan && (P.scan.parse (.mk t fs)).toOption.isSome) then .mk t fs
+    else replaced P (.mk t (prunedF P fs))
+def prunedF (P : Parts) : List (String × List Val) → List (String × List Val)
+  | [] => []
+  | (f, vs) :: rest => (f, readable P f (prunedV P vs)) :: prunedF P rest
+def prunedV (P : Parts) : List Val → List Val
+  | [] => []
+  | .msg m :: vs => .msg (pruned P m) :: prunedV P vs
+  | v :: vs => v :: prunedV P vs
+end
+
+/-- 意味: 読めない文を、読めない部分を仮の部品に置き換えて読んだもの。それでも読めなければ「なし」。 -/
+def rest? (P : Parts) (m : Msg) : Option GoogleSql.Tree.Stmt :=
+  (cleaned P.answer (pruned P (GoogleSql.Tree.unplaced m))).bind (P.answer.parse · |>.toOption)
+
+/-- 意味: 読めない文について、変換が断る理由。読めない部分を仮の部品に置き換えた文の、変換が断る部分のすべてと、読めない部分の
+中にある式と走査の、変換が断る理由。名前の挙がった関数 `known` については、2 度は述べない。 -/
+def partReasons (D : Decls) (known : List String) (m : Msg) : List ReadRefusal :=
+  let P := Parts.of D
+  let whole := ((rest? P m).map (·.scan.obstacles D)).getD []
+  (whole ++ GoogleSql.Tree.inside (partObstacles D P) (GoogleSql.Tree.unplaced m)).filter fun r =>
+    r.kind == .unsupported && !(r.about?.map (known.contains ·)).getD false
+
+/-- 意味: 文の全体を調べられなかったこと。読めない部分を置き換えても、文の全体が読めないとき。 -/
+def unexamined (D : Decls) (sql : String) (m : Msg) : Bool :=
+  (GoogleSql.Tree.read D.env sql m).toOption.isNone && (rest? (Parts.of D) m).isNone
+
+/-- 意味: 出力の列のうち、値の意味を定めていない型のものを断る理由。 -/
+def outputReasons (m : Msg) : List ReadRefusal :=
+  ((GoogleSql.Tree.outputColumns? m).getD []).flatMap fun c => (GoogleSql.Tree.sqlType c.2).reasons
+
+/-- 意味: 読み取りか変換が文を断る理由のすべて。断らないなら空。木の不整合は、ほかの理由が無いときだけ残す（断られた部分の
+周りでは、見かけの不整合が生じる）。 -/
+def reasons (D : Decls) (sql : String) (m : Msg) : List ReadRefusal :=
+  let all : List ReadRefusal := match GoogleSql.Tree.read D.env sql m with
+    | .error r => (GoogleSql.Tree.unreadReasons D sql m r).1.all ++ partReasons D (r.all.filterMap (·.about?)) m ++ outputReasons m
+    | .ok s => match s.conv D with
+      | .error r => (s.reasons D r).all ++ outputReasons m
+      | .ok _ => []
+  let own := all.filter (·.kind == .unsupported)
+  (if own.isEmpty then all else own).eraseDups
+
+/-- The suffixes of a list, the list itself first. -/
+def tails {α : Type} : List α → List (List α)
+  | [] => []
+  | a :: l => (a :: l) :: tails l
+
+/-- 意味: 出力の列の名前を断る理由のすべて。変換が使う検査（`Translate.nameFault?`）は最初の 1 つで止まるので、列ごとに、
+その列から後ろの並びに当てる。 -/
+def nameFaults (names : List String) : List String := ((tails names).filterMap Translate.nameFault?).eraseDups
+
+/-- 意味: 出力の列の名前と型を断る理由（文で述べたもの）。文が読めたときの名前と、答えが述べる出力の列の名前の両方を見る。 -/
+def outputFaults (D : Decls) (sql : String) (m : Msg) : List String :=
+  let stated := nameFaults (((GoogleSql.Tree.outputColumns? m).getD []).map (·.1))
+  let found : List String := match GoogleSql.Tree.read D.env sql m with
+    | .error r => nameFaults (GoogleSql.Tree.unreadReasons D sql m r).2
+    | .ok s => nameFaults (s.output.map (·.1)) ++ match s.conv D with
+      | .error _ => []
+      | .ok (cols, _) => nameFaults (cols.map (·.1)) ++
+        (cols.filter (!·.2.exists)).map fun c => "the output column " ++ c.1 ++ " has the type " ++ c.2.text ++ ", which BigQuery cannot store"
+  (found ++ stated).eraseDups
+
+theorem nameFault_listed {names : List String} {f : String} (h : Translate.nameFault? names = some f) : f ∈ nameFaults names := by
+  cases names with
+  | nil => cases h
+  | cons n ns => exact List.mem_eraseDups.2 (List.mem_filterMap.2 ⟨n :: ns, List.mem_cons_self, h⟩)
+
+private theorem own_listed {all : List ReadRefusal} {x : ReadRefusal} (hx : x ∈ all) (hk : x.kind = .unsupported) :
+    x ∈ (if (all.filter (·.kind == .unsupported)).isEmpty then all else all.filter (·.kind == .unsupported)).eraseDups := by
+  have h : x ∈ all.filter (·.kind == .unsupported) := List.mem_filter.2 ⟨hx, by simp [hk]⟩
+  rw [List.mem_eraseDups]
+  split
+  · exact hx
+  · exact h
+
+private theorem stop_listed {α : Type} {node : String} {r : Refusals} {more : List String}
+    {l : List (String × String × String)} {msg : String} {P : String → Prop}
+    (h : (Translate.stopReasons node r more : Translate.M α) = .error (.stopped (.unsupported (.artifact l)) msg))
+    (hr : ∀ x ∈ r.all, x.kind = .unsupported → P x.describe) (hm : ∀ t ∈ more, P t) : ∀ x ∈ l, P x.2.2 := by
+  unfold Translate.stopReasons at h
+  dsimp only at h
+  split at h
+  · cases h
+  · rename_i t ts ht
+    cases h
+    intro x hx
+    obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hx
+    rw [← ht, List.mem_eraseDups, List.mem_append] at hu
+    rcases hu with hu | hu
+    · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hu
+      obtain ⟨hy, hk⟩ := List.mem_filter.1 hy
+      exact hr y hy (by simpa using hk)
+    · exact hm u hu
+
+/-- 題名: 変換が文を断る理由は、どれも、診断が挙げる理由の中にある
+
+**No reason of the conversion is missing.** `Translate.understood` is what `flowtract translate` runs for the answer
+of every node.
+
+変数:
+* `D` — 文から見えるテーブルと契約
+* `node`、`sql` — ノードの名前と、その SQL
+* `m` — 解析器の答え
+* `l` — 変換が断るときに述べる理由（ノード、見出し、理由の文）
+* `msg` — そのときの文 -/
+theorem understood_listed {D : Decls} {node sql : String} {m : Msg} {l : List (String × String × String)} {msg : String}
+    (h : Translate.understood D node sql m = .error (.stopped (.unsupported (.artifact l)) msg)) :
+    ∀ x ∈ l, x.2.2 ∈ (reasons D sql m).map (·.describe) ++ outputFaults D sql m := by
+  unfold Translate.understood at h
+  unfold reasons outputFaults
+  cases hread : GoogleSql.Tree.read D.env sql m with
+  | error r =>
+    simp only [hread] at h ⊢
+    refine stop_listed h ?_ ?_
+    · intro x hx hk
+      refine List.mem_append_left _ (List.mem_map_of_mem (own_listed ?_ hk))
+      exact List.mem_append_left _ (List.mem_append_left _ hx)
+    · intro t ht
+      refine List.mem_append_right _ (List.mem_eraseDups.2 (List.mem_append_left _ ?_))
+      exact nameFault_listed (by simpa using ht)
+  | ok s =>
+    simp only [hread] at h ⊢
+    cases hc : s.conv D with
+    | error r =>
+      simp only [hc] at h ⊢
+      refine stop_listed h ?_ ?_
+      · intro x hx hk
+        exact List.mem_append_left _ (List.mem_map_of_mem (own_listed (List.mem_append_left _ hx) hk))
+      · intro t ht
+        refine List.mem_append_right _ (List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_append_left _ ?_)))
+        exact nameFault_listed (by simpa using ht)
+    | ok c =>
+      obtain ⟨cols, q⟩ := c
+      simp only [hc] at h ⊢
+      split at h
+      · rename_i f hf
+        cases h
+        intro x hx
+        cases List.mem_singleton.1 hx
+        refine List.mem_append_right _ (List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ ?_))))
+        exact nameFault_listed hf
+      · split at h
+        · rename_i c hf
+          cases h
+          intro x hx
+          cases List.mem_singleton.1 hx
+          refine List.mem_append_right _ (List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_right _ ?_))))
+          exact List.mem_map.2 ⟨c, List.mem_filter.2 ⟨List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf⟩, rfl⟩
+        · cases h
 
 end Walk
 

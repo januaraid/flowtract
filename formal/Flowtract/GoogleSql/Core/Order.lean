@@ -118,7 +118,7 @@ theorem Rel.den_bag (h : db.BagEq db') : ∀ (q : Rel) (ch : Choice),
   | call f consts args q ih =>
     intro ch; obtain ⟨c, hh, hc⟩ := one (ih (ch.kid 0))
     exact ⟨c, fun s out => by simp only [Rel.den, hh, hc]⟩
-  | rowwise f consts n q ih =>
+  | rowwise f consts is n q ih =>
     intro ch; obtain ⟨c, hh, hc⟩ := one (ih (ch.kid 0))
     exact ⟨c, fun s out => by simp only [Rel.den, hh, hc]⟩
   | table f consts q ih =>
@@ -175,14 +175,15 @@ theorem runNodes_bag : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) {d
       (runNodes E vs nodes st' db').errs = (runNodes E vs nodes st db).errs ∧
       (runNodes E vs nodes st db).db.BagEq (runNodes E vs nodes st' db').db
   | [], _, st, _, _, h => ⟨st, rfl, rfl, h⟩
-  | (n, .view q) :: rest, vs, st, db, db', h => by
+  | (n, .view q _) :: rest, vs, st, db, db', h => by
     obtain ⟨st', h1⟩ := runNodes_bag rest ((n, vs.plan q) :: vs) (fun i => st (i + 1)) h
     exact ⟨fun i => st' (i - 1), h1⟩
-  | (n, .table q) :: rest, vs, st, db, db', h => by
+  | (n, .table q cols) :: rest, vs, st, db, db', h => by
     obtain ⟨ch, hc⟩ := Rel.den_bag (w := E.at n) h ((vs.plan q).push []) (st 0).choice
-    have hr : (vs.plan q).run (E.at n) db' ch n = (vs.plan q).run (E.at n) db (st 0).choice n := hc _ _
+    have hr : (vs.plan q).answer cols (E.at n) db' ch n = (vs.plan q).answer cols (E.at n) db (st 0).choice n :=
+      Rel.answer_congr (hc _ _)
     obtain ⟨st', h1, h2, h3⟩ := runNodes_bag rest vs (fun i => st (i + 1))
-      (h.set n ((st 0).stored.run ((vs.plan q).run (E.at n) db (st 0).choice n).rows))
+      (h.set n ((st 0).stored.run ((vs.plan q).answer cols (E.at n) db (st 0).choice n).rows))
     refine ⟨fun i => match i with | 0 => ⟨ch, (st 0).stored⟩ | i + 1 => st' i, ?_⟩
     simp only [runNodes, hr]
     split
@@ -208,7 +209,8 @@ theorem holds_bag {nodes : Closure} {target : String} {db db' : Database} {post 
       · rename_i q _
         obtain ⟨ch, hc⟩ := Rel.den_bag (w := E.at target) h (q.push []) (st 0).choice
         refine ⟨fun _ => ⟨ch, (st 0).stored⟩, ?_⟩
-        have hr : q.run (E.at target) db' ch target = q.run (E.at target) db (st 0).choice target := hc _ _
+        have hr : q.answer (nodes.colsOf target) (E.at target) db' ch target =
+            q.answer (nodes.colsOf target) (E.at target) db (st 0).choice target := Rel.answer_congr (hc _ _)
         simp only [hr]; exact ⟨trivial, .refl _⟩
       · exact ⟨st, rfl, .refl _⟩
     · split
@@ -259,7 +261,28 @@ theorem AggFn.run_bag (h : rows.Perm rows') (a : AggFn) (ord : Shuffle Row) :
   case count => exact congrArg _ ((firstCol_perm h).filter _).length_eq.symm
   case countDistinct => exact congrArg _ (eraseDups_perm_length ((firstCol_perm h).filter _)).symm
   case sum => exact (sumDen_perm (firstCol_perm h)).symm
-  case arrayAgg => rw [h.isEmpty_eq]
+  case arrayAgg | arrayAggBy => rw [h.isEmpty_eq]
+
+/-- **An ORDER BY inside an aggregate fixes the result** as far as its keys do: if no two rows
+of the group are equal in the keys, the array or the text is the same for every order in which
+the engine reads the rows. With equal keys nothing fixes it, as for a window.
+
+**集計の中の ORDER BY は、キーが同じ行が無ければ、結果を 1 つに決める。** キーが同じ行があるときは、その行どうしの
+順序は決まらない。 -/
+theorem orderedCol_fixed {dirs : List Dir} {limit : Option Nat} (h : rows.Perm rows')
+    (hl : ∀ r ∈ rows, r.tail.length = dirs.length)
+    (hk : ∀ a ∈ rows, ∀ b ∈ rows, keysLe dirs a.tail b.tail = true → keysLe dirs b.tail a.tail = true → a = b) :
+    orderedCol dirs limit rows = orderedCol dirs limit rows' := by
+  have sorted : ∀ {l : List Row}, (∀ r ∈ l, r.tail.length = dirs.length) →
+      (sortBy (fun a b => keysLe dirs a.tail b.tail) l).Pairwise fun a b => keysLe dirs a.tail b.tail = true := fun hl =>
+    sortBy_sorted (le := fun a b : Row => keysLe dirs a.tail b.tail) (fun r => r.tail.length = dirs.length)
+      (fun _ _ => keysLe_total dirs _ _) (fun _ _ _ ha hb hc => keysLe_trans ha hb hc) hl
+  have : sortBy (fun a b : Row => keysLe dirs a.tail b.tail) rows = sortBy (fun a b => keysLe dirs a.tail b.tail) rows' :=
+    List.Perm.eq_of_pairwise (le := fun a b : Row => keysLe dirs a.tail b.tail = true)
+      (fun a b ha hb => hk a ((sortBy_perm _ _).mem_iff.1 ha) b (h.mem_iff.2 ((sortBy_perm _ _).mem_iff.1 hb)))
+      (sorted hl) (sorted fun r hr => hl r (h.mem_iff.2 hr))
+      ((sortBy_perm _ _).trans (h.trans (sortBy_perm _ _).symm))
+  simp only [orderedCol, this]
 
 /-- **A table function sees its input in any order.**
 

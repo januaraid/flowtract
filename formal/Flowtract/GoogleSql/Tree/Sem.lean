@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Syntax
 import Flowtract.GoogleSql.Core.Expr
+import Flowtract.GoogleSql.Core.Sort
 
 /-!
 # Flowtract.GoogleSql.Tree.Sem — what a resolved query means, stated on the analyzer's tree
@@ -18,11 +19,12 @@ outcomes of AND and OR.
 
 **What this file does not say.**
 * A node, option or function without a rule here has *no* outcome. So a statement "every outcome of the
-  tree is one of the model" is empty for it: the theorem about the conversion has to say as well that a
-  converted query has an outcome here.
-* Only the errors of the documented evaluation are here: on rows that reach an expression. An engine may
-  evaluate expressions early, on rows a condition drops afterwards. Those errors are not yet part of this
-  meaning.
+  tree is one of the model" would be empty for it. `Tree.Progress` shows that a converted statement always has
+  an outcome.
+* Of the errors of an earlier evaluation, only one kind is here: a subquery or an external call inside IF, CASE, COALESCE,
+  IFNULL, AND or OR may fail on a row that does not need it (`Expr.Ev.early`). An engine may also evaluate expressions on rows a
+  condition drops afterwards, or a subquery once by itself although there is no row. The reference for those errors is `Core.Early` (`Rel.Fault`), stated on the plan; a plan proved
+  free of failures has none of them (`Closure.Holds.no_fault`).
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -56,23 +58,6 @@ def Head.ids (h : Head) : List ColId := h.cols.map (·.id)
 
 /-! ## Types and constants -/
 
-/-- 意味: 型に対応する、値の意味を定めた型。無ければ「なし」。 -/
-def Ty.sql? : Ty → Option SqlType
-  | .simple "BOOL" => some .bool
-  | .simple "INT64" => some .int64
-  | .simple "DOUBLE" => some .float64
-  | .simple "STRING" => some .string
-  | .simple "DATE" => some .date
-  | .simple "TIMESTAMP" => some .timestamp
-  | .simple "JSON" => some .json
-  | .simple _ | .enum _ _ => none
-  | .array t => t.sql?.map .array
-  | .struct fs => (fields fs).map .struct
-where
-  fields : List (String × Ty) → Option (List (String × SqlType))
-    | [] => some []
-    | (n, t) :: rest => do some ((n, ← t.sql?) :: (← fields rest))
-
 /-- 意味: 定数の値。列挙型の値は SQL の値ではないので「なし」。 -/
 def Lit.value? : Lit → Option Value
   | .null => some none
@@ -93,13 +78,13 @@ where
 /-! ## Order -/
 
 /-- 意味: 並べ替えの 1 項目の下で、`a` が `b` より必ず前に来るか。NULL の位置は、指定が無ければ、
-昇順で先頭、降順で末尾。 -/
+昇順で先頭、降順で末尾。値の順は並べ替えの順で、NaN はほかの数より前。 -/
 def OrderItem.before (i : OrderItem) (a b : Value) : Bool :=
   match a, b with
   | none, none => false
   | none, some _ => nullsFirst
   | some _, none => !nullsFirst
-  | some x, some y => (if i.descending then Core.ltD y x else Core.ltD x y) == some true
+  | some x, some y => if i.descending then !Core.Value.le (some x) (some y) else !Core.Value.le (some y) (some x)
 where
   nullsFirst : Bool :=
     if i.nulls = "NULLS_FIRST" then true
@@ -129,22 +114,27 @@ def Delivered (h : Head) (l l' : List Asn) : Prop :=
 inductive ArgVal where
   | scalar (v : Value)
   | relation (rows : List (List Value))
-  | model (name : String)
+  | model (name : String) (id : Int)
 
 /-- 意味: 関数の意味。どれも「この引数に対して、この結果が許される」という関係。
 
 * `scalar` — 行ごとの関数。`SAFE.` の付いた呼び出しは `fn.safe` で分かる。2 つ目は、日付の部分（YEAR など）のように、
   値ではなく関数の働きを選ぶ引数の番号。
+* `form` — 行ごとの関数のうち、引数のどれかがエラーでも、ほかの引数だけで結果が決まりうるもの。引数の値ではなく、引数の
+  結果（値かエラー）の並びを受け取る。`scalar` の結果に加えて許される結果を述べる。
 * `cast` — 型変換。
 * `agg` — 集約関数。引数の値の並びを、行の並びとして受け取る。
 * `win` — 窓関数（番号付けや前後の行）。区画の行の引数の並びを受け取り、行ごとの値の並びを返す。
-* `tvf` — テーブル関数。 -/
+* `tvf` — テーブル関数。名前と、シグネチャの番号で決まる。3 つ目は、解析器が引数を述べたもので、渡された表の列の名前を持つ。
+* `apart` — 外部の処理が答える、行ごとの関数。式の中にあっても、式とは別に計算される。 -/
 structure Meaning where
   scalar : Fn → List Int → Ty → List Value → Except Err Value → Prop
+  form : Fn → List Int → List (Except Err Value) → Except Err Value → Prop
   cast : Ty → Ty → Bool → Value → Except Err Value → Prop
   agg : Fn → Ty → List (List Value) → Except Err Value → Prop
   win : Fn → Ty → List (List Value) → Except Err (List Value) → Prop
-  tvf : String → List ArgVal → Except Err (List (List Value)) → Prop
+  tvf : String → Int → List Kept → List ArgVal → Except Err (List (List Value)) → Prop
+  apart : Fn → Prop
 
 /-- 意味: 日付の部分などの列挙型の定数の番号。SQL の値ではない引数で、関数の働きを選ぶ。 -/
 def partOf : Expr → Option Int
@@ -184,18 +174,29 @@ where
     | ("OFFSET_FOLLOWING", some k) => unit = "ROWS" ∧ (j : Int) ≤ i + k
     | _ => False
 
+/-- 意味: 範囲が、どの行に対しても区画の全体であること。このとき、集約の値は区画に 1 つだけある（零の符号だけが違う値のように、
+MIN と MAX の答えが 1 つに決まらない場合も、行ごとに選び直すことはない）。 -/
+def WholeFrame (s e : String × Option Int) : Prop := s = ("UNBOUNDED_PRECEDING", none) ∧ e = ("UNBOUNDED_FOLLOWING", none)
+
 /-! ## Context -/
 
 /-- 意味: 表の行。宣言での列の位置から値を得る。値の意味を定めていない型の列には、値が無い（`none`）。それを読む
 問い合わせには結果が無く、変換が断る。 -/
 abbrev Stored := Nat → Option Value
 
+/-- 意味: 名前を読んだときに許される結果。保存された表なら、その内容。ビューなら、その問い合わせに許される結果のどれか。
+読むたびに別の評価である。 -/
+abbrev Tables := String → Except Err (List Stored) → Prop
+
+/-- 意味: 保存された表だけを読めるとき。 -/
+def Tables.stored (db : String → Option (List Stored)) : Tables := fun n r => ∃ t, db n = some t ∧ r = .ok t
+
 /-- 意味: 問い合わせを評価する場所。表の内容、WITH で名付けた問い合わせ（それが置かれた場所の外側の行と、
 そこから見える WITH とともに）。 -/
 inductive Ctx where
-  | mk (tables : String → Option (List Stored)) (withs : List (String × Scan × Asn × Ctx))
+  | mk (tables : Tables) (withs : List (String × Scan × Asn × Ctx))
 
-def Ctx.tables : Ctx → String → Option (List Stored)
+def Ctx.tables : Ctx → Tables
   | .mk t _ => t
 def Ctx.withs : Ctx → List (String × Scan × Asn × Ctx)
   | .mk _ w => w
@@ -272,6 +273,21 @@ def Scan.inputs : Scan → List Scan
 
 variable (M : Meaning)
 
+/-- **The parts of an expression that are computed apart from it**: its subqueries and its external calls.
+
+意味: 式 `a` の中の、式とは別に計算される部分 `s`。副問い合わせ（`IN` の左の式を含む）と、外部の処理の呼び出し。副問い合わせの
+問い合わせの中には入らない（そこにある式は、その問い合わせの行の上で評価される）。
+
+例: `IF(x = 0, FALSE, DIV(10, x) IN (SELECT y FROM u))` の中の、`DIV(10, x) IN (SELECT y FROM u)`。 -/
+inductive Apart : Expr → Expr → Prop
+  | sub {t k ps i s} : Apart (.subquery t k ps i s) (.subquery t k ps i s)
+  | operand {t k ps a s p} : k = "IN" → Apart a p → Apart (.subquery t k ps (some a) s) p
+  | extern {f t as} : M.apart f → Apart (.call f t as) (.call f t as)
+  | call {f t as a p} : a ∈ valueArgs as → Apart a p → Apart (.call f t as) p
+  | cast {t a s p} : Apart a p → Apart (.cast t a s) p
+  | makeStruct {t as a p} : a ∈ as → Apart a p → Apart (.makeStruct t as) p
+  | getField {t a i p} : Apart a p → Apart (.getField t a i) p
+
 mutual
 
 /-- 意味: 外側の行 `o` と行 `r` の下で、式の評価に許される結果（値かエラー）。 -/
@@ -285,15 +301,24 @@ inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
       Expr.Ev x o r (.call f t as) res
   | callErr {x o r f t as e} : f.name ∉ lazyNames → Exprs.Ev x o r (valueArgs as) (.error e) →
       Expr.Ev x o r (.call f t as) (.error e)
+  /-- A function defined by others, on the outcomes of all arguments. -/
+  | callForm {x o r f t as rs res} : f.name ∉ lazyNames → Operands.Ev x o r (valueArgs as) rs →
+      M.form f (as.filterMap partOf) rs res → Expr.Ev x o r (.call f t as) res
   /-- AND and OR on the outcomes of all operands. -/
   | conn {x o r f t as rs res abs} : (isAnd f ∧ abs = false) ∨ (isOr f ∧ abs = true) →
       Operands.Ev x o r as rs → Core.OutN abs rs res → Expr.Ev x o r (.call f t as) res
+  /-- An operand that is no BOOL: not possible in SQL the analyzer accepts, but said here, so that no form is left without an outcome. -/
+  | connBad {x o r f t as rs v} : isAnd f ∨ isOr f → Operands.Ev x o r as rs → .ok v ∈ rs → v.isBoolish = false →
+      Expr.Ev x o r (.call f t as) (.error .typeMismatch)
   | ifTrue {x o r f t c a b res} : f.name = "GoogleSQL:if" → Expr.Ev x o r c (.ok (some (.bool true))) →
       Expr.Ev x o r a res → Expr.Ev x o r (.call f t [c, a, b]) res
   | ifElse {x o r f t c a b v res} : f.name = "GoogleSQL:if" → Expr.Ev x o r c (.ok v) →
       v ≠ some (.bool true) → Expr.Ev x o r b res → Expr.Ev x o r (.call f t [c, a, b]) res
   | ifErr {x o r f t c a b e} : f.name = "GoogleSQL:if" → Expr.Ev x o r c (.error e) →
       Expr.Ev x o r (.call f t [c, a, b]) (.error e)
+  /-- A condition that is no BOOL: as for `connBad`. -/
+  | ifBad {x o r f t c a b v} : f.name = "GoogleSQL:if" → Expr.Ev x o r c (.ok v) → v.isBoolish = false →
+      Expr.Ev x o r (.call f t [c, a, b]) (.error .typeMismatch)
   /-- COALESCE and IFNULL: the first operand that is not NULL; the later ones are not evaluated. -/
   | first {x o r f t as res} : f.name = "GoogleSQL:coalesce" ∨ f.name = "GoogleSQL:ifnull" →
       FirstNonNull.Ev x o r as res → Expr.Ev x o r (.call f t as) res
@@ -303,6 +328,11 @@ inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
       Case.Ev x o r v as res → Expr.Ev x o r (.call f t (a :: as)) res
   | caseErr {x o r f t a as e} : f.name = "GoogleSQL:$case_with_value" → Expr.Ev x o r a (.error e) →
       Expr.Ev x o r (.call f t (a :: as)) (.error e)
+  /-- **None of these forms protects a subquery or an external call**: it is computed apart from the expression around it, and may
+  fail on a row for which that expression does not need it. On BigQuery `IF(x = 0, FALSE, DIV(10, x) IN (SELECT …))` was seen to fail
+  for `x = 0`, and so were EXISTS, ARRAY, CASE, COALESCE and OR; that some other forms succeeded promises nothing. -/
+  | early {x o r f t as a p e} : f.name ∈ lazyNames → a ∈ valueArgs as → Apart M a p → Expr.Ev x o r p (.error e) →
+      Expr.Ev x o r (.call f t as) (.error e)
   | cast {x o r t a s v res} : Expr.Ev x o r a (.ok v) → M.cast a.type t s v res →
       Expr.Ev x o r (.cast t a s) res
   /-- SAFE_CAST hides an error of the conversion, not one of its operand. -/
@@ -313,6 +343,9 @@ inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
   | getField {x o r t a i xs v} : Expr.Ev x o r a (.ok (some (.struct xs))) → xs[i]? = some v →
       Expr.Ev x o r (.getField t a i) (.ok v)
   | getNull {x o r t a i} : Expr.Ev x o r a (.ok none) → Expr.Ev x o r (.getField t a i) (.ok none)
+  /-- No STRUCT, or one without that field: as for `connBad`. -/
+  | getBad {x o r t a i d} : Expr.Ev x o r a (.ok (some d)) → (∀ xs, d = .struct xs → xs[i]? = none) →
+      Expr.Ev x o r (.getField t a i) (.error .typeMismatch)
   | getErr {x o r t a i e} : Expr.Ev x o r a (.error e) → Expr.Ev x o r (.getField t a i) (.error e)
   /-- The subquery sees the columns handed to it, and no other of the rows around it. -/
   | exists {x o r t ps s l p} : Params o r ps p → Scan.Ev x p s (.ok l) →
@@ -326,9 +359,15 @@ inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
   | array {x o r t ps s p l vs} : Params o r ps p → Scan.Ev x p s (.ok l) →
       l.mapM (Asn.vals · s.head.ids) = some (vs.map fun v => [v]) →
       Expr.Ev x o r (.subquery t "ARRAY" ps none s) (.ok (some (.arr vs)))
+  /-- More rows than INT64 can count: a limit of the execution environment, as for the aggregate functions. -/
+  | arrayMany {x o r t ps s p l} : Params o r ps p → Scan.Ev x p s (.ok l) → ¬ Core.InInt64 l.length →
+      Expr.Ev x o r (.subquery t "ARRAY" ps none s) (.error (.size .length))
   | in {x o r t ps a s p l v vs} : Expr.Ev x o r a (.ok v) → Params o r ps p → Scan.Ev x p s (.ok l) →
       l.mapM (Asn.vals · s.head.ids) = some (vs.map fun v => [v]) →
       Expr.Ev x o r (.subquery t "IN" ps (some a) s) (.ok (inValue v vs))
+  /-- With no row to compare with, the operand need not be evaluated. -/
+  | inNone {x o r t ps a s p e} : Expr.Ev x o r a (.error e) → Params o r ps p → Scan.Ev x p s (.ok []) →
+      Expr.Ev x o r (.subquery t "IN" ps (some a) s) (.ok (some (.bool false)))
   | inErr {x o r t ps a s e} : Expr.Ev x o r a (.error e) →
       Expr.Ev x o r (.subquery t "IN" ps (some a) s) (.error e)
   | subErr {x o r t k ps i s p e} : Params o r ps p → Scan.Ev x p s (.error e) →
@@ -363,6 +402,9 @@ inductive Case.Ev : Ctx → Asn → Asn → Value → List Expr → Except Err V
   | miss {x o r v w a rest u res} : Expr.Ev x o r w (.ok u) → sameValue v u = false → Case.Ev x o r v rest res →
       Case.Ev x o r v (w :: a :: rest) res
   | err {x o r v w a rest e} : Expr.Ev x o r w (.error e) → Case.Ev x o r v (w :: a :: rest) (.error e)
+  /-- Two values that cannot be compared: as for `connBad`. -/
+  | bad {x o r v w a rest u e} : Expr.Ev x o r w (.ok u) → Core.cmp Core.eqD [v, u] = .error e →
+      Case.Ev x o r v (w :: a :: rest) (.error e)
 
 /-- 意味: 行ごとに計算した列を足す。 -/
 inductive Computed.Ev : Ctx → Asn → List (Col × Expr) → List Asn → Except Err (List Asn) → Prop
@@ -426,6 +468,7 @@ inductive Win.Ev : Ctx → Asn → List OrderItem → Win → List Asn → Excep
       Win.Ev x o is (.mk f t as false n none) part res
   | frame {x o is f t as d n u s e so eo part vs out} : ArgRows.Ev x o as part (.ok vs) →
       BoundNum s so → BoundNum e eo → out.length = part.length →
+      (WholeFrame so eo → ∀ v ∈ out, ∀ v' ∈ out, v = v') →
       (∀ i v, out[i]? = some v → ∃ (idx : List Nat) (used : List (List Value)), idx.Pairwise (· < ·) ∧
         (∀ j, j ∈ idx ↔ frameRows (Peers o is part) u so eo part.length i j) ∧
         ReadBy d n (idx.filterMap (vs[·]?)) used ∧ M.agg f t used (.ok v)) →
@@ -496,7 +539,7 @@ inductive OnEach.Ev : Ctx → Asn → Option Expr → Asn → List Asn → Excep
 /-- 意味: 集合演算の入力。それぞれの行の、並べて渡す列の値の並びを、全部つなげたもの。 -/
 inductive Inputs.Ev : Ctx → Asn → List (Scan × List Col) → Except Err (List (List Value)) → Prop
   | nil {x o} : Inputs.Ev x o [] (.ok [])
-  | cons {x o s cs rest l vs l'} : Scan.Ev x o s (.ok l) → l.mapM (Asn.vals · (cs.map (·.id))) = some vs →
+  | cons {x o s cs rest l vs l'} : Scan.Ev x o s (.ok l) → l.mapM (Asn.vals · ((kept cs).map (·.id))) = some vs →
       Inputs.Ev x o rest (.ok l') → Inputs.Ev x o ((s, cs) :: rest) (.ok (vs ++ l'))
   | err {x o is s cs e} : (s, cs) ∈ is → Scan.Ev x o s (.error e) → Inputs.Ev x o is (.error e)
 
@@ -505,10 +548,11 @@ inductive TvfArgs.Ev : Ctx → Asn → List TvfArg → Except Err (List ArgVal) 
   | nil {x o} : TvfArgs.Ev x o [] (.ok [])
   | scalar {x o e as v vs} : Expr.Ev x o .empty e (.ok v) → TvfArgs.Ev x o as (.ok vs) →
       TvfArgs.Ev x o (.scalar e :: as) (.ok (.scalar v :: vs))
-  | relation {x o s cs as l rows vs} : Scan.Ev x o s (.ok l) →
-      l.mapM (Asn.vals · (cs.map (·.id))) = some rows → TvfArgs.Ev x o as (.ok vs) →
+  /-- A table has no order: the function may meet the rows in any. -/
+  | relation {x o s cs as l rows₀ rows vs} : Scan.Ev x o s (.ok l) →
+      l.mapM (Asn.vals · (cs.map (·.id))) = some rows₀ → rows.Perm rows₀ → TvfArgs.Ev x o as (.ok vs) →
       TvfArgs.Ev x o (.relation s cs :: as) (.ok (.relation rows :: vs))
-  | model {x o n i as vs} : TvfArgs.Ev x o as (.ok vs) → TvfArgs.Ev x o (.model n i :: as) (.ok (.model n :: vs))
+  | model {x o n i as vs} : TvfArgs.Ev x o as (.ok vs) → TvfArgs.Ev x o (.model n i :: as) (.ok (.model n i :: vs))
   | scalarErr {x o as e err} : .scalar e ∈ as → Expr.Ev x o .empty e (.error err) →
       TvfArgs.Ev x o as (.error err)
   | relationErr {x o as s cs err} : .relation s cs ∈ as → Scan.Ev x o s (.error err) →
@@ -518,8 +562,9 @@ inductive TvfArgs.Ev : Ctx → Asn → List TvfArg → Except Err (List ArgVal) 
 inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
   | singleRow {x o h} : Scan.Ev x o (.singleRow h) (.ok [.empty])
   /-- The columns of the scan are the declared columns at `is`. -/
-  | table {x o h n a is t l rows} : x.tables n = some t → t.mapM (fun r => is.mapM r) = some rows →
+  | table {x o h n a is t l rows} : x.tables n (.ok t) → t.mapM (fun r => (h.at is).mapM r) = some rows →
       l.Perm (rows.map (Asn.of h.ids)) → Scan.Ev x o (.table h n a is) (.ok l)
+  | tableErr {x o h n a is e} : x.tables n (.error e) → Scan.Ev x o (.table h n a is) (.error e)
   | filter {x o h i p l k l'} : Scan.Ev x o i (.ok l) → Keep.Ev x o (some p) l (.ok k) → Delivered h k l' →
       Scan.Ev x o (.filter h i p) (.ok l')
   | filterErr {x o h i p l e} : Scan.Ev x o i (.ok l) → Keep.Ev x o (some p) l (.error e) →
@@ -569,18 +614,21 @@ inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
   | arrayErr {x o h i a c off on out l e} : InputOf.Ev x o i (.ok l) →
       Unnest.Ev x o a (c.id :: (off.map (·.id)).toList) on out l (.error e) →
       Scan.Ev x o (.array h i [a] [c] off on out) (.error e)
-  /-- A name of WITH stands for its query; every reference may evaluate it anew. -/
-  | withs {x o h es q res} : Scan.Ev (x.addAll o es) o q res → Scan.Ev x o (.withs h es q) res
+  /-- A name of WITH stands for its query; every reference may evaluate it anew. The order of the
+  rows says something only where the analyzer calls the scan itself ordered. -/
+  | withs {x o h es q l l'} : Scan.Ev (x.addAll o es) o q (.ok l) → (if h.ordered then l' = l else l'.Perm l) →
+      Scan.Ev x o (.withs h es q) (.ok l')
+  | withsErr {x o h es q e} : Scan.Ev (x.addAll o es) o q (.error e) → Scan.Ev x o (.withs h es q) (.error e)
   | withRef {x o h n s o' x' l vs l'} : x.withs.lookup n = some (s, o', x') → Scan.Ev x' o' s (.ok l) →
       l.mapM (Asn.vals · s.head.ids) = some vs → l'.Perm (vs.map (Asn.of h.ids)) →
       Scan.Ev x o (.withRef h n) (.ok l')
   | withErr {x o h n s o' x' e} : x.withs.lookup n = some (s, o', x') → Scan.Ev x' o' s (.error e) →
       Scan.Ev x o (.withRef h n) (.error e)
   /-- `is`: which columns of the function's output the scan passes on. -/
-  | tvf {x o h n a rs out as is sig vs t rows l} : TvfArgs.Ev x o as (.ok vs) → M.tvf n vs (.ok t) →
+  | tvf {x o h n a rs out as is sig vs t rows l} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig.context rs vs (.ok t) →
       (∀ r ∈ t, r.length = out.length) → t.mapM (fun r => is.mapM (r[·]?)) = some rows →
       l.Perm (rows.map (Asn.of h.ids)) → Scan.Ev x o (.tvf h n a rs out as is sig) (.ok l)
-  | tvfErr {x o h n a rs out as is sig vs e} : TvfArgs.Ev x o as (.ok vs) → M.tvf n vs (.error e) →
+  | tvfErr {x o h n a rs out as is sig vs e} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig.context rs vs (.error e) →
       Scan.Ev x o (.tvf h n a rs out as is sig) (.error e)
   | tvfArgErr {x o h n a rs out as is sig e} : TvfArgs.Ev x o as (.error e) →
       Scan.Ev x o (.tvf h n a rs out as is sig) (.error e)
@@ -601,7 +649,7 @@ inductive InputOf.Ev : Ctx → Asn → Option Scan → Except Err (List Asn) →
 end
 
 /-- 意味: 問い合わせ文に許される結果。出力の列の順に値を並べた行の集まり（順序は観測しない）か、エラー。 -/
-inductive Stmt.Ev (tables : String → Option (List Stored)) (s : Stmt) :
+inductive Stmt.Ev (tables : Tables) (s : Stmt) :
     Except Err (List (List Value)) → Prop
   | rows {l vs t} : Scan.Ev M (.mk tables []) .empty s.scan (.ok l) →
       l.mapM (Asn.vals · (s.output.map (·.2.id))) = some vs → t.Perm vs → Stmt.Ev tables s (.ok t)

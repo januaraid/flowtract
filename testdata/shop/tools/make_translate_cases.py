@@ -49,7 +49,7 @@ REAL_TARGETS = [(fw, t, {"0": DELIVERED, "3": INPUT, "4": UNSUPPORTED}[code]) fo
 dataform flowtract-fixture.mart.valid_orders 0
 dataform flowtract-fixture.mart.orders_current 4
 dataform flowtract-fixture.staging.order_events_log 4
-dataform flowtract-fixture.staging.stg_customers 4
+dataform flowtract-fixture.staging.stg_customers 0
 dataform flowtract-fixture.staging.stg_orders 4
 dataform flowtract-fixture.mart.daily_revenue_mv 4
 dataform flowtract-fixture.mart.disabled_table 4
@@ -59,7 +59,7 @@ dataform flowtract-fixture.mart.events_merge_predicates 4
 dataform flowtract-fixture.mart.events_partitioned 4
 dataform flowtract-fixture.mart.events_protected 4
 dataform flowtract-fixture.mart.jit_event_summary 4
-dataform flowtract-fixture.mart.js_defined_table 4
+dataform flowtract-fixture.mart.js_defined_table 0
 dataform flowtract-fixture.mart.orders_with_ops 4
 dataform flowtract-fixture.mart.op_customer_snapshot 4
 dataform flowtract-fixture.staging.op_purge_old_events 4
@@ -68,7 +68,7 @@ dataform flowtract-fixture.assertions.mart_orders_with_ops_assertions_rowConditi
 dataform flowtract-fixture.mart.order_ids_seen 4
 dataform flowtract-fixture.mart.shipped_events 4
 dataform flowtract-fixture.mart.daily_revenue_ambiguous 4
-dataform flowtract-fixture.mart.customer_revenue 4
+dataform flowtract-fixture.mart.customer_revenue 0
 dataform flowtract-fixture.mart.daily_revenue 4
 dataform flowtract-fixture.mart.event_type_counts 4
 dataform flowtract-fixture.assertions.assert_revenue_not_negative 4
@@ -76,7 +76,7 @@ dbt flowtract-fixture.mart.valid_orders 0
 dbt flowtract-fixture.mart.events_since_cutoff 4
 dbt flowtract-fixture.mart.orders_current 4
 dbt flowtract-fixture.staging.order_events_log 4
-dbt flowtract-fixture.staging.stg_customers 4
+dbt flowtract-fixture.staging.stg_customers 0
 dbt flowtract-fixture.staging.stg_orders 4
 dbt model.shop.eph_recent_orders 4
 dbt flowtract-fixture.mart.events_always_rebuilt 4
@@ -102,7 +102,7 @@ dbt unit_test.shop.order_events_log.order_events_log_creation_branch 4
 dbt flowtract-fixture.mart.py_order_counts 4
 dbt flowtract-fixture.mart.order_ids_seen 4
 dbt flowtract-fixture.mart.shipped_events 4
-dbt flowtract-fixture.mart.customer_revenue 4
+dbt flowtract-fixture.mart.customer_revenue 0
 dbt flowtract-fixture.mart.daily_revenue 4
 dbt flowtract-fixture.mart.event_type_counts 4
 dbt test.shop.assert_revenue_not_negative 4
@@ -129,23 +129,31 @@ SQL_CASES = [
     ("view-may-fail.json",
      {"stg_orders": f"SELECT order_id, customer_id, amount_cents + 1 AS amount_plus, ABS(amount_cents) AS abs_amount, is_cancelled FROM {ORDERS} WHERE amount_cents IS NULL OR order_id = customer_id",
       "daily_revenue": "SELECT order_id, amount_plus FROM `flowtract-fixture.staging.stg_orders` WHERE NOT is_cancelled AND abs_amount < 5"},
-     P + "mart.daily_revenue", "The logical view staging.stg_orders computes amount_cents + 1 and ABS(amount_cents), which can fail: a view whose query may fail is refused.", UNSUPPORTED),
+     P + "mart.daily_revenue", "The logical view staging.stg_orders computes amount_cents + 1 and ABS(amount_cents), which can fail: the table that reads the view evaluates it, and the errors are errors of that table.", DELIVERED),
     ("syntax-error.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE"},
      VALID_ORDERS, "The SQL of mart.valid_orders ends after WHERE.", UNSUPPORTED),
     ("unknown-column.json", {"valid_orders": f"SELECT nothing FROM {ORDERS}"},
      VALID_ORDERS, "mart.valid_orders selects a column the declared schema does not have.", UNSUPPORTED),
     ("timestamp-read.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE ordered_at IS NULL"},
-     VALID_ORDERS, "mart.valid_orders reads the TIMESTAMP column ordered_at in its filter.", UNSUPPORTED),
+     VALID_ORDERS, "mart.valid_orders reads the TIMESTAMP column ordered_at in its filter.", DELIVERED),
     ("select-star.json", {"valid_orders": f"SELECT * FROM {ORDERS}"},
-     VALID_ORDERS, "mart.valid_orders outputs every column, the TIMESTAMP columns included.", UNSUPPORTED),
+     VALID_ORDERS, "mart.valid_orders outputs every column, the TIMESTAMP columns included.", DELIVERED),
     ("three-way-and.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE NOT is_cancelled AND 0 < amount_cents AND order_id = 1"},
-     VALID_ORDERS, "The filter of mart.valid_orders is a conjunction of three conditions.", UNSUPPORTED),
+     VALID_ORDERS, "The filter of mart.valid_orders is a conjunction of three conditions.", DELIVERED),
     ("unnamed-column.json", {"valid_orders": f"SELECT order_id + 1 FROM {ORDERS}"},
      VALID_ORDERS, "mart.valid_orders outputs an expression without a name.", UNSUPPORTED),
     ("duplicate-column.json", {"valid_orders": f"SELECT order_id, order_id AS Order_ID FROM {ORDERS}"},
      VALID_ORDERS, "mart.valid_orders outputs two columns whose names differ in letter case only.", UNSUPPORTED),
+    ("column-twice.json", {"valid_orders": f"SELECT order_id, order_id AS same_id, s.a, s.b FROM {ORDERS} JOIN (SELECT customer_id AS a, customer_id AS b FROM {ORDERS}) AS s ON order_id = s.b"},
+     VALID_ORDERS, "mart.valid_orders outputs one column under two names, and so does a subquery it joins.", DELIVERED),
     ("order-and-limit.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} ORDER BY order_id LIMIT 3"},
-     VALID_ORDERS, "mart.valid_orders has ORDER BY and LIMIT.", UNSUPPORTED),
+     VALID_ORDERS, "mart.valid_orders has ORDER BY and LIMIT.", DELIVERED),
+    ("in-subquery.json", {"valid_orders": f"SELECT order_id, amount_cents IN (SELECT customer_id FROM {ORDERS}) AS hit FROM {ORDERS} WHERE order_id IN (SELECT customer_id FROM {ORDERS})"},
+     VALID_ORDERS, "mart.valid_orders uses `x IN (SELECT ...)` in its filter and in its output.", DELIVERED),
+    ("array-subquery.json", {"valid_orders": f"SELECT order_id, ARRAY(SELECT customer_id FROM {ORDERS}) AS ids FROM {ORDERS}"},
+     VALID_ORDERS, "mart.valid_orders outputs `ARRAY(SELECT ...)` over a query without an order.", DELIVERED),
+    ("array-subquery-ordered.json", {"valid_orders": f"SELECT order_id, ARRAY(SELECT customer_id FROM {ORDERS} ORDER BY customer_id) AS ids FROM {ORDERS}"},
+     VALID_ORDERS, "The same with ORDER BY inside the ARRAY.", UNSUPPORTED),
     # Pipe syntax (`|>`): the analyzer resolves it to the same kinds of nodes as the standard notation, and the
     # same rules judge the resolved tree. `pipe-where-select.json` is the SQL of the fixture in pipe notation.
     ("pipe-where-select.json", {"valid_orders": f"FROM {ORDERS} |> WHERE NOT is_cancelled AND 0 < amount_cents |> SELECT order_id, customer_id, amount_cents"},
@@ -153,22 +161,23 @@ SQL_CASES = [
     ("pipe-select-only.json", {"valid_orders": f"FROM {ORDERS} |> SELECT order_id, customer_id, amount_cents"},
      VALID_ORDERS, "mart.valid_orders in pipe syntax without the filter: FROM, then SELECT.", DELIVERED),
     ("pipe-select-then-where.json", {"valid_orders": f"FROM {ORDERS} |> SELECT order_id, customer_id, amount_cents |> WHERE 0 < amount_cents"},
-     VALID_ORDERS, "mart.valid_orders in pipe syntax with the filter after the SELECT (a filter over a projection).", UNSUPPORTED),
+     VALID_ORDERS, "mart.valid_orders in pipe syntax with the filter after the SELECT (a filter over a projection).", DELIVERED),
     ("pipe-two-where.json", {"valid_orders": f"FROM {ORDERS} |> WHERE NOT is_cancelled |> WHERE 0 < amount_cents |> SELECT order_id, customer_id, amount_cents"},
-     VALID_ORDERS, "mart.valid_orders in pipe syntax with two WHERE operators (a filter over a filter).", UNSUPPORTED),
+     VALID_ORDERS, "mart.valid_orders in pipe syntax with two WHERE operators (a filter over a filter).", DELIVERED),
     ("pipe-aggregate.json", {"valid_orders": f"FROM {ORDERS} |> AGGREGATE COUNT(*) AS n GROUP BY customer_id"},
-     VALID_ORDERS, "mart.valid_orders in pipe syntax with the AGGREGATE operator.", UNSUPPORTED),
+     VALID_ORDERS, "mart.valid_orders in pipe syntax with the AGGREGATE operator.", DELIVERED),
     ("pipe-limit.json", {"valid_orders": f"FROM {ORDERS} |> SELECT order_id |> LIMIT 3"},
-     VALID_ORDERS, "mart.valid_orders in pipe syntax with the LIMIT operator.", UNSUPPORTED),
+     VALID_ORDERS, "mart.valid_orders in pipe syntax with the LIMIT operator.", DELIVERED),
     ("typed-literals.json", {"valid_orders": f"SELECT order_id + 9223372036854775807 AS x, -5 AS neg, TRUE AS t, CAST(NULL AS INT64) AS n FROM {ORDERS}"},
-     VALID_ORDERS, "mart.valid_orders outputs literals, one of them a typed NULL.", UNSUPPORTED),
-    # Constants the analyzer folds, and time-dependent expressions: none may reach a translated query.
+     VALID_ORDERS, "mart.valid_orders outputs literals, one of them a typed NULL.", DELIVERED),
+    # Constants the analyzer folds, and time-dependent expressions: only a constant written in an accepted form
+    # (Flowtract.GoogleSql.Tree.PermittedConstant) may reach a translated query.
     ("folded-safe-cast-host-zone.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE SAFE_CAST('2020-01-01 00:00:00 localtime' AS TIMESTAMP) IS NULL"},
      VALID_ORDERS, "The filter of mart.valid_orders asks whether a SAFE_CAST to TIMESTAMP of a text with a host-style time zone name is NULL (the analyzer folds the cast).", UNSUPPORTED),
     ("folded-cast-chain-to-int64.json", {"valid_orders": f"SELECT order_id, SAFE_CAST(SAFE_CAST(SAFE_CAST('2020-01-01 localtime' AS TIMESTAMP) AS STRING) AS INT64) AS x FROM {ORDERS}"},
      VALID_ORDERS, "mart.valid_orders outputs an INT64 made by a chain of SAFE_CASTs through TIMESTAMP and STRING, with a host-style time zone name.", UNSUPPORTED),
     ("folded-cast-to-bool.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE CAST('true' AS BOOL)"},
-     VALID_ORDERS, "The filter of mart.valid_orders is an explicit cast of a text to BOOL, which the analyzer folds to a literal.", UNSUPPORTED),
+     VALID_ORDERS, "The filter of mart.valid_orders is an explicit cast of a text to BOOL, which the analyzer folds to a literal: one cast of a plain constant, a form that is accepted.", DELIVERED),
     ("cast-format-time-zone.json", {"valid_orders": f"SELECT order_id, CAST(CAST(TIMESTAMP '2020-01-01 00:00:00+00' AS STRING FORMAT 'HH24' AT TIME ZONE 'Asia/Tokyo') AS INT64) AS x FROM {ORDERS}"},
      VALID_ORDERS, "mart.valid_orders outputs an INT64 cast from a TIMESTAMP formatted in a named time zone.", UNSUPPORTED),
     ("system-time-as-of.json", {"valid_orders": f"SELECT order_id FROM {ORDERS} FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()"},
@@ -246,7 +255,7 @@ PROJECT_CASES += [
 # Combined cases: (directory name, Lean constant, its definition, {table name: compiled SQL}, what, outcome).
 # A project with its own declaration and a Dataform compile result with replaced SQL; target mart.valid_orders.
 # UNUSED_COLUMNS: the columns of the first case whose types have no value semantics in the formal model.
-UNUSED_COLUMNS = ["created_at", "payload", "location"]
+UNUSED_COLUMNS = ["location"]
 COMBINED_CASES = [
     ("unused-columns-of-unsupported-types", "mixedTypes",
      'def mixedTypes : List Table :=\n  [ { table := "flowtract-fixture.raw.orders"\n      columns :=\n        [ { name := "order_id", type := .int64 },\n'
@@ -255,7 +264,67 @@ COMBINED_CASES = [
      {"valid_orders": f"SELECT order_id FROM {ORDERS} WHERE is_valid = TRUE"},
      "raw.orders is declared with the columns order_id INT64, is_valid BOOL, created_at TIMESTAMP, payload JSON and location GEOGRAPHY; "
      "mart.valid_orders selects the INT64 column under a filter on the BOOL column (`SELECT order_id FROM ... WHERE is_valid = TRUE`). "
-     "The three other columns are not used and are listed as left out of the model.", DELIVERED),
+     "The three other columns are not used; location, whose type has no value semantics, is listed as left out of the model.", DELIVERED),
+]
+
+# Contract cases: (directory name, Lean constant of the contracts, compiled SQL of mart.valid_orders, what, outcome).
+# The declaration of raw.orders is the one of the fixture. The functions exist in BigQuery ML; the models are fictional.
+CONTRACTS = """open Flowtract.GoogleSql.Core in
+def predict : Contract :=
+  { callee := ⟨"ML.PREDICT", some "flowtract-fixture.ml.a"⟩, form := .rowwise [.int64, .int64] [("low", .float64), ("high", .float64)]
+    inputs := ["customer_id", "amount_cents"], placement := some .before, rows := { min := 1, max := some 1 } }
+
+open Flowtract.GoogleSql.Core in
+def predictWithoutPlace : Contract :=
+  { callee := ⟨"ML.PREDICT", some "flowtract-fixture.ml.a"⟩, form := .rowwise [.int64, .int64] [("low", .float64), ("high", .float64)]
+    inputs := ["customer_id", "amount_cents"] }
+
+open Flowtract.GoogleSql.Core in
+def otherOutput : Contract :=
+  { callee := ⟨"ML.GENERATE_EMBEDDING", some "flowtract-fixture.ml.a"⟩, form := .rowwise [.int64] [("other", .float64)]
+    inputs := ["customer_id"], placement := some .before }
+
+open Flowtract.GoogleSql.Core in
+def sameLastName : Contract :=
+  { callee := ⟨"AI.PREDICT", some "flowtract-fixture.ml.a"⟩, form := .rowwise [.int64] [("other", .float64)]
+    inputs := ["customer_id"], placement := some .before }
+
+open Flowtract.GoogleSql.Core in
+def predictTable : Contract :=
+  { callee := ⟨"ML.PREDICT", some "flowtract-fixture.ml.a"⟩, form := .table [.int64, .int64] [("low", .float64), ("high", .float64)]
+    inputs := ["customer_id", "amount_cents"], placement := some .before }
+"""
+CONTRACT_LISTS = {"onePredict": "predict", "withoutPlace": "predictWithoutPlace", "twoFunctions": "predict, otherOutput",
+                  "sameLastNames": "predict, sameLastName", "placedTable": "predictTable"}
+MODEL = "MODEL `flowtract-fixture.ml.a`"
+CONTRACT_CASES = [
+    ("contract-columns-passed-through", "onePredict",
+     f"SELECT * FROM ML.PREDICT({MODEL}, (SELECT order_id, amount_cents, customer_id FROM {ORDERS}))",
+     "The contract of ML.PREDICT names two input columns and states that the new columns come first; the call hands over the two in another order "
+     "and one column more, and the output is every column.", DELIVERED),
+    ("contract-column-missing", "onePredict", f"SELECT low FROM ML.PREDICT({MODEL}, (SELECT order_id, amount_cents FROM {ORDERS}))",
+     "The call does not hand over a column the contract names.", UNSUPPORTED),
+    ("contract-column-of-another-type", "onePredict",
+     f"SELECT low FROM ML.PREDICT({MODEL}, (SELECT customer_id, is_cancelled AS amount_cents FROM {ORDERS}))",
+     "The call hands over a column of the right name and another type.", UNSUPPORTED),
+    ("contract-without-placement", "withoutPlace", f"SELECT low FROM ML.PREDICT({MODEL}, (SELECT customer_id, amount_cents FROM {ORDERS}))",
+     "The contract does not state whether the new columns come before or after the input columns.", UNSUPPORTED),
+    ("contract-unknown-options", "onePredict",
+     f"SELECT low FROM ML.PREDICT({MODEL}, (SELECT customer_id, amount_cents FROM {ORDERS}), STRUCT(0.5 AS threshold))",
+     "The call has an option the contract does not state.", UNSUPPORTED),
+    ("contracts-sharing-a-model", "twoFunctions", f"SELECT low FROM ML.PREDICT({MODEL}, (SELECT customer_id, amount_cents FROM {ORDERS}))",
+     "Two functions have contracts for one model with different output columns; the statement calls one of them.", DELIVERED),
+    ("contracts-sharing-a-model-in-one-statement", "twoFunctions",
+     f"SELECT a.low FROM ML.PREDICT({MODEL}, (SELECT customer_id, amount_cents FROM {ORDERS})) AS a "
+     f"JOIN ML.GENERATE_EMBEDDING({MODEL}, (SELECT customer_id FROM {ORDERS})) AS b ON a.customer_id = b.customer_id",
+     "The same contracts; the statement calls both functions.", UNSUPPORTED),
+    ("contracts-with-one-last-name", "sameLastNames", f"SELECT low FROM ML.PREDICT({MODEL}, (SELECT customer_id, amount_cents FROM {ORDERS}))",
+     "ML.PREDICT and AI.PREDICT have contracts for one model with different output columns; the statement calls the first.", DELIVERED),
+    ("contract-column-named-like-an-output", "onePredict",
+     f"SELECT low FROM ML.PREDICT({MODEL}, (SELECT customer_id, amount_cents, order_id AS high FROM {ORDERS}))",
+     "The call hands over one column more, with the name of an output column of the contract.", UNSUPPORTED),
+    ("contract-placement-of-a-table-function", "placedTable", f"SELECT low FROM ML.PREDICT({MODEL}, (SELECT customer_id, amount_cents FROM {ORDERS}))",
+     "The contract states a place of the new columns although its form is not row by row, so that the statement has no effect.", INPUT),
 ]
 
 # Bundle cases: (directory name, what, outcome). Real Dataform artifact, target mart.valid_orders.
@@ -265,8 +334,9 @@ BUNDLE_CASES = [
 
 
 def lean_source():
-    body = "\n\n".join([d for _, _, d, _, _ in PROJECT_CASES if d] + [d for _, _, d, _, _, _ in COMBINED_CASES])
-    return ("import Flowtract.Schema\n\n/-!\nSchema declarations of the project cases of `flowtract translate`"
+    body = "\n\n".join([d for _, _, d, _, _ in PROJECT_CASES if d] + [d for _, _, d, _, _, _ in COMBINED_CASES]
+                       + [CONTRACTS] + [f"def {n} : List Flowtract.GoogleSql.Core.Contract := [{l}]" for n, l in CONTRACT_LISTS.items()])
+    return ("import Flowtract.Schema\nimport Flowtract.GoogleSql.Core.Contract\n\n/-!\nSchema declarations and contracts of the project cases of `flowtract translate`"
             " (testdata/shop/tools/make_translate_cases.py).\nFictional; written by that script.\n-/\n\n"
             "namespace Cases\n\nopen Flowtract.Schema\n\n" + body + "\n\nend Cases\n")
 
@@ -303,13 +373,18 @@ def write_cases(out, formal, bundle):
             (d / "lean-toolchain").write_text(toolchain, encoding="utf-8", newline="\n")
 
         lean_project(lean)
-        projects = [(out / "project" / name, constant) for name, constant, _, _, _ in PROJECT_CASES]
+        projects = [(out / "project" / name, constant, None) for name, constant, _, _, _ in PROJECT_CASES]
         for name, constant, _, queries, _, _ in COMBINED_CASES:
-            projects.append((out / "combined" / name, constant))
+            projects.append((out / "combined" / name, constant, None))
             write_artifact(out / "combined" / name / "compile.json", graph_text, queries)
-        for d, constant in projects:
+        for name, contracts, sql, _, _ in CONTRACT_CASES:
+            projects.append((out / "combined" / name, "asFixture", contracts))
+            write_artifact(out / "combined" / name / "compile.json", graph_text, {"valid_orders": sql})
+        for d, constant, contracts in projects:
             d.mkdir(parents=True, exist_ok=True)
             schemas = f'schemas = "Cases.{constant}"\n' if constant else ""
+            if contracts:
+                schemas += f'contracts = "Cases.{contracts}"\n'
             (d / "flowtract.toml").write_text(f'[catalog]\nroots = ["Cases"]\nlib = ".lake/build/lib/lean"\nsrc = "."\n{schemas}', encoding="utf-8", newline="\n")
             lean_project(d)
     if bundle is not None:
@@ -355,6 +430,10 @@ def write_list():
              "replacing the compiled SQL of mart.valid_orders (`compile.json` in the directory of the case).", "",
              "| Case | What the project declares and what the SQL is | Target | Outcome |", "| --- | --- | --- | --- |"]
     rows += [f"| `combined/{n}/` | {w} | `{VALID_ORDERS}` | {o} |" for n, _, _, _, w, o in COMBINED_CASES]
+    rows += ["", "## Projects with contracts and replaced SQL", "",
+             "As above; the project also declares contracts of external processing (`contracts` in `flowtract.toml`).", "",
+             "| Case | What the contract and the call are | Target | Outcome |", "| --- | --- | --- | --- |"]
+    rows += [f"| `combined/{n}/` | {w} | `{VALID_ORDERS}` | {o} |" for n, _, _, w, o in CONTRACT_CASES]
     rows += ["", "## Other analyzer bundles", "",
              "The real Dataform artifact and the fixture project, with an analyzer bundle named at run time",
              "(`flowtract-dev translate --analyzer-bundle`; the product has no such option). **The module of such a",

@@ -1,9 +1,8 @@
 import Flowtract.Extract
-import Flowtract.GoogleSql.CoreFns
 import Flowtract.Translate
 import Flowtract.Verify
 import Flowtract.Verify.Certificate
-import Flowtract.Verify.Counterexample
+import Flowtract.Verify.Refutation
 
 /-!
 # Flowtract.SemanticsDigest — which semantics a verification was made under
@@ -18,9 +17,8 @@ for users; it is not what identifies the semantics.
   (`Goal.denote`, and through it the semantics of a version, of a closure, of a node with
   its update, of SQL evaluation, and the meaning of stated assumptions), the meaning of
   satisfiability of assumptions (`satDenote`), the decision whether a closure is inside the
-  formalized range (`closureStatus`: resolution, update methods, lowering, typing), the
-  schema of the target (`targetSchema`) and the function registry (`GoogleSql.Registry.core`) —
-  and every declaration reachable from them by references. The list of roots is a choice,
+  formalized range (`closureStatus`), the schema of the target (`targetSchema`), the conversion
+  of SQL and the concrete goals (below) — and every declaration reachable from them by references. The list of roots is a choice,
   written here explicitly; what is reachable is not a choice.
 * **Deliberately outside the scope.** The generation of proof goals and the decisions of
   acceptance (`genGoal`, `verify`, `classify`, `observeWith`, `evidenceVerdict`, the checks
@@ -30,44 +28,38 @@ for users; it is not what identifies the semantics.
   with the goal an evidence item declares, so a change of the generation or of an
   acceptance decision cannot make old evidence count as a proof of the present goal.
 * **The conversion from SQL to the formal model** is in the scope as far as it is a Lean
-  definition: the roots `Translate.step` (the whole translation step, a composition of
-  the phases `static`, `prepare`, `roundBStep`, `finish` and `deliver`, all reachable from
-  it: what is asked of the analyzer, the pinned analyzer build, its settings and the
-  limits of its runtime — the digests of the module and of the descriptor set are
-  constants of `GoogleSql.Analyzer.pinned` and so part of the content —, the decoding
-  (`Proto.decode`) and the reading by rules (`GoogleSql.Resolved.read`) of its answers, the
-  conversion `GoogleSql.Resolved.convert`, the derivation of output schemas, the distinction of
-  tables and logical views, the checks before a translation is delivered, the judgement)
-  and `Translate.Translation.render` (the Lean source `translate` hands on). A change of
-  any of these changes the digest. **Outside the scope, and a trust boundary:** the
-  analyzer module itself (identified by its pinned digest only) and the shell that runs
-  it.
-* **The connection of a translation to the goals** is a definition and theorems: the
-  model of a goal is `Verify.modelOf` of the translation `Translate.step` delivered in
-  the run (its nodes are `Translate.Translation.model`), and
-  `Translate.step_translated`, `Translate.step_sound` and `Verify.postGoal_run` say what
-  that means for the resolved statements. Theorems are not part of the scope (a proof
-  does not change what a goal means); the definitions they are about are.
-  `Goal.denote`, a root as well, still takes its elaboration as an argument
-  (`Elab.resolve`) and reads every node as a table; for a model with logical views the
-  meaning of a goal is the concrete one (next item).
+  definition: the roots `Translate.step` (what is asked of the analyzer, the pinned analyzer
+  build, its settings and the limits of its runtime — the digests of the module and of the
+  descriptor set are constants of `GoogleSql.Analyzer.pinned` and so part of the content —, the
+  decoding and the reading by rules of its answers, the conversion into the core, the use of
+  the declared contracts, the checks before a translation is delivered, the judgement) and
+  `Translate.Delivered.render` (the Lean source `translate` hands on). A change of any of these
+  changes the digest. **Outside the scope, and a trust boundary:** the analyzer module itself
+  (identified by its pinned digest only) and the shell that runs it.
+* **The connection of a translation to the goals** is a definition and theorems: the model of a
+  goal is `Verify.modelOf` of what `Translate.step` delivered in the run. Theorems are not part
+  of the scope (a proof does not change what a goal means); the definitions they are about are.
 * **Computing the value.** This file defines the computation. Running it on the compiled
   environment of a project and on the environment of the tool is the work of the
   verifier program (reading the environment and SHA-256 are its trust boundary); no
   digest value may be presented as computed where that program did not compute it.
-* **The concrete proof goals** are in the scope: the roots `Verify.modelSem` (the meaning
-  of the model of a run: `Pipeline.closureSem`, the closure of tables and logical views,
-  with `GoogleSql.srcSem` under the core registry — all reachable from it),
-  `Verify.inputsConform` (the schema premise of the declared input
-  tables, with `Verify.InputRow`: types, number of columns, no NULL in a REQUIRED column), `Verify.postGoal`, `Verify.successGoal`, `Verify.runGoal` and `Verify.satGoal`
-  (the propositions a proof is checked against). The type of every theorem a verification
-  accepts is one of these applied to the model of the run, so a change of any of them, or
-  of anything they refer to, changes the digest. The form in which the kernel is asked is
-  in the scope too: the certified goals `Verify.certPost`, `Verify.certSuccess`,
-  `Verify.certRun` and `Verify.certSat` (and through them `Verify.Model.toTree`, the tree
-  of a model), and the trees by which the reading of the requirement systems and of the
-  evidence is certified (`Spec.systemsTree`, `Spec.evidenceTree`). How a run is assembled from the facts of the proof check
+* **The concrete proof goals** are in the scope: the roots `Verify.Model.run` (the meaning of the
+  model of a run, `GoogleSql.Core.Closure.run`, from which all of the core semantics is
+  reached), `Verify.Runs` (every premise of a goal: what external calls may answer under the
+  contracts, the schema premise of the input tables, the stated assumptions and the sizes the
+  execution environment can hold), and `Verify.postGoal`, `Verify.successGoal`, `Verify.runGoal`,
+  `Verify.satGoal` and `Verify.satShown` (the propositions a proof is checked against). The type
+  of every theorem a verification accepts is one of these applied to the model of the run, so a
+  change of any of them, or of anything they refer to, changes the digest. The form in which
+  the kernel is asked is in the scope too: the certified goals (`Verify.certPost` and the
+  others, and through them `Verify.Model.toTree`), and the trees by which the reading of the
+  requirement systems and of the evidence is certified (`Spec.systemsTree`,
+  `Spec.evidenceTree`). How a run is assembled from the facts of the proof check
   (`Flowtract.Verify.Run`) is an acceptance decision and stays outside, like `verify`.
+* **The contracts a project declares are not part of this value**: they are the project's, are
+  arguments of every goal, and are identified by their content of their own
+  (`Verify.Saved.Kind.contracts`). What a contract *means* (`Core.Contract`,
+  `Core.World.Conforms`) is reached from `Verify.Runs` and is part of it.
 * **Other identifications by the same method.** `closureDigest` is the same computation
   for any list of root names; the content identity of a statement, of an assumption, of a
   proof theorem and of a requirement system is the digest of the closure of that constant
@@ -122,47 +114,35 @@ file is compiled, so a renamed or deleted root breaks the build.
 
 意味: 意味論のダイジェストの出発点とする宣言の一覧。証明目標の意味（`Goal.denote`）、前提が同時に
 成り立ちうることの意味（`satDenote`）、依存閉包が対応範囲にあるかの判定（`closureStatus`）、対象
-テーブルのスキーマ（`targetSchema`）、関数レジストリ（`GoogleSql.Registry.core`）。この一覧は選択であり、
+テーブルのスキーマ（`targetSchema`）、SQL の変換、具体的な証明目標と反例の命題。この一覧は選択であり、
 ここに明示する。一覧から参照をたどって届く宣言は、選択ではなく機械的に決まる。
 
 意図して一覧の外に置くもの: 証明目標の生成（`genGoal`）と受理の判定（`verify`、`classify`、証拠の
 判定、型・前提の範囲・版・実行環境の検査など）。証明目標は毎回生成し直して、証拠が宣言する目標と
 照合するので、これらが変わっても、古い証拠が現在の目標の証明として数えられることは無い。
 
-SQL から形式モデルへの変換は、Lean の定義である範囲で対象に入る: 変換の 1 段 `Translate.step`
-（解析器への要求、固定した解析器のビルドとその設定・ランタイムの上限、答えの復号と規則による
-読み取り、変換 `GoogleSql.Resolved.convert`、出力の列の導出、テーブルと論理ビューの区別、変換を渡す前の検査、
-判定。`step` を構成する各段の関数は、すべて `step` から届く）と、`translate` が渡す Lean のソースの
-書き出し `Translate.Translation.render`。これらが変われば、ダイジェストは変わる。対象の外にあり、
-信頼境界であるもの: 解析器のモジュールそのもの（固定したダイジェストで識別するだけ）と、それを
-動かすシェル。変換の結果と証明目標のつながりは、定義（目標のモデルは、その実行で `step` が渡した
-変換の `Verify.modelOf`）と定理（`Translate.step_sound`、`Verify.postGoal_run`）である。定理は対象に
-入らない（証明は目標の意味を変えない）が、定理が述べている定義は入る。`Goal.denote` は、翻訳を引数と
-して受け取り、どのノードもテーブルとして読む。論理ビューのあるモデルでは、目標の意味は次の具体的な
-目標そのものである。
+SQL から形式モデルへの変換は、Lean の定義である範囲で対象に入る: `Translate.step`（解析器への要求、固定した
+解析器のビルドとその設定・上限、答えの復号と読み取り、中核の形式への変換、契約の対応付け、渡す前の検査、判定）と、
+`translate` が渡す Lean のソースの書き出し `Translate.Delivered.render`。対象の外にあり、信頼境界であるもの:
+解析器のモジュールそのもの（固定したダイジェストで識別するだけ）と、それを動かすシェル。定理は対象に入らない
+（証明は目標の意味を変えない）が、定理が述べている定義は入る。
 
-具体的な証明目標も対象に入る: モデルの意味 `Verify.modelSem`（テーブルと論理ビューの閉包の意味
-`Pipeline.closureSem` と、SQL の評価 `GoogleSql.srcSem` に届く）、外部入力テーブルのスキーマの前提
-`Verify.inputsConform`、証明が検査される命題 `Verify.postGoal`・`Verify.successGoal`・
-`Verify.runGoal`（正常実行）・`Verify.satGoal`。検証が受理する定理の型は、これらを今回のモデルに適用した
-ものなので、これらや、これらが参照する定義が変われば、ダイジェストは変わる。カーネルに問うときの形も
-対象に入る: 木で述べた目標 `Verify.certPost`・`Verify.certSuccess`・`Verify.certRun`・`Verify.certSat`
-（これらから、モデルの木 `Verify.Model.toTree` に届く）と、要件体系と証拠の読み取りを確かめるための木
-`Spec.systemsTree`・`Spec.evidenceTree`。反例が検査される命題も対象に入る: `Verify.postRefutes`・
-`Verify.runRefutes` と、木で述べた形 `Verify.certPostRefutes`・`Verify.certRunRefutes`（これらから、反例の
-データの木 `Verify.Counterexample.toTree` に届く）。
+具体的な証明目標も対象に入る: モデルの実行 `Verify.Model.run`、目標の前提の全体 `Verify.Runs`（契約、入力の
+スキーマ、述べた前提、大きさの上限）、証明が検査される命題 `Verify.postGoal`・`Verify.successGoal`・
+`Verify.runGoal`（正常実行）・`Verify.satGoal`・`Verify.satShown`。検証が受理する定理の型は、これらを今回の
+モデルに適用したものである。カーネルに問うときの形（木で述べた目標、要件体系と証拠の木）と、反例が検査される命題も
+同じく入る。プロジェクトが宣言した契約の内容は、この値に入らず、別に識別する。契約が何を意味するかの定義は入る。
 
-例: `Goal.denote` からは、実装の版の意味 `versionSem`、依存閉包の実行 `dagSem`、ノードの更新
-`nodeSem`、SQL の評価、前提の成立 `AssumptionDef.holds` に届く。 -/
+例: `Verify.Runs` からは、契約の意味 `Core.World.Conforms`、入力の行の条件 `Verify.InputRow`、SQL の評価に届く。 -/
 def roots : List Lean.Name :=
-  [``Flowtract.Goal.denote, ``Flowtract.satDenote, ``Flowtract.closureStatus,
-    ``Flowtract.targetSchema, ``Flowtract.GoogleSql.Registry.core,
-    ``Flowtract.Translate.step, ``Flowtract.Translate.Translation.render,
-    ``Flowtract.Verify.modelSem, ``Flowtract.Verify.inputsConform,
-    ``Flowtract.Verify.postGoal, ``Flowtract.Verify.successGoal, ``Flowtract.Verify.satGoal,
-    ``Flowtract.Verify.runGoal,
-    ``Flowtract.Verify.certPost, ``Flowtract.Verify.certSuccess, ``Flowtract.Verify.certRun,
-    ``Flowtract.Verify.certSat, ``Flowtract.Spec.systemsTree, ``Flowtract.Spec.evidenceTree,
+  [``Flowtract.Goal.denote, ``Flowtract.satDenote, ``Flowtract.closureStatus, ``Flowtract.targetSchema,
+    ``Flowtract.Translate.step, ``Flowtract.Translate.Delivered.render,
+    ``Flowtract.Verify.Model.run, ``Flowtract.Verify.Runs,
+    ``Flowtract.Verify.postGoal, ``Flowtract.Verify.successGoal, ``Flowtract.Verify.runGoal,
+    ``Flowtract.Verify.satGoal, ``Flowtract.Verify.satShown,
+    ``Flowtract.Verify.certDeclared, ``Flowtract.Verify.certPost, ``Flowtract.Verify.certSuccess,
+    ``Flowtract.Verify.certRun, ``Flowtract.Verify.certSat, ``Flowtract.Verify.certShown,
+    ``Flowtract.Spec.systemsTree, ``Flowtract.Spec.evidenceTree,
     ``Flowtract.Verify.postRefutes, ``Flowtract.Verify.runRefutes,
     ``Flowtract.Verify.certPostRefutes, ``Flowtract.Verify.certRunRefutes]
 

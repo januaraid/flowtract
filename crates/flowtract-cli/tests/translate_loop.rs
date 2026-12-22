@@ -317,7 +317,7 @@ fn checks() {
     assert!(text.ends_with("no line end after this"));
     let bundle = flowtract_analyzer::Bundle::embedded().unwrap();
     let line = |start: &str| text.lines().find(|l| l.starts_with(start)).unwrap_or_else(|| panic!("no line {}", start)).to_string();
-    assert_eq!(line("schema="), "schema=flowtract-translate-input/1");
+    assert_eq!(line("schema="), "schema=flowtract-translate-input/2");
     assert_eq!((line("framework="), line("dialect="), line("engine=")), ("framework=dataform".into(), "dialect=googlesql".into(), "engine=bigquery".into()));
     assert_eq!((line("target="), line("format=")), ("target=shop.mart.valid_orders".into(), "format=lean".into()));
     assert_eq!(line("schemasSha256="), format!("schemasSha256={}", sha256_hex(SCHEMAS.as_bytes())));

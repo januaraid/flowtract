@@ -9,8 +9,8 @@ a translation, which is a new process per round, a diagnosis is **one process fo
 run**: a project can have hundreds of nodes, and its artifacts are read once. The protocol is
 lines of JSON, one document per line:
 
-    shell    {"schema":"flowtract-assess-input/1","read":{…},"declared":null|{"schemas":…,"sha256":…},
-              "metadata":null|"…","bundle":{…},"descriptor":"<hex>"}
+    shell    {"schema":"flowtract-assess-input/2","read":{…},"schemas":null|{"constant","document","sha256"},
+              "contracts":null|{"constant","document","sha256"},"metadata":null|"…","bundle":{…},"descriptor":"<hex>"}
     program  {"schema":"flowtract-assess-step/1","kind":"need","requests":[{"id","entry","payload"},…]}
     shell    {"responses":[{"id","status","payload"} | {"id","trap"},…]}
     …
@@ -28,20 +28,17 @@ open Flowtract Flowtract.Translate
 namespace Translator
 
 def assessInput (j : Lean.Json) : Except String Assess.Input := do
-  Reader.onlyKeys "the document" ["schema", "read", "declared", "metadata", "bundle", "descriptor"] j
+  Reader.onlyKeys "the document" ["schema", "read", "schemas", "contracts", "metadata", "bundle", "descriptor"] j
   let schema ← Reader.strField j "schema"
-  if schema != "flowtract-assess-input/1" then throw ("input document: unknown schema " ++ schema)
+  if schema != "flowtract-assess-input/2" then throw ("input document: unknown schema " ++ schema)
   let read ← Reader.readInput (← Reader.field j "read")
-  let declared ← match ← Reader.field j "declared" with
-    | .null => pure none
-    | d =>
-      Reader.onlyKeys "declared" ["schemas", "sha256"] d
-      pure (some (plain (← Reader.field d "schemas"), ← Reader.strField d "sha256"))
+  let declared ← constantIn "schemas" (← Reader.field j "schemas")
+  let contracts ← constantIn "contracts" (← Reader.field j "contracts")
   let metadata ← match ← Reader.field j "metadata" with
     | .null => pure none
     | .str text => pure (some ((parseStrict "the metadata" text.toUTF8).map plain))
     | _ => throw "input document: key metadata is neither null nor a string"
-  pure { options := read.options, read, declared, metadata
+  pure { options := read.options, read, declared, contracts, metadata
          bundle := ← bundleIn (← Reader.field j "bundle")
          descriptor := ← unhex "the descriptor set" (← Reader.strField j "descriptor") }
 

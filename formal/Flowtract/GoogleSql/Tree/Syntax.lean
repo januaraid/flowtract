@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Rule
+import Flowtract.GoogleSql.Core.Value
 
 /-!
 # Flowtract.GoogleSql.Tree.Syntax — the consumed part of the GoogleSQL Resolved AST
@@ -17,6 +18,8 @@ meaning is decided by the reader's environment and by the conversion.
 -/
 
 namespace Flowtract.GoogleSql.Tree
+
+open Core (SqlType)
 
 /-- 意味: SQL の型。`simple` は構造を持たない型（解析器の種類の名前）。`enum` は関数の引数に現れる
 列挙型（日付の部分など）。
@@ -121,13 +124,44 @@ structure Fn where
   safe : Bool
   deriving DecidableEq
 
-/-- 意味: 走査が上に渡す列の並びと、行の順序に意味があると解析器が述べているか。`tableClause` は、
+/-- 意味: 型に対応する、値の意味を定めた型。無ければ「なし」。 -/
+def Ty.sql? : Ty → Option SqlType
+  | .simple "BOOL" => some .bool
+  | .simple "INT64" => some .int64
+  | .simple "DOUBLE" => some .float64
+  | .simple "STRING" => some .string
+  | .simple "DATE" => some .date
+  | .simple "TIMESTAMP" => some .timestamp
+  | .simple "JSON" => some .json
+  | .simple _ | .enum _ _ => none
+  | .array t => t.sql?.map .array
+  | .struct fs => (fields fs).map .struct
+where
+  fields : List (String × Ty) → Option (List (String × SqlType))
+    | [] => some []
+    | (n, t) :: rest => do some ((n, ← t.sql?) :: (← fields rest))
+
+/-- 意味: 列の並びのうち、型に値の意味があるもの。 -/
+def kept (cs : List Col) : List Col := cs.filter (·.type.sql?.isSome)
+
+/-- 意味: 走査が上に渡す列の並び（`all`。答えのとおり）と、行の順序に意味があると解析器が述べているか。`tableClause` は、
 テーブル関数の引数に `TABLE t` と書かれた走査か（`(SELECT * FROM t)` と同じ行を渡す。意味は変わらない）。 -/
 structure Head where
-  cols : List Col
+  all : List Col
   ordered : Bool
   tableClause : Bool := false
   deriving DecidableEq
+
+/-- **The columns of the rows of a scan**: a column of a type without value semantics is no part of
+them. The analyzer passes every column of a table through the scans above, also the ones nobody
+reads; an expression that reads one has no outcome.
+
+意味: 走査の行が持つ列。値の意味が無い型の列は、行に入らない。 -/
+def Head.cols (h : Head) : List Col := kept h.all
+
+/-- The positions, in the table, of the columns of the rows. `is`: the positions of all columns. -/
+def Head.at (h : Head) (is : List Nat) : List Nat :=
+  ((h.all.zip is).filter (·.1.type.sql?.isSome)).map (·.2)
 
 /-- 意味: 並べ替えの 1 項目。列、外側の問い合わせの列か、降順か、NULL の位置の指定。 -/
 structure OrderItem where

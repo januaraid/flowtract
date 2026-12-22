@@ -2,6 +2,7 @@ import Generator.Read
 import Generator.Pretty
 import Generator.Views
 import Generator.Schemas
+import Generator.Contracts
 import Generator.Formal
 import Generator.Structured
 import Generator.Reading.Json
@@ -52,7 +53,10 @@ standard output:
 
     flowtract-model --root <Module> [--root ...] --lib <dir of .olean> [--path <dir> ...]
                     [--formal <dir> ...] [--run <dir> [--as-found <dir> ...]]
-                    --schemas <Constant>
+                    --schemas <Constant> [--contracts <Constant>]
+
+With `--contracts`, a second line follows: the contracts of external processing that the constant lists
+(`flowtract-contracts/1`, `Flowtract.Translate.contractsJson`, read by `Generator.Contracts`).
 
 The constant is read as a literal, without evaluating any code of the project
 (`Generator.Schemas`). The modules of the project import the formal package
@@ -292,7 +296,7 @@ def goalJ (g : Purpose) : String :=
 
 /-- The output columns a specification states, in order: name and type of each. -/
 def columnsJ (cs : List Flowtract.OutputColumn) : String :=
-  arr (cs.map fun c => arr [q c.name, q (Flowtract.Translate.typeName c.type)])
+  arr (cs.map fun c => arr [q c.name, q (c.type.text)])
 
 def targetJ (t : TargetInfo) : String :=
   obj ([("name", q t.name), ("title", q t.title)] ++ aboutJs t.about t.description.sections)
@@ -597,7 +601,7 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
     ("outputColumns", arr (((columnChanges old.targets x.targets).filter fun (t, _) =>
         ((projectOf old).statedColumns t ++ (projectOf x).statedColumns t).all (·.2.isEmpty)).map fun (t, ds) =>
       let side (c : Option Flowtract.OutputColumn) : String :=
-        opt (fun c => arr [q c.name, q (Flowtract.Translate.typeName c.type)]) c
+        opt (fun c => arr [q c.name, q (c.type.text)]) c
       obj [("target", q t), ("differences", arr (ds.map fun d =>
         obj [("position", toString d.position), ("old", side d.stated), ("new", side d.actual)]))])),
     ("targetsAdded", arr (d.targetInfos.added.map targetJ)),
@@ -767,6 +771,8 @@ structure Args where
   baselineSrc : Option String := none
   limit : Nat := 1000000
   schemas : Option Name := none
+  /-- The constant that lists the contracts of external processing (`--contracts`), read in the mode `--schemas`. -/
+  contracts : Option Name := none
   /-- The same constant, for the catalog: a premise of the requirements of every final table
   (`--input-schemas`). -/
   inputSchemas : Option Name := none
@@ -802,6 +808,7 @@ def parseArgs : List String → Args → Except String Args
   | "--input-schemas" :: v :: r, a => parseArgs r { a with inputSchemas := some v.toName }
   | "--baseline-input-schemas" :: v :: r, a => parseArgs r { a with baselineInputSchemas := some v.toName }
   | "--schemas" :: v :: r, a => parseArgs r { a with schemas := some v.toName }
+  | "--contracts" :: v :: r, a => parseArgs r { a with contracts := some v.toName }
   | "--path" :: v :: r, a => parseArgs r { a with paths := a.paths ++ [v] }
   | "--baseline-path" :: v :: r, a => parseArgs r { a with baselinePaths := a.baselinePaths ++ [v] }
   | "--formal" :: v :: r, a => parseArgs r { a with formal := a.formal ++ [v] }
@@ -919,6 +926,14 @@ def runSchemas (a : Args) (constant : Name) : IO UInt32 := do
     let out ← IO.getStdout
     out.putStr (Flowtract.Schema.toJson ts).render
     out.putStr "\n"
+    if let some constant := a.contracts then
+      let dist ← Verifier.Kernel.distRootsOf env (← getLibDir sysroot)
+      let own : Name → Bool := fun n => (Verifier.Kernel.moduleOf env n).all fun m => !dist.contains m.getRoot
+      match ← Contracts.read env own constant with
+      | .error e => IO.eprintln s!"contracts: {e}"; return 3
+      | .ok cs =>
+        out.putStr (Flowtract.Translate.contractsJson cs).render
+        out.putStr "\n"
     out.flush
     return 0
 
@@ -929,9 +944,7 @@ what is a problem are the definitions of the specification (`Flowtract.Spec.Syst
 def withColumns (env : Environment) (x : Extraction) : IO Extraction := do
   let columnsOf (n : Name) : MetaM (Option (List Flowtract.OutputColumn)) := do
     let some ts ← Readings.outputColumnsOf (mkApp (.const ``Flowtract.ReqDef.columns []) (.const n [])) | return none
-    return ts.toList.mapM fun (c, t) =>
-      if t == ``Flowtract.GoogleSql.SqlType.int64 then some ⟨c, .int64⟩
-      else if t == ``Flowtract.GoogleSql.SqlType.bool then some ⟨c, .bool⟩ else none
+    return some (ts.toList.map fun (c, t) => ⟨c, t⟩)
   let targets ← x.targets.mapM fun t => do
     let names := ((x.index.filter (·.target == t.name)).flatMap (·.allStatements)).eraseDups
     let mut consts : List Flowtract.Spec.ConstInfo := []

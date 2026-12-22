@@ -37,6 +37,8 @@ Cases (project identifier: what it shows):
   shop-stale       the fixture compared with the result saved for shop-cx: needs re-verification
   shop-unconfirmed the fixture, its result compared without the compiled artifacts: cannot be confirmed
   shop-tree        the fixture with purposes, goals and means (Shop.Tree): the state of proof on the purpose tree
+  shop-contracts   mart.churn_scores of testdata/shop/contracts: proved under a contract of ML.PREDICT
+  shop-replies     mart.review_replies there: two counterexamples that assume answers of ML.GENERATE_TEXT
 The title and the description each project gets (in Japanese, the language of the page) say which situation it shows.
 Standard library only.
 """
@@ -68,7 +70,12 @@ CASES = {
     "shop-stale": ("dataform", "shop-stale", "ショップの検証例：別の対象について保存した結果", None, "counterexample", "dataform"),
     "shop-unconfirmed": ("dataform", "shop-unconfirmed", "ショップの検証例：一致を確認できない保存結果", None, "unconfirmed", None),
     "shop-tree": ("dataform", "shop-tree", "ショップの検証例：目的ツリーと検証結果", None, "tree", "dataform"),
+    "shop-contracts": ("contracts", "shop-contracts", "ショップの検証例：外部の処理の契約のもとでの証明", None, "contracts", "contracts"),
+    "shop-replies": ("contracts", "shop-replies", "ショップの検証例：外部の処理の答えを仮定した反例", None, "replies", "contracts"),
 }
+# the final table of a project, where it is not TARGET, and the configuration of its fixture copied over flowtract.toml
+TARGETS = {"shop-contracts": "flowtract-fixture.mart.churn_scores", "shop-replies": "flowtract-fixture.mart.review_replies"}
+CONFIG = {"shop-replies": "review_replies.toml"}
 # what each project shows, for the list of projects (the fictional shop; the situation of its saved result)
 ABOUT = {
     "shop-dbt": "dbt でコンパイルした同じ要件体系で、保存した検証結果は現在の検証対象と一致する。架空のショップで、実在のデータや業務は無い。",
@@ -80,6 +87,8 @@ ABOUT = {
     "shop-stale": "別の要件体系（shop-cx）で保存した検証結果を比べた例で、一致しないので状況は示さない。架空のショップで、実在のデータや業務は無い。",
     "shop-unconfirmed": "保存した検証結果をコンパイル済み成果物なしで比べた例で、一致を確認できないので、状況は保存時の記録としてだけ示す。架空のショップで、実在のデータや業務は無い。",
     "shop-tree": "目的・目標・手段を書いた例で、保存した検証結果は一致し、目的ツリーにも証明状況が出る。架空のショップで、実在のデータや業務は無い。",
+    "shop-contracts": "機械学習の関数 ML.PREDICT を呼ぶ最終テーブルの例で、証明は、作成者が宣言した契約（入力の 1 行に結果が 1 行あり、失敗しない）のもとで成り立つ。架空のショップで、実在のデータや業務は無い。モデルは存在せず、契約が実際の関数に合うことは確かめていない。",
+    "shop-replies": "文章を生成する関数 ML.GENERATE_TEXT を呼ぶ最終テーブルの例で、契約が許す答えを仮定した 2 つの反例（返信が NULL になる、呼び出しが失敗する）がある。架空のショップで、実在のデータや業務は無い。モデルは存在せず、契約が実際の関数に合うことは確かめていない。",
 }
 # lines added to the [catalog] table of a project (the module of the purposes, Shop.Tree, is imported by the root module of the
 # catalog only and is not in [verify] specification: `docs --results` counts the requirements below the goals of the tree the
@@ -104,6 +113,10 @@ SAMPLES = {
     # of the other catalogs has them
     "sample-columns": ("columns", "【表示確認用の人工データ】SQL の出力の列が仕様と違い、Lean の原文を確認できない",
                        "実際の検証結果ではない。本物の保存結果の出力の列を仕様と違う名前に、原文を確認できた印を確認できない印に、手で書き換えた、画面の確認のための人工のデータ。架空のショップで、実在のデータや業務は無い。"),
+    # a result that rests on a contract, with premises of all four origins and a counterexample with assumed answers of
+    # external processing that rests on early evaluation: no committed result of the review projects has these together
+    "sample-contracts": ("contracts", "【表示確認用の人工データ】外部の処理の契約に頼る結果",
+                         "実際の検証結果ではない。本物の保存結果に、外部の処理の契約、実行環境の容量についての前提、仮定した外部の処理の答え、入れ子の型を手で書き加えた、画面の確認のための人工のデータ。架空のショップで、実在のデータや業務は無い。"),
 }
 # A difference with changed premises, output columns and input schemas, which the other comparisons do not have. The data is
 # what the generator gives for two fictional projects: shop-common, and a copy of it in which these texts are the older ones.
@@ -122,7 +135,7 @@ OLDER = {
 ARTIFICIAL = "【表示確認用の人工データ。実際の実行の結果ではない】"
 # which project's result each saved result is made from
 SAVED = {"dataform": "shop", "dbt": "shop-dbt", "counterexample": "shop-cx", "runerror": "shop-runerror", "premises": "shop-premises", "common": "shop-common",
-         "unconfirmed": "shop-unconfirmed", "tree": "shop-tree"}
+         "unconfirmed": "shop-unconfirmed", "tree": "shop-tree", "contracts": "shop-contracts", "replies": "shop-replies"}
 
 
 def project_dir(out, name):
@@ -163,6 +176,8 @@ def make(out):
         if (src / ".lake").is_dir():
             shutil.copytree(src / ".lake", d / ".lake")
         toml = d / "flowtract.toml"
+        if name in CONFIG:
+            shutil.copyfile(src / CONFIG[name], toml)
         toml.write_text(toml_edit(toml.read_text(encoding="utf-8"), ident, title, ns), encoding="utf-8", newline="\n")
         over = REVIEW / name
         if over.is_dir():
@@ -178,12 +193,12 @@ def make(out):
     art = out / "artifacts" / "runerror.json"
     art.parent.mkdir(parents=True, exist_ok=True)
     art.write_text(json.dumps(graph, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    for name, (_, _, _, ns, _, _) in CASES.items():
+    for name, (fixture, _, _, ns, _, _) in CASES.items():
         if name != "shop":
             # the root module, which the catalog is made from (`docs` asks lake whether both are up to date), and the
             # modules [verify] names, which the root module of the fixture need not import
             extra = [f"{ns}.Requirements", f"{ns}.Proofs"] if ns else []
-            subprocess.run(["lake", "build", "Shop", *extra], cwd=out / name, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["lake", "build", "Contracts" if fixture == "contracts" else "Shop", *extra], cwd=out / name, check=True, stdout=subprocess.DEVNULL)
 
 
 def artifacts(out, which):
@@ -191,6 +206,8 @@ def artifacts(out, which):
         return ["--framework", "dataform", *AXES, "--compiled", str(REAL / "dataform" / "compile.json")]
     if which == "runerror":
         return ["--framework", "dataform", *AXES, "--compiled", str(Path(out).resolve() / "artifacts" / "runerror.json")]
+    if which == "contracts":
+        return ["--framework", "dataform", *AXES, "--compiled", str(REAL / "contracts" / "dataform" / "compile.json")]
     if which == "dbt":
         return ["--framework", "dbt", *AXES, "--compiled", str(REAL / "dbt" / "creation"), "--compiled-incremental", str(REAL / "dbt" / "incremental"),
                 "--compiled-full-refresh", str(REAL / "dbt" / "full-refresh")]
@@ -249,6 +266,50 @@ def mixed(cat):
                 up = parent[up]
             found |= ks if up else set()
         g["breakdown"] = dict(total(found), formalized=0)
+
+
+def contracted(cat, sr):
+    """What a result that rests on a contract has beside the others, in the form the report gives it (all artificial)."""
+    res, target = sr["result"], cat["status"]["targets"][0]
+    called, idle = "contract:ML.PREDICT with model flowtract-fixture.ml.churn", "contract:ML.GENERATE_TEXT with model flowtract-fixture.ml.writer"
+    texts = {"behaves": (ARTIFICIAL + "The external processing behaves as its contract says.", ARTIFICIAL + "外部の処理 ML.PREDICT は、契約に書いたとおりの行数と型の結果を返す。"),
+             "count": (ARTIFICIAL + "Every number of rows fits INT64.", ARTIFICIAL + "数えた行数は INT64 に収まる。"),
+             "rows": (ARTIFICIAL + "Shown only for empty input tables.", ARTIFICIAL + "前提が、行のある入力テーブルで成り立ちうることは、確認できていません。")}
+    sr["textsJa"] = (sr.get("textsJa") or []) + [list(x) for x in texts.values()]
+    digest = "sha256:" + "0" * 64
+    contract = {"kind": "contract", "origin": "externalContract", "name": called, "callee": {"function": "ML.PREDICT", "model": "flowtract-fixture.ml.churn"},
+                "constant": "Shop.Artificial.contracts", "position": 0, "digest": digest, "text": texts["behaves"][0]}
+    capacity = {"kind": "executionEnvironment", "origin": "executionEnvironment", "size": "count", "nodes": [res["target"]], "text": texts["count"][0]}
+    # a nested type in a declared schema
+    schema = next(q for q in res["outsidePremises"] if q["kind"] == "inputSchema")
+    schema["columns"].append({"name": "items", "mode": "REPEATED", "params": [], "collation": None, "type": {"kind": "STRUCT", "fields": [
+        {"name": "sku", "type": {"kind": "STRING"}, "mode": "REQUIRED"}, {"name": "tags", "type": {"kind": "ARRAY", "element": {"kind": "STRING"}}, "mode": "NULLABLE"}]}})
+    res["outsidePremises"] += [contract, capacity]
+    res["contracts"] = {"used": [called], "text": ARTIFICIAL, "notCalled": [{"name": idle, "position": 1, "digest": digest}]}
+    target["contracts"] = [called]
+    # as Lean gives the states of such a result: every state names the contract, and the counts say how many rest on it
+    for r in target["requirements"]:
+        r["breakdown"]["underContracts"] = r["breakdown"]["proved"]
+        for x in [r] + r["conditions"] + [q for c in r["conditions"] for q in c["propositions"]]:
+            x["contracts"] = [called]
+    for g in cat["status"]["goals"]:
+        g["breakdown"]["underContracts"] = g["breakdown"]["proved"]
+    # the generator puts each of these premises under the condition of the model it belongs to
+    for name, q in (("外部の処理の契約", contract), ("実行環境の容量", capacity)):
+        target["modelConditions"].append({"name": name, "textJa": ARTIFICIAL, "known": True, "tables": [], "candidates": [], "sources": [q["text"]]})
+    target["headlineJa"] = ARTIFICIAL + target["headlineJa"]
+    # the counterexample of the result: answers it assumes, and that it rests on early evaluation
+    found = next(e["counterexample"]["content"] for q in res["propositions"] + [res["normalExecution"]] for e in q["evidence"] if e.get("counterexample") and e["counterexample"].get("content"))
+    text, whole = {"type": "STRING", "value": "\"JP\" & <b>"}, {"type": "INT64", "value": "1"}
+    call = {"node": res["target"], "path": [0], "callee": contract["callee"], "constants": [{"type": "ARRAY", "value": [whole, None]}], "input": [[whole, text]]}
+    found["assumedAnswers"] = {"text": ARTIFICIAL, "answers": [
+        dict(call, answer={"kind": "rows", "rows": [[{"type": "STRUCT", "value": [whole, text]}, None]]}), dict(call, path=[1], answer={"kind": "failure", "rows": []})]}
+    found["days"] = [{"node": res["target"], "day": "2026-01-31"}]
+    found["evaluation"] = dict(found.get("evaluation") or {}, reference="earlyEvaluation", text=ARTIFICIAL)
+    for q in res["propositions"]:
+        for e in q["evidence"]:
+            if e.get("accepted"):
+                e["witnessRows"] = {"code": "onlyEmptyTables", "text": texts["rows"][0]}
 
 
 def compared(out, projects, dev, model):
@@ -317,8 +378,9 @@ def rewrite(cat, target, name, value):
 def samples(catalogs, out):
     """The display samples: copies of the real catalog of the review project shop-tree in <catalogs> (made by `docs`), each
     with its `status` changed to an abnormal end of the run, written into <out> (a catalogs directory of their own)."""
-    src = Path(catalogs) / "shop-tree"
     for name, (run, title, about) in SAMPLES.items():
+        # the counterexample with a cause is the one of shop-runerror
+        src = Path(catalogs) / ("shop-runerror" if run == "contracts" else "shop-tree")
         target = Path(out) / name
         if target.exists():
             shutil.rmtree(target)
@@ -329,6 +391,13 @@ def samples(catalogs, out):
         cat["project"]["displaySample"] = True
         if run == "states":
             mixed(cat)
+            (target / "catalog.json").write_text(as_data(cat), encoding="utf-8", newline="\n")
+            print(name, run)
+            continue
+        if run == "contracts":
+            res = json.loads((target / "results.json").read_text(encoding="utf-8"))
+            contracted(cat, res[0])
+            rewrite(cat, target, "results.json", res)
             (target / "catalog.json").write_text(as_data(cat), encoding="utf-8", newline="\n")
             print(name, run)
             continue
@@ -385,9 +454,9 @@ def save(out, dev, model, verify, bundle):
     tidy(d / "Shop")
     top = 9223372036854775807
     row = [cx.i(1), cx.i(10), cx.i(top), cx.F]
-    stated = cx.cause(".select 2", row, ("$add", [cx.i(top), cx.i(1)]))
+    stated = cx.cause(2, row)
     body = (cx.data("boundAmount", [row], None, "The computed amount is outside INT64 for this order.", stated)
-            + "\ntheorem boundAmount_refutes : runRefutes Shop.Goals.model [] boundAmount :=\n  runRefutes_of_runs (by decide) (by simp) rfl\n")
+            + "\ntheorem boundAmount_refutes : runRefutes Shop.Goals.model [] [] boundAmount :=\n  " + cx.RUN_COMPUTED + "\n")
     text = cx.proofs_module("Shop", body, [cx.item("Shop", cx.RUN_ID, "boundAmount", kind=cx.RUN_KIND)])
     for f in ("Shop/Goals.lean", "Shop/Proofs.lean"):
         if f.endswith("Proofs.lean"):
@@ -411,7 +480,7 @@ def save(out, dev, model, verify, bundle):
         target.mkdir(parents=True)
         arts = CASES[name][5] or "dataform"
         p = subprocess.run([dev, "verify", "--verifier", verify, "--generator", model, "--analyzer-bundle", bundle, *artifacts(out, arts),
-                            "--project", str(project_dir(out, name)), "--target", TARGET, "--save-result", str(target)], capture_output=True)
+                            "--project", str(project_dir(out, name)), "--target", TARGETS.get(name, TARGET), "--save-result", str(target)], capture_output=True)
         print(results, "verify ended with", p.returncode)
 
 

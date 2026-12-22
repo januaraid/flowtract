@@ -24,6 +24,10 @@ boundary.
   program read from that constant (`Verifier.Project`). So what is judged is what the
   constants of the project define, not merely what the reading code made of them.
 
+* `declared`: the kernel accepted, by computing `Verify.declaredB`, that the contracts read from the
+  project are those of its constant, that no callee has two of them and that the closure is well typed
+  under them (`Kernel.declaredExprs`).
+
 A certificate that is not `yes` ends the run as a failure of the tool
 (`Flowtract.Verify.fault`); no theorem is asked about then.
 
@@ -42,6 +46,9 @@ A certificate that is not `yes` ends the run as a failure of the tool
    is `no`.
 4. `axioms`: collected from the re-checked environment (from the project environment when
    the kernel did not accept the theorem; the theorem is then not accepted anyway).
+   A satisfiability theorem may state more than the goal (`Verify.satShown`); it is then passed through
+   `Verify.satGoal_of_shown`, and what it states about the rows of the input tables is one more question
+   (`Kernel.shownExprs`), recorded for the report only.
 5. `digest`: the closure digest of the theorem's declaration. When it cannot be computed,
    `replayed` is `failed`: nothing is established with a theorem that has no identity.
 -/
@@ -89,7 +96,7 @@ def read (l : Kernel.Loaded) (systemsConst : Name) (s : Spec.System) (es : List 
 /-- **The identification of what is read as the specification**, computed from the
 declarations this process has loaded: `value` is the digest of the closure
 (`SemanticsDigest.closureDigest`) of the roots of the semantics digest, of the constant of
-the requirement systems and of the statements and assumptions `named`; `covered` are the
+the requirement systems, of the constant of the contracts (`contracts`, if the project names one) and of the statements and assumptions `named`; `covered` are the
 names of the declarations that closure holds — every declaration the roots reach through
 types, bodies of definitions and constructors, those of the project and those of every
 package it requires (the formal package, any other package) with their content, those of
@@ -100,25 +107,25 @@ structure Identity where
 
 /-- Computes the identification (`Identity`). `none`: a root is not in the environment or a
 declaration the roots reach could not be read. -/
-def identity (l : Kernel.Loaded) (systemsConst : Name) (named : List Name) : IO (Option Identity) := do
-  let roots := SemanticsDigest.roots ++ systemsConst :: named
+def identity (l : Kernel.Loaded) (systemsConst : Name) (contracts : Option Name) (named : List Name) : IO (Option Identity) := do
+  let roots := SemanticsDigest.roots ++ systemsConst :: contracts.toList ++ named
   let x ← Digest.extraction l.env l.own {} roots
   return (Digest.closureDigest x roots).map fun value =>
     { value, covered := Std.HashSet.ofList (x.decls.map (·.entry.name)) }
 
 /-- **Is every constant of the goal terms inside the identification?** The goal terms of a
-run are built from the model term, the tree literal, the goal definitions and their
+run are built from the constant of the contracts, the model term, the tree literal, the goal definitions and their
 certified forms, the tree functions, the type of an assumption, and the statements and
 assumptions named (`Kernel.certGoalExpr`, `Kernel.bridgeExpr`). The first constant outside
-the Lean distribution, among those of the model term, of the tree literal and those
+the Lean distribution, among those of the contracts, of the model term, of the tree literal and those
 listed, that `i` does not cover;
 `none`: all are covered. (The statements and assumptions of the requirement system are
 roots of the identification. What the covered declarations reach is covered again: the
 closure is closed under references.) -/
-def uncovered (l : Kernel.Loaded) (i : Identity) (model tree : Expr) : Option Name :=
-  (model.getUsedConstantsAsSet.toList ++ tree.getUsedConstantsAsSet.toList ++
-    [``Verify.postGoal, ``Verify.successGoal, ``Verify.runGoal, ``Verify.satGoal,
-      ``Verify.certPost, ``Verify.certSuccess, ``Verify.certRun, ``Verify.certSat,
+def uncovered (l : Kernel.Loaded) (i : Identity) (t : Kernel.Terms) : Option Name :=
+  (t.contracts.getUsedConstantsAsSet.toList ++ t.model.getUsedConstantsAsSet.toList ++ t.tree.getUsedConstantsAsSet.toList ++
+    [``Verify.postGoal, ``Verify.successGoal, ``Verify.runGoal, ``Verify.satGoal, ``Verify.satShown,
+      ``Verify.certPost, ``Verify.certSuccess, ``Verify.certRun, ``Verify.certSat, ``Verify.certShown, ``Verify.certDeclared,
       ``Verify.Model.toTree, ``Spec.systemsTree, ``Spec.evidenceTree, ``AssumptionDef,
       ``Verify.postRefutes, ``Verify.runRefutes, ``Verify.certPostRefutes, ``Verify.certRunRefutes,
       ``Verify.Counterexample.toTree]).find? fun n =>
@@ -127,9 +134,10 @@ def uncovered (l : Kernel.Loaded) (i : Identity) (model tree : Expr) : Option Na
 /-! ## What a theorem states, for the words of a diagnosis only (`Verify.Aids`) -/
 
 /-- The goal a type states: definitions of the project are unfolded until a goal of the formal
-package appears (`postGoal`, `successGoal`, `runGoal`, `satGoal`); the model is not looked at.
+package appears (`postGoal`, `successGoal`, `runGoal`, `satGoal`, `satShown`), and what a satisfiability theorem states
+about the rows of the input tables; the model is not looked at.
 `none`: the type is written in another way. Nothing is decided with the answer. -/
-partial def statedGoal (l : Kernel.Loaded) (e : Expr) (fuel : Nat := 16) : Option Verify.GoalTerm :=
+partial def statedGoal (l : Kernel.Loaded) (e : Expr) (fuel : Nat := 16) : Option (Verify.GoalTerm × Verify.WitnessRows) :=
   let e := e.consumeMData
   let args := e.getAppArgs
   let name (x : Expr) : Option Name := x.consumeMData.constName?
@@ -143,10 +151,18 @@ partial def statedGoal (l : Kernel.Loaded) (e : Expr) (fuel : Nat := 16) : Optio
       | _, _ => none
     | _, _ => none
   match e.getAppFn.constName?, args with
-  | some ``Verify.postGoal, #[_, s, as] => do pure (.post (← name s) (← names as 8))
-  | some ``Verify.successGoal, #[_, s, as] => do pure (.success (← name s) (← names as 8))
-  | some ``Verify.runGoal, #[_, as] => do pure (.run (← names as 8))
-  | some ``Verify.satGoal, #[_, as] => do pure (.sat (← names as 8))
+  | some ``Verify.postGoal, #[_, _, s, as] => do pure (.post (← name s) (← names as 8), .unstated)
+  | some ``Verify.successGoal, #[_, _, s, as] => do pure (.success (← name s) (← names as 8), .unstated)
+  | some ``Verify.runGoal, #[_, _, as] => do pure (.run (← names as 8), .unstated)
+  | some ``Verify.satGoal, #[_, _, as] => do pure (.sat (← names as 8), .unstated)
+  | some ``Verify.satShown, #[_, _, as, k] => do
+    let k ← match name k with
+      | some ``Verify.WitnessRows.unstated => some .unstated
+      | some ``Verify.WitnessRows.empty => some .empty
+      | some ``Verify.WitnessRows.onlyEmpty => some .onlyEmpty
+      | some ``Verify.WitnessRows.filled => some .filled
+      | _ => none
+    pure (.sat (← names as 8), k)
   | some c, _ => match fuel, l.env.find? c with
     | fuel + 1, some (.defnInfo v) => if l.own c then statedGoal l (v.value.beta args) fuel else none
     | _, _ => none
@@ -156,7 +172,15 @@ partial def statedGoal (l : Kernel.Loaded) (e : Expr) (fuel : Nat := 16) : Optio
 def states (l : Kernel.Loaded) (es : List Spec.Evidence) : List (Name × Verify.GoalTerm) :=
   (theoremNames es).filterMap fun n => do
     let c ← l.env.find? n
-    pure (n, ← statedGoal l c.type)
+    pure (n, (← statedGoal l c.type).1)
+
+/-- What the satisfiability theorem `n` states about the rows of the input tables, as recognised in its
+type; the kernel is asked before it is reported. `none`: nothing beyond the goal. -/
+def statedRows (l : Kernel.Loaded) (n : Name) : Option Verify.WitnessRows := do
+  let c ← l.env.find? n
+  match (← statedGoal l c.type).2 with
+  | .unstated => none
+  | k => some k
 
 /-- The state of the re-check: the environment re-checked so far. -/
 structure Checked where
@@ -181,22 +205,15 @@ def extend (l : Kernel.Loaded) (names : List Name) (extra : List ConstantInfo) :
       return .failed ("the kernel gave no answer: " ++ (message.splitOn "\n").getLast!)
     else return .no
 
-/-- The terms of a run that the questions about theorems are put with. -/
-structure Terms where
-  /-- The model term (`toExpr`; not trusted). -/
-  model : Expr
-  /-- The tree literal of the model of the run (`quoteTree`; trusted). -/
-  tree : Expr
-
-/-- The terms of the model of a run. -/
-def termsOf (m : Verify.Model) : Terms :=
-  { model := toExpr m, tree := quoteTree m.toTree }
+/-- The terms of the model of a run, under the project's constant of contracts. -/
+def termsOf (m : Verify.Model) (contracts : Option Name) : Kernel.Terms :=
+  { contracts := Kernel.contractsExpr contracts, model := toExpr m, tree := quoteTree m.toTree }
 
 /-- **The certificate of the model term**: the theorem `Model.toTree M = T` is added to the
 re-checked environment through the kernel (`Kernel.certificate`). `no`: the kernel rejected
 it, or a declaration it reaches — the model term is not a term whose tree is the tree of
 the model of this run. -/
-def certifyModel (l : Kernel.Loaded) (t : Terms) : StateT Checked IO Verify.Check := do
+def certifyModel (l : Kernel.Loaded) (t : Kernel.Terms) : StateT Checked IO Verify.Check := do
   if l.env.contains Kernel.certificateName || (← get).env.contains Kernel.certificateName then
     return .failed ("the project declares the name " ++ Kernel.certificateName.toString ++ ", which this program uses")
   let cert := Kernel.certificate t.model t.tree
@@ -212,28 +229,39 @@ def certifyReading (l : Kernel.Loaded) (treeFn constant : Name) (literal : Expr)
     return Kernel.sameValue (← get).env (.app (.const treeFn []) (.const constant [])) literal
   | other => return other
 
+/-- **The certificate that the declared contracts fit the run** (`Verify.certDeclared`): computed by the
+kernel. -/
+def certifyDeclared (l : Kernel.Loaded) (t : Kernel.Terms) : StateT Checked IO Verify.Check := do
+  let (goal, bridge) := Kernel.declaredExprs t Kernel.certificateName
+  match ← extend l ((goal.getUsedConstantsAsSet.toList ++ bridge.getUsedConstantsAsSet.toList).filter
+      (· != Kernel.certificateName)) [] with
+  | .yes => return Kernel.proves (← get).env bridge goal
+  | other => return other
+
 /-- **The certificates of a run** (see the head of this file). `evidence`: the constant of
 the evidence and what was read from it; `none` when the run reads no evidence (`instruct`),
 and nothing is then asked about it. -/
-def certify (l : Kernel.Loaded) (t : Terms) (systemsConst : Name) (systems : List Spec.System)
+def certify (l : Kernel.Loaded) (t : Kernel.Terms) (systemsConst : Name) (systems : List Spec.System)
     (evidence : Option (Name × List Spec.Evidence)) : StateT Checked IO Verify.Certificates := do
   let model ← certifyModel l t
+  let declared ← if model == .yes then certifyDeclared l t else pure .no
   let systems ← certifyReading l ``Spec.systemsTree systemsConst (quoteTree (Spec.systemsTree systems))
   let evidence ← match evidence with
     | some (c, es) => certifyReading l ``Spec.evidenceTree c (quoteTree (Spec.evidenceTree es))
     | none => pure .yes
-  return { model, systems, evidence }
+  return { model, systems, evidence, declared }
 
 /-- The fact of one theorem for one goal (see the head of this file). -/
-def theoremFact (l : Kernel.Loaded) (x : Catalog.Extraction) (t : Terms) (name : Name)
-    (g : Verify.GoalTerm) (data : Option Expr := none) : StateT Checked IO Verify.TheoremFact := do
+def theoremFact (l : Kernel.Loaded) (x : Catalog.Extraction) (t : Kernel.Terms) (name : Name)
+    (g : Verify.GoalTerm) (data : Option Expr := none)
+    (rows : Option Verify.WitnessRows := none) : StateT Checked IO Verify.TheoremFact := do
   let absent : Verify.TheoremFact :=
     { name, present := false, digest := "", goal := g, typeMatches := .no, replayed := .no, axioms := [] }
   if !l.env.contains name then return absent
   let cur := (← get).env
   let data := data.getD t.tree
-  let goal := Kernel.certGoalExpr t.tree g data
-  let bridge := Kernel.bridgeExpr t.model t.tree Kernel.certificateName name g data
+  let goal := Kernel.certGoalExpr t g data
+  let bridge := Kernel.bridgeExpr t Kernel.certificateName name g data rows
   let wanted := Kernel.closure l (name ::
     ((goal.getUsedConstantsAsSet.toList ++ bridge.getUsedConstantsAsSet.toList).filter
       (· != Kernel.certificateName))) {}
@@ -260,18 +288,33 @@ def theoremFact (l : Kernel.Loaded) (x : Catalog.Extraction) (t : Terms) (name :
                else .no
              axioms := Kernel.axiomsOf l.env name }
 
+/-- The fact of a satisfiability theorem, and what it shows about the rows of the input tables as far as
+the kernel accepts it (`Verify.certShown`). -/
+def witnessFact (l : Kernel.Loaded) (x : Catalog.Extraction) (t : Kernel.Terms) (name : Name)
+    (g : Verify.GoalTerm) : StateT Checked IO (Verify.TheoremFact × Verify.WitnessRows) := do
+  let rows := statedRows l name
+  let fact ← theoremFact l x t name g none rows
+  match g, rows, fact.typeMatches with
+  | .sat as, some k, .yes =>
+    let (goal, bridge) := Kernel.shownExprs t Kernel.certificateName name as k
+    match ← extend l ((goal.getUsedConstantsAsSet.toList ++ bridge.getUsedConstantsAsSet.toList).filter
+        (· != Kernel.certificateName)) [] with
+    | .yes => return (fact, if Kernel.proves (← get).env bridge goal == .yes then k else .unstated)
+    | _ => return (fact, .unstated)
+  | _, _, _ => return (fact, .unstated)
+
 /-- **The certificates and the table of facts**: the certificates of the run (`certify`),
 then one entry per item of evidence, in the same order; `none` where the evidence names no
-proposition of the system (`Verify.expected`). When the model term is not certified no
+proposition of the system (`Verify.expected`). When the model term or the contracts are not certified no
 theorem is asked about: every entry is `none`, and the run ends as a failure of the tool. -/
-def facts (l : Kernel.Loaded) (base : Environment) (x : Catalog.Extraction) (t : Terms)
+def facts (l : Kernel.Loaded) (base : Environment) (x : Catalog.Extraction) (t : Kernel.Terms)
     (systemsConst : Name) (systems : List Spec.System) (s : Spec.System)
     (evidence : Option (Name × List Spec.Evidence)) :
     IO (Verify.Certificates × List (Option Verify.EvidenceFact)) := do
   let es := (evidence.map (·.2)).getD []
   let act : StateT Checked IO (Verify.Certificates × List (Option Verify.EvidenceFact)) := do
     let certificates ← certify l t systemsConst systems evidence
-    if certificates.model != .yes then return (certificates, es.map fun _ => none)
+    if certificates.model != .yes || certificates.declared != .yes then return (certificates, es.map fun _ => none)
     let facts ← es.mapM fun e =>
       match Verify.expected s e with
       | none => pure none
@@ -288,11 +331,11 @@ def facts (l : Kernel.Loaded) (base : Environment) (x : Catalog.Extraction) (t :
               typeMatches := .no, replayed := .no, axioms := [] }
           return some { proof, witness := none', usedWitness := none, counterexample := cx }
         let proof ← theoremFact l x t e.proof want.proof
-        let witness ← theoremFact l x t e.witness want.witness
+        let (witness, witnessRows) ← witnessFact l x t e.witness want.witness
         let usedWitness ← match e.usedWitness, want.usedWitness with
-          | some n, some g => do pure (some (← theoremFact l x t n g))
+          | some n, some g => do pure (some (← witnessFact l x t n g).1)
           | _, _ => pure none
-        pure (some { proof, witness, usedWitness })
+        pure (some { proof, witness, usedWitness, witnessRows })
     return (certificates, facts)
   (·.1) <$> act.run { env := base }
 

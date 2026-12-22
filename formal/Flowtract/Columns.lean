@@ -17,6 +17,8 @@ fields inside a STRUCT, and a renaming by the framework or by BigQuery.
 
 namespace Flowtract
 
+open Flowtract.GoogleSql.Core
+
 /-- 意味: 仕様が述べる出力の列の一覧そのものの欠陥。列が 1 つも無い、名前が空の列がある（位置は先頭が 0）、同じ名前の列が 2 つ以上ある（BigQuery と同じく、大文字と小文字の違いを除いて比べる）、のいずれか。
 
 例: `order_id` と `Order_ID` の 2 列を述べる仕様は「同じ名前の列が 2 つ以上ある」。 -/
