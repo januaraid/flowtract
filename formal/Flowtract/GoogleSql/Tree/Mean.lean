@@ -67,6 +67,7 @@ def meaning (D : Decls) (w : World) (node : String) : Meaning where
       | none => ∃ op, winOf f.name = some op ∧ fn = match op with | .rowNumber => .rowNumber | .lag => .lag | .lead => .lead) ∧
     ((∃ i < rows.length, ∃ e ∈ (fn.run w s sh rows i).errs, res = .error e) ∨
       ((∀ i < rows.length, (fn.run w s sh rows i).ok = true) ∧ res = .ok ((List.range rows.length).map fun i => (fn.run w s sh rows i).val)))
+  apart f := f.name ∉ lazyNames ∧ (scalarCallee D f).isSome = true
   tvf n context resolved args res := ∃ (s : Site) (c : Contract) (consts : Core.Row) (rows : List (List Value)),
     s.node = node ∧ D.extern? n context c.callee.model = some c ∧ Given D args = some (consts, c.callee.model, some rows) ∧
     match c.form with

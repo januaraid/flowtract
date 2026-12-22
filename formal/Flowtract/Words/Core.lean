@@ -168,6 +168,8 @@ reading_phrase closureRun (E : RunWorld) (c : Closure) (t : String) (st : Nat �
     "{E}と選択{st}のもとで、入力{db}に対して{c}を実行したときの、対象{t}の結果" := Closure.run E c t st db
 reading_phrase closureWritten (E : RunWorld) (c : Closure) (t : String) (st : Nat → Step) (db : Database) :
     "{E}と選択{st}のもとで、入力{db}に対して{c}を、どの条件も書かれた位置で評価して実行したときの、対象{t}の結果" := Closure.written E c t st db
+reading_phrase closureApart (c : Closure) : "{c}のどれかの問い合わせの式の中に、式とは別に計算する副問い合わせか外部の処理がある" := Closure.apart c
+reading_phrase relApart (q : Rel) : "{q}の式の中に、式とは別に計算する副問い合わせか外部の処理がある" := Rel.apart q
 reading_phrase closureNoRun : "意味を持たない対象の実行の結果（決して成功しない）" := Closure.noRun
 reading_phrase closureRunNodes (E : RunWorld) (vs : Views) (c : Closure) (st : Nat → Step) (db : Database) :
     "{E}、ビュー{vs}、選択{st}のもとで、{db}から始めて{c}のノードを順に実行した後の状態" := Closure.runNodes E vs c st db

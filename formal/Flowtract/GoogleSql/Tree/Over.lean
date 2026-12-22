@@ -221,7 +221,7 @@ theorem esim_in {t : Ty} {kind : String} (hk : kind = "IN") {ps : List (Col × B
     rw [h14] at h15
     have hh : Hoists w db node ρo [.value e] ρ (ρ ++ [valOf w.env ρo ρ e]) := ⟨_, rfl, rfl⟩
     exact ⟨_, ⟨_, rfl, _, ⟨_, h15, rfl⟩, rfl⟩, fun tail => has_val fun _ => val_last (hs := [Hoist.value e]) hr.1 hh _ tail⟩
-  | inErr h4 =>
+  | inErr h4 | inNone h4 =>
     obtain ⟨_, rfl, h7⟩ := ha ρ trivial r _ hr h4
     cases h7 [] (by simpa using hf)
   | subErr hp h5 =>

@@ -91,6 +91,8 @@ reading_phrase treeScanEv (M : Tree.Meaning) (x : Tree.Ctx) (o : Tree.Asn) (s : 
     "{M}と{x}のもとで、外側の行が{o}のとき、{s}の結果として{r}が許される" := Tree.Scan.Ev M x o s r
 reading_phrase treeSRun (M : Tree.Meaning) (x : Tree.Ctx) (o : Tree.Asn) (s : Tree.Scan) :
     "{M}と{x}のもとで、外側の行が{o}のとき、{s}には許される結果があり、その行は渡す列の値をすべて持つ" := Tree.SRun M x o s
+reading_phrase treeMeaningApart (M : Tree.Meaning) (f : Tree.Fn) : "{M}で、{f}が、外部の処理が答える行ごとの関数である" := M.apart f
+reading_phrase treeApart (M : Tree.Meaning) (a p : Tree.Expr) : "{M}で、{p}が、式{a}の中の、式とは別に計算される部分である" := Tree.Apart M a p
 reading_phrase treeMeaningAgg (M : Tree.Meaning) (f : Tree.Fn) (t : Tree.Ty) (rs : List (List Value)) (r : Except Core.Err Value) :
     "{M}では、型{t}の集約関数{f}を引数の行{rs}に適用した結果として{r}が許される" := M.agg f t rs r
 
