@@ -1,4 +1,4 @@
-import Flowtract.Schema
+import Flowtract.Translate.Delivered
 
 /-!
 # Flowtract.Reading.Columns — the names of columns in a reading
@@ -9,7 +9,7 @@ shown by the name of its column, so that nothing is lost: the name leads back to
 position it was made from, by the declared schema of the table alone.
 
 * `modelNames t` — the names of the columns of the value model of a declared table, in order
-  (the positions of a row: `Schema.Table.modelSchema`, `Schema.Table.kept`).
+  (the positions of a row: `Translate.modelColumns`).
 * `nameAt? names i` — the name shown for the position `i`: only if no other position has it.
 * `posOf? names n` — the position a name stands for: only if exactly one has it.
 * `columnsFor? decls table` — the names for a table, if every declaration of it known to the
@@ -23,12 +23,12 @@ namespace Flowtract.Reading
 
 open Flowtract
 
-/-- 意味: 宣言されたテーブルの、値のモデルの列の名前を、行の値の順に並べたもの。値のモデルに残らない列（いまは
-INT64 と BOOL 以外）の名前は入らない。
+/-- 意味: 宣言されたテーブルの、値のモデルの列の名前を、行の値の順に並べたもの。値の意味を持たない型の列
+（NUMERIC など）の名前は入らない。
 
-例: 列が（`order_id` INT64、`ordered_at` TIMESTAMP、`amount_cents` INT64）なら、`order_id`、`amount_cents`。 -/
+例: 列が（`order_id` INT64、`weight` NUMERIC、`amount_cents` INT64）なら、`order_id`、`amount_cents`。 -/
 def modelNames (t : Schema.Table) : List String :=
-  t.kept.map fun p => ((t.columns[p]?).map (·.name)).getD ""
+  (Translate.modelColumns t).map (·.1.name)
 
 /-- 意味: 名前が表す位置（0 始まり）。その名前の列がちょうど 1 つのときだけ答える。
 
@@ -139,8 +139,8 @@ theorem nameAt_inj {names : List String} {i j : Nat} {n : String}
 /-- 題名: 示す列の名前は、行のその位置の値が属する、宣言された列の名前である
 
 **The name shown for a position is the name of the declared column whose value stands there.**
-The positions of a row are those of the kept columns (`Schema.Table.kept`), so the name is
-taken from the declared column at `kept[i]`, not from the `i`-th declared column.
+The positions of a row are those of the columns the value model keeps, so the name is
+taken from the `i`-th of these, not from the `i`-th declared column.
 
 変数:
 * `t` — テーブルの宣言。例: `raw.orders` の 6 列の宣言
@@ -148,17 +148,14 @@ taken from the declared column at `kept[i]`, not from the `i`-th declared column
 * `n` — 示した名前。例: `is_cancelled` -/
 theorem nameAt_declared {t : Schema.Table} {i : Nat} {n : String}
     (h : nameAt? (modelNames t) i = some n) :
-    ∃ p c, t.kept[i]? = some p ∧ t.columns[p]? = some c ∧ c.name = n := by
+    ∃ c ty, (Translate.modelColumns t)[i]? = some (c, ty) ∧ c ∈ t.columns ∧ c.name = n := by
   have hn := (posOf_unique (posOf_nameAt h)).1
-  have hne : n ≠ "" := by
-    unfold nameAt? at h
-    rw [hn] at h
-    intro e; subst e; simp at h
   simp only [modelNames, List.getElem?_map, Option.map_eq_some_iff] at hn
-  obtain ⟨p, hp, hc⟩ := hn
-  cases hcol : t.columns[p]? with
-  | none => simp [hcol] at hc; exact absurd hc hne
-  | some c => exact ⟨p, c, hp, hcol, by simpa [hcol] using hc⟩
+  obtain ⟨⟨c, ty⟩, hp, rfl⟩ := hn
+  obtain ⟨c', hc', h1⟩ := List.mem_filterMap.1 (List.mem_of_getElem? hp)
+  obtain ⟨ty', -, h2⟩ := Option.map_eq_some_iff.1 h1
+  cases h2
+  exact ⟨_, _, hp, hc', rfl⟩
 
 /-- 題名: テーブルの列の名前を使うのは、そのテーブルの宣言があり、どの宣言も同じ名前の並びを与えるときだけである
 
@@ -189,7 +186,7 @@ theorem columnsFor_agree {decls : List Schema.Table} {table : String} {names : L
 -- A declared table with a column the value model leaves out between two it keeps.
 #guard
   let t : Schema.Table := { table := "d.raw.orders", columns := [{ name := "order_id", type := .int64 },
-    { name := "ordered_at", type := .timestamp }, { name := "amount_cents", type := .int64 }] }
+    { name := "weight", type := .numeric }, { name := "amount_cents", type := .int64 }] }
   modelNames t == ["order_id", "amount_cents"] && nameAt? (modelNames t) 1 == some "amount_cents" &&
     (nameAt? (modelNames t) 2).isNone && (nameAt? ["a", "a"] 0).isNone
 
