@@ -1068,7 +1068,7 @@ table. A declaration can be generated from the output of `bq show --format=json`
 connects to nothing; you or your AI run `bq`; in PowerShell run it through `cmd`, see
 [A project of your own](#a-project-of-your-own)). With dbt the three compile results are
 given as for `read`. `--format` is `json` (default; format name
-`flowtract-translate-output/2`) or `lean` (the model as the source of a Lean module);
+`flowtract-translate-output/3`) or `lean` (the model as the source of a Lean module);
 `--out <dir>` writes the answer as one file instead of printing it.
 
 What the answer contains: the dependency closure in order; per table the query of the
