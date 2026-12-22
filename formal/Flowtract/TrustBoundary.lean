@@ -425,30 +425,31 @@ External obligations (not established by Lean):
   checker whose answer is received; for Flowtract's own specification it is the list of
   `formal/scripts/Audit.lean`. How a proof is found is not restricted: only the final
   proof is checked.
-* The catalog page (HTML). No definition of this specification describes how the page is
-  assembled or drawn, and nothing about it is proved. What the product does: the catalog
-  data — untrusted — is embedded as gzip-compressed, Base64 encoded text in script
-  elements of a type the browser does not execute (Base64 has no character that could end
-  the element); the viewer application expands a part and puts every text into the page
-  as a text node or as the value of an attribute set through the DOM interface (encoded
-  for a URL where it becomes the fragment of a link inside the page), never by assigning
-  markup; the content-security policy of the page allows only the one script and the one
-  style the page carries, by their hashes, and no other source. The only string of the
-  application that has the form of an external address is the name of the MathML
-  namespace, an identifier for creating elements that is never fetched. Trusted for this: the Rust code that assembles the page
-  (`crates/flowtract-core/src/site.rs`), the viewer application
-  (`crates/flowtract-core/assets/app.js`) and the browser (Base64 decoding,
-  decompression, the enforcement of the policy, text nodes). `scripts/check_catalog.py`
-  checks a generated page mechanically as far as it goes: the policy is the expected one
-  with the hashes of the application, besides the data parts the page has exactly one
-  script element, the expected one, and it has the expected style element (that there is
-  no further style element is not counted; the policy lets no other style apply), no
-  element has an attribute that names something to load, the embedded parts are Base64
-  and expand to exactly the catalog data, and the source text of the application contains
-  none of a fixed list of words (markup assignment such as `innerHTML`, `document.write`,
-  `eval`, network functions, absolute addresses — the one occurrence of the MathML
-  namespace name excepted). That is a search of the text, not a
-  proof about the behaviour of the application in a browser.
+* The catalog page (HTML). Its state, what every event does, and every element, text, attribute
+  and link of its pages are definitions of this specification (`Flowtract.Viewer`), compiled to
+  WebAssembly and run as they are; the statements of REQ-51 are about these definitions. Untrusted
+  data can only become the text of an element or the value of an attribute: the elements and the
+  names of attributes are closed types, and a link always leads into the page
+  (`Viewer.no_active_element`, `Viewer.links_inside`). Trusted, not proved:
+  - the Lean compiler, the C compiler and libraries that make the module, and the engine of the
+    browser that runs it; that the module in the repository is the one built from these sources
+    is a comparison of SHA-256 values (`scripts/check_viewer_module.py`), and the build is reproducible
+    only as far as it was repeated;
+  - the short program of the page (`crates/flowtract-core/assets/shell.js`): it sends events with the
+    way to their element, applies the changes the module answers with (element by name, text as text
+    node, attribute by name), and carries out what the module asks of the browser (position, focus,
+    history, storage, expanding a part). It makes no decision about what is shown;
+  - the browser: events, layout and styles, Base64, decompression, the enforcement of the
+    content-security policy;
+  - the Rust code that assembles the file (`crates/flowtract-core/src/site.rs`): the catalog data —
+    untrusted — is embedded as gzip-compressed, Base64 encoded text in script elements of a type the
+    browser does not execute; the policy allows the one script and the one style the page carries, by
+    their hashes, the compilation of WebAssembly (the source expression made for it, which allows no evaluation of
+    text as script), and no other source.
+  The checks of `scripts/check_catalog.py` and `scripts/check_viewer.py` are finite: the first reads
+  the file (policy, hashes, elements, embedded data, words such as `innerHTML`, `eval`, network
+  functions and absolute addresses in the program, the name of the MathML namespace excepted), the
+  second operates the page in a browser.
 * External AI (`Flowtract.Assist`): that an AI follows the rules of a work package is
   not established; its products are checked like any other input.
 * Catalog (`Flowtract.Catalog`, `Flowtract.Extract`). The display model is computed by
@@ -462,8 +463,18 @@ External obligations (not established by Lean):
     build tool's record of the source it compiled is compared with the file; if that
     cannot be confirmed the source is reported as unconfirmed;
   - the Lean compiler and runtime that execute the definitions;
-  - the serialization of the display model and its reading by the renderer;
-  - the renderer: that it shows every part of the model (it decides nothing);
+  - the serialization of the display model and its reading by the page (`Viewer.Bytes`: a Lean
+    definition, not proved against the grammar of JSON; what the page's program writes as an answer
+    is proved to be JSON that reads back, `Viewer.EncodeSound`);
+  - that the page shows every part of the model. Proved is only what the statements listed under the
+    conditions of REQ-51, REQ-03, REQ-11 and REQ-53 about the screen say, which is less than the text of
+    these conditions (the limits of each say what is left); the rest is compared with the data by
+    `scripts/check_viewer.py`, as finite runs. In sight means there: not inside a closed block and not marked hidden;
+    what style sheets do is not part of it;
+  - what the browser and the short program beside the module do: applying a change to the page, moving
+    to a place and giving it the focus, the window's title, keeping and returning what was open, and the
+    message that replaces the whole page when a computation or the application of a change fails (that
+    condition of REQ-51 has no proposition). `scripts/check_viewer.py` looks at them in one browser;
   - the concise notation of a statement: written by Lean's own pretty printer with the
     notation of the Lean distribution (no code of the project is run for it, so a
     notation the project defines is shown as a plain application). It is an aid to
@@ -471,7 +482,7 @@ External obligations (not established by Lean):
     (`DeclView.typeForm`, `DeclView.valueForm`) and the source text are shown with it and are what is
     authoritative;
   - the text difference of two source texts (which lines and which characters differ):
-    computed by the renderer as an aid; both texts are shown in full;
+    computed by the Rust code that assembles the page, as an aid; both texts are shown in full;
   - a path of references shown for an indirect effect: found by a search outside the
     specification and shown only if it passes `Catalog.isChain`;
   - the outline of purposes and the filing under verification targets
@@ -758,8 +769,11 @@ formal model. What it rests on and does not establish:
   (`Verify.counterexampleScope`). Every report lists the answers of external calls the run assumes and says that the
   real function need not give them. Proved (`Verify.confirmed_counterexample_realizable`): for the input of a confirmed
   counterexample there are complete input tables — every declared column — that conform to the declared schemas and whose view through
-  the value model is that input; the listed assumptions hold on it, and the **formal model** permits the presented run. Not proved:
-  that the resolved trees permit it (the model may permit more than they do).
+  the value model is that input; the listed assumptions hold on it, and the **formal model** permits the presented run. Where the data show a result of the
+  evaluation as written, the resolved trees permit it as well (`Verify.counterexample_run`). Where the evaluation as written fails, the trees
+  permit an error on the same input (`Translate.step_failed`), so normal execution is refuted for the SQL as its trees say it; that this
+  error is of the kind and at the place the data show is not proved, because the errors the model notes for a run also contain those
+  of an early evaluation. Not proved for a run of the kind `early`: the model may permit more than the trees do.
   This is a statement about the formal model and not about a real environment: the cells
   of the columns outside the value model are values of an abstract type (no value of a
   NUMERIC or GEOGRAPHY is constructed; for a REQUIRED column outside the value model nothing
@@ -782,7 +796,11 @@ formal model. What it rests on and does not establish:
   proposition the kernel confirmed (`Verify.Counterexample.CauseHolds`, `Verify.runRefutes_cause`): one place at which
   the presented run meets the error, never shown to be the only one. **A counterexample to normal execution may not reproduce on
   BigQuery**: the model permits an error of an expression also on a row a condition drops, so a WHERE guard does not discharge
-  normal execution; IF, CASE, the `SAFE.` form or a stated assumption on the input do. The report says so in place
+  normal execution; IF, CASE, the `SAFE.` form or a stated assumption on the input do. IF, CASE, COALESCE, AND and OR do not protect a
+  subquery or an external call inside them, nor the operand of `IN (SELECT …)`: the model computes these beside the row and permits
+  their failure. The documentation does not exclude it; on BigQuery, IN, EXISTS and ARRAY subqueries failed so in a finite number of
+  trials, while others (scalar subqueries) did not, which narrows nothing. A failure in a pipeline with such an expression is
+  therefore never reported as one of the evaluation as written (`Verify.Counterexample.MayClaimWritten`). The report says so in place
   (`Verify.droppedRowLimit`).
 * **The build of the user's Lean project (E3).** The requirement system, the statements,
   the assumptions, the evidence and the proofs are read from compiled modules, and

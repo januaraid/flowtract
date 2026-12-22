@@ -33,9 +33,9 @@
 # generator, reader and settings (formal/: lakefile, toolchain, manifest, flowtract.toml,
 # every source, which the catalog also shows as text); the two sample projects (samples/);
 # the command line and the page's script and style sheet (crates/, Cargo.toml, Cargo.lock,
-# rust-toolchain.toml); the seven scripts the steps call (scripts/check_no_local_paths.py,
-# scripts/check_no_compiler.py, scripts/check_no_network.py, scripts/check_read.py, scripts/check_catalog.py, scripts/check_viewer.py,
-# scripts/review_projects.py); the fixture that check_read.py, `cargo test` and the review projects read
+# rust-toolchain.toml); the scripts the steps call (scripts/check_no_local_paths.py,
+# scripts/check_no_compiler.py, scripts/check_no_network.py, scripts/check_read.py, scripts/check_catalog.py, scripts/check_viewer.py with
+# scripts/check_viewer_module.py, scripts/viewer_*.js and viewer_facts.py, scripts/review_projects.py); the build of the page's module (viewer/); the fixture that check_read.py, `cargo test` and the review projects read
 # (testdata/shop/, with the saved results of testdata/shop/review/results); this file. Nothing else of the repository is read:
 # no step opens README.md, CLAUDE.md, docs/, research/, analyzer/ or the other workflows.
 # Markdown files are left out, because no step reads one, except the list of cases
@@ -53,6 +53,12 @@
 # no difference) would be those of the later commit. A run started by hand regenerates it
 # from the commit it is started on. The path filter had not run on GitHub when it was
 # written; until it was added, every push to main started this workflow.
+#
+# The page's application is a WebAssembly module made from Lean definitions (formal/Flowtract/Viewer, viewer/build.py).
+# The module is committed (crates/flowtract-core/assets/viewer.wasm) and pinned with the identity of its inputs in
+# viewer/module.sha256, so that every system embeds the same bytes. The job `viewer-module` builds it again from this
+# source and fails if the bytes differ; it is skipped only when a run before it built the same inputs (cache). The job
+# has not run on GitHub yet when it was written.
 name: Requirement catalog
 
 on:
@@ -74,7 +80,13 @@ on:
       - "scripts/check_no_compiler.py"
       - "scripts/check_no_network.py"
       - "scripts/check_viewer.py"
+      - "scripts/check_viewer_module.py"
+      - "scripts/viewer_broken.js"
+      - "scripts/viewer_drawn.js"
+      - "scripts/viewer_facts.py"
+      - "scripts/viewer_replay.js"
       - "scripts/viewer_walk.js"
+      - "viewer/**"
       - "scripts/review_projects.py"
       - "testdata/shop/**"
       - "prototype/viewer-e5/**"
@@ -100,9 +112,52 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  viewer-module:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      # the pins fit this source and the committed module: a change of an input without a new module ends here
+      - name: Compare the committed module and its inputs with the pins
+        id: inputs
+        run: |
+          python3 scripts/check_viewer_module.py identity
+          echo "key=$(python3 scripts/check_viewer_module.py inputs)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the module built from the same inputs
+        id: built
+        uses: actions/cache@v6
+        with:
+          path: viewer-out
+          key: viewer-module-${{ steps.inputs.outputs.key }}
+
+      - name: Build the module from this source
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/a39a93da45933cf1244b1cda1a300b5804366a15/elan-init.sh \
+            | sh -s -- -y --default-toolchain "$(cat formal/lean-toolchain)"
+          export PATH="$HOME/.elan/bin:$PATH"
+          (cd formal && lake build Flowtract.Viewer.Entry)
+          . viewer/pins.sh
+          curl -sSfL -o "$RUNNER_TEMP/wasi-sdk.tar.gz" "$WASI_SDK_URL"
+          echo "$WASI_SDK_SHA256  $RUNNER_TEMP/wasi-sdk.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/wasi-sdk"
+          tar -xzf "$RUNNER_TEMP/wasi-sdk.tar.gz" -C "$RUNNER_TEMP/wasi-sdk" --strip-components=1
+          version="$(sed 's/.*://' formal/lean-toolchain)"
+          git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$version" "$LEAN_SOURCE" "$RUNNER_TEMP/lean4"
+          mkdir -p viewer-out
+          python3 viewer/build.py --lean "$(cd formal && lean --print-prefix)" --lean-src "$RUNNER_TEMP/lean4" \
+            --wasi-sdk "$RUNNER_TEMP/wasi-sdk" --ir formal/.lake/build/ir --root Flowtract.Viewer.Entry \
+            --work "$RUNNER_TEMP/viewer-work" --out viewer-out/viewer.wasm
+
+      # restored or built, the bytes are compared here
+      - name: Compare the module with the pinned one
+        run: python3 scripts/check_viewer_module.py identity viewer-out/viewer.wasm
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
         with:
@@ -139,6 +194,8 @@ jobs:
           lake build flowtract-read
           # docs --results compares saved results with the present object through the verifier
           lake build flowtract-verify
+          # the page of the catalog as a native program, to compare the module in the browser with
+          lake build flowtract-viewer
 
       # a project of its own beside the product: its propositions are proved by theorems of formal/
       - name: Build and audit the development principles
@@ -223,18 +280,18 @@ jobs:
         run: python3 scripts/review_projects.py make out/review/p
 
       - name: Generate the catalog twice and check it
-        # the largest catalog, the one of this repository, takes about three minutes: a run that does not end is stopped
+        # the largest catalog, the one of this repository, took 11 minutes on a developer machine: a run that does not end is stopped
         # here and named, and does not use up the time of the job
-        timeout-minutes: 35
+        timeout-minutes: 110
         run: |
           base="${{ steps.baseline.outputs.sha }}"
           for n in 1 2; do
             if [ -n "$base" ]; then
-              timeout 900 ./target/release/flowtract-dev catalog --requirements formal --out "out/data$n/flowtract" \
+              timeout 2700 ./target/release/flowtract-dev catalog --requirements formal --out "out/data$n/flowtract" \
                 --generator formal/.lake/build/bin/flowtract-model \
                 --revision "$GITHUB_SHA" --baseline "$RUNNER_TEMP/baseline/formal" --baseline-revision "$base"
             else
-              timeout 900 ./target/release/flowtract-dev catalog --requirements formal --out "out/data$n/flowtract" \
+              timeout 2700 ./target/release/flowtract-dev catalog --requirements formal --out "out/data$n/flowtract" \
                 --generator formal/.lake/build/bin/flowtract-model \
                 --revision "$GITHUB_SHA"
             fi
@@ -253,7 +310,7 @@ jobs:
           done
           python3 scripts/check_catalog.py out/page1/flowtract-catalog.html out/data1 out/page2/flowtract-catalog.html
           # the drawing of the page by its own script in the Chrome of the runner (every reading, every requirement page)
-          python3 scripts/check_viewer.py out/page1/flowtract-catalog.html out/data1
+          python3 scripts/check_viewer.py out/page1/flowtract-catalog.html out/data1 --native formal/.lake/build/bin/flowtract-viewer
           mkdir site
           cp out/page1/flowtract-catalog.html site/index.html
           # Display samples (scripts/review_projects.py samples): artificial catalog data for looking at a failure of
@@ -263,7 +320,7 @@ jobs:
           # from the catalog above, under a path of its own.
           python3 scripts/review_projects.py samples out/data1 out/samples out/review/p ./target/release/flowtract-dev formal/.lake/build/bin/flowtract-model
           ./target/release/flowtract docs-site --catalogs out/samples --out out/samples-page
-          python3 scripts/check_viewer.py out/samples-page/flowtract-catalog.html out/samples
+          python3 scripts/check_viewer.py out/samples-page/flowtract-catalog.html out/samples --native formal/.lake/build/bin/flowtract-viewer
           mkdir -p site/display-samples
           cp out/samples-page/flowtract-catalog.html site/display-samples/index.html
           # The screen prototype of the viewer (E5-B), for the owner's review of the screens: a page of its own
@@ -306,7 +363,7 @@ jobs:
           path: site
 
   deploy:
-    needs: build
+    needs: [build, viewer-module]
     if: vars.PUBLISH_CATALOG == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15

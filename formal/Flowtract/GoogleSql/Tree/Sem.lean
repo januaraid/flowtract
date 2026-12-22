@@ -21,9 +21,9 @@ outcomes of AND and OR.
 * A node, option or function without a rule here has *no* outcome. So a statement "every outcome of the
   tree is one of the model" would be empty for it. `Tree.Progress` shows that a converted statement always has
   an outcome.
-* Only the errors of the documented evaluation are here: on rows that reach an expression. An engine may
-  evaluate expressions early, on rows a condition drops afterwards, or a subquery once by itself although no row
-  asks for it. The reference for those errors is `Core.Early` (`Rel.Fault`), stated on the plan; a plan proved
+* Of the errors of an earlier evaluation, only one kind is here: a subquery or an external call inside IF, CASE, COALESCE,
+  IFNULL, AND or OR may fail on a row that does not need it (`Expr.Ev.early`). An engine may also evaluate expressions on rows a
+  condition drops afterwards, or a subquery once by itself although there is no row. The reference for those errors is `Core.Early` (`Rel.Fault`), stated on the plan; a plan proved
   free of failures has none of them (`Closure.Holds.no_fault`).
 -/
 
@@ -125,7 +125,8 @@ inductive ArgVal where
 * `cast` — 型変換。
 * `agg` — 集約関数。引数の値の並びを、行の並びとして受け取る。
 * `win` — 窓関数（番号付けや前後の行）。区画の行の引数の並びを受け取り、行ごとの値の並びを返す。
-* `tvf` — テーブル関数。名前と、シグネチャの番号で決まる。3 つ目は、解析器が引数を述べたもので、渡された表の列の名前を持つ。 -/
+* `tvf` — テーブル関数。名前と、シグネチャの番号で決まる。3 つ目は、解析器が引数を述べたもので、渡された表の列の名前を持つ。
+* `apart` — 外部の処理が答える、行ごとの関数。式の中にあっても、式とは別に計算される。 -/
 structure Meaning where
   scalar : Fn → List Int → Ty → List Value → Except Err Value → Prop
   form : Fn → List Int → List (Except Err Value) → Except Err Value → Prop
@@ -133,6 +134,7 @@ structure Meaning where
   agg : Fn → Ty → List (List Value) → Except Err Value → Prop
   win : Fn → Ty → List (List Value) → Except Err (List Value) → Prop
   tvf : String → Int → List Kept → List ArgVal → Except Err (List (List Value)) → Prop
+  apart : Fn → Prop
 
 /-- 意味: 日付の部分などの列挙型の定数の番号。SQL の値ではない引数で、関数の働きを選ぶ。 -/
 def partOf : Expr → Option Int
@@ -271,6 +273,21 @@ def Scan.inputs : Scan → List Scan
 
 variable (M : Meaning)
 
+/-- **The parts of an expression that are computed apart from it**: its subqueries and its external calls.
+
+意味: 式 `a` の中の、式とは別に計算される部分 `s`。副問い合わせ（`IN` の左の式を含む）と、外部の処理の呼び出し。副問い合わせの
+問い合わせの中には入らない（そこにある式は、その問い合わせの行の上で評価される）。
+
+例: `IF(x = 0, FALSE, DIV(10, x) IN (SELECT y FROM u))` の中の、`DIV(10, x) IN (SELECT y FROM u)`。 -/
+inductive Apart : Expr → Expr → Prop
+  | sub {t k ps i s} : Apart (.subquery t k ps i s) (.subquery t k ps i s)
+  | operand {t k ps a s p} : k = "IN" → Apart a p → Apart (.subquery t k ps (some a) s) p
+  | extern {f t as} : M.apart f → Apart (.call f t as) (.call f t as)
+  | call {f t as a p} : a ∈ valueArgs as → Apart a p → Apart (.call f t as) p
+  | cast {t a s p} : Apart a p → Apart (.cast t a s) p
+  | makeStruct {t as a p} : a ∈ as → Apart a p → Apart (.makeStruct t as) p
+  | getField {t a i p} : Apart a p → Apart (.getField t a i) p
+
 mutual
 
 /-- 意味: 外側の行 `o` と行 `r` の下で、式の評価に許される結果（値かエラー）。 -/
@@ -311,6 +328,11 @@ inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
       Case.Ev x o r v as res → Expr.Ev x o r (.call f t (a :: as)) res
   | caseErr {x o r f t a as e} : f.name = "GoogleSQL:$case_with_value" → Expr.Ev x o r a (.error e) →
       Expr.Ev x o r (.call f t (a :: as)) (.error e)
+  /-- **None of these forms protects a subquery or an external call**: it is computed apart from the expression around it, and may
+  fail on a row for which that expression does not need it. On BigQuery `IF(x = 0, FALSE, DIV(10, x) IN (SELECT …))` was seen to fail
+  for `x = 0`, and so were EXISTS, ARRAY, CASE, COALESCE and OR; that some other forms succeeded promises nothing. -/
+  | early {x o r f t as a p e} : f.name ∈ lazyNames → a ∈ valueArgs as → Apart M a p → Expr.Ev x o r p (.error e) →
+      Expr.Ev x o r (.call f t as) (.error e)
   | cast {x o r t a s v res} : Expr.Ev x o r a (.ok v) → M.cast a.type t s v res →
       Expr.Ev x o r (.cast t a s) res
   /-- SAFE_CAST hides an error of the conversion, not one of its operand. -/
@@ -337,9 +359,15 @@ inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
   | array {x o r t ps s p l vs} : Params o r ps p → Scan.Ev x p s (.ok l) →
       l.mapM (Asn.vals · s.head.ids) = some (vs.map fun v => [v]) →
       Expr.Ev x o r (.subquery t "ARRAY" ps none s) (.ok (some (.arr vs)))
+  /-- More rows than INT64 can count: a limit of the execution environment, as for the aggregate functions. -/
+  | arrayMany {x o r t ps s p l} : Params o r ps p → Scan.Ev x p s (.ok l) → ¬ Core.InInt64 l.length →
+      Expr.Ev x o r (.subquery t "ARRAY" ps none s) (.error (.size .length))
   | in {x o r t ps a s p l v vs} : Expr.Ev x o r a (.ok v) → Params o r ps p → Scan.Ev x p s (.ok l) →
       l.mapM (Asn.vals · s.head.ids) = some (vs.map fun v => [v]) →
       Expr.Ev x o r (.subquery t "IN" ps (some a) s) (.ok (inValue v vs))
+  /-- With no row to compare with, the operand need not be evaluated. -/
+  | inNone {x o r t ps a s p e} : Expr.Ev x o r a (.error e) → Params o r ps p → Scan.Ev x p s (.ok []) →
+      Expr.Ev x o r (.subquery t "IN" ps (some a) s) (.ok (some (.bool false)))
   | inErr {x o r t ps a s e} : Expr.Ev x o r a (.error e) →
       Expr.Ev x o r (.subquery t "IN" ps (some a) s) (.error e)
   | subErr {x o r t k ps i s p e} : Params o r ps p → Scan.Ev x p s (.error e) →

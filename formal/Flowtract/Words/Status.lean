@@ -52,7 +52,7 @@ reading_phrase vsBreakdownCounterexample (b : Breakdown) : "{b}の反例あり�
 reading_phrase vsBreakdownUnformalized (b : Breakdown) : "{b}の未形式化の条件の数" := b.unformalized
 reading_phrase vsBreakdownOf (cs : List (List Verify.Status.Verdict)) : "条件ごとの命題の結果{cs}から数えた、条件の状況ごとの数" := breakdown cs
 reading_noun vsMark : "条件の印"
-  note "条件を数えるときの区別。証明済み、未証明、反例あり、未形式化、形式化済み（命題はあるが、現在の対象についての検証結果が無い）のどれか。" := Mark
+  note "条件を数えるときの区別。証明済み、未証明、反例あり、未形式化、形式化済み（命題はあるが、現在の対象についての検証結果が無い）のどれか。証明が外部の処理の契約を前提とする証明済みは、別の印である。" := Mark
 reading_phrase vsMarksOf (formal : List Bool) (x : Option RequirementState) : "状況{x}（無ければ、形式命題の有無の並び{formal}）から決まる、条件ごとの印の並び"
   note "状況が無ければ、形式命題のある条件は形式化済み、無い条件は未形式化になる。" := marksOf formal x
 reading_noun vsGoalBreakdown : "下にある条件の印ごとの数"
@@ -60,6 +60,7 @@ reading_noun vsGoalBreakdown : "下にある条件の印ごとの数"
 reading_phrase vsGoalBreakdownProved (b : GoalBreakdown) : "{b}の証明済みの条件の数" := b.proved
 reading_phrase vsGoalBreakdownNotProved (b : GoalBreakdown) : "{b}の未証明の条件の数" := b.notProved
 reading_phrase vsGoalBreakdownCounterexample (b : GoalBreakdown) : "{b}の反例ありの条件の数" := b.counterexample
+reading_phrase vsGoalBreakdownUnder (b : GoalBreakdown) : "{b}の証明済みの条件のうち契約を前提とするものの数" := b.underContracts
 reading_phrase vsGoalBreakdownTotal (b : GoalBreakdown) : "{b}の数の合計" := b.total
 reading_phrase vsGoalBreakdownOf (marks : Catalog.ItemRef → List Mark) (refs : List Catalog.ItemRef) :
     "要件の参照{refs}が指す要件の条件を、{marks}で求めた印ごとに、同じ要件の条件は 1 度だけ数えたもの" := goalBreakdown marks refs
@@ -100,6 +101,9 @@ reading_phrase vsConditionStateProps (c : ConditionState) : "{c}の命題ごと�
 reading_noun vsRequirementState : "要件の証明状況の記録" note "要件の識別子、状況、条件の状況ごとの数、条件ごとの状況。" := RequirementState
 reading_phrase vsRequirementStateId (x : RequirementState) : "{x}の要件の識別子" := x.id
 reading_phrase vsRequirementStateConditions (x : RequirementState) : "{x}の条件ごとの状況" := x.conditions
+reading_phrase vsAssumptionsMatch (stated present : List (String × String)) : "記録された前提{stated}が、現在の前提{present}と一致するかの判定" := assumptionsMatch stated present
+reading_phrase vsRequirementStateContracts (x : RequirementState) : "{x}の状況が前提とする外部の処理の契約の一覧" := x.contracts
+reading_phrase vsRecordedSystemContracts (x : RecordedSystem) : "{x}の結果が頼る外部の処理の契約の一覧" := x.contracts
 reading_phrase vsRequirementStateOf (x : RecordedSystem) (ref : Lean.Name → String × String) (s : Spec.System) (r : Spec.Requirement) :
     "{x}の記録から、識別の求め方{ref}で求めた、{s}の{r}の証明状況（求められなければ値なし）"
   note "要件の形が記録と同じで、すべての命題にその命題についての記録があるときだけ求める。" := requirementState x ref s r

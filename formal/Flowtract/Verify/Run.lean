@@ -1,7 +1,7 @@
 import Flowtract.Spec
 import Flowtract.Verify.Bridge
 import Flowtract.Verify.Certificate
-import Flowtract.Verify.Counterexample
+import Flowtract.Verify.Refutation
 import Flowtract.Verify.LibShape
 import Flowtract.Translate.Delivered
 

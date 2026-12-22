@@ -68,3 +68,8 @@ name = "flowtract-verify"
 root = "Verifier.Main"
 supportInterpreter = true
 moreLinkArgs = ["-lLake_shared", "-lInit_shared", "-lleanshared_2", "-lleanshared_1", "-lleanshared"]
+
+# The page of the catalog as a native program: a check of this repository (scripts/check_viewer_module.py), no product.
+[[lean_exe]]
+name = "flowtract-viewer"
+root = "ViewerMain"

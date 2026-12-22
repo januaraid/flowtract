@@ -1,6 +1,7 @@
 import Flowtract.Words.Core
 import Flowtract.GoogleSql.Tree.Realized
 import Flowtract.GoogleSql.Tree.Constant
+import Flowtract.GoogleSql.Tree.Support
 
 /-!
 # Flowtract.Words.Trees — words for the resolved trees and their meaning
@@ -90,6 +91,8 @@ reading_phrase treeScanEv (M : Tree.Meaning) (x : Tree.Ctx) (o : Tree.Asn) (s : 
     "{M}と{x}のもとで、外側の行が{o}のとき、{s}の結果として{r}が許される" := Tree.Scan.Ev M x o s r
 reading_phrase treeSRun (M : Tree.Meaning) (x : Tree.Ctx) (o : Tree.Asn) (s : Tree.Scan) :
     "{M}と{x}のもとで、外側の行が{o}のとき、{s}には許される結果があり、その行は渡す列の値をすべて持つ" := Tree.SRun M x o s
+reading_phrase treeMeaningApart (M : Tree.Meaning) (f : Tree.Fn) : "{M}で、{f}が、外部の処理が答える行ごとの関数である" := M.apart f
+reading_phrase treeApart (M : Tree.Meaning) (a p : Tree.Expr) : "{M}で、{p}が、式{a}の中の、式とは別に計算される部分である" := Tree.Apart M a p
 reading_phrase treeMeaningAgg (M : Tree.Meaning) (f : Tree.Fn) (t : Tree.Ty) (rs : List (List Value)) (r : Except Core.Err Value) :
     "{M}では、型{t}の集約関数{f}を引数の行{rs}に適用した結果として{r}が許される" := M.agg f t rs r
 
@@ -112,5 +115,31 @@ reading_phrase treeCtxRun (d : Tree.Decls) (w : World) (n : String) (ws : Tree.W
 reading_phrase treeFitted (w : World) (cs : List Core.Contract) : "契約{cs}と列の数の違う答えを、外部の処理の失敗に置き換えた{w}" := Tree.fitted w cs
 
 reading_phrase outputTypes (cs : List (String × Tree.Col)) : "解析器の列{cs}の、値のモデルでの型の並び（どれかの型が値のモデルに無ければ断る理由）" := cs.mapM (fun c => Tree.sqlType c.2.type)
+
+/-! ## Signatures that are converted -/
+
+reading_noun signatureWord : "シグネチャ" note "関数の名前、使い方、引数の型の並び、結果の型。" := Tree.Signature
+reading_noun useWord : "関数の使い方" note "行ごと、集約、窓のどれか。" := Tree.Use
+reading_phrase signatureMk (n : String) (u : Tree.Use) (ts : List SqlType) (t : SqlType) : "関数{n}の、使い方：{u}、引数の型：{ts}、結果の型：{t}のシグネチャ" := Tree.Signature.mk n u ts t
+reading_phrase signatureArgs (s : Tree.Signature) : "{s}の引数の型の並び" := s.args
+reading_phrase signatureResult (s : Tree.Signature) : "{s}の結果の型" := s.result
+reading_phrase signatureConverted (s : Tree.Signature) : "{s}を、変換が受け付ける"
+  note "このシグネチャの呼び出しを、中核の式か、集約・窓の計算に書くことができ、その型が結果の型になること。" := s.Converted
+reading_phrase useRow (ps : List Int) (b : Bool) : "行ごと（日付の部分の番号：{ps}、SAFE の指定：{b}）" := Tree.Use.row ps b
+reading_phrase useAggregate (d : Bool) : "集約（DISTINCT の指定：{d}）" := Tree.Use.aggregate d
+reading_phrase useWindow (f : Tree.Frame) (d : Bool) : "窓（範囲：{f}、DISTINCT の指定：{d}）" := Tree.Use.window f d
+reading_noun frameWord : "窓の範囲の書き方" note "変換が受け付ける 3 つ: 範囲なし、区画の全体、先頭の行から現在の行まで。" := Tree.Frame
+reading_phrase frameOf (b : Option (String × Tree.Bound × Tree.Bound)) : "解析器の範囲の書き方{b}に当たる、窓の範囲の書き方（受け付けなければ値なし）" := Tree.Frame.of? b
+reading_noun boundWord : "解析器での窓の範囲の端" := Tree.Bound
+reading_noun supportedFunctionWord : "対応表の行" note "関数 1 つと、変換が受け付けるシグネチャの一覧。" := Tree.SupportedFunction
+reading_phrase supportedSignatures (f : Tree.SupportedFunction) : "{f}に載るシグネチャの一覧" := f.signatures
+reading_phrase supportTableWord (u : Unit) : "{u}を渡して変換から計算した、関数ごとの対応表" := Tree.supportTable u
+reading_phrase shownTypesWord (n : Nat) : "引数が{n}個のシグネチャについて、対応表が調べる型の一覧" := Tree.shownTypes n
+reading_phrase exprTypes (os ts : List SqlType) (es : List Core.Expr) : "外側の列の型{os}と行の列の型{ts}のもとでの、式{es}の型の並び（どれかに型が付かなければ値なし）" := Core.Expr.types? os ts es
+reading_phrase treePartOf (e : Tree.Expr) : "引数{e}が表す日付の部分の番号（日付の部分でなければ値なし）" := Tree.partOf e
+reading_phrase treeScalarCallee (d : Tree.Decls) (f : Tree.Fn) : "{d}のもとで、行ごとの関数{f}を外部の処理として呼ぶときの呼び出し先（当たる契約が無ければ値なし）" := Tree.scalarCallee d f
+reading_phrase treeAggCall (d : Tree.Decls) (f : Tree.Fn) (b : Bool) (es : List Core.Expr) : "{d}のもとで、引数{es}に対する集約関数{f}（DISTINCT の指定：{b}）を変換した結果" := Tree.aggCall d f b es
+reading_phrase treeWinCall (d : Tree.Decls) (f : Tree.Fn) (b : Bool) (r : Option (String × Tree.Bound × Tree.Bound)) (es : List Core.Expr) :
+    "{d}のもとで、引数{es}に対する窓関数{f}（範囲：{r}、DISTINCT の指定：{b}）を変換した結果" := Tree.winCall d f b r es
 
 end Flowtract.Words
