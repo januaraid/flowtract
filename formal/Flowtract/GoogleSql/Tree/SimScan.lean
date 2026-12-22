@@ -410,7 +410,7 @@ def rowOut (w : World) (ρo : Row) (e : Core.Expr) (outer : Bool) (p : Option Co
   | none => Core.Den.unnestRow (e.eval w.env ρo.full) outer ρ
   | some p => (Core.Den.unnestRow (e.eval w.env ρo.full) outer ρ).filter fun ρ => (valOf w.env ρo ρ p).isTrue
 
-theorem array_sim {a : Expr} {e : Core.Expr} {hs : List Hoist} {q : Rel} {n : Nat} {l : List Asn} {t : Table} {res : Except Err (List Asn)}
+theorem array_sim {a : Expr} {e : Core.Expr} {hs : List Hoist} {q : Rel} {n : Nat} (hcn : n = cur.length) {l : List Asn} {t : Table} {res : Except Err (List Asn)}
     {c : Col} {off : Option Col} {on : Option Expr} {p : Option Core.Expr} {outer : Bool}
     (L : LSim M x o w db node ρo cur [a] [e] hs)
     (hd : ∀ d, some d ∈ cur → d.id ∉ c.id :: (off.map (·.id)).toList) (hn : ∀ d, off = some d → d.id ≠ c.id)
@@ -464,11 +464,11 @@ theorem array_sim {a : Expr} {e : Core.Expr} {hs : List Hoist} {q : Rel} {n : Na
     cases hk with
     | err hm h =>
       obtain ⟨zs, h1, h2, z, hz, h3⟩ := trace_error (cur := cur) hm (ev_one h)
-      obtain ⟨t', h4, h5⟩ := steps L n hq hc1.1 h2 (h1 ▸ hr)
+      obtain ⟨t', h4, h5⟩ := steps L hcn hq hc1.1 h2 (h1 ▸ hr)
       exact (trace_absurd h5 ⟨z, hz, h3⟩ fun ρ h e' he => by rw [List.mem_singleton.1 he]; exact fine h4 ρ h).elim
     | onErr hm h hk =>
       obtain ⟨zs, h1, h2, h3⟩ := trace_at (as := [a]) (ps := [some (_, .ok _)]) hm fun cur ρ hr => ⟨picked hr h, trivial⟩
-      obtain ⟨t', h4, h5⟩ := steps L n hq hc1.1 (fun z hz => h2 z hz cur) (h1 ▸ hr)
+      obtain ⟨t', h4, h5⟩ := steps L hcn hq hc1.1 (fun z hz => h2 z hz cur) (h1 ▸ hr)
       obtain ⟨i, hi⟩ := List.getElem?_of_mem h3
       obtain ⟨ρ, h6, h7, h8⟩ := Each.get h5 hi
       have hρ := List.mem_of_getElem? h6
@@ -476,7 +476,7 @@ theorem array_sim {a : Expr} {e : Core.Expr} {hs : List Hoist} {q : Rel} {n : Na
       cases h9
   | ok k =>
     obtain ⟨zs, parts, h1, h2, h3, rfl⟩ := unnest_trace hk
-    obtain ⟨t', h4, h5⟩ := steps L n hq hc1.1 (fun z hz => h2 z hz cur) (h1 ▸ hr)
+    obtain ⟨t', h4, h5⟩ := steps L hcn hq hc1.1 (fun z hz => h2 z hz cur) (h1 ▸ hr)
     have h6 := Each.comp (Each.flip h3) (Each.with_mem h5)
     refine ⟨_, t'.flatMap (rowOut w ρo e outer p), rfl, ?_, ?_⟩
     · cases p with

@@ -273,7 +273,7 @@ theorem array_real {h : Head} {i : Option Scan} {a : Expr} {c : Col} {off : Opti
       | some i => obtain ⟨l, h7, h8⟩ := RSSim.input hi hO h3; exact ⟨l, .some h7, h8⟩
       | none =>
         cases hi
-        obtain ⟨u0, v, h7, h8, h9⟩ := hoist_runs hs _ _ h3
+        obtain ⟨u0, v, h7, h8, h9⟩ := hoist_runs hs _ _ (fun u hu ρ hρ => by cases List.singleton_perm.1 (show ([[]] : Table).Perm u from hu); simp at hρ; simp [hρ]) h3
         have h7 : ([[]] : Table).Perm u0 := h7
         cases List.singleton_perm.1 h7
         match v, h8 with

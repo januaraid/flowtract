@@ -269,7 +269,7 @@ theorem winsConv_fresh {O : Outer} : ∀ {ws : List WinSpec} {ass : List (List C
   | _ :: _, [], _, _, _, _, h, _, _, _, _ => by simp [winsConv, bad] at h
 
 /-- The window functions of a scan. -/
-theorem analytic_sim {O : Outer} (hO : Sees O o ρo) {ws : List WinSpec} {ass : List (List Core.Expr)} {hs : List Hoist} {cur' : Slots} {q q' : Rel} {n : Nat}
+theorem analytic_sim {O : Outer} (hO : Sees O o ρo) {ws : List WinSpec} {ass : List (List Core.Expr)} {hs : List Hoist} {cur' : Slots} {q q' : Rel} {n : Nat} (hcn : n = cur.length)
     {l : List Asn} {t : Table} {res : Except Err (List Asn)}
     (L : LSim (meaning D w node) x o w db node ρo cur (ws.flatMap WinSpec.args) ass.flatten hs)
     (hl : Each (fun (f : WinSpec) es => es.length = f.args.length) ws ass)
@@ -277,7 +277,7 @@ theorem analytic_sim {O : Outer} (hO : Sees O o ρo) {ws : List WinSpec} {ass : 
     (hc : q'.DocClean w db node ρo) (hq : q.Doc w db node ρo t) (hr : Rows cur l t) (hk : Wins.Ev (meaning D w node) x o ws l res) :
     ∃ k t', res = .ok k ∧ q'.Doc w db node ρo t' ∧ Rows cur' k t' := by
   obtain ⟨zs, rfl, h1, h2⟩ := wins_trace (cur := cur) hk fun f hf c' h => winsConv_fresh hw f hf c' (List.mem_append.2 (.inl h))
-  obtain ⟨t', h3, h4⟩ := steps_tail L n hq (winsConv_clean hw hc) h1 hr
+  obtain ⟨t', h3, h4⟩ := steps_tail L hcn hq (winsConv_clean hw hc) h1 hr
   rcases h2 with ⟨r, e, z, hz, h2⟩ | h2
   · obtain ⟨ρ, hρ, _, h5⟩ := Each.of_mem (Each.flip h4) z hz
     obtain ⟨a, ha, h6⟩ := Each.of_mem (Each.all h5) _ h2

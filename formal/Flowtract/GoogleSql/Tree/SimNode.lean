@@ -71,12 +71,12 @@ theorem filter_node {p : Expr} {e : Core.Expr} {hs : List Hoist}
     | filter h3 h4 h5 =>
       obtain ⟨l, e', t, h6, h7, _⟩ := hi.ok hO hq h3
       cases e'
-      obtain ⟨k, t', e', h8, h9⟩ := filter_sim (hp hO).one hc h6 h7 h4
+      obtain ⟨k, t', e', h8, h9⟩ := filter_sim (by simp [slots]) (hp hO).one hc h6 h7 h4
       cases e'; exact ⟨_, rfl, _, h5, t', h8, h9⟩
     | filterErr h3 h4 =>
       obtain ⟨l, e', t, h6, h7, _⟩ := hi.ok hO hq h3
       cases e'
-      obtain ⟨k, t', e', _⟩ := filter_sim (hp hO).one hc h6 h7 h4
+      obtain ⟨k, t', e', _⟩ := filter_sim (by simp [slots]) (hp hO).one hc h6 h7 h4
       cases e'
     | input hm h3 =>
       obtain rfl := List.mem_singleton.1 hm
@@ -107,12 +107,12 @@ theorem project_node {cs : List (Col × Expr)} {es out : List Core.Expr} {hs : L
     | project h3 h4 h5 =>
       obtain ⟨l, e', t, h6, h7, _⟩ := hi.ok hO hq h3
       cases e'
-      obtain ⟨k, t', e', h8, h9⟩ := project_sim (L hO) (distinct_nodup.1 hn) hall (mapM_ok ho) hc h6 h7 h4
+      obtain ⟨k, t', e', h8, h9⟩ := project_sim (by simp [slots]) (L hO) (distinct_nodup.1 hn) hall (mapM_ok ho) hc h6 h7 h4
       cases e'; exact ⟨_, rfl, delivered h8 h9 h5⟩
     | projectErr h3 h4 =>
       obtain ⟨l, e', t, h6, h7, _⟩ := hi.ok hO hq h3
       cases e'
-      obtain ⟨k, t', e', _⟩ := project_sim (L hO) (distinct_nodup.1 hn) hall (mapM_ok ho) hc h6 h7 h4
+      obtain ⟨k, t', e', _⟩ := project_sim (by simp [slots]) (L hO) (distinct_nodup.1 hn) hall (mapM_ok ho) hc h6 h7 h4
       cases e'
     | input hm h3 =>
       obtain rfl := List.mem_singleton.1 hm
@@ -127,7 +127,7 @@ theorem aggregate_node {keys : List (Col × Expr)} {aggs : List (Col × Agg)} {k
   picked_node h1 h2 fun hO hc hv => by
     have hq := (hoist_clean hs _ _ hc.1).1
     obtain ⟨hlk, ys, rfl, hy, hp, L⟩ := L hO
-    have key := fun {l t res} (h6 : q.rel.Doc w db node _ t) (h7 : Rows (slots q.cols) l t) => agg_sim (res := res) hy hlk hp hd L hc h6 h7
+    have key := fun {l t res} (h6 : q.rel.Doc w db node _ t) (h7 : Rows (slots q.cols) l t) => agg_sim (res := res) (by simp [slots]) hy hlk hp hd L hc h6 h7
     cases hv with
     | aggregate h3 h4 h5 h6 h7 =>
       obtain ⟨l, e', t, h8, h9, _⟩ := hi.ok hO hq h3
@@ -159,12 +159,12 @@ theorem analytic_node {gs : List WinGroup} {ass : List (List Core.Expr)} {hs : L
     | analytic h3 h4 h5 =>
       obtain ⟨l, e', t, h6, h7, _⟩ := hi.ok hO hq h3
       cases e'
-      obtain ⟨k, t', e', h8, h9⟩ := analytic_sim hO (L hO) (hl hO) hw hc h6 h7 h4
+      obtain ⟨k, t', e', h8, h9⟩ := analytic_sim hO (by simp [slots]) (L hO) (hl hO) hw hc h6 h7 h4
       cases e'; exact ⟨_, rfl, _, h5, t', h8, h9⟩
     | analyticErr h3 h4 =>
       obtain ⟨l, e', t, h6, h7, _⟩ := hi.ok hO hq h3
       cases e'
-      obtain ⟨k, t', e', _⟩ := analytic_sim hO (L hO) (hl hO) hw hc h6 h7 h4
+      obtain ⟨k, t', e', _⟩ := analytic_sim hO (by simp [slots]) (L hO) (hl hO) hw hc h6 h7 h4
       cases e'
     | input hm h3 =>
       obtain rfl := List.mem_singleton.1 hm
@@ -381,11 +381,11 @@ theorem array_node {h : Head} {i : Option Scan} {a : Expr} {c : Col} {off : Opti
     cases hv with
     | array h3 h4 h5 =>
       obtain ⟨t, h6, h7⟩ := input h3
-      obtain ⟨k, t', e', h8, h9⟩ := array_sim (ha hO).one hd3 hd4 (hon hO) hc h6 h7 h4
+      obtain ⟨k, t', e', h8, h9⟩ := array_sim (by simp [slots]) (ha hO).one hd3 hd4 (hon hO) hc h6 h7 h4
       cases e'; exact ⟨_, rfl, _, h5, t', h8, h9⟩
     | arrayErr h3 h4 =>
       obtain ⟨t, h6, h7⟩ := input h3
-      obtain ⟨k, t', e', _⟩ := array_sim (ha hO).one hd3 hd4 (hon hO) hc h6 h7 h4
+      obtain ⟨k, t', e', _⟩ := array_sim (by simp [slots]) (ha hO).one hd3 hd4 (hon hO) hc h6 h7 h4
       cases e'
     | input hm h3 =>
       cases i with

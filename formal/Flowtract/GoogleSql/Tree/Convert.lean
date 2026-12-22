@@ -92,15 +92,18 @@ abbrev Slots := List (Option Col)
 
 /-- What an operator below the expression has to compute first. It appends one column.
 
-意味: 式の中のサブクエリか外部呼び出し。下に置く演算になり、その値の列を 1 つ足す。 -/
+意味: 式の中のサブクエリか外部呼び出し。下に置く演算になり、その値の列を 1 つ足す。`value` は、サブクエリの中から見える列にするために、
+先に計算しておく式。 -/
 inductive Hoist where
   | sub (k : Core.SubKind) (q : Rel)
   | call (f : Callee) (args : List Core.Expr)
+  | value (e : Core.Expr)
 
 def Hoist.over (h : Hoist) (n : Nat) (q : Rel) : Rel :=
   match h with
   | .sub k s => .apply k n s q
   | .call f as => .call f [] as q
+  | .value e => .project ((List.range n).map .col ++ [e]) q
 
 /-- The hoisted operators over `q`, which has `n` columns. -/
 def hoist : List Hoist → Nat → Rel → Rel
