@@ -3,11 +3,10 @@ import Flowtract.Translate.Delivered
 import Flowtract.GoogleSql.Core.Established
 
 /-!
-# Flowtract.Verify.Goals — the proof goals over the core
+# Flowtract.Verify — the proof goals of a run
 
 The propositions an author proves and the kernel checks, stated over the relational core
-(`Flowtract.GoogleSql.Core`). They are to replace the goals of `Flowtract.Verify`, which speak
-about the one-table model; until then the names live in `Flowtract`.
+(`Flowtract.GoogleSql.Core`).
 
 * `Verify.Model` — what the conversion of this run gives: the target, the declared input tables,
   the data of the contracts the closure calls, and the closure. A contract contains propositions,
@@ -191,6 +190,10 @@ def Model.run (m : Model) (E : RunWorld) (db : Database) (st : Nat → Step) : G
 def postGoal (m : Model) (all : List GoogleSql.Core.Contract) (rd : ReqDef) (as : List AssumptionDef) : Prop :=
   ∀ E db st, Runs m all as E db st → (m.run E db st).ok = true → rd.post db (m.run E db st).rows
 
+/-- 意味: 成功の保証の証明目標。対象になるどの実行にも起こりうるエラーが無く、できあがった対象は要件の文の条件を満たす。 -/
+def successGoal (m : Model) (all : List GoogleSql.Core.Contract) (rd : ReqDef) (as : List AssumptionDef) : Prop :=
+  ∀ E db st, Runs m all as E db st → (m.run E db st).errs = [] ∧ rd.post db (m.run E db st).rows
+
 /-- 題名: 対象になるどの実行でも、エラーは起こりえず、実行は成功する
 
 意味: 正常実行の証明目標。対象になるどの実行にも、起こりうるエラーが無い。このとき実行は成功する（`runGoal.ok`）。
@@ -247,6 +250,11 @@ theorem goals_iff : runGoal m all as ∧ postGoal m all rd as ↔
   · intro h
     exact ⟨fun E db st hr => (h E db hr.world hr.input.1.fits hr.input.1.required hr.input st hr.sizes).1,
       fun E db st hr _ => (h E db hr.world hr.input.1.fits hr.input.1.required hr.input st hr.sizes).2⟩
+
+/-- 題名: 成功の保証は、同じ前提のもとでの正常実行と事後条件がともに成り立つことである -/
+theorem successGoal_iff : successGoal m all rd as ↔ runGoal m all as ∧ postGoal m all rd as :=
+  ⟨fun h => ⟨fun E db st hr => (h E db st hr).1, fun E db st hr _ => (h E db st hr).2⟩,
+   fun ⟨h1, h2⟩ E db st hr => ⟨h1 E db st hr, h2 E db st hr (h1.ok hr)⟩⟩
 
 theorem satGoal_iff : satGoal m all as ↔ Closure.Witness (m.decls all) m.required m.nodes m.target (assumeOf m as) :=
   ⟨fun ⟨E, db, st, h⟩ => ⟨E, db, st, h.world, h.input.1.fits, h.input.1.required, h.input, h.sizes⟩,
