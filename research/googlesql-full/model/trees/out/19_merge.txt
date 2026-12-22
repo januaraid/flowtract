@@ -1,0 +1,75 @@
+resolved_statement
+  resolved_merge_stmt_node
+    table_scan
+      column_list: #1 customer_id INT64
+      column_list: #2 country STRING
+      table { name: "p.raw.customers" full_name: "p.raw.customers" }
+      column_index_list: 0
+      column_index_list: 1
+      alias: "T"
+    column_access_list: READ_WRITE
+    column_access_list: WRITE
+    from_scan
+      resolved_project_scan_node
+        column_list: #10 customer_id INT64
+        column_list: #9 country STRING
+        input_scan
+          resolved_aggregate_scan_base_node
+            resolved_aggregate_scan_node
+              column_list: #10 customer_id INT64
+              column_list: #9 country STRING
+              input_scan
+                resolved_table_scan_node
+                  column_list: #3 order_id INT64
+                  column_list: #4 customer_id INT64
+                  column_list: #5 amount INT64
+                  column_list: #6 status STRING
+                  column_list: #7 ordered_on DATE
+                  column_list: #8 updated_at TIMESTAMP
+                  table { name: "p.raw.orders" full_name: "p.raw.orders" }
+                  column_index_list: 0
+                  column_index_list: 1
+                  column_index_list: 2
+                  column_index_list: 3
+                  column_index_list: 4
+                  column_index_list: 5
+                  alias: ""
+              group_by_list
+                column: #10 customer_id INT64
+                expr { resolved_column_ref_node { type: INT64 column: #4 customer_id INT64 } }
+              aggregate_list
+                resolved_computed_column_impl_node
+                  resolved_computed_column_node
+                    column: #9 country STRING
+                    expr
+                      resolved_function_call_base_node
+                        resolved_non_scalar_function_call_base_node
+                          resolved_aggregate_function_call_node
+                            type: STRING
+                            function { name: "GoogleSQL:any_value" }
+                            signature_id: 1400
+                            argument_list { resolved_column_ref_node { type: STRING column: #6 status STRING } }
+                            distinct: false
+                            null_handling_modifier: DEFAULT_NULL_HANDLING
+    merge_expr
+      resolved_function_call_base_node
+        resolved_function_call_node
+          type: BOOL
+          function { name: "GoogleSQL:$equal" }
+          signature_id: 42
+          argument_list { resolved_column_ref_node { type: INT64 column: #1 customer_id INT64 } }
+          argument_list { resolved_column_ref_node { type: INT64 column: #10 customer_id INT64 } }
+    when_clause_list
+      match_type: MATCHED
+      action_type: UPDATE
+      update_item_list
+        target { resolved_column_ref_node { type: STRING column: #2 country STRING } }
+        set_value { value { resolved_column_ref_node { type: STRING column: #9 country STRING } } }
+    when_clause_list
+      match_type: NOT_MATCHED_BY_TARGET
+      action_type: INSERT
+      insert_column_list: #1 customer_id INT64
+      insert_column_list: #2 country STRING
+      insert_row
+        value_list { value { resolved_column_ref_node { type: INT64 column: #10 customer_id INT64 } } }
+        value_list { value { resolved_column_ref_node { type: STRING column: #9 country STRING } } }

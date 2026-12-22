@@ -1,0 +1,1 @@
+SELECT o.order_id, (SELECT c.country FROM `p.raw.customers` c WHERE c.customer_id = o.customer_id) AS country, o.customer_id IN (SELECT customer_id FROM `p.raw.customers`) AS known FROM `p.raw.orders` o

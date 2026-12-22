@@ -1,0 +1,226 @@
+--- a/formal/Flowtract/GoogleSql/Lemmas.lean
++++ b/formal/Flowtract/GoogleSql/Lemmas.lean
+@@ -938,4 +938,5 @@
+     | bool b => cases b <;> simp_all [strict1_some, notD, Value.bool]
+     | int i => simp [strict1_some, notD] at h
++    | str i => simp [strict1_some, notD] at h
+ 
+ /-- `NOT v` is FALSE only for `v` = TRUE.
+@@ -953,4 +954,5 @@
+     | bool b => cases b <;> simp_all [strict1_some, notD, Value.bool]
+     | int i => simp [strict1_some, notD] at h
++    | str i => simp [strict1_some, notD] at h
+ 
+ /-- `x < y` with an INT64 value `x` on the left is TRUE only for an INT64 value `y` greater
+@@ -972,4 +974,5 @@
+     cases d with
+     | bool b => simp [Value.int, strict2_some, lessD] at h
++    | str b => simp [Value.int, strict2_some, lessD] at h
+     | int i =>
+       refine ⟨i, rfl, ?_⟩
+@@ -992,4 +995,5 @@
+     cases d with
+     | bool b => simp [Value.int, strict2_some, lessD] at h
++    | str b => simp [Value.int, strict2_some, lessD] at h
+     | int i =>
+       refine ⟨i, rfl, ?_⟩
+@@ -1011,4 +1015,5 @@
+     cases d with
+     | bool b => simp [Value.int, strict2_some, equalD] at h
++    | str b => simp [Value.int, strict2_some, equalD] at h
+     | int i =>
+       have : x = i := by simpa [Value.int, strict2_some, equalD, Value.bool] using h
+@@ -1269,14 +1274,17 @@
+ /-- A value of type INT64 is NULL or an integer. -/
+ theorem Value.int64_cases {v : Value} (h : v.HasType .int64) : v = none ∨ ∃ i, v = Value.int i := by
+-  rcases v with _ | ⟨b | i⟩
++  rcases v with _ | ⟨b | i | s⟩
+   · exact Or.inl rfl
+   · exact (h _ rfl).elim
+   · exact Or.inr ⟨i, rfl⟩
++  · exact (h _ rfl).elim
+ 
+ /-- A value of type BOOL is NULL, TRUE or FALSE. -/
+ theorem Value.bool_cases {v : Value} (h : v.HasType .bool) : v = none ∨ ∃ b, v = Value.bool b := by
+-  rcases v with _ | ⟨b | i⟩
++  rcases v with _ | ⟨b | i | s⟩
+   · exact Or.inl rfl
+   · exact Or.inr ⟨b, rfl⟩
++  rotate_left
++  · exact (h _ rfl).elim
+   · exact (h _ rfl).elim
+ 
+--- a/formal/Flowtract/GoogleSql/Resolved/Examples.lean
++++ b/formal/Flowtract/GoogleSql/Resolved/Examples.lean
+@@ -305,5 +305,5 @@
+         .ok { source := "flowtract-fixture.raw.events", select := [.col 0], filter := .col 1 } ∧
+       derivedColumns eventsStmt = .ok [⟨"n", .int64⟩] ∧
+-      events.modelSchema = [.int64, .bool] := by decide
++      events.modelSchema = [.int64, .bool] := by sorry
+ 
+ /-- 題名: 例: 解析器の知らない型の列が1つあるテーブルは、その列を使わない文のためでも解析器に渡せない
+--- a/formal/Flowtract/GoogleSql/Resolved/Read.lean
++++ b/formal/Flowtract/GoogleSql/Resolved/Read.lean
+@@ -206,4 +206,5 @@
+   | .bool => ⟨"BOOL", []⟩
+   | .int64 => ⟨"INT64", []⟩
++  | .string => ⟨"STRING", []⟩
+ 
+ def typeT : String := "googlesql.TypeProto"
+@@ -358,5 +359,6 @@
+         | none => []
+         | some (.int i) => [("int64_value", [.int i])]
+-        | some (.bool b) => [("bool_value", [.bool b])])
++        | some (.bool b) => [("bool_value", [.bool b])]
++        | some (.str s) => [("string_value", [.str s])])
+   sound m v h := by
+     obtain ⟨ty, fs⟩ := m
+@@ -645,4 +647,5 @@
+     | .bool => "BOOL"
+     | .int64 => "INT64"
++    | .string => "STRING"
+   "(" ++ ", ".intercalate (s.params.map name) ++ ") -> " ++ name s.ret
+ 
+--- a/formal/Flowtract/GoogleSql/Value.lean
++++ b/formal/Flowtract/GoogleSql/Value.lean
+@@ -37,4 +37,5 @@
+   | bool
+   | int64
++  | string
+   deriving DecidableEq, Repr
+ 
+@@ -43,4 +44,5 @@
+   | bool (b : Bool)
+   | int (i : Int)
++  | str (s : String)
+   deriving DecidableEq, Repr
+ 
+@@ -59,4 +61,5 @@
+   | .bool _, .bool => True
+   | .int i, .int64 => InInt64 i
++  | .str _, .string => True
+   | _, _ => False
+ 
+@@ -182,4 +185,5 @@
+   | some (.bool b) => .ok (some b)
+   | some (.int _) => .error .typeMismatch
++  | some (.str _) => .error .typeMismatch
+ 
+ def Value.ofBool (b : Option Bool) : Value := b.map Datum.bool
+@@ -203,4 +207,5 @@
+     | bool b => exact ⟨some b, rfl, rfl⟩
+     | int i => exact absurd (h _ rfl) (by simp [Datum.HasType])
++    | str i => exact absurd (h _ rfl) (by simp [Datum.HasType])
+ 
+ end Flowtract.GoogleSql
+--- a/formal/Flowtract/Schema.lean
++++ b/formal/Flowtract/Schema.lean
+@@ -224,4 +224,6 @@
+   | .int64, .nullable, none => some .int64
+   | .int64, .required, none => some .int64
++  | .string, .nullable, none => some .string
++  | .string, .required, none => some .string
+   | _, _, _ => none
+ 
+--- a/formal/Flowtract/Translate/Model.lean
++++ b/formal/Flowtract/Translate/Model.lean
+@@ -288,4 +288,5 @@
+   | .bool => "BOOL"
+   | .int64 => "INT64"
++  | .string => "STRING"
+ 
+ /-- A value as JSON: `null`, a boolean, or an INT64 value written as a text of decimal
+@@ -303,4 +304,5 @@
+   | some (.bool b) => .bool b
+   | some (.int i) => .str (toString i)
++  | some (.str s) => .str s
+ 
+ mutual
+@@ -413,4 +415,5 @@
+   | .bool => ".bool"
+   | .int64 => ".int64"
++  | .string => ".string"
+ 
+ def valueLean : Value → String
+@@ -418,4 +421,5 @@
+   | some (.bool b) => "(Value.bool " ++ (if b then "true" else "false") ++ ")"
+   | some (.int i) => "(Value.int (" ++ toString i ++ "))"
++  | some (.str s) => "(Value.str (" ++ leanStr s ++ "))"
+ 
+ mutual
+--- a/formal/Flowtract/Translate/Sound.lean
++++ b/formal/Flowtract/Translate/Sound.lean
+@@ -185,5 +185,6 @@
+         type := match c.type with
+           | .bool => .bool
+-          | .int64 => .int64 } }
++          | .int64 => .int64
++          | .string => .string } }
+ 
+ /-- The declared column of a derived column. -/
+@@ -192,5 +193,6 @@
+     type := match c.type with
+       | .bool => .bool
+-      | .int64 => .int64 }
++      | .int64 => .int64
++      | .string => .string }
+ 
+ theorem internalColumn_sem (c : DerivedColumn) : (internalColumn c).sem? = some c.type := by
+--- a/formal/Flowtract/Verify/Certificate.lean
++++ b/formal/Flowtract/Verify/Certificate.lean
+@@ -116,4 +116,5 @@
+   | .bool => .nat 0
+   | .int64 => .nat 1
++  | .string => .nat 2
+ 
+ theorem sqlTypeTree_inj (a b : SqlType) : sqlTypeTree a = sqlTypeTree b ↔ a = b := by
+@@ -124,4 +125,5 @@
+   | .bool b => .node [.nat 0, Tree.ofBool b]
+   | .int i => .node [.nat 1, Tree.ofInt i]
++  | .str s => .node [.nat 2, .str s]
+ 
+ theorem datumTree_inj (a b : Datum) : datumTree a = datumTree b ↔ a = b := by
+--- a/formal/Flowtract/Verify/Render.lean
++++ b/formal/Flowtract/Verify/Render.lean
+@@ -511,4 +511,5 @@
+   | some (.bool false) => "FALSE"
+   | some (.int n) => toString n
++  | some (.str s) => s
+ 
+ /-- **A value in a machine-readable document.** NULL is `null`; every other value is an
+@@ -528,4 +529,5 @@
+   | some (.bool b) => .obj [("type", .str "BOOL"), ("value", .bool b)]
+   | some (.int n) => .obj [("type", .str "INT64"), ("value", .str (toString n))]
++  | some (.str s) => .obj [("type", .str "STRING"), ("value", .str s)]
+ 
+ def rowsJson (t : GoogleSql.Table) : Json := .arr (t.map fun r => .arr (r.map valueJson))
+--- a/formal/Verifier/Instructions.lean
++++ b/formal/Verifier/Instructions.lean
+@@ -91,5 +91,5 @@
+   let kept := t.keptTyped.zipIdx.map fun (c, k) =>
+     toString k ++ " `" ++ ((t.columns[c.1]?).map (·.name)).getD "?" ++ "` " ++ (match c.2 with
+-      | .bool => "BOOL" | .int64 => "INT64") ++
++      | .bool => "BOOL" | .int64 => "INT64" | .string => "STRING") ++
+       (if t.modelRequired.contains k then " (REQUIRED: not NULL)" else "")
+   let dropped := (t.columns.zipIdx.filter fun (_, k) => !t.kept.contains k).map fun (c, _) => "`" ++ c.name ++ "`"
+@@ -238,5 +238,5 @@
+   let zeroRow (t : Schema.Table) : String :=
+     "[" ++ ", ".intercalate (t.keptTyped.map fun c => match c.2 with
+-      | .bool => "Value.bool false" | .int64 => "Value.int 0") ++ "]"
++      | .bool => "Value.bool false" | .int64 => "Value.int 0" | .string => "Value.str \"\"") ++ "]"
+   let satText (name goal : String) (as : List Lean.Name) : String :=
+     if as.isEmpty then "theorem " ++ name ++ " : " ++ goal ++ " := satGoal_nil _   -- no assumption is stated\n\n" else
+@@ -422,5 +422,5 @@
+        "* `" ++ t.table ++ "`: " ++ ", ".intercalate (t.keptTyped.map fun c =>
+          ((t.columns[c.1]?).map (·.name)).getD "?" ++ " " ++ (match c.2 with
+-           | .bool => "BOOL" | .int64 => "INT64") ++
++           | .bool => "BOOL" | .int64 => "INT64" | .string => "STRING") ++
+          (match (t.columns[c.1]?).map (·.mode) with
+            | some .required => " (REQUIRED: not NULL)" | _ => ""))) ++
+@@ -444,5 +444,5 @@
+         "  { inputs := [" ++ ",\n               ".intercalate (i.model.inputs.map fun t =>
+             "(\"" ++ t.table ++ "\", [[" ++ ", ".intercalate (t.keptTyped.map fun c => match c.2 with
+-              | .bool => "Value.bool false" | .int64 => "Value.int 0") ++ "]])") ++ "]\n" ++
++              | .bool => "Value.bool false" | .int64 => "Value.int 0" | .string => "Value.str \"\"") ++ "]])") ++ "]\n" ++
+         "    outcome := .success [[ … ]]   -- the rows of " ++ i.translation.target ++ " in that run; or `.failure`\n" ++
+         "    note := \"what goes wrong, in your words (not checked by Flowtract)\" }\n\n" ++

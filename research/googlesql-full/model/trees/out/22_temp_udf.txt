@@ -1,0 +1,135 @@
+resolved_statement
+  resolved_query_stmt_node
+    output_column_list { name: "a" column: #8 a ARRAY<INT64> }
+    output_column_list { name: "b" column: #9 b STRING }
+    output_column_list { name: "c" column: #10 c INT64 }
+    output_column_list { name: "d" column: #11 d INT64 }
+    query
+      resolved_project_scan_node
+        column_list: #8 a ARRAY<INT64>
+        column_list: #9 b STRING
+        column_list: #10 c INT64
+        column_list: #11 d INT64
+        expr_list
+          column: #8 a ARRAY<INT64>
+          expr
+            resolved_subquery_expr_node
+              type: ARRAY<INT64>
+              subquery_type: ARRAY
+              in_collation {  }
+              subquery
+                resolved_project_scan_node
+                  column_list: #5 $col1 INT64
+                  expr_list
+                    column: #5 $col1 INT64
+                    expr
+                      resolved_function_call_base_node
+                        resolved_function_call_node
+                          type: INT64
+                          function { name: "GoogleSQL:$add" }
+                          signature_id: 4
+                          argument_list { resolved_column_ref_node { type: INT64 column: #4 x INT64 } }
+                          argument_list { resolved_literal_node { type: INT64 value { type: INT64 value { int64_value: 1 } } } }
+                  input_scan
+                    resolved_filter_scan_node
+                      column_list: #4 x INT64
+                      input_scan
+                        resolved_array_scan_node
+                          column_list: #4 x INT64
+                          array_expr_list
+                            resolved_literal_node
+                              type: ARRAY<INT64>
+                              value
+                                type: ARRAY<INT64>
+                                value { array_value { element { int64_value: 1 } element { int64_value: 2 } element { int64_value: 3 } } }
+                          element_column_list: #4 x INT64
+                          is_outer: false
+                      filter_expr
+                        resolved_function_call_base_node
+                          resolved_function_call_node
+                            type: BOOL
+                            function { name: "GoogleSQL:$greater" }
+                            signature_id: 107
+                            argument_list { resolved_column_ref_node { type: INT64 column: #4 x INT64 } }
+                            argument_list { resolved_literal_node { type: INT64 value { type: INT64 value { int64_value: 1 } } } }
+        expr_list
+          column: #9 b STRING
+          expr
+            resolved_get_struct_field_node
+              type: STRING
+              expr
+                resolved_literal_node
+                  type: STRUCT<p INT64, q STRING>
+                  value
+                    type: STRUCT<p INT64, q STRING>
+                    value { struct_value { field { int64_value: 1 } field { string_value: "x" } } }
+              field_idx: 1
+              field_expr_is_positional: false
+        expr_list
+          column: #10 c INT64
+          expr
+            resolved_function_call_base_node
+              resolved_function_call_node
+                type: INT64
+                function { name: "GoogleSQL:$safe_array_at_offset" }
+                signature_id: 239
+                argument_list
+                  resolved_literal_node
+                    type: ARRAY<INT64>
+                    value { type: ARRAY<INT64> value { array_value { element { int64_value: 1 } element { int64_value: 2 } } } }
+                argument_list { resolved_literal_node { type: INT64 value { type: INT64 value { int64_value: 5 } } } }
+        expr_list
+          column: #11 d INT64
+          expr
+            resolved_subquery_expr_node
+              type: INT64
+              subquery_type: SCALAR
+              parameter_list { type: ARRAY<STRUCT<sku STRING, qty INT64>> column: #2 items ARRAY<STRUCT<sku STRING, qty INT64>> }
+              in_collation {  }
+              subquery
+                resolved_project_scan_node
+                  column_list: #7 $agg1 INT64
+                  input_scan
+                    resolved_aggregate_scan_base_node
+                      resolved_aggregate_scan_node
+                        column_list: #7 $agg1 INT64
+                        input_scan
+                          resolved_array_scan_node
+                            column_list: #6 i STRUCT<sku STRING, qty INT64>
+                            array_expr_list
+                              resolved_column_ref_node
+                                type: ARRAY<STRUCT<sku STRING, qty INT64>>
+                                column: #2 items ARRAY<STRUCT<sku STRING, qty INT64>>
+                                is_correlated: true
+                            element_column_list: #6 i STRUCT<sku STRING, qty INT64>
+                            is_outer: false
+                        aggregate_list
+                          resolved_computed_column_impl_node
+                            resolved_computed_column_node
+                              column: #7 $agg1 INT64
+                              expr
+                                resolved_function_call_base_node
+                                  resolved_non_scalar_function_call_base_node
+                                    resolved_aggregate_function_call_node
+                                      type: INT64
+                                      function { name: "GoogleSQL:sum" }
+                                      signature_id: 1410
+                                      argument_list
+                                        resolved_get_struct_field_node
+                                          type: INT64
+                                          expr
+                                            resolved_column_ref_node { type: STRUCT<sku STRING, qty INT64> column: #6 i STRUCT<sku STRING, qty INT64> }
+                                          field_idx: 1
+                                          field_expr_is_positional: false
+                                      distinct: false
+                                      null_handling_modifier: DEFAULT_NULL_HANDLING
+        input_scan
+          resolved_table_scan_node
+            column_list: #1 basket_id INT64
+            column_list: #2 items ARRAY<STRUCT<sku STRING, qty INT64>>
+            column_list: #3 tags ARRAY<STRING>
+            table { name: "p.raw.baskets" full_name: "p.raw.baskets" }
+            column_index_list: 0
+            column_index_list: 1
+            column_index_list: 2
+            alias: "b"

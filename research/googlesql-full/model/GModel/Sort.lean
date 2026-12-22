@@ -1,0 +1,147 @@
+import GModel.Fn
+
+/-!
+# Order of values and a sort the kernel can run
+
+GoogleSQL orders NULL before every value (ascending), FALSE before TRUE, strings by code
+points. ARRAY and STRUCT are not orderable; here they are put after everything else and are
+equal to one another, so that the relation is total. A faithful conversion refuses them.
+-/
+
+namespace GModel
+
+/-- A key that orders the values: kind, number, text. -/
+def Val.key : Val → Nat × Int × String
+  | .null => (0, 0, "")
+  | .bool b => (1, if b then 1 else 0, "")
+  | .int i => (2, i, "")
+  | .date d => (3, d, "")
+  | .str s => (4, 0, s)
+  | .arr _ | .struct _ => (5, 0, "")
+
+/-- `a ≤ b` in ascending order, NULL first. -/
+def Val.le (a b : Val) : Bool :=
+  let (k, i, s) := a.key
+  let (k', i', s') := b.key
+  decide (k < k') || (decide (k = k') && (decide (i < i') || (decide (i = i') && decide (s ≤ s'))))
+
+theorem Val.le_total (a b : Val) : a.le b = true ∨ b.le a = true := by
+  simp only [Val.le, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+  have : a.key.2.2 ≤ b.key.2.2 ∨ b.key.2.2 ≤ a.key.2.2 := Std.le_total
+  grind
+
+theorem Val.le_trans {a b c : Val} (h : a.le b = true) (h' : b.le c = true) : a.le c = true := by
+  simp only [Val.le, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at *
+  have : a.key.2.2 ≤ b.key.2.2 → b.key.2.2 ≤ c.key.2.2 → a.key.2.2 ≤ c.key.2.2 := Std.le_trans
+  grind
+
+/-- One order key: descending or not. A larger value first means NULL last. -/
+structure Dir where
+  desc : Bool
+
+def keyLe (d : Dir) (a b : Val) : Bool := if d.desc then b.le a else a.le b
+
+/-- Lexicographic order of key lists; keys that are equal in the order go on to the next. -/
+def keysLe : List Dir → List Val → List Val → Bool
+  | d :: ds, a :: as, b :: bs => keyLe d a b && (!keyLe d b a || keysLe ds as bs)
+  | _, _, _ => true
+
+theorem keyLe_total (d : Dir) (a b : Val) : keyLe d a b = true ∨ keyLe d b a = true := by
+  unfold keyLe; split
+  · exact Val.le_total b a
+  · exact Val.le_total a b
+
+theorem keyLe_trans {d : Dir} {a b c : Val} (h : keyLe d a b = true) (h' : keyLe d b c = true) :
+    keyLe d a c = true := by
+  unfold keyLe at *; split
+  · rename_i hd; simp only [hd, ↓reduceIte] at h h'; exact Val.le_trans h' h
+  · rename_i hd; simp only [hd] at h h'; exact Val.le_trans h h'
+
+theorem keysLe_total : ∀ (ds : List Dir) (a b : List Val), keysLe ds a b = true ∨ keysLe ds b a = true
+  | [], _, _ => by simp [keysLe]
+  | _ :: _, [], _ => by simp [keysLe]
+  | _ :: _, _ :: _, [] => by simp [keysLe]
+  | d :: ds, a :: as, b :: bs => by
+    have h1 := keyLe_total d a b
+    have h2 := keysLe_total ds as bs
+    simp only [keysLe, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true']
+    cases h : keyLe d a b <;> cases h' : keyLe d b a <;> simp_all
+
+/-- Transitivity holds for key lists of the length of the directions (the shape a window has). -/
+theorem keysLe_trans : ∀ {ds : List Dir} {a b c : List Val},
+    a.length = ds.length → b.length = ds.length → c.length = ds.length →
+    keysLe ds a b = true → keysLe ds b c = true → keysLe ds a c = true
+  | [], _, _, _, _, _, _, _, _ => by simp [keysLe]
+  | d :: ds, a :: as, b :: bs, c :: cs, ha, hb, hc, h, h' => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at ha hb hc
+    simp only [keysLe, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at *
+    refine ⟨keyLe_trans h.1 h'.1, ?_⟩
+    by_cases hca : keyLe d c a = true
+    · have hba : keyLe d b a = true := keyLe_trans h'.1 hca
+      have hcb : keyLe d c b = true := keyLe_trans hca h.1
+      right
+      refine keysLe_trans ha hb hc ?_ ?_
+      · rcases h.2 with h2 | h2
+        · rw [hba] at h2; cases h2
+        · exact h2
+      · rcases h'.2 with h2 | h2
+        · rw [hcb] at h2; cases h2
+        · exact h2
+    · left; simpa using hca
+
+/-! ## Insertion sort (structural recursion: the kernel computes it) -/
+
+variable {α : Type}
+
+def insertBy (le : α → α → Bool) (x : α) : List α → List α
+  | [] => [x]
+  | y :: ys => if le x y then x :: y :: ys else y :: insertBy le x ys
+
+def sortBy (le : α → α → Bool) : List α → List α
+  | [] => []
+  | x :: xs => insertBy le x (sortBy le xs)
+
+theorem insertBy_perm (le : α → α → Bool) (x : α) : ∀ l, (insertBy le x l).Perm (x :: l)
+  | [] => .refl _
+  | y :: ys => by
+    unfold insertBy; split
+    · exact .refl _
+    · exact ((insertBy_perm le x ys).cons y).trans (.swap x y ys)
+
+theorem sortBy_perm (le : α → α → Bool) : ∀ l, (sortBy le l).Perm l
+  | [] => .refl _
+  | x :: xs => (insertBy_perm le x _).trans ((sortBy_perm le xs).cons x)
+
+theorem insertBy_sorted {le : α → α → Bool} (P : α → Prop)
+    (total : ∀ a b, le a b = true ∨ le b a = true)
+    (trans : ∀ a b c, P a → P b → P c → le a b = true → le b c = true → le a c = true)
+    {x : α} (hx : P x) : ∀ {l : List α}, (∀ a ∈ l, P a) → l.Pairwise (fun a b => le a b = true) →
+      (insertBy le x l).Pairwise (fun a b => le a b = true)
+  | [], _, _ => List.pairwise_singleton _ _
+  | y :: ys, hl, hs => by
+    have hy := hl y List.mem_cons_self
+    have hs' := List.pairwise_cons.1 hs
+    unfold insertBy; split
+    · rename_i hxy
+      refine List.pairwise_cons.2 ⟨fun a ha => ?_, hs⟩
+      rcases List.mem_cons.1 ha with rfl | ha
+      · exact hxy
+      · exact trans _ _ _ hx hy (hl a (List.mem_cons_of_mem _ ha)) hxy (hs'.1 a ha)
+    · rename_i hxy
+      refine List.pairwise_cons.2 ⟨fun a ha => ?_,
+        insertBy_sorted P total trans hx (fun a ha => hl a (List.mem_cons_of_mem _ ha)) hs'.2⟩
+      rcases List.mem_cons.1 ((insertBy_perm le x ys).mem_iff.1 ha) with rfl | ha
+      · exact (total _ _).resolve_left hxy
+      · exact hs'.1 a ha
+
+theorem sortBy_sorted {le : α → α → Bool} (P : α → Prop)
+    (total : ∀ a b, le a b = true ∨ le b a = true)
+    (trans : ∀ a b c, P a → P b → P c → le a b = true → le b c = true → le a c = true) :
+    ∀ {l : List α}, (∀ a ∈ l, P a) → (sortBy le l).Pairwise (fun a b => le a b = true)
+  | [], _ => .nil
+  | _ :: xs, h =>
+    insertBy_sorted P total trans (h _ List.mem_cons_self)
+      (fun a ha => h a (List.mem_cons_of_mem _ ((sortBy_perm le xs).mem_iff.1 ha)))
+      (sortBy_sorted P total trans fun a ha => h a (List.mem_cons_of_mem _ ha))
+
+end GModel

@@ -1,0 +1,4 @@
+lake env leanchecker <the 30 modules of GModel, Bridge, Cases, Candidates>
+exit 0, 43 s (one run, Windows x86_64, Lean 4.36.0, after lake build). Neither --fresh nor nanoda was run.
+lake env lean Tools/Axioms.lean
+exit 0, 2909 declarations, 1316 of them theorems

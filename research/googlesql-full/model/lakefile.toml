@@ -1,0 +1,41 @@
+name = "googlesql-full-model"
+version = "0.1.0"
+defaultTargets = ["GModel", "Bridge", "Candidates", "Cases"]
+leanOptions = { autoImplicit = false, relaxedAutoImplicit = false }
+
+# Research prototype (study of the base model for a wider range of GoogleSQL). Not product code.
+# It reads definitions of formal/ to compare with them; nothing in formal/ or the product depends on it.
+[[require]]
+name = "flowtract-formal"
+path = "../../../formal"
+
+[[lean_lib]]
+name = "GModel"
+globs = ["GModel.+"]
+
+# The present model of formal/ inside the research model.
+[[lean_lib]]
+name = "Bridge"
+globs = ["Bridge.+"]
+
+[[lean_lib]]
+name = "Candidates"
+globs = ["Candidates.+"]
+
+[[lean_lib]]
+name = "Cases"
+globs = ["Cases.+"]
+
+[[lean_lib]]
+name = "Tools"
+globs = ["Tools.+"]
+
+# Writes requests for the pinned analyzer module and prints its answers (see README).
+[[lean_exe]]
+name = "trees"
+root = "Tools.Trees"
+
+# Writes the outcomes the model permits for the comparison queries (see README).
+[[lean_exe]]
+name = "expected"
+root = "Tools.Expected"

@@ -1,0 +1,157 @@
+resolved_statement
+  resolved_query_stmt_node
+    output_column_list { name: "a" column: #7 a INT64 }
+    output_column_list { name: "b" column: #8 b INT64 }
+    output_column_list { name: "c" column: #9 c INT64 }
+    output_column_list { name: "d" column: #10 d INT64 }
+    output_column_list { name: "e" column: #11 e DOUBLE }
+    output_column_list { name: "f" column: #12 f INT64 }
+    output_column_list { name: "g" column: #13 g INT64 }
+    output_column_list { name: "h" column: #14 h INT64 }
+    query
+      resolved_project_scan_node
+        column_list: #7 a INT64
+        column_list: #8 b INT64
+        column_list: #9 c INT64
+        column_list: #10 d INT64
+        column_list: #11 e DOUBLE
+        column_list: #12 f INT64
+        column_list: #13 g INT64
+        column_list: #14 h INT64
+        expr_list
+          column: #7 a INT64
+          expr
+            resolved_function_call_base_node
+              resolved_function_call_node
+                type: INT64
+                function { name: "GoogleSQL:if" }
+                signature_id: 1100
+                argument_list
+                  resolved_function_call_base_node
+                    resolved_function_call_node
+                      type: BOOL
+                      function { name: "GoogleSQL:$equal" }
+                      signature_id: 42
+                      argument_list { resolved_column_ref_node { type: INT64 column: #3 amount INT64 } }
+                      argument_list { resolved_literal_node { type: INT64 value { type: INT64 value { int64_value: 0 } } } }
+                argument_list { resolved_literal_node { type: INT64 value { type: INT64 value {  } } } }
+                argument_list
+                  resolved_function_call_base_node
+                    resolved_function_call_node
+                      type: INT64
+                      function { name: "GoogleSQL:div" }
+                      signature_id: 1353
+                      argument_list { resolved_literal_node { type: INT64 value { type: INT64 value { int64_value: 100 } } } }
+                      argument_list { resolved_column_ref_node { type: INT64 column: #3 amount INT64 } }
+        expr_list
+          column: #8 b INT64
+          expr
+            resolved_function_call_base_node
+              resolved_function_call_node
+                type: INT64
+                function { name: "GoogleSQL:$case_no_value" }
+                signature_id: 6
+                argument_list
+                  resolved_function_call_base_node
+                    resolved_function_call_node
+                      type: BOOL
+                      function { name: "GoogleSQL:$greater" }
+                      signature_id: 107
+                      argument_list { resolved_column_ref_node { type: INT64 column: #3 amount INT64 } }
+                      argument_list { resolved_literal_node { type: INT64 value { type: INT64 value { int64_value: 0 } } } }
+                argument_list
+                  resolved_function_call_base_node
+                    resolved_function_call_node
+                      type: INT64
+                      function { name: "GoogleSQL:div" }
+                      signature_id: 1353
+                      argument_list { resolved_literal_node { type: INT64 value { type: INT64 value { int64_value: 100 } } } }
+                      argument_list { resolved_column_ref_node { type: INT64 column: #3 amount INT64 } }
+                argument_list { resolved_literal_node { type: INT64 value { type: INT64 value { int64_value: 0 } } } }
+        expr_list
+          column: #9 c INT64
+          expr
+            resolved_function_call_base_node
+              resolved_function_call_node
+                type: INT64
+                function { name: "GoogleSQL:coalesce" }
+                signature_id: 1101
+                argument_list { resolved_column_ref_node { type: INT64 column: #3 amount INT64 } }
+                argument_list { resolved_literal_node { type: INT64 value { type: INT64 value { int64_value: 0 } } } }
+        expr_list
+          column: #10 d INT64
+          expr
+            resolved_function_call_base_node
+              resolved_function_call_node
+                type: INT64
+                function { name: "GoogleSQL:ifnull" }
+                signature_id: 1102
+                argument_list { resolved_column_ref_node { type: INT64 column: #3 amount INT64 } }
+                argument_list { resolved_literal_node { type: INT64 value { type: INT64 value { int64_value: 1 } } } }
+        expr_list
+          column: #11 e DOUBLE
+          expr
+            resolved_function_call_base_node
+              resolved_function_call_node
+                type: DOUBLE
+                function { name: "GoogleSQL:safe_divide" }
+                signature_id: 1358
+                argument_list
+                  resolved_literal_node { type: DOUBLE value { type: DOUBLE value { double_value: double:4607182418800017408 } } }
+                argument_list
+                  resolved_cast_node
+                    type: DOUBLE
+                    expr { resolved_column_ref_node { type: INT64 column: #3 amount INT64 } }
+                    return_null_on_error: false
+                    type_modifiers {  }
+        expr_list
+          column: #12 f INT64
+          expr
+            resolved_function_call_base_node
+              resolved_function_call_node
+                type: INT64
+                function { name: "GoogleSQL:div" }
+                signature_id: 1353
+                argument_list { resolved_literal_node { type: INT64 value { type: INT64 value { int64_value: 1 } } } }
+                argument_list { resolved_column_ref_node { type: INT64 column: #3 amount INT64 } }
+                error_mode: SAFE_ERROR_MODE
+        expr_list
+          column: #13 g INT64
+          expr
+            resolved_function_call_base_node
+              resolved_function_call_node
+                type: INT64
+                function { name: "GoogleSQL:nullif" }
+                signature_id: 1103
+                argument_list { resolved_column_ref_node { type: INT64 column: #3 amount INT64 } }
+                argument_list { resolved_literal_node { type: INT64 value { type: INT64 value { int64_value: 0 } } } }
+        expr_list
+          column: #14 h INT64
+          expr
+            resolved_function_call_base_node
+              resolved_function_call_node
+                type: INT64
+                function { name: "GoogleSQL:$case_with_value" }
+                signature_id: 7
+                argument_list { resolved_column_ref_node { type: STRING column: #4 status STRING } }
+                argument_list { resolved_literal_node { type: STRING value { type: STRING value { string_value: "a" } } } }
+                argument_list { resolved_literal_node { type: INT64 value { type: INT64 value { int64_value: 1 } } } }
+                argument_list { resolved_literal_node { type: STRING value { type: STRING value { string_value: "b" } } } }
+                argument_list { resolved_literal_node { type: INT64 value { type: INT64 value { int64_value: 2 } } } }
+                argument_list { resolved_literal_node { type: INT64 value { type: INT64 value {  } } } }
+        input_scan
+          resolved_table_scan_node
+            column_list: #1 order_id INT64
+            column_list: #2 customer_id INT64
+            column_list: #3 amount INT64
+            column_list: #4 status STRING
+            column_list: #5 ordered_on DATE
+            column_list: #6 updated_at TIMESTAMP
+            table { name: "p.raw.orders" full_name: "p.raw.orders" }
+            column_index_list: 0
+            column_index_list: 1
+            column_index_list: 2
+            column_index_list: 3
+            column_index_list: 4
+            column_index_list: 5
+            alias: ""

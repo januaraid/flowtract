@@ -1,0 +1,1 @@
+SELECT ARRAY(SELECT x + 1 FROM UNNEST([1, 2, 3]) AS x WHERE x > 1) AS a, STRUCT(1 AS p, 'x' AS q).q AS b, [1, 2][SAFE_OFFSET(5)] AS c, (SELECT SUM(i.qty) FROM UNNEST(b.items) i) AS d FROM `p.raw.baskets` b

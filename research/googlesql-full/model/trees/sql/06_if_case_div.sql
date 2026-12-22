@@ -1,0 +1,1 @@
+SELECT IF(amount = 0, NULL, DIV(100, amount)) AS a, CASE WHEN amount > 0 THEN DIV(100, amount) ELSE 0 END AS b, COALESCE(amount, 0) AS c, IFNULL(amount, 1) AS d, SAFE_DIVIDE(1, amount) AS e, SAFE.DIV(1, amount) AS f, NULLIF(amount, 0) AS g, CASE status WHEN 'a' THEN 1 WHEN 'b' THEN 2 END AS h FROM `p.raw.orders`
