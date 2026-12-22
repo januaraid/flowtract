@@ -1,4 +1,3 @@
-import Flowtract.GoogleSql.Lowering
 import Flowtract.Verification
 
 /-!
@@ -39,15 +38,10 @@ show that the framework in fact generates that DML**: that it does
 stays a trust boundary, supported only by finite comparisons with real runs.
 
 **User-defined functions of BigQuery** (same directive) are a different thing from the
-macros that generate SQL. Nothing is implemented for them: a call of a function without
-an entry in the registry of functions (`GoogleSql.Registry`) has no meaning and is
-unsupported, and its meaning is never guessed. The design that is allowed, not built: a
-function whose definition can be obtained and formalized is verified with that
-definition; otherwise what is required of it is an assumption stated in Lean — the place
-where it would attach is the meaning of a registry entry, which is already a relation on
-argument values (`GoogleSql.FnSem`), with the property stated like any other outside
-assumption and reported as needing outside confirmation. Without the needed meaning no
-verification is established.
+macros that generate SQL. Their definitions are not read. A call of one, like a call of a machine
+learning, AI or remote function, is an **external call** (`GoogleSql.Core.Contract`): it is accepted
+only if the project declares an external contract for it, and nothing is known about it but what that
+contract says. Its meaning is never guessed; without a contract no verification is established.
 
 **SQL parser** (same directive, and the owner's additional directive of the same day).
 For GoogleSQL the official analyzer is adopted conditionally (owner decision 2026-12-13,
@@ -75,14 +69,17 @@ External obligations (not established by Lean):
                            real data. Flowtract has no access to real data; a proved
                            proposition holds *under* its stated assumptions, and these are
                            reported as assumptions to be confirmed outside (for example by
-                           dbt / Dataform tests and assertions). What is required of an
-                           external table, an external function or an external process is
-                           written in exactly this way, as an assumption stated in Lean;
-                           there is no separate mechanism per kind of external thing.
-                           Stating an assumption never makes an SQL construct without
-                           formal semantics verifiable: the supported range is decided by
-                           the formal semantics alone (`unsupported_closure_rejected`,
-                           `unsupported_kind_rejected`).
+                           dbt / Dataform tests and assertions). Stating an assumption never makes
+                           an SQL construct without formal semantics verifiable.
+* External contracts    : whether an external function behaves as the contract the project
+                           declares for it says (`GoogleSql.Core.Contract`). A goal is proved for every
+                           behaviour the contract permits, and a result that rests on a contract is
+                           reported with it. The contract itself is confirmed outside. A contract covers
+                           the calls of the declared function and no other construct.
+* Capacity of the engine: that the counts and lengths the queries compute fit the types BigQuery gives
+                           them (`OutsidePremise.capacity`, the hypothesis `GoogleSql.Core.Closure.SizeFits` of a goal).
+                           Flowtract adds these premises itself, only for operations the closure uses, and
+                           lists them. It adds none about the values of the data.
 * `CheckersSound` (Verification): soundness of every trusted checker the verification
                            re-run.
 * Reader faithfulness: `Checkers.graph`, `catalog` and `config` read the official CLI
@@ -110,7 +107,7 @@ External obligations (not established by Lean):
   (`Verify.postGoal`, `Verify.successGoal`, `Verify.runGoal`, `Verify.satGoal`), their
   certified forms (`Verify.certPost`, `certSuccess`, `certRun`, `certSat`) and the trees
   of the reading (`Spec.systemsTree`, `Spec.evidenceTree`) are roots. The conversion from SQL to the formal model is among the roots as
-  far as it is a Lean definition (`Translate.step`, `Translate.Translation.render`). **Not
+  far as it is a Lean definition (`Translate.step`, `Translate.Delivered.render`). **Not
   reachable from the roots:** the analyzer module itself (identified only by the digest
   pinned in `GoogleSql.Analyzer.pinned`). `Checkers.resolve` / `Elab.resolve` is still an argument
   of `Goal.denote`; in a run of `verify` it is built from the translation
@@ -143,38 +140,20 @@ External obligations (not established by Lean):
   that is a finite comparison, not a proof, and it did not cover multi-statement scripts
   or the atomicity of `CREATE OR REPLACE TABLE … AS`. Every other update method is UNSUPPORTED
   (`Pipeline.UpdateMethod.other`), and so are partial writes.
-* Evaluation order of AND / OR: no evaluation order is assumed (owner decision of the
-  ninth directive). The documentation of BigQuery guarantees the three-valued truth
-  table and says only that the order of the operands may change and that an evaluation
-  may be skipped when it is unnecessary; it does not bound what "unnecessary" means. The
-  rule of the model (`GoogleSql.Conn.Out`; its policy and the observations are in the module
-  text of `Flowtract.GoogleSql.CoreFns`) permits the error of an operand, the deciding value
-  alone, and NULL when one operand is NULL and the other fails. The last was observed on
-  real BigQuery for AND (`WHERE keep AND ABS(x) = 1` with `keep` NULL on the failing
-  rows succeeded) and, under a negation, for OR (`WHERE NOT (p OR ABS(x) = 1)` with `p`
-  NULL succeeded): without it the model would exclude runs that happen. These are a
-  finite number of observations of one development environment, not a proof. That
-  BigQuery never yields a result outside this rule is not established and cannot be read
-  from the documentation: an engine that skips an evaluation by reasoning about a whole
-  expression (a row dropped for `e AND NOT e` without the error of `e`), a non-deciding
-  value next to an error, or a rewriting that no evaluation of the expression explains
-  would be outside it. A statement about successful runs is only as strong as this rule
-  is wide.
-* Column order of an incremental query: the formal model matches the columns of the result
-  of the incremental query to the columns of the table **by position** (`Pipeline.Updated`
-  appends the rows as they are; the merge keys are positions), while the `INSERT` and
-  `MERGE` statements Dataform / dbt generate match **by column name**. The type check
-  (`Pipeline.incrementalTyped`, and `Pipeline.refreshTyped` for a full-refresh query of
-  its own) sees only the sequence of column types, so two columns of the same type in a
-  different order pass it. The conservative rule (implementer's judgement, not approved;
-  open for E2): the output columns of the incremental query and of a full-refresh query
-  must equal the expected columns of the table (`Pipeline.ExpectedTable`) in names, order
-  and types, and anything else is unsupported. The comparison of names is **not built**:
-  the names of the output columns of a query are known only after the SQL is parsed
-  (phase E2), the reading of the artifacts (E1) does not look at columns, and the
-  extraction carries no field for it. E2 and E3 did not build it: the product refuses
-  every closure with an incremental node. It has to be built with the translation of
-  incremental nodes, before they are accepted by the product.
+* **Which errors are possible.** BigQuery is trusted to return the result the SQL means; which errors a run
+  may meet on the way is documented in part only. The model (`GoogleSql.Core.EDen`, `GoogleSql.Core.Den`)
+  counts as possible: an error of any argument of an ordinary call; an error of an operand of AND and OR, although
+  the run may also succeed when another operand decides the result or is NULL; an error of an expression on a row
+  that a condition (WHERE, ON, HAVING, QUALIFY) or LIMIT drops, on one side of a join, and in an aggregation or
+  window computed before rows are dropped. Not counted: an error of the branch a conditional expression does
+  not choose, as documented. This reading rests on the documentation and on a finite number of observations; it is
+  not proved. **An error BigQuery can raise outside it would not be covered by a proof of normal execution.**
+  In the other direction the model permits errors that need not occur on a real system.
+* **Incremental nodes are refused.** The meaning of the updates (`Pipeline.nodeSem`) and of the statements that
+  write a table (`GoogleSql.Dml`, `GoogleSql.DmlEquiv`) are definitions without a product path. The model matches the
+  columns of an incremental query to those of the table **by position**, the generated `INSERT` and `MERGE`
+  statements match them **by name**; a comparison of names, order and types has to be built before the product
+  accepts such a node.
 * State before the run: that the table the real run starts from is the state the proof
   goal quantifies over (present or absent) is not established by Lean. A proof under an
   assumption about that state says nothing about whether the state in fact satisfies it
@@ -193,20 +172,13 @@ External obligations (not established by Lean):
   the existing table the columns of the creation query — that the report names. Whether
   the generated goal is to get the shape hypothesis is an open item for the owner. The
   premise is about shape only (`Pipeline.PreConforms`): it gives no property of the rows.
-  For one well-typed node whose queries are in the exact fragment and for one run whose
-  input has the schemas of the catalogue (a hypothesis of the theorem, not a result), the
-  table after the run has the expected schema again (`Pipeline.exactNode_keeps_schema`,
-  which derives the schema of the query results from the soundness of the typing). **Not
-  proved:** that this holds along repeated runs or for the whole closure (that the
-  outputs of upstream nodes conform to the catalogue of the next node) — the theorem has
-  to be used run by run, with the conformance of each input shown separately —, the
-  connection between the list of expected tables (`expectedTables_derived`) and this
-  theorem, and anything outside the exact fragment. If the
+  **Not proved:** that the table after a run has the expected schema again, for one run, along repeated
+  runs or for the whole closure. If the
   closure is not well typed the expected tables are "not available", never a partial
   list (`Pipeline.expectedTables_available_iff`). Column names are part of the expected
   table but are "not provided" until the SQL analysis delivers them. There is no product
   output of the list: `verify` (E3) refuses every closure with an incremental node, and
-  the column names E2 derives for a translated node (`GoogleSql.Resolved.derivedColumns`) are not
+  the column names E2 derives for a translated node (`Translate.CoreNode.columns`) are not
   connected to the expected tables.
 * Catalog conformance: that the real input tables have the schemas of the catalog the
   type check of the closure uses (`Checkers.catalog`) is not established by Lean.
@@ -639,48 +611,25 @@ formal model. What it rests on and does not establish:
 * **The descriptor set.** The answers are decoded with the descriptor set produced by the
   same build (identified by its pinned SHA-256). That it describes the messages the
   module writes is a property of the build.
-* **The decoder and the reader.** Proved about the definitions the product runs:
-  `Proto.decode_faithful` (the bytes `Proto.decode` accepts are an encoding of the
-  decoded message, and two inputs decoded to the same message carry the same content up
-  to the order of fields); `GoogleSql.Resolved.read_written`, `GoogleSql.Resolved.read_refuses_unwritten`
-  and `GoogleSql.Resolved.read_determines` (an accepted answer is exactly what the rules write
-  back from what they read; a message no content writes is refused; two answers read as
-  the same statement differ only in the ignorable information of `GoogleSql.Resolved.Ignorable`).
-  **Trusted**: that the specification of the encoding (`Proto.Encodes`) is the
-  protocol-buffer encoding (examples only; there is no round-trip theorem
-  decode ∘ encode); that the descriptor set describes the messages the module writes;
-  that the table of defaults of the reader equals the defaults of the descriptors
-  (compared by hand); and the reason given for each of the eight kinds of ignorable
-  information (table in the module text of `Flowtract.GoogleSql.Resolved.Read`) — that such
-  information does not change the meaning of a statement is part of the judgement that
-  `GoogleSql.Resolved.sem` is the meaning of GoogleSQL. **The signature numbers of the built-in
-  functions are trusted.** The table `GoogleSql.Resolved.builtin?` maps the pair of a function
-  name and the signature number of the analyzer (`context_id`) to a function of the
-  registry; proved is that the table names only functions of the registry, each pair
-  once and each function once (`GoogleSql.Resolved.builtins_registered`,
-  `GoogleSql.Resolved.Examples.builtins_injective`, `GoogleSql.Resolved.builtinName_of_builtin`). That a
-  number means that function with those argument types in the pinned analyzer build is
-  taken from the source of that build and is checked only through the argument and
-  result types the same answer states (which the reader compares with the registry
-  entry) and through the finite comparisons with real runs; with another build the
-  numbers are reviewed again. That every field which can change the meaning of a
-  statement is among the fields the descriptor set declares is a property of GoogleSQL.
-* **The meaning of the resolved statement.** `GoogleSql.Resolved.convert_preserves` relates
-  `GoogleSql.Resolved.QueryStmt.sem` with the meaning of the converted query. That
-  `GoogleSql.Resolved.QueryStmt.sem` is the meaning GoogleSQL and BigQuery give to the resolved
-  tree (bags, NULL, three-valued logic, errors of the functions of the registry) is the
-  judgement of the people who wrote and review the specification, aided by comparisons
-  with the real warehouse made by the developers; it is not proved.
-* **Time zones.** The module carries its own time-zone data (version and digests in the
-  identity text). No function of the registry depends on a time zone today; the default
-  time zone of a request is fixed (`GoogleSql.Analyzer.settings`). Whether the embedded data is
-  what BigQuery uses is not examined. **Trusted property of the analyzer**: every literal
-  produced by folding an explicit cast carries `has_explicit_type = true`, and no implicit
-  coercion produces a BOOL or INT64 literal from a time-dependent literal; the reader
-  refuses `has_explicit_type = true` (`GoogleSql.Resolved.literalRule`), which is what keeps folded
-  casts (including the known wrong NULL of SAFE_CAST for host-style time zone names) out
-  of the supported range. Observed for a finite list of statements (163, through the
-  product command, on one machine), not proved.
+* **The decoder and the reader.** Proved about the definitions the product runs: `Proto.decode_faithful` (the bytes
+  `Proto.decode` accepts are an encoding of the decoded message); `GoogleSql.Tree.read_written` and
+  `GoogleSql.Tree.read_determines` (an accepted answer is what the rules write back from the tree they read, up to fields
+  that hold their default: two answers read as the same tree differ in such fields only); `GoogleSql.Tree.read_constants` (every
+  constant is written in the statement in one of the accepted forms); `GoogleSql.Tree.read_names` (a call of a declared function
+  names exactly the declared one). **Trusted**: that `Proto.Encodes` is the protocol-buffer encoding (examples only); that the
+  descriptor set describes the messages the module writes and declares every field that can change the meaning of a
+  statement; that the defaults of the reader are those of the descriptors; that the place the analyzer states for a constant or
+  a call is its place in the text; and that a function name and signature the analyzer states denote the function of the
+  core the table of the conversion gives them.
+* **The meaning of the resolved statement.** `GoogleSql.Tree.Pipeline.preserved` relates the meaning of the trees
+  (`GoogleSql.Tree.Pipeline.Ev`) with the delivered model. That this meaning is the one GoogleSQL and BigQuery give to a
+  resolved tree is the judgement of the people who write and review the specification, aided by finite comparisons with the
+  real warehouse; it is not proved. Its errors are those of the documented evaluation; the errors of an early evaluation are
+  in the model only.
+* **Time zones.** The module carries its own time-zone data (version and digests in the identity text), which differ from
+  those of BigQuery for some names. No function of the core depends on them. A constant the analyzer computed through a time
+  of day could; the reader therefore accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`), and no
+  accepted form goes through a time of day.
 * **Declared schemas of the input tables.** The schemas of the external input tables are
   declarations in Lean (`Schema.Table`), read as literals from the user's project by the
   model generator. That the real tables have these columns, in this order, with these
@@ -688,11 +637,12 @@ formal model. What it rests on and does not establish:
   concrete schema in every answer of a translation). No real table is read. A
   declaration converted from table metadata (`Schema.ofBigQueryTableJson`) is as good as
   the metadata it was given. The mode `REQUIRED` of a column the value model keeps is a
-  premise of every proof goal (`Verify.InputRow.required`, `Verify.inputsConform`) and
-  of the theorems about the run (`Verify.FullRequired`): if a real table holds NULL in
+  premise of every proof goal (`Verify.InputRow`, `Verify.inputsConform`) and
+  of the theorems about the run (`Verify.Setting`): if a real table holds NULL in
   such a column, a verification says nothing about it. BigQuery enforces that mode when a
   row is written; constraints it does not enforce (PRIMARY KEY, FOREIGN KEY) have no place
-  in a declaration and are premises only as stated assumptions. By the documentation of
+  in a declaration and are premises only as stated assumptions. That a stored array is not NULL and has no NULL element is
+  a premise too (`GoogleSql.Core.Row.Stored`): BigQuery cannot store such a value. By the documentation of
   BigQuery a query over data that violate such a declared constraint may return incorrect
   results; that the real tables do not violate theirs is stated as an outside premise with
   the schema of every input table. The reason, and a trust boundary: BigQuery's query
@@ -702,11 +652,9 @@ formal model. What it rests on and does not establish:
   the real result may lie outside what the model permits. A declared constraint is never
   taken as a premise automatically, its mere existence adds no item to confirm outside,
   and a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
-  as needing outside confirmation (owner decision of the thirteenth directive). Today no
-  statement with a join or a key is supported, so no optimisation of this kind applies to a
-  supported statement; the correspondence of the model and of real BigQuery on data that
-  violate declared constraints is to be examined again when JOIN is supported (plan). The translation itself
-  does not use the mode (`Translate.step_sound` holds with NULL there too).
+  as needing outside confirmation (owner decision of the thirteenth directive). Joins are
+  supported now, and this correspondence has not been compared with real runs on data that violate a declared
+  constraint.
 * **Names of tables.** The analyzer resolves names without regard to letter case;
   BigQuery distinguishes the case of table names. `Translate.step` compares the names as
   written with the names of the nodes and declared sources exactly, so a name that
@@ -715,10 +663,9 @@ formal model. What it rests on and does not establish:
   of ASCII letters are refused (`Schema.wellFormed`): the catalog of the analyzer could
   not hold both. **Two nodes of a project, or a node and a declared table, whose names
   differ only in case are accepted** (BigQuery table names are case-sensitive, so they
-  are different tables there; the analyzer's catalog is not). This is safe only while
-  the catalog of a statement cannot hold both — today every accepted statement reads
-  exactly one table — and it has to be settled before a statement that reads two tables
-  is accepted.
+  are different tables there; the analyzer's catalog is not). The names
+  an answer gives are compared with the declared ones exactly; what the analyzer does with a statement that reads
+  both of two such tables has not been examined.
 * **Output schema of a translated node.** The table of a translated node is given to the
   analysis of later nodes with the derived column names and types, every column
   `NULLABLE`. That a table BigQuery creates from the query has these columns (names as
@@ -728,55 +675,24 @@ formal model. What it rests on and does not establish:
   statements; the semantics of DML statements and their equivalence with the update of
   the model (`GoogleSql.Dml`, `GoogleSql.DmlEquiv`) say nothing about which statements a framework
   sends, and no incremental node is translated in this version.
-* **The whole closure.** Proved: a translation that `Translate.step` delivers satisfies
-  the premises of the closure theorem, and each of its statements is the reading of the
-  decoded answer the call was handed for the node (`Translate.step_translated`); on
-  every database that conforms to the declared schemas, running the resolved statements
-  in dependency order permits exactly the outcomes of the delivered model
-  (`Translate.step_sound`). Both are statements about **one call** of `step`. Trusted:
-  that the shell hands the same answers to every call of one run and that an answer is
-  the analyzer's answer to its request (matched by identifier only); that the requests
-  of the second round are the same from call to call is described, not proved
-  (`Translate.static_responses` proves it for the first round). That the frameworks and
-  BigQuery run the statements of a closure in this way is assumed. Incremental nodes are
-  not covered.
-* **Tables and logical views.** The model keeps them apart (`Pipeline.closureSem`): the
-  node of a table stores the result of its query when it is run; the node of a logical
-  view stores its query, evaluates nothing when it is run, and a reader evaluates the
-  query of the view at the moment it reads. Translated are only views whose query cannot
-  fail (`Pipeline.exactOut`); a view whose query may fail is refused, because real
-  BigQuery was observed to let a reader succeed although the query of the view fails on
-  a row the reader does not need (research/googlesql-analyzer/bigquery-e3), and the
-  model has no semantics for that yet. A view target is translated only when its closure
-  holds no table. **What is assumed about how BigQuery evaluates a reader of a view**
-  (`Pipeline.withViews`), exactly: (1) the reader is run as one statement in which the
-  query of the view (and of the views below it) stands in the place of the view, on the
-  state of the inputs at that moment; (2) a **successful** run of that statement returns
-  the rows of "the query of the view first, then the reader on its result" — for a view
-  whose query cannot fail; (3) the statement may **fail** when the view's query, read
-  this way, fails, and also when an expression of the reader (select list or filter)
-  fails on a row the view has when **no filter of a view is applied** — the engine may
-  evaluate the expressions of the one statement in any order, so also on rows a view's
-  filter drops; and (4) it fails in **no other** case. (3) is deliberately wide: it is
-  what the model of one statement already says of one statement (`GoogleSql.Query.RowErr`,
-  `GoogleSql.Conn.Out`), and for one reader over one non-failing view every outcome the model
-  permits for the inlined statement is permitted (`Pipeline.inlined_permitted`, proved;
-  the form of the inlined statement, `Pipeline.inlineQuery`, is itself part of the
-  assumption). Not proved and not observed: (4), and (3) for a chain of several views
-  beyond what the definition says (the reader on the rows of the chain with every
-  filter removed). Earlier the model took "the view first, then the reader" for the
-  failures too; that forbade a failure the engine may produce (a success proposition
-  could be proved although the run may fail) and was corrected after the independent
-  review of E3. The comparison with real BigQuery (research/googlesql-analyzer/
-  bigquery-e3) has no case of a reader's expression failing on a row a view's filter
-  drops; (1)–(2) were observed in a finite number of cases. The statement side of the
-  closure theorem (`Translate.stmtWithViews`, `RunClosureStmts`, `closureStmtsSem`) is
-  the same definition written on resolved statements, by construction:
-  `Translate.step_sound` does not check this treatment of views independently. Also
-  assumed: that the framework creates the view with exactly the compiled query; that
-  nothing reads a view between the nodes in a way that changes a table. **Materialized views** are a third way of execution
-  and are refused by the reading (kind `materialized view`); their support is planned
-  after phase E7 (owner decision).
+* **The whole closure.** Proved: every tree of a delivered translation is the reading of the decoded answer the call was
+  handed for the node (`Translate.step_origin`); what holds of every run of the delivered model, in every world that conforms to
+  the declared contracts and on every input that fits the declared schemas, holds of every run the trees permit
+  (`Translate.step_preserved`); and the trees permit a run (`Translate.step_run`). These are statements about **one call** of
+  `step`. Trusted: that the shell hands the same answers to every call of one run and that an answer is the analyzer's answer to
+  its request (matched by identifier only). That the frameworks and BigQuery run the statements of a closure in this way is assumed.
+* **Tables and logical views.** A table stores the result of its query when it is run; a view stores its query, and a
+  query that reads it is run as one statement with the query of the view in its place (`GoogleSql.Core.Closure`). So an
+  expression of the reader may be evaluated on a row the view drops, and two references to a view are two evaluations. That
+  BigQuery evaluates a reader so is assumed; a finite number of cases was observed. A view target is translated only when its
+  closure holds no table. Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
+  else writes a table between the nodes. **Materialized views** are a third way of execution and are refused by the reading
+  (kind `materialized view`).
+* **External calls.** The answers of external functions are part of the run (`GoogleSql.Core.RunWorld`). Trusted: that the real
+  function gives only answers its contract permits, including where the contract says that equal arguments give equal results;
+  that a call has no effect on the tables of the closure; and that a failure the contract excludes does not happen.
+  `GoogleSql.Core.World.exists_conforming` shows that realizable contracts have a conforming world; whether a contract is weaker or
+  stronger than the function, or a requirement in disguise, is judged by people.
 * **Validity of the compiled SQL in the real environment.** The analyzer module accepts
   statements BigQuery rejects and the reverse (its feature settings are broader, and a
   real environment has tables, permissions and options the declarations do not show).
@@ -785,18 +701,14 @@ formal model. What it rests on and does not establish:
   (`Translate.sqlValidityStatement`). Errors that depend on the data are not part of it:
   they are in the model.
 * **The verification run (E3).** `Verify.verified_run` connects exit code 0 with a
-  statement about the resolved statements of the run, under two premises: the
-  translation handed to the verification is the one `Translate.step` delivered, and the
-  fact table is true (`Verify.Entry.ProofHolds`: for every proof recorded as accepted
-  and clean, the certified goal holds — the goal of every model whose tree
-  `Verify.Model.toTree` is the tree of the model of this run, which by
-  `Verify.Model.toTree_injective` is the goal of that model, `Verify.certPost_iff` and
-  its siblings). `Verify.verified_normal_run` adds, under the same premises, that every
-  run of the resolved statements succeeds (the generated proposition of normal
-  execution). Both say, too, that the columns derived from the resolved statement of the
-  target are the stated ones, in number, order, name (letter case included) and type; this
-  part rests on no answer of the kernel, and on the analyzer for the names. Not covered:
-  the columns of the real table, what reads them, and a renaming after the SQL. **The fact table is trusted**: it is produced by the verifier
+  statement about the SQL of the run, under these premises: the translation handed to the verification is the one
+  `Translate.step` delivered; the kernel's answers are right (`Verify.FactsHold`); and the run is one the premises speak about
+  (`Verify.Setting`: the input fits the declared schemas, the external calls conform to the contracts, the measured sizes fit), on
+  whose input every stated assumption holds. Then every run the resolved trees permit succeeds and satisfies every postcondition
+  proposition, and the output columns are the stated ones in number, order, name and type.
+  `Verify.verified_core` says that exit code 0 gives all the core demands of an established verification
+  (`GoogleSql.Core.Closure.Established`), for every postcondition proposition. Not covered: the columns of the real table, what
+  reads them, and a renaming after the SQL. **The fact table is trusted**: it is produced by the verifier
   program through Lean's programming interface — loading the compiled modules of the
   project, asking the kernel, replaying the theorem and what it depends on, collecting
   axioms. Since E3.5 the large model term the verifier builds (`toExpr`) is **not**
@@ -810,8 +722,7 @@ formal model. What it rests on and does not establish:
   `Verify.outcome_of_systemTree`); a certificate the kernel does not accept ends the run as a
   failure (`Verify.certificateFailure`, `Verify.established_certified`). What stays
   trusted of the quoting, exactly: (a) `Verifier.quoteTree`, which writes a tree of
-  numbers, texts and lists as a term (numerals, string literals, the list constructors,
-  the three constructors of `Verify.Tree`); (b) that the compiled code computes
+  numbers, texts and lists as a term; (b) that the compiled code computes
   `Model.toTree`, `Spec.systemsTree` and `Spec.evidenceTree` of the values of the run as
   the definitions say; (c) that the constants of statements and assumptions are named by
   `Expr.const n []`, and the few fixed applications that put the questions together
@@ -825,11 +736,9 @@ formal model. What it rests on and does not establish:
   it (`Effects.unchanged`, with SHA-256 computed by program code) was not changed by a
   person since Flowtract wrote it (it is replaced without `--overwrite`; a person who
   writes the hash of a changed text into the first line is not told apart); and the premise of the
-  standard update statements behind the model of a node. For a closure with a view
-  there is no theorem that connects the goal with the abstract `Goal.denote` (which
-  reads every node as a table): the meaning of the goal is stated by `Verify.postGoal`
-  and `Verify.successGoal` directly, and `Verify.goal_post_iff` /
-  `Verify.goal_success_iff` hold for closures without views.
+  standard update statements behind the model of a node. The meaning of a goal is
+  stated by `Verify.postGoal`, `Verify.runGoal` and `Verify.satGoal` directly; `Verify.goal_post_iff` and its siblings
+  connect it with `Goal.denote`.
 * **Counterexamples (E4).** A counterexample is reported when the kernel accepted a
   theorem of the project, through `Verify.certPostRefutes_intro` or
   `Verify.certRunRefutes_intro`, as a proof of the certified refutation over the tree of
@@ -844,18 +753,16 @@ formal model. What it rests on and does not establish:
   premise `CX.toTree = C` is checked by the kernel against the constant itself. **Not
   established by any counterexample:** that BigQuery produces the presented run. The
   formal model permits every outcome the documented semantics does not exclude (no
-  evaluation order is assumed; `Conn.Out`, the widened meaning of a reader of views), so a
+  evaluation order is assumed), and a contract every answer it does not exclude, so a
   run the model permits need not occur on a real system; the reports say so
-  (`Verify.counterexampleScope`). Proved (`Verify.counterexample_realizable`): for the
-  input of a confirmed counterexample a complete input database of the formal model
-  exists — every declared table with every declared column — that conforms to the
-  declared schemas, holds no NULL in a column declared REQUIRED that the value model keeps
-  (`Verify.FullRequired`), whose view through the value model is that input, that satisfies
-  the listed assumptions, and on which the resolved statements permit the presented outcome
-  (as one statement about the run: `Verify.confirmed_counterexample_realizable`).
+  (`Verify.counterexampleScope`). Every report lists the answers of external calls the run assumes and says that the
+  real function need not give them. Proved (`Verify.confirmed_counterexample_realizable`): for the input of a confirmed
+  counterexample there are complete input tables — every declared column — that conform to the declared schemas and whose view through
+  the value model is that input; the listed assumptions hold on it, and the **formal model** permits the presented run. Not proved:
+  that the resolved trees permit it (the model may permit more than they do).
   This is a statement about the formal model and not about a real environment: the cells
   of the columns outside the value model are values of an abstract type (no value of a
-  TIMESTAMP or STRING is constructed; for a REQUIRED column outside the value model nothing
+  NUMERIC or GEOGRAPHY is constructed; for a REQUIRED column outside the value model nothing
   more is said than that its cells hold such an abstract content, for which the model has
   no notion of NULL), and no constraint of a real table other than the declared columns,
   their types and the mode REQUIRED of the columns of the value model is a premise unless
@@ -864,7 +771,7 @@ formal model. What it rests on and does not establish:
   (`Verify.InputRow`: exactly the columns of the value model, values of their types, no
   NULL in a column declared REQUIRED), which is the schema premise of the goals
   (`Verify.inputsConform`) and, through `Admissible`, what a candidate has to satisfy (the
-  report names the columns in which a refused candidate has NULL, `Verify.requiredNulls`);
+  report names the columns with a value they cannot hold);
   and the declared input tables of every database a goal speaks about can be written as
   data (`Verify.admissible_data`). What data cannot say: the content of a table that is not a
   declared input (the state of a node's own table before the run, for instance), about
@@ -872,31 +779,11 @@ formal model. What it rests on and does not establish:
   exactly those its goal is stated under: the common assumptions and the individual
   assumptions of the proposition, for normal execution all stated assumptions. Where the
   data of a failing run state a cause (`Verify.Cause`), the cause is part of the
-  proposition the kernel confirmed (`Verify.Counterexample.Caused`,
-  `Verify.runRefutes_cause`): one cause that exists in the model, never shown to be the
-  only one. Where the cause states a function call, confirmed is that a call of that
-  function inside the expression of the stated part gives the stated error on the stated
-  argument values, and that this error is a permitted result of the whole expression
-  (`Verify.Counterexample.caused_call`). The latter rests on a stated property of the
-  function registry, proved for the core registry (`GoogleSql.Registry.Propagates`,
-  `GoogleSql.Registry.core_propagates`: every call hands an error of an argument on as one of
-  its permitted results); a registry with a form that may skip an argument without
-  permitting its error does not have it, and the proof fails for it. Not confirmed: that
-  the error is the only permitted result, and which of several equal calls is meant. What a report prints beyond that about "where the failure arises"
-  (`Verify.failureDetail`, `Verify.computedNote`) is computed by the evaluator of
-  `GoogleSql.Run` for information, is marked as auxiliary and is not part of what the kernel
-  confirmed. **A limit of
-  the model that a counterexample to normal execution may show** (independent review R7,
-  M-1; the semantics was not changed, the question is the owner's): `GoogleSql.Query.RowErr`
-  permits the failure of an expression of the select list also on a row the WHERE filter
-  drops — no order of evaluation between the filter and the select list is assumed. So
-  for `SELECT x + 1 FROM t WHERE x < 100` and a row with the largest INT64 the refutation
-  of normal execution is provable by hand (`Verify.Example.guarded_refutes`), although
-  the evaluator computes a success with no row (`Verify.Example.guarded_run`); a WHERE
-  guard does not discharge normal execution for a select-list `+` or `ABS`, and the ways
-  out are a stated assumption on the input or the `SAFE.` form. Such a counterexample
-  most likely does not reproduce on BigQuery; the report of one says that the evaluator
-  computed no failure (`Verify.computedNote`, `Verify.droppedRowLimit`).
+  proposition the kernel confirmed (`Verify.Counterexample.CauseHolds`, `Verify.runRefutes_cause`): one place at which
+  the presented run meets the error, never shown to be the only one. **A counterexample to normal execution may not reproduce on
+  BigQuery**: the model permits an error of an expression also on a row a condition drops, so a WHERE guard does not discharge
+  normal execution; IF, CASE, the `SAFE.` form or a stated assumption on the input do. The report says so in place
+  (`Verify.droppedRowLimit`).
 * **The build of the user's Lean project (E3).** The requirement system, the statements,
   the assumptions, the evidence and the proofs are read from compiled modules, and
   nothing of what follows is a definition or a theorem of this specification: it is
@@ -1109,7 +996,7 @@ formal model. What it rests on and does not establish:
 * **Rounds of the translation.** Every `need` of `Translate.step` states an upper bound
   of the further rounds (`roundsLeft`); that the bound falls from one `need` to the next
   is described, not proved, and the shell treats a violation as a failure of the tool.
-* **The Lean rendering.** That the Lean source of `Translation.render` elaborates to the
+* **The Lean rendering.** That the Lean source of `Delivered.render` elaborates to the
   model it was rendered from is checked by building the rendering of the fixture, not
   proved.
 -/
