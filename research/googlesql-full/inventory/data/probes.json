@@ -1,0 +1,2103 @@
+{
+ "probes": {
+  "A01/1": {
+   "sql": "SELECT c, COUNT(*) AS n, SUM(id) AS s, MIN(id) AS m, COUNTIF(ok) AS k, COUNT(DISTINCT id) AS u, LOGICAL_OR(ok) AS l FROM o GROUP BY c",
+   "product_settings": "accepted",
+   "nodes": [
+    "AggregateScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$count_star",
+    "GoogleSQL:count",
+    "GoogleSQL:countif",
+    "GoogleSQL:logical_or",
+    "GoogleSQL:min",
+    "GoogleSQL:sum"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "A02/1": {
+   "sql": "SELECT ARRAY_AGG(id ORDER BY id LIMIT 3) AS a, STRING_AGG(s) AS b, ANY_VALUE(id) AS e FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "AggregateScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:any_value",
+    "GoogleSQL:array_agg",
+    "GoogleSQL:string_agg"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "A02/2": {
+   "sql": "SELECT ANY_VALUE(id HAVING MAX c) AS a FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "AggregateScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:any_value"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "A02/3": {
+   "sql": "SELECT MAX_BY(id, c) AS a FROM o",
+   "product_settings": "Function not found: MAX_BY; Did you mean max? [at 1:8]",
+   "all_statement_kinds": "Function not found: MAX_BY; Did you mean max? [at 1:8]",
+   "keywords_reserved": "Function not found: MAX_BY; Did you mean max? [at 1:8]"
+  },
+  "A03/1": {
+   "sql": "SELECT AVG(id) AS a, STDDEV(f) AS b FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "AggregateScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:avg",
+    "GoogleSQL:stddev_samp"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "A04/1": {
+   "sql": "SELECT APPROX_COUNT_DISTINCT(id) AS a FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "AggregateScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:approx_count_distinct"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "A05/1": {
+   "sql": "SELECT WITH AGGREGATION_THRESHOLD OPTIONS(threshold=50, privacy_unit_column=id) c, COUNT(*) AS n FROM o GROUP BY c",
+   "product_settings": "accepted",
+   "nodes": [
+    "AggregationThresholdAggregateScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$count_star"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "A06/1": {
+   "sql": "SELECT c, COUNT(*) AS n FROM o GROUP BY ROLLUP(c)",
+   "product_settings": "accepted",
+   "nodes": [
+    "AggregateScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$count_star"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "A06/2": {
+   "sql": "SELECT c, id, COUNT(*) AS n FROM o GROUP BY GROUPING SETS (c, (c, id), ())",
+   "product_settings": "accepted",
+   "nodes": [
+    "AggregateScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$count_star"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "E01/1": {
+   "sql": "SELECT id FROM o WHERE id > 1 AND id <> 2 AND id IN (3, 4) AND id BETWEEN 1 AND 9 AND ok IS TRUE AND id IS DISTINCT FROM c",
+   "product_settings": "accepted",
+   "nodes": [
+    "FilterScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$and",
+    "GoogleSQL:$between",
+    "GoogleSQL:$greater",
+    "GoogleSQL:$in",
+    "GoogleSQL:$is_distinct_from",
+    "GoogleSQL:$is_true",
+    "GoogleSQL:$not_equal"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "E01/2": {
+   "sql": "SELECT id FROM o WHERE id = 1 AND c = 2 AND ok",
+   "product_settings": "accepted",
+   "nodes": [
+    "FilterScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$and",
+    "GoogleSQL:$equal"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "E02/1": {
+   "sql": "SELECT id - c AS a, id * c AS b, -id AS e FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$multiply",
+    "GoogleSQL:$subtract",
+    "GoogleSQL:$unary_minus"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "E03/1": {
+   "sql": "SELECT IF(ok, 1, 2) AS a, CASE WHEN ok THEN 1 ELSE 2 END AS b, CASE id WHEN 1 THEN 2 END AS e, COALESCE(id, c) AS f, IFNULL(id, 0) AS g, NULLIF(id, 0) AS h FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$case_no_value",
+    "GoogleSQL:$case_with_value",
+    "GoogleSQL:coalesce",
+    "GoogleSQL:if",
+    "GoogleSQL:ifnull",
+    "GoogleSQL:nullif"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "E04/1": {
+   "sql": "SELECT SAFE.ABS(id) AS a, SAFE_ADD(id, 1) AS b, SAFE_DIVIDE(id, c) AS e FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:abs",
+    "GoogleSQL:safe_add",
+    "GoogleSQL:safe_divide"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "E05/1": {
+   "sql": "SELECT id FROM o WHERE s LIKE 'a%'",
+   "product_settings": "accepted",
+   "nodes": [
+    "FilterScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$like"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "E05/2": {
+   "sql": "SELECT id FROM o WHERE s LIKE ANY ('a%', 'b%')",
+   "product_settings": "accepted",
+   "nodes": [
+    "FilterScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$like_any"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "E06/1": {
+   "sql": "SELECT st.x, arr[SAFE_OFFSET(0)] AS a, js.k AS b, js['k'] AS e FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$safe_array_at_offset",
+    "GoogleSQL:$subscript"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "E07/1": {
+   "sql": "SELECT id & 1 AS a, BIT_COUNT(id) AS b FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$bitwise_and",
+    "GoogleSQL:bit_count"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F01/1": {
+   "sql": "SELECT CONCAT(s, 'x') AS a, TRIM(s) AS b, SUBSTR(s, 1, 2) AS e, LENGTH(s) AS f, SPLIT(s, ',') AS h FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:concat",
+    "GoogleSQL:length",
+    "GoogleSQL:split",
+    "GoogleSQL:substr",
+    "GoogleSQL:trim"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F02/1": {
+   "sql": "SELECT LOWER(s) AS a, NORMALIZE(s) AS b FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:lower",
+    "GoogleSQL:normalize"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F03/1": {
+   "sql": "SELECT REGEXP_CONTAINS(s, r'a+') AS a, REGEXP_REPLACE(s, 'a', 'b') AS b FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:regexp_contains",
+    "GoogleSQL:regexp_replace"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F04/1": {
+   "sql": "SELECT ROUND(amt, 2) AS a, MOD(id, 2) AS b, DIV(id, 2) AS e, GREATEST(id, c) AS f FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:div",
+    "GoogleSQL:greatest",
+    "GoogleSQL:mod",
+    "GoogleSQL:round"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F05/1": {
+   "sql": "SELECT SQRT(f) AS a, LN(f) AS b FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:ln",
+    "GoogleSQL:sqrt"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F06/1": {
+   "sql": "SELECT DATE_ADD(d, INTERVAL 1 MONTH) AS a, DATE_DIFF(d, d, WEEK) AS b, DATE_TRUNC(d, MONTH) AS e FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:date_add",
+    "GoogleSQL:date_diff",
+    "GoogleSQL:date_trunc"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F07/1": {
+   "sql": "SELECT TIMESTAMP_TRUNC(ts, DAY, 'Asia/Tokyo') AS a, EXTRACT(HOUR FROM ts AT TIME ZONE 'UTC') AS b, DATE(ts, 'Asia/Tokyo') AS e FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$extract",
+    "GoogleSQL:date",
+    "GoogleSQL:timestamp_trunc"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F08/1": {
+   "sql": "SELECT FORMAT('%d', id) AS a, FORMAT_DATE('%Y%m', d) AS b, PARSE_DATE('%Y%m%d', s) AS e, CAST(d AS STRING FORMAT 'YYYY') AS f FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:format",
+    "GoogleSQL:format_date",
+    "GoogleSQL:parse_date"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F09/1": {
+   "sql": "SELECT JUSTIFY_DAYS(iv) AS a, RANGE_CONTAINS(r, d) AS b FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:justify_days",
+    "GoogleSQL:range_contains"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F10/1": {
+   "sql": "SELECT ARRAY_LENGTH(arr) AS a, GENERATE_ARRAY(1, 3) AS b, ARRAY_TO_STRING([s], \",\") AS e FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$make_array",
+    "GoogleSQL:array_length",
+    "GoogleSQL:array_to_string",
+    "GoogleSQL:generate_array"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F11/1": {
+   "sql": "SELECT JSON_VALUE(js, '$.a') AS a, TO_JSON_STRING(id) AS b, PARSE_JSON(s) AS e FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:json_value",
+    "GoogleSQL:parse_json",
+    "GoogleSQL:to_json_string"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F12/1": {
+   "sql": "SELECT TO_HEX(MD5(s)) AS a, FARM_FINGERPRINT(s) AS b FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:farm_fingerprint",
+    "GoogleSQL:md5",
+    "GoogleSQL:to_hex"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F13/1": {
+   "sql": "SELECT NET.HOST(s) AS a FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:net.host"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F14/1": {
+   "sql": "SELECT ST_DISTANCE(gg, gg) AS a FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:st_distance"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F15/1": {
+   "sql": "SELECT CURRENT_TIMESTAMP() AS a, CURRENT_DATE(\"Asia/Tokyo\") AS b",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "SingleRowScan"
+   ],
+   "functions": [
+    "GoogleSQL:current_date",
+    "GoogleSQL:current_timestamp"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F16/1": {
+   "sql": "SELECT RAND() AS a, GENERATE_UUID() AS b",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "SingleRowScan"
+   ],
+   "functions": [
+    "GoogleSQL:generate_uuid",
+    "GoogleSQL:rand"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F17/1": {
+   "sql": "SELECT KEYS.NEW_KEYSET(\"AEAD_AES_GCM_256\") AS a",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "SingleRowScan"
+   ],
+   "functions": [
+    "GoogleSQL:keys.new_keyset"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F18/1": {
+   "sql": "SELECT ZSTD_COMPRESS(b) AS a FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:zstd_compress"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F19/1": {
+   "sql": "SELECT CONTAINS_SUBSTR(s, 'a') AS a FROM o",
+   "product_settings": "Function not found: CONTAINS_SUBSTR [at 1:8]",
+   "all_statement_kinds": "Function not found: CONTAINS_SUBSTR [at 1:8]",
+   "keywords_reserved": "Function not found: CONTAINS_SUBSTR [at 1:8]"
+  },
+  "F19/2": {
+   "sql": "SELECT id FROM o WHERE SEARCH(s, 'a')",
+   "product_settings": "Function not found: SEARCH; Did you mean sech? [at 1:24]",
+   "all_statement_kinds": "Function not found: SEARCH; Did you mean sech? [at 1:24]",
+   "keywords_reserved": "Function not found: SEARCH; Did you mean sech? [at 1:24]"
+  },
+  "F20/1": {
+   "sql": "SELECT * FROM ML.PREDICT(MODEL m, TABLE o)",
+   "product_settings": "Table-valued function not found: ML.PREDICT [at 1:15]",
+   "all_statement_kinds": "Table-valued function not found: ML.PREDICT [at 1:15]",
+   "keywords_reserved": "Table-valued function not found: ML.PREDICT [at 1:15]"
+  },
+  "F20/2": {
+   "sql": "SELECT AI.GENERATE_BOOL('x') AS a",
+   "product_settings": "Function not found: AI.GENERATE_BOOL [at 1:8]",
+   "all_statement_kinds": "Function not found: AI.GENERATE_BOOL [at 1:8]",
+   "keywords_reserved": "Function not found: AI.GENERATE_BOOL [at 1:8]"
+  },
+  "F21/1": {
+   "sql": "SELECT * FROM EXTERNAL_QUERY('c', 'select 1')",
+   "product_settings": "Table-valued function not found: EXTERNAL_QUERY [at 1:15]",
+   "all_statement_kinds": "Table-valued function not found: EXTERNAL_QUERY [at 1:15]",
+   "keywords_reserved": "Table-valued function not found: EXTERNAL_QUERY [at 1:15]"
+  },
+  "F22/1": {
+   "sql": "SELECT SESSION_USER() AS a",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "SingleRowScan"
+   ],
+   "functions": [
+    "GoogleSQL:session_user"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F23/1": {
+   "sql": "SELECT IF(ok, 1, ERROR('x')) AS a, TYPEOF(id) AS b FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:error",
+    "GoogleSQL:if",
+    "GoogleSQL:typeof"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "F24/1": {
+   "sql": "SELECT * FROM APPENDS(TABLE o, NULL, NULL)",
+   "product_settings": "Table-valued function not found: APPENDS [at 1:15]",
+   "all_statement_kinds": "Table-valued function not found: APPENDS [at 1:15]",
+   "keywords_reserved": "Table-valued function not found: APPENDS [at 1:15]"
+  },
+  "F25/1": {
+   "sql": "SELECT HLL_COUNT.INIT(id) AS a, KLL_QUANTILES.INIT_INT64(id) AS b FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "AggregateScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:hll_count.init",
+    "GoogleSQL:kll_quantiles.init_int64"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "H01/1": {
+   "sql": "CREATE FUNCTION f(x INT64) AS (x + 1)",
+   "product_settings": "Statement not supported: CreateFunctionStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "CreateFunctionStmt"
+   ],
+   "functions": [
+    "GoogleSQL:$add"
+   ],
+   "keywords_reserved": "accepted"
+  },
+  "H01/2": {
+   "sql": "CREATE AGGREGATE FUNCTION f(x INT64) AS (SUM(x) + 1)",
+   "product_settings": "Statement not supported: CreateFunctionStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "CreateFunctionStmt"
+   ],
+   "functions": [
+    "GoogleSQL:$add",
+    "GoogleSQL:sum"
+   ],
+   "keywords_reserved": "accepted"
+  },
+  "H02/1": {
+   "sql": "CREATE FUNCTION f(x FLOAT64) RETURNS FLOAT64 LANGUAGE js AS \"return x\"",
+   "product_settings": "Statement not supported: CreateFunctionStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "CreateFunctionStmt"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "H03/1": {
+   "sql": "CREATE FUNCTION f(x INT64) RETURNS INT64 REMOTE WITH CONNECTION `a.b.c` OPTIONS (endpoint=\"https://e.example\")",
+   "product_settings": "Statement not supported: CreateFunctionStatement [at 1:1]",
+   "all_statement_kinds": "Connection not found: `a.b.c` [at 1:65]",
+   "keywords_reserved": "Connection not found: `a.b.c` [at 1:65]"
+  },
+  "H04/1": {
+   "sql": "CREATE TABLE FUNCTION f(y INT64) AS (SELECT id FROM o WHERE c = y)",
+   "product_settings": "Statement not supported: CreateTableFunctionStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "CreateTableFunctionStmt",
+    "FilterScan",
+    "ProjectScan",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$equal"
+   ],
+   "keywords_reserved": "accepted"
+  },
+  "H05/1": {
+   "sql": "CREATE PROCEDURE p(x INT64) BEGIN SELECT x; END",
+   "product_settings": "Statement not supported: CreateProcedureStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "CreateProcedureStmt"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "H05/2": {
+   "sql": "CALL p(1)",
+   "product_settings": "Statement not supported: CallStatement [at 1:1]",
+   "all_statement_kinds": "Procedure not found: p [at 1:6]",
+   "keywords_reserved": "Procedure not found: p [at 1:6]"
+  },
+  "H06/1": {
+   "sql": "DECLARE x INT64 DEFAULT 1",
+   "product_settings": "Syntax error: Unexpected keyword DECLARE [at 1:1]",
+   "all_statement_kinds": "Syntax error: Unexpected keyword DECLARE [at 1:1]",
+   "keywords_reserved": "Syntax error: Unexpected keyword DECLARE [at 1:1]"
+  },
+  "H06/2": {
+   "sql": "IF TRUE THEN SELECT 1; END IF",
+   "product_settings": "Syntax error: Unexpected keyword IF [at 1:1]",
+   "all_statement_kinds": "Syntax error: Unexpected keyword IF [at 1:1]",
+   "keywords_reserved": "Syntax error: Unexpected keyword IF [at 1:1]"
+  },
+  "H07/1": {
+   "sql": "EXECUTE IMMEDIATE \"SELECT 1\"",
+   "product_settings": "Statement not supported: ExecuteImmediateStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "ExecuteImmediateStmt"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "H08/1": {
+   "sql": "BEGIN TRANSACTION",
+   "product_settings": "Statement not supported: BeginStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "BeginStmt"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "H09/1": {
+   "sql": "CREATE PROCEDURE p() WITH CONNECTION `a.b.c` OPTIONS (engine=\"SPARK\") LANGUAGE PYTHON AS \"pass\"",
+   "product_settings": "Statement not supported: CreateProcedureStatement [at 1:1]",
+   "all_statement_kinds": "WITH CONNECTION clause is not supported [at 1:1]",
+   "keywords_reserved": "WITH CONNECTION clause is not supported [at 1:1]"
+  },
+  "H10/1": {
+   "sql": "GRANT `roles/x` ON TABLE o TO \"user:a@example.com\"",
+   "product_settings": "Statement not supported: GrantStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "GrantOrRevokeStmt",
+    "GrantStmt"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "H10/2": {
+   "sql": "LOAD DATA INTO o FROM FILES (format=\"CSV\", uris=[\"gs://b/f\"])",
+   "product_settings": "Statement not supported: AuxLoadDataStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "AuxLoadDataStmt"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "H10/3": {
+   "sql": "CREATE SEARCH INDEX i ON o (ALL COLUMNS)",
+   "product_settings": "Statement not supported: CreateIndexStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "CreateIndexStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "H11/1": {
+   "sql": "CREATE ROW ACCESS POLICY r ON o GRANT TO (\"user:a@example.com\") FILTER USING (ok)",
+   "product_settings": "Statement not supported: CreateRowAccessPolicyStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "CreateRowAccessPolicyStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "Q01/1": {
+   "sql": "SELECT id AS x FROM o WHERE ok",
+   "product_settings": "accepted",
+   "nodes": [
+    "FilterScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q02/1": {
+   "sql": "SELECT * EXCEPT (name) REPLACE (id + 1 AS id) FROM c",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$add"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q02/2": {
+   "sql": "SELECT * EXCEPT (name) FROM c",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q03/1": {
+   "sql": "WITH a AS (SELECT id FROM o) SELECT x.id FROM a AS x",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan",
+    "WithRefScan",
+    "WithScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q03/2": {
+   "sql": "SELECT id FROM (SELECT id FROM o)",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q04/1": {
+   "sql": "SELECT o.id FROM o JOIN c ON o.c = c.id",
+   "product_settings": "accepted",
+   "nodes": [
+    "JoinScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$equal"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q04/2": {
+   "sql": "SELECT o.id FROM o CROSS JOIN c",
+   "product_settings": "accepted",
+   "nodes": [
+    "JoinScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q05/1": {
+   "sql": "SELECT o.id, c.name FROM o LEFT JOIN c ON o.c = c.id",
+   "product_settings": "accepted",
+   "nodes": [
+    "JoinScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$equal"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q05/2": {
+   "sql": "SELECT id FROM o FULL JOIN c USING (id)",
+   "product_settings": "accepted",
+   "nodes": [
+    "JoinScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$equal",
+    "GoogleSQL:coalesce"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q06/1": {
+   "sql": "SELECT id FROM o UNION ALL SELECT id FROM c",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "SetOperationScan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q06/2": {
+   "sql": "SELECT id FROM o INTERSECT DISTINCT SELECT id FROM c",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "SetOperationScan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q06/3": {
+   "sql": "SELECT id FROM o EXCEPT DISTINCT SELECT id FROM c",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "SetOperationScan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q07/1": {
+   "sql": "SELECT c, COUNT(*) AS n FROM o GROUP BY c HAVING n > 1",
+   "product_settings": "accepted",
+   "nodes": [
+    "AggregateScan",
+    "FilterScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$count_star",
+    "GoogleSQL:$greater"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q08/1": {
+   "sql": "SELECT DISTINCT c FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "AggregateScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q09/1": {
+   "sql": "SELECT id FROM o WHERE c IN (SELECT id FROM c)",
+   "product_settings": "accepted",
+   "nodes": [
+    "FilterScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q09/2": {
+   "sql": "SELECT (SELECT MAX(id) FROM c) AS m FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "AggregateScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:max"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q10/1": {
+   "sql": "SELECT id FROM o WHERE EXISTS (SELECT 1 FROM c WHERE c.id = o.c)",
+   "product_settings": "accepted",
+   "nodes": [
+    "FilterScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$equal"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q11/1": {
+   "sql": "SELECT o.id, i.sku FROM o, UNNEST(items) AS i",
+   "product_settings": "accepted",
+   "nodes": [
+    "ArrayScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q11/2": {
+   "sql": "SELECT o.id, x FROM o LEFT JOIN UNNEST(arr) AS x WITH OFFSET AS n",
+   "product_settings": "accepted",
+   "nodes": [
+    "ArrayScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q12/1": {
+   "sql": "SELECT id FROM o ORDER BY id DESC NULLS LAST",
+   "product_settings": "accepted",
+   "nodes": [
+    "OrderByScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q13/1": {
+   "sql": "SELECT * FROM (SELECT c, s, id FROM o) PIVOT (SUM(id) FOR s IN (\"a\", \"b\"))",
+   "product_settings": "accepted",
+   "nodes": [
+    "PivotScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:sum"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q13/2": {
+   "sql": "SELECT * FROM (SELECT id, c FROM o) UNPIVOT (v FOR k IN (id, c))",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan",
+    "UnpivotScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q14/1": {
+   "sql": "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM t WHERE n < 5) SELECT n FROM t",
+   "product_settings": "accepted",
+   "nodes": [
+    "FilterScan",
+    "ProjectScan",
+    "QueryStmt",
+    "RecursiveRefScan",
+    "RecursiveScan",
+    "Scan",
+    "SingleRowScan",
+    "WithRefScan",
+    "WithScan"
+   ],
+   "functions": [
+    "GoogleSQL:$add",
+    "GoogleSQL:$less"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q15/1": {
+   "sql": "SELECT id FROM o TABLESAMPLE SYSTEM (10 PERCENT)",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "SampleScan",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q16/1": {
+   "sql": "SELECT * FROM o MATCH_RECOGNIZE (PARTITION BY c ORDER BY ts MEASURES COUNT(a.id) AS n PATTERN (a+) DEFINE a AS ok)",
+   "product_settings": "Syntax error: Expected end of input but got \"(\" [at 1:33]",
+   "all_statement_kinds": "Syntax error: Expected end of input but got \"(\" [at 1:33]",
+   "keywords_reserved": "accepted",
+   "nodes": [
+    "MatchRecognizeScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:count"
+   ]
+  },
+  "Q17/1": {
+   "sql": "GRAPH g MATCH (n) RETURN n",
+   "product_settings": "Property graph not found: g [at 1:7]",
+   "all_statement_kinds": "Property graph not found: g [at 1:7]",
+   "keywords_reserved": "Property graph not found: g [at 1:7]"
+  },
+  "Q18/1": {
+   "sql": "FROM o |> WHERE ok |> SELECT id",
+   "product_settings": "accepted",
+   "nodes": [
+    "FilterScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q18/2": {
+   "sql": "FROM o |> AGGREGATE COUNT(*) AS n GROUP BY c |> ORDER BY n DESC |> LIMIT 3",
+   "product_settings": "accepted",
+   "nodes": [
+    "AggregateScan",
+    "LimitOffsetScan",
+    "OrderByScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$count_star"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q18/3": {
+   "sql": "FROM o |> EXTEND id + 1 AS z |> DROP s |> JOIN c USING (id)",
+   "product_settings": "accepted",
+   "nodes": [
+    "JoinScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$add",
+    "GoogleSQL:$equal"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q19/1": {
+   "sql": "SELECT id FROM `o_*` WHERE _TABLE_SUFFIX = \"1\"",
+   "product_settings": "Table not found: `o_*` [at 1:16]",
+   "all_statement_kinds": "Table not found: `o_*` [at 1:16]",
+   "keywords_reserved": "Table not found: `o_*` [at 1:16]"
+  },
+  "Q20/1": {
+   "sql": "SELECT id FROM o FOR SYSTEM_TIME AS OF TIMESTAMP \"2026-01-01 00:00:00+00\"",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q21/1": {
+   "sql": "SELECT table_name FROM ds.INFORMATION_SCHEMA.TABLES",
+   "product_settings": "Table not found: ds.INFORMATION_SCHEMA.TABLES [at 1:24]",
+   "all_statement_kinds": "Table not found: ds.INFORMATION_SCHEMA.TABLES [at 1:24]",
+   "keywords_reserved": "Table not found: ds.INFORMATION_SCHEMA.TABLES [at 1:24]"
+  },
+  "Q22/1": {
+   "sql": "SELECT @p AS a",
+   "product_settings": "Query parameter 'p' not found [at 1:8]",
+   "all_statement_kinds": "Query parameter 'p' not found [at 1:8]",
+   "keywords_reserved": "Query parameter 'p' not found [at 1:8]"
+  },
+  "Q22/2": {
+   "sql": "SELECT @@time_zone AS a",
+   "product_settings": "Unrecognized name: @@time_zone [at 1:8]",
+   "all_statement_kinds": "Unrecognized name: @@time_zone [at 1:8]",
+   "keywords_reserved": "Unrecognized name: @@time_zone [at 1:8]"
+  },
+  "Q23/1": {
+   "sql": "SELECT AS STRUCT id, c FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q23/2": {
+   "sql": "SELECT AS VALUE id FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "Q24/1": {
+   "sql": "SELECT id FROM o LIMIT 5 OFFSET 2",
+   "product_settings": "accepted",
+   "nodes": [
+    "LimitOffsetScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "T01/1": {
+   "sql": "SELECT id, ok, NULL AS n FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "T02/1": {
+   "sql": "SELECT s FROM o WHERE s = 'a' AND s < 'b'",
+   "product_settings": "accepted",
+   "nodes": [
+    "FilterScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$and",
+    "GoogleSQL:$equal",
+    "GoogleSQL:$less"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "T03/1": {
+   "sql": "SELECT b FROM o WHERE b = b'a'",
+   "product_settings": "accepted",
+   "nodes": [
+    "FilterScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$equal"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "T04/1": {
+   "sql": "SELECT amt * 1.5 AS x, bn FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$multiply"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "T05/1": {
+   "sql": "SELECT f / 3 AS x FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$divide"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "T06/1": {
+   "sql": "SELECT d FROM o WHERE d >= DATE '2026-01-01'",
+   "product_settings": "accepted",
+   "nodes": [
+    "FilterScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$greater_or_equal"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "T07/1": {
+   "sql": "SELECT dt, tm FROM o WHERE dt < DATETIME '2026-01-01 00:00:00'",
+   "product_settings": "accepted",
+   "nodes": [
+    "FilterScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$less"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "T08/1": {
+   "sql": "SELECT ts FROM o WHERE ts < TIMESTAMP '2026-01-01 00:00:00 Asia/Tokyo'",
+   "product_settings": "accepted",
+   "nodes": [
+    "FilterScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$less"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "T09/1": {
+   "sql": "SELECT iv, INTERVAL 1 DAY AS x FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$interval"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "T10/1": {
+   "sql": "SELECT r, RANGE(DATE '2026-01-01', NULL) AS x FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:range"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "T11/1": {
+   "sql": "SELECT arr, [1,2] AS x FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "T12/1": {
+   "sql": "SELECT st, STRUCT(1 AS a, s AS b) AS x FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "T13/1": {
+   "sql": "SELECT js, JSON '{}' AS x FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "T14/1": {
+   "sql": "SELECT gg FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "T15/1": {
+   "sql": "SELECT 1 AS x FROM GRAPH_TABLE(g MATCH (n) RETURN n)",
+   "product_settings": "Syntax error: Expected \")\" but got keyword MATCH [at 1:34]",
+   "all_statement_kinds": "Syntax error: Expected \")\" but got keyword MATCH [at 1:34]",
+   "keywords_reserved": "Property graph not found: g [at 1:32]"
+  },
+  "T16/1": {
+   "sql": "SELECT AGG(m) AS x FROM o",
+   "product_settings": "Unrecognized name: m [at 1:12]",
+   "all_statement_kinds": "Unrecognized name: m [at 1:12]",
+   "keywords_reserved": "Unrecognized name: m [at 1:12]"
+  },
+  "T17/1": {
+   "sql": "SELECT CAST(id AS STRING) AS a, SAFE_CAST(s AS INT64) AS b, id + amt AS c, CAST(s AS NUMERIC(10, 2)) AS e FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$add"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "T18/1": {
+   "sql": "SELECT COLLATE(s, 'und:ci') AS x FROM o",
+   "product_settings": "Function not found: `COLLATE`; Did you mean concat? [at 1:8]",
+   "all_statement_kinds": "Function not found: `COLLATE`; Did you mean concat? [at 1:8]",
+   "keywords_reserved": "Function not found: `COLLATE`; Did you mean concat? [at 1:8]"
+  },
+  "U01/1": {
+   "sql": "CREATE OR REPLACE TABLE t AS SELECT id FROM o",
+   "product_settings": "Statement not supported: CreateTableStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "CreateTableAsSelectStmt",
+    "ProjectScan",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "U02/1": {
+   "sql": "CREATE VIEW v AS SELECT id FROM o",
+   "product_settings": "Statement not supported: CreateViewStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "CreateViewStmt",
+    "ProjectScan",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "U03/1": {
+   "sql": "CREATE MATERIALIZED VIEW v AS SELECT id FROM o",
+   "product_settings": "Statement not supported: CreateMaterializedViewStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "CreateMaterializedViewStmt",
+    "ProjectScan",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "U04/1": {
+   "sql": "INSERT INTO o (id) SELECT id FROM c",
+   "product_settings": "Statement not supported: InsertStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "InsertStmt",
+    "ProjectScan",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "U05/1": {
+   "sql": "MERGE o USING c ON o.id = c.id WHEN MATCHED THEN UPDATE SET s = name WHEN NOT MATCHED THEN INSERT (id, s) VALUES (id, name)",
+   "product_settings": "Statement not supported: MergeStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "MergeStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$equal"
+   ],
+   "keywords_reserved": "accepted"
+  },
+  "U06/1": {
+   "sql": "MERGE o USING c ON FALSE WHEN NOT MATCHED BY SOURCE AND d IN (DATE \"2026-01-01\") THEN DELETE WHEN NOT MATCHED THEN INSERT (id) VALUES (id)",
+   "product_settings": "Statement not supported: MergeStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "MergeStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$in"
+   ],
+   "keywords_reserved": "accepted"
+  },
+  "U11/1": {
+   "sql": "UPDATE o SET s = \"x\" WHERE id = 1",
+   "product_settings": "Statement not supported: UpdateStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "Scan",
+    "TableScan",
+    "UpdateStmt"
+   ],
+   "functions": [
+    "GoogleSQL:$equal"
+   ],
+   "keywords_reserved": "accepted"
+  },
+  "U11/2": {
+   "sql": "DELETE FROM o WHERE id = 1",
+   "product_settings": "Statement not supported: DeleteStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "DeleteStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$equal"
+   ],
+   "keywords_reserved": "accepted"
+  },
+  "U11/3": {
+   "sql": "TRUNCATE TABLE o",
+   "product_settings": "Statement not supported: TruncateStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "Scan",
+    "TableScan",
+    "TruncateStmt"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "U12/1": {
+   "sql": "ALTER TABLE o ADD COLUMN z INT64",
+   "product_settings": "Statement not supported: AlterTableStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "AlterObjectStmt",
+    "AlterTableStmt"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "U12/2": {
+   "sql": "CREATE TABLE t (id INT64 DEFAULT 1 NOT NULL)",
+   "product_settings": "Statement not supported: CreateTableStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "CreateTableStmt"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "U12/3": {
+   "sql": "CREATE TABLE t CLONE o",
+   "product_settings": "Statement not supported: CreateTableStatement [at 1:1]",
+   "all_statement_kinds": "CREATE TABLE CLONE is not supported [at 1:22]",
+   "keywords_reserved": "CREATE TABLE CLONE is not supported [at 1:22]"
+  },
+  "U12/4": {
+   "sql": "CREATE TABLE t (id INT64 GENERATED ALWAYS AS IDENTITY (START WITH 1), s STRING)",
+   "product_settings": "Statement not supported: CreateTableStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "CreateTableStmt"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "U13/1": {
+   "sql": "CREATE TABLE t (id INT64, d DATE, PRIMARY KEY (id) NOT ENFORCED) PARTITION BY d CLUSTER BY id",
+   "product_settings": "Statement not supported: CreateTableStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "CreateTableStmt"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "U14/1": {
+   "sql": "CREATE EXTERNAL TABLE t OPTIONS (format=\"CSV\", uris=[\"gs://b/f\"])",
+   "product_settings": "Statement not supported: CreateExternalTableStatement [at 1:1]",
+   "all_statement_kinds": "accepted",
+   "nodes": [
+    "CreateExternalTableStmt"
+   ],
+   "functions": [],
+   "keywords_reserved": "accepted"
+  },
+  "W01/1": {
+   "sql": "SELECT ROW_NUMBER() OVER (PARTITION BY c ORDER BY id) AS a, LAG(id) OVER (ORDER BY ts) AS b FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "AnalyticScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:lag",
+    "GoogleSQL:row_number"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "W02/1": {
+   "sql": "SELECT SUM(id) OVER (PARTITION BY c ORDER BY ts ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS a FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "AnalyticScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:sum"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "W03/1": {
+   "sql": "SELECT id FROM o WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY c ORDER BY id) = 1",
+   "product_settings": "accepted",
+   "nodes": [
+    "AnalyticScan",
+    "FilterScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$equal",
+    "GoogleSQL:row_number"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  },
+  "W03/2": {
+   "sql": "SELECT id FROM o QUALIFY ROW_NUMBER() OVER (PARTITION BY c ORDER BY id) = 1",
+   "product_settings": "QUALIFY clause must be used in conjunction with WHERE or GROUP BY or HAVING clause [at 1:18]",
+   "all_statement_kinds": "QUALIFY clause must be used in conjunction with WHERE or GROUP BY or HAVING clause [at 1:18]",
+   "keywords_reserved": "accepted",
+   "nodes": [
+    "AnalyticScan",
+    "FilterScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:$equal",
+    "GoogleSQL:row_number"
+   ]
+  },
+  "W04/1": {
+   "sql": "SELECT PERCENTILE_CONT(f, 0.5) OVER () AS a FROM o",
+   "product_settings": "accepted",
+   "nodes": [
+    "AnalyticScan",
+    "ProjectScan",
+    "QueryStmt",
+    "Scan",
+    "TableScan"
+   ],
+   "functions": [
+    "GoogleSQL:percentile_cont"
+   ],
+   "all_statement_kinds": "accepted",
+   "keywords_reserved": "accepted"
+  }
+ },
+ "resolved_node_kinds": {
+  "scans": [
+   "resolved_single_row_scan_node",
+   "resolved_table_scan_node",
+   "resolved_join_scan_node",
+   "resolved_array_scan_node",
+   "resolved_filter_scan_node",
+   "resolved_set_operation_scan_node",
+   "resolved_order_by_scan_node",
+   "resolved_limit_offset_scan_node",
+   "resolved_with_ref_scan_node",
+   "resolved_analytic_scan_node",
+   "resolved_sample_scan_node",
+   "resolved_project_scan_node",
+   "resolved_with_scan_node",
+   "resolved_tvfscan_node",
+   "resolved_relation_argument_scan_node",
+   "resolved_aggregate_scan_base_node",
+   "resolved_recursive_ref_scan_node",
+   "resolved_recursive_scan_node",
+   "resolved_pivot_scan_node",
+   "resolved_unpivot_scan_node",
+   "resolved_group_rows_scan_node",
+   "resolved_execute_as_role_scan_node",
+   "resolved_graph_table_scan_node",
+   "resolved_graph_path_scan_base_node",
+   "resolved_graph_scan_base_node",
+   "resolved_graph_ref_scan_node",
+   "resolved_static_describe_scan_node",
+   "resolved_assert_scan_node",
+   "resolved_barrier_scan_node",
+   "resolved_match_recognize_scan_node",
+   "resolved_log_scan_node",
+   "resolved_subpipeline_input_scan_node",
+   "resolved_pipe_if_scan_node",
+   "resolved_pipe_fork_scan_node",
+   "resolved_pipe_export_data_scan_node",
+   "resolved_pipe_create_table_scan_node",
+   "resolved_pipe_tee_scan_node",
+   "resolved_insert_scan_node",
+   "resolved_graph_call_scan_node",
+   "resolved_describe_scan_node",
+   "resolved_unset_argument_scan_node",
+   "resolved_finish_scan_node",
+   "resolved_align_scan_node",
+   "resolved_graph_update_scan_node",
+   "resolved_graph_delete_scan_node",
+   "resolved_graph_insert_scan_node",
+   "resolved_update_scan_node",
+   "resolved_delete_scan_node"
+  ],
+  "expressions": [
+   "resolved_literal_node",
+   "resolved_parameter_node",
+   "resolved_expression_column_node",
+   "resolved_column_ref_node",
+   "resolved_function_call_base_node",
+   "resolved_cast_node",
+   "resolved_make_struct_node",
+   "resolved_make_proto_node",
+   "resolved_get_struct_field_node",
+   "resolved_get_proto_field_node",
+   "resolved_subquery_expr_node",
+   "resolved_dmldefault_node",
+   "resolved_argument_ref_node",
+   "resolved_constant_node",
+   "resolved_replace_field_node",
+   "resolved_get_proto_oneof_node",
+   "resolved_system_variable_node",
+   "resolved_flatten_node",
+   "resolved_flattened_arg_node",
+   "resolved_get_json_field_node",
+   "resolved_filter_field_node",
+   "resolved_with_expr_node",
+   "resolved_catalog_column_ref_node",
+   "resolved_graph_get_element_property_node",
+   "resolved_graph_make_element_node",
+   "resolved_array_aggregate_node",
+   "resolved_graph_is_labeled_predicate_node",
+   "resolved_update_constructor_node",
+   "resolved_get_row_field_node",
+   "resolved_make_map_node",
+   "resolved_get_variant_field_node",
+   "resolved_graph_insert_element_node"
+  ],
+  "statements": [
+   "resolved_explain_stmt_node",
+   "resolved_query_stmt_node",
+   "resolved_create_statement_node",
+   "resolved_export_data_stmt_node",
+   "resolved_define_table_stmt_node",
+   "resolved_describe_stmt_node",
+   "resolved_show_stmt_node",
+   "resolved_begin_stmt_node",
+   "resolved_commit_stmt_node",
+   "resolved_rollback_stmt_node",
+   "resolved_drop_stmt_node",
+   "resolved_insert_stmt_node",
+   "resolved_delete_stmt_node",
+   "resolved_update_stmt_node",
+   "resolved_grant_or_revoke_stmt_node",
+   "resolved_alter_table_set_options_stmt_node",
+   "resolved_rename_stmt_node",
+   "resolved_create_row_access_policy_stmt_node",
+   "resolved_drop_row_access_policy_stmt_node",
+   "resolved_drop_function_stmt_node",
+   "resolved_call_stmt_node",
+   "resolved_import_stmt_node",
+   "resolved_module_stmt_node",
+   "resolved_create_database_stmt_node",
+   "resolved_assert_stmt_node",
+   "resolved_merge_stmt_node",
+   "resolved_alter_object_stmt_node",
+   "resolved_set_transaction_stmt_node",
+   "resolved_drop_materialized_view_stmt_node",
+   "resolved_start_batch_stmt_node",
+   "resolved_run_batch_stmt_node",
+   "resolved_abort_batch_stmt_node",
+   "resolved_truncate_stmt_node",
+   "resolved_execute_immediate_stmt_node",
+   "resolved_assignment_stmt_node",
+   "resolved_export_model_stmt_node",
+   "resolved_drop_table_function_stmt_node",
+   "resolved_clone_data_stmt_node",
+   "resolved_analyze_stmt_node",
+   "resolved_drop_snapshot_table_stmt_node",
+   "resolved_aux_load_data_stmt_node",
+   "resolved_drop_privilege_restriction_stmt_node",
+   "resolved_undrop_stmt_node",
+   "resolved_export_metadata_stmt_node",
+   "resolved_drop_index_stmt_node",
+   "resolved_generalized_query_stmt_node",
+   "resolved_multi_stmt_node",
+   "resolved_create_with_entry_stmt_node",
+   "resolved_subpipeline_stmt_node",
+   "resolved_statement_with_pipe_operators_stmt_node",
+   "resolved_terminal_query_stmt_node"
+  ]
+ },
+ "language_features": {
+  "in_the_build": 372,
+  "switched_on": 261,
+  "not_switched_on": [
+   "FEATURE_ALIASES_FOR_STRING_AND_DATE_FUNCTIONS",
+   "FEATURE_ALIGN_OPERATOR",
+   "FEATURE_ALTER_COLUMN_SET_DATA_TYPE",
+   "FEATURE_ALTER_MATERIALIZED_VIEW_ALTER_COLUMN_SET_OPTIONS",
+   "FEATURE_ANALYSIS_CONSTANT_FUNCTION_ARGUMENT",
+   "FEATURE_ANALYSIS_CONSTANT_INTERVAL_CONSTRUCTOR",
+   "FEATURE_ANALYSIS_CONSTANT_PIVOT_COLUMN",
+   "FEATURE_ANALYSIS_CONSTANT_STRUCT_POSITIONAL_ACCESSOR",
+   "FEATURE_ANONYMIZATION",
+   "FEATURE_ANONYMIZATION_THRESHOLDING",
+   "FEATURE_ARRAY_OF_ARRAY",
+   "FEATURE_ARRAY_REDUCE",
+   "FEATURE_ARRAY_SORT",
+   "FEATURE_BUGGY_LEAK_COLLATION_TO_ARRAY_CONSTRUCTOR_EXPLICIT_TYPE",
+   "FEATURE_CLONE_DATA",
+   "FEATURE_COLLATION_IN_EXPLICIT_CAST",
+   "FEATURE_COLLATION_IN_WITH_RECURSIVE",
+   "FEATURE_COLLATION_SUPPORT",
+   "FEATURE_COLUMN_LIST_SPEC",
+   "FEATURE_CORRELATED_WITH_ON_SUBQUERY",
+   "FEATURE_CREATE_EXTERNAL_TABLE_WITH_PARTITION_COLUMNS",
+   "FEATURE_CREATE_INDEX_PARTITION_BY",
+   "FEATURE_CREATE_LIVE_TABLE",
+   "FEATURE_CREATE_LOCALITY_GROUP",
+   "FEATURE_CREATE_TABLE_CLONE",
+   "FEATURE_CREATE_TEMP_GENERIC_DDL",
+   "FEATURE_CREATE_VIEWS_WITH_COLUMN_OPTIONS",
+   "FEATURE_DIFFERENTIAL_PRIVACY",
+   "FEATURE_DIFFERENTIAL_PRIVACY_MAX_ROWS_CONTRIBUTED",
+   "FEATURE_DIFFERENTIAL_PRIVACY_MIN_PRIVACY_UNITS_PER_GROUP",
+   "FEATURE_DIFFERENTIAL_PRIVACY_NESTED",
+   "FEATURE_DIFFERENTIAL_PRIVACY_PER_AGGREGATION_BUDGET",
+   "FEATURE_DIFFERENTIAL_PRIVACY_PUBLIC_GROUPS",
+   "FEATURE_DIFFERENTIAL_PRIVACY_REPORT_FUNCTIONS",
+   "FEATURE_DIFFERENTIAL_PRIVACY_THRESHOLDING",
+   "FEATURE_DISABLE_AI_IF",
+   "FEATURE_DISABLE_ARRAY_MIN_AND_MAX",
+   "FEATURE_DISABLE_ARRAY_SUM_AND_AVG",
+   "FEATURE_DISABLE_FLOAT32",
+   "FEATURE_DISABLE_OUTER_JOIN_ARRAY",
+   "FEATURE_DISABLE_TRANSITIVE_PUBLIC_PROTO_IMPORTS",
+   "FEATURE_DISALLOW_LEGACY_UNICODE_COLLATION",
+   "FEATURE_DISALLOW_NULL_PRIMARY_KEYS",
+   "FEATURE_DISALLOW_PRIMARY_KEY_UPDATES",
+   "FEATURE_DML_DELETE_WITH_JOIN",
+   "FEATURE_DML_UPDATE_RETURNING_FROM_COLUMNS",
+   "FEATURE_ENABLE_ALTER_ARRAY_OPTIONS",
+   "FEATURE_ENABLE_EDIT_DISTANCE_BYTES",
+   "FEATURE_ENFORCE_CONDITIONAL_EVALUATION",
+   "FEATURE_EXTERNAL_SECURITY_PROCEDURE",
+   "FEATURE_INSERT_OR_UPDATE_USING",
+   "FEATURE_INVERSE_TRIG_FUNCTIONS",
+   "FEATURE_JSON_STRICT_NUMBER_PARSING",
+   "FEATURE_LATERAL_COLUMN_REFERENCES",
+   "FEATURE_LEGACY_BINARY_CONCAT",
+   "FEATURE_LIMIT_ALL",
+   "FEATURE_LOOKUP_TABLE_TVF",
+   "FEATURE_MEASURES_IN_STRUCT",
+   "FEATURE_MEASURE_CONTEXT_SHIFT",
+   "FEATURE_MEASURE_FILTER",
+   "FEATURE_MULTI_CONNECTIONS",
+   "FEATURE_NON_SQL_PROCEDURE",
+   "FEATURE_NULLIF_WITH_LAMBDA",
+   "FEATURE_OPTIONS_FROM_STRUCT",
+   "FEATURE_ORDERED_PRIMARY_KEYS",
+   "FEATURE_PIPE_AGGREGATE_WITH_DIFFERENTIAL_PRIVACY",
+   "FEATURE_PIPE_LOG",
+   "FEATURE_PROPERTY_GRAPH_ENFORCE_EXPLICIT_PROPERTIES",
+   "FEATURE_PROPERTY_GRAPH_INLINE_EDGES",
+   "FEATURE_PROTO_BASE",
+   "FEATURE_RADIANS_DEGREES_FUNCTIONS",
+   "FEATURE_RELAXED_WITH_RECURSIVE",
+   "FEATURE_REPORT_FORMAT_CONSTANT_ARGUMENT",
+   "FEATURE_ROW_TYPE",
+   "FEATURE_RUN_STATEMENT",
+   "FEATURE_SECURE_CONTEXT",
+   "FEATURE_SEQUENCE_ARG",
+   "FEATURE_SINGLETON_UNNEST_INFERS_ALIAS",
+   "FEATURE_SINGLE_HYBRID_VECTOR_SEARCH_TVF",
+   "FEATURE_SPANNER_LEGACY_DDL",
+   "FEATURE_SQL_GRAPH_CROSS_ENTITY_SCALAR_PROPERTIES",
+   "FEATURE_SQL_GRAPH_DYNAMIC_MULTI_LABEL_NODES",
+   "FEATURE_SQL_GRAPH_ELEMENT_DEFINITION_NAME_IN_JSON_RESULT",
+   "FEATURE_SQL_GRAPH_TERMINAL_INSERT",
+   "FEATURE_SQL_GRAPH_TERMINAL_NON_RETURNING_DELETE",
+   "FEATURE_SQL_GRAPH_TERMINAL_NON_RETURNING_UPDATE",
+   "FEATURE_SQL_GRAPH_UPDATABLE_GRAPH_ELEMENT_TYPE",
+   "FEATURE_STATEMENT_WITH_PIPE_OPERATORS",
+   "FEATURE_STRICT_FUNCTION_DEFAULT_ARG_TYPE_COERCION",
+   "FEATURE_STRING_LITERAL_TABLE_REFERENCES",
+   "FEATURE_STRUCT_BRACED_CONSTRUCTORS",
+   "FEATURE_TABLE_ARGUMENT_PARTITION_AND_ORDER",
+   "FEATURE_TABLE_SYNTAX_RESOLVE_ARGUMENT_LAST",
+   "FEATURE_TABLE_TYPE",
+   "FEATURE_TAG_DATA_POLICY_DDL",
+   "FEATURE_TEST_IDEALLY_DISABLED",
+   "FEATURE_TEST_IDEALLY_DISABLED_AND_IN_DEVELOPMENT",
+   "FEATURE_TEST_IDEALLY_ENABLED_BUT_IN_DEVELOPMENT",
+   "FEATURE_TIMESTAMP_PRECISION_ANNOTATION",
+   "FEATURE_TO_JSON_UNSUPPORTED_FIELDS",
+   "FEATURE_TTL",
+   "FEATURE_TUMBLE_HOP_TVFS",
+   "FEATURE_TUMBLE_HOP_TVFS_NO_TIMESTAMP_COL",
+   "FEATURE_TYPE_MODIFIERS_IN_EXPLICIT_CONSTRUCTORS_AND_UDF",
+   "FEATURE_UDF_LAMBDA_ARGUMENTS",
+   "FEATURE_UPDATE_CONSTRUCTOR",
+   "FEATURE_USE_OPERATION_COLLATION_FOR_NULLIF",
+   "FEATURE_VARIANT_TYPE",
+   "FEATURE_VECTOR_TYPE",
+   "FEATURE_VERSION_AWARE_DML",
+   "FEATURE_WITH_GROUP_ROWS"
+  ]
+ }
+}

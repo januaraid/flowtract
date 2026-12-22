@@ -1,0 +1,3683 @@
+{
+ "functions_all_last_updated": "2026-12-10",
+ "listed": 419,
+ "families": [
+  "aead_encryption_functions",
+  "aggregate-dp-functions",
+  "aggregate_functions",
+  "approximate_aggregate_functions",
+  "array_functions",
+  "bit_functions",
+  "compression-functions",
+  "conversion_functions",
+  "date_functions",
+  "datetime_functions",
+  "debugging_functions",
+  "dlp_functions",
+  "federated_query_functions",
+  "fpe_functions",
+  "geography_functions",
+  "graph-sql-functions",
+  "hash_functions",
+  "hll_functions",
+  "interval_functions",
+  "json_functions",
+  "kll_functions",
+  "mathematical_functions",
+  "navigation_functions",
+  "net_functions",
+  "numbering_functions",
+  "objectref_functions",
+  "range-functions",
+  "search_functions",
+  "security_functions",
+  "statistical_aggregate_functions",
+  "string_functions",
+  "table-functions-built-in",
+  "text-analysis-functions",
+  "time-series-functions",
+  "time_functions",
+  "timestamp_functions",
+  "utility-functions",
+  "vectorindex_functions"
+ ],
+ "function_pages": [
+  "aead_encryption_functions",
+  "aggregate-dp-functions",
+  "aggregate_functions",
+  "approximate_aggregate_functions",
+  "array_functions",
+  "bit_functions",
+  "compression-functions",
+  "conversion_functions",
+  "date_functions",
+  "datetime_functions",
+  "debugging_functions",
+  "dlp_functions",
+  "federated_query_functions",
+  "fpe_functions",
+  "geography_functions",
+  "graph-gql-functions",
+  "graph-sql-functions",
+  "hash_functions",
+  "hll_functions",
+  "interval_functions",
+  "json_functions",
+  "kll_functions",
+  "mathematical_functions",
+  "navigation_functions",
+  "net_functions",
+  "numbering_functions",
+  "objectref_functions",
+  "range-functions",
+  "search_functions",
+  "security_functions",
+  "statistical_aggregate_functions",
+  "string_functions",
+  "table-functions-built-in",
+  "text-analysis-functions",
+  "time-series-functions",
+  "time_functions",
+  "timestamp_functions",
+  "utility-functions",
+  "vectorindex_functions"
+ ],
+ "listed_without_section": [
+  "AVG(Differential Privacy)",
+  "COUNT(Differential Privacy)",
+  "PERCENTILE_CONT(Differential Privacy)",
+  "STRING(JSON)",
+  "STRING(Timestamp)",
+  "SUM(Differential Privacy)"
+ ],
+ "sections_not_listed": [
+  [
+   "AVG (DIFFERENTIAL_PRIVACY)",
+   "aggregate-dp-functions"
+  ],
+  [
+   "COUNT (DIFFERENTIAL_PRIVACY)",
+   "aggregate-dp-functions"
+  ],
+  [
+   "PERCENTILE_CONT (DIFFERENTIAL_PRIVACY)",
+   "aggregate-dp-functions"
+  ],
+  [
+   "STRING",
+   "json_functions"
+  ],
+  [
+   "SUM (DIFFERENTIAL_PRIVACY)",
+   "aggregate-dp-functions"
+  ]
+ ],
+ "listed_anchor": {
+  "ABS": "mathematical_functions#abs",
+  "ACOS": "mathematical_functions#acos",
+  "ACOSH": "mathematical_functions#acosh",
+  "AEAD.DECRYPT_BYTES": "aead_encryption_functions#aeaddecrypt_bytes",
+  "AEAD.DECRYPT_STRING": "aead_encryption_functions#aeaddecrypt_string",
+  "AEAD.ENCRYPT": "aead_encryption_functions#aeadencrypt",
+  "AGG": "aggregate_functions#agg",
+  "ANY_VALUE": "aggregate_functions#any_value",
+  "APPENDS": "time-series-functions#appends",
+  "APPROX_COUNT_DISTINCT": "approximate_aggregate_functions#approx_count_distinct",
+  "APPROX_QUANTILES": "approximate_aggregate_functions#approx_quantiles",
+  "APPROX_TOP_COUNT": "approximate_aggregate_functions#approx_top_count",
+  "APPROX_TOP_SUM": "approximate_aggregate_functions#approx_top_sum",
+  "ARRAY": "array_functions#array",
+  "ARRAY_AGG": "aggregate_functions#array_agg",
+  "ARRAY_CONCAT": "array_functions#array_concat",
+  "ARRAY_CONCAT_AGG": "aggregate_functions#array_concat_agg",
+  "ARRAY_FIRST": "array_functions#array_first",
+  "ARRAY_LAST": "array_functions#array_last",
+  "ARRAY_LENGTH": "array_functions#array_length",
+  "ARRAY_REVERSE": "array_functions#array_reverse",
+  "ARRAY_SLICE": "array_functions#array_slice",
+  "ARRAY_TO_STRING": "array_functions#array_to_string",
+  "ASCII": "string_functions#ascii",
+  "ASIN": "mathematical_functions#asin",
+  "ASINH": "mathematical_functions#asinh",
+  "ATAN": "mathematical_functions#atan",
+  "ATAN2": "mathematical_functions#atan2",
+  "ATANH": "mathematical_functions#atanh",
+  "AVG": "aggregate_functions#avg",
+  "AVG(Differential Privacy)": "aggregate-dp-functions#dp_avg",
+  "BAG_OF_WORDS": "text-analysis-functions#bag_of_words",
+  "BIT_AND": "aggregate_functions#bit_and",
+  "BIT_COUNT": "bit_functions#bit_count",
+  "BIT_OR": "aggregate_functions#bit_or",
+  "BIT_XOR": "aggregate_functions#bit_xor",
+  "BOOL": "json_functions#bool_for_json",
+  "BYTE_LENGTH": "string_functions#byte_length",
+  "CAST": "conversion_functions#cast",
+  "CBRT": "mathematical_functions#cbrt",
+  "CEIL": "mathematical_functions#ceil",
+  "CEILING": "mathematical_functions#ceiling",
+  "CHANGES": "time-series-functions#changes",
+  "CHAR_LENGTH": "string_functions#char_length",
+  "CHARACTER_LENGTH": "string_functions#character_length",
+  "CHR": "string_functions#chr",
+  "CODE_POINTS_TO_BYTES": "string_functions#code_points_to_bytes",
+  "CODE_POINTS_TO_STRING": "string_functions#code_points_to_string",
+  "COLLATE": "string_functions#collate",
+  "CONCAT": "string_functions#concat",
+  "CONTAINS_SUBSTR": "string_functions#contains_substr",
+  "CORR": "statistical_aggregate_functions#corr",
+  "COS": "mathematical_functions#cos",
+  "COSH": "mathematical_functions#cosh",
+  "COSINE_DISTANCE": "mathematical_functions#cosine_distance",
+  "COT": "mathematical_functions#cot",
+  "COTH": "mathematical_functions#coth",
+  "COUNT": "aggregate_functions#count",
+  "COUNT(Differential Privacy)": "aggregate-dp-functions#dp_count",
+  "COUNTIF": "aggregate_functions#countif",
+  "COVAR_POP": "statistical_aggregate_functions#covar_pop",
+  "COVAR_SAMP": "statistical_aggregate_functions#covar_samp",
+  "CSC": "mathematical_functions#csc",
+  "CSCH": "mathematical_functions#csch",
+  "CUME_DIST": "numbering_functions#cume_dist",
+  "CURRENT_DATE": "date_functions#current_date",
+  "CURRENT_DATETIME": "datetime_functions#current_datetime",
+  "CURRENT_TIME": "time_functions#current_time",
+  "CURRENT_TIMESTAMP": "timestamp_functions#current_timestamp",
+  "DATE": "date_functions#date",
+  "DATE_ADD": "date_functions#date_add",
+  "DATE_BUCKET": "time-series-functions#date_bucket",
+  "DATE_DIFF": "date_functions#date_diff",
+  "DATE_FROM_UNIX_DATE": "date_functions#date_from_unix_date",
+  "DATE_SUB": "date_functions#date_sub",
+  "DATE_TRUNC": "date_functions#date_trunc",
+  "DATETIME": "datetime_functions#datetime",
+  "DATETIME_ADD": "datetime_functions#datetime_add",
+  "DATETIME_BUCKET": "time-series-functions#datetime_bucket",
+  "DATETIME_DIFF": "datetime_functions#datetime_diff",
+  "DATETIME_SUB": "datetime_functions#datetime_sub",
+  "DATETIME_TRUNC": "datetime_functions#datetime_trunc",
+  "DENSE_RANK": "numbering_functions#dense_rank",
+  "DESTINATION_NODE_ID": "graph-sql-functions#destination_node_id",
+  "DETERMINISTIC_DECRYPT_BYTES": "aead_encryption_functions#deterministic_decrypt_bytes",
+  "DETERMINISTIC_DECRYPT_STRING": "aead_encryption_functions#deterministic_decrypt_string",
+  "DETERMINISTIC_ENCRYPT": "aead_encryption_functions#deterministic_encrypt",
+  "DIV": "mathematical_functions#div",
+  "DLP_DETERMINISTIC_ENCRYPT": "dlp_functions#dlp_deterministic_encrypt",
+  "DLP_DETERMINISTIC_DECRYPT": "dlp_functions#dlp_deterministic_decrypt",
+  "DLP_KEY_CHAIN": "dlp_functions#dlp_key_chain",
+  "FLOAT64": "json_functions#double_for_json",
+  "EDGES": "graph-sql-functions#edges",
+  "EDIT_DISTANCE": "string_functions#edit_distance",
+  "ELEMENT_ID": "graph-sql-functions#element_id",
+  "ENDS_WITH": "string_functions#ends_with",
+  "ERROR": "debugging_functions#error",
+  "EXP": "mathematical_functions#exp",
+  "EXTERNAL_OBJECT_TRANSFORM": "table-functions-built-in#external_object_transform",
+  "EXTERNAL_QUERY": "federated_query_functions#external_query",
+  "EXTRACT": "timestamp_functions#extract",
+  "EUCLIDEAN_DISTANCE": "mathematical_functions#euclidean_distance",
+  "FARM_FINGERPRINT": "hash_functions#farm_fingerprint",
+  "FIRST_VALUE": "navigation_functions#first_value",
+  "FLOOR": "mathematical_functions#floor",
+  "FORMAT_DATE": "date_functions#format_date",
+  "FORMAT_DATETIME": "datetime_functions#format_datetime",
+  "FORMAT_TIME": "time_functions#format_time",
+  "FORMAT_TIMESTAMP": "timestamp_functions#format_timestamp",
+  "FORMAT": "string_functions#format_string",
+  "FPE_DECRYPT": "fpe_functions#fpe_decrypt",
+  "FPE_ENCRYPT": "fpe_functions#fpe_encrypt",
+  "FROM_BASE32": "string_functions#from_base32",
+  "FROM_BASE64": "string_functions#from_base64",
+  "FROM_HEX": "string_functions#from_hex",
+  "GAP_FILL": "time-series-functions#gap_fill",
+  "GENERATE_ARRAY": "array_functions#generate_array",
+  "GENERATE_DATE_ARRAY": "array_functions#generate_date_array",
+  "GENERATE_RANGE_ARRAY": "range-functions#generate_range_array",
+  "GENERATE_TIMESTAMP_ARRAY": "array_functions#generate_timestamp_array",
+  "GENERATE_UUID": "utility-functions#generate_uuid",
+  "GREATEST": "mathematical_functions#greatest",
+  "GROUPING": "aggregate_functions#grouping",
+  "HLL_COUNT.EXTRACT": "hll_functions#hll_countextract",
+  "HLL_COUNT.INIT": "hll_functions#hll_countinit",
+  "HLL_COUNT.MERGE": "hll_functions#hll_countmerge",
+  "HLL_COUNT.MERGE_PARTIAL": "hll_functions#hll_countmerge_partial",
+  "IEEE_DIVIDE": "mathematical_functions#ieee_divide",
+  "INITCAP": "string_functions#initcap",
+  "INSTR": "string_functions#instr",
+  "INT64": "json_functions#int64_for_json",
+  "IS_ACYCLIC": "graph-sql-functions#is_acyclic",
+  "IS_INF": "mathematical_functions#is_inf",
+  "IS_NAN": "mathematical_functions#is_nan",
+  "IS_SIMPLE": "graph-sql-functions#is_simple",
+  "IS_TRAIL": "graph-sql-functions#is_trail",
+  "JSON_ARRAY": "json_functions#json_array",
+  "JSON_ARRAY_APPEND": "json_functions#json_array_append",
+  "JSON_ARRAY_INSERT": "json_functions#json_array_insert",
+  "JSON_EXTRACT": "json_functions#json_extract",
+  "JSON_EXTRACT_ARRAY": "json_functions#json_extract_array",
+  "JSON_EXTRACT_SCALAR": "json_functions#json_extract_scalar",
+  "JSON_EXTRACT_STRING_ARRAY": "json_functions#json_extract_string_array",
+  "JSON_FLATTEN": "json_functions#json_flatten",
+  "JSON_KEYS": "json_functions#json_keys",
+  "JSON_OBJECT": "json_functions#json_object",
+  "JSON_QUERY": "json_functions#json_query",
+  "JSON_QUERY_ARRAY": "json_functions#json_query_array",
+  "JSON_REMOVE": "json_functions#json_remove",
+  "JSON_SET": "json_functions#json_set",
+  "JSON_STRIP_NULLS": "json_functions#json_strip_nulls",
+  "JSON_TYPE": "json_functions#json_type",
+  "JSON_VALUE": "json_functions#json_value",
+  "JSON_VALUE_ARRAY": "json_functions#json_value_array",
+  "JUSTIFY_DAYS": "interval_functions#justify_days",
+  "JUSTIFY_HOURS": "interval_functions#justify_hours",
+  "JUSTIFY_INTERVAL": "interval_functions#justify_interval",
+  "KEYS.ADD_KEY_FROM_RAW_BYTES": "aead_encryption_functions#keysadd_key_from_raw_bytes",
+  "KEYS.KEYSET_CHAIN": "aead_encryption_functions#keyskeyset_chain",
+  "KEYS.KEYSET_FROM_JSON": "aead_encryption_functions#keyskeyset_from_json",
+  "KEYS.KEYSET_LENGTH": "aead_encryption_functions#keyskeyset_length",
+  "KEYS.KEYSET_TO_JSON": "aead_encryption_functions#keyskeyset_to_json",
+  "KEYS.NEW_KEYSET": "aead_encryption_functions#keysnew_keyset",
+  "KEYS.NEW_WRAPPED_KEYSET": "aead_encryption_functions#keysnew_wrapped_keyset",
+  "KEYS.REWRAP_KEYSET": "aead_encryption_functions#keysrewrap_keyset",
+  "KEYS.ROTATE_KEYSET": "aead_encryption_functions#keysrotate_keyset",
+  "KEYS.ROTATE_WRAPPED_KEYSET": "aead_encryption_functions#keysrotate_wrapped_keyset",
+  "KLL_QUANTILES.EXTRACT_INT64": "kll_functions#kll_quantilesextract_int64",
+  "KLL_QUANTILES.EXTRACT_FLOAT64": "kll_functions#kll_quantilesextract_double",
+  "KLL_QUANTILES.EXTRACT_POINT_INT64": "kll_functions#kll_quantilesextract_point_int64",
+  "KLL_QUANTILES.EXTRACT_POINT_FLOAT64": "kll_functions#kll_quantilesextract_point_double",
+  "KLL_QUANTILES.INIT_INT64": "kll_functions#kll_quantilesinit_int64",
+  "KLL_QUANTILES.INIT_FLOAT64": "kll_functions#kll_quantilesinit_double",
+  "KLL_QUANTILES.MERGE_INT64": "kll_functions#kll_quantilesmerge_int64",
+  "KLL_QUANTILES.MERGE_FLOAT64": "kll_functions#kll_quantilesmerge_double",
+  "KLL_QUANTILES.MERGE_PARTIAL": "kll_functions#kll_quantilesmerge_partial",
+  "KLL_QUANTILES.MERGE_POINT_INT64": "kll_functions#kll_quantilesmerge_point_int64",
+  "KLL_QUANTILES.MERGE_POINT_FLOAT64": "kll_functions#kll_quantilesmerge_point_double",
+  "LABELS": "graph-sql-functions#labels",
+  "LAG": "navigation_functions#lag",
+  "LAST_DAY": "datetime_functions#last_day",
+  "LAST_VALUE": "navigation_functions#last_value",
+  "LAX_BOOL": "json_functions#lax_bool",
+  "LAX_FLOAT64": "json_functions#lax_double",
+  "LAX_INT64": "json_functions#lax_int64",
+  "LAX_STRING": "json_functions#lax_string",
+  "LEAD": "navigation_functions#lead",
+  "LEAST": "mathematical_functions#least",
+  "LEFT": "string_functions#left",
+  "LENGTH": "string_functions#length",
+  "LN": "mathematical_functions#ln",
+  "LOG": "mathematical_functions#log",
+  "LOG10": "mathematical_functions#log10",
+  "LOGICAL_AND": "aggregate_functions#logical_and",
+  "LOGICAL_OR": "aggregate_functions#logical_or",
+  "LOWER": "string_functions#lower",
+  "LPAD": "string_functions#lpad",
+  "LTRIM": "string_functions#ltrim",
+  "MAKE_INTERVAL": "interval_functions#make_interval",
+  "MAX": "aggregate_functions#max",
+  "MAX_BY": "aggregate_functions#max_by",
+  "MD5": "hash_functions#md5",
+  "MIN": "aggregate_functions#min",
+  "MIN_BY": "aggregate_functions#min_by",
+  "MOD": "mathematical_functions#mod",
+  "NET.HOST": "net_functions#nethost",
+  "NET.IP_FROM_STRING": "net_functions#netip_from_string",
+  "NET.IP_NET_MASK": "net_functions#netip_net_mask",
+  "NET.IP_TO_STRING": "net_functions#netip_to_string",
+  "NET.IP_TRUNC": "net_functions#netip_trunc",
+  "NET.IPV4_FROM_INT64": "net_functions#netipv4_from_int64",
+  "NET.IPV4_TO_INT64": "net_functions#netipv4_to_int64",
+  "NET.PUBLIC_SUFFIX": "net_functions#netpublic_suffix",
+  "NET.REG_DOMAIN": "net_functions#netreg_domain",
+  "NET.SAFE_IP_FROM_STRING": "net_functions#netsafe_ip_from_string",
+  "NODES": "graph-sql-functions#nodes",
+  "NORMALIZE": "string_functions#normalize",
+  "NORMALIZE_AND_CASEFOLD": "string_functions#normalize_and_casefold",
+  "NTH_VALUE": "navigation_functions#nth_value",
+  "NTILE": "numbering_functions#ntile",
+  "OBJ.FETCH_METADATA": "objectref_functions#objfetch_metadata",
+  "OBJ.GET_ACCESS_URL": "objectref_functions#objget_access_url",
+  "OBJ.GET_READ_URL": "objectref_functions#objget_read_url",
+  "OBJ.LIST": "objectref_functions#objlist",
+  "OBJ.MAKE_REF": "objectref_functions#objmake_ref",
+  "OCTET_LENGTH": "string_functions#octet_length",
+  "PARSE_BIGNUMERIC": "conversion_functions#parse_bignumeric",
+  "PARSE_DATE": "date_functions#parse_date",
+  "PARSE_DATETIME": "datetime_functions#parse_datetime",
+  "PARSE_JSON": "json_functions#parse_json",
+  "PARSE_NUMERIC": "conversion_functions#parse_numeric",
+  "PARSE_TIME": "time_functions#parse_time",
+  "PARSE_TIMESTAMP": "timestamp_functions#parse_timestamp",
+  "PATH_FIRST": "graph-sql-functions#path_first",
+  "PATH_LAST": "graph-sql-functions#path_last",
+  "PATH_LENGTH": "graph-sql-functions#path_length",
+  "PERCENT_RANK": "numbering_functions#percent_rank",
+  "PERCENTILE_CONT": "navigation_functions#percentile_cont",
+  "PERCENTILE_CONT(Differential Privacy)": "aggregate-dp-functions#dp_percentile_cont",
+  "PERCENTILE_DISC": "navigation_functions#percentile_disc",
+  "POW": "mathematical_functions#pow",
+  "POWER": "mathematical_functions#power",
+  "RAND": "mathematical_functions#rand",
+  "RANGE": "range-functions#range",
+  "RANGE_BUCKET": "mathematical_functions#range_bucket",
+  "RANGE_CONTAINS": "range-functions#range_contains",
+  "RANGE_END": "range-functions#range_end",
+  "RANGE_INTERSECT": "range-functions#range_intersect",
+  "RANGE_OVERLAPS": "range-functions#range_overlaps",
+  "RANGE_SESSIONIZE": "range-functions#range_sessionize",
+  "RANGE_START": "range-functions#range_start",
+  "RANK": "numbering_functions#rank",
+  "REGEXP_CONTAINS": "string_functions#regexp_contains",
+  "REGEXP_EXTRACT": "string_functions#regexp_extract",
+  "REGEXP_EXTRACT_GROUPS": "string_functions#regexp_extract_groups",
+  "REGEXP_EXTRACT_ALL": "string_functions#regexp_extract_all",
+  "REGEXP_INSTR": "string_functions#regexp_instr",
+  "REGEXP_REPLACE": "string_functions#regexp_replace",
+  "REGEXP_SUBSTR": "string_functions#regexp_substr",
+  "REPEAT": "string_functions#repeat",
+  "REPLACE": "string_functions#replace",
+  "REVERSE": "string_functions#reverse",
+  "RIGHT": "string_functions#right",
+  "ROUND": "mathematical_functions#round",
+  "ROW_NUMBER": "numbering_functions#row_number",
+  "RPAD": "string_functions#rpad",
+  "RTRIM": "string_functions#rtrim",
+  "S2_CELLIDFROMPOINT": "geography_functions#s2_cellidfrompoint",
+  "S2_COVERINGCELLIDS": "geography_functions#s2_coveringcellids",
+  "SAFE_ADD": "mathematical_functions#safe_add",
+  "SAFE_CAST": "conversion_functions#safe_casting",
+  "SAFE_CONVERT_BYTES_TO_STRING": "string_functions#safe_convert_bytes_to_string",
+  "SAFE_DIVIDE": "mathematical_functions#safe_divide",
+  "SAFE_MULTIPLY": "mathematical_functions#safe_multiply",
+  "SAFE_NEGATE": "mathematical_functions#safe_negate",
+  "SAFE_SUBTRACT": "mathematical_functions#safe_subtract",
+  "SEARCH": "search_functions#search",
+  "SEC": "mathematical_functions#sec",
+  "SECH": "mathematical_functions#sech",
+  "SECURE_CONTEXT": "security_functions#secure_context",
+  "SESSION_USER": "security_functions#session_user",
+  "SHA1": "hash_functions#sha1",
+  "SHA256": "hash_functions#sha256",
+  "SHA512": "hash_functions#sha512",
+  "SIGN": "mathematical_functions#sign",
+  "SIN": "mathematical_functions#sin",
+  "SINH": "mathematical_functions#sinh",
+  "SOURCE_NODE_ID": "graph-sql-functions#source_node_id",
+  "SOUNDEX": "string_functions#soundex",
+  "SPLIT": "string_functions#split",
+  "SQRT": "mathematical_functions#sqrt",
+  "ST_ANGLE": "geography_functions#st_angle",
+  "ST_AREA": "geography_functions#st_area",
+  "ST_ASBINARY": "geography_functions#st_asbinary",
+  "ST_ASGEOJSON": "geography_functions#st_asgeojson",
+  "ST_ASTEXT": "geography_functions#st_astext",
+  "ST_AZIMUTH": "geography_functions#st_azimuth",
+  "ST_BOUNDARY": "geography_functions#st_boundary",
+  "ST_BOUNDINGBOX": "geography_functions#st_boundingbox",
+  "ST_BUFFER": "geography_functions#st_buffer",
+  "ST_BUFFERWITHTOLERANCE": "geography_functions#st_bufferwithtolerance",
+  "ST_CENTROID": "geography_functions#st_centroid",
+  "ST_CENTROID_AGG": "geography_functions#st_centroid_agg",
+  "ST_CLOSESTPOINT": "geography_functions#st_closestpoint",
+  "ST_CLUSTERDBSCAN": "geography_functions#st_clusterdbscan",
+  "ST_CONTAINS": "geography_functions#st_contains",
+  "ST_CONVEXHULL": "geography_functions#st_convexhull",
+  "ST_COVEREDBY": "geography_functions#st_coveredby",
+  "ST_COVERS": "geography_functions#st_covers",
+  "ST_DIFFERENCE": "geography_functions#st_difference",
+  "ST_DIMENSION": "geography_functions#st_dimension",
+  "ST_DISJOINT": "geography_functions#st_disjoint",
+  "ST_DISTANCE": "geography_functions#st_distance",
+  "ST_DUMP": "geography_functions#st_dump",
+  "ST_DWITHIN": "geography_functions#st_dwithin",
+  "ST_ENDPOINT": "geography_functions#st_endpoint",
+  "ST_EQUALS": "geography_functions#st_equals",
+  "ST_EXTENT": "geography_functions#st_extent",
+  "ST_EXTERIORRING": "geography_functions#st_exteriorring",
+  "ST_GEOGFROM": "geography_functions#st_geogfrom",
+  "ST_GEOGFROMGEOJSON": "geography_functions#st_geogfromgeojson",
+  "ST_GEOGFROMTEXT": "geography_functions#st_geogfromtext",
+  "ST_GEOGFROMWKB": "geography_functions#st_geogfromwkb",
+  "ST_GEOGPOINT": "geography_functions#st_geogpoint",
+  "ST_GEOGPOINTFROMGEOHASH": "geography_functions#st_geogpointfromgeohash",
+  "ST_GEOHASH": "geography_functions#st_geohash",
+  "ST_GEOMETRYTYPE": "geography_functions#st_geometrytype",
+  "ST_HAUSDORFFDISTANCE": "geography_functions#st_hausdorffdistance",
+  "ST_HAUSDORFFDWITHIN": "geography_functions#st_hausdorffdwithin",
+  "ST_INTERIORRINGS": "geography_functions#st_interiorrings",
+  "ST_INTERSECTION": "geography_functions#st_intersection",
+  "ST_INTERSECTS": "geography_functions#st_intersects",
+  "ST_INTERSECTSBOX": "geography_functions#st_intersectsbox",
+  "ST_ISCLOSED": "geography_functions#st_isclosed",
+  "ST_ISCOLLECTION": "geography_functions#st_iscollection",
+  "ST_ISEMPTY": "geography_functions#st_isempty",
+  "ST_ISRING": "geography_functions#st_isring",
+  "ST_LENGTH": "geography_functions#st_length",
+  "ST_LINEINTERPOLATEPOINT": "geography_functions#st_lineinterpolatepoint",
+  "ST_LINELOCATEPOINT": "geography_functions#st_linelocatepoint",
+  "ST_LINESUBSTRING": "geography_functions#st_linesubstring",
+  "ST_MAKELINE": "geography_functions#st_makeline",
+  "ST_MAKEPOLYGON": "geography_functions#st_makepolygon",
+  "ST_MAKEPOLYGONORIENTED": "geography_functions#st_makepolygonoriented",
+  "ST_MAXDISTANCE": "geography_functions#st_maxdistance",
+  "ST_NPOINTS": "geography_functions#st_npoints",
+  "ST_NUMGEOMETRIES": "geography_functions#st_numgeometries",
+  "ST_NUMPOINTS": "geography_functions#st_numpoints",
+  "ST_PERIMETER": "geography_functions#st_perimeter",
+  "ST_POINTN": "geography_functions#st_pointn",
+  "ST_REGIONSTATS": "geography_functions#st_regionstats",
+  "ST_SIMPLIFY": "geography_functions#st_simplify",
+  "ST_SNAPTOGRID": "geography_functions#st_snaptogrid",
+  "ST_STARTPOINT": "geography_functions#st_startpoint",
+  "ST_TOUCHES": "geography_functions#st_touches",
+  "ST_UNION": "geography_functions#st_union",
+  "ST_UNION_AGG": "geography_functions#st_union_agg",
+  "ST_WITHIN": "geography_functions#st_within",
+  "ST_X": "geography_functions#st_x",
+  "ST_Y": "geography_functions#st_y",
+  "STARTS_WITH": "string_functions#starts_with",
+  "STDDEV": "statistical_aggregate_functions#stddev",
+  "STDDEV_POP": "statistical_aggregate_functions#stddev_pop",
+  "STDDEV_SAMP": "statistical_aggregate_functions#stddev_samp",
+  "STRING(JSON)": "json_functions#string_for_json",
+  "STRING(Timestamp)": "timestamp_functions#string",
+  "STRING_AGG": "aggregate_functions#string_agg",
+  "STRPOS": "string_functions#strpos",
+  "SUBSTR": "string_functions#substr",
+  "SUBSTRING": "string_functions#substring",
+  "SUM": "aggregate_functions#sum",
+  "SUM(Differential Privacy)": "aggregate-dp-functions#dp_sum",
+  "TAN": "mathematical_functions#tan",
+  "TANH": "mathematical_functions#tanh",
+  "TEXT_ANALYZE": "text-analysis-functions#text_analyze",
+  "TF_IDF": "text-analysis-functions#tf_idf",
+  "TIME": "time_functions#time",
+  "TIME_ADD": "time_functions#time_add",
+  "TIME_DIFF": "time_functions#time_diff",
+  "TIME_SUB": "time_functions#time_sub",
+  "TIME_TRUNC": "time_functions#time_trunc",
+  "TIMESTAMP": "timestamp_functions#timestamp",
+  "TIMESTAMP_ADD": "timestamp_functions#timestamp_add",
+  "TIMESTAMP_BUCKET": "time-series-functions#timestamp_bucket",
+  "TIMESTAMP_DIFF": "timestamp_functions#timestamp_diff",
+  "TIMESTAMP_MICROS": "timestamp_functions#timestamp_micros",
+  "TIMESTAMP_MILLIS": "timestamp_functions#timestamp_millis",
+  "TIMESTAMP_SECONDS": "timestamp_functions#timestamp_seconds",
+  "TIMESTAMP_SUB": "timestamp_functions#timestamp_sub",
+  "TIMESTAMP_TRUNC": "timestamp_functions#timestamp_trunc",
+  "TO_BASE32": "string_functions#to_base32",
+  "TO_BASE64": "string_functions#to_base64",
+  "TO_CODE_POINTS": "string_functions#to_code_points",
+  "TO_HEX": "string_functions#to_hex",
+  "TO_JSON": "json_functions#to_json",
+  "TO_JSON_STRING": "json_functions#to_json_string",
+  "TRANSLATE": "string_functions#translate",
+  "TRIM": "string_functions#trim",
+  "TRUNC": "mathematical_functions#trunc",
+  "TYPEOF": "utility-functions#typeof",
+  "UNICODE": "string_functions#unicode",
+  "UNIX_DATE": "date_functions#unix_date",
+  "UNIX_MICROS": "timestamp_functions#unix_micros",
+  "UNIX_MILLIS": "timestamp_functions#unix_millis",
+  "UNIX_SECONDS": "timestamp_functions#unix_seconds",
+  "UPPER": "string_functions#upper",
+  "VAR_POP": "statistical_aggregate_functions#var_pop",
+  "VAR_SAMP": "statistical_aggregate_functions#var_samp",
+  "VARIANCE": "statistical_aggregate_functions#variance",
+  "VECTOR_SEARCH": "search_functions#vector_search",
+  "VECTOR_INDEX.STATISTICS": "vectorindex_functions#vector_indexstatistics",
+  "ZSTD_COMPRESS": "compression-functions#zstd_compress",
+  "ZSTD_DECOMPRESS_TO_BYTES": "compression-functions#zstd_decompress_to_bytes",
+  "ZSTD_DECOMPRESS_TO_STRING": "compression-functions#zstd_decompress_to_string"
+ },
+ "functions": {
+  "AEAD.DECRYPT_BYTES": {
+   "family": "aead_encryption_functions",
+   "anchor": "aeaddecrypt_bytes",
+   "overloads": 1,
+   "examples": 1
+  },
+  "AEAD.DECRYPT_STRING": {
+   "family": "aead_encryption_functions",
+   "anchor": "aeaddecrypt_string",
+   "overloads": 1,
+   "examples": 0
+  },
+  "AEAD.ENCRYPT": {
+   "family": "aead_encryption_functions",
+   "anchor": "aeadencrypt",
+   "overloads": 1,
+   "examples": 1
+  },
+  "DETERMINISTIC_DECRYPT_BYTES": {
+   "family": "aead_encryption_functions",
+   "anchor": "deterministic_decrypt_bytes",
+   "overloads": 1,
+   "examples": 1
+  },
+  "DETERMINISTIC_DECRYPT_STRING": {
+   "family": "aead_encryption_functions",
+   "anchor": "deterministic_decrypt_string",
+   "overloads": 1,
+   "examples": 0
+  },
+  "DETERMINISTIC_ENCRYPT": {
+   "family": "aead_encryption_functions",
+   "anchor": "deterministic_encrypt",
+   "overloads": 1,
+   "examples": 1
+  },
+  "KEYS.ADD_KEY_FROM_RAW_BYTES": {
+   "family": "aead_encryption_functions",
+   "anchor": "keysadd_key_from_raw_bytes",
+   "overloads": 1,
+   "examples": 1
+  },
+  "KEYS.KEYSET_CHAIN": {
+   "family": "aead_encryption_functions",
+   "anchor": "keyskeyset_chain",
+   "overloads": 1,
+   "examples": 0
+  },
+  "KEYS.KEYSET_FROM_JSON": {
+   "family": "aead_encryption_functions",
+   "anchor": "keyskeyset_from_json",
+   "overloads": 1,
+   "examples": 1
+  },
+  "KEYS.KEYSET_LENGTH": {
+   "family": "aead_encryption_functions",
+   "anchor": "keyskeyset_length",
+   "overloads": 1,
+   "examples": 1
+  },
+  "KEYS.KEYSET_TO_JSON": {
+   "family": "aead_encryption_functions",
+   "anchor": "keyskeyset_to_json",
+   "overloads": 1,
+   "examples": 1
+  },
+  "KEYS.NEW_KEYSET": {
+   "family": "aead_encryption_functions",
+   "anchor": "keysnew_keyset",
+   "overloads": 1,
+   "examples": 2
+  },
+  "KEYS.NEW_WRAPPED_KEYSET": {
+   "family": "aead_encryption_functions",
+   "anchor": "keysnew_wrapped_keyset",
+   "overloads": 1,
+   "examples": 2
+  },
+  "KEYS.REWRAP_KEYSET": {
+   "family": "aead_encryption_functions",
+   "anchor": "keysrewrap_keyset",
+   "overloads": 1,
+   "examples": 2
+  },
+  "KEYS.ROTATE_KEYSET": {
+   "family": "aead_encryption_functions",
+   "anchor": "keysrotate_keyset",
+   "overloads": 1,
+   "examples": 1
+  },
+  "KEYS.ROTATE_WRAPPED_KEYSET": {
+   "family": "aead_encryption_functions",
+   "anchor": "keysrotate_wrapped_keyset",
+   "overloads": 1,
+   "examples": 2
+  },
+  "AVG (DIFFERENTIAL_PRIVACY)": {
+   "family": "aggregate-dp-functions",
+   "anchor": "dp_avg",
+   "overloads": 0,
+   "examples": 3
+  },
+  "COUNT (DIFFERENTIAL_PRIVACY)": {
+   "family": "aggregate-dp-functions",
+   "anchor": "dp_count",
+   "overloads": 0,
+   "examples": 6
+  },
+  "PERCENTILE_CONT (DIFFERENTIAL_PRIVACY)": {
+   "family": "aggregate-dp-functions",
+   "anchor": "dp_percentile_cont",
+   "overloads": 0,
+   "examples": 2
+  },
+  "SUM (DIFFERENTIAL_PRIVACY)": {
+   "family": "aggregate-dp-functions",
+   "anchor": "dp_sum",
+   "overloads": 0,
+   "examples": 3
+  },
+  "AGG": {
+   "family": "aggregate_functions",
+   "anchor": "agg",
+   "overloads": 1,
+   "examples": 2
+  },
+  "ANY_VALUE": {
+   "family": "aggregate_functions",
+   "anchor": "any_value",
+   "overloads": 1,
+   "examples": 4
+  },
+  "ARRAY_AGG": {
+   "family": "aggregate_functions",
+   "anchor": "array_agg",
+   "overloads": 1,
+   "examples": 9
+  },
+  "ARRAY_CONCAT_AGG": {
+   "family": "aggregate_functions",
+   "anchor": "array_concat_agg",
+   "overloads": 1,
+   "examples": 4
+  },
+  "AVG": {
+   "family": "aggregate_functions",
+   "anchor": "avg",
+   "overloads": 1,
+   "examples": 3
+  },
+  "BIT_AND": {
+   "family": "aggregate_functions",
+   "anchor": "bit_and",
+   "overloads": 1,
+   "examples": 1
+  },
+  "BIT_OR": {
+   "family": "aggregate_functions",
+   "anchor": "bit_or",
+   "overloads": 1,
+   "examples": 1
+  },
+  "BIT_XOR": {
+   "family": "aggregate_functions",
+   "anchor": "bit_xor",
+   "overloads": 1,
+   "examples": 3
+  },
+  "COUNT": {
+   "family": "aggregate_functions",
+   "anchor": "count",
+   "overloads": 1,
+   "examples": 6
+  },
+  "COUNTIF": {
+   "family": "aggregate_functions",
+   "anchor": "countif",
+   "overloads": 1,
+   "examples": 2
+  },
+  "GROUPING": {
+   "family": "aggregate_functions",
+   "anchor": "grouping",
+   "overloads": 1,
+   "examples": 2
+  },
+  "LOGICAL_AND": {
+   "family": "aggregate_functions",
+   "anchor": "logical_and",
+   "overloads": 1,
+   "examples": 1
+  },
+  "LOGICAL_OR": {
+   "family": "aggregate_functions",
+   "anchor": "logical_or",
+   "overloads": 1,
+   "examples": 1
+  },
+  "MAX": {
+   "family": "aggregate_functions",
+   "anchor": "max",
+   "overloads": 1,
+   "examples": 2
+  },
+  "MAX_BY": {
+   "family": "aggregate_functions",
+   "anchor": "max_by",
+   "overloads": 1,
+   "examples": 1
+  },
+  "MIN": {
+   "family": "aggregate_functions",
+   "anchor": "min",
+   "overloads": 1,
+   "examples": 2
+  },
+  "MIN_BY": {
+   "family": "aggregate_functions",
+   "anchor": "min_by",
+   "overloads": 1,
+   "examples": 1
+  },
+  "STRING_AGG": {
+   "family": "aggregate_functions",
+   "anchor": "string_agg",
+   "overloads": 1,
+   "examples": 7
+  },
+  "SUM": {
+   "family": "aggregate_functions",
+   "anchor": "sum",
+   "overloads": 1,
+   "examples": 5
+  },
+  "APPROX_COUNT_DISTINCT": {
+   "family": "approximate_aggregate_functions",
+   "anchor": "approx_count_distinct",
+   "overloads": 1,
+   "examples": 1
+  },
+  "APPROX_QUANTILES": {
+   "family": "approximate_aggregate_functions",
+   "anchor": "approx_quantiles",
+   "overloads": 1,
+   "examples": 5
+  },
+  "APPROX_TOP_COUNT": {
+   "family": "approximate_aggregate_functions",
+   "anchor": "approx_top_count",
+   "overloads": 1,
+   "examples": 2
+  },
+  "APPROX_TOP_SUM": {
+   "family": "approximate_aggregate_functions",
+   "anchor": "approx_top_sum",
+   "overloads": 1,
+   "examples": 4
+  },
+  "ARRAY": {
+   "family": "array_functions",
+   "anchor": "array",
+   "overloads": 1,
+   "examples": 3
+  },
+  "ARRAY_CONCAT": {
+   "family": "array_functions",
+   "anchor": "array_concat",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ARRAY_FIRST": {
+   "family": "array_functions",
+   "anchor": "array_first",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ARRAY_LAST": {
+   "family": "array_functions",
+   "anchor": "array_last",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ARRAY_LENGTH": {
+   "family": "array_functions",
+   "anchor": "array_length",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ARRAY_REVERSE": {
+   "family": "array_functions",
+   "anchor": "array_reverse",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ARRAY_SLICE": {
+   "family": "array_functions",
+   "anchor": "array_slice",
+   "overloads": 1,
+   "examples": 13
+  },
+  "ARRAY_TO_STRING": {
+   "family": "array_functions",
+   "anchor": "array_to_string",
+   "overloads": 1,
+   "examples": 3
+  },
+  "GENERATE_ARRAY": {
+   "family": "array_functions",
+   "anchor": "generate_array",
+   "overloads": 1,
+   "examples": 7
+  },
+  "GENERATE_DATE_ARRAY": {
+   "family": "array_functions",
+   "anchor": "generate_date_array",
+   "overloads": 1,
+   "examples": 8
+  },
+  "GENERATE_TIMESTAMP_ARRAY": {
+   "family": "array_functions",
+   "anchor": "generate_timestamp_array",
+   "overloads": 1,
+   "examples": 7
+  },
+  "BIT_COUNT": {
+   "family": "bit_functions",
+   "anchor": "bit_count",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ZSTD_COMPRESS": {
+   "family": "compression-functions",
+   "anchor": "zstd_compress",
+   "overloads": 1,
+   "examples": 3
+  },
+  "ZSTD_DECOMPRESS_TO_BYTES": {
+   "family": "compression-functions",
+   "anchor": "zstd_decompress_to_bytes",
+   "overloads": 1,
+   "examples": 3
+  },
+  "ZSTD_DECOMPRESS_TO_STRING": {
+   "family": "compression-functions",
+   "anchor": "zstd_decompress_to_string",
+   "overloads": 1,
+   "examples": 3
+  },
+  "CAST": {
+   "family": "conversion_functions",
+   "anchor": "cast",
+   "overloads": 1,
+   "examples": 18
+  },
+  "PARSE_BIGNUMERIC": {
+   "family": "conversion_functions",
+   "anchor": "parse_bignumeric",
+   "overloads": 1,
+   "examples": 11
+  },
+  "PARSE_NUMERIC": {
+   "family": "conversion_functions",
+   "anchor": "parse_numeric",
+   "overloads": 1,
+   "examples": 11
+  },
+  "SAFE_CAST": {
+   "family": "conversion_functions",
+   "anchor": "safe_casting",
+   "overloads": 1,
+   "examples": 2
+  },
+  "CURRENT_DATE": {
+   "family": "date_functions",
+   "anchor": "current_date",
+   "overloads": 1,
+   "examples": 4
+  },
+  "DATE": {
+   "family": "date_functions",
+   "anchor": "date",
+   "overloads": 1,
+   "examples": 1
+  },
+  "DATE_ADD": {
+   "family": "date_functions",
+   "anchor": "date_add",
+   "overloads": 1,
+   "examples": 1
+  },
+  "DATE_DIFF": {
+   "family": "date_functions",
+   "anchor": "date_diff",
+   "overloads": 1,
+   "examples": 5
+  },
+  "DATE_FROM_UNIX_DATE": {
+   "family": "date_functions",
+   "anchor": "date_from_unix_date",
+   "overloads": 1,
+   "examples": 1
+  },
+  "DATE_SUB": {
+   "family": "date_functions",
+   "anchor": "date_sub",
+   "overloads": 1,
+   "examples": 1
+  },
+  "DATE_TRUNC": {
+   "family": "date_functions",
+   "anchor": "date_trunc",
+   "overloads": 1,
+   "examples": 3
+  },
+  "EXTRACT": {
+   "family": "date_functions",
+   "anchor": "extract",
+   "overloads": 1,
+   "examples": 3
+  },
+  "FORMAT_DATE": {
+   "family": "date_functions",
+   "anchor": "format_date",
+   "overloads": 1,
+   "examples": 3
+  },
+  "LAST_DAY": {
+   "family": "date_functions",
+   "anchor": "last_day",
+   "overloads": 1,
+   "examples": 5
+  },
+  "PARSE_DATE": {
+   "family": "date_functions",
+   "anchor": "parse_date",
+   "overloads": 1,
+   "examples": 3
+  },
+  "UNIX_DATE": {
+   "family": "date_functions",
+   "anchor": "unix_date",
+   "overloads": 1,
+   "examples": 1
+  },
+  "CURRENT_DATETIME": {
+   "family": "datetime_functions",
+   "anchor": "current_datetime",
+   "overloads": 1,
+   "examples": 1
+  },
+  "DATETIME": {
+   "family": "datetime_functions",
+   "anchor": "datetime",
+   "overloads": 0,
+   "examples": 1
+  },
+  "DATETIME_ADD": {
+   "family": "datetime_functions",
+   "anchor": "datetime_add",
+   "overloads": 1,
+   "examples": 1
+  },
+  "DATETIME_DIFF": {
+   "family": "datetime_functions",
+   "anchor": "datetime_diff",
+   "overloads": 1,
+   "examples": 5
+  },
+  "DATETIME_SUB": {
+   "family": "datetime_functions",
+   "anchor": "datetime_sub",
+   "overloads": 1,
+   "examples": 1
+  },
+  "DATETIME_TRUNC": {
+   "family": "datetime_functions",
+   "anchor": "datetime_trunc",
+   "overloads": 1,
+   "examples": 3
+  },
+  "FORMAT_DATETIME": {
+   "family": "datetime_functions",
+   "anchor": "format_datetime",
+   "overloads": 1,
+   "examples": 3
+  },
+  "PARSE_DATETIME": {
+   "family": "datetime_functions",
+   "anchor": "parse_datetime",
+   "overloads": 1,
+   "examples": 4
+  },
+  "ERROR": {
+   "family": "debugging_functions",
+   "anchor": "error",
+   "overloads": 1,
+   "examples": 4
+  },
+  "DLP_DETERMINISTIC_ENCRYPT": {
+   "family": "dlp_functions",
+   "anchor": "dlp_deterministic_encrypt",
+   "overloads": 1,
+   "examples": 1
+  },
+  "DLP_DETERMINISTIC_DECRYPT": {
+   "family": "dlp_functions",
+   "anchor": "dlp_deterministic_decrypt",
+   "overloads": 1,
+   "examples": 1
+  },
+  "DLP_KEY_CHAIN": {
+   "family": "dlp_functions",
+   "anchor": "dlp_key_chain",
+   "overloads": 1,
+   "examples": 1
+  },
+  "EXTERNAL_QUERY": {
+   "family": "federated_query_functions",
+   "anchor": "external_query",
+   "overloads": 1,
+   "examples": 4
+  },
+  "FPE_DECRYPT": {
+   "family": "fpe_functions",
+   "anchor": "fpe_decrypt",
+   "overloads": 2,
+   "examples": 0
+  },
+  "FPE_ENCRYPT": {
+   "family": "fpe_functions",
+   "anchor": "fpe_encrypt",
+   "overloads": 2,
+   "examples": 0
+  },
+  "S2_CELLIDFROMPOINT": {
+   "family": "geography_functions",
+   "anchor": "s2_cellidfrompoint",
+   "overloads": 1,
+   "examples": 1
+  },
+  "S2_COVERINGCELLIDS": {
+   "family": "geography_functions",
+   "anchor": "s2_coveringcellids",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_ANGLE": {
+   "family": "geography_functions",
+   "anchor": "st_angle",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_AREA": {
+   "family": "geography_functions",
+   "anchor": "st_area",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_ASBINARY": {
+   "family": "geography_functions",
+   "anchor": "st_asbinary",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_ASGEOJSON": {
+   "family": "geography_functions",
+   "anchor": "st_asgeojson",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_ASTEXT": {
+   "family": "geography_functions",
+   "anchor": "st_astext",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_AZIMUTH": {
+   "family": "geography_functions",
+   "anchor": "st_azimuth",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_BOUNDARY": {
+   "family": "geography_functions",
+   "anchor": "st_boundary",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_BOUNDINGBOX": {
+   "family": "geography_functions",
+   "anchor": "st_boundingbox",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_BUFFER": {
+   "family": "geography_functions",
+   "anchor": "st_buffer",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_BUFFERWITHTOLERANCE": {
+   "family": "geography_functions",
+   "anchor": "st_bufferwithtolerance",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_CENTROID": {
+   "family": "geography_functions",
+   "anchor": "st_centroid",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_CENTROID_AGG": {
+   "family": "geography_functions",
+   "anchor": "st_centroid_agg",
+   "overloads": 1,
+   "examples": 2
+  },
+  "ST_CLOSESTPOINT": {
+   "family": "geography_functions",
+   "anchor": "st_closestpoint",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_CLUSTERDBSCAN": {
+   "family": "geography_functions",
+   "anchor": "st_clusterdbscan",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_CONTAINS": {
+   "family": "geography_functions",
+   "anchor": "st_contains",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_CONVEXHULL": {
+   "family": "geography_functions",
+   "anchor": "st_convexhull",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_COVEREDBY": {
+   "family": "geography_functions",
+   "anchor": "st_coveredby",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_COVERS": {
+   "family": "geography_functions",
+   "anchor": "st_covers",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_DIFFERENCE": {
+   "family": "geography_functions",
+   "anchor": "st_difference",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_DIMENSION": {
+   "family": "geography_functions",
+   "anchor": "st_dimension",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_DISJOINT": {
+   "family": "geography_functions",
+   "anchor": "st_disjoint",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_DISTANCE": {
+   "family": "geography_functions",
+   "anchor": "st_distance",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_DUMP": {
+   "family": "geography_functions",
+   "anchor": "st_dump",
+   "overloads": 1,
+   "examples": 2
+  },
+  "ST_DWITHIN": {
+   "family": "geography_functions",
+   "anchor": "st_dwithin",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_ENDPOINT": {
+   "family": "geography_functions",
+   "anchor": "st_endpoint",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_EQUALS": {
+   "family": "geography_functions",
+   "anchor": "st_equals",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_EXTENT": {
+   "family": "geography_functions",
+   "anchor": "st_extent",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_EXTERIORRING": {
+   "family": "geography_functions",
+   "anchor": "st_exteriorring",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_GEOGFROM": {
+   "family": "geography_functions",
+   "anchor": "st_geogfrom",
+   "overloads": 1,
+   "examples": 4
+  },
+  "ST_GEOGFROMGEOJSON": {
+   "family": "geography_functions",
+   "anchor": "st_geogfromgeojson",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_GEOGFROMTEXT": {
+   "family": "geography_functions",
+   "anchor": "st_geogfromtext",
+   "overloads": 1,
+   "examples": 2
+  },
+  "ST_GEOGFROMWKB": {
+   "family": "geography_functions",
+   "anchor": "st_geogfromwkb",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_GEOGPOINT": {
+   "family": "geography_functions",
+   "anchor": "st_geogpoint",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_GEOGPOINTFROMGEOHASH": {
+   "family": "geography_functions",
+   "anchor": "st_geogpointfromgeohash",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_GEOHASH": {
+   "family": "geography_functions",
+   "anchor": "st_geohash",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_GEOMETRYTYPE": {
+   "family": "geography_functions",
+   "anchor": "st_geometrytype",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_HAUSDORFFDISTANCE": {
+   "family": "geography_functions",
+   "anchor": "st_hausdorffdistance",
+   "overloads": 1,
+   "examples": 4
+  },
+  "ST_HAUSDORFFDWITHIN": {
+   "family": "geography_functions",
+   "anchor": "st_hausdorffdwithin",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_INTERIORRINGS": {
+   "family": "geography_functions",
+   "anchor": "st_interiorrings",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_INTERSECTION": {
+   "family": "geography_functions",
+   "anchor": "st_intersection",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_INTERSECTS": {
+   "family": "geography_functions",
+   "anchor": "st_intersects",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_INTERSECTSBOX": {
+   "family": "geography_functions",
+   "anchor": "st_intersectsbox",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_ISCLOSED": {
+   "family": "geography_functions",
+   "anchor": "st_isclosed",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_ISCOLLECTION": {
+   "family": "geography_functions",
+   "anchor": "st_iscollection",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_ISEMPTY": {
+   "family": "geography_functions",
+   "anchor": "st_isempty",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_ISRING": {
+   "family": "geography_functions",
+   "anchor": "st_isring",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_LENGTH": {
+   "family": "geography_functions",
+   "anchor": "st_length",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_LINEINTERPOLATEPOINT": {
+   "family": "geography_functions",
+   "anchor": "st_lineinterpolatepoint",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_LINELOCATEPOINT": {
+   "family": "geography_functions",
+   "anchor": "st_linelocatepoint",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_LINESUBSTRING": {
+   "family": "geography_functions",
+   "anchor": "st_linesubstring",
+   "overloads": 1,
+   "examples": 2
+  },
+  "ST_MAKELINE": {
+   "family": "geography_functions",
+   "anchor": "st_makeline",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_MAKEPOLYGON": {
+   "family": "geography_functions",
+   "anchor": "st_makepolygon",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_MAKEPOLYGONORIENTED": {
+   "family": "geography_functions",
+   "anchor": "st_makepolygonoriented",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_MAXDISTANCE": {
+   "family": "geography_functions",
+   "anchor": "st_maxdistance",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_NPOINTS": {
+   "family": "geography_functions",
+   "anchor": "st_npoints",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_NUMGEOMETRIES": {
+   "family": "geography_functions",
+   "anchor": "st_numgeometries",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_NUMPOINTS": {
+   "family": "geography_functions",
+   "anchor": "st_numpoints",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_PERIMETER": {
+   "family": "geography_functions",
+   "anchor": "st_perimeter",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_POINTN": {
+   "family": "geography_functions",
+   "anchor": "st_pointn",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_REGIONSTATS": {
+   "family": "geography_functions",
+   "anchor": "st_regionstats",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_SIMPLIFY": {
+   "family": "geography_functions",
+   "anchor": "st_simplify",
+   "overloads": 1,
+   "examples": 2
+  },
+  "ST_SNAPTOGRID": {
+   "family": "geography_functions",
+   "anchor": "st_snaptogrid",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_STARTPOINT": {
+   "family": "geography_functions",
+   "anchor": "st_startpoint",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_TOUCHES": {
+   "family": "geography_functions",
+   "anchor": "st_touches",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_UNION": {
+   "family": "geography_functions",
+   "anchor": "st_union",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_UNION_AGG": {
+   "family": "geography_functions",
+   "anchor": "st_union_agg",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_WITHIN": {
+   "family": "geography_functions",
+   "anchor": "st_within",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ST_X": {
+   "family": "geography_functions",
+   "anchor": "st_x",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ST_Y": {
+   "family": "geography_functions",
+   "anchor": "st_y",
+   "overloads": 1,
+   "examples": 0
+  },
+  "DESTINATION_NODE_ID": {
+   "family": "graph-gql-functions",
+   "anchor": "destination_node_id",
+   "overloads": 1,
+   "examples": 0
+  },
+  "EDGES": {
+   "family": "graph-gql-functions",
+   "anchor": "edges",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ELEMENT_ID": {
+   "family": "graph-gql-functions",
+   "anchor": "element_id",
+   "overloads": 1,
+   "examples": 0
+  },
+  "IS_ACYCLIC": {
+   "family": "graph-gql-functions",
+   "anchor": "is_acyclic",
+   "overloads": 1,
+   "examples": 0
+  },
+  "IS_SIMPLE": {
+   "family": "graph-gql-functions",
+   "anchor": "is_simple",
+   "overloads": 1,
+   "examples": 0
+  },
+  "IS_TRAIL": {
+   "family": "graph-gql-functions",
+   "anchor": "is_trail",
+   "overloads": 1,
+   "examples": 0
+  },
+  "LABELS": {
+   "family": "graph-gql-functions",
+   "anchor": "labels",
+   "overloads": 1,
+   "examples": 0
+  },
+  "NODES": {
+   "family": "graph-gql-functions",
+   "anchor": "nodes",
+   "overloads": 1,
+   "examples": 0
+  },
+  "PATH_FIRST": {
+   "family": "graph-gql-functions",
+   "anchor": "path_first",
+   "overloads": 1,
+   "examples": 0
+  },
+  "PATH_LAST": {
+   "family": "graph-gql-functions",
+   "anchor": "path_last",
+   "overloads": 1,
+   "examples": 0
+  },
+  "PATH_LENGTH": {
+   "family": "graph-gql-functions",
+   "anchor": "path_length",
+   "overloads": 1,
+   "examples": 0
+  },
+  "SOURCE_NODE_ID": {
+   "family": "graph-gql-functions",
+   "anchor": "source_node_id",
+   "overloads": 1,
+   "examples": 0
+  },
+  "FARM_FINGERPRINT": {
+   "family": "hash_functions",
+   "anchor": "farm_fingerprint",
+   "overloads": 1,
+   "examples": 1
+  },
+  "MD5": {
+   "family": "hash_functions",
+   "anchor": "md5",
+   "overloads": 1,
+   "examples": 1
+  },
+  "SHA1": {
+   "family": "hash_functions",
+   "anchor": "sha1",
+   "overloads": 1,
+   "examples": 1
+  },
+  "SHA256": {
+   "family": "hash_functions",
+   "anchor": "sha256",
+   "overloads": 1,
+   "examples": 1
+  },
+  "SHA512": {
+   "family": "hash_functions",
+   "anchor": "sha512",
+   "overloads": 1,
+   "examples": 1
+  },
+  "HLL_COUNT.EXTRACT": {
+   "family": "hll_functions",
+   "anchor": "hll_countextract",
+   "overloads": 1,
+   "examples": 1
+  },
+  "HLL_COUNT.INIT": {
+   "family": "hll_functions",
+   "anchor": "hll_countinit",
+   "overloads": 1,
+   "examples": 1
+  },
+  "HLL_COUNT.MERGE": {
+   "family": "hll_functions",
+   "anchor": "hll_countmerge",
+   "overloads": 1,
+   "examples": 1
+  },
+  "HLL_COUNT.MERGE_PARTIAL": {
+   "family": "hll_functions",
+   "anchor": "hll_countmerge_partial",
+   "overloads": 1,
+   "examples": 1
+  },
+  "JUSTIFY_DAYS": {
+   "family": "interval_functions",
+   "anchor": "justify_days",
+   "overloads": 1,
+   "examples": 1
+  },
+  "JUSTIFY_HOURS": {
+   "family": "interval_functions",
+   "anchor": "justify_hours",
+   "overloads": 1,
+   "examples": 1
+  },
+  "JUSTIFY_INTERVAL": {
+   "family": "interval_functions",
+   "anchor": "justify_interval",
+   "overloads": 1,
+   "examples": 1
+  },
+  "MAKE_INTERVAL": {
+   "family": "interval_functions",
+   "anchor": "make_interval",
+   "overloads": 1,
+   "examples": 1
+  },
+  "BOOL": {
+   "family": "json_functions",
+   "anchor": "bool_for_json",
+   "overloads": 1,
+   "examples": 3
+  },
+  "FLOAT64": {
+   "family": "json_functions",
+   "anchor": "double_for_json",
+   "overloads": 1,
+   "examples": 5
+  },
+  "INT64": {
+   "family": "json_functions",
+   "anchor": "int64_for_json",
+   "overloads": 1,
+   "examples": 4
+  },
+  "JSON_ARRAY": {
+   "family": "json_functions",
+   "anchor": "json_array",
+   "overloads": 1,
+   "examples": 7
+  },
+  "JSON_ARRAY_APPEND": {
+   "family": "json_functions",
+   "anchor": "json_array_append",
+   "overloads": 1,
+   "examples": 9
+  },
+  "JSON_ARRAY_INSERT": {
+   "family": "json_functions",
+   "anchor": "json_array_insert",
+   "overloads": 1,
+   "examples": 9
+  },
+  "JSON_EXTRACT": {
+   "family": "json_functions",
+   "anchor": "json_extract",
+   "overloads": 1,
+   "examples": 18
+  },
+  "JSON_EXTRACT_ARRAY": {
+   "family": "json_functions",
+   "anchor": "json_extract_array",
+   "overloads": 1,
+   "examples": 8
+  },
+  "JSON_EXTRACT_SCALAR": {
+   "family": "json_functions",
+   "anchor": "json_extract_scalar",
+   "overloads": 1,
+   "examples": 4
+  },
+  "JSON_EXTRACT_STRING_ARRAY": {
+   "family": "json_functions",
+   "anchor": "json_extract_string_array",
+   "overloads": 1,
+   "examples": 7
+  },
+  "JSON_FLATTEN": {
+   "family": "json_functions",
+   "anchor": "json_flatten",
+   "overloads": 1,
+   "examples": 5
+  },
+  "JSON_KEYS": {
+   "family": "json_functions",
+   "anchor": "json_keys",
+   "overloads": 1,
+   "examples": 9
+  },
+  "JSON_OBJECT": {
+   "family": "json_functions",
+   "anchor": "json_object",
+   "overloads": 1,
+   "examples": 17
+  },
+  "JSON_QUERY": {
+   "family": "json_functions",
+   "anchor": "json_query",
+   "overloads": 1,
+   "examples": 27
+  },
+  "JSON_QUERY_ARRAY": {
+   "family": "json_functions",
+   "anchor": "json_query_array",
+   "overloads": 1,
+   "examples": 9
+  },
+  "JSON_REMOVE": {
+   "family": "json_functions",
+   "anchor": "json_remove",
+   "overloads": 1,
+   "examples": 10
+  },
+  "JSON_SET": {
+   "family": "json_functions",
+   "anchor": "json_set",
+   "overloads": 1,
+   "examples": 15
+  },
+  "JSON_STRIP_NULLS": {
+   "family": "json_functions",
+   "anchor": "json_strip_nulls",
+   "overloads": 1,
+   "examples": 10
+  },
+  "JSON_TYPE": {
+   "family": "json_functions",
+   "anchor": "json_type",
+   "overloads": 1,
+   "examples": 1
+  },
+  "JSON_VALUE": {
+   "family": "json_functions",
+   "anchor": "json_value",
+   "overloads": 1,
+   "examples": 4
+  },
+  "JSON_VALUE_ARRAY": {
+   "family": "json_functions",
+   "anchor": "json_value_array",
+   "overloads": 1,
+   "examples": 7
+  },
+  "LAX_BOOL": {
+   "family": "json_functions",
+   "anchor": "lax_bool",
+   "overloads": 1,
+   "examples": 8
+  },
+  "LAX_FLOAT64": {
+   "family": "json_functions",
+   "anchor": "lax_double",
+   "overloads": 1,
+   "examples": 15
+  },
+  "LAX_INT64": {
+   "family": "json_functions",
+   "anchor": "lax_int64",
+   "overloads": 1,
+   "examples": 14
+  },
+  "LAX_STRING": {
+   "family": "json_functions",
+   "anchor": "lax_string",
+   "overloads": 1,
+   "examples": 7
+  },
+  "PARSE_JSON": {
+   "family": "json_functions",
+   "anchor": "parse_json",
+   "overloads": 1,
+   "examples": 5
+  },
+  "STRING": {
+   "family": "json_functions",
+   "anchor": "string_for_json",
+   "overloads": 1,
+   "examples": 3
+  },
+  "TO_JSON": {
+   "family": "json_functions",
+   "anchor": "to_json",
+   "overloads": 1,
+   "examples": 2
+  },
+  "TO_JSON_STRING": {
+   "family": "json_functions",
+   "anchor": "to_json_string",
+   "overloads": 1,
+   "examples": 2
+  },
+  "KLL_QUANTILES.EXTRACT_INT64": {
+   "family": "kll_functions",
+   "anchor": "kll_quantilesextract_int64",
+   "overloads": 1,
+   "examples": 1
+  },
+  "KLL_QUANTILES.EXTRACT_FLOAT64": {
+   "family": "kll_functions",
+   "anchor": "kll_quantilesextract_double",
+   "overloads": 1,
+   "examples": 0
+  },
+  "KLL_QUANTILES.EXTRACT_POINT_INT64": {
+   "family": "kll_functions",
+   "anchor": "kll_quantilesextract_point_int64",
+   "overloads": 1,
+   "examples": 1
+  },
+  "KLL_QUANTILES.EXTRACT_POINT_FLOAT64": {
+   "family": "kll_functions",
+   "anchor": "kll_quantilesextract_point_double",
+   "overloads": 1,
+   "examples": 0
+  },
+  "KLL_QUANTILES.INIT_INT64": {
+   "family": "kll_functions",
+   "anchor": "kll_quantilesinit_int64",
+   "overloads": 1,
+   "examples": 3
+  },
+  "KLL_QUANTILES.INIT_FLOAT64": {
+   "family": "kll_functions",
+   "anchor": "kll_quantilesinit_double",
+   "overloads": 1,
+   "examples": 0
+  },
+  "KLL_QUANTILES.MERGE_INT64": {
+   "family": "kll_functions",
+   "anchor": "kll_quantilesmerge_int64",
+   "overloads": 1,
+   "examples": 1
+  },
+  "KLL_QUANTILES.MERGE_FLOAT64": {
+   "family": "kll_functions",
+   "anchor": "kll_quantilesmerge_double",
+   "overloads": 1,
+   "examples": 0
+  },
+  "KLL_QUANTILES.MERGE_PARTIAL": {
+   "family": "kll_functions",
+   "anchor": "kll_quantilesmerge_partial",
+   "overloads": 1,
+   "examples": 1
+  },
+  "KLL_QUANTILES.MERGE_POINT_INT64": {
+   "family": "kll_functions",
+   "anchor": "kll_quantilesmerge_point_int64",
+   "overloads": 1,
+   "examples": 1
+  },
+  "KLL_QUANTILES.MERGE_POINT_FLOAT64": {
+   "family": "kll_functions",
+   "anchor": "kll_quantilesmerge_point_double",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ABS": {
+   "family": "mathematical_functions",
+   "anchor": "abs",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ACOS": {
+   "family": "mathematical_functions",
+   "anchor": "acos",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ACOSH": {
+   "family": "mathematical_functions",
+   "anchor": "acosh",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ASIN": {
+   "family": "mathematical_functions",
+   "anchor": "asin",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ASINH": {
+   "family": "mathematical_functions",
+   "anchor": "asinh",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ATAN": {
+   "family": "mathematical_functions",
+   "anchor": "atan",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ATAN2": {
+   "family": "mathematical_functions",
+   "anchor": "atan2",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ATANH": {
+   "family": "mathematical_functions",
+   "anchor": "atanh",
+   "overloads": 1,
+   "examples": 0
+  },
+  "CBRT": {
+   "family": "mathematical_functions",
+   "anchor": "cbrt",
+   "overloads": 1,
+   "examples": 1
+  },
+  "CEIL": {
+   "family": "mathematical_functions",
+   "anchor": "ceil",
+   "overloads": 1,
+   "examples": 0
+  },
+  "CEILING": {
+   "family": "mathematical_functions",
+   "anchor": "ceiling",
+   "overloads": 1,
+   "examples": 0
+  },
+  "COS": {
+   "family": "mathematical_functions",
+   "anchor": "cos",
+   "overloads": 1,
+   "examples": 0
+  },
+  "COSH": {
+   "family": "mathematical_functions",
+   "anchor": "cosh",
+   "overloads": 1,
+   "examples": 0
+  },
+  "COSINE_DISTANCE": {
+   "family": "mathematical_functions",
+   "anchor": "cosine_distance",
+   "overloads": 1,
+   "examples": 9
+  },
+  "COT": {
+   "family": "mathematical_functions",
+   "anchor": "cot",
+   "overloads": 1,
+   "examples": 1
+  },
+  "COTH": {
+   "family": "mathematical_functions",
+   "anchor": "coth",
+   "overloads": 1,
+   "examples": 1
+  },
+  "CSC": {
+   "family": "mathematical_functions",
+   "anchor": "csc",
+   "overloads": 1,
+   "examples": 1
+  },
+  "CSCH": {
+   "family": "mathematical_functions",
+   "anchor": "csch",
+   "overloads": 1,
+   "examples": 1
+  },
+  "DIV": {
+   "family": "mathematical_functions",
+   "anchor": "div",
+   "overloads": 1,
+   "examples": 0
+  },
+  "EXP": {
+   "family": "mathematical_functions",
+   "anchor": "exp",
+   "overloads": 1,
+   "examples": 0
+  },
+  "EUCLIDEAN_DISTANCE": {
+   "family": "mathematical_functions",
+   "anchor": "euclidean_distance",
+   "overloads": 1,
+   "examples": 7
+  },
+  "FLOOR": {
+   "family": "mathematical_functions",
+   "anchor": "floor",
+   "overloads": 1,
+   "examples": 0
+  },
+  "GREATEST": {
+   "family": "mathematical_functions",
+   "anchor": "greatest",
+   "overloads": 1,
+   "examples": 0
+  },
+  "IEEE_DIVIDE": {
+   "family": "mathematical_functions",
+   "anchor": "ieee_divide",
+   "overloads": 1,
+   "examples": 0
+  },
+  "IS_INF": {
+   "family": "mathematical_functions",
+   "anchor": "is_inf",
+   "overloads": 1,
+   "examples": 0
+  },
+  "IS_NAN": {
+   "family": "mathematical_functions",
+   "anchor": "is_nan",
+   "overloads": 1,
+   "examples": 0
+  },
+  "LEAST": {
+   "family": "mathematical_functions",
+   "anchor": "least",
+   "overloads": 1,
+   "examples": 0
+  },
+  "LN": {
+   "family": "mathematical_functions",
+   "anchor": "ln",
+   "overloads": 1,
+   "examples": 0
+  },
+  "LOG": {
+   "family": "mathematical_functions",
+   "anchor": "log",
+   "overloads": 1,
+   "examples": 0
+  },
+  "LOG10": {
+   "family": "mathematical_functions",
+   "anchor": "log10",
+   "overloads": 1,
+   "examples": 0
+  },
+  "MOD": {
+   "family": "mathematical_functions",
+   "anchor": "mod",
+   "overloads": 1,
+   "examples": 0
+  },
+  "POW": {
+   "family": "mathematical_functions",
+   "anchor": "pow",
+   "overloads": 1,
+   "examples": 0
+  },
+  "POWER": {
+   "family": "mathematical_functions",
+   "anchor": "power",
+   "overloads": 1,
+   "examples": 0
+  },
+  "RAND": {
+   "family": "mathematical_functions",
+   "anchor": "rand",
+   "overloads": 1,
+   "examples": 0
+  },
+  "RANGE_BUCKET": {
+   "family": "mathematical_functions",
+   "anchor": "range_bucket",
+   "overloads": 1,
+   "examples": 1
+  },
+  "ROUND": {
+   "family": "mathematical_functions",
+   "anchor": "round",
+   "overloads": 1,
+   "examples": 0
+  },
+  "SAFE_ADD": {
+   "family": "mathematical_functions",
+   "anchor": "safe_add",
+   "overloads": 1,
+   "examples": 0
+  },
+  "SAFE_DIVIDE": {
+   "family": "mathematical_functions",
+   "anchor": "safe_divide",
+   "overloads": 1,
+   "examples": 0
+  },
+  "SAFE_MULTIPLY": {
+   "family": "mathematical_functions",
+   "anchor": "safe_multiply",
+   "overloads": 1,
+   "examples": 0
+  },
+  "SAFE_NEGATE": {
+   "family": "mathematical_functions",
+   "anchor": "safe_negate",
+   "overloads": 1,
+   "examples": 0
+  },
+  "SAFE_SUBTRACT": {
+   "family": "mathematical_functions",
+   "anchor": "safe_subtract",
+   "overloads": 1,
+   "examples": 0
+  },
+  "SEC": {
+   "family": "mathematical_functions",
+   "anchor": "sec",
+   "overloads": 1,
+   "examples": 1
+  },
+  "SECH": {
+   "family": "mathematical_functions",
+   "anchor": "sech",
+   "overloads": 1,
+   "examples": 1
+  },
+  "SIGN": {
+   "family": "mathematical_functions",
+   "anchor": "sign",
+   "overloads": 1,
+   "examples": 0
+  },
+  "SIN": {
+   "family": "mathematical_functions",
+   "anchor": "sin",
+   "overloads": 1,
+   "examples": 0
+  },
+  "SINH": {
+   "family": "mathematical_functions",
+   "anchor": "sinh",
+   "overloads": 1,
+   "examples": 0
+  },
+  "SQRT": {
+   "family": "mathematical_functions",
+   "anchor": "sqrt",
+   "overloads": 1,
+   "examples": 0
+  },
+  "TAN": {
+   "family": "mathematical_functions",
+   "anchor": "tan",
+   "overloads": 1,
+   "examples": 0
+  },
+  "TANH": {
+   "family": "mathematical_functions",
+   "anchor": "tanh",
+   "overloads": 1,
+   "examples": 0
+  },
+  "TRUNC": {
+   "family": "mathematical_functions",
+   "anchor": "trunc",
+   "overloads": 1,
+   "examples": 0
+  },
+  "FIRST_VALUE": {
+   "family": "navigation_functions",
+   "anchor": "first_value",
+   "overloads": 1,
+   "examples": 1
+  },
+  "LAG": {
+   "family": "navigation_functions",
+   "anchor": "lag",
+   "overloads": 1,
+   "examples": 3
+  },
+  "LAST_VALUE": {
+   "family": "navigation_functions",
+   "anchor": "last_value",
+   "overloads": 1,
+   "examples": 1
+  },
+  "LEAD": {
+   "family": "navigation_functions",
+   "anchor": "lead",
+   "overloads": 1,
+   "examples": 3
+  },
+  "NTH_VALUE": {
+   "family": "navigation_functions",
+   "anchor": "nth_value",
+   "overloads": 1,
+   "examples": 1
+  },
+  "PERCENTILE_CONT": {
+   "family": "navigation_functions",
+   "anchor": "percentile_cont",
+   "overloads": 1,
+   "examples": 2
+  },
+  "PERCENTILE_DISC": {
+   "family": "navigation_functions",
+   "anchor": "percentile_disc",
+   "overloads": 1,
+   "examples": 2
+  },
+  "NET.HOST": {
+   "family": "net_functions",
+   "anchor": "nethost",
+   "overloads": 1,
+   "examples": 1
+  },
+  "NET.IP_FROM_STRING": {
+   "family": "net_functions",
+   "anchor": "netip_from_string",
+   "overloads": 1,
+   "examples": 1
+  },
+  "NET.IP_NET_MASK": {
+   "family": "net_functions",
+   "anchor": "netip_net_mask",
+   "overloads": 1,
+   "examples": 1
+  },
+  "NET.IP_TO_STRING": {
+   "family": "net_functions",
+   "anchor": "netip_to_string",
+   "overloads": 1,
+   "examples": 1
+  },
+  "NET.IP_TRUNC": {
+   "family": "net_functions",
+   "anchor": "netip_trunc",
+   "overloads": 1,
+   "examples": 1
+  },
+  "NET.IPV4_FROM_INT64": {
+   "family": "net_functions",
+   "anchor": "netipv4_from_int64",
+   "overloads": 1,
+   "examples": 1
+  },
+  "NET.IPV4_TO_INT64": {
+   "family": "net_functions",
+   "anchor": "netipv4_to_int64",
+   "overloads": 1,
+   "examples": 1
+  },
+  "NET.PUBLIC_SUFFIX": {
+   "family": "net_functions",
+   "anchor": "netpublic_suffix",
+   "overloads": 1,
+   "examples": 1
+  },
+  "NET.REG_DOMAIN": {
+   "family": "net_functions",
+   "anchor": "netreg_domain",
+   "overloads": 1,
+   "examples": 1
+  },
+  "NET.SAFE_IP_FROM_STRING": {
+   "family": "net_functions",
+   "anchor": "netsafe_ip_from_string",
+   "overloads": 1,
+   "examples": 1
+  },
+  "CUME_DIST": {
+   "family": "numbering_functions",
+   "anchor": "cume_dist",
+   "overloads": 1,
+   "examples": 1
+  },
+  "DENSE_RANK": {
+   "family": "numbering_functions",
+   "anchor": "dense_rank",
+   "overloads": 1,
+   "examples": 2
+  },
+  "NTILE": {
+   "family": "numbering_functions",
+   "anchor": "ntile",
+   "overloads": 1,
+   "examples": 1
+  },
+  "PERCENT_RANK": {
+   "family": "numbering_functions",
+   "anchor": "percent_rank",
+   "overloads": 1,
+   "examples": 1
+  },
+  "RANK": {
+   "family": "numbering_functions",
+   "anchor": "rank",
+   "overloads": 1,
+   "examples": 2
+  },
+  "ROW_NUMBER": {
+   "family": "numbering_functions",
+   "anchor": "row_number",
+   "overloads": 1,
+   "examples": 2
+  },
+  "OBJ.FETCH_METADATA": {
+   "family": "objectref_functions",
+   "anchor": "objfetch_metadata",
+   "overloads": 1,
+   "examples": 3
+  },
+  "OBJ.GET_ACCESS_URL": {
+   "family": "objectref_functions",
+   "anchor": "objget_access_url",
+   "overloads": 1,
+   "examples": 1
+  },
+  "OBJ.GET_READ_URL": {
+   "family": "objectref_functions",
+   "anchor": "objget_read_url",
+   "overloads": 1,
+   "examples": 1
+  },
+  "OBJ.LIST": {
+   "family": "objectref_functions",
+   "anchor": "objlist",
+   "overloads": 1,
+   "examples": 5
+  },
+  "OBJ.MAKE_REF": {
+   "family": "objectref_functions",
+   "anchor": "objmake_ref",
+   "overloads": 1,
+   "examples": 2
+  },
+  "GENERATE_RANGE_ARRAY": {
+   "family": "range-functions",
+   "anchor": "generate_range_array",
+   "overloads": 1,
+   "examples": 4
+  },
+  "RANGE": {
+   "family": "range-functions",
+   "anchor": "range",
+   "overloads": 1,
+   "examples": 5
+  },
+  "RANGE_CONTAINS": {
+   "family": "range-functions",
+   "anchor": "range_contains",
+   "overloads": 1,
+   "examples": 4
+  },
+  "RANGE_END": {
+   "family": "range-functions",
+   "anchor": "range_end",
+   "overloads": 1,
+   "examples": 2
+  },
+  "RANGE_INTERSECT": {
+   "family": "range-functions",
+   "anchor": "range_intersect",
+   "overloads": 1,
+   "examples": 3
+  },
+  "RANGE_OVERLAPS": {
+   "family": "range-functions",
+   "anchor": "range_overlaps",
+   "overloads": 1,
+   "examples": 3
+  },
+  "RANGE_SESSIONIZE": {
+   "family": "range-functions",
+   "anchor": "range_sessionize",
+   "overloads": 1,
+   "examples": 3
+  },
+  "RANGE_START": {
+   "family": "range-functions",
+   "anchor": "range_start",
+   "overloads": 1,
+   "examples": 2
+  },
+  "SEARCH": {
+   "family": "search_functions",
+   "anchor": "search",
+   "overloads": 1,
+   "examples": 15
+  },
+  "VECTOR_SEARCH": {
+   "family": "search_functions",
+   "anchor": "vector_search",
+   "overloads": 1,
+   "examples": 7
+  },
+  "SECURE_CONTEXT": {
+   "family": "security_functions",
+   "anchor": "secure_context",
+   "overloads": 1,
+   "examples": 2
+  },
+  "SESSION_USER": {
+   "family": "security_functions",
+   "anchor": "session_user",
+   "overloads": 1,
+   "examples": 1
+  },
+  "CORR": {
+   "family": "statistical_aggregate_functions",
+   "anchor": "corr",
+   "overloads": 1,
+   "examples": 7
+  },
+  "COVAR_POP": {
+   "family": "statistical_aggregate_functions",
+   "anchor": "covar_pop",
+   "overloads": 1,
+   "examples": 6
+  },
+  "COVAR_SAMP": {
+   "family": "statistical_aggregate_functions",
+   "anchor": "covar_samp",
+   "overloads": 1,
+   "examples": 6
+  },
+  "STDDEV": {
+   "family": "statistical_aggregate_functions",
+   "anchor": "stddev",
+   "overloads": 1,
+   "examples": 0
+  },
+  "STDDEV_POP": {
+   "family": "statistical_aggregate_functions",
+   "anchor": "stddev_pop",
+   "overloads": 1,
+   "examples": 6
+  },
+  "STDDEV_SAMP": {
+   "family": "statistical_aggregate_functions",
+   "anchor": "stddev_samp",
+   "overloads": 1,
+   "examples": 6
+  },
+  "VAR_POP": {
+   "family": "statistical_aggregate_functions",
+   "anchor": "var_pop",
+   "overloads": 1,
+   "examples": 6
+  },
+  "VAR_SAMP": {
+   "family": "statistical_aggregate_functions",
+   "anchor": "var_samp",
+   "overloads": 1,
+   "examples": 6
+  },
+  "VARIANCE": {
+   "family": "statistical_aggregate_functions",
+   "anchor": "variance",
+   "overloads": 1,
+   "examples": 0
+  },
+  "ASCII": {
+   "family": "string_functions",
+   "anchor": "ascii",
+   "overloads": 1,
+   "examples": 1
+  },
+  "BYTE_LENGTH": {
+   "family": "string_functions",
+   "anchor": "byte_length",
+   "overloads": 1,
+   "examples": 2
+  },
+  "CHAR_LENGTH": {
+   "family": "string_functions",
+   "anchor": "char_length",
+   "overloads": 1,
+   "examples": 1
+  },
+  "CHARACTER_LENGTH": {
+   "family": "string_functions",
+   "anchor": "character_length",
+   "overloads": 1,
+   "examples": 1
+  },
+  "CHR": {
+   "family": "string_functions",
+   "anchor": "chr",
+   "overloads": 1,
+   "examples": 2
+  },
+  "CODE_POINTS_TO_BYTES": {
+   "family": "string_functions",
+   "anchor": "code_points_to_bytes",
+   "overloads": 1,
+   "examples": 2
+  },
+  "CODE_POINTS_TO_STRING": {
+   "family": "string_functions",
+   "anchor": "code_points_to_string",
+   "overloads": 1,
+   "examples": 4
+  },
+  "COLLATE": {
+   "family": "string_functions",
+   "anchor": "collate",
+   "overloads": 1,
+   "examples": 2
+  },
+  "CONCAT": {
+   "family": "string_functions",
+   "anchor": "concat",
+   "overloads": 1,
+   "examples": 2
+  },
+  "CONTAINS_SUBSTR": {
+   "family": "string_functions",
+   "anchor": "contains_substr",
+   "overloads": 1,
+   "examples": 17
+  },
+  "EDIT_DISTANCE": {
+   "family": "string_functions",
+   "anchor": "edit_distance",
+   "overloads": 1,
+   "examples": 4
+  },
+  "ENDS_WITH": {
+   "family": "string_functions",
+   "anchor": "ends_with",
+   "overloads": 1,
+   "examples": 1
+  },
+  "FORMAT": {
+   "family": "string_functions",
+   "anchor": "format_string",
+   "overloads": 1,
+   "examples": 1
+  },
+  "FROM_BASE32": {
+   "family": "string_functions",
+   "anchor": "from_base32",
+   "overloads": 1,
+   "examples": 1
+  },
+  "FROM_BASE64": {
+   "family": "string_functions",
+   "anchor": "from_base64",
+   "overloads": 1,
+   "examples": 2
+  },
+  "FROM_HEX": {
+   "family": "string_functions",
+   "anchor": "from_hex",
+   "overloads": 1,
+   "examples": 1
+  },
+  "INITCAP": {
+   "family": "string_functions",
+   "anchor": "initcap",
+   "overloads": 1,
+   "examples": 2
+  },
+  "INSTR": {
+   "family": "string_functions",
+   "anchor": "instr",
+   "overloads": 1,
+   "examples": 9
+  },
+  "LEFT": {
+   "family": "string_functions",
+   "anchor": "left",
+   "overloads": 1,
+   "examples": 2
+  },
+  "LENGTH": {
+   "family": "string_functions",
+   "anchor": "length",
+   "overloads": 1,
+   "examples": 1
+  },
+  "LOWER": {
+   "family": "string_functions",
+   "anchor": "lower",
+   "overloads": 1,
+   "examples": 1
+  },
+  "LPAD": {
+   "family": "string_functions",
+   "anchor": "lpad",
+   "overloads": 1,
+   "examples": 5
+  },
+  "LTRIM": {
+   "family": "string_functions",
+   "anchor": "ltrim",
+   "overloads": 1,
+   "examples": 3
+  },
+  "NORMALIZE": {
+   "family": "string_functions",
+   "anchor": "normalize",
+   "overloads": 1,
+   "examples": 5
+  },
+  "NORMALIZE_AND_CASEFOLD": {
+   "family": "string_functions",
+   "anchor": "normalize_and_casefold",
+   "overloads": 1,
+   "examples": 3
+  },
+  "OCTET_LENGTH": {
+   "family": "string_functions",
+   "anchor": "octet_length",
+   "overloads": 1,
+   "examples": 0
+  },
+  "REGEXP_CONTAINS": {
+   "family": "string_functions",
+   "anchor": "regexp_contains",
+   "overloads": 1,
+   "examples": 7
+  },
+  "REGEXP_EXTRACT": {
+   "family": "string_functions",
+   "anchor": "regexp_extract",
+   "overloads": 1,
+   "examples": 4
+  },
+  "REGEXP_EXTRACT_GROUPS": {
+   "family": "string_functions",
+   "anchor": "regexp_extract_groups",
+   "overloads": 1,
+   "examples": 14
+  },
+  "REGEXP_EXTRACT_ALL": {
+   "family": "string_functions",
+   "anchor": "regexp_extract_all",
+   "overloads": 1,
+   "examples": 2
+  },
+  "REGEXP_INSTR": {
+   "family": "string_functions",
+   "anchor": "regexp_instr",
+   "overloads": 1,
+   "examples": 4
+  },
+  "REGEXP_REPLACE": {
+   "family": "string_functions",
+   "anchor": "regexp_replace",
+   "overloads": 1,
+   "examples": 1
+  },
+  "REGEXP_SUBSTR": {
+   "family": "string_functions",
+   "anchor": "regexp_substr",
+   "overloads": 1,
+   "examples": 1
+  },
+  "REPEAT": {
+   "family": "string_functions",
+   "anchor": "repeat",
+   "overloads": 1,
+   "examples": 3
+  },
+  "REPLACE": {
+   "family": "string_functions",
+   "anchor": "replace",
+   "overloads": 1,
+   "examples": 1
+  },
+  "REVERSE": {
+   "family": "string_functions",
+   "anchor": "reverse",
+   "overloads": 1,
+   "examples": 2
+  },
+  "RIGHT": {
+   "family": "string_functions",
+   "anchor": "right",
+   "overloads": 1,
+   "examples": 2
+  },
+  "RPAD": {
+   "family": "string_functions",
+   "anchor": "rpad",
+   "overloads": 1,
+   "examples": 5
+  },
+  "RTRIM": {
+   "family": "string_functions",
+   "anchor": "rtrim",
+   "overloads": 1,
+   "examples": 2
+  },
+  "SAFE_CONVERT_BYTES_TO_STRING": {
+   "family": "string_functions",
+   "anchor": "safe_convert_bytes_to_string",
+   "overloads": 1,
+   "examples": 1
+  },
+  "SOUNDEX": {
+   "family": "string_functions",
+   "anchor": "soundex",
+   "overloads": 1,
+   "examples": 1
+  },
+  "SPLIT": {
+   "family": "string_functions",
+   "anchor": "split",
+   "overloads": 1,
+   "examples": 1
+  },
+  "STARTS_WITH": {
+   "family": "string_functions",
+   "anchor": "starts_with",
+   "overloads": 1,
+   "examples": 1
+  },
+  "STRPOS": {
+   "family": "string_functions",
+   "anchor": "strpos",
+   "overloads": 1,
+   "examples": 1
+  },
+  "SUBSTR": {
+   "family": "string_functions",
+   "anchor": "substr",
+   "overloads": 1,
+   "examples": 6
+  },
+  "SUBSTRING": {
+   "family": "string_functions",
+   "anchor": "substring",
+   "overloads": 1,
+   "examples": 0
+  },
+  "TO_BASE32": {
+   "family": "string_functions",
+   "anchor": "to_base32",
+   "overloads": 1,
+   "examples": 1
+  },
+  "TO_BASE64": {
+   "family": "string_functions",
+   "anchor": "to_base64",
+   "overloads": 1,
+   "examples": 2
+  },
+  "TO_CODE_POINTS": {
+   "family": "string_functions",
+   "anchor": "to_code_points",
+   "overloads": 1,
+   "examples": 8
+  },
+  "TO_HEX": {
+   "family": "string_functions",
+   "anchor": "to_hex",
+   "overloads": 1,
+   "examples": 1
+  },
+  "TRANSLATE": {
+   "family": "string_functions",
+   "anchor": "translate",
+   "overloads": 1,
+   "examples": 1
+  },
+  "TRIM": {
+   "family": "string_functions",
+   "anchor": "trim",
+   "overloads": 1,
+   "examples": 5
+  },
+  "UNICODE": {
+   "family": "string_functions",
+   "anchor": "unicode",
+   "overloads": 1,
+   "examples": 1
+  },
+  "UPPER": {
+   "family": "string_functions",
+   "anchor": "upper",
+   "overloads": 1,
+   "examples": 1
+  },
+  "EXTERNAL_OBJECT_TRANSFORM": {
+   "family": "table-functions-built-in",
+   "anchor": "external_object_transform",
+   "overloads": 1,
+   "examples": 1
+  },
+  "BAG_OF_WORDS": {
+   "family": "text-analysis-functions",
+   "anchor": "bag_of_words",
+   "overloads": 1,
+   "examples": 1
+  },
+  "TEXT_ANALYZE": {
+   "family": "text-analysis-functions",
+   "anchor": "text_analyze",
+   "overloads": 1,
+   "examples": 3
+  },
+  "TF_IDF": {
+   "family": "text-analysis-functions",
+   "anchor": "tf_idf",
+   "overloads": 1,
+   "examples": 2
+  },
+  "APPENDS": {
+   "family": "time-series-functions",
+   "anchor": "appends",
+   "overloads": 1,
+   "examples": 3
+  },
+  "CHANGES": {
+   "family": "time-series-functions",
+   "anchor": "changes",
+   "overloads": 1,
+   "examples": 1
+  },
+  "DATE_BUCKET": {
+   "family": "time-series-functions",
+   "anchor": "date_bucket",
+   "overloads": 1,
+   "examples": 2
+  },
+  "DATETIME_BUCKET": {
+   "family": "time-series-functions",
+   "anchor": "datetime_bucket",
+   "overloads": 1,
+   "examples": 2
+  },
+  "GAP_FILL": {
+   "family": "time-series-functions",
+   "anchor": "gap_fill",
+   "overloads": 1,
+   "examples": 1
+  },
+  "TIMESTAMP_BUCKET": {
+   "family": "time-series-functions",
+   "anchor": "timestamp_bucket",
+   "overloads": 1,
+   "examples": 2
+  },
+  "CURRENT_TIME": {
+   "family": "time_functions",
+   "anchor": "current_time",
+   "overloads": 1,
+   "examples": 1
+  },
+  "FORMAT_TIME": {
+   "family": "time_functions",
+   "anchor": "format_time",
+   "overloads": 1,
+   "examples": 1
+  },
+  "PARSE_TIME": {
+   "family": "time_functions",
+   "anchor": "parse_time",
+   "overloads": 1,
+   "examples": 3
+  },
+  "TIME": {
+   "family": "time_functions",
+   "anchor": "time",
+   "overloads": 0,
+   "examples": 2
+  },
+  "TIME_ADD": {
+   "family": "time_functions",
+   "anchor": "time_add",
+   "overloads": 1,
+   "examples": 1
+  },
+  "TIME_DIFF": {
+   "family": "time_functions",
+   "anchor": "time_diff",
+   "overloads": 1,
+   "examples": 2
+  },
+  "TIME_SUB": {
+   "family": "time_functions",
+   "anchor": "time_sub",
+   "overloads": 1,
+   "examples": 1
+  },
+  "TIME_TRUNC": {
+   "family": "time_functions",
+   "anchor": "time_trunc",
+   "overloads": 1,
+   "examples": 1
+  },
+  "CURRENT_TIMESTAMP": {
+   "family": "timestamp_functions",
+   "anchor": "current_timestamp",
+   "overloads": 1,
+   "examples": 1
+  },
+  "FORMAT_TIMESTAMP": {
+   "family": "timestamp_functions",
+   "anchor": "format_timestamp",
+   "overloads": 1,
+   "examples": 4
+  },
+  "PARSE_TIMESTAMP": {
+   "family": "timestamp_functions",
+   "anchor": "parse_timestamp",
+   "overloads": 1,
+   "examples": 2
+  },
+  "TIMESTAMP": {
+   "family": "timestamp_functions",
+   "anchor": "timestamp",
+   "overloads": 3,
+   "examples": 5
+  },
+  "TIMESTAMP_ADD": {
+   "family": "timestamp_functions",
+   "anchor": "timestamp_add",
+   "overloads": 1,
+   "examples": 1
+  },
+  "TIMESTAMP_DIFF": {
+   "family": "timestamp_functions",
+   "anchor": "timestamp_diff",
+   "overloads": 1,
+   "examples": 4
+  },
+  "TIMESTAMP_MICROS": {
+   "family": "timestamp_functions",
+   "anchor": "timestamp_micros",
+   "overloads": 1,
+   "examples": 1
+  },
+  "TIMESTAMP_MILLIS": {
+   "family": "timestamp_functions",
+   "anchor": "timestamp_millis",
+   "overloads": 1,
+   "examples": 1
+  },
+  "TIMESTAMP_SECONDS": {
+   "family": "timestamp_functions",
+   "anchor": "timestamp_seconds",
+   "overloads": 1,
+   "examples": 1
+  },
+  "TIMESTAMP_SUB": {
+   "family": "timestamp_functions",
+   "anchor": "timestamp_sub",
+   "overloads": 1,
+   "examples": 1
+  },
+  "TIMESTAMP_TRUNC": {
+   "family": "timestamp_functions",
+   "anchor": "timestamp_trunc",
+   "overloads": 1,
+   "examples": 3
+  },
+  "UNIX_MICROS": {
+   "family": "timestamp_functions",
+   "anchor": "unix_micros",
+   "overloads": 1,
+   "examples": 1
+  },
+  "UNIX_MILLIS": {
+   "family": "timestamp_functions",
+   "anchor": "unix_millis",
+   "overloads": 1,
+   "examples": 2
+  },
+  "UNIX_SECONDS": {
+   "family": "timestamp_functions",
+   "anchor": "unix_seconds",
+   "overloads": 1,
+   "examples": 2
+  },
+  "GENERATE_UUID": {
+   "family": "utility-functions",
+   "anchor": "generate_uuid",
+   "overloads": 1,
+   "examples": 1
+  },
+  "TYPEOF": {
+   "family": "utility-functions",
+   "anchor": "typeof",
+   "overloads": 1,
+   "examples": 3
+  },
+  "VECTOR_INDEX.STATISTICS": {
+   "family": "vectorindex_functions",
+   "anchor": "vector_indexstatistics",
+   "overloads": 1,
+   "examples": 1
+  }
+ },
+ "ml_ai_pages": [
+  {
+   "page": "bigqueryml-syntax-advanced-weights",
+   "title": "The ML.ADVANCED_WEIGHTS function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-agg",
+   "title": "The AI.AGG function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-chunk-document",
+   "title": "The AI.CHUNK_DOCUMENT function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-classify",
+   "title": "The AI.CLASSIFY function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-count-tokens",
+   "title": "The AI.COUNT_TOKENS function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-detect-anomalies",
+   "title": "The AI.DETECT_ANOMALIES function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-embed",
+   "title": "The AI.EMBED function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-evaluate",
+   "title": "The AI.EVALUATE function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-forecast",
+   "title": "The AI.FORECAST function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-generate-bool",
+   "title": "The AI.GENERATE_BOOL function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-generate-double",
+   "title": "The AI.GENERATE_DOUBLE function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-generate-embedding",
+   "title": "The AI.GENERATE_EMBEDDING function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-generate-int",
+   "title": "The AI.GENERATE_INT function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-generate-text",
+   "title": "The AI.GENERATE_TEXT function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-generate",
+   "title": "The AI.GENERATE function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-if",
+   "title": "The AI.IF function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-key-drivers",
+   "title": "The AI.KEY_DRIVERS function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-parse-document",
+   "title": "The AI.PARSE_DOCUMENT function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-predict",
+   "title": "The AI.PREDICT function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-rank",
+   "title": "The AI.RANK function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-score",
+   "title": "The AI.SCORE function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-search",
+   "title": "The AI.SEARCH function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-similarity",
+   "title": "The AI.SIMILARITY function"
+  },
+  {
+   "page": "bigqueryml-syntax-ai-translate",
+   "title": "The AI.TRANSLATE function"
+  },
+  {
+   "page": "bigqueryml-syntax-alter-model",
+   "title": "The ALTER MODEL statement"
+  },
+  {
+   "page": "bigqueryml-syntax-annotate-image",
+   "title": "The ML.ANNOTATE_IMAGE function"
+  },
+  {
+   "page": "bigqueryml-syntax-arima-coefficients",
+   "title": "The ML.ARIMA_COEFFICIENTS function"
+  },
+  {
+   "page": "bigqueryml-syntax-arima-evaluate",
+   "title": "The ML.ARIMA_EVALUATE function"
+  },
+  {
+   "page": "bigqueryml-syntax-bag-of-words",
+   "title": "The ML.BAG_OF_WORDS function"
+  },
+  {
+   "page": "bigqueryml-syntax-bucketize",
+   "title": "The ML.BUCKETIZE function"
+  },
+  {
+   "page": "bigqueryml-syntax-causal-effect",
+   "title": "The AI.CAUSAL_EFFECT function"
+  },
+  {
+   "page": "bigqueryml-syntax-centroids",
+   "title": "The ML.CENTROIDS function"
+  },
+  {
+   "page": "bigqueryml-syntax-confusion",
+   "title": "The ML.CONFUSION_MATRIX function"
+  },
+  {
+   "page": "bigqueryml-syntax-convert-color-space",
+   "title": "The ML.CONVERT_COLOR_SPACE function"
+  },
+  {
+   "page": "bigqueryml-syntax-convert-image-type",
+   "title": "The ML.CONVERT_IMAGE_TYPE function"
+  },
+  {
+   "page": "bigqueryml-syntax-correlation",
+   "title": "The ML.CORRELATION function"
+  },
+  {
+   "page": "bigqueryml-syntax-create-autoencoder",
+   "title": "The CREATE MODEL statement for autoencoder models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-automl",
+   "title": "The CREATE MODEL statement for AutoML models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-boosted-tree",
+   "title": "The CREATE MODEL statement for boosted trees models using XGBoost"
+  },
+  {
+   "page": "bigqueryml-syntax-create-contribution-analysis",
+   "title": "The CREATE MODEL statement for contribution analysis models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-dnn-models",
+   "title": "The CREATE MODEL statement for deep neural network (DNN) models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-glm",
+   "title": "The CREATE MODEL statement for generalized linear models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-kmeans",
+   "title": "The CREATE MODEL statement for K-means models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-matrix-factorization",
+   "title": "The CREATE MODEL statement for matrix factorization models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-multivariate-time-series",
+   "title": "The CREATE MODEL statement for ARIMA_PLUS_XREG models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-onnx",
+   "title": "The CREATE MODEL statement for importing ONNX models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-pca",
+   "title": "The CREATE MODEL statement for PCA models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-random-forest",
+   "title": "The CREATE MODEL statement for random forest models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-remote-model-embedding-maas",
+   "title": "The CREATE MODEL statement for Gemini Enterprise Agent Platform embedding models as MaaS"
+  },
+  {
+   "page": "bigqueryml-syntax-create-remote-model-https",
+   "title": "The CREATE MODEL statement for remote models over custom models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-remote-model-open",
+   "title": "The CREATE MODEL statement for self-deployed open models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-remote-model-service",
+   "title": "The CREATE MODEL statement for remote models over Cloud AI services"
+  },
+  {
+   "page": "bigqueryml-syntax-create-remote-model-tuned",
+   "title": "The CREATE MODEL statement for fine-tuning Gemini Enterprise Agent Platform Gemini models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-remote-model",
+   "title": "The CREATE MODEL statement for Gemini Enterprise Agent Platform LLMs as MaaS"
+  },
+  {
+   "page": "bigqueryml-syntax-create-tensorflow",
+   "title": "The CREATE MODEL statement for importing TensorFlow models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-tflite",
+   "title": "The CREATE MODEL statement for importing TensorFlow Lite models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-time-series",
+   "title": "The CREATE MODEL statement for ARIMA_PLUS models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-transform",
+   "title": "The CREATE MODEL statement for transform-only models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-wnd-models",
+   "title": "The CREATE MODEL statement for Wide-and-Deep models"
+  },
+  {
+   "page": "bigqueryml-syntax-create-xgboost",
+   "title": "The CREATE MODEL statement for importing XGBoost models"
+  },
+  {
+   "page": "bigqueryml-syntax-create",
+   "title": "The CREATE MODEL statement"
+  },
+  {
+   "page": "bigqueryml-syntax-decode-image",
+   "title": "The ML.DECODE_IMAGE function"
+  },
+  {
+   "page": "bigqueryml-syntax-describe-data",
+   "title": "The ML.DESCRIBE_DATA function"
+  },
+  {
+   "page": "bigqueryml-syntax-detect-anomalies",
+   "title": "The ML.DETECT_ANOMALIES function"
+  },
+  {
+   "page": "bigqueryml-syntax-detect-change-points",
+   "title": "The ML.DETECT_CHANGE_POINTS function"
+  },
+  {
+   "page": "bigqueryml-syntax-distance",
+   "title": "The ML.DISTANCE function"
+  },
+  {
+   "page": "bigqueryml-syntax-drop-model",
+   "title": "The DROP MODEL statement"
+  },
+  {
+   "page": "bigqueryml-syntax-entity-feature-time",
+   "title": "The ML.ENTITY_FEATURES_AT_TIME function"
+  },
+  {
+   "page": "bigqueryml-syntax-evaluate",
+   "title": "The ML.EVALUATE function"
+  },
+  {
+   "page": "bigqueryml-syntax-explain-forecast",
+   "title": "The ML.EXPLAIN_FORECAST function"
+  },
+  {
+   "page": "bigqueryml-syntax-explain-predict",
+   "title": "The ML.EXPLAIN_PREDICT function"
+  },
+  {
+   "page": "bigqueryml-syntax-export-model",
+   "title": "The EXPORT MODEL statement"
+  },
+  {
+   "page": "bigqueryml-syntax-feature-cross",
+   "title": "The ML.FEATURE_CROSS function"
+  },
+  {
+   "page": "bigqueryml-syntax-feature-time",
+   "title": "The ML.FEATURES_AT_TIME function"
+  },
+  {
+   "page": "bigqueryml-syntax-feature",
+   "title": "The ML.FEATURE_INFO function"
+  },
+  {
+   "page": "bigqueryml-syntax-forecast",
+   "title": "The ML.FORECAST function"
+  },
+  {
+   "page": "bigqueryml-syntax-generate-embedding",
+   "title": "The ML.GENERATE_EMBEDDING function"
+  },
+  {
+   "page": "bigqueryml-syntax-generate-table",
+   "title": "The AI.GENERATE_TABLE function"
+  },
+  {
+   "page": "bigqueryml-syntax-generate-text",
+   "title": "The ML.GENERATE_TEXT function"
+  },
+  {
+   "page": "bigqueryml-syntax-get-insights",
+   "title": "The ML.GET_INSIGHTS function"
+  },
+  {
+   "page": "bigqueryml-syntax-global-explain",
+   "title": "The ML.GLOBAL_EXPLAIN function"
+  },
+  {
+   "page": "bigqueryml-syntax-hash-bucketize",
+   "title": "The ML.HASH_BUCKETIZE function"
+  },
+  {
+   "page": "bigqueryml-syntax-holiday-info",
+   "title": "The ML.HOLIDAY_INFO function"
+  },
+  {
+   "page": "bigqueryml-syntax-importance",
+   "title": "The ML.FEATURE_IMPORTANCE function"
+  },
+  {
+   "page": "bigqueryml-syntax-imputer",
+   "title": "The ML.IMPUTER function"
+  },
+  {
+   "page": "bigqueryml-syntax-label-encoder",
+   "title": "The ML.LABEL_ENCODER function"
+  },
+  {
+   "page": "bigqueryml-syntax-lp-norm",
+   "title": "The ML.LP_NORM function"
+  },
+  {
+   "page": "bigqueryml-syntax-max-abs-scaler",
+   "title": "The ML.MAX_ABS_SCALER function"
+  },
+  {
+   "page": "bigqueryml-syntax-metrics",
+   "title": "The ML.METRICS function"
+  },
+  {
+   "page": "bigqueryml-syntax-min-max-scaler",
+   "title": "The ML.MIN_MAX_SCALER function"
+  },
+  {
+   "page": "bigqueryml-syntax-multi-hot-encoder",
+   "title": "The ML.MULTI_HOT_ENCODER function"
+  },
+  {
+   "page": "bigqueryml-syntax-ngrams",
+   "title": "The ML.NGRAMS function"
+  },
+  {
+   "page": "bigqueryml-syntax-normalizer",
+   "title": "The ML.NORMALIZER function"
+  },
+  {
+   "page": "bigqueryml-syntax-one-hot-encoder",
+   "title": "The ML.ONE_HOT_ENCODER function"
+  },
+  {
+   "page": "bigqueryml-syntax-polynomial-expand",
+   "title": "The ML.POLYNOMIAL_EXPAND function"
+  },
+  {
+   "page": "bigqueryml-syntax-predict",
+   "title": "The ML.PREDICT function"
+  },
+  {
+   "page": "bigqueryml-syntax-principal-component-info",
+   "title": "The ML.PRINCIPAL_COMPONENT_INFO function"
+  },
+  {
+   "page": "bigqueryml-syntax-principal-components",
+   "title": "The ML.PRINCIPAL_COMPONENTS function"
+  },
+  {
+   "page": "bigqueryml-syntax-process-document",
+   "title": "The ML.PROCESS_DOCUMENT function"
+  },
+  {
+   "page": "bigqueryml-syntax-quantile-bucketize",
+   "title": "The ML.QUANTILE_BUCKETIZE function"
+  },
+  {
+   "page": "bigqueryml-syntax-recommend",
+   "title": "The ML.RECOMMEND function"
+  },
+  {
+   "page": "bigqueryml-syntax-reconstruction-loss",
+   "title": "The ML.RECONSTRUCTION_LOSS function"
+  },
+  {
+   "page": "bigqueryml-syntax-resize-image",
+   "title": "The ML.RESIZE_IMAGE function"
+  },
+  {
+   "page": "bigqueryml-syntax-robust-scaler",
+   "title": "The ML.ROBUST_SCALER function"
+  },
+  {
+   "page": "bigqueryml-syntax-roc",
+   "title": "The ML.ROC_CURVE function"
+  },
+  {
+   "page": "bigqueryml-syntax-seasonality",
+   "title": "The ML.SEASONALITY function"
+  },
+  {
+   "page": "bigqueryml-syntax-standard-scaler",
+   "title": "The ML.STANDARD_SCALER function"
+  },
+  {
+   "page": "bigqueryml-syntax-tf-idf",
+   "title": "The ML.TF_IDF function"
+  },
+  {
+   "page": "bigqueryml-syntax-tfdv-describe",
+   "title": "The ML.TFDV_DESCRIBE function"
+  },
+  {
+   "page": "bigqueryml-syntax-tfdv-validate",
+   "title": "The ML.TFDV_VALIDATE function"
+  },
+  {
+   "page": "bigqueryml-syntax-train",
+   "title": "The ML.TRAINING_INFO function"
+  },
+  {
+   "page": "bigqueryml-syntax-transcribe",
+   "title": "The ML.TRANSCRIBE function"
+  },
+  {
+   "page": "bigqueryml-syntax-transform",
+   "title": "The ML.TRANSFORM function"
+  },
+  {
+   "page": "bigqueryml-syntax-translate",
+   "title": "The ML.TRANSLATE function"
+  },
+  {
+   "page": "bigqueryml-syntax-trend",
+   "title": "The ML.TREND function"
+  },
+  {
+   "page": "bigqueryml-syntax-trial-info",
+   "title": "The ML.TRIAL_INFO function"
+  },
+  {
+   "page": "bigqueryml-syntax-understand-text",
+   "title": "The ML.UNDERSTAND_TEXT function"
+  },
+  {
+   "page": "bigqueryml-syntax-validate-data-drift",
+   "title": "The ML.VALIDATE_DATA_DRIFT function"
+  },
+  {
+   "page": "bigqueryml-syntax-validate-data-skew",
+   "title": "The ML.VALIDATE_DATA_SKEW function"
+  },
+  {
+   "page": "bigqueryml-syntax-weights",
+   "title": "The ML.WEIGHTS function"
+  }
+ ],
+ "other_headings": [
+  [
+   "aead_encryption_functions",
+   "Function list"
+  ],
+  [
+   "aggregate-dp-functions",
+   "Function list"
+  ],
+  [
+   "aggregate-dp-functions",
+   "Supplemental materials"
+  ],
+  [
+   "aggregate_functions",
+   "Function list"
+  ],
+  [
+   "approximate_aggregate_functions",
+   "Function list"
+  ],
+  [
+   "array_functions",
+   "Function list"
+  ],
+  [
+   "array_functions",
+   "Supplemental materials"
+  ],
+  [
+   "bit_functions",
+   "Function list"
+  ],
+  [
+   "compression-functions",
+   "Function list"
+  ],
+  [
+   "conversion_functions",
+   "Function list"
+  ],
+  [
+   "date_functions",
+   "Function list"
+  ],
+  [
+   "datetime_functions",
+   "Function list"
+  ],
+  [
+   "debugging_functions",
+   "Function list"
+  ],
+  [
+   "dlp_functions",
+   "Function list"
+  ],
+  [
+   "federated_query_functions",
+   "Function list"
+  ],
+  [
+   "fpe_functions",
+   "Function list"
+  ],
+  [
+   "geography_functions",
+   "Categories"
+  ],
+  [
+   "geography_functions",
+   "Function list"
+  ],
+  [
+   "graph-gql-functions",
+   "Function list"
+  ],
+  [
+   "graph-gql-functions",
+   "Supplemental materials"
+  ],
+  [
+   "graph-sql-functions",
+   "Function list"
+  ],
+  [
+   "hash_functions",
+   "Function list"
+  ],
+  [
+   "hll_functions",
+   "Function list"
+  ],
+  [
+   "interval_functions",
+   "Function list"
+  ],
+  [
+   "json_functions",
+   "Categories"
+  ],
+  [
+   "json_functions",
+   "Function list"
+  ],
+  [
+   "json_functions",
+   "Supplemental materials"
+  ],
+  [
+   "kll_functions",
+   "Function list"
+  ],
+  [
+   "mathematical_functions",
+   "Categories"
+  ],
+  [
+   "mathematical_functions",
+   "Function list"
+  ],
+  [
+   "navigation_functions",
+   "Function list"
+  ],
+  [
+   "net_functions",
+   "Function list"
+  ],
+  [
+   "numbering_functions",
+   "Function list"
+  ],
+  [
+   "objectref_functions",
+   "Function list"
+  ],
+  [
+   "range-functions",
+   "Function list"
+  ],
+  [
+   "search_functions",
+   "Function list"
+  ],
+  [
+   "security_functions",
+   "Function list"
+  ],
+  [
+   "statistical_aggregate_functions",
+   "Function list"
+  ],
+  [
+   "string_functions",
+   "Function list"
+  ],
+  [
+   "table-functions-built-in",
+   "Function list"
+  ],
+  [
+   "text-analysis-functions",
+   "Function list"
+  ],
+  [
+   "time-series-functions",
+   "Function list"
+  ],
+  [
+   "time_functions",
+   "Function list"
+  ],
+  [
+   "timestamp_functions",
+   "Function list"
+  ],
+  [
+   "timestamp_functions",
+   "Supplemental materials"
+  ],
+  [
+   "utility-functions",
+   "Function list"
+  ],
+  [
+   "vectorindex_functions",
+   "Function list"
+  ]
+ ]
+}

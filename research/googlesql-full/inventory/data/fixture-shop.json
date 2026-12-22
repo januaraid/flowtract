@@ -1,0 +1,167 @@
+{
+ "order_ids_seen": {
+  "groups": [],
+  "functions": [],
+  "read": true
+ },
+ "shipped_events": {
+  "groups": [
+   "T02"
+  ],
+  "functions": [],
+  "read": true
+ },
+ "customer_revenue": {
+  "groups": [
+   "A01",
+   "Q04",
+   "Q07"
+  ],
+  "functions": [
+   "SUM"
+  ],
+  "read": true
+ },
+ "daily_revenue": {
+  "groups": [
+   "A01",
+   "Q02",
+   "Q07"
+  ],
+  "functions": [
+   "COUNT",
+   "SUM"
+  ],
+  "read": true
+ },
+ "event_type_counts": {
+  "groups": [
+   "A01",
+   "Q02",
+   "Q07"
+  ],
+  "functions": [
+   "COUNT"
+  ],
+  "read": true
+ },
+ "events_since_cutoff": {
+  "groups": [],
+  "functions": [],
+  "read": true
+ },
+ "orders_current": {
+  "groups": [],
+  "functions": [],
+  "read": true
+ },
+ "valid_orders": {
+  "groups": [
+   "T01"
+  ],
+  "functions": [],
+  "read": true
+ },
+ "order_events_log": {
+  "groups": [],
+  "functions": [],
+  "read": true
+ },
+ "stg_customers": {
+  "groups": [],
+  "functions": [],
+  "read": true
+ },
+ "stg_orders": {
+  "groups": [
+   "F06",
+   "T06"
+  ],
+  "functions": [
+   "DATE"
+  ],
+  "read": true
+ },
+ "eph_recent_orders": {
+  "groups": [
+   "E01",
+   "T02",
+   "T08",
+   "T17"
+  ],
+  "functions": [],
+  "read": true
+ },
+ "events_always_rebuilt": {
+  "groups": [],
+  "functions": [],
+  "read": true
+ },
+ "events_insert_overwrite": {
+  "groups": [],
+  "functions": [],
+  "read": true
+ },
+ "events_microbatch": {
+  "groups": [],
+  "functions": [],
+  "read": true
+ },
+ "events_partitioned": {
+  "groups": [],
+  "functions": [],
+  "read": true
+ },
+ "events_protected": {
+  "groups": [],
+  "functions": [],
+  "read": true
+ },
+ "events_protected_flag_branch": {
+  "groups": [],
+  "functions": [],
+  "read": true
+ },
+ "orders_expression_key": {
+  "groups": [],
+  "functions": [],
+  "read": true
+ },
+ "orders_flag_table": {
+  "groups": [],
+  "functions": [],
+  "read": true
+ },
+ "orders_merge_columns": {
+  "groups": [],
+  "functions": [],
+  "read": true
+ },
+ "orders_string_key": {
+  "groups": [],
+  "functions": [],
+  "read": true
+ },
+ "orders_via_ephemeral": {
+  "groups": [
+   "A01",
+   "E01",
+   "Q03",
+   "Q07",
+   "T02",
+   "T08",
+   "T17"
+  ],
+  "functions": [
+   "SUM"
+  ],
+  "read": true
+ },
+ "orders_with_hooks": {
+  "groups": [
+   "T01"
+  ],
+  "functions": [],
+  "read": true
+ }
+}

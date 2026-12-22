@@ -2,6 +2,12 @@
 2026-12-09 の調査（基準コミット `aa67211`）。責任範囲に関わる記述は、2026-12-12 の決定（4 回目までを含む）に合わせてある: 外部の関数や処理のための契約の仕組みは設けず、それらに求める性質は Lean に明示した前提として書く。前提を書くだけでは、未対応の SQL の機能は検証できるようにならない。等価性検証は無い。
 本書は**報告と方針案**であり、Lean の実装、既存要件の変更、製品実装には着手していない。
 
+> **2026-12-22 の照合（この文書は 2026-12-09 の調査の記録であり、今の一覧は別にある）。** 今の一覧と評価は `docs/googlesql-full-support-study.md` と `research/googlesql-full/inventory/` にある。照合で分かった違い:
+> - 標準関数は 419 件・38 カテゴリになった（公式の最終更新の表示は 2026-12-10）。増えたのは `fpe_functions` の 2 件（`FPE_ENCRYPT`、`FPE_DECRYPT`）で、消えたものは無い。ML・AI の名前 92 件は変わらない（ページは 120）。
+> - 「左ナビゲーションは取得できない」（0 章）は、今は当たらない。ページの HTML に入っており、これからリファレンスの全ページを数えた。0 章の「残存範囲」のうち、DCL、読み込み・書き出しの文、グラフ、`query-syntax` の後半は、節の見出しと例まで取得した。
+> - 2 章の「現行」の列は調査の時点のもので、今とは違う（値は BOOL と INT64、関数の登録簿 `Registry.lean`、式と条件の統一、DML の意味の定理は、その後にできた）。今の対応範囲は `docs/completion-plan.md` の 3.7 節である。
+> - 3.2 節の分類（F・S・R・C・K）は、評価の軸を増やした新しい表（A〜F と 8 段階）に置き換わる。
+
 ## 0. 調査方法と出典
 - **出典:** BigQuery の GoogleSQL 公式リファレンス（`https://cloud.google.com/bigquery/docs/reference/standard-sql/` 配下）を 2026-12-09 に取得した。
 - **取得したページ:** `functions-all`（全関数表）、`data-types`、`operators`、`conditional_expressions`、`query-syntax`、`subqueries`、`window-function-calls`、`aggregate-function-calls`、`pipe-syntax`、`dml-syntax`、`data-definition-language`、`procedural-language`、`lexical`、`format-elements`、`collation-concepts`、`conversion_rules`。原文は保存せず、関数名・構文要素名・件数だけを抽出した（付録 A・B）。

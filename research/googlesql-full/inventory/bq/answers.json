@@ -1,0 +1,75 @@
+{
+ "01_1": {
+  "ok": true,
+  "rows": [
+   [
+    "1"
+   ]
+  ]
+ },
+ "03_1": {
+  "ok": false,
+  "message": "division by zero: 1 / 0"
+ },
+ "06_1": {
+  "ok": false,
+  "message": "Equality is not defined for arguments of type ARRAY<INT64> at [1:8]"
+ },
+ "06_2": {
+  "ok": false,
+  "message": "Equality is not defined for arguments of type JSON at [1:8]"
+ },
+ "07_1": {
+  "ok": true,
+  "rows": [
+   [
+    false,
+    true
+   ]
+  ]
+ },
+ "07_2": {
+  "ok": true,
+  "rows": [
+   [
+    "nan",
+    "2"
+   ],
+   [
+    "0.0",
+    "2"
+   ]
+  ]
+ },
+ "08_1": {
+  "ok": true,
+  "rows": [
+   [
+    "15"
+   ]
+  ]
+ },
+ "09_1": {
+  "ok": false,
+  "message": "Array cannot have a null element; error in writing field a"
+ },
+ "09_2": {
+  "ok": true,
+  "rows": [
+   [
+    "2"
+   ]
+  ]
+ },
+ "10_1": {
+  "ok": true,
+  "rows": [
+   [
+    "2026-02-28",
+    "2024-02-29",
+    "2026-11-01T05:30:00+00:00",
+    "2026-03-08T07:30:00+00:00"
+   ]
+  ]
+ }
+}

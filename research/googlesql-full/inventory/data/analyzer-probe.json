@@ -1,0 +1,4636 @@
+{
+ "names": {
+  "ABS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ABS with no arguments\n  Signature: ABS(INT64)\n    Signature requires at least 1 argum"
+  },
+  "ACOS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ACOS with no arguments\n  Signature: ACOS(FLOAT64)\n    Signature requires at least 1 a"
+  },
+  "ACOSH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ACOSH with no arguments\n  Signature: ACOSH(FLOAT64)\n    Signature requires at least 1"
+  },
+  "ADD_MONTHS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ADD_MONTHS with no arguments\n  Signature: ADD_MONTHS(DATE, INT64)\n    Signature requi"
+  },
+  "AEAD.DECRYPT_BYTES": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function AEAD.DECRYPT_BYTES with no arguments\n  Signature: AEAD.DECRYPT_BYTES(BYTES, BYTES, BY"
+  },
+  "AEAD.DECRYPT_STRING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function AEAD.DECRYPT_STRING with no arguments\n  Signature: AEAD.DECRYPT_STRING(BYTES, BYTES, "
+  },
+  "AEAD.ENCRYPT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function AEAD.ENCRYPT with no arguments\n  Signature: AEAD.ENCRYPT(BYTES, STRING, STRING)\n    S"
+  },
+  "AEAD.ENVELOPE_DECRYPT_BYTES": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function AEAD.ENVELOPE_DECRYPT_BYTES with no arguments\n  Signature: AEAD.ENVELOPE_DECRYPT_BYTE"
+  },
+  "AEAD.ENVELOPE_DECRYPT_STRING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function AEAD.ENVELOPE_DECRYPT_STRING with no arguments\n  Signature: AEAD.ENVELOPE_DECRYPT_STR"
+  },
+  "AEAD.ENVELOPE_ENCRYPT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function AEAD.ENVELOPE_ENCRYPT with no arguments\n  Signature: AEAD.ENVELOPE_ENCRYPT(STRING, BY"
+  },
+  "AGG": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function AGG with no arguments\n  Signature: AGG(MEASURE<T1>)\n    Signature requires "
+  },
+  "AI.IF": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function AI.IF with no arguments\n  Signature: AI.IF(STRING, T1, model => STRING, options => JS"
+  },
+  "ALL_DIFFERENT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "Function ALL_DIFFERENT() requires at least 2 arguments [at 1:8]"
+  },
+  "ANY_VALUE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function ANY_VALUE with no arguments\n  Signature: ANY_VALUE(T1)\n    Signature requir"
+  },
+  "APPENDS": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: APPENDS [at 1:8]"
+  },
+  "APPLY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function APPLY with no arguments\n  Signature: APPLY(T1, FUNCTION<T1->T2>)\n    Signature requir"
+  },
+  "APPROX_COSINE_DISTANCE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function APPROX_COSINE_DISTANCE with no arguments\n  Signature: APPROX_COSINE_DISTANCE(ARRAY<FL"
+  },
+  "APPROX_COUNT_DISTINCT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function APPROX_COUNT_DISTINCT with no arguments\n  Signature: APPROX_COUNT_DISTINCT("
+  },
+  "APPROX_DOT_PRODUCT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function APPROX_DOT_PRODUCT with no arguments\n  Signature: APPROX_DOT_PRODUCT(ARRAY<INT64>, AR"
+  },
+  "APPROX_EUCLIDEAN_DISTANCE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function APPROX_EUCLIDEAN_DISTANCE with no arguments\n  Signature: APPROX_EUCLIDEAN_DISTANCE(AR"
+  },
+  "APPROX_QUANTILES": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function APPROX_QUANTILES with no arguments\n  Signature: APPROX_QUANTILES(T1, INT64)"
+  },
+  "APPROX_TOP_COUNT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function APPROX_TOP_COUNT with no arguments\n  Signature: APPROX_TOP_COUNT(T1, INT64)"
+  },
+  "APPROX_TOP_SUM": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function APPROX_TOP_SUM with no arguments\n  Signature: APPROX_TOP_SUM(T1, INT64, INT"
+  },
+  "ARRAY": {
+   "scalar": "known",
+   "tvf": "known",
+   "msg": "Syntax error: Unexpected \")\" [at 1:14]"
+  },
+  "ARRAY_AGG": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function ARRAY_AGG with no arguments\n  Signature: ARRAY_AGG(T1)\n    Signature requir"
+  },
+  "ARRAY_AVG": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_AVG with no arguments\n  Signature: ARRAY_AVG(ARRAY<INT64>)\n    Signature requir"
+  },
+  "ARRAY_CONCAT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_CONCAT with no arguments\n  Signature: ARRAY_CONCAT(ARRAY<T1>, [ARRAY<T1>, ...])"
+  },
+  "ARRAY_CONCAT_AGG": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function ARRAY_CONCAT_AGG with no arguments\n  Signature: ARRAY_CONCAT_AGG(ARRAY<T1>)"
+  },
+  "ARRAY_DISTINCT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_DISTINCT with no arguments\n  Signature: ARRAY_DISTINCT(ARRAY<T1>)\n    Signature"
+  },
+  "ARRAY_FILTER": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_FILTER with no arguments\n  Signature: ARRAY_FILTER(ARRAY<T1>, FUNCTION<T1->BOOL"
+  },
+  "ARRAY_FIND": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: ARRAY_FIND; Did you mean array_min? [at 1:8]"
+  },
+  "ARRAY_FIND_ALL": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_FIND_ALL with no arguments\n  Signature: ARRAY_FIND_ALL(ARRAY<T1>, T1)\n    Signa"
+  },
+  "ARRAY_FIRST": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_FIRST with no arguments\n  Signature: ARRAY_FIRST(ARRAY<T1>)\n    Signature requi"
+  },
+  "ARRAY_FIRST_N": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_FIRST_N with no arguments\n  Signature: ARRAY_FIRST_N(ARRAY<T1>, INT64)\n    Sign"
+  },
+  "ARRAY_INCLUDES": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_INCLUDES with no arguments\n  Signature: ARRAY_INCLUDES(ARRAY<T1>, T1)\n    Signa"
+  },
+  "ARRAY_INCLUDES_ALL": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_INCLUDES_ALL with no arguments\n  Signature: ARRAY_INCLUDES_ALL(ARRAY<T1>, ARRAY"
+  },
+  "ARRAY_INCLUDES_ANY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_INCLUDES_ANY with no arguments\n  Signature: ARRAY_INCLUDES_ANY(ARRAY<T1>, ARRAY"
+  },
+  "ARRAY_IS_DISTINCT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_IS_DISTINCT with no arguments\n  Signature: ARRAY_IS_DISTINCT(ARRAY<T1>)\n    Sig"
+  },
+  "ARRAY_LAST": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_LAST with no arguments\n  Signature: ARRAY_LAST(ARRAY<T1>)\n    Signature require"
+  },
+  "ARRAY_LAST_N": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_LAST_N with no arguments\n  Signature: ARRAY_LAST_N(ARRAY<T1>, INT64)\n    Signat"
+  },
+  "ARRAY_LENGTH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_LENGTH with no arguments\n  Signature: ARRAY_LENGTH(ARRAY<T1>)\n    Signature req"
+  },
+  "ARRAY_MAX": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_MAX with no arguments\n  Signature: ARRAY_MAX(ARRAY<FLOAT32>)\n    Signature requ"
+  },
+  "ARRAY_MIN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_MIN with no arguments\n  Signature: ARRAY_MIN(ARRAY<T1>)\n    Signature requires "
+  },
+  "ARRAY_OFFSET": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: ARRAY_OFFSET; Did you mean array_offsets? [at 1:8]"
+  },
+  "ARRAY_OFFSETS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_OFFSETS with no arguments\n  Signature: ARRAY_OFFSETS(ARRAY<T1>, T1)\n    Signatu"
+  },
+  "ARRAY_REDUCE": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: ARRAY_REDUCE; Did you mean array_reverse? [at 1:8]"
+  },
+  "ARRAY_REMOVE_FIRST_N": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_REMOVE_FIRST_N with no arguments\n  Signature: ARRAY_REMOVE_FIRST_N(ARRAY<T1>, I"
+  },
+  "ARRAY_REMOVE_LAST_N": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_REMOVE_LAST_N with no arguments\n  Signature: ARRAY_REMOVE_LAST_N(ARRAY<T1>, INT"
+  },
+  "ARRAY_REVERSE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_REVERSE with no arguments\n  Signature: ARRAY_REVERSE(ARRAY<T1>)\n    Signature r"
+  },
+  "ARRAY_SLICE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_SLICE with no arguments\n  Signature: ARRAY_SLICE(ARRAY<T1>, INT64, INT64)\n    S"
+  },
+  "ARRAY_SUM": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_SUM with no arguments\n  Signature: ARRAY_SUM(ARRAY<FLOAT32>)\n    Signature requ"
+  },
+  "ARRAY_TO_STRING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_TO_STRING with no arguments\n  Signature: ARRAY_TO_STRING(ARRAY<STRING>, STRING,"
+  },
+  "ARRAY_TRANSFORM": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_TRANSFORM with no arguments\n  Signature: ARRAY_TRANSFORM(ARRAY<T1>, FUNCTION<T1"
+  },
+  "ARRAY_ZIP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ARRAY_ZIP with no arguments\n  Signature: ARRAY_ZIP(ARRAY<T1>, ARRAY<T2>, [mode => ARR"
+  },
+  "ASCII": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ASCII with no arguments\n  Signature: ASCII(STRING)\n    Signature requires at least 1 "
+  },
+  "ASIN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ASIN with no arguments\n  Signature: ASIN(FLOAT64)\n    Signature requires at least 1 a"
+  },
+  "ASINH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ASINH with no arguments\n  Signature: ASINH(FLOAT64)\n    Signature requires at least 1"
+  },
+  "ATAN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ATAN with no arguments\n  Signature: ATAN(FLOAT64)\n    Signature requires at least 1 a"
+  },
+  "ATAN2": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ATAN2 with no arguments\n  Signature: ATAN2(FLOAT64, FLOAT64)\n    Signature requires a"
+  },
+  "ATANH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ATANH with no arguments\n  Signature: ATANH(FLOAT64)\n    Signature requires at least 1"
+  },
+  "AVG": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function AVG with no arguments\n  Signature: AVG(INT64)\n    Signature requires at lea"
+  },
+  "BAG_OF_WORDS": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: BAG_OF_WORDS [at 1:8]"
+  },
+  "BIT_AND": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function BIT_AND with no arguments\n  Signature: BIT_AND(INT64)\n    Signature require"
+  },
+  "BIT_CAST_TO_BYTES": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: BIT_CAST_TO_BYTES [at 1:8]"
+  },
+  "BIT_CAST_TO_DOUBLE": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: BIT_CAST_TO_DOUBLE [at 1:8]"
+  },
+  "BIT_CAST_TO_FLOAT": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: BIT_CAST_TO_FLOAT [at 1:8]"
+  },
+  "BIT_CAST_TO_INT32": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: BIT_CAST_TO_INT32 [at 1:8]"
+  },
+  "BIT_CAST_TO_INT64": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: BIT_CAST_TO_INT64 [at 1:8]"
+  },
+  "BIT_CAST_TO_UINT32": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: BIT_CAST_TO_UINT32 [at 1:8]"
+  },
+  "BIT_CAST_TO_UINT64": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: BIT_CAST_TO_UINT64 [at 1:8]"
+  },
+  "BIT_COUNT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function BIT_COUNT with no arguments\n  Signature: BIT_COUNT(INT64)\n    Signature requires at l"
+  },
+  "BIT_OR": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function BIT_OR with no arguments\n  Signature: BIT_OR(INT64)\n    Signature requires "
+  },
+  "BIT_XOR": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function BIT_XOR with no arguments\n  Signature: BIT_XOR(INT64)\n    Signature require"
+  },
+  "BOOL": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function BOOL with no arguments\n  Signature: BOOL(JSON)\n    Signature requires at least 1 argu"
+  },
+  "BOOL_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function BOOL_ARRAY with no arguments\n  Signature: BOOL_ARRAY(JSON)\n    Signature requires at "
+  },
+  "BYTE_LENGTH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function BYTE_LENGTH with no arguments\n  Signature: BYTE_LENGTH(STRING)\n    Signature requires"
+  },
+  "CAST": {
+   "scalar": "known",
+   "tvf": "known",
+   "msg": ""
+  },
+  "CBRT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function CBRT with no arguments\n  Signature: CBRT(FLOAT64)\n    Signature requires at least 1 a"
+  },
+  "CEIL": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function CEIL with no arguments\n  Signature: CEIL(FLOAT32)\n    Signature requires at least 1 a"
+  },
+  "CEILING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function CEIL with no arguments\n  Signature: CEIL(FLOAT32)\n    Signature requires at least 1 a"
+  },
+  "CHANGES": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: CHANGES; Did you mean range? [at 1:8]"
+  },
+  "CHARACTER_LENGTH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function CHAR_LENGTH with no arguments\n  Signature: CHAR_LENGTH(STRING)\n    Signature requires"
+  },
+  "CHAR_LENGTH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function CHAR_LENGTH with no arguments\n  Signature: CHAR_LENGTH(STRING)\n    Signature requires"
+  },
+  "CHR": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function CHR with no arguments\n  Signature: CHR(INT64)\n    Signature requires at least 1 argum"
+  },
+  "CLASSIFIER": {
+   "scalar": "other: function CLASSIFIER can only be used inside a MATCH_RECOGNIZE's MEASURES clause [at 1:8]",
+   "tvf": "not found",
+   "msg": "function CLASSIFIER can only be used inside a MATCH_RECOGNIZE's MEASURES clause [at 1:8]"
+  },
+  "COALESCE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function COALESCE with no arguments\n  Signature: COALESCE([T1, ...])\n    Unable to determine t"
+  },
+  "CODE_POINTS_TO_BYTES": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function CODE_POINTS_TO_BYTES with no arguments\n  Signature: CODE_POINTS_TO_BYTES(ARRAY<INT64>"
+  },
+  "CODE_POINTS_TO_STRING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function CODE_POINTS_TO_STRING with no arguments\n  Signature: CODE_POINTS_TO_STRING(ARRAY<INT6"
+  },
+  "COLLATE": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: `COLLATE`; Did you mean concat? [at 1:8]"
+  },
+  "CONCAT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function CONCAT with no arguments\n  Signature: CONCAT(STRING, [STRING, ...])\n    Signature req"
+  },
+  "CONTAINS_SUBSTR": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: CONTAINS_SUBSTR [at 1:8]"
+  },
+  "CORR": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function CORR with no arguments\n  Signature: CORR(NUMERIC, NUMERIC)\n    Signature re"
+  },
+  "COS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function COS with no arguments\n  Signature: COS(FLOAT64)\n    Signature requires at least 1 arg"
+  },
+  "COSH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function COSH with no arguments\n  Signature: COSH(FLOAT64)\n    Signature requires at least 1 a"
+  },
+  "COSINE_DISTANCE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function COSINE_DISTANCE with no arguments\n  Signature: COSINE_DISTANCE(ARRAY<FLOAT64>, ARRAY<"
+  },
+  "COT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function COT with no arguments\n  Signature: COT(FLOAT64)\n    Signature requires at least 1 arg"
+  },
+  "COTH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function COTH with no arguments\n  Signature: COTH(FLOAT64)\n    Signature requires at least 1 a"
+  },
+  "COUNT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function COUNT with no arguments\n  Signature: COUNT(T1)\n    Signature requires at le"
+  },
+  "COUNTIF": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function COUNTIF with no arguments\n  Signature: COUNTIF(BOOL)\n    Signature requires"
+  },
+  "COVAR_POP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function COVAR_POP with no arguments\n  Signature: COVAR_POP(NUMERIC, NUMERIC)\n    Si"
+  },
+  "COVAR_SAMP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function COVAR_SAMP with no arguments\n  Signature: COVAR_SAMP(NUMERIC, NUMERIC)\n    "
+  },
+  "CSC": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function CSC with no arguments\n  Signature: CSC(FLOAT64)\n    Signature requires at least 1 arg"
+  },
+  "CSCH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function CSCH with no arguments\n  Signature: CSCH(FLOAT64)\n    Signature requires at least 1 a"
+  },
+  "CUME_DIST": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "Analytic function CUME_DIST cannot be called without an OVER clause [at 1:8]"
+  },
+  "CURRENT_DATE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": ""
+  },
+  "CURRENT_DATETIME": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": ""
+  },
+  "CURRENT_TIME": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": ""
+  },
+  "CURRENT_TIMESTAMP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": ""
+  },
+  "DATE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DATE with no arguments\n  Signature: DATE(TIMESTAMP, [STRING])\n    Signature requires "
+  },
+  "DATETIME": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DATETIME with no arguments\n  Signature: DATETIME(INT64, INT64, INT64, INT64, INT64, I"
+  },
+  "DATETIME_ADD": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DATETIME_ADD with no arguments\n  Signature: DATETIME_ADD(DATETIME, INTERVAL INT64 DAT"
+  },
+  "DATETIME_BUCKET": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DATETIME_BUCKET with no arguments\n  Signature: DATETIME_BUCKET(DATETIME, INTERVAL, [D"
+  },
+  "DATETIME_DIFF": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DATETIME_DIFF with no arguments\n  Signature: DATETIME_DIFF(DATETIME, DATETIME, DATE_T"
+  },
+  "DATETIME_SUB": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DATETIME_SUB with no arguments\n  Signature: DATETIME_SUB(DATETIME, INTERVAL INT64 DAT"
+  },
+  "DATETIME_TRUNC": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DATETIME_TRUNC with no arguments\n  Signature: DATETIME_TRUNC(DATETIME, DATE_TIME_PART"
+  },
+  "DATE_ADD": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DATE_ADD with no arguments\n  Signature: DATE_ADD(DATE, INTERVAL INT64 DATE_TIME_PART)"
+  },
+  "DATE_BUCKET": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DATE_BUCKET with no arguments\n  Signature: DATE_BUCKET(DATE, INTERVAL, [DATE])\n    Si"
+  },
+  "DATE_DIFF": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DATE_DIFF with no arguments\n  Signature: DATE_DIFF(DATE, DATE, DATE_TIME_PART)\n    Si"
+  },
+  "DATE_FROM_UNIX_DATE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DATE_FROM_UNIX_DATE with no arguments\n  Signature: DATE_FROM_UNIX_DATE(INT64)\n    Sig"
+  },
+  "DATE_SUB": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DATE_SUB with no arguments\n  Signature: DATE_SUB(DATE, INTERVAL INT64 DATE_TIME_PART)"
+  },
+  "DATE_TRUNC": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DATE_TRUNC with no arguments\n  Signature: DATE_TRUNC(DATE, DATE_TIME_PART)\n    Signat"
+  },
+  "DECODE_VECTOR": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: DECODE_VECTOR [at 1:8]"
+  },
+  "DEGREES": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: DEGREES [at 1:8]"
+  },
+  "DENSE_RANK": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "Analytic function DENSE_RANK cannot be called without an OVER clause [at 1:8]"
+  },
+  "DESTINATION_NODE_ID": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DESTINATION_NODE_ID with no arguments\n  Signature: DESTINATION_NODE_ID(GRAPH_EDGE)\n  "
+  },
+  "DETERMINISTIC_DECRYPT_BYTES": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DETERMINISTIC_DECRYPT_BYTES with no arguments\n  Signature: DETERMINISTIC_DECRYPT_BYTE"
+  },
+  "DETERMINISTIC_DECRYPT_STRING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DETERMINISTIC_DECRYPT_STRING with no arguments\n  Signature: DETERMINISTIC_DECRYPT_STR"
+  },
+  "DETERMINISTIC_ENCRYPT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DETERMINISTIC_ENCRYPT with no arguments\n  Signature: DETERMINISTIC_ENCRYPT(BYTES, STR"
+  },
+  "DIV": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DIV with no arguments\n  Signature: DIV(INT64, INT64)\n    Signature requires at least "
+  },
+  "DLP_DETERMINISTIC_DECRYPT": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: DLP_DETERMINISTIC_DECRYPT; Did you mean deterministic_encrypt? [at 1:8]"
+  },
+  "DLP_DETERMINISTIC_ENCRYPT": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: DLP_DETERMINISTIC_ENCRYPT; Did you mean deterministic_encrypt? [at 1:8]"
+  },
+  "DLP_KEY_CHAIN": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: DLP_KEY_CHAIN [at 1:8]"
+  },
+  "DOT_PRODUCT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function DOT_PRODUCT with no arguments\n  Signature: DOT_PRODUCT(ARRAY<INT64>, ARRAY<INT64>)\n  "
+  },
+  "EDGES": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function EDGES with no arguments\n  Signature: EDGES(GRAPH_PATH)\n    Signature requires at leas"
+  },
+  "EDIT_DISTANCE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function EDIT_DISTANCE with no arguments\n  Signature: EDIT_DISTANCE(STRING, STRING, [max_dista"
+  },
+  "ELEMENTWISE_AVG": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function ELEMENTWISE_AVG with no arguments\n  Signature: ELEMENTWISE_AVG(ARRAY<INT64>"
+  },
+  "ELEMENTWISE_SUM": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function ELEMENTWISE_SUM with no arguments\n  Signature: ELEMENTWISE_SUM(ARRAY<INT64>"
+  },
+  "ELEMENT_DEFINITION_NAME": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ELEMENT_DEFINITION_NAME with no arguments\n  Signature: ELEMENT_DEFINITION_NAME(GRAPH_"
+  },
+  "ELEMENT_DEFINITION_NAME_IS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "ELEMENT_DEFINITION_NAME_IS should have exactly two arguments [at 1:8]"
+  },
+  "ELEMENT_ID": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ELEMENT_ID with no arguments\n  Signature: ELEMENT_ID(GRAPH_ELEMENT)\n    Signature req"
+  },
+  "ENCODE_VECTOR": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: ENCODE_VECTOR [at 1:8]"
+  },
+  "ENDS_WITH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ENDS_WITH with no arguments\n  Signature: ENDS_WITH(STRING, STRING)\n    Signature requ"
+  },
+  "ENUM_VALUE_DESCRIPTOR_PROTO": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: ENUM_VALUE_DESCRIPTOR_PROTO [at 1:8]"
+  },
+  "ERROR": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ERROR with no arguments\n  Signature: ERROR(STRING)\n    Signature requires at least 1 "
+  },
+  "EUCLIDEAN_DISTANCE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function EUCLIDEAN_DISTANCE with no arguments\n  Signature: EUCLIDEAN_DISTANCE(ARRAY<FLOAT64>, "
+  },
+  "EXP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function EXP with no arguments\n  Signature: EXP(FLOAT64)\n    Signature requires at least 1 arg"
+  },
+  "EXTERNAL_OBJECT_TRANSFORM": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: EXTERNAL_OBJECT_TRANSFORM [at 1:8]"
+  },
+  "EXTERNAL_QUERY": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: EXTERNAL_QUERY [at 1:8]"
+  },
+  "EXTRACT": {
+   "scalar": "known",
+   "tvf": "known",
+   "msg": ""
+  },
+  "FARM_FINGERPRINT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function FARM_FINGERPRINT with no arguments\n  Signature: FARM_FINGERPRINT(BYTES)\n    Signature"
+  },
+  "FILTER_FIELDS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "FILTER_FIELDS() should have arguments [at 1:8]"
+  },
+  "FIRST": {
+   "scalar": "other: aggregate function FIRST can only be used inside a MATCH_RECOGNIZE's MEASURES clause [at 1:8]",
+   "tvf": "not found",
+   "msg": "aggregate function FIRST can only be used inside a MATCH_RECOGNIZE's MEASURES clause [at 1:8]"
+  },
+  "FIRST_VALUE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for analytic function FIRST_VALUE with no arguments\n  Signature: FIRST_VALUE(T1)\n    Signature req"
+  },
+  "FLATTEN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "Number of arguments does not match for function FLATTEN. Supported signature: FLATTEN(ARRAY, [depth => INT64]) [at 1:8]"
+  },
+  "FLOAT32": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function FLOAT32 with no arguments\n  Signature: FLOAT32(JSON, [wide_number_mode => STRING])\n  "
+  },
+  "FLOAT32_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function FLOAT32_ARRAY with no arguments\n  Signature: FLOAT32_ARRAY(JSON, [wide_number_mode =>"
+  },
+  "FLOAT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function FLOAT64 with no arguments\n  Signature: FLOAT64(JSON, [wide_number_mode => STRING])\n  "
+  },
+  "FLOAT64_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function FLOAT64_ARRAY with no arguments\n  Signature: FLOAT64_ARRAY(JSON, [wide_number_mode =>"
+  },
+  "FLOOR": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function FLOOR with no arguments\n  Signature: FLOOR(FLOAT32)\n    Signature requires at least 1"
+  },
+  "FORMAT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function FORMAT with no arguments\n  Signature: FORMAT(STRING, [ANY, ...])\n    Signature requir"
+  },
+  "FORMAT_DATE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function FORMAT_DATE with no arguments\n  Signature: FORMAT_DATE(STRING, DATE)\n    Signature re"
+  },
+  "FORMAT_DATETIME": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function FORMAT_DATETIME with no arguments\n  Signature: FORMAT_DATETIME(STRING, DATETIME)\n    "
+  },
+  "FORMAT_TIME": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function FORMAT_TIME with no arguments\n  Signature: FORMAT_TIME(STRING, TIME)\n    Signature re"
+  },
+  "FORMAT_TIMESTAMP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function FORMAT_TIMESTAMP with no arguments\n  Signature: FORMAT_TIMESTAMP(STRING, TIMESTAMP, ["
+  },
+  "FPE_DECRYPT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function FPE_DECRYPT with no arguments\n  Signature: FPE_DECRYPT(BYTES, ARRAY<INT64>, [BYTES])\n"
+  },
+  "FPE_ENCRYPT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function FPE_ENCRYPT with no arguments\n  Signature: FPE_ENCRYPT(BYTES, ARRAY<INT64>, [BYTES])\n"
+  },
+  "FROM_BASE32": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function FROM_BASE32 with no arguments\n  Signature: FROM_BASE32(STRING)\n    Signature requires"
+  },
+  "FROM_BASE64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function FROM_BASE64 with no arguments\n  Signature: FROM_BASE64(STRING)\n    Signature requires"
+  },
+  "FROM_HEX": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function FROM_HEX with no arguments\n  Signature: FROM_HEX(STRING)\n    Signature requires at le"
+  },
+  "FROM_PROTO": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: FROM_PROTO [at 1:8]"
+  },
+  "GAP_FILL": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: GAP_FILL [at 1:8]"
+  },
+  "GENERATE_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function GENERATE_ARRAY with no arguments\n  Signature: GENERATE_ARRAY(INT64, INT64, [INT64])\n "
+  },
+  "GENERATE_DATE_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "Expected either GENERATE_DATE_ARRAY(start, end) or GENERATE_DATE_ARRAY(start, end, INTERVAL int [date_part]) [at 1:8]"
+  },
+  "GENERATE_RANGE_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function GENERATE_RANGE_ARRAY with no arguments\n  Signature: GENERATE_RANGE_ARRAY(RANGE<TIMEST"
+  },
+  "GENERATE_TIMESTAMP_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function GENERATE_TIMESTAMP_ARRAY with no arguments\n  Signature: GENERATE_TIMESTAMP_ARRAY(TIME"
+  },
+  "GENERATE_UUID": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": ""
+  },
+  "GREATEST": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function GREATEST with no arguments\n  Signature: GREATEST([T1, ...])\n    Unable to determine t"
+  },
+  "GROUPING": {
+   "scalar": "known",
+   "tvf": "known",
+   "msg": "No matching signature for aggregate function GROUPING with no arguments\n  Signature: GROUPING(T1)\n    Signature requires"
+  },
+  "HLL_COUNT.EXTRACT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function HLL_COUNT.EXTRACT with no arguments\n  Signature: HLL_COUNT.EXTRACT(BYTES)\n    Signatu"
+  },
+  "HLL_COUNT.INIT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function HLL_COUNT.INIT with no arguments\n  Signature: HLL_COUNT.INIT(INT64, [INT64]"
+  },
+  "HLL_COUNT.MERGE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function HLL_COUNT.MERGE with no arguments\n  Signature: HLL_COUNT.MERGE(BYTES)\n    S"
+  },
+  "HLL_COUNT.MERGE_PARTIAL": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function HLL_COUNT.MERGE_PARTIAL with no arguments\n  Signature: HLL_COUNT.MERGE_PART"
+  },
+  "HOP": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: HOP [at 1:8]"
+  },
+  "IEEE_DIVIDE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function IEEE_DIVIDE with no arguments\n  Signature: IEEE_DIVIDE(FLOAT64, FLOAT64)\n    Signatur"
+  },
+  "IF": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function IF with no arguments\n  Signature: IF(BOOL, T1, T1)\n    Signature requires at least 3 "
+  },
+  "IFERROR": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function IFERROR with no arguments\n  Signature: IFERROR(T1, T1)\n    Signature requires at leas"
+  },
+  "IFNULL": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function IFNULL with no arguments\n  Signature: IFNULL(T1, T1)\n    Signature requires at least "
+  },
+  "INITCAP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function INITCAP with no arguments\n  Signature: INITCAP(STRING, [STRING])\n    Signature requir"
+  },
+  "INSTR": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function INSTR with no arguments\n  Signature: INSTR(STRING, STRING, [INT64], [INT64])\n    Sign"
+  },
+  "INT32": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: INT32; Did you mean int64? [at 1:8]"
+  },
+  "INT32_ARRAY": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: INT32_ARRAY; Did you mean int64_array? [at 1:8]"
+  },
+  "INT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function INT64 with no arguments\n  Signature: INT64(JSON)\n    Signature requires at least 1 ar"
+  },
+  "INT64_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function INT64_ARRAY with no arguments\n  Signature: INT64_ARRAY(JSON)\n    Signature requires a"
+  },
+  "ISERROR": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ISERROR with no arguments\n  Signature: ISERROR(T1)\n    Signature requires at least 1 "
+  },
+  "IS_ACYCLIC": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function IS_ACYCLIC with no arguments\n  Signature: IS_ACYCLIC(GRAPH_PATH)\n    Signature requir"
+  },
+  "IS_FIRST": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for analytic function IS_FIRST with no arguments\n  Signature: IS_FIRST(INT64)\n    Signature requir"
+  },
+  "IS_INF": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function IS_INF with no arguments\n  Signature: IS_INF(FLOAT64)\n    Signature requires at least"
+  },
+  "IS_LAST": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for analytic function IS_LAST with no arguments\n  Signature: IS_LAST(INT64)\n    Signature requires"
+  },
+  "IS_NAN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function IS_NAN with no arguments\n  Signature: IS_NAN(FLOAT64)\n    Signature requires at least"
+  },
+  "IS_SIMPLE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function IS_SIMPLE with no arguments\n  Signature: IS_SIMPLE(GRAPH_PATH)\n    Signature requires"
+  },
+  "IS_TRAIL": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function IS_TRAIL with no arguments\n  Signature: IS_TRAIL(GRAPH_PATH)\n    Signature requires a"
+  },
+  "IS_VARIANT_NULL": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: IS_VARIANT_NULL [at 1:8]"
+  },
+  "JAROWINKLER_SIMILARITY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JAROWINKLER_SIMILARITY with no arguments\n  Signature: JAROWINKLER_SIMILARITY(STRING, "
+  },
+  "JSON_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": ""
+  },
+  "JSON_ARRAY_APPEND": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_ARRAY_APPEND with no arguments\n  Signature: JSON_ARRAY_APPEND(JSON, STRING, ANY,"
+  },
+  "JSON_ARRAY_INSERT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_ARRAY_INSERT with no arguments\n  Signature: JSON_ARRAY_INSERT(JSON, STRING, ANY,"
+  },
+  "JSON_CONTAINS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_CONTAINS with no arguments\n  Signature: JSON_CONTAINS(JSON, JSON)\n    Signature "
+  },
+  "JSON_EXISTS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_EXISTS with no arguments\n  Signature: JSON_EXISTS(JSON, STRING)\n    Signature re"
+  },
+  "JSON_EXISTS_ALL": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_EXISTS_ALL with no arguments\n  Signature: JSON_EXISTS_ALL(JSON, ARRAY<STRING>)\n "
+  },
+  "JSON_EXISTS_ANY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_EXISTS_ANY with no arguments\n  Signature: JSON_EXISTS_ANY(JSON, ARRAY<STRING>)\n "
+  },
+  "JSON_EXTRACT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_EXTRACT with no arguments\n  Signature: JSON_EXTRACT(STRING, STRING)\n    Signatur"
+  },
+  "JSON_EXTRACT_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_EXTRACT_ARRAY with no arguments\n  Signature: JSON_EXTRACT_ARRAY(STRING, [STRING]"
+  },
+  "JSON_EXTRACT_SCALAR": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_EXTRACT_SCALAR with no arguments\n  Signature: JSON_EXTRACT_SCALAR(STRING, [STRIN"
+  },
+  "JSON_EXTRACT_STRING_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_EXTRACT_STRING_ARRAY with no arguments\n  Signature: JSON_EXTRACT_STRING_ARRAY(ST"
+  },
+  "JSON_FLATTEN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_FLATTEN with no arguments\n  Signature: JSON_FLATTEN(JSON)\n    Signature requires"
+  },
+  "JSON_KEYS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_KEYS with no arguments\n  Signature: JSON_KEYS(JSON, [INT64], [mode => STRING])\n "
+  },
+  "JSON_OBJECT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": ""
+  },
+  "JSON_QUERY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_QUERY with no arguments\n  Signature: JSON_QUERY(STRING, STRING)\n    Signature re"
+  },
+  "JSON_QUERY_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_QUERY_ARRAY with no arguments\n  Signature: JSON_QUERY_ARRAY(STRING, [STRING])\n  "
+  },
+  "JSON_REMOVE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_REMOVE with no arguments\n  Signature: JSON_REMOVE(JSON, STRING, [STRING, ...])\n "
+  },
+  "JSON_SET": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_SET with no arguments\n  Signature: JSON_SET(JSON, STRING, ANY, [[STRING, ANY], ."
+  },
+  "JSON_STRIP_NULLS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_STRIP_NULLS with no arguments\n  Signature: JSON_STRIP_NULLS(JSON, [STRING], [inc"
+  },
+  "JSON_TYPE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_TYPE with no arguments\n  Signature: JSON_TYPE(JSON)\n    Signature requires at le"
+  },
+  "JSON_VALUE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_VALUE with no arguments\n  Signature: JSON_VALUE(STRING, [STRING])\n    Signature "
+  },
+  "JSON_VALUE_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JSON_VALUE_ARRAY with no arguments\n  Signature: JSON_VALUE_ARRAY(STRING, [STRING])\n  "
+  },
+  "JUSTIFY_DAYS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JUSTIFY_DAYS with no arguments\n  Signature: JUSTIFY_DAYS(INTERVAL)\n    Signature requ"
+  },
+  "JUSTIFY_HOURS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JUSTIFY_HOURS with no arguments\n  Signature: JUSTIFY_HOURS(INTERVAL)\n    Signature re"
+  },
+  "JUSTIFY_INTERVAL": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function JUSTIFY_INTERVAL with no arguments\n  Signature: JUSTIFY_INTERVAL(INTERVAL)\n    Signat"
+  },
+  "KEYS.ADD_KEY_FROM_RAW_BYTES": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function KEYS.ADD_KEY_FROM_RAW_BYTES with no arguments\n  Signature: KEYS.ADD_KEY_FROM_RAW_BYTE"
+  },
+  "KEYS.KEYSET_CHAIN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function KEYS.KEYSET_CHAIN with no arguments\n  Signature: KEYS.KEYSET_CHAIN(STRING, BYTES, BYT"
+  },
+  "KEYS.KEYSET_FROM_JSON": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function KEYS.KEYSET_FROM_JSON with no arguments\n  Signature: KEYS.KEYSET_FROM_JSON(STRING)\n  "
+  },
+  "KEYS.KEYSET_LENGTH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function KEYS.KEYSET_LENGTH with no arguments\n  Signature: KEYS.KEYSET_LENGTH(BYTES)\n    Signa"
+  },
+  "KEYS.KEYSET_TO_JSON": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function KEYS.KEYSET_TO_JSON with no arguments\n  Signature: KEYS.KEYSET_TO_JSON(BYTES)\n    Sig"
+  },
+  "KEYS.NEW_KEYSET": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function KEYS.NEW_KEYSET with no arguments\n  Signature: KEYS.NEW_KEYSET(STRING)\n    Signature "
+  },
+  "KEYS.NEW_WRAPPED_KEYSET": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function KEYS.NEW_WRAPPED_KEYSET with no arguments\n  Signature: KEYS.NEW_WRAPPED_KEYSET(STRING"
+  },
+  "KEYS.REWRAP_KEYSET": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function KEYS.REWRAP_KEYSET with no arguments\n  Signature: KEYS.REWRAP_KEYSET(STRING, STRING, "
+  },
+  "KEYS.ROTATE_KEYSET": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function KEYS.ROTATE_KEYSET with no arguments\n  Signature: KEYS.ROTATE_KEYSET(BYTES, STRING)\n "
+  },
+  "KEYS.ROTATE_WRAPPED_KEYSET": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function KEYS.ROTATE_WRAPPED_KEYSET with no arguments\n  Signature: KEYS.ROTATE_WRAPPED_KEYSET("
+  },
+  "KLL_QUANTILES": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: KLL_QUANTILES [at 1:8]"
+  },
+  "KLL_QUANTILES.EXTRACT_FLOAT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function KLL_QUANTILES.EXTRACT_FLOAT64 with no arguments\n  Signature: KLL_QUANTILES.EXTRACT_FL"
+  },
+  "KLL_QUANTILES.EXTRACT_INT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function KLL_QUANTILES.EXTRACT_INT64 with no arguments\n  Signature: KLL_QUANTILES.EXTRACT_INT6"
+  },
+  "KLL_QUANTILES.EXTRACT_POINT_FLOAT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function KLL_QUANTILES.EXTRACT_POINT_FLOAT64 with no arguments\n  Signature: KLL_QUANTILES.EXTR"
+  },
+  "KLL_QUANTILES.EXTRACT_POINT_INT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function KLL_QUANTILES.EXTRACT_POINT_INT64 with no arguments\n  Signature: KLL_QUANTILES.EXTRAC"
+  },
+  "KLL_QUANTILES.EXTRACT_POINT_UINT64": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: KLL_QUANTILES.EXTRACT_POINT_UINT64; Did you mean kll_quantiles.extract_point_int64? [at 1:8]"
+  },
+  "KLL_QUANTILES.EXTRACT_RELATIVE_RANK_INT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function KLL_QUANTILES.EXTRACT_RELATIVE_RANK_INT64 with no arguments\n  Signature: KLL_QUANTILE"
+  },
+  "KLL_QUANTILES.EXTRACT_RELATIVE_RANK_UINT64": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: KLL_QUANTILES.EXTRACT_RELATIVE_RANK_UINT64; Did you mean kll_quantiles.extract_relative_rank_int64? "
+  },
+  "KLL_QUANTILES.EXTRACT_UINT64": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: KLL_QUANTILES.EXTRACT_UINT64; Did you mean kll_quantiles.extract_int64? [at 1:8]"
+  },
+  "KLL_QUANTILES.INIT_FLOAT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function KLL_QUANTILES.INIT_FLOAT64 with no arguments\n  Signature: KLL_QUANTILES.INI"
+  },
+  "KLL_QUANTILES.INIT_INT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function KLL_QUANTILES.INIT_INT64 with no arguments\n  Signature: KLL_QUANTILES.INIT_"
+  },
+  "KLL_QUANTILES.INIT_UINT64": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: KLL_QUANTILES.INIT_UINT64; Did you mean kll_quantiles.init_int64? [at 1:8]"
+  },
+  "KLL_QUANTILES.MERGE_FLOAT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function KLL_QUANTILES.MERGE_FLOAT64 with no arguments\n  Signature: KLL_QUANTILES.ME"
+  },
+  "KLL_QUANTILES.MERGE_INT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function KLL_QUANTILES.MERGE_INT64 with no arguments\n  Signature: KLL_QUANTILES.MERG"
+  },
+  "KLL_QUANTILES.MERGE_PARTIAL": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function KLL_QUANTILES.MERGE_PARTIAL with no arguments\n  Signature: KLL_QUANTILES.ME"
+  },
+  "KLL_QUANTILES.MERGE_POINT_FLOAT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function KLL_QUANTILES.MERGE_POINT_FLOAT64 with no arguments\n  Signature: KLL_QUANTI"
+  },
+  "KLL_QUANTILES.MERGE_POINT_INT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function KLL_QUANTILES.MERGE_POINT_INT64 with no arguments\n  Signature: KLL_QUANTILE"
+  },
+  "KLL_QUANTILES.MERGE_POINT_UINT64": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: KLL_QUANTILES.MERGE_POINT_UINT64; Did you mean kll_quantiles.merge_point_int64? [at 1:8]"
+  },
+  "KLL_QUANTILES.MERGE_RELATIVE_RANK_INT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function KLL_QUANTILES.MERGE_RELATIVE_RANK_INT64 with no arguments\n  Signature: KLL_"
+  },
+  "KLL_QUANTILES.MERGE_RELATIVE_RANK_UINT64": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: KLL_QUANTILES.MERGE_RELATIVE_RANK_UINT64; Did you mean kll_quantiles.merge_relative_rank_int64? [at "
+  },
+  "KLL_QUANTILES.MERGE_UINT64": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: KLL_QUANTILES.MERGE_UINT64; Did you mean kll_quantiles.merge_int64? [at 1:8]"
+  },
+  "L1_NORM": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function L1_NORM with no arguments\n  Signature: L1_NORM(ARRAY<INT64>)\n    Signature requires a"
+  },
+  "L2_NORM": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function L2_NORM with no arguments\n  Signature: L2_NORM(ARRAY<INT64>)\n    Signature requires a"
+  },
+  "LABELS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LABELS with no arguments\n  Signature: LABELS(GRAPH_ELEMENT)\n    Signature requires at"
+  },
+  "LAG": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for analytic function LAG with no arguments\n  Signature: LAG(T1, [INT64], [T1])\n    Signature requ"
+  },
+  "LAST": {
+   "scalar": "other: aggregate function LAST can only be used inside a MATCH_RECOGNIZE's MEASURES clause [at 1:8]",
+   "tvf": "not found",
+   "msg": "aggregate function LAST can only be used inside a MATCH_RECOGNIZE's MEASURES clause [at 1:8]"
+  },
+  "LAST_DAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LAST_DAY with no arguments\n  Signature: LAST_DAY(DATE, [DATE_TIME_PART])\n    Signatur"
+  },
+  "LAST_VALUE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for analytic function LAST_VALUE with no arguments\n  Signature: LAST_VALUE(T1)\n    Signature requi"
+  },
+  "LAX_BOOL": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LAX_BOOL with no arguments\n  Signature: LAX_BOOL(JSON)\n    Signature requires at leas"
+  },
+  "LAX_BOOL_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LAX_BOOL_ARRAY with no arguments\n  Signature: LAX_BOOL_ARRAY(JSON)\n    Signature requ"
+  },
+  "LAX_FLOAT32": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LAX_FLOAT32 with no arguments\n  Signature: LAX_FLOAT32(JSON)\n    Signature requires a"
+  },
+  "LAX_FLOAT32_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LAX_FLOAT32_ARRAY with no arguments\n  Signature: LAX_FLOAT32_ARRAY(JSON)\n    Signatur"
+  },
+  "LAX_FLOAT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LAX_FLOAT64 with no arguments\n  Signature: LAX_FLOAT64(JSON)\n    Signature requires a"
+  },
+  "LAX_FLOAT64_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LAX_FLOAT64_ARRAY with no arguments\n  Signature: LAX_FLOAT64_ARRAY(JSON)\n    Signatur"
+  },
+  "LAX_INT32": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: LAX_INT32; Did you mean lax_int64? [at 1:8]"
+  },
+  "LAX_INT32_ARRAY": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: LAX_INT32_ARRAY; Did you mean lax_int64_array? [at 1:8]"
+  },
+  "LAX_INT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LAX_INT64 with no arguments\n  Signature: LAX_INT64(JSON)\n    Signature requires at le"
+  },
+  "LAX_INT64_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LAX_INT64_ARRAY with no arguments\n  Signature: LAX_INT64_ARRAY(JSON)\n    Signature re"
+  },
+  "LAX_STRING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LAX_STRING with no arguments\n  Signature: LAX_STRING(JSON)\n    Signature requires at "
+  },
+  "LAX_STRING_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LAX_STRING_ARRAY with no arguments\n  Signature: LAX_STRING_ARRAY(JSON)\n    Signature "
+  },
+  "LAX_UINT32": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: LAX_UINT32; Did you mean lax_int64? [at 1:8]"
+  },
+  "LAX_UINT32_ARRAY": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: LAX_UINT32_ARRAY; Did you mean lax_int64_array? [at 1:8]"
+  },
+  "LAX_UINT64": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: LAX_UINT64; Did you mean lax_int64? [at 1:8]"
+  },
+  "LAX_UINT64_ARRAY": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: LAX_UINT64_ARRAY; Did you mean lax_int64_array? [at 1:8]"
+  },
+  "LEAD": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for analytic function LEAD with no arguments\n  Signature: LEAD(T1, [INT64], [T1])\n    Signature re"
+  },
+  "LEAST": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LEAST with no arguments\n  Signature: LEAST([T1, ...])\n    Unable to determine type fo"
+  },
+  "LEFT": {
+   "scalar": "known",
+   "tvf": "known",
+   "msg": "No matching signature for function LEFT with no arguments\n  Signature: LEFT(STRING, INT64)\n    Signature requires at lea"
+  },
+  "LENGTH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LENGTH with no arguments\n  Signature: LENGTH(STRING)\n    Signature requires at least "
+  },
+  "LN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LN with no arguments\n  Signature: LN(FLOAT64)\n    Signature requires at least 1 argum"
+  },
+  "LOG": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LOG with no arguments\n  Signature: LOG(FLOAT64, [FLOAT64])\n    Signature requires at "
+  },
+  "LOG10": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LOG10 with no arguments\n  Signature: LOG10(FLOAT64)\n    Signature requires at least 1"
+  },
+  "LOGICAL_AND": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function LOGICAL_AND with no arguments\n  Signature: LOGICAL_AND(BOOL)\n    Signature "
+  },
+  "LOGICAL_OR": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function LOGICAL_OR with no arguments\n  Signature: LOGICAL_OR(BOOL)\n    Signature re"
+  },
+  "LOWER": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LOWER with no arguments\n  Signature: LOWER(STRING)\n    Signature requires at least 1 "
+  },
+  "LPAD": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LPAD with no arguments\n  Signature: LPAD(STRING, INT64, [STRING])\n    Signature requi"
+  },
+  "LTRIM": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function LTRIM with no arguments\n  Signature: LTRIM(STRING, [STRING])\n    Signature requires a"
+  },
+  "MAKE_INTERVAL": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": ""
+  },
+  "MANHATTAN_DISTANCE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MANHATTAN_DISTANCE with no arguments\n  Signature: MANHATTAN_DISTANCE(ARRAY<INT64>, AR"
+  },
+  "MAP_CARDINALITY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MAP_CARDINALITY with no arguments\n  Signature: MAP_CARDINALITY(MAP<T1, T2>)\n    Signa"
+  },
+  "MAP_CONTAINS_KEY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MAP_CONTAINS_KEY with no arguments\n  Signature: MAP_CONTAINS_KEY(MAP<T1, T2>, T1)\n   "
+  },
+  "MAP_DELETE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MAP_DELETE with no arguments\n  Signature: MAP_DELETE(MAP<T1, T2>, T1, [T1, ...])\n    "
+  },
+  "MAP_EMPTY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MAP_EMPTY with no arguments\n  Signature: MAP_EMPTY(MAP<T1, T2>)\n    Signature require"
+  },
+  "MAP_ENTRIES_SORTED": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MAP_ENTRIES_SORTED with no arguments\n  Signature: MAP_ENTRIES_SORTED(MAP<T1, T2>)\n   "
+  },
+  "MAP_ENTRIES_UNSORTED": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MAP_ENTRIES_UNSORTED with no arguments\n  Signature: MAP_ENTRIES_UNSORTED(MAP<T1, T2>)"
+  },
+  "MAP_FILTER": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MAP_FILTER with no arguments\n  Signature: MAP_FILTER(MAP<T1, T2>, FUNCTION<(T1, T2)->"
+  },
+  "MAP_FROM_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MAP_FROM_ARRAY. Supported signature: MAP_FROM_ARRAY(ARRAY<STRUCT<T1, T2>>) [at 1:8]"
+  },
+  "MAP_GET": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MAP_GET with no arguments\n  Signature: MAP_GET(MAP<T1, T2>, T1, [T2])\n    Signature r"
+  },
+  "MAP_INSERT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MAP_INSERT with no arguments\n  Signature: MAP_INSERT(MAP<T1, T2>, T1, T2, [[T1, T2], "
+  },
+  "MAP_INSERT_OR_REPLACE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MAP_INSERT_OR_REPLACE with no arguments\n  Signature: MAP_INSERT_OR_REPLACE(MAP<T1, T2"
+  },
+  "MAP_KEYS_SORTED": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MAP_KEYS_SORTED with no arguments\n  Signature: MAP_KEYS_SORTED(MAP<T1, T2>)\n    Signa"
+  },
+  "MAP_KEYS_UNSORTED": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MAP_KEYS_UNSORTED with no arguments\n  Signature: MAP_KEYS_UNSORTED(MAP<T1, T2>)\n    S"
+  },
+  "MAP_REPLACE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MAP_REPLACE with no arguments\n  Signature: MAP_REPLACE(MAP<T1, T2>, T1, T2, [[T1, T2]"
+  },
+  "MAP_VALUES_SORTED": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MAP_VALUES_SORTED with no arguments\n  Signature: MAP_VALUES_SORTED(MAP<T1, T2>)\n    S"
+  },
+  "MAP_VALUES_SORTED_BY_KEY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MAP_VALUES_SORTED_BY_KEY with no arguments\n  Signature: MAP_VALUES_SORTED_BY_KEY(MAP<"
+  },
+  "MAP_VALUES_UNSORTED": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MAP_VALUES_UNSORTED with no arguments\n  Signature: MAP_VALUES_UNSORTED(MAP<T1, T2>)\n "
+  },
+  "MATCH_NUMBER": {
+   "scalar": "other: function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause [at 1:8]",
+   "tvf": "not found",
+   "msg": "function MATCH_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause [at 1:8]"
+  },
+  "MATCH_ROW_NUMBER": {
+   "scalar": "other: function MATCH_ROW_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause [at 1:8]",
+   "tvf": "not found",
+   "msg": "function MATCH_ROW_NUMBER can only be used inside a MATCH_RECOGNIZE's MEASURES clause [at 1:8]"
+  },
+  "MAX": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function MAX with no arguments\n  Signature: MAX(T1)\n    Signature requires at least "
+  },
+  "MAX_BY": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: MAX_BY; Did you mean max? [at 1:8]"
+  },
+  "MD5": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MD5 with no arguments\n  Signature: MD5(BYTES)\n    Signature requires at least 1 argum"
+  },
+  "MIN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function MIN with no arguments\n  Signature: MIN(T1)\n    Signature requires at least "
+  },
+  "MIN_BY": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: MIN_BY; Did you mean min? [at 1:8]"
+  },
+  "MOD": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MOD with no arguments\n  Signature: MOD(INT64, INT64)\n    Signature requires at least "
+  },
+  "MONTHS_BETWEEN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function MONTHS_BETWEEN with no arguments\n  Signature: MONTHS_BETWEEN(DATE, DATE)\n    Signatur"
+  },
+  "NET.FORMAT_IP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NET.FORMAT_IP with no arguments\n  Signature: NET.FORMAT_IP(INT64)\n    Signature requi"
+  },
+  "NET.FORMAT_PACKED_IP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NET.FORMAT_PACKED_IP with no arguments\n  Signature: NET.FORMAT_PACKED_IP(BYTES)\n    S"
+  },
+  "NET.HOST": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NET.HOST with no arguments\n  Signature: NET.HOST(STRING)\n    Signature requires at le"
+  },
+  "NET.IPV4_FROM_INT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NET.IPV4_FROM_INT64 with no arguments\n  Signature: NET.IPV4_FROM_INT64(INT64)\n    Sig"
+  },
+  "NET.IPV4_TO_INT64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NET.IPV4_TO_INT64 with no arguments\n  Signature: NET.IPV4_TO_INT64(BYTES)\n    Signatu"
+  },
+  "NET.IP_FROM_STRING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NET.IP_FROM_STRING with no arguments\n  Signature: NET.IP_FROM_STRING(STRING)\n    Sign"
+  },
+  "NET.IP_IN_NET": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NET.IP_IN_NET with no arguments\n  Signature: NET.IP_IN_NET(STRING, STRING)\n    Signat"
+  },
+  "NET.IP_NET_MASK": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NET.IP_NET_MASK with no arguments\n  Signature: NET.IP_NET_MASK(INT64, INT64)\n    Sign"
+  },
+  "NET.IP_TO_STRING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NET.IP_TO_STRING with no arguments\n  Signature: NET.IP_TO_STRING(BYTES)\n    Signature"
+  },
+  "NET.IP_TRUNC": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NET.IP_TRUNC with no arguments\n  Signature: NET.IP_TRUNC(BYTES, INT64)\n    Signature "
+  },
+  "NET.MAKE_NET": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: NET.MAKE_NET [at 1:8]"
+  },
+  "NET.PARSE_IP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NET.PARSE_IP with no arguments\n  Signature: NET.PARSE_IP(STRING)\n    Signature requir"
+  },
+  "NET.PARSE_PACKED_IP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NET.PARSE_PACKED_IP with no arguments\n  Signature: NET.PARSE_PACKED_IP(STRING)\n    Si"
+  },
+  "NET.PUBLIC_SUFFIX": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NET.PUBLIC_SUFFIX with no arguments\n  Signature: NET.PUBLIC_SUFFIX(STRING)\n    Signat"
+  },
+  "NET.REG_DOMAIN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NET.REG_DOMAIN with no arguments\n  Signature: NET.REG_DOMAIN(STRING)\n    Signature re"
+  },
+  "NET.SAFE_IP_FROM_STRING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NET.SAFE_IP_FROM_STRING with no arguments\n  Signature: NET.SAFE_IP_FROM_STRING(STRING"
+  },
+  "NEW_UUID": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": ""
+  },
+  "NEXT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "function NEXT must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery [at 1:8]"
+  },
+  "NEXT_DAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NEXT_DAY with no arguments\n  Signature: NEXT_DAY(DATE, STRING)\n    Signature requires"
+  },
+  "NODES": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NODES with no arguments\n  Signature: NODES(GRAPH_PATH)\n    Signature requires at leas"
+  },
+  "NORMALIZE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NORMALIZE with no arguments\n  Signature: NORMALIZE(STRING, [NORMALIZE_MODE])\n    Sign"
+  },
+  "NORMALIZE_AND_CASEFOLD": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NORMALIZE_AND_CASEFOLD with no arguments\n  Signature: NORMALIZE_AND_CASEFOLD(STRING, "
+  },
+  "NTH_VALUE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for analytic function NTH_VALUE with no arguments\n  Signature: NTH_VALUE(T1, INT64)\n    Signature "
+  },
+  "NTILE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for analytic function NTILE with no arguments\n  Signature: NTILE(INT64)\n    Signature requires at "
+  },
+  "NULLIF": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NULLIF with no arguments\n  Signature: NULLIF(T1, T1)\n    Signature requires at least "
+  },
+  "NULLIFERROR": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NULLIFERROR with no arguments\n  Signature: NULLIFERROR(T1)\n    Signature requires at "
+  },
+  "NULLIFZERO": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function NULLIFZERO with no arguments\n  Signature: NULLIFZERO(FLOAT32)\n    Signature requires "
+  },
+  "OBJ.FETCH_METADATA": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: OBJ.FETCH_METADATA [at 1:8]"
+  },
+  "OBJ.GET_ACCESS_URL": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: OBJ.GET_ACCESS_URL [at 1:8]"
+  },
+  "OBJ.GET_READ_URL": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: OBJ.GET_READ_URL [at 1:8]"
+  },
+  "OBJ.LIST": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: OBJ.LIST [at 1:8]"
+  },
+  "OBJ.MAKE_REF": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: OBJ.MAKE_REF [at 1:8]"
+  },
+  "OCTET_LENGTH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function BYTE_LENGTH with no arguments\n  Signature: BYTE_LENGTH(STRING)\n    Signature requires"
+  },
+  "PARSE_BIGNUMERIC": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function PARSE_BIGNUMERIC with no arguments\n  Signature: PARSE_BIGNUMERIC(STRING)\n    Signatur"
+  },
+  "PARSE_DATE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function PARSE_DATE with no arguments\n  Signature: PARSE_DATE(STRING, STRING)\n    Signature re"
+  },
+  "PARSE_DATETIME": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function PARSE_DATETIME with no arguments\n  Signature: PARSE_DATETIME(STRING, STRING)\n    Sign"
+  },
+  "PARSE_JSON": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function PARSE_JSON with no arguments\n  Signature: PARSE_JSON(STRING, [wide_number_mode => STR"
+  },
+  "PARSE_NUMERIC": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function PARSE_NUMERIC with no arguments\n  Signature: PARSE_NUMERIC(STRING)\n    Signature requ"
+  },
+  "PARSE_TIME": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function PARSE_TIME with no arguments\n  Signature: PARSE_TIME(STRING, STRING)\n    Signature re"
+  },
+  "PARSE_TIMESTAMP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function PARSE_TIMESTAMP with no arguments\n  Signature: PARSE_TIMESTAMP(STRING, STRING, [STRIN"
+  },
+  "PATH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function PATH with no arguments\n  Signature: PATH(GRAPH_NODE, [[GRAPH_EDGE, GRAPH_NODE], ...])"
+  },
+  "PATH_FIRST": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function PATH_FIRST with no arguments\n  Signature: PATH_FIRST(GRAPH_PATH)\n    Signature requir"
+  },
+  "PATH_LAST": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function PATH_LAST with no arguments\n  Signature: PATH_LAST(GRAPH_PATH)\n    Signature requires"
+  },
+  "PATH_LENGTH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function PATH_LENGTH with no arguments\n  Signature: PATH_LENGTH(GRAPH_PATH)\n    Signature requ"
+  },
+  "PERCENTILE_CONT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function PERCENTILE_CONT with no arguments\n  Signature: PERCENTILE_CONT(FLOAT64, FLO"
+  },
+  "PERCENTILE_DISC": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function PERCENTILE_DISC with no arguments\n  Signature: PERCENTILE_DISC(T1, FLOAT64)"
+  },
+  "PERCENT_RANK": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "Analytic function PERCENT_RANK cannot be called without an OVER clause [at 1:8]"
+  },
+  "PI": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": ""
+  },
+  "PI_BIGNUMERIC": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": ""
+  },
+  "PI_NUMERIC": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": ""
+  },
+  "POW": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function POW with no arguments\n  Signature: POW(FLOAT64, FLOAT64)\n    Signature requires at le"
+  },
+  "POWER": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function POW with no arguments\n  Signature: POW(FLOAT64, FLOAT64)\n    Signature requires at le"
+  },
+  "PREV": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "function PREV must be directly inside a MATCH_RECOGNIZE's DEFINE clause, without any enclosing subquery [at 1:8]"
+  },
+  "PROPERTY_EXISTS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "PROPERTY_EXISTS should have exactly two arguments [at 1:8]"
+  },
+  "PROPERTY_NAMES": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function PROPERTY_NAMES with no arguments\n  Signature: PROPERTY_NAMES(GRAPH_ELEMENT)\n    Signa"
+  },
+  "PROTO_DEFAULT_IF_NULL": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: PROTO_DEFAULT_IF_NULL [at 1:8]"
+  },
+  "PROTO_MAP_CONTAINS_KEY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function PROTO_MAP_CONTAINS_KEY with no arguments\n  Signature: PROTO_MAP_CONTAINS_KEY(PROTO_MA"
+  },
+  "PROTO_MODIFY_MAP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "PROTO_MODIFY_MAP must take a protocol buffer map as the first argument then one or more key-value pairs as the subsequen"
+  },
+  "RADIANS": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: RADIANS [at 1:8]"
+  },
+  "RAND": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": ""
+  },
+  "RANGE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "RANGE() must take exactly two arguments [at 1:8]"
+  },
+  "RANGE_BUCKET": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function RANGE_BUCKET with no arguments\n  Signature: RANGE_BUCKET(T1, ARRAY<T1>)\n    Signature"
+  },
+  "RANGE_CONTAINS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function RANGE_CONTAINS with no arguments\n  Signature: RANGE_CONTAINS(RANGE, RANGE)\n    Signat"
+  },
+  "RANGE_END": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function RANGE_END with no arguments\n  Signature: RANGE_END(RANGE)\n    Signature requires at l"
+  },
+  "RANGE_INTERSECT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function RANGE_INTERSECT with no arguments\n  Signature: RANGE_INTERSECT(RANGE, RANGE)\n    Sign"
+  },
+  "RANGE_IS_END_UNBOUNDED": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function RANGE_IS_END_UNBOUNDED with no arguments\n  Signature: RANGE_IS_END_UNBOUNDED(RANGE)\n "
+  },
+  "RANGE_IS_START_UNBOUNDED": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function RANGE_IS_START_UNBOUNDED with no arguments\n  Signature: RANGE_IS_START_UNBOUNDED(RANG"
+  },
+  "RANGE_OVERLAPS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function RANGE_OVERLAPS with no arguments\n  Signature: RANGE_OVERLAPS(RANGE, RANGE)\n    Signat"
+  },
+  "RANGE_SESSIONIZE": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: RANGE_SESSIONIZE [at 1:8]"
+  },
+  "RANGE_START": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function RANGE_START with no arguments\n  Signature: RANGE_START(RANGE)\n    Signature requires "
+  },
+  "RANK": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "Analytic function RANK cannot be called without an OVER clause [at 1:8]"
+  },
+  "REGEXP_CONTAINS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function REGEXP_CONTAINS with no arguments\n  Signature: REGEXP_CONTAINS(STRING, STRING)\n    Si"
+  },
+  "REGEXP_EXTRACT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function REGEXP_EXTRACT with no arguments\n  Signature: REGEXP_EXTRACT(STRING, STRING, [INT64],"
+  },
+  "REGEXP_EXTRACT_ALL": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function REGEXP_EXTRACT_ALL with no arguments\n  Signature: REGEXP_EXTRACT_ALL(STRING, STRING)\n"
+  },
+  "REGEXP_EXTRACT_GROUPS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function REGEXP_EXTRACT_GROUPS with no arguments\n  Signature: REGEXP_EXTRACT_GROUPS(STRING, ST"
+  },
+  "REGEXP_INSTR": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function REGEXP_INSTR with no arguments\n  Signature: REGEXP_INSTR(STRING, STRING, [INT64], [IN"
+  },
+  "REGEXP_MATCH": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: REGEXP_MATCH [at 1:8]"
+  },
+  "REGEXP_REPLACE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function REGEXP_REPLACE with no arguments\n  Signature: REGEXP_REPLACE(STRING, STRING, STRING)\n"
+  },
+  "REGEXP_SUBSTR": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function REGEXP_EXTRACT with no arguments\n  Signature: REGEXP_EXTRACT(STRING, STRING, [INT64],"
+  },
+  "REPEAT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function REPEAT with no arguments\n  Signature: REPEAT(STRING, INT64)\n    Signature requires at"
+  },
+  "REPLACE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function REPLACE with no arguments\n  Signature: REPLACE(STRING, STRING, STRING)\n    Signature "
+  },
+  "REVERSE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function REVERSE with no arguments\n  Signature: REVERSE(STRING)\n    Signature requires at leas"
+  },
+  "RIGHT": {
+   "scalar": "known",
+   "tvf": "known",
+   "msg": "No matching signature for function RIGHT with no arguments\n  Signature: RIGHT(STRING, INT64)\n    Signature requires at l"
+  },
+  "ROUND": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ROUND with no arguments\n  Signature: ROUND(FLOAT32)\n    Signature requires at least 1"
+  },
+  "ROW_NUMBER": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "Analytic function ROW_NUMBER cannot be called without an OVER clause [at 1:8]"
+  },
+  "RPAD": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function RPAD with no arguments\n  Signature: RPAD(STRING, INT64, [STRING])\n    Signature requi"
+  },
+  "RTRIM": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function RTRIM with no arguments\n  Signature: RTRIM(STRING, [STRING])\n    Signature requires a"
+  },
+  "S2_CELLIDFROMPOINT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function S2_CELLIDFROMPOINT with no arguments\n  Signature: S2_CELLIDFROMPOINT(GEOGRAPHY, [INT6"
+  },
+  "S2_COVERINGCELLIDS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function S2_COVERINGCELLIDS with no arguments\n  Signature: S2_COVERINGCELLIDS(GEOGRAPHY, [min_"
+  },
+  "SAFE_ADD": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SAFE_ADD with no arguments\n  Signature: SAFE_ADD(INT64, INT64)\n    Signature requires"
+  },
+  "SAFE_CAST": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": ""
+  },
+  "SAFE_CONVERT_BYTES_TO_STRING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SAFE_CONVERT_BYTES_TO_STRING with no arguments\n  Signature: SAFE_CONVERT_BYTES_TO_STR"
+  },
+  "SAFE_DIVIDE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SAFE_DIVIDE with no arguments\n  Signature: SAFE_DIVIDE(FLOAT64, FLOAT64)\n    Signatur"
+  },
+  "SAFE_MULTIPLY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SAFE_MULTIPLY with no arguments\n  Signature: SAFE_MULTIPLY(INT64, INT64)\n    Signatur"
+  },
+  "SAFE_NEGATE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SAFE_NEGATE with no arguments\n  Signature: SAFE_NEGATE(INT64)\n    Signature requires "
+  },
+  "SAFE_SUBTRACT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SAFE_SUBTRACT with no arguments\n  Signature: SAFE_SUBTRACT(INT64, INT64)\n    Signatur"
+  },
+  "SAFE_TO_JSON": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SAFE_TO_JSON with no arguments\n  Signature: SAFE_TO_JSON(T1)\n    Signature requires a"
+  },
+  "SAME": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "Function SAME() requires at least 2 arguments [at 1:8]"
+  },
+  "SCHEMA_OF_VARIANT": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: SCHEMA_OF_VARIANT [at 1:8]"
+  },
+  "SCHEMA_OF_VARIANT_AGG": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: SCHEMA_OF_VARIANT_AGG [at 1:8]"
+  },
+  "SEARCH": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: SEARCH; Did you mean sech? [at 1:8]"
+  },
+  "SEC": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SEC with no arguments\n  Signature: SEC(FLOAT64)\n    Signature requires at least 1 arg"
+  },
+  "SECH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SECH with no arguments\n  Signature: SECH(FLOAT64)\n    Signature requires at least 1 a"
+  },
+  "SECURE_CONTEXT": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: SECURE_CONTEXT [at 1:8]"
+  },
+  "SESSION_USER": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": ""
+  },
+  "SHA1": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SHA1 with no arguments\n  Signature: SHA1(BYTES)\n    Signature requires at least 1 arg"
+  },
+  "SHA256": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SHA256 with no arguments\n  Signature: SHA256(BYTES)\n    Signature requires at least 1"
+  },
+  "SHA512": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SHA512 with no arguments\n  Signature: SHA512(BYTES)\n    Signature requires at least 1"
+  },
+  "SIGN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SIGN with no arguments\n  Signature: SIGN(INT64)\n    Signature requires at least 1 arg"
+  },
+  "SIN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SIN with no arguments\n  Signature: SIN(FLOAT64)\n    Signature requires at least 1 arg"
+  },
+  "SINH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SINH with no arguments\n  Signature: SINH(FLOAT64)\n    Signature requires at least 1 a"
+  },
+  "SOUNDEX": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SOUNDEX with no arguments\n  Signature: SOUNDEX(STRING)\n    Signature requires at leas"
+  },
+  "SOURCE_NODE_ID": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SOURCE_NODE_ID with no arguments\n  Signature: SOURCE_NODE_ID(GRAPH_EDGE)\n    Signatur"
+  },
+  "SPLIT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SPLIT with no arguments\n  Signature: SPLIT(STRING, [STRING])\n    Signature requires a"
+  },
+  "SPLIT_SUBSTR": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SPLIT_SUBSTR with no arguments\n  Signature: SPLIT_SUBSTR(STRING, STRING, INT64, [INT6"
+  },
+  "SQRT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SQRT with no arguments\n  Signature: SQRT(FLOAT64)\n    Signature requires at least 1 a"
+  },
+  "STARTS_WITH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function STARTS_WITH with no arguments\n  Signature: STARTS_WITH(STRING, STRING)\n    Signature "
+  },
+  "STDDEV": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function STDDEV_SAMP with no arguments\n  Signature: STDDEV_SAMP(NUMERIC)\n    Signatu"
+  },
+  "STDDEV_POP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function STDDEV_POP with no arguments\n  Signature: STDDEV_POP(NUMERIC)\n    Signature"
+  },
+  "STDDEV_SAMP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function STDDEV_SAMP with no arguments\n  Signature: STDDEV_SAMP(NUMERIC)\n    Signatu"
+  },
+  "STRING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function STRING with no arguments\n  Signature: STRING(TIMESTAMP, [STRING])\n    Signature requi"
+  },
+  "STRING_AGG": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function STRING_AGG with no arguments\n  Signature: STRING_AGG(STRING)\n    Signature "
+  },
+  "STRING_ARRAY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function STRING_ARRAY with no arguments\n  Signature: STRING_ARRAY(JSON)\n    Signature requires"
+  },
+  "STRPOS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function STRPOS with no arguments\n  Signature: STRPOS(STRING, STRING)\n    Signature requires a"
+  },
+  "ST_ANGLE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_ANGLE with no arguments\n  Signature: ST_ANGLE(GEOGRAPHY, GEOGRAPHY, GEOGRAPHY)\n   "
+  },
+  "ST_AREA": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_AREA with no arguments\n  Signature: ST_AREA(GEOGRAPHY, [BOOL])\n    Signature requi"
+  },
+  "ST_ASBINARY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_ASBINARY with no arguments\n  Signature: ST_ASBINARY(GEOGRAPHY)\n    Signature requi"
+  },
+  "ST_ASGEOJSON": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_ASGEOJSON with no arguments\n  Signature: ST_ASGEOJSON(GEOGRAPHY, [INT64])\n    Sign"
+  },
+  "ST_ASKML": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_ASKML with no arguments\n  Signature: ST_ASKML(GEOGRAPHY)\n    Signature requires at"
+  },
+  "ST_ASTEXT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_ASTEXT with no arguments\n  Signature: ST_ASTEXT(GEOGRAPHY)\n    Signature requires "
+  },
+  "ST_AZIMUTH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_AZIMUTH with no arguments\n  Signature: ST_AZIMUTH(GEOGRAPHY, GEOGRAPHY)\n    Signat"
+  },
+  "ST_BOUNDARY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_BOUNDARY with no arguments\n  Signature: ST_BOUNDARY(GEOGRAPHY)\n    Signature requi"
+  },
+  "ST_BOUNDINGBOX": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_BOUNDINGBOX with no arguments\n  Signature: ST_BOUNDINGBOX(GEOGRAPHY)\n    Signature"
+  },
+  "ST_BUFFER": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_BUFFER with no arguments\n  Signature: ST_BUFFER(GEOGRAPHY, FLOAT64, [FLOAT64], [BO"
+  },
+  "ST_BUFFERWITHTOLERANCE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_BUFFERWITHTOLERANCE with no arguments\n  Signature: ST_BUFFERWITHTOLERANCE(GEOGRAPH"
+  },
+  "ST_CENTROID": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_CENTROID with no arguments\n  Signature: ST_CENTROID(GEOGRAPHY)\n    Signature requi"
+  },
+  "ST_CENTROID_AGG": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function ST_CENTROID_AGG with no arguments\n  Signature: ST_CENTROID_AGG(GEOGRAPHY)\n "
+  },
+  "ST_CLOSESTPOINT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_CLOSESTPOINT with no arguments\n  Signature: ST_CLOSESTPOINT(GEOGRAPHY, GEOGRAPHY, "
+  },
+  "ST_CLUSTERDBSCAN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for analytic function ST_CLUSTERDBSCAN with no arguments\n  Signature: ST_CLUSTERDBSCAN(GEOGRAPHY, "
+  },
+  "ST_CONTAINS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_CONTAINS with no arguments\n  Signature: ST_CONTAINS(GEOGRAPHY, GEOGRAPHY)\n    Sign"
+  },
+  "ST_CONVEXHULL": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_CONVEXHULL with no arguments\n  Signature: ST_CONVEXHULL(GEOGRAPHY)\n    Signature r"
+  },
+  "ST_COVEREDBY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_COVEREDBY with no arguments\n  Signature: ST_COVEREDBY(GEOGRAPHY, GEOGRAPHY)\n    Si"
+  },
+  "ST_COVERS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_COVERS with no arguments\n  Signature: ST_COVERS(GEOGRAPHY, GEOGRAPHY)\n    Signatur"
+  },
+  "ST_DIFFERENCE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_DIFFERENCE with no arguments\n  Signature: ST_DIFFERENCE(GEOGRAPHY, GEOGRAPHY)\n    "
+  },
+  "ST_DIMENSION": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_DIMENSION with no arguments\n  Signature: ST_DIMENSION(GEOGRAPHY)\n    Signature req"
+  },
+  "ST_DISJOINT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_DISJOINT with no arguments\n  Signature: ST_DISJOINT(GEOGRAPHY, GEOGRAPHY)\n    Sign"
+  },
+  "ST_DISTANCE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_DISTANCE with no arguments\n  Signature: ST_DISTANCE(GEOGRAPHY, GEOGRAPHY, [BOOL])\n"
+  },
+  "ST_DUMP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_DUMP with no arguments\n  Signature: ST_DUMP(GEOGRAPHY, [INT64])\n    Signature requ"
+  },
+  "ST_DUMPPOINTS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_DUMPPOINTS with no arguments\n  Signature: ST_DUMPPOINTS(GEOGRAPHY)\n    Signature r"
+  },
+  "ST_DWITHIN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_DWITHIN with no arguments\n  Signature: ST_DWITHIN(GEOGRAPHY, GEOGRAPHY, FLOAT64, ["
+  },
+  "ST_ENDPOINT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_ENDPOINT with no arguments\n  Signature: ST_ENDPOINT(GEOGRAPHY)\n    Signature requi"
+  },
+  "ST_EQUALS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_EQUALS with no arguments\n  Signature: ST_EQUALS(GEOGRAPHY, GEOGRAPHY)\n    Signatur"
+  },
+  "ST_EXTENT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function ST_EXTENT with no arguments\n  Signature: ST_EXTENT(GEOGRAPHY)\n    Signature"
+  },
+  "ST_EXTERIORRING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_EXTERIORRING with no arguments\n  Signature: ST_EXTERIORRING(GEOGRAPHY)\n    Signatu"
+  },
+  "ST_GEOGFROM": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_GEOGFROM with no arguments\n  Signature: ST_GEOGFROM(BYTES)\n    Signature requires "
+  },
+  "ST_GEOGFROMGEOJSON": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_GEOGFROMGEOJSON with no arguments\n  Signature: ST_GEOGFROMGEOJSON(STRING)\n    Sign"
+  },
+  "ST_GEOGFROMKML": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_GEOGFROMKML with no arguments\n  Signature: ST_GEOGFROMKML(STRING)\n    Signature re"
+  },
+  "ST_GEOGFROMTEXT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_GEOGFROMTEXT with no arguments\n  Signature: ST_GEOGFROMTEXT(STRING, [BOOL])\n    Si"
+  },
+  "ST_GEOGFROMWKB": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_GEOGFROMWKB with no arguments\n  Signature: ST_GEOGFROMWKB(BYTES)\n    Signature req"
+  },
+  "ST_GEOGPOINT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_GEOGPOINT with no arguments\n  Signature: ST_GEOGPOINT(FLOAT64, FLOAT64)\n    Signat"
+  },
+  "ST_GEOGPOINTFROMGEOHASH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_GEOGPOINTFROMGEOHASH with no arguments\n  Signature: ST_GEOGPOINTFROMGEOHASH(STRING"
+  },
+  "ST_GEOHASH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_GEOHASH with no arguments\n  Signature: ST_GEOHASH(GEOGRAPHY, [INT64])\n    Signatur"
+  },
+  "ST_GEOMETRYTYPE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_GEOMETRYTYPE with no arguments\n  Signature: ST_GEOMETRYTYPE(GEOGRAPHY)\n    Signatu"
+  },
+  "ST_HAUSDORFFDISTANCE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_HAUSDORFFDISTANCE with no arguments\n  Signature: ST_HAUSDORFFDISTANCE(GEOGRAPHY, G"
+  },
+  "ST_HAUSDORFFDWITHIN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_HAUSDORFFDWITHIN with no arguments\n  Signature: ST_HAUSDORFFDWITHIN(GEOGRAPHY, GEO"
+  },
+  "ST_INTERIORRINGS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_INTERIORRINGS with no arguments\n  Signature: ST_INTERIORRINGS(GEOGRAPHY)\n    Signa"
+  },
+  "ST_INTERSECTION": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_INTERSECTION with no arguments\n  Signature: ST_INTERSECTION(GEOGRAPHY, GEOGRAPHY)\n"
+  },
+  "ST_INTERSECTS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_INTERSECTS with no arguments\n  Signature: ST_INTERSECTS(GEOGRAPHY, GEOGRAPHY)\n    "
+  },
+  "ST_INTERSECTSBOX": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_INTERSECTSBOX with no arguments\n  Signature: ST_INTERSECTSBOX(GEOGRAPHY, FLOAT64, "
+  },
+  "ST_ISCLOSED": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_ISCLOSED with no arguments\n  Signature: ST_ISCLOSED(GEOGRAPHY)\n    Signature requi"
+  },
+  "ST_ISCOLLECTION": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_ISCOLLECTION with no arguments\n  Signature: ST_ISCOLLECTION(GEOGRAPHY)\n    Signatu"
+  },
+  "ST_ISEMPTY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_ISEMPTY with no arguments\n  Signature: ST_ISEMPTY(GEOGRAPHY)\n    Signature require"
+  },
+  "ST_ISRING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_ISRING with no arguments\n  Signature: ST_ISRING(GEOGRAPHY)\n    Signature requires "
+  },
+  "ST_LENGTH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_LENGTH with no arguments\n  Signature: ST_LENGTH(GEOGRAPHY, [BOOL])\n    Signature r"
+  },
+  "ST_LINEINTERPOLATEPOINT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_LINEINTERPOLATEPOINT with no arguments\n  Signature: ST_LINEINTERPOLATEPOINT(GEOGRA"
+  },
+  "ST_LINELOCATEPOINT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_LINELOCATEPOINT with no arguments\n  Signature: ST_LINELOCATEPOINT(GEOGRAPHY, GEOGR"
+  },
+  "ST_LINESUBSTRING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_LINESUBSTRING with no arguments\n  Signature: ST_LINESUBSTRING(GEOGRAPHY, FLOAT64, "
+  },
+  "ST_MAKELINE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_MAKELINE with no arguments\n  Signature: ST_MAKELINE(GEOGRAPHY, GEOGRAPHY)\n    Sign"
+  },
+  "ST_MAKEPOLYGON": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_MAKEPOLYGON with no arguments\n  Signature: ST_MAKEPOLYGON(GEOGRAPHY, [ARRAY<GEOGRA"
+  },
+  "ST_MAKEPOLYGONORIENTED": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_MAKEPOLYGONORIENTED with no arguments\n  Signature: ST_MAKEPOLYGONORIENTED(ARRAY<GE"
+  },
+  "ST_MAXDISTANCE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_MAXDISTANCE with no arguments\n  Signature: ST_MAXDISTANCE(GEOGRAPHY, GEOGRAPHY, [B"
+  },
+  "ST_NEAREST_NEIGHBORS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function ST_NEAREST_NEIGHBORS with no arguments\n  Signature: ST_NEAREST_NEIGHBORS(T1"
+  },
+  "ST_NPOINTS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_NUMPOINTS with no arguments\n  Signature: ST_NUMPOINTS(GEOGRAPHY)\n    Signature req"
+  },
+  "ST_NUMGEOMETRIES": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_NUMGEOMETRIES with no arguments\n  Signature: ST_NUMGEOMETRIES(GEOGRAPHY)\n    Signa"
+  },
+  "ST_NUMPOINTS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_NUMPOINTS with no arguments\n  Signature: ST_NUMPOINTS(GEOGRAPHY)\n    Signature req"
+  },
+  "ST_PERIMETER": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_PERIMETER with no arguments\n  Signature: ST_PERIMETER(GEOGRAPHY, [BOOL])\n    Signa"
+  },
+  "ST_POINTN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_POINTN with no arguments\n  Signature: ST_POINTN(GEOGRAPHY, INT64)\n    Signature re"
+  },
+  "ST_REGIONSTATS": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: ST_REGIONSTATS [at 1:8]"
+  },
+  "ST_SIMPLIFY": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_SIMPLIFY with no arguments\n  Signature: ST_SIMPLIFY(GEOGRAPHY, FLOAT64)\n    Signat"
+  },
+  "ST_SNAPTOGRID": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_SNAPTOGRID with no arguments\n  Signature: ST_SNAPTOGRID(GEOGRAPHY, FLOAT64)\n    Si"
+  },
+  "ST_STARTPOINT": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_STARTPOINT with no arguments\n  Signature: ST_STARTPOINT(GEOGRAPHY)\n    Signature r"
+  },
+  "ST_TOUCHES": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_TOUCHES with no arguments\n  Signature: ST_TOUCHES(GEOGRAPHY, GEOGRAPHY)\n    Signat"
+  },
+  "ST_UNARYUNION": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_UNARYUNION with no arguments\n  Signature: ST_UNARYUNION(GEOGRAPHY)\n    Signature r"
+  },
+  "ST_UNION": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_UNION with no arguments\n  Signature: ST_UNION(GEOGRAPHY, GEOGRAPHY)\n    Signature "
+  },
+  "ST_UNION_AGG": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function ST_UNION_AGG with no arguments\n  Signature: ST_UNION_AGG(GEOGRAPHY)\n    Sig"
+  },
+  "ST_WITHIN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_WITHIN with no arguments\n  Signature: ST_WITHIN(GEOGRAPHY, GEOGRAPHY)\n    Signatur"
+  },
+  "ST_X": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_X with no arguments\n  Signature: ST_X(GEOGRAPHY)\n    Signature requires at least 1"
+  },
+  "ST_Y": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ST_Y with no arguments\n  Signature: ST_Y(GEOGRAPHY)\n    Signature requires at least 1"
+  },
+  "SUBSTR": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SUBSTR with no arguments\n  Signature: SUBSTR(STRING, INT64, [INT64])\n    Signature re"
+  },
+  "SUBSTRING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function SUBSTR with no arguments\n  Signature: SUBSTR(STRING, INT64, [INT64])\n    Signature re"
+  },
+  "SUM": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function SUM with no arguments\n  Signature: SUM(INT64)\n    Signature requires at lea"
+  },
+  "TAN": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TAN with no arguments\n  Signature: TAN(FLOAT64)\n    Signature requires at least 1 arg"
+  },
+  "TANH": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TANH with no arguments\n  Signature: TANH(FLOAT64)\n    Signature requires at least 1 a"
+  },
+  "TEXT_ANALYZE": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: TEXT_ANALYZE [at 1:8]"
+  },
+  "TF_IDF": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: TF_IDF; Did you mean is_inf? [at 1:8]"
+  },
+  "TIME": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TIME with no arguments\n  Signature: TIME(INT64, INT64, INT64)\n    Signature requires "
+  },
+  "TIMESTAMP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TIMESTAMP with no arguments\n  Signature: TIMESTAMP(STRING, [STRING])\n    Signature re"
+  },
+  "TIMESTAMP_ADD": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TIMESTAMP_ADD with no arguments\n  Signature: TIMESTAMP_ADD(TIMESTAMP, INTERVAL INT64 "
+  },
+  "TIMESTAMP_BUCKET": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TIMESTAMP_BUCKET with no arguments\n  Signature: TIMESTAMP_BUCKET(TIMESTAMP, INTERVAL,"
+  },
+  "TIMESTAMP_DIFF": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TIMESTAMP_DIFF with no arguments\n  Signature: TIMESTAMP_DIFF(TIMESTAMP, TIMESTAMP, DA"
+  },
+  "TIMESTAMP_FROM_UNIX_MICROS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TIMESTAMP_FROM_UNIX_MICROS with no arguments\n  Signature: TIMESTAMP_FROM_UNIX_MICROS("
+  },
+  "TIMESTAMP_FROM_UNIX_MILLIS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TIMESTAMP_FROM_UNIX_MILLIS with no arguments\n  Signature: TIMESTAMP_FROM_UNIX_MILLIS("
+  },
+  "TIMESTAMP_FROM_UNIX_SECONDS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TIMESTAMP_FROM_UNIX_SECONDS with no arguments\n  Signature: TIMESTAMP_FROM_UNIX_SECOND"
+  },
+  "TIMESTAMP_MICROS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TIMESTAMP_MICROS with no arguments\n  Signature: TIMESTAMP_MICROS(INT64)\n    Signature"
+  },
+  "TIMESTAMP_MILLIS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TIMESTAMP_MILLIS with no arguments\n  Signature: TIMESTAMP_MILLIS(INT64)\n    Signature"
+  },
+  "TIMESTAMP_SECONDS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TIMESTAMP_SECONDS with no arguments\n  Signature: TIMESTAMP_SECONDS(INT64)\n    Signatu"
+  },
+  "TIMESTAMP_SUB": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TIMESTAMP_SUB with no arguments\n  Signature: TIMESTAMP_SUB(TIMESTAMP, INTERVAL INT64 "
+  },
+  "TIMESTAMP_TRUNC": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TIMESTAMP_TRUNC with no arguments\n  Signature: TIMESTAMP_TRUNC(TIMESTAMP, DATE_TIME_P"
+  },
+  "TIME_ADD": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TIME_ADD with no arguments\n  Signature: TIME_ADD(TIME, INTERVAL INT64 DATE_TIME_PART)"
+  },
+  "TIME_DIFF": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TIME_DIFF with no arguments\n  Signature: TIME_DIFF(TIME, TIME, DATE_TIME_PART)\n    Si"
+  },
+  "TIME_SUB": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TIME_SUB with no arguments\n  Signature: TIME_SUB(TIME, INTERVAL INT64 DATE_TIME_PART)"
+  },
+  "TIME_TRUNC": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TIME_TRUNC with no arguments\n  Signature: TIME_TRUNC(TIME, DATE_TIME_PART)\n    Signat"
+  },
+  "TO_BASE32": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TO_BASE32 with no arguments\n  Signature: TO_BASE32(BYTES)\n    Signature requires at l"
+  },
+  "TO_BASE64": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TO_BASE64 with no arguments\n  Signature: TO_BASE64(BYTES)\n    Signature requires at l"
+  },
+  "TO_CODE_POINTS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TO_CODE_POINTS with no arguments\n  Signature: TO_CODE_POINTS(STRING)\n    Signature re"
+  },
+  "TO_HEX": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TO_HEX with no arguments\n  Signature: TO_HEX(BYTES)\n    Signature requires at least 1"
+  },
+  "TO_JSON": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TO_JSON with no arguments\n  Signature: TO_JSON(T1, [stringify_wide_numbers => BOOL])\n"
+  },
+  "TO_JSON_STRING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TO_JSON_STRING with no arguments\n  Signature: TO_JSON_STRING(T1, [BOOL])\n    Signatur"
+  },
+  "TO_PROTO": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: TO_PROTO [at 1:8]"
+  },
+  "TO_SECONDS_INTERVAL": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TO_SECONDS_INTERVAL with no arguments\n  Signature: TO_SECONDS_INTERVAL(INTERVAL)\n    "
+  },
+  "TRANSLATE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TRANSLATE with no arguments\n  Signature: TRANSLATE(STRING, STRING, STRING)\n    Signat"
+  },
+  "TRIM": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TRIM with no arguments\n  Signature: TRIM(STRING, [STRING])\n    Signature requires at "
+  },
+  "TRUNC": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TRUNC with no arguments\n  Signature: TRUNC(FLOAT32)\n    Signature requires at least 1"
+  },
+  "TUMBLE": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: TUMBLE; Did you mean time? [at 1:8]"
+  },
+  "TYPEOF": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function TYPEOF with no arguments\n  Signature: TYPEOF(ANY)\n    Signature requires at least 1 a"
+  },
+  "UINT32": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: UINT32; Did you mean int64? [at 1:8]"
+  },
+  "UINT32_ARRAY": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: UINT32_ARRAY; Did you mean int64_array? [at 1:8]"
+  },
+  "UINT64": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: UINT64; Did you mean int64? [at 1:8]"
+  },
+  "UINT64_ARRAY": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: UINT64_ARRAY; Did you mean int64_array? [at 1:8]"
+  },
+  "UNICODE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function UNICODE with no arguments\n  Signature: UNICODE(STRING)\n    Signature requires at leas"
+  },
+  "UNIX_DATE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function UNIX_DATE with no arguments\n  Signature: UNIX_DATE(DATE)\n    Signature requires at le"
+  },
+  "UNIX_MICROS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function UNIX_MICROS with no arguments\n  Signature: UNIX_MICROS(TIMESTAMP)\n    Signature requi"
+  },
+  "UNIX_MILLIS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function UNIX_MILLIS with no arguments\n  Signature: UNIX_MILLIS(TIMESTAMP)\n    Signature requi"
+  },
+  "UNIX_SECONDS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function UNIX_SECONDS with no arguments\n  Signature: UNIX_SECONDS(TIMESTAMP)\n    Signature req"
+  },
+  "UPPER": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function UPPER with no arguments\n  Signature: UPPER(STRING)\n    Signature requires at least 1 "
+  },
+  "VARIANCE": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function VAR_SAMP with no arguments\n  Signature: VAR_SAMP(NUMERIC)\n    Signature req"
+  },
+  "VARIANT_QUERY": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: VARIANT_QUERY [at 1:8]"
+  },
+  "VARIANT_QUERY_STRING": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: VARIANT_QUERY_STRING [at 1:8]"
+  },
+  "VARIANT_TYPE": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: VARIANT_TYPE [at 1:8]"
+  },
+  "VAR_POP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function VAR_POP with no arguments\n  Signature: VAR_POP(NUMERIC)\n    Signature requi"
+  },
+  "VAR_SAMP": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for aggregate function VAR_SAMP with no arguments\n  Signature: VAR_SAMP(NUMERIC)\n    Signature req"
+  },
+  "VECTOR_DIMENSION_COUNT": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: VECTOR_DIMENSION_COUNT [at 1:8]"
+  },
+  "VECTOR_ENCODING": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: VECTOR_ENCODING [at 1:8]"
+  },
+  "VECTOR_INDEX.STATISTICS": {
+   "scalar": "not found",
+   "tvf": "not found",
+   "msg": "Function not found: VECTOR_INDEX.STATISTICS [at 1:8]"
+  },
+  "VECTOR_SEARCH": {
+   "scalar": "known",
+   "tvf": "known",
+   "msg": "Table-valued function is not expected here: VECTOR_SEARCH [at 1:8]"
+  },
+  "ZEROIFNULL": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ZEROIFNULL with no arguments\n  Signature: ZEROIFNULL(FLOAT32)\n    Signature requires "
+  },
+  "ZSTD_COMPRESS": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ZSTD_COMPRESS with no arguments\n  Signature: ZSTD_COMPRESS(BYTES, [INT64])\n    Signat"
+  },
+  "ZSTD_DECOMPRESS_TO_BYTES": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ZSTD_DECOMPRESS_TO_BYTES with no arguments\n  Signature: ZSTD_DECOMPRESS_TO_BYTES(BYTE"
+  },
+  "ZSTD_DECOMPRESS_TO_STRING": {
+   "scalar": "known",
+   "tvf": "not found",
+   "msg": "No matching signature for function ZSTD_DECOMPRESS_TO_STRING with no arguments\n  Signature: ZSTD_DECOMPRESS_TO_STRING(BY"
+  }
+ },
+ "examples": {
+  "AEAD.DECRYPT_BYTES": {
+   "accepted": 0,
+   "rejected": 1,
+   "messages": [
+    "Table not found: aead.EncryptedCustomerData [at 10:6]"
+   ]
+  },
+  "AEAD.ENCRYPT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "DETERMINISTIC_DECRYPT_BYTES": {
+   "accepted": 0,
+   "rejected": 1,
+   "messages": [
+    "Table not found: deterministic.EncryptedCustomerData [at 10:6]"
+   ]
+  },
+  "DETERMINISTIC_ENCRYPT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "KEYS.ADD_KEY_FROM_RAW_BYTES": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "KEYS.KEYSET_FROM_JSON": {
+   "accepted": 0,
+   "rejected": 1,
+   "messages": [
+    "Unrecognized name: json_keyset [at 1:30]"
+   ]
+  },
+  "KEYS.KEYSET_LENGTH": {
+   "accepted": 0,
+   "rejected": 1,
+   "messages": [
+    "Unrecognized name: json_keyset [at 1:49]"
+   ]
+  },
+  "KEYS.KEYSET_TO_JSON": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "KEYS.NEW_KEYSET": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "KEYS.NEW_WRAPPED_KEYSET": {
+   "accepted": 0,
+   "rejected": 2,
+   "messages": [
+    "Unrecognized name: kms_resource_name [at 1:32]",
+    "Table not found: my_table [at 4:6]"
+   ]
+  },
+  "KEYS.REWRAP_KEYSET": {
+   "accepted": 0,
+   "rejected": 2,
+   "messages": [
+    "Unrecognized name: source_kms_resource_name [at 1:27]",
+    "Table not found: my_table [at 4:6]"
+   ]
+  },
+  "KEYS.ROTATE_KEYSET": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "KEYS.ROTATE_WRAPPED_KEYSET": {
+   "accepted": 0,
+   "rejected": 2,
+   "messages": [
+    "Unrecognized name: kms_resource_name [at 1:35]",
+    "Table not found: my_table [at 4:6]"
+   ]
+  },
+  "AVG (DIFFERENTIAL_PRIVACY)": {
+   "accepted": 0,
+   "rejected": 3,
+   "messages": [
+    "Syntax error: Expected \"(\" but got \".\" [at 1:27]",
+    "Invalid identifier after SELECT WITH; expected AGGREGATION_THRESHOLD but got: DIFFERENTIAL_PRIVACY [at 3:8]",
+    "Invalid identifier after SELECT WITH; expected AGGREGATION_THRESHOLD but got: DIFFERENTIAL_PRIVACY [at 4:8]"
+   ]
+  },
+  "COUNT (DIFFERENTIAL_PRIVACY)": {
+   "accepted": 0,
+   "rejected": 6,
+   "messages": [
+    "Syntax error: Expected \"(\" but got \".\" [at 1:27]",
+    "Invalid identifier after SELECT WITH; expected AGGREGATION_THRESHOLD but got: DIFFERENTIAL_PRIVACY [at 3:8]",
+    "Invalid identifier after SELECT WITH; expected AGGREGATION_THRESHOLD but got: DIFFERENTIAL_PRIVACY [at 4:8]"
+   ]
+  },
+  "PERCENTILE_CONT (DIFFERENTIAL_PRIVACY)": {
+   "accepted": 0,
+   "rejected": 2,
+   "messages": [
+    "Syntax error: Expected \"(\" but got \".\" [at 1:27]",
+    "Invalid identifier after SELECT WITH; expected AGGREGATION_THRESHOLD but got: DIFFERENTIAL_PRIVACY [at 3:8]"
+   ]
+  },
+  "SUM (DIFFERENTIAL_PRIVACY)": {
+   "accepted": 0,
+   "rejected": 3,
+   "messages": [
+    "Syntax error: Expected \"(\" but got \".\" [at 1:27]",
+    "Invalid identifier after SELECT WITH; expected AGGREGATION_THRESHOLD but got: DIFFERENTIAL_PRIVACY [at 3:8]",
+    "Invalid identifier after SELECT WITH; expected AGGREGATION_THRESHOLD but got: DIFFERENTIAL_PRIVACY [at 4:8]"
+   ]
+  },
+  "AGG": {
+   "accepted": 0,
+   "rejected": 2,
+   "messages": [
+    "Table-valued function not found: GRAPH_EXPAND [at 2:6]",
+    "Table-valued function not found: GRAPH_EXPAND [at 5:6]"
+   ]
+  },
+  "ANY_VALUE": {
+   "accepted": 4,
+   "rejected": 0,
+   "messages": []
+  },
+  "ARRAY_AGG": {
+   "accepted": 9,
+   "rejected": 0,
+   "messages": []
+  },
+  "ARRAY_CONCAT_AGG": {
+   "accepted": 4,
+   "rejected": 0,
+   "messages": []
+  },
+  "AVG": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "BIT_AND": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "BIT_OR": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "BIT_XOR": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "COUNT": {
+   "accepted": 6,
+   "rejected": 0,
+   "messages": []
+  },
+  "COUNTIF": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "GROUPING": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "LOGICAL_AND": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "LOGICAL_OR": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "MAX": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "MAX_BY": {
+   "accepted": 0,
+   "rejected": 1,
+   "messages": [
+    "Function not found: MAX_BY; Did you mean max? [at 6:8]"
+   ]
+  },
+  "MIN": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "MIN_BY": {
+   "accepted": 0,
+   "rejected": 1,
+   "messages": [
+    "Function not found: MIN_BY; Did you mean min? [at 6:8]"
+   ]
+  },
+  "STRING_AGG": {
+   "accepted": 7,
+   "rejected": 0,
+   "messages": []
+  },
+  "SUM": {
+   "accepted": 5,
+   "rejected": 0,
+   "messages": []
+  },
+  "APPROX_COUNT_DISTINCT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "APPROX_QUANTILES": {
+   "accepted": 5,
+   "rejected": 0,
+   "messages": []
+  },
+  "APPROX_TOP_COUNT": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "APPROX_TOP_SUM": {
+   "accepted": 4,
+   "rejected": 0,
+   "messages": []
+  },
+  "ARRAY": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "ARRAY_CONCAT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ARRAY_FIRST": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ARRAY_LAST": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ARRAY_LENGTH": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ARRAY_REVERSE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ARRAY_SLICE": {
+   "accepted": 13,
+   "rejected": 0,
+   "messages": []
+  },
+  "ARRAY_TO_STRING": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "GENERATE_ARRAY": {
+   "accepted": 7,
+   "rejected": 0,
+   "messages": []
+  },
+  "GENERATE_DATE_ARRAY": {
+   "accepted": 8,
+   "rejected": 0,
+   "messages": []
+  },
+  "GENERATE_TIMESTAMP_ARRAY": {
+   "accepted": 7,
+   "rejected": 0,
+   "messages": []
+  },
+  "BIT_COUNT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ZSTD_COMPRESS": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "ZSTD_DECOMPRESS_TO_BYTES": {
+   "accepted": 2,
+   "rejected": 1,
+   "messages": [
+    "Syntax error: Expected end of input but got identifier \"Statement\" [at 3:1]"
+   ]
+  },
+  "ZSTD_DECOMPRESS_TO_STRING": {
+   "accepted": 2,
+   "rejected": 1,
+   "messages": [
+    "Syntax error: Expected end of input but got identifier \"Statement\" [at 3:1]"
+   ]
+  },
+  "CAST": {
+   "accepted": 18,
+   "rejected": 0,
+   "messages": []
+  },
+  "PARSE_BIGNUMERIC": {
+   "accepted": 10,
+   "rejected": 1,
+   "messages": [
+    "Syntax error: Expected end of input but got keyword SELECT [at 11:1]"
+   ]
+  },
+  "PARSE_NUMERIC": {
+   "accepted": 10,
+   "rejected": 1,
+   "messages": [
+    "Syntax error: Expected end of input but got keyword SELECT [at 11:1]"
+   ]
+  },
+  "SAFE_CAST": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "CURRENT_DATE": {
+   "accepted": 4,
+   "rejected": 0,
+   "messages": []
+  },
+  "DATE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "DATE_ADD": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "DATE_DIFF": {
+   "accepted": 5,
+   "rejected": 0,
+   "messages": []
+  },
+  "DATE_FROM_UNIX_DATE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "DATE_SUB": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "DATE_TRUNC": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "EXTRACT": {
+   "accepted": 8,
+   "rejected": 0,
+   "messages": []
+  },
+  "FORMAT_DATE": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "LAST_DAY": {
+   "accepted": 5,
+   "rejected": 0,
+   "messages": []
+  },
+  "PARSE_DATE": {
+   "accepted": 2,
+   "rejected": 1,
+   "messages": [
+    "Syntax error: Expected end of input but got keyword SELECT [at 5:1]"
+   ]
+  },
+  "UNIX_DATE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "CURRENT_DATETIME": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "DATETIME": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "DATETIME_ADD": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "DATETIME_DIFF": {
+   "accepted": 5,
+   "rejected": 0,
+   "messages": []
+  },
+  "DATETIME_SUB": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "DATETIME_TRUNC": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "FORMAT_DATETIME": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "PARSE_DATETIME": {
+   "accepted": 3,
+   "rejected": 1,
+   "messages": [
+    "Syntax error: Expected end of input but got keyword SELECT [at 5:1]"
+   ]
+  },
+  "ERROR": {
+   "accepted": 4,
+   "rejected": 0,
+   "messages": []
+  },
+  "DLP_DETERMINISTIC_ENCRYPT": {
+   "accepted": 0,
+   "rejected": 1,
+   "messages": [
+    "Function not found: DLP_DETERMINISTIC_ENCRYPT; Did you mean deterministic_encrypt? [at 2:3]"
+   ]
+  },
+  "DLP_DETERMINISTIC_DECRYPT": {
+   "accepted": 0,
+   "rejected": 1,
+   "messages": [
+    "Function not found: DLP_DETERMINISTIC_DECRYPT; Did you mean deterministic_encrypt? [at 2:3]"
+   ]
+  },
+  "DLP_KEY_CHAIN": {
+   "accepted": 0,
+   "rejected": 1,
+   "messages": [
+    "Function not found: DLP_DETERMINISTIC_ENCRYPT; Did you mean deterministic_encrypt? [at 2:3]"
+   ]
+  },
+  "EXTERNAL_QUERY": {
+   "accepted": 0,
+   "rejected": 4,
+   "messages": [
+    "Table not found: customers [at 3:6]",
+    "Table-valued function not found: EXTERNAL_QUERY [at 4:3]",
+    "Table-valued function not found: EXTERNAL_QUERY [at 4:3]"
+   ]
+  },
+  "S2_CELLIDFROMPOINT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "S2_COVERINGCELLIDS": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_ANGLE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_AZIMUTH": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_BOUNDINGBOX": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_BUFFER": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_BUFFERWITHTOLERANCE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_CENTROID_AGG": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_CLUSTERDBSCAN": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_CONTAINS": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_CONVEXHULL": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_COVERS": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_DIFFERENCE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_DUMP": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_ENDPOINT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_EXTENT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_EXTERIORRING": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_GEOGFROM": {
+   "accepted": 4,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_GEOGFROMTEXT": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_GEOGFROMWKB": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_GEOHASH": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_GEOMETRYTYPE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_HAUSDORFFDISTANCE": {
+   "accepted": 4,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_HAUSDORFFDWITHIN": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_INTERIORRINGS": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_INTERSECTSBOX": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_ISCLOSED": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_LINEINTERPOLATEPOINT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_LINELOCATEPOINT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_LINESUBSTRING": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_MAKELINE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_NUMGEOMETRIES": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_POINTN": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_SIMPLIFY": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_STARTPOINT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_UNION": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_UNION_AGG": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "ST_X": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "FARM_FINGERPRINT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "MD5": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "SHA1": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "SHA256": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "SHA512": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "HLL_COUNT.EXTRACT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "HLL_COUNT.INIT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "HLL_COUNT.MERGE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "HLL_COUNT.MERGE_PARTIAL": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "JUSTIFY_DAYS": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "JUSTIFY_HOURS": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "JUSTIFY_INTERVAL": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "MAKE_INTERVAL": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "BOOL": {
+   "accepted": 2,
+   "rejected": 1,
+   "messages": [
+    "Syntax error: Expected end of input but got keyword SELECT [at 3:1]"
+   ]
+  },
+  "FLOAT64": {
+   "accepted": 4,
+   "rejected": 1,
+   "messages": [
+    "Syntax error: Expected end of input but got keyword SELECT [at 3:1]"
+   ]
+  },
+  "INT64": {
+   "accepted": 3,
+   "rejected": 1,
+   "messages": [
+    "Syntax error: Expected end of input but got keyword SELECT [at 3:1]"
+   ]
+  },
+  "JSON_ARRAY": {
+   "accepted": 7,
+   "rejected": 0,
+   "messages": []
+  },
+  "JSON_ARRAY_APPEND": {
+   "accepted": 9,
+   "rejected": 0,
+   "messages": []
+  },
+  "JSON_ARRAY_INSERT": {
+   "accepted": 9,
+   "rejected": 0,
+   "messages": []
+  },
+  "JSON_EXTRACT": {
+   "accepted": 16,
+   "rejected": 2,
+   "messages": [
+    "Syntax error: Expected end of input but got keyword SELECT [at 2:1]",
+    "Syntax error: Expected end of input but got keyword SELECT [at 2:1]"
+   ]
+  },
+  "JSON_EXTRACT_ARRAY": {
+   "accepted": 5,
+   "rejected": 3,
+   "messages": [
+    "Syntax error: Expected end of input but got keyword SELECT [at 11:1]",
+    "Syntax error: Expected end of input but got keyword SELECT [at 3:1]",
+    "Syntax error: Expected end of input but got keyword SELECT [at 5:1]"
+   ]
+  },
+  "JSON_EXTRACT_SCALAR": {
+   "accepted": 4,
+   "rejected": 0,
+   "messages": []
+  },
+  "JSON_EXTRACT_STRING_ARRAY": {
+   "accepted": 5,
+   "rejected": 2,
+   "messages": [
+    "Syntax error: Expected end of input but got keyword SELECT [at 3:1]",
+    "Syntax error: Expected end of input but got keyword SELECT [at 5:1]"
+   ]
+  },
+  "JSON_FLATTEN": {
+   "accepted": 5,
+   "rejected": 0,
+   "messages": []
+  },
+  "JSON_KEYS": {
+   "accepted": 9,
+   "rejected": 0,
+   "messages": []
+  },
+  "JSON_OBJECT": {
+   "accepted": 16,
+   "rejected": 1,
+   "messages": [
+    "No matching signature for function JSON_OBJECT"
+   ]
+  },
+  "JSON_QUERY": {
+   "accepted": 25,
+   "rejected": 2,
+   "messages": [
+    "Syntax error: Expected end of input but got keyword SELECT [at 2:1]",
+    "Syntax error: Expected end of input but got keyword SELECT [at 2:1]"
+   ]
+  },
+  "JSON_QUERY_ARRAY": {
+   "accepted": 7,
+   "rejected": 2,
+   "messages": [
+    "Syntax error: Expected end of input but got keyword SELECT [at 3:1]",
+    "Syntax error: Expected end of input but got keyword SELECT [at 5:1]"
+   ]
+  },
+  "JSON_REMOVE": {
+   "accepted": 10,
+   "rejected": 0,
+   "messages": []
+  },
+  "JSON_SET": {
+   "accepted": 15,
+   "rejected": 0,
+   "messages": []
+  },
+  "JSON_STRIP_NULLS": {
+   "accepted": 10,
+   "rejected": 0,
+   "messages": []
+  },
+  "JSON_TYPE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "JSON_VALUE": {
+   "accepted": 4,
+   "rejected": 0,
+   "messages": []
+  },
+  "JSON_VALUE_ARRAY": {
+   "accepted": 5,
+   "rejected": 2,
+   "messages": [
+    "Syntax error: Expected end of input but got keyword SELECT [at 2:1]",
+    "Syntax error: Expected end of input but got keyword SELECT [at 5:1]"
+   ]
+  },
+  "LAX_BOOL": {
+   "accepted": 8,
+   "rejected": 0,
+   "messages": []
+  },
+  "LAX_FLOAT64": {
+   "accepted": 15,
+   "rejected": 0,
+   "messages": []
+  },
+  "LAX_INT64": {
+   "accepted": 14,
+   "rejected": 0,
+   "messages": []
+  },
+  "LAX_STRING": {
+   "accepted": 7,
+   "rejected": 0,
+   "messages": []
+  },
+  "PARSE_JSON": {
+   "accepted": 4,
+   "rejected": 1,
+   "messages": [
+    "Syntax error: Expected end of input but got keyword SELECT [at 2:1]"
+   ]
+  },
+  "STRING": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "TO_JSON": {
+   "accepted": 1,
+   "rejected": 1,
+   "messages": [
+    "Syntax error: Expected end of input but got keyword SELECT [at 2:1]"
+   ]
+  },
+  "TO_JSON_STRING": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "KLL_QUANTILES.EXTRACT_INT64": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "KLL_QUANTILES.EXTRACT_POINT_INT64": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "KLL_QUANTILES.INIT_INT64": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "KLL_QUANTILES.MERGE_INT64": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "KLL_QUANTILES.MERGE_PARTIAL": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "KLL_QUANTILES.MERGE_POINT_INT64": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "CBRT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "COSINE_DISTANCE": {
+   "accepted": 9,
+   "rejected": 0,
+   "messages": []
+  },
+  "COT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "COTH": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "CSC": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "CSCH": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "EUCLIDEAN_DISTANCE": {
+   "accepted": 7,
+   "rejected": 0,
+   "messages": []
+  },
+  "RANGE_BUCKET": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "SEC": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "SECH": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "FIRST_VALUE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "LAG": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "LAST_VALUE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "LEAD": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "NTH_VALUE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "PERCENTILE_CONT": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "PERCENTILE_DISC": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "NET.HOST": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "NET.IP_FROM_STRING": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "NET.IP_NET_MASK": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "NET.IP_TO_STRING": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "NET.IP_TRUNC": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "NET.IPV4_FROM_INT64": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "NET.IPV4_TO_INT64": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "NET.PUBLIC_SUFFIX": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "NET.REG_DOMAIN": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "NET.SAFE_IP_FROM_STRING": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "CUME_DIST": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "DENSE_RANK": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "NTILE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "PERCENT_RANK": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "RANK": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "ROW_NUMBER": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "OBJ.FETCH_METADATA": {
+   "accepted": 0,
+   "rejected": 3,
+   "messages": [
+    "Function not found: OBJ.FETCH_METADATA [at 2:3]",
+    "Function not found: OBJ.FETCH_METADATA [at 2:3]",
+    "Function not found: OBJ.FETCH_METADATA [at 2:3]"
+   ]
+  },
+  "OBJ.GET_ACCESS_URL": {
+   "accepted": 0,
+   "rejected": 1,
+   "messages": [
+    "Table not found: mydataset.films [at 3:6]"
+   ]
+  },
+  "OBJ.GET_READ_URL": {
+   "accepted": 0,
+   "rejected": 1,
+   "messages": [
+    "Table not found: mydataset.films [at 3:6]"
+   ]
+  },
+  "OBJ.LIST": {
+   "accepted": 0,
+   "rejected": 5,
+   "messages": [
+    "Table-valued function not found: OBJ.LIST [at 6:3]",
+    "Syntax error: Expected end of input but got keyword SELECT [at 15:1]",
+    "Table-valued function not found: OBJ.LIST [at 13:5]"
+   ]
+  },
+  "OBJ.MAKE_REF": {
+   "accepted": 0,
+   "rejected": 2,
+   "messages": [
+    "Table not found: mydataset.movies [at 4:6]",
+    "Function not found: OBJ.MAKE_REF [at 2:3]"
+   ]
+  },
+  "GENERATE_RANGE_ARRAY": {
+   "accepted": 4,
+   "rejected": 0,
+   "messages": []
+  },
+  "RANGE": {
+   "accepted": 5,
+   "rejected": 0,
+   "messages": []
+  },
+  "RANGE_CONTAINS": {
+   "accepted": 4,
+   "rejected": 0,
+   "messages": []
+  },
+  "RANGE_END": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "RANGE_INTERSECT": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "RANGE_OVERLAPS": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "RANGE_SESSIONIZE": {
+   "accepted": 0,
+   "rejected": 3,
+   "messages": [
+    "Table-valued function not found: RANGE_SESSIONIZE [at 4:3]",
+    "Table-valued function not found: RANGE_SESSIONIZE [at 4:3]",
+    "Table-valued function not found: RANGE_SESSIONIZE [at 3:8]"
+   ]
+  },
+  "RANGE_START": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "SEARCH": {
+   "accepted": 0,
+   "rejected": 15,
+   "messages": [
+    "Function not found: SEARCH; Did you mean sech? [at 3:3]",
+    "Function not found: SEARCH; Did you mean sech? [at 3:3]",
+    "Function not found: SEARCH; Did you mean sech? [at 3:3]"
+   ]
+  },
+  "VECTOR_SEARCH": {
+   "accepted": 0,
+   "rejected": 7,
+   "messages": [
+    "Table not found: mydataset.images [at 4:11]",
+    "Table not found: mydataset.base_table [at 5:11]",
+    "Table not found: mydataset.base_table [at 5:20]"
+   ]
+  },
+  "SECURE_CONTEXT": {
+   "accepted": 0,
+   "rejected": 2,
+   "messages": [
+    "Table not found: my_dataset.sales_view [at 1:15]",
+    "Table not found: my_dataset.regional_sales_view [at 1:15]"
+   ]
+  },
+  "SESSION_USER": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "CORR": {
+   "accepted": 7,
+   "rejected": 0,
+   "messages": []
+  },
+  "COVAR_POP": {
+   "accepted": 6,
+   "rejected": 0,
+   "messages": []
+  },
+  "COVAR_SAMP": {
+   "accepted": 6,
+   "rejected": 0,
+   "messages": []
+  },
+  "STDDEV_POP": {
+   "accepted": 6,
+   "rejected": 0,
+   "messages": []
+  },
+  "STDDEV_SAMP": {
+   "accepted": 6,
+   "rejected": 0,
+   "messages": []
+  },
+  "VAR_POP": {
+   "accepted": 6,
+   "rejected": 0,
+   "messages": []
+  },
+  "VAR_SAMP": {
+   "accepted": 6,
+   "rejected": 0,
+   "messages": []
+  },
+  "ASCII": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "BYTE_LENGTH": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "CHAR_LENGTH": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "CHARACTER_LENGTH": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "CHR": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "CODE_POINTS_TO_BYTES": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "CODE_POINTS_TO_STRING": {
+   "accepted": 4,
+   "rejected": 0,
+   "messages": []
+  },
+  "COLLATE": {
+   "accepted": 1,
+   "rejected": 1,
+   "messages": [
+    "Function not found: `COLLATE`; Did you mean concat? [at 3:5]"
+   ]
+  },
+  "CONCAT": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "CONTAINS_SUBSTR": {
+   "accepted": 1,
+   "rejected": 16,
+   "messages": [
+    "Function not found: CONTAINS_SUBSTR [at 1:8]",
+    "Function not found: CONTAINS_SUBSTR [at 1:8]",
+    "Function not found: CONTAINS_SUBSTR [at 1:8]"
+   ]
+  },
+  "EDIT_DISTANCE": {
+   "accepted": 4,
+   "rejected": 0,
+   "messages": []
+  },
+  "ENDS_WITH": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "FORMAT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "FROM_BASE32": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "FROM_BASE64": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "FROM_HEX": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "INITCAP": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "INSTR": {
+   "accepted": 9,
+   "rejected": 0,
+   "messages": []
+  },
+  "LEFT": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "LENGTH": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "LOWER": {
+   "accepted": 0,
+   "rejected": 1,
+   "messages": [
+    "Table not found: items [at 3:6]"
+   ]
+  },
+  "LPAD": {
+   "accepted": 5,
+   "rejected": 0,
+   "messages": []
+  },
+  "LTRIM": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "NORMALIZE": {
+   "accepted": 5,
+   "rejected": 0,
+   "messages": []
+  },
+  "NORMALIZE_AND_CASEFOLD": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "REGEXP_CONTAINS": {
+   "accepted": 7,
+   "rejected": 0,
+   "messages": []
+  },
+  "REGEXP_EXTRACT": {
+   "accepted": 4,
+   "rejected": 0,
+   "messages": []
+  },
+  "REGEXP_EXTRACT_GROUPS": {
+   "accepted": 14,
+   "rejected": 0,
+   "messages": []
+  },
+  "REGEXP_EXTRACT_ALL": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "REGEXP_INSTR": {
+   "accepted": 4,
+   "rejected": 0,
+   "messages": []
+  },
+  "REGEXP_REPLACE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "REGEXP_SUBSTR": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "REPEAT": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "REPLACE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "REVERSE": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "RIGHT": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "RPAD": {
+   "accepted": 5,
+   "rejected": 0,
+   "messages": []
+  },
+  "RTRIM": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "SAFE_CONVERT_BYTES_TO_STRING": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "SOUNDEX": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "SPLIT": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "STARTS_WITH": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "STRPOS": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "SUBSTR": {
+   "accepted": 6,
+   "rejected": 0,
+   "messages": []
+  },
+  "TO_BASE32": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "TO_BASE64": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "TO_CODE_POINTS": {
+   "accepted": 8,
+   "rejected": 0,
+   "messages": []
+  },
+  "TO_HEX": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "TRANSLATE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "TRIM": {
+   "accepted": 5,
+   "rejected": 0,
+   "messages": []
+  },
+  "UNICODE": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "UPPER": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "EXTERNAL_OBJECT_TRANSFORM": {
+   "accepted": 0,
+   "rejected": 1,
+   "messages": [
+    "Table-valued function not found: EXTERNAL_OBJECT_TRANSFORM [at 2:6]"
+   ]
+  },
+  "BAG_OF_WORDS": {
+   "accepted": 0,
+   "rejected": 1,
+   "messages": [
+    "Function not found: BAG_OF_WORDS [at 6:12]"
+   ]
+  },
+  "TEXT_ANALYZE": {
+   "accepted": 0,
+   "rejected": 3,
+   "messages": [
+    "Function not found: TEXT_ANALYZE [at 1:8]",
+    "Function not found: TEXT_ANALYZE [at 1:8]",
+    "Function not found: TEXT_ANALYZE [at 1:8]"
+   ]
+  },
+  "TF_IDF": {
+   "accepted": 0,
+   "rejected": 2,
+   "messages": [
+    "Function not found: TF_IDF; Did you mean is_inf? [at 7:12]",
+    "Function not found: TF_IDF; Did you mean is_inf? [at 7:12]"
+   ]
+  },
+  "APPENDS": {
+   "accepted": 0,
+   "rejected": 3,
+   "messages": [
+    "Table-valued function not found: APPENDS [at 7:3]",
+    "Table not found: mydataset.Produce [at 1:15]",
+    "Table-valued function not found: APPENDS [at 8:3]"
+   ]
+  },
+  "CHANGES": {
+   "accepted": 0,
+   "rejected": 1,
+   "messages": [
+    "Table-valued function not found: CHANGES [at 8:3]"
+   ]
+  },
+  "DATE_BUCKET": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "DATETIME_BUCKET": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "GAP_FILL": {
+   "accepted": 0,
+   "rejected": 1,
+   "messages": [
+    "Table-valued function not found: GAP_FILL [at 2:6]"
+   ]
+  },
+  "TIMESTAMP_BUCKET": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "CURRENT_TIME": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "FORMAT_TIME": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "PARSE_TIME": {
+   "accepted": 2,
+   "rejected": 1,
+   "messages": [
+    "Syntax error: Expected end of input but got keyword SELECT [at 5:1]"
+   ]
+  },
+  "TIME": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "TIME_ADD": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "TIME_DIFF": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "TIME_SUB": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "TIME_TRUNC": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "CURRENT_TIMESTAMP": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "FORMAT_TIMESTAMP": {
+   "accepted": 4,
+   "rejected": 0,
+   "messages": []
+  },
+  "PARSE_TIMESTAMP": {
+   "accepted": 1,
+   "rejected": 1,
+   "messages": [
+    "Syntax error: Expected end of input but got keyword SELECT [at 5:1]"
+   ]
+  },
+  "TIMESTAMP": {
+   "accepted": 5,
+   "rejected": 0,
+   "messages": []
+  },
+  "TIMESTAMP_ADD": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "TIMESTAMP_DIFF": {
+   "accepted": 4,
+   "rejected": 0,
+   "messages": []
+  },
+  "TIMESTAMP_MICROS": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "TIMESTAMP_MILLIS": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "TIMESTAMP_SECONDS": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "TIMESTAMP_SUB": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "TIMESTAMP_TRUNC": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "UNIX_MICROS": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "UNIX_MILLIS": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "UNIX_SECONDS": {
+   "accepted": 2,
+   "rejected": 0,
+   "messages": []
+  },
+  "GENERATE_UUID": {
+   "accepted": 1,
+   "rejected": 0,
+   "messages": []
+  },
+  "TYPEOF": {
+   "accepted": 3,
+   "rejected": 0,
+   "messages": []
+  },
+  "VECTOR_INDEX.STATISTICS": {
+   "accepted": 0,
+   "rejected": 1,
+   "messages": [
+    "Table-valued function not found: VECTOR_INDEX.STATISTICS [at 1:15]"
+   ]
+  }
+ }
+}

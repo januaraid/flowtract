@@ -1,0 +1,1460 @@
+{
+ "projects": 79,
+ "projects_read": 81,
+ "models_of_the_projects": 5578,
+ "final_tables_of_the_projects": 3593,
+ "models": 5640,
+ "models_readable": 5505,
+ "final_tables": 3598,
+ "final_readable": 3498,
+ "lower_bound": 718,
+ "closure_size": {
+  "median": 1.0,
+  "p90": 7,
+  "max": 133
+ },
+ "kinds": {
+  "table": 3137,
+  "view": 1173,
+  "materialization not readable": 399,
+  "incremental:insert_overwrite": 372,
+  "incremental:merge": 178,
+  "ephemeral": 157,
+  "operations": 110,
+  "incremental:append": 88,
+  "incremental:microbatch": 14,
+  "custom materialization": 11,
+  "materialized view": 1
+ },
+ "final_kinds": {
+  "table": 2673,
+  "view": 368,
+  "incremental:insert_overwrite": 216,
+  "materialization not readable": 172,
+  "incremental:merge": 92,
+  "incremental:append": 66,
+  "custom materialization": 6,
+  "incremental:microbatch": 4,
+  "materialized view": 1
+ },
+ "reach_of_dropped_rows_in_one_model": {
+  "projects": 81,
+  "models": 5505,
+  "with_aggregate_window_or_subquery": {
+   "models": 1648,
+   "balanced": 0.3998
+  },
+  "and_with_arithmetic_or_cast": {
+   "models": 986,
+   "balanced": 0.2177
+  }
+ },
+ "occurrence": {
+  "T01": {
+   "projects": 76,
+   "models": 3798,
+   "closures": 2709,
+   "closure_balanced": 0.8034
+  },
+  "T02": {
+   "projects": 81,
+   "models": 4355,
+   "closures": 3239,
+   "closure_balanced": 0.882
+  },
+  "T03": {
+   "projects": 27,
+   "models": 203,
+   "closures": 330,
+   "closure_balanced": 0.22
+  },
+  "T04": {
+   "projects": 23,
+   "models": 273,
+   "closures": 154,
+   "closure_balanced": 0.1637
+  },
+  "T05": {
+   "projects": 63,
+   "models": 1551,
+   "closures": 1496,
+   "closure_balanced": 0.4865
+  },
+  "T06": {
+   "projects": 57,
+   "models": 1575,
+   "closures": 1232,
+   "closure_balanced": 0.393
+  },
+  "T07": {
+   "projects": 9,
+   "models": 229,
+   "closures": 374,
+   "closure_balanced": 0.0284
+  },
+  "T08": {
+   "projects": 53,
+   "models": 442,
+   "closures": 509,
+   "closure_balanced": 0.4486
+  },
+  "T09": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "T10": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "T11": {
+   "projects": 33,
+   "models": 420,
+   "closures": 514,
+   "closure_balanced": 0.199
+  },
+  "T12": {
+   "projects": 23,
+   "models": 184,
+   "closures": 221,
+   "closure_balanced": 0.1094
+  },
+  "T13": {
+   "projects": 21,
+   "models": 254,
+   "closures": 386,
+   "closure_balanced": 0.1303
+  },
+  "T14": {
+   "projects": 5,
+   "models": 141,
+   "closures": 243,
+   "closure_balanced": 0.0129
+  },
+  "T15": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "T16": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "T17": {
+   "projects": 68,
+   "models": 3568,
+   "closures": 3074,
+   "closure_balanced": 0.6623
+  },
+  "T18": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "E01": {
+   "projects": 65,
+   "models": 1462,
+   "closures": 1005,
+   "closure_balanced": 0.5821
+  },
+  "E02": {
+   "projects": 62,
+   "models": 552,
+   "closures": 621,
+   "closure_balanced": 0.4284
+  },
+  "E03": {
+   "projects": 72,
+   "models": 1517,
+   "closures": 1068,
+   "closure_balanced": 0.607
+  },
+  "E04": {
+   "projects": 34,
+   "models": 2815,
+   "closures": 2651,
+   "closure_balanced": 0.266
+  },
+  "E05": {
+   "projects": 19,
+   "models": 190,
+   "closures": 414,
+   "closure_balanced": 0.1118
+  },
+  "E06": {
+   "projects": 24,
+   "models": 179,
+   "closures": 330,
+   "closure_balanced": 0.1085
+  },
+  "E07": {
+   "projects": 2,
+   "models": 4,
+   "closures": 4,
+   "closure_balanced": 0.0023
+  },
+  "F01": {
+   "projects": 52,
+   "models": 900,
+   "closures": 910,
+   "closure_balanced": 0.4569
+  },
+  "F02": {
+   "projects": 29,
+   "models": 338,
+   "closures": 561,
+   "closure_balanced": 0.1932
+  },
+  "F03": {
+   "projects": 27,
+   "models": 317,
+   "closures": 505,
+   "closure_balanced": 0.1654
+  },
+  "F04": {
+   "projects": 43,
+   "models": 353,
+   "closures": 406,
+   "closure_balanced": 0.3028
+  },
+  "F05": {
+   "projects": 8,
+   "models": 32,
+   "closures": 80,
+   "closure_balanced": 0.0272
+  },
+  "F06": {
+   "projects": 51,
+   "models": 981,
+   "closures": 723,
+   "closure_balanced": 0.3379
+  },
+  "F07": {
+   "projects": 44,
+   "models": 354,
+   "closures": 447,
+   "closure_balanced": 0.3457
+  },
+  "F08": {
+   "projects": 25,
+   "models": 347,
+   "closures": 468,
+   "closure_balanced": 0.1476
+  },
+  "F09": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "F10": {
+   "projects": 25,
+   "models": 137,
+   "closures": 276,
+   "closure_balanced": 0.0879
+  },
+  "F11": {
+   "projects": 21,
+   "models": 245,
+   "closures": 382,
+   "closure_balanced": 0.1302
+  },
+  "F12": {
+   "projects": 27,
+   "models": 200,
+   "closures": 327,
+   "closure_balanced": 0.2199
+  },
+  "F13": {
+   "projects": 1,
+   "models": 1,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "F14": {
+   "projects": 5,
+   "models": 140,
+   "closures": 242,
+   "closure_balanced": 0.0128
+  },
+  "F15": {
+   "projects": 35,
+   "models": 508,
+   "closures": 511,
+   "closure_balanced": 0.2705
+  },
+  "F16": {
+   "projects": 5,
+   "models": 10,
+   "closures": 15,
+   "closure_balanced": 0.0291
+  },
+  "F17": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "F18": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "F19": {
+   "projects": 3,
+   "models": 21,
+   "closures": 21,
+   "closure_balanced": 0.0116
+  },
+  "F20": {
+   "projects": 3,
+   "models": 3,
+   "closures": 4,
+   "closure_balanced": 0.0232
+  },
+  "F21": {
+   "projects": 2,
+   "models": 13,
+   "closures": 152,
+   "closure_balanced": 0.0203
+  },
+  "F22": {
+   "projects": 1,
+   "models": 1,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "F23": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "F24": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "F25": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "A01": {
+   "projects": 68,
+   "models": 1057,
+   "closures": 799,
+   "closure_balanced": 0.5347
+  },
+  "A02": {
+   "projects": 32,
+   "models": 169,
+   "closures": 292,
+   "closure_balanced": 0.1455
+  },
+  "A03": {
+   "projects": 31,
+   "models": 123,
+   "closures": 255,
+   "closure_balanced": 0.1787
+  },
+  "A04": {
+   "projects": 6,
+   "models": 18,
+   "closures": 23,
+   "closure_balanced": 0.0208
+  },
+  "A05": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "A06": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "W01": {
+   "projects": 46,
+   "models": 707,
+   "closures": 611,
+   "closure_balanced": 0.3249
+  },
+  "W02": {
+   "projects": 21,
+   "models": 139,
+   "closures": 296,
+   "closure_balanced": 0.1233
+  },
+  "W03": {
+   "projects": 19,
+   "models": 214,
+   "closures": 320,
+   "closure_balanced": 0.1182
+  },
+  "W04": {
+   "projects": 3,
+   "models": 9,
+   "closures": 19,
+   "closure_balanced": 0.0128
+  },
+  "Q01": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "Q02": {
+   "projects": 63,
+   "models": 1871,
+   "closures": 1068,
+   "closure_balanced": 0.5813
+  },
+  "Q03": {
+   "projects": 66,
+   "models": 2339,
+   "closures": 1277,
+   "closure_balanced": 0.6304
+  },
+  "Q04": {
+   "projects": 47,
+   "models": 433,
+   "closures": 443,
+   "closure_balanced": 0.277
+  },
+  "Q05": {
+   "projects": 61,
+   "models": 955,
+   "closures": 706,
+   "closure_balanced": 0.4031
+  },
+  "Q06": {
+   "projects": 41,
+   "models": 349,
+   "closures": 465,
+   "closure_balanced": 0.3268
+  },
+  "Q07": {
+   "projects": 68,
+   "models": 886,
+   "closures": 693,
+   "closure_balanced": 0.5235
+  },
+  "Q08": {
+   "projects": 26,
+   "models": 362,
+   "closures": 489,
+   "closure_balanced": 0.1342
+  },
+  "Q09": {
+   "projects": 38,
+   "models": 481,
+   "closures": 599,
+   "closure_balanced": 0.2262
+  },
+  "Q10": {
+   "projects": 7,
+   "models": 19,
+   "closures": 79,
+   "closure_balanced": 0.0118
+  },
+  "Q11": {
+   "projects": 27,
+   "models": 361,
+   "closures": 493,
+   "closure_balanced": 0.146
+  },
+  "Q12": {
+   "projects": 21,
+   "models": 214,
+   "closures": 234,
+   "closure_balanced": 0.117
+  },
+  "Q13": {
+   "projects": 8,
+   "models": 51,
+   "closures": 175,
+   "closure_balanced": 0.0214
+  },
+  "Q14": {
+   "projects": 2,
+   "models": 2,
+   "closures": 6,
+   "closure_balanced": 0.0127
+  },
+  "Q15": {
+   "projects": 1,
+   "models": 1,
+   "closures": 1,
+   "closure_balanced": 0.0127
+  },
+  "Q16": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "Q17": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "Q18": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "Q19": {
+   "projects": 5,
+   "models": 16,
+   "closures": 103,
+   "closure_balanced": 0.0414
+  },
+  "Q20": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "Q21": {
+   "projects": 8,
+   "models": 79,
+   "closures": 69,
+   "closure_balanced": 0.0399
+  },
+  "Q22": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "Q23": {
+   "projects": 8,
+   "models": 54,
+   "closures": 43,
+   "closure_balanced": 0.0122
+  },
+  "Q24": {
+   "projects": 20,
+   "models": 94,
+   "closures": 96,
+   "closure_balanced": 0.1208
+  },
+  "U01": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "U02": {
+   "projects": 66,
+   "models": 1113,
+   "closures": 637,
+   "closure_balanced": 0.6847
+  },
+  "U03": {
+   "projects": 1,
+   "models": 1,
+   "closures": 1,
+   "closure_balanced": 0.0063
+  },
+  "U04": {
+   "projects": 7,
+   "models": 86,
+   "closures": 78,
+   "closure_balanced": 0.044
+  },
+  "U05": {
+   "projects": 19,
+   "models": 157,
+   "closures": 165,
+   "closure_balanced": 0.1276
+  },
+  "U06": {
+   "projects": 13,
+   "models": 370,
+   "closures": 390,
+   "closure_balanced": 0.0725
+  },
+  "U07": {
+   "projects": 5,
+   "models": 35,
+   "closures": 18,
+   "closure_balanced": 0.0229
+  },
+  "U08": {
+   "projects": 10,
+   "models": 156,
+   "closures": 88,
+   "closure_balanced": 0.0414
+  },
+  "U09": {
+   "projects": 0,
+   "models": 0,
+   "closures": 153,
+   "closure_balanced": 0.0079
+  },
+  "U10": {
+   "projects": 11,
+   "models": 2566,
+   "closures": 2130,
+   "closure_balanced": 0.0484
+  },
+  "U11": {
+   "projects": 10,
+   "models": 72,
+   "closures": 21,
+   "closure_balanced": 0.0802
+  },
+  "U12": {
+   "projects": 15,
+   "models": 263,
+   "closures": 227,
+   "closure_balanced": 0.0894
+  },
+  "U13": {
+   "projects": 43,
+   "models": 1789,
+   "closures": 1702,
+   "closure_balanced": 0.4015
+  },
+  "U14": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "U15": {
+   "projects": 3,
+   "models": 11,
+   "closures": 9,
+   "closure_balanced": 0.0068
+  },
+  "H01": {
+   "projects": 12,
+   "models": 92,
+   "closures": 215,
+   "closure_balanced": 0.1135
+  },
+  "H02": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "H03": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "H04": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "H05": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "H06": {
+   "projects": 1,
+   "models": 2,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "H07": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "H08": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "H09": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "H10": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  },
+  "H11": {
+   "projects": 0,
+   "models": 0,
+   "closures": 0,
+   "closure_balanced": 0
+  }
+ },
+ "functions_by_models_and_projects": {
+  "SAFE_CAST": [
+   2667,
+   29
+  ],
+  "CAST": [
+   1184,
+   64
+  ],
+  "COALESCE": [
+   704,
+   49
+  ],
+  "DATE": [
+   701,
+   32
+  ],
+  "ROW_NUMBER": [
+   623,
+   44
+  ],
+  "SUM": [
+   572,
+   41
+  ],
+  "COUNT": [
+   510,
+   57
+  ],
+  "CONCAT": [
+   471,
+   42
+  ],
+  "MAX": [
+   456,
+   54
+  ],
+  "DATE_SUB": [
+   335,
+   13
+  ],
+  "TRIM": [
+   293,
+   22
+  ],
+  "IF": [
+   284,
+   36
+  ],
+  "CURRENT_DATE": [
+   274,
+   17
+  ],
+  "CURRENT_TIMESTAMP": [
+   235,
+   25
+  ],
+  "TIMESTAMP": [
+   235,
+   28
+  ],
+  "MIN": [
+   220,
+   34
+  ],
+  "NULLIF": [
+   217,
+   21
+  ],
+  "REGEXP_REPLACE": [
+   217,
+   21
+  ],
+  "ROUND": [
+   216,
+   37
+  ],
+  "LOWER": [
+   206,
+   23
+  ],
+  "PARSE_DATE": [
+   199,
+   15
+  ],
+  "DATETIME": [
+   179,
+   12
+  ],
+  "EXTRACT": [
+   171,
+   34
+  ],
+  "JSON_VALUE": [
+   167,
+   12
+  ],
+  "SAFE_DIVIDE": [
+   159,
+   22
+  ],
+  "TO_HEX": [
+   157,
+   17
+  ],
+  "MD5": [
+   145,
+   16
+  ],
+  "DATE_TRUNC": [
+   144,
+   14
+  ],
+  "UPPER": [
+   137,
+   19
+  ],
+  "IFNULL": [
+   135,
+   14
+  ],
+  "SUBSTR": [
+   123,
+   14
+  ],
+  "AVG": [
+   121,
+   31
+  ],
+  "ARRAY_AGG": [
+   93,
+   24
+  ],
+  "DATE_ADD": [
+   90,
+   12
+  ],
+  "ST_GEOGFROMTEXT": [
+   85,
+   5
+  ],
+  "DATE_DIFF": [
+   80,
+   12
+  ],
+  "REGEXP_EXTRACT": [
+   79,
+   14
+  ],
+  "SPLIT": [
+   78,
+   16
+  ],
+  "LENGTH": [
+   77,
+   15
+  ],
+  "COUNTIF": [
+   71,
+   15
+  ],
+  "REGEXP_CONTAINS": [
+   70,
+   13
+  ],
+  "TIMESTAMP_SUB": [
+   69,
+   7
+  ],
+  "LPAD": [
+   69,
+   6
+  ],
+  "LAG": [
+   66,
+   13
+  ],
+  "GENERATE_DATE_ARRAY": [
+   62,
+   14
+  ],
+  "TIMESTAMP_MICROS": [
+   60,
+   5
+  ],
+  "PARSE_TIMESTAMP": [
+   58,
+   7
+  ],
+  "LEAST": [
+   57,
+   12
+  ],
+  "TIMESTAMP_TRUNC": [
+   57,
+   11
+  ],
+  "LEFT": [
+   56,
+   9
+  ],
+  "ANY_VALUE": [
+   55,
+   15
+  ],
+  "TO_JSON_STRING": [
+   54,
+   10
+  ],
+  "ABS": [
+   53,
+   10
+  ],
+  "STARTS_WITH": [
+   50,
+   6
+  ],
+  "RIGHT": [
+   46,
+   10
+  ],
+  "TIMESTAMP_DIFF": [
+   46,
+   24
+  ],
+  "FORMAT_DATE": [
+   43,
+   16
+  ],
+  "ST_GEOGPOINT": [
+   43,
+   4
+  ],
+  "GREATEST": [
+   42,
+   13
+  ],
+  "INITCAP": [
+   40,
+   5
+  ],
+  "STRING_AGG": [
+   39,
+   12
+  ],
+  "LTRIM": [
+   34,
+   4
+  ],
+  "FARM_FINGERPRINT": [
+   31,
+   10
+  ],
+  "ARRAY_LENGTH": [
+   30,
+   16
+  ],
+  "DATETIME_DIFF": [
+   30,
+   6
+  ],
+  "SUBSTRING": [
+   30,
+   4
+  ],
+  "GENERATE_ARRAY": [
+   29,
+   9
+  ],
+  "MOD": [
+   29,
+   7
+  ],
+  "PARSE_DATETIME": [
+   28,
+   5
+  ],
+  "FIRST_VALUE": [
+   26,
+   8
+  ],
+  "FORMAT": [
+   24,
+   8
+  ],
+  "ARRAY": [
+   24,
+   8
+  ],
+  "JSON_EXTRACT": [
+   23,
+   7
+  ],
+  "JSON_EXTRACT_SCALAR": [
+   23,
+   9
+  ],
+  "CONTAINS_SUBSTR": [
+   22,
+   4
+  ],
+  "JSON_EXTRACT_ARRAY": [
+   22,
+   6
+  ],
+  "JSON_QUERY_ARRAY": [
+   21,
+   7
+  ],
+  "SHA256": [
+   21,
+   6
+  ],
+  "NORMALIZE": [
+   21,
+   4
+  ],
+  "LAST_DAY": [
+   20,
+   7
+  ],
+  "FORMAT_TIMESTAMP": [
+   20,
+   7
+  ],
+  "LOGICAL_OR": [
+   20,
+   6
+  ],
+  "TIMESTAMP_ADD": [
+   18,
+   11
+  ],
+  "CURRENT_DATETIME": [
+   18,
+   4
+  ],
+  "LEAD": [
+   18,
+   8
+  ],
+  "ST_DISTANCE": [
+   18,
+   4
+  ],
+  "SIGN": [
+   16,
+   2
+  ],
+  "LAST_VALUE": [
+   16,
+   6
+  ],
+  "ARRAY_TO_STRING": [
+   15,
+   7
+  ],
+  "RANK": [
+   15,
+   4
+  ],
+  "POWER": [
+   14,
+   7
+  ],
+  "TIMESTAMP_MILLIS": [
+   13,
+   5
+  ],
+  "EXTERNAL_QUERY": [
+   13,
+   2
+  ],
+  "ST_CONTAINS": [
+   13,
+   3
+  ],
+  "APPROX_QUANTILES": [
+   10,
+   6
+  ],
+  "FLOOR": [
+   10,
+   6
+  ],
+  "POW": [
+   10,
+   5
+  ],
+  "UNIX_SECONDS": [
+   10,
+   4
+  ],
+  "PARSE_JSON": [
+   9,
+   5
+  ],
+  "DATETIME_ADD": [
+   9,
+   5
+  ],
+  "TIMESTAMP_SECONDS": [
+   9,
+   3
+  ],
+  "PARSE_TIME": [
+   9,
+   3
+  ],
+  "STDDEV": [
+   8,
+   6
+  ],
+  "FORMAT_DATETIME": [
+   7,
+   3
+  ],
+  "REGEXP_SUBSTR": [
+   7,
+   1
+  ],
+  "PERCENTILE_CONT": [
+   7,
+   2
+  ],
+  "STDDEV_SAMP": [
+   7,
+   1
+  ],
+  "APPROX_TOP_SUM": [
+   7,
+   1
+  ],
+  "ST_X": [
+   7,
+   4
+  ],
+  "ST_Y": [
+   7,
+   4
+  ],
+  "ST_DWITHIN": [
+   7,
+   3
+  ],
+  "DENSE_RANK": [
+   6,
+   5
+  ],
+  "TIME": [
+   6,
+   3
+  ],
+  "UNIX_MICROS": [
+   6,
+   1
+  ],
+  "GENERATE_UUID": [
+   6,
+   4
+  ],
+  "ST_CENTROID": [
+   6,
+   4
+  ],
+  "JSON_QUERY": [
+   5,
+   3
+  ],
+  "ARRAY_CONCAT": [
+   5,
+   4
+  ],
+  "ENDS_WITH": [
+   5,
+   3
+  ],
+  "ST_INTERSECTS": [
+   5,
+   2
+  ],
+  "TO_JSON": [
+   5,
+   3
+  ],
+  "REGEXP_EXTRACT_ALL": [
+   5,
+   3
+  ],
+  "LN": [
+   4,
+   2
+  ],
+  "UNIX_MILLIS": [
+   4,
+   2
+  ],
+  "IS_NAN": [
+   4,
+   3
+  ],
+  "FLOAT64": [
+   4,
+   1
+  ],
+  "RAND": [
+   4,
+   2
+  ],
+  "ARRAY_CONCAT_AGG": [
+   4,
+   2
+  ],
+  "APPROX_TOP_COUNT": [
+   4,
+   1
+  ],
+  "LOGICAL_AND": [
+   4,
+   3
+  ],
+  "ST_INTERSECTSBOX": [
+   4,
+   1
+  ],
+  "FROM_BASE64": [
+   4,
+   1
+  ],
+  "ST_ASTEXT": [
+   3,
+   3
+  ],
+  "SHA1": [
+   3,
+   1
+  ],
+  "STRPOS": [
+   3,
+   3
+  ],
+  "TRANSLATE": [
+   3,
+   1
+  ],
+  "ST_MAKELINE": [
+   3,
+   1
+  ],
+  "ST_LENGTH": [
+   3,
+   1
+  ],
+  "JSON_OBJECT": [
+   3,
+   2
+  ],
+  "ST_AREA": [
+   3,
+   2
+  ],
+  "REPEAT": [
+   3,
+   1
+  ],
+  "JSON_EXTRACT_STRING_ARRAY": [
+   2,
+   2
+  ],
+  "NORMALIZE_AND_CASEFOLD": [
+   2,
+   1
+  ],
+  "TO_BASE64": [
+   2,
+   1
+  ],
+  "ARRAY_REVERSE": [
+   2,
+   1
+  ],
+  "DATETIME_TRUNC": [
+   2,
+   2
+  ],
+  "DATETIME_SUB": [
+   2,
+   2
+  ],
+  "NTILE": [
+   2,
+   2
+  ],
+  "PERCENT_RANK": [
+   2,
+   2
+  ],
+  "COVAR_POP": [
+   2,
+   1
+  ],
+  "VAR_POP": [
+   2,
+   1
+  ],
+  "NET.HOST": [
+   2,
+   1
+  ],
+  "CEIL": [
+   2,
+   1
+  ],
+  "CEILING": [
+   2,
+   1
+  ],
+  "PARSE_NUMERIC": [
+   2,
+   1
+  ],
+  "JSON_VALUE_ARRAY": [
+   2,
+   1
+  ],
+  "ST_ISEMPTY": [
+   2,
+   1
+  ],
+  "MAX_BY": [
+   2,
+   2
+  ],
+  "INSTR": [
+   2,
+   2
+  ],
+  "DIV": [
+   2,
+   2
+  ],
+  "ST_BOUNDINGBOX": [
+   2,
+   1
+  ],
+  "PERCENTILE_DISC": [
+   2,
+   1
+  ],
+  "ARRAY_SLICE": [
+   2,
+   1
+  ],
+  "TIME_DIFF": [
+   2,
+   2
+  ],
+  "UNIX_DATE": [
+   2,
+   1
+  ],
+  "AI.GENERATE": [
+   1,
+   1
+  ],
+  "GENERATE_TIMESTAMP_ARRAY": [
+   1,
+   1
+  ],
+  "ATAN2": [
+   1,
+   1
+  ],
+  "ACOS": [
+   1,
+   1
+  ],
+  "CORR": [
+   1,
+   1
+  ],
+  "NET.REG_DOMAIN": [
+   1,
+   1
+  ],
+  "ML.GENERATE_TEXT": [
+   1,
+   1
+  ],
+  "CHR": [
+   1,
+   1
+  ],
+  "SESSION_USER": [
+   1,
+   1
+  ],
+  "EDIT_DISTANCE": [
+   1,
+   1
+  ],
+  "ML.PREDICT": [
+   1,
+   1
+  ],
+  "ST_CENTROID_AGG": [
+   1,
+   1
+  ],
+  "JSON_KEYS": [
+   1,
+   1
+  ],
+  "JSON_STRIP_NULLS": [
+   1,
+   1
+  ],
+  "STRING": [
+   1,
+   1
+  ],
+  "SQRT": [
+   1,
+   1
+  ],
+  "REVERSE": [
+   1,
+   1
+  ],
+  "RTRIM": [
+   1,
+   1
+  ],
+  "RPAD": [
+   1,
+   1
+  ],
+  "FORMAT_TIME": [
+   1,
+   1
+  ],
+  "STDDEV_POP": [
+   1,
+   1
+  ]
+ }
+}

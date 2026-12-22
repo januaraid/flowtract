@@ -1,0 +1,1173 @@
+{
+ "projects": {
+  "all": 79,
+  "1-3": 33,
+  "4-9": 24,
+  "10+": 22
+ },
+ "stages": {
+  "today": {
+   "all": 0.1,
+   "1-3": 0.0,
+   "4-9": 0.0,
+   "10+": 0.3,
+   "only_fully_read": {
+    "all": 0.1,
+    "1-3": 0.0,
+    "4-9": 0.0,
+    "10+": 0.3
+   },
+   "dbt": 0.1,
+   "dataform": 0.0,
+   "without_code_search": 0.0,
+   "final_tables": 32,
+   "without_largest_project": 32,
+   "projects_with_one": 1,
+   "projects_half": 0,
+   "with_one_10": 1,
+   "half_10": 0
+  },
+  "D1": {
+   "all": 5.3,
+   "1-3": 3.5,
+   "4-9": 3.9,
+   "10+": 9.6,
+   "only_fully_read": {
+    "all": 3.3,
+    "1-3": 1.5,
+    "4-9": 2.3,
+    "10+": 7.0
+   },
+   "dbt": 4.1,
+   "dataform": 7.0,
+   "without_code_search": 5.2,
+   "final_tables": 203,
+   "without_largest_project": 203,
+   "projects_with_one": 16,
+   "projects_half": 3,
+   "with_one_10": 10,
+   "half_10": 1
+  },
+  "D2": {
+   "all": 10.5,
+   "1-3": 9.6,
+   "4-9": 6.7,
+   "10+": 15.9,
+   "only_fully_read": {
+    "all": 6.6,
+    "1-3": 7.6,
+    "4-9": 3.1,
+    "10+": 9.1
+   },
+   "dbt": 10.1,
+   "dataform": 11.1,
+   "without_code_search": 10.9,
+   "final_tables": 347,
+   "without_largest_project": 347,
+   "projects_with_one": 20,
+   "projects_half": 7,
+   "with_one_10": 10,
+   "half_10": 2
+  },
+  "D3": {
+   "all": 28.9,
+   "1-3": 40.9,
+   "4-9": 19.6,
+   "10+": 21.2,
+   "only_fully_read": {
+    "all": 16.3,
+    "1-3": 21.2,
+    "4-9": 13.2,
+    "10+": 12.5
+   },
+   "dbt": 19.1,
+   "dataform": 42.7,
+   "without_code_search": 31.8,
+   "final_tables": 527,
+   "without_largest_project": 527,
+   "projects_with_one": 37,
+   "projects_half": 23,
+   "with_one_10": 13,
+   "half_10": 4
+  },
+  "D4": {
+   "all": 43.6,
+   "1-3": 63.1,
+   "4-9": 32.8,
+   "10+": 26.1,
+   "only_fully_read": {
+    "all": 24.1,
+    "1-3": 36.4,
+    "4-9": 14.9,
+    "10+": 15.8
+   },
+   "dbt": 32.4,
+   "dataform": 59.2,
+   "without_code_search": 48.5,
+   "final_tables": 612,
+   "without_largest_project": 612,
+   "projects_with_one": 47,
+   "projects_half": 36,
+   "with_one_10": 14,
+   "half_10": 5
+  },
+  "D5": {
+   "all": 55.8,
+   "1-3": 75.8,
+   "4-9": 47.1,
+   "10+": 35.4,
+   "only_fully_read": {
+    "all": 30.3,
+    "1-3": 39.9,
+    "4-9": 22.5,
+    "10+": 24.4
+   },
+   "dbt": 52.4,
+   "dataform": 60.7,
+   "without_code_search": 58.6,
+   "final_tables": 2374,
+   "without_largest_project": 720,
+   "projects_with_one": 58,
+   "projects_half": 48,
+   "with_one_10": 18,
+   "half_10": 8
+  },
+  "D6": {
+   "all": 64.7,
+   "1-3": 80.3,
+   "4-9": 62.2,
+   "10+": 44.2,
+   "only_fully_read": {
+    "all": 36.7,
+    "1-3": 42.9,
+    "4-9": 34.4,
+    "10+": 29.7
+   },
+   "dbt": 63.6,
+   "dataform": 66.3,
+   "without_code_search": 68.1,
+   "final_tables": 2657,
+   "without_largest_project": 897,
+   "projects_with_one": 63,
+   "projects_half": 56,
+   "with_one_10": 18,
+   "half_10": 11
+  },
+  "D7": {
+   "all": 85.5,
+   "1-3": 90.4,
+   "4-9": 87.9,
+   "10+": 75.3,
+   "only_fully_read": {
+    "all": 46.8,
+    "1-3": 43.9,
+    "4-9": 45.1,
+    "10+": 52.8
+   },
+   "dbt": 84.1,
+   "dataform": 87.4,
+   "without_code_search": 86.4,
+   "final_tables": 3096,
+   "without_largest_project": 1294,
+   "projects_with_one": 74,
+   "projects_half": 70,
+   "with_one_10": 21,
+   "half_10": 17
+  },
+  "D8": {
+   "all": 87.4,
+   "1-3": 94.9,
+   "4-9": 87.9,
+   "10+": 75.3,
+   "only_fully_read": {
+    "all": 47.8,
+    "1-3": 46.5,
+    "4-9": 45.1,
+    "10+": 52.8
+   },
+   "dbt": 86.3,
+   "dataform": 88.9,
+   "without_code_search": 88.7,
+   "final_tables": 3103,
+   "without_largest_project": 1301,
+   "projects_with_one": 75,
+   "projects_half": 71,
+   "with_one_10": 21,
+   "half_10": 17
+  },
+  "P1": {
+   "all": 89.5,
+   "1-3": 94.9,
+   "4-9": 89.6,
+   "10+": 81.4,
+   "only_fully_read": {
+    "all": 49.5,
+    "1-3": 46.5,
+    "4-9": 45.1,
+    "10+": 58.8
+   },
+   "dbt": 89.2,
+   "dataform": 90.1,
+   "without_code_search": 90.8,
+   "final_tables": 3130,
+   "without_largest_project": 1328,
+   "projects_with_one": 77,
+   "projects_half": 72,
+   "with_one_10": 22,
+   "half_10": 18
+  },
+  "P2": {
+   "all": 93.2,
+   "1-3": 96.0,
+   "4-9": 92.1,
+   "10+": 90.4,
+   "only_fully_read": {
+    "all": 51.9,
+    "1-3": 46.5,
+    "4-9": 45.1,
+    "10+": 67.5
+   },
+   "dbt": 93.5,
+   "dataform": 92.9,
+   "without_code_search": 93.8,
+   "final_tables": 3207,
+   "without_largest_project": 1405,
+   "projects_with_one": 77,
+   "projects_half": 75,
+   "with_one_10": 22,
+   "half_10": 20
+  }
+ },
+ "sensitivity": {
+  "pre and post operations (U10) not covered": {
+   "D4": {
+    "all": 43.6,
+    "10+": 26.1
+   },
+   "D5": {
+    "all": 53.3,
+    "10+": 30.2
+   },
+   "D6": {
+    "all": 61.7,
+    "10+": 38.5
+   },
+   "D7": {
+    "all": 82.2,
+    "10+": 68.6
+   },
+   "D8": {
+    "all": 84.1,
+    "10+": 68.6
+   }
+  },
+  "SQL functions and unknown names (H01) not covered": {
+   "D4": {
+    "all": 43.6,
+    "10+": 26.1
+   },
+   "D5": {
+    "all": 55.8,
+    "10+": 35.4
+   },
+   "D6": {
+    "all": 63.2,
+    "10+": 43.2
+   },
+   "D7": {
+    "all": 78.6,
+    "10+": 69.7
+   },
+   "D8": {
+    "all": 79.3,
+    "10+": 69.7
+   }
+  },
+  "ARRAY_AGG and the like (A02) not covered": {
+   "D4": {
+    "all": 39.7,
+    "10+": 25.5
+   },
+   "D5": {
+    "all": 51.9,
+    "10+": 34.7
+   },
+   "D6": {
+    "all": 59.7,
+    "10+": 43.4
+   },
+   "D7": {
+    "all": 76.2,
+    "10+": 70.0
+   },
+   "D8": {
+    "all": 78.1,
+    "10+": 70.0
+   }
+  },
+  "aggregates of FLOAT64 (A03) not covered": {
+   "D4": {
+    "all": 33.4,
+    "10+": 25.1
+   },
+   "D5": {
+    "all": 45.2,
+    "10+": 33.9
+   },
+   "D6": {
+    "all": 52.7,
+    "10+": 42.2
+   },
+   "D7": {
+    "all": 71.4,
+    "10+": 72.5
+   },
+   "D8": {
+    "all": 73.3,
+    "10+": 72.5
+   }
+  },
+  "JSON (T13, F11) not covered": {
+   "D4": {
+    "all": 43.6,
+    "10+": 26.1
+   },
+   "D5": {
+    "all": 55.8,
+    "10+": 35.4
+   },
+   "D6": {
+    "all": 64.7,
+    "10+": 44.2
+   },
+   "D7": {
+    "all": 76.1,
+    "10+": 59.0
+   },
+   "D8": {
+    "all": 78.0,
+    "10+": 59.0
+   }
+  },
+  "U10 and H01 not covered": {
+   "D4": {
+    "all": 43.6,
+    "10+": 26.1
+   },
+   "D5": {
+    "all": 53.3,
+    "10+": 30.2
+   },
+   "D6": {
+    "all": 60.2,
+    "10+": 37.5
+   },
+   "D7": {
+    "all": 75.3,
+    "10+": 63.0
+   },
+   "D8": {
+    "all": 76.0,
+    "10+": 63.1
+   }
+  },
+  "A03, U10 and H01 not covered": {
+   "D4": {
+    "all": 33.4,
+    "10+": 25.1
+   },
+   "D5": {
+    "all": 42.7,
+    "10+": 29.0
+   },
+   "D6": {
+    "all": 48.2,
+    "10+": 35.9
+   },
+   "D7": {
+    "all": 62.2,
+    "10+": 60.7
+   },
+   "D8": {
+    "all": 62.9,
+    "10+": 60.7
+   }
+  }
+ },
+ "orders": {
+  "all": {
+   "best": [
+    [
+     193.1,
+     "D3 D4 D5 D6 D7"
+    ],
+    [
+     190.8,
+     "D3 D4 D5 D7 D6"
+    ],
+    [
+     187.6,
+     "D3 D4 D6 D5 D7"
+    ]
+   ],
+   "rank_of_the_stages": 1,
+   "sum_of_the_stages": 193.1
+  },
+  "1-3": {
+   "best": [
+    [
+     260.1,
+     "D3 D4 D5 D6 D7"
+    ],
+    [
+     255.6,
+     "D3 D4 D5 D7 D6"
+    ],
+    [
+     252.0,
+     "D3 D4 D6 D5 D7"
+    ]
+   ],
+   "rank_of_the_stages": 1,
+   "sum_of_the_stages": 260.1
+  },
+  "4-9": {
+   "best": [
+    [
+     161.7,
+     "D3 D4 D5 D6 D7"
+    ],
+    [
+     156.5,
+     "D3 D5 D4 D6 D7"
+    ],
+    [
+     156.1,
+     "D3 D4 D6 D5 D7"
+    ]
+   ],
+   "rank_of_the_stages": 1,
+   "sum_of_the_stages": 161.7
+  },
+  "10+": {
+   "best": [
+    [
+     135.0,
+     "D3 D4 D7 D6 D5"
+    ],
+    [
+     134.5,
+     "D3 D4 D7 D5 D6"
+    ],
+    [
+     134.1,
+     "D3 D7 D4 D6 D5"
+    ]
+   ],
+   "rank_of_the_stages": 22,
+   "sum_of_the_stages": 126.8
+  },
+  "4+": {
+   "best": [
+    [
+     145.0,
+     "D3 D4 D5 D6 D7"
+    ],
+    [
+     144.4,
+     "D3 D4 D5 D7 D6"
+    ],
+    [
+     142.8,
+     "D3 D5 D4 D6 D7"
+    ]
+   ],
+   "rank_of_the_stages": 1,
+   "sum_of_the_stages": 145.0
+  }
+ },
+ "order_of_the_model_study": {
+  "only what the groups of its steps name": {
+   "step 1": {
+    "all": 0.1,
+    "10+": 0.3
+   },
+   "step 2": {
+    "all": 1.5,
+    "10+": 2.5
+   },
+   "step 3": {
+    "all": 6.5,
+    "10+": 3.9
+   },
+   "step 4": {
+    "all": 12.3,
+    "10+": 17.7
+   },
+   "step 5": {
+    "all": 15.1,
+    "10+": 20.5
+   },
+   "with the later types and functions": {
+    "all": 57.5,
+    "10+": 40.4
+   }
+  },
+  "everything but the types it names as later": {
+   "step 1": {
+    "all": 0.1,
+    "10+": 0.3
+   },
+   "step 2": {
+    "all": 1.5,
+    "10+": 2.5
+   },
+   "step 3": {
+    "all": 7.5,
+    "10+": 4.7
+   },
+   "step 4": {
+    "all": 15.8,
+    "10+": 22.1
+   },
+   "step 5": {
+    "all": 21.1,
+    "10+": 26.3
+   },
+   "with the later types and functions": {
+    "all": 57.5,
+    "10+": 40.4
+   }
+  }
+ },
+ "dropped_rows_above_aggregates": {
+  "D2": {
+   "covered": {
+    "all": 10.5,
+    "1-3": 9.6,
+    "4-9": 6.7,
+    "10+": 15.9
+   },
+   "with an aggregate, a window or a subquery in an expression": {
+    "all": 2.7,
+    "1-3": 3.0,
+    "4-9": 1.4,
+    "10+": 3.5
+   },
+   "and with arithmetic or a cast": {
+    "all": 0.9,
+    "1-3": 0.0,
+    "4-9": 0.0,
+    "10+": 3.2
+   }
+  },
+  "D3": {
+   "covered": {
+    "all": 28.9,
+    "1-3": 40.9,
+    "4-9": 19.6,
+    "10+": 21.2
+   },
+   "with an aggregate, a window or a subquery in an expression": {
+    "all": 16.9,
+    "1-3": 29.8,
+    "4-9": 9.4,
+    "10+": 5.7
+   },
+   "and with arithmetic or a cast": {
+    "all": 14.0,
+    "1-3": 26.8,
+    "4-9": 5.0,
+    "10+": 4.7
+   }
+  },
+  "D4": {
+   "covered": {
+    "all": 43.6,
+    "1-3": 63.1,
+    "4-9": 32.8,
+    "10+": 26.1
+   },
+   "with an aggregate, a window or a subquery in an expression": {
+    "all": 30.9,
+    "1-3": 50.5,
+    "4-9": 22.5,
+    "10+": 10.6
+   },
+   "and with arithmetic or a cast": {
+    "all": 26.3,
+    "1-3": 47.5,
+    "4-9": 13.2,
+    "10+": 8.9
+   }
+  },
+  "D5": {
+   "covered": {
+    "all": 55.8,
+    "1-3": 75.8,
+    "4-9": 47.1,
+    "10+": 35.4
+   },
+   "with an aggregate, a window or a subquery in an expression": {
+    "all": 39.5,
+    "1-3": 60.6,
+    "4-9": 33.2,
+    "10+": 14.6
+   },
+   "and with arithmetic or a cast": {
+    "all": 32.5,
+    "1-3": 54.0,
+    "4-9": 22.8,
+    "10+": 10.7
+   }
+  },
+  "D7": {
+   "covered": {
+    "all": 85.5,
+    "1-3": 90.4,
+    "4-9": 87.9,
+    "10+": 75.3
+   },
+   "with an aggregate, a window or a subquery in an expression": {
+    "all": 58.8,
+    "1-3": 67.7,
+    "4-9": 61.8,
+    "10+": 42.2
+   },
+   "and with arithmetic or a cast": {
+    "all": 48.6,
+    "1-3": 61.1,
+    "4-9": 47.9,
+    "10+": 30.6
+   }
+  },
+  "D8": {
+   "covered": {
+    "all": 87.4,
+    "1-3": 94.9,
+    "4-9": 87.9,
+    "10+": 75.3
+   },
+   "with an aggregate, a window or a subquery in an expression": {
+    "all": 60.7,
+    "1-3": 72.2,
+    "4-9": 61.8,
+    "10+": 42.3
+   },
+   "and with arithmetic or a cast": {
+    "all": 50.5,
+    "1-3": 65.7,
+    "4-9": 47.9,
+    "10+": 30.6
+   }
+  }
+ },
+ "single_missing_group": {
+  "today": {
+   "final_tables": [
+    [
+     "U02",
+     20
+    ],
+    [
+     "U10",
+     19
+    ],
+    [
+     "T17",
+     5
+    ],
+    [
+     "Q03",
+     2
+    ],
+    [
+     "U15",
+     2
+    ]
+   ],
+   "balanced": [
+    [
+     "U02",
+     1.4
+    ],
+    [
+     "U15",
+     0.3
+    ],
+    [
+     "U10",
+     0.1
+    ],
+    [
+     "T17",
+     0.0
+    ],
+    [
+     "Q03",
+     0.0
+    ]
+   ]
+  },
+  "D1": {
+   "final_tables": [
+    [
+     "U10",
+     755
+    ],
+    [
+     "T05",
+     48
+    ],
+    [
+     "F15",
+     45
+    ],
+    [
+     "Q07",
+     20
+    ],
+    [
+     "F03",
+     16
+    ]
+   ],
+   "balanced": [
+    [
+     "Q06",
+     2.0
+    ],
+    [
+     "T08",
+     1.6
+    ],
+    [
+     "Q21",
+     1.1
+    ],
+    [
+     "U10",
+     0.6
+    ],
+    [
+     "W01",
+     0.5
+    ]
+   ]
+  },
+  "D2": {
+   "final_tables": [
+    [
+     "U10",
+     788
+    ],
+    [
+     "T05",
+     53
+    ],
+    [
+     "F15",
+     49
+    ],
+    [
+     "F03",
+     18
+    ],
+    [
+     "Q21",
+     13
+    ]
+   ],
+   "balanced": [
+    [
+     "T08",
+     1.7
+    ],
+    [
+     "Q21",
+     1.1
+    ],
+    [
+     "T05",
+     0.9
+    ],
+    [
+     "W01",
+     0.9
+    ],
+    [
+     "F19",
+     0.8
+    ]
+   ]
+  },
+  "D3": {
+   "final_tables": [
+    [
+     "U10",
+     1568
+    ],
+    [
+     "F03",
+     54
+    ],
+    [
+     "F08",
+     33
+    ],
+    [
+     "W01",
+     28
+    ],
+    [
+     "Q21",
+     14
+    ]
+   ],
+   "balanced": [
+    [
+     "U05",
+     3.5
+    ],
+    [
+     "W01",
+     2.0
+    ],
+    [
+     "A02",
+     1.9
+    ],
+    [
+     "U10",
+     1.8
+    ],
+    [
+     "F16",
+     1.6
+    ]
+   ]
+  },
+  "D4": {
+   "final_tables": [
+    [
+     "U10",
+     1607
+    ],
+    [
+     "F03",
+     65
+    ],
+    [
+     "F08",
+     34
+    ],
+    [
+     "U05",
+     27
+    ],
+    [
+     "Q21",
+     14
+    ]
+   ],
+   "balanced": [
+    [
+     "U05",
+     4.8
+    ],
+    [
+     "U04",
+     2.1
+    ],
+    [
+     "F03",
+     1.9
+    ],
+    [
+     "U10",
+     1.9
+    ],
+    [
+     "U07",
+     1.4
+    ]
+   ]
+  },
+  "D5": {
+   "final_tables": [
+    [
+     "F03",
+     119
+    ],
+    [
+     "F08",
+     88
+    ],
+    [
+     "Q21",
+     15
+    ],
+    [
+     "E06",
+     13
+    ],
+    [
+     "F19",
+     13
+    ]
+   ],
+   "balanced": [
+    [
+     "F08",
+     2.2
+    ],
+    [
+     "F03",
+     2.0
+    ],
+    [
+     "H01",
+     1.3
+    ],
+    [
+     "Q21",
+     1.1
+    ],
+    [
+     "F19",
+     0.8
+    ]
+   ]
+  },
+  "D6": {
+   "final_tables": [
+    [
+     "E06",
+     30
+    ],
+    [
+     "F19",
+     15
+    ],
+    [
+     "Q21",
+     15
+    ],
+    [
+     "F21",
+     12
+    ],
+    [
+     "F05",
+     11
+    ]
+   ],
+   "balanced": [
+    [
+     "T11",
+     2.5
+    ],
+    [
+     "F21",
+     1.3
+    ],
+    [
+     "Q14",
+     1.3
+    ],
+    [
+     "Q21",
+     1.1
+    ],
+    [
+     "F19",
+     0.9
+    ]
+   ]
+  },
+  "D7": {
+   "final_tables": [
+    [
+     "F05",
+     33
+    ],
+    [
+     "Q21",
+     27
+    ],
+    [
+     "F19",
+     21
+    ],
+    [
+     "F21",
+     14
+    ],
+    [
+     "Q14",
+     6
+    ]
+   ],
+   "balanced": [
+    [
+     "Q21",
+     2.2
+    ],
+    [
+     "F21",
+     1.3
+    ],
+    [
+     "Q14",
+     1.3
+    ],
+    [
+     "F05",
+     1.2
+    ],
+    [
+     "F19",
+     1.2
+    ]
+   ]
+  },
+  "D8": {
+   "final_tables": [
+    [
+     "F05",
+     33
+    ],
+    [
+     "Q21",
+     27
+    ],
+    [
+     "F19",
+     21
+    ],
+    [
+     "F21",
+     14
+    ],
+    [
+     "A04",
+     4
+    ]
+   ],
+   "balanced": [
+    [
+     "Q21",
+     2.2
+    ],
+    [
+     "F20",
+     2.0
+    ],
+    [
+     "F21",
+     1.3
+    ],
+    [
+     "F05",
+     1.2
+    ],
+    [
+     "F19",
+     1.2
+    ]
+   ]
+  },
+  "P1": {
+   "final_tables": [
+    [
+     "F05",
+     55
+    ],
+    [
+     "F19",
+     21
+    ],
+    [
+     "F21",
+     14
+    ],
+    [
+     "A04",
+     6
+    ],
+    [
+     "U15",
+     4
+    ]
+   ],
+   "balanced": [
+    [
+     "F20",
+     2.0
+    ],
+    [
+     "F05",
+     1.9
+    ],
+    [
+     "F21",
+     1.3
+    ],
+    [
+     "A04",
+     1.3
+    ],
+    [
+     "F19",
+     1.2
+    ]
+   ]
+  },
+  "P2": {
+   "final_tables": [
+    [
+     "F19",
+     21
+    ],
+    [
+     "F21",
+     14
+    ],
+    [
+     "U15",
+     9
+    ],
+    [
+     "F20",
+     4
+    ],
+    [
+     "T14",
+     1
+    ]
+   ],
+   "balanced": [
+    [
+     "F20",
+     2.3
+    ],
+    [
+     "F21",
+     1.3
+    ],
+    [
+     "F19",
+     1.2
+    ],
+    [
+     "U15",
+     0.7
+    ],
+    [
+     "T14",
+     0.0
+    ]
+   ]
+  }
+ }
+}

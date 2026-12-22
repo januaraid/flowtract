@@ -1,0 +1,89 @@
+== aggregate: SELECT IF(COUNT(*) > 0, 0, SUM(DIV(1, d))) AS a FROM UNNEST([0]) AS d
+ok
+  QueryStmt
+    ProjectScan
+      ComputedColumn -> column 4
+        FunctionCall GoogleSQL:if
+          FunctionCall GoogleSQL:$greater
+            ColumnRef -> column 2
+            Literal
+            FunctionCallInfo
+          Literal
+          ColumnRef -> column 3
+          FunctionCallInfo
+      AggregateScan
+        ArrayScan
+          Literal
+        ComputedColumn -> column 2
+          AggregateFunctionCall GoogleSQL:$count_star
+            FunctionCallInfo
+        ComputedColumn -> column 3
+          AggregateFunctionCall GoogleSQL:sum
+            FunctionCallInfo
+== window: SELECT IF(d = 0, 0, SUM(DIV(1, d)) OVER ()) AS a FROM UNNEST([0]) AS d
+ok
+  QueryStmt
+    ProjectScan
+      ComputedColumn -> column 4
+        FunctionCall GoogleSQL:if
+          FunctionCall GoogleSQL:$equal
+            ColumnRef -> column 1
+            Literal
+            FunctionCallInfo
+          Literal
+          ColumnRef -> column 3
+          FunctionCallInfo
+      AnalyticScan
+        ArrayScan
+          Literal
+        AnalyticFunctionGroup
+          ComputedColumn -> column 3
+            AnalyticFunctionCall GoogleSQL:sum
+              WindowFrame
+                WindowFrameExpr
+                WindowFrameExpr
+== subquery: SELECT IF(d = 0, 0, (SELECT DIV(1, d))) AS a FROM UNNEST([0]) AS d
+ok
+  QueryStmt
+    ProjectScan
+      ComputedColumn -> column 3
+        FunctionCall GoogleSQL:if
+          FunctionCall GoogleSQL:$equal
+            ColumnRef -> column 1
+            Literal
+            FunctionCallInfo
+          Literal
+          SubqueryExpr
+            ColumnRef -> column 1
+            ProjectScan
+              ComputedColumn -> column 2
+                FunctionCall GoogleSQL:div
+                  Literal
+                  ColumnRef -> column 1
+                  FunctionCallInfo
+              SingleRowScan
+            Collation
+          FunctionCallInfo
+      ArrayScan
+        Literal
+== three-operand AND: SELECT d = 1 AND d = 2 AND d = 3 AS a FROM UNNEST([0]) AS d
+ok
+  QueryStmt
+    ProjectScan
+      ComputedColumn -> column 2
+        FunctionCall GoogleSQL:$and
+          FunctionCall GoogleSQL:$equal
+            ColumnRef -> column 1
+            Literal
+            FunctionCallInfo
+          FunctionCall GoogleSQL:$equal
+            ColumnRef -> column 1
+            Literal
+            FunctionCallInfo
+          FunctionCall GoogleSQL:$equal
+            ColumnRef -> column 1
+            Literal
+            FunctionCallInfo
+          FunctionCallInfo
+      ArrayScan
+        Literal
