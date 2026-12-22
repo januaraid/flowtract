@@ -9,7 +9,7 @@ import Flowtract.Verify.SavedIdentity
 
 A user who wants to keep a result of `verify` beside the specification, the implementation
 and the proofs names a directory (`--save-result`); without it nothing is saved. What is
-written is one document, `flowtract-saved-result/4`, meant to be kept in a version control
+written is one document, `flowtract-saved-result/5`, meant to be kept in a version control
 system and to be read in a review. This module defines
 
 * the document (`document`, `fileText`): the results of the report with the same members
@@ -42,7 +42,7 @@ existing trust boundary of the code of the project.
 definition both sides are identified by): the framework, dialect and engine; the specification of
 the target — its requirements, conditions and propositions by identifier and place, the statements
 and assumptions by name and content (`Spec.specificationIdentity`) —; the declared schemas; the
-implementation; the proofs; the formal semantics of the project and of the tool; the analyzer; and
+contracts of external processing, each by its whole content; the implementation; the proofs; the formal semantics of the project and of the tool; the analyzer; and
 the files of the project that are not Lean sources (`otherFiles`). **Not compared**, because no
 verification depends on it (`Verify.outcome_display_irrelevant`): titles, purposes, the words of
 conditions, descriptions, scenes of use, comments and the layout of the Lean sources — and the
@@ -53,7 +53,7 @@ difference (`docs --baseline`, `Flowtract.Catalog.itemChanges`).
 identification is present on both sides and equal (`corresponds_iff`); and equal identifications
 mean the same formalized specification up to its display data, the same implementation and the same other
 files, unless the hash collides (`corresponds_same_object`). The identifications of the
-specification, the schemas, the proofs and the semantics of the project are computed from the
+specification, the schemas, the contracts, the proofs and the semantics of the project are computed from the
 **compiled** project, which can be older than its sources. They are therefore used only when the
 compiled project is known to be the one of the present files (`Object.gate`, `compiledIsPresent`):
 `lake` confirmed, without building anything, that the compiled modules are up to date with the
@@ -101,7 +101,7 @@ open Flowtract.Adapter (Json)
 open Flowtract.Translate (renderJson quote strs nat)
 
 /-- 意味: 保存する検証結果の文書の形式の名前と版。読めなくなる変更をするときは、版を上げる。 -/
-def format : String := "flowtract-saved-result/4"
+def format : String := "flowtract-saved-result/5"
 
 /-! ## The identifications that are compared -/
 
@@ -123,6 +123,9 @@ inductive Kind where
   | specification
   /-- 意味: 外部入力テーブルについて宣言されたスキーマ。 -/
   | schemas
+  /-- 意味: プロジェクトが宣言した外部の処理の契約の全体。契約ごとに、条項の命題とその依存先まで含む内容の識別値を持つ。契約の
+  定数が無ければ、無いことを述べる文になる。例: 契約 `ML.PREDICT` の条項を 1 つ強めると、値が変わる。 -/
+  | contracts
   /-- 意味: 対象と、その依存閉包のノードの種別、コンパイル済みの SQL、依存先。 -/
   | implementation
   /-- 意味: 証拠と、それが挙げる定理（証明の中身を含む）。 -/
@@ -136,7 +139,7 @@ inductive Kind where
   deriving DecidableEq, Repr
 
 def Kind.all : List Kind :=
-  [.configuration, .otherFiles, .specification, .schemas, .implementation, .proofs, .projectSemantics,
+  [.configuration, .otherFiles, .specification, .schemas, .contracts, .implementation, .proofs, .projectSemantics,
    .toolSemantics, .analyzer]
 
 theorem Kind.mem_all (k : Kind) : k ∈ Kind.all := by cases k <;> simp [Kind.all]
@@ -146,6 +149,7 @@ def Kind.name : Kind → String
   | .otherFiles => "otherFiles"
   | .specification => "specification"
   | .schemas => "schemas"
+  | .contracts => "contracts"
   | .implementation => "implementation"
   | .proofs => "proofs"
   | .projectSemantics => "projectSemantics"
@@ -158,6 +162,7 @@ def Kind.text : Kind → String
   | .otherFiles => "the files of the Lean project and of the packages it requires by a local path that are not Lean sources, flowtract.toml left out: each by its path and the SHA-256 of its bytes (Lean code can read such a file while it is compiled)"
   | .specification => "the requirement system of the target: its requirements by identifier, the propositions of each condition that has one, and the statements and assumptions with everything they depend on; titles, purposes, condition texts, descriptions and conditions without a proposition are not compared"
   | .schemas => "the declared schemas of the external input tables"
+  | .contracts => "the contracts of external processing the project declares, each with its clauses and everything they depend on"
   | .implementation => "the target, and of every node of its dependency closure the name, the kind, the compiled SQL and the declared dependencies"
   | .proofs => "the evidence and the theorems it names, with the content of the proofs"
   | .projectSemantics => "the formal semantics of the Flowtract package the project is built against"
@@ -170,6 +175,7 @@ def Kind.textJa : Kind → String
   | .otherFiles => "Lean のプロジェクトと、ローカルのパスで要求するパッケージのファイルのうち、Lean のソースでないもの（flowtract.toml を除く）。ファイルごとのパスと内容の SHA-256（Lean のコードがコンパイル中に読むことがあるため）"
   | .specification => "対象の要件体系。要件の識別子と、命題のある条件ごとの命題、命題の文と前提（それが依存する定義を含む）。題名・目的・条件の文・説明と、命題の無い条件は比べない"
   | .schemas => "外部の入力テーブルの、宣言されたスキーマ"
+  | .contracts => "プロジェクトが宣言した外部の処理の契約（条項と、それが依存する定義を含む）"
   | .implementation => "検証対象と、その依存の閉包のすべてのノードの名前・種類・コンパイル済みの SQL・宣言された依存"
   | .proofs => "証拠と、それが挙げる定理（証明の内容を含む）"
   | .projectSemantics => "プロジェクトがビルドされた Flowtract パッケージの形式意味論"
@@ -520,6 +526,7 @@ structure Object where
   files : Except String (List SourceFile)
   specification : Except String (List Spec.ConstInfo × Spec.System)
   schemas : Except String String
+  contracts : Except String String
   implementation : Except String Implementation
   proofs : Except String String
   projectSemantics : Except String String
@@ -544,6 +551,7 @@ def Object.current (sha : ByteArray → String) (o : Object) : Current
   | .specification => o.specification.bind fun x =>
       (Spec.specificationIdentity sha x.1 x.2).elim (.error noSpecificationText) .ok
   | .schemas => o.schemas
+  | .contracts => o.contracts
   | .implementation => o.implementation.map (Implementation.digest sha)
   | .proofs => o.proofs
   | .projectSemantics => o.projectSemantics
@@ -665,13 +673,13 @@ def compiledIsPresent (saved : List SourceFile) (files : Except String (List Sou
 /-- **The present object with what was computed from the compiled project only if that is the
 compilation of the present sources**; otherwise the reason why it is not used.
 
-意味: コンパイル済みのプロジェクトから求めた内容（仕様、スキーマ、証明、意味論）を、それが現在のソースの
+意味: コンパイル済みのプロジェクトから求めた内容（仕様、スキーマ、契約、証明、意味論）を、それが現在のソースの
 ものだと分かっているときだけ使い、分かっていなければ、使わない理由に置き換えた対象。 -/
 def Object.gate (o : Object) (known : Except String Unit) : Object :=
   match known with
   | .ok _ => o
   | .error why =>
-    { o with specification := .error why, schemas := .error why, proofs := .error why
+    { o with specification := .error why, schemas := .error why, contracts := .error why, proofs := .error why
              projectSemantics := .error why }
 
 private theorem gate_ok {sha : ByteArray → String} {saved : Identities} {o : Object}
@@ -758,7 +766,7 @@ private theorem toOption_some {α : Type} {e : Except String α} {v : α} (h : e
   | error _ => cases h
   | ok _ => simp only [Except.toOption, Option.some.injEq] at h; rw [h]
 
-/-- 題名: 2 つの対象が「一致する」なら、要約関数が衝突しない限り、仕様は命題のある条件について表示用の情報を除いて同じで、実装、Lean のソースでないファイル、スキーマ・証明・意味論・解析器の識別も同じである
+/-- 題名: 2 つの対象が「一致する」なら、要約関数が衝突しない限り、仕様は命題のある条件について表示用の情報を除いて同じで、実装、Lean のソースでないファイル、スキーマ・契約・証明・意味論・解析器の識別も同じである
 
 **What "corresponds" means about the two objects.** Let the identifications of the saved result be
 those of the object `a` and the present ones those of `b`. If they correspond, then, unless the
@@ -766,14 +774,14 @@ hash collides on two of the byte strings concerned: the requirement systems are 
 their display data and their conditions without a proposition, with the same content of every statement and assumption they name; the
 implementations are the same (every node with its SQL, kind and dependencies, the input tables);
 the files that are no Lean sources are the same; and the framework, dialect and engine, the
-declared schemas, the proofs, the semantics of the project and of the tool and the analyzer are
+declared schemas, the contracts, the proofs, the semantics of the project and of the tool and the analyzer are
 equal as identified. So leaving out titles and texts opens no way by which the result of one
 object is shown as the result of another. The verdict of a verification is the same for
 requirement systems that differ in their display data only (`Verify.outcome_same_without_display`).
 
 **「一致する」と判定された 2 つの対象は、要約関数が衝突しない限り、題名や説明などの表示用の情報と、命題の無い条件を除いて同じ
 要件体系（文と前提の内容を含む）、同じ実装、同じ「Lean のソースでないファイル」を持ち、フレームワークなどの構成、
-スキーマ、証明、プロジェクトとツールの意味論、解析器の識別も同じである。** 題名や説明を比べないことによって、別の
+スキーマ、契約、証明、プロジェクトとツールの意味論、解析器の識別も同じである。** 題名や説明を比べないことによって、別の
 対象の結果が現在の対象の結果として示されることは無い。
 
 変数:
@@ -787,7 +795,7 @@ theorem corresponds_same_object (sha : ByteArray → String) (a b : Object)
         x.2.formalized.withoutDisplay = y.2.formalized.withoutDisplay ∧ x.2.refs x.1 = y.2.refs y.1) ∧
       (∃ x, a.implementation = .ok x ∧ b.implementation = .ok x) ∧
       (∃ x y, a.files = .ok x ∧ b.files = .ok y ∧ otherFiles x = otherFiles y) ∧
-      ∀ k ∈ [Kind.configuration, .schemas, .proofs, .projectSemantics, .toolSemantics, .analyzer],
+      ∀ k ∈ [Kind.configuration, .schemas, .contracts, .proofs, .projectSemantics, .toolSemantics, .analyzer],
         ∃ v, a.current sha k = .ok v ∧ b.current sha k = .ok v := by
   have key : ∀ k, ∃ v, a.current sha k = .ok v ∧ b.current sha k = .ok v := fun k => by
     obtain ⟨v, -, h1, h2⟩ := (corresponds_iff _ _).1 h k
@@ -875,6 +883,11 @@ theorem files_differ (sha : ByteArray → String) (saved current : Identities)
 
 /-! ## The document -/
 
+/-- 意味: 契約の識別。定数があれば、その文書の要約値。無ければ、契約が宣言されていないことを述べる文。 -/
+def contractsIdentity : Option String → String
+  | some sha => sha
+  | none => "no contracts declared"
+
 /-- The identification of the analyzer this version is pinned to. -/
 def analyzerIdentity : String :=
   GoogleSql.Analyzer.pinned.moduleSha256 ++ " " ++ GoogleSql.Analyzer.pinned.descriptorSha256
@@ -907,13 +920,13 @@ def notice : List String :=
   ["This is a record of one verification, written by `flowtract verify --save-result` for review. It is not a verification: whether it is about the present specification, implementation and proofs is only said by a comparison (`flowtract docs --results`), as of the moment that comparison is made.",
    "It is never a ground of a verification: `flowtract verify` takes no saved result and proves every proposition again.",
    "It proves nothing about who wrote it: anybody can write a file of this form. To check its claims, run `flowtract verify` again on the specification, the compiled artifacts and the proofs.",
-   "It contains the compiled SQL of the target and of its dependency closure with every literal, the names of tables and columns, the texts of the requirements, the names of the nodes of the project that were not analysed and, if there are any, the input data of counterexamples. These can be confidential. Whether the file is kept in a repository, shared or published is decided by whoever saves it."]
+   "It contains the compiled SQL of the target and of its dependency closure with every literal, the names of tables and columns, the texts of the requirements, the names of the nodes of the project that were not analysed, the names of the external functions and models it calls and, if there are any, the data of counterexamples (input rows and assumed answers of external processing). These can be confidential. Whether the file is kept in a repository, shared or published is decided by whoever saves it."]
 
 /-- The warning printed when a result is saved.
 
 意味: 検証結果を保存したときに表示する警告。 -/
 def confidentialityWarning : String :=
-  "the saved result contains the compiled SQL of the target and of its dependency closure with every literal, table and column names, requirement texts, the names of nodes that were not analysed and the data of counterexamples; these can be confidential, and whether the file is committed, shared or published is your decision"
+  "the saved result contains the compiled SQL of the target and of its dependency closure with every literal, table and column names, requirement texts, the names of nodes that were not analysed, the names of external functions and models and the data of counterexamples; these can be confidential, and whether the file is committed, shared or published is your decision"
 
 /-- The nodes of the project outside the closure that the reading does not support, as they
 are saved: their name and the feature. What the project declares there — it can be SQL of
@@ -943,7 +956,7 @@ def document (i : Input) (g : Origin) (r : Report) (x : Implementation)
        ("established", .bool r.established),
        ("exit", nat (Cli.exitCode (.verified r))),
        ("reason", reasonJson (.verified r)),
-       ("message", .str (verifiedHeadline i.translation.target (Summary.of r))),
+       ("message", .str (verifiedHeadline i.translation.target (Summary.of r) (contractsHeadline (contractNames r)))),
        ("identity", identitiesJson ids),
        ("provenance", .obj
          [("toolVersions", .arr (i.toolVersions.map fun v =>
@@ -996,7 +1009,7 @@ def members : List (String × Shape) :=
    ("conditions", .list), ("propositions", .list), ("normalExecution", .objectOrNull),
    ("counterexamples", .list), ("unformalizedConditions", .list), ("assumptions", .object),
    ("closure", .object), ("unmatchedEvidence", .list),
-   ("outsidePremises", .list), ("trustBoundary", .list), ("warnings", .list),
+   ("outsidePremises", .list), ("contracts", .object), ("ordering", .object), ("trustBoundary", .list), ("warnings", .list),
    ("notAnalysed", .list)]
 
 /-- **What is saved has exactly the members the reading expects, in that order.**
@@ -1224,11 +1237,21 @@ def columnsIn (j : Json) (side : String) : Option (Option (List OutputColumn)) :
   | x => do
     let cs ← (← x.items?).mapM fun c => do
       let name ← c.getStr? "name"
-      match ← c.getStr? "type" with
-      | "BOOL" => pure ⟨name, GoogleSql.SqlType.bool⟩
-      | "INT64" => pure ⟨name, GoogleSql.SqlType.int64⟩
-      | _ => none
+      match c.get? "typeStructure" with
+      | some t => pure ⟨name, ← (Translate.typeOfJson Schema.maxDepth t).toOption⟩
+      | none => do
+        let t ← c.getStr? "type"
+        pure ⟨name, ← Translate.simpleTypes.find? (·.text == t)⟩
     pure (some cs)
+
+/-- 意味: 保存した文書が述べる、結果が頼る契約の名前。 -/
+def contractsIn (j : Json) : Option (List String) := do (← (← j.get? "contracts").get? "used").strs?
+
+/-- 意味: 保存した文書の前提の行のうち、出どころが契約であるものの名前。 -/
+def contractRowsIn (j : Json) : List String :=
+  ["needingOutsideConfirmation", "unusedInThisRun", "undetermined"].flatMap fun k =>
+    ((((j.get? "assumptions").bind (·.get? k)).bind Json.items?).getD []).filterMap fun x =>
+      if x.getStr? "origin" == some (originName .contract) then x.getStr? "name" else none
 
 /-- **The summary a document states** (`Verify.Summary`): its conditions, and the rows of its
 propositions followed by the row of normal execution, as in a report.
@@ -1253,12 +1276,13 @@ verification is established, the exit code, the reason and the first line from i
 and its target; the notice and the trust statements are those of this version.
 
 意味: 文書の残りの内容から計算した、文書が持つべき項目の値。成立したか、終了コード、理由、最初の行は、
-要約と対象から計算する。読み手への注意と信頼境界の文は、この版の決まった文である。 -/
+要約と対象と、結果が頼る契約から計算する。読み手への注意と信頼境界の文は、この版の決まった文である。 -/
 def expected (j : Json) : Option (List (String × Json)) := do
   let target ← j.getStr? "target"
   let s ← summaryIn j
+  let contracts ← contractsIn j
   pure [("established", .bool s.established), ("exit", nat s.exitCode),
-    ("reason", verifiedReason s), ("message", .str (verifiedHeadline target s)),
+    ("reason", verifiedReason s), ("message", .str (verifiedHeadline target s (contractsHeadline contracts))),
     ("outputColumns", outputColumnsJson (← columnsIn j "stated") (← columnsIn j "sql")),
     ("notice", strs notice), ("trustBoundary", strs (Translate.trustStatements ++ trustStatements))]
 
@@ -1304,17 +1328,18 @@ def sameJson (a b : Json) : Bool := renderJson (canonical a) == renderJson (cano
 
 /-- **The document does not contradict itself**, as far as this is checked: every member of
 `expected` is written as it is computed from the rest (`sameJson`: the order of the members
-of an object apart), and a document that says
+of an object apart), the contracts it says the results rest on are those among its assumptions, and a document that says
 "established" states every proposition and normal execution as proved and no
 counterexample.
 
 意味: 文書が自分自身と矛盾しない（確かめる範囲で）。`expected` のどの項目も、残りの内容から計算した
-とおりに書かれていて、「成立」と書いた文書では、どの命題も正常実行も証明済みで、反例が無い。 -/
+とおりに書かれていて、結果が頼る契約の一覧が、前提の行のうち契約であるものと一致し、「成立」と書いた文書では、どの命題も正常実行も証明済みで、反例が無い。 -/
 def consistent (j : Json) : Bool :=
   match expected j with
   | none => false
   | some fs =>
     (fs.all fun m => ((j.get? m.1).map (sameJson m.2)) == some true) &&
+      ((contractsIn j).getD []).all (contractRowsIn j).contains && (contractRowsIn j).all ((contractsIn j).getD []).contains &&
       (match j.get? "established" with
         | some (.bool true) => rowsProved j
         | _ => true)
@@ -1468,7 +1493,7 @@ theorem consistent_expected (j : Json) (h : consistent j = true) :
   · rename_i fs he
     refine ⟨fs, he, fun m hm => ?_⟩
     simp only [Bool.and_eq_true, List.all_eq_true] at h
-    have hm' := h.1 m hm
+    have hm' := h.1.1.1 m hm
     cases hv : j.get? m.1 with
     | none => simp [hv] at hm'
     | some v => exact ⟨v, rfl, by simpa [hv] using hm'⟩

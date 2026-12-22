@@ -1197,7 +1197,10 @@ def itemsJson (i : Input) (r : Report) (k : ItemKind) : Json :=
 def columnListJson : Option (List OutputColumn) → Json
   | none => .null
   | some cs => .arr (cs.zipIdx.map fun (c, k) =>
-      .obj [("position", nat k), ("name", .str c.name), ("type", .str (c.type.text))])
+      .obj ([("position", nat k), ("name", .str c.name), ("type", .str (c.type.text))] ++
+      (match c.type with
+        | .array _ | .struct _ => [("typeStructure", Translate.typeJson c.type)]
+        | _ => [])))
 
 /-- **The output columns of the final table, as a member of the report**: the stated ones, those of
 the SQL, whether they agree (`null` when one of the two is not known), and every difference.
