@@ -698,14 +698,17 @@ identifiers of propositions, which authors wrote. -/
 def checkEnd (p : Plan) (artifact target : String) (o : Cli.Outcome) (problems : List String)
     (evidence : List Adapter.Json) (confirmed : List String := []) (notes : List String := [])
     (more : List (String × Adapter.Json) := []) : End :=
+  -- as many problems as are listed (a proposition whose columns differ too has one line); none stays none
+  let shown : Cli.Outcome := match o with
+    | .checked (n + 1) => .checked (if problems.isEmpty && confirmed.isEmpty then n + 1 else problems.length + confirmed.length)
+    | o => o
   let message :=
-    match o with
+    match shown with
     | .checked 0 =>
       "CHECKED (" ++ artifact ++ "): no problem found. NO VERIFICATION WAS PERFORMED OR ESTABLISHED BY THIS CHECK; `flowtract verify` decides."
     | .checked n =>
       "CHECKED (" ++ artifact ++ "): " ++
-        -- as many as are listed (a proposition whose columns differ too has one line)
-        toString (if problems.isEmpty && confirmed.isEmpty then n else problems.length + confirmed.length) ++ " problem(s)" ++
+        toString n ++ " problem(s)" ++
         (if confirmed.isEmpty then "" else ", of which " ++ toString confirmed.length ++
           " confirmed counterexample(s): that evidence is in order and shows that a goal does not hold") ++
         ". NO VERIFICATION WAS PERFORMED OR ESTABLISHED."
@@ -713,7 +716,7 @@ def checkEnd (p : Plan) (artifact target : String) (o : Cli.Outcome) (problems :
   let doc : Adapter.Json :=
     .obj ([("schema", .str checkFormat), ("message", .str message), ("verification", .str "none"),
       ("artifact", .str artifact), ("target", .str target), ("exit", nat (Cli.exitCode o)),
-      ("reason", Verify.reasonJson o), ("problems", strs problems),
+      ("reason", Verify.reasonJson shown), ("problems", strs problems),
       ("confirmedCounterexamples", strs confirmed), ("evidence", .arr evidence), ("notes", strs notes)] ++ more)
   match p.format with
   | .json => { exit := Cli.exitCode o, stdout := Verify.renderDocument doc, stderr := firstLine message ++ "\n" }
@@ -980,7 +983,7 @@ def goalsStep (p : Plan) (doc : StepDoc) (t : Translation) : IO Json := do
     { translation := t, dialect := "", engine := "", system := s, evidence := [], consts := []
       specDigest := "", facts := [], certificates := ⟨.no, .no, .no⟩
       projectSemantics := "", toolSemantics := "", toolVersions := [] }
-  return answer (firstLine (Verify.goalsModuleText (← goalsOnDisk cfg i)))
+  return answer (firstLine (Verify.goalsModuleText false (← goalsOnDisk cfg i)))
 
 /-- The run after the translation (if any): everything read from the project. -/
 def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translation)

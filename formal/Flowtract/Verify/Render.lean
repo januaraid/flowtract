@@ -1502,25 +1502,31 @@ def differenceShown (a b : String) : String :=
   "`" ++ cut a ++ "`; this run: `" ++ cut b ++ "`"
 
 /-- 意味: プロジェクトに在る証明目標のモジュールが、今回の実行のものかどうかを述べる文。違えば、最初の
-違いと、することを書く。 -/
-def goalsModuleText : Option GoalsOnDisk → String
+違いと、することを書く。`columnsFirst` は、出力の列も違うので、先に列を直すかどうか。 -/
+def goalsModuleText (columnsFirst : Bool := false) : Option GoalsOnDisk → String
   | none => "The goals module that flowtract.toml names is not among the sources of the project."
   | some ⟨m, none⟩ => "The goals module `" ++ m ++ "` of the project is the one this run generates."
   | some ⟨m, some (n, a, b)⟩ =>
     "STALE GOALS: the goals module `" ++ m ++ "` of the project is not the one this run generates. First difference, line " ++
       toString n ++ ": in the project " ++ differenceShown a b ++
-      ". The compiled SQL, the requirement system, the declared schemas or the version of Flowtract changed since it was generated, or it was edited. Run `flowtract instruct --task prove` with the pipeline options of this run and `--out <the directory of that module>`, then adapt the proofs to the new goals"
+      ". The compiled SQL, the requirement system, the declared schemas or the version of Flowtract changed since it was generated, or it was edited. " ++
+      (if columnsFirst then "First correct the output columns, which differ too (the SQL, or the stated columns if they are wrong). Then run" else "Run") ++
+      " `flowtract instruct --task prove` with the pipeline options of this run and `--out <the directory of that module>`, then adapt the proofs whose goals changed"
 
 /-- 意味: 比べた結果、プロジェクトの証明目標のモジュールが今回のものと違うか。 -/
 def staleGoals (i : Input) : Bool := (i.aids.goals.bind (·.difference)).isSome
 
-/-- 意味: 目標が述べる要件の文を持つ命題の名前（「R-01.positive の目標」と補うため）。無ければ空。 -/
+/-- 意味: 目標が述べる要件の文を持つ命題の名前（「R-01.positive の目標」と補うため。同じ文を
+持つものはすべて）。無ければ空。 -/
 def goalOwner (i : Input) (g : GoalTerm) : String :=
-  let owner : Option Spec.Proposition := match g with
-    | .post s _ | .success s _ => i.system.propositions.find? (·.statement == s)
-    | .run _ => i.system.runProposition
-    | _ => none
-  (owner.map fun p => " (the goal of " ++ p.id ++ ")").getD ""
+  let owners : List Spec.Proposition := match g with
+    | .post s _ | .success s _ => i.system.propositions.filter (·.statement == s)
+    | .run _ => i.system.runProposition.toList
+    | _ => []
+  if owners.isEmpty then "" else " (the goal of " ++ ", ".intercalate (owners.map (·.id)) ++ ")"
+
+/-- 意味: 前提の並びだけが違う目標に添える文。どの役割の定理にも当てはまる。 -/
+def sameAssumptions : String := ". The list of assumptions has to be exactly the one of the goal, in that order"
 
 /-- Why a theorem the kernel accepted is not a proof of its goal, as far as the type of the
 theorem was read (`Aids.states`).
@@ -1535,11 +1541,10 @@ def mismatchText (i : Input) (f : TheoremFact) : String :=
         (if staleGoals i then "the goals module is stale" else "the model its type names is not the one this run generates") ++ ")"
     else "it states " ++ GoalTerm.lean g ++ goalOwner i g ++ "; the goal is " ++ GoalTerm.lean f.goal ++
       (match g, f.goal with
-        | .post s _, .post s' _ | .success s _, .success s' _ =>
-          if s == s' then ". The assumptions have to be the ones `used` of the evidence names, in that order" else ""
-        | .run _, .run _ => ". The assumptions have to be the ones `used` of the evidence names, in that order"
-        | .sat _, .sat _ => ". `witness` is about all assumptions stated for the proposition: the common ones, then its own, in the order of the requirement system"
-        | _, _ => "")
+        | .post s _, .post s' _ | .success s _, .success s' _ => if s == s' then sameAssumptions else ""
+        | .run _, .run _ | .sat _, .sat _ => sameAssumptions
+        | _, _ => "") ++
+      ". Whether its model is the one of this run was not compared"
   | none => "its type was not recognised as a goal (Flowtract.Verify.postGoal, successGoal, runGoal, satGoal); the goal is " ++
       GoalTerm.lean f.goal
 
@@ -1553,14 +1558,20 @@ def anyOtherGoal (i : Input) : Bool :=
         else f.proof :: f.witness :: f.usedWitness.toList).any (·.otherGoal)
     | none => false
 
-/-- What is said once about the theorems that do not prove their goals; empty when there is none.
+/-- 意味: 仕様が述べる出力の列と SQL の出力の列に、名前・型・数のどれかの違いがあるか。 -/
+def columnsDiffer (i : Input) : Bool :=
+  match i.system.outputColumns i.consts, outputColumnsOf i.translation i.translation.target with
+  | some s, some a => columnDifferences s a != []
+  | _, _ => false
 
-意味: 目標の証明でない定理があるときに、1 度だけ述べる文。無ければ空。 -/
+/-- What is said once about the goals module and the theorems that do not prove their goals; empty when the
+module is the one of this run and there is no such theorem.
+
+意味: 証明目標のモジュールが古いとき（いつも）と、目標の証明でない定理があるときに、1 度だけ述べる文。どちらも
+無ければ空。 -/
 def goalsNotes (i : Input) : List String :=
-  if anyOtherGoal i then
-    [goalsModuleText i.aids.goals,
-     "If a goal of this run does not hold, write a counterexample instead of a proof."]
-  else []
+  (if staleGoals i || anyOtherGoal i then [goalsModuleText (columnsDiffer i) i.aids.goals] else []) ++
+  (if anyOtherGoal i then ["If a goal of this run does not hold, write a counterexample instead of a proof."] else [])
 
 /-- What the fact table says is wrong with one named theorem, in words; empty when the
 theorem is accepted for its goal and depends on allowed axioms only.
@@ -1577,9 +1588,9 @@ def factProblems (i : Input) (role : String) (f : TheoremFact) : List String :=
       | .failed d => [role ++ " " ++ name ++ ": the check gave no answer (" ++ d ++ ")"]) ++
     (match f.replayed, f.typeMatches with
       | .yes, .no =>
-        -- the right goal for another model, while the SQL gives other columns: the columns are the cause, said
-        -- once elsewhere; every other fault of the theorem is named
-        if columnsUnusable i && i.aids.states.lookup f.name = some f.goal then [] else
+        -- the right goal for another model, while the goals module is stale and the SQL gives other columns: both
+        -- causes are said once elsewhere; every other fault of the theorem is named
+        if columnsUnusable i && staleGoals i && i.aids.states.lookup f.name = some f.goal then [] else
         [role ++ " " ++ name ++ " does not prove the goal of this run: " ++ mismatchText i f]
       | .yes, .failed d => [role ++ " " ++ name ++ ": the comparison of its type with the goal gave no answer (" ++ d ++ ")"]
       | _, _ => []) ++
@@ -1926,7 +1937,7 @@ def reportLines (i : Input) (g : Origin) (o : Cli.Outcome) : List String :=
      "Semantics digest: project " ++ i.projectSemantics ++ ", tool " ++ i.toolSemantics,
      "Tools: " ++ ", ".intercalate (i.toolVersions.map fun v => v.1 ++ " " ++ v.2), ""] ++
     (match o, goalsNotes i with
-      | .verified _, x :: xs => "Theorems that do not prove the goals of this run:" :: bullet (x :: xs) ++ [""]
+      | .verified _, x :: xs => "The goals module of the project:" :: bullet (x :: xs) ++ [""]
       | _, _ => [])
   let body :=
     match o with

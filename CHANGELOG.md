@@ -24,17 +24,18 @@ correctness or about an approval.
   reported and tells five kinds of premise apart.
 - **`verify` and `check --artifact proof` say once, and first, when the project's goals module is
   not the one of the run** (`STALE GOALS`, with the first line that differs and what to run), also
-  when the proofs do not compile. For a theorem that does not prove its goal they say what it states:
+  when the proofs do not compile or no evidence is given. For a theorem that does not prove its goal they say what it states:
   the same goal for another model, or the goal of another proposition. Where only the names of the
   output columns differ, they say that the proofs were accepted. The JSON documents have the new
   members `goalsModule` and, for `check`, `notes`. Verdicts and exit codes are as before.
 - Refusals say what to do: `a AND b AND c` (two operands are read: use parentheses), dbt results
-  compiled with `--no-introspect`, a table that depends on an assertion.
+  compiled with `--no-introspect`, a table that depends on an assertion (and what is lost
+  without that dependency).
 - The rules for external AI say more: contradicting documents, witnesses of satisfiability with rows,
   several proposals for the SQL, usage scenes when nobody can be asked, identifiers of retired
   requirements, the built copy to keep before a change.
-- `quality.json` lists words that contain a negation or a quantity (`ない`, `すべて`) in the class
-  `confirm` and no longer in `metadata`: they stay when the definition says so.
+- `quality.json` lists words that contain a negation or a quantity (`ない`, `すべて`) as
+  `notable-word` in the class `confirm` and no longer in `metadata`: they stay when the definition says so.
 - The archive has the two user guides (`docs/`, in Japanese).
 - The semantics digest differs, so a result saved by an earlier build has to be made again.
 
