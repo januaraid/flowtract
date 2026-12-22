@@ -1,5 +1,5 @@
 import Flowtract.GoogleSql.Resolved.Preserve
-import Flowtract.Pipeline
+import Flowtract.Old.Pipeline
 import Flowtract.GoogleSql.Typing
 
 /-!
@@ -21,11 +21,11 @@ the meaning of the converted query. This file lifts it to a dependency closure o
   the second half of this file (`Stmt`, `RunClosureStmts`, `closureStmtsSem`): a statement
   that creates a view evaluates nothing, and a statement that scans a view evaluates the
   statement of the view at that moment (`stmtWithViews`). **`stmtWithViews`,
-  `RunClosureStmts` and `closureStmtsSem` are the definitions of `Pipeline.withViews`,
-  `Pipeline.RunClosure` and `Pipeline.closureSem` written again on resolved statements,
+  `RunClosureStmts` and `closureStmtsSem` are the definitions of `Old.Pipeline.withViews`,
+  `Old.Pipeline.RunClosure` and `Old.Pipeline.closureSem` written again on resolved statements,
   by construction** (the same case split, the same treatment of a reader of a view,
   every outcome permitted on both sides for a view target over a table).
-* **The pipeline model** (`Pipeline.dagSem` with `Pipeline.nodeSem`) of the converted
+* **The pipeline model** (`Old.Pipeline.dagSem` with `Old.Pipeline.nodeSem`) of the converted
   queries, each as a node created by replacement (`NodeProgram.table`), over the value
   model of the database (`GoogleSql.Resolved.erase`).
 
@@ -41,7 +41,7 @@ the meaning of the converted query. This file lifts it to a dependency closure o
   sides (every node a table).
 * `translate_closure_sound` — the same for a closure of tables and logical views: the
   statements with `CREATE VIEW` evaluating nothing (`closureStmtsSem`) against
-  `Pipeline.closureSem` of the converted queries. Additional premise: every statement
+  `Old.Pipeline.closureSem` of the converted queries. Additional premise: every statement
   scans every table it was converted against. For a view target whose closure contains a
   table both sides permit every outcome (no meaning is claimed; `Translate.step` refuses
   that shape). **What this theorem checks and what it does not**: it checks the
@@ -51,7 +51,7 @@ the meaning of the converted query. This file lifts it to a dependency closure o
   orchestrate views by the same definition, so a mistake in how a reader of a view is
   treated would sit on both sides and the theorem could not see it (the independent
   review of E3 found one: failures of the reader's expressions on rows a view's filter
-  drops were forbidden on both sides; `Pipeline.withViews` now permits them). That the
+  drops were forbidden on both sides; `Old.Pipeline.withViews` now permits them). That the
   engine treats a reader of a view this way is a trust boundary
   (`Flowtract.TrustBoundary`).
 
@@ -62,7 +62,7 @@ the meaning of the converted query. This file lifts it to a dependency closure o
    the nodes before it, the latter with the derived columns of their own translation
    (`internalTable`, `GoogleSql.Resolved.derivedColumns`).
 2. The names of the sources and of the nodes are pairwise different.
-3. The model is well typed as a whole (`Pipeline.typeDag`, under the model schemas of the
+3. The model is well typed as a whole (`Old.Pipeline.typeDag`, under the model schemas of the
    sources) and the registry is consistent.
 4. The input database conforms to the declared schemas of the sources
    (`GoogleSql.Resolved.FullConforms`): the outside premise in the form of the model.
@@ -80,7 +80,7 @@ the meaning of the converted query. This file lifts it to a dependency closure o
   failure of its reader, which is narrower than what BigQuery was observed to do (it may
   not evaluate a failing expression the reader does not need). The theorem holds for them
   as a statement about the two definitions; the product refuses them
-  (`Pipeline.inexactView?`), so nothing is claimed about BigQuery for such a view.
+  (`Old.Pipeline.inexactView?`), so nothing is claimed about BigQuery for such a view.
 * That the treatment of a reader of a view (`stmtWithViews`: the view first, then the
   reader; in addition a failure when the reader fails on the rows of the view without
   the filters of the views) is what BigQuery does: the same definition stands on both
@@ -101,7 +101,7 @@ variable {U : Type}
 statement `convert` accepts, the meaning the pipeline model gives to the node defined by
 the converted query, on the value model of a conforming database, allows exactly the
 results the resolved statement allows on that database. A supporting theorem: it is
-`GoogleSql.Resolved.convert_preserves` read through the definition of `Pipeline.nodeSem` for a node
+`GoogleSql.Resolved.convert_preserves` read through the definition of `Old.Pipeline.nodeSem` for a node
 without an incremental declaration.
 
 変数:
@@ -116,9 +116,9 @@ theorem translate_node_sound (env : Env) {schemas : List Schema.Table} {r : Goog
     {q : GoogleSql.Query} (n : String) (db : GoogleSql.Resolved.FullDb U) (hc : GoogleSql.Resolved.convert schemas r = .ok q)
     (hdb : GoogleSql.Resolved.FullConforms schemas db) (o : Outcome Table) :
     r.sem env db o ↔
-      Pipeline.nodeSem (GoogleSql.srcSem env) n (Pipeline.NodeProgram.table q)
+      Old.Pipeline.nodeSem (GoogleSql.srcSem env) n (Old.Pipeline.NodeProgram.table q)
         (GoogleSql.Resolved.erase (GoogleSql.Resolved.layoutOf schemas) db) o := by
-  simpa [Pipeline.nodeSem, Pipeline.NodeProgram.table] using
+  simpa [Old.Pipeline.nodeSem, Old.Pipeline.NodeProgram.table] using
     GoogleSql.Resolved.convert_preserves env db hc hdb o
 
 /-! ## The rows of a successful result -/
@@ -311,7 +311,7 @@ def eraseOutcome (L : Layout) : Outcome (FullDb U) → Outcome Database
 `raw.orders` から得られる `mart.valid_orders` の内容。 -/
 def stmtsSem (env : Env) (L : Layout) (stmts : List (String × QueryStmt)) (target : String) :
     Semantics (FullDb U) Table :=
-  fun db o => ∃ o', RunStmts env stmts db o' ∧ Pipeline.output target (eraseOutcome L o') = o
+  fun db o => ∃ o', RunStmts env stmts db o' ∧ Old.Pipeline.output target (eraseOutcome L o') = o
 
 theorem runStmts_cons_iff (env : Env) (n : String) (r : QueryStmt)
     (rest : List (String × QueryStmt)) (db : FullDb U) (o : Outcome (FullDb U)) :
@@ -329,8 +329,8 @@ theorem runStmts_cons_iff (env : Env) (n : String) (r : QueryStmt)
 
 theorem runDag_cons_iff {α : Type} (sem : String → α → Semantics Database Table) (n : String)
     (a : α) (rest : List (String × α)) (db : Database) (o : Outcome Database) :
-    Pipeline.RunDag sem ((n, a) :: rest) db o ↔
-      (∃ t, sem n a db (.success t) ∧ Pipeline.RunDag sem rest (Pipeline.setTable db n t) o) ∨
+    Old.Pipeline.RunDag sem ((n, a) :: rest) db o ↔
+      (∃ t, sem n a db (.success t) ∧ Old.Pipeline.RunDag sem rest (Old.Pipeline.setTable db n t) o) ∨
         (o = .failure ∧ sem n a db .failure) ∨ (o = .divergence ∧ sem n a db .divergence) := by
   constructor
   · intro h
@@ -375,15 +375,15 @@ def stmts (items : List Item) : List (String × QueryStmt) := items.map fun it =
 
 /-- 意味: 変換した閉包の、パイプラインの形式モデル。どのノードも、変換後のクエリによる全件置換の
 ノードである。 -/
-def model (items : List Item) : List (String × Pipeline.NodeProgram Query) :=
-  items.map fun it => (it.name, Pipeline.NodeProgram.table it.query)
+def model (items : List Item) : List (String × Old.Pipeline.NodeProgram Query) :=
+  items.map fun it => (it.name, Old.Pipeline.NodeProgram.table it.query)
 
 /-- 意味: 入力のテーブルの宣言と、変換したノードのテーブルの宣言（導出した列）を並べたもの。 -/
 def schemasAfter (sources : List Schema.Table) (items : List Item) : List Schema.Table :=
   sources ++ items.map Item.table
 
 /-- 意味: 宣言の一覧が与える、値のモデルのカタログ（テーブル名から、値のモデルの列の型）。 -/
-def catalogOf (schemas : List Schema.Table) : Pipeline.Catalog :=
+def catalogOf (schemas : List Schema.Table) : Old.Pipeline.Catalog :=
   fun name => (schemas.find? (·.table == name)).map (·.modelSchema)
 
 /-- 意味: ノードの並びが、宣言 `S`（入力のテーブルと、それより前のノードのテーブル）のもとで
@@ -439,12 +439,12 @@ theorem find_append_right {S T : List Schema.Table} {name : String}
 database: the table of a translated node keeps every column. -/
 theorem erase_setFull (L : Layout) (db : FullDb U) (n : String) (w : Nat) (t : Table)
     (hL : L.find n = some (List.range' 0 w)) (ht : ∀ r ∈ t, r.length = w) :
-    erase L (setFull db n t) = Pipeline.setTable (erase L db) n t := by
+    erase L (setFull db n t) = Old.Pipeline.setTable (erase L db) n t := by
   funext x
   by_cases hx : x = n
   · subst hx
-    simp [erase, setFull, Pipeline.setTable, hL, eraseRows_fullRows w t ht]
-  · simp [erase, setFull, Pipeline.setTable, hx]
+    simp [erase, setFull, Old.Pipeline.setTable, hL, eraseRows_fullRows w t ht]
+  · simp [erase, setFull, Old.Pipeline.setTable, hx]
 
 section Lifting
 
@@ -459,13 +459,13 @@ theorem node_step (hg : env.reg.Consistent) (S : List Schema.Table) (it : Item)
     (htab : ∀ t ∈ it.tables, S.find? (·.table == t.table) = some t)
     (hconv : GoogleSql.Resolved.convert it.tables it.stmt = .ok it.query)
     (hder : GoogleSql.Resolved.derivedColumns it.stmt = .ok it.columns)
-    (os : GoogleSql.Schema) (hty : Pipeline.typeQ env.reg (catalogOf S) it.query = some os)
+    (os : GoogleSql.Schema) (hty : Old.Pipeline.typeQ env.reg (catalogOf S) it.query = some os)
     (hdb : FullConforms S db) :
     let L := layoutOf (schemasAfter S (it :: rest))
     os = it.columns.map (·.type) ∧
     (∀ o, it.stmt.sem env db o ↔ GoogleSql.srcSem env it.query (erase L db) o) ∧
     ∀ t, it.stmt.sem env db (.success t) →
-      erase L (setFull db it.name t) = Pipeline.setTable (erase L db) it.name t ∧
+      erase L (setFull db it.name t) = Old.Pipeline.setTable (erase L db) it.name t ∧
         FullConforms (S ++ [it.table]) (setFull db it.name t) := by
   intro L
   obtain ⟨hof, t₀, ht₀⟩ := convert_source hconv
@@ -487,7 +487,7 @@ theorem node_step (hg : env.reg.Consistent) (S : List Schema.Table) (it : Item)
   have hcat : catalogOf S it.query.source = some t₀.modelSchema := by
     simp [catalogOf, hS]
   have hout : it.query.outSchema env.reg t₀.modelSchema = some os := by
-    unfold Pipeline.typeQ at hty
+    unfold Old.Pipeline.typeQ at hty
     simp only [hcat] at hty
     by_cases hf : it.query.filter.typeOf env.reg t₀.modelSchema = some .bool
     · simpa [hf] using hty
@@ -534,16 +534,16 @@ theorem catalogOf_append (S : List Schema.Table) (it : Item) (hname : it.name �
   funext x
   by_cases hx : x = it.name
   · subst hx
-    simp [catalogOf, Pipeline.Catalog.set, find_append_right hname, Item.table, internalTable,
+    simp [catalogOf, Old.Pipeline.Catalog.set, find_append_right hname, Item.table, internalTable,
       ← internalTable_modelSchema it.name it.columns]
   · have hno : ([it.table].find? (·.table == x)) = none := by
       simp [Item.table, internalTable, Ne.symm hx]
-    simp [catalogOf, Pipeline.Catalog.set, hx, List.find?_append, hno]
+    simp [catalogOf, Old.Pipeline.Catalog.set, hx, List.find?_append, hno]
 
-/-- The node meaning used for the translated model: `Pipeline.nodeSem` over the meaning of
+/-- The node meaning used for the translated model: `Old.Pipeline.nodeSem` over the meaning of
 queries. -/
-abbrev nodeMeaning (env : Env) : String → Pipeline.NodeProgram Query → Semantics Database Table :=
-  fun n P => Pipeline.nodeSem (GoogleSql.srcSem env) n P
+abbrev nodeMeaning (env : Env) : String → Old.Pipeline.NodeProgram Query → Semantics Database Table :=
+  fun n P => Old.Pipeline.nodeSem (GoogleSql.srcSem env) n P
 
 /-- 題名: 登録簿が整合しているとき、名前が重複せず、変換に通り、型の付く全件置換のノードの並びでは、宣言に合う入力で、文の並びの実行の結果とモデルでの実行の結果が、値のモデルに直して互いに対応する
 
@@ -563,12 +563,12 @@ abbrev nodeMeaning (env : Env) : String → Pipeline.NodeProgram Query → Seman
 * `O` — モデルでの実行の結果。例: 値のモデルのデータベースでの成功 -/
 theorem run_translated (hg : env.reg.Consistent) : ∀ (items : List Item) (S : List Schema.Table)
     (db : FullDb U), (S.map (·.table) ++ items.map (·.name)).Nodup → Translated S items →
-    (Pipeline.typeDag env.reg (catalogOf S) (model items)).isSome → FullConforms S db →
+    (Old.Pipeline.typeDag env.reg (catalogOf S) (model items)).isSome → FullConforms S db →
     (∀ o', RunStmts env (stmts items) db o' →
-      Pipeline.RunDag (nodeMeaning env) (model items)
+      Old.Pipeline.RunDag (nodeMeaning env) (model items)
         (erase (layoutOf (schemasAfter S items)) db)
         (eraseOutcome (layoutOf (schemasAfter S items)) o')) ∧
-    (∀ O, Pipeline.RunDag (nodeMeaning env) (model items)
+    (∀ O, Old.Pipeline.RunDag (nodeMeaning env) (model items)
         (erase (layoutOf (schemasAfter S items)) db) O →
       ∃ o', RunStmts env (stmts items) db o' ∧
         eraseOutcome (layoutOf (schemasAfter S items)) o' = O)
@@ -586,16 +586,16 @@ theorem run_translated (hg : env.reg.Consistent) : ∀ (items : List Item) (S : 
     have hname : it.name ∉ S.map (·.table) := by
       intro hmem
       exact (List.nodup_append.1 hnd).2.2 _ hmem _ (by simp) rfl
-    obtain ⟨os, hq, htyRest⟩ : ∃ os, Pipeline.typeQ env.reg (catalogOf S) it.query = some os ∧
-        (Pipeline.typeDag env.reg ((catalogOf S).set it.name os) (model rest)).isSome := by
-      simp only [model, List.map_cons, Pipeline.typeDag, Pipeline.NodeProgram.table] at hty
-      cases hq : Pipeline.typeQ env.reg (catalogOf S) it.query with
+    obtain ⟨os, hq, htyRest⟩ : ∃ os, Old.Pipeline.typeQ env.reg (catalogOf S) it.query = some os ∧
+        (Old.Pipeline.typeDag env.reg ((catalogOf S).set it.name os) (model rest)).isSome := by
+      simp only [model, List.map_cons, Old.Pipeline.typeDag, Old.Pipeline.NodeProgram.table] at hty
+      cases hq : Old.Pipeline.typeQ env.reg (catalogOf S) it.query with
       | none => simp [hq] at hty
-      | some os => exact ⟨os, rfl, by simpa [hq, model, Pipeline.NodeProgram.table] using hty⟩
+      | some os => exact ⟨os, rfl, by simpa [hq, model, Old.Pipeline.NodeProgram.table] using hty⟩
     obtain ⟨hos, hiff, hsucc⟩ := node_step hg S it rest db hnd htab hconv hder os hq hdb
     have hnd' : ((S ++ [it.table]).map (·.table) ++ rest.map (·.name)).Nodup := by
       simpa [Item.table, internalTable, List.append_assoc] using hnd
-    have htyRest' : (Pipeline.typeDag env.reg (catalogOf (S ++ [it.table])) (model rest)).isSome := by
+    have htyRest' : (Old.Pipeline.typeDag env.reg (catalogOf (S ++ [it.table])) (model rest)).isSome := by
       rw [catalogOf_append S it hname, ← hos]
       exact htyRest
     have ih := fun t (hsem : it.stmt.sem env db (.success t)) =>
@@ -603,7 +603,7 @@ theorem run_translated (hg : env.reg.Consistent) : ∀ (items : List Item) (S : 
         (hsucc t hsem).2
     simp only [← schemasAfter_cons] at ih
     have hmodel : model (it :: rest) =
-        (it.name, Pipeline.NodeProgram.table it.query) :: model rest := rfl
+        (it.name, Old.Pipeline.NodeProgram.table it.query) :: model rest := rfl
     have hstmts : stmts (it :: rest) = (it.name, it.stmt) :: stmts rest := rfl
     constructor
     · intro o' h
@@ -630,7 +630,7 @@ theorem run_translated (hg : env.reg.Consistent) : ∀ (items : List Item) (S : 
 （全件置換のノードだけの閉包について、下の前提のもとで）。** 対象のテーブルについて、解決済みの
 文の並びを、宣言されたすべての列を持つデータベースの上で実行して得られる結果（`stmtsSem`。値の
 モデルで取り出したもの）と、変換後のクエリの並びの、パイプラインの形式モデルでの意味
-（`Pipeline.dagSem`。値のモデルに直したデータベースの上）が許す結果は、成功・失敗・終わらないの
+（`Old.Pipeline.dagSem`。値のモデルに直したデータベースの上）が許す結果は、成功・失敗・終わらないの
 どれについても同じである。
 
 前提（この定理は確かめない。仮定として受け取る）:
@@ -656,10 +656,10 @@ theorem translate_dag_sound (hg : env.reg.Consistent) (sources : List Schema.Tab
     (items : List Item) (target : String)
     (hnd : (sources.map (·.table) ++ items.map (·.name)).Nodup)
     (htr : Translated sources items)
-    (hty : (Pipeline.typeDag env.reg (catalogOf sources) (model items)).isSome)
+    (hty : (Old.Pipeline.typeDag env.reg (catalogOf sources) (model items)).isSome)
     (db : FullDb U) (hdb : FullConforms sources db) (o : Outcome Table) :
     stmtsSem env (layoutOf (schemasAfter sources items)) (stmts items) target db o ↔
-      Pipeline.dagSem (nodeMeaning env) (model items) target
+      Old.Pipeline.dagSem (nodeMeaning env) (model items) target
         (erase (layoutOf (schemasAfter sources items)) db) o := by
   obtain ⟨h1, h2⟩ := run_translated hg items sources db hnd htr hty hdb
   constructor
@@ -674,7 +674,7 @@ end Lifting
 /-! ## Tables and logical views: the statements
 
 The statements of a closure in which tables and logical views are told apart. This is the
-statement side of `Pipeline.closureSem`; it is written on the meaning of one resolved
+statement side of `Old.Pipeline.closureSem`; it is written on the meaning of one resolved
 statement (`GoogleSql.Resolved.QueryStmt.sem`) and mentions neither the converted queries nor the
 pipeline model.
 
@@ -722,7 +722,7 @@ def unfilteredScan : GoogleSql.Resolved.Scan → GoogleSql.Resolved.Scan
 
 /-- 意味: 解決済みの文から、WHERE の絞り込みを外したもの（出力の列は同じ）。ビューの文について、
 「ビューの絞り込みで落ちる行も含めた、ビューの行」を表すのに使う（`stmtWithViews`）。モデルの側の
-`Pipeline.queryUnfiltered` に当たる（`convert_unfiltered`）。
+`Old.Pipeline.queryUnfiltered` に当たる（`convert_unfiltered`）。
 
 例: `SELECT order_id FROM raw.orders WHERE NOT is_cancelled` の文は、`SELECT order_id FROM
 raw.orders` の文になる。 -/
@@ -733,7 +733,7 @@ def unfilteredStmtViews (views : List (String × QueryStmt)) : List (String × Q
   views.map fun x => (x.1, unfilteredStmt x.2)
 
 /-- **A resolved statement evaluated after the views it scans, each view evaluated as
-written.** The statement side of `Pipeline.readViews`: one part of the meaning of a
+written.** The statement side of `Old.Pipeline.readViews`: one part of the meaning of a
 reader of views (`stmtWithViews`), not the whole of it.
 
 意味: ビューの文を、書かれたとおりに先に評価してから、解決済みの文を評価したときの結果。`views` は、
@@ -767,7 +767,7 @@ statement fails on the rows the view has when no filter is applied (the statemen
 view without its filter, read through the views before it without their filters). A view
 the statement does not scan is not evaluated.
 
-**This definition is the definition of `Pipeline.withViews`, written again on resolved
+**This definition is the definition of `Old.Pipeline.withViews`, written again on resolved
 statements, by construction**: the theorems that compare the two sides
 (`translate_closure_sound`, `Translate.step_sound`) therefore check the conversion of
 each statement and the bookkeeping of tables and columns, and do **not** check
@@ -784,7 +784,7 @@ trust boundary (`Flowtract.TrustBoundary`, "Tables and logical views").
 実行し、式をどの順で評価してもよいので、読む側の式が、ビューの絞り込みで落ちる行の上で評価されて
 失敗することがありうる。文が走査しないビューは評価しない。
 
-この定義は、モデルの側の `Pipeline.withViews` と同じ定義を、解決済みの文の上に書き直したものである
+この定義は、モデルの側の `Old.Pipeline.withViews` と同じ定義を、解決済みの文の上に書き直したものである
 （作り方からして同じ）。したがって、2 つの側を比べる定理（`translate_closure_sound`、
 `Translate.step_sound`）が確かめるのは、文 1 つずつの変換と、テーブル・列の受け渡しであり、
 「実行エンジンが、ビューを読む文をこのように扱う」ことを独立に確かめてはいない（信頼境界）。
@@ -849,7 +849,7 @@ and the table of the target is taken from the database after the run, in the val
 model. The target is a view and every statement creates a view: the evaluation of the
 view's statement on the input database. The target is a view and a statement creates a
 table: every outcome is permitted (no meaning is given; it would need the inputs at the
-time of the run and the inputs at the time of the reference, `Pipeline.closureSem`).
+time of the run and the inputs at the time of the reference, `Old.Pipeline.closureSem`).
 
 意味: テーブルと論理ビューを作る文の並びの、対象についての意味。対象がテーブルなら、文を順に
 実行した後の、対象のテーブルの内容（値のモデルで取り出したもの）。対象が論理ビューで、どの文も
@@ -862,7 +862,7 @@ def closureStmtsSem (env : Env) (L : Layout) (stmts : List (String × Stmt)) (ta
     Semantics (FullDb U) Table :=
   match viewStmt? [] stmts target with
   | none => fun db o =>
-    ∃ o', RunClosureStmts env [] stmts db o' ∧ Pipeline.output target (eraseOutcome L o') = o
+    ∃ o', RunClosureStmts env [] stmts db o' ∧ Old.Pipeline.output target (eraseOutcome L o') = o
   | some (views, r) =>
     if stmts.all (·.2.isView) then stmtWithViews env views r else fun _ _ => True
 
@@ -940,9 +940,9 @@ def closureStmts (items : List Item) : List (String × Stmt) :=
 
 /-- 意味: 変換した閉包の、テーブルと論理ビューを区別したパイプラインの形式モデル。論理ビューの
 ノードは、変換後のクエリを定義とするビュー、それ以外は、変換後のクエリによる全件置換のテーブル。 -/
-def closureModel (items : List Item) : List (String × Pipeline.ClosureNode Query) :=
+def closureModel (items : List Item) : List (String × Old.Pipeline.ClosureNode Query) :=
   items.map fun it =>
-    (it.name, if it.view then .view it.query else .table (Pipeline.NodeProgram.table it.query))
+    (it.name, if it.view then .view it.query else .table (Old.Pipeline.NodeProgram.table it.query))
 
 /-- The view definitions of a list of items, on the two sides. -/
 def viewStmts (vs : List Item) : List (String × QueryStmt) := vs.map fun v => (v.name, v.stmt)
@@ -993,7 +993,7 @@ theorem convertCore_unfiltered {schemas : List Schema.Table}
     {comp : List (GoogleSql.Resolved.ColId × GoogleSql.Resolved.Expr)} {q : Query}
     (h : GoogleSql.Resolved.convertCore schemas output name cols pred out comp = .ok q) :
     GoogleSql.Resolved.convertCore schemas output name cols GoogleSql.Resolved.litTrue out comp =
-      .ok (Pipeline.queryUnfiltered q) := by
+      .ok (Old.Pipeline.queryUnfiltered q) := by
   simp only [GoogleSql.Resolved.convertCore] at h ⊢
   split at h
   · cases h
@@ -1021,7 +1021,7 @@ theorem convertCore_unfiltered {schemas : List Schema.Table}
 * `q` — `r` を変換したクエリ -/
 theorem convert_unfiltered {schemas : List Schema.Table} {r : QueryStmt} {q : Query}
     (h : GoogleSql.Resolved.convert schemas r = .ok q) :
-    GoogleSql.Resolved.convert schemas (unfilteredStmt r) = .ok (Pipeline.queryUnfiltered q) := by
+    GoogleSql.Resolved.convert schemas (unfilteredStmt r) = .ok (Old.Pipeline.queryUnfiltered q) := by
   obtain ⟨output, scan⟩ := r
   simp only [GoogleSql.Resolved.convert] at h
   split at h
@@ -1047,12 +1047,12 @@ theorem derivedColumns_unfiltered {r : QueryStmt} {cols : List DerivedColumn}
     · simpa [GoogleSql.Resolved.derivedColumns, unfilteredStmt, unfilteredScan, hne] using h
     · cases h
 
-theorem typeQ_unfiltered {g : GoogleSql.Registry} {cat : Pipeline.Catalog} {q : Query}
-    (h : (Pipeline.typeQ g cat q).isSome) :
-    (Pipeline.typeQ g cat (Pipeline.queryUnfiltered q)).isSome := by
+theorem typeQ_unfiltered {g : GoogleSql.Registry} {cat : Old.Pipeline.Catalog} {q : Query}
+    (h : (Old.Pipeline.typeQ g cat q).isSome) :
+    (Old.Pipeline.typeQ g cat (Old.Pipeline.queryUnfiltered q)).isSome := by
   have ht : Value.HasType (Value.bool true) .bool := Value.ofBool_hasType (some true)
-  have hsrc : (Pipeline.queryUnfiltered q).source = q.source := rfl
-  unfold Pipeline.typeQ at h ⊢
+  have hsrc : (Old.Pipeline.queryUnfiltered q).source = q.source := rfl
+  unfold Old.Pipeline.typeQ at h ⊢
   rw [hsrc]
   cases hk : cat q.source with
   | none => simp [hk] at h
@@ -1060,13 +1060,13 @@ theorem typeQ_unfiltered {g : GoogleSql.Registry} {cat : Pipeline.Catalog} {q : 
     simp only [hk] at h ⊢
     by_cases hf : q.filter.typeOf g k = some .bool
     · simp only [hf, ↓reduceIte] at h
-      simpa [Pipeline.queryUnfiltered, GoogleSql.Expr.typeOf, ht, GoogleSql.Query.outSchema] using h
+      simpa [Old.Pipeline.queryUnfiltered, GoogleSql.Expr.typeOf, ht, GoogleSql.Query.outSchema] using h
     · simp [hf] at h
 
 /-- 意味: 変換したノードの、文とクエリの両方から絞り込みを外したもの（名前、渡したテーブル、導出した
 列は同じ）。 -/
 def Item.unfiltered (it : Item) : Item :=
-  { it with stmt := unfilteredStmt it.stmt, query := Pipeline.queryUnfiltered it.query }
+  { it with stmt := unfilteredStmt it.stmt, query := Old.Pipeline.queryUnfiltered it.query }
 
 theorem viewStmts_unfiltered (vs : List Item) :
     viewStmts (vs.map Item.unfiltered) = unfilteredStmtViews (viewStmts vs) := by
@@ -1074,8 +1074,8 @@ theorem viewStmts_unfiltered (vs : List Item) :
 
 theorem viewQueries_unfiltered (vs : List Item) :
     viewQueries (vs.map Item.unfiltered) =
-      Pipeline.unfilteredViews Pipeline.queryUnfiltered (viewQueries vs) := by
-  simp [viewQueries, Pipeline.unfilteredViews, Item.unfiltered]
+      Old.Pipeline.unfilteredViews Old.Pipeline.queryUnfiltered (viewQueries vs) := by
+  simp [viewQueries, Old.Pipeline.unfilteredViews, Item.unfiltered]
 
 theorem names_unfiltered (vs : List Item) :
     (vs.map Item.unfiltered).map (·.name) = vs.map (·.name) := by
@@ -1096,7 +1096,7 @@ structure ItemOK (reg : GoogleSql.Registry) (G : List Schema.Table) (it : Item) 
   tables : ∀ t ∈ it.tables, t ∈ G
   conv : GoogleSql.Resolved.convert it.tables it.stmt = .ok it.query
   der : GoogleSql.Resolved.derivedColumns it.stmt = .ok it.columns
-  typed : (Pipeline.typeQ reg (catalogOf G) it.query).isSome
+  typed : (Old.Pipeline.typeQ reg (catalogOf G) it.query).isSome
   own : it.table ∈ G
 
 theorem ItemOK.unfiltered {reg : GoogleSql.Registry} {G : List Schema.Table} {it : Item}
@@ -1128,7 +1128,7 @@ theorem item_fact (hg : env.reg.Consistent) {G : List Schema.Table}
     simp [catalogOf, hS]
   obtain ⟨os, hty⟩ := Option.isSome_iff_exists.1 h.typed
   have hout : it.query.outSchema env.reg t₀.modelSchema = some os := by
-    unfold Pipeline.typeQ at hty
+    unfold Old.Pipeline.typeQ at hty
     simp only [hcat] at hty
     by_cases hf : it.query.filter.typeOf env.reg t₀.modelSchema = some .bool
     · simpa [hf] using hty
@@ -1148,7 +1148,7 @@ theorem set_fact {G : List Schema.Table} (hG : (G.map (·.table)).Nodup) {it : I
     (hown : it.table ∈ G) (db : FullDb U) (t : Table)
     (ht : ∀ r ∈ t, GoogleSql.ArgsTyped r (it.columns.map (·.type))) :
     erase (layoutOf G) (setFull db it.name t) =
-        Pipeline.setTable (erase (layoutOf G) db) it.name t ∧
+        Old.Pipeline.setTable (erase (layoutOf G) db) it.name t ∧
       ∀ K : List Schema.Table, FullConforms K db → it.name ∉ K.map (·.table) →
         FullConforms (K ++ [it.table]) (setFull db it.name t) := by
   constructor
@@ -1206,7 +1206,7 @@ theorem ViewsOK.unfiltered {reg : GoogleSql.Registry} {G K : List Schema.Table} 
 
 /-- **ビューを書かれたとおりに先に評価してから読む文と、同じように読むクエリは、同じ結果を許す**（`stmtWithViews` の (A) の部分だけの形）。** 変換したノード `a` を、それまでに
 定義されたビュー `vs` のもとで評価するとき、解決済みの文の側（`stmtReadViews`）と、形式モデルの側
-（`Pipeline.readViews`）が許す結果は同じであり、成功した結果の行は、導出した列の型の値からなる。
+（`Old.Pipeline.readViews`）が許す結果は同じであり、成功した結果の行は、導出した列の型の値からなる。
 
 変数:
 * `vs` — それまでに定義されたビュー（新しいものから順）。例: `stg.open`
@@ -1218,7 +1218,7 @@ theorem read_fact (hg : env.reg.Consistent) {G : List Schema.Table}
     (db : FullDb U), ItemOK env.reg G a → ReadsOK K vs a → ViewsOK env.reg G K vs →
     FullConforms K db → (∀ v ∈ vs, v.name ∉ K.map (·.table)) → (vs.map (·.name)).Nodup →
     (∀ o, stmtReadViews env (viewStmts vs) a.stmt db o ↔
-      Pipeline.readViews (GoogleSql.srcSem env) Pipeline.queryReads (viewQueries vs) a.query
+      Old.Pipeline.readViews (GoogleSql.srcSem env) Old.Pipeline.queryReads (viewQueries vs) a.query
         (erase (layoutOf G) db) o) ∧
     ∀ t, stmtReadViews env (viewStmts vs) a.stmt db (.success t) →
       ∀ r ∈ t, GoogleSql.ArgsTyped r (a.columns.map (·.type))
@@ -1234,8 +1234,8 @@ theorem read_fact (hg : env.reg.Consistent) {G : List Schema.Table}
     have ihv := read_fact hg hG earlier v K db hv hrv hearlier hdb hK' hnd'.2
     have hscan : scanTables a.stmt.scan = [a.query.source] := convert_scanTables ha.conv
     by_cases hread : v.name ∈ scanTables a.stmt.scan
-    · have hread' : v.name ∈ Pipeline.queryReads a.query := by
-        simpa [Pipeline.queryReads, hscan] using hread
+    · have hread' : v.name ∈ Old.Pipeline.queryReads a.query := by
+        simpa [Old.Pipeline.queryReads, hscan] using hread
       have hvK : v.name ∉ K.map (·.table) := hK v List.mem_cons_self
       have hra : ReadsOK (K ++ [v.table]) earlier a := by
         intro t ht
@@ -1256,7 +1256,7 @@ theorem read_fact (hg : env.reg.Consistent) {G : List Schema.Table}
           (hearlier.mono fun t ht => List.mem_append_left _ ht)
           ((set_fact hG hv.own db t (ihv.2 t ht)).2 K hdb hvK) hnames hnd'.2
       refine ⟨fun o => ?_, fun t ht => ?_⟩
-      · rw [viewStmts_cons, viewQueries_cons, stmtReadViews_cons, Pipeline.readViews_cons]
+      · rw [viewStmts_cons, viewQueries_cons, stmtReadViews_cons, Old.Pipeline.readViews_cons]
         simp only [hread, hread', ↓reduceIte]
         constructor
         · rintro ⟨ov, h1, h2⟩
@@ -1264,8 +1264,8 @@ theorem read_fact (hg : env.reg.Consistent) {G : List Schema.Table}
           | success t =>
             have hs := set_fact hG hv.own db t (ihv.2 t h1)
             refine ⟨.success t, (ihv.1 _).1 h1, ?_⟩
-            show Pipeline.readViews _ _ _ a.query
-              (Pipeline.setTable (erase (layoutOf G) db) v.name t) o
+            show Old.Pipeline.readViews _ _ _ a.query
+              (Old.Pipeline.setTable (erase (layoutOf G) db) v.name t) o
             rw [← hs.1]
             exact ((iha t h1).1 o).1 h2
           | failure => exact ⟨.failure, (ihv.1 _).1 h1, h2⟩
@@ -1276,9 +1276,9 @@ theorem read_fact (hg : env.reg.Consistent) {G : List Schema.Table}
             have h1' := (ihv.1 _).2 h1
             have hs := set_fact hG hv.own db t (ihv.2 t h1')
             refine ⟨.success t, h1', ?_⟩
-            have h2' : Pipeline.readViews (GoogleSql.srcSem env) Pipeline.queryReads
+            have h2' : Old.Pipeline.readViews (GoogleSql.srcSem env) Old.Pipeline.queryReads
                 (viewQueries earlier) a.query
-                (Pipeline.setTable (erase (layoutOf G) db) v.name t) o := h2
+                (Old.Pipeline.setTable (erase (layoutOf G) db) v.name t) o := h2
             rw [← hs.1] at h2'
             exact ((iha t h1').1 o).2 h2'
           | failure => exact ⟨.failure, (ihv.1 _).2 h1, h2⟩
@@ -1290,8 +1290,8 @@ theorem read_fact (hg : env.reg.Consistent) {G : List Schema.Table}
         | success t' => exact (iha t' h1).2 t h2
         | failure => cases h2
         | divergence => cases h2
-    · have hread' : v.name ∉ Pipeline.queryReads a.query := by
-        simpa [Pipeline.queryReads, hscan] using hread
+    · have hread' : v.name ∉ Old.Pipeline.queryReads a.query := by
+        simpa [Old.Pipeline.queryReads, hscan] using hread
       have hra : ReadsOK K earlier a := by
         intro t ht
         rcases hr t ht with hk | ⟨hmem, hsc⟩
@@ -1301,7 +1301,7 @@ theorem read_fact (hg : env.reg.Consistent) {G : List Schema.Table}
           · exact Or.inr ⟨hmem', hsc⟩
       have iha := read_fact hg hG earlier a K db ha hra hearlier hdb hK' hnd'.2
       refine ⟨fun o => ?_, fun t ht => ?_⟩
-      · rw [viewStmts_cons, viewQueries_cons, stmtReadViews_cons, Pipeline.readViews_cons]
+      · rw [viewStmts_cons, viewQueries_cons, stmtReadViews_cons, Old.Pipeline.readViews_cons]
         simp only [hread, hread', ↓reduceIte]
         exact iha.1 o
       · rw [viewStmts_cons, stmtReadViews_cons] at ht
@@ -1310,7 +1310,7 @@ theorem read_fact (hg : env.reg.Consistent) {G : List Schema.Table}
 
 /-- **ビューを読む文と、ビューを読むクエリは、同じ結果を許す。** 変換したノード `a` を、それまでに
 定義されたビュー `vs` のもとで評価するとき、解決済みの文の側（`stmtWithViews`）と、形式モデルの側
-（`Pipeline.withViews`）が許す結果は同じであり、成功した結果の行は、導出した列の型の値からなる。
+（`Old.Pipeline.withViews`）が許す結果は同じであり、成功した結果の行は、導出した列の型の値からなる。
 2 つの側は同じ形の定義なので（`stmtWithViews` の説明）、ここで確かめているのは、文 1 つずつの変換
 （絞り込みを外した文の変換 `convert_unfiltered` を含む）と、テーブル・列の受け渡しである。
 
@@ -1324,7 +1324,7 @@ theorem views_fact (hg : env.reg.Consistent) {G : List Schema.Table}
     (db : FullDb U), ItemOK env.reg G a → ReadsOK K vs a → ViewsOK env.reg G K vs →
     FullConforms K db → (∀ v ∈ vs, v.name ∉ K.map (·.table)) → (vs.map (·.name)).Nodup →
     (∀ o, stmtWithViews env (viewStmts vs) a.stmt db o ↔
-      Pipeline.withViews (GoogleSql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered
+      Old.Pipeline.withViews (GoogleSql.srcSem env) Old.Pipeline.queryReads Old.Pipeline.queryUnfiltered
         (viewQueries vs) a.query (erase (layoutOf G) db) o) ∧
     ∀ t, stmtWithViews env (viewStmts vs) a.stmt db (.success t) →
       ∀ r ∈ t, GoogleSql.ArgsTyped r (a.columns.map (·.type))
@@ -1340,8 +1340,8 @@ theorem views_fact (hg : env.reg.Consistent) {G : List Schema.Table}
     have ihv := views_fact hg hG earlier v K db hv hrv hearlier hdb hK' hnd'.2
     have hscan : scanTables a.stmt.scan = [a.query.source] := convert_scanTables ha.conv
     by_cases hread : v.name ∈ scanTables a.stmt.scan
-    · have hread' : v.name ∈ Pipeline.queryReads a.query := by
-        simpa [Pipeline.queryReads, hscan] using hread
+    · have hread' : v.name ∈ Old.Pipeline.queryReads a.query := by
+        simpa [Old.Pipeline.queryReads, hscan] using hread
       have hvK : v.name ∉ K.map (·.table) := hK v List.mem_cons_self
       have hra : ReadsOK (K ++ [v.table]) earlier a := by
         intro t ht
@@ -1371,14 +1371,14 @@ theorem views_fact (hg : env.reg.Consistent) {G : List Schema.Table}
       rw [viewStmts_unfiltered, viewQueries_unfiltered] at hu
       have hu1 : ∀ o, stmtReadViews env (unfilteredStmtViews (viewStmts earlier))
           (unfilteredStmt v.stmt) db o ↔
-          Pipeline.readViews (GoogleSql.srcSem env) Pipeline.queryReads
-            (Pipeline.unfilteredViews Pipeline.queryUnfiltered (viewQueries earlier))
-            (Pipeline.queryUnfiltered v.query) (erase (layoutOf G) db) o := hu.1
+          Old.Pipeline.readViews (GoogleSql.srcSem env) Old.Pipeline.queryReads
+            (Old.Pipeline.unfilteredViews Old.Pipeline.queryUnfiltered (viewQueries earlier))
+            (Old.Pipeline.queryUnfiltered v.query) (erase (layoutOf G) db) o := hu.1
       have hu2 : ∀ t, stmtReadViews env (unfilteredStmtViews (viewStmts earlier))
           (unfilteredStmt v.stmt) db (.success t) →
           ∀ r ∈ t, GoogleSql.ArgsTyped r (v.columns.map (·.type)) := hu.2
       refine ⟨fun o => ?_, fun t ht => ?_⟩
-      · rw [viewStmts_cons, viewQueries_cons, stmtWithViews_cons, Pipeline.withViews_cons]
+      · rw [viewStmts_cons, viewQueries_cons, stmtWithViews_cons, Old.Pipeline.withViews_cons]
         simp only [hread, hread', ↓reduceIte]
         constructor
         · rintro (⟨ov, h1, h2⟩ | ⟨rfl, tu, h1, h2⟩)
@@ -1387,8 +1387,8 @@ theorem views_fact (hg : env.reg.Consistent) {G : List Schema.Table}
             | success t =>
               have hs := set_fact hG hv.own db t (ihv.2 t h1)
               refine ⟨.success t, (ihv.1 _).1 h1, ?_⟩
-              show Pipeline.withViews _ _ _ _ a.query
-                (Pipeline.setTable (erase (layoutOf G) db) v.name t) o
+              show Old.Pipeline.withViews _ _ _ _ a.query
+                (Old.Pipeline.setTable (erase (layoutOf G) db) v.name t) o
               rw [← hs.1]
               exact ((iha t (ihv.2 t h1)).1 o).1 h2
             | failure => exact ⟨.failure, (ihv.1 _).1 h1, h2⟩
@@ -1405,9 +1405,9 @@ theorem views_fact (hg : env.reg.Consistent) {G : List Schema.Table}
               have h1' := (ihv.1 _).2 h1
               have hs := set_fact hG hv.own db t (ihv.2 t h1')
               refine ⟨.success t, h1', ?_⟩
-              have h2' : Pipeline.withViews (GoogleSql.srcSem env) Pipeline.queryReads
-                  Pipeline.queryUnfiltered (viewQueries earlier) a.query
-                  (Pipeline.setTable (erase (layoutOf G) db) v.name t) o := h2
+              have h2' : Old.Pipeline.withViews (GoogleSql.srcSem env) Old.Pipeline.queryReads
+                  Old.Pipeline.queryUnfiltered (viewQueries earlier) a.query
+                  (Old.Pipeline.setTable (erase (layoutOf G) db) v.name t) o := h2
               rw [← hs.1] at h2'
               exact ((iha t (ihv.2 t h1')).1 o).2 h2'
             | failure => exact ⟨.failure, (ihv.1 _).2 h1, h2⟩
@@ -1426,8 +1426,8 @@ theorem views_fact (hg : env.reg.Consistent) {G : List Schema.Table}
           | failure => cases h2
           | divergence => cases h2
         · cases hne
-    · have hread' : v.name ∉ Pipeline.queryReads a.query := by
-        simpa [Pipeline.queryReads, hscan] using hread
+    · have hread' : v.name ∉ Old.Pipeline.queryReads a.query := by
+        simpa [Old.Pipeline.queryReads, hscan] using hread
       have hra : ReadsOK K earlier a := by
         intro t ht
         rcases hr t ht with hk | ⟨hmem, hsc⟩
@@ -1437,7 +1437,7 @@ theorem views_fact (hg : env.reg.Consistent) {G : List Schema.Table}
           · exact Or.inr ⟨hmem', hsc⟩
       have iha := views_fact hg hG earlier a K db ha hra hearlier hdb hK' hnd'.2
       refine ⟨fun o => ?_, fun t ht => ?_⟩
-      · rw [viewStmts_cons, viewQueries_cons, stmtWithViews_cons, Pipeline.withViews_cons]
+      · rw [viewStmts_cons, viewQueries_cons, stmtWithViews_cons, Old.Pipeline.withViews_cons]
         simp only [hread, hread', ↓reduceIte]
         exact iha.1 o
       · rw [viewStmts_cons, stmtWithViews_cons] at ht
@@ -1469,12 +1469,12 @@ theorem closureModel_cons_view {it : Item} (rest : List Item) (h : it.view = tru
 
 theorem closureModel_cons_table {it : Item} (rest : List Item) (h : it.view = false) :
     closureModel (it :: rest) =
-      (it.name, .table (Pipeline.NodeProgram.table it.query)) :: closureModel rest := by
+      (it.name, .table (Old.Pipeline.NodeProgram.table it.query)) :: closureModel rest := by
   simp [closureModel, h]
 
 /-- **テーブルと論理ビューからなる変換した閉包の、文の実行とモデルの実行は、1 段ずつ対応する。**
 文の並びの実行（`RunClosureStmts`）の結果を値のモデルに直したものは、モデルでの実行
-（`Pipeline.RunClosure`）の結果であり、逆に、モデルでの実行の結果はどれも、文の並びの実行のある
+（`Old.Pipeline.RunClosure`）の結果であり、逆に、モデルでの実行の結果はどれも、文の並びの実行のある
 結果を値のモデルに直したものである。
 
 変数:
@@ -1488,9 +1488,9 @@ theorem run_closure (hg : env.reg.Consistent) {G : List Schema.Table}
     (∀ v ∈ vs, v.name ∉ K.map (·.table)) → (∀ x ∈ rest, x.name ∉ K.map (·.table)) →
     (vs.map (·.name) ++ rest.map (·.name)).Nodup →
     (∀ o', RunClosureStmts env (viewStmts vs) (closureStmts rest) db o' →
-      Pipeline.RunClosure (GoogleSql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered (viewQueries vs)
+      Old.Pipeline.RunClosure (GoogleSql.srcSem env) Old.Pipeline.queryReads Old.Pipeline.queryUnfiltered (viewQueries vs)
         (closureModel rest) (erase (layoutOf G) db) (eraseOutcome (layoutOf G) o')) ∧
-    (∀ O, Pipeline.RunClosure (GoogleSql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered (viewQueries vs)
+    (∀ O, Old.Pipeline.RunClosure (GoogleSql.srcSem env) Old.Pipeline.queryReads Old.Pipeline.queryUnfiltered (viewQueries vs)
         (closureModel rest) (erase (layoutOf G) db) O →
       ∃ o', RunClosureStmts env (viewStmts vs) (closureStmts rest) db o' ∧
         eraseOutcome (layoutOf G) o' = O)
@@ -1523,10 +1523,10 @@ theorem run_closure (hg : env.reg.Consistent) {G : List Schema.Table}
       constructor
       · intro o' h
         rw [closureStmts_cons_view rest hview, runClosureStmts_view_iff] at h
-        rw [closureModel_cons_view rest hview, Pipeline.runClosure_view_iff]
+        rw [closureModel_cons_view rest hview, Old.Pipeline.runClosure_view_iff]
         exact ih.1 o' h
       · intro O h
-        rw [closureModel_cons_view rest hview, Pipeline.runClosure_view_iff] at h
+        rw [closureModel_cons_view rest hview, Old.Pipeline.runClosure_view_iff] at h
         obtain ⟨o', h', ho'⟩ := ih.2 O h
         exact ⟨o', by rw [closureStmts_cons_view rest hview, runClosureStmts_view_iff]; exact h',
           ho'⟩
@@ -1556,14 +1556,14 @@ theorem run_closure (hg : env.reg.Consistent) {G : List Schema.Table}
       constructor
       · intro o' h
         rw [closureStmts_cons_table rest hview, runClosureStmts_table_iff] at h
-        rw [closureModel_cons_table rest hview, Pipeline.runClosure_table_iff]
+        rw [closureModel_cons_table rest hview, Old.Pipeline.runClosure_table_iff]
         rcases h with ⟨t, hsem, hrun⟩ | ⟨rfl, hf⟩
         · refine Or.inl ⟨t, (fact.1 _).1 hsem, ?_⟩
           rw [← (hset t hsem).1]
           exact (ih t hsem).1 o' hrun
         · exact Or.inr (Or.inl ⟨rfl, (fact.1 _).1 hf⟩)
       · intro O h
-        rw [closureModel_cons_table rest hview, Pipeline.runClosure_table_iff] at h
+        rw [closureModel_cons_table rest hview, Old.Pipeline.runClosure_table_iff] at h
         rcases h with ⟨t, hsem, hrun⟩ | ⟨rfl, hf⟩ | ⟨rfl, hd⟩
         · have hsem' : stmtWithViews env (viewStmts vs) it.stmt db (.success t) :=
             (fact.1 _).2 hsem
@@ -1581,7 +1581,7 @@ holds data (`K`) or is the table of a view (`vs`). -/
 theorem restOK_of_translated {G : List Schema.Table} (hG : (G.map (·.table)).Nodup) :
     ∀ (rest : List Item) (S K : List Schema.Table) (vs : List Item), Translated S rest →
     (∀ it ∈ rest, ∀ t ∈ it.tables, t.table ∈ scanTables it.stmt.scan) →
-    (Pipeline.typeDag env.reg (catalogOf S) (model rest)).isSome →
+    (Old.Pipeline.typeDag env.reg (catalogOf S) (model rest)).isSome →
     (∀ t ∈ S ++ rest.map Item.table, t ∈ G) → (∀ t ∈ S, t ∈ K ∨ t ∈ vs.map Item.table) →
     (S.map (·.table) ++ rest.map (·.name)).Nodup → RestOK env.reg G K vs rest
   | [], _, _, _, _, _, _, _, _, _ => trivial
@@ -1590,12 +1590,12 @@ theorem restOK_of_translated {G : List Schema.Table} (hG : (G.map (·.table)).No
     have hname : it.name ∉ S.map (·.table) := by
       intro hmem
       exact (List.nodup_append.1 hnd).2.2 _ hmem _ (by simp) rfl
-    obtain ⟨os, hq, htyRest⟩ : ∃ os, Pipeline.typeQ env.reg (catalogOf S) it.query = some os ∧
-        (Pipeline.typeDag env.reg ((catalogOf S).set it.name os) (model rest)).isSome := by
-      simp only [model, List.map_cons, Pipeline.typeDag, Pipeline.NodeProgram.table] at hty
-      cases hq : Pipeline.typeQ env.reg (catalogOf S) it.query with
+    obtain ⟨os, hq, htyRest⟩ : ∃ os, Old.Pipeline.typeQ env.reg (catalogOf S) it.query = some os ∧
+        (Old.Pipeline.typeDag env.reg ((catalogOf S).set it.name os) (model rest)).isSome := by
+      simp only [model, List.map_cons, Old.Pipeline.typeDag, Old.Pipeline.NodeProgram.table] at hty
+      cases hq : Old.Pipeline.typeQ env.reg (catalogOf S) it.query with
       | none => simp [hq] at hty
-      | some os => exact ⟨os, rfl, by simpa [hq, model, Pipeline.NodeProgram.table] using hty⟩
+      | some os => exact ⟨os, rfl, by simpa [hq, model, Old.Pipeline.NodeProgram.table] using hty⟩
     obtain ⟨-, t₀, ht₀⟩ := convert_source hconv
     have hnm : t₀.table = it.query.source := by simpa using List.find?_some ht₀
     have hS₀ : S.find? (·.table == it.query.source) = some t₀ := by
@@ -1607,13 +1607,13 @@ theorem restOK_of_translated {G : List Schema.Table} (hG : (G.map (·.table)).No
       rwa [hnm] at this
     have hcatS : catalogOf S it.query.source = some t₀.modelSchema := by simp [catalogOf, hS₀]
     have hcatG : catalogOf G it.query.source = some t₀.modelSchema := by simp [catalogOf, hG₀]
-    have hqG : Pipeline.typeQ env.reg (catalogOf G) it.query = some os := by
-      unfold Pipeline.typeQ at hq ⊢
+    have hqG : Old.Pipeline.typeQ env.reg (catalogOf G) it.query = some os := by
+      unfold Old.Pipeline.typeQ at hq ⊢
       rw [hcatG]
       rw [hcatS] at hq
       exact hq
     have hout : it.query.outSchema env.reg t₀.modelSchema = some os := by
-      unfold Pipeline.typeQ at hq
+      unfold Old.Pipeline.typeQ at hq
       simp only [hcatS] at hq
       by_cases hf : it.query.filter.typeOf env.reg t₀.modelSchema = some .bool
       · simpa [hf] using hq
@@ -1628,7 +1628,7 @@ theorem restOK_of_translated {G : List Schema.Table} (hG : (G.map (·.table)).No
         fun h => ⟨h, hreads it List.mem_cons_self t ht⟩
     have hreads' : ∀ x ∈ rest, ∀ t ∈ x.tables, t.table ∈ scanTables x.stmt.scan :=
       fun x hx => hreads x (List.mem_cons_of_mem _ hx)
-    have htyRest' : (Pipeline.typeDag env.reg (catalogOf (S ++ [it.table])) (model rest)).isSome := by
+    have htyRest' : (Old.Pipeline.typeDag env.reg (catalogOf (S ++ [it.table])) (model rest)).isSome := by
       rw [catalogOf_append S it hname, ← hos]
       exact htyRest
     have hsub' : ∀ t ∈ (S ++ [it.table]) ++ rest.map Item.table, t ∈ G := by
@@ -1679,20 +1679,20 @@ theorem viewStmt?_items (target : String) : ∀ (items vs : List Item),
       · exact viewStmt?_items target rest vs
 
 theorem viewTarget?_items (target : String) : ∀ (items vs : List Item),
-    Pipeline.viewTarget? (viewQueries vs) (closureModel items) target =
+    Old.Pipeline.viewTarget? (viewQueries vs) (closureModel items) target =
       (viewItem? vs items target).map fun p => (viewQueries p.1, p.2.query)
   | [], _ => rfl
   | it :: rest, vs => by
     cases hview : it.view with
     | true =>
       rw [closureModel_cons_view rest hview]
-      simp only [Pipeline.viewTarget?, viewItem?, hview, ↓reduceIte]
+      simp only [Old.Pipeline.viewTarget?, viewItem?, hview, ↓reduceIte]
       split
       · rfl
       · exact viewTarget?_items target rest (it :: vs)
     | false =>
       rw [closureModel_cons_table rest hview]
-      simp only [Pipeline.viewTarget?, viewItem?, hview, Bool.false_eq_true, ↓reduceIte]
+      simp only [Old.Pipeline.viewTarget?, viewItem?, hview, Bool.false_eq_true, ↓reduceIte]
       split
       · rfl
       · exact viewTarget?_items target rest vs
@@ -1721,7 +1721,7 @@ theorem closureModel_allViews : ∀ items : List Item,
       rfl
     | false =>
       rw [closureModel_cons_table rest hview]
-      simp [Pipeline.ClosureNode.isView, hview]
+      simp [Old.Pipeline.ClosureNode.isView, hview]
 
 /-- A view target in a list of views only: it is a translated node that reads tables of
 `K` and the views before it. -/
@@ -1768,11 +1768,11 @@ theorem closureModel_program (items : List Item) :
 文と、論理ビューを作る文）の意味と同じである（下の前提のもとで）。** 対象のテーブルまたはビューに
 ついて、文の側の意味（`closureStmtsSem`: テーブルを作る文は実行のときに評価し、論理ビューを作る文は
 何も評価せず、ビューを読む文がその時点で評価する）と、形式モデルの側の意味
-（`Pipeline.closureSem`。値のモデルに直したデータベースの上）が許す結果は、成功・失敗・終わらないの
+（`Old.Pipeline.closureSem`。値のモデルに直したデータベースの上）が許す結果は、成功・失敗・終わらないの
 どれについても同じである。対象がテーブルのときは、実行後の対象のテーブルの内容について、対象が
 論理ビューで閉包がビューだけのときは、入力のデータベースでのそのビューの評価について述べる。対象が
 論理ビューで閉包にテーブルがあるときは、どちらの側も意味を定めておらず（どの結果も許す）、この
-定理は何も述べない（`Pipeline.targetSupported` が false の場合）。
+定理は何も述べない（`Old.Pipeline.targetSupported` が false の場合）。
 
 前提（この定理は確かめない。仮定として受け取る）:
 
@@ -1787,7 +1787,7 @@ theorem closureModel_program (items : List Item) :
 
 述べていないこと: 増分更新のノード。文の実行（`RunClosureStmts`、`stmtWithViews`）が、枠組みと
 BigQuery の実際の実行であること（信頼境界）。文の側でのビューの扱い（`stmtWithViews`）は、モデルの
-側（`Pipeline.withViews`）と同じ定義を文の上に書き直したものなので、この定理は、ビューを読む文の
+側（`Old.Pipeline.withViews`）と同じ定義を文の上に書き直したものなので、この定理は、ビューを読む文の
 扱いそのものを独立には確かめていない（確かめているのは、文 1 つずつの変換と、テーブル・列の
 受け渡しである）。
 
@@ -1803,17 +1803,17 @@ theorem translate_closure_sound (hg : env.reg.Consistent) (sources : List Schema
     (hnd : (sources.map (·.table) ++ items.map (·.name)).Nodup)
     (htr : Translated sources items)
     (hreads : ∀ it ∈ items, ∀ t ∈ it.tables, t.table ∈ scanTables it.stmt.scan)
-    (hty : (Pipeline.typeClosure env.reg (catalogOf sources) (closureModel items)).isSome)
+    (hty : (Old.Pipeline.typeClosure env.reg (catalogOf sources) (closureModel items)).isSome)
     (db : FullDb U) (hdb : FullConforms sources db) (o : Outcome Table) :
     closureStmtsSem env (layoutOf (schemasAfter sources items)) (closureStmts items) target db o ↔
-      Pipeline.closureSem (GoogleSql.srcSem env) Pipeline.queryReads Pipeline.queryUnfiltered (closureModel items) target
+      Old.Pipeline.closureSem (GoogleSql.srcSem env) Old.Pipeline.queryReads Old.Pipeline.queryUnfiltered (closureModel items) target
         (erase (layoutOf (schemasAfter sources items)) db) o := by
   have hG : ((schemasAfter sources items).map (·.table)).Nodup := by
     have : (items.map Item.table).map (·.table) = items.map (·.name) := by
       simp [Item.table, internalTable]
     simpa [schemasAfter, this] using hnd
-  have hty' : (Pipeline.typeDag env.reg (catalogOf sources) (model items)).isSome := by
-    simpa [Pipeline.typeClosure, closureModel_program] using hty
+  have hty' : (Old.Pipeline.typeDag env.reg (catalogOf sources) (model items)).isSome := by
+    simpa [Old.Pipeline.typeClosure, closureModel_program] using hty
   have hrest : RestOK env.reg (schemasAfter sources items) sources [] items :=
     restOK_of_translated hG items sources sources [] htr hreads hty' (fun t ht => ht)
       (fun t ht => Or.inl ht) hnd
@@ -1824,9 +1824,9 @@ theorem translate_closure_sound (hg : env.reg.Consistent) (sources : List Schema
     (List.nodup_append.1 hnd).2.1
   have hst := viewStmt?_items target items []
   have hmo := viewTarget?_items target items []
-  simp only [closureStmtsSem, Pipeline.closureSem]
+  simp only [closureStmtsSem, Old.Pipeline.closureSem]
   change viewStmt? [] (closureStmts items) target = _ at hst
-  change Pipeline.viewTarget? [] (closureModel items) target = _ at hmo
+  change Old.Pipeline.viewTarget? [] (closureModel items) target = _ at hmo
   rw [hst, hmo]
   cases hvi : viewItem? [] items target with
   | none =>

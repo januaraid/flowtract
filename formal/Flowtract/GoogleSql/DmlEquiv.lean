@@ -1,10 +1,10 @@
 import Flowtract.GoogleSql.Dml
-import Flowtract.Pipeline
+import Flowtract.Old.Pipeline
 
 /-!
 # Flowtract.GoogleSql.DmlEquiv — the update model and the statements agree
 
-`Flowtract.Pipeline` states what a node does to its table as an **update model**
+`Flowtract.Old.Pipeline` states what a node does to its table as an **update model**
 (`nodeSem`: replacement by the creation query, `Updated .append`, `Updated (.mergeByKey …)`
 with `mergeRows` and `mergeConflict`). `Flowtract.GoogleSql.Dml` states, independently, what the
 **statements** `CREATE OR REPLACE TABLE … AS`, `INSERT … SELECT` and `MERGE` do to a
@@ -57,7 +57,7 @@ statement is given (`incrementalStmts` is empty): no verification can rest on it
 
 namespace Flowtract.GoogleSql.Dml
 
-open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
+open Flowtract Flowtract.GoogleSql Flowtract.Old.Pipeline
 
 /-! ## From the outcome of a node to the outcome of a statement -/
 
