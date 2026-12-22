@@ -12,9 +12,8 @@ value, for which this is done; there is no other place where something of the an
 
 A rule does not stop at the first obstacle. `V` carries every reason of a refusal, in the
 order of the tree (`Refusals`, never empty): the parts of a message that do not depend on
-each other are all read (`FRule.and`, `Rule.list`). So one definition serves the
-translation, which reports the first reason, and the assessment, which reports all of them:
-the two cannot disagree on what is in range.
+each other are all read (`FRule.and`, `Rule.list`). So one definition serves
+every command that reports what is out of range; they cannot disagree.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -44,8 +43,12 @@ inductive ReadRefusal where
   | constant (text : String)
   /-- A call whose name, or whose model, is not written as declared (`Tree.Named`). -/
   | spelled (name : String) (models : List String)
+  /-- A call of a function that has a meaning, in a form that has none. -/
+  | call (name form : String)
+  /-- An operation on types for which no meaning is defined. -/
+  | types (operation : String)
   /-- A call of a table function with other input columns or constant arguments than its contract. -/
-  | arguments (name : String)
+  | arguments (name difference : String)
   /-- The tree contradicts itself or the descriptors. -/
   | inconsistent (message detail : String)
   deriving DecidableEq, Repr
@@ -83,8 +86,9 @@ def ReadRefusal.describe : ReadRefusal → String
       " a plain constant to BOOL, INT64, FLOAT64, STRING or DATE; an array of these; or STRUCT(…) of these"
   | .spelled n ms => "a call of " ++ n ++ (if ms = [] then "" else " with the model " ++ ", ".intercalate ms) ++
       " does not write exactly this name (BigQuery tells capital and small letters apart; a comment inside the name is not accepted)"
-  | .arguments n => "the call of " ++ n ++ " differs from its contract in the names of the input columns, in their order," ++
-      " or in the number and types of the constant arguments (the names of the fields of a STRUCT included)"
+  | .call n form => "the function " ++ functionWord n ++ " (" ++ n ++ ") " ++ form
+  | .types op => "no meaning is defined for " ++ op
+  | .arguments n d => "the call of " ++ n ++ " differs from its contract: " ++ d
   | .inconsistent m d => "the analyzer's answer is inconsistent: " ++ m ++ ": " ++ d
 
 /-- 意味: 断る理由の、空でない並び（木の順）。「理由なしに断る」ことは型の上であり得ない。 -/

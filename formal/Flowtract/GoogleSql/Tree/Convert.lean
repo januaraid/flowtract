@@ -1,7 +1,7 @@
 import Flowtract.GoogleSql.Tree.Table
 import Flowtract.GoogleSql.Tree.Sem
 import Flowtract.GoogleSql.Tree.Read
-import Flowtract.GoogleSql.Core.Check
+import Flowtract.GoogleSql.Tree.Fault
 
 /-!
 # Flowtract.GoogleSql.Tree.Convert — from the analyzer's tree to a plan of the core
@@ -81,6 +81,22 @@ def Decls.callFits (D : Decls) (name : String) (context : Int) (model : Option S
   | none => false
   | some e => relationNames resolved = e.contract.inputs.map (fun n => some n.toLower) ∧
       (args.filterMap fun | .scalar x => some x.type.sql? | _ => none) = e.contract.consts.map some
+
+/-- A list of names or types in a message. -/
+def listed (l : List String) : String := if l = [] then "none" else ", ".intercalate l
+
+/-- 意味: 表関数の呼び出しが契約とどう違うかの文。入力の列の名前と、定数の引数の型を、呼び出しと契約とで並べる。 -/
+def Decls.difference (D : Decls) (name : String) (context : Int) (model : Option String) (resolved : List Kept) (args : List TvfArg) : String :=
+  match D.registered? name context model with
+  | none => "no contract is declared for it"
+  | some e =>
+    let cols := (relationNames resolved).map (·.getD "(without a name)")
+    let want := e.contract.inputs.map (·.toLower)
+    let consts := args.filterMap fun | .scalar x => some x.type.show | _ => none
+    "; ".intercalate
+      ((if cols = want then [] else ["the columns it hands over are " ++ listed cols ++ ", the contract names " ++ listed want]) ++
+       (if (args.filterMap fun | .scalar x => some x.type.sql? | _ => none) = e.contract.consts.map some then []
+        else ["its constant arguments have the types " ++ listed consts ++ ", the contract states " ++ listed (e.contract.consts.map (·.text))]))
 
 /-- 意味: 外側の問い合わせから見える列と、その行での位置。`types` は、外側の行の列の型。 -/
 structure Outer where
@@ -170,8 +186,7 @@ def sqlType (t : Ty) : V SqlType :=
 def checked (D : Decls) (o : Outer) (p : Plan) : V Plan := do
   let ts ← p.cols.mapM fun c => sqlType c.type
   if p.rel.type? D.core o.types = some ts then .ok p
-  else refuse (.value "query" "types" "an operation on types for which no meaning is defined"
-    "comparing, grouping and ordering BOOL, INT64, STRING, DATE and TIMESTAMP, and the signatures of the function table")
+  else refuse (.types ((relFault D.core o.types p.rel).getD "the types of the columns of a query"))
 
 /-! ## Functions -/
 
@@ -221,7 +236,18 @@ def orRefuse {β : Type} (r : ReadRefusal) : Option β → V β
   | some b => .ok b
   | none => refuse r
 
-def bareFn (f : Fn) : ReadRefusal := .function f.name f.sig.context
+/-- The arguments of a call, as the analyzer types them. -/
+def argTypes (f : Fn) : String :=
+  let ts := f.sig.args.flatMap fun a => match a.type with
+    | some t => List.replicate a.count.toNat t.show
+    | none => []
+  if ts.isEmpty then "without arguments" else "on " ++ ", ".intercalate ts
+
+/-- 意味: 関数は表にあるが、この呼び方には意味が定まっていないという理由。`SAFE.`、DISTINCT、引数の型を述べる。 -/
+def badCall (f : Fn) (distinct : Bool := false) : ReadRefusal :=
+  .call f.name (argTypes f ++ (if distinct then ", with DISTINCT," else "") ++ (if f.safe then ", written with SAFE.," else "") ++ " has no meaning defined")
+
+def bareFn (f : Fn) : ReadRefusal := badCall f
 
 /-- 意味: 契約を宣言した行ごとの関数の相手。 -/
 def scalarCallee (D : Decls) (f : Fn) : Option Callee := do
@@ -257,7 +283,7 @@ def aggCall (D : Decls) (f : Fn) (distinct : Bool) (as : List Core.Expr) : V Cor
   match D.extern? f.name f.sig.context with
   | some c => match c.form, distinct with
     | .aggregate .., false => if c.consts = [] then .ok ⟨.ext c.callee [], as⟩ else refuse (.external "aggregate function" f.name)
-    | _, _ => refuse (.external "aggregate function" f.name)
+    | _, _ => refuse (if distinct then badCall f true else .external "aggregate function" f.name)
   | none => match aggOf f.name, distinct, as with
     | some .countStar, false, [] => .ok ⟨.countStar, []⟩
     | some .count, false, [a] => .ok ⟨.count, [a]⟩
@@ -268,7 +294,7 @@ def aggCall (D : Decls) (f : Fn) (distinct : Bool) (as : List Core.Expr) : V Cor
     | some .max, false, [a] | some .any, false, [a] => .ok ⟨.max, [a]⟩
     | some .anyValue, false, [a] => .ok ⟨.anyValue, [a]⟩
     | some .arrayAgg, false, [a] => .ok ⟨.arrayAgg, [a]⟩
-    | _, true, _ => refuse (.value "ResolvedAggregateFunctionCall" "distinct" "true" "DISTINCT in COUNT")
+    | _, true, _ => refuse (badCall f true)
     | _, _, _ => refuse (bareFn f)
 
 /-- 意味: 区画の行の集まりで値が決まる集約関数。ANY_VALUE、ARRAY_AGG と外部の集約は、同じ区画でも、行ごとに違う値を
@@ -282,7 +308,7 @@ def winCall (D : Decls) (f : Fn) (distinct : Bool) (frame : Option (String × Bo
     V (Core.WinFn × List Core.Expr) :=
   match frame with
   | none =>
-    if distinct ∨ f.safe then refuse (bareFn f) else
+    if distinct ∨ f.safe then refuse (badCall f distinct) else
     match D.extern? f.name f.sig.context with
     | some c => match c.form with
       | .window .. => if c.consts = [] then .ok (.ext c.callee [], as) else refuse (.external "window function" f.name)
@@ -567,7 +593,7 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
   | .tvf h n _ rs out args is sig => do
     let (vs, m, input) ← TvfArgs.conv D W o args
     let c ← orRefuse (.external "table function" (n ++ (m.map (" with the model " ++ ·)).getD "")) (D.extern? n sig.context m)
-    if !D.callFits n sig.context m rs args then refuse (.arguments c.callee.fn)
+    if !D.callFits n sig.context m rs args then refuse (.arguments c.callee.fn (D.difference n sig.context m rs args))
     let q ← orRefuse (.external "table function" n) input
     if h.cols.length ≠ h.all.length then refuse (.value "ResolvedTVFScan" "column_list" "a column of a type without value semantics" "none")
     if !distinctIds h.cols then bad "ResolvedTVFScan" "an id occurs twice"

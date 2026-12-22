@@ -2,6 +2,7 @@ import Flowtract.Translate.Phases
 import Flowtract.Translate.Render
 import Flowtract.Translate.Declare
 import Flowtract.GoogleSql.Tree.PipelineSim
+import Flowtract.GoogleSql.Tree.Obstacles
 
 /-!
 # Flowtract.Translate.Step — the operation `translate`, one step at a time
@@ -44,7 +45,8 @@ a failure of the tool (5); the shell checks it. That the value falls is describe
    is 3, one the analyzer does not take is 4). A statement the analyzer rejects is 4 with its message
    verbatim: whether the SQL is invalid or this build does not accept it cannot be told apart. A trap, a
    failure or an unreadable answer is 5. The answer is read as a tree (`Tree.read`) and converted
-   (`Tree.Stmt.conv`), so that a node that cannot be handled ends the run at once, with every reason found.
+   (`Tree.Stmt.conv`), so that a node that cannot be handled ends the run at once, with every reason found in it
+   (`Tree.Stmt.reasons`); the message says that there can be more.
 8. **The whole pipeline** is converted once more, as one value, by `Tree.Pipeline.conv` (`finished`). The result
    of the run is the result of this one function, which the theorems are about.
 
@@ -104,6 +106,10 @@ open Flowtract.GoogleSql.Tree (ReadRefusal Refusals)
 
 /-! ## Refusals -/
 
+/-- What a list of reasons does not say. -/
+def moreText : String :=
+  " There can be more: the first node that cannot be handled ends the run, the nodes after it are not looked at, and what surrounds these places is examined only in part."
+
 /-- 意味: 解析木の読み取りか変換が断った理由のすべてを、実行の終わりにする。対応範囲の外の理由が 1 つでもあれば終了コード 4、
 木の不整合だけなら道具の失敗（終了コード 5）。 -/
 def stopReasons {α : Type} (node : String) (r : Refusals) : M α :=
@@ -112,12 +118,12 @@ def stopReasons {α : Type} (node : String) (r : Refusals) : M α :=
   | [] => stopFailed ("node " ++ node ++ ": " ++ "; ".intercalate (r.all.map (·.describe)).eraseDups)
   | t :: ts =>
     .error (.stopped (.unsupported (.artifact ((t :: ts).map (node, "SQL", ·))))
-      ("outside the supported range: " ++ node ++ ": SQL: " ++ "; ".intercalate (t :: ts) ++ "." ++ GoogleSql.unsupportedAdvice))
+      ("outside the supported range: " ++ node ++ ": SQL: " ++ "; ".intercalate (t :: ts) ++ "." ++ moreText ++ GoogleSql.unsupportedAdvice))
 
 /-- The analyzer cannot be asked. -/
 def stopAsk {α : Type} (node : String) (l : List AskRefusal) : M α :=
   let text := "; ".intercalate (l.map (·.describe))
-  if l.any fun | .table (.unknownType ..) => true | .contract (.builtin _) => true | _ => false then
+  if l.any fun | .table (.unknownType ..) => true | .contract (.builtin _) => true | .contract (.sharedModel ..) => true | _ => false then
     stopUnsupported node "a declaration the analyzer does not take" text
   else stopInput text
 
@@ -240,7 +246,7 @@ def understood (D : GoogleSql.Tree.Decls) (node sql : String) (m : Msg) : M (Goo
   | .error r => stopReasons node r
   | .ok s =>
     match s.conv D with
-    | .error r => stopReasons node r
+    | .error r => stopReasons node (s.reasons D r)
     | .ok (cols, q) =>
       match nameFault? (cols.map (·.1)) with
       | some f => stopUnsupported node "SQL" f
