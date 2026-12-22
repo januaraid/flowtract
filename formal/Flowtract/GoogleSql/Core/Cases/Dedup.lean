@@ -26,6 +26,7 @@ def OneLatest (_ : RunWorld) (db : Database) (out : Table) : Prop :=
   ∃ orders, db "orders" = some orders ∧ (out.map (·[0]?)).Nodup ∧ (∀ r ∈ orders, ∃ o ∈ out, o[0]? = r[0]?) ∧
     ∀ o ∈ out, o ∈ orders ∧ ∀ r ∈ orders, r[0]? = o[0]? → (r.getD 1 none).le (o.getD 1 none) = true
 
+/-- 題名: 重複除去の結果では、どの注文も 1 行だけで、その行は最新の版のどれかである -/
 theorem one_latest : Closure.Goal decls (fun _ => []) nodes "latest" (fun _ _ => True) OneLatest := by
   refine Closure.Goal.single (ts := [.int64, .date, .string]) (plan := query) (by decide) rfl fun E db _ hf _ _ ch => ?_
   obtain ⟨orders, ho, ht⟩ := hf.typed "orders" _ rfl
@@ -74,7 +75,9 @@ def back : Shuffle Row := ⟨List.reverse, List.reverse_perm⟩
 /-- The window sees the rows in the other order. -/
 def other : Choice := .node {} fun _ => .node {} fun _ => .node { order := fun _ => back } fun _ => .plain
 
-/-- **ORDER BY that leaves a tie does not decide.** For this table the status "new" may be kept
+/-- 題名: 更新日が同じ版が 2 つあるとき、残る版の状態は 1 つに決まらない
+
+**ORDER BY that leaves a tie does not decide.** For this table the status "new" may be kept
 in one run and "paid" in another. -/
 theorem status_not_determined : ¬ Closure.Goal decls (fun _ => []) nodes "latest" (fun _ db => db = tied)
     fun _ _ out => out = [[Value.int 1, some (.date 5), some (.str "new")]] := by

@@ -1075,7 +1075,9 @@ theorem Choice.two_same {ch c c' : Choice} {i j : Nat} (h : (ch.kid i).Same c) (
     · rename_i e; subst e; exact h'
     · exact .refl _
 
-/-- **The core permits every fault of the reference**: if anything the engine computes, for the
+/-- 題名: エンジンが計算しうるどの式や呼び出しのエラーに対しても、形式モデルは実行の失敗を許す
+
+**The core permits every fault of the reference**: if anything the engine computes, for the
 result or early, meets an error, then a failure is permitted — for some choices of the engine
 that give the same result.
 

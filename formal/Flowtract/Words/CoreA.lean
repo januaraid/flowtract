@@ -110,7 +110,6 @@ reading_phrase vcCheckersSemantics (c : Checkers) : "{c}が使う形式意味論
 reading_phrase vcCheckersSpec (c : Checkers) : "{c}の仕様の読取り器"
   note "仕様の本文の識別値と対象テーブル名から、その本文がその対象について述べている内容（命題、共通の前提、形式命題の無い条件）を読む。読めなければ値なし。" := c.spec
 
-reading_phrase vcElabSem (E : Elab) : "{E}が定める、実装の版の意味" note "実行の世界と実装の版と対象の名前から、入力ごとに許される結果を引く。解決できない版には値が無い。" := E.sem
 reading_phrase vcElabResolve (E : Elab) : "{E}が信頼するノード定義の対応"
   note "ノードのコンパイル済みの定義の識別値から、その定義への、信頼される対応。解決できなければ値なし。" := E.resolve
 reading_phrase vcElabLib (E : Elab) : "{E}が信頼する定義集" note "明示された要件ライブラリ。要件の文と前提の定義を識別値から引く。" := E.lib
@@ -124,8 +123,6 @@ reading_phrase vcExecMk (a : Bool) (d e : String) : "書込みの不可分さ：
 
 /-! ## Assumptions and what they are about -/
 
-reading_noun vcPremise : "前提" note "証明の対象に入る前提 1 つの共通の形。出どころ、対象とするテーブルの宣言、世界と入力についての条件。" := Premise
-reading_phrase vcPremiseHolds (d : Premise) (E : RunWorld) (db : Database) : "世界{E}と入力{db}で、{d}が成り立つ" := d.holds E db
 reading_phrase vcPremiseOrigin (d : Premise) : "{d}の出どころ" := d.origin
 reading_phrase vcPremiseTables (d : Premise) : "{d}が内容を読むテーブルの名前の一覧" := d.tables
 reading_phrase vcPremiseAbsent (d : Premise) : "{d}が存在しないと述べるテーブルの名前の一覧" := d.absent
@@ -134,7 +131,7 @@ reading_noun vcOrigin : "前提の出どころ" note "要件の作成者、入�
 reading_noun vcOriginAuthor : "要件の作成者" := PremiseOrigin.author
 reading_noun vcOriginSchema : "入力テーブルのスキーマ" := PremiseOrigin.inputSchema
 reading_noun vcOriginEnvironment : "実行環境の容量" := PremiseOrigin.environment
-reading_noun vcOriginContract : "外部の処理の契約" := PremiseOrigin.contract
+reading_noun vcOriginContract : "外部の処理の契約からの前提" := PremiseOrigin.contract
 reading_phrase vcAssumptionAboutOf (d : Premise) (target : String) : "{d}が{target}に対して何についての前提かの区分"
   note "宣言だけから決まり、条件の中身は読まない。対象を存在しないと宣言していれば初期状態、そうでなく対象を内容を読むテーブルに宣言していれば更新前の状態、どちらでもなければほかの入力。" := d.about target
 
@@ -263,8 +260,6 @@ reading_phrase vcAspectProof : "形式証明の観点" note "仕様の命題す�
 reading_noun vcAttemptRow : "報告書の証拠の行"
   note "1 つの命題に出された証拠 1 件の行。判定、検査済みかどうか、検査器が確かめた事実、来歴、来歴が今回のものか、提出物。" := AttemptRow
 reading_phrase vcAttemptVerdict (a : AttemptRow) : "{a}に載る判定" := a.verdict
-reading_phrase vcAttemptKernel (a : AttemptRow) : "{a}に載る、証拠が検査済みかどうかの判定値"
-  note "申告した目標が生成した目標と一致し、再検査と監査に合格した証明なら真。判定とは別に記録する。" := a.kernelChecked
 reading_phrase vcAttemptObservation (a : AttemptRow) : "{a}に載る、検査器が確かめた事実" := a.observation
 reading_phrase vcAttemptBinding (a : AttemptRow) : "{a}に載る来歴" := a.binding
 reading_phrase vcAttemptCurrent (a : AttemptRow) : "{a}に載る来歴が今回の実行のものかどうか"
@@ -282,9 +277,7 @@ reading_phrase vcCoverageMk (i u : RunCoverage) : "初回の作成について�
 
 reading_noun vcCoveringRow : "文別の要約の命題の行"
   note "命題の識別、その種類の実行に及ぶ範囲、受理された証明が使う前提の一覧。" := CoveringRow
-reading_phrase vcCoveringKey (x : CoveringRow) : "{x}に載る命題の識別" := x.key
 reading_phrase vcCoveringCoverage (x : CoveringRow) : "{x}の受理された証明がその種類の実行に及ぶ範囲" := x.coverage
-reading_phrase vcCoveringUsed (x : CoveringRow) : "{x}に載る、証明が使う前提の一覧" := x.used
 reading_phrase vcCoveringMk (k : String × ObligationKind) (cv : RunCoverage) (u : List UsedAssumption) :
     "命題：{k}、範囲：{cv}、使う前提：{u}からなる、まとめの行" := CoveringRow.mk k cv u
 
@@ -312,11 +305,11 @@ reading_phrase vcAcMk (a b : AssumptionSet) (w cs : List SatEvidence) :
 
 reading_noun vcAssumptionRow : "報告書の前提の行"
   note "明示された前提一件について、宣言したテーブル、対象テーブルに対する区分、今回の検証での使用の区分。" := AssumptionRow
-reading_phrase vcArowAssumption (x : AssumptionRow) : "{x}に載る前提の参照" := x.assumption
-reading_phrase vcArowDeclared (x : AssumptionRow) : "{x}に載る、前提が宣言したテーブル名の一覧" note "定義が無ければ空。" := x.declared
-reading_phrase vcArowAbout (x : AssumptionRow) : "{x}に載る前提の対象の区分" note "定義が無ければ値なし。" := x.about
-reading_phrase vcArowOrigin (x : AssumptionRow) : "{x}に載る前提の出どころ" note "定義が無ければ値なし。" := x.origin
-reading_phrase vcArowUse (x : AssumptionRow) : "{x}に載る使用の区分" := x.use
+reading_phrase vcArowAssumption (x : AssumptionRow) : "{x}の前提の参照" := x.assumption
+reading_phrase vcArowDeclared (x : AssumptionRow) : "{x}の宣言したテーブル名の一覧" note "定義が無ければ空。" := x.declared
+reading_phrase vcArowAbout (x : AssumptionRow) : "{x}の前提の対象の区分" note "定義が無ければ値なし。" := x.about
+reading_phrase vcArowOrigin (x : AssumptionRow) : "{x}の前提の出どころ" note "定義が無ければ値なし。" := x.origin
+reading_phrase vcArowUse (x : AssumptionRow) : "{x}の使用の区分" := x.use
 reading_noun vcNodeSupport : "ノードの対応状況" note "ノードのコンパイル済みの定義が形式化の範囲内か、範囲外ならその理由。" := NodeSupport
 reading_phrase vcNodeSupported : "ノードが形式化の範囲内であること"
   note "定義を解決でき、更新方式に意味が定められている。" := NodeSupport.supported

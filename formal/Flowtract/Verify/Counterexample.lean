@@ -400,7 +400,9 @@ theorem runRefutes_cause {c : NodeCause} (h : runRefutes m all as cx) (hc : cx.c
   have := ((hp.shows base).2 c hc).2
   ⟨base, st, hp.runs, this, Closure.causes_err _ _ _ _ _ c this⟩
 
-/-- **Data of a counterexample to a postcondition state no place of an error.** -/
+/-- 題名: 事後条件への反例のデータは、エラーの原因を述べない
+
+**Data of a counterexample to a postcondition state no place of an error.** -/
 theorem postRefutes_no_cause (h : postRefutes m all rd as cx) : cx.cause = none := by
   obtain ⟨⟨base, st, hp⟩, t, ht, -⟩ := h
   cases hc : cx.cause with
@@ -466,6 +468,7 @@ def Counterexample.showsB (m : Model) (cx : Counterexample) (st : Nat → Step) 
     | .written => decide (cx.shown.OfWritten (m.written (cx.world E) cx.db st))
     | .early => true
 
+/-- 題名: 計算で確かめた内容が、どの選択でも同じ実行を示すなら、反例のデータは実行を正しく示している -/
 theorem Counterexample.presents_of {base : RunWorld} {st : Nat → Step} (h : cx.Checks m base st)
     (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, a.holds cx.db)
     (hc : ∀ other, cx.showsB m st other = true) : cx.Presents m all as base st :=
@@ -484,7 +487,9 @@ elab "same_run" : tactic => do
     g.assign (← mkEqRefl a)
   replaceMainGoal []
 
-/-- **A refutation of a postcondition from a computation.** `h` is proved by `by decide`, `hc` by
+/-- 題名: 計算で確かめた成功の結果が要件の文の条件を破るなら、事後条件への反例が成り立つ
+
+**A refutation of a postcondition from a computation.** `h` is proved by `by decide`, `hc` by
 `by same_run`, `hw` by `conforms_nil rfl` where the closure calls nothing external. -/
 theorem postRefutes_of (base : RunWorld) (st : Nat → Step) {t : Table} (ht : cx.shown = .success t) (h : cx.Checks m base st)
     (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, a.holds cx.db)
@@ -492,6 +497,7 @@ theorem postRefutes_of (base : RunWorld) (st : Nat → Step) {t : Table} (ht : c
     postRefutes m all rd as cx :=
   ⟨⟨base, st, cx.presents_of h hw ha hc⟩, t, ht, hv⟩
 
+/-- 題名: 計算で確かめた失敗が契約と前提のもとで起こるなら、正常実行への反例が成り立つ -/
 theorem runRefutes_of (base : RunWorld) (st : Nat → Step) {e : Err} (he : cx.shown = .failure e) (h : cx.Checks m base st)
     (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, a.holds cx.db)
     (hc : ∀ other, cx.showsB m st other = true) : runRefutes m all as cx :=

@@ -161,7 +161,6 @@ reading_phrase vaProofProblems (c : Checkers) (r : Flowtract.Request) (ev : Proo
   note "この依頼の仕様と実装のものでない、該当する命題が無い、命題についての判定が「証明済み」でない、SQL の出力の列が文の述べる列と違う、を挙げる。" := proofProblems c r ev
 reading_phrase vaNotProvedDiagnostic (e d : Goal) (o : Observation) (v : Verdict) :
     "証明が成立していないという診断（今回の証明目標{e}、宣言された証明目標{d}、検査器の観察結果{o}、判定{v}）" := Diagnostic.notProved e d o v
-reading_phrase vaDiagnosticDraft (p : DraftProblem) : "下書きの問題{p}を挙げる診断" := Diagnostic.draft p
 reading_noun vaPipelineNeeded : "パイプラインが必要という診断"
   note "証明の成果物が、パイプラインなしに出されたこと。照らし合わせる証明目標が無い。" := Diagnostic.pipelineNeeded
 reading_phrase vaCheck (c : Checkers) (m : Product → List String) (s : Subject) (p : Product) :
@@ -258,7 +257,6 @@ reading_phrase vaGoalInputMk (k : String × ObligationKind) (g : Goal) (l : Opti
     "命題{k}の証明目標：{g}と、その Lean の文：{l}の組" := GoalInput.mk k g l
 reading_phrase vaNodeInputLean (n : NodeInput) : "{n}の SQL から得た Lean のコード（無ければ値なし）" := n.lean
 reading_phrase vaNodeInputName (n : NodeInput) : "{n}のノード名" := n.name
-reading_phrase vaNodeInputSql (n : NodeInput) : "{n}のコンパイル済み SQL の識別値" := n.sql
 reading_phrase vaNodeInputMk (n : String) (s : Digest) (l : Option String) :
     "ノード{n}（SQL の識別値：{s}）と、その Lean のコード：{l}の組" := NodeInput.mk n s l
 

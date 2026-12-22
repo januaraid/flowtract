@@ -106,9 +106,9 @@ reading_phrase contentCandidates (c : Adapter.Content) (ref : String) : "{c}の�
 reading_phrase contentDepsOf (c : Adapter.Content) (name : String) : "{c}の中の名前{name}のノードの宣言された依存先（そのノードが無ければ空）" := c.depsOf name
 reading_phrase rawAliases (n : Adapter.RawNode) : "{n}の別名の一覧" := n.aliases
 reading_phrase rawNodeMk (name : String) (k : Dependency.NodeKind) (al : List String) (deps : List String) (sql : Option String)
-    (inc : Option Adapter.RawIncremental) (du : List (String × String)) :
-    "名前{name}、種別{k}、別名{al}、依存先{deps}、コンパイル済みSQL{sql}、増分更新の宣言{inc}、意味未定義の機能{du}の読み取ったノード" :=
-  Adapter.RawNode.mk name k al deps sql inc du
+    (inc : Option Adapter.RawIncremental) (du : List (String × String)) (od : List String) :
+    "名前{name}、種別{k}、別名{al}、依存先{deps}、順序だけの依存先{od}、コンパイル済みSQL{sql}、増分更新の宣言{inc}、意味未定義の機能{du}の読み取ったノード" :=
+  Adapter.RawNode.mk name k al deps sql inc du od
 reading_phrase rawDefinition (n : Adapter.RawNode) : "{n}のコンパイル済みの定義" := n.definition
 reading_phrase rawUpdateUnsupported (n : Adapter.RawNode) : "{n}の更新の宣言に意味が未定義であることを表す項目（それ以外では空）" := n.updateUnsupported
 reading_phrase rawStrategy (r : Adapter.RawIncremental) : "{r}の宣言された方式名（宣言が無ければ値なし）" := r.strategy

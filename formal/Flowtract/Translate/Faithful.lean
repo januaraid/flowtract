@@ -83,7 +83,9 @@ theorem kept_length {U : Type} : ∀ {cs : List Schema.Column} {r : FullRow U}, 
       have ht : columnType? c = none := by simpa using h1
       rw [List.filterMap_cons, ht]; exact ih
 
-/-- **A column without value semantics is left out without a loss.** -/
+/-- 題名: 宣言に合う完全な入力テーブルから値の意味を持つ列だけを残したものは、同じ内容の入力である
+
+**A column without value semantics is left out without a loss.** -/
 theorem FullTables.ok {U : Type} {F : FullTables U} {ts : List Schema.Table} (h : F.Fits ts) (cs : List ContractDecl) :
     GoogleSql.Tree.TablesOk (treeDecls ts cs) F.stored F.kept := by
   intro n l hl ρo _ res hr
@@ -96,6 +98,15 @@ theorem FullTables.ok {U : Type} {F : FullTables U} {ts : List Schema.Table} (h 
   · simpa [layout, modelColumns] using kept_length (hm r hr)
   · obtain ⟨v, h1, -, h2⟩ := kept_place (hm r hr) hp
     exact ⟨v, h1, h2⟩
+
+/-- Only the declared tables count. -/
+theorem _root_.Flowtract.GoogleSql.Tree.TablesOk.view {ts : List Schema.Table} {cs : List ContractDecl} {T : GoogleSql.Tree.Tables} {db db' : Database}
+    (h : GoogleSql.Tree.TablesOk (treeDecls ts cs) T db) (hk : ∀ t ∈ ts, db t.table = db' t.table) : GoogleSql.Tree.TablesOk (treeDecls ts cs) T db' := by
+  intro n l hl ρo hc res hr
+  obtain ⟨t, ht, -⟩ := Option.map_eq_some_iff.1 hl
+  have e : db n = db' n := by simpa [show t.table = n by simpa using List.find?_some ht] using hk t (List.mem_of_find?_eq_some ht)
+  obtain ⟨a, u, h1, h2, h3⟩ := h n l hl ρo (show ∃ u, db n = some u from e ▸ hc) res hr
+  exact ⟨a, u, h1, show db' n = some u from e ▸ h2, h3⟩
 
 /-! ## The contracts of the project promise at least what the tree meaning uses -/
 
@@ -153,6 +164,7 @@ theorem step_preserved (h : step sha i = .done format toFile d) {cs : List Contr
     ∃ t, res = .ok t ∧ post t := by
   exact GoogleSql.Tree.Pipeline.preserved (step_converts h hc) (treeDecls_conforms ha hE cs) (treeDecls_fits hf cs) (FullTables.ok hF cs) H hv
 
+/-- 題名: 宣言に合う完全な入力テーブルは、どれも読むことができる -/
 theorem FullTables.run {U : Type} {F : FullTables U} {ts : List Schema.Table} (h : F.Fits ts) (cs : List ContractDecl) :
     GoogleSql.Tree.TablesRun (treeDecls ts cs) F.stored := by
   intro n l hl
@@ -224,7 +236,7 @@ theorem step_run (h : step sha i = .done format toFile d) {cs : List ContractDec
 題名: 渡された変換を書かれたとおりに実行して得られる結果は、解析器の木の意味でも許される結果である
 
 条件を書かれた位置のまま評価する実行（`Closure.written`）が成功したとき、その対象の行は、同じ日付、外部の処理の同じ答え、同じ入力テーブルの下で、
-解析木の意味でも、順を問わなければ同じ行として得られる。だから、この実行で要件を破る結果が見つかれば、それは渡された SQL の結果であり、変換が
+解析木の意味でも、同じ行の同じ並びとして得られる。だから、この実行で要件を破る結果が見つかれば、それは渡された SQL の結果であり、変換が
 作り出したものではない。
 
 述べていないこと: 書かれたとおりの実行の失敗が、解析木の意味でも許される失敗であること。条件を早く評価する実行の結果が、解析木の意味で許されること。
@@ -238,15 +250,16 @@ theorem step_run (h : step sha i = .done format toFile d) {cs : List ContractDec
 * `all` — プロジェクトの契約の定数
 * `E` — 日付と、外部の処理の答え
 * `F` — すべての列を持つ入力テーブル
+* `db` — `F` の、形式モデルから見た内容。例: 反例の入力
 * `U` — 値の意味を持たない列の値
 * `st` — エンジンの選択 -/
 theorem step_realized (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs)
     {all : List GoogleSql.Core.Contract} (ha : d.ContractsOk all) {E : RunWorld} (hE : E.Conforms (d.decls all).contracts)
-    {U : Type} {F : FullTables U} (hF : F.Fits d.inputs) (hf : (d.decls all).Fits F.kept) (st : Nat → GoogleSql.Core.Step)
-    (hok : (d.closure.written E d.target st F.kept).ok = true) :
-    ∃ t, t.Perm (d.closure.written E d.target st F.kept).rows ∧
-      GoogleSql.Tree.Pipeline.Ev F.stored (fun n => GoogleSql.Tree.meaning (d.treeDecls cs) (E.at n) n) d.trees d.target (.ok t) :=
-  GoogleSql.Tree.Pipeline.realized (step_converts h hc) (step_known h hc) (treeDecls_conforms ha hE cs) (treeDecls_fits hf cs) (FullTables.ok hF cs)
-    (FullTables.run hF cs) st hok
+    {U : Type} {F : FullTables U} (hF : F.Fits d.inputs) {db : Database} (hk : ∀ t ∈ d.inputs, F.kept t.table = db t.table)
+    (hf : (d.decls all).Fits db) (st : Nat → GoogleSql.Core.Step) (hok : (d.closure.written E d.target st db).ok = true) :
+    GoogleSql.Tree.Pipeline.Ev F.stored (fun n => GoogleSql.Tree.meaning (d.treeDecls cs) (E.at n) n) d.trees d.target
+      (.ok (d.closure.written E d.target st db).rows) :=
+  GoogleSql.Tree.Pipeline.realized (step_converts h hc) (step_known h hc) (treeDecls_conforms ha hE cs) (treeDecls_fits hf cs)
+    ((FullTables.ok hF cs).view hk) (FullTables.run hF cs) st hok
 
 end Flowtract.Translate

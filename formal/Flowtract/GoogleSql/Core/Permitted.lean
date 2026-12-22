@@ -482,7 +482,9 @@ theorem World.Conforms.fail {w : World} {cs : List Contract} (h : w.Conforms cs)
   · rename_i e; obtain ⟨-, e, rfl⟩ := e; exact ⟨rfl, hf c hc e hb⟩
   · exact (h c hc).permits s b hb
 
-/-- **A failure a contract permits reaches normal execution.** If the result needs a call, and
+/-- 題名: 結果に必要な呼び出しの失敗を契約が許すなら、正常な実行は証明できない
+
+**A failure a contract permits reaches normal execution.** If the result needs a call, and
 the contract does not exclude its failure for these arguments, then the query is not verified
 in all conforming worlds, whatever the requirement says.
 
@@ -493,7 +495,9 @@ theorem permitted_failure {w : World} {cs : List Contract} (hw : w.Conforms cs) 
     ¬ ∀ w' : World, w'.env = w.env → w'.Conforms cs → Holds w' q db post node := fun h =>
   (h (w.answer t f a (.error .external)) rfl (hw.fail t hf)).noFailure ⟨ch, hn.fails⟩
 
-/-- **The same for a call the engine may make early.**
+/-- 題名: エンジンが早く行いうる呼び出しの失敗を契約が許すなら、正常な実行は証明できない
+
+**The same for a call the engine may make early.**
 
 **契約が失敗を許す呼び出しを、エンジンが早く行うかもしれないなら、その行をあとで条件が落とすとしても、契約に従うすべての
 世界での正常な実行は成り立たない。** 失敗を避けるには、その引数での失敗を契約が除くか、引数を条件式で安全な値にする。 -/

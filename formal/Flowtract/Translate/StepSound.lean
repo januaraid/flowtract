@@ -580,7 +580,9 @@ theorem step_converts {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs)
   have := hf.contracts.symm.trans hc
   cases this; exact h
 
-/-- Every external input table is declared once. -/
+/-- 題名: 外部の入力テーブルは、どれも 1 回だけ宣言されている
+
+Every external input table is declared once. -/
 theorem step_inputs : (d.inputs.map (·.table)).Nodup := by
   obtain ⟨f, -, -, hf, -, -, -, -, h2, -⟩ := run_facts (step_done h)
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, hsrc⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target

@@ -167,34 +167,71 @@ theorem input_realizable {T : Delivered} (h : step sha si = .done format toFile 
     exact fillRow_fits u t.columns r'
   · rw [hk t ht]; exact inputsConform_iff.1 hc t ht
 
+/-- 題名: 書かれた順の評価で起こると確認された事後条件への反例の結果は、変換の前の、解析器の木の意味でも許される結果である
+
+**The run of a counterexample is a run of the SQL**, not an artefact of the conversion: what the data show, the resolved trees of this run
+permit, in a world that keeps to the contracts and answers as the data say, on every full tables whose view is the input of the data.
+
+意味: 確認された反例が、書かれた順の評価で起こるもの（`Reference.written`）で、成功した実行の結果を示すなら、同じ入力、同じ実行日、外部の処理の
+同じ答えの下で、この実行の SQL の解析木の意味でも、その結果（行の並びも同じ）が許される。
+
+述べていないこと: 早い評価に依る反例と、エラーを示す反例が、解析木の意味でも許されること。BigQuery で再現すること。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換。例: WHERE の条件を外した `mart.valid_orders` の変換
+* `all` — プロジェクトの契約の定数。例: 契約が無ければ空の一覧
+* `as` — 前提の並び。例: 前提なし
+* `cx` — 反例のデータ。例: 金額が `0` の注文 1 件と、その注文を含む出力
+* `base`、`st` — データに書いていない外部の答えと、エンジンの選択
+* `t` — 反例が示す、対象の内容
+* `F` — すべての列を持つ入力テーブルで、モデルから見た内容が反例の入力であるもの -/
+theorem counterexample_run {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
+    (hc : T.ContractsOk all) {as : List AssumptionDef} {cx : Counterexample} {base : RunWorld} {st : Nat → Step}
+    (hp : cx.Presents (modelOf T) all as base st) (hr : cx.reference = .written) {t : Table} (ht : cx.shown = .success t)
+    {F : FullTables U} (hF : F.Fits T.inputs) (hk : ∀ x ∈ T.inputs, F.kept x.table = cx.db x.table) :
+    (cx.world base).Conforms ((modelOf T).contractsOf all) ∧ SqlRun sha si T (cx.world base) F (.ok t) := by
+  obtain ⟨cs, hcs, -⟩ := step_contracts h
+  obtain ⟨st', hw⟩ := hp.written hr
+  have h1 := hw base
+  rw [ht] at h1
+  refine ⟨hp.runs.world, cs, hcs, ?_⟩
+  have := step_realized h hcs hc hp.runs.world hF hk hp.runs.input.1.fits st' h1.1
+  rwa [show (T.closure.written (cx.world base) T.target st' cx.db).rows = t from h1.2] at this
+
 /-- 題名: （カーネルの答えが正しいという仮定のもとで）確認された反例は、完全な入力テーブルを持つ入力で、要件に反する実行を示す
 
 **A confirmed counterexample, as one statement about the run**: `confirmed_counterexample` with the full tables of
-`input_realizable`. The run that violates the requirement is one the **formal model** of the SQL permits.
+`input_realizable`. The run that violates the requirement is one the **formal model** of the SQL permits; where the data show a result of the
+evaluation as written, it is one the **resolved trees** of the SQL permit, too (`counterexample_run`).
 
-述べていないこと: 解析木の意味がその実行を許すこと。形式モデルは、解析木の意味で許されるどの実行も落とさないように作ってあり
-（`step_preserved`）、それより多くの実行を許すことがある。BigQuery で再現すること。
+述べていないこと: 早い評価に依る反例と、エラーを示す反例について、解析木の意味がその実行を許すこと。形式モデルは、解析木の意味で許される
+どの実行も落とさないように作ってあり（`step_preserved`）、それより多くの実行を許すことがある。BigQuery で再現すること。
 
 変数:
 * `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
 * `i`、`L`、`en` — `confirmed_counterexample` と同じ
 * `u` — 値の意味を持たない列に入れる中身 -/
 theorem confirmed_counterexample_realizable (i : Input) (L : Project)
-    (hstep : step sha si = .done format toFile i.translation)
+    (hstep : step sha si = .done format toFile i.translation) (hd : certDeclared L.contracts i.model.toTree)
     (en : Entry) (hen : en ∈ entries i) (hr : en.refutes = true) (hh : en.RefutationHolds i L) (u : U) :
     ∃ (sp : Spec.Proposition) (cx : Counterexample) (ds : List AssumptionDef),
       propositionOf i.system en.evidence = some sp ∧
       en.fact.bind (·.counterexample) = some cx ∧
       ((i.system.commonAssumptions ++ sp.assumptions).map (Spec.refOf i.consts)).map L.assume = ds.map (some ·.toPremise) ∧
       (∃ F : FullTables U, F.Fits i.translation.inputs ∧ inputsConform i.model F.kept ∧
-        ∀ t ∈ i.translation.inputs, F.kept t.table = cx.db t.table) ∧
+        (∀ t ∈ i.translation.inputs, F.kept t.table = cx.db t.table) ∧
+        ∀ t, cx.reference = .written → cx.shown = .success t →
+          ∃ E : RunWorld, E.Conforms (i.model.contractsOf L.contracts) ∧ SqlRun sha si i.translation E F (.ok t)) ∧
       (∃ base st, cx.Presents i.model L.contracts ds base st) ∧
       match sp.kind with
       | .post => ∃ rd, L.req (Spec.refOf i.consts sp.statement).2 = some rd ∧
           ∃ t, cx.shown = .success t ∧ ¬ rd.post cx.db t
       | .success => ∃ e, cx.shown = .failure e := by
   obtain ⟨sp, cx, ds, hsp, hfact, hds, ⟨base, st, hp⟩, hk⟩ := confirmed_counterexample i L en hen hr hh
-  refine ⟨sp, cx, ds, hsp, hfact, hds, input_realizable hstep hp.runs.input.1 u, ⟨base, st, hp⟩, ?_⟩
+  obtain ⟨F, h1, h2, h3⟩ := input_realizable hstep hp.runs.input.1 u
+  refine ⟨sp, cx, ds, hsp, hfact, hds, ⟨F, h1, h2, h3, fun t hr ht =>
+    ⟨_, counterexample_run hstep ((certDeclared_iff _ _).1 hd).describes hp hr ht h1 h3⟩⟩, ⟨base, st, hp⟩, ?_⟩
   cases hkind : sp.kind with
   | post =>
     rw [hkind] at hk
@@ -525,33 +562,25 @@ theorem verified_run (i : Input) (L : Project)
     cases hreq'
     exact ⟨rd, hreq, hcols, fun res hv => goals_run hstep hc hr (goals_iff.2 he.goal).2 hs hb hb hv⟩
 
-/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、今回の SQL には、成功する実行が許されている
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、前提を満たすどの入力と実行の状況でも、今回の SQL には、成功する実行が許されている
 
-**The statement of `verified_run` about the SQL is not empty.** The surroundings are asked of every world that conforms to the contracts, because
-the run may need other answers to calls whose arguments do not have the declared types, about which a contract says nothing.
+**The statement of `verified_run` about the SQL is not empty**: in the very surroundings it speaks about, the resolved trees permit a run, and
+one that succeeds. It is the evaluation in which every condition stays where the SQL has it, whatever the engine chooses.
 
 変数:
 * `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
-* `i`、`L`、`F` — `verified_run` と同じ
-* `E` — 実行日と、契約に従う外部の処理の答え。例: 2026-12-14
-* `E'` — `E` と同じ日で、型の合う呼び出しに `E` と同じ答えを返す世界
-* `t` — 実行の後の対象の内容。例: 2 行 -/
+* `i`、`L`、`E`、`F` — `verified_run` と同じ
+* `st` — エンジンの選択。例: 行を書かれた順に処理するもの -/
 theorem verified_run_exists (i : Input) (L : Project)
     (hstep : step sha si = .done format toFile i.translation)
     (hshape : L.toReqLib.shape = (libOf i.consts).toReqLib.shape) (hf : FactsHold i L) (h : Cli.exitCode (outcome i) = 0)
-    (F : FullTables U) (hs : ∀ E, E.Conforms (i.model.contractsOf L.contracts) → Setting i.translation L.contracts E F)
-    (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → d.holds F.kept)
-    (E : RunWorld) (hE : E.Conforms (i.model.contractsOf L.contracts)) :
-    ∃ E' : RunWorld, E'.day = E.day ∧ E'.Conforms (i.model.contractsOf L.contracts) ∧
-      (∀ c ∈ i.model.contractsOf L.contracts, ∀ s a, c.TypedArgs a → E'.ext s c.callee a = E.ext s c.callee a) ∧
-      ∃ t, SqlRun sha si i.translation E' F (.ok t) := by
-  have h' : Cli.exitCode (outcomeWith i L) = 0 := by
-    rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]
-    exact h
+    (E : RunWorld) (F : FullTables U) (hs : Setting i.translation L.contracts E F)
+    (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → d.holds F.kept) (st : Nat → Step) :
+    SqlRun sha si i.translation E F (.ok (i.model.written E F.kept st).rows) := by
+  have hd := hf.model (L := L) (by rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]; exact h)
   obtain ⟨cs, hcs, -⟩ := step_contracts hstep
-  obtain ⟨E', h1, h2, h3, res, hv⟩ := step_run hstep hcs (hf.model h').describes hE (hs E hE).rows
-  obtain ⟨-, hok, -⟩ := verified_run i L hstep hshape hf h E' F (hs E' h2) ha
-  obtain ⟨t, rfl⟩ := hok res ⟨cs, hcs, hv⟩
-  exact ⟨E', h1, h2, h3, t, cs, hcs, hv⟩
+  obtain ⟨hr, -⟩ := verified_run i L hstep hshape hf h E F hs ha
+  exact ⟨cs, hcs, step_realized hstep hcs hd.describes hs.world hs.rows (fun _ _ => rfl) hs.input.fits st
+    (Closure.written_of_clean hd.typed hs.world hs.input.fits (fun st => (hr st).2) st).1⟩
 
 end Flowtract.Verify

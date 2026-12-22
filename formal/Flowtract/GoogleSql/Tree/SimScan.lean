@@ -109,7 +109,9 @@ def TablesOk (D : Decls) (T : Tables) (db : Source) : Prop := ∀ n l, D.tables 
   ∃ t u, res = .ok t ∧ db.gives n ρo u ∧ Each (fun (r : Stored) (ρ : Row) => ρ.length = l.types.length ∧
     ∀ i p, l.pos[i]? = some (some p) → ∃ v, r i = some v ∧ ρ[p]? = some v) t u
 
-/-- **Columns without value semantics do not matter**: a table that differs from another one only in such
+/-- 題名: 値の意味を持たない型の列の中身は、変換が受け入れた文の結果に影響しない
+
+**Columns without value semantics do not matter**: a table that differs from another one only in such
 columns is, for the statements the conversion accepts, the same table. What they hold is not in the
 core at all, so nothing an accepted statement gives depends on it.
 
