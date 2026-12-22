@@ -209,7 +209,7 @@ theorem WinFn.run_good (w : World) (s : Site) (ord : Shuffle Row) (rows : List R
       | .ok t => match t[i]? with
         | some [v] => .pure v
         | _ => ⟨none, false, [.typeMismatch]⟩
-      | .error e => ⟨none, false, [e]⟩)
+      | .error _ => ⟨none, false, [.external]⟩)
     split
     · split
       · exact fun _ => rfl

@@ -1007,7 +1007,7 @@ theorem WinFn.run_typed (hw : w.Conforms D.contracts) {f : WinFn} {ts : List Sql
             | .ok t => match t[i]? with
               | some [v] => .pure v
               | _ => ⟨none, false, [.typeMismatch]⟩
-            | .error e => ⟨none, false, [e]⟩) _
+            | .error _ => ⟨none, false, [.external]⟩) _
           split
           · rename_i u hu
             rw [hu] at this
@@ -1472,7 +1472,7 @@ theorem WinFn.Safe.errs (hw : w.Conforms D.contracts) {f : WinFn} {ts : List Sql
             | .ok t => match t[i]? with
               | some [v] => .pure v
               | _ => ⟨none, false, [.typeMismatch]⟩
-            | .error e => ⟨none, false, [e]⟩))
+            | .error _ => ⟨none, false, [.external]⟩))
           cases hu : w.ext s f ⟨consts, rows⟩ with
           | error e => rw [hu] at this; exact absurd this.2 (hs c hc)
           | ok u =>

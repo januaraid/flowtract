@@ -421,11 +421,12 @@ def sizeDen (k : SizeKind) (n : Nat) : EDen :=
 
 def extreme (le : Value → Value → Bool) (vs : List Value) : Value := (sortBy le (nonNull vs)).headD none
 
-/-- The outcome of an external call that gives one value. -/
+/-- The outcome of an external call that gives one value. Every failure of an external call is
+the error `external`, whatever the world calls it. -/
 def oneValue : Except Err Table → EDen
   | .ok [[v]] => .pure v
   | .ok _ => ⟨none, false, [.typeMismatch]⟩
-  | .error e => ⟨none, false, [e]⟩
+  | .error _ => ⟨none, false, [.external]⟩
 
 /-- 意味: 集計関数の値。引数の行の並びに対して 1 つの値を返す。 -/
 def AggFn.run (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) : AggFn → EDen
@@ -452,7 +453,7 @@ def WinFn.run (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) (i : 
     | .ok t => match t[i]? with
       | some [v] => .pure v
       | _ => ⟨none, false, [.typeMismatch]⟩
-    | .error e => ⟨none, false, [e]⟩
+    | .error _ => ⟨none, false, [.external]⟩
 
 namespace Den
 
@@ -603,7 +604,7 @@ def outRows : Except Err Table → List Row
 
 def extErrs : Except Err Table → List Err
   | .ok _ => []
-  | .error e => [e]
+  | .error _ => [.external]
 
 /-- One early row through a table function that is computed row by row: it reads the whole row. -/
 def rowwiseCells (ext : Nat → Row → Except Err Table) (i : Nat) (c : Cells) : List Cells :=
