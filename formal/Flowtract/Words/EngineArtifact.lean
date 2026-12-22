@@ -3,9 +3,8 @@ import Flowtract.Words.EngineNames
 /-!
 # Flowtract.Words.EngineArtifact — words for the propositions that tie a translation to its artifact
 
-The definitions named by the propositions of `Flowtract.Translate.Artifact`,
-`Flowtract.GoogleSql.Resolved.Accepted` and of the reading rules added with them, and the names of
-their variables. Written after reading each definition, as in `Flowtract.Words.Engine`.
+The definitions named by the propositions of `Flowtract.Translate.Refusal` and of the reading of
+artifacts, and the names of their variables. Written after reading each definition, as in `Flowtract.Words.Engine`.
 -/
 
 open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core Flowtract.Pipeline

@@ -12,7 +12,7 @@ import Flowtract.Translate.Faithful
 What the definitions of the engine are called in a reading: the SQL model (`Flowtract.GoogleSql`),
 the model of a pipeline (`Flowtract.Pipeline`), the reading of compiled artifacts
 (`Flowtract.Adapter`), the dependency graph (`Flowtract.Dependency`) and the conversion of the
-analyzer's answer (`Flowtract.GoogleSql.Resolved`, `Flowtract.Proto`). Each entry was written after
+analyzer's answer (`Flowtract.GoogleSql.Tree`, `Flowtract.Proto`). Each entry was written after
 reading its definition; the words say what the definition means as far as a reader needs it
 to follow a sentence, and the definition itself is one step away in the list of terms. The
 words for SQL values, rows, tables and the requirement statements are in
