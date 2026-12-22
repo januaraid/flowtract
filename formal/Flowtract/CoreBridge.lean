@@ -572,6 +572,62 @@ theorem view_target {target : String} (hdb : Conforms cat db) : ∀ (nodes : Lis
         (List.nodup_cons.1 h.distinct).1⟩
     · exact view_target hdb rest h' hk' hall.2 ht
 
+/-- Without a possible failure every run ends. -/
+theorem run_ends : ∀ (nodes : List (String × ClosureNode Query)) {views : List (String × Query)} {vs : Core.Views}
+    {cat all : Catalog} {db : Database}, Rest views vs cat all typed nodes → Known c views vs cat all → Conforms cat db →
+    ¬ OldRun c views nodes db .failure → ¬ OldRun c views nodes db .divergence
+  | [], _, _, _, _, _, _, _, _, _ => (nomatch ·)
+  | (n, .view q) :: rest, _, _, _, _, _, h, hk, hdb, hf => by
+    obtain ⟨_, _, -, -, h', hk'⟩ := h.view hk
+    simp only [OldRun, runClosure_view_iff] at hf ⊢
+    exact run_ends rest h' hk' hdb hf
+  | (n, .table P) :: rest, views, vs, cat, all, db, h, hk, hdb, hf => by
+    obtain ⟨hinc, s, os, hs, hq, h', hk'⟩ := h.table hk
+    obtain ⟨T, U, hsrc⟩ := hk.2 _ s hs db hdb
+    have hnd : ¬ Old c views P.create db .divergence := hsrc.ends rfl hq
+    have hsem : ∀ o, nodeSem (Old c views) n P db o ↔ Old c views P.create db o := fun o => by simp only [nodeSem, hinc]
+    simp only [OldRun, runClosure_table_iff, hsem, not_or, not_exists, not_and, hnd, not_false_eq_true, implies_true,
+      reduceCtorEq, false_implies, and_true, true_implies] at hf ⊢
+    have hfine : ∀ r ∈ U, Fine P.create r := Classical.byContradiction fun hx => hf.2 ((hsrc.fails rfl hq).2 hx)
+    intro t ht
+    refine run_ends rest h' hk' (fun m s' hm => ?_) (hf.1 t ht)
+    by_cases he : m = n
+    · simp only [Catalog.set, he, ↓reduceIte, Option.some.injEq] at hm
+      refine ⟨t, by simp [setTable, he], fun r hr => ?_⟩
+      obtain ⟨r, hm', rfl⟩ := List.mem_map.1 (((hsrc.gives rfl hq hfine t).1 ht).mem_iff.2 hr)
+      have hr := hsrc.sub r (List.mem_filter.1 hm').1
+      exact hm ▸ out_schema c (hsrc.schema r hr) hq (hfine r hr)
+    · simp only [Catalog.set, he, ↓reduceIte] at hm
+      simpa [setTable, he] using hdb m s' hm
+
+theorem Supported.start {nodes : List (String × ClosureNode Query)} (h : Supported cat nodes typed) :
+    Rest [] [] cat cat typed nodes ∧ Known c [] [] cat cat :=
+  ⟨⟨h.replaced, h.distinct, fun x hx => ⟨h.fresh x hx, by simp, rfl⟩, h.wellTyped, h.exact⟩,
+    fun _ _ h => h, fun n s hn db hdb => by
+      obtain ⟨rows, h1, h2⟩ := hdb n s hn
+      exact ⟨rows, rows, Source.table (by simp) rfl h1 h2⟩⟩
+
+/-- An established verification of the one-table model excludes a run that does not end. -/
+theorem OldHolds.ends {target : String} {post : Table → Prop} (ho : OldHolds c nodes target db post)
+    (h : Supported cat nodes typed) (hs : targetSupported nodes target = true) (hdb : Conforms cat db) :
+    ¬ closureSem (srcSem (core c)) queryReads queryUnfiltered nodes target db .divergence := by
+  obtain ⟨hr, hk⟩ := h.start (c := c)
+  cases hv : viewTarget? [] nodes target with
+  | none =>
+    have hsem : ∀ o, closureSem (srcSem (core c)) queryReads queryUnfiltered nodes target db o ↔
+        ∃ o', OldRun c [] nodes db o' ∧ output target o' = o := fun o => by simp only [closureSem, hv]
+    rw [hsem]
+    rintro ⟨_ | _ | _, hx, he⟩
+    · rename_i d; cases hd : d target <;> simp [output, hd] at he
+    · cases he
+    · exact run_ends nodes hr hk hdb (fun hf => ho.noFailure ((hsem _).2 ⟨_, hf, rfl⟩)) hx
+  | some p =>
+    obtain ⟨views', q⟩ := p
+    have hall : nodes.all (·.2.isView) = true := by simpa [targetSupported, hv] using hs
+    obtain ⟨vs', s, os, T, U, hq, hsrc, -⟩ := view_target hdb nodes hr hk hall hv
+    simp only [closureSem, hv, hall, ↓reduceIte]
+    exact hsrc.ends rfl hq
+
 /-- 題名: 1 表モデルの対応範囲の閉包と、宣言された列をもつ入力では、検証が成立することは、2 つのモデルで同じである
 
 **An established verification means the same in both models.**
@@ -591,11 +647,7 @@ theorem verified_iff {target : String} (h : Supported cat nodes typed) (ht : tar
     (hs : targetSupported nodes target = true) (hdb : Conforms cat db) (E : Core.RunWorld) (post : Table → Prop) :
     OldHolds c nodes target db post ↔
       Core.Closure.Holds E (toClosure nodes) target (toDb db) fun t' => ∃ t, t' = toTable t ∧ post t := by
-  have hr : Rest [] [] cat cat typed nodes :=
-    ⟨h.replaced, h.distinct, fun x hx => ⟨h.fresh x hx, by simp, rfl⟩, h.wellTyped, h.exact⟩
-  have hk : Known c [] [] cat cat := ⟨fun _ _ h => h, fun n s hn db hdb => by
-    obtain ⟨rows, h1, h2⟩ := hdb n s hn
-    exact ⟨rows, rows, Source.table (by simp) rfl h1 h2⟩⟩
+  obtain ⟨hr, hk⟩ := h.start (c := c)
   cases hv : viewTarget? [] nodes target with
   | none =>
     obtain ⟨h1, h2⟩ := table_target hv ht
