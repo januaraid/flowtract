@@ -69,7 +69,7 @@ reading_phrase vvCauseAt (c : NodeCause) : "{c}の、ノードの中の箇所と
 
 reading_phrase vvPlaceOf (ns : Closure) (c : NodeCause) : "{ns}の中で{c}の指す演算と式（式のエラーでなければ値なし）" := Closure.placeOf ns c
 reading_noun vvFailingCall : "失敗する呼び出し" note "関数、オペランドの式、その行での値。" := Verify.FailingCall
-reading_phrase vvFailingFn (k : Verify.FailingCall) : "{k}の関数" := k.fn
+reading_phrase vvFailingFn (k : Verify.FailingCall) : "{k}で失敗する関数" := k.fn
 reading_phrase vvFailingOperands (k : Verify.FailingCall) : "{k}のオペランドの式" := k.operands
 reading_phrase vvFailingValues (k : Verify.FailingCall) : "{k}のオペランドの値" := k.values
 reading_phrase vvFailingMk (f : Core.Fn) (es : List Core.Expr) (vs : List Value) : "関数：{f}、オペランド：{es}、値：{vs}からなる失敗する呼び出し" := Verify.FailingCall.mk f es vs
