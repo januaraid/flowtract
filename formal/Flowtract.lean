@@ -50,6 +50,7 @@ import Flowtract.GoogleSql.Core.Closure
 import Flowtract.GoogleSql.Core.Lemmas
 import Flowtract.GoogleSql.Core.Order
 import Flowtract.GoogleSql.Core.Cases.ValidOrders
+import Flowtract.GoogleSql.Core.Cases.Dedup
 import Flowtract.Obligation
 import Flowtract.Columns
 import Flowtract.Obligations

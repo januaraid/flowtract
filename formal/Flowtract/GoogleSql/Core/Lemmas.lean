@@ -645,12 +645,21 @@ theorem Rel.inline_none : ∀ q : Rel, q.inline (fun _ => none) = q
   | .join _ _ _ _ l r | .union l r => by simp only [Rel.inline, Rel.inline_none l, Rel.inline_none r]
   | .apply _ _ sub q => by simp only [Rel.inline, Rel.inline_none sub, Rel.inline_none q]
 
-theorem Closure.single_errs {E : RunWorld} {n : String} {q : Rel} {db : Database} {ch : Choice} {sh : Shuffle Row} :
-    ((Views.plan [] q).run (E.at n) db ch n).errs ⊆ (Closure.run E [(n, .table q)] n (fun _ => ⟨ch, sh⟩) db).errs := by
+/-- A run of a pipeline of one table. -/
+theorem Closure.run_single {E : RunWorld} {n : String} {q : Rel} {db : Database} (st : Nat → Step) :
+    ((Views.plan [] q).run (E.at n) db (st 0).choice n).errs ⊆ (Closure.run E [(n, .table q)] n st db).errs ∧
+    (((Views.plan [] q).run (E.at n) db (st 0).choice n).errs = [] → (Closure.run E [(n, .table q)] n st db).errs = [] ∧
+      ((Views.plan [] q).run (E.at n) db (st 0).choice n).rows.Perm (Closure.run E [(n, .table q)] n st db).rows) := by
+  have hg : ((Views.plan [] q).run (E.at n) db (st 0).choice n).errs = [] →
+      ((Views.plan [] q).run (E.at n) db (st 0).choice n).ok = true := (((Views.plan [] q).push []).den_good (E.at n) db _ _ [])
   simp only [Closure.run, List.all_cons, Node.isView, List.all_nil, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
     Closure.hasTable, List.any_cons, decide_true, Bool.not_false, Bool.and_self, Bool.true_or, Closure.runNodes]
-  generalize (Views.plan [] q).run (E.at n) db ch n = d
-  split <;> cases d.ok <;> simp
+  generalize (Views.plan [] q).run (E.at n) db (st 0).choice n = d at hg
+  constructor
+  · split <;> cases d.ok <;> simp
+  · intro h
+    simp only [hg h, ↓reduceIte, Database.set, h, List.append_nil]
+    exact ⟨trivial, ((st 0).stored.perm _).symm⟩
 
 /-- **The goal of a pipeline of one table.** What is left: the type of the query (computed), its
 risks, and the statement about the rows of the plan in any order. `plan` is the query with its
@@ -666,25 +675,23 @@ theorem Closure.Goal.single {D : Decls} {required : String → List Nat} {n : St
       ((plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).errs = [] →
         ∀ t, (plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).rows.Perm t → post E db t)) :
     Closure.Goal D required [(n, .table q)] n assume post := by
-  intro E db hE hf hr ha hs
+  intro E db hE hf hr ha st hs
   have hi : Views.plan [] q = q := by unfold Views.plan; simpa using q.inline_none
   have hsize := Closure.sizes_enough.1 hs
-  rw [Closure.holds_single, hi]
-  intro ch
+  obtain ⟨h3, h4⟩ := Closure.run_single (E := E) (n := n) (q := q) (db := db) st
+  rw [hi] at h3 h4
   subst hp
-  obtain ⟨h1, h2⟩ := h E db hE hf hr ha ch
-  have he : (q.run (E.at n) db ch n).errs = [] := Rel.run_errs (hE n) hf hq h1 (by
-    have := Closure.single_errs (E := E) (n := n) (q := q) (db := db) (ch := ch) (sh := default)
-    rw [hi] at this
-    exact fun k hk => hsize _ k (this hk))
-  exact ⟨he, h2 he⟩
+  obtain ⟨h1, h2⟩ := h E db hE hf hr ha (st 0).choice
+  have he : (q.run (E.at n) db (st 0).choice n).errs = [] :=
+    Rel.run_errs (hE n) hf hq h1 fun k hk => hsize k (h3 hk)
+  exact ⟨(h4 he).1, h2 he _ (h4 he).2⟩
 
 /-- What follows from a proved statement about the target is proved. -/
 theorem Closure.Goal.imp {D : Decls} {required : String → List Nat} {nodes : Closure} {target : String}
     {assume : RunWorld → Database → Prop} {post post' : RunWorld → Database → Table → Prop}
     (h : Closure.Goal D required nodes target assume post) (hp : ∀ E db t, post E db t → post' E db t) :
-    Closure.Goal D required nodes target assume post' := fun E db h1 h2 h3 h4 h5 =>
-  let g := h E db h1 h2 h3 h4 h5
-  ⟨g.succeeds, g.noFailure, fun t ht => hp E db t (g.post t ht)⟩
+    Closure.Goal D required nodes target assume post' := fun E db h1 h2 h3 h4 st h5 =>
+  let g := h E db h1 h2 h3 h4 st h5
+  ⟨g.1, hp E db _ g.2⟩
 
 end Flowtract.GoogleSql.Core
