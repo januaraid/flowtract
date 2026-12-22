@@ -474,7 +474,8 @@ theorem rows_whole (c : Ctx) (k : String) (rows : List Json) (old new : String) 
 
 変数:
 * `split` — 左右に並べるか
-* `a`・`b` — 比較対象と現在の原文の行
+* `a` — 比較対象の原文の行
+* `b` — 現在の原文の行
 * `r` — 変わった行
 * `as` — 違いの場所の名前 -/
 theorem changes_marked (split : Bool) (a b : Array String) (r : Json) (as : List Attr) (ha : as.any Attr.isHide = false) :

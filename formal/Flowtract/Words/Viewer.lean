@@ -429,16 +429,10 @@ reading_noun vwTag_msub : "msub 要素" := Tag.msub
 reading_names Flowtract.Viewer.edge_key : right => "右向きの指定"
 reading_names Flowtract.Viewer.edge_drag : moved => "移動の有無"
 reading_names Flowtract.Viewer.side_limits : window => "窓の幅", panel => "説明の表示の有無"
-reading_names Flowtract.Viewer.moving_keeps : hash => "アドレスの文字"
-reading_names Flowtract.Viewer.back_restores : hash => "アドレスの文字", os => "塊の開閉の記録"
 reading_names Flowtract.Viewer.navigation_there : pg => "開いているページ"
-reading_names Flowtract.Viewer.projects_there : list => "プロジェクトの並び"
 reading_names Flowtract.Viewer.blocks_turn : keys => "開閉する塊の名前", first => "初めの開閉"
 reading_names Flowtract.Viewer.heading_turns : key => "塊の名前", keep => "概要の塊の指定", always => "中身の常置の指定", sum => "見出し", cls => "見た目", as => "付け足す属性"
 reading_names Flowtract.Viewer.all_open : chosen => "指した条件"
-reading_names Flowtract.Viewer.conditions_there : chosen => "指した条件"
-reading_names Flowtract.Viewer.reasons_there : chosen => "指した条件"
-reading_names Flowtract.Viewer.address_leads : hash => "アドレスの文字", id => "プロジェクトの識別子", name => "要件の識別子"
 reading_names Flowtract.Viewer.reading_characters : ln => "読み下しの行"
 reading_names Flowtract.Viewer.variable_marked : disp => "表示の種類", picked => "選んだ変数", mark => "語句の見た目の指定", cls => "見た目", more => "残りの属性"
 reading_names Flowtract.Viewer.term_there : disp => "表示の種類", picked => "選んだ変数", mark => "語句の見た目の指定"
@@ -448,5 +442,94 @@ reading_names Flowtract.Viewer.keys_inside : stops => "止まれる部分の並�
 reading_names Flowtract.Viewer.escape_ends : plain => "単独のキーの指定"
 reading_names Flowtract.Viewer.forms_there : rows => "違いの行", old => "比較対象の原文", new => "現在の原文"
 reading_names Flowtract.Viewer.changes_there : rows => "違いの行", old => "比較対象の原文", new => "現在の原文", fwd => "順送りの指定"
+/-! ## The rest of what the statements and definitions above name -/
+
+reading_phrase vwAppReveal (a : App) : "{a}の、アドレスが指す目的ツリーの項目" := a.reveal
+reading_phrase vwAppFresh (a : App) : "{a}で、新しいアドレスのページをまだ出していないかの印" := a.fresh
+reading_phrase vwAppTold (a : App) : "{a}で、用語の説明を先頭から見せ終えたかの印" := a.told
+reading_phrase vwAppNames (a : App) : "{a}で、宣言の名前の一覧を作ってよいかの印" := a.names
+reading_phrase vwAppYs (a : App) : "{a}の、プロジェクトごとの概要の縦の位置の記録" := a.ys
+reading_phrase vwLeave (s : Store) (i : String) : "{s}から、プロジェクト{i}のものだけを残したデータ" := s.leave i
+reading_phrase vwKnownOf (s : Store) (i : String) : "{s}の、プロジェクト{i}で読んだ定義" := s.knownOf i
+reading_phrase vwKnownNames (k : Known) : "{k}の、宣言の名前の一覧" := k.names
+reading_phrase vwAimOf (r : Route) (ys : List (String × Nat)) : "{r}のページで最初に見せる場所（概要の位置の記録：{ys}）" := aimOf r ys
+reading_phrase vwPatchEncode (s : String) (p : Patch) : "{s}の後ろに{p}を書いた文字" := Patch.encode s p
+reading_phrase vwAnswerRest (r : Answer) (c : String) (w : Nat) (t : String) : "{r}の、差し替え以外の内容の値（全体の見た目：{c}、一覧の幅：{w}、題名：{t}）" := r.rest c w t
+reading_noun vwHNot : "証明できていない条件があるという文" := Verify.Status.Headline.notProved
+reading_noun vwHCounter : "反例があるという文" := Verify.Status.Headline.counterexample
+reading_noun vwHNothing : "形式化された条件が一つも無いという文" := Verify.Status.Headline.nothingFormalized
+reading_noun vwClose : "用語の説明を閉じる操作" := Act.close
+reading_noun vwSpot : "概要の読み始め" := Spot
+reading_noun vwSilent : "読み上げの対象から外す属性" := Attr.silent
+reading_noun vwHide : "見えなくする属性" := Attr.hide
+reading_phrase vwJAt (j : Adapter.Json) (n : Nat) : "{j}の位置{n}の要素" note "無ければ、JSON の null。" := J.at' j n
+reading_phrase vwJNull (j : Adapter.Json) (k : String) : "{j}の項目{k}が無いか null かの印" := J.null? j k
+reading_phrase vwNodeEl (t : Tag) (as : List Attr) (o : On) (ks : List Node) : "中身が{ks}である{t}の要素（属性：{as}、答え方：{o}）" := Node.el t as o ks
+reading_phrase vwNodeText (s : String) : "文字{s}だけの部分" := Node.text s
+reading_phrase vwNodeKids (n : Node) : "{n}の中身の並び" := n.kids
+reading_phrase vwEl (t : Tag) (ks : H) (c : String) (as : List Attr) (o : On) : "見た目{c}の、中身が{ks}である{t}の要素（属性：{as}、答え方：{o}）" := el t ks c as o
+reading_phrase vwOnStop (o : On) : "{o}が、囲む要素に出来事を渡さないかの印" := o.stop
+reading_phrase vwOnOwn (o : On) : "{o}が、ブラウザーにアドレスを開かせないかの印" := o.own
+reading_phrase vwOnBlock (o : On) : "{o}の、開閉する塊の名前と概要の塊かの印" := o.block
+reading_phrase vwOnWalk (o : On) : "{o}の、矢印キーで動く表示の名前と上下で行を移るかの印" := o.walk
+reading_phrase vwOnGroup (o : On) : "{o}の、一緒に印を付ける組の名前" := o.group
+reading_phrase vwOnSpan (o : On) : "{o}の、見ている間に印を付ける行の番号" := o.span
+reading_phrase vwRUp (n : RNode) : "{n}の、一つ上の部分の番号" := n.up
+reading_phrase vwRKind (n : RNode) : "{n}の種類" := n.kind
+reading_phrase vwRPlace (n : RNode) : "{n}の、命題の中の場所" := n.place
+reading_phrase vwRRef (n : RNode) : "{n}が指すもの" := n.ref
+reading_phrase vwCtxUi (c : Ctx) : "{c}の、読む人の設定" := c.ui
+reading_phrase vwUiLook (u : Ui) : "{u}の、いま見ている部分の記録" := u.look
+reading_phrase vwUiWalks (u : Ui) : "{u}の、キーで止まっている部分の記録" := u.walks
+reading_phrase vwFindSome {α β : Type} (f : α → Option β) (l : List α) : "{l}に{f}を先頭から使い、最初に得られた値" note "どれからも得られなければ値なし。" := l.findSome? f
+reading_phrase vwToArray {α : Type} (l : List α) : "{l}を配列にしたもの" := l.toArray
+reading_phrase vwPush (s : String) (c : Char) : "{s}の後ろに文字{c}を足したもの" := s.push c
+reading_phrase vwChars (s : String) : "{s}の文字の並び" := s.toList
+reading_phrase vwMapHas {α : Type} (m : Std.HashMap String α) (k : String) : "{m}に名前{k}の値があるかの印" := m.contains k
+reading_phrase vwMapPut {α : Type} (m : Std.HashMap String α) (k : String) (v : α) : "{m}の名前{k}の値を{v}にしたもの" := m.insert k v
+reading_noun vwOnNone : "出来事に答えない指定" := ({} : On)
+reading_noun vwRNone : "何も表さない部分" := ({ up := none, kind := "", place := "", ref := .null } : RNode)
+reading_phrase vwNeedLookup (n : Need) (l : List (Need × String)) : "{l}で{n}に対応する理由" note "無ければ値なし。" := l.lookup n
+
+reading_names Flowtract.Viewer.moving_keeps : hash => "アドレスの文字", state => "履歴の記録"
+reading_names Flowtract.Viewer.back_restores : hash => "アドレスの文字", os => "塊の開閉の記録", state => "履歴の記録"
+reading_names Flowtract.Viewer.address_leads : hash => "アドレスの文字", id => "プロジェクトの識別子", name => "要件の識別子", state => "履歴の記録"
+reading_names Flowtract.Viewer.stick_turns : g => "命題名", p => "部分の場所", al => "選んだ別名"
+reading_names Flowtract.Viewer.changes_marked : split => "左右表示の指定", a => "比較対象の行", b => "現在の行", r => "違いの行", «as» => "付け足す属性"
+reading_names Flowtract.Viewer.rows_whole : rows => "違いの行一覧", old => "比較対象の原文", new => "現在の原文", r => "違いの行", «as» => "付け足す属性", s => "畳んだ先頭の番号", n => "畳んだ行数", k => "表の名前"
+reading_names Flowtract.Viewer.change_reached : br => "失敗理由の一覧", rows => "違いの行一覧", old => "比較対象の原文", new => "現在の原文", count => "違いの数", fwd => "順送りの指定", k => "表の名前"
+reading_names Flowtract.Viewer.parts_taken : path => "部品の名前", bytes => "部品の中身"
+reading_names Flowtract.Viewer.requirements_numbered : id => "プロジェクトの識別子", cat => "目録", readings => "読み下しの部品", results => "結果の部品", diff => "差分の部品"
+reading_names Flowtract.Viewer.states_present : id => "プロジェクトの識別子", cat => "目録", readings => "読み下しの部品", results => "結果の部品", diff => "差分の部品", k => "要件の索引名", s => "要件の状況", t => "検証対象の状況"
+reading_names Flowtract.Viewer.condition_named : chosen => "指した条件", x => "条件のデータ"
+reading_names Flowtract.Viewer.conditions_there : chosen => "指した条件", x => "条件のデータ"
+reading_names Flowtract.Viewer.contracts_said : chosen => "指した条件", n => "契約の名前"
+reading_names Flowtract.Viewer.own_title : chosen => "指した条件"
+reading_names Flowtract.Viewer.proposition_state : chosen => "指した条件", dg => "宣言識別子", x => "条件のデータ", s => "命題項目", st => "状況記録", d => "宣言のデータ"
+reading_names Flowtract.Viewer.proposition_there : chosen => "指した条件", dg => "宣言識別子", x => "条件のデータ", s => "命題項目"
+reading_names Flowtract.Viewer.rows_there : cols => "カラムの一覧", types => "型の一覧", rows => "表の行一覧", m => "強調行の番号", r => "表の行", v => "表示する値"
+reading_names Flowtract.Viewer.address_shows : cond => "指した条件", name => "宣言の名前", s => "読み始め"
+reading_names Flowtract.Viewer.never_unconditional : cs => "契約の一覧"
+reading_names Flowtract.Viewer.states_own : cs => "条件の状況"
+reading_names Flowtract.Viewer.requirement_counts : gid => "目的ツリーの項目"
+reading_names Flowtract.Viewer.tree_condition : gid => "目的ツリーの項目", x => "条件のデータ", s => "条件の状況"
+reading_names Flowtract.Viewer.reload_keeps : hash => "アドレスの文字", kept => "覚えていた記録", parts => "部品の名前一覧", window => "窓の幅", state => "履歴の記録", id => "プロジェクトの識別子", g => "目的ツリーの項目"
+reading_names Flowtract.Viewer.keys_lead : stops => "止まれる部分の並び", line => "行番号の関数"
+reading_names Flowtract.Viewer.variable_there : ln => "読み下しの行", s => "行の断片", v => "変数の番号", x => "変数の説明", cls => "見た目"
+reading_names Flowtract.Viewer.counterexample_there : name => "宣言の名前", st => "状況記録", d => "宣言のデータ", p => "命題項目", e => "命題の結果", x => "反例のデータ"
+reading_names Flowtract.Viewer.headline_there : name => "検証対象の名前", title => "検証対象の題名", ts => "検証対象の状況"
+reading_names Flowtract.Viewer.reason_said : ns => "待つデータの一覧", b => "失敗理由の一覧", why => "失敗理由"
+reading_names Flowtract.Viewer.use_said : name => "前提の名前", shared => "共通の指定", u => "使われ方の記録", k => "塊の名前"
+reading_names Flowtract.Viewer.assumed_said : sr => "検証結果", x => "反例のデータ", a => "仮定した答え", k => "塊の名前"
+reading_names Flowtract.Viewer.counterexample_input : sr => "検証結果", x => "反例のデータ", t => "入力テーブルのデータ", k => "塊の名前", m => "強調行の番号"
+reading_names Flowtract.Viewer.premise_there : sr => "検証結果", p => "前提のデータ"
+reading_names Flowtract.Viewer.unused_apart : sr => "検証結果", p => "前提のデータ"
+reading_names Flowtract.Viewer.shown_as_present : ts => "検証対象の状況"
+reading_names Flowtract.Viewer.reasons_there : chosen => "指した条件", x => "条件のデータ", s => "説明の区分"
+reading_names Flowtract.Viewer.projects_there : list => "プロジェクトの並び", p => "プロジェクトの項目"
+reading_names Flowtract.Viewer.tree_children : g => "目的ツリーの項目", x => "下の項目"
+reading_names Flowtract.Viewer.goal_counts : g => "目的ツリーの項目"
+reading_names Flowtract.Viewer.removed_there : x => "削除された要件"
+reading_names Flowtract.Viewer.requirement_state : s => "要件の状況"
 
 end Flowtract.Words

@@ -305,7 +305,8 @@ theorem rows_there (cols types rows : List Json) (m : Option String) (i : Nat) (
 /-- 題名: 前提の使われ方は 3 つの違う言葉で示し、使われていない前提を、外部で確認する前提とは言わない
 
 変数:
-* `u`・`v` — 前提の使われ方 -/
+* `u` — 前提の使われ方
+* `v` — もう 1 つの使われ方 -/
 theorem uses_differ (u v : Verify.Status.Use) (h : useWord u.name = useWord v.name) : u = v := by
   cases u <;> cases v <;> first | rfl | exact absurd h (by decide)
 
@@ -355,7 +356,8 @@ theorem unused_apart (c : Ctx) (sr p : Json) (h : sr ∈ c.P.results) (hp : isPr
 /-- 題名: 前提の出どころの 4 つ（要件の作成者、入力テーブルのスキーマの宣言、実行環境の容量、外部の処理の契約）は、違う言葉で示す
 
 変数:
-* `a`・`b` — 前提の出どころ -/
+* `a` — 前提の出どころ
+* `b` — もう 1 つの出どころ -/
 theorem origins_differ (a b : PremiseOrigin) (h : originWord (Verify.originName a) = originWord (Verify.originName b)) : a = b := by
   cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
 

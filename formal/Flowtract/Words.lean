@@ -182,7 +182,7 @@ reading_phrase nodeMeaning {α : Type} (sem : α → Semantics Database Table) (
     "{sem}でクエリを解釈したときの、名前{n}のノード{P}の実行の意味"
   note "増分更新のノードでは、許されるどの実行（増分実行と、許されるなら全件更新）の結果も許される。" := nodeSem sem n P
 reading_phrase reportExitClass (x : Report) : "{x}の終了の大分類" := x.exitClass
-reading_noun adapterJson : "JSONの値" := Adapter.Json
+reading_noun adapterJson : "JSONデータ" := Adapter.Json
 reading_noun nodeDefinition : "ノードのコンパイル済みの定義"
   note "ノードの種別、作成のクエリのコンパイル済み SQL、増分更新のノードならその宣言、意味を定めていない宣言された機能の一覧。" := Adapter.Definition
 reading_noun adapterExtraction : "コンパイル結果から読み取ったもの"

@@ -156,12 +156,22 @@ where
         | (s, .load ps) => (s, .load ps)
         | (s, .broken why) => (s, .broken why)
 
-/-- What is kept when another page is opened: everything of the project of that page, nothing of the others but the list. -/
+/-- How many bytes of the parts of declarations are kept from page to page: 64 MiB. -/
+def HELD : Nat := 64 * 1024 * 1024
+
+/-- Whether a part is one of the declarations: it is read again when another entry of it is needed. -/
+def ofDecls (id path : String) : Bool := ["full/", "decl/", "reading/"].any fun d => path.startsWith (base id ++ d)
+
+/-- What is kept when another page is opened: of the project of that page what was read, and its parts, but those of the
+declarations only while they are not more than `HELD`; nothing of the others but the list. What was taken out of a part
+stays known, and a part that was let go is asked for again when something else in it is needed. -/
 def leave (s : Store) (id : String) : Store :=
-  let mine (path : String) : Bool := path.startsWith (base id)
-  if s.projects.fold (fun b k _ => b && k == id) true then s else
+  let much := s.bytes.fold (fun n k b => if ofDecls id k then n + b.size else n) 0 > HELD
+  if !much && s.projects.fold (fun b k _ => b && k == id) true then s else
+  let mine (path : String) : Bool := path.startsWith (base id) && !(much && ofDecls id path)
   { s with bytes := s.bytes.filter fun k _ => mine k, projects := s.projects.filter fun k _ => k == id
-           known := s.known.filter fun k _ => k == id, places := s.places.filter fun k _ => mine k }
+           known := s.known.filter fun k _ => k == id
+           places := s.places.filter fun k _ => mine k }
 
 end Store
 
