@@ -7,6 +7,7 @@ import Flowtract.SelfDescription
 import Verifier.Authoring
 import Verifier.SavedResults
 import Generator.Formal
+import Generator.Contracts
 
 /-!
 # flowtract-verify — the verification of the specification, run as it is
@@ -18,7 +19,7 @@ it has built the project. This program
 1. judges the command line (`Flowtract.Cli.parse` for the operation; for an operation
    about a pipeline also `Flowtract.Translate.proceed?` on the options of the pipeline);
 2. for an operation about a pipeline, runs `Flowtract.Translate.step` **itself** on the
-   hand-over document of `translate` (`flowtract-translate-input/1`, converted by the code
+   hand-over document of `translate` (`flowtract-translate-input/2`, converted by the code
    of `flowtract-translate`, `Translator.Transport`). While `step` needs answers of the
    analyzer it answers `need`, exactly as `flowtract-translate` does, and the shell runs
    the analyzer. The model of the verification is the success value of `step` in this
@@ -105,7 +106,7 @@ judgement:
 * **what is judged is bound to the first phase by content, in this program.** The mode
   `--specification-files` also answers `identity`: the digest (`Verifier.Facts.identity`)
   of the closure of the roots of the semantics digest, of the constant of the requirement
-  systems and of every statement and assumption the systems name (`identityRoots`), computed
+  systems, of the constant of the contracts (`[catalog] contracts`, if the project names one) and of every statement and assumption the systems name (`identityRoots`), computed
   from the modules that mode has loaded — before any module of the proofs is compiled. The
   step that judges loads the modules into memory of its own (`Verifier.Kernel.loadOwn`:
   not mapped from the files, which is checked), computes the same digest from what it
@@ -125,6 +126,14 @@ judgement:
   compiled files during the first phase; code that runs in the first phase (the lakefile,
   the specification modules); changes of the executables, of the Lean distribution or of
   the memory of a running program;
+* **the contracts are those of the specification, too.** The constant of the contracts has to be
+  defined in a module of the project that is read as the specification, like the requirement
+  systems (unusable input, 3), and to be the one the translation of this run was made with. What
+  the conversion was given of it — the data of every contract and its identification — is read
+  again here from the loaded modules (`Generator.Contracts.read`); a difference ends the run
+  (unusable input, 3, `specificationChanged`). The propositions of a contract are not read by any
+  program: the goals refer to the constant itself, and the kernel computes that the data are its
+  data (`Verify.certDeclared`);
 * the word `cause` of a JSON end without a result, for the rules of this program about
   where modules come from: `moduleNotFound` (`Kernel.builtModules`),
   `moduleNotOfThisRun`, `formalPackageNotOfThisTool`, `constantNotOfThisRun`, `specificationImportsProofs`,
@@ -144,7 +153,7 @@ judgement:
   `cause`. Some ends also have the member `path`: the path the end is about, as the caller
   would write it (`endDocument`);
 * `verify --save-result <dir>` writes, beside the report, the result as the document
-  `flowtract-saved-result/4` (`Flowtract.Verify.Saved`, `Verifier.SavedResults`), whenever
+  `flowtract-saved-result/5` (`Flowtract.Verify.Saved`, `Verifier.SavedResults`), whenever
   the run has a report — also when the verification is not established —, under a name of
   its own per target (`Saved.fileName`), with the list of source files the shell copied
   (`sources` of the project). A run without a report saves nothing and says so. Saving does
@@ -178,7 +187,7 @@ files `--save-result` can receive).
 
     flowtract-verify
 
-reads one document `flowtract-verify-input/1` — operation, options, tool name and
+reads one document `flowtract-verify-input/2` — operation, options, tool name and
 version, the configuration of the project (`[verify]` of `flowtract.toml`), the source
 directory, the build directory, the list `specificationFiles` and the text
 `specificationIdentity` as the mode below answered them, and for a pipeline the translate document — and answers one step
@@ -216,7 +225,7 @@ goals module, the work package as `Translator.markedObject`, the instruction tex
 
     flowtract-verify --saved-results
 
-is not part of a verification. It reads one document `flowtract-saved-input/9` — the options
+is not part of a verification. It reads one document `flowtract-saved-input/10` — the options
 of `docs` as typed, the configuration of the project (with the root modules of the catalog, from
 which the purposes and goals are read when the specification and the proofs do not declare them), the files of the directory `docs
 --results` names, and the hand-over document of `read` if compiled artifacts are named, or
@@ -491,6 +500,8 @@ structure ProjectIn where
   specification : List String
   proofs : List String
   goals : String
+  /-- The constant of the contracts (`[catalog] contracts`); the empty text if the project names none. -/
+  contracts : String
   /-- The source directory of the project (for the texts of a work package only). -/
   src : String
   /-- The build directory of the copy of the project in the directory of the run, into
@@ -513,6 +524,9 @@ structure ProjectIn where
   /-- The source files the shell copied into the directory of the run, with the SHA-256 of
   each (`Verify.Saved.SourceFile`): what a saved result records of the sources. -/
   sources : List Verify.Saved.SourceFile
+
+def ProjectIn.contractsConst (p : ProjectIn) : Option Name :=
+  if p.contracts.isEmpty then none else some p.contracts.toName
 
 structure StepDoc where
   operation : String
@@ -538,18 +552,18 @@ def strList (j : Json) (k : String) : Except String (List String) := do
 def stepDoc (j : Json) : Except String StepDoc := do
   Reader.onlyKeys "the document" ["schema", "operation", "options", "tool", "project", "specificationFiles", "specificationIdentity", "translate", "proofsDoNotBuild"] j
   let schema ← Reader.strField j "schema"
-  if schema != "flowtract-verify-input/1" then throw ("input document: unknown schema " ++ schema)
+  if schema != "flowtract-verify-input/2" then throw ("input document: unknown schema " ++ schema)
   let t ← Reader.field j "tool"
   Reader.onlyKeys "tool" ["name", "version"] t
   let p ← Reader.field j "project"
-  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "goals", "src", "build", "run", "asFound", "asFoundNames", "formal", "sources"] p
+  Reader.onlyKeys "project" ["systems", "evidence", "specification", "proofs", "goals", "contracts", "src", "build", "run", "asFound", "asFoundNames", "formal", "sources"] p
   pure { operation := ← Reader.strField j "operation"
          options := ← (← Reader.arrField j "options").mapM Reader.optionIn
          tool := (← Reader.strField t "name", ← Reader.strField t "version")
          project :=
            { systems := ← Reader.strField p "systems", evidence := ← Reader.strField p "evidence"
              specification := ← strList p "specification", proofs := ← strList p "proofs"
-             goals := ← Reader.strField p "goals", src := ← Reader.strField p "src"
+             goals := ← Reader.strField p "goals", contracts := ← Reader.strField p "contracts", src := ← Reader.strField p "src"
              build := ← Reader.strField p "build", run := ← Reader.strField p "run"
              asFound := ← strList p "asFound"
              asFoundNames := ← strList p "asFoundNames"
@@ -808,9 +822,9 @@ def identityRoots (project : Project) (systems : List Spec.System) : List Name :
 
 /-- The identification of what is read as the specification, in the loaded project
 (`Facts.identity` with `identityRoots`). -/
-def identityOf (project : Project) (systemsConst : Name) (systems : List Spec.System) :
+def identityOf (project : Project) (systemsConst : Name) (contracts : Option Name) (systems : List Spec.System) :
     IO (Option Facts.Identity) := do
-  try Facts.identity project.loaded systemsConst (identityRoots project systems)
+  try Facts.identity project.loaded systemsConst contracts (identityRoots project systems)
   catch _ => pure none
 
 /-- The mode `--specification-files`: after the first phase of the build (the
@@ -832,7 +846,7 @@ def specificationFilesStep (j : Json) : IO (Except String Json) := do
     let systemsConst := doc.project.systems.toName
     let identity ← match Project.readSystems project.loaded.env systemsConst with
       | .error _ => pure ""
-      | .ok systems => do pure (((← identityOf project systemsConst systems).map (·.value)).getD "")
+      | .ok systems => do pure (((← identityOf project systemsConst doc.project.contractsConst systems).map (·.value)).getD "")
     return .ok (Json.mkObj
       [ ("schema", .str stepSchema), ("kind", "files"), ("identity", .str identity),
         ("files", .arr (project.specificationFiles.map fun f =>
@@ -907,8 +921,7 @@ def authorEnd (p : Plan) (cfg : ProjectIn) (l : Kernel.Loaded) (systemsConst : N
     | _, _ => pure none
   let libraryText (d : Digest) : Option String := (Library.authorItems.find? (·.digest == d)).map (·.text)
   let ctx : Assist.Context :=
-    { toolVersions, semanticsDigest := Digest.toolSemantics, registry := GoogleSql.Registry.core
-      imports := ["Flowtract.Verify", "Flowtract.Spec"] ++ cfg.specification
+    { toolVersions, semanticsDigest := Digest.toolSemantics, imports := ["Flowtract.Verify", "Flowtract.Spec"] ++ cfg.specification
       library := Library.authorItems.map (·.digest)
       text := fun d => (libraryText d).orElse fun _ => texts.bind (·.text d)
       deps := fun d => if (libraryText d).isSome then some [] else texts.bind (·.deps d)
@@ -972,7 +985,7 @@ def goalsOnDisk (cfg : ProjectIn) (i : Verify.Input) : IO (Option Verify.GoalsOn
 /-- **The step after a build of the proofs that failed** (member `proofsDoNotBuild` of the
 document): only whether the goals module of the project is the one of this run, as a sentence.
 It judges nothing; where it cannot be told, the text is empty. -/
-def goalsStep (p : Plan) (doc : StepDoc) (t : Translation) : IO Json := do
+def goalsStep (p : Plan) (doc : StepDoc) (t : Delivered) : IO Json := do
   let cfg := doc.project
   let answer (s : String) : Json :=
     Json.mkObj [("schema", .str stepSchema), ("kind", "goals"), ("text", .str s)]
@@ -981,12 +994,12 @@ def goalsStep (p : Plan) (doc : StepDoc) (t : Translation) : IO Json := do
   let .ok s := Verify.systemFor p.target systems cfg.systems | return answer ""
   let i : Verify.Input :=
     { translation := t, dialect := "", engine := "", system := s, evidence := [], consts := []
-      specDigest := "", facts := [], certificates := ⟨.no, .no, .no⟩
+      specDigest := "", facts := [], certificates := ⟨.no, .no, .no, .no⟩
       projectSemantics := "", toolSemantics := "", toolVersions := [] }
   return answer (firstLine (Verify.goalsModuleText false (← goalsOnDisk cfg i)))
 
 /-- The run after the translation (if any): everything read from the project. -/
-def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translation)
+def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
     (reading : Option Adapter.ReadInput := none) : IO End := do
   let target := p.target
   let cfg := doc.project
@@ -1014,6 +1027,11 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
     return unusable p.shape (notOfThisRun ("the constant " ++ cfg.systems ++ " of the requirement systems")) "constantNotOfThisRun"
   if !specConstant systemsConst then
     return unusable p.shape (notOfSpecification ("the constant " ++ cfg.systems ++ " of the requirement systems")) "constantNotOfSpecification"
+  if let some c := cfg.contractsConst then
+    if !ownConstant c then
+      return unusable p.shape (notOfThisRun ("the constant " ++ cfg.contracts ++ " of the contracts")) "constantNotOfThisRun"
+    if !specConstant c then
+      return unusable p.shape (notOfSpecification ("the constant " ++ cfg.contracts ++ " of the contracts")) "constantNotOfSpecification"
   let systems ← match Project.readSystems l.env systemsConst with
     | .ok s => pure s
     | .error e => return unusable p.shape e
@@ -1021,7 +1039,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
   let identified : IO (Except End Facts.Identity) := do
     let some recorded := doc.specificationIdentity
       | return .error (failed p.shape "the run was started without the identification of the specification")
-    match ← identityOf project systemsConst systems with
+    match ← identityOf project systemsConst doc.project.contractsConst systems with
     | none =>
       return .error (failed p.shape "the identification of what is read as the specification could not be computed from the loaded project (a declaration that the requirement systems, a statement, an assumption or the semantics reach could not be read); nothing was verified")
     | some i =>
@@ -1074,9 +1092,19 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
     let identity ← match ← identified with
       | .ok i => pure i
       | .error e => return e
+    -- the contracts the translation was made with are those of the loaded specification
+    if t.constants.contracts != (if cfg.contracts.isEmpty then none else some cfg.contracts) then
+      return failed p.shape "the translation of this run was made with another constant of contracts than the one the project names"
+    if let some c := cfg.contractsConst then
+      let here ← try Generator.Contracts.read l.env l.own c catch e => pure (.error (toString e))
+      match here with
+      | .error e => return unusable p.shape ("the contracts: " ++ e)
+      | .ok cs =>
+        if !(t.contracts ++ t.unusedContracts).all cs.contains then
+          return unusable p.shape ("the contracts that this run loaded for its judgement (the constant " ++ cfg.contracts ++ ") are not the ones the SQL was converted with: they were changed in between. Nothing was verified") "specificationChanged"
     -- every constant of the goal terms of this run is inside that identification
-    let terms := Facts.termsOf (Verify.modelOf t)
-    if let some c := Facts.uncovered l identity terms.model terms.tree then
+    let terms := Facts.termsOf (Verify.modelOf t) cfg.contractsConst
+    if let some c := Facts.uncovered l identity terms then
       return failed p.shape ("the constant " ++ c.toString ++ ", which the proof goals of this run refer to, is not inside the identification of the specification; nothing was verified")
     let r ← Facts.read l systemsConst s evidence
     let allNamed := (s.statements ++ s.assumptions).all l.env.contains
@@ -1215,8 +1243,8 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
         | _ => "Goals.lean"
       let sha : String → String := fun s => Generator.Sha256.hex s.toUTF8
       let moduleSource := goalsSource cfg i
-      let schemasText := "-- A RENDERING, written by Flowtract, of the declared schemas of the external input tables this run\n-- read. `declaredInputs` is not a constant of the project: the source is the constant that `schemas`\n-- in flowtract.toml names.\n" ++ Schema.render "declaredInputs" t.sources
-      let texts ← projectTexts l r.extraction cfg (Facts.namedConstants s []) t.schemasSha256 schemasText
+      let schemasText := "-- A RENDERING, written by Flowtract, of the declared schemas of the external input tables this run\n-- read. `declaredInputs` is not a constant of the project: the source is the constant that `schemas`\n-- in flowtract.toml names.\n" ++ Schema.render "declaredInputs" t.inputs
+      let texts ← projectTexts l r.extraction cfg (Facts.namedConstants s []) t.constants.schemasSha256 schemasText
       let libraryText (d : Digest) : Option String :=
         (Library.items.find? (·.digest == d)).map (·.text)
       let ctx := Verify.contextOf i ("Flowtract.Verify" :: cfg.specification)
@@ -1353,5 +1381,5 @@ def main (args : List String) : IO UInt32 := do
       | .error e => fail e
       | .ok j => put j
   | _ =>
-    err.putStrLn "usage: flowtract-verify (one flowtract-verify-input/1 document on the standard input) | flowtract-verify --check-options <operation> | flowtract-verify --specification-files | flowtract-verify --shell-end <operation> | flowtract-verify --write-effects <operation> | flowtract-verify --saved-results | flowtract-verify --identity"
+    err.putStrLn "usage: flowtract-verify (one flowtract-verify-input/2 document on the standard input) | flowtract-verify --check-options <operation> | flowtract-verify --specification-files | flowtract-verify --shell-end <operation> | flowtract-verify --write-effects <operation> | flowtract-verify --saved-results | flowtract-verify --identity"
     pure 2

@@ -18,19 +18,19 @@ A counterexample is one in the formal model. Nothing here was run on BigQuery.
 
 namespace Shop.CounterexampleTest.Proofs
 
-open Flowtract Flowtract.GoogleSql Flowtract.Verify
+open Flowtract Flowtract.GoogleSql.Core Flowtract.Verify
 
 /-- One order of 1 cent that is not cancelled; the final table holds its row. -/
 def oneCentOrder : Counterexample :=
   { inputs := [("flowtract-fixture.raw.orders",
-      [[Value.int 7, Value.int 3, Value.int 1, Value.bool false]])]
-    outcome := .success [[Value.int 7, Value.int 3, Value.int 1]]
+      [[Value.int 7, Value.int 3, Value.int 1, Value.bool false, some (.timestamp 0), some (.timestamp 0)]])]
+    shown := .success [[Value.int 7, Value.int 3, Value.int 1]]
     note := "An order of 1 cent is a valid order, so its amount, which is below 100, is in the final table." }
 
 theorem oneCentOrder_refutes :
-    postRefutes Shop.CounterexampleTest.Goals.model Shop.CounterexampleTest.amountsAtLeastHundred []
+    postRefutes Shop.CounterexampleTest.Goals.model [] Shop.CounterexampleTest.amountsAtLeastHundred []
       oneCentOrder :=
-  postRefutes_of_runs (by decide) (by simp) rfl (by
+  postRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run) (by
     intro h
     obtain ⟨amount, ha, hle⟩ := h _ (List.mem_singleton.2 rfl)
     cases ha

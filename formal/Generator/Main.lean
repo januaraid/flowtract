@@ -296,7 +296,7 @@ def goalJ (g : Purpose) : String :=
 
 /-- The output columns a specification states, in order: name and type of each. -/
 def columnsJ (cs : List Flowtract.OutputColumn) : String :=
-  arr (cs.map fun c => arr [q c.name, q (Flowtract.Translate.typeName c.type)])
+  arr (cs.map fun c => arr [q c.name, q (c.type.text)])
 
 def targetJ (t : TargetInfo) : String :=
   obj ([("name", q t.name), ("title", q t.title)] ++ aboutJs t.about t.description.sections)
@@ -601,7 +601,7 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
     ("outputColumns", arr (((columnChanges old.targets x.targets).filter fun (t, _) =>
         ((projectOf old).statedColumns t ++ (projectOf x).statedColumns t).all (·.2.isEmpty)).map fun (t, ds) =>
       let side (c : Option Flowtract.OutputColumn) : String :=
-        opt (fun c => arr [q c.name, q (Flowtract.Translate.typeName c.type)]) c
+        opt (fun c => arr [q c.name, q (c.type.text)]) c
       obj [("target", q t), ("differences", arr (ds.map fun d =>
         obj [("position", toString d.position), ("old", side d.stated), ("new", side d.actual)]))])),
     ("targetsAdded", arr (d.targetInfos.added.map targetJ)),

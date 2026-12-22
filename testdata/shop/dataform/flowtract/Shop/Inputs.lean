@@ -9,9 +9,7 @@ compiled project as a literal (`flowtract-model --schemas Shop.inputs`). That th
 a real environment have these schemas is an outside premise; there is no real environment
 behind this fixture.
 
-The TIMESTAMP columns have no value semantics in the formal model yet: they are declared
-all the same (a declaration states the real shape), are not part of the model table, and a
-query that reads one is refused.
+A declaration states the real shape of a table: also the columns no query reads.
 -/
 
 namespace Shop
