@@ -287,9 +287,9 @@ theorem array_real {h : Head} {i : Option Scan} {a : Expr} {c : Col} {off : Opti
 
 /-! ## Tables and WITH -/
 
-/-- 意味: 計画が読むどのテーブルも、木の側の表に許される内容であること。型に値の意味が無い列は、比べない。 -/
+/-- 意味: 計画が読むどのテーブルも、行の順を除いて、木の側の表に許される内容であること。型に値の意味が無い列は、比べない。 -/
 def TablesReal (D : Decls) (T : Tables) (G : Core.Reading) : Prop := ∀ n l, D.tables n = some l → ∀ ρo u, G.gives n ρo u →
-  ∃ t, T n (.ok t) ∧ Each (fun (r : Stored) (ρ : Row) => ρ.length = l.types.length ∧ ∀ i p, l.pos[i]? = some (some p) → ∃ v, r i = some v ∧ ρ[p]? = some v) t u
+  ∃ t u', u'.Perm u ∧ T n (.ok t) ∧ Each (fun (r : Stored) (ρ : Row) => ρ.length = l.types.length ∧ ∀ i p, l.pos[i]? = some (some p) → ∃ v, r i = some v ∧ ρ[p]? = some v) t u'
 
 def CtxReal (D : Decls) (w : World) (G : Core.Reading) (node : String) (W : Withs) (x : Ctx) : Prop :=
   TablesReal D x.tables G ∧
@@ -301,8 +301,9 @@ theorem table_real {h : Head} {n a : String} {is ps : List Nat} {lay : Layout} {
     (hq : q = if ps = List.range lay.types.length then .scan n else .project (ps.map .col) (.scan n)) (h2 : checked D O ⟨q, h.cols⟩ = .ok P) :
     RSSim M x w G node O (.table h n a is) P :=
   plain_real h2 hn fun {o ρo t} hO hr => by
-    obtain ⟨u, ⟨u0, h3, h4⟩, h5⟩ := select_runs hq hr
-    obtain ⟨s, h6, h7⟩ := hT n lay hl ρo u0 h3
+    obtain ⟨u, ⟨u1, h3, h4⟩, h5⟩ := select_runs hq hr
+    obtain ⟨s, u0, h0, h6, h7⟩ := hT n lay hl ρo u1 h3
+    have h4 := h0.trans h4
     have hu : ∀ ρ ∈ u0, ρ.length = lay.types.length := fun ρ hρ => by
       obtain ⟨_, _, h⟩ := Each.of_mem h7 ρ hρ; exact h.1
     have hp' := (h4.map _).trans (h5 fun ρ hρ => hu ρ (h4.mem_iff.2 hρ))

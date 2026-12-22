@@ -110,6 +110,19 @@ theorem Rel.runs_inline {D : Decls} {vs : Views} {db : Database} (q : Rel) : ∀
   | rowwise | table => rename_i ih; exact fun o t => by simp only [Rel.inline, Rel.Runs, ih, Decls.reading_width, Decls.runsOver_width]
   | _ => rename_i ih; exact fun o t => by simp only [Rel.inline, Rel.Runs, ih]
 
+/-- What a plan gives depends on what the names it reads give. -/
+theorem Rel.runs_same {G G' : Reading} (hw : G.width = G'.width) (q : Rel) : (∀ n ∈ q.tables, ∀ o t, G.gives n o t ↔ G'.gives n o t) →
+    ∀ o t, q.Runs w G node o t ↔ q.Runs w G' node o t := by
+  induction q with
+  | scan n => exact fun h o t => by simp only [Rel.Runs, h n (List.mem_singleton.2 rfl)]
+  | values ts rows => exact fun _ _ _ => .rfl
+  | join k wl wr on l r ihl ihr | union l r ihl ihr =>
+    exact fun h o t => by simp only [Rel.Runs, ihl fun n hn => h n (List.mem_append_left _ hn), ihr fun n hn => h n (List.mem_append_right _ hn)]
+  | apply k n sub q ihs ih =>
+    exact fun h o t => by simp only [Rel.Runs, ihs fun n hn => h n (List.mem_append_left _ hn), ih fun n hn => h n (List.mem_append_right _ hn)]
+  | rowwise | table => rename_i ih; exact fun h o t => by simp only [Rel.Runs, ih h, hw]
+  | _ => rename_i ih; exact fun h o t => by simp only [Rel.Runs, ih h]
+
 /-! ## A successful run -/
 
 theorem okOn_of_ready {o : Row} {es : List Expr} {d : Den} (h : d.ready (exprsOf w.env o.full es) = true) : OkOn w o es d.rows := by
