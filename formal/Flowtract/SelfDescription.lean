@@ -124,6 +124,55 @@ tables the conversion uses (`GoogleSql.Tree.lazyNames`, `GoogleSql.Tree.tableNam
 def supportedFunctions : List String :=
   ((GoogleSql.Tree.lazyNames ++ GoogleSql.Tree.tableNames).map GoogleSql.functionWord).eraseDups
 
+/-- 意味: 解析器が答える名前 `name` の関数に、変換が使う意味があること。引数をすべては評価しない関数の規則、行ごとの関数の表
+（日付の部分ごと）、集約関数の表、窓関数の表のどれかで引けること。 -/
+def HasMeaning (name : String) : Prop :=
+  name ∈ GoogleSql.Tree.lazyNames ∨ (∃ parts, (GoogleSql.Tree.opOf name parts).isSome) ∨
+    (GoogleSql.Tree.aggOf name).isSome ∨ (GoogleSql.Tree.winOf name).isSome
+
+/-- 題名: 対応している関数の一覧のもとになる名前は、変換が意味を引ける名前と、過不足なく同じである
+
+**The list of functions is the tables of the conversion**: `supportedFunctions` writes these names in the words of SQL.
+
+変数:
+* `name` — 解析器が答える関数の名前。例: `GoogleSQL:safe_divide` -/
+theorem meantName_iff (name : String) :
+    name ∈ GoogleSql.Tree.lazyNames ++ GoogleSql.Tree.tableNames ↔ HasMeaning name := by
+  have look : ∀ {β : Type} (l : List (String × β)), (l.lookup name).isSome = true ↔ name ∈ l.map (·.1) := by
+    intro β l
+    induction l with
+    | nil => simp
+    | cons x l ih =>
+      rw [List.lookup_cons]
+      by_cases h : name = x.1
+      · simp [h]
+      · rw [beq_eq_false_iff_ne.2 h]
+        simpa only [List.map_cons, List.mem_cons, h, false_or] using ih
+  have hop : (∃ parts, (GoogleSql.Tree.opOf name parts).isSome = true) ↔
+      name ∈ (GoogleSql.Tree.opOf.plain ++ GoogleSql.Tree.opOf.day ++ GoogleSql.Tree.opOf.month ++
+        GoogleSql.Tree.opOf.year).map (·.1) := by
+    simp only [List.map_append, List.mem_append, ← look]
+    constructor
+    · rintro ⟨parts, h⟩
+      unfold GoogleSql.Tree.opOf at h
+      split at h
+      · exact .inl (.inl (.inl h))
+      · split at h
+        · exact .inl (.inl (.inr h))
+        · split at h
+          · exact .inl (.inr h)
+          · split at h
+            · exact .inr h
+            · cases h
+    · rintro (((h | h) | h) | h)
+      · exact ⟨[], h⟩
+      · exact ⟨[GoogleSql.Tree.dayPart], h⟩
+      · exact ⟨[GoogleSql.Tree.monthPart], h⟩
+      · exact ⟨[GoogleSql.Tree.yearPart], h⟩
+  unfold HasMeaning GoogleSql.Tree.tableNames
+  rw [hop, List.mem_append, List.mem_eraseDups, List.mem_append, List.mem_append,
+    GoogleSql.Tree.aggOf, GoogleSql.Tree.winOf, look, look, or_assoc]
+
 /-- What SQL this version can translate and verify, for a reader who has not run it yet. The list
 of functions is computed from the table the reader uses; the shape of a statement and the types
 are said in words, and the refusal of `flowtract translate` is what decides. -/

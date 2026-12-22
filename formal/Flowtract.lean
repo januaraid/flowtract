@@ -31,6 +31,7 @@ import Flowtract.TrustBoundary
 import Flowtract.Pipeline
 import Flowtract.GoogleSql.Dml
 import Flowtract.GoogleSql.DmlEquiv
+import Flowtract.GoogleSql.TypedNode
 import Flowtract.GoogleSql.Core.Closure
 import Flowtract.GoogleSql.Core.Cause
 import Flowtract.Examples.Counterexamples

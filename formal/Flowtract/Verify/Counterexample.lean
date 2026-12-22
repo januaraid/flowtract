@@ -342,6 +342,44 @@ theorem postRefutes_no_cause (h : postRefutes m all rd as cx) : cx.cause = none 
   | none => rfl
   | some c => have := ((hp.shows base).2 c hc).1; rw [ht] at this; cases this
 
+/-- 題名: 反例が仮定した外部の答えは、契約に合う 1 つの世界で同時に返りうるもので、書いていない答えや実行日を何に変えても、実行が示すものは変わらない
+
+**A counterexample states all it assumes of the outside.** The listed answers are together those of a world that
+conforms to the contracts, and what the run shows depends on no answer and no day that is not listed.
+
+変数:
+* `m` — 形式モデル。例: `ML.PREDICT` を呼ぶ `mart.churn_scores` のモデル
+* `all` — プロジェクトの契約。例: 予測の値が NULL になりうるという契約
+* `as` — 前提の定義。例: なし
+* `cx` — 反例のデータ。例: 予測が NULL になる 1 回の呼び出しを仮定したもの
+* `base` — 書いていない呼び出しに答える世界。例: どの呼び出しも失敗する世界
+* `st` — エンジンの選択。例: 並べ替えをしない選択 -/
+theorem Counterexample.Presents.answers {m : Model} {all : List GoogleSql.Core.Contract} {as : List AssumptionDef}
+    {cx : Counterexample} {base : RunWorld} {st : Nat → Step} (h : cx.Presents m all as base st) :
+    (∃ E : RunWorld, E.Conforms (m.contractsOf all) ∧
+      ∀ x ∈ cx.answers, E.ext ⟨x.node, x.place⟩ x.callee ⟨x.consts, x.rows⟩ = x.result) ∧
+    ∀ other, cx.shown.Of (m.run (cx.world other) cx.db st) := by
+  refine ⟨⟨cx.world base, h.runs.world, fun x hx => ?_⟩, fun o => (h.shows o).1⟩
+  have key : ∀ {l : List ExternalAnswer}, (l.map (·.key)).Nodup → x ∈ l →
+      l.find? (fun y => decide (y.key = x.key)) = some x := by
+    intro l
+    induction l with
+    | nil => intro _ h; cases h
+    | cons y l ih =>
+      intro hn hm
+      rw [List.map_cons, List.nodup_cons] at hn
+      by_cases hy : y.key = x.key
+      · rcases List.mem_cons.1 hm with rfl | hm
+        · simp
+        · exact absurd (hy ▸ List.mem_map_of_mem hm) hn.1
+      · rcases List.mem_cons.1 hm with rfl | hm
+        · exact absurd rfl hy
+        · simpa [List.find?_cons, hy] using ih hn.2 hm
+  show (match cx.answers.find? (fun y => decide (y.key = x.key)) with
+    | some y => y.result
+    | none => base.ext ⟨x.node, x.place⟩ x.callee ⟨x.consts, x.rows⟩) = x.result
+  rw [key h.wellFormed.2.2.2.2 hx]
+
 /-! ## What an author uses -/
 
 /-- 意味: 反例の候補について、計算で確かめられること。契約と作成者の前提は含まない。 -/
