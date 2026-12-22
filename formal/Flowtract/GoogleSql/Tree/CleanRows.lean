@@ -46,7 +46,8 @@ theorem subVal_ok {k : SubKind} {d : Den} (hk : d.ok = true) (h : (Den.subVal k 
 /-- **A plan that meets no error succeeds.** -/
 theorem _root_.Flowtract.GoogleSql.Core.Rel.clean_ok : ∀ (q : Rel) {ch : Choice} {s : Site} {o : Row},
     q.Clean w db ch s o → (q.den w db ch s o.full).ok = true
-  | .scan n, _, _, _, h => by obtain ⟨t, ht⟩ := h; rw [Rel.scan_den ht]
+  | .scan n, _, _, _, h => by
+    obtain ⟨t, ht⟩ := h; obtain ⟨_, _, e⟩ := Rel.scan_den (w := w) ht; rw [e]
   | .values _ _, _, _, _, _ => rfl
   | .filter p q, _, _, _, h => by
     have hk := q.clean_ok h.1
@@ -185,7 +186,7 @@ theorem clean_rowwise {f : Callee} {consts : Row} {n : Nat} :
 
 theorem clean_table {f : Callee} {consts : Row} (h : (Rel.table f consts q).Clean w db ch s o) :
     ((Rel.table f consts q).den w db ch s o.full).rows =
-      Den.outRows (extRun w f consts s 0 (q.den w db (ch.kid 0) (s.at 0) o.full).rows) := by
+      Den.outRows (tableRun w f consts ch s 0 (q.den w db (ch.kid 0) (s.at 0) o.full).rows) := by
   simp only [Rel.den, Den.table, q.clean_ok h.1, ↓reduceIte]
 
 end

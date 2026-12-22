@@ -56,7 +56,7 @@ def _root_.Flowtract.GoogleSql.Core.Rel.Clean (w : World) (db : Database) : Rel 
   | .rowwise f consts _ q, ch, s, o => q.Clean w db (ch.kid 0) (s.at 0) o ∧
       ∀ x ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows.zipIdx, ∃ t, extRun w f consts s x.2 [x.1] = .ok t
   | .table f consts q, ch, s, o => q.Clean w db (ch.kid 0) (s.at 0) o ∧
-      ∃ t, extRun w f consts s 0 (q.den w db (ch.kid 0) (s.at 0) o.full).rows = .ok t
+      ∃ t, tableRun w f consts ch s 0 (q.den w db (ch.kid 0) (s.at 0) o.full).rows = .ok t
 
 theorem where_errs {p : Rel} {s : Site} {o : Row} : ∀ {cs : List Expr},
     (∀ ch, ((Rel.where cs p).den w db ch s o.full).errs = []) → ∀ ch, (p.den w db ch s o.full).errs = []

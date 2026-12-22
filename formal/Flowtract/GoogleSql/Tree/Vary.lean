@@ -135,8 +135,8 @@ theorem Rel.den_local (db : Database) : ∀ (q : Rel) {w w' : World} (ch : Choic
       unfold extRun; rw [((h.at 1).at i).here]
     simp only [Rel.den, this, q.den_local db (ch.kid 0) (h.at 0)]
   | .table f consts q, w, w', ch, s, h, out => by
-    have : extRun w' f consts s = extRun w f consts s := by
-      funext i rows; unfold extRun; rw [((h.at 1).at i).here]
+    have : tableRun w' f consts ch s = tableRun w f consts ch s := by
+      funext i rows; unfold tableRun extRun; rw [((h.at 1).at i).here]
     simp only [Rel.den, this, q.den_local db (ch.kid 0) (h.at 0)]
 
 end Flowtract.GoogleSql.Core
