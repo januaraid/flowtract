@@ -280,16 +280,39 @@ def answer (p : Project) (pool : Pool) (node id : String) (entry : GoogleSql.Ana
 外から与える必要のある関数があれば、それも妨げとして挙げる。 -/
 def unanalysed (part : Part) (sql : String) (reads : List String) (why : List Obstacle) : PartReport :=
   let used := Tokens.features sql
-  let external := (used.filter fun f => f.cls == .additionalDefinition).map fun f =>
+  let external := (used.filter fun f =>
+      f.cls == .additionalDefinition && !why.any (·.feature == f)).map fun f =>
     (⟨f, some part, .syntaxOnly, "a function whose meaning has to be given from outside, by an external contract"⟩ :
       Obstacle)
   { part, used, basis := .syntaxOnly, reads, obstacles := why ++ external, converted := false, columns := none }
 
+/-- The name in a message of the analyzer that says that a function is not found:
+`Function not found: <name> [at l:c]`, `Table-valued function not found: <name> [at l:c]`.
+
+意味: 「関数が見つからない」という解析器のメッセージに書かれた、関数の名前。ほかのメッセージでは
+「なし」。 -/
+def notFound? (message : String) : Option String :=
+  let rec go : List Char → Option (List Char)
+    | [] => none
+    | c :: cs =>
+      match Feature.after? "unction not found: " (String.ofList (c :: cs)) with
+      | some rest => some (rest.toList.takeWhile fun x => x != ' ' && x != ';')
+      | none => go cs
+  (go message.toList).map fun name => String.ofList (name.filter (· != '`'))
+
 /-- 意味: 解析器の拒否・失敗による妨げ。拒否は「解析器が文を拒否した」とし、対応していない機能だとは
-決めつけない（SQL の誤り、宣言した列の誤り、この解析器が知らない機能のどれかである）。 -/
-def ofAnswerStop (part : Part) : Stop → Obstacle
-  | .stopped (.unsupported _) m => ⟨.matter .rejected, some part, .analysis, m⟩
-  | s => ofStop (some part) s
+決めつけない（SQL の誤り、宣言した列の誤り、この解析器が知らない機能のどれかである）。解析器が、関数が
+見つからないと言っているときは、その関数も妨げとして挙げる（外で定義された関数か、対応していない
+組み込みの関数かは、名前から分かる範囲で分ける）。 -/
+def ofAnswerStop (part : Part) : Stop → List Obstacle
+  | .stopped (.unsupported _) m =>
+    ⟨.matter .rejected, some part, .analysis, m⟩ ::
+      match notFound? m with
+      | some name => [⟨Feature.ofSqlFunction (Feature.upper name), some part, .analysis,
+          "the function " ++ name ++
+            " is not known to the analyzer: a function defined outside, or a built-in function this version does not support"⟩]
+      | none => []
+  | s => [ofStop (some part) s]
 
 /-- 意味: 解析された文 1 つの診断。変換は `translate` の `translateNode` そのものである。妨げは、読み取りの
 規則の拒否（`Walk.refusals`）か、変換の拒否。 -/
@@ -353,7 +376,7 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
     (self : Option Schema.Table) (part : Part) (sql : String) : Progress PartReport :=
   let namesId := requestId Translate.namesId part n.name
   match answer p pool n.name namesId .extractTableNames with
-  | .error s => .done (unanalysed part sql [] [ofAnswerStop part s])
+  | .error s => .done (unanalysed part sql [] (ofAnswerStop part s))
   | .ok none =>
     match Translate.encodeRequest p.descriptors namesId .extractTableNames
         (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings sql) with
@@ -381,7 +404,7 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
       else
         let id := requestId Translate.analyzeId part n.name
         match answer p pool n.name id .analyze with
-        | .error s => .done (unanalysed part sql reads [ofAnswerStop part s])
+        | .error s => .done (unanalysed part sql reads (ofAnswerStop part s))
         | .ok (some (m, _)) => .done (analysed part n.name tables reads m)
         | .ok none =>
           match Translate.analyzeRequestOf p.descriptors tables n.name sql with
