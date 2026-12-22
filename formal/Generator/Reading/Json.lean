@@ -474,16 +474,18 @@ structure All where
   runs : String := "[]"
 
 /-- The goal of normal execution of one requirement system (`Flowtract.Spec.normalExecutionGoal`), applied
-to all assumptions the system states, common and individual, as `Verify.runStated` gives them, and to
-`Flowtract.Verify.pipelineModel` for the model of its pipeline. -/
+to all assumptions the system states, common and individual, as `Verify.runStated` gives them, to
+`Flowtract.Verify.pipelineModel` for the model of its pipeline and to `Flowtract.Verify.pipelineContracts`
+for the contracts its project declares. -/
 def runStatement? (env : Environment) (assumptions : List Name) : Option Expr := do
-  let model := ``Flowtract.Verify.pipelineModel
+  let model := `Flowtract.Verify.pipelineModel
+  let contracts := `Flowtract.Verify.pipelineContracts
   let goal := Flowtract.Spec.normalExecutionGoal
-  if !env.contains goal || !env.contains model || !assumptions.all env.contains then none
+  if !env.contains goal || !env.contains model || !env.contains contracts || !assumptions.all env.contains then none
   let type : Expr := .const ``Flowtract.AssumptionDef []
   let list := assumptions.foldr (fun a l => mkApp3 (.const ``List.cons [.zero]) type (.const a []) l)
     (.app (.const ``List.nil [.zero]) type)
-  return mkApp2 (.const goal []) (.const model []) list
+  return mkApp3 (.const goal []) (.const model []) (.const contracts []) list
 
 /-- The readings of the declarations given, by the text of their names, and the vocabulary;
 with the counts (full, part, none) of theorems and of definitions. A failure here is the

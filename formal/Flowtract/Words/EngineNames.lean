@@ -20,8 +20,6 @@ are left as they are.
 
 namespace Flowtract.Words
 
-/-! ## The SQL model -/
-
 /-! ## The model of a pipeline -/
 
 reading_names Flowtract.Pipeline.Catalog.set : "cat" => "元の列の型の表"

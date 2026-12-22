@@ -28,12 +28,6 @@ reading_phrase valueHasType (v : Value) (t : SqlType) : "{v}は型{t}を持つ"
   note "NULL はどの型も持つ。NULL でない値は、その中身の型を持つ（INT64 なら範囲内の整数）。" := v.HasType t
 reading_phrase int64MinWord : "INT64 の最小値" := int64Min
 
-/-! ## The support table -/
-
-/-! ## Expressions and queries -/
-
-/-! ## The intermediate representation -/
-
 /-! ## Statements that write a table -/
 
 reading_phrase dmlStmtOf (α : Type) : "テーブルを書く文（クエリの型は{α}）" := Dml.Stmt α
@@ -268,10 +262,6 @@ reading_phrase readKindOf (o : Cli.Outcome) : "{o}が操作 read の出しうる
 reading_phrase judgeOf (inv : Cli.Invocation) (r : Adapter.Reading) : "{r}に対する{inv}の判定（結果と、あれば対象の報告の組）" := Adapter.judge inv r
 reading_phrase judgeTargetOf (e : Adapter.Content) (same : List String) (t : String) :
     "{e}の中の対象{t}の判定と、あれば報告の組（2 つのコンパイル結果のコードが同じ増分更新のノードの一覧は{same}）" := Adapter.judgeTarget e same t
-
-/-! ## The conversion of the analyzer's answer -/
-
-/-! ### Examples of the conversion -/
 
 /-! ## Declared schemas -/
 

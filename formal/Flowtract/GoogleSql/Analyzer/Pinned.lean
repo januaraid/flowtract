@@ -321,7 +321,7 @@ def languageFeatures : List String :=
   default is another zone; the request always sets this one.)
 * `prune_unused_columns = false`: a table scan lists every column of the declared table,
   so that the positions in the answer are positions in the declared schema; dropping
-  unread columns is done in Lean, by a rule with a theorem (`Flowtract.GoogleSql.Resolved`).
+  unread columns is done in Lean, by a rule with a theorem (`Flowtract.GoogleSql.Tree.unread_irrelevant`).
 * `preserve_column_aliases = true`: the output column names are the names the query
   wrote.
 * Error messages in one line.
