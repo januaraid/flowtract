@@ -9,6 +9,12 @@
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function settled() { return $('#main') && $('#main').children.length && !$('#main .wait') && !$$('#main .pt').some(function (e) { return e.textContent === '…'; }); }
+  // The first page comes when the module is compiled, on other threads and in real time; the time of a page under test is
+  // virtual and does not wait for them. So every step does some work of its own; the error says what the page showed.
+  async function firstPage(f) {
+    for (var i = 0; i < 1500; i++) { var v = f(); if (v) return v; for (var k = 0, x = i; k < 5e6; k++) x = (x * 31 + k) | 0; window.spent = x; await wait(10); }
+    throw new Error('waited in vain for the first page; it shows: ' + (($('#app') || document.body).textContent || '').trim().slice(0, 200));
+  }
   async function until(f, what) { for (var i = 0; i < 1200; i++) { var v = f(); if (v) return v; await wait(10); } throw new Error('waited in vain for ' + what); }
   // a browser that is sent to many addresses in a short time takes no more for a while: then it is asked again
   async function go(hash) {
@@ -261,7 +267,7 @@
   }
   async function drawn() {
     var res = { readings: 0, words: 0, lines: 0, none: 0, part: 0, pages: 0, pageReadings: 0, listed: 0, panels: 0, noWay: 0, tables: 0, varParts: 0, overviews: 0, states: 0, counts: 0, facts: 0, texts: 0, sql: 0, listedConditions: 0, differences: 0, mismatches: [] };
-    try { await until(settled, 'the first page'); for (var p of (await part('projects.json')).projects) if (ONLY === null || ONLY.indexOf(p.id) >= 0) await project(p.id, res.mismatches, res); } catch (e) { res.error = String(e && e.stack || e); }
+    try { await firstPage(settled); for (var p of (await part('projects.json')).projects) if (ONLY === null || ONLY.indexOf(p.id) >= 0) await project(p.id, res.mismatches, res); } catch (e) { res.error = String(e && e.stack || e); }
     done(res);
   }
 
@@ -269,7 +275,7 @@
   var LEAST = 200, MOST = 640, USUAL = 280, STEP = 16, KEY = 'flowtract.side.width', NOTE = 'check.side';
   async function side() {
     var note = JSON.parse(sessionStorage.getItem(NOTE) || 'null') || { visit: 0, res: { width: window.innerWidth, narrow: window.innerWidth <= 860, checks: 0, mismatches: [] } }, res = note.res;
-    await until(settled, 'the first page'); var grip = $('#grip'), side = $('#side'), first = '#/p/' + (await part('projects.json')).projects[0].id;
+    await firstPage(settled); var grip = $('#grip'), side = $('#side'), first = '#/p/' + (await part('projects.json')).projects[0].id;
     function ok(c, what) { res.checks++; if (!c) res.mismatches.push(what + ' (navigation ' + wide() + ' px of ' + window.innerWidth + ')'); }
     function wide() { return Math.round(side.getBoundingClientRect().width); }
     function near(a, b) { return Math.abs(a - b) <= 1; }

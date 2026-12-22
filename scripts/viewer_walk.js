@@ -59,6 +59,12 @@
   function readable(name, e, what, part) { var w = e ? unread(e, part) : 'not there'; return ok(name, !w, what + ' cannot be read: ' + w); }
   function ok(name, c, what) { res.seen[name] = (res.seen[name] || 0) + 1; if (!c) res.mismatches.push(name + ': ' + at + what); return c; }
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  // The first page comes when the module is compiled, on other threads and in real time; the time of a page under test is
+  // virtual and does not wait for them. So every step does some work of its own; the error says what the page showed.
+  async function firstPage(f) {
+    for (var i = 0; i < 1500; i++) { var v = f(); if (v) return v; for (var k = 0, x = i; k < 5e6; k++) x = (x * 31 + k) | 0; window.spent = x; await wait(10); }
+    throw new Error('waited in vain for the first page; it shows: ' + (($('#app') || document.body).textContent || '').trim().slice(0, 200));
+  }
   async function until(f, what) { for (var i = 0; i < 400; i++) { var v = f(); if (v) return v; await wait(25); } throw new Error(at + 'waited in vain for ' + what); }
   function settled() { return $('#main') && $('#main').children.length && !$('#main .wait') && !$('#main .loading') && !$$('#main .pt').some(function (e) { return e.textContent === '…'; }); }
   async function go(hash) {
@@ -552,7 +558,7 @@
   window.requestAnimationFrame = function (f) { return setTimeout(f, 16); };
   var LIST = WANT;
   async function run() {
-    res.width = window.innerWidth; await until(function () { return $('#main') && $('#main').children.length; }, 'the first page');
+    res.width = window.innerWidth; await firstPage(function () { return $('#main') && $('#main').children.length; });
     var narrow = window.innerWidth <= 860;
     await go('#/');
     LIST.forEach(function (P) { ok('projects', link(home(P), $('#main')) && has($('#main'), P.title), P.id + ' is not in the list of projects'); });
