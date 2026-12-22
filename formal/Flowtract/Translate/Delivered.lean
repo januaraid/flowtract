@@ -15,7 +15,7 @@ from, and what was identified on the way.
 
 A contract contains propositions of the project's author, so a run of the tool cannot hold it as
 a value. What it holds is the part that is data (`ContractDecl`) and the position in the constant
-the project names. The goals refer to the constant itself; `Delivered.contracts_ok` is the statement
+the project names. The goals refer to the constant itself; `Delivered.ContractsOk` is the statement
 that the two agree, and it is to be checked by the kernel with the goals.
 
 `Delivered.Checked` is what the conversion checks of its own result; it is decidable. The rest of

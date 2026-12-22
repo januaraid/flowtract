@@ -72,6 +72,7 @@ Proved, about the definitions that run:
 
 * `Translate.step_preserved` — when `step` delivers a translation, what holds of every run of the delivered closure holds of every run the trees of this run's SQL permit, failures and early evaluation included.
 * `Translate.step_run` — these trees have a permitted run for every world that satisfies the contracts, so the statement above is not empty and no construct without a rule can hide behind it. The world may be changed only for calls whose arguments do not have the declared types.
+* `Translate.step_realized` — the way back, for results: what a successful run of the delivered closure with every condition evaluated where it is written gives is a result the trees permit. Not proved: the same for failures, and for runs that evaluate a condition early.
 * `Tree.read_written`, `Tree.read_determines` — an accepted answer is what the rules write from the tree, up to fields that hold their default. `Tree.constants_ok`, `Tree.read_names` — the text of accepted constants and of the names of declared functions.
 * `Translate.step_names` — the output columns have proper names, distinct also without letter case.
 * `Proto.decode_faithful` — two byte strings decoded to the same message are equivalent on the wire.

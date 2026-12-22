@@ -98,6 +98,7 @@ def names (fn : String) : Option (List Place) :=
 * `twice` — 同じ相手の契約が 2 つある。大文字と小文字だけの違いも同じ相手とみなす。
 * `letterCase` — 2 つの契約が、同じ関数かモデルを、大文字と小文字だけが違う名前で書いている。
 * `mixed` — 1 つの関数の契約どうしで、形か、モデルの有無が違う。
+* `placements` — 1 つの関数の契約どうしで、新しい列の置き場所が違う。
 * `sharedModel` — 1 つの文が、1 つのモデルについての、出力の列が違う 2 つの契約の関数を使っている。 -/
 inductive DeclareRefusal where
   | name (fn : String)
@@ -111,6 +112,7 @@ inductive DeclareRefusal where
   | twice (fn : String)
   | letterCase (a b : String)
   | mixed (fn : String)
+  | placements (fn : String)
   | sharedModel (model fn fn' : String)
   deriving DecidableEq, Repr
 
@@ -126,6 +128,7 @@ def DeclareRefusal.describe : DeclareRefusal → String
   | .twice f => "two contracts are about " ++ f ++ " (letter case is ignored)"
   | .letterCase a b => "the contracts write " ++ a ++ " and " ++ b ++ ", which differ in letter case only and are one name for the analyzer: write one of them everywhere"
   | .mixed f => "the contracts of " ++ f ++ " differ in their form (rowwise, table, scalar, aggregate or window), or only some of them name a model"
+  | .placements f => "the contracts of " ++ f ++ " state different places of the new columns (placement); one function has one order"
   | .sharedModel m f f' => "the statement names the functions " ++ f ++ " and " ++ f' ++ ", whose contracts give the model " ++ m ++
       " different output columns; the analyzer can be told only one list of output columns for a model in one statement"
 
@@ -187,6 +190,7 @@ def clash (c c' : ContractDecl) : List DeclareRefusal :=
   (if same ∧ sameModel then [.twice c.callee.fn] else []) ++
   (if same ∧ c.callee.fn ≠ c'.callee.fn then [.letterCase c.callee.fn c'.callee.fn] else []) ++
   (if same ∧ (kindOf c.form ≠ kindOf c'.form ∨ c.callee.model.isSome ≠ c'.callee.model.isSome) then [.mixed c.callee.fn] else []) ++
+  (if same ∧ c.placement.isSome ∧ c'.placement.isSome ∧ c.placement ≠ c'.placement then [.placements c.callee.fn] else []) ++
   (match c.callee.model, c'.callee.model with
     | some m, some m' => if fold m = fold m' ∧ m ≠ m' then [.letterCase m m'] else []
     | _, _ => [])
@@ -411,7 +415,7 @@ def tableFunctionMsg (r : Registration) (c : ContractDecl) : Msg :=
     List.replicate ((r.decls.map (·.consts.length)).max?.getD 0) (argMsg "ARG_KIND_EXPR_ARBITRARY" "OPTIONAL" none [])
   let table := if kindOf c.form = .rowwise then [copied (if model then 1 else 0)] else []
   let new := if model then [copied 0] else columnMsgs "googlesql.TVFRelationColumnProto" (outOf c.form)
-  let cols := if c.placement = some .before then new ++ table else table ++ new
+  let cols := if r.decls.findSome? (·.placement) = some .before then new ++ table else table ++ new
   .mk "googlesql.TableValuedFunctionProto"
     [("name_path", [.str r.place.name]), ("type", [.enum "BASIS_TVF"]),
      ("signature", [.msg (signatureMsg args (.mk "googlesql.FunctionArgumentTypeProto"
@@ -451,10 +455,11 @@ def modelClash : List ContractDecl → List DeclareRefusal
 
 /-- The models of the contracts `used`, with the numbers they have among all contracts `cs`. -/
 def modelEntries (cs used : List ContractDecl) : List Entry :=
-  ((models cs).filter fun (m, _, out, _) => used.any fun c => c.callee.model = some m ∧ outOf c.form = out).map fun (_, p, out, i) =>
-  ⟨p.path, "model", p.name, .mk "googlesql.SimpleModelProto"
+  let es := ((models cs).filter fun (m, _, out, _) => used.any fun c => c.callee.model = some m ∧ outOf c.form = out).map fun (_, p, out, i) =>
+  (⟨p.path, "model", p.name, .mk "googlesql.SimpleModelProto"
     ([("id", [.int i]), ("name", [.str p.name])] ++
-      if out.isEmpty then [] else [("output", columnMsgs "googlesql.SimpleColumnProto" out)])⟩
+      if out.isEmpty then [] else [("output", columnMsgs "googlesql.SimpleColumnProto" out)])⟩ : Entry)
+  es.eraseDupsBy fun a b => a.path = b.path ∧ a.name = b.name
 
 /-- 意味: 契約から作る、カタログに載せるもののすべて。モデルは、文が名前を挙げる関数の契約のものだけを載せる。 -/
 def contractEntries (cs : List ContractDecl) (sql : String) : List Entry :=

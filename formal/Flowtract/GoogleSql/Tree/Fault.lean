@@ -86,6 +86,13 @@ def relFault (D : Core.Decls) (os : List SqlType) : Rel → Option String
     (keyFault "ORDER BY" SqlType.comparable (Core.Expr.types? os ts (order.map (·.1))))
   | .apply _ _ s q => (relFault D os q).or <| (q.type? D os).bind fun ts => relFault D ts s
   | .call _ _ as q => (relFault D os q).or <| (q.type? D os).bind fun ts => exprsFault os ts as
-  | .rowwise _ _ _ _ q | .table _ _ q => relFault D os q
+  | .rowwise f _ is _ q => (relFault D os q).or <| (q.type? D os).bind fun ts => callFault f (is.filterMap (ts[·]?))
+  | .table f _ q => (relFault D os q).or <| (q.type? D os).bind (callFault f)
+where
+  /-- The types a table function is given, where they are not those of its contract. -/
+  callFault (f : Core.Callee) (ts : List SqlType) : Option String := match D.contract? f with
+    | some c => if ts = c.form.input then none
+      else some ("the call of " ++ f.fn ++ " with input columns of the types " ++ typeList ts ++ "; its contract states " ++ typeList c.form.input)
+    | none => none
 
 end Flowtract.GoogleSql.Tree

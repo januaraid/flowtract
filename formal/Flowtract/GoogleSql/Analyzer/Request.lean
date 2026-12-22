@@ -39,9 +39,9 @@ names as written (`ft_extract_table_names`) with the names of the nodes and inpu
 
 ## Column types: three classes
 
-* Types the value semantics covers (`Schema.Column.sem?`).
-* Types the analyzer knows and the value semantics does not (TIMESTAMP, STRING, STRUCT,
-  REPEATED, …): they are put into the catalog, so that the analyzer sees the whole
+* Types the value semantics covers (`Translate.valueType?`).
+* Types the analyzer knows and the value semantics does not (NUMERIC, BYTES,
+  GEOGRAPHY, …): they are put into the catalog, so that the analyzer sees the whole
   table; reading such a column is refused later, by the conversion.
 * Types that cannot be put into the catalog built here — **unknown to the analyzer**:
   `ColType.other` (a type name the declaration could not classify), a RANGE of an element
