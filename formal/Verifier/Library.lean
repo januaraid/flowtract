@@ -1,6 +1,7 @@
 import Lean
 import Flowtract.Verify
 import Flowtract.GoogleSql.Core.Several
+import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.Verify.Counterexample
 import Flowtract.Spec
 import Verifier.Digest
@@ -74,13 +75,15 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas shown besides those of `Flowtract.GoogleSql.Core.Lemmas`, in the order they are shown. -/
 def goalLemmas : List Name :=
   [ -- the goals of a run
-    ``goals_iff, ``Closure.Goal.tables, ``Closure.Steps.table, ``Closure.holds_view, ``successGoal_iff_runGoal, ``runGoal.ok,
+    ``goals_iff, ``Closure.Goal.tables, ``Closure.Steps.table, ``Closure.Goal.storedTables, ``Closure.StoredSteps.table, ``Datum.write_array,
+    ``Closure.holds_view, ``successGoal_iff_runGoal, ``runGoal.ok,
     ``inputsConform_iff, ``InputRow.notNull, ``Value.int_cases, ``Value.bool_cases,
     ``Runs.mono, ``postGoal_mono, ``runGoal_mono, ``satGoal_mono,
     -- the premises can hold together
     ``satShown_of_input, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
     -- contracts
     ``GoogleSql.Core.Contract.realizable_of_fails, ``GoogleSql.Core.Contract.realizable_of_row, ``GoogleSql.Core.Contract.realizable_of_output,
+    ``Rel.rowwise_once, ``Rel.rowwise_once_map,
     -- counterexamples
     ``postRefutes_of, ``runRefutes_of, ``conforms_nil, ``Counterexample.world_conforms, ``plainWorld, ``askWorld,
     ``runRefutes_cause, ``postRefutes_not_goal, ``runRefutes_not_goal ]
@@ -119,7 +122,8 @@ final table, the declared schema of an input table, the evidence, and a contract
 def authorRoots : List Name :=
   [``Spec.System, ``ReqDef, ``AssumptionDef, ``OutputColumn, ``Schema.Table, ``Spec.Evidence, ``GoogleSql.Core.Contract,
     ``GoogleSql.Core.Clause.eachRow, ``GoogleSql.Core.Clause.notNull, ``GoogleSql.Core.Clause.floatBetween,
-    ``GoogleSql.Core.Clause.intBetween, ``GoogleSql.Core.Clause.never, ``GoogleSql.Core.Clause.anyNull]
+    ``GoogleSql.Core.Clause.intBetween, ``GoogleSql.Core.Clause.never, ``GoogleSql.Core.Clause.anyNull,
+    ``GoogleSql.Core.Clause.noNullElement]
 
 open Lean Elab Term Meta in
 /-- The items reached from `roots` (and, with `withLemmas`, the lemmas; see the head of this

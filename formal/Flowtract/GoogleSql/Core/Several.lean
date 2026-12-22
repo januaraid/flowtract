@@ -64,51 +64,83 @@ theorem Steps.table {E : RunWorld} {inv : Database → Prop} {D : Decls} {vs : V
     (hp : (vs.plan q).push [] = plan := by rfl) : Steps E inv D vs ((n, .table q cols) :: rest) db := by
   subst hp; exact h
 
-theorem runNodes_steps {E : RunWorld} {inv : Database → Prop} : ∀ (nodes : Closure) {D : Decls} {vs : Views} {db : Database}
-    (st : Nat → Step), E.Conforms D.contracts → D.Fits db → typed D vs nodes = true →
-    (nodes.all fun x => x.2.cols.all SqlType.storedAsIs) = true → Steps E inv D vs nodes db →
-    NoSize (runNodes E vs nodes st db).errs → (runNodes E vs nodes st db).errs = [] ∧ inv (runNodes E vs nodes st db).db
-  | [], _, _, _, _, _, _, _, _, h, _ => ⟨rfl, h⟩
-  | (n, .view q cols) :: rest, D, vs, db, st, hE, hf, ht, hc, h, hs => by
-    simp only [typed, Bool.and_eq_true] at ht
+/-- **`Steps`, also for tables with array columns.** Such a column is not stored as the query gives it: a NULL
+array becomes an empty one, and an array with a NULL element makes the statement fail (`Row.write`).
+
+意味: `Steps` を、配列の列を持つテーブルにも使える形にしたもの。テーブルごとに、結果のどの行も書き込めること（NULL の要素を持つ配列が
+無いこと）も示し、残りは、書き込んだあとの行について示す。 -/
+def StoredSteps (E : RunWorld) (inv : Database → Prop) : Decls → Views → Closure → Database → Prop
+  | _, _, [], db => inv db
+  | D, vs, (n, .view q _) :: rest, db => StoredSteps E inv D ((n, vs.plan q) :: vs) rest db
+  | D, vs, (n, .table q cols) :: rest, db => ∀ ch,
+    ((vs.plan q).push []).Risks D (E.at n) db ch ⟨n, []⟩ (Row.full []) ∧
+    ((((vs.plan q).push []).den (E.at n) db ch ⟨n, []⟩ (Row.full [])).errs = [] →
+      (∀ r ∈ (((vs.plan q).push []).den (E.at n) db ch ⟨n, []⟩ (Row.full [])).rows, r.write cols ≠ none) ∧
+      ∀ t, ((((vs.plan q).push []).den (E.at n) db ch ⟨n, []⟩ (Row.full [])).rows.filterMap (·.write cols)).Perm t →
+        StoredSteps E inv (D.set n cols) vs rest (db.set n t))
+
+/-- **One table with array columns.** `plan` is the query with its conditions in place; `hp` is `rfl`. -/
+theorem StoredSteps.table {E : RunWorld} {inv : Database → Prop} {D : Decls} {vs : Views} {n : String} {q : Rel} {cols : List SqlType}
+    {rest : Closure} {db : Database} (plan : Rel)
+    (h : ∀ ch, plan.Risks D (E.at n) db ch ⟨n, []⟩ (Row.full []) ∧
+      ((plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).errs = [] →
+        (∀ r ∈ (plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).rows, r.write cols ≠ none) ∧
+        ∀ t, ((plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).rows.filterMap (·.write cols)).Perm t →
+          StoredSteps E inv (D.set n cols) vs rest (db.set n t)))
+    (hp : (vs.plan q).push [] = plan := by rfl) : StoredSteps E inv D vs ((n, .table q cols) :: rest) db := by
+  subst hp; exact h
+
+theorem Steps.stored {E : RunWorld} {inv : Database → Prop} : ∀ {nodes : Closure} {D : Decls} {vs : Views} {db : Database},
+    (nodes.all fun x => x.2.cols.all SqlType.storedAsIs) = true → Steps E inv D vs nodes db → StoredSteps E inv D vs nodes db
+  | [], _, _, _, _, h => h
+  | (_, .view ..) :: _, _, _, _, hc, h => by
     simp only [List.all_cons, Bool.and_eq_true] at hc
-    unfold runNodes at hs ⊢
-    exact runNodes_steps rest _ hE hf ht.2 hc.2 h hs
-  | (n, .table q cols) :: rest, D, vs, db, st, hE, hf, ht, hc, h, hs => by
-    simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at ht
+    unfold Steps at h; unfold StoredSteps
+    exact Steps.stored hc.2 h
+  | (_, .table _ cols) :: _, _, _, _, hc, h => fun ch => by
     simp only [List.all_cons, Bool.and_eq_true] at hc
     have ha : cols.all SqlType.storedAsIs = true := hc.1
-    obtain ⟨h1, h2⟩ := h (st 0).choice
-    have hasIs := Rel.answer_asIs (q := vs.plan q) (w := E.at n) (db := db) (ch := (st 0).choice) (node := n) ha
+    refine ⟨(h ch).1, fun he => ⟨fun r _ => by simp [Row.write_asIs ha], fun t ht => Steps.stored hc.2 ((h ch).2 he t ?_)⟩⟩
+    rwa [show (fun r : Row => r.write cols) = some from funext (Row.write_asIs ha), List.filterMap_some] at ht
+
+theorem runNodes_steps {E : RunWorld} {inv : Database → Prop} : ∀ (nodes : Closure) {D : Decls} {vs : Views} {db : Database}
+    (st : Nat → Step), E.Conforms D.contracts → D.Fits db → typed D vs nodes = true → StoredSteps E inv D vs nodes db →
+    NoSize (runNodes E vs nodes st db).errs → (runNodes E vs nodes st db).errs = [] ∧ inv (runNodes E vs nodes st db).db
+  | [], _, _, _, _, _, _, _, h, _ => ⟨rfl, h⟩
+  | (n, .view q cols) :: rest, D, vs, db, st, hE, hf, ht, h, hs => by
+    simp only [typed, Bool.and_eq_true] at ht
     unfold runNodes at hs ⊢
-    simp only [hasIs] at hs ⊢
+    exact runNodes_steps rest _ hE hf ht.2 h hs
+  | (n, .table q cols) :: rest, D, vs, db, st, hE, hf, ht, h, hs => by
+    simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at ht
+    obtain ⟨h1, h2⟩ := h (st 0).choice
+    have sub : ∀ k, .size k ∈ ((vs.plan q).run (E.at n) db (st 0).choice n).errs →
+        .size k ∈ ((vs.plan q).answer cols (E.at n) db (st 0).choice n).errs := fun k hk => List.mem_append_left _ hk
+    unfold runNodes at hs ⊢
     have he : ((vs.plan q).run (E.at n) db (st 0).choice n).errs = [] := by
       refine Rel.run_errs (hE n) hf ht.1 h1 fun k hk => ?_
+      dsimp only at hs
       split at hs
-      · exact hs k (List.mem_append_left _ hk)
-      · exact hs k hk
-    have hok : ((vs.plan q).run (E.at n) db (st 0).choice n).ok = true :=
-      ((vs.plan q).push []).den_good (E.at n) db _ _ [] he
-    simp only [hok, ↓reduceIte, he, List.nil_append] at hs ⊢
-    have hty := Rel.answer_typed (hE n) hf ht.1 (ch := (st 0).choice) (node := n)
-    have hst := Rel.answer_stored (q := vs.plan q) (cols := cols) (w := E.at n) (db := db) (ch := (st 0).choice) (node := n)
-    rw [hasIs] at hty hst
-    refine runNodes_steps rest (D := D.set n cols) _ hE (hf.set fun r hr => ?_) ht.2 hc.2 (h2 he _ ((st 0).stored.perm _).symm) hs
+      · exact hs k (List.mem_append_left _ (sub k hk))
+      · exact hs k (sub k hk)
+    obtain ⟨hw, h2⟩ := h2 he
+    have ha : ((vs.plan q).answer cols (E.at n) db (st 0).choice n).errs = [] := Rel.answer_errs.2 ⟨he, hw⟩
+    have hok := Rel.answer_good ha
+    simp only [hok, ↓reduceIte, ha, List.nil_append] at hs ⊢
+    refine runNodes_steps rest (D := D.set n cols) _ hE (hf.set fun r hr => ?_) ht.2 (h2 _ ((st 0).stored.perm _).symm) hs
     have hr := ((st 0).stored.perm _).mem_iff.1 hr
-    exact ⟨hty r hr, hst r hr⟩
+    exact ⟨Rel.answer_typed (hE n) hf ht.1 r hr, Rel.answer_stored r hr⟩
 
-/-- **The goal of a pipeline of several tables.** `hw`, `hc`, `ht` are computed. What is left is
-`Steps`; `simp only [Closure.Steps]` or `intro` shows the first table.
+/-- **The goal of a pipeline of several tables**, array columns included. `hw`, `ht` are computed. What is left is
+`StoredSteps`.
 
-**テーブルが複数あるパイプラインの証明は、テーブル 1 つずつの証明に分かれる。** 各テーブルで示すことは、残された失敗の可能性が
-起こらないことだけで、その行について分かったことを、後のテーブルで使う。最後に、対象のテーブルの行が要件を満たすことを示す。
-配列の列が無いパイプラインについて述べる。 -/
-theorem Goal.tables {D : Decls} {required : String → List Nat} {nodes : Closure} {target : String}
+**配列の列があるパイプラインの証明も、テーブル 1 つずつの証明に分かれる。** `Goal.tables` と違い、配列の列がある結果の行について、
+NULL の要素が無いことを示す。 -/
+theorem Goal.storedTables {D : Decls} {required : String → List Nat} {nodes : Closure} {target : String}
     {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop}
     (h : ∀ E db, E.Conforms D.contracts → D.Fits db → Required required db → assume E db →
-      Steps E (fun db' => ∃ t, db' target = some t ∧ post E db t) D [] nodes db)
+      StoredSteps E (fun db' => ∃ t, db' target = some t ∧ post E db t) D [] nodes db)
     (hw : typed D [] nodes = true := by decide)
-    (hc : (nodes.all fun x => x.2.cols.all SqlType.storedAsIs) = true := by decide)
     (ht : hasTable nodes target = true := by decide) : Goal D required nodes target assume post := by
   intro E db hE hf hr ha st hs
   have hsize := sizes_enough.1 hs
@@ -123,9 +155,25 @@ theorem Goal.tables {D : Decls} {required : String → List Nat} {nodes : Closur
     split at hsize
     · exact hsize
     · exact fun k hk => hsize k (List.mem_cons_of_mem _ hk)
-  obtain ⟨h1, t, h2, h3⟩ := runNodes_steps nodes st hE hf hw hc (h E db hE hf hr ha) key
+  obtain ⟨h1, t, h2, h3⟩ := runNodes_steps nodes st hE hf hw (h E db hE hf hr ha) key
   simp only [h2]
   exact ⟨h1, h3⟩
+
+/-- **The goal of a pipeline of several tables.** `hw`, `hc`, `ht` are computed. What is left is
+`Steps`; `simp only [Closure.Steps]` or `intro` shows the first table.
+
+**テーブルが複数あるパイプラインの証明は、テーブル 1 つずつの証明に分かれる。** 各テーブルで示すことは、残された失敗の可能性が
+起こらないことだけで、その行について分かったことを、後のテーブルで使う。最後に、対象のテーブルの行が要件を満たすことを示す。
+配列の列が無いパイプラインについて述べる。
+配列の列があれば `Goal.storedTables` を使う。 -/
+theorem Goal.tables {D : Decls} {required : String → List Nat} {nodes : Closure} {target : String}
+    {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop}
+    (h : ∀ E db, E.Conforms D.contracts → D.Fits db → Required required db → assume E db →
+      Steps E (fun db' => ∃ t, db' target = some t ∧ post E db t) D [] nodes db)
+    (hw : typed D [] nodes = true := by decide)
+    (hc : (nodes.all fun x => x.2.cols.all SqlType.storedAsIs) = true := by decide)
+    (ht : hasTable nodes target = true := by decide) : Goal D required nodes target assume post :=
+  Goal.storedTables (fun E db hE hf hr ha => (h E db hE hf hr ha).stored hc) hw ht
 
 end Closure
 

@@ -91,11 +91,10 @@ def contractTemplate : String :=
 
 /-- What to know about contracts, beside `contractTemplate`. -/
 def contractRules : List String :=
-  ["* **When**: only for processing the SQL calls and whose inside Flowtract does not know (a model of BigQuery ML, a remote or a user-defined function). `flowtract translate` names the call that needs one. A function that has a semantics in the formal model gets none.",
-   "* **As weak as possible.** State what the documentation of the processing promises, and nothing because a proof would need it. What is left out is not assumed: without `same`, equal inputs may give different results; without a clause on NULL, a value may be NULL; without `fails`, a call may fail.",
-   "* **Never the requirement itself.** A contract speaks about one call: its arguments and its result. A clause that says what the final table must satisfy proves nothing.",
-   "* Every contract is a constant of its own, with a title that says what it promises. It is a premise people confirm outside Flowtract; say for each clause what it rests on (documentation, an observation, an agreement) and how it can be confirmed.",
-   "* The constant is defined in a module of the specification. Whoever changes it changes what every result that rests on it says."]
+  ["The rule `contractSaysWhatIsKnown` (under \"Rules\") says when a contract is written, how weak it is and what to report. About the form:",
+   "* What is left out is not assumed: without `same`, equal inputs may give different results; without a clause on NULL, a value may be NULL; without `fails`, a call may fail.",
+   "* Every contract is a constant of its own, with a title that says what it promises, in a module of the specification. Changing it changes what every result that rests on it says.",
+   "* If the final table stores an array the processing returns, a NULL element makes the statement fail: normal execution then needs a clause that excludes it (`Clause.noNullElement`), if the documentation gives a ground for one, or an SQL that removes such elements."]
 
 /-- A skeleton of a requirement system for the target, to be filled in. -/
 def template (target : String) : String :=

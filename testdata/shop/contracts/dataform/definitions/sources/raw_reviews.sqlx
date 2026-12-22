@@ -1,0 +1,6 @@
+config {
+  type: "declaration",
+  schema: "raw",
+  name: "reviews",
+  description: "External input: one row per review of a product (fictional)."
+}
