@@ -251,8 +251,11 @@ def extentKey : Extent → String
 
 /-- The columns of a table: name, type, mode, the position in a row of the value model. -/
 def columnsJ (t : Flowtract.Schema.Table) : String :=
+  -- the position of each declared column among those of the model
+  let positions := (t.columns.foldl (fun (acc : List (Option Nat) × Nat) c =>
+    if (Flowtract.Translate.columnType? c).isSome then (acc.1 ++ [some acc.2], acc.2 + 1) else (acc.1 ++ [none], acc.2)) ([], 0)).1
   jarr (t.columns.zipIdx.map fun (c, i) =>
-    jarr [jq c.name, jq c.type.name, jq c.mode.name, (t.kept.findIdx? (· == i)).elim "null" toString])
+    jarr [jq c.name, jq c.type.name, jq c.mode.name, (positions[i]?.join).elim "null" toString])
 
 /-- The schemas the catalog knows (`schemasIn`): the table, the constants that declare it, its
 columns — none where the declarations do not give the same names (`Flowtract.Reading.columnsFor?`). -/
@@ -296,10 +299,8 @@ def targetJ (v : Vocabulary) (n : Name) : MetaM (Option String) := do
   let some ts ← columnsIn (mkApp (.const ``Flowtract.ReqDef.columns []) c)
     | return some (jobj [("table", jq t), ("columns", "null"),
         ("why", jq "この要件の文が述べる列の名前を、文から直接は読み取れないため、最終テーブルの列を位置で示しています。")])
-  let type (c : Name) : String :=
-    if c == ``Flowtract.GoogleSql.SqlType.int64 then "INT64" else if c == ``Flowtract.GoogleSql.SqlType.bool then "BOOL" else c.toString
   return some (jobj ([("table", jq t), ("columns", jarr (ts.toList.zipIdx.map fun ((n, c), i) =>
-    jarr [jq n, jq (type c), toString i]))] ++
+    jarr [jq n, jq c.text, toString i]))] ++
     if (Flowtract.Reading.columnsFor? v.tables t).isSome then [] else
       [("why", jq "同じテーブルの列の名前が、ほかの要件の文かスキーマの宣言と一致しないか、そこから読み取れないため、このテーブルの列を位置で示しています。")]))
 

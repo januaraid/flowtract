@@ -68,7 +68,7 @@ makes it equal to another one. Only such an equation of the whole database is se
 of every table by itself (`∀ n, d n = …`) is not. -/
 def anyDatabase (facts : List Fact) (db : Expr) : MetaM Bool := do
   let .fvar x := db.consumeMData | return false
-  if !(← inferType db).isConstOf ``Flowtract.GoogleSql.Database || (← x.getDecl).isLet then return false
+  if !(← inferType db).isConstOf ``Flowtract.GoogleSql.Core.Database || (← x.getDecl).isLet then return false
   for f in facts do
     if let .holds p := f then
       let p := (← instantiateMVars p).consumeMData
@@ -82,7 +82,7 @@ def equatesDatabases (e : Expr) : MetaM Bool := do
   let types ← IO.mkRef (#[] : Array Expr)
   e.forEach fun s => do
     if s.isAppOfArity ``Eq 3 && !(s.getArg! 0).hasLooseBVars then types.modify fun ts => if ts.contains (s.getArg! 0) then ts else ts.push (s.getArg! 0)
-  (← types.get).anyM fun t => withReducible (isDefEq t (.const ``Flowtract.GoogleSql.Database []))
+  (← types.get).anyM fun t => withReducible (isDefEq t (.const ``Flowtract.GoogleSql.Core.Database []))
 
 partial def tableOf (v : Vocabulary) (facts : List Fact) (e : Expr) : MetaM (Option Origin) := do
   let e := (← instantiateMVars e).consumeMData

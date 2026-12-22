@@ -63,9 +63,6 @@ reading_phrase premiseJsonOf (p : OutsidePremise) : "報告に書いた前提{p}
 /-! ## Names of variables -/
 
 reading_names Flowtract.Dependency.checkClosure_disjoint : "root" => "起点の名前", "nd" => "依存グラフのノード", "S" => "依存の順", "s" => "ソースの名前"
-reading_names Flowtract.Translate.refused_reading_never_translated : "sha" => "SHA-256の計算", "toFile" => "ファイルへ書くかどうか"
-reading_names Flowtract.Translate.step_closure_exact : "sha" => "SHA-256の計算", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "refs" => "SQL参照の算出関数", "d" => "識別値の計算"
-reading_names Flowtract.Translate.step_reads_declared : "sha" => "SHA-256の計算", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "raw" => "成果物のノード"
 reading_names Flowtract.Translate.step_combination_checked : "sha" => "SHA-256の計算", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "inv" => "読み取りの呼び出し"
 reading_names Flowtract.Translate.step_noInterference_listed : "sha" => "SHA-256の計算", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Adapter.missing_result_judged : "inv" => "コマンドの呼び出し", "t" => "対象の指定", "x" => "ノードの名前", "C" => "依存閉包"

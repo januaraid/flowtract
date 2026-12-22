@@ -944,9 +944,7 @@ what is a problem are the definitions of the specification (`Flowtract.Spec.Syst
 def withColumns (env : Environment) (x : Extraction) : IO Extraction := do
   let columnsOf (n : Name) : MetaM (Option (List Flowtract.OutputColumn)) := do
     let some ts ← Readings.outputColumnsOf (mkApp (.const ``Flowtract.ReqDef.columns []) (.const n [])) | return none
-    return ts.toList.mapM fun (c, t) =>
-      if t == ``Flowtract.GoogleSql.SqlType.int64 then some ⟨c, .int64⟩
-      else if t == ``Flowtract.GoogleSql.SqlType.bool then some ⟨c, .bool⟩ else none
+    return some (ts.toList.map fun (c, t) => ⟨c, t⟩)
   let targets ← x.targets.mapM fun t => do
     let names := ((x.index.filter (·.target == t.name)).flatMap (·.allStatements)).eraseDups
     let mut consts : List Flowtract.Spec.ConstInfo := []

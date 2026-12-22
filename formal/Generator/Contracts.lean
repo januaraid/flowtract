@@ -1,4 +1,5 @@
 import Generator.Schemas
+import Generator.Types
 import Verifier.Closure
 import Flowtract.Translate.Contracts
 
@@ -25,6 +26,7 @@ namespace Generator.Contracts
 
 open Flowtract.GoogleSql.Core (Callee SqlType Form Scope Same RowCount Contract)
 open Generator.Schemas
+open Generator.Types (type named)
 
 /-- The types whose shape the reading relies on. -/
 def shapeTypes : List Name := [``Callee, ``SqlType, ``Form, ``Scope, ``Same, ``RowCount, ``Contract]
@@ -46,29 +48,6 @@ def option {α : Type} (what : String) (read : Expr → Except String α) (e : E
   | some (``Option.none, #[_]) => .ok none
   | some (``Option.some, #[_, x]) => (read x).map some
   | _ => notLiteral what e
-
-mutual
-partial def type (what : String) (e : Expr) : Except String SqlType :=
-  match ctorApp e with
-  | some (``SqlType.bool, #[]) => .ok .bool
-  | some (``SqlType.int64, #[]) => .ok .int64
-  | some (``SqlType.float64, #[]) => .ok .float64
-  | some (``SqlType.string, #[]) => .ok .string
-  | some (``SqlType.date, #[]) => .ok .date
-  | some (``SqlType.timestamp, #[]) => .ok .timestamp
-  | some (``SqlType.json, #[]) => .ok .json
-  | some (``SqlType.array, #[t]) => (type what t).map .array
-  | some (``SqlType.struct, #[fs]) => (named what fs).map .struct
-  | _ => notLiteral (what ++ ": a type") e
-/-- A list of pairs of a name and a type. -/
-partial def named (what : String) (e : Expr) : Except String (List (String × SqlType)) := do
-  (← list what e).mapM fun p =>
-    match ctorApp p with
-    | some (``Prod.mk, #[_, _, n, t]) => do
-      let n ← text what n
-      return (n, ← type (what ++ "." ++ n) t)
-    | _ => notLiteral (what ++ ": a pair of a name and a type") p
-end
 
 def types (what : String) (e : Expr) : Except String (List SqlType) := do (← list what e).mapM (type what)
 
