@@ -3,7 +3,7 @@ import Flowtract.Schema
 import Flowtract.GoogleSql.Core.Established
 import Flowtract.GoogleSql.Tree.Syntax
 import Flowtract.GoogleSql.Analyzer.Pinned
-import Flowtract.Translate.Model
+import Flowtract.Translate.Document
 
 /-!
 # Flowtract.Translate.Delivered — what a translation hands to the verification
@@ -65,6 +65,61 @@ def leftOut (t : Schema.Table) : List Schema.Column := t.columns.filter fun c =>
 /-- 意味: NULL にならないと宣言された列の、モデルの行での位置。REPEATED の列も、NULL にはならない。 -/
 def requiredColumns (t : Schema.Table) : List Nat :=
   (modelColumns t).zipIdx.filterMap fun x => if x.1.1.mode = .nullable then none else some x.2
+
+/-! ### What is said of an input table outside -/
+
+/-- 意味: NULL にならないことが証明の前提になる、REQUIRED と宣言された列の名前。 -/
+def requiredNames (t : Schema.Table) : List String :=
+  (modelColumns t).filterMap fun x => if x.1.mode = .required then some x.1.name else none
+
+/-- 題名: 外部で確認する前提に挙げる REQUIRED の列は、証明の前提で NULL にならないとする REQUIRED の列と、過不足なく同じである
+
+REPEATED の列も NULL にならない。それは、宣言された型とモードを実際のテーブルが持つことの一部である。
+
+変数:
+* `t` — 宣言されたテーブル。例: `raw.orders`
+* `n` — 列の名前。例: `order_id`
+* `i` — モデルの行での列の位置。例: 0
+* `x` — その位置にある、宣言された列とその値の型 -/
+theorem mem_requiredNames (t : Schema.Table) (n : String) : n ∈ requiredNames t ↔
+    ∃ i ∈ requiredColumns t, ∃ x, (modelColumns t)[i]? = some x ∧ x.1.mode = .required ∧ x.1.name = n := by
+  simp only [requiredNames, requiredColumns, List.mem_filterMap]
+  constructor
+  · rintro ⟨x, hx, h⟩
+    split at h <;> cases h
+    rename_i hm
+    obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 hx
+    exact ⟨i, ⟨((modelColumns t)[i], i), by simp [List.mem_zipIdx_iff_getElem?, hi], by simp [hm]⟩, _, List.getElem?_eq_getElem hi, hm, rfl⟩
+  · rintro ⟨i, -, x, hx, hm, rfl⟩
+    exact ⟨x, List.mem_of_getElem? hx, by simp [hm]⟩
+
+/-- What the mode REQUIRED of the declared columns means for the proofs, in words; empty for
+a table without such a column in the value model.
+
+意味: 宣言のモード REQUIRED が証明の前提になっている列（値のモデルに残る列）を挙げ、実際のテーブルの列が
+そのモードを持つことを外部で確認する必要があることを述べた文。そのような列が無ければ空。 -/
+def requiredStatement (t : Schema.Table) : String :=
+  let names := requiredNames t
+  if names.isEmpty then "" else
+    " That " ++ ", ".intercalate names ++
+      (if names.length == 1 then " holds" else " hold") ++
+      " no NULL is a premise of every proof goal Flowtract generates from this model, taken from the declared mode REQUIRED: confirm that the column of the real table has the mode REQUIRED (an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise)."
+
+/-- The premise stated for one external input table.
+
+意味: 外部入力テーブル 1 つについての、外部で確認する前提の文。 -/
+def inputSchemaStatement (t : Schema.Table) : String :=
+  "The table " ++ t.table ++
+    " of the environment in which the pipeline runs has exactly the columns listed here, in this order, with these types and modes." ++ requiredStatement t ++
+    " If the real table declares constraints BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY), its data do not violate them: by the documentation of BigQuery a query over data that violate them may return incorrect results, which is outside the formal model." ++
+    " Flowtract read no real table: the schema is the one declared in Lean."
+
+/-- Why a declared column is not part of the model table.
+
+意味: 宣言された列が、値のモデルのテーブルに入らない理由。 -/
+def droppedReason (c : Schema.Column) : String :=
+  if c.collation.isSome then "a column with a collation has no value semantics"
+  else "the type " ++ c.type.name ++ " has no value semantics"
 
 /-! ## Contracts -/
 

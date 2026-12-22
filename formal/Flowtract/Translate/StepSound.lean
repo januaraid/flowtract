@@ -1,10 +1,9 @@
 import Flowtract.Translate.Step
-import Flowtract.Translate.Artifact
 
 /-!
 # Flowtract.Translate.StepSound — what a delivered translation satisfies
 
-About `OnCore.step`, the function the executable runs, for one call that ends with a translation.
+About `step`, the function the executable runs, for one call that ends with a translation.
 
 | fact | theorem |
 |---|---|
@@ -18,7 +17,7 @@ Not proved here: that the answer of the analyzer is the resolution of the SQL ag
 of the request, and that the meaning of the trees (`Tree.Pipeline.Ev`) is the meaning of GoogleSQL.
 -/
 
-namespace Flowtract.Translate.OnCore
+namespace Flowtract.Translate
 
 open Flowtract.Adapter (RawNode Content ReadReport TargetReport toGraph)
 open Flowtract.Dependency (Graph Reach Path checkClosure)
@@ -258,10 +257,10 @@ theorem find_mentioned {me : List Mentioned} {x : Mentioned} (h : (me.map (·.no
 /-! ## The result -/
 
 /-- 意味: 渡された変換の、解析木のパイプライン。 -/
-def _root_.Flowtract.Translate.Delivered.trees (d : Delivered) : List GoogleSql.Tree.Node := d.nodes.map fun n => ⟨n.name, n.view, n.stmt⟩
+def Delivered.trees (d : Delivered) : List GoogleSql.Tree.Node := d.nodes.map fun n => ⟨n.name, n.view, n.stmt⟩
 
 /-- 意味: 渡された変換の、変換に使った宣言。`cs` はプロジェクトの契約の全体。 -/
-def _root_.Flowtract.Translate.Delivered.treeDecls (d : Delivered) (cs : List ContractDecl) : GoogleSql.Tree.Decls :=
+def Delivered.treeDecls (d : Delivered) (cs : List ContractDecl) : GoogleSql.Tree.Decls :=
   { Translate.treeDecls d.inputs cs with contracts := d.contracts.map (·.contract) }
 
 theorem assembled_closure {f : Fixed} {p : Progress} {cl : Closure}
@@ -358,6 +357,139 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         simpa [Done.node, hk, hlen'] using this
                       simp [coreNode, hv]
                   · cases hfin
+
+/-- What a run delivers is put together from its phases. -/
+theorem run_assembled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
+    ∃ f p cl, fixed sha i = .ok f ∧ d = assembled sha i f p cl ∧ cl.length = p.done.length := by
+  unfold run at h
+  split at h
+  · cases h
+  · rename_i f hf
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · rename_i p _
+          split at h
+          · cases h
+          · rename_i d' hfin
+            cases h
+            unfold finished at hfin
+            split at hfin
+            · cases hfin
+            · split at hfin
+              · cases hfin
+              · split at hfin
+                · exact absurd hfin stopReasons_ne
+                · rename_i cl hconv
+                  dsimp only at hfin
+                  split at hfin <;> cases hfin
+                  exact ⟨f, p, cl, hf, rfl, by simpa using congrArg List.length (GoogleSql.Tree.nodesConv_names _ (conv_nodes hconv)).1⟩
+
+theorem run_premises {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
+    ∃ r, d.readingPremises = Adapter.outsidePremises r := by
+  obtain ⟨f, p, cl, -, rfl, -⟩ := run_assembled h
+  exact ⟨_, rfl⟩
+
+theorem run_contracts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
+    ∃ cs, contractsOf sha i = .ok cs ∧ (∀ c, c ∈ cs ↔ c ∈ d.contracts ∨ c ∈ d.unusedContracts) ∧
+      (∀ c ∈ d.contracts, ∃ n ∈ d.nodes, c.callee ∈ n.calls) ∧ ∀ c ∈ d.unusedContracts, ∀ n ∈ d.nodes, c.callee ∉ n.calls := by
+  obtain ⟨f, p, cl, hf, rfl, hlen⟩ := run_assembled h
+  refine ⟨_, (fixed_facts hf).contracts, fun c => ?_, fun c hc => ?_, fun c hc n hn hx => ?_⟩
+  · simp only [assembled, usedContracts, List.mem_filter]
+    cases p.done.any (·.calls.contains c.callee) <;> simp
+  · obtain ⟨e, he, hx⟩ := List.any_eq_true.1 (List.mem_filter.1 hc).2
+    obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 he
+    refine ⟨coreNode sha p.done[k] (cl[k]'(by omega)).2, List.mem_iff_getElem.2 ⟨k, by simp [assembled]; omega, by simp [assembled]⟩, ?_⟩
+    simpa [coreNode] using hx
+  · obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
+    simp only [assembled, List.length_zipWith] at hk
+    have hd : p.done.any (·.calls.contains c.callee) = true := List.any_eq_true.2 ⟨p.done[k], List.getElem_mem _, by simpa [assembled, coreNode] using hx⟩
+    have := (List.mem_filter.1 hc).2
+    simp only [hd] at this; cases this
+
+/-! ## The closure of the reading, as reachability -/
+
+section
+variable {e : Content} {refs : String → List String} {dg : Adapter.Definition → Digest}
+
+theorem edge_deps {a b : String} : Dependency.Edge (toGraph refs dg e) a b ↔ b ∈ e.depsOf a := by
+  have : ((toGraph refs dg e).find? a).map (·.declaredDeps) = (e.nodes.find? (·.name == a)).map (·.declaredDeps) := by
+    simp only [Graph.find?, toGraph, List.find?_map, Option.map_map]; rfl
+  constructor
+  · rintro ⟨node, hf, hb⟩
+    rw [hf] at this
+    show b ∈ (Option.map _ _).getD []
+    rw [← this]; exact hb
+  · intro hb
+    have hb : b ∈ ((e.nodes.find? (·.name == a)).map (·.declaredDeps)).getD [] := hb
+    rw [← this] at hb
+    cases hf : (toGraph refs dg e).find? a with
+    | none => simp [hf] at hb
+    | some node => exact ⟨node, hf, by simpa [hf] using hb⟩
+
+theorem deps_name {a b : String} (h : b ∈ e.depsOf a) : a ∈ e.names := by
+  have h : b ∈ ((e.nodes.find? (·.name == a)).map (·.declaredDeps)).getD [] := h
+  cases hf : e.nodes.find? (·.name == a) with
+  | none => simp [hf] at h
+  | some n =>
+    have := List.find?_some hf
+    exact List.mem_map.2 ⟨n, List.mem_of_find?_eq_some hf, by simpa using this⟩
+
+/-- The closure the reading delivers is what the declared dependencies reach, and nothing in it is circular. -/
+theorem closure_exact {target : String} {C : List String} (h : Adapter.targetClosure e target = some C) :
+    (∀ n, Reach (toGraph refs dg e) target n → n ∈ C ∨ (n ∈ e.sources ∧ n ∉ e.names)) ∧
+    (∀ n ∈ C, Reach (toGraph refs dg e) target n) ∧
+    ∀ n, Reach (toGraph refs dg e) target n → ¬ Path (toGraph refs dg e) n n := by
+  obtain ⟨-, ht, h1, h2⟩ := Adapter.targetClosure_sound _ _ _ h
+  have into : ∀ n, Reach (toGraph refs dg e) target n → n ∈ C ∨ (n ∈ e.sources ∧ n ∉ e.names) := by
+    intro n hn
+    induction hn with
+    | refl => exact .inl ht
+    | step _ he ih =>
+      have he := edge_deps.1 he
+      rcases ih with ih | ih
+      · exact ((h1 _ ih).2 _ he).imp (·.1) id
+      · exact absurd (deps_name he) ih.2
+  refine ⟨into, ?_, fun n hn hp => ?_⟩
+  · have key : ∀ k, ∀ n ∈ C, C.length - C.idxOf n ≤ k → Reach (toGraph refs dg e) target n := by
+      intro k
+      induction k with
+      | zero => intro n hn hk; have := List.idxOf_lt_length_of_mem hn; omega
+      | succ k ih =>
+        intro n hn hk
+        rcases h2 n hn with rfl | ⟨m, hm, hd⟩
+        · exact .refl
+        · refine .step (ih m hm ?_) (edge_deps.2 hd)
+          rcases (h1 m hm).2 n hd with h | h
+          · have := List.idxOf_lt_length_of_mem hm; omega
+          · exact absurd (h1 n hn).1 h.2
+    exact fun n hn => key _ n hn (Nat.le_refl _)
+  · have down : ∀ {a b}, Path (toGraph refs dg e) a b → a ∈ C → (b ∈ C ∧ C.idxOf b < C.idxOf a) ∨ b ∉ e.names := by
+      intro a b hp ha
+      induction hp with
+      | single he => exact ((h1 _ ha).2 _ (edge_deps.1 he)).imp id (·.2)
+      | tail _ he ih =>
+        have he := edge_deps.1 he
+        rcases ih with ih | ih
+        · rcases (h1 _ ih.1).2 _ he with h | h
+          · exact .inl ⟨h.1, by omega⟩
+          · exact .inr h.2
+        · exact absurd (deps_name he) ih
+    have start : ∀ {a b}, Path (toGraph refs dg e) a b → a ∈ e.names := by
+      intro a b hp
+      induction hp with
+      | single he => exact deps_name (edge_deps.1 he)
+      | tail _ _ ih => exact ih
+    rcases into n hn with h | h
+    · rcases down hp h with h' | h'
+      · omega
+      · exact h' (h1 n h).1
+    · exact h.2 (start hp)
+
+end
 
 /-! ## The guarantees -/
 
@@ -565,6 +697,99 @@ theorem step_closure : i.reading.outcome = .delivered ∧ ∃ rep, i.reading.rep
     have : raw = x.1 := Option.some.inj (a1.symm.trans a2)
     rw [this]; exact hinc
 
+/-- 題名: 渡された変換のノードは、成果物の宣言された依存をたどって対象から届くノードとちょうど一致し、循環は無い
+
+比べる相手は、変換の結果ではなく、成果物から読み取った内容（`rep.reading.extraction.content`）の依存グラフである。届くもののうち
+並びに無いものは、成果物が宣言するソースである。グラフのうち、SQL が挙げるテーブルとノードの識別値（`refs`、`dg`）は、どう与えても
+結論は変わらない。順序だけの依存は、グラフに入らない。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体。例: `mart.valid_orders` を対象とする最後の段の入力
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換。例: `mart.valid_orders` 1 ノードの変換
+* `refs`、`dg` — SQL が挙げるテーブルの求め方と、ノードの識別値の求め方。例: 任意
+* `rep` — 成果物の読み取りの報告。例: ノード 31 個の読み取りの報告
+* `n` — 名前。例: `stg.orders` -/
+theorem step_closure_exact (refs : String → List String) (dg : Adapter.Definition → Digest) : ∃ rep, i.reading.report = some rep ∧
+    (∀ n, Reach (toGraph refs dg rep.reading.extraction.content) d.target n →
+      n ∈ d.nodes.map (·.name) ∨ n ∈ rep.reading.extraction.content.sources) ∧
+    (∀ n ∈ d.nodes.map (·.name), Reach (toGraph refs dg rep.reading.extraction.content) d.target n) ∧
+    ∀ n, Reach (toGraph refs dg rep.reading.extraction.content) d.target n → ¬ Path (toGraph refs dg rep.reading.extraction.content) n n := by
+  obtain ⟨-, rep, hr, hc, -⟩ := step_closure h
+  obtain ⟨h1, h2, h3⟩ := closure_exact (refs := refs) (dg := dg) hc
+  exact ⟨rep, hr, fun n hn => (h1 n hn).imp id (·.1), h2, h3⟩
+
+/-- 題名: 変換が渡されたなら、コマンドラインの示す枠組み・方言・エンジンは対応している組合せで、成果物に書かれたものと一致する
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体。例: `mart.valid_orders` を対象とする最後の段の入力
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換。例: `mart.valid_orders` 1 ノードの変換
+* `rep` — 成果物の読み取りの報告。例: ノード 31 個の読み取りの報告
+* `inv` — 同じコマンドラインから作った、成果物の読み取りの呼び出し。例: 枠組み `dbt`
+* `k` — 明示された組合せ。例: dbt・googlesql・bigquery -/
+theorem step_combination_checked : ∃ rep inv k, i.reading.report = some rep ∧
+    Cli.parse ⟨Cli.Operation.read.name, readOptions i.read.options⟩ = .ok inv ∧ inv.combination = some k ∧ k.supported = true ∧
+    Cli.parseFramework k.framework = some rep.reading.extraction.framework ∧
+    rep.reading.config.dialect = k.dialect ∧ rep.reading.config.engine = k.engine := by
+  obtain ⟨f, ds, me, hf, -⟩ := run_facts (step_done h)
+  obtain ⟨inv, k, t, hp, hk, ⟨h1, h2, h3, h4⟩, -⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
+  exact ⟨_, inv, k, hf.report, hp, hk, h1, h2, h3, h4⟩
+
+/-- 題名: 渡された変換は、依存閉包の外からの干渉が無いことを、外部で確認する前提として持つ
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体。例: `mart.valid_orders` を対象とする最後の段の入力
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換。例: `mart.valid_orders` 1 ノードの変換 -/
+theorem step_noInterference_listed : Adapter.noInterferencePremise ∈ d.readingPremises := by
+  obtain ⟨r, hr⟩ := run_premises (step_done h)
+  rw [hr]
+  exact Adapter.noInterference_listed _
+
+/-- 題名: 渡された変換が呼ぶどの外部の処理にも、プロジェクトの契約があり、契約が閉包の中で使われないなら、前提には現れない
+
+渡された契約の全体は、呼ぶものと呼ばないものに、過不足なく分かれる。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体。例: `mart.valid_orders` を対象とする最後の段の入力
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換。例: `mart.valid_orders` 1 ノードの変換
+* `cs` — 渡された契約の全体。例: `ML.PREDICT` の契約 1 つ
+* `c` — 契約
+* `n` — ノード。例: `mart.churn_scores` -/
+theorem step_contracts : ∃ cs, contractsOf sha i = .ok cs ∧
+    (∀ c, c ∈ cs ↔ c ∈ d.contracts ∨ c ∈ d.unusedContracts) ∧
+    (∀ c ∈ d.contracts, ∃ n ∈ d.nodes, c.callee ∈ n.calls) ∧ ∀ c ∈ d.unusedContracts, ∀ n ∈ d.nodes, c.callee ∉ n.calls :=
+  run_contracts (step_done h)
+
 end
 
-end Flowtract.Translate.OnCore
+/-- 題名: 操作 read が答えを届けない成果物からは、どの段でも変換が渡されない
+
+解析器の答えが何であっても同じである。したがって検証も行われない。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体。例: `--empty` を付けてコンパイルした成果物を渡した入力
+* `format`、`toFile`、`d` — 出力の形式、ファイルに書くかどうか、変換（どれについても、渡されない） -/
+theorem refused_reading_never_translated (sha : ByteArray → String) (i : StepInput) (hr : i.reading.outcome ≠ .delivered)
+    (format : Cli.Format) (toFile : Bool) (d : Delivered) : step sha i ≠ .done format toFile d :=
+  fun h => hr (step_closure h).1
+
+/-- 題名: 判定の1〜5と、テーブル名を求める解析器への要求は、渡された解析器の答えによらない
+
+したがって、段を重ねても、読み取り、対象、閉包、入力と契約の宣言、各ノードの SQL と、それらだけから決まる最初の要求（`namesRequests`）は変わらない。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数
+* `i` — シェルが渡したもの全体
+* `rs` — 別の答えの一覧。例: 次の段で渡される、答えが 1 つ増えた一覧 -/
+theorem fixed_responses (sha : ByteArray → String) (i : StepInput) (rs : List Response) :
+    fixed sha { i with responses := rs } = fixed sha i := rfl
+
+end Flowtract.Translate

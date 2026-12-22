@@ -1,21 +1,52 @@
-import Flowtract.Translate
-import Flowtract.Translate.Contracts
+import Flowtract.Translate.Phases
+import Flowtract.Translate.Render
 import Flowtract.Translate.Declare
 import Flowtract.GoogleSql.Tree.PipelineSim
 
 /-!
-# Flowtract.Translate.Step — the step of `translate`, with the core as its result
+# Flowtract.Translate.Step — the operation `translate`, one step at a time
 
-The rounds, the reading of the artifacts and the requests for the names of tables are those of
-`Flowtract.Translate`. What is different is what happens to a node.
+`translate` converts the compiled SQL of one target and of its dependency closure into the formal
+model. The pinned analyzer module, which the shell runs, analyses SQL. Everything else — what is asked
+of the analyzer, what its answers mean, and the whole judgement with its exit code — is the function
+`step` of this file, run as it is by the executable `flowtract-translate`.
 
-1. The nodes are asked for in the order of their dependencies. The request (`ask`) holds the
-   declared schemas, the outputs of the nodes before it, and the declarations made of the contracts.
-2. The answer is read as a tree (`Tree.read`) and converted (`Tree.Stmt.conv`), so that a node
-   that cannot be handled ends the run at once, with every reason found in it.
-3. When every node has its tree, the whole pipeline is converted once more, as one value, by
-   `Tree.Pipeline.conv`. **The result of the run is the result of this one function**: the theorem
-   about it (`Tree.Pipeline.preserved`) is about what is delivered (`step_preserved`).
+`step` is pure and keeps no state. The shell calls it with everything it has: the command line as typed
+and the content of the compiled artifacts, the declared schemas and contracts, what it observed of the
+analyzer and its runtime, the descriptor set, and the answers to every request so far. `step` answers with
+the requests it still needs (`need`) or with the end of the run.
+
+## The number of rounds
+
+Every `need` states `roundsLeft`, an upper bound of the number of further ones: the number of nodes for
+the first (the table names of every node), and `nodes − d − 1` when `d` nodes are done, because the
+answers finish at least one more. A `need` whose `roundsLeft` is not smaller than that of the one before is
+a failure of the tool (5); the shell checks it. That the value falls is described here and not proved.
+
+## The order of the judgement
+
+0. Before the first step the shell asks for the judgement of the command line alone (`proceed?`) and
+   obtains the schemas and contracts from the Lean project (`flowtract-model`). A project the generator
+   cannot use ends the run there; that end is decided by the shell from the exit code of the generator.
+1. **The command line** (`invocation`, `checkHandOver`): wrong use is 2.
+2. **The reading of the artifacts**, unchanged (`Adapter.readAnswer`): what `read` refuses is refused here
+   with the same outcome.
+3. **The analyzer, its runtime and the descriptor set** must be the pinned ones: otherwise 5.
+4. **The declared schemas and contracts**: the documents must be readable and have the digest stated for
+   them (5: our own program wrote them); a type nested too deeply is 4; declarations must be well formed,
+   every external input needs one and no node of the project may have one (3).
+5. **The kinds of the nodes** (`checkKinds`): an incremental node, and a view target over a table, are 4.
+6. **The tables each query mentions** (`roundA`): the declared dependencies and the tables the SQL mentions
+   must agree (`Dependency.checkClosure`), otherwise 3. A dependency on a Dataform assertion orders the runs only
+   and takes no part.
+7. **Each node, in dependency order** (`nodeStep`). The request holds the declared schemas, the outputs of the
+   nodes before it, and the declarations made of the contracts (`ask`; a declaration that cannot be made
+   is 3, one the analyzer does not take is 4). A statement the analyzer rejects is 4 with its message
+   verbatim: whether the SQL is invalid or this build does not accept it cannot be told apart. A trap, a
+   failure or an unreadable answer is 5. The answer is read as a tree (`Tree.read`) and converted
+   (`Tree.Stmt.conv`), so that a node that cannot be handled ends the run at once, with every reason found.
+8. **The whole pipeline** is converted once more, as one value, by `Tree.Pipeline.conv` (`finished`). The result
+   of the run is the result of this one function, which the theorems are about.
 
 ## A dependency that is no table
 
@@ -23,6 +54,20 @@ A model, or a routine that is an external function, can be a declared dependency
 list it among the tables of the statement. If a contract names it and it is no node of the project, it
 is no table to declare; that the statement calls it is checked on the converted query. A model
 that a node of the project creates belongs to the closure, and such a node is outside the supported range.
+
+## Resource limits
+
+The limits of the invocation are stated to the shell before anything is started (`proceed?`), with the end of
+the run for each (`interruptedFinal`: 5, nothing translated, no file). The memory of the analyzer is
+the fixed limit of the pinned runtime, which the option does not change; a smaller limit is refused (3) rather
+than ignored. Enforcing the limits is done by the shell and is not proved.
+
+## Proved and trusted
+
+Proved about `step`: `Flowtract.Translate.StepSound`, `Faithful` and `Refusal`. An answer of the analyzer repeats
+neither the SQL nor the catalog, so it is matched with its request by the identifier the shell returns with
+it, and by nothing else. That the shell sent the bytes of the request, returned those of the answer, and
+hands the same answers to every call of a run is trusted (`trustStatements`).
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -50,9 +95,9 @@ def Rel.callees : Rel → List Callee
 
 end Flowtract.GoogleSql.Core
 
-namespace Flowtract.Translate.OnCore
+namespace Flowtract.Translate
 
-open Flowtract.Adapter (Json RawNode Content)
+open Flowtract.Adapter (Json Answer RawNode Content)
 open Flowtract.Proto (Descriptors Msg)
 open Flowtract.GoogleSql.Core (SqlType Rel Callee Closure)
 open Flowtract.GoogleSql.Tree (ReadRefusal Refusals)
@@ -302,17 +347,98 @@ def run (sha : ByteArray → String) (i : StepInput) : M (Cli.Format × Bool × 
           | .error e => .error e
           | .ok d => .ok (f.static.inv.format, (f.static.inv.get .out).isSome, d)
 
-/-- 意味: 1 段の答え。解析器への要求、`read` の規則による拒否、変換の規則による終了、成功した変換のいずれか。 -/
+/-! ## The answer of a step -/
+
+/-- 意味: 1 段の答え。解析器への要求（`need`）、`read` の規則による拒否（その結果のまま）、変換の
+規則による終了（結果と文）、成功した変換、のいずれか。 -/
 inductive StepOutput where
+  /-- The requests still needed; never empty. `roundsLeft` is an upper bound of the number
+  of further `need` answers of the run once these requests are answered. -/
   | need (requests : List Request) (roundsLeft : Nat)
-  | refused (answer : Adapter.Answer)
+  /-- The reading refused: the answer of `read`, unchanged. -/
+  | refused (answer : Answer)
+  /-- The translation ends without a result. -/
   | stopped (outcome : Cli.Outcome) (message : String)
+  /-- The translation succeeded. `toFile` says whether an output directory was named. -/
   | done (format : Cli.Format) (toFile : Bool) (result : Delivered)
 
-def outputOf : Stop → StepOutput
-  | .need rs n => .need rs n
-  | .refused a => .refused a
-  | .stopped o m => .stopped o m
+/-- 意味: 終了の結果（要求のときは「なし」）。終了コードはここから決まる。 -/
+def StepOutput.outcome? : StepOutput → Option Cli.Outcome
+  | .need _ _ => none
+  | .refused a => some a.outcome
+  | .stopped o _ => some o
+  | .done _ _ _ => some .delivered
+
+/-- **The end of a run, as the shell prints it.** A successful translation is written to
+the standard output; in the Lean format the first statement goes to the standard error,
+because the standard output is Lean source. With `--out`, the translation is written
+instead as the one file `outputFileName` into the named directory (the write is subject
+to `Flowtract.Effects.allowed`: the directory is none the invocation reads, and an
+existing file is replaced only with `--overwrite yes`), nothing goes to the standard
+output and the first statement goes to the standard error. A run that does not end with
+exit code 0 writes no file (`final_file_only_on_success`).
+Every other end prints one line on the standard error and nothing on the standard
+output. `readMessage` is the one-line text of a refusal of the reading, the same text
+`flowtract read` prints.
+
+意味: 実行の終わりにシェルが出すもの。成功した変換は標準出力に書く（Lean の形式では、最初の文は
+標準エラーに出す）。`--out` があるときは、標準出力の代わりに、指定されたディレクトリの決まった名前の
+ファイル 1 つに書き、最初の文は標準エラーに出す。それ以外の終了は、標準エラーに 1 行だけ出し、標準
+出力には何も出さない。終了コードが 0 でない実行は、ファイルを書かない。 -/
+def StepOutput.final? (readMessage : Answer → String) : StepOutput → Option Final
+  | .need _ _ => none
+  | .refused a => some ⟨Cli.exitCode a.outcome, "", readMessage a ++ "\n", none⟩
+  | .stopped o m => some ⟨Cli.exitCode o, "", m ++ "\n", none⟩
+  | .done f true t =>
+    some ⟨0, "", t.message ++ "\n",
+      some (outputFileName f, match f with
+        | .lean => t.render
+        | _ => renderJson t.toJson ++ "\n")⟩
+  | .done .lean false t => some ⟨0, t.render, t.message ++ "\n", none⟩
+  | .done _ false t => some ⟨0, renderJson t.toJson ++ "\n", "", none⟩
+
+/-- 題名: 変換の実行の終わりが書くファイルを持つなら、終了コードは 0 である
+
+A run that does not end with exit code 0 names no file to write.
+
+意味: 終了コードが 0 でない実行は、書くファイルを持たない。 -/
+theorem final_file_only_on_success (readMessage : Answer → String) (o : StepOutput) (f : Final)
+    (h : o.final? readMessage = some f) (hf : f.file.isSome) : f.exit = 0 := by
+  cases o with
+  | need => cases h
+  | refused a => cases h; cases hf
+  | stopped o m => cases h; cases hf
+  | done fmt toFile t =>
+    cases toFile <;> cases fmt <;> simp only [StepOutput.final?, Option.some.injEq] at h <;>
+      subst h <;> first | rfl | cases hf
+
+def Stop.output : Stop → StepOutput
+  | .need requests roundsLeft => .need requests roundsLeft
+  | .refused answer => .refused answer
+  | .stopped outcome message => .stopped outcome message
+
+/-- The end of a run that the command line alone decides, if it decides one. The shell may
+ask for it before it starts anything else; `step` makes the same judgement first.
+
+意味: コマンドラインだけで決まる実行の終わり（あれば）。シェルは、ほかの何かを始める前にこれを
+求めてよい。`step` も最初に同じ判定をする。 -/
+def invocationFault? (options : List (String × String)) : Option StepOutput :=
+  match invocation options with
+  | .ok _ => none
+  | .error o => some o.output
+
+/-- **The judgement of the command line alone, with the limits of the run.** Either the end
+of the run (`invocationFault?`), or the limits the shell applies to everything it starts
+and the two ends for a run a limit stops.
+
+意味: コマンドラインだけの判定と、実行の上限。実行の終わり（あれば）か、シェルが起動するものすべてに
+課す上限と、上限で止めたときの 2 通りの実行の終わり。 -/
+def proceed? (options : List (String × String)) : Except StepOutput Proceed :=
+  match invocation options with
+  | .error o => .error o.output
+  | .ok inv =>
+    .ok ⟨inv.limits, interruptedFinal inv.limits .time, interruptedFinal inv.limits .memory,
+      interruptedFinal inv.limits .memory .buildFailed⟩
 
 /-- **One step of the operation `translate`.** `sha` computes the SHA-256 of bytes, in lower-case hexadecimal.
 
@@ -321,7 +447,7 @@ def outputOf : Stop → StepOutput
 def step (sha : ByteArray → String) (i : StepInput) : StepOutput :=
   match run sha i with
   | .ok (format, toFile, d) => .done format toFile d
-  | .error e => outputOf e
+  | .error e => e.output
 
 theorem step_done {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
     (h : step sha i = .done format toFile d) : run sha i = .ok (format, toFile, d) := by
@@ -330,4 +456,4 @@ theorem step_done {sha : ByteArray → String} {i : StepInput} {format : Cli.For
   · cases h; assumption
   · rename_i e _; cases e <;> cases h
 
-end Flowtract.Translate.OnCore
+end Flowtract.Translate

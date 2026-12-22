@@ -106,7 +106,6 @@ theorem ContractDecl.Describes.weaker {d : ContractDecl} {c : GoogleSql.Core.Con
     | ok t => exact ⟨by simpa only [GoogleSql.Core.Contract.Shape, ContractDecl.contract, h2, h5] using ho.1, trivial⟩
     | error e => exact ⟨ho.1, trivial⟩
 
-namespace OnCore
 
 variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
 
@@ -146,6 +145,5 @@ theorem step_preserved (h : step sha i = .done format toFile d) {cs : List Contr
     refine hf n ts ?_
     simpa [GoogleSql.Tree.Decls.core, Delivered.treeDecls, treeDecls, Delivered.decls, layout, Function.comp_def] using hn
 
-end OnCore
 
 end Flowtract.Translate

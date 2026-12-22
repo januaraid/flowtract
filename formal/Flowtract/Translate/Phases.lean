@@ -1,0 +1,628 @@
+import Flowtract.Translate.Delivered
+import Flowtract.Schema.Json
+
+/-!
+# Flowtract.Translate.Phases — the parts of a step before a statement is read
+
+What the shell hands over, the ends of a run, and steps 1 to 6 of the judgement (`Flowtract.Translate`),
+each as a function of its own, with what is known when it succeeds.
+-/
+
+namespace Flowtract.Translate
+
+open Flowtract.Adapter (Json ReadInput Answer RawNode Content)
+open Flowtract.Proto (Descriptors Msg)
+
+/-! ## What the shell hands over and what a step answers -/
+
+/-- 意味: モジュールの 1 回の呼び出しの結果。状態（0: 受理、1: 解析器が文を拒否、2: インターフェースの
+外の要求、3: 解析器またはブリッジの失敗）と内容、またはトラップ（燃料・メモリの上限を含む）。 -/
+inductive Reply where
+  | answer (status : Nat) (payload : ByteArray)
+  | trap (text : String)
+
+/-- 意味: 以前の段で求めた要求 1 つへの答え。 -/
+structure Response where
+  id : String
+  reply : Reply
+
+/-- 意味: 解析器への要求 1 つ。識別名（実行全体で一意）、入口、要求のバイト列。 -/
+structure Request where
+  id : String
+  entry : GoogleSql.Analyzer.Entry
+  payload : ByteArray
+
+/-- What the shell hands over in every round.
+
+意味: シェルが各段で渡すもの全体。打たれたままのコマンドラインと成果物の内容（`read` と同じ文書）、
+オプションを写した項目、スキーマの宣言の文書とその SHA-256、解析器とランタイムについてシェルが
+観測したこと、記述子集合、これまでの要求への答え。 -/
+structure StepInput where
+  framework : String
+  dialect : String
+  engine : String
+  target : String
+  format : String
+  read : ReadInput
+  schemas : Json
+  schemasSha256 : String
+  bundle : Bundle
+  descriptor : ByteArray
+  responses : List Response
+  /-- 意味: スキーマの宣言を持つ定数の名前。 -/
+  schemasConstant : String := ""
+  /-- 意味: 契約を持つ定数の名前、その文書（`flowtract-contracts/1`）、文書の SHA-256。契約の無いプロジェクトでは「なし」。 -/
+  contracts : Option (String × Json × String) := none
+
+/-- What the shell prints at the end of a run.
+
+意味: 実行の終わりにシェルが出すもの。終了コード、標準出力に出す文字、標準エラーに出す文字。 -/
+structure Final where
+  exit : Nat
+  stdout : String
+  stderr : String
+  /-- The file to write into the directory `--out` names: its plain name and its content.
+  Present only for a successful translation of an invocation that names `--out`. -/
+  file : Option (String × String) := none
+  deriving DecidableEq, Repr
+
+/-- The name of the file a translation is written to when an output directory is named.
+
+意味: 出力ディレクトリが指定されたときに、変換の結果を書くファイルの名前。 -/
+def outputFileName : Cli.Format → String
+  | .lean => "Translated.lean"
+  | _ => "translation.json"
+
+/-! ## Ends of a run -/
+
+/-- An end of a step that is not a delivered translation: the requests still needed, the
+refusal of the reading, or the end without a result.
+
+意味: 変換を渡さない 1 段の終わり。解析器への要求、`read` の規則による拒否、結果の無い終了。 -/
+inductive Stop where
+  | need (requests : List Request) (roundsLeft : Nat)
+  | refused (answer : Answer)
+  | stopped (outcome : Cli.Outcome) (message : String)
+
+abbrev M := Except Stop
+
+def stopInput {α : Type} (detail : String) : M α :=
+  .error (.stopped (.input (.artifact detail)) ("unusable input: " ++ detail))
+
+def stopUnsupported {α : Type} (node feature detail : String) : M α :=
+  .error (.stopped (.unsupported (.artifact [(node, feature, detail)]))
+    ("outside the supported range: " ++ (if node = "" then "" else node ++ ": ") ++ feature ++
+      ": " ++ detail))
+
+def stopFailed {α : Type} (detail : String) : M α :=
+  .error (.stopped (.failed detail) ("failure of the tool: " ++ detail))
+
+/-- One line for a usage error of `translate`. -/
+def usageMessage : Cli.UsageError → String
+  | .unknownOperation w => "unknown operation: " ++ w
+  | .unknownOption n => "unknown option: --" ++ n
+  | .notApplicable o => "option --" ++ o.name ++ " cannot be used with translate"
+  | .duplicateOption o => "option --" ++ o.name ++ " is given more than once"
+  | .missingOption o => "required option --" ++ o.name ++ " is missing"
+  | .invalidValue o v => "option --" ++ o.name ++ " has a value that is not accepted: " ++ v
+  | .incompleteSelection => "the options do not fit together: a pipeline is named completely (--project, --compiled, --target and the three axes) or not at all; a proof needs one; instruct for a requirement (formalize, amend, repair --artifact requirement) takes none"
+
+/-! ## Steps 1 to 4 -/
+
+/-- The megabyte of the memory limit, in bytes. -/
+def megabyte : Nat := 1048576
+
+/-- **The judgement of the command line.** The options as typed are checked as an
+invocation of `translate` by `Cli.parse`: an unknown option, an option given twice, a
+missing required option (`--framework`, `--dialect`, `--engine`, `--project`,
+`--compiled`, `--target`), a value that is not accepted (`--format` other than `json` or
+`lean`, `--overwrite` other than `yes`, a limit that is not a positive number) is wrong
+use (2). The resource limits (`--time-limit`, `--memory-limit`) are accepted; the limits
+of the run are `Cli.Invocation.limits` (the defaults where none is given). A memory limit
+below the fixed memory of the analyzer (`GoogleSql.Analyzer.pinnedRuntime.memoryLimit`) cannot be
+applied to the analyzer and is refused as unusable input (3) rather than ignored.
+
+意味: コマンドラインの判定。打たれたままのオプションを、`translate` の呼び出しとして `Cli.parse` で
+確かめる。誤りは呼び出し方の誤り（終了コード 2）。資源の上限のオプションは受け付ける（指定が
+無ければ既定の上限）。解析器に固定したメモリの上限より小さいメモリの上限は、解析器に適用できない
+ので、無視せずに、使えない入力（終了コード 3）として断る。 -/
+def invocation (options : List (String × String)) : M Cli.Invocation :=
+  match Cli.parse ⟨Cli.Operation.translate.name, options⟩ with
+  | .error e => .error (.stopped (.usage e) (usageMessage e))
+  | .ok inv =>
+    if inv.limits.memoryMegabytes * megabyte < GoogleSql.Analyzer.pinnedRuntime.memoryLimit then
+      stopInput ("option --" ++ Cli.Opt.memoryLimit.name ++ " " ++
+        toString inv.limits.memoryMegabytes ++
+        " is below the fixed memory of the analyzer (" ++
+        toString (GoogleSql.Analyzer.pinnedRuntime.memoryLimit / megabyte) ++
+        " megabytes), which this version cannot lower: the limit cannot be applied")
+    else pure inv
+
+/-- The end of a run that a resource limit stops: exit code 5, one line on the standard
+error, nothing on the standard output and no file.
+
+意味: 資源の上限で止めた実行の終わり。終了コード 5、標準エラーに 1 行、標準出力には何も出さず、
+ファイルも書かない。何も変換されておらず、要件が成り立たないことも意味しない。 -/
+def interruptedFinal (limits : Cli.Limits) (k : Cli.LimitKind)
+    (seen : Cli.LimitSeen := .stopped) : Final :=
+  ⟨Cli.exitCode (.interrupted k), "",
+    Cli.limitText limits k seen ++
+      "; nothing was translated and no file was written. This is a technical interruption, not a result about the SQL.\n",
+    none⟩
+
+/-- What the shell is told before it starts anything, when the command line alone does not
+end the run: the limits of the run, the end to print when one of them stops it, and the end
+to print when a build failed and a program of it had reached the memory limit.
+
+意味: コマンドラインだけでは実行が終わらないときに、シェルが何かを始める前に受け取るもの。実行の
+資源の上限、それぞれの上限で止めたときの実行の終わり、ビルドが失敗し、その中のプログラムがメモリの
+上限に達していたときの実行の終わり。 -/
+structure Proceed where
+  limits : Cli.Limits
+  onTime : Final
+  onMemory : Final
+  onBuildMemory : Final
+  deriving DecidableEq, Repr
+
+/-- 題名: 上限で止めた変換の実行は、終了コード 5 で終わり、出力ファイルを書かず標準出力に何も出さない
+
+A run that a limit stops ends with exit code 5 and names no file to write.
+
+意味: 上限で止めた実行は、終了コード 5 で終わり、書くファイルを持たない。 -/
+theorem interruptedFinal_exit (limits : Cli.Limits) (k : Cli.LimitKind) (seen : Cli.LimitSeen) :
+    (interruptedFinal limits k seen).exit = 5 ∧ (interruptedFinal limits k seen).file = none ∧
+      (interruptedFinal limits k seen).stdout = "" := by
+  cases k <;> exact ⟨rfl, rfl, rfl⟩
+
+/-- 意味: `translate` の呼び出しから、同じ成果物を読む `read` の呼び出しに渡すオプション。`read` が
+持つオプションのうち、出力の形式を除いたもの（形式は読み取りの内容に関わらない）。 -/
+def readOptions (options : List (String × String)) : List (String × String) :=
+  options.filter fun o =>
+    ((Cli.Operation.read.allowed.filter (· ≠ .format)).map Cli.Opt.name).contains o.1
+
+/-- The first difference between the reported bundle and the pinned one. -/
+def bundleFault? (b : Bundle) : Option String :=
+  let p := GoogleSql.Analyzer.pinned
+  if b.abiVersion ≠ p.abiVersion then
+    some ("the analyzer module has interface version " ++ toString b.abiVersion ++
+      ", the pinned one is " ++ toString p.abiVersion)
+  else if b.moduleSha256 ≠ p.moduleSha256 then
+    some ("the analyzer module (sha256 " ++ b.moduleSha256 ++ ") is not the pinned one (" ++
+      p.moduleSha256 ++ ")")
+  else if b.descriptorSha256 ≠ p.descriptorSha256 then
+    some ("the descriptor set (sha256 " ++ b.descriptorSha256 ++ ") is not the pinned one (" ++
+      p.descriptorSha256 ++ ")")
+  else if b.identity ≠ p.identity then
+    some "the identity text of the analyzer module is not the pinned one"
+  else if b.runtime ≠ GoogleSql.Analyzer.pinnedRuntime then
+    some "the WebAssembly runtime, its limits or the way the machine code of the analyzer is made are not the pinned ones"
+  else if b.machine ∉ GoogleSql.Analyzer.pinnedMachines then
+    some ("the machine code of the analyzer was compiled for the architecture " ++ b.machine.architecture ++
+      " with the CPU features [" ++ ", ".intercalate b.machine.cpuFeatures ++
+      "], which is not a pinned machine (the base instruction set of x86_64 or of aarch64, no optional CPU feature)")
+  else none
+
+/-- The report of an executable that is the pinned one except for the runtime settings and
+the machine given (for the examples below). -/
+private def reportWith (r : GoogleSql.Analyzer.Runtime) (m : GoogleSql.Analyzer.Machine) : Bundle :=
+  { moduleSha256 := GoogleSql.Analyzer.pinned.moduleSha256
+    descriptorSha256 := GoogleSql.Analyzer.pinned.descriptorSha256
+    identity := GoogleSql.Analyzer.pinned.identity
+    abiVersion := GoogleSql.Analyzer.pinned.abiVersion
+    runtime := r
+    machine := m }
+
+set_option maxRecDepth 100000 in
+/-- Machine code compiled at build time for the base instruction set of x86-64, and of
+AArch64, is accepted. -/
+example :
+    bundleFault? (reportWith GoogleSql.Analyzer.pinnedRuntime ⟨"x86_64", []⟩) = none ∧
+      bundleFault? (reportWith GoogleSql.Analyzer.pinnedRuntime ⟨"aarch64", []⟩) = none := by decide
+
+set_option maxRecDepth 100000 in
+/-- A program that reports any other way of making the machine code (compiling at start,
+a cache), machine code that uses an optional CPU feature, and machine code for another
+architecture are not the pinned ones. -/
+example :
+    (bundleFault? (reportWith { GoogleSql.Analyzer.pinnedRuntime with machineCode := "compiled-at-start" }
+        ⟨"x86_64", []⟩)).isSome ∧
+      (bundleFault? (reportWith GoogleSql.Analyzer.pinnedRuntime ⟨"x86_64", ["has_avx2"]⟩)).isSome ∧
+      (bundleFault? (reportWith GoogleSql.Analyzer.pinnedRuntime ⟨"riscv64", []⟩)).isSome := by decide
+
+/-! ## The exchange with the analyzer -/
+
+def namesId (node : String) : String := "names:" ++ node
+def analyzeId (node : String) : String := "analyze:" ++ node
+
+/-- The text of a payload, for a message; bytes that are not UTF-8 are not shown. -/
+def payloadText (b : ByteArray) : String :=
+  match String.fromUTF8? b with
+  | some s => s
+  | none => "(a message that is not UTF-8)"
+
+/-- 意味: 解析器が文を拒否したことの見出し。関数かモデルが見つからないときは、契約が要るか、名前が知られていないと述べる。解析器の
+答えからは、そのどちらであるかは分からない。 -/
+def rejectedFeature (text : String) : String :=
+  if ["Function not found: ", "Table-valued function not found: ", "Model not found: "].any (text.startsWith ·) then
+    "a function or a model that is not known here (external processing needs a contract in the Lean project; otherwise the name is unknown to this analyzer)"
+  else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept)"
+
+/-- 意味: 要求への答えを、入口の答えの型のメッセージにする。まだ答えが無ければ「なし」。解析器が
+文を拒否したら対応範囲外（解析器の文をそのまま添える）、インターフェースの外の要求・モジュールの
+失敗・トラップ・読めない答えは道具の失敗。 -/
+def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r : Request) :
+    M (Option (Msg × ByteArray)) :=
+  match responses.find? (·.id == r.id) with
+  | none => .ok none
+  | some resp =>
+    match resp.reply with
+    | .trap text =>
+      stopFailed ("request " ++ r.id ++ ": the analyzer module trapped or exceeded a limit: " ++ text)
+    | .answer 0 payload =>
+      match Proto.decode ds r.entry.responseType payload with
+      | .ok m => .ok (some (m, payload))
+      | .error e =>
+        stopFailed ("request " ++ r.id ++ ": the answer of the analyzer cannot be decoded (" ++
+          " / ".intercalate e.path ++ "): " ++ e.detail)
+    | .answer 1 payload => stopUnsupported node (rejectedFeature (payloadText payload)) (payloadText payload)
+    | .answer 2 payload =>
+      stopFailed ("request " ++ r.id ++ ": the analyzer module does not serve this request: " ++
+        payloadText payload)
+    | .answer 3 payload =>
+      stopFailed ("request " ++ r.id ++ ": the analyzer module failed: " ++ payloadText payload)
+    | .answer s _ =>
+      stopFailed ("request " ++ r.id ++ ": unknown status " ++ toString s)
+
+def encodeRequest (ds : Descriptors) (id : String) (entry : GoogleSql.Analyzer.Entry) (m : Msg) : M Request :=
+  match Proto.encode ds m with
+  | .ok b => .ok ⟨id, entry, b⟩
+  | .error e => stopFailed ("request " ++ id ++ " cannot be encoded with the descriptor set: " ++ e)
+
+/-! ## Round A: the declared dependencies against what the SQL mentions -/
+
+/-- 意味: 依存閉包の検査（`Dependency.checkClosure`）が通らないとき、最初に見つかる食い違いを述べた文。
+判定には使わない（判定は検査そのもの）。 -/
+def closureDiagnosis (g : Dependency.Graph) (C : List String) : String :=
+  let perNode (n : String) : Option String :=
+    match g.find? n with
+    | none => some ("node " ++ n ++ " is not in the dependency graph")
+    | some node =>
+      match node.sqlRefs.findSome? (fun r =>
+          match g.resolve r with
+          | none =>
+            some (if (g.candidates r).isEmpty then
+                "the SQL of node " ++ n ++ " mentions the table " ++ r ++
+                  ", which is neither a node nor a declared source of the project under that name (a table is named by its full name project.dataset.table, in the same letter case)"
+              else "the SQL of node " ++ n ++ " mentions " ++ r ++ ", which names more than one node or source")
+          | some x =>
+            if x == n then some ("the query of node " ++ n ++ " reads its own table")
+            else if node.declaredDeps.contains x then none
+            else some ("the SQL of node " ++ n ++ " reads " ++ x ++ ", which is not among its declared dependencies")) with
+      | some m => some m
+      | none =>
+        (node.declaredDeps.find? fun d => !node.allRefs.any fun r => g.resolve r == some d).map
+          fun d => "node " ++ n ++ " declares the dependency " ++ d ++ ", which its SQL does not read"
+  match C.findSome? perNode with
+  | some m => m
+  | none => "the declared dependencies of the closure and the tables its SQL reads do not agree"
+
+/-! ## Steps 1 to 5 -/
+
+/-- What a step knows before any answer of the analyzer is looked at: steps 1 to 5 of the
+judgement. It is computed from the hand-over without the answers (`static_responses`).
+
+意味: 解析器の答えを見る前に決まること（判定の 1〜5）。コマンドライン、読み取りの報告と対象、
+スキーマの識別値、閉包が読む外部入力テーブルの宣言、閉包のノードとそのコンパイル済み SQL。
+渡された答えには依らない。 -/
+structure Static where
+  inv : Cli.Invocation
+  report : Adapter.ReadReport
+  tr : Adapter.TargetReport
+  schemasDigest : String
+  sources : List Schema.Table
+  /-- The nodes of the closure, in dependency order, with their compiled SQL. -/
+  sqls : List (RawNode × String)
+
+def Static.content (st : Static) : Content := st.report.reading.extraction.content
+
+/-- Step 1, second half: the fields of the hand-over that repeat options agree with them. -/
+def checkHandOver (i : StepInput) (inv : Cli.Invocation) : M Unit :=
+  let typed (o : Cli.Opt) : String := (inv.get o).getD ""
+  if i.framework ≠ typed .framework ∨ i.dialect ≠ typed .dialect ∨ i.engine ≠ typed .engine ∨
+      i.target ≠ typed .target ∨ i.format ≠ typed .format then
+    stopFailed "the hand-over disagrees with the command line it carries (framework, dialect, engine, target or format)"
+  else .ok ()
+
+/-- The answer of the operation `read` on the artifacts of the hand-over.
+
+意味: 渡された成果物とコマンドラインについての、操作 `read` の答え。`translate` と `verify` は、
+成果物を必ずこの答えを通して読む。 -/
+def StepInput.reading (i : StepInput) : Answer :=
+  Adapter.readAnswer
+    { operation := Cli.Operation.read.name, options := readOptions i.read.options
+      artifacts := i.read.artifacts }
+
+/-- Step 2: the report and the target of a delivered reading; any other answer of `read`
+ends the run as it is. -/
+def targetReading (i : StepInput) : M (Adapter.ReadReport × Adapter.TargetReport) :=
+  match i.reading.outcome, i.reading.report with
+  | .delivered, some rep =>
+    match rep.target with
+    | some tr => .ok (rep, tr)
+    | none => stopFailed "the reading delivered no target"
+  | _, _ => .error (.refused i.reading)
+
+/-- Step 3: the analyzer bundle, the runtime and the descriptor set are the pinned ones. -/
+def checkBundle (sha : ByteArray → String) (i : StepInput) : M Unit :=
+  match bundleFault? i.bundle with
+  | some fault => stopFailed fault
+  | none =>
+    if sha i.descriptor ≠ GoogleSql.Analyzer.pinned.descriptorSha256 then
+      stopFailed "the descriptor set handed over does not have the pinned digest"
+    else
+      match Descriptors.ofFileDescriptorSet i.descriptor with
+      | .error e => stopFailed ("the descriptor set cannot be read: " ++ e)
+      | .ok _ => .ok ()
+
+/-- Step 4: the declared schemas with their recomputed digest. No node of the project has a
+declaration. -/
+def declaredSchemas (sha : ByteArray → String) (i : StepInput) (content : Content) :
+    M (List Schema.Table × String) :=
+  match Schema.ofJson i.schemas with
+  | .error e =>
+    if e = Schema.nestedTooDeeply then
+      stopUnsupported "" "declared schema"
+        ("a declared type is nested deeper than " ++ toString Schema.maxDepth ++ " levels")
+    else stopFailed ("the document of the declared schemas cannot be read: " ++ e)
+  | .ok declared =>
+    let schemasDigest := sha ((Schema.toJson declared).render ++ "\n").toUTF8
+    if schemasDigest ≠ i.schemasSha256 then
+      stopFailed ("the declared schemas handed over have the digest " ++ schemasDigest ++
+        " (SHA-256 of the document flowtract-schemas/1 of the declarations that were read), the hand-over claims " ++
+        i.schemasSha256)
+    else if !Schema.wellFormed declared then
+      stopInput ("the declared schemas are not well formed (" ++ Schema.wellFormedRule ++ ")")
+    else
+      match declared.find? fun t => content.names.contains t.table with
+      | some t =>
+        stopInput ("a schema is declared for " ++ t.table ++
+          ", which is a node of the project: the columns of a node are derived from its SQL, not declared")
+      | none => .ok (declared, schemasDigest)
+
+/-- Step 4: the declarations of the external inputs of the closure, in their order.
+
+意味: 閉包が読む外部入力テーブルの宣言を、その並びのまま求める。宣言の無いものがあれば
+「入力が使えない」。 -/
+def sourcesOf (declared : List Schema.Table) (names : List String) : M (List Schema.Table) :=
+  names.mapM fun s =>
+    match declared.find? (·.table == s) with
+    | some t => .ok t
+    | none =>
+      stopInput ("the external input table " ++ s ++
+        " has no declared schema in the Lean project (the constant the project names with [catalog] schemas)")
+
+/-- The nodes of the closure as the reading has them, in the order of the closure. -/
+def closureNodes (content : Content) (closure : List String) : M (List RawNode) :=
+  closure.mapM fun n =>
+    match content.nodes.find? (·.name == n) with
+    | some node => .ok node
+    | none => stopFailed ("node " ++ n ++ " of the closure is not in the reading")
+
+/-- Step 5: a closure with an incremental node, and a logical view over a table, are outside
+the supported range. -/
+def checkKinds (target : String) (nodes : List RawNode) : M Unit :=
+  match nodes.find? (·.incremental.isSome) with
+  | some n =>
+    stopUnsupported n.name "incremental update" "conversion of incremental updates not established"
+  | none =>
+    if (nodes.find? (·.name == target)).any (·.kind == .view) then
+      match nodes.find? (·.kind != .view) with
+      | some n =>
+        stopUnsupported target "view over a table"
+          ("the target is a logical view and its closure contains the table " ++ n.name ++
+            ": what such a view shows depends on the inputs at the time the table was last run and on the inputs at the time the view is read; this meaning over two input states is not supported")
+      | none => .ok ()
+    else .ok ()
+
+/-- The nodes with the compiled SQL the artifact has for them. -/
+def nodeSqls (nodes : List RawNode) : M (List (RawNode × String)) :=
+  nodes.mapM fun n =>
+    match n.compiledSql with
+    | some sql => .ok (n, sql)
+    | none => stopFailed ("node " ++ n.name ++ " has no compiled SQL")
+
+/-! ## Step 6: the tables the SQL mentions -/
+
+/-- A node of the closure with the table names the analyzer listed for its SQL (round A). -/
+structure Mentioned where
+  node : RawNode
+  sql : String
+  request : Request
+  names : List String
+  payload : ByteArray
+
+/-- Answers must belong to requests of this run. -/
+def checkResponses (nodes : List RawNode) (responses : List Response) : M Unit := do
+  let known := nodes.flatMap fun n => [namesId n.name, analyzeId n.name]
+  if let some r := responses.find? fun r => !known.contains r.id then
+    stopFailed ("an answer to the request " ++ r.id ++ ", which was not asked")
+  if !(responses.map (·.id)).Nodup then stopFailed "two answers to one request"
+
+/-- **The requests of round A**: for every node of the closure, the request for the table
+names its SQL mentions. A function of the descriptor set and of the nodes with their SQL;
+no answer takes part.
+
+意味: 第 A 段の要求。閉包のノードごとに、その SQL が挙げるテーブル名を求める要求。記述子集合と、
+ノードとその SQL だけから決まり、答えには依らない。 -/
+def namesRequests (ds : Descriptors) (sqls : List (RawNode × String)) : M (List Request) :=
+  sqls.mapM fun x =>
+    encodeRequest ds (namesId x.1.name) .extractTableNames
+      (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings x.2)
+
+/-- Round A: the answers to the requests for table names; the requests still unanswered
+are asked for. -/
+def roundA (ds : Descriptors) (responses : List Response) (sqls : List (RawNode × String))
+    (asked : List Request) : M (List Mentioned) := do
+  let namesAnswers ← ((sqls.zip asked).mapM fun ((n, sql), r) => do
+    match ← answerOf ds responses n.name r with
+    | none => pure (n, sql, r, none)
+    | some (m, payload) =>
+      match GoogleSql.Analyzer.tableNames? m with
+      | some names => pure (n, sql, r, some (names, payload))
+      | none => stopFailed ("request " ++ r.id ++ ": the answer is not a list of table names"))
+  let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
+  if !missing.isEmpty then .error (.need missing sqls.length)
+  pure (namesAnswers.filterMap fun (n, sql, r, a) =>
+    a.map fun (names, payload) => ⟨n, sql, r, names, payload⟩)
+
+/-- The dependency graph of the project with, for the nodes of the closure, the table
+names the analyzer listed (looked up by the name of the node; a node outside the closure
+was not asked for and has none: the check reads only the closure). -/
+def graphOf (sha : ByteArray → String) (content : Content) (mentioned : List Mentioned) :
+    Dependency.Graph :=
+  let refsOf (node : String) : String → List String := fun _ =>
+    ((mentioned.find? fun x => x.node.name == node).map (·.names)).getD []
+  { nodes := content.nodes.map fun n =>
+      Adapter.RawNode.toNode (refsOf n.name) (fun d => sha d.canonical.toUTF8) n
+    sources := content.sources }
+
+/-! ## What is known when a part succeeds -/
+
+open Flowtract.Adapter (ReadReport TargetReport)
+
+theorem mapM_ok_mem {α β ε : Type} (f : α → Except ε β) :
+    ∀ (l : List α) (r : List β), l.mapM f = .ok r → ∀ b ∈ r, ∃ a ∈ l, f a = .ok b
+  | [], r, h, b, hb => by
+    have : r = [] := by simpa [pure, Except.pure] using h.symm
+    subst this
+    cases hb
+  | a :: l, r, h, b, hb => by
+    rw [List.mapM_cons] at h
+    cases ha : f a with
+    | error e => simp [ha, bind, Except.bind] at h
+    | ok b0 =>
+      cases hl : l.mapM f with
+      | error e => simp [ha, hl, bind, Except.bind] at h
+      | ok bs =>
+        have : b0 :: bs = r := by simpa [ha, hl, bind, Except.bind, pure, Except.pure] using h
+        subst this
+        rcases List.mem_cons.1 hb with rfl | hb'
+        · exact ⟨a, List.mem_cons_self, ha⟩
+        · obtain ⟨a', ha', hfa⟩ := mapM_ok_mem f l bs hl b hb'
+          exact ⟨a', List.mem_cons_of_mem _ ha', hfa⟩
+
+theorem answerOf_some {ds : Descriptors} {responses : List Response} {node : String}
+    {r : Request} {m : Msg} {payload : ByteArray}
+    (h : answerOf ds responses node r = .ok (some (m, payload))) :
+    ∃ resp, responses.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧
+      Proto.decode ds r.entry.responseType payload = .ok m := by
+  unfold answerOf at h
+  split at h
+  · cases h
+  · rename_i resp hf
+    split at h
+    · cases h
+    · rename_i p hr
+      split at h
+      · rename_i m' hd
+        cases h
+        exact ⟨resp, hf, hr, hd⟩
+      · cases h
+    · cases h
+    · cases h
+    · cases h
+    · cases h
+
+theorem bind_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {b : β}
+    (h : x >>= f = .ok b) : ∃ a, x = .ok a ∧ f a = .ok b := by
+  cases x with
+  | error e => cases h
+  | ok a => exact ⟨a, rfl, h⟩
+
+/-- A `mapM` that keeps a value keeps the list of these values. -/
+theorem mapM_map_eq {α β γ ε : Type} (f : α → Except ε β) (a : α → γ) (b : β → γ)
+    (hf : ∀ x y, f x = .ok y → b y = a x) :
+    ∀ (l : List α) (r : List β), l.mapM f = .ok r → r.map b = l.map a
+  | [], r, h => by
+    simp only [List.mapM_nil, pure, Except.pure] at h
+    cases h
+    rfl
+  | x :: l, r, h => by
+    rw [List.mapM_cons] at h
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    obtain ⟨ys, hys, h⟩ := bind_ok h
+    cases h
+    simp [hf _ _ hy, mapM_map_eq f a b hf l ys hys]
+
+theorem targetReading_ok {i : StepInput} {rep : ReadReport} {tr : TargetReport}
+    (h : targetReading i = .ok (rep, tr)) :
+    i.reading.outcome = .delivered ∧ i.reading.report = some rep ∧ rep.target = some tr := by
+  unfold targetReading at h
+  split at h
+  · rename_i rep' ho hr
+    split at h
+    · rename_i tr' ht
+      cases h
+      exact ⟨ho, hr, ht⟩
+    · cases h
+  · cases h
+
+theorem checkKinds_ok {target : String} {nodes : List RawNode}
+    (h : checkKinds target nodes = .ok ()) : ∀ n ∈ nodes, n.incremental = none := by
+  unfold checkKinds at h
+  split at h
+  · cases h
+  · rename_i hf
+    intro n hn
+    simpa using List.find?_eq_none.1 hf n hn
+
+theorem mapM_length {α β ε : Type} (f : α → Except ε β) (l : List α) (r : List β)
+    (h : l.mapM f = .ok r) : r.length = l.length := by
+  have := mapM_map_eq f (fun _ => ()) (fun _ => ()) (fun _ _ _ => rfl) l r h
+  simpa using congrArg List.length this
+
+theorem roundA_ok {ds : Descriptors} {responses : List Response}
+    {sqls : List (RawNode × String)} {asked : List Request} {mentioned : List Mentioned}
+    (hlen : asked.length = sqls.length) (h : roundA ds responses sqls asked = .ok mentioned) :
+    mentioned.map (fun m => (m.node, m.sql)) = sqls := by
+  unfold roundA at h
+  obtain ⟨answers, ha, h⟩ := bind_ok h
+  have hk := mapM_map_eq _ (fun x : (RawNode × String) × Request => x.1)
+    (fun y : RawNode × String × Request × Option (List String × ByteArray) => (y.1, y.2.1))
+    (fun x y hxy => by
+      obtain ⟨⟨n, sql⟩, r⟩ := x
+      obtain ⟨a, -, hxy⟩ := bind_ok hxy
+      split at hxy
+      · cases hxy; rfl
+      · split at hxy <;> cases hxy
+        rfl) (sqls.zip asked) answers ha
+  have hz : (sqls.zip asked).map (·.1) = sqls := List.map_fst_zip (by omega)
+  rw [hz] at hk
+  dsimp only at h
+  split at h
+  · cases h
+  · rename_i hm
+    cases h
+    have hall : ∀ y ∈ answers, y.2.2.2.isSome := by
+      intro y hy
+      cases hs : y.2.2.2 with
+      | some _ => rfl
+      | none =>
+        exfalso
+        simp only [Bool.not_eq_true, Bool.not_eq_false', List.isEmpty_iff] at hm
+        have := List.filterMap_eq_nil_iff.1 hm y hy
+        simp [hs] at this
+    rw [← hk]
+    clear hk hm ha h
+    induction answers with
+    | nil => rfl
+    | cons y ys ih =>
+      obtain ⟨n, sql, r, a⟩ := y
+      have hy := hall _ List.mem_cons_self
+      cases a with
+      | none => cases hy
+      | some a =>
+        simp only [List.filterMap_cons, Option.map_some, List.map_cons]
+        exact congrArg _ (ih fun z hz => hall z (List.mem_cons_of_mem _ hz))
+
+end Flowtract.Translate
