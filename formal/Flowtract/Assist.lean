@@ -733,7 +733,7 @@ sentences; the rule decides nothing and no check reads it.
 この文は判定に使われない。 -/
 def Directive.text : Directive → String
   | .useListedDefinitions => "Use only the definitions, types and library modules the package lists (and the Lean standard library)."
-  | .stayWithinSupport => "What is outside the supported fragment is reported as unsupported; it is never worked around or approximated."
+  | .stayWithinSupport => "What is outside the supported fragment is reported as unsupported; it is never worked around or approximated. " ++ Cli.assertionDependency ++ "."
   | .writeLean => "The requirement is written in Lean; purpose and background go into documentation comments. No natural-language requirement file is produced."
   | .askWhenAmbiguous => "An ambiguity is put to the person who owns the requirement; it is not resolved by choosing a reading. The same holds when documents contradict each other: formalize what they agree on, write the disputed point as a condition without a proposition with the question as the reason, and report the question with both places. Never write a requirement or an assumption that takes both to be true."
   | .stateWhatMustHold => "The title of a requirement is a sentence that says what has to hold. Each condition says concretely what must be the case and names the statements that express it; a condition without a statement stays visibly without one."
