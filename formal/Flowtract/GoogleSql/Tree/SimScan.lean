@@ -374,11 +374,6 @@ theorem unnest_trace {a : Expr} {cs : List ColId} {on : Option Expr} {out : Bool
     · exact fun cur ρ hr => ⟨picked hr h, trivial⟩
     · exact h3 z hz
 
-/-- The plan of an array scan without its last selection of columns. -/
-def arrayRel (e : Core.Expr) (outer : Bool) (q : Rel) : Option Core.Expr → Rel
-  | none => .unnest e outer q
-  | some p => .filter p (.unnest e outer q)
-
 /-- What one row gives in the plan. -/
 def rowOut (w : World) (ρo : Row) (e : Core.Expr) (outer : Bool) (p : Option Core.Expr) (ρ : Row) : Table :=
   match p with

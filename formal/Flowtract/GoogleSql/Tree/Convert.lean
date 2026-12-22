@@ -303,6 +303,21 @@ def tvfRel (c : Contract) (consts : Row) (n : Nat) (q : Rel) : Option Rel :=
   | .table _ to => if n = to.length then some (.table c.callee consts q) else none
   | _ => none
 
+/-- The elements of an array beside their row, and the condition on them. -/
+def arrayRel (e : Core.Expr) (outer : Bool) (q : Rel) : Option Core.Expr → Rel
+  | none => .unnest e outer q
+  | some p => .filter p (.unnest e outer q)
+
+/-- 意味: 結合の種類と、その左と右。RIGHT は、左右を入れ替えた LEFT。 -/
+def joinOf (kind : String) (p q : Plan) : V (Core.JoinKind × Plan × Plan) :=
+  if kind = "INNER" then .ok (.inner, p, q) else if kind = "LEFT" then .ok (.left, p, q)
+  else if kind = "FULL" then .ok (.full, p, q) else if kind = "RIGHT" then .ok (.left, q, p)
+  else refuse (.value "ResolvedJoinScan" "join_type" kind "INNER, LEFT, RIGHT and FULL")
+
+def subKind (kind : String) : V Core.SubKind :=
+  if kind = "SCALAR" then .ok .scalar else if kind = "EXISTS" then .ok .exists
+  else refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR and EXISTS")
+
 mutual
 
 /-- 意味: 式の変換。`cur` は、式が計算される行の列。結果は、中核の式と、その前に下で計算しておくものの並び。それらは
@@ -339,8 +354,7 @@ def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Co
     .ok (.call (.field i) [e], hs)
   | .subquery _ kind ps input s => do
     if input.isSome then refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR and EXISTS")
-    let k ← if kind = "SCALAR" then pure Core.SubKind.scalar else if kind = "EXISTS" then pure Core.SubKind.exists
-      else refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR and EXISTS")
+    let k ← subKind kind
     let cols ← ps.mapM fun p => do
       if p.2 then refuse (.value "ResolvedSubqueryExpr" "parameter_list" "a column of a query two levels out" "columns of the query around it")
       .ok (p.1, ← place cur p.1)
@@ -424,19 +438,11 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     let out ← h.cols.mapM (outExpr (slots q.cols) (cs.map (·.1)) es)
     checked D o ⟨.project out (hoist hs q.cols.length q.rel), h.cols⟩
   | .join h kind l r on _ => do
-    let (p, q) ← both (l.conv D W o) (r.conv D W o)
-    let (k, p, q) ← if kind = "INNER" then pure (Core.JoinKind.inner, p, q) else if kind = "LEFT" then pure (.left, p, q)
-      else if kind = "FULL" then pure (.full, p, q) else if kind = "RIGHT" then pure (.left, q, p)
-      else refuse (.value "ResolvedJoinScan" "join_type" kind "INNER, LEFT, RIGHT and FULL")
-    if !distinctIds (p.cols ++ q.cols) then bad "ResolvedJoinScan" "both sides have a column of one id"
-    let cur := slots (p.cols ++ q.cols)
-    let c ← match on with
-      | none => pure (Core.Expr.lit .bool (Value.bool true))
-      | some e => do
-        let (c, hs) ← e.conv D W o cur
-        noHoist 0 hs "ResolvedJoinScan"
-        pure c
-    checked D o (← pick cur h.cols (.join k p.cols.length q.cols.length c p.rel q.rel))
+    let lr ← both (l.conv D W o) (r.conv D W o)
+    let j ← joinOf kind lr.1 lr.2
+    if !distinctIds (j.2.1.cols ++ j.2.2.cols) then bad "ResolvedJoinScan" "both sides have a column of one id"
+    let c ← On.conv D W o (slots (j.2.1.cols ++ j.2.2.cols)) on
+    checked D o (← pick (slots (j.2.1.cols ++ j.2.2.cols)) h.cols (.join j.1 j.2.1.cols.length j.2.2.cols.length c j.2.1.rel j.2.2.rel))
   | .aggregate h i keys as => do
     let q ← i.conv D W o
     let (ks, hs) ← Computed.conv D W o (slots q.cols) keys
@@ -453,28 +459,20 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     checked D o (← pick cur h.cols r)
   | .setOp h kind is => do
     if !distinctIds h.cols then bad "ResolvedSetOperationScan" "an id occurs twice"
+    if is.any fun i => i.2.length ≠ h.cols.length then bad "ResolvedSetOperationScan" "an input with another number of columns"
     let q ← unionAll (← Inputs.conv D W o is)
     if kind = "UNION_ALL" then checked D o ⟨q, h.cols⟩
     else if kind = "UNION_DISTINCT" then checked D o ⟨.distinct q, h.cols⟩
     else refuse (.value "ResolvedSetOperationScan" "op_type" kind "UNION ALL and UNION DISTINCT")
   | .array h input arrays elems off on outer => do
-    let q ← match input with
-      | none => pure ⟨.values [] [[]], []⟩
-      | some i => i.conv D W o
+    let q ← Input.conv D W o input
     match arrays, elems with
     | [a], [c] => do
       let (e, hs) ← a.conv D W o (slots q.cols)
-      let new := c :: off.toList
-      if !distinctIds (q.cols ++ new) then bad "ResolvedArrayScan" "an id is introduced twice"
-      let cur := slots q.cols ++ (hs.map fun _ => none) ++ [some c, off]
-      let r := Rel.unnest e outer (hoist hs q.cols.length q.rel)
-      match on with
-      | none => checked D o (← pick cur h.cols r)
-      | some p => do
-        if outer then refuse (.value "ResolvedArrayScan" "join_expr" "a condition of an outer join" "none")
-        let (p, hs') ← p.conv D W o cur
-        noHoist 0 hs' "ResolvedArrayScan"
-        checked D o (← pick cur h.cols (.filter p r))
+      if !distinctIds (q.cols ++ c :: off.toList) then bad "ResolvedArrayScan" "an id is introduced twice"
+      let cur := (slots q.cols ++ hs.map fun _ => none) ++ [some c, off]
+      let p ← Cond.conv D W o cur outer on
+      checked D o (← pick cur h.cols (arrayRel e outer (hoist hs q.cols.length q.rel) p))
     | _, _ => refuse (.value "ResolvedArrayScan" "array_expr_list" "several arrays" "one array")
   | .withs h es q => do
     let W' ← Entries.conv D W es
@@ -512,6 +510,28 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
       if i.head.ordered then refuse (.value "ResolvedLimitOffsetScan" "input_scan" "an ordered scan" "ORDER BY directly below LIMIT")
       let q ← i.conv D W o
       checked D o (← pick (slots q.cols) h.cols (.limit [] n q.rel))
+
+/-- The condition of a join. -/
+def On.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Option Expr → V Core.Expr
+  | none => .ok (.lit .bool (Value.bool true))
+  | some e => do
+    let (c, hs) ← e.conv D W o cur
+    noHoist 0 hs "ResolvedJoinScan"
+    .ok c
+
+/-- The rows UNNEST expands; without an input one row without columns. -/
+def Input.conv (D : Decls) (W : Withs) (o : Outer) : Option Scan → V Plan
+  | none => .ok ⟨.values [] [[]], []⟩
+  | some i => i.conv D W o
+
+/-- The condition on the elements of an array. -/
+def Cond.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) (outer : Bool) : Option Expr → V (Option Core.Expr)
+  | none => .ok none
+  | some p => do
+    if outer then refuse (.value "ResolvedArrayScan" "join_expr" "a condition of an outer join" "none")
+    let (p, hs) ← p.conv D W o cur
+    noHoist 0 hs "ResolvedArrayScan"
+    .ok (some p)
 
 /-- Queries of WITH: they see the ones before them and no row outside. -/
 def Entries.conv (D : Decls) (W : Withs) : List (String × Scan) → V Withs
