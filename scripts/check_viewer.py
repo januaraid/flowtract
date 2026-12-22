@@ -4,18 +4,19 @@
     python scripts/check_viewer.py <flowtract-catalog.html> <catalogs dir> [--browser <chrome, chromium or edge executable>]
 
 `scripts/check_catalog.py` checks the assembly of the page (policy, parts, digests, no markup from strings). This script
-checks what neither it nor a proof covers: the drawing by the page's own script in a browser.
+checks what neither it nor a proof covers: the drawing by the page in a browser.
 1. The script and the style name no requirement identifier and no stated proposition of the data, so that nothing on the
    page can branch on one.
-2. The page is opened headless at #/selftest. Its own code then, for every project: draws every reading of the data with
-   the functions the page uses and compares every drawn line with `lines` of the data, by text content and by rendered
-   text (innerText: collapsed spaces or parts hidden by the style would differ); checks that every field listed in
-   `bare` and every constant is drawn in the code face, that every part marked as a variable carries the binder the
-   generator recorded for its node (not its text), the cells of the structure and fields tables, the parts kept in Lean
-   and the printed Lean; draws the overview with the purpose tree opened to its conditions, the requirement list, the
-   difference and the reference; draws every requirement page with every block opened, checks that every proposition
-   the requirement lists is drawn and compares each reading on it again; draws the difference of every changed
-   requirement; and draws the term panel of every listed proposition and compares its reading.
+2. scripts/viewer_drawn.js, put into a copy of the page, reads the data the page carries by itself and opens the pages by
+   their addresses. For every project: it opens the page of every declaration with a reading and compares every drawn
+   line with `lines` of the data, by text content and by rendered text (innerText: collapsed spaces or parts hidden by the
+   style would differ); checks that every field listed in `bare` and every constant is drawn in the code face, that every
+   part marked as a variable carries the binder the generator recorded for its node (not its text), the parts kept in Lean
+   and the printed Lean; opens the overview with the purpose tree opened to its conditions, the requirement list, the
+   difference and the reference; opens every requirement page with every block opened, checks that every proposition the
+   requirement lists is drawn, compares each reading on it again and the cells of its structure and fields tables; opens
+   the difference of every changed requirement; and opens the explanation of every listed proposition that another
+   declaration refers to and compares its reading.
 3. On the overview (purpose tree opened), the requirement list, the side bar and every requirement page, every drawn state
    of proof names what it is about (target, requirement, condition by position, proposition by position) and is compared
    with the `status` data Lean computed: the same state, a present state only from a saved result about the present object
@@ -29,12 +30,12 @@ checks what neither it nor a proof covers: the drawing by the page's own script 
    the SQL of every node the result records is drawn as recorded. On a requirement page that begins with the list of its
    conditions, every condition is closed at first, and its text, its own premises, what it leaves out and its limits are
    outside of what is closed.
-5. The page is opened at #/selftest/side in a wide and in a narrow window (REQ-51). Its own code operates the edge of the
-   navigation with pointer and key events and compares what is laid out: the width follows, stays inside its limits, is
+5. The page is opened in a wide and in a narrow window (REQ-51). The same script operates the edge of the navigation
+   with pointer and key events and compares what is laid out: the width follows, stays inside its limits, is
    the same on other screens with the selected requirement still marked, and is taken up again from what the browser
    kept; the edge is not covered and nothing is wider than the window; in the narrow window there is no edge, the
-   document has the whole width and the navigation opens as a drawer. A second opening of the page with the same browser
-   profile, the only other sign that a real visit keeps the width, is not part of it.
+   document has the whole width and the navigation opens as a drawer. The next visit is a real one: the page is loaded
+   again in between.
 6. What the page has to show and to offer is compared with lists it had no part in (REQ-51). scripts/viewer_walk.js, put
    into a copy of the page, walks it from outside with links, buttons and keys. In a wide window it does all that follows;
    in a narrow one (at most 860 px) it opens every requirement page, the overview, the list, the difference and the pages
@@ -162,9 +163,29 @@ def selfcheck(page, exe, route, *options, found="selftest"):
     return res
 
 
-def navigation(page, exe):
+def added(html, code):
+    """The page with a script in it: the content policy names the added script, nothing else is changed."""
+    digest = base64.b64encode(hashlib.sha256(code.encode("utf-8")).digest()).decode()
+    if not check(html.count("script-src ") == 1 and html.count("</body>") == 1, "the policy and the end of the page are found once"):
+        return None
+    return html.replace("script-src ", f"script-src 'sha256-{digest}' ").replace("</body>", "<script>" + code + "</script></body>")
+
+
+def visited(html, exe, mode, *options, only=None):
+    """What scripts/viewer_drawn.js found in one of its two parts."""
+    code = f"var MODE = {json.dumps(mode)}, ONLY = {json.dumps(only)};\n" + (Path(__file__).resolve().parent / "viewer_drawn.js").read_text(encoding="utf-8")
+    page = added(html, code)
+    if not page:
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "drawn.html"
+        copy.write_text(page, encoding="utf-8", newline="")
+        return selfcheck(copy, exe, "#/", *options)
+
+
+def navigation(html, exe):
     for size, narrow in ((1280, False), (600, True)):
-        res = selfcheck(page, exe, "#/selftest/side", f"--window-size={size},900")
+        res = visited(html, exe, "side", f"--window-size={size},900")
         if res:
             check(res["narrow"] == narrow, f"the window of {size} is {'narrow' if narrow else 'wide'} (it was {res['width']})")
             RAN["side:narrow" if narrow else "side:wide"] = res["checks"]
@@ -252,15 +273,14 @@ def wanted(catalogs):
 
 
 def walk(html, catalogs, exe):
-    """The page with viewer_walk.js in it: the content policy names the added script, nothing else is changed."""
     want = json.dumps(wanted(catalogs), ensure_ascii=False).replace("<", "\\u003c")
     code = "var WANT = " + want + ";\n" + (Path(__file__).resolve().parent / "viewer_walk.js").read_text(encoding="utf-8")
-    digest = base64.b64encode(hashlib.sha256(code.encode("utf-8")).digest()).decode()
-    if not check(html.count("script-src ") == 1 and html.count("</body>") == 1, "the policy and the end of the page are found once"):
+    page = added(html, code)
+    if not page:
         return
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "walk.html"
-        copy.write_text(html.replace("script-src ", f"script-src 'sha256-{digest}' ").replace("</body>", "<script>" + code + "</script></body>"), encoding="utf-8", newline="")
+        copy.write_text(page, encoding="utf-8", newline="")
         for size in (1280, 600):
             res = selfcheck(copy, exe, "#/", f"--window-size={size},900", found="walk")
             if not res:
@@ -286,8 +306,8 @@ def kept(catalogs):
             check(RAN.get(n), f"nothing was looked at by the check {n} ({t})")
 
 
-def drawn(page, exe):
-    res = selfcheck(page, exe, "#/selftest")
+def drawn(html, exe, only=None):
+    res = visited(html, exe, "drawn", "--window-size=1280,900", only=only)
     if not res:
         return None
     check(res["readings"] > 0 and res["pageReadings"] > 0, "readings were drawn")
@@ -304,14 +324,14 @@ def main(argv):
     html = Path(page).read_text(encoding="utf-8")
     static(html, catalogs)
     if exe:
-        navigation(page, exe)
+        navigation(html, exe)
         walk(html, catalogs, exe)
         kept(catalogs)
-        res = drawn(page, exe)
+        res = drawn(html, exe)
         if res:
-            print(f"drawn: {res['readings']} readings ({res['none']} not shown, {res['part']} partly in Lean), {res['lines']} lines, "
+            print(f"drawn: {res['readings']} readings ({res['none']} not shown, {res['part']} partly in Lean, {res['words']} the word alone), {res['lines']} lines, "
                   f"{res['varParts']} parts marked as variables; {res['overviews']} overviews; {res['pages']} requirement pages listing "
-                  f"{res['listed']} propositions, {res['pageReadings']} readings drawn on them; {res['panels']} term panels; {res.get('states', 0)} drawn states and {res.get('counts', 0)} counts compared with the data; "
+                  f"{res['listed']} propositions, {res['pageReadings']} readings drawn on them; {res['tables']} structure tables; {res['panels']} term panels ({res['noWay']} propositions no declaration refers to); {res.get('states', 0)} drawn states and {res.get('counts', 0)} counts compared with the data; "
                   f"{res['facts']} facts to confirm, {res['texts']} texts about requirements, {res['sql']} SQL texts beside counterexamples, {res['listedConditions']} conditions listed closed, {res['differences']} requirements in differences; "
                   f"{len(res['mismatches'])} differences")
     else:

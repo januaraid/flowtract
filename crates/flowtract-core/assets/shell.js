@@ -62,9 +62,11 @@
     });
     return out;
   }
+  function later() { if (!timer) timer = setTimeout(function () { timer = 0; send({ e: 'rest' }); }, 150); }
   var DO = {
     load: load,
     again: function () { setTimeout(function () { send({ e: 'again' }); }, 20); },
+    later: later,
     scroll: function (y) { window.scrollTo(0, y); },
     shift: function (dy) { window.scrollBy(0, dy); },
     into: function (p, center) { var e = node(p); if (e) e.scrollIntoView({ block: center ? 'center' : 'start' }); },
@@ -109,7 +111,7 @@
     on('passive', 'pointermove', function (ev) { if (ev.buttons) send({ e: 'move', x: Math.round(ev.clientX) }); });
     ['pointerup', 'pointercancel'].forEach(function (n) { on('passive', n, function () { send({ e: 'release' }); }); });
     ['wheel', 'touchmove'].forEach(function (n) { on('passive', n, function () { send({ e: 'hand' }); }, window); });
-    on('passive', 'scroll', function () { if (!timer) timer = setTimeout(function () { timer = 0; send({ e: 'scrolled' }); }, 150); }, window);
+    on('passive', 'scroll', later, window);
     on('passive', 'resize', function () { send({ e: 'resize', window: window.innerWidth }); }, window);
     on('passive', 'hashchange', function () { clearTimeout(timer); timer = 0; send({ e: 'address', hash: location.hash, state: history.state, y: Math.round(window.scrollY) }); }, window);
   }

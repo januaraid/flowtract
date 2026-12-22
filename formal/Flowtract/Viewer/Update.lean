@@ -22,6 +22,8 @@ inductive Cmd where
   | load (part : String)
   /-- A message when the browser has drawn. -/
   | again
+  /-- The message `rest` in a moment, once for several of them. -/
+  | later
   | scroll (y : Nat)
   | shift (dy : Int)
   /-- An element into view; `center`: in the middle of the window. -/
@@ -63,7 +65,8 @@ inductive Msg where
   | move (x : Int)
   | release
   | resize (window : Nat)
-  | scrolled
+  /-- The page has rested a moment after it was moved or a block was turned. -/
+  | rest
   /-- The reader moves the page. -/
   | hand
   | address (hash : String) (state : Json) (y : Nat)
@@ -286,7 +289,7 @@ def App.refresh (a : App) : App × List Cmd :=
   let tell : List Cmd := if told && !a.told then [.focus panelTitle, .top panelPath] else []
   let drawn := a.drawn || whole
   let a' := { a with fresh := a.fresh && !there, told, drawn, aim := if whole then none else a.aim }
-  (a', ask.map .load ++ (if names then [.again] else []) ++ main ++ aims ++ tell ++ if drawn && !a.drawn then a'.rememberCmd else [])
+  (a', ask.map .load ++ (if names then [.again] else []) ++ main ++ aims ++ tell ++ if drawn && !a.drawn then [.later] else [])
 
 /-! ## Operations -/
 
@@ -416,7 +419,7 @@ def App.choose (a : App) (p : Path) (prevent : Bool := false) : App × Answer :=
   let turned := c.acts.any fun | .put .. | .jump .. => true | _ => false
   let opening := !f.inPanel && c.acts.any fun | .term _ => true | _ => false
   let (a, cmds) := a.acts f c.acts
-  a.answer .page (keep ++ cmds ++ if turned then a.rememberCmd else []) (prevent || c.prevent)
+  a.answer .page (keep ++ cmds ++ if turned then [.later] else []) (prevent || c.prevent)
     (if opening then some f.path else none)
 
 /-- What the pointer or the keyboard is on. -/
@@ -531,7 +534,7 @@ def update (a : App) : Msg → App × Answer
     | some n, some (key, keep) =>
       if n.attrs.any (fun | .opened => true | _ => false) == o then a.answer .nothing else
       let (a, cmds) := a.act {} (if keep then .keep key o else .put [key] o)
-      a.answer .page cmds
+      a.answer .page (cmds ++ if keep then [] else [.later])
     | _, _ => a.answer .nothing
   | .key p k plain => { a with aim := none }.press p k plain
   | .look p => a.lookTo (lookAt (hits a.base p))
@@ -550,7 +553,7 @@ def update (a : App) : Msg → App × Answer
       a.answer .page (if moved then [a.sideCmd] else [])
     | none => a.answer .nothing
   | .resize window => { a with ui.window := window } |>.answer .page
-  | .scrolled => a.answer .nothing a.rememberCmd
+  | .rest => a.answer .nothing a.rememberCmd
   | .hand => { a with aim := none } |>.answer .nothing
   | .address hash state y =>
     let id := a.projectId

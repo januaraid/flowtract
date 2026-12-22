@@ -70,6 +70,7 @@ def pathJson (p : Path) : Json := .arr (p.map fun (i : Nat) => num i)
 def Cmd.json : Cmd → Json
   | .load p => .arr [.str "load", .str p]
   | .again => .arr [.str "again"]
+  | .later => .arr [.str "later"]
   | .scroll y => .arr [.str "scroll", num y]
   | .shift dy => .arr [.str "shift", num dy]
   | .into p c => .arr [.str "into", pathJson p, .bool c]
@@ -109,7 +110,7 @@ def Msg.read (j : Json) (bytes : ByteArray) : Option Msg :=
   | "move" => some (.move (J.int j "x"))
   | "release" => some .release
   | "resize" => some (.resize (J.n j "window"))
-  | "scrolled" => some .scrolled
+  | "rest" => some .rest
   | "hand" => some .hand
   | "address" => some (.address (J.s j "hash") (J.get j "state") (J.n j "y"))
   | "held" => some (.held (J.int j "before") (J.int j "top") (J.int j "bottom") (if J.null? j "sheet" then none else some (J.int j "sheet")))

@@ -132,6 +132,7 @@ def Ctx.targetBlock (c : Ctx) (name title : String) (confirm : List PremiseRow) 
   let ts := P.targetStatus.getD name .null
   let headline := J.s ts "headline"
   let sign := headSign headline
+  let nth := P.results.findIdx fun x => J.s x "target" == name
   let ds := sqlDifferences sr
   let present := isPresent (some ts)
   let record := c.kfold ("rec|" ++ name) [if present then "検証の記録" else "保存された検証の記録"] fun _ => c.recordView ts sr
@@ -161,7 +162,7 @@ def Ctx.targetBlock (c : Ctx) (name title : String) (confirm : List PremiseRow) 
       [dl ([kv "保証されていること" guaranteed] ++ (if not.isEmpty then [] else [kv "保証されていないこと" [el .ul not "plain"]])
         ++ if mine == 0 && ms.isEmpty then [] else [kv "別途確認すること" [el .ul (when (mine != 0) [el .li [hereLink P "prem" s!"外部で確認する前提 {mine} 件"]]
           ++ when (!ms.isEmpty) [el .li [c.kfold ("model|" ++ name) [tn (s!"実行環境について確認すること（{ms.length} 件）: " ++ "、".intercalate (ms.map (J.s · "name")))]
-              fun _ => c.modelView ("model|" ++ name) ts sr]]) "plain"]]) "kv sum"]
+              (fun _ => c.modelView ("model|" ++ name) ts sr) [.id s!"mc{nth}"]]]) "plain"]]) "kv sum"]
       ++ when (J.has x "trustBoundary") [c.kfold ("trust|" ++ name) ["検証が信頼しているもの（一般）"] fun _ =>
           c.headList ("trust|" ++ name) sr ((J.l x "trustBoundary").map textOf)])
     ++ [record]) "otr" [.mark .target name]
