@@ -211,4 +211,77 @@ theorem tvf_sim {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat} {q
     · simp at hr
   · simp at hr
 
+/-! ## Window functions, one after the other -/
+
+theorem Each.all {α β γ : Type} [Inhabited γ] {R : γ → α → β → Prop} : ∀ {l : List α} {m : List β}, (∀ c, Each (R c) l m) → Each (fun a b => ∀ c, R c a b) l m
+  | [], [], _ => trivial
+  | _ :: _, _ :: _, h => ⟨fun c => (h c).1, Each.all fun c => (h c).2⟩
+  | [], _ :: _, h | _ :: _, [], h => (h default).elim
+
+theorem mem_zip_rows {ρ : Row} : ∀ {p : List Row} {vs : List Value}, vs.length = p.length → ρ ∈ p →
+    ∃ v, ρ ++ [v] ∈ List.zipWith (fun r v => r ++ [v]) p vs
+  | a :: p, v :: vs, hl, h => by
+    rcases List.mem_cons.1 h with rfl | h
+    · exact ⟨v, .head _⟩
+    · obtain ⟨v', h'⟩ := mem_zip_rows (Nat.succ.inj hl) h
+      exact ⟨v', .tail _ h'⟩
+
+/-- A window operator without errors gives every row of its input a value. -/
+theorem window_next {part : List Core.Expr} {order : List (Core.Expr × Core.Dir)} {fn : Core.WinFn} {args : List Core.Expr} {q : Rel} {t : Table}
+    (hc : (Rel.window part order fn args q).DocClean w db node ρo) (hq : q.Doc w db node ρo t) :
+    ∃ t', (Rel.window part order fn args q).Doc w db node ρo t' ∧ ∀ ρ ∈ t, ∃ v, ρ ++ [v] ∈ t' := by
+  obtain ⟨t', u, hu, out, h1, h2⟩ := doc_exists (w := w) (db := db) (node := node) (Rel.window part order fn args (.values [] t)) (o := ρo)
+    ⟨trivial, fun u hu => hc.2 u (hq.perm _ _ _ hu)⟩
+  refine ⟨t', ⟨u, hq.perm _ _ _ hu, out, h1, h2⟩, fun ρ hρ => ?_⟩
+  obtain ⟨g, hg, hρ⟩ := List.mem_flatMap.1 ((Core.Den.groups_perm (key := Core.rowOf (Core.exprsOf w.env ρo.full part)) (rows := u)).mem_iff.2 (hu.mem_iff.1 hρ))
+  obtain ⟨i, hi⟩ := List.getElem?_of_mem hg
+  obtain ⟨rs, h3, p, vs, h4, _, ⟨s, sh, _, h5⟩, rfl⟩ := Each.get h1 hi
+  obtain ⟨v, hv⟩ := mem_zip_rows (vs := vs) (by rw [h5]; simp) (h4.mem_iff.2 hρ)
+  exact ⟨v, h2.mem_iff.1 (List.mem_flatten.2 ⟨_, List.mem_of_getElem? h3, hv⟩)⟩
+
+/-- The arguments of all window functions meet no error, each at the place where the plan reads them. -/
+theorem wins_fine {O : Outer} : ∀ {ws : List WinSpec} {ass : List (List Core.Expr)} {cur cur' : Slots} {q q' : Rel} {t : Table},
+    winsConv D O ws ass cur q = .ok (cur', q') → q.Doc w db node ρo t → q'.DocClean w db node ρo →
+    ∀ ρ ∈ t, ∀ e ∈ ass.flatten, ∃ tail, Fine w.env ρo (ρ ++ tail) e
+  | [], [], _, _, _, _, _, _, _, _, _, _, _, he => by simp at he
+  | [], _ :: _, _, _, _, _, _, h, _, _, _, _, _, _ => by simp [winsConv, bad] at h
+  | (_, _, _, .mk ..) :: _, [], _, _, _, _, _, h, _, _, _, _, _, _ => by simp [winsConv, bad] at h
+  | (p, is, c, .mk f ty as d n fr) :: ws, es :: ass, _, _, _, _, t, h, hq, hc, ρ, hρ, e, he => by
+    simp only [winsConv, bind_ok, refuse_else, bad_else] at h
+    obtain ⟨part, _, order, _, _, ⟨fn, args⟩, h3, _, h⟩ := h
+    have hcl := winsConv_clean h hc
+    rcases List.mem_append.1 (List.flatten_cons ▸ he) with he | he
+    · exact ⟨[], by simpa using winArgs_fine h3 (fun e he => (hcl.2 t hq).1 ρ hρ e (List.mem_append.2 (.inr he))) e he⟩
+    · obtain ⟨t', h4, h5⟩ := window_next hcl hq
+      obtain ⟨v, hv⟩ := h5 ρ hρ
+      obtain ⟨tail, h6⟩ := wins_fine h h4 hc _ hv e he
+      exact ⟨[v] ++ tail, by rw [← List.append_assoc]; exact h6⟩
+
+theorem winsConv_fresh {O : Outer} : ∀ {ws : List WinSpec} {ass : List (List Core.Expr)} {cur cur' : Slots} {q q' : Rel},
+    winsConv D O ws ass cur q = .ok (cur', q') → ∀ f ∈ ws, ∀ c', some c' ∈ cur → c'.id ≠ f.2.2.1.id
+  | (p, is, c, .mk f ty as d n fr) :: ws, es :: ass, cur, _, _, _, h, g, hg, c', hc => by
+    simp only [winsConv, bind_ok, refuse_else, bad_else] at h
+    obtain ⟨_, _, _, _, _, _, _, h4, h⟩ := h
+    rcases List.mem_cons.1 hg with rfl | hg
+    · exact fun e => h4 (List.any_eq_true.2 ⟨_, hc, by simpa using e⟩)
+    · exact winsConv_fresh h g hg c' (List.mem_append.2 (.inl hc))
+  | _ :: _, [], _, _, _, _, h, _, _, _, _ => by simp [winsConv, bad] at h
+
+/-- The window functions of a scan. -/
+theorem analytic_sim {O : Outer} (hO : Sees O o ρo) {ws : List WinSpec} {ass : List (List Core.Expr)} {hs : List Hoist} {cur' : Slots} {q q' : Rel} {n : Nat}
+    {l : List Asn} {t : Table} {res : Except Err (List Asn)}
+    (L : LSim (meaning D w node) x o w db node ρo cur (ws.flatMap WinSpec.args) ass.flatten hs)
+    (hl : Each (fun (f : WinSpec) es => es.length = f.args.length) ws ass)
+    (hw : winsConv D O ws ass (cur ++ hs.map fun _ => none) (hoist hs n q) = .ok (cur', q'))
+    (hc : q'.DocClean w db node ρo) (hq : q.Doc w db node ρo t) (hr : Rows cur l t) (hk : Wins.Ev (meaning D w node) x o ws l res) :
+    ∃ k t', res = .ok k ∧ q'.Doc w db node ρo t' ∧ Rows cur' k t' := by
+  obtain ⟨zs, rfl, h1, h2⟩ := wins_trace (cur := cur) hk fun f hf c' h => winsConv_fresh hw f hf c' (List.mem_append.2 (.inl h))
+  obtain ⟨t', h3, h4⟩ := steps_tail L n hq (winsConv_clean hw hc) h1 hr
+  rcases h2 with ⟨r, e, z, hz, h2⟩ | h2
+  · obtain ⟨ρ, hρ, _, h5⟩ := Each.of_mem (Each.flip h4) z hz
+    obtain ⟨a, ha, h6⟩ := Each.of_mem (Each.all h5) _ h2
+    obtain ⟨tail, hf⟩ := wins_fine hw h3 hc ρ hρ a ha
+    cases h6 tail _ _ rfl hf
+  · exact wins_sim hO h2 hw hl h3 hc h4
+
 end Flowtract.GoogleSql.Tree
