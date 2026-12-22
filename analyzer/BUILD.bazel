@@ -97,6 +97,7 @@ cc_binary(
     deps = [
         ":build_identity_header",
         ":tz_embedded",
+        "@com_google_absl//absl/container:flat_hash_set",
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
@@ -105,6 +106,9 @@ cc_binary(
         "@googlesql//googlesql/public:analyzer",
         "@googlesql//googlesql/public:analyzer_options",
         "@googlesql//googlesql/public:analyzer_output",
+        "@googlesql//googlesql/public:catalog",
+        "@googlesql//googlesql/public:function",
+        "@googlesql//googlesql/public:function_cc_proto",
         "@googlesql//googlesql/public:simple_catalog",
         "@googlesql//googlesql/public:type",
         "@googlesql//googlesql/resolved_ast",

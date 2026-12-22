@@ -49,16 +49,31 @@
 // ft_extract_table_names (the official ExtractTableNamesFromStatement: parser only, no catalog) is refused unless
 // the request has sql_statement and options (LanguageOptionsProto with product_mode) and allow_script is not set.
 //
+// Declared table functions. The official SimpleCatalog::Deserialize cannot build a table function whose output
+// columns depend on its arguments unless the relation is the first argument (ML.PREDICT has its MODEL there). So a
+// custom_tvf of type BASIS_TVF, anywhere in simple_catalog, is built by this file (see AddDeclaredTableFunction).
+// Its one signature states the output columns in return_type.options.relation_input_schema, in output order:
+//   * an entry with is_passthrough_column = true and an argument number (decimal, from 0) as its name stands for
+//     all columns of that argument: the output columns of a MODEL, the columns of a relation;
+//   * every other entry is one column, with its name and type.
+// A top-level sub-catalog that holds nothing but custom functions and table functions is a namespace: its functions
+// are added after the builtin ones, so that a namespace the builtin functions also use (AI) can be extended. A
+// function that exists already is never replaced: status 2.
+//
 // The call keeps no state: catalog, type factory and options are built from the request and dropped after it.
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "bridge/tz_embedded.h"
@@ -71,8 +86,14 @@
 #include "googlesql/public/analyzer.h"
 #include "googlesql/public/analyzer_options.h"
 #include "googlesql/public/analyzer_output.h"
+#include "googlesql/public/catalog.h"
+#include "googlesql/public/function.h"
+#include "googlesql/public/function.pb.h"
+#include "googlesql/public/function_signature.h"
 #include "googlesql/public/simple_catalog.h"
+#include "googlesql/public/table_valued_function.h"
 #include "googlesql/public/type.h"
+#include "googlesql/public/types/type_deserializer.h"
 #include "googlesql/resolved_ast/resolved_ast.h"
 #include "googlesql/resolved_ast/serialization.pb.h"
 
@@ -165,6 +186,206 @@ std::string CheckRequest(const AnalyzeRequest& request) {
   return "";
 }
 
+// A declaration taken out of the catalog of the request, with the path of the sub-catalog it stands in.
+struct Declared {
+  std::vector<std::string> path;
+  googlesql::FunctionProto function;       // set if !is_table_function
+  googlesql::TableValuedFunctionProto tvf;  // set if is_table_function
+  bool is_table_function = false;
+};
+
+bool IsArgumentDependent(const googlesql::TableValuedFunctionProto& tvf) {
+  return tvf.type() == googlesql::FunctionEnums::BASIS_TVF;
+}
+
+// True if the sub-catalog holds nothing but custom functions and table functions.
+bool IsNamespace(const googlesql::SimpleCatalogProto& catalog) {
+  googlesql::SimpleCatalogProto rest = catalog;
+  rest.clear_name();
+  rest.clear_custom_function();
+  rest.clear_custom_tvf();
+  return rest.ByteSizeLong() == 0 && catalog.custom_function_size() + catalog.custom_tvf_size() > 0;
+}
+
+// Moves the table functions this file builds out of `catalog` and its sub-catalogs; at the top level also the
+// namespaces. Everything else stays for the official deserializer. The order of the request is kept.
+void TakeDeclared(googlesql::SimpleCatalogProto* catalog, std::vector<std::string>* path, std::vector<Declared>* out) {
+  google::protobuf::RepeatedPtrField<googlesql::TableValuedFunctionProto> tvfs;
+  tvfs.Swap(catalog->mutable_custom_tvf());
+  for (auto& tvf : tvfs) {
+    if (!IsArgumentDependent(tvf)) {
+      *catalog->add_custom_tvf() = std::move(tvf);
+      continue;
+    }
+    Declared& d = out->emplace_back();
+    d.path = *path;
+    d.tvf = std::move(tvf);
+    d.is_table_function = true;
+  }
+  google::protobuf::RepeatedPtrField<googlesql::SimpleCatalogProto> subs;
+  subs.Swap(catalog->mutable_catalog());
+  for (auto& sub : subs) {
+    path->push_back(sub.name());
+    if (path->size() == 1 && IsNamespace(sub)) {
+      for (auto& function : *sub.mutable_custom_function()) {
+        Declared& d = out->emplace_back();
+        d.path = *path;
+        d.function = std::move(function);
+      }
+      for (auto& tvf : *sub.mutable_custom_tvf()) {
+        Declared& d = out->emplace_back();
+        d.path = *path;
+        d.tvf = std::move(tvf);
+        d.is_table_function = true;
+      }
+    } else {
+      TakeDeclared(&sub, path, out);
+      *catalog->add_catalog() = std::move(sub);
+    }
+    path->pop_back();
+  }
+}
+
+// One entry of the declared output: a column, or all columns of an argument.
+struct OutputEntry {
+  int argument = -1;  // >= 0: all columns of this argument
+  std::vector<googlesql::TVFSchemaColumn> column;  // exactly one if argument < 0
+};
+
+absl::StatusOr<std::shared_ptr<googlesql::TVFSignature>> ComputeOutput(
+    const std::string& name, const std::vector<OutputEntry>& entries,
+    const std::vector<googlesql::TVFInputArgumentType>& arguments) {
+  std::vector<googlesql::TVFSchemaColumn> columns;
+  for (const OutputEntry& entry : entries) {
+    if (entry.argument < 0) {
+      columns.push_back(entry.column.front());
+      continue;
+    }
+    if (entry.argument >= static_cast<int>(arguments.size())) {
+      return absl::InvalidArgumentError(absl::StrCat("declaration of ", name, ": no argument ", entry.argument));
+    }
+    const googlesql::TVFInputArgumentType& argument = arguments[entry.argument];
+    if (argument.is_model()) {
+      const googlesql::Model* model = argument.model().model();
+      for (uint64_t i = 0; i < model->NumOutputs(); ++i) {
+        const googlesql::Column* column = model->GetOutput(static_cast<int>(i));
+        columns.emplace_back(column->Name(),
+                             googlesql::AnnotatedType(column->GetType(), column->GetTypeAnnotationMap()));
+      }
+    } else if (argument.is_relation()) {
+      if (argument.relation().is_value_table()) {
+        return absl::InvalidArgumentError(absl::StrCat("declaration of ", name, ": argument ", entry.argument,
+                                                       " is a value table, whose columns have no names"));
+      }
+      for (const googlesql::TVFSchemaColumn& column : argument.relation().columns()) {
+        if (column.is_pseudo_column) continue;
+        // Not marked as passed through: the resolver leaves such a column out of the names of the call
+        columns.emplace_back(column.name, column.annotated_type());
+      }
+    } else {
+      return absl::InvalidArgumentError(
+          absl::StrCat("declaration of ", name, ": argument ", entry.argument, " is neither a model nor a relation"));
+    }
+  }
+  // Which of two columns of one name is meant, or how a nameless one is called, no declaration says
+  absl::flat_hash_set<std::string> seen;
+  for (const googlesql::TVFSchemaColumn& column : columns) {
+    if (column.name.empty() || column.name.front() == '$') {  // $: a name the analyzer made up
+      return absl::InvalidArgumentError(absl::StrCat("output of ", name, ": a column without a name"));
+    }
+    if (!seen.insert(absl::AsciiStrToLower(column.name)).second) {
+      return absl::InvalidArgumentError(absl::StrCat("output of ", name, ": two columns named ", column.name));
+    }
+  }
+  return googlesql::TVFSignature::Create(arguments, googlesql::TVFRelation(std::move(columns)));
+}
+
+// Builds a declared table function whose output columns depend on its arguments.
+absl::StatusOr<std::unique_ptr<googlesql::TableValuedFunction>> BuildTableFunction(
+    googlesql::TableValuedFunctionProto proto, const googlesql::TypeDeserializer& types) {
+  const std::vector<std::string> name_path(proto.name_path().begin(), proto.name_path().end());
+  if (name_path.empty()) return absl::InvalidArgumentError("a table function without a name");
+  const std::string name = name_path.back();
+  if (!proto.has_signature() || proto.signatures_size() > 0) {
+    return absl::InvalidArgumentError(absl::StrCat("table function ", name, ": exactly one signature must be stated"));
+  }
+  auto* result = proto.mutable_signature()->mutable_return_type()->mutable_options();
+  if (!result->has_relation_input_schema()) {
+    return absl::InvalidArgumentError(absl::StrCat("table function ", name, ": the output columns must be stated"));
+  }
+  if (result->relation_input_schema().is_value_table()) {
+    return absl::InvalidArgumentError(absl::StrCat("table function ", name, ": a value table is not served"));
+  }
+  std::vector<OutputEntry> entries;
+  for (const auto& column : result->relation_input_schema().column()) {
+    OutputEntry& entry = entries.emplace_back();
+    if (column.is_passthrough_column()) {
+      if (column.has_type() || !absl::SimpleAtoi(column.name(), &entry.argument) || entry.argument < 0) {
+        return absl::InvalidArgumentError(
+            absl::StrCat("table function ", name, ": an entry for an argument has its number as name and no type"));
+      }
+      continue;
+    }
+    absl::StatusOr<googlesql::TVFSchemaColumn> parsed = googlesql::TVFSchemaColumn::FromProto(column, types);
+    if (!parsed.ok()) return parsed.status();
+    entry.column.push_back(*std::move(parsed));
+  }
+  result->clear_relation_input_schema();  // the signature then returns some relation; its columns come from `entries`
+  absl::StatusOr<std::unique_ptr<googlesql::FunctionSignature>> signature =
+      googlesql::FunctionSignature::Deserialize(proto.signature(), types);
+  if (!signature.ok()) return signature.status();
+  const absl::Status valid = (*signature)->IsValidForTableValuedFunction();
+  if (!valid.ok()) return valid;
+  googlesql::TableValuedFunctionOptions options;
+  options.set_compute_result_type_callback(
+      [name, entries](googlesql::Catalog*, googlesql::TypeFactory*, const googlesql::FunctionSignature&,
+                      const std::vector<googlesql::TVFInputArgumentType>& arguments,
+                      const googlesql::AnalyzerOptions&) { return ComputeOutput(name, entries, arguments); });
+  return std::make_unique<googlesql::TableValuedFunction>(
+      name_path, proto.group(), std::vector<googlesql::FunctionSignature>{**signature}, std::move(options));
+}
+
+absl::Status AddDeclared(const Declared& declared, const googlesql::TypeDeserializer& types,
+                         googlesql::SimpleCatalog* root) {
+  googlesql::SimpleCatalog* catalog = root;
+  for (const std::string& name : declared.path) {
+    googlesql::Catalog* next = nullptr;
+    const absl::Status found = catalog->GetCatalog(name, &next);
+    if (!found.ok() && !absl::IsNotFound(found)) return found;
+    if (next == nullptr) {
+      catalog = catalog->MakeOwnedSimpleCatalog(name);
+    } else if (next->Is<googlesql::SimpleCatalog>()) {
+      catalog = next->GetAs<googlesql::SimpleCatalog>();
+    } else {
+      return absl::InvalidArgumentError(absl::StrCat("the catalog ", name, " cannot be extended"));
+    }
+  }
+  if (declared.is_table_function) {
+    std::unique_ptr<googlesql::TableValuedFunction> tvf;
+    if (IsArgumentDependent(declared.tvf)) {
+      absl::StatusOr<std::unique_ptr<googlesql::TableValuedFunction>> built = BuildTableFunction(declared.tvf, types);
+      if (!built.ok()) return built.status();
+      tvf = *std::move(built);
+    } else {
+      const absl::Status read = googlesql::TableValuedFunction::Deserialize(declared.tvf, types, &tvf);
+      if (!read.ok()) return read;
+    }
+    const std::string name = tvf->Name();
+    if (!catalog->AddOwnedTableValuedFunctionIfNotPresent(&tvf)) {
+      return absl::InvalidArgumentError(absl::StrCat("the table function ", name, " exists already"));
+    }
+    return absl::OkStatus();
+  }
+  absl::StatusOr<std::unique_ptr<googlesql::Function>> function =
+      googlesql::Function::Deserialize(declared.function, types);
+  if (!function.ok()) return function.status();
+  const std::string name = (*function)->Name();
+  if (!catalog->AddOwnedFunctionIfNotPresent(&*function)) {
+    return absl::InvalidArgumentError(absl::StrCat("the function ", name, " exists already"));
+  }
+  return absl::OkStatus();
+}
+
 std::string Identity() {
   // What a default-constructed AnalyzerOptions of THIS build says, read back at run time (not a hand-written
   // claim). These settings have no field in AnalyzerOptionsProto: a request cannot change them.
@@ -224,9 +445,17 @@ void* ft_analyze(const void* request_bytes, uint32_t request_size) {
       googlesql::AnalyzerOptions::Deserialize(request.options(), pools, &type_factory, &options);
   if (!options_status.ok()) return Pack(kInvalidRequest, absl::StrCat("options: ", options_status.message()));
 
+  std::vector<Declared> declared;
+  std::vector<std::string> path;
+  TakeDeclared(request.mutable_simple_catalog(), &path, &declared);
   absl::StatusOr<std::unique_ptr<googlesql::SimpleCatalog>> catalog = googlesql::SimpleCatalog::Deserialize(
       request.simple_catalog(), pools, &type_factory, /*extended_type_deserializer=*/nullptr);
   if (!catalog.ok()) return Pack(kInvalidRequest, absl::StrCat("simple_catalog: ", catalog.status().message()));
+  const googlesql::TypeDeserializer types(&type_factory, pools);
+  for (const Declared& declaration : declared) {
+    const absl::Status added = AddDeclared(declaration, types, catalog->get());
+    if (!added.ok()) return Pack(kInvalidRequest, absl::StrCat("simple_catalog: ", added.message()));
+  }
 
   std::unique_ptr<const googlesql::AnalyzerOutput> output;
   const absl::Status status =
