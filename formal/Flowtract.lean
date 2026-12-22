@@ -64,6 +64,9 @@ import Flowtract.GoogleSql.Core.Cases.OrderedAggregates
 import Flowtract.GoogleSql.Core.Cases.ExceptDistinct
 import Flowtract.GoogleSql.Core.Together
 import Flowtract.GoogleSql.Core.Cases.Together
+import Flowtract.GoogleSql.Core.Cases.Functions
+import Flowtract.GoogleSql.Core.Cases.Subqueries
+import Flowtract.GoogleSql.Core.Cases.Premises
 import Flowtract.CoreBridge
 import Flowtract.CoreBridge.Product
 import Flowtract.CoreBridge.Goals

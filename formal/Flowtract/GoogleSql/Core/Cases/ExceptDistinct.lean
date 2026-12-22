@@ -1,5 +1,5 @@
 import Flowtract.GoogleSql.Core.Inputs
-import Flowtract.GoogleSql.Core.Together
+import Flowtract.GoogleSql.Core.Established
 
 /-!
 # Flowtract.GoogleSql.Core.Cases.ExceptDistinct — an operator taken in by a contract
@@ -78,6 +78,12 @@ theorem open_orders : Closure.Goal decls (fun _ => []) nodes "open_orders" (fun 
     obtain ⟨-, hn, hm⟩ := hans
     refine ⟨orders, cancelled, ho, hc, hp.nodup_iff.1 hn, fun r => ?_⟩
     exact hp.mem_iff.symm.trans ((hm r).trans (and_congr h1.mem_iff (not_congr h2.mem_iff)))
+
+/-- **An established verification**: the types, the contract, a run that meets every premise, and
+the proof. -/
+theorem established : Closure.Established decls (fun _ => []) nodes "open_orders" (fun _ _ => True) OpenOrders :=
+  have sound : decls.Sound := ⟨by simp [decls], fun c hc => by cases List.mem_singleton.1 hc; exact realizable⟩
+  ⟨by decide, sound, .of_empty sound (by decide) fun _ _ => trivial, open_orders⟩
 
 /-- The premises, the contract included, hold together. -/
 theorem together : ∃ E : RunWorld, E.Conforms decls.contracts ∧ Closure.Holds E nodes "open_orders"

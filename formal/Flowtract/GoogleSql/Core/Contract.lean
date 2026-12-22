@@ -23,9 +23,12 @@ a table:
 * table function computed row by row: one input row, the new columns of its output rows;
 * table function in general: the input table, the output table.
 
-**A contract that nothing can satisfy** would make every goal true. `Contract.Realizable` is
-the condition against it, to be proved for every declared contract; `World.exists_conforming`
-proves once that realizable contracts have a conforming world.
+**A contract that nothing can satisfy, or two contracts for one callee that contradict each
+other,** make every goal true, and nothing in a goal shows it. So a proof of the goal is not an
+established verification: `Closure.Established` also requires that every contract is
+`Contract.Realizable` and that the callees are distinct (`Decls.Sound`), and one world and input
+that meet all premises together. `World.exists_conforming` proves that contracts declared so have
+a conforming world.
 
 Flowtract adds no contract by itself. That a contract is true of the real function is never
 proved here: it has to be confirmed outside.
