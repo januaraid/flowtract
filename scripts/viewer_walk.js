@@ -113,7 +113,7 @@
     })(e);
     return bare(t);
   }
-  function bare(t) { return norm(t).replace(/[✓✗？−●⚠]/g, ''); }
+  function bare(t) { return norm(t).replace(/✓＊|[✓✗？−●⚠]/g, ''); }
   function number(t) { var n = 7; t = norm(t); for (var i = 0; i < t.length; i++) n = (Math.imul(n, 31) + t.charCodeAt(i)) >>> 0; return n; }
   var HEAD = 'h1, h2, h3, h4, h5, summary, dt';
   /* What stands below a heading: up to the next heading of its rank, the block a summary opens, the entries of a term. */
