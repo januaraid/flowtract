@@ -159,7 +159,7 @@ reading_phrase deliveredNodes (d : Translate.Delivered) : "{d}のノードの並
 reading_phrase deliveredContracts (d : Translate.Delivered) : "{d}で使う契約の一覧" := d.contracts
 reading_phrase deliveredUnused (d : Translate.Delivered) : "{d}で使わない契約の一覧"
   note "プロジェクトにはあるが、閉包のどのノードも相手を呼んでいない契約。" := d.unusedContracts
-reading_phrase deliveredClosure (d : Translate.Delivered) : "{d}の形式モデル" := d.closure
+reading_phrase deliveredClosure (d : Translate.Delivered) : "{d}の変換後の閉包" := d.closure
 reading_phrase deliveredDecls (d : Translate.Delivered) (all : List Core.Contract) :
     "{d}の入力テーブルの列の型と、契約の定数{all}のうち使うものとからなる宣言" := d.decls all
 reading_phrase deliveredPremises (d : Translate.Delivered) : "{d}について Flowtract が加える、実行環境の容量の前提の一覧"
@@ -194,8 +194,8 @@ reading_phrase conversionSchemasRead (sha : ByteArray → String) (i : Translate
 
 /-! ## Names of variables -/
 
-reading_names Flowtract.GoogleSql.Core.Rel.fault_permitted : "ch" => "実行の選択", "ch'" => "別の実行の選択"
-reading_names Flowtract.GoogleSql.Core.Expr.eval_typed : "os" => "外側の列の型", "ts" => "行の列の型", "o" => "外側の列", "c" => "行の列", "t" => "式の型"
+reading_names Flowtract.GoogleSql.Core.Rel.fault_permitted : "db" => "入力データ", "ch" => "エンジンの選択", "out" => "外側の行", "ch'" => "結果の同じ別の選択", "ch" => "実行の選択", "ch'" => "別の実行の選択"
+reading_names Flowtract.GoogleSql.Core.Expr.eval_typed : "os" => "外側の行の列の型", "ts" => "列の型の並び", "os" => "外側の列の型", "ts" => "行の列の型", "o" => "外側の列", "c" => "行の列", "t" => "式の型"
 reading_names Flowtract.GoogleSql.Core.Rel.answer_typed : "D" => "型の宣言", "cols" => "出力の列の型", "node" => "ノードの名前"
 reading_names Flowtract.Translate.Delivered.Checked.wellTyped : "all" => "契約の定数"
 reading_names Flowtract.GoogleSql.Tree.read_constants : "sql" => "解析したSQL", "m" => "解析器の答え", "l" => "定数"
@@ -214,9 +214,9 @@ reading_names Flowtract.Translate.step_closure : "sha" => "SHA-256の計算", "f
 reading_names Flowtract.Translate.step_converts : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧"
 reading_names Flowtract.Translate.step_names : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_reads_declared : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "cs" => "契約の一覧", "raw" => "成果物のノード"
-reading_names Flowtract.Translate.step_closure_exact : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告"
+reading_names Flowtract.Translate.step_closure_exact : "refs" => "参照の一覧", "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "dg" => "ノードの識別値の計算"
 reading_names Flowtract.Translate.step_preserved : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧", "all" => "契約の定数", "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "post" => "要件の条件", "E'" => "もう一つの実行の世界", "res" => "実行の結果", "t" => "結果のテーブル"
-reading_names Flowtract.Translate.step_realized : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧", "all" => "契約の定数", "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "st" => "エンジンの選択", "t" => "対応する結果"
+reading_names Flowtract.Translate.step_realized : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧", "all" => "契約の定数", "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "st" => "エンジンの選択", "db" => "モデルから見た入力"
 reading_names Flowtract.Translate.step_run : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧", "all" => "契約の定数", "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "E'" => "もう一つの実行の世界", "c" => "使う契約", "res" => "実行の結果"
 reading_names Flowtract.Translate.FullTables.ok : "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "ts" => "入力テーブルの宣言一覧", "cs" => "契約の一覧"
 

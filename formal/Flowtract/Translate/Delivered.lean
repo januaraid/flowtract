@@ -326,7 +326,9 @@ private theorem describes : ∀ {l : List ContractDecl}, (∀ c ∈ l, ∃ x, al
 
 theorem sameData (hc : d.ContractsOk all) : SameData d.data (d.decls all) := ⟨rfl, fun f => ((describes hc).2 f).symm⟩
 
-/-- **The part `typed` of an established verification**, for the contracts of the project.
+/-- 題名: 変換が確かめた型は、証明の対象でもそのまま成り立つ
+
+**The part `typed` of an established verification**, for the contracts of the project.
 
 **読み取った契約がプロジェクトの定数と一致するなら、変換が確かめた型は、証明の対象でもそのまま成り立つ。** -/
 theorem Checked.wellTyped (h : d.Checked) (hc : d.ContractsOk all) : Closure.WellTyped (d.decls all) d.closure :=
@@ -353,7 +355,9 @@ def premises (d : Delivered) : List (SizeKind × List String) :=
     if d.closure.all (·.2.isView) then [d.target]
     else ((measured [] d.closure).filter (·.2.contains k)).map (·.1))
 
-/-- The premises listed are exactly those of the goal.
+/-- 題名: 挙げる環境の前提の種類は、証明の対象に入る前提の種類と同じである
+
+The premises listed are exactly those of the goal.
 
 **挙げる前提は、証明の対象に入る前提と、過不足なく同じである。** -/
 theorem premises_kinds (d : Delivered) : d.premises.map (·.1) = Closure.sizes d.closure d.target := by
@@ -364,7 +368,9 @@ theorem measured_sizes : ∀ (nodes : Closure) (vs : Views), (measured vs nodes)
   | (_, .view ..) :: rest, _ => measured_sizes rest _
   | (_, .table ..) :: rest, vs => by simp [measured, Closure.sizes.go, measured_sizes rest vs]
 
-/-- Every generated premise has a node it comes from.
+/-- 題名: 生成したどの前提にも、もとになったノードがある
+
+Every generated premise has a node it comes from.
 
 **生成したどの前提にも、もとになったノードがある。** -/
 theorem premises_origin (d : Delivered) : ∀ p ∈ d.premises, p.2 ≠ [] := by

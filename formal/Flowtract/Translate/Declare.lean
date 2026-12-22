@@ -291,6 +291,7 @@ theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) :
     · simp at h
   · exact hr h
 
+/-- 題名: 登録される契約は、どれも宣言された契約であり、その相手の名前の場所に置かれる -/
 theorem registered {cs : List ContractDecl} {r : Registration} (h : r ∈ registrations cs) :
     r.place ∈ (names r.fn).getD [] ∧ ∀ c ∈ r.decls, c ∈ cs ∧ c.callee.fn = r.fn := by
   obtain ⟨⟨⟨f, p⟩, i⟩, h1, rfl⟩ := List.mem_map.1 h

@@ -125,7 +125,9 @@ theorem EDen.conn_typed (abs : Bool) (ds : List EDen) : (EDen.conn abs ds).Typed
     | exact ⟨Value.null_hasType _, fun h => nomatch h⟩
 
 mutual
-/-- **An expression has its type** on every typed row, complete or not.
+/-- 題名: 型の合う行の上で、式の値は式の型を持つ
+
+**An expression has its type** on every typed row, complete or not.
 
 **型の合う行の上で、式の値は式の型を持つ。** -/
 theorem Expr.eval_typed (env : Env) {os ts : List SqlType} {o c : Cells} (ho : CellsTyped o os) (hc : CellsTyped c ts) :
@@ -1148,7 +1150,9 @@ theorem aggTypes?_length {os ts : List SqlType} : ∀ {aggs : List AggCall} {us 
     · rename_i hr; cases h; simp [aggTypes?_length hr]
     · cases h
 
-/-- **Types are preserved by every plan.** In a world that conforms to the declared contracts
+/-- 題名: 型の付いた問い合わせの結果の行は、早く計算された行も含めて、その型を持つ
+
+**Types are preserved by every plan.** In a world that conforms to the declared contracts
 and for tables of the declared types, every row there is — kept or early — has the types of the
 plan.
 
@@ -1862,7 +1866,9 @@ theorem Den.subVal_nil {k : SubKind} {d : Den} (h : d.errs = []) (h1 : k = .scal
         | [], _ => exact absurd hr h2
         | [r], _ => exact absurd hr (h3 r)
 
-/-- **Only the risks are left to prove.** In a world that conforms to the contracts and for
+/-- 題名: 型の付いた問い合わせでは、挙げた危険が無ければ、大きさの超過のほかにエラーは起こりえない
+
+**Only the risks are left to prove.** In a world that conforms to the contracts and for
 tables of the declared types, a typed plan whose risks are excluded has no possible error —
 unless a size exceeds INT64, which is a premise about the environment.
 

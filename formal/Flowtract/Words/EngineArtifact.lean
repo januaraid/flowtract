@@ -69,7 +69,7 @@ reading_names Flowtract.Adapter.outside_never_rejects : "same" => "増分も作�
 reading_names Flowtract.Adapter.deliveredMessage_first : "rep" => "読み取りの報告", "rest" => "続きの文"
 reading_names Flowtract.Adapter.Dataform.table_nested_key_unsupported : "table" => "キーの表", "t" => "テーブルの要素", "v" => "中のオブジェクト"
 reading_names Flowtract.Adapter.Dbt.model_nested_key_unsupported : "map" => "名前の対応表", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "table" => "キーの表", "e" => "モデルの要素", "v" => "中のオブジェクト"
-reading_names Flowtract.Pipeline.expectedTables_complete : "names" => "列名の求め方", "nodes" => "閉包のノード", "cat" => "テーブルの列の型", "es" => "期待するスキーマの一覧"
-reading_names Flowtract.Pipeline.typeNode_same_columns : "cat" => "テーブルの列の型", "os" => "作成のクエリの出力の列の型", "inc" => "増分更新の宣言", "n" => "ノードの名前", "P" => "ノードの定義", "r" => "全件更新のクエリ"
+reading_names Flowtract.Pipeline.expectedTables_complete : "ty" => "文の型付け", "names" => "列名の求め方", "nodes" => "閉包のノード", "cat" => "テーブルの列の型", "es" => "期待するスキーマの一覧"
+reading_names Flowtract.Pipeline.typeNode_same_columns : "ty" => "文の型付け", "cat" => "テーブルの列の型", "os" => "作成のクエリの出力の列の型", "inc" => "増分更新の宣言", "n" => "ノードの名前", "P" => "ノードの定義", "r" => "全件更新のクエリ"
 
 end Flowtract.Words

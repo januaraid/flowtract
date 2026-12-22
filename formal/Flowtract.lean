@@ -17,6 +17,9 @@ import Flowtract.Words.Columns
 import Flowtract.Words.Quality
 import Flowtract.Words.Examples
 import Flowtract.Words.Setup
+import Flowtract.Words.Core
+import Flowtract.Words.Trees
+import Flowtract.Words.Rest
 import Flowtract.Describe
 import Flowtract.Describe.Ja
 import Flowtract.Describe.Doc

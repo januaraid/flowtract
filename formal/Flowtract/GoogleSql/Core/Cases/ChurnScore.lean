@@ -49,6 +49,7 @@ def EveryCustomerScored (_ : RunWorld) (db : Database) (out : Table) : Prop :=
   ∃ customers, db "customers" = some customers ∧ (out.map (·[0]?)).Perm (customers.map (·[0]?)) ∧
     ∀ r ∈ out, ∃ x, r[2]? = some (some (.float x)) ∧ zero.le x = true ∧ x.le one = true
 
+/-- 題名: NULL を直してから予測するパイプラインでは、どの顧客も入力と同じ回数だけ現れ、どのスコアも 0 以上 1 以下である -/
 theorem every_customer_scored : Closure.Goal decls (fun _ => []) nodes "scores" (fun _ _ => True) EveryCustomerScored := by
   refine Closure.Goal.single (ts := [.int64, .int64, .float64]) (plan := query) (by decide) rfl fun E db hE hf _ _ ch => ?_
   obtain ⟨customers, hc, ht⟩ := hf.typed "customers" _ rfl
@@ -146,7 +147,9 @@ theorem conforms : world.Conforms decls.contracts := by
     rw [List.mem_singleton.1 hr]
     exact ⟨⟨_, rfl⟩, fun d hd => by cases hd; exact ⟨zero, rfl, by decide, by decide⟩⟩
 
-/-- **A permitted failure is not overlooked**: without a value for NULL the query cannot be
+/-- 題名: 訪問回数の NULL を直さずに予測するパイプラインは、どんな要件についても検証できない
+
+**A permitted failure is not overlooked**: without a value for NULL the query cannot be
 verified, whatever it is required to do. -/
 theorem raw_refuted (post : RunWorld → Database → Table → Prop) :
     ¬ Closure.Goal decls (fun _ => []) raw "scores" (fun _ _ => True) post := by

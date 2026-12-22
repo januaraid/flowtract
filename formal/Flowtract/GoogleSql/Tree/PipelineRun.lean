@@ -56,6 +56,7 @@ theorem fitted_typed (hn : (cs.map (·.callee)).Nodup) (hw : w.Conforms cs) {c :
     exact Row.Typed.length (hp.1.1 r hr)
   · rename_i e he; exact he.symm
 
+/-- 題名: 列の数の違う答えを失敗に置き換えても、世界は契約に従ったままである -/
 theorem fitted_conforms (hn : (cs.map (·.callee)).Nodup) (hw : w.Conforms cs) : (fitted w cs).Conforms cs := fun c hc => by
   constructor
   · intro s a ha; rw [fitted_typed hn hw hc s ha]; exact (hw c hc).permits s a ha

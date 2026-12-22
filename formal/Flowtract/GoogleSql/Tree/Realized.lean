@@ -120,6 +120,58 @@ theorem content_rows {M : Meaning} {n : String} {rows} : ∀ {its : List (String
     · simp only [List.lookup_cons, beq_eq_false_iff_ne.2 e] at hl
       rw [ite_eq_right e]; exact content_rows hl
 
+/-- Rows that were all written can be rearranged before the writing. -/
+theorem mapM_perm {α β : Type} {f : α → Option β} {y y' : List β} (h : y.Perm y') : ∀ {x : List α}, x.mapM f = some y →
+    ∃ x', x.Perm x' ∧ x'.mapM f = some y' := by
+  induction h with
+  | nil => exact fun h => ⟨_, .refl _, h⟩
+  | cons b _ ih =>
+    intro x h
+    cases x with
+    | nil => simp at h
+    | cons a x =>
+      simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq, List.cons.injEq] at h
+      obtain ⟨_, h1, _, h2, rfl, rfl⟩ := h
+      obtain ⟨x', h3, h4⟩ := ih h2
+      exact ⟨a :: x', h3.cons a, by simp [h1, h4]⟩
+  | swap b c l =>
+    intro x h
+    match x, h with
+    | [], h => simp at h
+    | [_], h => simp [Option.bind_eq_some_iff] at h
+    | a :: a' :: x, h =>
+      simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq, List.cons.injEq] at h
+      obtain ⟨_, h1, _, ⟨_, h2, _, h3, rfl⟩, rfl, e⟩ := h
+      cases e
+      exact ⟨a' :: a :: x, .swap .., by simp [h1, h2, h3]⟩
+  | trans _ _ ih1 ih2 =>
+    intro x h
+    obtain ⟨x1, h1, h2⟩ := ih1 h
+    obtain ⟨x2, h3, h4⟩ := ih2 h2
+    exact ⟨x2, h1.trans h3, h4⟩
+
+/-- The order of the rows a view shows says nothing. -/
+theorem content_perm {M : Meaning} {n : String} {s : Stmt} {t t' : List (List Value)} (hp : t.Perm t') : ∀ {its : List (String × Item)},
+    its.lookup n = some (.view s) → Content T M its n (.ok t) → Content T M its n (.ok t')
+  | (m, i) :: its, hl, h => by
+    unfold Content at h ⊢
+    by_cases e : n = m
+    · subst e; simp only [List.lookup_cons, beq_self_eq_true, Option.some.injEq] at hl; subst hl
+      simp only [↓reduceIte] at h ⊢
+      obtain ⟨res, h1, h2⟩ := h
+      cases res with
+      | error e => cases h2
+      | ok u =>
+        cases h1 with
+        | rows a b c =>
+          have h2 : u.mapM (Core.Row.write · s.types) = some t := by
+            simp only [Bind.bind, Except.bind, Stmt.written] at h2
+            split at h2 <;> simp_all
+          obtain ⟨u', h3, h4⟩ := mapM_perm hp h2
+          exact ⟨.ok u', .rows a b (h3.symm.trans c), by simp [Bind.bind, Except.bind, Stmt.written, h4]⟩
+    · simp only [List.lookup_cons, beq_eq_false_iff_ne.2 e] at hl
+      rw [ite_eq_right e] at h ⊢; exact content_perm hp hl h
+
 variable {C : Core.Decls} {its : List (String × Item)} {vs : Views} {db0 db : Database}
 
 /-- 意味: 中核の側で名前を読んで得られるどのテーブルも、行の順を除いて、解析器の木の側でその名前に許される結果であること。 -/
@@ -240,7 +292,7 @@ theorem views_written : ∀ (cl : Closure) {vs : Views} {st : Nat → Step}, cl.
 the same rows.
 
 意味: 変換が受け付けたパイプラインについて、条件を書かれた位置のまま評価する実行（`Closure.written`）が成功したなら、変換の前の、解析器の木の
-意味（`Pipeline.Ev`）でも、外部の処理の同じ答えの下で、同じ行（順は問わない）が対象に残る実行が許される。だから、この実行で確かめた反例の行は、
+意味（`Pipeline.Ev`）でも、外部の処理の同じ答えの下で、同じ行が同じ順で対象に残る実行が許される。だから、この実行で確かめた反例の行は、
 変換が作り出したものではない。
 
 述べていないこと: 書かれたとおりの実行の失敗が、木の意味でも許される失敗であること。条件を早く評価した実行（`Closure.run`）の結果が、木の意味で許されること。
@@ -256,7 +308,7 @@ the same rows.
 theorem Pipeline.realized {nodes : List Node} {target : String} {cl : Closure} (h : Pipeline.conv D nodes target = .ok cl) (hk : D.Known)
     (hE : E.Conforms D.core.contracts) (hf : D.core.Fits db) (hT : TablesOk D T db) (hR : TablesRun D T) (st : Nat → Step)
     (hok : (cl.written E target st db).ok = true) :
-    ∃ t, t.Perm (cl.written E target st db).rows ∧ Pipeline.Ev T (fun n => meaning D (E.at n) n) nodes target (.ok t) := by
+    Pipeline.Ev T (fun n => meaning D (E.at n) n) nodes target (.ok (cl.written E target st db).rows) := by
   have hA : Agree D D D.core T [] [] db db := {
     externs := ⟨rfl, rfl⟩, contracts := rfl, fits := hf
     known := fun n hn => by simpa [Decls.core] using hn
@@ -286,7 +338,7 @@ theorem Pipeline.realized {nodes : List Node} {target : String} {cl : Closure} (
       simp only [hb, Bool.false_eq_true, ↓reduceIte] at this
       obtain ⟨rows, hr⟩ := this
       rw [h2.tables _ _ hr]
-      exact ⟨rows, .refl _, .content h1 (content_rows hr)⟩
+      exact .content h1 (content_rows hr)
     | true =>
       have hall : ∀ y ∈ nodes, y.isView = true := by simpa [hb] using hw
       have g1 : cl.all (·.2.isView) = true := by
@@ -318,6 +370,6 @@ theorem Pipeline.realized {nodes : List Node} {target : String} {cl : Closure} (
       have h11 := raw_content hi h10
       rw [show (Except.ok t' >>= x.stmt.written) = .ok (t'.filterMap (Core.Row.write · x.stmt.types)) by
         simp only [Bind.bind, Except.bind, Stmt.written, hw]] at h11
-      exact ⟨_, (h9.filterMap _).trans hp.symm, .content h4 h11⟩
+      exact .content h4 (content_perm ((h9.filterMap _).trans hp.symm) hi h11)
 
 end Flowtract.GoogleSql.Tree

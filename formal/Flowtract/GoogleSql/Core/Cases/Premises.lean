@@ -83,7 +83,9 @@ theorem impossible_goal (post : RunWorld → Database → Table → Prop) :
   · exact h.2.elim
   · exact h.2.elim
 
-/-- … and no verification is established. -/
+/-- 題名: どの結果も失敗も許さない契約があると、その相手を呼ばなくても検証は成立しない
+
+… and no verification is established. -/
 theorem impossible_not_established {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop} :
     ¬ Closure.Established impossibleD (fun _ => []) one "out" assume post := fun h => by
   obtain ⟨E, _, _, hE, -⟩ := h.witness
@@ -93,7 +95,9 @@ theorem impossible_not_established {assume : RunWorld → Database → Prop} {po
   · exact h.2.elim
   · exact h.2.elim
 
-/-- Two contracts for one callee are never declared soundly, whatever they say. -/
+/-- 題名: 同じ相手に契約を 2 つ宣言すると、検証は成立しない
+
+Two contracts for one callee are never declared soundly, whatever they say. -/
 theorem two_not_established {c c' : Contract} (h : c.callee = c'.callee) {tables : String → Option (List SqlType)}
     {required : String → List Nat} {nodes : Closure} {target : String}
     {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop} :

@@ -48,12 +48,16 @@ theorem conforms : world.Conforms [plain] := by
   show InInt64 _
   split <;> decide
 
-/-- **Without the clause the two calls may differ.** -/
+/-- 題名: 同じ引数に同じ結果を返すと約束しない契約のもとでは、同じ引数で呼んだ 2 つの列が等しいとは言えない
+
+**Without the clause the two calls may differ.** -/
 theorem agree_refuted : ¬ Closure.Goal (decls plain) (fun _ => []) nodes "twice" (fun _ _ => True) Agree :=
   Closure.Goal.refuted world oneRow (fun _ => {}) conforms (oneRow_fits _) (fun _ _ _ i hi => nomatch hi) trivial (by decide)
     (.inr ⟨by decide, fun h => absurd (h [Value.int 1, Value.int 1, Value.int 0] (by decide)) (by decide)⟩)
 
-/-- **With it they agree**, for every table. -/
+/-- 題名: 同じ引数に同じ結果を返すと約束する契約のもとでは、同じ引数で呼んだ 2 つの列は等しい
+
+**With it they agree**, for every table. -/
 theorem agree : Closure.Goal (decls stable) (fun _ => []) nodes "twice" (fun _ _ => True) Agree := by
   refine Closure.Goal.single (ts := [.int64, .int64, .int64]) (plan := query) (by decide) rfl fun E db hE hf _ _ ch => ?_
   obtain ⟨t, ht, hty⟩ := hf.typed "t" _ rfl

@@ -454,7 +454,9 @@ theorem run_sized (st : Nat → Step) : Sized (sizes nodes target) (run E nodes 
         · simpa using runNodes_sized nodes [] st db k hk
     · exact .single nofun
 
-/-- **The generated premises are what is needed, and no more**: with the premises of the kinds
+/-- 題名: 生成した前提は、大きさのエラーがまったく起こらないことと同じである
+
+**The generated premises are what is needed, and no more**: with the premises of the kinds
 in `sizes` no size at all is exceeded; a premise of another kind would say nothing.
 
 **生成する前提は、必要なものだけである。** 挙げた種類の前提があれば、大きさのエラーはまったく起こらない。挙げて
@@ -463,6 +465,7 @@ theorem sizes_enough {st : Nat → Step} : (∀ k ∈ sizes nodes target, SizeFi
     NoSize (run E nodes target st db).errs :=
   ⟨fun h k hk => h k (run_sized st k hk) hk, fun h k _ hk => h k hk⟩
 
+/-- 題名: 生成の対象に挙がらない種類の大きさは、いつも INT64 に収まる -/
 theorem sizeFits_of_not_mem {st : Nat → Step} {k : SizeKind} (h : k ∉ sizes nodes target) : SizeFits E nodes target db st k :=
   fun hk => h (run_sized st k hk)
 

@@ -38,7 +38,9 @@ private theorem ev_b : Scan.Ev M (.mk tables []) .empty b
     (.ok [Asn.of [2] [Value.bool false], Asn.of [2] [none]]) :=
   .table (t := [st [Value.bool false], st [none]]) (rows := [[Value.bool false], [none]]) ⟨_, rfl, rfl⟩ rfl (.refl _)
 
-/-- `SELECT … FROM b WHERE c`: a row on which the condition is FALSE or NULL is dropped.
+/-- 題名: WHERE は、条件が FALSE の行も NULL の行も落とす
+
+`SELECT … FROM b WHERE c`: a row on which the condition is FALSE or NULL is dropped.
 
 **WHERE は、条件が FALSE の行も NULL の行も落とす。** -/
 theorem where_drops_false_and_null :
@@ -46,7 +48,9 @@ theorem where_drops_false_and_null :
   .filter (ev_b M) (.no (v := Value.bool false) (.col rfl) (by decide)
     (.no (v := none) (.col rfl) (by decide) .nil)) (List.Perm.refl _)
 
-/-- `a LEFT JOIN b ON b.c`: no pair satisfies the condition, so both left rows are kept, each once,
+/-- 題名: LEFT JOIN は、相手の無い左の行を、右の列を NULL にして 1 回だけ残す
+
+`a LEFT JOIN b ON b.c`: no pair satisfies the condition, so both left rows are kept, each once,
 with NULL in the column of `b`.
 
 **LEFT JOIN は、相手の無い左の行を、右の列を NULL にして 1 回だけ残す。** -/
@@ -59,7 +63,9 @@ theorem left_join_keeps_rows :
     .cons (v := Value.bool false) (.col rfl) (.cons (v := none) (.col rfl) .nil)
   exact ⟨_, .join (by decide) (ev_a M) (ev_b M) (.cons (each _) (.cons (each _) .nil)) (List.Perm.refl _), rfl⟩
 
-/-- `SELECT COUNT(*) FROM e` over an empty table: one row; `GROUP BY` over it: none.
+/-- 題名: グループ化のキーが無い集約は、入力が空でも 1 行を返す
+
+`SELECT COUNT(*) FROM e` over an empty table: one row; `GROUP BY` over it: none.
 
 **グループ化のキーが無い集約は、入力が空でも 1 行を返す。** -/
 theorem aggregate_of_nothing (f : Fn) (t : Ty) (v : Value) (h : M.agg f t [] (.ok v)) :
@@ -70,7 +76,9 @@ theorem aggregate_of_nothing (f : Fn) (t : Ty) (v : Value) (h : M.agg f t [] (.o
     (.cons (.cons (.mk (rows' := []) (vs := []) (used := []) ⟨.refl _, .nil⟩ .nil ⟨[], rfl, rfl⟩ h) .nil) .nil)
     (List.Perm.refl _), rfl⟩
 
-/-- With a key there is no group, and no row. -/
+/-- 題名: グループ化のキーがある集約は、入力が空なら行を返さない
+
+With a key there is no group, and no row. -/
 theorem group_by_of_nothing :
     Scan.Ev M (.mk tables []) .empty
       (.aggregate (hd [c 4 "INT64"]) e [(c 4 "INT64", .col (c 3 "INT64") false)] []) (.ok []) :=

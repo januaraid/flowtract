@@ -160,8 +160,8 @@ reading_phrase vrAnalysisReached (sha : ByteArray → String) (i : Translate.Ste
 reading_names Flowtract.Translate.step_command_line_first : "sha" => "SHA-256の計算", "o" => "実行の終わり"
 reading_names Flowtract.Translate.step_reading_refused : "sha" => "SHA-256の計算"
 reading_names Flowtract.Translate.step_analyzer_refused : "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告"
-reading_names Flowtract.Translate.step_schema_missing_refused : "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言"
-reading_names Flowtract.Translate.step_incremental_refused : "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言", "m" => "閉包のノード名", "raw" => "成果物のノード", "n" => "増分更新のノード"
+reading_names Flowtract.Translate.step_schema_missing_refused : "cs" => "契約の一覧", "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言"
+reading_names Flowtract.Translate.step_incremental_refused : "cs" => "契約の一覧", "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言", "m" => "閉包のノード名", "raw" => "成果物のノード", "n" => "増分更新のノード"
 reading_names Flowtract.Translate.step_dependencies_refused : "sha" => "SHA-256の計算", "target" => "対象名", "closure" => "依存閉包"
 reading_names Flowtract.Translate.step_rejection_refused : "sha" => "SHA-256の計算", "node" => "ノード名", "r" => "要求", "a" => "答え", "payload" => "答えの内容", "x" => "前の段の答え"
 reading_names Flowtract.Translate.step_stopped_exit : "sha" => "SHA-256の計算", "c" => "断りの結果", "t" => "理由の文"
@@ -186,7 +186,6 @@ reading_phrase vrConfirmWhat (k : Describe.Confirm) : "{k}の、確かめるこ�
 reading_phrase vrConfirmHow (k : Describe.Confirm) : "{k}の確かめ方" := k.how
 
 reading_phrase vrOptionList {α : Type} (o : Option α) : "{o}の値だけを並べた一覧" := o.toList
-reading_phrase vrSum (xs : List Nat) : "{xs}の合計" := xs.sum
 
 /-! ## Variables -/
 
@@ -194,7 +193,7 @@ reading_names Flowtract.Verify.draftProblems_nil_iff : "consts" => "定数の一
 reading_names Flowtract.Verify.draft_words_only_ok : "consts" => "定数の一覧"
 reading_names Flowtract.Verify.draftOutcome_zero : "consts" => "定数の一覧", "t" => "指定した対象"
 reading_names Flowtract.Verify.established_satisfiable : "as" => "前提の定義一覧", "user" => "名指しした前提の一覧"
-reading_names Flowtract.Verify.goals_input_premise : "as" => "前提の一覧", "db" => "入力データ"
+reading_names Flowtract.Verify.goals_input_premise : "all" => "契約の一覧", "st" => "各ノードの選択", "as" => "前提の一覧", "db" => "入力データ"
 reading_names Flowtract.Verify.evidence_keeps_question : "es" => "別の証拠の一覧", "fs" => "別の事実の一覧"
 reading_names Flowtract.Verify.extra_proof_no_harm : "p" => "対象の命題", "e" => "足す証拠", "f" => "追加分の事実", "en" => "既存の証拠", "g" => "追加された事実", "x" => "受け取った事実"
 reading_names Flowtract.Verify.established_every_proposition : "p" => "対象の命題", "q" => "判定する命題"

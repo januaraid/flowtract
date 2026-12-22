@@ -360,6 +360,7 @@ def Front.written (dates : Bool) (n : Nat) : Front (ConstantText dates) :=
 /-- 意味: 文字列の全体が、受け入れる書き方か。 -/
 def isWritten (dates : Bool) (t : String) : Bool := (Front.written dates t.length).run t.toList = some []
 
+/-- 題名: 定数の書き方の検査に通った文字列は、受け入れる書き方の定数である -/
 theorem isWritten_sound {dates : Bool} {t : String} (h : isWritten dates t = true) : ConstantText dates t.toList := by
   obtain ⟨p, h1, h2⟩ := (Front.written dates t.length).sound (of_decide_eq_true h)
   rw [h1, List.append_nil]; exact h2

@@ -199,14 +199,14 @@ reading_phrase invocationOperation (v : Cli.Invocation) : "{v}の選んだ操作
 /-! ## Names of variables -/
 
 reading_names Flowtract.Assist.formalize_package : target => "指定された対象テーブル名"
-reading_names Flowtract.Verify.verified_run : U => "対象外の列の値の型", sha => "ハッシュ関数", toFile => "ファイル出力の指定",
+reading_names Flowtract.Verify.verified_run : "st" => "各ノードの選択", "res" => "実行の結果", U => "対象外の列の値の型", sha => "ハッシュ関数", toFile => "ファイル出力の指定",
   E => "世界", F => "入力"
 
 reading_names Flowtract.Verify.established_goals : user => "使用する前提", as => "使用する前提の定義一覧", a => "前提の参照"
 reading_names Flowtract.Verify.established_accepted : used => "使用する前提", a => "前提の参照"
-reading_names Flowtract.Verify.certPost_iff : as => "前提の定義一覧"
-reading_names Flowtract.Verify.certSuccess_iff : as => "前提の定義一覧"
-reading_names Flowtract.Verify.certRun_iff : as => "前提の定義一覧"
-reading_names Flowtract.Verify.certSat_iff : as => "前提の定義一覧"
+reading_names Flowtract.Verify.certPost_iff : "all" => "契約の一覧", as => "前提の定義一覧"
+reading_names Flowtract.Verify.certSuccess_iff : "all" => "契約の一覧", as => "前提の定義一覧"
+reading_names Flowtract.Verify.certRun_iff : "all" => "契約の一覧", as => "前提の定義一覧"
+reading_names Flowtract.Verify.certSat_iff : "all" => "契約の一覧", as => "前提の定義一覧"
 
 end Flowtract.Words

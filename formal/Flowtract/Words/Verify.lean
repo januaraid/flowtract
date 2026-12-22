@@ -141,7 +141,7 @@ reading_phrase vvProjectLib (L : Verify.Project) : "{L}の要件の文と前提�
 /-! ## The runs of the SQL (`Flowtract.Verify.EndToEnd`) -/
 
 reading_phrase vvModelOf (t : Translate.Delivered) : "変換の結果{t}から作った形式モデル" := Verify.modelOf t
-reading_phrase vvSqlRun {U : Type} [Inhabited U] (sha : ByteArray → String) (si : Translate.StepInput) (T : Translate.Delivered) (E : RunWorld) (F : Translate.FullTables U) (res : Except Err Table) :
+reading_phrase vvSqlRun {U : Type} (sha : ByteArray → String) (si : Translate.StepInput) (T : Translate.Delivered) (E : RunWorld) (F : Translate.FullTables U) (res : Except Err Table) :
     "{si}（要約値の計算：{sha}）から変換した{T}の SQL を、世界{E}と入力{F}で実行すると、対象は{res}になりうる"
   note "解析木の意味だけで述べた、SQL の実行の結果。形式モデルは使わない。" := Verify.SqlRun sha si T E F res
 reading_phrase vvSetting {U : Type} (T : Translate.Delivered) (all : List GoogleSql.Core.Contract) (E : RunWorld) (F : Translate.FullTables U) :
@@ -178,8 +178,6 @@ reading_phrase vvSummaryEstablished (s : Verify.Summary) : "{s}から読み取�
 reading_phrase vvSummaryExitCode (s : Verify.Summary) : "{s}から決まる終了コード"
   note "最初に成り立たない条件の分類のコード。すべて成り立てば 0。" := s.exitCode
 reading_phrase vvVerifiedReason (s : Verify.Summary) : "{s}から作る機械可読の理由" := Verify.verifiedReason s
-reading_phrase vvVerifiedHeadline (target : String) (s : Verify.Summary) : "{s}から作る、{target}についての報告の最初の行"
-  note "条件がすべて成り立つときだけ VERIFICATION ESTABLISHED で始まり、それ以外は VERIFICATION NOT ESTABLISHED。" := Verify.verifiedHeadline target s
 reading_noun vvTrustStatements : "検証の信頼境界の文の一覧"
   note "検証が拠って立ち、検証自身では確かめられないこと。変換の信頼境界の文に続けて、どの報告にも書く。" := Verify.trustStatements
 
@@ -208,7 +206,6 @@ reading_noun vvSavedComparisonMissing : "識別を比べられないという比
 reading_phrase vvSavedCorrespondence (saved : Verify.Saved.Identities) (current : Verify.Saved.Identities) :
     "保存した識別：{saved}と現在の識別：{current}の対応の判定"
   note "1 つでも違う識別があれば再検証が必要、違うものは無いが比べられない識別があれば一致を確認できない、すべて両方にあり等しいときだけ一致する。検証の結果とは別の情報である。" := Verify.Saved.correspondence saved current
-reading_noun vvSavedCorrespondenceType : "照合の判定" note "一致する、再検証が必要、一致を確認できない、のどれか。" := Verify.Saved.Correspondence
 reading_noun vvSavedCorresponds : "一致するという判定"
   note "比べる識別が、すべて両方にあり、すべて等しい。検証をし直したことは意味しない。" := Verify.Saved.Correspondence.corresponds
 reading_noun vvSavedNeedsReverification : "再検証が必要という判定"
@@ -292,9 +289,6 @@ reading_phrase vvSavedConsistent (j : Adapter.Json) : "{j}は、確かめる範�
 reading_phrase vvSavedConsistentValue (j : Adapter.Json) : "{j}が自分自身と矛盾しないかの判定" := Verify.Saved.consistent j
 reading_phrase vvSavedSameJson (a : Adapter.Json) (b : Adapter.Json) : "{a}と{b}が、オブジェクトの項目の順を除いて同じ書き方かの判定" := Verify.Saved.sameJson a b
 reading_phrase vvSavedCanonical (j : Adapter.Json) : "{j}のオブジェクトの項目を、どの深さでも名前の順に並べ直した値" := Verify.Saved.canonical j
-reading_phrase vvSavedRowsProved (j : Adapter.Json) :
-    "{j}では、命題が少なくとも 1 つあり、命題と正常実行の結果がどれも証明済みで、反例の一覧が空であると判定される"
-  := Verify.Saved.rowsProved j = true
 reading_phrase vvSavedRowsProvedValue (j : Adapter.Json) : "{j}に命題が少なくとも 1 つあり、命題と正常実行の各結果が証明済みで、反例の一覧が空であるかの判定"
   note "命題の一覧が無いか空なら偽。反例の一覧が書かれていなければ偽。" := Verify.Saved.rowsProved j
 reading_noun vvSavedNotice : "保存結果の読み手への注意の文"
