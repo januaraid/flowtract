@@ -1,4 +1,4 @@
-import Flowtract.Viewer.Behaviour
+import Flowtract.Viewer.Contents
 
 /-!
 # Flowtract.Viewer.Screen — what the conditions of the catalog page say, about the functions the module runs
@@ -316,6 +316,58 @@ theorem reasons_there (c : Ctx) (r : Req) (chosen : Option Nat) (i : Nat) (x : J
   obtain ⟨common, sr, ts, hp⟩ := requirement_conditions c r chosen i x h
   exact hp.trans (reason_shown c r i x _ chosen common sr ts hf s hs hr (ho.imp (by simp) id))
 
+/-- 題名: 条件の多い要件のページでは、「すべて開く」を 1 回選ぶと、命題の無いどの条件についても、書かれた理由が見える
+
+変数:
+* `a` — ページの状態
+* `f` — 選ばれた要素
+* `c` — ページを作る内容
+* `c'` — 選んだあとの、ページを作る内容
+* `r` — 要件
+* `chosen` — アドレスが指す条件の番号
+* `i` — 条件の位置
+* `x` — 条件
+* `s` — 条件の説明のうち、形式化しない理由 -/
+theorem reasons_a_step_away (a : App) (f : From) (c c' : Ctx) (r : Req) (chosen : Option Nat) (hm : (parts r).length > MANY)
+    (hu : c'.ui.opens = (a.act f (.put ((List.range (parts r).length).map condKey) true)).1.ui.opens)
+    (i : Nat) (x : Json) (h : (parts r)[i]? = some x) (hf : formal? x = false) (s : Json) (hs : s ∈ J.l x "description")
+    (hr : J.s s "role" = "notFormal") :
+    Offers (c.reqPage r chosen) (.put ((List.range (parts r).length).map condKey) true) ∧ Has (c'.reqPage r chosen) (section' c'.P s) := by
+  refine ⟨all_open c r chosen hm, reasons_there c' r chosen i x h hf s hs hr (.inr ?_)⟩
+  have hk : condKey i ∈ (List.range (parts r).length).map condKey :=
+    List.mem_map_of_mem (List.mem_range.mpr (List.getElem?_eq_some_iff.mp h).1)
+  unfold Ctx.isOpen; rw [hu, blocks_turn, ite_eq_left hk]
+
+/-- 題名: 命題が 3 つ以上ある条件を開くと、一覧にあるどの命題も一度に開く操作がある
+
+変数:
+* `c` — ページを作る内容
+* `r` — 要件
+* `chosen` — アドレスが指す条件の番号
+* `i` — 条件の位置
+* `x` — 条件
+* `keys` — その操作が開く塊の名前
+* `j` — 条件の中での命題の位置
+* `dg` — 命題の識別子
+* `s` — 命題の宣言の項目 -/
+theorem propositions_open (c : Ctx) (r : Req) (chosen : Option Nat) (i : Nat) (x : Json) (h : (parts r)[i]? = some x)
+    (ho : (parts r).length ≤ MANY ∨ c.isOpen (condKey i) (chosen == some (i + 1)) = true) (h2 : 2 < (condStatements r x).length) :
+    ∃ keys, Offers (c.reqPage r chosen) (.put keys true) ∧
+      ∀ j dg s, (condStatements r x)[j]? = some (dg, some s) → J.has s "available" = true → propKey i j ∈ keys := by
+  obtain ⟨common, hp⟩ := condition_open c r chosen i x h ho
+  let known := (condStatements r x).zipIdx.filterMap fun ((_, s), j) => s.bind fun s => if J.has s "available" then some (j, J.s s "name") else none
+  let b : Node := button [.put (known.map fun (j, _) => propKey i j) true] ["すべて開く"] "pbtn"
+  refine ⟨known.map fun (j, _) => propKey i j, ⟨b, ?_, by simp [b, button, el, Node.on]⟩, fun j dg s hj ha => ?_⟩
+  · have hg : ∃ u v, el .div [u, v, b] "pindex" ∈
+        c.propositions r i x (decide ((parts r).length > MANY)) true common (resultFor c.P (J.s r.item "target")) := by
+      unfold Ctx.propositions; dsimp only
+      have : decide ((condStatements r x).length > 2) = true := by simpa using h2
+      simp only [this, when, ite_true]
+      exact ⟨_, _, List.mem_append_left _ (.head _)⟩
+    obtain ⟨u, v, hg⟩ := hg
+    exact hp _ hg b (has_el (.tail _ (.tail _ (.head _))) has_self)
+  · exact List.mem_map.mpr ⟨(j, J.s s "name"), List.mem_filterMap.mpr ⟨((dg, some s), j), List.mem_zipIdx_iff_getElem?.mpr hj, by simp [ha]⟩, rfl⟩
+
 /-! ## Addresses -/
 
 /-- 題名: 識別子と条件の番号を書いたアドレスを開くと、その識別子の要件のページになり、その条件へ移る
@@ -456,6 +508,49 @@ theorem hidden_lines (c : Ctx) (k : String) (R : Reading) (i : Nat) (h : i ∈ c
     cases hl : c.ui.opens.lookup (lineKey k f.1) with
     | none => simp [hl] at ho
     | some b => cases b <;> simp_all
+
+/-- 題名: 読み下しの隠れた行は、見えている所のボタンで開く。対象テーブルと列の行には 1 つのボタンがあり、畳まれた入れ子には、その上の行にボタンがある
+
+意味: 入れ子の中の入れ子が畳まれているときは、外側から順に開く。
+
+変数:
+* `c` — ページを作る内容
+* `k` — ページの中での、この読み下しの名前
+* `o` — 読み下し
+* `t` — 対象テーブルと列の行のうち、最初の行
+* `ln` — 行
+* `g` — 畳める行と、その下の行 -/
+theorem hidden_opens (c : Ctx) (k : String) (o : Of) :
+    (∀ t ln, o.R.technical.head? = some t → o.R.lines[t]? = some ln → c.isOpen (techKey k) = false →
+      Offers (c.readingView k o) (.put [techKey k] true)) ∧
+    ∀ g ∈ o.R.folds, ∀ ln, o.R.lines[g.1]? = some ln → (c.hiddenLines k o.R).contains g.1 = false → c.isOpen (lineKey k g.1) true = false →
+      Offers (c.readingView k o) (.put [lineKey k g.1] true) := by
+  refine ⟨fun t ln ht hl ho => ?_, fun g hg ln hl hh ho => ?_⟩
+  · have hm : (ln, t) ∈ o.R.lines.toList.zipIdx := List.mem_zipIdx_iff_getElem?.mpr (by simpa using hl)
+    let b : Node := button [.put [techKey k] (!c.isOpen (techKey k))] [techLabel o.R] "techb" [.expanded (c.isOpen (techKey k))]
+    refine ⟨b, ?_, by simp [b, button, el, Node.on, ho]⟩
+    let u : H := when (J.has (J.get o.R.raw "target") "columns")
+      [columnsTable ((cols (J.get (J.get o.R.raw "target") "columns")).map fun x => (x.1, x.2.1, "")) (J.s (J.get o.R.raw "target") "table")
+        (!c.isOpen (techKey k))]
+    have hb : Has (el .div ([b] ++ u) "tech") b := has_el (.head _) has_self
+    unfold Ctx.readingView; dsimp only
+    refine has_kid (List.mem_append_right _ (List.mem_flatMap.mpr ⟨(ln, t), hm, ?_⟩)) hb
+    simp only [ht, beq_self_eq_true, ite_true]; exact List.mem_append_left _ (.head _)
+  · have hm : (ln, g.1) ∈ o.R.lines.toList.zipIdx := List.mem_zipIdx_iff_getElem?.mpr (by simpa using hl)
+    obtain ⟨g', hf⟩ : ∃ g', o.R.folds.find? (·.1 == g.1) = some g' :=
+      Option.isSome_iff_exists.mp (List.find?_isSome.mpr ⟨g, hg, by simp⟩)
+    have he : g'.1 = g.1 := by simpa using List.find?_some hf
+    obtain ⟨l, ls⟩ := g'; dsimp only at he; subst he
+    have hr : Offers (c.readingLine k o g.1 ln (some (g.1, ls)) false) (.put [lineKey k g.1] true) := by
+      unfold Ctx.readingLine; dsimp only
+      exact ⟨_, has_el (.head _) (.here _ rfl) (by simp [ho]; rfl), by simp [ho, Node.on]⟩
+    refine .of ?_ hr
+    unfold Ctx.readingView; dsimp only
+    refine has_kid (List.mem_append_right _ (List.mem_flatMap.mpr ⟨(ln, g.1), hm, ?_⟩)) (.here _ ?_)
+    · rw [hf, hh]; split
+      · exact List.mem_append_right _ (.head _)
+      · exact .head _
+    · unfold Ctx.readingLine; simp [ho]; rfl
 
 /-- 題名: 読み下しの中で変数を表す部分は、その変数を束縛する所の番号を持ち、選んだ変数の印は、番号が同じ部分にだけ付く
 

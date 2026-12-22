@@ -275,6 +275,13 @@ reading_phrase vwAuthored (x : Adapter.Json) : "前提{x}が、作成者の書�
 reading_phrase vwContractRow (c : Ctx) (r x : Adapter.Json) : "{c}で作った、検証結果{r}の契約{x}の行" := c.contractRow r x
 reading_phrase vwSchemaRow (c : Ctx) (r x : Adapter.Json) : "{c}で作った、検証結果{r}のスキーマの宣言{x}の行" := c.schemaRow r x
 reading_phrase vwCapacityRow (r x : Adapter.Json) : "検証結果{r}の、実行環境の容量についての前提{x}の行" := capacityRow r x
+reading_phrase vwNormalOf (P : Project) (t : String) : "{P}の、検証対象{t}の正常実行の要件" := normalOf P t
+reading_phrase vwJaInline (r : Adapter.Json) (t : String) : "検証結果{r}の文{t}を示す部分" := jaInline r t
+reading_phrase vwCode (t c : String) : "文字{t}を識別子の書体で示す部分（見た目の名前：{c}）" := code t c
+reading_phrase vwTechnical (R : Viewer.Reading) : "{R}の、対象テーブルと列を示すだけの行の番号の並び" := R.technical
+reading_phrase vwFolds (R : Viewer.Reading) : "{R}の、畳める行と、その下の行の番号の並び" := R.folds
+reading_phrase vwTechKey (k : String) : "読み下し{k}の、対象テーブルと列の行の塊の名前" := techKey k
+reading_phrase vwLineKey (k : String) (i : Nat) : "読み下し{k}の、行{i}の下の入れ子の塊の名前" := lineKey k i
 reading_phrase vwContractsOf (r : Adapter.Json) : "検証結果{r}が頼る契約の名前の並び" := contractsOf r
 reading_phrase vwCalleeText (x : Adapter.Json) : "外部の処理{x}の名前を示す文字" := calleeText x
 reading_phrase vwCauseRow (x : Adapter.Json) : "原因{x}の行" := causeRow x

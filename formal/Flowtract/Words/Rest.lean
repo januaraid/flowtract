@@ -24,6 +24,7 @@ open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core
 reading_phrase listGetD {α : Type} (xs : List α) (i : Nat) (d : α) : "{xs}の位置{i}の要素（無ければ{d}）" := xs.getD i d
 reading_phrase listLookup {β : Type} (k : String) (xs : List (String × β)) : "組の一覧{xs}で最初に{k}に対応するもの（無ければ値なし）" := List.lookup k xs
 reading_phrase listReplicate {α : Type} (n : Nat) (a : α) : "{a}を{n}個並べたもの" := List.replicate n a
+reading_phrase listHeadOpt {α : Type} (xs : List α) : "{xs}の先頭の要素（空なら値なし）" := xs.head?
 reading_phrase listZip {α β : Type} (xs : List α) (ys : List β) : "{xs}と{ys}の同じ位置の要素どうしの組" := List.zip xs ys
 reading_phrase listMapMExcept {ε α β : Type} (f : α → Except ε β) (xs : List α) : "{f}を{xs}の要素に順に適用した値の並び（どれかが失敗ならその失敗）" := xs.mapM f
 reading_phrase exceptBind {ε α β : Type} (x : Except ε α) (f : α → Except ε β) : "{x}の値に{f}を適用した結果（元が失敗ならその失敗）" := x >>= f

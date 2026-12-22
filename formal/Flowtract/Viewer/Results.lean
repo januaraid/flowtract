@@ -434,6 +434,135 @@ theorem contracts_said (c : Ctx) (r : Req) (chosen : Option Nat) (hp : isPresent
   refine ⟨hv _ (.head _) _ ?_, hv _ (.head _) _ (has_el (.head _) (has_text _))⟩
   exact has_el (.tail _ (in_commas (List.mem_map_of_mem (f := fun n => [code n]) h) (.head _) _)) (has_el (.head _) (has_text _))
 
+/-- 題名: 正常実行が証明済みでないとき、証明済みの条件を示す要件のページは、正常実行の状況と、証明済みが成功する実行についての保証であることを述べている
+
+意味: 実行が失敗しないことが証明されていないのに、「証明済み」が無条件の保証として読まれることを防ぐ。
+
+変数:
+* `c` — ページを作る内容
+* `r` — 要件
+* `chosen` — アドレスが選んだ条件の番号
+* `ts` — 検証対象の状況の記録
+* `q` — 正常実行の要件 -/
+theorem normal_said (c : Ctx) (r : Req) (chosen : Option Nat) (ts : Json) (q : Req) (h0 : J.s r.item "target" ≠ "")
+    (ht : c.P.targetStatus[J.s r.item "target"]? = some ts) (hp : isPresent (some ts) = true)
+    (hs : J.has ts "normalExecution" = true) (hn : J.s ts "normalExecution" ≠ "proved")
+    (hq : normalOf c.P (J.s r.item "target") = some q) (hr : q.n ≠ r.n) (hc : J.n (reqCounts c.P r) "proved" ≠ 0) :
+    Says (c.reqPage r chosen) " です。「証明済み」の条件は、形式モデルで成功する実行の出力についての保証です。" ∧
+      Has (c.reqPage r chosen) (stWord (.of (J.s ts "normalExecution")) (ofReq q.item)) := by
+  have hcor : corresponds ts = true := by simp [isPresent] at hp; exact hp.1.1
+  have hv : ∀ x ∈ normalNote c.P (J.s r.item "target"), ∀ y, Has x y → Has (c.reqPage r chosen) y := by
+    intro x hx y hy
+    unfold Ctx.reqPage; dsimp only
+    refine has_el ?_ hy
+    iterate 5 refine List.mem_append_left _ ?_
+    refine List.mem_append_right _ ?_
+    have ha : (J.s ts "normalExecution" != "proved" && (normalOf c.P (J.s r.item "target")).map (·.n) != some r.n
+        && J.n (reqCounts c.P r) "proved" != 0) = true := by simp [hn, hq, hr, hc]
+    simp only [h0, ite_false, ht, hcor, hp, Bool.not_true, Bool.false_eq_true, ha, when, ite_true]
+    split
+    · exact List.mem_append_left _ hx
+    · exact List.mem_append_right _ hx
+  unfold normalNote at hv; simp only [ht, hq, when, hs, ite_true] at hv
+  exact ⟨hv _ (.head _) _ (has_el (.tail _ (.tail _ (.tail _ (.head _)))) (has_text _)),
+    hv _ (.head _) _ (has_el (.tail _ (.tail _ (.head _))) (.here _ rfl))⟩
+
+/-- 題名: 検証結果が書いた、証明されていない理由は、どれもその命題の本体にある
+
+変数:
+* `c` — ページを作る内容
+* `k` — ページの中での、この命題の名前
+* `name` — 命題の宣言の名前
+* `q` — 命題を示すための情報
+* `d` — 命題の宣言
+* `p` — 要件体系の中のこの命題
+* `st` — 命題の状況の記録
+* `e` — 検証結果の、命題ごとの項目。正常実行の項目も含む
+* `t` — 証明されていない理由 -/
+theorem unproved_why (c : Ctx) (k name : String) (q : PropOf) (d p e t : Json) (st : Json × String)
+    (hd : c.decl name = .ok (some d)) (hr : ∃ r, c.reading name = .ok r) (hg : ∃ g, c.leanSegs (J.get (J.get d "pp") "signature") = .ok g)
+    (hq : q.state = some st) (hp : q.prop = some p)
+    (he : e ∈ J.l (resOf q.result) "propositions" ∨ (J.some? (J.get (resOf q.result) "normalExecution") = true ∧ e = J.get (resOf q.result) "normalExecution"))
+    (hi : J.s e "id" = J.s p "id") (ht : t ∈ J.l e "reasons") :
+    Has (c.propBlock k name q) (jaInline q.result (textOf t)) := by
+  obtain ⟨r, hr⟩ := hr; obtain ⟨g, hg⟩ := hg
+  have h1 : Has (c.propResult k q.result (J.s p "id")) (jaInline q.result (textOf t)) := by
+    unfold Ctx.propResult; dsimp only
+    have hne : (J.l e "reasons").isEmpty = false := by simp [List.ne_nil_of_mem ht]
+    have hm : e ∈ J.l (resOf q.result) "propositions" ++ (if J.some? (J.get (resOf q.result) "normalExecution") = true
+        then [J.get (resOf q.result) "normalExecution"] else []) := by
+      rcases he with he | ⟨h, rfl⟩
+      · exact List.mem_append_left _ he
+      · exact List.mem_append_right _ (by simp [h])
+    refine has_el (List.mem_flatMap.mpr ⟨e, List.mem_filter.mpr ⟨hm, by simp [hi]⟩, List.mem_append_left _
+      (by simp only [hne, when, Bool.not_false, ite_true]; exact .head _)⟩) ?_
+    exact has_el (.tail _ (.head _)) (has_el (List.mem_map_of_mem ht) (has_el (.head _) (.here _ (by unfold jaInline; split <;> rfl))))
+  unfold Ctx.propBlock
+  simp only [hd, hr, hg, wait, bind, Except.bind, pure, Except.pure, hq, hp]
+  refine has_el (k := c.propResult k q.result (J.s p "id")) ?_ h1 (by cases q.run <;> rfl)
+  iterate 5 refine List.mem_append_left _ ?_
+  exact List.mem_append_right _ (.head _)
+
+/-- 題名: SQL に書かれた位置より早い評価に頼る反例は、そのことと、実際の BigQuery がそう評価するとは限らないことを述べている
+
+変数:
+* `c` — ページを作る内容
+* `k` — ページの中での、この反例の名前
+* `x` — 反例
+* `sr` — 検証結果
+* `i` — 検証結果の中での、反例の位置 -/
+theorem early_said (c : Ctx) (k : String) (x sr : Json) (i : Nat) (h : J.s (J.get (J.get x "content") "evaluation") "reference" = "earlyEvaluation") :
+    Says (c.cxView k x sr i) "この実行は、行の条件や式を、SQL に書かれた位置より早く評価することに頼っている可能性があります。実際の BigQuery がそう評価するとは限りません。" := by
+  have hp : ∀ t, Says (el .p [.text t] "" [.mark .role "early"]) t := fun t => has_el (.head _) (has_text _)
+  unfold Ctx.cxView; dsimp only
+  refine has_el ?_ (hp _)
+  iterate 2 refine List.mem_append_left _ ?_
+  exact List.mem_append_right _ (by simp only [h, when, beq_self_eq_true, ite_true]; exact .head _)
+
+/-- 題名: 前提が両立することの証明が、行を持つ入力テーブルの上でないとき、結果はそのことを、どの命題についてかとともに、概要の「別途確認すること」に述べる
+
+変数:
+* `c` — ページを作る内容
+* `name` — 検証対象の名前
+* `title` — 検証対象の題名
+* `ts` — 検証対象の状況の記録
+* `q` — 検証結果の、命題ごとの項目
+* `e` — その命題の証明の記録 -/
+theorem rows_said (c : Ctx) (name title : String) (h : (name, title) ∈ (J.l c.P.cat "targets").map fun t => (J.s t "name", J.s t "title"))
+    (hr : J.some? (resultFor c.P name) = true) (ts : Json) (ht : c.P.targetStatus[name]? = some ts) (hp : isPresent (some ts) = true)
+    (q e : Json) (hq : q ∈ J.l (resOf (resultFor c.P name)) "propositions") (he : e ∈ J.l q "evidence")
+    (hw : J.some? (J.get e "witnessRows") = true) (hc : J.s (J.get e "witnessRows") "code" ≠ "nonEmptyTables") :
+    Has c.projectPage (jaInline (resultFor c.P name) (J.s (J.get e "witnessRows") "text")) ∧ Has c.projectPage (code (J.s q "id")) := by
+  have hcon : c.P.targetStatus.contains name = true := by rw [HashMap.contains_eq_isSome_getElem?, ht]; rfl
+  have hd : c.P.targetStatus.getD name .null = ts := by rw [HashMap.getD_eq_getD_getElem?, ht]; rfl
+  have hm : ∃ ids, (J.s (J.get e "witnessRows") "text", ids) ∈ rowsUnconfirmed (resultFor c.P name) ∧ J.s q "id" ∈ ids := by
+    unfold rowsUnconfirmed; dsimp only
+    generalize hs : List.flatMap _ _ = said
+    have hx : (J.s (J.get e "witnessRows") "text", J.s q "id") ∈ said := by
+      rw [← hs]
+      exact List.mem_flatMap.mpr ⟨q, List.mem_append_left _ hq, List.mem_filterMap.mpr ⟨e, he, by simp [hw, hc]⟩⟩
+    exact ⟨_, List.mem_map.mpr ⟨_, List.mem_eraseDups.mpr (List.mem_map_of_mem (f := (·.1)) hx), rfl⟩,
+      List.mem_eraseDups.mpr (List.mem_map.mpr ⟨_, List.mem_filter.mpr ⟨hx, by simp⟩, rfl⟩)⟩
+  obtain ⟨ids, hm, hi⟩ := hm
+  have hv : ∀ x, Has (el .li [jaInline (resultFor c.P name) (J.s (J.get e "witnessRows") "text"),
+      el .div (commas (ids.map fun i => [code i])) "meta"] "" [.mark .role "rows"]) x → Has c.projectPage x := by
+    intro x hx
+    unfold Ctx.projectPage; dsimp only
+    refine has_el (k := c.targetBlock name title c.premiseRows.1) ?_ ?_
+    · iterate 6 refine List.mem_append_left _ ?_
+      refine List.mem_append_right _ (List.mem_map.mpr ⟨(name, title), List.mem_filter.mpr ⟨List.mem_append_left _ h, ?_⟩, rfl⟩)
+      change (J.some? (resultFor c.P name) && c.P.targetStatus.contains name) = true; rw [hr, hcon]; rfl
+    · unfold Ctx.targetBlock; dsimp only; rw [hd]
+      have hz : (rowsUnconfirmed (resultFor c.P name)).isEmpty = false := by simp [List.ne_nil_of_mem hm]
+      simp only [hp, hz, Bool.not_true, Bool.false_eq_true, ite_false, Bool.and_false]
+      refine has_el (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (.head _)))) ?_
+      unfold dl
+      refine has_el (k := el .dd _) (List.mem_flatMap.mpr ⟨_, List.mem_append_right _ (.head _), .tail _ (.head _)⟩) ?_
+      refine has_el (.head _) (has_el ?_ hx)
+      exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map.mpr ⟨_, hm, rfl⟩))
+  exact ⟨hv _ (has_el (.head _) (.here _ (by unfold jaInline; split <;> rfl))),
+    hv _ (has_el (.tail _ (.head _)) (has_el (in_commas (List.mem_map_of_mem (f := fun i => [code i]) hi) (.head _) _) (.here _ rfl)))⟩
+
 /-- 題名: 契約に頼る要件の状況のデータは、要件にも、そのどの条件にも、どの命題にも、契約の名前を付けている
 
 変数:
