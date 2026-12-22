@@ -348,7 +348,7 @@ theorem Rel.push_type {D : Decls} : ∀ (q : Rel) {cs : List Expr} {os ts : List
       simp only [Rel.type?, h1, h2, h3, and_self, ↓reduceIte]
   | .project _ q, cs, os, ts, h, hc | .agg _ _ q, cs, os, ts, h, hc | .window _ _ _ _ q, cs, os, ts, h, hc
   | .unnest _ _ q, cs, os, ts, h, hc | .distinct q, cs, os, ts, h, hc | .limit _ _ q, cs, os, ts, h, hc
-  | .call _ _ _ q, cs, os, ts, h, hc | .rowwise _ _ _ q, cs, os, ts, h, hc | .table _ _ q, cs, os, ts, h, hc => by
+  | .call _ _ _ q, cs, os, ts, h, hc | .rowwise _ _ _ _ q, cs, os, ts, h, hc | .table _ _ q, cs, os, ts, h, hc => by
     unfold Rel.push
     refine where_type ?_ hc
     cases hq : q.type? D os with
@@ -814,10 +814,10 @@ theorem Rel.push_placed {D : Decls} (hw : w.Conforms D.contracts) (hdb : D.Fits 
       (one' := callAt w f consts (exprsOf w.env o.full args) s) (more := fun _ _ => []) (more' := fun _ _ => [])
       (part := ch'.here.part) (part' := ch.here.part) (place := id) (place' := id) ih fun _ _ => ⟨rfl, rfl⟩
     exact e
-  | .rowwise f consts n q, cs, os, ts, h, s, o, ho => by
+  | .rowwise f consts is n q, cs, os, ts, h, s, o, ho => by
     simp only [Rel.type?] at h; split at h; rotate_left; · contradiction
     unfold Rel.push
-    refine Placed.where (Placed.unary (F := .rowwise f consts n) (q.push_placed hw hdb _ ‹_› _ ho) (by simp [Rel.inputs]) ?_) cs
+    refine Placed.where (Placed.unary (F := .rowwise f consts is n) (q.push_placed hw hdb _ ‹_› _ ho) (by simp [Rel.inputs]) ?_) cs
     intro ch ch' _ ih
     simp only [Den.core, Prod.mk.injEq] at ih
     simp only [Den.core, Rel.den, Den.rowwise, ih.1, ih.2]

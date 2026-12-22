@@ -166,7 +166,8 @@ something per row appends it to the columns of its input.
 * `apply k n sub q` — サブクエリの値の列を足す。サブクエリの中では、`q` の行を `Expr.outer` で読む。`n` は `q` の
   列の数。
 * `call f consts args q` — 契約を宣言した外部のスカラー関数の値の列を足す。
-* `rowwise f consts n q` — 行ごとの外部の表関数。入力の行に、`n` 個の新しい列を足した行を返す。
+* `rowwise f consts is n q` — 行ごとの外部の表関数。関数は、入力の行のうち位置 `is` の列だけを受け取る。結果は、入力の行の全体に、`n` 個の
+  新しい列を足した行である。
 * `table f consts q` — 入力全体に対する外部の表関数。 -/
 inductive Rel where
   | scan (name : String)
@@ -182,7 +183,7 @@ inductive Rel where
   | limit (order : List (Expr × Dir)) (n : Nat) (q : Rel)
   | apply (k : SubKind) (n : Nat) (sub : Rel) (q : Rel)
   | call (f : Callee) (consts : Row) (args : List Expr) (q : Rel)
-  | rowwise (f : Callee) (consts : Row) (n : Nat) (q : Rel)
+  | rowwise (f : Callee) (consts : Row) (is : List Nat) (n : Nat) (q : Rel)
   | table (f : Callee) (consts : Row) (q : Rel)
 
 /-! ## Conditions -/
@@ -266,7 +267,7 @@ def Rel.push : List Expr → Rel → Rel
   | cs, .limit order n q => .where cs (.limit order n (q.push []))
   | cs, .apply k n sub q => .where cs (.apply k n (sub.push []) (q.push []))
   | cs, .call f consts args q => .where cs (.call f consts args (q.push []))
-  | cs, .rowwise f consts n q => .where cs (.rowwise f consts n (q.push []))
+  | cs, .rowwise f consts is n q => .where cs (.rowwise f consts is n (q.push []))
   | cs, .table f consts q => .where cs (.table f consts (q.push []))
 
 /-- **ON and WHERE mean the same** for an inner join: both spellings are the same plan, so
@@ -644,26 +645,35 @@ def extErrs : Except Err Table → List Err
   | .ok _ => []
   | .error _ => [.external]
 
-/-- One early row through a table function that is computed row by row: it reads the whole row. -/
-def rowwiseCells (ext : Nat → Row → Except Err Table) (i : Nat) (c : Cells) : List Cells :=
-  match fullRow? c with
+/-- 意味: 行ごとの関数が受け取る行。行 `r` の、位置 `is` の列。 -/
+def argRow (is : List Nat) (r : Row) : Row := is.map (r.getD · none)
+
+/-- The same for a row of which some columns are not there yet: none where one of the columns the function reads is missing. A
+column it does not read may be missing.
+
+意味: まだ無い列のある行から、行ごとの関数が受け取る行。受け取る列のどれかがまだ無ければ、値なし。ほかの列は、まだ無くてもよい。 -/
+def argRow? (is : List Nat) (c : Cells) : Option Row := fullRow? (is.map (c.getD · (some none)))
+
+/-- One early row through a table function that is computed row by row: it reads the columns `is` only. -/
+def rowwiseCells (is : List Nat) (ext : Nat → Row → Except Err Table) (i : Nat) (c : Cells) : List Cells :=
+  match argRow? is c with
   | some r => (outRows (ext i r)).map fun o => c ++ o.full
   | none => []
 
-def rowwiseErrs (ext : Nat → Row → Except Err Table) (i : Nat) (c : Cells) : List Err :=
-  match fullRow? c with
+def rowwiseErrs (is : List Nat) (ext : Nat → Row → Except Err Table) (i : Nat) (c : Cells) : List Err :=
+  match argRow? is c with
   | some r => extErrs (ext i r)
   | none => []
 
-/-- An external table function computed row by row. -/
-def rowwise (n : Nat) (ext : Nat → Row → Except Err Table) (place : Nat → Nat) (d : Den) : Den :=
+/-- An external table function computed row by row, on the columns `is`. -/
+def rowwise (is : List Nat) (n : Nat) (ext : Nat → Row → Except Err Table) (place : Nat → Nat) (d : Den) : Den :=
   let m := d.rows.length
-  { rows := d.rows.zipIdx.flatMap fun x => (outRows (ext x.2 x.1)).map (x.1 ++ ·)
-    ok := d.ok && d.rows.zipIdx.all fun x => (extErrs (ext x.2 x.1)).isEmpty
-    errs := d.errs ++ (d.rows.zipIdx.flatMap fun x => extErrs (ext x.2 x.1)) ++
-      d.reach.zipIdx.flatMap fun x => rowwiseErrs ext (m + place x.2) x.1
-    late := (d.late.zipIdx m).flatMap fun x => rowwiseCells ext (m + place x.2) x.1
-    lone := (d.reach.zipIdx.flatMap fun x => rowwiseCells ext (m + place x.2) x.1) ++ d.reach.map (· ++ absent n) }
+  { rows := d.rows.zipIdx.flatMap fun x => (outRows (ext x.2 (argRow is x.1))).map (x.1 ++ ·)
+    ok := d.ok && d.rows.zipIdx.all fun x => (extErrs (ext x.2 (argRow is x.1))).isEmpty
+    errs := d.errs ++ (d.rows.zipIdx.flatMap fun x => extErrs (ext x.2 (argRow is x.1))) ++
+      d.reach.zipIdx.flatMap fun x => rowwiseErrs is ext (m + place x.2) x.1
+    late := (d.late.zipIdx m).flatMap fun x => rowwiseCells is ext (m + place x.2) x.1
+    lone := (d.reach.zipIdx.flatMap fun x => rowwiseCells is ext (m + place x.2) x.1) ++ d.reach.map (· ++ absent n) }
 
 /-- An external table function of the whole input. `late`: called for the early rows alone. -/
 def table (ext : Nat → List Row → Except Err Table) (place : Nat → Nat) (d : Den) : Den :=
@@ -730,8 +740,8 @@ def Rel.den (w : World) (db : Database) : Rel → Choice → Site → Cells → 
   | .call f consts args q, ch, s, out =>
     .call (exprsOf w.env out args) (fun i r => oneValue (extRun w f consts s i [r])) ch.here.part ch.here.place
       (q.den w db (ch.kid 0) (s.at 0) out)
-  | .rowwise f consts n q, ch, s, out =>
-    .rowwise n (fun i r => extRun w f consts s i [r]) ch.here.place (q.den w db (ch.kid 0) (s.at 0) out)
+  | .rowwise f consts is n q, ch, s, out =>
+    .rowwise is n (fun i r => extRun w f consts s i [r]) ch.here.place (q.den w db (ch.kid 0) (s.at 0) out)
   | .table f consts q, ch, s, out =>
     .table (tableRun w f consts ch s) ch.here.place (q.den w db (ch.kid 0) (s.at 0) out)
 

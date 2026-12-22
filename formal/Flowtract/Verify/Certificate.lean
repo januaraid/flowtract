@@ -399,14 +399,14 @@ def relTree : Rel → Tree
   | .limit order n q => .node [.nat 10, orderTree order, .nat n, relTree q]
   | .apply k n sub q => .node [.nat 11, subKindTree k, .nat n, relTree sub, relTree q]
   | .call f consts args q => .node [.nat 12, calleeTree f, rowTree consts, .node (exprsTree args), relTree q]
-  | .rowwise f consts n q => .node [.nat 13, calleeTree f, rowTree consts, .nat n, relTree q]
+  | .rowwise f consts is n q => .node [.nat 13, calleeTree f, rowTree consts, Tree.ofList Tree.nat is, .nat n, relTree q]
   | .table f consts q => .node [.nat 14, calleeTree f, rowTree consts, relTree q]
 
 theorem relTree_inj (a : Rel) : ∀ b : Rel, relTree a = relTree b ↔ a = b := by
   induction a <;> intro b <;> cases b <;>
     simp_all [relTree, rowTree_inj, exprTree_inj, exprsTree_inj, joinKindTree_inj,
       orderTree_inj, winFnTree_inj, Tree.ofBool_inj, subKindTree_inj, calleeTree_inj, Tree.ofList_inj sqlTypeTree_inj,
-      Tree.ofList_inj rowTree_inj, Tree.ofList_inj aggCallTree_inj]
+      Tree.ofList_inj rowTree_inj, Tree.ofList_inj aggCallTree_inj, Tree.ofList_inj (f := Tree.nat) (by simp)]
 
 /-! ## The nodes of a closure -/
 
@@ -451,15 +451,24 @@ theorem sameTree_inj (a b : Same) : sameTree a = sameTree b ↔ a = b := by
   obtain ⟨x, _⟩ := a; obtain ⟨y, _⟩ := b
   cases x <;> cases y <;> simp [sameTree, Tree.ofOption_inj (f := Tree.ofList Tree.nat) fun a b => Tree.ofList_inj (f := Tree.nat) (by simp)]
 
+/-- 意味: 新しい列の置き場所の木。前は 0、後は 1。 -/
+def placementTree : Placement → Tree
+  | .before => .nat 0
+  | .after => .nat 1
+
+theorem placementTree_inj (a b : Placement) : placementTree a = placementTree b ↔ a = b := by
+  cases a <;> cases b <;> simp [placementTree]
+
 /-- 意味: 契約のうち値として読み取れる部分の木。契約の全体の識別値も入る。 -/
 def contractTree (c : ContractDecl) : Tree :=
-  .node [.nat c.index, calleeTree c.callee, formTree c.form, Tree.ofList Tree.str c.inputs, Tree.ofList sqlTypeTree c.consts,
+  .node [.nat c.index, calleeTree c.callee, formTree c.form, Tree.ofList Tree.str c.inputs, Tree.ofOption placementTree c.placement,
+    Tree.ofList sqlTypeTree c.consts,
     .nat c.rows.min, limitTree c.rows.max, Tree.ofOption sameTree c.same, .str c.digest]
 
 theorem contractTree_inj (a b : ContractDecl) : contractTree a = contractTree b ↔ a = b := by
-  obtain ⟨_, _, _, _, _, ⟨_, _⟩, _, _⟩ := a; obtain ⟨_, _, _, _, _, ⟨_, _⟩, _, _⟩ := b
+  obtain ⟨_, _, _, _, _, _, ⟨_, _⟩, _, _⟩ := a; obtain ⟨_, _, _, _, _, _, ⟨_, _⟩, _, _⟩ := b
   simp [contractTree, calleeTree_inj, formTree_inj, Tree.ofList_inj (f := Tree.str) (by simp), Tree.ofList_inj sqlTypeTree_inj,
-    limitTree_inj, Tree.ofOption_inj sameTree_inj, and_assoc]
+    limitTree_inj, Tree.ofOption_inj sameTree_inj, Tree.ofOption_inj placementTree_inj, and_assoc]
 
 /-! ## The declared schemas -/
 
