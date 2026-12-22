@@ -35,6 +35,10 @@
       var x = box.left + Math.min(box.width / 2, 40), y = box.top + box.height / 2, top = document.elementFromPoint(x, y);
       if (!top) return 'it is outside the window';
       if (!(top === p || p.contains(top) || top.contains(p))) return 'it is covered';
+      // what an ancestor paints over its own content (::before, ::after) is hit as the ancestor
+      for (q = p; q && q !== document.body; q = q.parentElement) if (['::before', '::after'].some(function (w) {
+        var f = getComputedStyle(q, w); return f.content !== 'none' && /absolute|fixed/.test(f.position) && rgb(f.backgroundColor)[3] > 0.5 && parseFloat(f.width) > box.width / 2 && parseFloat(f.height) > box.height / 2;
+      })) return 'it is covered by a decoration';
       for (q = p; q && q !== document.body; q = q.parentElement) {
         var v = getComputedStyle(q), r = q.getBoundingClientRect();
         if ((v.overflow !== 'visible' || v.clipPath !== 'none') && v.display !== 'inline' && (x < r.left || x > r.right || y < r.top || y > r.bottom)) return 'it is cut away';
@@ -181,6 +185,13 @@
         if (c.formal > 1) ok('states', es.length === c.formal, w + ' condition ' + (i + 1) + ': ' + es.length + ' propositions, the data has ' + c.formal);
         es.forEach(function (e, j) { var x = w + ' condition ' + (i + 1) + ' proposition ' + (j + 1); if (c.props) state('states', $('.stv', e), c.props[j], x); else ok('states', !sign(e), x + ': a state is drawn that the data does not give'); });
       });
+      // every premise of every proposition, where the proposition is open
+      for (var i = 0; i < r.conds.length; i++) if (r.conds[i].premises.length && secs[i]) {
+        $$('details', secs[i]).filter(function (d) { return !d.open && d.matches('.cbody, .pw'); }).forEach(function (d) { d.open = true; }); await wait(300);
+        var x1 = w + ' condition ' + (i + 1), ls = $$('.pprem .premlist > li', secs[i]).filter(shown);
+        ok('page', ls.length === r.conds[i].premises.length, x1 + ': ' + ls.length + ' premises, the data has ' + r.conds[i].premises.length);
+        r.conds[i].premises.forEach(function (t, j) { if (ok('page', ls[j] && has(ls[j], t), x1 + ': a premise is missing: ' + t)) readable('seen', $('button', ls[j]), 'the premise ' + t); });
+      }
       // a result that is not about the present object: said as such, and its states only as a record
       if (r.old) {
         var past = $('#main .past'); if (ok('states', past && has($('.warn', past), r.old), w + ': the old result is not said to be one')) readable('seen', $('.warn', past), 'what is wrong with the result of ' + w);
@@ -262,9 +273,26 @@
       press('End'); ok('keyboard', document.activeElement !== a && rd.contains(document.activeElement), name + ': the end key'); press('Home');
       for (var i = 0; i < 60 && !document.activeElement.matches('.t'); i++) press('ArrowRight');
       var term = document.activeElement; press('Enter'); await wait(200); var p = $('#panel'); if (!ok('keyboard', shown(p), name + ': Enter on a term opens nothing')) continue;
-      var on = $$('.pbody button.tl', p).filter(shown)[0], first = $('h2', p).textContent;
-      if (on) { on.click(); await until(function () { return $('h2', p).textContent !== '…'; }, 'the next explanation'); var back = button('← 戻る', p); if (ok('terms', back, name + ': no way back inside the explanation')) { back.click(); await wait(200); ok('terms', $('h2', p).textContent === first, name + ': back inside the explanation shows ' + $('h2', p).textContent); } }
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(40); ok('keyboard', !shown(p) && document.activeElement === term, name + ': Escape does not return to the term');
+    }
+  }
+
+  /* From one explanation to the next inside the panel, and back: the first word of a reading whose explanation leads on. */
+  async function further(P) {
+    for (var name of P.anyReading) {
+      await go(home(P) + '/d/' + encodeURIComponent(name)); await until(function () { return $('#main .rd'); }, 'a reading'); await wait(60); var p = $('#panel');
+      function titled() { var x = $('h2', p).textContent; return shown(p) && x !== '…' && x; }
+      for (var e of $$('#main .rd .t').filter(shown).slice(0, 20)) {
+        e.click(); var first = await until(titled, 'an explanation'); await wait(40);
+        $$('.pbody details', p).filter(function (d) { return !d.open; }).forEach(function (d) { $('summary', d).click(); }); await wait(100);
+        var on = $$('.pbody button.tl', p).filter(shown).filter(function (b) { return norm(b.textContent) !== norm(first); })[0];
+        if (on) {
+          on.click(); await wait(60); await until(titled, 'the next explanation'); var back = button('← 戻る', p);
+          if (ok('further', back, name + ': no way back inside the explanation')) { back.click(); await wait(200); ok('further', titled() === first, name + ': back inside the explanation shows ' + titled()); }
+        }
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(30);
+        if (on) return;
+      }
     }
   }
 
@@ -356,7 +384,7 @@
     var narrow = window.innerWidth <= 860;
     await go('#/');
     LIST.forEach(function (P) { ok('projects', link(home(P), $('#main')) && has($('#main'), P.title), P.id + ' is not in the list of projects'); });
-    var jobs = narrow ? [narrowScreens, function (P) { return terms(P, true); }] : [tree, lists, pages, reading, terms, keyboard, folded, overview, difference];
+    var jobs = narrow ? [narrowScreens, function (P) { return terms(P, true); }] : [tree, lists, pages, reading, terms, keyboard, further, folded, overview, difference];
     for (var P of LIST) for (var j of jobs) {
       at = P.id + ': ';
       try { await j(P); } catch (e) { res.mismatches.push('stopped: ' + String(e && e.stack || e).slice(0, 400)); }

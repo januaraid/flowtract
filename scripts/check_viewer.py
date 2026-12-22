@@ -42,7 +42,7 @@ checks what neither it nor a proof covers: the drawing by the page's own script 
    count of the tree is the number of the conditions drawn below it. The word of the state (written, or the label of the
    sign) is compared with the data for every requirement in the list beside the page, every condition and every
    proposition; of an old result the page has to say what is wrong, and its states stand there only as a record. The titles and states of the conditions, their scenes
-   and the reasons, confirmations and limits written for them must be readable where they stand: drawn, of a size, not
+   and the reasons, confirmations and limits written for them, and every premise of their propositions, must be readable where they stand: drawn, of a size, not
    transparent, moved or cut away, not in the colour of the background, not covered (at one point of every piece of text;
    what a filter or a transformation does to the letters is not seen). From KEPT below, one entry per condition of
    REQ-51: the operations the condition names are offered and have their effect. A condition of REQ-51 without an entry, an entry
@@ -80,7 +80,7 @@ KEPT = {
     "変数を選ぶと、同じ変数の出現だけに印が付き、別の束縛による同じ名前の変数には付かない": ["variables"],
     "命題の一部分を選ぶと、開いているほかの表示（読み下し、構造の表、数式、Lean の標準の表記）でも、対応する部分に同時に印が付く": ["linked"],
     "用語と記号と定義の一覧があり、読んでいる文の中の語句からも、その一覧の画面からも、意味を調べられる": ["terms", "reference", "help"],
-    "読み下しは、キーボードだけでも、部分から部分へ移り、語句の説明を開いて、元の語へ戻れる": ["keyboard"],
+    "読み下しは、キーボードだけでも、部分から部分へ移り、語句の説明を開いて、元の語へ戻れる": ["keyboard", "further"],
     "変更された命題と定義の Lean の原文を、比較対象と現在とで左右に並べて、または 1 列で、違う部分に印を付けて読める": ["source"],
     "複数のプロジェクトのカタログを 1 つのページにまとめて、プロジェクトの間を移れる": ["projects"],
 }
@@ -170,11 +170,14 @@ def wanted(catalogs):
         states = {k: {c["index"]: c["status"] for c in r["conditions"]} for k, r in now.items()}
         old = {t["target"]: t["headlineJa"] for t in targets if t["correspondence"] != "corresponds"}
         record = {tuple(r["key"]): [WORDS[c["status"]] for c in r["conditions"]] for t in targets if t["target"] in old for r in (t["recorded"] or {}).get("requirements", [])}
+        decls = [x for part in sorted((d / "decl").glob("*.json")) for x in data(part)]
+        titles = {x["name"]: x.get("title") or x["name"].split(".")[-1] for x in decls}
         reqs, at = [], {}
         for n, r in enumerate(cat["requirements"]):
             it = r["item"]
             at[(it["group"], it["target"], it["id"])] = n
             conds = []
+            common = [a for note in it.get("notes") or [] if note[0] == "Flowtract.Spec.System.commonAssumptions" for a in note[1]]
             for i, c in enumerate(it["parts"], 1):
                 formal = len(c["statements"])
                 state = WORDS[states[(it["target"], it["id"])][i]] if (it["target"], it["id"]) in states else None if formal else WORDS["unformalized"]
@@ -184,7 +187,8 @@ def wanted(catalogs):
                           [t for b in s["blocks"] for t in (b[1] if b[0] == "ul" else [b[1]])] if s["role"] in ("notFormal", "limits") else [])]
                 props = [WORDS[p["status"]] for x in now[(it["target"], it["id"])]["conditions"] if x["index"] == i
                          for p in sorted(x["propositions"], key=lambda p: p["position"])] if (it["target"], it["id"]) in now else None
-                conds.append({"title": c["title"], "formal": formal, "state": state, "props": props, "mark": state or "形式化済み", "texts": texts})
+                conds.append({"title": c["title"], "formal": formal, "state": state, "props": props,
+                              "premises": [titles[str(a)] for q in c.get("propositions") or [] for a in common + q["assumptions"]], "mark": state or "形式化済み", "texts": texts})
             reqs.append({"n": n, "id": "" if any(a[0] == "addedBy" for a in it.get("attributes") or []) else it["id"], "title": it["title"], "conds": conds,
                          "state": WORDS[now[(it["target"], it["id"])]["status"]] if (it["target"], it["id"]) in now else None,
                          "old": old.get(it["target"]), "record": record.get((it["target"], it["id"]), [])})
@@ -207,8 +211,7 @@ def wanted(catalogs):
                     twins.append(name)
                 elif ids:
                     one.append(name)
-        tables = [[x["name"], x["views"]["table"]["inputs"]] for part in sorted((d / "decl").glob("*.json")) for x in data(part)
-                  if ((x.get("views") or {}).get("table") or {}).get("folded")]
+        tables = [[x["name"], x["views"]["table"]["inputs"]] for x in decls if ((x.get("views") or {}).get("table") or {}).get("folded")]
         out.append({"id": d.name, "tables": tables[:2], "title": cat["project"]["title"] or d.name, "goals": goals, "reqs": reqs, "compared": diff is not None,
                     "flat": any(g["reqs"] and g["kind"] != "means" or g["kind"] == "means" and kind.get(g["parent"]) != "goal" for g in goals),
                     "anyFormal": any(reqs[k]["conds"] and any(c["formal"] for c in reqs[k]["conds"]) for g in goals for k in g["reqs"]),
