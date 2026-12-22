@@ -128,6 +128,8 @@ inductive Matter where
   | conversion
   /-- The conversion finds the input of the target unusable. -/
   | unusableInput
+  /-- A part of an analysed statement whose inside was not examined for every obstacle. -/
+  | notExamined
   /-- Flowtract itself could not do its work on this part. -/
   | toolFailure
   deriving DecidableEq, Repr
@@ -137,7 +139,7 @@ namespace Matter
 def all : List Matter :=
   [.missingSchema, .unknownTable, .upstreamColumns, .missingCompileResult, .missingSql, .rejected,
     .dependencies, .nodeKind, .incrementalUpdate, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
-    .toolFailure]
+    .notExamined, .toolFailure]
 
 def name : Matter → String
   | .missingSchema => "schema of an external input table not given"
@@ -154,6 +156,7 @@ def name : Matter → String
   | .unknownType => "column type unknown to the analyzer"
   | .conversion => "refused by the conversion as a whole"
   | .unusableInput => "input found unusable by the conversion"
+  | .notExamined => "part of a statement that was not examined in full"
   | .toolFailure => "failure of the tool"
 
 theorem mem_all (m : Matter) : m ∈ all := by cases m <;> decide

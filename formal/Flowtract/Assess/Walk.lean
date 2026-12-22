@@ -244,6 +244,24 @@ def treeReasons (m : Msg) : List GoogleSql.Tree.ReadRefusal :=
     | .noValueRead .. => false
     | _ => true).eraseDups
 
+/-- 意味: 答えの中の、妨げをすべて調べたとは言えない場所。理由をすべて挙げる読み取りが、規則の無い
+フィールドとして断ったもののうち、中にほかのメッセージを持つもの（メッセージの種類とフィールドの名前）。
+読み取りはその中へ入らない。中の関数、式の種類、式の型は `refusals` が見るが、ほかの妨げは残りうる。
+定数の値（`ValueProto`）は、式も走査も持たないので除く。
+
+例: `ANY_VALUE(id HAVING MAX f(s))` の `HAVING MAX` の中。 -/
+def unexamined (m : Msg) : List (String × String) :=
+  let refused := (GoogleSql.Tree.read treeEnv m).reasons.filterMap fun
+    | .field t f => some (t, f)
+    | _ => none
+  (foldMsg (fun acc x =>
+    acc ++ (x.fields.filter fun f => f.2.any fun
+        | .msg y => !y.fields.isEmpty
+        | _ => false).filterMap fun f =>
+      let place := ((Feature.after? "googlesql." x.type).getD x.type, f.1)
+      if place.1 != "ValueProto" && (refused.contains place || refused.contains (x.type, f.1)) then some place
+      else none) m []).eraseDups
+
 end Walk
 
 end Flowtract.Assess

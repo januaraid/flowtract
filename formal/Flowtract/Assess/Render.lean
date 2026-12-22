@@ -28,7 +28,8 @@ def notes : List String :=
       " — a function whose meaning has to be stated from outside (an external contract); " ++ Class.unsupported.name ++
       " — a feature the present version gives no meaning to; " ++ Class.undetermined.name ++
       " — information is missing or the statement could not be analysed. Several can hold for one table; every obstacle found is listed.",
-    "Where a statement was analysed, every construct and function of it without a rule is listed. Where it was not (basis syntaxOnly), " ++
+    "The list of obstacles is not claimed to be complete: removing the listed ones can bring up others. Where the inside of a part of an analysed statement was not examined in full, that is an obstacle of its own (" ++
+      Matter.name .notExamined ++ ") and the table counts as " ++ Class.undetermined.name ++ " too. Where a statement was not analysed (basis syntaxOnly), " ++
       Basis.text .syntaxOnly ++ ".",
     "Basis provisional: " ++
       Basis.text .provisional ++ ". It is done for the diagnosis only, to see what stands around the call, and never puts a table within the range. For a table function this is not possible: beyond the words of the SQL nothing of that statement is known.",

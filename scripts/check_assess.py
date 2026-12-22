@@ -194,6 +194,39 @@ def main(argv):
         check(sum("not known to the analyzer" in x["detail"] for x in node["obstacles"]) == 2, "unknown functions: not both are named")
         check(not any("flowtract_provisional" in x["detail"] for x in node["obstacles"]), "unknown functions: the provisional declaration is shown as an obstacle")
         check(not node.get("columns") and RANGE not in node["classes"], f"unknown functions: {node.get('columns')}, {node['classes']}")
+        # places inside which a reader can lose an obstacle (independent review R85): the obstacle inside is listed,
+        # or the diagnosis says that the place was not examined; in each case the table is undetermined
+        wide = "`flowtract-fixture.raw.wide`"
+        widened = json.loads(metadata.read_text(encoding="utf-8"))
+        widened += [{"table_catalog": "flowtract-fixture", "table_schema": "raw", "table_name": "wide", "column_name": c, "ordinal_position": str(i + 1), "is_nullable": "YES", "data_type": t}
+                    for i, (c, t) in enumerate((("id", "INT64"), ("s", "STRING"), ("price", "NUMERIC")))]
+        wider = Path(tmp) / "wider.json"
+        wider.write_text(json.dumps(widened), encoding="utf-8")
+        compiled["declarations"].append({**compiled["declarations"][0], "target": {**compiled["declarations"][0]["target"], "name": "wide"}, "canonicalTarget": {**compiled["declarations"][0]["target"], "name": "wide"}})
+        dependencies = target.get("dependencyTargets", [])
+        target["dependencyTargets"] = [{"database": "flowtract-fixture", "schema": "raw", "name": "wide"}]
+        for what, sql, want in (
+            ("argument of a table function", f"SELECT * FROM ML.PREDICT(MODEL `flowtract-fixture.raw.m`, (SELECT id FROM {wide} TABLESAMPLE SYSTEM (10 PERCENT)))", {"function ML.PREDICT"}),
+            ("HAVING MAX", f"SELECT ANY_VALUE(id HAVING MAX EXT.f(s)) AS x FROM {wide}", {"function defined by a user", "part of a statement that was not examined in full"}),
+            ("WHERE in an aggregate", f"SELECT SUM(id WHERE EXT.f(s) = 'a') AS x FROM {wide}", {"function defined by a user"}),
+            ("lambda", f"SELECT ARRAY_TRANSFORM([1, 2], e -> EXT.f(CAST(e AS STRING))) AS x FROM {wide}", {"function defined by a user"}),
+            ("FOR SYSTEM_TIME", f"SELECT id FROM {wide} FOR SYSTEM_TIME AS OF TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR)", {"part of a statement that was not examined in full"}),
+        ):
+            target["query"] = sql
+            file.write_text(json.dumps(compiled), encoding="utf-8")
+            o = ["--framework", "dataform", *AXES, "--compiled", file, "--metadata", wider, "--target", "flowtract-fixture.mart.valid_orders", "--format", "json"]
+            node = next(n for n in json.loads(delivered(o, what))["nodes"] if n["name"].endswith(".valid_orders"))
+            print(f"  {what}: {[(x['feature'], x['basis']) for x in node['obstacles']]}")
+            check(want <= {x["feature"] for x in node["obstacles"]} and "undetermined" in node["classes"], f"{what}: {node['classes']} {[(x['feature'], x['detail']) for x in node['obstacles']]}")
+        target["query"] = f"SELECT id FROM {wide}"
+        file.write_text(json.dumps(compiled), encoding="utf-8")
+        node = next(n for n in json.loads(delivered(o, "an unread NUMERIC column"))["nodes"] if n["name"].endswith(".valid_orders"))
+        check(node["classes"] == [RANGE] and not node["obstacles"], f"an unread NUMERIC column: {node['classes']} {node['obstacles']}")
+        target["query"] = f"SELECT id FROM {wide} ORDER BY id LIMIT 1"
+        file.write_text(json.dumps(compiled), encoding="utf-8")
+        node = next(n for n in json.loads(delivered(o, "an unread NUMERIC column behind an obstacle"))["nodes"] if n["name"].endswith(".valid_orders"))
+        check(node["obstacles"] and not any("NUMERIC" in x["feature"] + x["detail"] for x in node["obstacles"]), f"an unread NUMERIC column behind an obstacle: {node['obstacles']}")
+        target["dependencyTargets"] = dependencies
         for what, sql in statements.items():
             target["query"] = sql
             file.write_text(json.dumps(compiled), encoding="utf-8")

@@ -66,7 +66,7 @@ def Feature.cls : Feature → Class
     match m with
     | .nodeKind | .incrementalUpdate | .updateMethod | .artifact | .unknownType | .conversion => .unsupported
     | .missingSchema | .unknownTable | .upstreamColumns | .missingCompileResult | .missingSql | .rejected
-    | .dependencies | .unusableInput | .toolFailure => .undetermined
+    | .dependencies | .unusableInput | .notExamined | .toolFailure => .undetermined
   | .userFunction => .additionalDefinition
   | .function w =>
     if (Feature.after? "ML." w.text).isSome || (Feature.after? "AI." w.text).isSome || w.text == "EXTERNAL_QUERY"
@@ -211,6 +211,12 @@ def withTree (part : Part) (basis : Basis) (m : Proto.Msg) (found : List Obstacl
     let o : Obstacle := ⟨ofTreeRefusal e, some part, basis, e.describe⟩
     if acc.any fun x => x.feature == o.feature && (o.feature != .otherConstruct || x.detail == o.detail) then acc
     else acc ++ [o]) found
+
+/-- 意味: 答えの中の、妨げをすべて調べたとは言えない場所。「判定できない」の妨げとして挙げる。 -/
+def notExamined (part : Part) (basis : Basis) (m : Proto.Msg) : List Obstacle :=
+  (Walk.unexamined m).map fun x => ⟨.matter .notExamined, some part, basis,
+    "the inside of the field " ++ x.2 ++ " of " ++ x.1 ++
+      " was looked at for functions, kinds of expressions and their types only; other obstacles in it are not known"⟩
 
 /-- 意味: 変換の拒否が、何についてのものか。 -/
 def ofRefusal (r : GoogleSql.Resolved.Refusal) : Feature :=
@@ -397,8 +403,31 @@ def analysed (part : Part) (node : String) (tables : List Schema.Table) (reads :
       | [], .error e => [⟨ofReadRefusal e, some part, .analysis, e.describe⟩]
       | es, _ => es.map fun e => ⟨ofReadRefusal e, some part, .analysis, e.describe⟩
     let found := withTree part .analysis m found
-    let obstacles := found ++ output.filter fun o => !found.any (·.feature == o.feature)
+    let obstacles := found ++ (output.filter fun o => !found.any (·.feature == o.feature)) ++
+      notExamined part .analysis m
     { part, used, basis := .analysis, reads, obstacles, converted := false, columns := raw }
+
+/-- 題名: 調べきれない場所がある文は、変換できなければ「判定できない」にも区分される
+
+A part that was not examined is never silent: the class "cannot be determined" is shown.
+
+変数:
+* `part`、`node`、`tables`、`reads` — 診断するクエリと、それが読むテーブル
+* `m` — 解析器の答えの木
+* `stop` — 変換が渡されない理由 -/
+theorem unexamined_undetermined (part : Part) (node : String) (tables : List Schema.Table)
+    (reads : List String) (m : Proto.Msg) (stop : Stop)
+    (h : Translate.translateNode tables node reads m = .error stop) (hu : Walk.unexamined m ≠ []) :
+    .undetermined ∈ classesOf false (analysed part node tables reads m).obstacles := by
+  obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ hu
+  have hm : ∃ o ∈ notExamined part .analysis m, o.cls = .undetermined :=
+    ⟨_, List.mem_map_of_mem hx, rfl⟩
+  obtain ⟨o, ho, hc⟩ := hm
+  rw [← hc]
+  refine obstacle_class_listed _ _ o ?_
+  unfold analysed
+  rw [h]
+  exact List.mem_append_right _ ho
 
 /-- 意味: 解析器が、行ごとの関数を知らないと述べて文を断ったときの、その関数の名前の部分の並び。
 テーブル関数では「なし」（列が分からないので、仮に宣言しても解析できない）。 -/
@@ -423,7 +452,8 @@ def lookedBehind (part : Part) (reads : List String) (why : List Obstacle) (ds :
   { part, basis := .provisional, reads, converted := false, columns := none
     used := ((Walk.features m).filter (fun f => f != .userFunction && !assumed.contains f) ++
       ds.map fun d => Feature.ofSqlFunction (Feature.upper (".".intercalate d.path))).eraseDups
-    obstacles := start ++ seen.filter fun o => !start.any (·.feature == o.feature) }
+    obstacles := start ++ (seen.filter fun o => !start.any (·.feature == o.feature)) ++
+      notExamined part .provisional m }
 
 /-- What is known about a table a query reads. -/
 inductive Known where
