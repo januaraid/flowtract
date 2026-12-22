@@ -281,7 +281,7 @@ def Delivered.toJson (d : Delivered) : Json :=
 
 /-- A text inside a Lean comment: the comment delimiters cannot occur in it. -/
 def commentSafe (s : String) : String :=
-  String.ofList (s.toList.map fun c => if c = '-' || c = '/' then ' ' else c)
+  (s.replace "-/" "- /").replace "/-" "/ -"
 
 /-- A list of a definition, one element per line. -/
 def leanLines (xs : List String) : String := "[" ++ (if xs.isEmpty then "" else "\n  " ++ ",\n  ".intercalate xs) ++ " ]\n\n"
@@ -307,7 +307,7 @@ def Delivered.render (d : Delivered) : String :=
   "namespace Translated\n\nopen Flowtract Flowtract.GoogleSql.Core\n\n" ++
   "/-- The target of the translation. -/\ndef target : String := " ++ leanStr d.target ++ "\n\n" ++
   "/-- The declared schemas of the external input tables the closure reads. -/\n" ++
-  "def inputs : List Schema.Table := " ++ leanLines (d.inputs.map Schema.Table.lean) ++
+  "def inputs : List Schema.Table := " ++ "[\n" ++ ",\n".intercalate (d.inputs.map Schema.Table.lean) ++ " ]\n\n" ++
   "/-- The nodes of the closure in dependency order. -/\n" ++
   "def nodes : Closure := " ++
   leanLines (d.nodes.map fun n => "(" ++ leanStr n.name ++ ", " ++ (if n.view then ".view" else ".table") ++ "\n    " ++
