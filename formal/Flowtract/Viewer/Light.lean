@@ -17,6 +17,7 @@ def Attr.aliasName? : Attr → Option Nat | .aliasName n => some n | _ => none
 def Attr.disp? : Attr → Option Disp | .disp d => some d | _ => none
 def Attr.line? : Attr → Option Nat | .mark .line v => v.toNat? | _ => none
 def Attr.isTab : Attr → Bool | .tab _ => true | _ => false
+def Attr.isOpened : Attr → Bool | .opened => true | _ => false
 def Attr.isHide : Attr → Bool | .hide => true | _ => false
 
 /-! ## Places -/

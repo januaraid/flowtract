@@ -5,7 +5,7 @@ import Flowtract.Viewer.Route
 
 A page of the catalog is a tree of elements and texts. The kinds of elements, the names of attributes, the addresses and
 the operations are closed lists: no text of a catalog can become an element, a script, a style or an address, whatever it
-contains (`Flowtract.Viewer.Safe`). An operation is a value the page carries (`Act`); what it does is `Flowtract.Viewer.update`.
+contains (`tag_safe`, `attr_safe`). An operation is a value the page carries (`Act`); what it does is `Flowtract.Viewer.update`.
 -/
 
 namespace Flowtract.Viewer

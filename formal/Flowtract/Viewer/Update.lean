@@ -395,7 +395,7 @@ where
       -- the heading of a block turns it, unless something in it was chosen
       let c := match control || !isTag .summary h.node, (rest.head?.map (·.node.on.block)).join, rest.head? with
         | false, some (key, keep), some d =>
-          let o := d.node.attrs.any fun | .opened => true | _ => false
+          let o := d.node.attrs.any Attr.isOpened
           { c with acts := c.acts ++ [if keep then .keep key (!o) else .put [key] (!o)], prevent := true }
         | _, _, _ => c
       if on.stop then (c, true) else go (control || isTag .a h.node || isTag .button h.node) rest c
@@ -543,7 +543,7 @@ def update (a : App) : Msg → App × Answer
   | .click p => a.choose p
   | .toggle p o => match a.base.at' p, (a.base.at' p).bind (·.on.block) with
     | some n, some (key, keep) =>
-      if n.attrs.any (fun | .opened => true | _ => false) == o then a.answer .nothing else
+      if n.attrs.any Attr.isOpened == o then a.answer .nothing else
       let (a, cmds) := a.act {} (if keep then .keep key o else .put [key] o)
       a.answer .page (cmds ++ if keep then [] else [.later])
     | _, _ => a.answer .nothing
