@@ -959,7 +959,7 @@ theorem AggFn.run_typed (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sql
           split at ha <;> cases ha
           rename_i hp; subst hp
           refine oneValue_typed fun u hu => ?_
-          have := D.answer hw hc s ⟨consts, rows⟩ ⟨‹consts.Typed c.consts›, by rw [hform]; exact h, by simp [hform, Form.oneRow]⟩
+          have := D.answer hw hc s ⟨consts, ord.run rows⟩ ⟨‹consts.Typed c.consts›, by rw [hform]; exact ho, by simp [hform, Form.oneRow]⟩
           rw [hu] at this
           have hs := this.1
           simp only [Contract.Shape, hform, Form.output] at hs
@@ -971,7 +971,7 @@ theorem AggFn.run_typed (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sql
     split at ha
     · split at ha <;> cases ha
       refine pure (headD_typed fun v hv => ?_)
-      exact firstCol_typed h v (List.mem_filter.1 ((sortBy_perm _ _).mem_iff.1 hv)).1
+      exact firstCol_typed ho v (List.mem_filter.1 ((sortBy_perm _ _).mem_iff.1 hv)).1
     · cases ha
   case anyValue =>
     split at ha <;> cases ha
@@ -1107,7 +1107,7 @@ theorem Rel.den_typed (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q :
   | .scan n, os, ts, h, ch, s, o, ho => by
     obtain ⟨t, ht, hr⟩ := hdb n ts h
     unfold Rel.den; rw [ht]
-    exact Den.typed_iff.2 ⟨hr, nofun, nofun⟩
+    exact Den.typed_iff.2 ⟨fun r hm => hr r (((ch.here.order 0).perm t).mem_iff.1 hm), nofun, nofun⟩
   | .values us rows, os, ts, h, ch, s, o, ho => by
     simp only [Rel.type?] at h
     split at h <;> cases h
@@ -1265,7 +1265,9 @@ theorem Rel.den_typed (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q :
           rename_i hform ha
           subst ha
           refine (q.den_typed hw hdb hq (ch.kid 0) (s.at 0) ho).table (fun i t ht => ?_) ch.here.place
-          have := outRows_typed hw hc s i (consts := consts) (rows := t) ⟨‹_›, by rw [hform]; exact ht, by simp [hform, Form.oneRow]⟩
+          have ho : ∀ r ∈ (ch.here.order i).run t, r.Typed _ := fun r hr => ht r (((ch.here.order i).perm t).mem_iff.1 hr)
+          have := outRows_typed hw hc s i (consts := consts) (rows := (ch.here.order i).run t)
+            ⟨‹_›, by rw [hform]; exact ho, by simp [hform, Form.oneRow]⟩
           rwa [hform] at this
         · cases h
       · cases h
@@ -1275,11 +1277,11 @@ theorem Rel.den_typed (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q :
 
 /-- What is left to prove about one aggregate over the argument rows of a group.
 
-意味: 集計が失敗しないために示すこと。SUM は、足す順序によらず桁あふれしないこと。外部の集計は、契約の `fails` に
-当たらないこと。ほかの集計には無い。 -/
+意味: 集計が失敗しないために示すこと。SUM は、足す順序によらず桁あふれしないこと。外部の集計は、行をどの
+順序で渡しても、契約の `fails` に当たらないこと。ほかの集計には無い。 -/
 def AggFn.Safe (D : Decls) (rows : List Row) : AggFn → Prop
   | .sum => InInt64 (posSum (nonNull (firstCol rows))) ∧ InInt64 (negSum (nonNull (firstCol rows)))
-  | .ext f consts => ∀ c, D.contract? f = some c → ¬ c.fails ⟨consts, rows⟩
+  | .ext f consts => ∀ c, D.contract? f = some c → ∀ rows' : List Row, rows'.Perm rows → ¬ c.fails ⟨consts, rows'⟩
   | _ => True
 
 /-- 意味: ウィンドウ関数が失敗しないために、区画の引数の行について示すこと。 -/
@@ -1360,7 +1362,9 @@ def Rel.Risks (D : Decls) (w : World) (db : Database) : Rel → Choice → Site 
   | .table f consts q, ch, s, out =>
     let d := q.den w db (ch.kid 0) (s.at 0) out
     q.Risks D w db (ch.kid 0) (s.at 0) out ∧
-      ∀ c, D.contract? f = some c → (d.ok = true → ¬ c.fails ⟨consts, d.rows⟩) ∧ ∀ rows, fullRows? d.late = some rows → ¬ c.fails ⟨consts, rows⟩
+      ∀ c, D.contract? f = some c → 
+        (d.ok = true → ∀ rows : List Row, rows.Perm d.rows → ¬ c.fails ⟨consts, rows⟩) ∧
+        ∀ rows, fullRows? d.late = some rows → ∀ rows' : List Row, rows'.Perm rows → ¬ c.fails ⟨consts, rows'⟩
 
 theorem AggFn.Safe.errs (hw : w.Conforms D.contracts) {a : AggFn} {ts : List SqlType} {t : SqlType} (ha : a.type? D ts = some t)
     (s : Site) (ord : Shuffle Row) {rows : List Row} (h : ∀ r ∈ rows, r.Typed ts) (hs : a.Safe D rows) :
@@ -1379,10 +1383,10 @@ theorem AggFn.Safe.errs (hw : w.Conforms D.contracts) {a : AggFn} {ts : List Sql
         · rename_i ps r hform
           split at ha <;> cases ha
           rename_i hp; subst hp
-          have := D.answer hw hc s ⟨consts, rows⟩ ⟨‹consts.Typed c.consts›, by rw [hform]; exact h, by simp [hform, Form.oneRow]⟩
-          show SizeOnly (oneValue (w.ext s f ⟨consts, rows⟩)).errs
-          cases hu : w.ext s f ⟨consts, rows⟩ with
-          | error e => rw [hu] at this; exact absurd this.2 (hs c hc)
+          have := D.answer hw hc s ⟨consts, ord.run rows⟩ ⟨‹consts.Typed c.consts›, by rw [hform]; exact fun r hr => h r ((ord.perm rows).mem_iff.1 hr), by simp [hform, Form.oneRow]⟩
+          show SizeOnly (oneValue (w.ext s f ⟨consts, ord.run rows⟩)).errs
+          cases hu : w.ext s f ⟨consts, ord.run rows⟩ with
+          | error e => rw [hu] at this; exact absurd this.2 (hs c hc _ (ord.perm rows))
           | ok u =>
             rw [hu] at this
             have hs := this.1
@@ -1940,14 +1944,16 @@ theorem Rel.no_errors (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q :
           rename_i hform ha
           subst ha
           have ht := q.den_typed hw hdb hq (ch.kid 0) (s.at 0) ho
-          have key : ∀ i (t : List Row), (∀ r ∈ t, r.Typed ‹List SqlType›) → ¬ (‹Contract›).fails ⟨consts, t⟩ →
-              Den.extErrs (extRun w f consts s i t) = [] := by
+          have key : ∀ i (t : List Row), (∀ r ∈ t, r.Typed ‹List SqlType›) →
+              (∀ t' : List Row, t'.Perm t → ¬ (‹Contract›).fails ⟨consts, t'⟩) → Den.extErrs (tableRun w f consts ch s i t) = [] := by
             intro i t htt hnf
-            have := D.answer hw hc ((s.at 1).at i) ⟨consts, t⟩ ⟨‹consts.Typed _›, by rw [hform]; exact htt,
+            have hp := (ch.here.order i).perm t
+            have := D.answer hw hc ((s.at 1).at i) ⟨consts, (ch.here.order i).run t⟩ ⟨‹consts.Typed _›,
+              by rw [hform]; exact fun r hr => htt r (hp.mem_iff.1 hr),
               by simp [hform, Form.oneRow]⟩
-            unfold extRun
-            cases hu : w.ext ((s.at 1).at i) f ⟨consts, t⟩ with
-            | error e => rw [hu] at this; exact absurd this.2 hnf
+            unfold tableRun extRun
+            cases hu : w.ext ((s.at 1).at i) f ⟨consts, (ch.here.order i).run t⟩ with
+            | error e => rw [hu] at this; exact absurd this.2 (hnf _ hp)
             | ok u => rfl
           simp only [Rel.den, Den.table, List.append_eq_nil_iff] at hn ⊢
           refine ⟨⟨q.no_errors hw hdb hq _ _ ho hr.1 hn.left.left, ?_⟩, ?_⟩

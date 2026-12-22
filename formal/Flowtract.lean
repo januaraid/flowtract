@@ -47,6 +47,10 @@ import Flowtract.Pipeline
 import Flowtract.Pipeline.Inline
 import Flowtract.GoogleSql.Dml
 import Flowtract.GoogleSql.DmlEquiv
+import Flowtract.GoogleSql.Core.Closure
+import Flowtract.GoogleSql.Core.Lemmas
+import Flowtract.GoogleSql.Core.Order
+import Flowtract.GoogleSql.Core.Cases.ValidOrders
 import Flowtract.Obligation
 import Flowtract.Columns
 import Flowtract.Obligations
@@ -82,6 +86,14 @@ import Flowtract.GoogleSql.Resolved.Builtins
 import Flowtract.GoogleSql.Resolved.Rule
 import Flowtract.GoogleSql.Resolved.Read
 import Flowtract.GoogleSql.Tree.Examples
+import Flowtract.GoogleSql.Tree.Table
+import Flowtract.GoogleSql.Tree.Convert
+import Flowtract.GoogleSql.Tree.Clean
+import Flowtract.GoogleSql.Tree.Vary
+import Flowtract.GoogleSql.Tree.Doc
+import Flowtract.GoogleSql.Tree.CleanRows
+import Flowtract.GoogleSql.Tree.Realize
+import Flowtract.GoogleSql.Tree.DocClean
 import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Tree.Sem

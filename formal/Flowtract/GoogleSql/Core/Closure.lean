@@ -131,7 +131,7 @@ def run (E : RunWorld) (nodes : Closure) (target : String) (st : Nat → Step) (
     let s := runNodes E [] nodes st db
     match s.db target with
     | some t => ⟨t, s.ok, s.errs⟩
-    | none => noRun
+    | none => ⟨[], false, .unknownTable :: s.errs⟩
   else noRun
 
 /-- 意味: 許される結果。 -/
@@ -186,7 +186,7 @@ theorem run_good (st : Nat → Step) (h : (run E nodes target st db).errs = []) 
       · rename_i t ht
         simp only [ht] at h
         exact runNodes_good _ _ _ _ h
-      · rename_i ht; simp [ht, noRun] at h
+      · rename_i ht; simp [ht] at h
     · rename_i h2; simp [h2, noRun] at h
 
 /-- **How a requirement is proved, without a loss**: for all choices of the engine no error is
@@ -277,7 +277,7 @@ theorem holds_table (hv : nodes.all (·.2.isView) = false) (ht : hasTable nodes 
   unfold run
   simp only [hv, Bool.false_eq_true, ↓reduceIte, ht]
   cases (runNodes E [] nodes st db).db target with
-  | none => simp [noRun]
+  | none => simp
   | some t => simp
 
 /-- The target is a view over views. -/
@@ -348,7 +348,10 @@ theorem run_sized (st : Nat → Step) : Sized (sizes nodes target) (run E nodes 
     · simp only
       split
       · exact (runNodes_sized nodes [] st db).mono fun k hk => by simpa using hk
-      · exact .single nofun
+      · intro k hk
+        rcases List.mem_cons.1 hk with hk | hk
+        · cases hk
+        · simpa using runNodes_sized nodes [] st db k hk
     · exact .single nofun
 
 /-- **The generated premises are what is needed, and no more**: with the premises of the kinds

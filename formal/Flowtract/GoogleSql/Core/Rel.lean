@@ -39,8 +39,10 @@ columns of the outer row do not exist. Rows that cannot be computed yet are earl
 (`Den.settle`).
 
 **Choices of the engine** (`Choice`) are a tree that follows the plan: at every operator the
-order in which it sees some rows (ROW_NUMBER with ties, ANY_VALUE, LIMIT) and the part of the
-dropped rows that is still there. Everything is computed by the kernel for given choices; the
+order in which it sees its rows and the part of the dropped rows that is still there. Rows are
+a bag, so whatever depends on their order gets them in an order of its own choice: a scan,
+MIN and MAX (`0` and `-0`), ANY_VALUE, ARRAY_AGG, an external aggregate, window or table
+function, ROW_NUMBER with ties, LIMIT (`Core.Order`). Everything is computed by the kernel for given choices; the
 permitted outcomes are those of all choices.
 -/
 
@@ -428,19 +430,20 @@ def oneValue : Except Err Table → EDen
   | .ok _ => ⟨none, false, [.typeMismatch]⟩
   | .error _ => ⟨none, false, [.external]⟩
 
-/-- 意味: 集計関数の値。引数の行の並びに対して 1 つの値を返す。 -/
+/-- 意味: 集計関数の値。引数の行の集まりに対して 1 つの値を返す。行の順序で値が変わりうる関数は、エンジンの選ぶ
+順序 `ord` で行を見る。 -/
 def AggFn.run (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) : AggFn → EDen
   | .countStar => sizeDen .count rows.length
   | .count => sizeDen .count (nonNull (firstCol rows)).length
   | .countDistinct => sizeDen .count (nonNull (firstCol rows)).eraseDups.length
   | .sum => sumDen (firstCol rows)
-  | .min => .pure (extreme (fun a b => a.le b) (firstCol rows))
-  | .max => .pure (extreme (fun a b => b.le a) (firstCol rows))
+  | .min => .pure (extreme (fun a b => a.le b) (firstCol (ord.run rows)))
+  | .max => .pure (extreme (fun a b => b.le a) (firstCol (ord.run rows)))
   | .anyValue => .pure ((nonNull (firstCol (ord.run rows))).headD none)
   | .arrayAgg => if rows.isEmpty then .pure none
       else if InInt64 (firstCol (ord.run rows)).length then .pure (some (.arr (firstCol (ord.run rows))))
       else ⟨none, false, [.size .length]⟩
-  | .ext f consts => oneValue (w.ext s f ⟨consts, rows⟩)
+  | .ext f consts => oneValue (w.ext s f ⟨consts, ord.run rows⟩)
 
 /-- 意味: ウィンドウ関数の値。順に並べた区画の引数の行と、その中の位置に対して 1 つの値を返す。 -/
 def WinFn.run (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) (i : Nat) : WinFn → EDen
@@ -656,13 +659,17 @@ def winRun (w : World) (f : WinFn) (ch : Choice) (s : Site) (j : Nat) (rows : Li
 def extRun (w : World) (f : Callee) (consts : Row) (s : Site) (i : Nat) (rows : List Row) : Except Err Table :=
   w.ext ((s.at 1).at i) f ⟨consts, rows⟩
 
+/-- The outcome of a table function of a whole input: it sees the rows in some order. -/
+def tableRun (w : World) (f : Callee) (consts : Row) (ch : Choice) (s : Site) (i : Nat) (rows : List Row) : Except Err Table :=
+  extRun w f consts s i ((ch.here.order i).run rows)
+
 /-- **The meaning of a plan**: tables from `db`, choices from `ch`, `s` its place, `out` the
 row of the query outside.
 
 意味: 実行計画の意味。`db` のテーブル、エンジンの選択 `ch`、外側の問い合わせの行 `out` に対する計算の結果。 -/
 def Rel.den (w : World) (db : Database) : Rel → Choice → Site → Cells → Den
-  | .scan n, _, _, _ => match db n with
-    | some t => ⟨t, true, [], [], []⟩
+  | .scan n, ch, _, _ => match db n with
+    | some t => ⟨(ch.here.order 0).run t, true, [], [], []⟩
     | none => ⟨[], false, [.unknownTable], [], []⟩
   | .values _ rows, _, _, _ => ⟨rows, true, [], [], []⟩
   | .filter p q, ch, s, out => .filter (p.eval w.env out) ch.here.part (q.den w db (ch.kid 0) s out)
@@ -691,7 +698,7 @@ def Rel.den (w : World) (db : Database) : Rel → Choice → Site → Cells → 
   | .rowwise f consts n q, ch, s, out =>
     .rowwise n (fun i r => extRun w f consts s i [r]) ch.here.place (q.den w db (ch.kid 0) (s.at 0) out)
   | .table f consts q, ch, s, out =>
-    .table (extRun w f consts s) ch.here.place (q.den w db (ch.kid 0) (s.at 0) out)
+    .table (tableRun w f consts ch s) ch.here.place (q.den w db (ch.kid 0) (s.at 0) out)
 
 /-- **The meaning of a query** at the top of the node `node`: of its plan with every condition
 at its place. -/
