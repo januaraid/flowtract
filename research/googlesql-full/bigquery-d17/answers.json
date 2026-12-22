@@ -818,5 +818,74 @@
   "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT id, IF(x = 0, FALSE, DIV(10, x) NOT IN (SELECT y FROM u)) AS a FROM t;",
   "ok": false,
   "message": "Query error: division by zero: 10 / 0 at [1:86]"
+ },
+ "k01": {
+  "sql": "SELECT IFNULL(x, (SELECT q FROM UNNEST([1,2]) q)) AS v FROM UNNEST([5]) x;",
+  "ok": false,
+  "message": "Scalar subquery produced more than one element"
+ },
+ "k02": {
+  "sql": "SELECT x < 0 AND (SELECT q FROM UNNEST([1,2]) q) > 0 AS v FROM UNNEST([5]) x;",
+  "ok": false,
+  "message": "Scalar subquery produced more than one element"
+ },
+ "k03": {
+  "sql": "SELECT IF(x > 0, 0, (SELECT q FROM UNNEST([1,2]) q)) AS v FROM UNNEST([5]) x;",
+  "ok": false,
+  "message": "Scalar subquery produced more than one element"
+ },
+ "k04": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 5 AS x; CREATE TEMP TABLE w AS SELECT 1 AS q UNION ALL SELECT 2; SELECT IFNULL(x, (SELECT q FROM w)) AS v FROM t;",
+  "ok": true,
+  "rows": [
+   [
+    "5"
+   ]
+  ]
+ },
+ "k05": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 5 AS x; CREATE TEMP TABLE w AS SELECT 1 AS q UNION ALL SELECT 2; SELECT x < 0 AND (SELECT q FROM w) > 0 AS v FROM t;",
+  "ok": true,
+  "rows": [
+   [
+    false
+   ]
+  ]
+ },
+ "k06": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 5 AS x; CREATE TEMP TABLE w AS SELECT 1 AS q UNION ALL SELECT 2; SELECT IF(x > 0, 0, (SELECT q FROM w)) AS v FROM t;",
+  "ok": true,
+  "rows": [
+   [
+    "0"
+   ]
+  ]
+ },
+ "k07": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 5 AS x; CREATE TEMP TABLE w AS SELECT 1 AS q UNION ALL SELECT 2; SELECT COALESCE(x, (SELECT q FROM w)) AS v FROM t;",
+  "ok": true,
+  "rows": [
+   [
+    "5"
+   ]
+  ]
+ },
+ "k08": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 5 AS x; CREATE TEMP TABLE w AS SELECT 1 AS q UNION ALL SELECT 2; SELECT CASE WHEN x > 0 THEN 0 ELSE (SELECT q FROM w) END AS v FROM t;",
+  "ok": true,
+  "rows": [
+   [
+    "0"
+   ]
+  ]
+ },
+ "k09": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 5 AS x; CREATE TEMP TABLE w AS SELECT 1 AS q UNION ALL SELECT 2; SELECT x > 0 OR (SELECT q FROM w) > 0 AS v FROM t;",
+  "ok": true,
+  "rows": [
+   [
+    true
+   ]
+  ]
  }
 }
