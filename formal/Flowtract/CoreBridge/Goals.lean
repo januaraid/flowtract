@@ -15,7 +15,7 @@ are compared, with everything they quantify over (`goal_iff`):
   (`Core.Closure.holds_tables`), so nothing depends on them.
 * **every execution context** of the one-table model, and every world of the core.
 * **no premise about the environment** is generated: the old range measures no size
-  (`old_sizes`), so the goal of the core has no premise the goal of the one-table model had not.
+  (`Supported.plain`), so the goal of the core has no premise the goal of the one-table model had not.
 
 `Verify.runGoal` and `Verify.postGoal` together are one goal of the core. **They are compared
 under the same assumptions.** The product proves normal execution under all assumptions and a
