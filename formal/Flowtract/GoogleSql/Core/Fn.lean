@@ -374,7 +374,7 @@ theorem Fn.app_typed (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType} 
            | exact int64?_ok hw
            | exact float?_ok hw
            | exact date?_ok hw
-           | (cases hw; first | exact hasType_some.2 trivial | exact allHaveType_get hx ‹_›)
+           | (cases hw; first | exact hasType_some.2 trivial | exact allHaveType_get hx.2 ‹_›)
            | cases hw)
     | (obtain ⟨a, rfl, ha⟩ := typed_one ht
        refine strict1_typed ha h fun x w hx hw => ?_
@@ -452,5 +452,38 @@ theorem Fn.app_total (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType} 
                 | exact date?_total ⟨dateMin_le_truncMonth hx.1, Int.le_trans (truncMonth_le _) hx.2⟩
                 | (have := civil_range hx
                    exact int64?_total (by simp only [InInt64, int64Min, int64Max]; split <;> omega))))
+
+/-- The size a function measures.
+
+意味: 関数の結果が表す「大きさ」の種類。結果が INT64 に収まることを、環境の前提とする。 -/
+def Fn.measures : Fn → Option SizeKind
+  | .length | .arrayLength => some .length
+  | _ => none
+
+/-- Functions whose only possible error, on arguments of a signature, is a size beyond INT64. -/
+def Fn.static (f : Fn) : Bool := f.total || f.measures.isSome
+
+/-- Only a function that measures a size gives the error of a size. -/
+theorem Fn.app_size {env : Env} {f : Fn} {vs : List Value} {k : SizeKind} (h : f.app env vs = .error (.size k)) :
+    f.measures = some k := by
+  cases f <;> simp only [Fn.app, arith, cmp, intOp, strict1, strict2, int64?, date?, float?, size?] at h <;>
+    (repeat' split at h) <;> simp_all [Fn.measures]
+
+/-- A static function fails on arguments of a signature with the error of a size only. -/
+theorem Fn.app_static (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType} {u : SqlType} {e : Err}
+    (hs : f.sig ts = some u) (ht : Row.Typed vs ts) (hf : f.static = true) (h : f.app env vs = .error e) :
+    ∃ k, e = .size k := by
+  simp only [Fn.static, Bool.or_eq_true] at hf
+  rcases hf with hf | hf
+  · obtain ⟨v, hv⟩ := f.app_total env hs ht hf
+    rw [hv] at h; cases h
+  · cases f <;> simp only [Fn.measures, Option.isSome_none, Bool.false_eq_true] at hf <;>
+      unfold Fn.sig at hs <;> split at hs <;> simp_all <;> obtain ⟨a, rfl, ha⟩ := typed_one ht <;>
+      rcases ha.cases with rfl | ⟨x, rfl, hx⟩ <;> simp only [Fn.app, strict1] at h <;> try cases h
+    all_goals
+      cases x <;> simp only [Datum.HasType] at hx
+      simp only [size?] at h
+      split at h <;> cases h
+      exact ⟨_, rfl⟩
 
 end Flowtract.GoogleSql.Core

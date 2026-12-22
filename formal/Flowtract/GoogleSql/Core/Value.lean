@@ -176,7 +176,7 @@ def Value.str (s : String) : Value := some (.str s)
 
 mutual
 /-- 意味: NULL でない値が型を持つこと。数、日付、時刻は、型の表せる範囲にあることも含む。配列はどの要素も、
-STRUCT はどの欄も（個数も合わせて）、NULL か、その型の値である。 -/
+STRUCT はどの欄も（個数も合わせて）、NULL か、その型の値である。配列の長さは INT64 に収まる。 -/
 def Datum.HasType : Datum → SqlType → Prop
   | .bool _, .bool => True
   | .int i, .int64 => InInt64 i
@@ -185,7 +185,7 @@ def Datum.HasType : Datum → SqlType → Prop
   | .date d, .date => dateMin ≤ d ∧ d ≤ dateMax
   | .timestamp t, .timestamp => timestampMin ≤ t ∧ t ≤ timestampMax
   | .json _, .json => True
-  | .arr xs, .array t => Datum.AllHaveType xs t
+  | .arr xs, .array t => InInt64 xs.length ∧ Datum.AllHaveType xs t
   | .struct xs, .struct fs => Datum.FieldsHaveType xs (fs.map (·.2))
   | _, _ => False
 def Datum.OptHasType : Option Datum → SqlType → Prop
@@ -202,7 +202,7 @@ end
 
 mutual
 def Datum.decHasType : ∀ (d : Datum) (t : SqlType), Decidable (d.HasType t)
-  | .arr xs, .array t => by unfold Datum.HasType; exact Datum.decAllHaveType xs t
+  | .arr xs, .array t => by unfold Datum.HasType; exact @instDecidableAnd _ _ _ (Datum.decAllHaveType xs t)
   | .struct xs, .struct fs => by unfold Datum.HasType; exact Datum.decFieldsHaveType xs _
   | .bool _, t | .int _, t | .float _, t | .str _, t | .date _, t | .timestamp _, t | .json _, t => by
     cases t <;> unfold Datum.HasType <;> infer_instance
