@@ -1,6 +1,7 @@
 import Flowtract.Words
 import Flowtract.Words.EngineArtifact
 import Flowtract.Assess.Render
+import Flowtract.Effects
 
 /-! # Flowtract.Words.Assess — words for `flowtract assess`
 
@@ -49,7 +50,7 @@ reading_phrase asBaseSound {sha : ByteArray → String} (b : Base sha) : "{b}の
 reading_phrase asBaseNames {sha : ByteArray → String} (b : Base sha) : "{b}の、診断に現れるべきノードの名前の一覧"
   note "診断するノードと、成果物に欠陥のあるノード。" := b.names
 reading_phrase asWithoutDefects (i : Adapter.ReadInput) (r : Adapter.Reading) : "{r}から、欠陥のあるノードを除いた読み取り（受け取った成果物は{i}）" := withoutDefects i r
-reading_phrase asContentOf (r : Except String Adapter.Reading) : "{r}の内容" := contentOf r
+reading_phrase asContentOf (r : Except String Adapter.Reading) : "{r}から取り出した成果物の中身" := contentOf r
 reading_phrase asNamesApart (c : Adapter.Content) : "{c}のノードの、変換の結果での名前が互いに異なるかどうか" := namesApart c
 reading_noun asMemo {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool) :
   "1 回だけ変換したノードの表（始まりは{b}、送った要求は{asked}、答えは{pool}）" := Memo b asked pool
@@ -125,6 +126,100 @@ reading_phrase asParseSummaryFn : "集計の形を文字から読む関数" := C
 reading_phrase asSummaryText (f : Cli.Format) (form : Cli.SummaryForm) (s : Summary) : "{s}を形{form}、書式{f}で書いた文字" := summaryText f form s
 reading_phrase asDeliver {sha : ByteArray → String} (b : Base sha) (r : Assess.Result) : "{r}を渡す実行の終わり（始まりは{b}）" := deliver b r
 reading_phrase asRefusals (m : Proto.Msg) : "{m}について診断が集める、読み取りの拒否の一覧" := Walk.refusals m
+reading_phrase asTranslatorProgram : "SQL を形式モデルに変換するプログラム" := Effects.Program.translator
+reading_phrase asAnalyzerProgram : "GoogleSQL の解析器" := Effects.Program.analyzer
+reading_noun asDefect : "欠陥"
+  note "欠陥の種類と、その内容を述べた文の組。" := Defect
+reading_phrase asMissingSql : "コンパイル済みの SQL が無いこと" := Matter.missingSql
+reading_noun asPart : "ノードのどのクエリか"
+  note "作成、増分更新、完全再作成のどれか。" := Part
+reading_phrase asPartCreate : "作成のクエリ" := Part.create
+reading_phrase asPartsOf (n : Adapter.RawNode) : "{n}の診断するクエリの一覧（どのクエリかと SQL）" := partsOf n
+reading_phrase asBlank (s : String) : "{s}が空か、空白だけであるかどうか" := Adapter.blank s
+reading_phrase asEmptySql (c : Adapter.Content) : "{c}のうち、SQL が空か空白だけのノードと、その欠陥の一覧" := emptySql c
+reading_phrase asOfProblem (e : Adapter.AdapterError) : "読み取りの規則が見つけた問題{e}を、どのノードのどの欠陥かで表したもの" := ofProblem e
+reading_phrase asOfProblemFn : "読み取りの規則が見つけた問題を、どのノードのどの欠陥かで表す関数" := ofProblem
+reading_phrase asFoundIn (c : Adapter.Content) : "{c}に見つかった欠陥の一覧（ノードの名前と欠陥）"
+  note "循環は含まない。循環は、ノードごとに別に調べる。" := foundIn c
+reading_phrase asBlamed (c : Adapter.Content) (f : List (String × Defect)) (x : String) :
+  "{x}は、欠陥のあるノードか、依存の循環の上のノードか、そのようなノードに依存するノードである（内容は{c}、見つかった欠陥は{f}）" := Blamed c f x
+reading_phrase asSplitMk (c : Adapter.Content) (d : List (Adapter.RawNode × Defect × List Defect)) :
+  "欠陥の無い部分が{c}で、欠陥のあるノードの一覧が{d}である分け方" := Split.mk c d
+reading_phrase asBaseContent {sha : ByteArray → String} (b : Base sha) : "{b}の、欠陥を含む成果物の全体の内容" := b.content
+reading_phrase asBaseGiven {sha : ByteArray → String} (b : Base sha) : "{b}の、名前から成果物のノードを引く表" := b.given
+reading_phrase asBaseTarget {sha : ByteArray → String} (b : Base sha) : "{b}の、指定された対象" := b.target
+reading_phrase asBaseWantInc {sha : ByteArray → String} (b : Base sha) : "{b}で、増分更新のコンパイル結果が与えられたかどうか" := b.wantInc
+reading_phrase asBaseWantFr {sha : ByteArray → String} (b : Base sha) : "{b}で、完全再作成のコンパイル結果が与えられたかどうか" := b.wantFr
+reading_phrase asReachableFrom (next : String → List String) (fuel : Nat) (xs : List String) (seen : Std.HashSet String) :
+  "{xs}から、{next}を高々{fuel}段たどって着ける名前を、{seen}に加えた集まり" := reachable next fuel xs seen
+reading_phrase asReachableNodes (t : Nodes) (c : Adapter.Content) (x : String) :
+  "{x}と、そこから宣言された依存をたどって着けるノードの名前の一覧（内容は{c}、ノードを引く表は{t}）" := reachableNodes t c x
+reading_phrase asEmptySet : "空の集まり" := (∅ : Std.HashSet String)
+reading_phrase asSetContains (s : Std.HashSet String) (x : String) : "{x}が{s}にあるかどうか" := s.contains x
+reading_phrase asSetContainsFn (s : Std.HashSet String) : "名前が{s}にあるかどうかを答える関数" := s.contains
+reading_phrase asLook (t : Nodes) (x : String) : "{t}で{x}を引いた結果" := t.look x
+reading_phrase asIsNode (t : Nodes) (x : String) : "{t}が{x}をノードとして持つかどうか" := t.isNode x
+reading_phrase asIsNodeFn (t : Nodes) : "名前を{t}がノードとして持つかどうかを答える関数" := t.isNode
+reading_phrase asExternal (t : Nodes) (x : String) : "{x}が{t}で外部の入力であるかどうか" := t.external x
+reading_phrase asExternalFn (t : Nodes) : "名前が{t}で外部の入力であるかどうかを答える関数" := t.external
+reading_phrase asDepsOf (t : Nodes) (x : String) : "{t}での、{x}の宣言された依存先の一覧" := depsOf t x
+reading_phrase asDepsOfFn (t : Nodes) : "名前から、{t}での宣言された依存先の一覧を求める関数" := depsOf t
+reading_phrase asByName {α : Type} (f : α → String) (xs : List α) : "{xs}を、名前（{f}）で引く表"
+  note "同じ名前が複数あれば、並びで最初のもの。" := Lookup.byName f xs
+reading_phrase asClosureOk (deps : String → List String) (node ext : String → Bool) (t : String) (c : List String) :
+  "{c}が{t}の依存閉包として正しいかどうか（依存先は{deps}、ノードかは{node}、外部の入力かは{ext}）" := Lookup.closureOk deps node ext t c
+reading_phrase asNodeSort (r : NodeReport) : "{r}に書かれた、テーブルかビューかなどの別" := r.sort
+reading_phrase asSortTest : "テストかアサーション" := NodeSort.test
+reading_phrase asNodeClasses (r : NodeReport) : "{r}の、ノードとしての区分の一覧" := r.classes
+reading_phrase asNodeConverted (r : NodeReport) : "{r}のクエリがどれも変換できたかどうか"
+  note "クエリの無いノードでは「いいえ」。" := r.converted
+reading_phrase asNodeRemarks (r : NodeReport) : "{r}の補足の一覧"
+  note "妨げではなく、区分を決めない。" := r.remarks
+reading_phrase asTargetClosure (t : TargetReport) : "{t}の依存閉包のノードの名前の一覧" := t.closure
+reading_phrase asTargetOwn (t : TargetReport) : "{t}の、閉包の全体についての妨げの一覧" := t.own
+reading_phrase asTargetObstacles (t : TargetReport) : "{t}の、対象としての妨げの一覧" := t.obstacles
+reading_noun asLabel : "出力の項目の名前か決まった文" := Label
+reading_phrase asLabelDefects : "欠陥についての項目の名前" := Label.defects
+reading_phrase asLabelDefectsText : "欠陥があるあいだ成果物の全体が断られることを述べる、決まった文" := Label.defectsText
+reading_phrase asAtomLabel (l : Label) : "{l}を表す文字列" := Atom.label l
+reading_phrase asDocText (a : Atom) : "{a}だけの内容" := Doc.text a
+reading_phrase asDocObj (fs : List (Label × Doc)) : "項目{fs}からなる内容" := Doc.obj fs
+reading_noun asKept : "1 回だけ変換したノード"
+  note "要求と答え、変換の結果、解析器とのやりとりの識別値を持つ。" := Kept
+reading_phrase asKeptAsked (k : Kept) : "{k}の要求と答え" := k.asked
+reading_phrase asKeptOut (k : Kept) : "{k}の変換の結果" := k.out
+reading_phrase asKeptExchanges (k : Kept) : "{k}の解析器とのやりとりの一覧" := k.exchanges
+reading_phrase asKeep (sha : ByteArray → String) (ds : Proto.Descriptors) (pool : Pool) (c : Adapter.Content) (n : Adapter.RawNode) (ts : List Schema.Table) :
+  "{n}を、テーブル{ts}を渡して 1 回変換した結果（内容は{c}、答えは{pool}、記述子は{ds}、識別値の計算は{sha}）" := keep sha ds pool c n ts
+reading_phrase asFaithful (sha : ByteArray → String) (ds : Proto.Descriptors) (pool : Pool) (c : Adapter.Content) (m : Std.HashMap String Kept) :
+  "{m}のどの項目も、その名前のノードを変換したものである（内容は{c}、答えは{pool}、記述子は{ds}、識別値の計算は{sha}）" := Faithful sha ds pool c m
+reading_phrase asAnswersFor (pool : Pool) (c : List String) : "{c}のノードについての要求への答えを、{pool}から集めたもの" := answersFor pool c
+reading_phrase asNodeTables (src : String → Option Schema.Table) (m : Std.HashMap String Kept) (ds : List String) :
+  "依存先{ds}を解析するときに渡すテーブルの一覧（入力のテーブルは{src}、変換したノードは{m}）" := Assess.tablesOf src m ds
+reading_phrase asCertified (s : Shared) (m : Std.HashMap String Kept) (apart a b : Bool) (i : Translate.StepInput) (c : List String) :
+  "変換し直さない確認が、引き渡し{i}と依存閉包{c}について通るかどうか（{s}、変換したノードは{m}、名前が互いに異なるかは{apart}、増分更新の結果が与えられたかは{a}、完全再作成の結果が与えられたかは{b}）" := certified s m apart a b i c
+reading_phrase asStatic (s : Shared) (i : Translate.StepInput) : "{s}を使って、引き渡し{i}の、解析器に聞く前の確認を行った結果" := static s i
+reading_phrase asSameWants (i : Adapter.ReadInput) (a b : Bool) :
+  "{i}が、増分更新の結果の有無{a}と完全再作成の結果の有無{b}に合うかどうか" := sameWants i a b
+reading_phrase asReadInputOf (i : Translate.StepInput) : "引き渡し{i}が read に渡すもの" := readInputOf i
+reading_phrase asSharedDescriptors (s : Shared) : "{s}の、記述子を読んだ結果" := s.descriptors
+reading_phrase asMentionedNode (m : Translate.Mentioned) : "{m}に対応するノード" := m.node
+reading_phrase asMentionedSql (m : Translate.Mentioned) : "{m}の SQL" := m.sql
+reading_phrase asProgressMk (d : List Translate.NodeOut) (n : List Translate.Request) (x : List Translate.Exchange) :
+  "変換できたノードが{d}、まだ答えの無い要求が{n}、やりとりが{x}である進み具合" := Translate.Progress.mk d n x
+reading_phrase asProgressDone (p : Translate.Progress) : "{p}の、変換できたノードの一覧" := p.done
+reading_phrase asProgressNeeded (p : Translate.Progress) : "{p}の、まだ答えの無い要求の一覧" := p.needed
+reading_phrase asProgressExchanges (p : Translate.Progress) : "{p}の、やりとりの一覧" := p.exchanges
+reading_noun asReply : "解析器の 1 回の呼び出しの結果"
+  note "状態と内容、またはトラップ。" := Translate.Reply
+reading_phrase asResponseMk (id : String) (r : Translate.Reply) : "識別名{id}の要求への答え{r}" := Translate.Response.mk id r
+reading_phrase asNamesId (n : String) : "{n}の SQL が挙げるテーブルを聞く要求の識別名" := Translate.namesId n
+reading_phrase asStaticSources (s : Translate.Static) : "{s}の、入力のテーブルの一覧" := s.sources
+reading_phrase asStaticSqls (s : Translate.Static) : "{s}の、閉包のノードとその SQL の一覧" := s.sqls
+reading_phrase asStaticTr (s : Translate.Static) : "{s}の、読み取りが示す対象" := s.tr
+reading_phrase asTranslationExchanges (t : Translate.Translation) : "{t}の、解析器とのやりとりの一覧" := t.exchanges
+reading_phrase asFinish (i : Translate.StepInput) (s : Translate.Static) (p : Translate.Progress) :
+  "引き渡し{i}の変換を、{s}と{p}から仕上げた結果" := Translate.finish i s p
 reading_names Flowtract.Assess.result_inRange_translates : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "s" => "途中の状態", "t" => "対象の診断", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果"
 reading_names Flowtract.Assess.inRange_translates : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "memo" => "変換済みのノードの表", "reports" => "各ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "C" => "依存閉包", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果"
 reading_names Flowtract.Assess.attempt_eq : "sha" => "SHA-256の計算", "i" => "共通の引き渡し", "j" => "各対象の引き渡し", "wantInc" => "増分更新の結果の有無", "wantFr" => "完全再作成の結果の有無"
@@ -143,5 +238,14 @@ reading_names Flowtract.Assess.toJson_fixed : "d" => "出力の内容"
 reading_names Flowtract.Assess.deliver_summary : "sha" => "SHA-256の計算", "b" => "診断の始まり", "r" => "診断の結果", "form" => "集計の形"
 reading_names Flowtract.Assess.deliver_exit : "sha" => "SHA-256の計算", "b" => "診断の始まり", "r" => "診断の結果"
 reading_names Flowtract.Assess.presence_countFree : "s" => "集計"
+reading_names Flowtract.Assess.every_node_reported : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "到達した組", "r" => "診断の結果", "n" => "ノード", "t" => "指定された対象"
+reading_names Flowtract.Assess.Base.content : "sha" => "SHA-256の計算"
+reading_names Flowtract.Assess.defects_announced : "sha" => "SHA-256の計算", "b" => "診断の始まり", "r" => "診断の結果", "form" => "集計の形", "fields" => "出力の項目"
+reading_names Flowtract.Assess.split_blame : "e" => "成果物の内容", "x" => "ノードの名前"
+reading_names Flowtract.Assess.reachableNodes : "fuel" => "たどる段数の上限", "seen" => "着けた名前の集まり"
+reading_names Flowtract.Assess.answersFor : "pool" => "解析器の答え", "id" => "要求の識別名", "reply" => "答え"
+reading_names Flowtract.Assess.Faithful : "sha" => "SHA-256の計算", "ds" => "記述子", "pool" => "解析器の答え", "kept" => "変換したノードの表"
+reading_names Flowtract.Assess.certified : "apart" => "名前の重複の無さ", "kept" => "変換したノードの表", "ks" => "変換したノード", "source" => "入力のテーブルの表", "st" => "解析前の確認の結果", "wantInc" => "増分更新の結果の有無", "wantFr" => "完全再作成の結果の有無"
+reading_names Flowtract.Assess.certified_attempt : "sha" => "SHA-256の計算", "ds" => "記述子", "pool" => "解析器の答え", "kept" => "変換したノードの表", "reading" => "読み取り", "wantInc" => "増分更新の結果の有無", "wantFr" => "完全再作成の結果の有無"
 
 end Flowtract.Words

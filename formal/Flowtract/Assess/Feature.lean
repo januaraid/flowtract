@@ -270,7 +270,9 @@ def name : Feature → String
 
 /-- 意味: SQL を書く人が使う言葉（決まった対応表 `plainWords` にあれば）。 -/
 def words : Feature → Option String
-  | .construct w => GoogleSql.plainWords.lookup ("resolved_" ++ w.text ++ "_node")
+  | .construct w =>
+    if w.text = "pseudo_column" then some "_PARTITIONTIME, _PARTITIONDATE, _TABLE_SUFFIX or _FILE_NAME"
+    else GoogleSql.plainWords.lookup ("resolved_" ++ w.text ++ "_node")
   | .operator w => GoogleSql.plainWords.lookup ("GoogleSQL:$" ++ w.text)
   | .type w => if w.text = "ENUM" then some "a keyword as an argument, such as the date part DAY" else none
   | .signatureOption _ => some "a property of the signature of a function the query calls"

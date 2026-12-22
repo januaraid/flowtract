@@ -22,13 +22,14 @@
 //! message says how to install the toolchain (exit code 5, a problem of the environment).
 //!
 //! **A toolchain that is not installed yet** (`fetch_if_missing`). The operations that start `lake` in the Lean
-//! project anyway (`verify`, `check`, `instruct`, `translate`) first start `lake --version` for the toolchain
+//! project anyway (`verify`, `check`, `instruct`, `translate`, and `assess` with `--project`) first start `lake --version` for the toolchain
 //! above: an elan on `PATH` then fetches it, as it does for every project that names a toolchain for the first
 //! time, so that a fresh clone needs no step of its own. It runs under the limits of the command line, as a part
 //! of the run. Whether the command line is right is judged by a Lean program, which cannot run before: so a
 //! fetch is made only if `--project` names a directory with a `flowtract.toml`, and another mistake in the
 //! command line is reported after it. If the toolchain is still missing afterwards, the run ends with what the
-//! started program said. `read`, `docs` and `import-bq-schema` start nothing through elan and fetch nothing:
+//! started program said. `read`, `docs`, `import-bq-schema` and `assess` without
+//! `--project` start nothing through elan and fetch nothing:
 //! `docs` names the toolchain to the programs it starts as `LEAN_SYSROOT` (`as_sysroot`), so that they do not
 //! ask a `lean` for it, which could make elan fetch the toolchain the project names; and where `docs --results`
 //! needs the answer of `lake`, it starts the `lake` that lies in the toolchain above (`own_lake`), and none if

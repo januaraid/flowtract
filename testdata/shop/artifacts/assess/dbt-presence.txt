@@ -22,9 +22,6 @@ features:
   - update method without a formal meaning
       class: unsupported feature
       blocking: true
-  - logical view not checked for failures of its query
-      class: cannot be determined
-      blocking: true
   - construct aggregate_function_call
       inSql: an aggregate function
       blocking: false

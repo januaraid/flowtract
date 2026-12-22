@@ -4,7 +4,7 @@ Read: dataform 3.2.1, 7 table, 3 view, 9 incremental table, 1 materialized view,
 
 Final tables (17 of 21 tables and views):
   flowtract-fixture.mart.orders_current — unsupported feature [1 node(s) with obstacles, of 1 in its closure]
-  flowtract-fixture.mart.daily_revenue_mv — unsupported feature + cannot be determined [2 node(s) with obstacles, of 3 in its closure]
+  flowtract-fixture.mart.daily_revenue_mv — unsupported feature [2 node(s) with obstacles, of 3 in its closure]
   flowtract-fixture.mart.disabled_table — unsupported feature [1 node(s) with obstacles, of 1 in its closure]
   flowtract-fixture.mart.events_incremental_ops — unsupported feature + cannot be determined [1 node(s) with obstacles, of 1 in its closure]
   flowtract-fixture.mart.events_insert_overwrite — unsupported feature [1 node(s) with obstacles, of 1 in its closure]
@@ -12,13 +12,13 @@ Final tables (17 of 21 tables and views):
   flowtract-fixture.mart.events_partitioned — unsupported feature [1 node(s) with obstacles, of 1 in its closure]
   flowtract-fixture.mart.events_protected — unsupported feature [1 node(s) with obstacles, of 1 in its closure]
   flowtract-fixture.mart.jit_event_summary — unsupported feature [2 node(s) with obstacles, of 2 in its closure]
-  flowtract-fixture.mart.js_defined_table — unsupported feature + cannot be determined [1 node(s) with obstacles, of 2 in its closure]
+  flowtract-fixture.mart.js_defined_table — unsupported feature [1 node(s) with obstacles, of 2 in its closure]
   flowtract-fixture.mart.orders_with_ops — unsupported feature + cannot be determined [1 node(s) with obstacles, of 1 in its closure]
-  flowtract-fixture.mart.order_ids_seen — unsupported feature + cannot be determined [2 node(s) with obstacles, of 2 in its closure]
+  flowtract-fixture.mart.order_ids_seen — unsupported feature [2 node(s) with obstacles, of 2 in its closure]
   flowtract-fixture.mart.shipped_events — unsupported feature [1 node(s) with obstacles, of 2 in its closure]
   flowtract-fixture.mart.daily_revenue_ambiguous — unsupported feature + cannot be determined [2 node(s) with obstacles, of 3 in its closure]
-  flowtract-fixture.mart.customer_revenue — unsupported feature + cannot be determined [2 node(s) with obstacles, of 3 in its closure]
-  flowtract-fixture.mart.daily_revenue — unsupported feature + cannot be determined [2 node(s) with obstacles, of 2 in its closure]
+  flowtract-fixture.mart.customer_revenue — unsupported feature [2 node(s) with obstacles, of 3 in its closure]
+  flowtract-fixture.mart.daily_revenue — unsupported feature [2 node(s) with obstacles, of 2 in its closure]
   flowtract-fixture.mart.event_type_counts — unsupported feature [2 node(s) with obstacles, of 2 in its closure]
     flowtract-fixture.mart.daily_revenue_ambiguous: logical view over a table: outside the supported range: flowtract-fixture.mart.daily_revenue_ambiguous: view over a table: the target is a logical view and its closure contains the table flowtract-fixture.mart.valid_orders: what such a view shows depends on the inputs at the time the table was last run and on the inputs at the time the view is read; this meaning over two input states is not supported
 
@@ -32,8 +32,6 @@ What stands in the way (feature — class — nodes, final tables):
   update method without a formal meaning — unsupported feature — 1, 1
       in flowtract-fixture.mart.events_insert_overwrite
   logical view over a table — unsupported feature — 0, 1
-  logical view not checked for failures of its query — cannot be determined — 3, 6
-      in flowtract-fixture.staging.stg_customers, flowtract-fixture.staging.stg_orders, flowtract-fixture.mart.daily_revenue_ambiguous
   construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature — 9, 9
       in flowtract-fixture.mart.orders_current, flowtract-fixture.staging.order_events_log, flowtract-fixture.mart.daily_revenue_mv, flowtract-fixture.mart.events_protected, flowtract-fixture.mart.daily_revenue_ambiguous, …
   construct join_scan (JOIN, or several tables in FROM) — unsupported feature — 3, 3
@@ -110,16 +108,16 @@ Used by the queries (feature — nodes):
 Nodes:
   flowtract-fixture.mart.valid_orders (table) — within the technical range
       depends on flowtract-fixture.raw.orders
-  flowtract-fixture.staging.stg_customers (view) — unsupported feature + cannot be determined
+  flowtract-fixture.staging.stg_customers (view) — unsupported feature
       depends on flowtract-fixture.raw.customers
-      logical view not checked for failures of its query — cannot be determined [conversion]: whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it
       type STRING — unsupported feature [conversion]: column country of table flowtract-fixture.raw.customers has type STRING, which has no value semantics, and the statement outputs it
-  flowtract-fixture.staging.stg_orders (view) — unsupported feature + cannot be determined
+      besides: whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it
+  flowtract-fixture.staging.stg_orders (view) — unsupported feature
       depends on flowtract-fixture.raw.orders
-      logical view not checked for failures of its query — cannot be determined [conversion]: whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it
       type DATE — unsupported feature [analysis]: an expression of type DATE, which has no value semantics
       function DATE — unsupported feature [analysis]: function GoogleSQL:date (signature number 1271) with signature (with types without a rule) has no entry in the function registry
       type TIMESTAMP — unsupported feature [analysis]: an expression of type TIMESTAMP, which has no value semantics
+      besides: whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it
   flowtract-fixture.mart.disabled_table (table) — unsupported feature
       depends on flowtract-fixture.raw.orders
       setting disabled — unsupported feature [artifact]: disabled: true
@@ -218,11 +216,11 @@ Nodes:
       kind of node without a formal meaning — unsupported feature [artifact]: node kind: operation
   flowtract-fixture.mart.daily_revenue_ambiguous (view) — unsupported feature + cannot be determined
       depends on flowtract-fixture.mart.valid_orders, flowtract-fixture.staging.stg_orders
-      logical view not checked for failures of its query — cannot be determined [conversion]: whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it
       statement rejected by the analyzer — cannot be determined [analysis]: outside the supported range: flowtract-fixture.mart.daily_revenue_ambiguous: statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept): Column name amount_cents is ambiguous [at 5:7]
       function SUM — unsupported feature [syntaxOnly]: in the words of the SQL; no rule exists for it
       construct join_scan (JOIN, or several tables in FROM) — unsupported feature [syntaxOnly]: in the words of the SQL; no rule exists for it
       construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [syntaxOnly]: in the words of the SQL; no rule exists for it
+      besides: whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it
   flowtract-fixture.mart.customer_revenue (table) — unsupported feature
       depends on flowtract-fixture.staging.stg_customers, flowtract-fixture.mart.valid_orders
       construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [analysis]: the analyzer's answer has a node of kind resolved_aggregate_scan_base_node (in SQL: GROUP BY, DISTINCT or an aggregate function), in googlesql.AnyResolvedScanProto, for which no rule exists
@@ -266,6 +264,7 @@ How to read this:
   * Basis provisional: from an analysis in which a function the analyzer does not know was declared provisionally, with any arguments and an assumed result type: what depends on that type, the output columns among it, is not known, and what was not found is not excluded. It is done for the diagnosis only, to see what stands around the call, and never puts a table within the range. For a table function this is not possible: beyond the words of the SQL nothing of that statement is known.
   * A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Obstacles of such a statement can be missing from the list.
   * Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.
-  * Tests and assertions create no table; their SQL is not analysed, and they count neither as final tables nor among the nodes of a feature. A dependency on one only orders the execution. The code of a Python model is no SQL and is not looked at.
+  * Tests and assertions create no table; their SQL is not analysed, and they count neither as final tables nor among the nodes of a feature, except for a defect of the artifact, which is named for them too. A dependency on one only orders the execution. The code of a Python model is no SQL and is not looked at.
+  * What stands behind "besides" (remarks) is no obstacle of its own and decides no class: it can become one when the listed obstacles are gone.
   * The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read); whether they are the ones that matter is for the people who own the pipeline.
   * The JSON form (--format json) has the used features, columns and closures per node and table. For a summary without names: --summary counts or --summary presence.

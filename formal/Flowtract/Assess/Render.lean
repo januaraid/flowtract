@@ -36,7 +36,8 @@ def notes : List String :=
       Basis.text .provisional ++ ". It is done for the diagnosis only, to see what stands around the call, and never puts a table within the range. For a table function this is not possible: beyond the words of the SQL nothing of that statement is known.",
     "A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Obstacles of such a statement can be missing from the list.",
     "Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.",
-    "Tests and assertions create no table; their SQL is not analysed, and they count neither as final tables nor among the nodes of a feature. A dependency on one only orders the execution. The code of a Python model is no SQL and is not looked at.",
+    "Tests and assertions create no table; their SQL is not analysed, and they count neither as final tables nor among the nodes of a feature, except for a defect of the artifact, which is named for them too. A dependency on one only orders the execution. The code of a Python model is no SQL and is not looked at.",
+    "What stands behind \"besides\" (remarks) is no obstacle of its own and decides no class: it can become one when the listed obstacles are gone.",
     "The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read); whether they are the ones that matter is for the people who own the pipeline." ]
 
 def frameworkName : Cli.Framework → String
@@ -62,14 +63,14 @@ def columnJson (c : Schema.Column) : Json :=
 
 def nodeJson (r : NodeReport) : Json :=
   .obj [("name", .str r.name), ("kind", .str r.kind), ("sort", .str r.sort.name),
-    ("dependencies", strs r.deps), ("classes", classesJson (if r.sort = .test then [] else r.classes)),
+    ("dependencies", strs r.deps), ("classes", classesJson r.countedClasses),
     ("queries", .arr (r.parts.map fun p =>
       .obj [("query", .str p.part.word), ("basis", .str p.basis.word), ("reads", strs p.reads),
         ("uses", strs (p.used.map Feature.name)), ("converted", .bool p.converted)])),
     ("columns", match r.table with
       | some t => .arr (t.columns.map columnJson)
       | none => .null),
-    ("obstacles", .arr (r.obstacles.map obstacleJson))]
+    ("obstacles", .arr (r.obstacles.map obstacleJson)), ("remarks", .arr (r.remarks.map obstacleJson))]
 
 def targetJson (t : TargetReport) : Json :=
   .obj [("name", .str t.name), ("kind", .str t.sort.name), ("final", .bool t.final),
@@ -129,7 +130,10 @@ def text {sha : ByteArray → String} (b : Base sha) (r : Result) : String :=
   let blocking := s.features.filter fun c => 0 < c.blocked + c.finals
   let used := s.features.filter fun c => 0 < c.using_
   let nodesWith (f : Feature) : List String :=
-    (r.nodes.filter fun n => n.sort != .test && n.obstacles.any (·.feature == f)).map (·.name)
+    (r.nodes.filter fun n => n.counted.any (·.feature == f)).map (·.name)
+  let line (o : Obstacle) : String :=
+    featureText o.feature ++ " — " ++ o.cls.name ++ " [" ++ o.basis.word ++
+      (match o.part with | some .create | none => "" | some p => ", " ++ p.word ++ " query") ++ "]: " ++ oneLine o.detail
   let ls : List String :=
     [deliveredMessage, "",
       "Read: " ++ frameworkName b.reading.extraction.framework ++ " " ++ oneLine b.reading.extraction.producer.2 ++ ", " ++
@@ -160,12 +164,11 @@ def text {sha : ByteArray → String} (b : Base sha) (r : Result) : String :=
     ["", "Nodes:"] ++
     r.nodes.flatMap (fun n =>
       ["  " ++ oneLine n.name ++ " (" ++ n.sort.name ++ ") — " ++
-        (if n.sort = .test then "not analysed: a test creates no table" else classesText n.classes)] ++
-      (if n.sort = .test then [] else
-        (if n.deps.isEmpty then [] else ["      depends on " ++ oneLine (", ".intercalate n.deps)]) ++
-        n.obstacles.map fun o =>
-        "      " ++ featureText o.feature ++ " — " ++ o.cls.name ++ " [" ++ o.basis.word ++
-          (match o.part with | some .create | none => "" | some p => ", " ++ p.word ++ " query") ++ "]: " ++ oneLine o.detail)) ++
+        (if n.counted.isEmpty && n.sort = .test then "not analysed: a test creates no table" else classesText n.countedClasses)] ++
+      (if n.deps.isEmpty || n.sort = .test && n.counted.isEmpty then [] else
+        ["      depends on " ++ oneLine (", ".intercalate n.deps)]) ++
+      (n.counted.map fun o => "      " ++ line o) ++
+      n.remarks.map fun o => "      besides: " ++ oneLine o.detail) ++
     (if b.reading.warnings.isEmpty then [] else
       ["", "Warnings of the reading (to be confirmed outside Flowtract):"] ++
         b.reading.warnings.map fun w => "  " ++ oneLine (w.code ++ ": " ++ w.subject ++ ": " ++ w.confirm)) ++

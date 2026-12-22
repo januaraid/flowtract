@@ -39,8 +39,6 @@ What stands in the way (feature — class — nodes, final tables):
   update method without a formal meaning — unsupported feature — 1, 1
       in flowtract-fixture.mart.events_insert_overwrite
   logical view over a table — unsupported feature — 0, 1
-  logical view not checked for failures of its query — cannot be determined — 3, 6
-      in flowtract-fixture.staging.stg_customers, flowtract-fixture.staging.stg_orders, flowtract-fixture.mart.daily_revenue_ambiguous
   construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature — 5, 5
       in flowtract-fixture.mart.daily_revenue_mv, flowtract-fixture.mart.daily_revenue_ambiguous, flowtract-fixture.mart.customer_revenue, flowtract-fixture.mart.daily_revenue, flowtract-fixture.mart.event_type_counts
   construct join_scan (JOIN, or several tables in FROM) — unsupported feature — 3, 3
@@ -108,13 +106,13 @@ Nodes:
       function MAX — unsupported feature [syntaxOnly, incremental query]: in the words of the SQL; no rule exists for it
   flowtract-fixture.staging.stg_customers (view) — cannot be determined
       depends on flowtract-fixture.raw.customers
-      logical view not checked for failures of its query — cannot be determined [conversion]: whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.customers is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
+      besides: whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it
   flowtract-fixture.staging.stg_orders (view) — unsupported feature + cannot be determined
       depends on flowtract-fixture.raw.orders
-      logical view not checked for failures of its query — cannot be determined [conversion]: whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it
       schema of an external input table not given — cannot be determined [artifact]: the schema of the external input table flowtract-fixture.raw.orders is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)
       function DATE — unsupported feature [syntaxOnly]: in the words of the SQL; no rule exists for it
+      besides: whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it
   flowtract-fixture.mart.daily_revenue_mv (materialized view) — unsupported feature + cannot be determined
       depends on flowtract-fixture.mart.valid_orders, flowtract-fixture.staging.stg_orders
       kind of node without a formal meaning — unsupported feature [artifact]: node kind: materialized view
@@ -206,12 +204,12 @@ Nodes:
       function MAX — unsupported feature [syntaxOnly, incremental query]: in the words of the SQL; no rule exists for it
   flowtract-fixture.mart.daily_revenue_ambiguous (view) — unsupported feature + cannot be determined
       depends on flowtract-fixture.mart.valid_orders, flowtract-fixture.staging.stg_orders
-      logical view not checked for failures of its query — cannot be determined [conversion]: whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it
       output columns of an upstream node not known — cannot be determined [analysis]: the columns of flowtract-fixture.mart.valid_orders, which this query reads, are not known, because that node could not be analysed
       output columns of an upstream node not known — cannot be determined [analysis]: the columns of flowtract-fixture.staging.stg_orders, which this query reads, are not known, because that node could not be analysed
       function SUM — unsupported feature [syntaxOnly]: in the words of the SQL; no rule exists for it
       construct join_scan (JOIN, or several tables in FROM) — unsupported feature [syntaxOnly]: in the words of the SQL; no rule exists for it
       construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [syntaxOnly]: in the words of the SQL; no rule exists for it
+      besides: whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it
   flowtract-fixture.mart.customer_revenue (table) — unsupported feature + cannot be determined
       depends on flowtract-fixture.staging.stg_customers, flowtract-fixture.mart.valid_orders
       output columns of an upstream node not known — cannot be determined [analysis]: the columns of flowtract-fixture.staging.stg_customers, which this query reads, are not known, because that node could not be analysed
@@ -238,6 +236,7 @@ How to read this:
   * Basis provisional: from an analysis in which a function the analyzer does not know was declared provisionally, with any arguments and an assumed result type: what depends on that type, the output columns among it, is not known, and what was not found is not excluded. It is done for the diagnosis only, to see what stands around the call, and never puts a table within the range. For a table function this is not possible: beyond the words of the SQL nothing of that statement is known.
   * A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Obstacles of such a statement can be missing from the list.
   * Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.
-  * Tests and assertions create no table; their SQL is not analysed, and they count neither as final tables nor among the nodes of a feature. A dependency on one only orders the execution. The code of a Python model is no SQL and is not looked at.
+  * Tests and assertions create no table; their SQL is not analysed, and they count neither as final tables nor among the nodes of a feature, except for a defect of the artifact, which is named for them too. A dependency on one only orders the execution. The code of a Python model is no SQL and is not looked at.
+  * What stands behind "besides" (remarks) is no obstacle of its own and decides no class: it can become one when the listed obstacles are gone.
   * The final tables are the tables and views no other table or view of the project reads, as far as the SQL shows it (where it does not, every declared dependency counts as read); whether they are the ones that matter is for the people who own the pipeline.
   * The JSON form (--format json) has the used features, columns and closures per node and table. For a summary without names: --summary counts or --summary presence.

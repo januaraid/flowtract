@@ -312,6 +312,53 @@ def main(argv):
                 code, _, _ = product.run("translate", [*options, "--project", project])
                 check(code == (4 if fails else 0), f"{sql} as a view: translate ends with {code}")
 
+        print("== a defect outside the closure of the target, in an assertion")
+        compiled = json.loads((real / "dataform" / "compile.json").read_text(encoding="utf-8"))
+        assertion = compiled["assertions"][0]
+        assertion["dependencyTargets"] = [*assertion.get("dependencyTargets", []), {"database": "flowtract-fixture", "schema": "mart", "name": "nothing_here"}]
+        name_ = ".".join(assertion["target"][k] for k in ("database", "schema", "name"))
+        file.write_text(json.dumps(compiled), encoding="utf-8")
+        o = ["--framework", "dataform", *AXES, "--compiled", file, "--metadata", metadata]
+        node = next(n for n in json.loads(delivered([*o, "--format", "json"], "assertion"))["nodes"] if n["name"] == name_)
+        check(node["classes"] == ["defectiveInput"] and any("nothing_here" in x["detail"] for x in node["obstacles"]), f"a defective assertion: {node['classes']} {node['obstacles']}")
+        text = delivered(o, "assertion, text")
+        check(re.search(re.escape(name_) + r" \([a-z ]+\) — defective input\n(.*\n)*?.*nothing_here", text), "a defective assertion: the text does not say what is wrong with it")
+        summary = json.loads(delivered([*o, "--summary", "counts", "--format", "json"], "assertion, summary"))
+        check(summary["defectiveNodes"] == 1 and any(f.get("class") == "defective input" and f["nodesBlocked"] == 1 for f in summary["features"]), f"a defective assertion: not counted in the summary ({summary['defectiveNodes']}, {[f for f in summary['features'] if f.get('class') == 'defective input']})")
+        for form in ("counts", "presence"):
+            summary = json.loads(delivered([*o, "--target", "flowtract-fixture.mart.valid_orders", "--summary", form, "--format", "json"], "defect elsewhere"))
+            check("refuse the whole artifact" in summary.get("defects", ""), f"a defect outside the closure of the target: the summary ({form}) does not say that translate refuses the artifact")
+
+        print("== metadata as BigQuery writes it, and names that only look public")
+        compiled = json.loads((real / "dataform" / "compile.json").read_text(encoding="utf-8"))
+        target = next(t for t in compiled["tables"] if t["target"]["name"] == "valid_orders")
+        rows = json.loads(metadata.read_text(encoding="utf-8"))
+        orders = [x for x in rows if x["table_name"] == "orders"]
+        others = [x for x in rows if x["table_name"] != "orders"]
+        spread = [{**x, "ordinal_position": str(2 * int(x["ordinal_position"]))} for x in orders]
+        hidden = {**orders[0], "column_name": "_PARTITIONTIME", "ordinal_position": None, "is_nullable": "YES", "data_type": "TIMESTAMP"}
+        changed = Path(tmp) / "changed.json"
+        def diagnosed(sql, table_rows, what):
+            target["query"] = sql
+            file.write_text(json.dumps(compiled), encoding="utf-8")
+            changed.write_text(json.dumps([*others, *table_rows]), encoding="utf-8")
+            document = json.loads(delivered(["--framework", "dataform", *AXES, "--compiled", file, "--metadata", changed, "--target", "flowtract-fixture.mart.valid_orders", "--format", "json"], what))
+            return document, next(n for n in document["nodes"] if n["name"].endswith(".valid_orders"))
+        _, node = diagnosed(f"SELECT order_id FROM {source}", [*spread, hidden], "gaps and a hidden column")
+        check(node["classes"] == [RANGE], f"gaps between the positions and a hidden column: {node['classes']} {node['obstacles']}")
+        _, node = diagnosed(f"SELECT * FROM {source}", [*spread, hidden], "SELECT * over a hidden column")
+        check([c["name"] for c in node["columns"] or []] == [x["column_name"] for x in sorted(orders, key=lambda x: int(x["ordinal_position"]))], f"SELECT * over a hidden column: {node['columns']}")
+        _, node = diagnosed(f"SELECT order_id FROM {source} WHERE _PARTITIONTIME IS NULL", [*spread, hidden], "a pseudo column that is read")
+        check(any(x["feature"] == "construct pseudo_column" for x in node["obstacles"]) and RANGE not in node["classes"], f"a pseudo column that is read: {node['obstacles']}")
+        document, _ = diagnosed(f"SELECT order_id FROM {source}", [*orders, {**orders[0], "column_name": "twice"}], "a repeated position")
+        check(any("given twice" in x["reason"] for x in document["metadataNotUsed"]["refused"]), f"a repeated position: {document['metadataNotUsed']}")
+        _, node = diagnosed(f"SELECT `ABS `(order_id) AS a FROM {source}", orders, "a name with a blank")
+        check(not any(x["feature"] == "function ABS" for x in node["obstacles"]) and any("function" in x["feature"] for x in node["obstacles"]), f"a quoted name with a blank is taken for a public one: {node['obstacles']}")
+        broken_compile = json.loads((real / "dataform" / "compile-with-errors.json").read_text(encoding="utf-8"))
+        file.write_text(json.dumps(broken_compile), encoding="utf-8")
+        code, _, err = product.run("assess", ["--framework", "dataform", *AXES, "--compiled", file])
+        check(code == 3 and "definitions/mart/broken_ref.sqlx" in err and "reports no error" in err, f"errors of the compiler: exit {code}: {err[:300]}")
+
         print("== ends that are no diagnosis")
         base = projects["dataform"][0]
         broken = Path(tmp) / "broken.json"

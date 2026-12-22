@@ -302,6 +302,8 @@ structure NodeReport where
   parts : List PartReport
   /-- Obstacles that belong to no single query. -/
   own : List Obstacle
+  /-- What is said besides: it is no obstacle and decides no class. -/
+  remarks : List Obstacle := []
   /-- The table its readers are analysed against. -/
   table : Option Schema.Table
 
@@ -311,6 +313,15 @@ def NodeReport.obstacles (r : NodeReport) : List Obstacle := r.own ++ r.parts.fl
 def NodeReport.converted (r : NodeReport) : Bool := !r.parts.isEmpty && r.parts.all (·.converted)
 
 def NodeReport.classes (r : NodeReport) : List Class := classesOf r.converted r.obstacles
+
+/-- 意味: ノードについて数え、示す妨げ。テストとアサーションは、テーブルを作らず、解析しないので、成果物の欠陥
+だけを示す。 -/
+def NodeReport.counted (r : NodeReport) : List Obstacle :=
+  if r.sort = .test then r.obstacles.filter (·.cls == .defectiveInput) else r.obstacles
+
+/-- 意味: ノードについて示す区分。欠陥の無いテストとアサーションには、区分が無い。 -/
+def NodeReport.countedClasses (r : NodeReport) : List Class :=
+  if r.sort = .test then (r.counted.map (·.cls)).eraseDups else r.classes
 
 /-- 意味: ノードのクエリが読むテーブルがすべて分かっているか。解析器がテーブルの名前を挙げられなかった
 クエリがあれば偽。 -/
@@ -338,13 +349,14 @@ answer comes from the rules themselves: a scan and an expression of that kind ar
 
 意味: 字面から見つけたものに、変換の規則が無いか。構文は、その種類の走査と式を読み取りの規則に当てて
 確かめ、関数と演算子は、意味を定めている組み込み関数の表を引く。型の変換（`cast`）は、解析器が取り除く
-ことがあるので、無いとは言わない。型と、解析器の木に現れない書き方についても言わない。 -/
+ことがあるので、無いとは言わない。型と、解析器の木に現れない書き方についても言わない。疑似列は、宣言に書く
+場所が無いので、必ず断られる。 -/
 def withoutRule (f : Feature) : Bool :=
   match f with
   | .construct w =>
     let refuses (rule : Proto.Msg → Bool) (type : String) : Bool :=
       ["_node", "_base_node"].all fun e => rule (.mk type [("resolved_" ++ w.text ++ e, [.msg (.mk "" [])])])
-    w.text != "cast" && constructNames.contains w.text &&
+    w.text == "pseudo_column" || w.text != "cast" && constructNames.contains w.text &&
       refuses (fun m => match (GoogleSql.Resolved.scanRule 1).parse m with | .error (.node _ _) => true | _ => false)
         GoogleSql.Resolved.anyScanT &&
       refuses (fun m => match (GoogleSql.Resolved.exprRule [] 1).parse m with | .error (.node _ _) => true | _ => false)
@@ -371,11 +383,18 @@ def unanalysed (part : Part) (sql : String) (reads : List String) (why : List Ob
 意味: 「関数が見つからない」という解析器のメッセージに書かれた、関数の名前。ほかのメッセージでは
 「なし」。 -/
 def notFound? (message : String) : Option String :=
+  -- a name in back quotes can hold blanks
+  let rec name (quoted : Bool) : List Char → List Char
+    | [] => []
+    | c :: cs =>
+      if c == '`' then c :: name (!quoted) cs
+      else if !quoted && (c == ' ' || c == ';') then []
+      else c :: name quoted cs
   let rec go : List Char → Option (List Char)
     | [] => none
     | c :: cs =>
       match Feature.after? "unction not found: " (String.ofList (c :: cs)) with
-      | some rest => some (rest.toList.takeWhile fun x => x != ' ' && x != ';')
+      | some rest => some (name false rest.toList)
       | none => go cs
   (go message.toList).map String.ofList
 
@@ -645,36 +664,54 @@ def viewNotChecked : Obstacle :=
   ⟨.matter .viewNotChecked, none, .conversion,
     "whether the query of this logical view can fail on some input was not checked, because the query was not converted; a view whose query can fail is refused together with every table that depends on it"⟩
 
-/-- 意味: 論理ビューの作成のクエリが変換できなかったなら、`viewNotChecked`。 -/
+/-- 意味: 論理ビューの作成のクエリが変換できなかったなら、`viewNotChecked`。そのビューに別の妨げ `found` があれば、
+断られる理由はそれで足りており、これは妨げではなく補足として示す。 -/
 def viewUnchecked (n : RawNode) (parts : List PartReport) : List Obstacle :=
   if n.kind == .view && !parts.any fun q => q.part == .create && q.converted then [viewNotChecked] else []
 
 /-- 意味: 診断したクエリから、ノードの診断を組み立てる。 -/
 def assemble (p : Project) (n : RawNode) (parts : List PartReport) : NodeReport :=
   let sort := NodeSort.of n.kind
-  let own := artifactObstacles n ++ dependencyObstacles p n parts ++ viewUnchecked n parts
+  let found := artifactObstacles n ++ dependencyObstacles p n parts
+  let unchecked := viewUnchecked n parts
+  let alone := (found ++ parts.flatMap (·.obstacles)).isEmpty
   let derived := (parts.find? (·.part == .create)).bind (·.columns)
-  { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, parts, own
+  { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, parts
+    own := if alone then found ++ unchecked else found
+    remarks := if alone then [] else unchecked
     table := match derived.filter fun t => Schema.wellFormed [t] with
       | some t => some t
       | none => p.nodeMetadata[n.name]? }
 
-/-- 題名: 変換できなかった論理ビューには、「失敗しうるかを確かめていない」という項目が必ず付く
+/-- 題名: 変換できなかった論理ビューには、「失敗しうるかを確かめていない」ことが必ず示される。補足として示すのは、別の妨げがあるときだけである
 
 変数:
-* `p`、`n`、`parts` — 診断の対象、ノード、そのクエリの診断 -/
+* `n` — 論理ビューのノード
+* `parts` — そのクエリの診断。作成のクエリは変換できていない -/
 theorem view_checked_or_said (p : Project) (n : RawNode) (parts : List PartReport) (hv : n.kind = .view)
     (h : ∀ q ∈ parts, q.part = .create → q.converted = false) :
-    viewNotChecked ∈ (assemble p n parts).obstacles := by
+    viewNotChecked ∈ (assemble p n parts).obstacles ∨
+      viewNotChecked ∈ (assemble p n parts).remarks ∧ (assemble p n parts).obstacles ≠ [] := by
   have hu : (parts.any fun q => q.part == .create && q.converted) = false := by
     rw [List.any_eq_false]
     intro q hq hc
     rw [Bool.and_eq_true, beq_iff_eq] at hc
     rw [h q hq hc.1] at hc
     cases hc.2
-  refine List.mem_append_left _ (List.mem_append_right _ ?_)
-  unfold viewUnchecked
-  simp [hv, hu]
+  have hw : viewUnchecked n parts = [viewNotChecked] := by simp [viewUnchecked, hv, hu]
+  unfold assemble NodeReport.obstacles
+  dsimp only
+  rw [hw]
+  by_cases ha : (artifactObstacles n ++ dependencyObstacles p n parts ++ parts.flatMap (·.obstacles)).isEmpty = true
+  · left
+    rw [ha]
+    simp
+  · right
+    rw [Bool.not_eq_true] at ha
+    rw [ha]
+    refine ⟨by simp, fun he => ?_⟩
+    rw [show (artifactObstacles n ++ dependencyObstacles p n parts ++ parts.flatMap (·.obstacles)) = [] by simpa using he] at ha
+    cases ha
 
 /-- 意味: ノード 1 つの診断。作成のクエリを先に診断し、増分クエリには、その出力の列を持つ、更新前の
 テーブルを渡す。 -/

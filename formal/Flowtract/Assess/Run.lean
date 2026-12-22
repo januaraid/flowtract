@@ -106,6 +106,13 @@ def withoutDefects (i : ReadInput) (r : Adapter.Reading) : Adapter.Reading :=
     extraction := { r.extraction with content := parts.healthy }
     malformed := if r.malformed.isEmpty then [] else r.malformed.filter fun m => !(emptySqlMessages i).contains m }
 
+/-- 意味: 名前 `x` のノードと、宣言された依存をたどって着けるノードの全体（成果物の順）。循環や、
+存在しない依存先があってもよい。 -/
+def reachableNodes (t : Nodes) (e : Content) (x : String) : List String :=
+  let fuel := (e.nodes.map fun n => n.declaredDeps.length + 1).sum + 1
+  let seen := reachable (fun n => ((t.look n).map (·.declaredDeps)).getD []) fuel [x] ∅
+  e.names.eraseDups.filter seen.contains
+
 /-- What a run knows before it asks the analyzer anything.
 
 意味: 解析器に聞く前に決まるもの。呼び出し、`translate` への引き渡しのひな形（対象と答えが空のもの）、
@@ -132,19 +139,16 @@ structure Base (sha : ByteArray → String) where
   given : Nodes
   target : Option String
   schemaUse : SchemaUse
+  /-- Every node of the artifact is to be reported: each one, or each one the named target reaches. -/
+  covers : ∀ n ∈ reading.extraction.content.nodes,
+    (∀ t, target = some t → n.name ∈ reachableNodes given reading.extraction.content t) →
+      n.name ∈ nodes.map (·.name) ∨ n.name ∈ defective.map (·.name)
 
 /-- 意味: 読み取った内容の全体（欠陥のあるノードも含む）。 -/
 def Base.content {sha : ByteArray → String} (b : Base sha) : Content := b.reading.extraction.content
 
 /-- 意味: 成果物に、欠陥のあるノードが無いか。 -/
 def Base.sound {sha : ByteArray → String} (b : Base sha) : Bool := (split b.content).defective.isEmpty
-
-/-- 意味: 名前 `x` のノードと、宣言された依存をたどって着けるノードの全体（成果物の順）。循環や、
-存在しない依存先があってもよい。 -/
-def reachableNodes (t : Nodes) (e : Content) (x : String) : List String :=
-  let fuel := (e.nodes.map fun n => n.declaredDeps.length + 1).sum + 1
-  let seen := reachable (fun n => ((t.look n).map (·.declaredDeps)).getD []) fuel [x] ∅
-  e.names.eraseDups.filter seen.contains
 
 /-- 意味: メタデータのテーブルを、宣言の無い入力テーブルのスキーマとして加える。宣言が優先する。同じ
 テーブルが 2 度あれば、同じ内容なら 1 つとし、違えばあとのものを使わずに理由を残す。 -/
@@ -172,6 +176,33 @@ def addMetadata (content : Content) (declared : List Schema.Table) (m : Metadata
 /-- 意味: スキーマの文書と、その識別値（`translate` が確かめるもの）。 -/
 def schemaDocument (sha : ByteArray → String) (tables : List Schema.Table) : Json × String :=
   (Schema.toJson tables, sha ((Schema.toJson tables).render ++ "\n").toUTF8)
+
+theorem healthy_covers (i : ReadInput) (r : Adapter.Reading) (n : RawNode) (hn : n ∈ r.extraction.content.nodes) :
+    n.name ∈ (withoutDefects i r).extraction.content.names ∨
+      n.name ∈ (split r.extraction.content).defective.map (·.1.name) := by
+  unfold withoutDefects
+  dsimp only
+  split
+  · exact Or.inl (List.mem_map_of_mem hn)
+  · exact split_complete _ n hn
+
+theorem order_covers {sha : ByteArray → String} {t : StepInput} {h : Adapter.Reading} {S : List String}
+    (ho : (Shared.build sha t (.ok h)).order = some S) (l : List String) {x : String} (hl : x ∈ S → x ∈ l)
+    (hx : x ∈ h.extraction.content.names) :
+    x ∈ (l.filterMap (Shared.build sha t (.ok h)).nodes.look).map (·.name) := by
+  obtain ⟨n, hn, rfl⟩ := List.mem_map.1 hx
+  have hS := (Adapter.dependencyOrder_sound _ S ho).1 n hn
+  have hlook : (Shared.build sha t (.ok h)).nodes.look n.name = h.extraction.content.nodes.find? (·.name == n.name) :=
+    congrFun (Nodes.of_look _) n.name
+  cases hf : h.extraction.content.nodes.find? (·.name == n.name) with
+  | none => exact absurd (beq_self_eq_true n.name) (List.find?_eq_none.1 hf n hn)
+  | some m =>
+    exact List.mem_map.2 ⟨m, List.mem_filterMap.2 ⟨n.name, hl hS, hlook.trans hf⟩, by simpa using List.find?_some hf⟩
+
+theorem named (metadata : Std.HashMap String Schema.Table) {l : List (RawNode × Defect × List Defect)} {x : String}
+    (h : x ∈ l.map (·.1.name)) : x ∈ (l.map (defectiveReport metadata)).map (·.name) := by
+  rw [List.map_map]
+  exact h
 
 /-- **The beginning of a diagnosis**: everything that can end the run before the analyzer is
 asked.
@@ -233,7 +264,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
               let template : StepInput := { bare with schemas := doc, schemasSha256 := digest }
               let healthy := withoutDefects read reading
               let shared := Shared.build sha template (.ok healthy)
-              match shared.order, hd : shared.descriptors with
+              match ho : shared.order, hd : shared.descriptors with
               | some order, .ok descriptors =>
                 let project : Project :=
                   { content, look := shared.nodes.look, order, descriptors
@@ -242,12 +273,16 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                     graph := { nodes := content.nodes.map (Adapter.RawNode.toNode (fun _ => []) fun _ => "")
                                sources := content.sources } }
                 let done (names : List String) (defective : List (RawNode × Defect × List Defect))
-                    (target : Option String) : M (Base sha) :=
+                    (target : Option String)
+                    (covers : ∀ n ∈ all.nodes, (∀ t, target = some t → n.name ∈ reachableNodes given all t) →
+                      n.name ∈ (names.filterMap shared.nodes.look).map (·.name) ∨
+                        n.name ∈ (defective.map (defectiveReport nodeMetadata)).map (·.name)) : M (Base sha) :=
                   .ok { inv, template, wantInc, wantFr, reading, recognised := hr, healthy, healthy_eq := rfl, shared, shared_eq := rfl, project
                         descriptors_eq := hd, nodes := names.filterMap shared.nodes.look
-                        defective := defective.map (defectiveReport nodeMetadata), given, target, schemaUse }
+                        defective := defective.map (defectiveReport nodeMetadata), given, target, schemaUse, covers }
                 match inv.get .target with
-                | none => done order parts.defective none
+                | none => done order parts.defective none fun n hn _ =>
+                    (healthy_covers read reading n hn).imp (fun h => order_covers ho order id h) (named nodeMetadata)
                 | some t =>
                   match (all.candidates t).eraseDups with
                   | [] =>
@@ -256,6 +291,13 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                     if given.isNode x then
                       let inside := Lookup.setOf (reachableNodes given all x)
                       done (order.filter inside.contains) (parts.defective.filter fun d => inside.contains d.1.name) (some x)
+                        fun n hn hr =>
+                          have hin : inside.contains n.name = true :=
+                            (Lookup.setOf_contains _ _).trans (List.contains_iff_mem.2 (hr x rfl))
+                          (healthy_covers read reading n hn).imp
+                            (fun h => order_covers ho _ (fun hS => List.mem_filter.2 ⟨hS, hin⟩) h)
+                            fun h => named nodeMetadata (let ⟨d, hd, he⟩ := List.mem_map.1 h
+                              List.mem_map.2 ⟨d, List.mem_filter.2 ⟨hd, by rw [he]; exact hin⟩, he⟩)
                     else Translate.stopInput ("target " ++ x ++ " is a declared source, not a node of the pipeline")
                   | cs => Translate.stopInput ("target " ++ t ++ " is ambiguous: " ++ ", ".intercalate cs)
               | none, _ => Translate.stopFailed "the nodes could not be ordered by their dependencies"
@@ -711,5 +753,21 @@ theorem all_nodes_reported {sha : ByteArray → String} (b : Base sha) (x : Sess
       · exact ⟨ih.1, fun r hr => by cases hr⟩
       · exact advance_covers ⟨ih.1.1, ih.1.2⟩
   exact key.2 r hr
+
+/-- 題名: 成果物のどのノードも、渡された診断に現れる。対象を指定したときは、対象とその依存先のすべてが現れる
+
+**Every node of the artifact is reported**: diagnosed, or named with its defect. With a named target,
+every node the target reaches by declared dependencies.
+
+変数:
+* `b` — 診断の始まりで決まったもの
+* `x` — やりとりを重ねて到達した状態
+* `r` — 渡された結果
+* `n` — 成果物のノードの一つ -/
+theorem every_node_reported {sha : ByteArray → String} (b : Base sha) (x : Session sha × Turn)
+    (h : Reachable b x) (r : Result) (hr : x.2 = .done r) (n : RawNode) (hn : n ∈ b.content.nodes)
+    (ht : ∀ t, b.target = some t → n.name ∈ reachableNodes b.given b.content t) :
+    n.name ∈ r.nodes.map (·.name) :=
+  all_nodes_reported b x h r hr n.name (List.mem_append.2 (b.covers n hn ht))
 
 end Flowtract.Assess

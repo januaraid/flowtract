@@ -4010,7 +4010,7 @@ def requirements : List Entry := [
         "成果物の読み取り（REQ-05）、解析器、変換（REQ-07）が置く信頼境界は、診断にもそのまま当てはまる。",
         "Rust のシェルが、解析器の答えと診断の出力を、変えずに運ぶこと。"]] },
     guarantees := [
-      { title := "「範囲内」と診断した対象は、translate が実際に変換を渡す対象である",
+      { title := "「範囲内」と診断した対象は、translate が実際に変換を渡す対象である。成果物に欠陥があるときは、欠陥のあるノードを除いた成果物についてそう言える",
         description := {
           summary := "診断は、対応している機能の別の一覧で判断しない。translate と同じ変換を実際に行い、渡されたときだけ「範囲内」とする。成果物に欠陥のあるノードが無ければ、translate が断る対象を「範囲内」と示すことは無い。"
           scene := some {
@@ -4020,9 +4020,10 @@ def requirements : List Entry := [
           technical := "命題は、同じ成果物、同じスキーマ、この実行で得た解析器の答えを使った translate についてのものである。1 つのプロジェクトの多くの対象を診断するために、共通の部分を 1 回だけ計算する変換を使う。それが translate の変換と等しいことも証明している。各ノードの変換は 1 回だけ行い、対象ごとに、閉包のノードの変換が組み合わさることを確かめる。それで足りることも証明している。"
           limits := "成果物に欠陥のあるノードがあるときは、それらを除いた成果物の変換についての保証になる。translate は、欠陥が直るまでその成果物を断る。メタデータのファイルで与えたスキーマは、translate と verify では使えない。同じ列を Lean で宣言してから使う。" },
         statements := [``Flowtract.Assess.result_inRange_translates, ``Flowtract.Assess.attempt_eq] },
-      { title := "妨げが 1 つでもある対象は「範囲内」にならず、見つけた妨げの区分はどれも表示される",
+      { title := "妨げが 1 つでもある対象は「範囲内」にならず、テーブルやビューを作るノードに見つけた妨げの区分は、どれも表示される",
         description := {
-          summary := "依存閉包の中のどのノードの妨げも、対象の区分に現れる。1 つの妨げがほかの妨げを隠さない。閉包の全体についての確認も、ほかの妨げがあるからといって省かれない。論理ビューがテーブルを読んでいないかは必ず調べ、論理ビューのクエリが失敗しうるかを確かめられなかったときは、そのことを 1 つの項目として挙げる。"
+          summary := "依存閉包の中のどのノードの妨げも、対象の区分に現れる。1 つの妨げがほかの妨げを隠さない。閉包の全体についての確認も、ほかの妨げがあるからといって省かれない。論理ビューがテーブルを読んでいないかは必ず調べ、論理ビューのクエリが失敗しうるかを確かめられなかったときは、そのことを 1 つの項目として挙げる。そのビューに別の妨げもあるときは、区分を決めない補足として示す。"
+          limits := "テストとアサーションはテーブルを作らず、解析もしない。その妨げは対象の区分に入れない。成果物の欠陥だけは、テストとアサーションについても、ノードと欠陥を示し、集計に数える。"
           scene := some {
             who := "対応範囲に入るように SQL を直そうとしている開発者"
             situation := "あるテーブルに、対応していない関数と、スキーマの分からない入力の両方がある"
@@ -4048,7 +4049,7 @@ def requirements : List Entry := [
             who := "数百のテーブルを持つプロジェクトの担当者"
             situation := "診断の件数を見て、導入の範囲を見積もっている"
             wants := "数えられていないテーブルが無いと分かったうえで、件数を使う" } },
-        statements := [``Flowtract.Assess.all_nodes_reported] },
+        statements := [``Flowtract.Assess.every_node_reported] },
       { title := "集計には、決まった語彙と件数のほかは何も入らない",
         description := {
           summary := "SQL、プロジェクトやテーブルや列の名前、利用者が定義した関数やモデルの名前、リテラル、コメント、パス、解析器のメッセージは、あとから消すのではなく、初めから入りようがない。集計の値の型に、文字を入れる場所が無い。"
@@ -4088,16 +4089,17 @@ def requirements : List Entry := [
               how := "scripts/check_assess.py が、実行中のプログラムの接続を調べる（有限回の確認である）。--project を指定し、Lean のツールチェーンが入っていないときは、その取得のために elan が起動する。これは環境の準備で、診断には含まれない" }]
           notFormal := "通信をしないことは、製品のシェルと、起動するプログラムの作りについての条件である。起動するプログラムの一覧は REQ-30、通信の規則は REQ-20 が述べる。" },
         statements := [] },
-      { title := "成果物の一部のノードに欠陥があっても、診断は止まらず、欠陥のあるノードをそうと示し、残りのノードを診断する",
+      { title := "成果物の一部のノードに欠陥があっても、診断は止まらない。欠陥があるか、欠陥のあるノードに依存するノードだけをそうと示し、残りのノードを診断する",
         description := {
-          summary := "SQL の無いテーブル、宣言に無い依存先、名前の重複、依存の循環があるノードと、それに依存するノードを、「成果物の欠陥」として挙げる。それらが「範囲内」になることは無い。"
+          summary := "SQL の無いテーブル、宣言に無い依存先、名前の重複、依存の循環があるノードと、それに依存するノードを、「成果物の欠陥」として挙げる。それらが「範囲内」になることは無い。成果物のどこかに欠陥があれば、対象を 1 つに絞った集計でも、成果物の全体が断られることを述べる。"
           scene := some {
             who := "長く保守されてきたプロジェクトを初めて診断する担当者"
             situation := "使われなくなった 1 つのテーブルの依存先が、すでに消されている"
             wants := "その 1 つのために診断全体が失敗せず、直すべきテーブルと、ほかの数百のテーブルの状態の両方を知る" }
           limits := "何を欠陥とするかは、read の規則と同じである。成果物の全体が読めないときや、欠陥のあるノードを除いても欠陥が残るときは、診断を渡さない。" },
-        statements := [``Flowtract.Assess.split_complete, ``Flowtract.Assess.defective_not_inRange] }],
+        statements := [``Flowtract.Assess.split_blame, ``Flowtract.Assess.split_complete, ``Flowtract.Assess.defective_not_inRange,
+          ``Flowtract.Assess.defects_announced] }],
     theorems := [``Flowtract.Assess.inRange_translates, ``Flowtract.Assess.classesOf_ne_nil, ``Flowtract.Assess.certified_attempt,
-      ``Flowtract.Assess.split_clean] }]
+      ``Flowtract.Assess.split_clean, ``Flowtract.Assess.all_nodes_reported] }]
 
 end Flowtract.Traceability

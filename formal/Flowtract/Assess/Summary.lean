@@ -22,7 +22,8 @@ open Flowtract.Adapter (Json)
 /-! ## What is counted -/
 
 /-- 意味: 1 つの機能についての件数。使っているノード、そのうち字面だけから分かったもの、妨げになって
-いるノード、その妨げを依存閉包に含む最終テーブル。ノードの件数に、テストとアサーションは入れない。 -/
+いるノード、その妨げを依存閉包に含む最終テーブル。ノードの件数に、テストとアサーションは入れない。ただし、成果物の
+欠陥については入れる。 -/
 structure FeatureCount where
   feature : Feature
   using_ : Nat
@@ -38,7 +39,9 @@ structure Summary where
   /-- Whether one target was named, or the whole project was diagnosed. -/
   oneTarget : Bool
   nodes : List (NodeSort × Nat)
-  /-- Nodes with a defect in the artifact, and nodes that depend on one. -/
+  /-- Whether no node of the artifact has a defect, those outside the closure of a named target included. -/
+  sound : Bool
+  /-- Of the diagnosed nodes: those with a defect in the artifact, and those that depend on one. -/
   defective : Nat
   externalInputs : Nat
   externalInputsWithoutSchema : Nat
@@ -85,14 +88,15 @@ def withoutSchema {sha : ByteArray → String} (b : Base sha) (r : Result) : Lis
   let read := readTables r
   (externalInputs b).filter fun s => read.contains s && !b.project.schemas.contains s
 
-/-- 意味: 診断の結果を集計する。テストは、テーブルを作らないので、妨げの件数に入れない。 -/
+/-- 意味: 診断の結果を集計する。テストとアサーションは、テーブルを作らないので、成果物の欠陥のほかは、妨げの件数に
+入れない。 -/
 def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary :=
   let nodes := r.nodes.filter (·.sort != .test)
   let finals := summarised b r
   let used := tally (nodes.flatMap (·.used))
   let syn := tally (nodes.flatMap fun n =>
     ((n.parts.filter (·.basis == .syntaxOnly)).flatMap (·.used)).eraseDups)
-  let blocked := tally (nodes.flatMap fun n => (n.obstacles.map (·.feature)).eraseDups)
+  let blocked := tally (r.nodes.flatMap fun n => (n.counted.map (·.feature)).eraseDups)
   let sets := finals.map fun t => (t.obstacles.map (·.feature)).eraseDups
   let blockedFinals := tally sets.flatten
   let inputs := externalInputs b
@@ -102,6 +106,7 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
       match (r.nodes.filter (·.sort == s)).length with
       | 0 => none
       | n => some (s, n)
+    sound := b.sound
     defective := b.defective.length
     externalInputs := inputs.length
     externalInputsWithoutSchema := (withoutSchema b r).length
@@ -176,7 +181,7 @@ def Label.text : Label → String
   | .blocking => "blocking"
   | .counted => "counted"
   | .countedText =>
-    "nodes: every node, tests and assertions among them. features: nodes without tests and assertions, whose SQL is not analysed. tables: every table and view. finalTables: the tables and views no other table or view reads, or the one target. externalInputs, withoutSchema: declared inputs, and those a query reads and no schema is known of."
+    "nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. A name that is given to several nodes counts once there. tables: every table and view. finalTables: the tables and views no other table or view reads, or the one target. externalInputs, withoutSchema: declared inputs, and those a query reads and no schema is known of."
   | .defectiveNodes => "defectiveNodes"
   | .defects => "defects"
   | .defectsText =>
@@ -222,7 +227,7 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
     [(.schema, l .schemaValue), (.message, l .messageText), (.decision, l .decisionText),
       (.verification, l .none_),
       (.framework, l (match s.framework with | .dataform => .dataform | .dbt => .dbt))] ++
-      (if 0 < s.defective then [(.defects, l .defectsText)] else [])
+      (if s.sound then [] else [(.defects, l .defectsText)])
   match form with
   | .presence =>
     .obj (head ++ [(.features, .arr (s.features.map fun c =>
@@ -540,9 +545,24 @@ theorem presence_countFree (s : Summary) : (s.doc .presence).countFree = true :=
       rw [List.map_cons, Doc.listFree, ih, Bool.and_true]
       cases hw : c.feature.words <;> by_cases hb : 0 < c.blocked + c.finals <;> simp [hb] <;> rfl
   unfold Summary.doc
-  by_cases hd : 0 < s.defective <;>
-    simp only [hd, ↓reduceIte, List.cons_append, List.nil_append, Doc.countFree, Doc.fieldsFree, Bool.true_and,
+  cases hd : s.sound <;>
+    simp only [↓reduceIte, Bool.false_eq_true, List.cons_append, List.nil_append, Doc.countFree, Doc.fieldsFree, Bool.true_and,
       Bool.and_true] <;>
     exact h s.features
+
+/-- 題名: 成果物のどこかに欠陥があれば、どの集計にも、成果物の全体が断られることが必ず書かれる
+
+**A defect anywhere in the artifact is announced**, also when it lies outside the closure of the named
+target: `translate` refuses the whole artifact until it is repaired.
+
+変数:
+* `b`、`r` — 診断の始まりで決まったものと、結果
+* `form` — 集計の形 -/
+theorem defects_announced {sha : ByteArray → String} (b : Base sha) (r : Result) (form : Cli.SummaryForm)
+    (h : b.sound = false) :
+    ∃ fields, (summarise b r).doc form = .obj fields ∧ (.defects, .text (.label .defectsText)) ∈ fields := by
+  have hs : (summarise b r).sound = false := h
+  unfold Summary.doc
+  cases form <;> refine ⟨_, rfl, ?_⟩ <;> simp [hs]
 
 end Flowtract.Assess

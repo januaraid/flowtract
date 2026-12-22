@@ -132,6 +132,7 @@ def keyword (w : String) (next : Option Tok) : List Feature :=
   | "SYSTEM_TIME" => [construct "for_system_time_expr"]
   | "DECLARE" | "BEGIN" | "CALL" | "EXECUTE" => [construct "script"]
   | "FUNCTION" => [construct "create_function"]
+  | "_PARTITIONTIME" | "_PARTITIONDATE" | "_TABLE_SUFFIX" | "_FILE_NAME" => [construct "pseudo_column"]
   | "CASE" => [Feature.ofAnalyzerFunction
       (if next? ["WHEN"] then "GoogleSQL:$case_no_value" else "GoogleSQL:$case_with_value")]
   | "LIKE" => [Feature.ofAnalyzerFunction "GoogleSQL:$like"]

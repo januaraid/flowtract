@@ -231,10 +231,10 @@ def typeNames : List String :=
 
 /-- 意味: `constructNames` に加えて数える構文の名前（解析器のノードの種類ではなく、項目や、字面から
 見分けるもの）。例: `for_system_time_expr` は `FOR SYSTEM_TIME AS OF`、`script` は複数の文からなる
-スクリプト。 -/
+スクリプト、`pseudo_column` は `_PARTITIONTIME` のような、宣言に現れない列。 -/
 def extraConstructNames : List String :=
   ["for_system_time_expr", "hint_list", "collation_name", "script", "create_function", "pipe_syntax", "qualify",
-    "having"]
+    "having", "pseudo_column"]
 
 /-- 意味: 解析器の答えの中の、関数のシグネチャとその引数の「選択肢」の名前（メッセージ
 `FunctionArgumentTypeOptionsProto` と `FunctionSignatureOptionsProto` のフィールド）。変換は、規則の無い
