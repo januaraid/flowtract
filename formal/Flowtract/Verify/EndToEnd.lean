@@ -61,6 +61,46 @@ structure Setting (T : Delivered) (all : List GoogleSql.Core.Contract) (E : RunW
   world : E.Conforms ((modelOf T).contractsOf all)
   sizes : ∀ E', E.Varies E' → ∀ st, ∀ k ∈ Closure.sizes T.closure T.target, Closure.SizeFits E' T.closure T.target F.kept st k
 
+/-- 意味: 1 つの入力と実行の状況について、形式モデルのどの実行にも、起こりうるエラーが無いこと。`E'` は、同じ呼び出しに、`E` と同じ
+ノードのどこかでの答えを返す世界。
+
+例: `100 / amount` を計算する SQL なら、金額が 0 の行が無い入力。 -/
+def ErrorFree (m : Model) (E : RunWorld) (db : Database) : Prop := ∀ E', E.Varies E' → ∀ st, (m.run E' db st).errs = []
+
+/-- 題名: 事後条件が証明されていれば、その証明が使う前提を満たし、形式モデルでエラーが起こりえない入力では、この実行の SQL のどの実行も成功し、対象は要件の文の条件を満たす
+
+**A proved postcondition by itself is a statement about the SQL of this run**, under the assumptions of its own proof only: for every input
+that satisfies them and on which the model has no error. Normal execution need not be proved.
+
+述べていないこと: エラーが起こりうる入力で、それでも成功した実行の結果。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換。例: `mart.valid_orders` の変換
+* `all` — プロジェクトの契約の定数。例: 契約が無ければ空の一覧
+* `rd` — 要件の文。例: 「金額はすべて正」
+* `as` — 事後条件の証明が使う前提。例: なし
+* `E` — 実行日と、外部の処理の答え
+* `F` — 宣言されたすべての列を持つ入力テーブル
+* `res` — 許される結果 -/
+theorem postGoal_run {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
+    (hc : T.ContractsOk all) {rd : ReqDef} {as : List AssumptionDef}
+    (hp : postGoal (modelOf T) all rd as) {E : RunWorld} {F : FullTables U} (hs : Setting T all E F)
+    (ha : ∀ a ∈ as, a.holds F.kept) (he : ErrorFree (modelOf T) E F.kept) {res : Except Err Table} (hv : SqlRun sha si T E F res) :
+    ∃ t, res = .ok t ∧ rd.post F.kept t := by
+  obtain ⟨cs, hcs, hv⟩ := hv
+  refine step_preserved h hcs hc hs.world hs.rows hs.input.fits (fun E' hE' => ?_) hv
+  refine Closure.holds_iff.2 fun st => ⟨he E' hE' st, hp E' _ st ?_ (Closure.run_good st (he E' hE' st))⟩
+  exact ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, ha⟩, hs.sizes E' hE' st⟩
+
+/-- 題名: 正常実行が証明されていれば、その前提を満たす入力では、形式モデルでエラーが起こりえない
+
+**A proof of normal execution excludes every error** on the inputs that satisfy its assumptions. -/
+theorem runGoal_errorFree {T : Delivered} {all : List GoogleSql.Core.Contract} {bs : List AssumptionDef}
+    (hr : runGoal (modelOf T) all bs) {E : RunWorld} {F : FullTables U} (hs : Setting T all E F) (hb : ∀ b ∈ bs, b.holds F.kept) :
+    ErrorFree (modelOf T) E F.kept := fun E' hE' st =>
+  hr E' _ st ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, hb⟩, hs.sizes E' hE' st⟩
+
 /-- 題名: 正常実行と事後条件が証明されていれば、この実行の SQL のどの実行も成功し、対象は要件の文の条件を満たす
 
 **The goals are statements about the SQL of this run.** `as` are the assumptions the postcondition was proved
@@ -82,13 +122,8 @@ theorem goals_run {T : Delivered} (h : step sha si = .done format toFile T) {all
     (hc : T.ContractsOk all) {rd : ReqDef} {as bs : List AssumptionDef} (hr : runGoal (modelOf T) all bs)
     (hp : postGoal (modelOf T) all rd as) {E : RunWorld} {F : FullTables U} (hs : Setting T all E F)
     (ha : ∀ a ∈ as, a.holds F.kept) (hb : ∀ b ∈ bs, b.holds F.kept) {res : Except Err Table} (hv : SqlRun sha si T E F res) :
-    ∃ t, res = .ok t ∧ rd.post F.kept t := by
-  obtain ⟨cs, hcs, hv⟩ := hv
-  refine step_preserved h hcs hc hs.world hs.rows hs.input.fits (fun E' hE' => ?_) hv
-  refine Closure.holds_iff.2 fun st => ?_
-  have hR : ∀ xs : List AssumptionDef, (∀ a ∈ xs, a.holds F.kept) → Runs (modelOf T) all xs E' F.kept st := fun xs hx =>
-    ⟨GoogleSql.Tree.varies_conforms hE' hs.world, ⟨hs.input, hx⟩, hs.sizes E' hE' st⟩
-  exact ⟨hr E' _ st (hR bs hb), hp E' _ st (hR as ha) (hr.ok (hR bs hb))⟩
+    ∃ t, res = .ok t ∧ rd.post F.kept t :=
+  postGoal_run h hc hp hs ha (runGoal_errorFree hr hs hb) hv
 
 /-! ## The input of a counterexample -/
 
@@ -561,6 +596,38 @@ theorem verified_run (i : Input) (L : Project)
     rw [hreq] at hreq'
     cases hreq'
     exact ⟨rd, hreq, hcols, fun res hv => goals_run hstep hc hr (goals_iff.2 he.goal).2 hs hb hb hv⟩
+
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、どの事後条件についても、その証明が使う前提だけを満たし、形式モデルでエラーが起こりえない入力なら、今回の SQL のどの実行も成功し、その事後条件を満たす
+
+**What exit code 0 says about each postcondition by itself.** `verified_run` speaks about inputs that satisfy every stated assumption. Here
+an input only has to satisfy the assumptions the proof of this one postcondition uses; that the model has no error on it takes the place of the others,
+which normal execution may need.
+
+述べていないこと: ほかの前提が成り立たず、エラーが起こりうる入力で、それでも成功した実行の結果。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `i`、`L`、`E`、`F` — `verified_run` と同じ
+* `p` — 事後条件の命題（検証での識別）。例: `R-01.positive`
+* `user`、`as` — その証明が使う前提の参照と、その定義。例: なし
+* `rd` — その文の定義。例: 「金額はすべて正」
+* `res` — この実行の SQL に許される結果 -/
+theorem verified_post (i : Input) (L : Project)
+    (hstep : step sha si = .done format toFile i.translation)
+    (hshape : L.toReqLib.shape = (libOf i.consts).toReqLib.shape) (hf : FactsHold i L) (h : Cli.exitCode (outcome i) = 0) :
+    ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ (user : AssumptionSet) (rd : ReqDef) (as : List AssumptionDef),
+      (∀ a ∈ user, a ∈ i.spec.statedFor p) ∧ (∀ a ∈ user, a ∉ i.premises) ∧ L.req p.statement = some rd ∧
+      user.map L.assume = as.map (some ·.toPremise) ∧
+      ∀ (E : RunWorld) (F : FullTables U), Setting i.translation L.contracts E F → (∀ a ∈ as, a.holds F.kept) →
+        ErrorFree i.model E F.kept → ∀ res, SqlRun sha si i.translation E F res → ∃ t, res = .ok t ∧ rd.post F.kept t := by
+  intro p hp hk
+  have h' : Cli.exitCode (outcomeWith i L) = 0 := by
+    rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]
+    exact h
+  obtain ⟨user, rd, as, hsub, hnp, hreq, hasm, hgoal⟩ := established_goals_named i L hf.proofs h' p hp
+  rw [hk] at hgoal
+  exact ⟨user, rd, as, hsub, hnp, hreq, hasm, fun E F hs ha he res hv =>
+    postGoal_run hstep (hf.model h').describes hgoal hs ha he hv⟩
 
 /-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、前提を満たすどの入力と実行の状況でも、今回の SQL には、成功する実行が許されている
 

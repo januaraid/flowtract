@@ -1377,7 +1377,7 @@ def requirements : List Entry := [
           technical := "判定が「証明済み」になる場合を漏れなく述べる同値（classify_proved_iff）が、使った前提が明示された前提の範囲内であることを含む。" }, statements := [``Flowtract.unstated_assumption_not_proved, ``Flowtract.classify_proved_iff] },
       { title := "検証が成立した（終了コード 0）なら、前提を満たすどの入力についても、変換した SQL の解決済みの文を依存の順に実行して成功したとき、対象は仕様のどの命題の文も満たす",
         description := {
-          summary := "検証が成立したなら、宣言されたスキーマと明示された前提を満たすどの入力についても、その実行で変換した SQL を依存の順に実行して成功したとき、結果は要件のどの命題の文も満たす。外部の処理については、宣言した契約に合うどの答えでもそうである。対象の出力の列は、仕様の述べる列と名前・型・順序が一致する（REQ-50）。実行が成功すること自体は、正常実行の命題（条件 8）が保証する。"
+          summary := "検証が成立したなら、宣言されたスキーマと明示された前提を満たすどの入力についても、その実行で変換した SQL を依存の順に実行して成功したとき、結果は要件のどの命題の文も満たす。外部の処理については、宣言した契約に合うどの答えでもそうである。対象の出力の列は、仕様の述べる列と名前・型・順序が一致する（REQ-50）。実行が成功すること自体は、正常実行の命題（条件 8）が保証する。明示した前提の一部が成り立たない入力でも、ある命題の証明が使った前提が成り立ち、形式モデルでエラーが起こりえないなら、その命題の文は満たされる。"
           scene := some {
             who := "検証の報告を受け取ったデータ開発者"
             situation := "報告は検証の成立を示していて、終了コードは 0 である"
@@ -1389,12 +1389,12 @@ def requirements : List Entry := [
             { what := "呼び出す外部の処理が、宣言した契約に合うこと"
               how := "契約の内容を、その処理の公式の文書とモデルの設定に照らして確かめる" }]
           method := "検証が成立したなら、どの命題にも受け付けられた証明があり（established_accepted）、その証明目標が成り立つ（established_goals）。証明目標が成り立つことは、中核の意味論が検証の成立に求めることをすべて満たす（verified_core）。そこから SQL の実行についての結論を導くのは、正常実行と事後条件の目標を合わせた定理である（goals_run）。検証器がカーネルに尋ねるのは、その実行のモデルの木（Model.toTree）を持つどのモデルについても目標が成り立つことであり（Verify.certPost、certSuccess、certRun）、それはその実行のモデルの目標と同じことである（Model.toTree_injective、certPost_iff、certSuccess_iff、certRun_iff）。"
-          limits := "結論は、件数や合計が INT64 に収まることなど、Flowtract が加えた実行環境の前提のもとでのものである（Setting の sizes。その計算を使うときだけ加わり、報告に示す）。"
+          limits := "結論は、件数や合計が INT64 に収まることなど、Flowtract が加えた実行環境の前提のもとでのものである（Setting の sizes。その計算を使うときだけ加わり、報告に示す）。1 つの命題の証明が使った前提だけを満たす入力についての結論（verified_post）は、形式モデルでエラーが起こりえない入力に限る。エラーが起こりうる入力で、それでも成功した実行の結果については、何も述べない。"
           trust := [
             .list [
               "事実の表が正しいこと。Lean のカーネル、コンパイル済みモジュールの読み込み、検証器による Lean の API の使い方に依る。",
               "解決済みの文の意味が、BigQuery の実行と一致すること。"]] },
-        statements := [``Flowtract.Verify.verified_run, ``Flowtract.Verify.verified_core, ``Flowtract.Verify.established_goals, ``Flowtract.Verify.goals_run, ``Flowtract.Verify.established_accepted, ``Flowtract.Verify.Model.toTree_injective, ``Flowtract.Verify.certPost_iff, ``Flowtract.Verify.certSuccess_iff, ``Flowtract.Verify.certRun_iff, ``Flowtract.Verify.certSat_iff] },
+        statements := [``Flowtract.Verify.verified_run, ``Flowtract.Verify.verified_post, ``Flowtract.Verify.postGoal_run, ``Flowtract.Verify.verified_core, ``Flowtract.Verify.established_goals, ``Flowtract.Verify.goals_run, ``Flowtract.Verify.established_accepted, ``Flowtract.Verify.Model.toTree_injective, ``Flowtract.Verify.certPost_iff, ``Flowtract.Verify.certSuccess_iff, ``Flowtract.Verify.certRun_iff, ``Flowtract.Verify.certSat_iff] },
       { title := "外部の入力テーブルで REQUIRED と宣言した列が NULL でないことは、どの証明目標でも前提になり、Flowtract が加える",
         description := {
           summary := "要件を書く人が、同じことを前提として書く必要は無い。事後条件、成功の保証、正常実行、前提の充足可能性のどの目標も、同じ前提を使う。配列の列が NULL にならず、配列の中に NULL の要素が無いことも、テーブルに保存できる値の決まりとして、同じ前提に入る。"
@@ -1668,15 +1668,15 @@ def requirements : List Entry := [
         statements := [``Flowtract.Verify.admissible_data] },
       { title := "実行時エラーの反例が原因を述べるとき、確認される内容は、その原因（ノード、クエリの箇所、行、エラーの種類）を含む",
         description := {
-          summary := "実行時エラーの反例が原因を述べているときは、どのノードの、クエリのどの箇所の、どの関数の呼び出しで、どの行について、どの種類のエラーが起こりうるかまで確かめられる。原因を述べない反例では、エラーの種類だけが確かめられ、箇所は確かめられない。述べた原因が唯一の原因であるとも言わない。"
+          summary := "実行時エラーの反例が原因を述べているときは、どのノードの、クエリのどの箇所の、どの関数の呼び出しで、オペランドがどの値のときに、どの行について、どの種類のエラーが起こりうるかまで確かめられる。原因を述べない反例では、エラーの種類だけが確かめられ、箇所は確かめられない。述べた原因が唯一の原因であるとも言わない。"
           scene := some {
             who := "実行時エラーの反例を、原因つきで受け取った開発者"
             situation := "長い SQL の、どの計算で止まるのかが分からない"
             wants := "どのテーブルを作るときの、どの行の、どの式を直せばよいかを知る" }
           outOfScope := "述べられた原因は、原因の 1 つであり、ほかの行・ほかの箇所・ほかのノードが失敗しないことは述べない。"
-          technical := "原因は反例のデータの一部であり、反例の命題（runRefutes）は、述べた場所が、示した実行の中でそのエラーに出会う場所の 1 つであることを含む（runRefutes_cause）。出会う場所の一覧は、実行と同じ定義から計算し、一覧にあるエラーは、どれもその実行で起こりうるエラーである（causes_err）。事後条件の命題への反例のデータは、原因を述べない。データの木は原因を含むので、原因だけが違うデータについての定理は、受理されない。"
-          limits := "場所は、ノード、実行計画の中の位置、式の番号、式の中でエラーを起こす呼び出しの位置、行で表す。演算そのもの（合計や外部の処理）のエラーでは、式と呼び出しは無い。呼び出しの引数の値そのものは述べず、行の値を示す。" },
-        statements := [``Flowtract.Verify.runRefutes_cause, ``Flowtract.GoogleSql.Core.Closure.causes_err, ``Flowtract.Verify.postRefutes_no_cause, ``Flowtract.Verify.Counterexample.toTree_injective] },
+          technical := "原因は反例のデータの一部であり、反例の命題（runRefutes）は、述べた場所が、示した実行の中でそのエラーに出会う場所の 1 つであることを含む（runRefutes_cause）。出会う場所の一覧は、実行と同じ定義から計算し、一覧にあるエラーは、どれもその実行で起こりうるエラーである（causes_err）。報告が示すオペランドの値は、示した行の上でその式が持つ値であり、関数はその値に対してちょうどそのエラーを返す（callOf_fact）。示したテーブルは、反例の入力の中に、示した行を実際に持つ（sourceOf_fact）。事後条件の命題への反例のデータは、原因を述べない。データの木は原因を含むので、原因だけが違うデータについての定理は、受理されない。"
+          limits := "場所は、ノード、実行計画の中の位置、式の番号、式の中でエラーを起こす呼び出しの位置、行で表す。演算そのもの（合計や外部の処理）のエラーでは、式と呼び出しは無い。呼び出しのオペランドの値は、場所が関数の呼び出しであり、値がデータに書かれていない実行日によって変わらないときに示す。行がどのテーブルの行かは、演算が、閉包の外の入力テーブルの行をそのまま（または条件で絞って）読むときに示す。" },
+        statements := [``Flowtract.Verify.runRefutes_cause, ``Flowtract.Verify.callOf_fact, ``Flowtract.Verify.sourceOf_fact, ``Flowtract.GoogleSql.Core.Closure.causes_err, ``Flowtract.Verify.postRefutes_no_cause, ``Flowtract.Verify.Counterexample.toTree_injective] },
       { title := "反例の実行が使う外部の処理の答えと実行日は、すべて反例のデータに書かれていて、答えは宣言された契約が許すものである",
         description := {
           summary := "外部の処理を呼ぶパイプラインの反例は、「その処理がこう答えたなら」という仮定の上に立つ。その仮定は 1 つ残らず反例に書かれ、どれも契約に反しない。"
