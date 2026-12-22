@@ -825,7 +825,13 @@ theorem verified_output_columns (sha : ByteArray → String) (si : StepInput) (f
 
 /-- 題名: 終了コード 0 のとき、同じ最終テーブルについてのどの 2 つの命題の文も、同じ列（名前・型・順序）を述べている
 
-変数: `verified_output_columns` と同じ。`p`、`q` は検証の対象の命題、`rd`、`rd'` はその文の定義。 -/
+変数:
+* `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
+* `L` — プロジェクトの実際の定義のライブラリ
+* `p` — 検証の対象の命題の 1 つ。例: `R-01.positive`
+* `q` — 検証の対象の命題のもう 1 つ
+* `rd` — `p` の文の定義
+* `rd'` — `q` の文の定義 -/
 theorem verified_columns_agree (i : Input) (L : ReqLib)
     (hshape : L.shape = (libOf i.consts).shape) (h : Cli.exitCode (outcome i) = 0)
     (p q : PropSpec) (hp : p ∈ i.spec.propositions) (hq : q ∈ i.spec.propositions)

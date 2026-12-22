@@ -13,6 +13,8 @@ Checks of the data and the page, without a browser:
 * in the project `flowtract` no reading shows a name without words, or a variable without a name, that
   the quality check counts as missing. This is a check of the specification of this repository, never
   a condition of a verification, and other projects may have such names;
+* in the projects `flowtract` and `principles` the catalog could read every text written for people (a
+  text it cannot read is shown as a problem in its place, instead of the text);
 * the page loads nothing from elsewhere: one script and one style, which are the
   application of this repository, with the hashes the content-security policy names;
 * the application never assigns markup (innerHTML, document.write, eval, ...) and
@@ -94,6 +96,9 @@ def main():
             if lost:
                 bad.append("%s: %d names without words in %d declarations: %s" % (pid, len(lost), len({f["declaration"] for f in lost}),
                     "; ".join("%s in %s" % (f["subject"], f["declaration"]) for f in lost[:8])))
+        if pid in ("flowtract", "principles") and cat["descriptionProblems"]:
+            bad.append("%s: %d texts for people could not be read, the first: %s" % (pid, len(cat["descriptionProblems"]),
+                json.dumps(cat["descriptionProblems"][0], ensure_ascii=False)[:400]))
         stats.append("%s: requirements %d, statements %d, declarations %d, references %d" % (pid, len(keys), nstat, len(names), refs))
     js = read(os.path.join(ASSETS, "app.js")).decode("utf-8")
     css = read(os.path.join(ASSETS, "style.css")).decode("utf-8")
