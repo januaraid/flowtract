@@ -145,6 +145,16 @@ theorem fullRow_full : ∀ r : Row, fullRow? r.full = some r
   | [] => rfl
   | v :: r => by simp [Row.full, fullRow?] at *; exact fullRow_full r
 
+/-- A complete row gives a complete argument. -/
+@[simp] theorem argRow_full (is : List Nat) (r : Row) : argRow? is r.full = some (argRow is r) := by
+  unfold argRow?
+  rw [← fullRow_full (argRow is r)]
+  congr 1
+  simp only [argRow, Row.full, List.map_map]
+  refine List.map_congr_left fun i _ => ?_
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_map, Function.comp_apply]
+  cases r[i]? <;> rfl
+
 end Den
 
 theorem sizeDen_good (k : SizeKind) (n : Nat) : (sizeDen k n).Good := by
@@ -288,7 +298,7 @@ theorem Rel.den_good (w : World) (db : Database) : ∀ (q : Rel) (ch : Choice) (
     show (Den.settle _ _ _).ok = true
     rw [Den.settle_ok]
     exact Bool.and_eq_true_iff.2 ⟨hall, hr.1⟩
-  | .rowwise f consts n q, ch, s, o => by
+  | .rowwise f consts is n q, ch, s, o => by
     intro h
     unfold Rel.den Den.rowwise at h ⊢
     simp only [List.append_eq_nil_iff, List.flatMap_eq_nil_iff] at h

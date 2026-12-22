@@ -71,7 +71,7 @@ def Rel.inline (v : String → Option Rel) : Rel → Rel
   | .limit order n q => .limit order n (q.inline v)
   | .apply k n sub q => .apply k n (sub.inline v) (q.inline v)
   | .call f consts args q => .call f consts args (q.inline v)
-  | .rowwise f consts n q => .rowwise f consts n (q.inline v)
+  | .rowwise f consts is n q => .rowwise f consts is n (q.inline v)
   | .table f consts q => .table f consts (q.inline v)
 
 /-- The views defined so far, the latest first; each with the views it reads in place. -/

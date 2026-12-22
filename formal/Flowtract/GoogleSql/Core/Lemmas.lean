@@ -227,17 +227,17 @@ theorem Rel.apply_rows {k : SubKind} {n : Nat} {sub q : Rel}
 
 /-- The rows of a row-wise table function: for every input row the world gives a result, whose
 rows are appended to it. -/
-theorem Rel.rowwise_rows {f : Callee} {consts : Row} {n : Nat} {q : Rel}
-    (h : ((Rel.rowwise f consts n q).den w db ch s o.full).errs = []) :
+theorem Rel.rowwise_rows {f : Callee} {consts : Row} {is : List Nat} {n : Nat} {q : Rel}
+    (h : ((Rel.rowwise f consts is n q).den w db ch s o.full).errs = []) :
     (q.den w db (ch.kid 0) (s.at 0) o.full).errs = [] ∧
-      (∀ x ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows.zipIdx, ∃ t, extRun w f consts s x.2 [x.1] = .ok t) ∧
-      ((Rel.rowwise f consts n q).den w db ch s o.full).rows =
+      (∀ x ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows.zipIdx, ∃ t, extRun w f consts s x.2 [Den.argRow is x.1] = .ok t) ∧
+      ((Rel.rowwise f consts is n q).den w db ch s o.full).rows =
         (q.den w db (ch.kid 0) (s.at 0) o.full).rows.zipIdx.flatMap fun x =>
-          (Den.outRows (extRun w f consts s x.2 [x.1])).map (x.1 ++ ·) := by
+          (Den.outRows (extRun w f consts s x.2 [Den.argRow is x.1])).map (x.1 ++ ·) := by
   simp only [Rel.den, Den.rowwise, List.append_eq_nil_iff, List.flatMap_eq_nil_iff] at h ⊢
   refine ⟨h.1.1, fun x hx => ?_, trivial⟩
   have := h.1.2 x hx
-  cases he : extRun w f consts s x.2 [x.1] with
+  cases he : extRun w f consts s x.2 [Den.argRow is x.1] with
   | ok t => exact ⟨t, rfl⟩
   | error e => rw [he] at this; cases this
 
@@ -776,7 +776,7 @@ end
 theorem Rel.inline_none : ∀ q : Rel, q.inline (fun _ => none) = q
   | .scan _ | .values _ _ => rfl
   | .filter _ q | .project _ q | .agg _ _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q
-  | .call _ _ _ q | .rowwise _ _ _ q | .table _ _ q => by simp only [Rel.inline, Rel.inline_none q]
+  | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q => by simp only [Rel.inline, Rel.inline_none q]
   | .join _ _ _ _ l r | .union l r => by simp only [Rel.inline, Rel.inline_none l, Rel.inline_none r]
   | .apply _ _ sub q => by simp only [Rel.inline, Rel.inline_none sub, Rel.inline_none q]
 

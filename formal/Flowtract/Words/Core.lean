@@ -101,7 +101,7 @@ reading_phrase relAgg (ks : List Core.Expr) (as : List AggCall) (q : Rel) : "{q}
 reading_phrase relWindow (p : List Core.Expr) (o : List (Core.Expr × Dir)) (f : WinFn) (es : List Core.Expr) (q : Rel) :
     "{q}の行に、区画{p}、順序{o}、引数{es}によるウィンドウ関数{f}の値を足す問い合わせ" := Rel.window p o f es q
 reading_phrase relApply (k : SubKind) (n : Nat) (s q : Rel) : "{q}の行（{n}列）ごとに、サブクエリ{s}の値（{k}）を足す問い合わせ" := Rel.apply k n s q
-reading_phrase relRowwise (f : Callee) (c : Row) (n : Nat) (q : Rel) : "{q}の行ごとに{f}（定数の引数{c}）を呼び、答えの{n}列を足す問い合わせ" := Rel.rowwise f c n q
+reading_phrase relRowwise (f : Callee) (c : Row) (i : List Nat) (n : Nat) (q : Rel) : "{q}の行ごとに、位置{i}の列を渡して{f}（定数の引数{c}）を呼び、答えの{n}列を足す問い合わせ" := Rel.rowwise f c i n q
 reading_phrase relTables (q : Rel) : "{q}が読むテーブルの名前一覧" := q.tables
 reading_phrase relPush (cs : List Core.Expr) (q : Rel) : "条件{cs}を、必要な列がそろう最も下の場所に置いた{q}" note "条件を早く評価する実行計画。結果の行は変わらないが、起こりうるエラーは変わりうる。" := Rel.push cs q
 reading_phrase relCalm (e : String → Bool) (q : Rel) : "空のテーブルが{e}のとおりなら、{q}が測る大きさの入力がどれも空かどうか" := Rel.calm e q
@@ -129,6 +129,11 @@ reading_phrase denReach (d : Den) : "{d}の上で、次の演算の式が評価�
 reading_phrase shuffleRun {α : Type} (s : Shuffle α) (l : List α) : "{s}に従って並べ替えた{l}" := s.run l
 reading_phrase coreSuccess (t : Table) : "{t}を残す成功" := Core.Outcome.success t
 reading_phrase coreFailure : "実行の失敗" := Core.Outcome.failure
+
+reading_phrase denArgRow (is : List Nat) (r : Row) : "{r}のうち、位置{is}の列からなる行" := Den.argRow is r
+reading_phrase denArgRowPartial (is : List Nat) (c : Cells) : "{c}のうち、位置{is}の列からなる行（どれかの列がまだ無ければ値なし）" := Den.argRow? is c
+reading_phrase placementBefore : "新しい列が入力の列の前" := Placement.before
+reading_phrase placementAfter : "新しい列が入力の列の後" := Placement.after
 
 /-! ## Worlds, places, external calls -/
 

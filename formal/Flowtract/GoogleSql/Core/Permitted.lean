@@ -96,7 +96,7 @@ theorem Rel.den_local {w w' : World} (he : w'.env = w.env) (db : Database) : ∀
     intro ch s out h
     have : extRun w' f consts s = extRun w f consts s := funext fun i => by unfold extRun; rw [h _ (s.under_at _ _)]
     simp only [Rel.den, he, this, ih _ (s.at 0) _ fun t ht => h t ht.at]
-  | rowwise f consts n q ih =>
+  | rowwise f consts is n q ih =>
     intro ch s out h
     have : extRun w' f consts s = extRun w f consts s := funext fun i => by unfold extRun; rw [h _ (s.under_at _ _)]
     simp only [Rel.den, this, ih _ (s.at 0) _ fun t ht => h t ht.at]
@@ -112,8 +112,8 @@ evaluated for a row of the result. (Calls made early: `Rel.Calls`.)
 
 意味: 問い合わせの結果を求めるために必要な外部呼び出し。`t` は場所、`f` は相手、`a` は引数。 -/
 inductive Rel.Needs (w : World) (db : Database) : Rel → Choice → Site → Cells → Site → Callee → Args → Prop
-  | rowwise {f consts n q ch s out} {x : Row × Nat} : x ∈ (q.den w db (ch.kid 0) (s.at 0) out).rows.zipIdx →
-      Needs w db (.rowwise f consts n q) ch s out ((s.at 1).at x.2) f ⟨consts, [x.1]⟩
+  | rowwise {f consts is n q ch s out} {x : Row × Nat} : x ∈ (q.den w db (ch.kid 0) (s.at 0) out).rows.zipIdx →
+      Needs w db (.rowwise f consts is n q) ch s out ((s.at 1).at x.2) f ⟨consts, [Den.argRow is x.1]⟩
   | call {f consts args q ch s out r} {x : Row × Nat} : x ∈ (q.den w db (ch.kid 0) (s.at 0) out).rows.zipIdx →
       fullRow? (cellsOf (exprsOf w.env out args) x.1.full) = some r →
       Needs w db (.call f consts args q) ch s out ((s.at 1).at x.2) f ⟨consts, [r]⟩
@@ -200,7 +200,7 @@ theorem Rel.Needs.fails {w : World} {db : Database} {q : Rel} {ch : Choice} {s t
     simp [World.answer, this]
   have ans : ∀ t g b, (w.answer t g b (.error .external)).ext t g b = .error .external := fun t g b => by simp [World.answer]
   induction h with
-  | @rowwise f consts n q ch s out x hx =>
+  | @rowwise f consts is n q ch s out x hx =>
     intro hn
     simp only [Rel.den, Den.rowwise, same q _ s out 1 _ _ _ Nat.one_ne_zero, List.append_eq_nil_iff] at hn
     have := List.flatMap_eq_nil_iff.1 hn.1.2 x hx
@@ -266,9 +266,9 @@ inductive Rel.Calls (w : World) (db : Database) : Rel → Choice → Site → Ce
   | call {f consts args q ch s out c r i} : c ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach →
       (q.den w db (ch.kid 0) (s.at 0) out).rows.length ≤ i → fullRow? (cellsOf (exprsOf w.env out args) c) = some r →
       Calls w db (.call f consts args q) ch s out ((s.at 1).at i) f ⟨consts, [r]⟩
-  | rowwise {f consts m q ch s out r i} : Row.full r ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach →
+  | rowwise {f consts is m q ch s out c r i} : c ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach → Den.argRow? is c = some r →
       (q.den w db (ch.kid 0) (s.at 0) out).rows.length ≤ i →
-      Calls w db (.rowwise f consts m q) ch s out ((s.at 1).at i) f ⟨consts, [r]⟩
+      Calls w db (.rowwise f consts is m q) ch s out ((s.at 1).at i) f ⟨consts, [r]⟩
   | table {f consts q ch s out rows i} : fullRows? (q.den w db (ch.kid 0) (s.at 0) out).late = some rows → rows ≠ [] → 1 ≤ i →
       Calls w db (.table f consts q) ch s out ((s.at 1).at i) f ⟨consts, (ch.here.order i).run rows⟩
   | agg {keys aggs q ch s out f consts args g rows} {j i : Nat} :
@@ -366,7 +366,7 @@ theorem Rel.Calls.fails {w : World} {db : Database} {q : Rel} {ch : Choice} {s t
     refine Den.append_errs (one := callAt (w.answer ((s.at 1).at i) f ⟨consts, [r]⟩ (.error .external)) f consts
       (exprsOf w.env out args) s) (more := fun _ _ => []) hc hi ?_ hn.1
     simp only [callAt, hr, extRun, ans]; simp [oneValue]
-  | @rowwise f consts m q ch s out r i hc hi =>
+  | @rowwise f consts is m q ch s out x r i hc hr hi =>
     refine ⟨ch.early ch.here.part (fun _ => i - (q.den w db (ch.kid 0) (s.at 0) out).rows.length) ch.here.early ch.kid,
       Choice.early_same fun _ => .refl _, fun hn => ?_⟩
     simp only [Rel.den, Den.rowwise, same q _ s out 1 _ _ _ Nat.one_ne_zero, List.append_eq_nil_iff] at hn
@@ -376,7 +376,7 @@ theorem Rel.Calls.fails {w : World} {db : Database} {q : Rel} {ch : Choice} {s t
     have := List.flatMap_eq_nil_iff.1 hn _ (List.mk_mem_zipIdx_iff_getElem?.2 ((List.getElem?_eq_getElem hj).trans (congrArg some hc)))
     have hi' : (q.den w db (ch.kid 0) (s.at 0) out).rows.length + (i - (q.den w db (ch.kid 0) (s.at 0) out).rows.length) = i :=
       Nat.add_sub_cancel' hi
-    simp only [Den.rowwiseErrs, Den.fullRow_full, extRun] at this
+    simp only [Den.rowwiseErrs, hr, extRun] at this
     erw [hi', ans] at this
     cases this
   | @table f consts q ch s out rows i hr hne hi =>

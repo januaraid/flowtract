@@ -181,7 +181,7 @@ def Rel.exprs : Rel → List Expr
 def Rel.kids : Rel → List Rel
   | .scan _ | .values .. => []
   | .filter _ q | .project _ q | .agg _ _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q
-  | .apply _ _ _ q | .call _ _ _ q | .rowwise _ _ _ q | .table _ _ q => [q]
+  | .apply _ _ _ q | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q => [q]
   | .join _ _ _ _ l r | .union l r => [l, r]
 
 /-- 意味: 実行計画の中の、位置 `path` の演算。 -/
@@ -247,8 +247,8 @@ def Rel.causes (w : World) (db : Database) : Rel → Choice → Site → Cells �
       (q.den w db (ch.kid 0) (s.at 0) out).reach ((Rel.apply k n sub q).den w db ch s out).errs
   | .call f consts args q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) (s.at 0) out (0 :: rev)) args
       (q.den w db (ch.kid 0) (s.at 0) out).reach ((Rel.call f consts args q).den w db ch s out).errs
-  | .rowwise f consts n q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) (s.at 0) out (0 :: rev)) []
-      (q.den w db (ch.kid 0) (s.at 0) out).reach ((Rel.rowwise f consts n q).den w db ch s out).errs
+  | .rowwise f consts is n q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) (s.at 0) out (0 :: rev)) []
+      (q.den w db (ch.kid 0) (s.at 0) out).reach ((Rel.rowwise f consts is n q).den w db ch s out).errs
   | .table f consts q, ch, s, out, rev => allCauses rev.reverse w.env out (q.causes w db (ch.kid 0) (s.at 0) out (0 :: rev)) []
       (q.den w db (ch.kid 0) (s.at 0) out).reach ((Rel.table f consts q).den w db ch s out).errs
 

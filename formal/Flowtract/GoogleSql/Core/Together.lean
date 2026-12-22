@@ -32,7 +32,7 @@ def Rel.dry (E : String → Bool) : Rel → Bool
   | .scan n => E n
   | .values _ rows => rows.isEmpty
   | .filter _ q | .project _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q | .call _ _ _ q
-  | .rowwise _ _ _ q => q.dry E
+  | .rowwise _ _ _ _ q => q.dry E
   | .join _ _ _ _ l r | .union l r => l.dry E && r.dry E
   | .agg keys _ q => !keys.isEmpty && q.dry E
   | .apply _ _ sub q => sub.dry E && q.dry E
@@ -56,7 +56,7 @@ def Rel.calm (E : String → Bool) : Rel → Bool
   | .limit order _ q => q.calm E && (q.dry E || (Expr.sizesAll (order.map (·.1))).isEmpty)
   | .apply _ _ sub q => sub.calm E && q.calm E
   | .call _ _ args q => q.calm E && (q.dry E || (Expr.sizesAll args).isEmpty)
-  | .rowwise _ _ _ q | .table _ _ q => q.calm E
+  | .rowwise _ _ _ _ q | .table _ _ q => q.calm E
 
 /-- The tables named by `E` are there and empty. -/
 def Database.EmptyAt (E : String → Bool) (db : Database) : Prop := ∀ n, E n = true → db n = some []
@@ -88,7 +88,7 @@ theorem Rel.den_dry (hdb : db.EmptyAt E) : ∀ (q : Rel), q.dry E = true → ∀
     simp [Rel.den, q.den_dry hdb h, Den.limit, Den.sorted, sortBy, Den.void, Den.settle, Den.ready, Den.reach, errsOn]
   | .call f consts args q, h, ch, s, out => by
     simp [Rel.den, q.den_dry hdb h, Den.call, Den.append, Den.void, Den.settle, Den.reach, errsOn]
-  | .rowwise f consts m q, h, ch, s, out => by
+  | .rowwise f consts is m q, h, ch, s, out => by
     simp [Rel.den, q.den_dry hdb h, Den.rowwise, Den.void, Den.reach]
   | .join k wl wr on l r, h, ch, s, out => by
     simp only [Rel.dry, Bool.and_eq_true] at h
@@ -138,7 +138,7 @@ theorem Rel.calm_errs (hdb : db.EmptyAt E) : ∀ (q : Rel), q.calm E = true → 
     rcases h.2 with hd | hS
     · refine void (Rel.den_dry hdb _ ?_ _ _ _); exact hd
     · refine one _ (fun s => by simp [Rel.inputs]) (fun _ _ _ _ e => by cases e) (ih h.1) ?_ ch s out; exact hS
-  | distinct q ih | rowwise f consts m q ih | table f consts q ih =>
+  | distinct q ih | rowwise f consts is m q ih | table f consts q ih =>
     intro h ch s out
     exact one _ (fun s => by simp [Rel.inputs]) (fun _ _ _ _ e => by cases e) (ih h) rfl ch s out
   | join k wl wr on l r hl hr =>

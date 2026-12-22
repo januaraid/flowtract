@@ -15,7 +15,7 @@ def Rel.tables : Rel → List String
   | .scan n => [n]
   | .values _ _ => []
   | .filter _ q | .project _ q | .agg _ _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q
-  | .call _ _ _ q | .rowwise _ _ _ q | .table _ _ q => q.tables
+  | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q => q.tables
   | .join _ _ _ _ l r | .union l r => l.tables ++ r.tables
   | .apply _ _ sub q => sub.tables ++ q.tables
 

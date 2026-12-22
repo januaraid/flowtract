@@ -37,6 +37,8 @@ reading_noun contractWord : "外部の処理の契約"
 reading_phrase contractForm (c : Core.Contract) : "{c}の呼び出しの形" := c.form
 reading_phrase contractConsts (c : Core.Contract) : "{c}の定数の引数の型" := c.consts
 reading_phrase contractInputs (c : Core.Contract) : "{c}の入力の列名" := c.inputs
+reading_phrase contractPlacement (c : Core.Contract) : "{c}の新しい列の置き場所（書かれていなければ値なし）" := c.placement
+reading_noun placementWord : "新しい列の置き場所" note "行ごとの表関数の結果で、新しい列が入力の表の列の前に来るか、後に来るか。" := Placement
 reading_phrase contractRows (c : Core.Contract) : "{c}の結果の行数の範囲" := c.rows
 reading_phrase contractSame (c : Core.Contract) : "{c}の同じ引数の約束" := c.same
 reading_phrase contractAllows (c : Core.Contract) (a : Core.Args) (t : Table) : "{c}の約束では、引数{a}に結果{t}を返しうる" := c.allows a t

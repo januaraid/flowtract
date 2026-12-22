@@ -131,6 +131,14 @@ structure RowCount where
 
 def RowCount.has (n : RowCount) (k : Nat) : Prop := n.min ≤ k ∧ ∀ m, n.max = some m → k ≤ m
 
+/-- Where a row-by-row table function puts its new columns.
+
+意味: 行ごとの表関数の結果で、新しい列が入力の表の列の前に来るか、後に来るか。 -/
+inductive Placement where
+  | before
+  | after
+  deriving DecidableEq, Repr
+
 /-- **A contract**: what a project declares about an external call. Only the types are
 required. Every other clause has a default that says nothing.
 
@@ -138,7 +146,10 @@ required. Every other clause has a default that says nothing.
 
 * `inputs` — 入力の表の列の名前。`form` の入力の型と同じ順に並べる。表を受け取る関数は列を名前で読むので、変換は、呼び出しに渡す表の
   列の名前と順序がこれと一致することを確かめる。同じ型の 2 つの列が入れ替わったまま、契約が別の列について読まれることを防ぐ。中核の
-  意味には影響しない。
+  意味には影響しない。行ごとの表関数（`rowwise`）では、契約が述べる列だけを並べる。呼び出しに渡す表がほかの列を持っていてもよく、
+  それらの列は、そのまま結果に写る。
+* `placement` — 行ごとの表関数の結果で、新しい列が入力の表の列の前に来るか、後に来るか。参照文書が順序を定めていないので、既定の順序は
+  無い。書かなければ、変換はその関数の呼び出しを断る。中核の意味には影響せず、変換が列を並べるときに使う。
 * `rows` — 表関数の、1 回の呼び出しが返す行数の範囲。
 * `same` — 引数が同じなら結果も同じこと。書かなければ、同じ引数でも結果は変わりうる。
 * `allows` — 引数に対して返りうる結果。書かなければ、型の合うどんな値も（NULL も）返りうる。
@@ -148,6 +159,7 @@ structure Contract where
   form : Form
   consts : List SqlType := []
   inputs : List String := []
+  placement : Option Placement := none
   rows : RowCount := {}
   same : Option Same := none
   allows : Args → Table → Prop := fun _ _ => True

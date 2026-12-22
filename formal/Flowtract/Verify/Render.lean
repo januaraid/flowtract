@@ -1943,7 +1943,8 @@ def contractLean (c : ContractDecl) : String :=
     | some n => "some " ++ toString n
     | none => "none"
   "  { index := " ++ toString c.index ++ ", callee := " ++ (calleeSyn c.callee).lean "" ++ ", form := " ++ form ++
-    ", inputs := " ++ list (c.inputs.map leanStr) ++ ",\n      consts := " ++ types c.consts ++
+    ", inputs := " ++ list (c.inputs.map leanStr) ++ ", placement := " ++
+    (match c.placement with | none => "none" | some .before => "some .before" | some .after => "some .after") ++ ",\n      consts := " ++ types c.consts ++
     ", rows := ⟨" ++ toString c.rows.min ++ ", " ++ optNat c.rows.max ++ "⟩, same := " ++
     (match c.same with
       | none => "none"
