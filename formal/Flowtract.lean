@@ -59,6 +59,7 @@ import Flowtract.GoogleSql.Core.Permitted
 import Flowtract.GoogleSql.Core.Tables
 import Flowtract.GoogleSql.Core.Inputs
 import Flowtract.GoogleSql.Core.Cases.OrderedAggregates
+import Flowtract.GoogleSql.Core.Cases.ExceptDistinct
 import Flowtract.GoogleSql.Core.Together
 import Flowtract.GoogleSql.Core.Cases.Together
 import Flowtract.CoreBridge

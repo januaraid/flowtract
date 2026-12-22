@@ -95,4 +95,19 @@ theorem Rel.both_rows {D : Decls} {w : World} {db : Database} {ch : Choice} {s :
     refine (List.map_congr_left fun x hx => ?_).trans (List.map_id _)
     simp [nulls]
 
+/-- The rows of an external table function, when no error is possible: its answer. -/
+theorem Rel.table_rows {w : World} {db : Database} {ch : Choice} {s : Site} {o : Row} {f : Callee} {consts : Row} {q : Rel}
+    (h : ((Rel.table f consts q).den w db ch s o.full).errs = []) :
+    (q.den w db (ch.kid 0) (s.at 0) o.full).errs = [] ∧
+      w.ext ((s.at 1).at 0) f ⟨consts, (ch.here.order 0).run (q.den w db (ch.kid 0) (s.at 0) o.full).rows⟩ =
+        .ok ((Rel.table f consts q).den w db ch s o.full).rows := by
+  simp only [Rel.den, Den.table, List.append_eq_nil_iff] at h ⊢
+  refine ⟨h.1.1, ?_⟩
+  have hok := q.den_good w db (ch.kid 0) (s.at 0) o h.1.1
+  have h2 := h.1.2
+  simp only [hok, ↓reduceIte, tableRun, extRun] at h2 ⊢
+  cases hu : w.ext ((s.at 1).at 0) f ⟨consts, (ch.here.order 0).run (q.den w db (ch.kid 0) (s.at 0) o.full).rows⟩ with
+  | ok t => rfl
+  | error e => rw [hu] at h2; cases h2
+
 end Flowtract.GoogleSql.Core
