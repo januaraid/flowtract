@@ -81,25 +81,29 @@
   }
 
   /* ----- states and counts: every drawn state names what it is about (data-of) and its state (data-st) ----- */
-  var MARKS = ['proved', 'notProved', 'counterexample', 'unformalized', 'formalized'];
-  var WORD = { proved: '証明済み', notProved: '未証明', counterexample: '反例あり', unformalized: '未形式化', formalized: '形式化済み', provedWithUnformalized: '証明済み・未形式化あり' };
-  var ICON = { proved: '✓', notProved: '？', counterexample: '✗', unformalized: '−', formalized: '●', provedWithUnformalized: '✓−' };
+  var MARKS = ['proved', 'provedUnderContracts', 'notProved', 'counterexample', 'unformalized', 'formalized'];
+  var WORD = { proved: '証明済み', notProved: '未証明', counterexample: '反例あり', unformalized: '未形式化', formalized: '形式化済み', provedWithUnformalized: '証明済み・未形式化あり',
+    provedUnderContracts: '証明済み（外部契約が前提）', provedWithUnformalizedUnderContracts: '証明済み（外部契約が前提）・未形式化あり' };
+  var ICON = { proved: '✓', notProved: '？', counterexample: '✗', unformalized: '−', formalized: '●', provedWithUnformalized: '✓−', provedUnderContracts: '✓＊', provedWithUnformalizedUnderContracts: '✓＊−' };
+  /* What is proved under a contract of external processing is never drawn as proved without one. The contracts are those of the target, not those beside each state. */
+  function under(t, st) { return (t.contracts || []).length && /^proved/.test(st) ? st + 'UnderContracts' : st; }
+  function split(b, on) { return on ? Object.assign({}, b, { proved: b.proved - on, provedUnderContracts: on }) : b; }
   function present(ts) { return !!ts && ts.correspondence === 'corresponds' && ts.run === 'normal' && !ts.incomplete; }
   function stateTables(P) {
     var now = new Map(), rec = new Map(), cnt = new Map(), targets = (P.status && P.status.targets) || [];
     function counts(b) { return MARKS.filter(function (k) { return b[k]; }).map(function (k) { return ICON[k] + b[k]; }).join(''); }
     P.conditionCounts.goals.forEach(function (x) { cnt.set('g|' + x[0], counts(x[1])); });
-    ((P.status && P.status.goals) || []).forEach(function (g) { cnt.set('g|' + g.id, counts(g.breakdown)); });
+    ((P.status && P.status.goals) || []).forEach(function (g) { cnt.set('g|' + g.id, counts(split(g.breakdown, g.breakdown.underContracts))); });
     P.requirements.forEach(function (r, n) {
       var b = P.conditionCounts.requirements[n];
-      targets.forEach(function (t) { if (t.correspondence === 'corresponds') (t.requirements || []).forEach(function (s) { if (s.key[0] === r.item.target && s.key[1] === r.item.id) b = s.breakdown; }); });
+      targets.forEach(function (t) { if (t.correspondence === 'corresponds') (t.requirements || []).forEach(function (s) { if (s.key[0] === r.item.target && s.key[1] === r.item.id) b = split(s.breakdown, (t.contracts || []).length ? s.breakdown.proved : 0); }); });
       cnt.set('q|' + n, counts(b));
     });
     targets.forEach(function (t) {
       var m = t.correspondence === 'corresponds' ? now : rec, reqs = t.correspondence === 'corresponds' ? t.requirements : t.recorded && t.recorded.requirements;
       (reqs || []).forEach(function (r) {
-        var tg = r.key[0], id = r.key[1]; m.set(['r', tg, id].join('|'), r.status);
-        (r.conditions || []).forEach(function (c) { m.set(['c', tg, id, c.index].join('|'), c.status); (c.propositions || []).forEach(function (q) { m.set(['p', tg, id, c.index, q.position].join('|'), q.status); }); });
+        var tg = r.key[0], id = r.key[1]; m.set(['r', tg, id].join('|'), under(t, r.status));
+        (r.conditions || []).forEach(function (c) { m.set(['c', tg, id, c.index].join('|'), under(t, c.status)); (c.propositions || []).forEach(function (q) { m.set(['p', tg, id, c.index, q.position].join('|'), under(t, q.status)); }); });
       });
       now.set('e|' + t.target, t.headline); if (t.breakdown) cnt.set('t|' + t.target, String(t.breakdown.proved));
     });

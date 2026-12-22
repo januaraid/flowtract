@@ -37,7 +37,7 @@ theorem headline_sign (h : Verify.Status.Headline) (s : Verify.Status.State) : h
 theorem headline_there (c : Ctx) (name title : String) (h : (name, title) ∈ (J.l c.P.cat "targets").map fun t => (J.s t "name", J.s t "title"))
     (hr : J.some? (resultFor c.P name) = true) (ts : Json) (ht : c.P.targetStatus[name]? = some ts) :
     Says c.projectPage (J.s ts "headlineJa") ∧
-      match headSign (J.s ts "headline") with
+      match headlineSign ts with
         | some s => Has c.projectPage (icon s)
         | none => Has c.projectPage (el .span ["⚠"] "ic" [.silent]) := by
   have hc : c.P.targetStatus.contains name = true := by rw [HashMap.contains_eq_isSome_getElem?, ht]; rfl
@@ -49,8 +49,8 @@ theorem headline_there (c : Ctx) (name title : String) (h : (name, title) ∈ (J
     iterate 6 refine List.mem_append_left _ ?_
     refine List.mem_append_right _ (List.mem_map.mpr ⟨(name, title), List.mem_filter.mpr ⟨List.mem_append_left _ h, ?_⟩, rfl⟩)
     change (J.some? (resultFor c.P name) && c.P.targetStatus.contains name) = true; rw [hr, hc]; rfl
-  have hq : ∀ x, Has (el .p [match headSign (J.s ts "headline") with | some s => icon s | none => el .span ["⚠"] "ic" [.silent], " ", .text (J.s ts "headlineJa")]
-      ("hline " ++ ((headSign (J.s ts "headline")).map (·.cls)).getD "ng") [.mark .of ("e|" ++ name), .mark .st (J.s ts "headline")]) x →
+  have hq : ∀ x, Has (el .p [match headlineSign ts with | some s => icon s | none => el .span ["⚠"] "ic" [.silent], " ", .text (J.s ts "headlineJa")]
+      ("hline " ++ ((headlineSign ts).map (·.cls)).getD "ng") [.mark .of ("e|" ++ name), .mark .st (J.s ts "headline")]) x →
       Has c.projectPage x := by
     intro x hx
     refine hp x ?_
@@ -433,6 +433,61 @@ theorem contracts_said (c : Ctx) (r : Req) (chosen : Option Nat) (hp : isPresent
   simp only [when, hp, he, Bool.not_false, Bool.and_self, ite_true] at hv
   refine ⟨hv _ (.head _) _ ?_, hv _ (.head _) _ (has_el (.head _) (has_text _))⟩
   exact has_el (.tail _ (in_commas (List.mem_map_of_mem (f := fun n => [code n]) h) (.head _) _)) (has_el (.head _) (has_text _))
+
+/-- 題名: 契約に頼る要件の状況のデータは、要件にも、そのどの条件にも、どの命題にも、契約の名前を付けている
+
+変数:
+* `target` — 検証対象
+* `n` — 正常実行の結果
+* `uses` — 命題ごとの、前提の使われ方
+* `r` — 要件の状況 -/
+theorem contracts_carried (target : String) (n : Option Verify.Status.Verdict) (uses : Spec.Proposition → Json) (r : Verify.Status.RequirementState)
+    (h : r.contracts ≠ []) :
+    let x := Verify.Status.requirementJson target n uses r
+    J.l x "contracts" ≠ [] ∧ ∀ c ∈ J.l x "conditions", J.l c "contracts" ≠ [] ∧ ∀ p ∈ J.l c "propositions", J.l p "contracts" ≠ [] := by
+  have hs : ∀ xs : List (String × Json), (Json.obj xs).get? "contracts" = some (Translate.strs r.contracts) → J.l (.obj xs) "contracts" ≠ [] := by
+    intro xs hx
+    simpa [J.l, J.get, hx, Translate.strs, J.list] using h
+  refine ⟨hs _ rfl, fun c hc => ?_⟩
+  obtain ⟨⟨c, k⟩, _, rfl⟩ := List.mem_map.1 (show c ∈ List.map _ _ from hc)
+  refine ⟨hs _ rfl, fun p hp => ?_⟩
+  obtain ⟨⟨⟨p, v⟩, j⟩, _, rfl⟩ := List.mem_map.1 (show p ∈ List.map _ _ from hp)
+  exact hs _ rfl
+
+/-- 題名: 契約に頼る「証明済み」の印は、語も記号も、無条件の「証明済み」とは違い、語は外部契約が前提であることを述べる
+
+意味: 要件、条件、命題の印は、横の一覧、目的ツリー、要件一覧、要件のページのどこでも、状況の記録からこの 1 つの規則で決まる。
+
+変数:
+* `x` — 状況の記録
+* `o` — 何についての印か -/
+theorem contract_sign (x : Json) (o : String) (hc : J.l x "contracts" ≠ [])
+    (hs : J.s x "status" = Verify.Status.State.proved.name ∨ J.s x "status" = Verify.Status.State.provedWithUnformalized.name) :
+    Says (stWord (signOf x) o) (signOf x).word ∧
+      (signOf x).word ∈ ["証明済み（外部契約が前提）", "証明済み（外部契約が前提）・未形式化あり"] ∧
+      (signOf x).glyph ∉ [Sign.proved.glyph, (Sign.state .provedWithUnformalized).glyph] := by
+  have he : (J.l x "contracts").isEmpty = false := by simp [hc]
+  refine ⟨has_el (.tail _ (.tail _ (.head _))) (has_text _), ?_⟩
+  unfold signOf
+  rcases hs with hs | hs <;> rw [hs, he] <;> decide
+
+/-- 題名: 条件の件数は、契約に頼る証明済みの条件を、無条件に証明済みの条件とは別の印で数える
+
+変数:
+* `b` — 件数のデータ
+* `n` — 無条件の「証明済み」の印に付いた数 -/
+theorem contract_counts (b : Json) :
+    (∀ n, (Sign.proved, n) ∈ countedIn b → n = J.n b "proved" - J.n b "underContracts") ∧
+      (J.n b "underContracts" ≠ 0 → (Sign.contracted .proved, J.n b "underContracts") ∈ countedIn b) := by
+  constructor
+  · intro n h
+    obtain ⟨s, _, hs⟩ := List.mem_map.1 (List.mem_filter.1 h).1
+    simp only [Prod.mk.injEq] at hs
+    obtain ⟨rfl, rfl⟩ := hs
+    simp [countOf]
+  · intro h
+    refine List.mem_filter.2 ⟨List.mem_map.2 ⟨.contracted .proved, .tail _ (.head _), ?_⟩, by simp [h]⟩
+    simp [countOf, Sign.proved]
 
 /-- 題名: 反例が仮定した外部の処理の答えは、どれも、呼んだ処理の名前とともに反例の表示にあり、観測した値ではないと書かれている
 

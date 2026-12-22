@@ -84,7 +84,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from viewer_facts import WORDS, Facts  # noqa: E402
+from viewer_facts import WORDS, Facts, named  # noqa: E402
 
 FAILS = []
 
@@ -252,9 +252,11 @@ def wanted(catalogs):
             continue
         targets = (cat.get("status") or {}).get("targets", [])
         now = {tuple(r["key"]): r for t in targets if t["correspondence"] == "corresponds" for r in t["requirements"]}
+        by = {t["target"]: t for t in targets}
+        said = lambda target, status: WORDS[named(by[target], status)]
         states = {k: {c["index"]: c["status"] for c in r["conditions"]} for k, r in now.items()}
         old = {t["target"]: t["headlineJa"] for t in targets if t["correspondence"] != "corresponds"}
-        record = {tuple(r["key"]): [WORDS[c["status"]] for c in r["conditions"]] for t in targets if t["target"] in old for r in (t["recorded"] or {}).get("requirements", [])}
+        record = {tuple(r["key"]): [said(t["target"], c["status"]) for c in r["conditions"]] for t in targets if t["target"] in old for r in (t["recorded"] or {}).get("requirements", [])}
         decls = [x for part in sorted((d / "decl").glob("*.json")) for x in data(part)]
         titles = {x["name"]: x.get("title") or x["name"].split(".")[-1] for x in (data(d / "external.json") or []) + decls}
         reqs, at = [], {}
@@ -265,17 +267,17 @@ def wanted(catalogs):
             common = [a for note in it.get("notes") or [] if note[0] == "Flowtract.Spec.System.commonAssumptions" for a in note[1]]
             for i, c in enumerate(it["parts"], 1):
                 formal = len(c["statements"])
-                state = WORDS[states[(it["target"], it["id"])][i]] if (it["target"], it["id"]) in states else None if formal else WORDS["unformalized"]
+                state = said(it["target"], states[(it["target"], it["id"])][i]) if (it["target"], it["id"]) in states else None if formal else WORDS["unformalized"]
                 texts = [t for s in c.get("description") or [] for t in
                          ([s["who"], s["situation"], s["wants"]] if s["role"] == "scene" else
                           [x["what"] for x in s["checks"]] if s["role"] == "confirm" and not formal else
                           [t for b in s["blocks"] for t in (b[1] if b[0] == "ul" else [b[1]])] if s["role"] in ("notFormal", "limits") else [])]
-                props = [WORDS[p["status"]] for x in now[(it["target"], it["id"])]["conditions"] if x["index"] == i
+                props = [said(it["target"], p["status"]) for x in now[(it["target"], it["id"])]["conditions"] if x["index"] == i
                          for p in sorted(x["propositions"], key=lambda p: p["position"])] if (it["target"], it["id"]) in now else None
                 conds.append({"title": c["title"], "formal": formal, "state": state, "props": props,
                               "premises": [titles[str(a)] for q in c.get("propositions") or [] for a in common + q["assumptions"]], "mark": state or "形式化済み", "texts": texts})
             reqs.append({"n": n, "id": "" if any(a[0] == "addedBy" for a in it.get("attributes") or []) else it["id"], "title": it["title"], "conds": conds,
-                         "state": WORDS[now[(it["target"], it["id"])]["status"]] if (it["target"], it["id"]) in now else None,
+                         "state": said(it["target"], now[(it["target"], it["id"])]["status"]) if (it["target"], it["id"]) in now else None,
                          "old": old.get(it["target"]), "record": record.get((it["target"], it["id"]), [])})
         items = {g: [at[tuple(k)] for k in ks] for g, ks in cat["goalItems"]}
         goals = [{"id": g["id"], "parent": g["parent"], "kind": g["kind"], "title": g["title"], "reqs": items.get(g["id"], [])} for g in cat["goals"]]

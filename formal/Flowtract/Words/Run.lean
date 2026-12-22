@@ -47,7 +47,7 @@ reading_phrase vrTheoremFactJson (f : Verify.TheoremFact) : "JSON の報告に�
 reading_phrase vrInputConsts (i : Verify.Input) : "{i}で読み取った定数の一覧" := i.consts
 reading_phrase vrInputEvidence (i : Verify.Input) : "{i}の証拠の一覧" := i.evidence
 reading_phrase vrInputFacts (i : Verify.Input) : "{i}の確認事実の一覧" := i.facts
-reading_phrase vrInputPremises (i : Verify.Input) : "{i}の実行が加える、入力テーブルのスキーマの前提" := i.premises
+reading_phrase vrInputPremises (i : Verify.Input) : "{i}の実行が自分で置く前提の一覧" := i.premises
 reading_phrase vrInputTranslation (i : Verify.Input) : "{i}の、SQL の変換の結果" := i.translation
 reading_phrase vrInputAdd (i : Verify.Input) (e : Spec.Evidence) (f : Option Verify.EvidenceFact) :
     "{i}に証拠{e}（確かめた事実は{f}）を足した入力" := i.add e f
