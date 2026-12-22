@@ -60,6 +60,8 @@
   function home(P) { return '#/p/' + P.id; }
   function page(P, r) { return home(P) + '/r/' + r.n; }
   var signs = {};
+  /* The sign of every state, here and not from the page: a sign that is wrong everywhere would agree with itself. */
+  var SIGN = { '証明済み': '✓', '未証明': '？', '反例あり': '✗', '未形式化': '−', '形式化済み': '●', '証明済み・未形式化あり': '✓−' };
   /* The sign of a state and its word: written beside it, said by the sign, or given by the legend of the same page. */
   function sign(e) {
     var w = e && (e.matches('.stv') ? e : $('.stv', e)), m = w && /^\s*(\S+)\s+(\S.*?)\s*$/.exec(w.textContent); if (m) return { word: m[2], sign: m[1] };
@@ -74,7 +76,7 @@
     ok(name, s.word === want, what + ': the state is ' + s.word + ', the data gives ' + want);
     note(s, what);
   }
-  function note(s, what) { var w = s.word.replace('保存時の記録: ', ''); ok('signs', s.sign && (!signs[w] || signs[w] === s.sign), what + ': another sign for ' + w); signs[w] = s.sign; }
+  function note(s, what) { var w = s.word.replace('保存時の記録: ', ''); ok('signs', s.sign && SIGN[w] === s.sign, what + ': the sign ' + s.sign + ' stands for ' + w); signs[w] = s.sign; }
   function tally(words) { var m = {}; words.forEach(function (w) { m[w] = (m[w] || 0) + 1; }); return m; }
   function counted(name, e, words, what) {
     var m = tally(words), c = $('.cnts', e), n = Object.keys(m).length;
@@ -127,9 +129,10 @@
       es = es.filter(shown); var outer = es.filter(function (e) { return !es.some(function (x) { return x !== e && x.contains(e); }); });
       if (f.count) ok(name, outer.length === f.rows.length, w + ': ' + outer.length + ' entries, the data has ' + f.rows.length);
       var left = (f.count ? outer : es).map(function (e) { return { e: e, t: said(e) }; });
-      f.rows.forEach(function (row) {
+      f.rows.forEach(function (row, n) {
         var fit = left.filter(function (x) { return f.eq ? x.t === bare(row.join('')) : follows(x.t, row); }).sort(function (a, b) { return a.t.length - b.t.length; })[0];
         if (!ok(name, fit, w + ': not said: ' + row.join(' … ').slice(0, 160))) return;
+        if (f.signs && f.signs[n]) { var ic = $('.ic', fit.e); ok('signs', ic && shown(ic) && ic.textContent.trim() === f.signs[n], w + ': ' + row.join(' ').slice(0, 60) + ': the sign is ' + (ic && ic.textContent) + ', not ' + f.signs[n]); }
         left.splice(left.indexOf(fit), 1); readable('seen', fit.e, w + ': ' + row.join(' ').slice(0, 60), true);
       });
     }
