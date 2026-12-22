@@ -44,7 +44,7 @@ import Flowtract.Verify.UpdateCounterexample
 import Flowtract.Verify.Render
 import Flowtract.Proto.Faithful
 import Flowtract.Proto.WireSound
-import Flowtract.GoogleSql.TypedNode
+import Flowtract.Verify.TypedNode
 import Flowtract.GoogleSql.Core.Cases.Undeclared
 import Flowtract.GoogleSql.Core.Cases.Premises
 import Flowtract.GoogleSql.Core.Cases.ChurnScore
@@ -3100,7 +3100,7 @@ def requirements : List Entry := [
           technical := "対象は、型付けに成功し（typeNode）、更新方式に意味が定められているノードである。クエリの結果の行が出力の列の型に合うことは、仮定ではなく、型検査の健全性から導いている。"
           limits := "この命題が述べるのは 1 つのノードの 1 回の実行である。実行を繰り返したとき、および依存閉包の全体について成り立つことを述べる命題は無い。"
           state := "期待するテーブルの一覧（expectedTables_derived）とこの命題をつなぐ命題も無い。" },
-        statements := [``Flowtract.GoogleSql.typedNode_keeps_schema] },
+        statements := [``Flowtract.Verify.typedNode_keeps_schema] },
       { title := "増分クエリと全件更新のクエリの出力の列の型が、期待する列の型と、数と順序まで一致しなければ、対応範囲外とする", description := { scene := some { who := "増分更新のテーブルを、いずれ検証したい開発者", situation := "増分クエリにだけ列を 1 つ足した", wants := "対応したときには、既にあるテーブルの列とずれたまま検証が進まない決まりになっていると知る" }, summary := "型の付いた増分更新のノードでは、増分クエリの出力の列の型の並びも、別に持つ全件更新のクエリのものも、作成のクエリのものと同じである。合わなければ、閉包は「型が合わない」として対応範囲外になる。", technical := "既にあるテーブルに期待する列の型の並びは、作成のクエリの出力の列の型の並びである（expectedTables_derived）。合わないノードが報告されることは、REQ-31 の typeNode_ok_iff と typeCulprit_spec が述べる。", limits := "製品は、増分更新のノードを含む閉包を、列を比べる前に断る（step_closure）。" },
         statements := [``Flowtract.Pipeline.typeNode_same_columns] },
       { title := "CREATE OR REPLACE TABLE … AS SELECT の文の意味は、全件置換のノードの意味と同じである。増分更新のノードでは、テーブルがまだ無く、全件更新のクエリを別に持たないとき、作成のクエリによる文の意味は、ノードの意味と同じである。全件更新が許されていて、全件更新のクエリの意味が自分のテーブルに依らないとき、全件更新のクエリによる文が許す結果は、ノードの意味が許す結果である", description := { scene := some {

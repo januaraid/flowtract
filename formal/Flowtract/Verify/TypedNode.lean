@@ -2,7 +2,7 @@ import Flowtract.Obligation
 import Flowtract.GoogleSql.Core.Several
 
 /-!
-# Flowtract.GoogleSql.TypedNode — a typed node keeps the schema of its table
+# Flowtract.Verify.TypedNode — a typed node keeps the schema of its table
 
 `Pipeline.nodeSem_keeps_schema` says that a node keeps the schema of its table if its queries give rows of
 that schema. Here the queries are plans of the core, and what they give follows from their types
@@ -10,9 +10,9 @@ that schema. Here the queries are plans of the core, and what they give follows 
 part the core states the same directly (`Closure.run_stored`).
 -/
 
-namespace Flowtract.GoogleSql
+namespace Flowtract.Verify
 
-open Core Pipeline
+open GoogleSql.Core Pipeline
 
 /-- 意味: 1 つの文に許される結果。エンジンの選択のどれかで文を実行し、結果を列の型 `cols` のテーブルとして書いたときの内容（行の順は
 問わない）か、そのとき起こりうる失敗。 -/
@@ -85,4 +85,4 @@ theorem typedNode_keeps_schema {w : World} {contracts : List GoogleSql.Core.Cont
     · rename_i e; cases hm'; exact ⟨pre, e ▸ hp, hpre pre hp⟩
     · exact hfit m ts hm'
 
-end Flowtract.GoogleSql
+end Flowtract.Verify
