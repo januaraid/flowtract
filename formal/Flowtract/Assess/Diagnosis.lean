@@ -621,7 +621,7 @@ def orderOnly (p : Project) (n : RawNode) (parts : List PartReport) : List Strin
 def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : List Obstacle :=
   let unread := orderOnly p n parts
   let order := unread.map fun d =>
-    let what := if (p.look d).any fun x => NodeSort.of x.kind == .test then ", a test or assertion" else ""
+    let what := if (p.look d).any fun x => NodeSort.of x.kind == .test then ", a test or assertion," else ""
     (⟨.matter .orderOnlyDependency, none, .analysis,
       "the dependency on " ++ d ++ what ++
         " orders the execution only: the SQL is not known to read it. This version of the conversion does not accept such a dependency. Nothing has to be supplied for it"⟩ :

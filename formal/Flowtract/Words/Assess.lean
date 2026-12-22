@@ -44,10 +44,11 @@ reading_phrase asProjectContent (p : Project) : "{p}の、成果物から読み�
 reading_phrase asClosure (nodes : Nodes) (order : Option (List String)) (t : String) :
   "{t}の依存閉包（ノードを引く表は{nodes}、依存の順は{order}）" := targetClosure nodes order t
 reading_phrase asBaseReading {sha : ByteArray → String} (b : Base sha) : "{b}の、読み取った成果物" := b.reading
+reading_phrase asBaseHealthy {sha : ByteArray → String} (b : Base sha) : "{b}の、欠陥のあるノードを除いた読み取り" := b.healthy
 reading_phrase asBaseSound {sha : ByteArray → String} (b : Base sha) : "{b}の成果物に、欠陥のあるノードが無いかどうか" := b.sound
 reading_phrase asBaseNames {sha : ByteArray → String} (b : Base sha) : "{b}の、診断に現れるべきノードの名前の一覧"
   note "診断するノードと、成果物に欠陥のあるノード。" := b.names
-reading_phrase asWithoutDefects (r : Adapter.Reading) : "{r}から、欠陥のあるノードを除いた読み取り" := withoutDefects r
+reading_phrase asWithoutDefects (i : Adapter.ReadInput) (r : Adapter.Reading) : "{r}から、欠陥のあるノードを除いた読み取り（受け取った成果物は{i}）" := withoutDefects i r
 reading_phrase asContentOf (r : Except String Adapter.Reading) : "{r}の内容" := contentOf r
 reading_phrase asNamesApart (c : Adapter.Content) : "{c}のノードの、変換の結果での名前が互いに異なるかどうか" := namesApart c
 reading_noun asMemo {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool) :

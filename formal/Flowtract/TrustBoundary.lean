@@ -1114,7 +1114,7 @@ formal model. What it rests on and does not establish:
   Trusted besides: that the shell carries the requests, the answers and the output of
   `flowtract-translate --assess` unchanged. Not proved: that the walk over a refused statement
   finds every further obstacle (it finds the one the conversion states,
-  `Assess.refusals_first`), and what the words of a statement the analyzer rejects mean (the
+  `Assess.Walk.refusals_first`), and what the words of a statement the analyzer rejects mean (the
   basis `syntaxOnly`), and that the obstacles seen after a provisional declaration of an unknown
   function (basis `provisional`) are those of the statement with the real function. None of
   these can put a target within the range.

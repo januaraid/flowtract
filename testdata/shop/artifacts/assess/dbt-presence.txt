@@ -7,8 +7,11 @@ features:
   - statement rejected by the analyzer
       class: cannot be determined
       blocking: true
-  - declared dependencies and SQL disagree
+  - table read without a declared dependency
       class: cannot be determined
+      blocking: true
+  - dependency that only orders the execution
+      class: unsupported feature
       blocking: true
   - kind of node without a formal meaning
       class: unsupported feature
@@ -18,6 +21,9 @@ features:
       blocking: true
   - update method without a formal meaning
       class: unsupported feature
+      blocking: true
+  - logical view not checked for failures of its query
+      class: cannot be determined
       blocking: true
   - construct aggregate_function_call
       inSql: an aggregate function
@@ -70,7 +76,8 @@ features:
       blocking: false
   - operator equal
       inSql: =
-      blocking: false
+      class: unsupported feature
+      blocking: true
   - operator less
       inSql: <
       blocking: false
@@ -97,6 +104,10 @@ features:
       class: unsupported feature
       blocking: true
   - type TIMESTAMP
+      class: unsupported feature
+      blocking: true
+  - type ENUM
+      inSql: a keyword as an argument, such as the date part DAY
       class: unsupported feature
       blocking: true
   - setting extra_ctes
@@ -140,9 +151,6 @@ features:
       blocking: true
   - function defined by a user
       class: additional definition needed
-      blocking: true
-  - another type
-      class: unsupported feature
       blocking: true
   - another setting
       class: unsupported feature

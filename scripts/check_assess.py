@@ -21,6 +21,11 @@ checks what no proof covers:
   diagnosis and not in either summary, through the executables as they are;
 * that two or more independent obstacles of one statement are all listed, also around a function the analyzer
   does not know (the provisional declaration, through the real analyzer);
+* that every function the pinned analyzer knows has a name in the list of the summary (Assess/Vocabulary.lean against
+  the names the analyzer answered to, research/googlesql-full/inventory/data/analyzer-probe.json), so that a
+  summary never calls one of them unnamed;
+* that a project with a node that has a defect (an empty query, a dependency on nothing) is still diagnosed, in the
+  artifacts of Dataform and of dbt, while `translate` refuses it; that a view whose query can fail is one `translate` refuses;
 * the exit codes of wrong use and of unusable input, that no output holds a path of this machine, that two
   runs give the same bytes and that nothing is written beside the artifacts;
 * that the programs of the run have no network connection while it runs (looked at a finite number of times,
@@ -32,6 +37,7 @@ projects (`.flowtract`, by the runs with --project) and, with `--write`, the com
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -98,6 +104,39 @@ class Product:
         return done.returncode, done.stdout.decode("utf-8"), done.stderr.decode("utf-8", "replace")
 
 
+def empty_dataform(real, folder):
+    """The Dataform fixture with one empty query: the options and the node."""
+    folder.mkdir()
+    d = json.loads((real / "dataform" / "compile.json").read_text(encoding="utf-8"))
+    table = next(t for t in d["tables"] if t["target"]["name"] == "stg_customers")
+    table["query"] = "  "
+    (folder / "compile.json").write_text(json.dumps(d), encoding="utf-8")
+    t = table["target"]
+    return ["--framework", "dataform", *AXES, "--compiled", folder / "compile.json"], ".".join((t["database"], t["schema"], t["name"]))
+
+
+def empty_dbt(real, folder):
+    """The dbt fixture with one model that compiled to nothing, in each of the three results."""
+    for result in ("creation", "incremental", "full-refresh"):
+        shutil.copytree(real / "dbt" / result, folder / result)
+        manifest = folder / result / "manifest.json"
+        d = json.loads(manifest.read_text(encoding="utf-8"))
+        key, model = next((k, n) for k, n in d["nodes"].items() if n["name"] == "stg_customers")
+        model["compiled_code"] = ""
+        next(f for f in (folder / result / "compiled").rglob("stg_customers.sql")).write_text("", encoding="utf-8")
+        manifest.write_text(json.dumps(d), encoding="utf-8")
+    return ["--framework", "dbt", *AXES, "--compiled", folder / "creation", "--compiled-incremental", folder / "incremental", "--compiled-full-refresh", folder / "full-refresh"], ".".join((model["database"], model["schema"], model["alias"]))
+
+
+def unnamed_functions(root):
+    """The functions the pinned analyzer knows that have no name in the list of the summary."""
+    text = (root / "formal" / "Flowtract" / "Assess" / "Vocabulary.lean").read_text(encoding="utf-8")
+    listed = set(re.findall(r'"([^"]+)"', text.split("def functionNames", 1)[1].split("\n\n", 1)[0]))
+    probe = json.loads((root / "research" / "googlesql-full" / "inventory" / "data" / "analyzer-probe.json").read_text(encoding="utf-8"))
+    known = {name for name, x in probe["names"].items() if "known" in (x["scalar"], x["tvf"])}
+    return sorted(known - listed), len(listed)
+
+
 def main(argv):
     write, skip = "--write" in argv, "--skip-translate" in argv
     args = [a for a in argv if a not in ("--write", "--skip-translate")]
@@ -121,6 +160,11 @@ def main(argv):
         check(not any(h.lower() in out.lower() for h in homes), f"{what}: a path of this machine in the output")
         return out
 
+    nodes = {}
+    missing, listed = unnamed_functions(shop.resolve().parent.parent)
+    print(f"== names of functions: {listed} listed")
+    check(not missing and listed > 100, f"functions of the analyzer without a name: {missing[:10]}")
+
     for name, (options, project) in projects.items():
         print(f"== {name}")
         with_metadata = [*options, "--metadata", metadata]
@@ -142,6 +186,7 @@ def main(argv):
                 want = (kept / file).read_bytes().replace(b"\r\n", b"\n") if (kept / file).is_file() else b""
                 check(got[file].encode("utf-8") == want, f"{file}: differs from the committed output (after a wanted change: --write)")
         document = json.loads(got[f"{name}.json"])
+        nodes[name] = sorted(n["name"] for n in document["nodes"])
         check(document["verification"] == "none" and "NOTHING WAS VERIFIED" in document["message"], f"{name}: the first statement")
         check(delivered(outputs[f"{name}.json"], "second run") == got[f"{name}.json"], f"{name}: two runs differ")
 
@@ -243,6 +288,29 @@ def main(argv):
                     check(not hits, f"{what}, summary {form} {f}: {hits}")
                     if form == "presence" and f == "json":
                         check(not re.search(r"[:\[,]\s*\d", s), f"{what}: a number in the summary without counts")
+
+        print("== a node with a defect")
+        for name, empty in (("dataform", empty_dataform), ("dbt", empty_dbt)):
+            options, node = empty(real, Path(tmp) / name)
+            document = json.loads(delivered([*options, "--metadata", metadata, "--format", "json"], f"{name}: an empty query"))
+            classes = {t["name"]: t["classes"] for t in document["tables"]}
+            check("defectiveInput" in classes[node] and RANGE not in classes[node], f"{name}: the node with the empty query: {classes[node]}")
+            check([RANGE] in classes.values(), f"{name}: an empty query: no other table is within the range")
+            check(sorted(n["name"] for n in document["nodes"]) == nodes[name], f"{name}: an empty query: other nodes than without the defect")
+            code, _, _ = product.run("translate", [*options, "--project", projects[name][1], "--target", "flowtract-fixture.mart.valid_orders"])
+            check(code == 3, f"{name}: an empty query: translate ends with {code}")
+        compiled = json.loads((real / "dataform" / "compile.json").read_text(encoding="utf-8"))
+        view = next(t for t in compiled["tables"] if t["target"]["name"] == "valid_orders")
+        view.update({"type": "view", "enumType": "VIEW"})
+        options, project = ["--framework", "dataform", *AXES, "--compiled", file, "--target", "flowtract-fixture.mart.valid_orders", "--format", "json"], projects["dataform"][1]
+        for sql, fails in ((f"SELECT order_id FROM {source}", False), (f"SELECT order_id + 1 AS n FROM {source}", True)):
+            view["query"] = sql
+            file.write_text(json.dumps(compiled), encoding="utf-8")
+            table = json.loads(delivered([*options, "--metadata", metadata], "a view"))["tables"][0]
+            check((table["classes"] == [RANGE]) != fails, f"{sql} as a view: {table['classes']}")
+            if not skip:
+                code, _, _ = product.run("translate", [*options, "--project", project])
+                check(code == (4 if fails else 0), f"{sql} as a view: translate ends with {code}")
 
         print("== ends that are no diagnosis")
         base = projects["dataform"][0]

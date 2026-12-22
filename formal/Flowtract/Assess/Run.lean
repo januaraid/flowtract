@@ -97,10 +97,14 @@ structure SchemaUse where
   /-- Tables of the metadata that no node of the project reads as an external input. -/
   unrelated : Nat := 0
 
-/-- 意味: 欠陥のあるノードを除いた読み取り。欠陥が無ければ、読み取りそのもの。 -/
-def withoutDefects (r : Adapter.Reading) : Adapter.Reading :=
-  if (split r.extraction.content).defective.isEmpty then r
-  else { r with extraction := { r.extraction with content := (split r.extraction.content).healthy } }
+/-- 意味: 欠陥のあるノードを除いた読み取り。欠陥が無ければ、読み取りそのもの。成果物が使えない理由のうち、
+除いたノードの空の SQL についてのもの（`emptySqlMessages`）も除く。 -/
+def withoutDefects (i : ReadInput) (r : Adapter.Reading) : Adapter.Reading :=
+  let parts := split r.extraction.content
+  if parts.defective.isEmpty then r
+  else { r with
+    extraction := { r.extraction with content := parts.healthy }
+    malformed := if r.malformed.isEmpty then [] else r.malformed.filter fun m => !(emptySqlMessages i).contains m }
 
 /-- What a run knows before it asks the analyzer anything.
 
@@ -114,8 +118,11 @@ structure Base (sha : ByteArray → String) where
   wantFr : Bool
   reading : Adapter.Reading
   recognised : Adapter.recognise template.read wantInc wantFr = .ok reading
+  /-- The reading without the nodes that were set apart. -/
+  healthy : Adapter.Reading
+  healthy_eq : healthy = withoutDefects template.read reading
   shared : Shared
-  shared_eq : shared = Shared.build sha template (.ok (withoutDefects reading))
+  shared_eq : shared = Shared.build sha template (.ok healthy)
   project : Project
   descriptors_eq : shared.descriptors = .ok project.descriptors
   nodes : List RawNode
@@ -185,7 +192,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
         responses := [] }
     let recognised := Adapter.recognise read wantInc wantFr
     -- the nodes with a defect are set apart; what is left is judged by the rules of `read`
-    let recognised' := recognised.map withoutDefects
+    let recognised' := recognised.map (withoutDefects read)
     let answer := readAnswer (Shared.build sha bare recognised')
       { operation := Cli.Operation.read.name
         options := (Translate.readOptions read.options).filter (·.1 != Cli.Opt.target.name)
@@ -224,7 +231,8 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
             else
               let (doc, digest) := schemaDocument sha tables
               let template : StepInput := { bare with schemas := doc, schemasSha256 := digest }
-              let shared := Shared.build sha template (.ok (withoutDefects reading))
+              let healthy := withoutDefects read reading
+              let shared := Shared.build sha template (.ok healthy)
               match shared.order, hd : shared.descriptors with
               | some order, .ok descriptors =>
                 let project : Project :=
@@ -235,7 +243,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                                sources := content.sources } }
                 let done (names : List String) (defective : List (RawNode × Defect × List Defect))
                     (target : Option String) : M (Base sha) :=
-                  .ok { inv, template, wantInc, wantFr, reading, recognised := hr, shared, shared_eq := rfl, project
+                  .ok { inv, template, wantInc, wantFr, reading, recognised := hr, healthy, healthy_eq := rfl, shared, shared_eq := rfl, project
                         descriptors_eq := hd, nodes := names.filterMap shared.nodes.look
                         defective := defective.map (defectiveReport nodeMetadata), given, target, schemaUse }
                 match inv.get .target with
@@ -266,7 +274,7 @@ def asAsked (asked : Std.HashMap String String) (xs : List Translate.Exchange) :
 診断のあいだに実際に送ったものである。 -/
 structure Memo {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool) where
   kept : Std.HashMap String Kept
-  faithful : Faithful sha b.project.descriptors pool (contentOf (.ok (withoutDefects b.reading))) kept
+  faithful : Faithful sha b.project.descriptors pool (contentOf (.ok (b.healthy))) kept
   same : ∀ (x : String) (k : Kept), kept[x]? = some k → asAsked asked k.exchanges = true
 
 /-- 意味: ノード 1 つを変換して、表に加える。変換できなければ、表は変わらない。 -/
@@ -278,7 +286,7 @@ def Memo.add {sha : ByteArray → String} {b : Base sha} {asked : Std.HashMap St
     match tablesOf (b.project.schemas[·]?) m.kept n.declaredDeps with
     | none => m
     | some tables =>
-      match hk : keep sha b.project.descriptors pool (contentOf (.ok (withoutDefects b.reading))) n tables with
+      match hk : keep sha b.project.descriptors pool (contentOf (.ok (b.healthy))) n tables with
       | none => m
       | some k =>
         if hs : asAsked asked k.exchanges = true then
@@ -293,7 +301,7 @@ def Memo.add {sha : ByteArray → String} {b : Base sha} {asked : Std.HashMap St
                 subst he
                 obtain ⟨_, h1, h2⟩ := keep_facts hk
                 rw [b.shared_eq] at hn
-                have hn' : (contentOf (.ok (withoutDefects b.reading))).nodes.find? (·.name == x) = some n := by
+                have hn' : (contentOf (.ok (b.healthy))).nodes.find? (·.name == x) = some n := by
                   rw [← hn]; exact (congrFun (Nodes.of_look _) x).symm
                 rw [h1, h2]
                 exact ⟨by simpa using List.find?_some hn', hn', hk⟩
@@ -428,7 +436,7 @@ Nothing is said about any requirement: whether one can be proved is a different 
 * `n` — 対象のノード。例: `mart.valid_orders` -/
 theorem inRange_translates {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String)
     (pool : Pool) (memo : Memo b asked pool) (reports : Std.HashMap String NodeReport) (final : Bool) (n : RawNode)
-    (h : .inRange ∈ (judgeOne b asked pool memo (namesApart (contentOf (.ok (withoutDefects b.reading)))) reports
+    (h : .inRange ∈ (judgeOne b asked pool memo (namesApart (contentOf (.ok (b.healthy)))) reports
       final n).classes) :
     ∃ C format toFile T,
       targetClosure b.shared.nodes b.shared.order n.name = some C ∧
@@ -470,7 +478,7 @@ theorem inRange_translates {sha : ByteArray → String} (b : Base sha) (asked : 
   refine ⟨C, f, tf, T, hC, hT, hs, fun hsound => ?_⟩
   have hw : b.shared = Shared.of sha b.template b.wantInc b.wantFr := by
     unfold Shared.of
-    rw [b.shared_eq, b.recognised]
+    rw [b.shared_eq, b.healthy_eq, b.recognised]
     unfold withoutDefects
     have : (split b.reading.extraction.content).defective.isEmpty = true := hsound
     rw [ite_eq_left this]
@@ -555,7 +563,7 @@ def result {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap Stri
     (s : State) : Result :=
   let final := isFinal s.done b.content.nodes
   let memo := Memo.of b asked pool s.done
-  let apart := namesApart (contentOf (.ok (withoutDefects b.reading)))
+  let apart := namesApart (contentOf (.ok (b.healthy)))
   { nodes := s.finished.reverse
     targets := (targetsOf b).map fun n => judgeOne b asked pool memo apart s.done (final n.name) n }
 

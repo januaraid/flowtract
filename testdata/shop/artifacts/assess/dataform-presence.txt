@@ -16,6 +16,12 @@ features:
   - update method without a formal meaning
       class: unsupported feature
       blocking: true
+  - logical view over a table
+      class: unsupported feature
+      blocking: true
+  - logical view not checked for failures of its query
+      class: cannot be determined
+      blocking: true
   - construct aggregate_function_call
       inSql: an aggregate function
       blocking: false
@@ -55,7 +61,8 @@ features:
       blocking: false
   - operator equal
       inSql: =
-      blocking: false
+      class: unsupported feature
+      blocking: true
   - operator less
       inSql: <
       blocking: false
@@ -84,6 +91,10 @@ features:
   - type TIMESTAMP
       class: unsupported feature
       blocking: true
+  - type ENUM
+      inSql: a keyword as an argument, such as the date part DAY
+      class: unsupported feature
+      blocking: true
   - setting disabled
       class: unsupported feature
       blocking: true
@@ -103,8 +114,5 @@ features:
       class: unsupported feature
       blocking: true
   - setting incrementalPostOps
-      class: unsupported feature
-      blocking: true
-  - another type
       class: unsupported feature
       blocking: true
