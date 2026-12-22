@@ -1124,6 +1124,40 @@ E5-C1 の製品の画面と E5-C2 の製品の画面は、描くものが違う�
 - 公開の前: `69fa90a2` で、GitHub Actions の 3 つの OS の検査（実行 50800414641）のすべてのジョブと、OS の間の出力の一致が成功した。Mac の 1 つのジョブは、実行機が割り当てられず 1 度も動かなかったので、そのジョブだけをやり直した。WSL2 と Mac の実機では、`verify.sh commit`・`cargo test`・`check_saved_results.py` が通った。1 台の Windows 機では、同じ 3 つが通った（`verify.sh commit` は、このあとに利用者への文 1 つと検査スクリプトだけを直した、コミットの前の内容で動かした）。`verify.sh phase` は、このコミットでは流し直していない（形式仕様の変更は、説明の文だけ）。
 - 公開の後: 配布物をダウンロードし、Windows・WSL2 の Linux・Mac の実機で、README の手順をたどった。どれでも、チェックサムが一致し、Dataform と dbt の見本の `verify` が 0 で終わり、`init` で作ったプロジェクトがビルドできた。要件のソースを変えてビルドしないまま `docs --results` を動かすと、ビルドが現在のものと言えないという警告が出て、`lake build` のあとは出なくなった。`v0.1.0-dev.3` の見本のプロジェクトを `upgrade` で移すと、`verify` が 0 で終わった（Windows だけ）。
 
+### 3.34 16 回目の指示の作業で行ったこと（実装者の作業の記録。未承認）
+
+**公開済みのタグの保護（2026-12-22）。** GitHub のリポジトリに、タグの規則を 1 つ加えた。名前が `v` で始まるタグと `lean-v` で始まるタグの、変更（強制を含む）と削除を禁じる。例外にできる利用者は置いていない。新しいタグの作成は禁じていないので、これからの公開を妨げない。確かめたのは、設定を読み直した内容と、設定の前後で公開済みのタグが同じであることである。公開済みのタグを実際に動かして試すことはしていない（指示による）。ほかの設定は変えていない。守られないもの: リリースの添付ファイルと説明の差し替えは、タグの規則では防げない。管理者が規則そのものを外すこともできる。
+
+公開済みの版の、今日の値（判断原則 H-1 の確かめ方で比べる値。GitHub が示す値の写し）:
+
+| タグ | 指すもの |
+|---|---|
+| `lean-v0.1.0-dev.3` | `21b5356391e0440f1ca037cabb3ac138f4c8a971` |
+| `lean-v0.1.0-dev.4` | `ca361c736324b98da0a32892301a6b16cbb4d6bf` |
+| `v0.1.0-dev.1` | `0dfcb9c4bc967289734a9fb33ea466df0bfbbb65` |
+| `v0.1.0-dev.1^{}` | `33c192c7709d66f4b564ed0c9cb0b0f652062f8d` |
+| `v0.1.0-dev.2` | `92a271e17d46cf8dd4c5f8e0c05ed79fc7b6e576` |
+| `v0.1.0-dev.2^{}` | `680db0f025a4399d050c6567c98ff2493cfe5cb3` |
+| `v0.1.0-dev.3` | `dfa92575b1436d9062bbaadbe33e24c38f42fc87` |
+| `v0.1.0-dev.4` | `69fa90a278b2b7b81e533486c816622e259be6ce` |
+
+| リリース | ファイル | SHA-256 |
+|---|---|---|
+| `v0.1.0-dev.4` | `flowtract-0.1.0-dev.4-linux-x86_64.tar.gz` | `9cca69a27483b44f3dc1cbeb4121599b7122d1697ca2f9ff6c12bce6d9503004` |
+| `v0.1.0-dev.4` | `flowtract-0.1.0-dev.4-linux-x86_64.tar.gz.sha256` | `bfb597a847930ed95dfc37e3494822e88620a5b7d1515980bf86bb8d2df7f6ec` |
+| `v0.1.0-dev.4` | `flowtract-0.1.0-dev.4-macos-arm64.tar.gz` | `c4945eab0637b7f5e01ed47579a3f2c2af8420d502a693f99180e0eb716105de` |
+| `v0.1.0-dev.4` | `flowtract-0.1.0-dev.4-macos-arm64.tar.gz.sha256` | `57c949fb7206f319dcbb4b756510549fa542751d70514334e9ba3cf04a07288d` |
+| `v0.1.0-dev.4` | `flowtract-0.1.0-dev.4-windows-x86_64.zip` | `229df741a5945eb22f7cd29b5c947063ad6f0b10ba1ab4a718a3aa835001bfd0` |
+| `v0.1.0-dev.4` | `flowtract-0.1.0-dev.4-windows-x86_64.zip.sha256` | `55c56e9cca3dcd45914b0da12f307939b8b0bb5cdb3a5fbeb77d83d69fd913d9` |
+| `v0.1.0-dev.4` | `SHA256SUMS` | `2a48a0f1ab1f8c8ebd9d73c6b8bc415e1b23529f61427c0b05431322dd3a9280` |
+| `v0.1.0-dev.3` | `flowtract-0.1.0-dev.3-linux-x86_64.tar.gz` | `d47a97a0fde165a6256e61737657c1554840c5ef18dab9904e95b66f2c89aa14` |
+| `v0.1.0-dev.3` | `flowtract-0.1.0-dev.3-linux-x86_64.tar.gz.sha256` | `a399be505f1250ac1d547f19080ad82c106dc3385c4b9cb26c07a68006fe1011` |
+| `v0.1.0-dev.3` | `flowtract-0.1.0-dev.3-macos-arm64.tar.gz` | `cebe15cea5fdd2ad7c3db0235fffa90e671a15e5dd25e08de713e4795cda3651` |
+| `v0.1.0-dev.3` | `flowtract-0.1.0-dev.3-macos-arm64.tar.gz.sha256` | `07c423e24c14378ec7ed53d6759510aee89a50bdabcb138cee60486cb63bd1d2` |
+| `v0.1.0-dev.3` | `flowtract-0.1.0-dev.3-windows-x86_64.zip` | `f6b589afed77175f3997d3d38608f1553c7aa39c873ad59b5f59dc61495addb9` |
+| `v0.1.0-dev.3` | `flowtract-0.1.0-dev.3-windows-x86_64.zip.sha256` | `6afb4e3e60a5e3432ee6f249e118c564419456a22970682fbc191dc6a5436d1a` |
+| `v0.1.0-dev.3` | `SHA256SUMS` | `369ba4d51920b1906e3fbfa8c4a9d17bc04111b539b20639877fd528ffe38402` |
+
 ## 4. 製品の実装の検査、または人の判断に委ねた条件を確かめる工程
 
 「製品の実装の検査に委ねる。」の 21 件は、形式仕様の定理にならない条件で、実物で確かめる。どれも、まだ確かめ終えていない
