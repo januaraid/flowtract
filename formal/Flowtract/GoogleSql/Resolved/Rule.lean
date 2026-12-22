@@ -61,7 +61,7 @@ def ReadRefusal.kind : ReadRefusal → RefusalKind
 意味: 断った関数が AND か OR のときに添える、2 つずつ書けば読めるという案内。ほかの関数では空。 -/
 def twoOperands (name : String) : String :=
   if name == "GoogleSQL:$and" || name == "GoogleSQL:$or" then
-    "; AND and OR are read with exactly two operands, so with parentheses, (a AND b) AND c, it is read"
+    "; AND and OR are read with exactly two operands, so (a AND b) AND c and (a OR b) OR c are read. Whether to add the parentheses is decided by the people who own the pipeline; compile again afterwards"
   else ""
 
 /-- 意味: 読めない理由を述べた文。メッセージの型と項目の名前を含む。 -/

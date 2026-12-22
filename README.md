@@ -298,7 +298,7 @@ The layout of such a project is under
 [Recommended layout of a user's repository](#recommended-layout-of-a-users-repository).
 
 The practical guides, [`docs/verify-guide.md`](docs/verify-guide.md) and
-[`docs/translate-guide.md`](docs/translate-guide.md) (in the repository, not in the archive), are written
+[`docs/translate-guide.md`](docs/translate-guide.md) (in the repository and in the archive), are written
 **in Japanese only** (a gap for readers of English); this file is the English account.
 
 ### Building from source

@@ -320,7 +320,9 @@ def message (a : Answer) : String :=
       (match items with
         | (n, f, d) :: _ => (if n == "" then "" else n ++ ": ") ++ f ++ " = " ++ d ++
           (if f == "node kind" && d == "assertion" then
-            ". The target or a table before it depends on this assertion; an assertion that no table names in its dependencies does not stand in the way"
+            (if ((a.report.bind (·.target)).map (·.name)) == some n then
+              ". The target itself is an assertion: name a table or a view as the target"
+            else ". " ++ Flowtract.Cli.assertionDependency)
           else "")
         | [] => "")
   | _ => "unexpected outcome"

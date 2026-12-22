@@ -3461,6 +3461,38 @@ def check_output_columns(r, made):
     doc = json.loads(out)
     check(code == 1 and doc["reason"]["code"] == "outputColumns" and differences(doc) == [(p, b, a) for p, a, b in exchanged], f"exchanged aliases in the SQL: not established, for the columns (exit {code}: {doc['reason']})")
 
+    # the goals module of the project is an older one: said once, also with a second fault, which is named as well
+    other_filter = f"SELECT order_id, customer_id, amount_cents FROM {ORDERS} WHERE 0 < amount_cents AND NOT is_cancelled"
+    no_amount = f"SELECT order_id, customer_id FROM {ORDERS} WHERE NOT is_cancelled AND 0 < amount_cents"
+    wrong = ("proof := ``Shop.PipelineTest.Proofs.rowsFromOrders", "proof := ``Shop.PipelineTest.Proofs.normalExecution")
+    for name, query, edit, operation, expected in (
+            ("stale goals", other_filter, None, "check", 1),
+            ("stale goals, no evidence", other_filter, "none", "check", 0),
+            ("stale goals, proofs that do not build", other_filter, ("def evidence", "theorem broken : 1 = 2 := rfl\n\ndef evidence"), "verify", 3),
+            ("a column dropped, the theorem of another proposition", no_amount, wrong, "check", 1)):
+        project = made.project("dataform", "columns-dataform")
+        compiled = sql(query)(project, made)
+        if edit == "none":
+            set_proofs(project, "", "[]")
+        elif edit:
+            replace_in(proofs_file(project), *edit)
+        code, out, err = r.run(operation, [*(["--artifact", "proof"] if operation == "check" else []), *r.pipeline("dataform", project, ["--compiled", compiled]), "--format", "json"])
+        check(code == expected and not says_established(out, err), f"{name}: ends with {expected} (exit {code}: {text(err)[:400]})")
+        if operation == "verify":
+            said = json.loads(out)["reason"]["text"]
+            check(said.count("STALE GOALS") == 1, f"{name}: the reason names the stale module once ({said[:600]})")
+            continue
+        answer = json.loads(out)
+        stale = [n for n in answer["notes"] if "STALE GOALS" in n]
+        check(len(stale) == 1 and answer["goalsModule"]["isTheOneOfThisRun"] is False and ("First correct the output columns" in stale[0]) == (query == no_amount), f"{name}: the stale module is named once, and what to do first ({answer['notes']})")
+        check(answer["reason"].get("problems") == len(answer["problems"]), f"{name}: the reason counts the problems that are listed ({answer['reason']}, {len(answer['problems'])})")
+        first = [p for p in answer["problems"] if "T-01" in p]
+        if edit is None:
+            check(len(first) == 1 and "for another model" in first[0], f"{name}: the theorem is told to be about another model ({first})")
+        elif edit is wrong:
+            rest = [p for p in answer["problems"] if "T-01" not in p]
+            check(len(first) == 1 and "Proofs.normalExecution" in first[0] and rest and all("not judged" in p for p in rest), f"{name}: the wrong theorem is named, and only it ({answer['problems']})")
+
 
 def check_usage(r, made):
     print("command line")

@@ -55,6 +55,8 @@ structure Problem where
   declaration : String
   message : String
   used : Bool := false
+  /-- Only this: the words have a negation or a quantity (`Flowtract.Reading.notable`). -/
+  notable : Bool := false
 
 def ruleKey (r : Rule) : String :=
   toString (repr r.cat) ++ "|" ++ String.ofList r.head ++
@@ -336,7 +338,7 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
     for ci in data.constants do
       let .defnInfo d := ci | continue
       let h := d.type.getAppFn
-      let bad (m : String) : Problem := ⟨(privateToUserName d.name).toString, m, false⟩
+      let bad (m : String) : Problem := ⟨(privateToUserName d.name).toString, m, false, false⟩
       if h.isConstOf ``Flowtract.Reading.Phrase then
         let r ← match ← bounded (readPhrase d.name m d.levelParams d.type.appArg! d.value) with
           | .ok r => pure r
@@ -392,7 +394,7 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
     | none => rest := rest.push e
     | some (c, w) =>
       let some info := getStructureInfo? env c.getPrefix | rest := rest.push e; continue
-      let bad (m : String) : Problem := ⟨(privateToUserName e.name).toString, m, false⟩
+      let bad (m : String) : Problem := ⟨(privateToUserName e.name).toString, m, false, false⟩
       if v.fieldWords.contains c then
         v := { v with problems := v.problems.push (bad s!"the field {c} has two words") }
       else if (v.fieldOf? info w).isSome then
@@ -413,13 +415,13 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
     | some fs =>
       if e.own then
         v := { v with problems := v.problems.push ⟨(privateToUserName e.name).toString,
-          s!"the template is, or looks like, the word of the field of {", ".intercalate (fs.toList.map (·.2.name.toString))}", false⟩ }
+          s!"the template is, or looks like, the word of the field of {", ".intercalate (fs.toList.map (·.2.name.toString))}", false, false⟩ }
       else kept := kept.push e
       for (c, f) in fs do
         if f.own && !refusedFields.contains c then
           refusedFields := refusedFields.insert c
           v := { v with problems := v.problems.push ⟨(privateToUserName f.name).toString,
-            s!"the word of the field is, or looks like, the template of {e.name}", false⟩ }
+            s!"the word of the field is, or looks like, the template of {e.name}", false, false⟩ }
     | none => kept := kept.push e
   found := kept
   v := { v with fieldWords := refusedFields.fold (fun m c => m.erase c) v.fieldWords }
@@ -430,7 +432,7 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
     let twins := found.filter fun o => o.own && o.name != e.name && o.params == e.params && o.body == e.body && o.column == e.column && o.introduces == e.introduces
     if !twins.isEmpty then
       v := { v with problems := v.problems.push ⟨(privateToUserName e.name).toString,
-        s!"the same term has words in {", ".intercalate (twins.toList.map (·.name.toString))} too: the words of a term are written in one place", true⟩ }
+        s!"the same term has words in {", ".intercalate (twins.toList.map (·.name.toString))} too: the words of a term are written in one place", true, false⟩ }
   let lang : Std.HashSet String := Flowtract.Reading.Ja.rules.foldl (fun s r => s.insert (lookKey r)) {}
   let mut groups : Std.HashMap String (Array Entry) := {}
   for e in found do
@@ -438,7 +440,7 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
   let mut entries : Array Entry := #[]
   for e in found do
     let others := (groups[lookKey e.rule]!).filter (·.name != e.name)
-    let bad (m : String) (used := false) : Problem := ⟨(privateToUserName e.name).toString, m, used⟩
+    let bad (m : String) (notable := false) : Problem := ⟨(privateToUserName e.name).toString, m, notable, notable⟩
     if lang.contains (lookKey e.rule) then
       v := { v with problems := v.problems.push (bad "the template has the words of a construct of the language") }
     else if e.own && !others.isEmpty then
@@ -469,14 +471,14 @@ def collect (basics : Array Entry) : MetaM Vocabulary := do
       byHead := byHead.insert c ((byHead[c]?.getD #[]).push e)
       byRule := byRule.insert (ruleKey e.rule) ((byRule[ruleKey e.rule]?.getD #[]).push e)
       if e.noun && e.params == 0 then nouns := nouns.insert e.text e
-    else v := { v with problems := v.problems.push ⟨e.name.toString, "the term does not begin with a definition", false⟩ }
+    else v := { v with problems := v.problems.push ⟨e.name.toString, "the term does not begin with a definition", false, false⟩ }
   for (n, t) in targets do
     if t.columns.isEmpty then
-      v := { v with problems := v.problems.push ⟨(privateToUserName n).toString, s!"this statement states no columns for {t.table} that can be read from it, so the readings show the columns of the table by position", true⟩ }
+      v := { v with problems := v.problems.push ⟨(privateToUserName n).toString, s!"this statement states no columns for {t.table} that can be read from it, so the readings show the columns of the table by position", true, false⟩ }
   for (n, ps) in v.rowNames.toList do
     for (x, t) in ps do
       if (Flowtract.Reading.columnsFor? (schemas ++ targets.map (·.2)) t).isNone then
-        v := { v with problems := v.problems.push ⟨(privateToUserName n).toString, s!"no one schema is declared for the table {t}, whose column names {x} should have", false⟩ }
+        v := { v with problems := v.problems.push ⟨(privateToUserName n).toString, s!"no one schema is declared for the table {t}, whose column names {x} should have", false, false⟩ }
   -- the words with the name of the column before those with its position
   intros := intros.filter (·.column.isSome) ++ intros.filter (·.column.isNone)
   return { v with entries := sorted, byHead, byRule, nouns, columns, intros, schemas, targets, schemaSources := declared.map (·.1) }
