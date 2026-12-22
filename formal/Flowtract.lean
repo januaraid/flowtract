@@ -47,6 +47,8 @@ import Flowtract.Old.Inline
 import Flowtract.GoogleSql.Dml
 import Flowtract.GoogleSql.DmlEquiv
 import Flowtract.GoogleSql.Core.Closure
+import Flowtract.GoogleSql.Core.Cause
+import Flowtract.Examples.Counterexamples
 import Flowtract.GoogleSql.Core.Lemmas
 import Flowtract.GoogleSql.Core.Order
 import Flowtract.GoogleSql.Core.Cases.ValidOrders
