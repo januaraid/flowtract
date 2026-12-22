@@ -9,7 +9,7 @@ A proof about a pipeline goes in three steps.
    `Closure.holds_table` with `Closure.good_table`; `Closure.holds_view` for a view.
 2. **Normal execution**: `Rel.run_errs`. For a typed plan only its `Rel.Risks` are left
    (`exprsSafe_static`: none for expressions that cannot fail), and
-   `SumFits` with `Den.From` settles the risk of a SUM from a premise about the table.
+   `SumFits` with `Den.Adds` settles the risk of a SUM from a premise about the table.
 3. **The rows**: without a possible error the rows of an operator are the documented ones
    (`Rel.filter_rows`, `Rel.join_rows`, …). What a grouping or ROW_NUMBER does to them is
    said by the lemmas at the end.
@@ -150,6 +150,14 @@ theorem mem (h : Below xs ys) {x : α} (hx : x ∈ xs) : x ∈ ys := by
 theorem map (f : α → β) (h : Below xs ys) : Below (xs.map f) (ys.map f) := by
   obtain ⟨l, hl, hs⟩ := h; exact ⟨l.map f, hl.map f, hs.map f⟩
 
+theorem filterMap (f : α → Option β) (h : Below xs ys) : Below (xs.filterMap f) (ys.filterMap f) := by
+  obtain ⟨l, hl, hs⟩ := h; exact ⟨l.filterMap f, hl.filterMap f, hs.filterMap f⟩
+
+theorem append {xs' ys' : List α} (h : Below xs ys) (h' : Below xs' ys') : Below (xs ++ xs') (ys ++ ys') := by
+  obtain ⟨l, hl, hs⟩ := h
+  obtain ⟨l', hl', hs'⟩ := h'
+  exact ⟨l ++ l', hl.append hl', hs.append hs'⟩
+
 theorem left (h : Below (xs ++ ys) zs) : Below xs zs := (of_sublist (List.sublist_append_left _ _)).trans h
 theorem right (h : Below (xs ++ ys) zs) : Below ys zs := (of_sublist (List.sublist_append_right _ _)).trans h
 
@@ -158,33 +166,160 @@ theorem group [DecidableEq β] {key : α → β} {g : β × List α} (h : g ∈ 
 
 end Below
 
-/-- The rows and the early rows of `d` together are rows of `t`, each at most as often as there.
+/-- **What an aggregate above may add up**: the values of the expression `f` on the kept rows and
+on the early rows together are values of the list `vs`, each at most as often as there.
 
-意味: 結果の行と、早く計算されうる行の全体が、テーブル `t` の行であり、`t` にある回数より多くは現れない。1 つの
-テーブルを絞り込むだけの問い合わせでは、いつも成り立つ。 -/
-def Den.From (d : Den) (t : Table) : Prop := Below (d.rows.map Row.full ++ d.late) (t.map Row.full)
+意味: 式 `f` の値を、結果の行と、早く計算されうる行の全体で集めても、値の並び `vs` にある回数より多くは現れない。
+`vs` はふつう、元のテーブルの列の値である。 -/
+def Den.Adds (d : Den) (f : CellFn) (vs : List Value) : Prop :=
+  Below ((d.rows.map Row.full ++ d.late).filterMap fun c => (f c).cell) vs
 
-theorem Den.From.settle {d : Den} {t : Table} (h : d.From t) (b : Bool) (p : Part) : (d.settle b p).From t := by
+theorem Den.Adds.settle {d : Den} {f : CellFn} {vs : List Value} (h : d.Adds f vs) (b : Bool) (p : Part) :
+    (d.settle b p).Adds f vs := by
   cases b
-  · exact (Below.of_sublist (by simpa [Den.settle] using p.sub _)).trans h
+  · exact (Below.of_sublist (by simpa only [Den.settle, Bool.false_eq_true, ↓reduceIte, List.map_nil, List.nil_append] using (p.sub _).filterMap _)).trans h
   · exact h
 
 section
-variable {w : World} {db : Database} {ch : Choice} {s : Site} {out : Cells} {t : Table}
+variable {w : World} {db : Database} {ch : Choice} {s : Site} {out : Cells} {f : CellFn} {vs : List Value}
 
-theorem Rel.scan_from {n : String} (h : db n = some t) : ((Rel.scan n).den w db ch s out).From t := by
+theorem Rel.scan_adds {n : String} {t : Table} (h : db n = some t) :
+    ((Rel.scan n).den w db ch s out).Adds f (t.map fun r => (f r.full).val) := by
   obtain ⟨t', ht, he⟩ := Rel.scan_den (w := w) (ch := ch) (s := s) (out := out) h
-  rw [he]; unfold Den.From; simp only [List.append_nil]; exact .of_perm (ht.map _)
+  rw [he]; unfold Den.Adds
+  simp only [List.append_nil, List.filterMap_map]
+  refine .trans (.of_perm (ht.filterMap _)) (.of_sublist ?_)
+  clear h he ht
+  induction t with
+  | nil => exact .slnil
+  | cons r t ih =>
+    simp only [List.filterMap_cons, List.map_cons, Function.comp_apply, EDen.cell]
+    cases (f r.full).ok
+    · exact ih.cons _
+    · exact ih.cons_cons _
 
-theorem Rel.filter_from {p : Expr} {q : Rel} (h : (q.den w db (ch.kid 0) s out).From t) :
-    ((Rel.filter p q).den w db ch s out).From t := by
-  simp only [Rel.den, Den.filter, Den.From]
+theorem Rel.filter_adds {p : Expr} {q : Rel} (h : (q.den w db (ch.kid 0) s out).Adds f vs) :
+    ((Rel.filter p q).den w db ch s out).Adds f vs := by
+  simp only [Rel.den, Den.filter, Den.Adds]
   generalize hd : (q.den w db (ch.kid 0) s out).settle _ _ = d
-  have h : d.From t := hd ▸ h.settle _ _
-  refine .trans ?_ h
+  have h : d.Adds f vs := hd ▸ h.settle _ _
+  refine .trans (.filterMap _ ?_) h
   refine (Below.of_sublist ((List.Sublist.refl _).append ((ch.here.part 0).sub _))).trans (.of_perm ?_)
   rw [← List.append_assoc, ← List.map_append]
   exact ((List.filter_append_perm _ _).map _).append_right _
+
+end
+
+theorem Below.flatMap_both {α β : Type} {R F G : α → List β} : ∀ {xs : List α}, (∀ a ∈ xs, Below (R a ++ F a) (G a)) →
+    Below (xs.flatMap R ++ xs.flatMap F) (xs.flatMap G)
+  | [], _ => .refl _
+  | a :: xs, h => by
+    refine .trans (.of_perm ?_) ((h a List.mem_cons_self).append (Below.flatMap_both fun x hx => h x (List.mem_cons_of_mem _ hx)))
+    simp only [List.flatMap_cons, List.append_assoc]
+    exact .append_left _ (List.perm_append_comm_assoc _ _ _)
+
+section
+variable {w : World} {db : Database} {ch : Choice} {s : Site} {out : Cells} {f : CellFn} {vs : List Value}
+
+/-- Left rows with at most one partner each: the values of the pairs, and of the rows without a
+partner, are the values of the left rows. -/
+theorem adds_left {outer : Bool} {wr : Nat} {m : Row → List Row} {xs : List Row}
+    (hf : ∀ a ∈ xs, ∀ b : Cells, (f (a.full ++ b)).cell = (f a.full).cell) (hm : ∀ a ∈ xs, (m a).length ≤ 1) :
+    Below (((xs.flatMap fun a => Den.leftRows outer wr a (m a)).map Row.full).filterMap (fun c => (f c).cell) ++
+      ((if outer then [] else xs.filter fun a => (m a).isEmpty).map Row.full).filterMap fun c => (f c).cell)
+      ((xs.map Row.full).filterMap fun c => (f c).cell) := by
+  have h1 : ((xs.flatMap fun a => Den.leftRows outer wr a (m a)).map Row.full).filterMap (fun c => (f c).cell) =
+      xs.flatMap fun a => ((Den.leftRows outer wr a (m a)).map Row.full).filterMap fun c => (f c).cell := by
+    simp only [List.map_flatMap, List.filterMap_flatMap]
+  have h2 : ((if outer then [] else xs.filter fun a => (m a).isEmpty).map Row.full).filterMap (fun c => (f c).cell) =
+      xs.flatMap fun a => if !outer && (m a).isEmpty then (f a.full).cell.toList else [] := by
+    clear hf hm h1
+    cases outer <;> induction xs with
+    | nil => rfl
+    | cons a xs ih =>
+      simp only [Bool.false_eq_true, ↓reduceIte, List.flatMap_cons, List.filter_cons, Bool.not_false, Bool.true_and,
+        Bool.not_true, Bool.false_and, List.map_nil, List.filterMap_nil, List.nil_append] at ih ⊢
+      first
+        | exact ih
+        | (rw [← ih]; cases (m a).isEmpty <;> simp [List.filterMap_cons]; cases (f a.full).cell <;> rfl)
+  have h3 : (xs.map Row.full).filterMap (fun c => (f c).cell) = xs.flatMap fun a => (f a.full).cell.toList := by
+    clear hf hm h1 h2
+    induction xs with
+    | nil => rfl
+    | cons a xs ih => simp only [List.map_cons, List.filterMap_cons, List.flatMap_cons, ← ih]; cases (f a.full).cell <;> rfl
+  rw [h1, h2, h3]
+  refine Below.flatMap_both fun a ha => .of_perm (.of_eq ?_)
+  have hf := hf a ha
+  have hfull : ∀ b : Row, Row.full (a ++ b) = a.full ++ b.full := fun b => by simp [Row.full]
+  match hma : m a, hm a ha with
+  | [], _ =>
+    cases outer
+    · simp [Den.leftRows]
+    · simp only [Den.leftRows, List.isEmpty_nil, Bool.and_self, ↓reduceIte, List.map_cons, List.map_nil, hfull,
+        List.filterMap_cons, List.filterMap_nil, hf, Bool.not_true, Bool.false_and, Bool.false_eq_true, List.append_nil]
+      cases (f a.full).cell <;> rfl
+  | [b], _ =>
+    simp only [Den.leftRows, List.isEmpty_cons, Bool.false_and, Bool.false_eq_true, ↓reduceIte, List.map_cons, List.map_nil,
+      hfull, List.filterMap_cons, List.filterMap_nil, hf, Bool.and_false, List.append_nil]
+    cases (f a.full).cell <;> rfl
+  | _ :: _ :: _, h => simp at h
+
+/-- **A join that finds at most one partner for a row multiplies nothing**: an expression over
+the left side can be added up above the join as in the left side. `hf`, `h0`: `f` reads
+columns of the left side, and has no value without them.
+
+**相手が高々 1 つの結合（ディメンションの結合）は、左の行を増やさない。左の列の合計は、結合の上でも、早く計算される
+場合も、元のテーブルの合計の一部である。** -/
+theorem Rel.join_adds {k : JoinKind} {wl wr : Nat} {on : Expr} {l r : Rel} (hk : k.outerRight = false)
+    (hl : (l.den w db (ch.kid 0) (s.at 0) out).Adds f vs)
+    (hf : ∀ a ∈ (l.den w db (ch.kid 0) (s.at 0) out).rows.map Row.full ++ (l.den w db (ch.kid 0) (s.at 0) out).late,
+      ∀ b : Cells, (f (a ++ b)).cell = (f a).cell)
+    (h0 : ∀ b : Cells, (f (absent wl ++ b)).cell = none)
+    (one : ∀ a ∈ (l.den w db (ch.kid 0) (s.at 0) out).rows,
+      (Den.matched (on.eval w.env out) a (r.den w db (ch.kid 1) (s.at 1) out).rows).length ≤ 1) :
+    ((Rel.join k wl wr on l r).den w db ch s out).Adds f vs := by
+  simp only [Rel.den, Den.join, Den.Adds, hk, Bool.false_eq_true, ↓reduceIte, List.append_nil]
+  generalize l.den w db (ch.kid 0) (s.at 0) out = l₀ at *
+  generalize r.den w db (ch.kid 1) (s.at 1) out = r₀ at *
+  generalize (l₀.ok && r₀.ok && _) = ready
+  have one' : ∀ a ∈ (l₀.settle ready (ch.here.part 1)).rows,
+      (Den.matched (on.eval w.env out) a (r₀.settle ready (ch.here.part 2)).rows).length ≤ 1 := by
+    cases ready
+    · intro a ha; cases ha
+    · exact one
+  have hmem : ∀ a ∈ (l₀.settle ready (ch.here.part 1)).rows.map Row.full ++ (l₀.settle ready (ch.here.part 1)).late,
+      a ∈ l₀.rows.map Row.full ++ l₀.late := by
+    cases ready
+    · intro a ha; exact ((ch.here.part 1).sub _).subset (by simpa [Den.settle] using ha)
+    · exact fun _ h => h
+  have hl' := hl.settle ready (ch.here.part 1)
+  generalize l₀.settle ready (ch.here.part 1) = L at *
+  generalize r₀.settle ready (ch.here.part 2) = R at *
+  refine .trans (.filterMap _ (.append (.refl _) (.of_sublist ((ch.here.part 0).sub _)))) (.trans ?_ hl')
+  have hr : ∀ xs : List Cells, (Den.besideR wl xs).filterMap (fun c => (f c).cell) = [] := fun xs => by
+    simp [Den.besideR, List.filterMap_map, Function.comp_def, h0]
+  have hb : ∀ xs : List Cells, (∀ a ∈ xs, a ∈ L.rows.map Row.full ++ L.late) →
+      (Den.besideL wr xs).filterMap (fun c => (f c).cell) = xs.filterMap fun c => (f c).cell := fun xs h => by
+    rw [Den.besideL, List.filterMap_map]
+    induction xs with
+    | nil => rfl
+    | cons a xs ih =>
+      rw [List.filterMap_cons, List.filterMap_cons, ih fun a ha => h a (List.mem_cons_of_mem _ ha), Function.comp_apply,
+        hf a (hmem a (h a List.mem_cons_self))]
+  simp only [List.filterMap_append, hr, List.append_nil]
+  rw [hb _ (by
+    intro a ha
+    rcases List.mem_append.1 ha with ha | ha
+    · split at ha
+      · cases ha
+      · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 ha
+        exact List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.1 hx).1)
+    · exact List.mem_append_right _ ha)]
+  have := adds_left (outer := k.outerLeft) (wr := wr) (f := f) (m := fun a => Den.matched (on.eval w.env out) a R.rows)
+    (fun a ha b => hf _ (hmem _ (List.mem_append_left _ (List.mem_map_of_mem ha))) b) one'
+  rw [List.filterMap_append, ← List.append_assoc]
+  refine .append ?_ (.refl _)
+  cases hko : k.outerLeft <;> simpa [hko] using this
 
 end
 
@@ -239,51 +374,64 @@ theorem sumDen_val {vs : List Value} (h : (sumDen vs).errs = []) : intOf (sumDen
       simp only [decide_eq_true_eq] at hg
       simp only [hg, ↓reduceIte]; rfl
 
-theorem fullRows_firstCol {f : CellFn} : ∀ {g : List Cells} {rows : List Row}, fullRows? (g.map (cellsOf [f])) = some rows →
-    firstCol rows = g.map fun c => (f c).val
+theorem fullRows_cells {f : CellFn} : ∀ {g : List Cells} {rows : List Row}, fullRows? (g.map (cellsOf [f])) = some rows →
+    firstCol rows = g.filterMap fun c => (f c).cell
   | [], rows, h => by simp only [List.map_nil, fullRows?, Option.some.injEq] at h; subst h; rfl
   | c :: g, rows, h => by
     simp only [List.map_cons, fullRows?] at h
     split at h
     · rename_i r rs h1 h2
       cases h
-      have ih := fullRows_firstCol (g := g) h2
-      simp only [firstCol, List.map_cons] at ih ⊢
-      rw [ih]
-      congr 1
-      simp only [cellsOf, List.map_cons, List.map_nil, EDen.cell] at h1
-      split at h1
-      · simp only [fullRow?, Option.map_some, Option.some.injEq] at h1; subst h1; rfl
-      · cases h1
+      have ih := fullRows_cells (g := g) h2
+      simp only [firstCol, List.map_cons, List.filterMap_cons] at ih ⊢
+      simp only [cellsOf, List.map_cons, List.map_nil] at h1
+      cases hc : (f c).cell with
+      | none => rw [hc] at h1; cases h1
+      | some v => rw [hc] at h1; simp only [fullRow?, Option.map_some, Option.some.injEq] at h1; subst h1; rw [← ih]; rfl
     · cases h
 
-/-- **The risk of a SUM over rows of one table.** If every part of the column of `t` can be
-summed, no SUM fails, neither for the groups of the result nor for early ones. `f` is the
-argument of the SUM.
+/-- **The risk of a SUM.** If every part of `vs` can be summed, and the rows below add up to
+values of `vs` only, no SUM fails, neither for the groups of the result nor for early ones.
+`f` is the argument of the SUM.
 
-**集約する行が 1 つのテーブルから来るなら、列全体の合計が収まるという前提だけで、どのグループの合計も、早く計算される
-合計も、桁あふれしない。** -/
-theorem SumFits.risks {D : Decls} {d : Den} {t : Table} (h : d.From t) {f : CellFn}
-    (hf : SumFits (t.map fun r => (f r.full).val)) (keys : List CellFn) (b : Bool) (p : Part) :
-    (∀ g ∈ Den.keptGroups keys d.rows, AggFn.sum.Safe D (g.2.map (rowOf [f]))) ∧
-      ∀ g ∈ Den.groups (cellsOf keys) (d.settle b p).late, ∀ rows, fullRows? (g.2.map (cellsOf [f])) = some rows →
+**元の列全体の合計が収まるという前提だけで、どのグループの合計も、早く計算される合計も、桁あふれしない。** -/
+theorem SumFits.risks {D : Decls} {d : Den} {f : CellFn} {vs : List Value} (h : d.Adds f vs) (hf : SumFits vs)
+    (keys : List CellFn) (p : Part) {fs : List CellFn} (hfs : f ∈ fs) :
+    (d.ready fs = true → ∀ g ∈ Den.keptGroups keys d.rows, AggFn.sum.Safe D (g.2.map (rowOf [f]))) ∧
+      ∀ g ∈ Den.groups (cellsOf keys) (d.settle (d.ready fs) p).late, ∀ rows, fullRows? (g.2.map (cellsOf [f])) = some rows →
         AggFn.sum.Safe D rows := by
-  have hf' : SumFits ((t.map Row.full).map fun c => (f c).val) := by simpa [List.map_map, Function.comp_def] using hf
   constructor
-  · intro g hg
+  · intro hr g hg
     apply SumFits.safe
     have hb : Below g.2 d.rows := by
       unfold Den.keptGroups at hg
       split at hg
       · rw [List.mem_singleton.1 hg]; exact .refl _
       · exact Below.group hg (.refl _)
-    have := ((hb.map Row.full).trans h.left).map fun c => (f c).val
-    refine SumFits.below ?_ hf'
-    simpa [firstCol, rowOf, List.map_map, Function.comp_def] using this
+    have hs := ((hb.map Row.full).filterMap fun c => (f c).cell).trans
+      ((Below.of_sublist (List.sublist_append_left _ (d.late.filterMap fun c => (f c).cell))).trans
+        (by simpa only [Den.Adds, List.filterMap_append] using h))
+    refine SumFits.below ?_ hf
+    have he : firstCol (g.2.map (rowOf [f])) = (g.2.map Row.full).filterMap fun c => (f c).cell := by
+      have : ∀ r ∈ g.2, (f r.full).ok = true := fun r hr' => by
+        simp only [Den.ready, Bool.and_eq_true, List.all_eq_true, rowOk] at hr
+        exact hr.2 r (hb.mem hr') f hfs
+      clear hs hb hg
+      generalize g.2 = xs at this ⊢
+      induction xs with
+      | nil => rfl
+      | cons r xs ih =>
+        have h1 := this r List.mem_cons_self
+        simp only [firstCol, List.map_cons, List.filterMap_cons, EDen.cell, h1, ↓reduceIte] at ih ⊢
+        rw [ih fun r hr => this r (List.mem_cons_of_mem _ hr)]; rfl
+    rw [he]; exact hs
   · intro g hg rows hr
     apply SumFits.safe
-    rw [fullRows_firstCol hr]
-    exact SumFits.below ((Below.group hg (h.settle b p).right).map _) hf'
+    rw [fullRows_cells hr]
+    have hall : Below ((d.settle (d.ready fs) p).late.filterMap fun c => (f c).cell) vs :=
+      (Below.of_sublist (List.sublist_append_right (((d.settle (d.ready fs) p).rows.map Row.full).filterMap fun c => (f c).cell) _)).trans
+        (by simpa only [Den.Adds, List.filterMap_append] using h.settle (d.ready fs) p)
+    exact SumFits.below (((Below.group hg (.refl _)).filterMap _).trans hall) hf
 
 /-! ## Groups -/
 
