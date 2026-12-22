@@ -34,7 +34,8 @@ change without changing the contract.
 * The Lean specification may lie in the project itself or in another directory
   (`Invocation.requirementsRoot`); nothing requires either to be a Git repository.
 * A requirement is **authored** without a pipeline: `instruct` for a new requirement
-  takes the target, for an amendment also the directory of the specification (`taskOk`);
+  takes the target, for an amendment also the directory of the specification (`taskOk`), for a
+  repair the kind of product;
   naming a pipeline there is wrong use (`authoring_takes_no_pipeline`): what an existing
   pipeline does is examined by the external AI and people themselves, and is not the requirement.
   `check` without a pipeline checks a requirement draft structurally. The option
@@ -670,7 +671,7 @@ def selectionOf (gs : List Opt) : Option Selection :=
 /-- What a task needs to be told. A **new** requirement is written for a target: no
 pipeline, no verification request. **Amending** needs, in addition, where the current
 specification is: the directory that holds it, or the Lean project whose requirement systems it
-is. Neither takes a pipeline (`authoring_takes_no_pipeline`): an external AI that wants to know
+is. Neither takes a pipeline, and neither does repairing a requirement (`selectionOk`, `authoring_takes_no_pipeline`): an external AI that wants to know
 what a pipeline does now reads its source and its compiled artifacts itself. Proving is about one pipeline. Repairing is about one product; a proof is repaired against
 the goals of one pipeline, as it is checked (`selectionOk`). -/
 def taskOk (t : Task) (gs : List Opt) (sel : Selection) : Bool :=
@@ -715,7 +716,7 @@ def selectionOk (op : Operation) (opts : List (Opt × String)) : Bool :=
     | none => false
     | some sel =>
       match taskOf opts with
-      | some t => taskOk t gs sel && (t != .repair || artifactOf opts != some .proof || sel == .pipeline)
+      | some t => taskOk t gs sel && (t != .repair || (artifactOf opts).all fun k => (k == .proof) == (sel == .pipeline))
       | none => true
   | .check =>
     match selectionOf gs with
@@ -1266,9 +1267,9 @@ theorem verify_names_artifacts (raw : Raw) (inv : Invocation) (h : parse raw = .
   exact ⟨lookup_of_mem (hw.complete .compiled (by rw [hop]; decide)),
     lookup_of_mem (hw.complete .target (by rw [hop]; decide))⟩
 
-/-- 題名: 要件を書く作業（新規作成と変更）の呼び出しは、パイプラインを指すオプションが 1 つでもあれば受け付けられない
+/-- 題名: 要件を書く作業（新規作成、変更、下書きの修正）の呼び出しは、パイプラインを指すオプションが 1 つでもあれば受け付けられない
 
-**An accepted request for writing or changing a requirement names no pipeline**: neither an axis
+**An accepted request for writing, changing or repairing a requirement names no pipeline**: neither an axis
 nor a compiled artifact. What the present SQL does is therefore never handed over by this
 operation as if it were material of the requirement.
 
@@ -1278,7 +1279,8 @@ operation as if it were material of the requirement.
 * `o` — パイプラインを指すオプション。例: `--compiled` -/
 theorem authoring_takes_no_pipeline (raw : Raw) (inv : Invocation) (h : parse raw = .ok inv)
     (hop : inv.operation = .instruct)
-    (ht : taskOf inv.options = some .formalize ∨ taskOf inv.options = some .amend) :
+    (ht : taskOf inv.options = some .formalize ∨ taskOf inv.options = some .amend ∨
+      taskOf inv.options = some .repair ∧ artifactOf inv.options = some .requirement) :
     ∀ o ∈ [Opt.framework, .dialect, .engine, .compiled, .compiledIncremental, .compiledFullRefresh],
       inv.get o = none := by
   obtain ⟨_, _, hw⟩ := (parse_ok_iff raw inv).1 h
@@ -1291,7 +1293,7 @@ theorem authoring_takes_no_pipeline (raw : Raw) (inv : Invocation) (h : parse ra
     | some sel =>
       cases sel with
       | none => rfl
-      | pipeline => rcases ht with ht | ht <;> simp [hsel, ht, taskOk] at hs
+      | pipeline => rcases ht with ht | ht | ⟨ht, ha⟩ <;> simp_all [taskOk]
   have hall : ∀ o ∈ axisOpts ++ [Opt.compiled, .compiledIncremental, .compiledFullRefresh],
       o ∉ inv.options.map (·.1) := by
     unfold selectionOf at key

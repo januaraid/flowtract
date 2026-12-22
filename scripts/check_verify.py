@@ -3476,6 +3476,7 @@ def check_usage(r, made):
         ("instruct", r.pipeline("dataform", project), 2),
         ("check", ["--artifact", "requirement", "--project", project, "--out", project / "x"], 2),
         ("instruct", ["--task", "amend", *r.pipeline("dataform", project)], 2),
+        ("instruct", ["--task", "repair", "--artifact", "requirement", *r.pipeline("dataform", project), "--out", project.parent / "repair"], 2),
         ("verify", r.pipeline("dataform", project.parent / "nothing"), 3),
     ):
         code, out, err = r.run(operation, args)

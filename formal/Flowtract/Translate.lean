@@ -383,7 +383,7 @@ def usageMessage : Cli.UsageError → String
   | .duplicateOption o => "option --" ++ o.name ++ " is given more than once"
   | .missingOption o => "required option --" ++ o.name ++ " is missing"
   | .invalidValue o v => "option --" ++ o.name ++ " has a value that is not accepted: " ++ v
-  | .incompleteSelection => "the options do not fit together: a pipeline is named completely (--project, --compiled, --target and the three axes) or not at all; a proof needs one; instruct --task formalize and --task amend take none"
+  | .incompleteSelection => "the options do not fit together: a pipeline is named completely (--project, --compiled, --target and the three axes) or not at all; a proof needs one; instruct for a requirement (formalize, amend, repair --artifact requirement) takes none"
 
 /-! ## Steps 1 to 4 -/
 

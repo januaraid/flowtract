@@ -208,7 +208,7 @@ def requirements : List Entry := [
             "参照する定義"]]
           state := "この材料は、操作 instruct --task amend が出す（パイプラインは指定できない）。命題が述べるのは、パッケージの内容を決める定義である。" },
         statements := [``Flowtract.Assist.amend_gives_current] },
-      { title := "要件を書く作業（新規作成と変更）は、パイプラインとコンパイル成果物の指定を受け付けない",
+      { title := "要件を書く作業（新規作成、変更、下書きの修正）は、パイプラインとコンパイル成果物の指定を受け付けない",
         description := {
           summary := "いまの実装の挙動は、要件を書く材料として Flowtract から渡されない。実装を調べることと、その挙動を正しい業務要件とみなすことは、別のことである。"
           scene := some {

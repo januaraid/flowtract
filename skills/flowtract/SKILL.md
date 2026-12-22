@@ -79,7 +79,8 @@ in a pipe it replaces characters outside ASCII without an error.
   `flowtract verify`. If satisfiability of the assumptions cannot be proved, look for a
   contradiction or a missing piece; report a contradiction only when you proved it in Lean,
   otherwise say that satisfiability is unproved, what you suspect and what you tried. A proof you
-  could not find is not a contradiction and not a violation.
+  could not find is not a contradiction and not a violation. If a proof needs a premise the
+  specification does not state, follow the rule `justifyAddedPremise`.
 - **A goal is false**: write a counterexample with as little and as simple data as shows the
   violation; `check --artifact proof` and `verify` check it. Tell the user whether the SQL or the
   requirement looks wrong; they decide.
@@ -102,5 +103,6 @@ in a pipe it replaces characters outside ASCII without an error.
 
 Always say: what was verified (exit code 0 of `verify` only), what is assumed and must be
 confirmed outside, which conditions have no formal proposition, which compile conditions were
-not verified, and what you could not do. Never call anything verified that `verify` did not
+not verified, every premise you introduced (as the rule `justifyAddedPremise` asks), and what you
+could not do. Never call anything verified that `verify` did not
 establish.

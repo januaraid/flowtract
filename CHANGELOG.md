@@ -23,6 +23,7 @@ correctness or about an approval.
   artifacts end with 2** (wrong use) and no longer with 4: these tasks do not take them, and no
   later build is meant to. To learn what an existing pipeline does, the external AI reads its source
   and its compiled artifacts itself. Without these options nothing changes.
+  The same holds for `--task repair --artifact requirement`, which ignored these options without a word.
 - The rule for external AI about a premise it adds (`justifyAddedPremise`) says what has to be
   reported and tells five kinds of premise apart.
 - **`verify` and `check --artifact proof` say once, and first, when the project's goals module is

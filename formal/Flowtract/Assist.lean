@@ -692,14 +692,9 @@ inductive Directive where
   contradiction and the proof method for what is missing. The report says which of the two it
   is, and never presents a failed proof of satisfiability as a proved contradiction. -/
   | investigateSatisfiability
-  /-- The rule about a premise the AI introduces. It may be proposed, and a proof may be written
-  under it, but it is reported with why it is needed, its ground, which inputs the guarantee no
-  longer covers, how it can be confirmed on real data, and its kind: guaranteed by the business;
-  guaranteed by a schema or an external system; proposed for the proof; to be confirmed on real
-  data or by an outside test; waiting for a judgement of the business. A proof under a premise
-  confirms neither the premise nor its validity for the business; adding it is the owner's
-  decision. `Directive.text` is the only place this rule is written out: the instructions, the
-  work package, `describe` and the skill print it or point to it. -/
+  /-- What is reported about a premise the AI introduces, and who decides about it.
+  `Directive.text` is the only place this rule is written out: the instructions, the work
+  package and `describe` print it, the skill points to it. -/
   | justifyAddedPremise
   /-- A change of the SQL (the implementation) and a change of the business requirement are
   kept apart; which of the two is at fault is put to the people who own them. -/
