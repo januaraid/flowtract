@@ -371,9 +371,13 @@ def assertionNode (a : Json) : RawNode :=
 /-- 意味: 文書の、名前 `k` の配列の要素（無ければ空）。 -/
 def entries (j : Json) (k : String) : List Json := ((j.get? k).bind Json.items?).getD []
 
-/-- 意味: 文書から読み取ったノードの一覧。テーブル、操作、アサーションの順。 -/
+/-- 意味: 文書のアサーションの名前の一覧。 -/
+def assertionNames (j : Json) : List String := (entries j "assertions").map nameOf
+
+/-- 意味: 文書から読み取ったノードの一覧。テーブル、操作、アサーションの順。テーブルのアサーションへの依存は、実行の順序だけの
+依存である。 -/
 def nodes (j : Json) : List RawNode :=
-  (entries j "tables").map tableNode ++ (entries j "operations").map operationNode ++
+  (entries j "tables").map (fun t => (tableNode t).orderedBy (assertionNames j)) ++ (entries j "operations").map operationNode ++
     (entries j "assertions").map assertionNode
 
 /-- 意味: 文書から読み取った、宣言されたソースの名前の一覧（`declarations` から）。 -/
@@ -500,13 +504,14 @@ def read (j : Json) : Reading :=
 
 **Every table of the document is read, and what is read is what is written.** For each
 entry of `tables` the reading has a node whose creation query is the entry's `query`,
-whose declared dependencies are its `dependencyTargets`, and — if it is incremental —
+whose declared dependencies are its `dependencyTargets` (the assertions among them apart: they fix
+the order of the run only), and — if it is incremental —
 whose incremental query is its `incrementalQuery` and whose update is what the mapping
 rule gives for its `incrementalStrategy` and `uniqueKey`. No query is taken from another
 key, and the creation query is never used as the incremental one.
 
 **文書の `tables` のどの要素についても、読み取り結果にノードがあり、その作成のクエリは要素の
-`query` そのもの、宣言された依存先は `dependencyTargets` そのものである。** 増分テーブルなら、
+`query` そのもの、宣言された依存先は `dependencyTargets` そのものである（そのうちアサーションは、順序だけの依存として別に持つ）。** 増分テーブルなら、
 増分クエリは `incrementalQuery` そのもの、更新は、書かれた `incrementalStrategy` と `uniqueKey` に
 対応づけの規則を当てたもの、全件更新を許すかどうかは `protected` から決めたものである。全件更新の
 クエリは別に持たない（Dataform の全件更新は、作成のクエリを使う）。ほかの
@@ -520,7 +525,8 @@ key, and the creation query is never used as the incremental one.
 theorem table_read (j : Json) (t : Json) (ht : t ∈ entries j "tables") :
     ∃ n ∈ (read j).extraction.content.nodes,
       n.name = nameOf t ∧ n.kind = kindOf t ∧ n.compiledSql = t.getStr? "query" ∧
-      n.declaredDeps = depsOf t ∧
+      n.declaredDeps = (depsOf t).filter (¬ (assertionNames j).contains ·) ∧
+      n.ordering = (depsOf t).filter (assertionNames j).contains ∧
       (n.kind ≠ .incremental → n.incremental = none) ∧
       (n.kind = .incremental → ∃ inc, n.incremental = some inc ∧
         inc.query = t.getStr? "incrementalQuery" ∧
@@ -529,13 +535,13 @@ theorem table_read (j : Json) (t : Json) (ht : t ∈ entries j "tables") :
         inc.update = dataformUpdate inc.strategy inc.uniqueKey ∧
         inc.fullRefresh = dataformFullRefresh ((t.get? "protected").bind Json.bool?) ∧
         inc.refresh = none) := by
-  refine ⟨tableNode t, ?_, rfl, rfl, rfl, rfl, fun hk => ?_, fun hk => ?_⟩
-  · show tableNode t ∈ nodes j
+  refine ⟨(tableNode t).orderedBy (assertionNames j), ?_, rfl, rfl, rfl, rfl, rfl, fun hk => ?_, fun hk => ?_⟩
+  · show _ ∈ nodes j
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨t, ht, rfl⟩))
   · have hk' : kindOf t ≠ .incremental := hk
-    simp [tableNode, hk']
+    simp [RawNode.orderedBy, tableNode, hk']
   · have hk' : kindOf t = .incremental := hk
-    exact ⟨incrementalOf t, by simp [tableNode, hk'], rfl, rfl, rfl, rfl, rfl, rfl⟩
+    exact ⟨incrementalOf t, by simp [RawNode.orderedBy, tableNode, hk'], rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- 題名: Dataform のノードに、規則に無いキーか、既定値以外の値を持つ意味の無い機能のキーがあれば、そのノードは対応範囲外の理由を持つ
 
@@ -872,6 +878,6 @@ theorem version_alone_accepted (j : Json) (v : String) (hv : namesVersion v = tr
     simp only [unsupported, withVersion_classify, e1, e2, e3, e4, g1, List.flatMap_cons,
       List.flatMap_nil]
   · show (⟨nodes (withVersion j v), sources (withVersion j v)⟩ : Content) = ⟨nodes j, sources j⟩
-    simp only [nodes, sources, e1, e2, e3, e4]
+    simp only [nodes, sources, assertionNames, e1, e2, e3, e4]
 
 end Flowtract.Adapter.Dataform

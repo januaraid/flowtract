@@ -454,11 +454,11 @@ def fieldsAt (es : List Entry) : List (String × List Val) :=
     | l => some (f, l.map (Val.msg ·.msg))
 
 /-- 意味: カタログ。`path` の先頭の名前ごとに、その名前のカタログを中に作る。`depth` は入れ子の深さ。 -/
-def catalogOf : (depth : Nat) → (name : String) → (extra : List (String × List Val)) → List Entry → Msg
+def catalogMsg : (depth : Nat) → (name : String) → (extra : List (String × List Val)) → List Entry → Msg
   | 0, name, extra, es => .mk "googlesql.SimpleCatalogProto" ([("name", [.str name])] ++ fieldsAt es ++ extra)
   | depth + 1, name, extra, es =>
     let subs := (es.filterMap (·.path.head?)).eraseDups.map fun n =>
-      Val.msg (catalogOf depth n [] ((es.filter (·.path.head? = some n)).map fun e => { e with path := e.path.tail }))
+      Val.msg (catalogMsg depth n [] ((es.filter (·.path.head? = some n)).map fun e => { e with path := e.path.tail }))
     .mk "googlesql.SimpleCatalogProto"
       ([("name", [.str name])] ++ fieldsAt es ++ (if subs.isEmpty then [] else [("catalog", subs)]) ++ extra)
 
@@ -504,7 +504,7 @@ def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List Contract
     (confused es).map fun x => .confused x.1 x.2
   if bad ≠ [] then .error bad
   let lang := askLanguage s
-  let cat := catalogOf 2 "root" [("builtin_function_options", [.msg (.mk "googlesql.GoogleSQLBuiltinFunctionOptionsProto"
+  let cat := catalogMsg 2 "root" [("builtin_function_options", [.msg (.mk "googlesql.GoogleSQLBuiltinFunctionOptionsProto"
     [("language_options", [.msg lang])])])] es
   .ok (.mk "googlesql.local_service.AnalyzeRequest"
     [("options", [.msg (.mk "googlesql.AnalyzerOptionsProto"

@@ -263,6 +263,10 @@ structure StepInput where
   bundle : Bundle
   descriptor : ByteArray
   responses : List Response
+  /-- 意味: スキーマの宣言を持つ定数の名前。 -/
+  schemasConstant : String := ""
+  /-- 意味: 契約を持つ定数の名前、その文書（`flowtract-contracts/1`）、文書の SHA-256。契約の無いプロジェクトでは「なし」。 -/
+  contracts : Option (String × Json × String) := none
 
 /-- 意味: 1 段の答え。解析器への要求（`need`）、`read` の規則による拒否（その結果のまま）、変換の
 規則による終了（結果と文）、成功した変換、のいずれか。 -/
@@ -577,6 +581,13 @@ def payloadText (b : ByteArray) : String :=
   | some s => s
   | none => "(a message that is not UTF-8)"
 
+/-- 意味: 解析器が文を拒否したことの見出し。関数かモデルが見つからないときは、契約が要るか、名前が知られていないと述べる。解析器の
+答えからは、そのどちらであるかは分からない。 -/
+def rejectedFeature (text : String) : String :=
+  if ["Function not found: ", "Table-valued function not found: ", "Model not found: "].any (text.startsWith ·) then
+    "a function or a model that is not known here (external processing needs a contract in the Lean project; otherwise the name is unknown to this analyzer)"
+  else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept)"
+
 /-- 意味: 要求への答えを、入口の答えの型のメッセージにする。まだ答えが無ければ「なし」。解析器が
 文を拒否したら対応範囲外（解析器の文をそのまま添える）、インターフェースの外の要求・モジュールの
 失敗・トラップ・読めない答えは道具の失敗。 -/
@@ -594,10 +605,7 @@ def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r :
       | .error e =>
         stopFailed ("request " ++ r.id ++ ": the answer of the analyzer cannot be decoded (" ++
           " / ".intercalate e.path ++ "): " ++ e.detail)
-    | .answer 1 payload =>
-      stopUnsupported node
-        "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept)"
-        (payloadText payload)
+    | .answer 1 payload => stopUnsupported node (rejectedFeature (payloadText payload)) (payloadText payload)
     | .answer 2 payload =>
       stopFailed ("request " ++ r.id ++ ": the analyzer module does not serve this request: " ++
         payloadText payload)
