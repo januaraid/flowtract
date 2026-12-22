@@ -607,7 +607,7 @@ theorem TvfArgs.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w no
         rw [conv_cols h1] at h2
         obtain ⟨rows, h9, h10⟩ := rows_vals (ids := cs.map (·.id)) (l := l) fun r hr => by
           obtain ⟨v, h9, h10⟩ := place_filled h2 (h6 l rfl r hr); exact ⟨v, h9, by simpa using h10⟩
-        refine ⟨_, .relation h5 h9 h7, ?_⟩
+        refine ⟨_, .relation h5 h9 (.refl _) h7, ?_⟩
         rintro _ ⟨⟩
         obtain ⟨rows', h11, h11', _⟩ := h8 ags rfl
         obtain rfl := h11' rfl
@@ -819,9 +819,12 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
     split at h
     · rename_i hc
       obtain ⟨res, h3, h4⟩ := Scan.run hw (Entries.run hw hx o es h1) hO q h2
-      refine ⟨res, .withs h3, fun l e r hr => ?_⟩
-      have := h4 l e r hr
-      rwa [← conv_cols h2, hc] at this
+      refine ⟨res, ?_, fun l e r hr => ?_⟩
+      · cases res with
+        | error => exact .withsErr h3
+        | ok => exact .withs h3 (by split <;> first | rfl | exact .refl _)
+      · have := h4 l e r hr
+        rwa [← conv_cols h2, hc] at this
     · simp at h
   | .withRef hd n, _, h => by
     simp only [Scan.conv, bind_ok, orRefuse_ok, bad_else] at h

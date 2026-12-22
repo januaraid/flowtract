@@ -88,6 +88,11 @@ theorem meets_of {cols : List Col} (hn : distinctIds cols = true) {q : Rel} {vs 
   obtain ⟨v, _, rfl⟩ := List.mem_map.1 (hp.mem_iff.1 hr)
   exact within_of
 
+theorem perm_of_ite {α : Type} {l l' : List α} {b : Bool} (h : if b then l' = l else l'.Perm l) : l'.Perm l := by
+  split at h
+  · exact h ▸ .refl _
+  · exact h
+
 theorem Rows.length_mem {l : List Asn} {t : Table} (h : Rows cur l t) : ∀ ρ ∈ t, ρ.length = cur.length := fun ρ hρ => by
   obtain ⟨_, _, h⟩ := Each.of_mem h ρ hρ; exact h.1
 

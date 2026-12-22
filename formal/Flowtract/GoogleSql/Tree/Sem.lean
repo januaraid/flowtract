@@ -520,8 +520,9 @@ inductive TvfArgs.Ev : Ctx → Asn → List TvfArg → Except Err (List ArgVal) 
   | nil {x o} : TvfArgs.Ev x o [] (.ok [])
   | scalar {x o e as v vs} : Expr.Ev x o .empty e (.ok v) → TvfArgs.Ev x o as (.ok vs) →
       TvfArgs.Ev x o (.scalar e :: as) (.ok (.scalar v :: vs))
-  | relation {x o s cs as l rows vs} : Scan.Ev x o s (.ok l) →
-      l.mapM (Asn.vals · (cs.map (·.id))) = some rows → TvfArgs.Ev x o as (.ok vs) →
+  /-- A table has no order: the function may meet the rows in any. -/
+  | relation {x o s cs as l rows₀ rows vs} : Scan.Ev x o s (.ok l) →
+      l.mapM (Asn.vals · (cs.map (·.id))) = some rows₀ → rows.Perm rows₀ → TvfArgs.Ev x o as (.ok vs) →
       TvfArgs.Ev x o (.relation s cs :: as) (.ok (.relation rows :: vs))
   | model {x o n i as vs} : TvfArgs.Ev x o as (.ok vs) → TvfArgs.Ev x o (.model n i :: as) (.ok (.model n i :: vs))
   | scalarErr {x o as e err} : .scalar e ∈ as → Expr.Ev x o .empty e (.error err) →
@@ -585,8 +586,11 @@ inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
   | arrayErr {x o h i a c off on out l e} : InputOf.Ev x o i (.ok l) →
       Unnest.Ev x o a (c.id :: (off.map (·.id)).toList) on out l (.error e) →
       Scan.Ev x o (.array h i [a] [c] off on out) (.error e)
-  /-- A name of WITH stands for its query; every reference may evaluate it anew. -/
-  | withs {x o h es q res} : Scan.Ev (x.addAll o es) o q res → Scan.Ev x o (.withs h es q) res
+  /-- A name of WITH stands for its query; every reference may evaluate it anew. The order of the
+  rows says something only where the analyzer calls the scan itself ordered. -/
+  | withs {x o h es q l l'} : Scan.Ev (x.addAll o es) o q (.ok l) → (if h.ordered then l' = l else l'.Perm l) →
+      Scan.Ev x o (.withs h es q) (.ok l')
+  | withsErr {x o h es q e} : Scan.Ev (x.addAll o es) o q (.error e) → Scan.Ev x o (.withs h es q) (.error e)
   | withRef {x o h n s o' x' l vs l'} : x.withs.lookup n = some (s, o', x') → Scan.Ev x' o' s (.ok l) →
       l.mapM (Asn.vals · s.head.ids) = some vs → l'.Perm (vs.map (Asn.of h.ids)) →
       Scan.Ev x o (.withRef h n) (.ok l')

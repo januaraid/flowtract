@@ -470,7 +470,8 @@ theorem tsim_relation {s : Scan} {cs : List Col} {p : Plan} {ps : List Nat} {as 
     TSim D x w db node O (.relation s cs :: as) vs m (some (if ps = List.range p.cols.length then p.rel else .project (ps.map .col) p.rel)) := fun {o ρo res} hO hc hr => by
   have hs := select_doc (w := w) (db := db) (node := node) (ρo := ρo) (q := p.rel) (is := ps) (n := p.cols.length) rfl
   cases hr with
-  | relation h1 h2 h3 =>
+  | relation h1 h2 hpr h3 =>
+    rename_i _ _ rs _
     obtain ⟨_, e, t, h4, h5, _⟩ := hp.ok hO (hs.1 (hc _ rfl)) h1
     cases e
     obtain ⟨ags, u, e, h6, h7, _⟩ := h hO nofun h3
@@ -478,9 +479,9 @@ theorem tsim_relation {s : Scan} {cs : List Col} {p : Plan} {ps : List Nat} {as 
     have e : _ = t.map (at_ w ρo ps) := Each.eq_map (Each.join h5 (mapM_some.1 h2) fun a ρ v h8 h9 => by
       rw [vals_place (w := w) (ρo := ρo) h8 (mapM_ok hc')] at h9; exact Option.some.inj h9)
     subst e
-    refine ⟨_, some (t.map (at_ w ρo ps)), rfl, by simp [meaning.Given, h6], nofun, fun r hr => ?_⟩
+    refine ⟨_, some rs, rfl, by simp [meaning.Given, h6], nofun, fun r hr => ?_⟩
     cases hr
-    exact ⟨_, rfl, hs.2 h4 fun ρ hρ => by simpa [slots] using Rows.length_mem h5 ρ hρ⟩
+    exact ⟨_, rfl, (hs.2 h4 fun ρ hρ => by simpa [slots] using Rows.length_mem h5 ρ hρ).perm _ _ _ hpr.symm⟩
   | scalarErr hm h1 =>
     cases hm with | tail _ hm => obtain ⟨_, _, e, _⟩ := h hO nofun (.scalarErr hm h1); cases e
   | relationErr hm h1 =>

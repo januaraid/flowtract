@@ -379,7 +379,7 @@ end
 /-! ## The operators below an expression -/
 
 section
-variable (w : World) (G : String → Row → Table → Prop) (node : String) (ρo : Row)
+variable (w : World) (G : Core.Reading) (node : String) (ρo : Row)
 
 /-- The value one hoisted operator has appended, without an error. -/
 def Hoist.Ran (h : Hoist) (ρ : Row) (v : Value) : Prop :=
@@ -393,7 +393,7 @@ def HRuns : List Hoist → Row → Row → Prop
 end
 
 section
-variable {w : World} {G : String → Row → Table → Prop} {node : String} {ρo : Row}
+variable {w : World} {G : Core.Reading} {node : String} {ρo : Row}
 
 theorem HRuns.ext : ∀ {hs : List Hoist} {ρ ρ' : Row}, HRuns w G node ρo hs ρ ρ' → ∃ e, ρ' = ρ ++ e ∧ e.length = hs.length
   | [], _, _, h => ⟨[], by simpa [HRuns] using h, rfl⟩
@@ -435,7 +435,7 @@ theorem hoist_runs : ∀ (hs : List Hoist) (n : Nat) (q : Core.Rel) {u' : Table}
 variable {D : Decls} {M : Meaning} {x : Ctx} {o : Asn} {cur : Slots}
 
 section
-variable (M : Meaning) (x : Ctx) (o : Asn) (w : World) (G : String → Row → Table → Prop) (node : String) (ρo : Row)
+variable (M : Meaning) (x : Ctx) (o : Asn) (w : World) (G : Core.Reading) (node : String) (ρo : Row)
 
 /-- 意味: 計画の行 `ρ'`（`ρ` に、下に置いた演算 `hs` の値を足したもの）の上で計算した式 `e` の結果に対応する結果が、木の式 `a` にも
 許されること。 -/
@@ -448,10 +448,11 @@ def RLSim (cur : Slots) (as : List Expr) (es : List Core.Expr) (hs : List Hoist)
 
 /-- What a subquery, or any scan, has to satisfy: every table of a success is one the tree permits.
 
-意味: 計画が成功して返すどのテーブルも、行ごとに、木の走査に許される結果であること。 -/
+意味: 計画が成功して返すどのテーブルも、行ごとに、木の走査に許される結果であること。順序に意味のない走査では、行の順も
+同じにできる。 -/
 def RSSim (O : Outer) (s : Scan) (P : Plan) : Prop :=
   ∀ o ρo t, Sees O o ρo → P.rel.Runs w G node ρo t →
-    ∃ l t', t'.Perm t ∧ Scan.Ev M x o s (.ok l) ∧ Each (Reads (slots P.cols)) l t' ∧ ∀ r ∈ l, r.Within P.cols
+    ∃ l t', (if s.head.ordered then t'.Perm t else t' = t) ∧ Scan.Ev M x o s (.ok l) ∧ Each (Reads (slots P.cols)) l t' ∧ ∀ r ∈ l, r.Within P.cols
 end
 
 theorem RLSim.nil : RLSim M x o w G node ρo cur [] [] [] := fun _ _ _ _ _ _ => ⟨[], trivial, .nil⟩
@@ -838,6 +839,7 @@ theorem rsim_subquery {t : Ty} {k : Core.SubKind} {kind : String} {ps : List (Co
   rintro ρ _ r ⟨v, ⟨t1, h1, h2, h3⟩, rfl⟩ hr tail
   obtain ⟨p, hp⟩ := params_exist (o := o) hr hc
   obtain ⟨l, t', h4, h5, h6, -⟩ := h p ρ t1 (params_sees hr hc hp) h1
+  replace h4 : t'.Perm t1 := by split at h4 <;> first | exact h4 | exact h4 ▸ .refl _
   refine ⟨.ok v, by simpa using tells_last (hs := []) (G := G) (node := node) hr.1 rfl v tail, ?_⟩
   rcases hk with ⟨rfl, rfl, hl⟩ | ⟨rfl, rfl⟩
   · match l, t', t1, h6, h4.length_eq with

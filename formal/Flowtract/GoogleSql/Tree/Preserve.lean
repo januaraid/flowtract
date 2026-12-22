@@ -414,7 +414,13 @@ theorem Scan.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     · cases h
       refine ssim_intro rfl fun {o _ _} hO hc hv => ?_
       cases hv with
-      | withs hv => exact (Scan.sim (Entries.sim hx o es h1) q h2).ok hO hc hv
+      | withs hv hp =>
+        obtain ⟨_, e, t, h3, h4, h5⟩ := (Scan.sim (Entries.sim hx o es h1) q h2).ok hO hc hv
+        cases e
+        have hp := perm_of_ite hp
+        obtain ⟨t', h6, h7⟩ := Each.perm hp.symm h4
+        exact ⟨_, rfl, t', h3.perm _ _ _ h6, h7, fun r hr => h5 r (hp.mem_iff.1 hr)⟩
+      | withsErr hv => exact not_ok ((Scan.sim (Entries.sim hx o es h1) q h2).ok hO hc hv)
       | input hm => cases hm
     · simp at h
   | .withRef hd n, _, h => by
