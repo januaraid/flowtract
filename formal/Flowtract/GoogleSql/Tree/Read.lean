@@ -181,6 +181,12 @@ def litBack : Lit → LitData
   | .struct a => (none, none, none, none, none, none, none, some a, none)
   | .json j => (none, none, none, none, none, none, none, none, some j)
 
+/-- A theorem of its own, not a proof inside `litRule`: what a recursive definition contains is read
+for the semantics digest, and this case split alone has more than a million nodes. -/
+theorem litOf_back (d : LitData) (l : Lit) (h : litOf d = .ok l) : litBack l = d := by
+  unfold litOf at h
+  split at h <;> cases h <;> rfl
+
 /-- 意味: 値（`ValueProto`）の規則。TIMESTAMP の値には規則が無い: 時刻に依存する定数は、タイムゾーンの
 データの違いが解消するまで対応範囲に入れない。 -/
 def litRule : Nat → Rule Msg Lit
@@ -196,10 +202,7 @@ def litRule : Nat → Rule Msg Lit
         fMsg? _ "array_value" (message "ValueProto.Array" (fMsgs _ "element" (litRule n))) **
         fMsg? _ "struct_value" (message "ValueProto.Struct" (fMsgs _ "field" (litRule n))) **
         (fOpt _ "json_value").andThen (Rule.opt (vStr "ValueProto" "json_value")))).comp
-      (Rule.build litOf litBack (by
-        intro d l h
-        unfold litOf at h
-        split at h <;> cases h <;> rfl))
+      (Rule.build litOf litBack litOf_back)
 
 mutual
 /-- 意味: 定数の値が、述べられた型の値か。 -/

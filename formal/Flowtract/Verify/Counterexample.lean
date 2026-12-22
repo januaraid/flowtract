@@ -73,6 +73,20 @@ inductive Shown where
   | failure (e : Err)
   deriving DecidableEq, Repr
 
+/-- **How conditions have to be evaluated for the run to be possible.** `written`: the run is also one in which
+every condition is evaluated where the query has it. `early`: that is not claimed; the run may rest on the rule
+that an engine may evaluate a condition or an expression earlier (`Flowtract.GoogleSql.Core.Early`).
+
+意味: 反例の実行が、条件をどこで評価することに頼るか。`written` は、どの条件も問い合わせに書かれた位置で評価しても、同じことが
+示される、という主張で、カーネルが確かめる。`early` は、そう主張しない。その実行は、エンジンが条件や式を早く評価してよい、という
+モデルの決まりに頼っていることがある。
+
+例: WHERE が除く行の上で割り算が失敗する実行は、割り算が WHERE より外側にあれば `early` である。 -/
+inductive Reference where
+  | written
+  | early
+  deriving DecidableEq, Repr
+
 /-- **The data of a counterexample.**
 
 意味: 反例のデータ。
@@ -82,6 +96,7 @@ inductive Shown where
 * `shown` — この実行が示すもの。
 * `note` — 作成者の任意の覚え書き。説明のための文で、Flowtract はその内容を確かめない。
 * `cause` — エラーの起こる場所（任意）。書いた場合は、カーネルが確かめる。ほかの場所でエラーにならないことは述べない。
+* `reference` — 条件を書かれた位置で評価しても、同じことが示されるか。書かなければ、示されると主張したことになる。
 
 例: `raw.orders` に行（`7`、`3`、`0`、FALSE）が 1 つ、結果は 1 行（`7`、`3`、`0`）のテーブル、
 覚え書き「金額が 0 の注文が出力される」。 -/
@@ -92,6 +107,7 @@ structure Counterexample where
   shown : Shown
   note : String := ""
   cause : Option NodeCause := none
+  reference : Reference := .written
   deriving DecidableEq
 
 /-- 意味: 反例のデータが表す入力のデータベース。名前で挙げたテーブルはその内容を持ち、挙げていない
@@ -142,6 +158,16 @@ instance {r : GoogleSql.Core.Run} : ∀ x : Shown, Decidable (x.Of r)
   | .success _ => inferInstanceAs (Decidable (_ ∧ _))
   | .failure _ => inferInstanceAs (Decidable (_ ∈ _))
 
+/-- 意味: 条件を書かれた位置で評価した実行 `r` が、データの示すとおりであること。成功なら、対象の内容が（行の並びも）同じ。失敗なら、
+実行が結果を持たず、そのエラーが起こりうる。`Shown.Of` と違い、結果を持ちうる実行のエラーは、ここでは失敗に数えない。 -/
+def Shown.OfWritten (r : GoogleSql.Core.Run) : Shown → Prop
+  | .success t => r.ok = true ∧ r.rows = t
+  | .failure e => r.ok = false ∧ e ∈ r.errs
+
+instance {r : GoogleSql.Core.Run} : ∀ x : Shown, Decidable (x.OfWritten r)
+  | .success _ => inferInstanceAs (Decidable (_ ∧ _))
+  | .failure _ => inferInstanceAs (Decidable (_ ∧ _))
+
 /-- 意味: 述べた場所が、この実行でそのエラーが起こりうる場所であること。場所を述べていなければ、何も求めない。 -/
 def Counterexample.CauseHolds (m : Model) (cx : Counterexample) (E : RunWorld) (st : Nat → Step) : Prop :=
   ∀ c, cx.cause = some c → cx.shown = .failure c.at_.err ∧ c ∈ Closure.causes E m.nodes m.target st cx.db
@@ -160,6 +186,7 @@ instance {m : Model} {cx : Counterexample} {E : RunWorld} {st : Nat → Step} : 
   契約が許すものである。生成された前提も成り立つ。
 * `shows` — 書いていない呼び出しの答えや実行日が何であっても、実行が示すものはデータのとおりで、述べた場所はそのエラーが
   起こりうる場所である。つまり、データは、違反が外部の何に頼るかを、すべて書いている。
+* `written` — データがそう主張するなら、どの条件も書かれた位置で評価する実行も、同じことを示す。
 
 例: `raw.orders` に、4 つの値をその型で持つ行が 1 つあり、モデルがその行から、書かれたテーブルを作る。 -/
 structure Counterexample.Presents (m : Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef)
@@ -167,6 +194,7 @@ structure Counterexample.Presents (m : Model) (all : List GoogleSql.Core.Contrac
   wellFormed : cx.WellFormed m
   runs : Runs m all as (cx.world base) cx.db st
   shows : ∀ other, cx.shown.Of (m.run (cx.world other) cx.db st) ∧ cx.CauseHolds m (cx.world other) st
+  written : cx.reference = .written → ∃ st', ∀ other, cx.shown.OfWritten (m.written (cx.world other) cx.db st')
 
 /-- **A counterexample to a postcondition proposition.**
 
@@ -313,7 +341,7 @@ theorem runRefutes_not_success (h : runRefutes m all as cx) : ¬ successGoal m a
 
 theorem Counterexample.Presents.mono (hsub : ∀ a ∈ as, a ∈ bs) {base : RunWorld} {st : Nat → Step}
     (h : cx.Presents m all bs base st) : cx.Presents m all as base st :=
-  ⟨h.wellFormed, h.runs.mono hsub, h.shows⟩
+  ⟨h.wellFormed, h.runs.mono hsub, h.shows, h.written⟩
 
 /-- **A counterexample under more assumptions is a counterexample under fewer.**
 
@@ -396,12 +424,17 @@ instance {base : RunWorld} {st : Nat → Step} : Decidable (cx.Checks m base st)
 
 /-- What the run shows, as a computation. -/
 def Counterexample.showsB (m : Model) (cx : Counterexample) (st : Nat → Step) (E : RunWorld) : Bool :=
-  decide (cx.shown.Of (m.run (cx.world E) cx.db st)) && decide (cx.CauseHolds m (cx.world E) st)
+  decide (cx.shown.Of (m.run (cx.world E) cx.db st)) && decide (cx.CauseHolds m (cx.world E) st) &&
+    match cx.reference with
+    | .written => decide (cx.shown.OfWritten (m.written (cx.world E) cx.db st))
+    | .early => true
 
 theorem Counterexample.presents_of {base : RunWorld} {st : Nat → Step} (h : cx.Checks m base st)
     (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, a.holds cx.db)
     (hc : ∀ other, cx.showsB m st other = true) : cx.Presents m all as base st :=
-  ⟨h.1, ⟨hw, ⟨inputsConform_iff.2 h.2.1, ha⟩, h.2.2⟩, fun o => by simpa [showsB] using hc o⟩
+  ⟨h.1, ⟨hw, ⟨inputsConform_iff.2 h.2.1, ha⟩, h.2.2⟩,
+    fun o => by have := hc o; simp only [showsB, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.1,
+    fun hr => ⟨st, fun o => by have := hc o; simp only [showsB, hr, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.2⟩⟩
 
 open Lean Meta Elab Tactic in
 /-- **Two computations with the same result.** Closes `∀ …, a = b` where the kernel computes both sides
@@ -528,16 +561,24 @@ theorem cellsTree_inj (a b : Cells) : cellsTree a = cellsTree b ↔ a = b :=
 
 /-- 意味: エラーの場所の木。 -/
 def causeTree (c : NodeCause) : Tree :=
-  .node [.str c.node, Tree.ofList Tree.nat c.at_.path, limitTree c.at_.expr, cellsTree c.at_.row, errTree c.at_.err]
+  .node [.str c.node, Tree.ofList Tree.nat c.at_.path, limitTree c.at_.expr, Tree.ofList Tree.nat c.at_.sub, cellsTree c.at_.row, errTree c.at_.err]
 
 theorem causeTree_inj (a b : NodeCause) : causeTree a = causeTree b ↔ a = b := by
-  obtain ⟨_, ⟨_, _, _, _⟩⟩ := a; obtain ⟨_, ⟨_, _, _, _⟩⟩ := b
+  obtain ⟨_, ⟨_, _, _, _, _⟩⟩ := a; obtain ⟨_, ⟨_, _, _, _, _⟩⟩ := b
   simp [causeTree, Tree.ofList_inj (f := Tree.nat) (by simp), limitTree_inj, cellsTree_inj, errTree_inj]
+
+/-- 意味: 条件の評価の位置についての主張の木。 -/
+def referenceTree : Reference → Tree
+  | .written => .nat 0
+  | .early => .nat 1
+
+theorem referenceTree_inj (a b : Reference) : referenceTree a = referenceTree b ↔ a = b := by
+  cases a <;> cases b <;> simp [referenceTree]
 
 /-- 意味: 反例のデータの木。データが持つどの項目も、木に入る。 -/
 def Counterexample.toTree (cx : Counterexample) : Tree :=
   .node [Tree.ofList (pairTree Tree.str rowsTree) cx.inputs, Tree.ofList (pairTree Tree.str Tree.ofInt) cx.days,
-    Tree.ofList answerTree cx.answers, shownTree cx.shown, .str cx.note, Tree.ofOption causeTree cx.cause]
+    Tree.ofList answerTree cx.answers, shownTree cx.shown, .str cx.note, Tree.ofOption causeTree cx.cause, referenceTree cx.reference]
 
 /-- 題名: 検査で使う木が同じ 2 つの反例のデータは、同じデータである
 
@@ -550,7 +591,8 @@ theorem Counterexample.toTree_injective {a b : Counterexample} (h : a.toTree = b
   cases a; cases b
   simpa [Counterexample.toTree, Tree.ofList_inj (pairTree_inj (f := Tree.str) (by simp) rowsTree_inj),
     Tree.ofList_inj (pairTree_inj (f := Tree.str) (g := Tree.ofInt) (by simp) fun _ _ => Tree.ofInt_inj),
-    Tree.ofList_inj answerTree_inj, shownTree_inj, Tree.ofOption_inj causeTree_inj] using h
+    Tree.ofList_inj answerTree_inj, shownTree_inj, Tree.ofOption_inj causeTree_inj,
+    referenceTree_inj] using h
 
 /-! ## The certified refutations -/
 

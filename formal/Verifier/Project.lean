@@ -69,7 +69,7 @@ def shapeTypes : List Name :=
   [``ObligationKind, ``Spec.Proposition, ``Spec.Condition, ``Spec.Requirement, ``Spec.System,
     ``Spec.Evidence, ``ReqDef, ``OutputColumn, ``AssumptionDef, ``GoogleSql.Core.SqlType, ``GoogleSql.Core.Datum,
     ``Verify.Counterexample, ``Verify.ExternalAnswer, ``Verify.Shown, ``GoogleSql.Core.Callee,
-    ``GoogleSql.Core.NodeCause, ``GoogleSql.Core.Cause, ``GoogleSql.Core.Err, ``GoogleSql.Core.SizeKind]
+    ``Verify.Reference, ``GoogleSql.Core.NodeCause, ``GoogleSql.Core.Cause, ``GoogleSql.Core.Err, ``GoogleSql.Core.SizeKind]
 
 /-- Per type its constructors in order, each with its signature (`Generator.Schemas.signature`). -/
 def shapeOf (env : Environment) : List (String × List (String × List (String × String))) :=
@@ -305,10 +305,11 @@ def cause (what : String) (e : Expr) : Except String NodeCause :=
   match ctorApp e with
   | some (``NodeCause.mk, #[n, c]) =>
     match ctorApp c with
-    | some (``Cause.mk, #[p, x, r, er]) => do
+    | some (``Cause.mk, #[p, x, s, r, er]) => do
       return { node := ← text (what ++ ": the name of a node") n
                at_ := { path := ← (← list what p).mapM (number (what ++ ": a position in the plan"))
                         expr := ← option (what ++ ": the number of an expression") (number what) x
+                        sub := ← (← list what s).mapM (number (what ++ ": a position in the expression"))
                         row := ← (← list what r).mapM (option (what ++ ": a value of the row, or none for a column that does not exist yet") (value what))
                         err := ← err what er } }
     | _ => notLiteral (what ++ ": a stated cause") c
@@ -341,7 +342,7 @@ def counterexample (env : Environment) (constant : Name) : Except String Verify.
   if !typeOk then throw s!"{c}: the type of the constant is not Flowtract.Verify.Counterexample"
   let some v := ci.value? | throw s!"{c}: the constant has no value"
   match ctorApp v with
-  | some (``Verify.Counterexample.mk, #[ins, ds, ans, shown, note, cs]) =>
+  | some (``Verify.Counterexample.mk, #[ins, ds, ans, shown, note, cs, rf]) =>
     let inputs ← (← list c ins).mapM fun x =>
       match ctorApp x with
       | some (``Prod.mk, #[_, _, n, t]) => do
@@ -358,7 +359,11 @@ def counterexample (env : Environment) (constant : Name) : Except String Verify.
       | _ => notLiteral (c ++ ": what the run shows (.success rows or .failure error)") shown
     return { inputs, days, answers := ← (← list c ans).mapM (externalAnswer c), shown
              note := ← text (c ++ ": the note") note
-             cause := ← option (c ++ ": an optional stated cause") (cause c) cs }
+             cause := ← option (c ++ ": an optional stated cause") (cause c) cs
+             reference := ← (match ctorApp rf with
+               | some (``Verify.Reference.written, #[]) => .ok .written
+               | some (``Verify.Reference.early, #[]) => .ok .early
+               | _ => notLiteral (c ++ ": whether the run is one with the conditions where they are written") rf) }
   | _ => notLiteral (c ++ ": the data of a counterexample") v
 
 /-- A term with the definitions it is named by replaced by their values: a list of columns that
