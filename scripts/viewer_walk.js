@@ -34,7 +34,9 @@
       if (o * ink[3] < 0.5) return 'it is transparent';
       if ((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) < 2) return 'it has the colour of its background';
       g.selectNodeContents(n); var box = g.getClientRects()[0]; if (!box || box.width < 1 || box.height < 4) return 'it has no size';
-      if (box.top < 90 || box.bottom > window.innerHeight - 40) { p.scrollIntoView({ block: 'center' }); box = g.getClientRects()[0]; }
+      if (box.top < 90 || box.bottom > window.innerHeight - 40) { p.scrollIntoView({ block: 'center' }); box = g.getClientRects()[0];
+        /* the first line of a paragraph taller than the window is outside when its middle is centred */
+        if (box.top < 0 || box.bottom > window.innerHeight) { window.scrollBy(0, box.top - window.innerHeight / 2); box = g.getClientRects()[0]; } }
       var x = box.left + Math.min(box.width / 2, 40), y = box.top + box.height / 2, top = document.elementFromPoint(x, y);
       if (!top) return 'it is outside the window';
       if (!(top === p || p.contains(top) || top.contains(p))) return 'it is covered';
