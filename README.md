@@ -828,7 +828,7 @@ built, what it does not guarantee, and what was run on which system, is
 | Command | What it is for | State |
 |---|---|---|
 | `describe` | Describes the command line itself (operations, options, exit codes, default limits, the forms this build implements) and the work of an external AI (tasks, steps, what Flowtract does not judge). Reads nothing. | implemented |
-| `instruct` | Gives an external AI the work package of a task (formalize, amend, prove, repair). | implemented: `prove` (the generated goals module, the work package, instructions, with the goal of normal execution and the form of a counterexample); `formalize` and `amend` of a requirement system without a pipeline; `repair --artifact requirement`. With a pipeline `formalize` and `amend` end with 4, and so does `repair --artifact proof` |
+| `instruct` | Gives an external AI the work package of a task (formalize, amend, prove, repair). | implemented: `prove` (the generated goals module, the work package, instructions, with the goal of normal execution and the form of a counterexample); `formalize` and `amend` of a requirement system without a pipeline; `repair --artifact requirement`. These tasks take no pipeline: with one named they end with 2. `repair --artifact proof` is not built (4): `check --artifact proof`, `verify` and `prove` serve for repairing a proof |
 | `init` | Writes a new Lean project for a requirement system (`flowtract.toml`, `lakefile.toml` requiring the Lean package of the release, `lean-toolchain`, empty modules). Overwrites nothing; connects to nothing. | implemented |
 | `upgrade` | Reports what to change in an existing Lean project for the release in use, and the changes of how specifications are written since; with `--apply yes` changes the requirement of the Lean package and `lean-toolchain`, nothing else. Connects to nothing. | implemented |
 | `check` | Checks a requirement draft or proof evidence without deciding a verification. | implemented (`--artifact requirement`, `--artifact proof`); exit code 0 means no problem was found, never a verification; a confirmed counterexample is listed apart from defects of the evidence |
@@ -1300,8 +1300,7 @@ revision — Flowtract fetches none, and the message says what to do —, no
 system that cannot be read as written or uses the reserved identifier, a module or
 constant in a place the rules below refuse, a compiled file of the specification that
 changed during the run, and whatever `translate` refuses as input); 4 outside the
-supported range (the SQL, an incremental table, `instruct --task formalize` or `amend` with
-`--compiled`, `instruct --task repair --artifact proof`, a project
+supported range (the SQL, an incremental table, `instruct --task repair --artifact proof`, a project
 configured with `lakefile.lean`, a project built against another formal semantics than
 the tool's); 5 a failure of the tool, a resource limit, a missing or different Lean
 toolchain, a certificate the kernel did not confirm. A failure is never a statement
