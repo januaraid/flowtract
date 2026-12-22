@@ -463,6 +463,7 @@ structure All where
   /-- Declaration → the variables `reading_names` names for it. -/
   namesGiven : Std.HashMap String (List String) := {}
   kept : List (String × String) := []
+  /-- Declaration, message, whether it says only that the words have a negation or a quantity. -/
   problems : List (String × String × Bool) := []
   unusedPhrases : List String := []
   /-- `premisesJ`, `schemasJ`. -/
@@ -521,7 +522,7 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
       continue
     for (x, t) in (cat.vocabulary.rowNames[n]?).getD [] do
       if !r.namedUsed.contains x then
-        unusedRows := unusedRows ++ [((privateToUserName n).toString, s!"reading_rows names the table {t} for {x}, and no column is shown by it: there is no such row variable, no written position of it, or the proposition itself says of which table the row is", true)]
+        unusedRows := unusedRows ++ [((privateToUserName n).toString, s!"reading_rows names the table {t} for {x}, and no column is shown by it: there is no such row variable, no written position of it, or the proposition itself says of which table the row is", false)]
     let j ← try runCore env readingLimit (inNamespace n do
         match env.find? n with
         | some (.thmInfo t) => return some (← readingJ cx "statement" (withoutDefaults t.type) (withoutDefaults t.type) 0 r)
@@ -575,7 +576,7 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
            counts := s!"theorems {c 0} full, {c 1} part, {c 2} none; definitions {c 3} full, {c 4} part, {c 5} none, {c 8} not read (shown by the catalog itself); without a name of Lean that has no words: theorems {c 6}, definitions {c 7}"
            namesGiven := cat.vocabulary.names.fold (fun m k ps => m.insert ((userName k).toString) (ps.map (·.1))) {}
            kept := (cat.vocabulary.kept.toList.map fun (k, r) => ((userName k).toString, r)).mergeSort (·.1 ≤ ·.1)
-           problems := cat.vocabulary.problems.toList.map (fun p => (p.declaration, p.message, p.used)) ++ unusedRows }
+           problems := cat.vocabulary.problems.toList.map (fun p => (p.declaration, p.message, p.notable)) ++ unusedRows }
 where
   inNamespace {α : Type} (n : Name) (act : MetaM α) : MetaM α :=
     withTheReader Core.Context (fun c => { c with currNamespace := n.getPrefix, openDecls := [] }) act

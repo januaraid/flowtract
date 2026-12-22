@@ -300,7 +300,8 @@ theorem established_goals …
 | `unnamed-variable` Lean の名前のままの変数 | `missing`。1 文字＋数字・添字・プライムだけの名前（型が横に示される数学の変数）は `kept` |
 | `readback-failed`、`fallback`、`unresolved` | `failure`（原文へのフォールバック、参照できない名前） |
 | `not-read` 読み下しを作らなかった定数（要件の索引や目的のツリーなど、カタログの画面そのものが内容を示すもの。理由つき。所見の範囲の外のものも、`quality.json` の `notRead` と `quality.txt` の末尾にすべて挙がる）。定義の大きさによる上限は無い | `failure` |
-| `no-such-variable`、`vocabulary`、`unused-phrase` | `metadata`（表示用メタデータの問題）。`vocabulary` のうち、下に挙げる否定・量化の語を含むだけのものは `confirm` |
+| `no-such-variable`、`vocabulary`、`unused-phrase` | `metadata`（表示用メタデータの問題） |
+| `notable-word` 下に挙げる否定・量化の語を含む言い方 | `confirm`（定義がそう述べているなら、そのままでよい） |
 | `carried-name` 同じ Lean の名前・同じ型の前の変数から引き継いだ名前（`名前#k → 表示した名前`） | `confirm`（作者の確認が要る名前） |
 | `noun-not-usable` 型の名詞（`reading_noun`）が変数の名前に使えない（空白・括弧・読点や、助詞など論理の語を含む）ため、1 文字の Lean の名前のままになった変数（`Lean の名前 — 名詞`）。型は横に示される | `metadata`。`unnamed-variable` の `kept` にはしない（書いた名詞が使えなかったことを隠さない）。1 文字でない Lean の名前は従来どおり `unnamed-variable`（`missing`） |
 
