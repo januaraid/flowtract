@@ -268,6 +268,9 @@ def readDecl (t : Target) (ci : ConstantInfo) (external : Bool) : ConvM (Option 
   let value ← if external then pure none else
     match ci with
     | .defnInfo v => do
+      -- a proof that Lean keeps as a definition (the step of a structural recursion, `recOn` of a
+      -- predicate) is treated as a theorem: what it says is its type; its term can be very large
+      if (← (bounded? (isProp v.type) : MetaM (Option Bool))) == some true then pure none else
       let some b ← convChecked name "body" v.value | return none
       pure (some b)
     | _ => pure none
