@@ -62,7 +62,7 @@ theorem task_rules_have_one_source (c : Checkers) (ctx : Assist.Context) (w : As
       d.directives = (Assist.package c ctx w).directives.map fun r => (r, r.text) := by
   obtain ⟨d, hd, ht, hr, htext, _⟩ := Assist.workDescription_task w.task
   refine ⟨d, hd, ht, ?_⟩
-  rw [(Assist.package_current c ctx w).2.2.2.2.2.2.1, ← hr, List.map_map]
+  rw [(Assist.package_current c ctx w).2.2.2.2.1, ← hr, List.map_map]
   refine (List.map_id _).symm.trans (List.map_congr_left fun x hx => ?_)
   exact Prod.ext rfl (htext x hx)
 

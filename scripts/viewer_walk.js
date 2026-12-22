@@ -37,6 +37,11 @@
       if (box.top < 90 || box.bottom > window.innerHeight - 40) { p.scrollIntoView({ block: 'center' }); box = g.getClientRects()[0];
         /* the first line of a paragraph taller than the window is outside when its middle is centred */
         if (box.top < 0 || box.bottom > window.innerHeight) { window.scrollBy(0, box.top - window.innerHeight / 2); box = g.getClientRects()[0]; } }
+      // a wide table stands in a box of its own that a person can scroll sideways
+      for (q = p; q && q !== document.body; q = q.parentElement) {
+        var side = q.getBoundingClientRect(), mid = box.left + Math.min(box.width / 2, 40);
+        if ((mid < side.left || mid > side.right) && /auto|scroll/.test(getComputedStyle(q).overflowX) && q.scrollWidth > q.clientWidth) { q.scrollLeft += box.left - side.left - 20; box = g.getClientRects()[0]; }
+      }
       var x = box.left + Math.min(box.width / 2, 40), y = box.top + box.height / 2, top = document.elementFromPoint(x, y);
       if (!top) return 'it is outside the window';
       if (!(top === p || p.contains(top) || top.contains(p))) return 'it is covered';

@@ -141,7 +141,12 @@
       all.forEach(function (p) { if (src.indexOf(textOf(p)) < 0) bad.push(where + ': an outside premise is in no item: ' + textOf(p).slice(0, 60)); });
       if (!ms.length) return;
       if (!box) { bad.push(where + ': the facts to confirm of the environment are not drawn'); return; }
-      ms.forEach(function (m) { res.facts++; if (!hasText(box, m.known ? m.textJa : m.name) || !hasText(box.closest('dl.sum'), m.name)) bad.push(where + ': not told to confirm: ' + m.name); });
+      ms.forEach(function (m) {
+        res.facts++;
+        // a contract and a capacity stand in the table of the premises, under this name as their origin (the rows themselves: viewer_facts.py)
+        if (m.name === '外部の処理の契約' || m.name === '実行環境の容量') { if (!$$('td:last-child', ov).some(function (d) { return d.textContent.trim() === m.name; })) bad.push(where + ': not among the premises to confirm: ' + m.name); return; }
+        if (!hasText(box, m.known ? m.textJa : m.name) || !hasText(box.closest('dl.sum'), m.name)) bad.push(where + ': not told to confirm: ' + m.name);
+      });
     });
   }
   function checkItemText(r, pg, where, bad, res) {

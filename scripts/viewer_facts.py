@@ -144,7 +144,7 @@ class Facts:
             ts = [t for t in self.targets.values() if t["target"] in {f["target"] for r, fs in confirm for f in fs}]
             say = ("検証結果全体を保証として利用するには" if all(t["headline"] == "allProved" for t in ts) else
                    "「証明済み」の条件を保証として利用するには" if any(t["breakdown"]["proved"] for t in ts) else "検証では確かめていない前提です")
-            out.append(fact(["外部で確認する前提"], [[say]], "p", count=True))
+            out.append(fact(["外部で確認する前提"], [[say]], "p:not(details p)", count=True))
         un = [(r, c) for r in self.reqs for c in r["item"]["parts"] if not c["statements"]]
         if un:
             rows = []
