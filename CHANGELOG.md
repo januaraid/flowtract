@@ -8,6 +8,28 @@ correctness or about an approval.
 
 ## Unreleased
 
+### Added
+
+- **SQL that calls processing Flowtract cannot look into** (models of BigQuery ML such as
+  `ML.PREDICT`, `ML.GENERATE_TEXT`, `ML.GENERATE_EMBEDDING`) can be verified under a **contract** the
+  project declares in Lean (`contracts` under `[catalog]` in `flowtract.toml`). A proof covers every
+  behaviour the contract permits; that the real processing keeps to it is reported as a premise to
+  confirm outside. `docs/verify-guide.md` 3.1, examples in `testdata/shop/contracts/`.
+- A counterexample says which evaluation it rests on (`reference`): the SQL evaluated as written, or
+  an evaluation the documentation leaves to the engine. The report tells the two apart.
+- A rule for external AI about contracts: `contractSaysWhatIsKnown`.
+
+### Changed: proofs and counterexamples have to be written again
+
+- **The formal semantics of SQL is a new one**, with more types and operators. Statements write
+  `open Flowtract.GoogleSql.Core`; the generated goals differ, so **proofs of an earlier build no longer
+  fit**. Run `flowtract instruct --task prove` again; its text shows the new lemmas. The data of a
+  counterexample have new fields (`shown` instead of `outcome`, `answers`, `days`, `reference`).
+- Premises that come from the capacity of the execution environment are added by Flowtract where an
+  operation needs one, and are always shown.
+- Output formats: `flowtract-verify-output/5` (was `/4`), `flowtract-saved-result/5` (was `/4`),
+  `flowtract-work-package/4` (was `/3`). A saved result of an earlier build has to be made again.
+
 ### Fixed
 
 - **The width of the side list of the catalog can be changed again**, by dragging its edge or with

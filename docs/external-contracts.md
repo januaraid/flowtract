@@ -5,8 +5,9 @@ Flowtract が厳密な意味論を持たない処理（機械学習・AI の関�
 
 - 本書の設計、判断、調査結果はすべて実装者（AI）によるもので、オーナーの承認を受けていない。
 - 正本は Lean の形式仕様 `formal/Flowtract/GoogleSql/Core/` である。本書と違うところがあれば、Lean が正しい。
-- ここに書くのは意味論の核（以下「中核」）ができることである。`translate`、`verify` などの製品経路が中核を使うまでは、
-  製品の機能ではない。
+- `translate`、`instruct`、`verify` は、意味論の核（以下「中核」）の上で動き、プロジェクトが宣言した契約を読む（`flowtract.toml` の
+  `[catalog] contracts`。使い方は `docs/verify-guide.md` 3.1 節、例は `testdata/shop/contracts/`）。中核ができることでも、製品が
+  変換しない SQL の形は対応範囲外である（`docs/translate-guide.md`）。
 
 ## 1. 基本の考え方
 

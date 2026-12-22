@@ -1219,10 +1219,10 @@ review. Nothing is carried over from an earlier run.
 that the value model keeps, holds no NULL in every input a goal speaks about: Flowtract
 adds this premise to every goal, and the data of a counterexample must satisfy it too.
 That the real table has that mode is listed in the report as a premise to confirm
-outside. (Since phase E5-C1; the work package and `check` are `/3`. The report of `verify` is `flowtract-verify-output/4` since E5-C3, which dropped a list that was always empty.)
+outside. (The report of `verify` is `flowtract-verify-output/5`, the work package `flowtract-work-package/4`, the answer of `check` `flowtract-check-output/3`.)
 
 **Saving the result.** With `--save-result <dir>`, `verify` also writes a deterministic
-document of the result (`flowtract-saved-result/4`) for review in Git, outside the Lean
+document of the result (`flowtract-saved-result/5`) for review in Git, outside the Lean
 project and outside its local-path packages — for example in a directory
 `flowtract-results/` beside `flowtract/` (see
 [Recommended layout](#recommended-layout-of-a-users-repository)); `flowtract docs
