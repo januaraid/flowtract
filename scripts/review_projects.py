@@ -37,6 +37,8 @@ Cases (project identifier: what it shows):
   shop-stale       the fixture compared with the result saved for shop-cx: needs re-verification
   shop-unconfirmed the fixture, its result compared without the compiled artifacts: cannot be confirmed
   shop-tree        the fixture with purposes, goals and means (Shop.Tree): the state of proof on the purpose tree
+  shop-contracts   mart.churn_scores of testdata/shop/contracts: proved under a contract of ML.PREDICT
+  shop-replies     mart.review_replies there: two counterexamples that assume answers of ML.GENERATE_TEXT
 The title and the description each project gets (in Japanese, the language of the page) say which situation it shows.
 Standard library only.
 """
@@ -68,7 +70,12 @@ CASES = {
     "shop-stale": ("dataform", "shop-stale", "ショップの検証例：別の対象について保存した結果", None, "counterexample", "dataform"),
     "shop-unconfirmed": ("dataform", "shop-unconfirmed", "ショップの検証例：一致を確認できない保存結果", None, "unconfirmed", None),
     "shop-tree": ("dataform", "shop-tree", "ショップの検証例：目的ツリーと検証結果", None, "tree", "dataform"),
+    "shop-contracts": ("contracts", "shop-contracts", "ショップの検証例：外部の処理の契約のもとでの証明", None, "contracts", "contracts"),
+    "shop-replies": ("contracts", "shop-replies", "ショップの検証例：外部の処理の答えを仮定した反例", None, "replies", "contracts"),
 }
+# the final table of a project, where it is not TARGET, and the configuration of its fixture copied over flowtract.toml
+TARGETS = {"shop-contracts": "flowtract-fixture.mart.churn_scores", "shop-replies": "flowtract-fixture.mart.review_replies"}
+CONFIG = {"shop-replies": "review_replies.toml"}
 # what each project shows, for the list of projects (the fictional shop; the situation of its saved result)
 ABOUT = {
     "shop-dbt": "dbt でコンパイルした同じ要件体系で、保存した検証結果は現在の検証対象と一致する。架空のショップで、実在のデータや業務は無い。",
@@ -80,6 +87,8 @@ ABOUT = {
     "shop-stale": "別の要件体系（shop-cx）で保存した検証結果を比べた例で、一致しないので状況は示さない。架空のショップで、実在のデータや業務は無い。",
     "shop-unconfirmed": "保存した検証結果をコンパイル済み成果物なしで比べた例で、一致を確認できないので、状況は保存時の記録としてだけ示す。架空のショップで、実在のデータや業務は無い。",
     "shop-tree": "目的・目標・手段を書いた例で、保存した検証結果は一致し、目的ツリーにも証明状況が出る。架空のショップで、実在のデータや業務は無い。",
+    "shop-contracts": "機械学習の関数 ML.PREDICT を呼ぶ最終テーブルの例で、証明は、作成者が宣言した契約（入力の 1 行に結果が 1 行あり、失敗しない）のもとで成り立つ。架空のショップで、実在のデータや業務は無い。モデルは存在せず、契約が実際の関数に合うことは確かめていない。",
+    "shop-replies": "文章を生成する関数 ML.GENERATE_TEXT を呼ぶ最終テーブルの例で、契約が許す答えを仮定した 2 つの反例（返信が NULL になる、呼び出しが失敗する）がある。架空のショップで、実在のデータや業務は無い。モデルは存在せず、契約が実際の関数に合うことは確かめていない。",
 }
 # lines added to the [catalog] table of a project (the module of the purposes, Shop.Tree, is imported by the root module of the
 # catalog only and is not in [verify] specification: `docs --results` counts the requirements below the goals of the tree the
@@ -126,7 +135,7 @@ OLDER = {
 ARTIFICIAL = "【表示確認用の人工データ。実際の実行の結果ではない】"
 # which project's result each saved result is made from
 SAVED = {"dataform": "shop", "dbt": "shop-dbt", "counterexample": "shop-cx", "runerror": "shop-runerror", "premises": "shop-premises", "common": "shop-common",
-         "unconfirmed": "shop-unconfirmed", "tree": "shop-tree"}
+         "unconfirmed": "shop-unconfirmed", "tree": "shop-tree", "contracts": "shop-contracts", "replies": "shop-replies"}
 
 
 def project_dir(out, name):
@@ -167,6 +176,8 @@ def make(out):
         if (src / ".lake").is_dir():
             shutil.copytree(src / ".lake", d / ".lake")
         toml = d / "flowtract.toml"
+        if name in CONFIG:
+            shutil.copyfile(src / CONFIG[name], toml)
         toml.write_text(toml_edit(toml.read_text(encoding="utf-8"), ident, title, ns), encoding="utf-8", newline="\n")
         over = REVIEW / name
         if over.is_dir():
@@ -182,12 +193,12 @@ def make(out):
     art = out / "artifacts" / "runerror.json"
     art.parent.mkdir(parents=True, exist_ok=True)
     art.write_text(json.dumps(graph, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    for name, (_, _, _, ns, _, _) in CASES.items():
+    for name, (fixture, _, _, ns, _, _) in CASES.items():
         if name != "shop":
             # the root module, which the catalog is made from (`docs` asks lake whether both are up to date), and the
             # modules [verify] names, which the root module of the fixture need not import
             extra = [f"{ns}.Requirements", f"{ns}.Proofs"] if ns else []
-            subprocess.run(["lake", "build", "Shop", *extra], cwd=out / name, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["lake", "build", "Contracts" if fixture == "contracts" else "Shop", *extra], cwd=out / name, check=True, stdout=subprocess.DEVNULL)
 
 
 def artifacts(out, which):
@@ -195,6 +206,8 @@ def artifacts(out, which):
         return ["--framework", "dataform", *AXES, "--compiled", str(REAL / "dataform" / "compile.json")]
     if which == "runerror":
         return ["--framework", "dataform", *AXES, "--compiled", str(Path(out).resolve() / "artifacts" / "runerror.json")]
+    if which == "contracts":
+        return ["--framework", "dataform", *AXES, "--compiled", str(REAL / "contracts" / "dataform" / "compile.json")]
     if which == "dbt":
         return ["--framework", "dbt", *AXES, "--compiled", str(REAL / "dbt" / "creation"), "--compiled-incremental", str(REAL / "dbt" / "incremental"),
                 "--compiled-full-refresh", str(REAL / "dbt" / "full-refresh")]
@@ -457,7 +470,7 @@ def save(out, dev, model, verify, bundle):
         target.mkdir(parents=True)
         arts = CASES[name][5] or "dataform"
         p = subprocess.run([dev, "verify", "--verifier", verify, "--generator", model, "--analyzer-bundle", bundle, *artifacts(out, arts),
-                            "--project", str(project_dir(out, name)), "--target", TARGET, "--save-result", str(target)], capture_output=True)
+                            "--project", str(project_dir(out, name)), "--target", TARGETS.get(name, TARGET), "--save-result", str(target)], capture_output=True)
         print(results, "verify ended with", p.returncode)
 
 
