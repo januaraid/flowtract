@@ -1940,7 +1940,7 @@ theorem Rel.no_errors (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q :
           rename_i hform ha
           subst ha
           have ht := q.den_typed hw hdb hq (ch.kid 0) (s.at 0) ho
-          have key : ∀ i (t : List Row), (∀ r ∈ t, r.Typed _) → ¬ Contract.fails _ ⟨consts, t⟩ →
+          have key : ∀ i (t : List Row), (∀ r ∈ t, r.Typed ‹List SqlType›) → ¬ (‹Contract›).fails ⟨consts, t⟩ →
               Den.extErrs (extRun w f consts s i t) = [] := by
             intro i t htt hnf
             have := D.answer hw hc ((s.at 1).at i) ⟨consts, t⟩ ⟨‹consts.Typed _›, by rw [hform]; exact htt,
