@@ -54,8 +54,8 @@ before. A view is replaced by its query.
 意味: どのノードも、`S` にある名前のテーブルか、前のノードが作るテーブルだけを読むこと。 -/
 def Reads : (String → Prop) → Views → Closure → Prop
   | _, _, [] => True
-  | S, vs, (n, .view q) :: rest => (∀ m ∈ (vs.plan q).tables, S m) ∧ Reads S ((n, vs.plan q) :: vs) rest
-  | S, vs, (n, .table q) :: rest => (∀ m ∈ (vs.plan q).tables, S m) ∧ Reads (fun m => S m ∨ m = n) vs rest
+  | S, vs, (n, .view q _) :: rest => (∀ m ∈ (vs.plan q).tables, S m) ∧ Reads S ((n, vs.plan q) :: vs) rest
+  | S, vs, (n, .table q _) :: rest => (∀ m ∈ (vs.plan q).tables, S m) ∧ Reads (fun m => S m ∨ m = n) vs rest
 
 variable {E : RunWorld} {target : String} {post : Table → Prop}
 
@@ -64,16 +64,16 @@ theorem good_tables {inv : Database → Prop} : ∀ (nodes : Closure) {S : Strin
     (∀ d d' : Database, (∀ n, S n ∨ (∃ x ∈ nodes, x.1 = n ∧ x.2.isView = false) → d n = d' n) → inv d → inv d') →
     Good E vs nodes db inv → Good E vs nodes db' inv
   | [], S, vs, db, db', _, hd, hi, h => good_nil.2 (hi _ _ (fun n hn => hd n (by simpa using hn)) (good_nil.1 h))
-  | (n, .view q) :: rest, S, vs, db, db', hr, hd, hi, h => by
+  | (n, .view q _) :: rest, S, vs, db, db', hr, hd, hi, h => by
     refine good_view.2 (good_tables rest hr.2 hd (fun d d' hd' => hi d d' fun m hm => hd' m ?_) (good_view.1 h))
     rcases hm with hm | ⟨x, hx, he, hv⟩
     · exact .inl hm
     · rcases List.mem_cons.1 hx with rfl | hx
       · cases hv
       · exact .inr ⟨x, hx, he, hv⟩
-  | (n, .table q) :: rest, S, vs, db, db', hr, hd, hi, h => by
+  | (n, .table q cols) :: rest, S, vs, db, db', hr, hd, hi, h => by
     refine good_table.2 fun ch => ?_
-    have he := Rel.run_tables (E.at n) (vs.plan q) (fun m hm => hd m (hr.1 m hm)) ch n
+    have he := Rel.answer_congr (cols := cols) (Rel.run_tables (E.at n) (vs.plan q) (fun m hm => hd m (hr.1 m hm)) ch n)
     obtain ⟨h1, h2⟩ := good_table.1 h ch
     rw [he] at h1 h2
     refine ⟨h1, fun t ht => good_tables rest hr.2 (fun m hm => ?_) (fun d d' hd' => hi d d' fun m hm => hd' m ?_) (h2 t ht)⟩
@@ -90,8 +90,8 @@ theorem views_tables {S : String → Prop} {plan : Rel} : ∀ (nodes : Closure) 
     Reads S vs nodes → (∀ m p, vs.lookup m = some p → ∀ t ∈ p.tables, S t) →
     (views vs nodes).lookup target = some plan → ∀ t ∈ plan.tables, S t
   | [], _, _, _, hv, h => hv _ _ h
-  | (_, .table _) :: _, _, ha, _, _, _ => by simp [Node.isView] at ha
-  | (n, .view q) :: rest, vs, ha, hr, hv, h => by
+  | (_, .table ..) :: _, _, ha, _, _, _ => by simp [Node.isView] at ha
+  | (n, .view q _) :: rest, vs, ha, hr, hv, h => by
     simp only [List.all_cons, Bool.and_eq_true] at ha
     refine views_tables rest ha.2 hr.2 (fun m p hp => ?_) h
     by_cases hm : m = n
@@ -116,7 +116,7 @@ theorem holds_tables {nodes : Closure} {S : String → Prop} {db db' : Database}
       | some plan =>
         have he := Rel.run_tables (E.at target) plan (fun m hm => hd m (views_tables nodes hv hr nofun hl m hm))
         rw [holds_view hv hl] at h ⊢
-        exact fun ch => he ch target ▸ h ch
+        exact fun ch => Rel.answer_congr (he ch target) ▸ h ch
       | none => exact absurd (holds_iff.1 h fun _ => {}).1 (by simp [run, hv, hl, noRun])
     | false =>
       cases ht : hasTable nodes target with

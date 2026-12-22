@@ -781,24 +781,53 @@ theorem Rel.inline_none : ∀ q : Rel, q.inline (fun _ => none) = q
   | .apply _ _ sub q => by simp only [Rel.inline, Rel.inline_none sub, Rel.inline_none q]
 
 /-- A run of a pipeline of one table. -/
-theorem Closure.run_single {E : RunWorld} {n : String} {q : Rel} {db : Database} (st : Nat → Step) :
-    ((Views.plan [] q).run (E.at n) db (st 0).choice n).errs ⊆ (Closure.run E [(n, .table q)] n st db).errs ∧
-    (((Views.plan [] q).run (E.at n) db (st 0).choice n).errs = [] → (Closure.run E [(n, .table q)] n st db).errs = [] ∧
-      ((Views.plan [] q).run (E.at n) db (st 0).choice n).rows.Perm (Closure.run E [(n, .table q)] n st db).rows) := by
-  have hg : ((Views.plan [] q).run (E.at n) db (st 0).choice n).errs = [] →
-      ((Views.plan [] q).run (E.at n) db (st 0).choice n).ok = true := (((Views.plan [] q).push []).den_good (E.at n) db _ _ [])
+theorem Closure.run_single {E : RunWorld} {n : String} {q : Rel} {cols : List SqlType} {db : Database} (st : Nat → Step) :
+    ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).errs ⊆ (Closure.run E [(n, .table q cols)] n st db).errs ∧
+    (((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).errs = [] →
+      (Closure.run E [(n, .table q cols)] n st db).errs = [] ∧
+      ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).rows.Perm (Closure.run E [(n, .table q cols)] n st db).rows) := by
+  have hg : ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).errs = [] →
+      ((Views.plan [] q).answer cols (E.at n) db (st 0).choice n).ok = true := Rel.answer_good
   simp only [Closure.run, List.all_cons, Node.isView, List.all_nil, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
     Closure.hasTable, List.any_cons, decide_true, Bool.not_false, Bool.and_self, Bool.true_or, Closure.runNodes]
-  generalize (Views.plan [] q).run (E.at n) db (st 0).choice n = d at hg
+  generalize (Views.plan [] q).answer cols (E.at n) db (st 0).choice n = d at hg
   constructor
   · split <;> cases d.ok <;> simp
   · intro h
     simp only [hg h, ↓reduceIte, Database.set, h, List.append_nil]
     exact ⟨trivial, ((st 0).stored.perm _).symm⟩
 
+/-- **The goal of a pipeline of one table with an array among its columns.** Besides what
+`Goal.single` asks for: every row can be written, and the statement is about the rows as they
+are written (`Row.write`).
+
+**配列の列があるテーブルでは、NULL の要素を持つ配列が結果に無いことも示す。要件は、書き込まれた後の行について述べる。** -/
+theorem Closure.Goal.single_write {D : Decls} {required : String → List Nat} {n : String} {q plan : Rel} {ts : List SqlType}
+    {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop}
+    (hq : q.type? D [] = some ts) (hp : q.push [] = plan)
+    (h : ∀ E db, E.Conforms D.contracts → D.Fits db → Required required db → assume E db → ∀ ch,
+      plan.Risks D (E.at n) db ch ⟨n, []⟩ (Row.full []) ∧
+      ((plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).errs = [] →
+        (∀ r ∈ (plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).rows, r.write ts ≠ none) ∧
+        ∀ t, ((plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).rows.filterMap (·.write ts)).Perm t → post E db t)) :
+    Closure.Goal D required [(n, .table q ts)] n assume post := by
+  intro E db hE hf hr ha st hs
+  have hi : Views.plan [] q = q := by unfold Views.plan; simpa using q.inline_none
+  have hsize := Closure.sizes_enough.1 hs
+  obtain ⟨h3, h4⟩ := Closure.run_single (E := E) (n := n) (q := q) (cols := ts) (db := db) st
+  rw [hi] at h3 h4
+  subst hp
+  obtain ⟨h1, h2⟩ := h E db hE hf hr ha (st 0).choice
+  have he : (q.run (E.at n) db (st 0).choice n).errs = [] :=
+    Rel.run_errs (hE n) hf hq h1 fun k hk => hsize k (h3 (List.mem_append_left _ hk))
+  obtain ⟨h5, h6⟩ := h2 he
+  have ha := h4 (Rel.answer_errs.2 ⟨he, h5⟩)
+  exact ⟨ha.1, h6 _ ha.2⟩
+
 /-- **The goal of a pipeline of one table.** What is left: the type of the query (computed), its
 risks, and the statement about the rows of the plan in any order. `plan` is the query with its
-conditions in place; `hp` is `rfl`.
+conditions in place; `hp` is `rfl`. `hc`: no column has an array (computed; otherwise
+`Goal.single_write`).
 
 **テーブル 1 つのパイプラインでは、示すことは 3 つに分かれる。問い合わせに型が付くこと（計算で分かる）、残された
 失敗の可能性が起こらないこと、結果の行をどの順に並べても要件を満たすこと。** -/
@@ -808,18 +837,13 @@ theorem Closure.Goal.single {D : Decls} {required : String → List Nat} {n : St
     (h : ∀ E db, E.Conforms D.contracts → D.Fits db → Required required db → assume E db → ∀ ch,
       plan.Risks D (E.at n) db ch ⟨n, []⟩ (Row.full []) ∧
       ((plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).errs = [] →
-        ∀ t, (plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).rows.Perm t → post E db t)) :
-    Closure.Goal D required [(n, .table q)] n assume post := by
-  intro E db hE hf hr ha st hs
-  have hi : Views.plan [] q = q := by unfold Views.plan; simpa using q.inline_none
-  have hsize := Closure.sizes_enough.1 hs
-  obtain ⟨h3, h4⟩ := Closure.run_single (E := E) (n := n) (q := q) (db := db) st
-  rw [hi] at h3 h4
-  subst hp
-  obtain ⟨h1, h2⟩ := h E db hE hf hr ha (st 0).choice
-  have he : (q.run (E.at n) db (st 0).choice n).errs = [] :=
-    Rel.run_errs (hE n) hf hq h1 fun k hk => hsize k (h3 hk)
-  exact ⟨(h4 he).1, h2 he _ (h4 he).2⟩
+        ∀ t, (plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).rows.Perm t → post E db t))
+    (hc : ts.all SqlType.storedAsIs = true := by decide) :
+    Closure.Goal D required [(n, .table q ts)] n assume post := by
+  refine Closure.Goal.single_write hq hp fun E db h1 h2 h3 h4 ch => ?_
+  obtain ⟨h5, h6⟩ := h E db h1 h2 h3 h4 ch
+  refine ⟨h5, fun he => ⟨fun r _ => by simp [Row.write_asIs hc], fun t ht => h6 he t ?_⟩⟩
+  rwa [show (fun r : Row => r.write ts) = some from funext (Row.write_asIs hc), List.filterMap_some] at ht
 
 /-- What follows from a proved statement about the target is proved. -/
 theorem Closure.Goal.imp {D : Decls} {required : String → List Nat} {nodes : Closure} {target : String}

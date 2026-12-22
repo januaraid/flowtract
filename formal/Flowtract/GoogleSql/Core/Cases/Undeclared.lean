@@ -21,7 +21,7 @@ def stable : Contract := { plain with same := some ⟨.statement, none⟩ }
 
 def decls (c : Contract) : Decls := { tables := fun n => if n = "t" then some [.int64] else none, contracts := [c] }
 abbrev query : Rel := .call f [] [.col 0] (.call f [] [.col 0] (.scan "t"))
-def nodes : Closure := [("twice", .table query)]
+def nodes : Closure := [("twice", .table query [.int64, .int64, .int64])]
 
 /-- 題名: 同じ引数で呼んだ 2 つの列は、どの行でも等しい -/
 def Agree (_ : RunWorld) (_ : Database) (out : Table) : Prop := ∀ r ∈ out, r[1]? = r[2]?
@@ -51,7 +51,7 @@ theorem conforms : world.Conforms [plain] := by
 /-- **Without the clause the two calls may differ.** -/
 theorem agree_refuted : ¬ Closure.Goal (decls plain) (fun _ => []) nodes "twice" (fun _ _ => True) Agree :=
   Closure.Goal.refuted world oneRow (fun _ => {}) conforms (oneRow_fits _) (fun _ _ _ i hi => nomatch hi) trivial (by decide)
-    (.inr fun h => absurd (h [Value.int 1, Value.int 1, Value.int 0] (by decide)) (by decide))
+    (.inr ⟨by decide, fun h => absurd (h [Value.int 1, Value.int 1, Value.int 0] (by decide)) (by decide)⟩)
 
 /-- **With it they agree**, for every table. -/
 theorem agree : Closure.Goal (decls stable) (fun _ => []) nodes "twice" (fun _ _ => True) Agree := by
@@ -88,7 +88,7 @@ theorem agree : Closure.Goal (decls stable) (fun _ => []) nodes "twice" (fun _ _
 def g : Callee := ⟨"g", none⟩
 /-- "Fails only if the first row is NULL." -/
 def first : Contract := { callee := g, form := .aggregate [.int64] .int64, fails := fun a => a.rows.head? = some [none] }
-def summary : Closure := [("summary", .table (.agg [] [⟨.ext g [], [.col 0]⟩] (.scan "t")))]
+def summary : Closure := [("summary", .table (.agg [] [⟨.ext g [], [.col 0]⟩] (.scan "t")) [.int64])]
 /-- The NULL is listed second. -/
 def nullSecond : Database := fun n => if n = "t" then some [[Value.int 1], [none]] else none
 def strict : RunWorld := ⟨fun _ => ⟨0, by decide⟩, fun _ _ a =>

@@ -298,6 +298,8 @@ inductive Err where
   | outOfRange
   /-- A scalar subquery with more than one row. -/
   | manyRows
+  /-- The result of a statement has an array with a NULL element (`Row.write`). -/
+  | nullElement
   /-- An external call has failed. -/
   | external
   /-- A size that does not fit INT64. -/

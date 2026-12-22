@@ -19,7 +19,7 @@ def decls : Decls := { tables := fun n => if n = "orders" then some [.int64, .da
 abbrev query : Rel := .project [.col 0, .col 1, .col 2]
   (.filter (.conn false [.call .eq [.col 3, .lit .int64 (Value.int 1)]])
     (.window [.col 0] [(.col 1, ⟨true⟩)] .rowNumber [] (.scan "orders")))
-def nodes : Closure := [("latest", .table query)]
+def nodes : Closure := [("latest", .table query [.int64, .date, .string])]
 
 /-- 題名: どの注文も 1 行だけで、その行は注文の最新の版のどれかである -/
 def OneLatest (_ : RunWorld) (db : Database) (out : Table) : Prop :=

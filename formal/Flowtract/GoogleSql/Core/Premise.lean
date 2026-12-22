@@ -332,7 +332,7 @@ theorem Rel.size_step {w : World} {db : Database} {S : List SizeKind} : ∀ (q :
     exact (hi _ List.mem_cons_self).append (errsOn_sized.mono ho)
   | .apply k n sub q, ch, s, out, hi, hs, _ => by
     simp only [Rel.den, Den.apply]
-    exact (append_sized (hi _ List.mem_cons_self) fun i c => subVal_sized (hs _ _ _ _ rfl _ _ _)).append (hs _ _ _ _ rfl _ _ _)
+    exact (append_sized (hi _ List.mem_cons_self) fun i c => subVal_sized (hs _ _ _ _ rfl _ _ _)).append (subVal_sized (hs _ _ _ _ rfl _ _ _))
   | .call f consts args q, ch, s, out, hi, _, ho => by
     simp only [Rel.den, Den.call]
     refine (append_sized (hi _ List.mem_cons_self) fun i c => ?_).append (errsOn_sized.mono ho)

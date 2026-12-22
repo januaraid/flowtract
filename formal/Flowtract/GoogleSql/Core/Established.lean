@@ -1,0 +1,357 @@
+import Flowtract.GoogleSql.Core.Early
+import Flowtract.GoogleSql.Core.Together
+
+/-!
+# Flowtract.GoogleSql.Core.Established — what an established verification of a requirement is
+
+A proof of `Closure.Goal` alone is not enough. The goal is a statement about every world and
+every input that meets the premises, so it is true for want of a case if the premises contradict
+one another; and the meaning of a plan is the meaning in BigQuery only if the plan has a type
+(grouping FLOAT64, for example, is refused by type and would be computed wrongly).
+`Closure.Established` has the four parts:
+
+* `typed` — every query has a type, and it is the declared one of its node (computed);
+* `declared` — the contracts have different callees, and each can be satisfied;
+* `witness` — **one** world, **one** content of the tables and **one** run meet all premises
+  together: contracts, schemas, REQUIRED, the author's, and the sizes;
+* `goal` — the goal is proved.
+
+`Established.result`: then some run does take place, succeeds and satisfies the statement.
+`Established.holds`: and so does every run on which the premises hold.
+
+Further: what is stored or returned was written by the rule of `Row.write` and has the declared
+types (`runNodes_stored`, `run_stored`, `Rel.answer_typed`), and no error of the reference in
+`Core.Early` occurs at any node (`Holds.no_fault`).
+-/
+
+namespace Flowtract.GoogleSql.Core
+
+/-- The declarations with one more table. -/
+def Decls.set (D : Decls) (n : String) (cols : List SqlType) : Decls :=
+  { D with tables := fun m => if m = n then some cols else D.tables m }
+
+/-- 意味: 契約の宣言が使えること。呼び出しの相手ごとに契約は 1 つで、どの契約も満たせる。 -/
+structure Decls.Sound (D : Decls) : Prop where
+  distinct : (D.contracts.map (·.callee)).Nodup
+  realizable : ∀ c ∈ D.contracts, c.Realizable
+
+/-- **Contracts that are declared soundly have a conforming world for a whole run**, whatever
+the days of the nodes are.
+
+**契約の宣言が使えるなら、すべてのノードで、すべての契約に従う世界がある。** -/
+theorem Decls.Sound.exists_world {D : Decls} (h : D.Sound) (day : String → Env) :
+    ∃ E : RunWorld, E.day = day ∧ E.Conforms D.contracts := by
+  obtain ⟨w, -, hw⟩ := World.exists_conforming ⟨0, by decide⟩ h.distinct h.realizable
+  exact ⟨⟨day, w.ext⟩, rfl, fun n c hc => ⟨(hw c hc).permits, (hw c hc).same⟩⟩
+
+section
+variable {D : Decls} {q : Rel} {cols : List SqlType} {db : Database} {w : World} {ch : Choice} {node : String}
+
+/-- The delivered rows have the types of the query. -/
+theorem Rel.answer_typed (hw : w.Conforms D.contracts) (hdb : D.Fits db) (hq : q.type? D [] = some cols) :
+    ∀ r ∈ (q.answer cols w db ch node).rows, r.Typed cols := by
+  intro r hr
+  obtain ⟨r', h1, h2⟩ := List.mem_filterMap.1 hr
+  exact Row.write_typed (((q.push []).den_typed hw hdb (q.push_type hq nofun) ch ⟨node, []⟩ (o := [])
+    (show CellsTyped [] [] from trivial)).rows r' h1) h2
+
+theorem Rel.answer_stored : ∀ r ∈ (q.answer cols w db ch node).rows, r.write cols = some r := by
+  intro r hr
+  obtain ⟨r', -, h2⟩ := List.mem_filterMap.1 hr
+  exact Row.write_again h2
+
+end
+
+namespace Closure
+
+/-! ## Types -/
+
+/-- 意味: どのノードの問い合わせにも型が付き、それがノードに書かれた列の型であること。 -/
+def typed (D : Decls) : Views → Closure → Bool
+  | _, [] => true
+  | vs, (n, .view q cols) :: rest => decide ((vs.plan q).type? D [] = some cols) && typed D ((n, vs.plan q) :: vs) rest
+  | vs, (n, .table q cols) :: rest => decide ((vs.plan q).type? D [] = some cols) && typed (D.set n cols) vs rest
+
+/-- 意味: 閉包の形が整っていること。ノードの名前が互いに異なり、どの問い合わせにも、書かれたとおりの型が付く。 -/
+def WellTyped (D : Decls) (nodes : Closure) : Prop := (nodes.map (·.1)).Nodup ∧ typed D [] nodes = true
+
+instance {D : Decls} {nodes : Closure} : Decidable (WellTyped D nodes) := inferInstanceAs (Decidable (_ ∧ _))
+
+section
+variable {E : RunWorld} {D : Decls} {n target : String} {db : Database} {vs : Views} {q : Rel} {cols : List SqlType}
+
+theorem fits_set {t : Table} (h : D.Fits db) (ht : ∀ r ∈ t, r.Typed cols) : (D.set n cols).Fits (db.set n t) := by
+  intro m ts hm
+  by_cases he : m = n
+  · simp only [Decls.set, he, ↓reduceIte, Option.some.injEq] at hm
+    exact ⟨t, by simp [Database.set, he], hm ▸ ht⟩
+  · simp only [Decls.set, he, ↓reduceIte] at hm
+    simpa [Database.set, he] using h m ts hm
+
+/-! ## What is stored -/
+
+theorem runNodes_other : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database), n ∉ nodes.map (·.1) →
+    (runNodes E vs nodes st db).db n = db n
+  | [], _, _, _, _ => rfl
+  | (_, .view ..) :: rest, _, _, _, h => runNodes_other rest _ _ _ fun hn => h (List.mem_cons_of_mem _ hn)
+  | (m, .table q cols) :: rest, vs, st, db, h => by
+    simp only [List.map_cons, List.mem_cons, not_or] at h
+    unfold runNodes
+    simp only
+    split
+    · exact (runNodes_other rest _ _ _ h.2).trans (by simp [Database.set, h.1])
+    · rfl
+
+/-- 題名: 保存されるどのテーブルにも、NULL の配列と、NULL の要素を持つ配列は無い
+
+**Every table a run stores was written by the rule** (`Row.write`): writing it again changes
+nothing and does not fail.
+
+変数: `hn` — ノードの名前が互いに異なる。 `ok` — 実行が成功した -/
+theorem runNodes_stored : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database), (nodes.map (·.1)).Nodup →
+    (runNodes E vs nodes st db).ok = true → ∀ n q cols, (n, Node.table q cols) ∈ nodes →
+    ∃ t, (runNodes E vs nodes st db).db n = some t ∧ ∀ r ∈ t, r.write cols = some r
+  | [], _, _, _, _, _, _, _, _, h => nomatch h
+  | (_, .view ..) :: rest, vs, st, db, hn, ok, n, q, cols, h => by
+    refine runNodes_stored rest _ _ _ (List.nodup_cons.1 hn).2 ok n q cols ?_
+    rcases List.mem_cons.1 h with h | h
+    · cases h
+    · exact h
+  | (m, .table p cs) :: rest, vs, st, db, hn, ok, n, q, cols, h => by
+    obtain ⟨h1, h2⟩ := List.nodup_cons.1 hn
+    unfold runNodes at ok ⊢
+    simp only at ok ⊢
+    split at ok
+    · rename_i hok
+      simp only [hok, ↓reduceIte]
+      rcases List.mem_cons.1 h with h | h
+      · cases h
+        refine ⟨(st 0).stored.run ((vs.plan p).answer cs (E.at m) db (st 0).choice m).rows,
+          (runNodes_other rest _ _ _ h1).trans (by simp [Database.set]), fun r hr => ?_⟩
+        exact Rel.answer_stored r (((st 0).stored.perm _).mem_iff.1 hr)
+      · exact runNodes_stored rest _ _ _ h2 ok n q cols h
+    · cases ok
+
+theorem lookup_mem {x : Node} : ∀ {nodes : Closure}, (nodes.map (·.1)).Nodup → (n, x) ∈ nodes → nodes.lookup n = some x
+  | (m, y) :: rest, hn, hx => by
+    obtain ⟨h3, h4⟩ := List.nodup_cons.1 hn
+    rcases List.mem_cons.1 hx with h | h
+    · cases h; simp
+    · have : n ≠ m := fun e => h3 (e ▸ List.mem_map_of_mem (f := (·.1)) h)
+      simpa [List.lookup_cons, beq_eq_false_iff_ne.2 this] using lookup_mem h4 h
+
+/-- The target is stored or returned, by the same rule.
+
+**対象の結果にも、NULL の配列と、NULL の要素を持つ配列は無い。** -/
+theorem run_stored {nodes : Closure} (hn : (nodes.map (·.1)).Nodup) {st : Nat → Step}
+    (ok : (run E nodes target st db).ok = true) :
+    ∀ r ∈ (run E nodes target st db).rows, r.write (nodes.colsOf target) = some r := by
+  unfold run at ok ⊢
+  split
+  · split
+    · exact fun r hr => Rel.answer_stored r (((st 0).stored.perm _).mem_iff.1 hr)
+    · nofun
+  · rename_i h1
+    simp only [h1, Bool.false_eq_true, ↓reduceIte] at ok
+    split
+    · rename_i h2
+      simp only [h2, ↓reduceIte] at ok
+      obtain ⟨⟨m, x⟩, hx, hm⟩ := List.any_eq_true.1 h2
+      simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at hm
+      obtain ⟨rfl, hm⟩ := hm
+      cases x with
+      | view => cases hm
+      | table q cols =>
+        have hl : nodes.colsOf m = cols := by simp [colsOf, lookup_mem hn hx, Node.cols]
+        split at ok
+        · rename_i t ht
+          obtain ⟨t', h5, h6⟩ := runNodes_stored nodes [] st db hn ok m q cols hx
+          rw [ht] at h5; cases h5
+          simp only [ht]
+          exact hl ▸ h6
+        · cases ok
+    · nofun
+
+/-! ## The types of the columns say nothing where there is no array -/
+
+/-- The closure without its column types. -/
+def erase (nodes : Closure) : Closure := nodes.map fun x => (x.1, match x.2 with
+  | .table q _ => .table q []
+  | .view q _ => .view q [])
+
+/-- 意味: どのノードにも、配列を含む列が無いこと。 -/
+def asIs (nodes : Closure) : Bool := nodes.all fun x => x.2.cols.all SqlType.storedAsIs
+
+theorem runNodes_erase : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database), nodes.asIs = true →
+    runNodes E vs nodes.erase st db = runNodes E vs nodes st db
+  | [], _, _, _, _ => rfl
+  | (n, .view q cols) :: rest, vs, st, db, h => by
+    simp only [asIs, List.all_cons, Bool.and_eq_true] at h
+    exact runNodes_erase rest _ _ _ h.2
+  | (n, .table q cols) :: rest, vs, st, db, h => by
+    simp only [asIs, List.all_cons, Bool.and_eq_true] at h
+    change runNodes E vs ((n, .table q []) :: erase rest) st db = _
+    unfold runNodes
+    simp only [Rel.answer_asIs (cols := []) rfl, Rel.answer_asIs (cols := cols) h.1, runNodes_erase rest _ _ _ h.2]
+
+theorem erase_isView (nodes : Closure) : nodes.erase.all (·.2.isView) = nodes.all (·.2.isView) := by
+  simp only [erase, List.all_map]
+  congr 1; funext x; obtain ⟨n, _ | _⟩ := x <;> rfl
+
+theorem erase_hasTable (nodes : Closure) : hasTable nodes.erase target = hasTable nodes target := by
+  simp only [hasTable, erase, List.any_map]
+  congr 1; funext x; obtain ⟨n, _ | _⟩ := x <;> rfl
+
+theorem erase_views : ∀ (nodes : Closure) (vs : Views), views vs nodes.erase = views vs nodes
+  | [], _ => rfl
+  | (_, .view ..) :: rest, _ => erase_views rest _
+  | (_, .table ..) :: rest, _ => erase_views rest _
+
+theorem erase_go : ∀ (nodes : Closure) (vs : Views), sizes.go vs nodes.erase = sizes.go vs nodes
+  | [], _ => rfl
+  | (_, .view ..) :: rest, _ => erase_go rest _
+  | (_, .table q _) :: rest, vs => congrArg (((vs.plan q).push []).sizes ++ ·) (erase_go rest vs)
+
+theorem colsOf_asIs : ∀ {nodes : Closure}, nodes.asIs = true → (nodes.colsOf target).all SqlType.storedAsIs = true
+  | [], _ => rfl
+  | (n, x) :: rest, h => by
+    simp only [asIs, List.all_cons, Bool.and_eq_true] at h
+    have ih := colsOf_asIs (nodes := rest) h.2
+    unfold colsOf at ih ⊢
+    simp only [List.lookup_cons]
+    split
+    · exact h.1
+    · exact ih
+
+theorem erase_asIs (nodes : Closure) : nodes.erase.asIs = true := by
+  simp only [asIs, erase, List.all_map, List.all_eq_true]
+  rintro ⟨n, _ | _⟩ _ <;> rfl
+
+theorem run_erase {nodes : Closure} (h : nodes.asIs = true) (st : Nat → Step) :
+    run E nodes.erase target st db = run E nodes target st db := by
+  unfold run
+  simp only [erase_isView, erase_hasTable, erase_views, runNodes_erase nodes _ _ _ h,
+    Rel.answer_asIs (colsOf_asIs h), Rel.answer_asIs (colsOf_asIs (erase_asIs nodes))]
+
+/-- **Without an array the column types of the nodes do not matter**: the goal is the same.
+
+**配列を含む列が無ければ、ノードに書かれた列の型は、証明の対象を変えない。** -/
+theorem goal_erase {nodes : Closure} (h : nodes.asIs = true) {required : String → List Nat}
+    {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop} :
+    Goal D required nodes.erase target assume post ↔ Goal D required nodes target assume post := by
+  have hs : sizes nodes.erase target = sizes nodes target := by
+    unfold sizes; simp only [erase_isView, erase_views, erase_go]
+  unfold Goal SizeFits
+  simp only [run_erase h, hs]
+
+/-! ## No fault at any node -/
+
+/-- **No fault of the reference** (`Rel.Fault`) at any node of a run: for every choice at the
+node, and then, for every table it may store, at the nodes after it.
+
+意味: パイプラインのどのノードでも、基準となる記述（`Core.Early`）のエラーが起こらないこと。前のノードが保存しうる
+どのテーブルに対しても言う。 -/
+def Faultless (E : RunWorld) : Views → Closure → Database → Prop
+  | _, [], _ => True
+  | vs, (n, .view q _) :: rest, db => Faultless E ((n, vs.plan q) :: vs) rest db
+  | vs, (n, .table q cols) :: rest, db => ∀ ch,
+    ¬ ((vs.plan q).push []).Fault (E.at n) db ch ⟨n, []⟩ [] ∧
+      ∀ t, ((vs.plan q).answer cols (E.at n) db ch n).rows.Perm t → Faultless E vs rest (db.set n t)
+
+theorem Good.faultless {inv : Database → Prop} : ∀ (nodes : Closure) {vs : Views} {db : Database}, Good E vs nodes db inv →
+    Faultless E vs nodes db
+  | [], _, _, _ => trivial
+  | (_, .view ..) :: rest, _, _, h => Good.faultless rest (good_view.1 h)
+  | (_, .table ..) :: rest, _, _, h => fun ch =>
+    ⟨fun hf => let ⟨ch', _, he⟩ := Rel.fault_permitted hf
+      he (Rel.answer_errs.1 (good_table.1 h ch').1).1,
+     fun t ht => Good.faultless rest ((good_table.1 h ch).2 t ht)⟩
+
+/-- 題名: 検証が成立したパイプラインでは、どのノードでも、早い評価を含めて、エラーは起こらない
+
+**An established verification excludes every fault of the reference, at every node** — or, for a
+target that is a view, in its plan. -/
+theorem Holds.no_fault {nodes : Closure} {post : Table → Prop} (h : Holds E nodes target db post) :
+    if nodes.all (·.2.isView) then
+      ∀ plan, (views [] nodes).lookup target = some plan → ∀ ch, ¬ (plan.push []).Fault (E.at target) db ch ⟨target, []⟩ []
+    else Faultless E [] nodes db := by
+  split
+  · rename_i hv
+    intro plan hp ch hf
+    obtain ⟨ch', _, he⟩ := Rel.fault_permitted hf
+    exact he (Rel.answer_errs.1 ((holds_view hv hp).1 h ch').1).1
+  · rename_i hv
+    simp only [Bool.not_eq_true] at hv
+    cases ht : hasTable nodes target with
+    | true => exact Good.faultless nodes ((holds_table hv ht).1 h)
+    | false => exact absurd (holds_iff.1 h fun _ => {}).1 (by simp [run, hv, ht, noRun])
+
+end
+
+/-! ## The established verification -/
+
+/-- **One run meets all premises together.**
+
+意味: 契約、入力のスキーマ、REQUIRED、作成者の前提、大きさの前提を、**同時に**満たす 1 つの世界、1 つの入力、1 回の
+実行があること。 -/
+def Witness (D : Decls) (required : String → List Nat) (nodes : Closure) (target : String)
+    (assume : RunWorld → Database → Prop) : Prop :=
+  ∃ (E : RunWorld) (db : Database) (st : Nat → Step), E.Conforms D.contracts ∧ D.Fits db ∧ Required required db ∧
+    assume E db ∧ ∀ k ∈ sizes nodes target, SizeFits E nodes target db st k
+
+/-- **An established verification of a requirement.** The product must accept nothing less.
+
+意味: 1 つの要件の検証が成立していること。型が付くこと、契約の宣言が使えること、すべての前提を同時に満たす実行が
+あること、証明の対象が証明されていることの、4 つがそろっている。 -/
+structure Established (D : Decls) (required : String → List Nat) (nodes : Closure) (target : String)
+    (assume : RunWorld → Database → Prop) (post : RunWorld → Database → Table → Prop) : Prop where
+  typed : WellTyped D nodes
+  declared : D.Sound
+  witness : Witness D required nodes target assume
+  goal : Goal D required nodes target assume post
+
+section
+variable {D : Decls} {required : String → List Nat} {nodes : Closure} {target : String}
+  {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop}
+
+/-- 題名: 成立した検証には、実際に成功して要件を満たす実行がある
+
+**An established verification is never vacuous**: there are a world and an input that meet all
+premises, and a run on them that succeeds without a possible error and satisfies the statement. -/
+theorem Established.result (h : Established D required nodes target assume post) :
+    ∃ (E : RunWorld) (db : Database) (st : Nat → Step), E.Conforms D.contracts ∧ D.Fits db ∧ Required required db ∧
+      assume E db ∧ (run E nodes target st db).ok = true ∧ (run E nodes target st db).errs = [] ∧
+      post E db (run E nodes target st db).rows :=
+  let ⟨E, db, st, h1, h2, h3, h4, h5⟩ := h.witness
+  let g := h.goal E db h1 h2 h3 h4 st h5
+  ⟨E, db, st, h1, h2, h3, h4, run_good st g.1, g.1, g.2⟩
+
+/-- 題名: 成立した検証では、前提を満たすどの入力でも、実行は失敗せず、結果は要件を満たす -/
+theorem Established.holds (h : Established D required nodes target assume post) {E : RunWorld} {db : Database}
+    (hE : E.Conforms D.contracts) (hf : D.Fits db) (hr : Required required db) (ha : assume E db)
+    (hs : ∀ st, ∀ k ∈ sizes nodes target, SizeFits E nodes target db st k) : Holds E nodes target db (post E db) :=
+  h.goal.holds hE hf hr ha hs
+
+/-- **A statement that is false of every table is never established.** -/
+theorem Established.not_false : ¬ Established D required nodes target assume fun _ _ _ => False :=
+  fun h => let ⟨_, _, _, _, _, _, _, _, _, hp⟩ := h.result; hp
+
+/-- A witness from an input, for a pipeline that measures no size. The world comes from the
+contracts, so nothing has to be said about it, unless the author's premise speaks about it. -/
+theorem Witness.of_input (hD : D.Sound) (hs : sizes nodes target = []) (db : Database) (hf : D.Fits db)
+    (hr : Required required db) (ha : ∀ E : RunWorld, E.Conforms D.contracts → assume E db) :
+    Witness D required nodes target assume :=
+  let ⟨E, _, hE⟩ := hD.exists_world fun _ => ⟨0, by decide⟩
+  ⟨E, db, fun _ => {}, hE, hf, hr, ha E hE, by simp [hs]⟩
+
+/-- The witness of empty tables, if the author's premise allows them and `calm` is computed. -/
+theorem Witness.of_empty (hD : D.Sound) (hc : nodes.calm (fun n => (D.tables n).isSome) target = true)
+    (ha : ∀ E : RunWorld, E.Conforms D.contracts → assume E (emptyInputs D)) : Witness D required nodes target assume :=
+  let ⟨E, _, hE, hf, hq, hs⟩ := premises_together ⟨0, by decide⟩ hD.distinct hD.realizable hc
+  ⟨E, emptyInputs D, fun _ => {}, hE, hf, hq required, ha E hE, hs _⟩
+
+end
+
+end Closure
+
+end Flowtract.GoogleSql.Core

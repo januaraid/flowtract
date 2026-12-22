@@ -105,7 +105,7 @@ theorem Rel.den_dry (hdb : db.EmptyAt E) : ∀ (q : Rel), q.dry E = true → ∀
   | .apply k m sub q, h, ch, s, out => by
     simp only [Rel.dry, Bool.and_eq_true] at h
     simp only [Rel.den, q.den_dry hdb h.2, sub.den_dry hdb h.1]
-    cases k <;> simp [Den.apply, Den.append, Den.subMore, Den.void, Den.settle, Den.reach]
+    cases k <;> simp [Den.apply, Den.append, Den.subMore, Den.subVal, Den.void, Den.settle, Den.reach]
   | .table .., h, _, _, _ => nomatch h
 
 theorem AggFn.size_none (w : World) (s : Site) (ord : Shuffle Row) (a : AggFn) : Sized [] (a.run w s ord []).errs := by
@@ -202,17 +202,17 @@ def calm (E : String → Bool) (nodes : Closure) (target : String) : Bool :=
   else go E [] nodes
 where go : (String → Bool) → Views → Closure → Bool
   | _, _, [] => true
-  | E, vs, (n, .view q) :: rest => go E ((n, vs.plan q) :: vs) rest
-  | E, vs, (n, .table q) :: rest => ((vs.plan q).push []).calm E &&
+  | E, vs, (n, .view q _) :: rest => go E ((n, vs.plan q) :: vs) rest
+  | E, vs, (n, .table q _) :: rest => ((vs.plan q).push []).calm E &&
       go (fun m => if m = n then ((vs.plan q).push []).dry E else E m) vs rest
 
 theorem runNodes_calm {W : RunWorld} : ∀ (nodes : Closure) (E : String → Bool) (vs : Views) (st : Nat → Step) (db : Database),
     db.EmptyAt E → calm.go E vs nodes = true → Sized [] (runNodes W vs nodes st db).errs
   | [], _, _, _, _, _, _ => .nil
-  | (_, .view _) :: rest, _, _, _, _, hdb, h => runNodes_calm rest _ _ _ _ hdb h
-  | (n, .table q) :: rest, E, vs, st, db, hdb, h => by
+  | (_, .view ..) :: rest, _, _, _, _, hdb, h => runNodes_calm rest _ _ _ _ hdb h
+  | (n, .table q cols) :: rest, E, vs, st, db, hdb, h => by
     simp only [calm.go, Bool.and_eq_true] at h
-    have h1 := Rel.calm_errs (w := W.at n) hdb _ h.1 (st 0).choice ⟨n, []⟩ []
+    have h1 := Rel.answer_sized (cols := cols) (Rel.calm_errs (w := W.at n) hdb _ h.1 (st 0).choice ⟨n, []⟩ [])
     unfold runNodes
     simp only
     split
@@ -220,7 +220,7 @@ theorem runNodes_calm {W : RunWorld} : ∀ (nodes : Closure) (E : String → Boo
       by_cases he : m = n
       · simp only [he, ↓reduceIte] at hm
         have : ((vs.plan q).run (W.at n) db (st 0).choice n) = .void := Rel.den_dry hdb _ hm _ _ _
-        simp [Database.set, he, this, Den.void]
+        simp [Database.set, he, Rel.answer, this, Den.void]
       · simp only [he, ↓reduceIte] at hm
         simpa [Database.set, he] using hdb m hm
     · exact h1
@@ -236,7 +236,7 @@ theorem run_calm {W : RunWorld} {E : String → Bool} {nodes : Closure} {target 
     split
     · rename_i q hq
       simp only [hq] at h
-      exact Rel.calm_errs hdb _ h _ _ _
+      exact Rel.answer_sized (Rel.calm_errs hdb _ h _ _ _)
     · exact .single nofun
   · rename_i hv
     simp only [hv, Bool.false_eq_true, ↓reduceIte] at h

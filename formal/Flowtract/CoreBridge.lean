@@ -9,8 +9,10 @@ replacement and logical views, typed over the declared columns, every view of th
 cannot fail —, every content of the inputs that has the declared columns and every statement
 about the target, the closure is verified under `Pipeline.closureSem` exactly if it is verified
 under `Core.Closure`. Verified has the three parts of an established verification: a run
-succeeds, no run fails, every permitted result satisfies the statement. So replacing the
-one-table model by the core loses no verification and adds none.
+succeeds, no run fails, every permitted result satisfies the statement. This is about one
+content of the inputs. That replacing the model neither loses nor adds a verification of the
+product needs the goals, with all they quantify over: `CoreBridge.Goals`, under the same
+assumptions for normal execution and for the statement.
 
 ## Meanings that differ on purpose
 
@@ -39,9 +41,11 @@ open Flowtract.Pipeline
 
 /-! ## The closure in the core -/
 
+/-- The column types are left out: the old range has BOOL and INT64 only, which are stored as they
+are, so the types change nothing (`Core.Closure.goal_erase`). -/
 def toNode : ClosureNode Query → Core.Node
-  | .table P => .table (toRel P.create)
-  | .view q => .view (toRel q)
+  | .table P => .table (toRel P.create) []
+  | .view q => .view (toRel q) []
 
 /-- 意味: 1 表モデルの閉包を、新しい中核の閉包で書いたもの。 -/
 def toClosure (nodes : List (String × ClosureNode Query)) : Core.Closure := nodes.map fun x => (x.1, toNode x.2)
@@ -464,8 +468,8 @@ theorem run_iff (E : Core.RunWorld) (inv : Core.Database → Prop) : ∀ (nodes 
         (o = .failure ∧ Old c views P.create db .failure) := by
       intro o
       simp only [OldRun, runClosure_table_iff, hsem, hnd, and_false, or_false]
-    change _ ∧ (_ ↔ Core.Closure.Good E vs ((n, .table (toRel P.create)) :: toClosure rest) _ _)
-    rw [Core.Closure.good_table]
+    change _ ∧ (_ ↔ Core.Closure.Good E vs ((n, .table (toRel P.create) []) :: toClosure rest) _ _)
+    rw [Core.Closure.good_plain rfl]
     by_cases hf : ∀ r ∈ U, Fine P.create r
     · obtain ⟨hs2, hn2⟩ := h2 hf
       have hnf : ¬ Old c views P.create db .failure := fun hx => h1.1 hx hf
@@ -510,6 +514,17 @@ structure OldHolds (c : Ctx) (nodes : List (String × ClosureNode Query)) (targe
   succeeds : ∃ t, closureSem (srcSem (core c)) queryReads queryUnfiltered nodes target db (.success t)
   noFailure : ¬ closureSem (srcSem (core c)) queryReads queryUnfiltered nodes target db .failure
   post : ∀ t, closureSem (srcSem (core c)) queryReads queryUnfiltered nodes target db (.success t) → post t
+
+theorem toClosure_cols (nodes : List (String × ClosureNode Query)) (target : String) :
+    ((toClosure nodes).colsOf target).all Core.SqlType.storedAsIs = true := by
+  unfold Core.Closure.colsOf
+  induction nodes with
+  | nil => rfl
+  | cons x rest ih =>
+    simp only [toClosure, List.map_cons, List.lookup_cons]
+    split
+    · cases x.2 <;> rfl
+    · exact ih
 
 theorem toClosure_all (nodes : List (String × ClosureNode Query)) :
     (toClosure nodes).all (·.2.isView) = nodes.all (·.2.isView) := by
@@ -692,7 +707,7 @@ theorem verified_iff {target : String} (h : Supported cat nodes typed) (ht : tar
     obtain ⟨vs', s, os, T, U, hq, hsrc, hl⟩ := view_target hdb nodes hr hk hall hv
     have hsem : ∀ o, closureSem (srcSem (core c)) queryReads queryUnfiltered nodes target db o ↔ Old c views' q db o :=
       fun o => by simp only [closureSem, hv, hall, ↓reduceIte]
-    rw [Core.Closure.holds_view (by rw [toClosure_all, hall]) hl]
+    rw [Core.Closure.holds_view_plain (toClosure_cols nodes target) (by rw [toClosure_all, hall]) hl]
     obtain ⟨h1, h2, h3⟩ := hsrc.node hq (E.at target) target
     constructor
     · intro ho ch

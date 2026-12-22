@@ -43,7 +43,7 @@ theorem realizable : scoring.Realizable := fun _ _ =>
     exact ⟨⟨_, rfl⟩, fun d hd => by cases hd; exact ⟨zero, rfl, by decide, by decide⟩⟩⟩
 
 abbrev query : Rel := .rowwise predict [] 1 (.project [.col 0, .ifNull (.col 1) (.lit .int64 (Value.int 0))] (.scan "customers"))
-def nodes : Closure := [("scores", .table query)]
+def nodes : Closure := [("scores", .table query [.int64, .int64, .float64])]
 
 /-- 題名: どの顧客も入力と同じ回数だけ現れ、どのスコアも 0 以上 1 以下である -/
 def EveryCustomerScored (_ : RunWorld) (db : Database) (out : Table) : Prop :=
@@ -125,7 +125,7 @@ theorem every_customer_scored : Closure.Goal decls (fun _ => []) nodes "scores" 
 
 /-! ## Without IFNULL -/
 
-def raw : Closure := [("scores", .table (.rowwise predict [] 1 (.scan "customers")))]
+def raw : Closure := [("scores", .table (.rowwise predict [] 1 (.scan "customers")) [.int64, .int64, .float64])]
 def noVisits : Database := fun n => if n = "customers" then some [[Value.int 1, none]] else none
 
 /-- A world that keeps the contract: it fails for a NULL and scores 0 otherwise. -/

@@ -24,7 +24,8 @@ and one series of choices of the engine is computed (`Rel.den`) and has these pa
 result is the one the query means, and a value in it is computed from its documented input.
 What an engine computes early never mixes with the rows it keeps. An early aggregation below a
 join sees rows of one side, each once: a join never multiplies rows for it. "More than one
-row" of a scalar subquery depends on the rows the subquery keeps. `Core.Early` states this
+row" of a scalar subquery depends on the rows the subquery keeps; a subquery that does not
+use its outer row is evaluated once also if there is no outer row at all, and fails then too. `Core.Early` states this
 without `late` and `lone` and proves that `errs` contains every error of it.
 
 **A condition is applied where its columns first exist.** `FROM a, b WHERE c` and
@@ -618,12 +619,14 @@ def subMore : SubKind → Den → List Cell
   | .scalar, s => s.reach.map fun c => c.headD none
 
 /-- A subquery per row. It may also be started without a row outside (`n` columns that do not
-exist yet). -/
+exist yet), and then everything in it counts, "more than one row" included. A condition that
+uses the outer row cannot be computed there and keeps no row, so this is an error of
+subqueries that need no outer row for their rows. -/
 def apply (k : SubKind) (n : Nat) (sub : Nat → Cells → Den) (part : Nat → Part) (place : Nat → Nat)
     (d : Den) : Den :=
   let a := append (fun i c => subVal k (sub (i + 1) c)) (fun i c => subMore k (sub (i + 1) c)) part place d
   let s := sub 0 (absent n)
-  { a with errs := a.errs ++ s.errs, lone := a.lone ++ (subMore k s).map fun v => absent n ++ [v] }
+  { a with errs := a.errs ++ (subVal k s).errs, lone := a.lone ++ (subMore k s).map fun v => absent n ++ [v] }
 
 /-- An external scalar function. It is called where its arguments exist. -/
 def call (args : List CellFn) (ext : Nat → Row → EDen) (part : Nat → Part) (place : Nat → Nat) (d : Den) : Den :=
