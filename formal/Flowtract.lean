@@ -1,5 +1,8 @@
 import Flowtract.Notation
 import Flowtract.Words
+import Flowtract.Words.Viewer
+import Flowtract.Viewer.Screen
+import Flowtract.Viewer.Entry
 import Flowtract.Words.Sql
 import Flowtract.Words.Engine
 import Flowtract.Words.EngineMore

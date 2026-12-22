@@ -128,19 +128,19 @@ open. Tests and reviews never discharge an obligation. Faithfulness of the trans
 The list is maintained by review: a new computable definition that the product must
 implement in Rust is added here in the change that introduces it.
 
-One obligation is on the JavaScript of the catalog page, because a Lean definition says
-what it must show: the readings of propositions in words (`OBL-READ-001`). The page draws a
-reading from the pieces the generator hands over (`Reading.Blocks.segments`, serialized as
-the member `lines`); the characters it shows must be exactly the pieces joined
-(`Reading.joined`), so that what a person reads is the text that was read back to its
-structure (`reading_drawn`).
+One obligation is on the way of a reading from the generator to the screen
+(`OBL-READ-001`): the generator hands over the pieces (`Reading.Blocks.segments`, serialized
+as the member `lines`), the page is made from them by a Lean definition
+(`Viewer.Ctx.readingView`), and a short program puts its texts into the page of the browser.
+The characters shown must be exactly the pieces joined (`Reading.joined`), so that what a
+person reads is the text that was read back to its structure (`reading_drawn`). That the page
+made in Lean has exactly the characters of the pieces it was given is proved
+(`Viewer.reading_characters`); open are the way through the file and the program in the browser.
 
-Apart from that, the catalog page has no obligation here, because no Lean reference definition describes
-how it is assembled or drawn: the page embeds the catalog data as compressed, Base64
-encoded text in script elements that are not executed, and the viewer application draws
-it through text nodes and attribute values set through the DOM interface, never as
-markup. That is a property of the Rust and JavaScript code, checked
-outside Lean (`scripts/check_catalog.py`) and listed in `Flowtract.TrustBoundary`.
+Apart from that, the catalog page has no obligation here. What it shows and what its operations do are
+the definitions of `Flowtract.Viewer`, run as they are. How the file is assembled (Rust) and how the
+short program of the page carries events and changes is described by no Lean definition; it is checked
+outside Lean (`scripts/check_catalog.py`, `scripts/check_viewer.py`) and listed in `Flowtract.TrustBoundary`.
 -/
 
 namespace Flowtract.Obligations
@@ -213,7 +213,7 @@ def catalog : List Obligation := [
     Stmt.EFFECT_001⟩,
   ⟨"OBL-EFFECT-002", "effects::run", ``Flowtract.Effects.Permitted, .effectBounded,
     Effects.Grant → Unit → List Effects.Effect, Stmt.EFFECT_002⟩,
-  ⟨"OBL-READ-001", "app.js: drawing of a reading", ``Flowtract.Reading.joined, .refines, _,
+  ⟨"OBL-READ-001", "catalog page: drawing of a reading", ``Flowtract.Reading.joined, .refines, _,
     Stmt.READ_001⟩
 ]
 
@@ -291,7 +291,7 @@ theorem effects_bounded_safe {ι : Type} (f : Effects.Grant → ι → List Effe
 文字列そのものであり、そこから読み戻せるのは、その読み下しの構造だけである。**
 
 変数:
-* `f` — 読み下しの断片から画面に出す文字を作る候補の実装。例: `app.js` の描画を Lean に写したもの
+* `f` — 読み下しの断片から画面に出す文字を作る候補の実装。例: 生成器の出力から画面の文字までを Lean に写したもの
 * `ix` — カタログ全体の文法の索引
 * `bs` — 出してよいとされた（自分の文字列から自分だけが読み戻された）読み下し -/
 theorem reading_drawn (f : List Reading.Segment → Reading.Txt) (h : Stmt.READ_001 f)
@@ -369,7 +369,7 @@ def readingDuties : List ReadingDuty := [
   ⟨"RD-WORDS", "論理の言い方と語彙の型板の日本語が、命題と定義の意味を正しく述べていること、人がそのとおりに理解すること", .humanReview, [],
     "往復の照合では分からない。独立したレビューと人の判断に委ねる。"⟩,
   ⟨"RD-DRAW", "画面が、渡された断片の文字を、変えず、落とさず、足さずに描くこと", .implementationCheck, [],
-    "義務 OBL-READ-001（未解消）。"⟩
+    "義務 OBL-READ-001（未解消）。ページを作る定義が断片の文字を変えないことは証明した（Viewer.reading_characters）。残るのは、断片をファイルに書いて読み戻すことと、ブラウザーの短いプログラムである。"⟩
 ]
 
 /-- The identifiers of the reading duties are unique. -/
