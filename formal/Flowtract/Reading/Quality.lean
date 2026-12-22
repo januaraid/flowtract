@@ -141,7 +141,10 @@ inductive Issue where
   | fallback (place original reason : String)
   | unresolved (name : String)
   | noSuchVariable (key : String)
-  | vocabulary (message : String)
+  /-- What the vocabulary says about an entry: the message, and whether the entry is used all
+  the same (`used`: its words have a negation or a quantity, which is right when the definition
+  says so; the author confirms it). -/
+  | vocabulary (message : String) (used : Bool := false)
   | unusedPhrase
   /-- A name carried over by the rule of the same type: the key and the name shown. -/
   | carriedName (key shown : String)
@@ -195,7 +198,8 @@ def classify (kept : List (String × String)) : Issue → Class × String
   | .unnamedVariable v => if mathLike v then (.kept, "math-variable") else (.missing, "")
   | .noTitle | .noScene => (.missing, "")
   | .readbackFailed _ | .fallback .. | .unresolved _ | .notRead _ | .notFound => (.failure, "")
-  | .noSuchVariable _ | .vocabulary _ | .unusedPhrase | .nounNotUsable .. => (.metadata, "")
+  | .vocabulary _ true => (.confirm, "")
+  | .noSuchVariable _ | .vocabulary _ false | .unusedPhrase | .nounNotUsable .. => (.metadata, "")
   | .carriedName .. => (.confirm, "")
 
 /-- The issues of one declaration, in a fixed order: title, the reading, the names given. A
@@ -258,7 +262,7 @@ def findings (x : Input) : List Finding :=
     | some d => ((issuesOf d).filter (· != .noTitle)).map (finding x.kept d.name none)
     | none => []
   sceneFindings x ++ (at_ ++ related ++
-    x.vocabulary.map (fun (d, m, _) => finding x.kept d none (.vocabulary m)) ++
+    x.vocabulary.map (fun (d, m, u) => finding x.kept d none (.vocabulary m u)) ++
     x.unusedPhrases.map fun d => finding x.kept d none .unusedPhrase)
 
 /-- Counts for the review of the state of the vocabulary, over a set of distinct declarations:
@@ -519,6 +523,7 @@ theorem kept_grounds (kept : List (String × String)) (i : Issue)
     by_cases hm : mathLike v = true
     · exact ⟨v, rfl, hm⟩
     · simp [hm] at h
+  | vocabulary m used => cases used <;> simp [classify] at h
   | _ => simp [classify] at h
 
 
@@ -527,7 +532,7 @@ theorem kept_grounds (kept : List (String × String)) (i : Issue)
 def Issue.key : Issue → String
   | .noTitle => "no-title" | .bareName _ => "bare-name" | .unnamedVariable _ => "unnamed-variable"
   | .readbackFailed _ => "readback-failed" | .fallback .. => "fallback" | .unresolved _ => "unresolved"
-  | .noSuchVariable _ => "no-such-variable" | .vocabulary _ => "vocabulary" | .unusedPhrase => "unused-phrase"
+  | .noSuchVariable _ => "no-such-variable" | .vocabulary .. => "vocabulary" | .unusedPhrase => "unused-phrase"
   | .carriedName .. => "carried-name"
   | .nounNotUsable .. => "noun-not-usable"
   | .notRead _ => "not-read"
@@ -538,7 +543,7 @@ def Issue.key : Issue → String
 def Issue.subject : Issue → String
   | .noTitle | .unusedPhrase | .noScene | .notFound => ""
   | .bareName n | .unnamedVariable n | .unresolved n | .noSuchVariable n => n
-  | .readbackFailed w | .vocabulary w | .notRead w => w
+  | .readbackFailed w | .vocabulary w _ | .notRead w => w
   | .fallback p o w => p ++ " " ++ o ++ " — " ++ w
   | .carriedName k n => k ++ " → " ++ n
   | .nounNotUsable o n => o ++ " — " ++ n
@@ -556,7 +561,7 @@ def Issue.label : Issue → String
   | .fallback .. => "一部を Lean の原文で表示"
   | .unresolved _ => "参照先をたどれない名前"
   | .noSuchVariable _ => "宣言に無い変数に付けた名前（reading_names）"
-  | .vocabulary _ => "語彙の問題（型板の不整合など）"
+  | .vocabulary .. => "語彙の問題（型板の不整合など）"
   | .unusedPhrase => "使われていない言い方"
   | .carriedName .. => "同じ Lean の名前・同じ型の前の変数から引き継いだ変数の名前（役割が同じか作者が確かめる）"
   | .nounNotUsable .. => "型の名詞が変数の名前に使えず（論理の語・助詞を含む）、Lean の名前のままの変数"
