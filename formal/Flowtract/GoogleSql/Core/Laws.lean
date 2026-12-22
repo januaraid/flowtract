@@ -149,7 +149,7 @@ end Den
 
 theorem sizeDen_good (k : SizeKind) (n : Nat) : (sizeDen k n).Good := by
   unfold sizeDen EDen.Good
-  by_cases h : InInt64 n <;> simp [h]
+  by_cases h : InInt64 n <;> simp [h, EDen.pure]
 
 theorem sumMap_le {vs : List Value} : negSum vs ≤ sumInt vs ∧ sumInt vs ≤ posSum vs := by
   induction vs with
@@ -163,11 +163,12 @@ theorem sumDen_good (vs : List Value) : (sumDen vs).Good := by
   · simp
   · split
     · exact fun _ => rfl
-    · split
+    · show (if InInt64 _ ∧ InInt64 _ then [] else [Err.overflow]) = [] → decide _ = true
+      split
       · rename_i h
         have := sumMap_le (vs := nonNull vs)
         intro _
-        refine decide_eq_true ?_
+        refine decide_eq_true (?_ : InInt64 _)
         simp only [InInt64, int64Min, int64Max] at h ⊢
         omega
       · simp
@@ -181,7 +182,15 @@ theorem oneValue_good (o : Except Err Table) : (oneValue o).Good := by
 
 theorem AggFn.run_good (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) (a : AggFn) :
     (a.run w s ord rows).Good := by
-  cases a <;> first
+  cases a
+  case arrayAgg =>
+    simp only [AggFn.run]
+    split
+    · exact fun _ => rfl
+    · split
+      · exact fun _ => rfl
+      · exact fun h => by simp at h
+  all_goals first
     | exact sizeDen_good _ _
     | exact sumDen_good _
     | exact oneValue_good _
@@ -222,7 +231,7 @@ theorem Rel.den_good (w : World) (db : Database) : ∀ (q : Rel) (ch : Choice) (
     cases db n with
     | some t => exact fun _ => rfl
     | none => exact fun h => by simp at h
-  | .values _, _, _, _ => fun _ => rfl
+  | .values _ _, _, _, _ => fun _ => rfl
   | .filter p q, ch, s, o => Den.filter_good (q.den_good w db _ _ o) (p.eval_good w.env o)
   | .project es q, ch, s, o => Den.project_good (q.den_good w db _ _ o) (exprsOf_good w.env o es)
   | .join k wl wr on l r, ch, s, o =>

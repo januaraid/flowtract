@@ -184,7 +184,7 @@ def Rel.reads : Rel → List Expr
 
 意味: 演算の入力と、実行計画の中の場所。 -/
 def Rel.inputs (s : Site) : Rel → List (Rel × Nat × Site)
-  | .scan _ | .values _ => []
+  | .scan _ | .values .. => []
   | .filter _ q => [(q, 0, s)]
   | .project _ q | .agg _ _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q | .apply _ _ _ q
   | .call _ _ _ q | .rowwise _ _ _ q | .table _ _ q => [(q, 0, s.at 0)]
@@ -358,7 +358,7 @@ theorem append_core {one one' : Nat → Cells → EDen} {more more' : Nat → Ce
 theorem Rel.den_core : ∀ (q : Rel) {ch ch' : Choice}, ch.Same ch' → ∀ (s : Site) (out : Cells),
     (q.den w db ch s out).core = (q.den w db ch' s out).core
   | .scan _, _, _, _, _, _ => rfl
-  | .values _, _, _, _, _, _ => rfl
+  | .values _ _, _, _, _, _, _ => rfl
   | .filter p q, ch, ch', h, s, out => by
     have ih := q.den_core (h.kid 0) s out
     have hs := fun b => Den.settle_core (b := b) (p := ch.here.part 1) (p' := ch'.here.part 1) ih
@@ -460,7 +460,7 @@ theorem Rel.late_none : ∀ (q : Rel) (ch : Choice) (s : Site) (out : Cells),
   intro q
   induction q with
   | scan n => exact fun ch s out => ⟨ch, .refl _, by unfold Rel.den; split <;> rfl⟩
-  | values rows => exact fun ch s out => ⟨ch, .refl _, rfl⟩
+  | values ts rows => exact fun ch s out => ⟨ch, .refl _, rfl⟩
   | filter p q ih =>
     intro ch s out
     obtain ⟨c, h, hl⟩ := ih (ch.kid 0) s out

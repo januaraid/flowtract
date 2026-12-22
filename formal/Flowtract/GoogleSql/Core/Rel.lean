@@ -156,7 +156,7 @@ something per row appends it to the columns of its input.
 * `table f consts q` — 入力全体に対する外部の表関数。 -/
 inductive Rel where
   | scan (name : String)
-  | values (rows : List Row)
+  | values (types : List SqlType) (rows : List Row)
   | filter (p : Expr) (q : Rel)
   | project (es : List Expr) (q : Rel)
   | join (k : JoinKind) (wl wr : Nat) (on : Expr) (l r : Rel)
@@ -242,7 +242,7 @@ def Rel.push : List Expr → Rel → Rel
       (r.push (onRight wl (on.conjs ++ cs)))
   | cs, .join k wl wr on l r => .where cs (.join k wl wr on (l.push []) (r.push []))
   | cs, .scan n => .where cs (.scan n)
-  | cs, .values rows => .where cs (.values rows)
+  | cs, .values ts rows => .where cs (.values ts rows)
   | cs, .project es q => .where cs (.project es (q.push []))
   | cs, .agg keys aggs q => .where cs (.agg keys aggs (q.push []))
   | cs, .window part order f args q => .where cs (.window part order f args (q.push []))
@@ -412,12 +412,12 @@ def sumDen (vs : List Value) : EDen :=
   if xs.any (!·.isInt) then ⟨none, false, [.typeMismatch]⟩
   else if xs.isEmpty then .pure none
   else
-    ⟨some (.int (sumInt xs)), decide (InInt64 (sumInt xs)),
+    ⟨if InInt64 (sumInt xs) then some (.int (sumInt xs)) else none, decide (InInt64 (sumInt xs)),
       if InInt64 (posSum xs) ∧ InInt64 (negSum xs) then [] else [.overflow]⟩
 
 /-- A number of rows as an INT64. -/
 def sizeDen (k : SizeKind) (n : Nat) : EDen :=
-  ⟨some (.int n), decide (InInt64 n), if InInt64 n then [] else [.size k]⟩
+  if InInt64 n then .pure (some (.int n)) else ⟨none, false, [.size k]⟩
 
 def extreme (le : Value → Value → Bool) (vs : List Value) : Value := (sortBy le (nonNull vs)).headD none
 
@@ -436,7 +436,9 @@ def AggFn.run (w : World) (s : Site) (ord : Shuffle Row) (rows : List Row) : Agg
   | .min => .pure (extreme (fun a b => a.le b) (firstCol rows))
   | .max => .pure (extreme (fun a b => b.le a) (firstCol rows))
   | .anyValue => .pure ((nonNull (firstCol (ord.run rows))).headD none)
-  | .arrayAgg => .pure (if rows.isEmpty then none else some (.arr (firstCol (ord.run rows))))
+  | .arrayAgg => if rows.isEmpty then .pure none
+      else if InInt64 (firstCol (ord.run rows)).length then .pure (some (.arr (firstCol (ord.run rows))))
+      else ⟨none, false, [.size .length]⟩
   | .ext f consts => oneValue (w.ext s f ⟨consts, rows⟩)
 
 /-- 意味: ウィンドウ関数の値。順に並べた区画の引数の行と、その中の位置に対して 1 つの値を返す。 -/
@@ -661,7 +663,7 @@ def Rel.den (w : World) (db : Database) : Rel → Choice → Site → Cells → 
   | .scan n, _, _, _ => match db n with
     | some t => ⟨t, true, [], [], []⟩
     | none => ⟨[], false, [.unknownTable], [], []⟩
-  | .values rows, _, _, _ => ⟨rows, true, [], [], []⟩
+  | .values _ rows, _, _, _ => ⟨rows, true, [], [], []⟩
   | .filter p q, ch, s, out => .filter (p.eval w.env out) ch.here.part (q.den w db (ch.kid 0) s out)
   | .project es q, ch, s, out => .project (exprsOf w.env out es) ch.here.part (q.den w db (ch.kid 0) (s.at 0) out)
   | .join k wl wr on l r, ch, s, out =>
