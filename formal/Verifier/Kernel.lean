@@ -32,14 +32,15 @@ declaration pass that the kernel rejects. Declarations of the formal package are
 like those of the project; nothing of them is trusted.
 
 **Whether a theorem proves the goal of the run** is asked in the replayed environment, in
-the certified form of `Flowtract.Verify.Certificate`. Once per run the tree `T` of the
+the certified form of `Flowtract.Verify.Certificate`. `all` below is the project's constant of contracts
+(the empty list if it names none). Once per run the tree `T` of the
 model is written as a literal (`Verifier.quoteTree`) and a theorem
 `Model.toTree M = T := Eq.refl T` for the model term `M` is added through the kernel
 (`certificate`; a rejection ends the run as a failure of the tool). For a theorem `t` and
-a goal, the term `certPost_intro M T s [as…] ‹that theorem› t` (`bridgeExpr`; likewise for
+a goal, the term `certPost_intro all M T s [as…] ‹that theorem› t` (`bridgeExpr`; likewise for
 the other kinds) is type-checked by the kernel (`Lean.Kernel.check`), which checks in
-particular that the type of `t` is definitionally equal to `postGoal M s [as…]`; the type
-the kernel gives the term is compared with the certified goal `certPost T s [as…]`
+particular that the type of `t` is definitionally equal to `postGoal M all s [as…]`; the type
+the kernel gives the term is compared with the certified goal `certPost all T s [as…]`
 (`certGoalExpr`), after the kernel has checked that this goal is a well-typed proposition.
 Only then the answer is yes (`proves`). Definitional equality is what makes
 `theorem t : Shop.Goals.«R-01».post` a theorem of the goal exactly when the definitions it
@@ -332,59 +333,88 @@ partial def axiomsOf (env : Environment) (n : Name) : List Name :=
 def assumptionsExpr (as : List Name) : Expr :=
   listExpr (.const ``AssumptionDef []) (as.map fun a => .const a [])
 
-/-- **The certified goal**: `Flowtract.Verify.certPost tree s [a₁, …]`, `certSuccess`,
-`certRun` or `certSat`, with the tree literal of the model of the run and the constants
-named. This is the proposition the kernel is asked about. For the theorem of a
-counterexample: `certPostRefutes tree s [a₁, …] data` or `certRunRefutes tree [a₁, …] data`,
+/-- **The project's constant of contracts, as a term** (`all` of the goals): the constant
+`flowtract.toml` names, or the empty list if it names none. -/
+def contractsExpr : Option Name → Expr
+  | some c => .const c []
+  | none => .app (.const ``List.nil [.zero]) (.const ``GoogleSql.Core.Contract [])
+
+/-- **The terms of a run that the questions are put with.** -/
+structure Terms where
+  /-- The project's constant of contracts (`contractsExpr`). -/
+  contracts : Expr
+  /-- The model term (`toExpr`; not trusted). -/
+  model : Expr
+  /-- The tree literal of the model of the run (`quoteTree`; trusted). -/
+  tree : Expr
+
+/-- **The certified goal**: `Flowtract.Verify.certPost all tree s [a₁, …]`, `certSuccess`,
+`certRun` or `certSat`, with the project's constant of contracts, the tree literal of the model of the
+run and the constants named. This is the proposition the kernel is asked about. For the theorem of a
+counterexample: `certPostRefutes all tree s [a₁, …] data` or `certRunRefutes all tree [a₁, …] data`,
 with `data` the tree literal of what was read from the data constant. -/
-def certGoalExpr (tree : Expr) (g : Verify.GoalTerm) (data : Expr := tree) : Expr :=
+def certGoalExpr (t : Terms) (g : Verify.GoalTerm) (data : Expr := t.tree) : Expr :=
   match g with
   | .postRefutes s as _ =>
-    mkApp4 (.const ``Verify.certPostRefutes []) tree (.const s []) (assumptionsExpr as) data
-  | .runRefutes as _ => mkApp3 (.const ``Verify.certRunRefutes []) tree (assumptionsExpr as) data
-  | .post s as => mkApp3 (.const ``Verify.certPost []) tree (.const s []) (assumptionsExpr as)
-  | .success s as => mkApp3 (.const ``Verify.certSuccess []) tree (.const s []) (assumptionsExpr as)
-  | .run as => mkApp2 (.const ``Verify.certRun []) tree (assumptionsExpr as)
-  | .sat as => mkApp2 (.const ``Verify.certSat []) tree (assumptionsExpr as)
+    mkApp5 (.const ``Verify.certPostRefutes []) t.contracts t.tree (.const s []) (assumptionsExpr as) data
+  | .runRefutes as _ => mkApp4 (.const ``Verify.certRunRefutes []) t.contracts t.tree (assumptionsExpr as) data
+  | .post s as => mkApp4 (.const ``Verify.certPost []) t.contracts t.tree (.const s []) (assumptionsExpr as)
+  | .success s as => mkApp4 (.const ``Verify.certSuccess []) t.contracts t.tree (.const s []) (assumptionsExpr as)
+  | .run as => mkApp3 (.const ``Verify.certRun []) t.contracts t.tree (assumptionsExpr as)
+  | .sat as => mkApp3 (.const ``Verify.certSat []) t.contracts t.tree (assumptionsExpr as)
 
-/-- **The bridging term** for the theorem `thm`: `certPost_intro model tree s [a₁, …] cert thm`
+/-- **The bridging term** for the theorem `thm`: `certPost_intro all model tree s [a₁, …] cert thm`
 (and its siblings), where `cert` is the theorem `Model.toTree model = tree` the kernel
 accepted. It is well typed exactly if `thm` is a proof of the goal of `model`
-(`postGoal model s [a₁, …]`, …), and its type is then the certified goal. For the theorem
-of a counterexample: `certPostRefutes_intro model tree s [a₁, …] c data cert (Eq.refl data) thm`
+(`postGoal model all s [a₁, …]`, …), and its type is then the certified goal. For the theorem
+of a counterexample: `certPostRefutes_intro all model tree s [a₁, …] c data cert (Eq.refl data) thm`
 (and `certRunRefutes_intro`), with `c` the data constant of the project: it is well typed
 exactly if the tree of `c` reduces to the tree literal `data` and `thm` is a proof of
-`postRefutes model s [a₁, …] c`. -/
-def bridgeExpr (model tree : Expr) (cert thm : Name) (g : Verify.GoalTerm) (data : Expr := tree) :
-    Expr :=
+`postRefutes model all s [a₁, …] c`. For a satisfiability theorem that states more (`rows`), `thm` is
+passed through `Verify.satGoal_of_shown` first. -/
+def bridgeExpr (t : Terms) (cert thm : Name) (g : Verify.GoalTerm) (data : Expr := t.tree)
+    (rows : Option Verify.WitnessRows := none) : Expr :=
   let refl := mkApp2 (.const ``Eq.refl [.succ .zero]) (.const ``Verify.Tree []) data
+  let all := t.contracts
   match g with
   | .postRefutes s as c =>
     mkAppN (.const ``Verify.certPostRefutes_intro [])
-      #[model, tree, .const s [], assumptionsExpr as, .const c [], data, .const cert [], refl,
+      #[all, t.model, t.tree, .const s [], assumptionsExpr as, .const c [], data, .const cert [], refl,
         .const thm []]
   | .runRefutes as c =>
     mkAppN (.const ``Verify.certRunRefutes_intro [])
-      #[model, tree, assumptionsExpr as, .const c [], data, .const cert [], refl, .const thm []]
+      #[all, t.model, t.tree, assumptionsExpr as, .const c [], data, .const cert [], refl, .const thm []]
   | .post s as =>
     mkAppN (.const ``Verify.certPost_intro [])
-      #[model, tree, .const s [], assumptionsExpr as, .const cert [], .const thm []]
+      #[all, t.model, t.tree, .const s [], assumptionsExpr as, .const cert [], .const thm []]
   | .success s as =>
     mkAppN (.const ``Verify.certSuccess_intro [])
-      #[model, tree, .const s [], assumptionsExpr as, .const cert [], .const thm []]
+      #[all, t.model, t.tree, .const s [], assumptionsExpr as, .const cert [], .const thm []]
   | .run as =>
     mkAppN (.const ``Verify.certRun_intro [])
-      #[model, tree, assumptionsExpr as, .const cert [], .const thm []]
+      #[all, t.model, t.tree, assumptionsExpr as, .const cert [], .const thm []]
   | .sat as =>
+    let proof := match rows with
+      | none => .const thm []
+      | some k => mkAppN (.const ``Verify.satGoal_of_shown []) #[t.model, all, assumptionsExpr as, toExpr k, .const thm []]
     mkAppN (.const ``Verify.certSat_intro [])
-      #[model, tree, assumptionsExpr as, .const cert [], .const thm []]
+      #[all, t.model, t.tree, assumptionsExpr as, .const cert [], proof]
 
-/-- The constants the certified goal and the bridging term of a goal name, other than the
-theorem and the certificate. -/
-def goalConsts (model tree : Expr) (g : Verify.GoalTerm) : List Name :=
-  ((certGoalExpr tree g).getUsedConstantsAsSet.toList ++
-    (bridgeExpr model tree .anonymous .anonymous g).getUsedConstantsAsSet.toList).filter
-      (· != .anonymous)
+/-- The certified form of what a satisfiability theorem states about the rows of the input tables
+(`Verify.certShown`), and the bridging term for the theorem `thm`. For the report only. -/
+def shownExprs (t : Terms) (cert thm : Name) (as : List Name) (k : Verify.WitnessRows) : Expr × Expr :=
+  (mkApp4 (.const ``Verify.certShown []) t.contracts t.tree (assumptionsExpr as) (toExpr k),
+   mkAppN (.const ``Verify.certShown_intro [])
+     #[t.contracts, t.model, t.tree, assumptionsExpr as, toExpr k, .const cert [], .const thm []])
+
+/-- **The question whether the declared contracts fit the run**: the certified goal
+`certDeclared all tree` and the bridging term, whose last argument is the computation of
+`Verify.declaredB model all` by the kernel. -/
+def declaredExprs (t : Terms) (cert : Name) : Expr × Expr :=
+  (mkApp2 (.const ``Verify.certDeclared []) t.contracts t.tree,
+   mkAppN (.const ``Verify.certDeclared_intro [])
+     #[t.contracts, t.model, t.tree, .const cert [],
+       mkApp2 (.const ``Eq.refl [.succ .zero]) (.const ``Bool []) (.const ``Bool.true [])])
 
 /-- The name of the theorem `Model.toTree model = tree` that is added to the re-checked
 environment. No module declares a name below `_flowtract_run`; the run ends as a failure if

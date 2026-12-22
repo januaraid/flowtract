@@ -3,6 +3,7 @@ import Flowtract.Spec
 import Flowtract.Verify.Counterexample
 import Generator.Describe
 import Generator.Schemas
+import Generator.Types
 
 /-!
 # Verifier.Project — reading a compiled Lean project
@@ -38,10 +39,11 @@ What the verifier reads from the compiled modules of the user's project, and how
   `Flowtract.AssumptionDef` whose `tables` and `absent` are literals is an assumption;
   everything else is `other`.
 * **The data of a counterexample** (`Flowtract.Verify.Counterexample`) are read the same
-  way (`counterexample`): the tables, rows and values written out — `Value.int n`,
-  `Value.bool b`, `none`, `some (.int n)`, `some (.bool b)`, integer numerals with or
-  without a minus sign —, the outcome, the note and the stated cause of a failure (node,
-  part of the query, row, kind of error, optionally a function and its argument values).
+  way (`counterexample`): the tables, rows and values written out — `none`, `Value.int n`,
+  `Value.bool b`, `Value.str s`, `some d` for a value `d` of any type of the value model, integer
+  numerals with or without a minus sign —, the days on which nodes run, the answers assumed for external
+  calls, what the run shows, the note and the stated cause of a failure (node, position of the operator in
+  the plan, number of the expression, row, kind of error).
   What is read here is checked by the
   kernel against the constant itself before it counts (`Verify.certPostRefutes_intro`:
   the tree of the constant must be the tree of what was read), so a defect of this reader
@@ -65,8 +67,9 @@ open Generator.Schemas (peel ctorApp text list signature number notLiteral)
 /-- The types whose shape the reading relies on. -/
 def shapeTypes : List Name :=
   [``ObligationKind, ``Spec.Proposition, ``Spec.Condition, ``Spec.Requirement, ``Spec.System,
-    ``Spec.Evidence, ``ReqDef, ``OutputColumn, ``AssumptionDef, ``GoogleSql.SqlType, ``GoogleSql.Datum, ``Outcome,
-    ``Verify.Counterexample, ``Verify.Cause, ``GoogleSql.ErrorPart, ``GoogleSql.SqlError, ``GoogleSql.FnRef]
+    ``Spec.Evidence, ``ReqDef, ``OutputColumn, ``AssumptionDef, ``GoogleSql.Core.SqlType, ``GoogleSql.Core.Datum,
+    ``Verify.Counterexample, ``Verify.ExternalAnswer, ``Verify.Shown, ``GoogleSql.Core.Callee,
+    ``GoogleSql.Core.NodeCause, ``GoogleSql.Core.Cause, ``GoogleSql.Core.Err, ``GoogleSql.Core.SizeKind]
 
 /-- Per type its constructors in order, each with its signature (`Generator.Schemas.signature`). -/
 def shapeOf (env : Environment) : List (String × List (String × List (String × String))) :=
@@ -234,59 +237,97 @@ def bool (what : String) (e : Expr) : Except String Bool :=
   | some (``Bool.false, #[]) => .ok false
   | _ => notLiteral (what ++ ": TRUE or FALSE") e
 
-def datum (what : String) (e : Expr) : Except String GoogleSql.Datum :=
-  match ctorApp e with
-  | some (``GoogleSql.Datum.int, #[n]) => do return .int (← int what n)
-  | some (``GoogleSql.Datum.bool, #[b]) => do return .bool (← bool what b)
-  | _ => notLiteral (what ++ ": a value") e
+open GoogleSql.Core (Datum Value Table Callee Err SizeKind Cause NodeCause)
 
-/-- A value of the value model: `Value.int n`, `Value.bool b`, `none`, `some d`. -/
-def value (what : String) (e : Expr) : Except String GoogleSql.Value :=
+def option {α : Type} (what : String) (read : Expr → Except String α) (e : Expr) : Except String (Option α) :=
   match ctorApp e with
-  | some (``GoogleSql.Value.int, #[n]) => do return some (.int (← int what n))
-  | some (``GoogleSql.Value.bool, #[b]) => do return some (.bool (← bool what b))
+  | some (``Option.none, #[_]) => .ok none
+  | some (``Option.some, #[_, x]) => (read x).map some
+  | _ => notLiteral what e
+
+mutual
+partial def datum (what : String) (e : Expr) : Except String Datum :=
+  match ctorApp e with
+  | some (``Datum.int, #[n]) => do return .int (← int what n)
+  | some (``Datum.bool, #[b]) => do return .bool (← bool what b)
+  | some (``Datum.str, #[s]) => do return .str (← text what s)
+  | some (``Datum.date, #[n]) => do return .date (← int what n)
+  | some (``Datum.timestamp, #[n]) => do return .timestamp (← int what n)
+  | some (``Datum.json, #[s]) => do return .json (← text what s)
+  | some (``Datum.arr, #[xs]) => do return .arr (← (← list what xs).mapM (value what))
+  | some (``Datum.struct, #[xs]) => do return .struct (← (← list what xs).mapM (value what))
+  | some (``Datum.float, #[x]) =>
+    match (peel x).getAppFn, (peel x).getAppArgs with
+    | .const ``Float.Model.ofBits _, #[n] => do
+      match (peel n).getAppFn, (peel n).getAppArgs with
+      | .const ``OfNat.ofNat _, #[_, k, _] => return .float (.ofBits (UInt64.ofNat (← number what k)))
+      | .const ``UInt64.ofNat _, #[k] => return .float (.ofBits (UInt64.ofNat (← number what k)))
+      | _, _ => notLiteral (what ++ ": the bits of a FLOAT64") n
+    | _, _ => notLiteral (what ++ ": a FLOAT64 (.ofBits n)") x
+  | _ => notLiteral (what ++ ": a value") e
+/-- A value of the value model: `none` (NULL), `some d`, `Value.int n`, `Value.bool b`, `Value.str s`. -/
+partial def value (what : String) (e : Expr) : Except String Value :=
+  match ctorApp e with
+  | some (``Value.int, #[n]) => do return some (.int (← int what n))
+  | some (``Value.bool, #[b]) => do return some (.bool (← bool what b))
+  | some (``Value.str, #[s]) => do return some (.str (← text what s))
+  | some (``Value.null, #[]) => .ok none
   | some (``Option.none, #[_]) => .ok none
   | some (``Option.some, #[_, d]) => do return some (← datum what d)
-  | _ => notLiteral (what ++ ": a value (Value.int n, Value.bool b or none)") e
+  | _ => notLiteral (what ++ ": a value (none, some d, Value.int n, Value.bool b or Value.str s)") e
+end
 
-def rows (what : String) (e : Expr) : Except String GoogleSql.Table := do
-  (← list what e).mapM fun r => do (← list what r).mapM (value what)
+def row (what : String) (e : Expr) : Except String (List Value) := do (← list what e).mapM (value what)
 
-def errorPart (what : String) (e : Expr) : Except String GoogleSql.ErrorPart :=
+def rows (what : String) (e : Expr) : Except String Table := do (← list what e).mapM (row what)
+
+def err (what : String) (e : Expr) : Except String Err :=
   match ctorApp e with
-  | some (``GoogleSql.ErrorPart.filter, #[]) => .ok .filter
-  | some (``GoogleSql.ErrorPart.filterNotBool, #[]) => .ok .filterNotBool
-  | some (``GoogleSql.ErrorPart.select, #[i]) => do return .select (← number what i)
-  | _ => notLiteral (what ++ ": a part of a query (.filter, .filterNotBool or .select i)") e
-
-def sqlError (what : String) (e : Expr) : Except String GoogleSql.SqlError :=
-  match ctorApp e with
-  | some (``GoogleSql.SqlError.overflow, #[]) => .ok .overflow
-  | some (``GoogleSql.SqlError.unknownColumn, #[]) => .ok .unknownColumn
-  | some (``GoogleSql.SqlError.unknownTable, #[]) => .ok .unknownTable
-  | some (``GoogleSql.SqlError.typeMismatch, #[]) => .ok .typeMismatch
-  | some (``GoogleSql.SqlError.unformalized, #[]) => .ok .unformalized
+  | some (``Err.overflow, #[]) => .ok .overflow
+  | some (``Err.divByZero, #[]) => .ok .divByZero
+  | some (``Err.outOfRange, #[]) => .ok .outOfRange
+  | some (``Err.manyRows, #[]) => .ok .manyRows
+  | some (``Err.nullElement, #[]) => .ok .nullElement
+  | some (``Err.external, #[]) => .ok .external
+  | some (``Err.unknownColumn, #[]) => .ok .unknownColumn
+  | some (``Err.unknownTable, #[]) => .ok .unknownTable
+  | some (``Err.typeMismatch, #[]) => .ok .typeMismatch
+  | some (``Err.size, #[k]) =>
+    match ctorApp k with
+    | some (``SizeKind.count, #[]) => .ok (.size .count)
+    | some (``SizeKind.rowNumber, #[]) => .ok (.size .rowNumber)
+    | some (``SizeKind.length, #[]) => .ok (.size .length)
+    | _ => notLiteral (what ++ ": a kind of size") k
   | _ => notLiteral (what ++ ": a kind of error") e
 
 /-- The stated cause of a failure, written as a structure instance of literals. -/
-def cause (what : String) (e : Expr) : Except String Verify.Cause :=
+def cause (what : String) (e : Expr) : Except String NodeCause :=
   match ctorApp e with
-  | some (``Verify.Cause.mk, #[n, p, r, er, call]) => do
-    let call ← match ctorApp call with
-      | some (``Option.none, #[_]) => pure none
-      | some (``Option.some, #[_, x]) =>
-        match ctorApp x with
-        | some (``Prod.mk, #[_, _, f, vs]) =>
-          match ctorApp f with
-          | some (``GoogleSql.FnRef.mk, #[i, sf]) => do
-            pure (some (({ id := ← text (what ++ ": the name of a function") i, safe := ← bool what sf } : GoogleSql.FnRef),
-              ← (← list what vs).mapM (value what)))
-          | _ => notLiteral (what ++ ": a function (⟨\"name\", false⟩)") f
-        | _ => notLiteral (what ++ ": a pair of a function and its argument values") x
-      | _ => notLiteral (what ++ ": an optional call") call
-    return { node := ← text (what ++ ": the name of a node") n, part := ← errorPart what p,
-             row := ← (← list what r).mapM (value what), error := ← sqlError what er, call }
+  | some (``NodeCause.mk, #[n, c]) =>
+    match ctorApp c with
+    | some (``Cause.mk, #[p, x, r, er]) => do
+      return { node := ← text (what ++ ": the name of a node") n
+               at_ := { path := ← (← list what p).mapM (number (what ++ ": a position in the plan"))
+                        expr := ← option (what ++ ": the number of an expression") (number what) x
+                        row := ← (← list what r).mapM (option (what ++ ": a value of the row, or none for a column that does not exist yet") (value what))
+                        err := ← err what er } }
+    | _ => notLiteral (what ++ ": a stated cause") c
   | _ => notLiteral (what ++ ": a stated cause") e
+
+def callee (what : String) (e : Expr) : Except String Callee :=
+  match ctorApp e with
+  | some (``Callee.mk, #[f, m]) => do return ⟨← text what f, ← option (what ++ ": a model") (text what) m⟩
+  | _ => notLiteral (what ++ ": an external function (⟨\"name\", none⟩)") e
+
+/-- The answer a counterexample assumes for one external call. -/
+def externalAnswer (what : String) (e : Expr) : Except String Verify.ExternalAnswer :=
+  match ctorApp e with
+  | some (``Verify.ExternalAnswer.mk, #[n, p, f, cs, rs, a]) => do
+    return { node := ← text (what ++ ": the name of a node") n
+             place := ← (← list what p).mapM (number (what ++ ": the place of a call"))
+             callee := ← callee what f, consts := ← row what cs, rows := ← rows what rs
+             answer := ← option (what ++ ": an answer (some rows, or none for a failure)") (rows what) a }
+  | _ => notLiteral (what ++ ": an assumed answer") e
 
 /-- **The data of a counterexample**, read from the value of the constant as a literal. -/
 def counterexample (env : Environment) (constant : Name) : Except String Verify.Counterexample := do
@@ -300,29 +341,25 @@ def counterexample (env : Environment) (constant : Name) : Except String Verify.
   if !typeOk then throw s!"{c}: the type of the constant is not Flowtract.Verify.Counterexample"
   let some v := ci.value? | throw s!"{c}: the constant has no value"
   match ctorApp v with
-  | some (``Verify.Counterexample.mk, #[ins, out, note, cs]) =>
+  | some (``Verify.Counterexample.mk, #[ins, ds, ans, shown, note, cs]) =>
     let inputs ← (← list c ins).mapM fun x =>
       match ctorApp x with
       | some (``Prod.mk, #[_, _, n, t]) => do
         return ((← text (c ++ ": the name of an input table") n), (← rows c t))
       | _ => notLiteral (c ++ ": a pair of a table name and its rows") x
-    let outcome ← match ctorApp out with
-      | some (``Outcome.success, #[_, t]) => do pure (Outcome.success (← rows c t))
-      | some (``Outcome.failure, #[_]) => pure Outcome.failure
-      | some (``Outcome.divergence, #[_]) => pure Outcome.divergence
-      | _ => notLiteral (c ++ ": an outcome (.success rows or .failure)") out
-    let cause ← match ctorApp cs with
-      | some (``Option.none, #[_]) => pure none
-      | some (``Option.some, #[_, x]) => do pure (some (← cause c x))
-      | _ => notLiteral (c ++ ": an optional stated cause") cs
-    return { inputs, outcome, note := ← text (c ++ ": the note") note, cause }
+    let days ← (← list c ds).mapM fun x =>
+      match ctorApp x with
+      | some (``Prod.mk, #[_, _, n, d]) => do
+        return ((← text (c ++ ": the name of a node") n), (← int (c ++ ": a day") d))
+      | _ => notLiteral (c ++ ": a pair of the name of a node and a day") x
+    let shown ← match ctorApp shown with
+      | some (``Verify.Shown.success, #[t]) => do pure (Verify.Shown.success (← rows c t))
+      | some (``Verify.Shown.failure, #[e]) => do pure (Verify.Shown.failure (← err c e))
+      | _ => notLiteral (c ++ ": what the run shows (.success rows or .failure error)") shown
+    return { inputs, days, answers := ← (← list c ans).mapM (externalAnswer c), shown
+             note := ← text (c ++ ": the note") note
+             cause := ← option (c ++ ": an optional stated cause") (cause c) cs }
   | _ => notLiteral (c ++ ": the data of a counterexample") v
-
-def sqlType (e : Expr) : Option GoogleSql.SqlType :=
-  match ctorApp e with
-  | some (``GoogleSql.SqlType.bool, #[]) => some .bool
-  | some (``GoogleSql.SqlType.int64, #[]) => some .int64
-  | _ => none
 
 /-- A term with the definitions it is named by replaced by their values: a list of columns that
 several statements share is a constant of the project. Only definitions are unfolded, nothing is
@@ -341,7 +378,7 @@ def outputColumns (env : Environment) (e : Expr) : Option (List OutputColumn) :=
   | .ok xs => xs.mapM fun x =>
     match ctorApp (named env x) with
     | some (``OutputColumn.mk, #[n, t]) =>
-      match (text "" (named env n)).toOption, sqlType (named env t) with
+      match (text "" (named env n)).toOption, (Generator.Types.type "" (named env t)).toOption with
       | some n, some t => some ⟨n, t⟩
       | _, _ => none
     | _ => none

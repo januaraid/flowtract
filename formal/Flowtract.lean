@@ -1,6 +1,7 @@
 import Flowtract.Notation
 import Flowtract.Words
 import Flowtract.Words.Sql
+import Flowtract.Words.Goals
 import Flowtract.Words.Engine
 import Flowtract.Words.EngineMore
 import Flowtract.Words.EngineNames

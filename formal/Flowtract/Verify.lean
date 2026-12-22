@@ -207,6 +207,20 @@ def runGoal (m : Model) (all : List GoogleSql.Core.Contract) (as : List Assumpti
 生成された前提のすべてを、1 つの実行が満たす。 -/
 def satGoal (m : Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) : Prop := ∃ E db st, Runs m all as E db st
 
+/-- Display only: stands for the formal model of the pipeline a catalog page is about. A catalog is made
+from the specification, without the compiled artifacts the model is generated from, so the goal of
+normal execution of a requirement system is read with this constant in the place of the model. No
+definition, goal or proof uses it; its value is a placeholder that is never shown and says nothing about
+any pipeline.
+
+意味: カタログの 1 つの要件体系が扱うパイプラインの形式モデル。表示のためだけの定数で、どの証明目標にも現れない。 -/
+def pipelineModel : Model := ⟨"", [], [], []⟩
+
+/-- Display only, like `pipelineModel`: stands for the constant of contracts the project names.
+
+意味: カタログの 1 つのプロジェクトが宣言する契約の一覧。表示のためだけの定数で、どの証明目標にも現れない。 -/
+def pipelineContracts : List GoogleSql.Core.Contract := []
+
 /-- 意味: 宣言されたどの入力テーブルにも、行が無い。 -/
 def NoRows (m : Model) (db : Database) : Prop := ∀ t ∈ m.inputs, db t.table = some []
 

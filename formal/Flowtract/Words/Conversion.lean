@@ -39,8 +39,6 @@ reading_noun calleeWord : "外部の処理の呼び出し先"
 reading_phrase calleeFn (c : Callee) : "{c}の関数の名前" := c.fn
 reading_phrase calleeModel (c : Callee) : "{c}のモデルの名前（モデルを受け取る関数だけが持つ）" := c.model
 reading_phrase calleeMk (f : String) (m : Option String) : "関数：{f}とモデル：{m}からなる呼び出し先" := Callee.mk f m
-reading_noun contractWord : "外部の処理の契約"
-  note "呼び出し先、引数と結果の型、結果の行数、同じ入力に同じ結果を返すかどうか、結果についての約束からなる。書いていない性質は使えない。" := Core.Contract
 reading_phrase contractCallee (c : Core.Contract) : "{c}の相手" := c.callee
 reading_phrase contractTypedArgs (c : Core.Contract) (a : Core.Args) : "{a}は、{c}が定める型と行数に合う" := c.TypedArgs a
 reading_noun coreDeclsWord : "表と契約の宣言"
@@ -68,8 +66,6 @@ reading_phrase relFault (w : World) (db : Database) (q : Rel) (ch : Choice) (s :
     "{w}と{db}のもとで、{ch}に従って{s}にある{q}を外側の列：{out}について評価すると、早めの計算も含めて、エラーになる計算がある"
   note "条件で落とす行の上の式や、結合・集計・副問い合わせの中の式を、条件より先に計算したときに起こるエラーを含む。" := q.Fault w db ch s out
 reading_phrase worldConforms (w : World) (cs : List Core.Contract) : "{w}での外部の処理の答えは、どれも契約{cs}が許すものである" := w.Conforms cs
-reading_phrase runWorldConforms (w : RunWorld) (cs : List Core.Contract) :
-    "{w}での外部の処理の答えは、どのノードでも契約{cs}が許すものである" := w.Conforms cs
 reading_phrase runWorldAt (w : RunWorld) (n : String) : "{w}のうち、ノード{n}の実行についての部分" := w.at n
 reading_phrase runWorldDay (w : RunWorld) : "{w}でのノードごとの実行日" := w.day
 reading_phrase runWorldExt (w : RunWorld) (s : Site) (f : Callee) (a : Core.Args) :
@@ -79,11 +75,6 @@ reading_phrase runWorldVaries (w w' : RunWorld) : "{w'}は、{w}の外部の処�
 
 /-! ## The closure of a pipeline -/
 
-reading_noun coreClosureWord : "形式モデルの閉包"
-  note "ノードを依存の順に並べたもの。各ノードは、名前と、テーブルかビューとしての実行計画と、出力の列の型を持つ。" := Core.Closure
-reading_noun sizeKindWord : "実行環境の容量の種類"
-  note "件数（COUNT）、行番号（ROW_NUMBER など）、長さのどれか。INT64 に収まることが前提になる。" := SizeKind
-reading_phrase closureSizes (c : Core.Closure) (t : String) : "{c}の対象{t}の計算に要る、実行環境の容量の種類の一覧" := c.sizes t
 reading_phrase closureWellTyped (d : Core.Decls) (c : Core.Closure) : "{c}は、{d}のもとで型が付く"
   note "名前が互いに異なり、読むものが先にあるか宣言されていて、どの計画にも、書かれた列の型が付くこと。" := Core.Closure.WellTyped d c
 reading_phrase closureHolds (w : RunWorld) (c : Core.Closure) (t : String) (db : Database) (post : Table → Prop) :

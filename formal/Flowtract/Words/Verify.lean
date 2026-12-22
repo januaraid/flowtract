@@ -5,37 +5,6 @@ import Flowtract.Traceability
 namespace Flowtract.Words
 open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core Flowtract.Pipeline
 
-/-! ## The model of a run (`Flowtract.Verify`) -/
-
-reading_phrase vvModelInputs (m : Verify.Model) : "{m}が宣言する外部入力テーブルの一覧"
-  note "外部入力テーブルごとの、宣言されたスキーマ（列の名前、型、モードなど）。" := m.inputs
-reading_phrase vvModelNodes (m : Verify.Model) : "{m}の依存閉包のノード一覧"
-  note "依存の順に並べた、ノードの名前と、テーブルまたは論理ビューとしての定義の組。" := m.nodes
-reading_phrase vvModelTarget (m : Verify.Model) : "{m}の対象の名前"
-  note "検証の対象のテーブル、または論理ビューの名前。" := m.target
-reading_phrase vvModelContracts (m : Verify.Model) : "{m}の閉包が呼ぶ相手の契約の一覧"
-  note "契約の、値として読み取れる部分と、プロジェクトの契約の定数の中での位置。" := m.contracts
-reading_phrase vvModelMk (t : String) (i : List Schema.Table) (c : List Translate.ContractDecl) (n : Closure) :
-    "対象：{t}、外部入力テーブルの宣言：{i}、契約：{c}、ノード：{n}からなる形式モデル" := Verify.Model.mk t i c n
-reading_phrase vvContractsOf (m : Verify.Model) (all : List GoogleSql.Core.Contract) : "{all}のうち、{m}の閉包が呼ぶ相手の契約" := m.contractsOf all
-reading_phrase vvDecls (m : Verify.Model) (all : List GoogleSql.Core.Contract) : "{m}の入力テーブルの列の型と、{all}のうち閉包が呼ぶ相手の契約からなる宣言" := m.decls all
-reading_phrase vvRequired (m : Verify.Model) (n : String) : "{m}の入力テーブル{n}の、REQUIRED と宣言された列の位置" := m.required n
-reading_phrase vvRequiredFn (m : Verify.Model) : "{m}の入力テーブルごとの、REQUIRED と宣言された列の位置" := m.required
-reading_phrase vvDescribes (m : Verify.Model) (all : List GoogleSql.Core.Contract) : "{m}に載るどの契約も、{all}の中の、対応する契約と同じ内容である" := m.Describes all
-reading_phrase vvModelRun (m : Verify.Model) (E : RunWorld) (db : Database) (st : Nat → Step) :
-    "世界{E}と選択{st}のもとで、入力{db}に対して{m}を実行した結果"
-  note "できあがった対象の行、成功したかどうか、起こりうるエラーの 3 つ。選択は、行の並び方、同順位の扱い、早く計算する箇所など、エンジンに任されていることを決める。" := m.run E db st
-reading_phrase vvRuns (m : Verify.Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (E : RunWorld) (db : Database) (st : Nat → Step) :
-    "世界{E}、入力{db}、選択{st}による{m}の実行は、契約{all}と前提{as}のもとで証明の対象になる"
-  note "外部の処理が契約に従い、入力が宣言に合って前提をすべて満たし、数えた行数などが INT64 に収まる実行。" := Verify.Runs m all as E db st
-reading_phrase vvAdmissible (m : Verify.Model) (as : List AssumptionDef) (db : Database) : "{db}は、{m}の入力テーブルの宣言に合い、前提{as}をすべて満たす" := Verify.Admissible m as db
-reading_phrase vvInputsConform (m : Verify.Model) (db : Database) : "{db}は、{m}のどの入力テーブルの宣言にも合う" := Verify.inputsConform m db
-reading_phrase vvSatShown (m : Verify.Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) (k : Verify.WitnessRows) :
-    "契約{all}と前提{as}は{m}で同時に満たせて、入力テーブルの行については{k}" := Verify.satShown m all as k
-reading_phrase vvAssumeOf (m : Verify.Model) (as : List AssumptionDef) : "入力が{m}の宣言に合い、前提{as}をすべて満たすという条件" := Verify.assumeOf m as
-reading_phrase vvPostOf (rd : ReqDef) : "対象が{rd}の条件を満たすという条件" := Verify.postOf rd
-reading_noun vvWitnessRows : "両立の証明が、入力テーブルの行について述べていること" := Verify.WitnessRows
-
 /-! ## Counterexamples (`Flowtract.Verify.Counterexample`) -/
 
 reading_phrase vvCxDb (cx : Verify.Counterexample) : "{cx}が表す入力データ"
