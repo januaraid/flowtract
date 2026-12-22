@@ -70,6 +70,7 @@ import Flowtract.GoogleSql.Core.Cases.Premises
 import Flowtract.CoreBridge
 import Flowtract.CoreBridge.Product
 import Flowtract.CoreBridge.Goals
+import Flowtract.CoreBridge.Established
 import Flowtract.Obligation
 import Flowtract.Columns
 import Flowtract.Obligations
@@ -147,6 +148,7 @@ import Flowtract.SemanticsDigest
 import Flowtract.Spec
 import Flowtract.Verify
 import Flowtract.Verify.Goals
+import Flowtract.OnCore.Verification
 import Flowtract.Verify.Bridge
 import Flowtract.Verify.LibShape
 import Flowtract.Verify.Certificate
