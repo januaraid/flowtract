@@ -237,7 +237,7 @@ variable {h : Head} {l r : Scan} {p q P P0 : Plan} {on : Option Expr} {u : Bool}
 include hl hr cl cr
 
 theorem join_node {k : String} {jk : Core.JoinKind} (hk : (k = "INNER" ∧ jk = .inner) ∨ (k = "LEFT" ∧ jk = .left) ∨ (k = "FULL" ∧ jk = .full))
-    (hd : distinctIds (p.cols ++ q.cols) = true)
+    (hd : separateIds p.cols q.cols = true)
     (hon : ∀ {o ρo}, Sees O o ρo → OnSim (meaning D w node) x o w db node ρo (slots (p.cols ++ q.cols)) on c)
     (h1 : pick (slots (p.cols ++ q.cols)) h.cols (.join jk p.cols.length q.cols.length c p.rel q.rel) = .ok P0) (h2 : checked D O P0 = .ok P) :
     SSim (meaning D w node) x w db node O (.join h k l r on u) P := by
@@ -250,14 +250,14 @@ theorem join_node {k : String} {jk : Core.JoinKind} (hk : (k = "INNER" ∧ jk = 
     cases e'
     obtain ⟨_, e', h8⟩ := hr.ok hO hc.2.1 h4
     cases e'
-    obtain ⟨ps, hits, e', t, h9, h10⟩ := join_sim hk (distinct_nodup.1 hd) (hon hO) hc h7 h8 h5
+    obtain ⟨ps, hits, e', t, h9, h10⟩ := join_sim hk (separate_ids.1 hd) (hon hO) hc h7 h8 h5
     cases e'; exact ⟨_, rfl, _, h6, t, h9, h10⟩
   | joinErr h3 h4 h5 =>
     obtain ⟨_, e', h7⟩ := hl.ok hO hc.1 h3
     cases e'
     obtain ⟨_, e', h8⟩ := hr.ok hO hc.2.1 h4
     cases e'
-    obtain ⟨ps, hits, e', _⟩ := join_sim hk (distinct_nodup.1 hd) (hon hO) hc h7 h8 h5
+    obtain ⟨ps, hits, e', _⟩ := join_sim hk (separate_ids.1 hd) (hon hO) hc h7 h8 h5
     cases e'
   | input hm h3 =>
     rcases List.mem_cons.1 hm with rfl | hm
@@ -265,7 +265,7 @@ theorem join_node {k : String} {jk : Core.JoinKind} (hk : (k = "INNER" ∧ jk = 
     · obtain rfl := List.mem_singleton.1 hm
       exact not_ok (hr.ok hO hc.2.1 h3)
 
-theorem join_right_node (hd : distinctIds (q.cols ++ p.cols) = true)
+theorem join_right_node (hd : separateIds q.cols p.cols = true)
     (hon : ∀ {o ρo}, Sees O o ρo → OnSim (meaning D w node) x o w db node ρo (slots (q.cols ++ p.cols)) on c)
     (h1 : pick (slots (q.cols ++ p.cols)) h.cols (.join .left q.cols.length p.cols.length c q.rel p.rel) = .ok P0) (h2 : checked D O P0 = .ok P) :
     SSim (meaning D w node) x w db node O (.join h "RIGHT" l r on u) P := by
@@ -278,14 +278,14 @@ theorem join_right_node (hd : distinctIds (q.cols ++ p.cols) = true)
     cases e'
     obtain ⟨_, e', h8⟩ := hr.ok hO hc.1 h4
     cases e'
-    obtain ⟨ps, hits, e', t, h9, h10⟩ := join_right_sim (distinct_nodup.1 hd) (hon hO) hc h7 h8 h5
+    obtain ⟨ps, hits, e', t, h9, h10⟩ := join_right_sim (separate_ids.1 hd) (hon hO) hc h7 h8 h5
     cases e'; exact ⟨_, rfl, _, h6, t, h9, h10⟩
   | joinErr h3 h4 h5 =>
     obtain ⟨_, e', h7⟩ := hl.ok hO hc.2.1 h3
     cases e'
     obtain ⟨_, e', h8⟩ := hr.ok hO hc.1 h4
     cases e'
-    obtain ⟨ps, hits, e', _⟩ := join_right_sim (distinct_nodup.1 hd) (hon hO) hc h7 h8 h5
+    obtain ⟨ps, hits, e', _⟩ := join_right_sim (separate_ids.1 hd) (hon hO) hc h7 h8 h5
     cases e'
   | input hm h3 =>
     rcases List.mem_cons.1 hm with rfl | hm
@@ -359,7 +359,7 @@ def InputSim (D : Decls) (x : Ctx) (w : World) (db : Source) (node : String) (O 
 
 theorem array_node {h : Head} {i : Option Scan} {a : Expr} {c : Col} {off : Option Col} {on : Option Expr} {outer : Bool} {q P P0 : Plan} {e : Core.Expr}
     {hs : List Hoist} {p : Option Core.Expr} (hi : InputSim D x w db node O i q)
-    (ha : ∀ {o ρo}, Sees O o ρo → ESim (meaning D w node) x o w db node ρo (slots q.cols) a e hs) (hd : distinctIds (q.cols ++ c :: off.toList) = true)
+    (ha : ∀ {o ρo}, Sees O o ρo → ESim (meaning D w node) x o w db node ρo (slots q.cols) a e hs) (hd1 : distinctIds (c :: off.toList) = true) (hd2 : separateIds q.cols (c :: off.toList) = true)
     (hon : ∀ {o ρo}, Sees O o ρo → (on = none ∧ p = none) ∨ ∃ on' p', on = some on' ∧ p = some p' ∧ outer = false ∧
       ESim (meaning D w node) x o w db node ρo ((slots q.cols ++ hs.map fun _ => none) ++ [some c, off]) on' p' [])
     (h1 : pick ((slots q.cols ++ hs.map fun _ => none) ++ [some c, off]) h.cols (arrayRel e outer (hoist hs q.cols.length q.rel) p) = .ok P0)
@@ -367,13 +367,12 @@ theorem array_node {h : Head} {i : Option Scan} {a : Expr} {c : Col} {off : Opti
   picked_node h1 h2 fun {o ρo res} hO hc hv => by
     have hq : q.rel.DocClean w db node ρo := (hoist_clean hs q.cols.length _ (by
       cases p with | none => exact hc.1 | some => exact hc.1.1)).1
-    have hd := distinct_nodup.1 hd
-    rw [List.map_append] at hd
-    obtain ⟨_, hd1, hd2⟩ := List.nodup_append.1 hd
+    have hd1 := distinct_nodup.1 hd1
+    have hd2 := separate_ids.1 hd2
     have hd3 : ∀ d, some d ∈ slots q.cols → d.id ∉ c.id :: (off.map (·.id)).toList := fun d hm he => by
       obtain ⟨d', h3, h4⟩ := List.mem_map.1 hm
       cases h4
-      exact hd2 _ (List.mem_map.2 ⟨_, h3, rfl⟩) _ (by cases off <;> simpa using he) rfl
+      exact hd2 _ (List.mem_map.2 ⟨_, h3, rfl⟩) (by cases off <;> simpa using he)
     have hd4 : ∀ d, off = some d → d.id ≠ c.id := fun d e he => by subst e; simp [he] at hd1
     have input : ∀ {l}, InputOf.Ev (meaning D w node) x o i (.ok l) → ∃ t, q.rel.Doc w db node ρo t ∧ Rows (slots q.cols) l t := fun {l} hv => by
       cases hv with

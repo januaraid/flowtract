@@ -128,9 +128,11 @@ def colExpr (o : Outer) (cur : Slots) (c : Col) (correlated : Bool) : V Core.Exp
 
 def distinctIds (cs : List Col) : Bool := decide (cs.map (·.id)).Nodup
 
-/-- The columns `cols` of a plan with the columns `cur`. -/
+/-- 意味: 2 つの並びに、同じ番号の列が無いこと。1 つの並びの中では、同じ列が何度出てもよい（`SELECT a, a AS b` の列の並び）。 -/
+def separateIds (p q : List Col) : Bool := decide (∀ a ∈ p.map (·.id), a ∉ q.map (·.id))
+
+/-- The columns `cols` of a plan with the columns `cur`. One column may be passed on several times. -/
 def pick (cur : Slots) (cols : List Col) (q : Rel) : V Plan := do
-  if !distinctIds cols then bad "column list" "an id occurs twice"
   let is ← cols.mapM (place cur)
   .ok ⟨if is = List.range cur.length then q else .project (is.map .col) q, cols⟩
 
@@ -461,7 +463,6 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
   | .project h cs i => do
     let q ← i.conv D W o
     let (es, hs) ← Computed.conv D W o (slots q.cols) cs
-    if !distinctIds h.cols then bad "ResolvedProjectScan" "an id occurs twice"
     if !distinctIds (cs.map (·.1)) then bad "ResolvedProjectScan" "an id is introduced twice"
     if !(cs.map (·.1)).all (h.cols.contains ·) then refuse (.value "ResolvedProjectScan" "expr_list" "a computed column that is not passed on" "none")
     let out ← h.cols.mapM (outExpr (slots q.cols) (cs.map (·.1)) es)
@@ -469,7 +470,7 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
   | .join h kind l r on _ => do
     let lr ← both (l.conv D W o) (r.conv D W o)
     let j ← joinOf kind lr.1 lr.2
-    if !distinctIds (j.2.1.cols ++ j.2.2.cols) then bad "ResolvedJoinScan" "both sides have a column of one id"
+    if !separateIds j.2.1.cols j.2.2.cols then bad "ResolvedJoinScan" "both sides have a column of one id"
     let c ← On.conv D W o (slots (j.2.1.cols ++ j.2.2.cols)) on
     checked D o (← pick (slots (j.2.1.cols ++ j.2.2.cols)) h.cols (.join j.1 j.2.1.cols.length j.2.2.cols.length c j.2.1.rel j.2.2.rel))
   | .aggregate h i keys as => do
@@ -501,7 +502,7 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     match arrays, elems with
     | [a], [c] => do
       let (e, hs) ← a.conv D W o (slots q.cols)
-      if !distinctIds (q.cols ++ c :: off.toList) then bad "ResolvedArrayScan" "an id is introduced twice"
+      if !distinctIds (c :: off.toList) || !separateIds q.cols (c :: off.toList) then bad "ResolvedArrayScan" "an id is introduced twice"
       let cur := (slots q.cols ++ hs.map fun _ => none) ++ [some c, off]
       let p ← Cond.conv D W o cur outer on
       checked D o (← pick cur h.cols (arrayRel e outer (hoist hs q.cols.length q.rel) p))

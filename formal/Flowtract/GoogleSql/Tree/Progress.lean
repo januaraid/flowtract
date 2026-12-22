@@ -73,7 +73,7 @@ theorem conv_type {O : Outer} : ∀ {W : Withs} (s : Scan) {P : Plan}, s.conv D 
       obtain ⟨_, _, _, _, h⟩ := h; exact checked_type' h
     | cons c cs =>
       simp only [Scan.conv, bind_ok, refuse_else, bad_else] at h
-      obtain ⟨_, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_type' h
+      obtain ⟨_, _, _, _, _, _, _, _, h⟩ := h; exact checked_type' h
   | _, .join hd k l r on u, _, h => by
     simp only [Scan.conv, bind_ok, bad_else] at h
     obtain ⟨_, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_type' h
@@ -678,7 +678,7 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
       exact fun c hc => with_left (pick_filled h3 (h5 r hrl) c hc)
   | .project hd (c :: cs) i, _, h => by
     simp only [Scan.conv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨q, h1, ⟨es, hs⟩, h2, h3, h4, h5, out, h6, h⟩ := h
+    obtain ⟨q, h1, ⟨es, hs⟩, h2, h4, h5, out, h6, h⟩ := h
     rw [conv_cols h1] at h2 h6
     refine .over (.head _) (Scan.run hw hx hO i h1) fun l h7 h8 => ?_
     obtain ⟨res, h9, h10⟩ := computed_run fun r hr a ha => Computed.run hw hx hO (c :: cs) h2 a ha r (h8 r hr)
