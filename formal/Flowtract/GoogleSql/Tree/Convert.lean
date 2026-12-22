@@ -166,11 +166,6 @@ def lazyExpr (name : String) (as : List Core.Expr) : Option Core.Expr :=
     | [] => none
   else none
 
-/-- 意味: 引数のうち、日付の部分などの列挙型の定数の番号。値ではないので、関数の選択にだけ使う。 -/
-def partOf : Expr → Option Int
-  | .lit _ (.enum n) _ _ => some n
-  | _ => none
-
 def orRefuse {β : Type} (r : ReadRefusal) : Option β → V β
   | some b => .ok b
   | none => refuse r

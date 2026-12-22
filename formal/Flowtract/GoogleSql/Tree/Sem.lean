@@ -133,17 +133,26 @@ inductive ArgVal where
 
 /-- 意味: 関数の意味。どれも「この引数に対して、この結果が許される」という関係。
 
-* `scalar` — 行ごとの関数。`SAFE.` の付いた呼び出しは `fn.safe` で分かる。
+* `scalar` — 行ごとの関数。`SAFE.` の付いた呼び出しは `fn.safe` で分かる。2 つ目は、日付の部分（YEAR など）のように、
+  値ではなく関数の働きを選ぶ引数の番号。
 * `cast` — 型変換。
 * `agg` — 集約関数。引数の値の並びを、行の並びとして受け取る。
 * `win` — 窓関数（番号付けや前後の行）。区画の行の引数の並びを受け取り、行ごとの値の並びを返す。
 * `tvf` — テーブル関数。 -/
 structure Meaning where
-  scalar : Fn → Ty → List Value → Except Err Value → Prop
+  scalar : Fn → List Int → Ty → List Value → Except Err Value → Prop
   cast : Ty → Ty → Bool → Value → Except Err Value → Prop
   agg : Fn → Ty → List (List Value) → Except Err Value → Prop
   win : Fn → Ty → List (List Value) → Except Err (List Value) → Prop
   tvf : String → List ArgVal → Except Err (List (List Value)) → Prop
+
+/-- 意味: 日付の部分などの列挙型の定数の番号。SQL の値ではない引数で、関数の働きを選ぶ。 -/
+def partOf : Expr → Option Int
+  | .lit _ (.enum n) _ _ => some n
+  | _ => none
+
+/-- The arguments that are values. -/
+def valueArgs (as : List Expr) : List Expr := as.filter fun a => (partOf a).isNone
 
 /-- 意味: `x IN (値の並び)` の値。比べる値の型は、`=` で比べられる型であること（そうでない型には意味を
 定めない。変換が断る）。等しい値があれば TRUE、無くて、比べられない（NULL の）組があれば
@@ -177,12 +186,16 @@ where
 
 /-! ## Context -/
 
+/-- 意味: 表の行。宣言での列の位置から値を得る。値の意味を定めていない型の列には、値が無い（`none`）。それを読む
+問い合わせには結果が無く、変換が断る。 -/
+abbrev Stored := Nat → Option Value
+
 /-- 意味: 問い合わせを評価する場所。表の内容、WITH で名付けた問い合わせ（それが置かれた場所の外側の行と、
 そこから見える WITH とともに）。 -/
 inductive Ctx where
-  | mk (tables : String → Option (List (List Value))) (withs : List (String × Scan × Asn × Ctx))
+  | mk (tables : String → Option (List Stored)) (withs : List (String × Scan × Asn × Ctx))
 
-def Ctx.tables : Ctx → String → Option (List (List Value))
+def Ctx.tables : Ctx → String → Option (List Stored)
   | .mk t _ => t
 def Ctx.withs : Ctx → List (String × Scan × Asn × Ctx)
   | .mk _ w => w
@@ -267,9 +280,10 @@ inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
   | col {x o r c v} : r c.id = some v → Expr.Ev x o r (.col c false) (.ok v)
   | outer {x o r c v} : o c.id = some v → Expr.Ev x o r (.col c true) (.ok v)
   /-- An ordinary function: all arguments, then the function. -/
-  | call {x o r f t as vs res} : f.name ∉ lazyNames → Exprs.Ev x o r as (.ok vs) → M.scalar f t vs res →
+  | call {x o r f t as vs res} : f.name ∉ lazyNames → Exprs.Ev x o r (valueArgs as) (.ok vs) →
+      M.scalar f (as.filterMap partOf) t vs res →
       Expr.Ev x o r (.call f t as) res
-  | callErr {x o r f t as e} : f.name ∉ lazyNames → Exprs.Ev x o r as (.error e) →
+  | callErr {x o r f t as e} : f.name ∉ lazyNames → Exprs.Ev x o r (valueArgs as) (.error e) →
       Expr.Ev x o r (.call f t as) (.error e)
   /-- AND and OR on the outcomes of all operands. -/
   | conn {x o r f t as rs res abs} : (isAnd f ∧ abs = false) ∨ (isOr f ∧ abs = true) →
@@ -504,7 +518,7 @@ inductive TvfArgs.Ev : Ctx → Asn → List TvfArg → Except Err (List ArgVal) 
 inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
   | singleRow {x o h} : Scan.Ev x o (.singleRow h) (.ok [.empty])
   /-- The columns of the scan are the declared columns at `is`. -/
-  | table {x o h n a is t l rows} : x.tables n = some t → t.mapM (fun r => is.mapM (r[·]?)) = some rows →
+  | table {x o h n a is t l rows} : x.tables n = some t → t.mapM (fun r => is.mapM r) = some rows →
       l.Perm (rows.map (Asn.of h.ids)) → Scan.Ev x o (.table h n a is) (.ok l)
   | filter {x o h i p l k l'} : Scan.Ev x o i (.ok l) → Keep.Ev x o (some p) l (.ok k) → Delivered h k l' →
       Scan.Ev x o (.filter h i p) (.ok l')
@@ -587,7 +601,7 @@ inductive InputOf.Ev : Ctx → Asn → Option Scan → Except Err (List Asn) →
 end
 
 /-- 意味: 問い合わせ文に許される結果。出力の列の順に値を並べた行の集まり（順序は観測しない）か、エラー。 -/
-inductive Stmt.Ev (tables : String → Option (List (List Value))) (s : Stmt) :
+inductive Stmt.Ev (tables : String → Option (List Stored)) (s : Stmt) :
     Except Err (List (List Value)) → Prop
   | rows {l vs t} : Scan.Ev M (.mk tables []) .empty s.scan (.ok l) →
       l.mapM (Asn.vals · (s.output.map (·.2.id))) = some vs → t.Perm vs → Stmt.Ev tables s (.ok t)

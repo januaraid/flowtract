@@ -16,10 +16,13 @@ variable (M : Meaning)
 private def c (i : Nat) (t : String) : Col := ⟨i, "t", "c", .simple t⟩
 private def hd (cs : List Col) : Head := ⟨cs, false, false⟩
 
+/-- A stored row of columns that all have values. -/
+private def st (vs : List Value) : Stored := (vs[·]?)
+
 /-- Two tables with one column: `a` = (10), (20); `b` = (FALSE), (NULL). -/
-private def tables : String → Option (List (List Value))
-  | "a" => some [[Value.int 10], [Value.int 20]]
-  | "b" => some [[Value.bool false], [none]]
+private def tables : String → Option (List Stored)
+  | "a" => some [st [Value.int 10], st [Value.int 20]]
+  | "b" => some [st [Value.bool false], st [none]]
   | "e" => some []
   | _ => none
 
@@ -29,11 +32,11 @@ private def e := Scan.table (hd [c 3 "INT64"]) "e" "" [0]
 
 private theorem ev_a : Scan.Ev M (.mk tables []) .empty a
     (.ok [Asn.of [1] [Value.int 10], Asn.of [1] [Value.int 20]]) :=
-  .table (t := [[Value.int 10], [Value.int 20]]) (rows := [[Value.int 10], [Value.int 20]]) rfl rfl (.refl _)
+  .table (t := [st [Value.int 10], st [Value.int 20]]) (rows := [[Value.int 10], [Value.int 20]]) rfl rfl (.refl _)
 
 private theorem ev_b : Scan.Ev M (.mk tables []) .empty b
     (.ok [Asn.of [2] [Value.bool false], Asn.of [2] [none]]) :=
-  .table (t := [[Value.bool false], [none]]) (rows := [[Value.bool false], [none]]) rfl rfl (.refl _)
+  .table (t := [st [Value.bool false], st [none]]) (rows := [[Value.bool false], [none]]) rfl rfl (.refl _)
 
 /-- `SELECT … FROM b WHERE c`: a row on which the condition is FALSE or NULL is dropped.
 
