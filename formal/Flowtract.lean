@@ -86,6 +86,8 @@ import Flowtract.GoogleSql.Tree.Table
 import Flowtract.GoogleSql.Tree.Convert
 import Flowtract.GoogleSql.Tree.Clean
 import Flowtract.GoogleSql.Tree.Vary
+import Flowtract.GoogleSql.Tree.Doc
+import Flowtract.GoogleSql.Tree.CleanRows
 import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Tree.Sem
