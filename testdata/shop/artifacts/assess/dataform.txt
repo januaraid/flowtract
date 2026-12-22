@@ -110,7 +110,7 @@ Nodes:
   flowtract-fixture.staging.stg_orders (view) — unsupported feature
       depends on flowtract-fixture.raw.orders
       type DATE — unsupported feature [analysis]: an expression of type DATE, which has no value semantics
-      function DATE — unsupported feature [analysis]: function GoogleSQL:date (signature number 1271) with signature (with types the rules do not read) has no entry in the function registry
+      function DATE — unsupported feature [analysis]: function GoogleSQL:date (signature number 1271) with signature (with types without a rule) has no entry in the function registry
       type TIMESTAMP — unsupported feature [analysis]: an expression of type TIMESTAMP, which has no value semantics
   flowtract-fixture.mart.disabled_table (table) — unsupported feature
       depends on flowtract-fixture.raw.orders
@@ -130,20 +130,20 @@ Nodes:
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.mart.orders_current: incremental update: conversion of incremental updates not established
       type TIMESTAMP — unsupported feature [conversion]: column updated_at of table flowtract-fixture.raw.orders has type TIMESTAMP, which has no value semantics, and the statement outputs it
       type TIMESTAMP — unsupported feature [analysis, incremental query]: an expression of type TIMESTAMP, which has no value semantics
-      operator greater (>) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater (in SQL: >) (signature number 107) with signature (with types the rules do not read) has no entry in the function registry
+      operator greater (>) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater (in SQL: >) (signature number 107) with signature (with types without a rule) has no entry in the function registry
       construct subquery_expr (a subquery in an expression (IN, EXISTS, a scalar subquery)) — unsupported feature [analysis, incremental query]: the analyzer's answer has a node of kind resolved_subquery_expr_node (in SQL: a subquery in an expression (IN, EXISTS, a scalar subquery)), in googlesql.AnyResolvedExprProto, for which no rule exists
       construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [analysis, incremental query]: the analyzer's answer has a node of kind resolved_aggregate_scan_base_node (in SQL: GROUP BY, DISTINCT or an aggregate function), in googlesql.AnyResolvedScanProto, for which no rule exists
-      function MAX — unsupported feature [analysis, incremental query]: function GoogleSQL:max (signature number 1406) with signature (with types the rules do not read) has no entry in the function registry
+      function MAX — unsupported feature [analysis, incremental query]: function GoogleSQL:max (signature number 1406) with signature (with types without a rule) has no entry in the function registry
   flowtract-fixture.staging.order_events_log (incremental table) — unsupported feature
       depends on flowtract-fixture.raw.order_events
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.staging.order_events_log: incremental update: conversion of incremental updates not established
       type STRING — unsupported feature [conversion]: column event_type of table flowtract-fixture.raw.order_events has type STRING, which has no value semantics, and the statement outputs it
       type TIMESTAMP — unsupported feature [analysis]: the statement outputs a column of this type, which has no value semantics
       type TIMESTAMP — unsupported feature [analysis, incremental query]: an expression of type TIMESTAMP, which has no value semantics
-      operator greater (>) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater (in SQL: >) (signature number 107) with signature (with types the rules do not read) has no entry in the function registry
+      operator greater (>) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater (in SQL: >) (signature number 107) with signature (with types without a rule) has no entry in the function registry
       construct subquery_expr (a subquery in an expression (IN, EXISTS, a scalar subquery)) — unsupported feature [analysis, incremental query]: the analyzer's answer has a node of kind resolved_subquery_expr_node (in SQL: a subquery in an expression (IN, EXISTS, a scalar subquery)), in googlesql.AnyResolvedExprProto, for which no rule exists
       construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [analysis, incremental query]: the analyzer's answer has a node of kind resolved_aggregate_scan_base_node (in SQL: GROUP BY, DISTINCT or an aggregate function), in googlesql.AnyResolvedScanProto, for which no rule exists
-      function MAX — unsupported feature [analysis, incremental query]: function GoogleSQL:max (signature number 1406) with signature (with types the rules do not read) has no entry in the function registry
+      function MAX — unsupported feature [analysis, incremental query]: function GoogleSQL:max (signature number 1406) with signature (with types without a rule) has no entry in the function registry
       type STRING — unsupported feature [analysis, incremental query]: the statement outputs a column of this type, which has no value semantics
   flowtract-fixture.mart.daily_revenue_mv (materialized view) — unsupported feature
       depends on flowtract-fixture.mart.valid_orders, flowtract-fixture.staging.stg_orders
@@ -168,9 +168,9 @@ Nodes:
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.mart.events_insert_overwrite: incremental update: conversion of incremental updates not established
       type TIMESTAMP — unsupported feature [conversion]: column occurred_at of table flowtract-fixture.raw.order_events has type TIMESTAMP, which has no value semantics, and the statement outputs it
       type TIMESTAMP — unsupported feature [analysis, incremental query]: an expression of type TIMESTAMP, which has no value semantics
-      operator greater_or_equal (>=) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater_or_equal (in SQL: >=) (signature number 108) with signature (with types the rules do not read) has no entry in the function registry
-      function TIMESTAMP_SUB — unsupported feature [analysis, incremental query]: function GoogleSQL:timestamp_sub (signature number 1263) with signature (with types the rules do not read) has no entry in the function registry
-      function CURRENT_TIMESTAMP — unsupported feature [analysis, incremental query]: function GoogleSQL:current_timestamp (signature number 1260) with signature (with types the rules do not read) has no entry in the function registry
+      operator greater_or_equal (>=) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater_or_equal (in SQL: >=) (signature number 108) with signature (with types without a rule) has no entry in the function registry
+      function TIMESTAMP_SUB — unsupported feature [analysis, incremental query]: function GoogleSQL:timestamp_sub (signature number 1263) with signature (with types without a rule) has no entry in the function registry
+      function CURRENT_TIMESTAMP — unsupported feature [analysis, incremental query]: function GoogleSQL:current_timestamp (signature number 1260) with signature (with types without a rule) has no entry in the function registry
       another type — unsupported feature [analysis, incremental query]: an expression of type ENUM, which has no value semantics
   flowtract-fixture.mart.events_merge_predicates (incremental table) — unsupported feature
       depends on flowtract-fixture.raw.order_events
@@ -185,9 +185,9 @@ Nodes:
       type STRING — unsupported feature [conversion]: column event_type of table flowtract-fixture.raw.order_events has type STRING, which has no value semantics, and the statement outputs it
       type TIMESTAMP — unsupported feature [analysis]: the statement outputs a column of this type, which has no value semantics
       type TIMESTAMP — unsupported feature [analysis, incremental query]: an expression of type TIMESTAMP, which has no value semantics
-      operator greater_or_equal (>=) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater_or_equal (in SQL: >=) (signature number 108) with signature (with types the rules do not read) has no entry in the function registry
-      function TIMESTAMP_SUB — unsupported feature [analysis, incremental query]: function GoogleSQL:timestamp_sub (signature number 1263) with signature (with types the rules do not read) has no entry in the function registry
-      function CURRENT_TIMESTAMP — unsupported feature [analysis, incremental query]: function GoogleSQL:current_timestamp (signature number 1260) with signature (with types the rules do not read) has no entry in the function registry
+      operator greater_or_equal (>=) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater_or_equal (in SQL: >=) (signature number 108) with signature (with types without a rule) has no entry in the function registry
+      function TIMESTAMP_SUB — unsupported feature [analysis, incremental query]: function GoogleSQL:timestamp_sub (signature number 1263) with signature (with types without a rule) has no entry in the function registry
+      function CURRENT_TIMESTAMP — unsupported feature [analysis, incremental query]: function GoogleSQL:current_timestamp (signature number 1260) with signature (with types without a rule) has no entry in the function registry
       another type — unsupported feature [analysis, incremental query]: an expression of type ENUM, which has no value semantics
       type STRING — unsupported feature [analysis, incremental query]: the statement outputs a column of this type, which has no value semantics
   flowtract-fixture.mart.events_protected (incremental table) — unsupported feature
@@ -196,10 +196,10 @@ Nodes:
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.mart.events_protected: incremental update: conversion of incremental updates not established
       type TIMESTAMP — unsupported feature [conversion]: column occurred_at of table flowtract-fixture.raw.order_events has type TIMESTAMP, which has no value semantics, and the statement outputs it
       type TIMESTAMP — unsupported feature [analysis, incremental query]: an expression of type TIMESTAMP, which has no value semantics
-      operator greater (>) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater (in SQL: >) (signature number 107) with signature (with types the rules do not read) has no entry in the function registry
+      operator greater (>) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater (in SQL: >) (signature number 107) with signature (with types without a rule) has no entry in the function registry
       construct subquery_expr (a subquery in an expression (IN, EXISTS, a scalar subquery)) — unsupported feature [analysis, incremental query]: the analyzer's answer has a node of kind resolved_subquery_expr_node (in SQL: a subquery in an expression (IN, EXISTS, a scalar subquery)), in googlesql.AnyResolvedExprProto, for which no rule exists
       construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [analysis, incremental query]: the analyzer's answer has a node of kind resolved_aggregate_scan_base_node (in SQL: GROUP BY, DISTINCT or an aggregate function), in googlesql.AnyResolvedScanProto, for which no rule exists
-      function MAX — unsupported feature [analysis, incremental query]: function GoogleSQL:max (signature number 1406) with signature (with types the rules do not read) has no entry in the function registry
+      function MAX — unsupported feature [analysis, incremental query]: function GoogleSQL:max (signature number 1406) with signature (with types without a rule) has no entry in the function registry
   flowtract-fixture.mart.jit_event_summary (table compiled at run time) — unsupported feature
       depends on flowtract-fixture.staging.order_events_log
       kind of node without a formal meaning — unsupported feature [artifact]: node kind: table compiled at run time (JiT): the compile result has no SQL for it
@@ -240,9 +240,9 @@ Nodes:
       operator and (AND) — unsupported feature [analysis, incremental query]: function GoogleSQL:$and (in SQL: AND) (signature number 5) with signature (BOOL, BOOL, BOOL) -> BOOL has no entry in the function registry; AND and OR are read with exactly two operands, so (a AND b) AND c and (a OR b) OR c are read. Whether to add the parentheses is decided by the people who own the pipeline; compile again afterwards
       construct subquery_expr (a subquery in an expression (IN, EXISTS, a scalar subquery)) — unsupported feature [analysis, incremental query]: the analyzer's answer has a node of kind resolved_subquery_expr_node (in SQL: a subquery in an expression (IN, EXISTS, a scalar subquery)), in googlesql.AnyResolvedExprProto, for which no rule exists
       type TIMESTAMP — unsupported feature [analysis, incremental query]: an expression of type TIMESTAMP, which has no value semantics
-      operator greater (>) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater (in SQL: >) (signature number 107) with signature (with types the rules do not read) has no entry in the function registry
+      operator greater (>) — unsupported feature [analysis, incremental query]: function GoogleSQL:$greater (in SQL: >) (signature number 107) with signature (with types without a rule) has no entry in the function registry
       construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [analysis, incremental query]: the analyzer's answer has a node of kind resolved_aggregate_scan_base_node (in SQL: GROUP BY, DISTINCT or an aggregate function), in googlesql.AnyResolvedScanProto, for which no rule exists
-      function MAX — unsupported feature [analysis, incremental query]: function GoogleSQL:max (signature number 1406) with signature (with types the rules do not read) has no entry in the function registry
+      function MAX — unsupported feature [analysis, incremental query]: function GoogleSQL:max (signature number 1406) with signature (with types without a rule) has no entry in the function registry
   flowtract-fixture.mart.event_type_counts (table) — unsupported feature
       depends on flowtract-fixture.staging.order_events_log
       construct aggregate_scan (GROUP BY, DISTINCT or an aggregate function) — unsupported feature [analysis]: the analyzer's answer has a node of kind resolved_aggregate_scan_base_node (in SQL: GROUP BY, DISTINCT or an aggregate function), in googlesql.AnyResolvedScanProto, for which no rule exists
