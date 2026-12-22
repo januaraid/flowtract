@@ -36,12 +36,10 @@ def decls : Decls where
   contracts := [scoring]
 
 /-- **The contract asks for nothing impossible.** -/
-theorem realizable : scoring.Realizable := fun _ _ =>
-  ⟨.ok [[some (.float zero)]], ⟨by simp [Row.Typed, scoring, Form.output, Datum.FieldsHaveType, Datum.optHasType_iff,
-      Value.HasType, Datum.HasType], by simp [scoring, RowCount.has]⟩, by
-    intro r hr
-    rw [List.mem_singleton.1 hr]
-    exact ⟨⟨_, rfl⟩, fun d hd => by cases hd; exact ⟨zero, rfl, by decide, by decide⟩⟩⟩
+theorem realizable : scoring.Realizable :=
+  scoring.realizable_of_row [some (.float zero)] (by decide) (by simp [scoring]) fun _ _ r hr => by
+    rw [(List.mem_replicate.1 hr).2]
+    exact ⟨⟨_, rfl⟩, fun d hd => by cases hd; exact ⟨zero, rfl, by decide, by decide⟩⟩
 
 abbrev query : Rel := .rowwise predict [] 1 (.project [.col 0, .ifNull (.col 1) (.lit .int64 (Value.int 0))] (.scan "customers"))
 def nodes : Closure := [("scores", .table query [.int64, .int64, .float64])]

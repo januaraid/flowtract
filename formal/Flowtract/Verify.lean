@@ -18,8 +18,9 @@ The propositions an author proves and the kernel checks, stated over the relatio
 * `Verify.Runs m all as` — the runs a goal speaks about: every conforming world, every input that
   conforms to the declarations and meets the assumptions, every choice of the engine, every run in
   which no size exceeds INT64.
-* `postGoal`, `runGoal`, `satGoal`, `contractsGoal` — a requirement statement, normal execution,
-  one run that meets all premises, and contracts that can be kept.
+* `postGoal`, `runGoal`, `satGoal` — a requirement statement, normal execution, and one run that
+  meets all premises. Its world conforms to the contracts, so a contract that cannot be kept
+  has no proof of it, and the verification of no proposition is established.
 
 `established`: together they give `Core.Closure.Established` for every proposition, under the
 assumptions normal execution was proved under. The statement of a proposition may be proved under
@@ -205,13 +206,6 @@ def runGoal (m : Model) (all : List GoogleSql.Core.Contract) (as : List Assumpti
 生成された前提のすべてを、1 つの実行が満たす。 -/
 def satGoal (m : Model) (all : List GoogleSql.Core.Contract) (as : List AssumptionDef) : Prop := ∃ E db st, Runs m all as E db st
 
-/-- 意味: 契約が満たせることの証明目標。プロジェクトの定数の `i` 番目（先頭が 0）の契約は、型の合うどの引数に対しても、
-許される答えを持つ。 -/
-def contractGoal (all : List GoogleSql.Core.Contract) (i : Nat) : Prop := ∀ c, all[i]? = some c → c.Realizable
-
-/-- 意味: 閉包が呼ぶどの相手の契約も、満たせること。 -/
-def contractsGoal (m : Model) (all : List GoogleSql.Core.Contract) : Prop := ∀ d ∈ m.contracts, contractGoal all d.index
-
 section
 variable {m : Model} {all : List GoogleSql.Core.Contract} {rd : ReqDef} {as bs : List AssumptionDef} {E : RunWorld} {db : Database} {st : Nat → Step}
 
@@ -260,28 +254,23 @@ theorem satGoal_iff : satGoal m all as ↔ Closure.Witness (m.decls all) m.requi
   ⟨fun ⟨E, db, st, h⟩ => ⟨E, db, st, h.world, h.input.1.fits, h.input.1.required, h.input, h.sizes⟩,
    fun ⟨E, db, st, h1, _, _, h4, h5⟩ => ⟨E, db, st, h1, h4, h5⟩⟩
 
-theorem contractsGoal.realizable (h : contractsGoal m all) : ∀ c ∈ (m.decls all).contracts, c.Realizable := by
-  intro c hc
-  obtain ⟨d, hd, hx⟩ := List.mem_filterMap.1 hc
-  exact h d hd c hx
-
 /-- 題名: 型付け、契約、前提の両立、正常実行、事後条件がそろえば、中核の意味で検証が成立する
 
 **What an established verification proves of every proposition.** `as` are the assumptions of the
 proposition, `bs` those normal execution was proved under.
 
-仮定は、型が付くこと（`ht`）、契約の相手が互いに異なること（`hd`）、どの契約も満たせること（`hc`）、すべての前提を同時に満たす
-実行があること（`hs`）、正常実行の証明目標（`hr`）、事後条件の証明目標（`hp`）である。
+仮定は、型が付くこと（`ht`）、契約の相手が互いに異なること（`hd`）、契約を含むすべての前提を同時に満たす実行があること
+（`hs`。どの契約も満たせることは、ここに含まれる）、正常実行の証明目標（`hr`）、事後条件の証明目標（`hp`）である。
 
 変数:
 * `as` — この要件の文に適用される前提。例: 注文 ID は重複しない
 * `bs` — 正常実行を証明した前提の全体。例: 注文 ID は重複しない、金額は 10 億以下である -/
 theorem established (ht : Closure.WellTyped (m.decls all) m.nodes) (hd : ((m.contractsOf all).map (·.callee)).Nodup)
-    (hc : contractsGoal m all) (hs : satGoal m all bs) (hr : runGoal m all bs) (hsub : ∀ a ∈ as, a ∈ bs)
+    (hs : satGoal m all bs) (hr : runGoal m all bs) (hsub : ∀ a ∈ as, a ∈ bs)
     (hp : postGoal m all rd as) :
     Closure.Established (m.decls all) m.required m.nodes m.target (assumeOf m bs) (postOf rd) where
   typed := ht
-  declared := ⟨hd, hc.realizable⟩
+  distinct := hd
   witness := satGoal_iff.1 hs
   goal := goals_iff.1 ⟨hr, postGoal_mono hsub hp⟩
 
@@ -291,9 +280,9 @@ theorem established (ht : Closure.WellTyped (m.decls all) m.nodes) (hd : ((m.con
 
 **Without assumptions of the author empty tables are the witness.** `calm` is computed: it fails
 only for a query that measures the size of something that is there without any input. -/
-theorem satGoal_nil (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : contractsGoal m all)
+theorem satGoal_nil (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
     (h : m.nodes.calm (fun n => ((m.decls all).tables n).isSome) m.target = true) : satGoal m all [] := by
-  obtain ⟨E, -, hE, -, -, hs⟩ := Closure.premises_together (D := m.decls all) ⟨0, by decide⟩ hd hc.realizable h
+  obtain ⟨E, -, hE, -, -, hs⟩ := Closure.premises_together (D := m.decls all) ⟨0, by decide⟩ hd hc h
   refine ⟨E, Closure.emptyInputs (m.decls all), fun _ => {}, hE, ⟨inputsConform_iff.2 fun t ht => ⟨[], ?_, nofun⟩, nofun⟩, hs _⟩
   have : ((m.inputs.find? (·.table = t.table))).isSome := List.find?_isSome.2 ⟨t, ht, by simp⟩
   simp [Closure.emptyInputs, Model.decls, this]
@@ -301,9 +290,9 @@ theorem satGoal_nil (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : con
 /-- **A witness from one input database**, where the queries measure no size.
 
 **入力のデータベースを 1 つ示せば、充足可能性の証明になる。** 外部の処理の答えは、契約が満たせることから決まる。 -/
-theorem satGoal_of_input (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : contractsGoal m all)
+theorem satGoal_of_input (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
     (hs : Closure.sizes m.nodes m.target = []) (db : Database) (ha : Admissible m as db) : satGoal m all as :=
-  let ⟨E, _, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨hd, hc.realizable⟩ fun _ => ⟨0, by decide⟩
+  let ⟨E, _, hE⟩ := Decls.Sound.exists_world (D := m.decls all) ⟨hd, hc⟩ fun _ => ⟨0, by decide⟩
   ⟨E, db, fun _ => {}, hE, ha, by simp [hs]⟩
 
 end

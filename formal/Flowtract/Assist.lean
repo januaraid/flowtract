@@ -920,8 +920,8 @@ theorem workDescription_task (t : Task) :
 
 /-- What the running tool knows and can render.
 
-意味: 実行中のツールが知っていて、作業パッケージに書き出せる情報。ツールの版と意味論のダイジェスト、関数の
-登録簿、使ってよいライブラリの定義、識別値に対応する Lean の文、定義どうしの依存、SQL から
+意味: 実行中のツールが知っていて、作業パッケージに書き出せる情報。ツールの版と意味論のダイジェスト、
+使ってよいライブラリの定義、識別値に対応する Lean の文、定義どうしの依存、SQL から
 得た Lean のコード、証明目標の Lean の文など。
 
 例: Flowtract のある版が持つ定義ライブラリと、仕様のディレクトリから読み取った命題の Lean の文。 -/
@@ -931,7 +931,6 @@ structure Context where
   /-- 意味: 実行中のツールの意味論のダイジェスト（証明目標の意味を定める定義とその依存の内容から
   機械的に計算した識別値。`Checkers.semantics` と同じ値）。手で付ける版名ではない。 -/
   semanticsDigest : Digest
-  registry : Registry
   /-- The library modules a statement or a proof may import. -/
   imports : List String
   /-- The definitions and types of the Lean library of this tool version that may be
@@ -1055,8 +1054,6 @@ structure Package where
   意味: 依存する定義を突き止められなかった命題・前提の一覧（識別値で指す）。「依存なし」では
   なく「未確定」として報告するためのもの。 -/
   undetermined : List Digest
-  functions : List FnSupport
-  signatures : List SupportRecord
   /-- 意味: 証明すべき証明目標の一覧。命題ごとに一つで、それぞれ Lean の文を伴う。 -/
   goals : List GoalInput
   /-- The closure, as Lean. -/
@@ -1116,7 +1113,7 @@ def nodesOf (ctx : Context) (r : Request) : List NodeInput :=
   r.impl.closure.map fun x => ⟨x.1, x.2, ctx.lowered x.2⟩
 
 /-- 意味: どの作業にも共通する、作業パッケージの土台。作業の種類、ツールの版と意味論のダイジェスト、その
-作業の規則、ライブラリの定義（本体つき）、対応している関数の表、成果物の出し方、検査の操作、
+作業の規則、ライブラリの定義（本体つき）、成果物の出し方、検査の操作、
 Flowtract が判断しないことの一覧、作業の手順を含む。対象、現行の要件、命題、証明目標、
 ノードはまだ入っていない。
 
@@ -1132,8 +1129,6 @@ def basePackage (ctx : Context) (t : Task) : Package :=
     definitions := materials ctx ctx.library
     statements := []
     undetermined := []
-    functions := ctx.registry.functionTable
-    signatures := ctx.registry.supportTable
     goals := []
     nodes := []
     product := none
@@ -1217,25 +1212,23 @@ theorem usable_iff (p : Package) :
   simp only [Package.usable, Package.unavailable, List.isEmpty_iff, List.append_eq_nil_iff,
     List.map_eq_nil_iff, List.filter_eq_nil_iff, and_assoc, key]
 
-/-- 題名: 作業パッケージの作業の種類・ツールの版・意味論のダイジェスト・対応関数の表・取り込むモジュール・規則・判断しない事項は、実行中のツールと作業の種類のとおりである
+/-- 題名: 作業パッケージの作業の種類・ツールの版・意味論のダイジェスト・取り込むモジュール・規則・判断しない事項は、実行中のツールと作業の種類のとおりである
 
-**The package is that of the running tool**: its versions, its support table, its
+**The package is that of the running tool**: its versions, its
 library modules, the rules of the task, and what Flowtract does not judge. -/
 theorem package_current (c : Checkers) (ctx : Context) (w : Work) :
     (package c ctx w).task = w.task ∧
     (package c ctx w).toolVersions = ctx.toolVersions ∧
     (package c ctx w).semanticsDigest = ctx.semanticsDigest ∧
-    (package c ctx w).functions = ctx.registry.functionTable ∧
-    (package c ctx w).signatures = ctx.registry.supportTable ∧
     (package c ctx w).imports = ctx.imports ∧
     (package c ctx w).directives = taskDirectives w.task ∧
     (package c ctx w).notJudged = notJudged := by
   cases w with
-  | formalize _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  | amend _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  | prove _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | formalize _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | amend _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | prove _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   | repair s p =>
-    cases s <;> cases p <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    cases s <;> cases p <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- 題名: 新しい要件の作業パッケージは対象名だけから作られ、現行の要件も証明目標も未確定のものも含まず、定義はライブラリから渡される
 

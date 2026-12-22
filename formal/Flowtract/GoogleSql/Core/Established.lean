@@ -15,9 +15,11 @@ one another; and the meaning of a plan is the meaning in BigQuery only if the pl
   query has a type, and it is the declared one of its node (computed). So every query reads inputs
   and earlier nodes only (`WellTyped.reads`), and nothing a premise says about a table the
   pipeline writes has an effect (`Goal.inputs_only`);
-* `declared` — the contracts have different callees, and each can be satisfied;
+* `distinct` — the contracts have different callees;
 * `witness` — **one** world, **one** content of the tables and **one** run meet all premises
-  together: contracts, schemas, REQUIRED, the author's, and the sizes;
+  together: contracts, schemas, REQUIRED, the author's, and the sizes. So every contract permits
+  some outcome for every argument of its types (`Established.answered`): no contract without an
+  outcome establishes anything;
 * `goal` — the goal is proved.
 
 `Established.result`: then some run does take place, succeeds and satisfies the statement.
@@ -406,12 +408,12 @@ def Witness (D : Decls) (required : String → List Nat) (nodes : Closure) (targ
 
 /-- **An established verification of a requirement.** The product must accept nothing less.
 
-意味: 1 つの要件の検証が成立していること。型が付くこと、契約の宣言が使えること、すべての前提を同時に満たす実行が
+意味: 1 つの要件の検証が成立していること。型が付くこと、契約の相手が互いに異なること、すべての前提を同時に満たす実行が
 あること、証明の対象が証明されていることの、4 つがそろっている。 -/
 structure Established (D : Decls) (required : String → List Nat) (nodes : Closure) (target : String)
     (assume : RunWorld → Database → Prop) (post : RunWorld → Database → Table → Prop) : Prop where
   typed : WellTyped D nodes
-  declared : D.Sound
+  distinct : (D.contracts.map (·.callee)).Nodup
   witness : Witness D required nodes target assume
   goal : Goal D required nodes target assume post
 
@@ -440,6 +442,15 @@ theorem Established.holds (h : Established D required nodes target assume post) 
 /-- **A statement that is false of every table is never established.** -/
 theorem Established.not_false : ¬ Established D required nodes target assume fun _ _ _ => False :=
   fun h => let ⟨_, _, _, _, _, _, _, _, _, hp⟩ := h.result; hp
+
+/-- 題名: 検証が成立したなら、どの契約も、型の合うどの引数に対しても、許される結果を持つ
+
+**A contract that permits no outcome establishes nothing**: the witness is a world that answers every
+call as its contract permits. -/
+theorem Established.answered (h : Established D required nodes target assume post) :
+    ∀ c ∈ D.contracts, ∀ a, c.TypedArgs a → ∃ o, c.Permits a o :=
+  let ⟨_, _, _, hE, _⟩ := h.witness
+  fun c hc a ha => ⟨_, (hE target c hc).permits ⟨target, []⟩ a ha⟩
 
 /-- A witness from an input, for a pipeline that measures no size. The world comes from the
 contracts, so nothing has to be said about it, unless the author's premise speaks about it. -/

@@ -98,7 +98,7 @@ theorem two_not_established {c c' : Contract} (h : c.callee = c'.callee) {tables
     {required : String → List Nat} {nodes : Closure} {target : String}
     {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop} :
     ¬ Closure.Established { tables := tables, contracts := [c, c'] } required nodes target assume post := fun e => by
-  have := e.declared.distinct
+  have := e.distinct
   simp [h] at this
 
 /-! ## Types -/

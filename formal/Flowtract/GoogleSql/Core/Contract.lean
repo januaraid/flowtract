@@ -355,6 +355,42 @@ theorem Contract.realizable_of_fails {c : Contract} (h : ∀ a, c.TypedArgs a �
   | none => exact fun a ha => ⟨.error .external, rfl, h a ha⟩
   | some k => exact fun a _ => ⟨.error .external, fun b hb _ => ⟨rfl, h b hb⟩⟩
 
+/-- **One result for every argument.** `f a` is a permitted result of `a`, and the same for arguments
+that count as equal.
+
+**どの引数にも許される結果を 1 つ示せば、契約は満たせる。** -/
+theorem Contract.realizable_of_output {c : Contract} (f : Args → Table)
+    (h : ∀ a, c.TypedArgs a → c.Shape a (f a) ∧ c.allows a (f a))
+    (hs : ∀ k, c.same = some k → ∀ a b, c.TypedArgs a → c.TypedArgs b → c.Alike k a b → f a = f b) : c.Realizable := by
+  unfold Contract.Realizable
+  cases hk : c.same with
+  | none => exact fun a ha => ⟨.ok (f a), h a ha⟩
+  | some k => exact fun a ha => ⟨.ok (f a), fun b hb hab => hs k hk a b ha hb hab ▸ h b hb⟩
+
+/-- **One result row is enough** where the clause `allows` asks something of every result row by
+itself (`Clause.eachRow`), or nothing: the row is repeated as often as the form of the call needs.
+`ht` and `hn` are closed by `by decide` and `by simp`.
+
+**結果の行ごとの約束だけの契約なら、許される行を 1 つ示せばよい。**
+
+変数:
+* `c` — 契約。例: スコアは 0 以上 1 以下、行ごとに 1 行を返す
+* `r` — 許される結果の行。例: スコアが 0 の行 -/
+theorem Contract.realizable_of_row {c : Contract} (r : Row) (ht : r.Typed c.form.output)
+    (hn : ∀ m, c.rows.max = some m → c.rows.min ≤ m) (ha : ∀ a n, c.allows a (List.replicate n r)) : c.Realizable := by
+  refine c.realizable_of_output (fun a => List.replicate (match c.form with
+    | .scalar .. | .aggregate .. => 1
+    | .window .. => a.rows.length
+    | .rowwise .. | .table .. => c.rows.min) r) (fun a _ => ⟨⟨fun x hx => ?_, ?_⟩, ha _ _⟩) fun k hk a b _ _ hab => ?_
+  · rw [(List.mem_replicate.1 hx).2]; exact ht
+  · cases hf : c.form <;> simp [RowCount.has] <;> exact hn
+  · have : a.rows.length = b.rows.length := by
+      have h := hab.2
+      split at h
+      · simpa using congrArg List.length h
+      · simpa using h.length_eq
+    simp only [this]
+
 /-! ## Common clauses -/
 
 namespace Clause
