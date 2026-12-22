@@ -23,7 +23,8 @@ with its conditions in place (`Rel.push`):
   evaluated for any row it meets, and once without an outer row (`manyRowsAlone`, `subAlone`).
 
 **The theorem** (`Rel.fault_permitted`): for every such fault, the core permits a failure.
-`Holds.no_fault`: so an established verification excludes them all.
+`Holds.no_fault`: so where a statement is proved of a query there is none; `Closure.Holds.no_fault`:
+nor at any node of a pipeline.
 
 **What remains a trust statement**: that BigQuery computes nothing beyond the reference that
 can fail. Known to lie outside it, on purpose:
