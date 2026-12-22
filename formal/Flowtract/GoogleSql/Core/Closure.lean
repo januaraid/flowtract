@@ -318,11 +318,14 @@ where go : Views → Closure → List SizeKind
   | vs, (n, .view q) :: rest => go ((n, vs.plan q) :: vs) rest
   | vs, (_, .table q) :: rest => ((vs.plan q).push []).sizes ++ go vs rest
 
-/-- **The premise of one kind**: in no run does a size of this kind exceed INT64.
+/-- **The premise of one kind, about one run**: no size of this kind exceeds INT64 in it.
 
-意味: 環境についての前提。どの実行でも、その種類の大きさ（行数、行番号、長さ）が INT64 に収まること。 -/
-def SizeFits (E : RunWorld) (nodes : Closure) (target : String) (db : Database) (k : SizeKind) : Prop :=
-  ∀ st, Err.size k ∉ (run E nodes target st db).errs
+意味: 環境についての前提。その実行の中で、その種類の大きさ（行数、行番号、長さ）が INT64 に収まること。 -/
+def SizeFits (E : RunWorld) (nodes : Closure) (target : String) (db : Database) (st : Nat → Step) (k : SizeKind) : Prop :=
+  Err.size k ∉ (run E nodes target st db).errs
+
+instance {st : Nat → Step} {k : SizeKind} : Decidable (SizeFits E nodes target db st k) :=
+  inferInstanceAs (Decidable (Err.size k ∉ (run E nodes target st db).errs))
 
 theorem runNodes_sized : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database),
     Sized (sizes.go vs nodes) (runNodes E vs nodes st db).errs
@@ -359,12 +362,12 @@ in `sizes` no size at all is exceeded; a premise of another kind would say nothi
 
 **生成する前提は、必要なものだけである。** 挙げた種類の前提があれば、大きさのエラーはまったく起こらない。挙げて
 いない種類の前提は、いつも成り立つので、要らない。 -/
-theorem sizes_enough : (∀ k ∈ sizes nodes target, SizeFits E nodes target db k) ↔
-    ∀ st, NoSize (run E nodes target st db).errs :=
-  ⟨fun h st k hk => h k (run_sized st k hk) st hk, fun h k _ st hk => h st k hk⟩
+theorem sizes_enough {st : Nat → Step} : (∀ k ∈ sizes nodes target, SizeFits E nodes target db st k) ↔
+    NoSize (run E nodes target st db).errs :=
+  ⟨fun h k hk => h k (run_sized st k hk) hk, fun h k _ hk => h k hk⟩
 
-theorem sizeFits_of_not_mem {k : SizeKind} (h : k ∉ sizes nodes target) : SizeFits E nodes target db k :=
-  fun st hk => h (run_sized st k hk)
+theorem sizeFits_of_not_mem {st : Nat → Step} {k : SizeKind} (h : k ∉ sizes nodes target) : SizeFits E nodes target db st k :=
+  fun hk => h (run_sized st k hk)
 
 end
 
@@ -375,18 +378,51 @@ def Required (required : String → List Nat) (db : Database) : Prop :=
   ∀ n t, db n = some t → ∀ i ∈ required n, ∀ r ∈ t, r[i]? ≠ some none
 
 /-- **The goal of a requirement**: in every world that conforms to the declared contracts, for
-every content of the input tables with the declared schemas, under the stated premises and the
-generated premises about the environment, the pipeline runs normally and its target satisfies
-the statement.
+every content of the input tables with the declared schemas, under the stated premises, every
+run — whatever the engine chooses — in which the generated premises about the environment hold
+has no possible error, and its target satisfies the statement (`Goal.holds`).
+
+The premises about the environment speak about the run in question and not about all runs: they
+exclude no more than that run, and a counterexample is one run that a computation checks.
 
 意味: 1 つの要求の証明の対象。前提は 4 つの出どころに分かれる。契約（`Conforms`）、入力のスキーマ（`Fits` と
 `Required`）、作成者（`assume`）、環境（`SizeFits`）。
 
-変数: `D` は宣言されたスキーマと契約、`required` は REQUIRED の列、`assume` は作成者が書いた前提、`post` は要求。 -/
+変数: `D` は宣言されたスキーマと契約、`required` は REQUIRED の列、`assume` は作成者が書いた前提、`post` は要求、
+`st` は 1 回の実行でのエンジンの選択。 -/
 def Goal (D : Decls) (required : String → List Nat) (nodes : Closure) (target : String)
     (assume : RunWorld → Database → Prop) (post : RunWorld → Database → Table → Prop) : Prop :=
   ∀ (E : RunWorld) (db : Database), E.Conforms D.contracts → D.Fits db → Required required db → assume E db →
-    (∀ k ∈ sizes nodes target, SizeFits E nodes target db k) → Holds E nodes target db (post E db)
+    ∀ st, (∀ k ∈ sizes nodes target, SizeFits E nodes target db st k) →
+      (run E nodes target st db).errs = [] ∧ post E db (run E nodes target st db).rows
+
+section
+variable {D : Decls} {required : String → List Nat} {nodes : Closure} {target : String}
+  {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop}
+
+/-- **What a proved goal says about the permitted outcomes**: a successful run exists, no
+failure is permitted, and every permitted result satisfies the statement.
+
+**証明された要求について言えること。成功する実行があり、失敗する実行は許されず、許されるどの結果も要求を満たす。** -/
+theorem Goal.holds (h : Goal D required nodes target assume post) {E : RunWorld} {db : Database} (hE : E.Conforms D.contracts)
+    (hf : D.Fits db) (hr : Required required db) (ha : assume E db)
+    (hs : ∀ st, ∀ k ∈ sizes nodes target, SizeFits E nodes target db st k) : Holds E nodes target db (post E db) :=
+  holds_iff.2 fun st => h E db hE hf hr ha st (hs st)
+
+/-- **A counterexample refutes a goal**: one world that conforms, one content of the tables that
+meets the premises, one run in which the sizes fit and an error is possible or the statement
+fails. All but the first is a finite computation.
+
+**反例は 1 回の実行である。前提を満たす入力と、契約に従う世界と、エンジンの選択を挙げ、エラーが起こりうるか、要求が
+成り立たないことを、計算で確かめる。** -/
+theorem Goal.refuted (E : RunWorld) (db : Database) (st : Nat → Step) (hE : E.Conforms D.contracts)
+    (hf : D.Fits db) (hr : Required required db) (ha : assume E db) (hs : ∀ k ∈ sizes nodes target, SizeFits E nodes target db st k)
+    (bad : (run E nodes target st db).errs ≠ [] ∨ ¬ post E db (run E nodes target st db).rows) :
+    ¬ Goal D required nodes target assume post := fun h =>
+  let g := h E db hE hf hr ha st hs
+  bad.elim (fun b => b g.1) fun b => b g.2
+
+end
 
 /-- **A weaker contract only makes a goal harder.** Proved under contracts that promise less, a
 requirement holds under contracts that promise more.
