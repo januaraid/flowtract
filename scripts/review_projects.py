@@ -104,6 +104,10 @@ SAMPLES = {
     # of the other catalogs has them
     "sample-columns": ("columns", "【表示確認用の人工データ】SQL の出力の列が仕様と違い、Lean の原文を確認できない",
                        "実際の検証結果ではない。本物の保存結果の出力の列を仕様と違う名前に、原文を確認できた印を確認できない印に、手で書き換えた、画面の確認のための人工のデータ。架空のショップで、実在のデータや業務は無い。"),
+    # a result that rests on a contract, with premises of all four origins and a counterexample with assumed answers of
+    # external processing that rests on early evaluation: no committed result of the review projects has these together
+    "sample-contracts": ("contracts", "【表示確認用の人工データ】外部の処理の契約に頼る結果",
+                         "実際の検証結果ではない。本物の保存結果に、外部の処理の契約、実行環境の容量についての前提、仮定した外部の処理の答え、入れ子の型を手で書き加えた、画面の確認のための人工のデータ。架空のショップで、実在のデータや業務は無い。"),
 }
 # A difference with changed premises, output columns and input schemas, which the other comparisons do not have. The data is
 # what the generator gives for two fictional projects: shop-common, and a copy of it in which these texts are the older ones.
@@ -251,6 +255,40 @@ def mixed(cat):
         g["breakdown"] = dict(total(found), formalized=0)
 
 
+def contracted(cat, sr):
+    """What a result that rests on a contract has beside the others, in the form the report gives it (all artificial)."""
+    res, target = sr["result"], cat["status"]["targets"][0]
+    called, idle = "contract:ML.PREDICT with model flowtract-fixture.ml.churn", "contract:ML.GENERATE_TEXT with model flowtract-fixture.ml.writer"
+    texts = {"behaves": (ARTIFICIAL + "The external processing behaves as its contract says.", ARTIFICIAL + "外部の処理 ML.PREDICT は、契約に書いたとおりの行数と型の結果を返す。"),
+             "count": (ARTIFICIAL + "Every number of rows fits INT64.", ARTIFICIAL + "数えた行数は INT64 に収まる。"),
+             "rows": (ARTIFICIAL + "Shown only for empty input tables.", ARTIFICIAL + "前提が、行のある入力テーブルで成り立ちうることは、確認できていません。")}
+    sr["textsJa"] = (sr.get("textsJa") or []) + [list(x) for x in texts.values()]
+    digest = "sha256:" + "0" * 64
+    contract = {"kind": "contract", "origin": "externalContract", "name": called, "callee": {"function": "ML.PREDICT", "model": "flowtract-fixture.ml.churn"},
+                "constant": "Shop.Artificial.contracts", "position": 0, "digest": digest, "text": texts["behaves"][0]}
+    capacity = {"kind": "executionEnvironment", "origin": "executionEnvironment", "size": "count", "nodes": [res["target"]], "text": texts["count"][0]}
+    # a nested type in a declared schema
+    schema = next(q for q in res["outsidePremises"] if q["kind"] == "inputSchema")
+    schema["columns"].append({"name": "items", "mode": "REPEATED", "params": [], "collation": None, "type": {"kind": "STRUCT", "fields": [
+        {"name": "sku", "type": {"kind": "STRING"}, "mode": "REQUIRED"}, {"name": "tags", "type": {"kind": "ARRAY", "element": {"kind": "STRING"}}, "mode": "NULLABLE"}]}})
+    res["outsidePremises"] += [contract, capacity]
+    res["contracts"] = {"used": [called], "text": ARTIFICIAL, "notCalled": [{"name": idle, "position": 1, "digest": digest}]}
+    target["contracts"] = [called]
+    target["headlineJa"] = ARTIFICIAL + target["headlineJa"]
+    # the counterexample of the result: answers it assumes, and that it rests on early evaluation
+    found = next(e["counterexample"]["content"] for q in res["propositions"] + [res["normalExecution"]] for e in q["evidence"] if e.get("counterexample") and e["counterexample"].get("content"))
+    text, whole = {"type": "STRING", "value": "\"JP\" & <b>"}, {"type": "INT64", "value": "1"}
+    call = {"node": res["target"], "path": [0], "callee": contract["callee"], "constants": [{"type": "ARRAY", "value": [whole, None]}], "input": [[whole, text]]}
+    found["assumedAnswers"] = {"text": ARTIFICIAL, "answers": [
+        dict(call, answer={"kind": "rows", "rows": [[{"type": "STRUCT", "value": [whole, text]}, None]]}), dict(call, path=[1], answer={"kind": "failure", "rows": []})]}
+    found["days"] = [{"node": res["target"], "day": "2026-01-31"}]
+    found["evaluation"] = dict(found.get("evaluation") or {}, reference="earlyEvaluation", text=ARTIFICIAL)
+    for q in res["propositions"]:
+        for e in q["evidence"]:
+            if e.get("accepted"):
+                e["witnessRows"] = {"code": "onlyEmptyTables", "text": texts["rows"][0]}
+
+
 def compared(out, projects, dev, model):
     """The catalog of COMPARED: `catalog` run on a copy of shop-common and on its older form."""
     name, title, about = COMPARED
@@ -317,8 +355,9 @@ def rewrite(cat, target, name, value):
 def samples(catalogs, out):
     """The display samples: copies of the real catalog of the review project shop-tree in <catalogs> (made by `docs`), each
     with its `status` changed to an abnormal end of the run, written into <out> (a catalogs directory of their own)."""
-    src = Path(catalogs) / "shop-tree"
     for name, (run, title, about) in SAMPLES.items():
+        # the counterexample with a cause is the one of shop-runerror
+        src = Path(catalogs) / ("shop-runerror" if run == "contracts" else "shop-tree")
         target = Path(out) / name
         if target.exists():
             shutil.rmtree(target)
@@ -329,6 +368,13 @@ def samples(catalogs, out):
         cat["project"]["displaySample"] = True
         if run == "states":
             mixed(cat)
+            (target / "catalog.json").write_text(as_data(cat), encoding="utf-8", newline="\n")
+            print(name, run)
+            continue
+        if run == "contracts":
+            res = json.loads((target / "results.json").read_text(encoding="utf-8"))
+            contracted(cat, res[0])
+            rewrite(cat, target, "results.json", res)
             (target / "catalog.json").write_text(as_data(cat), encoding="utf-8", newline="\n")
             print(name, run)
             continue

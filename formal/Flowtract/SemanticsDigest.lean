@@ -2,7 +2,7 @@ import Flowtract.Extract
 import Flowtract.Translate
 import Flowtract.Verify
 import Flowtract.Verify.Certificate
-import Flowtract.Verify.Counterexample
+import Flowtract.Verify.Refutation
 
 /-!
 # Flowtract.SemanticsDigest — which semantics a verification was made under

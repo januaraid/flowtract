@@ -464,9 +464,16 @@ External obligations (not established by Lean):
     cannot be confirmed the source is reported as unconfirmed;
   - the Lean compiler and runtime that execute the definitions;
   - the serialization of the display model and its reading by the page (`Viewer.Bytes`: a Lean
-    definition; that it reads back what was written is not proved);
-  - that the page shows every part of the model: proved for the parts the conditions of REQ-51
-    name, compared with the data by `scripts/check_viewer.py` for the rest, as finite runs;
+    definition, not proved against the grammar of JSON; what the page's program writes as an answer
+    is proved to be JSON that reads back, `Viewer.EncodeSound`);
+  - that the page shows every part of the model: proved for the parts the conditions of REQ-51,
+    REQ-03, REQ-11 and REQ-53 about the screen name, compared with the data by `scripts/check_viewer.py`
+    for the rest, as finite runs. In sight means there: not inside a closed block and not marked hidden;
+    what style sheets do is not part of it;
+  - what the browser and the short program beside the module do: applying a change to the page, moving
+    to a place and giving it the focus, the window's title, keeping and returning what was open, and the
+    message that replaces the whole page when a computation or the application of a change fails (that
+    condition of REQ-51 has no proposition). `scripts/check_viewer.py` looks at them in one browser;
   - the concise notation of a statement: written by Lean's own pretty printer with the
     notation of the Lean distribution (no code of the project is run for it, so a
     notation the project defines is shown as a plain application). It is an aid to
