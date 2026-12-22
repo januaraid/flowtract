@@ -262,8 +262,12 @@ theorem contractsGoal.realizable (h : contractsGoal m all) : ∀ c ∈ (m.decls 
 **What an established verification proves of every proposition.** `as` are the assumptions of the
 proposition, `bs` those normal execution was proved under.
 
-変数: `ht` — どのノードの問い合わせにも型が付く。 `hd` — 契約の相手が互いに異なる。 `hc` — どの契約も満たせる。
-`hs` — すべての前提を同時に満たす実行がある -/
+仮定は、型が付くこと（`ht`）、契約の相手が互いに異なること（`hd`）、どの契約も満たせること（`hc`）、すべての前提を同時に満たす
+実行があること（`hs`）、正常実行の証明目標（`hr`）、事後条件の証明目標（`hp`）である。
+
+変数:
+* `as` — この要件の文に適用される前提。例: 注文 ID は重複しない
+* `bs` — 正常実行を証明した前提の全体。例: 注文 ID は重複しない、金額は 10 億以下である -/
 theorem established (ht : Closure.WellTyped (m.decls all) m.nodes) (hd : ((m.contractsOf all).map (·.callee)).Nodup)
     (hc : contractsGoal m all) (hs : satGoal m all bs) (hr : runGoal m all bs) (hsub : ∀ a ∈ as, a ∈ bs)
     (hp : postGoal m all rd as) :

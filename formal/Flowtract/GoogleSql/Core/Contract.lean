@@ -136,6 +136,9 @@ required. Every other clause has a default that says nothing.
 
 意味: 外部呼び出しについて、プロジェクトが宣言する契約。型のほかは、書かなければ何も約束しない。
 
+* `inputs` — 入力の表の列の名前。`form` の入力の型と同じ順に並べる。表を受け取る関数は列を名前で読むので、変換は、呼び出しに渡す表の
+  列の名前と順序がこれと一致することを確かめる。同じ型の 2 つの列が入れ替わったまま、契約が別の列について読まれることを防ぐ。中核の
+  意味には影響しない。
 * `rows` — 表関数の、1 回の呼び出しが返す行数の範囲。
 * `same` — 引数が同じなら結果も同じこと。書かなければ、同じ引数でも結果は変わりうる。
 * `allows` — 引数に対して返りうる結果。書かなければ、型の合うどんな値も（NULL も）返りうる。
@@ -144,6 +147,7 @@ structure Contract where
   callee : Callee
   form : Form
   consts : List SqlType := []
+  inputs : List String := []
   rows : RowCount := {}
   same : Option Same := none
   allows : Args → Table → Prop := fun _ _ => True

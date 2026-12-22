@@ -485,8 +485,13 @@ exclude no more than that run, and a counterexample is one run that a computatio
 意味: 1 つの要求の証明の対象。前提は 4 つの出どころに分かれる。契約（`Conforms`）、入力のスキーマ（`Fits` と
 `Required`）、作成者（`assume`）、環境（`SizeFits`）。
 
-変数: `D` は宣言されたスキーマと契約、`required` は REQUIRED の列、`assume` は作成者が書いた前提、`post` は要求、
-`st` は 1 回の実行でのエンジンの選択。 -/
+変数:
+* `D` — 宣言されたスキーマと契約。例: 表 `customers` の列の型と、`ML.PREDICT` の契約
+* `required` — 表ごとの、REQUIRED と宣言された列の位置。例: `customers` の 0 番目
+* `nodes` — パイプラインの閉包。例: `scores` を作る 1 つのノード
+* `target` — 対象の名前。例: `scores`
+* `assume` — 作成者が書いた前提。例: 顧客 ID は重複しない
+* `post` — 要求。例: どの顧客も 1 回ずつ現れる -/
 def Goal (D : Decls) (required : String → List Nat) (nodes : Closure) (target : String)
     (assume : RunWorld → Database → Prop) (post : RunWorld → Database → Table → Prop) : Prop :=
   ∀ (E : RunWorld) (db : Database), E.Conforms D.contracts → D.Fits db → Required required db → assume E db →

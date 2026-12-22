@@ -22,6 +22,7 @@ def nul : Value := none
 def arr (xs : List Value) : Value := some (.arr xs)
 def fl (x : Float.Model) : Value := some (.float x)
 def nan : Float.Model := .div (.ofInt 0) (.ofInt 0)
+def negZero : Float.Model := .neg (.ofInt 0)
 def app (f : Fn) (vs : List Value) : EDen := .call (f.app env) (vs.map .pure)
 def err (e : Err) : EDen := ⟨none, false, [e]⟩
 
@@ -58,6 +59,13 @@ example : app .lt [i 1, i 2] = .pure (b true) ∧ app .lt [i 2, i 1] = .pure (b 
 /-- Texts by code points; FALSE before TRUE. -/
 example : app .lt [s "a", s "B"] = .pure (b false) ∧ app .lt [s "ab", s "abc"] = .pure (b true) ∧
     app .lt [b false, b true] = .pure (b true) := by decide
+example : app .le [b false, b true] = .pure (b true) ∧ app .le [b true, b false] = .pure (b false) ∧
+    app .le [s "a", s "b"] = .pure (b true) ∧ app .le [s "b", s "a"] = .pure (b false) ∧
+    app .le [s "a", s "a"] = .pure (b true) := by decide
+/-- The two zeros are equal; `<=` holds of equal numbers. -/
+example : app .eq [fl (.ofInt 0), fl negZero] = .pure (b true) ∧ app .le [fl (.ofInt 0), fl negZero] = .pure (b true) ∧
+    app .lt [fl negZero, fl (.ofInt 0)] = .pure (b false) ∧ app .le [fl (.ofInt 1), fl (.ofInt 1)] = .pure (b true) ∧
+    app .le [fl (.ofInt 2), fl (.ofInt 1)] = .pure (b false) := by decide
 /-- NULL equals nothing; NaN equals and precedes nothing. -/
 example : app .eq [nul, nul] = .pure nul ∧ app .eq [i 1, i 1] = .pure (b true) ∧ app .eq [fl nan, fl nan] = .pure (b false) ∧
     app .lt [fl nan, fl (.ofInt 0)] = .pure (b false) := by decide
@@ -146,5 +154,14 @@ example : rows [[nul]] (.apply .exists 1 t t) = [[nul, b true]] ∧
 /-- STRING_AGG and ARRAY_AGG in an order. -/
 example : rows [[s "b"], [nul], [s "a"]] (.agg [] [⟨.stringAgg "," none [⟨false⟩], [.col 0, .col 0]⟩] t) = [[s "a,b"]] ∧
     rows [[i 1], [i 3], [i 2]] (.agg [] [⟨.arrayAggBy (some 2) [⟨true⟩], [.col 0, .col 0]⟩] t) = [[arr [i 3, i 2]]] := by decide
+/-- LIMIT counts the values STRING_AGG joins, without the NULLs; ARRAY_AGG counts the NULLs too. -/
+example : rows [[nul, i 1], [s "a", i 2], [s "b", i 3], [s "c", i 4]]
+      (.agg [] [⟨.stringAgg "," (some 2) [⟨false⟩], [.col 0, .col 1]⟩, ⟨.arrayAggBy (some 2) [⟨false⟩], [.col 0, .col 1]⟩] t) =
+    [[s "a,b", arr [nul, s "a"]]] := by decide
+/-- The two zeros are one value in an order: the next key decides. -/
+example : rows [[fl (.ofInt 0), i 2], [fl negZero, i 1]]
+      (.agg [] [⟨.arrayAggBy none [⟨false⟩, ⟨false⟩], [.col 1, .col 0, .col 1]⟩] t) = [[arr [i 1, i 2]]] ∧
+    rows [[fl negZero, i 2], [fl (.ofInt 0), i 1]]
+      (.agg [] [⟨.arrayAggBy none [⟨false⟩, ⟨false⟩], [.col 1, .col 0, .col 1]⟩] t) = [[arr [i 1, i 2]]] := by decide
 
 end Flowtract.GoogleSql.Core.Cases.Functions

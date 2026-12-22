@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Core.Early
+import Flowtract.GoogleSql.Core.Tables
 import Flowtract.GoogleSql.Core.Together
 
 /-!
@@ -10,7 +11,10 @@ one another; and the meaning of a plan is the meaning in BigQuery only if the pl
 (grouping FLOAT64, for example, is refused by type and would be computed wrongly).
 `Closure.Established` has the four parts:
 
-* `typed` — every query has a type, and it is the declared one of its node (computed);
+* `typed` — the closure is in order: every node has a name of its own that is no input table, every
+  query has a type, and it is the declared one of its node (computed). So every query reads inputs
+  and earlier nodes only (`WellTyped.reads`), and nothing a premise says about a table the
+  pipeline writes has an effect (`Goal.inputs_only`);
 * `declared` — the contracts have different callees, and each can be satisfied;
 * `witness` — **one** world, **one** content of the tables and **one** run meet all premises
   together: contracts, schemas, REQUIRED, the author's, and the sizes;
@@ -72,10 +76,111 @@ def typed (D : Decls) : Views → Closure → Bool
   | vs, (n, .view q cols) :: rest => decide ((vs.plan q).type? D [] = some cols) && typed D ((n, vs.plan q) :: vs) rest
   | vs, (n, .table q cols) :: rest => decide ((vs.plan q).type? D [] = some cols) && typed (D.set n cols) vs rest
 
-/-- 意味: 閉包の形が整っていること。ノードの名前が互いに異なり、どの問い合わせにも、書かれたとおりの型が付く。 -/
-def WellTyped (D : Decls) (nodes : Closure) : Prop := (nodes.map (·.1)).Nodup ∧ typed D [] nodes = true
+/-- 意味: 閉包の形が整っていること。
+* `names` — ノードの名前が互いに異なる。
+* `inputs` — どのノードの名前も、宣言された入力テーブルの名前ではない。パイプラインが自分で作るテーブルを、入力として
+  前提に置くことはできない。
+* `types` — どの問い合わせにも、書かれたとおりの型が付く。読めるのは、入力テーブルと、前のノードだけである。
+* `columns` — どの列の型も、BigQuery にある型である。 -/
+structure WellTyped (D : Decls) (nodes : Closure) : Prop where
+  names : (nodes.map (·.1)).Nodup
+  inputs : ∀ n ∈ nodes.map (·.1), D.tables n = none
+  types : typed D [] nodes = true
+  columns : ∀ x ∈ nodes, x.2.cols.all SqlType.exists = true
 
-instance {D : Decls} {nodes : Closure} : Decidable (WellTyped D nodes) := inferInstanceAs (Decidable (_ ∧ _))
+instance {D : Decls} {nodes : Closure} : Decidable (WellTyped D nodes) :=
+  decidable_of_iff ((nodes.map (·.1)).Nodup ∧ (∀ n ∈ nodes.map (·.1), D.tables n = none) ∧ typed D [] nodes = true ∧
+    ∀ x ∈ nodes, x.2.cols.all SqlType.exists = true) ⟨fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2⟩, fun h => ⟨h.1, h.2, h.3, h.4⟩⟩
+
+/-! ## Every query reads inputs and earlier nodes only -/
+
+/-- **A query that has a type reads declared tables only.** -/
+theorem _root_.Flowtract.GoogleSql.Core.Rel.type_tables {D : Decls} (q : Rel) : ∀ {os ts : List SqlType}, q.type? D os = some ts →
+    ∀ n ∈ q.tables, (D.tables n).isSome := by
+  induction q with
+  | scan n => intro os ts h m hm; simp only [Rel.tables, List.mem_singleton] at hm; simp [hm, show D.tables n = some ts from h]
+  | values => intro _ _ _ m hm; simp [Rel.tables] at hm
+  | join k wl wr on l r ihl ihr | union l r ihl ihr =>
+    intro os ts h m hm
+    unfold Rel.type? at h
+    split at h
+    · rename_i h1 h2
+      rcases List.mem_append.1 hm with hm | hm
+      · exact ihl h1 m hm
+      · exact ihr h2 m hm
+    · cases h
+  | apply k n sub q ihs ih =>
+    intro os ts h m hm
+    unfold Rel.type? at h
+    split at h
+    · rename_i us h1
+      rcases List.mem_append.1 hm with ha | ha
+      · split at h
+        · split at h
+          · rename_i h2; exact ihs h2 m ha
+          · rename_i h2; exact ihs h2 m ha
+          · cases h
+        · cases h
+      · exact ih h1 m ha
+    · cases h
+  | _ =>
+    rename_i ih
+    intro os ts h m hm
+    unfold Rel.type? at h
+    split at h
+    · rename_i h1
+      first | exact ih h1 m hm | (rename_i h2; exact ih h2 m hm)
+    · cases h
+
+theorem typed_reads : ∀ (nodes : Closure) {D : Decls} {S : String → Prop} {vs : Views}, (∀ n, (D.tables n).isSome → S n) →
+    typed D vs nodes = true → Reads S vs nodes
+  | [], _, _, _, _, _ => trivial
+  | (n, .view q cols) :: rest, D, S, vs, hS, h => by
+    simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact ⟨fun m hm => hS m (Rel.type_tables _ h.1 m hm), typed_reads rest hS h.2⟩
+  | (n, .table q cols) :: rest, D, S, vs, hS, h => by
+    simp only [typed, Bool.and_eq_true, decide_eq_true_eq] at h
+    refine ⟨fun m hm => hS m (Rel.type_tables _ h.1 m hm), typed_reads rest (fun m hm => ?_) h.2⟩
+    by_cases he : m = n
+    · exact .inr he
+    · exact .inl (hS m (by simpa [Decls.set, he] using hm))
+
+/-- 題名: 形の整った閉包では、どのノードも、宣言された入力テーブルか、前のノードが作るテーブルだけを読む
+
+**A closure in order reads inputs and earlier nodes only.** -/
+theorem WellTyped.reads {D : Decls} {nodes : Closure} (h : WellTyped D nodes) :
+    Reads (fun n => (D.tables n).isSome) [] nodes := typed_reads nodes (fun _ => id) h.types
+
+/-- 題名: 形の整った閉包の実行の結果は、宣言された入力テーブルの内容だけで決まる
+
+**What the pipeline writes has no content before the run that matters.** `db'` may differ from `db`
+at every table that is no declared input, those of the nodes included. -/
+theorem WellTyped.run_inputs {D : Decls} {nodes : Closure} (h : WellTyped D nodes) {E : RunWorld} {target : String}
+    {st : Nat → Step} {db db' : Database} (hd : ∀ n, (D.tables n).isSome → db n = db' n)
+    (he : (run E nodes target st db).errs = []) : run E nodes target st db' = run E nodes target st db :=
+  run_congr h.reads hd he
+
+/-- 題名: パイプラインが自分で作るテーブルについての前提は、証明の対象を弱めない
+
+**A premise about a table that is no declared input gains nothing.** From a goal proved under
+`assume` the goal follows for every input that agrees, at the declared inputs, with one that meets
+`assume`. In particular a premise about a table a node writes excludes no run: `inputs` says that
+such a table is no declared input.
+
+変数:
+* `assume` — 作成者の前提。宣言されていないテーブルについて述べていてもよい。例: `raw.orders` の注文 ID は重複しない
+* `post` — 要件の文。例: 結果の金額は正である -/
+theorem Goal.inputs_only {D : Decls} {nodes : Closure} {required : String → List Nat} {target : String}
+    {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop} (hw : WellTyped D nodes)
+    (hg : Goal D required nodes target assume post) :
+    ∀ (E : RunWorld) (db db' : Database), E.Conforms D.contracts → D.Fits db → Required required db → assume E db →
+      (∀ n, (D.tables n).isSome → db n = db' n) → ∀ st,
+      (∀ k ∈ sizes nodes target, SizeFits E nodes target db' st k) →
+      (run E nodes target st db').errs = [] ∧ post E db (run E nodes target st db').rows := by
+  intro E db db' hE hf hr ha hd st hs
+  obtain ⟨h1, h2⟩ := hg E db hE hf hr ha st fun k hk => sizeFits_congr hw.reads hd (hs k hk)
+  rw [hw.run_inputs hd h1]
+  exact ⟨h1, h2⟩
 
 section
 variable {E : RunWorld} {D : Decls} {n target : String} {db : Database} {vs : Views} {q : Rel} {cols : List SqlType}
@@ -107,7 +212,7 @@ theorem runNodes_other : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) 
 **Every table a run stores was written by the rule** (`Row.write`): writing it again changes
 nothing and does not fail.
 
-変数: `hn` — ノードの名前が互いに異なる。 `ok` — 実行が成功した -/
+仮定は、ノードの名前が互いに異なること（`hn`）と、実行が成功したこと（`ok`）である。 -/
 theorem runNodes_stored : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database), (nodes.map (·.1)).Nodup →
     (runNodes E vs nodes st db).ok = true → ∀ n q cols, (n, Node.table q cols) ∈ nodes →
     ∃ t, (runNodes E vs nodes st db).db n = some t ∧ ∀ r ∈ t, r.write cols = some r

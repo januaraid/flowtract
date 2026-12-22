@@ -99,6 +99,46 @@ theorem views_tables {S : String → Prop} {plan : Rel} : ∀ (nodes : Closure) 
       exact hp ▸ hr.1
     · exact hv m p (by simpa [List.lookup_cons, beq_eq_false_iff_ne.2 hm] using hp)
 
+/-- **A run depends on the tables the pipeline reads only**: the same rows, success and errors.
+
+パイプラインが読むテーブルの内容が同じなら、同じ選択をした実行は、行も、成功したかどうかも、起こりうる
+エラーも同じである。 -/
+theorem runNodes_congr : ∀ (nodes : Closure) {S : String → Prop} {vs : Views} {st : Nat → Step} {db db' : Database},
+    Reads S vs nodes → (∀ n, S n → db n = db' n) →
+    (runNodes E vs nodes st db).ok = (runNodes E vs nodes st db').ok ∧
+    (runNodes E vs nodes st db).errs = (runNodes E vs nodes st db').errs ∧
+    ((runNodes E vs nodes st db).ok = true → ∀ n, S n ∨ (∃ x ∈ nodes, x.1 = n ∧ x.2.isView = false) →
+      (runNodes E vs nodes st db).db n = (runNodes E vs nodes st db').db n)
+  | [], _, _, _, _, _, _, hd => ⟨rfl, rfl, fun _ n hn => hd n (by simpa using hn)⟩
+  | (n, .view q _) :: rest, _, _, _, _, _, hr, hd => by
+    obtain ⟨h1, h2, h3⟩ := runNodes_congr rest hr.2 hd
+    refine ⟨h1, h2, fun ok m hm => h3 ok m ?_⟩
+    rcases hm with hm | ⟨x, hx, he, hv⟩
+    · exact .inl hm
+    · rcases List.mem_cons.1 hx with rfl | hx
+      · cases hv
+      · exact .inr ⟨x, hx, he, hv⟩
+  | (n, .table q cols) :: rest, S, vs, st, db, db', hr, hd => by
+    have he : (vs.plan q).answer cols (E.at n) db (st 0).choice n = (vs.plan q).answer cols (E.at n) db' (st 0).choice n :=
+      Rel.answer_congr (cols := cols) (Rel.run_tables (E.at n) (vs.plan q) (fun m hm => hd m (hr.1 m hm)) (st 0).choice n)
+    unfold runNodes
+    simp only [he]
+    split
+    · rename_i hok
+      obtain ⟨h1, h2, h3⟩ := runNodes_congr rest (st := fun i => st (i + 1))
+        (db := db.set n ((st 0).stored.run ((vs.plan q).answer cols (E.at n) db' (st 0).choice n).rows))
+        (db' := db'.set n ((st 0).stored.run ((vs.plan q).answer cols (E.at n) db' (st 0).choice n).rows)) hr.2 fun m hm => by
+          by_cases hmn : m = n
+          · simp [Database.set, hmn]
+          · simpa [Database.set, hmn] using hd m (hm.resolve_right hmn)
+      refine ⟨h1, by rw [h2], fun ok m hm => h3 ok m ?_⟩
+      rcases hm with hm | ⟨x, hx, he, hv⟩
+      · exact .inl (.inl hm)
+      · rcases List.mem_cons.1 hx with rfl | hx
+        · exact .inl (.inr he.symm)
+        · exact .inr ⟨x, hx, he, hv⟩
+    · exact ⟨rfl, rfl, nofun⟩
+
 /-- 題名: パイプラインが読むテーブルの内容が同じ 2 つの入力では、検証が成立することは同じである
 
 **The verification depends on the tables the pipeline reads only.**
@@ -130,6 +170,69 @@ theorem holds_tables {nodes : Closure} {S : String → Prop} {db db' : Database}
         exact ⟨x, hx, hn⟩
       | false => exact absurd (holds_iff.1 h fun _ => {}).1 (by simp [run, hv, ht, noRun])
   exact ⟨key hd, key fun n hn => (hd n hn).symm⟩
+
+/-- **The rows of the target, success and errors of a run depend on the tables read only**, where
+the run succeeds; a failure stays a failure with the same errors.
+
+**パイプラインが読むテーブルの内容が同じ 2 つの入力では、同じ選択をした実行のエラーは同じで、エラーが無ければ結果の行も
+同じである。** -/
+theorem run_congr {nodes : Closure} {S : String → Prop} {st : Nat → Step} {db db' : Database} (hr : Reads S [] nodes)
+    (hd : ∀ n, S n → db n = db' n) (he : (run E nodes target st db).errs = []) :
+    run E nodes target st db' = run E nodes target st db := by
+  unfold run at he ⊢
+  split
+  · split
+    · rename_i hv _ q hq
+      rw [Rel.answer_congr (cols := nodes.colsOf target)
+        (Rel.run_tables (E.at target) q (fun m hm => hd m (views_tables nodes hv hr nofun hq m hm)) (st 0).choice target)]
+    · rfl
+  · rename_i hv
+    simp only [hv, Bool.false_eq_true, ↓reduceIte] at he
+    split
+    · rename_i ht
+      simp only [ht, ↓reduceIte] at he
+      obtain ⟨h1, h2, h3⟩ := runNodes_congr (E := E) nodes (st := st) hr hd
+      have hs : (runNodes E [] nodes st db).errs = [] := by
+        split at he
+        · exact he
+        · cases he
+      have hm : S target ∨ ∃ x ∈ nodes, x.1 = target ∧ x.2.isView = false := by
+        obtain ⟨x, hx, hn⟩ := List.any_eq_true.1 ht
+        simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_eq_eq_not, Bool.not_true] at hn
+        exact .inr ⟨x, hx, hn⟩
+      simp only [← h3 (runNodes_good nodes [] st db hs) target hm, ← h1, ← h2]
+    · rfl
+
+/-- The sizes such runs measure are the same as well, whether they succeed or not. -/
+theorem sizeFits_congr {nodes : Closure} {S : String → Prop} {st : Nat → Step} {db db' : Database} {k : SizeKind}
+    (hr : Reads S [] nodes) (hd : ∀ n, S n → db n = db' n) (h : SizeFits E nodes target db' st k) :
+    SizeFits E nodes target db st k := by
+  unfold SizeFits run at *
+  split
+  · rename_i hv
+    simp only [hv, ↓reduceIte] at h
+    split
+    · rename_i q hq
+      simp only [hq] at h
+      rwa [Rel.answer_congr (cols := nodes.colsOf target)
+        (Rel.run_tables (E.at target) q (fun m hm => hd m (views_tables nodes hv hr nofun hq m hm)) (st 0).choice target)]
+    · simp [noRun]
+  · rename_i hv
+    simp only [hv, Bool.false_eq_true, ↓reduceIte] at h
+    split
+    · rename_i ht
+      simp only [ht, ↓reduceIte] at h
+      have h2 := (runNodes_congr (E := E) nodes (st := st) hr hd).2.1
+      have h' : Err.size k ∉ (runNodes E [] nodes st db').errs := by
+        split at h
+        · exact h
+        · exact fun hk => h (List.mem_cons_of_mem _ hk)
+      rw [← h2] at h'
+      dsimp only
+      split
+      · exact h'
+      · simpa using h'
+    · simp [noRun]
 
 end Closure
 

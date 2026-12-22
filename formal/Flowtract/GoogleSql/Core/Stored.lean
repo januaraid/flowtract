@@ -59,6 +59,20 @@ def SqlType.allStoredAsIs : List (String × SqlType) → Bool
   | (_, t) :: fs => t.storedAsIs && SqlType.allStoredAsIs fs
 end
 
+mutual
+/-- 意味: BigQuery にある型であること。`ARRAY` の要素に `ARRAY` を直接置くことはできない（`STRUCT` をはさめば置ける）。
+
+例: `ARRAY<INT64>` と `ARRAY<STRUCT<xs ARRAY<INT64>>>` は在り、`ARRAY<ARRAY<INT64>>` は無い。 -/
+def SqlType.exists : SqlType → Bool
+  | .array (.array _) => false
+  | .array t => t.exists
+  | .struct fs => SqlType.allExist fs
+  | _ => true
+def SqlType.allExist : List (String × SqlType) → Bool
+  | [] => true
+  | (_, t) :: fs => t.exists && SqlType.allExist fs
+end
+
 theorem SqlType.allStoredAsIs_all : ∀ fs : List (String × SqlType),
     SqlType.allStoredAsIs fs = (fs.map (·.2)).all SqlType.storedAsIs
   | [] => rfl
@@ -263,7 +277,9 @@ theorem Datum.writeFields_at : ∀ {xs ys : List (Option Datum)} {ts : List SqlT
 **An array column of a row of a table is an array, and has no NULL element.** For proofs that
 read a repeated column of an input table.
 
-変数: `i` — 列の位置。 `t` — 要素の型。 `xs` — その行の配列の要素 -/
+変数:
+* `i` — 列の位置。例: 2
+* `t` — 要素の型。例: INT64 -/
 theorem Row.Stored.array {r : Row} {ts : List SqlType} (h : r.Stored ts) {i : Nat} {t : SqlType}
     (ht : ts[i]? = some (.array t)) : ∃ xs, r[i]? = some (some (.arr xs)) ∧ none ∉ xs := by
   obtain ⟨v, hv, hty⟩ := h.typed.get ht

@@ -41,7 +41,9 @@ can fail. Known to lie outside it, on purpose:
   failure was seen in three shapes (finite as well);
 * more than one row of a scalar subquery over an outer table without any row, if the subquery
   uses the outer row only in its SELECT list (`(SELECT a.x + b.y FROM b) FROM a`). A subquery
-  with a condition on the outer row was seen not to fail there.
+  with a condition on the outer row was seen not to fail there;
+* two rows of a scalar subquery with an equal key that no outer row asks for, while the outer
+  table has rows. No failure was seen, on small tables and with 200,000 rows (finite as well).
 -/
 
 namespace Flowtract.GoogleSql.Core

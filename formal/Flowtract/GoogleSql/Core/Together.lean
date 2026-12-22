@@ -269,7 +269,9 @@ to all contracts, and with the empty input tables every generated premise holds,
 **満たせる契約を、呼び出しの相手ごとに 1 つ宣言し、計算 `calm` が成り立つなら、契約、スキーマ、REQUIRED、大きさの
 前提をすべて満たす世界と入力がある。** 作成者が書いた前提 `assume` については、何も言わない。
 
-変数: `env` は環境（日付）、`E` は世界。 -/
+変数:
+* `env` — どのノードの環境にも使う日付。例: 2026-12-22
+* `E` — すべての前提を満たす世界。例: 契約が許す答えを 1 つずつ選んだ世界 -/
 theorem premises_together {D : Decls} {nodes : Closure} {target : String} (env : Env) (hn : (D.contracts.map (·.callee)).Nodup)
     (hr : ∀ c ∈ D.contracts, c.Realizable) (hc : nodes.calm (fun n => (D.tables n).isSome) target = true) :
     ∃ E : RunWorld, (∀ n, E.day n = env) ∧ E.Conforms D.contracts ∧ D.Fits (emptyInputs D) ∧

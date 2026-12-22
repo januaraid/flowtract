@@ -26,6 +26,7 @@ def one : Float.Model := .ofInt 1
 def scoring : Contract where
   callee := predict
   form := .rowwise [.int64, .int64] [("score", .float64)]
+  inputs := ["customer_id", "visits"]
   rows := { min := 1, max := some 1 }
   allows := Clause.eachRow fun r => Clause.notNull 0 r ∧ Clause.floatBetween 0 zero one r
   fails := Clause.anyNull [1]
