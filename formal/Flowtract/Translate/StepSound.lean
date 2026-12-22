@@ -152,23 +152,12 @@ structure NodeFacts (ds : Descriptors) (rs : List Response) (f : Fixed) (env : G
   called : ∀ n ∈ x.node.declaredDeps, n ∈ f.external → ∃ c ∈ d.calls, c.fn = n ∨ c.model = some n
   columns : d.columns = d.stmt.output.map (·.1)
 
-theorem mapM_length {α β ε : Type} {f : α → Except ε β} : ∀ {l : List α} {r : List β}, l.mapM f = .ok r → r.length = l.length
-  | [], _, h => by cases h; rfl
-  | a :: l, r, h => by
-    rw [List.mapM_cons] at h
-    cases h1 : f a with
-    | error e => rw [h1] at h; cases h
-    | ok b =>
-      cases h2 : l.mapM f with
-      | error e => rw [h1, h2] at h; cases h
-      | ok bs => rw [h1, h2] at h; cases h; simp [mapM_length h2]
-
 /-- The names and types of the converted columns are those of the output of the tree. -/
 theorem conv_columns {s : GoogleSql.Tree.Stmt} {D : GoogleSql.Tree.Decls} {cols r} (h : s.conv D = .ok (cols, r)) :
     cols.map (·.1) = s.output.map (·.1) ∧ s.output.mapM (fun c => GoogleSql.Tree.sqlType c.2.type) = .ok (cols.map (·.2)) := by
   simp only [GoogleSql.Tree.Stmt.conv, GoogleSql.Tree.bind_ok] at h
   obtain ⟨q, -, ts, h2, ps, -, h⟩ := h
-  have hl := mapM_length h2
+  have hl := mapM_length _ _ _ h2
   generalize (if ps = List.range q.cols.length then q.rel else GoogleSql.Core.Rel.project (ps.map .col) q.rel) = r' at h
   split at h
   · cases h
