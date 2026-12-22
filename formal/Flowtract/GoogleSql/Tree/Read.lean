@@ -1,0 +1,805 @@
+import Flowtract.GoogleSql.Tree.Syntax
+
+/-!
+# Flowtract.GoogleSql.Tree.Read — from the analyzer's answer to the tree
+
+`read env m` reads the decoded answer of the analyzer into a `Stmt`, or gives **every** reason
+why it cannot. The rules below are the whole table of what is accepted: node kinds, fields, values.
+What a name or a type needs in order to be usable is asked of `env` (`Env`), so that the table itself
+knows neither the function registry nor the contracts of a project.
+
+* `read_written`: an accepted answer is what `answerRule.write` writes from the tree, up to fields
+  that hold their default (`defaults`).
+* `read_determines`: two answers that are read as the same tree differ in such fields only.
+
+The reader checks what the answer says about itself inside one node (the type of a reference is the
+type of its column, the types of a signature are those of the arguments). That every occurrence of a
+column agrees with its definition is checked by the conversion, which knows the scopes.
+-/
+
+namespace Flowtract.GoogleSql.Tree
+
+open Flowtract.Proto (Msg Val)
+
+/-- 意味: 関数が呼ばれ方。行ごと、集約、窓、テーブル関数。 -/
+inductive CallKind where
+  | scalar
+  | aggregate
+  | window
+  | table
+  deriving DecidableEq, Repr
+
+/-- 意味: 読み取りが木の外に尋ねること。どの答えも、断る理由の並び（使えるなら空）。
+
+* `call` — この呼ばれ方の、この名前とシグネチャの関数に、意味か契約があるか。
+* `type` — この型の値を扱えるか。
+* `foldedCasts` — 型が明示された定数を受け入れてよいか（`literalRule` を参照）。 -/
+structure Env where
+  call : CallKind → String → Sig → List ReadRefusal
+  type : Ty → Bool
+  foldedCasts : Bool
+
+/-! ## Small parts -/
+
+/-- A choice with one kind. -/
+def oneArm {β : Type} [Erase β] [Plain β] (t name : String) (r : Rule Msg β)
+    (nd : without ("googlesql." ++ t) = true := by decide) : Rule Msg β :=
+  choice t [⟨name, r⟩] (fun _ => name) (fun _ => []) nd
+
+/-- The name of a type kind without its prefix (`TYPE_TIMESTAMP` is `TIMESTAMP`). -/
+def stripKind (k : String) : Option String :=
+  if "TYPE_".toList.isPrefixOf k.toList then some (String.ofList (k.toList.drop 5)) else none
+
+/-- A kind name that `stripKind` accepts is `TYPE_` followed by the result. -/
+theorem stripKind_some {k s : String} (h : stripKind k = some s) : "TYPE_" ++ s = k := by
+  unfold stripKind at h
+  split at h
+  · rename_i hp
+    cases Option.some.inj h
+    obtain ⟨t, ht⟩ := List.isPrefixOf_iff_prefix.mp hp
+    have : k.toList.drop 5 = t := by rw [← ht]; rfl
+    rw [this]
+    apply String.toList_inj.mp
+    simp [← ht]
+  · cases h
+
+/-- The parts of a type: kind, element type, fields, enum. -/
+abbrev TyData := String × Option Ty × Option (List (String × Ty)) × Option (String × String)
+
+/-- 意味: 型の部品から型を作る。種類の名前と、書かれている中身が合わなければ不整合。 -/
+def tyOf : TyData → V Ty
+  | (k, some e, none, none) =>
+    if k = "TYPE_ARRAY" then .ok (.array e) else refuse (.inconsistent "TypeProto" "not an array")
+  | (k, none, some fs, none) =>
+    if k = "TYPE_STRUCT" then .ok (.struct fs) else refuse (.inconsistent "TypeProto" "not a struct")
+  | (k, none, none, some (n, f)) =>
+    if k = "TYPE_ENUM" then .ok (.enum n f) else refuse (.inconsistent "TypeProto" "not an enum")
+  | (k, none, none, none) =>
+    match stripKind k with
+    | some s => .ok (.simple s)
+    | none => refuse (.inconsistent "TypeProto" ("the kind " ++ k))
+  | _ => refuse (.inconsistent "TypeProto" "more than one content")
+
+/-- The parts of a type, written back. -/
+def tyBack : Ty → TyData
+  | .simple s => ("TYPE_" ++ s, none, none, none)
+  | .array e => ("TYPE_ARRAY", some e, none, none)
+  | .struct fs => ("TYPE_STRUCT", none, some fs, none)
+  | .enum n f => ("TYPE_ENUM", none, none, some (n, f))
+
+theorem tyOf_back (d : TyData) (t : Ty) (h : tyOf d = .ok t) : tyBack t = d := by
+  unfold tyOf at h
+  split at h
+  · split at h <;> cases h; simp_all [tyBack]
+  · split at h <;> cases h; simp_all [tyBack]
+  · split at h <;> cases h; simp_all [tyBack]
+  · split at h
+    · rename_i hs
+      cases h
+      simp [tyBack, stripKind_some hs]
+    · cases h
+  · cases h
+
+/-- A rule that refuses everything: messages nested deeper than any decoded message. -/
+def tooDeep {β : Type} [Erase β] : Rule Msg β where
+  parse m := refuse (.inconsistent m.type "nested too deeply")
+  write _ := default
+  sound _ _ h := by cases h
+
+/-- 意味: 型（`TypeProto`）の規則。 -/
+def tyRule : Nat → Rule Msg Ty
+  | 0 => tooDeep
+  | n + 1 =>
+    (message "TypeProto"
+      (fEnum _ "type_kind" **
+        fMsg? _ "array_type" (message "ArrayTypeProto" (fMsg _ "element_type" (tyRule n))) **
+        fMsg? _ "struct_type" (message "StructTypeProto" (fMsgs _ "field"
+          (message "StructFieldProto" (fStr _ "field_name" ** fMsg _ "field_type" (tyRule n))))) **
+        fMsg? _ "enum_type" (message "EnumTypeProto"
+          (fStr _ "enum_name" ** fStr _ "enum_file_name")))).comp
+      (Rule.build tyOf tyBack tyOf_back)
+
+/-- The rule for a type at any depth a decoded message can have. -/
+def ty : Rule Msg Ty := tyRule Proto.maxDepth
+
+/-- 意味: 列（`ResolvedColumnProto`）の規則。 -/
+def colRule : Rule Msg Col :=
+  (message "ResolvedColumnProto"
+    (fNat _ "column_id" ** fText _ "table_name" ** fStr _ "name" ** fMsg _ "type" ty **
+      fOnly _ "annotation_map" (emptyMsg "AnnotationMapProto"))).comp
+    (Rule.iso (fun (i, tb, n, t, _) => (⟨i, tb, n, t⟩ : Col))
+      (fun c => (c.id, c.table, c.name, c.type, ())) fun _ => rfl)
+
+/-- 意味: 式に共通の部分（`ResolvedExprProto`）の規則。結果は式の型。 -/
+def exprBase : Rule Msg Ty :=
+  (message "ResolvedExprProto"
+    (fMsg _ "type" ty ** fOnly _ "type_annotation_map" (emptyMsg "AnnotationMapProto"))).comp
+    (Rule.iso (·.1) (fun t => (t, ())) fun _ => rfl)
+
+/-- 意味: 計算した値の型を扱えることを確かめる `exprBase`。 -/
+def valueBase (env : Env) : Rule Msg Ty :=
+  exprBase.comp (Rule.check fun t => if env.type t then [] else [.exprType t.show])
+
+/-! ## Constants -/
+
+/-- The parts of a value: at most one is present. -/
+abbrev LitData := Option Int × Option Bool × Option UInt64 × Option String × Option Int ×
+  Option Int × Option (List Lit) × Option (List Lit) × Option String
+
+/-- 意味: 値の部品から定数を作る。どれも無ければ NULL、2 つ以上あれば不整合。 -/
+def litOf : LitData → V Lit
+  | (none, none, none, none, none, none, none, none, none) => .ok .null
+  | (some i, none, none, none, none, none, none, none, none) => .ok (.int i)
+  | (none, some b, none, none, none, none, none, none, none) => .ok (.bool b)
+  | (none, none, some d, none, none, none, none, none, none) => .ok (.double d)
+  | (none, none, none, some s, none, none, none, none, none) => .ok (.string s)
+  | (none, none, none, none, some d, none, none, none, none) => .ok (.date d)
+  | (none, none, none, none, none, some e, none, none, none) => .ok (.enum e)
+  | (none, none, none, none, none, none, some a, none, none) => .ok (.array a)
+  | (none, none, none, none, none, none, none, some a, none) => .ok (.struct a)
+  | (none, none, none, none, none, none, none, none, some j) => .ok (.json j)
+  | _ => refuse (.inconsistent "ValueProto" "more than one value")
+
+/-- The parts of a constant, written back. -/
+def litBack : Lit → LitData
+  | .null => (none, none, none, none, none, none, none, none, none)
+  | .int i => (some i, none, none, none, none, none, none, none, none)
+  | .bool b => (none, some b, none, none, none, none, none, none, none)
+  | .double d => (none, none, some d, none, none, none, none, none, none)
+  | .string s => (none, none, none, some s, none, none, none, none, none)
+  | .date d => (none, none, none, none, some d, none, none, none, none)
+  | .enum e => (none, none, none, none, none, some e, none, none, none)
+  | .array a => (none, none, none, none, none, none, some a, none, none)
+  | .struct a => (none, none, none, none, none, none, none, some a, none)
+  | .json j => (none, none, none, none, none, none, none, none, some j)
+
+/-- 意味: 値（`ValueProto`）の規則。TIMESTAMP の値には規則が無い: 時刻に依存する定数は、タイムゾーンの
+データの違いが解消するまで対応範囲に入れない。 -/
+def litRule : Nat → Rule Msg Lit
+  | 0 => tooDeep
+  | n + 1 =>
+    (message "ValueProto"
+      ((fOpt _ "int64_value").andThen (Rule.opt (vInt "ValueProto" "int64_value")) **
+        (fOpt _ "bool_value").andThen (Rule.opt (vBool "ValueProto" "bool_value")) **
+        (fOpt _ "double_value").andThen (Rule.opt (vDouble "ValueProto" "double_value")) **
+        (fOpt _ "string_value").andThen (Rule.opt (vStr "ValueProto" "string_value")) **
+        (fOpt _ "date_value").andThen (Rule.opt (vInt "ValueProto" "date_value")) **
+        (fOpt _ "enum_value").andThen (Rule.opt (vInt "ValueProto" "enum_value")) **
+        fMsg? _ "array_value" (message "ValueProto.Array" (fMsgs _ "element" (litRule n))) **
+        fMsg? _ "struct_value" (message "ValueProto.Struct" (fMsgs _ "field" (litRule n))) **
+        (fOpt _ "json_value").andThen (Rule.opt (vStr "ValueProto" "json_value")))).comp
+      (Rule.build litOf litBack (by
+        intro d l h
+        unfold litOf at h
+        split at h <;> cases h <;> rfl))
+
+mutual
+/-- 意味: 定数の値が、述べられた型の値か。 -/
+def Lit.fits : Ty → Lit → Bool
+  | _, .null => true
+  | .simple k, .bool _ => k == "BOOL"
+  | .simple k, .int _ => k == "INT64"
+  | .simple k, .double _ => k == "DOUBLE"
+  | .simple k, .string _ => k == "STRING"
+  | .simple k, .date _ => k == "DATE"
+  | .simple k, .json _ => k == "JSON"
+  | .enum _ _, .enum _ => true
+  | .array t, .array ls => Lit.allFit t ls
+  | .struct fs, .struct ls => Lit.fieldsFit fs ls
+  | _, _ => false
+def Lit.allFit : Ty → List Lit → Bool
+  | _, [] => true
+  | t, l :: ls => l.fits t && Lit.allFit t ls
+def Lit.fieldsFit : List (String × Ty) → List Lit → Bool
+  | [], [] => true
+  | (_, t) :: fs, l :: ls => l.fits t && Lit.fieldsFit fs ls
+  | _, _ => false
+end
+
+/-- 意味: 定数（`ResolvedLiteralProto`）の規則。
+
+解析器は、定数に対する明示的なキャストを畳み込み、`has_explicit_type = true` の定数にする。その中に
+は、タイムゾーンの名前を読めなかった `SAFE_CAST` が診断なしに NULL になったものが含まれ得る。そのため、
+型が明示された定数は、環境が許すとき（`Env.foldedCasts`: 文の中に TIMESTAMP という語が無く、時刻を経た
+畳み込みがあり得ないとき）だけ受け入れる。畳み込まれた定数が必ず `true` を持つことは、解析器の性質として
+信頼している。 -/
+def literalRule (env : Env) : Rule Msg (Ty × Lit × Bool × Int) :=
+  (message "ResolvedLiteralProto"
+    (fMsg _ "parent" (valueBase env) **
+      fMsg _ "value" (message "ValueWithTypeProto"
+        (fMsg _ "type" ty ** fOnly _ "annotation_map" (emptyMsg "AnnotationMapProto") **
+          fMsg _ "value" (litRule Proto.maxDepth))) **
+      (fBool _ "has_explicit_type").andThen (Rule.check fun b =>
+        if b && !env.foldedCasts then
+          [.value "ResolvedLiteralProto" "has_explicit_type" "true" "false"] else []) **
+      fNum _ "float_literal_id" ** fOnly _ "preserve_in_literal_remover" (.bool false))).comp
+    (Rule.build
+      (fun (t, (t', _, l), e, f, _) =>
+        if t' = t ∧ l.fits t then .ok (t, l, e, f)
+        else refuse (.inconsistent "ResolvedLiteralProto" "the value is not a value of the type"))
+      (fun (t, l, e, f) => (t, (t, (), l), e, f, ()))
+      (by
+        intro ⟨t, ⟨t', _, l⟩, e, f, _⟩ b h
+        dsimp only at h
+        split at h
+        · rename_i hc
+          cases h
+          rw [hc.1]
+        · cases h))
+
+/-! ## Columns of an expression, signatures -/
+
+/-- 意味: 列の参照（`ResolvedColumnRefProto`）の規則。式の型は列の型。 -/
+def columnRef : Rule Msg (Col × Bool) :=
+  (message "ResolvedColumnRefProto"
+    (fMsg _ "parent" exprBase ** fMsg _ "column" colRule ** fBool _ "is_correlated")).comp
+    (Rule.build
+      (fun (t, c, b) =>
+        if t = c.type then .ok (c, b)
+        else refuse (.inconsistent "ResolvedColumnRefProto" "the type is not the type of the column"))
+      (fun (c, b) => (c.type, c, b))
+      (by
+        intro ⟨t, c, b⟩ r h
+        dsimp only at h
+        split at h
+        · rename_i hc; cases h; rw [hc]
+        · cases h))
+
+/-- 意味: シグネチャの引数の `options` に現れてよい項目。どれも、解析器がその呼び出しを受け入れるか、
+照合順序をどう伝えるかの規則であって、受け入れられた後の呼び出しの意味を変えない。ここに無い項目は
+断る。 -/
+def argOptions : List String :=
+  ["cardinality", "must_be_constant", "must_be_non_null", "is_not_aggregate", "must_support_equality",
+    "must_support_ordering", "min_value", "max_value", "extra_relation_input_columns_allowed",
+    "relation_input_schema", "argument_name", "argument_name_is_mandatory",
+    "argument_collation_mode", "uses_array_element_for_collation", "must_support_grouping",
+    "array_element_must_support_equality", "array_element_must_support_ordering",
+    "array_element_must_support_grouping", "named_argument_kind", "must_be_constant_expression"]
+
+/-- 意味: シグネチャの `options` に現れてよい項目（`argOptions` と同じ理由）。 -/
+def sigOptions : List String :=
+  ["is_deprecated", "required_language_feature", "is_aliased_signature", "propagates_collation",
+    "uses_operation_collation", "rejects_collation"]
+
+/-- 意味: シグネチャの引数（`FunctionArgumentTypeProto`）の規則。 -/
+def sigArg : Rule Msg SigArg :=
+  (message "FunctionArgumentTypeProto"
+    (fEnum _ "kind" ** fMsg? _ "type" ty ** fInt _ "num_occurrences" **
+      fMsg? _ "options" (keep "FunctionArgumentTypeOptionsProto" argOptions))).comp
+    (Rule.iso (fun (k, t, n, o) => (⟨k, t, n, o⟩ : SigArg))
+      (fun a => (a.kind, a.type, a.count, a.options)) fun _ => rfl)
+
+/-- 意味: シグネチャ（`FunctionSignatureProto`）の規則。 -/
+def sigRule : Rule Msg Sig :=
+  (message "FunctionSignatureProto"
+    (fMsgs _ "argument" sigArg ** fMsg _ "return_type" sigArg ** fInt _ "context_id" **
+      fMsg? _ "options" (keep "FunctionSignatureOptionsProto" sigOptions))).comp
+    (Rule.iso (fun (a, r, c, o) => (⟨a, r, c, o⟩ : Sig))
+      (fun s => (s.args, s.ret, s.context, s.options)) fun _ => rfl)
+
+/-- The types of `n` rounds of the arguments that are repeated together. -/
+def rounds (n : Nat) (group : List (Option Ty)) : List (Option Ty) :=
+  (List.replicate n group).flatten
+
+/-- True if the options of the argument say that it can occur any number of times. -/
+def SigArg.repeated (a : SigArg) : Bool :=
+  match a.options with
+  | some o => o.msg.fields.lookup "cardinality" == some [.enum "REPEATED"]
+  | none => false
+
+/-- 意味: シグネチャが述べる、実際の引数の型の並び。続けて並ぶ繰り返しの引数は、組にして繰り返す
+（`CASE WHEN a THEN x WHEN b THEN y` の引数は、条件、値、条件、値の順）。`group` は、組にしている
+途中の引数。 -/
+def expand : List SigArg → (group : List SigArg) → List (Option Ty)
+  | [], g => flush g
+  | a :: as, g =>
+    if a.repeated then expand as (g ++ [a])
+    else flush g ++ rounds a.count.toNat [a.type] ++ expand as []
+where
+  flush : List SigArg → List (Option Ty)
+    | [] => []
+    | g@(a :: _) => rounds a.count.toNat (g.map (·.type))
+
+/-- The parts of a call. -/
+abbrev CallData := Ty × (String × Sig) × List Expr × String
+
+/-- 意味: 呼び出しの部品を確かめる。シグネチャの引数と結果の型が、引数の式と呼び出しの型に一致し、
+エラーモードは 2 つのどちらか。 -/
+def callOf : CallData → V (Fn × Ty × List Expr)
+  | (t, (n, s), args, mode) =>
+    if s.ret.type ≠ some t ∨ expand s.args [] ≠ args.map (some ·.type) then
+      refuse (.inconsistent "ResolvedFunctionCallBaseProto"
+        ("the types of the signature of " ++ n ++ " are not the types of the call"))
+    else if mode = "DEFAULT_ERROR_MODE" then .ok (⟨n, s, false⟩, t, args)
+    else if mode = "SAFE_ERROR_MODE" then .ok (⟨n, s, true⟩, t, args)
+    else refuse (.inconsistent "ResolvedFunctionCallBaseProto" ("the error mode " ++ mode))
+
+/-- 意味: 呼び出しに共通の部分（`ResolvedFunctionCallBaseProto`）の規則。関数に意味か契約があるかを、
+引数が読めるかどうかとは独立に確かめる。 -/
+def callBase (env : Env) (kind : CallKind) (e : Rule Msg Expr) : Rule Msg (Fn × Ty × List Expr) :=
+  (message "ResolvedFunctionCallBaseProto"
+    (fMsg _ "parent" (valueBase env) **
+      (fMsg _ "function" (message "FunctionRefProto" (fStr _ "name")) **
+        fMsg _ "signature" sigRule).andThen (Rule.check fun f => env.call kind f.1 f.2) **
+      fMsgs _ "argument_list" e ** fEnum _ "error_mode")).comp
+    (Rule.build callOf
+      (fun (f, t, args) =>
+        (t, (f.name, f.sig), args, if f.safe then "SAFE_ERROR_MODE" else "DEFAULT_ERROR_MODE"))
+      (by
+        intro ⟨t, ⟨n, s⟩, args, mode⟩ r h
+        simp only [callOf] at h
+        split at h
+        · cases h
+        · split at h
+          · rename_i hm; cases h; simp [hm]
+          · split at h
+            · rename_i hm; cases h; simp [hm]
+            · cases h))
+
+/-- 意味: 並べ替えの項目（`ResolvedOrderByItemProto`）の規則。照合順序の指定には規則が無い。 -/
+def orderItem : Rule Msg OrderItem :=
+  (message "ResolvedOrderByItemProto"
+    (fMsg _ "column_ref" columnRef ** fBool _ "is_descending" ** fEnum _ "null_order" **
+      fOnly _ "collation" (emptyMsg "ResolvedCollationProto"))).comp
+    (Rule.iso (fun ((c, o), d, n, _) => (⟨c, o, d, n⟩ : OrderItem))
+      (fun i => ((i.col, i.correlated), i.descending, i.nulls, ())) fun _ => rfl)
+
+/-- 意味: 計算した列（`ResolvedComputedColumnProto`）の規則。列の型は式の型。 -/
+def computed {β : Type} [Erase β] [Plain β] (type : β → Ty) (e : Rule Msg β) :
+    Rule Msg (Col × β) :=
+  (message "ResolvedComputedColumnProto" (fMsg _ "column" colRule ** fMsg _ "expr" e)).comp
+    (Rule.check fun (c, x) => if c.type = type x then [] else
+      [.inconsistent "ResolvedComputedColumnProto" "the type of the column is not that of the expression"])
+
+/-- The computed column of an aggregate or analytic function, in its two wrappers. -/
+def computedCall {β : Type} [Erase β] [Plain β] (type : β → Ty) (e : Rule Msg β) :
+    Rule Msg (Col × β) :=
+  oneArm "AnyResolvedComputedColumnBaseProto" "resolved_computed_column_impl_node"
+    (oneArm "AnyResolvedComputedColumnImplProto" "resolved_computed_column_node" (computed type e))
+
+/-! ## Expressions and scans -/
+
+/-- The type of the value of an aggregate function call. -/
+def Agg.type : Agg → Ty
+  | .mk _ t .. => t
+
+/-- The type of the value of an analytic function call. -/
+def Win.type : Win → Ty
+  | .mk _ t .. => t
+
+/-- The parts common to aggregate and analytic function calls. -/
+def nonScalarBase (env : Env) (kind : CallKind) (e : Rule Msg Expr) :
+    Rule Msg ((Fn × Ty × List Expr) × Bool × String) :=
+  message "ResolvedNonScalarFunctionCallBaseProto"
+    (fMsg _ "parent" (callBase env kind e) ** fBool _ "distinct" ** fEnum _ "null_handling_modifier")
+
+/-- A call of an aggregate or analytic function, in its three wrappers. -/
+def nonScalar {β : Type} [Erase β] [Plain β] (arm : String) (r : Rule Msg β) :
+    Rule Msg β :=
+  oneArm "AnyResolvedExprProto" "resolved_function_call_base_node"
+    (oneArm "AnyResolvedFunctionCallBaseProto" "resolved_non_scalar_function_call_base_node"
+      (oneArm "AnyResolvedNonScalarFunctionCallBaseProto" arm r))
+
+/-- 意味: 集約関数の呼び出しの規則。`HAVING MAX` などの修飾、複数段の集約には規則が無い。 -/
+def aggRule (env : Env) (e : Rule Msg Expr) : Rule Msg Agg :=
+  nonScalar "resolved_aggregate_function_call_node"
+    ((message "ResolvedAggregateFunctionCallProto"
+      (fMsg _ "parent" (nonScalarBase env .aggregate e) **
+        fMsgs _ "order_by_item_list" orderItem ** fMsg? _ "limit" e **
+        fOnly _ "function_call_info" (emptyMsg "ResolvedFunctionCallInfoProto"))).comp
+      (Rule.iso (fun (((f, t, as), d, n), o, l, _) => Agg.mk f t as d n o l)
+        (fun (.mk f t as d n o l) => (((f, t, as), d, n), o, l, ())) fun _ => rfl))
+
+/-- 意味: 窓の範囲の端の規則。 -/
+def boundRule (e : Rule Msg Expr) : Rule Msg Bound :=
+  (message "ResolvedWindowFrameExprProto" (fEnum _ "boundary_type" ** fMsg? _ "expression" e)).comp
+    (Rule.iso (fun (k, o) => Bound.mk k o) (fun (.mk k o) => (k, o)) fun _ => rfl)
+
+/-- 意味: 窓関数の呼び出しの規則。 -/
+def winRule (env : Env) (e : Rule Msg Expr) : Rule Msg Win :=
+  nonScalar "resolved_analytic_function_call_node"
+    ((message "ResolvedAnalyticFunctionCallProto"
+      (fMsg _ "parent" (nonScalarBase env .window e) **
+        fMsg? _ "window_frame" (message "ResolvedWindowFrameProto"
+          (fEnum _ "frame_unit" ** fMsg _ "start_expr" (boundRule e) **
+            fMsg _ "end_expr" (boundRule e))))).comp
+      (Rule.iso (fun (((f, t, as), d, n), w) => Win.mk f t as d n w)
+        (fun (.mk f t as d n w) => (((f, t, as), d, n), w)) fun _ => rfl))
+
+/-- 意味: 窓関数の組の規則。 -/
+def groupRule (env : Env) (e : Rule Msg Expr) : Rule Msg WinGroup :=
+  (message "ResolvedAnalyticFunctionGroupProto"
+    (fMsg? _ "partition_by" (message "ResolvedWindowPartitioningProto"
+        (fMsgs _ "partition_by_list" columnRef)) **
+      fMsg? _ "order_by" (message "ResolvedWindowOrderingProto"
+        (fMsgs _ "order_by_item_list" orderItem)) **
+      fMsgs _ "analytic_function_list" (computedCall Win.type (winRule env e)))).comp
+    (Rule.iso (fun (p, o, f) => WinGroup.mk p o f) (fun (.mk p o f) => (p, o, f)) fun _ => rfl)
+
+/-- 意味: 走査に共通の部分（`ResolvedScanProto`）の規則。 -/
+def headRule : Rule Msg Head :=
+  (message "ResolvedScanProto"
+    (fMsgs _ "column_list" colRule ** fBool _ "is_ordered" ** fOnly _ "node_source" (.str ""))).comp
+    (Rule.iso (fun (c, o, _) => (⟨c, o⟩ : Head)) (fun h => (h.cols, h.ordered, ())) fun _ => rfl)
+
+/-- A reference to a table or model by a name that is written twice, with a number. -/
+def refRule (t : String) (nd : defaultOf ("googlesql." ++ t) "name" = none := by decide)
+    (nf : defaultOf ("googlesql." ++ t) "full_name" = none := by decide)
+    (id : FRule t Int) : Rule Msg (String × Int) :=
+  (message t (fStr t "name" nd ** id ** fStr t "full_name" nf)).comp
+    (Rule.build
+      (fun (n, i, f) => if f = n then .ok (n, i) else refuse (.inconsistent t "two names"))
+      (fun (n, i) => (n, i, n))
+      (by
+        intro ⟨n, i, f⟩ b h
+        dsimp only at h
+        split at h
+        · rename_i hc; cases h; rw [hc]
+        · cases h))
+
+/-- An output column of a table function. -/
+def outCol : Rule Msg OutCol :=
+  (message "TVFRelationColumnProto"
+    (fStr _ "name" ** fMsg _ "type" ty ** fOnly _ "is_pseudo_column" (.bool false) **
+      fBool _ "is_passthrough_column")).comp
+    (Rule.iso (fun (n, t, _, p) => (⟨n, t, p⟩ : OutCol)) (fun c => (c.name, c.type, (), c.through))
+      fun _ => rfl)
+
+/-- The parts of an argument of a table function. -/
+abbrev TvfArgData := Option Expr × Option Scan × Option (String × Int) × List Col × Unit
+
+/-- 意味: テーブル関数の引数の部品を組み立てる。式、問い合わせ、モデルのうちちょうど 1 つ。 -/
+def tvfArgOf : TvfArgData → V TvfArg
+  | (some e, none, none, [], _) => .ok (.scalar e)
+  | (none, some s, none, cs, _) => .ok (.relation s cs)
+  | (none, none, some (n, i), [], _) => .ok (.model n i)
+  | _ => refuse (.inconsistent "ResolvedFunctionArgumentProto" "not exactly one argument")
+
+/-- 意味: テーブル関数の引数（`ResolvedFunctionArgumentProto`）の規則。 -/
+def tvfArg (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg TvfArg :=
+  (message "ResolvedFunctionArgumentProto"
+    (fMsg? _ "expr" e ** fMsg? _ "scan" s **
+      fMsg? _ "model" (message "ResolvedModelProto"
+        (fMsg _ "model" (refRule "ModelRefProto" (id := fInt _ "serialization_id")))) **
+      fMsgs _ "argument_column_list" colRule ** fOnly _ "argument_alias" (.str ""))).comp
+    (Rule.build tvfArgOf
+      (fun
+        | .scalar e => (some e, none, none, [], ())
+        | .relation s cs => (none, some s, none, cs, ())
+        | .model n i => (none, none, some (n, i), [], ()))
+      (by
+        intro d a h
+        unfold tvfArgOf at h
+        split at h <;> cases h <;> rfl))
+
+/-! ### The kinds of expressions -/
+
+/-- 意味: 種類が 1 つの構成子に当たるノードの規則を、`choice` の 1 つにする。`un` は構成子の中身を
+取り出す。 -/
+def arm {β γ : Type} [Erase β] [Plain β] [Erase γ] [Plain γ] (name : String) (r : Rule Msg γ)
+    (mk : γ → β) (un : β → Option γ) (h : ∀ c, un (mk c) = some c) : Arm β where
+  name := name
+  rule :=
+    { parse := fun m => (r.parse m).map mk
+      write := fun b => match un b with
+        | some c => r.write c
+        | none => default
+      sound := by
+        intro m b hp
+        obtain ⟨c, hc, rfl⟩ := map_ok.mp hp
+        rw [Plain.eq (mk c), h c, ← Plain.eq c]
+        exact r.sound m c hc }
+
+/-- The reasons of a reading of the expressions and scans inside a message. -/
+def reasonsOf (e : Rule Msg Expr) (s : Rule Msg Scan) (m : Msg) : Option (List ReadRefusal) :=
+  if m.type = "googlesql.AnyResolvedExprProto" then some (e.parse m).reasons
+  else if m.type = "googlesql.AnyResolvedScanProto" then some (s.parse m).reasons
+  else none
+
+mutual
+/-- 意味: 規則の無いノードの中にある式と走査を、それぞれの規則で読み、断る理由を集める。 -/
+def inside (r : Msg → Option (List ReadRefusal)) : Msg → List ReadRefusal
+  | .mk t fs => (r (.mk t fs)).getD (insideFields r fs)
+def insideFields (r : Msg → Option (List ReadRefusal)) : List (String × List Val) → List ReadRefusal
+  | [] => []
+  | (_, vs) :: rest => insideVals r vs ++ insideFields r rest
+def insideVals (r : Msg → Option (List ReadRefusal)) : List Val → List ReadRefusal
+  | [] => []
+  | v :: vs => insideVal r v ++ insideVals r vs
+def insideVal (r : Msg → Option (List ReadRefusal)) : Val → List ReadRefusal
+  | .msg m => inside r m
+  | _ => []
+end
+
+/-- The node kind of an expression. -/
+def exprTag : Expr → String
+  | .lit .. => "resolved_literal_node"
+  | .col .. => "resolved_column_ref_node"
+  | .call .. => "resolved_function_call_base_node"
+  | .cast .. => "resolved_cast_node"
+  | .makeStruct .. => "resolved_make_struct_node"
+  | .getField .. => "resolved_get_struct_field_node"
+  | .subquery .. => "resolved_subquery_expr_node"
+
+/-- 意味: 式の種類の表。`e` と `s` は、中にある式と走査の規則。 -/
+def exprArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Expr) :=
+  [arm "resolved_literal_node" (literalRule env) (fun (t, l, x, f) => .lit t l x f)
+      (fun | .lit t l x f => some (t, l, x, f) | _ => none) (fun _ => rfl),
+    arm "resolved_column_ref_node" columnRef (fun (c, b) => .col c b)
+      (fun | .col c b => some (c, b) | _ => none) (fun _ => rfl),
+    arm "resolved_function_call_base_node"
+      (oneArm "AnyResolvedFunctionCallBaseProto" "resolved_function_call_node"
+        ((message "ResolvedFunctionCallProto"
+          (fMsg _ "parent" (callBase env .scalar e) **
+            fOnly _ "function_call_info" (emptyMsg "ResolvedFunctionCallInfoProto"))).comp
+          (Rule.iso (·.1) (fun c => (c, ())) fun _ => rfl)))
+      (fun (f, t, as) => .call f t as)
+      (fun | .call f t as => some (f, t, as) | _ => none) (fun _ => rfl),
+    arm "resolved_cast_node"
+      (message "ResolvedCastProto"
+        (fMsg _ "parent" (valueBase env) ** fMsg _ "expr" e ** fBool _ "return_null_on_error" **
+          fOnly _ "type_modifiers" (emptyMsg "TypeModifiersProto")))
+      (fun (t, a, b, _) => .cast t a b)
+      (fun | .cast t a b => some (t, a, b, ()) | _ => none) (fun _ => rfl),
+    arm "resolved_make_struct_node"
+      (message "ResolvedMakeStructProto"
+        (fMsg _ "parent" (valueBase env) ** fMsgs _ "field_list" e))
+      (fun (t, as) => .makeStruct t as)
+      (fun | .makeStruct t as => some (t, as) | _ => none) (fun _ => rfl),
+    arm "resolved_get_struct_field_node"
+      (message "ResolvedGetStructFieldProto"
+        (fMsg _ "parent" (valueBase env) ** fMsg _ "expr" e ** fNat _ "field_idx" **
+          fOnly _ "field_expr_is_positional" (.bool false)))
+      (fun (t, a, i, _) => .getField t a i)
+      (fun | .getField t a i => some (t, a, i, ()) | _ => none) (fun _ => rfl),
+    arm "resolved_subquery_expr_node"
+      (message "ResolvedSubqueryExprProto"
+        (fMsg _ "parent" (valueBase env) ** fEnum _ "subquery_type" **
+          fMsgs _ "parameter_list" columnRef ** fMsg? _ "in_expr" e **
+          fOnly _ "in_collation" (emptyMsg "ResolvedCollationProto") ** fMsg _ "subquery" s))
+      (fun (t, k, ps, i, _, q) => .subquery t k ps i q)
+      (fun | .subquery t k ps i q => some (t, k, ps, i, (), q) | _ => none) (fun _ => rfl)]
+
+/-! ### The kinds of scans -/
+
+/-- The node kind of a scan. -/
+def scanTag : Scan → String
+  | .singleRow .. => "resolved_single_row_scan_node"
+  | .table .. => "resolved_table_scan_node"
+  | .filter .. => "resolved_filter_scan_node"
+  | .project .. => "resolved_project_scan_node"
+  | .join .. => "resolved_join_scan_node"
+  | .aggregate .. => "resolved_aggregate_scan_base_node"
+  | .analytic .. => "resolved_analytic_scan_node"
+  | .setOp .. => "resolved_set_operation_scan_node"
+  | .array .. => "resolved_array_scan_node"
+  | .withs .. => "resolved_with_scan_node"
+  | .withRef .. => "resolved_with_ref_scan_node"
+  | .tvf .. => "resolved_tvfscan_node"
+  | .orderBy .. => "resolved_order_by_scan_node"
+  | .limit .. => "resolved_limit_offset_scan_node"
+
+/-- The columns of a table scan whose type has no value semantics. -/
+def unreadable (env : Env) (h : Head) : List ReadRefusal :=
+  (h.cols.filter fun c => !env.type c.type).map fun c => .noValueRead c.table c.name c.type.show
+
+/-- 意味: 走査の種類の表。 -/
+def scanArms (env : Env) (e : Rule Msg Expr) (s : Rule Msg Scan) : List (Arm Scan) :=
+  [arm "resolved_single_row_scan_node"
+      (message "ResolvedSingleRowScanProto" (fMsg _ "parent" headRule))
+      (fun h => .singleRow h) (fun | .singleRow h => some h | _ => none) (fun _ => rfl),
+    arm "resolved_table_scan_node"
+      (message "ResolvedTableScanProto"
+        (fMsg _ "parent" (headRule.comp (Rule.check (unreadable env))) **
+          fMsg _ "table" ((refRule "TableRefProto" (id := fNum _ "serialization_id")).comp
+            (Rule.build (fun (n, i) => if i = 0 then .ok n else
+                refuse (.value "TableRefProto" "serialization_id" (toString i) "0"))
+              (fun n => (n, 0)) (by
+                intro ⟨n, i⟩ b h
+                dsimp only at h
+                split at h
+                · rename_i hc; cases h; rw [hc]
+                · cases h))) **
+          fNats _ "column_index_list" ** fText _ "alias" **
+          fOnly _ "read_as_row_type" (.bool false) ** fOnly _ "name_string" (.str "")))
+      (fun (h, n, is, a, _, _) => .table h n a is)
+      (fun | .table h n a is => some (h, n, is, a, (), ()) | _ => none) (fun _ => rfl),
+    arm "resolved_filter_scan_node"
+      (message "ResolvedFilterScanProto"
+        (fMsg _ "parent" headRule ** fMsg _ "input_scan" s ** fMsg _ "filter_expr" e))
+      (fun (h, i, p) => .filter h i p)
+      (fun | .filter h i p => some (h, i, p) | _ => none) (fun _ => rfl),
+    arm "resolved_project_scan_node"
+      (message "ResolvedProjectScanProto"
+        (fMsg _ "parent" headRule ** fMsgs _ "expr_list" (computed Expr.type e) **
+          fMsg _ "input_scan" s))
+      (fun (h, c, i) => .project h c i)
+      (fun | .project h c i => some (h, c, i) | _ => none) (fun _ => rfl),
+    arm "resolved_join_scan_node"
+      (message "ResolvedJoinScanProto"
+        (fMsg _ "parent" headRule ** fEnum _ "join_type" ** fMsg _ "left_scan" s **
+          fMsg _ "right_scan" s ** fMsg? _ "join_expr" e ** fBool _ "has_using" **
+          fOnly _ "is_lateral" (.bool false)))
+      (fun (h, k, l, r, o, u, _) => .join h k l r o u)
+      (fun | .join h k l r o u => some (h, k, l, r, o, u, ()) | _ => none) (fun _ => rfl),
+    arm "resolved_aggregate_scan_base_node"
+      (oneArm "AnyResolvedAggregateScanBaseProto" "resolved_aggregate_scan_node"
+        (message "ResolvedAggregateScanProto" (fMsg _ "parent"
+          (message "ResolvedAggregateScanBaseProto"
+            (fMsg _ "parent" headRule ** fMsg _ "input_scan" s **
+              fMsgs _ "group_by_list" (computed Expr.type e) **
+              fMsgs _ "aggregate_list" (computedCall Agg.type (aggRule env e)))))))
+      (fun (h, i, k, a) => .aggregate h i k a)
+      (fun | .aggregate h i k a => some (h, i, k, a) | _ => none) (fun _ => rfl),
+    arm "resolved_analytic_scan_node"
+      (message "ResolvedAnalyticScanProto"
+        (fMsg _ "parent" headRule ** fMsg _ "input_scan" s **
+          fMsgs _ "function_group_list" (groupRule env e)))
+      (fun (h, i, g) => .analytic h i g)
+      (fun | .analytic h i g => some (h, i, g) | _ => none) (fun _ => rfl),
+    arm "resolved_set_operation_scan_node"
+      (message "ResolvedSetOperationScanProto"
+        (fMsg _ "parent" headRule ** fEnum _ "op_type" **
+          fMsgs _ "input_item_list" (message "ResolvedSetOperationItemProto"
+            (fMsg _ "scan" s ** fMsgs _ "output_column_list" colRule)) **
+          fIs _ "column_match_mode" (.enum "BY_POSITION") **
+          fIs _ "column_propagation_mode" (.enum "STRICT")))
+      (fun (h, k, is, _, _) => .setOp h k is)
+      (fun | .setOp h k is => some (h, k, is, (), ()) | _ => none) (fun _ => rfl),
+    arm "resolved_array_scan_node"
+      (message "ResolvedArrayScanProto"
+        (fMsg _ "parent" headRule ** fMsg? _ "input_scan" s ** fMsgs _ "array_expr_list" e **
+          fMsgs _ "element_column_list" colRule **
+          fMsg? _ "array_offset_column"
+            (message "ResolvedColumnHolderProto" (fMsg _ "column" colRule)) **
+          fMsg? _ "join_expr" e ** fBool _ "is_outer"))
+      (fun (h, i, as, es, o, j, b) => .array h i as es o j b)
+      (fun | .array h i as es o j b => some (h, i, as, es, o, j, b) | _ => none) (fun _ => rfl),
+    arm "resolved_with_scan_node"
+      (message "ResolvedWithScanProto"
+        (fMsg _ "parent" headRule **
+          fMsgs _ "with_entry_list" (message "ResolvedWithEntryProto"
+            (fStr _ "with_query_name" ** fMsg _ "with_subquery" s)) **
+          fMsg _ "query" s ** fOnly _ "recursive" (.bool false)))
+      (fun (h, es, q, _) => .withs h es q)
+      (fun | .withs h es q => some (h, es, q, ()) | _ => none) (fun _ => rfl),
+    arm "resolved_with_ref_scan_node"
+      (message "ResolvedWithRefScanProto" (fMsg _ "parent" headRule ** fStr _ "with_query_name"))
+      (fun (h, n) => .withRef h n)
+      (fun | .withRef h n => some (h, n) | _ => none) (fun _ => rfl),
+    arm "resolved_tvfscan_node"
+      (message "ResolvedTVFScanProto"
+        (fMsg _ "parent" headRule **
+          fMsg _ "tvf" (message "TableValuedFunctionRefProto" (fStr _ "name")) **
+          fMsg _ "signature" (message "TVFSignatureProto"
+            (fMsgs _ "argument" (keep "TVFArgumentProto"
+                ["scalar_argument", "relation_argument", "model_argument"]) **
+              fMsg _ "output_schema" (message "TVFRelationProto"
+                (fMsgs _ "column" outCol ** fOnly _ "is_value_table" (.bool false))))) **
+          fMsgs _ "argument_list" (tvfArg e s) ** fNats _ "column_index_list" ** fText _ "alias" **
+          fMsg _ "function_call_signature" sigRule)
+        |>.comp (Rule.check fun d => env.call .table d.2.1 d.2.2.2.2.2.2))
+      (fun (h, n, (r, o, _), as, is, a, g) => .tvf h n a r o as is g)
+      (fun | .tvf h n a r o as is g => some (h, n, (r, o, ()), as, is, a, g) | _ => none)
+      (fun _ => rfl),
+    arm "resolved_order_by_scan_node"
+      (message "ResolvedOrderByScanProto"
+        (fMsg _ "parent" headRule ** fMsg _ "input_scan" s ** fMsgs _ "order_by_item_list" orderItem))
+      (fun (h, i, o) => .orderBy h i o)
+      (fun | .orderBy h i o => some (h, i, o) | _ => none) (fun _ => rfl),
+    arm "resolved_limit_offset_scan_node"
+      (message "ResolvedLimitOffsetScanProto"
+        (fMsg _ "parent" headRule ** fMsg _ "input_scan" s ** fMsg? _ "limit" e **
+          fMsg? _ "offset" e))
+      (fun (h, i, l, o) => .limit h i l o)
+      (fun | .limit h i l o => some (h, i, l, o) | _ => none) (fun _ => rfl)]
+
+/-- 意味: 式と走査の規則。数は、入れ子の深さの残り。 -/
+@[irreducible] def rules (env : Env) : Nat → Rule Msg Expr × Rule Msg Scan
+  | 0 => (tooDeep, tooDeep)
+  | n + 1 =>
+    let (e, s) := rules env n
+    let inner := inside (reasonsOf e s)
+    (choice "AnyResolvedExprProto" (exprArms env e s) exprTag inner,
+      choice "AnyResolvedScanProto" (scanArms env e s) scanTag inner)
+
+/-! ## Statements -/
+
+/-- 意味: 問い合わせ文（`ResolvedQueryStmtProto`）の規則。ほかの種類の文には規則が無い。 -/
+@[irreducible] def answerRule (env : Env) : Rule Msg Stmt :=
+  let (e, s) := rules env Proto.maxDepth
+  message "local_service.AnalyzeResponse" (fMsg _ "resolved_statement"
+    (choice "AnyResolvedStatementProto"
+      [⟨"resolved_query_stmt_node",
+        (message "ResolvedQueryStmtProto"
+          (fMsgs _ "output_column_list" (message "ResolvedOutputColumnProto"
+              (fStr _ "name" ** fMsg _ "column" colRule)) **
+            fOnly _ "is_value_table" (.bool false) ** fMsg _ "query" s)).comp
+          (Rule.iso (fun (o, _, q) => (⟨o, q⟩ : Stmt)) (fun t => (t.output, (), t.scan))
+            fun _ => rfl)⟩]
+      (fun _ => "resolved_query_stmt_node") (inside (reasonsOf e s))))
+
+/-- 意味: 解析器の答えを読む。読めなければ、断る理由のすべて。 -/
+def read (env : Env) (m : Msg) : V Stmt := (answerRule env).parse m
+
+/-! ## What a statement delivers, also when it cannot be read -/
+
+/-- The messages of a repeated or single field. -/
+def msgsOf (f : String) (m : Msg) : List Msg :=
+  ((m.get? f).getD []).filterMap fun | .msg x => some x | _ => none
+
+/-- 意味: 答えが述べる、文の出力の列（名前と型、出力の順）。問い合わせの中に読めない所があっても、
+出力の列が読めれば答える。下流の文の解析に使う表の形を、対応範囲とは独立に得るため。値の並びの表
+（列名の無い表）と、読めない型の列を持つ文では「なし」。 -/
+def outputColumns? (m : Msg) : Option (List (String × Ty)) := do
+  let [any] := msgsOf "resolved_statement" m | none
+  let [q] := msgsOf "resolved_query_stmt_node" any | none
+  guard (q.get? "is_value_table" != some [.bool true])
+  (msgsOf "output_column_list" q).mapM fun c => do
+    let x ← ((message "ResolvedOutputColumnProto"
+      (fStr _ "name" ** fMsg _ "column" colRule)).parse c).toOption
+    some (x.1, x.2.type)
+
+/-! ## Constants whose type is written -/
+
+/-- 意味: 文の中に、語 `TIMESTAMP`（大文字と小文字は区別しない）が、より長い名前の一部としてではなく
+現れるか。文字列の定数やコメントの中も数える。時刻を経た定数の畳み込みは、どの書き方でもこの語を
+必要とするので、現れない文の定数は、タイムゾーンの扱いに依存しない。
+
+例: `CAST(x AS timestamp)` では真。`updated_timestamp` や `CURRENT_TIMESTAMP()` では偽。 -/
+def mentionsTimestamp (sql : String) : Bool :=
+  go sql.toList []
+where
+  /-- `w` is the word read so far, reversed. -/
+  go : List Char → List Char → Bool
+    | [], w => isWord w
+    | c :: cs, w =>
+      if c.isAlphanum || c == '_' then go cs (c.toUpper :: w) else isWord w || go cs []
+  isWord (w : List Char) : Bool := w == "PMATSEMIT".toList
+
+/-! ## Nothing is lost -/
+
+/-- 題名: 読めた答えは、既定値の項目を除けば、読んだ木から書き戻したものと一致する
+
+**解析器の答えを木に読めたなら、答えにあったことは、既定値の項目を除いてすべて木にある。**
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `m` — 解析器の答え
+* `s` — 読んだ木 -/
+theorem read_written {env : Env} {m : Msg} {s : Stmt} (h : read env m = .ok s) :
+    eraseMsg m = (answerRule env).write s := by
+  have := (answerRule env).sound m s h
+  rwa [Plain.eq s] at this
+
+/-- 題名: 同じ木に読める 2 つの答えの違いは、既定値の項目が書かれているかどうかだけである
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `m`, `m'` — 解析器の答え
+* `s` — 読んだ木 -/
+theorem read_determines {env : Env} {m m' : Msg} {s : Stmt}
+    (h : read env m = .ok s) (h' : read env m' = .ok s) : eraseMsg m = eraseMsg m' :=
+  (read_written h).trans (read_written h').symm
+
+end Flowtract.GoogleSql.Tree

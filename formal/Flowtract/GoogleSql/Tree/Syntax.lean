@@ -1,0 +1,242 @@
+import Flowtract.GoogleSql.Tree.Rule
+
+/-!
+# Flowtract.GoogleSql.Tree.Syntax — the consumed part of the GoogleSQL Resolved AST
+
+A typed model of the part of the analyzer's answer that Flowtract reads. It keeps the form of that
+answer: columns are identified by **column ids**, every occurrence of a column is written out as
+the answer writes it (id, table, name, type), and a node refers to the columns of the nodes below it
+by id. Nothing here is positional and nothing refers to the core the queries are converted to.
+
+Everything of an accepted answer is in the tree, except fields that hold their default value
+(`Flowtract.GoogleSql.Tree.defaults`). A node kind or field that has no place here is refused when
+the answer is read (`Flowtract.GoogleSql.Tree.Read`).
+
+That a tree can be read does not mean that it is supported: which types, functions and options have a
+meaning is decided by the reader's environment and by the conversion.
+-/
+
+namespace Flowtract.GoogleSql.Tree
+
+/-- 意味: SQL の型。`simple` は構造を持たない型（解析器の種類の名前）。`enum` は関数の引数に現れる
+列挙型（日付の部分など）。
+
+例: `INT64` は `simple "INT64"`、`ARRAY<STRUCT<sku STRING, qty INT64>>` は `array (struct …)`。 -/
+inductive Ty where
+  | simple (kind : String)
+  | array (elem : Ty)
+  | struct (fields : List (String × Ty))
+  | enum (name file : String)
+  deriving Repr
+
+instance : Inhabited Ty := ⟨.simple "BOOL"⟩
+
+/-! ### Decidable equality (the derive handler does not cover the nested lists) -/
+
+mutual
+def Ty.beq : Ty → Ty → Bool
+  | .simple a, .simple b => a == b
+  | .array a, .array b => a.beq b
+  | .struct a, .struct b => Ty.beqList a b
+  | .enum n f, .enum n' f' => n == n' && f == f'
+  | _, _ => false
+def Ty.beqList : List (String × Ty) → List (String × Ty) → Bool
+  | [], [] => true
+  | (n, a) :: as, (m, b) :: bs => n == m && a.beq b && Ty.beqList as bs
+  | _, _ => false
+end
+
+mutual
+theorem Ty.beq_iff : ∀ a b : Ty, a.beq b = true ↔ a = b
+  | .simple _, b => by cases b <;> simp [Ty.beq]
+  | .array a, b => by
+    cases b with
+    | array b => simp [Ty.beq, Ty.beq_iff a b]
+    | _ => simp [Ty.beq]
+  | .struct as, b => by
+    cases b with
+    | struct bs => simp [Ty.beq, Ty.beqList_iff as bs]
+    | _ => simp [Ty.beq]
+  | .enum _ _, b => by cases b <;> simp [Ty.beq]
+theorem Ty.beqList_iff : ∀ as bs : List (String × Ty), Ty.beqList as bs = true ↔ as = bs
+  | [], bs => by cases bs <;> simp [Ty.beqList]
+  | (n, a) :: as, bs => by
+    cases bs with
+    | nil => simp [Ty.beqList]
+    | cons b bs =>
+      obtain ⟨m, b⟩ := b
+      simp [Ty.beqList, Ty.beq_iff a b, Ty.beqList_iff as bs, and_assoc]
+end
+
+instance : DecidableEq Ty := fun a b => decidable_of_iff _ (Ty.beq_iff a b)
+
+/-- 意味: 解析器が列に付ける識別番号。1 つの文の中で、列を名前ではなくこの番号で指す。 -/
+abbrev ColId := Nat
+
+/-- 意味: 列 1 つの記述。識別番号、テーブルの名前（無ければ空）、列名、型。どの出現も答えのとおりに
+持つ。同じ番号の出現がすべて同じ記述であることは、変換が確かめる。 -/
+structure Col where
+  id : ColId
+  table : String
+  name : String
+  type : Ty
+  deriving DecidableEq, Repr, Inhabited
+
+/-- 意味: 定数の値。`double` は 64 ビットの表現のまま持ち、`date` は 1970-01-01 からの日数、`enum` は
+番号。 -/
+inductive Lit where
+  | null
+  | bool (b : Bool)
+  | int (i : Int)
+  | double (bits : UInt64)
+  | string (s : String)
+  | date (days : Int)
+  | json (text : String)
+  | enum (number : Int)
+  | array (elems : List Lit)
+  | struct (fields : List Lit)
+  deriving Repr, Inhabited
+
+/-- 意味: 解決済みのシグネチャの引数（または結果）1 つ。`count` は実際に現れた個数。`options` は、
+解析器が呼び出しを受け入れるために使った制約の記録で、呼び出しの意味を変えない。 -/
+structure SigArg where
+  kind : String
+  type : Option Ty
+  count : Int
+  options : Option Kept
+  deriving DecidableEq
+
+/-- 意味: 解決済みのシグネチャ。`context` は、関数の登録の中でのシグネチャの番号。 -/
+structure Sig where
+  args : List SigArg
+  ret : SigArg
+  context : Int
+  options : Option Kept
+  deriving DecidableEq
+
+/-- 意味: 呼び出された関数。解析器での名前、シグネチャ、`SAFE.` が付いているか。 -/
+structure Fn where
+  name : String
+  sig : Sig
+  safe : Bool
+  deriving DecidableEq
+
+/-- 意味: 走査が上に渡す列の並びと、行の順序に意味があると解析器が述べているか。 -/
+structure Head where
+  cols : List Col
+  ordered : Bool
+  deriving DecidableEq
+
+/-- 意味: 並べ替えの 1 項目。列、外側の問い合わせの列か、降順か、NULL の位置の指定。 -/
+structure OrderItem where
+  col : Col
+  correlated : Bool
+  descending : Bool
+  nulls : String
+  deriving DecidableEq
+
+/-- 意味: テーブル関数の出力の列 1 つ。`through` は、渡した表の列がそのまま出てくる列か。 -/
+structure OutCol where
+  name : String
+  type : Ty
+  through : Bool
+  deriving DecidableEq
+
+mutual
+/-- 意味: 名前解決を終えた式。 -/
+inductive Expr where
+  /-- A constant. `explicitType`: its type was written, or the analyzer folded a cast. -/
+  | lit (type : Ty) (value : Lit) (explicitType : Bool) (floatId : Int)
+  /-- A column of the rows the expression is computed on; `correlated`: of an outer query. -/
+  | col (c : Col) (correlated : Bool)
+  | call (fn : Fn) (type : Ty) (args : List Expr)
+  | cast (type : Ty) (arg : Expr) (safe : Bool)
+  | makeStruct (type : Ty) (fields : List Expr)
+  | getField (type : Ty) (arg : Expr) (index : Nat)
+  /-- A subquery as an expression. `kind` as the analyzer names it (SCALAR, EXISTS, IN, ARRAY). -/
+  | subquery (type : Ty) (kind : String) (params : List (Col × Bool)) (input : Option Expr)
+      (scan : Scan)
+/-- 意味: 集約関数の呼び出し。 -/
+inductive Agg where
+  | mk (fn : Fn) (type : Ty) (args : List Expr) (distinct : Bool) (nulls : String)
+      (order : List OrderItem) (limit : Option Expr)
+/-- 意味: 窓の範囲の端。`offset` は「何行前」などの数。 -/
+inductive Bound where
+  | mk (kind : String) (offset : Option Expr)
+/-- 意味: 窓関数の呼び出し。`frame` は範囲の単位と両端。 -/
+inductive Win where
+  | mk (fn : Fn) (type : Ty) (args : List Expr) (distinct : Bool) (nulls : String)
+      (frame : Option (String × Bound × Bound))
+/-- 意味: 同じ区画と順序を使う窓関数の組。区画と順序は、指定が無ければ「なし」。 -/
+inductive WinGroup where
+  | mk (partition : Option (List (Col × Bool))) (order : Option (List OrderItem))
+      (fns : List (Col × Win))
+/-- 意味: テーブル関数の引数。`relation` は、渡す問い合わせと、渡す列。 -/
+inductive TvfArg where
+  | scalar (e : Expr)
+  | relation (scan : Scan) (cols : List Col)
+  | model (name : String) (id : Int)
+/-- 意味: 走査（行の集まりを作る処理）の木。 -/
+inductive Scan where
+  /-- One row without columns: a SELECT without FROM. -/
+  | singleRow (head : Head)
+  /-- `indexes`: the positions of the columns in the declared table. -/
+  | table (head : Head) (name alias : String) (indexes : List Nat)
+  | filter (head : Head) (input : Scan) (pred : Expr)
+  | project (head : Head) (computed : List (Col × Expr)) (input : Scan)
+  /-- `kind`: INNER, LEFT, RIGHT or FULL; no `on` for a cross join. -/
+  | join (head : Head) (kind : String) (left right : Scan) (on : Option Expr) (usingClause : Bool)
+  /-- No `keys`: one group, also for no row. -/
+  | aggregate (head : Head) (input : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg))
+  | analytic (head : Head) (input : Scan) (groups : List WinGroup)
+  /-- `kind`: UNION_ALL, UNION_DISTINCT, …; every input with its columns, in the order of `head`. -/
+  | setOp (head : Head) (kind : String) (inputs : List (Scan × List Col))
+  /-- UNNEST; without `input` over the arrays alone. -/
+  | array (head : Head) (input : Option Scan) (arrays : List Expr) (elems : List Col)
+      (offset : Option Col) (on : Option Expr) (outer : Bool)
+  | withs (head : Head) (entries : List (String × Scan)) (query : Scan)
+  | withRef (head : Head) (name : String)
+  /-- A call of a table function. `output`: its columns; `indexes`: which of them `head` shows;
+  `resolved`: the types of the arguments once more, as the analyzer saw them. -/
+  | tvf (head : Head) (name alias : String) (resolved : List Kept) (output : List OutCol)
+      (args : List TvfArg) (indexes : List Nat) (sig : Sig)
+  | orderBy (head : Head) (input : Scan) (items : List OrderItem)
+  | limit (head : Head) (input : Scan) (count : Option Expr) (offset : Option Expr)
+end
+
+instance : Inhabited Expr := ⟨.lit default .null false 0⟩
+instance : Inhabited Scan := ⟨.singleRow ⟨[], false⟩⟩
+
+/-- 意味: 解析を終えた問い合わせ文 1 つ。出力する列（名前と、走査の列）と走査の木。 -/
+structure Stmt where
+  output : List (String × Col)
+  scan : Scan
+
+/-- 意味: 式の型。 -/
+def Expr.type : Expr → Ty
+  | .lit t .. => t
+  | .col c _ => c.type
+  | .call _ t _ => t
+  | .cast t .. => t
+  | .makeStruct t _ => t
+  | .getField t .. => t
+  | .subquery t .. => t
+
+/-- 意味: 走査が上に渡す列。 -/
+def Scan.head : Scan → Head
+  | .singleRow h | .table h .. | .filter h .. | .project h .. | .join h .. | .aggregate h ..
+  | .analytic h .. | .setOp h .. | .array h .. | .withs h .. | .withRef h _ | .tvf h ..
+  | .orderBy h .. | .limit h .. => h
+
+/-- The name of a type, for messages. -/
+def Ty.show : Ty → String
+  | .simple k => k
+  | .array e => "ARRAY<" ++ e.show ++ ">"
+  | .struct fs => "STRUCT<" ++ ", ".intercalate (showFields fs) ++ ">"
+  | .enum n _ => "ENUM " ++ n
+where
+  showFields : List (String × Ty) → List String
+    | [] => []
+    | (n, t) :: rest => (if n = "" then t.show else n ++ " " ++ t.show) :: showFields rest
+
+end Flowtract.GoogleSql.Tree

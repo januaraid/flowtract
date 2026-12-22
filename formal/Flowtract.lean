@@ -80,6 +80,9 @@ import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.GoogleSql.Resolved.Builtins
 import Flowtract.GoogleSql.Resolved.Rule
 import Flowtract.GoogleSql.Resolved.Read
+import Flowtract.GoogleSql.Tree.Read
+import Flowtract.GoogleSql.Tree.Rule
+import Flowtract.GoogleSql.Tree.Syntax
 import Flowtract.Translate.Model
 import Flowtract.Translate
 import Flowtract.Translate.Sound
