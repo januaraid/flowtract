@@ -85,6 +85,7 @@ def names (fn : String) : Option (List Place) :=
 /-- 意味: 契約を解析器に宣言できない理由。
 
 * `name` — 相手の名前が、宣言できる形でない。
+* `builtin` — 解析器が、GoogleSQL の関数として既に持っている名前である。
 * `model` — モデルの名前が `project.dataset.name` の形でない。
 * `modelOfScalar` — 表関数でない関数の契約に、モデルが書かれている。
 * `constsOfScalar` — 表関数でない関数の契約に、定数の引数が書かれている。
@@ -96,6 +97,7 @@ def names (fn : String) : Option (List Place) :=
 * `sharedModel` — 1 つのモデルについての契約どうしで、出力の列が違う。 -/
 inductive DeclareRefusal where
   | name (fn : String)
+  | builtin (fn : String)
   | model (fn model : String)
   | modelOfScalar (fn : String)
   | constsOfScalar (fn : String)
@@ -109,6 +111,7 @@ inductive DeclareRefusal where
 
 def DeclareRefusal.describe : DeclareRefusal → String
   | .name f => "the contract of " ++ f ++ ": the name is neither ML.NAME or AI.NAME, in capital letters, nor project.dataset.name"
+  | .builtin f => "the contract of " ++ f ++ ": the analyzer knows this name as a function of GoogleSQL, and a declaration cannot replace it"
   | .model f m => "the contract of " ++ f ++ ": the name of the model, " ++ m ++ ", is not of the form project.dataset.name"
   | .modelOfScalar f => "the contract of " ++ f ++ ": only a table function has a model"
   | .constsOfScalar f => "the contract of " ++ f ++ ": constant arguments are declared for table functions only; they are ordinary parameters of any other function"
@@ -150,10 +153,15 @@ def outOf : Form → List (String × SqlType)
   | .rowwise _ o | .table _ o => o
   | _ => []
 
+/-- Names of the namespaces that the pinned module has itself. Found by declaring the documented names of
+BigQuery one by one (25 names, finite). A name that is missing here makes the module refuse the
+whole request (status 2). -/
+def taken : List String := ["AI.IF"]
+
 /-- 意味: 契約 1 つを断る理由。 -/
 def refusal (c : ContractDecl) : List DeclareRefusal :=
   let f := c.callee.fn
-  (if (names f).isNone then [.name f] else []) ++
+  (if (names f).isNone then [.name f] else if f ∈ taken then [.builtin f] else []) ++
   (if (c.form.input ++ c.form.output ++ c.consts).all declarable then [] else [.type f]) ++
   if (kindOf c.form).isTable then
     (match c.callee.model with
@@ -446,11 +454,11 @@ def fieldsAt (es : List Entry) : List (String × List Val) :=
     | l => some (f, l.map (Val.msg ·.msg))
 
 /-- 意味: カタログ。`path` の先頭の名前ごとに、その名前のカタログを中に作る。`depth` は入れ子の深さ。 -/
-def catalogOf : (depth : Nat) → (name : String) → (extra : List (String × List Val)) → List Entry → Msg
+def catalogMsg : (depth : Nat) → (name : String) → (extra : List (String × List Val)) → List Entry → Msg
   | 0, name, extra, es => .mk "googlesql.SimpleCatalogProto" ([("name", [.str name])] ++ fieldsAt es ++ extra)
   | depth + 1, name, extra, es =>
     let subs := (es.filterMap (·.path.head?)).eraseDups.map fun n =>
-      Val.msg (catalogOf depth n [] ((es.filter (·.path.head? = some n)).map fun e => { e with path := e.path.tail }))
+      Val.msg (catalogMsg depth n [] ((es.filter (·.path.head? = some n)).map fun e => { e with path := e.path.tail }))
     .mk "googlesql.SimpleCatalogProto"
       ([("name", [.str name])] ++ fieldsAt es ++ (if subs.isEmpty then [] else [("catalog", subs)]) ++ extra)
 
@@ -496,7 +504,7 @@ def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List Contract
     (confused es).map fun x => .confused x.1 x.2
   if bad ≠ [] then .error bad
   let lang := askLanguage s
-  let cat := catalogOf 2 "root" [("builtin_function_options", [.msg (.mk "googlesql.GoogleSQLBuiltinFunctionOptionsProto"
+  let cat := catalogMsg 2 "root" [("builtin_function_options", [.msg (.mk "googlesql.GoogleSQLBuiltinFunctionOptionsProto"
     [("language_options", [.msg lang])])])] es
   .ok (.mk "googlesql.local_service.AnalyzeRequest"
     [("options", [.msg (.mk "googlesql.AnalyzerOptionsProto"
