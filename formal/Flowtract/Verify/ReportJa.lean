@@ -1,4 +1,5 @@
 import Flowtract.Adapter.Json
+import Flowtract.Translate.Render
 
 /-!
 # Flowtract.Verify.ReportJa — Japanese for the fixed English texts of a saved report
@@ -282,8 +283,8 @@ def fixed : List (String × String) :=
     ("the Lean kernel accepted the theorem as a proof of this proposition for the model of this run and the data printed here; allowed axioms only",
      "Lean のカーネルは、この実行のモデルとここに表示したデータについて、この命題の証明としてその定理を受理した。許された公理だけを使う"),
     -- prop.scope
-    ("This is a statement about the runs that succeed in the formal model: whenever such a run succeeds on admissible inputs, the resulting table satisfies the statement. By itself it does not say that a run succeeds. Nor does it say, where a run-time error is possible, what the SQL gives when it does not fail: beside a possible error the resolved statements may permit a result that the model does not list. Both follow together with normal execution, the proposition that no run meets an error under the stated assumptions, which Flowtract generates and reports apart; a verification is established only when that proposition is proved too.",
-     "これは、形式モデルで成功する実行についての文である。許される入力の上で、そのような実行が成功したときは、できあがったテーブルは文を満たす。この文だけでは、実行が成功することは言えない。実行時エラーが起こりうるときは、エラーにならなかった SQL の結果についても、この文だけでは言えない。起こりうるエラーのそばに、モデルが挙げない結果を、解決済みの文が許すことがあるからである。どちらも、明示された前提のもとでどの実行もエラーに出会わないという命題（正常実行）と合わせて言える。その命題は Flowtract が生成し、別に報告する。検証が成立するのは、その命題も証明されたときだけである。"),
+    ("This is a statement about the runs that succeed in the formal model: whenever such a run succeeds on admissible inputs, the resulting table satisfies the statement. By itself it does not say that a run succeeds. Nor does it say, where a run-time error is possible, what the SQL gives when it does not fail (the real engine may succeed where the model has only the failing run, for example when nothing reads the failing column): beside a possible error the resolved statements may permit a result that the model does not list. Both follow together with normal execution, the proposition that no run meets an error under the stated assumptions, which Flowtract generates and reports apart; a verification is established only when that proposition is proved too.",
+     "これは、形式モデルで成功する実行についての文である。許される入力の上で、そのような実行が成功したときは、できあがったテーブルは文を満たす。この文だけでは、実行が成功することは言えない。実行時エラーが起こりうるときは、エラーにならなかった SQL の結果（失敗する列を何も読まないときなど、モデルには失敗しか無いのに、実際のエンジンが成功することがある）についても、この文だけでは言えない。起こりうるエラーのそばに、モデルが挙げない結果を、解決済みの文が許すことがあるからである。どちらも、明示された前提のもとでどの実行もエラーに出会わないという命題（正常実行）と合わせて言える。その命題は Flowtract が生成し、別に報告する。検証が成立するのは、その命題も証明されたときだけである。"),
     -- op.statement
     ("dbt: each compile result was compiled in the state the option names (--compiled: the incremental tables do not exist; --compiled-incremental: they exist; --compiled-full-refresh: with the full-refresh flag), and the SQL does not depend on anything else that differs between compile and run (variables, target, environment, time, results of queries during rendering).",
      "dbt：各コンパイル結果は、オプションが名指す状態でコンパイルされている（--compiled：増分の表は存在しない。--compiled-incremental：それらは存在する。--compiled-full-refresh：全件再作成のフラグ付き）。そして SQL は、コンパイルと実行の間で異なるほかの何物（変数、target、環境、時刻、レンダリング中の問合せの結果）にも依存しない。"),
@@ -343,15 +344,49 @@ def holes : List String → String → List String
     | v :: _ => v :: holes (q :: ps) (rest.drop v.length).toString
     | [] => []
 
+/-- 意味: REQUIRED の列についての文の、列の名前の後に続く部分。 -/
+def requiredEn : String :=
+  " is a premise of every proof goal Flowtract generates from this model, taken from the declared mode REQUIRED: confirm that the column of the real table has the mode REQUIRED (an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise)."
+
+/-- 意味: `requiredEn` の日本語。 -/
+def requiredJa : String :=
+  "宣言のモード REQUIRED から来る前提で、Flowtract がこのモデルから生成するどの証明目標にも入る。実際の表の列のモードが REQUIRED であることを確認する（REQUIRED は BigQuery が強制する制約である。PRIMARY KEY のような、強制されない制約は、この前提にならない）。"
+
+/-- 意味: 文の途中に、文 `m` を差し込む。`m` の部分の境目が、名前の入る場所になる。 -/
+def insertParts (p : List String) (pre : String) (m : List String) (post : String) : List String :=
+  match m with
+  | [] => p ++ [pre ++ post]
+  | [x] => p ++ [pre ++ x ++ post]
+  | x :: xs => p ++ [pre ++ x] ++ xs.dropLast ++ [xs.getLastD "" ++ post]
+
+/-- 意味: 入力テーブルのスキーマについての前提の文。`en`、`ja` は、途中に入る、REQUIRED の列についての文とその日本語。 -/
+def schemaTemplate (en ja : List String) : Template where
+  en := insertParts ["The table "] " of the environment in which the pipeline runs has exactly the columns listed here, in this order, with these types and modes. A column listed without a collation has none, also not through a default collation of its table or dataset." en
+    " If the real table declares constraints BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY), its data do not violate them: by the documentation of BigQuery a query over data that violate them may return incorrect results, which is outside the formal model. Flowtract read no real table: the schema is the one declared in Lean."
+  ja := insertParts ["パイプラインが実行される環境の表 "] " は、ちょうどここに挙げた列を、この順序で、これらの型とモードで持つ。照合順序（collation）を書いていない列は、照合順序を持たない。表やデータセットの既定の照合順序によって付くことも無い。" ja
+    "実際の表が BigQuery の強制しない制約（PRIMARY KEY、FOREIGN KEY）を宣言している場合、そのデータはそれらに違反しない。BigQuery の文書によれば、それらに違反するデータに対する問合せは誤った結果を返し得るが、それは形式モデルの外である。Flowtract は実際の表を読んでいない。スキーマは Lean で宣言されたものである。"
+
+/-- 意味: 行ごとに呼ぶ表関数の契約について、外部で確認する 3 つのことの日本語。`side` は、新しい列の置き場所（前か後）。 -/
+def rowwiseJa (side : String) : String :=
+  "この処理は、表の行ごとに別々に呼ばれる。結果のどの行も、すべての列が変わらないその行と、契約の新しい列とからなり、新しい列は、表の列の" ++ side ++
+    "に来る。表の 1 行に返る行の数は、契約が述べるとおりである。この 3 つも確認する。BigQuery の文書は、列の順序を述べておらず、入力の 1 行に 1 行が返ると述べているのは ML.PREDICT についてだけである。契約の条項は、契約が名指した列についてだけ述べる。"
+
+/-- 意味: 外部の処理の契約についての前提の文。`en`、`ja` は、続きの文（行ごとに呼ぶ表関数のとき）とその日本語。 -/
+def contractTemplate (en ja : String) : Template where
+  en := ["The external processing ", " behaves as its contract says (entry ", " of ", ", counted from 0), at every call of a run: its results have the declared types and number of rows and satisfy the clauses of the contract, and it fails only where the contract says that it may. The contract is a declaration of the project. Nothing about the real processing was looked at, and nothing the contract does not say is assumed." ++ en]
+  ja := ["外部の処理 ", " は、その契約（0 から数えて ", " 番目の項目。一覧の定数は ", "）のとおりに振る舞う。実行の中のどの呼び出しでも、結果は宣言された型と行数を持ち、契約の条項を満たし、失敗するのは契約が許す場合だけである。契約はプロジェクトの宣言である。実際の処理については何も調べておらず、契約が述べていないことは何も仮定していない。" ++ ja]
+
 /-- **The texts with places for names**: the outside premise of the schema of an input table, and that of a contract.
 
 意味: 名前の入る定型の文。入力テーブルのスキーマについての外部の前提（テーブルの名前）と、外部の処理の契約についての外部の前提
 （処理の名前、契約の一覧の中の位置、一覧の定数の名前）。 -/
 def templates : List Template :=
-  [ { en := ["The table ", " of the environment in which the pipeline runs has exactly the columns listed here, in this order, with these types and modes. If the real table declares constraints BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY), its data do not violate them: by the documentation of BigQuery a query over data that violate them may return incorrect results, which is outside the formal model. Flowtract read no real table: the schema is the one declared in Lean."]
-      ja := ["パイプラインが実行される環境の表 ", " は、ちょうどここに挙げた列を、この順序で、これらの型とモードで持つ。実際の表が BigQuery の強制しない制約（PRIMARY KEY、FOREIGN KEY）を宣言している場合、そのデータはそれらに違反しない。BigQuery の文書によれば、それらに違反するデータに対する問合せは誤った結果を返し得るが、それは形式モデルの外である。Flowtract は実際の表を読んでいない。スキーマは Lean で宣言されたものである。"] },
-    { en := ["The external processing ", " behaves as its contract says (entry ", " of ", ", counted from 0), at every call of a run: its results have the declared types and number of rows and satisfy the clauses of the contract, and it fails only where the contract says that it may. The contract is a declaration of the project. Nothing about the real processing was looked at, and nothing the contract does not say is assumed. An argument the SQL leaves out reaches the contract as NULL."]
-      ja := ["外部の処理 ", " は、その契約（0 から数えて ", " 番目の項目。一覧の定数は ", "）のとおりに振る舞う。実行の中のどの呼び出しでも、結果は宣言された型と行数を持ち、契約の条項を満たし、失敗するのは契約が許す場合だけである。契約はプロジェクトの宣言である。実際の処理については何も調べておらず、契約が述べていないことは何も仮定していない。SQL が省いた引数は、NULL として契約に渡る。"] } ]
+  [ schemaTemplate [""] [""],
+    schemaTemplate [" That ", " holds no NULL" ++ requiredEn] ["", "に NULL が無いことは、" ++ requiredJa],
+    schemaTemplate [" That ", " hold no NULL" ++ requiredEn] ["", "に NULL が無いことは、" ++ requiredJa],
+    contractTemplate "" "",
+    contractTemplate (Translate.rowwiseStatement .before) (rowwiseJa "前"),
+    contractTemplate (Translate.rowwiseStatement .after) (rowwiseJa "後") ]
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, or
 exactly one of `templates` with something in its places.

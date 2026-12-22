@@ -6,7 +6,10 @@ import Flowtract.Verify
 Three functions of BigQuery ML whose inside Flowtract does not know, each with what this project
 declares about it. Everything else about them is unavailable to a proof: that the same input gives the
 same result, that a result is not NULL, that a call does not fail, unless it stands here. Whether the
-real functions and models satisfy the contracts has to be confirmed outside. Shop, tables and models
+real functions and models satisfy the contracts has to be confirmed outside, and with it what the
+reference documentation leaves open: where the new columns stand (`placement`; the SQL reads the result
+by column names, so a wrong order would not change it), that the columns of the input are copied
+unchanged, and, except for `ML.PREDICT`, that one input row gives one row. Shop, tables and models
 are fictional.
 -/
 
@@ -33,6 +36,7 @@ def churnPrediction : Contract where
   callee := { fn := "ML.PREDICT", model := some "flowtract-fixture.ml.churn" }
   form := .rowwise [.int64] [("score", .float64)]
   inputs := ["customer_id"]
+  placement := some .before
   rows := { min := 1, max := some 1 }
   fails := Clause.never
 
@@ -43,12 +47,13 @@ def churnPrediction : Contract where
 ついては、何も約束しない。実際の関数は、ほかの列（統計など）も返す。この検証の SQL は、それらを読まない。 -/
 def textEmbedding : Contract where
   callee := { fn := "ML.GENERATE_EMBEDDING", model := some "flowtract-fixture.ml.text_embedding" }
-  form := .rowwise [.int64, .string] [("ml_generate_embedding_result", .array .float64), ("ml_generate_embedding_status", .string)]
+  form := .rowwise [.string] [("ml_generate_embedding_result", .array .float64), ("ml_generate_embedding_status", .string)]
   consts := [.struct [("flatten_json_output", .bool)]]
-  inputs := ["review_id", "content"]
+  inputs := ["content"]
+  placement := some .before
   rows := { min := 1, max := some 1 }
   allows := Clause.eachRow (Clause.noNullElement 0)
-  fails := Clause.anyNull [1]
+  fails := Clause.anyNull [0]
 
 /-- 題名: 返信の下書きは、入力の 1 行に 1 行を返す。どの呼び出しも失敗しうる
 
@@ -56,9 +61,10 @@ def textEmbedding : Contract where
 返信の文についても、NULL でないことを含めて、何も約束しない。 -/
 def replyWriter : Contract where
   callee := { fn := "ML.GENERATE_TEXT", model := some "flowtract-fixture.ml.writer" }
-  form := .rowwise [.int64, .string] [("ml_generate_text_llm_result", .string), ("ml_generate_text_status", .string)]
+  form := .rowwise [.string] [("ml_generate_text_llm_result", .string), ("ml_generate_text_status", .string)]
   consts := [.struct [("flatten_json_output", .bool)]]
-  inputs := ["review_id", "prompt"]
+  inputs := ["prompt"]
+  placement := some .before
   rows := { min := 1, max := some 1 }
 
 /-- 意味: このプロジェクトが宣言する、外部処理の契約の一覧。 -/
