@@ -19,11 +19,12 @@ outcomes of AND and OR.
 
 **What this file does not say.**
 * A node, option or function without a rule here has *no* outcome. So a statement "every outcome of the
-  tree is one of the model" is empty for it: the theorem about the conversion has to say as well that a
-  converted query has an outcome here.
+  tree is one of the model" would be empty for it. `Tree.Progress` shows that a converted statement always has
+  an outcome.
 * Only the errors of the documented evaluation are here: on rows that reach an expression. An engine may
-  evaluate expressions early, on rows a condition drops afterwards. Those errors are not yet part of this
-  meaning.
+  evaluate expressions early, on rows a condition drops afterwards, or a subquery once by itself although no row
+  asks for it. The reference for those errors is `Core.Early` (`Rel.Fault`), stated on the plan; a plan proved
+  free of failures has none of them (`Closure.Holds.no_fault`).
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -283,6 +284,9 @@ inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
   /-- AND and OR on the outcomes of all operands. -/
   | conn {x o r f t as rs res abs} : (isAnd f ∧ abs = false) ∨ (isOr f ∧ abs = true) →
       Operands.Ev x o r as rs → Core.OutN abs rs res → Expr.Ev x o r (.call f t as) res
+  /-- An operand that is no BOOL: not possible in SQL the analyzer accepts, but said here, so that no form is left without an outcome. -/
+  | connBad {x o r f t as rs v} : isAnd f ∨ isOr f → Operands.Ev x o r as rs → .ok v ∈ rs → v.isBoolish = false →
+      Expr.Ev x o r (.call f t as) (.error .typeMismatch)
   | ifTrue {x o r f t c a b res} : f.name = "GoogleSQL:if" → Expr.Ev x o r c (.ok (some (.bool true))) →
       Expr.Ev x o r a res → Expr.Ev x o r (.call f t [c, a, b]) res
   | ifElse {x o r f t c a b v res} : f.name = "GoogleSQL:if" → Expr.Ev x o r c (.ok v) →
@@ -308,6 +312,9 @@ inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
   | getField {x o r t a i xs v} : Expr.Ev x o r a (.ok (some (.struct xs))) → xs[i]? = some v →
       Expr.Ev x o r (.getField t a i) (.ok v)
   | getNull {x o r t a i} : Expr.Ev x o r a (.ok none) → Expr.Ev x o r (.getField t a i) (.ok none)
+  /-- No STRUCT, or one without that field: as for `connBad`. -/
+  | getBad {x o r t a i d} : Expr.Ev x o r a (.ok (some d)) → (∀ xs, d = .struct xs → xs[i]? = none) →
+      Expr.Ev x o r (.getField t a i) (.error .typeMismatch)
   | getErr {x o r t a i e} : Expr.Ev x o r a (.error e) → Expr.Ev x o r (.getField t a i) (.error e)
   /-- The subquery sees the columns handed to it, and no other of the rows around it. -/
   | exists {x o r t ps s l p} : Params o r ps p → Scan.Ev x p s (.ok l) →

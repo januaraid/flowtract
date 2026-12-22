@@ -558,7 +558,7 @@ the pipeline that the resolved trees describe fails, and every content of the ta
 意味: 変換が受け付けたパイプラインについて、形式モデルの上で検証が成立したなら（成功し、失敗せず、対象の行が `post` を満たすなら）、
 変換の前の、解析器の木の意味（`Pipeline.Ev`）で許されるどの実行も、失敗せず、対象の行は `post` を満たす。
 
-述べていないこと: 木の意味で許される実行が存在すること。
+木の意味で許される実行が必ずあることは、`Pipeline.run` が示す。
 
 変数:
 * `D` — 変換が使う宣言

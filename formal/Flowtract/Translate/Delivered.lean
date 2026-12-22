@@ -24,7 +24,7 @@ that the two agree, and it is to be checked by the kernel with the goals.
 
 namespace Flowtract.Translate
 
-open Flowtract.GoogleSql hiding SqlType
+open Flowtract.GoogleSql
 open Flowtract.GoogleSql.Core (Rel SqlType Closure Callee Form RowCount Same SizeKind Views)
 
 /-! ## Inputs -/

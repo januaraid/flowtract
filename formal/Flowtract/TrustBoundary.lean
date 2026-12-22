@@ -1010,29 +1010,25 @@ def EngineConformance (real model : Semantics I S) : Prop := ∀ i o, real i o �
 def EngineLiveness (real : Semantics I S) (adm : I → Prop) : Prop :=
   ∀ i, adm i → ∃ o, real i o
 
-/-- 題名: 変換の意味保存が証明され、実エンジンが元の意味論に従うなら、中間表現について証明した事後条件は実エンジンの成功した結果にも成り立つ
+/-- 題名: 形式モデルが元の SQL の意味で許される結果をすべて含み、実エンジンがその意味に従うなら、形式モデルについて証明した事後条件は実エンジンの成功した結果にも成り立つ
 
-Partial correctness transfers from the IR to the real engine through the proved
-lowering theorem and the external conformance obligation. -/
-theorem endToEnd_partial {A B : Type} (lower : A → Option B)
-    (src : A → Semantics I S) (ir : B → Semantics I S) (hl : LoweringSound lower src ir)
-    (a : A) (b : B) (hab : lower a = some b) (real : Semantics I S)
-    (hconf : EngineConformance real (src a)) (c : Contract I S)
-    (hproof : PartialCorrect (ir b) c) : PartialCorrect real c := by
+Partial correctness transfers from the model to the real engine through the proved
+preservation (`model` permits all that `src` permits) and the external conformance obligation. -/
+theorem endToEnd_partial {src model real : Semantics I S} (hl : EngineConformance src model)
+    (hconf : EngineConformance real src) (c : Contract I S)
+    (hproof : PartialCorrect model c) : PartialCorrect real c := by
   intro i s ha hr
-  exact hproof i s ha ((hl a b hab i _).1 (hconf i _ hr))
+  exact hproof i s ha (hl i _ (hconf i _ hr))
 
-/-- 題名: 変換の意味保存が証明され、実エンジンが元の意味論に従い前提を満たす入力で必ず結果を返すなら、中間表現について証明した成功の保証は実エンジンにも成り立つ -/
-theorem endToEnd_total {A B : Type} (lower : A → Option B)
-    (src : A → Semantics I S) (ir : B → Semantics I S) (hl : LoweringSound lower src ir)
-    (a : A) (b : B) (hab : lower a = some b) (real : Semantics I S)
-    (hconf : EngineConformance real (src a)) (c : Contract I S)
+/-- 題名: 形式モデルが元の SQL の意味で許される結果をすべて含み、実エンジンがその意味に従い前提を満たす入力で必ず結果を返すなら、形式モデルについて証明した成功の保証は実エンジンにも成り立つ -/
+theorem endToEnd_total {src model real : Semantics I S} (hl : EngineConformance src model)
+    (hconf : EngineConformance real src) (c : Contract I S)
     (hlive : EngineLiveness real c.admissible)
-    (hproof : TotalSuccess (ir b) c) : TotalSuccess real c := by
+    (hproof : TotalSuccess model c) : TotalSuccess real c := by
   intro i ha
-  have toIr : ∀ o, real i o → ir b i o := fun o ho => (hl a b hab i o).1 (hconf i o ho)
+  have toModel : ∀ o, real i o → model i o := fun o ho => hl i o (hconf i o ho)
   obtain ⟨o, ho⟩ := hlive i ha
-  obtain ⟨s, rfl⟩ := (hproof i ha).2 o (toIr o ho)
-  exact ⟨⟨s, ho⟩, fun o' ho' => (hproof i ha).2 o' (toIr o' ho')⟩
+  obtain ⟨s, rfl⟩ := (hproof i ha).2 o (toModel o ho)
+  exact ⟨⟨s, ho⟩, fun o' ho' => (hproof i ha).2 o' (toModel o' ho')⟩
 
 end Flowtract

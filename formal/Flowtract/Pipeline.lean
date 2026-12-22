@@ -1755,16 +1755,7 @@ schema** (`expectedTables`).
   (`preConforms_shape_only`, a supporting theorem that follows almost directly from the
   definition). A property of the rows of the state before the run is a stated assumption
   of the specification, as before.
-* **Kept by one run, within the exact fragment.** For one node whose queries are in the
-  exact fragment and well typed, and one run: if the input of that run has the schemas of
-  the catalogue (a hypothesis) and the existing table has the expected schema, the table
-  after the run — first creation, incremental run or full refresh — has it again
-  (`exactNode_keeps_schema`). That this lifts to repeated runs and to the whole closure
-  (the outputs of upstream nodes conforming to the catalogue) is not proved; and no
-  theorem connects `expectedTables_derived` with it (it needs that the catalogue does not
-  contain the node's own table, which `expectedTables_derived` does not give). Outside
-  the exact fragment nothing of the kind is proved (a query whose ORDER BY/LIMIT
-  the model leaves open has every outcome in the model).
+* **Not proved:** that the existing table has the expected schema again after a run.
 * **Not available is said, not shown as empty.** If the closure is not well typed, no
   expected table is computed: `expectedTables` answers "not available", never a partial
   list (`expectedTables_available_iff`).

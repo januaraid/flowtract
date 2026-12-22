@@ -1,4 +1,5 @@
 import Flowtract.Translate.StepSound
+import Flowtract.GoogleSql.Tree.PipelineRun
 
 /-!
 # Flowtract.Translate.Faithful — an established verification speaks about the SQL of this run
@@ -117,7 +118,9 @@ variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toF
 解析木の意味で許されるどの実行も失敗せず、対象の行は `post` を満たす。入力テーブルは、値の意味を持たない型の列も含めた、宣言された列の
 すべてを持つ。そのような列に何が入っていても、結論は変わらない。
 
-述べていないこと: 解析木の意味で許される実行が存在すること。解析木の意味が GoogleSQL の意味であること。
+解析木の意味で許される実行が必ずあることは、`step_run` が示す。
+
+述べていないこと: 解析木の意味が GoogleSQL の意味であること。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -145,5 +148,67 @@ theorem step_preserved (h : step sha i = .done format toFile d) {cs : List Contr
     refine hf n ts ?_
     simpa [GoogleSql.Tree.Decls.core, Delivered.treeDecls, treeDecls, Delivered.decls, layout, Function.comp_def] using hn
 
+theorem FullTables.run {U : Type} {F : FullTables U} {ts : List Schema.Table} (h : F.Fits ts) (cs : List ContractDecl) :
+    GoogleSql.Tree.TablesRun (treeDecls ts cs) F.stored := by
+  intro n l hl
+  obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 hl
+  have hm := h t (List.mem_of_find?_eq_some ht)
+  rw [show t.table = n by simpa using List.find?_some ht] at hm
+  refine ⟨_, ⟨_, rfl, rfl⟩, ?_⟩
+  rintro _ ⟨⟩ r hr i p hp
+  obtain ⟨r, hr', rfl⟩ := List.mem_map.1 hr
+  obtain ⟨v, h1, -⟩ := kept_place (hm r hr') hp
+  exact ⟨v, h1⟩
+
+/-- **The SQL of this run has a run**: `step_preserved` is not empty.
+
+題名: 渡された変換の SQL には、解析木の意味で許される実行が必ずある
+
+契約に従うどの外部の処理についても、型の合う呼び出しの答えを何も変えずに、解析木の意味で許される、対象の内容かエラーがあるようにできる。変えるのは、
+型の合わない呼び出しへの答えだけである（契約は、そのような呼び出しについて何も述べない）。したがって、変換が受け付けた SQL の中に、意味の決まりが無い
+書き方が残っていて、そのために `step_preserved` が空虚に成り立つことは無い。
+
+述べていないこと: エラーの無い実行が存在すること。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `cs` — 渡された契約の全体
+* `all` — プロジェクトの契約の定数
+* `E` — 日付と、外部の処理の答え
+* `F` — すべての列を持つ入力テーブル
+* `U` — 値の意味を持たない列の値 -/
+theorem step_run (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs)
+    {all : List GoogleSql.Core.Contract} (ha : d.ContractsOk all) {E : RunWorld} (hE : E.Conforms (d.decls all).contracts)
+    {U : Type} {F : FullTables U} (hF : F.Fits d.inputs) :
+    ∃ E' : RunWorld, E'.day = E.day ∧ E'.Conforms (d.decls all).contracts ∧
+      (∀ c ∈ (d.decls all).contracts, ∀ s a, c.TypedArgs a → E'.ext s c.callee a = E.ext s c.callee a) ∧
+      ∃ res, GoogleSql.Tree.Pipeline.Ev F.stored (fun n => GoogleSql.Tree.meaning (d.treeDecls cs) (E'.at n) n) d.trees d.target res := by
+  have hch : d.Checked := step_checked h
+  have hn := hch.contracts_distinct ha
+  let E' : RunWorld := ⟨E.day, (GoogleSql.Tree.fitted (E.at "") (d.decls all).contracts).ext⟩
+  have hat : ∀ n, E'.at n = GoogleSql.Tree.fitted (E.at n) (d.decls all).contracts := fun _ => rfl
+  refine ⟨E', rfl, fun n => hat n ▸ GoogleSql.Tree.fitted_conforms hn (hE n), fun c hc s a ht => GoogleSql.Tree.fitted_typed hn (hE "") hc s ht, ?_⟩
+  obtain ⟨cs', hc', h1, h2, h3⟩ := step_contracts h
+  obtain rfl : cs' = cs := Except.ok.inj (hc'.symm.trans hc)
+  refine GoogleSql.Tree.Pipeline.run (step_converts h hc) (fun n => ⟨?_, ?_⟩) (FullTables.run hF cs')
+  · intro m k mo c he c' hk
+    obtain ⟨-, -, -, -, -, x, hx, rfl⟩ := extern_registered (cs := cs') rfl he
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hk)
+    have e : y.contract.callee = x.contract.callee := by simpa using List.find?_some hk
+    change y.callee = x.callee at e
+    have hx : x ∈ d.contracts := by
+      rcases (h1 x).1 hx with hx | hx
+      · exact hx
+      · obtain ⟨n, hn, h4⟩ := h2 y hy
+        exact absurd (e ▸ h4) (h3 x hx n hn)
+    rw [GoogleSql.Tree.eq_of_callee hch.distinct hy hx e]
+  · intro c hk s a t he r hr
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hk)
+    obtain ⟨c, h4, h5⟩ := ha y hy
+    have := GoogleSql.Tree.fitted_widths (w := E.at n) c (List.mem_filterMap.2 ⟨y, hy, h4⟩) s a t (by rw [h5.1]; exact he) r hr
+    rw [this, h5.2.1]; rfl
 
 end Flowtract.Translate

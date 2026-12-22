@@ -66,7 +66,7 @@ structure Setting (T : Delivered) (all : List GoogleSql.Core.Contract) (E : RunW
 **The goals are statements about the SQL of this run.** `as` are the assumptions the postcondition was proved
 under, `bs` those of normal execution.
 
-述べていないこと: 解析木の意味で許される実行が存在すること。形式モデルに成功する実行があることは `verified_run` が述べる。
+解析木の意味で許される実行があることは `Translate.step_run` が示す。
 
 変数:
 * `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
@@ -478,7 +478,9 @@ run states itself hold (`Setting`) and on whose input **every assumption the req
 * for every postcondition proposition, what it leaves in the target satisfies the statement, and the output columns of the SQL are the columns
   the statement states.
 
-述べていないこと（信頼境界）: 解析木の意味で許される実行が存在すること（形式モデルには在る）。解析器の答えが BigQuery の解決と同じである
+解析木の意味で許される実行があることは `verified_run_exists` が示す。
+
+述べていないこと（信頼境界）: 解析器の答えが BigQuery の解決と同じである
 こと。解析木の意味が GoogleSQL・枠組み・BigQuery の実際であること。形式意味論が持たない失敗（資源の上限、権限など）が起こらないこと。
 前提が実際のデータで成り立つこと。要件の文が正しい要件であること。
 
@@ -522,5 +524,34 @@ theorem verified_run (i : Input) (L : Project)
     rw [hreq] at hreq'
     cases hreq'
     exact ⟨rd, hreq, hcols, fun res hv => goals_run hstep hc hr (goals_iff.2 he.goal).2 hs hb hb hv⟩
+
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、今回の SQL には、成功する実行が許されている
+
+**The statement of `verified_run` about the SQL is not empty.** The surroundings are asked of every world that conforms to the contracts, because
+the run may need other answers to calls whose arguments do not have the declared types, about which a contract says nothing.
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `i`、`L`、`F` — `verified_run` と同じ
+* `E` — 実行日と、契約に従う外部の処理の答え。例: 2026-12-14
+* `E'` — `E` と同じ日で、型の合う呼び出しに `E` と同じ答えを返す世界
+* `t` — 実行の後の対象の内容。例: 2 行 -/
+theorem verified_run_exists (i : Input) (L : Project)
+    (hstep : step sha si = .done format toFile i.translation)
+    (hshape : L.toReqLib.shape = (libOf i.consts).toReqLib.shape) (hf : FactsHold i L) (h : Cli.exitCode (outcome i) = 0)
+    (F : FullTables U) (hs : ∀ E, E.Conforms (i.model.contractsOf L.contracts) → Setting i.translation L.contracts E F)
+    (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → d.holds F.kept)
+    (E : RunWorld) (hE : E.Conforms (i.model.contractsOf L.contracts)) :
+    ∃ E' : RunWorld, E'.day = E.day ∧ E'.Conforms (i.model.contractsOf L.contracts) ∧
+      (∀ c ∈ i.model.contractsOf L.contracts, ∀ s a, c.TypedArgs a → E'.ext s c.callee a = E.ext s c.callee a) ∧
+      ∃ t, SqlRun sha si i.translation E' F (.ok t) := by
+  have h' : Cli.exitCode (outcomeWith i L) = 0 := by
+    rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]
+    exact h
+  obtain ⟨cs, hcs, -⟩ := step_contracts hstep
+  obtain ⟨E', h1, h2, h3, res, hv⟩ := step_run hstep hcs (hf.model h').describes hE (hs E hE).rows
+  obtain ⟨-, hok, -⟩ := verified_run i L hstep hshape hf h E' F (hs E' h2) ha
+  obtain ⟨t, rfl⟩ := hok res ⟨cs, hcs, hv⟩
+  exact ⟨E', h1, h2, h3, t, cs, hcs, hv⟩
 
 end Flowtract.Verify

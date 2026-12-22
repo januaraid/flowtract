@@ -38,7 +38,7 @@ the function whose registration the answer names (`extern_registered`).
 
 namespace Flowtract.Translate
 
-open Flowtract.GoogleSql hiding SqlType
+open Flowtract.GoogleSql
 open Flowtract.GoogleSql.Core (SqlType Form Callee)
 open Flowtract.Proto (Msg Val)
 
