@@ -1044,7 +1044,7 @@ def requirements : List Entry := [
         "BigQuery のエンジンが形式意味論に適合すること。",
         "コンパイル済み SQL の構文解析と名前解決。"]]
       limits := [.list [
-        "定理が言うのは「形式モデルのどの実行についても成り立つことは、解析木の意味で許されるどの実行でも成り立つ」という向きである。逆の向きは、条件を書かれた位置のまま評価する実行の、成功した結果についてだけ言う。形式モデルが許す失敗のすべてが、解析木の意味で起こるとは言わない。形式モデルは、起こりうる失敗を広めに許す。",
+        "定理が言うのは「形式モデルのどの実行についても成り立つことは、解析木の意味で許されるどの実行でも成り立つ」という向きである。逆の向きは、条件を書かれた位置のまま評価する実行の、成功した結果と、失敗することとについて言う（失敗については、エラーの種類と場所を言わない）。形式モデルが許す失敗のすべてが、解析木の意味で起こるとは言わない。形式モデルは、起こりうる失敗を広めに許す。",
         "NULL、3 値論理、関数の値とエラーは、解析木の意味と形式モデルが同じ定義を共有する。定理は、それらの扱いが正しいことを独立に確かめたものではない。"]] },
     guarantees := [
       { title := "渡された形式モデルについて証明したことは、この実行の SQL の解析木が表すパイプラインの、許されるどの実行でも成り立つ",
@@ -1075,7 +1075,7 @@ def requirements : List Entry := [
           technical := [.list [
             "書かれたとおりの実行とは、条件による絞り込みを、問い合わせに書かれた位置で行う実行（GoogleSql.Core.Closure.written）である。",
             "同じ日付、外部の処理の同じ答え、同じ入力テーブルの下で、同じ行の同じ並びが得られる（step_realized）。"]]
-          limits := "実行がエラーになる場合については述べない。条件を早く評価する実行の結果についても述べない。"
+          limits := "条件を早く評価する実行の結果については述べない。実行がエラーになる場合は、別の条件が述べる。"
           trust := "解析木の意味が GoogleSQL と BigQuery の意味であることは、信頼境界である。" },
         statements := [``Flowtract.Translate.step_realized] },
       { title := "SQL の途中の計算が失敗しうるとき、形式モデルも失敗を許す",
@@ -1295,8 +1295,21 @@ def requirements : List Entry := [
               how := "scripts/check_translate.py が、一覧（testdata/shop/artifacts/TRANSLATE-CASES.md）の場合をすべて動かす。理由の文は、その出力を読んで確かめる" }]
           technical := "判定の全体（Translate.step）は形式仕様の定義であり、製品はそれをそのまま実行する。断る場合を、判定の順に 1 つずつ、条件として挙げている。どれも「それより前の判定を通ったなら、後に何があっても、この終わり方をする」という形である。"
           limits := "理由の文の内容は、命題で述べない。対象が論理ビューでテーブルを読む場合、型付けの失敗などの、ほかの断り方は、終了コードが 2 以上であることだけを述べる。" },
-        statements := [``Flowtract.Translate.step_stopped_exit, ``Flowtract.Translate.reading_refused_exit] }],
-    theorems := [``Flowtract.GoogleSql.Tree.Pipeline.preserved, ``Flowtract.GoogleSql.Tree.Pipeline.run, ``Flowtract.GoogleSql.Tree.Scan.run, ``Flowtract.GoogleSql.Tree.unread_irrelevant, ``Flowtract.GoogleSql.Tree.fitted_conforms, ``Flowtract.GoogleSql.Tree.fitted_typed, ``Flowtract.Translate.FullTables.run, ``Flowtract.Translate.step_inputs, ``Flowtract.Translate.registered, ``Flowtract.GoogleSql.Tree.isWritten_sound, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.GoogleSql.Tree.Examples.where_drops_false_and_null, ``Flowtract.GoogleSql.Tree.Examples.left_join_keeps_rows, ``Flowtract.GoogleSql.Tree.Examples.aggregate_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.group_by_of_nothing, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.GoogleSql.Core.Fn.app_typed, ``Flowtract.GoogleSql.Core.Fn.app_total, ``Flowtract.GoogleSql.Core.Rel.den_typed, ``Flowtract.GoogleSql.Core.Rel.no_errors, ``Flowtract.Translate.example_contracts_roundtrip, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
+        statements := [``Flowtract.Translate.step_stopped_exit, ``Flowtract.Translate.reading_refused_exit] },
+      { title := "書かれたとおりの実行が失敗する入力では、渡された SQL そのものにもエラーが許される",
+        description := {
+          summary := "形式モデルで正常に実行できない例が見つかったとき、それは変換が作り出した失敗ではない。渡された SQL の意味でも、同じ入力で、エラーになる実行が許されている。"
+          scene := some {
+            who := "正常実行への反例を受け取ったデータ開発者"
+            situation := "割る数が 0 の行を含む入力で、書かれたとおりに実行しても失敗すると示された"
+            wants := "失敗が変換の都合によるものではなく、SQL を直す理由になると分かる" }
+          technical := [.list [
+            "同じ日付、同じ入力テーブル、外部の処理の同じ答えの下で、解析木の意味に、エラーで終わる実行がある（step_failed）。",
+            "外部の処理の答えは、型の合わない呼び出しについてだけ変えることがある。契約は、そのような呼び出しについて何も述べない。"]]
+          limits := "解析木の意味で許されるエラーが、形式モデルで示されたものと同じ種類で、同じ場所にあるとは述べない。条件を早く評価する実行だけで起こる失敗についても述べない。"
+          trust := "解析木の意味が GoogleSQL と BigQuery の意味であることは、信頼境界である。" },
+        statements := [``Flowtract.Translate.step_failed] }],
+    theorems := [``Flowtract.GoogleSql.Tree.Pipeline.preserved, ``Flowtract.GoogleSql.Tree.Pipeline.run, ``Flowtract.GoogleSql.Tree.Scan.run, ``Flowtract.GoogleSql.Tree.unread_irrelevant, ``Flowtract.GoogleSql.Tree.fitted_conforms, ``Flowtract.GoogleSql.Tree.fitted_typed, ``Flowtract.Translate.FullTables.run, ``Flowtract.Translate.step_inputs, ``Flowtract.Translate.registered, ``Flowtract.GoogleSql.Tree.isWritten_sound, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.GoogleSql.Tree.Examples.where_drops_false_and_null, ``Flowtract.GoogleSql.Tree.Examples.left_join_keeps_rows, ``Flowtract.GoogleSql.Tree.Examples.aggregate_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.group_by_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.if_does_not_protect_subquery, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.GoogleSql.Core.Fn.app_typed, ``Flowtract.GoogleSql.Core.Fn.app_total, ``Flowtract.GoogleSql.Core.Rel.den_typed, ``Flowtract.GoogleSql.Core.Rel.no_errors, ``Flowtract.Translate.example_contracts_roundtrip, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
   { id := "REQ-08",
     title := "証明する目標は要件から機械的に生成し、命題を弱めた証明や、仕様に明示されていない前提を使った証明ではなく、その目標の証明だけを証明済みと判定する",
     category := "証明と判定",

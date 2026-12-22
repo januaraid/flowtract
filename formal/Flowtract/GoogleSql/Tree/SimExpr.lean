@@ -638,7 +638,7 @@ theorem esim_subquery {t : Ty} {k : Core.SubKind} {kind : String} {ps : List (Co
     have := one h2
     match t', h3 with
     | _ :: _ :: _, _ => simp [Core.Den.subVal] at this
-  | array => simp at hk
+  | array | arrayMany => simp at hk
   | subErr hp hs =>
     obtain ⟨l, t', h1, _⟩ := h _ ρ _ (params_sees hr hc hp) hcl.1.1 hs
     cases h1

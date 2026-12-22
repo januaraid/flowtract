@@ -248,7 +248,7 @@ theorem Expr.sim {W : Withs} {x : Ctx} (hx : CtxOk D w db node W x) {O : Outer} 
     refine ⟨S, fun ρ hc r hr p e hp => ?_⟩
     cases hp with
     | sub => exact S.column (by simp) hc hr
-    | operand hp => exact Q ρ trivial r hr p e hp
+    | operand _ hp => exact Q ρ trivial r hr p e hp
   | .subquery t kind ps none s, _, _, h => by
     rcases subquery_ok h with ⟨rfl, _, cols, h1, types, ty, P, h2, h3, rfl, rfl⟩ | ⟨k, hk, cols, h1, types, P, h2, h3, rfl, rfl⟩
     · have S : ESim (meaning D w node) x o w db node ρo cur (.subquery t "ARRAY" ps none s) (.col cur.length) [.sub .scalar (arraySub ty P.rel)] := esim_array rfl h3 (conv_cols h2) (handed_ok h1) (Scan.sim hx s h2)

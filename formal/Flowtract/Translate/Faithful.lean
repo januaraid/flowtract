@@ -1,5 +1,5 @@
 import Flowtract.Translate.StepSound
-import Flowtract.GoogleSql.Tree.Realized
+import Flowtract.GoogleSql.Tree.Failed
 
 /-!
 # Flowtract.Translate.Faithful — an established verification speaks about the SQL of this run
@@ -239,7 +239,9 @@ theorem step_run (h : step sha i = .done format toFile d) {cs : List ContractDec
 解析木の意味でも、同じ行の同じ並びとして得られる。だから、この実行で要件を破る結果が見つかれば、それは渡された SQL の結果であり、変換が
 作り出したものではない。
 
-述べていないこと: 書かれたとおりの実行の失敗が、解析木の意味でも許される失敗であること。条件を早く評価する実行の結果が、解析木の意味で許されること。
+失敗した実行については、`step_failed` が述べる。
+
+述べていないこと: 条件を早く評価する実行の結果が、解析木の意味で許されること。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -261,5 +263,55 @@ theorem step_realized (h : step sha i = .done format toFile d) {cs : List Contra
       (.ok (d.closure.written E d.target st db).rows) :=
   GoogleSql.Tree.Pipeline.realized (step_converts h hc) (step_known h hc) (treeDecls_conforms ha hE cs) (treeDecls_fits hf cs)
     ((FullTables.ok hF cs).view hk) (FullTables.run hF cs) st hok
+
+/-- **Where the SQL as written fails in the model, the trees of the SQL permit an error**: the other half of `step_realized`.
+
+題名: 渡された変換を書かれたとおりに実行して失敗する入力では、解析器の木の意味でも、エラーになる実行が許される
+
+条件を書かれた位置のまま評価する実行（`Closure.written`）が失敗したとき、同じ日付、外部の処理の同じ答え、同じ入力テーブルの下で、解析木の意味でも、
+対象の内容の代わりにエラーで終わる実行がある。だから、この実行で正常実行が破れれば、それは渡された SQL の意味でも破れている。外部の処理の答えは、
+型の合わない呼び出しについてだけ変えることがある（契約は、そのような呼び出しについて何も述べない。`step_run` と同じ）。
+
+述べていないこと: 解析木の意味で許されるエラーが、形式モデルの実行が記録したものと同じ種類で、同じ場所にあること。形式モデルが失敗とともに記録するエラーの
+一覧には、条件で除かれる行を先に評価したときのエラーも入り、解析木の意味はそれを許さない。条件を早く評価する実行だけで起こる失敗が、解析木の意味で許されること。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `cs` — 渡された契約の全体
+* `all` — プロジェクトの契約の定数
+* `E` — 日付と、外部の処理の答え
+* `F` — すべての列を持つ入力テーブル
+* `db` — `F` の、形式モデルから見た内容。例: 反例の入力
+* `U` — 値の意味を持たない列の値
+* `st` — エンジンの選択 -/
+theorem step_failed (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs)
+    {all : List GoogleSql.Core.Contract} (ha : d.ContractsOk all) {E : RunWorld} (hE : E.Conforms (d.decls all).contracts)
+    {U : Type} {F : FullTables U} (hF : F.Fits d.inputs) {db : Database} (hk : ∀ t ∈ d.inputs, F.kept t.table = db t.table)
+    (hf : (d.decls all).Fits db) (st : Nat → GoogleSql.Core.Step) (hok : (d.closure.written E d.target st db).ok = false) :
+    ∃ E' : RunWorld, E'.day = E.day ∧ E'.Conforms (d.decls all).contracts ∧
+      (∀ c ∈ (d.decls all).contracts, ∀ s a, c.TypedArgs a → E'.ext s c.callee a = E.ext s c.callee a) ∧
+      ∃ e, GoogleSql.Tree.Pipeline.Ev F.stored (fun n => GoogleSql.Tree.meaning (d.treeDecls cs) (E'.at n) n) d.trees d.target (.error e) := by
+  have hch : d.Checked := step_checked h
+  have hn := hch.contracts_distinct ha
+  let E' : RunWorld := ⟨E.day, (GoogleSql.Tree.fitted (E.at "") (d.decls all).contracts).ext⟩
+  have hat : ∀ n, E'.at n = GoogleSql.Tree.fitted (E.at n) (d.decls all).contracts := fun _ => rfl
+  have typed : ∀ c ∈ (d.decls all).contracts, ∀ s a, c.TypedArgs a → E'.ext s c.callee a = E.ext s c.callee a :=
+    fun c hc s a ht => GoogleSql.Tree.fitted_typed hn (hE "") hc s ht
+  refine ⟨E', rfl, fun n => hat n ▸ GoogleSql.Tree.fitted_conforms hn (hE n), typed, ?_⟩
+  refine GoogleSql.Tree.Pipeline.fails (x' := E'.ext) (step_converts h hc) (treeDecls_conforms ha hE cs) (fun n c' hc' s a ht => ?_) (fun n => ⟨step_known h hc, ?_⟩)
+    (treeDecls_fits hf cs) ((FullTables.ok hF cs).view hk) (FullTables.run hF cs) st hok
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc'
+    obtain ⟨c, h1, h2⟩ := ha x hx
+    have w := h2.weaker
+    rw [w.callee]
+    exact typed c (List.mem_filterMap.2 ⟨x, hx, h1⟩) s a (w.typed a ht)
+  · intro c hk s a t he r hr
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hk)
+    obtain ⟨c, h4, h5⟩ := ha y hy
+    have := GoogleSql.Tree.fitted_widths (w := E.at n) c (List.mem_filterMap.2 ⟨y, hy, h4⟩) s a t (by rw [h5.1]; exact he) r hr
+    rw [this, h5.2.1]; rfl
 
 end Flowtract.Translate

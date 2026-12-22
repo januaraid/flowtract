@@ -124,7 +124,16 @@ import Flowtract.GoogleSql.Tree.RealJoin
 import Flowtract.GoogleSql.Tree.RealAgg
 import Flowtract.GoogleSql.Tree.RealWin
 import Flowtract.GoogleSql.Tree.RealTree
+import Flowtract.GoogleSql.Tree.Near
 import Flowtract.GoogleSql.Tree.Realized
+import Flowtract.GoogleSql.Tree.Fails
+import Flowtract.GoogleSql.Tree.FailExpr
+import Flowtract.GoogleSql.Tree.FailScan
+import Flowtract.GoogleSql.Tree.FailJoin
+import Flowtract.GoogleSql.Tree.FailAgg
+import Flowtract.GoogleSql.Tree.FailWin
+import Flowtract.GoogleSql.Tree.FailTree
+import Flowtract.GoogleSql.Tree.Failed
 import Flowtract.GoogleSql.Tree.View
 import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Rule

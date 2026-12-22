@@ -281,7 +281,7 @@ variable (M : Meaning)
 例: `IF(x = 0, FALSE, DIV(10, x) IN (SELECT y FROM u))` の中の、`DIV(10, x) IN (SELECT y FROM u)`。 -/
 inductive Apart : Expr → Expr → Prop
   | sub {t k ps i s} : Apart (.subquery t k ps i s) (.subquery t k ps i s)
-  | operand {t k ps a s p} : Apart a p → Apart (.subquery t k ps (some a) s) p
+  | operand {t k ps a s p} : k = "IN" → Apart a p → Apart (.subquery t k ps (some a) s) p
   | extern {f t as} : M.apart f → Apart (.call f t as) (.call f t as)
   | call {f t as a p} : a ∈ valueArgs as → Apart a p → Apart (.call f t as) p
   | cast {t a s p} : Apart a p → Apart (.cast t a s) p
@@ -359,6 +359,9 @@ inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
   | array {x o r t ps s p l vs} : Params o r ps p → Scan.Ev x p s (.ok l) →
       l.mapM (Asn.vals · s.head.ids) = some (vs.map fun v => [v]) →
       Expr.Ev x o r (.subquery t "ARRAY" ps none s) (.ok (some (.arr vs)))
+  /-- More rows than INT64 can count: a limit of the execution environment, as for the aggregate functions. -/
+  | arrayMany {x o r t ps s p l} : Params o r ps p → Scan.Ev x p s (.ok l) → ¬ Core.InInt64 l.length →
+      Expr.Ev x o r (.subquery t "ARRAY" ps none s) (.error (.size .length))
   | in {x o r t ps a s p l v vs} : Expr.Ev x o r a (.ok v) → Params o r ps p → Scan.Ev x p s (.ok l) →
       l.mapM (Asn.vals · s.head.ids) = some (vs.map fun v => [v]) →
       Expr.Ev x o r (.subquery t "IN" ps (some a) s) (.ok (inValue v vs))

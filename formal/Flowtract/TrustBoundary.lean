@@ -759,8 +759,10 @@ formal model. What it rests on and does not establish:
   real function need not give them. Proved (`Verify.confirmed_counterexample_realizable`): for the input of a confirmed
   counterexample there are complete input tables — every declared column — that conform to the declared schemas and whose view through
   the value model is that input; the listed assumptions hold on it, and the **formal model** permits the presented run. Where the data show a result of the
-  evaluation as written, the resolved trees permit it as well (`Verify.counterexample_run`). Not proved for a run-time error and for a
-  run of the kind `early`: the model may permit more than the trees do.
+  evaluation as written, the resolved trees permit it as well (`Verify.counterexample_run`). Where the evaluation as written fails, the trees
+  permit an error on the same input (`Translate.step_failed`), so normal execution is refuted for the SQL as its trees say it; that this
+  error is of the kind and at the place the data show is not proved, because the errors the model notes for a run also contain those
+  of an early evaluation. Not proved for a run of the kind `early`: the model may permit more than the trees do.
   This is a statement about the formal model and not about a real environment: the cells
   of the columns outside the value model are values of an abstract type (no value of a
   NUMERIC or GEOGRAPHY is constructed; for a REQUIRED column outside the value model nothing
