@@ -48,7 +48,28 @@ inductive SqlType where
   | json
   | array (elem : SqlType)
   | struct (fields : List (String × SqlType))
-  deriving Repr
+
+/- Written out: the derived `Repr` of a nested inductive is an opaque constant. -/
+mutual
+def SqlType.text : SqlType → String
+  | .bool => "BOOL"
+  | .int64 => "INT64"
+  | .float64 => "FLOAT64"
+  | .string => "STRING"
+  | .date => "DATE"
+  | .timestamp => "TIMESTAMP"
+  | .json => "JSON"
+  | .array a => "ARRAY<" ++ a.text ++ ">"
+  | .struct fs => "STRUCT<" ++ SqlType.textFields fs ++ ">"
+def SqlType.textField : String × SqlType → String
+  | (n, t) => n ++ " " ++ t.text
+def SqlType.textFields : List (String × SqlType) → String
+  | [] => ""
+  | [f] => SqlType.textField f
+  | f :: g :: fs => SqlType.textField f ++ ", " ++ SqlType.textFields (g :: fs)
+end
+
+instance : Repr SqlType := ⟨fun t _ => t.text⟩
 
 mutual
 def SqlType.beq : SqlType → SqlType → Bool
