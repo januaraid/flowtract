@@ -15,8 +15,6 @@ target after the run), over the values of the relational core.
 * `Goal.denote` — a fixed template: partial correctness (`post`) or total success (`success`) in
   every world, for every input that meets the premises. The statement and the kind decide it;
   there is no free parameter.
-
-These definitions replace those of `Flowtract.Obligation` when the one-table model is removed.
 -/
 
 namespace Flowtract

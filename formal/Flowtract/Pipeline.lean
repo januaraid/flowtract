@@ -14,9 +14,6 @@ table is expected to have. A query is a parameter (`α`) with its meaning (`sem`
 The pipelines the product verifies have tables that are replaced, and logical views; their
 meaning is `GoogleSql.Core.Closure.run`. **An incremental update has no product path**: `translate`
 and `verify` refuse it. What is proved here about it is the specification of that later work.
-
-These definitions are the generic part of `Flowtract.Pipeline` over the values of the core; when
-the one-table model is removed they take its place.
 -/
 namespace Flowtract.Pipeline
 
