@@ -51,6 +51,8 @@ import Flowtract.GoogleSql.Core.Lemmas
 import Flowtract.GoogleSql.Core.Order
 import Flowtract.GoogleSql.Core.Cases.ValidOrders
 import Flowtract.GoogleSql.Core.Cases.Dedup
+import Flowtract.GoogleSql.Core.Cases.SalesByRegion
+import Flowtract.GoogleSql.Core.Permitted
 import Flowtract.Obligation
 import Flowtract.Columns
 import Flowtract.Obligations

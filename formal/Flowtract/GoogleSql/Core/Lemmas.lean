@@ -264,6 +264,22 @@ theorem adds_left {outer : Bool} {wr : Nat} {m : Row → List Row} {xs : List Ro
     cases (f a.full).cell <;> rfl
   | _ :: _ :: _, h => simp at h
 
+/-- A row finds at most one partner, if every partner has the key `k` and keys are unique.
+
+**結合する相手の側のキーが一意なら、相手は高々 1 行である。** -/
+theorem Den.matched_unique {β : Type} {on : CellFn} {a : Row} {ys : List Row} {key : Row → β} {k : β}
+    (hn : (ys.map key).Nodup) (h : ∀ b ∈ ys, (on (Row.full (a ++ b))).val.isTrue = true → key b = k) :
+    (Den.matched on a ys).length ≤ 1 := by
+  have h1 : ((Den.matched on a ys).map key).Nodup := (List.filter_sublist.map key).nodup hn
+  have h2 : ∀ b ∈ Den.matched on a ys, key b = k := fun b hb => h b (List.mem_filter.1 hb).1 (List.mem_filter.1 hb).2
+  match hm : Den.matched on a ys with
+  | [] => simp
+  | [_] => simp
+  | x :: y :: l =>
+    rw [hm] at h1 h2
+    have := (List.nodup_cons.1 h1).1
+    exact absurd (List.mem_cons.2 (.inl ((h2 x (by simp)).trans (h2 y (by simp)).symm))) this
+
 /-- **A join that finds at most one partner for a row multiplies nothing**: an expression over
 the left side can be added up above the join as in the left side. `hf`, `h0`: `f` reads
 columns of the left side, and has no value without them.
