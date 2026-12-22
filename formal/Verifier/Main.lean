@@ -703,7 +703,9 @@ def checkEnd (p : Plan) (artifact target : String) (o : Cli.Outcome) (problems :
     | .checked 0 =>
       "CHECKED (" ++ artifact ++ "): no problem found. NO VERIFICATION WAS PERFORMED OR ESTABLISHED BY THIS CHECK; `flowtract verify` decides."
     | .checked n =>
-      "CHECKED (" ++ artifact ++ "): " ++ toString n ++ " problem(s)" ++
+      "CHECKED (" ++ artifact ++ "): " ++
+        -- as many as are listed (a proposition whose columns differ too has one line)
+        toString (if problems.isEmpty && confirmed.isEmpty then n else problems.length + confirmed.length) ++ " problem(s)" ++
         (if confirmed.isEmpty then "" else ", of which " ++ toString confirmed.length ++
           " confirmed counterexample(s): that evidence is in order and shows that a goal does not hold") ++
         ". NO VERIFICATION WAS PERFORMED OR ESTABLISHED."
@@ -1163,10 +1165,11 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
             | .notProved _ _ _ .refuted => none
             | .notProved _ _ _ verdict =>
               some ("proposition " ++ ev.key.1 ++ " (" ++ Verify.kindName ev.key.2 ++ "): " ++
-                if Verify.columnsUnusable i then "not judged: the output columns of the SQL are others than the ones its statement is about" else
                 match ((Verify.entries i).filter fun en =>
                     en.evidence.proposition == ev.key.1 && en.evidence.kind == ev.key.2).flatMap (Verify.entryProblems i) with
-                | [] => "no proof was accepted together with a satisfiability theorem (" ++ reprStr verdict ++ ")"
+                | [] =>
+                  if Verify.columnsUnusable i then "not judged: the output columns of the SQL are others than the ones its statement is about" else
+                  "no proof was accepted together with a satisfiability theorem (" ++ reprStr verdict ++ ")"
                 | ps => "; ".intercalate ps.eraseDups)
             | .otherColumns _ =>
               -- where the proof is not accepted either, the note on the columns says it once
@@ -1181,7 +1184,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Translatio
         | .otherColumns ds => some ds
         | _ => none).head?
       let notes := Verify.goalsNotes i ++ (differences.map fun ds =>
-        Verify.columnsHeadline ds ++ ". This is no defect of a proof: correct the SQL, or the stated columns if they are wrong").toList
+        Verify.columnsHeadline ds ++ ". This difference is no defect of a proof: correct the SQL, or the stated columns if they are wrong").toList
       let problems := match o with
         | .checked _ => problems
         | .failed d => [d]

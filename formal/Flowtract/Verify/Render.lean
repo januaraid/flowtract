@@ -1576,7 +1576,11 @@ def factProblems (i : Input) (role : String) (f : TheoremFact) : List String :=
       | .no => [role ++ " " ++ name ++ " was not accepted by the Lean kernel in the second check"]
       | .failed d => [role ++ " " ++ name ++ ": the check gave no answer (" ++ d ++ ")"]) ++
     (match f.replayed, f.typeMatches with
-      | .yes, .no => [role ++ " " ++ name ++ " does not prove the goal of this run: " ++ mismatchText i f]
+      | .yes, .no =>
+        -- the right goal for another model, while the SQL gives other columns: the columns are the cause, said
+        -- once elsewhere; every other fault of the theorem is named
+        if columnsUnusable i && i.aids.states.lookup f.name = some f.goal then [] else
+        [role ++ " " ++ name ++ " does not prove the goal of this run: " ++ mismatchText i f]
       | .yes, .failed d => [role ++ " " ++ name ++ ": the comparison of its type with the goal gave no answer (" ++ d ++ ")"]
       | _, _ => []) ++
     (if f.clean then [] else
@@ -1723,8 +1727,7 @@ def entryLines (i : Input) (en : Entry) : List String :=
       (match f.usedWitness with
         | some w => one "satisfiability theorem of the used assumptions" w
         | none => []) ++
-    -- with other output columns no theorem can fit: the reason of the row says so, once
-    (if columnsUnusable i then [] else (entryProblems i en).map ("      problem: " ++ ·))
+    (entryProblems i en).map ("      problem: " ++ ·)
 
 def namesText (ns : List Lean.Name) : String :=
   if ns.isEmpty then "(none)" else ", ".intercalate (ns.map (·.toString))

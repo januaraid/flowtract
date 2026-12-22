@@ -3433,15 +3433,19 @@ def check_output_columns(r, made):
                         assert changed != proofs
                         proofs_file(project).write_text(changed, encoding="utf-8", newline="\n")
                     code, out, err = r.run("check", ["--artifact", "proof", *r.pipeline(fw, project), "--format", "json"])
-                    problems = [p for p in json.loads(out)["problems"] if "T-01" in p]
-                    missing = [p for p in problems if "does not establish the goal" in p]
-                    check(code == 1 and len(missing) == (1 if change else 0) and any("customer_id" in p for p in problems)
-                          and any("no defect of the proof" in p for p in problems) == (not change), f"{fw}, {name}, {what}: the check of proofs names the columns, and a proof only where it is at fault (exit {code}: {problems})")
+                    answer = json.loads(out)
+                    problems = [p for p in answer["problems"] if "T-01" in p]
+                    # the columns are named once, in the notes; the line of the proposition says accepted, or names the theorem at fault
+                    check(code == 1 and len(problems) == 1 and len([n for n in answer["notes"] if "customer_id" in n]) == 1
+                          and ("its proof was accepted" in problems[0]) == (not change)
+                          and (not change or change in problems[0]), f"{fw}, {name}, {what}: the check of proofs names the columns, and a proof only where it is at fault (exit {code}: {problems})")
             if name == "exchanged":
                 # the proofs are accepted: nothing tells the reader to write or repair one
                 code, out, err = r.run("check", ["--artifact", "proof", *r.pipeline(fw, project), "--format", "json"])
-                problems = json.loads(out)["problems"]
-                check(code == 1 and problems and all("customer_id" in p and "does not establish the goal" not in p for p in problems), f"{fw}, {name}: the check of proofs names the columns and no missing proof (exit {code}: {problems})")
+                answer = json.loads(out)
+                problems = answer["problems"]
+                check(code == 1 and problems and all("its proof was accepted" in p for p in problems)
+                      and len([n for n in answer["notes"] if "customer_id" in n]) == 1, f"{fw}, {name}: the check of proofs names the columns and no missing proof (exit {code}: {problems})")
                 code, out, err = r.run("verify", r.pipeline(fw, project))
                 check(code == 1 and "      to do: " not in text(out), f"{fw}, {name}: the text report asks for no proof (exit {code})")
                 out_dir = made.tmp / f"columns-package-{fw}"
