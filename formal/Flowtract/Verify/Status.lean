@@ -595,19 +595,20 @@ theorem PresentProp.of_withoutDisplay (ref : Lean.Name → String × String) (s 
     PresentProp.of ref s.withoutDisplay r.withoutDisplay c.withoutDisplay p =
       PresentProp.of ref s r c p := rfl
 
-/-- 意味: 実行がすべての命題に置くスキーマの前提（名前が `schema:` で始まる。`Verify.schemaRef`）か。 -/
-def schemaPremise (a : String × String) : Bool := a.1.startsWith "schema:"
+/-- 意味: 作成者が書いたのではなく、実行がすべての命題に置く前提（`Verify.Model.premiseRefs`）か。スキーマ、外部の処理の契約、実行環境の容量で、
+名前は `schema:`、`contract:`、`environment:` で始まる。 -/
+def runPremise (a : String × String) : Bool := ["schema:", "contract:", "environment:"].any fun s => a.1.startsWith s
 
 /-- **Whether the assumptions a saved result records are the present ones**: the recorded
-list is some schema premises followed by exactly the present assumptions (names and digests,
+list is some premises of the run itself followed by exactly the present assumptions (names and digests,
 in order), and every present digest could be computed.
 
-意味: 記録された前提が、現在の前提と同じか。記録された並びが、スキーマの前提に続いて、現在の前提
+意味: 記録された前提が、現在の前提と同じか。記録された並びが、実行そのものの前提（`runPremise`）に続いて、現在の前提
 （名前と識別値、順序どおり）とちょうど同じで、現在の識別値がすべて求められていること。 -/
 def assumptionsMatch (stated present : List (String × String)) : Bool :=
   let k := stated.length - present.length
   decide (present.length ≤ stated.length) && stated.drop k == present &&
-    (stated.take k).all schemaPremise && present.all (·.2 != "")
+    (stated.take k).all runPremise && present.all (·.2 != "")
 
 /-- **Whether the statement recorded is the present one**: the same name and the same digest, which
 could be computed; or on neither side a statement of the author (normal execution).

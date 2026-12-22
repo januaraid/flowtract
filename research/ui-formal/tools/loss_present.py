@@ -3,6 +3,7 @@ copy of an assembled page (the content policy's digests are computed again, as t
 present checks run on it. The side bar grip, which the present viewer has lost, is first put back into the copy.
 
     python loss_present.py <repo root> <page.html> <catalogs dir> <work dir>      PLAYWRIGHT, CHANNEL for present_ui.js
+It works on a repository root up to commit 20638497, where the page was still made by `app.js`.
 """
 import base64
 import hashlib

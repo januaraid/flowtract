@@ -1,5 +1,12 @@
 import Flowtract.Notation
 import Flowtract.Words
+import Flowtract.Words.Viewer
+import Flowtract.Viewer.Screen
+import Flowtract.Viewer.Results
+import Flowtract.Viewer.Operations
+import Flowtract.Viewer.EncodeSound
+import Flowtract.Viewer.DiffSound
+import Flowtract.Viewer.Entry
 import Flowtract.Words.Sql
 import Flowtract.Words.Goals
 import Flowtract.Words.Engine

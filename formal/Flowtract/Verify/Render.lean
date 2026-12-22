@@ -649,6 +649,22 @@ def tableColumnsOf (i : Input) (table : String) : List String × List String :=
     | some n => (n.columns.map (·.1), n.columns.map (·.2.text))
     | none => ([], [])
 
+/-- The table whose rows the operator of a plan reads as they are: directly, or after conditions only.
+
+意味: 演算が読む行が、そのままあるテーブルの行であるときの、そのテーブルの名前。間に行の条件だけがある場合を含む。結合や集計などを経た行に
+ついては「なし」。 -/
+def readTable : GoogleSql.Core.Rel → Option String
+  | .scan n => some n
+  | .filter _ q => readTable q
+  | _ => none
+
+/-- 意味: 原因の場所の演算が、あるテーブルの行をそのまま読むときの、そのテーブルの名前。 -/
+def causeSource (i : Input) (c : GoogleSql.Core.NodeCause) : Option String :=
+  match (runPlan i.model.nodes c.node).bind (·.at c.at_.path) with
+  | some (.project _ q) => readTable q
+  | some (.filter _ q) => readTable q
+  | _ => none
+
 /-- **The stated cause of a failing run as a document.** `confirmed` says whether the
 candidate was confirmed: only then is the cause a confirmed fact.
 
@@ -656,6 +672,9 @@ candidate was confirmed: only then is the cause a confirmed fact.
 ときに限り、原因は確認された事実である。 -/
 def causeJson (i : Input) (confirmed : Bool) (c : GoogleSql.Core.NodeCause) : Json :=
   .obj ([("confirmedByKernel", .bool confirmed)] ++ causeMembers i.model (nodeColumns i c.node) c ++
+    (let t := ((causeSource i c).map (tableColumnsOf i)).getD ([], [])
+    -- the table the row is a row of, and its columns, where that is known; computed for the report
+    [("sourceTable", optStr (causeSource i c)), ("rowColumns", strs t.1), ("rowColumnTypes", strs t.2)]) ++
     [("text", .str (if confirmed then causeScope
       else "Stated by the author of the candidate. The candidate was NOT confirmed, so this cause is not a confirmed fact."))])
 
