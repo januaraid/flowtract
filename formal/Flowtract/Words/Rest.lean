@@ -291,6 +291,7 @@ reading_phrase savedImplementationIn (j : Adapter.Json) : "{j}に書かれた実
 reading_phrase quoteWords (s : String) : "{s}を JSON の文字列の書き方で書いたもの" := Translate.quote s
 
 reading_names Flowtract.Verify.counterexample_run : "U" => "対象外型", "sha" => "ハッシュ関数", "toFile" => "ファイル出力指定", "all" => "契約定数", "as" => "前提一覧", "st" => "エンジン選択", "F" => "全列入力"
+reading_names Flowtract.Verify.counterexample_run_failed : "U" => "対象外型", "sha" => "ハッシュ関数", "toFile" => "ファイル出力指定", "all" => "契約定数", "as" => "前提一覧", "st" => "エンジン選択", "F" => "全列入力"
 
 reading_names Flowtract.GoogleSql.Core.EDen.conn_decided : "abs" => "決め手の値", "ds" => "オペランドの評価結果", "d" => "決め手のオペランド"
 reading_names Flowtract.GoogleSql.Core.EDen.conn_null : "abs" => "決め手の値", "ds" => "オペランドの評価結果", "d" => "NULLのオペランド"

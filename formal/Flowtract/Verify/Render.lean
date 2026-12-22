@@ -608,17 +608,15 @@ counterexample.
 def realizabilityText : String :=
   "Realizable in the formal model (a theorem of the specification, Flowtract.Verify.confirmed_counterexample_realizable, not a check of this run): for the input printed here complete input tables of the formal model exist — every declared input table with every declared column, also the columns the value model leaves out — that conform to the declared schemas, whose view through the value model is exactly this input, and that satisfy the stated assumptions. This is a statement about the formal model only. Whether such data exist or can exist in a real environment is NOT confirmed: the cells of the columns outside the value model are abstract in the model (no value of their types is constructed), and every constraint of the real tables other than the declared columns, types and modes is a premise only where it is stated as an assumption in Lean."
 
-/-- Whether the run is proved to be one of the resolved statements, too (`confirmed_counterexample_realizable`).
+/-- 意味: 確認された反例の実行を、変換の前の SQL の解析木の意味も許すことが、定理から言えるか。書かれた順で起こると述べた反例では言える
+（`counterexample_run`、`counterexample_run_failed`）。 -/
+def Counterexample.inSql (cx : Counterexample) : Bool := cx.reference == .written
 
-意味: 反例の実行を、変換の前の、解決済みの文も許すことが、定理から従うか。従うのは、書かれた順の評価の結果を示すときだけである。 -/
-def Counterexample.inSql (cx : Counterexample) : Bool := match cx.reference, cx.shown with
-  | .written, .success _ => true
-  | _, _ => false
-
-/-- 意味: 反例の実行を、解決済みの文も許すと証明してあるかどうかを述べた文。 -/
-def inSqlText : Bool → String
-  | true => "Proved for this run (the same theorem): the resolved statements of the SQL permit the result shown, on such complete tables, not only the formal model made from them."
-  | false => "The run is one of the formal model. That the resolved statements of the SQL permit it is proved only for a result of the evaluation as written, not for a run-time error and not for a run that may rest on an earlier evaluation: the formal model drops no run that they permit, and may permit more."
+/-- 意味: 解析木の意味について述べる文。成功した結果、エラー、早い評価に依るものを分ける。 -/
+def Counterexample.inSqlText (cx : Counterexample) : String := match cx.reference, cx.shown with
+  | .written, .success _ => "Proved for this run (the same theorem): the resolved statements of the SQL permit the result shown, on such complete tables, not only the formal model made from them."
+  | .written, .failure _ => "Proved for this run (the same theorem): the resolved statements of the SQL permit a run-time error on such complete tables, not only the formal model made from them. That it is of the kind and at the place shown is confirmed for the formal model only: the errors the model notes for a run in the written order include those of an evaluation on rows a condition drops, which the statements read in that order do not permit."
+  | .early, _ => "The run is one of the formal model. That the resolved statements of the SQL permit it is proved only for a run in the written order, not for one that may rest on an earlier evaluation: the formal model drops no run that they permit, and may permit more."
 
 /-- **What a confirmed counterexample says about the execution context.** The data state the day of the run where
 it matters, and every answer of external processing the run uses; what they do not state was shown not to matter
@@ -861,7 +859,7 @@ def confirmedJson (i : Input) (row : ObligationRow) (en : Entry) : Json :=
       ("inRealEnvironment", .str "notConfirmed"),
       ("text", .str realizabilityText),
       ("runOfTheSql", .obj ((en.fact.bind (·.counterexample)).map (fun cx =>
-        [("proved", .bool cx.inSql), ("text", .str (inSqlText cx.inSql))]) |>.getD [])),
+        [("proved", .bool cx.inSql), ("text", .str (cx.inSqlText))]) |>.getD [])),
       ("unfitColumns", .arr (((en.fact.bind (·.counterexample)).map fun cx =>
         (unfitColumns i.model cx).map fun x =>
           .obj [("table", .str x.1), ("column", .str x.2)]).getD [])),
@@ -1656,7 +1654,7 @@ def candidateLines (i : Input) (en : Entry) : List String :=
       | none => []) ++
     ["        " ++ counterexampleScope,
      "        " ++ realizabilityText] ++
-    ((en.fact.bind (·.counterexample)).map fun cx => "        " ++ inSqlText cx.inSql).toList ++
+    ((en.fact.bind (·.counterexample)).map fun cx => "        " ++ cx.inSqlText).toList ++
     ["        " ++ executionContextText]
   else
     ["      counterexample candidate NOT CONFIRMED (it is not a counterexample; nothing follows from it about the requirement or the SQL): data `" ++

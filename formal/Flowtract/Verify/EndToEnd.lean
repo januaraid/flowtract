@@ -210,7 +210,8 @@ permit, in a world that keeps to the contracts and answers as the data say, on e
 意味: 確認された反例が、書かれた順の評価で起こるもの（`Reference.written`）で、成功した実行の結果を示すなら、同じ入力、同じ実行日、外部の処理の
 同じ答えの下で、この実行の SQL の解析木の意味でも、その結果（行の並びも同じ）が許される。
 
-述べていないこと: 早い評価に依る反例と、エラーを示す反例が、解析木の意味でも許されること。BigQuery で再現すること。
+述べていないこと: 早い評価に依る反例が、解析木の意味でも許されること。BigQuery で再現すること。エラーを示す反例については
+`counterexample_run_failed`。
 
 変数:
 * `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
@@ -234,13 +235,45 @@ theorem counterexample_run {T : Delivered} (h : step sha si = .done format toFil
   have := step_realized h hcs hc hp.runs.world hF hk hp.runs.input.1.fits st' h1.1
   rwa [show (T.closure.written (cx.world base) T.target st' cx.db).rows = t from h1.2] at this
 
+/-- 題名: 書かれた順の評価で起こると確認された、エラーを示す反例の入力では、変換の前の、解析器の木の意味でも、エラーになる実行が許される
+
+**A failing counterexample is a failure of the SQL**, not an artefact of the conversion: on every full tables whose view is the input of the
+data, on the same days and with the same answers to every call the contracts speak about, the resolved trees of this run permit an error.
+
+述べていないこと: 解析木の意味で許されるエラーが、反例の示すエラーと同じ種類で、同じ場所にあること（モデルが書かれた順の実行について記録するエラーには、
+条件で除かれる行を先に評価したときのものも入り、解析木の意味はそれを許さない）。早い評価に依る反例。BigQuery で再現すること。
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換。例: `金額 + 1` を出力する `mart.valid_orders` の変換
+* `all` — プロジェクトの契約の定数。例: 契約が無ければ空の一覧
+* `as` — 前提の並び。例: 前提なし
+* `cx` — 反例のデータ。例: 金額が INT64 の最大の値である注文 1 件と、桁あふれ
+* `base`、`st` — データに書いていない外部の答えと、エンジンの選択
+* `e` — 反例が示すエラー
+* `F` — すべての列を持つ入力テーブルで、モデルから見た内容が反例の入力であるもの -/
+theorem counterexample_run_failed {T : Delivered} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract}
+    (hc : T.ContractsOk all) {as : List AssumptionDef} {cx : Counterexample} {base : RunWorld} {st : Nat → Step}
+    (hp : cx.Presents (modelOf T) all as base st) (hr : cx.reference = .written) {e : Err} (he : cx.shown = .failure e)
+    {F : FullTables U} (hF : F.Fits T.inputs) (hk : ∀ x ∈ T.inputs, F.kept x.table = cx.db x.table) :
+    ∃ E : RunWorld, E.day = (cx.world base).day ∧ E.Conforms ((modelOf T).contractsOf all) ∧
+      (∀ c ∈ (modelOf T).contractsOf all, ∀ s a, c.TypedArgs a → E.ext s c.callee a = (cx.world base).ext s c.callee a) ∧
+      ∃ e', SqlRun sha si T E F (.error e') := by
+  obtain ⟨cs, hcs, -⟩ := step_contracts h
+  obtain ⟨-, st', hw⟩ := hp.written hr
+  have h1 := hw base
+  rw [he] at h1
+  obtain ⟨E, h2, h3, h4, e', h5⟩ := step_failed h hcs hc hp.runs.world hF hk hp.runs.input.1.fits st' h1.1
+  exact ⟨E, h2, h3, h4, e', cs, hcs, h5⟩
+
 /-- 題名: （カーネルの答えが正しいという仮定のもとで）確認された反例は、完全な入力テーブルを持つ入力で、要件に反する実行を示す
 
 **A confirmed counterexample, as one statement about the run**: `confirmed_counterexample` with the full tables of
-`input_realizable`. The run that violates the requirement is one the **formal model** of the SQL permits; where the data show a result of the
-evaluation as written, it is one the **resolved trees** of the SQL permit, too (`counterexample_run`).
+`input_realizable`. The run that violates the requirement is one the **formal model** of the SQL permits; where the data claim the
+evaluation as written, the **resolved trees** of the SQL permit the result shown, too (`counterexample_run`), or an error
+(`counterexample_run_failed`).
 
-述べていないこと: 早い評価に依る反例と、エラーを示す反例について、解析木の意味がその実行を許すこと。形式モデルは、解析木の意味で許される
+述べていないこと: 早い評価に依る反例について、解析木の意味がその実行を許すこと。解析木の意味で許されるエラーの種類と場所。形式モデルは、解析木の意味で許される
 どの実行も落とさないように作ってあり（`step_preserved`）、それより多くの実行を許すことがある。BigQuery で再現すること。
 
 変数:
@@ -256,8 +289,10 @@ theorem confirmed_counterexample_realizable (i : Input) (L : Project)
       ((i.system.commonAssumptions ++ sp.assumptions).map (Spec.refOf i.consts)).map L.assume = ds.map (some ·.toPremise) ∧
       (∃ F : FullTables U, F.Fits i.translation.inputs ∧ inputsConform i.model F.kept ∧
         (∀ t ∈ i.translation.inputs, F.kept t.table = cx.db t.table) ∧
-        ∀ t, cx.reference = .written → cx.shown = .success t →
+        (∀ t, cx.reference = .written → cx.shown = .success t →
           ∃ E : RunWorld, E.Conforms (i.model.contractsOf L.contracts) ∧ SqlRun sha si i.translation E F (.ok t)) ∧
+        ∀ e, cx.reference = .written → cx.shown = .failure e →
+          ∃ E : RunWorld, E.Conforms (i.model.contractsOf L.contracts) ∧ ∃ e', SqlRun sha si i.translation E F (.error e')) ∧
       (∃ base st, cx.Presents i.model L.contracts ds base st) ∧
       match sp.kind with
       | .post => ∃ rd, L.req (Spec.refOf i.consts sp.statement).2 = some rd ∧
@@ -266,7 +301,9 @@ theorem confirmed_counterexample_realizable (i : Input) (L : Project)
   obtain ⟨sp, cx, ds, hsp, hfact, hds, ⟨base, st, hp⟩, hk⟩ := confirmed_counterexample i L en hen hr hh
   obtain ⟨F, h1, h2, h3⟩ := input_realizable hstep hp.runs.input.1 u
   refine ⟨sp, cx, ds, hsp, hfact, hds, ⟨F, h1, h2, h3, fun t hr ht =>
-    ⟨_, counterexample_run hstep ((certDeclared_iff _ _).1 hd).describes hp hr ht h1 h3⟩⟩, ⟨base, st, hp⟩, ?_⟩
+    ⟨_, counterexample_run hstep ((certDeclared_iff _ _).1 hd).describes hp hr ht h1 h3⟩, fun e hr he =>
+    let ⟨E, _, h4, _, h5⟩ := counterexample_run_failed hstep ((certDeclared_iff _ _).1 hd).describes hp hr he h1 h3
+    ⟨E, h4, h5⟩⟩, ⟨base, st, hp⟩, ?_⟩
   cases hkind : sp.kind with
   | post =>
     rw [hkind] at hk
