@@ -355,23 +355,6 @@ def SqlType.isArray : SqlType → Bool
   | .array _ => true
   | _ => false
 
-mutual
-/-- **Values that are written as they are.** A NULL array is stored as an empty array, and a
-result with a NULL element in an array is an error. `Closure.run` models neither: it stores the
-value of the query. So the conversion must refuse a node, and a target, with a column of a type
-that is not `storedAsIs`. Inside a statement arrays are unrestricted.
-
-意味: 書き込んでも値が変わらず、書き込みで失敗しない型。配列を含まない型である。配列は、書き込むと NULL が空の配列に
-変わり、NULL の要素があると結果がエラーになる。中核はどちらも表していない。 -/
-def SqlType.storedAsIs : SqlType → Bool
-  | .array _ => false
-  | .struct fs => SqlType.allStoredAsIs fs
-  | _ => true
-def SqlType.allStoredAsIs : List (String × SqlType) → Bool
-  | [] => true
-  | (_, t) :: fs => t.storedAsIs && SqlType.allStoredAsIs fs
-end
-
 /-- 意味: 集計関数の、引数の型に対する結果の型。 -/
 def AggFn.type? (D : Decls) (ts : List SqlType) : AggFn → Option SqlType
   | .countStar => if ts = [] then some .int64 else none
@@ -1364,6 +1347,43 @@ def Rel.single : Rel → Bool
   | .values _ rows => decide (rows.length ≤ 1)
   | _ => false
 
+mutual
+/-- The expression has no value without the outer row.
+
+意味: 外側の行が無ければ、式の値が得られないことが、形だけから分かること。 -/
+def Expr.stuck : Expr → Bool
+  | .outer _ => true
+  | .call _ as | .safe _ as => Expr.anyStuck as
+  | .ite c _ _ => c.stuck
+  | .ifNull a _ => a.stuck
+  | .col _ | .lit _ _ | .conn _ _ => false
+def Expr.anyStuck : List Expr → Bool
+  | [] => false
+  | e :: es => e.stuck || Expr.anyStuck es
+end
+
+mutual
+/-- The condition is TRUE on no row while the outer row is missing. -/
+def Expr.waits : Expr → Bool
+  | .conn false es => Expr.anyWaits es
+  | e => e.stuck
+def Expr.anyWaits : List Expr → Bool
+  | [] => false
+  | e :: es => e.waits || Expr.anyWaits es
+end
+
+/-- Without its outer row the subquery keeps no row, whatever the tables contain: a condition
+on the outer row, such as `u.k = t.k`, stands on the way of every row.
+
+意味: 外側の行を使う条件があるため、外側の行が無ければサブクエリの行が 1 つも残らないことが、形だけから分かること。
+このようなサブクエリは、単独で評価されても「2 行以上」のエラーにならない。 -/
+def Rel.waits : Rel → Bool
+  | .filter p q => p.waits || q.waits
+  | .project _ q | .window _ _ _ _ q | .distinct q | .limit _ _ q | .apply _ _ _ q | .call _ _ _ q => q.waits
+  | .agg keys _ q => !keys.isEmpty && q.waits
+  | .join .inner _ _ on l r => on.waits || l.waits || r.waits
+  | _ => false
+
 /-- **What is left to prove for normal execution**, by the operators of a plan.
 
 意味: 型の付いた実行計画が正常に実行されるために、残る証明の対象。比較、結合、絞り込み、列の選択には何も無い。
@@ -1403,6 +1423,8 @@ def Rel.Risks (D : Decls) (w : World) (db : Database) : Rel → Choice → Site 
   | .apply k n sub q, ch, s, out =>
     q.Risks D w db (ch.kid 0) (s.at 0) out ∧
       sub.Risks D w db (ch.kid 1) ((s.at 1).at 0) (absent n) ∧
+      (k = .scalar → sub.single = false → sub.waits = false → (sub.den w db (ch.kid 1) ((s.at 1).at 0) (absent n)).ok = true →
+        (sub.den w db (ch.kid 1) ((s.at 1).at 0) (absent n)).rows.length ≤ 1) ∧
       ∀ i, ∀ c ∈ (q.den w db (ch.kid 0) (s.at 0) out).reach,
         sub.Risks D w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c ∧
         (k = .scalar → sub.single = false → (sub.den w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c).ok = true →
@@ -1628,6 +1650,111 @@ theorem Rel.single_rows : ∀ {q : Rel} {ch : Choice} {s : Site} {out : Cells}, 
   | .values ts rows, ch, s, out, h => by simpa [Rel.single, Rel.den] using h
   | .scan _, _, _, _, h | .join .., _, _, _, h | .unnest .., _, _, _, h | .union .., _, _, _, h | .rowwise .., _, _, _, h
   | .table .., _, _, _, h => by cases h
+
+mutual
+theorem Expr.stuck_ok {env : Env} {n : Nat} {c : Cells} : ∀ {e : Expr}, e.stuck = true → (e.eval env (absent n) c).ok = false
+  | .outer i, _ => by
+    simp only [Expr.eval, cellAt, absent, List.getElem?_replicate]
+    split
+    · rename_i h; split at h <;> cases h
+    · rfl
+    · rfl
+  | .call f as, h => by
+    simp only [Expr.eval, EDen.call, EDen.ofRes, Expr.anyStuck_ok (as := as) h, Bool.false_eq_true, ↓reduceIte]
+  | .safe f as, h => by
+    simp only [Expr.eval, EDen.safeCall, EDen.call, EDen.ofRes, Expr.anyStuck_ok (as := as) h, Bool.false_eq_true, ↓reduceIte]
+  | .ite q a b, h => by simp [Expr.eval, EDen.ite, q.stuck_ok (env := env) (n := n) (c := c) h]
+  | .ifNull a b, h => by simp [Expr.eval, EDen.ifNull, a.stuck_ok (env := env) (n := n) (c := c) h]
+  | .col _, h | .lit _ _, h | .conn _ _, h => by cases h
+theorem Expr.anyStuck_ok {env : Env} {n : Nat} {c : Cells} : ∀ {as : List Expr}, Expr.anyStuck as = true →
+    (Expr.evalList env (absent n) c as).all (·.ok) = false
+  | [], h => by cases h
+  | e :: es, h => by
+    simp only [Expr.anyStuck, Bool.or_eq_true] at h
+    simp only [Expr.evalList, List.all_cons, Bool.and_eq_false_iff]
+    exact h.imp (fun h => e.stuck_ok h) fun h => Expr.anyStuck_ok h
+end
+
+mutual
+theorem Expr.waits_val {env : Env} {n : Nat} {c : Cells} : ∀ {e : Expr}, e.waits = true →
+    (e.eval env (absent n) c).ok = true → (e.eval env (absent n) c).val.isTrue = false
+  | .conn false es, h, _ => by
+    obtain ⟨d, hd, hv⟩ := Expr.anyWaits_val (env := env) (n := n) (c := c) (es := es) h
+    simp only [Expr.eval, EDen.conn]
+    split
+    · rfl
+    · split
+      · rfl
+      · split
+        · rfl
+        · split
+          · rename_i hall
+            have := List.all_eq_true.1 hall d hd
+            simp only [EDen.is, Bool.and_eq_true, decide_eq_true_eq] at this
+            have hv := hv this.1
+            rw [this.2] at hv
+            cases hv
+          · rfl
+  | .conn true _, h, _ => by cases h
+  | .outer i, h, ho | .call f as, h, ho | .safe f as, h, ho | .ite q a b, h, ho | .ifNull a b, h, ho
+  | .col _, h, ho | .lit _ _, h, ho => by rw [Expr.stuck_ok h] at ho; cases ho
+theorem Expr.anyWaits_val {env : Env} {n : Nat} {c : Cells} : ∀ {es : List Expr}, Expr.anyWaits es = true →
+    ∃ d ∈ Expr.evalList env (absent n) c es, d.ok = true → d.val.isTrue = false
+  | [], h => by cases h
+  | e :: es, h => by
+    simp only [Expr.anyWaits, Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact ⟨_, List.mem_cons_self, e.waits_val h⟩
+    · obtain ⟨d, hd, hv⟩ := Expr.anyWaits_val (env := env) (n := n) (c := c) h
+      exact ⟨d, List.mem_cons_of_mem _ hd, hv⟩
+end
+
+/-- **A subquery that waits for its outer row keeps no row without it.**
+
+**外側の行を待つサブクエリは、外側の行が無ければ 1 行も残さない。** -/
+theorem Rel.waits_rows {n : Nat} : ∀ {q : Rel} {ch : Choice} {s : Site}, q.waits = true →
+    (q.den w db ch s (absent n)).rows = []
+  | .filter p q, ch, s, h => by
+    simp only [Rel.den, Den.filter, Den.settle_rows]
+    simp only [Rel.waits, Bool.or_eq_true] at h
+    rcases h with h | h
+    · split
+      · rename_i hr
+        simp only [Den.ready, rowOk, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, List.all_eq_true] at hr
+        exact List.filter_eq_nil_iff.2 fun r hm => by simp [Expr.waits_val h (hr.2 r hm)]
+      · rfl
+    · simp [q.waits_rows h]
+  | .project es q, ch, s, h => by simp [Rel.den, Den.project, Den.settle_rows, q.waits_rows h]
+  | .window part order f args q, ch, s, h => by
+    simp [Rel.den, Den.window, Den.windowOf, Den.groups, Den.keysOf, Den.settle_rows, q.waits_rows h]
+  | .distinct q, ch, s, h => by simp [Rel.den, Den.distinct, q.waits_rows h]
+  | .limit order k q, ch, s, h => by
+    have e : ∀ l : List Row, l = [] → l.take k = [] := by simp
+    simp only [Rel.den, Den.limit]
+    exact e _ (List.length_eq_zero_iff.1 (by rw [(Den.sorted_perm _ _ _ _).length_eq, Den.settle_rows, q.waits_rows h]; simp))
+  | .apply k m sub q, ch, s, h => by simp [Rel.den, Den.apply, Den.append, Den.settle_rows, q.waits_rows h]
+  | .call f consts args q, ch, s, h => by simp [Rel.den, Den.call, Den.append, Den.settle_rows, q.waits_rows h]
+  | .agg keys aggs q, ch, s, h => by
+    simp only [Rel.waits, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at h
+    simp [Rel.den, Den.agg, Den.keptGroups, Den.groups, Den.keysOf, Den.settle_rows, q.waits_rows h.2, exprsOf, h.1]
+  | .join .inner wl wr on l r, ch, s, h => by
+    simp only [Rel.waits, Bool.or_eq_true] at h
+    simp only [Rel.den, Den.join, Den.settle_rows, JoinKind.outerRight, JoinKind.outerLeft, Den.leftRows, Bool.and_false,
+      Bool.false_eq_true, ↓reduceIte, List.append_nil]
+    refine List.flatMap_eq_nil_iff.2 fun a ha => List.map_eq_nil_iff.2 (List.filter_eq_nil_iff.2 fun b hb => ?_)
+    split at ha
+    · rename_i hr
+      rw [ite_eq_left hr] at hb
+      rcases h with (h | h) | h
+      · simp only [Bool.and_eq_true, List.all_eq_true] at hr
+        rw [Expr.waits_val h (hr.2 _ (List.mem_flatMap.2 ⟨a, ha, List.mem_map.2 ⟨b, hb, rfl⟩⟩))]
+        exact Bool.false_ne_true
+      · rw [l.waits_rows h] at ha; cases ha
+      · rw [r.waits_rows h] at hb; cases hb
+    · cases ha
+  | .join .left .., _, _, h | .join .full .., _, _, h
+  | .scan _, _, _, h | .values .., _, _, h | .unnest .., _, _, h | .union .., _, _, h | .rowwise .., _, _, h
+  | .table .., _, _, h => by cases h
 
 /-- No error of a size among the errors. -/
 def NoSize (errs : List Err) : Prop := ∀ k, Err.size k ∉ errs
@@ -1911,9 +2038,17 @@ theorem Rel.no_errors (hw : w.Conforms D.contracts) (hdb : D.Fits db) : ∀ (q :
           have := hn.left
           simp only [Den.append, Den.settle_errs] at this
           exact this.left.left
-        rw [sub.no_errors hw hdb hs _ _ (cellsTyped_absent us) hr.2.1 hn.right, List.append_nil]
+        have alone : (Den.subVal k (sub.den w db (ch.kid (0 + 1)) ((s.at 1).at 0) (absent us.length))).errs = [] := by
+          have he := sub.no_errors hw hdb hs _ _ (cellsTyped_absent us) hr.2.1 fun k hk => hn.right k (Den.errs_subVal _ hk)
+          refine Den.subVal_nil he fun hk hok => ?_
+          cases hsg : sub.single
+          · cases hw' : sub.waits
+            · exact hr.2.2.1 hk hsg hw' hok
+            · simp [Rel.waits_rows hw']
+          · exact Rel.single_rows hsg
+        rw [alone, List.append_nil]
         refine Den.append_errs_nil hq0 (fun i c hc hni => ?_) hn.left
-        obtain ⟨h1, h2⟩ := hr.2.2 i c hc
+        obtain ⟨h1, h2⟩ := hr.2.2.2 i c hc
         have he := sub.no_errors hw hdb hs _ _ (ht c hc) h1 fun k hk => hni k (Den.errs_subVal _ hk)
         refine Den.subVal_nil he fun hk hok => ?_
         cases hsg : sub.single

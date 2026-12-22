@@ -79,7 +79,7 @@ theorem outside_refuted (post : Table → Prop) : ¬ Holds world outside zeroIns
 /-- `SELECT t.k, (SELECT u.x FROM u WHERE u.k = t.k) FROM t`. -/
 abbrev lookup : Rel := .apply .scalar 1
   (.project [.col 1] (.filter (.conn false [.call .eq [.col 0, .outer 0]]) (.scan "u"))) (.scan "t")
-def nodes : Closure := [("looked_up", .table lookup)]
+def nodes : Closure := [("looked_up", .table lookup [.int64, .int64])]
 def decls : Decls := { tables := fun n => if n = "t" then some [.int64] else if n = "u" then some [.int64, .int64] else none }
 
 def KeyUnique (_ : RunWorld) (db : Database) : Prop := ∀ u, db "u" = some u → (u.map (·[0]?)).Nodup
@@ -142,7 +142,7 @@ theorem lookup_found : Closure.Goal decls (fun _ => []) nodes "looked_up" KeyUni
     Rel.sub_errs (hE "looked_up") hf (os := [.int64]) (ts := [.int64]) (by decide) rfl hr
       ⟨⟨trivial, exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩
   constructor
-  · refine ⟨trivial, ⟨⟨trivial, exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩, fun i c hc =>
+  · refine ⟨trivial, ⟨⟨trivial, exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩, nofun, fun i c hc =>
       ⟨⟨⟨trivial, exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩, fun _ _ _ => ?_⟩⟩
     obtain ⟨r, hr, rfl⟩ := Rel.scan_reach ht hc
     obtain ⟨he, h1⟩ := Rel.project_rows (clean _ _ r (htt r hr))

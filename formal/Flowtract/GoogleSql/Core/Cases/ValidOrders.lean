@@ -21,7 +21,7 @@ def positive : Expr := .call .lt [.lit .int64 (Value.int 0), .col 2]
 def query : Rel := .project [.col 0, .col 1, .col 2] (.filter (.conn false [notCancelled, positive]) (.scan "orders"))
 /-- The query with its condition in place. -/
 abbrev plan : Rel := .project [.col 0, .col 1, .col 2] (.filter (.conn false [notCancelled, positive]) (.scan "orders"))
-def nodes : Closure := [("valid_orders", .table query)]
+def nodes : Closure := [("valid_orders", .table query [.int64, .int64, .int64])]
 
 /-- 意味: 注文の行が有効かどうか。取消でなく（FALSE。NULL は有効としない）、金額が NULL でない正の数である。 -/
 def qualifies (order : Row) : Bool :=

@@ -19,8 +19,8 @@ with its conditions in place (`Rel.push`):
   is `none`;
 * `Rel.Fault` — **something the engine computes meets an error**: an expression on a row it
   meets, an aggregate, window function or external call on kept rows or on an early table, more
-  than one row of a scalar subquery, or anything of this inside a subquery, evaluated for any
-  row it meets, or without an outer row.
+  than one row of a scalar subquery, or anything of this inside a subquery; the subquery is
+  evaluated for any row it meets, and once without an outer row (`manyRowsAlone`, `subAlone`).
 
 **The theorem** (`Rel.fault_permitted`): for every such fault, the core permits a failure.
 `Holds.no_fault`: so an established verification excludes them all.
@@ -31,9 +31,16 @@ can fail. Known to lie outside it, on purpose:
 * an aggregation over pairs of rows of a join, where a condition above drops the pairs (an
   early aggregate sees rows of one side, each once);
 * an aggregation of early rows together with kept rows, or over a part of the kept rows;
-* a condition the engine derives itself, such as `DIV(1, b.k) > 0` from `a.k = b.k AND
-  DIV(1, a.k) > 0`;
-* an expression over no row at all, such as `DIV(1, 0)` in a query over an empty table.
+* an expression the engine derives itself from an equality: with `a.k = b.k` it might compute
+  `DIV(1, b.k)` for `DIV(1, a.k)`, in a condition or in the SELECT list, on rows of `b` without
+  a partner. In nine shapes of query, with small and larger tables on either side, no such
+  failure was seen (a finite observation; that it cannot happen is not shown), while the
+  condition as written is evaluated before the join;
+* an expression over no row at all, such as `DIV(1, 0)` in a query over an empty table. No
+  failure was seen in three shapes (finite as well);
+* more than one row of a scalar subquery over an outer table without any row, if the subquery
+  uses the outer row only in its SELECT list (`(SELECT a.x + b.y FROM b) FROM a`). A subquery
+  with a condition on the outer row was seen not to fail there.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -235,6 +242,10 @@ inductive Rel.Fault : Rel → Choice → Site → Cells → Prop
       (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ i →
       (sub.den w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c).ok = true →
       2 ≤ (sub.kept w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c).length → Fault (.apply .scalar m sub q) ch s out
+  /-- A subquery whose rows can be computed without an outer row, evaluated once by itself: also
+  if no outer row exists, or nothing reads the value. -/
+  | manyRowsAlone {m sub q ch s out} : (sub.den w db (ch.kid (0 + 1)) ((s.at 1).at 0) (absent m)).ok = true →
+      2 ≤ (sub.kept w db (ch.kid (0 + 1)) ((s.at 1).at 0) (absent m)).length → Fault (.apply .scalar m sub q) ch s out
   /-- Anything inside a subquery, evaluated for a row of the result … -/
   | sub {k m sub q ch s out x} : x ∈ (q.kept w db (ch.kid 0) (s.at 0) out).zipIdx →
       Fault sub (ch.kid (x.2 + 1 + 1)) ((s.at 1).at (x.2 + 1)) x.1.full → Fault (.apply k m sub q) ch s out
@@ -1163,6 +1174,10 @@ theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h 
     rw [← q.kept_same h] at hi
     exact ⟨ch.early ch.here.part (fun _ => i - (q.kept w db c (s.at 0) out).length) ch.here.early (ch.setKid 0 c),
       Choice.early_same (Choice.setKid_same h), Den.apply_errs (Den.append_errs hl hi (Den.manyRows_errs ho h2))⟩
+  | manyRowsAlone ho h2 =>
+    refine ⟨_, .refl _, fun hn => Den.manyRows_errs ho h2 ?_⟩
+    simp only [Rel.den, Den.apply, List.append_eq_nil_iff] at hn
+    exact hn.2
   | @sub k m sub q ch s out x hx _ ih =>
     obtain ⟨c, h, he⟩ := ih
     refine ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid (x.2 + 1 + 1) c),
@@ -1182,7 +1197,7 @@ theorem Rel.fault_permitted {q : Rel} {ch : Choice} {s : Site} {out : Cells} (h 
     refine ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid 1 c),
       Choice.early_same (Choice.setKid_same h), fun hn => he ?_⟩
     simp only [Rel.den, Den.apply, List.append_eq_nil_iff] at hn
-    exact hn.2
+    exact Classical.byContradiction fun h => Den.subVal_errs h hn.2
   | @call f consts args q ch s out x hx he =>
     refine ⟨ch, .refl _, fun hn => ?_⟩
     simp only [Rel.den, Den.call, List.append_eq_nil_iff] at hn

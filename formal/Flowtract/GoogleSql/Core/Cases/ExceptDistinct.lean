@@ -37,7 +37,7 @@ def decls : Decls where
   contracts := [contract]
 
 def query : Rel := .table except [] (.both [.int64] [.int64] (.scan "orders") (.scan "cancelled"))
-def nodes : Closure := [("open_orders", .table query)]
+def nodes : Closure := [("open_orders", .table query [.int64])]
 
 /-- **The contract asks for nothing impossible**: the filtered first input satisfies it. -/
 theorem realizable : contract.Realizable := fun a ha => by

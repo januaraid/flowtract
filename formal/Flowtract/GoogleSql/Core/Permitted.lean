@@ -464,7 +464,7 @@ theorem Rel.Calls.fails {w : World} {db : Database} {q : Rel} {ch : Choice} {s t
     refine ⟨ch.early ch.here.part ch.here.place ch.here.early (ch.setKid 1 c),
       Choice.early_same (Choice.setKid_same h), fun hn => he ?_⟩
     simp only [Rel.den, Den.apply, List.append_eq_nil_iff] at hn
-    exact hn.2
+    exact Classical.byContradiction fun h => Den.subVal_errs h hn.2
 
 /-- One call fails instead; every contract that permits it is still kept, also one that promises
 equal results for equal arguments: that clause speaks about results. -/

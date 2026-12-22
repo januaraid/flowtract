@@ -23,7 +23,7 @@ def query : Rel := .agg [.col 3] [⟨.sum, [.col 1]⟩]
   (.join .inner 2 2 (.call .eq [.col 0, .col 2]) (.scan "orders") (.scan "customers"))
 abbrev plan : Rel := .agg [.col 3] [⟨.sum, [.col 1]⟩]
   (.join .inner 2 2 (.conn false [.call .eq [.col 0, .col 2]]) (.scan "orders") (.scan "customers"))
-def nodes : Closure := [("sales", .table query)]
+def nodes : Closure := [("sales", .table query [.string, .int64])]
 
 /-- 意味: 行の 2 番目の列の金額。NULL は 0 と数える。 -/
 def amount (r : Row) : Int := intOf (r.getD 1 none)

@@ -57,6 +57,8 @@ import Flowtract.GoogleSql.Core.Cases.Undeclared
 import Flowtract.GoogleSql.Core.Cases.EarlyFailures
 import Flowtract.GoogleSql.Core.Permitted
 import Flowtract.GoogleSql.Core.Tables
+import Flowtract.GoogleSql.Core.Stored
+import Flowtract.GoogleSql.Core.Established
 import Flowtract.GoogleSql.Core.Inputs
 import Flowtract.GoogleSql.Core.Cases.OrderedAggregates
 import Flowtract.GoogleSql.Core.Cases.ExceptDistinct
