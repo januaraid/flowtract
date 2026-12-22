@@ -16,7 +16,7 @@ proof that assumptions contradict each other is accepted.
 
 namespace Flowtract.Verify
 
-open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
+open Flowtract
 
 /-! ## The check of a draft and of proofs (`flowtract check`) -/
 
@@ -271,7 +271,7 @@ theorem draftSetProblems_nil_iff (target : Option String)
 * `en` — 証拠と事実の組
 * `f` — その事実
 * `a` — 定理が依存する公理 -/
-theorem established_axioms (i : Input) (L : ReqLib) (h : Cli.exitCode (outcomeWith i L) = 0) :
+theorem established_axioms (i : Input) (L : Project) (h : Cli.exitCode (outcomeWith i L) = 0) :
     ∀ p ∈ i.spec.propositions, ∃ used, ∃ en ∈ entries i,
       en.goal = some (genGoal i.spec i.impl.version p used) ∧ en.proofAccepted = true ∧
       ∃ f, en.fact = some f ∧ ∀ a ∈ f.proof.axioms, a ∈ allowedAxioms := by
@@ -332,7 +332,7 @@ theorem unused_nil (i : Input) (hk : (i.spec.propositions.map (·.key)).Nodup) :
 * `L` — ライブラリ
 * `S` — 前提の集合
 * `a` — 証拠に添えられたもの -/
-theorem satResult_run (i : Input) (L : ReqLib) (S : AssumptionSet) (a : SatArtifact) :
+theorem satResult_run (i : Input) (L : Project) (S : AssumptionSet) (a : SatArtifact) :
     satResult (checkers i L) S a ≠ .contradictory := by
   cases a <;> simp [satResult, checkers] <;> split <;> simp
 
@@ -346,7 +346,7 @@ missing witness, and the proposition stays not proved.
 * `i` — 検証の入力
 * `L` — ライブラリ
 * `p` — 仕様の命題 -/
-theorem run_no_invalid (i : Input) (L : ReqLib) (p : PropSpec) :
+theorem run_no_invalid (i : Input) (L : Project) (p : PropSpec) :
     ¬ HasVerdict (checkers i L) (request i) p .invalidAssumptions := by
   rintro ⟨e, _, _, h⟩
   have h1 := satResult_run i L ((request i).spec.statedFor p) e.statedSat
@@ -367,7 +367,7 @@ together is never worded as their contradiction.
 * `i` — 検証の入力
 * `L` — ライブラリ
 * `p` — 仕様の命題 -/
-theorem run_reasons_no_contradiction (i : Input) (L : ReqLib) (p : PropSpec) :
+theorem run_reasons_no_contradiction (i : Input) (L : Project) (p : PropSpec) :
     NotProvedReason.invalidAssumptions ∉ rowReasons (checkers i L) (request i) p := by
   have hn := run_no_invalid i L p
   intro h
@@ -417,7 +417,7 @@ contradict.
 * `i` — 検証の入力
 * `L` — ライブラリ
 * `p` — 仕様の命題 -/
-theorem run_no_satConflict (i : Input) (L : ReqLib) (p : PropSpec) :
+theorem run_no_satConflict (i : Input) (L : Project) (p : PropSpec) :
     ¬ HasSatConflict (checkers i L) (request i) p := by
   have hs : ∀ (q : PropSpec) (e : ProofEvidence),
       statedSatOf (checkers i L) (request i).spec (request i).impl.version q e ≠ .contradictory ∧
@@ -447,7 +447,7 @@ accepted (`run_no_satConflict`).
 * `i` — 検証の入力
 * `L` — ライブラリ
 * `p` — 仕様の命題 -/
-theorem run_anomaly_iff (i : Input) (L : ReqLib) (p : PropSpec) :
+theorem run_anomaly_iff (i : Input) (L : Project) (p : PropSpec) :
     HasAnomaly (checkers i L) (request i) p ↔ HasConflict (checkers i L) (request i) p :=
   ⟨fun h => h.resolve_right (run_no_satConflict i L p), Or.inl⟩
 
@@ -459,7 +459,7 @@ that some proposition has a checked proof and a confirmed counterexample.**
 変数:
 * `i` — 検証の入力
 * `L` — 証拠が名指す定理を引く先 -/
-theorem run_exit_five_iff (i : Input) (L : ReqLib) :
+theorem run_exit_five_iff (i : Input) (L : Project) :
     Cli.exitCode (Cli.verifyOutcome (checkers i L) (request i)) = 5 ↔
       ∃ p ∈ (request i).spec.propositions, HasConflict (checkers i L) (request i) p := by
   rw [Cli.exit_verify_five_iff]
@@ -523,7 +523,7 @@ assumptions —, the proposition of normal execution included.
 * `L` — ライブラリ
 * `p` — 要件体系の命題（作成者の命題と、正常実行の命題）
 * `q` — 検証が判定する形にしたその命題 -/
-theorem established_every_proposition (i : Input) (L : ReqLib)
+theorem established_every_proposition (i : Input) (L : Project)
     (h : Cli.exitCode (outcomeWith i L) = 0) :
     ∀ p ∈ i.system.allPropositions, ∃ q ∈ i.spec.propositions,
       q = ⟨p.id, p.kind, (Spec.refOf i.consts p.statement).2,
@@ -580,7 +580,7 @@ happen with true facts.
 * `f` — その証拠について確かめた事実。例: 今回の目標とは一致しない
 * `en` — もとの検証の証拠
 * `g` — 足す証拠についての事実 -/
-theorem extra_proof_no_harm (i : Input) (L : ReqLib) (e : Spec.Evidence) (f : Option EvidenceFact)
+theorem extra_proof_no_harm (i : Input) (L : Project) (e : Spec.Evidence) (f : Option EvidenceFact)
     (hl : i.facts.length = i.evidence.length)
     (h : Cli.exitCode (outcomeWith i L) = 0)
     (hk : ∃ p ∈ i.system.allPropositions, p.id = e.proposition ∧ p.kind = e.kind)
@@ -688,23 +688,23 @@ theorem extra_proof_no_harm (i : Input) (L : ReqLib) (e : Spec.Evidence) (f : Op
 * `L` — ライブラリ
 * `d` — 失敗の理由
 * `r` — 報告 -/
-theorem checkFailure_exit (i : Input) (L : ReqLib) (d : String) (h : checkFailure i = some d) :
+theorem checkFailure_exit (i : Input) (L : Project) (d : String) (h : checkFailure i = some d) :
     Cli.exitCode (outcomeWith i L) = 5 ∧ ∀ r, outcomeWith i L ≠ .verified r := by
   simp [outcomeWith, fault, h, Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code]
 
-/-- 題名: モデル・要件体系・証拠のどれかの読み取りをカーネルが確かめなければ、終了コード 5 で終わり、報告を持たない
+/-- 題名: モデル・要件体系・証拠・契約の宣言のどれかをカーネルが確かめなければ、終了コード 5 で終わり、報告を持たない
 
 変数:
 * `i` — 検証の入力
 * `L` — ライブラリ
 * `r` — 報告 -/
-theorem uncertified_exit (i : Input) (L : ReqLib) (h : i.certificates ≠ ⟨.yes, .yes, .yes⟩) :
+theorem uncertified_exit (i : Input) (L : Project) (h : i.certificates ≠ ⟨.yes, .yes, .yes, .yes⟩) :
     Cli.exitCode (outcomeWith i L) = 5 ∧ ∀ r, outcomeWith i L ≠ .verified r := by
   have hc : certificateFailure i.certificates ≠ none := by
     intro hn; apply h
-    rcases hi : i.certificates with ⟨m, s, e⟩
+    rcases hi : i.certificates with ⟨m, s, e, d⟩
     rw [hi] at hn
-    cases m <;> cases s <;> cases e <;> simp [certificateFailure, Option.orElse] at hn ⊢
+    cases m <;> cases s <;> cases e <;> cases d <;> simp [certificateFailure, Option.orElse] at hn ⊢
   unfold outcomeWith fault
   cases checkFailure i with
   | some d => simp [Cli.exitCode, Cli.Outcome.exitClass, ExitClass.code]
@@ -718,7 +718,7 @@ theorem uncertified_exit (i : Input) (L : ReqLib) (h : i.certificates ≠ ⟨.ye
 変数:
 * `i` — 検証の入力
 * `L` — ライブラリ -/
-theorem outcome_one (i : Input) (L : ReqLib) : Cli.exitCode (outcomeWith i L) = 1 ↔
+theorem outcome_one (i : Input) (L : Project) : Cli.exitCode (outcomeWith i L) = 1 ↔
     fault i = none ∧ Cli.exitCode (Cli.verifyOutcome (checkers i L) (request i)) = 1 := by
   unfold outcomeWith
   cases hf : fault i with
@@ -733,7 +733,7 @@ theorem outcome_one (i : Input) (L : ReqLib) : Cli.exitCode (outcomeWith i L) = 
 * `i` — 検証の入力
 * `L` — ライブラリ
 * `en` — 確認された反例の証拠 -/
-theorem confirmed_not_established (i : Input) (L : ReqLib) (en : Entry) (hen : en ∈ entries i)
+theorem confirmed_not_established (i : Input) (L : Project) (en : Entry) (hen : en ∈ entries i)
     (hr : en.refutes = true) : Cli.exitCode (outcomeWith i L) ≠ 0 := by
   have hen' := hen
   simp only [entries, List.mem_map] at hen
@@ -756,34 +756,34 @@ theorem confirmed_not_established (i : Input) (L : ReqLib) (en : Entry) (hen : e
       · simp [hp, Input.goalRefs, hc]
       · simp only [Entry.refutes, Bool.and_eq_true]; exact ⟨hc, hm⟩
 
-/-- 題名: 事後条件・成功・正常実行・充足可能性のどの証明目標も、入力が宣言したスキーマに合い（REQUIRED の列に NULL が無いことを含む）、前提をすべて満たすことを条件に持つ
+/-- 題名: 事後条件・成功・正常実行・充足可能性のどの証明目標も、契約、入力テーブルの宣言、作成者の前提、生成された大きさの前提を条件に持つ
 
-**Every goal has the schema premise.** The first three speak about every such input, the last
-one says that there is one.
+**The premises of every goal, written out.** The first three speak about every run that
+satisfies them, the last one says that there is one. There is no other premise.
 
 変数:
-* `m` — 検証の対象のモデル
-* `rd` — 要件の文
-* `as` — 前提の並び
-* `ctx` — 実行時の文脈
-* `db` — 入力のデータベース
-* `t` — 成功した実行の対象のテーブル
-* `o` — 実行の結果 -/
-theorem goals_input_premise (m : Model) (rd : ReqDef) (as : List AssumptionDef) :
-    (postGoal m rd as ↔ ∀ ctx db, inputsConform m db → (∀ a ∈ as, a.holds db) →
-      ∀ t, modelSem ctx m db (.success t) → rd.post db t) ∧
-    (runGoal m as ↔ ∀ ctx db, inputsConform m db → (∀ a ∈ as, a.holds db) →
-      (∃ t, modelSem ctx m db (.success t)) ∧ ∀ o, modelSem ctx m db o → ∃ t, o = .success t) ∧
-    (successGoal m rd as ↔ runGoal m as) ∧
-    (satGoal m as ↔ ∃ db, inputsConform m db ∧ ∀ a ∈ as, a.holds db) := by
-  refine ⟨?_, ?_, successGoal_iff_runGoal m rd as, Iff.rfl⟩
-  · simp only [postGoal, PartialCorrect, Admissible]
-    exact ⟨fun h c db h1 h2 t ht => h c db t ⟨h1, h2⟩ ht, fun h c db t h1 ht => h c db h1.1 h1.2 t ht⟩
-  · simp only [runGoal, TotalSuccess, Admissible]
-    constructor
-    · intro h c db h1 h2
-      exact h c db ⟨h1, h2⟩
-    · intro h c db h1
-      exact h c db h1.1 h1.2
+* `m` — 検証の対象のモデル。例: `mart.valid_orders` の閉包のモデル
+* `all` — プロジェクトの契約の定数。例: `ML.PREDICT` の契約 1 件
+* `rd` — 要件の文。例: 金額はすべて正である
+* `as` — 前提の並び。例: 注文 ID は重複しない
+* `E` — 実行の日と、外部の処理の答え。例: 2026 年 1 月 1 日の実行
+* `db` — 入力のデータベース。例: `raw.orders` に 3 行ある
+* `st` — ノードごとの、エンジンの選択。例: 行を見る順序
+* `k` — SQL が測る大きさの種類。例: 行数 -/
+theorem goals_input_premise (m : Model) (all : List GoogleSql.Core.Contract) (rd : ReqDef) (as : List AssumptionDef) :
+    (postGoal m all rd as ↔ ∀ E db st, E.Conforms (m.contractsOf all) → inputsConform m db → (∀ a ∈ as, a.holds db) →
+      (∀ k ∈ GoogleSql.Core.Closure.sizes m.nodes m.target, GoogleSql.Core.Closure.SizeFits E m.nodes m.target db st k) →
+      (m.run E db st).ok = true → rd.post db (m.run E db st).rows) ∧
+    (runGoal m all as ↔ ∀ E db st, E.Conforms (m.contractsOf all) → inputsConform m db → (∀ a ∈ as, a.holds db) →
+      (∀ k ∈ GoogleSql.Core.Closure.sizes m.nodes m.target, GoogleSql.Core.Closure.SizeFits E m.nodes m.target db st k) →
+      (m.run E db st).errs = []) ∧
+    (successGoal m all rd as ↔ runGoal m all as) ∧
+    (satGoal m all as ↔ ∃ E db st, E.Conforms (m.contractsOf all) ∧ inputsConform m db ∧ (∀ a ∈ as, a.holds db) ∧
+      ∀ k ∈ GoogleSql.Core.Closure.sizes m.nodes m.target, GoogleSql.Core.Closure.SizeFits E m.nodes m.target db st k) :=
+  ⟨⟨fun h E db st h1 h2 h3 h4 => h E db st ⟨h1, ⟨h2, h3⟩, h4⟩, fun h E db st hr => h E db st hr.world hr.input.1 hr.input.2 hr.sizes⟩,
+   ⟨fun h E db st h1 h2 h3 h4 => h E db st ⟨h1, ⟨h2, h3⟩, h4⟩, fun h E db st hr => h E db st hr.world hr.input.1 hr.input.2 hr.sizes⟩,
+   successGoal_iff_runGoal,
+   ⟨fun ⟨E, db, st, hr⟩ => ⟨E, db, st, hr.world, hr.input.1, hr.input.2, hr.sizes⟩,
+    fun ⟨E, db, st, h1, h2, h3, h4⟩ => ⟨E, db, st, h1, ⟨h2, h3⟩, h4⟩⟩⟩
 
 end Flowtract.Verify
