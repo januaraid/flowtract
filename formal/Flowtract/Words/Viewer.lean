@@ -538,6 +538,7 @@ reading_names Flowtract.Viewer.tree_children : g => "目的ツリーの項目", 
 reading_names Flowtract.Viewer.goal_counts : g => "目的ツリーの項目"
 reading_names Flowtract.Viewer.removed_there : x => "削除された要件"
 reading_names Flowtract.Viewer.contract_sign : x => "状況の記録", o => "印の対象"
+reading_names Flowtract.Viewer.contract_headline : ts => "検証対象の状況", s => "結論の印"
 reading_names Flowtract.Viewer.contract_counts : b => "件数のデータ", n => "無条件の印の件数"
 reading_names Flowtract.Viewer.contracts_carried : target => "検証対象の名前", n => "正常実行の結果", uses => "前提の分類の求め方", x => "要件のデータ", c => "条件のデータ", p => "命題の行"
 reading_names Flowtract.Viewer.requirement_state : s => "要件の状況"

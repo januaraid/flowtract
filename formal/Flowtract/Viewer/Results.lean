@@ -471,6 +471,19 @@ theorem contract_sign (x : Json) (o : String) (hc : J.l x "contracts" ≠ [])
   unfold signOf
   rcases hs with hs | hs <;> rw [hs, he] <;> decide
 
+/-- 題名: 概要の結論の印も、契約に頼るときは、無条件の「証明済み」の印と記号が違う
+
+変数:
+* `ts` — 検証対象の状況
+* `s` — 結論に付く印 -/
+theorem contract_headline (ts : Json) (s : Sign) (hc : J.l ts "contracts" ≠ []) (h : headlineSign ts = some s) :
+    s.glyph ∉ [Sign.proved.glyph, (Sign.state .provedWithUnformalized).glyph] := by
+  have he : (J.l ts "contracts").isEmpty = false := by simp [hc]
+  obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 h
+  simp only [he, Bool.false_eq_true, ite_false]
+  unfold headSign at ht
+  split at ht <;> cases ht <;> decide
+
 /-- 題名: 条件の件数は、契約に頼る証明済みの条件を、無条件に証明済みの条件とは別の印で数える
 
 変数:
