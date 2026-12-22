@@ -2,6 +2,7 @@ import Flowtract.Assist
 import Flowtract.Translate.Document
 import Flowtract.GoogleSql.Tree.Sem
 import Flowtract.GoogleSql.Tree.Table
+import Flowtract.GoogleSql.Tree.Support
 import Flowtract.GoogleSql.PlainWords
 
 /-!
@@ -174,14 +175,15 @@ theorem meantName_iff (name : String) :
     GoogleSql.Tree.aggOf, GoogleSql.Tree.winOf, look, look, or_assoc]
 
 /-- What SQL this version can translate and verify, for a reader who has not run it yet. The list
-of functions is computed from the table the reader uses; the shape of a statement and the types
-are said in words, and the refusal of `flowtract translate` is what decides. -/
+of functions is computed from the table the reader uses; the types of the arguments are in
+the table of the signatures (`GoogleSql.Tree.supportTable`, member `functions` of the document); the shape of a statement
+is said in words, and the refusal of `flowtract translate` is what decides. -/
 def supportedSql : List String :=
-  ["Queries built from: SELECT with WHERE, GROUP BY, HAVING and QUALIFY; INNER, LEFT, RIGHT, FULL and CROSS JOIN; UNION ALL and UNION DISTINCT; WITH (not recursive); UNNEST of one array; scalar subqueries and EXISTS, also with columns of the query around them; SELECT DISTINCT; ORDER BY … LIMIT n; the pipe form of these. Several tables and views of the project may stand one after the other.",
+  ["Queries built from: SELECT with WHERE, GROUP BY, HAVING and QUALIFY; INNER, LEFT, RIGHT, FULL and CROSS JOIN; UNION ALL and UNION DISTINCT; WITH (not recursive); UNNEST of one array; scalar subqueries and EXISTS, also with columns of the query around them; SELECT DISTINCT; ORDER BY … LIMIT n; the pipe form of these. Several tables and views of the project may stand one after the other; the query of a view may be one that can fail.",
    "Values of type BOOL, INT64, FLOAT64, STRING, DATE, and ARRAY and STRUCT of these, NULL included; TIMESTAMP and JSON as columns that are passed on. A table may have columns of other types as long as the query does not read them.",
    "Functions and operators: " ++ ", ".intercalate supportedFunctions ++ ". Window functions with these: ROW_NUMBER, LAG and LEAD, COUNT, COUNTIF, SUM, MIN, MAX, LOGICAL_AND and LOGICAL_OR over a whole partition, and SUM over ROWS from the first to the current row. DISTINCT inside an aggregate: in COUNT. The form SAFE.<function> where its only errors are those of the function itself.",
    "Any other function, a machine learning or AI function (ML.PREDICT, ML.GENERATE_EMBEDDING, ML.GENERATE_TEXT, …) and a function of the user can be used after the project declares a contract for it in Lean ([catalog] contracts in flowtract.toml): its types and what may be relied on. Nothing that the contract does not say is available to a proof, and that the real function keeps the contract has to be confirmed outside Flowtract.",
-   "Among what is refused (exit code 4): IN with a subquery, ARRAY(subquery), EXCEPT and INTERSECT, GROUPING SETS, ROLLUP and CUBE, other window frames, ORDER BY or LIMIT inside an aggregate, PIVOT, UNPIVOT, TABLESAMPLE, OFFSET, CAST of a value that is not a constant (except INT64 to FLOAT64), NUMERIC values, constants of a TIMESTAMP; incremental tables; materialized views; a view over a table as the target; a view whose query can fail.",
+   "Among what is refused (exit code 4): IN with a subquery, ARRAY(subquery), EXCEPT and INTERSECT, GROUPING SETS, ROLLUP and CUBE, other window frames, ORDER BY or LIMIT inside an aggregate, PIVOT, UNPIVOT, TABLESAMPLE, OFFSET, CAST of a value that is not a constant (except INT64 to FLOAT64), NUMERIC values, constants of a TIMESTAMP; incremental tables; materialized views; a view over a table as the target.",
    "To find out for a pipeline: flowtract translate (it converts, and proves nothing), before a requirement is proved. What it refuses is reported to the people who own the pipeline; the SQL is not rewritten only to get past it."]
 
 -- No function is described by an internal name.
@@ -228,6 +230,8 @@ private def pipe : List (String × String) :=
 def message : String :=
   "DESCRIPTION OF THE COMMAND LINE AND OF THE WORK; NOTHING WAS READ, VERIFIED OR CHECKED."
 
+-- The table is computed when the document is made, not when a program starts.
+set_option compiler.extract_closed false in
 /-- The document `flowtract-describe-output/1`. -/
 def json (d : Cli.Description) (w : WorkDescription) : Json :=
   .obj [("schema", .str format),
@@ -241,6 +245,7 @@ def json (d : Cli.Description) (w : WorkDescription) : Json :=
     ("notes", strs d.notes),
     ("builtForms", strs builtForms),
     ("supportedSql", strs supportedSql),
+    ("functions", functionsJson (GoogleSql.Tree.supportTable ())),
     ("aids", .arr (aids.map fun (c, x) => .obj [("command", .str c), ("text", .str x)])),
     ("tasks", .arr (w.tasks.map fun t =>
       .obj [("task", .str (taskWord t.task)),

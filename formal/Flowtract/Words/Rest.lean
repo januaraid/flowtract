@@ -292,6 +292,12 @@ reading_phrase quoteWords (s : String) : "{s}を JSON の文字列の書き方�
 
 reading_names Flowtract.Verify.counterexample_run : "U" => "対象外型", "sha" => "ハッシュ関数", "toFile" => "ファイル出力指定", "all" => "契約定数", "as" => "前提一覧", "st" => "エンジン選択", "F" => "全列入力"
 
+reading_names Flowtract.GoogleSql.Core.EDen.conn_decided : "abs" => "決め手の値", "ds" => "オペランドの評価結果", "d" => "決め手のオペランド"
+reading_names Flowtract.GoogleSql.Core.EDen.conn_null : "abs" => "決め手の値", "ds" => "オペランドの評価結果", "d" => "NULLのオペランド"
+reading_names Flowtract.GoogleSql.Core.EDen.conn_fails : "abs" => "決め手の値", "ds" => "オペランドの評価結果", "d" => "失敗するオペランド"
+reading_names Flowtract.GoogleSql.Tree.call_converted_iff : "D" => "宣言", "W" => "WITHの一覧", "o" => "外側の列", "cur" => "行の列", "f" => "関数", "t" => "解析器の型", "as" => "元の引数", "es" => "変換した引数", "hs" => "前に出した副問い合わせ", "s" => "結果の型", "os" => "外側の列の型", "us" => "行の列の型", "ts" => "引数の型"
+reading_names Flowtract.GoogleSql.Tree.aggregate_converted_iff : "D" => "宣言", "f" => "関数", "d" => "重複除去の有無", "es" => "変換した引数", "s" => "結果の型", "os" => "外側の列の型", "us" => "行の列の型", "ts" => "引数の型"
+reading_names Flowtract.GoogleSql.Tree.window_converted_iff : "D" => "宣言", "f" => "関数", "d" => "重複除去の有無", "fr" => "元の範囲", "es" => "変換した引数", "s" => "結果の型", "os" => "外側の列の型", "us" => "行の列の型", "ts" => "引数の型"
 reading_names Flowtract.Report.assumptionsWith : "row" => "前提の行"
 
 end Flowtract.Words

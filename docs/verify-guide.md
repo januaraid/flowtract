@@ -229,7 +229,7 @@ def contracts : List Flowtract.GoogleSql.Core.Contract := [churnPrediction]
 - 厳密な意味論のある関数の代わりに契約を置くことはできない。`flowtract translate` は、契約の要る呼び出しと、契約が無いことを示す。
 
 **コマンド自身の説明。** `flowtract describe [--format human|json]` は、操作とオプション、終了コード、資源の上限の既定値、作業の種類ごとの規則の文、
-作業の手順、Flowtract が判断しないこと、この版が実装しているオプションの組み合わせ（`builtForms`。それ以外の組み合わせは 4 か 2）を出す（形式 `flowtract-describe-output/1`）。何も読まず、書かず、検証しない。外部の AI は最初にこれを読む。
+作業の手順、Flowtract が判断しないこと、対応している関数と、受け付ける引数と結果の型の表（`--format json` の `functions`）、この版が実装しているオプションの組み合わせ（`builtForms`。それ以外の組み合わせは 4 か 2）を出す（形式 `flowtract-describe-output/1`）。何も読まず、書かず、検証しない。外部の AI は最初にこれを読む。
 
 ## 4. 証明目標と作業パッケージを作る（手順 5）
 
@@ -248,7 +248,7 @@ flowtract instruct --task prove \
 | ファイル | 内容 |
 |---|---|
 | `<goals の最後の部分>.lean`（例: `Goals.lean`） | **生成された Lean のモジュール。** 今回の SQL の形式モデル（`model`）と、命題ごとの証明目標の定義（`«R-01.amounts-positive».post`）、その前提が同時に成り立ちうることの目標（`….post.sat`）。1 行目は、生成物の印である。**編集しない。** プロジェクトのソースの中の、`goals` の名前のモジュールになる場所に置く |
-| `flowtract-work-package.json` | 作業パッケージ（形式 `flowtract-work-package/4`）。出力の列と SQL との違い（`outputColumns`）、目標、要件の文と前提の本文、使える定義と補題、規則、識別情報 |
+| `flowtract-work-package.json` | 作業パッケージ（形式 `flowtract-work-package/4`）。出力の列と SQL との違い（`outputColumns`）、目標、要件の文と前提の本文、使える定義と補題、対応している関数と型の組の表（`functions`）、規則、識別情報 |
 | `FLOWTRACT-INSTRUCTIONS.md` | Lean 4 は知っていて Flowtract は知らない外部の AI が読む文章。最初に、行番号の付いた目次がある。第 1 部が作業に要るもの、第 2 部が引くための参照。目標、形式モデル、プロジェクトの文、形式パッケージの定義、補題、規則、確かめ方 |
 
 **説明の文章に入っているもの、入っていないもの。**
@@ -403,6 +403,7 @@ COUNT の結果が INT64 に収まることのように、実行環境の容量�
 - 行は、その式を評価した行の値（まだ計算されていない列は `none`）。
 
 **書いた原因は、証明する命題の一部になる**（定理 `runRefutes_cause`）。報告は、ノード、箇所、呼び出した関数、行、エラーの種類を、**カーネルが確認した事実**として示す。
+呼び出しの引数の値と、行の列を渡したテーブルは、Lean の定義がその原因から計算して示す（正しさは定理 `callOf_fact` と `sourceOf_fact`）。
 ただし、**形式モデルの上に在る原因の 1 つ**であり、唯一の原因とは述べない。書かなければ、確認されるのはエラーの種類だけで、報告は、箇所は確認されていないと述べる。
 **書けるときは、原因を書く。** 事後条件の命題の反例のデータには、原因を書かない。
 
@@ -492,7 +493,7 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
 具体的な入力の行と、形式モデルでの実行の結果または実行時エラー（`content`）、機械的に確かめた事実（`confirmed`）と作成者の説明（`content.authorNote`。`checkedByFlowtract` は `false`）が、分けて並ぶ。
 
 - **実行時エラーの原因**（`content.outcome.cause`）は、データが述べた原因で、反例が確認されたとき `confirmedByKernel` が `true` である。ノード、演算、式、式の中の位置（`subexpression`）、
-  呼び出した関数（`function`。`callText` が、確認されたことと、されていないことを述べる）、行、エラーの種類を持つ。`text` は、原因の 1 つであって唯一の原因ではないことを述べる。
+  呼び出した関数（`function`。`callText` は、呼び出しを列名で書いたもの。例: `+(amount_cents, 1)`）、引数とその値（`operands`: `[{"text": <式>, "value": <型と値>}, …]`。値が 1 つに決まらなければ `null`）、行、エラーの種類を持つ。`text` は、原因の 1 つであって唯一の原因ではないことを述べる。
   データが原因を述べていなければ `cause` は `null` で、`causeText` が、箇所は確認されていないと述べる。確認されなかった候補の `cause` は、`confirmedByKernel` が `false` である（作成者が述べただけ）。
 - **どの評価で起こるか**（`evaluation`）。`reference` が `asWritten` なら、SQL を書かれたとおりに評価した実行で起こる。`earlyEvaluation` なら、早い評価が許されることに依り、BigQuery で起こるとは限らない。
 - **外部の処理の答え**は、仮定として並ぶ。契約が許すことは確かめてあるが、実際の処理がそう答えることは確かめていない。

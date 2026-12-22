@@ -49,7 +49,7 @@ JavaScript で実装し直して「一致する義務」を負うことはしな
                           ▼
         flowtract docs-site（Rust）: 部品を検査し、圧縮して 1 つの HTML に入れる（site.rs）
                           ▼
-        閲覧アプリケーション（assets/app.js）: 渡されたデータを描画する
+        閲覧アプリケーション（assets/viewer.wasm = 形式仕様の定義 Flowtract.Viewer、assets/shell.js = DOM とイベントの受け渡し）
 ```
 
 | 仕事 | 担当 | 根拠 |
@@ -58,11 +58,13 @@ JavaScript で実装し直して「一致する義務」を負うことはしな
 | 参照の解決、推移的な依存、診断、差分、表示モデルの全体 | Lean の定義を実行 | 定理（`projectOf_library` ほか、`declView_faithful`、`diagnostics_complete`、`declChanges_complete`、`display_complete`、`Reach.reach_covers`） |
 | Lean の `Expr` から `Tm` への読み取り | 生成器（Lean、形式仕様の外） | 証明なし。宣言ごとに `Tm` から `Expr` を組み立て直して元と比べる往復検査。通らなければ、その宣言を表示できなかったものとして示す |
 | 表示モデルの直列化と読み取り、部品への分割 | 生成器と Rust | 証明なし。Rust は欠落や型の違いを補わず、拒否する |
-| ページの組み立てと描画 | Rust と JavaScript | 証明なし。`scripts/check_catalog.py` の機械検査（7 章）と、実ブラウザでの確認 |
+| ページの組み立て | Rust | 証明なし。`scripts/check_catalog.py` の機械検査（7 章） |
+| ページの内容、状態、操作とその効果 | Lean の定義（`formal/Flowtract/Viewer`）を WebAssembly にして実行 | 定理（REQ-51、REQ-30 の条件 4）。Lean から wasm への翻訳は証明なしで、同じ入力への答えを Lean の実行ファイルと比べる |
+| DOM への反映、イベントの受け渡し | JavaScript（`shell.js`） | 証明なし。実ブラウザでの検査（`docs/ui-design.md`） |
 
 **Rust への証明義務**（`formal/Flowtract/Obligations.lean`、7 件）は、コマンドラインの読み取り、終了コード、自己記述、資源の上限、
 検証結果の受け渡し、作用の許可とその実行についてのものである。表示モデルを作る関数は Lean の定義のまま実行するので、義務を持たない。
-ページの組み立てと描画には、形式仕様の参照定義が無く、義務も無い（信頼境界。6 章）。
+ページの組み立てと、DOM への反映には、形式仕様の参照定義が無く、義務も無い（信頼境界。6 章）。
 
 **性能**: 最初の実装で遅かったのは、名前の検索がリストの線形探索だったことと、`reach` の訪問済み集合がリストだったことによる。
 Rust へ移さず、Lean の側で速くした: 名前の検索はハッシュ表にし、リストの定義と同じ結果を返すことを定理にした

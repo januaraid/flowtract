@@ -182,6 +182,59 @@ theorem EDen.conn_errs {abs : Bool} {ds : List EDen} : (EDen.conn abs ds).errs =
   unfold EDen.conn; simp only; repeat' split
   all_goals rfl
 
+/-- 題名: AND・OR の結果を 1 つで決める値のオペランドがあれば、ほかのオペランドが失敗しても、その値も、失敗も、許される結果である
+
+**One operand decides**: FALSE for AND, TRUE for OR. The errors of the other operands stay permitted.
+
+変数:
+* `abs` — 結果を 1 つで決める値。AND では FALSE、OR では TRUE
+* `ds` — オペランドの評価の結果の並び。例: FALSE と、ゼロ除算で失敗するもの
+* `d` — その値を持つオペランド -/
+theorem EDen.conn_decided {abs : Bool} {ds : List EDen} {d : EDen} (hd : d ∈ ds) (h : d.is (some (.bool abs)) = true) :
+    (EDen.conn abs ds).ok = true ∧ (EDen.conn abs ds).val = some (.bool abs) ∧
+      ∀ x ∈ ds, ∀ e ∈ x.errs, e ∈ (EDen.conn abs ds).errs := by
+  have ha : ds.any (·.is (some (.bool abs))) = true := List.any_eq_true.2 ⟨d, hd, h⟩
+  refine ⟨by simp [EDen.conn, ha], by simp [EDen.conn, ha], fun x hx e he => ?_⟩
+  rw [EDen.conn_errs]
+  exact List.mem_flatMap.2 ⟨x, hx, List.mem_append_left _ he⟩
+
+/-- 題名: AND・OR の結果を 1 つで決めるオペランドが無く、NULL のオペランドがあれば、ほかのオペランドが失敗しても、NULL も、失敗も、許される結果である
+
+**NULL beside a failure is NULL or the failure**, in either order of the operands. In a filter the NULL drops the row.
+
+変数:
+* `abs` — 結果を 1 つで決める値。AND では FALSE、OR では TRUE
+* `ds` — オペランドの評価の結果の並び。どれも、値が決まるか、起こりうるエラーを持つ。例: NULL と、ゼロ除算で失敗するもの
+* `d` — NULL のオペランド -/
+theorem EDen.conn_null {abs : Bool} {ds : List EDen} {d : EDen} (hd : d ∈ ds) (h : d.is none = true)
+    (hn : ∀ x ∈ ds, x.is (some (.bool abs)) = false) (hp : ∀ x ∈ ds, x.ok = true ∨ x.errs ≠ []) :
+    (EDen.conn abs ds).ok = true ∧ (EDen.conn abs ds).val = none ∧
+      ∀ x ∈ ds, ∀ e ∈ x.errs, e ∈ (EDen.conn abs ds).errs := by
+  have h1 : ds.any (·.is (some (.bool abs))) = false := List.any_eq_false.2 fun x hx => by simp [hn x hx]
+  have h2 : ds.any (fun d => !d.ok && d.errs.isEmpty) = false := List.any_eq_false.2 fun x hx => by
+    rcases hp x hx with h | h <;> simp [h]
+  have h3 : ds.any (·.is none) = true := List.any_eq_true.2 ⟨d, hd, h⟩
+  refine ⟨by simp [EDen.conn, h1, h2, h3], by simp [EDen.conn, h1, h2, h3], fun x hx e he => ?_⟩
+  rw [EDen.conn_errs]
+  exact List.mem_flatMap.2 ⟨x, hx, List.mem_append_left _ he⟩
+
+/-- 題名: AND・OR のオペランドの 1 つが失敗し、ほかのどれも、結果を 1 つで決める値でも NULL でもなければ、許される結果は失敗だけである
+
+**The freedom concerns the deciding value and NULL only.**
+
+変数:
+* `abs` — 結果を 1 つで決める値。AND では FALSE、OR では TRUE
+* `ds` — オペランドの評価の結果の並び。例: AND の、TRUE と、ゼロ除算で失敗するもの
+* `d` — 失敗するオペランド -/
+theorem EDen.conn_fails {abs : Bool} {ds : List EDen} {d : EDen} (hd : d ∈ ds) (h : d.ok = false)
+    (hn : ∀ x ∈ ds, x.is (some (.bool abs)) = false ∧ x.is none = false) : (EDen.conn abs ds).ok = false := by
+  have h1 : ds.any (·.is (some (.bool abs))) = false := List.any_eq_false.2 fun x hx => by simp [(hn x hx).1]
+  have h3 : ds.any (·.is none) = false := List.any_eq_false.2 fun x hx => by simp [(hn x hx).2]
+  have h4 : ds.all (·.is (some (.bool !abs))) = false := List.all_eq_false.2 ⟨d, hd, by simp [EDen.is, h]⟩
+  unfold EDen.conn
+  simp only [h1, h3, h4, Bool.false_eq_true, ↓reduceIte]
+  split <;> rfl
+
 /-- 題名: 論理演算でエラーが起こりえないのは、どのオペランドでもエラーが起こりえず、値が真偽値か NULL であるときに限る -/
 theorem EDen.conn_errs_nil {abs : Bool} {ds : List EDen} :
     (EDen.conn abs ds).errs = [] ↔ ∀ d ∈ ds, d.errs = [] ∧ d.val.isBoolish = true := by

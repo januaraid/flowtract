@@ -1,5 +1,6 @@
 import Flowtract.Effects
 import Flowtract.Reach
+import Flowtract.GoogleSql.Tree.Support
 
 /-!
 # Flowtract.Assist — the work interface for external AI
@@ -1062,6 +1063,8 @@ structure Package where
   意味: 依存する定義を突き止められなかった命題・前提の一覧（識別値で指す）。「依存なし」では
   なく「未確定」として報告するためのもの。 -/
   undetermined : List Digest
+  /-- 意味: 対応している関数とシグネチャの表。変換を実行して作ったもの。 -/
+  functions : List GoogleSql.Tree.SupportedFunction
   /-- 意味: 証明すべき証明目標の一覧。命題ごとに一つで、それぞれ Lean の文を伴う。 -/
   goals : List GoalInput
   /-- The closure, as Lean. -/
@@ -1120,9 +1123,11 @@ def goalsOf (ctx : Context) (r : Request) : List GoalInput :=
 def nodesOf (ctx : Context) (r : Request) : List NodeInput :=
   r.impl.closure.map fun x => ⟨x.1, x.2, ctx.lowered x.2⟩
 
+-- The table of the functions is computed when a package is made, not when a program starts.
+set_option compiler.extract_closed false in
 /-- 意味: どの作業にも共通する、作業パッケージの土台。作業の種類、ツールの版と意味論のダイジェスト、その
 作業の規則、ライブラリの定義（本体つき）、成果物の出し方、検査の操作、
-Flowtract が判断しないことの一覧、作業の手順を含む。対象、現行の要件、命題、証明目標、
+対応している関数の表、Flowtract が判断しないことの一覧、作業の手順を含む。対象、現行の要件、命題、証明目標、
 ノードはまだ入っていない。
 
 例: 「要件の改訂」の土台。ここに現行の要件の内容を足して、改訂の作業パッケージにする。 -/
@@ -1137,6 +1142,7 @@ def basePackage (ctx : Context) (t : Task) : Package :=
     definitions := materials ctx ctx.library
     statements := []
     undetermined := []
+    functions := GoogleSql.Tree.supportTable ()
     goals := []
     nodes := []
     product := none
@@ -1220,23 +1226,24 @@ theorem usable_iff (p : Package) :
   simp only [Package.usable, Package.unavailable, List.isEmpty_iff, List.append_eq_nil_iff,
     List.map_eq_nil_iff, List.filter_eq_nil_iff, and_assoc, key]
 
-/-- 題名: 作業パッケージの作業の種類・ツールの版・意味論のダイジェスト・取り込むモジュール・規則・判断しない事項は、実行中のツールと作業の種類のとおりである
+/-- 題名: 作業パッケージの作業の種類・ツールの版・意味論のダイジェスト・取り込むモジュール・規則・判断しない事項・対応している関数の表は、実行中のツールと作業の種類のとおりである
 
 **The package is that of the running tool**: its versions, its
-library modules, the rules of the task, and what Flowtract does not judge. -/
+library modules, the rules of the task, what Flowtract does not judge, and the table of the supported functions. -/
 theorem package_current (c : Checkers) (ctx : Context) (w : Work) :
     (package c ctx w).task = w.task ∧
     (package c ctx w).toolVersions = ctx.toolVersions ∧
     (package c ctx w).semanticsDigest = ctx.semanticsDigest ∧
     (package c ctx w).imports = ctx.imports ∧
     (package c ctx w).directives = taskDirectives w.task ∧
-    (package c ctx w).notJudged = notJudged := by
+    (package c ctx w).notJudged = notJudged ∧
+    (package c ctx w).functions = GoogleSql.Tree.supportTable () := by
   cases w with
-  | formalize _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  | amend _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  | prove _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | formalize _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | amend _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | prove _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   | repair s p =>
-    cases s <;> cases p <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+    cases s <;> cases p <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- 題名: 新しい要件の作業パッケージは対象名だけから作られ、現行の要件も証明目標も未確定のものも含まず、定義はライブラリから渡される
 

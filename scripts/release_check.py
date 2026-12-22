@@ -179,7 +179,7 @@ def check(archive, allow_git, listing, facts):
         # 3. what has to be there, and nothing unknown
         required = {f"bin/{e}{suffix}" for e in EXECUTABLES} | TOP_FILES | {"lib/lean/Flowtract.olean"}
         required |= {f"licenses/lean/{f}" for f in LEAN_LICENCES}
-        required |= {"licenses/analyzer-module/THIRD-PARTY-NOTICES.md", "licenses/rust-crates/PACKAGES.md",
+        required |= {"licenses/viewer-module/NOTICES.txt", "licenses/analyzer-module/THIRD-PARTY-NOTICES.md", "licenses/rust-crates/PACKAGES.md",
                      "licenses/rust-crates/rust-std/COPYRIGHT-library.html"}
         required |= {f"licenses/analyzer-module/LICENSES/{f}" for f in named_licence_files()}
         for framework in ("dataform", "dbt"):
@@ -194,7 +194,7 @@ def check(archive, allow_git, listing, facts):
                 (len(parts) == 1 and r in TOP_FILES)
                 or (parts[0] == "bin" and r in {f"bin/{e}{suffix}" for e in EXECUTABLES})
                 or (parts[:2] == ["lib", "lean"] and r.endswith(".olean") and (parts[2] == "Flowtract.olean" or parts[2] == "Flowtract"))
-                or (parts[0] == "licenses" and len(parts) > 2 and parts[1] in ("analyzer-module", "lean", "rust-crates"))
+                or (parts[0] == "licenses" and len(parts) > 2 and parts[1] in ("analyzer-module", "viewer-module", "lean", "rust-crates"))
                 or (parts[:2] == ["examples", "shop"] and len(parts) > 3 and parts[2] in ("dataform", "dbt", "artifacts"))
                 or (parts[:3] == ["examples", "shop", "artifacts"] and len(parts) == 4)
                 or r == "skills/flowtract/SKILL.md"
@@ -211,7 +211,8 @@ def check(archive, allow_git, listing, facts):
                 problems.append(f"licenses/analyzer-module/LICENSES/{f} is not the file of analyzer/LICENSES")
         # the texts about licences are the ones of this checkout, and what they name is there
         for shipped, source in (("LICENSE", "LICENSE"), ("NOTICE", "NOTICE"), ("THIRD-PARTY-NOTICES.md", "distribution/THIRD-PARTY-NOTICES.md"),
-                                ("licenses/analyzer-module/THIRD-PARTY-NOTICES.md", "analyzer/THIRD-PARTY-NOTICES.md")):
+                                ("licenses/analyzer-module/THIRD-PARTY-NOTICES.md", "analyzer/THIRD-PARTY-NOTICES.md"),
+                                ("licenses/viewer-module/NOTICES.txt", "viewer/NOTICES.txt")):
             if shipped in relative and relative[shipped].read_bytes() != (ROOT / source).read_bytes():
                 problems.append(f"{shipped} is not the file {source} of this checkout")
         if "THIRD-PARTY-NOTICES.md" in relative:

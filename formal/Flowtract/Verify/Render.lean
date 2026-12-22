@@ -593,7 +593,7 @@ def targetTypes (i : Input) : List String :=
 述べ、カーネルが受理した定理がモデルについて示した内容の一部である。それは、形式モデルの上に在る原因の
 1 つであり、唯一の原因ではない。 -/
 def causeScope : String :=
-  "This cause is part of what the Lean kernel confirmed: the data of the counterexample state it, and the accepted theorem proves for the model of this run that the stated error is possible at the stated place on the stated row (Flowtract.Verify.Counterexample.CauseHolds, part of Flowtract.Verify.runRefutes). It is ONE cause that exists in the formal model, not the only one: other rows, other places and other nodes may make the run fail as well, and nothing is said about them."
+  "This cause is part of what the Lean kernel confirmed: the data of the counterexample state it, and the accepted theorem proves for the model of this run that the stated error is possible at the stated place on the stated row (Flowtract.Verify.Counterexample.CauseHolds, part of Flowtract.Verify.runRefutes). The values of the operands of the failing call and the table the row is from, where they are shown, follow from this (Flowtract.Verify.callOf_fact, Flowtract.Verify.sourceOf_fact). It is ONE cause that exists in the formal model, not the only one: other rows, other places and other nodes may make the run fail as well, and nothing is said about them."
 
 /-- What is said when the data of a failing run state no cause. -/
 def noCauseText : String :=
@@ -666,8 +666,13 @@ candidate was confirmed: only then is the cause a confirmed fact.
 
 意味: 失敗する実行について述べられた原因の文書。`confirmed` は、候補が確認されたかどうか。確認された
 ときに限り、原因は確認された事実である。 -/
-def causeJson (i : Input) (confirmed : Bool) (c : GoogleSql.Core.NodeCause) : Json :=
-  .obj ([("confirmedByKernel", .bool confirmed)] ++ causeMembers i.model (nodeColumns i c.node) c ++
+def causeJson (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleSql.Core.NodeCause) : Json :=
+  let source := sourceOf i.model c
+  let t := (source.map (tableColumnsOf i)).getD ([], [])
+  .obj ([("confirmedByKernel", .bool confirmed)] ++
+    causeMembers i.model (fun n => (tableColumnsOf i n).1) (nodeColumns i c.node) cx c ++
+    -- the table the row is a row of (`sourceOf_fact`), and its columns
+    [("sourceTable", optStr source), ("rowColumns", strs t.1), ("rowColumnTypes", strs t.2)] ++
     [("text", .str (if confirmed then causeScope
       else "Stated by the author of the candidate. The candidate was NOT confirmed, so this cause is not a confirmed fact."))])
 
@@ -716,7 +721,7 @@ def counterexampleDataJson (i : Input) (confirmed : Bool) (cx : Counterexample) 
           ("text", .str "a run-time error of the formal SQL semantics is possible: such a run fails and writes no result"),
           ("error", .obj [("code", .str (errorCode e)), ("text", .str (errorText e))]),
           ("cause", match cx.cause with
-            | some c => causeJson i confirmed c
+            | some c => causeJson i confirmed cx c
             | none => .null),
           ("causeText", match cx.cause with
             | some _ => .null
@@ -1495,7 +1500,7 @@ def goalOwner (i : Input) (g : GoalTerm) : String :=
   if owners.isEmpty then "" else " (the goal of " ++ ", ".intercalate (owners.map (·.id)) ++ ")"
 
 /-- 意味: 前提の並びだけが違う目標に添える文。どの役割の定理にも当てはまる。 -/
-def sameAssumptions : String := ". The list of assumptions has to be exactly the one of the goal, in that order"
+def sameAssumptions : String := ". The list of assumptions has to be exactly the one of the goal, in that order: a proof that uses assumptions names them in the field `used` of its evidence item (`used := [``<assumption>, …]`; without the field: none)"
 
 /-- Why a theorem the kernel accepted is not a proof of its goal, as far as the type of the
 theorem was read (`Aids.states`).
@@ -1568,10 +1573,10 @@ def factProblems (i : Input) (role : String) (f : TheoremFact) : List String :=
         ", ".intercalate ((f.axioms.filter fun a => !allowedAxioms.contains a).map (·.toString))])
 
 /-- The lines of a stated cause in the text report. -/
-def causeLines (i : Input) (confirmed : Bool) (c : GoogleSql.Core.NodeCause) : List String :=
+def causeLines (i : Input) (confirmed : Bool) (cx : Counterexample) (c : GoogleSql.Core.NodeCause) : List String :=
   [(if confirmed then "          cause CONFIRMED by the kernel (one cause, not the only possible one): "
      else "          cause stated by the author (NOT confirmed): ") ++
-      "node " ++ c.node ++ "; " ++ placeText i.model (nodeColumns i c.node) c ++
+      "node " ++ c.node ++ "; " ++ placeText i.model (fun n => (tableColumnsOf i n).1) (nodeColumns i c.node) cx c ++
       (if c.at_.row.isEmpty then "" else "; row (" ++ ", ".intercalate (c.at_.row.map cellText) ++ ")") ++
       "; error: " ++ errorText c.at_.err] ++
   (if confirmed then ["          " ++ causeScope] else [])
@@ -1604,7 +1609,7 @@ def dataLines (i : Input) (confirmed : Bool) (cx : Counterexample) : List String
     | .failure e =>
       ["        result of the run in the formal model: FAILURE is possible, by " ++ errorText e ++ " (a failing run writes no result)"] ++
         (match cx.cause with
-          | some c => causeLines i confirmed c
+          | some c => causeLines i confirmed cx c
           | none => ["          " ++ noCauseText])) ++
   [(if confirmed then "        evaluation (CONFIRMED): " else "        evaluation (stated by the author, NOT confirmed): ") ++ referenceText cx.reference] ++
   (if cx.note.isEmpty then [] else
@@ -2182,6 +2187,7 @@ def requirementPackageJson (p : Assist.Package) (current : Option Spec.System)
     ("otherTargets", strs otherTargets),
     ("unformalizedConditions", strs ((current.map (·.unformalized)).getD [])),
     ("problems", strs problems),
+    ("functions", Translate.functionsJson p.functions),
     ("definitions", .arr (p.definitions.map materialJson)),
     ("statements", .arr (p.statements.map materialJson)),
     ("undeterminedDependencies", strs p.undetermined),
@@ -2227,6 +2233,7 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
       "a decision by compiled code instead of the kernel", "a definition that bypasses the kernel",
       "changing the generated module", "changing a statement or an assumption in order to make a proof pass",
       "code in a proof file that, while the file is built, writes or replaces files, starts programs or changes anything outside the proof"]),
+    ("functions", Translate.functionsJson p.functions),
     ("definitions", .arr (p.definitions.map materialJson)),
     ("statements", .arr (p.statements.map materialJson)),
     ("undeterminedDependencies", strs p.undetermined),
