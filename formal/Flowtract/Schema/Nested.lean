@@ -3,13 +3,9 @@ import Flowtract.Schema
 /-!
 # Flowtract.Schema.Nested — the mode REQUIRED inside a STRUCT
 
-**Specification and plan only.** Values of type STRUCT and ARRAY have no value semantics yet:
-a column of such a type is left out of the value model, and a statement that reads it is
-refused (`Schema.Table.kept`). Today REQUIRED is a premise of the proof goals for the
-top-level columns of the value model only (`Verify.InputRow`). This module fixes, before
-STRUCT is supported, what the mode REQUIRED of a field inside a STRUCT means, so that the
-premise can be extended without a decision being taken on the way (owner decision of the
-thirteenth directive):
+What the mode of a column and of a field inside a STRUCT means for a value (owner decision of the
+thirteenth directive). `Verify.InputRow`, the premise of the proof goals about the rows of an input
+table and the domain of counterexamples, uses `admits` itself (`Verify.columnHonoured`):
 
 * a REQUIRED field constrains a STRUCT value **that is present**: when the parent STRUCT is
   NULL, its REQUIRED fields are not violated (`parent_null_admitted`) — BigQuery applies the
@@ -23,15 +19,11 @@ thirteenth directive):
 * the elements of a REPEATED column are never NULL, and a REPEATED column is an array, never
   NULL (BigQuery has no NULL array in a table; it reads as an empty array).
 
-Like the top-level REQUIRED, what BigQuery enforces from the declared schema is to become part
-of the premise of the proof goals and of the domain of counterexamples automatically: the
-user does not write it again as an assumption. That the real table agrees with the
-declaration stays an outside confirmation. The values are written here by their shape only
-(`Shape`: NULL, a non-NULL value of a type that is not a STRUCT, a STRUCT with its field
-values, an array): what a value of each type is belongs to the value semantics that does not
-exist yet. Whether the reading of the official documentation here is right is the
-implementer's judgement, not reviewed; it is to be compared with real BigQuery when STRUCT is
-supported (plan).
+The user does not write any of this again as an assumption. That the real table agrees with the
+declaration stays an outside confirmation. The rule speaks about the shape of a value only (`Shape`:
+NULL, a non-NULL value of a type that is not a STRUCT, a STRUCT with its field values, an array);
+the values themselves are those of the core (`GoogleSql.Core.Datum`). That the rule is what BigQuery
+enforces was read from the official documentation by the implementer.
 -/
 
 namespace Flowtract.Schema

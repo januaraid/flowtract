@@ -38,14 +38,15 @@ The illegitimate self-references and the dependency cycle on the graph are the e
 
 namespace Flowtract.Examples.Incremental
 
-open Flowtract Flowtract.GoogleSql Flowtract.Pipeline Flowtract.Examples
+open Flowtract Flowtract.Pipeline Flowtract.Examples
+open Flowtract.GoogleSql.Core (Database Table Row)
 
 /-! ## 1. The update of one table -/
 
 /-- 意味: 例のための注文の行。列 0 が注文 ID、列 1 が金額。
 
 例: `order 2 200` は、注文 2、金額 200 の行。 -/
-def order (id amount : Int) : Row := [Value.int id, Value.int amount]
+def order (id amount : Int) : Row := [some (.int id), some (.int amount)]
 
 /-- 意味: 例のためのクエリの意味。クエリを結果のテーブルそのもので表し、どの入力でもその
 テーブルを返して成功する。更新の部分だけを計算して見せるために使う。 -/
@@ -188,9 +189,9 @@ theorem merge_duplicate_new_keys_inserted :
 **NULL keys**: a result row whose key is NULL matches nothing — not even an existing
 row whose key is NULL — and is inserted. Run twice, it is inserted twice. -/
 theorem merge_null_key_inserted :
-    mergeConflict [0] [[none, Value.int 100], order 2 200] [[none, Value.int 500]] = false ∧
-    mergeRows [0] [[none, Value.int 100], order 2 200] [[none, Value.int 500]] =
-      [[none, Value.int 100], order 2 200, [none, Value.int 500]] := by decide
+    mergeConflict [0] [[none, some (.int 100)], order 2 200] [[none, some (.int 500)]] = false ∧
+    mergeRows [0] [[none, some (.int 100)], order 2 200] [[none, some (.int 500)]] =
+      [[none, some (.int 100)], order 2 200, [none, some (.int 500)]] := by decide
 
 /-! ## 2. A proposition about the state before the run and the state after it -/
 
@@ -252,7 +253,7 @@ theorem full_refresh_drops_existing_rows :
 
 **A merge by key keeps the key unique** — a non-trivial postcondition about the state
 before the run and the state after it, for the real node semantics `nodeSem` with any
-query semantics (so also the GoogleSQL semantics `srcSem`), covering every run the code
+query semantics (so also the GoogleSQL semantics `Rel.answer`), covering every run the code
 allows on an existing table. For any incremental node with the method merge by key: if the
 table before the run holds no two rows that match on the key, no successful result of the
 incremental query on this input holds two rows that match on the key, and — where a full
@@ -359,8 +360,7 @@ def aPre : String × Digest := ("PRE-NO-NULL-AMOUNT", "a:pre")
 def libI : ReqLib where
   req := lib₀.req
   assume a :=
-    if a = aPre then some { tables := ["mart.sales"],
-                            pred := fun db => ∀ t, db "mart.sales" = some t → ∀ r ∈ t, r ≠ [none] }
+    if a = aPre then some ⟨.author, ["mart.sales"], [], fun _ db => ∀ t, db "mart.sales" = some t → ∀ r ∈ t, r ≠ [none]⟩
     else lib₀.assume a
 
 /-- A database on which every assumption of `libI` holds: `raw.orders` and `mart.sales`
@@ -382,15 +382,15 @@ def gInc (kind : NodeKind) (incrementalRefs : Option (List String)) : Graph :=
 from `stg.orders` and updated, with the given method, from a query that reads
 `mart.sales` itself. The project declares nothing about rebuilding: a full refresh is
 allowed, so the goals of the examples speak about the full refresh and the incremental run. -/
-def resInc (method : UpdateMethod) : Digest → Option (NodeProgram Query) := fun d =>
+def resInc (method : UpdateMethod) : Digest → Option (NodeProgram Statement) := fun d =>
   if d = "h0" then some (.table qStg₀)
-  else if d = "h1" then some ⟨qMart₀, some ⟨keepAll "mart.sales", method, .allowed, none⟩⟩
+  else if d = "h1" then some ⟨qMart₀, some ⟨⟨.scan "mart.sales", [.int64]⟩, method, .allowed, none⟩⟩
   else none
 
 /-- The checkers of the example world, for a resolver, a graph and a specification. The
 kernel fixture accepts the proof `π1` of postcondition goals for `d1` (a trivial
 postcondition) whose version resolves. -/
-def world (res : Digest → Option (NodeProgram Query)) (g : Dependency.Graph)
+def world (res : Digest → Option (NodeProgram Statement)) (g : Dependency.Graph)
     (sp : SpecIdentity) : Checkers where
   kernel gl prf :=
     prf == "π1" && gl.statement == "d1" && gl.kind == .post && gl.target == "mart.sales" &&
@@ -401,7 +401,7 @@ def world (res : Digest → Option (NodeProgram Query)) (g : Dependency.Graph)
   satRefutation _ _ := false
   resolve := res
   lib := libI
-  registry := Registry.core
+  contracts := []
   semantics := "semantics:example"
   catalog _ := cat₀
   graph d := if d == "art" then some g else none
@@ -410,8 +410,8 @@ def world (res : Digest → Option (NodeProgram Query)) (g : Dependency.Graph)
     else none
   spec d t := if d == sp.specDigest && t == "mart.sales" then some sp else none
 
-theorem libI_assume_dbI (a : String × Digest) (d : AssumptionDef) (h : libI.assume a = some d) :
-    d.holds dbI := by
+theorem libI_assume_dbI (a : String × Digest) (d : Premise) (h : libI.assume a = some d) :
+    d.holds world₀ dbI := by
   simp only [libI] at h
   split at h
   · cases h
@@ -439,9 +439,9 @@ theorem libI_assume_dbI (a : String × Digest) (d : AssumptionDef) (h : libI.ass
 
 The checkers of the example world are sound, for every resolver, graph and
 specification: the examples below are not about an unsound world. -/
-theorem world_sound (res : Digest → Option (NodeProgram Query)) (g : Dependency.Graph)
+theorem world_sound (res : Digest → Option (NodeProgram Statement)) (g : Dependency.Graph)
     (sp : SpecIdentity) :
-    CheckersSound ⟨env₀, core_consistent, res, libI⟩ (world res g sp) where
+    CheckersSound (elabOf res libI) (world res g sp) where
   kernel := by
     intro gl prf hk _
     simp only [world, Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at hk
@@ -450,19 +450,22 @@ theorem world_sound (res : Digest → Option (NodeProgram Query)) (g : Dependenc
       simp [libI, lib₀, hst]
     unfold Goal.denote
     rw [hkind]
-    exact ⟨_, dagSem (nodeSem (srcSem env₀)) ns gl.target, hreq, htgt.symm,
-      by simp [versionSem, hns], fun _ _ _ _ => trivial⟩
+    exact ⟨_, hreq, htgt.symm, fun w =>
+      ⟨dagSem (fun n => nodeSem (stmtSem w n) n) ns gl.target, by simp [versionSem, elabOf, hns], fun _ _ _ _ => trivial⟩⟩
   counterexample := by intro _ _ h; simp [world] at h
   satWitness := by
     intro as d h
     simp only [world, Bool.and_eq_true, List.all_eq_true, Option.isSome_iff_exists] at h
-    refine ⟨dbI, fun a ha => ?_⟩
+    refine ⟨world₀, dbI, fun a ha => ?_⟩
     obtain ⟨d', hd'⟩ := h.2 a ha
     exact ⟨d', hd', libI_assume_dbI a d' hd'⟩
   satRefutation := by intro _ _ h; simp [world] at h
   resolve := rfl
   lib := rfl
-  registry := rfl
+  meaning := by
+    intro w v target ns h
+    have h' : pipelineNodes res v.closure = some ns := h
+    exact ⟨_, by simp [elabOf, h']; rfl⟩
 
 /-- A proof of the proposition `p₁` that uses the assumptions `used`. -/
 def evOf (sp : SpecIdentity) (used : AssumptionSet) : ProofEvidence :=
@@ -573,11 +576,11 @@ theorem stated_prestate_assumption_listed :
     rep.assumptions = [("A1", "a1"), aPre, ("A2", "a2")] ∧
     rep.obligations.map (fun x => (x.result, x.assumptions, x.used)) =
       [(.proved, [("A1", "a1"), aPre, ("A2", "a2")],
-        [⟨("A1", "a1"), some .otherInputs⟩, ⟨aPre, some .preState⟩])] ∧
+        [⟨("A1", "a1"), some .otherInputs, some .author⟩, ⟨aPre, some .preState, some .author⟩])] ∧
     rep.assumptionRows =
-      [⟨("A1", "a1"), ["raw.orders"], some .otherInputs, .needsConfirmation⟩,
-       ⟨aPre, ["mart.sales"], some .preState, .needsConfirmation⟩,
-       ⟨("A2", "a2"), [], some .otherInputs, .unused⟩] ∧
+      [⟨("A1", "a1"), ["raw.orders"], some .otherInputs, some .author, .needsConfirmation⟩,
+       ⟨aPre, ["mart.sales"], some .preState, some .author, .needsConfirmation⟩,
+       ⟨("A2", "a2"), [], some .otherInputs, some .author, .unused⟩] ∧
     rep.assumptionsWith .needsConfirmation = [("A1", "a1"), aPre] ∧
     rep.assumptionsWith .unused = [("A2", "a2")] ∧
     rep.assumptionsWith .undetermined = [] := by decide
@@ -635,13 +638,13 @@ declares `raw.orders`. A database that also holds an unrelated table with a row 
 `A1` exactly if the database without that table does. -/
 example (extra : Table) :
     ∀ d, libI.assume ("A1", "a1") = some d →
-      (d.holds (fun t => if t = "raw.customers" then some extra else dbI t) ↔ d.holds dbI) := by
+      (d.holds world₀ (fun t => if t = "raw.customers" then some extra else dbI t) ↔ d.holds world₀ dbI) := by
   intro d _
-  refine d.holds_congr _ _ fun n hn => ?_
-  have hd : d = { tables := ["raw.orders"], pred := Conforms cat₀ } := by
+  refine d.holds_congr _ _ _ fun n hn => ?_
+  have hd : d = ⟨.author, ["raw.orders"], [], fun _ => Conforms cat₀⟩ := by
     simp_all [libI, lib₀, aPre]
   subst hd
-  have : n = "raw.orders" := by simpa [AssumptionDef.declared] using hn
+  have : n = "raw.orders" := by simpa [Premise.declared] using hn
   subst this
   simp
 
@@ -652,10 +655,10 @@ established, and the general theorems then say what holds. -/
 theorem incremental_verification_satisfiable :
     ∃ (E : Elab) (c : Checkers) (r : Request), CheckersSound E c ∧ verify c r = true ∧
       ∃ n P inc, pipelineNodes c.resolve r.impl.closure = some [("stg.orders", .table qStg₀), (n, P)] ∧
-        P.incremental = some inc ∧ inc.query.source = n :=
+        P.incremental = some inc ∧ inc.query.query = .scan n :=
   ⟨_, _, _, world_sound (resInc .append) gOk spec₀, append_accepted.2.2, "mart.sales",
-    ⟨qMart₀, some ⟨keepAll "mart.sales", .append, .allowed, none⟩⟩,
-    ⟨keepAll "mart.sales", .append, .allowed, none⟩,
+    ⟨qMart₀, some ⟨⟨.scan "mart.sales", [.int64]⟩, .append, .allowed, none⟩⟩,
+    ⟨⟨.scan "mart.sales", [.int64]⟩, .append, .allowed, none⟩,
     rfl, rfl, rfl⟩
 
 /-! ## The node at which typing fails, a declared feature without formal meaning, and

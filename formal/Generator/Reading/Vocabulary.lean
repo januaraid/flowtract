@@ -2,6 +2,8 @@ import Lean
 import Flowtract.Reading.Ja
 import Flowtract.Reading.Columns
 import Generator.Schemas
+import Generator.Types
+import Flowtract.Translate.Step
 import Generator.Budget
 
 /-!
@@ -14,6 +16,7 @@ this dictionary.
 
 open Lean Meta
 open Flowtract.Reading (Cat Rule Txt Template)
+open Flowtract.GoogleSql.Core (SqlType)
 
 namespace Generator.Readings
 
@@ -206,7 +209,7 @@ def readPhrase (n module : Name) (ls : List Name) (pattern value : Expr) : MetaM
         kinds := kinds.insert s (if d.type.isProp then .clause else if !column.isEmpty && s == column then .field else .phrase, i)
       if !column.isEmpty && s == column then at_ := some i
       if !literal.isEmpty && s == literal then lit := some i
-      if row.isNone && d.type.isConstOf ``Flowtract.GoogleSql.Row then row := some i
+      if row.isNone && d.type.isConstOf ``Flowtract.GoogleSql.Core.Row then row := some i
       i := i + 1
     if !column.isEmpty && (at_.isNone || row.isNone) then return .error "a column needs a row and its position"
     if let .error p := t.check shown.toList own then return .error p.message
@@ -234,21 +237,20 @@ def textOf (e : Expr) : MetaM (Option String) := do
     | _ => return none
   return none
 
-/-- The columns a list of `Flowtract.OutputColumn` states: the name and the constant of the type of
-each, in order. -/
-partial def outputColumnsOf (e : Expr) (acc : Array (String × Name) := #[]) : MetaM (Option (Array (String × Name))) := do
+/-- The columns a list of `Flowtract.OutputColumn` states: the name and the type of each, in order. -/
+partial def outputColumnsOf (e : Expr) (acc : Array (String × SqlType) := #[]) : MetaM (Option (Array (String × SqlType))) := do
   let e ← whnf e
   if e.isAppOfArity ``List.nil 1 then return some acc
   if e.isAppOfArity ``List.cons 3 then
     let c ← whnf (e.getArg! 1)
     if !c.isAppOfArity ``Flowtract.OutputColumn.mk 2 then return none
     let some n ← textOf (c.getArg! 0) | return none
-    let .const t _ := (← whnf (c.getArg! 1)) | return none
+    let .ok t := Generator.Types.type "" (← reduce (c.getArg! 1)) | return none
     return ← outputColumnsOf (e.getArg! 2) (acc.push (n, t))
   return none
 
 /-- `outputColumnsOf`, with a bound: the columns of a statement are a term of the project. -/
-def columnsIn (e : Expr) : MetaM (Option (Array (String × Name))) :=
+def columnsIn (e : Expr) : MetaM (Option (Array (String × SqlType))) :=
   return (← bounded? (outputColumnsOf e)).join
 
 /-- The final table a requirement statement names, with a bound as well. -/
@@ -269,10 +271,7 @@ def targetsIn (env : Environment) : MetaM (List (Name × Flowtract.Schema.Table)
       let c : Expr := .const ci.name []
       let some t ← targetIn c | continue
       let cs ← columnsIn (mkApp (.const ``Flowtract.ReqDef.columns []) c)
-      let columns := (cs.bind fun cs => cs.toList.mapM fun (n, ty) =>
-        if ty == ``Flowtract.GoogleSql.SqlType.int64 then some ({ name := n, type := .int64 } : Flowtract.Schema.Column)
-        else if ty == ``Flowtract.GoogleSql.SqlType.bool then some { name := n, type := .bool } else none).getD []
-      out := (ci.name, { table := t, columns }) :: out
+      out := (ci.name, Flowtract.Translate.outputTable t ((cs.map (·.toList)).getD [])) :: out
   return out.reverse
 
 /-- The words of a constant that is the name of a table, written as a literal (`def ordersTable : String :=

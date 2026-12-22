@@ -20,7 +20,7 @@ if every order has an amount), in three situations:
 
 namespace Flowtract.Examples.ReportExample
 
-open Flowtract Flowtract.GoogleSql Flowtract.Examples Flowtract.Examples.EndToEnd
+open Flowtract Flowtract.Examples Flowtract.Examples.EndToEnd
 
 -- The decisions below unfold whole reports; the default limit of the elaborator is too
 -- low for them.
@@ -42,7 +42,7 @@ theorem established_obligations :
                         binding := ⟨[("lean", "4.36.0"), ("flowtract", "0.7")], "spec:1"⟩
                         provenanceCurrent := true
                         artifact := .proof "proof:orders-preserved" [aNN] }]
-         used := [⟨aNN, some .otherInputs⟩], coverage := none }] := by decide
+         used := [⟨aNN, some .otherInputs, some .author⟩], coverage := none }] := by decide
 
 /-- 題名: 例: 毎回作り直す通常のテーブルの報告書には、更新前の状態についての文ごとのまとめが無い
 
@@ -60,32 +60,17 @@ the verification is established all the same: exit class success. -/
 theorem established_assumptions :
     established.assumptions = [aNN] ∧
     established.assumptionRows =
-      [⟨aNN, ["raw.orders"], some .otherInputs, .needsConfirmation⟩] ∧
+      [⟨aNN, ["raw.orders"], some .otherInputs, some .author, .needsConfirmation⟩] ∧
     established.unformalized = ["売上金額の通貨は円である"] ∧
     established.exitClass = .success := by decide
 
-/-- 題名: 例: 検証が成立した報告の対応状況（依存閉包は対応範囲内、関数ごとの段階、実装は記録されない）
+/-- 題名: 例: 検証が成立した報告では、依存閉包のどのノードも対応範囲内である
 
-Support: both nodes are inside the formalized fragment. The function table shows, per
-function, the level shown to users, the scope of the semantics over the registered
-signatures and the state of the completeness claim. Every registered signature has full
-semantics, yet **no function is shown as fully supported**: no completeness claim has been
-reviewed against the official reference. Nothing is shown as implemented by the
-product. -/
+Support: both nodes are inside the supported range. -/
 theorem established_support :
     established.closure = .supported ∧
-    established.nodes = [⟨"stg.orders", "sql:stg", .supported, none, []⟩, ⟨"mart.sales", "sql:mart", .supported, none, []⟩] ∧
-    established.functions.map (fun x => (x.fn, x.level, x.registered, x.completeness)) =
-      [("$add", .partialDomain, .full, .incomplete),
-       ("$equal", .partialDomain, .full, .incomplete),
-       ("$less", .partialDomain, .full, .incomplete),
-       ("$not", .partialDomain, .full, .declaredUnreviewed),
-       ("$is_null", .partialDomain, .full, .declaredUnreviewed),
-       ("ABS", .partialDomain, .full, .incomplete),
-       ("$and", .partialDomain, .full, .declaredUnreviewed),
-       ("$or", .partialDomain, .full, .declaredUnreviewed)] ∧
-    established.functions.all (fun x => !x.implemented && !x.implProved) = true ∧
-    established.signatures.all (fun x => !x.implemented) = true := by decide
+    established.nodes = [⟨"stg.orders", "sql:stg", .supported, none, []⟩, ⟨"mart.sales", "sql:mart", .supported, none, []⟩] := by
+  decide
 
 /-- No counterexample. -/
 theorem established_limits : established.refutations = [] := by decide

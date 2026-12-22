@@ -1,408 +1,323 @@
 import Flowtract.Verify
-import Flowtract.Verification
 
 /-!
 # Flowtract.Verify.Bridge — the concrete goal and the goal of the verification model
 
-The verification model (`Flowtract.Verification`) decides on **identifications**: a goal
-is a record of digests (`Goal`), and what it means is `Goal.denote E g` for a trusted
-elaboration `E` that maps digests to mathematical objects. The proposition a proof is
-checked against is the **concrete** one of `Flowtract.Verify` (`postGoal`, `successGoal`,
-`satGoal`), whose meaning is the closure of tables and logical views
-(`Pipeline.closureSem`).
+The verification model (`Flowtract.Verification`) decides on **identifications**: a goal is a record of
+digests (`Goal`), and what it means is `Goal.denote E g` for a trusted elaboration `E`. The
+proposition a proof is checked against is the **concrete** one of `Flowtract.Verify` (`postGoal`, `runGoal`,
+`satGoal`). This file defines the elaboration of a run and proves that the two are the same statement, for every
+model: with tables, with logical views, and with external calls under contracts.
 
-`Goal.denote` is defined over closures of tables (`versionSem`: `Pipeline.dagSem` over
-`Pipeline.nodeSem`); it has no notion of a logical view. This file states how the two
-relate:
-
-* `Model.elab` — the elaboration of a run: the core registry in an execution context, the
-  node definitions of the model under the digests of the closure — **a logical view read
-  as the table its query would create** (`Model.programs`) —, and the library of the
-  project extended by the schema premises of the declared input tables.
-* `denote_post_iff`, `denote_success_iff`, `goal_post_iff`, `goal_success_iff` — **for a
-  model without logical views**: `Goal.denote` in every execution context is `postGoal`
-  (`successGoal`). So for such a model the theorems of the verification model about
-  `Goal.denote` are statements about the proposition the kernel checks.
-* `asDenote_premises`, `sat_iff` — the assumption part, for every model: the schema
-  premises together with the resolved assumptions are exactly `Admissible`, and
-  `satDenote` is `satGoal`.
-
-**For a model with a logical view, `Goal.denote` is not the meaning of the goal**: it
-would read the view as a stored table. The meaning of the goal is then `postGoal`
-(`successGoal`) itself, and what a verification of the run establishes is stated
-directly in those terms (`Flowtract.Verify.Input.GoalHolds`, `established_goals`, and the
-theorems of `Flowtract.Verify.EndToEnd`, which hold for every delivered model, with or
-without views). The decisions of the verification model that do not concern meaning
-(typing, identities, evidence, exit codes) use `Model.programs` for every model; the
-typing of a closure of tables and views is by definition the typing of its programs
-(`Pipeline.typeClosure`).
-
-The composition with the translation (what a proved goal says about the resolved
-statements of the run) is in `Flowtract.Verify.EndToEnd`.
+* `Model.premises` — **every premise a run states itself**, each with a reference and an origin: the schema of
+  every declared input table, the contract of every external call of the closure, and, where a query measures a
+  size, the capacity of the execution environment. A premise that is not in this list and not named by the author
+  is in no goal (`premises_iff`).
+* `Model.outcomes` — the semantics of the model in a world: the outcomes of the runs in which the
+  measured sizes fit.
+* `goal_post_iff`, `goal_success_iff`, `sat_iff` — the bridges.
 -/
 
 namespace Flowtract.Verify
 
-open Flowtract.GoogleSql Flowtract.Pipeline
+open Flowtract.GoogleSql.Core Flowtract.Pipeline
+open Flowtract.Translate (ContractDecl)
 
-/-! ## The elaboration of a run -/
+/-! ## The premises a run states itself -/
+
+/-- 意味: 入力テーブルのスキーマの前提。条件は `schemaAssumption` と同じで、由来が入力スキーマである。 -/
+def schemaPremise (t : Schema.Table) : Premise := { (schemaAssumption t).toPremise with origin := .inputSchema }
+
+/-- The premise that external processing behaves as one contract says.
+
+意味: 外部の処理が、契約の定数 `all` の中の、`c` が指す契約に従うこと。実際の処理が従うことは、外部で確認する。 -/
+def contractPremise (all : List GoogleSql.Core.Contract) (c : ContractDecl) : Premise where
+  origin := .contract
+  tables := []
+  pred E _ := ∀ x, all[c.index]? = some x → E.Conforms [x]
+
+/-- **The premise on the capacity of the execution environment.** The goals speak about the runs in which every
+measured size fits into INT64; as a premise on world and input it says that there is such a run.
+
+意味: 実行環境の容量についての前提。閉包の問い合わせが測る大きさ（行数、行番号、長さ）が、どれも INT64 に収まる実行があること。
+証明の対象になるのは、そのような実行である。桁あふれや 0 除算が起こらないことは、ここに含まれない。 -/
+def Model.environmentPremise (m : Model) : Premise where
+  origin := .environment
+  tables := m.inputs.map (·.table)
+  pred E db := ∃ st, ∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits E m.nodes m.target db st k
+
+/-- 意味: 大きさの種類の名前。前提の参照と報告に使う。 -/
+def sizeName : SizeKind → String
+  | .count => "row count"
+  | .rowNumber => "row number"
+  | .length => "length"
+
+/-- 意味: 契約の相手の名前。モデルを使う関数なら、モデルの名前も含む。 -/
+def calleeName (f : Callee) : String := f.fn ++ ((f.model.map (" with model " ++ ·)).getD "")
+
+/-- 意味: 契約の前提を指す参照。名前は `contract:` に相手の名前を続けたもの、識別値は、条項を含む契約の全体の識別値。 -/
+def contractRef (c : ContractDecl) : String × Digest := ("contract:" ++ calleeName c.callee, c.digest)
+
+/-- 意味: 実行環境の前提を指す参照。測られる大きさの種類を並べる。 -/
+def Model.environmentRef (m : Model) : String × Digest :=
+  ("environment:INT64", "sizes:" ++ ", ".intercalate ((Closure.sizes m.nodes m.target).map sizeName))
+
+/-- 意味: 実行が自分で置く前提の参照の並び。入力テーブル、契約、実行環境の順。 -/
+def Model.premiseRefs (m : Model) (ref : Schema.Table → String × Digest) : AssumptionSet :=
+  m.inputs.map ref ++ m.contracts.map contractRef ++ if Closure.sizes m.nodes m.target = [] then [] else [m.environmentRef]
+
+/-- **Every premise the run states itself**, under its reference. `ref` gives the reference of an input table.
+
+意味: 実行が自分で置く前提のすべて。入力テーブルのスキーマ、閉包が呼ぶ相手の契約、大きさを測る処理があれば実行環境の容量。
+作成者の前提は含まない。 -/
+def Model.premises (m : Model) (ref : Schema.Table → String × Digest) (all : List GoogleSql.Core.Contract) :
+    List ((String × Digest) × Premise) :=
+  m.inputs.map (fun t => (ref t, schemaPremise t)) ++ m.contracts.map (fun c => (contractRef c, contractPremise all c)) ++
+    if Closure.sizes m.nodes m.target = [] then [] else [(m.environmentRef, m.environmentPremise)]
+
+theorem Model.premises_refs (m : Model) (ref : Schema.Table → String × Digest) (all : List GoogleSql.Core.Contract) :
+    (m.premises ref all).map (·.1) = m.premiseRefs ref := by
+  unfold Model.premises Model.premiseRefs
+  split <;> simp [Function.comp_def]
+
+/-- **The definitions of the project a verification speaks about**: its statements and assumptions, and its constant of contracts.
+
+意味: 検証が参照する、プロジェクトの定義の全体。要件の文と前提のライブラリに、契約の定数を加えたもの。契約が無ければ空。 -/
+structure Project extends ReqLib where
+  contracts : List GoogleSql.Core.Contract
 
 /-- A library extended by premises the run states itself: a reference among the premises
 means that premise; every other reference means what the library says.
 
-意味: 要件ライブラリに、実行が自分で置く前提（参照と定義の組）を加えたもの。前提の一覧にある参照は
-その前提を、それ以外の参照はライブラリの定義を指す。 -/
-def withPremises (L : ReqLib) (ps : List ((String × Digest) × AssumptionDef)) : ReqLib :=
+意味: 要件ライブラリに、実行が自分で置く前提を加えたもの。前提の一覧にある参照はその前提を、それ以外の参照はライブラリの定義を
+指す。 -/
+def withPremises (L : ReqLib) (ps : List ((String × Digest) × Premise)) : ReqLib :=
   { req := L.req
     assume := fun a =>
       match ps.find? (·.1 == a) with
       | some p => some p.2
       | none => L.assume a }
 
-/-- The schema premises of a model, each under the reference `ref` gives its table.
+/-! ## The elaboration of a run -/
 
-意味: モデルの外部入力テーブルごとのスキーマの前提を、参照（`ref` が決める名前と識別値）と組に
-したもの。 -/
-def schemaPremises (ref : Schema.Table → String × Digest) (m : Model) :
-    List ((String × Digest) × AssumptionDef) :=
-  m.inputs.map fun t => (ref t, schemaAssumption t)
+/-- 意味: 閉包のノードを、更新の方式と文の組として見たもの。どのノードも全件置換である。型付けと依存の検査に使い、目標の意味には
+使わない。 -/
+def Model.programs (m : Model) : List (String × NodeProgram Statement) :=
+  m.nodes.map fun x => (x.1, .table (match x.2 with | .view q cols | .table q cols => ⟨q, cols⟩))
 
-/-- The node definitions of a model under the digests of a closure: the `i`-th digest
-means the `i`-th node, as a table definition (`Model.programs`: a logical view is read as
-the table its query would create — for typing and the dependency checks, not for the
-meaning of a goal).
+/-- The node definitions of a model under the digests of a closure.
 
-意味: 依存閉包の識別（ノード名と定義の識別値の並び）のもとで、識別値からモデルのノードの定義を引く
-対応。並びの同じ位置のノードの、テーブルの定義としての形（`Model.programs`。論理ビューは、その
-クエリによる全件置換の定義として見る。型付けと依存の検査のためで、目標の意味には使わない）を返す。 -/
-def resolveOf (closure : List (String × Digest)) (m : Model) :
-    Digest → Option (NodeProgram Query) :=
+意味: 依存閉包の識別のもとで、識別値からモデルのノードの定義を引く対応。 -/
+def resolveOf (closure : List (String × Digest)) (m : Model) : Digest → Option (NodeProgram Statement) :=
   fun d => ((closure.zip m.programs).find? (·.1.2 == d)).map (·.2.2)
 
-/-- A model no node of which is a logical view is the closure of its table definitions. -/
-theorem Model.nodes_asTables (m : Model) (h : ∀ x ∈ m.nodes, x.2.isView = false) :
-    m.nodes = asTables m.programs := by
-  unfold Model.programs asTables
-  rw [List.map_map]
-  suffices ∀ l : List (String × ClosureNode Query), (∀ x ∈ l, x.2.isView = false) →
-      l = l.map ((fun x : String × NodeProgram Query => (x.1, ClosureNode.table x.2)) ∘
-        fun x => (x.1, x.2.program)) from this _ h
-  intro l
-  induction l with
-  | nil => intro _; rfl
-  | cons x rest ih =>
-    intro hl
-    obtain ⟨n, c⟩ := x
-    have hrest := ih fun y hy => hl y (List.mem_cons_of_mem _ hy)
-    cases c with
-    | table P =>
-      exact congrArg ((n, ClosureNode.table P) :: ·) hrest
-    | view q => exact absurd (hl _ List.mem_cons_self) (by simp [ClosureNode.isView])
+/-- 意味: 世界 `E` での、モデルの意味。測られる大きさが収まる実行について、成功しうるなら結果の行、起こりうるエラーがあるなら
+失敗。 -/
+def Model.outcomes (m : Model) (E : RunWorld) : Semantics Database Table := fun db o =>
+  ∃ st, (∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits E m.nodes m.target db st k) ∧
+    match o with
+    | .success t => (m.run E db st).ok = true ∧ (m.run E db st).rows = t
+    | .failure => (m.run E db st).errs ≠ []
+    | .divergence => False
 
-/-- **The elaboration of a run**: what the digests of the verification model mean in this
-run. The functions are those of the core registry, in the execution context `ctx`; a node
-digest means the node of the model at its position in the closure; a statement or
-assumption reference means what the library `L` of the project says, and the reference of
-a schema premise means that premise.
+/-- **The elaboration of a run**: what the digests of the verification model mean in this run.
 
-意味: 1 回の実行の「信頼される翻訳」。検証のモデルの識別値が、この実行で何を意味するかを定める。
-関数は中核のレジストリ（実行時の文脈は `ctx`）、ノードの識別値はモデルのその位置のノードの定義、
-要件の文と前提の参照はプロジェクトのライブラリ `L` の定義、スキーマの前提の参照はその前提。
+意味: 1 回の実行の「信頼される翻訳」。実装の版はモデルを、ノードの識別値はモデルのその位置のノードを、要件の文と作成者の前提の
+参照はプロジェクトのライブラリ `L` の定義を、実行が自分で置く前提の参照はその前提を意味する。 -/
+def Model.elab (m : Model) (closure : List (String × Digest)) (ref : Schema.Table → String × Digest) (L : Project) : Elab where
+  sem E _ _ := some (m.outcomes E)
+  resolve := resolveOf closure m
+  lib := withPremises L.toReqLib (m.premises ref L.contracts)
 
-例: `mart.valid_orders` の実行で、識別値 `a37b…` はそのクエリを、`schema:raw.orders` は `raw.orders` の
-スキーマの前提を意味する。 -/
-def Model.elab (m : Model) (ctx : Ctx) (closure : List (String × Digest))
-    (ref : Schema.Table → String × Digest) (L : ReqLib) : Elab :=
-  { env := coreEnv ctx
-    consistent := core_consistent
-    resolve := resolveOf closure m
-    lib := withPremises L (schemaPremises ref m) }
+/-! ## The premises are exactly the hypotheses of the goals -/
 
-/-! ## The goal of the verification model is the concrete goal -/
+section
+variable {m : Model} {ref : Schema.Table → String × Digest} {L : Project} {db : Database} {E : RunWorld}
 
-/-- **`Goal.denote` of a postcondition goal is the partial correctness of a model without
-logical views.** When the model has no logical view (`hns`: its nodes are the table
-definitions `ns`) and the elaboration resolves the statement of the goal to `rd`, its
-closure to `ns`, and its assumptions to exactly the admissible inputs of `m` and `as`,
-the goal means: every successful result of the model on an admissible input satisfies
-`rd`.
+theorem schemaPremise_holds (t : Schema.Table) : (schemaPremise t).holds E db ↔ (schemaAssumption t).holds db := Iff.rfl
 
-**論理ビューの無いモデルについて、検証のモデルの事後条件の証明目標は、モデルの部分正当性である。**
-モデルに論理ビューが無く（`hns`: ノードはテーブルの定義 `ns` である）、翻訳が、目標の文を `rd` に、
-依存閉包を `ns` に、前提を「`m` と `as` が対象にする入力」に解決するとき、目標が主張するのは
-「対象にするどの入力でも、モデルの成功した結果は `rd` の条件を満たす」ことである。
-
-変数:
-* `E` — 信頼される翻訳。例: `mart.valid_orders` の実行の翻訳
-* `ctx` — その実行時の文脈。例: 現在時刻 2026-12-14 09:00 (UTC)
-* `m` — 形式モデル（論理ビューなし）。例: `mart.valid_orders` のモデル
-* `ns` — そのノードの、テーブルの定義としての並び。例: `mart.valid_orders` とそのクエリ
-* `g` — 検証のモデルの証明目標。例: 文 `d1`、前提 `schema:raw.orders` の事後条件の目標
-* `rd` — 文の定義。例: 「金額はすべて正」
-* `as` — 前提の定義の並び。例: 前提なし
-* `db` — 入力のデータベース。例: `raw.orders` に 3 行 -/
-theorem denote_post_iff (E : Elab) (ctx : Ctx) (m : Model) (g : Goal) (rd : ReqDef)
-    (as : List AssumptionDef) (henv : E.env = coreEnv ctx) (hk : g.kind = .post)
-    (hreq : E.lib.req g.statement = some rd) (ht : rd.target = g.target)
-    (hm : m.target = g.target) (ns : List (String × NodeProgram Query))
-    (hns : m.nodes = asTables ns) (hres : pipelineNodes E.resolve g.impl.closure = some ns)
-    (hadm : ∀ db, asDenote E g.assumptions db ↔ Admissible m as db) :
-    g.denote E ↔ PartialCorrect (modelSem ctx m) ⟨Admissible m as, rd.post, false⟩ := by
-  have hsem : versionSem E g.impl g.target = some (modelSem ctx m) := by
-    simp [versionSem, hres, modelSem_asTables ctx m ns hns, henv, hm]
-  have hA : asDenote E g.assumptions = Admissible m as := funext fun db => propext (hadm db)
-  unfold Goal.denote
-  rw [hk]
+theorem conforms_iff : E.Conforms (m.contractsOf L.contracts) ↔ ∀ c ∈ m.contracts, (contractPremise L.contracts c).holds E db := by
+  simp only [Premise.holds, contractPremise, List.not_mem_nil, false_imp_iff, implies_true, true_and]
   constructor
-  · rintro ⟨rd', sem, h1, -, h3, h4⟩
-    rw [hreq] at h1
-    cases h1
-    rw [hsem] at h3
-    cases h3
-    rw [hA] at h4
-    exact h4
-  · intro h
-    exact ⟨rd, modelSem ctx m, hreq, ht, hsem, hA ▸ h⟩
+  · intro h c hc x hx n
+    exact fun y hy => h n y (List.mem_singleton.1 hy ▸ List.mem_filterMap.2 ⟨c, hc, hx⟩)
+  · intro h n x hx
+    obtain ⟨c, hc, hx⟩ := List.mem_filterMap.1 hx
+    exact h c hc x hx n x (List.mem_singleton.2 rfl)
 
-/-- **`Goal.denote` of a success goal is the total success of a model without logical
-views.** The same as
-`denote_post_iff`, for the kind "success".
+theorem environment_holds (hw : Closure.WellTyped (m.decls L.contracts) m.nodes) : m.environmentPremise.holds E db ↔
+    ∃ st, ∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits E m.nodes m.target db st k := by
+  simp only [Premise.holds, Model.environmentPremise, List.not_mem_nil, false_imp_iff, implies_true, true_and]
+  have he : ∀ n, ((m.decls L.contracts).tables n).isSome → restrictTo db (m.inputs.map (·.table)) n = db n := by
+    intro n hn
+    simp only [Model.decls, Option.isSome_map, List.find?_isSome, decide_eq_true_eq] at hn
+    obtain ⟨t, ht, rfl⟩ := hn
+    simp [restrictTo, List.mem_map_of_mem ht]
+  exact exists_congr fun st => forall_congr' fun k => forall_congr' fun _ =>
+    ⟨Closure.sizeFits_congr hw.reads fun n hn => (he n hn).symm, Closure.sizeFits_congr hw.reads he⟩
 
-**検証のモデルの成功の保証の証明目標は、モデルが必ず成功することである。** `denote_post_iff` と同じ
-対応を、種類が成功の保証の目標について述べる。
-
-変数は `denote_post_iff` と同じ。 -/
-theorem denote_success_iff (E : Elab) (ctx : Ctx) (m : Model) (g : Goal) (rd : ReqDef)
-    (as : List AssumptionDef) (henv : E.env = coreEnv ctx) (hk : g.kind = .success)
-    (hreq : E.lib.req g.statement = some rd) (ht : rd.target = g.target)
-    (hm : m.target = g.target) (ns : List (String × NodeProgram Query))
-    (hns : m.nodes = asTables ns) (hres : pipelineNodes E.resolve g.impl.closure = some ns)
-    (hadm : ∀ db, asDenote E g.assumptions db ↔ Admissible m as db) :
-    g.denote E ↔ TotalSuccess (modelSem ctx m) ⟨Admissible m as, rd.post, true⟩ := by
-  have hsem : versionSem E g.impl g.target = some (modelSem ctx m) := by
-    simp [versionSem, hres, modelSem_asTables ctx m ns hns, henv, hm]
-  have hA : asDenote E g.assumptions = Admissible m as := funext fun db => propext (hadm db)
-  unfold Goal.denote
-  rw [hk]
-  constructor
-  · rintro ⟨rd', sem, h1, -, h3, h4⟩
-    rw [hreq] at h1
-    cases h1
-    rw [hsem] at h3
-    cases h3
-    rw [hA] at h4
-    exact h4
-  · intro h
-    exact ⟨rd, modelSem ctx m, hreq, ht, hsem, hA ▸ h⟩
-
-/-! ## The assumptions of a goal are the admissible inputs -/
-
-/-- References that a library resolves to the definitions of a list, position by
-position. -/
-theorem resolved_holds (assume : String × Digest → Option AssumptionDef) (db : Database) :
-    ∀ (user : AssumptionSet) (as : List AssumptionDef), user.map assume = as.map some →
-      ((∀ a ∈ user, ∃ d, assume a = some d ∧ d.holds db) ↔ ∀ d ∈ as, d.holds db)
+/-- References that a library resolves to the author's definitions of a list, position by position. -/
+theorem resolved_holds (assume : String × Digest → Option Premise) (E : RunWorld) (db : Database) :
+    ∀ (user : AssumptionSet) (as : List AssumptionDef), user.map assume = as.map (some ·.toPremise) →
+      ((∀ a ∈ user, ∃ d, assume a = some d ∧ d.holds E db) ↔ ∀ d ∈ as, d.holds db)
   | [], [], _ => by simp
   | [], _ :: _, h => by simp at h
   | _ :: _, [], h => by simp at h
   | a :: user, d :: as, h => by
     simp only [List.map_cons, List.cons.injEq] at h
-    have ih := resolved_holds assume db user as h.2
-    simp only [List.mem_cons, forall_eq_or_imp, h.1, Option.some.injEq, exists_eq_left', ih]
+    have ih := resolved_holds assume E db user as h.2
+    simp only [List.mem_cons, forall_eq_or_imp, h.1, Option.some.injEq, exists_eq_left', ih, AssumptionDef.toPremise_holds]
 
-/-- **The assumptions of a goal of a run mean exactly the admissible inputs.** The schema
-premises of the model followed by references that the library resolves to the
-definitions `as` are satisfied by a database exactly when the database conforms to the
-declarations and satisfies every definition of `as`. Premises: different input tables
-have different references (`hinj`), and no listed reference is the reference of a schema
-premise (`hdisj`); the run checks both.
+/-- What a run establishes about the references of a goal before it asks the kernel.
 
-**実行の証明目標の前提は、「対象にする入力」と同じ条件である。** モデルのスキーマの前提の参照と、
-ライブラリが定義 `as` に解決する参照を並べた前提の集合が満たされるのは、データベースが宣言に合い、
-`as` のどの定義も成り立つとき、かつそのときに限る。前提: 違う入力テーブルは違う参照を持ち（`hinj`）、
-並べた参照はどれもスキーマの前提の参照ではない（`hdisj`）。実行は、この 2 つを確かめる。
+意味: 実行が、カーネルに問う前に、参照について確かめていること。閉包に型が付くこと、実行が自分で置く前提の参照が互いに異なること、
+作成者の前提の参照がそれらと重ならず、定義に解決されること。 -/
+structure Resolves (m : Model) (ref : Schema.Table → String × Digest) (L : Project)
+    (user : AssumptionSet) (as : List AssumptionDef) : Prop where
+  typed : Closure.WellTyped (m.decls L.contracts) m.nodes
+  distinct : (m.premiseRefs ref).Nodup
+  disjoint : ∀ a ∈ user, a ∉ m.premiseRefs ref
+  assumptions : user.map L.assume = as.map (some ·.toPremise)
+
+/-- 意味: 実行が自分で置く前提の参照に、作成者の前提の参照 `user` を続けた、目標の前提の並び。 -/
+def Model.allRefs (m : Model) (ref : Schema.Table → String × Digest) (user : AssumptionSet) :
+    AssumptionSet := m.premiseRefs ref ++ user
+
+theorem find_ref {α β : Type} [BEq α] [LawfulBEq α] : ∀ {l : List (α × β)}, (l.map (·.1)).Nodup → ∀ p ∈ l, l.find? (·.1 == p.1) = some p
+  | [], _, _, h => nomatch h
+  | q :: l, hn, p, hp => by
+    rw [List.map_cons, List.nodup_cons] at hn
+    rcases List.mem_cons.1 hp with rfl | hp
+    · simp
+    · have : (q.1 == p.1) = false := by
+        simpa using fun he : q.1 = p.1 => hn.1 (he ▸ List.mem_map_of_mem hp)
+      rw [List.find?_cons, this]
+      exact find_ref hn.2 p hp
+
+/-- 題名: 目標の前提の一覧が成り立つことは、契約、入力の宣言、作成者の前提、実行環境の前提がすべて成り立つことと同じである
+
+**The listed premises are the hypotheses of the goals, no more and no less.** Nothing that a goal takes
+as a premise is missing from the list, whatever its origin.
 
 変数:
-* `m` — 形式モデル。例: 入力が `raw.orders` のモデル
-* `ctx` — 実行時の文脈。例: 現在時刻 2026-12-14 09:00 (UTC)
-* `closure` — 依存閉包の識別。例: （`mart.valid_orders`、`a37b…`）
-* `ref` — 入力テーブルから、そのスキーマの前提の参照。例: `raw.orders` から（`schema:raw.orders`、`sha256:66…`）
-* `L` — プロジェクトのライブラリ。例: `Shop.ordersUnique` の定義を持つライブラリ
-* `user` — 並べた前提の参照。例: （`Shop.ordersUnique`、`sha256:5c…`）
-* `as` — その定義。例: 「`order_id` は重複しない」
-* `db` — 入力のデータベース。例: `raw.orders` に 3 行 -/
-theorem asDenote_premises (m : Model) (ctx : Ctx) (closure : List (String × Digest))
-    (ref : Schema.Table → String × Digest) (L : ReqLib)
-    (hinj : ∀ t ∈ m.inputs, ∀ t' ∈ m.inputs, ref t = ref t' → t = t')
-    (user : AssumptionSet) (as : List AssumptionDef)
-    (hdisj : ∀ a ∈ user, a ∉ m.inputs.map ref)
-    (huser : user.map L.assume = as.map some) (db : Database) :
-    asDenote (m.elab ctx closure ref L) (m.inputs.map ref ++ user) db ↔ Admissible m as db := by
-  have hschema : ∀ t ∈ m.inputs,
-      (withPremises L (schemaPremises ref m)).assume (ref t) = some (schemaAssumption t) := by
-    intro t ht
-    simp only [withPremises, schemaPremises]
-    cases hf : (m.inputs.map fun t => (ref t, schemaAssumption t)).find? (·.1 == ref t) with
-    | none =>
-      have := List.find?_eq_none.1 hf (ref t, schemaAssumption t) (List.mem_map.2 ⟨t, ht, rfl⟩)
-      simp at this
-    | some p =>
-      obtain ⟨t', ht', rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hf)
-      have hr : ref t' = ref t := by simpa using List.find?_some hf
-      rw [hinj t' ht' t ht hr]
-  have huserAssume : ∀ a ∈ user, (withPremises L (schemaPremises ref m)).assume a = L.assume a := by
-    intro a ha
-    simp only [withPremises, schemaPremises]
-    cases hf : (m.inputs.map fun t => (ref t, schemaAssumption t)).find? (·.1 == a) with
+* `user` — 作成者の前提の参照。例: （`Shop.ordersUnique`、`sha256:5c…`）
+* `as` — その定義。例: 「`order_id` は重複しない」 -/
+theorem premises_iff {closure : List (String × Digest)} {user : AssumptionSet} {as : List AssumptionDef} (h : Resolves m ref L user as) :
+    asDenote (m.elab closure ref L) (m.allRefs ref user) E db ↔
+      E.Conforms (m.contractsOf L.contracts) ∧ Admissible m as db ∧
+        ∃ st, ∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits E m.nodes m.target db st k := by
+  have h1 : ∀ p ∈ m.premises ref L.contracts, (m.elab closure ref L).lib.assume p.1 = some p.2 := fun p hp => by
+    simp only [Model.elab, withPremises, find_ref (m.premises_refs ref L.contracts ▸ h.distinct) p hp]
+  have h2 : ∀ a ∈ user, (m.elab closure ref L).lib.assume a = L.assume a := fun a ha => by
+    simp only [Model.elab, withPremises]
+    cases hf : (m.premises ref L.contracts).find? (·.1 == a) with
     | none => rfl
     | some p =>
-      obtain ⟨t', ht', rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hf)
-      have hr : ref t' = a := by simpa using List.find?_some hf
-      exact absurd (List.mem_map.2 ⟨t', ht', hr⟩) (hdisj a ha)
-  have hU := resolved_holds L.assume db user as huser
-  unfold asDenote Admissible inputsConform
-  simp only [Model.elab, List.mem_append, List.mem_map]
+      have : p.1 = a := by simpa using List.find?_some hf
+      exact absurd (m.premises_refs ref L.contracts ▸ this ▸ List.mem_map_of_mem (List.mem_of_find?_eq_some hf)) (h.disjoint a ha)
+  have hp : (∀ p ∈ m.premises ref L.contracts, p.2.holds E db) ↔ inputsConform m db ∧ E.Conforms (m.contractsOf L.contracts) ∧
+      ∃ st, ∀ k ∈ Closure.sizes m.nodes m.target, Closure.SizeFits E m.nodes m.target db st k := by
+    simp only [Model.premises, List.mem_append, or_imp, forall_and, List.forall_mem_map, schemaPremise_holds, conforms_iff (db := db), and_assoc]
+    refine and_congr Iff.rfl (and_congr Iff.rfl ?_)
+    split
+    · rename_i hs; simp only [hs, List.not_mem_nil, false_imp_iff, implies_true, true_iff]; exact ⟨fun _ => {}, trivial⟩
+    · simp [environment_holds h.typed]
+  have hu : (∀ a ∈ user, ∃ d, (m.elab closure ref L).lib.assume a = some d ∧ d.holds E db) ↔ ∀ d ∈ as, d.holds db := by
+    rw [← resolved_holds L.assume E db user as h.assumptions]
+    exact forall_congr' fun a => forall_congr' fun ha => by rw [h2 a ha]
+  have hm : (∀ a ∈ m.premiseRefs ref, ∃ d, (m.elab closure ref L).lib.assume a = some d ∧ d.holds E db) ↔
+      ∀ p ∈ m.premises ref L.contracts, p.2.holds E db := by
+    rw [← m.premises_refs ref L.contracts, List.forall_mem_map]
+    exact forall_congr' fun p => forall_congr' fun hp => by rw [h1 p hp]; simp
+  unfold asDenote Model.allRefs Admissible
+  simp only [List.mem_append, or_imp, forall_and]
+  rw [hm, hp, hu]
   constructor
-  · intro h
-    refine ⟨fun t ht => ?_, hU.1 fun a ha => ?_⟩
-    · obtain ⟨d, hd, hh⟩ := h (ref t) (Or.inl ⟨t, ht, rfl⟩)
-      rw [hschema t ht] at hd
-      cases hd
-      exact hh
-    · obtain ⟨d, hd, hh⟩ := h a (Or.inr ha)
-      rw [huserAssume a ha] at hd
-      exact ⟨d, hd, hh⟩
-  · rintro ⟨hs, hu⟩ a (⟨t, ht, rfl⟩ | ha)
-    · exact ⟨schemaAssumption t, hschema t ht, hs t ht⟩
-    · obtain ⟨d, hd, hh⟩ := hU.2 hu a ha
-      exact ⟨d, (huserAssume a ha).trans hd, hh⟩
+  · rintro ⟨⟨a, b, c⟩, d⟩; exact ⟨b, ⟨a, d⟩, c⟩
+  · rintro ⟨b, ⟨a, d⟩, c⟩; exact ⟨⟨a, b, c⟩, d⟩
 
-/-! ## The three bridges, as the run uses them -/
+/-! ## The bridges -/
 
-/-- What the run establishes about a goal before it asks the kernel: the statement is
-defined with the target of the model, the closure resolves to the nodes of the model (as
-table definitions, `Model.programs`), the
-references of the input tables are pairwise different, and the listed assumptions resolve
-to definitions and are not schema premises.
+variable {closure : List (String × Digest)} {user : AssumptionSet} {as : List AssumptionDef} {g : Goal} {rd : ReqDef}
 
-意味: 実行が、カーネルに問う前に確かめていること。目標の文がライブラリにあって対象がモデルの対象で
-あること、依存閉包の識別がモデルのノードに解決されること、入力テーブルの参照が互いに異なること、
-並べた前提が定義に解決され、スキーマの前提の参照と重ならないこと。 -/
-structure Resolves (m : Model) (closure : List (String × Digest))
-    (ref : Schema.Table → String × Digest) (L : ReqLib) (statement : Digest) (rd : ReqDef)
-    (user : AssumptionSet) (as : List AssumptionDef) : Prop where
-  statement : L.req statement = some rd
-  target : rd.target = m.target
-  nodes : pipelineNodes (resolveOf closure m) closure = some m.programs
-  inputs : ∀ t ∈ m.inputs, ∀ t' ∈ m.inputs, ref t = ref t' → t = t'
-  disjoint : ∀ a ∈ user, a ∉ m.inputs.map ref
-  assumptions : user.map L.assume = as.map some
+/-- 題名: 実行が生成した事後条件の目標が成り立つことは、モデルの事後条件の目標が成り立つことと同じである
 
-/-- 題名: 論理ビューの無いモデルで文と前提が解決されるなら、生成した事後条件の目標がどの実行時の文脈でも成り立つことは、モデルの事後条件の目標と同値
+**The postcondition goal of a run is `postGoal`**, for every model, with logical views and external calls.
 
-**For a model without logical views, the postcondition goal of a run, in every
-execution context, is `postGoal`.** (`hv`: no node of the model is a logical view. With a
-view, `Goal.denote` would read it as a stored table; the meaning of the goal is then
-`postGoal` itself.) For
-the goal the run generates for a proposition — the statement `statement`, the closure of
-the model, the schema premises and the listed assumptions — `Goal.denote` holds in the
-elaboration of every execution context exactly when `postGoal m rd as` holds. So a kernel
-check of a theorem of type `postGoal m rd as` is a check of the goal of the verification
-model, and nothing else.
-
-**論理ビューの無いモデルについて、実行の事後条件の証明目標が、どの実行時の文脈でも成り立つことは、
-`postGoal` と同じである。**（`hv`: モデルのどのノードも論理ビューでない。論理ビューがあるモデルでは、
-`Goal.denote` はビューを保持されたテーブルとして読むので、目標の意味は `postGoal` そのものである。）
-実行が命題について生成する目標（文、モデルの依存閉包、スキーマの前提と並べた前提）は、どの実行時の
-文脈の翻訳のもとでも成り立つとき、かつそのときに限り、`postGoal m rd as` が成り立つ。したがって、
-型が `postGoal m rd as` である定理をカーネルが受理することは、検証のモデルの証明目標を確かめる
-ことそのものである。
+**実行の事後条件の証明目標は、`postGoal` と同じ命題である。** したがって、型が `postGoal m L.contracts rd as` である定理をカーネルが受理する
+ことは、検証のモデルの証明目標を確かめることそのものである。
 
 変数:
 * `m` — 形式モデル。例: `mart.valid_orders` のモデル
-* `closure` — 依存閉包の識別。例: （`mart.valid_orders`、`a37b…`）
-* `ref` — 入力テーブルから、スキーマの前提の参照。例: `raw.orders` から `schema:raw.orders`
-* `L` — プロジェクトのライブラリ。例: `Shop.amountsPositive` の定義を持つライブラリ
+* `L` — プロジェクトの定義。例: 契約の無いプロジェクト
 * `g` — 検証のモデルの証明目標。例: 文 `d1` の事後条件の目標
 * `rd` — 文の定義。例: 「金額はすべて正」
-* `user` — 並べた前提の参照。例: なし
-* `as` — その定義。例: なし
-* `ctx` — 実行時の文脈。例: 現在時刻 2026-12-14 09:00 (UTC) -/
-theorem goal_post_iff (m : Model) (closure : List (String × Digest))
-    (ref : Schema.Table → String × Digest) (L : ReqLib) (g : Goal) (rd : ReqDef)
-    (user : AssumptionSet) (as : List AssumptionDef)
-    (hr : Resolves m closure ref L g.statement rd user as)
-    (hv : ∀ x ∈ m.nodes, x.2.isView = false)
-    (hk : g.kind = .post) (ht : g.target = m.target) (hc : g.impl.closure = closure)
-    (ha : g.assumptions = m.inputs.map ref ++ user) :
-    (∀ ctx, g.denote (m.elab ctx closure ref L)) ↔ postGoal m rd as := by
-  have key : ∀ ctx, g.denote (m.elab ctx closure ref L) ↔
-      PartialCorrect (modelSem ctx m) ⟨Admissible m as, rd.post, false⟩ := fun ctx =>
-    denote_post_iff (m.elab ctx closure ref L) ctx m g rd as rfl hk hr.statement
-      (hr.target.trans ht.symm) ht.symm m.programs (m.nodes_asTables hv)
-      (by rw [hc]; exact hr.nodes)
-      (fun db => by
-        rw [ha]
-        exact asDenote_premises m ctx closure ref L hr.inputs user as hr.disjoint hr.assumptions db)
-  exact ⟨fun h ctx => (key ctx).1 (h ctx), fun h ctx => (key ctx).2 (h ctx)⟩
+* `as` — 作成者の前提の定義。例: なし -/
+theorem goal_post_iff (h : Resolves m ref L user as) (hs : L.req g.statement = some rd) (ht : rd.target = g.target)
+    (hk : g.kind = .post) (ha : g.assumptions = m.allRefs ref user) :
+    g.denote (m.elab closure ref L) ↔ postGoal m L.contracts rd as := by
+  have he : g.denote (m.elab closure ref L) ↔ ∀ E, PartialCorrect (m.outcomes E)
+      ⟨asDenote (m.elab closure ref L) (m.allRefs ref user) E, rd.post, false⟩ := by
+    unfold Goal.denote
+    rw [hk, ha]
+    constructor
+    · rintro ⟨rd', h1, -, h2⟩ E
+      obtain ⟨sem, h3, h4⟩ := h2 E
+      cases hs.symm.trans h1; cases h3; exact h4
+    · exact fun h => ⟨rd, hs, ht, fun E => ⟨_, rfl, h E⟩⟩
+  rw [he]
+  constructor
+  · intro hg E db st hr hok
+    exact hg E db _ ((premises_iff h).2 ⟨hr.world, hr.input, st, hr.sizes⟩) ⟨st, hr.sizes, hok, rfl⟩
+  · rintro hg E db t hadm ⟨st, hst, hok, rfl⟩
+    obtain ⟨hw, hi, -⟩ := (premises_iff h).1 hadm
+    exact hg E db st ⟨hw, hi, hst⟩ hok
 
-/-- 題名: 論理ビューの無いモデルで文と前提が解決されるなら、生成した成功の保証の目標がどの実行時の文脈でも成り立つことは、モデルの成功の保証の目標と同値
+/-- 題名: 実行が生成した成功の保証の目標が成り立つことは、モデルの正常実行の目標が成り立つことと同じである
 
-**For a model without logical views, the success goal of a run, in every execution
-context, is `successGoal`.**
-
-**論理ビューの無いモデルについて、実行の成功の保証の証明目標が、どの実行時の文脈でも成り立つことは、
-`successGoal` と同じである。**
+**The success goal of a run is `runGoal`.** That a successful run exists is part of the goal of the verification model; it follows,
+because the premise on the environment gives a run whose sizes fit.
 
 変数は `goal_post_iff` と同じ。 -/
-theorem goal_success_iff (m : Model) (closure : List (String × Digest))
-    (ref : Schema.Table → String × Digest) (L : ReqLib) (g : Goal) (rd : ReqDef)
-    (user : AssumptionSet) (as : List AssumptionDef)
-    (hr : Resolves m closure ref L g.statement rd user as)
-    (hv : ∀ x ∈ m.nodes, x.2.isView = false)
-    (hk : g.kind = .success) (ht : g.target = m.target) (hc : g.impl.closure = closure)
-    (ha : g.assumptions = m.inputs.map ref ++ user) :
-    (∀ ctx, g.denote (m.elab ctx closure ref L)) ↔ successGoal m rd as := by
-  have key : ∀ ctx, g.denote (m.elab ctx closure ref L) ↔
-      TotalSuccess (modelSem ctx m) ⟨Admissible m as, rd.post, true⟩ := fun ctx =>
-    denote_success_iff (m.elab ctx closure ref L) ctx m g rd as rfl hk hr.statement
-      (hr.target.trans ht.symm) ht.symm m.programs (m.nodes_asTables hv)
-      (by rw [hc]; exact hr.nodes)
-      (fun db => by
-        rw [ha]
-        exact asDenote_premises m ctx closure ref L hr.inputs user as hr.disjoint hr.assumptions db)
-  exact ⟨fun h ctx => (key ctx).1 (h ctx), fun h ctx => (key ctx).2 (h ctx)⟩
+theorem goal_success_iff (h : Resolves m ref L user as) (hs : L.req g.statement = some rd) (ht : rd.target = g.target)
+    (hk : g.kind = .success) (ha : g.assumptions = m.allRefs ref user) :
+    g.denote (m.elab closure ref L) ↔ runGoal m L.contracts as := by
+  have he : g.denote (m.elab closure ref L) ↔ ∀ E, TotalSuccess (m.outcomes E)
+      ⟨asDenote (m.elab closure ref L) (m.allRefs ref user) E, rd.post, true⟩ := by
+    unfold Goal.denote
+    rw [hk, ha]
+    constructor
+    · rintro ⟨rd', h1, -, h2⟩ E
+      obtain ⟨sem, h3, h4⟩ := h2 E
+      cases hs.symm.trans h1; cases h3; exact h4
+    · exact fun h => ⟨rd, hs, ht, fun E => ⟨_, rfl, h E⟩⟩
+  rw [he]
+  constructor
+  · intro hg E db st hr
+    false_or_by_contra
+    rename_i hne
+    obtain ⟨t, ht⟩ := (hg E db ((premises_iff h).2 ⟨hr.world, hr.input, st, hr.sizes⟩)).2 .failure ⟨st, hr.sizes, hne⟩
+    cases ht
+  · intro hg E db hadm
+    obtain ⟨hw, hi, st, hst⟩ := (premises_iff h).1 hadm
+    refine ⟨⟨_, st, hst, hg.ok ⟨hw, hi, hst⟩, rfl⟩, fun o ho => ?_⟩
+    obtain ⟨st, hst, ho⟩ := ho
+    cases o with
+    | success t => exact ⟨t, rfl⟩
+    | failure => exact absurd (hg E db st ⟨hw, hi, hst⟩) ho
+    | divergence => exact ho.elim
 
-/-- 題名: 入力テーブルの参照が互いに異なり、並べた前提の参照がそれらと重ならず、前提が解決されるなら、スキーマの前提と並べた前提の充足可能性は、モデルの充足可能性の目標と同値
+/-- 題名: 検証のモデルでの前提の充足可能性は、モデルの充足可能性の目標と同じである
 
-**Satisfiability in the verification model is `satGoal`**, when the references of the
-input tables are distinct, the references of the listed assumptions are none of them, and
-the listed assumptions resolve to the definitions `as`. The schema premises
-together with the listed assumptions are satisfiable in the sense of the verification
-model (`satDenote`) exactly when `satGoal m as` holds. The execution context plays no
-part.
+**Satisfiability in the verification model is `satGoal`**: one run meets every premise, whatever its origin.
 
-**検証のモデルでの充足可能性は、`satGoal` と同じである**（入力テーブルの参照が互いに異なり、並べた前提の
-参照がそのどれでもなく、並べた前提が定義 `as` に解決されるとき）。スキーマの前提と並べた前提が、検証の
-モデルの意味で同時に成り立ちうる（`satDenote`）のは、`satGoal m as` が成り立つとき、かつそのときに
-限る。実行時の文脈には依らない。
-
-変数:
-* `m` — 形式モデル。例: 入力が `raw.orders` のモデル
-* `ctx` — 実行時の文脈。例: 現在時刻 2026-12-14 09:00 (UTC)
-* `closure` — 依存閉包の識別。例: （`mart.valid_orders`、`a37b…`）
-* `ref` — 入力テーブルから、スキーマの前提の参照。例: `raw.orders` から `schema:raw.orders`
-* `L` — プロジェクトのライブラリ。例: `Shop.ordersUnique` の定義を持つライブラリ
-* `user` — 並べた前提の参照。例: （`Shop.ordersUnique`、`sha256:5c…`）
-* `as` — その定義。例: 「`order_id` は重複しない」 -/
-theorem sat_iff (m : Model) (ctx : Ctx) (closure : List (String × Digest))
-    (ref : Schema.Table → String × Digest) (L : ReqLib)
-    (hinj : ∀ t ∈ m.inputs, ∀ t' ∈ m.inputs, ref t = ref t' → t = t')
-    (user : AssumptionSet) (as : List AssumptionDef)
-    (hdisj : ∀ a ∈ user, a ∉ m.inputs.map ref)
-    (huser : user.map L.assume = as.map some) :
-    satDenote (m.elab ctx closure ref L) (m.inputs.map ref ++ user) ↔ satGoal m as := by
+変数は `goal_post_iff` と同じ。 -/
+theorem sat_iff (h : Resolves m ref L user as) :
+    satDenote (m.elab closure ref L) (m.allRefs ref user) ↔ satGoal m L.contracts as := by
   unfold satDenote satGoal
-  exact exists_congr fun db => asDenote_premises m ctx closure ref L hinj user as hdisj huser db
+  refine exists_congr fun E => exists_congr fun db => (premises_iff h).trans ?_
+  exact ⟨fun ⟨a, b, st, c⟩ => ⟨st, a, b, c⟩, fun ⟨st, a, b, c⟩ => ⟨a, b, st, c⟩⟩
+
+end
 
 end Flowtract.Verify

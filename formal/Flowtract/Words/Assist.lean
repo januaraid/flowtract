@@ -161,7 +161,6 @@ reading_phrase vaProofProblems (c : Checkers) (r : Flowtract.Request) (ev : Proo
   note "この依頼の仕様と実装のものでない、該当する命題が無い、命題についての判定が「証明済み」でない、SQL の出力の列が文の述べる列と違う、を挙げる。" := proofProblems c r ev
 reading_phrase vaNotProvedDiagnostic (e d : Goal) (o : Observation) (v : Verdict) :
     "証明が成立していないという診断（今回の証明目標{e}、宣言された証明目標{d}、検査器の観察結果{o}、判定{v}）" := Diagnostic.notProved e d o v
-reading_phrase vaDiagnosticDraft (p : DraftProblem) : "下書きの問題{p}を挙げる診断" := Diagnostic.draft p
 reading_noun vaPipelineNeeded : "パイプラインが必要という診断"
   note "証明の成果物が、パイプラインなしに出されたこと。照らし合わせる証明目標が無い。" := Diagnostic.pipelineNeeded
 reading_phrase vaCheck (c : Checkers) (m : Product → List String) (s : Subject) (p : Product) :
@@ -200,6 +199,7 @@ reading_noun vaNeverWeakenToProve : "証明を通すために要件・条件・�
 reading_noun vaUnprovedIsNotViolation : "証明できないことを要件の違反と断定しないという規則" := Directive.unprovedIsNotViolation
 reading_noun vaInvestigateSatisfiability : "充足可能性を証明できないとき、前提の矛盾と証明の方法の不足を調べ、どちらかを区別して報告するという規則" := Directive.investigateSatisfiability
 reading_noun vaJustifyAddedPremise : "新しく加える前提に、必要な理由・根拠・保証が狭まる範囲・実データでの確かめ方・種類を添えるという規則" := Directive.justifyAddedPremise
+reading_noun vaContractSaysWhatIsKnown : "外部の処理の契約には、その処理について分かっていることだけを、できるだけ弱く書くという規則" := Directive.contractSaysWhatIsKnown
 reading_noun vaSeparateImplementationAndRequirement : "実装の変更と業務要件の変更を分けるという規則" := Directive.separateImplementationAndRequirement
 reading_noun vaSqlIsNotTheRequirement : "いまの SQL の挙動を業務要件とみなさないという規則" := Directive.sqlIsNotTheRequirement
 reading_noun vaSmallCounterexamples : "反例は、違反を示すのに要るだけの少ない行と単純な値で書くという規則" := Directive.smallCounterexamples
@@ -238,7 +238,6 @@ reading_noun vaWorkflow : "作業の手順"
 reading_phrase vaContextText (c : Context) (d : Digest) : "{c}が持つ、識別値{d}の Lean の文（無ければ値なし）" := c.text d
 reading_phrase vaContextToolVersions (c : Context) : "{c}のツールの名前と版の一覧" := c.toolVersions
 reading_phrase vaContextSemanticsDigest (c : Context) : "{c}の意味論のダイジェスト" := c.semanticsDigest
-reading_phrase vaContextRegistry (c : Context) : "{c}の関数登録簿" := c.registry
 reading_phrase vaContextImports (c : Context) : "{c}で取り込んでよいライブラリのモジュール一覧" := c.imports
 reading_phrase vaContextDeps (c : Context) : "{c}が持つ、定義どうしの直接の依存の情報"
   note "識別値ごとに、その文が直接に依存する定義の一覧。手に入らなければ値なし（「依存なし」とは区別する）。" := c.deps
@@ -258,7 +257,6 @@ reading_phrase vaGoalInputMk (k : String × ObligationKind) (g : Goal) (l : Opti
     "命題{k}の証明目標：{g}と、その Lean の文：{l}の組" := GoalInput.mk k g l
 reading_phrase vaNodeInputLean (n : NodeInput) : "{n}の SQL から得た Lean のコード（無ければ値なし）" := n.lean
 reading_phrase vaNodeInputName (n : NodeInput) : "{n}のノード名" := n.name
-reading_phrase vaNodeInputSql (n : NodeInput) : "{n}のコンパイル済み SQL の識別値" := n.sql
 reading_phrase vaNodeInputMk (n : String) (s : Digest) (l : Option String) :
     "ノード{n}（SQL の識別値：{s}）と、その Lean のコード：{l}の組" := NodeInput.mk n s l
 
@@ -267,8 +265,6 @@ reading_phrase vaPackageTask (p : Package) : "{p}が扱う作業の種類" := p.
 reading_phrase vaPackageToolVersions (p : Package) : "{p}を作ったツールの名前と版の一覧" := p.toolVersions
 reading_phrase vaPackageSemanticsDigest (p : Package) : "{p}を作ったツールの意味論のダイジェスト"
   note "証明目標は、この意味論のもとで述べられる。" := p.semanticsDigest
-reading_phrase vaPackageFunctions (p : Package) : "{p}の対応している関数の表" := p.functions
-reading_phrase vaPackageSignatures (p : Package) : "{p}の対応しているシグネチャの表" := p.signatures
 reading_phrase vaPackageImports (p : Package) : "{p}が許す、取り込んでよいモジュール一覧" := p.imports
 reading_phrase vaPackageDirectives (p : Package) : "{p}が課す規則一覧" := p.directives
 reading_phrase vaPackageNotJudged (p : Package) : "{p}が挙げる、Flowtract が判断しない事項" := p.notJudged

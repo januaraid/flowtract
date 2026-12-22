@@ -135,7 +135,7 @@ def Ctx.itemText (c : Ctx) (it : Json) : H :=
 def normalNote (P : Project) (target : String) : H :=
   match P.targetStatus[target]?, normalOf P target with
   | some ts, some q => when (J.has ts "normalExecution") [warn [link (.project P.id (.req q.n none)) ["正常実行"], " は ",
-      stWord (.of (J.s ts "normalExecution")) (ofReq q.item), " です。「証明済み」の条件は、実行が成功したときの出力についての保証です。"]]
+      stWord (.of (J.s ts "normalExecution")) (ofReq q.item), " です。「証明済み」の条件は、形式モデルで成功する実行の出力についての保証です。"]]
   | _, _ => []
 
 /-- What an old saved result recorded about a requirement: never as a present state, folded under what is wrong with it. -/
@@ -289,6 +289,7 @@ def Ctx.reqPage (c : Ctx) (r : Req) (chosen : Option Nat) : Node :=
     ++ problemsOf P [J.s it "group", target, J.s it "id"]
     ++ when (!paths.isEmpty) [el .div (paths.map fun g => el .div (commas ((goalPath P (J.s g "id")).map fun x =>
         [el .span [goalWord (J.s x "kind")] "gk", " ", link (.project P.id (.overview (.goal (J.s x "id")))) [J.s x "title"]]) " › ")) "gpath"]
+    ++ contractNote P target
     ++ (if bounds.isEmpty then about ++ nearEl else nearEl ++ bounds ++ about)
     ++ index
     ++ conds.zipIdx.map (fun (x, i) => c.condition r i x folded chosen common sr ts)

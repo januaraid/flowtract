@@ -1,6 +1,6 @@
 import Flowtract.Obligation
 import Flowtract.Columns
-import Flowtract.Words.Sql
+import Flowtract.Words.Goals
 import Flowtract.Describe
 
 /-!

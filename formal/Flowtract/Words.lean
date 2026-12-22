@@ -17,33 +17,24 @@ follow a sentence; the definition itself is one step away in the list of terms, 
 
 namespace Flowtract.Words
 
-open Flowtract Flowtract.GoogleSql Flowtract.Pipeline Flowtract.GoogleSql.Resolved Flowtract.Translate
+open Flowtract Flowtract.GoogleSql Flowtract.Pipeline Flowtract.Translate
+open Flowtract.GoogleSql.Core (RunWorld Database Table Row SqlType Expr)
 
 /-! ## Translation of the compiled SQL -/
 
-reading_noun translation : "変換結果" note "コンパイル済み SQL から変換した形式モデル。対象テーブル、入力テーブルの宣言、依存するすべての SQL を含む。" := Translation
-reading_noun stepInput : "変換の入力" note "コンパイル済みの成果物、入力テーブルの宣言、SQL 解析器の答えなど、変換に渡すもの全体。" := StepInput
-reading_phrase translationTarget (t : Translation) : "{t}の対象テーブル名" := t.target
-reading_phrase translationSources (t : Translation) : "{t}の入力テーブル宣言一覧" := t.sources
-reading_phrase stepDone (sha : ByteArray → String) (si : StepInput) (f : Cli.Format) (b : Bool) (t : Translation) :
+reading_noun translation : "変換結果" note "コンパイル済み SQL から変換した形式モデル。対象テーブル、入力テーブルの宣言、依存するすべての SQL と、契約、Flowtract が加えた前提を含む。" := Delivered
+reading_noun stepInput : "変換の入力" note "コンパイル済みの成果物、入力テーブルの宣言、契約、SQL 解析器の答えなど、変換に渡すもの全体。" := StepInput
+reading_phrase translationTarget (t : Delivered) : "{t}の対象テーブル名" := t.target
+reading_phrase translationInputs (t : Delivered) : "{t}の入力テーブル宣言一覧" := t.inputs
+reading_phrase stepDone (sha : ByteArray → String) (si : StepInput) (f : Cli.Format) (b : Bool) (t : Delivered) :
     "{sha}を使って{si}を処理すると変換に成功し、その答えは{t}、{f}、{b}からなる" := step sha si = StepOutput.done f b t
 reading_noun format : "出力形式" := Cli.Format
-reading_phrase fullDb (U : Type) : "宣言された全列を持つデータベース（対象外の列には{U}を使う）"
-  note "テーブル名から、そのテーブルの行を引く。値の意味を扱わない型の列（対象外の列。TIMESTAMP や STRING など）も、中身を問わずに持つ。その中身がどんな型のデータであってもよいことを、型の引数で表す。" := FullDb U
-reading_phrase hasTable {U : Type} (db : FullDb U) (n : String) : "{db}は{n}という名前のテーブルを持つ" := (db n).isSome = true
-reading_phrase fullConforms {U : Type} (s : List Schema.Table) (db : FullDb U) : "{db}にあるテーブルの内容は、{s}に適合する"
-  note "宣言されたテーブルが存在するなら、そのどの行も宣言どおりの数の列を持ち、INT64 と BOOL の列の値は宣言された型を持つ（NULL も許す）。テーブルが存在することまでは述べない。" := FullConforms s db
-reading_phrase fullRequired {U : Type} (s : List Schema.Table) (db : FullDb U) : "{db}にあるテーブルでは、{s}で REQUIRED と宣言された列の値は NULL でない"
-  note "対象は、値の意味を扱う列（いまは INT64 と BOOL）だけである。それ以外の型の列については、何も述べない。" := Verify.FullRequired s db
-reading_phrase keptInput {U : Type} (t : Translation) (db : FullDb U) : "{db}から、{t}が値を扱う列だけを残した入力"
-  note "各テーブルの各行から、値の意味を扱う型（いまは INT64 と BOOL）の列の値だけを、順に取り出したもの。行の数は変わらない。" := erase (Verify.layout t) db
-reading_alias keptInputName {U : Type} (t : Translation) (db : FullDb U) : "対象の列だけの入力" := erase (Verify.layout t) db
-reading_phrase canSucceed {U : Type} (c : Ctx) (t : Translation) (db : FullDb U) (o : Table) :
-    "{c}のもとで{t}の SQL を{db}に対して実行すると、成功して{o}が得られることがある"
-  note "形式モデルが、この結果になる実行を許すこと。許される実行は 1 通りとは限らない。" := closureStmtsSem (Verify.coreEnv c) (Verify.layout t) t.stmts t.target db (.success o)
-reading_phrase canEnd {U : Type} (c : Ctx) (t : Translation) (db : FullDb U) (o : Outcome Table) :
-    "{o}は、{c}のもとで{t}の SQL を{db}に対して実行したときに許される結果の1つである"
-  note "形式モデルが、この結果になる実行を許すこと。許される実行は 1 通りとは限らない。" := closureStmtsSem (Verify.coreEnv c) (Verify.layout t) t.stmts t.target db o
+reading_phrase fullTables (U : Type) : "宣言された全列を持つ入力テーブル（対象外の列には{U}を使う）"
+  note "テーブル名から、そのテーブルの行を引く。値の意味を扱わない型の列（対象外の列。BYTES や GEOGRAPHY など）も、中身を問わずに持つ。その中身がどんな型のデータであってもよいことを、型の引数で表す。" := FullTables U
+reading_phrase fullFits {U : Type} (F : FullTables U) (ts : List Schema.Table) : "{F}のどの行も、{ts}で宣言された列のとおりに並んでいる" := F.Fits ts
+reading_phrase keptInput {U : Type} (F : FullTables U) : "{F}から、値を扱う列だけを残した入力"
+  note "各テーブルの各行から、値の意味を扱う型の列の値だけを、順に取り出したもの。行の数は変わらない。" := F.kept
+reading_phrase storedInput {U : Type} (F : FullTables U) : "解析木が読む形にした{F}" := F.stored
 
 /-! ## A verification -/
 
@@ -61,35 +52,33 @@ reading_phrase accepted (e : Verify.Entry) : "{e}の証明は、今回の証明�
   note "記録とは、検証プログラムが Lean のカーネルに問うて作った事実の表のこと。" := e.proofAccepted = true
 reading_phrase clean (e : Verify.Entry) : "{e}の証明は、認められた公理だけを使うと記録されている"
   note "認められた公理は propext、Classical.choice、Quot.sound の 3 つ。" := e.proofClean = true
-reading_phrase proofHolds (i : Verify.Input) (l : ReqLib) (e : Verify.Entry) : "{i}が{e}に求めた証明目標は、{l}のもとで実際に成り立つ" := e.ProofHolds i l
+reading_phrase proofHolds (i : Verify.Input) (l : Verify.Project) (e : Verify.Entry) : "{i}が{e}に求めた証明目標は、{l}のもとで実際に成り立つ" := e.ProofHolds i l
 reading_phrase outcomeOf (i : Verify.Input) : "{i}の終わり方" := Verify.outcome i
 reading_phrase exitCode (o : Cli.Outcome) : "{o}の終了コード" := Cli.exitCode o
 reading_phrase exitsZero (i : Verify.Input) : "{i}は、終了コード 0（検証の成立）で終わる" := Cli.exitCode (Verify.outcome i) = 0
 
-reading_phrase outcomeWith (i : Verify.Input) (L : ReqLib) : "名前で挙げた定数の定義を{L}としたときの、{i}の終わり方"
+reading_phrase outcomeWith (i : Verify.Input) (L : Verify.Project) : "名前で挙げた定数の定義を{L}としたときの、{i}の終わり方"
   note "製品の検証は、プロジェクトから読んだ定数の形から作った定義集で判定する（outcome）。定理では、定数の実際の定義を表す任意の定義集で述べる。" := Verify.outcomeWith i L
-reading_phrase exitsZeroWith (i : Verify.Input) (L : ReqLib) : "名前で挙げた定数の定義を{L}としたとき、{i}は終了コード 0（検証の成立）で終わる" := Cli.exitCode (Verify.outcomeWith i L) = 0
+reading_phrase exitsZeroWith (i : Verify.Input) (L : Verify.Project) : "名前で挙げた定数の定義を{L}としたとき、{i}は終了コード 0（検証の成立）で終わる" := Cli.exitCode (Verify.outcomeWith i L) = 0
 reading_phrase inputModel (i : Verify.Input) : "{i}の形式モデル" note "今回の実行で変換した結果から作った形式モデル。" := i.model
 reading_phrase inputImpl (i : Verify.Input) : "{i}の実装の識別"
   note "コンパイル済みの成果物、依存閉包、設定、意味論のダイジェストなどから決まる、検証した実装の識別。" := i.impl
-reading_phrase modelOfTranslation (t : Translation) : "{t}から作る形式モデル"
-  note "対象テーブル名、宣言された入力テーブル、変換が渡す依存閉包（テーブルと論理ビュー）からなる。" := Verify.modelOf t
 reading_phrase entryGoal (e : Verify.Entry) : "{e}の目標の識別情報"
   note "証拠が対応する命題について、検証で求める証明目標の識別。種類、対象テーブル、実装の版、命題の文の識別値、前提（証明なら使う前提、反例なら命題に明示された前提のすべて）からなる。対応する命題が無ければ値なし。" := e.goal
 reading_phrase entryWitnesses (e : Verify.Entry) (as : AssumptionSet) (d : Digest) :
     "{e}は反例の証拠ではなく、{as}が同時に成り立ちうることを示す識別値{d}の定理が、カーネルに受理され認められた公理だけに依ると記録されている"
   note "記録とは、検証プログラムが Lean のカーネルに問うて作った事実の表のこと。命題に明示された前提の並びか、証明が使う前提の並びについての定理。" := e.witnesses as d = true
 reading_phrase modelTree (m : Verify.Model) : "{m}の木"
-  note "モデルの対象の名前、入力テーブルの宣言、依存閉包のノードとクエリのすべてを、数・文字列・並びだけで書いたもの。検査のプログラムが Lean のカーネルに問うときに使う。" := m.toTree
-reading_phrase certPostWords (T : Verify.Tree) (rd : ReqDef) (as : List AssumptionDef) :
-    "木が{T}に等しいどのモデルについても、前提{as}のもとで{rd}についての事後条件の証明目標が成り立つ"
-  note "検査のプログラムがカーネルに問う形の命題。木が同じモデルは 1 つしかないので、モデルの木について述べれば、そのモデルの事後条件の証明目標と同じである。" := Verify.certPost T rd as
-reading_phrase certSuccessWords (T : Verify.Tree) (rd : ReqDef) (as : List AssumptionDef) :
-    "木が{T}に等しいどのモデルについても、前提{as}のもとで{rd}についての成功の保証の証明目標が成り立つ" := Verify.certSuccess T rd as
-reading_phrase certRunWords (T : Verify.Tree) (as : List AssumptionDef) :
-    "木が{T}に等しいどのモデルについても、前提{as}のもとで正常実行の証明目標が成り立つ" := Verify.certRun T as
-reading_phrase certSatWords (T : Verify.Tree) (as : List AssumptionDef) :
-    "木が{T}に等しいどのモデルについても、その入力テーブルの宣言と前提{as}を同時に満たす入力がある" := Verify.certSat T as
+  note "モデルの対象の名前、入力テーブルの宣言、依存閉包のノードと実行計画、契約のすべてを、数・文字列・並びだけで書いたもの。検査のプログラムが Lean のカーネルに問うときに使う。" := m.toTree
+reading_phrase certPostWords (all : List GoogleSql.Core.Contract) (T : Verify.Tree) (rd : ReqDef) (as : List AssumptionDef) :
+    "木が{T}に等しいどのモデルについても、契約{all}と前提{as}のもとで{rd}についての事後条件の証明目標が成り立つ"
+  note "検査のプログラムがカーネルに問う形の命題。木が同じモデルは 1 つしかないので、モデルの木について述べれば、そのモデルの事後条件の証明目標と同じである。" := Verify.certPost all T rd as
+reading_phrase certSuccessWords (all : List GoogleSql.Core.Contract) (T : Verify.Tree) (rd : ReqDef) (as : List AssumptionDef) :
+    "木が{T}に等しいどのモデルについても、契約{all}と前提{as}のもとで{rd}についての成功の保証の証明目標が成り立つ" := Verify.certSuccess all T rd as
+reading_phrase certRunWords (all : List GoogleSql.Core.Contract) (T : Verify.Tree) (as : List AssumptionDef) :
+    "木が{T}に等しいどのモデルについても、契約{all}と前提{as}のもとで正常実行の証明目標が成り立つ" := Verify.certRun all T as
+reading_phrase certSatWords (all : List GoogleSql.Core.Contract) (T : Verify.Tree) (as : List AssumptionDef) :
+    "木が{T}に等しいどのモデルについても、その入力テーブルの宣言、契約{all}、前提{as}を同時に満たす実行がある" := Verify.certSat all T as
 
 /-! ## Work packages for external AI -/
 
@@ -153,26 +142,13 @@ reading_noun proofEvidence : "証拠"
 reading_phrase evidenceKey (e : ProofEvidence) : "{e}が対象とする要件IDと種別" := e.key
 reading_phrase evidenceArtifact (e : ProofEvidence) : "{e}の提出物" := e.artifact
 reading_phrase checkersSound (E : Elab) (c : Checkers) : "{c}の答えは、{E}のもとで正しい"
-  note "検査器が「証明を受理」「反例を受理」などと答えたなら、実際にそのとおりであること。読取り器（SQL の解決、要件ライブラリ、関数の登録簿）が翻訳と同じものであることも含む。検証の外への信頼の条件をまとめたもの。" := CheckersSound E c
+  note "検査器が「証明を受理」「反例を受理」などと答えたなら、実際にそのとおりであること。読取り器（SQL の解決、要件ライブラリ）が翻訳と同じものであることも含む。検証の外への信頼の条件をまとめたもの。" := CheckersSound E c
 reading_phrase verifySound (c : Checkers) (g : Flowtract.Request → Bool) : "{g}が受け入れる依頼では、{c}のもとで検証の成立の条件が満たされる"
   note "依頼ごとに真偽を返す判定が健全であること。" := VerifySound c g
 reading_noun elabWord : "SQLの解釈環境"
-  note "関数の登録簿と実行文脈、コンパイル済みの定義の解決、明示された要件ライブラリの組。" := Elab
-reading_noun sqlQuery : "SQLクエリ"
-  note "`SELECT 式の並び FROM テーブル WHERE 条件` の形のクエリ。" := Query
-reading_noun sqlExpr : "SQLの式"
-  note "名前解決を終えた式。列の参照、定数、関数（演算子や AND・OR を含む）の呼び出しのいずれか。" := GoogleSql.Expr
-reading_noun sqlEnv : "SQLの評価環境"
-  note "関数の登録簿と、実行時の文脈（現在時刻、タイムゾーンなど）の組。" := Env
-reading_noun registryWord : "関数登録簿"
-  note "製品が意味を知っている関数・演算子の定義の一覧。" := Registry
-reading_phrase envRegistry (e : Env) : "{e}が使う関数登録簿" := e.reg
-reading_phrase registryConsistent (g : Registry) : "{g}は整合している"
-  note "関数の名前に重複が無く、どの関数の定義も、結果の型や NULL・エラーの扱いの宣言どおりであること。" := g.Consistent
+  note "実装の版の意味、コンパイル済みの定義の解決、明示された要件ライブラリの組。" := Elab
 reading_phrase nodeIncremental {α : Type} (n : NodeProgram α) : "{n}の増分実行の宣言" := n.incremental
 reading_noun dependencyGraph : "依存グラフ" := Dependency.Graph
-reading_phrase queryMeaning (env : Env) (q : Query) : "{env}のもとでの{q}の意味"
-  note "入力データベースごとに、許される実行結果（成功して得られるテーブル、または失敗）を定める。" := srcSem env q
 reading_phrase evidenceVerdictWords (c : Checkers) (s : SpecIdentity) (v : VersionIdentity) (p : PropSpec) (e : ProofEvidence) :
     "{s}と{v}から{p}について生成した証明目標に対して、{c}で{e}を検査した判定" := evidenceVerdict c s v p e
 reading_phrase rowResultWords (c : Checkers) (r : Flowtract.Request) (p : PropSpec) : "{c}で検査した{r}の、{p}の結果" := rowResult c r p
@@ -184,7 +160,7 @@ reading_phrase goalOf (s : SpecIdentity) (v : VersionIdentity) (p : PropSpec) (u
     "{s}、{v}、{p}、前提{used}から生成した証明目標" := genGoal s v p used
 reading_phrase closureStatusOf (c : Checkers) (v : VersionIdentity) : "{c}で調べた{v}の依存閉包の状態" := closureStatus c v
 reading_noun closureSupported : "対応範囲内の状態"
-  note "依存閉包の全ノードが解決でき、更新方式に意味が定められており、変換でき、型が合っている状態。" := ClosureStatus.supported
+  note "依存閉包の全ノードが解決でき、更新方式に意味が定められており、型が合っている状態。" := ClosureStatus.supported
 reading_noun verdictProved : "証明済みの判定" := Verdict.proved
 reading_noun verdictRefuted : "反証の判定" := Verdict.refuted
 reading_noun resultProved : "証明済みの結果" := Result.proved
@@ -204,7 +180,6 @@ reading_phrase incrementalOf (α : Type) : "増分実行の宣言（クエリの
 reading_phrase nodeMeaning {α : Type} (sem : α → Semantics Database Table) (n : String) (P : NodeProgram α) :
     "{sem}でクエリを解釈したときの、名前{n}のノード{P}の実行の意味"
   note "増分更新のノードでは、許されるどの実行（増分実行と、許されるなら全件更新）の結果も許される。" := nodeSem sem n P
-reading_phrase queryMeaningIn (env : Env) : "{env}のもとでの SQL クエリの意味" := srcSem env
 reading_phrase reportExitClass (x : Report) : "{x}の終了の大分類" := x.exitClass
 reading_noun adapterJson : "JSONの値" := Adapter.Json
 reading_noun nodeDefinition : "ノードのコンパイル済みの定義"
@@ -214,9 +189,8 @@ reading_noun adapterExtraction : "コンパイル結果から読み取ったも�
 reading_noun adapterContent : "読み取った検証対象の内容" note "ノードの一覧と、宣言されたソースの名前の一覧。" := Adapter.Content
 reading_phrase contentNodes (c : Adapter.Content) : "{c}のノード一覧" := c.nodes
 reading_noun counterexampleData : "反例のデータ"
-  note "宣言された外部入力テーブルそれぞれの内容、提示する実行の結果、作成者の覚え書き。" := Verify.Counterexample
-reading_noun columnTypes : "列の型の並び" note "テーブルの各列の型を、位置の順に並べたもの（列名は持たない）。" := GoogleSql.Schema
-reading_noun signatureWord : "解決済みのシグネチャ" note "1 つの関数呼び出しについて決まった、引数の型の並びと結果の型。" := GoogleSql.Signature
+  note "宣言された外部入力テーブルそれぞれの内容、実行日、仮定した外部の処理の答え、実行の結末、原因、作成者の覚え書き。" := Verify.Counterexample
+reading_noun columnTypes : "列の型の並び" note "テーブルの各列の型を、位置の順に並べたもの（列名は持たない）。" := List SqlType
 reading_noun grantWord : "許可の根拠" note "一回のコマンド実行に与えられる許可の根拠。コマンドの呼び出し内容だけからなる。" := Effects.Grant
 reading_phrase specDigestOf (s : SpecIdentity) : "{s}の仕様の本文の識別値" := s.specDigest
 reading_phrase evidenceGoal (e : ProofEvidence) : "{e}が証明したと申告する証明目標" := e.goal
@@ -225,19 +199,14 @@ reading_phrase invocationOperation (v : Cli.Invocation) : "{v}の選んだ操作
 /-! ## Names of variables -/
 
 reading_names Flowtract.Assist.formalize_package : target => "指定された対象テーブル名"
-reading_names Flowtract.Verify.verified_run : U => "対象外の列の値の型", sha => "ハッシュ関数", toFile => "ファイル出力の指定",
-  user => "使用する前提", as => "使用する前提の定義一覧", a => "前提の参照", "a#2" => "個々の前提", db => "入力データベース",
-  "t#2" => "出力テーブル", "t#3" => "出力テーブル", "t#4" => "出力テーブル"
+reading_names Flowtract.Verify.verified_run : "st" => "各ノードの選択", "res" => "実行の結果", U => "対象外の列の値の型", sha => "ハッシュ関数", toFile => "ファイル出力の指定",
+  E => "世界", F => "入力"
 
 reading_names Flowtract.Verify.established_goals : user => "使用する前提", as => "使用する前提の定義一覧", a => "前提の参照"
-reading_names Flowtract.Verify.postGoal_run : U => "対象外の列の値の型", sha => "ハッシュ関数", toFile => "ファイル出力の指定",
-  as => "前提の定義一覧", a => "個々の前提", db => "入力データベース"
-reading_names Flowtract.Verify.successGoal_run : U => "対象外の列の値の型", sha => "ハッシュ関数", toFile => "ファイル出力の指定",
-  as => "前提の定義一覧", a => "個々の前提", db => "入力データベース"
 reading_names Flowtract.Verify.established_accepted : used => "使用する前提", a => "前提の参照"
-reading_names Flowtract.Verify.certPost_iff : as => "前提の定義一覧"
-reading_names Flowtract.Verify.certSuccess_iff : as => "前提の定義一覧"
-reading_names Flowtract.Verify.certRun_iff : as => "前提の定義一覧"
-reading_names Flowtract.Verify.certSat_iff : as => "前提の定義一覧"
+reading_names Flowtract.Verify.certPost_iff : "all" => "契約の一覧", as => "前提の定義一覧"
+reading_names Flowtract.Verify.certSuccess_iff : "all" => "契約の一覧", as => "前提の定義一覧"
+reading_names Flowtract.Verify.certRun_iff : "all" => "契約の一覧", as => "前提の定義一覧"
+reading_names Flowtract.Verify.certSat_iff : "all" => "契約の一覧", as => "前提の定義一覧"
 
 end Flowtract.Words

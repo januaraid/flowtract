@@ -12,23 +12,25 @@ them without naming them. The rest of the words is in `Flowtract.Words`.
 
 namespace Flowtract.Words
 
-open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
+open Flowtract Flowtract.GoogleSql.Core Flowtract.Pipeline
 
 /-! ## SQL values, rows, tables -/
 
-reading_noun datum : "真偽値か整数のSQLの値" note "NULL でない SQL の値（真偽値または整数）。" := Datum
-reading_noun table : "テーブルの内容" note "行のリストとして表す。同じ行が何回現れるかは区別し、行の並び順には意味を持たせない。" := GoogleSql.Table
+reading_noun datum : "NULL でないSQLの値" note "真偽値、整数、浮動小数点数、文字列、日付、時刻、JSON、配列、STRUCT のどれか。" := Datum
+reading_noun table : "テーブルの内容" note "行のリストとして表す。同じ行が何回現れるかは区別し、行の並び順には意味を持たせない。" := GoogleSql.Core.Table
 reading_noun row : "行" note "列の値を、列の順に並べたもの。" := Row
-reading_noun value : "SQLの値" note "NULL、または NULL でない値（いまは INT64 の整数と BOOL の真偽値）。" := Value
+reading_noun value : "SQLの値" note "NULL、または NULL でない値。" := Value
 reading_noun database : "入力データ" note "テーブル名から、そのテーブルの内容を引く。テーブルが存在しないことと、存在して 0 行であることを区別する。" := Database
 reading_phrase nullValue : "NULL" := Value.null
 reading_phrase nullAsValue : "SQL の値 NULL" := (none : Value)
 reading_phrase sqlInt (i : Int) : "SQL の整数値 {i}" := Value.int i
 reading_phrase sqlBool (b : Bool) : "SQL の真偽値 {b}" := Value.bool b
+reading_phrase sqlStr (t : String) : "SQL の文字列 {t}" := Value.str t
 reading_phrase datumInt (i : Int) : "NULL でない整数値 {i}" := Datum.int i
 reading_phrase datumBool (b : Bool) : "NULL でない真偽値 {b}" := Datum.bool b
 reading_phrase isInt (v : Value) (n : Int) : "{v}は、NULL でない整数{n}である" := v = Value.int n
 reading_phrase isBool (v : Value) (b : Bool) : "{v}は、NULL でない真偽値{b}である" := v = Value.bool b
+reading_phrase isStr (v : Value) (t : String) : "{v}は、NULL でない文字列{t}である" := v = Value.str t
 reading_phrase isDatum (v : Value) (d : Datum) : "{v}は NULL でなく、その値は{d}である" := v = some d
 reading_phrase notDatum (v : Value) (d : Datum) : "{v}は、値{d}以外である（NULL の場合も含む）" := v ≠ some d
 reading_phrase isNullValue (v : Value) : "{v}は NULL である" := v = none
@@ -78,18 +80,24 @@ reading_phrase tableAbsent (db : Database) (n : String) : "{db}には{n}とい�
 reading_noun sqlType : "SQLの型" := SqlType
 reading_phrase int64Type : "INT64" := SqlType.int64
 reading_phrase boolType : "BOOL" := SqlType.bool
-reading_noun sqlContext : "SQLの実行環境"
-  note "SQL の結果に影響しうる、入力テーブル以外の情報。現在時刻、既定のタイムゾーン、実行するユーザー、クエリのパラメータ。" := Ctx
+reading_phrase float64Type : "FLOAT64" := SqlType.float64
+reading_phrase stringType : "STRING" := SqlType.string
+reading_phrase dateType : "DATE" := SqlType.date
+reading_phrase timestampType : "TIMESTAMP" := SqlType.timestamp
+reading_phrase jsonType : "JSON" := SqlType.json
+reading_phrase arrayType (t : SqlType) : "{t}の ARRAY" := SqlType.array t
+reading_noun runWorld : "実行の世界"
+  note "入力テーブル以外で、実行の結果を左右するもの。ノードごとの実行日と、外部の処理の答え。" := RunWorld
 
 /-! ## Results of a run -/
 
 reading_noun tableOutcome : "実行結果"
-  note "パイプラインを 1 回実行したときの結果。成功（結果のテーブルつき）、実行時エラーによる失敗、停止しない実行（失敗とは別の、結果の得られない実行）、のどれか。" := Outcome GoogleSql.Table
-reading_phrase succeeded {S : Type} (s : S) : "{s}を出力する成功" := Outcome.success s
-reading_phrase failed {S : Type} : "失敗（実行時エラー）" := @Outcome.failure S
-reading_phrase diverged {S : Type} : "停止しない（失敗とは別に、結果が得られない）こと" := @Outcome.divergence S
-reading_phrase isSuccess {S : Type} (o : Outcome S) (s : S) : "{o}は成功であり、その出力は{s}である" := o = Outcome.success s
-reading_phrase isFailure {S : Type} (o : Outcome S) : "{o}は失敗（実行時エラー）である" := o = Outcome.failure
+  note "パイプラインを 1 回実行したときの結果。成功（結果のテーブルつき）、実行時エラーによる失敗、停止しない実行（失敗とは別の、結果の得られない実行）、のどれか。" := Outcome GoogleSql.Core.Table
+reading_phrase succeeded {S : Type} (s : S) : "{s}を出力する成功" := Flowtract.Outcome.success s
+reading_phrase failed {S : Type} : "失敗（実行時エラー）" := @Flowtract.Outcome.failure S
+reading_phrase diverged {S : Type} : "停止しない（失敗とは別に、結果が得られない）こと" := @Flowtract.Outcome.divergence S
+reading_phrase isSuccess {S : Type} (o : Flowtract.Outcome S) (s : S) : "{o}は成功であり、その出力は{s}である" := o = Flowtract.Outcome.success s
+reading_phrase isFailure {S : Type} (o : Flowtract.Outcome S) : "{o}は失敗（実行時エラー）である" := o = Flowtract.Outcome.failure
 
 /-! ## Requirements and assumptions -/
 
@@ -119,6 +127,8 @@ reading_phrase reqSchema (d : ReqDef) : "{d}の列の型" := d.schema
 reading_phrase reqCondition (d : ReqDef) : "{d}の条件" := d.post
 reading_phrase reqPost (d : ReqDef) (db : Database) (t : Table) : "{d}の条件は、{db}と{t}の組について成り立つ" := d.post db t
 reading_noun assumptionSet : "前提の参照一覧" note "前提を、名前と識別値の組で指したもののリスト。" := AssumptionSet
+reading_noun premise : "証明の対象に入る前提" note "作成者の前提、入力のスキーマ、実行環境の容量、外部の処理の契約の、どれかから来る。" := Premise
+reading_phrase premiseHolds (d : Premise) (w : RunWorld) (db : Database) : "{d}が、{w}と{db}で成り立つ" := d.holds w db
 reading_noun assumptionDef : "前提の定義" := AssumptionDef
 reading_phrase assumptionTables (d : AssumptionDef) : "{d}の対象テーブル名一覧" := d.tables
 reading_phrase assumptionAbsent (d : AssumptionDef) : "{d}が無いと述べるテーブル名一覧" := d.absent
@@ -128,7 +138,7 @@ reading_phrase assumptionHolds (d : AssumptionDef) (db : Database) : "{d}が、{
   note "前提が「存在しない」と述べるテーブルが入力に無く、前提が挙げたテーブルだけを残した入力が、前提の条件を満たすこと。" := d.holds db
 reading_noun reqLib : "定義集" note "要件の文と前提の定義を、識別値から引く表。" := ReqLib
 reading_phrase reqLookup (l : ReqLib) (d : Digest) (r : ReqDef) : "{l}には{d}の定義があり、それは{r}である" := l.req d = some r
-reading_phrase assumeLookup (l : ReqLib) (us : AssumptionSet) (ds : List AssumptionDef) :
+reading_phrase assumeLookup (l : ReqLib) (us : AssumptionSet) (ds : List Premise) :
     "{l}には{us}のどれについても定義があり、順に並べると{ds}である" := us.map l.assume = ds.map some
 
 /-! ## Declared input tables -/
@@ -136,9 +146,5 @@ reading_phrase assumeLookup (l : ReqLib) (us : AssumptionSet) (ds : List Assumpt
 reading_noun declaredTable : "入力テーブル宣言" := Schema.Table
 reading_phrase declaredName (t : Schema.Table) : "{t}のテーブル名" := t.table
 reading_phrase declaredColumns (t : Schema.Table) : "{t}の列一覧" := t.columns
-reading_phrase requiredPositions (t : Schema.Table) : "{t}で REQUIRED と宣言された列の位置の一覧"
-  note "位置は、値の意味を扱う列（いまは INT64 と BOOL）だけを並べた中で、0 から数える。" := t.modelRequired
-reading_phrase modelTypes (t : Schema.Table) : "{t}のうち、値を扱う列の型の一覧"
-  note "値の意味を扱う列（いまは INT64 と BOOL。REPEATED の列と照合順序つきの列は除く）だけを、宣言の順に並べたもの。" := t.modelSchema
 
 end Flowtract.Words

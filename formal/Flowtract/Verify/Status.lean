@@ -595,19 +595,20 @@ theorem PresentProp.of_withoutDisplay (ref : Lean.Name → String × String) (s 
     PresentProp.of ref s.withoutDisplay r.withoutDisplay c.withoutDisplay p =
       PresentProp.of ref s r c p := rfl
 
-/-- 意味: 実行がすべての命題に置くスキーマの前提（名前が `schema:` で始まる。`Verify.schemaRef`）か。 -/
-def schemaPremise (a : String × String) : Bool := a.1.startsWith "schema:"
+/-- 意味: 作成者が書いたのではなく、実行がすべての命題に置く前提（`Verify.Model.premiseRefs`）か。スキーマ、外部の処理の契約、実行環境の容量で、
+名前は `schema:`、`contract:`、`environment:` で始まる。 -/
+def runPremise (a : String × String) : Bool := ["schema:", "contract:", "environment:"].any fun s => a.1.startsWith s
 
 /-- **Whether the assumptions a saved result records are the present ones**: the recorded
-list is some schema premises followed by exactly the present assumptions (names and digests,
+list is some premises of the run itself followed by exactly the present assumptions (names and digests,
 in order), and every present digest could be computed.
 
-意味: 記録された前提が、現在の前提と同じか。記録された並びが、スキーマの前提に続いて、現在の前提
+意味: 記録された前提が、現在の前提と同じか。記録された並びが、実行そのものの前提（`runPremise`）に続いて、現在の前提
 （名前と識別値、順序どおり）とちょうど同じで、現在の識別値がすべて求められていること。 -/
 def assumptionsMatch (stated present : List (String × String)) : Bool :=
   let k := stated.length - present.length
   decide (present.length ≤ stated.length) && stated.drop k == present &&
-    (stated.take k).all schemaPremise && present.all (·.2 != "")
+    (stated.take k).all runPremise && present.all (·.2 != "")
 
 /-- **Whether the statement recorded is the present one**: the same name and the same digest, which
 could be computed; or on neither side a statement of the author (normal execution).
@@ -1346,6 +1347,7 @@ def kindShort : Saved.Kind → String
   | .otherFiles => "the files of the Lean project that are not Lean sources"
   | .specification => "the requirements (the specification)"
   | .schemas => "the declared schemas of the input tables"
+  | .contracts => "the declared contracts of external processing"
   | .implementation => "the implementation (the compiled SQL of the target and its dependencies)"
   | .proofs => "the proofs"
   | .projectSemantics => "the Flowtract semantics the project is built against"
@@ -1387,6 +1389,7 @@ def kindShortJa : Saved.Kind → String
   | .otherFiles => "Lean のプロジェクトの、Lean のソースでないファイル"
   | .specification => "要件（仕様）"
   | .schemas => "入力テーブルの宣言されたスキーマ"
+  | .contracts => "外部の処理の、宣言された契約"
   | .implementation => "実装（対象と依存のコンパイル済みの SQL）"
   | .proofs => "証明"
   | .projectSemantics => "プロジェクトがビルドされた Flowtract の意味論"
@@ -1740,6 +1743,16 @@ def Headline.textJa : Headline → String
   | .needsReverification => "再検証が必要です。保存された検証結果は、現在の検証対象と一致しません。"
   | .cannotBeConfirmed => "検証結果の有効性を確認できません。現在の検証対象との照合に必要な情報が不足しています。"
 
+/-- **The headline with the contracts the saved results rest on.** "All proved" is never said without them.
+
+意味: 最初に示す結論の文に、結果が頼る外部の処理の契約を添えたもの。すべて証明済みという結論を、契約に頼るときに無条件の
+ものとしては言わない。ほかの結論は変わらない。 -/
+def Headline.textWith (contracts : List String) : Headline → String
+  | .allProved =>
+    if contracts = [] then Headline.allProved.textJa
+    else "形式化されたすべての条件を、外部の処理の契約のもとで証明済み（契約: " ++ "、".intercalate contracts ++ "）"
+  | h => h.textJa
+
 /-- 意味: 保存した文書が記録する、検証が成立したかどうか（項目が無ければ、成立していない）。 -/
 def establishedIn (content : Json) : Bool :=
   match content.get? "established" with
@@ -1792,9 +1805,12 @@ def targetJson (file : String) (t : TargetStates) (saved current : Saved.Identit
     | _ => .normal
   let (rs, n) := statesJson t.target uses t.states
   let present := t.correspondence = .corresponds
+  let contracts := (Saved.contractsIn content).getD []
   let first := headline t.correspondence (establishedIn content) (columnsIn content) t.states
   .obj [("target", .str t.target), ("file", .str file),
-    ("headline", .str first.name), ("headlineJa", .str first.textJa),
+    ("headline", .str first.name), ("headlineJa", .str (first.textWith contracts)),
+    -- the contracts of external processing the saved results rest on
+    ("contracts", strs contracts),
     -- the conditions of the author's requirements by mark; null without present states
     ("breakdown", if present then
         match t.states with

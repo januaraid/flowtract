@@ -1,0 +1,435 @@
+import Flowtract.GoogleSql.Core.Fn
+
+/-!
+# Flowtract.GoogleSql.Core.Contract — external calls and what a project declares about them
+
+A function without a rigorous meaning in Flowtract (`Core.Fn`) — a machine learning or AI
+function, a remote function, a user-defined function — is an **external call**. What it returns
+is not defined here but is part of the run: `World.ext` gives, for every call, an outcome. A
+call is identified by its place (`Site`: node, place in the plan, number of the row, group or
+partition), the callee and its arguments (`Args`). So by itself nothing is known: two calls
+with equal arguments may give different results, and any call may fail.
+
+A project may **declare** a contract (`Contract`): the types of the call, and clauses that say
+what is known. A goal speaks about every world that conforms to the declared contracts
+(`World.Conforms`). What a contract does not say is not available to a proof.
+
+**One shape for every form.** The arguments of a call are constants and a table, the result is
+a table:
+
+* scalar function: one row of arguments, one row with one value;
+* aggregate function: the argument rows of a group, one row with one value;
+* window function: the argument rows of a partition in their order, one value per row;
+* table function computed row by row: one input row, the new columns of its output rows;
+* table function in general: the input table, the output table.
+
+**A contract that nothing can satisfy, or two contracts for one callee that contradict each
+other,** make every goal true, and nothing in a goal shows it. So a proof of the goal is not an
+established verification: `Closure.Established` also requires that every contract is
+`Contract.Realizable` and that the callees are distinct (`Decls.Sound`), and one world and input
+that meet all premises together. `World.exists_conforming` proves that contracts declared so have
+a conforming world.
+
+Flowtract adds no contract by itself. That a contract is true of the real function is never
+proved here: it has to be confirmed outside.
+-/
+
+namespace Flowtract.GoogleSql.Core
+
+/-- 意味: 外部呼び出しの相手。関数の名前と、モデルを引数に取る関数ではそのモデルの名前。
+
+例: `ML.PREDICT` をモデル `ml.churn` で呼ぶなら `⟨"ML.PREDICT", some "ml.churn"⟩`。 -/
+structure Callee where
+  fn : String
+  model : Option String := none
+  deriving DecidableEq, Repr
+
+/-- 意味: 実行の中で外部呼び出しが起こる場所。ノードの名前と、実行計画の中の位置（行・グループ・区画の番号を
+含む）。 -/
+structure Site where
+  node : String
+  place : List Nat
+  deriving DecidableEq, Repr
+
+def Site.at (s : Site) (i : Nat) : Site := { s with place := i :: s.place }
+
+/-- 意味: 外部呼び出しの引数。定数の引数（オプションなど）と、引数の行の並び。 -/
+structure Args where
+  consts : Row
+  rows : Table
+  deriving DecidableEq
+
+/-- **A world**: what a run does not determine by itself — the environment and the outcome of
+every external call.
+
+意味: 実行の環境と、すべての外部呼び出しの結果。どの呼び出しがどう答えるかは、場所ごとに自由である。 -/
+structure World where
+  env : Env
+  ext : Site → Callee → Args → Except Err Table
+
+/-! ## Declarations -/
+
+/-- 意味: 外部呼び出しの形と型。`rowwise` は、入力の行ごとに出力の行を返す表関数で、`out` は入力の列に加わる
+列。`table` は、入力のテーブル全体から出力のテーブルを返す表関数。 -/
+inductive Form where
+  | scalar (params : List SqlType) (ret : SqlType)
+  | aggregate (params : List SqlType) (ret : SqlType)
+  | window (params : List SqlType) (ret : SqlType)
+  | rowwise (input : List SqlType) (out : List (String × SqlType))
+  | table (input : List SqlType) (out : List (String × SqlType))
+  deriving DecidableEq, Repr
+
+namespace Form
+
+/-- The types of an argument row. -/
+def input : Form → List SqlType
+  | scalar ps _ | aggregate ps _ | window ps _ => ps
+  | rowwise i _ | table i _ => i
+
+/-- The types of a result row. -/
+def output : Form → List SqlType
+  | scalar _ t | aggregate _ t | window _ t => [t]
+  | rowwise _ o | table _ o => o.map (·.2)
+
+/-- One call has exactly one argument row. -/
+def oneRow : Form → Bool
+  | scalar .. | rowwise .. => true
+  | _ => false
+
+/-- The order of the argument rows matters. -/
+def ordered : Form → Bool
+  | window .. => true
+  | _ => false
+
+end Form
+
+/-- Where equal arguments give equal results.
+
+意味: 引数が同じなら結果も同じだと言える範囲。1 つの文（ノード）の中か、1 回の実行の全体か。別の実行との間は、
+どちらでも言わない。 -/
+inductive Scope where
+  | statement
+  | run
+  deriving DecidableEq, Repr
+
+def Scope.Covers : Scope → Site → Site → Prop
+  | .statement, a, b => a.node = b.node
+  | .run, _, _ => True
+
+/-- The clause "same result for equal arguments". `columns`: the positions of the argument
+columns that decide it (none: all of them). -/
+structure Same where
+  scope : Scope
+  columns : Option (List Nat) := none
+  deriving DecidableEq, Repr
+
+/-- 意味: 結果の行数の範囲。`max` が無ければ上限は無い。 -/
+structure RowCount where
+  min : Nat := 0
+  max : Option Nat := none
+  deriving DecidableEq, Repr
+
+def RowCount.has (n : RowCount) (k : Nat) : Prop := n.min ≤ k ∧ ∀ m, n.max = some m → k ≤ m
+
+/-- **A contract**: what a project declares about an external call. Only the types are
+required. Every other clause has a default that says nothing.
+
+意味: 外部呼び出しについて、プロジェクトが宣言する契約。型のほかは、書かなければ何も約束しない。
+
+* `inputs` — 入力の表の列の名前。`form` の入力の型と同じ順に並べる。表を受け取る関数は列を名前で読むので、変換は、呼び出しに渡す表の
+  列の名前と順序がこれと一致することを確かめる。同じ型の 2 つの列が入れ替わったまま、契約が別の列について読まれることを防ぐ。中核の
+  意味には影響しない。
+* `rows` — 表関数の、1 回の呼び出しが返す行数の範囲。
+* `same` — 引数が同じなら結果も同じこと。書かなければ、同じ引数でも結果は変わりうる。
+* `allows` — 引数に対して返りうる結果。書かなければ、型の合うどんな値も（NULL も）返りうる。
+* `fails` — 失敗しうる引数。書かなければ、どの引数でも失敗しうる。 -/
+structure Contract where
+  callee : Callee
+  form : Form
+  consts : List SqlType := []
+  inputs : List String := []
+  rows : RowCount := {}
+  same : Option Same := none
+  allows : Args → Table → Prop := fun _ _ => True
+  fails : Args → Prop := fun _ => True
+
+namespace Contract
+
+/-- The arguments have the declared types. The analyzer resolves the call; that the
+declaration agrees with it is checked by the product.
+
+意味: 引数が、宣言した型と形に合っている。 -/
+def TypedArgs (c : Contract) (a : Args) : Prop :=
+  a.consts.Typed c.consts ∧ (∀ r ∈ a.rows, r.Typed c.form.input) ∧ (c.form.oneRow = true → a.rows.length = 1)
+
+/-- The result has the declared types and number of rows.
+
+意味: 結果が、宣言した型と行数に合っている。 -/
+def Shape (c : Contract) (a : Args) (t : Table) : Prop :=
+  (∀ r ∈ t, r.Typed c.form.output) ∧
+  match c.form with
+  | .scalar .. | .aggregate .. => t.length = 1
+  | .window .. => t.length = a.rows.length
+  | .rowwise .. | .table .. => c.rows.has t.length
+
+/-- 意味: 契約が、この引数に対して許す結果。成功なら型と行数と `allows`、失敗なら `fails` を満たす。 -/
+def Permits (c : Contract) (a : Args) : Except Err Table → Prop
+  | .ok t => c.Shape a t ∧ c.allows a t
+  | .error e => e = .external ∧ c.fails a
+
+def _root_.Flowtract.GoogleSql.Core.Same.key (s : Same) (r : Row) : Row :=
+  match s.columns with
+  | none => r
+  | some is => is.map fun i => r.getD i none
+
+/-- The clause `same` speaks about these two calls. The rows of a group or of an input table
+are a bag, those of a window partition a list. -/
+def Alike (c : Contract) (s : Same) (a b : Args) : Prop :=
+  a.consts = b.consts ∧
+    if c.form.ordered then a.rows.map s.key = b.rows.map s.key else (a.rows.map s.key).Perm (b.rows.map s.key)
+
+/-- Two results count as the same: equal lists for a window, equal bags otherwise. -/
+def SameResult (c : Contract) (t u : Table) : Prop := if c.form.ordered then t = u else t.Perm u
+
+theorem alike_refl (c : Contract) (s : Same) (a : Args) : c.Alike s a a := by
+  unfold Alike; split <;> simp
+
+theorem alike_symm {c : Contract} {s : Same} {a b : Args} (h : c.Alike s a b) : c.Alike s b a := by
+  unfold Alike at *; split at h
+  · rename_i ho; simp only [ho, ↓reduceIte]; exact ⟨h.1.symm, h.2.symm⟩
+  · rename_i ho; simp only [ho]; exact ⟨h.1.symm, h.2.symm⟩
+
+theorem alike_trans {c : Contract} {s : Same} {a b d : Args} (h : c.Alike s a b) (h' : c.Alike s b d) :
+    c.Alike s a d := by
+  unfold Alike at *; split at h
+  · rename_i ho; simp only [ho, ↓reduceIte] at h' ⊢; exact ⟨h.1.trans h'.1, h.2.trans h'.2⟩
+  · rename_i ho; simp only [ho] at h' ⊢; exact ⟨h.1.trans h'.1, h.2.trans h'.2⟩
+
+theorem sameResult_refl (c : Contract) (t : Table) : c.SameResult t t := by
+  unfold SameResult; split <;> simp
+
+/-- **What a world must do to conform to a contract.**
+
+意味: 世界が契約に従うこと。型の合うどの呼び出しの結果も契約が許すもので、`same` を宣言していれば、その範囲で
+引数が同じ 2 つの呼び出しがどちらも成功したとき、結果は同じである。 -/
+structure Holds (c : Contract) (w : World) : Prop where
+  permits : ∀ s a, c.TypedArgs a → c.Permits a (w.ext s c.callee a)
+  same : ∀ k, c.same = some k → ∀ s s' a b t u, k.scope.Covers s s' → c.TypedArgs a → c.TypedArgs b →
+    c.Alike k a b → w.ext s c.callee a = .ok t → w.ext s' c.callee b = .ok u → c.SameResult t u
+
+/-- **The contract can be satisfied**: for every well-typed argument some outcome is permitted
+— and, where equal arguments must give equal results, one outcome that is permitted for all
+arguments that count as equal.
+
+意味: 契約が満たせること。型の合うどの引数にも、許される結果（値か失敗）が少なくとも 1 つある。`same` を宣言して
+いれば、同じとみなす引数のすべてに共通して許される結果がある。 -/
+def Realizable (c : Contract) : Prop :=
+  match c.same with
+  | none => ∀ a, c.TypedArgs a → ∃ o, c.Permits a o
+  | some k => ∀ a, c.TypedArgs a → ∃ o, ∀ b, c.TypedArgs b → c.Alike k a b → c.Permits b o
+
+/-- `c'` promises no more than `c`. -/
+structure Weaker (c' c : Contract) : Prop where
+  callee : c'.callee = c.callee
+  typed : ∀ a, c'.TypedArgs a → c.TypedArgs a
+  permits : ∀ a o, c'.TypedArgs a → c.Permits a o → c'.Permits a o
+  same : ∀ k, c'.same = some k → c.same = some k ∧ c'.form = c.form
+
+end Contract
+
+/-- 意味: 世界が、宣言されたすべての契約に従うこと。 -/
+def World.Conforms (w : World) (cs : List Contract) : Prop := ∀ c ∈ cs, c.Holds w
+
+/-! ## What the declarations guarantee, and what they do not -/
+
+/-- 題名: 相手ごとに 1 つの、満たせる契約だけなら、すべてに従う世界がどの実行環境にもある
+
+**Realizable contracts have a conforming world**: a goal about all conforming worlds is
+never true for want of one.
+
+**満たせる契約だけを、呼び出しの相手ごとに 1 つ宣言したなら、どの環境にも、すべての契約に従う世界がある。** -/
+theorem World.exists_conforming (env : Env) {cs : List Contract} (hn : (cs.map (·.callee)).Nodup)
+    (hr : ∀ c ∈ cs, c.Realizable) : ∃ w : World, w.env = env ∧ w.Conforms cs := by
+  classical
+  -- one outcome per contract and class of arguments
+  have pick : ∀ c ∈ cs, ∃ f : Args → Except Err Table, (∀ a, c.TypedArgs a → c.Permits a (f a)) ∧
+      ∀ k, c.same = some k → ∀ a b, c.TypedArgs a → c.TypedArgs b → c.Alike k a b → f a = f b := by
+    intro c hc
+    have h := hr c hc
+    unfold Contract.Realizable at h
+    cases hs : c.same with
+    | none =>
+      simp only [hs] at h
+      refine ⟨fun a => if ha : c.TypedArgs a then (h a ha).choose else .error .external, fun a ha => ?_, nofun⟩
+      simp only [ha, ↓reduceDIte]; exact (h a ha).choose_spec
+    | some k =>
+      simp only [hs] at h
+      -- the outcomes that suit a whole class; equal for the members of a class
+      let good : Args → Except Err Table → Prop := fun a o => ∀ b, c.TypedArgs b → c.Alike k a b → c.Permits b o
+      refine ⟨fun a => if ha : ∃ o, good a o then ha.choose else .error .external, fun a ha => ?_, ?_⟩
+      · have : ∃ o, good a o := h a ha
+        simp only [this, ↓reduceDIte]
+        exact this.choose_spec a ha (c.alike_refl k a)
+      · rintro k' hk a b ha hb hab
+        cases hk
+        have : good a = good b := by
+          funext o
+          exact propext ⟨fun h b' hb' h' => h b' hb' (Contract.alike_trans hab h'),
+            fun h b' hb' h' => h b' hb' (Contract.alike_trans (Contract.alike_symm hab) h')⟩
+        simp only [this]
+  let f : Contract → Args → Except Err Table := fun c =>
+    if hc : c ∈ cs then (pick c hc).choose else fun _ => .error .external
+  have hf : ∀ c ∈ cs, (∀ a, c.TypedArgs a → c.Permits a (f c a)) ∧
+      ∀ k, c.same = some k → ∀ a b, c.TypedArgs a → c.TypedArgs b → c.Alike k a b → f c a = f c b := by
+    intro c hc
+    simp only [f, hc, ↓reduceDIte]
+    exact (pick c hc).choose_spec
+  refine ⟨⟨env, fun _ g a => match cs.find? (fun c => c.callee = g) with
+    | some c => f c a
+    | none => .error .external⟩, rfl, fun c hc => ?_⟩
+  have hfind : cs.find? (fun d => d.callee = c.callee) = some c := by
+    clear hf f pick hr
+    induction cs with
+    | nil => cases hc
+    | cons d ds ih =>
+      simp only [List.map_cons, List.nodup_cons] at hn
+      rcases List.mem_cons.1 hc with rfl | hc
+      · simp
+      · have : d.callee ≠ c.callee := fun h => hn.1 (h ▸ List.mem_map_of_mem hc)
+        simp [this, ih hn.2 hc]
+  constructor
+  · intro s a ha; simp only [hfind]; exact (hf c hc).1 a ha
+  · intro k hk s s' a b t u _ ha hb hab ht hu
+    simp only [hfind] at ht hu
+    rw [(hf c hc).2 k hk a b ha hb hab, hu] at ht
+    cases ht; exact c.sameResult_refl _
+
+/-- The world with another outcome of one call. -/
+def World.answer (w : World) (s : Site) (g : Callee) (a : Args) (o : Except Err Table) : World :=
+  { w with ext := fun s' g' a' => if s' = s ∧ g' = g ∧ a' = a then o else w.ext s' g' a' }
+
+/-- 題名: 同じ引数についての約束が無い契約では、許されるどの答えも、ある 1 回の呼び出しの答えになりうる
+
+**Every permitted behaviour is covered.** Without a clause about equal arguments, any
+outcome the contract permits for a call occurs in a conforming world in which every other call
+is as before — also when a call with the same arguments elsewhere gives something else.
+
+**引数が同じなら結果も同じという約束の無い契約では、契約が許すどの結果も、ほかの呼び出しを変えずに、ある 1 回の
+呼び出しの結果になりうる。** -/
+theorem World.Conforms.answer {w : World} {cs : List Contract} (h : w.Conforms cs) {g : Callee} {a : Args}
+    {o : Except Err Table} (s : Site) (ho : ∀ c ∈ cs, c.callee = g → c.same = none ∧ (c.TypedArgs a → c.Permits a o)) :
+    (w.answer s g a o).Conforms cs := by
+  intro c hc
+  constructor
+  · intro s' a' ha
+    simp only [World.answer]
+    split
+    · rename_i he; obtain ⟨-, hg, rfl⟩ := he; exact (ho c hc hg).2 ha
+    · exact (h c hc).permits s' a' ha
+  · intro k hk s1 s2 a1 a2 t u hs h1 h2 hab ht hu
+    by_cases hg : c.callee = g
+    · rw [(ho c hc hg).1] at hk; cases hk
+    · simp only [World.answer, hg, false_and, and_false] at ht hu
+      exact (h c hc).same k hk s1 s2 a1 a2 t u hs h1 h2 hab ht hu
+
+/-- **A weaker contract only makes a goal harder**: every world of the stronger contracts is a
+world of the weaker ones, so what holds in all worlds of the weaker contracts holds in all of
+the stronger. In particular dropping a contract loses nothing but proofs.
+
+**弱い契約のもとで証明できたことは、強い契約のもとでも成り立つ。** -/
+theorem World.Conforms.weaken {w : World} {cs cs' : List Contract} (h : w.Conforms cs)
+    (hw : ∀ c' ∈ cs', ∃ c ∈ cs, c'.Weaker c) : w.Conforms cs' := by
+  intro c' hc'
+  obtain ⟨c, hc, hk⟩ := hw c' hc'
+  constructor
+  · intro s a ha
+    rw [hk.callee]; exact hk.permits a _ ha ((h c hc).permits s a (hk.typed a ha))
+  · intro k hs s1 s2 a1 a2 t u hsc h1 h2 hab ht hu
+    obtain ⟨hs', hform⟩ := hk.same k hs
+    rw [hk.callee] at ht hu
+    have := (h c hc).same k hs' s1 s2 a1 a2 t u hsc (hk.typed _ h1) (hk.typed _ h2)
+      (by simpa only [Contract.Alike, hform] using hab) ht hu
+    simpa only [Contract.SameResult, hform] using this
+
+/-- 題名: どの引数でも失敗を許す契約は、満たすことができる
+
+A contract without clauses is realizable: the declared types alone never make a goal
+vacuous. (A minimum number of rows is a clause.) -/
+theorem Contract.realizable_of_fails {c : Contract} (h : ∀ a, c.TypedArgs a → c.fails a) : c.Realizable := by
+  unfold Contract.Realizable
+  cases c.same with
+  | none => exact fun a ha => ⟨.error .external, rfl, h a ha⟩
+  | some k => exact fun a _ => ⟨.error .external, fun b hb _ => ⟨rfl, h b hb⟩⟩
+
+/-- 題名: どの引数にも許される結果を 1 つずつ示せる契約は、満たすことができる
+
+**One result for every argument.** `f a` is a permitted result of `a`, and the same for arguments
+that count as equal.
+
+**どの引数にも許される結果を 1 つ示せば、契約は満たせる。** -/
+theorem Contract.realizable_of_output {c : Contract} (f : Args → Table)
+    (h : ∀ a, c.TypedArgs a → c.Shape a (f a) ∧ c.allows a (f a))
+    (hs : ∀ k, c.same = some k → ∀ a b, c.TypedArgs a → c.TypedArgs b → c.Alike k a b → f a = f b) : c.Realizable := by
+  unfold Contract.Realizable
+  cases hk : c.same with
+  | none => exact fun a ha => ⟨.ok (f a), h a ha⟩
+  | some k => exact fun a ha => ⟨.ok (f a), fun b hb hab => hs k hk a b ha hb hab ▸ h b hb⟩
+
+/-- 題名: 結果の行ごとの約束だけの契約は、許される行を 1 つ示せれば、満たすことができる
+
+**One result row is enough** where the clause `allows` asks something of every result row by
+itself (`Clause.eachRow`), or nothing: the row is repeated as often as the form of the call needs.
+`ht` and `hn` are closed by `by decide` and `by simp`.
+
+**結果の行ごとの約束だけの契約なら、許される行を 1 つ示せばよい。**
+
+変数:
+* `c` — 契約。例: スコアは 0 以上 1 以下、行ごとに 1 行を返す
+* `r` — 許される結果の行。例: スコアが 0 の行 -/
+theorem Contract.realizable_of_row {c : Contract} (r : Row) (ht : r.Typed c.form.output)
+    (hn : ∀ m, c.rows.max = some m → c.rows.min ≤ m) (ha : ∀ a n, c.allows a (List.replicate n r)) : c.Realizable := by
+  refine c.realizable_of_output (fun a => List.replicate (match c.form with
+    | .scalar .. | .aggregate .. => 1
+    | .window .. => a.rows.length
+    | .rowwise .. | .table .. => c.rows.min) r) (fun a _ => ⟨⟨fun x hx => ?_, ?_⟩, ha _ _⟩) fun k hk a b _ _ hab => ?_
+  · rw [(List.mem_replicate.1 hx).2]; exact ht
+  · cases hf : c.form <;> simp [RowCount.has] <;> exact hn
+  · have : a.rows.length = b.rows.length := by
+      have h := hab.2
+      split at h
+      · simpa using congrArg List.length h
+      · simpa using h.length_eq
+    simp only [this]
+
+/-! ## Common clauses -/
+
+namespace Clause
+
+/-- For a scalar, aggregate or row-wise call: every result row satisfies `p`.
+
+意味: 結果のどの行も条件 `p` を満たす。 -/
+def eachRow (p : Row → Prop) : Args → Table → Prop := fun _ t => ∀ r ∈ t, p r
+
+/-- The value at position `i` is not NULL. -/
+def notNull (i : Nat) (r : Row) : Prop := ∃ d, r[i]? = some (some d)
+
+/-- The value at position `i`, if not NULL, is a FLOAT64 in the range (so not NaN). -/
+def floatBetween (i : Nat) (lo hi : Float.Model) (r : Row) : Prop :=
+  ∀ d, r[i]? = some (some d) → ∃ x, d = .float x ∧ lo.le x = true ∧ x.le hi = true
+
+def intBetween (i : Nat) (lo hi : Int) (r : Row) : Prop :=
+  ∀ d, r[i]? = some (some d) → ∃ x, d = .int x ∧ lo ≤ x ∧ x ≤ hi
+
+/-- The value at position `i`, if it is an array, has no NULL among its elements. A statement that stores or returns an
+array with a NULL element fails. -/
+def noNullElement (i : Nat) (r : Row) : Prop := ∀ xs, r[i]? = some (some (.arr xs)) → none ∉ xs
+
+/-- The call never fails. -/
+def never : Args → Prop := fun _ => False
+
+/-- A value at one of the positions of an argument row is NULL. -/
+def anyNull (is : List Nat) : Args → Prop := fun a => ∃ r ∈ a.rows, ∃ i ∈ is, r[i]? = some none
+
+end Clause
+
+end Flowtract.GoogleSql.Core

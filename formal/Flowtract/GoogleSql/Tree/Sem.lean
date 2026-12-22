@@ -1,0 +1,630 @@
+import Flowtract.GoogleSql.Tree.Syntax
+import Flowtract.GoogleSql.Core.Expr
+import Flowtract.GoogleSql.Core.Sort
+
+/-!
+# Flowtract.GoogleSql.Tree.Sem — what a resolved query means, stated on the analyzer's tree
+
+This is the meaning a conversion is measured against. It follows the GoogleSQL documentation scan by
+scan, on the tree as the analyzer gives it: a row assigns values to **column ids**, and everything is
+a relation ("this outcome is permitted"). It uses neither the conversion nor an operator of the core;
+shared with the core are only the values, the order and equality of two values, and the rule for the
+outcomes of AND and OR.
+
+* `Expr.Ev`, `Scan.Ev`, … are defined together, because a subquery is an expression.
+* An outcome is a result or an error. A result of a scan is a **list** of rows: its order is any
+  order where the documentation promises none, so that LIMIT, ARRAY(subquery) and ROW_NUMBER need no
+  special treatment.
+* Functions, aggregate functions, window functions and table functions are looked up in `Meaning`.
+
+**What this file does not say.**
+* A node, option or function without a rule here has *no* outcome. So a statement "every outcome of the
+  tree is one of the model" would be empty for it. `Tree.Progress` shows that a converted statement always has
+  an outcome.
+* Only the errors of the documented evaluation are here: on rows that reach an expression. An engine may
+  evaluate expressions early, on rows a condition drops afterwards, or a subquery once by itself although no row
+  asks for it. The reference for those errors is `Core.Early` (`Rel.Fault`), stated on the plan; a plan proved
+  free of failures has none of them (`Closure.Holds.no_fault`).
+-/
+
+namespace Flowtract.GoogleSql.Tree
+
+open Core (Value Datum Err SqlType)
+
+/-! ## Rows by column id -/
+
+/-- 意味: 行。列の識別番号に値を割り当てる。割り当ての無い列は `none` で、SQL の NULL（`some none`）
+とは違う。 -/
+abbrev Asn := ColId → Option Value
+
+/-- A row without columns. -/
+def Asn.empty : Asn := fun _ => none
+
+/-- 意味: 列の並びに、値を順に割り当てた行。 -/
+def Asn.of : List ColId → List Value → Asn
+  | c :: cs, v :: vs => fun i => if i = c then some v else Asn.of cs vs i
+  | _, _ => Asn.empty
+
+/-- 意味: 2 つの行を合わせた行。両方にある列は `b` の値。 -/
+def Asn.with (a b : Asn) : Asn := fun i => (b i).or (a i)
+
+/-- The columns of a row that a scan passes on. -/
+def Asn.only (cs : List ColId) (a : Asn) : Asn := fun i => if i ∈ cs then a i else none
+
+/-- The values of the given columns, if the row has all of them. -/
+def Asn.vals (a : Asn) (cs : List ColId) : Option (List Value) := cs.mapM a
+
+def Head.ids (h : Head) : List ColId := h.cols.map (·.id)
+
+/-! ## Types and constants -/
+
+/-- 意味: 定数の値。列挙型の値は SQL の値ではないので「なし」。 -/
+def Lit.value? : Lit → Option Value
+  | .null => some none
+  | .bool b => some (some (.bool b))
+  | .int i => some (some (.int i))
+  | .double b => some (some (.float (Float.Model.ofBits b)))
+  | .string s => some (some (.str s))
+  | .date d => some (some (.date d))
+  | .json t => some (some (.json t))
+  | .enum _ => none
+  | .array ls => (all ls).map fun vs => some (.arr vs)
+  | .struct ls => (all ls).map fun vs => some (.struct vs)
+where
+  all : List Lit → Option (List Value)
+    | [] => some []
+    | l :: ls => do some ((← l.value?) :: (← all ls))
+
+/-! ## Order -/
+
+/-- 意味: 並べ替えの 1 項目の下で、`a` が `b` より必ず前に来るか。NULL の位置は、指定が無ければ、
+昇順で先頭、降順で末尾。値の順は並べ替えの順で、NaN はほかの数より前。 -/
+def OrderItem.before (i : OrderItem) (a b : Value) : Bool :=
+  match a, b with
+  | none, none => false
+  | none, some _ => nullsFirst
+  | some _, none => !nullsFirst
+  | some x, some y => if i.descending then !Core.Value.le (some x) (some y) else !Core.Value.le (some y) (some x)
+where
+  nullsFirst : Bool :=
+    if i.nulls = "NULLS_FIRST" then true
+    else if i.nulls = "NULLS_LAST" then false
+    else !i.descending
+
+/-- 意味: 行 `a` が、並べ替えの項目の並びの下で、`b` より必ず前に来ること。 -/
+def Before (o : Asn) : List OrderItem → Asn → Asn → Prop
+  | [], _, _ => False
+  | i :: is, a, b => ∃ x y, get i a = some x ∧ get i b = some y ∧
+      (i.before x y = true ∨ (i.before x y = false ∧ i.before y x = false ∧ Before o is a b))
+where
+  get (i : OrderItem) (r : Asn) : Option Value := if i.correlated then o i.col.id else r i.col.id
+
+/-- 意味: `l'` は、`l` の行を並べ替えたもので、必ず前に来る行が後ろに置かれていない。同順位の行の順は
+決まらない。項目が無ければ、任意の並べ替え。 -/
+def Arranged (o : Asn) (items : List OrderItem) (l l' : List Asn) : Prop :=
+  l'.Perm l ∧ l'.Pairwise fun a b => ¬ Before o items b a
+
+/-- 意味: 走査が行を渡す順。順序に意味があると解析器が述べる走査だけが、計算した順を保つ。 -/
+def Delivered (h : Head) (l l' : List Asn) : Prop :=
+  if h.ordered then l' = l.map (Asn.only h.ids) else l'.Perm (l.map (Asn.only h.ids))
+
+/-! ## Functions -/
+
+/-- 意味: テーブル関数に渡る引数の値。表は、渡す列の値の並びの集まり。 -/
+inductive ArgVal where
+  | scalar (v : Value)
+  | relation (rows : List (List Value))
+  | model (name : String) (id : Int)
+
+/-- 意味: 関数の意味。どれも「この引数に対して、この結果が許される」という関係。
+
+* `scalar` — 行ごとの関数。`SAFE.` の付いた呼び出しは `fn.safe` で分かる。2 つ目は、日付の部分（YEAR など）のように、
+  値ではなく関数の働きを選ぶ引数の番号。
+* `form` — 行ごとの関数のうち、引数のどれかがエラーでも、ほかの引数だけで結果が決まりうるもの。引数の値ではなく、引数の
+  結果（値かエラー）の並びを受け取る。`scalar` の結果に加えて許される結果を述べる。
+* `cast` — 型変換。
+* `agg` — 集約関数。引数の値の並びを、行の並びとして受け取る。
+* `win` — 窓関数（番号付けや前後の行）。区画の行の引数の並びを受け取り、行ごとの値の並びを返す。
+* `tvf` — テーブル関数。名前と、シグネチャの番号で決まる。 -/
+structure Meaning where
+  scalar : Fn → List Int → Ty → List Value → Except Err Value → Prop
+  form : Fn → List Int → List (Except Err Value) → Except Err Value → Prop
+  cast : Ty → Ty → Bool → Value → Except Err Value → Prop
+  agg : Fn → Ty → List (List Value) → Except Err Value → Prop
+  win : Fn → Ty → List (List Value) → Except Err (List Value) → Prop
+  tvf : String → Int → List ArgVal → Except Err (List (List Value)) → Prop
+
+/-- 意味: 日付の部分などの列挙型の定数の番号。SQL の値ではない引数で、関数の働きを選ぶ。 -/
+def partOf : Expr → Option Int
+  | .lit _ (.enum n) _ _ => some n
+  | _ => none
+
+/-- The arguments that are values. -/
+def valueArgs (as : List Expr) : List Expr := as.filter fun a => (partOf a).isNone
+
+/-- 意味: `x IN (値の並び)` の値。比べる値の型は、`=` で比べられる型であること（そうでない型には意味を
+定めない。変換が断る）。等しい値があれば TRUE、無くて、比べられない（NULL の）組があれば
+NULL、そのほかは FALSE。 -/
+def inValue (x : Value) (vs : List Value) : Value :=
+  let eq (v : Value) : Option Bool := do Core.eqD (← x) (← v)
+  if vs.any fun v => eq v == some true then some (.bool true)
+  else if vs.any fun v => eq v == none then none
+  else some (.bool false)
+
+/-- The value a comparison of `CASE x WHEN w` takes as a match. -/
+def sameValue (x w : Value) : Bool := (do Core.eqD (← x) (← w)) == some true
+
+/-- 意味: 窓の範囲。並んだ区画 `rows` の `i` 番目の行に対して、集約する行。ROWS は行の位置で、RANGE は
+同順位の行をまとめて数える。`offset` の付く端は ROWS だけで、数は定数。 -/
+def frameRows (peers : Nat → Nat → Prop) (unit : String) (s e : String × Option Int) (n i j : Nat) : Prop :=
+  j < n ∧ low ∧ high
+where
+  low : Prop := match s with
+    | ("UNBOUNDED_PRECEDING", none) => True
+    | ("CURRENT_ROW", none) => i ≤ j ∨ (unit = "RANGE" ∧ peers i j)
+    | ("OFFSET_PRECEDING", some k) => unit = "ROWS" ∧ (i : Int) - k ≤ j
+    | ("OFFSET_FOLLOWING", some k) => unit = "ROWS" ∧ (i : Int) + k ≤ j
+    | _ => False
+  high : Prop := match e with
+    | ("UNBOUNDED_FOLLOWING", none) => True
+    | ("CURRENT_ROW", none) => j ≤ i ∨ (unit = "RANGE" ∧ peers i j)
+    | ("OFFSET_PRECEDING", some k) => unit = "ROWS" ∧ (j : Int) ≤ i - k
+    | ("OFFSET_FOLLOWING", some k) => unit = "ROWS" ∧ (j : Int) ≤ i + k
+    | _ => False
+
+/-- 意味: 範囲が、どの行に対しても区画の全体であること。このとき、集約の値は区画に 1 つだけある（零の符号だけが違う値のように、
+MIN と MAX の答えが 1 つに決まらない場合も、行ごとに選び直すことはない）。 -/
+def WholeFrame (s e : String × Option Int) : Prop := s = ("UNBOUNDED_PRECEDING", none) ∧ e = ("UNBOUNDED_FOLLOWING", none)
+
+/-! ## Context -/
+
+/-- 意味: 表の行。宣言での列の位置から値を得る。値の意味を定めていない型の列には、値が無い（`none`）。それを読む
+問い合わせには結果が無く、変換が断る。 -/
+abbrev Stored := Nat → Option Value
+
+/-- 意味: 名前を読んだときに許される結果。保存された表なら、その内容。ビューなら、その問い合わせに許される結果のどれか。
+読むたびに別の評価である。 -/
+abbrev Tables := String → Except Err (List Stored) → Prop
+
+/-- 意味: 保存された表だけを読めるとき。 -/
+def Tables.stored (db : String → Option (List Stored)) : Tables := fun n r => ∃ t, db n = some t ∧ r = .ok t
+
+/-- 意味: 問い合わせを評価する場所。表の内容、WITH で名付けた問い合わせ（それが置かれた場所の外側の行と、
+そこから見える WITH とともに）。 -/
+inductive Ctx where
+  | mk (tables : Tables) (withs : List (String × Scan × Asn × Ctx))
+
+def Ctx.tables : Ctx → Tables
+  | .mk t _ => t
+def Ctx.withs : Ctx → List (String × Scan × Asn × Ctx)
+  | .mk _ w => w
+def Ctx.add (c : Ctx) (n : String) (s : Scan) (o : Asn) : Ctx := .mk c.tables ((n, s, o, c) :: c.withs)
+/-- Every entry sees the entries before it. -/
+def Ctx.addAll (c : Ctx) (o : Asn) (es : List (String × Scan)) : Ctx :=
+  es.foldl (fun c e => c.add e.1 e.2 o) c
+
+/-- The special forms: calls whose arguments are not all evaluated. -/
+def isAnd (f : Fn) : Prop := f.name = "GoogleSQL:$and"
+def isOr (f : Fn) : Prop := f.name = "GoogleSQL:$or"
+def lazyNames : List String :=
+  ["GoogleSQL:$and", "GoogleSQL:$or", "GoogleSQL:if", "GoogleSQL:ifnull", "GoogleSQL:coalesce",
+    "GoogleSQL:$case_no_value", "GoogleSQL:$case_with_value"]
+
+/-- The rows an aggregate function reads, after DISTINCT and IGNORE NULLS. `d` is some list of the
+different rows. -/
+def ReadBy (distinct : Bool) (nulls : String) (rows used : List (List Value)) : Prop :=
+  ∃ d, (if distinct then d.Nodup ∧ ∀ r, r ∈ d ↔ r ∈ rows else d = rows) ∧
+    used = if nulls = "IGNORE_NULLS" then d.filter fun r => (r.headD none).isSome else d
+
+/-! ## Parts of the rules that evaluate nothing -/
+
+/-- 意味: サブクエリに渡る列の値からなる行。 -/
+def Params (o r : Asn) (ps : List (Col × Bool)) (p : Asn) : Prop :=
+  ∃ vs, ps.mapM (fun c => if c.2 then o c.1.id else r c.1.id) = some vs ∧ p = .of (ps.map (·.1.id)) vs
+
+/-- 意味: 配列の要素の並び。NULL の配列には要素が無い。 -/
+def elements : Value → List Value
+  | some (.arr vs) => vs
+  | _ => []
+
+/-- A row of NULLs in the columns of a scan. -/
+def nullRow (h : Head) : Asn := .of h.ids (h.ids.map fun _ => none)
+
+/-- 意味: LIMIT と OFFSET の数。書かれていなければ「なし」。0 以上の定数だけに意味がある。 -/
+def CountOf : Option Expr → Option Nat → Prop
+  | none, n => n = none
+  | some (.lit _ (.int k) _ _), n => 0 ≤ k ∧ n = some k.toNat
+  | some _, _ => False
+
+/-- The end of a frame as a kind and a constant. -/
+def BoundNum : Bound → String × Option Int → Prop
+  | .mk k none, b => b = (k, none)
+  | .mk k (some (.lit _ (.int n) _ _)), b => 0 ≤ n ∧ b = (k, some n)
+  | .mk _ (some _), _ => False
+
+/-- Two rows of a partition that the order does not tell apart. -/
+def Peers (o : Asn) (is : List OrderItem) (part : List Asn) (i j : Nat) : Prop :=
+  ∃ a b, part[i]? = some a ∧ part[j]? = some b ∧ ¬ Before o is a b ∧ ¬ Before o is b a
+
+/-- 意味: 行を、区画の列の値が等しいものどうしにまとめ、それぞれを並べたもの。NULL どうしは同じ区画。
+区画の指定が無ければ、すべての行が 1 つの区画。 -/
+def Partitioned (o : Asn) (by_ : List (Col × Bool)) (is : List OrderItem) (l : List Asn)
+    (parts : List (List Asn)) : Prop :=
+  let key (r : Asn) := by_.map fun c => if c.2 then o c.1.id else r c.1.id
+  parts.flatten.Perm l ∧
+  (∀ p ∈ parts, p ≠ [] ∧ (∀ a ∈ p, ∀ b ∈ p, key a = key b) ∧ Arranged o is p p) ∧
+  parts.Pairwise fun p q => ∀ a ∈ p, ∀ b ∈ q, key a ≠ key b
+
+/-- The functions of a group, each with its partition and order. -/
+def WinGroup.flat : WinGroup → List (List (Col × Bool) × List OrderItem × Col × Win)
+  | .mk p is fs => fs.map fun f => (p.getD [], is.getD [], f)
+
+/-- The scans a scan reads directly. -/
+def Scan.inputs : Scan → List Scan
+  | .filter _ i _ | .project _ _ i | .aggregate _ i _ _ | .analytic _ i _ | .orderBy _ i _
+  | .limit _ i _ _ => [i]
+  | .join _ _ l r _ _ => [l, r]
+  | .array _ (some i) .. => [i]
+  | _ => []
+
+/-! ## The meaning -/
+
+variable (M : Meaning)
+
+mutual
+
+/-- 意味: 外側の行 `o` と行 `r` の下で、式の評価に許される結果（値かエラー）。 -/
+inductive Expr.Ev : Ctx → Asn → Asn → Expr → Except Err Value → Prop
+  | lit {x o r t l e f v} : l.value? = some v → Expr.Ev x o r (.lit t l e f) (.ok v)
+  | col {x o r c v} : r c.id = some v → Expr.Ev x o r (.col c false) (.ok v)
+  | outer {x o r c v} : o c.id = some v → Expr.Ev x o r (.col c true) (.ok v)
+  /-- An ordinary function: all arguments, then the function. -/
+  | call {x o r f t as vs res} : f.name ∉ lazyNames → Exprs.Ev x o r (valueArgs as) (.ok vs) →
+      M.scalar f (as.filterMap partOf) t vs res →
+      Expr.Ev x o r (.call f t as) res
+  | callErr {x o r f t as e} : f.name ∉ lazyNames → Exprs.Ev x o r (valueArgs as) (.error e) →
+      Expr.Ev x o r (.call f t as) (.error e)
+  /-- A function defined by others, on the outcomes of all arguments. -/
+  | callForm {x o r f t as rs res} : f.name ∉ lazyNames → Operands.Ev x o r (valueArgs as) rs →
+      M.form f (as.filterMap partOf) rs res → Expr.Ev x o r (.call f t as) res
+  /-- AND and OR on the outcomes of all operands. -/
+  | conn {x o r f t as rs res abs} : (isAnd f ∧ abs = false) ∨ (isOr f ∧ abs = true) →
+      Operands.Ev x o r as rs → Core.OutN abs rs res → Expr.Ev x o r (.call f t as) res
+  /-- An operand that is no BOOL: not possible in SQL the analyzer accepts, but said here, so that no form is left without an outcome. -/
+  | connBad {x o r f t as rs v} : isAnd f ∨ isOr f → Operands.Ev x o r as rs → .ok v ∈ rs → v.isBoolish = false →
+      Expr.Ev x o r (.call f t as) (.error .typeMismatch)
+  | ifTrue {x o r f t c a b res} : f.name = "GoogleSQL:if" → Expr.Ev x o r c (.ok (some (.bool true))) →
+      Expr.Ev x o r a res → Expr.Ev x o r (.call f t [c, a, b]) res
+  | ifElse {x o r f t c a b v res} : f.name = "GoogleSQL:if" → Expr.Ev x o r c (.ok v) →
+      v ≠ some (.bool true) → Expr.Ev x o r b res → Expr.Ev x o r (.call f t [c, a, b]) res
+  | ifErr {x o r f t c a b e} : f.name = "GoogleSQL:if" → Expr.Ev x o r c (.error e) →
+      Expr.Ev x o r (.call f t [c, a, b]) (.error e)
+  /-- A condition that is no BOOL: as for `connBad`. -/
+  | ifBad {x o r f t c a b v} : f.name = "GoogleSQL:if" → Expr.Ev x o r c (.ok v) → v.isBoolish = false →
+      Expr.Ev x o r (.call f t [c, a, b]) (.error .typeMismatch)
+  /-- COALESCE and IFNULL: the first operand that is not NULL; the later ones are not evaluated. -/
+  | first {x o r f t as res} : f.name = "GoogleSQL:coalesce" ∨ f.name = "GoogleSQL:ifnull" →
+      FirstNonNull.Ev x o r as res → Expr.Ev x o r (.call f t as) res
+  | caseNo {x o r f t as res} : f.name = "GoogleSQL:$case_no_value" →
+      Case.Ev x o r (some (.bool true)) as res → Expr.Ev x o r (.call f t as) res
+  | caseWith {x o r f t a as v res} : f.name = "GoogleSQL:$case_with_value" → Expr.Ev x o r a (.ok v) →
+      Case.Ev x o r v as res → Expr.Ev x o r (.call f t (a :: as)) res
+  | caseErr {x o r f t a as e} : f.name = "GoogleSQL:$case_with_value" → Expr.Ev x o r a (.error e) →
+      Expr.Ev x o r (.call f t (a :: as)) (.error e)
+  | cast {x o r t a s v res} : Expr.Ev x o r a (.ok v) → M.cast a.type t s v res →
+      Expr.Ev x o r (.cast t a s) res
+  /-- SAFE_CAST hides an error of the conversion, not one of its operand. -/
+  | castErr {x o r t a s e} : Expr.Ev x o r a (.error e) → Expr.Ev x o r (.cast t a s) (.error e)
+  | makeStruct {x o r t as vs} : Exprs.Ev x o r as (.ok vs) →
+      Expr.Ev x o r (.makeStruct t as) (.ok (some (.struct vs)))
+  | makeErr {x o r t as e} : Exprs.Ev x o r as (.error e) → Expr.Ev x o r (.makeStruct t as) (.error e)
+  | getField {x o r t a i xs v} : Expr.Ev x o r a (.ok (some (.struct xs))) → xs[i]? = some v →
+      Expr.Ev x o r (.getField t a i) (.ok v)
+  | getNull {x o r t a i} : Expr.Ev x o r a (.ok none) → Expr.Ev x o r (.getField t a i) (.ok none)
+  /-- No STRUCT, or one without that field: as for `connBad`. -/
+  | getBad {x o r t a i d} : Expr.Ev x o r a (.ok (some d)) → (∀ xs, d = .struct xs → xs[i]? = none) →
+      Expr.Ev x o r (.getField t a i) (.error .typeMismatch)
+  | getErr {x o r t a i e} : Expr.Ev x o r a (.error e) → Expr.Ev x o r (.getField t a i) (.error e)
+  /-- The subquery sees the columns handed to it, and no other of the rows around it. -/
+  | exists {x o r t ps s l p} : Params o r ps p → Scan.Ev x p s (.ok l) →
+      Expr.Ev x o r (.subquery t "EXISTS" ps none s) (.ok (some (.bool !l.isEmpty)))
+  | scalarNone {x o r t ps s p} : Params o r ps p → Scan.Ev x p s (.ok []) →
+      Expr.Ev x o r (.subquery t "SCALAR" ps none s) (.ok none)
+  | scalarOne {x o r t ps s p a v} : Params o r ps p → Scan.Ev x p s (.ok [a]) →
+      a.vals s.head.ids = some [v] → Expr.Ev x o r (.subquery t "SCALAR" ps none s) (.ok v)
+  | scalarMany {x o r t ps s p a b l} : Params o r ps p → Scan.Ev x p s (.ok (a :: b :: l)) →
+      Expr.Ev x o r (.subquery t "SCALAR" ps none s) (.error .manyRows)
+  | array {x o r t ps s p l vs} : Params o r ps p → Scan.Ev x p s (.ok l) →
+      l.mapM (Asn.vals · s.head.ids) = some (vs.map fun v => [v]) →
+      Expr.Ev x o r (.subquery t "ARRAY" ps none s) (.ok (some (.arr vs)))
+  | in {x o r t ps a s p l v vs} : Expr.Ev x o r a (.ok v) → Params o r ps p → Scan.Ev x p s (.ok l) →
+      l.mapM (Asn.vals · s.head.ids) = some (vs.map fun v => [v]) →
+      Expr.Ev x o r (.subquery t "IN" ps (some a) s) (.ok (inValue v vs))
+  | inErr {x o r t ps a s e} : Expr.Ev x o r a (.error e) →
+      Expr.Ev x o r (.subquery t "IN" ps (some a) s) (.error e)
+  | subErr {x o r t k ps i s p e} : Params o r ps p → Scan.Ev x p s (.error e) →
+      Expr.Ev x o r (.subquery t k ps i s) (.error e)
+
+/-- 意味: 式の並びの値の並び。どれかがエラーなら、そのエラー。 -/
+inductive Exprs.Ev : Ctx → Asn → Asn → List Expr → Except Err (List Value) → Prop
+  | nil {x o r} : Exprs.Ev x o r [] (.ok [])
+  | cons {x o r a as v vs} : Expr.Ev x o r a (.ok v) → Exprs.Ev x o r as (.ok vs) →
+      Exprs.Ev x o r (a :: as) (.ok (v :: vs))
+  | err {x o r as a e} : a ∈ as → Expr.Ev x o r a (.error e) → Exprs.Ev x o r as (.error e)
+
+/-- The outcomes of the operands of AND and OR, each on its own. -/
+inductive Operands.Ev : Ctx → Asn → Asn → List Expr → List (Except Err Value) → Prop
+  | nil {x o r} : Operands.Ev x o r [] []
+  | cons {x o r a as v vs} : Expr.Ev x o r a v → Operands.Ev x o r as vs → Operands.Ev x o r (a :: as) (v :: vs)
+
+/-- 意味: 最初の、NULL でない値。 -/
+inductive FirstNonNull.Ev : Ctx → Asn → Asn → List Expr → Except Err Value → Prop
+  | nil {x o r} : FirstNonNull.Ev x o r [] (.ok none)
+  | found {x o r a as d} : Expr.Ev x o r a (.ok (some d)) → FirstNonNull.Ev x o r (a :: as) (.ok (some d))
+  | next {x o r a as res} : Expr.Ev x o r a (.ok none) → FirstNonNull.Ev x o r as res →
+      FirstNonNull.Ev x o r (a :: as) res
+  | err {x o r a as e} : Expr.Ev x o r a (.error e) → FirstNonNull.Ev x o r (a :: as) (.error e)
+
+/-- 意味: CASE の枝。比べる値 `v`（値の無い CASE では TRUE）と等しい最初の WHEN の値。引数は、WHEN と
+THEN が交互に並び、最後が ELSE。 -/
+inductive Case.Ev : Ctx → Asn → Asn → Value → List Expr → Except Err Value → Prop
+  | else {x o r v a res} : Expr.Ev x o r a res → Case.Ev x o r v [a] res
+  | hit {x o r v w a rest u res} : Expr.Ev x o r w (.ok u) → sameValue v u = true → Expr.Ev x o r a res →
+      Case.Ev x o r v (w :: a :: rest) res
+  | miss {x o r v w a rest u res} : Expr.Ev x o r w (.ok u) → sameValue v u = false → Case.Ev x o r v rest res →
+      Case.Ev x o r v (w :: a :: rest) res
+  | err {x o r v w a rest e} : Expr.Ev x o r w (.error e) → Case.Ev x o r v (w :: a :: rest) (.error e)
+  /-- Two values that cannot be compared: as for `connBad`. -/
+  | bad {x o r v w a rest u e} : Expr.Ev x o r w (.ok u) → Core.cmp Core.eqD [v, u] = .error e →
+      Case.Ev x o r v (w :: a :: rest) (.error e)
+
+/-- 意味: 行ごとに計算した列を足す。 -/
+inductive Computed.Ev : Ctx → Asn → List (Col × Expr) → List Asn → Except Err (List Asn) → Prop
+  | nil {x o cs} : Computed.Ev x o cs [] (.ok [])
+  | cons {x o cs r rs vs l} : Exprs.Ev x o r (cs.map (·.2)) (.ok vs) → Computed.Ev x o cs rs (.ok l) →
+      Computed.Ev x o cs (r :: rs) (.ok (r.with (.of (cs.map (·.1.id)) vs) :: l))
+  | err {x o cs rs r e} : r ∈ rs → Exprs.Ev x o r (cs.map (·.2)) (.error e) → Computed.Ev x o cs rs (.error e)
+
+/-- 意味: 条件が TRUE になる行だけを、順に残す。FALSE と NULL の行は落とす。条件が無ければすべて残す。 -/
+inductive Keep.Ev : Ctx → Asn → Option Expr → List Asn → Except Err (List Asn) → Prop
+  | all {x o l} : Keep.Ev x o none l (.ok l)
+  | nil {x o p} : Keep.Ev x o (some p) [] (.ok [])
+  | yes {x o p r rs l} : Expr.Ev x o r p (.ok (some (.bool true))) → Keep.Ev x o (some p) rs (.ok l) →
+      Keep.Ev x o (some p) (r :: rs) (.ok (r :: l))
+  | no {x o p r rs l v} : Expr.Ev x o r p (.ok v) → v ≠ some (.bool true) → Keep.Ev x o (some p) rs (.ok l) →
+      Keep.Ev x o (some p) (r :: rs) (.ok l)
+  | err {x o p r rs e} : r ∈ rs → Expr.Ev x o r p (.error e) → Keep.Ev x o (some p) rs (.error e)
+
+/-- The values of the arguments of a function on each of the rows. -/
+inductive ArgRows.Ev : Ctx → Asn → List Expr → List Asn → Except Err (List (List Value)) → Prop
+  | nil {x o as} : ArgRows.Ev x o as [] (.ok [])
+  | cons {x o as r rs v vs} : Exprs.Ev x o r as (.ok v) → ArgRows.Ev x o as rs (.ok vs) →
+      ArgRows.Ev x o as (r :: rs) (.ok (v :: vs))
+  | err {x o as r rs e} : r ∈ rs → Exprs.Ev x o r as (.error e) → ArgRows.Ev x o as rs (.error e)
+
+/-- 意味: 1 つのグループの行に対する集約関数の値。ORDER BY があればその順、無ければ任意の順に行を読む。
+LIMIT は、読む行の数の上限。 -/
+inductive Agg.Ev : Ctx → Asn → Agg → List Asn → Except Err Value → Prop
+  | mk {x o f t as d n is l rows rows' vs used res} : Arranged o is rows rows' →
+      ArgRows.Ev x o as rows' (.ok vs) → ReadBy d n vs used →
+      (match l with
+        | none => M.agg f t used res
+        | some (.lit _ (.int k) _ _) => 0 ≤ k ∧ M.agg f t (used.take k.toNat) res
+        | some _ => False) →
+      Agg.Ev x o (.mk f t as d n is l) rows res
+  | err {x o f t as d n is l rows e} : ArgRows.Ev x o as rows (.error e) →
+      Agg.Ev x o (.mk f t as d n is l) rows (.error e)
+
+/-- 意味: 1 つのグループの、集約の列の値の並び。 -/
+inductive Aggs.Ev : Ctx → Asn → List (Col × Agg) → List Asn → Except Err (List Value) → Prop
+  | nil {x o rows} : Aggs.Ev x o [] rows (.ok [])
+  | cons {x o c a as rows v vs} : Agg.Ev x o a rows (.ok v) → Aggs.Ev x o as rows (.ok vs) →
+      Aggs.Ev x o ((c, a) :: as) rows (.ok (v :: vs))
+  | err {x o as c a rows e} : (c, a) ∈ as → Agg.Ev x o a rows (.error e) → Aggs.Ev x o as rows (.error e)
+
+/-- 意味: グループごとに 1 行。`keyed` は、行と、その行のキーの値の並び。`ks` は、処理するキー。 -/
+inductive Groups.Ev : Ctx → Asn → List ColId → List (Col × Agg) → (keyed : List (Asn × List Value)) →
+    (ks : List (List Value)) → Except Err (List Asn) → Prop
+  | nil {x o cs as rows} : Groups.Ev x o cs as rows [] (.ok [])
+  | cons {x o cs as rows k ks vs l} :
+      Aggs.Ev x o as ((rows.filter fun r => r.2 = k).map (·.1)) (.ok vs) → Groups.Ev x o cs as rows ks (.ok l) →
+      Groups.Ev x o cs as rows (k :: ks) (.ok ((Asn.of cs k).with (.of (as.map (·.1.id)) vs) :: l))
+  | err {x o cs as rows k ks e} : k ∈ ks →
+      Aggs.Ev x o as ((rows.filter fun r => r.2 = k).map (·.1)) (.error e) →
+      Groups.Ev x o cs as rows ks (.error e)
+
+/-- 意味: 並んだ 1 つの区画に対する、窓関数の行ごとの値。範囲の指定が無ければ関数そのものの意味、
+あれば、行ごとに、その範囲の行を集約した値。 -/
+inductive Win.Ev : Ctx → Asn → List OrderItem → Win → List Asn → Except Err (List Value) → Prop
+  | whole {x o is f t as n part vs res} : ArgRows.Ev x o as part (.ok vs) → M.win f t vs res →
+      Win.Ev x o is (.mk f t as false n none) part res
+  | frame {x o is f t as d n u s e so eo part vs out} : ArgRows.Ev x o as part (.ok vs) →
+      BoundNum s so → BoundNum e eo → out.length = part.length →
+      (WholeFrame so eo → ∀ v ∈ out, ∀ v' ∈ out, v = v') →
+      (∀ i v, out[i]? = some v → ∃ (idx : List Nat) (used : List (List Value)), idx.Pairwise (· < ·) ∧
+        (∀ j, j ∈ idx ↔ frameRows (Peers o is part) u so eo part.length i j) ∧
+        ReadBy d n (idx.filterMap (vs[·]?)) used ∧ M.agg f t used (.ok v)) →
+      Win.Ev x o is (.mk f t as d n (some (u, s, e))) part (.ok out)
+  | frameErr {x o is f t as d n u s e so eo part vs i} {idx : List Nat} {used : List (List Value)} {err} : ArgRows.Ev x o as part (.ok vs) →
+      BoundNum s so → BoundNum e eo → i < part.length → idx.Pairwise (· < ·) →
+      (∀ j, j ∈ idx ↔ frameRows (Peers o is part) u so eo part.length i j) →
+      ReadBy d n (idx.filterMap (vs[·]?)) used → M.agg f t used (.error err) →
+      Win.Ev x o is (.mk f t as d n (some (u, s, e))) part (.error err)
+  | err {x o is f t as d n fr part e} : ArgRows.Ev x o as part (.error e) →
+      Win.Ev x o is (.mk f t as d n fr) part (.error e)
+
+/-- 意味: 1 つの窓関数の列を、すべての行に足す。`parts` は、区画に分けて、それぞれを並べたもの。 -/
+inductive Parts.Ev : Ctx → Asn → List OrderItem → Col × Win → (parts : List (List Asn)) →
+    Except Err (List Asn) → Prop
+  | nil {x o is w} : Parts.Ev x o is w [] (.ok [])
+  | cons {x o is c w p ps vs l} : Win.Ev x o is w p (.ok vs) → Parts.Ev x o is (c, w) ps (.ok l) →
+      Parts.Ev x o is (c, w) (p :: ps) (.ok (List.zipWith (fun r v => r.with (.of [c.id] [v])) p vs ++ l))
+  | err {x o is c w p ps e} : p ∈ ps → Win.Ev x o is w p (.error e) → Parts.Ev x o is (c, w) ps (.error e)
+
+/-- 意味: 窓関数の列を、組の並びの順に足していく。関数ごとに、同順位の行の並びは別に決まってよい。 -/
+inductive Wins.Ev : Ctx → Asn → List (List (Col × Bool) × List OrderItem × Col × Win) → List Asn →
+    Except Err (List Asn) → Prop
+  | nil {x o l} : Wins.Ev x o [] l (.ok l)
+  | cons {x o p is w ws l parts l' res} : Partitioned o p is l parts → Parts.Ev x o is w parts (.ok l') →
+      Wins.Ev x o ws l' res → Wins.Ev x o ((p, is, w) :: ws) l res
+  | err {x o p is w ws l parts e} : Partitioned o p is l parts → Parts.Ev x o is w parts (.error e) →
+      Wins.Ev x o ((p, is, w) :: ws) l (.error e)
+
+/-- 意味: 配列の展開。入力の行ごとに、要素と位置（0 から）の列を足し、条件に合うものを残す。1 つも
+残らない行は、`outer` のとき NULL を足して残す。NULL の配列は、空の配列と同じ。 -/
+inductive Unnest.Ev : Ctx → Asn → Expr → List ColId → Option Expr → Bool → List Asn →
+    Except Err (List Asn) → Prop
+  | nil {x o a cs on out} : Unnest.Ev x o a cs on out [] (.ok [])
+  | cons {x o a cs on out r rs v kept l} : Expr.Ev x o r a (.ok v) →
+      Keep.Ev x o on ((elements v).zipIdx.map fun e => r.with (.of cs [e.1, Value.int e.2])) (.ok kept) →
+      Unnest.Ev x o a cs on out rs (.ok l) →
+      Unnest.Ev x o a cs on out (r :: rs) (.ok
+        ((if kept.isEmpty && out then [r.with (.of cs [none, none])] else kept) ++ l))
+  | err {x o a cs on out r rs e} : r ∈ rs → Expr.Ev x o r a (.error e) →
+      Unnest.Ev x o a cs on out rs (.error e)
+  | onErr {x o a cs on out r rs v e} : r ∈ rs → Expr.Ev x o r a (.ok v) →
+      Keep.Ev x o on ((elements v).zipIdx.map fun e => r.with (.of cs [e.1, Value.int e.2])) (.error e) →
+      Unnest.Ev x o a cs on out rs (.error e)
+
+/-- 意味: 結合。左の行ごとに、条件に合う右の行との組。`k` は、相手の無い左の行を、NULL の行 `n` と組に
+して残すか。結果の 2 つ目は、左の行ごとの、右の各行が条件に合ったかどうかの並び。 -/
+inductive Pairs.Ev : Ctx → Asn → Option Expr → (k : Bool) → (n : Asn) → List Asn → (right : List Asn) →
+    Except Err (List Asn × List (List Bool)) → Prop
+  | nil {x o on k n rs} : Pairs.Ev x o on k n [] rs (.ok ([], []))
+  | cons {x o on k n a as rs bs l hits} : OnEach.Ev x o on a rs (.ok bs) →
+      Pairs.Ev x o on k n as rs (.ok (l, hits)) →
+      Pairs.Ev x o on k n (a :: as) rs (.ok
+        ((if bs.any id then ((rs.zip bs).filter (·.2)).map fun b => a.with b.1
+          else if k then [a.with n] else []) ++ l, bs :: hits))
+  | err {x o on k n as rs a e} : a ∈ as → OnEach.Ev x o on a rs (.error e) →
+      Pairs.Ev x o on k n as rs (.error e)
+
+/-- 意味: 左の 1 行と右の各行の組で、条件が TRUE か。条件が無ければ、どの組も合う。 -/
+inductive OnEach.Ev : Ctx → Asn → Option Expr → Asn → List Asn → Except Err (List Bool) → Prop
+  | cross {x o a rs} : OnEach.Ev x o none a rs (.ok (rs.map fun _ => true))
+  | nil {x o p a} : OnEach.Ev x o (some p) a [] (.ok [])
+  | cons {x o p a b rs v bs} : Expr.Ev x o (a.with b) p (.ok v) → OnEach.Ev x o (some p) a rs (.ok bs) →
+      OnEach.Ev x o (some p) a (b :: rs) (.ok (decide (v = some (.bool true)) :: bs))
+  | err {x o p a b rs e} : b ∈ rs → Expr.Ev x o (a.with b) p (.error e) →
+      OnEach.Ev x o (some p) a rs (.error e)
+
+/-- 意味: 集合演算の入力。それぞれの行の、並べて渡す列の値の並びを、全部つなげたもの。 -/
+inductive Inputs.Ev : Ctx → Asn → List (Scan × List Col) → Except Err (List (List Value)) → Prop
+  | nil {x o} : Inputs.Ev x o [] (.ok [])
+  | cons {x o s cs rest l vs l'} : Scan.Ev x o s (.ok l) → l.mapM (Asn.vals · ((kept cs).map (·.id))) = some vs →
+      Inputs.Ev x o rest (.ok l') → Inputs.Ev x o ((s, cs) :: rest) (.ok (vs ++ l'))
+  | err {x o is s cs e} : (s, cs) ∈ is → Scan.Ev x o s (.error e) → Inputs.Ev x o is (.error e)
+
+/-- 意味: テーブル関数の引数の値の並び。 -/
+inductive TvfArgs.Ev : Ctx → Asn → List TvfArg → Except Err (List ArgVal) → Prop
+  | nil {x o} : TvfArgs.Ev x o [] (.ok [])
+  | scalar {x o e as v vs} : Expr.Ev x o .empty e (.ok v) → TvfArgs.Ev x o as (.ok vs) →
+      TvfArgs.Ev x o (.scalar e :: as) (.ok (.scalar v :: vs))
+  /-- A table has no order: the function may meet the rows in any. -/
+  | relation {x o s cs as l rows₀ rows vs} : Scan.Ev x o s (.ok l) →
+      l.mapM (Asn.vals · (cs.map (·.id))) = some rows₀ → rows.Perm rows₀ → TvfArgs.Ev x o as (.ok vs) →
+      TvfArgs.Ev x o (.relation s cs :: as) (.ok (.relation rows :: vs))
+  | model {x o n i as vs} : TvfArgs.Ev x o as (.ok vs) → TvfArgs.Ev x o (.model n i :: as) (.ok (.model n i :: vs))
+  | scalarErr {x o as e err} : .scalar e ∈ as → Expr.Ev x o .empty e (.error err) →
+      TvfArgs.Ev x o as (.error err)
+  | relationErr {x o as s cs err} : .relation s cs ∈ as → Scan.Ev x o s (.error err) →
+      TvfArgs.Ev x o as (.error err)
+
+/-- 意味: 外側の行 `o` の下で、走査に許される結果（行の並びかエラー）。 -/
+inductive Scan.Ev : Ctx → Asn → Scan → Except Err (List Asn) → Prop
+  | singleRow {x o h} : Scan.Ev x o (.singleRow h) (.ok [.empty])
+  /-- The columns of the scan are the declared columns at `is`. -/
+  | table {x o h n a is t l rows} : x.tables n (.ok t) → t.mapM (fun r => (h.at is).mapM r) = some rows →
+      l.Perm (rows.map (Asn.of h.ids)) → Scan.Ev x o (.table h n a is) (.ok l)
+  | tableErr {x o h n a is e} : x.tables n (.error e) → Scan.Ev x o (.table h n a is) (.error e)
+  | filter {x o h i p l k l'} : Scan.Ev x o i (.ok l) → Keep.Ev x o (some p) l (.ok k) → Delivered h k l' →
+      Scan.Ev x o (.filter h i p) (.ok l')
+  | filterErr {x o h i p l e} : Scan.Ev x o i (.ok l) → Keep.Ev x o (some p) l (.error e) →
+      Scan.Ev x o (.filter h i p) (.error e)
+  | project {x o h cs i l k l'} : Scan.Ev x o i (.ok l) → Computed.Ev x o cs l (.ok k) → Delivered h k l' →
+      Scan.Ev x o (.project h cs i) (.ok l')
+  | projectErr {x o h cs i l e} : Scan.Ev x o i (.ok l) → Computed.Ev x o cs l (.error e) →
+      Scan.Ev x o (.project h cs i) (.error e)
+  /-- Rows of a side without a partner are kept, filled with NULL, by an outer join of that side. -/
+  | join {x o h k l r on u ls rs ps hits l'} : k ∈ ["INNER", "LEFT", "RIGHT", "FULL"] →
+      Scan.Ev x o l (.ok ls) → Scan.Ev x o r (.ok rs) →
+      Pairs.Ev x o on (k = "LEFT" ∨ k = "FULL") (nullRow r.head) ls rs (.ok (ps, hits)) →
+      Delivered h (ps ++ if k = "RIGHT" ∨ k = "FULL" then
+        (rs.zipIdx.filter fun b => hits.all fun bs => bs[b.2]? != some true).map
+          fun b => (nullRow l.head).with b.1
+        else []) l' →
+      Scan.Ev x o (.join h k l r on u) (.ok l')
+  | joinErr {x o h k l r on u ls rs e} : Scan.Ev x o l (.ok ls) → Scan.Ev x o r (.ok rs) →
+      Pairs.Ev x o on (k = "LEFT" ∨ k = "FULL") (nullRow r.head) ls rs (.error e) →
+      Scan.Ev x o (.join h k l r on u) (.error e)
+  /-- One row per different key; NULL is a key like any other. Without keys exactly one row. -/
+  | aggregate {x o h i keys as l kv ks g l'} : Scan.Ev x o i (.ok l) →
+      ArgRows.Ev x o (keys.map (·.2)) l (.ok kv) →
+      (if keys = [] then ks = [[]] else ks.Nodup ∧ ∀ k, k ∈ ks ↔ k ∈ kv) →
+      Groups.Ev x o (keys.map (·.1.id)) as (l.zip kv) ks (.ok g) → Delivered h g l' →
+      Scan.Ev x o (.aggregate h i keys as) (.ok l')
+  | keyErr {x o h i keys as l e} : Scan.Ev x o i (.ok l) → ArgRows.Ev x o (keys.map (·.2)) l (.error e) →
+      Scan.Ev x o (.aggregate h i keys as) (.error e)
+  | aggErr {x o h i keys as l kv ks e} : Scan.Ev x o i (.ok l) →
+      ArgRows.Ev x o (keys.map (·.2)) l (.ok kv) →
+      (if keys = [] then ks = [[]] else ks.Nodup ∧ ∀ k, k ∈ ks ↔ k ∈ kv) →
+      Groups.Ev x o (keys.map (·.1.id)) as (l.zip kv) ks (.error e) →
+      Scan.Ev x o (.aggregate h i keys as) (.error e)
+  | analytic {x o h i gs l k l'} : Scan.Ev x o i (.ok l) → Wins.Ev x o (gs.flatMap WinGroup.flat) l (.ok k) →
+      Delivered h k l' → Scan.Ev x o (.analytic h i gs) (.ok l')
+  | analyticErr {x o h i gs l e} : Scan.Ev x o i (.ok l) →
+      Wins.Ev x o (gs.flatMap WinGroup.flat) l (.error e) → Scan.Ev x o (.analytic h i gs) (.error e)
+  /-- The columns of the inputs correspond by position. -/
+  | unionAll {x o h is vs l} : Inputs.Ev x o is (.ok vs) → l.Perm (vs.map (Asn.of h.ids)) →
+      Scan.Ev x o (.setOp h "UNION_ALL" is) (.ok l)
+  | unionDistinct {x o h is vs} {ds : List (List Value)} : Inputs.Ev x o is (.ok vs) → ds.Nodup → (∀ v, v ∈ ds ↔ v ∈ vs) →
+      Scan.Ev x o (.setOp h "UNION_DISTINCT" is) (.ok (ds.map (Asn.of h.ids)))
+  | unionErr {x o h k is e} : Inputs.Ev x o is (.error e) → Scan.Ev x o (.setOp h k is) (.error e)
+  | array {x o h i a c off on out l k l'} : InputOf.Ev x o i (.ok l) →
+      Unnest.Ev x o a (c.id :: (off.map (·.id)).toList) on out l (.ok k) → Delivered h k l' →
+      Scan.Ev x o (.array h i [a] [c] off on out) (.ok l')
+  | arrayErr {x o h i a c off on out l e} : InputOf.Ev x o i (.ok l) →
+      Unnest.Ev x o a (c.id :: (off.map (·.id)).toList) on out l (.error e) →
+      Scan.Ev x o (.array h i [a] [c] off on out) (.error e)
+  /-- A name of WITH stands for its query; every reference may evaluate it anew. The order of the
+  rows says something only where the analyzer calls the scan itself ordered. -/
+  | withs {x o h es q l l'} : Scan.Ev (x.addAll o es) o q (.ok l) → (if h.ordered then l' = l else l'.Perm l) →
+      Scan.Ev x o (.withs h es q) (.ok l')
+  | withsErr {x o h es q e} : Scan.Ev (x.addAll o es) o q (.error e) → Scan.Ev x o (.withs h es q) (.error e)
+  | withRef {x o h n s o' x' l vs l'} : x.withs.lookup n = some (s, o', x') → Scan.Ev x' o' s (.ok l) →
+      l.mapM (Asn.vals · s.head.ids) = some vs → l'.Perm (vs.map (Asn.of h.ids)) →
+      Scan.Ev x o (.withRef h n) (.ok l')
+  | withErr {x o h n s o' x' e} : x.withs.lookup n = some (s, o', x') → Scan.Ev x' o' s (.error e) →
+      Scan.Ev x o (.withRef h n) (.error e)
+  /-- `is`: which columns of the function's output the scan passes on. -/
+  | tvf {x o h n a rs out as is sig vs t rows l} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig.context vs (.ok t) →
+      (∀ r ∈ t, r.length = out.length) → t.mapM (fun r => is.mapM (r[·]?)) = some rows →
+      l.Perm (rows.map (Asn.of h.ids)) → Scan.Ev x o (.tvf h n a rs out as is sig) (.ok l)
+  | tvfErr {x o h n a rs out as is sig vs e} : TvfArgs.Ev x o as (.ok vs) → M.tvf n sig.context vs (.error e) →
+      Scan.Ev x o (.tvf h n a rs out as is sig) (.error e)
+  | tvfArgErr {x o h n a rs out as is sig e} : TvfArgs.Ev x o as (.error e) →
+      Scan.Ev x o (.tvf h n a rs out as is sig) (.error e)
+  | orderBy {x o h i is l k l'} : Scan.Ev x o i (.ok l) → Arranged o is l k → Delivered h k l' →
+      Scan.Ev x o (.orderBy h i is) (.ok l')
+  /-- The first rows of the input in the order it delivers them. -/
+  | limit {x o h i c d n m l l'} : Scan.Ev x o i (.ok l) → CountOf c n → CountOf d m →
+      Delivered h (let r := l.drop (m.getD 0); match n with | some n => r.take n | none => r) l' →
+      Scan.Ev x o (.limit h i c d) (.ok l')
+  /-- An error of an input is an error of the scan. -/
+  | input {x o s i e} : i ∈ s.inputs → Scan.Ev x o i (.error e) → Scan.Ev x o s (.error e)
+
+/-- UNNEST without an input reads one row without columns. -/
+inductive InputOf.Ev : Ctx → Asn → Option Scan → Except Err (List Asn) → Prop
+  | none {x o} : InputOf.Ev x o none (.ok [.empty])
+  | some {x o s l} : Scan.Ev x o s (.ok l) → InputOf.Ev x o (some s) (.ok l)
+
+end
+
+/-- 意味: 問い合わせ文に許される結果。出力の列の順に値を並べた行の集まり（順序は観測しない）か、エラー。 -/
+inductive Stmt.Ev (tables : Tables) (s : Stmt) :
+    Except Err (List (List Value)) → Prop
+  | rows {l vs t} : Scan.Ev M (.mk tables []) .empty s.scan (.ok l) →
+      l.mapM (Asn.vals · (s.output.map (·.2.id))) = some vs → t.Perm vs → Stmt.Ev tables s (.ok t)
+  | err {e} : Scan.Ev M (.mk tables []) .empty s.scan (.error e) → Stmt.Ev tables s (.error e)
+
+end Flowtract.GoogleSql.Tree

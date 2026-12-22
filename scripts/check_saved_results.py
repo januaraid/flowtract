@@ -55,7 +55,7 @@ from check_verify import AXES, ORDERS, REPO, TEST, VALID_ORDERS, Made, Runner, c
 from check_translate import fixture_state, lean_environment  # noqa: E402
 
 NAME = VALID_ORDERS + ".flowtract-result.json"
-SCHEMA = "flowtract-saved-result/4"
+SCHEMA = "flowtract-saved-result/5"
 ALL = ["configuration", "otherFiles", "specification", "schemas", "implementation", "proofs", "projectSemantics", "toolSemantics", "analyzer"]
 
 

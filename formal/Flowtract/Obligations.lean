@@ -49,20 +49,19 @@ Run directly, without an obligation:
   `Adapter.readAnswer`, the pinned analyzer build and its settings (`GoogleSql.Analyzer.pinned`,
   `GoogleSql.Analyzer.pinnedRuntime`, `GoogleSql.Analyzer.settings`), the requests (`GoogleSql.Analyzer.analyzeRequest`,
   `GoogleSql.Analyzer.extractRequest`, `Proto.encode`), the decoding and reading of the answers
-  (`Proto.decode`, about which `Proto.decode_faithful` is proved, and `GoogleSql.Resolved.read`,
-  the invertible rules of `GoogleSql.Resolved.Rule`, about which `GoogleSql.Resolved.read_written` and
-  `GoogleSql.Resolved.read_determines` are proved), the conversion (`GoogleSql.Resolved.convert`,
-  `GoogleSql.Resolved.derivedColumns`), the dependency check (`Adapter.toGraph`,
-  `Dependency.checkClosure`), the phases of the step (`Translate.static`,
-  `Translate.prepare`, `Translate.roundBStep`, `Translate.finish`, `Translate.deliver`),
-  the model of the closure with tables and logical views (`Translate.Translation.model`,
-  `Pipeline.ClosureNode`), its typing and the decisions about what is supported
-  (`Pipeline.typeClosure`, `Pipeline.targetSupported`, `Pipeline.exactOut`,
-  `Pipeline.inexactView?`), the codec of
+  (`Proto.decode`, about which `Proto.decode_faithful` is proved, and `GoogleSql.Tree.read`,
+  the invertible rules of `GoogleSql.Tree.Rule`, about which `GoogleSql.Tree.read_written`,
+  `read_determines`, `read_constants` and `read_names` are proved), the conversion
+  (`GoogleSql.Tree.Pipeline.conv`, about which `Translate.step_preserved` and `Translate.step_run` are proved),
+  the declarations of external functions and models in a request (`Translate.registrations`, `Translate.models`),
+  the dependency check (`Adapter.toGraph`, `Dependency.checkClosure`), the phases of the step (`Translate.fixed`,
+  `Translate.prepared`, `Translate.nodeStep`, `Translate.finished`), the checks of the result
+  (`Translate.Delivered.Checked`), the generated premises (`Translate.Delivered.premises`), the codecs of the contracts
+  (`Translate.contractsOfJson`, `Translate.contractsJson`) and of
   the declared schemas (`Schema.ofJson`) and the two forms of the answer
-  (`Translate.Translation.toJson`, `Translate.Translation.render`,
-  `Translate.StepOutput.final?`); the reading of declared schemas as literals
-  (`Generator.Schemas.read`, in the model generator) and the conversion of table metadata
+  (`Translate.Delivered.toJson`, `Translate.Delivered.render`,
+  `Translate.StepOutput.final?`); the reading of declared schemas and contracts as literals
+  (`Generator.Schemas.read`, `Generator.Contracts`, in the model generator) and the conversion of table metadata
   (`Schema.ofBigQueryTableJson`, `Schema.render`). The shell runs the analyzer module on
   the requests the step states and hands the answers back as bytes; it looks into neither
   and decides nothing about SQL, so there is no obligation of agreement for it. What the

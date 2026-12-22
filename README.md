@@ -1070,7 +1070,7 @@ table. A declaration can be generated from the output of `bq show --format=json`
 connects to nothing; you or your AI run `bq`; in PowerShell run it through `cmd`, see
 [A project of your own](#a-project-of-your-own)). With dbt the three compile results are
 given as for `read`. `--format` is `json` (default; format name
-`flowtract-translate-output/2`) or `lean` (the model as the source of a Lean module);
+`flowtract-translate-output/3`) or `lean` (the model as the source of a Lean module);
 `--out <dir>` writes the answer as one file instead of printing it.
 
 What the answer contains: the dependency closure in order; per table the query of the
@@ -1221,10 +1221,10 @@ review. Nothing is carried over from an earlier run.
 that the value model keeps, holds no NULL in every input a goal speaks about: Flowtract
 adds this premise to every goal, and the data of a counterexample must satisfy it too.
 That the real table has that mode is listed in the report as a premise to confirm
-outside. (Since phase E5-C1; the work package and `check` are `/3`. The report of `verify` is `flowtract-verify-output/4` since E5-C3, which dropped a list that was always empty.)
+outside. (The report of `verify` is `flowtract-verify-output/5`, the work package `flowtract-work-package/4`, the answer of `check` `flowtract-check-output/3`.)
 
 **Saving the result.** With `--save-result <dir>`, `verify` also writes a deterministic
-document of the result (`flowtract-saved-result/4`) for review in Git, outside the Lean
+document of the result (`flowtract-saved-result/5`) for review in Git, outside the Lean
 project and outside its local-path packages — for example in a directory
 `flowtract-results/` beside `flowtract/` (see
 [Recommended layout](#recommended-layout-of-a-users-repository)); `flowtract docs

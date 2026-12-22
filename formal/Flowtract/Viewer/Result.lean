@@ -58,10 +58,20 @@ def Ctx.headList (c : Ctx) (k : String) (sr : Json) (ts : List String) : H :=
 
 def resOf (sr : Json) : Json := J.get sr "result"
 
-def valText : Json → String
-  | .null => "NULL"
-  | .obj fs => match fs.lookup "value" with | some .null => "NULL" | some v => J.text v | none => (Json.obj fs).render
-  | j => J.text j
+/-- The text of a value, to the depth `n` of arrays and STRUCTs; what lies deeper is shown as it was recorded. -/
+def valueText : Nat → Json → String
+  | _, .null => "NULL"
+  | 0, j => j.render
+  | n + 1, .obj fs =>
+    let kind := J.s (.obj fs) "type"
+    match fs.lookup "value" with
+    | some (.arr xs) => let t := ", ".intercalate (xs.map (valueText n)); if kind == "STRUCT" then "(" ++ t ++ ")" else "[" ++ t ++ "]"
+    | some .null => "NULL"
+    | some v => if kind == "STRING" then Json.quote (J.text v) else J.text v
+    | none => (Json.obj fs).render
+  | _ + 1, j => J.text j
+/-- A value of the value model: a text in quotation marks, an array in brackets, a STRUCT in parentheses. -/
+def valText : Json → String := valueText 32
 def rowKey (r : Json) : String := sep.intercalate ((J.list r).map valText)
 
 /-- Rows of the value model; those equal to the row a confirmed cause names are marked. -/
@@ -96,26 +106,43 @@ def sqlDifferences (sr : Json) : List (Nat × Option (String × String × String
 
 /-! ## A counterexample -/
 
-/-- A call as SQL writes it where the function is an operator; the recorded name stays beside it. -/
-def callText (call : Json) : String :=
-  let args := (J.l call "arguments").map valText
-  let f := J.s call "function"
-  let safe := J.has call "safe"
-  let op := [("$add", "+"), ("$equal", "="), ("$less", "<"), ("$and", "AND"), ("$or", "OR")].lookup f
-  match op, args, safe with
-  | some op, [a, b], false => a ++ " " ++ op ++ " " ++ b
-  | _, _, _ => match f, args with
-    | "$not", [a] => "NOT " ++ a
-    | "$is_null", [a] => a ++ " IS NULL"
-    | _, _ => (if safe then "SAFE." else "") ++ f ++ "(" ++ ", ".intercalate args ++ ")"
+/-- What a place of a query does. -/
+def placeWord : String → String
+  | "scan" => "テーブルの読み取り" | "values" => "書かれた行の並び" | "filter" => "行の条件（WHERE、HAVING、QUALIFY、または結合条件の片側についての部分）"
+  | "project" => "SELECT の列の計算" | "join" => "結合の条件" | "aggregate" => "グループ化と集計" | "window" => "ウィンドウ関数" | "unnest" => "UNNEST"
+  | "union" => "UNION ALL" | "distinct" => "重複の除去（DISTINCT）" | "limit" => "ORDER BY と LIMIT" | "subquery" => "式の中の副問合せ"
+  | "externalCall" => "外部の処理の呼び出し" | w => w
 
 /-- The step of the SQL a cause names. -/
 def stepText (cause : Json) : H :=
-  let q := J.get cause "part"
-  match J.s q "kind" with
-  | "select" => ["SELECT の列 ", code (if J.has q "columnName" then J.s q "columnName" else J.s q "column")]
-  | "filter" | "filterNotBool" => ["WHERE の条件"]
-  | k => [if J.has cause "partText" then J.s cause "partText" else k]
+  let q := J.get cause "place"
+  if J.has q "outputColumn" then ["SELECT の列 ", code (J.s q "outputColumn")] else [.text (placeWord (J.s q "operator"))]
+
+/-- The cells of the row a cause names, as values; a column the step had not computed yet says so. -/
+def causeRow (cause : Json) : Json := .arr ((J.l cause "row").map fun x => match x with | .obj [("value", v)] => v | _ => .str "（まだ計算していない）")
+
+/-- The row of a cause: under the columns of its table where that is known, and by the positions the expression names. -/
+def causeRowTable (cause : Json) : Node :=
+  let names := J.strs (J.get cause "rowColumns")
+  rowsTable ((J.l cause "row").zipIdx.map fun (_, i) => .str (match names[i]? with | some n => s!"{n}（column {i}）" | none => s!"column {i}"))
+    (J.l cause "rowColumnTypes") [causeRow cause] none
+
+/-- The external processing something is about: its function and the model it is given. -/
+def calleeText (f : Json) : String := J.s f "function" ++ if J.has f "model" then "（モデル " ++ J.s f "model" ++ "）" else ""
+
+/-- What a counterexample assumes about the run: the day, and the answers of external processing, which nobody observed. -/
+def assumedView (ct : Json) : H :=
+  let days := J.l ct "days"
+  let answers := J.l (J.get ct "assumedAnswers") "answers"
+  let row (t : Json) : Node := rowsTable (((J.l t "rows").head?.map J.list).getD [] |>.zipIdx.map fun (_, i) => .str s!"{i + 1} 番目") [] (J.l t "rows") none
+  when (!days.isEmpty) [h5 "仮定した実行日", el .ul (days.map fun d => el .li [code (J.s d "node"), " ", J.s d "day"]) "plain"]
+    ++ when (!answers.isEmpty) (h5 "仮定した外部の処理の答え" :: el .p ["観測した値ではありません。契約が許す答えの 1 つとして仮定したもので、実際の処理がこう答えるとは限りません。"]
+      :: answers.flatMap fun a =>
+        let ans := J.get a "answer"
+        [el .div (code (calleeText (J.get a "callee")) :: "　" :: code (J.s a "node")
+            :: when (!(J.l a "constants").isEmpty) [tn ("　定数の引数: " ++ "、".intercalate ((J.l a "constants").map valText))]) "meta",
+          el .div ["渡した行"] "meta", row (.obj [("rows", .arr (J.l a "input"))]), el .div ["答え"] "meta",
+          if J.s ans "kind" == "failure" then el .p ["失敗"] else row ans])
 
 def SQLLINES : Nat := 20
 
@@ -150,20 +177,22 @@ def Ctx.cxView (c : Ctx) (k : String) (x sr : Json) (i : Nat) : Node :=
   let pos := (((J.s x "conditionLabel").splitOn "#").getLastD "").toNat?.getD 0
   let condition : String := match r.bind fun r => if pos = 0 then none else (parts r)[pos - 1]? with
     | some p => J.s p "title" | none => J.s x "condition"
-  let marked := if known then some (rowKey (J.get cause "row")) else none
+  let marked := if known then some (rowKey (causeRow cause)) else none
   let kind := J.s out "kind"
   let error := J.get cause "error"
-  let call := J.get cause "call"
+  let place := J.get cause "place"
+  let source := J.s cause "sourceTable"
+  let early := J.s (J.get ct "evaluation") "reference" == "earlyEvaluation"
   let ds := sqlDifferences sr
   let holds := J.get x "premisesThatHold"
-  let aux := J.get out "auxiliary"
   let confirmed := J.get x "confirmed"
-  let detailTexts := (if has then [J.s cause "text"] else [J.s out "causeText"]) ++ [J.s call "text", J.s (J.get x "executionContext") "text", J.s aux "computedNote"]
+  let detailTexts := (if has then [J.s cause "text"] else [J.s out "causeText"]) ++ [J.s (J.get x "executionContext") "text", J.s (J.get ct "evaluation") "text", J.s (J.get ct "assumedAnswers") "text"]
   let groundTexts := [J.s x "scopeText", J.s (J.get x "realizability") "text", J.s x "reason", J.s x "expected", J.s holds "text"]
   el .div ([el .p [el .b ["反例"], "　形式モデル上の反例で、本番のデータではありません。"] "cxh",
       h5 "違反した条件", el .p [.text condition], h5 "入力データ"]
     ++ (J.l ct "inputs").flatMap (fun t => [el .div [code (J.s t "table")] "meta",
-        rowsTable (J.l t "columns") (J.l t "columnTypes") (J.l t "rows") (if has && J.s cause "sourceTable" == J.s t "table" then marked else none)])
+        rowsTable (J.l t "columns") (J.l t "columnTypes") (J.l t "rows") (if has && source == J.s t "table" then marked else none)])
+    ++ assumedView ct
     ++ (if kind == "success" then
           [h5 "出力データ", el .div [code (J.s out "table")] "meta"]
           ++ when (!ds.isEmpty) [el .p ["列の名前は仕様のものです。SQL の出力の列は、次の位置で仕様と違います。"], columnDifferences ds "仕様" "SQL"]
@@ -171,10 +200,13 @@ def Ctx.cxView (c : Ctx) (k : String) (x sr : Json) (i : Nat) : Node :=
         else [h5 "実行時エラー", el .p [if known && J.some? error then jaInline sr (J.s error "text")
           else if kind == "failure" then "実行は失敗し、結果は書かれません。" else jaInline sr (if J.has out "text" then J.s out "text" else kind)]])
     ++ [h5 (if known then "確認された原因" else "確認された違反"),
-      if known then el .p (Node.text "印（◀）の行から " :: stepText cause ++ (if J.some? call then
-          [" を計算するとき、", code (callText call) "cxval", " がこのエラーになります。"] else [" を計算するときに、このエラーになります。"] : H))
+      if known then el .div ([el .p (Node.text (if source != "" && (J.l ct "inputs").any (J.s · "table" == source) then "印（◀）の行から " else "処理の途中の次の行から ")
+            :: stepText cause ++ (if J.has place "callText" then
+          [" を計算するとき、", code (J.s place "callText") "cxval", " がこのエラーになります。"] else [" を計算するときに、このエラーになります。"] : H))]
+        ++ [causeRowTable cause])
       else if kind == "success" then el .p ["この入力に対して、上の出力は許される結果で、条件を満たしません。どの行が違反したか、SQL のどの処理が原因かは、この検証では特定できません。"]
       else el .p ["この入力に対して、実行が失敗し得ます。失敗する箇所は特定していません。"]]
+    ++ when early [el .p ["この実行は、行の条件や式を、SQL に書かれた位置より早く評価することに頼っている可能性があります。実際の BigQuery がそう評価するとは限りません。"] "" [.mark .role "early"]]
     ++ c.sqlView k sr (if known then J.s cause "node" else "")
     ++ [c.fold (k ++ "/why") ["この入力が許される理由（スキーマと前提）"] (fun _ =>
         (J.l ct "inputs").flatMap (fun t =>
@@ -188,14 +220,10 @@ def Ctx.cxView (c : Ctx) (k : String) (x sr : Json) (i : Nat) : Node :=
           [el .p ["入力は、次の前提をすべて満たすことを確認済みです。"], el .ul (as.map fun a => el .li [c.premiseTitle (textOf a)])])) "sm",
       c.fold (k ++ "/detail") [if has then "値と処理の詳細" else "実行の詳細"] (fun _ =>
         when has [dl ([("ノード", ([code (J.s cause "node")] : H)), ("処理", stepText cause),
-            ("行", [rowsTable (J.l cause "rowColumns") (J.l cause "rowColumnTypes") [J.get cause "row"] none])]
-          ++ (if J.some? call then [("計算", [code (callText call), el .span ["（" ++ J.s call "function"
-              ++ (if J.has call "argumentTypes" then "、引数の型 " ++ "、".intercalate (J.strs (J.get call "argumentTypes")) else "") ++ "）"] "meta"])] else [])
+            ("式", [if J.has place "expressionText" then code (J.s place "expressionText") else "—"]), ("行", [causeRowTable cause])]
           ++ (if J.some? error then [("エラー", [jaInline sr (J.s error "text"), " ", code (J.s error "code")])] else []))]
         ++ when (has && !known) [el .p ["この原因は作成者が述べたもので、確認されていません。"]]
-        ++ (detailTexts.take 3).flatMap (jaText sr)
-        ++ when (J.some? aux) [el .div ([el .b ["補助の情報（確認されていない計算結果）"]] ++ jaText sr (J.s aux "computedNote")
-            ++ (J.l aux "computedDetail").map fun d => el .div [code (J.s d "node"), " ", jaInline sr (J.s d "error")]) "aux"]
+        ++ (detailTexts.take 4).flatMap (jaText sr)
         ++ when (J.has (J.get ct "authorNote") "text") [el .p [el .span ["反例の作成者の覚え書き: "] "meta", J.s (J.get ct "authorNote") "text"]]) "sm",
       c.fold (k ++ "/ground") ["確認の根拠"] (fun _ =>
         when (J.some? confirmed) [dl [("確認した定理", [code (J.s confirmed "theorem")]), ("示したこと", [code (J.s confirmed "proves")]),
@@ -272,6 +300,31 @@ structure PremiseRow where
   places : List (String × H)
   what : H
   target : String
+  /-- Where the premise comes from, by the name the report gives it (`Flowtract.Verify.originName`). -/
+  origin : String
+
+/-- Where a premise comes from: who has to answer for it. -/
+def originWord : String → String
+  | "author" => "要件の作成者" | "inputSchema" => "入力テーブルのスキーマの宣言" | "externalContract" => "外部の処理の契約"
+  | "executionEnvironment" => "実行環境の容量" | _ => "記録なし"
+
+/-- Whether a premise of a report is one an author stated, or one whose origin is not recorded: the others have rows of their own. -/
+def authored (p : Json) : Bool := ["author", ""].contains (J.s p "origin")
+
+def sizeWord : String → String
+  | "count" => "行数" | "rowNumber" => "行の番号" | "length" => "文字列や配列の長さ" | w => w
+
+/-- A type as SQL writes it, to the depth `n`. -/
+def typeWord : Nat → Json → String
+  | 0, t => t.render
+  | n + 1, t => match J.s t "kind" with
+    | "" => textOf t
+    | "STRUCT" => "STRUCT<" ++ ", ".intercalate ((J.l t "fields").map fun f => J.s f "name" ++ " " ++ typeWord n (J.get f "type")
+        ++ if J.has f "mode" && J.s f "mode" != "NULLABLE" then " " ++ J.s f "mode" else "") ++ ">"
+    | "RANGE" => "RANGE<" ++ typeWord n (J.get t "element") ++ ">"
+    | "ARRAY" => "ARRAY<" ++ typeWord n (J.get t "element") ++ ">"
+    | "OTHER" => J.s t "name"
+    | k => k
 
 def whole : H := ["テーブル全体"]
 
@@ -286,30 +339,77 @@ def placesOf (P : Project) (p : Json) : List (String × H) :=
   | none => (match J.strs (J.get p "tables") with | [] => ["特定できない"] | ts => ts).map fun t => (t, all)
 
 def premiseTable (rows : List PremiseRow) : Node :=
-  table' "st prem" ["対象テーブル", "対象カラム", "確認内容"] (rows.flatMap fun r => r.places.zipIdx.map fun (x, i) =>
-    el .tr ([el .td [if x.1 == "特定できない" then x.1 else code x.1], el .td x.2] ++ when (i == 0) [el .td r.what "" [.rowspan r.places.length]]))
+  table' "st prem" ["対象", "対象カラム", "確認内容", "前提の出どころ"] (rows.flatMap fun r => r.places.zipIdx.map fun (x, i) =>
+    el .tr ([el .td [if x.1 == "特定できない" then x.1 else code x.1], el .td x.2] ++ when (i == 0) [el .td r.what "" [.rowspan r.places.length],
+      el .td [originWord r.origin] "meta" [.rowspan r.places.length]]))
+
+/-- The results shown as present ones. -/
+def presentResults (P : Project) : List Json := P.results.filter fun sr => isPresent P.targetStatus[J.s sr "target"]?
+
+/-- The contracts of external processing a result rests on, by name. -/
+def contractsOf (sr : Json) : List String := J.strs (J.get (J.get (resOf sr) "contracts") "used")
+
+/-- A premise that comes from the declared schema of an input table. -/
+def Ctx.schemaRow (c : Ctx) (sr p : Json) : PremiseRow :=
+  let cs := J.l p "columns"
+  let t := J.s p "table"
+  { places := [(t, whole)], target := J.s sr "target", origin := "inputSchema",
+    what := ["宣言したスキーマと一致する", c.fold s!"schema|{J.s sr "target"}|{t}" [s!"期待するカラム（{cs.length}）"] (fun _ =>
+      [columnsTable (cs.map fun x => (J.s x "name", typeWord 32 (J.get x "type"), J.s x "mode"))]) "sm"] }
+
+/-- A contract of external processing as something to confirm: the real processing has to do what the project declared. -/
+def Ctx.contractRow (c : Ctx) (sr p : Json) : PremiseRow :=
+  { places := [(calleeText (J.get p "callee"), ["すべての呼び出し"])], target := J.s sr "target", origin := "externalContract",
+    what := ["実際の処理が、宣言した契約のとおりに振る舞う", c.fold s!"contract|{J.s sr "target"}|{J.s p "name"}" ["契約"] (fun _ =>
+      [el .p (Node.text s!"契約の一覧の {J.n p "position"} 番目の項目（先頭が 0）: " :: c.nameOr (J.s p "constant") [termBtn (.decl (J.s p "constant")) [J.s p "constant"] "code"])]
+        ++ jaText sr (J.s p "text")) "sm"] }
+
+/-- A premise about the capacity of the execution environment, which Flowtract added because of what the SQL counts or measures. -/
+def capacityRow (sr p : Json) : PremiseRow :=
+  { places := (J.strs (J.get p "nodes")).map fun n => (n, [.text (sizeWord (J.s p "size"))]), target := J.s sr "target", origin := "executionEnvironment",
+    what := [jaInline sr (J.s p "text")] }
 
 /-- The premises of the present results: those to confirm outside, and those no proof used. -/
 def Ctx.premiseRows (c : Ctx) : List PremiseRow × List PremiseRow :=
-  let present := c.P.results.filter fun sr => isPresent c.P.targetStatus[J.s sr "target"]?
+  let present := presentResults c.P
   let row (sr : Json) (note : String) (p : Json) : PremiseRow :=
-    { places := placesOf c.P p, what := c.premiseTitle (textOf p) :: when (note != "") [el .span ["　" ++ note] "meta"], target := J.s sr "target" }
-  -- the declared schemas are rows of their own
-  let stated (sr : Json) (k : String) := (J.l (J.get (resOf sr) "assumptions") k).filter fun p => J.s p "scope" != "declaredSchema"
+    { places := placesOf c.P p, what := c.premiseTitle (textOf p) :: when (note != "") [el .span ["　" ++ note] "meta"], target := J.s sr "target", origin := J.s p "origin" }
+  let outside (sr : Json) (k : String) := (J.l (resOf sr) "outsidePremises").filter fun p => J.s p "kind" == k
+  let stated (sr : Json) (k : String) := (J.l (J.get (resOf sr) "assumptions") k).filter authored
   (present.flatMap fun sr =>
-      ((J.l (resOf sr) "outsidePremises").filter fun p => J.s p "kind" == "inputSchema").map (fun p =>
-        let cs := J.l p "columns"
-        let t := J.s p "table"
-        { places := [(t, whole)], target := J.s sr "target",
-          what := ["宣言したスキーマと一致する", c.fold s!"schema|{J.s sr "target"}|{t}" [s!"期待するカラム（{cs.length}）"] (fun _ =>
-            [columnsTable (cs.map fun x => (J.s x "name", if J.has (J.get x "type") "kind" then J.s (J.get x "type") "kind" else textOf (J.get x "type"), J.s x "mode"))]) "sm"] })
+      (outside sr "contract").map (c.contractRow sr)
+      ++ (outside sr "inputSchema").map (c.schemaRow sr)
       ++ (stated sr "needingOutsideConfirmation").map (row sr "")
-      ++ (stated sr "undetermined").map (row sr "証明に使われたかどうかを確定できない"),
-    present.flatMap fun sr => (stated sr "unusedInThisRun").map (row sr ""))
+      ++ (stated sr "undetermined").map (row sr "証明に使われたかどうかを確定できない")
+      ++ (outside sr "executionEnvironment").map (capacityRow sr),
+    present.flatMap fun sr => (stated sr "unusedInThisRun").map (row sr "")
+      ++ (J.l (J.get (resOf sr) "contracts") "notCalled").map fun p =>
+        { places := [(J.s p "name", ["この検証対象の SQL は呼び出さない"])], what := ["宣言した契約"], target := J.s sr "target", origin := "externalContract" })
+
+/-- What the proofs that the premises can hold together left open about rows, each sentence once, with the propositions it is said of.
+Nothing is said where every such proof has rows in every input table. -/
+def rowsUnconfirmed (sr : Json) : List (String × List String) :=
+  let x := resOf sr
+  let ne := J.get x "normalExecution"
+  let said := (J.l x "propositions" ++ if J.some? ne then [ne] else []).flatMap fun q => (J.l q "evidence").filterMap fun e =>
+    let w := J.get e "witnessRows"
+    if J.some? w && J.s w "code" != "nonEmptyTables" then some (J.s w "text", J.s q "id") else none
+  (said.map (·.1)).eraseDups.map fun t => (t, ((said.filter (·.1 == t)).map (·.2)).eraseDups)
+
+/-- What a reader of a proved state has to know where the results rest on contracts: they are no unconditional guarantee. -/
+def contractNote (P : Project) (target : String) : H :=
+  let sr := resultFor P target
+  let cs := contractsOf sr
+  when (isPresent P.targetStatus[target]? && !cs.isEmpty) [el .p (Node.text "「証明済み」は、外部の処理の契約のもとでの保証です。実際の処理が契約を満たすことは、外部で確認します。契約: "
+    :: commas (cs.map fun n => [code n])) "" [.mark .role "contracts"]]
+
+/-- The facts to confirm of the real environment, without those that have rows among the premises. -/
+def environmentOf (ts : Json) : List Json :=
+  (J.l ts "modelConditions").filter fun m => J.s m "name" != Verify.ModelConditions.Topic.contracts.nameJa && J.s m "name" != Verify.ModelConditions.Topic.capacity.nameJa
 
 /-- What has to be confirmed of the real environment, each fact once (`Flowtract.Verify.ModelConditions`). -/
 def Ctx.modelView (c : Ctx) (k : String) (ts sr : Json) : H :=
-  let ms := J.l ts "modelConditions"
+  let ms := environmentOf ts
   [el .ul (ms.map fun m =>
     let tables := J.strs (J.get m "tables")
     let cand := J.strs (J.get m "candidates")

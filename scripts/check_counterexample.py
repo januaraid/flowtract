@@ -285,8 +285,8 @@ class Scenes:
         check(len(inputs) == 1 and inputs[0].get("table") == ORDERS and inputs[0].get("rows") == typed(rows) and inputs[0].get("columns") == ["order_id", "customer_id", "amount_cents", "is_cancelled"]
               and inputs[0].get("columnTypes") == ["INT64", "INT64", "INT64", "BOOL"],
               f"{what}: it carries the input rows of the candidate, every value with its type and INT64 values as decimal text, with the column names and types ({inputs!r})")
-        check(report.get("schema") == "flowtract-verify-output/4" and large_numbers(jout or json.dumps(report)) == [],
-              f"{what}: the report is the format flowtract-verify-output/4 and holds no JSON number at or beyond 2^53 ({large_numbers(jout or json.dumps(report))[:3]})")
+        check(report.get("schema") == "flowtract-verify-output/5" and large_numbers(jout or json.dumps(report)) == [],
+              f"{what}: the report is the format flowtract-verify-output/5 and holds no JSON number at or beyond 2^53 ({large_numbers(jout or json.dumps(report))[:3]})")
         for r in rows:
             for v in r:
                 if isinstance(v, int) and not isinstance(v, bool) and abs(v) >= 2 ** 53 - 1 and jout:
@@ -294,7 +294,7 @@ class Scenes:
                     check(str(v) in out, f"{what}: the INT64 value {v} arrives digit by digit in the text report")
         real = c.get("realizability") or {}
         check(c.get("reproducedOnBigQuery") is False and real.get("inFormalModel") == "theorem" and real.get("inRealEnvironment") == "notConfirmed"
-              and "counterexample_realizable" in str(real.get("text")) and isinstance(real.get("nullInRequiredColumns"), list),
+              and "counterexample_realizable" in str(real.get("text")) and isinstance(real.get("unfitColumns"), list),
               f"{what}: it keeps apart that the input is realizable in the formal model (a theorem) and that nothing is confirmed about a real environment ({real!r})")
         result = content.get("outcome") or {}
         if outcome is None:
@@ -852,8 +852,8 @@ def scene10(self):
     self.expect_none("scene 10 (REQUIRED, other theorem and sorry)", code, out, report, 1, "R-01.amounts-positive", 2)
     entries = [e.get("counterexample") or {} for e in self.rows(report, "R-01.amounts-positive").get("evidence", [])]
     named = {"table": ORDERS, "column": "amount_cents"}
-    check(len(entries) == 2 and all(e.get("nullInRequiredColumns") == [named] and any("REQUIRED" in p for p in e.get("problems", [])) for e in entries),
-          f"scene 10: the candidates that are not confirmed name the REQUIRED column that holds NULL ({[e.get('nullInRequiredColumns') for e in entries]})")
+    check(len(entries) == 2 and all(e.get("unfitColumns") == [named] and any("REQUIRED" in p for p in e.get("problems", [])) for e in entries),
+          f"scene 10: the candidates that are not confirmed name the REQUIRED column that holds NULL ({[e.get('unfitColumns') for e in entries]})")
     check("REQUIRED" in out and "amount_cents" in out, "scene 10: the text report names the REQUIRED column that holds NULL")
     # (b) the computed check that confirmed the candidate while the column was NULLABLE does not go through
     write(module_path(project, "Shop.Proofs"), proofs_module("Shop", null_data + "\n" + computed, [item("Shop", "R-01.amounts-positive", "requiredNull")]))

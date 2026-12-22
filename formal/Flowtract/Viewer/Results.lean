@@ -274,11 +274,11 @@ theorem counterexample_there (c : Ctx) (k name : String) (q : PropOf) (d p e x :
 theorem counterexample_input (c : Ctx) (k : String) (x sr : Json) (i : Nat) (t : Json) (ht : t ∈ J.l (J.get x "content") "inputs") :
     ∃ m, Has (c.cxView k x sr i) (rowsTable (J.l t "columns") (J.l t "columnTypes") (J.l t "rows") m) := by
   let cause := J.get (J.get (J.get x "content") "outcome") "cause"
-  refine ⟨if J.some? cause && J.s cause "sourceTable" == J.s t "table" then if J.has cause "confirmedByKernel" then some (rowKey (J.get cause "row")) else none
+  refine ⟨if J.some? cause && J.s cause "sourceTable" == J.s t "table" then if J.has cause "confirmedByKernel" then some (rowKey (causeRow cause)) else none
     else none, ?_⟩
   unfold Ctx.cxView; dsimp only
   refine has_el ?_ (.here (rowsTable ..) rfl)
-  iterate 4 refine List.mem_append_left _ ?_
+  iterate 6 refine List.mem_append_left _ ?_
   exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨t, ht, .tail _ (.head _)⟩)
 
 /-- 題名: 反例の行を並べた表には、記録されたどの行のどの値も、行の番号とともにある
@@ -339,11 +339,11 @@ theorem use_said (c : Ctx) (k : String) (q : PropOf) (i : Nat) (name : String) (
 * `sr` — 現在の対象についての検証結果
 * `p` — 使われていないと記録された前提 -/
 theorem unused_apart (c : Ctx) (sr p : Json) (h : sr ∈ c.P.results) (hp : isPresent c.P.targetStatus[J.s sr "target"]? = true)
-    (hu : p ∈ J.l (J.get (resOf sr) "assumptions") "unusedInThisRun") (hs : J.s p "scope" ≠ "declaredSchema") :
+    (hu : p ∈ J.l (J.get (resOf sr) "assumptions") "unusedInThisRun") (hs : authored p = true) :
     (∃ r ∈ c.premiseRows.2, r.places = placesOf c.P p ∧ r.what = [c.premiseTitle (textOf p)]) ∧ Has c.projectPage (premiseTable c.premiseRows.2) := by
   have hm : ∃ r ∈ c.premiseRows.2, r.places = placesOf c.P p ∧ r.what = [c.premiseTitle (textOf p)] := by
     unfold Ctx.premiseRows; dsimp only
-    exact ⟨_, List.mem_flatMap.mpr ⟨sr, List.mem_filter.mpr ⟨h, hp⟩, List.mem_map_of_mem (List.mem_filter.mpr ⟨hu, by simp [hs]⟩)⟩, rfl, rfl⟩
+    exact ⟨_, List.mem_flatMap.mpr ⟨sr, List.mem_filter.mpr ⟨h, hp⟩, List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.mpr ⟨hu, hs⟩))⟩, rfl, rfl⟩
   refine ⟨hm, ?_⟩
   obtain ⟨r, hr, _⟩ := hm
   unfold Ctx.projectPage; dsimp only
@@ -351,6 +351,111 @@ theorem unused_apart (c : Ctx) (sr p : Json) (h : sr ∈ c.P.results) (hp : isPr
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))
   have : c.premiseRows.2.isEmpty = false := by simp [List.ne_nil_of_mem hr]
   simp [when, this]
+
+/-- 題名: 前提の出どころの 4 つ（要件の作成者、入力テーブルのスキーマの宣言、実行環境の容量、外部の処理の契約）は、違う言葉で示す
+
+変数:
+* `a`・`b` — 前提の出どころ -/
+theorem origins_differ (a b : PremiseOrigin) (h : originWord (Verify.originName a) = originWord (Verify.originName b)) : a = b := by
+  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
+
+/-- 題名: 現在の対象についての結果が頼る外部の処理の契約、入力テーブルのスキーマ、実行環境の容量は、どれも、外部で確認する前提の表に、その出どころの行がある
+
+変数:
+* `c` — ページを作る内容
+* `sr` — 現在の対象についての検証結果
+* `p` — 検証結果が挙げる、外部の前提 -/
+theorem premise_there (c : Ctx) (sr p : Json) (h : sr ∈ c.P.results) (hp : isPresent c.P.targetStatus[J.s sr "target"]? = true)
+    (hm : p ∈ J.l (resOf sr) "outsidePremises") :
+    ((J.s p "kind" = "contract" → c.contractRow sr p ∈ c.premiseRows.1) ∧ (J.s p "kind" = "inputSchema" → c.schemaRow sr p ∈ c.premiseRows.1) ∧
+      (J.s p "kind" = "executionEnvironment" → capacityRow sr p ∈ c.premiseRows.1)) ∧
+      ∀ r ∈ c.premiseRows.1, Has c.projectPage (premiseTable c.premiseRows.1) := by
+  have hr : sr ∈ presentResults c.P := List.mem_filter.mpr ⟨h, hp⟩
+  have ho : ∀ k, J.s p "kind" = k → p ∈ (J.l (resOf sr) "outsidePremises").filter fun p => J.s p "kind" == k :=
+    fun k hk => List.mem_filter.mpr ⟨hm, by simp [hk]⟩
+  refine ⟨⟨fun hk => ?_, fun hk => ?_, fun hk => ?_⟩, fun r hr => ?_⟩
+  · refine List.mem_flatMap.mpr ⟨sr, hr, ?_⟩
+    iterate 4 refine List.mem_append_left _ ?_
+    exact List.mem_map_of_mem (ho _ hk)
+  · refine List.mem_flatMap.mpr ⟨sr, hr, ?_⟩
+    iterate 3 refine List.mem_append_left _ ?_
+    exact List.mem_append_right _ (List.mem_map_of_mem (ho _ hk))
+  · exact List.mem_flatMap.mpr ⟨sr, hr, List.mem_append_right _ (List.mem_map_of_mem (ho _ hk))⟩
+  · unfold Ctx.projectPage; dsimp only
+    refine has_el (k := premiseTable c.premiseRows.1) ?_ (.here _ rfl)
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))
+    have : c.premiseRows.1.isEmpty = false := by simp [List.ne_nil_of_mem hr]
+    simp [when, this]
+
+/-- 題名: 外部の処理の契約に頼る結果について、最初の結論が、契約を添えない「すべての条件を証明済み」になることは無い
+
+変数:
+* `h` — 最初に示す結論
+* `cs` — 結果が頼る契約の名前 -/
+theorem never_unconditional (h : Verify.Status.Headline) (cs : List String) (hc : cs ≠ []) :
+    h.textWith cs ≠ Verify.Status.Headline.allProved.textJa := by
+  cases h
+  case allProved =>
+    intro e
+    have := congrArg (fun s : String => s.toList[13]?) e
+    simp [Verify.Status.Headline.textWith, hc, Verify.Status.Headline.textJa] at this
+  case abnormal k => cases k <;> simp [Verify.Status.Headline.textWith, Verify.Status.Headline.textJa, Verify.Status.RunKind.headlineJa]
+  all_goals simp [Verify.Status.Headline.textWith, Verify.Status.Headline.textJa]
+
+theorem in_commas {xs : List H} {x : H} {n : Node} (hx : x ∈ xs) (hn : n ∈ x) (b : String) : n ∈ commas xs b := by
+  cases hx with
+  | head => exact List.mem_append_left _ hn
+  | tail _ h => exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨x, h, .tail _ hn⟩)
+
+/-- 題名: 外部の処理の契約に頼る結果を示す要件のページは、契約のもとでの保証であることを、契約の名前とともに述べている
+
+意味: 契約に頼る「証明済み」が、無条件の保証として読まれることを防ぐ。概要の結論の文に契約が付くことは、結論の文を作る側の命題が述べる。
+
+変数:
+* `c` — ページを作る内容
+* `r` — 要件
+* `chosen` — アドレスが選んだ条件の番号
+* `n` — 結果が頼る契約の名前 -/
+theorem contracts_said (c : Ctx) (r : Req) (chosen : Option Nat) (hp : isPresent c.P.targetStatus[J.s r.item "target"]? = true) (n : String)
+    (h : n ∈ contractsOf (resultFor c.P (J.s r.item "target"))) :
+    Says (c.reqPage r chosen) n ∧
+      Says (c.reqPage r chosen) "「証明済み」は、外部の処理の契約のもとでの保証です。実際の処理が契約を満たすことは、外部で確認します。契約: " := by
+  have he : (contractsOf (resultFor c.P (J.s r.item "target"))).isEmpty = false := by simp [List.ne_nil_of_mem h]
+  have hv : ∀ x ∈ contractNote c.P (J.s r.item "target"), ∀ t, Says x t → Says (c.reqPage r chosen) t := by
+    intro x hx t ht
+    unfold Ctx.reqPage; dsimp only
+    refine has_el ?_ ht
+    iterate 6 refine List.mem_append_left _ ?_
+    exact List.mem_append_right _ hx
+  unfold contractNote at hv; dsimp only at hv
+  simp only [when, hp, he, Bool.not_false, Bool.and_self, ite_true] at hv
+  refine ⟨hv _ (.head _) _ ?_, hv _ (.head _) _ (has_el (.head _) (has_text _))⟩
+  exact has_el (.tail _ (in_commas (List.mem_map_of_mem (f := fun n => [code n]) h) (.head _) _)) (has_el (.head _) (has_text _))
+
+/-- 題名: 反例が仮定した外部の処理の答えは、どれも、呼んだ処理の名前とともに反例の表示にあり、観測した値ではないと書かれている
+
+変数:
+* `c` — ページを作る内容
+* `k` — ページの中での、この反例の名前
+* `x` — 反例
+* `sr` — 検証結果
+* `i` — 検証結果の中での、反例の位置
+* `a` — 仮定した答え -/
+theorem assumed_said (c : Ctx) (k : String) (x sr : Json) (i : Nat) (a : Json)
+    (h : a ∈ J.l (J.get (J.get x "content") "assumedAnswers") "answers") :
+    Says (c.cxView k x sr i) (calleeText (J.get a "callee")) ∧
+      Says (c.cxView k x sr i) "観測した値ではありません。契約が許す答えの 1 つとして仮定したもので、実際の処理がこう答えるとは限りません。" := by
+  have he : (J.l (J.get (J.get x "content") "assumedAnswers") "answers").isEmpty = false := by simp [List.ne_nil_of_mem h]
+  have hv : ∀ n ∈ assumedView (J.get x "content"), ∀ t, Says n t → Says (c.cxView k x sr i) t := by
+    intro n hn t ht
+    unfold Ctx.cxView; dsimp only
+    refine has_el ?_ ht
+    iterate 5 refine List.mem_append_left _ ?_
+    exact List.mem_append_right _ hn
+  unfold assumedView at hv; dsimp only at hv
+  simp only [when, he, Bool.not_false, ite_true] at hv
+  exact ⟨hv _ (List.mem_append_right _ (.tail _ (.tail _ (List.mem_flatMap.mpr ⟨a, h, .head _⟩)))) _ (has_el (.head _) (has_el (.head _) (has_text _))),
+    hv _ (List.mem_append_right _ (.tail _ (.head _))) _ (has_el (.head _) (has_text _))⟩
 
 /-! ## Requirements that were removed -/
 

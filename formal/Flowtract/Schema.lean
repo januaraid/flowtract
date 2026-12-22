@@ -1,5 +1,3 @@
-import Flowtract.GoogleSql.Value
-
 /-!
 # Flowtract.Schema — declared schemas of external input tables
 
@@ -12,18 +10,16 @@ requirement system and is stated there, never here.
 
 Three classes of column type are kept apart (eighth directive §4):
 
-* the value semantics covers it (`Column.sem? = some _`; today BOOL and INT64, not
-  repeated, not collated);
-* a type this enumeration knows but the value semantics does not cover (TIMESTAMP,
-  STRING, STRUCT, a repeated column, ...): the declaration keeps it in full, the value
-  model leaves the column out (`Table.kept`, `Table.modelSchema`);
+* the core of the GoogleSQL semantics has values of it (`Translate.columnType?`);
+* a type this enumeration knows but the core has no values of (NUMERIC, GEOGRAPHY, a collated
+  column, ...): the declaration keeps it in full, the value model leaves the column out
+  (`Translate.modelColumns`, `Translate.leftOut`);
 * a type name this enumeration does not know (`ColType.other`).
 
 Nothing of a declaration is dropped: the value model is derived from the declaration, and
 the declaration itself stays the content of the outside premise "the real table has this
-schema". That a column left out of the value model cannot influence the result of a
-converted query is a theorem (`Flowtract.GoogleSql.Resolved.unread_irrelevant`), not a premise the
-user writes.
+schema". That a column left out of the value model cannot influence the result of a translated
+query is a theorem (`Tree.Realize`, used by `Verify.inputs_realized`), not a premise the user writes.
 
 Names are compared without regard to ASCII letter case (`nameKey`). Letters outside ASCII
 are compared as written; how BigQuery folds them was not examined.
@@ -33,8 +29,6 @@ declaration from a compiled Lean project.
 -/
 
 namespace Flowtract.Schema
-
-open Flowtract.GoogleSql (SqlType)
 
 /-- 意味: BigQuery の列のモード。NULL を許す（NULLABLE）、NULL を許さない（REQUIRED）、
 同じ型の値の並び（REPEATED、つまり配列）のいずれか。
@@ -210,181 +204,6 @@ instance : Repr Column where
 
 instance : Repr Table where
   reprPrec t _ := repr (t.table, t.columns)
-
-/-- Value-level type of the column, if the value semantics covers it.
-
-意味: この列の値を、値の意味論（`Flowtract.GoogleSql.Value`）が扱えるなら、その型。扱えない型、
-REPEATED の列、照合順序つきの列は「なし」。
-
-例: `amount_cents INT64` は INT64。`ordered_at TIMESTAMP` は「なし」。 -/
-def Column.sem? (c : Column) : Option SqlType :=
-  match c.type, c.mode, c.collation with
-  | .bool, .nullable, none => some .bool
-  | .bool, .required, none => some .bool
-  | .int64, .nullable, none => some .int64
-  | .int64, .required, none => some .int64
-  | _, _, _ => none
-
-/-- The columns the value model keeps, from position `n` on: position in the declared
-table and value type. -/
-def keptFrom : Nat → List Column → List (Nat × SqlType)
-  | _, [] => []
-  | n, c :: cs =>
-    match c.sem? with
-    | some s => (n, s) :: keptFrom (n + 1) cs
-    | none => keptFrom (n + 1) cs
-
-/-- 意味: 値のモデルに残す列の一覧。宣言されたテーブルでの位置（0 始まり）と値の型の組を、
-表の順に並べたもの。値の意味論が扱える列はすべて残り、扱えない列だけが外れる（クエリが
-読むかどうかには依らない）。
-
-例: 列が（INT64、TIMESTAMP、BOOL）なら、（0、INT64）と（2、BOOL）。 -/
-def Table.keptTyped (t : Table) : List (Nat × SqlType) := keptFrom 0 t.columns
-
-/-- 意味: 値のモデルに残す列の、宣言されたテーブルでの位置（0 始まり）を表の順に並べたもの。
-
-例: 列が（INT64、TIMESTAMP、BOOL）なら、0 と 2。 -/
-def Table.kept (t : Table) : List Nat := t.keptTyped.map (·.1)
-
-/-- 意味: 値のモデルでのテーブルのスキーマ。残した列の型を順に並べたもの。
-
-例: 列が（INT64、TIMESTAMP、BOOL）なら、（INT64、BOOL）。 -/
-def Table.modelSchema (t : Table) : Flowtract.GoogleSql.Schema := t.keptTyped.map (·.2)
-
-/-- 意味: 値のモデルの位置（0 始まり）のうち、宣言のモードが REQUIRED の列に当たるものの一覧。値の
-モデルに残らない列（値の意味論が扱わない型、REPEATED、照合順序つき）は、REQUIRED と宣言されていても、
-ここには現れない。STRUCT の項目の REQUIRED も同じである（STRUCT の列は値のモデルに残らない）。
-
-例: 列が（INT64 REQUIRED、TIMESTAMP REQUIRED、BOOL、INT64 REQUIRED）なら、値のモデルは（INT64、BOOL、
-INT64）で、この一覧は 0 と 2。 -/
-def Table.modelRequired (t : Table) : List Nat :=
-  (List.range t.kept.length).filter fun p =>
-    match t.kept[p]? with
-    | some i => (t.columns[i]?).any fun c => decide (c.mode = .required)
-    | none => false
-
-/-- 題名: 値のモデルの位置が REQUIRED の一覧にあるのは、その位置の宣言の列が REQUIRED のとき、かつそのときに限る
-
-**The listed positions are exactly the kept columns declared REQUIRED.**
-
-**この一覧は、値のモデルに残る REQUIRED の列を、過不足なく挙げる。** 値のモデルの位置 `p` が一覧にある
-のは、その位置に当たる宣言の列のモードが REQUIRED であるとき、かつそのときに限る。
-
-変数:
-* `t` — テーブルの宣言。例: 6 列の `raw.orders` の宣言
-* `p` — 値のモデルの位置。例: 2
-* `i` — その列の、宣言での位置。例: 2
-* `c` — その宣言の列。例: `amount_cents INT64 NOT NULL` -/
-theorem Table.mem_modelRequired {t : Table} {p : Nat} :
-    p ∈ t.modelRequired ↔
-      ∃ i c, t.kept[p]? = some i ∧ t.columns[i]? = some c ∧ c.mode = .required := by
-  simp only [Table.modelRequired, List.mem_filter, List.mem_range]
-  constructor
-  · rintro ⟨-, h⟩
-    cases hk : t.kept[p]? with
-    | none => simp [hk] at h
-    | some i =>
-      simp only [hk, Option.any_eq_true, decide_eq_true_eq] at h
-      obtain ⟨c, hc, hm⟩ := h
-      exact ⟨i, c, rfl, hc, hm⟩
-  · rintro ⟨i, c, hk, hc, hm⟩
-    exact ⟨(List.getElem?_eq_some_iff.1 hk).1, by simp [hk, hc, hm]⟩
-
-/-- The names of the columns whose declared mode REQUIRED the proof goals rely on.
-
-意味: 宣言のモード REQUIRED が証明目標の前提になっている列（値のモデルに残る REQUIRED の列）の名前。
-報告が、実際のテーブルで確認する列として挙げる。 -/
-def Table.requiredNames (t : Table) : List String :=
-  t.modelRequired.filterMap fun p => (t.kept[p]?).bind fun i => (t.columns[i]?).map (·.name)
-
-/-- 題名: 報告が挙げる REQUIRED の列の名前は、値のモデルに残る列のうち、REQUIRED と宣言されたものの名前とちょうど一致する
-
-変数:
-* `t` — 外部入力テーブルの宣言。例: `raw.orders`
-* `n` — 列の名前。例: `order_id`
-* `p` — 値のモデルの中での列の位置。例: 0
-* `i` — 宣言の中での列の位置。例: 0
-* `c` — その位置の列の宣言。例: `order_id INT64 REQUIRED` -/
-theorem Table.mem_requiredNames (t : Table) (n : String) : n ∈ t.requiredNames ↔
-    ∃ (p i : Nat) (c : Column), t.kept[p]? = some i ∧ t.columns[i]? = some c ∧
-      c.mode = .required ∧ c.name = n := by
-  simp only [Table.requiredNames, List.mem_filterMap, Table.mem_modelRequired]
-  constructor
-  · rintro ⟨p, ⟨i, c, hk, hc, hm⟩, h⟩
-    simp [hk, hc] at h
-    exact ⟨p, i, c, hk, hc, hm, h⟩
-  · rintro ⟨p, i, c, hk, hc, hm, rfl⟩
-    exact ⟨p, ⟨i, c, hk, hc, hm⟩, by simp [hk, hc]⟩
-
-/-- Position in the list and type of the entry for declared position `i`. -/
-def posIn (i : Nat) : List (Nat × SqlType) → Option (Nat × SqlType)
-  | [] => none
-  | (j, s) :: rest =>
-    if j = i then some (0, s)
-    else
-      match posIn i rest with
-      | some (p, s') => some (p + 1, s')
-      | none => none
-
-/-- 意味: 宣言されたテーブルの位置 `i` の列が、値のモデルの何番目の列になるかと、その型。
-値のモデルに残らない列（と、存在しない位置）は「なし」。
-
-例: 列が（INT64、TIMESTAMP、BOOL）なら、位置 2 は（1、BOOL）、位置 1 は「なし」。 -/
-def Table.modelPos (t : Table) (i : Nat) : Option (Nat × SqlType) := posIn i t.keptTyped
-
-theorem posIn_get : ∀ {l : List (Nat × SqlType)} {i p : Nat} {s : SqlType},
-    posIn i l = some (p, s) → l[p]? = some (i, s)
-  | [], _, _, _, h => by cases h
-  | (j, s₀) :: rest, i, p, s, h => by
-    simp only [posIn] at h
-    by_cases hj : j = i
-    · simp only [hj, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl⟩ := h
-      simp [hj]
-    · simp only [hj, ↓reduceIte] at h
-      cases hr : posIn i rest with
-      | none => simp [hr] at h
-      | some x =>
-        obtain ⟨p', s'⟩ := x
-        simp only [hr, Option.some.injEq, Prod.mk.injEq] at h
-        obtain ⟨rfl, rfl⟩ := h
-        simpa using posIn_get hr
-
-/-- A model position found for a declared position is that column's place in `kept` and
-in `modelSchema`. -/
-theorem Table.modelPos_spec {t : Table} {i p : Nat} {s : SqlType}
-    (h : t.modelPos i = some (p, s)) : t.kept[p]? = some i ∧ t.modelSchema[p]? = some s := by
-  have := posIn_get h
-  simp [Table.kept, Table.modelSchema, this]
-
-theorem keptFrom_mem : ∀ (cs : List Column) (n i : Nat) (s : SqlType),
-    (i, s) ∈ keptFrom n cs → n ≤ i ∧ ∃ c, cs[i - n]? = some c ∧ c.sem? = some s
-  | [], _, _, _, h => by simp [keptFrom] at h
-  | c :: cs, n, i, s, h => by
-    have tail : (i, s) ∈ keptFrom (n + 1) cs →
-        n ≤ i ∧ ∃ c', (c :: cs)[i - n]? = some c' ∧ c'.sem? = some s := by
-      intro h'
-      obtain ⟨hle, c', hc', hs'⟩ := keptFrom_mem cs (n + 1) i s h'
-      refine ⟨by omega, c', ?_, hs'⟩
-      have : i - n = (i - (n + 1)) + 1 := by omega
-      rw [this, List.getElem?_cons_succ]
-      exact hc'
-    simp only [keptFrom] at h
-    cases hc : c.sem? with
-    | none =>
-      simp only [hc] at h
-      exact tail h
-    | some s₀ =>
-      simp only [hc, List.mem_cons, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩ | h
-      · exact ⟨Nat.le_refl _, c, by simp, hc⟩
-      · exact tail h
-
-/-- Every kept position is a declared column whose type the value semantics covers. -/
-theorem Table.keptTyped_mem {t : Table} {i : Nat} {s : SqlType} (h : (i, s) ∈ t.keptTyped) :
-    ∃ c, t.columns[i]? = some c ∧ c.sem? = some s := by
-  obtain ⟨-, c, hc, hs⟩ := keptFrom_mem t.columns 0 i s h
-  exact ⟨c, by simpa using hc, hs⟩
 
 /-! ## Well-formedness of a declaration -/
 

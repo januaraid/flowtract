@@ -1,4 +1,5 @@
-import Flowtract.GoogleSql.Source
+import Flowtract.GoogleSql.Core.Equal
+import Flowtract.Core.Outcome
 
 /-!
 # Flowtract.GoogleSql.Dml — semantics of the statements that write a table
@@ -78,10 +79,9 @@ that this semantics does not describe.
    real statement is rejected, while `sourceColumns` fills in NULL. The equivalence
    theorems therefore take as explicit premises that every row of the table and every row
    of the query result has exactly the `w` columns of the statement.
-4. **The comparison of the keys.** `eq3` is equality of the values formalised so far
-   (BOOL, INT64) with NULL as SQL has it. Types for which `=` is not defined or behaves
-   differently (FLOAT64 NaN, STRUCT, ARRAY, JSON, GEOGRAPHY, collated STRING) are not
-   covered. A key column that a row does not have is treated as not equal; in SQL such a
+4. **The comparison of the keys.** `eq3` is the `=` of the core (`Core.eqD`: BOOL, INT64, FLOAT64, STRING, DATE,
+   TIMESTAMP) with NULL as SQL has it; a pair it does not compare (STRUCT, ARRAY, JSON, values
+   of different types) is treated as not equal. Collation is not covered. A key column that a row does not have is treated as not equal; in SQL such a
    statement is rejected before it runs.
 5. **Errors inside a clause.** The search condition and the row functions are total. A
    condition or an assignment that can raise a run-time error, the implicit coercion of the
@@ -113,7 +113,8 @@ that this semantics does not describe.
 
 namespace Flowtract.GoogleSql.Dml
 
-open Flowtract Flowtract.GoogleSql
+open Flowtract
+open Flowtract.GoogleSql.Core (Database Table Row Value eqD)
 
 /-! ## Writing a table -/
 
@@ -323,14 +324,21 @@ def Stmt.Sem {α : Type} (sem : α → Semantics Database Table) : Stmt α → S
 
 /-! ## The forms the frameworks send -/
 
+/-- 意味: 三値論理の AND。どちらかが FALSE なら FALSE、どちらも TRUE なら TRUE、ほかは NULL。 -/
+def and3 : Option Bool → Option Bool → Option Bool
+  | some false, _ => some false
+  | _, some false => some false
+  | some true, some true => some true
+  | _, _ => none
+
 /-- SQL equality of two values under three-valued logic.
 
 意味: 2 つの値の、SQL の `=` による比較。どちらかが NULL なら NULL、どちらも NULL でなければ、
-等しいとき TRUE、等しくないとき FALSE。
+等しいとき TRUE、等しくないとき FALSE。`=` で比べない型の組は NULL とする。
 
 例: `2 = 2` は TRUE、`2 = 3` は FALSE、`NULL = 2` も `NULL = NULL` も NULL。 -/
 def eq3 : Value → Value → Option Bool
-  | some a, some b => some (a == b)
+  | some a, some b => eqD a b
   | _, _ => none
 
 /-- 意味: 対象の行 `t` の列 `k` とソースの行 `s` の列 `k` の比較 `T.k = S.k`。どちらかの行に
@@ -468,9 +476,9 @@ theorem and3_eq_true (a b : Option Bool) : and3 a b = some true ↔ a = some tru
     | none => simp [and3]
     | some y => cases y <;> simp [and3]
 
-/-- `T.k = S.k` is TRUE exactly when both rows have the same non-NULL value in column `k`. -/
+/-- `T.k = S.k` is TRUE exactly when both rows have a non-NULL value in column `k` and SQL finds them equal. -/
 theorem columnEq_true_iff (k : Nat) (t s : Row) :
-    columnEq k t s = some true ↔ ∃ d, t[k]? = some (some d) ∧ s[k]? = some (some d) := by
+    columnEq k t s = some true ↔ ∃ a b, t[k]? = some (some a) ∧ s[k]? = some (some b) ∧ eqD a b = some true := by
   unfold columnEq
   cases t[k]? with
   | none => simp
@@ -483,22 +491,21 @@ theorem columnEq_true_iff (k : Nat) (t s : Row) :
       | some x =>
         cases b with
         | none => simp [eq3]
-        | some y =>
-          simp only [eq3, Option.some.injEq, beq_iff_eq]
-          exact ⟨fun h => ⟨x, rfl, h ▸ rfl⟩, fun ⟨d, hx, hy⟩ => hx.trans hy.symm⟩
+        | some y => simp [eq3]
 
-/-- **キーの等値の条件が TRUE になるのは、キーの列すべてで、2 つの行が NULL でない同じ値を持つ
-ときであり、そのときに限る。**
+/-- **キーの等値の条件が TRUE になるのは、キーの列すべてで、2 つの行が NULL でない値を持ち、SQL の
+`=` で等しいときであり、そのときに限る。**
 
 変数:
 * `keys` — キーの列の位置。例: 列 0
 * `t` — 対象の行。例: 注文 2 の行
 * `s` — ソースの行。例: 注文 2（新しい内容）の行
 * `k` — キーの列の 1 つ。例: 列 0
-* `d` — その列で 2 つの行が共に持つ、NULL でない値。例: 整数 2 -/
+* `a` — その列の、対象の行の NULL でない値。例: 整数 2
+* `b` — その列の、ソースの行の NULL でない値。例: 整数 2 -/
 theorem keyOn_true_iff (keys : List Nat) (t s : Row) :
     keyOn keys t s = some true ↔
-      ∀ k ∈ keys, ∃ d, t[k]? = some (some d) ∧ s[k]? = some (some d) := by
+      ∀ k ∈ keys, ∃ a b, t[k]? = some (some a) ∧ s[k]? = some (some b) ∧ eqD a b = some true := by
   induction keys with
   | nil => simp [keyOn]
   | cons k ks ih =>
@@ -522,7 +529,7 @@ theorem keyOn_null (keys : List Nat) (t s : Row) (k : Nat) (hk : k ∈ keys)
   | false => rfl
   | true =>
     have h : keyOn keys t s = some true := by simpa [Matched] using hm
-    obtain ⟨d, _, hd⟩ := (keyOn_true_iff keys t s).1 h k hk
+    obtain ⟨_, d, _, hd, _⟩ := (keyOn_true_iff keys t s).1 h k hk
     exact absurd hd (hs d)
 
 /-- **ちょうど `w` 個の列を持つソースの行については、`w` 個の列を取り出した行は、その行自身で

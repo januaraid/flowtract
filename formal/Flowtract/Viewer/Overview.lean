@@ -147,22 +147,25 @@ def Ctx.targetBlock (c : Ctx) (name title : String) (confirm : List PremiseRow) 
       let b := J.get ts "breakdown"
       let ne : Sign := .of (J.s ts "normalExecution")
       let nl : Node := match normalOf P name with | some q => link (.project P.id (.req q.n none)) ["正常実行"] | none => "正常実行"
-      let ms := J.l ts "modelConditions"
+      let ms := environmentOf ts
+      let rests := contractsOf sr
+      let open' := rowsUnconfirmed sr
       let mine := (confirm.filter (·.target == name)).length
       let proved := J.n b "proved"
       let done := ne == .proved
       let not : H := when (J.n b "counterexample" != 0) [el .li (icon .counterexample :: " 反例あり: " :: withState P name .counterexample)]
         ++ when (!done) [el .li [icon ne, " ", nl, .text (": " ++ (if J.has ts "normalExecution" then ne.word else "結果なし") ++ "。"
-            ++ if proved != 0 then "証明済みの条件は、実行が成功したときの出力についての保証です。" else "")]]
+            ++ if proved != 0 then "証明済みの条件は、形式モデルで成功する実行の出力についての保証です。" else "")]]
         ++ when (J.n b "notProved" != 0) [el .li (icon .notProved :: " 未証明: " :: withState P name .notProved)]
         ++ when (J.n b "unformalized" != 0) [el .li [icon .unformalized, " ", hereLink P "unf" s!"形式化していない条件 {J.n b "unformalized"} 件"]]
       let x := resOf sr
       let agree := match J.get (J.get x "outputColumns") "agree" with | .bool true => true | _ => false
       let guaranteed : H := if proved == 0 && !done then ["なし"] else
-        when (proved != 0) ["証明済みの条件 ", el .span [toString proved] "" [.mark .cnt ("t|" ++ name)], " 件"]
+        when (!rests.isEmpty) [el .span ["外部の処理の契約のもとで、"] "" [.mark .role "contracts"]] ++ when (proved != 0) ["証明済みの条件 ", el .span [toString proved] "" [.mark .cnt ("t|" ++ name)], " 件"]
           ++ when done (when (proved != 0) ["と、"] ++ [nl]) ++ when agree ["と、出力の列の名前・型・順序"]
       [dl ([kv "保証されていること" guaranteed] ++ (if not.isEmpty then [] else [kv "保証されていないこと" [el .ul not "plain"]])
-        ++ if mine == 0 && ms.isEmpty then [] else [kv "別途確認すること" [el .ul (when (mine != 0) [el .li [hereLink P "prem" s!"外部で確認する前提 {mine} 件"]]
+        ++ if mine == 0 && ms.isEmpty && open'.isEmpty then [] else [kv "別途確認すること" [el .ul (when (mine != 0) [el .li [hereLink P "prem" s!"外部で確認する前提 {mine} 件"]]
+          ++ open'.map (fun (t, ids) => el .li [jaInline sr t, el .div (commas (ids.map fun i => [code i])) "meta"] "" [.mark .role "rows"])
           ++ when (!ms.isEmpty) [el .li [c.kfold ("model|" ++ name) [tn (s!"実行環境について確認すること（{ms.length} 件）: " ++ "、".intercalate (ms.map (J.s · "name")))]
               (fun _ => c.modelView ("model|" ++ name) ts sr) [.id s!"mc{nth}"]]]) "plain"]]) "kv sum"]
       ++ when (J.has x "trustBoundary") [c.kfold ("trust|" ++ name) ["検証が信頼しているもの（一般）"] fun _ =>
@@ -256,6 +259,7 @@ def reqsPage (P : Project) : Node :=
       ++ [el .td (orNone (counts (reqCounts P r) s!"q|{r.n}") "なし")]
       ++ when P.delta.isSome [el .td (match P.mark? it with | some m => [markSpan m] | none => [])])]
   el .article (crumb P [" › 要件一覧"] :: el .h1 ["要件一覧"] :: legend (P.reqs.toList.map (reqCounts P))
+    ++ (P.results.map (J.s · "target")).flatMap (contractNote P)
     ++ [table' "st reqs" (["要件", "題名"] ++ (if goals then ["関連する目的・目標・手段"] else []) ++ ["条件"] ++ if P.delta.isSome then ["差分"] else [])
       (P.reqs.toList.flatMap line)])
 

@@ -1,0 +1,124 @@
+import Generator.Schemas
+import Generator.Types
+import Verifier.Closure
+import Flowtract.Translate.Contracts
+
+/-!
+# Reading the declared contracts from a compiled Lean project
+
+The contracts of a project are one constant of type `List Flowtract.GoogleSql.Core.Contract`: a list of
+**names of constants**, each a contract of its own, so that every contract has a name a person can look
+up and an identification of its own. Of each, the part that is data is read as it is written — callee,
+form, types of the constant arguments, names of the input columns, number of rows, clause `same` —, by
+the rules of `Generator.Schemas`: constructors and literals, no evaluation, and the shape of the types is
+compared with what this program was compiled with before anything is read. The two propositions of a
+contract (`allows`, `fails`) are not looked at here. They are part of its identification: the digest of
+the closure of the constant (`Verifier.Digest.closureDigest`), which changes with every change of the
+contract or of a definition it uses.
+
+What is read here is handed to the conversion (`flowtract-contracts/1`). That it is the data of the
+constant is checked again by the kernel, with the goals (`Flowtract.Translate.Delivered`).
+-/
+
+open Lean
+
+namespace Generator.Contracts
+
+open Flowtract.GoogleSql.Core (Callee SqlType Form Scope Same RowCount Contract)
+open Generator.Schemas
+open Generator.Types (type named)
+
+/-- The types whose shape the reading relies on. -/
+def shapeTypes : List Name := [``Callee, ``SqlType, ``Form, ``Scope, ``Same, ``RowCount, ``Contract]
+
+open Lean Elab Term in
+/-- The shape of the types in the environment this program is compiled in, as a literal. -/
+elab "contract_shape%" : term => do
+  return toExpr (shapeOf (← getEnv) shapeTypes)
+
+/-- The shape this program was compiled with. -/
+def expectedShape : List (String × List (String × List (String × String))) := contract_shape%
+
+def shapeFault? (env : Environment) : Option String :=
+  ((shapeOf env shapeTypes).zip expectedShape).findSome? fun (actual, expected) =>
+    if actual = expected then none else some expected.1
+
+def option {α : Type} (what : String) (read : Expr → Except String α) (e : Expr) : Except String (Option α) :=
+  match ctorApp e with
+  | some (``Option.none, #[_]) => .ok none
+  | some (``Option.some, #[_, x]) => (read x).map some
+  | _ => notLiteral what e
+
+def types (what : String) (e : Expr) : Except String (List SqlType) := do (← list what e).mapM (type what)
+
+def form (what : String) (e : Expr) : Except String Form :=
+  match ctorApp e with
+  | some (``Form.scalar, #[ps, t]) => do return .scalar (← types what ps) (← type what t)
+  | some (``Form.aggregate, #[ps, t]) => do return .aggregate (← types what ps) (← type what t)
+  | some (``Form.window, #[ps, t]) => do return .window (← types what ps) (← type what t)
+  | some (``Form.rowwise, #[i, o]) => do return .rowwise (← types what i) (← named what o)
+  | some (``Form.table, #[i, o]) => do return .table (← types what i) (← named what o)
+  | _ => notLiteral (what ++ ": a form") e
+
+def callee (what : String) (e : Expr) : Except String Callee :=
+  match ctorApp e with
+  | some (``Callee.mk, #[f, m]) => do return ⟨← text what f, ← option (what ++ ": a model") (text what) m⟩
+  | _ => notLiteral (what ++ ": a callee") e
+
+def rowCount (what : String) (e : Expr) : Except String RowCount :=
+  match ctorApp e with
+  | some (``RowCount.mk, #[a, b]) => do return ⟨← number what a, ← option (what ++ ": a largest number") (number what) b⟩
+  | _ => notLiteral (what ++ ": a number of rows") e
+
+def same (what : String) (e : Expr) : Except String Same :=
+  match ctorApp e with
+  | some (``Same.mk, #[s, c]) => do
+    let scope ← match ctorApp s with
+      | some (``Scope.statement, #[]) => pure Scope.statement
+      | some (``Scope.run, #[]) => pure Scope.run
+      | _ => notLiteral (what ++ ": a scope") s
+    return ⟨scope, ← option (what ++ ": columns") (fun l => do (← list what l).mapM (number what)) c⟩
+  | _ => notLiteral (what ++ ": a clause") e
+
+/-- The data of the contract the constant `name` states. -/
+def contract (env : Environment) (constant : String) (index : Nat) (e : Expr) (digest : Name → Except String String) :
+    Except String Flowtract.Translate.ContractDecl := do
+  let .const name _ := peel e
+    | throw s!"{constant}: the contract at position {index} is not the name of a constant. What to do: give every contract a definition of its own (`def predictChurn : Contract := …`) and list the names here"
+  let some ci := env.find? name | throw s!"{constant}: no such constant: {name}"
+  if !ci.type.isConstOf ``Contract then throw s!"{name}: the type of the constant is not Flowtract.GoogleSql.Core.Contract, written as such"
+  let some value := ci.value? | throw s!"{name}: the constant has no value"
+  let what := name.toString
+  match ctorApp value with
+  | some (``Contract.mk, #[c, f, cs, is, r, s, _, _]) =>
+    return { index, callee := ← callee (what ++ ".callee") c, form := ← form (what ++ ".form") f
+             consts := ← types (what ++ ".consts") cs, inputs := ← (← list (what ++ ".inputs") is).mapM (text (what ++ ".inputs"))
+             rows := ← rowCount (what ++ ".rows") r, same := ← option (what ++ ".same") (same (what ++ ".same")) s
+             digest := ← digest name }
+  | _ => notLiteral (what ++ ": a contract") value
+
+/-- The contracts the constant lists, in its order. The type of the constant must be
+`List Flowtract.GoogleSql.Core.Contract`, written as such. `own`: whether a declaration is one of the
+project or of the formal package (and not of the Lean distribution). -/
+def read (env : Environment) (own : Name → Bool) (constant : Name) : IO (Except String (List Flowtract.Translate.ContractDecl)) := do
+  let c := constant.toString
+  if let some t := shapeFault? env then
+    return .error s!"{c}: the project was built with a declaration of {t} that is not the one this program reads (another version of the formal package); nothing was read"
+  let some ci := env.find? constant | return .error s!"{c}: no such constant"
+  let typeOk := match peel ci.type with
+    | .app (.const ``List _) (.const ``Contract _) => true
+    | _ => false
+  if !typeOk then return .error s!"{c}: the type of the constant is not List Flowtract.GoogleSql.Core.Contract"
+  let some value := ci.value? | return .error s!"{c}: the constant has no value"
+  let elements ← match list c value with
+    | .ok es => pure es
+    | .error e => return .error e
+  let names := elements.filterMap fun e => match peel e with | .const n _ => some n | _ => none
+  let x ← Verifier.Digest.extraction env own {} names
+  let digest (n : Name) : Except String String :=
+    match Verifier.Digest.closureDigest x [n] with
+    | some d => .ok d
+    | none => .error s!"{n}: the identification of the contract cannot be computed (a declaration it uses could not be read)"
+  return elements.zipIdx.mapM fun (e, i) => contract env c i e digest
+
+end Generator.Contracts

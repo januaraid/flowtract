@@ -1,0 +1,17 @@
+# Nothing here is a verification result. One file per final table: `flowtract.toml` is the one the tools
+# read; the others are copied over it (README.md of ../).
+[catalog]
+title = "Shop: 外部の処理を呼ぶ最終テーブル（検証用の見本）"
+about = "架空のオンラインショップ。機械学習と AI の関数を呼ぶ最終テーブルの要件体系と、関数についての契約。"
+roots = ["Contracts"]
+lib = ".lake/build/lib/lean"
+src = "."
+schemas = "Contracts.inputs"
+contracts = "Contracts.contracts"
+
+[verify]
+systems = "Contracts.ReviewEmbeddings.systems"
+evidence = "Contracts.ReviewEmbeddings.evidence"
+specification = ["Contracts.ReviewEmbeddings.Requirements"]
+proofs = ["Contracts.ReviewEmbeddings.Proofs"]
+goals = "Contracts.ReviewEmbeddings.Goals"

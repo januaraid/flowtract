@@ -4,6 +4,7 @@ import Flowtract.Traceability
 
 namespace Flowtract.Words
 open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
+open Flowtract.GoogleSql.Core (RunWorld Database Table Row SqlType)
 
 /-! ## Identities, requirement libraries, assumptions (`Flowtract.Identity`, `Flowtract.Obligation`) -/
 
@@ -32,19 +33,17 @@ reading_phrase vdVersionSemantics (v : VersionIdentity) : "{v}に記録された
 reading_phrase vdLibAssume (l : ReqLib) : "{l}の前提の定義を引く表"
   note "前提（名前と識別値の組）から、その定義を引く。定義の無い前提には値が無い。" := l.assume
 reading_phrase vdLibAssumeAt (l : ReqLib) (a : String × Digest) : "{l}で引いた前提{a}の定義（無ければ値なし）" := l.assume a
-reading_phrase vdLibAssumeIs (l : ReqLib) (a : String × Digest) (d : AssumptionDef) :
+reading_phrase vdLibAssumeIs (l : ReqLib) (a : String × Digest) (d : Premise) :
     "{l}には前提{a}の定義があり、それは{d}である" := l.assume a = some d
-reading_phrase vdLibReq (l : ReqLib) : "{l}の要件の文の定義を引く表"
-  note "要件の文の識別値から、その定義（対象テーブル名、列の型、条件）を引く。定義の無い識別値には値が無い。" := l.req
 reading_phrase vdLibReqAt (l : ReqLib) (d : Digest) : "{l}で引いた識別値{d}の要件の文（無ければ値なし）" := l.req d
 
-reading_phrase vdAsDenote (E : Elab) (as : AssumptionSet) (db : Database) : "{db}は、{E}のもとで前提{as}をすべて満たす"
-  note "どの前提にも要件ライブラリの定義があり、その定義が入力で成り立つこと。前提の条件は、その前提が宣言したテーブルだけを見る。" := asDenote E as db
+reading_phrase vdAsDenote (E : Elab) (as : AssumptionSet) (w : RunWorld) (db : Database) : "世界{w}と入力{db}は、{E}のもとで前提{as}をすべて満たす"
+  note "どの前提にも要件ライブラリの定義があり、その定義が入力で成り立つこと。前提の条件は、その前提が宣言したテーブルだけを見る。" := asDenote E as w db
 reading_phrase vdSatDenote (E : Elab) (as : AssumptionSet) : "{E}のもとで、前提{as}をすべて同時に満たす入力データがある"
   note "前提の集合が充足可能であること。矛盾した前提からの中身の無い証明を退けるために使う。" := satDenote E as
-reading_phrase vdVersionSem (E : Elab) (v : VersionIdentity) (t : String) :
-    "{E}のもとでの、{v}が対象テーブル{t}について表す実行の意味（解決できなければ値なし）"
-  note "依存閉包の全ノードの定義を解決し、ノードごとの意味を依存の順に合成したもの。増分更新のノードでは、コードが許すどの実行の結果も許される。" := versionSem E v t
+reading_phrase vdVersionSem (E : Elab) (w : RunWorld) (v : VersionIdentity) (t : String) :
+    "{E}のもとで、世界{w}において{v}が対象テーブル{t}について表す実行の意味（解決できなければ値なし）"
+  note "依存閉包の全ノードの定義を解決し、ノードごとの意味を依存の順に合成したもの。増分更新のノードでは、コードが許すどの実行の結果も許される。" := E.sem w v t
 
 /-! ## Contracts (`Flowtract.Core.Outcome`) -/
 
@@ -171,13 +170,13 @@ reading_phrase vdSupportedKind (g : Dependency.Graph) (n : String) :
   note "対応する種類は table、view、incremental。グラフに無いノードは偽。" := supportedKind g n = true
 reading_phrase vdSupportedKindValue (g : Dependency.Graph) (n : String) : "{n}が{g}にある対応する種類のノードかの判定値" := supportedKind g n
 reading_phrase vdSupportedKindFor (g : Dependency.Graph) : "{g}について、対応する種類のノードかをノードごとに決める判定" := supportedKind g
-reading_phrase vdReadsDeclared (g : Dependency.Graph) (res : Digest → Option (NodeProgram Query)) (n : String) :
+reading_phrase vdReadsDeclared (g : Dependency.Graph) (res : Digest → Option (NodeProgram Statement)) (n : String) :
     "{g}のノード{n}について、{res}で解決した定義は依存グラフと合っていると判定される"
   note "作成のクエリと、別に持つ全件更新のクエリが読むのは宣言された依存先。増分の宣言があるのは種別が incremental のとき、かつそのときに限る。増分クエリが読むのは依存先か、グラフが参照を記録している自分自身。キーによる更新にはキーがある。グラフに無いノードは偽、定義を解決できないノードは真。" :=
   readsDeclared g res n = true
-reading_phrase vdReadsDeclaredValue (g : Dependency.Graph) (res : Digest → Option (NodeProgram Query)) (n : String) :
+reading_phrase vdReadsDeclaredValue (g : Dependency.Graph) (res : Digest → Option (NodeProgram Statement)) (n : String) :
     "{g}のノード{n}の、{res}で解決した定義が依存グラフと合っているかの判定値" := readsDeclared g res n
-reading_phrase vdReadsDeclaredFor (g : Dependency.Graph) (res : Digest → Option (NodeProgram Query)) :
+reading_phrase vdReadsDeclaredFor (g : Dependency.Graph) (res : Digest → Option (NodeProgram Statement)) :
     "{g}と{res}について、解決した定義が依存グラフと合っているかをノードごとに決める判定" := readsDeclared g res
 
 reading_phrase vdVersionOk (c : Checkers) (t : String) (v : VersionIdentity) (o : List String) :
@@ -195,10 +194,6 @@ reading_phrase vdIdentityOk (c : Checkers) (t : String) (v : VersionIdentity) (o
   identityOk c t v o = true
 reading_phrase vdIdentityOkValue (c : Checkers) (t : String) (v : VersionIdentity) (o : List String) :
     "{c}のもとで、{v}の入力が対象：{t}と並び：{o}について使えるかの判定値" := identityOk c t v o
-reading_phrase vdEnvironmentOk (c : Checkers) (v : VersionIdentity) (o : List String) :
-    "{c}のもとで、{v}の実行環境は依存閉包の並び{o}について対応範囲内と判定される"
-  note "意味論のダイジェストがツールのもので、書き込みが不可分で、方言とエンジンが対応済みで、全ノードが対応する種類であること。依存グラフか実行設定が読めなければ偽。" :=
-  environmentOk c v o = true
 reading_phrase vdEnvironmentOkValue (c : Checkers) (v : VersionIdentity) (o : List String) :
     "{c}のもとで、{v}の実行環境が並び{o}について対応範囲内かの判定値" := environmentOk c v o
 reading_phrase vdTargetSchema (c : Checkers) (v : VersionIdentity) (t : String) :
@@ -314,10 +309,8 @@ reading_phrase vdAboutOfFor (c : Checkers) (r : Flowtract.Request) :
     "{c}のもとで、前提ごとに{r}の対象テーブルに対する区分を決める対応" := aboutOf c r
 
 reading_noun vdUsedAssumption : "受理された証明の使う前提の行" note "前提と、それが対象テーブルに対して何についての前提かの区分。" := UsedAssumption
-reading_phrase vdUsedAssumptionOf (u : UsedAssumption) : "{u}が示す前提" := u.assumption
-reading_phrase vdUsedAssumptionAbout (u : UsedAssumption) : "{u}が示す前提が、対象テーブルの何についての前提か（定義が無ければ値なし）" := u.about
-reading_phrase vdUsedAssumptionMk (a : String × Digest) (b : Option AssumptionAbout) :
-    "前提：{a}と、それが対象テーブルの何についての前提か：{b}からなる、受理された証明が使う前提の項目" := UsedAssumption.mk a b
+reading_phrase vdUsedAssumptionOf (u : UsedAssumption) : "{u}の示す前提" := u.assumption
+reading_phrase vdUsedAssumptionAbout (u : UsedAssumption) : "{u}の示す前提の対象の区分" := u.about
 
 reading_noun vdRunCoverage : "証明が及ぶ実行の範囲"
   note "増分更新の対象テーブルについて、受理された証明が、ある種類の実行（テーブルが無い状態からの実行、またはテーブルが既にある実行）のどこまでに及ぶか。前提の宣言だけから決まる。総合評価ではない。" := RunCoverage
@@ -405,7 +398,6 @@ reading_phrase vdUnusedReasonOf (u : UnusedEvidence) : "{u}が使われなかっ
 reading_phrase vdUnusedDeclared (u : UnusedEvidence) : "{u}が申告した証明目標" := u.declared
 reading_phrase vdUnusedBinding (u : UnusedEvidence) : "{u}が持つ来歴" := u.binding
 reading_phrase vdUnusedArtifact (u : UnusedEvidence) : "{u}が持つ提出物" := u.artifact
-reading_phrase vdUnusedCurrent (u : UnusedEvidence) : "{u}の来歴が今回の実行と一致するかの記録" := u.provenanceCurrent
 reading_phrase vdUnusedMk (k : String × ObligationKind) (x : UnusedReason) (g : Goal) (b : EvidenceBinding) (pc : Bool) (a : Artifact) :
     "命題{k}についての、理由：{x}、申告した目標：{g}、来歴：{b}、来歴の一致：{pc}、提出物：{a}からなる使われなかった証拠の行" :=
   UnusedEvidence.mk k x g b pc a
@@ -436,15 +428,12 @@ reading_phrase vdReportUnused (x : Report) : "{x}の使われなかった証拠�
 reading_phrase vdReportRefutations (x : Report) : "{x}の形式モデル上の反例の一覧" := x.refutations
 reading_phrase vdReportClosure (x : Report) : "{x}の依存閉包の対応状況" := x.closure
 reading_phrase vdReportNodes (x : Report) : "{x}のノードごとの行の一覧" := x.nodes
-reading_phrase vdReportFunctions (x : Report) : "{x}の関数ごとの対応表" := x.functions
-reading_phrase vdReportSignatures (x : Report) : "{x}の引数と結果の型の組み合わせごとの対応表" := x.signatures
 reading_phrase vdReportAssumptions (x : Report) : "{x}が挙げる明示された前提の全体" := x.assumptions
 reading_phrase vdReportAssumptionRows (x : Report) : "{x}の前提ごとの行の一覧"
   note "前提、宣言したテーブル、何についての前提か、今回の検証での使用の区分を持つ。" := x.assumptionRows
 reading_phrase vdReportUnformalized (x : Report) : "{x}の未形式化の条件の一覧" := x.unformalized
 reading_phrase vdReportEstablished (x : Report) : "{x}では、並んだ条件がすべて成り立つと記録されている" := x.established = true
 reading_phrase vdReportEstablishedValue (x : Report) : "{x}の条件がすべて成り立つかの判定値" := x.established
-reading_phrase vdReportAspect (x : Report) (a : Aspect) : "{x}で、観点{a}に属する条件がすべて成り立つと記録されている" := x.aspect a = true
 reading_phrase vdReportAspectValue (x : Report) (a : Aspect) : "{x}で観点{a}に属する条件がすべて成り立つかの判定値" := x.aspect a
 reading_phrase vdReportFailed (x : Report) : "{x}で成り立っていない条件の一覧" := x.failed
 reading_phrase vdReportExitReason (x : Report) : "{x}の終了の理由である条件（成立なら値なし）"
@@ -474,6 +463,4 @@ reading_phrase vdObRowCarriesSat (o : ObligationRow) (a : AttemptRow) (S : Assum
 reading_phrase vdObRowConflict (o : ObligationRow) : "{o}の、証明対反例の食い違いの診断（無ければ値なし）"
   note "検査を通った証明と反証の判定の証拠の両方があるときだけ値がある。" := o.conflict
 reading_phrase vdPropSpecKeyFn : "検証対象の命題からその要件IDと種別を求める関数" := PropSpec.key
-reading_phrase vdAsDenoteAt (E : Elab) (as : AssumptionSet) : "入力データが{E}のもとで前提{as}を満たすという条件"
-  note "入力データについて、どの前提にも要件ライブラリの定義があり、その定義が成り立つこと。" := asDenote E as
 end Flowtract.Words

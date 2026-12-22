@@ -1,5 +1,12 @@
 import Flowtract.Words.EngineMore
-import Flowtract.Traceability
+import Flowtract.Adapter.DbtMacros
+import Flowtract.Adapter.DbtVersion
+import Flowtract.Verify.InputPremises
+import Flowtract.Translate.Refusal
+import Flowtract.Schema.Nested
+import Flowtract.Rejections
+import Flowtract.GoogleSql.DmlEquiv
+import Flowtract.Verify.Render
 
 /-!
 # Flowtract.Words.EngineNames — names of the variables of the engine's propositions
@@ -13,38 +20,9 @@ are left as they are.
 
 namespace Flowtract.Words
 
-/-! ## The SQL model -/
-
-reading_names Flowtract.GoogleSql.safe_arg_error : "sp" => "SAFE.版の定め", "rs" => "引数の評価結果"
-reading_names Flowtract.GoogleSql.safe_success : "sp" => "SAFE.版の定め", "vs" => "引数の値"
-reading_names Flowtract.GoogleSql.safe_no_caught_error : "sp" => "SAFE.版の定め", "vs" => "引数の値"
-reading_names Flowtract.GoogleSql.safe_uncaught_remains : "sp" => "SAFE.版の定め", "vs" => "引数の値"
-reading_names Flowtract.GoogleSql.Registry.apply_typed : "rs" => "引数の評価結果"
-reading_names Flowtract.GoogleSql.Registry.apply_total : "rs" => "引数の評価結果", "res" => "呼び出しの結果"
-reading_names Flowtract.GoogleSql.Registry.apply_form : "rule" => "独自の評価規則", "fv" => "値の上の関数", "rs" => "引数の評価結果", "res" => "呼び出しの結果"
-reading_names Flowtract.GoogleSql.Registry.apply_eager : "sem" => "関数の意味の定め", "rs" => "引数の評価結果", "res" => "呼び出しの結果"
-reading_names Flowtract.GoogleSql.Expr.type_sound : "env" => "評価環境"
-reading_names Flowtract.GoogleSql.Expr.type_progress : "env" => "評価環境"
-reading_names Flowtract.GoogleSql.Expr.exact_sem : "env" => "評価環境"
-reading_names Flowtract.GoogleSql.lowerE_iff : "env" => "評価環境", "ie" => "中間表現の式"
-reading_names Flowtract.GoogleSql.lowerE_typeOf : "ie" => "中間表現の式"
-reading_names Flowtract.GoogleSql.lowerCore_fails : "env" => "評価環境"
-reading_names Flowtract.GoogleSql.lowerQ_fails : "env" => "評価環境"
-reading_names Flowtract.GoogleSql.SigSpec.exactFn_spec : "fn" => "厳密な関数", "vs" => "引数の値", "res" => "呼び出しの結果"
-reading_names Flowtract.GoogleSql.exact_sem : "env" => "評価環境", "rows" => "読むテーブルの行"
-reading_names Flowtract.GoogleSql.success_of_rowFun : "env" => "評価環境", "rows" => "読むテーブルの行"
-reading_names Flowtract.GoogleSql.conn_sem : "env" => "評価環境", "res" => "結合の結果", "ra" => "左の評価結果", "rb" => "右の評価結果"
-
 /-! ## The model of a pipeline -/
 
-reading_names Flowtract.Pipeline.exactView_read : "env" => "評価環境", "views" => "ビューの定義の並び", "cat" => "テーブル別の列の型の表", "db" => "元の入力データ", "db'" => "並び順だけ違う入力データ"
-reading_names Flowtract.Pipeline.closureSem_asTables : "sem" => "クエリの解釈", "reads" => "読むテーブル名の求め方", "unf" => "絞り込みの除去", "nodes" => "ノードの並び", "target" => "対象テーブル名"
-reading_names Flowtract.Pipeline.withViews_view_failure : "sem" => "クエリの解釈", "reads" => "読むテーブル名の求め方", "unf" => "絞り込みの除去", "av" => "ビューのクエリ", "earlier" => "それより前のビュー", "db" => "入力データ"
-reading_names Flowtract.Pipeline.withViews_unread : "sem" => "クエリの解釈", "reads" => "読むテーブル名の求め方", "unf" => "絞り込みの除去", "av" => "ビューのクエリ", "earlier" => "それより前のビュー"
-reading_names Flowtract.Pipeline.closureSem_views_exact : "env" => "評価環境", "typed" => "型付け後の列の型", "cat" => "テーブルの列の型", "nodes" => "閉包のノード", "target" => "対象の名前"
-reading_names Flowtract.Pipeline.stepExact_schema : "env" => "評価環境", "os" => "出力の列の型", "cat" => "テーブルの列の型"
 reading_names Flowtract.Pipeline.Catalog.set : "cat" => "元の列の型の表"
-reading_names Flowtract.Pipeline.inlined_permitted : "env" => "評価環境", "qv" => "ビューのクエリ"
 
 /-! ## The dependency graph and the reading of artifacts -/
 
@@ -85,22 +63,7 @@ reading_names Flowtract.Adapter.read_delivered : "rep" => "読み取りの報告
 
 /-! ## The conversion, the translation, the protocol buffers, the declared schemas -/
 
-reading_names Flowtract.GoogleSql.Resolved.derived_types_eq : "schemas" => "入力テーブルの宣言一覧", "cs" => "出力の列", "t" => "読むテーブルの宣言"
-reading_names Flowtract.GoogleSql.Resolved.derived_names_eq : "cs" => "出力の列"
-reading_names Flowtract.GoogleSql.Resolved.convert_preserves : "env" => "評価環境", "schemas" => "入力テーブルの宣言一覧", "db" => "全列の入力データ"
-reading_names Flowtract.GoogleSql.Resolved.unread_irrelevant : "env" => "評価環境", "schemas" => "入力テーブルの宣言一覧", "db" => "全列の入力データ", "db'" => "もう一方の全列の入力データ"
-reading_names Flowtract.GoogleSql.Resolved.message_fields_allowed : "allowed" => "許す項目の名前"
-reading_names Flowtract.GoogleSql.Resolved.builtinName_of_builtin : "name" => "解析器の関数名", "id" => "シグネチャの番号"
-reading_names Flowtract.GoogleSql.Resolved.Examples.chain_sound : "env" => "評価環境", "stamp" => "時刻の列の値"
-reading_names Flowtract.Translate.translate_closure_sound : "env" => "評価環境", "sources" => "入力テーブルの宣言一覧", "items" => "変換したノードの並び", "target" => "対象の名前", "it" => "変換したノード", "db" => "全列の入力データ"
-reading_names Flowtract.Translate.translate_dag_sound : "env" => "評価環境", "sources" => "入力テーブルの宣言一覧", "items" => "変換したノードの並び", "target" => "対象の名前", "db" => "全列の入力データ"
-reading_names Flowtract.Translate.run_translated : "env" => "評価環境", "items" => "変換したノードの並び", "db" => "全列の入力データ"
-reading_names Flowtract.Translate.translate_node_sound : "env" => "評価環境", "schemas" => "入力テーブルの宣言一覧", "db" => "全列の入力データ"
-reading_names Flowtract.Translate.srcSem_success_typed : "env" => "評価環境", "os" => "出力の列の型", "k" => "テーブルの列の型"
 reading_names Flowtract.Translate.final_file_only_on_success : "readMessage" => "読み取りの答えの文の作り方"
-reading_names Flowtract.Translate.step_sound : "sha" => "SHA-256の計算", "toFile" => "ファイルへ書くかどうか", "db" => "全列の入力データ"
-reading_names Flowtract.Translate.step_translated : "sha" => "SHA-256の計算", "toFile" => "ファイルへ書くかどうか"
-reading_names Flowtract.Translate.static_responses : "sha" => "SHA-256の計算", "rs" => "差し替えた答えの一覧"
 reading_names Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf : "ds" => "型の表"
 reading_names Flowtract.Proto.Wire.parseRange_sound : "start" => "開始位置", "stop" => "終了位置", "items" => "読んだフィールド"
 reading_names Flowtract.Proto.decode_encodes : "ds" => "型の表", "type" => "メッセージ型の名前"

@@ -32,7 +32,8 @@ Not specified here: the format of the evidence, the reading of it by the verifie
 
 namespace Flowtract.Verify.Update
 
-open Flowtract Flowtract.Pipeline Flowtract.GoogleSql
+open Flowtract Flowtract.Pipeline
+open Flowtract.GoogleSql.Core (Database Table Row)
 
 /-- **Which run of the code a presentation takes.**
 

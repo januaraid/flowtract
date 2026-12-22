@@ -39,11 +39,11 @@ open Flowtract.Schema
 /-- The types whose shape the reading relies on. -/
 def shapeTypes : List Name := [``Mode, ``ColType, ``Field, ``Column, ``Table]
 
-/-- The shape of the types of `shapeTypes` in an environment: per type its constructors in
+/-- The shape of the types `types` in an environment: per type its constructors in
 order, each with its signature. A type that is missing or is no inductive type has no
 constructor. -/
-def shapeOf (env : Environment) : List (String × List (String × List (String × String))) :=
-  shapeTypes.map fun t =>
+def shapeOf (env : Environment) (types : List Name := shapeTypes) : List (String × List (String × List (String × String))) :=
+  types.map fun t =>
     (t.toString,
       match env.find? t with
       | some (.inductInfo v) =>

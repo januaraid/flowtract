@@ -188,7 +188,8 @@ theorem partialCorrect_only_success {I S : Type} (run run' : Semantics I S) (c :
 * `p` — 成功の保証の命題
 * `cv` — その行が示す範囲
 * `rd` — 命題の文
-* `sem` — 検証した版のパイプラインの意味
+* `w` — 実行の日と、外部の処理の答え
+* `sem` — その日、その答えでの、検証した版のパイプラインの意味
 * `db` — 入力のデータベース
 * `pre` — 対象テーブルの、更新前の状態
 * `t` — 成功した実行の結果
@@ -196,9 +197,9 @@ theorem partialCorrect_only_success {I S : Type} (run run' : Semantics I S) (c :
 theorem coverage_success_every_prestate (E : Elab) (c : Checkers) (hc : CheckersSound E c)
     (r : Request) (p : PropSpec) (hk : p.kind = .success) (cv : PreStateCoverage)
     (h : rowCoverage c r p = some cv) (hu : cv.update = .every) :
-    ∃ rd sem, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧
-      versionSem E r.impl.version r.spec.target = some sem ∧
-      ∀ (db : GoogleSql.Database) (pre : Pipeline.PreState), asDenote E (rowUsed c r p) db →
+    ∃ rd, E.lib.req p.statement = some rd ∧ rd.target = r.spec.target ∧
+      ∀ w, ∃ sem, versionSem E w r.impl.version r.spec.target = some sem ∧
+      ∀ (db : GoogleSql.Core.Database) (pre : Pipeline.PreState), asDenote E (rowUsed c r p) w db →
         (∃ t, sem (Pipeline.withPre db r.spec.target pre) (.success t)) ∧
         ∀ o, sem (Pipeline.withPre db r.spec.target pre) o → ∃ t, o = .success t := by
   have hpr := coverage_only_proved c r p cv h (Or.inr (by rw [hu]; decide))
@@ -208,10 +209,12 @@ theorem coverage_success_every_prestate (E : Elab) (c : Checkers) (hc : Checkers
     have hall := ((coverageOf_spec _ _).2.1.1 hu).2
     have hg := rowUsed_sufficient E c hc r p hpr
     simp only [Goal.denote, genGoal, hk] at hg
-    obtain ⟨rd, sem, h1, h2, h3, hpc⟩ := hg
-    refine ⟨rd, sem, h1, h2, h3, fun db pre ha => hpc _ ?_⟩
-    refine (row_covers_every_prestate E c hc r p (fun u hu' => ?_) db pre).2 ha
-    obtain ⟨hm, hab⟩ := (row_used_iff c r p u).1 hu'
+    obtain ⟨rd, h1, h2, hw⟩ := hg
+    refine ⟨rd, h1, h2, fun w => ?_⟩
+    obtain ⟨sem, h3, hpc⟩ := hw w
+    refine ⟨sem, h3, fun db pre ha => hpc _ ?_⟩
+    refine (row_covers_every_prestate E c hc r p (fun u hu' => ?_) w db pre).2 ha
+    obtain ⟨hm, hab, -⟩ := (row_used_iff c r p u).1 hu'
     rw [hab]
     exact hall _ (List.mem_map.2 ⟨_, hm, rfl⟩)
   · cases h
@@ -220,7 +223,7 @@ end Flowtract
 
 namespace Flowtract.Verify
 
-open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
+open Flowtract
 open Flowtract.Adapter (Json)
 
 /-! ## The counterexamples of the printed report -/
@@ -255,7 +258,7 @@ a confirmed counterexample of one proposition the run ends with 5 instead.)
 * `r` — その実行の報告
 * `en` — 確認された反例の証拠
 * `row` — その命題の行 -/
-theorem confirmed_printed (i : Input) (L : ReqLib) (r : Report)
+theorem confirmed_printed (i : Input) (L : Project) (r : Report)
     (ho : outcomeWith i L = .verified r) (h1 : Cli.exitCode (outcomeWith i L) = 1)
     (en : Entry) (hen : en ∈ entries i) (hr : en.refutes = true) :
     ∃ row, (row, en) ∈ confirmedCounterexamples i r := by
@@ -352,7 +355,7 @@ every entry with its key (`obligationJson`, `normalExecutionJson`).
 * `en` — 証拠と事実の組
 * `row` — 報告の、命題の行
 * `u` — 報告の、どの命題にも当たらない証拠 -/
-theorem evidence_printed (i : Input) (L : ReqLib) (en : Entry) (hen : en ∈ entries i) :
+theorem evidence_printed (i : Input) (L : Project) (en : Entry) (hen : en ∈ entries i) :
     (∃ row ∈ (mkReport (checkers i L) (request i)).obligations,
       en ∈ (entries i).filter fun en => (en.evidence.proposition, en.evidence.kind) == row.key) ∨
     ∃ u ∈ (mkReport (checkers i L) (request i)).unmatched,
@@ -474,6 +477,8 @@ def jsonItems (doc : Json) : ItemKind → Option (List Json)
   | .nodes => (doc.get? "closure").bind fun a => (a.get? "nodes").bind Json.items?
   | .unmatchedEvidence => (doc.get? "unmatchedEvidence").bind Json.items?
   | .outsidePremises => (doc.get? "outsidePremises").bind Json.items?
+  | .unusedContracts => (doc.get? "contracts").bind fun a => (a.get? "notCalled").bind Json.items?
+  | .ordering => (doc.get? "ordering").bind fun a => (a.get? "dependencies").bind Json.items?
 
 /-- The lines of a section appear in the text report one after another. -/
 theorem section_lines (i : Input) (g : Origin) (r : Report) (s : TextSection)

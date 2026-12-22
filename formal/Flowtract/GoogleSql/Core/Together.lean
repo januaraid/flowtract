@@ -1,0 +1,300 @@
+import Flowtract.GoogleSql.Core.Closure
+
+/-!
+# Flowtract.GoogleSql.Core.Together — the generated premises can hold together
+
+A goal is stated under premises Flowtract writes by itself: the worlds conform to the declared
+contracts, the input tables have the declared schemas and no NULL in a REQUIRED column, and no
+size exceeds INT64. If these could not hold together, the goal would be true for want of a case.
+
+* `Closure.premises_together` — **they can**, for every model that passes the computation
+  `Closure.calm`: with empty input tables, in every run, no size is exceeded.
+* `Closure.Goal.bites` — so a proved goal does say something: some world and some content of the
+  tables, on which a run succeeds and satisfies the statement.
+
+`calm` fails for a plan that measures the size of something that is there without any input: of
+rows written in the query, of the rows of an external table function, of a text in a row of an
+aggregation without keys. There the statement would be false in general (64 joined tables of two
+written rows have 2 ^ 64 rows), and one run has to be computed (`Closure.SizeFits` is decidable).
+
+The premises **the author** states are not covered: that they can hold together is shown by the
+witness every accepted proof carries. Empty tables are the least of all witnesses; examples with
+rows are in `Core.Cases.Together`.
+-/
+
+namespace Flowtract.GoogleSql.Core
+
+/-- **Nothing comes out where nothing goes in**, and nothing is evaluated. `E`: the tables known
+to be empty.
+
+意味: 入力のテーブルのうち `E` のものが空なら、問い合わせの結果も空で、途中でも何も評価されないこと。 -/
+def Rel.dry (E : String → Bool) : Rel → Bool
+  | .scan n => E n
+  | .values _ rows => rows.isEmpty
+  | .filter _ q | .project _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q | .call _ _ _ q
+  | .rowwise _ _ _ q => q.dry E
+  | .join _ _ _ _ l r | .union l r => l.dry E && r.dry E
+  | .agg keys _ q => !keys.isEmpty && q.dry E
+  | .apply _ _ sub q => sub.dry E && q.dry E
+  | .table .. => false
+
+/-- **No size is measured where there may be something**: every operator that measures a size
+stands on an input that is empty.
+
+意味: 大きさを測る演算の入力がどれも空であること。グループが 1 つだけの集計は、空の入力に対して 0 を返すので、
+測っても上限を超えない。 -/
+def Rel.calm (E : String → Bool) : Rel → Bool
+  | .scan _ | .values _ _ => true
+  | .filter p q => q.calm E && (q.dry E || p.sizes.isEmpty)
+  | .project es q => q.calm E && (q.dry E || (Expr.sizesAll es).isEmpty)
+  | .join _ _ _ on l r => l.calm E && r.calm E && (l.dry E && r.dry E || on.sizes.isEmpty)
+  | .agg keys aggs q => q.calm E && (q.dry E || (Rel.agg keys aggs q).ownSizes.isEmpty)
+  | .window part order f args q => q.calm E && (q.dry E || (Rel.window part order f args q).ownSizes.isEmpty)
+  | .unnest e _ q => q.calm E && (q.dry E || e.sizes.isEmpty)
+  | .union l r => l.calm E && r.calm E
+  | .distinct q => q.calm E
+  | .limit order _ q => q.calm E && (q.dry E || (Expr.sizesAll (order.map (·.1))).isEmpty)
+  | .apply _ _ sub q => sub.calm E && q.calm E
+  | .call _ _ args q => q.calm E && (q.dry E || (Expr.sizesAll args).isEmpty)
+  | .rowwise _ _ _ q | .table _ _ q => q.calm E
+
+/-- The tables named by `E` are there and empty. -/
+def Database.EmptyAt (E : String → Bool) (db : Database) : Prop := ∀ n, E n = true → db n = some []
+
+/-- An operator without any row. -/
+def Den.void : Den := ⟨[], true, [], [], []⟩
+
+@[simp] theorem Shuffle.run_nil {α : Type} (s : Shuffle α) : s.run [] = [] := List.perm_nil.1 (s.perm [])
+
+section
+variable {w : World} {db : Database} {E : String → Bool}
+
+theorem Rel.den_dry (hdb : db.EmptyAt E) : ∀ (q : Rel), q.dry E = true → ∀ (ch : Choice) (s : Site) (out : Cells),
+    q.den w db ch s out = .void
+  | .scan n, h, ch, s, out => by unfold Rel.den; rw [hdb n h]; simp [Den.void]
+  | .values _ rows, h, ch, s, out => by
+    simp only [Rel.dry, List.isEmpty_iff] at h; subst h; rfl
+  | .filter p q, h, ch, s, out => by
+    simp [Rel.den, q.den_dry hdb h, Den.filter, Den.void, Den.settle, Den.ready, Den.reach, errsOn]
+  | .project es q, h, ch, s, out => by
+    simp [Rel.den, q.den_dry hdb h, Den.project, Den.void, Den.settle, Den.ready, Den.reach, errsOn]
+  | .window part order f args q, h, ch, s, out => by
+    simp [Rel.den, q.den_dry hdb h, Den.window, Den.windowOf, Den.groups, Den.keysOf, Den.void, Den.settle, Den.ready,
+      Den.reach, errsOn]
+  | .unnest e o q, h, ch, s, out => by
+    simp [Rel.den, q.den_dry hdb h, Den.unnest, Den.void, Den.settle, Den.ready, Den.reach, errsOn]
+  | .distinct q, h, ch, s, out => by simp [Rel.den, q.den_dry hdb h, Den.distinct, Den.void]
+  | .limit order m q, h, ch, s, out => by
+    simp [Rel.den, q.den_dry hdb h, Den.limit, Den.sorted, sortBy, Den.void, Den.settle, Den.ready, Den.reach, errsOn]
+  | .call f consts args q, h, ch, s, out => by
+    simp [Rel.den, q.den_dry hdb h, Den.call, Den.append, Den.void, Den.settle, Den.reach, errsOn]
+  | .rowwise f consts m q, h, ch, s, out => by
+    simp [Rel.den, q.den_dry hdb h, Den.rowwise, Den.void, Den.reach]
+  | .join k wl wr on l r, h, ch, s, out => by
+    simp only [Rel.dry, Bool.and_eq_true] at h
+    simp [Rel.den, l.den_dry hdb h.1, r.den_dry hdb h.2, Den.join, Den.onCells, Den.pairs, Den.besideL, Den.besideR,
+      Den.void, Den.settle, Den.reach, errsOn]
+  | .union l r, h, ch, s, out => by
+    simp only [Rel.dry, Bool.and_eq_true] at h
+    simp [Rel.den, l.den_dry hdb h.1, r.den_dry hdb h.2, Den.union, Den.void]
+  | .agg keys aggs q, h, ch, s, out => by
+    simp only [Rel.dry, Bool.and_eq_true, Bool.not_eq_true'] at h
+    have hk : (exprsOf w.env out keys).isEmpty = false := by simpa [exprsOf] using h.1
+    simp [Rel.den, q.den_dry hdb h.2, Den.agg, Den.keptGroups, hk, Den.groups, Den.keysOf, Den.void, Den.settle, Den.ready,
+      Den.reach, errsOn]
+  | .apply k m sub q, h, ch, s, out => by
+    simp only [Rel.dry, Bool.and_eq_true] at h
+    simp only [Rel.den, q.den_dry hdb h.2, sub.den_dry hdb h.1]
+    cases k <;> simp [Den.apply, Den.append, Den.subMore, Den.subVal, Den.void, Den.settle, Den.reach]
+  | .table .., h, _, _, _ => nomatch h
+
+theorem AggFn.size_none (w : World) (s : Site) (ord : Shuffle Row) (a : AggFn) : Sized [] (a.run w s ord []).errs := by
+  cases a <;> simp only [AggFn.run, Shuffle.run_nil]
+  case countStar | count | countDistinct => exact .nil
+  case sum => exact sumDen_sized _
+  case min | max | anyValue | stringAgg => exact .nil
+  case arrayAgg | arrayAggBy => exact .nil
+  case ext => exact oneValue_sized _
+
+/-- **On empty tables no size is exceeded**, whatever the engine chooses and external calls answer. -/
+theorem Rel.calm_errs (hdb : db.EmptyAt E) : ∀ (q : Rel), q.calm E = true → ∀ (ch : Choice) (s : Site) (out : Cells),
+    Sized [] (q.den w db ch s out).errs := by
+  have void : ∀ {q : Rel} {ch s out}, q.den w db ch s out = .void → Sized [] (q.den w db ch s out).errs := fun h => by
+    rw [h]; exact .nil
+  have one : ∀ (q : Rel) {q' : Rel}, (∀ s, q.inputs s = [(q', 0, s.at 0)] ∨ q.inputs s = [(q', 0, s)]) →
+      (∀ k m sub q', q ≠ .apply k m sub q') → (∀ ch s out, Sized [] (q'.den w db ch s out).errs) →
+      q.ownSizes.isEmpty = true → ∀ ch s out, Sized [] (q.den w db ch s out).errs := by
+    intro q q' hi hn hq hS ch s out
+    refine Rel.size_step q (fun x hx => ?_) (fun k m sub q' e => absurd e (hn k m sub q')) (by simp [List.isEmpty_iff.1 hS])
+    rcases hi s with h | h <;> (rw [h] at hx; cases List.mem_singleton.1 hx; exact hq _ _ _)
+  intro q
+  induction q with
+  | scan n => intro _ ch s out; exact Rel.size_step _ nofun nofun nofun
+  | values => intro _ ch s out; exact .nil
+  | filter p q ih | project es q ih | window part order f args q ih | unnest e o q ih | limit order m q ih
+  | call f consts args q ih =>
+    intro h ch s out
+    simp only [Rel.calm, Bool.and_eq_true, Bool.or_eq_true] at h
+    rcases h.2 with hd | hS
+    · refine void (Rel.den_dry hdb _ ?_ _ _ _); exact hd
+    · refine one _ (fun s => by simp [Rel.inputs]) (fun _ _ _ _ e => by cases e) (ih h.1) ?_ ch s out; exact hS
+  | distinct q ih | rowwise f consts m q ih | table f consts q ih =>
+    intro h ch s out
+    exact one _ (fun s => by simp [Rel.inputs]) (fun _ _ _ _ e => by cases e) (ih h) rfl ch s out
+  | join k wl wr on l r hl hr =>
+    intro h ch s out
+    simp only [Rel.calm, Bool.and_eq_true, Bool.or_eq_true] at h
+    rcases h.2 with hd | hS
+    · exact void (Rel.den_dry hdb (.join k wl wr on l r) (by simp [Rel.dry, hd]) _ _ _)
+    · refine Rel.size_step _ (fun x hx => ?_) nofun (by simp [Rel.ownSizes, List.isEmpty_iff.1 hS])
+      simp only [Rel.inputs, List.mem_cons, List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl
+      · exact hl h.1.1 _ _ _
+      · exact hr h.1.2 _ _ _
+  | union l r hl hr =>
+    intro h ch s out
+    simp only [Rel.calm, Bool.and_eq_true] at h
+    refine Rel.size_step _ (fun x hx => ?_) nofun nofun
+    simp only [Rel.inputs, List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl
+    · exact hl h.1 _ _ _
+    · exact hr h.2 _ _ _
+  | apply k m sub q hs hq =>
+    intro h ch s out
+    simp only [Rel.calm, Bool.and_eq_true] at h
+    refine Rel.size_step _ (fun x hx => ?_) (fun _ _ _ _ e _ _ _ => ?_) nofun
+    · cases List.mem_singleton.1 hx; exact hq h.2 _ _ _
+    · cases e; exact hs h.1 _ _ _
+  | agg keys aggs q ih =>
+    intro h ch s out
+    simp only [Rel.calm, Bool.and_eq_true, Bool.or_eq_true] at h
+    rcases h.2 with hd | hS
+    · -- without keys there is one group, without rows
+      have hr : ∀ a ∈ aggSpec w aggs ch s out, ∀ i, Sized [] (a.2 i []).errs := by
+        intro a ha i
+        obtain ⟨x, -, rfl⟩ := List.mem_map.1 ha
+        exact AggFn.size_none _ _ _ _
+      simp only [Rel.den, q.den_dry hdb hd]
+      cases hk : (exprsOf w.env out keys).isEmpty
+      · simp [Den.agg, Den.keptGroups, hk, Den.groups, Den.keysOf, Den.void, Den.settle, Den.ready, Den.reach, errsOn, Sized]
+      · simp only [Den.agg, Den.keptGroups, hk, Den.groups, Den.keysOf, Den.void, Den.settle, Den.ready, Den.reach, errsOn,
+          Bool.true_and, List.all_nil, ↓reduceIte, List.map_nil, List.append_nil, List.flatMap_nil, List.nil_append,
+          List.zipIdx_cons, List.zipIdx_nil, List.map_cons, List.flatMap_cons, List.eraseDups_nil]
+        exact .flatMap fun d hd => by
+          obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hd; exact hr a ha _
+    · exact one _ (fun s => by simp [Rel.inputs]) (fun _ _ _ _ e => by cases e) (ih h.1) hS ch s out
+
+end
+
+/-! ## Pipelines -/
+
+namespace Closure
+
+/-- **The computation that decides it for a pipeline.** A table is empty after its node if its
+query gives nothing on what is empty.
+
+意味: 入力のテーブルがすべて空のとき、パイプラインのどの問い合わせも、上限を超える大きさを測らないこと。 -/
+def calm (E : String → Bool) (nodes : Closure) (target : String) : Bool :=
+  if nodes.all (·.2.isView) then
+    match (views [] nodes).lookup target with
+    | some q => (q.push []).calm E
+    | none => true
+  else go E [] nodes
+where go : (String → Bool) → Views → Closure → Bool
+  | _, _, [] => true
+  | E, vs, (n, .view q _) :: rest => go E ((n, vs.plan q) :: vs) rest
+  | E, vs, (n, .table q _) :: rest => ((vs.plan q).push []).calm E &&
+      go (fun m => if m = n then ((vs.plan q).push []).dry E else E m) vs rest
+
+theorem runNodes_calm {W : RunWorld} : ∀ (nodes : Closure) (E : String → Bool) (vs : Views) (st : Nat → Step) (db : Database),
+    db.EmptyAt E → calm.go E vs nodes = true → Sized [] (runNodes W vs nodes st db).errs
+  | [], _, _, _, _, _, _ => .nil
+  | (_, .view ..) :: rest, _, _, _, _, hdb, h => runNodes_calm rest _ _ _ _ hdb h
+  | (n, .table q cols) :: rest, E, vs, st, db, hdb, h => by
+    simp only [calm.go, Bool.and_eq_true] at h
+    have h1 := Rel.answer_sized (cols := cols) (Rel.calm_errs (w := W.at n) hdb _ h.1 (st 0).choice ⟨n, []⟩ [])
+    unfold runNodes
+    simp only
+    split
+    · refine h1.append (runNodes_calm rest _ _ _ _ (fun m hm => ?_) h.2)
+      by_cases he : m = n
+      · simp only [he, ↓reduceIte] at hm
+        have : ((vs.plan q).run (W.at n) db (st 0).choice n) = .void := Rel.den_dry hdb _ hm _ _ _
+        simp [Database.set, he, Rel.answer, this, Den.void]
+      · simp only [he, ↓reduceIte] at hm
+        simpa [Database.set, he] using hdb m hm
+    · exact h1
+
+theorem run_calm {W : RunWorld} {E : String → Bool} {nodes : Closure} {target : String} {db : Database} (hdb : db.EmptyAt E)
+    (h : nodes.calm E target = true) (st : Nat → Step) : NoSize (run W nodes target st db).errs := by
+  suffices Sized [] (run W nodes target st db).errs from fun k hk => nomatch this k hk
+  unfold calm at h
+  unfold run
+  split
+  · rename_i hv
+    simp only [hv, ↓reduceIte] at h
+    split
+    · rename_i q hq
+      simp only [hq] at h
+      exact Rel.answer_sized (Rel.calm_errs hdb _ h _ _ _)
+    · exact .single nofun
+  · rename_i hv
+    simp only [hv, Bool.false_eq_true, ↓reduceIte] at h
+    split
+    · simp only
+      split
+      · exact runNodes_calm nodes E [] st db hdb h
+      · intro k hk
+        rcases List.mem_cons.1 hk with hk | hk
+        · cases hk
+        · exact runNodes_calm nodes E [] st db hdb h k hk
+    · exact .single nofun
+
+/-- The input tables of a declaration, all empty. -/
+def emptyInputs (D : Decls) : Database := fun n => if (D.tables n).isSome then some [] else none
+
+theorem emptyInputs_fits (D : Decls) : D.Fits (emptyInputs D) := fun n ts h => ⟨[], by simp [emptyInputs, h], nofun⟩
+
+theorem emptyInputs_required (D : Decls) (required : String → List Nat) : Required required (emptyInputs D) := by
+  intro n t h i _ r hr
+  unfold emptyInputs at h
+  split at h <;> cases h
+  cases hr
+
+/-- 題名: Flowtract が生成する前提は、同時に成り立ちうる
+
+**The generated premises can hold together.** In every environment there is a world that conforms
+to all contracts, and with the empty input tables every generated premise holds, in every run.
+
+**満たせる契約を、呼び出しの相手ごとに 1 つ宣言し、計算 `calm` が成り立つなら、契約、スキーマ、REQUIRED、大きさの
+前提をすべて満たす世界と入力がある。** 作成者が書いた前提 `assume` については、何も言わない。
+
+変数:
+* `env` — どのノードの環境にも使う日付。例: 2026-12-22
+* `E` — すべての前提を満たす世界。例: 契約が許す答えを 1 つずつ選んだ世界 -/
+theorem premises_together {D : Decls} {nodes : Closure} {target : String} (env : Env) (hn : (D.contracts.map (·.callee)).Nodup)
+    (hr : ∀ c ∈ D.contracts, c.Realizable) (hc : nodes.calm (fun n => (D.tables n).isSome) target = true) :
+    ∃ E : RunWorld, (∀ n, E.day n = env) ∧ E.Conforms D.contracts ∧ D.Fits (emptyInputs D) ∧
+      (∀ required, Required required (emptyInputs D)) ∧
+      ∀ st, ∀ k ∈ sizes nodes target, SizeFits E nodes target (emptyInputs D) st k := by
+  obtain ⟨w, he, hw⟩ := World.exists_conforming env hn hr
+  refine ⟨⟨fun _ => env, w.ext⟩, fun _ => rfl, fun n => ?_, emptyInputs_fits D, emptyInputs_required D, fun st => ?_⟩
+  · subst he; exact hw
+  · exact sizes_enough.2 (run_calm (fun n h => by simp [emptyInputs, h]) hc st)
+
+/-- 題名: 証明された要求は、少なくとも空の入力に対して、実際の実行について述べている
+
+**A proved goal is not true for want of a case**: if the premises of the author allow the empty
+tables, there is a world in which a run on them succeeds and satisfies the statement. -/
+theorem Goal.bites {D : Decls} {required : String → List Nat} {nodes : Closure} {target : String}
+    {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop}
+    (h : Goal D required nodes target assume post) (env : Env) (hn : (D.contracts.map (·.callee)).Nodup)
+    (hr : ∀ c ∈ D.contracts, c.Realizable) (hc : nodes.calm (fun n => (D.tables n).isSome) target = true)
+    (ha : ∀ E, assume E (emptyInputs D)) :
+    ∃ E : RunWorld, E.Conforms D.contracts ∧ Holds E nodes target (emptyInputs D) (post E (emptyInputs D)) :=
+  let ⟨E, _, hE, hf, hq, hs⟩ := premises_together env hn hr hc
+  ⟨E, hE, h.holds hE hf (hq required) (ha E) hs⟩
+
+end Closure
+
+end Flowtract.GoogleSql.Core

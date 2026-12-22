@@ -696,6 +696,10 @@ inductive Directive where
   `Directive.text` is the only place this rule is written out: the instructions, the work
   package and `describe` print it, the skill points to it. -/
   | justifyAddedPremise
+  /-- A contract of external processing says what that processing is known to do, as weakly as
+  possible: it is no requirement in another form, it is not made stronger because a proof needs
+  it, and it stands for no processing that has a semantics of its own. -/
+  | contractSaysWhatIsKnown
   /-- A change of the SQL (the implementation) and a change of the business requirement are
   kept apart; which of the two is at fault is put to the people who own them. -/
   | separateImplementationAndRequirement
@@ -746,7 +750,8 @@ def Directive.text : Directive → String
   | .neverWeakenToProve => "Never weaken, narrow or remove a requirement, a condition, a statement or an assumption in order to make a proof pass. Such a change is a change of the requirement, which its owner decides."
   | .unprovedIsNotViolation => "A proof that could not be written is not a violation of the requirement. Only a counterexample that `flowtract verify` confirmed shows a violation, and only in the formal model. After a change of the SQL every proposition can be reported as not proved, for a right change and a wrong one alike. To judge several proposals for the SQL, verify each in a copy of its own (pipeline, compiled artifacts, Lean project) and give for each a proof or a confirmed counterexample; without either, say that it is undecided."
   | .investigateSatisfiability => "If the satisfiability goal of a set of assumptions cannot be proved, examine whether the assumptions contradict each other and whether the proof method is missing something. Report a contradiction only when you proved it in Lean; otherwise report that satisfiability is unproved, with the cause you suspect and what you tried. A failed proof of satisfiability is never a proved contradiction. Write the witness with at least one row in every table the assumptions speak about: empty tables satisfy most assumptions, and Flowtract accepts such a witness although it does not show that the assumptions can hold on data. If you find a witness with empty tables only, tell the user."
-  | .justifyAddedPremise => "If a goal needs a premise the specification does not state, you may propose it and write a proof under it in a working copy; adding it to the specification is the owner's decision. For every premise you introduce, report (a) why the proof needs it; (b) the ground for believing it; (c) which inputs the guarantee no longer covers because of it: a premise can narrow what is guaranteed; (d) how it can be confirmed on the real data (a test or an assertion of the pipeline, for example; do not name a Dataform assertion in the `dependencies` of a table under verification, which puts the table outside the supported range: let it stand beside the table, and tell the user that their procedure has to stop the use of the table when it fails); (e) of which kind it is, naming every kind that applies: already guaranteed by the business; guaranteed by a schema or an external system; newly proposed by you for the proof; to be confirmed on real data or by an outside test; needing a judgement of the business, validity not confirmed. The first two kinds need a source you can name. That a proof succeeds under a premise confirms neither the premise nor that it is right for the business: leave that judgement to the people who own the requirement. Never add or change a premise silently, or only to keep an existing proof passing."
+  | .justifyAddedPremise => "If a goal needs a premise the specification does not state, you may propose it and write a proof under it in a working copy; adding it to the specification is the owner's decision. For every premise you introduce, report (a) why the proof needs it; (b) the ground for believing it; (c) which inputs the guarantee no longer covers because of it: a premise can narrow what is guaranteed; (d) how it can be confirmed on the real data (a test or an assertion of the pipeline, for example; do not name a Dataform assertion in the `dependencies` of a table under verification, which puts the table outside the supported range: let it stand beside the table, and tell the user that their procedure has to stop the use of the table when it fails); (e) of which kind it is, naming every kind that applies: already guaranteed by the business; guaranteed by a schema or an external system; newly proposed by you for the proof; to be confirmed on real data or by an outside test; needing a judgement of the business, validity not confirmed. The first two kinds need a source you can name. That a proof succeeds under a premise confirms neither the premise nor that it is right for the business: leave that judgement to the people who own the requirement. State it no stronger than the proof needs: about the rows and columns concerned only, a bound no tighter than necessary, and nothing that follows from the schema, from the SQL or from another premise. What counts is how much it restricts the inputs, not how many premises there are. Never add or change a premise silently, or only to keep an existing proof passing."
+  | .contractSaysWhatIsKnown => "A contract of external processing (a model, a remote or a user-defined function) is a premise about something Flowtract cannot look into. Write one only for processing the SQL calls and that has no semantics in the formal model; `flowtract translate` names it. State what its documentation promises and nothing because a proof would need it: not that equal inputs give equal results, that a value is not NULL, how many rows come back or that a call succeeds, unless there is a ground for it. It speaks about the arguments and the result of one call, never about what the final table has to satisfy: a requirement in the form of a contract proves nothing. For every clause report the ground (documentation, an observation, an agreement), what is no longer covered because of it and how it can be confirmed. If a proof fails for want of a clause, first look for a change of the SQL that handles the case (a NULL, a failure, a missing row); a stronger contract is a proposal to its owner. A contract that permits a failure of the statement makes normal execution unprovable, and that is the right result as long as the failure is possible."
   | .separateImplementationAndRequirement => "Keep a change of the SQL (the implementation) apart from a change of the business requirement. When the two disagree, put the question which one is at fault to the people who own them."
   | .sqlIsNotTheRequirement => "To learn what an existing pipeline does, read its source code and compiled artifacts yourself. Do not take what the present SQL does as the business requirement: write the requirement from what the readers of the table need, not by copying the query. The usual case is NULL: that the query drops or keeps a row because a column is NULL (`WHERE NOT x` drops it when x is NULL), or gives NULL, is a fact of the SQL and not a decision of anyone. Ask what the readers want for NULL; until it is answered, write it as a condition without a proposition, with the open question as the reason, and not into the statement or its wording as if it were decided."
   | .smallCounterexamples => "A counterexample uses as few rows and as simple values as show the violation. No formal minimality is required."
@@ -764,21 +769,24 @@ def taskDirectives : Task → List Directive
     [.useListedDefinitions, .stayWithinSupport, .writeLean, .askWhenAmbiguous,
      .stateWhatMustHold, .connectToPurpose, .explainAndCompare, .describeByRole,
      .makeReviewable, .sqlIsNotTheRequirement, .separateImplementationAndRequirement,
-     .justifyAddedPremise, .listCompileConditions] ++ commonDirectives
+     .justifyAddedPremise, .contractSaysWhatIsKnown, .listCompileConditions] ++ commonDirectives
   | .amend =>
     [.useListedDefinitions, .stayWithinSupport, .writeLean, .askWhenAmbiguous,
      .stateWhatMustHold, .connectToPurpose, .explainAndCompare, .describeByRole,
      .makeReviewable, .keepUnchangedRequirements, .sqlIsNotTheRequirement,
-     .separateImplementationAndRequirement, .justifyAddedPremise, .listCompileConditions] ++
+     .separateImplementationAndRequirement, .justifyAddedPremise, .contractSaysWhatIsKnown,
+     .listCompileConditions] ++
       commonDirectives
   | .prove =>
     [.proveGivenGoal, .noProofShortcut, .useListedDefinitions, .stayWithinSupport,
      .unprovedIsNotViolation, .investigateSatisfiability, .justifyAddedPremise,
-     .smallCounterexamples, .separateImplementationAndRequirement, .listCompileConditions] ++ commonDirectives
+     .contractSaysWhatIsKnown, .smallCounterexamples, .separateImplementationAndRequirement,
+     .listCompileConditions] ++ commonDirectives
   | .repair =>
     [.noProofShortcut, .askWhenAmbiguous, .stayWithinSupport, .keepUnchangedRequirements,
      .unprovedIsNotViolation, .investigateSatisfiability, .justifyAddedPremise,
-     .smallCounterexamples, .separateImplementationAndRequirement, .sqlIsNotTheRequirement] ++ commonDirectives
+     .contractSaysWhatIsKnown, .smallCounterexamples, .separateImplementationAndRequirement,
+     .sqlIsNotTheRequirement] ++ commonDirectives
 
 /-- 題名: どの作業の規則にも、全作業に共通の規則（利用できない内容があれば止める、出力先にだけ書く、報告前に検査する、判断しない事項を報告する）がすべて含まれる
 
@@ -920,8 +928,8 @@ theorem workDescription_task (t : Task) :
 
 /-- What the running tool knows and can render.
 
-意味: 実行中のツールが知っていて、作業パッケージに書き出せる情報。ツールの版と意味論のダイジェスト、関数の
-登録簿、使ってよいライブラリの定義、識別値に対応する Lean の文、定義どうしの依存、SQL から
+意味: 実行中のツールが知っていて、作業パッケージに書き出せる情報。ツールの版と意味論のダイジェスト、
+使ってよいライブラリの定義、識別値に対応する Lean の文、定義どうしの依存、SQL から
 得た Lean のコード、証明目標の Lean の文など。
 
 例: Flowtract のある版が持つ定義ライブラリと、仕様のディレクトリから読み取った命題の Lean の文。 -/
@@ -931,7 +939,6 @@ structure Context where
   /-- 意味: 実行中のツールの意味論のダイジェスト（証明目標の意味を定める定義とその依存の内容から
   機械的に計算した識別値。`Checkers.semantics` と同じ値）。手で付ける版名ではない。 -/
   semanticsDigest : Digest
-  registry : Registry
   /-- The library modules a statement or a proof may import. -/
   imports : List String
   /-- The definitions and types of the Lean library of this tool version that may be
@@ -1055,8 +1062,6 @@ structure Package where
   意味: 依存する定義を突き止められなかった命題・前提の一覧（識別値で指す）。「依存なし」では
   なく「未確定」として報告するためのもの。 -/
   undetermined : List Digest
-  functions : List FnSupport
-  signatures : List SupportRecord
   /-- 意味: 証明すべき証明目標の一覧。命題ごとに一つで、それぞれ Lean の文を伴う。 -/
   goals : List GoalInput
   /-- The closure, as Lean. -/
@@ -1116,7 +1121,7 @@ def nodesOf (ctx : Context) (r : Request) : List NodeInput :=
   r.impl.closure.map fun x => ⟨x.1, x.2, ctx.lowered x.2⟩
 
 /-- 意味: どの作業にも共通する、作業パッケージの土台。作業の種類、ツールの版と意味論のダイジェスト、その
-作業の規則、ライブラリの定義（本体つき）、対応している関数の表、成果物の出し方、検査の操作、
+作業の規則、ライブラリの定義（本体つき）、成果物の出し方、検査の操作、
 Flowtract が判断しないことの一覧、作業の手順を含む。対象、現行の要件、命題、証明目標、
 ノードはまだ入っていない。
 
@@ -1132,8 +1137,6 @@ def basePackage (ctx : Context) (t : Task) : Package :=
     definitions := materials ctx ctx.library
     statements := []
     undetermined := []
-    functions := ctx.registry.functionTable
-    signatures := ctx.registry.supportTable
     goals := []
     nodes := []
     product := none
@@ -1217,25 +1220,23 @@ theorem usable_iff (p : Package) :
   simp only [Package.usable, Package.unavailable, List.isEmpty_iff, List.append_eq_nil_iff,
     List.map_eq_nil_iff, List.filter_eq_nil_iff, and_assoc, key]
 
-/-- 題名: 作業パッケージの作業の種類・ツールの版・意味論のダイジェスト・対応関数の表・取り込むモジュール・規則・判断しない事項は、実行中のツールと作業の種類のとおりである
+/-- 題名: 作業パッケージの作業の種類・ツールの版・意味論のダイジェスト・取り込むモジュール・規則・判断しない事項は、実行中のツールと作業の種類のとおりである
 
-**The package is that of the running tool**: its versions, its support table, its
+**The package is that of the running tool**: its versions, its
 library modules, the rules of the task, and what Flowtract does not judge. -/
 theorem package_current (c : Checkers) (ctx : Context) (w : Work) :
     (package c ctx w).task = w.task ∧
     (package c ctx w).toolVersions = ctx.toolVersions ∧
     (package c ctx w).semanticsDigest = ctx.semanticsDigest ∧
-    (package c ctx w).functions = ctx.registry.functionTable ∧
-    (package c ctx w).signatures = ctx.registry.supportTable ∧
     (package c ctx w).imports = ctx.imports ∧
     (package c ctx w).directives = taskDirectives w.task ∧
     (package c ctx w).notJudged = notJudged := by
   cases w with
-  | formalize _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  | amend _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  | prove _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | formalize _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | amend _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | prove _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   | repair s p =>
-    cases s <;> cases p <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    cases s <;> cases p <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- 題名: 新しい要件の作業パッケージは対象名だけから作られ、現行の要件も証明目標も未確定のものも含まず、定義はライブラリから渡される
 

@@ -1,0 +1,642 @@
+import Flowtract.GoogleSql.Tree.Table
+import Flowtract.GoogleSql.Tree.Sem
+import Flowtract.GoogleSql.Tree.Read
+import Flowtract.GoogleSql.Core.Check
+
+/-!
+# Flowtract.GoogleSql.Tree.Convert — from the analyzer's tree to a plan of the core
+
+The analyzer refers to columns by id, the core by position. `Scan.conv` gives for every scan a plan
+(`Plan`) whose columns are exactly the columns the scan passes on, in their order.
+
+* **Column scoping.** An occurrence of a column is accepted only where the column exists, and only
+  if it is written as it was introduced (`place`). Otherwise the answer contradicts itself.
+* **Subqueries and external calls** are not expressions of the core. They become operators below the
+  one that uses them, which append a column (`Hoist`). So an operand of an IF branch that is not
+  chosen is computed as well: its failure counts as possible.
+* **Types.** After every scan the plan must have the types the analyzer states (`checked`).
+* What has no counterpart is refused with a reason. Nothing is approximated.
+
+That the plan means what the tree means is `Flowtract.GoogleSql.Tree.Preserve`.
+-/
+
+namespace Flowtract.GoogleSql.Tree
+
+open Core (Value SqlType Rel Row Callee Contract)
+
+/-! ## Scope -/
+
+/-- 意味: 宣言されたテーブル。`names` は宣言での列名、`types` は値の意味を持つ列の型、`pos` は、宣言での列の位置から、その中での位置。
+値の意味を持たない型の列には位置が無い。 -/
+structure Layout where
+  names : List String
+  types : List SqlType
+  pos : List (Option Nat)
+
+/-- 意味: 契約のある外部呼び出しの、解析器への登録 1 つ。解析器の答えの中での名前と、シグネチャの番号と、モデルで見分ける。SQL での
+書き方が 2 通りある相手は、登録も 2 つある。 -/
+structure Extern where
+  name : String
+  context : Int
+  contract : Contract
+  spelling : Spelling := ⟨contract.callee.fn, true⟩
+
+/-- 意味: 走査を変換した結果。実行計画と、その列。 -/
+structure Plan where
+  rel : Rel
+  cols : List Col
+
+/-- What the conversion knows about the project. `models`: the name and the number of a model in the answer, and
+the declared name of the model. -/
+structure Decls where
+  tables : String → Option Layout
+  externs : List Extern := []
+  contracts : List Contract := []
+  models : List (String × Int × String) := []
+
+def Decls.core (D : Decls) : Core.Decls := ⟨fun n => (D.tables n).map (·.types), D.contracts⟩
+
+/-- 意味: 答えの中の名前と番号が指すモデルの、宣言した名前。 -/
+def Decls.model? (D : Decls) (name : String) (id : Int) : Option String :=
+  (D.models.find? fun m => decide (m.1 = name ∧ m.2.1 = id)).map (·.2.2)
+
+def Decls.registered? (D : Decls) (name : String) (context : Int) (model : Option String) : Option Extern :=
+  D.externs.find? fun e => decide (e.name = name ∧ e.context = context ∧ e.contract.callee.model = model)
+
+def Decls.extern? (D : Decls) (name : String) (context : Int) (model : Option String := none) : Option Contract :=
+  (D.registered? name context model).map (·.contract)
+
+/-- The names of the columns a call hands over as its table, as the call names them. -/
+def relationNames (resolved : List Kept) : List (Option String) :=
+  (resolved.filterMap fun k => oneMsg k.msg "relation_argument").flatMap fun r => ((r.get? "column").getD []).map fun
+    | .msg c => match c.get? "name" with
+      | some [.str n] => some n.toLower
+      | _ => none
+    | _ => none
+
+/-- 意味: 表関数の呼び出しの、入力の列の名前と、定数の引数の型が、契約のとおりであること。関数は、列も STRUCT の項目も
+名前で見分ける。値と型だけを見ると、同じ型の 2 つの列を取り違えても分からない。 -/
+def Decls.callFits (D : Decls) (name : String) (context : Int) (model : Option String) (resolved : List Kept) (args : List TvfArg) : Bool :=
+  match D.registered? name context model with
+  | none => false
+  | some e => relationNames resolved = e.contract.inputs.map (fun n => some n.toLower) ∧
+      (args.filterMap fun | .scalar x => some x.type.sql? | _ => none) = e.contract.consts.map some
+
+/-- 意味: 外側の問い合わせから見える列と、その行での位置。`types` は、外側の行の列の型。 -/
+structure Outer where
+  cols : List (Col × Nat) := []
+  types : List SqlType := []
+
+/-- The columns of a row while a scan is converted; `none`: a column without an id. -/
+abbrev Slots := List (Option Col)
+
+/-- What an operator below the expression has to compute first. It appends one column.
+
+意味: 式の中のサブクエリか外部呼び出し。下に置く演算になり、その値の列を 1 つ足す。 -/
+inductive Hoist where
+  | sub (k : Core.SubKind) (q : Rel)
+  | call (f : Callee) (args : List Core.Expr)
+
+def Hoist.over (h : Hoist) (n : Nat) (q : Rel) : Rel :=
+  match h with
+  | .sub k s => .apply k n s q
+  | .call f as => .call f [] as q
+
+/-- The hoisted operators over `q`, which has `n` columns. -/
+def hoist : List Hoist → Nat → Rel → Rel
+  | [], _, q => q
+  | h :: hs, n, q => hoist hs (n + 1) (h.over n q)
+
+/-! ## Columns -/
+
+def bad {β : Type} (what detail : String) : V β := refuse (.inconsistent what detail)
+
+/-- 意味: 列の出現の位置。その番号の列があって、しかも同じ記述であるときだけ。 -/
+def place (cur : Slots) (c : Col) : V Nat :=
+  match cur.findIdx? fun s => s.any (·.id = c.id) with
+  | some i => if cur[i]? = some (some c) then .ok i
+      else bad "column" s!"{c.name} (id {c.id}) is not described as where it was introduced"
+  | none => bad "column" s!"{c.name} (id {c.id}) does not exist where it is read"
+
+/-- An occurrence of a column as an expression. -/
+def colExpr (o : Outer) (cur : Slots) (c : Col) (correlated : Bool) : V Core.Expr :=
+  if correlated then
+    match o.cols.find? fun x => decide (x.1.id = c.id) with
+    | some (c', i) => if c' = c then .ok (.outer i)
+        else bad "column" s!"{c.name} (id {c.id}) is not described as where it was introduced"
+    | none => bad "column" s!"{c.name} (id {c.id}) of an outer query does not exist where it is read"
+  else do .ok (.col (← place cur c))
+
+def distinctIds (cs : List Col) : Bool := decide (cs.map (·.id)).Nodup
+
+/-- 意味: 2 つの並びに、同じ番号の列が無いこと。1 つの並びの中では、同じ列が何度出てもよい（`SELECT a, a AS b` の列の並び）。 -/
+def separateIds (p q : List Col) : Bool := decide (∀ a ∈ p.map (·.id), a ∉ q.map (·.id))
+
+/-- The columns `cols` of a plan with the columns `cur`. One column may be passed on several times. -/
+def pick (cur : Slots) (cols : List Col) (q : Rel) : V Plan := do
+  let is ← cols.mapM (place cur)
+  .ok ⟨if is = List.range cur.length then q else .project (is.map .col) q, cols⟩
+
+def slots (cs : List Col) : Slots := cs.map some
+
+/-! ## Types -/
+
+def sqlType (t : Ty) : V SqlType :=
+  match t.sql? with
+  | some s => .ok s
+  | none => refuse (.exprType t.show)
+
+/-- The plan has the types the analyzer states. -/
+def checked (D : Decls) (o : Outer) (p : Plan) : V Plan := do
+  let ts ← p.cols.mapM fun c => sqlType c.type
+  if p.rel.type? D.core o.types = some ts then .ok p
+  else refuse (.value "query" "types" "an operation on types for which no meaning is defined"
+    "comparing, grouping and ordering BOOL, INT64, STRING, DATE and TIMESTAMP, and the signatures of the function table")
+
+/-! ## Functions -/
+
+/-- 意味: 関数の呼び出しを、中核の式で書く。`t` は結果の型。 -/
+def Op.expr (t : SqlType) : Op → List Core.Expr → Option Core.Expr
+  | .fn f, as => some (.call f as)
+  | .safe f, as => some (.safe f as)
+  | .greater true, [a, b] => some (.call .lt [b, a])
+  | .greater false, [a, b] => some (.call .le [b, a])
+  | .notEqual, [a, b] => some (.call .not [.call .eq [a, b]])
+  | .between, [x, a, b] => some (.conn false [.call .le [a, x], .call .le [x, b]])
+  | .inList, x :: a :: as => some (.conn true ((a :: as).map fun b => .call .eq [x, b]))
+  | .nullIf, [a, b] => some (.ite (.call .eq [a, b]) (.lit t none) a)
+  | .concat, a :: as => some (as.foldl (fun x y => .call .concat [x, y]) a)
+  | .dateSub, [d, n] => some (.call .dateAdd [d, .call .neg [n]])
+  | _, _ => none
+
+/-- CASE: WHEN and THEN in turn, at the end ELSE. `test` makes the condition of a WHEN. -/
+def caseExpr (test : Core.Expr → Core.Expr) : List Core.Expr → Option Core.Expr
+  | [e] => some e
+  | w :: a :: rest => do some (.ite (test w) a (← caseExpr test rest))
+  | [] => none
+
+/-- COALESCE and IFNULL. -/
+def firstExpr : List Core.Expr → Option Core.Expr
+  | [] => none
+  | [e] => some e
+  | e :: es => do some (.ifNull e (← firstExpr es))
+
+/-- The forms that do not evaluate all operands. -/
+def lazyExpr (name : String) (as : List Core.Expr) : Option Core.Expr :=
+  if name = "GoogleSQL:$and" then some (.conn false as)
+  else if name = "GoogleSQL:$or" then some (.conn true as)
+  else if name = "GoogleSQL:if" then
+    match as with
+    | [c, a, b] => some (.ite c a b)
+    | _ => none
+  else if name = "GoogleSQL:ifnull" ∨ name = "GoogleSQL:coalesce" then firstExpr as
+  else if name = "GoogleSQL:$case_no_value" then caseExpr id as
+  else if name = "GoogleSQL:$case_with_value" then
+    match as with
+    | x :: w :: a :: rest => caseExpr (fun w => .call .eq [x, w]) (w :: a :: rest)
+    | _ => none
+  else none
+
+def orRefuse {β : Type} (r : ReadRefusal) : Option β → V β
+  | some b => .ok b
+  | none => refuse r
+
+def bareFn (f : Fn) : ReadRefusal := .function f.name f.sig.context
+
+/-- 意味: 契約を宣言した行ごとの関数の相手。 -/
+def scalarCallee (D : Decls) (f : Fn) : Option Callee := do
+  let c ← D.extern? f.name f.sig.context
+  if f.safe then none else match c.form with
+    | .scalar .. => if c.consts = [] then some c.callee else none
+    | _ => none
+
+/-- A column a projection passes on: one of the computed columns `cs` with the expressions `es`, or one of the input. -/
+def outExpr (cur : Slots) (cs : List Col) (es : List Core.Expr) (c : Col) : V Core.Expr :=
+  match cs.findIdx? (·.id = c.id) with
+  | some i => match es[i]? with
+    | some e => if cs[i]? = some c then .ok e else bad "column" s!"{c.name} (id {c.id}) is not described as where it was introduced"
+    | none => bad "ResolvedProjectScan" "computed columns"
+  | none => do .ok (.col (← place cur c))
+
+/-! ## Order, aggregates, windows -/
+
+def dirOf (i : OrderItem) : V Core.Dir :=
+  if i.nulls = "ORDER_UNSPECIFIED" ∨ i.nulls = "" ∨ (i.nulls = "NULLS_FIRST" ∧ !i.descending) ∨ (i.nulls = "NULLS_LAST" ∧ i.descending)
+  then .ok ⟨i.descending⟩
+  else refuse (.value "ResolvedOrderByItem" "null_order" i.nulls "the default place of NULL")
+
+def orderExprs (o : Outer) (cur : Slots) (is : List OrderItem) : V (List (Core.Expr × Core.Dir)) :=
+  is.mapM fun i => do .ok (← colExpr o cur i.col i.correlated, ← dirOf i)
+
+def defaultNulls (s : String) : Bool := s = "" || s = "DEFAULT_NULL_HANDLING"
+
+/-- 意味: 集約関数を中核の関数で書く。LOGICAL_OR は最大値、LOGICAL_AND は最小値、COUNTIF は、TRUE でない行を NULL に
+した COUNT。 -/
+def aggCall (D : Decls) (f : Fn) (distinct : Bool) (as : List Core.Expr) : V Core.AggCall :=
+  if f.safe then refuse (bareFn f) else
+  match D.extern? f.name f.sig.context with
+  | some c => match c.form, distinct with
+    | .aggregate .., false => if c.consts = [] then .ok ⟨.ext c.callee [], as⟩ else refuse (.external "aggregate function" f.name)
+    | _, _ => refuse (.external "aggregate function" f.name)
+  | none => match aggOf f.name, distinct, as with
+    | some .countStar, false, [] => .ok ⟨.countStar, []⟩
+    | some .count, false, [a] => .ok ⟨.count, [a]⟩
+    | some .count, true, [a] => .ok ⟨.countDistinct, [a]⟩
+    | some .countIf, false, [a] => .ok ⟨.count, [.ite a (.lit .int64 (Value.int 1)) (.lit .int64 none)]⟩
+    | some .sum, false, [a] => .ok ⟨.sum, [a]⟩
+    | some .min, false, [a] | some .all, false, [a] => .ok ⟨.min, [a]⟩
+    | some .max, false, [a] | some .any, false, [a] => .ok ⟨.max, [a]⟩
+    | some .anyValue, false, [a] => .ok ⟨.anyValue, [a]⟩
+    | some .arrayAgg, false, [a] => .ok ⟨.arrayAgg, [a]⟩
+    | _, true, _ => refuse (.value "ResolvedAggregateFunctionCall" "distinct" "true" "DISTINCT in COUNT")
+    | _, _, _ => refuse (bareFn f)
+
+/-- 意味: 区画の行の集まりで値が決まる集約関数。ANY_VALUE、ARRAY_AGG と外部の集約は、同じ区画でも、行ごとに違う値を
+返しうるので、区画全体にわたる窓関数としては扱わない。 -/
+def _root_.Flowtract.GoogleSql.Core.AggFn.fixedValue : Core.AggFn → Bool
+  | .countStar | .count | .countDistinct | .sum | .min | .max => true
+  | .anyValue | .arrayAgg | .arrayAggBy _ _ | .stringAgg _ _ _ | .ext _ _ => false
+
+/-- 意味: 窓関数。範囲は、区画の全体か、SUM の、先頭の行から現在の行まで（ROWS）だけ。 -/
+def winCall (D : Decls) (f : Fn) (distinct : Bool) (frame : Option (String × Bound × Bound)) (as : List Core.Expr) :
+    V (Core.WinFn × List Core.Expr) :=
+  match frame with
+  | none =>
+    if distinct ∨ f.safe then refuse (bareFn f) else
+    match D.extern? f.name f.sig.context with
+    | some c => match c.form with
+      | .window .. => if c.consts = [] then .ok (.ext c.callee [], as) else refuse (.external "window function" f.name)
+      | _ => refuse (.external "window function" f.name)
+    | none => match winOf f.name, as with
+      | some .rowNumber, [] => .ok (.rowNumber, [])
+      | some .lag, [a] => .ok (.lag, [a])
+      | some .lead, [a] => .ok (.lead, [a])
+      | _, _ => refuse (bareFn f)
+  | some (u, .mk s none, .mk e none) =>
+    if s = "UNBOUNDED_PRECEDING" ∧ e = "UNBOUNDED_FOLLOWING" then do
+      let a ← aggCall D f distinct as
+      if a.fn.fixedValue then .ok (.whole a.fn, a.args)
+      else refuse (.value "ResolvedAnalyticFunctionCall" "function" f.name "COUNT, COUNTIF, SUM, MIN, MAX, LOGICAL_AND and LOGICAL_OR over a whole partition")
+    else if u = "ROWS" ∧ s = "UNBOUNDED_PRECEDING" ∧ e = "CURRENT_ROW" ∧ aggOf f.name = some .sum ∧ !distinct ∧ !f.safe
+        ∧ (D.extern? f.name f.sig.context).isNone then .ok (.sumRows, as)
+    else refuse (.value "ResolvedWindowFrame" "frame" (u ++ " " ++ s ++ " .. " ++ e)
+      "the whole partition, and SUM over ROWS from the first to the current row")
+  | some _ => refuse (.value "ResolvedWindowFrame" "frame" "an offset"
+      "the whole partition, and SUM over ROWS from the first to the current row")
+
+/-- A constant argument: of LIMIT, or an option of a table function. -/
+def countOf : Expr → V Nat
+  | .lit _ (.int k) _ _ => if 0 ≤ k then .ok k.toNat else refuse (.value "ResolvedLimitOffsetScan" "limit" "a negative number" "a constant")
+  | _ => refuse (.value "ResolvedLimitOffsetScan" "limit" "an expression" "a constant")
+
+mutual
+/-- 意味: 定数の式の値。STRUCT の並びも定数とみなす。 -/
+def constOf : Expr → Option Value
+  | .lit _ l _ _ => l.value?
+  | .makeStruct _ fs => (constsOf fs).map fun vs => some (.struct vs)
+  | _ => none
+def constsOf : List Expr → Option (List Value)
+  | [] => some []
+  | e :: es => do some ((← constOf e) :: (← constsOf es))
+end
+
+/-! ## The conversion -/
+
+/-- The plans of the queries named by WITH. -/
+abbrev Withs := List (String × Plan)
+
+abbrev noHoist (n : Nat) (hs : List Hoist) (where_ : String) : V Unit :=
+  if n = 0 ∧ hs.isEmpty then .ok () else refuse (.value where_ "expression" "a subquery or an external call" "an expression without one")
+
+/-- One window function after the other; every one appends its column. -/
+def winsConv (D : Decls) (o : Outer) : List (List (Col × Bool) × List OrderItem × Col × Win) → List (List Core.Expr) →
+    Slots → Rel → V (Slots × Rel)
+  | (p, is, c, .mk f _ _ d nulls fr) :: ws, as :: ass, cur, q => do
+    let part ← p.mapM fun x => colExpr o cur x.1 x.2
+    let order ← orderExprs o cur is
+    if !defaultNulls nulls then refuse (.value "ResolvedAnalyticFunctionCall" "null_handling_modifier" nulls "none")
+    let (fn, args) ← winCall D f d fr as
+    if cur.any (·.any (·.id = c.id)) then bad "column" s!"id {c.id} is introduced twice"
+    winsConv D o ws ass (cur ++ [some c]) (.window part order fn args q)
+  | [], [], cur, q => .ok (cur, q)
+  | _, _, _, _ => bad "window functions" "lengths differ"
+
+/-- The union of the inputs, in their order. -/
+def unionAll : List Rel → V Rel
+  | [] => bad "ResolvedSetOperationScan" "no input"
+  | [q] => .ok q
+  | q :: qs => do .ok (.union q (← unionAll qs))
+
+/-- A call of a table function with a contract, if its output has `n` columns. -/
+def tvfRel (c : Contract) (consts : Row) (n : Nat) (q : Rel) : Option Rel :=
+  match c.form with
+  | .rowwise ti to => if n = ti.length + to.length then some (.rowwise c.callee consts to.length q) else none
+  | .table _ to => if n = to.length then some (.table c.callee consts q) else none
+  | _ => none
+
+/-- The elements of an array beside their row, and the condition on them. -/
+def arrayRel (e : Core.Expr) (outer : Bool) (q : Rel) : Option Core.Expr → Rel
+  | none => .unnest e outer q
+  | some p => .filter p (.unnest e outer q)
+
+/-- 意味: 結合の種類と、その左と右。RIGHT は、左右を入れ替えた LEFT。 -/
+def joinOf (kind : String) (p q : Plan) : V (Core.JoinKind × Plan × Plan) :=
+  if kind = "INNER" then .ok (.inner, p, q) else if kind = "LEFT" then .ok (.left, p, q)
+  else if kind = "FULL" then .ok (.full, p, q) else if kind = "RIGHT" then .ok (.left, q, p)
+  else refuse (.value "ResolvedJoinScan" "join_type" kind "INNER, LEFT, RIGHT and FULL")
+
+def subKind (kind : String) : V Core.SubKind :=
+  if kind = "SCALAR" then .ok .scalar else if kind = "EXISTS" then .ok .exists
+  else refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR and EXISTS")
+
+mutual
+
+/-- 意味: 式の変換。`cur` は、式が計算される行の列。結果は、中核の式と、その前に下で計算しておくものの並び。それらは
+`cur` の後ろに、順に 1 列ずつ足される。 -/
+def Expr.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Expr → V (Core.Expr × List Hoist)
+  | .lit t l _ _ => do
+    let s ← sqlType t
+    match l.value? with
+    | some v => if v.HasType s then .ok (.lit s v, []) else bad "ResolvedLiteral" "the value does not have the type"
+    | none => refuse (.exprType t.show)
+  | .col c k => do .ok (← colExpr o cur c k, [])
+  | .call f t as => do
+    let (es, hs) ← Exprs.conv D W o cur as
+    let s ← sqlType t
+    if f.name ∈ lazyNames then
+      if f.safe ∨ as.any (fun a => (partOf a).isSome) then refuse (bareFn f)
+      let e ← orRefuse (bareFn f) (lazyExpr f.name es)
+      .ok (e, hs)
+    else match scalarCallee D f with
+      | some c =>
+        if as.any fun a => (partOf a).isSome then refuse (.external "function" f.name)
+        .ok (.col (cur.length + hs.length), hs ++ [.call c es])
+      | none =>
+        let e ← orRefuse (bareFn f) (do (← (← opOf f.name (as.filterMap partOf)).withSafe f.safe).expr s es)
+        .ok (e, hs)
+  | .cast t a safe => do
+    let (e, hs) ← a.conv D W o cur
+    if a.type = .simple "INT64" ∧ t = .simple "DOUBLE" then .ok (.call .toFloat [e], hs)
+    else if a.type = t then .ok (e, hs)
+    else refuse (.value "ResolvedCast" "type" (a.type.show ++ " to " ++ t.show ++ if safe then " (SAFE_CAST)" else "") "INT64 to DOUBLE")
+  | .makeStruct .. => refuse (.node "expression" "ResolvedMakeStruct")
+  | .getField _ a i => do
+    let (e, hs) ← a.conv D W o cur
+    .ok (.call (.field i) [e], hs)
+  | .subquery _ kind ps input s => do
+    if input.isSome then refuse (.value "ResolvedSubqueryExpr" "subquery_type" kind "SCALAR and EXISTS")
+    let k ← subKind kind
+    let cols ← ps.mapM fun p => do
+      if p.2 then refuse (.value "ResolvedSubqueryExpr" "parameter_list" "a column of a query two levels out" "columns of the query around it")
+      .ok (p.1, ← place cur p.1)
+    let types ← cur.mapM fun c => match c with
+      | some c => sqlType c.type
+      | none => refuse (.value "ResolvedSubqueryExpr" "subquery" "beside another subquery or call" "one at a time")
+    let q ← s.conv D W ⟨cols, types⟩
+    if k = .scalar ∧ q.cols.length ≠ 1 then bad "ResolvedSubqueryExpr" "a scalar subquery with several columns"
+    .ok (.col cur.length, [.sub k q.rel])
+
+/-- 意味: 式の並びの変換。前の式のために足した列は、後の式からも数える。日付の部分などの定数は飛ばす。 -/
+def Exprs.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : List Expr → V (List Core.Expr × List Hoist)
+  | [] => .ok ([], [])
+  | a :: as => do
+    if (partOf a).isSome then Exprs.conv D W o cur as else
+    let (e, hs) ← a.conv D W o cur
+    let (es, hs') ← Exprs.conv D W o (cur ++ hs.map fun _ => none) as
+    .ok (e :: es, hs ++ hs')
+
+/-- The expressions of computed columns. -/
+def Computed.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : List (Col × Expr) → V (List Core.Expr × List Hoist)
+  | [] => .ok ([], [])
+  | (_, a) :: as => do
+    let (e, hs) ← a.conv D W o cur
+    let (es, hs') ← Computed.conv D W o (cur ++ hs.map fun _ => none) as
+    .ok (e :: es, hs ++ hs')
+
+def Aggs.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : List (Col × Agg) → V (List Core.AggCall × List Hoist)
+  | [] => .ok ([], [])
+  | (_, .mk f _ as d nulls order limit) :: rest => do
+    if !defaultNulls nulls then refuse (.value "ResolvedAggregateFunctionCall" "null_handling_modifier" nulls "none")
+    if !order.isEmpty then refuse (.field "ResolvedAggregateFunctionCall" "order_by_item_list")
+    if limit.isSome then refuse (.field "ResolvedAggregateFunctionCall" "limit")
+    let (es, hs) ← Exprs.conv D W o cur as
+    if es.length ≠ as.length then refuse (bareFn f)
+    let a ← aggCall D f d es
+    let (as', hs') ← Aggs.conv D W o (cur ++ hs.map fun _ => none) rest
+    .ok (a :: as', hs ++ hs')
+
+/-- The arguments of the window functions of one group. -/
+def Wins.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : List (Col × Win) → V (List (List Core.Expr) × List Hoist)
+  | [] => .ok ([], [])
+  | (_, .mk f _ as _ _ _) :: rest => do
+    let (es, hs) ← Exprs.conv D W o cur as
+    if es.length ≠ as.length then refuse (bareFn f)
+    let (ess, hs') ← Wins.conv D W o (cur ++ hs.map fun _ => none) rest
+    .ok (es :: ess, hs ++ hs')
+
+def Groups.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : List WinGroup → V (List (List Core.Expr) × List Hoist)
+  | [] => .ok ([], [])
+  | .mk _ _ fs :: rest => do
+    let (ess, hs) ← Wins.conv D W o cur fs
+    let (ess', hs') ← Groups.conv D W o (cur ++ hs.map fun _ => none) rest
+    .ok (ess ++ ess', hs ++ hs')
+
+/-- 意味: 走査の変換。結果の列は、走査が上に渡す列そのもの。 -/
+def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
+  | .singleRow h => if h.cols = [] then .ok ⟨.values [] [[]], []⟩ else bad "ResolvedSingleRowScan" "a column"
+  | .table h n _ is => do
+    let l ← orRefuse (.inconsistent "ResolvedTableScan" s!"table {n} is not declared") (D.tables n)
+    if h.all.length ≠ is.length then bad "ResolvedTableScan" "column lists of different lengths"
+    if h.cols.length ≠ (h.at is).length then bad "ResolvedTableScan" "column lists of different lengths"
+    if !distinctIds h.cols then bad "ResolvedTableScan" "an id occurs twice"
+    if !(h.cols.zip (h.at is)).all fun x => l.names[x.2]? == some x.1.name then
+      bad "ResolvedTableScan" s!"a column of {n} has another name than the declared column at its position"
+    let ps ← (h.cols.zip (h.at is)).mapM fun x => match l.pos[x.2]? with
+      | some (some p) => .ok p
+      | some none => refuse (.noValueRead n x.1.name x.1.type.show)
+      | none => bad "ResolvedTableScan" s!"column {x.1.name} is not declared"
+    checked D o ⟨if ps = List.range l.types.length then .scan n else .project (ps.map .col) (.scan n), h.cols⟩
+  | .filter h i p => do
+    let q ← i.conv D W o
+    let (e, hs) ← p.conv D W o (slots q.cols)
+    checked D o (← pick (slots q.cols ++ hs.map fun _ => none) h.cols (.filter e (hoist hs q.cols.length q.rel)))
+  | .project h [] i => do
+    let q ← i.conv D W o
+    checked D o (← pick (slots q.cols) h.cols q.rel)
+  | .project h cs i => do
+    let q ← i.conv D W o
+    let (es, hs) ← Computed.conv D W o (slots q.cols) cs
+    if !distinctIds (cs.map (·.1)) then bad "ResolvedProjectScan" "an id is introduced twice"
+    if !(cs.map (·.1)).all (h.cols.contains ·) then refuse (.value "ResolvedProjectScan" "expr_list" "a computed column that is not passed on" "none")
+    let out ← h.cols.mapM (outExpr (slots q.cols) (cs.map (·.1)) es)
+    checked D o ⟨.project out (hoist hs q.cols.length q.rel), h.cols⟩
+  | .join h kind l r on _ => do
+    let lr ← both (l.conv D W o) (r.conv D W o)
+    let j ← joinOf kind lr.1 lr.2
+    if !separateIds j.2.1.cols j.2.2.cols then bad "ResolvedJoinScan" "both sides have a column of one id"
+    let c ← On.conv D W o (slots (j.2.1.cols ++ j.2.2.cols)) on
+    checked D o (← pick (slots (j.2.1.cols ++ j.2.2.cols)) h.cols (.join j.1 j.2.1.cols.length j.2.2.cols.length c j.2.1.rel j.2.2.rel))
+  | .aggregate h i keys as => do
+    let q ← i.conv D W o
+    let (ks, hs) ← Computed.conv D W o (slots q.cols) keys
+    let cur := slots q.cols ++ hs.map fun _ => none
+    let (gs, hs') ← Aggs.conv D W o cur as
+    let cs := keys.map (·.1) ++ as.map (·.1)
+    if !distinctIds cs then bad "ResolvedAggregateScan" "an id is introduced twice"
+    checked D o (← pick (slots cs) h.cols (.agg ks gs (hoist (hs ++ hs') q.cols.length q.rel)))
+  | .analytic h i gs => do
+    let q ← i.conv D W o
+    let (ass, hs) ← Groups.conv D W o (slots q.cols) gs
+    let (cur, r) ← winsConv D o (gs.flatMap WinGroup.flat) ass (slots q.cols ++ hs.map fun _ => none)
+      (hoist hs q.cols.length q.rel)
+    checked D o (← pick cur h.cols r)
+  | .setOp h kind is => do
+    if !distinctIds h.cols then bad "ResolvedSetOperationScan" "an id occurs twice"
+    if is.any fun i => i.2.map (·.type.sql?.isSome) ≠ h.all.map (·.type.sql?.isSome) then bad "ResolvedSetOperationScan" "an input with other types"
+    if kind ≠ "UNION_ALL" ∧ h.cols.length ≠ h.all.length then refuse (.value "ResolvedSetOperationScan" "op_type" kind
+      "UNION ALL, for columns of a type without value semantics")
+    if is.any fun i => (kept i.2).length ≠ h.cols.length then bad "ResolvedSetOperationScan" "an input with another number of columns"
+    let q ← unionAll (← Inputs.conv D W o is)
+    if kind = "UNION_ALL" then checked D o ⟨q, h.cols⟩
+    else if kind = "UNION_DISTINCT" then checked D o ⟨.distinct q, h.cols⟩
+    else refuse (.value "ResolvedSetOperationScan" "op_type" kind "UNION ALL and UNION DISTINCT")
+  | .array h input arrays elems off on outer => do
+    let q ← Input.conv D W o input
+    match arrays, elems with
+    | [a], [c] => do
+      let (e, hs) ← a.conv D W o (slots q.cols)
+      if !distinctIds (c :: off.toList) || !separateIds q.cols (c :: off.toList) then bad "ResolvedArrayScan" "an id is introduced twice"
+      let cur := (slots q.cols ++ hs.map fun _ => none) ++ [some c, off]
+      let p ← Cond.conv D W o cur outer on
+      checked D o (← pick cur h.cols (arrayRel e outer (hoist hs q.cols.length q.rel) p))
+    | _, _ => refuse (.value "ResolvedArrayScan" "array_expr_list" "several arrays" "one array")
+  | .withs h es q => do
+    let W' ← Entries.conv D W es
+    let p ← q.conv D W' o
+    if p.cols = h.cols then .ok p else bad "ResolvedWithScan" "other columns than its query"
+  | .withRef h n => do
+    let p ← orRefuse (.inconsistent "ResolvedWithRefScan" s!"{n} is not defined") (W.lookup n)
+    if !distinctIds h.cols then bad "ResolvedWithRefScan" "an id occurs twice"
+    if h.cols.length ≠ p.cols.length then bad "ResolvedWithRefScan" "other columns than the query"
+    checked D o ⟨p.rel, h.cols⟩
+  | .tvf h n _ rs out args is sig => do
+    let (vs, m, input) ← TvfArgs.conv D W o args
+    let c ← orRefuse (.external "table function" (n ++ (m.map (" with the model " ++ ·)).getD "")) (D.extern? n sig.context m)
+    if !D.callFits n sig.context m rs args then refuse (.arguments c.callee.fn)
+    let q ← orRefuse (.external "table function" n) input
+    if h.cols.length ≠ h.all.length then refuse (.value "ResolvedTVFScan" "column_list" "a column of a type without value semantics" "none")
+    if !distinctIds h.cols then bad "ResolvedTVFScan" "an id occurs twice"
+    if h.cols.length ≠ is.length then bad "ResolvedTVFScan" "column lists of different lengths"
+    if c.callee.model ≠ m then bad "ResolvedTVFScan" "another model"
+    let r ← orRefuse (.external "table function" n) (tvfRel c vs out.length q)
+    checked D o ⟨if is = List.range out.length then r else .project (is.map .col) r, h.cols⟩
+  | .orderBy h i is => do
+    let q ← i.conv D W o
+    let _ ← orderExprs o (slots q.cols) is
+    checked D o (← pick (slots q.cols) h.cols q.rel)
+  | .limit h i c off => do
+    if off.isSome then refuse (.field "ResolvedLimitOffsetScan" "offset")
+    let n ← orRefuse (.field "ResolvedLimitOffsetScan" "limit") c >>= countOf
+    match i with
+    | .orderBy h' i' is => do
+      let q ← i'.conv D W o
+      let os ← orderExprs o (slots q.cols) is
+      if !h'.ordered then bad "ResolvedOrderByScan" "not ordered"
+      let p ← pick (slots q.cols) h'.cols (.limit os n q.rel)
+      checked D o (← pick (slots p.cols) h.cols p.rel)
+    | i => do
+      if i.head.ordered then refuse (.value "ResolvedLimitOffsetScan" "input_scan" "an ordered scan" "ORDER BY directly below LIMIT")
+      let q ← i.conv D W o
+      checked D o (← pick (slots q.cols) h.cols (.limit [] n q.rel))
+
+/-- The condition of a join. -/
+def On.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : Option Expr → V Core.Expr
+  | none => .ok (.lit .bool (Value.bool true))
+  | some e => do
+    let (c, hs) ← e.conv D W o cur
+    noHoist 0 hs "ResolvedJoinScan"
+    .ok c
+
+/-- The rows UNNEST expands; without an input one row without columns. -/
+def Input.conv (D : Decls) (W : Withs) (o : Outer) : Option Scan → V Plan
+  | none => .ok ⟨.values [] [[]], []⟩
+  | some i => i.conv D W o
+
+/-- The condition on the elements of an array. -/
+def Cond.conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) (outer : Bool) : Option Expr → V (Option Core.Expr)
+  | none => .ok none
+  | some p => do
+    if outer then refuse (.value "ResolvedArrayScan" "join_expr" "a condition of an outer join" "none")
+    let (p, hs) ← p.conv D W o cur
+    noHoist 0 hs "ResolvedArrayScan"
+    .ok (some p)
+
+/-- Queries of WITH: they see the ones before them and no row outside. -/
+def Entries.conv (D : Decls) (W : Withs) : List (String × Scan) → V Withs
+  | [] => .ok W
+  | (n, s) :: es => do
+    let p ← s.conv D W {}
+    Entries.conv D ((n, p) :: W) es
+
+def Inputs.conv (D : Decls) (W : Withs) (o : Outer) : List (Scan × List Col) → V (List Rel)
+  | [] => .ok []
+  | (s, cs) :: is => do
+    let (q, qs) ← both (s.conv D W o >>= fun q => do
+      let ps ← (kept cs).mapM (place (slots q.cols))
+      pure (if ps = List.range q.cols.length then q.rel else Rel.project (ps.map .col) q.rel)) (Inputs.conv D W o is)
+    .ok (q :: qs)
+
+/-- The constants, the model and the one relation of a table function. -/
+def TvfArgs.conv (D : Decls) (W : Withs) (o : Outer) : List TvfArg → V (Row × Option String × Option Rel)
+  | [] => .ok ([], none, none)
+  | .scalar e :: as => do
+    let v ← orRefuse (.value "ResolvedTVFScan" "argument_list" "an argument that is not constant" "constants") (constOf e)
+    let (vs, m, q) ← TvfArgs.conv D W o as
+    .ok (v :: vs, m, q)
+  | .model n i :: as => do
+    let (vs, m, q) ← TvfArgs.conv D W o as
+    if m.isSome then refuse (.value "ResolvedTVFScan" "argument_list" "two models" "one model")
+    let m ← orRefuse (.external "model" n) (D.model? n i)
+    .ok (vs, some m, q)
+  | .relation s cs :: as => do
+    if (kept cs).length ≠ cs.length then refuse (.value "ResolvedTVFScan" "argument_list" "a column of a type without value semantics" "none")
+    let p ← s.conv D W o
+    let ps ← cs.mapM (place (slots p.cols))
+    let (vs, m, q) ← TvfArgs.conv D W o as
+    if q.isSome then refuse (.value "ResolvedTVFScan" "argument_list" "two tables" "one table")
+    .ok (vs, m, some (if ps = List.range p.cols.length then p.rel else .project (ps.map .col) p.rel))
+end
+
+/-! ## What the reader accepts -/
+
+/-- 意味: 読み取りの段階で分かる、関数を断る理由。変換と同じ表を使う。日付の部分の組み合わせなど、引数を見ないと
+分からないものは、変換が断る。 -/
+def Decls.callReasons (D : Decls) (kind : CallKind) (name : String) (sig : Sig) : List ReadRefusal :=
+  if D.externs.any fun e => decide (e.name = name ∧ e.context = sig.context) then [] else
+  let named (l : List (String × Op)) := (l.lookup name).isSome
+  let known := match kind with
+    | .scalar => name ∈ lazyNames || named opOf.plain || named opOf.day || named opOf.month || named opOf.year
+    | .aggregate => (aggOf name).isSome
+    | .window => (winOf name).isSome || (aggOf name).isSome
+    | .table => false
+  if known then []
+  else if kind != .table && name.startsWith "GoogleSQL:" then [.function name sig.context]
+  else [.external (match kind with
+    | .scalar => "function" | .aggregate => "aggregate function" | .window => "window function" | .table => "table function") name]
+
+def Decls.env (D : Decls) : Env where
+  call := D.callReasons
+  type t := t.sql?.isSome || match t with
+    | .enum _ _ => true  -- a part of a date; it is no value, and the conversion accepts it only as such
+    | _ => false
+  spelling := ⟨fun n k => (D.externs.find? fun e => decide (e.name = n ∧ e.context = k)).map (·.spelling), D.model?⟩
+
+/-- 意味: 問い合わせ文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。 -/
+def Stmt.conv (D : Decls) (s : Stmt) : V (List (String × SqlType) × Rel) := do
+  let q ← s.scan.conv D [] {}
+  let ts ← s.output.mapM fun c => sqlType c.2.type
+  let ps ← s.output.mapM fun c => place (slots q.cols) c.2
+  let r := if ps = List.range q.cols.length then q.rel else Rel.project (ps.map .col) q.rel
+  if r.type? D.core [] = some ts then .ok ((s.output.map (·.1)).zip ts, r) else bad "output" "types differ"
+
+end Flowtract.GoogleSql.Tree

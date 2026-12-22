@@ -196,6 +196,157 @@ reading_noun vwKeyRight : "右の矢印キー" := Key.right
 reading_noun vwKeyLeft : "左の矢印キー" := Key.left
 reading_phrase vwWalk (l : Array Stop) (b : Bool) (i : Nat) (k : Key) : "部分の並び{l}の位置{i}から{k}で着く位置（上下のキーが行ごとに動くか：{b}）" := walkTo l b i k
 
+/-! ## What the parts of a page are made from -/
+
+reading_phrase vwIsCommon (x : Adapter.Json) : "要件{x}が、Flowtract が加えた要件かの印" := isCommon x
+reading_phrase vwPropStatus (P : Project) (r : Req) (i j : Nat) (b : Bool) : "{P}の{r}の、位置{i}の条件の位置{j}の命題の状況（記録だけのものを見るか：{b}）" := propStatus P r i j b
+reading_phrase vwPropOf (x : Adapter.Json) (j : Nat) : "条件{x}の、位置{j}の命題のデータ" := propOf x j
+reading_phrase vwStKey (x : Adapter.Json) : "要件{x}の状況を引く名前" note "検証対象と識別子をつないだもの。" := stKey x
+reading_phrase vwJoined (x : Adapter.Json) : "文字の並び{x}をつないだ名前" := joined x
+reading_phrase vwProjectOf (i : String) (c : Adapter.Json) (r s d : Option Adapter.Json) : "識別子{i}のプロジェクトを、データから作ったもの（目録：{c}、読み下し：{r}、保存した結果：{s}、差分：{d}）" := Project.of i c r s d
+reading_phrase vwReqStatus (P : Project) : "{P}の、要件ごとの状況の表" note "現在の対象と一致する保存した結果だけから作る。" := P.reqStatus
+reading_phrase vwTargetStatus (P : Project) : "{P}の、検証対象ごとの状況の表" := P.targetStatus
+reading_phrase vwResults (P : Project) : "{P}の保存した検証結果の並び" := P.results
+reading_phrase vwDecl (c : Ctx) (n : String) : "{c}で読む、宣言{n}のデータ" := c.decl n
+reading_phrase vwReadingOf (c : Ctx) (n : String) : "{c}で読む、宣言{n}の読み下し" := c.reading n
+reading_phrase vwLeanSegs (c : Ctx) (x : Adapter.Json) : "{c}で作った、Lean の表記{x}を示す部分の並び" := c.leanSegs x
+reading_phrase vwCondStatements (r : Req) (x : Adapter.Json) : "{r}の条件{x}が挙げる命題の並び" note "識別に使う文字と、あれば命題のデータの組。" := condStatements r x
+reading_phrase vwStIcon (s : Sign) (o : String) : "{s}を、対象{o}のものとして記号だけで示す部分" := stIcon s o
+reading_phrase vwOfReq (x : Adapter.Json) : "要件{x}を指す文字" := ofReq x
+reading_phrase vwOfProp (x : Adapter.Json) (i j : Nat) : "要件{x}の位置{i}の条件の、位置{j}の命題を指す文字" := ofProp x i j
+reading_phrase vwPropKey (i j : Nat) : "位置{i}の条件の、位置{j}の命題の塊の名前" := propKey i j
+reading_noun vwPropOfT : "命題を示すための情報" := PropOf
+reading_phrase vwPropOfProp (q : PropOf) : "{q}の、要件体系の中の命題" := q.prop
+reading_phrase vwPropOfState (q : PropOf) : "{q}の、命題の状況と、それが指すものの組" := q.state
+reading_phrase vwPropOfResult (q : PropOf) : "{q}の検証結果" := q.result
+reading_phrase vwPropOfCommon (q : PropOf) : "{q}の、全命題に共通の前提の並び" := q.common
+reading_phrase vwResultFor (P : Project) (t : String) : "{P}の、検証対象{t}の保存した結果" := resultFor P t
+reading_phrase vwResOf (x : Adapter.Json) : "保存した結果{x}の内容" := resOf x
+reading_phrase vwPropBlock (c : Ctx) (k n : String) (q : PropOf) : "{c}で作った、宣言{n}の命題の本体（名前：{k}、情報：{q}）" := c.propBlock k n q
+reading_phrase vwIsOpen (c : Ctx) (k : String) (b : Bool) : "{c}で、塊{k}が開いているかの印（選ばれる前：{b}）" := c.isOpen k b
+reading_phrase vwKept (c : Ctx) (k : String) (b : Bool) : "{c}で、概要の塊{k}が開いているかの印（選ばれる前：{b}）" := c.kept k b
+reading_phrase vwDeclPage (c : Ctx) (n : String) : "{c}で作った、宣言{n}のページ" := c.declPage n
+reading_noun vwDelta : "比較対象との差分のデータ" := Delta
+reading_phrase vwDeltaDf (D : Delta) : "{D}の、変更の記録" := D.df
+reading_phrase vwDiffPageOf (c : Ctx) (D : Delta) : "{c}と{D}で作った差分のページ" := diffPage c D
+reading_phrase vwReqDiffPage (c : Ctx) (D : Delta) (r : Req) : "{c}と{D}で作った、{r}の変更のページ" := reqDiffPage c D r
+reading_phrase vwDeclPageAt (n : String) : "宣言{n}のページ" := Viewer.Page.decl n
+reading_phrase vwChangePage (n : Nat) : "並び順で{n}番の要件の変更のページ" := Viewer.Page.change n
+reading_noun vwListed : "差分のページに並べる要件" := Listed
+reading_phrase vwListedOf (x : Adapter.Json) (b : H) : "要件{x}を、下に{b}を添えて並べるもの" := Listed.mk x b
+reading_phrase vwReqLine (c : Ctx) (m : String) (x : Listed) : "{c}で作った、{x}の行（変更の種類：{m}）" := reqLine c m x
+reading_phrase vwScreenOf (c : Ctx) (v : View) : "{c}と{v}から作った画面の全体" := c.screen v
+
+/-! ## States on the overview and in the tree -/
+
+reading_noun vwHeadlineT : "概要の最初の結論" := Verify.Status.Headline
+reading_phrase vwHeadlineName (h : Verify.Status.Headline) : "結論{h}をデータに書く名前" := h.name
+reading_phrase vwHeadSign (n : String) : "名前{n}の結論に付ける状況の印" := headSign n
+reading_phrase vwIcon (s : Sign) : "{s}を記号だけで示す部分" := icon s
+reading_phrase vwCounts (x : Adapter.Json) (o : String) : "条件の件数{x}を状況ごとに示す部分の並び（対象：{o}）" := counts x o
+reading_phrase vwGoalCounts (P : Project) (g : String) : "{P}の{g}の下にある条件の件数" := goalCounts P g
+reading_phrase vwReqCounts (P : Project) (r : Req) : "{P}の{r}の条件の件数" := reqCounts P r
+reading_phrase vwGoalRow (c : Ctx) (n : Nat) (g : Adapter.Json) : "{c}で作った、目的ツリーの{g}の行（示す段の限り：{n}）" := c.goalRow n g
+reading_phrase vwReqRow (c : Ctx) (g : String) (r : Req) : "{c}で作った、目的ツリーの{g}の下の{r}の行" := c.reqRow g r
+reading_phrase vwCondRow (c : Ctx) (g : String) (r : Req) (x : Adapter.Json) (i : Nat) : "{c}で作った、目的ツリーの{g}の下の{r}の、位置{i}の条件{x}の行" := c.condRow g r x i
+reading_phrase vwGoalKey (g : String) : "目的・目標・手段{g}の行の名前" := goalKey g
+reading_phrase vwReqsBelow (P : Project) (g : String) : "{P}で、{g}が挙げる要件の並び" := reqsBelow P g
+reading_phrase vwTreeRows (P : Project) : "{P}の目的ツリーの、行の名前と深さの並び" := treeRows P
+reading_phrase vwLevelDepth (l : Level) : "段{l}までに開く行の深さの数" := l.depth
+
+/-! ## Counterexamples and premises -/
+
+reading_phrase vwCxView (c : Ctx) (k : String) (x r : Adapter.Json) (i : Nat) : "{c}で作った、反例{x}の表示（名前：{k}、検証結果：{r}、位置：{i}）" := c.cxView k x r i
+reading_phrase vwRowsTable (cs ts rs : List Adapter.Json) (m : Option String) : "行{rs}の表（カラム：{cs}、型：{ts}、印を付ける行：{m}）" := rowsTable cs ts rs m
+reading_phrase vwValText (v : Adapter.Json) : "値{v}を示す文字" := valText v
+reading_phrase vwRowKey (r : Adapter.Json) : "行{r}を引く名前" := rowKey r
+reading_noun vwUseT : "前提の使われ方" := Verify.Status.Use
+reading_phrase vwUseName (u : Verify.Status.Use) : "使われ方{u}をデータに書く名前" := u.name
+reading_phrase vwUseWord (n : String) : "名前{n}の使われ方を示す言葉" := useWord n
+reading_phrase vwPremisesOf (c : Ctx) (k : String) (q : PropOf) : "{c}で作った、{q}の前提の欄（名前：{k}）" := c.premisesOf k q
+reading_noun vwPremiseRowT : "前提の表の行" := PremiseRow
+reading_phrase vwPremisePlaces (r : PremiseRow) : "{r}の、テーブルとカラム" := r.places
+reading_phrase vwPremiseWhat (r : PremiseRow) : "{r}の、確認すること" := r.what
+reading_phrase vwPremiseOriginName (o : PremiseOrigin) : "出どころ{o}をデータに書く名前" := Verify.originName o
+reading_phrase vwOriginWord (n : String) : "名前{n}の出どころを示す言葉" := originWord n
+reading_phrase vwAuthored (x : Adapter.Json) : "前提{x}が、作成者の書いたものか、出どころの記録が無いものかの印" := authored x
+reading_phrase vwContractRow (c : Ctx) (r x : Adapter.Json) : "{c}で作った、検証結果{r}の契約{x}の行" := c.contractRow r x
+reading_phrase vwSchemaRow (c : Ctx) (r x : Adapter.Json) : "{c}で作った、検証結果{r}のスキーマの宣言{x}の行" := c.schemaRow r x
+reading_phrase vwCapacityRow (r x : Adapter.Json) : "検証結果{r}の、実行環境の容量についての前提{x}の行" := capacityRow r x
+reading_phrase vwContractsOf (r : Adapter.Json) : "検証結果{r}が頼る契約の名前の並び" := contractsOf r
+reading_phrase vwCalleeText (x : Adapter.Json) : "外部の処理{x}の名前を示す文字" := calleeText x
+reading_phrase vwCauseRow (x : Adapter.Json) : "原因{x}の行" := causeRow x
+reading_phrase vwTextWith (h : Verify.Status.Headline) (l : List String) : "結論{h}に契約{l}を添えた文" := h.textWith l
+reading_phrase vwHeadlineText (h : Verify.Status.Headline) : "結論{h}の文" := h.textJa
+reading_phrase vwPlacesOf (P : Project) (x : Adapter.Json) : "{P}で、前提{x}が述べるテーブルとカラム" := placesOf P x
+reading_phrase vwPremiseTitle (c : Ctx) (n : String) : "{c}で、前提{n}の題名を示す部分" := c.premiseTitle n
+reading_phrase vwTextOf (x : Adapter.Json) : "前提{x}の名前" := textOf x
+
+/-! ## Marks and keys -/
+
+reading_phrase vwPicks (u : Ui) : "{u}の、読み下しごとに選んだ変数の記録" := u.picks
+reading_phrase vwSticks (u : Ui) : "{u}の、命題ごとに選んだ部分の記録" := u.sticks
+reading_phrase vwUiChanges (u : Ui) : "{u}の、原文の違いごとに最後に移った違いの位置の記録" := u.changes
+reading_phrase vwPick (d : String) (n : Nat) : "読み下し{d}で、番号{n}の束縛の変数を選ぶ操作" := Act.pick d n
+reading_phrase vwStick (g p : String) (a : Option Nat) : "{g}の表示で、場所{p}を選ぶ操作（別名：{a}）" := Act.stick g p a
+reading_phrase vwHiddenLines (c : Ctx) (k : String) (r : Viewer.Reading) : "{c}で、{r}の、畳まれて見えない行の番号（名前：{k}）" := c.hiddenLines k r
+reading_phrase vwOnClick (o : On) : "{o}の、選ばれたときの操作の並び" := o.click
+reading_phrase vwWalkBy (l : Array Stop) (b : Bool) (i : Nat) (k : String) : "部分の並び{l}の位置{i}から、キー{k}を押して着く位置（上下のキーが行ごとに動くか：{b}）" := walkBy l b i k
+reading_phrase vwStopLine (s : Stop) : "{s}のある行の番号" := s.line
+
+/-! ## Opening, loading and what the browser keeps -/
+
+reading_phrase vwRefresh (a : App) : "{a}で、読めるデータを読んで作り直した状態と、依頼の並びの組" := a.refresh
+reading_phrase vwSettle (n : Nat) (a : App) : "{a}で、読めるデータを{n}回まで続けて読んだ状態と、まだ要るもの" := App.settle n a
+reading_phrase vwAppView (a : App) : "{a}の、表示するものと素材" := a.view
+reading_noun vwComing : "読み込み中の表示" := View.coming
+reading_phrase vwAppStore (a : App) : "{a}の、届いたデータ" := a.store
+reading_phrase vwAppAsked (a : App) : "{a}の、頼んだ部品の記録" := a.asked
+reading_phrase vwWaiting (a : App) : "{a}のページのどこかに、読み込み中の表示がある" := a.Waiting
+reading_noun vwStore : "届いたデータ" := Store
+reading_phrase vwDue (s : Store) (p : String) : "{s}に、部品{p}がまだ届いていない" := s.Due p
+reading_phrase vwStoreBytes (s : Store) : "{s}の、部品ごとの中身" := s.bytes
+reading_phrase vwStoreFailed (s : Store) : "{s}の、読めない部品と理由" := s.failed
+reading_phrase vwStoreProjects (s : Store) : "{s}の、読んだプロジェクト" := s.projects
+reading_phrase vwUnread (p : String) : "部品{p}を読めない理由の文" := Store.unread p
+reading_noun vwAgain : "続きを読むために、もう一度呼ぶ依頼" := Cmd.again
+reading_phrase vwLoad (p : String) : "部品{p}を届ける依頼" := Cmd.load p
+reading_phrase vwInto (p : Viewer.Path) (b : Bool) : "場所{p}の要素が見える所まで画面を動かす依頼（窓の中ほどに出すか：{b}）" := Cmd.into p b
+reading_phrase vwFocus (p : Viewer.Path) : "キーボードを場所{p}の要素へ移す依頼" := Cmd.focus p
+reading_noun vwNeed : "ページが待つデータ" := Need
+reading_phrase vwWait (l : List Need) : "データ{l}を待つ所" := Node.wait l
+reading_phrase vwFill (n : Node) (b : List (Need × String)) : "{n}の、読めないデータを待つ所に理由を書いたもの（理由：{b}）" := n.fill b
+reading_phrase vwStart (l : List String) (h : String) (s : Adapter.Json) (w : Nat) (k : List (String × String)) :
+  "ページを開いたという出来事（部品：{l}、アドレス：{h}、履歴の記録：{s}、窓の幅：{w}、覚えていたこと：{k}）" := Msg.start l h s w k
+reading_phrase vwPartMsg (p : String) (b : ByteArray) : "部品{p}の中身{b}が届いたという出来事" := Msg.part p b
+reading_phrase vwFailMsg (p : String) : "部品{p}を読めなかったという出来事" := Msg.fail p
+reading_phrase vwKeptTrees (k : List (String × String)) : "覚えていた記録{k}の中の、プロジェクトごとの目的ツリーの開閉" := keptTrees k
+reading_phrase vwFrame (a : App) : "{a}の、ページの外に出すもの" note "ページ全体の見た目の名前、横の一覧の幅、窓の題名の組。" := a.frame
+reading_phrase vwProjectName (P : Project) : "{P}の名前" := projectName P
+reading_phrase vwGoalSpot (g : String) : "目的ツリーの{g}の行" := Spot.goal g
+
+/-! ## The rows of a source difference -/
+
+reading_phrase vwSameRow (s : Bool) (a b : Array String) (r : Adapter.Json) : "変わっていない行{r}（左右に並べるか：{s}、比較対象の行：{a}、現在の行：{b}）" := sameRow s a b r
+reading_phrase vwChangedRow (s : Bool) (a b : Array String) (r : Adapter.Json) (as : List Attr) : "変わった行{r}（左右に並べるか：{s}、比較対象の行：{a}、現在の行：{b}、属性：{as}）" := changedRow s a b r as
+reading_phrase vwSameKey (k : String) (n : Nat) : "表{k}で、位置{n}から始まる、まとめた行の名前" := Viewer.sameKey k n
+reading_phrase vwChangeId (k : String) (n : Nat) : "表{k}の、位置{n}の違いの目印" := changeId k n
+reading_phrase vwOldSide (a : Array String) (r : Adapter.Json) : "行{r}の、比較対象の側の文（比較対象の行：{a}）" := oldSide a r
+reading_phrase vwNewSide (b : Array String) (r : Adapter.Json) : "行{r}の、現在の側の文（現在の行：{b}）" := newSide b r
+reading_phrase vwAttrId (s : String) : "目印{s}の属性" := Attr.id s
+reading_phrase vwHides (n : Node) : "{n}が見えないようにされているかの印" := n.hides
+reading_phrase vwIsHide (a : Attr) : "{a}が、見えないようにする属性かの印" := a.isHide
+
+/-! ## Texts that are JSON -/
+
+reading_phrase vwAnswerJson (a : App) (r : Answer) : "{a}での{r}が伝える内容の値" := Answer.json a r
+reading_phrase vwAnswerEncode (a : App) (r : Answer) : "{a}での{r}を書いた文字" := Answer.encode a r
+reading_phrase vwIsString (w : List Char) (s : String) : "文字の並び{w}は、文字列{s}を表す JSON である" := Adapter.JsonText.IsString w s
+reading_phrase vwJsonText (j : Adapter.Json) (w : List Char) : "文字の並び{w}は、値{j}を表す JSON である" := Adapter.JsonText.Text j w
+reading_phrase vwWhole (j : Adapter.Json) : "{j}の中の数は、どれも整数である" := Adapter.JsonText.Whole j
+reading_phrase vwRender (j : Adapter.Json) : "{j}を JSON で書いた文字" := j.render
+reading_phrase vwQuote (s : String) : "文字列{s}を JSON で書いた文字" := Adapter.Json.quote s
+
 /-! ## Data and general operations -/
 
 reading_noun vwPath : "要素の場所" note "画面の一番外から、何番目の子へ進むかを並べたもの。" := Viewer.Path
@@ -213,6 +364,9 @@ reading_phrase vwOptionAny {α : Type} (x : Option α) (f : α → Bool) : "{x}�
 reading_phrase vwJGet (j : Adapter.Json) (k : String) : "{j}の項目{k}" note "無ければ、JSON の null。" := J.get j k
 reading_phrase vwJText (j : Adapter.Json) : "{j}が文字ならその文字、違えば空の文字" := J.text j
 reading_phrase vwJS (j : Adapter.Json) (k : String) : "{j}の項目{k}の文字" := J.s j k
+reading_phrase vwJAts (j : Adapter.Json) (n : Nat) : "{j}の位置{n}の文字" := J.ats j n
+reading_phrase vwJN (j : Adapter.Json) (k : String) : "{j}の項目{k}の数" := J.n j k
+reading_phrase vwJStrs (j : Adapter.Json) : "{j}に並ぶ文字" := J.strs j
 reading_phrase vwJList (j : Adapter.Json) : "{j}が配列ならその要素、違えば空の並び" := J.list j
 reading_phrase vwJL (j : Adapter.Json) (k : String) : "{j}の、項目{k}の要素の並び" := J.l j k
 reading_phrase vwJSome (j : Adapter.Json) : "{j}に中身があるかの印" note "null、false、空の文字などは、中身が無いとする。" := J.some? j

@@ -1,0 +1,67 @@
+import Flowtract.Verify
+
+/-!
+# Contracts.Inputs — the external input tables and the contracts of external processing
+
+Three functions of BigQuery ML whose inside Flowtract does not know, each with what this project
+declares about it. Everything else about them is unavailable to a proof: that the same input gives the
+same result, that a result is not NULL, that a call does not fail, unless it stands here. Whether the
+real functions and models satisfy the contracts has to be confirmed outside. Shop, tables and models
+are fictional.
+-/
+
+namespace Contracts
+
+open Flowtract Flowtract.GoogleSql.Core
+
+/-- 意味: 架空のショップのパイプラインが読む外部入力テーブルの宣言。 -/
+def inputs : List Flowtract.Schema.Table :=
+  [ { table := "flowtract-fixture.raw.customers"
+      columns :=
+        [ { name := "customer_id", type := .int64, mode := .required },
+          { name := "country", type := .string } ] },
+    { table := "flowtract-fixture.raw.reviews"
+      columns :=
+        [ { name := "review_id", type := .int64, mode := .required },
+          { name := "body", type := .string } ] } ]
+
+/-- 題名: 解約予測は、入力の 1 行に 1 行を返し、失敗しない
+
+意味: `ML.PREDICT` でモデル `ml.churn` を呼ぶときの契約。スコアの値については何も約束しない（NULL でもありうる）。
+同じ入力に同じスコアを返すことも約束しない。 -/
+def churnPrediction : Contract where
+  callee := { fn := "ML.PREDICT", model := some "flowtract-fixture.ml.churn" }
+  form := .rowwise [.int64] [("score", .float64)]
+  inputs := ["customer_id"]
+  rows := { min := 1, max := some 1 }
+  fails := Clause.never
+
+/-- 題名: 埋め込みは、入力の 1 行に 1 行を返し、本文が NULL のときだけ失敗しうる。埋め込みに NULL の要素は無い
+
+意味: `ML.GENERATE_EMBEDDING` でモデル `ml.text_embedding` を呼ぶときの契約。NULL の要素が無いことは、結果をテーブルに保存する
+ために要る。NULL の要素を持つ配列の保存は失敗するからである。埋め込みが NULL でないこと、その長さと値、処理の状態を示す列の内容に
+ついては、何も約束しない。実際の関数は、ほかの列（統計など）も返す。この検証の SQL は、それらを読まない。 -/
+def textEmbedding : Contract where
+  callee := { fn := "ML.GENERATE_EMBEDDING", model := some "flowtract-fixture.ml.text_embedding" }
+  form := .rowwise [.int64, .string] [("ml_generate_embedding_result", .array .float64), ("ml_generate_embedding_status", .string)]
+  consts := [.struct [("flatten_json_output", .bool)]]
+  inputs := ["review_id", "content"]
+  rows := { min := 1, max := some 1 }
+  allows := Clause.eachRow (Clause.noNullElement 0)
+  fails := Clause.anyNull [1]
+
+/-- 題名: 返信の下書きは、入力の 1 行に 1 行を返す。どの呼び出しも失敗しうる
+
+意味: `ML.GENERATE_TEXT` でモデル `ml.writer` を呼ぶときの契約。失敗しないことを約束しない（`fails` を書いていない）。
+返信の文についても、NULL でないことを含めて、何も約束しない。 -/
+def replyWriter : Contract where
+  callee := { fn := "ML.GENERATE_TEXT", model := some "flowtract-fixture.ml.writer" }
+  form := .rowwise [.int64, .string] [("ml_generate_text_llm_result", .string), ("ml_generate_text_status", .string)]
+  consts := [.struct [("flatten_json_output", .bool)]]
+  inputs := ["review_id", "prompt"]
+  rows := { min := 1, max := some 1 }
+
+/-- 意味: このプロジェクトが宣言する、外部処理の契約の一覧。 -/
+def contracts : List Contract := [churnPrediction, textEmbedding, replyWriter]
+
+end Contracts

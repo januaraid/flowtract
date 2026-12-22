@@ -4,6 +4,7 @@ import Flowtract.Traceability
 
 namespace Flowtract.Words
 open Flowtract Flowtract.GoogleSql Flowtract.Pipeline
+open Flowtract.GoogleSql.Core (RunWorld Database Table Row SqlType)
 
 /-! ## Runs, contracts and the trust in the engine (`Flowtract.Core.Outcome`, `TrustBoundary`, `GoogleSql.Lowering`) -/
 
@@ -29,10 +30,6 @@ reading_phrase vcEngineConformance {I S : Type} (real model : Semantics I S) :
 reading_phrase vcEngineLiveness {I S : Type} (real : Semantics I S) (adm : I → Prop) :
     "{adm}を満たすどの入力でも、{real}には少なくとも 1 つの結果がある"
   note "実エンジンが入力に対して何らかの結果を出すという、外部への信頼の条件。この仕様の中では証明されない。" := EngineLiveness real adm
-reading_phrase vcLoweringSound {A B I S : Type} (lower : A → Option B) (source : A → Semantics I S) (target : B → Semantics I S) :
-    "{lower}が変換に成功したものでは、{source}による意味と{target}による意味で許される結果がちょうど同じである"
-  note "変換の正しさの条件。どの入力についても、変換前に許される結果と変換後に許される結果が一致すること。変換できないもの（値なし）については何も述べない。" := LoweringSound lower source target
-
 /-! ## Identification of an implementation and of evidence (`Flowtract.Identity`) -/
 
 reading_phrase vcImplRevision (i : ImplIdentity) : "{i}のソースの版の識別値"
@@ -102,7 +99,6 @@ reading_phrase vcCheckersSatRefutation (c : Checkers) : "{c}の前提の矛盾�
 reading_phrase vcCheckersResolve (c : Checkers) : "{c}のノード定義の読取り器"
   note "ノードのコンパイル済みの定義の識別値から、作成のクエリと、増分更新のノードならその宣言を得る。解決できなければ値なし。" := c.resolve
 reading_phrase vcCheckersLib (c : Checkers) : "{c}が検査に使う定義集" := c.lib
-reading_phrase vcCheckersRegistry (c : Checkers) : "{c}が検査に使う関数登録簿" := c.registry
 reading_phrase vcCheckersCatalog (c : Checkers) : "{c}の入力テーブルの列の型の読取り器"
   note "コンパイル済み成果物の識別値から、テーブル名ごとの列の型の表を読む。" := c.catalog
 reading_phrase vcCheckersGraph (c : Checkers) : "{c}の依存グラフの読取り器"
@@ -114,10 +110,6 @@ reading_phrase vcCheckersSemantics (c : Checkers) : "{c}が使う形式意味論
 reading_phrase vcCheckersSpec (c : Checkers) : "{c}の仕様の読取り器"
   note "仕様の本文の識別値と対象テーブル名から、その本文がその対象について述べている内容（命題、共通の前提、形式命題の無い条件）を読む。読めなければ値なし。" := c.spec
 
-reading_phrase vcElabMk (env : Env) (h : env.reg.Consistent) (r : Digest → Option (NodeProgram Query)) (lib : ReqLib) :
-  "評価環境{env}、その関数登録簿の無矛盾性{h}、ノード定義の対応{r}、定義集{lib}からなる、SQL の解釈の定め"
-  note "評価環境の関数登録簿に矛盾が無いことの証明を伴う。証明の中身は読み下しに出さない（どの証明でも同じ値になる）。" := Elab.mk env h r lib
-reading_phrase vcElabEnv (E : Elab) : "{E}が使う SQL の評価環境" := E.env
 reading_phrase vcElabResolve (E : Elab) : "{E}が信頼するノード定義の対応"
   note "ノードのコンパイル済みの定義の識別値から、その定義への、信頼される対応。解決できなければ値なし。" := E.resolve
 reading_phrase vcElabLib (E : Elab) : "{E}が信頼する定義集" note "明示された要件ライブラリ。要件の文と前提の定義を識別値から引く。" := E.lib
@@ -131,13 +123,20 @@ reading_phrase vcExecMk (a : Bool) (d e : String) : "書込みの不可分さ：
 
 /-! ## Assumptions and what they are about -/
 
-reading_phrase vcAssumptionDeclared (d : AssumptionDef) : "{d}が宣言したテーブル名の全部"
-  note "前提が内容を読むテーブルと、存在しないと述べるテーブルを合わせたもの。" := d.declared
-reading_phrase vcAssumptionAboutOf (d : AssumptionDef) (target : String) : "{d}が{target}に対して何についての前提かの区分"
+reading_phrase vcPremiseOrigin (d : Premise) : "{d}の出どころ" := d.origin
+reading_phrase vcPremiseTables (d : Premise) : "{d}が内容を読むテーブルの名前の一覧" := d.tables
+reading_phrase vcPremiseAbsent (d : Premise) : "{d}が存在しないと述べるテーブルの名前の一覧" := d.absent
+reading_phrase vcToPremise (d : AssumptionDef) : "作成者の前提{d}を、共通の形で見たもの" := d.toPremise
+reading_noun vcOrigin : "前提の出どころ" note "要件の作成者、入力テーブルのスキーマ、実行環境の容量、外部の処理の契約の 4 つ。" := PremiseOrigin
+reading_noun vcOriginAuthor : "要件の作成者" := PremiseOrigin.author
+reading_noun vcOriginSchema : "入力テーブルのスキーマ" := PremiseOrigin.inputSchema
+reading_noun vcOriginEnvironment : "実行環境の容量" := PremiseOrigin.environment
+reading_noun vcOriginContract : "外部の処理の契約からの前提" := PremiseOrigin.contract
+reading_phrase vcAssumptionAboutOf (d : Premise) (target : String) : "{d}が{target}に対して何についての前提かの区分"
   note "宣言だけから決まり、条件の中身は読まない。対象を存在しないと宣言していれば初期状態、そうでなく対象を内容を読むテーブルに宣言していれば更新前の状態、どちらでもなければほかの入力。" := d.about target
-reading_phrase vcAssumptionDefMk (ts ab : List String) (p : Database → Prop) :
-    "内容を読むテーブル：{ts}、存在しないと述べるテーブル：{ab}、条件：{p}からなる前提の定義" := AssumptionDef.mk ts ab p
 
+reading_phrase vcAssumptionDeclared (d : Premise) : "{d}が宣言したテーブル名の全部"
+  note "前提が内容を読むテーブルと、存在しないと述べるテーブルを合わせたもの。" := d.declared
 reading_noun vcAssumptionAbout : "前提の対象の区分"
   note "明示された前提が、対象テーブルに対して何についての前提か。初期状態、更新前の状態、ほかの入力のどれか。" := AssumptionAbout
 reading_phrase vcAboutInitial : "初期状態についての前提"
@@ -261,8 +260,6 @@ reading_phrase vcAspectProof : "形式証明の観点" note "仕様の命題す�
 reading_noun vcAttemptRow : "報告書の証拠の行"
   note "1 つの命題に出された証拠 1 件の行。判定、検査済みかどうか、検査器が確かめた事実、来歴、来歴が今回のものか、提出物。" := AttemptRow
 reading_phrase vcAttemptVerdict (a : AttemptRow) : "{a}に載る判定" := a.verdict
-reading_phrase vcAttemptKernel (a : AttemptRow) : "{a}に載る、証拠が検査済みかどうかの判定値"
-  note "申告した目標が生成した目標と一致し、再検査と監査に合格した証明なら真。判定とは別に記録する。" := a.kernelChecked
 reading_phrase vcAttemptObservation (a : AttemptRow) : "{a}に載る、検査器が確かめた事実" := a.observation
 reading_phrase vcAttemptBinding (a : AttemptRow) : "{a}に載る来歴" := a.binding
 reading_phrase vcAttemptCurrent (a : AttemptRow) : "{a}に載る来歴が今回の実行のものかどうか"
@@ -280,9 +277,7 @@ reading_phrase vcCoverageMk (i u : RunCoverage) : "初回の作成について�
 
 reading_noun vcCoveringRow : "文別の要約の命題の行"
   note "命題の識別、その種類の実行に及ぶ範囲、受理された証明が使う前提の一覧。" := CoveringRow
-reading_phrase vcCoveringKey (x : CoveringRow) : "{x}に載る命題の識別" := x.key
 reading_phrase vcCoveringCoverage (x : CoveringRow) : "{x}の受理された証明がその種類の実行に及ぶ範囲" := x.coverage
-reading_phrase vcCoveringUsed (x : CoveringRow) : "{x}に載る、証明が使う前提の一覧" := x.used
 reading_phrase vcCoveringMk (k : String × ObligationKind) (cv : RunCoverage) (u : List UsedAssumption) :
     "命題：{k}、範囲：{cv}、使う前提：{u}からなる、まとめの行" := CoveringRow.mk k cv u
 
@@ -310,19 +305,15 @@ reading_phrase vcAcMk (a b : AssumptionSet) (w cs : List SatEvidence) :
 
 reading_noun vcAssumptionRow : "報告書の前提の行"
   note "明示された前提一件について、宣言したテーブル、対象テーブルに対する区分、今回の検証での使用の区分。" := AssumptionRow
-reading_phrase vcArowAssumption (x : AssumptionRow) : "{x}に載る前提の参照" := x.assumption
-reading_phrase vcArowDeclared (x : AssumptionRow) : "{x}に載る、前提が宣言したテーブル名の一覧" note "定義が無ければ空。" := x.declared
-reading_phrase vcArowAbout (x : AssumptionRow) : "{x}に載る前提の対象の区分" note "定義が無ければ値なし。" := x.about
-reading_phrase vcArowUse (x : AssumptionRow) : "{x}に載る使用の区分" := x.use
-reading_phrase vcArowMk (a : String × Digest) (d : List String) (ab : Option AssumptionAbout) (u : AssumptionUse) :
-    "前提：{a}、宣言したテーブル：{d}、対象の区分：{ab}、使用の区分：{u}からなる前提の行" := AssumptionRow.mk a d ab u
-
+reading_phrase vcArowAssumption (x : AssumptionRow) : "{x}の前提の参照" := x.assumption
+reading_phrase vcArowDeclared (x : AssumptionRow) : "{x}の宣言したテーブル名の一覧" note "定義が無ければ空。" := x.declared
+reading_phrase vcArowAbout (x : AssumptionRow) : "{x}の前提の対象の区分" note "定義が無ければ値なし。" := x.about
+reading_phrase vcArowOrigin (x : AssumptionRow) : "{x}の前提の出どころ" note "定義が無ければ値なし。" := x.origin
+reading_phrase vcArowUse (x : AssumptionRow) : "{x}の使用の区分" := x.use
 reading_noun vcNodeSupport : "ノードの対応状況" note "ノードのコンパイル済みの定義が形式化の範囲内か、範囲外ならその理由。" := NodeSupport
 reading_phrase vcNodeSupported : "ノードが形式化の範囲内であること"
-  note "解決でき、更新方式に意味が定められており、どのクエリも順序に依存せず、呼び出す関数はすべて登録簿に使える項目がある。" := NodeSupport.supported
+  note "定義を解決でき、更新方式に意味が定められている。" := NodeSupport.supported
 reading_phrase vcNodeUnresolved : "ノードの定義を解決できないこと" := NodeSupport.unresolved
-reading_phrase vcNodeOrderDependent : "ノードのクエリが行の順序に依存すること" note "ORDER BY や LIMIT など。形式的な意味を与えられない。" := NodeSupport.orderDependent
-reading_phrase vcNodeUnsupportedCalls (calls : List (FnRef × Signature)) : "登録簿に使える項目の無い関数呼び出し{calls}を含むこと" := NodeSupport.unsupportedCalls calls
 reading_phrase vcNodeUnsupportedUpdate (m : String) : "意味の定められていない更新方式{m}の増分更新であること" := NodeSupport.unsupportedUpdate m
 
 reading_noun vcNodeRow : "報告書のノードの行" note "パイプラインのノード一つの名前、コンパイル済み定義の識別値、対応状況、型付けの失敗、意味の定められていない宣言。" := NodeRow
@@ -339,8 +330,6 @@ reading_phrase vcNodeRowMk (n : String) (s : Digest) (sp : NodeSupport) (tf : Op
 /-! ## Status of a whole closure -/
 
 reading_phrase vcClosureUnresolved : "解決できないノードがある状態" := ClosureStatus.unresolved
-reading_phrase vcClosureNotLowerable : "変換できないノードがある状態"
-  note "順序に依存するクエリ、または解決されたシグネチャに使える登録簿の項目が無い関数呼び出しがある。" := ClosureStatus.notLowerable
 reading_phrase vcClosureIllTyped : "型が合わないノードがある状態"
   note "カタログに対して型が合わない。増分更新のノードでは、増分クエリの列が作成のクエリと違うか、キーが列でない場合も含む。" := ClosureStatus.illTyped
 reading_phrase vcClosureUnsupportedUpdate : "意味の定められていない更新方式のノードがある状態"

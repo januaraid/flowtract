@@ -50,7 +50,7 @@ def taskTitle : Cli.Task → String
 /-- Words for the readings: the forms, one example each, for the instructions. The names are those of
 `template`. -/
 def wordsTemplate : String :=
-  "import Flowtract.Reading.Ja\nimport MyProject.Requirements\n\nnamespace MyProject\n\nopen Flowtract Flowtract.GoogleSql\n\n" ++
+  "import Flowtract.Reading.Ja\nimport MyProject.Requirements\n\nnamespace MyProject\n\nopen Flowtract Flowtract.GoogleSql.Core\n\n" ++
   "-- a definition without arguments (also a type): the name of the declaration, the words, the definition\n" ++
   "reading_noun outputColumnsWords : \"最終テーブルの列\" := outputColumns\n\n" ++
   "-- a statement or an assumption is a definition without arguments too: call it by its title in short\n" ++
@@ -76,9 +76,29 @@ def assumptionTemplate (table : String) : String :=
   "/-- 題名: <what is assumed about the data, never more>\n\n意味: … -/\n" ++
   "def orderIdUnique : AssumptionDef :=\n  { tables := [\"" ++ table ++ "\"]   -- the full names, written here: not a constant\n    pred := fun db => ∃ rows, db \"" ++ table ++ "\" = some rows ∧ (rows.map (·[0]?)).Nodup }"
 
+/-- A skeleton of a contract of external processing, for the instructions. -/
+def contractTemplate : String :=
+  "import Flowtract.Verify\n\nnamespace MyProject\n\nopen Flowtract.GoogleSql.Core\n\n" ++
+  "/-- 題名: <what is known of the processing, never more>\n\n意味: … -/\n" ++
+  "def predictChurn : Contract where\n" ++
+  "  callee := { fn := \"ML.PREDICT\", model := some \"my-project.ml.churn\" }\n" ++
+  "  form := .rowwise [.int64] [(\"score\", .float64)]   -- called once per row: the types of the input, the columns it adds\n" ++
+  "  inputs := [\"customer_id\"]\n" ++
+  "  rows := { min := 1, max := some 1 }\n" ++
+  "  -- no `allows`: nothing is known of the score, it may be NULL. No `fails`: every call may fail.\n\n" ++
+  "/-- The constant that `contracts` in the section `[catalog]` of `flowtract.toml` names. -/\n" ++
+  "def contracts : List Contract := [predictChurn]\n\nend MyProject"
+
+/-- What to know about contracts, beside `contractTemplate`. -/
+def contractRules : List String :=
+  ["The rule `contractSaysWhatIsKnown` (under \"Rules\") says when a contract is written, how weak it is and what to report. About the form:",
+   "* What is left out is not assumed: without `same`, equal inputs may give different results; without a clause on NULL, a value may be NULL; without `fails`, a call may fail.",
+   "* Every contract is a constant of its own, with a title that says what it promises, in a module of the specification. Changing it changes what every result that rests on it says.",
+   "* If the final table stores an array the processing returns, a NULL element makes the statement fail: normal execution then needs a clause that excludes it (`Clause.noNullElement`), if the documentation gives a ground for one, or an SQL that removes such elements."]
+
 /-- A skeleton of a requirement system for the target, to be filled in. -/
 def template (target : String) : String :=
-  "import Flowtract.Verify\nimport Flowtract.Spec\n\nnamespace MyProject\n\nopen Flowtract Flowtract.GoogleSql\n\n" ++
+  "import Flowtract.Verify\nimport Flowtract.Spec\n\nnamespace MyProject\n\nopen Flowtract Flowtract.GoogleSql.Core\n\n" ++
   "/-- The columns of the final table, with their names and types, in order: what the readers of the table rely on.\n\n意味: …（読む人のための説明） -/\n" ++
   "def outputColumns : List OutputColumn :=\n  [⟨\"order_id\", .int64⟩, ⟨\"amount_cents\", .int64⟩]\n\n" ++
   "/-- 題名: <what the proposition states, never more>\n\n意味: …\n\n例: … -/\n" ++
@@ -131,7 +151,7 @@ def text (p : Assist.Package) (info : Info) : String :=
   let howToWrite := section_ "How a requirement system is written"
     (["The essentials are here; the full account is chapter 3 of `docs/verify-guide.md` (Japanese) in the directory Flowtract was unpacked to, and in the public repository https://github.com/januaraid/flowtract at the tag of the release you run (`flowtract --version`).", "",
       "* **A statement** (`Flowtract.ReqDef`) is a Lean proposition about the input database and the content of the final table, together with the target's full name and the **output columns**: the names (letter case counts), types and order of the columns of the final table. Every statement of a system states the same list; the verification compares it with the columns the SQL gives. Decide the columns from what the readers of the table rely on, not by copying the SQL.",
-      "* A row is the list of its values; a value is `none` for NULL. A row of a declared input table holds the columns that have value semantics (BOOL and INT64 today), in the order of the declaration. Tables are lists of rows; order has no meaning, multiplicity has.",
+      "* A row is the list of its values; a value is `none` for NULL. A row of a declared input table holds the columns that have value semantics (BOOL, INT64, FLOAT64, STRING, DATE, TIMESTAMP, JSON, and STRUCT and ARRAY of these), in the order of the declaration. Tables are lists of rows; order has no meaning, multiplicity has.",
       "* **A requirement system** (`Flowtract.Spec.System`): the target, requirements (identifier, title — a sentence that says what has to hold —, purpose), conditions (a concrete text, the formal propositions that express it, a description for people), common assumptions. A condition without a proposition is allowed: it is shown as not formalized, and nothing is claimed for it.",
       "* **An assumption** (`Flowtract.AssumptionDef`) is a property of the input data a statement needs (uniqueness of a key, for example). It declares the tables it reads, which must be external inputs of the target's dependency closure. Common assumptions apply to every proposition and to normal execution; individual assumptions (`assumptions` of a proposition) to that proposition and to normal execution. An assumption that a proof established in the run uses is reported as to be confirmed outside; one that no such proof uses is reported as unused. Adding one is a change of the requirement, which its owner decides; the rule `justifyAddedPremise` (under \"Rules\") says what to report about every one you introduce.",
       "* **Normal execution** (the pipeline runs without a run-time error on every admissible input) is a requirement Flowtract adds by itself; do not write it.",
@@ -150,6 +170,8 @@ def text (p : Assist.Package) (info : Info) : String :=
     ["Every condition gets a usage scene in its `description`: who (`who`), in which situation (`situation`), wants to do what (`wants`), in the words of the business, without internal implementation. It lets a person compare the formal proposition with the business intent. Do not invent a scene: if you do not know it, ask the people who own the requirement; if nobody can be asked, leave `scene` empty and tell the user which conditions have none. A missing scene never prevents a verification; `flowtract docs` lists it in `quality.json` (issue `no-scene`)."]
   let schemas := section_ "Declared schemas of the external input tables"
     ["The schema of every external input table the target reads is declared in Lean (`Flowtract.Schema.Table`, a list constant that `schemas` in the section `[catalog]` of `flowtract.toml` names). Do not transcribe it by hand: obtain the table metadata (for BigQuery, the JSON of `bq show --format=json <table>`, with the permission of the people who own the environment) and convert it with " ++ Setup.importSchema ++ ". Keep no environment-specific identifiers or data in the project beyond what the declaration needs, and delete the temporary metadata. A column declared REQUIRED holds no NULL in every goal; constraints BigQuery does not enforce (PRIMARY KEY) are never premises."]
+  let contracts := section_ "Contracts of external processing (only if the SQL calls some)"
+    (contractRules ++ ["", "The form (names are placeholders):", ""] ++ fenced "lean" contractTemplate)
   let rules := section_ "Rules" (p.directives.map fun d => "* " ++ d.text ++ " (`" ++ tag d ++ "`)")
   let check := section_ "How to check your work"
     ["1. `" ++ info.checkCommand ++ "` — the structural check (identifiers, one system per target, statements defined for the target, assumptions defined, output columns stated alike). Exit code 0 means no problem was found in the specification; it is not a verification, and it does not look at the module with the words for the readings. Correct what it reports (`flowtract instruct --task repair --artifact requirement …` gives the problems back with this package).",
@@ -173,7 +195,7 @@ def text (p : Assist.Package) (info : Info) : String :=
   let identity := section_ "Identification"
     (p.toolVersions.map (fun v => "* " ++ v.1 ++ " " ++ v.2) ++ ["* semantics digest " ++ p.semanticsDigest])
   let ls := withContents (head, [])
-    ([], [taskBody] ++ (if problems.isEmpty then [] else [problems]) ++ [current, others, howToWrite, scenes, words, schemas, rules, check, notJudged,
+    ([], [taskBody] ++ (if problems.isEmpty then [] else [problems]) ++ [current, others, howToWrite, scenes, words, schemas, contracts, rules, check, notJudged,
       unavailable, identity])
     ([], [statements, library])
   String.join (ls.map (· ++ "\n"))

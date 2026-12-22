@@ -1,4 +1,5 @@
 import Shop.PipelineTest.Goals
+import Flowtract.GoogleSql.Core.Several
 
 /-!
 # Shop.PipelineTest.Proofs — the proof of the test system, and its evidence
@@ -11,68 +12,45 @@ type of each theorem named below is the goal of the run.
 
 namespace Shop.PipelineTest.Proofs
 
-open Flowtract Flowtract.GoogleSql Flowtract.Verify
+open Flowtract Flowtract.GoogleSql.Core Flowtract.Verify
 
-/-- The stated assumptions (none) can hold together. -/
-theorem sat : Shop.PipelineTest.Goals.«T-01.from-orders».post.sat := satGoal_nil _
+/-- The query of the model as the core runs it. -/
+abbrev plan : Rel :=
+  .project [.col 0, .col 1, .col 2]
+    (.filter (.conn false [.call .not [.col 3], .call .lt [.lit .int64 (Value.int 0), .col 2]]) (.scan "flowtract-fixture.raw.orders"))
 
-theorem rowsFromOrders : Shop.PipelineTest.Goals.«T-01.from-orders».post := by
-  refine (postGoal_single _ _ rfl _ _).2 ?_
-  intro ctx db t _ hsem
-  unfold srcSem at hsem
-  simp only [Query.OrderFree, and_self, ite_true] at hsem
-  rcases hsem with ⟨rows, xs, t', hdb, hpw, ht, hperm⟩ | ⟨h, _⟩
-  · cases ht
-    intro r hr
-    have hmem : some r ∈ xs := by
-      have := (hperm.mem_iff).2 hr
-      simpa using this
-    obtain ⟨s, hs, v, _, hrow⟩ := hpw.right _ hmem
-    refine ⟨rows, hdb, s, hs, ?_⟩
-    rcases hrow with ⟨_, out, hall, hout⟩ | ⟨_, _, _, hnone⟩
-    · cases hout
-      simp only [Expr.SemAll, Expr.Sem] at hall
-      obtain ⟨x0, rest0, h0, ⟨x1, rest1, h1, ⟨x2, rest2, h2, h3, e2⟩, e1⟩, e0⟩ := hall
-      subst h3 e2 e1 h0 h1 h2
-      rcases r with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, l⟩⟩⟩⟩
-      · simp [okAll] at e0
-      · simp [okAll] at e0
-      · simp [okAll] at e0
-      · simp only [okAll, List.map, List.cons.injEq, and_true] at e0
-        obtain ⟨h0, h1, h2⟩ := e0
-        refine ⟨a, b, c, ?_, ?_, ?_, rfl⟩
-        · cases ha : s[0]? with
-          | none => rw [ha] at h0; cases h0
-          | some v => rw [ha] at h0; cases h0; rfl
-        · cases hb : s[1]? with
-          | none => rw [hb] at h1; cases h1
-          | some v => rw [hb] at h1; cases h1; rfl
-        · cases hc : s[2]? with
-          | none => rw [hc] at h2; cases h2
-          | some v => rw [hc] at h2; cases h2; rfl
-      · simp [okAll] at e0
-    · cases hnone
-  · cases h
+/-- Normal execution and the statement, as one proposition (`goals_iff`): nothing in the query can fail
+on a row of the declared schema, and a row of the result is made of a row of the orders. -/
+theorem both : Closure.Goal (Shop.PipelineTest.Goals.model.decls []) Shop.PipelineTest.Goals.model.required
+    Shop.PipelineTest.Goals.model.nodes Shop.PipelineTest.Goals.model.target
+    (assumeOf Shop.PipelineTest.Goals.model []) (postOf Shop.PipelineTest.rowsFromOrders) := by
+  refine Closure.Goal.tables fun E db _ _ _ ha => ?_
+  obtain ⟨rows, hdb, hrows⟩ := inputsConform_iff.1 ha.1 _ (List.mem_singleton.2 rfl)
+  replace hdb : db "flowtract-fixture.raw.orders" = some rows := hdb
+  refine Closure.Steps.table plan fun ch => ?_
+  refine ⟨⟨⟨trivial, exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩,
+    fun he t ht => ⟨t, by simp [Database.set, Shop.PipelineTest.Goals.model], fun r hr => ⟨rows, hdb, ?_⟩⟩⟩
+  obtain ⟨he, h1⟩ := Rel.project_rows (o := []) he
+  have hr := ht.mem_iff.2 hr
+  rw [h1, (Rel.filter_rows (o := []) he).2] at hr
+  obtain ⟨s, hs, rfl⟩ := List.mem_map.1 hr
+  have hs := (Rel.scan_rows hdb).mem_iff.1 (List.mem_filter.1 hs).1
+  match s, (hrows s hs).stored.typed with
+  | a :: b :: c :: rest, _ => exact ⟨_, hs, a, b, c, rfl, rfl, rfl, rfl⟩
 
-/-- All the stated assumptions (none) can hold together. -/
-theorem runSat : Shop.PipelineTest.Goals.normalExecution.sat := satGoal_nil _
+theorem rowsFromOrders : Shop.PipelineTest.Goals.«T-01.from-orders».post := (goals_iff.2 both).2
 
-/-- Normal execution: on every input that conforms to the declared schemas the query has a
-successful result and no other. The filter (`NOT is_cancelled AND 0 < amount_cents`) and
-the select list (three column references) cannot fail on a row of the declared schema. -/
-theorem normalExecution : Shop.PipelineTest.Goals.normalExecution := by
-  refine (runGoal_single _ _ rfl _).2 ?_
-  intro ctx db hadm
-  obtain ⟨rows, hdb, hrows⟩ := (inputsConform_iff _ db).1 hadm.1 _ (List.mem_singleton.2 rfl)
-  refine srcSem_total ⟨rfl, rfl⟩ hdb fun r hr => ?_
-  have hs := (hrows r hr).typed
-  exact Query.row_total
-    (Expr.safe_and (Expr.safe_not (Expr.safe_col_of_schema hs rfl))
-      (Expr.safe_less_int (Expr.safe_lit (v := Value.int 0) (by decide))
-        (Expr.safe_col_of_schema hs rfl)))
-    (Expr.safeAll_cons (Expr.safe_col_of_schema hs (i := 0) rfl) <|
-      Expr.safeAll_cons (Expr.safe_col_of_schema hs (i := 1) rfl) <|
-      Expr.safeAll_cons (Expr.safe_col_of_schema hs (i := 2) rfl) <| Expr.safeAll_nil _ r)
+/-- Normal execution: on every input that conforms to the declared schemas no run-time error is possible. -/
+theorem normalExecution : Shop.PipelineTest.Goals.normalExecution := (goals_iff.2 both).1
+
+/-- The premises can hold together. Only that is shown (`satGoal_nil` gives an input without rows), so the
+report says that they are known to hold together for empty tables only. -/
+theorem sat : Shop.PipelineTest.Goals.«T-01.from-orders».post.sat :=
+  satGoal_nil (by decide) nofun (by decide)
+
+/-- The same for the goal of normal execution. -/
+theorem runSat : Shop.PipelineTest.Goals.normalExecution.sat :=
+  satGoal_nil (by decide) nofun (by decide)
 
 end Shop.PipelineTest.Proofs
 

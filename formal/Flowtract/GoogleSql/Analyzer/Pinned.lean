@@ -56,7 +56,7 @@ def pinnedIdentityLines : List String :=
    "googlesql_tag=2026.12.2",
    "googlesql_commit=2222014a4f44d99f2e2029f7fc315329ba451efd",
    "patches_sha256=a6d4e77f3f24667a2474fae88e4cf98221a70ceafb91b624b6cab8ec879840f8",
-   "bridge_sources_sha256=551b578ce7179a8e1584a5023904c705343663d4431d457e72583dc64e372590",
+   "bridge_sources_sha256=7bd4ca756668896892e0d20e263e3ddb997bcc4c5d9d1f0d1447b8ccca4c91a1",
    "tzdata_version=2026f",
    "tzdata_source_sha256=01b4a91cec5167ed48c11e8ab78f2048cead78ce94b0cafcad0ae8c5a3044d3d",
    "tzcode_source_sha256=5a18da01393679ef2559214dc687563f7f3d05691f6f58b7fbc0166f3e796cd6",
@@ -71,7 +71,7 @@ def pinnedIdentityLines : List String :=
 
 意味: Flowtract が使う、ただ 1 つの解析器のビルド。識別値を書くのはここだけである。 -/
 def pinned : Pinned :=
-  { moduleSha256 := "f996b0c5124a0b0ea65a7e849761da5844db02d2deb2eb72b1c9cde0667f003e"
+  { moduleSha256 := "cf7773e76d64ad95f46cc9365d13f8148261d3bc7870888ab6250bee1ed7ccfe"
     descriptorSha256 := "80ced3f9ea0c45175f785d9e356fa305e4c65d8264d5229e3c6b5c312b53b724"
     abiVersion := 1
     identity := String.join (pinnedIdentityLines.map (· ++ "\n")) }
@@ -321,7 +321,7 @@ def languageFeatures : List String :=
   default is another zone; the request always sets this one.)
 * `prune_unused_columns = false`: a table scan lists every column of the declared table,
   so that the positions in the answer are positions in the declared schema; dropping
-  unread columns is done in Lean, by a rule with a theorem (`Flowtract.GoogleSql.Resolved`).
+  unread columns is done in Lean, by a rule with a theorem (`Flowtract.GoogleSql.Tree.unread_irrelevant`).
 * `preserve_column_aliases = true`: the output column names are the names the query
   wrote.
 * Error messages in one line.
