@@ -2,9 +2,10 @@
 //  1. read-back: what stands in the DOM, read token by token, is the view the program gave (after every event);
 //  2. reach: every control of the view has a place where nothing covers it (elementFromPoint), after scrolling to it, a
 //     size of at least MIN pixels, and a drawing the user can see (opacity, ink against ground);
-//  2b. sight: every text of the view that is not empty is drawn: a font of at least 9 pixels, in the window after scrolling up
+//  2b. sight: every text of the view that is not empty is drawn: a font of at least 9 pixels, drawn at least 9 pixels high, in the window after scrolling up
 //     and down only, at the middle of every line nothing else on top of it, opacity, ink against ground of 4.5; and no text that only the style sheet
-//     adds. It does not see a filter or a picture over it, or a font that draws other signs;
+//     adds. It does not see a filter or a picture over it, a mirrored or turned text, or a font that
+//     draws other signs;
 //  2c. a tour, so that 2 and 2b do not depend on chance: every link of the first view (at most 40), and on the page it
 //     leads to every button that stands there on arrival, with a look after each;
 //  3. operation: a random walk of real input (mouse, keys, drag) on the controls found; after every step 1 holds, and
@@ -125,6 +126,8 @@ function sight() {
     range.selectNodeContents(t);
     const lines = () => [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
     if (!lines().length) { bad.push(name + ': not drawn'); continue; }
+    // the drawn size, after every transform
+    if (Math.max(...lines().map(r => r.height)) < 9) { bad.push(name + ': drawn ' + lines()[0].height.toFixed(1) + ' pixels high'); continue; }
     if (parseFloat(cs.fontSize) < 9) { bad.push(name + ': font of ' + cs.fontSize); continue; }
     e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     let side = false;

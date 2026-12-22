@@ -110,13 +110,15 @@ def main(cat_dir, out, expected=None):
         st = cat.get("status") or {}
         ts = st.get("targets", [])
         cc = cat.get("conditionCounts") or {}
-        cond = {}
+        cond, prop_state = {}, {}
         for t in ts:
             for r in (t.get("requirements") or []) if t["correspondence"] == "corresponds" else []:
                 for c in r["conditions"]:
                     cond[f"{r['key'][0]}|{r['key'][1]}|{c['index']}"] = c["status"]
+                    for p in c["propositions"]:
+                        prop_state[f"{r['key'][0]}|{r['key'][1]}|{c['index']}|{p['position']}"] = p["status"]
         Path(expected).write_text(json.dumps({"goals": {g["id"]: g["breakdown"] for g in st["goals"]} if st.get("goals") else
-                                                        dict(cc.get("goals") or []), "conditions": cond,
+                                                        dict(cc.get("goals") or []), "conditions": cond, "propositions": prop_state,
                                               "correspondence": corr}, ensure_ascii=False, indent=1), encoding="utf-8")
 
 

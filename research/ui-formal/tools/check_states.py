@@ -3,7 +3,9 @@
     python check_states.py <ui-native> <data> <expected .json>
 
 The tree is opened down to the conditions; the counts of the goals and the marks of the conditions are read from the view,
-and every requirement a goal names has to stand below it with every one of its conditions.
+and every requirement a goal names has to stand below it with every one of its conditions. On the page of a requirement every
+condition is opened, and the words of every proposition's result and of the counts beside the title are compared too. The
+words are written here a second time on purpose: this is what notices that the page says another word for a state.
 """
 import json
 import subprocess
@@ -75,6 +77,32 @@ with tempfile.TemporaryDirectory() as d:
                     print(f"goal {gid}, requirement {r}: page {sorted(below.get((words.get(kind, ''), title), {}).get(r, []))}, product {sorted(conds[r])}")
     reqs = int(toks[i])
     pages = views([f"e 1.0.{r + 1} 0 0" for r in range(reqs)])[1:]
+    if exp["conditions"]:
+        # the same pages with every condition open; the place of a condition: after the title
+        for r, v in enumerate(pages):
+            fs = facts(v[v.index("B\x1fmain\x1f"):])
+            n, rid = sum(f[0].startswith("条件 ") for f in fs), fs[0][0]
+            # the page stands after the side bar and, where it is drawn, the separator: its lack is not a wrong state
+            page = "1.2" if "separator" in v else "1.1"
+            opened = views([f"e 1.0.{r + 1} 0 0", *(f"e {page}.{i + 1}.0.0 0 0" for i in range(n))])[-1]
+            at, drawn = None, {}
+            for f in facts(opened[opened.index("B\x1fmain\x1f"):]):
+                if f[0].startswith("条件 "):
+                    at = f[0][3:]
+                elif f[0].startswith("命題 "):
+                    drawn[at + "|" + f[0][3:]] = [NAMES.get(w, w) for w in f[2:]]
+            want = {k.split("|", 2)[2]: [v] for k, v in exp["propositions"].items() if k.split("|")[1] == rid}
+            seen += len(want)
+            for k in sorted(set(want) | set(drawn)):
+                if want.get(k) != drawn.get(k):
+                    bad += 1
+                    print(f"{rid}, proposition {k}: page {drawn.get(k)}, product {want.get(k)}")
+            counts = {NAMES[w.rsplit(" ", 1)[0]]: int(w.rsplit(" ", 1)[1]) for w in fs[0][2:]}
+            states = [s for k, s in exp["conditions"].items() if k.split("|")[1] == rid]
+            seen += 1
+            if counts != {s: states.count(s) for s in states}:
+                bad += 1
+                print(f"{rid}: page {counts}, product {states}")
     for v in pages:
         fs = facts(v[v.index("B\x1fmain\x1f"):])
         rid = fs[0][0]

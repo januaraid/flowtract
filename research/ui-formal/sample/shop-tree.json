@@ -43,6 +43,12 @@
   "flowtract-fixture.mart.valid_orders|R-03|2": "unformalized",
   "flowtract-fixture.mart.valid_orders|flowtract:normal-execution|1": "proved"
  },
+ "propositions": {
+  "flowtract-fixture.mart.valid_orders|R-01|1|1": "proved",
+  "flowtract-fixture.mart.valid_orders|R-02|1|1": "proved",
+  "flowtract-fixture.mart.valid_orders|R-03|1|1": "proved",
+  "flowtract-fixture.mart.valid_orders|flowtract:normal-execution|1|1": "proved"
+ },
  "correspondence": {
   "flowtract-fixture.mart.valid_orders": "corresponds"
  }

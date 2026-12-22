@@ -1,4 +1,4 @@
-import UiStudy.Props
+import UiStudy.Words
 
 /-!
 # The requirements of the page
@@ -37,6 +37,14 @@ def requirements : List Req :=
      theorems := [``old_result_never_present, ``stale_said] },
    { id := "RES-6", text := "要件のページは、すべての条件とその状態・制限を、閉じていても示す"
      theorems := [``every_condition_shown] },
-   { id := "RES-7", text := "開いた条件は、すべての命題の結果と、選んだ形式の内容を示す", theorems := [``every_proposition_shown] }]
+   { id := "RES-7", text := "開いた条件は、すべての命題の結果と、選んだ形式の内容を示す", theorems := [``every_proposition_shown] },
+   { id := "RES-8", text := "開いた条件の各命題には、記録された結果が、証明済み・未証明・反例ありの決まった言葉で出る"
+     theorems := [``Wire.result_said] },
+   { id := "RES-9", text := "条件の状態と件数は、それぞれの状態の言葉で出る。古い結果の状態は、保存時の記録と断って出る"
+     theorems := [``Wire.mark_said, ``Wire.cond_said, ``Wire.counts_said, ``Wire.counts_shown] },
+   { id := "RES-10", text := "現在の対象と一致しない結果と、一致を確認できない結果は、それぞれの文で断る"
+     theorems := [``Wire.old_result_said] },
+   { id := "RES-11", text := "殻に渡す語の列には、画面の要素・操作・言葉が、落ちず、足されず、順のとおりに入る"
+     theorems := [``Wire.readOne_toks, ``Wire.groups_shown] }]
 
 end UiStudy

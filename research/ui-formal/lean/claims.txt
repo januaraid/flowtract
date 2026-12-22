@@ -174,6 +174,85 @@ RES-7 開いた条件は、すべての命題の結果と、選んだ形式の�
                     (UiStudy.Fact.prop r i j p.title (UiStudy.propVerdict q.corr p)))
                   (List.instMembership.mem (UiStudy.Html.facts (UiStudy.view a))
                     (UiStudy.Fact.form r i j a.form (p.form a.form)))
+RES-8 開いた条件の各命題には、記録された結果が、証明済み・未証明・反例ありの決まった言葉で出る
+  theorem UiStudy.Wire.result_said : ∀ (a : UiStudy.App) (r : Nat) (q : UiStudy.ReqData),
+  Eq a.page (UiStudy.Page.req r) →
+    Eq (List.instGetElem?NatLtLength.getElem? a.data.reqs r) (Option.some q) →
+      Eq q.corr (Option.some Flowtract.Verify.Saved.Correspondence.corresponds) →
+        ∀ (i : Nat) (c : UiStudy.CondData),
+          Eq (List.instGetElem?NatLtLength.getElem? q.conds i) (Option.some c) →
+            List.instMembership.mem a.opened (UiStudy.NodeKey.cond r i) →
+              ∀ (j : Nat) (p : UiStudy.PropData),
+                Eq (List.instGetElem?NatLtLength.getElem? c.props j) (Option.some p) →
+                  List.instMembership.mem (UiStudy.Wire.shown (UiStudy.view a)).groups
+                    (instHAppendOfAppend.hAppend
+                      (List.cons
+                        { fst := "kind",
+                          snd :=
+                            instHAppendOfAppend.hAppend (instToStringString.toString "命題 ")
+                              (instToStringNat.toString (instHAdd.hAdd j 1)) }
+                        (List.cons { fst := "", snd := p.title } List.nil))
+                      (UiStudy.Wire.result_said.match_1 (fun x => List (Prod String String)) p.verdict
+                        (fun _ => List.cons { fst := "good", snd := "✓ 証明済み" } List.nil)
+                        (fun _ => List.cons { fst := "bad", snd := "？ 未証明" } List.nil)
+                        (fun _ => List.cons { fst := "bad", snd := "✗ 反例あり" } List.nil) fun _ => List.nil))
+RES-9 条件の状態と件数は、それぞれの状態の言葉で出る。古い結果の状態は、保存時の記録と断って出る
+  theorem UiStudy.Wire.mark_said : ∀ (m : Flowtract.Verify.Status.Mark),
+  Eq (UiStudy.Wire.markWord m)
+    (UiStudy.Wire.mark_said.match_1 (fun m => Prod String String) m
+      (fun _ => { fst := "good", snd := "✓ 証明済み" }) (fun _ => { fst := "bad", snd := "？ 未証明" })
+      (fun _ => { fst := "bad", snd := "✗ 反例あり" }) (fun _ => { fst := "un", snd := "− 未形式化" }) fun _ =>
+      { fst := "un", snd := "● 形式化済み" })
+  theorem UiStudy.Wire.cond_said : ∀ (r i : Nat) (t : String) (m : Flowtract.Verify.Status.Mark) (rec : Option Flowtract.Verify.Status.Mark),
+  Eq (UiStudy.Wire.words (UiStudy.Fact.cond r i t m rec))
+    (instHAppendOfAppend.hAppend
+      (List.cons
+        { fst := "kind",
+          snd :=
+            instHAppendOfAppend.hAppend (instToStringString.toString "条件 ")
+              (instToStringNat.toString (instHAdd.hAdd i 1)) }
+        (List.cons { fst := "", snd := t } (List.cons (UiStudy.Wire.markWord m) List.nil)))
+      (Option.map
+          (fun x =>
+            { fst := "old", snd := instHAppendOfAppend.hAppend "保存時の記録: " (UiStudy.Wire.markWord x).snd })
+          rec).toList)
+  theorem UiStudy.Wire.counts_said : ∀ (b : Flowtract.Verify.Status.GoalBreakdown) (x : Prod String String),
+  Iff (List.instMembership.mem (UiStudy.Wire.countWords b) x)
+    (Exists fun m =>
+      And (Ne (UiStudy.Wire.countOf b m) 0)
+        (Eq x
+          { fst := (UiStudy.Wire.markWord m).fst,
+            snd :=
+              instHAppendOfAppend.hAppend (instHAppendOfAppend.hAppend (UiStudy.Wire.markWord m).snd " ")
+                (instToStringNat.toString (UiStudy.Wire.countOf b m)) }))
+  theorem UiStudy.Wire.counts_shown : ∀ (id k t : String) (r : Nat) (b : Flowtract.Verify.Status.GoalBreakdown),
+  And
+    (Eq (UiStudy.Wire.words (UiStudy.Fact.goal id k t b))
+      (instHAppendOfAppend.hAppend
+        (List.cons { fst := "kind", snd := UiStudy.Wire.kindWord k }
+          (List.cons { fst := "", snd := t } List.nil))
+        (UiStudy.Wire.countWords b)))
+    (Eq (UiStudy.Wire.words (UiStudy.Fact.req r id t b))
+      (instHAppendOfAppend.hAppend
+        (List.cons { fst := "kind", snd := id } (List.cons { fst := "", snd := t } List.nil))
+        (UiStudy.Wire.countWords b)))
+RES-10 現在の対象と一致しない結果と、一致を確認できない結果は、それぞれの文で断る
+  theorem UiStudy.Wire.old_result_said : ∀ (a : UiStudy.App) (r : Nat) (q : UiStudy.ReqData),
+  Eq a.page (UiStudy.Page.req r) →
+    Eq (List.instGetElem?NatLtLength.getElem? a.data.reqs r) (Option.some q) →
+      And
+        (Eq q.corr (Option.some Flowtract.Verify.Saved.Correspondence.needsReverification) →
+          List.instMembership.mem (UiStudy.Wire.shown (UiStudy.view a)).groups
+            (List.cons { fst := "warn", snd := "再検証が必要です。保存した検証結果は、現在の検証対象と一致しません。" } List.nil))
+        (Eq q.corr (Option.some Flowtract.Verify.Saved.Correspondence.cannotBeConfirmed) →
+          List.instMembership.mem (UiStudy.Wire.shown (UiStudy.view a)).groups
+            (List.cons { fst := "warn", snd := "検証結果の有効性を確認できません。比較に必要な情報が足りません。" } List.nil))
+RES-11 殻に渡す語の列には、画面の要素・操作・言葉が、落ちず、足されず、順のとおりに入る
+  theorem UiStudy.Wire.readOne_toks : ∀ (r : List String) (v : UiStudy.V) (d : Nat),
+  instLENat.le (UiStudy.Wire.depth v) d →
+    Eq (UiStudy.Wire.readOne d (instHAppendOfAppend.hAppend (UiStudy.Wire.toks v) r))
+      (Option.some { fst := UiStudy.Wire.shown v, snd := r })
+  theorem UiStudy.Wire.groups_shown : ∀ (v : UiStudy.V), Eq (UiStudy.Wire.shown v).groups (List.map UiStudy.Wire.words (UiStudy.Html.facts v))
 
 Definitions the statements refer to
   inductive UiStudy.App : Type, constructors [UiStudy.App.mk]
@@ -321,11 +400,42 @@ Definitions the statements refer to
   UiStudy.Box.bar : UiStudy.Box
   UiStudy.Box.block : UiStudy.Box
   UiStudy.Box.body : UiStudy.Box
+  def UiStudy.Box.casesOn : {motive : UiStudy.Box → Sort u} →
+  (t : UiStudy.Box) →
+    motive UiStudy.Box.app →
+      motive UiStudy.Box.top →
+        motive UiStudy.Box.body →
+          motive UiStudy.Box.side →
+            motive UiStudy.Box.main →
+              motive UiStudy.Box.bar →
+                motive UiStudy.Box.node →
+                  motive UiStudy.Box.row →
+                    motive UiStudy.Box.kids →
+                      motive UiStudy.Box.cond →
+                        motive UiStudy.Box.limit →
+                          motive UiStudy.Box.scene →
+                            motive UiStudy.Box.block → motive UiStudy.Box.title → motive t :=
+    fun {motive} t app top body side main bar node row kids cond limit scene block title =>
+  UiStudy.Box.rec app top body side main bar node row kids cond limit scene block title t
   UiStudy.Box.cond : UiStudy.Box
   UiStudy.Box.kids : UiStudy.Box
   UiStudy.Box.limit : UiStudy.Box
   UiStudy.Box.main : UiStudy.Box
   UiStudy.Box.node : UiStudy.Box
+  UiStudy.Box.rec : {motive : UiStudy.Box → Sort u} →
+  motive UiStudy.Box.app →
+    motive UiStudy.Box.top →
+      motive UiStudy.Box.body →
+        motive UiStudy.Box.side →
+          motive UiStudy.Box.main →
+            motive UiStudy.Box.bar →
+              motive UiStudy.Box.node →
+                motive UiStudy.Box.row →
+                  motive UiStudy.Box.kids →
+                    motive UiStudy.Box.cond →
+                      motive UiStudy.Box.limit →
+                        motive UiStudy.Box.scene →
+                          motive UiStudy.Box.block → motive UiStudy.Box.title → (t : UiStudy.Box) → motive t
   UiStudy.Box.row : UiStudy.Box
   UiStudy.Box.scene : UiStudy.Box
   UiStudy.Box.side : UiStudy.Box
@@ -339,8 +449,25 @@ Definitions the statements refer to
   def UiStudy.CondData.title : UiStudy.CondData → String :=
     fun self => self.1
   UiStudy.Control.button : UiStudy.Control
+  def UiStudy.Control.casesOn : {motive : UiStudy.Control → Sort u} →
+  (t : UiStudy.Control) →
+    motive UiStudy.Control.button →
+      motive UiStudy.Control.link →
+        ((now min max : Nat) → motive (UiStudy.Control.separator now min max)) → motive t :=
+    fun {motive} t button link separator =>
+  UiStudy.Control.rec button link (fun now min max => separator now min max) t
   UiStudy.Control.link : UiStudy.Control
+  UiStudy.Control.rec : {motive : UiStudy.Control → Sort u} →
+  motive UiStudy.Control.button →
+    motive UiStudy.Control.link →
+      ((now min max : Nat) → motive (UiStudy.Control.separator now min max)) →
+        (t : UiStudy.Control) → motive t
   UiStudy.Control.separator : Nat → Nat → Nat → UiStudy.Control
+  def UiStudy.Css.boxName : UiStudy.Box → String :=
+    fun x =>
+  UiStudy.Css.boxName.match_1 (fun x => String) x (fun _ => "app") (fun _ => "top") (fun _ => "body")
+    (fun _ => "side") (fun _ => "main") (fun _ => "bar") (fun _ => "node") (fun _ => "row") (fun _ => "kids")
+    (fun _ => "cond") (fun _ => "limit") (fun _ => "scene") (fun _ => "block") fun _ => "title"
   def UiStudy.Data.find : UiStudy.Data → Flowtract.Catalog.ItemRef → Option UiStudy.ReqData :=
     fun d x => List.find? (fun x_1 => instBEqOfDecidableEq.beq x_1.ref x) d.reqs
   def UiStudy.Data.goalCount : UiStudy.Data → String → Flowtract.Verify.Status.GoalBreakdown :=
@@ -629,6 +756,106 @@ Definitions the statements refer to
     fun self => self.1
   def UiStudy.ReqData.title : UiStudy.ReqData → String :=
     fun self => self.3
+  inductive UiStudy.Wire.Shown : Type, constructors [UiStudy.Wire.Shown.text, UiStudy.Wire.Shown.words, UiStudy.Wire.Shown.box, UiStudy.Wire.Shown.control]
+  def UiStudy.Wire.controlWords : String → UiStudy.Control → List String :=
+    fun l x =>
+  UiStudy.Wire.controlWords.match_1 (fun x => List String) x
+    (fun _ => List.cons "C" (List.cons "button" (List.cons l List.nil)))
+    (fun _ => List.cons "C" (List.cons "link" (List.cons l List.nil))) fun now lo hi =>
+    List.cons "S"
+      (List.cons "separator"
+        (List.cons l
+          (List.cons (instToStringNat.toString now)
+            (List.cons (instToStringNat.toString lo) (List.cons (instToStringNat.toString hi) List.nil)))))
+  def UiStudy.Wire.countOf : Flowtract.Verify.Status.GoalBreakdown → Flowtract.Verify.Status.Mark → Nat :=
+    fun b x =>
+  UiStudy.Wire.mark_said.match_1 (fun x => Nat) x (fun _ => b.proved) (fun _ => b.notProved)
+    (fun _ => b.counterexample) (fun _ => b.unformalized) fun _ => b.formalized
+  def UiStudy.Wire.countWords : Flowtract.Verify.Status.GoalBreakdown → List (Prod String String) :=
+    fun b =>
+  List.map
+    (fun x =>
+      { fst := (UiStudy.Wire.markWord x.fst).fst,
+        snd :=
+          instHAppendOfAppend.hAppend (instHAppendOfAppend.hAppend (UiStudy.Wire.markWord x.fst).snd " ")
+            (instToStringNat.toString x.snd) })
+    (List.filter (fun x => instDecidableNot.decide (Ne x.snd 0))
+      (List.cons { fst := Flowtract.Verify.Status.Mark.proved, snd := b.proved }
+        (List.cons { fst := Flowtract.Verify.Status.Mark.notProved, snd := b.notProved }
+          (List.cons { fst := Flowtract.Verify.Status.Mark.counterexample, snd := b.counterexample }
+            (List.cons { fst := Flowtract.Verify.Status.Mark.unformalized, snd := b.unformalized }
+              (List.cons { fst := Flowtract.Verify.Status.Mark.formalized, snd := b.formalized }
+                List.nil))))))
+  def UiStudy.Wire.depth : UiStudy.V → Nat :=
+    fun x => UiStudy.Html.brecOn x UiStudy.Wire.depth._f UiStudy.Wire.depthL._f
+  def UiStudy.Wire.kindWord : String → String :=
+    fun k => ite (Eq k "purpose") "目的" (ite (Eq k "goal") "目標" (ite (Eq k "means") "手段" ""))
+  def UiStudy.Wire.markWord : Flowtract.Verify.Status.Mark → Prod String String :=
+    fun x =>
+  UiStudy.Wire.markWord.match_1 (fun x => Prod String String) x (fun _ => { fst := "good", snd := "✓ 証明済み" })
+    (fun _ => { fst := "bad", snd := "？ 未証明" }) (fun _ => { fst := "bad", snd := "✗ 反例あり" })
+    (fun _ => { fst := "un", snd := "− 未形式化" }) fun _ => { fst := "un", snd := "● 形式化済み" }
+  def UiStudy.Wire.onWord : {μ : Type} → UiStudy.On μ → String :=
+    fun {μ} x =>
+  UiStudy.Wire.onWord.match_1 (fun x => String) x (fun m => "click") (fun m => "ArrowLeft")
+    (fun m => "ArrowRight") fun f => "drag"
+  def UiStudy.Wire.pairs : Nat → List String → Option (Prod (List (Prod String String)) (List String)) :=
+    fun x x_1 =>
+  Nat.brecOn (motive := fun x => List String → Option (Prod (List (Prod String String)) (List String))) x
+    UiStudy.Wire.pairs._f x_1
+  def UiStudy.Wire.readOne : Nat → List String → Option (Prod UiStudy.Wire.Shown (List String)) :=
+    fun a a_1 => UiStudy.Wire.readOne._mutual (PSum.inl ⟨a, a_1⟩)
+  def UiStudy.Wire.shown : UiStudy.V → UiStudy.Wire.Shown :=
+    fun x => UiStudy.Html.brecOn x UiStudy.Wire.shown._f UiStudy.Wire.shownL._f
+  def UiStudy.Wire.toks : UiStudy.V → List String :=
+    fun x => UiStudy.Html.brecOn x UiStudy.Wire.toks._f UiStudy.Wire.toksL._f
+  def UiStudy.Wire.verdictMark : Flowtract.Verify.Status.Verdict → Flowtract.Verify.Status.Mark :=
+    fun x =>
+  UiStudy.Wire.verdictMark.match_1 (fun x => Flowtract.Verify.Status.Mark) x
+    (fun _ => Flowtract.Verify.Status.Mark.proved) (fun _ => Flowtract.Verify.Status.Mark.notProved) fun _ =>
+    Flowtract.Verify.Status.Mark.counterexample
+  def UiStudy.Wire.widthWord : Option Nat → String :=
+    fun x => UiStudy.Wire.widthWord.match_1 (fun x => String) x (fun n => instToStringNat.toString n) fun _ => ""
+  def UiStudy.Wire.words : UiStudy.Fact → List (Prod String String) :=
+    fun x =>
+  UiStudy.Wire.words.match_5 (fun x => List (Prod String String)) x
+    (fun id k t c =>
+      instHAppendOfAppend.hAppend
+        (List.cons { fst := "kind", snd := UiStudy.Wire.kindWord k }
+          (List.cons { fst := "", snd := t } List.nil))
+        (UiStudy.Wire.countWords c))
+    (fun r id t c =>
+      instHAppendOfAppend.hAppend
+        (List.cons { fst := "kind", snd := id } (List.cons { fst := "", snd := t } List.nil))
+        (UiStudy.Wire.countWords c))
+    (fun r i t m rec =>
+      instHAppendOfAppend.hAppend
+        (List.cons
+          { fst := "kind",
+            snd :=
+              instHAppendOfAppend.hAppend (instToStringString.toString "条件 ")
+                (instToStringNat.toString (instHAdd.hAdd i 1)) }
+          (List.cons { fst := "", snd := t } (List.cons (UiStudy.Wire.markWord m) List.nil)))
+        (UiStudy.Wire.words.match_1 (fun rec => List (Prod String String)) rec
+          (fun r =>
+            List.cons
+              { fst := "old", snd := instHAppendOfAppend.hAppend "保存時の記録: " (UiStudy.Wire.markWord r).snd }
+              List.nil)
+          fun _ => List.nil))
+    (fun r i j t v =>
+      instHAppendOfAppend.hAppend
+        (List.cons
+          { fst := "kind",
+            snd :=
+              instHAppendOfAppend.hAppend (instToStringString.toString "命題 ")
+                (instToStringNat.toString (instHAdd.hAdd j 1)) }
+          (List.cons { fst := "", snd := t } List.nil))
+        (UiStudy.Wire.words.match_3 (fun v => List (Prod String String)) v
+          (fun v => List.cons (UiStudy.Wire.markWord (UiStudy.Wire.verdictMark v)) List.nil) fun _ =>
+          List.nil))
+    (fun r i j f t => List.cons { fst := "form", snd := t } List.nil)
+    (fun r => List.cons { fst := "warn", snd := "再検証が必要です。保存した検証結果は、現在の検証対象と一致しません。" } List.nil) fun r c =>
+    List.cons { fst := "warn", snd := "検証結果の有効性を確認できません。比較に必要な情報が足りません。" } List.nil
   hash UiStudy.condMark._sparseCasesOn_1 5523436881708479340
   hash UiStudy.condMark._sparseCasesOn_2 14638920286533250776
   hash UiStudy.condMark.match_1 9914761490481554433
@@ -669,6 +896,7 @@ Definitions the statements refer to
   hash Flowtract.Verify.Status.instDecidableEqVerdict 9055060417512199018
   hash Flowtract.Verify.Status.requirementsBelow 8450230962706133772
   hash Flowtract.Verify.Status.subtreeIds 2236257122092845836
+  hash UiStudy.Css.boxName.match_1 7112502715268675999
   hash UiStudy.Html.at?._f 13862747375785890450
   hash UiStudy.Html.at?.match_1 6114354178706655859
   def UiStudy.Html.brecOn.go : {β φ μ : Type} →
@@ -695,6 +923,103 @@ Definitions the statements refer to
   hash UiStudy.Html.kids.match_1 7644161661196544904
   hash UiStudy.Html.texts._f 218985907000141489
   hash UiStudy.Html.textsL._f 643928818290394391
+  def UiStudy.Wire.Shown.below : {motive_1 : UiStudy.Wire.Shown → Sort u} →
+  {motive_2 : List UiStudy.Wire.Shown → Sort u} → UiStudy.Wire.Shown → Sort (max 1 u) :=
+    fun {motive_1} {motive_2} t =>
+  UiStudy.Wire.Shown.rec (fun s => PUnit) (fun ws => PUnit)
+    (fun name width kids kids_ih => PProd (motive_2 kids) kids_ih)
+    (fun head on kids kids_ih => PProd (motive_2 kids) kids_ih) PUnit
+    (fun head tail head_ih tail_ih => PProd (PProd (motive_1 head) head_ih) (PProd (motive_2 tail) tail_ih)) t
+  def UiStudy.Wire.Shown.below_1 : {motive_1 : UiStudy.Wire.Shown → Sort u} →
+  {motive_2 : List UiStudy.Wire.Shown → Sort u} → List UiStudy.Wire.Shown → Sort (max 1 u) :=
+    fun {motive_1} {motive_2} t =>
+  UiStudy.Wire.Shown.rec_1 (fun s => PUnit) (fun ws => PUnit)
+    (fun name width kids kids_ih => PProd (motive_2 kids) kids_ih)
+    (fun head on kids kids_ih => PProd (motive_2 kids) kids_ih) PUnit
+    (fun head tail head_ih tail_ih => PProd (PProd (motive_1 head) head_ih) (PProd (motive_2 tail) tail_ih)) t
+  UiStudy.Wire.Shown.box : String → String → List UiStudy.Wire.Shown → UiStudy.Wire.Shown
+  def UiStudy.Wire.Shown.brecOn : {motive_1 : UiStudy.Wire.Shown → Sort u} →
+  {motive_2 : List UiStudy.Wire.Shown → Sort u} →
+    (t : UiStudy.Wire.Shown) →
+      ((t : UiStudy.Wire.Shown) → t.below → motive_1 t) →
+        ((t : List UiStudy.Wire.Shown) → UiStudy.Wire.Shown.below_1 t → motive_2 t) → motive_1 t :=
+    fun {motive_1} {motive_2} t F_1 F_2 => (UiStudy.Wire.Shown.brecOn.go t F_1 F_2).1
+  def UiStudy.Wire.Shown.casesOn : {motive_1 : UiStudy.Wire.Shown → Sort u} →
+  (t : UiStudy.Wire.Shown) →
+    ((s : String) → motive_1 (UiStudy.Wire.Shown.text s)) →
+      ((ws : List (Prod String String)) → motive_1 (UiStudy.Wire.Shown.words ws)) →
+        ((name width : String) →
+            (kids : List UiStudy.Wire.Shown) → motive_1 (UiStudy.Wire.Shown.box name width kids)) →
+          ((head : List String) →
+              (on : String) →
+                (kids : List UiStudy.Wire.Shown) → motive_1 (UiStudy.Wire.Shown.control head on kids)) →
+            motive_1 t :=
+    fun {motive_1} t text words box control =>
+  UiStudy.Wire.Shown.rec (fun s => text s) (fun ws => words ws)
+    (fun name width kids kids_ih => box name width kids) (fun head on kids kids_ih => control head on kids)
+    PUnit.unit (fun head tail head_ih tail_ih => PUnit.unit) t
+  UiStudy.Wire.Shown.control : List String → String → List UiStudy.Wire.Shown → UiStudy.Wire.Shown
+  def UiStudy.Wire.Shown.groups : UiStudy.Wire.Shown → List (List (Prod String String)) :=
+    fun x => x.brecOn UiStudy.Wire.Shown.groups._f UiStudy.Wire.Shown.groupsL._f
+  UiStudy.Wire.Shown.rec : {motive_1 : UiStudy.Wire.Shown → Sort u} →
+  {motive_2 : List UiStudy.Wire.Shown → Sort u} →
+    ((s : String) → motive_1 (UiStudy.Wire.Shown.text s)) →
+      ((ws : List (Prod String String)) → motive_1 (UiStudy.Wire.Shown.words ws)) →
+        ((name width : String) →
+            (kids : List UiStudy.Wire.Shown) →
+              motive_2 kids → motive_1 (UiStudy.Wire.Shown.box name width kids)) →
+          ((head : List String) →
+              (on : String) →
+                (kids : List UiStudy.Wire.Shown) →
+                  motive_2 kids → motive_1 (UiStudy.Wire.Shown.control head on kids)) →
+            motive_2 List.nil →
+              ((head : UiStudy.Wire.Shown) →
+                  (tail : List UiStudy.Wire.Shown) →
+                    motive_1 head → motive_2 tail → motive_2 (List.cons head tail)) →
+                (t : UiStudy.Wire.Shown) → motive_1 t
+  UiStudy.Wire.Shown.rec_1 : {motive_1 : UiStudy.Wire.Shown → Sort u} →
+  {motive_2 : List UiStudy.Wire.Shown → Sort u} →
+    ((s : String) → motive_1 (UiStudy.Wire.Shown.text s)) →
+      ((ws : List (Prod String String)) → motive_1 (UiStudy.Wire.Shown.words ws)) →
+        ((name width : String) →
+            (kids : List UiStudy.Wire.Shown) →
+              motive_2 kids → motive_1 (UiStudy.Wire.Shown.box name width kids)) →
+          ((head : List String) →
+              (on : String) →
+                (kids : List UiStudy.Wire.Shown) →
+                  motive_2 kids → motive_1 (UiStudy.Wire.Shown.control head on kids)) →
+            motive_2 List.nil →
+              ((head : UiStudy.Wire.Shown) →
+                  (tail : List UiStudy.Wire.Shown) →
+                    motive_1 head → motive_2 tail → motive_2 (List.cons head tail)) →
+                (t : List UiStudy.Wire.Shown) → motive_2 t
+  UiStudy.Wire.Shown.text : String → UiStudy.Wire.Shown
+  UiStudy.Wire.Shown.words : List (Prod String String) → UiStudy.Wire.Shown
+  hash UiStudy.Wire.controlWords.match_1 7259543307252825258
+  hash UiStudy.Wire.depth._f 1520022036934714921
+  hash UiStudy.Wire.depthL._f 17536504942287581432
+  hash UiStudy.Wire.markWord.match_1 8691386489684434286
+  hash UiStudy.Wire.mark_said.match_1 8691386489684434286
+  hash UiStudy.Wire.onWord.match_1 8661362080359274542
+  hash UiStudy.Wire.pairs._f 14914424728873495123
+  hash UiStudy.Wire.pairs._sparseCasesOn_1 16926720736584672822
+  hash UiStudy.Wire.pairs.match_1 2980202974055837150
+  hash UiStudy.Wire.readMany.match_1 17720078454798658272
+  hash UiStudy.Wire.readOne._mutual 9735717340719282880
+  hash UiStudy.Wire.readOne.match_1 4447385090685942139
+  hash UiStudy.Wire.result_said.match_1 10289146356400685751
+  hash UiStudy.Wire.shown._f 17199366561218709675
+  hash UiStudy.Wire.shownL._f 10022951254151480361
+  hash UiStudy.Wire.toks._f 14335425692756452226
+  hash UiStudy.Wire.toks.match_1 1107664234758446241
+  hash UiStudy.Wire.toksL._f 14105182103089877716
+  hash UiStudy.Wire.toksL.match_1 9775807506763824479
+  hash UiStudy.Wire.verdictMark.match_1 12419013372638610573
+  hash UiStudy.Wire.widthWord.match_1 4241432415214483146
+  hash UiStudy.Wire.words._sparseCasesOn_5 2499190391350772893
+  hash UiStudy.Wire.words.match_1 6090596721395747050
+  hash UiStudy.Wire.words.match_3 4889865596906567712
+  hash UiStudy.Wire.words.match_5 1741012963122453415
   hash UiStudy.instReprForm.repr.match_1 6051065744282508581
   hash UiStudy.instReprLevel.repr.match_1 13089980611998091262
   hash Flowtract.Catalog.instDecidableEqItemRef.decEq._proof_1 1141671192
@@ -738,6 +1063,29 @@ Definitions the statements refer to
   hash Flowtract.Verify.Status.instDecidableEqVerdict._proof_1 573027791
   hash Flowtract.Verify.Status.instDecidableEqVerdict._proof_2 3083137250
   hash Flowtract.Verify.Status.subtreeIds.go 6745730053088670712
+  def UiStudy.Wire.Shown.brecOn.go : {motive_1 : UiStudy.Wire.Shown → Sort u} →
+  {motive_2 : List UiStudy.Wire.Shown → Sort u} →
+    (t : UiStudy.Wire.Shown) →
+      ((t : UiStudy.Wire.Shown) → t.below → motive_1 t) →
+        ((t : List UiStudy.Wire.Shown) → UiStudy.Wire.Shown.below_1 t → motive_2 t) →
+          PProd (motive_1 t) t.below :=
+    fun {motive_1} {motive_2} t F_1 F_2 =>
+  UiStudy.Wire.Shown.rec (fun s => ⟨F_1 (UiStudy.Wire.Shown.text s) PUnit.unit, PUnit.unit⟩)
+    (fun ws => ⟨F_1 (UiStudy.Wire.Shown.words ws) PUnit.unit, PUnit.unit⟩)
+    (fun name width kids kids_ih => ⟨F_1 (UiStudy.Wire.Shown.box name width kids) kids_ih, kids_ih⟩)
+    (fun head on kids kids_ih => ⟨F_1 (UiStudy.Wire.Shown.control head on kids) kids_ih, kids_ih⟩)
+    ⟨F_2 List.nil PUnit.unit, PUnit.unit⟩
+    (fun head tail head_ih tail_ih => ⟨F_2 (List.cons head tail) ⟨head_ih, tail_ih⟩, head_ih, tail_ih⟩) t
+  hash UiStudy.Wire.Shown.groups._f 17443079547022996721
+  hash UiStudy.Wire.Shown.groups.match_1 16962884520411189030
+  hash UiStudy.Wire.Shown.groupsL._f 324799213774321440
+  hash UiStudy.Wire.Shown.groupsL.match_1 15616426689346822441
+  hash UiStudy.Wire.readOne._mutual._proof_1 432286276
+  hash UiStudy.Wire.readOne._mutual._proof_2 3146294608
+  hash UiStudy.Wire.readOne._mutual._proof_3 409866041
+  hash UiStudy.Wire.readOne._mutual._proof_4 2458856824
+  hash UiStudy.Wire.readOne._mutual._proof_5 3467194949
+  hash UiStudy.Wire.readOne._mutual._proof_6 1868755065
   hash Flowtract.Verify.Status.Mark.of.match_1 14286162006053657075
   hash Flowtract.Verify.Status.instReprMark.repr.match_1 8691386489684434286
   hash Flowtract.Verify.Status.subtreeIds.go._f 17153387434670690008

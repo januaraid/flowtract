@@ -21,7 +21,7 @@
 | `wasm/` | 案 A。Lean の C をランタイムごと WebAssembly にする |
 | `shell/` | 描画とイベントの受け渡しだけをする JS。3 つの案で同じものを使う |
 | `inventory.txt` | 画面が提供する操作の控え |
-| `sample/` | 架空の店のデータ（`testdata/shop/review` から作ったカタログの変換結果）、操作の列 `shop-tree.events`、製品が計算した状態 |
+| `sample/` | 架空の店のデータ（`testdata/shop/review` から作ったカタログの変換結果）、操作の列 `shop-tree.events`、製品が計算した状態。`shop-tree` はすべて証明済みと未形式化、`shop-cx` は未証明と反例を持つ |
 | `tools/` | 変換、組み立て、比較、ブラウザの検査、喪失の実験、測定 |
 
 ## 再現の手順
@@ -37,7 +37,7 @@ lake env lean --run ../js/EmitJs.lean UiStudy.Wire ../js/prim.js <out>/gen.js Ui
 cd ..
 python tools/probe.py lean <ui-native> js/prim.js <out>/probe.js # 土台の関数の境界値
 python tools/compare.py <ui-native> <out>/gen.js - 300 5 sample/shop-tree.txt
-python tools/check_states.py <ui-native> sample/shop-tree.txt sample/shop-tree.json
+python tools/check_states.py <ui-native> sample/shop-tree.txt sample/shop-tree.json   # shop-cx も同じに
 python tools/inventory.py <ui-native> sample/shop-tree.txt sample/shop-tree.events  # inventory.txt と比べる
 <ui-native> css > <out>/ui.css
 cat <out>/gen.js shell/core_js.js > <out>/core.js
@@ -91,3 +91,12 @@ WebAssembly（案 A）: Emscripten 7.0.5（emsdk の公式リポジトリ、comm
 | その検査も、乱数の操作だけでは、文の出る画面を見ずに終わることがあった（直した後の最初の実行で見つけた） | 最初の画面のリンクを順にすべて開いて見る |
 | 控えが、命題の文だけを印字し、命題が使う定義を印字しなかった | 使う定義をたどって印字する（製品の定義はハッシュ） |
 | ツリーの定理が、画面ではなく部品について述べていた | 画面についての `tree_complete` に替えた。未形式化、反例、古い結果の定理も、画面について述べる形に直した |
+
+再レビューが見つけ、その後に直したもの:
+
+| 起きたこと | 直し方 |
+|---|---|
+| 状態から画面の言葉への段に、証明も検査も無かった。「未証明」を「証明済み」と書く変更が、すべての段階を通った | `Words.lean` に、言葉そのものを書いた定理を置き、要件に足した。控えに言葉の関数が入る。`check_states.py` が命題の結果と件数も比べる |
+| 見本に未証明の命題が無く、上の変更が画面にも現れなかった | 製品の保存結果（反例のもの）から `shop-cx` を足し、`loss_study.py` が 2 つとも比べる |
+| `transform` で文を縮めても見つからなかった | 描かれた高さを測る。`filter`、回転、裏返しは残る |
+| 足した命題の比較が、つまみの無い画面では条件の場所を取り違え、つまみを消す変更を「状態の違い」と数えた（通しの 1 回目で見つけた） | 場所を画面から決める。通しをやり直した |

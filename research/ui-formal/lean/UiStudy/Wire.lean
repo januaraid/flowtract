@@ -46,10 +46,6 @@ def words : Fact → List (String × String)
   | .stale _ .needsReverification => [("warn", "再検証が必要です。保存した検証結果は、現在の検証対象と一致しません。")]
   | .stale _ _ => [("warn", "検証結果の有効性を確認できません。比較に必要な情報が足りません。")]
 
-/-- **The words of the state beside a condition are those of its mark.** -/
-theorem words_cond (r i : Nat) (t : String) (m : Mark) (rec : Option Mark) : markWord m ∈ words (.cond r i t m rec) := by
-  simp [words]
-
 def put (out s : String) : String := (out ++ s).push sep
 
 def onWord {μ : Type} : On μ → String
@@ -97,6 +93,17 @@ def shown : V → Shown
 def shownL : List V → List Shown
   | [] => []
   | k :: ks => shown k :: shownL ks
+end
+
+mutual
+/-- The groups of words a reader finds, in order. -/
+def Shown.groups : Shown → List (List (String × String))
+  | .text _ => []
+  | .words ws => [ws]
+  | .box _ _ ks | .control _ _ ks => Shown.groupsL ks
+def Shown.groupsL : List Shown → List (List (String × String))
+  | [] => []
+  | k :: ks => k.groups ++ Shown.groupsL ks
 end
 
 def pairs : Nat → List String → Option (List (String × String) × List String)

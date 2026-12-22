@@ -3,6 +3,8 @@ earlier one has found the change, so that the table says what each stage can see
 written as such, never as passed, and makes this script end with 1; so does a stage that finds something in the unchanged copy.
 
     python loss_study.py <repo root> <data file> <events file> <expected states .json> <work dir> [case ...]
+
+The states are compared for the data file and for every other `sample/*.txt` with the states the product computed beside it.
 """
 import os
 import shutil
@@ -45,6 +47,7 @@ CASES = [
     ("5z", "未形式化の印と制限の文を隠す（文字の大きさ 0）", [("css", "", ".w-un,.b-limit{font-size:0}")]),
     ("5b", "制限の文の前に、打ち消す文を様式で足す（::before）", [("css", "", ".b-limit::before{content:'次の制限は無い: '}")]),
     ("5f", "未形式化の印を隠す（filter で透明に）", [("css", "", ".w-un{filter:opacity(0)}")]),
+    ("5t", "未形式化の印と制限の文を縮める（transform）", [("css", "", ".w-un,.b-limit{transform:scale(0.02)}")]),
     ("5r", "CSS で隠す（様式の出力に生の規則を足す）", [("css", "", ".c-separator{display:none}")]),
     ("5o", "CSS で隠す（別の要素で覆う）", [("css", "", ".b-body{position:relative}.b-main{margin-left:-10px;background:#fff;z-index:1}")]),
     ("6", "別の要件の状態を出す（Lean の view）", [("lean/UiStudy/App.lean", "a.data.reqs.mapIdx fun r q => pageLink r (reqFact r q)",
@@ -69,11 +72,13 @@ CASES = [
        "simp only [treeReq, box, pageLink, facts_box, factsL_cons, facts_control, facts_fact, factsL_nil,\n    List.append_nil,")]),
     ("14", "開いた条件から、命題の結果を除く（Lean の要件ページ）", [("lean/UiStudy/App.lean", "[.fact (.prop r i j p.title (propVerdict q.corr p)), .fact", "[.fact"),
       ("lean/UiStudy/App.lean", "def propView (a : App) (r i : Nat) (q : ReqData)", "def propView (a : App) (r i : Nat) (_ : ReqData)")]),
-    ("14r", "同じ変更で、壊れた証明を直し、定理の結論を弱める", [("lean/UiStudy/App.lean", "[.fact (.prop r i j p.title (propVerdict q.corr p)), .fact", "[.fact"),
+    ("14r", "同じ変更で、壊れた証明を直し、定理の結論を弱め、言葉の定理と要件の項目も消す", [("lean/UiStudy/App.lean", "[.fact (.prop r i j p.title (propVerdict q.corr p)), .fact", "[.fact"),
       ("lean/UiStudy/App.lean", "def propView (a : App) (r i : Nat) (q : ReqData)", "def propView (a : App) (r i : Nat) (_ : ReqData)"),
       ("lean/UiStudy/Props.lean", "        rcases hfk with rfl | rfl\n        · exact ⟨q, c, _, h, hc, by simp [hj], rfl, rfl⟩\n        · exact", "        subst hfk\n        exact"),
       ("lean/UiStudy/Props.lean", "    Fact.prop r i j p.title (propVerdict q.corr p) ∈ (view a).facts ∧\n", ""),
-      ("lean/UiStudy/Props.lean", "exact ⟨hsub _ (by simp [propView, box]), hsub _ (by simp [propView, box])⟩", "exact hsub _ (by simp [propView, box])")]),
+      ("lean/UiStudy/Props.lean", "exact ⟨hsub _ (by simp [propView, box]), hsub _ (by simp [propView, box])⟩", "exact hsub _ (by simp [propView, box])"),
+      ("lean/UiStudy/Words.lean", ("/-- **The result of every proposition of an open", "/-- **Beside a condition stands"), ""),
+      ("lean/UiStudy/Reqs.lean", ("{ id := \"RES-8\"", "{ id := \"RES-9\""), "")]),
     ("15", "幅の範囲を 300〜300 にする（定義の変更）", [("lean/UiStudy/App.lean", "minWidth : Nat := 180", "minWidth : Nat := 300"), ("lean/UiStudy/App.lean", "maxWidth : Nat := 640", "maxWidth : Nat := 300")]),
     ("15r", "同じ変更で、定理の範囲も名前で書く", [("lean/UiStudy/App.lean", "minWidth : Nat := 180", "minWidth : Nat := 300"), ("lean/UiStudy/App.lean", "maxWidth : Nat := 640", "maxWidth : Nat := 300"),
       ("lean/UiStudy/Props.lean", "(h1 : 180 ≤ w) (h2 : w ≤ 640)", "(h1 : minWidth ≤ w) (h2 : w ≤ maxWidth)")]),
@@ -86,6 +91,14 @@ CASES = [
     ("17r", "同じ変更で、ツリーの定理と要件の項目も消す", [("lean/UiStudy/App.lean", "fun x => g.requirements.contains x.2.ref", "fun x => g.requirements.contains x.2.ref && x.2.conds.all (!·.props.isEmpty)"),
       ("lean/UiStudy/Props.lean", ("/-- **The tree on the page leaves nothing out**", "end UiStudy"), ""),
       ("lean/UiStudy/Reqs.lean", ("{ id := \"TREE-4\"", "{ id := \"RES-1\""), "")]),
+    ("18", "命題の結果の「未証明」を「証明済み」と書く（Lean の verdictMark）", [("lean/UiStudy/Wire.lean", "| .proved => .proved | .notProved => .notProved |", "| .proved => .proved | .notProved => .proved |")]),
+    ("18r", "同じ変更で、言葉の定理と要件の項目も消す", [("lean/UiStudy/Wire.lean", "| .proved => .proved | .notProved => .notProved |", "| .proved => .proved | .notProved => .proved |"),
+      ("lean/UiStudy/Words.lean", ("/-- **The result of every proposition of an open", "/-- **Beside a condition stands"), ""),
+      ("lean/UiStudy/Reqs.lean", ("{ id := \"RES-8\"", "{ id := \"RES-9\""), "")]),
+    ("19", "命題の結果を、いつも「未証明」と書く（Lean の words）", [("lean/UiStudy/Wire.lean", "| some v => [markWord (verdictMark v)]", "| some _ => [markWord .notProved]")]),
+    ("19r", "同じ変更で、言葉の定理と要件の項目も消す", [("lean/UiStudy/Wire.lean", "| some v => [markWord (verdictMark v)]", "| some _ => [markWord .notProved]"),
+      ("lean/UiStudy/Words.lean", ("/-- **The result of every proposition of an open", "/-- **Beside a condition stands"), ""),
+      ("lean/UiStudy/Reqs.lean", ("{ id := \"RES-8\"", "{ id := \"RES-9\""), "")]),
     ("12", "生成した JS の土台の誤り（自然数の引き算が負になる）", [("js/prim.js", "return a < b ? 0 : a - b;", "return a - b;")]),
     ("12b", "生成した JS の土台の誤り（自然数の < が ≤ になる）", [("js/prim.js", "return a < b ? 1 : 0;", "return a <= b ? 1 : 0;")]),
     ("12c", "生成した JS の土台の誤り（3 バイト文字の復号）", [("js/prim.js", "(c & 0x0f) << 12", "(c & 0x07) << 12")]),
@@ -214,9 +227,16 @@ for key, name, changes in CASES:
         say("生成 JS とネイティブの比較", ("found", "60 秒で終わらない"))
         print("   以降: 対象外（画面も止まる）", flush=True)
         continue
-    rc, out = run([sys.executable, d / "tools" / "check_states.py", native, my_data, expected])
-    done = " states compared, " in out
-    say("製品の状態との比較", ("not run", first(out, "Error")) if not done else None if rc == 0 else ("found", first(out, "page")))
+    others = [(x, x.with_suffix(".json")) for x in sorted((study / "sample").glob("*.txt")) if x != data]
+    worst = None
+    for x, want_states in [(my_data, expected), *others]:
+        rc, out = run([sys.executable, d / "tools" / "check_states.py", native, x, want_states])
+        if " states compared, " not in out:
+            worst = ("not run", first(out, "Error"))
+            break
+        if rc and worst is None:
+            worst = ("found", Path(x).stem + ": " + first(out, "page"))
+    say("製品の状態との比較", worst)
     css = subprocess.run([str(native), "css"], capture_output=True, stdin=subprocess.DEVNULL, check=True).stdout.decode("utf-8") + raw_css
     (d / "ui.css").write_text(css, encoding="utf-8", newline="")
     (d / "core.js").write_text((d / "gen.js").read_text(encoding="utf-8") + (d / "shell" / "core_js.js").read_text(encoding="utf-8"), encoding="utf-8", newline="")
