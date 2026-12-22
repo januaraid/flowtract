@@ -309,7 +309,7 @@ theorem runRefutes_not_goal (h : runRefutes m all as cx) : ¬ runGoal m all as :
 **A counterexample to normal execution refutes every success goal** of the same model
 and assumptions, whatever the statement. -/
 theorem runRefutes_not_success (h : runRefutes m all as cx) : ¬ successGoal m all rd as :=
-  fun hg => runRefutes_not_goal h (successGoal_iff.1 hg).1
+  fun hg => runRefutes_not_goal h hg
 
 theorem Counterexample.Presents.mono (hsub : ∀ a ∈ as, a ∈ bs) {base : RunWorld} {st : Nat → Step}
     (h : cx.Presents m all bs base st) : cx.Presents m all as base st :=
