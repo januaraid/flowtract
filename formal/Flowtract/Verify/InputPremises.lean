@@ -23,4 +23,20 @@ theorem inputSchema_listed (i : Input) (r : Report) (t : Schema.Table)
   refine ⟨_, rfl, List.mem_map.2 ⟨.premise (.premise (.inputSchema t)), ?_, rfl⟩⟩
   simp [reportItems, printedPremises, h]
 
+/-- 題名: 検証の報告は、宣言されたどの契約も、Flowtract が加えたどの容量の前提も、外部で確認する前提として、出どころとともに挙げる
+
+**No contract and no generated premise is left out of the report.** Its JSON form carries the origin (`PrintedPremise.toJson`).
+
+変数:
+* `i` — 検証の実行への入力。例: `ML.PREDICT` を呼ぶパイプラインの検証
+* `r` — 検証の報告の内容。例: その検証の報告 -/
+theorem declared_listed (i : Input) (r : Report) : ∃ l, itemsJson i r .outsidePremises = .arr l ∧
+    (∀ c ∈ i.translation.contracts, (PrintedPremise.contract i.contractsTerm c).toJson ∈ l) ∧
+    ∀ p ∈ i.translation.premises, (PrintedPremise.environment p.1 p.2).toJson ∈ l := by
+  refine ⟨_, rfl, fun c hc => List.mem_map.2 ⟨.premise (.contract i.contractsTerm c), ?_, rfl⟩,
+    fun p hp => List.mem_map.2 ⟨.premise (.environment p.1 p.2), ?_, rfl⟩⟩
+  · simp [reportItems, printedPremises, hc]
+  · simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
+    exact ⟨_, .inl (.inr ⟨p, hp, rfl⟩), rfl⟩
+
 end Flowtract.Verify

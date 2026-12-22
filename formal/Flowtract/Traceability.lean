@@ -45,6 +45,10 @@ import Flowtract.Verify.Render
 import Flowtract.Proto.Faithful
 import Flowtract.Proto.WireSound
 import Flowtract.GoogleSql.TypedNode
+import Flowtract.GoogleSql.Core.Cases.Undeclared
+import Flowtract.GoogleSql.Core.Cases.Premises
+import Flowtract.GoogleSql.Core.Cases.ChurnScore
+import Flowtract.Verify.InputPremises
 import Flowtract.SelfDescription
 import Flowtract.GoogleSql.Core.Cases.Dedup
 import Flowtract.GoogleSql.Core.Cases.EarlyFailures
@@ -1653,7 +1657,7 @@ def requirements : List Entry := [
           confirm := [
             { what := "報告と画面の反例に、入力、出力または実行時エラー、成り立たなかった条件が並び、実データで見つかった不具合と読めないこと"
               how := "scripts/check_counterexample.py で、反例の出る場面を製品で動かし、報告に並ぶ内容を確かめる。画面は、反例のあるサンプルのページを開いて読む" }]
-          technical := "反例を作るのは外部の AI か人で、Flowtract は検査する。報告は、反した要件と条件、形式命題、最終成果物のテーブル、上流のテーブル、具体的な入力データ、成り立っている前提、期待される性質、形式モデルでの実際の結果、理由、形式モデルの上で確認した反例であることを書く。報告に書くデータは、カーネルが定理を受理したデータである（上の条件）。作成者の覚え書きは、確認していないものとして分けて書く。原因の分析や解釈は行わない（評価器が計算した箇所と種類は、確認されていない補助の情報として分けて示す。REQ-11 の原因の条件）。報告の文面そのものについての形式命題は無い。"
+          technical := "反例を作るのは外部の AI か人で、Flowtract は検査する。報告は、反した要件と条件、形式命題、最終成果物のテーブル、上流のテーブル、具体的な入力データ、成り立っている前提、期待される性質、形式モデルでの実際の結果、理由、形式モデルの上で確認した反例であることを書く。報告に書くデータは、カーネルが定理を受理したデータである（上の条件）。作成者の覚え書きは、確認していないものとして分けて書く。原因の分析や解釈は行わない（確認した原因の示し方は、原因の条件が扱う）。報告の文面そのものについての形式命題は無い。"
           notFormal := "報告と画面の表し方についての条件である。並ぶ反例が確認されたものであることと、内容がカーネルの確かめたデータであることは、条件 3 と条件 5 の命題が述べる。表や文が人に正しく伝わるかどうかは、命題では述べられない。" },
         statements := [] }],
     theorems := [``Flowtract.conflict_implies_unsound, ``Flowtract.Review.requirementVerdict_refuted, ``Flowtract.observeWith_refuted, ``Flowtract.verify_sound] },
@@ -4030,6 +4034,88 @@ def requirements : List Entry := [
               how := "scripts/check_viewer.py が、カタログのページの写しを操作して確かめる（有限回の確認である）。プロジェクトの一覧は広い窓と狭い窓で、どの画面からも一覧に戻れることは広い窓で見る" }]
           notFormal := "画面の操作についての条件で、形式仕様には、画面の配置と操作を述べる定義が無い。" },
         statements := [] }],
-    theorems := [] }]
+    theorems := [] },
+  { id := "REQ-53",
+    title := "意味の決まっていない外部の処理は、作成者が宣言した契約の範囲だけを仮定して検証し、契約に頼る結果を無条件の保証として示さない",
+    category := "入力と対応範囲",
+    shape := .several,
+    purpose := "機械学習のモデルや AI の関数、利用者が作った関数の中で何が起きるかは、SQL の仕様からは決まらない。それを理由に対象をすべて断れば、それらを使うパイプラインは、ほかの部分も検証できない。反対に、都合のよい振る舞いを黙って仮定すれば、証明済みという結果は、確かめられていない期待の上に立つ。そこで、仮定してよいことを契約として作成者に書かせ、その契約が許すどの振る舞いのもとでも要件が成り立つことを求め、契約が実際に守られることは、外部で確かめる事項として残す。",
+    description := {
+      summary := "外部の処理の契約に述べられることと、契約に頼る検証が何を保証するか。契約は、関数の名前によらない 1 つの仕組みで、引数と結果の型、行数、結果の値について言えること、失敗しない条件、同じ引数に同じ結果が返る範囲を書ける。"
+      scope := [.list [
+        "契約の宣言と、呼び出しとの対応づけは REQ-07、生成する証明目標は REQ-08、反例は REQ-11、保存した結果との比較は REQ-16 も扱う。ここでは、契約についてまとめて言えることを述べる。"]]
+      outOfScope := [.list [
+        "実際の処理が、宣言した契約を守っていること。",
+        "契約の内容が、業務の意図に合っていること。要件をそのまま契約に書いたのではないこと。",
+        "契約を自動で作ること。証明できない部分を契約に置き換えること。"]]
+      trust := [.list ["外部の処理の答えが、呼び出しの引数と、契約の許す範囲のほかには、ほかのテーブルの状態などを通じて実行に影響しないこと。"]]
+      limits := [.list [
+        "契約が必要以上に強いことや、要件と同じ内容であることは、機械では判定しない。報告に契約を示し、人が判断する。"]] },
+    guarantees := [
+      { title := "証明目標は、契約に従う外部の処理のどの振る舞いについても述べる。契約が許す振る舞いのうち、都合のよいものだけを選ぶことはできない",
+        description := {
+          summary := "契約が値の範囲だけを述べていれば、その範囲のどの値が返る場合にも、要件が成り立たなければならない。"
+          scene := some {
+            who := "予測モデルの点数を最終テーブルに載せる開発者"
+            situation := "モデルの点数は 0 から 1 の間だと分かっているが、どの値になるかは分からない"
+            wants := "どんな点数が返っても、要件が成り立つことを確かめる" }
+          technical := "契約に従う世界の、ある呼び出しの答えを、契約が許す別の答えに置き換えた世界も、契約に従う。同じ引数に同じ結果を返すという約束がある場合は、同じとみなす呼び出しをまとめて置き換える。証明目標は、契約に従うすべての世界にわたる。" },
+        statements := [``Flowtract.Verify.goals_iff, ``Flowtract.GoogleSql.Core.World.Conforms.answer] },
+      { title := "契約が失敗を許す呼び出しを、結果が必要とするか、先に行われうるなら、正常実行は証明できない",
+        description := {
+          summary := "失敗しないことを契約に書かなければ、外部の処理は失敗しうるものとして扱う。あとで条件が落とす行のための呼び出しも含む。"
+          scene := some {
+            who := "文章の生成を呼ぶパイプラインの担当者"
+            situation := "入力の文が NULL のときに、呼び出しが失敗するかもしれない"
+            wants := "失敗しうる呼び出しを残したまま、正常に実行されると証明されるのを防ぐ" }
+          limits := "失敗を行ごとの状態の列で返す関数は、その列を持つ結果として契約に書ける。その場合、呼び出しそのものは失敗しない。" },
+        statements := [``Flowtract.GoogleSql.Core.permitted_failure, ``Flowtract.GoogleSql.Core.permitted_failure_early] },
+      { title := "契約に書いていない性質は使えない。例えば、同じ引数に同じ結果が返ることは、書いたときにだけ使える",
+        description := {
+          summary := "同じ関数を同じ引数で 2 回呼んだとき、2 つの結果が等しいという要件は、契約がそれを約束していなければ反証され、約束していれば証明できる。"
+          scene := some {
+            who := "同じ文章に 2 か所で点数を付ける SQL を書いた開発者"
+            situation := "2 つの点数が同じになると思い込んでいる"
+            wants := "書いていない思い込みが、証明の中で使われないと知る" }
+          technical := "命題は、契約の違いだけで結論が変わる具体例である。どの性質についても同じであることは、証明目標が、契約に従うすべての世界にわたることによる（1 つ目の条件）。" },
+        statements := [``Flowtract.GoogleSql.Core.Cases.Undeclared.agree_refuted, ``Flowtract.GoogleSql.Core.Cases.Undeclared.agree] },
+      { title := "許される結果の無い契約や、同じ処理についての 2 つの契約から、検証が成立することは無い",
+        description := {
+          summary := "守れない契約のもとでは、どんな要件も形の上では証明できてしまう。検証の成立には、すべての契約に従う世界と、前提を満たす入力と、そのときに許される結果が、実際にあることの証明を求める。"
+          scene := some {
+            who := "AI が書いた契約をレビューする専門家"
+            situation := "契約の値の範囲が、書き間違いで空になっている"
+            wants := "空の約束の上に、証明済みの結果が並ぶのを防ぐ" }
+          technical := "1 つ目の命題は、確立した検証には、契約に従い、すべての前提を満たす入力と実行があることを述べる。2 つ目は、守れない契約では証明目標がすべて成り立っても、検証は確立しない具体例である。3 つ目は、同じ相手について契約を 2 つ宣言した場合を述べる。" },
+        statements := [``Flowtract.Verify.established_satisfiable, ``Flowtract.GoogleSql.Core.Cases.Premises.impossible_not_established, ``Flowtract.GoogleSql.Core.Cases.Premises.two_not_established] },
+      { title := "検証の報告は、宣言されたどの契約も、Flowtract が加えたどの前提も、出どころとともに、外部で確認する前提として挙げる",
+        description := {
+          summary := "前提の出どころは、要件の作成者、入力テーブルのスキーマ、実行環境の容量、外部の処理の契約の 4 つに分けて示す。契約に頼る結果には、契約が守られる限りの保証であることを添える。"
+          scene := some {
+            who := "検証の結果を受け取ったデータ基盤の責任者"
+            situation := "証明済みと書かれた結果が、AI の関数を使うテーブルについてのものである"
+            wants := "その結果が、外部の処理の何に頼っているかを、一覧で知る" }
+          limits := "証明が契約を論理的に必要とするかどうかは判定しない。宣言されて証明目標に入った契約は、すべて挙げる。" },
+        statements := [``Flowtract.Verify.declared_listed] },
+      { title := "契約が変われば、保存した検証結果は、現在の対象と一致するとは示されない",
+        description := {
+          summary := "契約の内容は、検証結果の識別の 1 つである。契約を変えたときは、証明し直すまで、前の結果を現在の保証として示さない。"
+          scene := some {
+            who := "モデルを新しい版に替え、契約の値の範囲を広げた開発者"
+            situation := "以前の検証結果が、リポジトリに保存されている"
+            wants := "前の契約についての結果が、新しい契約のもとでも成り立つと読まれるのを防ぐ" }
+          technical := "一致するのは、契約を含むどの種類の識別も、両方にあって等しいとき、ちょうどそのときである。"
+          trust := "内容の違う 2 つの契約の要約値（SHA-256）が、等しくならないこと。" },
+        statements := [``Flowtract.Verify.Saved.corresponds_iff] },
+      { title := "Flowtract が自分から加える前提は、使っている操作の、実行環境の容量についてのものだけである",
+        description := {
+          summary := "行数を数えた結果や行の番号や配列の長さが INT64 に収まることは、書かれていなくても前提とし、報告に示す。0 で割らないことや、金額の合計が桁あふれしないことは、加えない。"
+          scene := some {
+            who := "検証の前提を確かめる審査者"
+            situation := "自分が書いた覚えの無い前提が、報告に載っている"
+            wants := "それが容量についての決まった種類のものだけで、業務の問題を隠していないと知る" }
+          technical := "前提の種類は 3 つ（SizeKind）で、その操作を使う対象にだけ加わる。使っていない種類の前提は、もともと成り立つ。" },
+        statements := [``Flowtract.GoogleSql.Core.Closure.sizes_enough, ``Flowtract.GoogleSql.Core.Closure.sizeFits_of_not_mem] }],
+    theorems := [``Flowtract.GoogleSql.Core.World.exists_conforming, ``Flowtract.GoogleSql.Core.Contract.realizable_of_fails, ``Flowtract.GoogleSql.Core.Contract.realizable_of_output, ``Flowtract.GoogleSql.Core.Contract.realizable_of_row, ``Flowtract.GoogleSql.Core.Cases.ChurnScore.every_customer_scored, ``Flowtract.GoogleSql.Core.Cases.ChurnScore.raw_refuted] }]
 
 end Flowtract.Traceability
