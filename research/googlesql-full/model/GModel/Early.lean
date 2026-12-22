@@ -15,15 +15,21 @@ is a list of cells, `none` for a column that does not exist yet (`Rel.Meets`); a
 on it evaluates the parts that can be evaluated (`Expr.part`).
 
 **The theorem** (`Rel.wide`): if such an early evaluation meets an error, the model permits a
-failure. Its premises are that the column numbers written at the joins are right
-(`Rel.Widths`), and nothing else. It is a statement about this reference; that BigQuery does
-nothing beyond it is a trust boundary.
+failure. The only premise is that the column numbers written at the joins are right
+(`Rel.Widths`). It is a statement about this reference; that BigQuery does nothing beyond it
+is a trust boundary. One thing beyond it: an engine that derives `DIV(1, b.k) > 0` from
+`a.k = b.k AND DIV(1, a.k) > 0`.
 
-**Not covered**: subqueries evaluated for a row that a condition drops (the model permits
-their errors; the reference names only the rows of the result). Also that an engine computes an aggregate or a window function itself for rows a
-condition later drops. The model permits that too (`Choice.late`). `Den.late_any` says only
-that every part of the dropped rows can be chosen; a reference for the plans that do this is
-not stated, so the width of this part is an open obligation.
+**Not covered**, all open obligations:
+
+* aggregates and windows computed on rows a condition later drops. The model computes them for
+  rows a WHERE, HAVING or QUALIFY drops, apart from the kept rows (`Choice.late`,
+  `Den.late_any`), but **not for rows a join condition drops**;
+* an expression outside a subquery that meets a row the subquery drops: **the model does not
+  permit its error**;
+* subqueries evaluated for a row that a condition drops: the model permits their errors.
+
+`GModel.Widest` states one reference for all of these; `Cases/Holes.lean` has the two holes.
 -/
 
 namespace GModel
@@ -583,7 +589,7 @@ theorem Rel.input_errs {w : World} {ch : Choice} {db : Database} {p : List Nat} 
     (h : (q', i) ∈ q.inputs) (he : (q.den w ch db p out).errs = []) (hw : q.Widths w ch db p out) :
     (q'.den w ch db (i :: p) out).errs = [] ∧ q'.Widths w ch db (i :: p) out := by
   cases q <;> simp only [Rel.inputs, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at h
-  case join => 
+  case join =>
     simp only [Rel.den, Den.join, List.append_eq_nil_iff] at he
     rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     · exact ⟨he.1.1, hw.2.2.1⟩

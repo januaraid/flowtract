@@ -1,16 +1,21 @@
 # A candidate base model for a wider range of GoogleSQL
 
 Research prototype. It is neither product code nor part of the formal specification; nothing in
-`formal/` or the product depends on it. Written by the implementing AI, not approved. An independent review (R76)
-found four major points; this is the state after the answers, before the second review.
+`formal/` or the product depends on it. Written by the implementing AI, not approved. This is the state after two
+independent reviews (R76, R80); the answers to the second have not been reviewed.
+
+**Known holes.** `Verified` holds for some queries that the conservative reading lets fail: aggregates
+and windows over rows a join condition drops, and an expression outside a subquery that meets a row the
+subquery drops (`Cases/Holes.lean`). They are open obligations.
+
 Findings and recommendation (Japanese): `docs/googlesql-model-study.md`.
 
 ## Contents
 
 | Path | What it is |
 |---|---|
-| `GModel/` | values, functions, expressions, relational operators, general laws, static check, nodes; `Early` proves that the permitted errors cover every early evaluation of a stated reference |
-| `Cases/` | nine business cases (P1 to P9), the shop sample redone, boundary cases |
+| `GModel/` | values, functions, expressions, relational operators, general laws, static check, nodes; `Early` proves that the permitted errors cover the early evaluation of expressions on rows; `Widest` states the widest reading for every operator |
+| `Cases/` | nine business cases (P1 to P9), the shop sample redone, boundary cases; `ValidSales`: a WHERE below a GROUP BY; `Holes`: known holes |
 | `Bridge/` | `Present`: the present model of `formal/` inside this one, established verifications agree. `Nary`: a rule for AND and OR with many operands in the present model. `Leaf`: what the present meaning of a query loses as a leaf under new operators |
 | `Candidates/` | alternatives that were compared: typed rows, relation and list for nondeterminism, strings in the kernel |
 | `trees/` | statements and the resolved trees the pinned analyzer gives for them |
@@ -42,8 +47,7 @@ answer per statement. 71 statements, 68 modelled, all agree.
 * 49, 58, 70: modelled after the answer.
 * 17, 38, 71: not modelled, the answer is only recorded.
 
-The change of the model after the review (rows that a condition drops) changed none of the 69 earlier
-expectations: the comparison had not shown the defect.
+No statement of the comparison shows the known holes.
 
 Agreement of finitely many runs is not a proof. It does not show a permitted set that is too wide:
 the first `ANY_VALUE` permitted NULL, and the comparison still agreed.
@@ -53,14 +57,12 @@ the first `ANY_VALUE` permitted NULL, and the comparison still agreed.
 The change that adds a STRING value to a copy of `formal/` (10 files, 38 lines added, 10 removed): the
 type, the value and every place that lists all types. No function, no order, no literal of the
 analyzer. With it `lake build Flowtract Reader Translator Verifier Generator` ends with one failure, an
-example that expects a STRING column to be left out (the patch puts `sorry` there). It was
-reconstructed after the review; the first record named 9 files and had missed `Verifier/Instructions.lean`.
+example that expects a STRING column to be left out (the patch puts `sorry` there).
 
 ## What failed or is missing
 
-* The first version lost the possible error of a dropped row at an aggregation, a window, UNNEST and a
-  join without a partner. `GModel.Early` was missing; it is the theorem that finds this.
-
+* The two holes above. `GModel/Early.lean` proves the permitted errors wide enough for expressions on
+  rows only; `GModel/Widest.lean` states one reference for every operator, which the model does not meet.
 * `omega` alone did not prove the calendar facts; a finite check over 400 years and monotonicity did.
 * The kernel does not evaluate `String.toUpper`; `UPPER` is defined on lists of characters, ASCII only.
 * Not modelled: a NULL element in an array of the result (17), RANGE frames (38), OFFSET, collation,

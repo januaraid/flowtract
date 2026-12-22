@@ -8,6 +8,7 @@ import Cases.Baskets
 import Cases.Boundary
 import Cases.Dedup
 import Cases.GuardedDivision
+import Cases.Holes
 import Cases.IncrementalMerge
 import Cases.LeftJoin
 import Cases.MaskedMail
@@ -15,6 +16,7 @@ import Cases.Months
 import Cases.SalesByCustomer
 import Cases.ShopOrders
 import Cases.TwoNodes
+import Cases.ValidSales
 import GModel.Typing
 import Lean
 
@@ -57,6 +59,15 @@ run_cmd do
 #print axioms Cases.Dedup.verified
 #print axioms Cases.LeftJoin.verified
 #print axioms Cases.SalesByCustomer.verified
+#print axioms Cases.ValidSales.verified
+#print axioms Cases.Holes.join_verified
+#print axioms Cases.Holes.join_fault
+#print axioms Cases.Holes.window_verified
+#print axioms Cases.Holes.window_fault
+#print axioms Cases.Holes.sub_verified
+#print axioms Cases.Holes.sub_fault
+#print axioms Cases.Holes.lookup_fault
+#print axioms Cases.Holes.mixed_fault
 #print axioms Cases.GuardedDivision.guarded_runs
 #print axioms Cases.Baskets.verified
 #print axioms Cases.IncrementalMerge.always_unique
