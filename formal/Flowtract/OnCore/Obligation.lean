@@ -40,7 +40,7 @@ structure OutputColumn where
   name : String
   /-- 意味: 列の型。 -/
   type : SqlType
-  deriving DecidableEq
+  deriving DecidableEq, Repr
 
 /-- 意味: 要件の文 1 つの定義。対象テーブル名、対象テーブルの列の名前と型、対象テーブルが満たすべき条件からなる。
 
