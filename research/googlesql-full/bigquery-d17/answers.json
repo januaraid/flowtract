@@ -328,5 +328,104 @@
   "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); CREATE TEMP TABLE t1 AS SELECT 1 AS k; SELECT (SELECT x FROM u WHERE x>5) AS v FROM t0;",
   "ok": true,
   "rows": []
+ },
+ "s01": {
+  "sql": "SELECT CAST(1e400 AS STRING) AS v;",
+  "ok": true,
+  "rows": [
+   [
+    "inf"
+   ]
+  ]
+ },
+ "s02": {
+  "sql": "SELECT CAST('1e400' AS FLOAT64) AS v;",
+  "ok": true,
+  "rows": [
+   [
+    "inf"
+   ]
+  ]
+ },
+ "s03": {
+  "sql": "SELECT CAST(CAST('2020-01-01 00:00:00 Asia/Tokyo' AS TIMESTAMP) AS DATE) AS v;",
+  "ok": true,
+  "rows": [
+   [
+    "2019-12-31"
+   ]
+  ]
+ },
+ "s04": {
+  "sql": "SELECT SAFE_CAST('2020-01-01 00:00:00 Asia/Nowhere' AS TIMESTAMP) IS NULL AS v;",
+  "ok": true,
+  "rows": [
+   [
+    true
+   ]
+  ]
+ },
+ "s05": {
+  "sql": "SELECT CAST('inf' AS FLOAT64) AS v;",
+  "ok": true,
+  "rows": [
+   [
+    "inf"
+   ]
+  ]
+ },
+ "s06": {
+  "sql": "SELECT CAST(-1e400 AS STRING) AS v;",
+  "ok": true,
+  "rows": [
+   [
+    "-inf"
+   ]
+  ]
+ },
+ "c01": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE t1 AS SELECT 1 AS k; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); SELECT (SELECT u.x+t0.x FROM u) AS v FROM t0;",
+  "ok": true,
+  "rows": []
+ },
+ "c02": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE t1 AS SELECT 1 AS k; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); SELECT (SELECT u.x FROM u WHERE t0.x>0) AS v FROM t0;",
+  "ok": true,
+  "rows": []
+ },
+ "c03": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE t1 AS SELECT 1 AS k; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); SELECT (SELECT u.x+t1.k FROM u) AS v FROM t1 WHERE k=2;",
+  "ok": true,
+  "rows": []
+ },
+ "c04": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE t1 AS SELECT 1 AS k; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); SELECT (SELECT DIV(1,u.x-1)+t0.x FROM u LIMIT 1) AS v FROM t0;",
+  "ok": false,
+  "message": "Query error: Correlated subqueries that reference other tables are not supported unless they can be de-correlated, such as by transforming them into an efficient JOIN. at [1:186]"
+ },
+ "c05": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE t1 AS SELECT 1 AS k; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); SELECT (SELECT MAX(u.x) FROM u) AS v FROM t0;",
+  "ok": true,
+  "rows": []
+ },
+ "c06": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE t1 AS SELECT 1 AS k; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); SELECT (SELECT u.x FROM u WHERE u.k=t1.k) AS v FROM t1 WHERE k=2;",
+  "ok": true,
+  "rows": []
+ },
+ "c07": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE t1 AS SELECT 1 AS k; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); SELECT (SELECT DIV(1,u.x-1) FROM u WHERE u.k=t0.x LIMIT 1) AS v FROM t0;",
+  "ok": false,
+  "message": "Query error: Correlated subqueries that reference other tables are not supported unless they can be de-correlated, such as by transforming them into an efficient JOIN. at [1:186]"
+ },
+ "c08": {
+  "sql": "CREATE TEMP TABLE n AS SELECT x FROM UNNEST([1,NULL]) x; SELECT STRING_AGG(CAST(x AS STRING) ORDER BY x) AS a, ARRAY_LENGTH(ARRAY_AGG(x IGNORE NULLS)) AS b FROM n;",
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "1"
+   ]
+  ]
  }
 }
