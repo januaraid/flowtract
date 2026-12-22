@@ -1082,11 +1082,11 @@ def check_identity(r, made):
         name, eq, value = line.partition("=")
         if eq and name.replace("_", "").isalnum():
             env[name] = value
-    document = {"schema": "flowtract-verify-input/1", "operation": "check",
+    document = {"schema": "flowtract-verify-input/2", "operation": "check",
                 "options": [["artifact", "requirement"], ["project", str(strong)], ["format", "json"]],
                 "tool": {"name": "flowtract", "version": "0"},
                 "project": {"systems": f"{TEST}.systems", "evidence": f"{TEST}.evidence", "specification": [f"{TEST}.Requirements"], "proofs": [f"{TEST}.Proofs"],
-                            "goals": f"{TEST}.Goals", "src": str(copy_dir(strong).resolve()), "build": str((copy_dir(strong) / ".lake" / "build").resolve()),
+                            "goals": f"{TEST}.Goals", "contracts": "", "src": str(copy_dir(strong).resolve()), "build": str((copy_dir(strong) / ".lake" / "build").resolve()),
                             "run": str(run_dir(strong).resolve()), "asFound": [str(made.formal.resolve())], "asFoundNames": ["<formal>"], "formal": [str(made.formal.resolve())],
                             "sources": []}}
 
@@ -3064,7 +3064,7 @@ def check_instruct(r, made, tmp):
                 doc = json.loads(package.read_bytes())
             except ValueError:
                 doc = {}
-            check(doc.get("schema") == "flowtract-work-package/3" and doc.get("usable") is True and doc.get("unavailable") == [], f"{fw} {name}: the work package is usable and names nothing unavailable")
+            check(doc.get("schema") == "flowtract-work-package/4" and doc.get("usable") is True and doc.get("unavailable") == [], f"{fw} {name}: the work package is usable and names nothing unavailable")
             outside = doc.get("definitionsNotIncluded")
             check(isinstance(outside, list) and all(d.get("name") and d.get("module") and d.get("library") for d in outside), f"{fw} {name}: every definition of another package that the statements use and the package does not include is named with its module and library")
             check("NO VERIFICATION WAS PERFORMED OR ESTABLISHED" in instructions.read_text(encoding="utf-8")[:400], f"{fw} {name}: the instructions begin with the statement that nothing was verified")
