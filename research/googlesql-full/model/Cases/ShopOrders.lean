@@ -55,10 +55,12 @@ theorem verified (w : World) (db : Database) (orders : Table) (hdb : db "orders"
   refine Rel.verified (fun _ _ h h' => h.symm.trans h') fun ch => ?_
   simp only [Rel.run, query, Rel.den, hdb, List.nil_append, Den.filter, Den.project]
   constructor
-  · simp only [List.append_eq_nil_iff, condErrs, List.flatMap_eq_nil_iff, errsOnAll_nil]
+  · simp only [List.append_eq_nil_iff, condErrs, List.flatMap_eq_nil_iff, errsOnAll_nil, Den.reach_leaf]
     refine ⟨fun r hr => ?_, fun f hf r hr => ?_⟩
     · have := row_fact w (hs r hr); simp [this.1, this.2.1, this.2.2.1]
-    · exact errsOnAll_nil.1 (row_fact w (hs r hr)).2.2.2.2.2.1 f hf r List.mem_cons_self
+    · have hr : r ∈ orders := by
+        rcases Den.mem_reach.1 hr with h | h | h <;> simp at h <;> exact h.1
+      exact errsOnAll_nil.1 (row_fact w (hs r hr)).2.2.2.2.2.1 f hf r List.mem_cons_self
   · unfold expected
     rw [List.filter_congr fun r hr => (row_fact w (hs r hr)).2.2.2.1,
       List.map_congr_left fun r hr => (row_fact w (hs r (List.mem_filter.1 hr).1)).2.2.2.2.2.2]

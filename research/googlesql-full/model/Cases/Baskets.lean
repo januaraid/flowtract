@@ -52,11 +52,20 @@ theorem verified (w : World) (db : Database) (baskets : Table) (hdb : db "basket
   refine Rel.verified (fun s t h => ?_) fun ch => ?_
   · rintro ⟨h1, h2⟩
     exact ⟨h.length_eq ▸ h1, fun b hb => (h2 b hb).imp fun r hr => ⟨h.mem_iff.1 hr.1, hr.2⟩⟩
-  simp only [Rel.run, query, Rel.den, hdb, Den.project, Den.unnest, List.nil_append, List.append_eq_nil_iff,
+  simp only [Rel.run, query, Rel.den, hdb, Den.project, Den.unnest, List.nil_append, Den.reach_leaf, List.append_eq_nil_iff,
     errsOnAll_nil, errsOn_nil]
   refine ⟨⟨fun r hr => ?_, fun f hf r hr => ?_⟩, ?_, fun b hb => ?_⟩
   · obtain ⟨a, b, rfl, -⟩ := width (hs r hr); rfl
-  · obtain ⟨b, hb, hr⟩ := List.mem_flatMap.1 hr
+  · have hr : r ∈ baskets.flatMap (Den.unnestRow (fun r => (Expr.col 1).den w r) true) := by
+      rcases Den.mem_reach.1 hr with h | h | h
+      · exact h
+      · simp at h
+      · -- a row without elements is in the result with NULL already
+        simp only [List.flatMap_nil, List.nil_append] at h
+        obtain ⟨b, hb, rfl⟩ := List.mem_map.1 h
+        obtain ⟨hb, he⟩ := List.mem_filter.1 hb
+        exact List.mem_flatMap.2 ⟨b, hb, by simp [Den.unnestRow, List.isEmpty_iff.1 he]⟩
+    obtain ⟨b, hb, hr⟩ := List.mem_flatMap.1 hr
     obtain ⟨a, b, rfl, hx⟩ := width (hs b hb)
     have : ∃ x, r = [a, b, x] ∧ (x = .null ∨ ∃ s q, x = .struct [s, q]) := by
       simp only [Den.unnestRow, Expr.den, List.getElem?_cons_succ, List.getElem?_cons_zero, EDen.pure] at hr

@@ -247,7 +247,7 @@ theorem Rel.check_safe (w : World) (ch : Choice) {sch : String → Option (List 
   | .table n, ts, p, h => by
     obtain ⟨t, ht, hr⟩ := hdb n ts h
     simp only [Rel.den, ht]
-    exact ⟨trivial, hr⟩
+    exact ⟨trivial, by simpa [Den.reach] using hr⟩
   | .filter e q, ts, p, h => by
     simp only [Rel.check] at h
     split at h
@@ -259,7 +259,13 @@ theorem Rel.check_safe (w : World) (ch : Choice) {sch : String → Option (List 
     cases h
     have ih := q.check_safe w ch hdb (0 :: p) hq
     simp only [Rel.den, Den.filter, ih.1, List.nil_append]
-    exact ⟨cond_safe hp ih.2, ih.2⟩
+    refine ⟨cond_safe hp ih.2, fun r hr => ih.2 r ?_⟩
+    simp only [Den.mem_reach, List.mem_append, List.mem_filter] at hr ⊢
+    rcases hr with h | (h | h) | h
+    · exact .inl h.1
+    · exact .inl h.1
+    · exact .inr (.inl h)
+    · exact .inr (.inr h)
   | .project es q, ts, p, h => by
     simp only [Rel.check] at h
     split at h
@@ -272,8 +278,14 @@ theorem Rel.check_safe (w : World) (ch : Choice) {sch : String → Option (List 
       obtain ⟨e, he, rfl⟩ := List.mem_map.1 hf
       exact ((checkAll_safe w (ih.2 r hr) h).1 e he).1
     · intro r hr
-      obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hr
-      have := (checkAll_safe w (ih.2 a (List.mem_filter.1 ha).1) h).2
+      obtain ⟨a, ha, rfl⟩ : ∃ a ∈ (q.den w ch db (0 :: p) []).reach,
+          valsOf (es.map fun e r => e.den w ([] ++ r)) a = r := by
+        simp only [Den.mem_reach, Den.mapOk, List.mem_map, List.mem_filter] at hr ⊢
+        rcases hr with ⟨a, h, rfl⟩ | ⟨a, ⟨h, -⟩, rfl⟩ | ⟨a, ⟨h, -⟩, rfl⟩
+        · exact ⟨a, .inl h, rfl⟩
+        · exact ⟨a, .inr (.inl h), rfl⟩
+        · exact ⟨a, .inr (.inr h), rfl⟩
+      have := (checkAll_safe w (ih.2 a ha) h).2
       simpa [valsOf, Function.comp_def] using this
   | .join k wl wr on l r, ts, p, h => by
     simp only [Rel.check] at h
@@ -288,21 +300,52 @@ theorem Rel.check_safe (w : World) (ch : Choice) {sch : String → Option (List 
     have il := l.check_safe w ch hdb (0 :: p) hl
     have ir := r.check_safe w ch hdb (1 :: p) hr
     simp only [Rel.den, Den.join, il.1, ir.1, List.nil_append]
-    have hp : ∀ x ∈ Den.pairs (l.den w ch db (0 :: p) []).reach (r.den w ch db (1 :: p) []).reach,
-        Val.hasTypes x (us ++ vs) = true := by
+    have hfl : ∀ a ∈ (l.den w ch db (0 :: p) []).reach, Val.hasTypes (a ++ Den.nulls vs.length) (us ++ vs) = true :=
+      fun a ha => hasTypes_append (il.2 a ha) (hasTypes_nulls vs)
+    have hfr : ∀ b ∈ (r.den w ch db (1 :: p) []).reach, Val.hasTypes (Den.nulls us.length ++ b) (us ++ vs) = true :=
+      fun b hb => hasTypes_append (hasTypes_nulls us) (ir.2 b hb)
+    have hpr : ∀ a ∈ (l.den w ch db (0 :: p) []).reach, ∀ b ∈ (r.den w ch db (1 :: p) []).reach,
+        Val.hasTypes (a ++ b) (us ++ vs) = true := fun a ha b hb => hasTypes_append (il.2 a ha) (ir.2 b hb)
+    have hon' : ∀ x ∈ Den.onRows us.length vs.length (l.den w ch db (0 :: p) []).reach
+        (r.den w ch db (1 :: p) []).reach, Val.hasTypes x (us ++ vs) = true := by
       intro x hx
-      obtain ⟨a, ha, b, hb, rfl⟩ := Den.mem_pairs.1 hx
-      exact hasTypes_append (il.2 a ha) (ir.2 b hb)
-    refine ⟨cond_safe hon hp, fun x hx => ?_⟩
-    rcases List.mem_append.1 hx with hx | hx
-    · exact hp x hx
-    · rcases List.mem_append.1 hx with hx | hx <;> split at hx
-      · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hx
-        exact hasTypes_append (il.2 a ha) (hasTypes_nulls vs)
-      · simp at hx
-      · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hx
-        exact hasTypes_append (hasTypes_nulls us) (ir.2 b hb)
-      · simp at hx
-  | .distinct q, ts, p, h => q.check_safe w ch hdb (0 :: p) h
+      simp only [Den.onRows, List.mem_append, Den.mem_pairs] at hx
+      rcases hx with ⟨a, ha, b, hb, rfl⟩ | hx | hx
+      · exact hpr a ha b hb
+      · split at hx
+        · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hx; exact hfl a ha
+        · cases hx
+      · split at hx
+        · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hx; exact hfr b hb
+        · cases hx
+    refine ⟨cond_safe hon hon', fun x hx => ?_⟩
+    rcases Den.mem_reach.1 hx with hx | hx | hx
+    · rcases List.mem_append.1 hx with hx | hx
+      · obtain ⟨a, ha, hx⟩ := List.mem_flatMap.1 hx
+        unfold Den.leftRows at hx
+        split at hx
+        · cases List.mem_singleton.1 hx; exact hfl a (Den.rows_reach ha)
+        · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hx
+          exact hpr a (Den.rows_reach ha) b (Den.rows_reach (List.mem_filter.1 hb).1)
+      · split at hx
+        · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hx; exact hfr b (Den.rows_reach (List.mem_filter.1 hb).1)
+        · cases hx
+    · have hd : ∀ {d : Den} {r : Row}, r ∈ d.drop → r ∈ d.reach := fun h => Den.mem_reach.2 (.inr (.inl h))
+      simp only [List.mem_append, List.mem_filter, Den.mem_pairs] at hx
+      rcases hx with ⟨⟨a, ha, b, hb, rfl⟩ | ⟨a, ha, b, hb, rfl⟩, -⟩ | hx | hx
+      · exact hpr a (Den.rows_reach ha) b (hd hb)
+      · exact hpr a (hd ha) b (hb.elim Den.rows_reach hd)
+      · split at hx
+        · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hx; exact hfl a (hd ha)
+        · cases hx
+      · split at hx
+        · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hx; exact hfr b (hd hb)
+        · cases hx
+    · exact hon' x hx
+  | .distinct q, ts, p, h => by
+    have ih := q.check_safe w ch hdb (0 :: p) h
+    refine ⟨ih.1, fun r hr => ih.2 r ?_⟩
+    simp only [Rel.den, Den.distinct, Den.mem_reach, List.mem_eraseDups] at hr ⊢
+    exact hr
 
 end GModel

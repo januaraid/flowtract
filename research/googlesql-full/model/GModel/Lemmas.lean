@@ -61,19 +61,31 @@ theorem zipIdx_filter_one (n : Nat) : ∀ (s : List Row) (i : Nat), (∀ r ∈ s
     · have : ¬ ((i : Int) + 1 = 1) := by omega
       simp_all
 
+@[simp] theorem Den.windowOf_nil {part order : List RowFn} {dirs : List Dir} {sh : List Row → List Row}
+    {f : List Row → Nat → EDen} : Den.windowOf part order dirs sh f [] = [] := rfl
+
+/-- A window over rows of which none was dropped: an expression above meets the rows of the
+result only. -/
+theorem Den.window_leaf {part order args : List RowFn} {dirs : List Dir} {need : RowFn} {sh : List Row → List Row}
+    {f : List Row → Nat → EDen} {ch : Choice} {p : List Nat} {rows : List Row} {ok : Bool} {errs : List Err} :
+    (Den.window part order dirs args need sh f (ch.late p) ⟨rows, ok, errs, [], []⟩).reach =
+      (Den.windowOf part order dirs sh f rows).map fun x => x.1 ++ [x.2.val] := by
+  simp [Den.reach, Den.window, Den.windowOf, Den.keysOf]
+
 /-- **ROW_NUMBER() = 1 keeps the first row of every partition**, and only that. `n` is the
 number of columns before the window column. -/
 theorem Den.first_rows {part order args : List RowFn} {dirs : List Dir} {sh : List Row → List Row} {d : Den}
-    {ev : Expr → RowFn} {n : Nat} (hs : ∀ l, (sh l).Perm l) (hn : ∀ r ∈ d.rows, r.length = n) :
-    (Den.window part order dirs args sh (WinFn.den .rowNumber ev) d).rows.filter
+    {need : RowFn} {late : List Row → List Row} {f : List Row → Nat → EDen}
+    {n : Nat} (hf : ∀ s i, (f s i).val = .int (i + 1)) (hs : ∀ l, (sh l).Perm l) (hn : ∀ r ∈ d.rows, r.length = n) :
+    (Den.window part order dirs args need sh f late d).rows.filter
         (fun r => decide (r[n]? = some (.int 1))) =
       (Den.keysOf (valsOf part) d.rows).flatMap fun k =>
         (Den.sorted order dirs sh (Den.groupOf (valsOf part) d.rows k)).head?.toList.map (· ++ [.int 1]) := by
-  simp only [Den.window, List.map_flatMap, List.filter_flatMap, List.flatMap_map]
+  simp only [Den.window, Den.windowOf, List.map_flatMap, List.filter_flatMap, List.flatMap_map]
   refine congrArg List.flatten (List.map_congr_left fun k _ => ?_)
   have := zipIdx_filter_one n (Den.sorted order dirs sh (Den.groupOf (valsOf part) d.rows k)) 0 fun r hr =>
     hn r (Den.mem_groupOf.1 ((Den.sorted_perm hs _).mem_iff.1 hr)).1
-  simpa [WinFn.den, EDen.pure, Function.comp_def, Den.sorted] using this
+  simpa [hf, Function.comp_def, Den.sorted] using this
 
 /-! ## Sums over groups -/
 
@@ -158,14 +170,15 @@ theorem sum_part {l l' : List Val} (h : l.Sublist l') (hi : ∀ v ∈ l, v.hasTy
     exact ⟨trivial, sum_nonNull l⟩
 
 /-- The rows of a grouping whose aggregates do not depend on the number of the group. -/
-theorem Den.agg_rows {keys args : List RowFn} {aggs : List (Nat → List Row → EDen)} {d : Den}
+theorem Den.agg_rows {keys args needs : List RowFn} {aggs : List (Nat → List Row → EDen)}
+    {late : List Row → List Row} {d : Den}
     (vals : List Row → Row) (hk : keys.isEmpty = false)
     (hv : ∀ i g, aggs.map (fun a => (a i g).val) = vals g) :
-    (Den.agg keys args aggs d).rows =
+    (Den.agg keys args needs aggs late d).rows =
       (Den.keysOf (valsOf keys) d.rows).map fun k => k ++ vals (Den.groupOf (valsOf keys) d.rows k) := by
-  simp only [Den.agg, hk, Bool.false_eq_true, ↓reduceIte, List.map_map]
+  simp only [Den.agg, Den.groups, Den.aggOf, hk, Bool.false_eq_true, ↓reduceIte, List.map_map]
   have : ∀ (gs : List (Row × List Row)) (n : Nat),
-      (gs.zipIdx n).map ((fun x : Row × List EDen => x.1 ++ x.2.map (·.val)) ∘
+      (gs.zipIdx n).map (Den.aggRow ∘
           fun x : (Row × List Row) × Nat => (x.1.1, aggs.map fun a => a x.2 x.1.2)) =
         gs.map fun g => g.1 ++ vals g.2 := by
     intro gs
@@ -174,7 +187,7 @@ theorem Den.agg_rows {keys args : List RowFn} {aggs : List (Nat → List Row →
     | cons g gs ih =>
       intro n
       rw [List.zipIdx_cons, List.map_cons, ih, List.map_cons, ← hv n]
-      simp [Function.comp_def]
+      simp [Function.comp_def, Den.aggRow]
   rw [this, List.map_map]; rfl
 
 end GModel

@@ -41,9 +41,9 @@ theorem Post.perm {orders s t : Table} (h : s.Perm t) : Post orders s → Post o
 /-- Every numbered row — also one the filter drops — has the three columns and a number. -/
 theorem numbered_rows (w : World) (ch : Choice) {db : Database} {src : String} {orders : Table}
     (hdb : db src = some orders) (hs : ∀ r ∈ orders, Val.hasTypes r schema = true) {p : List Nat} :
-    ∀ r ∈ ((numbered src).den w ch db p []).rows, ∃ a b c i, r = [a, b, c, .int i] ∧ [a, b, c] ∈ orders := by
+    ∀ r ∈ ((numbered src).den w ch db p []).reach, ∃ a b c i, r = [a, b, c, .int i] ∧ [a, b, c] ∈ orders := by
   intro r hr
-  simp only [numbered, Rel.den, hdb, Den.window, List.mem_map, List.mem_flatMap] at hr
+  simp only [numbered, Rel.den, hdb, Den.window_leaf, Den.windowOf, List.mem_map, List.mem_flatMap] at hr
   obtain ⟨x, ⟨s, ⟨k, -, rfl⟩, ⟨r, i⟩, hy, rfl⟩, rfl⟩ := hr
   have hm := (Den.mem_groupOf.1 ((Den.sorted_perm (ch.perm _) _).mem_iff.1 (List.fst_mem_of_mem_zipIdx hy))).1
   obtain ⟨a, b, c, rfl⟩ := width (hs r hm)
@@ -63,12 +63,14 @@ theorem verified (w : World) (db : Database) {src : String} (orders : Table) (hd
   constructor
   · simp only [Rel.run, query, numbered, Rel.den, hdb, Den.filter, List.append_eq_nil_iff, List.nil_append]
     refine ⟨?_, List.flatMap_eq_nil_iff.2 fun r hr => ?_⟩
-    · simp only [Den.window, List.append_eq_nil_iff, List.nil_append, errsOnAll_nil, List.flatMap_eq_nil_iff]
+    · simp only [Den.window, List.append_eq_nil_iff, List.nil_append, errsOnAll_nil, List.flatMap_eq_nil_iff,
+        Den.reach_leaf, Choice.late_nil]
       refine ⟨fun f hf r hr => ?_, ?_⟩
       · obtain ⟨a, b, c, rfl⟩ := width (hs r hr)
         simp [WinFn.args] at hf
         rcases hf with rfl | rfl <;> rfl
       · rintro x hx
+        rw [Den.windowOf_nil, List.append_nil] at hx
         obtain ⟨s, -, hx⟩ := List.mem_flatMap.1 hx
         obtain ⟨y, -, rfl⟩ := List.mem_map.1 hx
         rfl
@@ -77,10 +79,11 @@ theorem verified (w : World) (db : Database) {src : String} (orders : Table) (hd
   · have hrows : ((query src).run w ch db).rows = (Den.keysOf (valsOf key) orders).flatMap fun k =>
         (Den.sorted ord [⟨true⟩] (ch.order [1, 0]) (Den.groupOf (valsOf key) orders k)).head?.toList.map
           (· ++ [.int 1]) := by
-      rw [← Den.first_rows (d := ⟨orders, true, [], orders⟩) (args := []) (ch.perm _) hw]
+      rw [← Den.first_rows (d := ⟨orders, true, [], [], []⟩) (args := []) (need := fun r => always.den w r) (late := ch.late [2, 0])
+        (f := fun s i => (WinFn.den (fun e r => e.den w r) s i .rowNumber).over [] s) (fun _ _ => rfl) (ch.perm _) hw]
       simp only [Rel.run, query, numbered, Rel.den, hdb, Den.filter, List.nil_append]
       refine List.filter_congr fun r hr => ?_
-      obtain ⟨a, b, c, i, rfl, -⟩ := hwin r hr
+      obtain ⟨a, b, c, i, rfl, -⟩ := hwin r (Den.rows_reach hr)
       simp [hcond, Val.isTrue]
     rw [hrows]
     -- the first row of a partition: it is in the group, and the latest of it

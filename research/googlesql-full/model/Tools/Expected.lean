@@ -8,7 +8,7 @@ Queries for a comparison with BigQuery, and the outcomes the model permits for t
 The inline data of a statement is printed from the same Lean value that the model reads, so
 the two cannot differ. That the SQL text of a query and its `Rel` say the same is written by
 hand. The permitted results are collected over all permutations of the input of an
-order-dependent operator (`oracles`); every query has at most one such operator.
+order-dependent operator (`oracle`); every query has at most one such operator.
 -/
 
 open GModel
@@ -30,9 +30,14 @@ theorem nth_perm : ∀ k l, (nth k l).Perm l
     rw [List.take_append_drop]
     exact nth_perm _ xs
 
-def oracle (k : Nat) : Choice := ⟨fun _ l => nth k l, fun _ l => nth_perm k l,
+def oracle (k : Nat) : Choice where
+  order := fun _ l => nth k l
+  perm := fun _ l => nth_perm k l
   -- even numbers: the same values at every place; odd: a value per place
-  fun p n => .int (if k % 2 = 0 then n else n + 100 * p.foldl (fun a b => 7 * a + b + 1) 0 : Nat)⟩
+  fresh := fun p n => .int (if k % 2 = 0 then n else n + 100 * p.foldl (fun a b => 7 * a + b + 1) 0 : Nat)
+  -- the dropped rows that are aggregated: all of them, none, or the first ones
+  late := fun _ l => l.take (l.length - k / 24)
+  late_sub := fun _ _ => List.take_sublist _ _
 
 structure Tab where
   name : String
@@ -90,7 +95,7 @@ def Case.json (c : Case) : String :=
   match c.rel with
   | none => head ++ s!"\"modelled\": false, \"note\": \"{c.note}\"}"
   | some q =>
-    let ds := (List.range 24).map fun k => q.run world (oracle k) c.db
+    let ds := (List.range 96).map fun k => q.run world (oracle k) c.db
     let oks := ((ds.filter (·.ok)).map fun d => canon d.rows).eraseDups
     let err := ds.any fun d => !d.errs.isEmpty
     let kinds := (ds.flatMap (·.errs)).eraseDups.map fun e => s!"\"{((repr e).pretty.splitOn ".").getLastD ""}\""
@@ -286,7 +291,14 @@ def cases : List Case := [
     "the failing right row matches no left row"⟩,
   ⟨"row_number_dropped_error", [tX [[i 5], [i 0]]], "SELECT DIV(10, x) AS r FROM t WHERE TRUE QUALIFY ROW_NUMBER() OVER (ORDER BY x DESC) = 1",
     some (.project [div (n 10) (c 0)] (.filter (f2 .eq (c 1) (n 1)) (.window [] [(c 0, desc)] .rowNumber (.table "t")))),
-    "the row with 0 is dropped by QUALIFY"⟩ ]
+    "the row with 0 is dropped by QUALIFY"⟩,
+  -- written after the answer was known
+  ⟨"aggregate_unselected_branch", [], "SELECT IF(COUNT(*) > 0, 0, SUM(DIV(1, d))) AS a FROM UNNEST([0]) AS d",
+    some (.project [.ite (f2 .lt (n 0) (c 0)) (n 0) (c 1)]
+      (.agg [] [.countStar, .onlyIf (notChosen (f2 .lt (n 0) (c 0))) (.sum (div (n 1) (c 0)))] (.values [[i 0]]))),
+    "an aggregate in a branch that is not chosen; written after the answer"⟩,
+  ⟨"ties_of_two_windows", [], "SELECT COUNTIF(a != b) AS differing FROM (SELECT ROW_NUMBER() OVER (ORDER BY k) AS a, ROW_NUMBER() OVER (ORDER BY k, 1) AS b FROM (SELECT MOD(x, 7) AS k FROM UNNEST(GENERATE_ARRAY(1, 10000)) AS x))",
+    none, "too large to enumerate; a nonzero answer shows that two windows order ties differently"⟩ ]
 
 end Expected
 

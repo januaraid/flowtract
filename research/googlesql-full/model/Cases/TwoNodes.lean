@@ -40,9 +40,10 @@ theorem customers_ok (w : World) (db : Database) (versions : Table) (hdb : db "v
   rw [Rel.run, ← Rel.den_at w ch db [0] _ [] []] at herr hk hsub
   -- the rows it makes, also those its filter drops: the SELECT list may see them
   have hreach : ∀ r ∈ ((Dedup.query "versions").den w ch db [0] []).reach,
-      ∃ a b c i, r = [a, b, c, .int i] ∧ [a, b, c] ∈ versions := Dedup.numbered_rows w ch hdb hs
+      ∃ a b c i, r = [a, b, c, .int i] ∧ [a, b, c] ∈ versions := fun r hr =>
+        Dedup.numbered_rows w ch hdb hs r (Den.mem_filter_reach.1 hr)
   have hrow : ∀ r ∈ ((Dedup.query "versions").den w ch db [0] []).rows,
-      ∃ a b c i, r = [a, b, c, .int i] ∧ [a, b, c] ∈ versions := fun r hr => hreach r (List.mem_filter.1 hr).1
+      ∃ a b c i, r = [a, b, c, .int i] ∧ [a, b, c] ∈ versions := fun r hr => hreach r (Den.rows_reach hr)
   simp only [Rel.run, customers, Rel.den, Den.project]
   simp only [List.nil_append] at herr hk hsub hreach hrow ⊢
   generalize (Dedup.query "versions").den w ch db [0] [] = d at herr hk hsub hreach hrow ⊢
@@ -68,13 +69,13 @@ theorem sales_ok (w : World) {db db' : Database} {versions orders : Table} (hv :
     (ho : db "orders" = some orders) (hs : ∀ r ∈ versions, Val.hasTypes r Dedup.schema = true)
     (hos : ∀ r ∈ orders, Val.hasTypes r [.int64, .int64, .int64] = true) (h : Runs w nodes db db') :
     ∃ out, db' "sales" = some out ∧ LeftJoin.Post orders out := by
-  cases h with | cons h1 h =>
-  cases h with | @cons _ _ _ _ _ t2 h2 h =>
+  cases h with | cons day h1 h =>
+  cases h with | @cons _ _ _ _ _ t2 day' h2 h =>
   cases h
   rename_i t1
-  obtain ⟨hu, ht⟩ := (customers_ok w db versions hv hs).2.2 t1 h1
+  obtain ⟨hu, ht⟩ := (customers_ok (w.on day) db versions hv hs).2.2 t1 h1
   refine ⟨t2, by simp [Database.set], ?_⟩
-  refine (LeftJoin.verified w (db := db.set "customers" t1) ?_ (by simpa [Database.set] using ho)
+  refine (LeftJoin.verified (w.on day') (db := db.set "customers" t1) ?_ (by simpa [Database.set] using ho)
     (by simp [Database.set]) hu).2.2 t2 h2
   intro n ts hn
   unfold LeftJoin.sch at hn

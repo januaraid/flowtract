@@ -8,7 +8,11 @@ each function. How errors of arguments, conditional forms and `SAFE.` work is no
 here but once, in `GModel.Expr`.
 
 `udf` is an uninterpreted function: its meaning is a parameter of the execution (`World`),
-and what is known about it is a premise of a requirement, never of this file.
+and what is known about it is a premise of a requirement, never of this file. One thing is
+assumed here already: **equal arguments give equal results** (`World.udf` is a function). A
+function for which this does not hold is not a `udf`; its value belongs to the choices, as
+`Rel.volatile`. `SAFE.` does not exist for user-defined functions; `Expr.safe (.udf _)` can be
+written and has to be refused by the conversion.
 -/
 
 namespace GModel

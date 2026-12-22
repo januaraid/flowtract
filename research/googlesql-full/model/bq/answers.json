@@ -956,5 +956,17 @@
  "69_row_number_dropped_error": {
   "ok": false,
   "message": "division by zero: 10 / 0"
+ },
+ "70_aggregate_unselected_branch": {
+  "ok": false,
+  "message": "division by zero: 1 / 0"
+ },
+ "71_ties_of_two_windows": {
+  "ok": true,
+  "rows": [
+   [
+    "15"
+   ]
+  ]
  }
 }

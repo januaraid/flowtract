@@ -491,7 +491,8 @@ theorem present_iff (c : Ctx) (w : GModel.World) {s : Schema} {src : String} {f 
     have herr : ∀ ch, ((rel src f' es').run w ch (ofDb db)).errs = [] ↔ ∀ r ∈ rows, RowFine w f' es' r := by
       intro ch
       simp only [GModel.Rel.run, rel, GModel.Rel.den, ofDb, ht, Option.map_some, GModel.Den.project,
-        GModel.Den.filter, List.nil_append, List.append_eq_nil_iff, GModel.errsOnAll_nil, GModel.condErrs,
+        List.append_eq_nil_iff, GModel.errsOnAll_nil, GModel.Den.mem_filter_reach, GModel.Den.reach_leaf]
+      simp only [GModel.Den.filter, List.nil_append, GModel.Den.reach_leaf, GModel.condErrs, List.append_eq_nil_iff,
         List.flatMap_eq_nil_iff, ofTable, List.mem_map, forall_exists_index, and_imp, forall_apply_eq_imp_iff₂]
       constructor
       · rintro ⟨h1, h2⟩ r hr

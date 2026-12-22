@@ -67,5 +67,7 @@
   {"name": "66_any_value_null_first", "modelled": true, "error": false, "errorKinds": [], "results": [[["1", "5"]]], "note": "documented: NULL is passed over"},
   {"name": "67_any_value_all_null", "modelled": true, "error": false, "errorKinds": [], "results": [[["1", null]]], "note": ""},
   {"name": "68_join_filter_select_error", "modelled": true, "error": true, "errorKinds": ["divByZero"], "results": [[["10", "0"], ["10", "0"], ["11", "0"], ["11", "0"], ["20", null], ["30", null]]], "note": "the failing right row matches no left row"},
-  {"name": "69_row_number_dropped_error", "modelled": true, "error": true, "errorKinds": ["divByZero"], "results": [[["2"]]], "note": "the row with 0 is dropped by QUALIFY"}
+  {"name": "69_row_number_dropped_error", "modelled": true, "error": true, "errorKinds": ["divByZero"], "results": [[["2"]]], "note": "the row with 0 is dropped by QUALIFY"},
+  {"name": "70_aggregate_unselected_branch", "modelled": true, "error": true, "errorKinds": ["divByZero"], "results": [[["0"]]], "note": "an aggregate in a branch that is not chosen; written after the answer"},
+  {"name": "71_ties_of_two_windows", "modelled": false, "note": "too large to enumerate; a nonzero answer shows that two windows order ties differently"}
 ]

@@ -22,6 +22,7 @@ H
 run() { cat "$work/head.txt" > "$work/m.lean"; echo "$2" >> "$work/m.lean"
   local s e; s=$(date +%s%N); r=0; timeout 300 lake env lean "$work/m.lean" > "$work/m.out" 2>&1 || r=$?; e=$(date +%s%N)
   echo "$1 exit=$r $(( (e-s)/1000000 )) ms"; }
+run "first start (not counted)" ""
 run "baseline (definitions only)" ""
 for n in 10 40 100 200; do
   run "dedup $n rows, 5 keys" "example : ok dedup (rows $n 5) [] 5 = true := by decide +kernel"

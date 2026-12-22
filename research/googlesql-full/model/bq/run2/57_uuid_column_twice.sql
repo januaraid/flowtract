@@ -1,1 +1,0 @@
-SELECT u = v AS same FROM (SELECT u, u AS v FROM (SELECT GENERATE_UUID() AS u))

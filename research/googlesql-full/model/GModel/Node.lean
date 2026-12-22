@@ -47,10 +47,14 @@ def Node.Sem (w : World) (db : Database) (prev : Option Table) : Node → Outcom
 def Database.set (db : Database) (name : String) (t : Table) : Database :=
   fun n => if n = name then some t else db n
 
-/-- Runs of a list of named nodes that all succeed, from a state to a state. -/
+/-- The world of another run: another day, the same functions. -/
+def World.on (w : World) (day : Int) : World := { w with today := day }
+
+/-- Runs of a list of named nodes that all succeed, from a state to a state. Every node has
+a day of its own. -/
 inductive Runs (w : World) : List (String × Node) → Database → Database → Prop
   | nil (db) : Runs w [] db db
-  | cons {name node rest db db' t} : node.Sem w db (db name) (.success t) →
+  | cons {name node rest db db' t} (day : Int) : node.Sem (w.on day) db (db name) (.success t) →
       Runs w rest (db.set name t) db' → Runs w ((name, node) :: rest) db db'
 
 end GModel

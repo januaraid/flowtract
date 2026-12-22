@@ -105,22 +105,22 @@ theorem update (w : World) (db : Database) (q : Rel) (old : Table) (ho : UniqueK
       rw [this]; rfl
     · cases h
 
-/-- The state after any number of runs, each on its own inputs. -/
+/-- The state after any number of runs, each on its own inputs and on its own day. -/
 inductive History (w : World) (q : Rel) : Option Table → Prop
   | absent : History w q none
-  | run {prev db t} : History w q prev → Verified w q db UniqueKey →
-      (Node.merge 1 q).Sem w db prev (.success t) → History w q (some t)
+  | run {prev db t} (day : Int) : History w q prev → Verified (w.on day) q db UniqueKey →
+      (Node.merge 1 q).Sem (w.on day) db prev (.success t) → History w q (some t)
 
 /-- **After every number of runs a key occurs once.** -/
 theorem always_unique (w : World) (q : Rel) {s : Option Table} (h : History w q s) :
     ∀ t, s = some t → UniqueKey t := by
   induction h with
   | absent => intro t h; cases h
-  | @run prev db t _ hq hsem ih =>
+  | @run prev db t day _ hq hsem ih =>
     intro _ he; cases he
     cases prev with
     | none => exact hq.2.2 t hsem
-    | some old => exact ((update w db q old (ih old rfl) hq).2 t hsem).1
+    | some old => exact ((update (w.on day) db q old (ih old rfl) hq).2 t hsem).1
 -- end proof
 
 /-! ## Counterexamples -/

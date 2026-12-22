@@ -33,7 +33,7 @@ theorem verified (w : World) (hm : MaskPremise w) (db : Database) (users : Table
     rcases u with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> simp at this
     obtain ⟨m, h⟩ := hm b
     exact ⟨a, b, m, rfl, h⟩
-  simp only [Rel.run, query, Rel.den, hdb, Den.project, List.nil_append, errsOnAll_nil]
+  simp only [Rel.run, query, Rel.den, hdb, Den.project, List.nil_append, Den.reach_leaf, errsOnAll_nil]
   refine ⟨fun f hf u hu => ?_, by simp, fun r hr => ?_⟩
   · obtain ⟨a, b, m, rfl, h, -⟩ := hrow u hu
     simp at hf

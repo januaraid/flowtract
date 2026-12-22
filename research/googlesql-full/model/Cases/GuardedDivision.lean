@@ -29,7 +29,7 @@ theorem guarded_runs (w : World) (db : Database) (t : Table) (hdb : db "t" = som
     (hs : ∀ r ∈ t, Val.hasTypes r [.int64] = true) :
     Verified w guarded db fun out => out.length = t.length := by
   refine Rel.verified (fun _ _ h h' => h.length_eq.symm.trans h') fun ch => ⟨?_, by simp [Rel.run, guarded, Rel.den, hdb, Den.project]⟩
-  simp only [Rel.run, guarded, Rel.den, hdb, Den.project, List.nil_append, errsOnAll_nil]
+  simp only [Rel.run, guarded, Rel.den, hdb, Den.project, List.nil_append, Den.reach_leaf, errsOnAll_nil]
   intro f hf r hr
   simp only [List.map_cons, List.map_nil, List.mem_singleton] at hf
   subst hf

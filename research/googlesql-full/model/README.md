@@ -1,20 +1,21 @@
 # A candidate base model for a wider range of GoogleSQL
 
 Research prototype. It is neither product code nor part of the formal specification; nothing in
-`formal/` or the product depends on it. Written by the implementing AI, not reviewed, not approved.
+`formal/` or the product depends on it. Written by the implementing AI, not approved. An independent review (R76)
+found four major points; this is the state after the answers, before the second review.
 Findings and recommendation (Japanese): `docs/googlesql-model-study.md`.
 
 ## Contents
 
 | Path | What it is |
 |---|---|
-| `GModel/` | values, functions, expressions, relational operators, general laws, static check, nodes |
+| `GModel/` | values, functions, expressions, relational operators, general laws, static check, nodes; `Early` proves that the permitted errors cover every early evaluation of a stated reference |
 | `Cases/` | nine business cases (P1 to P9), the shop sample redone, boundary cases |
-| `Bridge/` | the present model of `formal/` inside this one: established verifications agree |
+| `Bridge/` | `Present`: the present model of `formal/` inside this one, established verifications agree. `Nary`: a rule for AND and OR with many operands in the present model. `Leaf`: what the present meaning of a query loses as a leaf under new operators |
 | `Candidates/` | alternatives that were compared: typed rows, relation and list for nondeterminism, strings in the kernel |
 | `trees/` | statements and the resolved trees the pinned analyzer gives for them |
-| `bq/run1`, `bq/run2` | queries, permitted outcomes and observed BigQuery answers |
-| `measure/` | kernel evaluation times: script and one result |
+| `bq/` | queries, permitted outcomes and observed BigQuery answers |
+| `measure/` | kernel evaluation times (script and one result), record of the replay, `string-value.patch` |
 
 ## Reproduce
 
@@ -24,24 +25,41 @@ Run from this directory, with the Lean toolchain of `lean-toolchain`.
     lake env lean Tools/Axioms.lean                      # fails on any axiom beyond the three permitted ones
     bash measure/kernel.sh <work dir>
     bash trees/run.sh <analyzer bundle dir> <work dir>   # needs Node and the built analyzer module
-    lake build expected && .lake/build/bin/expected bq/run2
-    python bq/compare.py bq/run2
+    lake build expected && .lake/build/bin/expected bq
+    python bq/compare.py
 
 Nothing here connects to BigQuery. The answers were obtained separately, once per statement, in one
 development environment, and hold no project, job or location.
 
-## The two runs
+## The comparison with BigQuery
 
-* `run1`: 58 statements. `expected.json` is the file as it was before any answer: 54 modelled, all agree.
-* `run2`: the same 58 and 11 more, with the expectations of the present definitions. 67 modelled, all agree.
-  After the first answers the model was changed in two places: subqueries in unchosen branches (49) and
-  `ANY_VALUE` (14, from the documentation). 58 was modelled then too. The expectations of 59 to 69 were
-  written before their answers.
+`bq/expected.json` holds the outcomes the present definitions permit; `bq/answers.json` one observed
+answer per statement. 71 statements, 68 modelled, all agree.
+
+* 64 modelled statements: the expectation was written before the answer and has not changed since.
+  `bq/expected-before-answers.json` is the file of the first 58 statements as it was before any answer.
+* 14 (`ANY_VALUE`): the expectation was narrowed after the answer, from the documentation.
+* 49, 58, 70: modelled after the answer.
+* 17, 38, 71: not modelled, the answer is only recorded.
+
+The change of the model after the review (rows that a condition drops) changed none of the 69 earlier
+expectations: the comparison had not shown the defect.
 
 Agreement of finitely many runs is not a proof. It does not show a permitted set that is too wide:
 the first `ANY_VALUE` permitted NULL, and the comparison still agreed.
 
+## `measure/string-value.patch`
+
+The change that adds a STRING value to a copy of `formal/` (10 files, 38 lines added, 10 removed): the
+type, the value and every place that lists all types. No function, no order, no literal of the
+analyzer. With it `lake build Flowtract Reader Translator Verifier Generator` ends with one failure, an
+example that expects a STRING column to be left out (the patch puts `sorry` there). It was
+reconstructed after the review; the first record named 9 files and had missed `Verifier/Instructions.lean`.
+
 ## What failed or is missing
+
+* The first version lost the possible error of a dropped row at an aggregation, a window, UNNEST and a
+  join without a partner. `GModel.Early` was missing; it is the theorem that finds this.
 
 * `omega` alone did not prove the calendar facts; a finite check over 400 years and monotonicity did.
 * The kernel does not evaluate `String.toUpper`; `UPPER` is defined on lists of characters, ASCII only.

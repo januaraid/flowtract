@@ -1,3 +1,5 @@
+import Bridge.Leaf
+import Bridge.Nary
 import Bridge.Present
 import Candidates.Nondeterminism
 import Candidates.StringKernel
@@ -43,6 +45,13 @@ run_cmd do
 #print axioms GModel.Rel.den_at
 #print axioms GModel.Rel.check_safe
 #print axioms GModel.EDen.conn_assoc
+#print axioms GModel.Expr.den_norm
+#print axioms GModel.Rel.meets_shows
+#print axioms GModel.Rel.wide
+#print axioms GModel.Den.late_any
+#print axioms Bridge.Nary.nary_iff
+#print axioms Bridge.Nary.nesting_matters
+#print axioms Bridge.Leaf.leaf_forgets
 #print axioms Bridge.present_iff
 #print axioms Cases.ShopOrders.verified
 #print axioms Cases.Dedup.verified

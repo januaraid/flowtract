@@ -110,7 +110,7 @@ theorem verified (w : World) (db : Database) (t : Table) (hdb : db "t" = some t)
         exact first_month k hk
       · have := lt_truncMonth d; omega
   refine Rel.verified (fun _ _ hp h r hr => h r (hp.mem_iff.2 hr)) fun ch => ?_
-  simp only [Rel.run, query, Rel.den, hdb, Den.project, List.nil_append, errsOnAll_nil]
+  simp only [Rel.run, query, Rel.den, hdb, Den.project, List.nil_append, Den.reach_leaf, errsOnAll_nil]
   constructor
   · intro f hf r hr
     simp at hf

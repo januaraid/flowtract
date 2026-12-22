@@ -64,20 +64,24 @@ theorem verified (w : World) (db : Database) (orders : Table) (hdb : db "orders"
     exact Den.agg_rows (fun g => [(sumDen (g.map fun r => ((Expr.col 1).den w r).val)).val, .int g.length]) rfl
       fun i g => rfl
   constructor
-  · simp only [Rel.run, query, Rel.den, hdb, Den.agg, List.nil_append, List.append_eq_nil_iff, errsOnAll_nil,
+  · simp only [Rel.run, query, Rel.den, hdb, Den.agg, List.nil_append, Den.reach_leaf, List.append_eq_nil_iff, errsOnAll_nil,
       List.flatMap_eq_nil_iff]
     refine ⟨fun f hf r hr => ?_, fun x hx y hy => ?_⟩
     · obtain ⟨a, b, rfl, -⟩ := width (hs r hr)
       simp [Agg.args] at hf
       rcases hf with rfl | rfl <;> rfl
-    · obtain ⟨⟨⟨k, g⟩, i⟩, hg, rfl⟩ := List.mem_map.1 hx
+    · rw [Choice.late_nil, List.isEmpty_nil, ite_eq_left rfl, List.append_nil] at hx
+      obtain ⟨⟨⟨k, g⟩, i⟩, hg, rfl⟩ := List.mem_map.1 hx
       have hg := List.fst_mem_of_mem_zipIdx hg
-      simp only [List.map_cons, List.map_nil, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at hg
+      simp only [Den.groups, List.map_cons, List.map_nil, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at hg
       obtain ⟨k', -, he⟩ := List.mem_map.1 hg
       cases he
       simp [List.zipIdx] at hy
       rcases hy with rfl | rfl
-      · exact (hsum k).1
+      · refine List.append_eq_nil_iff.2 ⟨errsOnAll_nil.2 fun f hf r hr => ?_, (hsum k).1⟩
+        simp [Agg.args] at hf
+        obtain ⟨a, b, rfl, -⟩ := width (hs r (Den.mem_groupOf.1 hr).1)
+        subst hf; rfl
       · rfl
   · rw [hrows]
     refine ⟨?_, ?_, fun o ho => ?_⟩
