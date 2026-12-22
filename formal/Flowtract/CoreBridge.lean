@@ -1,8 +1,8 @@
-import Flowtract.GoogleSql.Core.Bridge.Query
+import Flowtract.CoreBridge.Query
 import Flowtract.Pipeline
 
 /-!
-# Flowtract.GoogleSql.Core.Bridge — an established verification means the same in both models
+# Flowtract.CoreBridge — an established verification means the same in both models
 
 `verified_iff`: for every closure of the range of the one-table model — tables written by full
 replacement and logical views, typed over the declared columns, every view of the kind that
@@ -572,14 +572,14 @@ theorem view_target {target : String} (hdb : Conforms cat db) : ∀ (nodes : Lis
         (List.nodup_cons.1 h.distinct).1⟩
     · exact view_target hdb rest h' hk' hall.2 ht
 
-/-- 題名: 1 表モデルの対応範囲では、検証が成立することは、新しい中核でも同じことを言う
+/-- 題名: 1 表モデルの対応範囲の閉包と、宣言された列をもつ入力では、検証が成立することは、2 つのモデルで同じである
 
 **An established verification means the same in both models.**
 
 1 表モデルの対応範囲の閉包、宣言された列をもつどの入力、対象のテーブルについてのどの要求に対しても、
 **1 表モデルで検証が成立することと、新しい中核で検証が成立することは、同じである。** 成立とは、成功する実行があり、
-失敗しうる実行が無く、許されるどの結果も要求を満たすこと。したがって、モデルを置き換えても、これまで証明できた要求は
-証明でき、証明できなかった要求が証明できるようになることも無い。
+失敗しうる実行が無く、許されるどの結果も要求を満たすこと。したがって、この範囲では、モデルを置き換えても、成立していた
+ことが成立しなくなることも、成立していなかったことが成立するようになることも無い。
 
 変数:
 * `h` — 閉包が 1 表モデルの対応範囲にある

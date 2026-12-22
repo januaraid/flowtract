@@ -1,10 +1,10 @@
-import Flowtract.GoogleSql.Core.Bridge.Expr
+import Flowtract.CoreBridge.Expr
 import Flowtract.GoogleSql.Core.Push
 import Flowtract.GoogleSql.Core.Lemmas
 import Flowtract.GoogleSql.Exact
 
 /-!
-# Flowtract.GoogleSql.Core.Bridge.Query — one query, over a table or over views
+# Flowtract.CoreBridge.Query — one query, over a table or over views
 
 A typed query of the one-table model reads the rows `T` of its source. When the source is a
 view, its expressions may also be evaluated on the rows of the view without any filter, `U`.

@@ -3,7 +3,7 @@ import Flowtract.GoogleSql.Lemmas
 import Flowtract.GoogleSql.Typing
 
 /-!
-# Flowtract.GoogleSql.Core.Bridge.Expr — the expressions of the one-table model in the core
+# Flowtract.CoreBridge.Expr — the expressions of the one-table model in the core
 
 `toExpr` writes an expression over `Registry.core` as an expression of the core. For every
 expression the type checker accepts the two say the same (`toExpr_agrees`): the core reports a

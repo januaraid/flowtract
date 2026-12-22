@@ -1,8 +1,8 @@
-import Flowtract.GoogleSql.Core.Bridge
+import Flowtract.CoreBridge
 import Flowtract.Translate
 
 /-!
-# Flowtract.GoogleSql.Core.Bridge.Product — the bridge on what `flowtract translate` delivers
+# Flowtract.CoreBridge.Product — the bridge on what `flowtract translate` delivers
 
 `Bridge.verified_iff` has premises about the closure. Every translation the product delivers
 satisfies them (`supported_of_established`), so the bridge holds of every model of which the
@@ -36,7 +36,7 @@ theorem supported_of_established {i : StepInput} {T : Translation} (h : Establis
     simp only [catalogOf, Option.map_eq_none_iff, List.find?_eq_none, beq_iff_eq]
     exact fun t ht he => hd _ (List.mem_map_of_mem ht) _ hx he
 
-/-- 題名: 製品が渡すどの変換についても、検証が成立することは、2 つのモデルで同じことを言う
+/-- 題名: 製品が渡すどの変換についても、宣言された列をもつ入力では、検証が成立することは、2 つのモデルで同じである
 
 **`flowtract translate` が渡したどの形式モデルについても、1 表モデルで検証が成立することと、新しい中核で検証が成立する
 ことは、同じである。** `verified_iff` の前提は、`Translate.step` が渡す前に検査した条件から導かれる。残る前提は、対象が

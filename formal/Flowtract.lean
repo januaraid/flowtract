@@ -56,8 +56,8 @@ import Flowtract.GoogleSql.Core.Cases.ChurnScore
 import Flowtract.GoogleSql.Core.Cases.Undeclared
 import Flowtract.GoogleSql.Core.Cases.EarlyFailures
 import Flowtract.GoogleSql.Core.Permitted
-import Flowtract.GoogleSql.Core.Bridge
-import Flowtract.GoogleSql.Core.Bridge.Product
+import Flowtract.CoreBridge
+import Flowtract.CoreBridge.Product
 import Flowtract.Obligation
 import Flowtract.Columns
 import Flowtract.Obligations
