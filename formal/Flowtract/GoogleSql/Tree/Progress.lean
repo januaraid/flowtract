@@ -20,11 +20,14 @@ open Core (World Site Callee Row Err Res Value Contract Each Rel Table)
 
 /-! ## What is asked of the declarations, the world and the tables -/
 
+/-- 意味: 呼び出しに対して見つかる登録の契約が、契約の一覧にある、同じ相手の契約と同じであること。 -/
+def Decls.Known (D : Decls) : Prop := ∀ n k m c, D.extern? n k m = some c → ∀ c', D.core.contract? c.callee = some c' → c' = c
+
 /-- 意味: 登録と契約の一覧が食い違わず、外部の表関数の成功した答えのどの行も、契約の列の数を持つこと。
 
 契約に従う世界では、型の合う呼び出しの答えについて、列の数はいつも契約のとおりである（`Contract.Shape`）。 -/
 structure Regular (D : Decls) (w : World) : Prop where
-  known : ∀ n k m c, D.extern? n k m = some c → ∀ c', D.core.contract? c.callee = some c' → c' = c
+  known : D.Known
   width : ∀ c, D.core.contract? c.callee = some c → ∀ s a t, w.ext s c.callee a = .ok t → ∀ r ∈ t, r.length = c.form.output.length
 
 /-- 意味: 名前を読むと必ず結果かエラーがあり、結果のどの行にも、値の意味を持つ列の値があること。 -/

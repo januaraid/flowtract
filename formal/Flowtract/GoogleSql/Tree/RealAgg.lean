@@ -67,16 +67,16 @@ variable {h : Head} {i : Scan} {q P P0 : Plan} (hi : RSSim M x w G node O i q)
 include hi
 
 theorem project_real {cs : List (Col × Expr)} {es out : List Core.Expr} {hs : List Hoist}
-    (L : ∀ {o ρo}, Sees O o ρo → RLSim M x o w G node ρo (slots q.cols) (cs.map (·.2)) es hs) (hl : es.length = cs.length)
+    (L : ∀ {o ρo}, Sees O o ρo → RLSim M x o w G node ρo (slots q.cols) (cs.map (·.2)) es hs) (hl : ∀ {o ρo}, Sees O o ρo → es.length = cs.length)
     (hn : distinctIds (cs.map (·.1)) = true) (hall : ∀ c ∈ cs.map (·.1), c ∈ h.cols)
     (ho : h.cols.mapM (outExpr (slots q.cols) (cs.map (·.1)) es) = .ok out)
     (h2 : checked D O ⟨.project out (hoist hs q.cols.length q.rel), h.cols⟩ = .ok P) : RSSim M x w G node O (.project h cs i) P :=
   delivered_real rfl h2 fun {o ρo t} hO hr => by
     obtain ⟨u, h3, h4, h5⟩ := hr
     obtain ⟨l, h6, v, h7, h8⟩ := hi.input hO h3
-    have hout : ∀ ρ ∈ v, OkRow w ρo ρ es := fun ρ hρ => out_rows hl (distinct_nodup.1 hn) hall (mapM_ok ho) (okOn_perm h4 h7 ρ hρ)
+    have hout : ∀ ρ ∈ v, OkRow w ρo ρ es := fun ρ hρ => out_rows (hl hO) (distinct_nodup.1 hn) hall (mapM_ok ho) (okOn_perm h4 h7 ρ hρ)
     obtain ⟨k, h9, h10⟩ := computed_real (S := Reads (slots h.cols)) (f := Core.rowOf (Core.exprsOf w.env ρo.full out))
-      (fun _ _ h => (L hO).vals h.1) (fun r ρ h => out_reads (n := hs.length) hl (mapM_ok ho) (by rw [← nones_replicate]; exact h.2)) h8 hout
+      (fun _ _ h => (L hO).vals h.1) (fun r ρ h => out_reads (n := hs.length) (hl hO) (mapM_ok ho) (by rw [← nones_replicate]; exact h.2)) h8 hout
     exact ⟨k, _, (h7.map _).trans h5, h10, fun l' hd => .project h6 h9 hd⟩
 
 /-- LIMIT directly over ORDER BY. -/

@@ -422,14 +422,14 @@ theorem tvf_answers {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat
 
 theorem tvf_real {h : Head} {n a : String} {rs : List Kept} {out : List (String × Ty)} {as : List TvfArg} {is : List Nat} {sig : Sig} {c : Contract} {vs : Row}
     {q r : Rel} {P : Plan} (hG : G.width c.callee = c.form.output.length)
-    (hq : ∀ {ρo u}, q.Runs w G node ρo u → ∀ ρ ∈ u, ∀ ti to, c.form = .rowwise ti to → ρ.length = ti.length)
+    (hq : ∀ {o ρo u}, Sees O o ρo → q.Runs w G node ρo u → ∀ ρ ∈ u, ∀ ti to, c.form = .rowwise ti to → ρ.length = ti.length)
     (hc' : D.extern? n sig.context c.callee.model = some c) (ha : TReal D x w G node O as vs c.callee.model (some q)) (hd : distinctIds h.cols = true)
     (hl : h.cols.length = is.length) (hi : ∀ i ∈ is, i < out.length) (hr : tvfRel c vs out.length q = some r)
     (h2 : checked D O ⟨if is = List.range out.length then r else .project (is.map .col) r, h.cols⟩ = .ok P) :
     RSSim (meaning D w node) x w G node O (.tvf h n a rs out as is sig) P :=
   plain_real h2 hd fun {o ρo t} hO hv => by
     obtain ⟨u, h3, h4⟩ := select_runs rfl hv
-    obtain ⟨u0, t', h5, h6, h7, h8⟩ := tvf_answers hG hq hc' hr h3
+    obtain ⟨u0, t', h5, h6, h7, h8⟩ := tvf_answers hG (hq hO) hc' hr h3
     obtain ⟨ags, h9, h10⟩ := ha (some u0) hO nofun fun r e => by cases e; exact ⟨u0, rfl, h6⟩
     have hp := (h5.map _).trans (h4 fun ρ hρ => h8 ρ (h5.mem_iff.2 hρ))
     refine ⟨fun v hv => ?_, .tvf h9 (h7 ags h10) h8 (rows := t'.map (at_ w ρo is)) (mapM_some.2 (Each.map_right.1 ?_)) (hp.symm.map _)⟩

@@ -220,12 +220,12 @@ theorem wins_real {cur₀ : Slots} {hs : List Hoist} (hO : Sees O o ρo) : ∀ {
 theorem analytic_real {h : Head} {i : Scan} {q P P0 : Plan} (hi : RSSim (meaning D w node) x w G node O i q) {gs : List WinGroup} {ass : List (List Core.Expr)}
     {hs : List Hoist} {r : Rel}
     (L : ∀ {o ρo}, Sees O o ρo → RLSim (meaning D w node) x o w G node ρo (slots q.cols) ((gs.flatMap WinGroup.flat).flatMap WinSpec.args) ass.flatten hs)
-    (hl : Each (fun (f : WinSpec) es => es.length = f.args.length) (gs.flatMap WinGroup.flat) ass)
+    (hl : ∀ {o ρo}, Sees O o ρo → Each (fun (f : WinSpec) es => es.length = f.args.length) (gs.flatMap WinGroup.flat) ass)
     (hw : winsConv D O (gs.flatMap WinGroup.flat) ass (slots q.cols ++ hs.map fun _ => none) (hoist hs q.cols.length q.rel) = .ok (cur, r))
     (h1 : pick cur h.cols r = .ok P0) (h2 : checked D O P0 = .ok P) : RSSim (meaning D w node) x w G node O (.analytic h i gs) P :=
   picked_real rfl h1 h2 fun {o ρo t} hO hr => by
     have hv : Each (fun (f : WinSpec) es => ValsAt (meaning D w node) x o w ρo (Beside w G node ρo (slots q.cols) hs) f.args es) (gs.flatMap WinGroup.flat) ass :=
-      vals_parts hl fun r ρ ⟨ρ0, ρ1, tail, e, h3, h4⟩ => by subst e; exact L hO ρ0 ρ1 r h3 h4 tail
+      vals_parts (hl hO) fun r ρ ⟨ρ0, ρ1, tail, e, h3, h4⟩ => by subst e; exact L hO ρ0 ρ1 r h3 h4 tail
     obtain ⟨u, h3, H⟩ := wins_real hO hw (fun c h => List.mem_append.2 (.inl h)) hv hr
     obtain ⟨l, h4, v, h5, h6⟩ := hi.input hO h3
     obtain ⟨k, t', h7, h8, h9⟩ := H h5 h6
