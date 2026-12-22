@@ -113,7 +113,7 @@ reading_phrase vwNodeChars (n : Node) : "{n}に見える文字を順につない
 reading_phrase vwBlock (k : String) (o p : Bool) (s : H) (f : Unit → H) (c : String) (as : List Attr) (w : Bool) :
   "名前{k}、見出し{s}、中身{f}の塊（開いているか：{o}、概要の塊か：{p}、見た目：{c}、属性：{as}、中身をいつも置くか：{w}）" := block k o p s f c as w
 reading_noun vwTag : "要素の種類" := Tag
-reading_phrase vwTagName (t : Tag) : "{t}の名前" := t.name
+reading_phrase vwTagName (t : Tag) : "{t}を HTML で書く名前" := t.name
 reading_noun vwAttr : "要素の属性" := Attr
 reading_phrase vwAttrPair (a : Attr) : "{a}の名前と値の組" := a.pair
 reading_noun vwAttrOpened : "開いていることを示す属性" := Attr.opened
@@ -127,11 +127,11 @@ reading_noun vwAttributes : "ページの属性の名前の一覧" note "クリ�
 /-! ## Contents of a page -/
 
 reading_noun vwProject : "カタログのプロジェクト" := Project
-reading_phrase vwProjectIdF (P : Project) : "{P}の名前" := P.id
+reading_phrase vwProjectIdF (P : Project) : "{P}の識別に使う文字" := P.id
 reading_phrase vwProjectCat (P : Project) : "{P}のカタログのデータ" := P.cat
 reading_phrase vwProjectReqs (P : Project) : "{P}の要件の並び" := P.reqs
 reading_phrase vwProjectDelta (P : Project) : "{P}の比較対象との差分" := P.delta
-reading_noun vwReq : "カタログの要件" := Req
+reading_noun vwReq : "ページに並ぶ要件" := Req
 reading_phrase vwReqN (r : Req) : "{r}の並び順の番号" := r.n
 reading_phrase vwReqItem (r : Req) : "{r}のデータ" := r.item
 reading_phrase vwParts (r : Req) : "{r}の条件の並び" := parts r
@@ -154,7 +154,7 @@ reading_phrase vwUnformalized (P : Project) : "{P}の、命題の無い条件の
 reading_phrase vwUnformalizedView (c : Ctx) (l : List (Req × Nat × Adapter.Json)) : "{c}で、命題の無い条件{l}を並べた欄" := c.unformalizedView l
 reading_phrase vwPremiseRows (c : Ctx) : "{c}の、外部で確認する前提の行と使われていない前提の行の組" := c.premiseRows
 reading_phrase vwPremiseTable (l : List PremiseRow) : "前提の行{l}の表" := premiseTable l
-reading_phrase vwDiffTable (c : Ctx) (k : String) (l : List Adapter.Json) (a b : String) : "{c}で作った、原文の違い{l}の表（名前：{k}、比較対象の見出し：{a}、現在の見出し：{b}）" := c.diffTable k l a b
+reading_phrase vwDiffTable (c : Ctx) (k : String) (l : List Adapter.Json) (a b : String) : "{c}で作った、原文の違い{l}の表（名前：{k}、比較対象の原文：{a}、現在の原文：{b}）" := c.diffTable k l a b
 reading_phrase vwChangeStarts (l : List Adapter.Json) : "違いの行{l}の、違いが始まる位置の並び" := changeStarts l
 reading_phrase vwNextChange (n : Nat) (i : Option Nat) (b : Bool) : "{n}か所の違いのうち、位置{i}の隣の違いの位置（次へか：{b}）" := nextChange n i b
 
@@ -164,7 +164,7 @@ reading_noun vwSign : "証明の状況の印" := Sign
 reading_phrase vwSignNamed (s : String) : "名前{s}の状況の印" := Sign.of s
 reading_phrase vwSignState (s : Verify.Status.State) : "{s}の印" := Sign.state s
 reading_phrase vwSignWord (s : Sign) : "{s}の言葉" := s.word
-reading_phrase vwSignGlyph (s : Sign) : "{s}の形" := s.glyph
+reading_phrase vwSignGlyph (s : Sign) : "{s}の記号" := s.glyph
 reading_phrase vwIsPresent (x : Option Adapter.Json) : "結果のまとめ{x}を、現在の状況として扱うかの印" := isPresent x
 
 /-! ## A proposition in its displays -/
@@ -185,7 +185,7 @@ reading_noun vwDispReading : "読み下しの表示" := Disp.reading
 reading_noun vwDispTable : "構造の表の表示" := Disp.table
 reading_noun vwSpotted : "場所を持つ部分" := Spotted
 reading_phrase vwSpottedDisp (s : Spotted) : "{s}を載せている表示の種類" := s.disp
-reading_phrase vwSpottedPlace (s : Spotted) : "{s}の場所" note "命題の中の位置を表す文字。「=」で始まるものは、行の上の、式に無い部分を指す。" := s.place
+reading_phrase vwSpottedPlace (s : Spotted) : "{s}の、命題の中での位置" note "命題の中の位置を表す文字。「=」で始まるものは、行の上の、式に無い部分を指す。" := s.place
 reading_phrase vwSpottedWithin (s : Spotted) : "{s}を囲む別名の場所" := s.within
 reading_phrase vwMarked (l : List Spotted) (p : String) (n : Option Nat) (d : Disp) (q : String) (a : Option String) :
   "場所{p}を選んだとき、部分{l}のうち、{d}の場所{q}に印が付くかの印（選んだ別名：{n}、囲む別名：{a}）" := marked l p n d q a
@@ -194,5 +194,107 @@ reading_noun vwKey : "動くためのキー" := Key
 reading_noun vwKeyRight : "右の矢印キー" := Key.right
 reading_noun vwKeyLeft : "左の矢印キー" := Key.left
 reading_phrase vwWalk (l : Array Stop) (b : Bool) (i : Nat) (k : Key) : "部分の並び{l}の位置{i}から{k}で着く位置（上下のキーが行ごとに動くか：{b}）" := walkTo l b i k
+
+/-! ## Data and general operations -/
+
+reading_noun vwPath : "要素の場所" note "画面の一番外から、何番目の子へ進むかを並べたもの。" := Viewer.Path
+reading_noun vwH : "ページの部分の並び" := H
+reading_phrase vwArrayT (α : Type) : "{α}の配列" := Array α
+reading_phrase vwArraySize {α : Type} (xs : Array α) : "{xs}の長さ" := xs.size
+reading_phrase vwArrayList {α : Type} (xs : Array α) : "{xs}に並ぶもの" := xs.toList
+reading_phrase vwNatText (n : Nat) : "数{n}を書いた文字" := toString n
+reading_phrase vwJoin (l : List String) : "文字の並び{l}をつないだもの" := String.join l
+reading_phrase vwStartsWith (s t : String) : "{s}が{t}で始まるかの印" := s.startsWith t
+reading_phrase vwLookup {α : Type} (l : List (String × α)) (k : String) : "記録{l}で名前{k}に対応する値" := l.lookup k
+reading_phrase vwRange (n : Nat) : "0 から順に並べた{n}個の数" := List.range n
+reading_phrase vwOptionAny {α : Type} (x : Option α) (f : α → Bool) : "{x}に値があり、それが条件{f}を満たすかの印" := x.any f
+reading_phrase vwJGet (j : Adapter.Json) (k : String) : "{j}の項目{k}" note "無ければ、JSON の null。" := J.get j k
+reading_phrase vwJText (j : Adapter.Json) : "{j}が文字ならその文字、違えば空の文字" := J.text j
+reading_phrase vwJS (j : Adapter.Json) (k : String) : "{j}の項目{k}の文字" := J.s j k
+reading_phrase vwJList (j : Adapter.Json) : "{j}が配列ならその要素、違えば空の並び" := J.list j
+reading_phrase vwJL (j : Adapter.Json) (k : String) : "{j}の項目{k}に並ぶもの" := J.l j k
+reading_phrase vwJSome (j : Adapter.Json) : "{j}に中身があるかの印" note "null、false、空の文字などは、中身が無いとする。" := J.some? j
+reading_phrase vwJHas (j : Adapter.Json) (k : String) : "{j}の項目{k}に中身があるかの印" := J.has j k
+reading_noun vwSignFormalized : "形式化済みの印" note "検証結果が無いときに、命題のある条件に付く。" := Sign.formalized
+reading_phrase vwSignOther (s : String) : "この画面の知らない状況{s}の印" := Sign.other s
+reading_phrase vwStateName (s : Verify.Status.State) : "{s}のデータでの名前" := s.name
+reading_phrase vwRunKindName (k : Verify.Status.RunKind) : "{k}のデータでの名前" := k.name
+reading_phrase vwCorrName (c : Verify.Saved.Correspondence) : "{c}のデータでの名前" := c.name
+reading_noun vwRunUnsupported : "対応範囲の外による終わり方" note "終了コード 4。" := Verify.Status.RunKind.unsupported
+reading_noun vwRunUsage : "使い方の誤りによる終わり方" note "終了コード 2。" := Verify.Status.RunKind.usage
+reading_noun vwRunUnknown : "知らない終了コードによる終わり方" := Verify.Status.RunKind.unknownExit
+reading_phrase vwDrawn (a : App) : "{a}の画面は、印を付ける前のページに、選択などの印を付けたものである" := a.Drawn
+reading_phrase vwSound (a : App) (r : App × Answer) :
+  "{r}は、{a}の画面を新しい状態の画面に変え、印の付いた画面であることを保つ" := Sound a r
+
+/-! ## The kinds of elements: their names in HTML and MathML -/
+
+reading_noun vwTag_div : "div 要素" := Tag.div
+reading_noun vwTag_span : "span 要素" := Tag.span
+reading_noun vwTag_p : "p 要素" := Tag.p
+reading_noun vwTag_a : "a 要素" := Tag.a
+reading_noun vwTag_b : "b 要素" := Tag.b
+reading_noun vwTag_button : "button 要素" := Tag.button
+reading_noun vwTag_details : "details 要素" := Tag.details
+reading_noun vwTag_summary : "summary 要素" := Tag.summary
+reading_noun vwTag_h1 : "h1 要素" := Tag.h1
+reading_noun vwTag_h2 : "h2 要素" := Tag.h2
+reading_noun vwTag_h3 : "h3 要素" := Tag.h3
+reading_noun vwTag_h4 : "h4 要素" := Tag.h4
+reading_noun vwTag_h5 : "h5 要素" := Tag.h5
+reading_noun vwTag_ul : "ul 要素" := Tag.ul
+reading_noun vwTag_ol : "ol 要素" := Tag.ol
+reading_noun vwTag_li : "li 要素" := Tag.li
+reading_noun vwTag_dl : "dl 要素" := Tag.dl
+reading_noun vwTag_dt : "dt 要素" := Tag.dt
+reading_noun vwTag_dd : "dd 要素" := Tag.dd
+reading_noun vwTag_pre : "pre 要素" := Tag.pre
+reading_noun vwTag_code : "code 要素" := Tag.code
+reading_noun vwTag_table : "table 要素" := Tag.table
+reading_noun vwTag_caption : "caption 要素" := Tag.caption
+reading_noun vwTag_tr : "tr 要素" := Tag.tr
+reading_noun vwTag_th : "th 要素" := Tag.th
+reading_noun vwTag_td : "td 要素" := Tag.td
+reading_noun vwTag_section : "section 要素" := Tag.section
+reading_noun vwTag_article : "article 要素" := Tag.article
+reading_noun vwTag_nav : "nav 要素" := Tag.nav
+reading_noun vwTag_aside : "aside 要素" := Tag.aside
+reading_noun vwTag_main : "main 要素" := Tag.main
+reading_noun vwTag_header : "header 要素" := Tag.header
+reading_noun vwTag_br : "br 要素" := Tag.br
+reading_noun vwTag_ins : "ins 要素" := Tag.ins
+reading_noun vwTag_del : "del 要素" := Tag.del
+reading_noun vwTag_math : "math 要素" := Tag.math
+reading_noun vwTag_mrow : "mrow 要素" := Tag.mrow
+reading_noun vwTag_mi : "mi 要素" := Tag.mi
+reading_noun vwTag_mo : "mo 要素" := Tag.mo
+reading_noun vwTag_mn : "mn 要素" := Tag.mn
+reading_noun vwTag_mtext : "mtext 要素" := Tag.mtext
+reading_noun vwTag_msub : "msub 要素" := Tag.msub
+
+/-! ## Names of variables -/
+
+reading_names Flowtract.Viewer.edge_key : right => "右向きの指定"
+reading_names Flowtract.Viewer.edge_drag : moved => "移動の有無"
+reading_names Flowtract.Viewer.side_limits : window => "窓の幅", panel => "説明の表示の有無"
+reading_names Flowtract.Viewer.moving_keeps : hash => "アドレスの文字"
+reading_names Flowtract.Viewer.back_restores : hash => "アドレスの文字", os => "塊の開閉の記録"
+reading_names Flowtract.Viewer.navigation_there : pg => "開いているページ"
+reading_names Flowtract.Viewer.projects_there : list => "プロジェクトの並び"
+reading_names Flowtract.Viewer.blocks_turn : keys => "開閉する塊の名前", first => "初めの開閉"
+reading_names Flowtract.Viewer.heading_turns : key => "塊の名前", keep => "概要の塊の指定", always => "中身の常置の指定", sum => "見出し", cls => "見た目", as => "付け足す属性"
+reading_names Flowtract.Viewer.all_open : chosen => "指した条件"
+reading_names Flowtract.Viewer.conditions_there : chosen => "指した条件"
+reading_names Flowtract.Viewer.reasons_there : chosen => "指した条件"
+reading_names Flowtract.Viewer.address_leads : hash => "アドレスの文字", id => "プロジェクトの識別子", name => "要件の識別子"
+reading_names Flowtract.Viewer.reading_characters : ln => "読み下しの行"
+reading_names Flowtract.Viewer.variable_marked : disp => "表示の種類", picked => "選んだ変数", mark => "語句の見た目の指定", cls => "見た目", more => "残りの属性"
+reading_names Flowtract.Viewer.term_there : disp => "表示の種類", picked => "選んだ変数", mark => "語句の見た目の指定"
+reading_names Flowtract.Viewer.same_place_marked : xs => "命題の部分の並び"
+reading_names Flowtract.Viewer.keys_step : stops => "止まれる部分の並び", byLine => "行単位の移動の指定"
+reading_names Flowtract.Viewer.keys_inside : stops => "止まれる部分の並び", byLine => "行単位の移動の指定"
+reading_names Flowtract.Viewer.escape_ends : plain => "単独のキーの指定"
+reading_names Flowtract.Viewer.forms_there : rows => "違いの行", old => "比較対象の原文", new => "現在の原文"
+reading_names Flowtract.Viewer.changes_there : rows => "違いの行", old => "比較対象の原文", new => "現在の原文", fwd => "順送りの指定"
 
 end Flowtract.Words

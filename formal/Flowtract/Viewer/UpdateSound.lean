@@ -97,8 +97,11 @@ theorem press_sound (a b : App) (h : Same a b) (p : Path) (k : String) (pl : Boo
     | (refine answer_again a _ ?_ .marks (by simp) _ _ _; exact h.1)
     | exact choose_sound a b h _ _
 
-/-- Whatever message comes, in whatever state: the change the browser is given turns the page it holds into the page of the
-new state, and that page is always the finished page with its marks. -/
+/-- 題名: どの状態でどんな出来事が起きても、差し替えの指示は画面を新しい状態のページに変え、印も付いている
+
+変数:
+* `a` — 出来事の前のページの状態
+* `m` — ブラウザーから届いた出来事 -/
 theorem update_sound (a : App) (m : Msg) : Sound a (update a m) := by
   cases m with
   | click p => exact choose_sound a a (.rfl a) p false

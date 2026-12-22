@@ -403,6 +403,10 @@ theorem running_drawn (a : App) (h : Running a) : a.Drawn := by
   | start a => exact page_drawn _ _ _ _
   | step a m _ ih => exact (update_sound a m).2 ih
 
+/-- 題名: ページを開いてからのどの状態でも、画面には、ある内容とページから作った画面のすべてがある
+
+変数:
+* `a` — ページの状態。開いてから、どんな出来事の並びのあとでもよい -/
 theorem running_screen (a : App) (h : Running a) : ∃ c v, a.Screen c v := by
   obtain ⟨b, br, hu, hb⟩ := running_made a h
   have hd := running_drawn a h

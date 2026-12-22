@@ -106,10 +106,9 @@ KEPT = {
     "複数のプロジェクトのカタログを 1 つのページにまとめて、プロジェクトの間を移れる": ["projects"],
     "原文の違いが 2 か所以上あるとき、次の違いと前の違いへ、順に移れる": ["changes"],
     "画面に出ているものは、いつも、その時点の状態から形式仕様の定義が作ったページで、出ている操作はどれも選べる": ["replayed", "pages", "wired"],
-    "カタログのデータに何が書かれていても、画面で実行されるもの、外から読み込むもの、ページの外へ移るリンクにはならない": ["inert"],
 }
-# The texts of 7. belong to no single condition of REQ-51.
-ALWAYS = ["facts"]
+# The texts of 7. belong to no single condition of REQ-51; "inert" belongs to the condition of REQ-30 about foreign texts.
+ALWAYS = ["facts", "inert"]
 RAN = {}
 
 
