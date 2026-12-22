@@ -1,0 +1,15 @@
+[
+  {"table_catalog": "flowtract-fixture", "table_schema": "raw", "table_name": "orders", "column_name": "order_id", "ordinal_position": "1", "is_nullable": "YES", "data_type": "INT64"},
+  {"table_catalog": "flowtract-fixture", "table_schema": "raw", "table_name": "orders", "column_name": "customer_id", "ordinal_position": "2", "is_nullable": "YES", "data_type": "INT64"},
+  {"table_catalog": "flowtract-fixture", "table_schema": "raw", "table_name": "orders", "column_name": "amount_cents", "ordinal_position": "3", "is_nullable": "YES", "data_type": "INT64"},
+  {"table_catalog": "flowtract-fixture", "table_schema": "raw", "table_name": "orders", "column_name": "is_cancelled", "ordinal_position": "4", "is_nullable": "YES", "data_type": "BOOL"},
+  {"table_catalog": "flowtract-fixture", "table_schema": "raw", "table_name": "orders", "column_name": "ordered_at", "ordinal_position": "5", "is_nullable": "YES", "data_type": "TIMESTAMP"},
+  {"table_catalog": "flowtract-fixture", "table_schema": "raw", "table_name": "orders", "column_name": "updated_at", "ordinal_position": "6", "is_nullable": "YES", "data_type": "TIMESTAMP"},
+  {"table_catalog": "flowtract-fixture", "table_schema": "raw", "table_name": "customers", "column_name": "customer_id", "ordinal_position": "1", "is_nullable": "YES", "data_type": "INT64"},
+  {"table_catalog": "flowtract-fixture", "table_schema": "raw", "table_name": "customers", "column_name": "country", "ordinal_position": "2", "is_nullable": "YES", "data_type": "STRING"},
+  {"table_catalog": "flowtract-fixture", "table_schema": "raw", "table_name": "customers", "column_name": "is_test", "ordinal_position": "3", "is_nullable": "YES", "data_type": "BOOL"},
+  {"table_catalog": "flowtract-fixture", "table_schema": "raw", "table_name": "order_events", "column_name": "event_id", "ordinal_position": "1", "is_nullable": "YES", "data_type": "INT64"},
+  {"table_catalog": "flowtract-fixture", "table_schema": "raw", "table_name": "order_events", "column_name": "order_id", "ordinal_position": "2", "is_nullable": "YES", "data_type": "INT64"},
+  {"table_catalog": "flowtract-fixture", "table_schema": "raw", "table_name": "order_events", "column_name": "event_type", "ordinal_position": "3", "is_nullable": "YES", "data_type": "STRING"},
+  {"table_catalog": "flowtract-fixture", "table_schema": "raw", "table_name": "order_events", "column_name": "occurred_at", "ordinal_position": "4", "is_nullable": "YES", "data_type": "TIMESTAMP"}
+]

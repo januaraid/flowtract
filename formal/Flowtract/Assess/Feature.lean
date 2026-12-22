@@ -257,7 +257,10 @@ def upper (s : String) : String := String.ofList (s.toList.map Char.toUpper)
 
 /-- 意味: 解析器の答えのノードの種類の名前から。 -/
 def ofArm (arm : String) : Feature :=
-  match Word.find? allConstructNames (armCore arm) with
+  -- the analyzer names some kinds by their base as well (`aggregate_scan_base`): one construct, one name
+  let core := armCore arm
+  let plain := ((after? "esab_" (String.ofList core.toList.reverse)).map fun r => String.ofList r.toList.reverse).getD core
+  match (Word.find? allConstructNames plain).or (Word.find? allConstructNames core) with
   | some w => .construct w
   | none => .otherConstruct
 

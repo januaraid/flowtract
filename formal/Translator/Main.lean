@@ -151,7 +151,7 @@ def main (args : List String) : IO UInt32 := do
         | ["assess"] =>
           match Assess.proceed? Reader.message options with
           | .error f => Lean.Json.mkObj
-              ([("schema", "flowtract-translate-step/1"), ("kind", "final")] ++ Translator.finalMembers f)
+              (("schema", "flowtract-translate-step/1") :: ("kind", "final") :: Translator.finalMembers f)
           | .ok p => Translator.proceedJ p
         | _ =>
           match proceed? options with

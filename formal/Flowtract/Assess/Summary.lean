@@ -150,7 +150,7 @@ def Label.text : Label → String
   | .features => "features"
   | .feature => "feature"
   | .inSql => "inSql"
-  | .class_ => "classIfBlocking"
+  | .class_ => "class"
   | .nodesUsing => "nodesUsing"
   | .nodesUsingSyntaxOnly => "nodesUsingFromSyntaxOnly"
   | .nodesBlocked => "nodesBlocked"
@@ -191,8 +191,10 @@ inductive Doc where
 def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
   let l (x : Label) : Doc := .text (.label x)
   let feature (f : Feature) : List (Label × Doc) :=
-    [(.feature, .text (.feature f))] ++ (if f.words.isSome then [(.inSql, .text (.inSql f))] else []) ++
-      [(.class_, .text (.cls f.cls))]
+    [(.feature, .text (.feature f))] ++ (if f.words.isSome then [(.inSql, .text (.inSql f))] else [])
+  -- the class is that of an obstacle: a feature that stands in no way has none
+  let cls (c : FeatureCount) : List (Label × Doc) :=
+    if 0 < c.blocked + c.finals then [(.class_, .text (.cls c.feature.cls))] else []
   let head : List (Label × Doc) :=
     [(.schema, l .schemaValue), (.message, l .messageText), (.decision, l .decisionText),
       (.verification, l .none_),
@@ -200,7 +202,7 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
   match form with
   | .presence =>
     .obj (head ++ [(.features, .arr (s.features.map fun c =>
-      .obj (feature c.feature ++ [(.blocking, .flag (0 < c.blocked + c.finals))])))])
+      .obj (feature c.feature ++ cls c ++ [(.blocking, .flag (0 < c.blocked + c.finals))])))])
   | .counts =>
     let classes (xs : List (List Class × Nat)) : Doc := .arr (xs.map fun x =>
       .obj [(.classes, .arr (x.1.map fun c => .text (.cls c))), (.count, .count x.2)])
@@ -209,7 +211,7 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
         (.nodes, .arr (s.nodes.map fun x => .obj [(.kind, .text (.sort x.1)), (.count, .count x.2)])),
         (.externalInputs, .obj [(.total, .count s.externalInputs), (.withoutSchema, .count s.externalInputsWithoutSchema)]),
         (.tables, classes s.targets), (.finalTables, classes s.finals),
-        (.features, .arr (s.features.map fun c => .obj (feature c.feature ++
+        (.features, .arr (s.features.map fun c => .obj (feature c.feature ++ cls c ++
           [(.nodesUsing, .count c.using_), (.nodesUsingSyntaxOnly, .count c.syntaxOnly),
             (.nodesBlocked, .count c.blocked), (.finalTablesBlocked, .count c.finals)]))),
         (.blockingSets, .arr (s.blockingSets.map fun x =>
@@ -231,13 +233,21 @@ def Doc.fieldsJson : List (Label × Doc) → List (String × Json)
   | (l, d) :: rest => (l.text, d.toJson) :: Doc.fieldsJson rest
 end
 
+/-- 意味: 文字だけの並びを、1 行に書いたもの。文字でないものがあれば「なし」。 -/
+def Doc.words? : List Doc → Option (List String)
+  | [] => some []
+  | .text a :: xs => (Doc.words? xs).map (a.text :: ·)
+  | _ :: _ => none
+
 mutual
 /-- 意味: 出力を、字下げした文字にする。 -/
 def Doc.lines (indent : String) : Doc → List String
   | .text a => [indent ++ a.text]
   | .count n => [indent ++ toString n]
   | .flag b => [indent ++ toString b]
-  | .arr xs => Doc.itemLines indent xs
+  | .arr xs => match Doc.words? xs with
+    | some ws => [indent ++ " + ".intercalate ws]
+    | none => Doc.itemLines indent xs
   | .obj fs => Doc.fieldLines indent fs
 def Doc.itemLines (indent : String) : List Doc → List String
   | [] => []
@@ -254,7 +264,10 @@ def Doc.fieldLines (indent : String) : List (Label × Doc) → List String
      | .text a => [indent ++ l.text ++ ": " ++ a.text]
      | .count n => [indent ++ l.text ++ ": " ++ toString n]
      | .flag b => [indent ++ l.text ++ ": " ++ toString b]
-     | d => (indent ++ l.text ++ ":") :: d.lines (indent ++ "  ")) ++ Doc.fieldLines indent rest
+     | .arr xs => match Doc.words? xs with
+       | some ws => [indent ++ l.text ++ ": " ++ " + ".intercalate ws]
+       | none => (indent ++ l.text ++ ":") :: Doc.itemLines (indent ++ "  ") xs
+     | .obj fs => (indent ++ l.text ++ ":") :: Doc.fieldLines (indent ++ "  ") fs) ++ Doc.fieldLines indent rest
 end
 
 /-- 意味: 集計に現れうる文字の全体。パイプラインに依らない、決まった一覧。 -/
@@ -360,13 +373,13 @@ theorem presence_countFree (s : Summary) : (s.doc .presence).countFree = true :=
   have h : ∀ cs : List FeatureCount, Doc.listFree (cs.map fun c =>
       .obj ([(Label.feature, Doc.text (.feature c.feature))] ++
         (if c.feature.words.isSome then [(Label.inSql, Doc.text (.inSql c.feature))] else []) ++
-        [(Label.class_, .text (.cls c.feature.cls))] ++ [(Label.blocking, .flag (0 < c.blocked + c.finals))])) = true := by
+        (if 0 < c.blocked + c.finals then [(Label.class_, Doc.text (.cls c.feature.cls))] else []) ++ [(Label.blocking, .flag (0 < c.blocked + c.finals))])) = true := by
     intro cs
     induction cs with
     | nil => rfl
     | cons c cs ih =>
       rw [List.map_cons, Doc.listFree, ih, Bool.and_true]
-      cases hw : c.feature.words <;> rfl
+      cases hw : c.feature.words <;> by_cases hb : 0 < c.blocked + c.finals <;> simp [hb] <;> rfl
   unfold Summary.doc
   simp only [List.cons_append, List.nil_append, Doc.countFree, Doc.fieldsFree, Bool.true_and, Bool.and_true]
   exact h s.features

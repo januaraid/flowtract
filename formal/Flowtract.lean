@@ -15,6 +15,7 @@ import Flowtract.Words.Columns
 import Flowtract.Words.Quality
 import Flowtract.Words.Examples
 import Flowtract.Words.Setup
+import Flowtract.Words.Assess
 import Flowtract.Describe
 import Flowtract.Describe.Ja
 import Flowtract.Describe.Doc
@@ -116,6 +117,7 @@ import Flowtract.Table
 import Flowtract.Reading.Examples
 import Flowtract.Reading.Quality
 import Flowtract.Reading.Term
+import Flowtract.Assess.Render
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review

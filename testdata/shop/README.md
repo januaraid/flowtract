@@ -19,6 +19,10 @@ offline, without any warehouse (see "Offline artifacts and the later comparison"
                          committed  -> artifacts/ALTERED-CASES.md (the list; committed)
     artifacts/TRANSLATE-CASES.md   the cases of `flowtract translate` and their outcomes
                          (generated list; the altered inputs are generated, not committed)
+    artifacts/assess/    outputs of `flowtract assess` for both projects, written by
+                         scripts/check_assess.py --write and compared by it; metadata.json is
+                         invented (the declared schemas of the fixture as rows of
+                         INFORMATION_SCHEMA), not the output of any tool
     tools/               make_altered.py, make_translate_cases.py and the helpers used to
                          compile dbt offline
     */flowtract/         the Lean project of each fixture: declared schemas of the input

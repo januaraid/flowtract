@@ -159,6 +159,8 @@ def refused (op : String) (opts : List (String × String)) : Bool :=
 -- One invocation per line of `builtForms`, judged by `formGap` (run when this module is built).
 private def pipe : List (String × String) :=
   [("project", "p"), ("compiled", "c.json"), ("target", "a.b.c"), ("framework", "dataform"), ("dialect", "googlesql"), ("engine", "bigquery")]
+#guard built "assess" (pipe.filter fun o => o.1 != "project" && o.1 != "target")
+#guard built "assess" (pipe ++ [("metadata", "m.json"), ("summary", "presence")])
 #guard built "instruct" ([("task", "prove")] ++ pipe)
 #guard built "instruct" [("task", "formalize"), ("project", "p"), ("target", "a.b.c")]
 #guard built "instruct" [("task", "amend"), ("project", "p"), ("target", "a.b.c")]

@@ -1109,6 +1109,13 @@ formal model. What it rests on and does not establish:
 * **Rounds of the translation.** Every `need` of `Translate.step` states an upper bound
   of the further rounds (`roundsLeft`); that the bound falls from one `need` to the next
   is described, not proved, and the shell treats a violation as a failure of the tool.
+* **The diagnosis (`flowtract assess`).** What it says of a target rests on the boundaries of
+  the conversion above: "within the range" is the conversion itself (`Assess.attempt_eq`).
+  Trusted besides: that the shell carries the requests, the answers and the output of
+  `flowtract-translate --assess` unchanged. Not proved: that the walk over a refused statement
+  finds every further obstacle (it finds the one the conversion states,
+  `Assess.refusals_first`), and what the words of a statement the analyzer rejects mean (the
+  basis `syntaxOnly`). Neither can put a target within the range.
 * **The Lean rendering.** That the Lean source of `Translation.render` elaborates to the
   model it was rendered from is checked by building the rendering of the fixture, not
   proved.

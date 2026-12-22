@@ -8,6 +8,13 @@ correctness or about an approval.
 
 ## Unreleased
 
+### Added
+
+- **`flowtract assess`**: diagnoses how far a compiled Dataform or dbt project lies within the
+  supported range, without requirements, proofs or a Lean project. It lists every obstacle it finds,
+  not the first one, and says what is missing. `--summary` prints a summary that can hold no name and
+  no SQL. It verifies nothing (`docs/assess-guide.md`, in Japanese).
+
 ### Fixed
 
 - **The width of the side list of the catalog can be changed again**, by dragging its edge or with

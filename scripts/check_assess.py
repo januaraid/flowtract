@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""End-to-end check of `flowtract assess` on the shop fixture (trust boundary, not a proof).
+
+    python scripts/check_assess.py <flowtract-dev executable> <flowtract-translate executable>
+                                   <flowtract-model executable> <testdata/shop dir> [--write] [--skip-translate]
+
+Needs the Lean toolchain on PATH and the formal package built. What a diagnosis is — the classes, the
+obstacles, that a target `translate` refuses is never within the range, that a summary has only fixed texts —
+is defined and proved in the specification (Flowtract.Assess, REQ-52); this script does not repeat it. It
+checks what no proof covers:
+
+* the whole chain on real compiled artifacts of Dataform and dbt: the committed outputs
+  (testdata/shop/artifacts/assess) are what the product says now. They are expectations to compare with, no
+  definition of the supported range; `--write` writes them anew, to be looked at in the difference;
+* that the classes agree with real runs of `flowtract translate` for every table and view of both projects:
+  within the range exactly where `translate` ends with 0 (one half is a theorem about the definitions; here
+  the two commands are compared as they run). `--skip-translate` leaves this out (it takes minutes);
+* that schemas from a metadata file, in UTF-8 and in the UTF-16 Windows PowerShell writes, and from the Lean
+  declarations of a project give the same diagnosis;
+* that texts planted in the SQL (names, a literal, a comment, functions of the user) arrive in the full
+  diagnosis and not in either summary, through the executables as they are;
+* that two or more independent obstacles of one statement are all listed;
+* the exit codes of wrong use and of unusable input, that no output holds a path of this machine, that two
+  runs give the same bytes and that nothing is written beside the artifacts;
+* that the programs of the run have no network connection while it runs (looked at a finite number of times,
+  on Windows and Linux; scripts/check_no_network.py looks at the sources and the executables).
+
+Standard library only. Nothing is written outside a temporary directory, except the build area of the fixture
+projects (`.flowtract`, by the runs with --project) and, with `--write`, the committed outputs.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+AXES = ["--dialect", "googlesql", "--engine", "bigquery"]
+FAILURES, CHECKS = [], 0
+RANGE = "inRange"  # the identifier in the JSON documents
+
+
+def check(ok, what):
+    global CHECKS
+    CHECKS += 1
+    if not ok:
+        FAILURES.append(what)
+        print("  FAILED:", what)
+    return ok
+
+
+def sockets_of(pids):
+    """The network connections of these processes: a list, or None where this script cannot look."""
+    if os.name == "nt":
+        lines = subprocess.run(["netstat", "-ano"], capture_output=True, text=True, errors="replace").stdout.splitlines()
+        return [line.strip() for line in lines if line.split() and line.split()[-1] in pids and line.split()[0] in ("TCP", "UDP")]
+    if Path("/proc/self/fd").is_dir():
+        own = set()
+        for pid in pids:
+            try:
+                own |= {m.group(1) for fd in Path(f"/proc/{pid}/fd").iterdir() if (m := re.match(r"socket:\[(\d+)\]", os.readlink(fd)))}
+            except OSError:
+                pass
+        rows = [r for t in ("tcp", "tcp6", "udp", "udp6") if Path("/proc/net", t).exists() for r in Path("/proc/net", t).read_text().splitlines()[1:]]
+        return [r for r in rows if r.split()[9] in own]
+    return None
+
+
+def family(pid):
+    """The process and what it started, as texts."""
+    if os.name == "nt":
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }"], capture_output=True, text=True).stdout
+        pairs = [line.split() for line in out.splitlines() if len(line.split()) == 2]
+    else:
+        out = subprocess.run(["ps", "-eo", "pid=,ppid="], capture_output=True, text=True).stdout
+        pairs = [line.split() for line in out.splitlines()]
+    pids, grew = {str(pid)}, True
+    while grew:
+        more = {p for p, parent in pairs if parent in pids} - pids
+        pids |= more
+        grew = bool(more)
+    return pids
+
+
+class Product:
+    def __init__(self, dev, translator, generator):
+        self.dev, self.first = dev, ["--translator", translator, "--generator", generator]
+
+    def command(self, operation, options):
+        return [self.dev, operation, *self.first, *map(str, options)]
+
+    def run(self, operation, options):
+        done = subprocess.run(self.command(operation, options), capture_output=True)
+        return done.returncode, done.stdout.decode("utf-8"), done.stderr.decode("utf-8", "replace")
+
+
+def main(argv):
+    write, skip = "--write" in argv, "--skip-translate" in argv
+    args = [a for a in argv if a not in ("--write", "--skip-translate")]
+    if len(args) != 4:
+        print(__doc__)
+        return 2
+    product, shop = Product(*(str(Path(a).resolve()) for a in args[:3])), Path(args[3])
+    real, kept = shop / "artifacts" / "real", shop / "artifacts" / "assess"
+    metadata = kept / "metadata.json"
+    dbt = real / "dbt"
+    projects = {
+        "dataform": (["--framework", "dataform", *AXES, "--compiled", real / "dataform" / "compile.json"], shop / "dataform" / "flowtract"),
+        "dbt": (["--framework", "dbt", *AXES, "--compiled", dbt / "creation", "--compiled-incremental", dbt / "incremental", "--compiled-full-refresh", dbt / "full-refresh"], shop / "dbt" / "flowtract"),
+    }
+    homes = {str(Path.home()), Path.home().as_posix(), str(shop.resolve()), shop.resolve().as_posix()}
+
+    def delivered(options, what):
+        code, out, err = product.run("assess", options)
+        check(code == 0, f"{what}: exit code {code}: {err[:300]}")
+        check(err == "", f"{what}: something on the standard error: {err[:200]}")
+        check(not any(h.lower() in out.lower() for h in homes), f"{what}: a path of this machine in the output")
+        return out
+
+    for name, (options, project) in projects.items():
+        print(f"== {name}")
+        with_metadata = [*options, "--metadata", metadata]
+        outputs = {
+            f"{name}.txt": with_metadata,
+            f"{name}.json": [*with_metadata, "--format", "json"],
+            f"{name}-summary.json": [*with_metadata, "--summary", "counts", "--format", "json"],
+            f"{name}-presence.txt": [*with_metadata, "--summary", "presence"],
+            f"{name}-without-schemas.txt": options,
+        }
+        got = {}
+        for file, o in outputs.items():
+            started = time.time()
+            got[file] = delivered(o, file)
+            print(f"  {file}: {time.time() - started:.1f} s, {len(got[file])} characters")
+            if write:
+                (kept / file).write_bytes(got[file].encode("utf-8"))
+            else:
+                want = (kept / file).read_bytes().replace(b"\r\n", b"\n") if (kept / file).is_file() else b""
+                check(got[file].encode("utf-8") == want, f"{file}: differs from the committed output (after a wanted change: --write)")
+        document = json.loads(got[f"{name}.json"])
+        check(document["verification"] == "none" and "NOTHING WAS VERIFIED" in document["message"], f"{name}: the first statement")
+        check(delivered(outputs[f"{name}.json"], "second run") == got[f"{name}.json"], f"{name}: two runs differ")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            utf16 = Path(tmp) / "metadata.json"
+            utf16.write_bytes(b"\xff\xfe" + metadata.read_text(encoding="utf-8").encode("utf-16-le"))
+            check(delivered([*options, "--metadata", utf16, "--format", "json"], "UTF-16 metadata") == got[f"{name}.json"], f"{name}: metadata in UTF-16 give another diagnosis")
+            check([p.name for p in Path(tmp).iterdir()] == ["metadata.json"], "a file was written beside the metadata")
+
+        declared = json.loads(delivered([*options, "--project", project, "--format", "json"], "schemas of the project"))
+        check({x["schemaFrom"] for x in declared["externalInputs"]} == {"declared"}, f"{name}: the declared schemas are not used")
+        check(declared["tables"] == document["tables"] and declared["nodes"] == document["nodes"], f"{name}: declared schemas and metadata give different diagnoses")
+
+        if not skip:
+            inside = 0
+            for table in declared["tables"]:
+                code, _, _ = product.run("translate", [*options, "--project", project, "--target", table["name"], "--format", "json"])
+                says = table["classes"] == [RANGE]
+                inside += says
+                check(says == (code == 0), f"{name}: {table['name']}: assess says {table['classes']}, translate ends with {code}")
+            print(f"  compared with translate: {len(declared['tables'])} targets, {inside} within the range")
+            check(0 < inside < len(declared["tables"]), f"{name}: the comparison has targets on one side only")
+
+        some = next(t["name"] for t in document["tables"] if t["classes"] == [RANGE])
+        one = json.loads(delivered([*with_metadata, "--target", some, "--format", "json"], "one target"))
+        check([t["name"] for t in one["tables"]] == [some] and {n["name"] for n in one["nodes"]} == set(one["tables"][0]["closure"]), f"{name}: --target {some}: not the target with its closure")
+
+    print("== planted texts, several obstacles")
+    compiled = json.loads((real / "dataform" / "compile.json").read_text(encoding="utf-8"))
+    target = next(t for t in compiled["tables"] if t["target"]["name"] == "valid_orders")
+    planted = ["canaryfn", "canarycolumn", "canaryliteral", "canarycomment", "canarymodel"]
+    source = "`flowtract-fixture.raw.orders`"
+    statements = {
+        "analysed": f"SELECT STRING_AGG('canaryliteral') AS canarycolumn, LOWER('x') AS l /* canarycomment */ FROM {source} GROUP BY customer_id ORDER BY 1 LIMIT 3",
+        "not analysed": f"SELECT canarycolumn, 'canaryliteral' AS x -- canarycomment\nFROM (SELECT canaryfn(order_id) AS canarycolumn FROM {source}), ML.PREDICT(MODEL `flowtract-fixture.raw.canarymodel`, (SELECT * FROM {source}))",
+    }
+    with tempfile.TemporaryDirectory() as tmp:
+        file = Path(tmp) / "compile.json"
+        # three operands of AND behind another obstacle: only the registry knows that this signature has no meaning
+        target["query"] = f"SELECT COUNT(*) AS n FROM {source} WHERE NOT is_cancelled AND order_id = 1 AND 0 < amount_cents"
+        file.write_text(json.dumps(compiled), encoding="utf-8")
+        node = next(n for n in json.loads(delivered(["--framework", "dataform", *AXES, "--compiled", file, "--metadata", metadata, "--target", "flowtract-fixture.mart.valid_orders", "--format", "json"], "three operands"))["nodes"] if n["name"].endswith(".valid_orders"))
+        check({"construct aggregate_scan", "operator count_star", "operator and"} <= {x["feature"] for x in node["obstacles"]}, f"three operands: {[x['feature'] for x in node['obstacles']]}")
+        for what, sql in statements.items():
+            target["query"] = sql
+            file.write_text(json.dumps(compiled), encoding="utf-8")
+            o = ["--framework", "dataform", *AXES, "--compiled", file, "--metadata", metadata, "--target", "flowtract-fixture.mart.valid_orders"]
+            full = delivered([*o, "--format", "json"], what)
+            check(any(p in full for p in planted), f"{what}: none of the planted texts is in the full diagnosis")
+            node = next(n for n in json.loads(full)["nodes"] if n["name"].endswith(".valid_orders"))
+            print(f"  {what}: {[x['feature'] for x in node['obstacles']]}")
+            check(len({x["feature"] for x in node["obstacles"]}) >= 2, f"{what}: fewer than two obstacles")
+            for form in ("counts", "presence"):
+                for f in ("json", "human"):
+                    s = delivered([*o, "--summary", form, "--format", f], f"{what}, summary {form}")
+                    hits = [p for p in [*planted, "flowtract-fixture", "valid_orders", "order_id", tmp] if p.lower() in s.lower()]
+                    check(not hits, f"{what}, summary {form} {f}: {hits}")
+                    if form == "presence" and f == "json":
+                        check(not re.search(r"[:\[,]\s*\d", s), f"{what}: a number in the summary without counts")
+
+        print("== ends that are no diagnosis")
+        base = projects["dataform"][0]
+        broken = Path(tmp) / "broken.json"
+        broken.write_text("[", encoding="utf-8")
+        for what, o, want in (
+            ("no --compiled", base[:6], 2),
+            ("an unknown form of summary", [*base, "--summary", "all"], 2),
+            ("an unknown target", [*base, "--target", "a.b.c"], 3),
+            ("a missing artifact", [*base[:6], "--compiled", Path(tmp) / "none.json"], 3),
+            ("metadata that is no JSON", [*base, "--metadata", broken], 3),
+            ("a missing metadata file", [*base, "--metadata", Path(tmp) / "none.json"], 3),
+            ("a time limit that is reached", [*base, "--time-limit", "1"], None),
+        ):
+            code, out, err = product.run("assess", o)
+            if want is None:
+                check(code == 5 or (code == 0 and out), f"{what}: {code}")
+                want = code
+            check(code == want and (code == 0 or (out == "" and err != "")), f"{what}: exit code {code}, wanted {want}: {err[:200]}")
+
+    print("== connections")
+    looks, seen, most = 0, [], 0
+    for _ in range(10):  # a run is short: several runs, until it was looked at often enough
+        child = subprocess.Popen(product.command("assess", [*projects["dbt"][0], "--metadata", metadata]), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        drain = threading.Thread(target=child.communicate)
+        drain.start()
+        while drain.is_alive():
+            pids = family(child.pid)
+            found = sockets_of(pids)
+            if found is not None and drain.is_alive():
+                looks, seen, most = looks + 1, seen + found, max(most, len(pids))
+            time.sleep(0.05)
+        drain.join()
+        if looks >= 5 or (os.name != "nt" and not Path("/proc/self/fd").is_dir()):
+            break
+    if looks:
+        check(not seen, f"a network connection during the run: {seen[:3]}")
+        check(most >= 2, "the diagnosis program was not among the processes looked at")
+    print(f"  looked {looks} times, {len(seen)} connections" if looks else "  not looked at on this system")
+
+    print(f"{CHECKS} checks, {len(FAILURES)} failed")
+    return 1 if FAILURES else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

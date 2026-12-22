@@ -1,0 +1,145 @@
+schema: flowtract-assess-summary/1
+message: SUMMARY OF A DIAGNOSIS; NOTHING WAS VERIFIED. "within the technical range" means that the conversion into the formal model delivers; it does not mean that a requirement can be proved.
+decision: This summary is built from a fixed vocabulary and numbers only: no SQL, name, literal, comment, path or message can be in it. Whether it may leave your organisation is decided by you, not by Flowtract.
+verification: none
+framework: dbt
+features:
+  - statement rejected by the analyzer
+      class: cannot be determined
+      blocking: true
+  - declared dependencies and SQL disagree
+      class: cannot be determined
+      blocking: true
+  - kind of node without a formal meaning
+      class: unsupported feature
+      blocking: true
+  - incremental update
+      class: unsupported feature
+      blocking: true
+  - update method without a formal meaning
+      class: unsupported feature
+      blocking: true
+  - construct aggregate_function_call
+      inSql: an aggregate function
+      blocking: false
+  - construct aggregate_scan
+      inSql: GROUP BY, DISTINCT or an aggregate function
+      class: unsupported feature
+      blocking: true
+  - construct join_scan
+      inSql: JOIN, or several tables in FROM
+      class: unsupported feature
+      blocking: true
+  - construct subquery_expr
+      inSql: a subquery in an expression (IN, EXISTS, a scalar subquery)
+      class: unsupported feature
+      blocking: true
+  - construct with_ref_scan
+      inSql: a reference to a WITH table
+      class: unsupported feature
+      blocking: true
+  - construct with_scan
+      inSql: WITH (a common table expression)
+      class: unsupported feature
+      blocking: true
+  - function CURRENT_TIMESTAMP
+      class: unsupported feature
+      blocking: true
+  - function DATE
+      class: unsupported feature
+      blocking: true
+  - function MAX
+      class: unsupported feature
+      blocking: true
+  - function SUM
+      class: unsupported feature
+      blocking: true
+  - function TIMESTAMP_SUB
+      class: unsupported feature
+      blocking: true
+  - operator and
+      inSql: AND
+      class: unsupported feature
+      blocking: true
+  - operator not
+      inSql: NOT
+      blocking: false
+  - operator equal
+      inSql: =
+      blocking: false
+  - operator less
+      inSql: <
+      blocking: false
+  - operator greater
+      inSql: >
+      class: unsupported feature
+      blocking: true
+  - operator greater_or_equal
+      inSql: >=
+      class: unsupported feature
+      blocking: true
+  - operator count_star
+      inSql: COUNT(*)
+      class: unsupported feature
+      blocking: true
+  - type BOOL
+      blocking: false
+  - type INT64
+      blocking: false
+  - type STRING
+      class: unsupported feature
+      blocking: true
+  - type DATE
+      class: unsupported feature
+      blocking: true
+  - type TIMESTAMP
+      class: unsupported feature
+      blocking: true
+  - setting extra_ctes
+      class: unsupported feature
+      blocking: true
+  - setting config.batch_size
+      class: unsupported feature
+      blocking: true
+  - setting config.begin
+      class: unsupported feature
+      blocking: true
+  - setting config.pre-hook
+      class: unsupported feature
+      blocking: true
+  - setting config.post-hook
+      class: unsupported feature
+      blocking: true
+  - setting config.on_schema_change
+      class: unsupported feature
+      blocking: true
+  - setting config.event_time
+      class: unsupported feature
+      blocking: true
+  - setting config.partition_by
+      class: unsupported feature
+      blocking: true
+  - setting config.cluster_by
+      class: unsupported feature
+      blocking: true
+  - setting config.require_partition_filter
+      class: unsupported feature
+      blocking: true
+  - setting config.incremental_predicates
+      class: unsupported feature
+      blocking: true
+  - setting config.merge_update_columns
+      class: unsupported feature
+      blocking: true
+  - setting config.full_refresh
+      class: unsupported feature
+      blocking: true
+  - function defined by a user
+      class: additional definition needed
+      blocking: true
+  - another type
+      class: unsupported feature
+      blocking: true
+  - another setting
+      class: unsupported feature
+      blocking: true

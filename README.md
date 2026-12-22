@@ -652,6 +652,12 @@ commands that write and update a user's Lean project (`flowtract init`,
   standard input and prints its answer. It writes no file, runs neither Dataform nor
   dbt, loads no Lean code of a project and opens no connection. See
   [Reading compiled artifacts](#reading-compiled-dataform-and-dbt-artifacts).
+- `flowtract assess` reads the artifact files as `read` does and the file `--metadata` names,
+  runs the analyzer module that is built into the executable, starts the translator
+  (`flowtract-translate`), which decides everything, and prints the diagnosis. It writes no
+  file and connects to nothing. Only with `--project` does it have `lake` build the modules
+  that declare the schemas, exactly as `translate` does (next item). See
+  [Is my pipeline within the range?](#is-my-pipeline-within-the-range).
 - `flowtract translate` reads the artifact files as `read` does, **has `lake` build the
   modules that declare the schemas in Flowtract's build area `<project>/.flowtract`** — which
   executes the project's lakefile and Lean code with your rights, without a sandbox, as
@@ -834,6 +840,7 @@ built, what it does not guarantee, and what was run on which system, is
 | `check` | Checks a requirement draft or proof evidence without deciding a verification. | implemented (`--artifact requirement`, `--artifact proof`); exit code 0 means no problem was found, never a verification; a confirmed counterexample is listed apart from defects of the evidence |
 | `verify` | Requirement verification of one final table. | implemented for the closures and the SQL fragment `translate` supports; proofs and counterexample candidates are checked by the Lean kernel |
 | `read` | Reads the compiled artifacts of Dataform or dbt and reports what was read. Analyses no SQL and verifies nothing. | implemented (no memory limit on macOS) |
+| `assess` | Diagnoses how far a compiled project, or one target with its dependency closure, lies within the supported range, before any requirement or proof exists: nodes, features used, every obstacle found, missing information. Verifies nothing. | implemented (no memory limit on macOS) |
 | `translate` | Converts the compiled SQL of one target and of its dependency closure into the formal model, using the schemas declared in the Lean project. Generates no proof goal and verifies nothing. | implemented for closures of tables and logical views (views restricted, see below) and a small fragment of GoogleSQL (no memory limit on macOS) |
 | `docs` | Catalog data of one project. Starts the model generator, which loads the project's compiled Lean modules (see [Trust boundary](#trust-boundary-of-running-flowtract)). | implemented without `--project` and `--target`; `--framework`, `--dialect`, `--engine` and `--compiled…` are taken together with `--results` (no memory limit on macOS) |
 | `docs-site` | Assembles catalog data into one self-contained page. Runs no Lean code. | implemented |
@@ -1041,6 +1048,31 @@ apply:
 Dataform and as a dbt project, no real data), the artifacts the official command lines
 wrote for them, and a list of altered artifacts for the negative cases
 (`testdata/shop/README.md`).
+
+## Is my pipeline within the range?
+
+`flowtract assess` answers this before anything is formalized. It needs the compiled
+artifacts and no Lean project; schemas of the external input tables, from a file of metadata
+you obtained yourself, make the answer much more complete.
+
+```sh
+flowtract assess --framework dataform --dialect googlesql --engine bigquery \
+  --compiled testdata/shop/artifacts/real/dataform/compile.json \
+  --metadata testdata/shop/artifacts/assess/metadata.json
+```
+
+It lists the final tables, the nodes with the features they use, and everything it found that
+stands in the way, in four classes: within the technical range, additional definition needed
+(a function whose meaning has to be stated from outside), unsupported feature, cannot be
+determined. All but the first can hold together. "Within the technical range" is not a
+judgement of its own: it is the conversion of `translate`, carried out. It does **not** say that
+a requirement can be proved. Exit code 0 means that a diagnosis was delivered.
+
+The full output names your tables and quotes messages about your SQL. `--summary counts` and
+`--summary presence` print a summary made from a fixed vocabulary (and, for `counts`, numbers)
+only; whether it may leave your organisation is your decision. The guide, in Japanese, is
+`docs/assess-guide.md`; outputs for the two fictional projects are in
+`testdata/shop/artifacts/assess`.
 
 ## Translating compiled SQL into the formal model
 
@@ -1506,6 +1538,11 @@ python scripts/check_translate.py target/release/flowtract-dev \
   formal/.lake/build/bin/flowtract-translate formal/.lake/build/bin/flowtract-model \
   <analyzer bundle dir> testdata/shop
 
+#    and the diagnosis, compared with `translate` for every table of both projects
+python scripts/check_assess.py target/release/flowtract-dev \
+  formal/.lake/build/bin/flowtract-translate formal/.lake/build/bin/flowtract-model \
+  testdata/shop
+
 # 8. check verify, check and instruct on the fictional projects
 #    (the commands build copies of the fixture projects, and the fixture projects
 #    themselves, into their build areas `.flowtract`; the build directories `.lake/build`
@@ -1685,11 +1722,12 @@ dataform-project/
 | `testdata/shop` | Fictional Dataform and dbt projects for the verification engine, with the artifacts the official command lines wrote, a list of altered artifacts, and in each project a Lean project with the requirement system, the generated goals and the proofs of `mart.valid_orders` and small test systems for the checks (one with a committed counterexample); `mathlib-example` is a Lean project that uses Mathlib. No real data. |
 | `scripts/check_catalog.py` | Checks a generated page against its data. |
 | `scripts/check_read.py` | Checks `flowtract read` on `testdata/shop` (what no proof covers). |
+| `scripts/check_assess.py` | Checks `flowtract assess` on `testdata/shop` (what no proof covers). |
 | `scripts/check_translate.py` | Checks `flowtract translate` on `testdata/shop` (what no proof covers). |
 | `scripts/check_verify.py` | Checks `flowtract verify`, `check` and `instruct` on `testdata/shop`, with the cases that must not be established (what no proof covers). |
 | `scripts/check_counterexample.py` | Checks the checking of counterexamples by `flowtract verify` on `testdata/shop`: confirmed counterexamples and candidates that must not be confirmed (what no proof covers). |
 | `scripts/check_verify_mathlib.py` | Checks `flowtract verify` on the example project that uses Mathlib (`testdata/shop/mathlib-example`); needs Mathlib fetched beforehand. |
-| `docs/verify-guide.md`, `docs/translate-guide.md` | User guides of the verification commands and of `translate` (Japanese). |
+| `docs/verify-guide.md`, `docs/translate-guide.md`, `docs/assess-guide.md` | User guides of the verification commands, of `translate` and of `assess` (Japanese). |
 | `docs/` | Requirements (`requirements.md`), the current plan (`completion-plan.md`), design notes, how the present product does it (`implementation-notes.md`, English), the feedback guide (`feedback-guide.md`) and approval records, mostly in Japanese. Earlier records are in the Git history. |
 | `.github/ISSUE_TEMPLATE/` | Issue templates: bug report, feature request, usability feedback. |
 | `.github/workflows/catalog.yml` | Builds, checks and delivers the catalog page; also builds the artifact reader and runs `scripts/check_read.py`. |

@@ -32,7 +32,7 @@ def notes : List String :=
       Basis.text .syntaxOnly ++ ".",
     "A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Further obstacles of such a statement cannot be seen.",
     "Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.",
-    "Tests and assertions create no table; their SQL is not analysed.",
+    "Tests and assertions create no table; their SQL is not analysed. The code of a Python model is no SQL and is not looked at.",
     "The final tables are the tables and views no other table or view of the project declares as a dependency; whether they are the ones that matter is for the people who own the pipeline." ]
 
 def frameworkName : Cli.Framework → String
@@ -54,7 +54,7 @@ def modeName : Schema.Mode → String
   | .repeated => "REPEATED"
 
 def columnJson (c : Schema.Column) : Json :=
-  .obj [("name", .str c.name), ("type", .str c.type.name), ("mode", .str modeName c.mode)]
+  .obj [("name", .str c.name), ("type", .str c.type.name), ("mode", .str (modeName c.mode))]
 
 def nodeJson (r : NodeReport) : Json :=
   .obj [("name", .str r.name), ("kind", .str r.kind), ("sort", .str r.sort.name),

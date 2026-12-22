@@ -45,14 +45,14 @@ def assessInput (j : Lean.Json) : Except String Assess.Input := do
          bundle := ← bundleIn (← Reader.field j "bundle")
          descriptor := ← unhex "the descriptor set" (← Reader.strField j "descriptor") }
 
-def assessNeed (requests : List Request) : Lean.Json :=
+def assessNeed (requests : List Translate.Request) : Lean.Json :=
   Lean.Json.mkObj
     [ ("schema", "flowtract-assess-step/1"), ("kind", "need"),
       ("requests", .arr (requests.map fun r => Lean.Json.mkObj
         [("id", .str r.id), ("entry", .str r.entry.name), ("payload", .str (hex r.payload))]).toArray) ]
 
 def assessFinal (f : Final) : Lean.Json :=
-  Lean.Json.mkObj ([("schema", "flowtract-assess-step/1"), ("kind", "final")] ++ finalMembers f)
+  Lean.Json.mkObj (("schema", "flowtract-assess-step/1") :: ("kind", "final") :: finalMembers f)
 
 def assessResponses (line : String) : Except String (List Response) := do
   let j ← parseStrict "the answers" line.toUTF8

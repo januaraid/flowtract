@@ -457,8 +457,8 @@ def main():
     examples(stage, a.require_git, a.tag)
     # the Agent Skill: a thin list of steps over `flowtract describe` and `flowtract instruct`
     copy(ROOT / "skills" / "flowtract" / "SKILL.md", stage / "skills" / "flowtract" / "SKILL.md")
-    # the two user guides the instructions of `flowtract instruct` point to
-    for guide in ("verify-guide.md", "translate-guide.md"):
+    # the user guides: the two the instructions of `flowtract instruct` point to, and that of `flowtract assess`
+    for guide in ("verify-guide.md", "translate-guide.md", "assess-guide.md"):
         copy(ROOT / "docs" / guide, stage / "docs" / guide)
     said = version_file(stage, a.tag, version, a.commit, name, triple, prefix, a.analyzer_identity)
     readme = (ROOT / "distribution" / "README.txt").read_text(encoding="utf-8")

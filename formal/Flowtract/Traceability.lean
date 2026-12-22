@@ -52,6 +52,7 @@ import Flowtract.Verify.UpdateCounterexample
 import Flowtract.Verify.Render
 import Flowtract.Examples.Dml
 import Flowtract.Describe.Check
+import Flowtract.Assess.Render
 
 /-!
 # Flowtract.Traceability — requirements, their conditions and the propositions that state them
@@ -3983,6 +3984,106 @@ def requirements : List Entry := [
               how := "scripts/check_viewer.py が、カタログのページの写しを操作して確かめる（有限回の確認である）。プロジェクトの一覧は広い窓と狭い窓で、どの画面からも一覧に戻れることは広い窓で見る" }]
           notFormal := "画面の操作についての条件で、形式仕様には、画面の配置と操作を述べる定義が無い。" },
         statements := [] }],
-    theorems := [] }]
+    theorems := [] },
+  { id := "REQ-52",
+    title := "要件も証明も書く前に、コンパイル済みのプロジェクトのどこまでが対応範囲にあり、何が妨げになっているかを、変換の実際の結果に基づいて、妨げを隠さずに診断できる",
+    category := "入力と対応範囲",
+    shape := .several,
+    purpose := "対応範囲に入らないパイプラインについて要件を形式化すると、最後に検証できないと分かり、手間が無駄になる。最初に見つかった 1 つの妨げだけを知らされても、それを除けば検証できるのか、次の妨げがあるのかは分からない。また、どの機能への対応を先に進めるべきかは、実際のプロジェクトで何が妨げになっているかを、パイプラインの中身を明かさずに集計できなければ決められない。",
+    description := {
+      summary := "コマンド assess が渡す診断。1 つの対象とその依存閉包、またはプロジェクトの全体について、ノード、依存、使っている機能、妨げ、足りない情報を挙げ、対象ごとに区分を示す。"
+      scope := [.list [
+        "Dataform と dbt のコンパイル成果物だけから始める。要件、証明、BigQuery への接続は要らない。外部入力テーブルのスキーマは、Lean の宣言か、テーブルのメタデータのファイルがあれば使う。",
+        "区分は 4 つで、「範囲内」（変換が渡される）、「追加の定義が必要」（意味を外から与える必要がある関数）、「未対応の機能」、「判定できない」（情報が足りないか、解析できない）である。「範囲内」のほかは、同時にいくつも当てはまりうる。"]]
+      outOfScope := [.list [
+        "要件が証明できるかどうか。範囲内であることは、変換ができることだけを意味し、検証の成立を意味しない。",
+        "集計を組織の外へ出してよいかどうか。決めるのは利用者である。",
+        "対応していない機能の代わりの書き方の提案。"]]
+      limits := [.list [
+        "解析器が受け付けない文は、字面から分かることだけを挙げる。その文が誤りなのか、スキーマが実際と違うのか、この解析器が知らない機能なのかは、区別できない。",
+        "妨げを除いたあとに、別の妨げが見つかることはある。とくに、解析できなかった文と、上流の列が分からない文がそうである。",
+        "増分更新のテーブルと、それを上流に持つ対象は、いまはどれも「範囲内」にならない（REQ-32）。"]]
+      trust := [.list [
+        "成果物の読み取り（REQ-05）、解析器、変換（REQ-07）が置く信頼境界は、診断にもそのまま当てはまる。",
+        "Rust のシェルが、解析器の答えと診断の出力を、変えずに運ぶこと。"]] },
+    guarantees := [
+      { title := "「範囲内」と診断した対象は、translate が実際に変換を渡す対象である",
+        description := {
+          summary := "診断は、対応している機能の別の一覧で判断しない。translate と同じ変換を実際に行い、渡されたときだけ「範囲内」とする。translate が断る対象を「範囲内」と示すことは無い。"
+          scene := some {
+            who := "形式検証の導入を検討しているデータ開発者"
+            situation := "診断で「範囲内」と出たテーブルについて、要件を書き始めようとしている"
+            wants := "書き終えてから「対応していない SQL だった」と言われない" }
+          technical := "命題は、同じ成果物、同じスキーマ、この実行で得た解析器の答えを使った translate についてのものである。1 つのプロジェクトの多くの対象を診断するために、共通の部分を 1 回だけ計算する変換を使う。それが translate の変換と等しいことも証明している。"
+          limits := "メタデータのファイルで与えたスキーマは、translate と verify では使えない。同じ列を Lean で宣言してから使う。" },
+        statements := [``Flowtract.Assess.result_inRange_translates, ``Flowtract.Assess.attempt_eq] },
+      { title := "妨げが 1 つでもある対象は「範囲内」にならず、見つけた妨げの区分はどれも表示される",
+        description := {
+          summary := "依存閉包の中のどのノードの妨げも、対象の区分に現れる。1 つの妨げがほかの妨げを隠さない。"
+          scene := some {
+            who := "対応範囲に入るように SQL を直そうとしている開発者"
+            situation := "あるテーブルに、対応していない関数と、スキーマの分からない入力の両方がある"
+            wants := "直すべきことと、調べるべきことの両方を、1 回の診断で知る" } },
+        statements := [``Flowtract.Assess.inRange_iff, ``Flowtract.Assess.obstacle_class_listed, ``Flowtract.Assess.below_listed] },
+      { title := "変換が断る理由は、診断が挙げる妨げの中に必ずあり、解析できた文では、独立に見つけられるほかの妨げも挙げる",
+        description := {
+          summary := "変換は最初の理由で止まる。診断は解析の結果の全体を調べ、変換と同じ規則で、ほかの理由も集める。"
+          scene := some {
+            who := "GoogleSQL への対応の優先順位を決める人"
+            situation := "ある問い合わせは、結合と集約と文字列の関数を同時に使っている"
+            wants := "結合に対応しただけで検証できるようになるのか、ほかにも必要なのかを知る" }
+          confirm := [
+            { what := "1 つの文に 2 つ以上の未対応の機能があるとき、それぞれが挙がること"
+              how := "scripts/check_assess.py が、testdata/shop の成果物で確かめる（有限回の確認である）" }]
+          limits := "命題が述べるのは、変換が最初に断る理由が必ず入ることである。ほかの妨げを漏れなく挙げることは、証明していない。漏れても、対象が「範囲内」になることは無い。" },
+        statements := [``Flowtract.Assess.Walk.refusals_first] },
+      { title := "渡された診断には、診断の対象にしたノードがすべて現れる",
+        description := {
+          summary := "解析できなかったノードも、理由とともに載る。黙って抜けるノードは無い。"
+          scene := some {
+            who := "数百のテーブルを持つプロジェクトの担当者"
+            situation := "診断の件数を見て、導入の範囲を見積もっている"
+            wants := "数えられていないテーブルが無いと分かったうえで、件数を使う" } },
+        statements := [``Flowtract.Assess.all_nodes_reported] },
+      { title := "集計には、決まった語彙と件数のほかは何も入らない",
+        description := {
+          summary := "SQL、プロジェクトやテーブルや列の名前、利用者が定義した関数やモデルの名前、リテラル、コメント、パス、解析器のメッセージは、あとから消すのではなく、初めから入りようがない。集計の値の型に、文字を入れる場所が無い。"
+          scene := some {
+            who := "実務のプロジェクトを診断した担当者"
+            situation := "どの機能が妨げになっているかを Flowtract の開発者に伝えたいが、テーブルの名前も SQL も見せられない"
+            wants := "何が載りうるかを 1 つの一覧で確かめてから、組織の規則に従って、渡すかどうかを決める" }
+          technical := "語彙は、公開されている GoogleSQL の関数、構文、型の名前と、Flowtract の決まった文である。一覧に無い関数は、名前を出さずに「その他」として数える。"
+          limits := "件数と、使っている機能の種類は載る。それが秘密に当たるかどうかは、Flowtract には判断できない。診断が失敗して終わったときのメッセージは集計ではなく、名前を含みうる。" },
+        statements := [``Flowtract.Assess.toJson_fixed, ``Flowtract.Assess.deliver_summary] },
+      { title := "有無だけの集計には、件数が 1 つも入らない",
+        description := {
+          summary := "--summary presence は、どの機能が使われ、どれが妨げになっているかだけを示す。"
+          scene := some {
+            who := "プロジェクトの規模を外に知らせたくない担当者"
+            situation := "件数から、テーブルの数や業務の大きさが推し量られることを心配している"
+            wants := "使っている機能の種類だけを伝える" } },
+        statements := [``Flowtract.Assess.presence_countFree] },
+      { title := "診断を渡した実行は、範囲外のものがあっても終了コード 0 で終わり、ファイルを書かず、何も検証していないと述べる",
+        description := {
+          summary := "終了コード 0 は、診断を渡したことだけを表す。"
+          scene := some {
+            who := "診断を CI で定期的に動かす開発者"
+            situation := "未対応の機能を使うテーブルが増えたり減ったりする"
+            wants := "診断そのものが失敗したときだけ、実行が失敗になるようにする" }
+          limits := "--project を指定したときは、診断を始める前に、スキーマの宣言をそのプロジェクトのビルド領域でビルドする（REQ-19）。命題が述べるのは、診断が渡す出力についてである。" },
+        statements := [``Flowtract.Assess.deliver_exit] },
+      { title := "診断は、外部と通信しない",
+        description := {
+          summary := "コンパイル済みの成果物と、指定されたファイルだけから診断する。"
+          scene := some {
+            who := "業務の SQL を外に出せない組織の担当者"
+            situation := "ネットワークを遮断した環境で診断を動かそうとしている"
+            wants := "接続が無くても同じ結果が得られ、SQL がどこにも送られないと分かる" }
+          confirm := [
+            { what := "診断のあいだに、起動したどのプログラムも、ネットワークの接続を持たないこと"
+              how := "scripts/check_assess.py が、実行中のプログラムの接続を調べる（有限回の確認である）。--project を指定し、Lean のツールチェーンが入っていないときは、その取得のために elan が起動する。これは環境の準備で、診断には含まれない" }]
+          notFormal := "通信をしないことは、製品のシェルと、起動するプログラムの作りについての条件である。起動するプログラムの一覧は REQ-30、通信の規則は REQ-20 が述べる。" },
+        statements := [] }],
+    theorems := [``Flowtract.Assess.inRange_translates, ``Flowtract.Assess.classesOf_ne_nil] }]
 
 end Flowtract.Traceability

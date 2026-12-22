@@ -219,10 +219,11 @@ structure Project where
   nodeMetadata : Std.HashMap String Schema.Table
   graph : Dependency.Graph
 
-/-- 意味: ノードのクエリ（どのクエリかと SQL）。テストのクエリは、テーブルを作らないので含めない。全件
+/-- 意味: ノードのクエリ（どのクエリかと SQL）。テストのクエリは、テーブルを作らないので含めない。
+Python のモデルのコードは、SQL ではないので含めない。全件
 更新のクエリは、作成のクエリと同じなら含めない。 -/
 def partsOf (n : RawNode) : List (Part × String) :=
-  if NodeSort.of n.kind = .test then [] else
+  if NodeSort.of n.kind = .test || NodeSort.of n.kind = .pythonModel then [] else
     (n.compiledSql.map (Part.create, ·)).toList ++
       ((n.incremental.bind (·.query)).map (Part.incremental, ·)).toList ++
       (((n.incremental.bind (·.refresh)).filter fun s => n.compiledSql ≠ some s).map (Part.fullRefresh, ·)).toList
@@ -276,15 +277,38 @@ def answer (p : Project) (pool : Pool) (node id : String) (entry : GoogleSql.Ana
   | none => .ok none
   | some reply => Translate.answerOf p.descriptors [⟨id, reply⟩] node ⟨id, entry, ByteArray.empty⟩
 
+/-- Whether the product has no rule for a feature that was found in the words of a query. The
+answer comes from the rules themselves: a scan and an expression of that kind are given to
+`scanRule` and `exprRule`, a function is looked up in the table of built-in functions.
+
+意味: 字面から見つけたものに、変換の規則が無いか。構文は、その種類の走査と式を読み取りの規則に当てて
+確かめ、関数と演算子は、意味を定めている組み込み関数の表を引く。型の変換（`cast`）は、解析器が取り除く
+ことがあるので、無いとは言わない。型と、解析器の木に現れない書き方についても言わない。 -/
+def withoutRule (f : Feature) : Bool :=
+  match f with
+  | .construct w =>
+    let refuses (rule : Proto.Msg → Bool) (type : String) : Bool :=
+      ["_node", "_base_node"].all fun e => rule (.mk type [("resolved_" ++ w.text ++ e, [.msg (.mk "" [])])])
+    w.text != "cast" && constructNames.contains w.text &&
+      refuses (fun m => match (GoogleSql.Resolved.scanRule 1).parse m with | .error (.node _ _) => true | _ => false)
+        GoogleSql.Resolved.anyScanT &&
+      refuses (fun m => match (GoogleSql.Resolved.exprRule [] 1).parse m with | .error (.node _ _) => true | _ => false)
+        GoogleSql.Resolved.anyExprT
+  | .function _ | .operator _ | .otherFunction =>
+    !GoogleSql.Resolved.builtins.any fun b => Feature.ofAnalyzerFunction b.name == f
+  | _ => false
+
 /-- 意味: 解析できなかったクエリの診断。字面から分かることと、解析できない理由 `why`。字面に、意味を
-外から与える必要のある関数があれば、それも妨げとして挙げる。 -/
+外から与える必要のある関数か、変換の規則の無い構文・関数があれば、それも妨げとして挙げる。 -/
 def unanalysed (part : Part) (sql : String) (reads : List String) (why : List Obstacle) : PartReport :=
   let used := Tokens.features sql
-  let external := (used.filter fun f =>
-      f.cls == .additionalDefinition && !why.any (·.feature == f)).map fun f =>
-    (⟨f, some part, .syntaxOnly, "a function whose meaning has to be given from outside, by an external contract"⟩ :
-      Obstacle)
-  { part, used, basis := .syntaxOnly, reads, obstacles := why ++ external, converted := false, columns := none }
+  let seen := (used.filter fun f => !why.any (·.feature == f)).filterMap fun f =>
+    let found (detail : String) : Option Obstacle := some ⟨f, some part, .syntaxOnly, detail⟩
+    if f.cls == .additionalDefinition then
+      found "a function whose meaning has to be given from outside, by an external contract"
+    else if withoutRule f then found "in the words of the SQL; no rule exists for it"
+    else none
+  { part, used, basis := .syntaxOnly, reads, obstacles := why ++ seen, converted := false, columns := none }
 
 /-- The name in a message of the analyzer that says that a function is not found:
 `Function not found: <name> [at l:c]`, `Table-valued function not found: <name> [at l:c]`.
@@ -325,7 +349,10 @@ def analysed (part : Part) (node : String) (tables : List Schema.Table) (reads :
     { part, used, basis := .analysis, reads, obstacles := [], converted := true
       columns := some (Translate.internalTable node cols) }
   | .error stop =>
-    let obstacles :=
+    let output := (Walk.outputRefusals m).map fun e =>
+      (⟨ofReadRefusal e, some part, .analysis, "the statement outputs a column of this type, which has no value semantics"⟩ :
+        Obstacle)
+    let found :=
       match Walk.refusals m, GoogleSql.Resolved.read m with
       | [], .ok r =>
         match GoogleSql.Resolved.convert tables r with
@@ -333,6 +360,7 @@ def analysed (part : Part) (node : String) (tables : List Schema.Table) (reads :
         | .ok _ => [ofStop (some part) stop]
       | [], .error e => [⟨ofReadRefusal e, some part, .analysis, e.describe⟩]
       | es, _ => es.map fun e => ⟨ofReadRefusal e, some part, .analysis, e.describe⟩
+    let obstacles := found ++ output.filter fun o => !found.any (·.feature == o.feature)
     { part, used, basis := .analysis, reads, obstacles, converted := false, columns := raw }
 
 /-- What is known about a table a query reads. -/

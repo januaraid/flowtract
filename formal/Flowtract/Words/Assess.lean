@@ -1,0 +1,103 @@
+import Flowtract.Words
+import Flowtract.Words.EngineArtifact
+import Flowtract.Assess.Render
+
+/-! # Flowtract.Words.Assess — words for `flowtract assess`
+
+Written after reading the definitions of `Flowtract.Assess`. -/
+
+namespace Flowtract.Words
+open Flowtract Flowtract.Assess
+
+section
+variable {sha : ByteArray → String}
+
+reading_noun asClass : "診断の区分"
+  note "範囲内、追加の定義が必要、未対応の機能、判定できない、の 4 つ。" := Class
+reading_phrase asInRange : "範囲内" := Class.inRange
+reading_noun asFeature : "機能"
+  note "決まった一覧にある SQL の関数・構文・型、または妨げの種類。一覧に無い名前は「その他」になり、名前を持たない。" := Feature
+reading_phrase asCls (f : Feature) : "{f}が妨げになるときの区分" := f.cls
+reading_noun asObstacle : "妨げ"
+  note "変換が渡されない理由の 1 つ。何についてのものか、どのクエリか、何を根拠に分かったか、説明の文を持つ。" := Obstacle
+reading_phrase asObstacleCls (o : Obstacle) : "{o}の区分" := o.cls
+reading_phrase asClassesOf (c : Bool) (os : List Obstacle) : "変換の成否が{c}で、妨げが{os}のときに示す区分の一覧"
+  note "妨げが無く変換できたときは「範囲内」だけ。それ以外は、妨げの区分をすべて。" := classesOf c os
+reading_noun asBase : "診断の始まりで決まったもの"
+  note "受け付けたコマンドライン、読み取った成果物、使うスキーマ、診断するノード。" := Base sha
+reading_phrase asBaseNodes (b : Base sha) : "{b}の診断するノードの一覧" := b.nodes
+reading_phrase asBaseTemplate (b : Base sha) : "{b}の、対象によらない translate への引き渡し" := b.template
+reading_phrase asBaseInv (b : Base sha) : "{b}の受け付けたコマンドライン" := b.inv
+reading_phrase asBaseShared (b : Base sha) : "{b}の、対象によらず 1 回だけ計算した部分" := b.shared
+reading_phrase asBaseProject (b : Base sha) : "{b}のプロジェクトの内容" := b.project
+reading_noun asShared : "対象によらず 1 回だけ計算した部分" := Shared
+reading_phrase asSharedOf (sha : ByteArray → String) (i : Translate.StepInput) (a b : Bool) :
+  "引き渡し{i}から、対象によらない部分を 1 回だけ計算したもの（識別値の計算は{sha}、増分更新の結果が与えられたかは{a}、完全再作成の結果が与えられたかは{b}）" := Shared.of sha i a b
+reading_phrase asSharedLook (s : Shared) : "{s}の、名前からノードを引く表" := s.look
+reading_phrase asSharedOrder (s : Shared) : "{s}の、依存の順" := s.order
+reading_phrase asAttempt (sha : ByteArray → String) (s : Shared) (a b : Bool) (j : Translate.StepInput) :
+  "{s}を使って、引き渡し{j}の変換を行った結果（識別値の計算は{sha}、増分更新の結果が与えられたかは{a}、完全再作成の結果が与えられたかは{b}）" := attempt sha s a b j
+reading_phrase asSameProject (i j : Translate.StepInput) : "{i}と{j}は、対象のほかは同じ引き渡しである"
+  note "成果物、スキーマ、解析器、記述子集合が同じであること。対象と、答えの一覧は違ってよい。" := SameProject i j
+reading_noun asProject : "プロジェクトの内容" := Project
+reading_phrase asProjectContent (p : Project) : "{p}の、成果物から読み取った内容" := p.content
+reading_phrase asClosure (look : String → Option Adapter.RawNode) (order : Option (List String)) (c : Adapter.Content) (t : String) :
+  "{t}の依存閉包（ノードを引く表は{look}、依存の順は{order}、内容は{c}）" := targetClosure look order c t
+reading_noun asNodeReport : "ノードの診断" := NodeReport
+reading_phrase asNodeName (r : NodeReport) : "{r}のノードの名前" := r.name
+reading_phrase asNodeObstacles (r : NodeReport) : "{r}の妨げの一覧" := r.obstacles
+reading_noun asTargetReport : "対象の診断" := TargetReport
+reading_phrase asTargetName (t : TargetReport) : "{t}の対象の名前" := t.name
+reading_phrase asTargetBelow (t : TargetReport) : "{t}の、閉包のノードごとの妨げの一覧" := t.below
+reading_phrase asTargetClasses (t : TargetReport) : "{t}の区分の一覧" := t.classes
+reading_phrase asJudgeOne (b : Base sha) (asked : Std.HashMap String String) (pool : Pool)
+    (reports : Std.HashMap String NodeReport) (final : Bool) (n : Adapter.RawNode) :
+  "{n}を対象とする診断（始まりは{b}、送った要求は{asked}、答えは{pool}、ノードの診断は{reports}、最終のテーブルかは{final}）" := judgeOne b asked pool reports final n
+reading_phrase asTargetInput (b : Base sha) (pool : Pool) (t : String) (C : List String) :
+  "対象{t}についての translate への引き渡し（始まりは{b}、答えは{pool}のうち{C}のノードのもの）" := targetInput b pool t C
+reading_noun asResult : "診断の結果" := Assess.Result
+reading_phrase asResultNodes (r : Assess.Result) : "{r}のノードの診断の一覧" := r.nodes
+reading_phrase asResultTargets (r : Assess.Result) : "{r}の対象の診断の一覧" := r.targets
+reading_noun asState : "ノードの診断の途中の状態" := State
+reading_phrase asResultOf (b : Base sha) (asked : Std.HashMap String String) (pool : Pool) (s : State) :
+  "{s}から作る診断の結果（始まりは{b}、送った要求は{asked}、答えは{pool}）" := result b asked pool s
+reading_noun asSession : "解析器とのやりとりの状態" := Session sha
+reading_noun asTurn : "やりとりの 1 段の答え" := Turn
+reading_phrase asDone (r : Assess.Result) : "診断の結果{r}を渡して終わる" := Turn.done r
+reading_phrase asReachable (b : Base sha) (x : Session sha × Turn) : "{x}は、{b}から始めたやりとりで到達する状態と答えの組である"
+  note "解析器の答えの内容には、何も仮定しない。" := Reachable b x
+reading_noun asSummary : "診断の集計"
+  note "件数と、決まった語彙の値だけからなる。文字を入れる項目が無い。" := Summary
+reading_phrase asSummarise (b : Base sha) (r : Assess.Result) : "{r}の集計（始まりは{b}）" := summarise b r
+reading_noun asDoc : "集計の出力の内容"
+  note "決まった文字、件数、真偽、それらの並びと項目だけからなる。" := Doc
+reading_phrase asSummaryDoc (s : Summary) (f : Cli.SummaryForm) : "{s}を形{f}で出力するときの内容" := s.doc f
+reading_phrase asDocJson (d : Doc) : "{d}の JSON" := d.toJson
+reading_phrase asCountFree (d : Doc) : "{d}に件数が一つも含まれないかどうか" := d.countFree
+reading_phrase asFixedJson (j : Adapter.Json) : "{j}の文字はどれも決まった一覧にあり、数はどれも自然数である"
+  note "一覧は、出力の項目の名前と決まった文、機能の名前、SQL での語、ノードの種類の名前、区分の名前からなり、パイプラインに依らない。" := FixedJson j
+reading_noun asForm : "集計の形"
+  note "件数つき（counts）か、有無だけ（presence）。" := Cli.SummaryForm
+reading_phrase asPresence : "有無だけの形" := Cli.SummaryForm.presence
+reading_phrase asCounts : "件数つきの形" := Cli.SummaryForm.counts
+reading_phrase asParseSummary (s : String) : "{s}を集計の形として読んだ結果" := Cli.parseSummary s
+reading_phrase asSummaryText (f : Cli.Format) (form : Cli.SummaryForm) (s : Summary) : "{s}を形{form}、書式{f}で書いた文字" := summaryText f form s
+reading_phrase asDeliver (b : Base sha) (r : Assess.Result) : "{r}を渡す実行の終わり（始まりは{b}）" := deliver b r
+reading_phrase asRefusals (m : Proto.Msg) : "{m}について診断が集める、読み取りの拒否の一覧" := Walk.refusals m
+end
+
+reading_names Flowtract.Assess.result_inRange_translates : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "s" => "途中の状態", "t" => "対象の診断", "j" => "引き渡し", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果"
+reading_names Flowtract.Assess.inRange_translates : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "reports" => "ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "C" => "依存閉包", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果"
+reading_names Flowtract.Assess.attempt_eq : "sha" => "SHA-256の計算", "i" => "共通の引き渡し", "j" => "各対象の引き渡し", "wantInc" => "増分更新の結果の有無", "wantFr" => "完全再作成の結果の有無"
+reading_names Flowtract.Assess.inRange_iff : "converted" => "変換の成否", "os" => "妨げの一覧"
+reading_names Flowtract.Assess.obstacle_class_listed : "converted" => "変換の成否", "os" => "妨げの一覧", "o" => "妨げ"
+reading_names Flowtract.Assess.classesOf_ne_nil : "converted" => "変換の成否", "os" => "妨げの一覧"
+reading_names Flowtract.Assess.below_listed : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "reports" => "各ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "C" => "依存閉包", "x" => "閉包のノードの名前", "r" => "そのノードの診断", "o" => "妨げ"
+reading_names Flowtract.Assess.Walk.refusals_first : "m" => "解析器の答えの木", "e" => "最初の拒否"
+reading_names Flowtract.Assess.all_nodes_reported : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "到達した組", "r" => "診断の結果", "n" => "ノード"
+reading_names Flowtract.Assess.toJson_fixed : "d" => "出力の内容"
+reading_names Flowtract.Assess.deliver_summary : "sha" => "SHA-256の計算", "b" => "診断の始まり", "r" => "診断の結果", "form" => "集計の形"
+reading_names Flowtract.Assess.deliver_exit : "sha" => "SHA-256の計算", "b" => "診断の始まり", "r" => "診断の結果"
+reading_names Flowtract.Assess.presence_countFree : "s" => "集計"
+
+end Flowtract.Words

@@ -15,7 +15,8 @@ supported range:
 
 **The refusals may be incomplete.** The rules stop at the first obstacle of the part they
 read. They are therefore applied to the whole statement and again to every scan inside it, and
-every function is looked up on its own; an obstacle in an expression above another obstacle of
+every function, the kind and the type of every expression and the type of every output column is looked up on
+its own; an obstacle in an expression above another obstacle of
 the same scan can still be missing. This loses no verdict: "within the range" comes from the
 conversion, never from an empty list of refusals (`Flowtract.Assess.Sound`).
 -/
@@ -88,8 +89,16 @@ private def addNew {α : Type} [BEq α] (acc : List α) (xs : List α) : List α
 /-- 意味: 文が使っている構文・関数・型。重複は除く。対応しているかどうかは述べない。 -/
 def features (m : Msg) : List Feature := foldMsg (fun acc x => addNew acc (featuresOf x)) m []
 
-/-- 意味: 呼び出し 1 つの関数が、意味を定めている組み込み関数の表（`builtin?`）に無ければ、その
-こと。 -/
+/-- 意味: 呼び出し 1 つの引数の型と結果の型。変換が使う規則で読めるときだけ。 -/
+def signature? (call : Msg) : Option GoogleSql.Signature := do
+  let s ← msgOf call "signature"
+  let result ← (msgOf s "return_type").bind (msgOf · "type")
+  let t ← (GoogleSql.Resolved.sqlTyRule.parse result).toOption
+  let read ← ((GoogleSql.Resolved.signatureRule t).parse s).toOption
+  some ⟨read.1.flatMap GoogleSql.Resolved.RawArg.types, t⟩
+
+/-- 意味: 呼び出し 1 つの関数が、意味を定めている組み込み関数の表（`builtin?`）に無いか、その引数の
+型での意味をレジストリが与えていなければ、そのこと。 -/
 def callRefusal? (m : Msg) : Option ReadRefusal := do
   let f ← msgOf m "function"
   let name ← if f.type = GoogleSql.Resolved.functionRefT then strOf f "name" else none
@@ -97,17 +106,41 @@ def callRefusal? (m : Msg) : Option ReadRefusal := do
     | some [.int i] => i
     | _ => 0
   match GoogleSql.Resolved.builtin? name id with
-  | some _ => none
-  | none => some (.function name id "(the types are shown by flowtract translate)")
+  | some fn => do
+    let s ← signature? m
+    if (GoogleSql.Registry.core.entry ⟨fn, false⟩ s).isSome then none
+    else some (.function name id (GoogleSql.Resolved.showSignature s))
+  | none => some (.function name id (((signature? m).map GoogleSql.Resolved.showSignature).getD
+      "(with types without a rule)"))
 
-/-- 意味: メッセージ 1 つから分かる妨げ。走査なら、変換が使う読み取りの規則を当てた結果の拒否。関数の
-呼び出しなら、組み込み関数の表に無いこと。 -/
+/-- 意味: メッセージ `m` の項目 `field` にある型が、変換が使う型の規則で断られるなら、その拒否。 -/
+def typeRefusal? (m : Msg) (field : String) : Option ReadRefusal := do
+  let t ← msgOf m field
+  match GoogleSql.Resolved.sqlTyRule.parse t with
+  | .ok _ => none
+  | .error e => some e
+
+/-- 意味: 式のメッセージに、変換が使う式の規則を、その式 1 段だけに当てた拒否。式の種類に規則が無い
+こと、型の変換が書かれた定数などが分かる。読める列を渡さずに当てるので、木の不整合という拒否は、
+この当て方が作るもので、除く。 -/
+def exprRefusal? (m : Msg) : Option ReadRefusal :=
+  match (GoogleSql.Resolved.exprRule [] 1).parse m with
+  | .ok _ | .error (.inconsistent _ _) => none
+  -- the common base of aggregate and analytic calls: the scan around it and the function say more
+  | .error (.node _ "resolved_non_scalar_function_call_base_node") => none
+  | .error e => some e
+
+/-- 意味: メッセージ 1 つから分かる妨げ。走査なら、変換が使う読み取りの規則を当てた結果の拒否。式なら、
+その種類に規則が無いことと、その型が値の意味論を持たないこと。関数の呼び出しなら、組み込み関数の表に無いこと。 -/
 def refusalsOf (m : Msg) : List ReadRefusal :=
   (if m.type = GoogleSql.Resolved.anyScanT then
     match (GoogleSql.Resolved.scanRule Proto.maxDepth).parse m with
     | .error e => [e]
     | .ok _ => []
-  else []) ++ (callRefusal? m).toList
+  else []) ++
+    (if m.type = GoogleSql.Resolved.anyExprT then (exprRefusal? m).toList else []) ++
+    (if m.type = GoogleSql.Resolved.exprBaseT then (typeRefusal? m "type").toList else []) ++
+    (callRefusal? m).toList
 
 /-- 意味: 同じことを述べる拒否か。関数の拒否は、名前と番号が同じなら同じとみなす。 -/
 def sameRefusal : ReadRefusal → ReadRefusal → Bool
@@ -122,7 +155,19 @@ def refusals (m : Msg) : List ReadRefusal :=
     (foldMsg (fun acc x => acc ++ refusalsOf x) m []).foldl
       (fun acc r => if acc.any (sameRefusal r) then acc else acc ++ [r]) [e]
 
-/-- 題名: 読み取りの規則が文を断ったなら、その拒否は妨げの一覧の先頭にある -/
+/-- 意味: 文の出力の列のうち、値の意味論が扱わない型のもの（型の規則の拒否）。変換は、そのような列を
+出力する文を断る。 -/
+def outputRefusals (m : Msg) : List ReadRefusal :=
+  (foldMsg (fun acc x =>
+    if x.type = GoogleSql.Resolved.outputColumnT then
+      acc ++ ((msgOf x "column").bind (typeRefusal? · "type")).toList
+    else acc) m []).eraseDups
+
+/-- 題名: 読み取りの規則が文を断ったなら、その拒否は、診断が集める拒否の一覧に入っている
+
+変数:
+* `m` — 解析器が返した木
+* `e` — 変換がその木を断る理由 -/
 theorem refusals_first (m : Msg) (e : ReadRefusal) (h : GoogleSql.Resolved.read m = .error e) :
     e ∈ refusals m := by
   unfold refusals
