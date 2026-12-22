@@ -1191,7 +1191,10 @@ E5-C1 の製品の画面と E5-C2 の製品の画面は、描くものが違う�
 | Windows | `f4ce40c7` | 段階の検査（`verify.sh phase`。leanchecker 83 秒、nanoda 100 秒で 112,327 件の宣言）: 0。`check_translate_corpus`（454 秒）: 0 |
 | Linux（WSL2） | `f4ce40c7` | ビルド、形式仕様の検査（commit）、判断原則、`cargo test`、`check_read`、`check_saved_results`、`check_verify` の一部（`output-columns`、`instruct`、`usage`）: すべて 0 |
 | macOS（arm64 の実機） | `f4ce40c7` | 同上: すべて 0 |
-| GitHub Actions、3 つの OS | この節の最初のコミット | 最後の実行の結果は、終わってから書く |
+| macOS（arm64 の実機） | `a1a4923e` | `check_counterexample`（441 秒）: 0 |
+| Windows | `a1a4923e` と同じ内容 | 段階の検査: 0。カタログの生成、`check_catalog`、`check_viewer`: 0。保存した結果は、見本ごとに予定した状態だった |
+| GitHub Actions、3 つの OS | `a1a4923e` | 「Product checks」（手動の実行 50986634369）: すべて成功。Mathlib の例は Linux だけで動く。`translate` の答えと `verify` の報告は、3 つの OS でバイト単位で同じだった。macOS の反例の検査は、空きのランナーが無く、2 回目で動いた |
+| GitHub Actions、カタログ | `a1a4923e` | 生成、検査、公開: 成功。公開したページを Chrome で開き、一覧の幅、目的ツリー、反例、REQ-51 を見た |
 
 **途中で失敗した検査と、その扱い**
 
