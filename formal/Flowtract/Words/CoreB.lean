@@ -35,8 +35,6 @@ reading_phrase vdLibAssume (l : ReqLib) : "{l}の前提の定義を引く表"
 reading_phrase vdLibAssumeAt (l : ReqLib) (a : String × Digest) : "{l}で引いた前提{a}の定義（無ければ値なし）" := l.assume a
 reading_phrase vdLibAssumeIs (l : ReqLib) (a : String × Digest) (d : Premise) :
     "{l}には前提{a}の定義があり、それは{d}である" := l.assume a = some d
-reading_phrase vdLibReq (l : ReqLib) : "{l}の要件の文の定義を引く表"
-  note "要件の文の識別値から、その定義（対象テーブル名、列の型、条件）を引く。定義の無い識別値には値が無い。" := l.req
 reading_phrase vdLibReqAt (l : ReqLib) (d : Digest) : "{l}で引いた識別値{d}の要件の文（無ければ値なし）" := l.req d
 
 reading_phrase vdAsDenote (E : Elab) (as : AssumptionSet) (w : RunWorld) (db : Database) : "世界{w}と入力{db}は、{E}のもとで前提{as}をすべて満たす"
@@ -196,10 +194,6 @@ reading_phrase vdIdentityOk (c : Checkers) (t : String) (v : VersionIdentity) (o
   identityOk c t v o = true
 reading_phrase vdIdentityOkValue (c : Checkers) (t : String) (v : VersionIdentity) (o : List String) :
     "{c}のもとで、{v}の入力が対象：{t}と並び：{o}について使えるかの判定値" := identityOk c t v o
-reading_phrase vdEnvironmentOk (c : Checkers) (v : VersionIdentity) (o : List String) :
-    "{c}のもとで、{v}の実行環境は依存閉包の並び{o}について対応範囲内と判定される"
-  note "意味論のダイジェストがツールのもので、書き込みが不可分で、方言とエンジンが対応済みで、全ノードが対応する種類であること。依存グラフか実行設定が読めなければ偽。" :=
-  environmentOk c v o = true
 reading_phrase vdEnvironmentOkValue (c : Checkers) (v : VersionIdentity) (o : List String) :
     "{c}のもとで、{v}の実行環境が並び{o}について対応範囲内かの判定値" := environmentOk c v o
 reading_phrase vdTargetSchema (c : Checkers) (v : VersionIdentity) (t : String) :
@@ -315,10 +309,8 @@ reading_phrase vdAboutOfFor (c : Checkers) (r : Flowtract.Request) :
     "{c}のもとで、前提ごとに{r}の対象テーブルに対する区分を決める対応" := aboutOf c r
 
 reading_noun vdUsedAssumption : "受理された証明の使う前提の行" note "前提と、それが対象テーブルに対して何についての前提かの区分。" := UsedAssumption
-reading_phrase vdUsedAssumptionOf (u : UsedAssumption) : "{u}が示す前提" := u.assumption
-reading_phrase vdUsedAssumptionAbout (u : UsedAssumption) : "{u}が示す前提が、対象テーブルの何についての前提か（定義が無ければ値なし）" := u.about
-reading_phrase vdUsedAssumptionMk (a : String × Digest) (b : Option AssumptionAbout) :
-    "前提：{a}と、それが対象テーブルの何についての前提か：{b}からなる、受理された証明が使う前提の項目" := UsedAssumption.mk a b
+reading_phrase vdUsedAssumptionOf (u : UsedAssumption) : "{u}の示す前提" := u.assumption
+reading_phrase vdUsedAssumptionAbout (u : UsedAssumption) : "{u}の示す前提の対象の区分" := u.about
 
 reading_noun vdRunCoverage : "証明が及ぶ実行の範囲"
   note "増分更新の対象テーブルについて、受理された証明が、ある種類の実行（テーブルが無い状態からの実行、またはテーブルが既にある実行）のどこまでに及ぶか。前提の宣言だけから決まる。総合評価ではない。" := RunCoverage
@@ -406,7 +398,6 @@ reading_phrase vdUnusedReasonOf (u : UnusedEvidence) : "{u}が使われなかっ
 reading_phrase vdUnusedDeclared (u : UnusedEvidence) : "{u}が申告した証明目標" := u.declared
 reading_phrase vdUnusedBinding (u : UnusedEvidence) : "{u}が持つ来歴" := u.binding
 reading_phrase vdUnusedArtifact (u : UnusedEvidence) : "{u}が持つ提出物" := u.artifact
-reading_phrase vdUnusedCurrent (u : UnusedEvidence) : "{u}の来歴が今回の実行と一致するかの記録" := u.provenanceCurrent
 reading_phrase vdUnusedMk (k : String × ObligationKind) (x : UnusedReason) (g : Goal) (b : EvidenceBinding) (pc : Bool) (a : Artifact) :
     "命題{k}についての、理由：{x}、申告した目標：{g}、来歴：{b}、来歴の一致：{pc}、提出物：{a}からなる使われなかった証拠の行" :=
   UnusedEvidence.mk k x g b pc a
@@ -443,7 +434,6 @@ reading_phrase vdReportAssumptionRows (x : Report) : "{x}の前提ごとの行�
 reading_phrase vdReportUnformalized (x : Report) : "{x}の未形式化の条件の一覧" := x.unformalized
 reading_phrase vdReportEstablished (x : Report) : "{x}では、並んだ条件がすべて成り立つと記録されている" := x.established = true
 reading_phrase vdReportEstablishedValue (x : Report) : "{x}の条件がすべて成り立つかの判定値" := x.established
-reading_phrase vdReportAspect (x : Report) (a : Aspect) : "{x}で、観点{a}に属する条件がすべて成り立つと記録されている" := x.aspect a = true
 reading_phrase vdReportAspectValue (x : Report) (a : Aspect) : "{x}で観点{a}に属する条件がすべて成り立つかの判定値" := x.aspect a
 reading_phrase vdReportFailed (x : Report) : "{x}で成り立っていない条件の一覧" := x.failed
 reading_phrase vdReportExitReason (x : Report) : "{x}の終了の理由である条件（成立なら値なし）"
@@ -473,6 +463,4 @@ reading_phrase vdObRowCarriesSat (o : ObligationRow) (a : AttemptRow) (S : Assum
 reading_phrase vdObRowConflict (o : ObligationRow) : "{o}の、証明対反例の食い違いの診断（無ければ値なし）"
   note "検査を通った証明と反証の判定の証拠の両方があるときだけ値がある。" := o.conflict
 reading_phrase vdPropSpecKeyFn : "検証対象の命題からその要件IDと種別を求める関数" := PropSpec.key
-reading_phrase vdAsDenoteAt (E : Elab) (as : AssumptionSet) : "入力データが{E}のもとで前提{as}を満たすという条件"
-  note "入力データについて、どの前提にも要件ライブラリの定義があり、その定義が成り立つこと。" := asDenote E as
 end Flowtract.Words

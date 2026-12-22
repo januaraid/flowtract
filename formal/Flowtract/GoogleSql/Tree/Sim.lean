@@ -97,6 +97,7 @@ def Hoist.One (h : Hoist) (ρ : Row) (v : Value) : Prop :=
   match h with
   | .sub k q => ∃ t, q.Doc w db node ρ t ∧ v = (Core.Den.subVal k ⟨t, true, [], [], []⟩).val
   | .call f as => w.Answers node f [] [Core.rowOf (Core.exprsOf w.env ρo.full as) ρ] (.ok [[v]])
+  | .value e => v = valOf w.env ρo ρ e
 
 def Hoists : List Hoist → Row → Row → Prop
   | [], ρ, ρ' => ρ' = ρ
@@ -107,6 +108,7 @@ def Hoist.Clean (h : Hoist) (ρ : Row) : Prop :=
   | .sub k q => q.DocClean w db node ρ ∧ ∀ t, q.Doc w db node ρ t → (Core.Den.subVal k ⟨t, true, [], [], []⟩).errs = []
   | .call f as => (∀ e ∈ as, Fine w.env ρo ρ e) ∧ ∀ s : Site, s.node = node →
       (Core.oneValue (w.ext s f ⟨[], [Core.rowOf (Core.exprsOf w.env ρo.full as) ρ]⟩)).errs = []
+  | .value e => Fine w.env ρo ρ e
 
 /-- No hoisted operator meets an error on the row, whatever those before it give. -/
 def HClean : List Hoist → Row → Prop
@@ -143,23 +145,62 @@ theorem HClean.exists : ∀ {hs : List Hoist} {ρ : Row}, HClean w db node ρo h
       match h, hc.1 with
       | .sub k q, hc => obtain ⟨t, ht⟩ := doc_exists q hc.1; exact ⟨_, t, ht, rfl⟩
       | .call f as, hc => obtain ⟨v, hv⟩ := oneValue_ok (hc.2 ⟨node, []⟩ rfl); exact ⟨v, _, rfl, hv⟩
+      | .value e, _ => exact ⟨_, rfl⟩
     obtain ⟨v, hv⟩ := this
     obtain ⟨ρ', h'⟩ := HClean.exists (hc.2 v hv)
     exact ⟨ρ', v, hv, h'⟩
 
+theorem Each.of_mem {α β : Type} {R : α → β → Prop} : ∀ {l : List α} {l' : List β}, Each R l l' → ∀ b ∈ l', ∃ a ∈ l, R a b
+  | [], [], _, _, hx => by cases hx
+  | a :: _, b :: _, h, _, .head _ => ⟨a, .head _, h.1⟩
+  | _ :: _, _ :: _, h, x, .tail _ hx => let ⟨a, ha, hr⟩ := Each.of_mem h.2 x hx; ⟨a, .tail _ ha, hr⟩
+
+theorem Each.map_left {α β γ : Type} {R : γ → β → Prop} {f : α → γ} : ∀ {l : List α} {l' : List β}, Each (fun a b => R (f a) b) l l' ↔ Each R (l.map f) l'
+  | [], [] | [], _ :: _ | _ :: _, [] => .rfl
+  | _ :: _, _ :: _ => and_congr .rfl Each.map_left
+theorem Each.map_right {α β γ : Type} {R : α → γ → Prop} {f : β → γ} : ∀ {l : List α} {l' : List β}, Each (fun a b => R a (f b)) l l' ↔ Each R l (l'.map f)
+  | [], [] | [], _ :: _ | _ :: _, [] => .rfl
+  | _ :: _, _ :: _ => and_congr .rfl Each.map_right
+theorem Each.flip {α β : Type} {R : α → β → Prop} : ∀ {l : List α} {l' : List β}, Each R l l' → Each (fun b a => R a b) l' l
+  | [], [], _ => trivial
+  | _ :: _, _ :: _, h => ⟨h.1, Each.flip h.2⟩
+theorem Each.with_mem {α β : Type} {R : α → β → Prop} : ∀ {l : List α} {l' : List β}, Each R l l' → Each (fun a b => R a b ∧ b ∈ l') l l'
+  | [], [], _ => trivial
+  | _ :: _, _ :: _, h => ⟨⟨h.1, .head _⟩, Each.mono (fun _ _ h => ⟨h.1, .tail _ h.2⟩) (Each.with_mem h.2)⟩
+theorem Each.with_mem_left {α β : Type} {R : α → β → Prop} {l : List α} {l' : List β} (h : Each R l l') : Each (fun a b => R a b ∧ a ∈ l) l l' :=
+  Each.flip (Each.with_mem (Each.flip h))
+theorem Each.eq_map {α β : Type} {f : α → β} : ∀ {l : List α} {m : List β}, Each (fun a b => f a = b) l m → m = l.map f
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, h => by rw [List.map_cons, h.1, ← Each.eq_map h.2]
+theorem Each.mono_mem {α β : Type} {R S : α → β → Prop} {l : List α} {l' : List β} (h : ∀ a ∈ l, ∀ b, R a b → S a b) (e : Each R l l') : Each S l l' :=
+  Each.mono (fun a b h' => h a h'.2 b h'.1) (Each.with_mem_left e)
+
+theorem Each.same {α : Type} {R : α → α → Prop} : ∀ {l : List α}, (∀ x ∈ l, R x x) → Each R l l
+  | [], _ => trivial
+  | x :: _, h => ⟨h x (.head _), Each.same fun y hy => h y (.tail _ hy)⟩
+
+/-- All columns of a row, and one more. -/
+theorem row_value {n : Nat} {ρ : Row} (e : Core.Expr) (h : ρ.length = n) :
+    Core.rowOf (Core.exprsOf w.env ρo.full ((List.range n).map .col ++ [e])) ρ = ρ ++ [valOf w.env ρo ρ e] := by
+  subst h
+  simp only [Core.rowOf, Core.exprsOf, List.map_append, List.map_map, List.map_cons, List.map_nil, valOf]
+  congr 1
+  refine List.ext_getElem (by simp) fun i h1 h2 => ?_
+  simp only [List.getElem_map, List.getElem_range, Function.comp, Core.Expr.eval, Core.cellAt_full (List.getElem?_eq_getElem h2)]; rfl
+
 /-- The plan with the hoisted operators, row by row. -/
-theorem hoist_doc : ∀ (hs : List Hoist) (n : Nat) (q : Core.Rel) {u u' : Table}, q.Doc w db node ρo u →
+theorem hoist_doc : ∀ (hs : List Hoist) (n : Nat) (q : Core.Rel) {u u' : Table}, q.Doc w db node ρo u → (∀ ρ ∈ u, ρ.length = n) →
     Each (Hoists w db node ρo hs) u u' → (hoist hs n q).Doc w db node ρo u'
-  | [], _, _, u, u', h, he => by
+  | [], _, _, u, u', h, _, he => by
     have : u' = u := by
-      clear h
+      rename_i hn; clear h hn
       induction u generalizing u' with
       | nil => cases u' with | nil => rfl | cons => exact he.elim
       | cons a u ih => cases u' with | nil => exact he.elim | cons b u' => rw [ih _ he.2, show b = a from he.1]
     subst this; exact h
-  | h :: hs, n, q, u, u', hq, he => by
+  | h :: hs, n, q, u, u', hq, hn, he => by
     have : ∃ m, Each (fun ρ ρ' => ∃ v, h.One w db node ρo ρ v ∧ ρ' = ρ ++ [v]) u m ∧ Each (Hoists w db node ρo hs) m u' := by
-      clear hq
+      clear hq hn
       induction u generalizing u' with
       | nil => cases u' with | nil => exact ⟨[], trivial, trivial⟩ | cons => exact he.elim
       | cons a u ih =>
@@ -170,26 +211,24 @@ theorem hoist_doc : ∀ (hs : List Hoist) (n : Nat) (q : Core.Rel) {u u' : Table
           obtain ⟨m, h3, h4⟩ := ih _ he
           exact ⟨(a ++ [v]) :: m, ⟨⟨v, h1, rfl⟩, h3⟩, h2, h4⟩
     obtain ⟨m, h1, h2⟩ := this
-    refine hoist_doc hs (n + 1) (h.over n q) (u := m) ?_ h2
+    refine hoist_doc hs (n + 1) (h.over n q) (u := m) ?_ (fun ρ hρ => by obtain ⟨a, ha, _, _, e⟩ := Each.of_mem h1 _ hρ; simp [e, hn a ha]) h2
     match h, h1 with
     | .sub k s, h1 => exact ⟨u, hq, m, Each.mono (fun a b ⟨v, ⟨t, ht, e⟩, e'⟩ => ⟨t, ht, by rw [e', e]⟩) h1, .refl _⟩
     | .call f as, h1 => exact ⟨u, hq, m, h1, .refl _⟩
-
-theorem Each.of_mem {α β : Type} {R : α → β → Prop} : ∀ {l : List α} {l' : List β}, Each R l l' → ∀ b ∈ l', ∃ a ∈ l, R a b
-  | [], [], _, _, hx => by cases hx
-  | a :: _, b :: _, h, _, .head _ => ⟨a, .head _, h.1⟩
-  | _ :: _, _ :: _, h, x, .tail _ hx => let ⟨a, ha, hr⟩ := Each.of_mem h.2 x hx; ⟨a, .tail _ ha, hr⟩
+    | .value e, h1 =>
+      exact ⟨u, hq, .of_eq (Each.eq_map (Each.mono_mem (fun a ha b ⟨v, h3, h4⟩ => by rw [row_value e (hn a ha), h4, h3]) h1)).symm⟩
 
 theorem hoist_clean : ∀ (hs : List Hoist) (n : Nat) (q : Core.Rel), (hoist hs n q).DocClean w db node ρo →
-    q.DocClean w db node ρo ∧ ∀ u, q.Doc w db node ρo u → ∀ ρ ∈ u, HClean w db node ρo hs ρ
-  | [], _, _, h => ⟨h, fun _ _ _ _ => trivial⟩
+    q.DocClean w db node ρo ∧ ∀ u, q.Doc w db node ρo u → (∀ ρ ∈ u, ρ.length = n) → ∀ ρ ∈ u, HClean w db node ρo hs ρ
+  | [], _, _, h => ⟨h, fun _ _ _ _ _ => trivial⟩
   | h :: hs, n, q, hc => by
     obtain ⟨h1, h2⟩ := hoist_clean hs (n + 1) (h.over n q) hc
     have hh : q.DocClean w db node ρo ∧ ∀ u, q.Doc w db node ρo u → ∀ ρ ∈ u, h.Clean w db node ρo ρ := by
       match h, h1 with
       | .sub k s, h1 => exact h1
       | .call f as, h1 => exact h1
-    refine ⟨hh.1, fun u hu ρ hρ => ⟨hh.2 u hu ρ hρ, fun v hv => ?_⟩⟩
+      | .value e, h1 => exact ⟨h1.1, fun u hu ρ hρ => h1.2 u hu ρ hρ e (by simp)⟩
+    refine ⟨hh.1, fun u hu hn ρ hρ => ⟨hh.2 u hu ρ hρ, fun v hv => ?_⟩⟩
     -- the table in which this row gets `v`
     have hx : ∀ x : Row, x ∈ u → ∃ v', h.One w db node ρo x v' ∧ (x = ρ → v' = v) := fun x hx => by
       by_cases e : x = ρ
@@ -199,10 +238,12 @@ theorem hoist_clean : ∀ (hs : List Hoist) (n : Nat) (q : Core.Rel), (hoist hs 
         exact ⟨v', h', fun e' => absurd e' e⟩
     obtain ⟨m, hm⟩ := Each.exists (l := u) (R := fun x y => ∃ v', (h.One w db node ρo x v' ∧ (x = ρ → v' = v)) ∧ y = x ++ [v'])
       fun x hx' => let ⟨v', h'⟩ := hx x hx'; ⟨_, v', h', rfl⟩
-    refine h2 m ?_ _ ?_
+    refine h2 m ?_ (fun ρ hρ => by obtain ⟨a, ha, _, _, e⟩ := Each.of_mem hm _ hρ; simp [e, hn a ha]) _ ?_
     · match h, hm with
       | .sub k s, hm => exact ⟨u, hu, m, Each.mono (fun a b ⟨v, ⟨⟨t, ht, e⟩, _⟩, e'⟩ => ⟨t, ht, by rw [e', e]⟩) hm, .refl _⟩
       | .call f as, hm => exact ⟨u, hu, m, Each.mono (fun a b ⟨v, h, e'⟩ => ⟨v, h.1, e'⟩) hm, .refl _⟩
+      | .value e, hm =>
+        exact ⟨u, hu, .of_eq (Each.eq_map (Each.mono_mem (fun a ha b ⟨v, h3, h4⟩ => by rw [row_value e (hn a ha), h4, h3.1]) hm)).symm⟩
     · obtain ⟨i, hi⟩ := List.getElem?_of_mem hρ
       obtain ⟨b, hb, v', ⟨_, e⟩, rfl⟩ := Each.get hm hi
       rw [← e rfl]; exact List.mem_of_getElem? hb

@@ -110,8 +110,8 @@ def Rel.Doc : Rel → Row → Table → Prop
   | .call f consts args q, o, t => ∃ u, q.Doc o u ∧ ∃ out : List Row,
       Each (fun r r' => ∃ v, w.Answers node f consts [rowOf (exprsOf w.env o.full args) r] (.ok [[v]]) ∧
         r' = r ++ [v]) u out ∧ out.Perm t
-  | .rowwise f consts _ q, o, t => ∃ u, q.Doc o u ∧ ∃ out : List (List Row),
-      Each (fun r rs => ∃ a, w.Answers node f consts [r] (.ok a) ∧ rs = a.map (r ++ ·)) u out ∧ out.flatten.Perm t
+  | .rowwise f consts is _ q, o, t => ∃ u, q.Doc o u ∧ ∃ out : List (List Row),
+      Each (fun r rs => ∃ a, w.Answers node f consts [Den.argRow is r] (.ok a) ∧ rs = a.map (r ++ ·)) u out ∧ out.flatten.Perm t
   | .table f consts q, o, t => ∃ u, q.Doc o u ∧ ∃ a, w.Answers node f consts u (.ok a) ∧ a.Perm t
 
 /-- The order of the rows says nothing. -/

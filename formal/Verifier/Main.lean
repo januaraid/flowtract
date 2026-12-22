@@ -762,6 +762,10 @@ structure Project where
   /-- Those of them that are not of the Lean distribution, with their compiled files. -/
   specificationFiles : List (String × List String)
 
+/-- What is said when compiled modules cannot be loaded. The cause is not identified. -/
+def loadingAdvice : String :=
+  " (the cause was not identified; if the files are there, the system may have had too little free memory, also where physical memory is left: end other programs and run the command again)"
+
 /-- **Loads the compiled project and applies the rules about where its modules come
 from** (the head of this file). `proofs`: whether the modules of the proofs are loaded too
 (the second phase of the build was run). `own`: whether the modules are loaded into memory
@@ -780,7 +784,7 @@ def loadProject (p : Plan) (cfg : ProjectIn) (proofs : Bool) (own : Bool) : IO (
     | .ok l => pure l
     | .error e =>
       return .error (failed p.shape ("the compiled modules of the project could not be loaded: " ++
-        ((e.splitOn "\n").headD "")))
+        ((e.splitOn "\n").headD "") ++ loadingAdvice))
   -- the Lean distribution the project selects must be the one this program was built with
   let dist ← try Kernel.distributionFault? l catch e => pure (some ("the compiled modules of the Lean distribution could not be read: " ++ ((toString e).splitOn "\n").headD ""))
   if let some fault := dist then
@@ -1119,7 +1123,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
       | .ok b => pure b
       | .error e =>
         return failed p.shape ("the modules of the Lean distribution could not be loaded for the re-check: " ++
-          ((e.splitOn "\n").headD ""))
+          ((e.splitOn "\n").headD "") ++ loadingAdvice)
     -- the certificates of the model term and of the reading, then the facts about the theorems
     let checked ← try
         pure (Except.ok (← Facts.facts l base r.extraction terms systemsConst systems s

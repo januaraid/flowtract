@@ -51,7 +51,7 @@ def scores : Model where
   target := "mart.scores"
   inputs := [⟨"raw.customers", [⟨"customer_id", .int64, .required, [], none⟩]⟩]
   contracts := [{ index := 0, callee := predict, form := weak.form, inputs := weak.inputs, consts := [], rows := weak.rows, same := none, digest := "" }]
-  nodes := [("mart.scores", .table (.rowwise predict [] 1 (.scan "raw.customers")) [.int64, .float64])]
+  nodes := [("mart.scores", .table (.rowwise predict [] [0] 1 (.scan "raw.customers")) [.int64, .float64])]
 
 /-- どの行にも、スコアがある。 -/
 def everyScore : ReqDef := ⟨"mart.scores", [⟨"customer_id", .int64⟩, ⟨"score", .float64⟩], fun _ t => ∀ r ∈ t, r[1]? ≠ some none⟩

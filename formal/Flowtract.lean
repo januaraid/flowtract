@@ -17,6 +17,9 @@ import Flowtract.Words.Columns
 import Flowtract.Words.Quality
 import Flowtract.Words.Examples
 import Flowtract.Words.Setup
+import Flowtract.Words.Core
+import Flowtract.Words.Trees
+import Flowtract.Words.Rest
 import Flowtract.Describe
 import Flowtract.Describe.Ja
 import Flowtract.Describe.Doc
@@ -115,6 +118,13 @@ import Flowtract.GoogleSql.Tree.PipelineSim
 import Flowtract.GoogleSql.Tree.ProgressParts
 import Flowtract.GoogleSql.Tree.Progress
 import Flowtract.GoogleSql.Tree.PipelineRun
+import Flowtract.GoogleSql.Tree.RealExpr
+import Flowtract.GoogleSql.Tree.RealScan
+import Flowtract.GoogleSql.Tree.RealJoin
+import Flowtract.GoogleSql.Tree.RealAgg
+import Flowtract.GoogleSql.Tree.RealWin
+import Flowtract.GoogleSql.Tree.RealTree
+import Flowtract.GoogleSql.Tree.Realized
 import Flowtract.GoogleSql.Tree.View
 import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Rule

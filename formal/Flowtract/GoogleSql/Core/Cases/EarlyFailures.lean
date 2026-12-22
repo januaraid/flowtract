@@ -37,7 +37,9 @@ def shares (q : Rel) : Rel := .project [.col 0, div100 (.col 1)] (.agg [.col 0] 
 /-- The sum of the key 1 is 0, and 1 has no partner in `u`. -/
 def noPartner : Database := two [[i 1, i 0], [i 2, i 5]] [[i 2]]
 
-/-- **The sum before the join meets the 0**, whichever way the condition is written. -/
+/-- 題名: 結合の相手が無いキーについても、合計によるゼロ除算が起こりうる
+
+**The sum before the join meets the 0**, whichever way the condition is written. -/
 theorem shares_refuted (post : Table → Prop) :
     ¬ Holds world (shares onKey) noPartner post ∧ ¬ Holds world (shares whereKey) noPartner post :=
   ⟨Rel.fails .plain (by decide), Rel.fails .plain (by decide)⟩
@@ -47,6 +49,7 @@ def running (q : Rel) : Rel := .window [.col 0] [] (.whole .sum) [.col 1] q
 /-- The sum of the key 1 is too large, and 1 has no partner. -/
 def tooLarge : Database := two [[i 1, i int64Max], [i 1, i int64Max], [i 2, i 5]] [[i 2]]
 
+/-- 題名: 結合の相手が無いキーについても、ウィンドウ関数の合計の桁あふれが起こりうる -/
 theorem running_refuted (post : Table → Prop) :
     ¬ Holds world (running onKey) tooLarge post ∧ ¬ Holds world (running whereKey) tooLarge post :=
   ⟨Rel.fails .plain (by decide), Rel.fails .plain (by decide)⟩
@@ -59,6 +62,7 @@ def positive : Rel := .project [div100 (.col 0)]
 /-- 7 is kept, 0 is dropped. The result is 14; the sum of the dropped rows alone is 0. -/
 def zeroDropped : Database := two [[i 7], [i 0]] []
 
+/-- 題名: 合計の前に WHERE で落とす行の値によって、合計でのゼロ除算が起こりうる -/
 theorem positive_refuted (post : Table → Prop) : ¬ Holds world positive zeroDropped post :=
   Rel.fails .plain (by decide)
 example : (positive.run world zeroDropped .plain).rows = [[i 14]] := by decide
@@ -71,6 +75,7 @@ def outside : Rel := .project [div100 (.col 1)] (.apply .scalar 1
     (.scan "u"))) (.scan "t"))
 def zeroInside : Database := two [[i 1]] [[i 1, i 0], [i 1, i 5]]
 
+/-- 題名: サブクエリの条件で落とす行でも、その値によるゼロ除算が起こりうる -/
 theorem outside_refuted (post : Table → Prop) : ¬ Holds world outside zeroInside post :=
   Rel.fails .plain (by decide)
 

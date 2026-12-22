@@ -53,7 +53,9 @@ theorem Decls.Sound.exists_world {D : Decls} (h : D.Sound) (day : String → Env
 section
 variable {D : Decls} {q : Rel} {cols : List SqlType} {db : Database} {w : World} {ch : Choice} {node : String}
 
-/-- The delivered rows have the types of the query. -/
+/-- 題名: 問い合わせが渡す行は、その問い合わせの列の型を持つ
+
+The delivered rows have the types of the query. -/
 theorem Rel.answer_typed (hw : w.Conforms D.contracts) (hdb : D.Fits db) (hq : q.type? D [] = some cols) :
     ∀ r ∈ (q.answer cols w db ch node).rows, r.Typed cols := by
   intro r hr

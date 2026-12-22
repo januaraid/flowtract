@@ -395,7 +395,7 @@ theorem keptGroups_perm {ks : List Core.Expr} {t : Table} {kk : List (List Value
 
 /-- What the plan needs to know of the choices of the tree: the rows with keys and picks, and per key the outcomes of the functions. -/
 theorem agg_core {keys : List (Col × Expr)} {aggs : List (Col × Agg)} {ks : List Core.Expr} {ys : List (List Core.Expr × AggCall)} {hs : List Hoist}
-    {q : Rel} {n : Nat} {l : List Asn} {t : Table} {kv kk : List (List Value)} (hy : AggsAs D aggs ys)
+    {q : Rel} {n : Nat} (hcn : n = cur.length) {l : List Asn} {t : Table} {kv kk : List (List Value)} (hy : AggsAs D aggs ys)
     (hlk : ks.length = keys.length)
     (L : LSim (meaning D w node) x o w db node ρo cur (keys.map (·.2) ++ aggs.flatMap aggArgs) (ks ++ ys.flatMap (·.1)) hs)
     (hc : (Rel.agg ks (ys.map (·.2)) (hoist hs n q)).DocClean w db node ρo) (hq : q.Doc w db node ρo t) (hr : Rows cur l t)
@@ -438,7 +438,7 @@ theorem agg_core {keys : List (Col × Expr)} {aggs : List (Col × Agg)} {ks : Li
         rcases List.mem_cons.1 h with rfl | h
         · exact hz.1
         · exact h4 z h
-  obtain ⟨t', h6, h7⟩ := steps L n hq hc.1 (fun z h => h4 z h cur) (h3 ▸ hr)
+  obtain ⟨t', h6, h7⟩ := steps L hcn hq hc.1 (fun z h => h4 z h cur) (h3 ▸ hr)
   obtain ⟨hfine, hrun⟩ := hc.2 t' h6
   have hfa : ∀ ρ ∈ t', ∀ e ∈ ys.flatMap (·.2.args), Fine w.env ρo ρ e := fun ρ hρ e he =>
     hfine ρ hρ e (List.mem_append.2 (.inr (by rwa [List.flatMap_map])))
@@ -510,7 +510,7 @@ theorem Each.function {α β : Type} [Inhabited β] {R : α → β → Prop} : �
       · simp only [hne x hx, ↓reduceIte]; exact h2 x hx
 
 theorem agg_sim {keys : List (Col × Expr)} {aggs : List (Col × Agg)} {ks : List Core.Expr} {ys : List (List Core.Expr × AggCall)} {hs : List Hoist}
-    {q : Rel} {n : Nat} {l : List Asn} {t : Table} {res : Except Err (List Asn)} (hy : AggsAs D aggs ys)
+    {q : Rel} {n : Nat} (hcn : n = cur.length) {l : List Asn} {t : Table} {res : Except Err (List Asn)} (hy : AggsAs D aggs ys)
     (hlk : ks.length = keys.length) (hp : ∀ a ∈ aggs, PlainAgg a) (hd : distinctIds (keys.map (·.1) ++ aggs.map (·.1)) = true)
     (L : LSim (meaning D w node) x o w db node ρo cur (keys.map (·.2) ++ aggs.flatMap aggArgs) (ks ++ ys.flatMap (·.1)) hs)
     (hc : (Rel.agg ks (ys.map (·.2)) (hoist hs n q)).DocClean w db node ρo) (hq : q.Doc w db node ρo t) (hr : Rows cur l t)
@@ -522,7 +522,7 @@ theorem agg_sim {keys : List (Col × Expr)} {aggs : List (Col × Agg)} {ks : Lis
   have fail : ∀ {r : Asn} {e : Err} {as' : List Expr}, r ∈ l → (∃ a ∈ keys.map (·.2) ++ aggs.flatMap aggArgs, a ∈ as' ∧ Expr.Ev (meaning D w node) x o r a (.error e)) → False := by
     rintro r e as' hm ⟨a, ha, _, hv⟩
     obtain ⟨zs, h1, h2, h3⟩ := trace_error (cur := cur) hm (Exprs.Ev.err ha hv)
-    obtain ⟨t', h4, h5⟩ := steps L n hq hc.1 h2 (h1 ▸ hr)
+    obtain ⟨t', h4, h5⟩ := steps L hcn hq hc.1 h2 (h1 ▸ hr)
     refine trace_absurd h5 ⟨_, h3.choose_spec.1, h3.choose_spec.2⟩ fun ρ hρ e he => ?_
     rcases List.mem_append.1 he with he | he
     · exact (hc.2 t' h4).1 ρ hρ e (List.mem_append.2 (.inl he))
@@ -548,7 +548,7 @@ theorem agg_sim {keys : List (Col × Expr)} {aggs : List (Col × Agg)} {ks : Lis
         cases h with
         | err hm h =>
           obtain ⟨PP, outs, h1, h2, h3⟩ := group_error hp hm h (noarg hm)
-          obtain ⟨vss, h4, _⟩ := agg_core hy hlk L hc hq hr hk hkk (F := fun k' => if k' = k then PP else (((l.zip kv).filter fun r => r.2 = k').map (·.1)).map fun _ => (aggs.flatMap aggArgs).map fun _ => none)
+          obtain ⟨vss, h4, _⟩ := agg_core hcn hy hlk L hc hq hr hk hkk (F := fun k' => if k' = k then PP else (((l.zip kv).filter fun r => r.2 = k').map (·.1)).map fun _ => (aggs.flatMap aggArgs).map fun _ => none)
             (outs := fun k' => if k' = k then outs else aggs.map fun _ => none) fun k' _ => by
               by_cases e : k' = k
               · subst e; simp only [↓reduceIte]; exact ⟨h1, h2⟩
@@ -578,7 +578,7 @@ theorem agg_sim {keys : List (Col × Expr)} {aggs : List (Col × Agg)} {ks : Lis
           exact ⟨(PP, vs), fun _ => ⟨h3, aggs_length h1, h2⟩⟩
         · exact ⟨default, fun h => absurd h hm⟩
       obtain ⟨y, hy'⟩ := Classical.axiomOfChoice this
-      obtain ⟨vss, h1, h2⟩ := agg_core hy hlk L hc hq hr hk hkk (F := fun k => (y k).1) (outs := fun k => (y k).2.map fun v => some (.ok v))
+      obtain ⟨vss, h1, h2⟩ := agg_core hcn hy hlk L hc hq hr hk hkk (F := fun k => (y k).1) (outs := fun k => (y k).2.map fun v => some (.ok v))
         fun k hk => (hy' k hk).1
       have h3 : vss = kk.map fun k => (y k).2 := by
         refine Each.eq_map (Each.mono (fun k vs h => ?_) h1)

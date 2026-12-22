@@ -20,11 +20,14 @@ open Core (World Site Callee Row Err Res Value Contract Each Rel Table)
 
 /-! ## What is asked of the declarations, the world and the tables -/
 
+/-- 意味: 呼び出しに対して見つかる登録の契約が、契約の一覧にある、同じ相手の契約と同じであること。 -/
+def Decls.Known (D : Decls) : Prop := ∀ n k m c, D.extern? n k m = some c → ∀ c', D.core.contract? c.callee = some c' → c' = c
+
 /-- 意味: 登録と契約の一覧が食い違わず、外部の表関数の成功した答えのどの行も、契約の列の数を持つこと。
 
 契約に従う世界では、型の合う呼び出しの答えについて、列の数はいつも契約のとおりである（`Contract.Shape`）。 -/
 structure Regular (D : Decls) (w : World) : Prop where
-  known : ∀ n k m c, D.extern? n k m = some c → ∀ c', D.core.contract? c.callee = some c' → c' = c
+  known : D.Known
   width : ∀ c, D.core.contract? c.callee = some c → ∀ s a t, w.ext s c.callee a = .ok t → ∀ r ∈ t, r.length = c.form.output.length
 
 /-- 意味: 名前を読むと必ず結果かエラーがあり、結果のどの行にも、値の意味を持つ列の値があること。 -/
@@ -151,6 +154,28 @@ theorem select_type {C : Core.Decls} {os us : List Core.SqlType} {is : List Nat}
     · exact ⟨_, by assumption, fun e => ⟨fun i hi => e ▸ cols_types h i hi, by simpa using types_length h⟩⟩
     · cases h
 
+/-- The table handed to a table function has as many columns as the conversion says. -/
+theorem TvfArgs.types {W : Withs} {O : Outer} : ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : Option (Rel × Nat)},
+    TvfArgs.conv D W O as = .ok (vs, m, q) → ∀ r k, q = some (r, k) → ∀ ts, r.type? D.core O.types = some ts → ts.length = k
+  | [], _, _, _, h => by cases h; exact nofun
+  | .scalar e :: as, _, _, _, h => by
+    simp only [TvfArgs.conv, bind_ok, orRefuse_ok] at h
+    obtain ⟨v, h1, ⟨vs, m, q⟩, h2, h⟩ := h
+    cases h; exact TvfArgs.types as h2
+  | .model n k :: as, _, _, _, h => by
+    simp only [TvfArgs.conv, bind_ok, refuse_else, orRefuse_ok] at h
+    obtain ⟨⟨vs, m, q⟩, h2, h3, m', h4, h⟩ := h
+    cases h; exact TvfArgs.types as h2
+  | .relation s cs :: as, _, _, _, h => by
+    simp only [TvfArgs.conv, bind_ok, refuse_else] at h
+    obtain ⟨_, p, h1, ps, h2, ⟨vs, m, q⟩, h3, h4, h⟩ := h
+    cases h
+    rintro _ _ ⟨⟩ ts ht
+    obtain ⟨tp, h5, h6⟩ := conv_type s h1
+    obtain ⟨tp', h7, h8⟩ := select_type ht
+    rw [h5] at h7; cases h7
+    exact (h8 h6).2
+
 /-! ## Rows of a plan's columns -/
 
 theorem pick_filled {cur : Slots} {cols : List Col} {q : Rel} {P : Plan} (h : pick cur cols q = .ok P) {r : Asn} (hr : Filled cur r) :
@@ -227,17 +252,19 @@ theorem Each.self {α : Type} {R : α → α → Prop} (h : ∀ a, R a a) : ∀ 
   | a :: l => ⟨h a, Each.self h l⟩
 
 /-- What a call of a table function gives. -/
-theorem tvf_run {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat} {q r : Rel} {ags : List ArgVal} {rows : Table} {os ts us : List Core.SqlType}
-    (hw : Regular D w) (he : D.extern? n k c.callee.model = some c) (hr : tvfRel c vs nout q = some r)
-    (hq : q.type? D.core os = some ts) (hl : ∀ r ∈ rows, r.length = ts.length) (ht : r.type? D.core os = some us)
+theorem tvf_run {n : String} {k : Int} {c : Contract} {vs : Row} {rs : List Kept} {nout m : Nat} {q r : Rel} {ags : List ArgVal} {rows : Table} {os ts us : List Core.SqlType}
+    (hw : Regular D w) (he : D.extern? n k c.callee.model = some c) (hr : tvfRel c vs rs nout q m = some r)
+    (hq : q.type? D.core os = some ts) (hm : ts.length = m) (hl : ∀ r ∈ rows, r.length = m) (ht : r.type? D.core os = some us)
     (ha : meaning.Given D ags = some (vs, c.callee.model, some rows)) :
-    us.length = nout ∧ ∃ res, (meaning D w node).tvf n k ags res ∧ ∀ t, res = .ok t → ∀ r ∈ t, r.length = nout := by
+    us.length = nout ∧ ∃ res, (meaning D w node).tvf n k rs ags res ∧ ∀ t, res = .ok t → ∀ r ∈ t, r.length = nout := by
   unfold tvfRel at hr
   split at hr
   · rename_i ti to hform
     split at hr
-    · rename_i hn
-      cases hr
+    · rename_i p is hp his
+      simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hr
+      obtain ⟨hn, hr⟩ := hr
+      obtain ⟨tr, ht, hu⟩ := select_type (hr ▸ ht)
       have hk : D.core.contract? c.callee = some c := by
         cases h : D.core.contract? c.callee with
         | none => simp [Rel.type?, hq, h] at ht
@@ -246,16 +273,14 @@ theorem tvf_run {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat} {q
       simp only [Rel.type?, hq, hk, hform] at ht
       split at ht
       · split at ht
-        · rename_i h1
-          cases ht
-          obtain ⟨rfl, _⟩ := h1
-          refine ⟨by simp [hn], ?_⟩
-          let out := rows.map fun r => w.ext ⟨node, []⟩ c.callee ⟨vs, [r]⟩
-          have hE : Each (fun r a => ∃ s' : Site, s'.node = node ∧ a = w.ext s' c.callee ⟨vs, [r]⟩) rows out :=
+        · cases ht
+          refine ⟨by rw [(hu (by simp [hm])).2, placing_length, hn], ?_⟩
+          let out := rows.map fun r => w.ext ⟨node, []⟩ c.callee ⟨vs, [Core.Den.argRow is r]⟩
+          have hE : Each (fun r a => ∃ s' : Site, s'.node = node ∧ a = w.ext s' c.callee ⟨vs, [Core.Den.argRow is r]⟩) rows out :=
             Each.map_right.1 (Each.self (fun r => ⟨_, rfl, rfl⟩) rows)
           by_cases h2 : ∃ e, Except.error e ∈ out
           · obtain ⟨e, h2⟩ := h2
-            exact ⟨.error .external, ⟨⟨node, []⟩, c, vs, rows, rfl, he, ha, by simp only [hform]; exact ⟨out, hE, .inl ⟨e, h2, trivial⟩⟩⟩, nofun⟩
+            exact ⟨.error .external, ⟨⟨node, []⟩, c, vs, rows, rfl, he, ha, by simp only [hform]; exact ⟨p, is, hp, his, out, hE, .inl ⟨e, h2, trivial⟩⟩⟩, nofun⟩
           · have h3 : ∀ l : List (Except Err Table), (¬ ∃ e, Except.error e ∈ l) → ∃ ts : List Table, l = ts.map .ok := by
               intro l h
               induction l with
@@ -266,7 +291,7 @@ theorem tvf_run {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat} {q
                 | error e => exact absurd ⟨e, .head _⟩ h
                 | ok t => exact ⟨t :: ts, rfl⟩
             obtain ⟨tts, h3⟩ := h3 out h2
-            refine ⟨_, ⟨⟨node, []⟩, c, vs, rows, rfl, he, ha, by simp only [hform]; exact ⟨out, hE, .inr ⟨tts, h3, rfl⟩⟩⟩, ?_⟩
+            refine ⟨_, ⟨⟨node, []⟩, c, vs, rows, rfl, he, ha, by simp only [hform]; exact ⟨p, is, hp, his, out, hE, .inr ⟨tts, h3, rfl⟩⟩⟩, ?_⟩
             intro t e r hr
             cases e
             obtain ⟨l, hl', hr⟩ := List.mem_flatten.1 hr
@@ -276,12 +301,12 @@ theorem tvf_run {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat} {q
             · rename_i a t h4 h5
               cases hi
               obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hr
-              have h6 : w.ext ⟨node, []⟩ c.callee ⟨vs, [a]⟩ = .ok t := by
+              have h6 : w.ext ⟨node, []⟩ c.callee ⟨vs, [Core.Den.argRow is a]⟩ = .ok t := by
                 have : out[i]? = some (.ok t) := by rw [h3, List.getElem?_map, h5]; rfl
                 simpa [out, List.getElem?_map, h4] using this
               have h7 := hwd _ _ _ h6 b hb
               simp only [hform, Core.Form.output, List.length_map] at h7
-              simp [hl a (List.mem_of_getElem? h4), h7, hn]
+              cases p <;> simp [placed, hl a (List.mem_of_getElem? h4), h7, hn, Nat.add_comm]
             · cases hi
         · cases ht
       · cases ht
@@ -310,6 +335,28 @@ theorem tvf_run {n : String} {k : Int} {c : Contract} {vs : Row} {nout : Nat} {q
       · cases ht
     · cases hr
   · cases hr
+
+/-- The columns handed to a subquery exist. -/
+theorem handed_run {cur : Slots} {ps : List (Col × Bool)} {cols : List (Col × Nat)} {types : List Core.SqlType} {r o : Asn} (hr : Filled cur r)
+    (hc : Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place cur p.1 = .ok q.2) ps cols) :
+    ∃ p, Params o r ps p ∧ FilledOuter ⟨cols, types⟩ p := by
+  obtain ⟨ρ, hρ⟩ := hr.reads
+  obtain ⟨vs, h6, _⟩ := mapM_total (f := fun c : Col × Bool => if c.2 then o c.1.id else r c.1.id) (l := ps) fun p hp => by
+    obtain ⟨j, hj⟩ := List.getElem?_of_mem hp
+    obtain ⟨q, _, h6, _, h7⟩ := Each.get hc hj
+    simp only [h6]; exact hr.place h7
+  exact ⟨_, ⟨vs, h6, rfl⟩, ρ, params_sees hρ hc ⟨vs, h6, rfl⟩⟩
+
+theorem ones_run {cs : List Col} (hl : cs.length = 1) : ∀ {l : List Asn}, (∀ r ∈ l, Filled (slots cs) r) →
+    ∃ vs : List Value, l.mapM (Asn.vals · (cs.map (·.id))) = some (vs.map fun v => [v])
+  | [], _ => ⟨[], rfl⟩
+  | a :: l, h => by
+    obtain ⟨vs, h1⟩ := ones_run hl fun r hr => h r (.tail _ hr)
+    obtain ⟨v, h2, h3⟩ := filled_vals (h a (.head _))
+    match v, h3 with
+    | [v], _ => exact ⟨v :: vs, by simp [List.mapM_cons, h1, h2]⟩
+    | [], h3 => simp [hl] at h3
+    | _ :: _ :: _, h3 => simp [hl] at h3
 
 mutual
 
@@ -379,39 +426,44 @@ theorem Expr.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
         obtain ⟨xs, rfl, h3⟩ := h3
         obtain ⟨v, h3⟩ := Option.ne_none_iff_exists'.1 h3
         exact ⟨_, .getField h2 h3⟩
-  | .subquery t kind ps input s, _, _, h => fun r hr => by
+  | .subquery t kind ps (some a) s, _, _, h => fun r hr => by
     simp only [Expr.conv, bind_ok, refuse_else, bad_else] at h
-    obtain ⟨h1, k, h2, cols, h3, types, _, P, h4, h5, h⟩ := h
-    obtain rfl : input = none := by simpa using h1
-    have hc : Each (fun (p : Col × Bool) (q : Col × Nat) => p.2 = false ∧ q.1 = p.1 ∧ place cur p.1 = .ok q.2) ps cols :=
-      Each.mono (fun p q h => by
-        simp only [bind_ok, refuse_else] at h
-        obtain ⟨h6, i, h7, h⟩ := h
-        cases h; exact ⟨by simpa using h6, rfl, h7⟩) (mapM_ok h3)
-    obtain ⟨ρ, hρ⟩ := hr.reads
-    have hp : ∃ p, Params o r ps p := by
-      obtain ⟨vs, h6, _⟩ := mapM_total (f := fun c : Col × Bool => if c.2 then o c.1.id else r c.1.id) (l := ps) fun p hp => by
-        obtain ⟨j, hj⟩ := List.getElem?_of_mem hp
-        obtain ⟨q, _, h6, _, h7⟩ := Each.get hc hj
-        simp only [h6]; exact hr.place h7
-      exact ⟨_, vs, h6, rfl⟩
-    obtain ⟨p, hp⟩ := hp
-    obtain ⟨res, h6, h7⟩ := Scan.run hw hx (o := p) ⟨ρ, params_sees (types := types) hρ hc hp⟩ s h4
-    cases res with
-    | error e => exact ⟨_, .subErr hp h6⟩
-    | ok l =>
-      rcases subKind_ok h2 with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · match l, h6, h7 with
-        | [], h6, _ => exact ⟨_, .scalarNone hp h6⟩
-        | [a], h6, h7 =>
-          obtain ⟨vs, h8, h9⟩ := filled_vals (h7 _ rfl a (.head _))
-          have hl : s.head.cols.length = 1 := by rw [← conv_cols h4]; simpa using h5
-          match vs, h9 with
-          | [v], _ => exact ⟨_, .scalarOne hp h6 h8⟩
-          | [], h9 => simp [hl] at h9
-          | _ :: _ :: _, h9 => simp [hl] at h9
-        | a :: b :: l, h6, _ => exact ⟨_, .scalarMany hp h6⟩
-      · exact ⟨_, .exists hp h6⟩
+    obtain ⟨h1, ⟨e, hs⟩, h2, h3, cols, h4, types, _, ty, _, P, h5, h6, h⟩ := h
+    obtain rfl : kind = "IN" := by simpa using h1
+    obtain ⟨p, hp, ho⟩ := handed_run (o := o) (types := types ++ [ty]) (hr.nones (hs := [()])) (handed_ok h4)
+    obtain ⟨res, h7, h8⟩ := Scan.run hw hx ho s h5
+    match res, h7, h8, Expr.run hw hx hO a h2 r hr with
+    | .error e, h7, _, _ => exact ⟨_, .subErr hp h7⟩
+    | .ok l, h7, _, ⟨.error e, h9⟩ => exact ⟨_, .inErr h9⟩
+    | .ok l, h7, h8, ⟨.ok v, h9⟩ =>
+      obtain ⟨vs, h10⟩ := ones_run (by rw [← conv_cols h5]; simpa using h6) (h8 _ rfl)
+      exact ⟨_, .in h9 hp h7 h10⟩
+  | .subquery t kind ps none s, _, _, h => fun r hr => by
+    rcases subquery_ok h with ⟨rfl, -, cols, h1, types, ty, P, h4, h5, -⟩ | ⟨k, hk, cols, h1, types, P, h4, h5, -⟩
+    · obtain ⟨p, hp, ho⟩ := handed_run (o := o) (types := types) hr (handed_ok h1)
+      obtain ⟨res, h6, h7⟩ := Scan.run hw hx ho s h4
+      cases res with
+      | error e => exact ⟨_, .subErr hp h6⟩
+      | ok l =>
+        obtain ⟨vs, h10⟩ := ones_run (by rw [← conv_cols h4]; exact h5) (h7 _ rfl)
+        exact ⟨_, .array hp h6 h10⟩
+    · obtain ⟨p, hp, ho⟩ := handed_run (o := o) (types := types) hr (handed_ok h1)
+      obtain ⟨res, h6, h7⟩ := Scan.run hw hx ho s h4
+      cases res with
+      | error e => exact ⟨_, .subErr hp h6⟩
+      | ok l =>
+        rcases hk with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · match l, h6, h7 with
+          | [], h6, _ => exact ⟨_, .scalarNone hp h6⟩
+          | [a], h6, h7 =>
+            obtain ⟨vs, h8, h9⟩ := filled_vals (h7 _ rfl a (.head _))
+            have hl : s.head.cols.length = 1 := by rw [← conv_cols h4]; simpa using h5
+            match vs, h9 with
+            | [v], _ => exact ⟨_, .scalarOne hp h6 h8⟩
+            | [], h9 => simp [hl] at h9
+            | _ :: _ :: _, h9 => simp [hl] at h9
+          | a :: b :: l, h6, _ => exact ⟨_, .scalarMany hp h6⟩
+        · exact ⟨_, .exists hp h6⟩
 
 theorem Exprs.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) {cur : Slots} :
     ∀ (as : List Expr) {es : List Core.Expr} {hs : List Hoist}, Exprs.conv D W O cur as = .ok (es, hs) →
@@ -551,9 +603,9 @@ theorem Inputs.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w nod
         · obtain ⟨i, hi, e⟩ := h8 l' rfl v hv; exact ⟨i, .tail _ hi, e⟩
 
 theorem TvfArgs.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node W x) {O : Outer} {o : Asn} (hO : FilledOuter O o) :
-    ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : Option Rel}, TvfArgs.conv D W O as = .ok (vs, m, q) →
+    ∀ (as : List TvfArg) {vs : Row} {m : Option String} {q : Option (Rel × Nat)}, TvfArgs.conv D W O as = .ok (vs, m, q) →
       ∃ res, TvfArgs.Ev (meaning D w node) x o as res ∧ ∀ ags, res = .ok ags → ∃ rows, meaning.Given D ags = some (vs, m, rows) ∧ (q = none → rows = none) ∧
-        ∀ q', q = some q' → ∃ rs, rows = some rs ∧ ∀ ts, q'.type? D.core O.types = some ts → ∀ r ∈ rs, r.length = ts.length
+        ∀ q', q = some q' → ∃ rs, rows = some rs ∧ ∀ r ∈ rs, r.length = q'.2
   | [], _, _, _, h => by cases h; exact ⟨_, .nil, by rintro _ ⟨⟩; exact ⟨none, rfl, fun _ => rfl, nofun⟩⟩
   | .scalar e :: as, _, _, _, h => by
     simp only [TvfArgs.conv, bind_ok, orRefuse_ok] at h
@@ -602,21 +654,18 @@ theorem TvfArgs.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w no
         | scalarErr hm h3 => exact ⟨_, .scalarErr (.tail _ hm) h3, nofun⟩
         | relationErr hm h3 => exact ⟨_, .relationErr (.tail _ hm) h3, nofun⟩
       | ok ags =>
-        obtain ⟨tp, h12, h13⟩ := conv_type s h1
         have hps := Each.length (mapM_ok h2)
         rw [conv_cols h1] at h2
         obtain ⟨rows, h9, h10⟩ := rows_vals (ids := cs.map (·.id)) (l := l) fun r hr => by
           obtain ⟨v, h9, h10⟩ := place_filled h2 (h6 l rfl r hr); exact ⟨v, h9, by simpa using h10⟩
-        refine ⟨_, .relation h5 h9 h7, ?_⟩
+        refine ⟨_, .relation h5 h9 (.refl _) h7, ?_⟩
         rintro _ ⟨⟩
         obtain ⟨rows', h11, h11', _⟩ := h8 ags rfl
         obtain rfl := h11' rfl
         refine ⟨some rows, by simp [meaning.Given, h11], nofun, ?_⟩
         rintro _ ⟨⟩
-        refine ⟨rows, rfl, fun ts ht r hr => ?_⟩
-        obtain ⟨tp', h14, h15⟩ := select_type ht
-        rw [h12] at h14; cases h14
-        rw [(h15 h13).2, h10 r hr, ← hps]; simp
+        refine ⟨rows, rfl, fun r hr => ?_⟩
+        rw [h10 r hr, ← hps]; simp
 
 /-- **Every converted scan has an outcome**, a result or an error, and its rows have every column the scan passes on.
 
@@ -819,9 +868,12 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
     split at h
     · rename_i hc
       obtain ⟨res, h3, h4⟩ := Scan.run hw (Entries.run hw hx o es h1) hO q h2
-      refine ⟨res, .withs h3, fun l e r hr => ?_⟩
-      have := h4 l e r hr
-      rwa [← conv_cols h2, hc] at this
+      refine ⟨res, ?_, fun l e r hr => ?_⟩
+      · cases res with
+        | error => exact .withsErr h3
+        | ok => exact .withs h3 (by split <;> first | rfl | exact .refl _)
+      · have := h4 l e r hr
+        rwa [← conv_cols h2, hc] at this
     · simp at h
   | .withRef hd n, _, h => by
     simp only [Scan.conv, bind_ok, orRefuse_ok, bad_else] at h
@@ -854,7 +906,7 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
       exact filled_of (h3.trans (by rw [h4, h8 v hv]; simp [Head.ids]))
   | .tvf hd n a rs out as is sig, _, h => by
     simp only [Scan.conv, bind_ok, orRefuse_ok, refuse_else, bad_else] at h
-    obtain ⟨⟨vs, m, q0⟩, h2, c, h1, _, q, h3, _, h4, h5, h6, r, h7, h⟩ := h
+    obtain ⟨⟨vs, m, q0⟩, h2, c, h1, _, ⟨q, wd⟩, h3, _, h4, h5, h6, r, h7, h⟩ := h
     cases h3
     obtain rfl : c.callee.model = m := by simpa using h6
     have hl : hd.cols.length = is.length := by simpa using h5
@@ -863,14 +915,16 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
     | error e => exact .err (.tvfArgErr h8)
     | ok ags =>
       obtain ⟨_, h10, _, h11⟩ := h9 ags rfl
-      obtain ⟨rows, rfl, h21⟩ := h11 q rfl
+      obtain ⟨rows, rfl, h21⟩ := h11 _ rfl
       obtain ⟨us, h12, _⟩ := checked_type h
       obtain ⟨tr, h13, h14⟩ := select_type h12
       obtain ⟨tq, h15⟩ : ∃ tq, q.type? D.core O.types = some tq := by
         unfold tvfRel at h7
         split at h7
         · split at h7
-          · cases h7; simp only [Rel.type?] at h13
+          · simp only [Option.ite_none_right_eq_some, Option.some.injEq] at h7
+            obtain ⟨_, h13, _⟩ := select_type (h7.2 ▸ h13)
+            simp only [Rel.type?] at h13
             split at h13
             · exact ⟨_, by assumption⟩
             · cases h13
@@ -882,7 +936,7 @@ theorem Scan.run (hw : Regular D w) {W : Withs} {x : Ctx} (hx : CtxRun D w node 
             · cases h13
           · cases h7
         · cases h7
-      obtain ⟨h16, res, h17, h18⟩ := tvf_run (node := node) hw h1 h7 h15 (h21 tq h15) h13 h10
+      obtain ⟨h16, res, h17, h18⟩ := tvf_run (node := node) hw h1 h7 h15 (TvfArgs.types as h2 _ _ rfl _ h15) h21 h13 h10
       cases res with
       | error e => exact .err (.tvfErr h8 h17)
       | ok t =>

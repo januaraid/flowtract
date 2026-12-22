@@ -106,6 +106,9 @@ output of Dataform.** Read with the fixture project `dataform/flowtract`.
 | `dataform/duplicate-column.json` | mart.valid_orders outputs two columns whose names differ in letter case only. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/column-twice.json` | mart.valid_orders outputs one column under two names, and so does a subquery it joins. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/order-and-limit.json` | mart.valid_orders has ORDER BY and LIMIT. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/in-subquery.json` | mart.valid_orders uses `x IN (SELECT ...)` in its filter and in its output. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/array-subquery.json` | mart.valid_orders outputs `ARRAY(SELECT ...)` over a query without an order. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/array-subquery-ordered.json` | The same with ORDER BY inside the ARRAY. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/pipe-where-select.json` | mart.valid_orders is the SQL of the fixture written in pipe syntax: FROM, then WHERE, then SELECT. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/pipe-select-only.json` | mart.valid_orders in pipe syntax without the filter: FROM, then SELECT. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/pipe-select-then-where.json` | mart.valid_orders in pipe syntax with the filter after the SELECT (a filter over a projection). | `flowtract-fixture.mart.valid_orders` | delivered (0) |
@@ -151,6 +154,20 @@ replacing the compiled SQL of mart.valid_orders (`compile.json` in the directory
 | Case | What the project declares and what the SQL is | Target | Outcome |
 | --- | --- | --- | --- |
 | `combined/unused-columns-of-unsupported-types/` | raw.orders is declared with the columns order_id INT64, is_valid BOOL, created_at TIMESTAMP, payload JSON and location GEOGRAPHY; mart.valid_orders selects the INT64 column under a filter on the BOOL column (`SELECT order_id FROM ... WHERE is_valid = TRUE`). The three other columns are not used; location, whose type has no value semantics, is listed as left out of the model. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+
+## Projects with contracts and replaced SQL
+
+As above; the project also declares contracts of external processing (`contracts` in `flowtract.toml`).
+
+| Case | What the contract and the call are | Target | Outcome |
+| --- | --- | --- | --- |
+| `combined/contract-columns-passed-through/` | The contract of ML.PREDICT names two input columns and states that the new columns come first; the call hands over the two in another order and one column more, and the output is every column. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `combined/contract-column-missing/` | The call does not hand over a column the contract names. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `combined/contract-column-of-another-type/` | The call hands over a column of the right name and another type. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `combined/contract-without-placement/` | The contract does not state whether the new columns come before or after the input columns. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `combined/contract-unknown-options/` | The call has an option the contract does not state. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `combined/contracts-sharing-a-model/` | Two functions have contracts for one model with different output columns; the statement calls one of them. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `combined/contracts-sharing-a-model-in-one-statement/` | The same contracts; the statement calls both functions. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 
 ## Other analyzer bundles
 

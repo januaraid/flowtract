@@ -111,6 +111,7 @@ def Admissible (m : Model) (as : List AssumptionDef) (db : Database) : Prop :=
 section
 variable {m : Model} {as bs : List AssumptionDef} {db : Database} {all : List GoogleSql.Core.Contract}
 
+/-- 題名: 入力が宣言に合うのは、どの入力テーブルも存在し、その行がどれも宣言どおりの行であるときに限る -/
 theorem inputsConform_iff : inputsConform m db ↔ ∀ t ∈ m.inputs, ∃ rows, db t.table = some rows ∧ ∀ r ∈ rows, InputRow t r := by
   simp [inputsConform, schemaAssumption, AssumptionDef.holds, restrictTo]
 
@@ -124,7 +125,9 @@ theorem inputsConform.fits (h : inputsConform m db) : (m.decls all).Fits db := b
   obtain rfl : t.table = n := by simpa using List.find?_some ht
   exact ⟨rows, h1, fun r hr => (h2 r hr).stored⟩
 
-/-- **A REQUIRED or REPEATED column of an input row is not NULL.** -/
+/-- 題名: 宣言どおりの行では、NULL にならないと宣言された列は NULL でない
+
+**A REQUIRED or REPEATED column of an input row is not NULL.** -/
 theorem InputRow.notNull {t : Schema.Table} {r : Row} (h : InputRow t r) {i : Nat} (hi : i ∈ requiredColumns t) :
     r[i]? ≠ some none := by
   intro hn
@@ -348,6 +351,7 @@ theorem satShown_nil (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : �
     simp [Closure.emptyInputs, Model.decls, this]
   refine ⟨E, Closure.emptyInputs (m.decls all), fun _ => {}, ⟨hE, ⟨inputsConform_iff.2 fun t ht => ⟨[], he t ht, nofun⟩, nofun⟩, hs _⟩, he⟩
 
+/-- 題名: 述べる前提が無く、契約が満たせて、大きさが上限を超えないなら、前提をすべて満たす実行がある -/
 theorem satGoal_nil (hd : ((m.contractsOf all).map (·.callee)).Nodup) (hc : ∀ c ∈ m.contractsOf all, c.Realizable)
     (h : m.nodes.calm (fun n => ((m.decls all).tables n).isSome) m.target = true) : satGoal m all [] :=
   satGoal_of_shown (satShown_nil hd hc h)

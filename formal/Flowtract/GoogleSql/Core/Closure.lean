@@ -71,7 +71,7 @@ def Rel.inline (v : String → Option Rel) : Rel → Rel
   | .limit order n q => .limit order n (q.inline v)
   | .apply k n sub q => .apply k n (sub.inline v) (q.inline v)
   | .call f consts args q => .call f consts args (q.inline v)
-  | .rowwise f consts n q => .rowwise f consts n (q.inline v)
+  | .rowwise f consts is n q => .rowwise f consts is n (q.inline v)
   | .table f consts q => .table f consts (q.inline v)
 
 /-- The views defined so far, the latest first; each with the views it reads in place. -/
@@ -454,7 +454,9 @@ theorem run_sized (st : Nat → Step) : Sized (sizes nodes target) (run E nodes 
         · simpa using runNodes_sized nodes [] st db k hk
     · exact .single nofun
 
-/-- **The generated premises are what is needed, and no more**: with the premises of the kinds
+/-- 題名: 生成した前提は、大きさのエラーがまったく起こらないことと同じである
+
+**The generated premises are what is needed, and no more**: with the premises of the kinds
 in `sizes` no size at all is exceeded; a premise of another kind would say nothing.
 
 **生成する前提は、必要なものだけである。** 挙げた種類の前提があれば、大きさのエラーはまったく起こらない。挙げて
@@ -463,6 +465,7 @@ theorem sizes_enough {st : Nat → Step} : (∀ k ∈ sizes nodes target, SizeFi
     NoSize (run E nodes target st db).errs :=
   ⟨fun h k hk => h k (run_sized st k hk) hk, fun h k _ hk => h k hk⟩
 
+/-- 題名: 生成の対象に挙がらない種類の大きさは、いつも INT64 に収まる -/
 theorem sizeFits_of_not_mem {st : Nat → Step} {k : SizeKind} (h : k ∉ sizes nodes target) : SizeFits E nodes target db st k :=
   fun hk => h (run_sized st k hk)
 

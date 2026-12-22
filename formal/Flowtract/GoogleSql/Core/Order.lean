@@ -118,7 +118,7 @@ theorem Rel.den_bag (h : db.BagEq db') : ∀ (q : Rel) (ch : Choice),
   | call f consts args q ih =>
     intro ch; obtain ⟨c, hh, hc⟩ := one (ih (ch.kid 0))
     exact ⟨c, fun s out => by simp only [Rel.den, hh, hc]⟩
-  | rowwise f consts n q ih =>
+  | rowwise f consts is n q ih =>
     intro ch; obtain ⟨c, hh, hc⟩ := one (ih (ch.kid 0))
     exact ⟨c, fun s out => by simp only [Rel.den, hh, hc]⟩
   | table f consts q ih =>

@@ -34,6 +34,39 @@ reading_phrase satGoalWords (m : Verify.Model) (all : List Core.Contract) (as : 
 
 reading_noun contractWord : "外部の処理の契約"
   note "呼び出し先、引数と結果の型、結果の行数、同じ入力に同じ結果を返すかどうか、結果についての約束からなる。書いていない性質は使えない。" := Core.Contract
+reading_phrase contractForm (c : Core.Contract) : "{c}の呼び出しの形" := c.form
+reading_phrase contractConsts (c : Core.Contract) : "{c}の定数の引数の型" := c.consts
+reading_phrase contractInputs (c : Core.Contract) : "{c}の入力の列名" := c.inputs
+reading_phrase contractPlacement (c : Core.Contract) : "{c}の新しい列の置き場所（書かれていなければ値なし）" := c.placement
+reading_noun placementWord : "新しい列の置き場所" note "行ごとの表関数の結果で、新しい列が入力の表の列の前に来るか、後に来るか。" := Placement
+reading_phrase contractRows (c : Core.Contract) : "{c}の結果の行数の範囲" := c.rows
+reading_phrase contractSame (c : Core.Contract) : "{c}の同じ引数の約束" := c.same
+reading_phrase contractAllows (c : Core.Contract) (a : Core.Args) (t : Table) : "{c}の約束では、引数{a}に結果{t}を返しうる" := c.allows a t
+reading_phrase contractFails (c : Core.Contract) (a : Core.Args) : "{c}の約束では、引数{a}で失敗しうる" := c.fails a
+reading_phrase contractPermits (c : Core.Contract) (a : Core.Args) (o : Except Core.Err Table) : "{c}は、引数{a}への答え{o}を許す" := c.Permits a o
+reading_phrase contractShape (c : Core.Contract) (a : Core.Args) (t : Table) : "引数{a}への結果{t}は、{c}の型と行数に合う" := c.Shape a t
+reading_phrase contractRealizable (c : Core.Contract) : "{c}は、型の合うどの引数にも答えを 1 つは許す" note "同じ引数には同じ結果を返すと約束しているなら、同じとみなす引数のすべてに共通する答えがあること。" := c.Realizable
+reading_phrase contractAlike (c : Core.Contract) (k : Core.Same) (a b : Core.Args) : "{c}の約束{k}では、引数{a}と引数{b}を同じとみなす" := c.Alike k a b
+reading_noun sameWord : "同じ引数に同じ結果を返す約束" note "約束の及ぶ範囲（1 つの文の中か、実行の全体か）と、同じかどうかを決める引数の列。" := Core.Same
+reading_phrase sameScope (k : Core.Same) : "{k}の及ぶ範囲" := k.scope
+reading_phrase sameColumns (k : Core.Same) : "{k}の判定の列の位置" := k.columns
+reading_phrase sameMk (s : Scope) (c : Option (List Nat)) : "範囲：{s}、引数の列：{c}についての約束" := Same.mk s c
+reading_phrase sameKey (k : Core.Same) (r : Row) : "{k}で比べる、{r}の列の値" := k.key r
+reading_phrase scopeStatement : "1 つの文の中" := Scope.statement
+reading_phrase scopeRun : "1 回の実行の全体" := Scope.run
+reading_phrase rowCountMin (n : RowCount) : "{n}の最小の行数" := n.min
+reading_phrase rowCountMax (n : RowCount) : "{n}の最大の行数（値なしなら上限は無い）" := n.max
+reading_phrase rowCountHas (n : RowCount) (k : Nat) : "{k}行は、範囲{n}に入る" := n.has k
+reading_phrase rowCountMk (a : Nat) (b : Option Nat) : "{a}行以上、上限は{b}" := RowCount.mk a b
+reading_phrase clauseNever (a : Core.Args) : "引数{a}で失敗しうることは無い（どの引数でも偽）" := Clause.never a
+reading_noun formWord : "外部の処理の呼び出しの形" note "スカラー関数、集計関数、ウィンドウ関数、行ごとの表関数、テーブル全体を受け取る表関数の別と、入力と結果の型。" := Form
+reading_phrase formScalar (ts : List SqlType) (t : SqlType) : "引数の型が{ts}、結果の型が{t}のスカラー関数" := Form.scalar ts t
+reading_phrase formAggregate (ts : List SqlType) (t : SqlType) : "引数の型が{ts}、結果の型が{t}の集計関数" := Form.aggregate ts t
+reading_phrase formWindow (ts : List SqlType) (t : SqlType) : "引数の型が{ts}、結果の型が{t}のウィンドウ関数" := Form.window ts t
+reading_phrase formRowwise (ts : List SqlType) (cs : List (String × SqlType)) : "入力の列の型が{ts}で、行ごとに列{cs}を加えた行を返す表関数" := Form.rowwise ts cs
+reading_phrase formTable (ts : List SqlType) (cs : List (String × SqlType)) : "列の型が{ts}のテーブル全体から、列{cs}のテーブルを返す表関数" := Form.table ts cs
+reading_phrase formOutput (f : Form) : "{f}の結果の行の型" := f.output
+reading_phrase formOrdered (f : Form) : "{f}で、引数の行の順序が意味を持つかどうか" := f.ordered
 reading_phrase runWorldConforms (w : RunWorld) (cs : List Core.Contract) :
     "{w}での外部の処理の答えは、どのノードでも契約{cs}が許すものである" := w.Conforms cs
 reading_noun coreClosureWord : "形式モデルの閉包"

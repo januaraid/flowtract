@@ -131,6 +131,14 @@ structure RowCount where
 
 def RowCount.has (n : RowCount) (k : Nat) : Prop := n.min ≤ k ∧ ∀ m, n.max = some m → k ≤ m
 
+/-- Where a row-by-row table function puts its new columns.
+
+意味: 行ごとの表関数の結果で、新しい列が入力の表の列の前に来るか、後に来るか。 -/
+inductive Placement where
+  | before
+  | after
+  deriving DecidableEq, Repr
+
 /-- **A contract**: what a project declares about an external call. Only the types are
 required. Every other clause has a default that says nothing.
 
@@ -138,7 +146,10 @@ required. Every other clause has a default that says nothing.
 
 * `inputs` — 入力の表の列の名前。`form` の入力の型と同じ順に並べる。表を受け取る関数は列を名前で読むので、変換は、呼び出しに渡す表の
   列の名前と順序がこれと一致することを確かめる。同じ型の 2 つの列が入れ替わったまま、契約が別の列について読まれることを防ぐ。中核の
-  意味には影響しない。
+  意味には影響しない。行ごとの表関数（`rowwise`）では、契約が述べる列だけを並べる。呼び出しに渡す表がほかの列を持っていてもよく、
+  それらの列は、そのまま結果に写る。
+* `placement` — 行ごとの表関数の結果で、新しい列が入力の表の列の前に来るか、後に来るか。参照文書が順序を定めていないので、既定の順序は
+  無い。書かなければ、変換はその関数の呼び出しを断る。中核の意味には影響せず、変換が列を並べるときに使う。
 * `rows` — 表関数の、1 回の呼び出しが返す行数の範囲。
 * `same` — 引数が同じなら結果も同じこと。書かなければ、同じ引数でも結果は変わりうる。
 * `allows` — 引数に対して返りうる結果。書かなければ、型の合うどんな値も（NULL も）返りうる。
@@ -148,6 +159,7 @@ structure Contract where
   form : Form
   consts : List SqlType := []
   inputs : List String := []
+  placement : Option Placement := none
   rows : RowCount := {}
   same : Option Same := none
   allows : Args → Table → Prop := fun _ _ => True
@@ -242,7 +254,9 @@ def World.Conforms (w : World) (cs : List Contract) : Prop := ∀ c ∈ cs, c.Ho
 
 /-! ## What the declarations guarantee, and what they do not -/
 
-/-- **Realizable contracts have a conforming world**: a goal about all conforming worlds is
+/-- 題名: 相手ごとに 1 つの、満たせる契約だけなら、すべてに従う世界がどの実行環境にもある
+
+**Realizable contracts have a conforming world**: a goal about all conforming worlds is
 never true for want of one.
 
 **満たせる契約だけを、呼び出しの相手ごとに 1 つ宣言したなら、どの環境にも、すべての契約に従う世界がある。** -/
@@ -306,7 +320,9 @@ theorem World.exists_conforming (env : Env) {cs : List Contract} (hn : (cs.map (
 def World.answer (w : World) (s : Site) (g : Callee) (a : Args) (o : Except Err Table) : World :=
   { w with ext := fun s' g' a' => if s' = s ∧ g' = g ∧ a' = a then o else w.ext s' g' a' }
 
-/-- **Every permitted behaviour is covered.** Without a clause about equal arguments, any
+/-- 題名: 同じ引数についての約束が無い契約では、許されるどの答えも、ある 1 回の呼び出しの答えになりうる
+
+**Every permitted behaviour is covered.** Without a clause about equal arguments, any
 outcome the contract permits for a call occurs in a conforming world in which every other call
 is as before — also when a call with the same arguments elsewhere gives something else.
 
@@ -347,7 +363,9 @@ theorem World.Conforms.weaken {w : World} {cs cs' : List Contract} (h : w.Confor
       (by simpa only [Contract.Alike, hform] using hab) ht hu
     simpa only [Contract.SameResult, hform] using this
 
-/-- A contract without clauses is realizable: the declared types alone never make a goal
+/-- 題名: どの引数でも失敗を許す契約は、満たすことができる
+
+A contract without clauses is realizable: the declared types alone never make a goal
 vacuous. (A minimum number of rows is a clause.) -/
 theorem Contract.realizable_of_fails {c : Contract} (h : ∀ a, c.TypedArgs a → c.fails a) : c.Realizable := by
   unfold Contract.Realizable
@@ -355,7 +373,9 @@ theorem Contract.realizable_of_fails {c : Contract} (h : ∀ a, c.TypedArgs a �
   | none => exact fun a ha => ⟨.error .external, rfl, h a ha⟩
   | some k => exact fun a _ => ⟨.error .external, fun b hb _ => ⟨rfl, h b hb⟩⟩
 
-/-- **One result for every argument.** `f a` is a permitted result of `a`, and the same for arguments
+/-- 題名: どの引数にも許される結果を 1 つずつ示せる契約は、満たすことができる
+
+**One result for every argument.** `f a` is a permitted result of `a`, and the same for arguments
 that count as equal.
 
 **どの引数にも許される結果を 1 つ示せば、契約は満たせる。** -/
@@ -367,7 +387,9 @@ theorem Contract.realizable_of_output {c : Contract} (f : Args → Table)
   | none => exact fun a ha => ⟨.ok (f a), h a ha⟩
   | some k => exact fun a ha => ⟨.ok (f a), fun b hb hab => hs k hk a b ha hb hab ▸ h b hb⟩
 
-/-- **One result row is enough** where the clause `allows` asks something of every result row by
+/-- 題名: 結果の行ごとの約束だけの契約は、許される行を 1 つ示せれば、満たすことができる
+
+**One result row is enough** where the clause `allows` asks something of every result row by
 itself (`Clause.eachRow`), or nothing: the row is repeated as often as the form of the call needs.
 `ht` and `hn` are closed by `by decide` and `by simp`.
 

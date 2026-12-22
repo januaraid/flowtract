@@ -62,7 +62,7 @@ def Rel.sizes : Rel → List SizeKind
   | .limit order _ q => q.sizes ++ Expr.sizesAll (order.map (·.1))
   | .apply _ _ sub q => q.sizes ++ sub.sizes
   | .call _ _ args q => q.sizes ++ Expr.sizesAll args
-  | .rowwise _ _ _ q | .table _ _ q => q.sizes
+  | .rowwise _ _ _ _ q | .table _ _ q => q.sizes
 
 /-- Every error of a size among `errs` is of a kind in `S`. -/
 def Sized (S : List SizeKind) (errs : List Err) : Prop := ∀ k, Err.size k ∈ errs → k ∈ S
@@ -339,7 +339,7 @@ theorem Rel.size_step {w : World} {db : Database} {S : List SizeKind} : ∀ (q :
     split
     · exact oneValue_sized _
     · exact .nil
-  | .rowwise f consts n q, ch, s, out, hi, _, _ => by
+  | .rowwise f consts is n q, ch, s, out, hi, _, _ => by
     simp only [Rel.den, Den.rowwise]
     refine ((hi _ List.mem_cons_self).append (.flatMap fun x _ => extErrs_sized _)).append (.flatMap fun x _ => ?_)
     unfold Den.rowwiseErrs; split

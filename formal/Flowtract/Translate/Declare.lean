@@ -26,14 +26,17 @@ the function whose registration the answer names (`extern_registered`).
 * Scalar, aggregate and window functions have exactly the declared arguments; none is optional. The
   analyzer converts an argument where GoogleSQL converts implicitly, and the answer shows it.
 * A table function has the model first (if it has one), then the table, then the constant arguments.
-  The constant arguments may have any type and may be left out: whether their number and types,
-  field names included, are the declared ones is checked by the conversion (`Tree.Decls.callFits`), and so are the names of the input columns: the
-  analyzer would convert one STRUCT to another by position. One left out is not in the answer.
-* The output of a `rowwise` function is the columns of the table, then the columns of the contract.
-  In which order the real function gives them, and that it copies the columns of the table, is part
-  of what the contract states and has to be confirmed outside.
-* The columns that depend on the model are declared as the output of the model. So two functions
-  whose results have different columns cannot share a model.
+  To the analyzer the constant arguments may have any type and may be missing. The conversion then accepts only a call
+  with exactly the declared ones, field names included, and with the declared input columns (`Tree.Decls.callFits`): the
+  analyzer would convert one STRUCT to another by position. So a call that leaves out an argument the contract
+  states is refused; nothing is filled in for it.
+* The output of a `rowwise` function is all columns of the table and the columns of the contract, in the order the
+  contract states (`placement`). The table may have columns the contract does not name; they are copied. The
+  documentation of BigQuery states no order, so there is no default: without `placement` the conversion refuses
+  the call. The order, and that the columns of the table are copied, have to be confirmed outside.
+* The columns a function with a model adds are declared as the output of the model. A request declares the models of
+  the functions its statement names (`mentions`). So two functions that give different columns for one model can
+  have contracts in one project, but one statement cannot use both (`modelClash`).
 -/
 
 namespace Flowtract.Translate
@@ -93,8 +96,10 @@ def names (fn : String) : Option (List Place) :=
 * `outputNames` — 出力の列に、名前が無いか、同じ名前がある。
 * `type` — 解析器に見せられない型がある（配列の配列）。
 * `twice` — 同じ相手の契約が 2 つある。大文字と小文字だけの違いも同じ相手とみなす。
-* `mixed` — 1 つの関数の契約どうしで、形、モデルの有無、定数の引数の数のどれかが違う。
-* `sharedModel` — 1 つのモデルについての契約どうしで、出力の列が違う。 -/
+* `letterCase` — 2 つの契約が、同じ関数かモデルを、大文字と小文字だけが違う名前で書いている。
+* `mixed` — 1 つの関数の契約どうしで、形か、モデルの有無が違う。
+* `placements` — 1 つの関数の契約どうしで、新しい列の置き場所が違う。
+* `sharedModel` — 1 つの文が、1 つのモデルについての、出力の列が違う 2 つの契約の関数を使っている。 -/
 inductive DeclareRefusal where
   | name (fn : String)
   | builtin (fn : String)
@@ -105,8 +110,10 @@ inductive DeclareRefusal where
   | outputNames (fn : String)
   | type (fn : String)
   | twice (fn : String)
+  | letterCase (a b : String)
   | mixed (fn : String)
-  | sharedModel (model : String)
+  | placements (fn : String)
+  | sharedModel (model fn fn' : String)
   deriving DecidableEq, Repr
 
 def DeclareRefusal.describe : DeclareRefusal → String
@@ -119,8 +126,11 @@ def DeclareRefusal.describe : DeclareRefusal → String
   | .outputNames f => "the contract of " ++ f ++ ": the columns of the output need one name each, all different, also from those of the input that it keeps"
   | .type f => "the contract of " ++ f ++ ": it has an array of arrays, which GoogleSQL does not have"
   | .twice f => "two contracts are about " ++ f ++ " (letter case is ignored)"
-  | .mixed f => "the contracts of " ++ f ++ " differ in their form, in whether there is a model, or in the number of constant arguments"
-  | .sharedModel m => "the contracts for the model " ++ m ++ " state different output columns"
+  | .letterCase a b => "the contracts write " ++ a ++ " and " ++ b ++ ", which differ in letter case only and are one name for the analyzer: write one of them everywhere"
+  | .mixed f => "the contracts of " ++ f ++ " differ in their form (rowwise, table, scalar, aggregate or window), or only some of them name a model"
+  | .placements f => "the contracts of " ++ f ++ " state different places of the new columns (placement); one function has one order"
+  | .sharedModel m f f' => "the statement names the functions " ++ f ++ " and " ++ f' ++ ", whose contracts give the model " ++ m ++
+      " different output columns; the analyzer can be told only one list of output columns for a model in one statement"
 
 /-- All values are different, letter case ignored. -/
 def distinctNames (l : List String) : Bool := decide (l.map fold).Nodup
@@ -178,10 +188,11 @@ def clash (c c' : ContractDecl) : List DeclareRefusal :=
   let same := fold c.callee.fn = fold c'.callee.fn
   let sameModel := c.callee.model.map fold = c'.callee.model.map fold
   (if same ∧ sameModel then [.twice c.callee.fn] else []) ++
-  (if same ∧ (c.callee.fn ≠ c'.callee.fn ∨ kindOf c.form ≠ kindOf c'.form ∨ c.consts.length ≠ c'.consts.length ∨
-      c.callee.model.isSome ≠ c'.callee.model.isSome) then [.mixed c.callee.fn] else []) ++
+  (if same ∧ c.callee.fn ≠ c'.callee.fn then [.letterCase c.callee.fn c'.callee.fn] else []) ++
+  (if same ∧ (kindOf c.form ≠ kindOf c'.form ∨ c.callee.model.isSome ≠ c'.callee.model.isSome) then [.mixed c.callee.fn] else []) ++
+  (if same ∧ c.placement.isSome ∧ c'.placement.isSome ∧ c.placement ≠ c'.placement then [.placements c.callee.fn] else []) ++
   (match c.callee.model, c'.callee.model with
-    | some m, some m' => if fold m = fold m' ∧ (m ≠ m' ∨ outOf c.form ≠ outOf c'.form) then [.sharedModel m] else []
+    | some m, some m' => if fold m = fold m' ∧ m ≠ m' then [.letterCase m m'] else []
     | _, _ => [])
 
 /-- 意味: 契約の並びを宣言できない理由の、すべて。 -/
@@ -291,6 +302,7 @@ theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) :
     · simp at h
   · exact hr h
 
+/-- 題名: 登録される契約は、どれも宣言された契約であり、その相手の名前の場所に置かれる -/
 theorem registered {cs : List ContractDecl} {r : Registration} (h : r ∈ registrations cs) :
     r.place ∈ (names r.fn).getD [] ∧ ∀ c ∈ r.decls, c ∈ cs ∧ c.callee.fn = r.fn := by
   obtain ⟨⟨⟨f, p⟩, i⟩, h1, rfl⟩ := List.mem_map.1 h
@@ -400,9 +412,10 @@ def tableFunctionMsg (r : Registration) (c : ContractDecl) : Msg :=
   let model := c.callee.model.isSome
   let relation := argMsg "ARG_KIND_RELATION" "REQUIRED" none [("extra_relation_input_columns_allowed", [.bool true])]
   let args := (if model then [argMsg "ARG_KIND_MODEL" "REQUIRED" none []] else []) ++ [relation] ++
-    c.consts.map fun _ => argMsg "ARG_KIND_EXPR_ARBITRARY" "OPTIONAL" none []
-  let cols := (if kindOf c.form = .rowwise then [copied (if model then 1 else 0)] else []) ++
-    if model then [copied 0] else columnMsgs "googlesql.TVFRelationColumnProto" (outOf c.form)
+    List.replicate ((r.decls.map (·.consts.length)).max?.getD 0) (argMsg "ARG_KIND_EXPR_ARBITRARY" "OPTIONAL" none [])
+  let table := if kindOf c.form = .rowwise then [copied (if model then 1 else 0)] else []
+  let new := if model then [copied 0] else columnMsgs "googlesql.TVFRelationColumnProto" (outOf c.form)
+  let cols := if r.decls.findSome? (·.placement) = some .before then new ++ table else table ++ new
   .mk "googlesql.TableValuedFunctionProto"
     [("name_path", [.str r.place.name]), ("type", [.enum "BASIS_TVF"]),
      ("signature", [.msg (signatureMsg args (.mk "googlesql.FunctionArgumentTypeProto"
@@ -428,13 +441,29 @@ def Registration.entry? (r : Registration) : Option Entry := do
     | .rowwise .. | .table .. => ("custom_tvf", tableFunctionMsg r c)
   some ⟨r.place.path, field, r.place.name, msg⟩
 
-def modelEntries (cs : List ContractDecl) : List Entry := (models cs).map fun (_, p, out, i) =>
-  ⟨p.path, "model", p.name, .mk "googlesql.SimpleModelProto"
-    ([("id", [.int i]), ("name", [.str p.name])] ++
-      if out.isEmpty then [] else [("output", columnMsgs "googlesql.SimpleColumnProto" out)])⟩
+/-- 意味: 文に、契約の関数の名前（最後の部分）が、大文字と小文字を区別せずに現れること。コメントの中でもよい。現れなければ、その文は
+その関数を呼べない。名前を特別な書き方（エスケープ）で書いた呼び出しは見落とすが、そのときはモデルが宣言されず、解析器が文を断る。 -/
+def mentions (sql : String) (c : ContractDecl) : Bool :=
+  1 < ((fold sql).splitOn (fold ((c.callee.fn.splitOn ".").getLast?.getD c.callee.fn))).length
 
-/-- 意味: 契約から作る、カタログに載せるもののすべて。 -/
-def contractEntries (cs : List ContractDecl) : List Entry := (registrations cs).filterMap (·.entry?) ++ modelEntries cs
+/-- 意味: `cs` のうち、同じモデルに違う出力の列を与える組。 -/
+def modelClash : List ContractDecl → List DeclareRefusal
+  | [] => []
+  | c :: cs => (cs.filterMap fun c' => match c.callee.model with
+      | some m => if c'.callee.model = some m ∧ outOf c.form ≠ outOf c'.form then some (.sharedModel m c.callee.fn c'.callee.fn) else none
+      | none => none) ++ modelClash cs
+
+/-- The models of the contracts `used`, with the numbers they have among all contracts `cs`. -/
+def modelEntries (cs used : List ContractDecl) : List Entry :=
+  let es := ((models cs).filter fun (m, _, out, _) => used.any fun c => c.callee.model = some m ∧ outOf c.form = out).map fun (_, p, out, i) =>
+  (⟨p.path, "model", p.name, .mk "googlesql.SimpleModelProto"
+    ([("id", [.int i]), ("name", [.str p.name])] ++
+      if out.isEmpty then [] else [("output", columnMsgs "googlesql.SimpleColumnProto" out)])⟩ : Entry)
+  es.eraseDupsBy fun a b => a.path = b.path ∧ a.name = b.name
+
+/-- 意味: 契約から作る、カタログに載せるもののすべて。モデルは、文が名前を挙げる関数の契約のものだけを載せる。 -/
+def contractEntries (cs : List ContractDecl) (sql : String) : List Entry :=
+  (registrations cs).filterMap (·.entry?) ++ modelEntries cs (cs.filter (mentions sql))
 
 /-- The tables, each in its two places. -/
 def tableEntries (tables : List Schema.Table) : Except Analyzer.RequestRefusal (List Entry) := do
@@ -498,8 +527,8 @@ def askLanguage (s : Analyzer.Settings) : Msg := match Analyzer.languageOptions 
 def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List ContractDecl) (sql : String) :
     Except (List AskRefusal) Msg := do
   let ts ← (tableEntries tables).mapError fun r => [.table r]
-  let es := ts ++ contractEntries cs
-  let bad := (refusals cs).map .contract ++
+  let es := ts ++ contractEntries cs sql
+  let bad := (refusals cs ++ modelClash (cs.filter (mentions sql))).map .contract ++
     (tables.filter fun t => !distinctNames (t.columns.map (·.name))).map (.columns ·.table) ++
     (confused es).map fun x => .confused x.1 x.2
   if bad ≠ [] then .error bad

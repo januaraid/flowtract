@@ -182,6 +182,7 @@ theorem EDen.conn_errs {abs : Bool} {ds : List EDen} : (EDen.conn abs ds).errs =
   unfold EDen.conn; simp only; repeat' split
   all_goals rfl
 
+/-- 題名: 論理演算でエラーが起こりえないのは、どのオペランドでもエラーが起こりえず、値が真偽値か NULL であるときに限る -/
 theorem EDen.conn_errs_nil {abs : Bool} {ds : List EDen} :
     (EDen.conn abs ds).errs = [] ↔ ∀ d ∈ ds, d.errs = [] ∧ d.val.isBoolish = true := by
   rw [EDen.conn_errs, List.flatMap_eq_nil_iff]

@@ -159,7 +159,9 @@ theorem Goal.storedTables {D : Decls} {required : String → List Nat} {nodes : 
   simp only [h2]
   exact ⟨h1, h3⟩
 
-/-- **The goal of a pipeline of several tables.** `hw`, `hc`, `ht` are computed. What is left is
+/-- 題名: 複数のテーブルからなるパイプラインの証明は、テーブル 1 つずつの証明から得られる
+
+**The goal of a pipeline of several tables.** `hw`, `hc`, `ht` are computed. What is left is
 `Steps`; `simp only [Closure.Steps]` or `intro` shows the first table.
 
 **テーブルが複数あるパイプラインの証明は、テーブル 1 つずつの証明に分かれる。** 各テーブルで示すことは、残された失敗の可能性が

@@ -15,7 +15,7 @@ from, and what was identified on the way.
 
 A contract contains propositions of the project's author, so a run of the tool cannot hold it as
 a value. What it holds is the part that is data (`ContractDecl`) and the position in the constant
-the project names. The goals refer to the constant itself; `Delivered.contracts_ok` is the statement
+the project names. The goals refer to the constant itself; `Delivered.ContractsOk` is the statement
 that the two agree, and it is to be checked by the kernel with the goals.
 
 `Delivered.Checked` is what the conversion checks of its own result; it is decidable. The rest of
@@ -110,7 +110,7 @@ def requiredStatement (t : Schema.Table) : String :=
 意味: 外部入力テーブル 1 つについての、外部で確認する前提の文。 -/
 def inputSchemaStatement (t : Schema.Table) : String :=
   "The table " ++ t.table ++
-    " of the environment in which the pipeline runs has exactly the columns listed here, in this order, with these types and modes." ++ requiredStatement t ++
+    " of the environment in which the pipeline runs has exactly the columns listed here, in this order, with these types and modes. A column listed without a collation has none, also not through a default collation of its table or dataset." ++ requiredStatement t ++
     " If the real table declares constraints BigQuery does not enforce (PRIMARY KEY, FOREIGN KEY), its data do not violate them: by the documentation of BigQuery a query over data that violate them may return incorrect results, which is outside the formal model." ++
     " Flowtract read no real table: the schema is the one declared in Lean."
 
@@ -128,12 +128,14 @@ def droppedReason (c : Schema.Column) : String :=
 意味: 契約のうち、値として読み取れる部分。
 * `index` — プロジェクトが名前を挙げた定数（`List Core.Contract`）の中での位置（先頭が 0）。
 * `inputs` — 表関数の入力の列の名前。型の並びと同じ順。
+* `placement` — 行ごとの表関数の新しい列が、入力の列の前に来るか後に来るか。契約に書かれていなければ「なし」。
 * `digest` — 契約の全体（条項の命題と、それが参照する定義を含む）の識別値。 -/
 structure ContractDecl where
   index : Nat
   callee : Callee
   form : Form
   inputs : List String := []
+  placement : Option Core.Placement := none
   consts : List SqlType
   rows : RowCount
   same : Option Same
@@ -142,13 +144,13 @@ structure ContractDecl where
 
 /-- 意味: 契約 `c` のデータの部分が、読み取ったとおりであること。 -/
 def ContractDecl.Describes (d : ContractDecl) (c : Core.Contract) : Prop :=
-  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.consts = d.consts ∧ c.rows = d.rows ∧ c.same = d.same
+  c.callee = d.callee ∧ c.form = d.form ∧ c.inputs = d.inputs ∧ c.placement = d.placement ∧ c.consts = d.consts ∧ c.rows = d.rows ∧ c.same = d.same
 
 instance {d : ContractDecl} {c : Core.Contract} : Decidable (d.Describes c) := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- The contract with the same data and nothing promised. It has the same place in the typing of a plan. -/
 def ContractDecl.contract (d : ContractDecl) : Core.Contract :=
-  { callee := d.callee, form := d.form, inputs := d.inputs, consts := d.consts, rows := d.rows, same := d.same }
+  { callee := d.callee, form := d.form, inputs := d.inputs, placement := d.placement, consts := d.consts, rows := d.rows, same := d.same }
 
 /-! ### The types of a plan depend on the data of the contracts only -/
 
@@ -191,7 +193,7 @@ theorem SameData.type : ∀ (q : Rel) (os : List SqlType), q.type? D os = q.type
   | .window part order f args q, os => by
     simp only [Rel.type?, SameData.type q os, show f.type? D = f.type? D' from funext (h.win f)]
   | .apply k n sub q, os => by simp only [Rel.type?, SameData.type q os, SameData.type sub]
-  | .call f consts args q, os | .rowwise f consts n q, os | .table f consts q, os => by
+  | .call f consts args q, os | .rowwise f consts is n q, os | .table f consts q, os => by
     rcases h.cases f with ⟨h1, h2⟩ | ⟨c, c', h1, h2, h3, h4⟩ <;>
       simp only [Rel.type?, SameData.type q os, h1, h2] <;>
       cases q.type? D' os <;> simp only [h3, h4]
@@ -316,7 +318,7 @@ private theorem describes : ∀ {l : List ContractDecl}, (∀ c ∈ l, ∃ x, al
       ((l.map (·.contract)).find? fun c => c.callee = f).map fun c => (c.form, c.consts)
   | [], _ => ⟨rfl, fun _ => rfl⟩
   | c :: l, hl => by
-    obtain ⟨x, h1, h2, h3, -, h4, -⟩ := hl c List.mem_cons_self
+    obtain ⟨x, h1, h2, h3, -, -, h4, -⟩ := hl c List.mem_cons_self
     obtain ⟨i1, i2⟩ := describes (l := l) fun c hc => hl c (List.mem_cons_of_mem _ hc)
     refine ⟨by simp [h1, h2, i1], fun f => ?_⟩
     simp only [List.filterMap_cons, h1, List.map_cons, List.find?_cons, ContractDecl.contract, h2]
@@ -326,7 +328,9 @@ private theorem describes : ∀ {l : List ContractDecl}, (∀ c ∈ l, ∃ x, al
 
 theorem sameData (hc : d.ContractsOk all) : SameData d.data (d.decls all) := ⟨rfl, fun f => ((describes hc).2 f).symm⟩
 
-/-- **The part `typed` of an established verification**, for the contracts of the project.
+/-- 題名: 変換が確かめた型は、証明の対象でもそのまま成り立つ
+
+**The part `typed` of an established verification**, for the contracts of the project.
 
 **読み取った契約がプロジェクトの定数と一致するなら、変換が確かめた型は、証明の対象でもそのまま成り立つ。** -/
 theorem Checked.wellTyped (h : d.Checked) (hc : d.ContractsOk all) : Closure.WellTyped (d.decls all) d.closure :=
@@ -353,7 +357,9 @@ def premises (d : Delivered) : List (SizeKind × List String) :=
     if d.closure.all (·.2.isView) then [d.target]
     else ((measured [] d.closure).filter (·.2.contains k)).map (·.1))
 
-/-- The premises listed are exactly those of the goal.
+/-- 題名: 挙げる環境の前提の種類は、証明の対象に入る前提の種類と同じである
+
+The premises listed are exactly those of the goal.
 
 **挙げる前提は、証明の対象に入る前提と、過不足なく同じである。** -/
 theorem premises_kinds (d : Delivered) : d.premises.map (·.1) = Closure.sizes d.closure d.target := by
@@ -364,7 +370,9 @@ theorem measured_sizes : ∀ (nodes : Closure) (vs : Views), (measured vs nodes)
   | (_, .view ..) :: rest, _ => measured_sizes rest _
   | (_, .table ..) :: rest, vs => by simp [measured, Closure.sizes.go, measured_sizes rest vs]
 
-/-- Every generated premise has a node it comes from.
+/-- 題名: 生成したどの前提にも、もとになったノードがある
+
+Every generated premise has a node it comes from.
 
 **生成したどの前提にも、もとになったノードがある。** -/
 theorem premises_origin (d : Delivered) : ∀ p ∈ d.premises, p.2 ≠ [] := by

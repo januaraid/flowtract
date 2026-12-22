@@ -457,7 +457,7 @@ theorem meaning_win {f : Fn} {b : Bool} {es : List Core.Expr} {g} (h : winCall D
   | some c => obtain ⟨res, h1⟩ := key (.ext c.callee []); exact ⟨res, _, _, _, rfl, rfl, h1⟩
   | none =>
     cases ho : winOf f.name with
-    | none => simp [winCall, he, ho] at h
+    | none => simp only [winCall, he, ho] at h; split at h <;> cases h
     | some op => obtain ⟨res, h1⟩ := key _; exact ⟨res, _, _, _, rfl, ⟨op, rfl, rfl⟩, h1⟩
 
 /-- One outcome for each place, or an error at one of them. -/

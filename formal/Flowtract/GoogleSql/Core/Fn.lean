@@ -345,7 +345,9 @@ theorem cmp_typed {f : Datum → Datum → Option Bool} {a b : Value} {v : Value
   split at h <;> cases h
   exact hasType_some.2 trivial
 
-/-- **Types are preserved by every function.**
+/-- 題名: どの関数も、引数の型から決まる型の値を返す
+
+**Types are preserved by every function.**
 
 **どの関数も、引数の型の並びに対して定めた型の値を返す。** -/
 theorem Fn.app_typed (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType} {u : SqlType} {v : Value}
@@ -401,7 +403,9 @@ theorem cmp_total {f : Datum → Datum → Option Bool} {a b : Value} {t : SqlTy
   · obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 (hf x y hx hy)
     exact ⟨some (.bool c), by simp [cmp, strict2, hc]⟩
 
-/-- **A function marked as total does not fail** on arguments of a signature. -/
+/-- 題名: 失敗しないと印を付けた関数は、型の合う引数で必ず値を返す
+
+**A function marked as total does not fail** on arguments of a signature. -/
 theorem Fn.app_total (env : Env) (f : Fn) {vs : List Value} {ts : List SqlType} {u : SqlType}
     (hs : f.sig ts = some u) (ht : Row.Typed vs ts) (hf : f.total = true) : ∃ v, f.app env vs = .ok v := by
   unfold Fn.sig at hs

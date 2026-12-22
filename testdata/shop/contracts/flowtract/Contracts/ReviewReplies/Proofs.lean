@@ -18,8 +18,8 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core
 /-- One review; the function answers without a reply. The data are written out: Flowtract reads them as a literal. -/
 def noReply : Counterexample where
   inputs := [("flowtract-fixture.raw.reviews", [[Value.int 1, Value.str "Too small."]])]
-  answers := [⟨"flowtract-fixture.mart.review_replies", [0, 1, 0], ⟨"ML.GENERATE_TEXT", some "flowtract-fixture.ml.writer"⟩,
-    [some (.struct [some (.bool true)])], [[Value.int 1, Value.str "Draft a short reply to this review: Too small."]],
+  answers := [⟨"flowtract-fixture.mart.review_replies", [0, 1, 0, 0], ⟨"ML.GENERATE_TEXT", some "flowtract-fixture.ml.writer"⟩,
+    [some (.struct [some (.bool true)])], [[Value.str "Draft a short reply to this review: Too small."]],
     some [[none, Value.str "blocked"]]⟩]
   shown := .success [[Value.int 1, none]]
   note := "The function reports in its status column that it gave no reply. The SQL does not look at that column."
@@ -27,10 +27,10 @@ def noReply : Counterexample where
 /-- One review; the function fails. -/
 def refused : Counterexample where
   inputs := [("flowtract-fixture.raw.reviews", [[Value.int 1, Value.str "Too small."]])]
-  answers := [⟨"flowtract-fixture.mart.review_replies", [0, 1, 0], ⟨"ML.GENERATE_TEXT", some "flowtract-fixture.ml.writer"⟩,
-    [some (.struct [some (.bool true)])], [[Value.int 1, Value.str "Draft a short reply to this review: Too small."]], none⟩]
+  answers := [⟨"flowtract-fixture.mart.review_replies", [0, 1, 0, 0], ⟨"ML.GENERATE_TEXT", some "flowtract-fixture.ml.writer"⟩,
+    [some (.struct [some (.bool true)])], [[Value.str "Draft a short reply to this review: Too small."]], none⟩]
   shown := .failure .external
-  cause := some ⟨"flowtract-fixture.mart.review_replies", ⟨[0], none, [], [], .external⟩⟩
+  cause := some ⟨"flowtract-fixture.mart.review_replies", ⟨[0, 0], none, [], [], .external⟩⟩
   note := "The contract does not say that the function never fails."
 
 /-- Everything outside the listed answers: no reply either. -/

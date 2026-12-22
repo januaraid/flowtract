@@ -27,6 +27,7 @@ def scoring : Contract where
   callee := predict
   form := .rowwise [.int64, .int64] [("score", .float64)]
   inputs := ["customer_id", "visits"]
+  placement := some .after
   rows := { min := 1, max := some 1 }
   allows := Clause.eachRow fun r => Clause.notNull 0 r ∧ Clause.floatBetween 0 zero one r
   fails := Clause.anyNull [1]
@@ -41,7 +42,7 @@ theorem realizable : scoring.Realizable :=
     rw [(List.mem_replicate.1 hr).2]
     exact ⟨⟨_, rfl⟩, fun d hd => by cases hd; exact ⟨zero, rfl, by decide, by decide⟩⟩
 
-abbrev query : Rel := .rowwise predict [] 1 (.project [.col 0, .ifNull (.col 1) (.lit .int64 (Value.int 0))] (.scan "customers"))
+abbrev query : Rel := .rowwise predict [] [0, 1] 1 (.project [.col 0, .ifNull (.col 1) (.lit .int64 (Value.int 0))] (.scan "customers"))
 def nodes : Closure := [("scores", .table query [.int64, .int64, .float64])]
 
 /-- 題名: どの顧客も入力と同じ回数だけ現れ、どのスコアも 0 以上 1 以下である -/
@@ -49,19 +50,20 @@ def EveryCustomerScored (_ : RunWorld) (db : Database) (out : Table) : Prop :=
   ∃ customers, db "customers" = some customers ∧ (out.map (·[0]?)).Perm (customers.map (·[0]?)) ∧
     ∀ r ∈ out, ∃ x, r[2]? = some (some (.float x)) ∧ zero.le x = true ∧ x.le one = true
 
+/-- 題名: NULL を直してから予測するパイプラインでは、どの顧客も入力と同じ回数だけ現れ、どのスコアも 0 以上 1 以下である -/
 theorem every_customer_scored : Closure.Goal decls (fun _ => []) nodes "scores" (fun _ _ => True) EveryCustomerScored := by
   refine Closure.Goal.single (ts := [.int64, .int64, .float64]) (plan := query) (by decide) rfl fun E db hE hf _ _ ch => ?_
   obtain ⟨customers, hc, ht⟩ := hf.typed "customers" _ rfl
   constructor
   · -- the only risk: a NULL among the values the function reads
-    refine ⟨⟨trivial, exprsSafe_static (by decide)⟩, fun c hcon r hr => ?_⟩
+    refine ⟨⟨trivial, exprsSafe_static (by decide)⟩, fun c hcon x hx r hr => ?_⟩
     cases hcon
-    obtain ⟨c', hc', he⟩ := Rel.project_reach hr
+    obtain ⟨c', hc', rfl⟩ := Rel.project_reach hx
     obtain ⟨r', hr', rfl⟩ := Rel.scan_reach hc hc'
     match r', ht r' hr' with
     | [a, b], _ =>
       have he : r = [a, some (b.getD (.int 0))] := by
-        refine Option.some.inj ((Den.fullRow_full r).symm.trans ((congrArg fullRow? he).trans ?_))
+        refine Option.some.inj (hr.symm.trans ?_)
         cases b <;> rfl
       simp [scoring, Clause.anyNull, he]
   · intro he t hp
@@ -82,13 +84,13 @@ theorem every_customer_scored : Closure.Goal decls (fun _ => []) nodes "scores" 
           simp_all [Row.Typed, Datum.FieldsHaveType, Datum.optHasType_iff, rowOf, exprsOf, Expr.eval, cellAt, Row.full,
             EDen.pure, EDen.ifNull, Value.int, Value.HasType, Datum.HasType, InInt64, int64Min, int64Max]
     -- what the contract says about every call that was made
-    have call : ∀ x ∈ rows.zipIdx, ∃ y, Den.outRows (extRun (E.at "scores") predict [] ⟨"scores", []⟩ x.2 [x.1]) =
+    have call : ∀ x ∈ rows.zipIdx, ∃ y, Den.outRows (extRun (E.at "scores") predict [] ⟨"scores", []⟩ x.2 [Den.argRow [0, 1] x.1]) =
         [[some (.float y)]] ∧ zero.le y = true ∧ y.le one = true := fun x hx => by
       obtain ⟨t, h⟩ := hok x hx
       obtain ⟨_, _, -, hty⟩ := width x.1 (List.fst_mem_of_mem_zipIdx hx)
       have := Decls.answer (hE "scores") (show decls.contract? predict = some scoring from rfl)
-        ((Site.at ⟨"scores", []⟩ 1).at x.2) ⟨[], [x.1]⟩ ⟨trivial, fun r hr => List.mem_singleton.1 hr ▸ hty, fun _ => rfl⟩
-      rw [show (E.at "scores").ext _ predict ⟨[], [x.1]⟩ = .ok t from h] at this
+        ((Site.at ⟨"scores", []⟩ 1).at x.2) ⟨[], [Den.argRow [0, 1] x.1]⟩ ⟨trivial, fun r hr => List.mem_singleton.1 hr ▸ Den.argRow_typed hty rfl, fun _ => rfl⟩
+      rw [show (E.at "scores").ext _ predict ⟨[], [Den.argRow [0, 1] x.1]⟩ = .ok t from h] at this
       obtain ⟨⟨htyped, hrows⟩, hall⟩ := this
       have hlen : t.length = 1 := Nat.le_antisymm (hrows.2 1 rfl) hrows.1
       match t, hlen with
@@ -101,7 +103,7 @@ theorem every_customer_scored : Closure.Goal decls (fun _ => []) nodes "scores" 
     refine ⟨customers, hc, ?_, fun r hr => ?_⟩
     · refine (hp.map _).symm.trans ?_
       rw [h1, List.map_flatMap]
-      have : rows.zipIdx.flatMap (fun x => ((Den.outRows (extRun (E.at "scores") predict [] ⟨"scores", []⟩ x.2 [x.1])).map
+      have : rows.zipIdx.flatMap (fun x => ((Den.outRows (extRun (E.at "scores") predict [] ⟨"scores", []⟩ x.2 [Den.argRow [0, 1] x.1])).map
           (x.1 ++ ·)).map (·[0]?)) = rows.zipIdx.map fun x => x.1[0]? := by
         rw [List.map_eq_flatMap]
         simp only [List.flatMap_def]
@@ -124,7 +126,7 @@ theorem every_customer_scored : Closure.Goal decls (fun _ => []) nodes "scores" 
 
 /-! ## Without IFNULL -/
 
-def raw : Closure := [("scores", .table (.rowwise predict [] 1 (.scan "customers")) [.int64, .int64, .float64])]
+def raw : Closure := [("scores", .table (.rowwise predict [] [0, 1] 1 (.scan "customers")) [.int64, .int64, .float64])]
 def noVisits : Database := fun n => if n = "customers" then some [[Value.int 1, none]] else none
 
 /-- A world that keeps the contract: it fails for a NULL and scores 0 otherwise. -/
@@ -146,7 +148,9 @@ theorem conforms : world.Conforms decls.contracts := by
     rw [List.mem_singleton.1 hr]
     exact ⟨⟨_, rfl⟩, fun d hd => by cases hd; exact ⟨zero, rfl, by decide, by decide⟩⟩
 
-/-- **A permitted failure is not overlooked**: without a value for NULL the query cannot be
+/-- 題名: 訪問回数の NULL を直さずに予測するパイプラインは、どんな要件についても検証できない
+
+**A permitted failure is not overlooked**: without a value for NULL the query cannot be
 verified, whatever it is required to do. -/
 theorem raw_refuted (post : RunWorld → Database → Table → Prop) :
     ¬ Closure.Goal decls (fun _ => []) raw "scores" (fun _ _ => True) post := by

@@ -7,7 +7,7 @@ import Flowtract.GoogleSql.Core.Expr
 The analyzer names every function. This file says, for the names Flowtract has a meaning for, what
 the function computes from the values of its arguments (`Op.value`), stated as the documentation
 states it. The names are the only place where a function of the analyzer is recognised: the reader
-(`Table.known`), the meaning of the tree and the conversion all use `opOf` and `aggOf`.
+(`Decls.callReasons`), the meaning of the tree and the conversion all use `opOf` and `aggOf`.
 
 The functions whose arguments are not all evaluated (AND, OR, IF, COALESCE, IFNULL, CASE) are not
 here: they have rules of their own (`Flowtract.GoogleSql.Tree.Sem`).
