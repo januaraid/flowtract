@@ -636,5 +636,187 @@
     "1"
    ]
   ]
+ },
+ "i01": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT id, IF(x = 0, FALSE, DIV(10, x) IN (SELECT y FROM u)) AS a FROM t;",
+  "ok": false,
+  "message": "Query error: division by zero: 10 / 0 at [1:86]"
+ },
+ "i02": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT id, IF(x = 0, 0, (SELECT MAX(DIV(y, t.x)) FROM u)) AS a FROM t;",
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "0"
+   ]
+  ]
+ },
+ "i03": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT DIV(1, x) IN (SELECT y FROM u WHERE FALSE) AS a FROM t;",
+  "ok": true,
+  "rows": [
+   [
+    false
+   ]
+  ]
+ },
+ "i04": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; CREATE TEMP TABLE n AS SELECT CAST(NULL AS INT64) AS x; SELECT x IN (SELECT y FROM u WHERE FALSE) AS a, x NOT IN (SELECT y FROM u WHERE FALSE) AS b FROM n;",
+  "ok": true,
+  "rows": [
+   [
+    false,
+    true
+   ]
+  ]
+ },
+ "i05": {
+  "sql": "CREATE TEMP TABLE u AS SELECT 1 AS y UNION ALL SELECT NULL; CREATE TEMP TABLE r AS SELECT ARRAY(SELECT y FROM u) AS a;",
+  "ok": false,
+  "message": "Query error: Array cannot have a null element; error in writing field a at [1:61]"
+ },
+ "i07": {
+  "sql": "CREATE TEMP TABLE z AS SELECT 0 AS x; SELECT 10 BETWEEN DIV(1, x) AND 5 AS v FROM z;",
+  "ok": false,
+  "message": "Query error: division by zero: 1 / 0 at [1:39]"
+ },
+ "i08": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT id, IF(x = 0, 0, (SELECT DIV(10, t.x))) AS a FROM t;",
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "0"
+   ]
+  ]
+ },
+ "i09": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; CREATE TEMP TABLE w AS SELECT 5 AS y UNION ALL SELECT 6; SELECT id, IF(x = 0, 0, (SELECT y FROM w)) AS a FROM t;",
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "0"
+   ]
+  ]
+ },
+ "i10": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; CREATE TEMP TABLE w AS SELECT 0 AS k, 5 AS y UNION ALL SELECT 0, 6; SELECT id, IF(x = 0, 0, (SELECT y FROM w WHERE w.k = t.x)) AS a FROM t;",
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "0"
+   ]
+  ]
+ },
+ "i11": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT id, x = 0 OR DIV(10, x) IN (SELECT y FROM u) AS a FROM t;",
+  "ok": false,
+  "message": "Query error: division by zero: 10 / 0 at [1:86]"
+ },
+ "j01": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT id, CASE WHEN x = 0 THEN FALSE ELSE DIV(10, x) IN (SELECT y FROM u) END AS a FROM t;",
+  "ok": false,
+  "message": "Query error: division by zero: 10 / 0 at [1:86]"
+ },
+ "j02": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT id, IF(x = 0, NULL, DIV(10, x)) IN (SELECT y FROM u) AS a FROM t;",
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    null
+   ]
+  ]
+ },
+ "j03": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT id, COALESCE(x = 0, DIV(10, x) IN (SELECT y FROM u)) AS a FROM t;",
+  "ok": false,
+  "message": "Query error: division by zero: 10 / 0 at [1:86]"
+ },
+ "j04": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT id FROM t WHERE x != 0 AND DIV(10, x) IN (SELECT y FROM u);",
+  "ok": true,
+  "rows": []
+ },
+ "j05": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT id FROM (SELECT * FROM t WHERE x != 0) WHERE DIV(10, x) IN (SELECT y FROM u);",
+  "ok": true,
+  "rows": []
+ },
+ "j06": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT id, IF(x = 0, FALSE, DIV(10, x) = 2) AS a FROM t;",
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    false
+   ]
+  ]
+ },
+ "j07": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT id, IF(x = 0, 0, SUM(DIV(10, x)) OVER ()) AS a FROM t;",
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "0"
+   ]
+  ]
+ },
+ "j08": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT IF(MIN(x) = 0, 0, MAX(DIV(10, x))) AS a FROM t;",
+  "ok": true,
+  "rows": [
+   [
+    "0"
+   ]
+  ]
+ },
+ "j09": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT id, IF(x = 0, FALSE, DIV(10, x) IN UNNEST([5, 6])) AS a FROM t;",
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    false
+   ]
+  ]
+ },
+ "j10": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT id, IF(x = 0, FALSE, DIV(10, x) IN (SELECT y FROM u WHERE u.y > t.id)) AS a FROM t;",
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    false
+   ]
+  ]
+ },
+ "j11": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT id, IF(x = 0, FALSE, EXISTS (SELECT 1 FROM u WHERE y = DIV(10, t.x))) AS a FROM t;",
+  "ok": false,
+  "message": "Query error: division by zero: 10 / 0 at [1:86]"
+ },
+ "j12": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT id, IF(x = 0, [0], ARRAY(SELECT DIV(y, t.x) FROM u)) AS a FROM t;",
+  "ok": false,
+  "message": "Query error: division by zero: 5 / 0 at [1:86]"
+ },
+ "j13": {
+  "sql": "CREATE TEMP TABLE e AS SELECT CAST(NULL AS DATE) AS dd, -9223372036854775808 AS n; SELECT DATE_SUB(dd, INTERVAL n DAY) AS v FROM e;",
+  "ok": true,
+  "rows": [
+   [
+    null
+   ]
+  ]
+ },
+ "j14": {
+  "sql": "CREATE TEMP TABLE t AS SELECT 1 AS id, 0 AS x; CREATE TEMP TABLE u AS SELECT 5 AS y; SELECT id, IF(x = 0, FALSE, DIV(10, x) NOT IN (SELECT y FROM u)) AS a FROM t;",
+  "ok": false,
+  "message": "Query error: division by zero: 10 / 0 at [1:86]"
  }
 }
