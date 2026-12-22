@@ -145,7 +145,7 @@ def main():
             print("proofs that must not be established")
             proofs = project / "ShopMath" / "Proofs.lean"
             kept = proofs.read_text(encoding="utf-8")
-            for name, old, new in (("a theorem of another proposition named as the proof", "proof := `ShopMath.total_post", "proof := `ShopMath.total_sat"),
+            for name, old, new in (("a theorem of another proposition named as the proof", "proof := `ShopMath.total_post", "proof := `ShopMath.atLeastOne_post"),
                                    ("a proof by sorry", "  simpa using h\n", "  sorry\n")):
                 assert old in kept, old
                 proofs.write_text(kept.replace(old, new), encoding="utf-8", newline="\n")
