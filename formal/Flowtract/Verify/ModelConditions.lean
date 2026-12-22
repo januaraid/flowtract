@@ -87,7 +87,7 @@ def topicOf (e : Entry) : Topic :=
   else if e.kind = "standardUpdate" then .update
   else if e.kind = "sqlValidity" ∨ e.kind = "sqlValidityScope" then .validity
   else if e.kind = "contract" then .contracts
-  else if e.kind = "environment" then .capacity
+  else if e.kind = "executionEnvironment" then .capacity
   else match readingTopics.find? (·.1 == e.text) with
     | some x => x.2
     | none => .other e.text
