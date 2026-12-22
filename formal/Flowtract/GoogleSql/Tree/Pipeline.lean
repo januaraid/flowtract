@@ -1,0 +1,117 @@
+import Flowtract.GoogleSql.Tree.Convert
+import Flowtract.GoogleSql.Tree.Sem
+import Flowtract.GoogleSql.Core.Tables
+
+/-!
+# Flowtract.GoogleSql.Tree.Pipeline — a pipeline of statements, its meaning and its conversion
+
+The nodes come in the order of their dependencies, each with the resolved tree of its query.
+
+* `Pipeline.Ev`: what may be in the target after a run, said on the trees alone. A table holds the
+  result of its query. A view is evaluated anew by every statement that reads it, at every place
+  that reads it, with the functions of that statement.
+* `Pipeline.conv`: the same pipeline in the core. It is the function the product runs.
+-/
+
+namespace Flowtract.GoogleSql.Tree
+
+open Core (Value Err SqlType Rel Views Closure)
+
+/-! ## The meaning -/
+
+/-- 意味: パイプラインの 1 つのノード。名前、論理ビューかどうか、問い合わせ文の解析木。 -/
+structure Node where
+  name : String
+  isView : Bool
+  stmt : Stmt
+
+/-- A stored row, read by position. -/
+def store (r : List Value) : Stored := (r[·]?)
+
+/-- 意味: 実行の途中で、名前に付いているもの。書き込んだ表の行か、ビューの問い合わせ。 -/
+inductive Item where
+  | table (rows : List (List Value))
+  | view (s : Stmt)
+
+/-- 意味: 文の出力の列の型。 -/
+def Stmt.types (s : Stmt) : List SqlType := s.output.filterMap (·.2.type.sql?)
+
+/-- 意味: 文の結果を、保存するか返すとき。NULL の配列は空の配列になり、NULL の要素を持つ配列があればエラーになる
+（`Core.Row.write`）。 -/
+def Stmt.written (s : Stmt) (rows : List (List Value)) : Except Err (List (List Value)) :=
+  match rows.mapM (Core.Row.write · s.types) with
+  | some rows => .ok rows
+  | none => .error .nullElement
+
+/-- 意味: 関数の意味 `M` を持つ文が名前を読んだときに許される結果。`T` は外部の入力テーブル。ビューの問い合わせは、それより前の
+ものだけを読む。 -/
+def seen (T : Tables) (M : Meaning) : List (String × Item) → Tables
+  | [], n, r => T n r
+  | (m, i) :: its, n, r => if n = m then
+      match i with
+      | .table rows => r = .ok (rows.map store)
+      | .view s => ∃ res, Stmt.Ev M (seen T M its) s res ∧ r = res.map (·.map store)
+    else seen T M its n r
+
+/-- 意味: 文を実行して、結果を書き込む。 -/
+def Written (T : Tables) (M : Meaning) (its : List (String × Item)) (s : Stmt) (r : Except Err (List (List Value))) : Prop :=
+  ∃ res, Stmt.Ev M (seen T M its) s res ∧ r = res >>= s.written
+
+/-- 意味: 名前 `n` の内容として許される行の集まり。ビューなら、いま評価した結果。 -/
+def Content (T : Tables) (M : Meaning) : List (String × Item) → String → Except Err (List (List Value)) → Prop
+  | [], _, _ => False
+  | (m, i) :: its, n, r => if n = m then
+      match i with
+      | .table rows => r = .ok rows
+      | .view s => Written T M its s r
+    else Content T M its n r
+
+/-- 意味: ノードを順に実行する。テーブルのノードが失敗したら、そこで終わる。`M n` は、ノード `n` の文が使う関数の意味。 -/
+inductive Nodes.Ev (T : Tables) (M : String → Meaning) : List (String × Item) → List Node → Except Err (List (String × Item)) → Prop
+  | nil {its} : Nodes.Ev T M its [] (.ok its)
+  | view {its n s rest res} : Nodes.Ev T M ((n, .view s) :: its) rest res → Nodes.Ev T M its (⟨n, true, s⟩ :: rest) res
+  | table {its n s rest rows res} : Written T (M n) its s (.ok rows) → Nodes.Ev T M ((n, .table rows) :: its) rest res →
+      Nodes.Ev T M its (⟨n, false, s⟩ :: rest) res
+  | fail {its n s rest e} : Written T (M n) its s (.error e) → Nodes.Ev T M its (⟨n, false, s⟩ :: rest) (.error e)
+
+/-- **What may be in the target after a run**, on the trees of the statements.
+
+意味: パイプラインを 1 回実行した後の、対象の行の集まりか、エラー。 -/
+inductive Pipeline.Ev (T : Tables) (M : String → Meaning) (nodes : List Node) (target : String) : Except Err (List (List Value)) → Prop
+  | content {its r} : Nodes.Ev T M [] nodes (.ok its) → Content T (M target) its target r → Pipeline.Ev T M nodes target r
+  | fail {e} : Nodes.Ev T M [] nodes (.error e) → Pipeline.Ev T M nodes target (.error e)
+
+/-! ## The conversion -/
+
+/-- 意味: ノードの出力を、後のノードが読む表として加える。どの列も読める。 -/
+def Decls.add (D : Decls) (n : String) (ts : List SqlType) : Decls :=
+  { D with tables := fun m => if m = n then some ⟨ts, (List.range ts.length).map some⟩ else D.tables m }
+
+/-- The same for the tables the core reads. -/
+def addTable (C : Core.Decls) (n : String) (ts : List SqlType) : Core.Decls :=
+  { C with tables := fun m => if m = n then some ts else C.tables m }
+
+/-- 意味: ノードを順に変換する。`D` は文から見える名前、`C` は保存された表、`vs` はそれまでのビュー。同じ名前の 2 つのノード、
+宣言された入力テーブルと同じ名前のノードを断る。 -/
+def nodesConv (D : Decls) (C : Core.Decls) (vs : Views) : List Node → V Closure
+  | [] => .ok []
+  | x :: rest => do
+    if (D.tables x.name).isSome then bad "pipeline" s!"two tables have the name {x.name}"
+    let (cols, r) ← x.stmt.conv D
+    let ts := cols.map (·.2)
+    let plan := vs.plan r
+    if plan.type? C [] ≠ some ts then bad "pipeline" s!"the types of {x.name} differ with the views in place"
+    if !plan.tables.all fun n => (C.tables n).isSome then bad "pipeline" s!"{x.name} reads a table that is not there"
+    if x.isView then do
+      .ok ((x.name, .view r ts) :: (← nodesConv (D.add x.name ts) C ((x.name, plan) :: vs) rest))
+    else do
+      .ok ((x.name, .table r ts) :: (← nodesConv (D.add x.name ts) (addTable C x.name ts) vs rest))
+
+/-- 意味: パイプラインの変換。対象は、閉包のノードの 1 つであること。ビューを対象にできるのは、ノードがすべてビューのときだけ。 -/
+def Pipeline.conv (D : Decls) (nodes : List Node) (target : String) : V Closure := do
+  match nodes.find? (·.name = target) with
+  | none => bad "pipeline" s!"no node is {target}"
+  | some x => if x.isView ∧ nodes.any (!·.isView) then refuse (.value "view" target "over a table" "over views")
+  nodesConv D D.core [] nodes
+
+end Flowtract.GoogleSql.Tree

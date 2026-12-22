@@ -1,0 +1,332 @@
+{
+ "q01": {
+  "sql": "CREATE TEMP TABLE a AS SELECT 1 AS k; CREATE TEMP TABLE b AS SELECT k FROM UNNEST([0,1]) k; SELECT DIV(1,a.k) AS d FROM a JOIN b ON a.k=b.k;",
+  "ok": true,
+  "rows": [
+   [
+    "1"
+   ]
+  ]
+ },
+ "q01b": {
+  "sql": "CREATE TEMP TABLE a AS SELECT 1 AS k; CREATE TEMP TABLE b AS SELECT k FROM UNNEST([0,1]) k; SELECT DIV(1,b.k) AS d FROM a JOIN b ON a.k=b.k;",
+  "ok": true,
+  "rows": [
+   [
+    "1"
+   ]
+  ]
+ },
+ "q01r": {
+  "sql": "CREATE TEMP TABLE a AS SELECT 1 AS k; CREATE TEMP TABLE b AS SELECT k FROM UNNEST([0,1]) k; SELECT DIV(1,a.k) AS d FROM b JOIN a ON a.k=b.k;",
+  "ok": true,
+  "rows": [
+   [
+    "1"
+   ]
+  ]
+ },
+ "q02": {
+  "sql": "CREATE TEMP TABLE a AS SELECT 1 AS k; CREATE TEMP TABLE b AS SELECT k FROM UNNEST([0,1]) k; SELECT b.k FROM a JOIN b ON a.k=b.k WHERE DIV(1,a.k)>0;",
+  "ok": true,
+  "rows": [
+   [
+    "1"
+   ]
+  ]
+ },
+ "q02b": {
+  "sql": "CREATE TEMP TABLE a AS SELECT 1 AS k; CREATE TEMP TABLE b AS SELECT k FROM UNNEST([0,1]) k; SELECT b.k FROM a JOIN b ON a.k=b.k WHERE DIV(1,b.k)>0;",
+  "ok": false,
+  "message": "Query error: division by zero: 1 / 0; while executing the filter on column 'k' at [1:93]"
+ },
+ "q03": {
+  "sql": "CREATE TEMP TABLE a AS SELECT 1 AS k; CREATE TEMP TABLE b AS SELECT k FROM UNNEST([0,1]) k; SELECT b.k FROM a JOIN b ON a.k=b.k AND DIV(1,a.k)>0;",
+  "ok": true,
+  "rows": [
+   [
+    "1"
+   ]
+  ]
+ },
+ "q03l": {
+  "sql": "CREATE TEMP TABLE a AS SELECT 1 AS k; CREATE TEMP TABLE b AS SELECT k FROM UNNEST([0,1]) k; SELECT b.k FROM b LEFT JOIN a ON a.k=b.k AND DIV(1,a.k)>0;",
+  "ok": true,
+  "rows": [
+   [
+    "1"
+   ],
+   [
+    "0"
+   ]
+  ]
+ },
+ "q04": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT x FROM UNNEST([1,2]) x; CREATE TEMP TABLE z AS SELECT 0 AS x; SELECT (SELECT x FROM u) AS v FROM t0;",
+  "ok": false,
+  "message": "Query error: Scalar subquery produced more than one element at [1:161]"
+ },
+ "q04d": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT x FROM UNNEST([1,2]) x; CREATE TEMP TABLE z AS SELECT 0 AS x; SELECT (SELECT DIV(1,x) FROM z) AS v FROM t0;",
+  "ok": false,
+  "message": "Query error: division by zero: 1 / 0 at [1:161]"
+ },
+ "q04n": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT x FROM UNNEST([1,2]) x; CREATE TEMP TABLE z AS SELECT 0 AS x; SELECT (SELECT x FROM u) AS v FROM z;",
+  "ok": false,
+  "message": "Query error: Scalar subquery produced more than one element at [1:161]"
+ },
+ "q05": {
+  "sql": "CREATE TEMP TABLE g AS SELECT * FROM UNNEST([STRUCT(1 AS g,1 AS x),(1,-1)]); SELECT DIV(100,SUM(x)) AS v FROM g WHERE x>0;",
+  "ok": true,
+  "rows": [
+   [
+    "100"
+   ]
+  ]
+ },
+ "q06": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT x FROM UNNEST([1,2]) x; CREATE TEMP TABLE z AS SELECT 0 AS x; SELECT DIV(1,0) AS v FROM t0;",
+  "ok": true,
+  "rows": []
+ },
+ "q06f": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT x FROM UNNEST([1,2]) x; CREATE TEMP TABLE z AS SELECT 0 AS x; SELECT DIV(1,0) AS v FROM u WHERE x<0;",
+  "ok": true,
+  "rows": []
+ },
+ "q06z": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT x FROM UNNEST([1,2]) x; CREATE TEMP TABLE z AS SELECT 0 AS x; SELECT DIV(1,z.x) AS v FROM z WHERE FALSE;",
+  "ok": true,
+  "rows": []
+ },
+ "q07": {
+  "sql": "CREATE TEMP TABLE p AS SELECT * FROM UNNEST([STRUCT(1 AS k,9223372036854775807 AS x),(1,1)]); CREATE TEMP TABLE q AS SELECT 1 AS k, 5 AS y; SELECT SUM(p.x) AS s FROM p JOIN q ON p.k=q.k WHERE p.x+q.y<10;",
+  "ok": false,
+  "message": "Query error: Integer Overflow at [1:141]"
+ },
+ "q07i": {
+  "sql": "CREATE TEMP TABLE p AS SELECT * FROM UNNEST([STRUCT(1 AS k,9223372036854775807 AS x),(1,1)]); CREATE TEMP TABLE q AS SELECT 1 AS k, 5 AS y; SELECT SUM(p.x) AS s FROM p JOIN q ON p.k=q.k WHERE IF(p.x>10,FALSE,q.y=5);",
+  "ok": true,
+  "rows": [
+   [
+    "1"
+   ]
+  ]
+ },
+ "q08": {
+  "sql": "CREATE TEMP TABLE n AS SELECT x FROM UNNEST([1,NULL]) x; SELECT ARRAY_AGG(x) AS v FROM n;",
+  "ok": false,
+  "message": "Query error: Array cannot have a null element; error in writing field v at [1:58]"
+ },
+ "q08l": {
+  "sql": "CREATE TEMP TABLE n AS SELECT x FROM UNNEST([1,NULL]) x; SELECT ARRAY_LENGTH(v) AS l FROM (SELECT ARRAY_AGG(x) v FROM n);",
+  "ok": true,
+  "rows": [
+   [
+    "2"
+   ]
+  ]
+ },
+ "q08s": {
+  "sql": "CREATE TEMP TABLE n AS SELECT x FROM UNNEST([1,NULL]) x; SELECT STRUCT(ARRAY_AGG(x) AS a) AS v FROM n;",
+  "ok": false,
+  "message": "Query error: Array cannot have a null element; error in writing field v.a; error in writing field v at [1:58]"
+ },
+ "q08t": {
+  "sql": "CREATE TEMP TABLE n AS SELECT x FROM UNNEST([1,NULL]) x; CREATE TEMP TABLE w AS SELECT ARRAY_AGG(x) AS v FROM n; SELECT ARRAY_LENGTH(v) AS l FROM w;",
+  "ok": false,
+  "message": "Query error: Array cannot have a null element; error in writing field v at [1:58]"
+ },
+ "q09": {
+  "sql": "CREATE TEMP TABLE c AS SELECT CAST(NULL AS ARRAY<INT64>) xs; SELECT xs IS NULL AS n, ARRAY_LENGTH(xs) AS l FROM c;",
+  "ok": true,
+  "rows": [
+   [
+    false,
+    "0"
+   ]
+  ]
+ },
+ "q09s": {
+  "sql": "CREATE TEMP TABLE c AS SELECT STRUCT(CAST(NULL AS ARRAY<INT64>) AS a) s; SELECT s IS NULL AS n, s.a IS NULL AS an, ARRAY_LENGTH(s.a) AS l FROM c;",
+  "ok": true,
+  "rows": [
+   [
+    false,
+    false,
+    "0"
+   ]
+  ]
+ },
+ "q10": {
+  "sql": "CREATE TEMP TABLE f AS SELECT x FROM UNNEST([0.0, CAST('NaN' AS FLOAT64)]) x; SELECT CAST(MAX(x) AS STRING) AS mx, CAST(MIN(x) AS STRING) AS mn FROM f;",
+  "ok": true,
+  "rows": [
+   [
+    "nan",
+    "nan"
+   ]
+  ]
+ },
+ "q10z": {
+  "sql": "CREATE TEMP TABLE f AS SELECT x FROM UNNEST([0.0, -0.0]) x; SELECT CAST(x AS STRING) AS v, COUNT(*) AS n FROM f GROUP BY x;",
+  "ok": true,
+  "rows": [
+   [
+    "0",
+    "2"
+   ]
+  ]
+ },
+ "r01": {
+  "sql": "CREATE TEMP TABLE g AS SELECT * FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,-1)]); SELECT k, DIV(100,SUM(x)) AS v FROM g WHERE x>0 GROUP BY k;",
+  "ok": true,
+  "rows": [
+   [
+    "1",
+    "100"
+   ]
+  ]
+ },
+ "r02": {
+  "sql": "CREATE TEMP TABLE a AS SELECT x+1 AS k, MOD(x,7) AS v FROM UNNEST(GENERATE_ARRAY(0,99)) x; CREATE TEMP TABLE b AS SELECT MOD(x,1000) AS k, x AS w FROM UNNEST(GENERATE_ARRAY(0,199999)) x; SELECT COUNT(*) AS n FROM a JOIN b ON a.k=b.k WHERE DIV(1000,a.k)>0;",
+  "ok": true,
+  "rows": [
+   [
+    "20000"
+   ]
+  ]
+ },
+ "r03": {
+  "sql": "CREATE TEMP TABLE a AS SELECT x+1 AS k, x AS v FROM UNNEST(GENERATE_ARRAY(0,199999)) x; CREATE TEMP TABLE b AS SELECT x AS k FROM UNNEST(GENERATE_ARRAY(0,99)) x; SELECT COUNT(*) AS n FROM a JOIN b ON a.k=b.k WHERE DIV(1000,a.k)>0;",
+  "ok": true,
+  "rows": [
+   [
+    "99"
+   ]
+  ]
+ },
+ "r04": {
+  "sql": "CREATE TEMP TABLE a AS SELECT x+1 AS k, MOD(x,7) AS v FROM UNNEST(GENERATE_ARRAY(0,99)) x; CREATE TEMP TABLE b AS SELECT MOD(x,1000) AS k, x AS w FROM UNNEST(GENERATE_ARRAY(0,199999)) x; SELECT SUM(DIV(1000,a.k)) AS n FROM a JOIN b ON a.k=b.k;",
+  "ok": true,
+  "rows": [
+   [
+    "1028400"
+   ]
+  ]
+ },
+ "r05": {
+  "sql": "CREATE TEMP TABLE a AS SELECT x+1 AS k, MOD(x,7) AS v FROM UNNEST(GENERATE_ARRAY(0,99)) x; CREATE TEMP TABLE b AS SELECT MOD(x,1000) AS k, x AS w FROM UNNEST(GENERATE_ARRAY(0,199999)) x; SELECT DIV(1000,a.k) AS d, COUNT(*) AS n FROM a JOIN b ON a.k=b.k GROUP BY 1 ORDER BY 1 DESC LIMIT 2;",
+  "ok": true,
+  "rows": [
+   [
+    "1000",
+    "200"
+   ],
+   [
+    "500",
+    "200"
+   ]
+  ]
+ },
+ "r06": {
+  "sql": "CREATE TEMP TABLE a AS SELECT x+1 AS k, MOD(x,7) AS v FROM UNNEST(GENERATE_ARRAY(0,99)) x; CREATE TEMP TABLE b AS SELECT MOD(x,1000) AS k, x AS w FROM UNNEST(GENERATE_ARRAY(0,199999)) x; SELECT COUNT(*) AS n FROM b WHERE EXISTS (SELECT 1 FROM a WHERE a.k=b.k AND DIV(1000,a.k)>0);",
+  "ok": true,
+  "rows": [
+   [
+    "20000"
+   ]
+  ]
+ },
+ "r07": {
+  "sql": "CREATE TEMP TABLE a AS SELECT x+1 AS k, MOD(x,7) AS v FROM UNNEST(GENERATE_ARRAY(0,99)) x; CREATE TEMP TABLE b AS SELECT MOD(x,1000) AS k, x AS w FROM UNNEST(GENERATE_ARRAY(0,199999)) x; SELECT COUNT(*) AS n FROM b WHERE b.k IN (SELECT a.k FROM a WHERE DIV(1000,a.k)>0);",
+  "ok": true,
+  "rows": [
+   [
+    "20000"
+   ]
+  ]
+ },
+ "r08": {
+  "sql": "CREATE TEMP TABLE a AS SELECT x+1 AS k, MOD(x,7) AS v FROM UNNEST(GENERATE_ARRAY(0,99)) x; CREATE TEMP TABLE b AS SELECT MOD(x,1000) AS k, x AS w FROM UNNEST(GENERATE_ARRAY(0,199999)) x; SELECT COUNT(*) AS n FROM b JOIN (SELECT k FROM a WHERE DIV(1000,k)>5) a ON a.k=b.k;",
+  "ok": true,
+  "rows": [
+   [
+    "20000"
+   ]
+  ]
+ },
+ "r09": {
+  "sql": "CREATE TEMP TABLE a AS SELECT x+1 AS k, MOD(x,7) AS v FROM UNNEST(GENERATE_ARRAY(0,99)) x; CREATE TEMP TABLE b AS SELECT MOD(x,1000) AS k, x AS w FROM UNNEST(GENERATE_ARRAY(0,199999)) x; SELECT COUNT(*) AS n FROM a JOIN b ON a.k=b.k WHERE DIV(1000,b.k)>0;",
+  "ok": false,
+  "message": "Query error: division by zero: 1000 / 0; while executing the filter on column 'k' at [1:188]"
+ },
+ "r10": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); CREATE TEMP TABLE t1 AS SELECT 1 AS k; SELECT x FROM t0 WHERE x=(SELECT x FROM u);",
+  "ok": false,
+  "message": "Query error: Scalar subquery produced more than one element at [1:186]"
+ },
+ "r11": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); CREATE TEMP TABLE t1 AS SELECT 1 AS k; SELECT (SELECT u.x FROM u WHERE u.k=t0.x) AS v FROM t0;",
+  "ok": true,
+  "rows": []
+ },
+ "r12": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); CREATE TEMP TABLE t1 AS SELECT 1 AS k; SELECT IF(FALSE,(SELECT x FROM u),0) AS v FROM t1;",
+  "ok": true,
+  "rows": [
+   [
+    "0"
+   ]
+  ]
+ },
+ "r13": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); CREATE TEMP TABLE t1 AS SELECT 1 AS k; SELECT IF(k=2,(SELECT x FROM u),0) AS v FROM t1;",
+  "ok": true,
+  "rows": [
+   [
+    "0"
+   ]
+  ]
+ },
+ "r14": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); CREATE TEMP TABLE t1 AS SELECT 1 AS k; SELECT (SELECT x FROM u) AS v FROM t1 WHERE k=2;",
+  "ok": false,
+  "message": "Query error: Scalar subquery produced more than one element at [1:186]"
+ },
+ "r15": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); CREATE TEMP TABLE t1 AS SELECT 1 AS k; SELECT (SELECT x FROM u) AS v FROM t0 JOIN t1 ON t0.x=t1.k;",
+  "ok": false,
+  "message": "Query error: Scalar subquery produced more than one element at [1:186]"
+ },
+ "r16": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); CREATE TEMP TABLE t1 AS SELECT 1 AS k; SELECT v FROM (SELECT k, (SELECT x FROM u) AS v FROM t1) WHERE k=2;",
+  "ok": false,
+  "message": "Query error: Scalar subquery produced more than one element at [1:186]"
+ },
+ "r17": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); CREATE TEMP TABLE t1 AS SELECT 1 AS k; SELECT k FROM (SELECT k, (SELECT x FROM u) AS v FROM t1);",
+  "ok": true,
+  "rows": [
+   [
+    "1"
+   ]
+  ]
+ },
+ "r18": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); CREATE TEMP TABLE t1 AS SELECT 1 AS k; SELECT (SELECT x FROM u) AS v FROM t1 LIMIT 0;",
+  "ok": true,
+  "rows": []
+ },
+ "r19": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); CREATE TEMP TABLE t1 AS SELECT 1 AS k; SELECT ARRAY(SELECT DIV(1,x-1) FROM u) AS v FROM t0;",
+  "ok": false,
+  "message": "Query error: division by zero: 1 / 0 at [1:186]"
+ },
+ "r20": {
+  "sql": "CREATE TEMP TABLE t0 AS SELECT 1 AS x FROM UNNEST([1]) WHERE FALSE; CREATE TEMP TABLE u AS SELECT k,x FROM UNNEST([STRUCT(1 AS k,1 AS x),(1,2)]); CREATE TEMP TABLE t1 AS SELECT 1 AS k; SELECT (SELECT x FROM u WHERE x>5) AS v FROM t0;",
+  "ok": true,
+  "rows": []
+ }
+}
