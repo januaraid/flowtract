@@ -11,6 +11,11 @@ between it and its surroundings; so it can stand in a plan as an external table 
 meaning the project declares (`docs/external-contracts.md`, chapter on operators). The example
 shows the mechanism; no conversion produces this plan.
 
+It is the whole query of a table node, and that matters. An engine knows its own operators: it may
+evaluate a condition written above EXCEPT below it, on rows EXCEPT drops. `Rel.table` does not
+permit that, since nothing can look into an external function. Above an operator taken in by a
+contract only expressions that cannot fail would be sound; at the top of a table node there are none.
+
 Proved: the result has exactly the orders that are not cancelled, each once. What the contract
 says about EXCEPT stays a premise to be confirmed outside.
 -/
