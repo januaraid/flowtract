@@ -3545,15 +3545,19 @@ CAPACITY_PROOFS = f"""theorem sat : {GOAL}.sat := satGoal_nil (by decide) nofun 
 theorem rowsFromOrders : {GOAL} := fun _ _ _ _ _ => trivial"""
 
 
-CAPACITY_RUN = """theorem runSat : Shop.PipelineTest.Goals.normalExecution.sat := satGoal_nil (by decide) nofun (by decide)
+CAPACITY_RUN = """abbrev plan : Rel := .agg [.col 0, .col 1] [{ fn := .countStar, args := [] }] (.scan "flowtract-fixture.raw.orders")
+
+theorem runSat : Shop.PipelineTest.Goals.normalExecution.sat := satGoal_nil (by decide) nofun (by decide)
 
 def anyTable : Flowtract.ReqDef := { target := "flowtract-fixture.mart.valid_orders", columns := [], post := fun _ _ => True }
 
 theorem runs : Closure.Goal (Shop.PipelineTest.Goals.model.decls []) Shop.PipelineTest.Goals.model.required
     Shop.PipelineTest.Goals.model.nodes Shop.PipelineTest.Goals.model.target
     (assumeOf Shop.PipelineTest.Goals.model []) (postOf anyTable) := by
-  refine Closure.Goal.tables fun E db _ _ _ _ => Closure.Steps.table _ fun ch => ⟨?_, fun _ t _ => ⟨t, by simp [Database.set, Shop.PipelineTest.Goals.model], trivial⟩⟩
-  simp [Rel.push, Views.plan, Rel.Risks, ExprsSafe, AggFn.Safe, Expr.static]
+  refine Closure.Goal.tables fun E db _ _ _ _ => Closure.Steps.table plan fun ch => ⟨⟨trivial, exprsSafe_static (by decide), fun a ha => ?_⟩,
+    fun _ t _ => ⟨t, by simp [Database.set, Shop.PipelineTest.Goals.model], trivial⟩⟩
+  obtain rfl := List.mem_singleton.1 ha
+  exact ⟨fun _ _ _ => trivial, fun _ _ _ _ => trivial⟩
 
 theorem normalExecution : Shop.PipelineTest.Goals.normalExecution := (goals_iff.2 runs).1"""
 

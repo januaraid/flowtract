@@ -46,7 +46,7 @@ compiled artifacts and a Lean project to the printed report, delivers those deci
   does not prevent an established verification (exit code 0) and is reported as not confirmed;
 * scene 6 — a limit of the model (review R7, M-1): `amount_cents + 1` overflows on a row that the filter
   `amount_cents < 100` drops; the refutation of normal execution is confirmed, and the report says that a filter
-  does not exclude such an error in the model and that the counterexample need not reproduce on BigQuery; without
+  does not exclude such an error in the model, that the run may rest on an earlier evaluation and that it need not reproduce on BigQuery; without
   a stated cause the report says that no cause was confirmed; with the cause stated, the cause is confirmed;
 * scene 7 — a project that declares the constant the verifier reserves for the certificate of the model ends
   with 5; a requirement system whose author uses the identifier of normal execution ends with 3; proofs
@@ -121,18 +121,19 @@ def order(r):
     return "[" + ", ".join([*r, *[f"some (.timestamp {TIME})"] * 2]) + "]"
 
 
-def data(name, rows, outcome, note, cause=None):
+def data(name, rows, outcome, note, cause=None, early=False):
     """The Lean text of the data of a counterexample: one input table of orders, what the run shows and,
     for a failing run, optionally the stated cause (the Lean text of a `NodeCause`)."""
     out = ".failure .overflow" if outcome is None else ".success [" + ", ".join("[" + ", ".join(r) + "]" for r in outcome) + "]"
     return (f"def {name} : Counterexample :=\n  {{ inputs := [(\"{ORDERS}\", [" + ", ".join(order(r) for r in rows) + f"])]\n"
-            f"    shown := {out}\n    note := \"{note}\"" + (f"\n    cause := some {cause}" if cause else "") + " }\n")
+            f"    shown := {out}\n    note := \"{note}\"" + (f"\n    cause := some {cause}" if cause else "")
+            + ("\n    reference := .early" if early else "") + " }\n")
 
 
 def cause(expression, row, error=".overflow"):
-    """The Lean text of a stated cause: a column of the select list of the final table, on a row of the orders."""
+    """The Lean text of a stated cause: the whole expression of a column of the select list of the final table, on a row of the orders."""
     cells = ", ".join(f"some ({v})" for v in [*row, *[f"some (.timestamp {TIME})"] * 2])
-    return f'⟨"{cv.VALID_ORDERS}", ⟨[], some {expression}, [{cells}], {error}⟩⟩'
+    return f'⟨"{cv.VALID_ORDERS}", ⟨[], some {expression}, [], [{cells}], {error}⟩⟩'
 
 
 def tv(v):
@@ -342,7 +343,8 @@ class Scenes:
         check(c.get("confirmedByKernel") is True and c.get("node") == cv.VALID_ORDERS and place.get("path") == [] and place.get("operator") == "project"
               and place.get("expression") == expression and place.get("outputColumn") == column and (c.get("error") or {}).get("code") == "overflow",
               f"{what}: the JSON report carries the stated cause as confirmed by the kernel: node, output column and kind of error ({c!r})")
-        check(place.get("expressionText") == words, f"{what}: the confirmed cause says which computation it is ({place.get('expressionText')!r})")
+        check(place.get("expressionText") == words and place.get("function") == words.split("(", 1)[0],
+              f"{what}: the confirmed cause says which computation it is, and names the function that fails ({place!r})")
         check(c.get("row") == [{"value": v} for v in typed_orders([row])[0]], f"{what}: the confirmed cause carries the values of the row, with their types ({c.get('row')!r})")
         check("ONE cause" in str(c.get("text")) and "not the only" in str(c.get("text")), f"{what}: it says that the cause is one cause, not the only one")
         check("cause CONFIRMED by the kernel" in out and words in out and "note of the author (an explanation, NOT checked by Flowtract)" in out,
@@ -454,6 +456,8 @@ class Scenes:
             code, out, report, jout = self.verify(f"scene 3 ({name})", project, compiled)
             self.expect_confirmed(f"scene 3 ({name})", code, out, report, RUN_ID, "normalExecution", [[1, 10, amount, False]], None, sample, jout)
             self.expect_cause(f"scene 3 ({name})", out, report, 2, "amount_cents", words, [1, 10, amount, False])
+            evaluation = ((report.get("counterexamples") or [{}])[0].get("content") or {}).get("evaluation") or {}
+            check(evaluation.get("reference") == "asWritten", f"scene 3 ({name}): the report says that the run does not rest on an earlier evaluation ({evaluation!r})")
             entries = [e.get("counterexample") or {} for e in self.rows(report, RUN_ID).get("evidence", [])]
             check([e.get("confirmed") for e in entries] == [False, True], f"scene 3 ({name}): the same data with another cause, given with the theorem of the first, are not confirmed ({[e.get('confirmed') for e in entries]})")
             unconfirmed = (((entries[0].get("content") or {}).get("outcome") or {}).get("cause") or {}) if entries else {}
@@ -566,13 +570,15 @@ class Scenes:
         top = 9223372036854775807
         row, note = [i(1), i(10), i(top), F], "The filter drops this order; the model permits the overflow of its amount + 1 all the same."
         for what, sample, stated in (("scene 6", "scene6-row-the-filter-drops", None), ("scene 6 (cause stated)", "scene6-cause-stated", cause(2, row))):
-            body = data("droppedRow", [row], None, note, stated) + f"\ntheorem droppedRow_refutes : runRefutes Shop.Goals.model [] [] droppedRow :=\n  {RUN_COMPUTED}\n"
+            body = data("droppedRow", [row], None, note, stated, early=True) + f"\ntheorem droppedRow_refutes : runRefutes Shop.Goals.model [] [] droppedRow :=\n  {RUN_COMPUTED}\n"
             write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", RUN_ID, "droppedRow", kind=RUN_KIND)]))
             code, out, report, jout = self.verify(what, project, compiled)
             self.expect_confirmed(what, code, out, report, RUN_ID, "normalExecution", [[1, 10, top, False]], None, sample, jout)
             check("WHERE guard does not exclude" in out and "need not reproduce on BigQuery" in out and "need not reproduce on BigQuery" in text(jout),
                   f"{what}: both reports say that the filter does not exclude the error in the model and that the counterexample need not reproduce")
-            outcome = ((report.get("counterexamples") or [{}])[0].get("content") or {}).get("outcome", {})
+            content = (report.get("counterexamples") or [{}])[0].get("content") or {}
+            check((content.get("evaluation") or {}).get("reference") == "earlyEvaluation", f"{what}: the report says that the run may rest on an evaluation before the filter ({content.get('evaluation')!r})")
+            outcome = content.get("outcome", {})
             if stated:
                 self.expect_cause(what, out, report, 2, "amount_cents", "+(column 2, 1)", [1, 10, top, False])
             else:
