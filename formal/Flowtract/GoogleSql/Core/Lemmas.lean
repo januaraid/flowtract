@@ -5,9 +5,10 @@ import Flowtract.GoogleSql.Core.Closure
 
 A proof about a pipeline goes in three steps.
 
-1. **One table at a time**: `Closure.holds_single`, or `Closure.holds_table` with
-   `Closure.good_table`; `Closure.holds_view` for a view.
-2. **Normal execution**: `Rel.run_errs`. For a typed plan only its `Rel.Risks` are left, and
+1. **One table at a time**: `Closure.Goal.single` for a pipeline of one table, otherwise
+   `Closure.holds_table` with `Closure.good_table`; `Closure.holds_view` for a view.
+2. **Normal execution**: `Rel.run_errs`. For a typed plan only its `Rel.Risks` are left
+   (`exprsSafe_static`: none for expressions that cannot fail), and
    `SumFits` with `Den.From` settles the risk of a SUM from a premise about the table.
 3. **The rows**: without a possible error the rows of an operator are the documented ones
    (`Rel.filter_rows`, `Rel.join_rows`, …). What a grouping or ROW_NUMBER does to them is
@@ -29,6 +30,10 @@ theorem Rel.run_errs {D : Decls} (hw : w.Conforms D.contracts) (hdb : D.Fits db)
     (hq : q.type? D [] = some ts) {node : String} (hr : (q.push []).Risks D w db ch ⟨node, []⟩ [])
     (hn : NoSize (q.run w db ch node).errs) : (q.run w db ch node).errs = [] :=
   (q.push []).no_errors hw hdb (q.push_type hq nofun) ch _ (o := []) trivial hr hn
+
+/-- Expressions that cannot fail have nothing to show. -/
+theorem exprsSafe_static {env : Env} {out : Cells} {es : List Expr} {cs : List Cells} (h : es.all (·.static) = true) :
+    ExprsSafe env out es cs := fun e he hs => absurd (List.all_eq_true.1 h e he) (by simp [hs])
 
 /-! ## The rows of an operator, when no error is possible -/
 
@@ -364,5 +369,56 @@ theorem first_rows {part order : Row → Row} {dirs : List Dir} {sh : Nat → Sh
     (fun r hr => hn r (Den.mem_groupOf.1 (hp.mem_iff.1 hr)).1)
     fun j hj => hf _ _ j (by simpa using hj) (by rw [hp.length_eq]; exact List.length_filter_le _ _)
   simpa [Function.comp_def] using this
+
+/-! ## A pipeline of one table -/
+
+theorem Rel.inline_none : ∀ q : Rel, q.inline (fun _ => none) = q
+  | .scan _ | .values _ _ => rfl
+  | .filter _ q | .project _ q | .agg _ _ q | .window _ _ _ _ q | .unnest _ _ q | .distinct q | .limit _ _ q
+  | .call _ _ _ q | .rowwise _ _ _ q | .table _ _ q => by simp only [Rel.inline, Rel.inline_none q]
+  | .join _ _ _ _ l r | .union l r => by simp only [Rel.inline, Rel.inline_none l, Rel.inline_none r]
+  | .apply _ _ sub q => by simp only [Rel.inline, Rel.inline_none sub, Rel.inline_none q]
+
+theorem Closure.single_errs {E : RunWorld} {n : String} {q : Rel} {db : Database} {ch : Choice} {sh : Shuffle Row} :
+    ((Views.plan [] q).run (E.at n) db ch n).errs ⊆ (Closure.run E [(n, .table q)] n (fun _ => ⟨ch, sh⟩) db).errs := by
+  simp only [Closure.run, List.all_cons, Node.isView, List.all_nil, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+    Closure.hasTable, List.any_cons, decide_true, Bool.not_false, Bool.and_self, Bool.true_or, Closure.runNodes]
+  generalize (Views.plan [] q).run (E.at n) db ch n = d
+  split <;> cases d.ok <;> simp
+
+/-- **The goal of a pipeline of one table.** What is left: the type of the query (computed), its
+risks, and the statement about the rows of the plan in any order. `plan` is the query with its
+conditions in place; `hp` is `rfl`.
+
+**テーブル 1 つのパイプラインでは、示すことは 3 つに分かれる。問い合わせに型が付くこと（計算で分かる）、残された
+失敗の可能性が起こらないこと、結果の行をどの順に並べても要件を満たすこと。** -/
+theorem Closure.Goal.single {D : Decls} {required : String → List Nat} {n : String} {q plan : Rel} {ts : List SqlType}
+    {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop}
+    (hq : q.type? D [] = some ts) (hp : q.push [] = plan)
+    (h : ∀ E db, E.Conforms D.contracts → D.Fits db → Required required db → assume E db → ∀ ch,
+      plan.Risks D (E.at n) db ch ⟨n, []⟩ (Row.full []) ∧
+      ((plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).errs = [] →
+        ∀ t, (plan.den (E.at n) db ch ⟨n, []⟩ (Row.full [])).rows.Perm t → post E db t)) :
+    Closure.Goal D required [(n, .table q)] n assume post := by
+  intro E db hE hf hr ha hs
+  have hi : Views.plan [] q = q := by unfold Views.plan; simpa using q.inline_none
+  have hsize := Closure.sizes_enough.1 hs
+  rw [Closure.holds_single, hi]
+  intro ch
+  subst hp
+  obtain ⟨h1, h2⟩ := h E db hE hf hr ha ch
+  have he : (q.run (E.at n) db ch n).errs = [] := Rel.run_errs (hE n) hf hq h1 (by
+    have := Closure.single_errs (E := E) (n := n) (q := q) (db := db) (ch := ch) (sh := default)
+    rw [hi] at this
+    exact fun k hk => hsize _ k (this hk))
+  exact ⟨he, h2 he⟩
+
+/-- What follows from a proved statement about the target is proved. -/
+theorem Closure.Goal.imp {D : Decls} {required : String → List Nat} {nodes : Closure} {target : String}
+    {assume : RunWorld → Database → Prop} {post post' : RunWorld → Database → Table → Prop}
+    (h : Closure.Goal D required nodes target assume post) (hp : ∀ E db t, post E db t → post' E db t) :
+    Closure.Goal D required nodes target assume post' := fun E db h1 h2 h3 h4 h5 =>
+  let g := h E db h1 h2 h3 h4 h5
+  ⟨g.succeeds, g.noFailure, fun t ht => hp E db t (g.post t ht)⟩
 
 end Flowtract.GoogleSql.Core
