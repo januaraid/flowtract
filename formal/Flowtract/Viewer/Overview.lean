@@ -115,6 +115,10 @@ def headSign : String → Option Sign
   | "allProved" => some .proved | "notProved" => some .notProved | "counterexample" => some .counterexample
   | "nothingFormalized" => some .unformalized | _ => none
 
+/-- The sign of the first sentence about the target of `ts`: the one of the headline, marked where the result rests on contracts. -/
+def headlineSign (ts : Json) : Option Sign :=
+  (headSign (J.s ts "headline")).map fun s => if (J.l ts "contracts").isEmpty then s else s.under
+
 /-- A link to a place of the same page. -/
 def hereLink (P : Project) (anchor text : String) : Node :=
   .el .a [.cls "here" false false, .href (.project P.id (.overview (.part anchor)))] { click := [.jump [] anchor], own := true } [text]
@@ -133,7 +137,7 @@ def Ctx.targetBlock (c : Ctx) (name title : String) (confirm : List PremiseRow) 
   let sr := resultFor P name
   let ts := P.targetStatus.getD name .null
   let headline := J.s ts "headline"
-  let sign := headSign headline
+  let sign := headlineSign ts
   let nth := P.results.findIdx fun x => J.s x "target" == name
   let ds := sqlDifferences sr
   let present := isPresent (some ts)

@@ -72,7 +72,8 @@
   function page(P, r) { return home(P) + '/r/' + r.n; }
   var signs = {};
   /* The sign of every state, here and not from the page: a sign that is wrong everywhere would agree with itself. */
-  var SIGN = { '証明済み': '✓', '未証明': '？', '反例あり': '✗', '未形式化': '−', '形式化済み': '●', '証明済み・未形式化あり': '✓−' };
+  var SIGN = { '証明済み': '✓', '未証明': '？', '反例あり': '✗', '未形式化': '−', '形式化済み': '●', '証明済み・未形式化あり': '✓−',
+    '証明済み（外部契約が前提）': '✓＊', '証明済み（外部契約が前提）・未形式化あり': '✓＊−' };
   /* The sign of a state and its word: written beside it, said by the sign, or given by the legend of the same page. */
   function sign(e) {
     var w = e && (e.matches('.stv') ? e : $('.stv', e)), m = w && /^\s*(\S+)\s+(\S.*?)\s*$/.exec(w.textContent); if (m) return { word: m[2], sign: m[1] };

@@ -16,6 +16,8 @@ open Flowtract.Verify.Status (State)
 inductive Sign where
   | state (s : State)
   | formalized
+  /-- A proved state whose proofs rest on contracts of external processing: never shown as the unconditional one. -/
+  | contracted (s : State)
   /-- A name that is no state this page knows. -/
   | other (name : String)
   deriving DecidableEq, Repr
@@ -30,6 +32,7 @@ def unformalized : Sign := .state .unformalized
 def name : Sign → String
   | .state s => s.name
   | .formalized => "formalized"
+  | .contracted s => s.name ++ "UnderContracts"
   | .other n => n
 
 def word : Sign → String
@@ -39,6 +42,8 @@ def word : Sign → String
   | .state .unformalized => "未形式化"
   | .state .provedWithUnformalized => "証明済み・未形式化あり"
   | .formalized => "形式化済み"
+  | .contracted .provedWithUnformalized => "証明済み（外部契約が前提）・未形式化あり"
+  | .contracted _ => "証明済み（外部契約が前提）"
   | .other n => n
 
 def glyph : Sign → String
@@ -48,11 +53,13 @@ def glyph : Sign → String
   | .state .unformalized => "−"
   | .state .provedWithUnformalized => "✓−"
   | .formalized => "●"
+  | .contracted .provedWithUnformalized => "✓＊−"
+  | .contracted _ => "✓＊"
   | .other n => n
 
 def cls : Sign → String
   | .state .proved => "ok"
-  | .state .provedWithUnformalized => "pu"
+  | .state .provedWithUnformalized | .contracted _ => "pu"
   | .state .notProved | .state .counterexample => "ng"
   | .state .unformalized => "un"
   | .formalized => "fo"
@@ -65,7 +72,13 @@ def of (n : String) : Sign :=
   | none => if n = "formalized" then .formalized else .other n
 
 /-- The marks of the conditions that are counted, in the order they are shown. -/
-def counted : List Sign := [proved, notProved, counterexample, unformalized, .formalized]
+def counted : List Sign := [proved, .contracted .proved, notProved, counterexample, unformalized, .formalized]
+
+/-- The sign of the same state where its proofs rest on contracts: only what is said to be proved changes. -/
+def under : Sign → Sign
+  | .state .proved => .contracted .proved
+  | .state .provedWithUnformalized => .contracted .provedWithUnformalized
+  | s => s
 
 end Sign
 
@@ -94,7 +107,10 @@ def factMark (words : Bool) : Node :=
   el .span (icon .unformalized :: if words then [" 未形式化"] else []) "stv un" [.mark .fact "formalization"]
 
 /-- The marks that occur in a count, with how often. -/
-def countedIn (b : Json) : List (Sign × Nat) := (Sign.counted.map fun s => (s, J.n b s.name)).filter (·.2 != 0)
+def countOf (b : Json) (s : Sign) : Nat :=
+  if s = .proved then J.n b "proved" - J.n b "underContracts" else if s = .contracted .proved then J.n b "underContracts" else J.n b s.name
+
+def countedIn (b : Json) : List (Sign × Nat) := (Sign.counted.map fun s => (s, countOf b s)).filter (·.2 != 0)
 
 def counts (b : Json) (of' : String) : H :=
   let xs := countedIn b
@@ -105,7 +121,7 @@ def counts (b : Json) (of' : String) : H :=
 
 /-- What the icons of a list mean: the marks that occur in it. -/
 def legend (bs : List Json) : H :=
-  let xs := Sign.counted.filter fun s => bs.any fun b => J.n b s.name != 0
+  let xs := Sign.counted.filter fun s => bs.any fun b => countOf b s != 0
   if xs.isEmpty then [] else
   [el .p (xs.map (fun s => el .span [icon s, " ", s.word]) ++ [el .span ["数は条件の件数"] "meta"]) "legend"]
 
@@ -158,7 +174,7 @@ def propStatus (P : Project) (r : Req) (i j : Nat) (record : Bool := false) : Op
   let x ← (J.l c "propositions").find? fun p => J.n p "position" == j + 1
   if J.s x "id" == J.s prop "id" then some x else none
 
-def signOf (x : Json) : Sign := .of (J.s x "status")
+def signOf (x : Json) : Sign := let s := Sign.of (J.s x "status"); if (J.l x "contracts").isEmpty then s else s.under
 
 /-- The statements a condition lists: the entry of the requirement's own list, and the digest. -/
 def condStatements (r : Req) (c : Json) : List (String × Option Json) :=

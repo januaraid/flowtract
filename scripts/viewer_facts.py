@@ -20,8 +20,9 @@ SIZE = {"count": "行数", "rowNumber": "行の番号", "length": "文字列や�
 CONTRACTS = "「証明済み」は、外部の処理の契約のもとでの保証です。"
 PLACED = ("外部の処理の契約", "実行環境の容量")
 WORDS = {"proved": "証明済み", "notProved": "未証明", "counterexample": "反例あり", "unformalized": "未形式化",
-         "provedWithUnformalized": "証明済み・未形式化あり"}
-SIGN = {"proved": "✓", "notProved": "？", "counterexample": "✗", "unformalized": "−"}
+         "provedWithUnformalized": "証明済み・未形式化あり", "provedUnderContracts": "証明済み（外部契約が前提）",
+         "provedWithUnformalizedUnderContracts": "証明済み（外部契約が前提）・未形式化あり"}
+SIGN = {"proved": "✓", "provedUnderContracts": "✓＊", "notProved": "？", "counterexample": "✗", "unformalized": "−"}
 HEADLINE = {"allProved": "✓", "notProved": "？", "counterexample": "✗", "nothingFormalized": "−"}
 NULLS = {"NULLABLE": "あり得る", "REQUIRED": "なし", "REPEATED": "配列"}
 RUNS = "証明済みの条件は、形式モデルで成功する実行の出力についての保証です。"
@@ -80,6 +81,11 @@ def role(c, name):
 
 def plain(s):
     return [t for b in s["blocks"] for t in (b[1] if b[0] == "ul" else [b[1]])]
+
+
+def named(target, status):
+    """The name of a state as the page has to show it: what is proved under a contract is never the plain "proved"."""
+    return status + "UnderContracts" if target.get("contracts") and status.startswith("proved") else status
 
 
 class Facts:
@@ -157,7 +163,7 @@ class Facts:
     def target(self, sr, confirm, unused):
         cat, res, t = self.cat, sr["result"], self.targets[sr["target"]]
         at = ["@[data-t]|" + str([x["target"] for x in self.results if x["target"] in self.targets].index(sr["target"]))]
-        out = [fact(at, [[t["headlineJa"]]], "p.hline", count=True, eq=True, signs=[HEADLINE.get(t["headline"], "⚠")]), fact(at, [[t["target"]]], "h2", count=True)]
+        out = [fact(at, [[t["headlineJa"]]], "p.hline", count=True, eq=True, signs=[HEADLINE.get(t["headline"], "⚠") + ("＊" if t["headline"] == "allProved" and t.get("contracts") else "")]), fact(at, [[t["target"]]], "h2", count=True)]
         differ = (res.get("outputColumns") or {}).get("differences") or []
         if differ and t["correspondence"] == "corresponds":
             out.append(fact(at + ['@[data-disp="output-columns"]|0'], [["仕様", "SQL"]] + [[str(d["position"] + 1)] + [x for s in ("stated", "sql") for x in ([d[s]["name"], d[s]["type"]] if d[s] else ["なし"])]
@@ -233,10 +239,10 @@ class Facts:
         rows = {tuple(x["key"]): x for x in p["requirements"]} if p else {}
         row = rows.get((it["target"], it["id"]))
         states = {c["index"]: c for c in row["conditions"]} if row else {}
-        word = [WORDS["unformalized"] if not c["statements"] else WORDS[states[i]["status"]] if i in states else "" for i, c in enumerate(it["parts"], 1)]
+        word = [WORDS["unformalized"] if not c["statements"] else WORDS[named(p, states[i]["status"])] if i in states else "" for i, c in enumerate(it["parts"], 1)]
         if 1 < len(it["parts"]) <= 3:
             out.append(fact(["@.cindex|0"], [[c["title"] + w] for c, w in zip(it["parts"], word)], "li", count=True, eq=True,
-                            signs=[SIGN["unformalized"] if not c["statements"] else SIGN[states[i]["status"]] if i in states else None for i, c in enumerate(it["parts"], 1)]))
+                            signs=[SIGN["unformalized"] if not c["statements"] else SIGN[named(p, states[i]["status"])] if i in states else None for i, c in enumerate(it["parts"], 1)]))
         if t and not p and any(tuple(x["key"]) == (it["target"], it["id"]) for x in (t["recorded"] or {}).get("requirements", [])):
             out.append(fact(["過去の検証結果の記録"], [[PAST]], "p", eq=True))
         if p and p["normalExecution"] != "proved" and it["id"] != p["normalExecutionOf"] and row and row["breakdown"]["proved"]:

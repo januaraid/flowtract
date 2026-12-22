@@ -240,6 +240,11 @@ reading_phrase vwScreenOf (c : Ctx) (v : View) : "{c}と{v}から作った画面
 /-! ## States on the overview and in the tree -/
 
 reading_phrase vwHeadlineName (h : Verify.Status.Headline) : "結論{h}をデータに書く名前" := h.name
+reading_phrase vwRequirementJson (t : String) (n : Option Verify.Status.Verdict) (u : Spec.Proposition → Adapter.Json) (r : Verify.Status.RequirementState) :
+    "検証対象{t}の{r}を、正常実行の結果{n}と前提の分類{u}とともにカタログに書くデータ" := Verify.Status.requirementJson t n u r
+reading_phrase vwHeadlineSign (ts : Adapter.Json) : "検証対象の状況{ts}の、結論に付ける状況の印" := headlineSign ts
+reading_phrase vwSignContracted (s : Verify.Status.State) : "外部の処理の契約を前提とする{s}の印" := Sign.contracted s
+reading_phrase vwCountedIn (b : Adapter.Json) : "件数のデータ{b}から示す、印と件数の一覧" := countedIn b
 reading_phrase vwHeadSign (n : String) : "名前{n}の結論に付ける状況の印" := headSign n
 reading_phrase vwIcon (s : Sign) : "{s}を記号だけで示す部分" := icon s
 reading_phrase vwCounts (x : Adapter.Json) (o : String) : "条件の件数{x}を状況ごとに示す部分の並び（対象：{o}）" := counts x o
@@ -367,6 +372,7 @@ reading_phrase vwJList (j : Adapter.Json) : "{j}が配列ならその要素、�
 reading_phrase vwJL (j : Adapter.Json) (k : String) : "{j}の、項目{k}の要素の並び" := J.l j k
 reading_phrase vwJSome (j : Adapter.Json) : "{j}に中身があるかの印" note "null、false、空の文字などは、中身が無いとする。" := J.some? j
 reading_phrase vwJHas (j : Adapter.Json) (k : String) : "{j}の、項目{k}の中身の有無の印" := J.has j k
+reading_noun vwSignProved : "証明済みの印" := Sign.proved
 reading_noun vwSignFormalized : "形式化済みの印" note "検証結果が無いときに、命題のある条件に付く。" := Sign.formalized
 reading_phrase vwSignOther (s : String) : "この画面の知らない状況{s}の印" := Sign.other s
 reading_phrase vwStateName (s : Verify.Status.State) : "証明の状況{s}をデータに書く名前" := s.name
@@ -531,6 +537,9 @@ reading_names Flowtract.Viewer.projects_there : list => "プロジェクトの�
 reading_names Flowtract.Viewer.tree_children : g => "目的ツリーの項目", x => "下の項目"
 reading_names Flowtract.Viewer.goal_counts : g => "目的ツリーの項目"
 reading_names Flowtract.Viewer.removed_there : x => "削除された要件"
+reading_names Flowtract.Viewer.contract_sign : x => "状況の記録", o => "印の対象"
+reading_names Flowtract.Viewer.contract_counts : b => "件数のデータ", n => "無条件の印の件数"
+reading_names Flowtract.Viewer.contracts_carried : target => "検証対象の名前", n => "正常実行の結果", uses => "前提の分類の求め方", x => "要件のデータ", c => "条件のデータ", p => "命題の行"
 reading_names Flowtract.Viewer.requirement_state : s => "要件の状況"
 
 end Flowtract.Words

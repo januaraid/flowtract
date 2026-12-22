@@ -287,6 +287,13 @@ def contracted(cat, sr):
     res["outsidePremises"] += [contract, capacity]
     res["contracts"] = {"used": [called], "text": ARTIFICIAL, "notCalled": [{"name": idle, "position": 1, "digest": digest}]}
     target["contracts"] = [called]
+    # as Lean gives the states of such a result: every state names the contract, and the counts say how many rest on it
+    for r in target["requirements"]:
+        r["breakdown"]["underContracts"] = r["breakdown"]["proved"]
+        for x in [r] + r["conditions"] + [q for c in r["conditions"] for q in c["propositions"]]:
+            x["contracts"] = [called]
+    for g in cat["status"]["goals"]:
+        g["breakdown"]["underContracts"] = g["breakdown"]["proved"]
     # the generator puts each of these premises under the condition of the model it belongs to
     for name, q in (("外部の処理の契約", contract), ("実行環境の容量", capacity)):
         target["modelConditions"].append({"name": name, "textJa": ARTIFICIAL, "known": True, "tables": [], "candidates": [], "sources": [q["text"]]})
