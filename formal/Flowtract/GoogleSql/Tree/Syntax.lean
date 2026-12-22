@@ -27,7 +27,7 @@ inductive Ty where
   | array (elem : Ty)
   | struct (fields : List (String × Ty))
   | enum (name file : String)
-  deriving Repr
+  -- no derived `Repr`: for a nested type it is an opaque constant
 
 instance : Inhabited Ty := ⟨.simple "BOOL"⟩
 
@@ -80,7 +80,7 @@ structure Col where
   table : String
   name : String
   type : Ty
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- 意味: 定数の値。`double` は 64 ビットの表現のまま持ち、`date` は 1970-01-01 からの日数、`enum` は
 番号。 -/
@@ -95,7 +95,7 @@ inductive Lit where
   | enum (number : Int)
   | array (elems : List Lit)
   | struct (fields : List Lit)
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- 意味: 解決済みのシグネチャの引数（または結果）1 つ。`count` は実際に現れた個数。`options` は、
 解析器が呼び出しを受け入れるために使った制約の記録で、呼び出しの意味を変えない。 -/
