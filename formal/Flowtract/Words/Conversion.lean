@@ -41,7 +41,7 @@ reading_phrase calleeModel (c : Callee) : "{c}のモデルの名前（モデル�
 reading_phrase calleeMk (f : String) (m : Option String) : "関数：{f}とモデル：{m}からなる呼び出し先" := Callee.mk f m
 reading_phrase contractCallee (c : Core.Contract) : "{c}の相手" := c.callee
 reading_phrase contractTypedArgs (c : Core.Contract) (a : Core.Args) : "{a}は、{c}が定める型と行数に合う" := c.TypedArgs a
-reading_noun coreDeclsWord : "表と契約の宣言"
+reading_noun coreDeclsWord : "実行計画の宣言"
   note "入力テーブルごとの列の型と、外部の処理の契約の並び。証明の対象が仮定してよいのは、ここにあるものだけである。" := Core.Decls
 reading_phrase declsContracts (d : Core.Decls) : "{d}の契約の並び" := d.contracts
 reading_phrase declsFits (d : Core.Decls) (db : Database) : "{db}の各テーブルは、{d}にある列の型に合う" := d.Fits db
@@ -116,7 +116,7 @@ reading_phrase externName (e : Tree.Extern) : "{e}の、解析器の答えでの
 reading_noun meaningWord : "解析木の意味"
   note "解析木の文が、読むテーブルの内容ごとに許す結果を定めたもの。" := Tree.Meaning
 reading_phrase meaningOf (d : Tree.Decls) (w : World) (n : String) : "{d}と{w}のもとでの、ノード{n}の解析木の意味" := Tree.meaning d w n
-reading_noun treeTablesWord : "解析木が読むテーブルの内容" := Tree.Tables
+reading_noun treeTablesWord : "解析木の入力テーブル" := Tree.Tables
 reading_noun treeNodeWord : "解析木のノード"
   note "名前、テーブルかビューかの別、解析木。" := Tree.Node
 reading_phrase treeRuns (T : Tree.Tables) (M : String → Tree.Meaning) (ns : List Tree.Node) (t : String) (r : Except Core.Err (List (List Value))) :
@@ -216,7 +216,7 @@ reading_names Flowtract.Translate.step_names : "sha" => "SHA-256の計算", "for
 reading_names Flowtract.Translate.step_reads_declared : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "cs" => "契約の一覧", "raw" => "成果物のノード"
 reading_names Flowtract.Translate.step_closure_exact : "refs" => "参照の一覧", "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "dg" => "ノードの識別値の計算"
 reading_names Flowtract.Translate.step_preserved : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧", "all" => "契約の定数", "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "post" => "要件の条件", "E'" => "もう一つの実行の世界", "res" => "実行の結果", "t" => "結果のテーブル"
-reading_names Flowtract.Translate.step_realized : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧", "all" => "契約の定数", "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "st" => "エンジンの選択", "db" => "モデルから見た入力"
+reading_names Flowtract.Translate.step_realized : "sha" => "ハッシュ関数", "format" => "指定形式", "toFile" => "ファイル出力指定", "cs" => "契約一覧", "all" => "契約定数", "U" => "対象外型", "F" => "全列入力", "st" => "エンジン選択", "db" => "モデル入力"
 reading_names Flowtract.Translate.step_run : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "cs" => "契約の一覧", "all" => "契約の定数", "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "E'" => "もう一つの実行の世界", "c" => "使う契約", "res" => "実行の結果"
 reading_names Flowtract.Translate.FullTables.ok : "U" => "対応外の列の中身の型", "F" => "全列の入力テーブル", "ts" => "入力テーブルの宣言一覧", "cs" => "契約の一覧"
 

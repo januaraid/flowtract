@@ -30,6 +30,7 @@ reading_phrase datumStr (s : String) : "NULL でない文字列{s}" := Datum.str
 reading_phrase structType (fs : List (String × SqlType)) : "項目：{fs}の STRUCT" := SqlType.struct fs
 reading_phrase typeComparable (t : SqlType) : "{t}が比較できる型かどうか" note "= や < で比べられる型。配列、STRUCT、JSON は含まない。" := t.comparable
 reading_phrase typeStoredAsIs (t : SqlType) : "{t}が、書き込んでも値の変わらない型かどうか" note "配列を含まない型。NULL の配列は、書き込むと空の配列になる。" := t.storedAsIs
+reading_phrase typeStoredAsIsFn : "書き込んでも値の変わらない型かどうかの判定" := SqlType.storedAsIs
 reading_phrase valueBoolish (v : Value) : "{v}が真偽値か NULL かどうか" := v.isBoolish
 reading_phrase valueLe (a b : Value) : "昇順の並びで{a}が{b}より後にならないかどうか" note "NULL は最も小さい。" := Value.le a b
 reading_phrase int64MaxWords : "INT64 の最大値" := int64Max
@@ -48,7 +49,7 @@ reading_phrase noSizeWords (es : List Err) : "{es}に、容量を超えるエラ
 
 reading_phrase envMk (d : Int) (h : dateMin ≤ d ∧ d ≤ dateMax) : "実行日が{d}の環境（範囲の証拠：{h}）" := Core.Env.mk d h
 reading_noun edenWord : "式の評価の記録" note "成功したときの値、値が得られるかどうか、起こりうるエラーの並び。値が得られても、起こりうるエラーが残ることがある。" := EDen
-reading_phrase edenVal (d : EDen) : "{d}の値" := d.val
+reading_phrase edenVal (d : EDen) : "{d}が持つ SQL の値" := d.val
 reading_phrase edenOk (d : EDen) : "{d}の値の有無" := d.ok
 reading_phrase edenErrs (d : EDen) : "{d}の起こりうるエラーの一覧" := d.errs
 reading_phrase edenMk (v : Value) (b : Bool) (es : List Err) : "値：{v}、値の有無：{b}、起こりうるエラー：{es}からなる評価結果" := EDen.mk v b es
@@ -60,7 +61,7 @@ reading_phrase exprOuter (i : Nat) : "外側の行の、位置{i}の列を読む
 reading_phrase exprLit (t : SqlType) (v : Value) : "型{t}の定数{v}" := Core.Expr.lit t v
 reading_phrase exprCall (f : Core.Fn) (es : List Core.Expr) : "{f}を引数{es}に適用する式" := Core.Expr.call f es
 reading_phrase exprConn (b : Bool) (es : List Core.Expr) : "1 つで結果を決める値が{b}である論理演算（偽なら AND、真なら OR）を{es}に行う式" := Core.Expr.conn b es
-reading_noun fnWord : "SQL の関数" note "厳密な意味を定めた関数。四則演算と比較は、引数の型で整数用か浮動小数点数用かが決まる。" := Core.Fn
+reading_noun fnWord : "SQLの関数" note "厳密な意味を定めた関数。四則演算と比較は、引数の型で整数用か浮動小数点数用かが決まる。" := Core.Fn
 reading_phrase fnApp (env : Core.Env) (f : Core.Fn) (vs : List Value) : "{env}で{f}を引数{vs}に適用した結果" := f.app env vs
 reading_phrase fnSig (f : Core.Fn) (ts : List SqlType) : "引数の型が{ts}であるときの{f}の結果の型（定めていない組なら値なし）" := f.sig ts
 reading_phrase fnTotal (f : Core.Fn) : "{f}が、型の合う引数で決して失敗しないかどうか" := f.total
@@ -102,7 +103,7 @@ reading_phrase relWindow (p : List Core.Expr) (o : List (Core.Expr × Dir)) (f :
     "{q}の行に、区画{p}、順序{o}、引数{es}によるウィンドウ関数{f}の値を足す問い合わせ" := Rel.window p o f es q
 reading_phrase relApply (k : SubKind) (n : Nat) (s q : Rel) : "{q}の行（{n}列）ごとに、サブクエリ{s}の値（{k}）を足す問い合わせ" := Rel.apply k n s q
 reading_phrase relRowwise (f : Callee) (c : Row) (i : List Nat) (n : Nat) (q : Rel) : "{q}の行ごとに、位置{i}の列を渡して{f}（定数の引数{c}）を呼び、答えの{n}列を足す問い合わせ" := Rel.rowwise f c i n q
-reading_phrase relTables (q : Rel) : "{q}が読むテーブルの名前一覧" := q.tables
+reading_phrase relTables (q : Rel) : "実行計画{q}が読むテーブルの名前一覧" := q.tables
 reading_phrase relPush (cs : List Core.Expr) (q : Rel) : "条件{cs}を、必要な列がそろう最も下の場所に置いた{q}" note "条件を早く評価する実行計画。結果の行は変わらないが、起こりうるエラーは変わりうる。" := Rel.push cs q
 reading_phrase relCalm (e : String → Bool) (q : Rel) : "空のテーブルが{e}のとおりなら、{q}が測る大きさの入力がどれも空かどうか" := Rel.calm e q
 reading_phrase relAnswerCauses (ts : List SqlType) (w : World) (db : Database) (ch : Choice) (n : String) (q : Rel) :
@@ -152,7 +153,7 @@ reading_phrase argsMk (c : Row) (t : Table) : "定数{c}と行{t}からなる引
 /-! ## Runs of a closure -/
 
 reading_noun coreRunWord : "形式モデルの実行の結果" note "対象の行、成功したかどうか、起こりうるエラーの並び。" := Core.Run
-reading_phrase coreRunOk (r : Core.Run) : "{r}の成否" := r.ok
+reading_phrase coreRunOk (r : Core.Run) : "{r}が成功したかどうか" := r.ok
 reading_phrase coreRunErrs (r : Core.Run) : "{r}の起こりうるエラー" := r.errs
 reading_phrase coreRunMk (t : Table) (b : Bool) (es : List Core.Err) : "行：{t}、成功したか：{b}、起こりうるエラー：{es}からなる実行の結果" := Run.mk t b es
 reading_noun closureNodeWord : "閉包のノード" note "テーブルか論理ビュー。問い合わせと、結果の列の型を持つ。" := Core.Node
@@ -199,6 +200,7 @@ reading_phrase coreHolds (w : World) (q : Rel) (db : Database) (p : Table → Pr
     "{w}で入力{db}に対してノード{n}の{q}を実行すると、失敗することは無く、どの結果も条件{p}を満たす" := Core.Holds w q db p n
 reading_phrase sizeKindCount : "件数（COUNT）" := SizeKind.count
 reading_phrase declsTables (D : Core.Decls) : "{D}のテーブルごとの列の型" := D.tables
+reading_phrase declsTablesAt (D : Core.Decls) (n : String) : "{D}にある、テーブル{n}の列の型（無ければ値なし）" := D.tables n
 reading_phrase declsMk (t : String → Option (List SqlType)) (cs : List Core.Contract) : "テーブルごとの列の型：{t}、契約：{cs}からなる宣言" := Decls.mk t cs
 reading_noun coreCauseWord : "エラーの原因" note "計画の中の演算の位置、式の位置、行、エラーの種類。" := Core.Cause
 reading_phrase coreCauseErr (c : Core.Cause) : "{c}のエラーの種類" := c.err

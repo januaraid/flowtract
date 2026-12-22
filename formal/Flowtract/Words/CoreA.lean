@@ -112,7 +112,6 @@ reading_phrase vcCheckersSpec (c : Checkers) : "{c}の仕様の読取り器"
 
 reading_phrase vcElabResolve (E : Elab) : "{E}が信頼するノード定義の対応"
   note "ノードのコンパイル済みの定義の識別値から、その定義への、信頼される対応。解決できなければ値なし。" := E.resolve
-reading_phrase vcElabLib (E : Elab) : "{E}が信頼する定義集" note "明示された要件ライブラリ。要件の文と前提の定義を識別値から引く。" := E.lib
 
 reading_noun vcExecConfig : "実行設定"
   note "テーブルへの書込みが不可分か、SQL の方言、実行エンジン。どの意味論で検証するかは実行設定が選ぶものではない。" := ExecConfig

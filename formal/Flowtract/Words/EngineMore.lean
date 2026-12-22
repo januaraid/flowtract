@@ -354,4 +354,14 @@ reading_phrase wireIsFields (fs : List (Nat × Proto.Wire.WireVal)) (bs : List U
 reading_phrase wireItemToVal (b : ByteArray) (it : Proto.Wire.Item) : "{b}から中身を取り出した{it}の値" := it.toVal b
 reading_phrase wireSeg (b : ByteArray) (start stop : Nat) : "{b}の範囲{start}から{stop}までのバイトの並び" := Proto.Wire.seg b start stop
 
+/-! ### The trees of the examples -/
+
+reading_phrase exTreeColumn (i : Nat) (t : String) : "識別番号{i}、型{t}の例の列" := GoogleSql.Tree.Examples.c i t
+reading_phrase exTreeHead (cs : List GoogleSql.Tree.Col) : "列{cs}を出力する例の先頭部" := GoogleSql.Tree.Examples.hd cs
+reading_phrase exTreeRow (vs : List GoogleSql.Core.Value) : "どの列にも値がある例の行{vs}" := GoogleSql.Tree.Examples.st vs
+reading_noun exTreeTables : "例のテーブルの内容" note "テーブル a は 10 と 20 の 2 行、b は FALSE と NULL の 2 行、e は空。" := GoogleSql.Tree.Examples.tables
+reading_noun exTreeA : "例のテーブル a の走査" := GoogleSql.Tree.Examples.a
+reading_noun exTreeB : "例のテーブル b の走査" := GoogleSql.Tree.Examples.b
+reading_noun exTreeE : "例の空のテーブル e の走査" := GoogleSql.Tree.Examples.e
+
 end Flowtract.Words

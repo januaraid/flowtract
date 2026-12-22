@@ -34,6 +34,7 @@ reading_phrase fullTables (U : Type) : "宣言された全列を持つ入力テ�
 reading_phrase fullFits {U : Type} (F : FullTables U) (ts : List Schema.Table) : "{F}のどの行も、{ts}で宣言された列のとおりに並んでいる" := F.Fits ts
 reading_phrase keptInput {U : Type} (F : FullTables U) : "{F}から、値を扱う列だけを残した入力"
   note "各テーブルの各行から、値の意味を扱う型の列の値だけを、順に取り出したもの。行の数は変わらない。" := F.kept
+reading_phrase keptInputTable {U : Type} (F : FullTables U) (n : String) : "テーブル{n}について{F}から値を扱う列だけを残した内容" := F.kept n
 reading_phrase storedInput {U : Type} (F : FullTables U) : "解析木が読む形にした{F}" := F.stored
 
 /-! ## A verification -/

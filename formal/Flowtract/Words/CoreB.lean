@@ -39,6 +39,7 @@ reading_phrase vdLibReqAt (l : ReqLib) (d : Digest) : "{l}で引いた識別値{
 
 reading_phrase vdAsDenote (E : Elab) (as : AssumptionSet) (w : RunWorld) (db : Database) : "世界{w}と入力{db}は、{E}のもとで前提{as}をすべて満たす"
   note "どの前提にも要件ライブラリの定義があり、その定義が入力で成り立つこと。前提の条件は、その前提が宣言したテーブルだけを見る。" := asDenote E as w db
+reading_phrase vdAsDenoteAt (E : Elab) (as : AssumptionSet) (w : RunWorld) : "{E}と世界{w}のもとで前提{as}がすべて成り立つことを述べる、入力についての条件" := asDenote E as w
 reading_phrase vdSatDenote (E : Elab) (as : AssumptionSet) : "{E}のもとで、前提{as}をすべて同時に満たす入力データがある"
   note "前提の集合が充足可能であること。矛盾した前提からの中身の無い証明を退けるために使う。" := satDenote E as
 reading_phrase vdVersionSem (E : Elab) (w : RunWorld) (v : VersionIdentity) (t : String) :
@@ -308,9 +309,9 @@ reading_phrase vdAboutOf (c : Checkers) (r : Flowtract.Request) (a : String × D
 reading_phrase vdAboutOfFor (c : Checkers) (r : Flowtract.Request) :
     "{c}のもとで、前提ごとに{r}の対象テーブルに対する区分を決める対応" := aboutOf c r
 
-reading_noun vdUsedAssumption : "受理された証明の使う前提の行" note "前提と、それが対象テーブルに対して何についての前提かの区分。" := UsedAssumption
-reading_phrase vdUsedAssumptionOf (u : UsedAssumption) : "{u}の示す前提" := u.assumption
-reading_phrase vdUsedAssumptionAbout (u : UsedAssumption) : "{u}の示す前提の対象の区分" := u.about
+reading_noun vdUsedAssumption : "使用前提の行" note "前提と、それが対象テーブルに対して何についての前提かの区分。" := UsedAssumption
+reading_phrase vdUsedAssumptionOf (u : UsedAssumption) : "{u}が挙げる前提" := u.assumption
+reading_phrase vdUsedAssumptionAbout (u : UsedAssumption) : "{u}に書いた区分" := u.about
 
 reading_noun vdRunCoverage : "証明が及ぶ実行の範囲"
   note "増分更新の対象テーブルについて、受理された証明が、ある種類の実行（テーブルが無い状態からの実行、またはテーブルが既にある実行）のどこまでに及ぶか。前提の宣言だけから決まる。総合評価ではない。" := RunCoverage
@@ -441,7 +442,7 @@ reading_phrase vdReportExitReason (x : Report) : "{x}の終了の理由である
 reading_phrase vdReportConflicts (x : Report) : "{x}の、証明対反例の食い違いの診断の一覧" := x.conflicts
 reading_phrase vdReportAssumptionConflicts (x : Report) : "{x}の、前提の充足可能性の食い違いの診断の一覧" := x.assumptionConflicts
 reading_phrase vdReportStatementCoverage (x : Report) : "{x}の、文ごとの確立状況のまとめの一覧" := x.statementCoverage
-reading_phrase vdReportAssumptionsWith (x : Report) (u : AssumptionUse) : "{x}で、使用の区分が{u}である明示された前提の一覧" := x.assumptionsWith u
+reading_phrase vdReportAssumptionsWith (x : Report) (u : AssumptionUse) : "{x}が挙げる前提のうち、使用の区分が{u}のものの一覧" := x.assumptionsWith u
 
 /-! ## Round 2 (E5-C2): the fields of a row of a proposition, and partial applications -/
 
