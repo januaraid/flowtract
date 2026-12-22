@@ -28,7 +28,7 @@ def OneLatest (_ : RunWorld) (db : Database) (out : Table) : Prop :=
 
 theorem one_latest : Closure.Goal decls (fun _ => []) nodes "latest" (fun _ _ => True) OneLatest := by
   refine Closure.Goal.single (ts := [.int64, .date, .string]) (plan := query) (by decide) rfl fun E db _ hf _ _ ch => ?_
-  obtain ⟨orders, ho, ht⟩ := hf "orders" _ rfl
+  obtain ⟨orders, ho, ht⟩ := hf.typed "orders" _ rfl
   refine ⟨⟨⟨⟨trivial, exprsSafe_static (by decide), fun _ _ _ _ _ => trivial, fun _ _ _ _ _ _ => trivial⟩,
     exprsSafe_static (by decide)⟩, exprsSafe_static (by decide)⟩, fun he t hp => ?_⟩
   obtain ⟨he, h1⟩ := Rel.project_rows he

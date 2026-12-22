@@ -149,6 +149,7 @@ import Flowtract.Extract
 import Flowtract.SemanticsDigest
 import Flowtract.Spec
 import Flowtract.Verify
+import Flowtract.Verify.Goals
 import Flowtract.Verify.Bridge
 import Flowtract.Verify.LibShape
 import Flowtract.Verify.Certificate

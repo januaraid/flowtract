@@ -275,7 +275,7 @@ theorem sameData (hc : d.ContractsOk all) : SameData d.data (d.decls all) := ⟨
 
 **読み取った契約がプロジェクトの定数と一致するなら、変換が確かめた型は、証明の対象でもそのまま成り立つ。** -/
 theorem Checked.wellTyped (h : d.Checked) (hc : d.ContractsOk all) : Closure.WellTyped (d.decls all) d.closure :=
-  ⟨h.typed.1, (sameData hc).typed [] _ ▸ h.typed.2⟩
+  ⟨h.typed.names, h.typed.inputs, (sameData hc).typed [] _ ▸ h.typed.types, h.typed.columns⟩
 
 /-- The part `distinct` of the declarations being sound. -/
 theorem Checked.contracts_distinct (h : d.Checked) (hc : d.ContractsOk all) : ((d.decls all).contracts.map (·.callee)).Nodup := by

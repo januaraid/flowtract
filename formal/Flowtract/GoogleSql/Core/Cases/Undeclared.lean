@@ -56,7 +56,7 @@ theorem agree_refuted : ¬ Closure.Goal (decls plain) (fun _ => []) nodes "twice
 /-- **With it they agree**, for every table. -/
 theorem agree : Closure.Goal (decls stable) (fun _ => []) nodes "twice" (fun _ _ => True) Agree := by
   refine Closure.Goal.single (ts := [.int64, .int64, .int64]) (plan := query) (by decide) rfl fun E db hE hf _ _ ch => ?_
-  obtain ⟨t, ht, hty⟩ := hf "t" _ rfl
+  obtain ⟨t, ht, hty⟩ := hf.typed "t" _ rfl
   constructor
   · refine ⟨⟨trivial, exprsSafe_static (by decide), ?_⟩, exprsSafe_static (by decide), ?_⟩ <;>
       (intro c hc; cases hc; exact fun _ _ _ _ h => h)

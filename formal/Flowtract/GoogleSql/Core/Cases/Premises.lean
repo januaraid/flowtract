@@ -115,8 +115,27 @@ example : ill (.agg [.col 0] [⟨.countStar, []⟩] (.scan "t")) ∧ ill (.disti
 example (cols : List SqlType) {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop} :
     ¬ Closure.Established floats (fun _ => []) [("out", .table (.agg [] [⟨.max, [.col 0]⟩] (.scan "t")) cols)] "out" assume post :=
   fun h => by
-    have := h.typed.2
+    have := h.typed.types
     simp only [Closure.typed, Bool.and_eq_true, decide_eq_true_eq] at this
     exact absurd (this.1.symm.trans (by decide : _ = none)) (by simp)
+
+/-! ## A table the pipeline writes is no input -/
+
+/-- `out` reads `a` before `a` is written, and `a` is declared as an input besides. -/
+def forward : Closure := [("out", .table (.scan "a") [.int64]), ("a", .table (.values [.int64] [[some (.int (-1))]]) [.int64])]
+def inputA : Decls := { tables := fun n => if n = "a" then some [.int64] else none }
+
+/-- **Whatever a premise says about `a`, no verification is established** — neither with `a` declared
+as an input, nor without: then `out` reads a table that is not there yet. -/
+example (required : String → List Nat) {assume : RunWorld → Database → Prop} {post : RunWorld → Database → Table → Prop} :
+    ¬ Closure.Established inputA required forward "out" assume post ∧
+    ¬ Closure.Established { tables := fun _ => none } required forward "out" assume post :=
+  ⟨fun h => absurd h.typed (by decide), fun h => absurd h.typed (by decide)⟩
+/-- A node that reads itself. -/
+example : ¬ Closure.WellTyped inputA [("a", .table (.scan "a") [.int64])] ∧
+    ¬ Closure.WellTyped { tables := fun _ => none } [("a", .table (.scan "a") [.int64])] := by decide
+/-- An array of arrays is no type of a column. -/
+example : ¬ Closure.WellTyped { tables := fun _ => some [.array .int64] }
+    [("b", .table (.agg [] [⟨.arrayAgg, [.col 0]⟩] (.scan "t")) [.array (.array .int64)])] := by decide
 
 end Flowtract.GoogleSql.Core.Cases.Premises

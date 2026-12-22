@@ -26,6 +26,7 @@ def one : Float.Model := .ofInt 1
 def scoring : Contract where
   callee := predict
   form := .rowwise [.int64, .int64] [("score", .float64)]
+  inputs := ["customer_id", "visits"]
   rows := { min := 1, max := some 1 }
   allows := Clause.eachRow fun r => Clause.notNull 0 r ∧ Clause.floatBetween 0 zero one r
   fails := Clause.anyNull [1]
@@ -52,7 +53,7 @@ def EveryCustomerScored (_ : RunWorld) (db : Database) (out : Table) : Prop :=
 
 theorem every_customer_scored : Closure.Goal decls (fun _ => []) nodes "scores" (fun _ _ => True) EveryCustomerScored := by
   refine Closure.Goal.single (ts := [.int64, .int64, .float64]) (plan := query) (by decide) rfl fun E db hE hf _ _ ch => ?_
-  obtain ⟨customers, hc, ht⟩ := hf "customers" _ rfl
+  obtain ⟨customers, hc, ht⟩ := hf.typed "customers" _ rfl
   constructor
   · -- the only risk: a NULL among the values the function reads
     refine ⟨⟨trivial, exprsSafe_static (by decide)⟩, fun c hcon r hr => ?_⟩

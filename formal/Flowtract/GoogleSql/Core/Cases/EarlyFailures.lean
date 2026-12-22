@@ -101,8 +101,8 @@ theorem on_iff {env : Env} {a c d : Value} (ha : a.HasType .int64) (hc : c.HasTy
 /-- **A unique key is enough**: more than one row counts among the rows the subquery keeps. -/
 theorem lookup_found : Closure.Goal decls (fun _ => []) nodes "looked_up" KeyUnique Found := by
   refine Closure.Goal.single (ts := [.int64, .int64]) (plan := lookup) (by decide) rfl fun E db hE hf _ hp ch => ?_
-  obtain ⟨t, ht, htt⟩ := hf "t" _ rfl
-  obtain ⟨u, hu, htu⟩ := hf "u" _ rfl
+  obtain ⟨t, ht, htt⟩ := hf.typed "t" _ rfl
+  obtain ⟨u, hu, htu⟩ := hf.typed "u" _ rfl
   have hk := hp u hu
   -- the rows of the subquery for an outer row
   have sub : ∀ (ch : Choice) (s : Site) (r : Row),
