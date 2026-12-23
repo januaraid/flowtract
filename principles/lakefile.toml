@@ -13,6 +13,11 @@ name = "Principles"
 name = "decide"
 root = "Decide"
 
+# The selection of checks and the end of a stage (`Principles.Checks`), for scripts/checks.py.
+[[lean_exe]]
+name = "checks"
+root = "Checks"
+
 # The formal specification of the product: its theorems are used here by reference.
 [[require]]
 name = "flowtract-formal"
