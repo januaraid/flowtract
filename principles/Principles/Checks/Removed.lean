@@ -13,7 +13,7 @@ removed check looked at is no part of this: people and reviewers read it (docs/c
 namespace Principles.Checks
 
 def removed : List Removed := [
-  { what := "check_verify, cases: a verify run of its own for each of 12 kinds of bad evidence (wrong proof, sorry, own axiom, axiom itself, native code, unstated assumption stated or not, edited goals, missing theorem, wrong witness, no proof), each in two output forms"
+  { what := "check_verify, cases: a verify run of its own for each of 12 kinds of bad evidence (wrong proof, omitted proof, own assumption without proof in two forms, native code, unstated assumption stated or not, edited goals, missing theorem, wrong witness, no proof), each in two output forms"
     provedBy := [``Flowtract.Verify.unaccepted_not_established, ``Flowtract.Verify.established_every_proposition]
     checkedBy := ["verify"]
     reason := "Merged, not dropped: every kind still goes through the build, the kernel and the report. That one accepted item cannot carry the others is the theorem. Still looked at: check_verify, cases: BAD_EVIDENCE, one project with 13 propositions, one per kind and one that is proved; the reason of each is read from the one report. A kind was added: a theorem put into the compiled module without a check of the kernel." },

@@ -56,7 +56,7 @@ def grounds (rs : List Rule) (m : Matter) : String :=
   let none := if fs.isEmpty then
     "- 当てはまる規則が無い。いまの原則では決められないので、オーナーの判断とする。\n" else ""
   let seen := (m.observed.filter m.leavesOut).map fun a =>
-    s!"- 食い違い: 「{reprStr a}」に触れないと述べたが、変更に見えている。\n"
+    s!"- 食い違い: 「{((reprStr a).splitOn ".").getLastD ""}」に触れないと述べたが、変更に見えている。\n"
   let same := if m.contradicts && seen.isEmpty then "- 食い違い: 述べた答えどうしが合わない。\n" else ""
   let several := if (fs.map (·.rule.effect)).eraseDups.length > 1 then
     "- 種類の違う規則が当たった。禁止、調査、オーナー、実装者の順に優先する。\n" else ""
@@ -74,11 +74,14 @@ private def table (rs : List Rule) (ms : List Matter) (eff : Effect) (withMissin
       fun f => match rows.find? (·.rules.any (·.key == f.rule.key)) with
         | some r => s!"{r.principle}-{r.number}"
         | none => f.rule.key
-    let last := if withMissing then "、".intercalate ((m.missing rs).map (·.text))
+    let open_ := (m.missing rs).map (s!"「{·.text}」かどうか") ++
+      (((m.findings rs).filter fun f => f.state == some true && f.rule.effect == eff).map (·.rule.why)) ++
+      (if m.contradicts then ["述べたことどうし、または見えている変更と、食い違っている。"] else [])
+    let last := if withMissing then " / ".intercalate open_
       else "、".intercalate cites.eraseDups
     s!"| {m.id} | {m.title} | {m.choice} | {last} |\n"
   if ms.isEmpty then "無い。\n" else
-    s!"| 番号 | 事項 | 内容 | {if withMissing then "分からないこと" else "原則（番号-条件）"} |\n|---|---|---|---|\n" ++
+    s!"| 番号 | 事項 | 内容 | {if withMissing then "足りないこと" else "原則（番号-条件）"} |\n|---|---|---|---|\n" ++
       String.join (ms.map row)
 
 /-- The lists, for people. `unclaimed` are changes the tool saw and no matter speaks of. -/
@@ -91,7 +94,7 @@ def render (title : String) (rs : List Rule) (ms : List Matter) (unclaimed : Lis
   let usedLines := rs.filterMap fun r =>
     match used.filter (·.1 == r.key) with
     | [] => none
-    | us => some s!"{citeOf r.key}: {"、".intercalate (us.map (·.2))}"
+    | us => some s!"{citeOf r.key}（{r.why}）: {"、".intercalate (us.map (·.2))}"
   s!"# 判断事項の判定: {title}\n\n" ++
   "判定は、書かれた事実を、登録された規則のすべてに照らした結果である。事実が正しいことは確かめていない。\n\n" ++
   s!"全 {ms.length} 件: オーナー {count .owner}、情報不足 {count .needsFacts}、禁止 {count .forbidden}、実装者 {count .implementer}\n\n" ++
