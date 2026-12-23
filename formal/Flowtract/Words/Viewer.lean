@@ -112,6 +112,7 @@ reading_phrase vwNodeAttrs (n : Node) : "{n}の属性の並び" := n.attrs
 reading_phrase vwNodeChars (n : Node) : "{n}に見える文字を順につないだもの" := n.chars
 reading_phrase vwBlock (k : String) (o p : Bool) (s : H) (f : Unit → H) (c : String) (as : List Attr) (w : Bool) :
   "名前{k}、見出し{s}、中身{f}の塊（開いているか：{o}、概要の塊か：{p}、見た目：{c}、属性：{as}、中身をいつも置くか：{w}）" := block k o p s f c as w
+reading_phrase vwH5 (s : String) : "小見出し{s}" := h5 s
 reading_noun vwTag : "要素の種類" := Tag
 reading_phrase vwTagName (t : Tag) : "{t}を HTML で書く名前" := t.name
 reading_noun vwAttr : "要素の属性" := Attr
@@ -229,6 +230,8 @@ reading_phrase vwDeclPage (c : Ctx) (n : String) : "{c}で作った、宣言{n}�
 reading_noun vwDelta : "比較対象との差分のデータ" := Delta
 reading_phrase vwDeltaDf (D : Delta) : "{D}の、変更の記録" := D.df
 reading_phrase vwDiffPageOf (c : Ctx) (D : Delta) : "{c}と{D}で作った差分のページ" := diffPage c D
+reading_phrase vwContractLine (c : Ctx) (D : Delta) (x : Adapter.Json) : "{c}と{D}で作った、契約の違い{x}の行" := contractLine c D x
+reading_phrase vwContractCallee (x : Adapter.Json) : "契約の違い{x}の、処理の名前" := contractCallee x
 reading_phrase vwReqDiffPage (c : Ctx) (D : Delta) (r : Req) : "{c}と{D}で作った、{r}の変更のページ" := reqDiffPage c D r
 reading_phrase vwDeclPageAt (n : String) : "宣言{n}のページ" := Viewer.Page.decl n
 reading_phrase vwChangePage (n : Nat) : "並び順で{n}番の要件の変更のページ" := Viewer.Page.change n
@@ -260,7 +263,12 @@ reading_phrase vwLevelDepth (l : Level) : "段{l}までに開く行の深さの�
 
 /-! ## Counterexamples and premises -/
 
-reading_phrase vwCxView (c : Ctx) (k : String) (x r : Adapter.Json) (i : Nat) : "{c}で作った、反例{x}の表示（名前：{k}、検証結果：{r}、位置：{i}）" := c.cxView k x r i
+reading_phrase vwCxView (c : Ctx) (k : String) (v : Node) (x r : Adapter.Json) (i : Nat) : "{c}で作った、反例{x}の表示（名前：{k}、違反した条件の文：{v}、検証結果：{r}、位置：{i}）" := c.cxView k v x r i
+reading_phrase vwCauseView (x : Adapter.Json) (e : Bool) : "反例の内容{x}の、確認されたことの部分（早い評価に頼るか：{e}）" := causeView x e
+reading_phrase vwAssumedFailure (x : Adapter.Json) : "原因{x}が、仮定した外部の処理の失敗であることの印" := assumedFailure x
+reading_phrase vwErrorCode (e : GoogleSql.Core.Err) : "エラー{e}をデータに書く名前" := Verify.errorCode e
+reading_phrase vwProvedAny (r : Adapter.Json) : "検証結果{r}に、証明済みの命題か正常実行があることの印" := provedAny r
+reading_phrase vwPropCondition (q : PropOf) : "{q}の属する条件の文" := q.condition
 reading_phrase vwRowsTable (cs ts rs : List Adapter.Json) (m : Option String) : "行{rs}の表（カラム：{cs}、型：{ts}、印を付ける行：{m}）" := rowsTable cs ts rs m
 reading_phrase vwValText (v : Adapter.Json) : "値{v}を示す文字" := valText v
 reading_phrase vwRowKey (r : Adapter.Json) : "行{r}を引く名前" := rowKey r
@@ -524,7 +532,11 @@ reading_names Flowtract.Viewer.condition_named : chosen => "指した条件", x 
 reading_names Flowtract.Viewer.conditions_there : chosen => "指した条件", x => "条件のデータ"
 reading_names Flowtract.Viewer.contracts_said : chosen => "指した条件", n => "契約の名前"
 reading_names Flowtract.Viewer.own_title : chosen => "指した条件"
-reading_names Flowtract.Viewer.early_said : sr => "検証結果"
+reading_names Flowtract.Viewer.early_said : sr => "検証結果", v => "条件の文"
+reading_names Flowtract.Viewer.confirmed_heading : ct => "反例の内容", early => "早い評価の指定", cause => "原因の記録"
+reading_names Flowtract.Viewer.violated_condition : chosen => "指した条件", x => "条件のデータ", dg => "宣言識別子", s => "命題項目", d => "宣言のデータ", p => "命題記録", st => "状況記録", e => "命題の結果", y => "反例のデータ", m => "反例の番号"
+reading_names Flowtract.Viewer.contracts_declared : x => "宣言した契約", t => "検証対象の項目"
+reading_names Flowtract.Viewer.contract_change_said : x => "違いのある契約"
 reading_names Flowtract.Viewer.rows_said : name => "検証対象の名前", title => "検証対象の題名", ts => "検証対象の状況"
 reading_names Flowtract.Viewer.normal_said : chosen => "指した条件", ts => "検証対象の状況"
 reading_names Flowtract.Viewer.unproved_why : name => "命題名", st => "命題の状況"
@@ -546,8 +558,8 @@ reading_names Flowtract.Viewer.counterexample_there : name => "宣言の名前",
 reading_names Flowtract.Viewer.headline_there : name => "検証対象の名前", title => "検証対象の題名", ts => "検証対象の状況"
 reading_names Flowtract.Viewer.reason_said : ns => "待つデータの一覧", b => "失敗理由の一覧", why => "失敗理由"
 reading_names Flowtract.Viewer.use_said : name => "前提の名前", shared => "共通の指定", u => "使われ方の記録", k => "塊の名前"
-reading_names Flowtract.Viewer.assumed_said : sr => "検証結果", x => "反例のデータ", a => "仮定した答え", k => "塊の名前"
-reading_names Flowtract.Viewer.counterexample_input : sr => "検証結果", x => "反例のデータ", t => "入力テーブルのデータ", k => "塊の名前", m => "強調行の番号"
+reading_names Flowtract.Viewer.assumed_said : v => "条件の文", sr => "検証結果", x => "反例のデータ", a => "仮定した答え", k => "塊の名前"
+reading_names Flowtract.Viewer.counterexample_input : v => "条件の文", sr => "検証結果", x => "反例のデータ", t => "入力テーブルのデータ", k => "塊の名前", m => "強調行の番号"
 reading_names Flowtract.Viewer.premise_there : sr => "検証結果", p => "前提のデータ"
 reading_names Flowtract.Viewer.unused_apart : sr => "検証結果", p => "前提のデータ"
 reading_names Flowtract.Viewer.shown_as_present : ts => "検証対象の状況"
@@ -557,7 +569,7 @@ reading_names Flowtract.Viewer.tree_children : g => "目的ツリーの項目", 
 reading_names Flowtract.Viewer.goal_counts : g => "目的ツリーの項目"
 reading_names Flowtract.Viewer.removed_there : x => "削除された要件"
 reading_names Flowtract.Viewer.contract_sign : x => "状況の記録", o => "印の対象"
-reading_names Flowtract.Viewer.operand_said : k => "塊の名前", x => "反例のデータ", sr => "検証結果", i => "番号", a => "原因の記録", o => "オペランドの記録"
+reading_names Flowtract.Viewer.operand_said : v => "条件の文", k => "塊の名前", x => "反例のデータ", sr => "検証結果", i => "番号", a => "原因の記録", o => "オペランドの記録"
 reading_names Flowtract.Viewer.contract_headline : ts => "検証対象の状況", s => "結論の印"
 reading_names Flowtract.Viewer.contract_counts : b => "件数のデータ", n => "無条件の印の件数"
 reading_names Flowtract.Viewer.contracts_carried : target => "検証対象の名前", n => "正常実行の結果", uses => "前提の分類の求め方", x => "要件のデータ", c => "条件のデータ", p => "命題の行"

@@ -157,7 +157,8 @@ theorem proposition_at (c : Ctx) (r : Req) (i : Nat) (x : Json) (folded opened :
     let many : Bool := (condStatements r x).length > 2
     let q : PropOf := { prop := propOf x j, titled := many || folded, only := (condStatements r x).length == 1, result := sr, common := common
                         state := (propStatus c.P r i j).map fun s => (s, ofProp r.item i j)
-                        run := if isCommon r.item then some (J.s r.item "target") else none }
+                        run := if isCommon r.item then some (J.s r.item "target") else none
+                        condition := tx (J.s x "title") }
     (if !many && !folded then c.propBlock (propKey i j) (J.s s "name") q
       else block (propKey i j) (c.isOpen (propKey i j) (opened && j == 0)) false
         ([el .span (wait do return [propTitle (J.s s "name") (← c.decl (J.s s "name"))]) "pt", " "] ++ match propStatus c.P r i j with
@@ -235,7 +236,7 @@ theorem proposition_state (c : Ctx) (r : Req) (chosen : Option Nat) (i : Nat) (x
     exact prop_state_block c _ _ _ d st _ hd hr hg (by simp [hs]) (by simp; omega) (by simp only [hf.1, hf.2]; rfl)
   · exact block_words c r i j st hs _ _ _
 
-/-- 題名: 開いている条件の中の開いている命題には、その命題の本体が、その命題自身の状況とその検証対象の検証結果から作られて見えている
+/-- 題名: 開いている条件の中の開いている命題には、その命題の本体が、その命題自身の状況と、その検証対象の検証結果と、その条件の文から作られて見えている
 
 変数:
 * `c` — ページを作る内容
@@ -252,13 +253,14 @@ theorem proposition_there (c : Ctx) (r : Req) (chosen : Option Nat) (i : Nat) (x
     (j : Nat) (dg : String) (s : Json) (hj : (condStatements r x)[j]? = some (dg, some s)) (ha : J.has s "available" = true)
     (hb : ((condStatements r x).length ≤ 2 ∧ (parts r).length ≤ MANY) ∨ c.isOpen (propKey i j) (j == 0) = true) :
     ∃ q : PropOf, Has (c.reqPage r chosen) (c.propBlock (propKey i j) (J.s s "name") q) ∧ q.prop = propOf x j ∧
-      q.state = (propStatus c.P r i j).map (fun s => (s, ofProp r.item i j)) ∧ q.result = resultFor c.P (J.s r.item "target") := by
+      q.state = (propStatus c.P r i j).map (fun s => (s, ofProp r.item i j)) ∧ q.result = resultFor c.P (J.s r.item "target") ∧ q.condition = tx (J.s x "title") := by
   obtain ⟨common, hp⟩ := condition_open c r chosen i x h ho
   have hm := proposition_at c r i x (decide ((parts r).length > MANY)) true common (resultFor c.P (J.s r.item "target")) j dg s hj ha
   refine ⟨{ prop := propOf x j, titled := decide ((condStatements r x).length > 2) || decide ((parts r).length > MANY)
             only := (condStatements r x).length == 1, result := resultFor c.P (J.s r.item "target"), common := common
             state := (propStatus c.P r i j).map fun s => (s, ofProp r.item i j)
-            run := if isCommon r.item then some (J.s r.item "target") else none }, hp _ hm _ ?_, rfl, rfl, rfl⟩
+            run := if isCommon r.item then some (J.s r.item "target") else none
+            condition := tx (J.s x "title") }, hp _ hm _ ?_, rfl, rfl, rfl, rfl⟩
   split
   · exact propBlock_seen _ _ _ _
   · rename_i hf

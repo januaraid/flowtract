@@ -149,6 +149,34 @@ def assumedView (ct : Json) : H :=
           el .div ["渡した行"] "meta", row (.obj [("rows", .arr (J.l a "input"))]), el .div ["答え"] "meta",
           if J.s ans "kind" == "failure" then el .p ["失敗"] else row ans])
 
+/-- Whether a cause is a failure of external processing: an answer the counterexample assumes, since the contract permits it, and
+no error of a computation that was confirmed. -/
+def assumedFailure (cause : Json) : Bool := J.s (J.get cause "error") "code" == "externalFailure"
+
+/-- Whether a row of an input table of a counterexample is marked as the row of the cause. -/
+def rowMarked (ct cause : Json) : Bool :=
+  (J.l ct "inputs").any fun t => J.s t "table" == J.s cause "sourceTable" && (J.l t "rows").any fun r => rowKey r == rowKey (causeRow cause)
+
+/-- What was confirmed about a violation: the step and the row of an error the model confirmed, that a contract permits an assumed
+failure, or only that the condition is violated. -/
+def causeView (ct : Json) (early : Bool) : H :=
+  let out := J.get ct "outcome"
+  let cause := J.get out "cause"
+  let place := J.get cause "place"
+  let row : H := when (!(J.l cause "row").isEmpty) [causeRowTable cause]
+  if J.has cause "confirmedByKernel" && assumedFailure cause then
+    [h5 "契約が許す失敗", el .div (el .p (Node.text "仮定した応答です。" :: stepText cause
+      ++ [.text " の契約は失敗を許しているため、この入力に対して実行が失敗し得ます。実際の処理が失敗したことを観測したものではありません。"]) :: row)]
+  else if J.has cause "confirmedByKernel" then
+    let end' := if early then "このエラーになり得ます。" else "このエラーになります。"
+    [h5 "確認された原因", el .div ([el .p (Node.text (if rowMarked ct cause then "印（◀）の行から " else if (J.l cause "row").isEmpty then "処理の途中で、" else "処理の途中の次の行から ")
+            :: stepText cause ++ (if J.has place "callText" then
+          .text " を計算するとき、" :: code (J.s place "callText") "cxval" :: operandsText cause ++ [.text (" が" ++ end')] else [.text (" を計算するときに、" ++ end')] : H))]
+        ++ row)]
+  else [h5 "確認された違反",
+    if J.s out "kind" == "success" then el .p ["この入力に対して、上の出力は許される結果で、条件を満たしません。どの行が違反したか、SQL のどの処理が原因かは、この検証では特定できません。"]
+    else el .p ["この入力に対して、実行が失敗し得ます。失敗する箇所は特定していません。"]]
+
 def SQLLINES : Nat := 20
 
 def blank (s : String) : Bool := s.all Char.isWhitespace
@@ -169,8 +197,10 @@ def Ctx.sqlView (c : Ctx) (k : String) (sr : Json) (node : String) : H :=
       "sm" (name == first && ls.length ≤ SQLLINES) [.mark .sql name]
 
 /-- A confirmed counterexample: what is violated, the input, the output or the run-time error, what was confirmed about it;
-then, on demand, why the input is admissible, the step and the values, the proof. -/
-def Ctx.cxView (c : Ctx) (k : String) (x sr : Json) (i : Nat) : Node :=
+then, on demand, why the input is admissible, the step and the values, the proof. `condition`: the text of the condition whose
+proposition is violated. The caller knows it: on the page of a present result it is the condition the block stands in, never one
+looked up by the position a result recorded, since the conditions may have moved since then. -/
+def Ctx.cxView (c : Ctx) (k : String) (condition : Node) (x sr : Json) (i : Nat) : Node :=
   let P := c.P
   let ct := J.get x "content"
   let out := J.get ct "outcome"
@@ -178,14 +208,9 @@ def Ctx.cxView (c : Ctx) (k : String) (x sr : Json) (i : Nat) : Node :=
   let has := J.some? cause
   let known := J.has cause "confirmedByKernel"
   let left := J.list (J.at' (J.get sr "leftOut") i)
-  let r := P.reqs.toList.find? fun q => J.s q.item "target" == J.s sr "target" && J.s q.item "id" == J.s x "requirement"
-  let pos := (((J.s x "conditionLabel").splitOn "#").getLastD "").toNat?.getD 0
-  let condition : String := match r.bind fun r => if pos = 0 then none else (parts r)[pos - 1]? with
-    | some p => J.s p "title" | none => J.s x "condition"
   let marked := if known then some (rowKey (causeRow cause)) else none
   let kind := J.s out "kind"
   let error := J.get cause "error"
-  let place := J.get cause "place"
   let source := J.s cause "sourceTable"
   let early := J.s (J.get ct "evaluation") "reference" == "earlyEvaluation"
   let ds := sqlDifferences sr
@@ -194,7 +219,7 @@ def Ctx.cxView (c : Ctx) (k : String) (x sr : Json) (i : Nat) : Node :=
   let detailTexts := (if has then [J.s cause "text"] else [J.s out "causeText"]) ++ [J.s (J.get x "executionContext") "text", J.s (J.get ct "evaluation") "text", J.s (J.get ct "assumedAnswers") "text"]
   let groundTexts := [J.s x "scopeText", J.s (J.get x "realizability") "text", J.s x "reason", J.s x "expected", J.s holds "text"]
   el .div ([el .p [el .b ["反例"], "　形式モデル上の反例で、本番のデータではありません。"] "cxh",
-      h5 "違反した条件", el .p [.text condition], h5 "入力データ"]
+      h5 "違反した条件", el .p [condition], h5 "入力データ"]
     ++ (J.l ct "inputs").flatMap (fun t => [el .div [code (J.s t "table")] "meta",
         rowsTable (J.l t "columns") (J.l t "columnTypes") (J.l t "rows") (if has && source == J.s t "table" then marked else none)])
     ++ assumedView ct
@@ -204,13 +229,7 @@ def Ctx.cxView (c : Ctx) (k : String) (x sr : Json) (i : Nat) : Node :=
           ++ [rowsTable (J.l out "columns") (J.l out "columnTypes") (J.l out "rows") none]
         else [h5 "実行時エラー", el .p [if known && J.some? error then jaInline sr (J.s error "text")
           else if kind == "failure" then "実行は失敗し、結果は書かれません。" else jaInline sr (if J.has out "text" then J.s out "text" else kind)]])
-    ++ [h5 (if known then "確認された原因" else "確認された違反"),
-      if known then el .div ([el .p (Node.text (if source != "" && (J.l ct "inputs").any (J.s · "table" == source) then "印（◀）の行から " else "処理の途中の次の行から ")
-            :: stepText cause ++ (if J.has place "callText" then
-          .text " を計算するとき、" :: code (J.s place "callText") "cxval" :: operandsText cause ++ [.text " がこのエラーになります。"] else [" を計算するときに、このエラーになります。"] : H))]
-        ++ [causeRowTable cause])
-      else if kind == "success" then el .p ["この入力に対して、上の出力は許される結果で、条件を満たしません。どの行が違反したか、SQL のどの処理が原因かは、この検証では特定できません。"]
-      else el .p ["この入力に対して、実行が失敗し得ます。失敗する箇所は特定していません。"]]
+    ++ causeView ct early
     ++ when early [el .p ["この実行は、行の条件や式を、SQL に書かれた位置より早く評価することに頼っている可能性があります。実際の BigQuery がそう評価するとは限りません。"] "" [.mark .role "early"]]
     ++ c.sqlView k sr (if known then J.s cause "node" else "")
     ++ [c.fold (k ++ "/why") ["この入力が許される理由（スキーマと前提）"] (fun _ =>
@@ -225,7 +244,7 @@ def Ctx.cxView (c : Ctx) (k : String) (x sr : Json) (i : Nat) : Node :=
           [el .p ["入力は、次の前提をすべて満たすことを確認済みです。"], el .ul (as.map fun a => el .li [c.premiseTitle (textOf a)])])) "sm",
       c.fold (k ++ "/detail") [if has then "値と処理の詳細" else "実行の詳細"] (fun _ =>
         when has [dl ([("ノード", ([code (J.s cause "node")] : H)), ("処理", stepText cause),
-            ("式", [if J.has place "expressionText" then code (J.s place "expressionText") else "—"]), ("行", [causeRowTable cause])]
+            ("式", [if J.has (J.get cause "place") "expressionText" then code (J.s (J.get cause "place") "expressionText") else "—"]), ("行", [if (J.l cause "row").isEmpty then "記録された行はありません" else causeRowTable cause])]
           ++ (if J.some? error then [("エラー", [jaInline sr (J.s error "text"), " ", code (J.s error "code")])] else []))]
         ++ when (J.has cause "namesText") (jaText sr (J.s cause "namesText"))
         ++ when (has && !known) [el .p ["この原因は作成者が述べたもので、確認されていません。"]]
@@ -239,15 +258,15 @@ def Ctx.cxView (c : Ctx) (k : String) (x sr : Json) (i : Nat) : Node :=
 /-- The counterexamples of a saved result that satisfy a test, each with its place in the result. -/
 def counterexamples (sr : Json) (f : Json → Bool) : List (Json × Nat) := (J.l (resOf sr) "counterexamples").zipIdx.filter fun x => f x.1
 
-/-- What a saved result says about one proposition, where a state of that result is shown for it. -/
-def Ctx.propResult (c : Ctx) (k : String) (sr : Json) (id : String) : Node :=
+/-- What a saved result says about one proposition of the condition with the text `condition`, where a state of that result is shown for it. -/
+def Ctx.propResult (c : Ctx) (k : String) (condition : Node) (sr : Json) (id : String) : Node :=
   let x := resOf sr
   let ne := J.get x "normalExecution"
   let qs := (J.l x "propositions" ++ if J.some? ne then [ne] else []).filter fun q => J.s q "id" == id
   el .div (qs.flatMap fun q =>
     let rs := J.l q "reasons"
     when (!rs.isEmpty) [el .div ["証明されていない理由", el .ul (rs.map fun t => el .li [jaInline sr (textOf t)])]]
-      ++ (counterexamples sr fun y => J.s y "proposition" == id).map fun (y, i) => c.cxView s!"{k}/cx{i}" y sr i) "pres"
+      ++ (counterexamples sr fun y => J.s y "proposition" == id).map fun (y, i) => c.cxView s!"{k}/cx{i}" condition y sr i) "pres"
 
 /-! ## The record of a saved result -/
 
@@ -402,11 +421,16 @@ def rowsUnconfirmed (sr : Json) : List (String × List String) :=
     if J.some? w && J.s w "code" != "nonEmptyTables" then some (J.s w "text", J.s q "id") else none
   (said.map (·.1)).eraseDups.map fun t => (t, ((said.filter (·.1 == t)).map (·.2)).eraseDups)
 
-/-- What a reader of a proved state has to know where the results rest on contracts: they are no unconditional guarantee. -/
+/-- Whether a result proved a proposition, or normal execution. -/
+def provedAny (sr : Json) : Bool :=
+  (J.l (resOf sr) "propositions" ++ [J.get (resOf sr) "normalExecution"]).any (J.s · "result" == Verify.Status.State.proved.name)
+
+/-- What a reader of a proved state has to know where the results rest on contracts: they are no unconditional guarantee. Nothing
+is said where nothing is proved. -/
 def contractNote (P : Project) (target : String) : H :=
   let sr := resultFor P target
   let cs := contractsOf sr
-  when (isPresent P.targetStatus[target]? && !cs.isEmpty) [el .p (Node.text "「証明済み」は、外部の処理の契約のもとでの保証です。実際の処理が契約を満たすことは、外部で確認します。契約: "
+  when (isPresent P.targetStatus[target]? && !cs.isEmpty && provedAny sr) [el .p (Node.text "「証明済み」は、外部の処理の契約のもとでの保証です。実際の処理が契約を満たすことは、外部で確認します。契約: "
     :: commas (cs.map fun n => [code n])) "" [.mark .role "contracts"]]
 
 /-- The facts to confirm of the real environment, without those that have rows among the premises. -/

@@ -128,4 +128,12 @@ def read (env : Environment) (own : Name → Bool) (constant : Name) : IO (Excep
     | none => .error s!"{n}: the identification of the contract cannot be computed (a declaration it uses could not be read)"
   return elements.zipIdx.mapM fun (e, i) => contract env c i e digest
 
+/-- The names of the constants the list names, in its order; one for every contract that was read (`contract` refuses anything else). -/
+def names (env : Environment) (constant : Name) : List Name :=
+  match (env.find? constant).bind (·.value?) with
+  | some v => match list constant.toString v with
+    | .ok es => es.filterMap fun e => match peel e with | .const n _ => some n | _ => none
+    | .error _ => []
+  | none => []
+
 end Generator.Contracts

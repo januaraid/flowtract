@@ -35,7 +35,8 @@ GROUP = {"guarantee": ("保証に関わる変更がある要件", "変更"), "ta
 SUBSTANCE = {"conditionRemoved": "削除された条件", "unformalized": "形式命題が無くなった条件", "propositions": "形式命題が変わった条件", "premises": "前提の変更",
              "unread": "読み取れない宣言の違い", "conditionAdded": "追加された条件", "formalized": "形式命題が付いた条件", "supporting": "補助的な定理の違い",
              "outputColumns": "出力の列の変更", "outputColumnsUnread": "出力の列を比べられない", "inputSchemas": "前提にしている入力テーブルの宣言の変更",
-             "inputSchemasUnread": "入力テーブルの宣言を読み取れず"}
+             "inputSchemasUnread": "入力テーブルの宣言を読み取れず", "externalContracts": "前提にしている外部の処理の契約の変更",
+             "externalContractsUnread": "外部の処理の契約を読み取れず"}
 SOURCE = {"source-unconfirmed": "原文がコンパイルされたものと同じかどうかを確認できませんでした", "source-missing": "原文のファイルが見つからないため"}
 UNPROVED = "形式命題がないため、この条件は検証では保証されません。"
 UNREAD = "参照している宣言を読み取れませんでした"
@@ -151,6 +152,12 @@ class Facts:
             say = ("検証結果全体を保証として利用するには" if all(t["headline"] == "allProved" for t in ts) else
                    "「証明済み」の条件を保証として利用するには" if any(t["breakdown"]["proved"] for t in ts) else "検証では確かめていない前提です")
             out.append(fact(["外部で確認する前提"], [[say]], "p:not(details p)", count=True))
+        names = [t["name"] for t in cat["targets"]] + [sr["target"] for sr in self.results] + [t for t in lost if t]
+        own = cat.get("contracts") or {"why": None, "contracts": []}
+        if (not names or not all(self.present(n) for n in names)) and (own["why"] or own["contracts"]):
+            out.append(fact(["宣言した外部の処理の契約"], [[own["why"]]], "p") if own["why"] else fact(["宣言した外部の処理の契約"], [[callee(c["callee"]), c["name"]] for c in own["contracts"]], "li", count=True))
+        else:
+            out.append({"at": ["宣言した外部の処理の契約"], "none": True})
         un = [(r, c) for r in self.reqs for c in r["item"]["parts"] if not c["statements"]]
         if un:
             rows = []
@@ -248,6 +255,9 @@ class Facts:
         if p and p["normalExecution"] != "proved" and it["id"] != p["normalExecutionOf"] and row and row["breakdown"]["proved"]:
             out.append(fact(["@article|0"], [["正常実行", "は", WORDS[p["normalExecution"]], "形式モデルで成功する実行の出力についての保証"]], "p.warn"))
         rests = next(((x["result"].get("contracts") or {}).get("used") or [] for x in self.results if x["target"] == it["target"]), []) if p else []
+        # said only where something is proved: beside an unproved or violated condition the sentence would speak of nothing
+        if not any(q["result"] == "proved" for x in self.results if x["target"] == it["target"] for q in x["result"]["propositions"] + [x["result"].get("normalExecution") or {"result": ""}]):
+            rests = []
         out.append(fact(['@[data-role="contracts"]|0'], [[CONTRACTS] + rests], "p", count=True) if rests else {"at": ['@[data-role="contracts"]|0'], "none": True})
         for i, c in enumerate(it["parts"], 1):
             sec = [f"@section.cond|{i - 1}"]
@@ -269,8 +279,10 @@ class Facts:
     def counterexample(self, at, it, c, sr, ja):
         ct, end = c["content"], c["content"]["outcome"]
         cause = end.get("cause") if (end.get("cause") or {}).get("confirmedByKernel") else None
-        k = int(c["conditionLabel"].split("#")[-1])
-        out = [fact(at, [["反例", "形式モデル上の反例で、本番のデータではありません。"]], "p.cxh", count=True), fact(at + ["違反した条件"], [[it["parts"][k - 1]["title"]]], "p", count=True, eq=True)]
+        # the condition that holds the violated proposition now; the position a result recorded may be that of another one. On a
+        # record of another object the recorded text stands
+        holds = [p["title"] for p in it["parts"] if any(q["id"] == c["proposition"] for q in p.get("propositions") or [])] if self.present(it["target"]) else [ja.get(c["condition"], c["condition"])]
+        out = [fact(at, [["反例", "形式モデル上の反例で、本番のデータではありません。"]], "p.cxh", count=True), fact(at + ["違反した条件"], [[x] for x in holds], "p", count=True, eq=True)]
 
         def table(place, n, cols, rows, marked=None):
             """The heading, and every row as a whole: the row the confirmed cause starts from has the mark, no other has it."""
@@ -292,10 +304,18 @@ class Facts:
             out += [fact(at + ["出力データ"], [[end["table"]]], "div.meta > code"), *table("出力データ", 0, end["columns"], end["rows"]), {"at": at + ["実行時エラー"], "none": True}]
         else:
             out.append(fact(at + ["実行時エラー"], [[ja.get(cause["error"]["text"], cause["error"]["text"]) if cause and cause.get("error") else ""]], "p", count=True))
-        out.append(fact(at + ["確認された原因"], [[("印（◀）の行から" if source in [x["table"] for x in ct["inputs"]] else "処理の途中の次の行から")] + ([cause["place"]["callText"]] + [o["text"] + " = " + value(o["value"]) for o in cause.get("operands") or [] if value(o["value"]) != o["text"]] if cause["place"].get("callText") else [])], "p") if cause else
-                   fact(at + ["確認された違反"], [["この入力に対して", "条件を満たしません" if end["kind"] == "success" else "実行が失敗し得ます"]], "p", count=True))
+        marked = cause and any(x["table"] == source and any([value(v) for v in r] == cells for r in x["rows"]) for x in ct["inputs"])
+        may = "このエラーになり得ます" if (ct.get("evaluation") or {}).get("reference") == "earlyEvaluation" else "このエラーになります"
+        assumed = cause and (cause.get("error") or {}).get("code") == "externalFailure"
+        if assumed:
+            # an answer the counterexample assumes is no confirmed cause
+            out += [{"at": at + ["確認された原因"], "none": True}, fact(at + ["契約が許す失敗"], [["仮定した応答です。", "契約は失敗を許している", "実行が失敗し得ます"]], "p", count=True)]
+        else:
+            out.append(fact(at + ["確認された原因"], [[("印（◀）の行から" if marked else "処理の途中の次の行から" if cells else "処理の途中で"), may] + ([cause["place"]["callText"]] + [o["text"] + " = " + value(o["value"]) for o in cause.get("operands") or [] if value(o["value"]) != o["text"]] if cause["place"].get("callText") else [])], "p") if cause else
+                       fact(at + ["確認された違反"], [["この入力に対して", "条件を満たしません" if end["kind"] == "success" else "実行が失敗し得ます"]], "p", count=True))
         if cause:
-            out.append(fact(at + ["確認された原因", "@table.cx|0"], [["1"] + cells], "tr:has(td)", count=True, eq=True))
+            place = at + ["契約が許す失敗" if assumed else "確認された原因", "@table.cx|0"]
+            out.append(fact(place, [["1"] + cells], "tr:has(td)", count=True, eq=True) if cells else {"at": place, "none": True})
             if cause.get("namesText"):
                 out.append(fact(at + ["値と処理の詳細"], [[ja.get(cause["namesText"], cause["namesText"])]]))
         held = [x if isinstance(x, str) else x["name"] for x in (c.get("premisesThatHold") or {}).get("statedAssumptions") or []]
@@ -347,6 +367,15 @@ class Facts:
         tables = (d["schemas"] or {}).get("tables") or []
         if tables:
             out.append(fact(["入力テーブルのスキーマの違い", "@ul|0"], [[MARK[t["change"]], t["table"]] + [x for c in t["columns"] for x in [MARK[c["change"]], c["name"]] + [y["type"] + ("" if y["mode"] == "NULLABLE" else " " + y["mode"]) for y in c["old"] + c["new"]]] for t in tables], "li", count=True))
+        con = d["contracts"] or {"compared": True, "premiseChanged": False, "contracts": []}
+        if con["premiseChanged"]:
+            if con["compared"]:
+                out.append(fact(["@.pwarn|0"], [[CHANGED_PREMISE, "保証される入力の範囲が狭くなっている可能性"]], "p"))
+                out.append(fact(["外部の処理の契約の違い", "@ul|0"], [[MARK[x["change"]], callee(x["new"] or x["old"]), x["name"]] for x in con["contracts"]], "li", count=True))
+            else:
+                out.append(fact(["外部の処理の契約"], [["比べられませんでした"] + [w for w in (con["oldWhy"], con["newWhy"]) if w]], "p"))
+        else:
+            out.append({"at": ["外部の処理の契約の違い"], "none": True})
         g = d["goals"]
         name = lambda x: x["id"] + " " + x["title"]
         rows = [[MARK["added"], name(x)] for x in g["added"]] + [[MARK["removed"], name(x)] for x in g["removed"]] + [[MARK["changed"], name(x["new"])] for x in g["changed"] if not x["text"]]
@@ -398,7 +427,7 @@ class Facts:
         if causes:
             out.append(fact([f"参照している宣言の違い（{len(causes)} 件）"], [[MARK[x["change"]] + x["name"]] + (["参照の経路: " + " → ".join(x["path"])] if len(x["path"]) > 1 else []) for x in causes], "li", count=True))
         if sub:
-            tgt = [s for s in sub if s in ("outputColumns", "outputColumnsUnread", "inputSchemas", "inputSchemasUnread")]
+            tgt = [s for s in sub if s in ("outputColumns", "outputColumnsUnread", "inputSchemas", "inputSchemasUnread", "externalContracts", "externalContractsUnread")]
             out.append(fact(["保証に関わる変更"], [[SUBSTANCE[s]] for s in tgt], "li[data-sub]"))
         return out
 

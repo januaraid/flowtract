@@ -570,12 +570,19 @@ fn docs_inner(args: &DocsArgs, labels: &Labels, (generator, verifier): (&Path, &
     if let Some(c) = &p.manifest.schemas {
         cmd.arg("--input-schemas").arg(c);
     }
+    // the declared contracts of external processing are premises, too
+    if let Some(c) = &p.manifest.contracts {
+        cmd.arg("--input-contracts").arg(c);
+    }
     cmd.arg("--lib").arg(&p.lib).arg("--src").arg(&p.src).arg("--out").arg("-");
     if let Some(b) = &baseline {
         cmd.arg("--baseline-lib").arg(&b.lib).arg("--baseline-src").arg(&b.src);
         // as the baseline itself names them: a project that names none any more has not "the same" schemas
         if let Some(c) = &b.manifest.schemas {
             cmd.arg("--baseline-input-schemas").arg(c);
+        }
+        if let Some(c) = &b.manifest.contracts {
+            cmd.arg("--baseline-input-contracts").arg(c);
         }
     }
     let mut packages = baseline_places.as_ref().map(|b| b.package_libs.clone()).unwrap_or_default();

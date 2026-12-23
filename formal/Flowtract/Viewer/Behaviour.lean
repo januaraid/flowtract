@@ -314,8 +314,8 @@ theorem overview_unformalized (c : Ctx) (h : unformalized c.P ≠ []) :
 theorem overview_premises (c : Ctx) (h : c.premiseRows.1 ≠ []) : Has c.projectPage (premiseTable c.premiseRows.1) := by
   unfold Ctx.projectPage; dsimp only
   refine has_el (k := premiseTable c.premiseRows.1) ?_ (.here _ rfl)
-  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))
-  simp [when, h]
+  iterate 4 refine List.mem_append_left _ ?_
+  exact List.mem_append_right _ (by simp [when, h])
 
 /-- The list has every requirement, with a way to its page. -/
 theorem list_requirements (P : Project) (r : Req) (h : r ∈ P.reqs.toList) : Links (reqsPage P) (.project P.id (.req r.n none)) := by

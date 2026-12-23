@@ -4,6 +4,7 @@ import Flowtract.Reach
 import Flowtract.Term
 import Flowtract.Describe
 import Flowtract.Schema.Compare
+import Flowtract.Schema.Contracts
 
 /-!
 # Flowtract.Catalog — the requirement catalog (the viewer)
@@ -1375,6 +1376,10 @@ inductive Substance where
   | inputSchemas
   /-- 意味: 宣言した入力テーブルのスキーマを読み取れず、比べられない。 -/
   | inputSchemasUnread
+  /-- 意味: 宣言した外部の処理の契約が、加わったか、無くなったか、変わった。 -/
+  | externalContracts
+  /-- 意味: 宣言した外部の処理の契約を読み取れず、比べられない。 -/
+  | externalContractsUnread
   deriving DecidableEq, Repr
 
 /-- 意味: 同じ要件の古い方 `o` と新しい方 `n` の違いのうち、保証に関わるものの種類の一覧。空なら、違いは人向けの文か並び順だけである（`substance_nil`）。失われたものから先に並ぶ。
@@ -1867,23 +1872,26 @@ def Project.statedColumns (p : Project) (t : String) : List (Option (List Output
   (p.targets.filter (·.name == t)).map fun i => (i.columns, i.columnProblems)
 
 /-- **What bears on the guarantee of a requirement besides its own text**: the output columns its target
-is stated to have, and the declared input schemas, which are premises of every goal. Which input table
-a target reads is not known without the SQL, so a changed declaration is told to every requirement that
+is stated to have, the declared input schemas and the declared contracts of external processing, which are premises of
+the goals. Which input table a target reads and which processing it calls is not known without the SQL, so a changed declaration is told to every requirement that
 has a target. What could not be compared is told as that, never as the same.
 
 意味: 要件 `g` の検証対象について、要件の文のほかに変わったもの。出力の列と、宣言した入力テーブルのスキーマ（`so` が古い方、
-`sn` が新しい方）の、前提としての変更。比べられなかったときは、そのことを挙げる。どの対象がどのテーブルを読むかは SQL が無ければ
-分からないので、スキーマの変更は、検証対象を持つどの要件にも挙げる。
+`sn` が新しい方）、宣言した外部の処理の契約（`co` が古い方、`cn` が新しい方）の、前提としての変更。比べられなかったときは、その
+ことを挙げる。どの対象がどのテーブルを読み、どの処理を呼ぶかは SQL が無ければ分からないので、宣言の変更は、検証対象を持つ
+どの要件にも挙げる。
 
 例: 列 `amount_cents` の宣言が REQUIRED になったら、`mart.valid_orders` のどの要件にも「入力テーブルの宣言」が挙がる。 -/
-def targetChanges (old new : Project) (so sn : Schema.Declared) (g : GeneralItem) : List Substance :=
+def targetChanges (old new : Project) (so sn : Schema.Declared) (co cn : DeclaredContracts.Declared) (g : GeneralItem) : List Substance :=
   let cs := old.statedColumns g.target ++ new.statedColumns g.target
   (if cs.any (!·.2.isEmpty) then [.outputColumnsUnread]
     else if old.statedColumns g.target = new.statedColumns g.target then [] else [.outputColumns]) ++
   (if g.target = "" then [] else if so.why.isSome ∨ sn.why.isSome then [.inputSchemasUnread]
-    else if (Schema.compare so sn).premiseChanged then [.inputSchemas] else [])
+    else if (Schema.compare so sn).premiseChanged then [.inputSchemas] else []) ++
+  (if g.target = "" then [] else if co.why.isSome ∨ cn.why.isSome then [.externalContractsUnread]
+    else if (DeclaredContracts.compare co cn).premiseChanged then [.externalContracts] else [])
 
-/-- 題名: 検証対象について変わったものが 1 つも挙がらないのは、出力の列と、入力テーブルの宣言が、比べられて同じときに限る
+/-- 題名: 検証対象について変わったものが 1 つも挙がらないのは、出力の列と、入力テーブルの宣言と、外部の処理の契約が、比べられて同じときに限る
 
 **比べられなかったものを、同じとは言わない。**
 
@@ -1892,19 +1900,26 @@ def targetChanges (old new : Project) (so sn : Schema.Declared) (g : GeneralItem
 * `new` — 新しい方のプロジェクト。例: 現在の要件一式
 * `so` — 古い方の入力テーブルの宣言。例: `raw.orders` の宣言
 * `sn` — 新しい方の入力テーブルの宣言。例: 列 `amount_cents` を REQUIRED に変えた宣言
+* `co` — 古い方の契約の宣言。例: `Contracts.churnPrediction` を挙げた一覧
+* `cn` — 新しい方の契約の宣言。例: スコアが NULL でないことを、その契約に加えた一覧
 * `g` — 要件。例: `mart.valid_orders` の `R-01`
 * `c` — 仕様が述べる出力の列と、その問題。例: 列 3 つ、問題なし
-* `t` — 以前に宣言していたテーブル。例: `raw.orders` -/
-theorem targetChanges_nil (old new : Project) (so sn : Schema.Declared) (g : GeneralItem) :
-    targetChanges old new so sn g = [] ↔
+* `t` — 以前に宣言していたテーブル。例: `raw.orders`
+* `n` — 契約の定数の名前。例: `Contracts.churnPrediction` -/
+theorem targetChanges_nil (old new : Project) (so sn : Schema.Declared) (co cn : DeclaredContracts.Declared) (g : GeneralItem) :
+    targetChanges old new so sn co cn g = [] ↔
       ((∀ c ∈ old.statedColumns g.target ++ new.statedColumns g.target, c.2 = []) ∧
         old.statedColumns g.target = new.statedColumns g.target) ∧
       (g.target = "" ∨ (so.why = none ∧ sn.why = none ∧
-        ∀ t ∈ so.list, so.list.filter (·.table == t.table) = sn.list.filter (·.table == t.table))) := by
+        ∀ t ∈ so.list, so.list.filter (·.table == t.table) = sn.list.filter (·.table == t.table))) ∧
+      (g.target = "" ∨ (co.why = none ∧ cn.why = none ∧
+        ∀ n, co.list.filter (·.name == n) = cn.list.filter (·.name == n))) := by
   have hp := Schema.premiseChanged_iff so sn
+  have hc := DeclaredContracts.premiseChanged_iff co cn
   unfold targetChanges
   simp only [List.append_eq_nil_iff]
-  refine and_congr ?_ ?_
+  rw [and_assoc]
+  refine and_congr ?_ (and_congr ?_ ?_)
   · split
     · rename_i h
       simp only [List.any_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at h
@@ -1928,12 +1943,23 @@ theorem targetChanges_nil (old new : Project) (so sn : Schema.Declared) (g : Gen
       · split
         · rename_i h; simp [h]
         · rename_i h; simpa using h
+  · by_cases ht : g.target = ""
+    · simp [ht]
+    · simp only [ht, ite_false, false_or, ← hc]
+      split
+      · rename_i h
+        refine iff_of_false (by simp) fun hf => ?_
+        have := hc.1 hf
+        simp [this.1, this.2.1] at h
+      · split
+        · rename_i h; simp [h]
+        · rename_i h; simpa using h
 
 /-- 意味: 両方の集合にある要件の違いを、何のために見るかで分けたまとまり。 -/
 inductive ReviewGroup where
   /-- 意味: 要件自身に、保証に関わる変更がある（`substance`）。 -/
   | guarantee
-  /-- 意味: 要件自身には無いが、検証対象の出力の列か、宣言した入力テーブルが変わった（`targetChanges`）。 -/
+  /-- 意味: 要件自身には無いが、検証対象の出力の列か、宣言した入力テーブルか、宣言した外部の処理の契約が変わった（`targetChanges`）。 -/
   | target
   /-- 意味: 影響を確認できない。 -/
   | unconfirmed
@@ -1963,10 +1989,10 @@ structure ReviewEntry where
 def Diff.impactOf (d : Diff) (o n : GeneralItem) : Option Impact :=
   (d.impacts.find? fun i => i.old == o && i.new == n).map (·.impact)
 
-/-- 意味: 両方の集合にある要件のうち、違いのあるものの一覧。入力テーブルの宣言（`so` が古い方、`sn` が新しい方）と、比較 `d` の、参照する宣言についての判定を合わせて、要件ごとにまとまりを 1 つ決める。 -/
-def reviewList (old new : Project) (so sn : Schema.Declared) (d : Diff) : List ReviewEntry :=
+/-- 意味: 両方の集合にある要件のうち、違いのあるものの一覧。入力テーブルの宣言（`so` が古い方、`sn` が新しい方）、外部の処理の契約の宣言（`co` が古い方、`cn` が新しい方）と、比較 `d` の、参照する宣言についての判定を合わせて、要件ごとにまとまりを 1 つ決める。 -/
+def reviewList (old new : Project) (so sn : Schema.Declared) (co cn : DeclaredContracts.Declared) (d : Diff) : List ReviewEntry :=
   (commonItems old.general new.general).filterMap fun p =>
-    let ts := targetChanges old new so sn p.2
+    let ts := targetChanges old new so sn co cn p.2
     (reviewGroup p.1 p.2 ts (d.impactOf p.1 p.2)).map fun g => ⟨p.1, p.2, g, substance p.1 p.2 ++ ts⟩
 
 theorem Diff.impactOf_none (d : Diff) (o n : GeneralItem) (h : d.impactOf o n = none) (i : Impact) :
@@ -1977,7 +2003,7 @@ theorem Diff.impactOf_none (d : Diff) (o n : GeneralItem) (h : d.impactOf o n = 
 
 /-- 題名: 両方にある要件の違いは、比較の一覧に漏れなく挙がり、同じ組が 2 つのまとまりに入ることは無い
 
-**一覧に挙がらない要件は、書かれた内容も、出力の列と入力テーブルの宣言も同じで、参照する宣言についても何も挙がっていない。**
+**一覧に挙がらない要件は、書かれた内容も、出力の列と、入力テーブルと外部の処理の契約の宣言も同じで、参照する宣言についても何も挙がっていない。**
 新しい方の要件は、「追加」に挙がらなければ、古い方のどの要件と比べたかが決まり、その組が一覧に挙がるか、違いが何も無いかの
 いずれかである。一覧の中で、同じ組に 2 つのまとまりが付くことは無い。
 
@@ -1986,6 +2012,8 @@ theorem Diff.impactOf_none (d : Diff) (o n : GeneralItem) (h : d.impactOf o n = 
 * `new` — 新しい方のプロジェクト。例: 現在の要件一式
 * `so` — 古い方の入力テーブルの宣言。例: `raw.orders` の宣言
 * `sn` — 新しい方の入力テーブルの宣言。例: 列 `amount_cents` を REQUIRED に変えた宣言
+* `co` — 古い方の契約の宣言。例: `Contracts.churnPrediction` を挙げた一覧
+* `cn` — 新しい方の契約の宣言。例: スコアが NULL でないことを、その契約に加えた一覧
 * `d` — 参照する宣言についての判定を持つ比較の結果。例: 同じ 2 つの集合の比較
 * `g` — 新しい方の要件。例: 利用シーンを書き足した `REQ-12`
 * `o` — 比べた、古い方の要件。例: `REQ-12` の以前の版
@@ -1993,12 +2021,12 @@ theorem Diff.impactOf_none (d : Diff) (o n : GeneralItem) (h : d.impactOf o n = 
 * `i` — 参照する宣言についての判定。例: 「影響の可能性」
 * `x` — 一覧の 1 行。例: `REQ-12` の行
 * `y` — 一覧の 1 行。例: `REQ-13` の行 -/
-theorem reviewList_covers (old new : Project) (so sn : Schema.Declared) (d : Diff) :
+theorem reviewList_covers (old new : Project) (so sn : Schema.Declared) (co cn : DeclaredContracts.Declared) (d : Diff) :
     (∀ g ∈ new.general, g ∉ (requirementDelta old.general new.general).added →
       ∃ o ∈ old.general, o.key = g.key ∧
-        ((∃ e ∈ reviewList old new so sn d, e.old = o ∧ e.new = g) ∨
-          (o = g ∧ targetChanges old new so sn g = [] ∧ ∀ i, ⟨o, g, i⟩ ∉ d.impacts))) ∧
-    ∀ x ∈ reviewList old new so sn d, ∀ y ∈ reviewList old new so sn d,
+        ((∃ e ∈ reviewList old new so sn co cn d, e.old = o ∧ e.new = g) ∨
+          (o = g ∧ targetChanges old new so sn co cn g = [] ∧ ∀ i, ⟨o, g, i⟩ ∉ d.impacts))) ∧
+    ∀ x ∈ reviewList old new so sn co cn d, ∀ y ∈ reviewList old new so sn co cn d,
       x.old = y.old → x.new = y.new → x.group = y.group := by
   refine ⟨fun g hg hadd => ?_, fun x hx y hy ho hn => ?_⟩
   · have pair : ∃ o ∈ old.general, o.key = g.key ∧ (o, g) ∈ commonItems old.general new.general := by
@@ -2009,9 +2037,9 @@ theorem reviewList_covers (old new : Project) (so sn : Schema.Declared) (d : Dif
       · exact ⟨o, ho, hk, List.mem_append_right _ (List.mem_map.2 ⟨_, h, rfl⟩)⟩
     obtain ⟨o, ho, hk, hp⟩ := pair
     refine ⟨o, ho, hk, ?_⟩
-    cases hr : reviewGroup o g (targetChanges old new so sn g) (d.impactOf o g) with
+    cases hr : reviewGroup o g (targetChanges old new so sn co cn g) (d.impactOf o g) with
     | some r =>
-      exact Or.inl ⟨⟨o, g, r, substance o g ++ targetChanges old new so sn g⟩,
+      exact Or.inl ⟨⟨o, g, r, substance o g ++ targetChanges old new so sn co cn g⟩,
         List.mem_filterMap.2 ⟨_, hp, by simp [hr]⟩, rfl, rfl⟩
     | none =>
       refine Or.inr ?_
@@ -2037,23 +2065,25 @@ theorem reviewList_covers (old new : Project) (so sn : Schema.Declared) (d : Dif
     rw [ho, hn] at hr
     exact Option.some.inj (hr.symm.trans ht)
 
-/-- 題名: 「表示の文だけの変更」に入る要件には、要件自身の保証に関わる変更も、出力の列と入力テーブルの宣言の変更（比べられない場合を含む）も、参照する宣言について挙がったものも無い。保証に関わる変更は、種類がすべて一覧の行に付く
+/-- 題名: 「表示の文だけの変更」に入る要件には、要件自身の保証に関わる変更も、出力の列、入力テーブルの宣言、外部の処理の契約の変更（比べられない場合を含む）も、参照する宣言について挙がったものも無い。保証に関わる変更は、種類がすべて一覧の行に付く
 
 変数:
 * `old` — 古い方のプロジェクト。例: 以前の時点の要件一式
 * `new` — 新しい方のプロジェクト。例: 現在の要件一式
 * `so` — 古い方の入力テーブルの宣言。例: `raw.orders` の宣言
 * `sn` — 新しい方の入力テーブルの宣言。例: 列 `amount_cents` を REQUIRED に変えた宣言
+* `co` — 古い方の契約の宣言。例: `Contracts.churnPrediction` を挙げた一覧
+* `cn` — 新しい方の契約の宣言。例: スコアが NULL でないことを、その契約に加えた一覧
 * `d` — 参照する宣言についての判定を持つ比較の結果。例: 同じ 2 つの集合の比較
 * `e` — 一覧の 1 行。例: 利用シーンだけを書き足した `REQ-12` の行
 * `i` — 参照する宣言についての判定。例: 「影響の可能性」 -/
-theorem reviewList_groups (old new : Project) (so sn : Schema.Declared) (d : Diff) (e : ReviewEntry)
-    (h : e ∈ reviewList old new so sn d) :
-    (e.group = .text → substance e.old e.new = [] ∧ targetChanges old new so sn e.new = [] ∧
+theorem reviewList_groups (old new : Project) (so sn : Schema.Declared) (co cn : DeclaredContracts.Declared) (d : Diff) (e : ReviewEntry)
+    (h : e ∈ reviewList old new so sn co cn d) :
+    (e.group = .text → substance e.old e.new = [] ∧ targetChanges old new so sn co cn e.new = [] ∧
       (∀ i, ⟨e.old, e.new, i⟩ ∉ d.impacts) ∧ e.old ≠ e.new) ∧
     (e.group = .guarantee ↔ substance e.old e.new ≠ []) ∧
-    (e.group = .target ↔ substance e.old e.new = [] ∧ targetChanges old new so sn e.new ≠ []) ∧
-    e.changes = substance e.old e.new ++ targetChanges old new so sn e.new := by
+    (e.group = .target ↔ substance e.old e.new = [] ∧ targetChanges old new so sn co cn e.new ≠ []) ∧
+    e.changes = substance e.old e.new ++ targetChanges old new so sn co cn e.new := by
   simp only [reviewList, List.mem_filterMap, Option.map_eq_some_iff] at h
   obtain ⟨p, _, r, hr, rfl⟩ := h
   simp only
@@ -2069,7 +2099,7 @@ theorem reviewList_groups (old new : Project) (so sn : Schema.Declared) (d : Dif
       cases hr
       exact ⟨fun h => (by cases h), by simp [hs'], by simpa [hs'] using ht, trivial⟩
     · rename_i ht
-      have ht' : targetChanges old new so sn p.2 = [] := Decidable.not_not.1 ht
+      have ht' : targetChanges old new so sn co cn p.2 = [] := Decidable.not_not.1 ht
       split at hr
       · cases hr; exact ⟨fun h => (by cases h), by simp [hs'], by simp [ht'], trivial⟩
       · split at hr

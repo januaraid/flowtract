@@ -168,13 +168,13 @@ reading_phrase propositionCoreWords (p : Catalog.PropositionInfo) : "{p}の、�
 reading_noun substanceWord : "保証に関わる変更の分類" := Catalog.Substance
 reading_noun substanceUnformalized : "条件の形式命題が無くなったこと" := Catalog.Substance.unformalized
 reading_noun substanceConditionRemoved : "条件が無くなったこと" := Catalog.Substance.conditionRemoved
-reading_phrase targetChangesWords (o n : Catalog.Project) (so sn : Schema.Declared) (g : Catalog.GeneralItem) : "{o}（古い方、入力スキーマは{so}）から{n}（新しい方、入力スキーマは{sn}）への、要件{g}の検証対象の、出力の列と入力テーブルの宣言の変更の種類"
-  note "出力の列が違うこと、前からあった入力テーブルの宣言が変わったこと、それぞれが比べられないこと。" := targetChanges o n so sn g
+reading_phrase targetChangesWords (o n : Catalog.Project) (so sn : Schema.Declared) (co cn : DeclaredContracts.Declared) (g : Catalog.GeneralItem) : "{o}（古い方、入力スキーマは{so}、契約は{co}）から{n}（新しい方、入力スキーマは{sn}、契約は{cn}）への、要件{g}の検証対象の、出力の列と宣言の変更の種類"
+  note "出力の列が違うこと、前からあった入力テーブルの宣言が変わったこと、外部の処理の契約が違うこと、それぞれが比べられないこと。" := targetChanges o n so sn co cn g
 reading_phrase statedColumnsWords (p : Catalog.Project) (t : String) : "{p}が検証対象{t}の出力の列について述べていること（読み取れた列と、その問題）" := p.statedColumns t
 reading_phrase reviewEntryChanges (e : Catalog.ReviewEntry) : "{e}に付く、保証に関わる変更の種類" := e.changes
-reading_noun reviewGroupTarget : "検証対象の変更" note "要件自身の変更は無く、検証対象の出力の列か、入力テーブルの宣言が変わったもの。" := Catalog.ReviewGroup.target
-reading_phrase reviewListWords (o n : Catalog.Project) (so sn : Schema.Declared) (d : Catalog.Diff) : "{o}（古い方、入力スキーマは{so}）と{n}（新しい方、入力スキーマは{sn}）の両方にある要件の違いの一覧（参照する宣言についての判定は{d}による）"
-  note "違いのある要件ごとに 1 行。どの行も、見る目的で分けたまとまりを 1 つ持つ。" := reviewList o n so sn d
+reading_noun reviewGroupTarget : "検証対象の変更" note "要件自身の変更は無く、検証対象の出力の列か、入力テーブルの宣言か、外部の処理の契約が変わったもの。" := Catalog.ReviewGroup.target
+reading_phrase reviewListWords (o n : Catalog.Project) (so sn : Schema.Declared) (co cn : DeclaredContracts.Declared) (d : Catalog.Diff) : "{o}（古い方、入力スキーマは{so}、契約は{co}）と{n}（新しい方、入力スキーマは{sn}、契約は{cn}）の両方にある要件の違いの一覧（参照する宣言についての判定は{d}による）"
+  note "違いのある要件ごとに 1 行。どの行も、見る目的で分けたまとまりを 1 つ持つ。" := reviewList o n so sn co cn d
 reading_noun reviewEntryWord : "違いの一覧の 1 行" note "要件の古い方と新しい方、入れるまとまり、保証に関わる変更の種類。" := Catalog.ReviewEntry
 reading_phrase reviewEntryOld (e : Catalog.ReviewEntry) : "{e}の古い方の要件" := e.old
 reading_phrase reviewEntryNew (e : Catalog.ReviewEntry) : "{e}の新しい方の要件" := e.new
@@ -734,6 +734,18 @@ reading_phrase premiseMoveAdded (m : Catalog.PremiseMove) : "{m}に加わった�
 reading_phrase premiseMoveRemoved (m : Catalog.PremiseMove) : "{m}から外れた前提の名前" := m.removed
 reading_phrase extractionSchemas (x : Catalog.Extraction) : "{x}の入力スキーマの宣言" := x.schemas
 reading_phrase displaySchemas (d : Catalog.Display) : "{d}の入力スキーマの違い（比較の相手が無ければ値なし）" := d.schemas
+reading_phrase extractionContracts (x : Catalog.Extraction) : "{x}の、外部の処理の契約の宣言" := x.contracts
+reading_phrase displayContracts (d : Catalog.Display) : "{d}の契約の違い（比較の相手が無ければ値なし）" := d.contracts
+reading_noun declaredContractsWord : "契約の宣言" := DeclaredContracts.Declared
+reading_noun contractEntryWord : "宣言した契約" := DeclaredContracts.Entry
+reading_phrase contractEntryName (e : DeclaredContracts.Entry) : "{e}の定数名" := e.name
+reading_phrase declaredContractsList (d : DeclaredContracts.Declared) : "{d}の契約の一覧" := d.list
+reading_phrase declaredContractsWhy (d : DeclaredContracts.Declared) : "{d}を読み取れなかった理由（読み取れていれば値なし）" := d.why
+reading_phrase contractsCompareWords (o n : DeclaredContracts.Declared) : "{o}（古い方）と{n}（新しい方）の契約の比較" := DeclaredContracts.compare o n
+reading_phrase contractsCompared (cs : List DeclaredContracts.Change) : "違いのある契約{cs}を挙げた比較" := DeclaredContracts.Comparison.compared cs
+reading_noun contractChangeWord : "契約の違い" := DeclaredContracts.Change
+reading_phrase contractChangeName (c : DeclaredContracts.Change) : "{c}の契約の定数名" := c.name
+reading_phrase contractsPremiseChanged (c : DeclaredContracts.Comparison) : "{c}を前提の変更として知らせるか（真偽値）" := c.premiseChanged
 reading_noun declaredSchemasWord : "入力スキーマの宣言" := Schema.Declared
 reading_phrase declaredUnread (w : String) : "理由{w}で読み取れなかった宣言" := Schema.Declared.unread w
 reading_phrase declaredList (d : Schema.Declared) : "{d}のテーブルの一覧" := d.list

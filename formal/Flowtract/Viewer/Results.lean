@@ -1,4 +1,5 @@
 import Flowtract.Viewer.Contents
+import Flowtract.Verify.DataText
 
 /-!
 # Flowtract.Viewer.Results — that states, results and premises stand where the reader looks for them
@@ -46,7 +47,7 @@ theorem headline_there (c : Ctx) (name title : String) (h : (name, title) ∈ (J
     intro x hx
     unfold Ctx.projectPage; dsimp only
     refine has_el ?_ hx
-    iterate 6 refine List.mem_append_left _ ?_
+    iterate 7 refine List.mem_append_left _ ?_
     refine List.mem_append_right _ (List.mem_map.mpr ⟨(name, title), List.mem_filter.mpr ⟨List.mem_append_left _ h, ?_⟩, rfl⟩)
     change (J.some? (resultFor c.P name) && c.P.targetStatus.contains name) = true; rw [hr, hc]; rfl
   have hq : ∀ x, Has (el .p [match headlineSign ts with | some s => icon s | none => el .span ["⚠"] "ic" [.silent], " ", .text (J.s ts "headlineJa")]
@@ -250,15 +251,15 @@ theorem counterexample_there (c : Ctx) (k name : String) (q : PropOf) (d p e x :
     (hd : c.decl name = .ok (some d)) (hr : ∃ r, c.reading name = .ok r) (hg : ∃ g, c.leanSegs (J.get (J.get d "pp") "signature") = .ok g)
     (hq : q.state = some st) (hp : q.prop = some p) (he : e ∈ J.l (resOf q.result) "propositions") (hi : J.s e "id" = J.s p "id")
     (hx : (J.l (resOf q.result) "counterexamples")[i]? = some x) (hy : J.s x "proposition" = J.s p "id") :
-    Has (c.propBlock k name q) (c.cxView s!"{k}/cx{i}" x q.result i) := by
+    Has (c.propBlock k name q) (c.cxView s!"{k}/cx{i}" (el .span q.condition) x q.result i) := by
   obtain ⟨r, hr⟩ := hr; obtain ⟨g, hg⟩ := hg
-  have h1 : Has (c.propResult k q.result (J.s p "id")) (c.cxView s!"{k}/cx{i}" x q.result i) := by
+  have h1 : Has (c.propResult k (el .span q.condition) q.result (J.s p "id")) (c.cxView s!"{k}/cx{i}" (el .span q.condition) x q.result i) := by
     unfold Ctx.propResult; dsimp only
     refine has_el (List.mem_flatMap.mpr ⟨e, List.mem_filter.mpr ⟨List.mem_append_left _ he, by simp [hi]⟩, List.mem_append_right _
       (List.mem_map.mpr ⟨(x, i), List.mem_filter.mpr ⟨List.mem_zipIdx_iff_getElem?.mpr hx, by simp [hy]⟩, rfl⟩)⟩) (.here _ rfl)
   unfold Ctx.propBlock
   simp only [hd, hr, hg, wait, bind, Except.bind, pure, Except.pure, hq, hp]
-  refine has_el (k := c.propResult k q.result (J.s p "id")) ?_ h1 (by cases q.run <;> rfl)
+  refine has_el (k := c.propResult k (el .span q.condition) q.result (J.s p "id")) ?_ h1 (by cases q.run <;> rfl)
   iterate 5 refine List.mem_append_left _ ?_
   exact List.mem_append_right _ (.head _)
 
@@ -267,12 +268,13 @@ theorem counterexample_there (c : Ctx) (k name : String) (q : PropOf) (d p e x :
 変数:
 * `c` — ページを作る内容
 * `k` — ページの中での、この反例の名前
+* `v` — 違反した条件の文
 * `x` — 反例
 * `sr` — 検証結果
 * `i` — 検証結果の中での、反例の位置
 * `t` — 入力テーブル -/
-theorem counterexample_input (c : Ctx) (k : String) (x sr : Json) (i : Nat) (t : Json) (ht : t ∈ J.l (J.get x "content") "inputs") :
-    ∃ m, Has (c.cxView k x sr i) (rowsTable (J.l t "columns") (J.l t "columnTypes") (J.l t "rows") m) := by
+theorem counterexample_input (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (t : Json) (ht : t ∈ J.l (J.get x "content") "inputs") :
+    ∃ m, Has (c.cxView k v x sr i) (rowsTable (J.l t "columns") (J.l t "columnTypes") (J.l t "rows") m) := by
   let cause := J.get (J.get (J.get x "content") "outcome") "cause"
   refine ⟨if J.some? cause && J.s cause "sourceTable" == J.s t "table" then if J.has cause "confirmedByKernel" then some (rowKey (causeRow cause)) else none
     else none, ?_⟩
@@ -349,7 +351,7 @@ theorem unused_apart (c : Ctx) (sr p : Json) (h : sr ∈ c.P.results) (hp : isPr
   obtain ⟨r, hr, _⟩ := hm
   unfold Ctx.projectPage; dsimp only
   refine has_el (k := premiseTable c.premiseRows.2) ?_ (.here _ rfl)
-  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))
+  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))
   have : c.premiseRows.2.isEmpty = false := by simp [List.ne_nil_of_mem hr]
   simp [when, this]
 
@@ -385,7 +387,7 @@ theorem premise_there (c : Ctx) (sr p : Json) (h : sr ∈ c.P.results) (hp : isP
   · exact List.mem_flatMap.mpr ⟨sr, hr, List.mem_append_right _ (List.mem_map_of_mem (ho _ hk))⟩
   · unfold Ctx.projectPage; dsimp only
     refine has_el (k := premiseTable c.premiseRows.1) ?_ (.here _ rfl)
-    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))))
     have : c.premiseRows.1.isEmpty = false := by simp [List.ne_nil_of_mem hr]
     simp [when, this]
 
@@ -409,7 +411,7 @@ theorem in_commas {xs : List H} {x : H} {n : Node} (hx : x ∈ xs) (hn : n ∈ x
   | head => exact List.mem_append_left _ hn
   | tail _ h => exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨x, h, .tail _ hn⟩)
 
-/-- 題名: 外部の処理の契約に頼る結果を示す要件のページは、契約のもとでの保証であることを、契約の名前とともに述べている
+/-- 題名: 外部の処理の契約に頼り、証明済みの命題がある結果を示す要件のページは、契約のもとでの保証であることを、契約の名前とともに述べている
 
 意味: 契約に頼る「証明済み」が、無条件の保証として読まれることを防ぐ。概要の結論の文に契約が付くことは、結論の文を作る側の命題が述べる。
 
@@ -419,7 +421,7 @@ theorem in_commas {xs : List H} {x : H} {n : Node} (hx : x ∈ xs) (hn : n ∈ x
 * `chosen` — アドレスが選んだ条件の番号
 * `n` — 結果が頼る契約の名前 -/
 theorem contracts_said (c : Ctx) (r : Req) (chosen : Option Nat) (hp : isPresent c.P.targetStatus[J.s r.item "target"]? = true) (n : String)
-    (h : n ∈ contractsOf (resultFor c.P (J.s r.item "target"))) :
+    (h : n ∈ contractsOf (resultFor c.P (J.s r.item "target"))) (hy : provedAny (resultFor c.P (J.s r.item "target")) = true) :
     Says (c.reqPage r chosen) n ∧
       Says (c.reqPage r chosen) "「証明済み」は、外部の処理の契約のもとでの保証です。実際の処理が契約を満たすことは、外部で確認します。契約: " := by
   have he : (contractsOf (resultFor c.P (J.s r.item "target"))).isEmpty = false := by simp [List.ne_nil_of_mem h]
@@ -430,7 +432,7 @@ theorem contracts_said (c : Ctx) (r : Req) (chosen : Option Nat) (hp : isPresent
     iterate 6 refine List.mem_append_left _ ?_
     exact List.mem_append_right _ hx
   unfold contractNote at hv; dsimp only at hv
-  simp only [when, hp, he, Bool.not_false, Bool.and_self, ite_true] at hv
+  simp only [when, hp, he, hy, Bool.not_false, Bool.and_self, ite_true] at hv
   refine ⟨hv _ (.head _) _ ?_, hv _ (.head _) _ (has_el (.head _) (has_text _))⟩
   exact has_el (.tail _ (in_commas (List.mem_map_of_mem (f := fun n => [code n]) h) (.head _) _)) (has_el (.head _) (has_text _))
 
@@ -486,7 +488,7 @@ theorem unproved_why (c : Ctx) (k name : String) (q : PropOf) (d p e t : Json) (
     (hi : J.s e "id" = J.s p "id") (ht : t ∈ J.l e "reasons") :
     Has (c.propBlock k name q) (jaInline q.result (textOf t)) := by
   obtain ⟨r, hr⟩ := hr; obtain ⟨g, hg⟩ := hg
-  have h1 : Has (c.propResult k q.result (J.s p "id")) (jaInline q.result (textOf t)) := by
+  have h1 : Has (c.propResult k (el .span q.condition) q.result (J.s p "id")) (jaInline q.result (textOf t)) := by
     unfold Ctx.propResult; dsimp only
     have hne : (J.l e "reasons").isEmpty = false := by simp [List.ne_nil_of_mem ht]
     have hm : e ∈ J.l (resOf q.result) "propositions" ++ (if J.some? (J.get (resOf q.result) "normalExecution") = true
@@ -499,7 +501,7 @@ theorem unproved_why (c : Ctx) (k name : String) (q : PropOf) (d p e t : Json) (
     exact has_el (.tail _ (.head _)) (has_el (List.mem_map_of_mem ht) (has_el (.head _) (.here _ (by unfold jaInline; split <;> rfl))))
   unfold Ctx.propBlock
   simp only [hd, hr, hg, wait, bind, Except.bind, pure, Except.pure, hq, hp]
-  refine has_el (k := c.propResult k q.result (J.s p "id")) ?_ h1 (by cases q.run <;> rfl)
+  refine has_el (k := c.propResult k (el .span q.condition) q.result (J.s p "id")) ?_ h1 (by cases q.run <;> rfl)
   iterate 5 refine List.mem_append_left _ ?_
   exact List.mem_append_right _ (.head _)
 
@@ -508,11 +510,12 @@ theorem unproved_why (c : Ctx) (k name : String) (q : PropOf) (d p e t : Json) (
 変数:
 * `c` — ページを作る内容
 * `k` — ページの中での、この反例の名前
+* `v` — 違反した条件の文
 * `x` — 反例
 * `sr` — 検証結果
 * `i` — 検証結果の中での、反例の位置 -/
-theorem early_said (c : Ctx) (k : String) (x sr : Json) (i : Nat) (h : J.s (J.get (J.get x "content") "evaluation") "reference" = "earlyEvaluation") :
-    Says (c.cxView k x sr i) "この実行は、行の条件や式を、SQL に書かれた位置より早く評価することに頼っている可能性があります。実際の BigQuery がそう評価するとは限りません。" := by
+theorem early_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (h : J.s (J.get (J.get x "content") "evaluation") "reference" = "earlyEvaluation") :
+    Says (c.cxView k v x sr i) "この実行は、行の条件や式を、SQL に書かれた位置より早く評価することに頼っている可能性があります。実際の BigQuery がそう評価するとは限りません。" := by
   have hp : ∀ t, Says (el .p [.text t] "" [.mark .role "early"]) t := fun t => has_el (.head _) (has_text _)
   unfold Ctx.cxView; dsimp only
   refine has_el ?_ (hp _)
@@ -549,7 +552,7 @@ theorem rows_said (c : Ctx) (name title : String) (h : (name, title) ∈ (J.l c.
     intro x hx
     unfold Ctx.projectPage; dsimp only
     refine has_el (k := c.targetBlock name title c.premiseRows.1) ?_ ?_
-    · iterate 6 refine List.mem_append_left _ ?_
+    · iterate 7 refine List.mem_append_left _ ?_
       refine List.mem_append_right _ (List.mem_map.mpr ⟨(name, title), List.mem_filter.mpr ⟨List.mem_append_left _ h, ?_⟩, rfl⟩)
       change (J.some? (resultFor c.P name) && c.P.targetStatus.contains name) = true; rw [hr, hcon]; rfl
     · unfold Ctx.targetBlock; dsimp only; rw [hd]
@@ -583,6 +586,14 @@ theorem contracts_carried (target : String) (n : Option Verify.Status.Verdict) (
   obtain ⟨⟨⟨p, v⟩, j⟩, _, rfl⟩ := List.mem_map.1 (show p ∈ List.map _ _ from hp)
   exact hs _ rfl
 
+/-- What was confirmed about the violation is in every counterexample. -/
+theorem cause_there (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) : ∀ n ∈ causeView (J.get x "content")
+    (J.s (J.get (J.get x "content") "evaluation") "reference" == "earlyEvaluation"), n ∈ (c.cxView k v x sr i).kids := by
+  intro n hn
+  unfold Ctx.cxView; dsimp only [el, Node.kids]
+  iterate 3 refine List.mem_append_left _ ?_
+  exact List.mem_append_right _ hn
+
 /-- 題名: 確認された原因の計算には、失敗した呼び出しのオペランドの値が添えてある
 
 意味: 書かれた式がその値そのもの（`1` など）のオペランドは、値を繰り返さない。
@@ -590,29 +601,29 @@ theorem contracts_carried (target : String) (n : Option Verify.Status.Verdict) (
 変数:
 * `c` — ページを作る内容
 * `k` — ページの中での、この反例の名前
+* `v` — 違反した条件の文
 * `x` — 反例
 * `sr` — 検証結果
 * `i` — 検証結果の中での、反例の位置
 * `a` — 反例の記録の中の、原因
 * `o` — 失敗した呼び出しのオペランドの記録 -/
-theorem operand_said (c : Ctx) (k : String) (x sr : Json) (i : Nat) (a o : Json)
-    (ha : a = J.get (J.get (J.get x "content") "outcome") "cause") (hk : J.has a "confirmedByKernel" = true)
+theorem operand_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (a o : Json)
+    (ha : a = J.get (J.get (J.get x "content") "outcome") "cause") (hk : J.has a "confirmedByKernel" = true) (he : assumedFailure a = false)
     (ht : J.has (J.get a "place") "callText" = true) (ho : o ∈ J.l a "operands") (hv : valText (J.get o "value") ≠ J.s o "text") :
-    Says (c.cxView k x sr i) (valText (J.get o "value")) := by
-  subst ha
-  have hf : o ∈ (J.l (J.get (J.get (J.get x "content") "outcome") "cause") "operands").filter
-      fun o => valText (J.get o "value") != J.s o "text" := List.mem_filter.mpr ⟨ho, by simpa using hv⟩
-  have hm : code (valText (J.get o "value")) ∈ operandsText (J.get (J.get (J.get x "content") "outcome") "cause") := by
+    Says (c.cxView k v x sr i) (valText (J.get o "value")) := by
+  have hf : o ∈ (J.l a "operands").filter fun o => valText (J.get o "value") != J.s o "text" := List.mem_filter.mpr ⟨ho, by simpa using hv⟩
+  have hm : code (valText (J.get o "value")) ∈ operandsText a := by
     unfold operandsText; dsimp only
     rw [ite_eq_right (by simpa using List.ne_nil_of_mem hf)]
     exact .tail _ (List.mem_append_left _ (in_commas (List.mem_map_of_mem hf) (.tail _ (.tail _ (.head _))) _))
-  have hp : ∀ (h : H) (A B D n : Node), Says (el .div ([el .p (h ++ (A :: B :: operandsText (J.get (J.get (J.get x "content") "outcome") "cause") ++ [D]))] ++ [n]))
-      (valText (J.get o "value")) := fun h A B D n =>
-    has_el (.head _) (has_el (List.mem_append_right _ (List.mem_append_left _ (.tail _ (.tail _ hm)))) (has_el (.head _) (has_text _)))
-  unfold Ctx.cxView; dsimp only
-  simp only [hk, ht, ite_true]
-  exact has_el (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-    (List.mem_append_right _ (.tail _ (.head _)))))) (hp (_ :: _) _ _ _ _)
+  have hp : ∀ (h rest : H) (A B D : Node), Says (el .div ([el .p (h ++ (A :: B :: operandsText a ++ [D]))] ++ rest)) (valText (J.get o "value")) :=
+    fun h rest A B D => has_el (.head _) (has_el (List.mem_append_right _ (List.mem_append_left _ (.tail _ (.tail _ hm)))) (has_el (.head _) (has_text _)))
+  obtain ⟨n, hn, hs⟩ : ∃ n ∈ causeView (J.get x "content") (J.s (J.get (J.get x "content") "evaluation") "reference" == "earlyEvaluation"),
+      Says n (valText (J.get o "value")) := by
+    unfold causeView; dsimp only
+    rw [← ha]; simp only [hk, he, ht, Bool.and_false, Bool.false_eq_true, ite_true, ite_false]
+    exact ⟨_, .tail _ (.head _), hp (_ :: _) _ _ _ _⟩
+  exact has_el (cause_there c k v x sr i n hn) hs
 
 /-- 題名: 契約に頼る「証明済み」の印は、語も記号も、無条件の「証明済み」とは違い、語は外部契約が前提であることを述べる
 
@@ -667,16 +678,17 @@ theorem contract_counts (b : Json) :
 変数:
 * `c` — ページを作る内容
 * `k` — ページの中での、この反例の名前
+* `v` — 違反した条件の文
 * `x` — 反例
 * `sr` — 検証結果
 * `i` — 検証結果の中での、反例の位置
 * `a` — 仮定した答え -/
-theorem assumed_said (c : Ctx) (k : String) (x sr : Json) (i : Nat) (a : Json)
+theorem assumed_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (a : Json)
     (h : a ∈ J.l (J.get (J.get x "content") "assumedAnswers") "answers") :
-    Says (c.cxView k x sr i) (calleeText (J.get a "callee")) ∧
-      Says (c.cxView k x sr i) "観測した値ではありません。契約が許す答えの 1 つとして仮定したもので、実際の処理がこう答えるとは限りません。" := by
+    Says (c.cxView k v x sr i) (calleeText (J.get a "callee")) ∧
+      Says (c.cxView k v x sr i) "観測した値ではありません。契約が許す答えの 1 つとして仮定したもので、実際の処理がこう答えるとは限りません。" := by
   have he : (J.l (J.get (J.get x "content") "assumedAnswers") "answers").isEmpty = false := by simp [List.ne_nil_of_mem h]
-  have hv : ∀ n ∈ assumedView (J.get x "content"), ∀ t, Says n t → Says (c.cxView k x sr i) t := by
+  have hv : ∀ n ∈ assumedView (J.get x "content"), ∀ t, Says n t → Says (c.cxView k v x sr i) t := by
     intro n hn t ht
     unfold Ctx.cxView; dsimp only
     refine has_el ?_ ht
@@ -686,6 +698,150 @@ theorem assumed_said (c : Ctx) (k : String) (x sr : Json) (i : Nat) (a : Json)
   simp only [when, he, Bool.not_false, ite_true] at hv
   exact ⟨hv _ (List.mem_append_right _ (.tail _ (.tail _ (List.mem_flatMap.mpr ⟨a, h, .head _⟩)))) _ (has_el (.head _) (has_el (.head _) (has_text _))),
     hv _ (List.mem_append_right _ (.tail _ (.head _))) _ (has_el (.head _) (has_text _))⟩
+
+/-- 題名: 「確認された原因」の見出しは、形式モデルで確認したエラーだけに付き、仮定した応答による失敗には付かない
+
+意味: 契約が許すために仮定した外部の処理の失敗は、反例の作成者が置いた応答であり、確認された原因ではない。別の見出しのもとで、契約が
+失敗を許していることと、仮定した応答であることを述べる。
+
+変数:
+* `ct` — 反例の内容の記録
+* `early` — 早い評価に頼るか -/
+theorem confirmed_heading (ct : Json) (early : Bool) :
+    let cause := J.get (J.get ct "outcome") "cause"
+    (h5 "確認された原因" ∈ causeView ct early ↔ J.has cause "confirmedByKernel" = true ∧ J.s (J.get cause "error") "code" ≠ Verify.errorCode .external) ∧
+      (J.has cause "confirmedByKernel" = true → J.s (J.get cause "error") "code" = Verify.errorCode .external →
+        h5 "契約が許す失敗" ∈ causeView ct early ∧ ∃ n ∈ causeView ct early, Says n "仮定した応答です。" ∧
+          Says n " の契約は失敗を許しているため、この入力に対して実行が失敗し得ます。実際の処理が失敗したことを観測したものではありません。") := by
+  intro cause
+  have hc : Verify.errorCode .external = "externalFailure" := rfl
+  rw [hc]
+  unfold causeView assumedFailure; dsimp only
+  change (_ ∈ (if (J.has cause "confirmedByKernel" && J.s (J.get cause "error") "code" == "externalFailure") = true then _ else _) ↔ _) ∧ _
+  by_cases hk : J.has cause "confirmedByKernel" = true
+  · by_cases he : J.s (J.get cause "error") "code" = "externalFailure"
+    · have hb : (J.has cause "confirmedByKernel" && J.s (J.get cause "error") "code" == "externalFailure") = true := by simp [hk, he]
+      refine ⟨?_, fun _ _ => ?_⟩
+      · rw [ite_eq_left hb]; simp [he, h5, el]
+      · change (_ ∈ (if (J.has cause "confirmedByKernel" && J.s (J.get cause "error") "code" == "externalFailure") = true then _ else _)) ∧
+          ∃ n ∈ (if (J.has cause "confirmedByKernel" && J.s (J.get cause "error") "code" == "externalFailure") = true then _ else _), _
+        rw [ite_eq_left hb]
+        exact ⟨.head _, _, .tail _ (.head _), has_el (.head _) (has_el (.head _) (has_text _)),
+          has_el (.head _) (has_el (.tail _ (List.mem_append_right _ (.head _))) (has_text _))⟩
+    · have hb : ¬ (J.has cause "confirmedByKernel" && J.s (J.get cause "error") "code" == "externalFailure") = true := by simp [he]
+      refine ⟨?_, fun _ h => absurd h he⟩
+      rw [ite_eq_right hb, ite_eq_left hk]; simp [hk, he]
+  · have hb : ¬ (J.has cause "confirmedByKernel" && J.s (J.get cause "error") "code" == "externalFailure") = true := by simp [hk]
+    refine ⟨?_, fun h => absurd h hk⟩
+    rw [ite_eq_right hb, ite_eq_right hk]
+    by_cases hq : J.s (J.get ct "outcome") "kind" = "success" <;> simp [hk, h5, el, hq]
+
+/-- 題名: 要件のページが反例の「違反した条件」として示す文は、反例の挙げる命題を今持っている条件の文である
+
+意味: 検証結果を保存した後に条件が増えたり並べ替えられたりしても、記録された位置で別の条件を指すことは無い。
+
+変数:
+* `c` — ページを作る内容
+* `r` — 要件
+* `chosen` — アドレスが選んだ条件の番号
+* `i` — 条件の位置
+* `x` — 条件
+* `j` — 条件の中での命題の位置
+* `dg` — 命題の宣言の識別値
+* `s` — 命題の宣言の項目
+* `d` — 命題の宣言
+* `p` — 要件体系の中の、この条件のこの命題
+* `st` — 命題の状況の記録
+* `e` — 検証結果の、命題ごとの項目
+* `y` — 反例
+* `m` — 検証結果の中での、反例の位置 -/
+theorem violated_condition (c : Ctx) (r : Req) (chosen : Option Nat) (i : Nat) (x : Json) (h : (parts r)[i]? = some x)
+    (ho : (parts r).length ≤ MANY ∨ c.isOpen (condKey i) (chosen == some (i + 1)) = true)
+    (j : Nat) (dg : String) (s : Json) (hj : (condStatements r x)[j]? = some (dg, some s)) (ha : J.has s "available" = true)
+    (hb : ((condStatements r x).length ≤ 2 ∧ (parts r).length ≤ MANY) ∨ c.isOpen (propKey i j) (j == 0) = true)
+    (d p st e y : Json) (m : Nat) (hd : c.decl (J.s s "name") = .ok (some d)) (hr : ∃ q, c.reading (J.s s "name") = .ok q)
+    (hg : ∃ g, c.leanSegs (J.get (J.get d "pp") "signature") = .ok g) (hs : propStatus c.P r i j = some st) (hp : propOf x j = some p)
+    (he : e ∈ J.l (resOf (resultFor c.P (J.s r.item "target"))) "propositions") (hi : J.s e "id" = J.s p "id")
+    (hx : (J.l (resOf (resultFor c.P (J.s r.item "target"))) "counterexamples")[m]? = some y) (hy : J.s y "proposition" = J.s p "id") :
+    ∃ n, Has (c.reqPage r chosen) n ∧ n = c.cxView s!"{propKey i j}/cx{m}" (el .span (tx (J.s x "title"))) y (resultFor c.P (J.s r.item "target")) m ∧
+      Has n (h5 "違反した条件") ∧ Has n (el .p [el .span (tx (J.s x "title"))]) := by
+  obtain ⟨q, hq, hqp, hqs, hqr, hqc⟩ := proposition_there c r chosen i x h ho j dg s hj ha hb
+  have := counterexample_there c (propKey i j) (J.s s "name") q d p e y (st, ofProp r.item i j) m hd hr hg (by rw [hqs, hs]; rfl) (by rw [hqp, hp])
+    (by rw [hqr]; exact he) hi (by rw [hqr]; exact hx) hy
+  rw [hqc, hqr] at this
+  refine ⟨_, hq.trans this, rfl, ?_, ?_⟩ <;> unfold Ctx.cxView <;> dsimp only
+  · refine has_el ?_ (.here _ rfl)
+    iterate 7 refine List.mem_append_left _ ?_
+    exact .tail _ (.head _)
+  · refine has_el ?_ (.here _ rfl)
+    iterate 7 refine List.mem_append_left _ ?_
+    exact .tail _ (.tail _ (.head _))
+
+/-! ## Declared contracts -/
+
+/-- 題名: 現在の検証結果が無い検証対象があるとき、宣言した外部の処理の契約は、どれも、処理の名前とともに概要にある
+
+変数:
+* `c` — ページを作る内容
+* `x` — 宣言した契約 -/
+theorem contracts_declared (c : Ctx) (x : Json) (h : x ∈ J.l (J.get c.P.cat "contracts") "contracts") (hw : J.has (J.get c.P.cat "contracts") "why" = false)
+    (t : Json) (ht : t ∈ J.l c.P.cat "targets") (hp : isPresent c.P.targetStatus[J.s t "name"]? = false) :
+    Says c.projectPage (calleeText (J.get x "callee")) ∧
+      Says c.projectPage "これらの処理を呼び出す検証対象の前提です。どの検証対象が呼び出すかは SQL で決まり、検証結果に示されます。実際の処理が契約を満たすことは、外部で確認します。" := by
+  have he : (J.l (J.get c.P.cat "contracts") "contracts").isEmpty = false := by simp [List.ne_nil_of_mem h]
+  have hv : ∀ n ∈ c.declaredContracts, ∀ y, Has n y → Has c.projectPage y := by
+    intro n hn y hy
+    unfold Ctx.projectPage; dsimp only
+    refine has_el ?_ hy
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))
+    generalize hq : (List.isEmpty _ || List.any _ _) = q
+    have : q = true := by
+      rw [← hq, Bool.or_eq_true]
+      exact .inr (List.any_eq_true.mpr ⟨(J.s t "name", J.s t "title"), List.mem_append_left _ (List.mem_map_of_mem (f := fun t => (J.s t "name", J.s t "title")) ht), by simp [hp]⟩)
+    rw [this]; exact hn
+  unfold Ctx.declaredContracts at hv; dsimp only at hv
+  simp only [hw, Bool.false_eq_true, ite_false, when, he, Bool.not_false, ite_true] at hv
+  exact ⟨hv _ (.tail _ (.tail _ (.head _))) _ (has_el (List.mem_map_of_mem h) (has_el (.head _) (has_el (.head _) (has_text _)))),
+    hv _ (.tail _ (.head _)) _ (has_el (.head _) (has_text _))⟩
+
+/-- 題名: 宣言した外部の処理の契約が比較対象と違うとき、差分のページは、前提が変わったことと、違いのある契約のどれもを、処理の名前とともに述べている
+
+意味: 契約が強くなったときも弱くなったときも、加わったときも無くなったときも、「前提に違いはない」とは読ませない。保証の範囲が狭くなっている可能性と、それが
+証明されていないことを、ページの初めに述べる。
+
+変数:
+* `c` — ページを作る内容
+* `D` — 比較の結果
+* `x` — 違いのある契約 -/
+theorem contract_change_said (c : Ctx) (D : Delta) (x : Json) (h : x ∈ J.l (J.get D.df "contracts") "contracts")
+    (hc : J.has (J.get D.df "contracts") "compared" = true) (hp : J.has (J.get D.df "contracts") "premiseChanged" = true) :
+    Says (diffPage c D) "前提が変わっています。" ∧
+      Says (diffPage c D) "前提が増えたり強くなったりした場合、保証される入力の範囲が狭くなっている可能性があります。狭くなったかどうかは証明されていないため、内容を確認してください。" ∧
+      Has (diffPage c D) (contractLine c D x) ∧ Says (diffPage c D) (contractCallee x) := by
+  have hl : Has (diffPage c D) (contractLine c D x) := by
+    unfold diffPage; dsimp only
+    refine has_el (k := el .ul ((J.l (J.get D.df "contracts") "contracts").map (contractLine c D)) "plain") ?_ (has_el (List.mem_map_of_mem h) (.here _ rfl))
+    iterate 4 refine List.mem_append_left _ ?_
+    refine List.mem_append_right _ ?_
+    have hn : (J.get D.df "contracts").isNull = false := by
+      cases hq : J.get D.df "contracts" <;> first | rfl | (rw [hq] at h; exact absurd h List.not_mem_nil)
+    have he : (J.l (J.get D.df "contracts") "contracts").isEmpty = false := by simp [List.ne_nil_of_mem h]
+    unfold contractDiff; dsimp only
+    simp only [hn, hc, he, Bool.or_false, Bool.and_false, Bool.not_true, Bool.false_eq_true, ite_false]
+    exact .tail _ (.tail _ (.head _))
+  have hw : ∀ (names more : H) (t : String), Says (el .p [el .b ["前提が変わっています。"], "前提が増えたり強くなったりした場合、保証される入力の範囲が狭くなっている可能性があります。狭くなったかどうかは証明されていないため、内容を確認してください。"]) t →
+      Says (premiseWarning names more) t := fun _ _ _ ht => has_el (.head _) ht
+  have hv : ∀ t, (∀ names more, Says (premiseWarning names more) t) → Says (diffPage c D) t := by
+    intro t ht
+    unfold diffPage; dsimp only
+    refine has_el (k := premiseWarning ?n ?m) ?z (ht ?n ?m)
+    case z =>
+      iterate 7 refine List.mem_append_left _ ?_
+      refine List.mem_append_right _ ?_
+      simp only [hp, hc, Bool.and_self, Bool.or_true, when, ite_true]
+      exact .head _
+  refine ⟨hv _ fun n m => hw n m _ (has_el (.head _) (has_el (.head _) (has_text _))), hv _ fun n m => hw n m _ (has_el (.tail _ (.head _)) (has_text _)), hl,
+    hl.trans (has_el (.tail _ (.tail _ (.head _))) (has_el (.head _) (has_text _)))⟩
 
 /-! ## Requirements that were removed -/
 

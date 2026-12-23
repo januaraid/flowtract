@@ -35,6 +35,7 @@ import Flowtract.Core.Outcome
 import Flowtract.Core.Examples
 import Flowtract.Schema
 import Flowtract.Schema.Compare
+import Flowtract.Schema.Contracts
 import Flowtract.Dependency
 import Flowtract.Verdict
 import Flowtract.Identity

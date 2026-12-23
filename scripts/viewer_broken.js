@@ -46,7 +46,7 @@
     /* An error in the module, at a change of the address. */
     step: async function () {
       await go(page(0)); await until(title(0), 'the first requirement'); ok($$('#main .cond').length > 0, 'no condition is drawn');
-      fail = true; await go(page(1)); gone('an error in a step'); fail = false; var n = steps;
+      fail = true; await go(page(1)); gone('an error in a step'); ok($('#app').textContent.indexOf('読み込み直す') >= 0, 'the way to show the page again is not said'); fail = false; var n = steps;
       await go(page(2)); gone('another address after the error'); document.body.click(); await wait(200); gone('a click after the error');
       ok(steps === n, 'the module is used again after an error');
     },
@@ -60,7 +60,7 @@
       await go(page(1)); Element.prototype.replaceWith = f; Node.prototype.appendChild = a; gone('an error in the middle of a change');
       await go(page(2)); gone('another address after it');
     },
-    start: async function () { await until(function () { return $('#app [role=alert]'); }, 'a message'); gone('an error at the start'); },
+    start: async function () { await until(function () { return $('#app [role=alert]'); }, 'a message'); gone('an error at the start'); ok($('#app').textContent.indexOf('読み込み直す') < 0, 'loading again is promised where nothing was ever shown'); },
     /* A part of the data that cannot be read: its place says so, and does not wait for ever. */
     part: async function () {
       await go(home() + '/d/' + encodeURIComponent(P.formal[0]));

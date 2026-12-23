@@ -24,6 +24,8 @@ structure PropOf where
   common : List String := []
   /-- The table normal execution is stated about. -/
   run : Option String := none
+  /-- The condition it belongs to. -/
+  condition : H := []
 
 def useWord : String → String
   | "needingOutsideConfirmation" => "外部で確認する前提"
@@ -93,7 +95,7 @@ def Ctx.propBlock (c : Ctx) (k name : String) (q : PropOf) : Node :=
             [warn [label c.P "none" "読み下しは示さない。", " ", el .span [J.s o.R.raw "why"] "diag" [.english]]]
           else [warn ["この命題には読み下しがありません。Lean の原文を見てください。"]])
       ++ c.premisesOf k q
-      ++ (match q.state, q.prop with | some _, some p => [c.propResult k q.result (J.s p "id")] | _, _ => [])
+      ++ (match q.state, q.prop with | some _, some p => [c.propResult k (el .span q.condition) q.result (J.s p "id")] | _, _ => [])
       ++ when (J.has o.R.raw "table" || J.has o.R.raw "fields") [c.fold (k ++ "/table") ["構造の表"] fun _ => [c.structTable k o]]
       ++ when (math && run.isNone) [c.fold (k ++ "/math") ["数式"] fun _ => wait do return [← c.formulaView (k ++ "/fm") d]]
       ++ [c.fold (k ++ "/lean") ["Lean の原文"] fun _ => wait do
@@ -150,7 +152,7 @@ def Ctx.pastView (c : Ctx) (r : Req) (ts sr : Json) : Node :=
             let i := J.n x "index" - 1
             el .tr [el .td [if J.has x "text" then J.s x "text" else J.s x "condition"], el .td (stWord (signOf x) (ofCond it i) true
               :: when (ps.length > 1) [el .ul (ps.map fun q => el .li [code (J.s q "id"), " ", stWord (signOf q) (ofProp it i (J.n q "position" - 1)) true]) "plain"])]) "st"]
-        ++ (counterexamples sr fun x => J.s x "requirement" == J.s it "id").map fun (x, i) => c.cxView s!"past/cx{i}" x sr i) "sm"]) "past"
+        ++ (counterexamples sr fun x => J.s x "requirement" == J.s it "id").map fun (x, i) => c.cxView s!"past/cx{i}" (jaInline sr (J.s x "condition")) x sr i) "sm"]) "past"
 
 /-! ## The page -/
 
@@ -195,7 +197,8 @@ def Ctx.propositions (c : Ctx) (r : Req) (i : Nat) (x : Json) (folded opened : B
       | some (_, name) =>
         let state := propStatus c.P r i j
         let q : PropOf := { prop := propOf x j, titled := many || folded, only := items.length == 1, result := sr, common := common
-                            state := state.map fun s => (s, ofProp it i j), run := if isCommon it then some (J.s it "target") else none }
+                            state := state.map fun s => (s, ofProp it i j), run := if isCommon it then some (J.s it "target") else none
+                            condition := tx (J.s x "title") }
         if !many && !folded then c.propBlock (propKey i j) name q
         else block (propKey i j) (c.isOpen (propKey i j) (opened && j == 0)) false
           ([el .span (wait do return [propTitle name (← c.decl name)]) "pt", " "] ++ match state with

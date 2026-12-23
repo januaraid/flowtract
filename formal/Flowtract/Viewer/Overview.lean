@@ -209,6 +209,17 @@ def premiseSay (P : Project) (rows : List PremiseRow) : String :=
 
 def projectTitle (P : Project) : String := let t := J.s (J.get P.cat "project") "title"; if t = "" then P.id else t
 
+/-- The contracts of external processing a project declares, where a verification target has no present result: the premises of a
+present result name the contracts themselves. -/
+def Ctx.declaredContracts (c : Ctx) : H :=
+  let s := J.get c.P.cat "contracts"
+  let xs := J.l s "contracts"
+  let title := el .h2 ["宣言した外部の処理の契約"] "" [.id "contracts"]
+  if J.has s "why" then [title, warn ["宣言した契約を読み取れませんでした。", tn (J.s s "why")]]
+  else when (!xs.isEmpty) [title,
+    el .p ["これらの処理を呼び出す検証対象の前提です。どの検証対象が呼び出すかは SQL で決まり、検証結果に示されます。実際の処理が契約を満たすことは、外部で確認します。"],
+    el .ul (xs.map fun x => el .li (code (calleeText (J.get x "callee")) :: "　" :: c.nameOr (J.s x "name") [termBtn (.decl (J.s x "name")) [J.s x "name"] "code"])) "plain"]
+
 def Ctx.projectPage (c : Ctx) : Node :=
   let P := c.P
   let pj := J.get P.cat "project"
@@ -239,6 +250,7 @@ def Ctx.projectPage (c : Ctx) : Node :=
         el .li (when (n.2 != "") [tn (n.2 ++ " ")] ++ code n.1 :: c.outputColumns n.1)) "plain"] "otr"]
     ++ when (!confirm.isEmpty) [el .h2 ["外部で確認する前提"] "" [.id "prem"], el .p [premiseSay P confirm], premiseTable confirm]
     ++ when (!unused.isEmpty) [el .h2 ["証明に使用されなかった前提"], el .p ["この前提が必要か、関連する要件に不足がないかを確認してください。"], premiseTable unused]
+    ++ when (names.isEmpty || names.any fun n => !isPresent P.targetStatus[n.1]?) c.declaredContracts
     ++ when (!goals.isEmpty) (el .h2 ["目的ツリー"] "" [.id "tree"] :: (if marks.isEmpty then [el .p []] else marks)
         ++ when (J.has status "goalsUnread") [warn [J.s (J.get status "goalsUnread") "textJa"]]
         ++ (J.l status "targets").flatMap (fun t => when (isPresent (some t) && J.s t "normalExecution" != "proved") (normalNote P (J.s t "target")))

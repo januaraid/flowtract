@@ -29,6 +29,8 @@ Cases (project identifier: what it shows):
   shop             the dataform fixture itself (no copy): proved, one condition without a proposition
   shop-dbt         the dbt fixture with an identifier of its own: the same requirements through dbt
   shop-cx          the committed counterexample of the fixture (Shop.CounterexampleTest): a confirmed counterexample
+  shop-cx-moved    shop-cx with a condition inserted before the violated one after the result was saved: the result still
+                   corresponds, and the violated condition is no longer at the position the result recorded
   shop-runerror    `amount_cents + 1` in the SQL: a counterexample to normal execution with its cause
   shop-premises    an assumption stated for R-01 that no proof uses: an assumption unused in this run's proofs
   shop-common      a common assumption no proof uses, and an assumption of R-01 its proof uses (Shop.CommonReview)
@@ -63,6 +65,7 @@ CASES = {
     "shop": ("dataform", None, None, None, "dataform", "dataform"),
     "shop-dbt": ("dbt", "shop-dbt", "ショップの検証例（dbt）", None, "dbt", "dbt"),
     "shop-cx": ("dataform", "shop-cx", "ショップの検証例：確認された反例", "Shop.CounterexampleTest", "counterexample", "dataform"),
+    "shop-cx-moved": ("dataform", "shop-cx-moved", "ショップの検証例：反例を保存した後に条件が増えた", "Shop.CounterexampleTest", "counterexample", "dataform"),
     "shop-runerror": ("dataform", "shop-runerror", "ショップの検証例：正常実行の反例", None, "runerror", "runerror"),
     "shop-premises": ("dataform", "shop-premises", "ショップの検証例：どの証明も使わなかった前提", "Shop.PremiseReview", "premises", "dataform"),
     "shop-common": ("dataform", "shop-common", "ショップの検証例：共通の前提と、証明が使った前提", "Shop.CommonReview", "common", "dataform"),
@@ -80,6 +83,7 @@ CONFIG = {"shop-replies": "review_replies.toml"}
 ABOUT = {
     "shop-dbt": "dbt でコンパイルした同じ要件体系で、保存した検証結果は現在の検証対象と一致する。架空のショップで、実在のデータや業務は無い。",
     "shop-cx": "保存した検証結果は現在の検証対象と一致し、わざと満たされない命題 X-01 に確認された反例がある（X-02 は前提を明示した命題）。架空のショップで、実在のデータや業務は無い。",
+    "shop-cx-moved": "shop-cx の検証結果を保存した後に、反例のある条件の前へ、形式命題の無い条件を 1 件加えた例で、検証結果は現在の検証対象と一致する。架空のショップで、実在のデータや業務は無い。",
     "shop-runerror": "SQL の金額を amount_cents + 1 にした例で、保存した検証結果は一致し、正常実行に原因つきの反例がある。架空のショップで、実在のデータや業務は無い。",
     "shop-premises": "R-01 に、どの証明も使わない前提を明示した例で、保存した検証結果は一致する。架空のショップで、実在のデータや業務は無い。",
     "shop-common": "要件体系の共通の前提（注文のテーブルが在る）をどの証明も使わず、R-01 の命題だけの前提（金額が 0 の注文は無い）を R-01 の証明が使った例で、保存した検証結果は一致する。架空のショップで、実在のデータや業務は無い。",
@@ -90,6 +94,11 @@ ABOUT = {
     "shop-contracts": "機械学習の関数 ML.PREDICT を呼ぶ最終テーブルの例で、証明は、作成者が宣言した契約（入力の 1 行に結果が 1 行あり、失敗しない）のもとで成り立つ。架空のショップで、実在のデータや業務は無い。モデルは存在せず、契約が実際の関数に合うことは確かめていない。",
     "shop-replies": "文章を生成する関数 ML.GENERATE_TEXT を呼ぶ最終テーブルの例で、契約が許す答えを仮定した 2 つの反例（返信が NULL になる、呼び出しが失敗する）がある。架空のショップで、実在のデータや業務は無い。モデルは存在せず、契約が実際の関数に合うことは確かめていない。",
 }
+# texts of a copied source that are replaced: (the text of the fixture, the text of the copy)
+EDITS = {"shop-cx-moved": {"Shop/CounterexampleTest/Requirements.lean": [
+    ('              [ { text := "どの行も、金額が 100 以上の整数である。"',
+     '              [ { text := "少額の注文は、この表に入れない（検証結果を保存した後に加えた条件）。"\n                  propositions := [] },\n'
+     '                { text := "どの行も、金額が 100 以上の整数である。"')]}}
 # lines added to the [catalog] table of a project (the module of the purposes, Shop.Tree, is imported by the root module of the
 # catalog only and is not in [verify] specification: `docs --results` counts the requirements below the goals of the tree the
 # catalog shows, wherever its module is named)
@@ -118,10 +127,9 @@ SAMPLES = {
     "sample-contracts": ("contracts", "【表示確認用の人工データ】外部の処理の契約に頼る結果",
                          "実際の検証結果ではない。本物の保存結果に、外部の処理の契約、実行環境の容量についての前提、仮定した外部の処理の答え、入れ子の型を手で書き加えた、画面の確認のための人工のデータ。架空のショップで、実在のデータや業務は無い。"),
 }
-# A difference with changed premises, output columns and input schemas, which the other comparisons do not have. The data is
-# what the generator gives for two fictional projects: shop-common, and a copy of it in which these texts are the older ones.
-COMPARED = ("sample-difference", "【表示確認用の人工データ】前提と列が変わった差分",
-            "画面の確認のために、架空の仕様と、その前提・出力の列・スキーマ・条件を手で書き換えた写しとを比べた差分。検証結果は無い。架空のショップで、実在のデータや業務は無い。")
+# Differences with changed premises, output columns, input schemas and contracts, which the other comparisons do not have. The
+# data is what the generator gives for two fictional projects: a review project, and a copy of it in which texts are the older
+# ones: (origin, title, about, the older texts, root modules written anew, what is built). See `compared`.
 OLDER = {
     "Shop/CommonReview/Requirements.lean": [
         ("commonAssumptions := [``Shop.CommonReview.ordersPresent]", "commonAssumptions := []"),
@@ -131,6 +139,21 @@ OLDER = {
         ("              [ { text := \"どの行も、取消でなく", "              [ { text := \"取消の理由は、集計に使わない。\", propositions := [] },\n                { text := \"どの行も、取消でなく")],
     "Shop/Requirements.lean": [("\"customer_id\"", "\"client_id\"")],
     "Shop/Inputs.lean": [("name := \"country\"", "name := \"region\"")],
+}
+COMPARED = {
+    "sample-difference": ("shop-common", "【表示確認用の人工データ】前提と列が変わった差分",
+                          "画面の確認のために、架空の仕様と、その前提・出力の列・スキーマ・条件を手で書き換えた写しとを比べた差分。検証結果は無い。架空のショップで、実在のデータや業務は無い。",
+                          OLDER, {"Shop.lean": "import Shop.Inputs\nimport Shop.CommonReview.Requirements\nimport Shop.Words\n"},
+                          ["Shop", "Shop.CommonReview.Requirements"]),
+    # the requirements are the same on both sides: the only difference is what the project assumes of external processing
+    "sample-contract-difference": ("shop-contracts", "【表示確認用の人工データ】外部の処理の契約だけが変わった差分",
+                                   "画面の確認のために、架空の仕様と、外部の処理の契約だけを手で書き換えた写しとを比べた差分（1 件は強くなり、1 件は加わり、1 件は無くなった）。検証結果は無い。架空のショップで、実在のデータや業務は無い。",
+                                   {"Contracts/Inputs.lean": [
+                                       ("  rows := { min := 1, max := some 1 }\n  fails := Clause.never\n", "  rows := { min := 1, max := some 1 }\n"),
+                                       ("def replyWriter : Contract where", "def draftWriter : Contract where"),
+                                       ("[churnPrediction, textEmbedding, replyWriter]", "[churnPrediction, textEmbedding, draftWriter]")]},
+                                   {"Contracts.lean": "import Contracts.Inputs\nimport Contracts.ChurnScores.Requirements\n"},
+                                   ["Contracts", "Contracts.ChurnScores.Requirements"]),
 }
 ARTIFICIAL = "【表示確認用の人工データ。実際の実行の結果ではない】"
 # which project's result each saved result is made from
@@ -161,6 +184,15 @@ def toml_edit(text, ident, title, ns):
     return "\n".join(out)
 
 
+def edit(file, texts):
+    text = file.read_text(encoding="utf-8")
+    for old, new in texts:
+        if text.count(old) != 1:
+            sys.exit(f"review_projects.py: {file.name} has {text.count(old)} places with: {old}")
+        text = text.replace(old, new)
+    file.write_text(text, encoding="utf-8", newline="\n")
+
+
 def make(out):
     out = Path(out).resolve()
     if len(out.relative_to(REPO).parts) != 3:
@@ -186,6 +218,8 @@ def make(out):
                     t = d / f.relative_to(over)
                     t.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(f, t)
+        for file, texts in EDITS.get(name, {}).items():
+            edit(d / file, texts)
     graph = json.loads((REAL / "dataform" / "compile.json").read_text(encoding="utf-8"))
     for t in graph["tables"]:
         if t["target"]["name"] == "valid_orders":
@@ -313,40 +347,37 @@ def contracted(cat, sr):
 
 
 def compared(out, projects, dev, model):
-    """The catalog of COMPARED: `catalog` run on a copy of shop-common and on its older form."""
-    name, title, about = COMPARED
-    now, old = Path(projects) / name, Path(projects) / (name + "-baseline")
-    for d in (now, old):
-        if d.exists():
-            shutil.rmtree(d)
-        shutil.copytree(Path(projects) / "shop-common", d)
-    toml = now / "flowtract.toml"
-    lines = [f'title = "{title}"' if x.startswith("title = ") else f'about = "{about}"' if x.startswith("about = ") else f'id = "{name}"' if x.startswith("id = ") else x
-             for x in toml.read_text(encoding="utf-8").split("\n")]
-    toml.write_text("\n".join(lines), encoding="utf-8", newline="\n")
-    for file, texts in OLDER.items():
-        text = (old / file).read_text(encoding="utf-8")
-        for new, older in texts:
-            if text.count(new) != 1:
-                sys.exit(f"review_projects.py: {file} has {text.count(new)} places with: {new}")
-            text = text.replace(new, older)
-        (old / file).write_text(text, encoding="utf-8", newline="\n")
-    # only what states the requirements: the proofs of the copy speak about the newer form. The root module names them, so
-    # the older copy gets one without them
-    (old / "Shop.lean").write_text("import Shop.Inputs\nimport Shop.CommonReview.Requirements\nimport Shop.Words\n", encoding="utf-8", newline="\n")
-    for d in (now, old):
-        subprocess.run(["lake", "build", "Shop", "Shop.CommonReview.Requirements"], cwd=d, check=True, stdout=subprocess.DEVNULL)
-    target = Path(out) / name
-    if target.exists():
-        shutil.rmtree(target)
-    p = subprocess.run([dev, "catalog", "--generator", model, "--requirements", str(now), "--baseline", str(old), "--baseline-revision", "older", "--out", str(target)],
-                       capture_output=True)
-    if p.returncode != 0:
-        sys.exit(f"the catalog of {name} ended with {p.returncode}: {p.stdout.decode('utf-8', 'replace')[-600:]}")
-    cat = json.loads((target / "catalog.json").read_text(encoding="utf-8"))
-    cat["project"]["displaySample"] = True
-    (target / "catalog.json").write_text(as_data(cat), encoding="utf-8", newline="\n")
-    print(name, "compared")
+    """The catalogs of COMPARED: `catalog` run on a copy of a review project and on its older form."""
+    for name, (origin, title, about, older, roots, wanted) in COMPARED.items():
+        now, old = Path(projects) / name, Path(projects) / (name + "-baseline")
+        for d in (now, old):
+            if d.exists():
+                shutil.rmtree(d)
+            shutil.copytree(Path(projects) / origin, d)
+        toml = now / "flowtract.toml"
+        lines = [f'title = "{title}"' if x.startswith("title = ") else f'about = "{about}"' if x.startswith("about = ") else f'id = "{name}"' if x.startswith("id = ") else x
+                 for x in toml.read_text(encoding="utf-8").split("\n")]
+        toml.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+        for file, texts in older.items():
+            edit(old / file, texts)
+        # only what states the requirements: the proofs of the copy speak about the newer form. The root module names them, so
+        # a copy that would not compile with them gets one without them
+        for file, text in roots.items():
+            for d in ((now, old) if origin == "shop-contracts" else (old,)):
+                (d / file).write_text(text, encoding="utf-8", newline="\n")
+        for d in (now, old):
+            subprocess.run(["lake", "build", *wanted], cwd=d, check=True, stdout=subprocess.DEVNULL)
+        target = Path(out) / name
+        if target.exists():
+            shutil.rmtree(target)
+        p = subprocess.run([dev, "catalog", "--generator", model, "--requirements", str(now), "--baseline", str(old), "--baseline-revision", "older", "--out", str(target)],
+                           capture_output=True)
+        if p.returncode != 0:
+            sys.exit(f"the catalog of {name} ended with {p.returncode}: {p.stdout.decode('utf-8', 'replace')[-600:]}")
+        cat = json.loads((target / "catalog.json").read_text(encoding="utf-8"))
+        cat["project"]["displaySample"] = True
+        (target / "catalog.json").write_text(as_data(cat), encoding="utf-8", newline="\n")
+        print(name, "compared")
 
 
 def unsure(cat, target):

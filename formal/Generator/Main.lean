@@ -325,6 +325,7 @@ def substanceJ : Substance → String
   | .conditionAdded => q "conditionAdded" | .formalized => q "formalized" | .supporting => q "supporting"
   | .outputColumns => q "outputColumns" | .inputSchemas => q "inputSchemas"
   | .outputColumnsUnread => q "outputColumnsUnread" | .inputSchemasUnread => q "inputSchemasUnread"
+  | .externalContracts => q "externalContracts" | .externalContractsUnread => q "externalContractsUnread"
 
 def reviewGroupJ : ReviewGroup → String
   | .guarantee => q "guarantee" | .unconfirmed => q "unconfirmed" | .affected => q "affected" | .text => q "text"
@@ -506,6 +507,23 @@ def schemasJ (tablesOf : List (String × Option (List String))) (s : Flowtract.S
           obj [("name", q n), ("change", side (!o.isEmpty) (!w.isEmpty)),
             ("old", arr (o.map column)), ("new", arr (w.map column))]))]))]
 
+def calleeJ (c : Flowtract.DeclaredContracts.Entry) : String := obj [("function", q c.function), ("model", opt q c.model)]
+
+/-- The contracts of external processing a project declares, or why they could not be read. -/
+def contractsJ : Flowtract.DeclaredContracts.Declared → String
+  | .none => "null"
+  | .unread w => obj [("why", q w), ("contracts", arr [])]
+  | .contracts cs => obj [("why", "null"), ("contracts", arr (cs.map fun c => obj [("name", q c.name), ("callee", calleeJ c)]))]
+
+/-- How the declared contracts differ (`Flowtract.DeclaredContracts.compare`). -/
+def contractChangesJ (c : Flowtract.DeclaredContracts.Comparison) : String :=
+  let warn := ("premiseChanged", bool c.premiseChanged)
+  match c with
+  | .notCompared o n => obj [("compared", bool false), warn, ("oldWhy", opt q o), ("newWhy", opt q n), ("contracts", arr [])]
+  | .compared cs => obj [("compared", bool true), warn, ("contracts", arr (cs.map fun d => obj [("name", q d.name),
+      ("change", q (if d.old.isEmpty then "added" else if d.new.isEmpty then "removed" else "changed")),
+      ("old", opt calleeJ d.old.head?), ("new", opt calleeJ d.new.head?)]))]
+
 def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String :=
   let old := cmp.old
   let newT := nameTable x
@@ -588,11 +606,12 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
         ("conditionsRearranged", bool (conditionsRearranged o n))])),
     ("impacts", arr (d.impacts.map impactJ)),
     -- every requirement of both sets with a difference, once, with the group it is looked at for and what bears on its guarantee
-    ("review", arr ((reviewList (projectOf old) (projectOf x) old.schemas x.schemas d).map fun e =>
+    ("review", arr ((reviewList (projectOf old) (projectOf x) old.schemas x.schemas old.contracts x.contracts d).map fun e =>
       obj [("key", keyJ e.new), ("group", reviewGroupJ e.group), ("substance", arr (e.changes.map substanceJ))])),
     ("premiseTables", strs ((disp.schemas.map (·.premiseTables)).getD [])),
     ("premiseDeclarations", strs ((dc.changed ++ dc.added ++ dc.removed).filter premiseNames.contains)),
     ("schemas", opt (schemasJ cmp.tables) disp.schemas),
+    ("contracts", opt contractChangesJ disp.contracts),
     ("goals", goalsJ (goalDelta old.goals x.goals)),
     -- stated output columns that cannot be compared, with the reason on each side; they are in no list of differences
     ("outputColumnsUnread", arr ((x.targets.map (·.name)).eraseDups.filterMap fun t =>
@@ -779,6 +798,9 @@ structure Args where
   inputSchemas : Option Name := none
   /-- The constant the baseline itself names for them (`--baseline-input-schemas`). -/
   baselineInputSchemas : Option Name := none
+  /-- The constant of the declared contracts of external processing (`--input-contracts`). -/
+  inputContracts : Option Name := none
+  baselineInputContracts : Option Name := none
   paths : List String := []
   /-- The same for the baseline (`--baseline-path`). -/
   baselinePaths : List String := []
@@ -808,6 +830,8 @@ def parseArgs : List String → Args → Except String Args
   | "--baseline-src" :: v :: r, a => parseArgs r { a with baselineSrc := some v }
   | "--input-schemas" :: v :: r, a => parseArgs r { a with inputSchemas := some v.toName }
   | "--baseline-input-schemas" :: v :: r, a => parseArgs r { a with baselineInputSchemas := some v.toName }
+  | "--input-contracts" :: v :: r, a => parseArgs r { a with inputContracts := some v.toName }
+  | "--baseline-input-contracts" :: v :: r, a => parseArgs r { a with baselineInputContracts := some v.toName }
   | "--schemas" :: v :: r, a => parseArgs r { a with schemas := some v.toName }
   | "--contracts" :: v :: r, a => parseArgs r { a with contracts := some v.toName }
   | "--path" :: v :: r, a => parseArgs r { a with paths := a.paths ++ [v] }
@@ -873,6 +897,17 @@ def written (x : Extraction) (names : Std.HashMap String Name) (only : String �
     if (!c.external || (stated && c.entry.name == goal)) && c.parent.isNone && only c.entry.name then
       names[c.entry.name]?.map (c.entry.name, ·)
     else none
+
+/-- The contracts the named constant declares, each by the name of its own constant; with the reason where they cannot be
+read. The catalog is whole without them. -/
+def declaredContracts (env : Environment) (sysroot : System.FilePath) : Option Name → IO Flowtract.DeclaredContracts.Declared
+  | none => return .none
+  | some c => do
+    let dist ← Verifier.Kernel.distRootsOf env (← getLibDir sysroot)
+    let own : Name → Bool := fun n => (Verifier.Kernel.moduleOf env n).all fun m => !dist.contains m.getRoot
+    match ← try Contracts.read env own c catch e => pure (.error (toString e)) with
+    | .error e => return .unread e
+    | .ok ds => return .contracts ((Contracts.names env c).zip ds |>.map fun (n, d) => ⟨n.toString, d.callee.fn, d.callee.model, d.digest⟩)
 
 /-- The directories in which the compiled modules of the formal package are looked for in
 the mode `--schemas`, and the modules of required packages otherwise: the ones given with `--path`, then the library directory next to
@@ -990,7 +1025,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
                            systemsOf := Structured.systemsOf env, srcRoot := bs, libRoot := bl }
         catch e => IO.eprintln s!"baseline: {e}"; return 3
       match extracted with
-      | (.ok x, names) => pure (some (env, ← withColumns env x, names))
+      | (.ok x, names) => pure (some (env, { ← withColumns env x with contracts := ← declaredContracts env sysroot a.baselineInputContracts }, names))
       | (.error e, _) => IO.eprintln s!"baseline: {e}"; return 3
     | _, _ => pure none
   let env ← try load sysroot lib (a.roots ++ a.imports) paths catch e => IO.eprintln s!"{e}"; return 3
@@ -1001,7 +1036,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
                        systemsOf := Structured.systemsOf env, srcRoot := src, libRoot := lib }
     catch e => IO.eprintln s!"{e}"; return 3
   let (x, names) ← match extracted with
-    | (.ok x, names) => pure (← withColumns env x, names)
+    | (.ok x, names) => pure ({ ← withColumns env x with contracts := ← declaredContracts env sysroot a.inputContracts }, names)
     | (.error e, _) => IO.eprintln e; return 3
   let t2 ← IO.monoMsNow
   let d := display a.limit x (baseline.map (·.2.1))
@@ -1052,7 +1087,7 @@ unsafe def run (argv : List String) : IO UInt32 := do
         h.flush
       else IO.FS.withFile out .write fun h => write (.ofHandle h)
     to fun h =>
-      displayJ h x d cmp printedOf readingOf viewsOf [("readings", vocabulary), ("premises", rd.premises), ("schemas", rd.schemas), ("runs", rd.runs),
+      displayJ h x d cmp printedOf readingOf viewsOf [("readings", vocabulary), ("premises", rd.premises), ("schemas", rd.schemas), ("contracts", contractsJ x.contracts), ("runs", rd.runs),
         ("quality", Flowtract.Reading.Quality.json quality), ("qualityText", q (Flowtract.Reading.Quality.text quality)), ("lean", q Lean.versionString), ("roots", strs (a.roots.map (·.toString))),
         ("limit", toString a.limit), ("compared", bool baseline.isSome),
         ("symbols", Math.rulesJ), ("supportedFunctions", Flowtract.Translate.renderJson (Flowtract.Translate.supportedFunctionsJson (Flowtract.GoogleSql.Tree.supportTable ())))]

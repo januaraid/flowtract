@@ -158,6 +158,8 @@ structure Extraction where
   unread : List Unread := []
   /-- The declared schemas of the external input tables. -/
   schemas : Schema.Declared := .none
+  /-- The declared contracts of external processing. -/
+  contracts : DeclaredContracts.Declared := .none
   deriving DecidableEq, Repr
 
 /-! ## The project -/
@@ -803,6 +805,8 @@ structure Display where
   itemDelta : Option ItemDelta
   /-- How the declared input schemas differ, if a second extraction was given. -/
   schemas : Option Schema.Comparison := none
+  /-- How the declared contracts of external processing differ, if a second extraction was given. -/
+  contracts : Option DeclaredContracts.Comparison := none
   /-- For every changed declaration, what differs, if a second extraction was given. -/
   declKinds : List (String × List DeclChange)
   deriving DecidableEq, Repr
@@ -831,6 +835,7 @@ def display (limit : Nat) (x : Extraction) (baseline : Option Extraction) : Disp
     itemDelta := baseline.map fun b =>
       requirementDelta (projectOf b).general (projectOf x).general
     schemas := baseline.map fun b => Schema.compare b.schemas x.schemas
+    contracts := baseline.map fun b => DeclaredContracts.compare b.contracts x.contracts
     declKinds := (baseline.map fun b => x.decls.filterMap fun c =>
       match b.find c.entry.name with
       | some o => if o.digest != c.digest then some (c.entry.name, declChangeKinds o.entry c.entry ++
@@ -969,15 +974,16 @@ theorem display_statements (limit : Nat) (x : Extraction) (b : Option Extraction
 theorem display_comparison (limit : Nat) (x old : Extraction) :
     ((display limit x none).itemDelta = none ∧ (display limit x none).catalog.diff = none ∧
       (display limit x none).declChanges = none ∧ (display limit x none).declKinds = [] ∧
-      (display limit x none).textChanges = [] ∧ (display limit x none).schemas = none) ∧
+      (display limit x none).textChanges = [] ∧ (display limit x none).schemas = none ∧ (display limit x none).contracts = none) ∧
     ((display limit x (some old)).itemDelta =
         some (requirementDelta (projectOf old).general (projectOf x).general) ∧
       (display limit x (some old)).catalog.diff = some (diff limit (projectOf old) (projectOf x)) ∧
-      (display limit x (some old)).schemas = some (Schema.compare old.schemas x.schemas)) ∧
+      (display limit x (some old)).schemas = some (Schema.compare old.schemas x.schemas) ∧
+      (display limit x (some old)).contracts = some (DeclaredContracts.compare old.contracts x.contracts)) ∧
     (display limit x (some old)).catalog.general = (display limit x none).catalog.general ∧
     (display limit x (some old)).modules = (display limit x none).modules ∧
     (display limit x (some old)).unplaced = (display limit x none).unplaced :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, rfl, rfl, rfl⟩
+  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩
 
 /-- 題名: 両方の集合にある要件は、ほかに何が変わっていても、挙げる文と前提が古い方でも新しい方でもすべて読み取れているか、「影響未確認」に挙がるかのどちらかである
 

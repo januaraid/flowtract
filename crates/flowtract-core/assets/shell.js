@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   var MATH = 'http://www.w3.org/1998/Math/MathML', enc = new TextEncoder(), dec = new TextDecoder();
-  var root = document.getElementById('app'), parts = new Map(), X, held = null, pointer = null, timer = 0, busy = false, due = [];
+  var root = document.getElementById('app'), parts = new Map(), X, held = null, pointer = null, timer = 0, busy = false, due = [], drawn = false;
   document.querySelectorAll('script[data-part]').forEach(function (e) { parts.set(e.getAttribute('data-part'), e); });
 
   /* ----- the parts of the page ----- */
@@ -82,13 +82,14 @@
   };
 
   /* An error in the module, or while its answer is put into the page: what is on the screen may be wrong, and the state of the
-   * module is lost. Nothing of the page stays, and the module is not used again. */
+   * module is lost. Nothing of the page stays, and the module is not used again. Loading the page again starts the same file
+   * in the same browser: it can only help where the page had been shown. */
   function stop(e) {
     X = null; due = []; held = null; clearTimeout(timer);
     document.body.className = ''; document.title = 'Flowtract';
     var p = document.createElement('p');
     p.className = 'warn'; p.setAttribute('role', 'alert');
-    p.textContent = 'エラーのため、このページの表示を終了した。ページを読み込み直すと、もう一度表示できる。（' + String(e && e.message || e) + '）';
+    p.textContent = 'エラーのため、このページの表示を終了した。' + (drawn ? 'ページを読み込み直すと、もう一度表示できることがある。' : 'このページは一度も表示できていない。ファイルが壊れているか、このブラウザでは動かせない可能性がある。') + '（' + String(e && e.message || e) + '）';
     root.replaceChildren(p);
   }
   /* One message to the module, and its answer. */
@@ -116,7 +117,7 @@
     due.push([m, bytes, event]);
     if (busy) return;
     busy = true;
-    try { while (due.length) { var n = due.shift(); if (n[0].on) { n[0].at = way(n[0].on); delete n[0].on; } turn(n[0], n[1], n[2]); } } catch (e) { stop(e); }
+    try { while (due.length) { var n = due.shift(); if (n[0].on) { n[0].at = way(n[0].on); delete n[0].on; } turn(n[0], n[1], n[2]); drawn = true; } } catch (e) { stop(e); }
     busy = false;
   }
 
