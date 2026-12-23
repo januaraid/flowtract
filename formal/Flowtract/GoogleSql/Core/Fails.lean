@@ -222,17 +222,27 @@ def Rel.ownLost (w : World) (db : Database) (ch : Choice) (s : Site) (out : Cell
   | .table f consts _ => Den.extErrs (tableRun w f consts ch s 0 rows)
   | _ => []
 
+/-- 意味: 集計の演算で、ある式が値を持たない行があるときにも言える、集計そのものの失敗の原因のエラー。どの行でもグループの鍵が値を持ち、
+そのグループのどの行でもその集計の引数が値を持つのに、集計（合計など）が結果を持たないもの。 -/
+def Rel.aggLost (w : World) (ch : Choice) (s : Site) (out : Cells) (rows : List Row) : Rel → List Err
+  | .agg keys aggs _ => if rows.all (rowOk (exprsOf w.env out keys)) then
+      (Den.keptGroups (exprsOf w.env out keys) rows).zipIdx.flatMap fun x =>
+        EDen.lost (Den.AggSpec.kept ((aggSpec w aggs ch s out).filter fun a => x.1.2.all (rowOk a.1)) x.2 x.1.2)
+    else []
+  | _ => []
+
 /-- The expressions `es` without a value on the rows. -/
 def exprFails (path : List Nat) (env : Env) (out : Cells) (es : List Expr) (rows : List Row) : List Cause :=
   rows.flatMap fun r => es.zipIdx.flatMap fun e => (e.1.fails env out r.full).map fun x => ⟨path, some e.2, x.1, r.full, x.2⟩
 
-/-- 意味: 1 つの演算が結果を持たない原因。入力 `rows` が「なし」なら、原因はこの演算より前にあるので、空。 -/
+/-- 意味: 1 つの演算が結果を持たない原因。入力 `rows` が「なし」なら、原因はこの演算より前にあるので、空。値を持たない式があるときは、
+それに加えて、引数がすべて値を持つ集計の失敗（`Rel.aggLost`）を挙げる。 -/
 def Rel.failsHere (w : World) (db : Database) (ch : Choice) (s : Site) (out : Cells) (path : List Nat) (q : Rel) : List Cause :=
   match q.inputRows w db ch s out with
   | none => []
   | some rows => match exprFails path w.env out q.exprs rows with
     | [] => (firsts (q.ownLost w db ch s out rows)).map fun e => ⟨path, none, [], [], e⟩
-    | xs => xs
+    | xs => xs ++ (firsts (q.aggLost w ch s out rows)).map fun e => ⟨path, none, [], [], e⟩
 
 /-- **Why the evaluation as written of a query has no result.**
 
@@ -291,7 +301,7 @@ theorem failsHere_nil {ch : Choice} {s : Site} {o : Row} {path : List Nat} {q : 
   rw [← exprFails_nil (path := path)]
   split
   · rename_i h1; simp [h1, firsts_nil]
-  · rename_i h1; exact ⟨fun h => absurd h h1, fun h => absurd h.1 h1⟩
+  · rename_i h1; exact ⟨fun h => absurd (List.append_eq_nil_iff.1 h).1 h1, fun h => absurd h.1 h1⟩
 
 theorem EDen.lost_nil {ds : List EDen} (hg : ∀ d ∈ ds, d.Good) : EDen.lost ds = [] ↔ ds.all (·.ok) = true := by
   simp only [EDen.lost, List.flatMap_eq_nil_iff, List.mem_filter, Bool.not_eq_true', and_imp, List.all_eq_true]
@@ -299,6 +309,18 @@ theorem EDen.lost_nil {ds : List EDen} (hg : ∀ d ∈ ds, d.Good) : EDen.lost d
   cases hk : d.ok with
   | true => rfl
   | false => exact absurd (hg d hd (h hk)) (by simp [hk])
+
+/-- **An aggregate listed beside a failing expression has itself no result**: the keys have a value on every row, its
+arguments have one on every row of the group, and the error is one of its own evaluation. -/
+theorem aggLost_of {ch : Choice} {s : Site} {out : Cells} {rows : List Row} {keys : List Expr} {aggs : List AggCall} {q : Rel}
+    {e : Err} (h : e ∈ (Rel.agg keys aggs q).aggLost w ch s out rows) : rows.all (rowOk (exprsOf w.env out keys)) = true ∧
+      ∃ g i, (g, i) ∈ (Den.keptGroups (exprsOf w.env out keys) rows).zipIdx ∧ ∃ a ∈ aggSpec w aggs ch s out,
+        g.2.all (rowOk a.1) = true ∧ (a.2 i (g.2.map (rowOf a.1))).ok = false ∧ e ∈ (a.2 i (g.2.map (rowOf a.1))).errs := by
+  by_cases hk : rows.all (rowOk (exprsOf w.env out keys)) = true
+  · simp only [Rel.aggLost, hk, ↓reduceIte, List.mem_flatMap, EDen.lost, Den.AggSpec.kept, List.mem_filter, List.mem_map] at h
+    obtain ⟨⟨g, i⟩, hg, d, ⟨⟨a, ⟨ha, hr⟩, rfl⟩, hd⟩, he⟩ := h
+    exact ⟨hk, g, i, hg, a, ha, hr, by simpa using hd, he⟩
+  · simp only [Rel.aggLost, hk, Bool.false_eq_true, ↓reduceIte, List.not_mem_nil] at h
 
 theorem inputRows_ofDen {d : Den} {rows : List Row} (h : Rel.inputRows.ofDen d = some rows) : d.ok = true ∧ d.rows = rows := by
   unfold Rel.inputRows.ofDen at h
@@ -512,7 +534,10 @@ theorem failsHere_at {q : Rel} {ch : Choice} {s : Site} {out : Cells} {rev : Lis
   · rename_i rows hrows
     split at hc
     · obtain ⟨e, -, rfl⟩ := List.mem_map.1 hc; cases hi
-    · simp only [exprFails, List.mem_flatMap, List.mem_map] at hc
+    · rcases List.mem_append.1 hc with hc | hc
+      rotate_left
+      · obtain ⟨e, -, rfl⟩ := List.mem_map.1 hc; cases hi
+      simp only [exprFails, List.mem_flatMap, List.mem_map] at hc
       obtain ⟨r, hr, ⟨e, k⟩, he, x, hx, rfl⟩ := hc
       cases hi
       exact ⟨[], q, e, by simp, rfl, List.mem_zipIdx_iff_getElem?.1 he, hx, ⟨ch, s, rows, hrows, r, hr, rfl⟩,
@@ -720,6 +745,10 @@ theorem nodeFailures_at : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step)
     · obtain ⟨e, h⟩ := answerFailures_at c hc
       exact ⟨by simp [e], _, db, by unfold writtenPlan.go; rw [ite_eq_left e.symm], e.symm ▸ h, fun _ _ => rfl⟩
 
+/-- 意味: 行 `c` の上で式 `e` を評価するとき、位置 `sub` の部分式がエラー `err` を起こしうること。 -/
+def _root_.Flowtract.GoogleSql.Core.Expr.Raises (env : Env) (out c : Cells) (e : Expr) (sub : List Nat) (err : Err) : Prop :=
+  (sub, err) ∈ e.raised env out c
+
 /-- 題名: 書かれたとおりの実行の失敗の原因として挙げた式は、その演算が書かれた順の評価で読む行の上で、値を持たず、挙げたエラーを起こす
 
 **A listed failure is an expression of the query as written that has no value on a row its operator reads in the written
@@ -737,7 +766,7 @@ row is one of that table; for a table no node writes, one of the input.
 theorem failures_place (E : RunWorld) (nodes : Closure) (target : String) (st : Nat → Step) (db : Database)
     (hd : (nodes.map (·.1)).Nodup) : ∀ c ∈ failures E nodes target st db, c.at_.expr ≠ none →
     ∃ (op : Rel) (e : Expr) (db' : Database), placeIn (writtenPlan nodes c.node) c.at_ = some (op, e) ∧
-      (c.at_.sub, c.at_.err) ∈ e.raised (E.day c.node) [] c.at_.row ∧ (e.eval (E.day c.node) [] c.at_.row).ok = false ∧
+      Expr.Raises (E.day c.node) [] c.at_.row e c.at_.sub c.at_.err ∧ (e.eval (E.day c.node) [] c.at_.row).ok = false ∧
       (∃ ch s rows, op.inputRows (E.at c.node) db' ch s [] = some rows ∧ ∃ r ∈ rows, c.at_.row = r.full) ∧
       (∀ n, op.source = some n → ∃ t, db' n = some t ∧ ∃ r ∈ t, c.at_.row = r.full) ∧
       ∀ n, n ∉ nodes.map (·.1) → db' n = db n := by
