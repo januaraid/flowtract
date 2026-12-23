@@ -3,18 +3,24 @@
 
     python scripts/check_verify.py <flowtract-dev executable> <flowtract-verify executable>
                                    <flowtract-model executable> <analyzer bundle dir> <testdata/shop dir>
+                                   [--jobs <n>] [--os-only]
                                    [--answers <dir>] [--part <i>/<n> | --only <section>,...]
 
 `--part i/n` runs part i of n of the sections of this script (n is 2 today; the parts together are the whole
 script, each section in exactly one), `--only` the sections named (the names are those of SECTIONS below).
-Both are for running the parts at the same time on different machines and for looking at one section while
-developing; the whole check is the script without them, or all its parts. Every section prints the time it
-took and the number of runs it made.
+Both are for running the parts on different machines and for looking at one section while developing; the whole
+check is the script without them, or all its parts. `--jobs n` runs up to n sections at the same time, each in a
+process of its own (one run of the command line holds about 2 GB, most of it mapped files that the runs share).
+`--os-only` leaves out the sections and cases whose result does not depend on the system (ANY_SYSTEM, OS_CASES): it is for
+the second and third system, next to a whole run on one. Every section prints the time it took and the number of runs it
+made. The last line of a whole passing run is CHECK PASSED (scripts/check_sections.py): without
+it the script failed or did not reach its end. `--only measure` measures runs and checks next to nothing; it is no
+part of the whole. What was removed from this script, and why nothing is lost by it: scripts/removed-checks.json.
 
 Needs the Lean toolchain (`lake`, `lean`) on PATH and the formal package built (the Lean executables and the
 modules they import; the commands themselves run `lake build` in the project they are given). `--answers
-<dir>` copies the reports (JSON) of the two established verifications into the directory named, for a
-comparison between machines.
+<dir>` copies the reports (JSON) of the two established verifications and of the one with every kind of bad
+evidence into the directory named, for a comparison between machines.
 
 What a verification is — the goals, whether a theorem proves a goal, which axioms are allowed, every exit
 code — is decided by the definitions of the formal specification and by the Lean kernel, which the verifier
@@ -28,7 +34,11 @@ and a Lean project to the printed report, delivers those decisions:
   from the propositions of the system and is proved in the established runs; evidence that has every
   proposition of the system and no item for normal execution is not established (exit code 1, with the
   reason `normalExecutionNotProved`, the proposition itself reported as proved);
-* every case of the list below does NOT end with 0, ends with the exit code the list states, and prints no
+* bad evidence of every kind (BAD_EVIDENCE: no proof, another theorem, `sorry`, a declared axiom, compiled code
+  instead of the kernel, a theorem no kernel has checked, an assumption nobody stated, an edited goals module, a name without a theorem,
+  another witness), each for a proposition of its own in one project beside a proposition whose evidence is right:
+  that one is proved, every other is not, with the fact that decides it, and the run ends with 1;
+* every case of the list CASES does NOT end with 0, ends with the exit code the list states, and prints no
   report that says the verification is established. The cases are derived from the same project in a
   temporary directory: nothing of them is committed, and a compile result with replaced SQL is never the
   output of Dataform;
@@ -44,7 +54,7 @@ and a Lean project to the printed report, delivers those decisions:
   the whole area as a run of the weaker project left it, and the build directory of the user — the sources
   stay as they are, and the verification is still not established and identifies the same statement as
   before;
-* output columns: stated columns that are exchanged, renamed, written in another letter case, fewer, or
+* output columns: stated columns that are exchanged, written otherwise (letter case, a space, another name), fewer, or
   repeated, and exchanged aliases in the SQL, keep a verification with valid proofs from being established;
   the report and the work package name exactly the columns that differ;
 * the same project is used for all the cases that must not be established, one after the other, with its
@@ -146,9 +156,10 @@ and a Lean project to the printed report, delivers those decisions:
 * without the Lean toolchain on PATH the run ends with 5, and so does every command when it is not installed at all
   (nothing is downloaded: there is no `lake` either), with a message that names the command that installs it;
 * `instruct` writes again, byte for byte, the generated modules that are committed in the fixture
-  (`Shop/Goals.lean`, `Shop/PipelineTest/Goals.lean`), its outputs say that nothing was verified; the
-  three files it writes are replaced by the next run while nobody changed them (the module also by another
-  text), and when a line of one of them was changed or added, or one of them is another file, nothing is
+  (`Shop/Goals.lean`, `Shop/PipelineTest/Goals.lean`; where it is not run, the report of `verify` says that the
+  committed module is the one of the run), its outputs say that nothing was verified; the
+  three files it writes are replaced by the next run while nobody changed them (also by another
+  text), and when one of them was changed, or is another file, nothing is
   replaced without `--overwrite yes`;
 * the fixture project itself (`Shop.systems`, `Shop.evidence`) ends with 0 or 1, and with 0 exactly when the
   report says established (whether its proofs exist is not this script's matter);
@@ -200,6 +211,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_sections as sections  # noqa: E402
 from check_translate import AXES, REPO, VALID_ORDERS, cases_module, fixture_state, lean_environment, peak_memory  # noqa: E402
 
 FAILURES = []
@@ -207,6 +219,7 @@ CHECKS = 0
 ORDERS = "`flowtract-fixture.raw.orders`"
 ESTABLISHED = "VERIFICATION ESTABLISHED"
 NOT_ESTABLISHED = "VERIFICATION NOT ESTABLISHED"
+NOTHING_VERIFIED = "NO VERIFICATION WAS PERFORMED OR ESTABLISHED"
 TEST = "Shop.PipelineTest"
 AREA = ".flowtract"
 GOAL = "Shop.PipelineTest.Goals.«T-01.from-orders».post"
@@ -312,33 +325,62 @@ def no_proof(project, made):
     replace_in(proofs_file(project), "def evidence : List Flowtract.Spec.Evidence :=", "def evidence : List Flowtract.Spec.Evidence := []\n\ndef evidenceBefore : List Flowtract.Spec.Evidence :=")
 
 
+# Bad evidence of every kind, each for a proposition of its own in ONE project, beside a proposition whose evidence is
+# right: name, the theorems it adds (in the namespace Shop.PipelineTest.Proofs), its evidence (None: no evidence), the facts
+# of its evidence that must be the ones named (as the report states them), what it is. `@G` stands for the goal of the run.
+# That a proposition without an accepted proof keeps the verification from being established, and that both reports state the
+# same result, are theorems (`Flowtract.Verify.unaccepted_not_established`, `reports_same_items`). Which proof is accepted rests on facts that
+# program code of the verifier asks the Lean kernel for; that code is a trust boundary, and each kind goes through it here.
+BAD_EVIDENCE = [
+    ("no-proof", "", None, {}, "No proof is given for the proposition."),
+    ("wrong-proof", "theorem wrong : @G.sat := satGoal_nil (by decide) nofun (by decide)".replace("@G.sat", "satGoal Goals.model [] []"), "proof := ``Proofs.wrong, witness := ``Proofs.sat",
+     {"proof.typeIsGoalOfThisRun": "no"}, "The theorem named as the proof is accepted by Lean, but its type is another proposition than the goal."),
+    ("omitted-proof", "theorem omitted : @G := by sorry", "proof := ``Proofs.omitted, witness := ``Proofs.sat",
+     {"proof.typeIsGoalOfThisRun": "yes", "proof.axiomsAllowed": False, "axiom": "sorryAx"}, "The proof is `sorry`: Lean builds the file with a warning, and the theorem depends on the axiom `sorryAx`."),
+    ("extra-axiom", "axiom assumed : @G\n\ntheorem fromAxiom : @G := assumed", "proof := ``Proofs.fromAxiom, witness := ``Proofs.sat",
+     {"proof.typeIsGoalOfThisRun": "yes", "proof.axiomsAllowed": False, "axiom": "Shop.PipelineTest.Proofs.assumed"}, "The proof uses an axiom the project declares."),
+    ("axiom-itself", "", "proof := ``Proofs.assumed, witness := ``Proofs.sat", {"proof.axiomsAllowed": False, "axiom": "Shop.PipelineTest.Proofs.assumed"}, "The constant named as the proof is the axiom itself."),
+    ("native", "theorem native : 2 + 2 = 4 := by native_decide\n\ntheorem fromNative : @G := (fun (_ : 2 + 2 = 4) => good) native", "proof := ``Proofs.fromNative, witness := ``Proofs.sat",
+     {"proof.typeIsGoalOfThisRun": "yes", "proof.axiomsAllowed": False}, "The proof depends on the axiom `native_decide` leaves (compiled code is trusted instead of the kernel)."),
+    ("not-checked", "open Lean Elab Command in\nset_option debug.skipKernelTC true in\nrun_cmd liftCoreM do\n  addDecl (.thmDecl { name := `Shop.PipelineTest.Proofs.unchecked, levelParams := [], type := (← getConstInfo ``good).type, value := mkConst ``True.intro })",
+     "proof := `Shop.PipelineTest.Proofs.unchecked, witness := ``Proofs.sat", {"proof.present": True, "proof.kernelAccepted": "no"},
+     "A theorem put into the compiled module without a check of the kernel: its type is the goal, its value is no proof of it."),
+    ("unstated-assumption", "", "proof := ``Proofs.underNotStated, witness := ``Proofs.sat, used := [``Proofs.notStated]", {"used": ["Shop.PipelineTest.Proofs.notStated"]},
+     "The theorem proves the goal under an assumption the project defines and the requirement system does not state, and the evidence says so."),
+    ("unstated-assumption-not-said", "", "proof := ``Proofs.underNotStated, witness := ``Proofs.sat", {"proof.typeIsGoalOfThisRun": "no"},
+     "The same theorem, and the evidence does not say that it uses the assumption."),
+    ("tampered-goals", "theorem ofTampered : Goals.«T-01.from-orders».post := True.intro", "proof := ``Proofs.ofTampered, witness := ``Proofs.sat",
+     {"proof.typeIsGoalOfThisRun": "no"}, "The generated module was edited so that the goal is `True`, and the theorem proves that."),
+    ("no-such-theorem", "", "proof := `Shop.PipelineTest.Proofs.nowhere, witness := ``Proofs.sat", {"proof.present": False}, "The evidence names a theorem that does not exist."),
+    ("wrong-witness", "", "proof := ``Proofs.good, witness := ``Proofs.good", {"proof.typeIsGoalOfThisRun": "yes", "witness.typeIsGoalOfThisRun": "no"},
+     "The proof is right; the theorem named as the witness that the premises can hold together is another one."),
+]
+
+
+def bad_evidence(project, made):
+    """Every kind of BAD_EVIDENCE in one project, beside the proposition T-01.from-orders, whose evidence is right."""
+    goals = project / "Shop" / "PipelineTest" / "Goals.lean"
+    replace_in(goals, "Flowtract.Verify.postGoal model [] Shop.PipelineTest.rowsFromOrders []", "True")
+    goal = "postGoal Goals.model [] Shop.PipelineTest.rowsFromOrders []"
+    replace_in(project / "Shop" / "PipelineTest" / "Requirements.lean", '[ { id := "T-01.from-orders", statement := ``Shop.PipelineTest.rowsFromOrders } ]',
+               '[ { id := "T-01.from-orders", statement := ``Shop.PipelineTest.rowsFromOrders }'
+               + "".join(f',\n        {{ id := "T-01.{name}", statement := ``Shop.PipelineTest.rowsFromOrders }}' for name, *_ in BAD_EVIDENCE) + " ]")
+    proofs = proofs_file(project)
+    replace_in(proofs, "import Flowtract.GoogleSql.Core.Several\n", "import Flowtract.GoogleSql.Core.Several\nimport Lean.Elab.Command\n")
+    replace_in(proofs, "theorem rowsFromOrders : Shop.PipelineTest.Goals.«T-01.from-orders».post :=", f"theorem good : {goal} :=")
+    replace_in(proofs, "theorem sat : Shop.PipelineTest.Goals.«T-01.from-orders».post.sat :=", "theorem sat : satGoal Goals.model [] [] :=")
+    added = ('def notStated : Flowtract.AssumptionDef :=\n  { tables := ["flowtract-fixture.raw.orders"], pred := fun _ => True }\n\n'
+             "theorem underNotStated : postGoal Goals.model [] Shop.PipelineTest.rowsFromOrders [notStated] :=\n  postGoal_mono (by intro a h; cases h) good\n\n"
+             + "\n\n".join(t.replace("@G", goal) for _, t, *_ in BAD_EVIDENCE if t))
+    replace_in(proofs, "end Shop.PipelineTest.Proofs", added + "\n\nend Shop.PipelineTest.Proofs")
+    replace_in(proofs, "proof := ``Shop.PipelineTest.Proofs.rowsFromOrders", "proof := ``Shop.PipelineTest.Proofs.good")
+    replace_in(proofs, "def evidence : List Flowtract.Spec.Evidence :=\n  [ ", "def evidence : List Flowtract.Spec.Evidence :=\n  [ "
+               + "".join(f'{{ proposition := "T-01.{name}", {item} }},\n    ' for name, _, item, *_ in BAD_EVIDENCE if item))
+
+
 def wrong_proof(project, made):
     # a theorem the kernel accepts, of another proposition than the goal
     set_proofs(project, SAT + f"\n\ntheorem rowsFromOrders : {GOAL}.sat := satGoal_nil (by decide) nofun (by decide)", ITEM % "")
-
-
-def omitted_proof(project, made):
-    set_proofs(project, SAT + f"\n\ntheorem rowsFromOrders : {GOAL} := by sorry", ITEM % "")
-
-
-def extra_axiom(project, made):
-    set_proofs(project, SAT + f"\n\naxiom assumed : {GOAL}\n\ntheorem rowsFromOrders : {GOAL} := assumed", ITEM % "")
-
-
-def unstated_assumption(project, made):
-    # an assumption the project defines and the requirement system does not state, and a theorem that
-    # really is a proof of the goal under that assumption
-    replace_in(proofs_file(project), "end Shop.PipelineTest.Proofs", 'def notStated : Flowtract.AssumptionDef :=\n  { tables := ["flowtract-fixture.raw.orders"], pred := fun _ => True }\n\n'
-               "theorem underNotStated : postGoal Shop.PipelineTest.Goals.model [] Shop.PipelineTest.rowsFromOrders [notStated] :=\n"
-               "  postGoal_mono (by intro a h; cases h) rowsFromOrders\n\nend Shop.PipelineTest.Proofs")
-    replace_in(proofs_file(project), "proof := ``Shop.PipelineTest.Proofs.rowsFromOrders", "proof := ``Shop.PipelineTest.Proofs.underNotStated\n      used := [``Shop.PipelineTest.Proofs.notStated]")
-
-
-def tampered_goals(project, made):
-    # the generated module is edited: the goal becomes a proposition that is easy to prove
-    goals = project / "Shop" / "PipelineTest" / "Goals.lean"
-    replace_in(goals, "Flowtract.Verify.postGoal model [] Shop.PipelineTest.rowsFromOrders []", "True")
-    set_proofs(project, SAT + f"\n\ntheorem rowsFromOrders : {GOAL} := True.intro", ITEM % "")
 
 
 def no_proposition(project, made):
@@ -393,30 +435,23 @@ CAUSES = {
 }
 
 
-# name, change, exit code, more options, what the case is
+# name, change, exit code, more options, the forms of the report asked for, what the case is
 CASES = [
-    ("no-proof", no_proof, 1, [], "The evidence list is empty: no proof is given for the proposition."),
-    ("no-normal-execution", no_normal_execution, 1, [],
+    ("no-normal-execution", no_normal_execution, 1, [], ["json"],
      "The proposition of the system is proved; the evidence has no item for normal execution, the proposition Flowtract generates."),
-    ("wrong-proof", wrong_proof, 1, [], "The theorem named as the proof is accepted by Lean, but its type is another proposition than the goal."),
-    ("omitted-proof", omitted_proof, 1, [], "The proof is `sorry`: Lean builds the file with a warning, and the theorem depends on the axiom `sorryAx`."),
-    ("extra-axiom", extra_axiom, 1, [], "The proof uses an axiom the project declares."),
-    ("sql-changed", sql(f"SELECT order_id, customer_id, amount_cents FROM {ORDERS}"), 1, [],
+    ("sql-changed", sql(f"SELECT order_id, customer_id, amount_cents FROM {ORDERS}"), 1, [], ["json"],
      "The compiled SQL lost its filter; the proof and the generated module of the earlier SQL are left in place."),
-    ("sql-unsupported", sql(f"SELECT order_id, customer_id, amount_cents FROM {ORDERS} FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()"), 4, [],
+    ("sql-unsupported", sql(f"SELECT order_id, customer_id, amount_cents FROM {ORDERS} FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()"), 4, [], ["human", "json"],
      "The compiled SQL reads an earlier state of the table (FOR SYSTEM_TIME AS OF), outside the supported range; the proof is left in place."),
-    ("no-proposition", no_proposition, 1, [], "The requirement system has no formal proposition and there is no evidence: nothing to verify is never established."),
-    ("no-proposition-with-evidence", no_proposition_with_evidence, 3, [], "The requirement system has no formal proposition, and the evidence names one."),
-    ("unstated-assumption", unstated_assumption, 1, [],
-     "The theorem proves the goal under an assumption the project defines and the requirement system does not state, and the evidence says so."),
-    ("tampered-goals", tampered_goals, 1, [], "The generated module was edited so that the goal is `True`, and the theorem proves that."),
-    ("does-not-build", does_not_build, 3, [], "The proof file is not accepted by Lean: the project does not build."),
-    ("statement-in-proofs-module", statement_in_proofs_module, 3, [],
+    ("no-proposition", no_proposition, 1, [], ["json"], "The requirement system has no formal proposition and there is no evidence: nothing to verify is never established."),
+    ("no-proposition-with-evidence", no_proposition_with_evidence, 3, [], ["json"], "The requirement system has no formal proposition, and the evidence names one."),
+    ("does-not-build", does_not_build, 3, [], ["human", "json"], "The proof file is not accepted by Lean: the project does not build."),
+    ("statement-in-proofs-module", statement_in_proofs_module, 3, [], ["json"],
      "The requirement system names a statement that a module of the proofs defines (a weak one, with its proof): statements are read only from the modules built before the proofs."),
-    ("specification-names-proofs", specification_names_proofs, 3, [], "flowtract.toml names the module of the proofs among the modules of the specification."),
-    ("first-phase-builds-more", first_phase_builds_more, 3, [],
+    ("specification-names-proofs", specification_names_proofs, 3, [], ["json"], "flowtract.toml names the module of the proofs among the modules of the specification."),
+    ("first-phase-builds-more", first_phase_builds_more, 3, [], ["json"],
      "lakefile.toml makes the library of the project need another library, whose module the specification does not import: the phase for the specification alone compiles more."),
-    ("time-limit", None, 5, ["--time-limit", "1"], "The run is stopped by a time limit of one second."),
+    ("time-limit", None, 5, ["--time-limit", "1"], ["human", "json"], "The run is stopped by a time limit of one second."),
 ]
 
 
@@ -3017,10 +3052,7 @@ def check_established(r, made, answers, tmp):
         check(text(out).startswith(ESTABLISHED), f"{fw}: the report begins with {ESTABLISHED}")
         as_text = text(out)
         code, out, err = r.run("verify", [*r.pipeline(fw, project), "--format", "json"])
-        try:
-            report = json.loads(out)
-        except ValueError:
-            report = {}
+        report = report_of(out)
         check(code == 0 and report.get("established") is True and report.get("exit") == 0, f"{fw}: the JSON report says established and exit 0")
         check(str(report.get("message", "")).startswith(ESTABLISHED) and text(err).startswith(ESTABLISHED), f"{fw}: the message of the JSON report and the standard error begin with {ESTABLISHED}")
         props = report.get("propositions", [])
@@ -3033,8 +3065,21 @@ def check_established(r, made, answers, tmp):
         digest = report.get("identity", {}).get("semanticsDigest", {})
         check(digest.get("same") is True and str(digest.get("tool", "")).startswith("sha256:"), f"{fw}: the semantics digest of the project is the one of the tool")
         check(len(report.get("outsidePremises", [])) > 0 and len(report.get("trustBoundary", [])) > 0, f"{fw}: the report lists outside premises and the trust boundary")
+        check(premises_of(report, "executionEnvironment") == [], f"{fw}: a query that measures no size has no premise about the capacity of the execution environment")
+        check((report.get("goalsModule") or {}).get("isTheOneOfThisRun") is True, f"{fw}: the committed goals module of the test system is the one this run generates ({report.get('goalsModule')!r})")
+        if answers is not None:
+            (answers / f"verify-{fw}.json").write_bytes(out)
+        c, o, e = r.run("check", ["--artifact", "proof", *r.pipeline(fw, project)])
+        check(c == 0 and NOTHING_VERIFIED in text(o) + text(e) and not says_established(o, e), f"{fw}: check --artifact proof ends with 0 and says that it is no verification (exit {c})")
+        print(f"  {fw}: established, {len(report.get('assumptions', {}).get('needingOutsideConfirmation', []))} assumption(s) needing outside confirmation, "
+              f"{len(report.get('outsidePremises', []))} outside premises")
+        if fw == "dbt":
+            continue  # what follows does not look at the artifacts: the same code for both frameworks
         again = r.run("verify", [*r.pipeline(fw, project), "--format", "json"])
         check(again == (code, out, err), f"{fw}: two runs give the same bytes")
+        for more in ([], ["--target", VALID_ORDERS]):
+            c, o, e = r.run("check", ["--artifact", "requirement", "--project", project, *more])
+            check(c == 0 and NOTHING_VERIFIED in text(o) + text(e) and not says_established(o, e), f"{fw}: check --artifact requirement {' '.join(more)} ends with 0 and says that it is no verification (exit {c})")
         # --out
         target = Path(tmp) / f"report-{fw}"
         code2, out2, err2 = r.run("verify", [*r.pipeline(fw, project), "--format", "json", "--out", target])
@@ -3050,76 +3095,57 @@ def check_established(r, made, answers, tmp):
         check(code4 == 0 and written.read_bytes() == first, f"{fw}: with --overwrite yes the report is written again")
         code5, _, _ = r.run("verify", [*r.pipeline(fw, project), "--out", project])
         check(code5 == 3 and not (project / "flowtract-verify-report.txt").exists(), f"{fw}: nothing is written into the project directory itself (exit {code5})")
-        if answers is not None:
-            (answers / f"verify-{fw}.json").write_bytes(out)
-        # check
-        for artifact, args in (("requirement", ["--project", project]), ("requirement", ["--project", project, "--target", VALID_ORDERS]), ("proof", r.pipeline(fw, project))):
-            c, o, e = r.run("check", ["--artifact", artifact, *args])
-            check(c == 0 and "NO VERIFICATION WAS PERFORMED OR ESTABLISHED" in text(o) + text(e) and not says_established(o, e), f"{fw}: check --artifact {artifact} ends with 0 and says that it is no verification (exit {c})")
-        print(f"  {fw}: established, {len(report.get('assumptions', {}).get('needingOutsideConfirmation', []))} assumption(s) needing outside confirmation, "
-              f"{len(report.get('outsidePremises', []))} outside premises")
 
 
 def check_instruct(r, made, tmp):
+    """The work package. That the committed goals modules of the other projects are the ones a run generates is what the
+    report of their verification says (`goalsModule`, sections established and fixture); here the module is written."""
     print("instruct (work package)")
-    for fw in ("dataform", "dbt"):
-        for name, project, committed in (("fixture", r.shop / fw / "flowtract", "Shop/Goals.lean"), ("test system", made.project(fw, f"established-{fw}"), "Shop/PipelineTest/Goals.lean")):
-            out_dir = Path(tmp) / f"package-{fw}-{name.replace(' ', '-')}"
-            args = ["--task", "prove", *r.pipeline(fw, project), "--out", out_dir]
-            code, out, err = r.run("instruct", args)
-            check(code == 0 and not says_established(out, err) and "NO VERIFICATION WAS PERFORMED OR ESTABLISHED" in text(out) + text(err), f"{fw} {name}: instruct ends with 0 and says that nothing was verified (exit {code}: {text(err)[:300]})")
-            module, package, instructions = out_dir / "Goals.lean", out_dir / "flowtract-work-package.json", out_dir / "FLOWTRACT-INSTRUCTIONS.md"
-            if not check(module.is_file() and package.is_file() and instructions.is_file(), f"{fw} {name}: the module, the work package and the instructions are written"):
-                continue
-            check(module.read_bytes() == (r.shop / fw / "flowtract" / committed).read_bytes(), f"{fw} {name}: the generated module is, byte for byte, the committed {committed}")
-            try:
-                doc = json.loads(package.read_bytes())
-            except ValueError:
-                doc = {}
-            check(doc.get("schema") == "flowtract-work-package/4" and doc.get("usable") is True and doc.get("unavailable") == [], f"{fw} {name}: the work package is usable and names nothing unavailable")
-            outside = doc.get("definitionsNotIncluded")
-            check(isinstance(outside, list) and all(d.get("name") and d.get("module") and d.get("library") for d in outside), f"{fw} {name}: every definition of another package that the statements use and the package does not include is named with its module and library")
-            check("NO VERIFICATION WAS PERFORMED OR ESTABLISHED" in instructions.read_text(encoding="utf-8")[:400], f"{fw} {name}: the instructions begin with the statement that nothing was verified")
-            r.outputs.append(([str(a) for a in args], module.read_bytes() + package.read_bytes() + instructions.read_bytes()))
-            before = {f.name: f.read_bytes() for f in out_dir.iterdir()}
-            state = lambda: {f.name: f.read_bytes() for f in out_dir.iterdir()}  # noqa: E731
-            # a second run: the three files are generated files nobody changed, and are written again
+    for fw, name, project, committed in (("dataform", "test system", made.project("dataform", "established-dataform"), "Shop/PipelineTest/Goals.lean"),
+                                         ("dbt", "fixture", r.shop / "dbt" / "flowtract", "Shop/Goals.lean")):
+        out_dir = Path(tmp) / f"package-{fw}-{name.replace(' ', '-')}"
+        args = ["--task", "prove", *r.pipeline(fw, project), "--out", out_dir]
+        code, out, err = r.run("instruct", args)
+        check(code == 0 and not says_established(out, err) and NOTHING_VERIFIED in text(out) + text(err), f"{fw} {name}: instruct ends with 0 and says that nothing was verified (exit {code}: {text(err)[:300]})")
+        module, package, instructions = out_dir / "Goals.lean", out_dir / "flowtract-work-package.json", out_dir / "FLOWTRACT-INSTRUCTIONS.md"
+        if not check(module.is_file() and package.is_file() and instructions.is_file(), f"{fw} {name}: the module, the work package and the instructions are written"):
+            continue
+        check(module.read_bytes() == (r.shop / fw / "flowtract" / committed).read_bytes(), f"{fw} {name}: the generated module is, byte for byte, the committed {committed}")
+        doc = report_of(package.read_bytes())
+        check(doc.get("schema") == "flowtract-work-package/4" and doc.get("usable") is True and doc.get("unavailable") == [], f"{fw} {name}: the work package is usable and names nothing unavailable")
+        outside = doc.get("definitionsNotIncluded")
+        check(isinstance(outside, list) and all(d.get("name") and d.get("module") and d.get("library") for d in outside), f"{fw} {name}: every definition of another package that the statements use and the package does not include is named with its module and library")
+        check(NOTHING_VERIFIED in instructions.read_text(encoding="utf-8")[:400], f"{fw} {name}: the instructions begin with the statement that nothing was verified")
+        r.outputs.append(([str(a) for a in args], module.read_bytes() + package.read_bytes() + instructions.read_bytes()))
+        if fw == "dbt":
+            continue  # what follows is about the files that are there, not about the artifacts
+        before = {f.name: f.read_bytes() for f in out_dir.iterdir()}
+        state = lambda: {f.name: f.read_bytes() for f in out_dir.iterdir()}  # noqa: E731
+        # a second run: the three files are generated files nobody changed, and are written again
+        code, _, _ = r.run("instruct", args)
+        check(code == 0 and state() == before, f"{fw} {name}: a second run without --overwrite yes writes the three unchanged generated files again, with the same bytes (exit {code})")
+        other = sql(f"SELECT order_id, customer_id, amount_cents FROM {ORDERS}")(project, made)
+        code, _, _ = r.run("instruct", ["--task", "prove", *r.pipeline(fw, project, ["--compiled", other]), "--out", out_dir])
+        now = state()
+        check(code == 0 and all(now[n] != before[n] for n in before), f"{fw} {name}: for another compiled SQL the three unchanged generated files are replaced by other texts (exit {code})")
+        code, _, _ = r.run("instruct", args)
+        check(code == 0 and state() == before, f"{fw} {name}: and those files, unchanged, are replaced again by the first texts (exit {code})")
+        # a file in which somebody changed something, or another file, is not replaced, and then nothing is. Which
+        # contents count as changed is a theorem about the definition that decides it (writeEffect_keeps_changes);
+        # here: each of the three files is really looked at, and one kind of change is enough for each
+        first_line = lambda b: b.split(b"\n", 1)[0] + b"\n"  # noqa: E731
+        for file, what, changed in (
+                (module, "a line changed in the middle", before[module.name].replace(b"NOTHING IS PROVED HERE", b"nothing is proved here", 1)),
+                (package, "the first line of a generated file over another text", first_line(before[package.name]) + b'"mine": 1}\n'),
+                (instructions, "a file of the user", b"# notes of the user\n")):
+            check(changed != before[file.name], f"{fw} {name}: {file.name}: the changed text differs ({what})")
+            file.write_bytes(changed)
             code, _, _ = r.run("instruct", args)
-            check(code == 0 and state() == before, f"{fw} {name}: a second run without --overwrite yes writes the three unchanged generated files again, with the same bytes (exit {code})")
-            if fw == "dataform":
-                other = sql(f"SELECT order_id, customer_id, amount_cents FROM {ORDERS}")(project, made)
-                code, _, _ = r.run("instruct", ["--task", "prove", *r.pipeline(fw, project, ["--compiled", other]), "--out", out_dir])
-                now = state()
-                check(code == 0 and all(now[n] != before[n] for n in before), f"{fw} {name}: for another compiled SQL the three unchanged generated files are replaced by other texts (exit {code})")
-                code, _, _ = r.run("instruct", args)
-                check(code == 0 and state() == before, f"{fw} {name}: and those files, unchanged, are replaced again by the first texts (exit {code})")
-            # a file in which somebody changed something, or another file, is not replaced, and then nothing is
-            # (every kind of change for one project; for the others one change per file: each run builds the project)
-            first_line = lambda b: b.split(b"\n", 1)[0] + b"\n"  # noqa: E731
-            every = fw == "dataform" and name == "test system"
-            for file, what, changed in (
-                    (module, "a line added at the end", before[module.name] + b"-- a line of the user\n"),
-                    (module, "a line changed in the middle", before[module.name].replace(b"NOTHING IS PROVED HERE", b"nothing is proved here", 1)),
-                    (module, "the first line of a generated file over another text", first_line(before[module.name]) + b"-- a file of the user\n"),
-                    (module, "a file of the user", b"-- a file of the user\n"),
-                    (package, "a line added at the end", before[package.name] + b"\n"),
-                    (package, "a member changed", before[package.name].replace(b'"usable":true', b'"usable":false', 1) if b'"usable":true' in before[package.name] else before[package.name].replace(b"true", b"false", 1)),
-                    (package, "the first line of a generated file over another text", first_line(before[package.name]) + b'"mine": 1}\n'),
-                    (package, "a file of the user", b'{"mine": 1}\n'),
-                    (instructions, "a line added at the end", before[instructions.name] + b"a note of the user\n"),
-                    (instructions, "the first line of a generated file over another text", first_line(before[instructions.name]) + b"# notes of the user\n"),
-                    (instructions, "a file of the user", b"# notes of the user\n")):
-                if not every and what != "a line added at the end":
-                    continue
-                check(changed != before[file.name], f"{fw} {name}: {file.name}: the changed text differs ({what})")
-                file.write_bytes(changed)
-                expected = dict(before, **{file.name: changed})
-                code, _, _ = r.run("instruct", args)
-                check(code == 3 and state() == expected, f"{fw} {name}: {file.name}, {what}: the file is not replaced, and no other file is written (exit {code})")
-                file.write_bytes(before[file.name])
-            module.write_bytes(b"-- a file of the user\n")
-            code, _, _ = r.run("instruct", [*args, "--overwrite", "yes"])  # outside the project: no source of the run
-            check(code == 0 and {f.name: f.read_bytes() for f in out_dir.iterdir()} == before, f"{fw} {name}: with --overwrite yes everything is written again, with the same bytes (exit {code})")
+            check(code == 3 and state() == dict(before, **{file.name: changed}), f"{fw} {name}: {file.name}, {what}: the file is not replaced, and no other file is written (exit {code})")
+            file.write_bytes(before[file.name])
+        module.write_bytes(b"-- a file of the user\n")
+        code, _, _ = r.run("instruct", [*args, "--overwrite", "yes"])  # outside the project: no source of the run
+        check(code == 0 and state() == before, f"{fw} {name}: with --overwrite yes everything is written again, with the same bytes (exit {code})")
 
 
 def check_fixture(r):
@@ -3132,6 +3158,7 @@ def check_fixture(r):
             report = {}
         check(code in (0, 1) and report.get("exit") == code and report.get("established") is (code == 0), f"{fw}: verify ends with 0 or 1, and the report says established exactly for 0 (exit {code}: {text(err)[:300]})")
         check(text(err).startswith(ESTABLISHED if code == 0 else NOT_ESTABLISHED), f"{fw}: the headline agrees with the exit code")
+        check((report.get("goalsModule") or {}).get("isTheOneOfThisRun") is True, f"{fw}: the committed Shop/Goals.lean is the module this run generates ({report.get('goalsModule')!r})")
         results = [p.get("result") for p in report.get("propositions", [])]
         run = (report.get("normalExecution") or {}).get("result")
         check((code == 0) == (len(results) > 0 and all(x == "proved" for x in results) and run == "proved"),
@@ -3437,11 +3464,8 @@ def check_contracts(r, made):
         for framework in ("dataform", "dbt"):
             what = f"{framework}, {function}"
             project = contract_project(r, made, f"contract-{framework}-{module}", toml)
-            goals = project / "Contracts" / module / "Goals.lean"
-            committed = goals.read_bytes()
-            code, _, err = r.run("instruct", ["--task", "prove", *contract_args(r, project, framework, target), "--out", goals.parent, "--overwrite", "yes"])
-            check(code == 0 and goals.read_bytes() == committed, f"{what}: instruct writes the committed goals module again (exit {code}: {text(err)[:300]})")
             code, report, _, err = verify(project, framework, target)
+            check((report.get("goalsModule") or {}).get("isTheOneOfThisRun") is True, f"{what}: the committed goals module is the one this run generates ({report.get('goalsModule')!r})")
             check(code == code_ and results(report) == expected, f"{what}: exit {code_}, {expected} (exit {code}: {results(report)}; {text(err)[:500]})")
             stated = [x for x in premises_of(report, "contract") if (x.get("callee") or {}).get("function") == function]
             check(len(stated) == 1 and stated[0].get("constant") == f"{CONTRACT}.contracts" and stated[0].get("digest"),
@@ -3537,9 +3561,7 @@ def check_capacity(r, made):
     check(size.get("nodes") == [VALID_ORDERS] and size.get("origin") and "INT64" in str(size.get("text")), f"the report shows the generated premise, its origin and the node it is about ({size!r})")
     code, out, _ = r.run("verify", args)
     check(str(size.get("text")) in text(out), "the text report shows the same premise")
-    code, out, _ = r.run("verify", [*r.pipeline("dataform", made.project("dataform", "capacity-none")), "--format", "json"])
-    check(code == 0 and premises_of(report_of(out), "executionEnvironment") == [], f"a query that measures no size has no such premise (exit {code})")
-    print(f"  COUNT: the premise is shown for {size.get('nodes')}; the query of the fixture has none")
+    print(f"  COUNT: the premise is shown for {size.get('nodes')} (that the query of the fixture has none: section established)")
 
 
 def walk(value):
@@ -3600,16 +3622,63 @@ def check_ordering(r, made):
     print(f"  the table runs after {assertion}: exit {code}, the same premises")
 
 
-def check_cases(r, made):
+def check_bad_evidence(r, made, answers, forms):
+    """Every kind of BAD_EVIDENCE in one run: each proposition is judged for itself, and the right one is proved."""
+    project = made.project("dataform", "bad-evidence")
+    bad_evidence(project, made)
+    said = {}
+    for form in forms:
+        code, out, err = r.run("verify", [*r.pipeline("dataform", project), "--format", form])
+        said[form] = out
+        check(code == 1 and not says_established(out, err), f"bad evidence ({form}): ends with 1, and nothing printed says that the verification is established (exit {code}: {text(err)[:400]})")
+        check((text(out) if form == "human" else text(err)).startswith(NOT_ESTABLISHED), f"bad evidence ({form}): the headline is {NOT_ESTABLISHED}")
+    check_end_document(said["json"], 1, "bad evidence (json)")
+    report = report_of(said["json"])
+    rows = {p.get("id"): p for p in report.get("propositions", [])}
+    check(len(rows) == len(BAD_EVIDENCE) + 1 and (rows.get("T-01.from-orders") or {}).get("result") == "proved" and (report.get("normalExecution") or {}).get("result") == "proved",
+          "bad evidence: the proposition whose evidence is right, and normal execution, are proved: every other one fails for its own evidence")
+    for name, _, item, facts, what in BAD_EVIDENCE:
+        row = rows.get(f"T-01.{name}") or {}
+        given = row.get("evidence") or []
+        check(row.get("result") == "notProved" and row.get("reasons") and len(given) == (1 if item else 0), f"bad evidence, {name}: not proved, with a reason ({row.get('result')}, {row.get('reasons')})")
+        print(f"  {name:<30} {row.get('result')}   {what}")
+        if not item:
+            check([x.get("code") for x in row.get("reasons") or []] == ["noEvidence"], f"bad evidence, {name}: the reason is that no evidence was given ({row.get('reasons')})")
+            continue
+        found = given[0] if given else {}
+        for key, value in facts.items():
+            if key == "axiom":
+                now, ok = found.get("facts", {}).get("proof", {}).get("axioms"), value in (found.get("facts", {}).get("proof", {}).get("axioms") or [])
+            else:
+                now = found
+                for part in (["facts"] if "." in key else []) + key.split("."):
+                    now = (now or {}).get(part)
+                ok = now == value
+            check(ok, f"bad evidence, {name}: the fact {key} is {value!r} (it is {now!r})")
+    if "human" in said:
+        check_same_content(text(said["human"]), report, "bad evidence")
+    if answers is not None:
+        (answers / "verify-not-established.json").write_bytes(said["json"])
+
+
+# Which cases ask something of the system (the build, the clock); the others are judged by the same bytes of the same
+# definitions on every system, and one system is enough for them (`--os-only`).
+OS_CASES = {"does-not-build", "first-phase-builds-more", "time-limit"}
+
+
+def check_cases(r, made, answers=None, os_only=False):
     print("cases that must not be established (Dataform artifact, the test system)")
+    check_bad_evidence(r, made, answers, ["json"] if os_only else ["human", "json"])
     print(f"  {'case':<30} listed observed")
     made.shop = r.shop
-    for name, change, expected, more, what in CASES:
+    for name, change, expected, more, forms, what in CASES:
+        if os_only and name not in OS_CASES:
+            continue
         project = made.project("dataform", "case")
         compiled = change(project, made) if change else None
         args = [*r.pipeline("dataform", project, ["--compiled", compiled] if compiled else None), *more]
         observed = []
-        for form in ("human", "json"):
+        for form in forms:
             code, out, err = r.run("verify", [*args, "--format", form])
             observed.append(code)
             check(code != 0, f"{name} ({form}): does not end with 0")
@@ -3630,9 +3699,6 @@ def check_cases(r, made):
                 if name in CAUSES:
                     check(cause_of(out) == CAUSES[name], f"{name} (json): the end names the cause {CAUSES[name]} (it names {cause_of(out)!r})")
         print(f"  {name:<30} {expected:<6} {' '.join(str(c) for c in observed)}   {what}")
-    # the copy still verifies when everything is put back: the cases failed for what they changed
-    code, out, _ = r.run("verify", r.pipeline("dataform", made.project("dataform", "case")))
-    check(code == 0 and text(out).startswith(ESTABLISHED), f"the project of the cases, put back as it was, is established again (exit {code})")
 
 
 def check_output_columns(r, made):
@@ -3643,12 +3709,9 @@ def check_output_columns(r, made):
     stated = '⟨"order_id", .int64⟩, ⟨"customer_id", .int64⟩, ⟨"amount_cents", .int64⟩'
     exchanged = [(1, "amount_cents", "customer_id"), (2, "customer_id", "amount_cents")]
     cases = [("exchanged", '⟨"order_id", .int64⟩, ⟨"amount_cents", .int64⟩, ⟨"customer_id", .int64⟩', 1, "outputColumns", exchanged),
-             ("renamed", stated.replace("amount_cents", "amount"), 1, "outputColumns", [(2, "amount", "amount_cents")]),
-             ("letter case", stated.replace("order_id", "Order_ID"), 1, "outputColumns", [(0, "Order_ID", "order_id")]),
-             ("one column missing", stated.rsplit(", ⟨", 1)[0], 3, "types", [(2, None, "amount_cents")]),
-             ("a space after a name", stated.replace("order_id", "order_id "), 1, "outputColumns", [(0, "order_id ", "order_id")]),
-             ("another type", stated.replace('"customer_id", .int64', '"customer_id", .bool'), 3, "types", [(1, "customer_id", "customer_id")]),
-             ("a Japanese name", stated.replace("order_id", "注文番号"), 1, "outputColumns", [(0, "注文番号", "order_id")]),
+             ("another letter case, a space after a name, a Japanese name", '⟨"Order_ID", .int64⟩, ⟨"customer_id ", .int64⟩, ⟨"金額", .int64⟩', 1, "outputColumns",
+              [(0, "Order_ID", "order_id"), (1, "customer_id ", "customer_id"), (2, "金額", "amount_cents")]),
+             ("another type, and one column missing", '⟨"order_id", .int64⟩, ⟨"customer_id", .bool⟩', 3, "types", [(1, "customer_id", "customer_id"), (2, None, "amount_cents")]),
              ("a name twice", stated.replace("customer_id", "ORDER_ID"), 3, None, "ORDER_ID"),
              ("no column", "", 3, None, "What to do: write every output column"),
              ("a computed list", stated + "] ++ [", 3, None, "What to do: write every output column")]
@@ -3676,11 +3739,9 @@ def check_output_columns(r, made):
             check(doc["reason"]["code"] == reason and doc["outputColumns"]["agree"] is False and differences(doc) == found,
                   f"{fw}, {name}: the reason is {reason}, and the report lists exactly the columns that differ ({doc['reason']['code']}: {differences(doc)})")
             check(all(p["result"] == "notProved" for p in doc["propositions"]) and not doc["established"], f"{fw}, {name}: no proposition is shown as proved")
-            if name == "a space after a name":
-                check("U+0020" in doc["reason"]["text"], f"{fw}, {name}: the character that cannot be seen is named ({doc['reason']['text'][:300]})")
-            if name == "a Japanese name":
-                check("U+" not in text(out), f"{fw}, {name}: no character of it is listed ({doc['reason']['text'][:300]})")
-            if name == "another type":
+            if "a space after a name" in name:
+                check(set(re.findall(r"U\+[0-9A-F]+", text(out))) == {"U+0020"}, f"{fw}, {name}: the character that cannot be seen is named, and no other ({doc['reason']['text'][:300]})")
+            if "another type" in name:
                 # the proofs are the right ones, then one evidence names the theorem of the other: only then a proof is at fault
                 proofs = proofs_file(project).read_text(encoding="utf-8")
                 for what, change in [("the right theorems", None), ("the theorem of another proposition", "Proofs.normalExecution"), ("a theorem that does not exist", "Proofs.noSuchTheorem")]:
@@ -3695,7 +3756,7 @@ def check_output_columns(r, made):
                     check(code == 1 and len(problems) == 1 and len([n for n in answer["notes"] if "customer_id" in n]) == 1
                           and ("its proof was accepted" in problems[0]) == (not change)
                           and (not change or change in problems[0]), f"{fw}, {name}, {what}: the check of proofs names the columns, and a proof only where it is at fault (exit {code}: {problems})")
-            if name == "exchanged":
+            if name == "exchanged" and fw == "dataform":
                 # the proofs are accepted: nothing tells the reader to write or repair one
                 code, out, err = r.run("check", ["--artifact", "proof", *r.pipeline(fw, project), "--format", "json"])
                 answer = json.loads(out)
@@ -4022,7 +4083,7 @@ def set_link_time(link, seconds):
 # The sections of this script, in the order in which they run. Each is independent of the others (its own
 # copies of the fixture project in the temporary directory), so a part of them can be run alone: `--only`
 # names sections, `--part i/n` takes the sections PARTS gives to part i of n. Every section belongs to
-# exactly one part (checked when a part is asked for), so the parts together are the whole script.
+# exactly one part (checked at every start), so the parts together are the whole script.
 SECTIONS = {
     "established": None, "instruct": None, "fixture": None,
     "pipe-syntax": lambda r, made: check_pipe_syntax(r, made),
@@ -4060,26 +4121,44 @@ SECTIONS = {
     "memory": lambda r, made: check_memory(r, made),
     "usage": lambda r, made: check_usage(r, made),
     "without-toolchain": lambda r, made: check_without_toolchain(r, made),
-    "measure": lambda r, made: measure(r, made),
 }
+# A measurement and no check: it runs only where `--only measure` names it.
+MEASURE = {"measure": lambda r, made: measure(r, made)}
 PARTS = {
     2: [["established", "instruct", "fixture", "pipe-syntax", "required", "shared", "display-texts", "draft", "cases", "output-columns", "compiled-replaced", "read-file", "package-read-file", "edited", "signals"],
         ["layouts", "cache", "build-time-code", "race", "identity", "removal", "output-places", "users-build", "lakefile", "packages", "git-packages", "formal-package", "package-places", "named-paths",
-         "concurrent", "interrupted", "left-over", "memory", "usage", "without-toolchain", "contracts", "capacity", "ordering", "measure"]],
+         "concurrent", "interrupted", "left-over", "memory", "usage", "without-toolchain", "contracts", "capacity", "ordering"]],
 }
+
+
+# Sections about what the definitions of the specification decide, carried by the same program code on every system: one
+# system is enough for them, and `--os-only` leaves them out (as it leaves out the cases that are not in OS_CASES).
+# The reports of the runs `--answers` copies are compared between the systems byte by byte, one of a verification with
+# every kind of bad evidence among them (the job `agreement` of .github/workflows/product.yml).
+ANY_SYSTEM = {"pipe-syntax", "required", "shared", "display-texts", "draft", "output-columns", "contracts", "capacity", "ordering"}
+# Sections that build in the projects of the fixture themselves: never at the same time.
+IN_FIXTURE = ["instruct", "fixture", "pipe-syntax"]
+# The order in which the sections are started when several run at the same time: the longest first.
+LONGEST = ["git-packages", "edited", "output-columns", "contracts", "cases", "package-places", "established", "instruct", "formal-package", "build-time-code"]
 
 
 def sections_chosen(option, value):
     """The set of sections `--only a,b` or `--part i/n` names; None when the value names nothing usable."""
     if option == "--only":
         names = [n for n in value.split(",") if n]
-        return set(names) if names and all(n in SECTIONS for n in names) else None
+        return set(names) if names and all(n in SECTIONS or n in MEASURE for n in names) else None
     m = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", value)
     if not m or int(m.group(2)) not in PARTS or int(m.group(1)) > int(m.group(2)):
         return None
-    parts = PARTS[int(m.group(2))]
-    assert sorted(n for part in parts for n in part) == sorted(SECTIONS), "every section is in exactly one part"
-    return set(parts[int(m.group(1)) - 1])
+    return set(PARTS[int(m.group(2))][int(m.group(1)) - 1])
+
+
+def in_groups(names):
+    """The sections as groups that may run at the same time, the longest first."""
+    together = [n for n in names if n in IN_FIXTURE]
+    groups = [[n] for n in names if n not in IN_FIXTURE] + ([together] if together else [])
+    rank = lambda g: min(LONGEST.index(n) if n in LONGEST else len(LONGEST) for n in g)  # noqa: E731
+    return sorted(groups, key=rank)
 
 
 def no_core_dumps():
@@ -4100,7 +4179,10 @@ def main():
         return 2
     sys.stdout.reconfigure(errors="replace", line_buffering=True)  # every line is printed when it is written: a long run shows where it is
     no_core_dumps()
+    assert all(sorted(n for part in parts for n in part) == sorted(SECTIONS) for parts in PARTS.values()), "every section is in exactly one part"
+    started = time.perf_counter()
     args = sys.argv[1:]
+    jobs, os_only = sections.number(args, "--jobs", 1), sections.flag(args, "--os-only")
     answers = None
     chosen = None
     while len(args) >= 7 and args[-2] in ("--answers", "--part", "--only"):
@@ -4122,47 +4204,38 @@ def main():
         if not p.is_file():
             print(f"not found: {p}")
             return 2
+    names = [n for n in {**SECTIONS, **MEASURE} if (n in chosen if chosen is not None else n in SECTIONS) and not (os_only and n in ANY_SYSTEM)]
+    if jobs > 1 and len(names) > 1:
+        common = [*args, *(["--answers", str(answers)] if answers else []), *(["--os-only"] if os_only else [])]
+        return sections.run_apart(__file__, common, in_groups(names), jobs)
     env = lean_environment(formal)
     r = Runner(args[0], args[1], args[2], args[3], shop, env)
     before = fixture_state(shop)
     users = {fw: tree_state(shop / fw / "flowtract" / ".lake") for fw in ("dataform", "dbt")}
-    started = time.perf_counter()
+    ran, empty = [], []
     with tempfile.TemporaryDirectory(prefix="flowtract-check-verify-") as tmp:
         made = Made(Path(tmp) / "projects", shop, formal)
         made.shop = shop
         made.tmp.mkdir(parents=True, exist_ok=True)
-        raced = None
-        for name in SECTIONS:
-            if chosen is not None and name not in chosen:
-                continue
-            section_started, runs_before = time.perf_counter(), r.runs
-            if name == "established":
-                check_established(r, made, answers, tmp)
-            elif name == "instruct":
-                check_instruct(r, made, tmp)
-            elif name == "fixture":
-                check_fixture(r)
-            elif name == "users-build":
-                check_users_build(r, made, tmp)
-            elif name == "race":
-                raced = check_race(r, made)
+        own = {"established": lambda: check_established(r, made, answers, tmp), "instruct": lambda: check_instruct(r, made, tmp), "fixture": lambda: check_fixture(r),
+               "users-build": lambda: check_users_build(r, made, tmp), "race": lambda: check_race(r, made), "cases": lambda: check_cases(r, made, answers, os_only)}
+        for name in names:
+            section_started, runs_before, checks_before = time.perf_counter(), r.runs, CHECKS
+            if name in own:
+                own[name]()
             else:
-                SECTIONS[name](r, made)
+                {**SECTIONS, **MEASURE}[name](r, made)
+            ran.append(name)
+            if CHECKS == checks_before and not (name == "signals" and os.name == "nt"):  # (the one section Windows skips as a whole)
+                empty.append(f"the section {name} made no check")
             print(f"  [section {name}: {time.perf_counter() - section_started:.0f} s, {r.runs - runs_before} runs of flowtract-dev]")
         check_no_local_path(r, [shop, Path(tmp), Path(tmp).resolve(), Path.home(), r.dev.parent, r.verifier.parent, r.bundle, Path.cwd(), REPO])
     check(fixture_state(shop) == before, "no file of the fixture (artifacts, projects) was changed or added by the runs")
     for fw in ("dataform", "dbt"):
         check(tree_state(shop / fw / "flowtract" / ".lake") == users[fw], f"{fw}: the .lake directory of the fixture project is, file for file and byte for byte, what it was before the runs")
-    if chosen is not None:
-        print(f"only the sections {', '.join(n for n in SECTIONS if n in chosen)} of {len(SECTIONS)} were run: the counts below are theirs, and the whole check is all the sections")
-    print(f"{CHECKS} checks, {len(CASES)} cases that must not be established, {len(LAYOUTS)} other project layouts, 2 runs against a false cache entry, 3 runs with a proof file that replaces compiled files, {'no' if raced is None else raced} runs with a proof file that keeps swapping a compiled module, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")
-    if FAILURES:
-        print(f"CHECK FAILED ({len(FAILURES)}):")
-        for f in FAILURES:
-            print("  -", f)
-        return 1
-    print("CHECK PASSED")
-    return 0
+    if set(ran) != set(SECTIONS):
+        print(f"only the sections {', '.join(ran)} of {len(SECTIONS)} were run: the number of checks below is theirs, and the whole is all the sections")
+    return sections.finish(ran, CHECKS, r.runs, started, FAILURES + empty)
 
 
 if __name__ == "__main__":

@@ -13,6 +13,8 @@ reason stands in its place; and two runs give the same bytes, since the bounds c
 Exit code 0: all checks passed; 1: a check failed.
 """
 import json, os, subprocess, sys, tempfile, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_sections as sections  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 MODULE = "ReadbackCases.Work"
@@ -97,6 +99,7 @@ def main():
         else:
             text = json.dumps(table["rows"], ensure_ascii=False)
             bad += ["%s: the table does not show %s" % (name, w) for w in want if w not in text]
+    sections.count(len(EXPECTED) + 1)
     for b in bad:
         print("FAILED", b)
     print("%d definitions, %.1f s for one run, %d failures" % (len(EXPECTED), seconds, len(bad)))
@@ -104,4 +107,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(sections.recorded(lambda: main()))

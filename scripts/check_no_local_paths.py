@@ -31,6 +31,9 @@ import os
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_sections as sections  # noqa: E402
+
 WORKSPACE = Path(__file__).resolve().parent.parent
 HOME = "the home directory of the current user"
 
@@ -117,6 +120,7 @@ def main(argv):
         return 2
     bad = 0
     for name in argv:
+        sections.count()
         try:
             data = Path(name).read_bytes()
         except OSError as e:
@@ -145,4 +149,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    if sys.argv[1:] == ["--flags"]:  # prints the flags and nothing else
+        sys.exit(main(sys.argv[1:]))
+    sys.exit(sections.recorded(lambda: main(sys.argv[1:])))

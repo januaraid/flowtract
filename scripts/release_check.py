@@ -57,6 +57,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_no_local_paths  # noqa: E402
+import check_sections as sections  # noqa: E402
 from release_package import LEAN_RUNTIME_LICENCES, stated_licences  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -452,6 +453,7 @@ def main(argv):
         return 2
     failed, facts = False, {}
     for archive in archives:
+        sections.count()
         if not archive.is_file():
             print(f"FAIL {archive.name}: no such file")
             failed = True
@@ -480,4 +482,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(sections.recorded(lambda: main(sys.argv[1:])))

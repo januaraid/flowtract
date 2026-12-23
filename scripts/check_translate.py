@@ -3,14 +3,17 @@
 
     python scripts/check_translate.py <flowtract-dev executable> <flowtract-translate executable>
                                       <flowtract-model executable> <analyzer bundle dir> <testdata/shop dir>
-                                      [--answers <dir>] [--measure-runs <n>] [--jobs <n>]
+                                      [--answers <dir>] [--jobs <n>] [--only <section>,...] [--measure-runs <n>]
 
 Needs the Lean toolchain (`lake`, `lean`) on PATH, the formal package built (the two Lean executables and the
 modules they import) and the two fixture projects built (`lake build` in testdata/shop/dataform/flowtract and
 testdata/shop/dbt/flowtract: `translate` itself does not read that build — it compiles a copy of the sources
 of the project in its build area `.flowtract` in every run —, but this script computes the schemas from it for
 a comparison and has Lean read the Lean form of an answer in the project). `--answers <dir>` copies the two answers for mart.valid_orders (JSON) into the
-directory named, for a comparison between machines. `--jobs <n>` (default 1) lets up to n runs of the
+directory named, with the exit code and the SHA-256 of the answer of every listed case (translate-cases.json), for a comparison
+between machines. The sections are valid-orders, usage, catalog-record and cases; `--measure-runs <n>` adds measurements, which are
+no check. How a run ends: scripts/check_sections.py. What was removed, and why
+nothing is lost by it: scripts/removed-checks.json. `--jobs <n>` (default 1) lets up to n runs of the
 command line go on at the same time; see "Several runs at the same time" below.
 
 What a translation is — which SQL is inside the supported range, what the formal model of a query is, every
@@ -71,6 +74,9 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_sections as summary  # noqa: E402
 
 FAILURES = []
 CHECKS = 0
@@ -339,6 +345,15 @@ def check_valid_orders_of(r, tmp, answers, fw):
     accepted = subprocess.run(["lake", "env", "lean", str(lean_file)], cwd=project, capture_output=True, encoding="utf-8", errors="replace", env=r.env)
     if not check(accepted.returncode == 0, f"{fw}: Lean accepts the Lean form of the answer in the fixture project"):
         say("   ", (accepted.stdout + accepted.stderr)[:600])
+    if fw == "dataform":  # where an output may be written does not depend on the framework: one is enough
+        check_out(r, tmp, fw, project, on_disk, out, source)
+    if answers is not None:
+        (answers / f"valid_orders-{fw}.json").write_bytes(out)
+    return doc, out
+
+
+def check_out(r, tmp, fw, project, on_disk, out, source):
+    """`--out`: `out` and `source` are the standard output of runs without it (JSON and Lean)."""
     # the output directory
     out_dir = Path(tmp) / f"out-{fw}"
     code, printed_out, _ = r.target(fw, VALID_ORDERS, "--out", out_dir)
@@ -373,9 +388,6 @@ def check_valid_orders_of(r, tmp, answers, fw):
         code, printed_out, _ = r.target(fw, VALID_ORDERS, "--out", inside, "--overwrite", "yes")
         check(code == 3 and printed_out == b"", f"{fw}: nothing is written into the project directory itself or a place the run reads (--out .../{inside.name}; got {code})")
     check(sorted(p.name for p in lake.iterdir()) == before_lake, f"{fw}: nothing was created in a place the run reads")
-    if answers is not None:
-        (answers / f"valid_orders-{fw}.json").write_bytes(out)
-    return doc, out
 
 
 def check_valid_orders(r, tmp, answers, jobs):
@@ -443,6 +455,7 @@ def check_case(r, made, case, target, expected, unused_case, unused):
         code, out, err = r.target("dataform", target, project=made / case, compiled=["--compiled", made / case / "compile.json"])
     else:
         code, out, err = r.target("dataform", target, bundle=made / case, project=r.own_project("dataform"))
+    r.seen[(case, target)] = (code, out, err)
     say(f"  {case:<44} {target[:62]:<62} {expected}      {code}")
     label = f"{case} with target {target}"
     check(expected is not None and code == expected, f"{label}: exit code {expected} as listed (got {code})")
@@ -472,12 +485,12 @@ def check_case(r, made, case, target, expected, unused_case, unused):
 
 
 def check_same_failure(r, made, case, target):
-    a = r.target("dataform", target, compiled=["--compiled", made / case], project=r.own_project("dataform"))
+    a = r.seen[(case, target)]
     b = r.target("dataform", target, compiled=["--compiled", made / case], project=r.own_project("dataform"))
     check(a == b and a[0] == 5, f"{case}: the failure is the same on a second run (got {a[0]}, {b[0]})")
 
 
-def check_cases(r, made, listing, jobs):
+def check_cases(r, made, listing, answers, jobs):
     print(f"cases ({listing.name})")
     rows = cases(listing)
     generated = {f"dataform/{p.name}" for p in (made / "dataform").iterdir()} | {f"{kind}/{p.name}/" for kind in ("project", "combined", "bundle") for p in (made / kind).iterdir()}
@@ -490,11 +503,13 @@ def check_cases(r, made, listing, jobs):
     observed = in_order(jobs, [lambda row=row: check_case(r, made, *row, unused_case, unused) for row in rows])
     for code in observed:
         counts[code] = counts.get(code, 0) + 1
+    if answers is not None:
+        said = {f"{case} {target}": [code, hashlib.sha256(out).hexdigest()] for (case, target), (code, out, _) in sorted(r.seen.items())}
+        (answers / "translate-cases.json").write_text(json.dumps(said, indent=1) + "\n", encoding="utf-8", newline="\n")
     print("  exit codes observed: " + ", ".join(f"{k}: {v}" for k, v in sorted(counts.items())))
     # a failure of the tool is the same failure on a second run
     in_order(jobs, [lambda case=case, target=target: check_same_failure(r, made, case, target)
                     for case, target, expected in rows if expected == 5 and case.startswith("dataform/")])
-    return len(rows)
 
 
 def check_usage(r, jobs):
@@ -616,14 +631,15 @@ def main():
         print("this script needs Python 3.10 or later (it uses Path.write_text(newline=...)); found Python " + sys.version.split()[0])
         return 2
     sys.stdout.reconfigure(errors="replace", line_buffering=True)  # every line is printed when it is written: a long run shows where it is
+    started = time.perf_counter()
     args = sys.argv[1:]
-    answers = None
-    measured_runs = 5
-    jobs = 1
-    while len(args) >= 7 and args[-2] in ("--answers", "--measure-runs", "--jobs"):
+    answers, measured_runs, jobs, only = None, 0, 1, None
+    while len(args) >= 7 and args[-2] in ("--answers", "--measure-runs", "--jobs", "--only"):
         if args[-2] == "--answers":
             answers = Path(args[-1])
             answers.mkdir(parents=True, exist_ok=True)
+        elif args[-2] == "--only":
+            only = args[-1].split(",")
         elif not (args[-1].isdigit() and int(args[-1]) >= 1):
             print(__doc__)
             return 2
@@ -645,8 +661,8 @@ def main():
             return 2
     env = lean_environment(formal)
     r = Runner(args[0], args[1], args[2], args[3], shop, env)
+    r.seen = {}  # the outcome of every listed case
     before = fixture_state(shop)
-    started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="flowtract-check-translate-") as tmp:
         made = Path(tmp) / "cases"
         r.copies = Path(tmp) / "copies"
@@ -666,24 +682,23 @@ def main():
             sections.append(f"{name} {time.perf_counter() - section_started:.0f} s ({r.runs - runs_before} runs)")
             return result
 
-        timed("valid-orders", lambda: check_valid_orders(r, tmp, answers, jobs))
-        timed("usage", lambda: check_usage(r, jobs))
-        timed("catalog-record", lambda: check_catalog_record(r))
-        n = timed("cases", lambda: check_cases(r, made, Path(os.environ.get("CHECK_TRANSLATE_CASES") or shop / "artifacts" / "TRANSLATE-CASES.md"), jobs))
-        timed("measure", lambda: measure(r, measured_runs))
+        work = {"valid-orders": lambda: check_valid_orders(r, tmp, answers, jobs), "usage": lambda: check_usage(r, jobs), "catalog-record": lambda: check_catalog_record(r),
+                "cases": lambda: check_cases(r, made, Path(os.environ.get("CHECK_TRANSLATE_CASES") or shop / "artifacts" / "TRANSLATE-CASES.md"), answers, jobs)}
+        if only and set(only) - set(work):
+            print(__doc__)
+            return 2
+        ran = [name for name in work if not only or name in only]
+        for name in ran:
+            timed(name, work[name])
+        if measured_runs:
+            timed("measure", lambda: measure(r, measured_runs))
         check_no_local_path(r, [shop, Path(tmp), Path.home(), r.dev.parent, r.translator.parent, r.bundle, Path.cwd(), REPO])
     check(fixture_state(shop) == before, "no file of the fixture (artifacts, projects) was changed or added by the runs")
-    print("sections: " + "; ".join(sections))
-    print(f"{CHECKS} checks, {n} listed cases, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")
+    print("times: " + "; ".join(sections))
+    print(f"{len(r.seen)} listed cases")
     if jobs > 1:
         print(f"up to {jobs} runs at the same time (--jobs {jobs}); the run with --time-limit 1 and the measured runs were made alone")
-    if FAILURES:
-        print(f"CHECK FAILED ({len(FAILURES)}):")
-        for f in FAILURES:
-            print("  -", f)
-        return 1
-    print("CHECK PASSED")
-    return 0
+    return summary.finish(ran, CHECKS, r.runs, started, FAILURES)
 
 
 if __name__ == "__main__":

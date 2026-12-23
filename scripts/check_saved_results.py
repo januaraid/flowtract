@@ -3,11 +3,15 @@
 
     python scripts/check_saved_results.py <flowtract-dev executable> <flowtract-verify executable>
                                           <flowtract-model executable> <analyzer bundle dir> <testdata/shop dir>
-                                          [--answers <dir>]
+                                          [--jobs <n>] [--os-only]
+                                          [--answers <dir>] [--only <section>,...]
 
 Needs the Lean toolchain (`lake`, `lean`) on PATH and the formal package built, as scripts/check_verify.py
 (whose copies of the fixture projects it uses). `--answers <dir>` copies the two saved results of the first
-section into the directory named, for a comparison between machines.
+section into the directory named, for a comparison between machines. `--jobs n` runs up to n sections at the same time, each in a
+process of its own; `--os-only` leaves out the sections whose result does not depend on the system (ANY_SYSTEM); `--only`
+runs the sections named. How a run ends: scripts/check_sections.py. What was
+removed, and why nothing is lost by it: scripts/removed-checks.json.
 
 What a saved result contains, when one is accepted, and what it has to do with the present object is decided by
 the definitions of `Flowtract.Verify.Saved`, and the theorems there say what those decisions mean; this script
@@ -24,8 +28,7 @@ that compiled modules in another directory than the one of lake, or changed duri
 that the record of a requirement stays readable when another one is changed; that a file of an earlier format does not
 take the other results with it; that a requirement of the author under the reserved identifier is named;
 that files that were altered, are of another version or contradict themselves (also when the hash of the first
-line was computed again: a result made "established", a notice or a first line written by hand, an empty list
-of conditions) reach the
+line was computed again: a result made "established", an empty list of conditions) reach the
 refusal; that a result is not saved inside the Lean project; that the writing follows
 the rules for generated files; that the catalog carries the results, and that `verify` takes none; that `docs` and
 `docs-site` change no file they read and none that is not in the record of their earlier catalog, also when they
@@ -50,6 +53,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_sections as sections  # noqa: E402
 import check_verify as cv  # noqa: E402
 from check_verify import AXES, ORDERS, REPO, TEST, VALID_ORDERS, Made, Runner, check, proofs_file, replace_in, says_established, text  # noqa: E402
 from check_translate import fixture_state, lean_environment  # noqa: E402
@@ -109,15 +113,17 @@ def check_saving(x, framework, answers):
     project = x.made.project(framework, f"saved-{framework}")
     first, second = x.fresh("results"), x.fresh("results")
     code, out, err = r.run("verify", [*r.pipeline(framework, project), "--save-result", first])
-    plain = r.run("verify", r.pipeline(framework, project))
     file = first / NAME
     if not check(code == 0 and file.is_file() and [f.name for f in first.iterdir()] == [NAME], f"{framework}: verify --save-result ends with 0 and writes {NAME} and nothing else (exit {code}: {text(err)[:300]})"):
         return None
-    check((code, out) == plain[:2], f"{framework}: the exit code and the report are those of a run without --save-result")
-    check("can be confidential" in text(err) and "confidential" not in text(plain[2]), f"{framework}: the run that saves warns that the file can be confidential")
-    r.run("verify", [*r.pipeline(framework, project), "--save-result", second])
+    check("can be confidential" in text(err), f"{framework}: the run that saves warns that the file can be confidential")
     data = file.read_bytes()
-    check(data == (second / NAME).read_bytes(), f"{framework}: two runs save the same bytes")
+    if framework == "dataform":  # what a run without --save-result does, and a second one, does not depend on the framework
+        plain = r.run("verify", r.pipeline(framework, project))
+        check((code, out) == plain[:2], f"{framework}: the exit code and the report are those of a run without --save-result")
+        check("confidential" not in text(plain[2]), f"{framework}: a run that saves nothing does not warn")
+        r.run("verify", [*r.pipeline(framework, project), "--save-result", second])
+        check(data == (second / NAME).read_bytes(), f"{framework}: two runs save the same bytes")
     if answers is not None:
         (answers / f"saved-{framework}.json").write_bytes(data)
     check(b"\r" not in data and data.endswith(b"\n}\n"), f"{framework}: the lines of the file end with a line feed, the last one too")
@@ -564,14 +570,12 @@ def check_refusals(x, project, data):
     r = x.r
     swap = lambda a, b: data.replace(a, b, 1)
     doubled = swap(b'\n  "established": true,', b'\n  "established": true,\n  "established": true,')
+    # one of every kind of refusal; that every accepted document has the right identifications, conditions, first line, notice and
+    # trust statements is a theorem about the function that reads it (Flowtract.Verify.Saved: read_accepted, consistent_expected)
     cases = [
         ("changed", swap(b'"established": true', b'"established": false'), "changed after it was written"),
         ("another document", rehashed(swap(SCHEMA.encode(), b"flowtract-verify-output/3")), "flowtract-verify-output/3"),
         ("contradictory", rehashed(swap(b'\n  "exit": 0,', b'\n  "exit": 1,')), "contradicts itself"),
-        ("a notice written by hand", rehashed(swap(b'"This is a record of one verification', b'"AUTHENTIC: Flowtract certifies this record of one verification')), "contradicts itself"),
-        ("a first line written by hand", rehashed(swap(b'"VERIFICATION ESTABLISHED: every', b'"VERIFICATION CONFIRMED: every')), "contradicts itself"),
-        ("a trust statement left out", rehashed(swap(b'\n  "trustBoundary": [\n    "', b'\n  "trustBoundary": [\n    "(left out) ')), "contradicts itself"),
-        ("a source file shown otherwise", rehashed(swap(b'"path": "lakefile.toml"', b'"path": "lakefile2.toml"')), "identification of the files"),
         ("other SQL shown", rehashed(swap(b"0 < amount_cents", b"9 < amount_cents")), "identification of the implementation"),
         ("no conditions", rehashed(re.sub(rb'\n  "conditions": \[\n.*?\n  \],', b'\n  "conditions": [],', data, count=1, flags=re.S)), "not exactly the conditions of a verification"),
         ("a member more", rehashed(swap(b'\n  "established"', b'\n  "approved": true,\n  "established"')), "members"),
@@ -1060,56 +1064,83 @@ def check_difference(x):
                   f"{what}: the requirements are listed as not confirmed, with the name ({unconfirmed}, {sorted(changed)})")
 
 
+def saved_dataform(x):
+    """A project of its own whose result is saved and which is built: what `check_saving` leaves for the sections after it."""
+    project, results = x.made.project("dataform", "saved-dataform"), x.fresh("results")
+    code, _, err = x.r.run("verify", [*x.r.pipeline("dataform", project), "--save-result", results])
+    check(code == 0, f"the verification is established and saved (exit {code}: {text(err)[:300]})")
+    lake(x.r, project)
+    return project, results
+
+
+def section_saving(x, answers):
+    check_saving(x, "dbt", answers)
+    saved = check_saving(x, "dataform", answers)
+    if saved:
+        project, results, data = saved
+        check_refusals(x, project, data)
+        check_page(x, project, results)
+        check_outputs(x, project, results)
+        check_shared(x, results)
+
+
+def section_writing(x, answers):
+    project = x.made.project("dataform", "saved-dataform")
+    lake(x.r, project)
+    check_writing(x, project)
+    check_not_established(x, project)
+
+
+# Every section makes its own projects and results: they can run at the same time.
+SECTIONS = {"saving": section_saving, "writing": section_writing, "changes": lambda x, answers: check_changes(x, *saved_dataform(x)),
+            "contract-change": lambda x, answers: check_contract_change(x), "directories": lambda x, answers: check_directories(x), "texts-read": lambda x, answers: check_texts_read(x),
+            "records": lambda x, answers: check_records(x), "reserved": lambda x, answers: check_reserved(x), "counterexample": lambda x, answers: check_counterexample(x),
+            "untitled": lambda x, answers: check_untitled(x), "difference": lambda x, answers: check_difference(x)}
+# What the definitions of the specification decide, carried by the same program code on every system: one system is enough
+# (`--os-only`). The other sections are about files, line ends, directories, links, times of files and what lake says about them.
+ANY_SYSTEM = {"contract-change", "records", "reserved", "counterexample", "untitled", "difference"}
+LONGEST = ["saving", "changes", "difference", "writing", "directories"]
+
+
 def main():
     if sys.version_info < (3, 10):
         print("this script needs Python 3.10 or later; found Python " + sys.version.split()[0])
         return 2
     sys.stdout.reconfigure(errors="replace", line_buffering=True)
+    started = time.perf_counter()
     args = sys.argv[1:]
-    answers = None
-    if len(args) == 7 and args[5] == "--answers":
-        answers = Path(args[6])
-        answers.mkdir(parents=True, exist_ok=True)
-        args = args[:5]
+    jobs, os_only, answers, names = sections.number(args, "--jobs", 1), sections.flag(args, "--os-only"), None, list(SECTIONS)
+    while len(args) >= 7 and args[-2] in ("--answers", "--only"):
+        if args[-2] == "--answers":
+            answers = Path(args[-1])
+            answers.mkdir(parents=True, exist_ok=True)
+        else:
+            names = [n for n in SECTIONS if n in args[-1].split(",")]
+            if set(names) != set(args[-1].split(",")):
+                print(__doc__)
+                return 2
+        args = args[:-2]
     if len(args) != 5:
         print(__doc__)
         return 2
+    names = [n for n in names if not (os_only and n in ANY_SYSTEM)]
+    if jobs > 1 and len(names) > 1:
+        common = [*args, *(["--answers", str(answers)] if answers else [])]
+        return sections.run_apart(__file__, common, [[n] for n in sorted(names, key=lambda n: LONGEST.index(n) if n in LONGEST else len(LONGEST))], jobs)
     shop, formal = Path(args[4]).resolve(), REPO / "formal"
     r = Runner(args[0], args[1], args[2], args[3], shop, lean_environment(formal))
-    before, started = fixture_state(shop), time.perf_counter()
+    before = fixture_state(shop)
     with tempfile.TemporaryDirectory(prefix="flowtract-check-saved-") as tmp:
         tmp = Path(tmp)
         made = Made(tmp / "projects", shop, formal)
         made.tmp.mkdir(parents=True, exist_ok=True)
         x = Run(r, made, tmp)
-        check_saving(x, "dbt", answers)
-        saved = check_saving(x, "dataform", answers)
-        if saved:
-            project, results, data = saved
-            check_refusals(x, project, data)
-            check_page(x, project, results)
-            check_outputs(x, project, results)
-            check_shared(x, results)
-            check_writing(x, project)
-            check_not_established(x, project)
-            check_changes(x, project, results)
-        check_contract_change(x)
-        check_directories(x)
-        check_texts_read(x)
-        check_records(x)
-        check_reserved(x)
-        check_counterexample(x)
-        check_untitled(x)
-        check_difference(x)
+        for name in names:
+            section_started, runs_before = time.perf_counter(), r.runs
+            SECTIONS[name](x, answers)
+            print(f"  [section {name}: {time.perf_counter() - section_started:.0f} s, {r.runs - runs_before} runs of flowtract-dev]")
     check(fixture_state(shop) == before, "no file of the fixture was changed or added by the runs")
-    print(f"{cv.CHECKS} checks, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")
-    if cv.FAILURES:
-        print(f"CHECK FAILED ({len(cv.FAILURES)}):")
-        for f in cv.FAILURES:
-            print("  -", f)
-        return 1
-    print("CHECK PASSED")
-    return 0
+    return sections.finish(names, cv.CHECKS, r.runs, started, cv.FAILURES)
 
 
 if __name__ == "__main__":

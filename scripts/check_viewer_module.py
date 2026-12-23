@@ -36,6 +36,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(HERE))
+import check_sections as sections  # noqa: E402
 import check_viewer as V  # noqa: E402
 
 MODULE = REPO / "crates" / "flowtract-core" / "assets" / "viewer.wasm"
@@ -178,11 +179,10 @@ def main(argv):
     else:
         print(__doc__)
         return 2
-    for f in V.FAILS:
-        print("FAIL:", f)
-    print("check_viewer_module:", "FAIL" if V.FAILS else "PASS")
     return 1 if V.FAILS else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    if sys.argv[1:] == ["inputs"]:  # prints the identity of the inputs and nothing else
+        sys.exit(main(sys.argv[1:]))
+    sys.exit(sections.recorded(lambda: main(sys.argv[1:]), failures=lambda: V.FAILS))

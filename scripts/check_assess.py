@@ -3,6 +3,7 @@
 
     python scripts/check_assess.py <flowtract-dev executable> <flowtract-translate executable>
                                    <flowtract-model executable> <testdata/shop dir> [--write] [--skip-translate]
+                                   [--translated <translate-cases.json>]
 
 Needs the Lean toolchain on PATH and the formal package built. What a diagnosis is — the classes, the
 obstacles, that a target `translate` refuses is never within the range, that a summary has only fixed texts —
@@ -15,6 +16,8 @@ checks what no proof covers:
 * that the classes agree with real runs of `flowtract translate` for every table and view of both projects:
   within the range exactly where `translate` ends with 0 (one half is a theorem about the definitions; here
   the two commands are compared as they run). `--skip-translate` leaves this out (it takes minutes);
+  `--translated` takes the exit codes from the file scripts/check_translate.py --answers has just written with the
+  same executables, which runs `translate` for the same tables (a table that is not in it fails);
 * that schemas from a metadata file, in UTF-8 and in the UTF-16 Windows PowerShell writes, and from the Lean
   declarations of a project give the same diagnosis;
 * that texts planted in the SQL (names, a literal, a comment, functions of the user) arrive in the full
@@ -44,6 +47,9 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_sections as sections  # noqa: E402
 
 AXES = ["--dialect", "googlesql", "--engine", "bigquery"]
 FAILURES, CHECKS = [], 0
@@ -140,6 +146,11 @@ def unnamed_functions(root):
 def main(argv):
     write, skip = "--write" in argv, "--skip-translate" in argv
     args = [a for a in argv if a not in ("--write", "--skip-translate")]
+    given = None
+    if "--translated" in args[:-1]:
+        at = args.index("--translated")
+        given = json.loads(Path(args[at + 1]).read_text(encoding="utf-8"))
+        del args[at:at + 2]
     if len(args) != 4:
         print(__doc__)
         return 2
@@ -203,7 +214,11 @@ def main(argv):
         if not skip:
             inside = 0
             for table in declared["tables"]:
-                code, _, _ = product.run("translate", [*options, "--project", project, "--target", table["name"], "--format", "json"])
+                if given is None:
+                    code, _, _ = product.run("translate", [*options, "--project", project, "--target", table["name"], "--format", "json"])
+                else:
+                    code = given.get(f"real/{name} {table['name']}", [None])[0]
+                    check(code is not None, f"{name}: {table['name']}: the file of --translated has no run of it")
                 says = table["classes"] == [RANGE]
                 inside += says
                 check(says == (code == 0), f"{name}: {table['name']}: assess says {table['classes']}, translate ends with {code}")
@@ -484,9 +499,8 @@ def main(argv):
         check(most >= 2, "the diagnosis program was not among the processes looked at")
     print(f"  looked {looks} times, {len(seen)} connections" if looks else "  not looked at on this system")
 
-    print(f"{CHECKS} checks, {len(FAILURES)} failed")
     return 1 if FAILURES else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(sections.recorded(lambda: main(sys.argv[1:]), lambda: CHECKS, lambda: FAILURES))

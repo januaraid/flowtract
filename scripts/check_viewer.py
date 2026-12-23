@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks the drawing of the catalog page in a real browser engine (a check of this repository, not a product function).
 
-    python scripts/check_viewer.py <flowtract-catalog.html> <catalogs dir> --native <flowtract-viewer executable> [--browser <chrome, chromium or edge executable>]
+    python scripts/check_viewer.py <flowtract-catalog.html> <catalogs dir> --native <flowtract-viewer executable> [--browser <chrome, chromium or edge executable>] [--jobs <n>]
 
 `scripts/check_catalog.py` checks the assembly of the page (policy, parts, digests, no markup from strings). This script
 checks what neither it nor a proof covers: the drawing by the page in a browser.
@@ -71,7 +71,9 @@ checks what neither it nor a proof covers: the drawing by the page in a browser.
    module, the shell and the page in the browser with the Lean definitions. Without it the conditions of REQ-51 that rest
    on it fail as not looked at.
 It is a finite check of the drawing in one browser engine; it does not judge whether a reading, a title or a state is right.
-Standard library only.
+`--jobs n` lets up to n browsers work at the same time (each on a copy of the page and a profile of its own; the time inside a
+page is virtual, so that what is found does not depend on the load of the machine). How a run ends:
+scripts/check_sections.py. Standard library only.
 """
 import base64
 import hashlib
@@ -81,10 +83,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from viewer_facts import WORDS, Facts, named  # noqa: E402
+import check_sections as sections  # noqa: E402
 
 FAILS = []
 
@@ -115,9 +121,16 @@ KEPT = {
 # The texts of 7. belong to no single condition of REQ-51; "inert" belongs to the condition of REQ-30 about foreign texts.
 ALWAYS = ["facts", "inert"]
 RAN = {}
+LOCK = threading.Lock()
+
+
+def ran(name, n):
+    with LOCK:
+        RAN[name] = RAN.get(name, 0) + n
 
 
 def check(cond, what):
+    sections.count()
     if not cond:
         FAILS.append(what)
     return cond
@@ -184,9 +197,9 @@ def added(html, code, first=False):
     return html.replace("</body>", "<script>" + code + "</script></body>")
 
 
-def broken(html, catalogs, exe):
+def broken(html, want, exe):
     """The page when something fails, and when it is loaded again (scripts/viewer_broken.js)."""
-    all_ = [p for p in wanted(catalogs) if len(p["reqs"]) > 2]
+    all_ = [p for p in want if len(p["reqs"]) > 2]
     name = {"step": "broken", "patch": "broken", "start": "broken", "bare": "broken", "part": "parts", "nested": "nested", "reload": "reload"}
     fits = {"part": lambda p: p["formal"], "nested": lambda p: p["anyReading"], "reload": lambda p: len(p["goals"]) > 2}
     for mode in name:
@@ -204,9 +217,9 @@ def broken(html, catalogs, exe):
             copy.write_text(page, encoding="utf-8", newline="")
             res = selfcheck(copy, exe, "#/", "--window-size=1280,900", found="broken")
         if res:
-            RAN[name[mode]] = RAN.get(name[mode], 0) + res["seen"]
+            ran(name[mode], res["seen"])
             check(not res["mismatches"], f"when something fails, {mode}: " + "; ".join(res["mismatches"][:5]))
-            print(f"when something fails, {mode}: {res['seen']} checks, {len(res['mismatches'])} failed")
+            print(f"when something fails, {mode}: {res['seen']} looked at, {len(res['mismatches'])} failed")
 
 
 def visited(html, exe, mode, *options, only=None):
@@ -226,9 +239,9 @@ def navigation(html, exe):
         res = visited(html, exe, "side", f"--window-size={size},900")
         if res:
             check(res["narrow"] == narrow, f"the window of {size} is {'narrow' if narrow else 'wide'} (it was {res['width']})")
-            RAN["side:narrow" if narrow else "side:wide"] = res["checks"]
+            ran("side:narrow" if narrow else "side:wide", res["checks"])
             check(not res["mismatches"], f"navigation, window {res['width']}: " + "; ".join(res["mismatches"][:5]))
-            print(f"navigation: window {res['width']} px, {res['checks']} checks, {len(res['mismatches'])} failed")
+            print(f"navigation: window {res['width']} px, {res['checks']} looked at, {len(res['mismatches'])} failed")
 
 
 def longest(rows):
@@ -323,8 +336,8 @@ def wanted(catalogs):
     return out
 
 
-def walk(html, catalogs, exe):
-    want = json.dumps(wanted(catalogs), ensure_ascii=False).replace("<", "\\u003c")
+def walk(html, want, exe, size):
+    want = json.dumps(want, ensure_ascii=False).replace("<", "\\u003c")
     code = "var WANT = " + want + ";\n" + (Path(__file__).resolve().parent / "viewer_walk.js").read_text(encoding="utf-8")
     page = added(html, code)
     if not page:
@@ -332,12 +345,10 @@ def walk(html, catalogs, exe):
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "walk.html"
         copy.write_text(page, encoding="utf-8", newline="")
-        for size in (1280, 600):
-            res = selfcheck(copy, exe, "#/", f"--window-size={size},900", found="walk")
-            if not res:
-                continue
+        res = selfcheck(copy, exe, "#/", f"--window-size={size},900", found="walk")
+        if res:
             for k, n in res["seen"].items():
-                RAN[k] = RAN.get(k, 0) + n
+                ran(k, n)
             check(not res["mismatches"], f"walk, window {res['width']}: {len(res['mismatches'])} failed: " + "; ".join(res["mismatches"][:5]))
             print(f"walk: window {res['width']} px, " + ", ".join(f"{k} {n}" for k, n in res["seen"].items()) + f"; {len(res['mismatches'])} failed")
 
@@ -370,21 +381,33 @@ def main(argv):
     if len(argv) < 2:
         print(__doc__)
         return 2
+    jobs = sections.number(argv, "--jobs", 1)
     page, catalogs = argv[0], argv[1]
     exe = browser(argv[argv.index("--browser") + 1] if "--browser" in argv else None)
     html = Path(page).read_text(encoding="utf-8")
     static(html, catalogs)
     if exe:
-        navigation(html, exe)
-        walk(html, catalogs, exe)
-        broken(html, catalogs, exe)
+        want, res = wanted(catalogs), []
+        # the longest first
+        parts = {"drawn": lambda: res.append(drawn(html, exe)), "walk, wide": lambda: walk(html, want, exe, 1280), "walk, narrow": lambda: walk(html, want, exe, 600)}
         if "--native" in argv:
             import check_viewer_module as module
-            module.replay([page, argv[argv.index("--native") + 1], "--browser", exe])
+            parts["replay"] = lambda: module.replay([page, argv[argv.index("--native") + 1], "--browser", exe])
+        parts |= {"when something fails": lambda: broken(html, want, exe), "navigation": lambda: navigation(html, exe)}
+
+        def timed(name):
+            began = time.perf_counter()
+            parts[name]()
+            return f"{name} {time.perf_counter() - began:.0f} s"
+
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            took = list(pool.map(timed, parts))  # an exception in a part ends the script here
+        if "--native" in argv:
             FAILS.extend(module.V.FAILS)
             RAN.update(module.SEEN)
         kept(catalogs)
-        res = drawn(html, exe)
+        res = res[0]
+        print("parts: " + "; ".join(took) + (f"; up to {jobs} at the same time" if jobs > 1 else ""))
         if res:
             print(f"drawn: {res['readings']} readings ({res['none']} not shown, {res['part']} partly in Lean, {res['words']} the word alone), {res['lines']} lines, "
                   f"{res['varParts']} parts marked as variables; {res['overviews']} overviews; {res['pages']} requirement pages listing "
@@ -393,12 +416,9 @@ def main(argv):
                   f"{len(res['mismatches'])} differences")
     else:
         FAILS.append("no browser found for the drawing check (give --browser)")
-    for f in FAILS:
-        print("FAIL:", f)
-    print("ok" if not FAILS else f"{len(FAILS)} failed")
     return 1 if FAILS else 0
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(sections.recorded(lambda: main(sys.argv[1:]), lambda: sum(RAN.values()), lambda: FAILS))

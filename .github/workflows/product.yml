@@ -45,11 +45,19 @@
 #                    scripts/check_verify_mathlib.py after lake has fetched Mathlib for the example project
 #                    (the only step that fetches a Lean package from the network). Apart from that step it
 #                    connects to nothing; a passing job says that the product path delivers what the verifier
-#                    decides, not that any requirement of a real pipeline holds. The parts `translate` and
-#                    `verify-1` upload the answers for mart.valid_orders.
-#   agreement        requires, of every system that was chosen, the answers for mart.valid_orders (from the
-#                    Dataform artifact and from the dbt compile results) — the translations and the
-#                    verification reports (JSON) of the test requirement system — and compares them between the
+#                    decides, not that any requirement of a real pipeline holds. Linux x86_64 runs every
+#                    section; on Windows and macOS check_verify.py, check_counterexample.py and
+#                    check_saved_results.py run with --os-only: everything about files, links, processes,
+#                    limits, line ends, the build area and packages, and the runs whose answers are compared,
+#                    without the sections about what only the definitions of the specification decide (their
+#                    ANY_SYSTEM; scripts/removed-checks.json gives the reason). Every script writes a summary at
+#                    its real end, and the last step fails when one is missing, empty or not passed. The parts
+#                    `translate`, `verify-1` and `counterexample` upload the answers that are compared.
+#   agreement        requires, of every system that was chosen, eleven answers — the translations of
+#                    mart.valid_orders from Dataform and from dbt, the exit code and the SHA-256 of the answer of
+#                    every listed case of translate, the verification reports (JSON) of the test requirement
+#                    system, of the project with every kind of bad evidence, of the committed counterexample and
+#                    of a run-time error, and the saved results — and compares them between the
 #                    systems byte by byte; FAILS on a missing answer or a difference. With one system there is
 #                    nothing to compare, and the job says so: a run on a push shows nothing about the
 #                    agreement of the systems.
@@ -130,6 +138,8 @@ on:
       - "scripts/check_counterexample.py"
       - "scripts/check_saved_results.py"
       - "scripts/check_verify_mathlib.py"
+      - "scripts/check_sections.py"
+      - "scripts/check_lean_programs.py"
       - "scripts/check_no_local_paths.py"
       - "scripts/check_no_compiler.py"
       - "scripts/check_no_network.py"
@@ -169,7 +179,8 @@ jobs:
       # `matrix`: one entry per system, for the job build. `parts`: one entry per system and part of the
       # checks, for the job checks. `jobs`: how many runs of the command line check_translate.py lets go on
       # at the same time (about 1 GiB each): 4 on a runner with 4 vCPU and 16 GB, 3 on the macOS arm64 runner
-      # with 3 vCPU and 7 GB.
+      # with 3 vCPU and 7 GB. `heavy`: how many sections with runs of `verify` (up to about 3 GB each, with
+      # Lean) the other scripts let go on at the same time. `scope`: what they leave out on this system.
       - name: Which systems
         id: systems
         env:
@@ -187,13 +198,13 @@ jobs:
           add() {
             entries="${entries:+$entries,}{\"os\":\"$1\",\"system\":\"$2\"}"
             for part in translate verify-1 verify-2 counterexample; do
-              parts="${parts:+$parts,}{\"os\":\"$1\",\"system\":\"$2\",\"jobs\":$3,\"part\":\"$part\"}"
+              parts="${parts:+$parts,}{\"os\":\"$1\",\"system\":\"$2\",\"jobs\":$3,\"heavy\":$4,\"scope\":\"$5\",\"part\":\"$part\"}"
             done
             labels="${labels:+$labels }$1"
           }
-          if [ "$LINUX" = true ]; then add ubuntu-latest "Linux x86_64" 4; fi
-          if [ "$WINDOWS" = true ]; then add windows-latest "Windows x86_64" 4; fi
-          if [ "$MACOS" = true ]; then add macos-latest "macOS arm64" 3; fi
+          if [ "$LINUX" = true ]; then add ubuntu-latest "Linux x86_64" 4 2 ""; fi
+          if [ "$WINDOWS" = true ]; then add windows-latest "Windows x86_64" 4 2 "--os-only"; fi
+          if [ "$MACOS" = true ]; then add macos-latest "macOS arm64" 3 1 "--os-only"; fi
           if [ -z "$entries" ]; then
             echo "::error::No system was chosen."
             exit 1
@@ -406,17 +417,17 @@ jobs:
       # The check names the bundle directory itself; it finds the shared library of the Lean toolchain for
       # the model generator on its own (lean --print-prefix). --jobs: independent cases several at a time,
       # with the same checks, order and counts as one after the other; the run with the shortest time limit
-      # and the measured runs are made alone (head of the script).
+      # is made alone (head of the script).
       - name: Check the conversion of the compiled SQL into the formal model
         if: matrix.part == 'translate'
         run: |
           $PY scripts/check_translate.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-translate$EXE" \
-            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers --measure-runs 3 --jobs ${{ matrix.jobs }}
+            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers --jobs ${{ matrix.jobs }}
       - name: Check the diagnosis (assess) against the conversion and the stored outputs
         if: matrix.part == 'translate'
         run: |
           $PY scripts/check_assess.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-translate$EXE" \
-            "formal/.lake/build/bin/flowtract-model$EXE" testdata/shop
+            "formal/.lake/build/bin/flowtract-model$EXE" testdata/shop --translated answers/translate-cases.json
 
       # The commands under check run `lake build` in the project they are given (copies of the fixture
       # projects in a temporary directory, and the fixture projects themselves). The two parts are the whole
@@ -425,13 +436,13 @@ jobs:
         if: matrix.part == 'verify-1'
         run: |
           $PY scripts/check_verify.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
-            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers --part 1/2
+            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers --part 1/2 --jobs ${{ matrix.heavy }} ${{ matrix.scope }}
 
       - name: Check the verification (verify, check, instruct), part 2 of 2
         if: matrix.part == 'verify-2'
         run: |
           $PY scripts/check_verify.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
-            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --part 2/2
+            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --part 2/2 --jobs ${{ matrix.heavy }} ${{ matrix.scope }}
 
       # The checking of counterexamples through the real product path (copies of the fixture projects in a
       # temporary directory).
@@ -439,14 +450,14 @@ jobs:
         if: matrix.part == 'counterexample'
         run: |
           $PY scripts/check_counterexample.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
-            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop
+            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers --jobs ${{ matrix.heavy }} ${{ matrix.scope }}
 
       # Saving a verification result and reading it back for the catalog (copies of the fixture projects).
       - name: Check the saved verification results
         if: matrix.part == 'counterexample'
         run: |
           $PY scripts/check_saved_results.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
-            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop
+            "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop --answers answers --jobs ${{ matrix.heavy }} ${{ matrix.scope }}
 
       # A project that uses an external Lean package (Mathlib). Only in a run started by hand and only on
       # Linux x86_64: Mathlib and its compiled files are fetched from the network by lake (several GB), which
@@ -463,9 +474,10 @@ jobs:
           $PY scripts/check_verify_mathlib.py "target/release/flowtract-dev$EXE" "formal/.lake/build/bin/flowtract-verify$EXE" \
             "formal/.lake/build/bin/flowtract-model$EXE" analyzer-out testdata/shop
 
-      # translate: the two answers of translate; verify-1: the two reports of verify
-      - name: Upload the answers for mart.valid_orders
-        if: matrix.part == 'translate' || matrix.part == 'verify-1'
+      # a script that did not run, ended before its end or checked nothing is no pass, whatever was printed
+      # what the job agreement compares between the systems
+      - name: Upload the answers
+        if: matrix.part != 'verify-2'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: translate-answers-${{ matrix.os }}-${{ matrix.part }}
@@ -483,18 +495,18 @@ jobs:
           pattern: translate-answers-*
           path: answers
 
-      # Every system that was chosen must have delivered its four answers (all three when all three were
+      # Every system that was chosen must have delivered its eleven answers (all three when all three were
       # chosen); the first of them is what the others are compared with.
       - name: The answers of the systems that ran, byte by byte
         env:
           LABELS: ${{ needs.setup.outputs.labels }}
         run: |
           set -u
-          # two artifacts per system (the answers of translate, the reports of verify), one directory each:
+          # three artifacts per system (one per part that uploads), one directory each:
           # brought together into one directory per system
           for os in $LABELS; do
             mkdir -p "answers/translate-answers-$os"
-            for part in translate verify-1; do
+            for part in translate verify-1 counterexample; do
               if [ -d "answers/translate-answers-$os-$part" ]; then mv "answers/translate-answers-$os-$part"/*.json "answers/translate-answers-$os/" && rmdir "answers/translate-answers-$os-$part"; fi
             done
           done
@@ -503,7 +515,8 @@ jobs:
           for os in $LABELS; do
             count=$((count + 1))
             [ -n "$first" ] || first="$os"
-            for name in valid_orders-dataform.json valid_orders-dbt.json verify-dataform.json verify-dbt.json; do
+            for name in valid_orders-dataform.json valid_orders-dbt.json translate-cases.json verify-dataform.json verify-dbt.json verify-not-established.json \
+                counterexample-committed-dataform.json counterexample-committed-dbt.json counterexample-scene3-run-time-error.json saved-dataform.json saved-dbt.json; do
               if [ ! -s "answers/translate-answers-$os/$name" ]; then
                 echo "::error::no answer $name of $os"; status=1
               elif ! cmp "answers/translate-answers-$first/$name" "answers/translate-answers-$os/$name"; then
@@ -514,7 +527,7 @@ jobs:
           if [ "$count" = 0 ]; then echo "::error::no system is named"; status=1; fi
           if [ "$status" = 0 ]; then
             if [ "$count" = 1 ]; then
-              echo "::notice::One system ran ($LABELS): its four answers are present; nothing was compared between systems."
+              echo "::notice::One system ran ($LABELS): its eleven answers are present; nothing was compared between systems."
             else
               echo "The answers of the $count systems ($LABELS) are byte-identical."
             fi

@@ -45,6 +45,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_verify as cv  # noqa: E402
 from check_translate import REPO, lean_environment  # noqa: E402
+import check_sections as sections  # noqa: E402
 
 
 def copy_project(source, target, formal, packages):
@@ -188,15 +189,8 @@ def main():
             # the links go before the temporary directory is removed: nothing behind them is touched
             for link in (tmp / "example" / "flowtract" / ".lake" / "packages", tmp / "plain" / "flowtract" / ".lake" / "packages"):
                 cv.unlink_directory(link)
-    print(f"{cv.CHECKS} checks, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")
-    if cv.FAILURES:
-        print(f"CHECK FAILED ({len(cv.FAILURES)}):")
-        for f in cv.FAILURES:
-            print("  -", f)
-        return 1
-    print("CHECK PASSED")
-    return 0
+    return 1 if cv.FAILURES else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(sections.recorded(lambda: main(), lambda: cv.CHECKS, lambda: cv.FAILURES))

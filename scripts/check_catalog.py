@@ -26,6 +26,8 @@ With a second page: both runs gave the same bytes.
 Exit code 0: all checks passed; 1: a check failed.
 """
 import base64, gzip, hashlib, json, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_sections as sections  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, "..", "crates", "flowtract-core", "assets")
@@ -160,6 +162,7 @@ def main():
                 bad.append("page: the list of projects is not that of the catalog data")
         elif k in data and x != data[k]:
             bad.append("page: part differs from the catalog data: " + k)
+    sections.count(len(data) + len(emb) + len(ids))  # the parts of the data, those of the page, the projects
     print("\n".join(stats))
     print("page bytes %d, embedded parts %d, data bytes before compression %d" % (len(raw), len(parts), plain))
     if len(sys.argv) > 3:
@@ -169,9 +172,8 @@ def main():
             bad.append("the two runs differ")
     for b in bad[:40]:
         print("FAIL", b)
-    print("CHECK PASSED" if not bad else "CHECK FAILED (%d)" % len(bad))
     return 1 if bad else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(sections.recorded(lambda: main()))
