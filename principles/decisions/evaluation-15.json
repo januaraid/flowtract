@@ -5,7 +5,7 @@
   "head": "be8e358f"
  },
  "signals": false,
- "note": "評価用。書き方は evaluation-14 と同じ。",
+ "note": "規則を作るときに見た例である（独立した検証ではない）。 評価用。書き方は evaluation-14 と同じ。",
  "matters": [
   {
    "id": "E6-1",
@@ -212,9 +212,6 @@
      "is": true,
      "why": "リリースとタグを作る"
     },
-    "permitted": {
-     "is": false
-    },
     "excluded": {
      "is": false
     },
@@ -238,6 +235,10 @@
     },
     "costly": {
      "is": false
+    },
+    "graveDanger": {
+     "is": false,
+     "why": "重大な危険は見つかっていない"
     }
    },
    "untouched": [
@@ -261,9 +262,6 @@
      "is": true,
      "why": "リポジトリの設定を変える"
     },
-    "permitted": {
-     "is": false
-    },
     "excluded": {
      "is": false
     },
@@ -287,6 +285,10 @@
     },
     "costly": {
      "is": false
+    },
+    "graveDanger": {
+     "is": false,
+     "why": "重大な危険は見つかっていない"
     }
    },
    "untouched": [

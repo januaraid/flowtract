@@ -9,8 +9,9 @@ registered rule (`Principles.Decision.Rules`) and says who decides.
 
 * A fact is an answer to a fixed question: yes, no or not known. A question nobody answered is
   not known, unless the matter states that the whole area of the question is not touched.
-* A yes that rests on a record (a decision of the owner, a permission, a principle) counts only when the
-  cited record was found by the tool.
+* A record is a quotation the tool found in a file that holds decisions. It counts for the one question
+  it is cited for, never for another: a decision on one point lifts nothing else, and a general
+  delegation of a kind of work is no decision on a point.
 * What the tool saw in the change is kept apart from what was stated. An area stated as not
   touched and seen in the change is a contradiction, and nothing is delegated then.
 
@@ -32,10 +33,10 @@ inductive Question where
   | losesGuarantee | overclaims
   | narrowsRange | hidesFault
   | widensTrust
-  | changesApproved | againstDecision | dropsForForm | neededChecked | mergesForProof
+  | changesRequirement | againstDecision | dropsForForm | neededChecked | mergesForProof
   | removesFeature | effectChecked | userFlow | breaksCompat | versionRenewed
   | newPolicy | conflict | newPrinciple | approves
-  | needsPermission | permitted | excluded | changesPublished
+  | needsPermission | graveDanger | excluded | changesPublished
   | dropsCheck | roleCovered
   | addsMechanism | needNamed | addsLimit | limitGrounded | limitForSpeed
   | stopsOnDoubt | downgrades
@@ -45,10 +46,10 @@ inductive Question where
 namespace Question
 
 def all : List Question :=
-  [losesGuarantee, overclaims, narrowsRange, hidesFault, widensTrust, changesApproved,
+  [losesGuarantee, overclaims, narrowsRange, hidesFault, widensTrust, changesRequirement,
    againstDecision, dropsForForm, neededChecked, mergesForProof, removesFeature, effectChecked,
    userFlow, breaksCompat, versionRenewed, newPolicy, conflict, newPrinciple, approves,
-   needsPermission, permitted, excluded, changesPublished, dropsCheck, roleCovered, addsMechanism,
+   needsPermission, graveDanger, excluded, changesPublished, dropsCheck, roleCovered, addsMechanism,
    needNamed, addsLimit, limitGrounded, limitForSpeed, stopsOnDoubt, downgrades, covered,
    determined, methodOnly, differs, userRisk, costly]
 
@@ -58,19 +59,19 @@ def area : Question → Area
   | losesGuarantee | overclaims => .guarantee
   | narrowsRange | hidesFault => .premise
   | widensTrust => .trust
-  | changesApproved | againstDecision | dropsForForm | neededChecked | mergesForProof => .requirement
+  | changesRequirement | againstDecision | dropsForForm | neededChecked | mergesForProof => .requirement
   | removesFeature | effectChecked | userFlow | breaksCompat | versionRenewed => .users
   | newPolicy | conflict | newPrinciple | approves => .policy
-  | needsPermission | permitted | excluded | changesPublished => .operation
+  | needsPermission | graveDanger | excluded | changesPublished => .operation
   | dropsCheck | roleCovered => .checks
   | addsMechanism | needNamed | addsLimit | limitGrounded | limitForSpeed => .mechanism
   | stopsOnDoubt | downgrades => .progress
   | covered | determined | methodOnly | differs | userRisk | costly => .choice
 
-/-- A yes to these needs a record that can be looked up: the permission, the decision, or the words
-of the principle that settles the answer. -/
+/-- A yes to these needs a record that can be looked up: the decision on this very choice, or the
+words of the principle that settles the answer. -/
 def needsRecord : Question → Bool
-  | permitted | covered | determined => true
+  | covered | determined => true
   | _ => false
 
 def text : Question → String
@@ -79,7 +80,7 @@ def text : Question → String
   | narrowsRange => "前提や制限が増えるか強くなり、保証が当てはまる範囲が実質的に狭くなる"
   | hidesFault => "実装や SQL の不備を、前提を足して見えなくする"
   | widensTrust => "証明せずに信頼する重要な部分が、増えるか広がる"
-  | changesApproved => "承認された要件や条件の意味を変える（削除・弱体化を含む）"
+  | changesRequirement => "いまある要件や条件の意味を変える（削除・弱体化を含む。承認を受けたかどうかによらない）"
   | againstDecision => "オーナーのこれまでの決定と違うことをするか、その例外を作る"
   | dropsForForm => "形式化できないこと、または実装済みであることだけを理由に、要求を除くか記録を省く"
   | neededChecked => "要件を弱める前に、本来必要な保証を確かめた"
@@ -94,7 +95,7 @@ def text : Question → String
   | newPrinciple => "判断原則を足すか、その意味を変える"
   | approves => "工程の完了、レビューの合格、または内容の承認を決める"
   | needsPermission => "明示の許可が要る操作である（リリース、タグ、リポジトリの設定、機密の扱い、費用、取り返しのつかない削除など）"
-  | permitted => "その操作を許した記録がある"
+  | graveDanger => "データの消失、環境の破損、法令や契約への違反など、重大な危険がある"
   | excluded => "いまの指示か決定が、明示的に禁じているか対象外としている"
   | changesPublished => "公開した版の中身を、同じ名前のまま変える"
   | dropsCheck => "検査を除くか、狭めるか、行わないことにする"
@@ -106,7 +107,7 @@ def text : Question → String
   | limitForSpeed => "測っていない性能の心配だけを理由に、使える範囲を狭める"
   | stopsOnDoubt => "具体的な危険を示さず、確かでないことだけを理由に、作業を止める"
   | downgrades => "必要と決まった作業を、決まっていない候補に戻す"
-  | covered => "この選択そのものを決めたか、実装者に委ねた、オーナーの決定の記録がある"
+  | covered => "この選択そのものを名指しして決めた、オーナーの決定の記録がある（種類全体の委任は含まない）"
   | determined => "いまの判断原則から、答えが 1 通りに決まる"
   | methodOnly => "実装の方式・順序・内部の構成・移行・時期・優先順位だけの選択である"
   | differs => "選べる案のあいだに、目的・要求・保証の範囲の実質的な違いがある"
@@ -119,8 +120,9 @@ end Question
 inductive Cond where
   | is (q : Question)
   | no (q : Question)
+  /-- The answer is yes, and no record was cited that decides this point. -/
+  | undecided (q : Question)
   | both (a b : Cond)
-  | either (a b : Cond)
   deriving DecidableEq, Repr
 
 /-- 意味: 規則が当てはまったときに起きること。 -/
@@ -136,30 +138,29 @@ structure Rule where
   why : String
   deriving Repr
 
-/-- The answers a matter ends up with: `some true`, `some false`, or `none` for not known. -/
-abbrev Facts := Question → Option Bool
+/-- What a matter ends up with. -/
+structure Facts where
+  /-- `some true`, `some false`, or `none` for not known. -/
+  holds : Question → Option Bool
+  /-- A record that decides this point was found. -/
+  decided : Question → Bool
 
 /-- Whether a condition holds, as far as the facts say: a part that is not known leaves the whole
 open unless the other part settles it. -/
 def Cond.eval (f : Facts) : Cond → Option Bool
-  | .is q => f q
-  | .no q => (f q).map (!·)
+  | .is q => f.holds q
+  | .no q => (f.holds q).map (!·)
+  | .undecided q => if f.decided q then some false else f.holds q
   | .both a b =>
     match a.eval f, b.eval f with
     | some false, _ => some false
     | _, some false => some false
     | some true, some true => some true
     | _, _ => none
-  | .either a b =>
-    match a.eval f, b.eval f with
-    | some true, _ => some true
-    | _, some true => some true
-    | some false, some false => some false
-    | _, _ => none
 
 def Cond.questions : Cond → List Question
-  | .is q | .no q => [q]
-  | .both a b | .either a b => a.questions ++ b.questions
+  | .is q | .no q | .undecided q => [q]
+  | .both a b => a.questions ++ b.questions
 
 /-- 意味: だれが決めるかの判定。 -/
 inductive Verdict where
@@ -198,6 +199,15 @@ structure Answer where
   why : String := ""
   deriving Repr
 
+/-- 意味: 引用した記録 1 つ。どの質問についての記録か、どのファイルのどの文か。 -/
+structure Record where
+  question : Question
+  file : String
+  quote : String
+  /-- The tool found the text in the file. -/
+  found : Bool
+  deriving Repr
+
 /-- 意味: 判断事項 1 つ。 -/
 structure Matter where
   id : String
@@ -207,8 +217,7 @@ structure Matter where
   /-- The areas stated as not touched. -/
   untouched : List Area := []
   answers : List Answer := []
-  /-- The questions whose yes rests on a record the tool found. -/
-  recorded : List Question := []
+  records : List Record := []
   /-- The areas the tool saw in the change. -/
   observed : List Area := []
   /-- Needs the owner's attention at once, whoever decides. -/
@@ -223,11 +232,16 @@ def Matter.stated (m : Matter) (q : Question) : Option Bool :=
   | [] => if m.leavesOut q.area then some false else none
   | a :: rest => if rest.all (·.value == a.value) then some a.value else none
 
+def Matter.recorded (m : Matter) (q : Question) : Bool :=
+  m.records.any fun r => r.found && r.question == q
+
 /-- The facts the judgement uses. -/
-def Matter.facts (m : Matter) : Facts := fun q =>
-  match m.stated q with
-  | some true => if q.needsRecord && !m.recorded.contains q then none else some true
-  | x => x
+def Matter.facts (m : Matter) : Facts where
+  holds q :=
+    match m.stated q with
+    | some true => if q.needsRecord && !m.recorded q then none else some true
+    | x => x
+  decided := m.recorded
 
 /-- What was stated and what was seen do not agree: an area stated as not touched was seen in
 the change, or a question of such an area was answered with yes, or a question has two answers. -/
@@ -253,6 +267,6 @@ structure Finding where
 def Matter.findings (rules : List Rule) (m : Matter) : List Finding :=
   rules.map fun r =>
     { rule := r, state := r.applies.eval m.facts
-      missing := (r.applies.questions.filter fun q => (m.facts q).isNone).eraseDups }
+      missing := (r.applies.questions.filter fun q => (m.facts.holds q).isNone).eraseDups }
 
 end Principles.Decision

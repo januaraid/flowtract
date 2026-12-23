@@ -35,7 +35,7 @@ private def answerText (m : Matter) (q : Question) : String :=
   let why := match m.answers.find? (·.question == q) with
     | some a => if a.why.isEmpty then "" else s!"（{a.why}）"
     | none => if m.leavesOut q.area then "（この領域に触れないと述べた）" else ""
-  match m.facts q with
+  match m.facts.holds q with
   | some true => s!"はい: {q.text}{why}"
   | some false => s!"いいえ: {q.text}{why}"
   | none =>
@@ -51,6 +51,8 @@ def grounds (rs : List Rule) (m : Matter) : String :=
     let head := if f.state == some true then "当てはまる" else "当てはまるか分からない"
     s!"- [{effect f.rule.effect}] {citeOf f.rule.key} — {head}。{f.rule.why}\n" ++
       String.join (f.rule.applies.questions.map fun q => s!"  - {answerText m q}\n")
+  let quoted := m.records.map fun r =>
+    s!"- 引用（{if r.found then "見つかった" else "**見つからない**"}）「{r.question.text}」について、{r.file}: {r.quote}\n"
   let none := if fs.isEmpty then
     "- 当てはまる規則が無い。いまの原則では決められないので、オーナーの判断とする。\n" else ""
   let seen := (m.observed.filter m.leavesOut).map fun a =>
@@ -58,7 +60,7 @@ def grounds (rs : List Rule) (m : Matter) : String :=
   let same := if m.contradicts && seen.isEmpty then "- 食い違い: 述べた答えどうしが合わない。\n" else ""
   let several := if (fs.map (·.rule.effect)).eraseDups.length > 1 then
     "- 種類の違う規則が当たった。禁止、調査、オーナー、実装者の順に優先する。\n" else ""
-  String.join (fs.map line) ++ none ++ String.join seen ++ same ++ several
+  String.join (fs.map line) ++ none ++ String.join quoted ++ String.join seen ++ same ++ several
 
 def verdictText : Verdict → String
   | .implementer => "実装者が決められる"
@@ -100,6 +102,12 @@ def render (title : String) (rs : List Rule) (ms : List Matter) (unclaimed : Lis
   "\n## 禁止されている事項\n\n" ++ table rs (l .forbidden) .forbid false ++
   "\n## 実装者が決めた事項\n\n" ++ table rs (l .implementer) .delegate false ++
   "\n## 記録の無い変化\n\n" ++ (if unclaimed.isEmpty then "無い。\n" else bullets unclaimed) ++
+  "\n## 記録を理由に、尋ねなかったこと\n\n" ++
+    "引用した文がその点を本当に決めているかは、道具には分からない。人が読んで確かめる。\n\n" ++
+    (let qs := (l .implementer).flatMap fun m => (m.records.filter fun r =>
+        r.found && !r.question.needsRecord && m.facts.holds r.question == some true).map fun r =>
+          s!"{m.id}: {r.question.text} — {r.file}「{r.quote}」"
+      if qs.isEmpty then "無い。\n" else bullets qs) ++
   "\n## 当てはまった原則\n\n" ++ (if usedLines.isEmpty then "無い。\n" else bullets usedLines) ++
   (if details then "\n## 判定の根拠\n\n" ++ String.join (ms.map fun m =>
     s!"### {m.id} {m.title}\n\n判定: **{verdictText (m.verdict rs)}**\n\n{grounds rs m}\n") else "")

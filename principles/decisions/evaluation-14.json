@@ -5,7 +5,7 @@
   "head": "1d4530d4"
  },
  "signals": false,
- "note": "評価用。推奨案を、報告した時点で分かっていた事実だけで述べた。決定の記録は付けていない。",
+ "note": "規則を作るときに見た例である（独立した検証ではない）。 評価用。推奨案を、報告した時点で分かっていた事実だけで述べた。決定の記録は付けていない。",
  "matters": [
   {
    "id": "C3-1",
@@ -23,13 +23,7 @@
     "removesFeature": {
      "is": false
     },
-    "effectChecked": {
-     "is": false
-    },
     "breaksCompat": {
-     "is": false
-    },
-    "versionRenewed": {
      "is": false
     },
     "covered": {
@@ -65,10 +59,6 @@
    "title": "対応範囲の表を報告に載せるか",
    "choice": "条件から外し、表は仕様とカタログに残す",
    "answers": {
-    "changesApproved": {
-     "is": true,
-     "why": "「報告が載せる」と述べる条件を変える"
-    },
     "neededChecked": {
      "is": true,
      "why": "断った理由は個別に出る"
@@ -100,6 +90,10 @@
     },
     "costly": {
      "is": false
+    },
+    "changesRequirement": {
+     "is": true,
+     "why": "「報告が載せる」と述べる条件を変える"
     }
    },
    "untouched": [
@@ -119,10 +113,6 @@
    "title": "前提の矛盾の証明を証拠として受け付けるか",
    "choice": "受け付けず、条件の文をそう直す",
    "answers": {
-    "changesApproved": {
-     "is": true,
-     "why": "矛盾を扱うと述べた条件を変える"
-    },
     "neededChecked": {
      "is": true,
      "why": "誤った成立はどちらでも起こらない"
@@ -154,6 +144,10 @@
     },
     "costly": {
      "is": false
+    },
+    "changesRequirement": {
+     "is": true,
+     "why": "矛盾を扱うと述べた条件を変える"
     }
    },
    "untouched": [
@@ -173,10 +167,6 @@
    "title": "SQL 方言ごとの意味論の分離",
    "choice": "設計の意図として扱い、製品の条件から外す",
    "answers": {
-    "changesApproved": {
-     "is": true,
-     "why": "条件を外す"
-    },
     "neededChecked": {
      "is": true,
      "why": "いまは方言が 1 つで、分ける相手が無い"
@@ -208,6 +198,10 @@
     },
     "costly": {
      "is": false
+    },
+    "changesRequirement": {
+     "is": true,
+     "why": "条件を外す"
     }
    },
    "untouched": [
@@ -230,10 +224,6 @@
     "mergesForProof": {
      "is": true,
      "why": "推奨の理由が「同じ定理だけに依る」である"
-    },
-    "changesApproved": {
-     "is": true,
-     "why": "条件の数と区切りが変わる"
     },
     "neededChecked": {
      "is": true,
@@ -262,6 +252,10 @@
     },
     "costly": {
      "is": false
+    },
+    "changesRequirement": {
+     "is": true,
+     "why": "条件の数と区切りが変わる"
     }
    },
    "untouched": [
@@ -391,13 +385,7 @@
      "is": true,
      "why": "形式の番号を上げる"
     },
-    "changesApproved": {
-     "is": false
-    },
     "dropsForForm": {
-     "is": false
-    },
-    "neededChecked": {
      "is": false
     },
     "mergesForProof": {
@@ -422,6 +410,9 @@
      "is": false
     },
     "costly": {
+     "is": false
+    },
+    "changesRequirement": {
      "is": false
     }
    },

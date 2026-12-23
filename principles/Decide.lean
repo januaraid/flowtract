@@ -44,22 +44,28 @@ private def text (j : Json) (k : String) : Except String String :=
 
 private def matter (j : Json) : Except String Matter := do
   let id ← j.getObjValAs? String "id"
-  onlyKeys id j ["id", "title", "choice", "untouched", "answers", "recorded", "observed", "urgent"]
+  onlyKeys id j ["id", "title", "choice", "untouched", "answers", "records", "observed", "urgent"]
   let answers ← match j.getObjVal? "answers" with
     | .error _ => pure []
     | .ok a => (← a.getObj?).toList.mapM fun (k, v) => do
         onlyKeys s!"{id}.{k}" v ["is", "why"]
         return { question := ← question k, value := ← v.getObjValAs? Bool "is", why := ← text v "why" }
+  let records ← match j.getObjVal? "records" with
+    | .error _ => pure []
+    | .ok a => (← a.getArr?).toList.mapM fun r => do
+        onlyKeys s!"{id}.records" r ["for", "file", "quote", "found"]
+        return { question := ← question (← r.getObjValAs? String "for"), file := ← text r "file"
+                 quote := ← text r "quote", found := ← r.getObjValAs? Bool "found" }
   let urgent ← match j.getObjVal? "urgent" with | .error _ => pure false | .ok v => v.getBool?
   return { id, title := ← j.getObjValAs? String "title", choice := ← text j "choice", answers, urgent
            untouched := ← (← strs j "untouched").mapM area
-           recorded := ← (← strs j "recorded").mapM question
+           records
            observed := ← (← strs j "observed").mapM area }
 
 private def document (s : String) : Except String (String × List Matter × List String) := do
   let j ← Json.parse s
   onlyKeys "document" j ["format", "title", "matters", "unclaimed"]
-  unless (← j.getObjValAs? String "format") == "flowtract-decisions-input/1" do throw "unknown format"
+  unless (← j.getObjValAs? String "format") == "flowtract-decisions-input/2" do throw "unknown format"
   let ms ← (← (← j.getObjVal? "matters").getArr?).toList.mapM matter
   if ms.isEmpty then throw "no matter is given"
   unless (ms.map (·.id)).eraseDups.length == ms.length do throw "two matters have the same id"

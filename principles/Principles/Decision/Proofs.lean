@@ -77,56 +77,60 @@ theorem rule_settled {f : Facts} {c : Bool} (h : judge rules c f = .implementer)
     (hr : r ∈ rules) (hne : r.effect ≠ .delegate) : r.applies.eval f = some false :=
   (delegated_only_if h).2.1 r hr hne
 
-/-- A question whose yes stands in the way of delegation unless `lift` is a yes. -/
-def blocks (q lift : Question) : Bool :=
-  rules.any fun r => r.effect != .delegate && (match r.applies with
-    | .both (.is a) (.no b) => a == q && b == lift
-    | _ => false)
+/-- 題名: 許可が要る操作、重大な危険、保証・前提の範囲・信頼境界・要求・方針・過去の決定・利用者の制約・原則・承認・機能の消失に関わる変更は、その点についての記録が無ければ、実装者の判断にならない
 
-theorem blocked {q lift : Question} (hb : blocks q lift = true) {c : Bool} {f : Facts}
-    (h : judge rules c f = .implementer) : f q = some false ∨ f lift = some true := by
-  simp only [blocks, List.any_eq_true, Bool.and_eq_true, bne_iff_ne, ne_eq] at hb
-  obtain ⟨r, hr, hne, hm⟩ := hb
-  have hs := rule_settled h r hr hne
-  split at hm
-  · rename_i a b heq
-    simp only [Bool.and_eq_true, beq_iff_eq] at hm
-    obtain ⟨rfl, rfl⟩ := hm
-    rw [heq] at hs
-    simp only [Cond.eval] at hs
-    cases h1 : f a with
-    | none => cases h2 : f b with
-      | none => simp [h1, h2] at hs
-      | some y => cases y <;> simp [h1, h2] at hs ⊢
-    | some x => cases x with
-      | false => simp
-      | true => cases h2 : f b with
-        | none => simp [h1, h2] at hs
-        | some y => cases y <;> simp [h1, h2] at hs ⊢
-  · cases hm
-
-/-- 題名: 許可が要る操作は、許可の記録が無ければ、実装者の判断にならない -/
-theorem permission_is_needed {c : Bool} {f : Facts} (h : judge rules c f = .implementer) :
-    f .needsPermission = some false ∨ f .permitted = some true :=
-  blocked (by decide +kernel) h
-
-/-- 題名: 保証・前提の範囲・信頼境界・承認された要求・方針・過去の決定・利用者の制約・原則・承認・機能の消失に関わる変更は、それを決めた記録が無ければ、実装者の判断にならない
-
-どの事項も、「当たらない」と分かっているか、オーナーの決定の記録があるかのどちらかである。 -/
+どの点も、「当たらない」と分かっているか、その点について引用した記録が見つかっているかの
+どちらかである。別の点についての記録は、数えない。引用した文がその点を本当に決めているかは、
+この定理の外にある。 -/
 theorem owner_matters_are_not_delegated {c : Bool} {f : Facts}
     (h : judge rules c f = .implementer) :
-    ∀ q ∈ [Question.losesGuarantee, .narrowsRange, .widensTrust, .changesApproved, .newPolicy,
-        .againstDecision, .userFlow, .conflict, .newPrinciple, .approves, .removesFeature],
-      f q = some false ∨ f .covered = some true := by
+    ∀ q ∈ [Question.needsPermission, .graveDanger, .losesGuarantee, .narrowsRange, .widensTrust,
+        .changesRequirement, .newPolicy, .againstDecision, .userFlow, .conflict, .newPrinciple,
+        .approves, .removesFeature],
+      f.holds q = some false ∨ f.decided q = true := by
   intro q hq
-  refine blocked (lift := .covered) ?_ h
-  revert q; decide +kernel
+  have : ∃ r ∈ rules, r.effect = .owner ∧ r.applies = .undecided q := by
+    clear h; revert q; decide +kernel
+  obtain ⟨r, hr, he, ha⟩ := this
+  have hs := rule_settled h r hr (by rw [he]; decide)
+  rw [ha] at hs
+  simp only [Cond.eval] at hs
+  split at hs
+  · exact .inr (by assumption)
+  · exact .inl hs
+
+/-- 題名: 案のあいだに実質的な違いか重大な影響の違いがあれば、原則から 1 通りに決まるか、その点の記録が無い限り、実装者の判断にならない
+
+「方式だけの選択である」「後から変えられる」と述べても、この 2 つの違いは消えない。 -/
+theorem differences_are_not_delegated {c : Bool} {f : Facts}
+    (h : judge rules c f = .implementer) :
+    ∀ q ∈ [Question.differs, .userRisk],
+      f.holds q = some false ∨ f.decided q = true ∨ f.holds .determined = some true := by
+  intro q hq
+  have : ∃ r ∈ rules, r.effect = .owner ∧ r.applies = .both (.undecided q) (.no .determined) := by
+    clear h; revert q; decide +kernel
+  obtain ⟨r, hr, he, ha⟩ := this
+  have hs := rule_settled h r hr (by rw [he]; decide)
+  rw [ha] at hs
+  simp only [Cond.eval] at hs
+  cases hd : f.decided q with
+  | true => simp
+  | false =>
+    cases h1 : f.holds q with
+    | none => cases h2 : f.holds .determined with
+      | none => simp [hd, h1, h2] at hs
+      | some y => cases y <;> simp [hd, h1, h2] at hs ⊢
+    | some x => cases x with
+      | false => simp
+      | true => cases h2 : f.holds .determined with
+        | none => simp [hd, h1, h2] at hs
+        | some y => cases y <;> simp [hd, h1, h2] at hs ⊢
 
 /-- 題名: 禁止された事項は、実装者の判断にもオーナーの判断にもならない -/
 theorem forbidden_matters {c : Bool} {f : Facts} :
     ∀ q ∈ [Question.excluded, .changesPublished, .overclaims, .hidesFault, .dropsForForm,
         .mergesForProof, .limitForSpeed, .stopsOnDoubt, .downgrades],
-      f q = some true → judge rules c f = .forbidden := by
+      f.holds q = some true → judge rules c f = .forbidden := by
   intro q hq hf
   have : ∃ r ∈ rules, r.effect = .forbid ∧ (match r.applies with | .is a => a == q | _ => false) = true := by
     clear hf; revert q; decide +kernel
@@ -137,65 +141,26 @@ theorem forbidden_matters {c : Bool} {f : Facts} :
     rw [heq]; simpa [Cond.eval, beq_iff_eq.1 hm] using hf
   · cases hm
 
-/-- 題名: 後から変えられるというだけでは、実装者の判断にならない
-
-答えが 1 通りに決まる、方式だけの選択である、決定の記録がある、のどれでもないなら、案のあいだに
-実質的な違いも重大な影響の違いも無いと分かっていなければならない。 -/
-theorem reversible_is_not_enough {c : Bool} {f : Facts} (h : judge rules c f = .implementer)
-    (h1 : f .determined ≠ some true) (h2 : f .methodOnly ≠ some true)
-    (h3 : f .covered ≠ some true) : f .differs = some false ∧ f .userRisk = some false := by
-  obtain ⟨r, hr, he, ha⟩ := (delegated_only_if h).2.2
-  have hd : ∀ r ∈ rules, r.effect = .delegate → r.applies ∈
-      [Cond.is .determined, .both (.no .differs) (.both (.no .userRisk) (.no .costly)),
-        .is .covered, .is .methodOnly] := by decide +kernel
-  have hm := hd r hr he
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-  rcases hm with hm | hm | hm | hm <;> rw [hm] at ha
-  · exact absurd ha h1
-  · simp only [Cond.eval] at ha
-    cases a : f .differs with
-    | none => cases b : f .userRisk with
-      | none => cases d : f .costly with
-        | none => simp [a, b, d] at ha
-        | some d' => cases d' <;> simp [a, b, d] at ha
-      | some b' => cases d : f .costly with
-        | none => cases b' <;> simp [a, b, d] at ha
-        | some d' => cases b' <;> cases d' <;> simp [a, b, d] at ha
-    | some a' => cases b : f .userRisk with
-      | none => cases d : f .costly with
-        | none => cases a' <;> simp [a, b, d] at ha
-        | some d' => cases a' <;> cases d' <;> simp [a, b, d] at ha
-      | some b' => cases d : f .costly with
-        | none => cases a' <;> cases b' <;> simp [a, b, d] at ha
-        | some d' => cases a' <;> cases b' <;> cases d' <;> simp [a, b, d] at ha ⊢
-  · exact absurd ha h3
-  · exact absurd ha h2
-
 /-! ## More facts never overturn a judgement -/
 
 /-- `g` knows at least what `f` knows. -/
-def Refines (f g : Facts) : Prop := ∀ q b, f q = some b → g q = some b
+def Refines (f g : Facts) : Prop :=
+  (∀ q b, f.holds q = some b → g.holds q = some b) ∧ f.decided = g.decided
 
 theorem eval_refines {f g : Facts} (h : Refines f g) (c : Cond) {b : Bool} :
     c.eval f = some b → c.eval g = some b := by
   induction c generalizing b with
-  | is q => exact h q b
+  | is q => exact h.1 q b
   | no q =>
     simp only [Cond.eval, Option.map_eq_some_iff]
     rintro ⟨x, hx, rfl⟩
-    exact ⟨x, h q x hx, rfl⟩
+    exact ⟨x, h.1 q x hx, rfl⟩
+  | undecided q =>
+    simp only [Cond.eval, ← h.2]
+    split
+    · exact id
+    · exact h.1 q b
   | both a d iha ihd =>
-    simp only [Cond.eval]
-    intro hb
-    split at hb
-    · rename_i h1; rw [iha h1]; exact hb
-    · rename_i h1 _; rw [ihd (by assumption)]; cases hb
-      cases a.eval g with
-      | none => rfl
-      | some x => cases x <;> rfl
-    · rename_i h1 h2; rw [iha h1, ihd h2]; exact hb
-    · cases hb
-  | either a d iha ihd =>
     simp only [Cond.eval]
     intro hb
     split at hb
@@ -257,15 +222,16 @@ theorem more_facts_keep_the_verdict {rs : List Rule} {c : Bool} {f g : Facts} (h
 
 /-- 題名: 答えの無い質問は、その領域に触れないと述べていない限り、「分からない」である -/
 theorem unanswered_is_unknown {m : Matter} {q : Question} (h : ∀ a ∈ m.answers, a.question ≠ q)
-    (ha : m.leavesOut q.area = false) : m.facts q = none := by
+    (ha : m.leavesOut q.area = false) : m.facts.holds q = none := by
   have : m.answers.filter (·.question == q) = [] := by
     simp only [List.filter_eq_nil_iff, beq_iff_eq]; exact h
   simp [Matter.facts, Matter.stated, this, ha]
 
-/-- 題名: 記録が要る「はい」は、道具が記録を見つけたときだけ事実になる -/
+/-- 題名: 記録が要る「はい」は、その質問について引用した文を道具が見つけたときだけ事実になる -/
 theorem yes_needs_its_record {m : Matter} {q : Question} (hq : q.needsRecord = true)
-    (h : m.facts q = some true) : q ∈ m.recorded := by
-  unfold Matter.facts at h
+    (h : m.facts.holds q = some true) : ∃ r ∈ m.records, r.found = true ∧ r.question = q := by
+  suffices m.recorded q = true by simpa [Matter.recorded] using this
+  simp only [Matter.facts] at h
   split at h
   · split at h
     · cases h
@@ -283,18 +249,24 @@ theorem seen_change_is_not_ignored {m : Matter} {a : Area} (h1 : a ∈ m.observe
   rw [this]
   exact contradiction_is_never_delegated _ _
 
-/-- 題名: 実装者の判断と判定された事項に許可の要る操作があれば、その許可の記録が見つかっている -/
-theorem delegated_operation_has_its_record {m : Matter} (h : m.verdict rules = .implementer)
-    (hp : m.facts .needsPermission = some true) : Question.permitted ∈ m.recorded := by
-  rcases permission_is_needed h with h' | h'
-  · rw [hp] at h'; cases h'
-  · exact yes_needs_its_record rfl h'
+/-- 題名: 実装者の判断と判定された事項に許可の要る操作があれば、その操作の許可として引用した文が見つかっている
 
-/-- 題名: 実装者の判断と判定された事項が保証を弱めるなら、それを決めたオーナーの決定の記録が見つかっている -/
+文が見つかったことだけを述べる。その文が本当にこの操作を許しているかは、人が読む。 -/
+theorem delegated_operation_has_its_record {m : Matter} (h : m.verdict rules = .implementer)
+    (hp : m.facts.holds .needsPermission = some true) :
+    ∃ r ∈ m.records, r.found = true ∧ r.question = .needsPermission := by
+  rcases owner_matters_are_not_delegated h .needsPermission (by simp) with h' | h'
+  · rw [hp] at h'; cases h'
+  · simpa [Matter.facts, Matter.recorded] using h'
+
+/-- 題名: 実装者の判断と判定された事項が保証を弱めるなら、その点を決めた記録として引用した文が見つかっている
+
+文が見つかったことだけを述べる。その文が本当にこの点を決めているかは、人が読む。 -/
 theorem delegated_weakening_has_its_record {m : Matter} (h : m.verdict rules = .implementer)
-    (hp : m.facts .losesGuarantee = some true) : Question.covered ∈ m.recorded := by
+    (hp : m.facts.holds .losesGuarantee = some true) :
+    ∃ r ∈ m.records, r.found = true ∧ r.question = .losesGuarantee := by
   rcases owner_matters_are_not_delegated h .losesGuarantee (by simp) with h' | h'
   · rw [hp] at h'; cases h'
-  · exact yes_needs_its_record rfl h'
+  · simpa [Matter.facts, Matter.recorded] using h'
 
 end Principles.Decision

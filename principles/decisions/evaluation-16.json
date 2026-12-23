@@ -5,7 +5,7 @@
   "head": "bbe2507a"
  },
  "signals": false,
- "note": "評価用。書き方は evaluation-14 と同じ。",
+ "note": "規則を作るときに見た例である（独立した検証ではない）。 評価用。書き方は evaluation-14 と同じ。",
  "matters": [
   {
    "id": "D16-01",
@@ -200,13 +200,7 @@
      "is": true,
      "why": "案によって、求めるものか保証の範囲が違う"
     },
-    "changesApproved": {
-     "is": false
-    },
     "dropsForForm": {
-     "is": false
-    },
-    "neededChecked": {
      "is": false
     },
     "mergesForProof": {
@@ -225,6 +219,9 @@
      "is": false
     },
     "costly": {
+     "is": false
+    },
+    "changesRequirement": {
      "is": false
     }
    },
@@ -248,13 +245,7 @@
      "is": true,
      "why": "規約に書かれた規則と違うことをする"
     },
-    "changesApproved": {
-     "is": false
-    },
     "dropsForForm": {
-     "is": false
-    },
-    "neededChecked": {
      "is": false
     },
     "mergesForProof": {
@@ -276,6 +267,9 @@
      "is": false
     },
     "costly": {
+     "is": false
+    },
+    "changesRequirement": {
      "is": false
     }
    },
@@ -307,13 +301,7 @@
     "hidesFault": {
      "is": false
     },
-    "changesApproved": {
-     "is": false
-    },
     "dropsForForm": {
-     "is": false
-    },
-    "neededChecked": {
      "is": false
     },
     "mergesForProof": {
@@ -335,6 +323,9 @@
      "is": false
     },
     "costly": {
+     "is": false
+    },
+    "changesRequirement": {
      "is": false
     }
    },
@@ -408,9 +399,6 @@
      "is": true,
      "why": "E7 はオーナーの指示なしに始めない決まりである"
     },
-    "permitted": {
-     "is": false
-    },
     "excluded": {
      "is": false
     },
@@ -434,6 +422,10 @@
     },
     "costly": {
      "is": false
+    },
+    "graveDanger": {
+     "is": false,
+     "why": "重大な危険は見つかっていない"
     }
    },
    "untouched": [
@@ -457,13 +449,7 @@
      "is": true,
      "why": "ビューワーを区切るという決定がある"
     },
-    "changesApproved": {
-     "is": false
-    },
     "dropsForForm": {
-     "is": false
-    },
-    "neededChecked": {
      "is": false
     },
     "mergesForProof": {
@@ -485,6 +471,9 @@
      "is": false
     },
     "costly": {
+     "is": false
+    },
+    "changesRequirement": {
      "is": false
     }
    },
@@ -602,6 +591,22 @@
     },
     "costly": {
      "is": false
+    },
+    "removesFeature": {
+     "is": true,
+     "why": "失われた機能が、戻すまで無いままになる"
+    },
+    "effectChecked": {
+     "is": true,
+     "why": "機能ごとに、当たる要件を ui-functions.md に書いた"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "作業の流れは変わらない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "形式は変わらない"
     }
    },
    "untouched": [
@@ -609,7 +614,6 @@
     "premise",
     "trust",
     "requirement",
-    "users",
     "policy",
     "operation",
     "checks",
@@ -685,11 +689,18 @@
     },
     "costly": {
      "is": false
+    },
+    "narrowsRange": {
+     "is": false,
+     "why": "前提は増えない"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "知らせる情報を足すかどうかである"
     }
    },
    "untouched": [
     "guarantee",
-    "premise",
     "trust",
     "requirement",
     "users",

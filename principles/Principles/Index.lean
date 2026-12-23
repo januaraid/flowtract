@@ -241,15 +241,15 @@ def requirements : List Requirement := [
           confirm := [{
             what := "除いた条件の理由に、「形式化できない」「もう実装した」だけのものが無いこと。"
             how := "カタログの差分で消えた条件を挙げ、理由を読む。" }] } },
-      { title := "要求の削除・統合・弱体化を区別して示し、承認された要求を変えるときは、だれが決めるかを判断の規則で確かめる",
+      { title := "要求の削除・統合・弱体化を区別して示し、いまある要求の意味を変えるときは、だれが決めるかを判断の規則で確かめる",
         description := {
           scene := some {
-            who := "承認された要件の条件を書き直している実装者"
+            who := "要件の条件を書き直している実装者"
             situation := "文を整えただけのつもりだが、求める範囲も変わったかもしれない"
             wants := "オーナーの決定が要る変更を、文の手直しに紛れ込ませない" }
           confirm := [{
             what := "消えた条件・まとめた条件・弱めた条件が分けて示され、それぞれに判断事項の記録（principles/decisions/）と判定があること。"
-            how := "python principles/scripts/decide.py に変更の範囲を渡し、記録の無い変化が残らないことを見る。" }] } }] },
+            how := "python principles/scripts/decide.py に変更の範囲を渡し、記録の無い変化が残らないことを見る。道具が挙げるのは見える変化の一部なので、仕様の差分も読む。" }] } }] },
   { id := "B-2", category := "B 形式仕様駆動開発",
     title := "形式化するかどうかは、実質的な保証が得られるかで決める",
     purpose := "形式化は、意図した保証を機械で確かめるための手段であり、数を増やすためのものではないため。",
@@ -774,7 +774,7 @@ def requirements : List Requirement := [
             what := "この種の事項がオーナーへの質問に入っていないこと。迷った点ごとに、調査・実験・試作・比較・独立レビューのどれで決めたかが言えること。"
             how := "オーナーへの質問の一覧を読み、変わる保証・前提・信頼境界・承認・許可のどれも挙がっていない質問を探す。" }] } }],
     theorems := [`Principles.Decision.delegated_only_if, `Principles.Decision.owner_matters_are_not_delegated,
-      `Principles.Decision.reversible_is_not_enough, `Principles.Decision.more_facts_keep_the_verdict,
+      `Principles.Decision.differences_are_not_delegated, `Principles.Decision.more_facts_keep_the_verdict,
       `Principles.Decision.in_exactly_one_list] },
   { id := "G-2", category := "G 自律的な開発と検査",
     title := "検査を待つだけの時間を減らし、動かしたものを片付ける",

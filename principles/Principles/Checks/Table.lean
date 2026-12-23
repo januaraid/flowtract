@@ -37,7 +37,7 @@ def parts : List Part :=
     { id := "principles", paths := ["principles/Principles/", "principles/Principles.lean", "principles/scripts/verify.sh",
         "principles/scripts/Audit.lean", "principles/lakefile.toml", "principles/lake-manifest.json",
         "principles/lean-toolchain", "principles/flowtract.toml", "principles/Decide.lean", "principles/Checks.lean",
-        "principles/scripts/decide.py"], uses := ["lean", "spec"] },
+        "principles/scripts/decide.py", "principles/scripts/decide_cases.py"], uses := ["lean", "spec"] },
     { id := "decisions", paths := ["principles/decisions/"] },
     { id := "corpus", paths := ["research/googlesql-analyzer/corpus/", "research/googlesql-full/inventory/"] },
     { id := "readback", paths := ["research/readback/"] },

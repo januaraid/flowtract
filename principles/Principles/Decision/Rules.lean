@@ -74,7 +74,7 @@ def rows : List Row := [
   { principle := "B-1", number := 2, start := "要件と実装・証明の食い違いが", use := .byFacts,
     rules := [
       { key := "weaken-checked", effect := .investigate
-        applies := .both (.is .changesApproved) (.no .neededChecked)
+        applies := .both (.is .changesRequirement) (.no .neededChecked)
         why := "要件を変える前に、本来必要な保証が確かめられていない。" }] },
   { principle := "B-1", number := 3, start := "形式化できないことや、すでに", use := .byFacts,
     rules := [
@@ -84,8 +84,8 @@ def rows : List Row := [
   { principle := "B-1", number := 4, start := "要求の削除・統合・弱体化を区", use := .byFacts,
     rules := [
       { key := "requirement-change", effect := .owner
-        applies := .both (.is .changesApproved) (.no .covered)
-        why := "承認された要求の意味を変える決定の記録が無い。" }] },
+        applies := .undecided .changesRequirement
+        why := "要件か条件の意味が変わり、それを決めた記録が無い。" }] },
   { principle := "B-2", number := 1, start := "形式化によって実質的な保証が", use := .judged
     why := "実質的な保証が得られるかは、命題の意味の判断である。" },
   { principle := "B-2", number := 2, start := "命題の無い判断原則の条件には", use := .fixed },
@@ -120,7 +120,7 @@ def rows : List Row := [
   { principle := "B-5", number := 3, start := "前提を足したときは、保証の対", use := .byFacts,
     rules := [
       { key := "narrower-range", effect := .owner
-        applies := .both (.is .narrowsRange) (.no .covered)
+        applies := .undecided .narrowsRange
         why := "保証が当てはまる範囲が狭くなり、それを認めた決定の記録が無い。" }] },
   { principle := "C-1", number := 1, start := "はっきりした許可や断定できる", use := .byFacts,
     rules := [
@@ -154,8 +154,11 @@ def rows : List Row := [
         applies := .is .excluded
         why := "いまの指示か決定が、明示的に禁じているか対象外としている。" },
       { key := "permission", effect := .owner
-        applies := .both (.is .needsPermission) (.no .permitted)
-        why := "許可が要る操作で、許可の記録が無い。" }] },
+        applies := .undecided .needsPermission
+        why := "許可が要る操作で、許可の記録が無い。" },
+      { key := "grave-danger", effect := .owner
+        applies := .undecided .graveDanger
+        why := "重大な危険がある。直ちに知らせ、続けるかどうかはオーナーが決める。" }] },
   { principle := "D-1", number := 1, start := "表示するのは、その画面の目的", use := .judged
     why := "その画面の目的に要る情報かどうかは、読む人の作業を考えて決める。" },
   { principle := "D-1", number := 2, start := "同じ情報を、操作や判断に必要", use := .judged
@@ -205,36 +208,42 @@ def rows : List Row := [
     rules := [
       { key := "free-choice", effect := .delegate
         applies := .both (.no .differs) (.both (.no .userRisk) (.no .costly))
-        why := "選べる案のあいだに、実質的な違いも重大な影響の違いも無く、後から妥当な費用で変えられる。" }] },
+        why := "選べる案のあいだに、実質的な違いも重大な影響の違いも無く、後から妥当な費用で変えられる。" },
+      { key := "real-difference", effect := .owner
+        applies := .both (.undecided .differs) (.no .determined)
+        why := "選べる案のあいだに実質的な違いがあり、原則から 1 通りに決まらない。" },
+      { key := "serious-effect", effect := .owner
+        applies := .both (.undecided .userRisk) (.no .determined)
+        why := "選べる案のあいだに、安全や利用者への影響の重大な違いがあり、原則から 1 通りに決まらない。" }] },
   { principle := "G-1", number := 3, start := "複数の案から選んだ理由は必要", use := .judged
     why := "理由を残す価値があるかは、後の見直しの見込みによる。" },
   { principle := "G-1", number := 4, start := "一度判断された論点や、実装者", use := .byFacts,
     rules := [
       { key := "already-decided", effect := .delegate
         applies := .is .covered
-        why := "オーナーの決定の記録があり、それに従う。もう一度は尋ねない。" }] },
+        why := "この選択を決めた記録があり、それに従う。もう一度は尋ねない。" }] },
   { principle := "G-1", number := 5, start := "原則どうしの衝突、新しい製品", use := .byFacts,
     rules := [
       { key := "weaker-guarantee", effect := .owner
-        applies := .both (.is .losesGuarantee) (.no .covered)
+        applies := .undecided .losesGuarantee
         why := "保証が実質的に弱くなり、それを認めた決定の記録が無い。" },
       { key := "wider-trust", effect := .owner
-        applies := .both (.is .widensTrust) (.no .covered)
+        applies := .undecided .widensTrust
         why := "重要な信頼境界が広がり、それを認めた決定の記録が無い。" },
       { key := "new-policy", effect := .owner
-        applies := .both (.is .newPolicy) (.no .covered)
+        applies := .undecided .newPolicy
         why := "製品の方針を新しく決めることになる。" },
       { key := "principles-disagree", effect := .owner
-        applies := .both (.is .conflict) (.no .covered)
+        applies := .undecided .conflict
         why := "原則どうしが違う答えを示す。" },
       { key := "against-decision", effect := .owner
-        applies := .both (.is .againstDecision) (.no .covered)
+        applies := .undecided .againstDecision
         why := "これまでの決定と違うことをするか、例外を作る。" },
       { key := "user-constraint", effect := .owner
-        applies := .both (.is .userFlow) (.no .covered)
+        applies := .undecided .userFlow
         why := "利用者の作業の流れ、課す制約、または対応する OS が変わる。" },
       { key := "approval", effect := .owner
-        applies := .both (.is .approves) (.no .covered)
+        applies := .undecided .approves
         why := "完了・合格・承認の判断は、オーナーだけが行う。" }] },
   { principle := "G-1", number := 6, start := "判断事項は、原則から自律的に", use := .judged
     why := "報告の区分は、判定の結果から機械的に作る（Principles.Decision.Report）。中身が代表例として適切かは、人が見る。" },
@@ -294,7 +303,7 @@ def rows : List Row := [
   { principle := "G-6", number := 4, start := "新しい原則は、オーナーが認め", use := .byFacts,
     rules := [
       { key := "new-principle", effect := .owner
-        applies := .both (.is .newPrinciple) (.no .covered)
+        applies := .undecided .newPrinciple
         why := "原則を足すか変えることを認めた決定の記録が無い。" }] },
   { principle := "H-1", number := 1, start := "利用者が依存先に指定できる公", use := .byFacts,
     rules := [
@@ -314,7 +323,7 @@ def rows : List Row := [
         applies := .both (.is .removesFeature) (.no .effectChecked)
         why := "無くなる機能に対応する要件への影響が、確かめられていない。" },
       { key := "feature-removed", effect := .owner
-        applies := .both (.is .removesFeature) (.no .covered)
+        applies := .undecided .removesFeature
         why := "利用者向けの機能を無くすことを認めた決定の記録が無い。" }] },
   { principle := "H-2", number := 3, start := "書き直しや移行の前後で、利用", use := .judged
     why := "違いが意図したものかは、作った人の説明による。比べること自体は検査が行う。" }]
