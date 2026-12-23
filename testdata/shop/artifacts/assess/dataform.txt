@@ -79,10 +79,10 @@ Used by the queries (feature — nodes):
   type TIMESTAMP — 8
   type ENUM (a keyword as an argument, such as the date part DAY) — 2
 
-Nodes:
-  flowtract-fixture.mart.valid_orders (table) — within the technical range
+Nodes (first the node itself, then the table with everything in its closure):
+  flowtract-fixture.mart.valid_orders (table) — no obstacle of its own; with its closure: within the technical range
       depends on flowtract-fixture.raw.orders
-  flowtract-fixture.staging.stg_customers (view) — within the technical range
+  flowtract-fixture.staging.stg_customers (view) — no obstacle of its own; with its closure: within the technical range
       depends on flowtract-fixture.raw.customers
   flowtract-fixture.staging.stg_orders (view) — unsupported feature
       depends on flowtract-fixture.raw.orders
@@ -106,7 +106,7 @@ Nodes:
   flowtract-fixture.staging.order_events_log (incremental table) — unsupported feature
       depends on flowtract-fixture.raw.order_events
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.staging.order_events_log: incremental update: conversion of incremental updates not established
-  flowtract-fixture.mart.daily_revenue_mv (materialized view) — unsupported feature
+  flowtract-fixture.mart.daily_revenue_mv (materialized view) — unsupported feature; with its closure: unsupported feature (obstacles in flowtract-fixture.staging.stg_orders)
       depends on flowtract-fixture.mart.valid_orders, flowtract-fixture.staging.stg_orders
       kind of node without a formal meaning — unsupported feature [artifact]: node kind: materialized view
   flowtract-fixture.mart.events_incremental_ops (incremental table) — unsupported feature + cannot be determined
@@ -139,35 +139,36 @@ Nodes:
       depends on flowtract-fixture.raw.order_events
       setting onSchemaChange — unsupported feature [artifact]: onSchemaChange: "EXTEND"
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.mart.events_protected: incremental update: conversion of incremental updates not established
-  flowtract-fixture.mart.jit_event_summary (table compiled at run time) — unsupported feature
+  flowtract-fixture.mart.jit_event_summary (table compiled at run time) — unsupported feature; with its closure: unsupported feature (obstacles in flowtract-fixture.staging.order_events_log)
       depends on flowtract-fixture.staging.order_events_log
       kind of node without a formal meaning — unsupported feature [artifact]: node kind: table compiled at run time (JiT): the compile result has no SQL for it
-  flowtract-fixture.mart.js_defined_table (table) — within the technical range
+  flowtract-fixture.mart.js_defined_table (table) — no obstacle of its own; with its closure: within the technical range
       depends on flowtract-fixture.staging.stg_customers
   flowtract-fixture.staging.op_purge_old_events (operation) — unsupported feature
       depends on flowtract-fixture.staging.order_events_log
       kind of node without a formal meaning — unsupported feature [artifact]: node kind: operation
-  flowtract-fixture.mart.daily_revenue_ambiguous (view) — cannot be determined
+  flowtract-fixture.mart.daily_revenue_ambiguous (view) — cannot be determined; with its closure: unsupported feature + cannot be determined (obstacles in flowtract-fixture.staging.stg_orders)
       depends on flowtract-fixture.mart.valid_orders, flowtract-fixture.staging.stg_orders
       statement rejected by the analyzer — cannot be determined [analysis]: outside the supported range: flowtract-fixture.mart.daily_revenue_ambiguous: statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept): Column name amount_cents is ambiguous [at 5:7]
-  flowtract-fixture.mart.customer_revenue (table) — within the technical range
+  flowtract-fixture.mart.customer_revenue (table) — no obstacle of its own; with its closure: within the technical range
       depends on flowtract-fixture.staging.stg_customers, flowtract-fixture.mart.valid_orders
-  flowtract-fixture.mart.daily_revenue (table) — within the technical range
+  flowtract-fixture.mart.daily_revenue (table) — no obstacle of its own; with its closure: unsupported feature (obstacles in flowtract-fixture.staging.stg_orders)
       depends on flowtract-fixture.staging.stg_orders
   flowtract-fixture.assertions.assert_revenue_not_negative (test or assertion) — not analysed: a test creates no table
-  flowtract-fixture.mart.order_ids_seen (incremental table) — unsupported feature
+  flowtract-fixture.mart.order_ids_seen (incremental table) — unsupported feature; with its closure: unsupported feature (obstacles in flowtract-fixture.staging.stg_orders)
       depends on flowtract-fixture.raw.order_events, flowtract-fixture.staging.stg_orders
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.mart.order_ids_seen: incremental update: conversion of incremental updates not established
   flowtract-fixture.mart.shipped_events (incremental table) — unsupported feature
       depends on flowtract-fixture.raw.order_events, flowtract-fixture.mart.valid_orders
       incremental update — unsupported feature [artifact]: outside the supported range: flowtract-fixture.mart.shipped_events: incremental update: conversion of incremental updates not established
       construct subquery_expr (a subquery in an expression (IN, EXISTS, a scalar subquery)) — unsupported feature [analysis, incremental query]: the analyzer's answer has subquery = beside another subquery or call in ResolvedSubqueryExpr; only one at a time has a rule
-  flowtract-fixture.mart.event_type_counts (table) — within the technical range
+  flowtract-fixture.mart.event_type_counts (table) — no obstacle of its own; with its closure: unsupported feature (obstacles in flowtract-fixture.staging.order_events_log)
       depends on flowtract-fixture.staging.order_events_log
 
 How to read this:
   * The classes: within the technical range — the conversion delivers; additional definition needed — a function or a model whose meaning has to be stated from outside (an external contract in the Lean project), or a call that differs from its contract; unsupported feature — a feature the present version gives no meaning to, or not in this form: the text of the obstacle says which forms have a rule; defective input — a node of the compiled artifact has a defect, or depends on one that has: repair the project and compile again; cannot be determined — information is missing or the statement could not be analysed. Several can hold for one table; every obstacle found is listed.
-  * "within the technical range" is not "unconditional": what a proof for the table will rest on is listed with the table (restsOn): the external contracts called anywhere in its closure, the premises on the capacity of the execution environment that Flowtract adds, and the nodes in which a condition does not protect a subquery or an external call. A subquery or an external call inside IF, CASE, COALESCE, IFNULL, AND or OR is computed in the model whatever the condition says. Where it can fail, a proof of normal execution has to exclude that failure too, although the condition seems to avoid it.
+  * "within the technical range" is not "unconditional": what a proof for the table will rest on is listed with the table (in the lines below it; restsOn in the JSON form): the external contracts called anywhere in its closure, the premises on the capacity of the execution environment that Flowtract adds, and the nodes in which a condition does not protect a subquery or an external call. A subquery or an external call inside IF, CASE, COALESCE, IFNULL, AND or OR is computed in the model whatever the condition says. Where it can fail, a proof of normal execution has to exclude that failure too, although the condition seems to avoid it.
+  * In the list of the nodes, "no obstacle of its own" speaks of the node alone; what its closure makes of it stands beside it. In the JSON form the classes under nodes are those of the node alone, and those of the table with its closure are under tables.
   * The list of obstacles is not claimed to be complete: removing the listed ones can bring up others. Where an analysed statement could not be examined as a whole, that is an obstacle of its own (part of a statement that was not examined in full) and the table counts as cannot be determined too. Where a statement was not analysed (basis syntaxOnly), from the words of the SQL text only: the statement was not analysed, types and implicit conversions are not known, and what was not found is not excluded.
   * Basis provisional: from an analysis in which a function the analyzer does not know was declared provisionally, with any arguments and an assumed result type: what depends on that type, the output columns among it, is not known, and what was not found is not excluded. It is done for the diagnosis only, to see what stands around the call, and never puts a table within the range. For a table function this is not possible: beyond the words of the SQL nothing of that statement is known.
   * A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Obstacles of such a statement can be missing from the list.

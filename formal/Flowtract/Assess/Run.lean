@@ -139,6 +139,7 @@ structure Base (sha : ByteArray → String) where
   defective : List NodeReport
   /-- Every node of the artifact, by its name. -/
   given : Nodes
+  given_eq : (Nodes.of reading.extraction.content = (given))
   target : Option String
   schemaUse : SchemaUse
   /-- Every node of the artifact is to be reported: each one, or each one the named target reaches. -/
@@ -282,7 +283,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                         n.name ∈ (defective.map (defectiveReport contracts nodeMetadata)).map (·.name)) : M (Base sha) :=
                   .ok { inv, template, wantInc, wantFr, reading, recognised := hr, healthy, healthy_eq := rfl, shared, shared_eq := rfl, project
                         descriptors_eq := hd, nodes := names.filterMap shared.nodes.look
-                        defective := defective.map (defectiveReport contracts nodeMetadata), given, target, schemaUse, covers }
+                        defective := defective.map (defectiveReport contracts nodeMetadata), given, given_eq := rfl, target, schemaUse, covers }
                 match inv.get .target with
                 | none => done order parts.defective none fun n hn _ =>
                     (healthy_covers read reading n hn).imp (fun h => order_covers ho order id h) (named contracts nodeMetadata)
@@ -596,10 +597,11 @@ theorem result_inRange_translates {sha : ByteArray → String} (b : Base sha)
   rw [(hname _).1, (hname _).2]
   exact ⟨f, tf, T, hT, hs, hr, he⟩
 
-/-- 題名: 「範囲内」の対象の依存閉包のどこかで、契約のある外部の処理が呼ばれるなら、その対象には必ず「外部契約に頼る」という印が付く
+/-- 題名: 「範囲内」の対象の依存閉包のどこかで、契約のある外部の処理が呼ばれるか、条件に守られない式があるなら、その対象には必ずその印が付く
 
 **A target that rests on an external contract is never shown without the mark**, also when only a table upstream makes the
-call. The same holds for every kind of premise Flowtract generates for the target. The marks are what the JSON form, the text form
+call. The same holds for every kind of premise Flowtract generates for the target, and for every statement of the closure with a subquery or an
+external call that a condition does not protect (`Scan.unprotected`). The marks are what the JSON form, the text form
 and the summary show.
 
 変数:
@@ -613,12 +615,14 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
     ∃ format toFile T,
       attempt sha b.shared (b.once pool) b.wantInc b.wantFr (targetInput b pool t.name t.closure) = .ok (format, toFile, T) ∧
       (∀ n ∈ T.nodes, ∀ f ∈ n.calls, .contract ∈ t.marks ∧ ∃ r, t.rests = some r ∧ f ∈ r.contracts) ∧
-      ∀ p ∈ T.premises, .size p.1 ∈ t.marks := by
+      (∀ p ∈ T.premises, .size p.1 ∈ t.marks) ∧
+      ∀ n ∈ T.nodes, n.stmt.scan.unprotected (Translate.treeDecls [] b.project.contracts) = true → .unprotected ∈ t.marks := by
   obtain ⟨f, tf, T, hT, _, hr, _⟩ := result_inRange_translates b asked pool s t ht h
-  refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_⟩
+  refine ⟨f, tf, T, hT, fun n hn g hg => ?_, fun p hp => ?_, fun n hn hu => ?_⟩
   · have hm := Rests.mem_contracts (cs := b.project.contracts).2 ⟨n, hn, hg⟩
     exact ⟨by rw [TargetReport.marks, hr]; exact Rests.contract_marked hm, _, hr, hm⟩
   · rw [TargetReport.marks, hr]; exact Rests.size_marked hp
+  · rw [TargetReport.marks, hr]; exact Rests.unprotected_marked hn hu
 
 /-! ## The session -/
 
@@ -681,7 +685,8 @@ private def Covers {sha : ByteArray → String} (b : Base sha) (s : Session sha)
   s.base = b ∧ ∀ x ∈ b.names, x ∈ s.state.waiting.map (·.name) ∨ x ∈ s.state.finished.map (·.name)
 
 private theorem advance_covers {sha : ByteArray → String} {b : Base sha} {s : Session sha} (h : Covers b s) :
-    Covers b s.advance.1 ∧ ∀ r, s.advance.2 = .done r → ∀ n ∈ b.names, n ∈ r.nodes.map (·.name) := by
+    Covers b s.advance.1 ∧ ∀ r, s.advance.2 = .done r →
+      (∀ n ∈ b.names, n ∈ r.nodes.map (·.name)) ∧ ∃ asked pool st, r = result b asked pool st := by
   have hk : ∀ n ∈ b.names,
       n ∈ (round s.base.project s.pool s.state).1.waiting.map (·.name) ∨
         n ∈ (round s.base.project s.pool s.state).1.finished.map (·.name) := by
@@ -696,28 +701,20 @@ private theorem advance_covers {sha : ByteArray → String} {b : Base sha} {s : 
   · split
     · rename_i hw
       refine ⟨⟨h.1, hk⟩, ?_⟩
-      intro r hr n hn
+      intro r hr
       cases hr
+      refine ⟨fun n hn => ?_, _, _, _, by rw [← h.1]⟩
       rcases hk n hn with hx | hx
       · rw [List.isEmpty_iff.1 hw] at hx; cases hx
       · simpa [result] using hx
     · exact ⟨⟨h.1, hk⟩, fun r hr => by cases hr⟩
   · exact ⟨⟨h.1, hk⟩, fun r hr => by cases hr⟩
 
-/-- 題名: 渡された診断には、診断の対象にしたノードがすべて現れる
-
-**No node is lost.** Whatever the analyzer answered, a delivered diagnosis has every node
-that was to be diagnosed, those with a defect in the artifact among them: the whole project, or
-what the named target depends on (`begin`).
-
-変数:
-* `b` — 診断の始まりで決まったもの
-* `x` — やりとりを重ねて到達した状態
-* `r` — 渡された結果 -/
-theorem all_nodes_reported {sha : ByteArray → String} (b : Base sha) (x : Session sha × Turn)
+private theorem done_covers {sha : ByteArray → String} (b : Base sha) (x : Session sha × Turn)
     (h : Reachable b x) (r : Result) (hr : x.2 = .done r) :
-    ∀ n ∈ b.names, n ∈ r.nodes.map (·.name) := by
-  have key : Covers b x.1 ∧ ∀ r, x.2 = .done r → ∀ n ∈ b.names, n ∈ r.nodes.map (·.name) := by
+    (∀ n ∈ b.names, n ∈ r.nodes.map (·.name)) ∧ ∃ asked pool st, r = result b asked pool st := by
+  have key : Covers b x.1 ∧ ∀ r, x.2 = .done r →
+      (∀ n ∈ b.names, n ∈ r.nodes.map (·.name)) ∧ ∃ asked pool st, r = result b asked pool st := by
     clear hr r
     induction h with
     | start =>
@@ -735,6 +732,21 @@ theorem all_nodes_reported {sha : ByteArray → String} (b : Base sha) (x : Sess
       · exact advance_covers ⟨ih.1.1, ih.1.2⟩
   exact key.2 r hr
 
+/-- 題名: 渡された診断には、診断の対象にしたノードがすべて現れる
+
+**No node is lost.** Whatever the analyzer answered, a delivered diagnosis has every node
+that was to be diagnosed, those with a defect in the artifact among them: the whole project, or
+what the named target depends on (`begin`).
+
+変数:
+* `b` — 診断の始まりで決まったもの
+* `x` — やりとりを重ねて到達した状態
+* `r` — 渡された結果 -/
+theorem all_nodes_reported {sha : ByteArray → String} (b : Base sha) (x : Session sha × Turn)
+    (h : Reachable b x) (r : Result) (hr : x.2 = .done r) :
+    ∀ n ∈ b.names, n ∈ r.nodes.map (·.name) :=
+  (done_covers b x h r hr).1
+
 /-- 題名: 成果物のどのノードも、渡された診断に現れる。対象を指定したときは、対象とその依存先のすべてが現れる
 
 **Every node of the artifact is reported**: diagnosed, or named with its defect. With a named target,
@@ -750,5 +762,24 @@ theorem every_node_reported {sha : ByteArray → String} (b : Base sha) (x : Ses
     (ht : ∀ t, b.target = some t → n.name ∈ reachableNodes b.given b.content t) :
     n.name ∈ r.nodes.map (·.name) :=
   all_nodes_reported b x h r hr n.name (List.mem_append.2 (b.covers n hn ht))
+
+/-- 題名: プロジェクト全体の診断では、どの対象にも、同じ名前のノードの診断がある -/
+theorem targets_reported {sha : ByteArray → String} (b : Base sha) (x : Session sha × Turn)
+    (h : Reachable b x) (r : Result) (hr : x.2 = .done r) (hb : b.target = none) (t : TargetReport) (ht : t ∈ r.targets) :
+    t.name ∈ r.nodes.map (·.name) := by
+  obtain ⟨hall, asked, pool, st, rfl⟩ := done_covers b x h r hr
+  obtain ⟨n, hn, rfl⟩ := List.mem_map.1 ht
+  have hname : ∀ f, (judgeOne b (b.once pool) asked pool st.done f n).name = n.name := by
+    intro f; unfold judgeOne; dsimp only; split <;> rfl
+  rw [hname]
+  apply hall
+  unfold targetsOf at hn
+  rw [hb] at hn
+  rcases List.mem_append.1 (List.mem_filter.1 hn).1 with hn | hn
+  · exact List.mem_append_left _ (List.mem_map_of_mem hn)
+  · obtain ⟨d, hd, hl⟩ := List.mem_filterMap.1 hn
+    rw [← b.given_eq, Nodes.of_look] at hl
+    have : n.name = d.name := by simpa using List.find?_some hl
+    exact List.mem_append_right _ (List.mem_map.2 ⟨d, hd, this.symm⟩)
 
 end Flowtract.Assess

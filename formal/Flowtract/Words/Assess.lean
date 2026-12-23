@@ -91,6 +91,7 @@ reading_noun asMark : "何に頼るかの印"
   note "外部契約、Flowtract が生成する前提の種類、条件に守られない式、のどれか。" := Mark
 reading_phrase asMarkContract : "外部契約に頼ることを示す印" := Mark.contract
 reading_phrase asMarkSize (k : GoogleSql.Core.SizeKind) : "{k}についての前提に頼ることを示す印" := Mark.size k
+reading_phrase asMarkUnprotected : "条件に守られない式があることを示す印" := Mark.unprotected
 reading_phrase asMarkName (m : Mark) : "{m}を述べる決まった文" := m.name
 reading_phrase asAtomMark (m : Mark) : "{m}の決まった文を表す文字列" := Atom.mark m
 reading_phrase asMarkNameFn : "印ごとの決まった文を引く関数" := Mark.name
@@ -102,6 +103,17 @@ reading_phrase asTargetRests (t : TargetReport) : "{t}の、証明が頼るこ�
 reading_phrase asTargetMarks (t : TargetReport) : "{t}に付いた印の一覧" := t.marks
 reading_phrase asTargetJson (t : TargetReport) : "対象ごとの診断{t}を書いた JSON" := targetJson t
 reading_phrase asRestsText (t : TargetReport) : "文字の出力で、{t}の行に続けて書く行の一覧" := restsText t
+reading_phrase asScanUnprotected (D : GoogleSql.Tree.Decls) (s : GoogleSql.Tree.Scan) : "走査{s}の中に、条件に守られない式があるかどうか（宣言は{D}）"
+  note "`IF` などの 2 番目以降の部分に、副問い合わせか外部の処理の呼び出しがあること。変換は、それを条件に関わらず計算する。" := s.unprotected D
+reading_phrase asBlockedAbove (t : TargetReport) : "{t}の依存閉包にある、妨げのあるほかのノードの名前の一覧" := blockedAbove t
+reading_phrase asHeadline (p : String) (t : TargetReport) : "{t}の区分を書いた文字（頼るものを書いた場所は{p}）" := headline p t
+reading_phrase asWithClosure (f : Bool) (n : NodeReport) (t : TargetReport) :
+  "ノードの一覧で、{n}の行に続けて、{t}が閉包について述べる文字（初めの一覧に書いた対象かは{f}）" := withClosure f n t
+reading_phrase asFinalLines (t : TargetReport) : "文字の出力の初めの一覧で、{t}について書く行の一覧" := finalLines t
+reading_phrase asNodeLines {sha : ByteArray → String} (b : Base sha) (r : Assess.Result) (n : NodeReport) :
+  "文字の出力のノードの一覧で、{n}について書く行の一覧（始まりは{b}、結果は{r}）" := nodeLines b r n
+reading_phrase asTextLines {sha : ByteArray → String} (b : Base sha) (r : Assess.Result) : "{r}を文字で出力した行の全体（始まりは{b}）" := textLines b r
+reading_phrase asInfix {α : Type} (xs ys : List α) : "{xs}は、{ys}の中に、続いた並びとして現れる" := xs <:+: ys
 reading_phrase asSummarised {sha : ByteArray → String} (b : Base sha) (r : Assess.Result) : "{r}のうち、集計する対象の一覧（始まりは{b}）" := summarised b r
 reading_phrase asJudgeOne {sha : ByteArray → String} (b : Base sha) (once : Option (Converted sha b.shared)) (asked : Std.HashMap String String) (pool : Pool) (reports : Std.HashMap String NodeReport) (final : Bool) (n : Adapter.RawNode) :
   "{n}を対象とする診断（始まりは{b}、1 回だけ行った変換は{once}、送った要求は{asked}、答えは{pool}、ノードの診断は{reports}、最終のテーブルかは{final}）" := judgeOne b once asked pool reports final n
@@ -209,7 +221,9 @@ reading_names Flowtract.Assess.result_inRange_translates : "sha" => "SHA-256の�
 reading_names Flowtract.Assess.inRange_translates : "sha" => "SHA-256の計算", "b" => "診断の始まり", "once" => "使い回す変換", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "reports" => "各ノードの診断", "final" => "最終のテーブルか", "n" => "対象のノード", "C" => "依存閉包", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果", "cs" => "契約の一覧"
 reading_names Flowtract.Assess.attempt_eq : "sha" => "SHA-256の計算", "i" => "共通の引き渡し", "j" => "各対象の引き渡し", "wantInc" => "増分更新の結果の有無", "wantFr" => "完全再作成の結果の有無", "c" => "使い回す変換"
 reading_names Flowtract.Assess.contract_marked : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "s" => "途中の状態", "t" => "対象の診断", "format" => "書式", "toFile" => "ファイルへ書くかどうか", "T" => "変換の結果", "n" => "変換済みのノード", "f" => "呼び出し先", "r" => "頼るもの", "p" => "生成した前提"
-reading_names Flowtract.Assess.marks_shown : "t" => "対象の診断", "m" => "印", "fields" => "項目の一覧", "rests" => "頼るものの項目の一覧", "line" => "出力の行", "more" => "行の残り"
+reading_names Flowtract.Assess.blocked_not_inRange : "t" => "対象の診断", "first" => "既出の判定", "n" => "ノードの診断", "place" => "頼るものの位置", "more" => "続きの文字"
+reading_names Flowtract.Assess.targets_reported : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "到達した組", "r" => "診断の結果", "t" => "対象の診断"
+reading_names Flowtract.Assess.marks_shown : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "到達した組", "r" => "診断の結果", "block" => "続いた行", "n" => "ノードの診断", "t" => "対象の診断", "m" => "印", "fields" => "項目の一覧", "rests" => "頼るものの項目の一覧", "line" => "出力の行", "more" => "行の残り"
 reading_names Flowtract.Assess.marks_summarised : "sha" => "SHA-256の計算", "b" => "診断の始まり", "r" => "診断の結果", "form" => "集計の形", "t" => "対象の診断", "m" => "印", "fields" => "項目の一覧", "entries" => "印の内容の一覧", "entry" => "印の項目の一覧"
 reading_names Flowtract.Assess.inRange_iff : "converted" => "変換の成否", "os" => "妨げの一覧"
 reading_names Flowtract.Assess.obstacle_class_listed : "converted" => "変換の成否", "os" => "妨げの一覧", "o" => "妨げ"

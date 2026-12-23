@@ -29,7 +29,8 @@ def notes : List String :=
       " — a feature the present version gives no meaning to, or not in this form: the text of the obstacle says which forms have a rule; " ++ Class.defectiveInput.name ++
       " — a node of the compiled artifact has a defect, or depends on one that has: repair the project and compile again; " ++ Class.undetermined.name ++
       " — information is missing or the statement could not be analysed. Several can hold for one table; every obstacle found is listed.",
-    "\"" ++ Class.inRange.name ++ "\" is not \"unconditional\": what a proof for the table will rest on is listed with the table (restsOn): the external contracts called anywhere in its closure, the premises on the capacity of the execution environment that Flowtract adds, and the nodes in which a condition does not protect a subquery or an external call. " ++ Mark.text .unprotected,
+    "\"" ++ Class.inRange.name ++ "\" is not \"unconditional\": what a proof for the table will rest on is listed with the table (in the lines below it; restsOn in the JSON form): the external contracts called anywhere in its closure, the premises on the capacity of the execution environment that Flowtract adds, and the nodes in which a condition does not protect a subquery or an external call. " ++ Mark.text .unprotected,
+    "In the list of the nodes, \"no obstacle of its own\" speaks of the node alone; what its closure makes of it stands beside it. In the JSON form the classes under nodes are those of the node alone, and those of the table with its closure are under tables.",
     "The list of obstacles is not claimed to be complete: removing the listed ones can bring up others. Where an analysed statement could not be examined as a whole, that is an obstacle of its own (" ++
       Matter.name .notExamined ++ ") and the table counts as " ++ Class.undetermined.name ++ " too. Where a statement was not analysed (basis syntaxOnly), " ++
       Basis.text .syntaxOnly ++ ".",
@@ -138,86 +139,177 @@ def restsText (t : TargetReport) : List String :=
     | some r, .unprotected => ": " ++ oneLine (", ".intercalate r.unprotected)
     | none, _ => "")
 
-/-- 意味: 対象の行に書く区分。何かに頼る「範囲内」は、無条件ではないと、同じ行で述べる。 -/
-def headline (t : TargetReport) : String :=
-  classesText t.classes ++ (if t.marks.isEmpty then "" else ", not unconditional: see below")
-
-/-- 題名: 対象に付いた印は、JSON の出力にも、文字の出力でその対象に続く行にも、必ず現れる
-
-**No output form hides a mark.**
-
-変数:
-* `t` — 対象の診断
-* `m` — 付いた印。例: 外部契約に頼る -/
-theorem marks_shown (t : TargetReport) (m : Mark) (h : m ∈ t.marks) :
-    (∃ fields rests, targetJson t = .obj fields ∧ ("restsOn", .obj rests) ∈ fields ∧
-      ("statements", strs (t.marks.map Mark.name)) ∈ rests) ∧
-    ∃ line ∈ restsText t, ∃ more, line = "      " ++ m.name ++ more := by
-  refine ⟨?_, _, List.mem_map_of_mem h, _, rfl⟩
-  cases hr : t.rests with
-  | none => simp [TargetReport.marks, hr] at h
-  | some r =>
-    refine ⟨_, restsFields t.marks r, rfl, ?_, List.mem_cons_self⟩
-    rw [hr]
-    simp only [List.mem_cons, Option.map_some, Option.getD_some, true_or, or_true]
+/-- 意味: 対象の行に書く区分。何かに頼る「範囲内」は、無条件ではないと、同じ行で述べる。`place` は、頼るものを書いた場所。 -/
+def headline (place : String) (t : TargetReport) : String :=
+  classesText t.classes ++ (if t.marks.isEmpty then "" else ", not unconditional: see " ++ place)
 
 def countText (n : Nat) (what : String) : String := toString n ++ " " ++ what
 
-def text {sha : ByteArray → String} (b : Base sha) (r : Result) : String :=
+/-- 意味: 閉包の全体についての妨げ（ノードの妨げではないもの）を書く行。 -/
+def ownText (t : TargetReport) : List String :=
+  t.own.map fun o => "      the closure as a whole: " ++ o.feature.name ++ ": " ++ oneLine o.detail
+
+/-- 意味: 文字の出力の初めの一覧で、対象 `t` について書く行。対象の行と、頼るもの。 -/
+def finalLines (t : TargetReport) : List String :=
+  ("  " ++ oneLine t.name ++ " — " ++ headline "below" t ++
+    (if t.classes.contains .inRange then "" else
+      " [" ++ countText ((t.below.map (·.1)).eraseDups.length) "node(s) with obstacles, of " ++ toString t.closure.length ++ " in its closure]")) :: restsText t
+
+/-- 意味: 対象の依存閉包のうち、妨げのある、対象以外のノード。 -/
+def blockedAbove (t : TargetReport) : List String := ((t.below.map (·.1)).eraseDups).filter (· != t.name)
+
+/-- 意味: ノード自身について書くこと。テーブルやビューが「範囲内」かどうかは、閉包で決まるので、ここでは言わない。 -/
+def itself (n : NodeReport) : String :=
+  if n.counted.isEmpty && n.sort = .test then "not analysed: a test creates no table"
+  else if n.countedClasses.contains .inRange then "no obstacle of its own"
+  else classesText n.countedClasses
+
+/-- 意味: ノードの行に続けて、そのノードを対象とした診断が閉包について述べること。ノード自身の妨げで尽きているときは、書かない。
+`first` は、初めの一覧にもう書いた対象か。 -/
+def withClosure (first : Bool) (n : NodeReport) (t : TargetReport) : String :=
+  let above := blockedAbove t
+  if !n.counted.isEmpty && above.isEmpty && t.own.isEmpty then ""
+  else "; with its closure: " ++ headline (if first then "above" else "below") t ++
+    (if above.isEmpty then "" else
+      " (obstacles in " ++ oneLine (", ".intercalate (above.take 5)) ++ (if 5 < above.length then ", …)" else ")"))
+
+/-- 意味: ノードの一覧で、ノード `n` について書く行。ノード自身のことと、閉包を含めたことを分けて書き、対象としての診断が
+何かに頼るなら、続く行に必ず書く。 -/
+def nodeLines {sha : ByteArray → String} (b : Base sha) (r : Result) (n : NodeReport) : List String :=
+  let targets := r.targets.filter (·.name == n.name)
+  let first (t : TargetReport) : Bool := b.target.isSome || t.final
+  let line (o : Obstacle) : String :=
+    featureText o.feature ++ " — " ++ o.cls.name ++ " [" ++ o.basis.word ++
+      (match o.part with | some .create | none => "" | some p => ", " ++ p.word ++ " query") ++ "]: " ++ oneLine o.detail
+  ("  " ++ oneLine n.name ++ " (" ++ n.sort.name ++ ") — " ++ itself n ++
+    (if targets.isEmpty then (if n.sort.buildsRelation && n.counted.isEmpty then "; its closure is not judged in this run" else "")
+      else String.join (targets.map fun t => withClosure (first t) n t))) ::
+  (targets.filter (!first ·)).flatMap (fun t => restsText t ++ ownText t) ++
+  (if n.deps.isEmpty || n.sort = .test && n.counted.isEmpty then [] else
+    ["      depends on " ++ oneLine (", ".intercalate n.deps)]) ++
+  n.counted.map fun o => "      " ++ line o
+
+def headLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  let s := summarise b r
+  [deliveredMessage, "",
+    "Read: " ++ frameworkName b.reading.extraction.framework ++ " " ++ oneLine b.reading.extraction.producer.2 ++ ", " ++
+      ", ".intercalate (s.nodes.map fun p => countText p.2 p.1.name) ++ "; " ++
+      countText (externalInputs b).length "external input table(s)" ++ ", " ++ countText (withoutSchema b r).length "read without a schema"] ++
+  (defectsNote b).map ("Note: " ++ ·) ++
+  ["",
+    (if b.target.isSome then "The target:" else "Final tables (" ++ toString (summarised b r).length ++ " of " ++ toString r.targets.length ++ " tables and views):")]
+
+def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
   let s := summarise b r
   let finals := summarised b r
-  let inputs := externalInputs b
   let missing := withoutSchema b r
   let blocking := s.features.filter fun c => 0 < c.blocked + c.finals
   let used := s.features.filter fun c => 0 < c.using_
   let nodesWith (f : Feature) : List String :=
     (r.nodes.filter fun n => n.counted.any (·.feature == f)).map (·.name)
-  let line (o : Obstacle) : String :=
-    featureText o.feature ++ " — " ++ o.cls.name ++ " [" ++ o.basis.word ++
-      (match o.part with | some .create | none => "" | some p => ", " ++ p.word ++ " query") ++ "]: " ++ oneLine o.detail
-  let ls : List String :=
-    [deliveredMessage, "",
-      "Read: " ++ frameworkName b.reading.extraction.framework ++ " " ++ oneLine b.reading.extraction.producer.2 ++ ", " ++
-        ", ".intercalate (s.nodes.map fun p => countText p.2 p.1.name) ++ "; " ++
-        countText inputs.length "external input table(s)" ++ ", " ++ countText missing.length "read without a schema"] ++
-    (defectsNote b).map ("Note: " ++ ·) ++
-    ["",
-      (if b.target.isSome then "The target:" else "Final tables (" ++ toString finals.length ++ " of " ++ toString r.targets.length ++ " tables and views):")] ++
-    finals.flatMap (fun t => ("  " ++ oneLine t.name ++ " — " ++ headline t ++
-      (if t.classes.contains .inRange then "" else
-        " [" ++ countText ((t.below.map (·.1)).eraseDups.length) "node(s) with obstacles, of " ++ toString t.closure.length ++ " in its closure]")) :: restsText t) ++
-    (finals.flatMap fun t => t.own.map fun o => "    " ++ oneLine t.name ++ ": " ++ o.feature.name ++ ": " ++ oneLine o.detail) ++
-    (if s.marks.isEmpty then [] else
-      ["", "What these final tables rest on:"] ++ s.marks.map fun x => "  " ++ x.1.name ++ " — " ++ countText x.2 "final table(s). " ++ x.1.text) ++
-    (if missing.isEmpty then [] else
-      ["", "External input tables without a schema (give --metadata, or declare them in the Lean project):"] ++
-        missing.map fun x => "  " ++ oneLine x) ++
-    (if b.schemaUse.refused.isEmpty then [] else
-      ["", "Metadata that was not used:"] ++ b.schemaUse.refused.map fun p => "  " ++ oneLine (p.1 ++ ": " ++ p.2)) ++
-    (if blocking.isEmpty then [] else
-      ["", "What stands in the way (feature — class — nodes, final tables):"] ++
-        blocking.flatMap fun c =>
-          let ns := nodesWith c.feature
-          ["  " ++ featureText c.feature ++ " — " ++ c.feature.cls.name ++ " — " ++ toString c.blocked ++ ", " ++ toString c.finals] ++
-            (if ns.isEmpty then [] else
-              ["      in " ++ oneLine (", ".intercalate (ns.take 5)) ++ (if 5 < ns.length then ", …" else "")])) ++
-    ["", "Used by the queries (feature — nodes):"] ++
-    used.map (fun c => "  " ++ featureText c.feature ++ " — " ++ toString c.using_ ++
-      (if c.syntaxOnly = 0 then "" else " (" ++ toString c.syntaxOnly ++ " from the words of the SQL only)") ++
-      (if c.underContract = 0 then "" else " (" ++ toString c.underContract ++ " under an external contract)")) ++
-    ["", "Nodes:"] ++
-    r.nodes.flatMap (fun n =>
-      ["  " ++ oneLine n.name ++ " (" ++ n.sort.name ++ ") — " ++
-        (if n.counted.isEmpty && n.sort = .test then "not analysed: a test creates no table" else classesText n.countedClasses)] ++
-      (if n.deps.isEmpty || n.sort = .test && n.counted.isEmpty then [] else
-        ["      depends on " ++ oneLine (", ".intercalate n.deps)]) ++
-      n.counted.map fun o => "      " ++ line o) ++
-    (if b.reading.warnings.isEmpty then [] else
-      ["", "Warnings of the reading (to be confirmed outside Flowtract):"] ++
-        b.reading.warnings.map fun w => "  " ++ oneLine (w.code ++ ": " ++ w.subject ++ ": " ++ w.confirm)) ++
-    ["", "How to read this:"] ++ notes.map ("  * " ++ ·) ++
-    ["  * The JSON form (--format json) has the used features, columns and closures per node and table. For a summary without names: --summary counts or --summary presence."]
-  String.join (ls.map (· ++ "\n"))
+  (finals.flatMap fun t => t.own.map fun o => "    " ++ oneLine t.name ++ ": " ++ o.feature.name ++ ": " ++ oneLine o.detail) ++
+  (if s.marks.isEmpty then [] else
+    ["", "What these final tables rest on:"] ++ s.marks.map fun x => "  " ++ x.1.name ++ " — " ++ countText x.2 "final table(s). " ++ x.1.text) ++
+  (if missing.isEmpty then [] else
+    ["", "External input tables without a schema (give --metadata, or declare them in the Lean project):"] ++
+      missing.map fun x => "  " ++ oneLine x) ++
+  (if b.schemaUse.refused.isEmpty then [] else
+    ["", "Metadata that was not used:"] ++ b.schemaUse.refused.map fun p => "  " ++ oneLine (p.1 ++ ": " ++ p.2)) ++
+  (if blocking.isEmpty then [] else
+    ["", "What stands in the way (feature — class — nodes, final tables):"] ++
+      blocking.flatMap fun c =>
+        let ns := nodesWith c.feature
+        ["  " ++ featureText c.feature ++ " — " ++ c.feature.cls.name ++ " — " ++ toString c.blocked ++ ", " ++ toString c.finals] ++
+          (if ns.isEmpty then [] else
+            ["      in " ++ oneLine (", ".intercalate (ns.take 5)) ++ (if 5 < ns.length then ", …" else "")])) ++
+  ["", "Used by the queries (feature — nodes):"] ++
+  used.map (fun c => "  " ++ featureText c.feature ++ " — " ++ toString c.using_ ++
+    (if c.syntaxOnly = 0 then "" else " (" ++ toString c.syntaxOnly ++ " from the words of the SQL only)") ++
+    (if c.underContract = 0 then "" else " (" ++ toString c.underContract ++ " under an external contract)")) ++
+  ["", "Nodes (first the node itself, then the table with everything in its closure):"]
+
+def tailLines {sha : ByteArray → String} (b : Base sha) : List String :=
+  (if b.reading.warnings.isEmpty then [] else
+    ["", "Warnings of the reading (to be confirmed outside Flowtract):"] ++
+      b.reading.warnings.map fun w => "  " ++ oneLine (w.code ++ ": " ++ w.subject ++ ": " ++ w.confirm)) ++
+  ["", "How to read this:"] ++ notes.map ("  * " ++ ·) ++
+  ["  * The JSON form (--format json) has the used features, columns and closures per node and table. For a summary without names: --summary counts or --summary presence."]
+
+/-- 意味: 文字の出力の行の全体。 -/
+def textLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b
+
+def text {sha : ByteArray → String} (b : Base sha) (r : Result) : String :=
+  String.join ((textLines b r).map (· ++ "\n"))
+
+private theorem infix_flatMap {α β : Type} (f : α → List β) {l : List α} {a : α} (h : a ∈ l) : f a <:+: l.flatMap f := by
+  obtain ⟨x, y, rfl⟩ := List.append_of_mem h
+  exact ⟨x.flatMap f, y.flatMap f, by simp⟩
+
+/-- 題名: 対象に付いた印は、JSON の出力ではその対象の項目に、文字の出力では、その対象の名前で始まる行に続く行に、必ず現れる。最終のテーブルでなくてもよい
+
+**No output form hides a mark**, for a table in the middle of the pipeline as for a final one. In the text form the
+lines stand together in the output: the block of the final table, or the block of the node of that name.
+
+変数:
+* `b` — 診断の始まりで決まったもの
+* `x` — やりとりを重ねて到達した状態
+* `r` — 渡された結果
+* `t` — 結果の中の対象
+* `m` — 付いた印。例: 外部契約に頼る -/
+theorem marks_shown {sha : ByteArray → String} (b : Base sha) (x : Session sha × Turn) (h : Reachable b x) (r : Result)
+    (hr : x.2 = .done r) (t : TargetReport) (ht : t ∈ r.targets) (m : Mark) (hm : m ∈ t.marks) :
+    (∃ fields rests, targetJson t = .obj fields ∧ ("restsOn", .obj rests) ∈ fields ∧
+      ("statements", strs (t.marks.map Mark.name)) ∈ rests) ∧
+    ∃ block, (block = finalLines t ∨ ∃ n ∈ r.nodes, n.name = t.name ∧ block = nodeLines b r n) ∧
+      block <:+: textLines b r ∧ ∃ line ∈ block, ∃ more, line = "      " ++ m.name ++ more := by
+  have line : ∃ line ∈ restsText t, ∃ more, line = "      " ++ m.name ++ more := ⟨_, List.mem_map_of_mem hm, _, rfl⟩
+  obtain ⟨l, hl, hmore⟩ := line
+  refine ⟨?_, ?_⟩
+  · cases hr : t.rests with
+    | none => simp [TargetReport.marks, hr] at hm
+    | some r =>
+      refine ⟨_, restsFields t.marks r, rfl, ?_, List.mem_cons_self⟩
+      rw [hr]
+      simp only [List.mem_cons, Option.map_some, Option.getD_some, true_or, or_true]
+  · by_cases hs : (b.target.isSome || t.final) = true
+    · have hin : t ∈ summarised b r := by
+        unfold summarised
+        split
+        · exact ht
+        · rename_i hb
+          exact List.mem_filter.2 ⟨ht, by simpa [hb] using hs⟩
+      refine ⟨finalLines t, .inl rfl, (infix_flatMap finalLines hin).trans ?_, l, List.mem_cons_of_mem _ hl, hmore⟩
+      exact ⟨headLines b r, middleLines b r ++ r.nodes.flatMap (nodeLines b r) ++ tailLines b, by
+        simp only [textLines, List.append_assoc]⟩
+    · have hnone : b.target = none := by
+        cases hb : b.target with
+        | none => rfl
+        | some _ => simp [hb] at hs
+      obtain ⟨n, hn, he⟩ := List.mem_map.1 (targets_reported b x h r hr hnone t ht)
+      refine ⟨nodeLines b r n, .inr ⟨n, hn, he, rfl⟩, (infix_flatMap (nodeLines b r) hn).trans ?_, l, ?_, hmore⟩
+      · exact ⟨headLines b r ++ (summarised b r).flatMap finalLines ++ middleLines b r, tailLines b, rfl⟩
+      · refine List.mem_append_left _ (List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨t, ?_, List.mem_append_left _ hl⟩)))
+        exact List.mem_filter.2 ⟨List.mem_filter.2 ⟨ht, by simp [he]⟩, by simpa using hs⟩
+
+/-- 題名: 閉包のほかのノードに妨げがある対象は、文字の出力のノードの一覧で「範囲内」と書かれない
+
+**A table that something upstream blocks is never called "within the technical range"** in the list of the nodes: what is
+written about it with its closure starts with other classes.
+
+変数:
+* `first` — 初めの一覧にもう書いた対象か
+* `n` — ノードの診断
+* `t` — そのノードを対象とした診断 -/
+theorem blocked_not_inRange (t : TargetReport) (h : blockedAbove t ≠ []) : .inRange ∉ t.classes ∧
+    ∀ first n, ∃ place more, withClosure first n t = "; with its closure: " ++ headline place t ++ more := by
+  refine ⟨fun hc => h ?_, fun first n => ⟨if first then "above" else "below", " (obstacles in " ++ oneLine (", ".intercalate ((blockedAbove t).take 5)) ++ (if 5 < (blockedAbove t).length then ", …)" else ")"), ?_⟩⟩
+  · have hb : t.below = [] := by
+      have := ((inRange_iff _ _).1 hc).2
+      simpa using (List.append_eq_nil_iff.1 this).2
+    simp [blockedAbove, hb]
+  · unfold withClosure
+    simp only [List.isEmpty_eq_false_iff.2 h, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
 /-! ## The end of a run -/
 

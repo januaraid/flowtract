@@ -80,13 +80,15 @@ flowtract assess --framework dbt --dialect googlesql --engine bigquery \
 | `defective input` | コンパイル成果物の、そのノードに欠陥がある（SQL が空、宣言に無い依存先、名前の重複、依存の循環など）か、そのようなノードに依存している | プロジェクトを直し、コンパイルし直す。対応範囲の問題ではない |
 | `cannot be determined` | 情報が足りないか、解析できなかった | 足りないもの（スキーマ、コンパイル結果）を補い、もう一度診断する |
 
-**何に頼るか。** 「範囲内」の対象には、証明が何に頼ることになるかが印として付く。文字の出力では、対象の行に `not unconditional: see below` と書かれ、続く行に中身が並ぶ。JSON では `restsOn` である（変換されなかった対象では `null`）。どれも、その対象についての変換の結果から取り出したもので、`translate` と `verify` が述べることと同じである。
+**何に頼るか。** 「範囲内」の対象には、証明が何に頼ることになるかが印として付く。文字の出力では、対象の行に `not unconditional: see below` と書かれ、続く行に中身が並ぶ（最終テーブルは初めの一覧、途中のテーブルはノードの一覧 `Nodes`）。JSON では `restsOn` である（変換されなかった対象では `null`）。どれも、その対象についての変換の結果から取り出したもので、`translate` と `verify` が述べることと同じである。
 
 | 印 | 意味 |
 |---|---|
 | `rests on an external contract` | 対象か、その上流のどこかが、契約のある外部の処理を呼ぶ。証明は、実際の処理が契約のとおりに振る舞う範囲でだけ成り立つ。それは外で確かめる。契約の相手の名前も並ぶ |
 | `premise added by Flowtract: …` | 件数（`COUNT`）、行番号（`ROW_NUMBER`）、文字列や配列の長さが INT64 に収まることを、Flowtract が前提として加える。もとになったノードも並ぶ |
 | `a condition that does not protect a subquery or an external call` | `IF`、`CASE`、`COALESCE`、`IFNULL`、`AND`、`OR` の中に、副問い合わせか外部の呼び出しがある。モデルでは、条件が何であってもそれを計算する。それが失敗しうるなら、条件で避けているように見えても、正常実行の証明でその失敗を除く必要がある。失敗が実際に起きるという意味ではない |
+
+**ノードの一覧（`Nodes`）の読み方。** 1 行に 2 つのことを分けて書く。初めは、そのノード自身のこと（`no obstacle of its own` か、自身の妨げの区分）、`with its closure:` のあとは、上流のすべてを含めた、テーブルとしての区分である。検証できるかどうかは、後のほうで決まる。上流に妨げがあれば、そのノードの名前が並ぶ。自身の妨げのほかに述べることが無ければ、後のほうは省く。JSON では、前者が `nodes` の `classes`、後者が `tables` の `classes` である。
 
 妨げごとに、分かった根拠（basis）が付く。
 
@@ -104,7 +106,7 @@ flowtract assess --framework dbt --dialect googlesql --engine bigquery \
 - **SQL が読まない依存先**（`declared dependency the SQL does not read`）。宣言したが SQL がテーブルとして読まないものである。実行の順だけを決めるものなら、補うべき情報は無い（いまの変換は受け付けない）。モデルやルーチンなら、それを名指しする外部契約が要る。Dataform のアサーションへの依存は、妨げではない。
 - 解析器が断った文は、SQL の誤りか、スキーマが実際と違うのか、この解析器が知らない機能なのかを区別できない。メッセージを読んで判断する。`Function not found` は、「解析器が知らない関数」であり、利用者の関数とは限らない。`function neither the analyzer nor the public names know` は、名前に `.` の無い関数で、利用者が文の中で定義した関数か、一覧より新しい組み込み関数かを区別できない。
 - `WHERE` も `GROUP BY` も `HAVING` も無い `QUALIFY` を、この解析器は断る。そのような文は「解析器が断った文」として挙がる。BigQuery がどう扱うかについては、何も述べない。
-- **深すぎる文**（`statement nested deeper than the reader follows`）。`a + b + c + …` のような長い式は、項の数だけ深い木になり、100 項を超えるあたりから読めなくなる。SQL の誤りでも、道具の失敗でもなく、Flowtract が読む深さの限界である。`translate` は終了コード 4 で断る。括弧で部分ごとにまとめるか、前の問い合わせの列に分ける。
+- **深すぎる文**（`statement nested deeper than the reader follows`）。`a + b + c + …` のような長い式は、項の数だけ深い木になり、100 項を超えるあたりから読めなくなる。SQL の誤りでも、道具の失敗でもなく、Flowtract が読む深さの限界である。`translate` は終了コード 4 で断る。さらに深く、解析器自身のスタックが尽きた文は、道具の失敗として終了コード 5 で終わる（どこでそうなるかは、文の形による）。括弧で部分ごとにまとめるか、前の問い合わせの列に分ける。
 - 解析できなかったノードの下流は、列が分からないので「判定できない」になる。上流の妨げを除くと、下流に別の妨げが見つかることがある。
 - 「最終テーブル」は、ほかのテーブルやビューの SQL から読まれないもののことである（SQL が何を読むか分からないノードでは、宣言された依存先のすべてを読むとみなす）。業務で最も大切なテーブルとは限らない。
 - テストとアサーションは、テーブルを作らないので解析しない。Python のモデルのコードは、SQL ではないので見ない。
@@ -142,6 +144,8 @@ cargo build --release
 python scripts/release_package.py --tag $FLOWTRACT_RELEASE_TAG --commit $FLOWTRACT_RELEASE_COMMIT --out <出力先>
 python scripts/release_check.py <出力先>/flowtract-*.zip      # Linux と macOS では .tar.gz
 ```
+
+Windows では、`<出力先>` を短くする（例: `C:\ft`）。圧縮ファイルの中のファイルのパスが OS の上限（259 文字）を超えると、作れない。
 
 名前を付けても、Git のタグは作られず、何も公開されない。圧縮ファイルの中の見本（`examples/`）は、まだ存在しないタグの Lean パッケージを名指しするので、ビルドできない。`assess` は、`--project` を指定しない限り、Lean パッケージを使わない。
 

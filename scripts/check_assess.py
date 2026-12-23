@@ -260,12 +260,32 @@ def main(argv):
         check(any(x.startswith(counted) for x in tables["above"]["restsOn"]["statements"]) and len(tables["above"]["restsOn"]["generatedPremises"]) == 1, "COUNT: the premise added by Flowtract is not named")
         finals = sum(t["final"] for t in tables.values())
         words = delivered(o, "contract upstream, text")
-        check(words.count("not unconditional: see below") == finals == 3, "contract upstream: the text does not say it beside every final table")
+        # said beside every final table and, in the list of the nodes, beside the table in the middle too
+        check(finals == 3 and words.count("not unconditional: see below") == len(tables) == 4 and words.count("not unconditional: see above") == finals, "contract upstream: the text does not say it beside every table")
         summary = json.loads(delivered([*o, "--summary", "counts", "--format", "json"], "contract upstream, summary"))
         check({"restsOn": contract, "finalTables": finals}.items() <= next(x for x in summary["finalTablesRestOn"] if x["restsOn"] == contract).items(), f"contract upstream: the summary: {summary['finalTablesRestOn']}")
         check(summary["finalTablesByNumberOfContracts"] == [{"externalContracts": 1, "finalTables": finals}], f"contract upstream: {summary['finalTablesByNumberOfContracts']}")
         check(any(f["feature"] == "function ML.PREDICT" and f["nodesUsingUnderExternalContract"] == 1 for f in summary["features"]), "contract upstream: ML.PREDICT is not told apart from a built-in function")
         check("churn" not in json.dumps(summary), "contract upstream: the name of a model in the summary")
+
+        # R99: a table with no obstacle of its own is not called within the range when something upstream blocks it,
+        # and a table in the middle says what it rests on although its only reader is refused
+        refused = {**upstream["target"], "name": "refused"}
+        behind = {**upstream["target"], "name": "behind"}
+        full = lambda t: f"{t['database']}.{t['schema']}.{t['name']}"
+        for name, source, query in ((refused, upstream["target"], "SELECT SOUNDEX('a') AS s FROM `{}`"), (behind, refused, "SELECT 1 AS n FROM `{}`")):
+            chained["tables"].append({**upstream, "target": name, "canonicalTarget": name, "dependencyTargets": [source], "query": query.format(full(source))})
+            chained["targets"].append(name)
+        chained["tables"] = [t for t in chained["tables"] if t["target"]["name"] != "above"]
+        chained["targets"] = [t for t in chained["targets"] if t["name"] != "above"]
+        file.write_text(json.dumps(chained), encoding="utf-8")
+        words = delivered(o, "nodes in the middle, text").splitlines()
+        listing = words[next(i for i, x in enumerate(words) if x.startswith("Nodes (")):]
+        at = lambda t: next(i for i, x in enumerate(listing) if x.startswith("  " + full(t) + " ("))
+        middle, blocked = at(upstream["target"]), listing[at(behind)]
+        print(f"  in the middle: {listing[middle].strip()}\n  behind a refused table: {blocked.strip()}")
+        check("not unconditional: see below" in listing[middle] and listing[middle + 1].strip().startswith(contract), "a table in the middle: the list of the nodes does not say what it rests on")
+        check("no obstacle of its own" in blocked and "unsupported feature" in blocked and full(refused) in blocked and "within the technical range" not in blocked, "a table behind a refused one: its line")
 
     print("== planted texts, several obstacles")
     compiled = json.loads((real / "dataform" / "compile.json").read_text(encoding="utf-8"))

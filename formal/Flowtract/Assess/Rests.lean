@@ -253,4 +253,12 @@ theorem Rests.contract_marked {r : Rests} {f : Callee} (h : f ∈ r.contracts) :
 theorem Rests.size_marked {r : Rests} {p : SizeKind × List String} (h : p ∈ r.premises) : .size p.1 ∈ r.marks :=
   List.mem_filter.2 ⟨Mark.mem_all _, List.any_eq_true.2 ⟨p, h, by simp⟩⟩
 
+theorem Rests.unprotected_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered} {n} (hn : n ∈ T.nodes)
+    (h : n.stmt.scan.unprotected (Translate.treeDecls [] cs) = true) : .unprotected ∈ (Rests.of cs T).marks := by
+  have hm : n.name ∈ (Rests.of cs T).unprotected := List.mem_map_of_mem (List.mem_filter.2 ⟨hn, h⟩)
+  refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
+  cases hc : (Rests.of cs T).unprotected with
+  | nil => rw [hc] at hm; cases hm
+  | cons => simp
+
 end Flowtract.Assess

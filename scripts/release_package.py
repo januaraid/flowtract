@@ -483,4 +483,12 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except OSError as e:
+        # Windows refuses paths of 260 characters and more (of 248 for a directory) unless long paths are switched on
+        longest = max((len(str(f)) for f in (e.filename, e.filename2) if f), default=0)
+        if os.name != "nt" or longest < 248:
+            raise
+        fail(f"{e.strerror}: a path of {longest} characters, and Windows allows 259 for a file and 247 for a directory. "
+             "Name a shorter directory with --out")
