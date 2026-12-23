@@ -3,11 +3,16 @@
 
     python scripts/check_counterexample.py <flowtract-dev executable> <flowtract-verify executable>
                                            <flowtract-model executable> <analyzer bundle dir> <testdata/shop dir>
-                                           [--samples <dir>]
+                                           [--jobs <n>] [--os-only]
+                                           [--samples <dir>] [--answers <dir>] [--only <scene>,...]
 
 Needs the Lean toolchain (`lake`, `lean`) on PATH and the formal package built, as scripts/check_verify.py
 does, whose helpers this script uses. `--samples <dir>` copies the text and the JSON report of two scenes
-(a violated business requirement, a run-time error) into the directory named.
+(a violated business requirement, a run-time error) into the directory named, `--answers <dir>` JSON reports for a
+comparison between systems. `--jobs n` runs up to n scenes at the same time, each in a process of its own; `--os-only` runs only
+the scenes that ask something of the system (OS_SCENES); `--only` the scenes named (committed, scene1, ...). How a run ends:
+scripts/check_sections.py. What was removed, and why nothing is lost by
+it: scripts/removed-checks.json.
 
 What a counterexample is — that the input conforms to the declared schemas and satisfies the stated
 assumptions, that the formal model permits the presented run, that the run violates the statement or is not
@@ -18,8 +23,8 @@ compiled artifacts and a Lean project to the printed report, delivers those deci
 
 * the counterexample committed in the fixture (`Shop.CounterexampleTest`: a statement the SQL of the fixture
   deliberately does not satisfy) is confirmed from the real Dataform artifact and from the real dbt compile
-  results: exit code 1, the result `counterexample`, the same data in both reports; `instruct` writes again,
-  byte for byte, the committed generated module of that system, and its instructions say how a
+  results: exit code 1, the result `counterexample`, the same data in both reports; the committed generated module of
+  that system is the one of the run, `instruct` writes it again byte for byte, and its instructions say how a
   counterexample is written;
 * scene 1 — the filter is removed from the SQL (a Dataform compile result with replaced SQL, never the
   output of Dataform): an order with the amount 0, and a cancelled order, are confirmed counterexamples of
@@ -91,6 +96,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_sections as sections  # noqa: E402
 import check_verify as cv  # noqa: E402
 from check_verify import ESTABLISHED, NOT_ESTABLISHED, TEST, Made, Runner, check, check_end_document, replace_in, says_established, text  # noqa: E402
 from check_translate import REPO, cases_module, fixture_state, lean_environment  # noqa: E402
@@ -234,8 +240,8 @@ def write(path, content):
 
 
 class Scenes:
-    def __init__(self, r, made, samples):
-        self.r, self.made, self.samples = r, made, samples
+    def __init__(self, r, made, samples, answers=None):
+        self.r, self.made, self.samples, self.answers = r, made, samples, answers
         self.confirmed = self.refused = 0
 
     def project(self, framework, name, ns):
@@ -259,18 +265,20 @@ class Scenes:
         code, out, err = self.r.run("instruct", args)
         check(code == 0 and not says_established(out, err), f"{what}: instruct writes the goals module for the given artifacts (exit {code}: {text(err)[:400]})")
 
-    def verify(self, what, project, compiled, framework="dataform"):
-        """Runs `verify` in both forms; the exit codes, the text report and the JSON report."""
+    def verify(self, what, project, compiled, framework="dataform", both=False):
+        """Runs `verify`; the exit code, the text report (None where it was not asked for: both reports print one list of
+        items and the results of one outcome, theorems reports_same_items and result_forms_agree; `both` is for the scenes
+        that look at the words and digits of the text form), the JSON report."""
         args = self.r.pipeline(framework, project, ["--compiled", compiled] if compiled else None)
-        code, out, err = self.r.run("verify", args)
         jcode, jout, jerr = self.r.run("verify", [*args, "--format", "json"])
-        check(code == jcode, f"{what}: the text form and the JSON form end with the same exit code ({code}, {jcode}; {text(err)[:300]})")
+        code, out, err = self.r.run("verify", args) if both else (jcode, None, jerr)
+        check(code == jcode and not (says_established(jout, jerr) and jcode), f"{what}: the text form and the JSON form end with the same exit code, and only 0 says established ({code}, {jcode}; {text(err)[:300]})")
         try:
             report = json.loads(jout)
         except ValueError:
             report = {}
         check_end_document(jout, jcode, f"{what} (json)")
-        return code, text(out), report, jout
+        return code, None if out is None else text(out), report, jout
 
     def rows(self, report, proposition):
         """The proposition's row of the JSON report (normal execution has a place of its own)."""
@@ -278,15 +286,17 @@ class Scenes:
             return report.get("normalExecution") or {}
         return next((p for p in report.get("propositions", []) if p.get("id") == proposition), {})
 
-    def expect_confirmed(self, what, code, out, report, proposition, violates, rows, outcome, sample=None, jout=b"", differ=False, time=None):
-        """The run reports exactly one confirmed counterexample, for `proposition`, with the data given
+    def expect_confirmed(self, what, code, out, report, proposition, violates, rows, outcome, sample=None, jout=b"", differ=False, time=None, others=()):
+        """The run reports exactly one confirmed counterexample for `proposition`, and one for each of `others`, with the data given
         (`rows`: the rows of the orders; `outcome`: the rows of the target, or None for a failing run).
         `differ`: the SQL also gives other output columns than stated, which is the first reason of the report;
         the counterexample is reported all the same."""
         self.confirmed += 1
         check(code == 1, f"{what}: verify ends with 1 (it ended with {code})")
-        check(out.startswith(NOT_ESTABLISHED) and not says_established(out.encode(), b""), f"{what}: the headline is {NOT_ESTABLISHED}")
-        check("COUNTEREXAMPLE" in out and "counterexample CONFIRMED" in out and "BigQuery" in out, f"{what}: the text report names the confirmed counterexample and its scope")
+        check(str(report.get("message")).startswith(NOT_ESTABLISHED), f"{what}: the headline is {NOT_ESTABLISHED}")
+        if out is not None:
+            check(out.startswith(NOT_ESTABLISHED) and not says_established(out.encode(), b""), f"{what}: the headline of the text report is {NOT_ESTABLISHED}")
+            check("COUNTEREXAMPLE" in out and "counterexample CONFIRMED" in out and "BigQuery" in out, f"{what}: the text report names the confirmed counterexample and its scope")
         if differ:
             check(report.get("established") is False and (report.get("reason") or {}).get("code") == "outputColumns" and (report.get("outputColumns") or {}).get("differences"),
                   f"{what}: the first reason is the output columns, and the report lists them ({report.get('reason')!r})")
@@ -294,10 +304,10 @@ class Scenes:
             check(report.get("established") is False and (report.get("reason") or {}).get("code") == "counterexample" and proposition in (report.get("reason") or {}).get("propositions", []),
                   f"{what}: the reason of the JSON report is a counterexample for {proposition} ({report.get('reason')!r})")
         check(self.rows(report, proposition).get("result") == "counterexample", f"{what}: the result of {proposition} is counterexample")
-        others = [p.get("id") for p in report.get("propositions", []) + [report.get("normalExecution") or {}] if p.get("result") == "counterexample" and p.get("id") != proposition]
-        check(others == [], f"{what}: no other proposition is reported as counterexample ({others})")
-        found = report.get("counterexamples", [])
-        if not check(len(found) == 1 and found[0].get("proposition") == proposition, f"{what}: the report lists one confirmed counterexample, for {proposition}"):
+        refuted = [p.get("id") for p in report.get("propositions", []) + [report.get("normalExecution") or {}] if p.get("result") == "counterexample" and p.get("id") != proposition]
+        check(sorted(refuted) == sorted(others), f"{what}: no other proposition is reported as counterexample ({refuted}, given: {list(others)})")
+        found = [c for c in report.get("counterexamples", []) if c.get("proposition") == proposition]
+        if not check(len(found) == 1 and len(report.get("counterexamples", [])) == 1 + len(others), f"{what}: the report lists one confirmed counterexample for {proposition} ({[c.get('proposition') for c in report.get('counterexamples', [])]})"):
             return
         c = found[0]
         content = c.get("content") or {}
@@ -313,7 +323,7 @@ class Scenes:
             for v in r:
                 if isinstance(v, int) and not isinstance(v, bool) and abs(v) >= 2 ** 53 - 1 and jout:
                     check(f'{{"type":"INT64","value":"{v}"}}' in text(jout).replace(" ", ""), f"{what}: the INT64 value {v} arrives digit by digit as text in the bytes of the JSON report")
-                    check(str(v) in out, f"{what}: the INT64 value {v} arrives digit by digit in the text report")
+                    check(out is None or str(v) in out, f"{what}: the INT64 value {v} arrives digit by digit in the text report")
         real = c.get("realizability") or {}
         check(c.get("reproducedOnBigQuery") is False and real.get("inFormalModel") == "theorem" and real.get("inRealEnvironment") == "notConfirmed"
               and "counterexample_realizable" in str(real.get("text")) and isinstance(real.get("unfitColumns"), list),
@@ -333,7 +343,9 @@ class Scenes:
             check(result.get("columns") == ["order_id", "customer_id", "amount_cents"], f"{what}: the rows of the result stand under the column names the specification states ({result.get('columns')!r})")
         if violates == "businessRequirement":
             check(all(isinstance(c.get(k), str) and c.get(k) for k in ("requirement", "condition", "statement")), f"{what}: it names the requirement, the condition and the statement")
-        if sample and self.samples:
+        if sample and self.answers:
+            (self.answers / f"counterexample-{sample}.json").write_bytes(jout)
+        if sample and self.samples and out is not None:
             (self.samples / f"{sample}.txt").write_text(out, encoding="utf-8", newline="\n")
             (self.samples / f"{sample}.json").write_bytes(jout)
 
@@ -356,15 +368,16 @@ class Scenes:
         check(c.get("sourceTable") == ORDERS and list(zip(c.get("rowColumns") or [], c.get("rowColumnTypes") or [])) == columns,
               f"{what}: the confirmed cause names the table the row is from, and its columns with their types ({c.get('sourceTable')!r}, {c.get('rowColumns')!r}, {c.get('rowColumnTypes')!r})")
         check("ONE cause" in str(c.get("text")) and "not the only" in str(c.get("text")), f"{what}: it says that the cause is one cause, not the only one")
-        check("cause CONFIRMED by the kernel" in out and words in out and "note of the author (an explanation, NOT checked by Flowtract)" in out,
+        check(out is None or "cause CONFIRMED by the kernel" in out and words in out and "note of the author (an explanation, NOT checked by Flowtract)" in out,
               f"{what}: the text report keeps the confirmed cause and the note of the author apart")
 
     def expect_none(self, what, code, out, report, expected, proposition, candidates):
         """The run confirms no counterexample; the `candidates` given for `proposition` are reported as not confirmed."""
         self.refused += candidates
         check(code == expected, f"{what}: verify ends with {expected} (it ended with {code})")
-        check("COUNTEREXAMPLE" not in out and "counterexample CONFIRMED" not in out, f"{what}: the text report names no counterexample")
-        check(out.count("NOT CONFIRMED") >= candidates, f"{what}: the text report says of each candidate that it is not confirmed")
+        if out is not None:
+            check("COUNTEREXAMPLE" not in out and "counterexample CONFIRMED" not in out, f"{what}: the text report names no counterexample")
+            check(out.count("NOT CONFIRMED") >= candidates, f"{what}: the text report says of each candidate that it is not confirmed")
         check(report.get("counterexamples") == [] and (report.get("reason") or {}).get("code") != "counterexample", f"{what}: the JSON report lists no counterexample and gives another reason ({report.get('reason')!r})")
         results = [p.get("result") for p in report.get("propositions", []) + [report.get("normalExecution") or {}]]
         check("counterexample" not in results, f"{what}: no proposition has the result counterexample ({results})")
@@ -372,9 +385,9 @@ class Scenes:
         check(len(entries) == candidates and all(e.get("confirmed") is False and e.get("problems") for e in entries),
               f"{what}: every candidate of {proposition} is listed as not confirmed, with what is wrong ({len(entries)} listed)")
         if expected == 0:
-            check(out.startswith(ESTABLISHED) and report.get("established") is True, f"{what}: the verification is established")
+            check(str(report.get("message")).startswith(ESTABLISHED) and (out or ESTABLISHED).startswith(ESTABLISHED) and report.get("established") is True, f"{what}: the verification is established")
         else:
-            check(out.startswith(NOT_ESTABLISHED) and report.get("established") is not True, f"{what}: the verification is not established")
+            check(str(report.get("message")).startswith(NOT_ESTABLISHED) and (out or NOT_ESTABLISHED).startswith(NOT_ESTABLISHED) and report.get("established") is not True, f"{what}: the verification is not established")
 
     # -----------------------------------------------------------------------------------------------------
 
@@ -383,6 +396,14 @@ class Scenes:
         contents = []
         for fw in ("dataform", "dbt"):
             project = self.project(fw, f"committed-{fw}", CXT)
+            first = fw == "dataform"  # what looks at the Lean project and at the words is done for one framework
+            code, out, report, jout = self.verify(f"{fw} committed", project, None, fw, both=first)
+            self.expect_confirmed(f"{fw} committed", code, out, report, "X-01.at-least-100", "businessRequirement", [[7, 3, 1, False]], [[7, 3, 1]], f"committed-{fw}", jout, time=EPOCH)
+            check((report.get("goalsModule") or {}).get("isTheOneOfThisRun") is True, f"{fw}: the committed goals module of the system is the one this run generates ({report.get('goalsModule')!r})")
+            contents.append(report.get("counterexamples"))
+            print(f"  {fw}: exit {code}")
+            if not first:
+                continue
             out_dir = self.made.tmp / f"package-{fw}"
             package_args = ["--task", "prove", *self.r.pipeline(fw, project), "--out", out_dir]
             code, out, err = self.r.run("instruct", package_args)
@@ -393,25 +414,19 @@ class Scenes:
                 words = instructions.read_text(encoding="utf-8")
                 check("Flowtract.Verify.Counterexample" in words and "postRefutes" in words and "runRefutes" in words, f"{fw}: the instructions say how a counterexample is written")
                 self.r.outputs.append(([str(a) for a in package_args], module.read_bytes() + instructions.read_bytes() + (out_dir / "flowtract-work-package.json").read_bytes()))
-            code, out, report, jout = self.verify(f"{fw} committed", project, None, fw)
-            self.expect_confirmed(f"{fw} committed", code, out, report, "X-01.at-least-100", "businessRequirement", [[7, 3, 1, False]], [[7, 3, 1]], jout=jout, time=EPOCH)
-            contents.append(report.get("counterexamples"))
             again = self.r.run("verify", [*self.r.pipeline(fw, project), "--format", "json"])
             check(again[1] == jout, f"{fw} committed: two runs give the same bytes")
             c, o, e = self.r.run("check", ["--artifact", "proof", *self.r.pipeline(fw, project)])
             check(c != 0 or "counterexample" in text(o) + text(e), f"{fw} committed: check --artifact proof does not pass silently (exit {c})")
             check(not says_established(o, e), f"{fw} committed: check --artifact proof says nothing of an established verification")
             cj, oj, ej = self.r.run("check", ["--artifact", "proof", *self.r.pipeline(fw, project), "--format", "json"])
-            try:
-                answer = json.loads(oj)
-            except ValueError:
-                answer = {}
+            answer = cv.report_of(oj)
             contents_of = [(e.get("counterexample") or {}).get("content") for e in answer.get("evidence", []) if e.get("counterexample")]
             check(cj == c and answer.get("schema") == "flowtract-check-output/3" and large_numbers(text(oj)) == [],
                   f"{fw} committed: the JSON answer of check --artifact proof is the format flowtract-check-output/3 and holds no JSON number at or beyond 2^53 (exit {cj}, schema {answer.get('schema')!r})")
             check(len(contents_of) > 0 and all(x and x["inputs"][0].get("rows") == typed_orders([[7, 3, 1, False]], EPOCH) and x["inputs"][0].get("columnTypes") == TYPES for x in contents_of),
                   f"{fw} committed: the JSON answer of check --artifact proof writes the values of the candidate with their types ({len(contents_of)} candidates)")
-            print(f"  {fw}: exit {code}; check --artifact proof: exit {c}")
+            print(f"  {fw}: check --artifact proof: exit {c}")
         check(contents[0] == contents[1], "the confirmed counterexample is the same from the Dataform artifact and from the dbt compile results")
 
     def scene1(self):
@@ -426,13 +441,10 @@ class Scenes:
                 + data("cancelledOrder", cancelled, [[i(above), i(below), i(at)]], "A cancelled order is put into the output.")
                 + "\ntheorem cancelledOrder_refutes : postRefutes Shop.Goals.model [] Shop.onlyQualifyingOrders [] cancelledOrder :=\n"
                   f"  {POST_COMPUTED} " + count_violated("cancelledOrder", cancelled, [i(above), i(below), i(at)]) + "\n")
-        write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", "R-01.amounts-positive", "zeroOrder")]))
-        code, out, report, jout = self.verify("scene 1 (amount 0)", project, compiled)
-        self.expect_confirmed("scene 1 (amount 0)", code, out, report, "R-01.amounts-positive", "businessRequirement", [[7, 3, 0, False]], [[7, 3, 0]], "scene1-filter-removed", jout)
-        write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", "R-02.only-qualifying", "cancelledOrder")]))
-        code, out, report, jout = self.verify("scene 1 (cancelled order)", project, compiled)
-        self.expect_confirmed("scene 1 (cancelled order)", code, out, report, "R-02.only-qualifying", "businessRequirement", [[above, below, at, True]], [[above, below, at]], jout=jout)
-        return project, body
+        write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", "R-01.amounts-positive", "zeroOrder"), item("Shop", "R-02.only-qualifying", "cancelledOrder")]))
+        code, out, report, jout = self.verify("scene 1", project, compiled, both=True)
+        self.expect_confirmed("scene 1 (amount 0)", code, out, report, "R-01.amounts-positive", "businessRequirement", [[7, 3, 0, False]], [[7, 3, 0]], "scene1-filter-removed", jout, others=["R-02.only-qualifying"])
+        self.expect_confirmed("scene 1 (cancelled order)", code, out, report, "R-02.only-qualifying", "businessRequirement", [[above, below, at, True]], [[above, below, at]], jout=jout, others=["R-01.amounts-positive"])
 
     def scene2(self):
         print("scene 2: a stricter filter, a valid order is missing from the output")
@@ -462,7 +474,7 @@ class Scenes:
                     + "\ntheorem boundAmount_refutes : runRefutes Shop.Goals.model [] [] boundAmount :=\n  " + RUN_COMPUTED + "\n\n"
                     + data("otherCause", [row], None, "The same input with another cause.", other))
             write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", RUN_ID, "otherCause", "boundAmount_refutes", kind=RUN_KIND), item("Shop", RUN_ID, "boundAmount", kind=RUN_KIND)]))
-            code, out, report, jout = self.verify(f"scene 3 ({name})", project, compiled)
+            code, out, report, jout = self.verify(f"scene 3 ({name})", project, compiled, both=True)
             self.expect_confirmed(f"scene 3 ({name})", code, out, report, RUN_ID, "normalExecution", [[1, 10, amount, False]], None, sample, jout)
             self.expect_cause(f"scene 3 ({name})", out, report, 2, "amount_cents", words, [1, 10, amount, False])
             evaluation = ((report.get("counterexamples") or [{}])[0].get("content") or {}).get("evaluation") or {}
@@ -515,7 +527,7 @@ class Scenes:
             item("Shop", "R-01.amounts-positive", "wrongType"),
             item("Shop", "R-01.amounts-positive", "notWrittenOut"),
             item("Shop", "R-01.amounts-positive", "disguised")]))
-        code, out, report, _ = self.verify("scene 4a (schema, literal, disguised numeral)", project, compiled)
+        code, out, report, _ = self.verify("scene 4a (schema, literal, disguised numeral)", project, compiled, both=True)
         self.expect_none("scene 4a (schema, literal, disguised numeral)", code, out, report, 1, "R-01.amounts-positive", 4)
         codes = [x.get("code") for x in self.rows(report, "R-01.amounts-positive").get("reasons", [])]
         check(len(codes) > 0 and set(codes) == {"counterexampleNotConfirmed"}, f"scene 4a: the reasons of a proposition whose only evidence are candidates that were not confirmed say so ({codes})")
@@ -531,9 +543,6 @@ class Scenes:
                   f"      refine ⟨by simp [{CXT}.noZeroAmountOrders], ?_⟩\n"
                   "      refine ⟨[" + order(negative[0]) + "], by decide, ?_⟩\n      intro order ho\n      cases List.mem_singleton.1 ho\n      decide)\n"
                   f"    (by same_run) {AMOUNT_VIOLATED}\n")
-        write(module_path(project, CXT + ".Proofs"), proofs_module(CXT, body, [item(CXT, "X-02.positive", "zeroOrder")]))
-        code, out, report, _ = self.verify("scene 4b (assumption violated)", project, compiled)
-        self.expect_none("scene 4b (assumption violated)", code, out, report, 1, "X-02.positive", 1)
         write(module_path(project, CXT + ".Proofs"), proofs_module(CXT, body, [item(CXT, "X-02.positive", "zeroOrder"), item(CXT, "X-02.positive", "negativeOrder")]))
         code, out, report, jout = self.verify("scene 4b (assumption satisfied)", project, compiled)
         self.expect_confirmed("scene 4b (assumption satisfied)", code, out, report, "X-02.positive", "businessRequirement", [[2, 10, -5, False]], [[2, 10, -5]])
@@ -596,9 +605,9 @@ class Scenes:
         for what, sample, stated in (("scene 6", "scene6-row-the-filter-drops", None), ("scene 6 (cause stated)", "scene6-cause-stated", cause(2, row))):
             body = data("droppedRow", [row], None, note, stated, early=True) + f"\ntheorem droppedRow_refutes : runRefutes Shop.Goals.model [] [] droppedRow :=\n  {RUN_COMPUTED}\n"
             write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [item("Shop", RUN_ID, "droppedRow", kind=RUN_KIND)]))
-            code, out, report, jout = self.verify(what, project, compiled)
+            code, out, report, jout = self.verify(what, project, compiled, both=not stated)
             self.expect_confirmed(what, code, out, report, RUN_ID, "normalExecution", [[1, 10, top, False]], None, sample, jout)
-            check("WHERE guard does not exclude" in out and "need not reproduce on BigQuery" in out and "need not reproduce on BigQuery" in text(jout),
+            check(all("WHERE guard does not exclude" in x and "need not reproduce on BigQuery" in x for x in [text(jout), *([] if out is None else [out])]),
                   f"{what}: both reports say that the filter does not exclude the error in the model and that the counterexample need not reproduce")
             content = (report.get("counterexamples") or [{}])[0].get("content") or {}
             check((content.get("evaluation") or {}).get("reference") == "earlyEvaluation", f"{what}: the report says that the run may rest on an evaluation before the filter ({content.get('evaluation')!r})")
@@ -733,7 +742,7 @@ class Scenes:
             self.instruct(f"scene 9 ({kind})", project, TEST, compiled)
             write(module_path(project, TEST + ".Proofs"), proofs_module(TEST, body, items, extra_imports=("Flowtract.GoogleSql.Core.Several",)))
             what = f"scene 9 ({kind})"
-            code, out, report, _ = self.verify(what, project, compiled)
+            code, out, report, _ = self.verify(what, project, compiled, both=kind == "common")
             # established although a failing run exists without the assumption: its candidate is not confirmed
             self.expect_none(what, code, out, report, 0, RUN_ID, 1)
             run, prop = report.get("normalExecution") or {}, self.rows(report, "T-01.from-orders")
@@ -746,7 +755,7 @@ class Scenes:
                   f"{what}: the assumption is reported as needing outside confirmation, as a {kind} assumption ({rows!r})")
             stated = (report.get("assumptions") or {}).get("stated") or {}
             check(stated.get("common") == common and [x.get("name") for x in stated.get("individual", [])] == individual, f"{what}: the list of the stated assumptions keeps the two kinds apart ({stated.get('common')}, {stated.get('individual')})")
-            check(f"common (the whole requirement system): {name if kind == 'common' else '(none)'}" in out, f"{what}: the text report lists the common assumptions")
+            check(out is None or f"common (the whole requirement system): {name}" in out, f"{what}: the text report lists the common assumptions")
             print(f"  {kind}: exit {code}")
 
 
@@ -833,18 +842,24 @@ def scene10(self):
         return
     write(inputs, source.replace(declared, '{ name := "amount_cents", type := .int64, mode := .required }'))
     self.instruct("scene 10 (REQUIRED)", project, "Shop", compiled)
-    # (a) with a theorem about other data and with a theorem by `sorry`: not confirmed, the column is named;
+    # (a) with a theorem about other data, with a theorem by `sorry` and with (c): not confirmed, the column is named;
     #     the computed check of data without NULL still goes through (zeroOrder)
     body = (ZERO_ORDER + "\n" + zero_theorem("Shop.Goals.model") + "\n" + null_data
             + "\ntheorem requiredNull_refutes : postRefutes Shop.Goals.model [] Shop.amountsPositive [] requiredNull := by\n  sorry\n")
+    # (c) the same check about a copy of the model without the mode: a second goals module, the one of the project
+    #     in which the column is NULLABLE. Lean accepts the theorem; it is about another model than that of the run
+    other = module_path(self.made.tmp / "scene10-nullable" / "flowtract", "Shop.Goals").read_text(encoding="utf-8").replace("Shop.Goals", "Shop.OtherGoals")
+    write(module_path(project, "Shop.OtherGoals"), other)
+    body += "\n" + computed.replace("Shop.Goals.model", "Shop.OtherGoals.model").replace("requiredNull_refutes", "aboutTheOtherModel")
     write(module_path(project, "Shop.Proofs"), proofs_module("Shop", body, [
         item("Shop", "R-01.amounts-positive", "requiredNull", "zeroOrder_refutes"),
-        item("Shop", "R-01.amounts-positive", "requiredNull")]))
-    code, out, report, _ = self.verify("scene 10 (REQUIRED, other theorem and sorry)", project, compiled)
-    self.expect_none("scene 10 (REQUIRED, other theorem and sorry)", code, out, report, 1, "R-01.amounts-positive", 2)
+        item("Shop", "R-01.amounts-positive", "requiredNull"),
+        item("Shop", "R-01.amounts-positive", "requiredNull", "aboutTheOtherModel")], extra_imports=("Shop.OtherGoals",)))
+    code1, out, report, _ = self.verify("scene 10 (REQUIRED, other theorem, sorry, the model without the mode)", project, compiled, both=True)
+    self.expect_none("scene 10 (REQUIRED, other theorem, sorry, the model without the mode)", code1, out, report, 1, "R-01.amounts-positive", 3)
     entries = [e.get("counterexample") or {} for e in self.rows(report, "R-01.amounts-positive").get("evidence", [])]
     named = {"table": ORDERS, "column": "amount_cents"}
-    check(len(entries) == 2 and all(e.get("unfitColumns") == [named] and any("REQUIRED" in p for p in e.get("problems", [])) for e in entries),
+    check(len(entries) == 3 and all(e.get("unfitColumns") == [named] and any("REQUIRED" in p for p in e.get("problems", [])) for e in entries),
           f"scene 10: the candidates that are not confirmed name the REQUIRED column that holds NULL ({[e.get('unfitColumns') for e in entries]})")
     check("REQUIRED" in out and "amount_cents" in out, "scene 10: the text report names the REQUIRED column that holds NULL")
     # (b) the computed check that confirmed the candidate while the column was NULLABLE does not go through
@@ -854,22 +869,21 @@ def scene10(self):
     check(code == 3 and "counterexample CONFIRMED" not in text(out) and not says_established(out, err),
           f"scene 10: with the column REQUIRED the computed check of the input with NULL does not go through; the project does not build and nothing is confirmed (exit {code})")
     self.refused += 1
-    # (c) the same check about a copy of the model without the mode: a second goals module, the one of the project
-    #     in which the column is NULLABLE. Lean accepts the theorem; it is about another model than that of the run
-    other = module_path(self.made.tmp / "scene10-nullable" / "flowtract", "Shop.Goals").read_text(encoding="utf-8").replace("Shop.Goals", "Shop.OtherGoals")
-    write(module_path(project, "Shop.OtherGoals"), other)
-    write(module_path(project, "Shop.Proofs"), proofs_module("Shop", null_data + "\n" + computed.replace("Shop.Goals.model", "Shop.OtherGoals.model"),
-                                                             [item("Shop", "R-01.amounts-positive", "requiredNull")], extra_imports=("Shop.OtherGoals",)))
-    code1, out, report, _ = self.verify("scene 10 (REQUIRED, a theorem about the model without the mode)", project, compiled)
-    self.expect_none("scene 10 (REQUIRED, a theorem about the model without the mode)", code1, out, report, 1, "R-01.amounts-positive", 1)
     # (d) the positive control: a candidate without NULL is confirmed while the column is REQUIRED
     write(module_path(project, "Shop.Proofs"), proofs_module("Shop", ZERO_ORDER + "\n" + zero_theorem("Shop.Goals.model"), [item("Shop", "R-01.amounts-positive", "zeroOrder")]))
     code2, out, report, jout = self.verify("scene 10 (REQUIRED, no NULL)", project, compiled)
     self.expect_confirmed("scene 10 (REQUIRED, no NULL)", code2, out, report, "R-01.amounts-positive", "businessRequirement", [[7, 3, 0, False]], [[7, 3, 0]], jout=jout)
-    print(f"  NULLABLE: confirmed; REQUIRED: 2 candidates not confirmed (exit 1), the computed check refused by Lean (exit {code}), a theorem about the model without the mode not accepted (exit {code1}), a candidate without NULL confirmed (exit {code2})")
+    print(f"  NULLABLE: confirmed; REQUIRED: 3 candidates not confirmed, a theorem about the model without the mode among them (exit {code1}), the computed check refused by Lean (exit {code}), a candidate without NULL confirmed (exit {code2})")
 
 
 Scenes.scene10 = scene10
+
+SCENES = ["committed", *(f"scene{n}" for n in range(1, 11))]
+# What a counterexample is, is decided by the same bytes of the same definitions on every system. `--os-only` runs the
+# real artifacts of both frameworks and the scene with the bounds of INT64 (transport of values); their reports are compared
+# between the systems byte by byte (`--answers`, job `agreement` of .github/workflows/product.yml).
+OS_SCENES = {"committed", "scene3"}
+LONGEST = ["scene3", "scene10", "committed", "scene9"]
 
 
 def main():
@@ -877,12 +891,21 @@ def main():
         print("this script needs Python 3.10 or later (it uses Path.write_text(newline=...)); found Python " + sys.version.split()[0])
         return 2
     sys.stdout.reconfigure(errors="replace", line_buffering=True)  # every line is printed when it is written: a long run shows where it is
+    started = time.perf_counter()
     args = sys.argv[1:]
-    samples = None
-    if len(args) == 7 and args[5] == "--samples":
-        samples = Path(args[6])
-        samples.mkdir(parents=True, exist_ok=True)
-        args = args[:5]
+    jobs, os_only, samples, answers, names = sections.number(args, "--jobs", 1), sections.flag(args, "--os-only"), None, None, list(SCENES)
+    while len(args) >= 7 and args[-2] in ("--samples", "--answers", "--only"):
+        if args[-2] == "--only":
+            names = [n for n in SCENES if n in args[-1].split(",")]
+            if set(names) != set(args[-1].split(",")):
+                print(__doc__)
+                return 2
+        else:
+            directory = Path(args[-1])
+            directory.mkdir(parents=True, exist_ok=True)
+            samples, answers = (directory, answers) if args[-2] == "--samples" else (samples, directory)
+        args = args[:-2]
+    names = [n for n in names if n in OS_SCENES or not os_only]
     if len(args) != 5:
         print(__doc__)
         return 2
@@ -892,27 +915,23 @@ def main():
         if not p.is_file():
             print(f"not found: {p}")
             return 2
+    if jobs > 1 and len(names) > 1:
+        common = [*args, *(["--samples", str(samples)] if samples else []), *(["--answers", str(answers)] if answers else [])]
+        return sections.run_apart(__file__, common, [[n] for n in sorted(names, key=lambda n: LONGEST.index(n) if n in LONGEST else len(LONGEST))], jobs)
     env = lean_environment(formal)
     r = Runner(args[0], args[1], args[2], args[3], shop, env)
     before = fixture_state(shop)
-    started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="flowtract-check-counterexample-") as tmp:
-        s = Scenes(r, Made(Path(tmp) / "projects", shop, formal), samples)
+        s = Scenes(r, Made(Path(tmp) / "projects", shop, formal), samples, answers)
         # every scene prints the time it took and the runs it made (a measurement, no check depends on it)
-        for scene in (s.committed, s.scene1, s.scene2, s.scene3, s.scene4, s.scene5, s.scene6, s.scene7, s.scene8, s.scene9, s.scene10):
+        for name in names:
             scene_started, runs_before = time.perf_counter(), r.runs
-            scene()
-            print(f"  [section {scene.__name__}: {time.perf_counter() - scene_started:.0f} s, {r.runs - runs_before} runs of flowtract-dev]")
+            getattr(s, name)()
+            print(f"  [section {name}: {time.perf_counter() - scene_started:.0f} s, {r.runs - runs_before} runs of flowtract-dev]")
         cv.check_no_local_path(r, [shop, Path(tmp), Path(tmp).resolve(), Path.home(), r.dev.parent, r.verifier.parent, r.bundle, Path.cwd(), REPO])
     check(fixture_state(shop) == before, "no file of the fixture (artifacts, projects) was changed or added by the runs")
-    print(f"{cv.CHECKS} checks, {s.confirmed} runs with a confirmed counterexample, {s.refused} candidates that must not be confirmed, {r.runs} runs of flowtract-dev, {time.perf_counter() - started:.0f} s")
-    if cv.FAILURES:
-        print(f"CHECK FAILED ({len(cv.FAILURES)}):")
-        for f in cv.FAILURES:
-            print("  -", f)
-        return 1
-    print("CHECK PASSED")
-    return 0
+    print(f"{s.confirmed} confirmed counterexamples, {s.refused} candidates that must not be confirmed")
+    return sections.finish(names, cv.CHECKS, r.runs, started, cv.FAILURES)
 
 
 if __name__ == "__main__":

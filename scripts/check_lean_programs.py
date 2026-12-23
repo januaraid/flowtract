@@ -17,7 +17,11 @@ the lakefile, of lake or of the toolchain could bring them back without any chan
 It searches the bytes for names of functions and messages, and is not a proof: a library without any of these texts
 would not be found. The size of a program is a second sign (about 2 to 16 MB, against 100 to 250 MB).
 """
+import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_sections as sections  # noqa: E402
 
 SHARED = b"libleanshared"
 # GMP: the prefix of its internal functions; mimalloc, libuv and CaDiCaL: words of their messages
@@ -38,6 +42,7 @@ def main(args):
         return 2
     seen, bad = set(), 0
     for path in files:
+        sections.count()
         with open(path, "rb") as f:
             data = f.read()
         if present:
@@ -55,4 +60,4 @@ def main(args):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(sections.recorded(lambda: main(sys.argv[1:])))

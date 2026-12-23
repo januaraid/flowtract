@@ -28,12 +28,16 @@ compiler under other crate names, would not be found. The positive control narro
 the size of the executable is a second, independent sign (the compiler adds about 10 MB).
 """
 import glob
+import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_sections as sections  # noqa: E402
 
 MARKERS = (b"cranelift-codegen", b"regalloc2")
 
 
 def counts(path):
+    sections.count()
     with open(path, "rb") as f:
         data = f.read()
     return {m.decode(): data.count(m) for m in MARKERS}, len(data)
@@ -68,4 +72,4 @@ def main(args):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(sections.recorded(lambda: main(sys.argv[1:])))

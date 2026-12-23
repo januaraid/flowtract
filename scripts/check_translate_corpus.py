@@ -52,6 +52,9 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_sections as sections  # noqa: E402
+
 REPO = Path(__file__).resolve().parent.parent
 CORPUS = REPO / "research" / "googlesql-analyzer" / "corpus"
 LIST = Path(__file__).resolve().parent / "translate-corpus-cases.txt"
@@ -526,15 +529,8 @@ def main():
             check_corpus(dev, tools, tmp, project, env, jobs, expected, write_list)
         if only != "corpus":
             check_mutation(dev, translator, tools, shop, env, jobs, reviewed)
-    print(f"{CHECKS} checks, {time.perf_counter() - started:.0f} s")
-    if FAILURES:
-        print(f"CHECK FAILED ({len(FAILURES)}):")
-        for f in FAILURES[:80]:
-            print("  -", f)
-        return 1
-    print("CHECK PASSED")
-    return 0
+    return 1 if FAILURES else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(sections.recorded(lambda: main(), lambda: CHECKS, lambda: FAILURES))

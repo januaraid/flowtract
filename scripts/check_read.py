@@ -45,6 +45,9 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_sections as sections  # noqa: E402
+
 FAILURES = []
 CHECKS = 0
 AXES = ["--dialect", "googlesql", "--engine", "bigquery"]
@@ -489,15 +492,9 @@ def main():
         check_usage(r, real, tmp)
         check_same_output(r, real)
         check_no_local_path(r, [shop, Path(tmp), Path.home(), Path(sys.argv[1]).resolve().parent, Path.cwd()])
-    print(f"{CHECKS} checks, {n} listed cases")
-    if FAILURES:
-        print(f"CHECK FAILED ({len(FAILURES)}):")
-        for f in FAILURES:
-            print("  -", f)
-        return 1
-    print("CHECK PASSED")
-    return 0
+    print(f"{n} listed cases")
+    return 1 if FAILURES else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(sections.recorded(lambda: main(), lambda: CHECKS, lambda: FAILURES))

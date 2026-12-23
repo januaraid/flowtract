@@ -37,6 +37,9 @@ import struct
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_sections as sections  # noqa: E402
+
 REPO = Path(__file__).resolve().parent.parent
 PACKAGES = set("""
 addr2line allocator-api2 anyhow arbitrary async-trait bitflags block-buffer bumpalo cc cfg-if cobs cpp_demangle
@@ -115,6 +118,7 @@ def main(args):
     for what, files, pattern, comment in (("Rust sources", rust, RUST, "//"), ("Lean sources", lean, LEAN, "--")):
         n, hits = found(files, pattern, comment)
         print(f"{what}: {n} files read, {len(hits)} lines that name a way to a network")
+        sections.count(n)
         if n == 0:
             bad.append(f"no {what} were found")
         bad += hits
@@ -153,4 +157,4 @@ def main(args):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(sections.recorded(lambda: main(sys.argv[1:])))

@@ -49,6 +49,9 @@ import time
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_sections as sections  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = "flowtract-fixture.mart.valid_orders"
 TIME_LIMIT = 3600
@@ -59,6 +62,7 @@ class Failed(Exception):
 
 
 def step(title, args, cwd, env, expect=0):
+    sections.count()
     started = time.monotonic()
     # the program is looked for on the PATH of the environment given, as a shell of the user would
     # (on Windows the search of the system would use the PATH of this script instead)
@@ -216,4 +220,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(sections.recorded(main))
