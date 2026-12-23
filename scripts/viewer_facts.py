@@ -313,6 +313,10 @@ class Facts:
         else:
             out.append(fact(at + ["確認された原因"], [[("印（◀）の行から" if marked else "処理の途中の次の行から" if cells else "処理の途中で")] + ([cause["place"]["callText"]] + [o["text"] + " = " + value(o["value"]) for o in cause.get("operands") or [] if value(o["value"]) != o["text"]] if cause["place"].get("callText") else []) + [may]], "p") if cause else
                        fact(at + ["確認された違反"], [["この入力に対して", "条件を満たしません" if end["kind"] == "success" else "実行が失敗し得ます"]], "p", count=True))
+        # an error in the order of the analyzed query: BigQuery may not compute the select list for what a condition drops
+        ordered = cause and not assumed and (ct.get("evaluation") or {}).get("reference") != "earlyEvaluation"
+        out.append(fact(at + ["確認された原因"], [["HAVING、QUALIFY、LIMIT などが除く行やグループ", "エラーにならないことがあります"]], '[data-role="order"]', count=True) if ordered else
+                   {"at": at + ['@[data-role="order"]|0'], "none": True})
         if cause:
             place = at + ["契約が許す失敗" if assumed else "確認された原因", "@table.cx|0"]
             out.append(fact(place, [["1"] + cells], "tr:has(td)", count=True, eq=True) if cells else {"at": place, "none": True})

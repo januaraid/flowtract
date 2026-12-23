@@ -546,7 +546,7 @@ reading_names Flowtract.Viewer.violated_condition : chosen => "指した条件",
 reading_names Flowtract.Viewer.contracts_declared : x => "宣言した契約", t => "検証対象の項目"
 reading_names Flowtract.Viewer.contract_change_said : x => "違いのある契約"
 reading_names Flowtract.Viewer.unconfirmed_said : sr => "検証結果", v => "条件の文"
-reading_names Flowtract.Viewer.marked_there : sr => "検証結果", v => "条件の文", cause => "原因の記録", t => "行の番号の文字"
+reading_names Flowtract.Viewer.marked_there : sr => "検証結果", v => "条件の文", cause => "原因の記録", t => "入力テーブルのデータ", r => "行のデータ", n => "行の位置"
 reading_names Flowtract.Viewer.past_condition : chosen => "指した条件", ts => "検証対象の状況", rec => "要件の記録", x => "反例のデータ", m => "反例の番号", sr => "検証結果", n => "反例の表示"
 reading_names Flowtract.Viewer.premise_warned : s => "変更の種類"
 reading_names Flowtract.Viewer.premises_counted : s => "変更の種類", x => "要件の項目", n => "件数"

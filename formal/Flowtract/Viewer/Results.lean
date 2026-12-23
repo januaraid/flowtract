@@ -746,7 +746,8 @@ theorem confirmed_heading (ct : Json) (early : Bool) :
 /-- 題名: 確認した原因の文は、早い評価か、仮定した答えや実行日に頼る反例では「なり得ます」とし、「印の行から」は印の付いた行があるときだけ述べる
 
 意味: 早い評価に頼る反例では、実際の BigQuery が同じエラーになるとは限らない。外部の処理の答えや実行日を仮定した反例では、仮定と違う実行がエラーになるとは限らない。
-どちらも、エラーになると言い切らない。入力の行に印が無いときは、
+どちらも、エラーになると言い切らない。ほかの反例では、除かれる行やグループについて BigQuery が計算しないことがあると、
+畳まずに添える。入力の行に印が無いときは、
 途中の行からか、行の無い処理の途中でと述べる。
 
 変数:
@@ -759,15 +760,31 @@ theorem cause_said (ct : Json) (early : Bool) :
         (early = true ∨ assumesRun ct = true → Says n " がこのエラーになり得ます。" ∨ Says n " を計算するときに、このエラーになり得ます。") ∧
         (early = false → assumesRun ct = false → Says n " がこのエラーになります。" ∨ Says n " を計算するときに、このエラーになります。") ∧
         (rowMarked ct cause = true → Says n "印（◀）の行から ") ∧
-        (rowMarked ct cause = false → Says n "処理の途中で、" ∨ Says n "処理の途中の次の行から ") := by
+        (rowMarked ct cause = false → Says n "処理の途中で、" ∨ Says n "処理の途中の次の行から ") ∧
+        (early = false → ∃ m ∈ causeView ct early, Says m "これは、SQL を解析した結果の順に計算した場合です。HAVING、QUALIFY、LIMIT などが除く行やグループについては、BigQuery がこの計算をせず、エラーにならないことがあります。") := by
   intro cause hk he
   have hc : Verify.errorCode .external = "externalFailure" := rfl
   rw [hc] at he
   have hb : ¬ (J.has cause "confirmedByKernel" && assumedFailure cause) = true := by simp [assumedFailure, he]
+  have ho : early = false → ∃ m ∈ causeView ct early, Says m orderNote := by
+    intro h
+    refine ⟨el .p [orderNote] "" [.mark .role "order"], ?_, has_el (.head _) (has_text _)⟩
+    unfold causeView; dsimp only
+    change _ ∈ (if (J.has cause "confirmedByKernel" && assumedFailure cause) = true then _ else _)
+    rw [ite_eq_right hb, ite_eq_left hk]
+    refine List.mem_append_right _ ?_
+    subst h; exact .head _
+  suffices hn : ∃ n ∈ causeView ct early,
+      (early = true ∨ assumesRun ct = true → Says n " がこのエラーになり得ます。" ∨ Says n " を計算するときに、このエラーになり得ます。") ∧
+      (early = false → assumesRun ct = false → Says n " がこのエラーになります。" ∨ Says n " を計算するときに、このエラーになります。") ∧
+      (rowMarked ct cause = true → Says n "印（◀）の行から ") ∧
+      (rowMarked ct cause = false → Says n "処理の途中で、" ∨ Says n "処理の途中の次の行から ") by
+    obtain ⟨n, h0, h1, h2, h3, h4⟩ := hn
+    exact ⟨n, h0, h1, h2, h3, h4, ho⟩
   unfold causeView; dsimp only
   change ∃ n ∈ (if (J.has cause "confirmedByKernel" && assumedFailure cause) = true then _ else _), _
   rw [ite_eq_right hb, ite_eq_left hk]
-  refine ⟨_, .tail _ (.head _), ?_, ?_, ?_, ?_⟩
+  refine ⟨_, List.mem_append_left _ (.tail _ (.head _)), ?_, ?_, ?_, ?_⟩
   · intro h
     have hm : (early || assumesRun ct) = true := by simpa using h
     simp only [hm, ite_true]
@@ -828,7 +845,7 @@ theorem unconfirmed_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Na
   · refine hv _ (.tail _ (.head _)) _ ?_
     simp only [hk]; exact has_el (.head _) (has_text _)
 
-/-- 題名: 確認した原因の文が「印の行から」と述べる反例には、印の付いた入力の行がある
+/-- 題名: 確認した原因の文が「印の行から」と述べる反例では、原因の行と同じ値を持つ、同じテーブルの入力の行に印が付いている
 
 変数:
 * `c` — ページを作る内容
@@ -841,7 +858,10 @@ theorem unconfirmed_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Na
 theorem marked_there (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (cause : Json)
     (ha : cause = J.get (J.get (J.get x "content") "outcome") "cause") (hk : J.has cause "confirmedByKernel" = true)
     (hm : rowMarked (J.get x "content") cause = true) :
-    ∃ t, Says (c.cxView k v x sr i) (t ++ " ◀") := by
+    ∃ t ∈ J.l (J.get x "content") "inputs", J.s t "table" = J.s cause "sourceTable" ∧
+      ∃ r n, (J.l t "rows")[n]? = some r ∧ rowKey r = rowKey (causeRow cause) ∧
+        Has (c.cxView k v x sr i)
+          (el .tr (el .td [toString (n + 1) ++ " ◀"] "meta" :: (J.list r).map fun v => el .td [valText v]) "cxrow") := by
   have hs : J.some? cause = true := by
     cases cause <;> first | rfl | (exact absurd hk Bool.false_ne_true)
   unfold rowMarked at hm
@@ -849,7 +869,7 @@ theorem marked_there (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (
   rw [Bool.and_eq_true] at h
   obtain ⟨r, hr, he⟩ := List.any_eq_true.mp h.2
   obtain ⟨n, hn⟩ := List.mem_iff_getElem?.mp hr
-  refine ⟨toString (n + 1), ?_⟩
+  refine ⟨t, ht, eq_of_beq h.1, r, n, hn, eq_of_beq he, ?_⟩
   have hb : (some (rowKey (causeRow cause)) == some (rowKey r)) = true := by
     have := eq_of_beq he; simp [this]
   have hsrc : (J.s cause "sourceTable" == J.s t "table") = true := by
@@ -862,8 +882,7 @@ theorem marked_there (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (
     simp only [hs, hsrc, hk, Bool.and_self, ite_true]; exact .head _
   · unfold rowsTable
     refine has_el (.head _) (has_el (.tail _ (List.mem_append_left _ (List.mem_map.mpr ⟨(r, n), List.mem_zipIdx_iff_getElem?.mpr hn, rfl⟩))) ?_)
-    refine has_el (.head _) (has_el (.head _) ?_)
-    simp only [hb, ite_true]; exact has_text _
+    simp only [hb, ite_true]; exact .here _ rfl
 
 /-- 題名: 一致しない検証結果の記録の中の反例は、「違反した条件」として、保存した結果に記録された条件の文を示す
 
@@ -981,7 +1000,8 @@ theorem contracts_declared (c : Ctx) (x : Json) (h : x ∈ J.l (J.get c.P.cat "c
 
 意味: 契約が強くなったときも弱くなったときも、加わったときも無くなったときも、「前提に違いはない」とは読ませない。保証の範囲が狭くなっている可能性と、それが
 証明されていないことを、ページの初めに述べる。処理の名前は、現在の宣言があれば現在のもので、対象の処理が変わった契約では、以前の処理も並べる。違いの
-ある要件が 1 件も無いときの文も、契約に違いがあることを打ち消さない。
+ある要件が 1 件も無いときのための文（`noneListed`）も、契約に違いがあることを打ち消さない。最後の結論はその文の定義についてだけ述べ、
+ページがその文を示すことは述べない。
 
 変数:
 * `c` — ページを作る内容

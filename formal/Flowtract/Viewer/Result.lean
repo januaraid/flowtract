@@ -160,6 +160,9 @@ def rowMarked (ct cause : Json) : Bool :=
 /-- Whether a counterexample assumes something about the run that its input does not fix: an answer of external processing, or a day. -/
 def assumesRun (ct : Json) : Bool := !(J.l (J.get ct "assumedAnswers") "answers").isEmpty || !(J.l ct "days").isEmpty
 
+/-- What the confirmed cause of an error in the order of the analyzed query does not say about BigQuery; shown beside the cause. -/
+def orderNote : String := "これは、SQL を解析した結果の順に計算した場合です。HAVING、QUALIFY、LIMIT などが除く行やグループについては、BigQuery がこの計算をせず、エラーにならないことがあります。"
+
 /-- What was confirmed about a violation: the step and the row of an error the model confirmed, that a contract permits an assumed
 failure, or only that the condition is violated. -/
 def causeView (ct : Json) (early : Bool) : H :=
@@ -175,7 +178,7 @@ def causeView (ct : Json) (early : Bool) : H :=
     [h5 "確認された原因", el .div ([el .p (Node.text (if rowMarked ct cause then "印（◀）の行から " else if (J.l cause "row").isEmpty then "処理の途中で、" else "処理の途中の次の行から ")
             :: stepText cause ++ (if J.has place "callText" then
           .text " を計算するとき、" :: code (J.s place "callText") "cxval" :: operandsText cause ++ [.text (" が" ++ end')] else [.text (" を計算するときに、" ++ end')] : H))]
-        ++ row)]
+        ++ row)] ++ when (!early) [el .p [orderNote] "" [.mark .role "order"]]
   else [h5 "確認された違反",
     if J.s out "kind" == "success" then el .p ["この入力に対して、上の出力は許される結果で、条件を満たしません。どの行が違反したか、SQL のどの処理が原因かは、この検証では特定できません。"]
     else el .p ["この入力に対して、実行が失敗し得ます。失敗する箇所は特定していません。"]]

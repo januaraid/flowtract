@@ -940,7 +940,7 @@ def hooked(r, name, project, marker, honest):
     # The replacement can also come while Lean still has the replaced file mapped: a signal ends Lean (seen on a Linux
     # runner: code 135, a bus error), lake reports a failed build, and a failed build whose cause is not identified is 3.
     # Only a build that a signal ended is let through here, not any project that does not build.
-    signalled = after[3] == "projectDoesNotBuild" and re.search(r"Lean exited with code (?:1(?:29|3[0-9]|4[0-9]|5[0-9])|-[0-9]+)\b", after[4]) is not None
+    signalled = after[3] == "projectDoesNotBuild" and re.search(r"Lean exited with code (?:1(?:29|3[0-9]|4[0-9]|5[0-9])|-[0-9]+)\b", text(after[4])) is not None
     check(after[0] in (1, 3, 5) and (after[0] != 3 or after[3] == "specificationChanged" or signalled), f"{name}: the run ends with 3 and the cause specificationChanged (the replacement was seen), with 3 because a signal ended Lean while it used the replaced file, with 1 (it came after the run had read the files) or with 5 (a failure of the run: a file was being written while the run read it): exit {after[0]}, cause {after[3]!r}")
     if after[0] == 1:
         check(after[:2] == honest[:2], f"{name}: the identification of the statement is that of the sources")
