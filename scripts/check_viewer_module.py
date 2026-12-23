@@ -56,10 +56,11 @@ def inputs():
         text = f.read_bytes().replace(b"\r\n", b"\n")
         seen[m] = f
         todo += re.findall(r"^(?:public )?(?:meta )?import (?:all )?(Flowtract[\w.]*)", text.decode("utf-8"), re.M)
-    files = sorted(seen.values()) + [lean / "lean-toolchain"] + sorted(p for p in (REPO / "viewer").rglob("*") if p.is_file() and p != PIN and "__pycache__" not in p.parts)
+    name = lambda f: f.relative_to(REPO).as_posix()  # paths themselves are ordered without regard to case on Windows only
+    files = sorted(seen.values(), key=name) + [lean / "lean-toolchain"] + sorted((p for p in (REPO / "viewer").rglob("*") if p.is_file() and p != PIN and "__pycache__" not in p.parts), key=name)
     h = hashlib.sha256()
     for f in files:
-        h.update(f.relative_to(REPO).as_posix().encode() + b"\0" + hashlib.sha256(f.read_bytes().replace(b"\r\n", b"\n")).digest())
+        h.update(name(f).encode() + b"\0" + hashlib.sha256(f.read_bytes().replace(b"\r\n", b"\n")).digest())
     return h.hexdigest(), len(files)
 
 
