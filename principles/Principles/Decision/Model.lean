@@ -220,6 +220,8 @@ structure Matter where
   records : List Record := []
   /-- The areas the tool saw in the change. -/
   observed : List Area := []
+  /-- What of the claims about the change the verdict rests on, as the tool counted it. -/
+  notes : List String := []
   /-- Needs the owner's attention at once, whoever decides. -/
   urgent : Bool := false
   deriving Repr

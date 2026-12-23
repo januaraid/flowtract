@@ -85,9 +85,9 @@ def checks : List Check :=
         "viewer-program"], stages := [.work, .push, .phase], least := 100
       command := "python scripts/checks.py self", counted := count, ended := passed },
     { id := "decisions", confirms := "この工程の判断事項が、すべて判定を受け、記録の無い変化が残っていないこと",
-      reads := ["decisions", "principles"], stages := [.phase], least := 1
+      reads := ["decisions", "principles"], stages := [.push, .phase], least := 1
       command := "python principles/scripts/decide.py --current"
-      counted := "全 (\\d+) 件", ended := "未解決は無い" },
+      counted := "全 (\\d+) 件", ended := "全事項を判定した" },
     { id := "rust", confirms := "ファイル・JSON・起動・資源の制限など、証明の無い Rust の部分",
       reads := ["shell", "page", "analyzer"], stages := [.work, .push, .pushed, .phase, .release], systems := .each, least := 100
       command := "cargo test --release", counted := "test result: ok\\. (\\d+) passed", ended := "test result: ok" },
@@ -104,14 +104,23 @@ def checks : List Check :=
       reads := ["check-assess", "corpus"] ++ programs, stages := [.push, .pushed, .phase, .release], systems := .each
       least := 300, command := "python scripts/check_assess.py {dev} {translate} {model} testdata/shop", counted := count, ended := "CHECK PASSED|, 0 failed" },
     { id := "verify", confirms := "検証の経路の全体: 差し替え・古い結果・中断・資源の制限・各 OS のファイルの扱い",
-      reads := ["check-common", "model-program"] ++ programs, stages := [.push, .pushed, .phase, .release], systems := .each
+      reads := ["check-common", "model-program"] ++ programs, stages := [.push, .pushed, .phase, .release], systems := .one
       least := 1, command := "python scripts/check_verify.py {dev} {verify} {model} {bundle} testdata/shop", counted := count, ended := passed },
+    { id := "verify-os", confirms := "検証の経路のうち、OS によって結果が変わりうる部分",
+      reads := ["check-common", "model-program"] ++ programs, stages := [.push, .pushed, .phase, .release], systems := .each
+      least := 1, command := "python scripts/check_verify.py {dev} {verify} {model} {bundle} testdata/shop --os-only", counted := count, ended := passed, within := "verify" },
     { id := "counterexample", confirms := "反例の確認が、仕様の定めたとおりに利用者まで届くこと",
       reads := ["check-common", "check-counterexample", "model-program"] ++ programs, stages := [.push, .pushed, .phase, .release]
-      systems := .each, least := 1, command := "python scripts/check_counterexample.py {dev} {verify} {model} {bundle} testdata/shop", counted := count, ended := passed },
+      systems := .one, least := 1, command := "python scripts/check_counterexample.py {dev} {verify} {model} {bundle} testdata/shop", counted := count, ended := passed },
+    { id := "counterexample-os", confirms := "反例の確認のうち、OS によって結果が変わりうる部分",
+      reads := ["check-common", "check-counterexample", "model-program"] ++ programs, stages := [.push, .pushed, .phase, .release]
+      systems := .each, least := 1, command := "python scripts/check_counterexample.py {dev} {verify} {model} {bundle} testdata/shop --os-only", counted := count, ended := passed, within := "counterexample" },
     { id := "saved-results", confirms := "保存した検証結果の書き込みと照合",
       reads := ["check-common", "check-saved", "model-program", "page"] ++ programs, stages := [.push, .pushed, .phase, .release]
-      systems := .each, least := 1, command := "python scripts/check_saved_results.py {dev} {verify} {model} {bundle} testdata/shop", counted := count, ended := passed },
+      systems := .one, least := 1, command := "python scripts/check_saved_results.py {dev} {verify} {model} {bundle} testdata/shop", counted := count, ended := passed },
+    { id := "saved-results-os", confirms := "保存した結果の扱いのうち、OS によって結果が変わりうる部分",
+      reads := ["check-common", "check-saved", "model-program", "page"] ++ programs, stages := [.push, .pushed, .phase, .release]
+      systems := .each, least := 1, command := "python scripts/check_saved_results.py {dev} {verify} {model} {bundle} testdata/shop --os-only", counted := count, ended := passed, within := "saved-results" },
     { id := "mathlib", confirms := "外部の Lean パッケージを使う証明を検証できること",
       reads := ["check-common", "check-mathlib", "model-program", "shop-mathlib"] ++ programs, stages := [.phase, .release]
       least := 10, command := "python scripts/check_verify_mathlib.py {dev} {verify} {model} {bundle} testdata/shop", counted := count, ended := passed },
@@ -150,6 +159,11 @@ theorem every_part_is_read_or_explained :
 theorem checks_are_not_empty :
     (checks.all fun c => decide (0 < c.least) && (c.stages.contains .phase || c.stages.contains .release)) = true := by
   decide +kernel
+
+/-- 題名: 別の検査の一部として合格を記録する検査は、その検査と同じ部分を読み、同じ段階で求められる -/
+theorem within_reads_the_same :
+    (checks.all fun c => c.within.isEmpty || checks.any fun d => d.id == c.within && d.within.isEmpty
+      && d.reads == c.reads && d.stages == c.stages) = true := by decide +kernel
 
 /-- 題名: 部分と検査の名前は、重ならない -/
 theorem ids_differ : (parts.map (·.id)).Nodup ∧ (checks.map (·.id)).Nodup := by decide +kernel

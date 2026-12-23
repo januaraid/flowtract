@@ -75,6 +75,8 @@ structure Check where
   /-- commands, joined by `&&`; empty for a check only a workflow can run, which `runBy` names -/
   command : String
   runBy : String := ""
+  /-- the check whose complete run contains this one: a run of that check is one of this too -/
+  within : String := ""
   /-- how its output states the number of items, and that the end was reached (regular expressions) -/
   counted : String
   ended : String

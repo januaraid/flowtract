@@ -10,22 +10,28 @@ The judgement itself is Lean (principles/Decide.lean). This script adds what can
 interpreting anything, and keeps it apart from what the author of the file stated:
 
 * whether a quoted record exists: the text is looked for in the named file, as it was at the end of
-  the range. A decision counts only from the files that record decisions (DECISIONS), the words
-  that settle an answer only from the principles. Whether the text decides the point is not seen;
+  the range. A decision counts only from the places that record the owner's decisions (`decided_part`),
+  the words that settle an answer only from the principles, without G-1, which says how to decide
+  and settles nothing. Whether the text decides the point is not seen: the report lists the quote;
 * which areas a matter touches, from its paths and from the changes it claims;
 * changes nobody wrote a matter for (`covers`): conditions and propositions that left the
   requirements, statements of listed theorems and other texts of a requirement that changed, and
   changed files of the kinds in AREAS.
 
 **This is not every change that needs a matter.** It sees text, not meaning: a statement that
-changed is reported as changed, never as weaker, and a changed definition under an unchanged
-statement is not seen at all. What a difference means is read by people and reviewers.
+changed is reported as changed, never as weaker, and a changed definition or `variable` under an
+unchanged statement is seen only as a changed file. So a weakening whose author does not state it is
+judged like any other choice. What the verdict then rests on is printed in a list of its own: how the
+changed statements were compared, how many changes one line claims, and that nothing was changed.
+What a difference means is read by people and reviewers.
 
 A file is one object: {"title", "range": {"base", "head"}, "matters": [...]}. A matter has `id`,
 `title`, `choice`, `untouched` (areas), `answers` ({question: {"is": bool, "why": text}}), `paths`
-(what it changes; [] says: nothing), and may have `records` ([{"for": question, "file", "quote"}]:
+(what it changes; [] says: nothing), `compared` (needed when it claims changed statements,
+propositions or titles without saying that a guarantee gets weaker: who compared them, and how), and may have `records` ([{"for": question, "file", "quote"}]:
 the record decides this question and no other), `covers`, `urgent`. A question that asks what was
 done about another one (FOLLOW) needs an answer only when that one is a yes.
+An unusable file is no reason to wait: matters marked `urgent` or as a grave danger are printed all the same.
 Exit: 0 judged; 1 with --strict when something is open; 2 wrong use; 3 the file is unusable.
 """
 import fnmatch
@@ -43,20 +49,24 @@ TRACE = "formal/Flowtract/Traceability.lean"
 INDEX = "principles/Principles/Index.lean"
 DECISIONS = {"docs/approvals.md", "docs/completion-plan.md", "CLAUDE.md"}
 AREAS = [  # what a changed path touches at least; one path can touch several
+    ("guarantee", ["formal/Flowtract/*"]),
     ("trust", ["formal/Flowtract/TrustBoundary.lean", "formal/Flowtract/SemanticsDigest.lean",
-               "formal/Flowtract/GoogleSql/Analyzer/Pinned.lean", "analyzer/*", "*/lean-toolchain"]),
+               "formal/Flowtract/GoogleSql/Analyzer/Pinned.lean", "analyzer/*", "*/lean-toolchain", "formal/Verifier*",
+               "formal/Translator*", "formal/Reader*", "formal/Generator*", "crates/*/src/*", "crates/*/build.rs"]),
     ("premise", ["formal/Flowtract/GoogleSql/Core/Premise.lean", "formal/Flowtract/GoogleSql/Core/Contract.lean",
                  "formal/Flowtract/Verify/InputPremises.lean"]),
     ("requirement", ["formal/Flowtract/Purposes.lean", "formal/Flowtract/Obligations.lean"]),
-    ("users", ["formal/Flowtract/Cli.lean", "formal/Flowtract/Report.lean", "formal/Flowtract/Viewer/*",
-               "crates/*/assets/*"]),
+    ("users", ["formal/Flowtract/Cli.lean", "formal/Flowtract/Report.lean", "formal/Flowtract/SelfDescription.lean",
+               "formal/Flowtract/Viewer/*", "crates/*/assets/*"]),
     ("policy", ["principles/Principles/*", "CLAUDE.md", "docs/approvals.md"]),
-    ("operation", ["LICENSE", "NOTICE", ".github/workflows/release.yml", "scripts/release_*"]),
+    ("operation", ["LICENSE", "NOTICE", ".github/workflows/release.yml", "scripts/release_*", "*THIRD*"]),
     ("checks", ["scripts/check*", "scripts/make_catalog.py", "formal/scripts/*", "principles/scripts/*",
                 "principles/Principles/Checks/*", ".github/workflows/*", "scripts/viewer_*"]),
 ]
+COMPARED = ("statement changed: ", "proposition no longer listed: ", "text removed or changed: ")
 KINDS = {"requirement": "requirement", "text": "requirement", "other text": "requirement",
          "proposition": "requirement", "statement": "requirement", "principle": "policy"}
+GUARANTEE = ("statement ", "proposition ", "text ", "requirement removed")
 FOLLOW = {"effectChecked": "removesFeature", "versionRenewed": "breaksCompat", "neededChecked": "changesRequirement",
           "roleCovered": "dropsCheck", "needNamed": "addsMechanism", "limitGrounded": "addsLimit"}
 
@@ -177,7 +187,23 @@ def observed(base, head, paths):
 
 def signal_areas(s):
     m = re.match(r"file \w+ \(([^)]*)\)", s)
-    return set(m[1].split(", ")) if m else {a for k, a in KINDS.items() if s.startswith(k + " ")}
+    if m:
+        return set(m[1].split(", "))
+    return {a for k, a in KINDS.items() if s.startswith(k + " ")} | ({"guarantee"} if s.startswith(GUARANTEE) else set())
+
+
+def decided_part(path, text):
+    """What of a file states decisions of the owner. docs/approvals.md does as a whole. The plan holds
+    proposals and records of work beside them: only the parts of chapter 5 whose heading names a decision or a
+    directive. Of CLAUDE.md only the paragraphs that name the owner."""
+    if path == "docs/completion-plan.md":
+        parts = re.split(r"^(?=#{2,3} )", text, flags=re.M)
+        return "".join(p for p in parts if re.match(r"### 5\.\d+ .*(決定|指示)", p) and "実装者の提案" not in p.split("\n", 1)[0])
+    if path == "CLAUDE.md":
+        return "\n".join(p for p in text.split("\n") if re.search(r"owner", p, re.I))
+    if path == INDEX:
+        return re.sub(r'\{ id := "G-1".*?(?=\{ id := ")', "", text, flags=re.S)
+    return text
 
 
 def once(pairs):
@@ -229,7 +255,7 @@ def prepare(doc):
                 raise Unusable(f"{m['id']}: {r['file']} records no decision")
             # a decision taken on the finished range is recorded after it: `at` names the commit
             at = r.get("at", head)
-            text = texts.setdefault((at, r["file"]), squeeze(show(at, r["file"])))
+            text = texts.setdefault((at, r["file"]), squeeze(decided_part(r["file"], show(at, r["file"]))))
             if len(squeeze(r["quote"])) < 12:
                 raise Unusable(f"{m['id']}: the quoted text is too short to identify a record")
             records.append({"for": r["for"], "file": r["file"], "quote": r["quote"], "found": squeeze(r["quote"]) in text})
@@ -238,14 +264,25 @@ def prepare(doc):
             if q in m.get("answers", {}) and not m["answers"].get(FOLLOW[q], {}).get("is"):
                 raise Unusable(f"{m['id']}: {q} says what was done about {FOLLOW[q]}, which is no yes")
         areas = observed(base, head, paths) if paths else set()
+        notes, compared, compares = [], m.pop("compared", ""), 0
+        if not examples and not paths and not covers:
+            notes.append("何も変えない、と述べている。範囲の変化とは照らしていない")
         for c in covers:
             if not re.match(r"[a-z ]+(\([^)]*\))?: [^*?]", c):
                 raise Unusable(f"{m['id']}: {c!r} would claim changes of any kind")
             hit = {s for s in seen if fnmatch.fnmatchcase(s, c.replace("[", "[[]"))}
             if not hit:
                 raise Unusable(f"{m['id']}: nothing in the range matches {c!r}")
+            if "*" in c and len(hit) > 1:
+                notes.append(f"1 行で {len(hit)} 件の変化を引き受けた: {c}")
+            compares += sum(s.startswith(COMPARED) for s in hit)
             claimed |= hit
             areas |= {a for s in hit for a in signal_areas(s)}
+        if compares and not m.get("answers", {}).get("losesGuarantee", {}).get("is"):
+            if not compared:
+                raise Unusable(f"{m['id']}: {compares} changed statements are claimed: say how they were compared (`compared`)")
+            notes.insert(0, f"変わった文・外れた定理 {compares} 件は、保証を弱めないと読んだ: {compared}")
+        m["notes"] = notes
         m["observed"] = sorted(areas)
         out.append(m)
     title = f"{doc['title']}（{base}〜{head}）" + ("（範囲の変化との照合はしていない）" if examples else "")
@@ -291,19 +328,42 @@ def current(exe):
              if "range" in (d := read(p)) and d["range"]["head"] == "HEAD"]
     if not files:
         raise Unusable("no file in principles/decisions has a range that ends with HEAD")
-    worst = 0
+    worst, owner = 0, 0
     for p in files:
-        r = subprocess.run([str(exe), "--strict"], input=json.dumps(prepare(read(p)), ensure_ascii=False).encode(), stdout=subprocess.PIPE)
+        doc = read(p)
+        if doc.get("signals", True) is False:
+            raise Unusable(f"{p.name}: the open work is compared with its changes; `signals` cannot be off")
+        published = git("merge-base", "origin/main", doc["range"]["base"]).strip()
+        if published != git("rev-parse", doc["range"]["base"] + "^{commit}").strip():
+            raise Unusable(f"{p.name}: the range begins after what was published last, so changes would be left out")
+        given = prepare(doc)
+        owner += sum(v == "owner" for v in judge(exe, given).values())
+        r = subprocess.run([str(exe), "--strict"], input=json.dumps(given, ensure_ascii=False).encode(), stdout=subprocess.PIPE)
         print(f"## {p.name}\n" + r.stdout.decode())
         worst = max(worst, r.returncode)
     if worst == 0:
-        print("未解決は無い")
+        print(f"全事項を判定した。オーナーの判断待ち {owner} 件")
     return worst
 
 
 def judge(exe, doc):
     r = subprocess.run([str(exe), "--json"], input=json.dumps(doc, ensure_ascii=False).encode(), stdout=subprocess.PIPE, check=True)
     return {m["id"]: m["verdict"] for m in json.loads(r.stdout)["matters"]}
+
+
+def tell_urgent(files):
+    """What must not wait, from files that cannot be used otherwise. Never fails."""
+    for f in files:
+        try:
+            for m in json.loads(Path(f).read_text(encoding="utf-8"))["matters"]:
+                if m.get("urgent") or m.get("answers", {}).get("graveDanger", {}).get("is"):
+                    print("直ちに知らせること: " + squeeze_lines(f"{m.get('id')} {m.get('title')}"), file=sys.stderr)
+        except Exception:  # this only adds a warning to an error that is reported anyway
+            pass
+
+
+def squeeze_lines(text):
+    return re.sub(r"\s+", " ", text)
 
 
 def main(argv):
@@ -333,6 +393,7 @@ def main(argv):
         sys.stdout.write(r.stdout.decode())
         return r.returncode
     except (Unusable, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        tell_urgent([a for a in argv if not a.startswith("--")] or (HERE / "decisions").glob("*.json") if argv != ["--questions"] else [])
         print(f"decide.py: {type(e).__name__}: {e}", file=sys.stderr)
         return 3
 

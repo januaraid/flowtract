@@ -21,6 +21,9 @@ CHOICE = {"covered": NO, "determined": NO, "methodOnly": YES, "differs": NO, "us
 LAW = {"for": "determined", "file": "principles/Principles/Index.lean", "quote": "省くと保証の範囲を誤解させる情報は、省かない"}
 PLAN = {"for": "covered", "file": "docs/completion-plan.md", "quote": "全面対応を見据えて設計し、段階的に作る"}
 
+STATEMENT = "statement changed: REQ-08: Flowtract.Verify.verified_run"
+SAME = dict(losesGuarantee=NO, overclaims=NO, changesRequirement=NO, againstDecision=NO, dropsForForm=NO, mergesForProof=NO)
+
 
 def matter(untouched=ALL, records=(), paths=(), covers=(), **answers):
     return {"id": "X", "title": "x", "choice": "x", "untouched": untouched, "paths": list(paths), "covers": list(covers),
@@ -43,7 +46,12 @@ CASES = [
     ("said to be settled, no words of a principle", matter(determined=YES, differs=YES), "needsFacts"),
     ("a yes in an area stated as not touched", matter(widensTrust=YES), "needsFacts"),
     ("a changed file of an area stated as not touched", matter(paths=["formal/Flowtract/TrustBoundary.lean"]), "needsFacts"),
-    ("a claimed change of an area stated as not touched", matter(covers=["statement changed: REQ-08: Flowtract.Verify.verified_run"]), "needsFacts"),
+    ("a changed statement, and nobody says it was compared", matter(without("guarantee", "requirement"), covers=[STATEMENT], **SAME), "refused"),
+    ("a changed statement in an untouched guarantee", {**matter(without("requirement"), covers=[STATEMENT], **{k: v for k, v in SAME.items() if k not in ("losesGuarantee", "overclaims")}), "compared": "x"}, "needsFacts"),
+    ("changed trusted code, trust stated as not touched", matter(paths=["formal/Verifier/*"]), "needsFacts"),
+    ("changed definitions, the guarantee stated as not touched", matter(paths=["formal/Flowtract/Translate/*"]), "needsFacts"),
+    ("the heading of a list of what was lost, cited as a decision", matter(without("guarantee"), [{**PLAN, "for": "losesGuarantee", "quote": "17 回目の指示の作業が保証していないこと、失われた保証"}], losesGuarantee=YES, overclaims=NO), "owner"),
+    ("the rule how to decide, cited as what settles it", matter(records=[{**LAW, "quote": "実装の方式・順序・内部の構成・移行の方法"}], determined=YES, differs=YES), "needsFacts"),
     ("a record from a file that records no decision", matter(records=[{**PLAN, "file": "LICENSE"}], covered=YES), "refused"),
     ("the words of a principle from another file", matter(records=[{**LAW, "file": "CLAUDE.md"}], determined=YES), "refused"),
     ("all changes claimed at once", matter(covers=["*"]), "refused"),
@@ -55,13 +63,15 @@ CASES = [
 ]
 
 
-def run(text):
+def run(text, how="--json"):
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / "m.json"
         p.write_text(text, encoding="utf-8")
-        r = subprocess.run([sys.executable, str(HERE / "decide.py"), str(p), "--json"], capture_output=True, text=True, encoding="utf-8")
+        r = subprocess.run([sys.executable, str(HERE / "decide.py"), str(p), how], capture_output=True, text=True, encoding="utf-8")
     if r.returncode == 3:
-        return "refused", []
+        return "refused", r.stderr
+    if how != "--json":
+        return "", r.stdout
     doc = json.loads(r.stdout)
     return doc["matters"][0]["verdict"], doc["unclaimed"]
 
@@ -87,9 +97,15 @@ def main():
     expect("a member written twice", run(text.replace('"methodOnly":', '"methodOnly": {"is": false}, "methodOnly":'))[0], "refused")
     expect("an empty range", run(text.replace(HEAD, BASE))[0], "refused")
     expect("a list instead of an object", run("[]")[0], "refused")
+    # what must not wait is told although the file cannot be used
+    expect("a grave danger in an unusable file", "直ちに知らせること: X" in run(doc({**matter(covers=["*"]), "urgent": True}))[1], True)
+    # what a verdict rests on is in the report
+    told = run(doc({**matter(without("guarantee", "requirement"), covers=[STATEMENT], **SAME), "compared": "by reading"}), "--details")
+    expect("the comparison is printed", "保証を弱めないと読んだ: by reading" in told[1], True)
+    expect("a matter that says it changes nothing is printed", "何も変えない、と述べている" in run(text, "--details")[1], True)
     # one of each kind of change that is really in the range
     for s in ("statement changed: REQ-08: Flowtract.Verify.verified_run", "other text changed: REQ-08",
-              "requirement added: REQ-53", "file changed (trust): formal/Flowtract/TrustBoundary.lean",
+              "requirement added: REQ-53", "file changed (guarantee, trust): formal/Flowtract/TrustBoundary.lean", "file changed (trust): formal/Verifier/Kernel.lean",
               "file changed (users): crates/flowtract-core/assets/style.css", "file changed (policy): CLAUDE.md"):
         expect(f"seen: {s}", s in unclaimed, True)
     print(f"{n} cases of decide.py")

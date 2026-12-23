@@ -4,7 +4,8 @@
     python scripts/checks.py plan   --stage work|push|pushed|phase|release [--base COMMIT]
     python scripts/checks.py run    --stage S [--base COMMIT] [--only ID,ID] [--again]
     python scripts/checks.py status --stage S [--base COMMIT]     exit 0 only when nothing is open
-    python scripts/checks.py record ID [--part i/n] -- COMMAND    one check, run by a workflow
+    python scripts/checks.py record ID [--part i/n] [--more=ARGS] one check, run by a workflow
+    python scripts/checks.py build                                the programs the checks start
     python scripts/checks.py import RUN                           the records of a run on GitHub
     python scripts/checks.py self                                 the table against the files
 
@@ -140,9 +141,12 @@ def records():
     return sorted(out, key=lambda r: r["ended"])
 
 
-def carry_out(st, check, command, part=None, shown=True):
+def carry_out(st, check, command, part=None, more="", shown=True):
     """Runs the commands and writes the record; True when all passed. The end is looked for in the last one."""
-    c, subject = st.checks[check], st.subject(check)
+    c = st.checks[check]
+    # a complete run of a check is also one of the checks that are a part of it
+    all_ = [check] + [x for x, d in st.checks.items() if d["within"] == check]
+    subjects = {x: st.subject(x) for x in all_}
     start = time.time()
     lines, code = [], 0
     for one in command:  # the next one only when the one before ended well
@@ -158,21 +162,22 @@ def carry_out(st, check, command, part=None, shown=True):
             break
     text = "".join(lines)
     after = State()
-    if after.subject(check) != subject:
+    if any(after.subject(x) != s for x, s in subjects.items()):
         print(f"{check}: the content changed while the check ran; no record is written")
         return False
     end = time.time()
-    r = {"check": check, "system": SYSTEM, "subject": subject, "exit": abs(code), "items": sum(map(int, re.findall(c["counted"], text))),
+    r = {"check": check, "system": SYSTEM, "subject": subjects[check], "exit": abs(code), "items": sum(map(int, re.findall(c["counted"], text))),
          "complete": bool(re.search(c["ended"], "".join(lines[first:]))) and one is command[-1], "part": part, "seconds": round(end - start), "ended": end,
          "commit": git("rev-parse", "HEAD").strip(), "run": os.environ.get("GITHUB_RUN_ID", "") + "." + os.environ.get("GITHUB_RUN_ATTEMPT", "") if part else "",
-         "python": platform.python_version(), "release": platform.release()}
+         "more": more, "python": platform.python_version(), "release": platform.release()}
     for d in ("records", "logs"):
         (OUT / d).mkdir(parents=True, exist_ok=True)
-    name = f"{check}{'-' + part.replace('/', 'of') if part else ''}-{SYSTEM.split()[0]}-{int(end * 1000)}"
-    (OUT / "logs" / f"{name}.txt").write_text(text, encoding="utf-8", newline="\n")
-    tmp = OUT / "records" / f"{name}.tmp"
-    tmp.write_text(json.dumps(r, indent=1), encoding="utf-8", newline="\n")
-    tmp.replace(tmp.with_suffix(".json"))
+    for x in all_:
+        name = f"{x}{'-' + part.replace('/', 'of') if part else ''}-{SYSTEM.split()[0]}-{int(end * 1000)}"
+        (OUT / "logs" / f"{name}.txt").write_text(text, encoding="utf-8", newline="\n")
+        tmp = OUT / "records" / f"{name}.tmp"
+        tmp.write_text(json.dumps({**r, "check": x, "subject": subjects[x]}, indent=1), encoding="utf-8", newline="\n")
+        tmp.replace(tmp.with_suffix(".json"))
     good = r["exit"] == 0 and r["complete"] and r["items"] >= (1 if part else c["least"])
     print(f"{check}: {'passed' if good else 'NOT PASSED'}: exit {code}, {r['items']} items (at least {c['least']}), "
           f"{'reached its end' if r['complete'] else 'did not reach its end'}, {r['seconds']} s")
@@ -244,16 +249,15 @@ def main():
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(encoding="utf-8", newline="\n")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["plan", "run", "status", "record", "import", "self"])
+    ap.add_argument("what", choices=["plan", "run", "status", "record", "import", "self", "build"])
     ap.add_argument("name", nargs="?")
     ap.add_argument("--stage", choices=["work", "push", "pushed", "phase", "release"])
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--only")
-    ap.add_argument("--part")
+    ap.add_argument("--part", help="i/n: this run is one of the n parts of the check")
+    ap.add_argument("--more", default="", help="further arguments for the last command; they are kept in the record")
     ap.add_argument("--again", action="store_true", help="also what already has a record")
-    argv = sys.argv[1:]
-    command = argv[argv.index("--") + 1:] if "--" in argv else []
-    a = ap.parse_args(argv[:argv.index("--")] if "--" in argv else argv)
+    a = ap.parse_args()
     if a.what == "import":
         with tempfile.TemporaryDirectory() as t:
             subprocess.run(["gh", "run", "download", a.name, "--pattern", "check-records-*", "--dir", t], cwd=ROOT, check=True)
@@ -263,13 +267,18 @@ def main():
                 (OUT / "records" / f.name).write_bytes(f.read_bytes())
         print(f"{len(files)} records")
         return 0 if files else 1
+    if a.what == "build":
+        build()
+        return 0
     st = State()
     if a.what == "self":
         return self_check(st)
     if a.what == "record":
-        if a.name not in st.checks or not (command or st.checks[a.name]["command"]):
+        if a.name not in st.checks or not st.checks[a.name]["command"]:
             ap.error("record needs the id of a check")
-        return 0 if carry_out(st, a.name, [command] if command else expand(st.checks[a.name]["command"]), a.part) else 1
+        commands = expand(st.checks[a.name]["command"])
+        commands[-1] += shlex.split(a.more)
+        return 0 if carry_out(st, a.name, commands, a.part, a.more) else 1
     if not a.stage:
         ap.error("--stage is needed")
     changed, j = st.judge(a.stage, a.base)
@@ -284,6 +293,7 @@ def main():
         if hand := [c for c in todo if not st.checks[c]["command"]]:
             print(f"not run here, only by a workflow: {', '.join(hand)}")
             todo = [c for c in todo if c not in hand]
+        todo = [c for c in todo if st.checks[c]["within"] not in todo]
         if todo:
             build()
         results = [(c, carry_out(st, c, expand(st.checks[c]["command"]))) for c in todo]

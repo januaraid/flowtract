@@ -276,53 +276,26 @@ jobs:
           cp -r formal/.lake "$RUNNER_TEMP/baseline/formal/.lake"
           (cd "$RUNNER_TEMP/baseline/formal" && lake build)
 
-      - name: Make the fictional review projects (copies of the shop fixture)
-        run: python3 scripts/review_projects.py make out/review/p
-
       - name: Generate the catalog twice and check it
-        # the largest catalog, the one of this repository, took 11 minutes on a developer machine: a run that does not end is stopped
-        # here and named, and does not use up the time of the job
+        # Every project of the page (scripts/make_catalog.py: Flowtract's own specification, the development principles,
+        # the sales sample, the fictional review projects with their saved results) and the display samples, which are
+        # artificial and say so. The command is the one of the table of checks (principles/Principles/Checks/Table.lean),
+        # so that its record says the same here and on a developer's machine.
         timeout-minutes: 110
+        env:
+          CATALOG_REVISION: ${{ github.sha }}
+          CATALOG_BASELINE_DIR: ${{ steps.baseline.outputs.sha != '' && format('{0}/baseline/formal', runner.temp) || '' }}
+          CATALOG_BASELINE_REVISION: ${{ steps.baseline.outputs.sha }}
+          CATALOG_JOBS: "2"
+        run: python3 scripts/checks.py record catalog
+
+      - name: The page for the publication, and the two prototypes
         run: |
-          base="${{ steps.baseline.outputs.sha }}"
-          for n in 1 2; do
-            if [ -n "$base" ]; then
-              timeout 2700 ./target/release/flowtract-dev catalog --requirements formal --out "out/data$n/flowtract" \
-                --generator formal/.lake/build/bin/flowtract-model \
-                --revision "$GITHUB_SHA" --baseline "$RUNNER_TEMP/baseline/formal" --baseline-revision "$base"
-            else
-              timeout 2700 ./target/release/flowtract-dev catalog --requirements formal --out "out/data$n/flowtract" \
-                --generator formal/.lake/build/bin/flowtract-model \
-                --revision "$GITHUB_SHA"
-            fi
-            # the development principles: a separate project of the page, never counted with the product
-            ./target/release/flowtract-dev catalog --requirements principles --out "out/data$n/principles" \
-              --generator formal/.lake/build/bin/flowtract-model --revision "$GITHUB_SHA"
-            ./target/release/flowtract-dev catalog --requirements samples/sales --baseline samples/sales-baseline \
-              --out "out/data$n/sales" --generator formal/.lake/build/bin/flowtract-model \
-              --revision "$GITHUB_SHA" --baseline-revision "samples/sales-baseline@$GITHUB_SHA"
-            # The fictional data pipelines of the review page (scripts/review_projects.py): the shop fixture of Dataform
-            # and dbt and four variants, each with a saved verification result that `verify --save-result` wrote and that
-            # is committed in testdata/shop/review/results; `docs --results` compares each with the present object.
-            python3 scripts/review_projects.py docs out/review/p "out/data$n" ./target/release/flowtract-dev \
-              formal/.lake/build/bin/flowtract-model formal/.lake/build/bin/flowtract-verify --revision "$GITHUB_SHA"
-            ./target/release/flowtract docs-site --catalogs "out/data$n" --out "out/page$n"
-          done
-          python3 scripts/check_catalog.py out/page1/flowtract-catalog.html out/data1 out/page2/flowtract-catalog.html
-          # the drawing of the page by its own script in the Chrome of the runner (every reading, every requirement page)
-          python3 scripts/check_viewer.py out/page1/flowtract-catalog.html out/data1 --native formal/.lake/build/bin/flowtract-viewer
           mkdir site
-          cp out/page1/flowtract-catalog.html site/index.html
-          # Display samples (scripts/review_projects.py samples): artificial catalog data for looking at a failure of
-          # processing, conflicting evidence, other output columns and a source that is not confirmed, made from the real
-          # catalog of a review project by changing it, and a comparison with changed premises, columns and schemas,
-          # made by the generator from a project and an older form of it that is written here. Never a result of the product: each says so in its title and text, and the page is apart
-          # from the catalog above, under a path of its own.
-          python3 scripts/review_projects.py samples out/data1 out/samples out/review/p ./target/release/flowtract-dev formal/.lake/build/bin/flowtract-model
-          ./target/release/flowtract docs-site --catalogs out/samples --out out/samples-page
-          python3 scripts/check_viewer.py out/samples-page/flowtract-catalog.html out/samples --native formal/.lake/build/bin/flowtract-viewer
+          cp out/catalog/page1/flowtract-catalog.html site/index.html
+          # the display samples: a page of its own under a path of its own, never a result of the product
           mkdir -p site/display-samples
-          cp out/samples-page/flowtract-catalog.html site/display-samples/index.html
+          cp out/catalog/samples-page/flowtract-catalog.html site/display-samples/index.html
           # The screen prototype of the viewer (E5-B), for the owner's review of the screens: a page of its own
           # under a separate path, built from the data committed in prototype/viewer-e5 (public data only; no
           # product command and no Lean runs), built twice and compared. It is a prototype and says so on every
@@ -337,7 +310,7 @@ jobs:
           # page headless in the Chrome of the runner). It is a prototype and says so; the catalog and the earlier
           # prototype are unchanged by it.
           mkdir -p out/e5c1
-          cp -r out/data1/flowtract out/data1/sales out/e5c1/
+          cp -r out/catalog/data1/flowtract out/catalog/data1/sales out/e5c1/
           # the prototype draws no verification result: the catalogs of the review projects are not given to it
           # the shop catalog is generated twice and the two compared (flowtract and sales are compared by check_catalog.py above)
           for n in 1 2; do
@@ -355,6 +328,15 @@ jobs:
           mkdir -p site/prototype-e5c1
           cp out/prototype-e5c1-1/index.html site/prototype-e5c1/index.html
           ls -lR site
+
+      - name: Keep the records of the checks
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-records-catalog
+          path: out/checks/records/*.json
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Hand the page to GitHub Pages
         if: vars.PUBLISH_CATALOG == 'true' && github.ref == 'refs/heads/main'

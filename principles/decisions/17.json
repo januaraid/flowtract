@@ -40,8 +40,8 @@
      "why": "オーナーが委ねたのは廃止の時期である。条件が無くなることは名指ししていない"
     },
     "determined": {
-     "is": true,
-     "why": "原則 G-1 が、古い実装をやめる時期と移行の方法を実装者の決めることに挙げている"
+     "is": false,
+     "why": "原則 G-1 は決め方の規則で、中身の答えを 1 つに決めない"
     },
     "methodOnly": {
      "is": true,
@@ -85,13 +85,7 @@
     "mechanism",
     "progress"
    ],
-   "records": [
-    {
-     "for": "determined",
-     "file": "principles/Principles/Index.lean",
-     "quote": "古い実装をやめる時期・途中の工程・優先順位・並行の組み合わせは"
-    }
-   ],
+   "records": [],
    "paths": [
     "formal/Flowtract/GoogleSql/Resolved/*",
     "formal/Flowtract/GoogleSql/IR.lean",
@@ -128,8 +122,25 @@
     "proposition no longer listed: REQ-31: Flowtract.GoogleSql.only",
     "proposition no longer listed: REQ-32: Flowtract.Pipeline.dagLowering_sound",
     "proposition no longer listed: REQ-32: Flowtract.verify_semantics_lowered",
-    "proposition no longer listed: REQ-32: Flowtract.GoogleSql.Examples.conn_*"
-   ]
+    "proposition no longer listed: REQ-32: Flowtract.GoogleSql.Examples.conn_*",
+    "file removed (guarantee): formal/Flowtract/GoogleSql/*",
+    "file removed (guarantee): formal/Flowtract/Translate/*",
+    "file removed (guarantee): formal/Flowtract/Pipeline/*",
+    "file added (guarantee): formal/Flowtract/GoogleSql/Tree/*",
+    "file added (guarantee): formal/Flowtract/GoogleSql/Core/Cases/*",
+    "file added (guarantee): formal/Flowtract/GoogleSql/Core/*",
+    "file added (guarantee): formal/Flowtract/Translate/*",
+    "file added (guarantee): formal/Flowtract/Adapter/*",
+    "file added (guarantee): formal/Flowtract/Examples/*",
+    "file added (guarantee): formal/Flowtract/Schema/*",
+    "file changed (guarantee): formal/Flowtract/GoogleSql/*",
+    "file changed (guarantee): formal/Flowtract/Translate/*",
+    "file changed (guarantee): formal/Flowtract/Adapter/*",
+    "file changed (guarantee): formal/Flowtract/Proto/*",
+    "file changed (guarantee): formal/Flowtract/Schema/*",
+    "file changed (guarantee): formal/Flowtract/Examples/*"
+   ],
+   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。"
   },
   {
    "id": "D17-02",
@@ -329,16 +340,16 @@
      "why": "評価の順序を考え続けることは決まっているが、この書き方は名指ししていない"
     },
     "determined": {
-     "is": true,
-     "why": "決定と原則 C-1（起こりうるエラーを無視しない）から、文書に保証の無い順序は仮定できない"
+     "is": false,
+     "why": "原則 C-1 は失敗を無視しないことを求めるが、この書き方までは決めない"
     },
     "methodOnly": {
      "is": false,
      "why": "意味論の内容である"
     },
     "differs": {
-     "is": false,
-     "why": "順序を仮定しないという決定の下では、狭いほうの案は取れない"
+     "is": true,
+     "why": "証明できる SQL の範囲が違う案があった"
     },
     "userRisk": {
      "is": false,
@@ -366,19 +377,14 @@
     "mechanism",
     "progress"
    ],
-   "records": [
-    {
-     "for": "determined",
-     "file": "principles/Principles/Index.lean",
-     "quote": "起こりうるエラーや、保証を崩す具体的な心配を、使いにくくなることを理由に無視しない"
-    }
-   ],
+   "records": [],
    "paths": [
     "formal/Flowtract/GoogleSql/Core/*"
    ],
    "covers": [
     "text removed or changed: REQ-32: AND・OR の片方の項が失敗するとき*"
-   ]
+   ],
+   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。"
   },
   {
    "id": "D17-05",
@@ -410,16 +416,16 @@
      "why": "一般の方針（保証が無ければ安全側）の記録はあるが、サブクエリや外部の呼び出しを守られないとする選択そのものの記録は無い"
     },
     "determined": {
-     "is": true,
-     "why": "公式の文書に保証が無ければ許す結果を狭めないという決定から決まる。文書に保証が無いという実装者の調査に拠る"
+     "is": false,
+     "why": "保証の無い所は安全側に置くという決定はあるが、サブクエリと外部の呼び出しに保証が無いことは、実装者の有限の文書調査による"
     },
     "methodOnly": {
      "is": false,
      "why": "意味論の内容で、利用者が証明できる SQL が変わる"
     },
     "differs": {
-     "is": false,
-     "why": "保証の無い所で条件が守るとする案は、決定に反するので選べない"
+     "is": true,
+     "why": "証明できる SQL の範囲が違う案があった"
     },
     "userRisk": {
      "is": false,
@@ -451,13 +457,7 @@
     "mechanism",
     "progress"
    ],
-   "records": [
-    {
-     "for": "determined",
-     "file": "principles/Principles/Index.lean",
-     "quote": "起こりうるエラーや、保証を崩す具体的な心配を、使いにくくなることを理由に無視しない"
-    }
-   ],
+   "records": [],
    "paths": [
     "formal/Flowtract/GoogleSql/Core/*",
     "formal/Flowtract/GoogleSql/Tree/*"
@@ -551,7 +551,8 @@
    ],
    "covers": [
     "statement changed: REQ-08: Flowtract.Verify.established_deliverable"
-   ]
+   ],
+   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。"
   },
   {
    "id": "D17-07",
@@ -815,7 +816,8 @@
     "text removed or changed: REQ-33: *",
     "proposition no longer listed: REQ-33: *",
     "statement changed: REQ-01: Flowtract.Assist.package_current",
-    "statement changed: REQ-33: Flowtract.Examples.ReportExample.established_support"
+    "statement changed: REQ-33: Flowtract.Examples.ReportExample.established_support",
+    "file changed (*): formal/Flowtract/SelfDescription.lean"
    ]
   },
   {
@@ -914,7 +916,8 @@
     "proposition no longer listed: REQ-07: Flowtract.Translate.step_reading_delivered",
     "proposition no longer listed: REQ-07: Flowtract.Translate.step_request_of_compiled_sql",
     "proposition no longer listed: REQ-07: Flowtract.Translate.step_translated"
-   ]
+   ],
+   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。"
   },
   {
    "id": "D17-11",
@@ -946,8 +949,8 @@
      "why": "種類全体の委任で、この選択を名指しした決定ではない"
     },
     "determined": {
-     "is": true,
-     "why": "原則 G-1 が、内部の構成と移行の方法を実装者の決めることに挙げている"
+     "is": false,
+     "why": "原則 G-1 は決め方の規則で、中身の答えを 1 つに決めない"
     },
     "methodOnly": {
      "is": true,
@@ -980,13 +983,7 @@
     "mechanism",
     "progress"
    ],
-   "records": [
-    {
-     "for": "determined",
-     "file": "principles/Principles/Index.lean",
-     "quote": "実装の方式・順序・内部の構成・移行の方法"
-    }
-   ],
+   "records": [],
    "paths": [
     "formal/Flowtract/Verify/EndToEnd.lean",
     "formal/Flowtract/Verify/ModelConditions.lean"
@@ -1119,8 +1116,12 @@
     "statement changed: REQ-49: Flowtract.Reading.goal_without_identification",
     "statement changed: REQ-49: Flowtract.Reading.nameAt_declared",
     "statement changed: REQ-50: Flowtract.Verify.verified_columns_agree",
-    "statement changed: REQ-50: Flowtract.Verify.verified_output_columns"
-   ]
+    "statement changed: REQ-50: Flowtract.Verify.verified_output_columns",
+    "file added (guarantee): formal/Flowtract/Verify/*",
+    "file changed (guarantee): formal/Flowtract/Verify/*",
+    "file changed (guarantee): formal/Flowtract/*.lean"
+   ],
+   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。 弱いと読んだ 28 件は D17-42〜46 などに分けた。独立レビューは、このうち 5 組だけを読んだ。"
   },
   {
    "id": "D17-12",
@@ -1209,7 +1210,7 @@
     "formal/Flowtract/GoogleSql/Core/Premise.lean"
    ],
    "covers": [
-    "file added (premise): formal/Flowtract/GoogleSql/Core/Premise.lean"
+    "file added (*): formal/Flowtract/GoogleSql/Core/Premise.lean"
    ]
   },
   {
@@ -1288,9 +1289,10 @@
     "formal/Flowtract/Verify/ReportJa.lean"
    ],
    "covers": [
-    "file changed (premise): formal/Flowtract/Verify/InputPremises.lean",
+    "file changed (*): formal/Flowtract/Verify/InputPremises.lean",
     "statement changed: REQ-08: Flowtract.Verify.goals_input_premise"
-   ]
+   ],
+   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。"
   },
   {
    "id": "D17-14",
@@ -1414,19 +1416,19 @@
      "quote": "外部入力テーブルの考え方を、関数などの外部の処理に広げる"
     },
     {
-     "for": "narrowsRange",
-     "file": "docs/completion-plan.md",
-     "quote": "外部入力テーブルの考え方を、関数などの外部の処理に広げる"
-    },
-    {
      "for": "widensTrust",
      "file": "docs/completion-plan.md",
      "quote": "契約が守られることは外部で確認する"
     },
     {
+     "for": "narrowsRange",
+     "file": "docs/completion-plan.md",
+     "quote": "契約に頼る保証を無条件の保証として見せない"
+    },
+    {
      "for": "userFlow",
      "file": "docs/completion-plan.md",
-     "quote": "外部入力テーブルの考え方を、関数などの外部の処理に広げる"
+     "quote": "宣言していない性質（同じ結果になること、NULL でないこと、行数、失敗しないことなど）は使えない"
     }
    ],
    "paths": [
@@ -1435,10 +1437,11 @@
    ],
    "covers": [
     "requirement added: REQ-53",
-    "file added (premise): formal/Flowtract/GoogleSql/Core/Contract.lean",
-    "file added (trust): testdata/shop/contracts/flowtract/lean-toolchain",
+    "file added (*): formal/Flowtract/GoogleSql/Core/Contract.lean",
+    "file added (*): testdata/shop/contracts/flowtract/lean-toolchain",
     "statement changed: REQ-07: Flowtract.Translate.step_schema_missing_refused"
-   ]
+   ],
+   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。"
   },
   {
    "id": "D17-15",
@@ -1624,8 +1627,8 @@
     "analyzer/*"
    ],
    "covers": [
-    "file changed (trust): analyzer/*",
-    "file changed (trust): formal/Flowtract/GoogleSql/Analyzer/Pinned.lean"
+    "file changed (*): analyzer/*",
+    "file changed (*): formal/Flowtract/GoogleSql/Analyzer/Pinned.lean"
    ]
   },
   {
@@ -1744,10 +1747,11 @@
     "crates/flowtract-core/assets/*"
    ],
    "covers": [
-    "file removed (users): crates/flowtract-core/assets/app.js",
-    "file added (users): crates/*",
-    "file changed (users): crates/*",
-    "file added (users): formal/Flowtract/Viewer/*"
+    "file removed (*): crates/flowtract-core/assets/app.js",
+    "file added (*): crates/*",
+    "file changed (*): crates/*",
+    "file added (*): formal/Flowtract/Viewer/*",
+    "file added (*): formal/Flowtract/Viewer*"
    ]
   },
   {
@@ -2047,10 +2051,12 @@
    ],
    "covers": [
     "requirement added: REQ-52",
-    "file added (checks): scripts/check_assess.py",
+    "file added (*): scripts/check_assess.py",
     "statement changed: REQ-19: Flowtract.Effects.area_only_when_building",
-    "file changed (users): formal/Flowtract/Cli.lean"
-   ]
+    "file changed (*): formal/Flowtract/Cli.lean",
+    "file added (*): formal/Flowtract/Assess*"
+   ],
+   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。"
   },
   {
    "id": "D17-21",
@@ -2396,7 +2402,7 @@
     "formal/Flowtract/TrustBoundary.lean"
    ],
    "covers": [
-    "file changed (trust): formal/Flowtract/TrustBoundary.lean"
+    "file changed (*): formal/Flowtract/TrustBoundary.lean"
    ]
   },
   {
@@ -2531,7 +2537,7 @@
     },
     "versionRenewed": {
      "is": true,
-     "why": "verify-output/5、saved-result/5、work-package/4、translate-output/3 など。translate-output の番号は CHANGELOG の追加分に見当たらない。describe-output は /1 のままで、その中の functions の作りが変わった。読み手が壊れるかは確かめていない"
+     "why": "verify-output/5、saved-result/5、work-package/4、translate-output/3 など。translate-output の番号は CHANGELOG に無い。describe-output は /1 のままで、functions の項目が加わっただけである"
     },
     "changesPublished": {
      "is": false,
@@ -2692,8 +2698,8 @@
     "formal/scripts/ExportRoots.lean"
    ],
    "covers": [
-    "file changed (checks): formal/scripts/verify.sh",
-    "file added (checks): formal/scripts/ExportRoots.lean"
+    "file changed (*): formal/scripts/verify.sh",
+    "file added (*): formal/scripts/ExportRoots.lean"
    ]
   },
   {
@@ -2973,13 +2979,13 @@
     "scripts/check_*"
    ],
    "covers": [
-    "file changed (checks): scripts/check_counterexample.py",
-    "file changed (checks): scripts/check_saved_results.py",
-    "file changed (checks): scripts/check_translate.py",
-    "file changed (checks): scripts/check_verify.py",
-    "file changed (checks): scripts/check_verify_mathlib.py",
-    "file changed (checks): scripts/check_no_network.py",
-    "file changed (checks): formal/scripts/DialectBoundary.lean"
+    "file changed (*): scripts/check_counterexample.py",
+    "file changed (*): scripts/check_saved_results.py",
+    "file changed (*): scripts/check_translate.py",
+    "file changed (*): scripts/check_verify.py",
+    "file changed (*): scripts/check_verify_mathlib.py",
+    "file changed (*): scripts/check_no_network.py",
+    "file changed (*): formal/scripts/DialectBoundary.lean"
    ]
   },
   {
@@ -3073,17 +3079,17 @@
     "scripts/check_catalog.py"
    ],
    "covers": [
-    "file changed (checks): scripts/check_catalog.py",
-    "file changed (checks): scripts/check_viewer.py",
-    "file added (checks): scripts/check_viewer_module.py",
-    "file added (checks): scripts/viewer_*",
-    "file changed (checks): scripts/viewer_*"
+    "file changed (*): scripts/check_catalog.py",
+    "file changed (*): scripts/check_viewer.py",
+    "file added (*): scripts/check_viewer_module.py",
+    "file added (*): scripts/viewer_*",
+    "file changed (*): scripts/viewer_*"
    ]
   },
   {
    "id": "D17-32",
    "title": "GitHub の検査に画面の部品のビルドを加え、時間の上限を延ばした",
-   "choice": "画面の部品を GitHub で作り直して比べる段を加え、カタログの処理の上限を 45 分から 150 分などに延ばした。",
+   "choice": "画面の部品を GitHub で作り直して比べる段を加え、カタログの処理全体の上限を 45 分から 150 分、生成の段を 35 分から 110 分、1 つの生成を 900 秒から 2,700 秒に延ばした。",
    "answers": {
     "dropsCheck": {
      "is": false,
@@ -3166,7 +3172,7 @@
     ".github/workflows/*"
    ],
    "covers": [
-    "file changed (checks): .github/workflows/*"
+    "file changed (*): .github/workflows/*"
    ]
   },
   {
@@ -3211,12 +3217,12 @@
      "why": "無い"
     },
     "covered": {
-     "is": true,
-     "why": "内容を落として大きさを減らさないと決まっている。66 MB を認めた記録ではない"
+     "is": false,
+     "why": "内容を落とさない決定はあるが、66 MB と生成の時間を認めた記録ではない"
     },
     "determined": {
-     "is": true,
-     "why": "内容を落とせず、制限で補わない原則（F-1）もある"
+     "is": false,
+     "why": "原則 F-1 は制限で代えないことを求めるだけで、この大きさを決めない"
     },
     "methodOnly": {
      "is": false,
@@ -3255,18 +3261,7 @@
     "checks",
     "progress"
    ],
-   "records": [
-    {
-     "for": "covered",
-     "file": "CLAUDE.md",
-     "quote": "nothing dropped to save size"
-    },
-    {
-     "for": "determined",
-     "file": "principles/Principles/Index.lean",
-     "quote": "性能の目標は設計と実装の改善で達成し、利用の制限で代えない"
-    }
-   ],
+   "records": [],
    "paths": []
   },
   {
@@ -3442,6 +3437,31 @@
      "for": "newPrinciple",
      "file": "docs/completion-plan.md",
      "quote": "実装の方式・順序・構成・移行の判断を実装者に委ねる（G-1）"
+    },
+    {
+     "for": "newPrinciple",
+     "file": "docs/completion-plan.md",
+     "quote": "根拠の無い動作をモデルに入れず、起こりうるエラーを無視しない（C-1）"
+    },
+    {
+     "for": "newPrinciple",
+     "file": "docs/completion-plan.md",
+     "quote": "事実・推定・仮定・未解決を分けて書く（C-2）"
+    },
+    {
+     "for": "newPrinciple",
+     "file": "docs/completion-plan.md",
+     "quote": "中身の意味を確定できない処理は、約束として書けるなら外部の契約として扱う（C-1）"
+    },
+    {
+     "for": "newPrinciple",
+     "file": "docs/completion-plan.md",
+     "quote": "前提は必要なものだけを弱く置き、実装の不備を隠さない（B-5）"
+    },
+    {
+     "for": "newPrinciple",
+     "file": "docs/completion-plan.md",
+     "quote": "検査の力を作成者の知らない誤りでも測る G-2、移行の前後で機能と表示を比べる H-2、簡潔さで別の問題を隠さない D-2"
     }
    ],
    "paths": [
@@ -3460,7 +3480,7 @@
     "principle text added: 診断や説明を短くするときに、別の重要な問題を隠さない",
     "principle text added: 証明を楽にするためだけの前提や、ほかの前提・仕様から導ける前提を足さない",
     "principle text added: 起こりうるエラーや、保証を崩す具体的な心配を、使いにくくなることを理由に無視しない",
-    "file changed (policy): principles/*"
+    "file changed (*): principles/*"
    ]
   },
   {
@@ -3501,8 +3521,8 @@
      "why": "種類全体の委任で、この選択を名指しした決定ではない"
     },
     "determined": {
-     "is": true,
-     "why": "決定を記録し、事実と違う文を直すことは原則から要る"
+     "is": false,
+     "why": "規約を今の製品に合わせることは要るが、書き方は 1 通りに決まらない"
     },
     "methodOnly": {
      "is": false,
@@ -3542,25 +3562,19 @@
     "mechanism",
     "progress"
    ],
-   "records": [
-    {
-     "for": "determined",
-     "file": "principles/Principles/Index.lean",
-     "quote": "事実、推定、採用した仮定、まだ分からないことを、区別して書く"
-    }
-   ],
+   "records": [],
    "paths": [
     "CLAUDE.md"
    ],
    "covers": [
-    "file changed (policy): CLAUDE.md",
-    "file changed (policy): docs/approvals.md"
+    "file changed (*): CLAUDE.md",
+    "file changed (*): docs/approvals.md"
    ]
   },
   {
    "id": "D17-37",
    "title": "作業用のコピー、枝、ビルドの置き場を削除した",
-   "choice": "AI の作業用コピー 7 つ、手元の枝 12 本、WSL2 のビルド領域約 24 GB、証明の書き出し、Mac への受け渡しファイルを消した。D:\\ft17 は、道具の安全確認で止まり残した。",
+   "choice": "AI の作業用コピー 7 つ、手元の枝 12 本、WSL2 のビルド領域約 24 GB、証明の書き出し、Mac への受け渡しファイルを消した。引用した決定が名指しするのは、コピーと枝までである。ほかは、AI が作った一時ファイルとして原則 G-3 で消した。1 つのコピーは、道具の安全確認で止まり残した。",
    "answers": {
     "needsPermission": {
      "is": true,
@@ -3781,7 +3795,7 @@
     "scripts/release_*"
    ],
    "covers": [
-    "file changed (operation): scripts/release_*"
+    "file changed (*): scripts/release_*"
    ]
   },
   {
@@ -3867,7 +3881,8 @@
    ],
    "covers": [
     "statement changed: REQ-06: Flowtract.Adapter.Dataform.table_read"
-   ]
+   ],
+   "compared": "前と後の文を 1 つずつ、名前が無くなったものは後継の定理を探して、実装者側の AI が読み比べた。証明ではない。"
   },
   {
    "id": "D17-41",
@@ -4069,7 +4084,7 @@
   {
    "id": "D17-44",
    "title": "宣言された依存先と、実際に読む表の一致を、一方向に変えた",
-   "choice": "旧い定理は、読む表と宣言された依存先がちょうど一致すると述べた。いまは、読む表がどれも宣言されていると述べる。宣言したが読まない依存先は除けない。",
+   "choice": "旧い定理は、読む表と宣言された依存先がちょうど一致すると述べた。いまは、読む表がどれも宣言されていると述べる。宣言したが読まない依存先は除けない。 宣言した依存先のすべてがノードより前に置かれることと、自分自身を読まないことも、この定理の結論から無くなった。",
    "answers": {
     "overclaims": {
      "is": false
@@ -4203,7 +4218,7 @@
   {
    "id": "D17-46",
    "title": "扱わない型の列についての条件が、「結果が同じ」から「証明したことが成り立つ」に変わった",
-   "choice": "旧い条件は、扱わない型の列に何が入っていても許される結果が同じであると述べた。その定理（Tree.unread_irrelevant）は補助の定理として残るが、条件に挙げていない。",
+   "choice": "旧い条件は、扱わない型の列に何が入っていても許される結果が同じであると述べた。補助の定理 Tree.unread_irrelevant は残るが、述べるのは「変えた表が、モデルの表とまだ対応する」ことまでで、結果が同じことは述べない。その説明文は、旧い内容を述べたままである。",
    "answers": {
     "overclaims": {
      "is": false
@@ -4234,15 +4249,15 @@
     },
     "losesGuarantee": {
      "is": true,
-     "why": "条件が約束する内容が弱くなった。定理は残っている"
+     "why": "条件が約束する内容が弱くなり、旧い内容の定理も残っていない"
     },
     "changesRequirement": {
      "is": true,
      "why": "REQ-07 の条件の意味が変わった"
     },
     "neededChecked": {
-     "is": true,
-     "why": "結果が同じであるという定理が残っている"
+     "is": false,
+     "why": "残る定理を、旧い内容と同じだと取り違えていた"
     },
     "differs": {
      "is": true,
@@ -4407,9 +4422,172 @@
    ],
    "covers": [
     "other text changed: REQ-*",
-    "file changed (trust): formal/Flowtract/SemanticsDigest.lean",
-    "file changed (requirement): formal/Flowtract/*",
-    "file changed (users): formal/Flowtract/Report.lean"
+    "file changed (*): formal/Flowtract/SemanticsDigest.lean",
+    "file changed (guarantee, requirement): formal/Flowtract/*",
+    "file changed (*): formal/Flowtract/Report.lean",
+    "file added (guarantee): formal/Flowtract/Words/*",
+    "file changed (guarantee): formal/Flowtract/Words/*",
+    "file changed (guarantee): formal/Flowtract/Reading/*"
+   ]
+  },
+  {
+   "id": "D17-49",
+   "title": "証明を検査する Lean と Rust のコードを、新しいモデルに合わせて書き直した",
+   "choice": "検証器・変換器・生成器・コマンドの、証明されていないコードを約 2,000 行変えた。検査器への問いには、プロジェクトが名指しした契約の一覧の定数が、項として入るようになった。",
+   "answers": {
+    "overclaims": {
+     "is": false
+    },
+    "againstDecision": {
+     "is": false
+    },
+    "dropsForForm": {
+     "is": false
+    },
+    "mergesForProof": {
+     "is": false
+    },
+    "covered": {
+     "is": false
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "信頼する部分の中身が変わる"
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    },
+    "changesRequirement": {
+     "is": false
+    },
+    "losesGuarantee": {
+     "is": false
+    },
+    "widensTrust": {
+     "is": true,
+     "why": "信頼する部分が、契約の定数の受け渡しの分だけ広がった。17 回目の報告は、この書き直しを項目として挙げていない"
+    }
+   },
+   "untouched": [
+    "premise",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress",
+    "users"
+   ],
+   "records": [],
+   "paths": [
+    "formal/Verifier/*",
+    "formal/Translator/*",
+    "formal/Generator/*",
+    "crates/*/src/*"
+   ],
+   "covers": [
+    "file changed (*): formal/Verifier/*",
+    "file added (*): formal/Verifier/*",
+    "file changed (*): formal/Translator/*",
+    "file added (*): formal/Translator/*",
+    "file changed (*): formal/Generator/*",
+    "file added (*): formal/Generator/*",
+    "file changed (*): crates/*/src/*",
+    "file added (*): crates/flowtract-cli/*"
+   ]
+  },
+  {
+   "id": "D17-50",
+   "title": "画面の部品に含まれる第三者のコードの表示を加えた",
+   "choice": "Lean の実行部、wasi-libc、libc++ などが、生成するすべての頁に入る。その著作権表示を viewer/NOTICES.txt と配布用の一覧に加えた。",
+   "answers": {
+    "overclaims": {
+     "is": false
+    },
+    "againstDecision": {
+     "is": false
+    },
+    "dropsForForm": {
+     "is": false
+    },
+    "mergesForProof": {
+     "is": false
+    },
+    "covered": {
+     "is": true,
+     "why": "分かっている表示の義務を守ると決まっている"
+    },
+    "determined": {
+     "is": false
+    },
+    "methodOnly": {
+     "is": false
+    },
+    "differs": {
+     "is": false
+    },
+    "userRisk": {
+     "is": false
+    },
+    "costly": {
+     "is": false
+    },
+    "changesRequirement": {
+     "is": false
+    },
+    "losesGuarantee": {
+     "is": false
+    },
+    "needsPermission": {
+     "is": false,
+     "why": "配布物は公開していない。カタログの頁は、既存の許可の範囲で更新した"
+    },
+    "graveDanger": {
+     "is": false,
+     "why": "違反は見つかっていない。法的な確認ではない"
+    },
+    "excluded": {
+     "is": false,
+     "why": "禁じられた操作ではない"
+    },
+    "changesPublished": {
+     "is": false,
+     "why": "公開した版は変えていない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "CLAUDE.md",
+     "quote": "Known licence duties and notices are observed"
+    }
+   ],
+   "paths": [
+    "viewer/NOTICES.txt",
+    "distribution/*"
+   ],
+   "covers": [
+    "file changed (*): distribution/*"
    ]
   }
  ]

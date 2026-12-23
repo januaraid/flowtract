@@ -44,7 +44,7 @@ private def text (j : Json) (k : String) : Except String String :=
 
 private def matter (j : Json) : Except String Matter := do
   let id ← j.getObjValAs? String "id"
-  onlyKeys id j ["id", "title", "choice", "untouched", "answers", "records", "observed", "urgent"]
+  onlyKeys id j ["id", "title", "choice", "untouched", "answers", "records", "observed", "urgent", "notes"]
   let answers ← match j.getObjVal? "answers" with
     | .error _ => pure []
     | .ok a => (← a.getObj?).toList.mapM fun (k, v) => do
@@ -57,7 +57,7 @@ private def matter (j : Json) : Except String Matter := do
         return { question := ← question (← r.getObjValAs? String "for"), file := ← text r "file"
                  quote := ← text r "quote", found := ← r.getObjValAs? Bool "found" }
   let urgent ← match j.getObjVal? "urgent" with | .error _ => pure false | .ok v => v.getBool?
-  return { id, title := ← j.getObjValAs? String "title", choice := ← text j "choice", answers, urgent
+  return { id, title := ← j.getObjValAs? String "title", choice := ← text j "choice", answers, urgent, notes := ← strs j "notes"
            untouched := ← (← strs j "untouched").mapM area
            records
            observed := ← (← strs j "observed").mapM area }

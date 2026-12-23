@@ -21,7 +21,7 @@ theorem in_exactly_one_list (rs : List Rule) (ms : List Matter) (m : Matter) (h 
     (v : Verdict) : m ∈ listOf rs ms v ↔ m.verdict rs = v := by
   simp [listOf, h]
 
-/-- 題名: 直ちに知らせる事項は、判定によらず、最初の一覧に載る -/
+/-- 題名: 直ちに知らせる事項は、判定によらず、直ちに知らせる事項の一覧に載る -/
 theorem urgent_is_told (ms : List Matter) (m : Matter) (h : m ∈ ms) (hu : m.urgent = true) :
     m ∈ urgent ms := by simp [urgent, h, hu]
 
@@ -105,12 +105,16 @@ def render (title : String) (rs : List Rule) (ms : List Matter) (unclaimed : Lis
   "\n## 禁止されている事項\n\n" ++ table rs (l .forbidden) .forbid false ++
   "\n## 実装者が決めた事項\n\n" ++ table rs (l .implementer) .delegate false ++
   "\n## 記録の無い変化\n\n" ++ (if unclaimed.isEmpty then "無い。\n" else bullets unclaimed) ++
-  "\n## 記録を理由に、尋ねなかったこと\n\n" ++
-    "引用した文がその点を本当に決めているかは、道具には分からない。人が読んで確かめる。\n\n" ++
+  "\n## 引用した記録に拠る、実装者の判断\n\n" ++
+    "引用した文がその点を本当に決めているときだけ、実装者の判断である。決めているかは道具には分からないので、人が読んで確かめる。\n\n" ++
     (let qs := (l .implementer).flatMap fun m => (m.records.filter fun r =>
-        r.found && !r.question.needsRecord && m.facts.holds r.question == some true).map fun r =>
+        r.found && m.facts.holds r.question == some true).map fun r =>
           s!"{m.id}: {r.question.text} — {r.file}「{r.quote}」"
       if qs.isEmpty then "無い。\n" else bullets qs) ++
+  "\n## 申告に拠る、実装者の判断\n\n" ++
+    "道具には、変わったことは見えるが、弱くなったかは見えない。次の申告が違えば、判定も違う。\n\n" ++
+    (let ns := (l .implementer).flatMap fun m => m.notes.map fun n => s!"{m.id}: {n}"
+      if ns.isEmpty then "無い。\n" else bullets ns) ++
   "\n## 当てはまった原則\n\n" ++ (if usedLines.isEmpty then "無い。\n" else bullets usedLines) ++
   (if details then "\n## 判定の根拠\n\n" ++ String.join (ms.map fun m =>
     s!"### {m.id} {m.title}\n\n判定: **{verdictText (m.verdict rs)}**\n\n{grounds rs m}\n") else "")

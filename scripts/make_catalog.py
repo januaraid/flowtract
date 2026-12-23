@@ -2,7 +2,7 @@
 """Makes the page of all projects of this repository, for the publication and for the checks of the page.
 
     python scripts/make_catalog.py --out DIR [--revision R] [--baseline DIR --baseline-revision R]
-        [--times 1|2] [--jobs N] [--skip-own] [--check]
+        [--times 1|2] [--jobs N] [--skip-own] [--fresh] [--check]
 
 Independent projects are generated at the same time (at most N programs). With `--times 2`
 everything is made twice, for the comparison of the two pages by scripts/check_catalog.py; the two
@@ -25,8 +25,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EXE = ".exe" if os.name == "nt" else ""
-B = f"formal/.lake/build/bin/flowtract-%s{EXE}"
-DEV, CLI = f"target/release/flowtract-dev{EXE}", f"target/release/flowtract{EXE}"
+B = str(ROOT / f"formal/.lake/build/bin/flowtract-%s{EXE}")
+DEV, CLI = ROOT / f"target/release/flowtract-dev{EXE}", ROOT / f"target/release/flowtract{EXE}"
 
 
 def run(name, *cmd):
@@ -45,11 +45,12 @@ def main():
         s.reconfigure(encoding="utf-8", newline="\n")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--revision", default="WORK")
-    ap.add_argument("--baseline", type=Path)
-    ap.add_argument("--baseline-revision", default="BASE")
+    env = os.environ.get  # so that a workflow runs the very command of the table of checks
+    ap.add_argument("--revision", default=env("CATALOG_REVISION") or "WORK")
+    ap.add_argument("--baseline", type=Path, default=env("CATALOG_BASELINE_DIR") or None)
+    ap.add_argument("--baseline-revision", default=env("CATALOG_BASELINE_REVISION") or "BASE")
     ap.add_argument("--times", type=int, choices=[1, 2], default=1)
-    ap.add_argument("--jobs", type=int, default=3)
+    ap.add_argument("--jobs", type=int, default=int(env("CATALOG_JOBS") or 3))
     ap.add_argument("--skip-own", action="store_true")
     ap.add_argument("--fresh", action="store_true", help="remove what an earlier run of this script left in DIR")
     ap.add_argument("--check", action="store_true")

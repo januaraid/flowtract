@@ -77,7 +77,7 @@ theorem rule_settled {f : Facts} {c : Bool} (h : judge rules c f = .implementer)
     (hr : r ∈ rules) (hne : r.effect ≠ .delegate) : r.applies.eval f = some false :=
   (delegated_only_if h).2.1 r hr hne
 
-/-- 題名: 許可が要る操作、重大な危険、保証・前提の範囲・信頼境界・要求・方針・過去の決定・利用者の制約・原則・承認・機能の消失に関わる変更は、その点についての記録が無ければ、実装者の判断にならない
+/-- 題名: 許可が要る操作、重大な危険、保証・前提の範囲・信頼境界・要求・方針・過去の決定・利用者の制約・原則・承認・機能の消失に関わる変更は、その点について引用した文が見つからなければ、実装者の判断にならない
 
 どの点も、「当たらない」と分かっているか、その点について引用した記録が見つかっているかの
 どちらかである。別の点についての記録は、数えない。引用した文がその点を本当に決めているかは、
@@ -101,6 +101,7 @@ theorem owner_matters_are_not_delegated {c : Bool} {f : Facts}
 
 /-- 題名: 案のあいだに実質的な違いか重大な影響の違いがあれば、原則から 1 通りに決まるか、その点の記録が無い限り、実装者の判断にならない
 
+原則から 1 通りに決まるというのは申告で、原則の文が引用されていることだけを道具が確かめる。
 「方式だけの選択である」「後から変えられる」と述べても、この 2 つの違いは消えない。 -/
 theorem differences_are_not_delegated {c : Bool} {f : Facts}
     (h : judge rules c f = .implementer) :
@@ -188,7 +189,7 @@ theorem quiet_refines {rs : List Rule} {f g : Facts} (h : Refines f g) (e : Effe
   · obtain ⟨r, hr, he, ha⟩ := unclear_eq_true.1 hc
     simp [hs r hr he] at ha
 
-/-- 題名: 情報不足でない判定は、分からなかったことが後で分かっても変わらない -/
+/-- 題名: 情報不足でない判定は、引用した記録が同じなら、分からなかったことが後で分かっても変わらない -/
 theorem more_facts_keep_the_verdict {rs : List Rule} {c : Bool} {f g : Facts} (h : Refines f g)
     (hv : judge rs c f ≠ .needsFacts) : judge rs c g = judge rs c f := by
   unfold judge at hv ⊢

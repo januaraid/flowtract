@@ -34,7 +34,7 @@ private def tableJson : Json := Json.mkObj [
     ("paths", toJson p.paths), ("uses", toJson p.uses), ("unread", p.unread)])),
   ("checks", toJson (checks.map fun c => Json.mkObj [("id", c.id), ("confirms", c.confirms),
     ("parts", toJson (table.subject c)), ("stages", toJson (c.stages.map stageName)), ("least", c.least),
-    ("command", c.command), ("runBy", c.runBy), ("counted", c.counted), ("ended", c.ended)]))]
+    ("command", c.command), ("runBy", c.runBy), ("within", c.within), ("counted", c.counted), ("ended", c.ended)]))]
 
 private def judge (j : Json) : Except String Json := do
   let found ← (← (← j.getObjVal? "found").getObj?).toList.mapM fun (k, v) => do
